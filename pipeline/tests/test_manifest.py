@@ -2,6 +2,7 @@
 
 import io
 import json
+import sys
 
 import numpy as np
 import pytest
@@ -269,3 +270,41 @@ def test_a_wiki_image_must_be_the_pinned_version(tmp_path):
                                                      wiki_sha256="0" * 64), tmp_path)
     with pytest.raises(build_module.BuildError, match="HP_WIKI_DIR"):
         build_module.wiki_image(spec, None)
+
+
+def test_a_failed_second_rename_puts_the_live_pack_back(pack, monkeypatch):
+    out, run = pack
+    before = snapshot(out)
+    real_rename = build_module.rename
+
+    def staging_locked(source, target):
+        if source.name.endswith(".staging"):
+            raise build_module.PackBusy("a file of the new pack is open")
+        real_rename(source, target)
+
+    monkeypatch.setattr(build_module, "rename", staging_locked)
+    with pytest.raises(build_module.PackBusy):
+        run()
+    assert snapshot(out) == before
+    assert sorted(p.name for p in out.iterdir()) == [".cache", BUILD, "current.json"]
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows refuses to rename a folder with an open file")
+def test_an_open_file_in_the_live_pack_stops_the_swap_and_keeps_the_pack(pack, monkeypatch):
+    out, run = pack
+    before = snapshot(out)
+    monkeypatch.setattr(build_module, "SWAP_PAUSE", 0)
+    with (out / BUILD / "manifest.json").open("rb"), pytest.raises(build_module.PackBusy, match="Close the dev server"):
+        run()
+    assert snapshot(out) == before
+    assert sorted(p.name for p in out.iterdir()) == [".cache", BUILD, "current.json"]
+    run()
+    assert verify.main([str(out / BUILD)]) == 0
+
+
+def test_a_pack_left_as_old_by_an_interrupted_swap_comes_back(pack):
+    out, run = pack
+    (out / BUILD).rename(out / f".{BUILD}.old")
+    run()
+    assert sorted(p.name for p in out.iterdir()) == [".cache", BUILD, "current.json"]
+    assert verify.main([str(out / BUILD)]) == 0

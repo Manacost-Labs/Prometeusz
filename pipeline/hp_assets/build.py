@@ -55,6 +55,10 @@ class BuildError(Exception):
     """The keys or the inputs do not give a pack that passes verify; the live pack is left as it was."""
 
 
+class PackBusy(BuildError):
+    """A file of the live pack or of the new one stays open (a dev server, a browser, a scanner): the swap is undone."""
+
+
 def mesh_sprite(client: hs.Client, spec: KeySpec, load) -> Image.Image:
     """Orthographic render of `spec.mesh` (or one submesh) with `spec.object` as its texture: the 2D fallback of a
     3D part. What lies under `cover` (another mesh) or `cover_submesh` (the portrait disk) is cut out."""
@@ -92,12 +96,21 @@ def wiki_image(spec: KeySpec, wiki_dir: Path | None) -> PackImage:
     """A fallback image from Hearthpulse's BgKeywords, pinned by `wiki_sha256` so a changed file stops the build."""
     if wiki_dir is None:
         raise BuildError(f"{spec.key} needs the wiki images: pass --wiki-dir or set HP_WIKI_DIR")
+    if not (wiki_dir / spec.wiki).is_file():
+        raise BuildError(f"{spec.key}: {wiki_dir / spec.wiki} does not exist (--wiki-dir / HP_WIKI_DIR)")
     data = (wiki_dir / spec.wiki).read_bytes()
     digest = sha256_hex(data)
     if spec.wiki_sha256 and digest != spec.wiki_sha256:
         raise BuildError(f"{spec.key}: {wiki_dir / spec.wiki} is not the pinned version (sha256 {digest})")
     with Image.open(io.BytesIO(data)) as image:
         return PackImage(spec.key, image.convert("RGBA"), spec.source, digest)
+
+
+def check_wiki(specs: dict[str, KeySpec], wiki_dir: Path | None) -> None:
+    """Before the mutex wait and any client read: the wiki folder is given and holds the pinned files."""
+    for spec in specs.values():
+        if spec.kind == "wiki":
+            wiki_image(spec, wiki_dir)
 
 
 def client_image(client: hs.Client, spec: KeySpec, load, wiki_dir: Path | None) -> PackImage:
@@ -192,15 +205,19 @@ def build(client: hs.Client, out: Path, keys_file: Path, cache: Path, jobs: int,
     `client_art` reads portraits (tests turn both off)."""
     live = out / client.build
     stage = out / f".{client.build}.staging"
-    stage_from(live, stage)
+    old = out / f".{client.build}.old"
+    if old.is_dir() and not live.exists():
+        rename(old, live)  # an earlier swap stopped half way
     try:
+        stage_from(live, stage)
         manifest = build_stage(client, stage, keys_file, cache, jobs, fetch, client_art, wiki_dir, guard)
         guard(force=True)
+        swap_in(stage, live, old)
     except BaseException:
         shutil.rmtree(stage, ignore_errors=True)
         raise
-    swap_in(stage, live)
     write_current(out, client.build)
+    shutil.rmtree(old, ignore_errors=True)
     return manifest
 
 
@@ -214,8 +231,7 @@ def build_stage(client: hs.Client, stage: Path, keys_file: Path, cache: Path, jo
     fonts = write_fonts(stage, numbers_font(client, numbers), numbers)
 
     version = client.build.rsplit(".", 1)[-1]
-    english, cards_version = card_source.load_locale(cache / "hsjson", "enUS", version, fetch)
-    russian, _ = card_source.load_locale(cache / "hsjson", "ruRU", cards_version, fetch)
+    english, russian, cards_version = card_source.load_cards(cache / "hsjson", version, fetch)
     cards = card_source.build_cards(english, russian)
     write_if_changed(stage / "cards.json", card_source.cards_json(cards))
     guard()
@@ -259,15 +275,33 @@ def stage_from(live: Path, stage: Path) -> None:
             shutil.copy2(path, target)
 
 
-def swap_in(stage: Path, live: Path) -> None:
-    old = live.with_name(f".{live.name}.old")
-    if old.exists():
-        shutil.rmtree(old)
+SWAP_ATTEMPTS = 5
+SWAP_PAUSE = 0.5  # s; Windows refuses to rename a folder while a file in it is open
+
+
+def rename(source: Path, target: Path) -> None:
+    for attempt in range(SWAP_ATTEMPTS):
+        try:
+            source.rename(target)
+            return
+        except PermissionError as error:
+            if attempt + 1 == SWAP_ATTEMPTS:
+                raise PackBusy(f"cannot move {source}: a file in it is open ({error.strerror}). Close the dev server "
+                               "and browser tabs reading the pack, then run the build again.") from error
+            time.sleep(SWAP_PAUSE)
+
+
+def swap_in(stage: Path, live: Path, old: Path) -> None:
+    """`live` -> `old`, `stage` -> `live`; when the second step fails, `old` goes back so `live` always exists."""
+    shutil.rmtree(old, ignore_errors=True)
     if live.exists():
-        live.rename(old)
-    stage.rename(live)
-    if old.exists():
-        shutil.rmtree(old)
+        rename(live, old)
+    try:
+        rename(stage, live)
+    except BaseException:
+        if old.is_dir() and not live.exists():
+            old.rename(live)
+        raise
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -281,15 +315,17 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--jobs", type=int, default=4)
     args = parser.parse_args(argv)
 
+    wiki_dir = Path(args.wiki_dir) if args.wiki_dir else None
     guard = hs.ClosedGuard()
     started = time.monotonic()
     try:
+        check_wiki(load_keys(args.keys), wiki_dir)
         guard(force=True)
         client = hs.open_client(args.game)
         with hs.machine_lock():
             guard(force=True)
             manifest = build(client, args.out, args.keys, args.cache or args.out / ".cache", args.jobs,
-                             wiki_dir=args.wiki_dir and Path(args.wiki_dir), guard=guard)
+                             wiki_dir=wiki_dir, guard=guard)
     except hs.ClientRunning as error:
         print(error, file=sys.stderr)
         return hs.EXIT_CLIENT_RUNNING

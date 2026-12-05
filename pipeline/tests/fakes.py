@@ -49,3 +49,16 @@ class FakeClient:
     def load(self, path: Path):
         self.opened.append(Path(path).name)
         return SimpleNamespace(objects=self.files[Path(path).name])
+
+
+class InlinePool:
+    """ProcessPoolExecutor stand-in: `map` runs lazily in this process, like the real pool yields in order."""
+
+    def __init__(self, *args, **kwargs) -> None:
+        pass
+
+    def map(self, fn, *iterables):
+        return (fn(*args) for args in zip(*iterables, strict=True))
+
+    def shutdown(self, wait: bool = True, cancel_futures: bool = False) -> None:
+        pass

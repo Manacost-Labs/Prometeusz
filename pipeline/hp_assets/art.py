@@ -57,10 +57,11 @@ def portrait_name(asset_path: str) -> str:
     return asset_path.split(":", 1)[0].rsplit(".", 1)[0]
 
 
-def carddef_portraits(client, card_ids: set[str]) -> dict[str, str]:
+def carddef_portraits(client, card_ids: set[str], guard=no_guard) -> dict[str, str]:
     """Card id -> portrait texture name, for the cards in `card_ids` whose CardDef names one."""
     portraits = {}
     for bundle in client.bundles(CARDDEF_BUNDLES):
+        guard()
         objects = client.load(bundle).objects
         names = {obj.path_id: obj.peek_name() for obj in objects if obj.type.name == "GameObject"}
         for obj in objects:
@@ -112,7 +113,7 @@ def scanned(client, bundles: list[Path], wanted: set[str], jobs: int, guard) -> 
 def client_art(client, card_ids: set[str], art_dir: Path, cache: Path, jobs: int, guard=no_guard) -> dict:
     """Card id -> ArtFile for the cards whose portrait the client has. Where each texture was found (or that it was
     found nowhere) is kept per client build, so a rebuild opens only bundles whose files are missing."""
-    portraits = carddef_portraits(client, card_ids)
+    portraits = carddef_portraits(client, card_ids, guard)
     by_name: dict[str, list[str]] = defaultdict(list)
     for card in sorted(portraits):
         by_name[portraits[card]].append(card)

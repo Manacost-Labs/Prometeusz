@@ -2,6 +2,8 @@
 
 import io
 import json
+import os
+import time
 
 from PIL import Image
 
@@ -74,30 +76,64 @@ def test_cards_json_is_stable_utf8():
     assert "Сточная крыса" in data.decode("utf-8")
 
 
+class FakeHsjson:
+    """HearthstoneJSON with the given (version, locale) pairs; records every URL asked."""
+
+    def __init__(self, *available: tuple[str, str]):
+        self.available = set(available)
+        self.calls: list[str] = []
+
+    def __call__(self, url: str) -> bytes | None:
+        self.calls.append(url)
+        version, locale = url.split("/")[-3:-1]
+        if (version, locale) not in self.available:
+            return None
+        return json.dumps(ENGLISH if locale == "enUS" else RUSSIAN).encode()
+
+
 def test_cards_come_from_the_client_build_and_are_kept(tmp_path):
-    calls = []
-
-    def fetch(url):
-        calls.append(url)
-        return json.dumps(ENGLISH).encode()
-
-    loaded, version = cards.load_locale(tmp_path, "enUS", "258741", fetch)
-    assert (loaded[0]["id"], version) == ("BG19_010", "258741")
-    cards.load_locale(tmp_path, "enUS", "258741", fetch)
-    assert calls == ["https://api.hearthstonejson.com/v1/258741/enUS/cards.json"]
+    fetch = FakeHsjson(("258741", "enUS"), ("258741", "ruRU"))
+    english, russian, version = cards.load_cards(tmp_path, "258741", fetch)
+    assert (english[0]["id"], russian[0]["name"], version) == ("BG19_010", "Сточная крыса", "258741")
+    cards.load_cards(tmp_path, "258741", fetch)
+    assert fetch.calls == ["https://api.hearthstonejson.com/v1/258741/enUS/cards.json",
+                           "https://api.hearthstonejson.com/v1/258741/ruRU/cards.json"]
 
 
-def test_latest_is_the_fallback_while_hearthstonejson_lacks_the_build(tmp_path):
-    calls, notes = [], []
-
-    def fetch(url):
-        calls.append(url)
-        return None if "/258741/" in url else json.dumps(ENGLISH).encode()
-
-    _, version = cards.load_locale(tmp_path, "enUS", "258741", fetch, log=notes.append)
+def test_latest_is_the_fallback_for_both_locales(tmp_path):
+    notes = []
+    fetch = FakeHsjson(("latest", "enUS"), ("latest", "ruRU"))
+    _, _, version = cards.load_cards(tmp_path, "258741", fetch, log=notes.append)
     assert version == "latest"
-    assert calls[-1] == "https://api.hearthstonejson.com/v1/latest/enUS/cards.json"
+    assert "https://api.hearthstonejson.com/v1/latest/ruRU/cards.json" in fetch.calls
     assert "258741" in notes[0]
+
+
+def test_one_locale_missing_for_the_build_makes_both_latest(tmp_path):
+    fetch = FakeHsjson(("258741", "enUS"), ("latest", "enUS"), ("latest", "ruRU"))
+    _, _, version = cards.load_cards(tmp_path, "258741", fetch, log=lambda _: None)
+    assert version == "latest"
+    assert fetch.calls[-2:] == ["https://api.hearthstonejson.com/v1/latest/enUS/cards.json",
+                                "https://api.hearthstonejson.com/v1/latest/ruRU/cards.json"]
+
+
+def test_an_old_latest_is_fetched_again_for_every_locale(tmp_path):
+    fetch = FakeHsjson(("latest", "enUS"), ("latest", "ruRU"))
+    cards.load_cards(tmp_path, "258741", fetch, log=lambda _: None)
+    stale = time.time() - 30 * 3600
+    for locale in ("enUS", "ruRU"):
+        os.utime(tmp_path / f"cards.latest.{locale}.json", (stale, stale))
+    fetch.calls.clear()
+    cards.load_cards(tmp_path, "258741", fetch, log=lambda _: None)
+    assert "https://api.hearthstonejson.com/v1/latest/ruRU/cards.json" in fetch.calls
+    assert "https://api.hearthstonejson.com/v1/latest/enUS/cards.json" in fetch.calls
+
+
+def test_the_build_replaces_latest_once_hearthstonejson_has_it(tmp_path):
+    fetch = FakeHsjson(("latest", "enUS"), ("latest", "ruRU"))
+    assert cards.load_cards(tmp_path, "258741", fetch, log=lambda _: None)[2] == "latest"
+    fetch.available |= {("258741", "enUS"), ("258741", "ruRU")}
+    assert cards.load_cards(tmp_path, "258741", fetch)[2] == "258741"
 
 
 def jpeg(color: str) -> bytes:

@@ -1,11 +1,14 @@
 """Portraits from the client (AC6, "Точь-в-точь"): CardDef -> texture name -> cardtexture bundle, on fakes."""
 
 import json
+from pathlib import Path
 
-from fakes import FakeClient, FakeObject, texture
+import pytest
+from fakes import FakeClient, FakeObject, InlinePool, texture
 from PIL import Image
 
 from hp_assets import art
+from hp_assets.client import ClientRunning
 
 CARDDEF = "carddef_base_global-00000001-prefab-0.unity3d"
 PORTRAITS_A = "cardtexture_base_global-00000001-texture-0.unity3d"
@@ -80,7 +83,37 @@ def test_a_texture_name_in_two_bundles_comes_from_the_first(tmp_path):
         assert image.getpixel((5, 5))[:3] == (255, 0, 0)
 
 
-def test_the_guard_runs_between_portrait_bundles(tmp_path):
+def test_the_guard_runs_before_each_carddef_and_portrait_bundle(tmp_path):
     calls = []
-    art.client_art(client(), BG, tmp_path / "art", tmp_path / "cache", jobs=1, guard=lambda: calls.append(1))
-    assert len(calls) == 2
+    fake = client()
+    art.client_art(fake, BG, tmp_path / "art", tmp_path / "cache", jobs=1, guard=lambda: calls.append(fake.opened[:]))
+    assert calls == [[], [CARDDEF], [CARDDEF, PORTRAITS_A]]
+
+
+def test_the_process_pool_path_writes_the_same_files_and_guards_each_bundle(tmp_path, monkeypatch):
+    fake = client()
+    monkeypatch.setattr(art, "ProcessPoolExecutor", InlinePool)
+    monkeypatch.setattr(art, "export_bundle", lambda path, unity, wanted: art.scan_portraits(
+        fake.load(Path(path)).objects, Path(path).name, wanted))
+    calls = []
+    result = art.client_art(fake, BG, tmp_path / "art", tmp_path / "cache", jobs=4, guard=lambda: calls.append(1))
+    assert len(calls) == 3  # one carddef bundle, two portrait bundles
+    assert sorted(p.name for p in (tmp_path / "art").iterdir()) == ["BG19_010.webp", "TB_BaconShop_HERO_50.webp"]
+    assert result["BG19_010_G"].card == "BG19_010"
+
+
+def test_the_game_starting_while_portraits_are_read_stops_before_the_next_bundle(tmp_path, monkeypatch):
+    fake = client()
+    monkeypatch.setattr(art, "ProcessPoolExecutor", InlinePool)
+    monkeypatch.setattr(art, "export_bundle", lambda path, unity, wanted: art.scan_portraits(
+        fake.load(Path(path)).objects, Path(path).name, wanted))
+    calls = []
+
+    def guard():  # 1: the carddef bundle, 2: after the first portrait bundle
+        calls.append(1)
+        if len(calls) == 2:
+            raise ClientRunning(["Hearthstone.exe"])
+
+    with pytest.raises(ClientRunning):
+        art.client_art(fake, BG, tmp_path / "art", tmp_path / "cache", jobs=4, guard=guard)
+    assert PORTRAITS_B not in fake.opened

@@ -11,6 +11,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 CARDS_URL = "https://api.hearthstonejson.com/v1/{version}/{locale}/cards.json"
+LOCALES = ("enUS", "ruRU")
 LATEST_HOURS = 24
 BG_PREFIXES = ("BG", "BGS_", "TB_Bacon")
 USER_AGENT = "hearthpulse-replay-assets/0.1"
@@ -39,23 +40,34 @@ def is_battlegrounds(card: dict) -> bool:
     return card.get("set") == "BATTLEGROUNDS" or card["id"].startswith(BG_PREFIXES)
 
 
-def load_locale(cache: Path, locale: str, version: str, fetch: Callable[[str], bytes | None] = fetch_bytes,
-                log=print) -> tuple[list[dict], str]:
-    """(cards, version): HearthstoneJSON's data for the client's build number, kept for good once fetched; `latest`,
-    kept a day, only when HearthstoneJSON has no data for that build yet (the day of a patch)."""
-    pinned = cache / f"cards.{version}.{locale}.json"
-    if pinned.is_file():
-        return json.loads(pinned.read_text(encoding="utf-8")), version
-    if (data := fetch(CARDS_URL.format(version=version, locale=locale))) is not None:
-        store(pinned, data)
-        return json.loads(data), version
-    latest = cache / f"cards.latest.{locale}.json"
-    log(f"HearthstoneJSON has no cards for build {version} yet: using latest for {locale}")
-    if not latest.is_file() or time.time() - latest.stat().st_mtime > LATEST_HOURS * 3600:
+def load_cards(cache: Path, version: str, fetch: Callable[[str], bytes | None] = fetch_bytes,
+               log=print) -> tuple[list[dict], list[dict], str]:
+    """(enUS, ruRU, version), both locales of one HearthstoneJSON version: the client's build number once
+    HearthstoneJSON has both (kept for good), else `latest` for both (kept a day, refetched when older)."""
+    pinned = [pinned_locale(cache, locale, version, fetch) for locale in LOCALES]
+    if all(cards is not None for cards in pinned):
+        return pinned[0], pinned[1], version
+    log(f"HearthstoneJSON has no cards for build {version} in every locale yet: using latest")
+    english, russian = (latest_locale(cache, locale, fetch) for locale in LOCALES)
+    return english, russian, "latest"
+
+
+def pinned_locale(cache: Path, locale: str, version: str, fetch) -> list[dict] | None:
+    path = cache / f"cards.{version}.{locale}.json"
+    if not path.is_file():
+        if (data := fetch(CARDS_URL.format(version=version, locale=locale))) is None:
+            return None
+        store(path, data)
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def latest_locale(cache: Path, locale: str, fetch) -> list[dict]:
+    path = cache / f"cards.latest.{locale}.json"
+    if not path.is_file() or time.time() - path.stat().st_mtime > LATEST_HOURS * 3600:
         if (data := fetch(CARDS_URL.format(version="latest", locale=locale))) is None:
             raise RuntimeError(f"HearthstoneJSON has no cards.json for {locale}")
-        store(latest, data)
-    return json.loads(latest.read_text(encoding="utf-8")), "latest"
+        store(path, data)
+    return json.loads(path.read_text(encoding="utf-8"))
 
 
 def store(path: Path, data: bytes) -> None:

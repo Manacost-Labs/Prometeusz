@@ -80,8 +80,10 @@ serve the dot folders.
   art: the replay recorder never writes enchantments.
 - `cards.json`: `{ "<cardId>": { "dbfId", "name": {"ru", "en"}, "type", "techLevel", "attack", "health", "mechanics",
   "races", "golden", "normal" } }` for every card HearthstoneJSON lists with `set == "BATTLEGROUNDS"` or an id starting
-  with `BG`, `BGS_`, `TB_Bacon`; `golden`/`normal` pair cards through `battlegroundsPremiumDbfId`. `cardsSource` names
-  the HearthstoneJSON data: the client's build number, or `latest` on a patch day before HearthstoneJSON has it.
+  with `BG`, `BGS_`, `TB_Bacon`; `golden`/`normal` pair cards through `battlegroundsPremiumDbfId`. Both locales come
+  from one HearthstoneJSON version, named by `cardsSource`: the client's build number once HearthstoneJSON has both
+  locales of it, else `latest` for both (on a patch day; refetched when older than a day and replaced by the build's
+  data as soon as HearthstoneJSON publishes it).
 
 ### Model conventions
 
@@ -106,11 +108,15 @@ the crystals; the player tints buffed and damaged values. The font file is never
    They check again after waiting for the mutex and every few seconds while reading the client; a game started
    mid-build also ends it with code 2, and the live pack stays as it was.
 2. `uv run --project pipeline python -m hp_assets.build --game D:\Hearthstone --out D:\HeartLens-main\hs-assets
-   --wiki-dir D:\HeartLens-main\HeartLens-main\src\Hearthpulse.App\Assets\BgKeywords` (or set `HP_WIKI_DIR`). It waits
-   for the `Hearthpulse.LocalCheck` mutex if another heavy job runs. The first build of a client build indexes about
-   2.8 GB of bundles and reads 2.4 GB of portrait bundles; a second run of the same build rewrites nothing.
+   --wiki-dir D:\HeartLens-main\HeartLens-main\src\Hearthpulse.App\Assets\BgKeywords` (or set `HP_WIKI_DIR`; the
+   folder and the pinned files are checked first, before the mutex wait). It waits for the `Hearthpulse.LocalCheck`
+   mutex if another heavy job runs. The first build of a client build indexes about 2.8 GB of bundles and reads
+   2.4 GB of portrait bundles; a second run of the same build rewrites nothing.
 3. The build verifies the new pack before it replaces the live one; `python -m hp_assets.verify
-   D:\HeartLens-main\hs-assets\<build>` checks it again.
+   D:\HeartLens-main\hs-assets\<build>` checks it again. Windows cannot move a folder while a file in it is open: if a
+   dev server or a browser holds one, the swap is retried for a few seconds, then undone (the live pack and
+   `current.json` stay as they were) and the build ends with code 1 and a message; a pack left half way by an
+   interrupted swap is put back by the next build.
 4. If a key's object moved or was renamed, the build stops with `ObjectNotFound` (bundle hashes alone may change: the
    family glob finds the object again): run `python -m hp_assets.census --out <folder> --report <folder>.md`, look at
    the contact sheets and update `pipeline/keys.toml`. A changed wiki image stops the build until its `wiki_sha256` is

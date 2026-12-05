@@ -88,6 +88,15 @@ def test_a_player_font_passes_only_listed_with_its_hash_next_to_its_ofl(check, r
     assert check.main(["--repo", str(repo)]) == 0
 
 
+def test_a_listed_font_without_its_ofl_fails(check, repo, capsys):
+    (repo / FONTS).mkdir(parents=True)
+    (repo / FONTS / "Free.woff2").write_bytes(b"free font")
+    list_fonts(repo, Free_woff2=b"free font")
+    add(repo, FONTS + "Free.woff2", FONTS + "FONTS.sha256")
+    assert check.main(["--repo", str(repo)]) == 1
+    assert "fonts/Free.woff2" in capsys.readouterr().out
+
+
 def test_a_listed_font_with_other_bytes_fails(check, repo, capsys):
     (repo / FONTS).mkdir(parents=True)
     (repo / FONTS / "Free.woff2").write_bytes(b"changed font")
