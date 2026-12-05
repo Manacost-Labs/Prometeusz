@@ -77,6 +77,7 @@ const kinds = await first.evaluate<string[]>(KINDS);
 await first.close();
 
 const report: Record<string, unknown> = {};
+const positions: Record<string, unknown> = {};
 for (const shot of SHOTS) {
   const page = await open(shot.query ?? '', shot.src);
   const own = shot.src ? await page.evaluate<string[]>(KINDS) : kinds;
@@ -95,6 +96,9 @@ for (const shot of SHOTS) {
   await page.waitForTimeout(150);
   await page.locator('#stage').screenshot({ path: join(out, `${shot.name}.png`) });
   report[shot.name] = { step, kind: shot.kind, t: Math.round(t), duration: tl.duration };
+  // Object centers in the 1600x900 frame: the player's side of the AC25 table (game | player).
+  positions[shot.name] = await page.evaluate(`Object.values(window.__scene.debug.state().objects).map((o) => {
+    const [x, y] = window.__scene.debug.screenOf(o); return { key: o.key, kind: o.kind, cardId: o.cardId, x: Math.round(x * 10) / 10, y: Math.round(y * 10) / 10 }; })`);
   await page.close();
 }
 
@@ -137,6 +141,7 @@ const vsync = await measure(paced, null);
 await paced.close();
 report.perf = { steps: [from, to], gl: process.env.GL ?? 'd3d11', unlimited: work, vsync };
 
+writeFileSync(join(out, 'positions.json'), JSON.stringify(positions, null, 1) + '\n');
 writeFileSync(join(out, 'network.json'), JSON.stringify(Object.fromEntries(hosts), null, 2) + '\n');
 writeFileSync(join(out, 'report.json'), JSON.stringify({ shots: report, problems }, null, 2) + '\n');
 console.log(JSON.stringify({ out, report, hosts: Object.fromEntries(hosts), problems: problems.slice(0, 20) }, null, 2));

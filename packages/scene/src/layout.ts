@@ -32,8 +32,8 @@ export const FRIENDLY_HERO: Zone = { center: [-7.7726, 0.0056, -8.054], scale: 1
 /** Bob in the tavern, the opponent's hero in combat. */
 export const OPPOSING_HERO: Zone = { center: [-7.7513, 0.04, -0.9255], scale: 1.15 };
 export const FRIENDLY_HERO_POWER: Zone = { center: [-5.787, 0.233, -8.090], scale: 1 };
-/** Not in R3D (only the friendly power was read): mirrored from ours over the hero. Калибровать. */
-export const OPPOSING_HERO_POWER: Zone = { center: [-5.787, 0.267, -0.95], scale: 1 };
+/** `Zone_Opposing_HeroPower`, PC override (2.2189, 0.3518, 3.08) under ZoneMgr (`out/prefabs/BoardStandardGame`). */
+export const OPPOSING_HERO_POWER: Zone = { center: [-5.781, 0.0042, -1.42], scale: 1 };
 
 /** `ZoneGameModeButton` slots on PC; per-axis scale of the slot (the button prefab is drawn with its x scale). */
 export const BUTTONS = {

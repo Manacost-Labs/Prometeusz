@@ -25,7 +25,9 @@ await scene.show(1, { animate: true, speed: 2 });   // resolves when the step's 
 - `show(i, { animate })`: a running animation is first brought to its end; `animate: false` (or `reducedMotion`)
   shows `snapshot(i)` at once; `animate: true` plays the timeline of step `i` from the snapshot of step `i - 1`.
 - `durationOf(i)`: milliseconds at x1 (the speed divides it).
-- `setMarks(on)`: our step marks (design.md §П3), drawn only while no animation runs; they fade in over 120 ms.
+- `setMarks(on)`: our step marks (design.md §П3: actor and target rings, arrow, damage badges), drawn only while no
+  animation runs; they fade in over 120 ms. The partner mark of Duos (§П3) is drawn whenever a partner card is on
+  the table, marks on or off ("Напарник" / "Partner" by `lang`).
 - `on('missing-art' | 'webgl-lost' | 'pack-error', cb)`: a card id without art (once per card), the lost context,
   a fixed texture of the pack that failed. Returns the unsubscribe function.
 - `replay` is `BgReplay` of `@hearthpulse/hpr` (the contract names it `Replay`).
@@ -101,7 +103,8 @@ npm run -w @hearthpulse/scene dev        # http://localhost:5174/dev.html
 ```
 
 `HP_ASSETS_DIR` (default `D:\HeartLens-main\hs-assets`) and `HP_SCENE_DIR` (default the R3D export in the task
-folder) point at files outside git. Query: `src` (replay URL, default `/fixtures/battlegrounds-steps.web.hpr`),
+folder) point at files outside git; `HP_REPLAY_DIR`, when set, serves a folder of replay copies at `/local-replays/`
+(copies in a temporary folder, never the app's replays folder). Query: `src` (replay URL, default `/fixtures/battlegrounds-steps.web.hpr`),
 `step`, `t` (ms into the step), `marks=1`, `reduced=1`, `lang=en`, `w`/`h`/`dpr`, `shot=1`.
 
 Shots and the x4 frame trace, under the shared-PC mutex and never with Hearthstone running:
@@ -112,7 +115,9 @@ powershell -File packages/scene/scripts/run-locked.ps1 node packages/scene/scrip
 
 `SHOTS_DIR` (default `packages/scene/shots/`, git-ignored) gets `tavern`, `buy-mid`, `play-mid`, `combat-start`,
 `attack-mid`, `deaths-mid`, `combat-end` (design.md §П1 moments), `hero-choice`, `discover`, `marks`, plus
-`network.json` (hosts asked), `report.json` (steps, times, frame statistics) and `trace-x4.json` (Chrome trace).
+`network.json` (hosts asked), `report.json` (steps, times, frame statistics), `positions.json` (every object's
+center in the 1600x900 frame of each shot: the player's column of the AC25 table) and `trace-x4.json` (Chrome trace
+of the x4 combat at an unlimited frame rate; the same combat is then measured again at vsync).
 `GL=swiftshader` renders in software; `REPLAY` picks another replay URL.
 
 ## Checks
@@ -124,6 +129,7 @@ powershell -File packages/scene/scripts/run-locked.ps1 node packages/scene/scrip
   a synthetic combat and on every fixture step; buy, play and refresh tracks.
 - `test/scene.test.ts` (AC15): the table holds exactly the frame's cards by the rules above; dying cards; Duos;
   the layout projects where the R3D render put the zones.
+- `test/kit.test.ts`: a pack model read back into Unity space (X, `v`, winding, node matrices).
 - `test/textures.test.ts` (AC14): at most 256 textures, the least recently used evicted and disposed, one load per
   URL, the next three steps preloaded, portraits from the pack and renders from the CDN only.
 

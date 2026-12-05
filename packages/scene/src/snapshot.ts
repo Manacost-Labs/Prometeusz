@@ -31,9 +31,6 @@ export function frameContexts(steps: readonly BgStep[], cards?: CardBook): Frame
   });
 }
 
-const MINION_TYPES = new Set(['MINION']);
-const HERO_TYPES = new Set(['HERO']);
-
 function blank(key: string, kind: ObjKind, at: Vec3, scale: number): Obj {
   return {
     key, kind, id: 0, side: null, cardId: '', x: at[0], y: at[1], z: at[2], scale, rot: 0, alpha: 1,
@@ -111,7 +108,7 @@ export function snapshot(frame: BgFrame, ctx: FrameContext): SceneState {
   // Heroes and hero powers.
   for (const c of live) {
     if (c.zone !== 'PLAY') continue;
-    if (HERO_TYPES.has(c.type)) {
+    if (c.type === 'HERO') {
       if (c.side === 'L') put(cardObj(c, 'hero', FRIENDLY_HERO.center, FRIENDLY_HERO.scale, cards));
       else if (c.side === 'O' && combat) put(cardObj(c, 'hero', OPPOSING_HERO.center, OPPOSING_HERO.scale, cards));
     } else if (c.type === 'HERO_POWER') {
@@ -124,19 +121,19 @@ export function snapshot(frame: BgFrame, ctx: FrameContext): SceneState {
   }
 
   // Our row (with the partner's cards in Duos), Bob's offer, the opponent's row.
-  const ours = row([...inPlay('L'), ...inPlay('P')].filter((c) => MINION_TYPES.has(c.type)));
+  const ours = row([...inPlay('L'), ...inPlay('P')].filter((c) => c.type === 'MINION'));
   ours.forEach((c, i) => {
     put(cardObj(c, 'minion', slotPosition(FRIENDLY_PLAY, i, ours.length), FRIENDLY_PLAY.scale, cards));
   });
   if (shop) {
-    const offer = row(inPlay('B').filter((c) => !HERO_TYPES.has(c.type) && c.type !== 'HERO_POWER'));
+    const offer = row(inPlay('B').filter((c) => c.type !== 'HERO' && c.type !== 'HERO_POWER'));
     offer.forEach((c, i) => {
-      const kind: ObjKind = MINION_TYPES.has(c.type) ? 'minion' : 'spell';
+      const kind: ObjKind = c.type === 'MINION' ? 'minion' : 'spell';
       put(cardObj(c, kind, slotPosition(OPPOSING_PLAY, i, offer.length), OPPOSING_PLAY.scale, cards));
     });
   }
   if (combat) {
-    const theirs = row(inPlay('O').filter((c) => MINION_TYPES.has(c.type)));
+    const theirs = row(inPlay('O').filter((c) => c.type === 'MINION'));
     theirs.forEach((c, i) => {
       put(cardObj(c, 'minion', slotPosition(OPPOSING_PLAY, i, theirs.length), OPPOSING_PLAY.scale, cards));
     });
@@ -144,8 +141,8 @@ export function snapshot(frame: BgFrame, ctx: FrameContext): SceneState {
 
   // Our trinkets, quest and its reward: their own sockets (BG_Trinket1/2, then beside them).
   const extras = live.filter(
-    (c) => c.side === 'L' && (c.zone === 'SECRET' || (c.zone === 'PLAY' && !MINION_TYPES.has(c.type)
-      && !HERO_TYPES.has(c.type) && c.type !== 'HERO_POWER')),
+    (c) => c.side === 'L' && (c.zone === 'SECRET' || (c.zone === 'PLAY' && c.type !== 'MINION'
+      && c.type !== 'HERO' && c.type !== 'HERO_POWER')),
   );
   const sockets: Vec3[] = [[-9.35, 0.1524, -8.62], [-10.22, 0.1524, -7.83], [-9.8, 0.3124, -8.07], [-10.9, 0.15, -8.9]];
   extras.sort((a, b) => a.position - b.position || a.id - b.id).forEach((c, i) => {

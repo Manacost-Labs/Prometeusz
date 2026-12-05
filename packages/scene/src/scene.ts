@@ -41,6 +41,7 @@ export class StepScenes {
   readonly contexts: FrameContext[];
   private readonly snaps = new Map<number, SceneState>();
   private readonly timelines = new Map<number, Timeline>();
+  private readonly durations = new Map<number, number>();
   readonly replay: BgReplay;
 
   constructor(replay: BgReplay, cards?: CardBook) {
@@ -72,8 +73,14 @@ export class StepScenes {
       tl = choreograph(this.snapshot(i - 1), step, this.snapshot(i));
       this.timelines.set(i, tl);
       if (this.timelines.size > 64) this.timelines.delete(this.timelines.keys().next().value as number);
+      this.durations.set(i, tl.duration);
     }
     return tl;
+  }
+
+  /** Milliseconds at x1; kept for every step (the player's timeline asks for all of them). */
+  duration(i: number): number {
+    return this.durations.get(i) ?? this.timeline(i).duration;
   }
 }
 
@@ -327,7 +334,7 @@ export async function createScene(canvas: HTMLCanvasElement, o: SceneOptions): P
 
   const scene: ReplayScene = {
     stepCount: steps.count,
-    durationOf: (i) => (i >= 0 && i < steps.count ? steps.timeline(i).duration : 0),
+    durationOf: (i) => (i >= 0 && i < steps.count ? steps.duration(i) : 0),
     show(i, opts) {
       finish();
       const step = Math.min(Math.max(Math.trunc(i), 0), steps.count - 1);
