@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import io
 import json
+import re
 from pathlib import Path
 
 import numpy as np
@@ -15,6 +16,8 @@ from hp_assets.manifest import sha256_hex, source_allowed
 SCENE_VERSION = 1
 CHANNEL_WIDTHS = {"pos": 3, "nrm": 3, "uv0": 2, "uv1": 2, "col": 4}
 CAMERA_FIELDS = ("pos", "quat", "fov", "near", "far")
+# The engine's built-in resources ship with the client too (Hearthstone_Data/Resources): the Quad mesh, for one.
+BUILT_IN = re.compile(r"^(?:unity default resources|unity_builtin_extra):[^:]*$")
 
 
 def read_file(root: Path, label: str, entry: dict, problems: list[str]) -> bytes | None:
@@ -30,7 +33,8 @@ def read_file(root: Path, label: str, entry: dict, problems: list[str]) -> bytes
 
 
 def check_source(label: str, entry: dict, problems: list[str]) -> None:
-    if not source_allowed("scene", entry.get("source", "")):
+    source = entry.get("source", "")
+    if not source_allowed("scene", source) and not BUILT_IN.match(source):
         problems.append(f"{label}: source {entry.get('source')!r} is not a client object")
 
 
@@ -154,8 +158,10 @@ def check_scene(root: Path, section: dict | None) -> tuple[list[str], dict]:
         if name not in scene.get("boards", {}):
             problems.append(f"scene has no {name} board")
     for name, clip in clips.items():
-        if clip.get("name") != name or (not clip.get("curves") and not clip.get("events")):
-            problems.append(f"clip {name}: empty or misnamed")
+        if clip.get("name") != name:
+            problems.append(f"clip {name}: named {clip.get('name')!r} inside")
+        if any(not curve.get("keys") for curve in clip.get("curves", [])):
+            problems.append(f"clip {name}: a curve without keys")
     fsms = documents["fsm"].get("fsms", {})
     for spell, instance in scene.get("spells", {}).items():
         for path in instance.get("fsm", []):
@@ -169,6 +175,7 @@ def check_scene(root: Path, section: dict | None) -> tuple[list[str], dict]:
         "sceneMaterials": len(ids["material"]),
         "sceneTextures": len(textures),
         "clips": len(clips),
+        "emptyClips": sum(1 for c in clips.values() if not c.get("curves") and not c.get("events")),
         "fsms": len(fsms),
     }
     return problems, summary

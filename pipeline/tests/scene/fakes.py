@@ -177,7 +177,8 @@ def scene_pack(tmp_path):
     actor["animations"] = [{"path": "Card_Play_Ally", "clips": ["AllyInPlay_ReadyAttack"]}]
     scene = {"version": 1, "boards": {"tavern": board, "combat": board}, "actors": {"minion": actor},
              "spells": {"taunt": {**actor, "fsm": ["spell:taunt|Card_Play_Ally"]}}, **pool.section()}
-    clips = {"clips": {"AllyInPlay_ReadyAttack": {"name": "AllyInPlay_ReadyAttack", "curves": [{"keys": []}]}}}
+    clips = {"clips": {"AllyInPlay_ReadyAttack": {"name": "AllyInPlay_ReadyAttack",
+                                                  "curves": [{"keys": [{"t": 0.0}]}]}}}
     fsm = {"fsms": {"spell:taunt|Card_Play_Ally": {"states": []}}}
     section = document(tmp_path, "scene", scene)
     section.update(layout=document(tmp_path, "layout", LAYOUT), clips=document(tmp_path, "clips", clips),
