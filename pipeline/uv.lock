@@ -178,6 +178,7 @@ name = "hp-assets"
 version = "0.1.0"
 source = { editable = "." }
 dependencies = [
+    { name = "lz4" },
     { name = "numpy" },
     { name = "pillow" },
     { name = "typetreegeneratorapi" },
@@ -192,6 +193,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
+    { name = "lz4", specifier = ">=4.4" },
     { name = "numpy", specifier = ">=2.2" },
     { name = "pillow", specifier = ">=12" },
     { name = "typetreegeneratorapi", specifier = "==0.0.10" },

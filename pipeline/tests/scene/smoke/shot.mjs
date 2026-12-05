@@ -1,17 +1,33 @@
-// Smoke render of the pack's `scene` section with three.js in headless Chromium (manual check, not run by pytest).
+// Smoke render of a pack's `scene` section with three.js in headless Chromium.
 //
-//   node shot.mjs <pack folder hs-assets/<build>> <node_modules with three + playwright-core> <board> <out.png> [w h]
+//   node shot.mjs <pack folder> <node_modules with three + playwright-core> <tavern|combat> <out.png> [w h]
 //
-// Serves three folders over http: /pack (the asset pack), /smoke (this folder), /node_modules. Prints the page's
-// console, page errors and failed requests; exits 1 when the scene did not finish loading.
+// Serves /pack (the pack), /smoke (this folder) and /node_modules over http. Exit 0 only when the scene loaded with no
+// page error, no failed request, no console error and no matrix or texture error of view.js; otherwise 1 with the
+// reasons. Chromium: PLAYWRIGHT_CHROMIUM, else the newest %LOCALAPPDATA%\ms-playwright\chromium-*.
 import http from 'node:http';
-import { readFile } from 'node:fs/promises';
+import { readFile, readdir } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
 import { extname, join, resolve } from 'node:path';
 import { createRequire } from 'node:module';
 
-const [, , pack, modules, board = 'tavern', out = 'scene.png', w = '1600', h = '900'] = process.argv;
+const [, , pack, modules, board, out, w = '1600', h = '900'] = process.argv;
+if (!pack || !modules || !board || !out) {
+  console.error('usage: node shot.mjs <pack> <node_modules> <tavern|combat> <out.png> [w h]');
+  process.exit(2);
+}
 const roots = { '/pack/': resolve(pack), '/smoke/': resolve(import.meta.dirname), '/node_modules/': resolve(modules) };
 const { chromium } = createRequire(join(resolve(modules), 'x.js'))('playwright-core');
+
+async function chromiumPath() {
+  if (process.env.PLAYWRIGHT_CHROMIUM) return process.env.PLAYWRIGHT_CHROMIUM;
+  const base = join(process.env.LOCALAPPDATA || '', 'ms-playwright');
+  const builds = (await readdir(base).catch(() => [])).filter((d) => /^chromium-\d+$/.test(d)).sort().reverse();
+  const found = builds.map((d) => join(base, d, 'chrome-win64', 'chrome.exe')).find((p) => existsSync(p));
+  if (!found) throw new Error('no Chromium: set PLAYWRIGHT_CHROMIUM');
+  return found;
+}
+
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.json': 'application/json',
   '.png': 'image/png', '.webp': 'image/webp', '.bin': 'application/octet-stream' };
 const server = http.createServer(async (req, res) => {
@@ -27,22 +43,23 @@ const server = http.createServer(async (req, res) => {
   } catch { res.writeHead(404); res.end(); }
 }).listen(0);
 const port = server.address().port;
-const exe = join(process.env.LOCALAPPDATA, 'ms-playwright/chromium-1255/chrome-win64/chrome.exe');
-const browser = await chromium.launch({ executablePath: exe, headless: true,
+const browser = await chromium.launch({ executablePath: await chromiumPath(), headless: true,
   args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
 const page = await browser.newPage({ viewport: { width: +w, height: +h } });
-const logs = [];
-page.on('console', (m) => logs.push(`${m.type()}: ${m.text()}`));
-page.on('pageerror', (e) => logs.push(`pageerror: ${e.message}`));
-page.on('response', (r) => { if (r.status() >= 400) logs.push(`HTTP ${r.status()} ${r.url()}`); });
+const failures = [];
+page.on('console', (m) => { if (m.type() === 'error') failures.push(`console: ${m.text()}`); });
+page.on('pageerror', (e) => failures.push(`pageerror: ${e.message}`));
+page.on('response', (r) => { if (r.status() >= 400) failures.push(`HTTP ${r.status()} ${r.url()}`); });
+const crashed = new Promise((done) => page.on('pageerror', done)); // a page error ends the wait at once
 await page.goto(`http://localhost:${port}/smoke/view.html?board=${board}&w=${w}&h=${h}`);
-let ok = true;
-await page.waitForFunction('window.__done === true', null, { timeout: 180000 }).catch((e) => {
-  ok = false; logs.push('timeout ' + e.message);
-});
+await Promise.race([page.waitForFunction('window.__done === true', null, { timeout: 180000 }), crashed])
+  .catch((e) => failures.push(`timeout ${e.message}`));
 await page.locator('canvas').screenshot({ path: resolve(out) });
-console.log(logs.join('\n'));
-console.log(JSON.stringify(await page.evaluate('window.__stats || null')));
+const stats = await page.evaluate('window.__stats || null');
+failures.push(...((stats && stats.errors) || []));
+if (stats && stats.gl) failures.push(`WebGL error ${stats.gl}`);
+console.log(JSON.stringify(stats));
+for (const failure of failures) console.error(failure);
 await browser.close();
 server.close();
-process.exit(ok ? 0 : 1);
+process.exit(failures.length ? 1 : 0);

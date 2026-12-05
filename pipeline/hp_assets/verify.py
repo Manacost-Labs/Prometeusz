@@ -16,6 +16,7 @@ from pathlib import Path
 from PIL import Image
 
 from hp_assets.manifest import ART_SOURCE, CLIENT_SOURCE, REQUIRED_KEYS, SCHEMA, sha256_hex, source_allowed
+from hp_assets.scene.verify import check_scene
 
 CARD_FIELDS = ("dbfId", "name", "type", "techLevel", "attack", "health", "mechanics", "races", "golden", "normal")
 ART_PATTERN = "art/{cardId}.webp"
@@ -175,6 +176,7 @@ def verify(root: Path, build: str | None = None, current: bool = True) -> tuple[
 
     check_art(check, manifest.get("art", {}), cards)
     check_models(check, manifest.get("models", {}))
+    scene = check_scene(check, manifest.get("scene"), build)
     for name, font in manifest.get("fonts", {}).items():
         check.file(f"fonts.{name}", font, CLIENT_SOURCE)
         if "page" in font:
@@ -188,7 +190,8 @@ def verify(root: Path, build: str | None = None, current: bool = True) -> tuple[
     art = manifest.get("art", {})
     summary = {"images": len(images), "models": len(manifest.get("models", {})), "artFiles": art.get("count"),
                "artCards": art.get("cards"), "artFallback": len(art.get("fallback", [])),
-               "artMissing": len(art.get("missing", [])), "cards": len(cards), "fonts": len(manifest.get("fonts", {}))}
+               "artMissing": len(art.get("missing", [])), "cards": len(cards), "fonts": len(manifest.get("fonts", {})),
+               **scene}
     return check.problems, summary
 
 

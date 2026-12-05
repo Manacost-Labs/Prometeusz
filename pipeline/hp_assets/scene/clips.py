@@ -64,9 +64,18 @@ def curve_entry(path: str, prop: str, curve: dict, axes: str, **extra) -> dict:
     return entry
 
 
+def muscle_curves(tree: dict) -> bool:
+    """Whether a Mecanim clip holds streamed, dense or constant curve data."""
+    clip = ((tree.get("m_MuscleClip") or {}).get("m_Clip") or {}).get("data") or {}
+    return bool((clip.get("m_StreamedClip") or {}).get("data") or (clip.get("m_DenseClip") or {}).get("m_SampleArray")
+                or (clip.get("m_ConstantClip") or {}).get("data"))
+
+
 def clip_json(tree: dict) -> dict:
-    """One AnimationClip typetree -> {name, length, rate, wrap, legacy, events, curves}; `length` is the last key time
-    (legacy clips play to their last key)."""
+    """One AnimationClip typetree -> {name, length, rate, wrap, legacy, events, curves}. `length` is the last key or
+    the last event, whichever is later: a legacy clip plays to its end, and an events-only clip
+    (`AllyAttack_Freindly_BIRTH_AnimEvents`, `Actor_Summon_In`) lasts until its last event. Curves this export cannot
+    read (compressed rotations, a Mecanim muscle clip) make the clip `unsupported`; `verify` fails on it."""
     curves = []
     for field, prop, axes in VECTOR_CURVES:
         for item in tree.get(field, []):
@@ -76,29 +85,34 @@ def clip_json(tree: dict) -> dict:
                                   classId=item.get("classID")))
     pptr = [{"path": item["path"], "attr": item["attribute"], "keys": len(item.get("curve", []))}
             for item in tree.get("m_PPtrCurves", [])]
-    times = [key["t"] for curve in curves for key in curve["keys"] if isinstance(key["t"], float | int)]
-    muscle = tree.get("m_MuscleClip") or {}
+    events = [
+        {
+            "t": number(event["time"]),
+            "fn": event["functionName"],
+            "data": event.get("data") or "",
+            "f": number(event.get("floatParameter", 0.0)),
+            "i": event.get("intParameter", 0),
+        }
+        for event in tree.get("m_Events", [])
+    ]
+    times = [key["t"] for curve in curves for key in curve["keys"]] + [event["t"] for event in events]
+    legacy = bool(tree.get("m_Legacy"))
     result = {
         "name": tree["m_Name"],
-        "length": round(max(times, default=0.0), ROUND),
+        "length": round(max((t for t in times if isinstance(t, float | int)), default=0.0), ROUND),
         "rate": tree.get("m_SampleRate"),
         "wrap": tree.get("m_WrapMode"),
-        "legacy": bool(tree.get("m_Legacy")),
-        "compressed": bool(tree.get("m_Compressed")),
-        "events": [
-            {
-                "t": number(event["time"]),
-                "fn": event["functionName"],
-                "data": event.get("data") or "",
-                "f": number(event.get("floatParameter", 0.0)),
-                "i": event.get("intParameter", 0),
-            }
-            for event in tree.get("m_Events", [])
-        ],
+        "legacy": legacy,
+        "events": events,
         "curves": curves,
     }
     if pptr:
         result["pptrCurves"] = pptr  # sprite/material swaps: listed, not exported
-    if not result["legacy"] and muscle:
-        result["muscle"] = {"start": muscle.get("m_StartTime"), "stop": muscle.get("m_StopTime")}
+    unsupported = []
+    if tree.get("m_Compressed") and tree.get("m_CompressedRotationCurves"):
+        unsupported.append("compressed rotation curves")
+    if not legacy and muscle_curves(tree):
+        unsupported.append("Mecanim (muscle) curves")
+    if unsupported:
+        result["unsupported"] = ", ".join(unsupported)
     return result

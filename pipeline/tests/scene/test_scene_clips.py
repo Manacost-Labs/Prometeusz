@@ -76,3 +76,23 @@ def test_material_curves_name_their_property_and_infinite_slopes_survive_json():
     assert key["in"] == ["Infinity"] and key["out"] == ["-Infinity"]
     text = json.dumps(clip, allow_nan=False)  # strict JSON: no Infinity/NaN literals
     assert json.loads(text) == clip
+
+
+def test_an_events_only_clip_lasts_until_its_last_event():
+    """AllyAttack_Freindly_BIRTH_AnimEvents: no curves, OnStateFinished at 0.5333 s (R3D 0.533)."""
+    tree = {"m_Name": "AllyAttack_Freindly_BIRTH_AnimEvents", "m_Legacy": True, "m_SampleRate": 60.0,
+            "m_Events": [{"time": 0.5333, "functionName": "OnStateFinished", "data": "", "floatParameter": 0.0,
+                          "intParameter": 0}]}
+    clip = clip_json(tree)
+    assert clip["length"] == 0.5333 and clip["curves"] == [] and "unsupported" not in clip
+    longer = clip_json({**ready_attack(), "m_Events": [{"time": 0.4, "functionName": "OnSpellFinished"}]})
+    assert longer["length"] == 0.4  # an event after the last key extends the clip
+
+
+def test_curves_this_export_cannot_read_mark_the_clip_unsupported():
+    compressed = clip_json({**ready_attack(), "m_Compressed": True, "m_CompressedRotationCurves": [{"path": ""}]})
+    assert compressed["unsupported"] == "compressed rotation curves"
+    mecanim = clip_json({"m_Name": "FX_Reborn", "m_Legacy": False, "m_MuscleClip": {
+        "m_Clip": {"data": {"m_StreamedClip": {"data": [1, 2, 3]}, "m_DenseClip": {}, "m_ConstantClip": {}}}}})
+    assert mecanim["unsupported"] == "Mecanim (muscle) curves"
+    assert "unsupported" not in clip_json(ready_attack())

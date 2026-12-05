@@ -30,6 +30,13 @@ BYTE_VALUES = {
     "FsmFloat": "<f", "FsmInt": "<i", "FsmBool": "<?", "FsmVector2": "<2f", "FsmVector3": "<3f", "FsmColor": "<4f",
     "FsmRect": "<4f", "FsmQuaternion": "<4f",
 }
+# Fsm* value types may also sit in a typed list of actionData (paramByteDataSize 0, paramDataPos = index): 78 of
+# 1531 parameters of the 37.2 keyword spells (poisonous, venomous, reborn) are stored that way.
+TYPED_LISTS = {
+    "FsmFloat": "fsmFloatParams", "FsmInt": "fsmIntParams", "FsmBool": "fsmBoolParams",
+    "FsmVector2": "fsmVector2Params", "FsmVector3": "fsmVector3Params", "FsmColor": "fsmColorParams",
+    "FsmRect": "fsmRectParams", "FsmQuaternion": "fsmQuaternionParams",
+}
 # Index types: the typed list in actionData that paramDataPos points into.
 LISTS = {
     "String": "stringParams", "FsmString": "fsmStringParams", "FsmGameObject": "fsmGameObjectParams",
@@ -63,16 +70,36 @@ def plain(values) -> object:
     return values[0] if len(values) == 1 else values
 
 
+def variable(name: str, value=None) -> dict:
+    """A parameter that reads an FSM variable. PlayMaker's "None" (an optional parameter left unset, e.g.
+    `iTweenScaleTo.speed`) is the variable flag without a name: {"none": true}, never a value to use."""
+    if not name:
+        return {"none": True}
+    return {"var": name} if value is None else {"var": name, "value": value}
+
+
 def byte_value(kind: str, raw: bytes) -> object:
-    """A byteData parameter: the value, or {"var": name, "value": default} when it reads an FSM variable."""
+    """A byteData parameter: the value, or a variable when it reads one."""
     if kind == "FsmEvent":
         return raw.decode("utf-8", "replace") or None
     fmt = BYTE_VALUES[kind]
     size = struct.calcsize(fmt)
     value = plain(struct.unpack_from(fmt, raw))
     if kind.startswith("Fsm") and len(raw) > size and raw[size]:
-        return {"var": raw[size + 1 :].decode("utf-8", "replace"), "value": value}
+        return variable(raw[size + 1 :].decode("utf-8", "replace"), value)
     return value
+
+
+def typed_value(kind: str, item: dict) -> object:
+    """An Fsm* value kept in its typed list: {value, useVariable, name, ...}."""
+    value = item.get("value")
+    if isinstance(value, dict):
+        value = [number(v) for v in value.values()]
+    elif isinstance(value, float):
+        value = number(value)
+    elif kind == "FsmBool":
+        value = bool(value)
+    return variable(item.get("name", ""), value) if item.get("useVariable") else value
 
 
 def curve_keys(curve: dict) -> list[list]:
@@ -87,21 +114,22 @@ def list_value(kind: str, item, ref: Ref) -> object:
     if kind in ("ObjectReference", "GameObject"):
         return ref(item)
     if kind == "FsmString":
-        return {"var": item["name"], "value": item["value"]} if item.get("useVariable") else item.get("value")
+        return variable(item["name"], item["value"]) if item.get("useVariable") else item.get("value")
     if kind == "FsmGameObject":
-        return {"var": item["name"]} if item.get("useVariable") else ref(item.get("value"))
+        return variable(item["name"]) if item.get("useVariable") else ref(item.get("value"))
     if kind == "FsmOwnerDefault":
         option = item.get("ownerOption", 0)
         if option == 0:
             return "owner"
         return list_value("FsmGameObject", item.get("gameObject", {}), ref)
     if kind in ("FsmObject", "FsmMaterial", "FsmTexture"):
-        return {"var": item["name"]} if item.get("useVariable") else ref(item.get("value"))
+        return variable(item["name"]) if item.get("useVariable") else ref(item.get("value"))
     if kind in ("AnimationCurve", "FsmAnimationCurve"):
         return {"keys": curve_keys(item.get("curve", item))}
     if kind == "FsmEnum":
-        return {"var": item["name"]} if item.get("useVariable") else {"enum": item.get("enumName"),
-                                                                       "value": item.get("intValue")}
+        if item.get("useVariable"):
+            return variable(item["name"])
+        return {"enum": item.get("enumName"), "value": item.get("intValue")}
     if kind == "FsmEventTarget":
         return {"target": item.get("target"), "excludeSelf": item.get("excludeSelf", {}).get("value")}
     if kind == "FsmVar":
@@ -124,7 +152,9 @@ def actions(data: dict, ref: Ref) -> list[dict]:
             position = data["paramDataPos"][p]
             size = data["paramByteDataSize"][p]
             try:
-                if kind in BYTE_VALUES or kind == "FsmEvent":
+                if kind in TYPED_LISTS and size == 0:
+                    params[name] = typed_value(kind, data[TYPED_LISTS[kind]][position])
+                elif kind in BYTE_VALUES or kind == "FsmEvent":
                     params[name] = byte_value(kind, blob[position : position + size])
                 elif kind in LISTS:
                     params[name] = list_value(kind, data.get(LISTS[kind], [])[position], ref)

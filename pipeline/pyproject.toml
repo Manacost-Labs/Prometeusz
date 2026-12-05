@@ -8,6 +8,7 @@ dependencies = [
     "Pillow>=12",
     "numpy>=2.2",
     "typetreegeneratorapi==0.0.10",
+    "lz4>=4.4",
 ]
 
 [dependency-groups]

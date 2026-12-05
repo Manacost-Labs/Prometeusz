@@ -108,12 +108,12 @@ class FakeUnity:
         return path_id
 
     def node(self, name: str, parent: int | None, position=(0.0, 0.0, 0.0), scale=(1.0, 1.0, 1.0),
-             active: bool = True) -> tuple[int, int]:
+             active: bool = True, rotation=(0.0, 0.0, 0.0, 1.0)) -> tuple[int, int]:
         """(GameObject id, Transform id); the transform is added to its parent's children."""
         game_object = self.add("GameObject", {"m_Name": name, "m_IsActive": int(active), "m_Layer": 0,
                                               "m_Component": []}, name)
         transform = self.add("Transform", {"m_GameObject": pptr(game_object), "m_LocalPosition": vec(*position),
-                                           "m_LocalRotation": quat(), "m_LocalScale": vec(*scale),
+                                           "m_LocalRotation": quat(*rotation), "m_LocalScale": vec(*scale),
                                            "m_Children": [], "m_Father": pptr(parent or 0)})
         self.trees[game_object]["m_Component"].append({"component": pptr(transform)})
         if parent:
@@ -162,25 +162,150 @@ LAYOUT = {
     "camera": {"pos": [-7.8, 19.6, -6.0], "quat": [0.687, 0.0, 0.0, 0.727], "fov": 34.87, "near": 1.0, "far": 30.0},
     "zones": {name: {"world": {"p": [0.0, 0.0, 0.0], "r": [0, 0, 0, 1], "s": [1, 1, 1]}}
               for name in ("Zone_Friendly_Play", "Zone_Opposing_Play", "Zone_Friendly_Hero", "Zone_Opposing_Hero")},
-    "code": {"source": "test"},
+    "code": {"build": "37.2.0.1", "source": "test"},
 }
+CLIP = "AllyInPlay_ReadyAttack.000003e9"
 
 
-def scene_pack(tmp_path):
-    """A pack with one prefab used as both boards, an actor and a spell."""
+def clip_tree(name: str, key_times=(0.0, 0.25), events=()) -> dict:
+    """A legacy AnimationClip typetree with one position curve."""
+    keys = [{"time": t, "value": vec(0, t, 0), "inSlope": vec(), "outSlope": vec(), "weightedMode": 0,
+             "inWeight": vec(), "outWeight": vec()} for t in key_times]
+    return {"m_Name": name, "m_Legacy": 1, "m_Compressed": 0, "m_SampleRate": 60.0, "m_WrapMode": 0,
+            "m_PositionCurves": [{"path": "", "curve": {"m_Curve": keys, "m_PreInfinity": 2, "m_PostInfinity": 2,
+                                                        "m_RotationOrder": 4}}] if keys else [],
+            "m_RotationCurves": [], "m_EulerCurves": [], "m_ScaleCurves": [], "m_FloatCurves": [],
+            "m_PPtrCurves": [], "m_Events": [{"time": t, "functionName": fn, "data": "", "floatParameter": 0.0,
+                                              "intParameter": 0} for t, fn in events]}
+
+
+def scene_pack(root):
+    """A scene section with one prefab as both boards, the actor and a spell, written into `root`."""
     unity = FakeUnity()
-    root, _ = minion(unity)
-    pool = Pool(unity, lambda shader: unity.name_of(shader), tmp_path, lossless_webp, read_mesh=unity.read_mesh)
+    prefab, _ = minion(unity)
+    pool = Pool(unity, lambda shader: unity.name_of(shader), root, lossless_webp, read_mesh=unity.read_mesh)
     walker = PrefabWalker(unity, pool)
-    actor = walker.walk(unity.file.objects[root], Part("Card_Play_Ally")).json()
-    board = walker.walk(unity.file.objects[root], Part("Card_Play_Ally", root_identity=False)).json()
-    actor["animations"] = [{"path": "Card_Play_Ally", "clips": ["AllyInPlay_ReadyAttack"]}]
+    actor = walker.walk(unity.file.objects[prefab], Part("Card_Play_Ally")).json()
+    board = walker.walk(unity.file.objects[prefab], Part("Card_Play_Ally", root_identity=False)).json()
+    actor["animations"] = [{"path": "Card_Play_Ally", "clips": [CLIP], "default": None}]
     scene = {"version": 1, "boards": {"tavern": board, "combat": board}, "actors": {"minion": actor},
              "spells": {"taunt": {**actor, "fsm": ["spell:taunt|Card_Play_Ally"]}}, **pool.section()}
-    clips = {"clips": {"AllyInPlay_ReadyAttack": {"name": "AllyInPlay_ReadyAttack",
-                                                  "curves": [{"keys": [{"t": 0.0}]}]}}}
+    clips = {"clips": {CLIP: {"name": "AllyInPlay_ReadyAttack", "length": 0.25, "events": [],
+                              "curves": [{"path": "", "prop": "position", "keys": [{"t": 0.0}]}]}}}
     fsm = {"fsms": {"spell:taunt|Card_Play_Ally": {"states": []}}}
-    section = document(tmp_path, "scene", scene)
-    section.update(layout=document(tmp_path, "layout", LAYOUT), clips=document(tmp_path, "clips", clips),
-                   fsm=document(tmp_path, "fsm", fsm))
+    section = document(root, "scene", scene)
+    section.update(layout=document(root, "layout", LAYOUT), clips=document(root, "clips", clips),
+                   fsm=document(root, "fsm", fsm))
     return section, scene
+
+
+def board_part(unity: FakeUnity, name: str, children: list[str], material: int, offset=0.0) -> int:
+    """A board prefab whose children each carry a one-quad mesh; returns the root transform."""
+    _, root = unity.node(name, None, position=(offset, 0.0, 0.0))
+    for child in children:
+        go, _ = unity.node(child, root, position=(1.0, 0.0, 0.0))
+        unity.renderer(go, unity.mesh(f"{child}_mesh", 1), [material])
+    return root
+
+
+def fake_client(unity: FakeUnity) -> tuple[list, str]:
+    """Every prefab a minimal `scene.toml` names, in one fake bundle: (object index rows, scene.toml text).
+
+    The combat board is two parts, the second (`Bacon_Wrapper`) shipping its `TableTop` inactive with a disabled
+    renderer, as BaconBoard does; the spell's SpellState names a clip on the actor."""
+    from hp_assets.census import Row
+
+    rows = []
+    shader = unity.add("Shader", {}, "Hero/Diffuse/Diffuse")
+    rows.append(Row("fake_bundle.unity3d", "Shader", "Hero/Diffuse/Diffuse", shader, 0, 0, ""))
+    plain = unity.material("Plain", shader, {"_MainTex": unity.texture("Plain_tex")})
+
+    def prefab(name: str, root: int) -> None:
+        rows.append(Row("fake_bundle.unity3d", "Prefab", name, root, 0, 0, ""))
+
+    prefab("Tavern_Board", board_part(unity, "Tavern_Board", ["Surface", "Frame"], plain))
+    prefab("Combat_Board", board_part(unity, "Combat_Board", ["Surface"], plain))
+    wrapper_go, wrapper = unity.node("Bacon_Wrapper", None)
+    top_go, _ = unity.node("TableTop", wrapper, active=False)
+    unity.renderer(top_go, unity.mesh("TableTop_mesh", 1), [plain], enabled=False)
+    planks_go, _ = unity.node("WoodPanels", wrapper)
+    unity.renderer(planks_go, unity.mesh("WoodPanels_mesh", 1), [plain])
+    light_go, _ = unity.node("Directional light Main", wrapper)
+    unity.component(light_go, "Light", {"m_Type": 1, "m_Color": {"r": 1.0, "g": 1.0, "b": 1.0, "a": 1.0},
+                                        "m_Intensity": 1.0, "m_Range": 10.0, "m_SpotAngle": 30.0,
+                                        "m_Shadows": {"m_Type": 2, "m_Strength": 0.5}, "m_Enabled": 1})
+    unity.component(wrapper_go, "MonoBehaviour", {"m_AmbientColor": {"r": 0.8, "g": 0.7, "b": 0.6, "a": 1.0},
+                                                  "m_DirectionalLightIntensity": 0.3, "m_Enabled": 1},
+                    script="BaconBoard")
+    prefab("Bacon_Wrapper", wrapper)
+
+    _, board = unity.node("BoardStandardGame", None)
+    _, zones = unity.node("ZoneMgr", board, position=(-8.0, -0.3476, -4.5))
+    for zone in ("Zone_Friendly_Play", "Zone_Opposing_Play", "Zone_Friendly_Hero", "Zone_Opposing_Hero"):
+        go, _ = unity.node(zone, zones, scale=(0.92, 0.92, 0.92))
+        unity.component(go, "MonoBehaviour", {"m_MaxSlots": 7, "m_Enabled": 1}, script="ZonePlay")
+        unity.component(go, "BoxCollider", {"m_Center": vec(), "m_Size": vec(12.0, 1.0, 2.0), "m_Enabled": 1})
+    _, bones = unity.node("Bones", board)
+    unity.node("EndTurnButton", bones, position=(-1.05, 0.24, -4.36))
+    prefab("BoardStandardGame", board)
+
+    cameras_go, cameras = unity.node("BoardCameras", None)
+    camera_go, _ = unity.node("Main Camera", cameras, position=(-7.8, 19.6, -6.0), rotation=(0.68708, 0, 0, 0.72658))
+    unity.component(camera_go, "Camera", {"field of view": 34.87045, "near clip plane": 1.0, "far clip plane": 30.0,
+                                          "m_GateFitMode": 2, "m_Enabled": 1})
+    unity.component(cameras_go, "MonoBehaviour", {"m_FieldOfViewDefault": 34.87045, "m_FieldOfViewZoomed": 25.0,
+                                                  "m_Enabled": 1}, script="BoardCameras")
+    prefab("BoardCameras", cameras)
+
+    actor, _ = minion(unity)
+    actor_go = unity.trees[actor]["m_GameObject"]["m_PathID"]
+    ready = unity.add("AnimationClip", clip_tree("AllyInPlay_ReadyAttack"), "AllyInPlay_ReadyAttack")
+    take = unity.add("AnimationClip", clip_tree("Take 001", (0.0, 0.5)), "Take 001")
+    unity.component(actor_go, "Animation", {"m_Animations": [pptr(ready), pptr(take)], "m_Animation": pptr(0),
+                                            "m_PlayAutomatically": 0, "m_WrapMode": 0})
+    prefab("Card_Play_Ally", actor)
+
+    spell_go, spell = unity.node("Card_Play_Ally_Taunt", None, scale=(1.0, 1.0, 1.0))
+    shield_go, _ = unity.node("Taunt_Shield_mesh", spell, scale=(0.1, 0.1, 0.1))
+    unity.renderer(shield_go, unity.mesh("Taunt_Shield_mesh", 1), [plain], enabled=False)
+    other_take = unity.add("AnimationClip", clip_tree("Take 001", (0.0, 1.0)), "Take 001")
+    unity.component(shield_go, "Animation", {"m_Animations": [pptr(other_take)], "m_Animation": pptr(other_take),
+                                             "m_PlayAutomatically": 0, "m_WrapMode": 0})
+    unity.component(spell_go, "MonoBehaviour", {"m_StateType": 1, "m_ExternalAnimatedObjects": [
+        {"m_Target": 1, "m_AnimClip": pptr(ready)}], "m_Enabled": 1}, script="SpellState")
+    prefab("Card_Play_Ally_Taunt", spell)
+
+    socket = "GameStart_HeroSocketIn_player"
+    unity.add("AnimationClip", clip_tree(socket, (0.0, 1.533)), socket)
+    spec = """
+[layout]
+board = { prefab = "BoardStandardGame" }
+cameras = { prefab = "BoardCameras" }
+camera_node = "Main Camera"
+light = { prefab = "Bacon_Wrapper" }
+zones = "ZoneMgr"
+bones = ["EndTurnButton"]
+attack = []
+
+[boards.tavern]
+parts = [{ prefab = "Tavern_Board" }]
+
+[boards.combat]
+parts = [
+  { prefab = "Combat_Board" },
+  { prefab = "Bacon_Wrapper", only = ["TableTop"], include_inactive = ["TableTop"] },
+]
+
+[actors.minion]
+prefab = "Card_Play_Ally"
+hidden = ["Highlight"]
+
+[spells.taunt]
+prefab = "Card_Play_Ally_Taunt"
+tag = "TAUNT"
+
+[clips]
+bundles = ["fake_bundle.unity3d"]
+names = ["GameStart_HeroSocketIn_player"]
+"""
+    return rows, spec

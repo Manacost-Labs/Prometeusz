@@ -20,6 +20,7 @@ import lz4.block
 import UnityPy
 from UnityPy.helpers.TypeTreeGenerator import TypeTreeGenerator
 
+from hp_assets.client import ClientError
 from hp_assets.manifest import write_if_changed
 
 UNITYFS = b"UnityFS\0"
@@ -87,14 +88,28 @@ def load_cab_index(client, cache: Path, log: Callable[[str], None] = print) -> d
     return index
 
 
-def typetree_generator(client) -> TypeTreeGenerator:
+# Assemblies that hold the MonoBehaviours the scene reads (Actor, ZonePlay, SpellState... and PlayMakerFSM).
+REQUIRED_ASSEMBLIES = ("Assembly-CSharp.dll", "PlayMaker.dll")
+
+
+class TypesUnavailable(ClientError):
+    """An assembly with types the scene reads did not load into the typetree generator (exit 1)."""
+
+
+def typetree_generator(client, log: Callable[[str], None] = print) -> TypeTreeGenerator:
     """Types of the client's MonoBehaviours from its managed assemblies (read into memory, never written)."""
     generator = TypeTreeGenerator(client.unity)
+    failed = []
     for dll in sorted((client.data_dir / "Managed").glob("*.dll")):
         try:
             generator.load_dll(dll.read_bytes())
-        except Exception:  # an assembly the generator cannot parse holds no type the export reads
-            continue
+        except Exception as error:
+            failed.append(f"{dll.name} ({type(error).__name__})")
+    if failed:
+        log(f"Typetree generator skipped {len(failed)} assemblies: {', '.join(failed)}")
+    if missing := [name for name in REQUIRED_ASSEMBLIES if any(entry.startswith(name) for entry in failed)]:
+        raise TypesUnavailable(f"the typetree generator cannot read {', '.join(missing)}: MonoBehaviours of the "
+                               "scene (Actor, PlayMakerFSM...) would come out empty")
     return generator
 
 
@@ -174,6 +189,12 @@ class Unity:
             if target is None:
                 return None
         return target.objects.get(pptr["m_PathID"])
+
+    def read_mesh(self, obj):
+        """A Mesh as the scene stores it (`export.MeshArrays`), read through P2's `model.read_mesh`."""
+        from hp_assets.scene.export import unity_mesh
+
+        return unity_mesh(obj)
 
     def tree(self, obj) -> dict:
         key = (obj.assets_file.name, obj.path_id)

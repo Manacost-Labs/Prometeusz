@@ -1,0 +1,181 @@
+"""The scene build on a synthetic client: boards of two parts, clips by id, a rebuild that rewrites nothing, and the
+`python -m hp_assets.scene.build` command: exit 2 when the game runs (before, after the lock, during the build),
+exit 1 without a pack or on a missing name, the live pack kept in every failure."""
+
+import contextlib
+import json
+from types import SimpleNamespace
+
+import pytest
+from scene_fakes import FakeUnity, fake_client, scene_pack
+
+from hp_assets import client as hs
+from hp_assets import verify as pack_verify
+from hp_assets.census import ObjectIndex
+from hp_assets.scene import build as scene_build
+from hp_assets.scene.export import MissingObject
+from hp_assets.scene.verify import check_scene
+from hp_assets.verify import Check
+
+BUILD = "37.2.0.1"
+
+
+def build(tmp_path, spec_edit=lambda text: text, guard=hs.no_guard, log=None):
+    unity = FakeUnity()
+    rows, spec = fake_client(unity)
+    spec_file = tmp_path / "scene.toml"
+    spec_file.write_text(spec_edit(spec), encoding="utf-8")
+    root = tmp_path / "pack"
+    section = scene_build.build_scene(SimpleNamespace(build=BUILD), root, tmp_path / "cache", spec_file=spec_file,
+                                      log=log or (lambda line: None), index=ObjectIndex(rows), guard=guard,
+                                      unity=unity)
+    return root, section
+
+
+def read(root, section, name="file"):
+    entry = section if name == "file" else section[name]
+    return json.loads((root / entry["file"]).read_text(encoding="utf-8"))
+
+
+def test_a_board_of_two_parts_keeps_each_parts_hierarchy(tmp_path):
+    root, section = build(tmp_path)
+    combat = read(root, section)["boards"]["combat"]
+    paths = [t["path"] for t in combat["transforms"]]
+    second = paths.index("Bacon_Wrapper")
+    assert combat["transforms"][second]["parent"] == -1 and second == paths.index("Combat_Board/Surface") + 1
+    table = next(n for n in combat["nodes"] if n["path"] == "Bacon_Wrapper/TableTop")
+    assert combat["transforms"][table["t"]]["path"] == "Bacon_Wrapper/TableTop"
+    assert combat["transforms"][combat["transforms"][table["t"]]["parent"]]["path"] == "Bacon_Wrapper"
+    assert table["visible"] and not table["enabled"]  # inactive and disabled in the prefab, on by the code
+    assert [n["path"] for n in combat["nodes"]] == ["Combat_Board/Surface", "Bacon_Wrapper/TableTop"]
+
+
+def test_the_scene_passes_verify_and_clips_are_told_apart(tmp_path):
+    lines = []
+    root, section = build(tmp_path, log=lines.append)
+    check = Check(root)
+    summary = check_scene(check, section, BUILD)
+    assert check.problems == []
+    assert summary["layoutCodeRecheck"] is True and any("recheck the rules for 37.2.0.1" in line for line in lines)
+    scene, clips = read(root, section), read(root, section, "clips")
+    actor_clips = scene["actors"]["minion"]["animations"][0]["clips"]
+    spell_clip = scene["spells"]["taunt"]["animations"][0]["default"]
+    assert [clips["clips"][c]["name"] for c in actor_clips] == ["AllyInPlay_ReadyAttack", "Take 001"]
+    assert clips["clips"][spell_clip]["name"] == "Take 001" and spell_clip not in actor_clips
+    state = next(b for b in scene["spells"]["taunt"]["behaviours"] if b["class"] == "SpellState")
+    assert state["fields"]["m_ExternalAnimatedObjects"][0]["m_AnimClip"] == {"clip": actor_clips[0]}
+    assert clips["clips"][clips["named"]["GameStart_HeroSocketIn_player"]]["length"] == 1.533
+    layout = read(root, section, "layout")
+    assert layout["zones"]["Zone_Friendly_Play"]["slotWidth"] == pytest.approx(12 * 0.92 / 7, abs=1e-6)
+    assert layout["camera"]["fov"] == 34.87045 and layout["light"]["intensity"] == 0.3
+
+
+def test_a_rebuild_rewrites_nothing(tmp_path):
+    root, first = build(tmp_path)
+    before = {p: (p.stat().st_mtime_ns, p.read_bytes()) for p in root.rglob("*") if p.is_file()}
+    _, second = build(tmp_path)
+    after = {p: (p.stat().st_mtime_ns, p.read_bytes()) for p in root.rglob("*") if p.is_file()}
+    assert second == first and after == before
+
+
+def test_the_guard_runs_between_prefabs_and_a_missing_name_stops_the_build(tmp_path):
+    calls = []
+    build(tmp_path, guard=lambda force=False: calls.append(force))
+    assert len(calls) >= 8  # every board part, actor, spell, layout prefab and clip bundle
+    with pytest.raises(MissingObject, match="GameStart_HeroSocketIn_player_v2"):
+        build(tmp_path, spec_edit=lambda text: text.replace('"GameStart_HeroSocketIn_player"',
+                                                            '"GameStart_HeroSocketIn_player_v2"'))
+
+
+class Machine:
+    """The CLI's world: the processes that run, the shared lock, and a scene build that writes a synthetic scene."""
+
+    def __init__(self, monkeypatch, tmp_path) -> None:
+        self.running: list[str] = []
+        self.out = tmp_path / "hs-assets"
+        self.live = self.out / BUILD
+        self.live.mkdir(parents=True)
+        self.manifest = {"schema": 1, "client": {"build": BUILD}, "created": "2026-12-06T00:00:00Z",
+                         "images": {"a": 1}, "models": {"m": 1}, "flipbooks": {}, "art": {"count": 0}}
+        (self.live / "manifest.json").write_text(json.dumps(self.manifest), encoding="utf-8")
+        (self.live / "keep.bin").write_bytes(b"live file")
+        self.on_build = lambda: None
+        self.problems: list[str] = []
+        monkeypatch.setattr(hs, "running_processes", lambda names=hs.GAME_PROCESSES: list(self.running))
+        monkeypatch.setattr(hs, "open_client", lambda game: SimpleNamespace(build=BUILD))
+        monkeypatch.setattr(hs, "machine_lock", self.lock)
+        monkeypatch.setattr(scene_build, "build_scene", self.build_scene)
+        monkeypatch.setattr(pack_verify, "verify", lambda root, build, current=True: (list(self.problems), {}))
+        self.on_lock = lambda: None
+
+    @contextlib.contextmanager
+    def lock(self, log=print):
+        self.on_lock()
+        yield
+
+    def build_scene(self, client, root, cache, jobs=4, log=print, guard=hs.no_guard):
+        section, _ = scene_pack(root)
+        self.on_build()
+        guard()
+        return {**section, "counts": {"nodes": 12}}
+
+    def snapshot(self) -> dict:
+        return {p.relative_to(self.out).as_posix(): p.read_bytes() for p in self.out.rglob("*") if p.is_file()}
+
+    def run(self) -> int:
+        return scene_build.main(["--out", str(self.out), "--cache", str(self.out / ".cache")])
+
+
+@pytest.fixture
+def machine(monkeypatch, tmp_path):
+    return Machine(monkeypatch, tmp_path)
+
+
+def test_the_scene_goes_into_the_manifest_after_models_and_the_rest_stays(machine):
+    assert machine.run() == 0
+    manifest = json.loads((machine.live / "manifest.json").read_text(encoding="utf-8"))
+    assert list(manifest) == ["schema", "client", "created", "images", "models", "scene", "flipbooks", "art"]
+    assert {k: v for k, v in manifest.items() if k != "scene"} == machine.manifest
+    assert (machine.live / manifest["scene"]["file"]).is_file() and (machine.live / "keep.bin").is_file()
+    assert not (machine.out / f".{BUILD}.staging").exists()
+    before = {p: p.stat().st_mtime_ns for p in machine.live.rglob("*") if p.is_file()}
+    assert machine.run() == 0
+    assert {p: p.stat().st_mtime_ns for p in machine.live.rglob("*") if p.is_file()} == before
+
+
+@pytest.mark.parametrize("when", ["before the lock", "after the lock", "during the build"])
+def test_a_running_game_stops_with_code_2_and_keeps_the_live_pack(machine, capsys, when):
+    def start_game():
+        machine.running = ["Hearthstone.exe"]
+
+    if when == "before the lock":
+        start_game()
+    elif when == "after the lock":
+        machine.on_lock = start_game
+    else:
+        machine.on_build = start_game
+    before = machine.snapshot()
+    assert machine.run() == hs.EXIT_CLIENT_RUNNING
+    assert "Hearthstone.exe is running" in capsys.readouterr().err
+    assert machine.snapshot() == before
+
+
+def test_a_missing_name_or_a_failing_verify_exits_1_and_keeps_the_live_pack(machine, capsys):
+    before = machine.snapshot()
+
+    def missing():
+        raise MissingObject("clips not found: ['Take 002'] (update scene.toml)")
+
+    machine.on_build = missing
+    assert machine.run() == 1 and "update scene.toml" in capsys.readouterr().err
+    assert machine.snapshot() == before
+    machine.on_build = lambda: None
+    machine.problems = ["scene mesh x: file 'scene/mesh/x.bin' is missing"]
+    assert machine.run() == 1 and "fails verify" in capsys.readouterr().err
+    assert machine.snapshot() == before
+
+
+def test_no_pack_exits_1(machine, capsys):
+    (machine.live / "manifest.json").unlink()
+    assert machine.run() == 1
+    assert "build the pack first" in capsys.readouterr().err

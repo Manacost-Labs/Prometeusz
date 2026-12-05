@@ -251,13 +251,13 @@ async function place(instance, base, o = {}) {
 // The actor's portrait slot: Actor.m_portraitMesh / m_portraitMatIdx from the exported behaviour fields.
 function portraitOf(instance, cardId) {
   const actor = (instance.behaviours || []).find((b) => b.class === 'Actor');
-  if (!actor || !actor.fields.m_portraitMesh) return null;
+  if (!manifest.art || !actor || !actor.fields.m_portraitMesh) return null; // a synthetic pack has no art
   return { node: actor.fields.m_portraitMesh.node, index: actor.fields.m_portraitMatIdx, file: `art/${cardId}.webp` };
 }
 
 // Spell idle pose from its FSM: the scale its birth state tweens each node to, and the nodes it makes visible.
 function spellPose(spell) {
-  const fsm = fsmDoc.fsms[spell.fsm[0]];
+  const fsm = fsmDoc.fsms[(spell.fsm || [])[0]] || { states: [] };
   const poses = {}; const show = [];
   const byName = (ref) => (ref && ref.node) ? ref.node : null;
   const birth = fsm.states.find((s) => s.actions.some((a) => a.action === 'iTweenScaleTo' && a.enabled));
@@ -283,11 +283,13 @@ function slot(zoneName, i, n) {
 }
 
 const A = scene.actors; const S = scene.spells;
+// What the pack lacks (a synthetic pack has one actor and four zones) is left out.
 async function minion(zone, i, n, cardId, golden = false, spells = []) {
-  const actor = golden ? A['minion.premium'] : A.minion;
+  const actor = (golden && A['minion.premium']) || A.minion;
+  if (!actor || !layout.zones[zone]) return;
   const base = slot(zone, i, n);
   await place(actor, base, { portrait: portraitOf(actor, cardId), golden });
-  for (const key of spells) {
+  for (const key of spells.filter((k) => S[k])) {
     const spell = S[key];
     const pose = spellPose(spell);
     // Toreth's shield, the death shards and the scrolling gleam need effects this viewer does not draw
@@ -297,10 +299,12 @@ async function minion(zone, i, n, cardId, golden = false, spells = []) {
 }
 async function hero(zone, actorKey, frameKey, cardId) {
   const actor = A[actorKey];
+  if (!actor || !layout.zones[zone]) return;
   const base = zoneMatrix(zone);
   // the attack gem shows only while the hero has attack (code)
   await place(actor, base, { portrait: portraitOf(actor, cardId), skip: ['AttackObject'] });
   const frame = A[frameKey];
+  if (!frame) return;
   const mats = matrices(actor);
   const att = frame.attach;
   const pattern = new RegExp('^' + att.node.replace('*', '.*') + '$');
@@ -319,7 +323,9 @@ if (BOARD === 'tavern') {
   await minion('Zone_Friendly_Play', 1, 2, 'TB_BaconUps_079', true);
   const buttons = [['Zone_Friendly_GameModeButton3', 'TB_BaconShopTechUp02_Button'],
     ['Zone_Friendly_GameModeButton2', 'TB_BaconShop_8p_Reroll_Button'], ['Zone_Friendly_GameModeButton1', 'TB_BaconShopLockAll_Button']];
-  for (const [zone, card] of buttons) await place(A.button, zoneMatrix(zone), { portrait: portraitOf(A.button, card) });
+  for (const [zone, card] of buttons.filter(([zone]) => A.button && layout.zones[zone])) {
+    await place(A.button, zoneMatrix(zone), { portrait: portraitOf(A.button, card) });
+  }
 } else {
   await hero('Zone_Opposing_Hero', 'hero', 'hero.frame', 'TB_BaconShop_HERO_01');
   await minion('Zone_Opposing_Play', 0, 2, 'BG30_101', false, ['taunt']);
@@ -329,7 +335,10 @@ if (BOARD === 'tavern') {
   await minion('Zone_Friendly_Play', 2, 3, 'BG34_110');
 }
 await hero('Zone_Friendly_Hero', 'hero', 'hero.frame', 'TB_BaconShop_HERO_02');
-await place(A['hero.power'], zoneMatrix('Zone_Friendly_HeroPower'), { portrait: portraitOf(A['hero.power'], 'TB_BaconShop_HP_001') });
+if (A['hero.power'] && layout.zones.Zone_Friendly_HeroPower) {
+  await place(A['hero.power'], zoneMatrix('Zone_Friendly_HeroPower'),
+    { portrait: portraitOf(A['hero.power'], 'TB_BaconShop_HP_001') });
+}
 
 // --- camera of layout.json (Unity space, mirrored like the root) ---
 const cam = layout.camera;

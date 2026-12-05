@@ -14,7 +14,8 @@ class ActionData:
         self.data = {
             "actionNames": [], "actionEnabled": [], "actionStartIndex": [], "paramName": [], "paramDataType": [],
             "paramDataPos": [], "paramByteDataSize": [], "byteData": b"", "fsmOwnerDefaultParams": [],
-            "fsmStringParams": [], "unityObjectParams": [], "fsmGameObjectParams": [],
+            "fsmStringParams": [], "unityObjectParams": [], "fsmGameObjectParams": [], "fsmBoolParams": [],
+            "fsmFloatParams": [], "fsmVector3Params": [], "fsmColorParams": [],
         }
 
     def action(self, name: str, enabled: bool = True) -> "ActionData":
@@ -112,3 +113,41 @@ def test_an_unknown_type_keeps_its_bytes():
     tree = {"fsm": {"states": [{"name": "S", "transitions": [], "actionData": data}]}}
     action = fsm_json(tree, names)["states"][0]["actions"][0]
     assert action["params"] == {"blob": {"type": "Unsupported", "raw": "0102"}}
+
+
+def test_fsm_values_kept_in_the_typed_lists_decode():
+    """37.2 poisonous/venomous/reborn: 78 parameters have no bytes; their values sit in fsmBoolParams and the like."""
+    data = (
+        ActionData()
+        .action("HutongGames.PlayMaker.Actions.SetVisibility")
+        .listed("visible", "FsmBool", "fsmBoolParams", {"value": 1, "useVariable": 0, "name": ""})
+        .listed("toggle", "FsmBool", "fsmBoolParams", {"value": 0, "useVariable": 0, "name": ""})
+        .action("HutongGames.PlayMaker.Actions.Wait")
+        .listed("time", "FsmFloat", "fsmFloatParams", {"value": 0.6, "useVariable": 0, "name": ""})
+        .action("HutongGames.PlayMaker.Actions.SetScale")
+        .listed("vector", "FsmVector3", "fsmVector3Params",
+                {"value": {"x": 1.0, "y": 0.5, "z": 1.0}, "useVariable": 1, "name": "Size"})
+        .action("HutongGames.PlayMaker.Actions.SetMaterialColor")
+        .listed("color", "FsmColor", "fsmColorParams",
+                {"value": {"r": 0.2, "g": 1.0, "b": 0.1, "a": 1.0}, "useVariable": 0, "name": ""})
+    ).data
+    tree = {"fsm": {"states": [{"name": "BirthState", "transitions": [], "actionData": data}]}}
+    visibility, wait, scale, color = fsm_json(tree, names)["states"][0]["actions"]
+    assert visibility["params"] == {"visible": True, "toggle": False}
+    assert wait["params"] == {"time": 0.6}
+    assert scale["params"] == {"vector": {"var": "Size", "value": [1.0, 0.5, 1.0]}}
+    assert color["params"] == {"color": [0.2, 1.0, 0.1, 1.0]}
+
+
+def test_a_variable_flag_without_a_name_is_none_not_a_value():
+    """PlayMaker's "None": iTweenScaleTo.speed left unset reads {var: "", value: 0} and must not mean speed 0."""
+    data = (
+        ActionData()
+        .action("HutongGames.PlayMaker.Actions.iTweenScaleTo")
+        .raw("speed", "FsmFloat", struct.pack("<f", 0.0) + b"\x01")
+        .listed("id", "FsmString", "fsmStringParams", {"value": "", "useVariable": 1, "name": ""})
+        .listed("delay", "FsmFloat", "fsmFloatParams", {"value": 0.0, "useVariable": 1, "name": ""})
+    ).data
+    tree = {"fsm": {"states": [{"name": "S", "transitions": [], "actionData": data}]}}
+    action = fsm_json(tree, names)["states"][0]["actions"][0]
+    assert action["params"] == {"speed": {"none": True}, "id": {"none": True}, "delay": {"none": True}}

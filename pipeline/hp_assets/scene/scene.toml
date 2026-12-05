@@ -30,10 +30,10 @@ parts = [
 ]
 
 [boards.combat]
-why = "DBF BATTLEGROUNDS_BOARD_SKIN 1 m_fullBoardPrefab; its table top comes from BaconBoard (inactive in the prefab, switched on for skins with m_HasOwnTableTop = 0)"
+why = "DBF BATTLEGROUNDS_BOARD_SKIN 1 m_fullBoardPrefab. The combat skin has m_HasOwnTableTop = 0 and m_HasOwnLeaderboardFrame = 0, so the code switches on BaconBoard's own table top and leaderboard frame (off in the prefab: GameObject or renderer)"
 parts = [
   { prefab = "Default_C_Board" },
-  { prefab = "Bacon_Wrapper", only = ["TableTop"], include_inactive = ["TableTop"] },
+  { prefab = "Bacon_Wrapper", only = ["TableTop", "Bacon_Leaderboard_Frame"], include_inactive = ["TableTop", "Bacon_Leaderboard_Frame", "Bacon_Leaderboard_Frame_shadow"] },
 ]
 
 [actors.minion]
@@ -43,6 +43,7 @@ why = "minion on the board; the portrait is material m_portraitMatIdx of Actor.m
 
 [actors."minion.premium"]
 prefab = "Card_Play_Ally_Premium"
+bundle = "cardasset_base_global-2ebe64b8-prefab-0.unity3d"  # cardasset_* is in the object index since P2 e56ce30
 premium = true
 hidden = ["Bacon_Faction_Banner"]
 why = "golden minion: the client picks this prefab for a premium card (own gold frame material); its PremiumMaterialSwitcher materials are applied (silver gems)"
@@ -118,14 +119,42 @@ tag = "FROZEN"
 prefab = "Card_Play_Ally_DeathRattle_Idle"
 tag = "DEATHRATTLE"
 
+[spells."windfury.burst"]
+prefab = "Card_Play_Ally_WindFury_Burst"
+tag = "WINDFURY"
+why = "the windfury curls on the second attack"
+
 [spells.damage]
 prefab = "Card_Play_Ally_DamageSplat"
 
+[spells.death]
+prefab = "Card_Play_Ally_Death"
+
+[spells."death.splat"]
+prefab = "Card_Play_Ally_DeathSplat"
+
+[spells.summon]
+prefab = "Card_Play_Ally_SummonIn"
+
+[spells."summon.premium"]
+prefab = "Card_Play_Ally_SummonIn_Premium"
+
+[spells.spawn]
+prefab = "Card_Play_Ally_Spawn_Minion"
+
 [spells.attack]
 prefab = "Card_Play_Ally_Friendly_Attack"
+why = "our minion's attack: no meshes; its SpellState rows name the actor clips of BIRTH, ACTION, CANCEL and DEATH"
+
+[spells."attack.opponent"]
+prefab = "Card_Play_Ally_Opponent_Attack"
 
 [clips]
-# Clips no exported Animation component lists (R3D section 4); searched in these bundles.
+# Clips the player needs (R3D section 4) besides those the exported components list; `clips.json` maps each name to
+# its id under `named`. Searched in these bundles, the first clip of a name wins.
 bundles = ["essential_base_global-prefab-0.unity3d"]
 names = ["AllyInPlay_ReadyAttack", "AllyInPlay_FinishAttack", "AllyAttack_IMPACT_Hit", "AllyInPlaySpawn",
-         "AllyInPlay_Death", "HeroAttack_Birth_Friendly", "HeroAttack_Attack_Friendly"]
+         "AllyInPlay_Death", "AllyInPlay_SummonMinionGlowFadeIn", "AllyInPlay_SummonMinionGlowFadeOut",
+         "Actor_Summon_In", "AllyAttack_Freindly_BIRTH_AnimEvents", "AllyAttack_DEATH_AnimEvents",
+         "HeroAttack_Birth_Friendly", "HeroAttack_Birth_Opponent", "HeroAttack_Attack_Friendly",
+         "HeroAttack_Attack_Opponent", "HeroAttack_Idle_Friendly", "GameStart_HeroSocketIn_player"]

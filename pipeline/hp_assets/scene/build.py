@@ -2,15 +2,18 @@
 
     python -m hp_assets.scene.build --game D:\\Hearthstone --out D:\\HeartLens-main\\hs-assets
 
-Writes `<out>/<build>/scene/{scene,layout,clips,fsm}.json`, `scene/mesh/*.bin`, `scene/tex/*.webp` and replaces only
-`scene` in an existing `manifest.json` (the full pack is `python -m hp_assets.build`, which calls `build_scene`).
-Exit 2 while the game or Battle.net runs. A rebuild of the same client rewrites nothing.
+Writes `scene/{scene,layout,clips,fsm}.json`, `scene/mesh/*.bin`, `scene/tex/*.webp` and the manifest's `scene`
+section of an existing pack, the way the full build (`python -m hp_assets.build`, which calls `build_scene`) does:
+into `<out>/.<build>.staging/` (hard links of the live pack), verified, then swapped in. Exit 2 while the game or
+Battle.net runs, also when one starts during the build; exit 1 without a pack or when a `scene.toml` name is not in
+the client. In both cases the live pack stays as it was. A rebuild of the same client rewrites nothing.
 """
 
 from __future__ import annotations
 
 import argparse
 import json
+import shutil
 import sys
 import time
 import tomllib
@@ -22,13 +25,16 @@ from hp_assets.art import art_webp
 from hp_assets.census import ObjectIndex, load_index
 from hp_assets.manifest import remove_unlisted, sha256_hex, write_if_changed, write_manifest
 from hp_assets.scene import layout as layout_source
-from hp_assets.scene.clips import clip_json
-from hp_assets.scene.export import Instance, Part, Pool, PrefabWalker
+from hp_assets.scene.export import Instance, MissingObject, Part, Pool, PrefabWalker
 from hp_assets.scene.fsm import EASE_TYPES, fsm_json
 from hp_assets.scene.unity import Unity, load_cab_index, typetree_generator
 from hp_assets.scene.verify import SCENE_VERSION
 
 SPEC_FILE = Path(__file__).with_name("scene.toml")
+
+
+class SceneError(Exception):
+    """No pack to add the scene to, or a new pack that fails verify: the live pack is left as it was."""
 
 
 def part_of(entry: dict) -> Part:
@@ -54,8 +60,8 @@ def find_root(unity: Unity, index: ObjectIndex, part: Part):
             owner = unity.get(part.bundle, transform["m_GameObject"]["m_PathID"])
             if unity.name_of(owner) == part.prefab:
                 return obj
-    raise LookupError(f"prefab {part.prefab} is neither in the object index nor in {part.bundle or 'a named bundle'}"
-                      " (run hp_assets.census and update scene.toml)")
+    raise MissingObject(f"prefab {part.prefab} is neither in the object index nor in "
+                        f"{part.bundle or 'a named bundle'} (run hp_assets.census and update scene.toml)")
 
 
 def merged(instances: list[Instance]) -> Instance:
@@ -67,21 +73,20 @@ def merged(instances: list[Instance]) -> Instance:
                               for t in instance.transforms]
         result.nodes += [{**n, "t": n["t"] + shift} for n in instance.nodes]
         result.colliders += [{**c, "t": c["t"] + shift} for c in instance.colliders]
-        for name in ("behaviours", "animations", "animators", "particles", "lights", "cameras", "fsms", "clips"):
+        for name in ("behaviours", "animations", "animators", "particles", "lights", "cameras", "fsms"):
             getattr(result, name).extend(getattr(instance, name))
     result.source = ", ".join(i.source for i in instances)
     return result
 
 
 class SceneBuilder:
-    def __init__(self, client, root: Path, cache: Path, index: ObjectIndex, spec: dict, log=print) -> None:
-        self.unity = Unity(client, load_cab_index(client, cache, log), typetree_generator(client))
-        self.index = index
-        self.pool = Pool(self.unity, self.shader_name, root, art_webp)
-        self.walker = PrefabWalker(self.unity, self.pool)
-        self.root, self.spec, self.log = root, spec, log
-        self.clips: dict[str, dict] = {}
-        self.clip_sources: dict[str, str] = {}
+    """Walks the prefabs `scene.toml` names into one pool; `guard` re-checks between prefabs that the game is closed."""
+
+    def __init__(self, unity, index: ObjectIndex, root: Path, spec: dict, log=print, guard=hs.no_guard) -> None:
+        self.unity, self.index = unity, index
+        self.pool = Pool(unity, self.shader_name, root, art_webp, read_mesh=unity.read_mesh)
+        self.walker = PrefabWalker(unity, self.pool)
+        self.spec, self.log, self.guard = spec, log, guard
         self.fsms: dict[str, dict] = {}
 
     def shader_name(self, shader) -> str | None:
@@ -91,12 +96,9 @@ class SceneBuilder:
         return self.unity.tree(shader).get("m_ParsedForm", {}).get("m_Name")
 
     def walk(self, entry: dict, board: bool = False) -> Instance:
+        self.guard()
         part = part_of({"root_identity": not board, **entry})
         return self.walker.walk(find_root(self.unity, self.index, part), part)
-
-    def add_clips(self, instance: Instance) -> None:
-        for clip in instance.clips:
-            self.add_clip(clip)
 
     def add_fsms(self, owner: str, instance: Instance) -> list[str]:
         keys = []
@@ -110,7 +112,7 @@ class SceneBuilder:
                 if target is None:
                     return None
                 if target.type.name == "AnimationClip":
-                    self.add_clip(target)
+                    return {"clip": self.pool.clip(target)}
                 return self.unity.label(target)
 
             key = f"{owner}|{item['path']}"
@@ -118,24 +120,11 @@ class SceneBuilder:
             keys.append(key)
         return keys
 
-    def add_clip(self, clip) -> None:
-        name = self.unity.name_of(clip)
-        source = self.unity.label(clip)
-        if name in self.clips:
-            if self.clip_sources[name] != source:
-                self.log(f"  clip {name}: {source} has the same name as {self.clip_sources[name]}; first kept")
-            return
-        self.clips[name] = clip_json(self.unity.tree(clip))
-        self.clip_sources[name] = source
-
     def boards(self) -> dict:
         result = {}
         for name, entry in self.spec["boards"].items():
             instance = merged([self.walk(part, board=True) for part in entry["parts"]])
-            self.add_clips(instance)
-            data = instance.json()
-            data["why"] = entry.get("why", "")
-            result[name] = data
+            result[name] = {**instance.json(), "why": entry.get("why", "")}
             self.log(f"  board {name}: {len(instance.nodes)} nodes")
         return result
 
@@ -143,7 +132,6 @@ class SceneBuilder:
         result = {}
         for name, entry in self.spec["actors"].items():
             instance = self.walk(entry)
-            self.add_clips(instance)
             data = instance.json()
             if "attach" in entry:
                 data["attach"] = entry["attach"]
@@ -158,7 +146,6 @@ class SceneBuilder:
         for name, entry in self.spec["spells"].items():
             # attached to the actor root keeping the prefab's own root transform (Actor.LoadSpell, code)
             instance = self.walk({"root_identity": False, **entry})
-            self.add_clips(instance)
             data = instance.json()
             data["tag"] = entry.get("tag")
             data["fsm"] = self.add_fsms(f"spell:{name}", instance)
@@ -171,28 +158,30 @@ class SceneBuilder:
         """Card_Play_Ally_SpellTable: spell type -> spell prefab for every keyword the client knows."""
         entry = self.spec.get("spell_table")
         if not entry:
-            return None
+            return []
         instance = self.walk({**entry, "render": False})
         table = next((b for b in instance.behaviours if b["class"] == "SpellTable"), None)
         if table is None:
-            raise LookupError(f"{entry['prefab']}: no SpellTable behaviour")
+            raise MissingObject(f"{entry['prefab']}: no SpellTable behaviour")
         # "Card_Play_Ally_Taunt.prefab:<guid>" -> the prefab's root name; the SpellType enum names are code
         return [{"type": row["m_Type"], "prefab": row["m_SpellPrefabName"].split(":", 1)[0].removesuffix(".prefab")}
                 for row in table["fields"].get("m_Table", []) if row.get("m_SpellPrefabName")]
 
-    def extra_clips(self) -> None:
-        """Clips the spec names that no exported Animation component lists (hero attack, socket-in)."""
-        wanted = [c for c in self.spec.get("clips", {}).get("names", []) if c not in self.clips]
+    def named_clips(self) -> dict[str, str]:
+        """Clips `scene.toml` names that the player needs whether or not an exported component lists them (hero
+        attack of both sides, socket-in, summon glow): name -> clip id, the first of that name in the bundles."""
+        wanted = list(self.spec.get("clips", {}).get("names", []))
         bundles = self.spec.get("clips", {}).get("bundles", [])
+        found: dict[str, str] = {}
         for bundle in bundles:
-            if not wanted:
-                break
+            self.guard()
             for obj in self.unity.objects(bundle).values():
-                if obj.type.name == "AnimationClip" and self.unity.name_of(obj) in wanted:
-                    wanted.remove(self.unity.name_of(obj))
-                    self.add_clip(obj)
-        if wanted:
-            raise LookupError(f"clips not found in {bundles}: {wanted} (update scene.toml)")
+                name = self.unity.name_of(obj) if obj.type.name == "AnimationClip" else ""
+                if name in wanted and name not in found:
+                    found[name] = self.pool.clip(obj)
+        if missing := [name for name in wanted if name not in found]:
+            raise MissingObject(f"clips not found in {bundles}: {missing} (update scene.toml)")
+        return found
 
 
 def document(root: Path, name: str, payload: dict) -> dict:
@@ -202,16 +191,20 @@ def document(root: Path, name: str, payload: dict) -> dict:
     return {"file": file, "sha256": sha256_hex(data)}
 
 
+def client_unity(client, cache: Path, log=print) -> Unity:
+    return Unity(client, load_cab_index(client, cache, log), typetree_generator(client, log))
+
+
 def build_scene(client, root: Path, cache: Path, jobs: int = 4, spec_file: Path = SPEC_FILE, log=print,
-                index: ObjectIndex | None = None) -> dict:
-    """Writes `scene/` of the pack and returns the manifest's `scene` section."""
+                index: ObjectIndex | None = None, guard=hs.no_guard, unity=None) -> dict:
+    """Writes `scene/` of the pack in `root` and returns the manifest's `scene` section."""
     spec = tomllib.loads(spec_file.read_text(encoding="utf-8"))
-    index = index or load_index(client, cache, jobs, log)
-    builder = SceneBuilder(client, root, cache, index, spec, log)
+    index = index or load_index(client, cache, jobs, log, guard=guard)
+    builder = SceneBuilder(unity or client_unity(client, cache, log), index, root, spec, log, guard)
     boards, actors, spells = builder.boards(), builder.actors(), builder.spells()
-    layout = layout_source.layout_json(builder, spec["layout"])
+    layout = layout_source.layout_json(builder, spec["layout"], client.build, log)
     spell_table = builder.spell_table()
-    builder.extra_clips()
+    named = builder.named_clips()
     scene = {
         "version": SCENE_VERSION,
         "space": "unity",
@@ -222,8 +215,7 @@ def build_scene(client, root: Path, cache: Path, jobs: int = 4, spec_file: Path 
         "spellTable": spell_table,
         **builder.pool.section(),
     }
-    clips = {"version": SCENE_VERSION, "sources": dict(sorted(builder.clip_sources.items())),
-             "clips": dict(sorted(builder.clips.items()))}
+    clips = {"version": SCENE_VERSION, "named": dict(sorted(named.items())), "clips": builder.pool.clips_json()}
     fsm = {"version": SCENE_VERSION, "easeTypes": EASE_TYPES, "fsms": dict(sorted(builder.fsms.items()))}
     section = document(root, "scene", scene)
     section["layout"] = document(root, "layout", layout)
@@ -243,6 +235,44 @@ def build_scene(client, root: Path, cache: Path, jobs: int = 4, spec_file: Path 
     return section
 
 
+def with_scene(manifest: dict, section: dict) -> dict:
+    """The manifest with `scene` in the place the full build gives it (after `models`)."""
+    result = {}
+    for key, value in manifest.items():
+        if key != "scene":
+            result[key] = value
+        if key == "models":
+            result["scene"] = section
+    result.setdefault("scene", section)
+    return result
+
+
+def scene_into_pack(client, out: Path, cache: Path, jobs: int, guard, log=print) -> dict:
+    """The scene of the live `<out>/<build>/` rebuilt in its staging copy, verified, then swapped in."""
+    # hp_assets.build imports this module for the full build, so its helpers are imported here
+    from hp_assets.build import stage_from, swap_in
+    from hp_assets.verify import verify
+
+    live = out / client.build
+    if not (live / "manifest.json").is_file():
+        raise SceneError(f"{live / 'manifest.json'} is missing: build the pack first (python -m hp_assets.build)")
+    stage = out / f".{client.build}.staging"
+    stage_from(live, stage)
+    try:
+        section = build_scene(client, stage, cache, jobs, log=log, guard=guard)
+        manifest = json.loads((stage / "manifest.json").read_text(encoding="utf-8"))
+        write_manifest(stage, with_scene(manifest, section))
+        problems, _ = verify(stage, client.build, current=False)
+        if problems:
+            raise SceneError("the new pack fails verify, the live one is kept:\n  " + "\n  ".join(problems[:20]))
+        guard(force=True)
+    except BaseException:
+        shutil.rmtree(stage, ignore_errors=True)
+        raise
+    swap_in(stage, live)
+    return section
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m hp_assets.scene.build", description=__doc__.splitlines()[0])
     parser.add_argument("--game", type=Path, default=None, help="game folder (default: from the registry)")
@@ -251,24 +281,21 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--jobs", type=int, default=4)
     args = parser.parse_args(argv)
 
-    if running := hs.running_processes():
-        print(hs.client_running_message(running), file=sys.stderr)
-        return hs.EXIT_CLIENT_RUNNING
-    client = hs.open_client(args.game)
-    root = args.out / client.build
-    manifest_path = root / "manifest.json"
-    if not manifest_path.is_file():
-        print(f"{manifest_path} is missing: build the pack first (python -m hp_assets.build)", file=sys.stderr)
-        return 1
+    guard = hs.ClosedGuard()
     started = time.monotonic()
-    with hs.machine_lock():
-        if running := hs.running_processes():  # the game may have started while this run waited for the lock
-            print(hs.client_running_message(running), file=sys.stderr)
-            return hs.EXIT_CLIENT_RUNNING
-        section = build_scene(client, root, args.cache or args.out / ".cache", args.jobs)
-        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))  # under the lock: a full build may write it
-        write_manifest(root, {**manifest, "scene": section})
-    print(f"Scene {root / 'scene'}: {section['counts']}, {time.monotonic() - started:.0f} s")
+    try:
+        guard(force=True)
+        client = hs.open_client(args.game)
+        with hs.machine_lock():
+            guard(force=True)
+            section = scene_into_pack(client, args.out, args.cache or args.out / ".cache", args.jobs, guard)
+    except hs.ClientRunning as error:
+        print(error, file=sys.stderr)
+        return hs.EXIT_CLIENT_RUNNING
+    except (hs.ClientError, SceneError, MissingObject) as error:
+        print(error, file=sys.stderr)
+        return 1
+    print(f"Scene {args.out / client.build / 'scene'}: {section['counts']}, {time.monotonic() - started:.0f} s")
     return 0
 
 

@@ -45,6 +45,7 @@ from hp_assets.manifest import (
 from hp_assets.mask import portrait_mask
 from hp_assets.mesh import View, mesh_bounds, render
 from hp_assets.model import MeshData, ModelExporter, load_models, read_mesh
+from hp_assets.scene.build import build_scene
 from hp_assets.verify import verify
 
 DEFAULT_OUT = Path(os.environ.get("HP_ASSETS_DIR", r"D:\HeartLens-main\hs-assets"))
@@ -154,6 +155,11 @@ def collect_models(client: hs.Client, root: Path, raw_keys: dict, cache: Path, j
     return models
 
 
+def collect_scene(client: hs.Client, root: Path, cache: Path, jobs: int, guard) -> dict:
+    """The 3D scene (`scene/`, P2b): boards, actor templates, layout, clips and FSMs."""
+    return build_scene(client, root, cache, jobs, guard=guard)
+
+
 def numbers_font(client: hs.Client, font: dict) -> ImageFont.FreeTypeFont:
     """The client font at the atlas size, read into memory only (never written anywhere)."""
     for obj in client.load(client.data_dir / font["assets"]).objects:
@@ -227,6 +233,7 @@ def build_stage(client: hs.Client, stage: Path, keys_file: Path, cache: Path, jo
     entries = image_entries(stage, collect_images(client, load_keys(keys_file), wiki_dir, guard))
     remove_unlisted(stage / "ui", {Path(e["file"]).name for e in entries.values()})
     models = collect_models(client, stage, raw_keys, cache, jobs, guard)
+    scene = collect_scene(client, stage, cache, jobs, guard)
     numbers = raw_keys["fonts"]["numbers"]
     fonts = write_fonts(stage, numbers_font(client, numbers), numbers)
 
@@ -243,6 +250,7 @@ def build_stage(client: hs.Client, stage: Path, keys_file: Path, cache: Path, jo
         "created": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "images": entries,
         "models": models,
+        "scene": scene,
         "flipbooks": {},
         "art": art,
         "cards": "cards.json",

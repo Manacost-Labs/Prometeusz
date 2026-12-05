@@ -1,10 +1,11 @@
 """Prefabs walk into Unity-space nodes over one pool; premium materials come from PremiumMaterialSwitcher."""
 
 import numpy as np
-from fakes import FakeUnity, minion
+from scene_fakes import FakeUnity, clip_tree, minion, pptr
 
 from hp_assets.manifest import lossless_webp, sha256_hex
-from hp_assets.scene.export import Part, Pool, PrefabWalker
+from hp_assets.model import MeshData
+from hp_assets.scene.export import Part, Pool, PrefabWalker, mesh_arrays
 
 
 def walk(part: Part, tmp_path):
@@ -91,16 +92,68 @@ def test_behaviours_name_nodes_inside_the_prefab(tmp_path):
     assert actor["fields"]["m_portraitMatIdx"] == 0
 
 
-def test_clips_a_behaviour_refers_to_are_collected(tmp_path):
-    """A SpellState names the actor clip it plays (AllyInPlay_ReadyAttack in BIRTH): the clip is exported too."""
+def test_clips_a_behaviour_refers_to_are_collected_by_id(tmp_path):
+    """A SpellState names the actor clip it plays (AllyInPlay_ReadyAttack in BIRTH): exported and named by its id."""
     unity = FakeUnity()
     root_go, root = unity.node("Card_Play_Ally_Friendly_Attack", None)
-    clip = unity.add("AnimationClip", {"m_Name": "AllyInPlay_ReadyAttack"}, "AllyInPlay_ReadyAttack")
+    clip = unity.add("AnimationClip", clip_tree("AllyInPlay_ReadyAttack"), "AllyInPlay_ReadyAttack")
     unity.component(root_go, "MonoBehaviour", {"m_StateType": 1, "m_ExternalAnimatedObjects": [
         {"m_Target": 1, "m_AnimClip": {"m_FileID": 1, "m_PathID": clip}}]}, script="SpellState")
     pool = Pool(unity, lambda shader: None, tmp_path, lossless_webp, read_mesh=unity.read_mesh)
     instance = PrefabWalker(unity, pool).walk(unity.file.objects[root], Part("Card_Play_Ally_Friendly_Attack"))
     state = next(b for b in instance.behaviours if b["class"] == "SpellState")
-    assert state["fields"]["m_ExternalAnimatedObjects"][0]["m_AnimClip"] == {
-        "ref": "fake_bundle.unity3d:AllyInPlay_ReadyAttack"}
-    assert [unity.name_of(c) for c in instance.clips] == ["AllyInPlay_ReadyAttack"]
+    clip_id = state["fields"]["m_ExternalAnimatedObjects"][0]["m_AnimClip"]["clip"]
+    assert clip_id == f"AllyInPlay_ReadyAttack.{clip:08x}"
+    assert pool.clips_json()[clip_id]["name"] == "AllyInPlay_ReadyAttack"
+    assert pool.clips_json()[clip_id]["source"] == "fake_bundle.unity3d:AllyInPlay_ReadyAttack"
+
+
+def test_clips_of_the_same_name_stay_apart(tmp_path):
+    """FBX clips are all `Take 001`: two of them are two clips, each Animation keeps its own."""
+    unity = FakeUnity()
+    root_go, root = unity.node("Spell", None)
+    child_go, _ = unity.node("Shards", root)
+    first = unity.add("AnimationClip", clip_tree("Take 001", (0.0, 0.5)), "Take 001")
+    second = unity.add("AnimationClip", clip_tree("Take 001", (0.0, 1.0)), "Take 001")
+    for go, clip in ((root_go, first), (child_go, second)):
+        unity.component(go, "Animation", {"m_Animations": [pptr(clip)], "m_Animation": pptr(clip),
+                                          "m_PlayAutomatically": 0, "m_WrapMode": 0})
+    pool = Pool(unity, lambda shader: None, tmp_path, lossless_webp, read_mesh=unity.read_mesh)
+    instance = PrefabWalker(unity, pool).walk(unity.file.objects[root], Part("Spell"))
+    ids = [animation["default"] for animation in instance.animations]
+    assert ids == [f"Take_001.{first:08x}", f"Take_001.{second:08x}"]
+    assert [pool.clips_json()[i]["length"] for i in ids] == [0.5, 1.0]
+
+
+def test_switched_on_nodes_show_even_with_the_renderer_off_and_only_keeps_their_subtree(tmp_path):
+    """BaconBoard's table top and leaderboard frame: inactive GameObject or disabled renderer, on by the code."""
+    unity = FakeUnity()
+    shader = unity.add("Shader", {}, "Hero/Diffuse/Diffuse")
+    plain = unity.material("Plain", shader, {"_MainTex": unity.texture("Plain_tex")})
+    _, root = unity.node("Bacon_Wrapper", None)
+    for name, active, enabled in (("TableTop", False, True), ("Bacon_Leaderboard_Frame", True, False),
+                                  ("WoodPanels", True, True)):
+        go, _ = unity.node(name, root, active=active)
+        unity.renderer(go, unity.mesh(f"{name}_mesh", 1), [plain], enabled=enabled)
+    pool = Pool(unity, lambda shader: None, tmp_path, lossless_webp, read_mesh=unity.read_mesh)
+    part = Part("Bacon_Wrapper", only=("TableTop", "Bacon_Leaderboard_Frame"),
+                include_inactive=("TableTop", "Bacon_Leaderboard_Frame"), root_identity=False)
+    instance = PrefabWalker(unity, pool).walk(unity.file.objects[root], part)
+    assert {n["path"]: (n["visible"], n["enabled"]) for n in instance.nodes} == {
+        "Bacon_Wrapper/TableTop": (True, True), "Bacon_Wrapper/Bacon_Leaderboard_Frame": (True, False)}
+    assert {t["path"] for t in instance.transforms} >= {"Bacon_Wrapper/WoodPanels"}  # walked, not rendered
+
+
+def test_mesh_arrays_take_p2s_read_mesh_with_base_vertices(tmp_path):
+    data = MeshData(name="Quad", positions=np.zeros((6, 3), dtype=np.float32),
+                    triangles=[[(0, 1, 2)], [(3, 4, 5)]], normals=None, uvs=[np.zeros((6, 2), dtype=np.float32)])
+    arrays = mesh_arrays(data)
+    assert arrays.count == 6 and set(arrays.channels) == {"pos", "uv0"}
+    assert [s.tolist() for s in arrays.submeshes] == [[0, 1, 2], [3, 4, 5]]
+
+
+def test_ids_of_different_objects_with_one_safe_name_get_a_suffix(tmp_path):
+    pool = Pool(FakeUnity(), lambda shader: None, tmp_path, lossless_webp)
+    assert pool.unique("mesh", "Quad", 0x1_0000_0001, ("a", 1)) == "Quad.00000001"
+    assert pool.unique("mesh", "Quad", 0x2_0000_0001, ("b", 2)) == "Quad.00000001.1"
+    assert pool.unique("mesh", "Quad", 0x1_0000_0001, ("a", 1)) == "Quad.00000001"

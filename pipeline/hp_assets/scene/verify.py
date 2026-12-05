@@ -1,181 +1,245 @@
 """Checks the pack's `scene` section: every file and its sha256, mesh binaries against their layout, and every id a
-board, actor, spell, clip or FSM refers to."""
+board, actor, spell, clip or FSM refers to.
+
+`check` is the pack check of `hp_assets.verify` (`root`, `fail`, `listed`): every scene file is registered as listed,
+so the pack's "unlisted file" rule covers `scene/` too.
+"""
 
 from __future__ import annotations
 
+import fnmatch
 import io
 import json
 import re
-from pathlib import Path
 
 import numpy as np
 from PIL import Image
 
-from hp_assets.manifest import sha256_hex, source_allowed
+from hp_assets.manifest import CLIENT_SOURCE, sha256_hex
 
 SCENE_VERSION = 1
 CHANNEL_WIDTHS = {"pos": 3, "nrm": 3, "uv0": 2, "uv1": 2, "col": 4}
 CAMERA_FIELDS = ("pos", "quat", "fov", "near", "far")
+PLAY_ZONES = ("Zone_Friendly_Play", "Zone_Opposing_Play", "Zone_Friendly_Hero", "Zone_Opposing_Hero")
 # The engine's built-in resources ship with the client too (Hearthstone_Data/Resources): the Quad mesh, for one.
-BUILT_IN = re.compile(r"^(?:unity default resources|unity_builtin_extra):[^:]*$")
+BUILT_IN = re.compile(r"^(?:unity default resources|unity_builtin_extra):[^:]+$")
 
 
-def read_file(root: Path, label: str, entry: dict, problems: list[str]) -> bytes | None:
+def client_source(source: str) -> bool:
+    return bool(CLIENT_SOURCE.match(source) or BUILT_IN.match(source))
+
+
+def read_file(check, label: str, entry: dict) -> bytes | None:
     relative = entry.get("file", "")
-    path = (root / relative).resolve()
-    if not relative or not path.is_relative_to(root.resolve()) or not path.is_file():
-        problems.append(f"{label}: file {relative!r} is missing")
+    path = (check.root / relative).resolve()
+    if not relative or not path.is_relative_to(check.root.resolve()) or not path.is_file():
+        check.fail(f"{label}: file {relative!r} is missing")
         return None
+    check.listed.add(relative)
     data = path.read_bytes()
     if entry.get("sha256") != sha256_hex(data):
-        problems.append(f"{label}: sha256 of {relative} does not match")
+        check.fail(f"{label}: sha256 of {relative} does not match")
     return data
 
 
-def check_source(label: str, entry: dict, problems: list[str]) -> None:
-    source = entry.get("source", "")
-    if not source_allowed("scene", source) and not BUILT_IN.match(source):
-        problems.append(f"{label}: source {entry.get('source')!r} is not a client object")
+def check_source(check, label: str, entry: dict) -> None:
+    if not client_source(entry.get("source", "")):
+        check.fail(f"{label}: source {entry.get('source')!r} is not a client object")
 
 
-def check_image(texture: dict, data: bytes, problems: list[str]) -> None:
-    label = f"scene texture {texture['id']}"
+def check_texture(check, texture: dict) -> None:
+    label = f"scene texture {texture.get('id')}"
+    check_source(check, label, texture)
+    if "error" in texture:
+        check.fail(f"{label}: not decoded ({texture['error']})")
+        return
+    data = read_file(check, label, texture)
+    if data is None:
+        return
     try:
         with Image.open(io.BytesIO(data)) as image:
             size = image.size
     except (OSError, ValueError):
-        problems.append(f"{label}: not an image")
+        check.fail(f"{label}: not an image")
         return
     if size != (texture.get("w"), texture.get("h")):
-        problems.append(f"{label}: {size[0]}x{size[1]}, scene.json says {texture.get('w')}x{texture.get('h')}")
+        check.fail(f"{label}: {size[0]}x{size[1]}, scene.json says {texture.get('w')}x{texture.get('h')}")
 
 
-def check_mesh(root: Path, mesh: dict, problems: list[str]) -> None:
+def check_mesh(check, mesh: dict) -> None:
     label = f"scene mesh {mesh.get('id')}"
-    check_source(label, mesh, problems)
-    data = read_file(root, label, mesh, problems)
+    check_source(check, label, mesh)
+    data = read_file(check, label, mesh)
     if data is None:
         return
     count = mesh.get("vcount", 0)
     if "pos" not in mesh:
-        problems.append(f"{label}: no positions")
+        check.fail(f"{label}: no positions")
     for channel, width in CHANNEL_WIDTHS.items():
         if channel not in mesh:
             continue
         offset, components = mesh[channel]
         if components != width or offset % 4 or offset + count * width * 4 > len(data):
-            problems.append(f"{label}: channel {channel} {mesh[channel]} does not fit {len(data)} bytes")
+            check.fail(f"{label}: channel {channel} {mesh[channel]} does not fit {len(data)} bytes")
     for number, (offset, length) in enumerate(mesh.get("sub", [])):
         if offset % 4 or offset + length * 4 > len(data):
-            problems.append(f"{label}: submesh {number} [{offset}, {length}] does not fit {len(data)} bytes")
+            check.fail(f"{label}: submesh {number} [{offset}, {length}] does not fit {len(data)} bytes")
             continue
         indices = np.frombuffer(data, dtype="<u4", count=length, offset=offset)
         if length % 3 or (length and int(indices.max()) >= count):
-            problems.append(f"{label}: submesh {number} has indices past {count} vertices or a broken triangle")
+            check.fail(f"{label}: submesh {number} has indices past {count} vertices or a broken triangle")
 
 
-def check_instance(label: str, instance: dict, ids: dict[str, set[str]], problems: list[str]) -> None:
+def check_material(check, material: dict, textures: dict[str, dict]) -> None:
+    label = f"scene material {material.get('id')}"
+    check_source(check, label, material)
+    for slot, texture in material.get("tex", {}).items():
+        if "file" not in textures.get(texture.get("tex"), {}):
+            check.fail(f"{label} {slot}: texture {texture.get('tex')!r} has no file")
+    if material.get("missingTex"):
+        check.fail(f"{label}: textures of {material['missingTex']} could not be read")
+
+
+def check_instance(check, label: str, instance: dict, ids: dict[str, set[str]]) -> int:
+    """Problems of one board, actor or spell; returns how many nodes have fewer materials than submeshes."""
+    check_source(check, label, {"source": instance.get("source", "").split(", ")[0]})
     transforms = instance.get("transforms", [])
     for index, transform in enumerate(transforms):
         if not -1 <= transform.get("parent", -1) < index:
-            problems.append(f"{label} {transform.get('path')}: parent {transform.get('parent')} is not before it")
+            check.fail(f"{label} {transform.get('path')}: parent {transform.get('parent')} is not before it")
     if not instance.get("nodes") and not label.startswith("scene.spells."):  # an attack spell only drives states
-        problems.append(f"{label}: no render nodes")
+        check.fail(f"{label}: no render nodes")
+    short = 0
     for node in instance.get("nodes", []):
         where = f"{label} {node.get('path')}"
         if node.get("mesh") not in ids["mesh"]:
-            problems.append(f"{where}: mesh {node.get('mesh')!r} is not in scene.meshes")
+            check.fail(f"{where}: mesh {node.get('mesh')!r} is not in scene.meshes")
+        elif len(node.get("mats", [])) < ids["submeshes"][node["mesh"]]:
+            short += 1
         for material in [*node.get("mats", []), *(node.get("premium") or [])]:
             if material is not None and material not in ids["material"]:
-                problems.append(f"{where}: material {material!r} is not in scene.materials")
+                check.fail(f"{where}: material {material!r} is not in scene.materials")
         if len(node.get("m", [])) != 16:
-            problems.append(f"{where}: matrix is not 4x4")
+            check.fail(f"{where}: matrix is not 4x4")
         if not 0 <= node.get("t", -1) < len(transforms):
-            problems.append(f"{where}: transform {node.get('t')} is out of range")
+            check.fail(f"{where}: transform {node.get('t')} is out of range")
     for animation in instance.get("animations", []):
-        for clip in animation.get("clips", []):
-            if clip not in ids["clip"]:
-                problems.append(f"{label} {animation.get('path')}: clip {clip!r} is not in clips.json")
+        for clip in [*animation.get("clips", []), animation.get("default")]:
+            if clip is not None and clip not in ids["clip"]:
+                check.fail(f"{label} {animation.get('path')}: clip {clip!r} is not in clips.json")
+    for key in instance.get("fsm", []):
+        if key not in ids["fsm"]:
+            check.fail(f"{label}: FSM {key!r} is not in fsm.json")
+    return short
 
 
-def check_layout(layout: dict, problems: list[str]) -> None:
+def check_attach(check, actors: dict) -> None:
+    for name, actor in actors.items():
+        attach = actor.get("attach")
+        if not attach:
+            continue
+        target = actors.get(attach.get("actor"))
+        if target is None:
+            check.fail(f"scene.actors.{name}: attaches to unknown actor {attach.get('actor')!r}")
+            continue
+        relative = [t["path"].partition("/")[2] for t in target.get("transforms", [])]
+        if not any(fnmatch.fnmatchcase(path, attach.get("node", "")) for path in relative):
+            check.fail(f"scene.actors.{name}: no node {attach.get('node')!r} in {attach.get('actor')}")
+
+
+def check_clips(check, clips: dict) -> list[str]:
+    """Problems of clips.json; returns the names of clips that are empty in the client."""
+    empty = []
+    for clip_id, clip in clips.items():
+        label = f"clip {clip_id} ({clip.get('name')})"
+        if clip.get("unsupported"):
+            check.fail(f"{label}: {clip['unsupported']} not exported")
+        if any(not curve.get("keys") for curve in clip.get("curves", [])):
+            check.fail(f"{label}: a curve without keys")
+        if not clip.get("curves") and not clip.get("events") and not clip.get("pptrCurves"):
+            empty.append(clip.get("name"))
+    return sorted(empty)
+
+
+def check_fsms(check, fsms: dict) -> None:
+    for key, fsm in fsms.items():
+        for state in fsm.get("states", []):
+            for action in state.get("actions", []):
+                for name, value in action.get("params", {}).items():
+                    if isinstance(value, dict) and "error" in value:
+                        check.fail(f"fsm {key} {state['name']} {action['action']}.{name}: {value['error']}")
+
+
+def check_layout(check, layout: dict, client_build: str | None) -> bool:
+    """Problems of layout.json; returns whether the layout rules from the client's code need a recheck."""
     camera = layout.get("camera", {})
     if absent := [f for f in CAMERA_FIELDS if f not in camera]:
-        problems.append(f"scene layout camera lacks {absent}")
+        check.fail(f"scene layout camera lacks {absent}")
     zones = layout.get("zones", {})
-    for zone in ("Zone_Friendly_Play", "Zone_Opposing_Play", "Zone_Friendly_Hero", "Zone_Opposing_Hero"):
+    for zone in PLAY_ZONES:
         if zone not in zones:
-            problems.append(f"scene layout has no zone {zone}")
+            check.fail(f"scene layout has no zone {zone}")
     for name, zone in zones.items():
         if len(zone.get("world", {}).get("p", [])) != 3:
-            problems.append(f"scene layout zone {name} has no world position")
-    if not layout.get("code"):
-        problems.append("scene layout has no code constants")
+            check.fail(f"scene layout zone {name} has no world position")
+    code = layout.get("code", {})
+    if not code:
+        check.fail("scene layout has no code constants")
+    other_build = client_build is not None and code.get("build") != client_build
+    return bool(code) and (bool(code.get("recheck")) or other_build)
 
 
-def check_scene(root: Path, section: dict | None) -> tuple[list[str], dict]:
-    """(problems, summary) of the `scene` section; no section is a problem (the 3D player needs it)."""
+def check_scene(check, section: dict | None, client_build: str | None = None) -> dict:
+    """Checks the `scene` section into `check` and returns its summary; a missing section is a problem."""
     if not section:
-        return ["scene section is missing"], {}
-    problems: list[str] = []
+        check.fail("scene section is missing")
+        return {}
     documents = {}
     for part in ("file", "layout", "clips", "fsm"):
         entry = section if part == "file" else section.get(part, {})
-        data = read_file(root, f"scene.{part}", entry, problems)
+        data = read_file(check, f"scene.{part}", entry)
         documents[part] = json.loads(data) if data else {}
     scene = documents["file"]
     if scene.get("version") != SCENE_VERSION:
-        problems.append(f"scene version is {scene.get('version')!r}, expected {SCENE_VERSION}")
-    textures = {t["id"]: t for t in scene.get("textures", [])}
+        check.fail(f"scene version is {scene.get('version')!r}, expected {SCENE_VERSION}")
+    textures = {t.get("id"): t for t in scene.get("textures", [])}
     for texture in textures.values():
-        check_source(f"scene texture {texture['id']}", texture, problems)
-        if "file" in texture:
-            data = read_file(root, f"scene texture {texture['id']}", texture, problems)
-            if data is not None:
-                check_image(texture, data, problems)
-        elif "error" not in texture:
-            problems.append(f"scene texture {texture['id']}: neither a file nor an error")
+        check_texture(check, texture)
     for mesh in scene.get("meshes", []):
-        check_mesh(root, mesh, problems)
+        check_mesh(check, mesh)
     for material in scene.get("materials", []):
-        check_source(f"scene material {material.get('id')}", material, problems)
-        for slot, texture in material.get("tex", {}).items():
-            if "file" not in textures.get(texture.get("tex"), {}):
-                problems.append(f"scene material {material.get('id')} {slot}: texture {texture.get('tex')!r} "
-                                "has no file")
+        check_material(check, material, textures)
     clips = documents["clips"].get("clips", {})
+    fsms = documents["fsm"].get("fsms", {})
     ids = {
         "mesh": {m["id"] for m in scene.get("meshes", [])},
+        "submeshes": {m["id"]: len(m.get("sub", [])) for m in scene.get("meshes", [])},
         "material": {m["id"] for m in scene.get("materials", [])},
         "clip": set(clips),
+        "fsm": set(fsms),
     }
+    short = 0
     for group in ("boards", "actors", "spells"):
         if not scene.get(group):
-            problems.append(f"scene has no {group}")
+            check.fail(f"scene has no {group}")
         for name, instance in scene.get(group, {}).items():
-            check_instance(f"scene.{group}.{name}", instance, ids, problems)
+            short += check_instance(check, f"scene.{group}.{name}", instance, ids)
     for name in ("tavern", "combat"):
         if name not in scene.get("boards", {}):
-            problems.append(f"scene has no {name} board")
-    for name, clip in clips.items():
-        if clip.get("name") != name:
-            problems.append(f"clip {name}: named {clip.get('name')!r} inside")
-        if any(not curve.get("keys") for curve in clip.get("curves", [])):
-            problems.append(f"clip {name}: a curve without keys")
-    fsms = documents["fsm"].get("fsms", {})
-    for spell, instance in scene.get("spells", {}).items():
-        for path in instance.get("fsm", []):
-            if path not in fsms:
-                problems.append(f"scene.spells.{spell}: FSM {path!r} is not in fsm.json")
-    check_layout(documents["layout"], problems)
-    summary = {
+            check.fail(f"scene has no {name} board")
+    check_attach(check, scene.get("actors", {}))
+    empty = check_clips(check, clips)
+    check_fsms(check, fsms)
+    recheck = check_layout(check, documents["layout"], client_build)
+    return {
         "sceneNodes": sum(len(i.get("nodes", [])) for g in ("boards", "actors", "spells")
                           for i in scene.get(g, {}).values()),
         "sceneMeshes": len(ids["mesh"]),
         "sceneMaterials": len(ids["material"]),
         "sceneTextures": len(textures),
         "clips": len(clips),
-        "emptyClips": sum(1 for c in clips.values() if not c.get("curves") and not c.get("events")),
+        "emptyClips": empty,
         "fsms": len(fsms),
+        "nodesWithFewerMaterials": short,
+        "layoutCodeRecheck": recheck,
     }
-    return problems, summary

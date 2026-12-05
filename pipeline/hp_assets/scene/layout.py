@@ -11,13 +11,15 @@ from __future__ import annotations
 import numpy as np
 
 from hp_assets.model import trs_matrix
-from hp_assets.scene.export import Instance, column_major, rounded
+from hp_assets.scene.export import Instance, MissingObject, column_major, rounded
 
 PC_SCREEN = 4  # TransformOverride.m_screenCategory: 4 = PC, 1 = phone
 SCALARS = (int, float, str, bool)
 
 # The game's code, client 37.2.0.258741 (R3D section 2). The player recomputes these when the client changes them.
+CODE_BUILD = "37.2.0.258741"
 CODE = {
+    "build": CODE_BUILD,
     "source": "code of the client 37.2.0.258741 (research-3d.md section 2); not in the client's data",
     "playZone": {
         "slotWidth": "world width of the zone's BoxCollider (size.x * zone world scale.x) / m_MaxSlots",
@@ -187,7 +189,7 @@ def bones_json(instance: Instance, worlds: list[np.ndarray], overrides: dict, na
         if name in names and name not in found:
             found[name] = place(instance, worlds, index, overrides)
     if missing := [n for n in names if n not in found]:
-        raise LookupError(f"layout bones not found: {missing}")
+        raise MissingObject(f"layout bones not found: {missing}")
     return found
 
 
@@ -196,7 +198,7 @@ def camera_json(instance: Instance, node: str) -> dict:
     worlds = world_matrices(instance, overrides)
     camera = next((c for c in instance.cameras if c["path"].rsplit("/", 1)[-1] == node), None)
     if camera is None:
-        raise LookupError(f"no camera {node} in {instance.prefab}")
+        raise MissingObject(f"no camera {node} in {instance.prefab}")
     index = next(i for i, t in enumerate(instance.transforms) if t["path"] == camera["path"])
     world = decompose(worlds[index])
     result = {"pos": world["p"], "quat": world["r"], "fov": camera["fov"], "near": camera["near"],
@@ -214,7 +216,7 @@ def camera_json(instance: Instance, node: str) -> dict:
 def light_json(instance: Instance) -> dict:
     light = next((x for x in instance.lights if x["type"] == 1), None)  # LightType.Directional
     if light is None:
-        raise LookupError(f"no directional light in {instance.prefab}")
+        raise MissingObject(f"no directional light in {instance.prefab}")
     matrix = np.array(light["m"]).reshape(4, 4).T
     forward = matrix[:3, :3] @ np.array([0.0, 0.0, 1.0])
     board = next((b for b in instance.behaviours if b["class"] == "BaconBoard"), None)
@@ -238,14 +240,15 @@ def attack_json(builder, entries: list[dict]) -> dict:
         instance = builder.walk({**entry, "render": False}, board=True)
         controller = next((b for b in instance.behaviours if b.get("fields") and "m_AllyInfo" in b["fields"]), None)
         if controller is None:
-            raise LookupError(f"{entry['prefab']}: no AttackSpellController fields")
+            raise MissingObject(f"{entry['prefab']}: no AttackSpellController fields")
         result[entry["prefab"]] = {"class": controller["class"], "fields": controller["fields"],
                                    "source": instance.source}
     return result
 
 
-def layout_json(builder, spec: dict) -> dict:
-    """The `layout.json` document of the scene."""
+def layout_json(builder, spec: dict, client_build: str, log=print) -> dict:
+    """The `layout.json` document of the scene. `code` holds the client build its rules were read from; another
+    client build gets `code.recheck` and a warning (the rules may have changed with the patch)."""
     board = builder.walk({**spec["board"], "render": False}, board=True)
     root_name = board.transforms[0]["path"]
     zones, worlds, overrides = zones_json(board, root_name, spec["zones"])
@@ -260,5 +263,13 @@ def layout_json(builder, spec: dict) -> dict:
         "zones": zones,
         "bones": bones_json(board, worlds, overrides, spec["bones"]),
         "attack": attack_json(builder, spec.get("attack", [])),
-        "code": CODE,
+        "code": code_section(client_build, log),
     }
+
+
+def code_section(client_build: str, log=print) -> dict:
+    if client_build == CODE_BUILD:
+        return CODE
+    log(f"WARNING layout.code comes from client {CODE_BUILD}; recheck the rules for {client_build} "
+        "(research-3d.md section 2) and update hp_assets/scene/layout.py")
+    return {**CODE, "recheck": client_build}
