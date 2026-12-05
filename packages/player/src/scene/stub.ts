@@ -32,6 +32,9 @@ class StubScene implements PickableScene {
   private readonly listeners = new Map<SceneEvent, Set<(detail: string) => void>>();
   private readonly board: HTMLImageElement | undefined;
   private readonly artPattern: string;
+  /** `art.alias` (a golden card shows its normal card's portrait) and the cards the pack has no picture for. */
+  private readonly artAlias: Record<string, string>;
+  private readonly noArt: Set<string>;
   private step = 0;
   private marks: boolean;
   private scale = 1;
@@ -51,9 +54,14 @@ class StubScene implements PickableScene {
     this.replay = options.replay;
     this.stepCount = options.replay.steps.length;
     this.marks = options.marks;
-    const manifest = options.pack.manifest as { images?: Record<string, { file?: unknown }>; art?: { pattern?: unknown } };
+    const manifest = options.pack.manifest as {
+      images?: Record<string, { file?: unknown }>;
+      art?: { pattern?: unknown; alias?: Record<string, string>; missing?: string[] };
+    };
     const boardFile = manifest.images?.['board.tavern']?.file;
     this.artPattern = typeof manifest.art?.pattern === 'string' ? manifest.art.pattern : 'art/{cardId}.webp';
+    this.artAlias = manifest.art?.alias ?? {};
+    this.noArt = new Set(manifest.art?.missing ?? []);
     if (typeof boardFile === 'string') this.board = this.image(`${options.pack.baseUrl}${boardFile}`, () => {}, () => {});
   }
 
@@ -148,13 +156,23 @@ class StubScene implements PickableScene {
     const known = this.art.get(cardId);
     if (known === 'missing') return undefined;
     if (known) return known.complete && known.naturalWidth > 0 ? known : undefined;
-    const url = `${this.options.pack.baseUrl}${this.artPattern.replace('{cardId}', cardId)}`;
+    if (this.noArt.has(cardId)) {
+      this.markMissing(cardId);
+      return undefined;
+    }
+
+    const file = this.artPattern.replace('{cardId}', this.artAlias[cardId] ?? cardId);
+    const url = `${this.options.pack.baseUrl}${file}`;
     this.art.set(cardId, this.image(url, () => { if (!this.running) this.draw(1); }, () => {
-      this.art.set(cardId, 'missing');
-      for (const cb of this.listeners.get('missing-art') ?? []) cb(cardId);
+      this.markMissing(cardId);
       if (!this.running) this.draw(1);
     }));
     return undefined;
+  }
+
+  private markMissing(cardId: string): void {
+    this.art.set(cardId, 'missing');
+    for (const cb of this.listeners.get('missing-art') ?? []) cb(cardId);
   }
 
   private image(url: string, loaded: () => void, failed: () => void): HTMLImageElement {
