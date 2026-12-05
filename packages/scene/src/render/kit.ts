@@ -6,6 +6,8 @@
 //   from the pack's `models` (glTF binaries converted back to Unity space, docs/assets.md "Model conventions").
 import * as THREE from 'three';
 import type { MatDef, TexRef } from './materials.ts';
+import { sectionKit, type FsmDoc, type SecScene } from './section.ts';
+import type { SceneSource } from '../pack.ts';
 
 /** One mesh of a template: geometry, matrix relative to the actor root, Unity materials per submesh. */
 export interface Part {
@@ -27,7 +29,7 @@ export interface Template {
 export type TemplateName =
   | 'minion' | 'minionGolden' | 'taunt' | 'tauntGolden' | 'shield' | 'hero' | 'bob' | 'heroPower'
   | 'button:upgrade' | 'button:refresh' | 'button:freeze'
-  | 'poison' | 'venom' | 'windfury' | 'stealth' | 'reborn' | 'deathrattle' | 'splat';
+  | 'poison' | 'venom' | 'windfury' | 'stealth' | 'reborn' | 'deathrattle' | 'frozen' | 'splat';
 
 export interface Kit {
   boards: { tavern: Part[]; combat: Part[] };
@@ -344,8 +346,23 @@ async function loadPackKit(models: Readonly<Record<string, PackModel | undefined
 }
 
 /** Loads every object the scene draws. Fails (pack-error) when the boards or the minion cannot be built. */
-export async function loadKit(src: R3DSource, models: Readonly<Record<string, PackModel | undefined>>, packBase: string): Promise<Kit> {
-  const [r3d, pack] = await Promise.all([loadR3DKit(src), loadPackKit(models, packBase).catch(() => ({}))]);
-  if (!r3d.templates.minion || r3d.boards.tavern.length === 0) throw new Error('scene: no minion template or tavern board');
-  return { boards: r3d.boards, templates: { ...r3d.templates, ...pack } };
+export async function loadKit(src: SceneSource, models: Readonly<Record<string, PackModel | undefined>>, packBase: string): Promise<Kit> {
+  let kit: Kit;
+  if (src.kind === 'section') {
+    // The section is the only source of actors and boards when the pack has it (P2b).
+    const [scene, fsm] = await Promise.all([
+      json<SecScene>(src.file),
+      src.fsm ? json<FsmDoc>(src.fsm).catch(() => null) : Promise.resolve(null),
+    ]);
+    kit = await sectionKit(scene, fsm, packBase, async (url) => {
+      const r = await fetch(url);
+      if (!r.ok) throw new Error(`${url}: HTTP ${r.status}`);
+      return r.arrayBuffer();
+    });
+  } else {
+    const [r3d, pack] = await Promise.all([loadR3DKit(src.src), loadPackKit(models, packBase).catch(() => ({}))]);
+    kit = { boards: r3d.boards, templates: { ...r3d.templates, ...pack } };
+  }
+  if (!kit.templates.minion || kit.boards.tavern.length === 0) throw new Error('scene: no minion template or tavern board');
+  return kit;
 }

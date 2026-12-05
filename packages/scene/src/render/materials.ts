@@ -136,8 +136,10 @@ function family(def: MatDef, get: TexGetter): Built {
           vec4 t = mix(texture2D(map, vUv), texture2D(map2, vUv), x); gl_FragColor = vec4(t.rgb * lit(vN), uFade); }`,
     };
   }
-  if (sh === 'Custom/Card/UnlitTexture' || sh === 'Hero/Unlit/Unlit_Texture' || sh === 'Hero/Unlit/Unlit_TextureColor') {
-    const withTint = sh.endsWith('TextureColor');
+  if (sh === 'Custom/Card/UnlitTexture' || sh === 'Hero/Unlit/Unlit_Texture' || sh === 'Hero/Unlit/Unlit_TextureColor'
+    || sh === 'Custom/Card/UnlitTextureTint') {
+    // UnlitTextureTint (the frozen spell's ice) is drawn as texture x _Color with its alpha: допущение.
+    const withTint = sh.endsWith('TextureColor') || sh.endsWith('Tint');
     return {
       family: withTint ? 'alpha' : 'opaque', uniforms: u,
       frag: `uniform sampler2D map; uniform vec4 tint;

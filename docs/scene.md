@@ -76,7 +76,8 @@ Everything else is design.md §П1 and "калибровать по записи
 
 | File | What |
 |---|---|
-| `src/render/kit.ts` | loads the boards and actor templates of the R3D scene export (`scene.json`, `mesh/*.bin`, `tex/*.png`) and the keyword models of the pack (`models`: glTF binaries mirrored back to Unity space) |
+| `src/render/section.ts` | the pack's `scene` section (P2b): boards, actor templates, frames, keyword spells in their FSM idle pose |
+| `src/render/kit.ts` | picks the source; until the section exists, the R3D scene export (`scene.json`, `mesh/*.bin`, `tex/*.png`) and the pack's `models` (glTF binaries mirrored back to Unity space) |
 | `src/render/materials.ts` | the client's shader families in three.js (port of `research-3d/render/view.js`, formulas from the DXBC; families not disassembled are marked "допущение") |
 | `src/render/actors.ts` | minion (normal/golden, gems, taunt, divine shield, reborn, poisonous, venomous, windfury, stealth, deathrattle, damage splat), hero, Bob, hero power, tavern buttons; flat card renders for the hand, the choice, tavern spells, trinkets and leaderboard tiles |
 | `src/render/numbers.ts` | stat digits from the pack's atlas (`fonts.numbers`, BMFont), tinted; a canvas fallback without it |
@@ -90,11 +91,19 @@ Textures: portraits `art/<cardId>.webp` of the pack, card renders `https://cdn.h
 
 ### Where the tables come from
 
-Until the pack has a `scene` section (P2b), the boards and actor templates are read from the R3D export at
-`/scene-data/` of the same host: `tavern_full/`, `tavern_full_spec.json`, `combat/`, `combat_spec.json`. When the
-manifest has `scene: { tavern, tavernSpec, combat, combatSpec }` (paths relative to the pack), those are used. The
-dev server of this package serves `/scene-data/` from `HP_SCENE_DIR`; the player's dev server has to do the same
-until P2b lands. Nothing of it is in git.
+The pack's `scene` section (P2b, docs/assets.md "scene") is the source when the manifest has it (`scene.file`,
+`scene.fsm.file`; `src/render/section.ts`): boards in world space; actor templates without their root's own
+transform (`minion`, `minion.premium` for golden cards, `hero` and `bob` with their frames attached under `*/Mesh`,
+`hero.power`, `button`); keyword spells (`taunt`, `taunt.premium`, `divine.shield`, `reborn`, `poisonous`,
+`venomous`, `windfury`, `stealth`, `frozen`, `deathrattle`, `damage`) under the actor root with their prefab
+root, in the idle pose their FSM's birth state tweens to (the scale of `iTweenScaleTo`, the nodes `SetVisibility`
+shows; a spell whose FSM has no such state shows all its renderers). The portrait slot is `Actor.m_portraitMesh` /
+`m_portraitMatIdx`. The pack's `models` are not used then.
+
+Until the pack has that section, the boards and templates come from the R3D export at `/scene-data/` of the same
+host (`tavern_full/`, `tavern_full_spec.json`, `combat/`, `combat_spec.json`), the golden minion and the keyword
+spells from the pack's `models`. The dev server of this package serves `/scene-data/` from `HP_SCENE_DIR`; the
+player's dev server has to do the same until the section is in the pack. Nothing of it is in git.
 
 ## Dev page and shots
 
@@ -130,6 +139,8 @@ of the x4 combat at an unlimited frame rate; the same combat is then measured ag
 - `test/scene.test.ts` (AC15): the table holds exactly the frame's cards by the rules above; dying cards; Duos;
   the layout projects where the R3D render put the zones.
 - `test/kit.test.ts`: a pack model read back into Unity space (X, `v`, winding, node matrices).
+- `test/section.test.ts`: a synthetic `scene` section: files in the pack, roots, portrait slot, frame attach, spell
+  pose from the FSM.
 - `test/textures.test.ts` (AC14): at most 256 textures, the least recently used evicted and disposed, one load per
   URL, the next three steps preloaded, portraits from the pack and renders from the CDN only.
 

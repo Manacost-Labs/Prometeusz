@@ -2,6 +2,11 @@
 // manifest arrives as `unknown` (contract "Сцена"); every field is checked before use.
 import type { PackModel, R3DSource } from './render/kit.ts';
 
+/** The tables: the pack's `scene` section (P2b), or the R3D export until the pack has it. */
+export type SceneSource =
+  | { kind: 'section'; file: string; fsm: string | null }
+  | { kind: 'r3d'; src: R3DSource };
+
 export interface PackInfo {
   base: string;
   artPattern: string;
@@ -12,7 +17,7 @@ export interface PackInfo {
   numbers: { fnt: string; png: string } | null;
   images: Readonly<Record<string, string>>;
   models: Readonly<Record<string, PackModel | undefined>>;
-  scene: R3DSource;
+  scene: SceneSource;
 }
 
 function isObject(v: unknown): v is Record<string, unknown> {
@@ -30,9 +35,8 @@ function dir(url: string, against: string): string {
 }
 
 /**
- * Reads the manifest. The tables come from `manifest.scene` (P2b: `{tavern, tavernSpec, combat, combatSpec}`
- * relative to the pack) or, until the pack has that section, from `/scene-data/` of the same host: the dev server
- * serves the R3D export there (docs/scene.md).
+ * Reads the manifest. The tables come from the `scene` section (P2b: `scene.file`, `scene.fsm.file`) or, until the
+ * pack has it, from the R3D export at `/scene-data/` of the same host (the dev server serves it; docs/scene.md).
  */
 export function readPack(baseUrl: string, manifest: unknown, page: string): PackInfo {
   if (!isObject(manifest)) throw new Error('pack: manifest is not an object');
@@ -55,18 +59,18 @@ export function readPack(baseUrl: string, manifest: unknown, page: string): Pack
   const models = isObject(manifest.models) ? (manifest.models as Record<string, PackModel | undefined>) : {};
   const sc = isObject(manifest.scene) ? manifest.scene : null;
   const fallback = new URL('/scene-data/', page).href;
-  const scene: R3DSource = sc
-    ? {
-      tavern: dir(str(sc.tavern) ?? 'scene/tavern/', base),
-      tavernSpec: new URL(str(sc.tavernSpec) ?? 'scene/tavern_spec.json', base).href,
-      combat: dir(str(sc.combat) ?? 'scene/combat/', base),
-      combatSpec: new URL(str(sc.combatSpec) ?? 'scene/combat_spec.json', base).href,
-    }
+  const sectionFile = sc ? str(sc.file) : null;
+  const fsmFile = sc && isObject(sc.fsm) ? str(sc.fsm.file) : null;
+  const scene: SceneSource = sc && sectionFile
+    ? { kind: 'section', file: new URL(sectionFile, base).href, fsm: fsmFile ? new URL(fsmFile, base).href : null }
     : {
-      tavern: `${fallback}tavern_full/`,
-      tavernSpec: `${fallback}tavern_full_spec.json`,
-      combat: `${fallback}combat/`,
-      combatSpec: `${fallback}combat_spec.json`,
+      kind: 'r3d',
+      src: {
+        tavern: `${fallback}tavern_full/`,
+        tavernSpec: `${fallback}tavern_full_spec.json`,
+        combat: `${fallback}combat/`,
+        combatSpec: `${fallback}combat_spec.json`,
+      },
     };
   return {
     base,
