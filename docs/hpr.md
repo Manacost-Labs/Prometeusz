@@ -2,7 +2,9 @@
 
 `packages/hpr` turns a Hearthpulse replay file into the steps of a Battlegrounds game: one frame per step (every card
 shown after it, gold, tier, leaderboard, choice, combat result) and the changes that lead to it. TypeScript, no
-runtime dependencies; the player imports the source (`exports` points at `src/index.ts`).
+runtime dependencies; the player imports the source (`exports` points at `src/index.ts`). A consumer's `tsc` checks
+these files with its own options: they import with `.ts` extensions, so it needs `allowImportingTsExtensions` (with
+`noEmit`) and `moduleResolution: "bundler"`; Vite and Vitest take them as they are.
 
 The file format is Hearthpulse's: `docs/match-replay.md` in the Hearthpulse repository ("File format 4", format 5 for
 Duos). The folding is a port of `BattlegroundsMatchReplay` (`src/Hearthpulse.Core/Replay/`), kept equal to it by the
@@ -19,19 +21,23 @@ if (result.ok) play(result.replay.steps); else show(result.error);
 ```
 
 - `decodeHpr(bytes)`: gzip when the bytes start with `1f 8b` (how Hearthpulse stores `.hpr`; `DecompressionStream`),
-  else UTF-8. A gzip stream that does not inflate gives `''`, which `parseHpr` reports as `NOT_A_REPLAY`.
+  else UTF-8. A gzip stream that does not inflate gives `''`, which `parseHpr` reports as `NOT_A_REPLAY`. It reads
+  chunk by chunk and stops once the text is past 8 MiB, so a gzip bomb costs no more (`parseHpr`: `TOO_LARGE`).
 - `parseHpr(text)`: `{ ok: true, replay }` or `{ ok: false, error }`. Types: `src/types.ts` (contract
   "`@hearthpulse/hpr`" of `TASK-2026-12-05-web-replay-player`).
 
 | Input | Result |
 |---|---|
-| `HPR4` or `HPR5` Battlegrounds file with steps | `ok`; `replay.version` 4 or 5; `truncated` from the header |
+| a text over 8 MiB, or over 100 003 lines (trailing empty lines left out) | `TOO_LARGE` |
+| `HPR4` or `HPR5` Battlegrounds file with steps | `ok`; `replay.version` 4 or 5; `truncated` from the header or a ceiling ("Limits") |
 | `HPR2`/`HPR3` Battlegrounds file, or one whose events give no step | `NO_STEPS` |
 | a file of another kind (`"kind":"constructed"`, or none: Hearthpulse reads that as Constructed) | `NOT_BATTLEGROUNDS` |
 | `HPR1`, `HPR6` and any other `HPR<n>` | `UNSUPPORTED_FORMAT` (`HPR6` is read from P6 on) |
 | anything else: no `HPR` line, a header that is not a JSON object, an empty text | `NOT_A_REPLAY` |
 
-The checks go in that order: format line, header, kind, steps.
+The checks go in that order: size, format line, header, kind, steps; the text is split into lines only after them.
+`replay.header` holds the fields of its type only (`kind`, `events`, `truncated`, `summary`); the summary keeps all of
+its own.
 
 ## Frames
 
@@ -44,7 +50,7 @@ What a step is and what its frame holds (Hearthpulse's rules, unchanged): a step
 `R`) closes the step before it with the table as it is then. The hero choice (`C` before anything else) is the first
 step; a `c` pick goes to the open choice, else to the last choice already closed. `f` closes its combat at once: its
 frame shows the boards as the fight left them. A card that died (`Y`) is in its step's frame with `dying: true` and
-gone from the next.
+gone from the next, except one that died after `f` (the hero's attack): no frame shows it (see "Changes").
 
 `seconds` comes from the `T` and `F` lines only: a step has the time of the `T` or `F` line it follows, 0 before the
 first one.
@@ -65,9 +71,17 @@ order. So the clean-up after `f` (hero damage, the opponent's cards leaving) ope
 | `L slot side hero place health armor tier` | `leader` |
 
 Step lines and `c` are no changes. A line about a card that is not shown (`X`, `Y`, `Z`, `V n`) changes nothing and
-is no change. Applying the changes of each step to the state after the frame before it (and dropping the `dying`
-cards after each frame) gives every frame's cards, gold, tier and leaderboard: `changes.test.ts` checks that on every
-fixture and on a long generated game.
+is no change.
+
+One change is no line of the file: after `f` no step is open, so the hero killed by the attack after the fight
+(`V n DAMAGE`, `Y n`) is dropped at the next step line without a frame showing it. Its `die` is then followed by a
+`leave` of the same card, where that step line stands (before the lines after it: the next tavern's offer, or the
+game's end for our own hero). Every real game of the owner has one.
+
+So: applying the changes of each step to the state after the frame before it, then dropping the `dying` cards after
+each frame, gives every frame's cards (every field), gold, tier and leaderboard. `changes.test.ts` checks that on
+every fixture, a long generated game and both heroes killed after the fight; it held on all seven real games of the
+owner (copies, not in git).
 
 ## Damaged lines
 
@@ -84,13 +98,24 @@ Two differences from the C# folder, on lines outside the grammar only (no file H
   `HERO DISCOVER TRINKET QUEST` make the line damaged (C# keeps the raw value), so a frame never holds a value
   outside its type.
 
+## Limits
+
+As the site's (`server/modules/replayShares/sanitize.ts`): at most 8 MiB of text (`TOO_LARGE`), 100 000 event lines
+plus the format line, the header and the G line (`TOO_LARGE`), and 512 characters an event line (a longer one is
+skipped as damaged). Within those a file the site's grammar allows could still show thousands of cards at once, and
+every frame copies them; so the fold stops, and the replay is `truncated`, at more than 128 cards shown at once, 16
+leaderboard rows or 500 000 cards and rows over all frames together (`limits` in `fold.ts`). A choice of more than 16
+options is a damaged line, and a choice keeps at most 16 picks. The owner's real games show at most 33 cards at once,
+8 rows and under 20 000 cards and rows over a game.
+
 ## Tests and checks
 
 `npm run -w @hearthpulse/hpr check`: `tsc` (strict), ESLint (`strictTypeChecked`, no warnings), vitest.
 
 - `parity.test.ts` (AC2): the frames of the three Hearthpulse fixtures deep-equal their `.frames.json`.
   `test/fixtures/README.md` names the Hearthpulse commit they come from and how to refresh them.
-- `formats.test.ts` (AC3): every row of the table above, gzip, CRLF, the event count, damaged lines.
+- `formats.test.ts` (AC3): every row of the table above, gzip, CRLF, the event count, damaged lines, the limits and
+  files built to break them (a gzip bomb, too many cards, rows, picks).
 - `changes.test.ts` (AC4): the changes of the fixture's steps and the rebuild of every frame from them.
 - `parse.bench.ts` (AC14): `npm run -w @hearthpulse/hpr bench` parses a generated game of 3000+ steps and prints the
   median; the test fails above 150 ms. Not part of `check`.

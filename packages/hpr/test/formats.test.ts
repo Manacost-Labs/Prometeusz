@@ -1,8 +1,10 @@
 // AC3: which files read, which give which error, and that a damaged line is skipped.
 import { describe, expect, it } from 'vitest';
-import { int } from '../src/fold.ts';
+import { maxTextLength } from '../src/decode.ts';
+import { int, limits } from '../src/fold.ts';
 import { decodeHpr, parseHpr } from '../src/index.ts';
 import type { ParseResult } from '../src/index.ts';
+import { maxLineLength, maxLines } from '../src/parse.ts';
 import { fixture, replayOf } from './fixtures.ts';
 
 const battlegrounds = fixture('battlegrounds-5th.web.hpr');
@@ -201,5 +203,118 @@ describe('numbers as .NET reads them', () => {
 
   it('minus zero is zero', () => {
     expect(Object.is(int('-0'), 0)).toBe(true);
+  });
+});
+
+describe('format 2', () => {
+  it.each([
+    ['constructed', 'NOT_BATTLEGROUNDS'],
+    ['battlegrounds', 'NO_STEPS'],
+  ])('a %s file of format 2 gives %s', (kind, error) => {
+    expect(parseHpr(`HPR2\n{"kind":"${kind}","events":1}\nT 1 L 0\n`)).toStrictEqual({ ok: false, error });
+  });
+});
+
+describe('the header', () => {
+  it('keeps only the fields of its type; the summary keeps all of its own', () => {
+    const text = battlegrounds.replace('{"kind":"battlegrounds",', '{"kind":"battlegrounds","localRank":"Gold 5",');
+    const header = replayOf(parseHpr(text)).header;
+
+    expect(Object.keys(header).sort()).toEqual(['events', 'kind', 'summary', 'truncated']);
+    expect(header.summary).toMatchObject({ gameType: 'GT_BATTLEGROUNDS', finalHand: ['BGS_039'] });
+  });
+});
+
+/** A Battlegrounds file of these event lines. */
+function file(events: string[]): string {
+  return ['HPR4', JSON.stringify({ kind: 'battlegrounds', events: events.length }), ...events, ''].join('\n');
+}
+
+describe('size ceilings, as the site\'s', () => {
+  it('a text over 8 MiB is too large', () => {
+    const text = `${battlegrounds}${'x'.repeat(maxTextLength)}`;
+
+    expect(parseHpr(text)).toStrictEqual({ ok: false, error: 'TOO_LARGE' });
+  });
+
+  it('more lines than 100 000 events and the three around them is too large', () => {
+    const lines = battlegrounds.trimEnd().split('\n');
+    const fits = [...lines, ...Array<string>(maxLines + 3 - lines.length).fill('')].join('\n');
+    const over = `${fits}\nV L RESOURCES 3`;
+
+    expect(parseHpr(fits).ok).toBe(true);
+    expect(parseHpr(over)).toStrictEqual({ ok: false, error: 'TOO_LARGE' });
+  });
+
+  it('a gzip bomb is inflated no further than the ceiling', async () => {
+    const bomb = await gzip(`HPR4\n${bgHeader}\n${'\n'.repeat(2 * maxTextLength)}`);
+    const text = await decodeHpr(bomb);
+
+    expect(bomb.length).toBeLessThan(64 * 1024);
+    expect(text.length).toBeGreaterThan(maxTextLength);
+    expect(text.length).toBeLessThan(maxTextLength + 1024 * 1024);
+    expect(parseHpr(text)).toStrictEqual({ ok: false, error: 'TOO_LARGE' });
+  });
+
+  it('plain bytes over the ceiling are read no further either', async () => {
+    const text = await decodeHpr(new Uint8Array(3 * maxTextLength).fill(0x41));
+
+    expect(text.length).toBeLessThan(maxTextLength + 128 * 1024);
+    expect(parseHpr(text)).toStrictEqual({ ok: false, error: 'TOO_LARGE' });
+  });
+
+  it('an event line over 512 characters is skipped as damaged', () => {
+    const long = `E 6 L PLAY 1 BG26_801 MINION ATK=99${' TAUNT=1'.repeat(70)}`;
+
+    expect(long.length).toBeGreaterThan(maxLineLength);
+    expect(replayOf(parseHpr(withLine(battlegrounds, 28, long))).steps)
+      .toStrictEqual(replayOf(parseHpr(battlegrounds)).steps);
+  });
+});
+
+describe('a file within the grammar that would take all memory is cut', () => {
+  it('at more cards shown at once than the ceiling', () => {
+    const events = ['T 1 0'];
+    for (let id = 1; id <= 1000; id++) events.push(`E ${String(id)} L PLAY 1 BGS_004 MINION ATK=1 HEALTH=1`, 'M BUY -');
+    const replay = replayOf(parseHpr(file(events)));
+
+    expect(replay.truncated).toBe(true);
+    expect(Math.max(...replay.steps.map(s => s.frame.cards.length))).toBe(limits.shownCards);
+    expect(replay.steps.length).toBeLessThanOrEqual(limits.shownCards + 2);
+  });
+
+  it('at more leaderboard rows than the ceiling', () => {
+    const events = ['T 1 0'];
+    for (let slot = 0; slot < 99; slot++) events.push(`L ${String(slot)} - BG20_HERO_102 1 30 0 1`, 'M REFRESH -');
+    const replay = replayOf(parseHpr(file(events)));
+
+    expect(replay.truncated).toBe(true);
+    expect(Math.max(...replay.steps.map(s => s.frame.leaderboard.length))).toBe(limits.leaders);
+  });
+
+  it('at more cards over all frames than the ceiling', () => {
+    const shown = Array.from({ length: 100 }, (_, i) => `E ${String(i + 1)} L PLAY 1 BGS_004 MINION ATK=1 HEALTH=1`);
+    const replay = replayOf(parseHpr(file(['T 1 0', ...shown, ...Array<string>(50_000).fill('M BUY -')])));
+    const snapshots = replay.steps.reduce((sum, s) => sum + s.frame.cards.length + s.frame.leaderboard.length, 0);
+
+    expect(replay.truncated).toBe(true);
+    expect(snapshots).toBeLessThanOrEqual(limits.snapshots);
+    expect(snapshots).toBeGreaterThan(limits.snapshots - 200);
+  });
+
+  it('a choice keeps at most 16 picks, however many follow', () => {
+    const events = ['E 1 L PLAY 0 TB_BaconShop_HERO_01 HERO', 'T 1 0', 'C DISCOVER - BGS_004,BGS_039', 'M BUY -',
+      ...Array<string>(30_000).fill('c BGS_004')];
+    const choice = replayOf(parseHpr(file(events))).steps.find(s => s.frame.kind === 'Choice')?.frame.choice;
+
+    expect(choice?.picked).toHaveLength(limits.options);
+  });
+
+  it('a choice of more than 16 options is a damaged line', () => {
+    const options = Array.from({ length: 17 }, (_, i) => `BGS_${String(i)}`).join(',');
+    const steps = replayOf(parseHpr(file(['E 1 L PLAY 0 TB_BaconShop_HERO_01 HERO', 'T 1 0', `C DISCOVER - ${options}`,
+      'M BUY -']))).steps;
+
+    expect(steps.map(s => s.frame.kind)).toEqual(['Start', 'TurnStart', 'Buy']);
   });
 });

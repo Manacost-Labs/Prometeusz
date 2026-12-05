@@ -98,15 +98,60 @@ describe('the changes rebuild every frame', () => {
     expect(steps.length).toBeGreaterThanOrEqual(300);
     expectRebuilt(steps);
   });
+
+  // The hero's attack after the fight: no step is open after `f`, so the next step line closes no frame and the
+  // killed hero never shows dying (seven of seven real games of the owner, QA P3 Q1).
+  const killedAfterTheFight = (...end: string[]): BgStep[] => replayOf(parseHpr(file([
+    'E 1 L PLAY 0 TB_BaconShop_HERO_01 HERO HEALTH=30', 'L 1 L TB_BaconShop_HERO_01 1 30 0 1', 'T 1 0', 'F 1 30',
+    'E 7 O PLAY 0 BG20_HERO_102 HERO HEALTH=5', 'M ATTACK 1 7', ...end,
+  ]))).steps;
+
+  it('a hero killed after the fight leaves before the next tavern', () => {
+    const steps = killedAfterTheFight('f WIN 0 5', 'V 7 DAMAGE 5', 'Y 7', 'T 2 60', 'M REFRESH -');
+    const tavern = steps.find(s => s.frame.kind === 'TurnStart' && s.frame.turn === 2);
+
+    expect(tavern?.changes).toStrictEqual([tag(7, 'DAMAGE', 5), { kind: 'die', id: 7 }, { kind: 'leave', id: 7 }]);
+    expect(tavern?.frame.cards.map(c => c.id)).toEqual([1]);
+    expectRebuilt(steps);
+  });
+
+  it('our hero killed after the fight leaves before the end', () => {
+    const steps = killedAfterTheFight('f LOSS 30 0', 'V 1 DAMAGE 30', 'Y 1', 'X 7', 'L 1 L TB_BaconShop_HERO_01 6 0 0 1',
+      'R 6');
+    const end = steps.at(-1);
+
+    expect(end?.frame).toMatchObject({ kind: 'End', place: 6, cards: [] });
+    expect(end?.changes).toStrictEqual([
+      tag(1, 'DAMAGE', 30), { kind: 'die', id: 1 }, { kind: 'leave', id: 7 },
+      { kind: 'leader', slot: 1, heroCardId: 'TB_BaconShop_HERO_01', place: 6, health: 0, armor: 0, tier: 1, local: true },
+      { kind: 'leave', id: 1 },
+    ]);
+    expectRebuilt(steps);
+  });
+
+  it('a card that dies in a step with a frame shows dying and needs no leave', () => {
+    const steps = killedAfterTheFight('M DEATHS -', 'Y 7', 'f WIN 0 0', 'T 2 60');
+    const deaths = steps.find(s => s.frame.kind === 'Deaths');
+
+    expect(deaths?.changes).toStrictEqual([{ kind: 'die', id: 7 }]);
+    expect(deaths?.frame.cards.find(c => c.id === 7)?.dying).toBe(true);
+    expect(steps.flatMap(s => s.changes).filter(c => c.kind === 'leave')).toEqual([]);
+    expectRebuilt(steps);
+  });
 });
 
-interface Shown { id: number; side: string; zone: string; position: number; cardId: string; type: string;
+function file(events: string[]): string {
+  return ['HPR4', JSON.stringify({ kind: 'battlegrounds', events: events.length }), ...events, ''].join('\n');
+}
+
+interface Shown { id: number; side: BgCard['side']; zone: string; position: number; cardId: string; type: string;
   tags: Map<string, number>; dying: boolean }
 
+/** Applies each step's changes, compares with its frame (every field), then drops the dying cards. */
 function expectRebuilt(steps: BgStep[]): void {
   const cards = new Map<number, Shown>();
   const player = new Map<string, number>();
-  const leaders = new Map<number, Omit<BgLeader, 'dead'>>();
+  const leaders = new Map<number, BgLeader>();
   for (const { frame, changes } of steps) {
     for (const change of changes) {
       switch (change.kind) {
@@ -122,7 +167,7 @@ function expectRebuilt(steps: BgStep[]): void {
         case 'player': player.set(change.tag, change.value); break;
         case 'leader': {
           const { kind, ...row } = change;
-          leaders.set(row.slot, row);
+          leaders.set(row.slot, { ...row, dead: row.health <= 0 });
           break;
         }
         case 'beat': break;
@@ -140,11 +185,11 @@ function expectRebuilt(steps: BgStep[]): void {
       leaderboard: [...leaders.values()].sort((a, b) => a.slot - b.slot),
     }).toStrictEqual({
       index: frame.index,
-      cards: frame.cards.map(project),
+      cards: frame.cards,
       gold: frame.gold,
       maxGold: frame.maxGold,
       tier: frame.tier,
-      leaderboard: frame.leaderboard.map(({ dead, ...row }) => row),
+      leaderboard: frame.leaderboard,
     });
 
     for (const card of [...cards.values()].filter(c => c.dying)) cards.delete(card.id);
@@ -161,20 +206,16 @@ function cardOf(cards: Map<number, Shown>, id: number): Shown {
   return card;
 }
 
-type Projected = Pick<BgCard, 'id' | 'side' | 'zone' | 'position' | 'cardId' | 'type' | 'attack' | 'health' | 'armor'
-  | 'golden' | 'taunt' | 'divineShield' | 'tier' | 'dying'>;
-
-function view(card: Shown): Projected {
+/** The card a player draws from what the changes said, every field of `BgCard`. */
+function view(card: Shown): BgCard {
   const tag = (name: string): number => card.tags.get(name) ?? 0;
-  return project({
-    id: card.id, side: card.side as BgCard['side'], zone: card.zone, position: card.position, cardId: card.cardId,
-    type: card.type, attack: tag('ATK'), health: tag('HEALTH') - tag('DAMAGE'), armor: tag('ARMOR'),
+  const damage = tag('DAMAGE');
+  return {
+    id: card.id, side: card.side, zone: card.zone, position: card.position, cardId: card.cardId, type: card.type,
+    attack: tag('ATK'), health: tag('HEALTH') - damage, damaged: damage > 0, armor: tag('ARMOR'),
     golden: tag('PREMIUM') > 0, taunt: tag('TAUNT') > 0, divineShield: tag('DIVINE_SHIELD') > 0,
-    tier: tag('TECH_LEVEL'), dying: card.dying,
-  });
-}
-
-function project(card: Projected): Projected {
-  const { id, side, zone, position, cardId, type, attack, health, armor, golden, taunt, divineShield, tier, dying } = card;
-  return { id, side, zone, position, cardId, type, attack, health, armor, golden, taunt, divineShield, tier, dying };
+    reborn: tag('REBORN') > 0, venomous: tag('POISONOUS') > 0 || tag('VENOMOUS') > 0, poisonous: tag('POISONOUS') > 0,
+    windfury: tag('WINDFURY') > 0 || tag('MEGA_WINDFURY') > 0, megaWindfury: tag('MEGA_WINDFURY') > 0,
+    stealth: tag('STEALTH') > 0, frozen: tag('FROZEN') > 0, tier: tag('TECH_LEVEL'), dying: card.dying,
+  };
 }

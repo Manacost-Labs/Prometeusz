@@ -1,30 +1,47 @@
+import { maxTextLength } from './decode.ts';
 import { fold } from './fold.ts';
 import type { BgReplay, ParseError, ParseResult, ReplayHeaderJson } from './types.ts';
+
+/** Event lines at most, as the site's `REPLAY_MAX_LINES` (the format line, the header and the G line come on top). */
+export const maxLines = 100_000;
+
+/** A longer event line is skipped as damaged, as the site's `REPLAY_MAX_LINE_LENGTH`. */
+export const maxLineLength = 512;
 
 /**
  * Reads a Battlegrounds replay of format 4 or 5 into its steps. Older formats, other modes and files without steps
  * give an error instead (`ReplayFile.Read` and `BattlegroundsMatchReplay.From` in Hearthpulse).
  */
 export function parseHpr(text: string): ParseResult {
-  const lines = text.split('\n');
-  const magic = trimCr(lines[0] ?? '');
+  if (text.length > maxTextLength || lineCount(text) > maxLines + 3) return fail('TOO_LARGE');
+  const magicEnd = lineEnd(text, 0);
+  const magic = trimCr(text.slice(0, magicEnd));
   const version = versionOf(magic);
   if (version === undefined) return fail(/^HPR[0-9]+$/.test(magic) ? 'UNSUPPORTED_FORMAT' : 'NOT_A_REPLAY');
-  const header = lines.length < 2 ? undefined : readHeader(lines[1] ?? '');
+  if (magicEnd === text.length) return fail('NOT_A_REPLAY');
+  const headerEnd = lineEnd(text, magicEnd + 1);
+  const header = readHeader(text.slice(magicEnd + 1, headerEnd));
   if (header === undefined) return fail('NOT_A_REPLAY');
   if (header.kind !== 'battlegrounds') return fail('NOT_BATTLEGROUNDS');
   if (version < 4 || header.events <= 0) return fail('NO_STEPS');
 
   // The event lines; after them comes the G line of rounds and lobby.
   const events: string[] = [];
-  for (let i = 2; i < lines.length && events.length < header.events; i++) {
-    const line = trimCr(lines[i] ?? '');
-    if (line.length > 0) events.push(line);
+  let read = 0;
+  for (let start = headerEnd + 1; start <= text.length && read < header.events;) {
+    const end = lineEnd(text, start);
+    const line = trimCr(text.slice(start, end));
+    start = end + 1;
+    if (line.length === 0) continue;
+    read++;
+    if (line.length <= maxLineLength) events.push(line);
   }
 
-  const steps = fold(events);
+  const { steps, cut } = fold(events);
   if (steps.length === 0) return fail('NO_STEPS');
-  const replay: BgReplay = { version: version === 5 ? 5 : 4, header, truncated: header.truncated === true, steps };
+  const replay: BgReplay = {
+    version: version === 5 ? 5 : 4, header, truncated: header.truncated === true || cut, steps,
+  };
   return { ok: true, replay };
 }
 
@@ -39,7 +56,7 @@ function versionOf(magic: string): number | undefined {
   }
 }
 
-/** The header line, typed as Hearthpulse reads it (a missing kind is "constructed", missing events 0). */
+/** The header's fields this package types (a missing kind is "constructed", missing events 0, as Hearthpulse reads). */
 function readHeader(line: string): ReplayHeaderJson | undefined {
   let json: unknown;
   try {
@@ -49,12 +66,11 @@ function readHeader(line: string): ReplayHeaderJson | undefined {
   }
 
   if (typeof json !== 'object' || json === null || Array.isArray(json)) return undefined;
-  const { kind = 'constructed', events = 0, truncated, summary, ...rest } = json as Record<string, unknown>;
+  const { kind = 'constructed', events = 0, truncated, summary } = json as Record<string, unknown>;
   if (typeof kind !== 'string' || typeof events !== 'number' || !Number.isInteger(events)) return undefined;
   if (truncated !== undefined && typeof truncated !== 'boolean') return undefined;
   if (summary !== undefined && summary !== null && !isSummary(summary)) return undefined;
   return {
-    ...rest,
     kind,
     events,
     ...(truncated !== undefined && { truncated }),
@@ -68,6 +84,21 @@ function isSummary(value: unknown): value is NonNullable<ReplayHeaderJson['summa
   const { mode, heroCardId, placement } = value as Record<string, unknown>;
   return (mode === undefined || typeof mode === 'string') && (heroCardId === undefined || typeof heroCardId === 'string')
     && (placement === undefined || Number.isInteger(placement));
+}
+
+/** Lines as the site counts them: trailing empty lines left out. */
+function lineCount(text: string): number {
+  let end = text.length;
+  while (end > 0 && (text.charCodeAt(end - 1) === 0x0a || text.charCodeAt(end - 1) === 0x0d)) end--;
+  let count = 1;
+  for (let at = text.indexOf('\n'); at >= 0 && at < end; at = text.indexOf('\n', at + 1)) count++;
+  return count;
+}
+
+/** Where the line starting at `start` ends: its `\n` or the end of the text. */
+function lineEnd(text: string, start: number): number {
+  const end = text.indexOf('\n', start);
+  return end < 0 ? text.length : end;
 }
 
 /** `TrimEnd('\r')`. */

@@ -125,7 +125,7 @@ export interface BgStep {
   changes: BgChange[];
 }
 
-/** The file's header line as written by Hearthpulse (`ReplayHeader`). */
+/** The file's header line (`ReplayHeader`): only these fields; the summary keeps all of its own. */
 export interface ReplayHeaderJson {
   kind: string;
   truncated?: boolean;
@@ -136,11 +136,11 @@ export interface ReplayHeaderJson {
 export interface BgReplay {
   version: 4 | 5 | 6;
   header: ReplayHeaderJson;
-  /** The game hit the event cap or a combat hit the step cap; the replay stops there. */
+  /** The game hit the event cap, a combat the step cap, or the file a ceiling of this package; it stops there. */
   truncated: boolean;
   steps: BgStep[];
 }
 
-export type ParseError = 'NOT_A_REPLAY' | 'UNSUPPORTED_FORMAT' | 'NOT_BATTLEGROUNDS' | 'NO_STEPS';
+export type ParseError = 'NOT_A_REPLAY' | 'UNSUPPORTED_FORMAT' | 'NOT_BATTLEGROUNDS' | 'NO_STEPS' | 'TOO_LARGE';
 
 export type ParseResult = { ok: true; replay: BgReplay } | { ok: false; error: ParseError };

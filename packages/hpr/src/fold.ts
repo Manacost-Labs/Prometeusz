@@ -39,8 +39,23 @@ function info(phase: Phase, kind: StepKind, turn: number, seconds: number): Step
   };
 }
 
-/** Folds the event lines of a format 4–5 Battlegrounds file into steps. */
-export function fold(lines: readonly string[]): BgStep[] {
+/**
+ * Ceilings that keep a hostile file within memory: a frame copies every card shown and every leaderboard row. The
+ * owner's real games show at most 33 cards at once; past a ceiling the replay stops there (`cut`).
+ */
+export const limits = {
+  /** Cards shown at once. */
+  shownCards: 128,
+  /** Leaderboard rows (a lobby has 8). */
+  leaders: 16,
+  /** Cards and leaderboard rows over all frames together. */
+  snapshots: 500_000,
+  /** Options of one choice and picks of it (the grammar's 1 to 16 options). */
+  options: 16,
+} as const;
+
+/** Folds the event lines of a format 4–5 Battlegrounds file into steps; `cut` when a ceiling stopped it. */
+export function fold(lines: readonly string[]): { steps: BgStep[]; cut: boolean } {
   return new Folder().run(lines);
 }
 
@@ -52,6 +67,9 @@ class Folder {
   private readonly leaders = new Map<number, BgLeader>();
   private leaderRows: BgLeader[] | undefined;
   private readonly steps: BgStep[] = [];
+  private lastChoice = -1;
+  private snapshots = 0;
+  private cut = false;
   private changes: BgChange[] = [];
   private action: StepInfo | null = info('Start', 'Start', 0, 0);
   private started = false;
@@ -60,13 +78,14 @@ class Folder {
   // Only T and F lines carry a time: every other step takes that of its tavern or combat.
   private seconds = 0;
 
-  run(lines: readonly string[]): BgStep[] {
+  run(lines: readonly string[]): { steps: BgStep[]; cut: boolean } {
     for (const line of lines) {
       this.apply(line.split(' '));
+      if (this.cut) return { steps: this.steps, cut: true };
     }
 
     this.step(null);
-    return this.steps;
+    return { steps: this.steps, cut: this.cut };
   }
 
   private apply(t: string[]): void {
@@ -110,6 +129,7 @@ class Folder {
         const offered = t[3];
         if (!isChoiceKind(kind) || source === undefined || offered === undefined) return;
         const options = offered.split(',').filter(o => o.length > 0);
+        if (options.length > limits.options) return;
         const choice: BgChoice = source === '-'
           ? { kind, options, picked: [] }
           : { kind, sourceCardId: source, options, picked: [] };
@@ -176,6 +196,11 @@ class Folder {
         const tier = int(t[7]);
         if (slot === undefined || heroCardId === undefined || place === undefined || health === undefined
           || armor === undefined || tier === undefined) return;
+        if (!this.leaders.has(slot) && this.leaders.size >= limits.leaders) {
+          this.cut = true;
+          return;
+        }
+
         const local = t[2] === 'L';
         this.leaders.set(slot, { slot, heroCardId, place, health, armor, tier, local, dead: health <= 0 });
         this.leaderRows = undefined;
@@ -208,6 +233,11 @@ class Folder {
     }
 
     const card = this.cards.get(id);
+    if (card === undefined && this.cards.size >= limits.shownCards) {
+      this.cut = true;
+      return;
+    }
+
     if (card === undefined) {
       this.cards.set(id, { id, side, zone, position, cardId, type, dying: false, tags });
     } else {
@@ -243,17 +273,17 @@ class Folder {
   private pick(cardId: string): void {
     const open = this.action?.choice;
     if (this.action !== null && open !== undefined) {
-      this.action = { ...this.action, choice: { ...open, picked: [...open.picked, cardId] } };
+      if (open.picked.length < limits.options) {
+        this.action = { ...this.action, choice: { ...open, picked: [...open.picked, cardId] } };
+      }
+
       return;
     }
 
-    for (let i = this.steps.length - 1; i >= 0; i--) {
-      const step = this.steps[i];
-      const done = step?.frame.choice;
-      if (step !== undefined && done !== undefined) {
-        step.frame = { ...step.frame, choice: { ...done, picked: [...done.picked, cardId] } };
-        return;
-      }
+    const step = this.steps[this.lastChoice];
+    const done = step?.frame.choice;
+    if (step !== undefined && done !== undefined && done.picked.length < limits.options) {
+      step.frame = { ...step.frame, choice: { ...done, picked: [...done.picked, cardId] } };
     }
   }
 
@@ -261,16 +291,27 @@ class Folder {
   private step(next: StepInfo | null): void {
     this.started = true;
     const action = this.action;
-    if (action !== null && (action.kind !== 'Start' || this.cards.size > 0)) {
-      this.steps.push({ frame: this.frame(action), changes: this.changes });
+    const framed = action !== null && (action.kind !== 'Start' || this.cards.size > 0);
+    if (framed) {
+      this.snapshots += this.cards.size + this.leaders.size;
+      if (this.snapshots > limits.snapshots) {
+        this.cut = true;
+        return;
+      }
+
+      const frame = this.frame(action);
+      if (frame.choice !== undefined) this.lastChoice = this.steps.length;
+      this.steps.push({ frame, changes: this.changes });
       this.changes = [];
     }
 
-    // What died in the step is gone from the next one.
+    // What died in the step is gone from the next one. Without a frame here (a hero killed after `f`) no frame showed
+    // it dying, so its `die` is followed by a `leave`.
     for (const card of this.cards.values()) {
       if (card.dying) {
         this.cards.delete(card.id);
         this.last.set(card.id, { ...toCard(card), dying: false });
+        if (!framed) this.changes.push({ kind: 'leave', id: card.id });
       }
     }
 
