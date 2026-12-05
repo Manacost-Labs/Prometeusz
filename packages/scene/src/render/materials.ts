@@ -268,18 +268,21 @@ export function makeMaterial(def: MatDef, get: TexGetter, fxu: ActorFx = actorFx
   const blend: Partial<THREE.ShaderMaterialParameters> = {};
   let transparent = false;
   let depthWrite = true;
+  // three.js r171 always makes its context with alpha: blends that change the canvas' alpha would let the page show
+  // through (pale shadows on a dark page), so every blend keeps the alpha the opaque table wrote.
+  const keepAlpha = { blending: THREE.CustomBlending, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor };
   switch (b.family) {
     case 'multiply':
-      Object.assign(blend, { blending: THREE.CustomBlending, blendSrc: THREE.DstColorFactor, blendDst: THREE.ZeroFactor });
+      Object.assign(blend, keepAlpha, { blendSrc: THREE.DstColorFactor, blendDst: THREE.ZeroFactor });
       transparent = true; depthWrite = false; break;
     case 'alpha':
-      Object.assign(blend, { blending: THREE.CustomBlending, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneMinusSrcAlphaFactor });
+      Object.assign(blend, keepAlpha, { blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneMinusSrcAlphaFactor });
       transparent = true; depthWrite = false; break;
     case 'premultiplied':
-      Object.assign(blend, { blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor });
+      Object.assign(blend, keepAlpha, { blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor });
       transparent = true; depthWrite = false; break;
     case 'additive':
-      Object.assign(blend, { blending: THREE.AdditiveBlending });
+      Object.assign(blend, keepAlpha, { blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneFactor });
       transparent = true; depthWrite = false; break;
     case 'opaque':
       break;

@@ -234,7 +234,8 @@ export class SceneView {
     const dimMat = new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0, depthWrite: false, depthTest: false });
     this.dim = new THREE.Mesh(new THREE.PlaneGeometry(60, 40).rotateX(-Math.PI / 2), dimMat);
     this.dim.position.set(-7.8, 3.0, -5);
-    this.dim.renderOrder = 3_650_000;
+    // Over the table, its numbers and the hand; under the offered cards.
+    this.dim.renderOrder = 4_100_000;
     this.root.add(this.dim);
   }
 
@@ -283,6 +284,9 @@ export class SceneView {
     // compile() skips hidden objects: both boards are shown for it.
     this.boards.tavern.visible = true;
     this.boards.combat.visible = true;
+    this.renderer.compile(this.scene, this.camera);
+    // A fading actor's opaque materials turn transparent, another program variant in three.js: compile those too.
+    for (const [i, a] of this.warm.entries()) a.apply({ ...(probes[i] as Obj), alpha: 0.5 }, 0);
     this.renderer.compile(this.scene, this.camera);
     g.visible = false;
     this.boards.combat.visible = false;

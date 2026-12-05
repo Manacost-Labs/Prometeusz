@@ -424,7 +424,9 @@ class FlatActor extends Actor {
     const square = kind === 'trinket' || kind === 'leader';
     const geo = square ? flatQuad(0.95, 0.95) : flatQuad(CARD_W, CARD_H);
     this.mesh = new THREE.Mesh(geo, this.mat);
-    this.mesh.renderOrder = kind === 'choice' ? 3_700_000 : kind === 'hand' ? 3_600_000 : 3_100_000;
+    this.mesh.renderOrder = kind === 'choice' ? 4_200_000 : kind === 'hand' ? 3_600_000 : 3_100_000;
+    // A tavern spell stands in a minion's slot: above the table surface the slot height sits in.
+    if (kind === 'spell') this.mesh.position.y = 0.15;
     this.root.add(this.mesh);
     this.owned.push(this.mat, geo);
     if (kind === 'leader') {
@@ -439,7 +441,7 @@ class FlatActor extends Actor {
       const rim = new THREE.MeshBasicMaterial({ color: 0xf1d27e, transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide });
       this.ring = new THREE.Mesh(flatQuad(CARD_W * 1.08, CARD_H * 1.06), rim);
       this.ring.position.y = -0.01;
-      this.ring.renderOrder = 3_690_000;
+      this.ring.renderOrder = 4_190_000;
       this.root.add(this.ring);
       this.owned.push(rim);
     } else {

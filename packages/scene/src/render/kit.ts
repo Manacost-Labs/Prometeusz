@@ -284,16 +284,29 @@ function packMat(m: PackMat, baseUrl: string): MatDef {
 }
 
 /** Keyword spells: which model key, which nodes (by name), and a scale where the prefab rests in its zero pose. */
-const PACK_PARTS: { name: TemplateName; key: string; nodes: string[]; scale?: number }[] = [
-  { name: 'poison', key: 'minion.poison', nodes: ['PoisonousModel'] },
-  { name: 'venom', key: 'minion.venom', nodes: ['VenomousModel'] },
-  { name: 'windfury', key: 'minion.windfury', nodes: ['WindCurl3', 'WindCurl3b'] },
-  { name: 'stealth', key: 'minion.stealth', nodes: ['Stealth', 'Stealth_InnerShadow'] },
-  { name: 'reborn', key: 'minion.reborn', nodes: ['mesh_EdgeGlow', 'mesh_EdgeGlow_Underlay'] },
-  { name: 'deathrattle', key: 'minion.deathrattle', nodes: ['DeathRattleSkull'] },
+interface PackPart {
+  name: TemplateName;
+  keys: string[];
+  /** Node names to take; all nodes when absent. */
+  nodes?: string[];
+  scale?: number;
+  /** The first key's anchors (stat text) become the template's. */
+  anchors?: boolean;
+}
+
+const PACK_PARTS: PackPart[] = [
+  {
+    name: 'minionGolden', keys: ['minion.frame.golden', 'minion.attack.golden', 'minion.health.golden'], anchors: true,
+  },
+  { name: 'poison', keys: ['minion.poison'], nodes: ['PoisonousModel'] },
+  { name: 'venom', keys: ['minion.venom'], nodes: ['VenomousModel'] },
+  { name: 'windfury', keys: ['minion.windfury'], nodes: ['WindCurl3', 'WindCurl3b'] },
+  { name: 'stealth', keys: ['minion.stealth'], nodes: ['Stealth', 'Stealth_InnerShadow'] },
+  { name: 'reborn', keys: ['minion.reborn'], nodes: ['mesh_EdgeGlow', 'mesh_EdgeGlow_Underlay'] },
+  { name: 'deathrattle', keys: ['minion.deathrattle'], nodes: ['DeathRattleSkull'] },
   // The taunt FSM grows the shield from 0.1 to 0.9776 (research-3d.md section 4).
-  { name: 'tauntGolden', key: 'minion.taunt.golden', nodes: ['Taunt_Shield_mesh'], scale: 0.9776 },
-  { name: 'splat', key: 'fx.damage', nodes: ['BloodSplat_mesh'] },
+  { name: 'tauntGolden', keys: ['minion.taunt.golden'], nodes: ['Taunt_Shield_mesh'], scale: 0.9776 },
+  { name: 'splat', keys: ['fx.damage'], nodes: ['BloodSplat_mesh'] },
 ];
 
 async function loadPackKit(models: Readonly<Record<string, PackModel | undefined>>, baseUrl: string): Promise<Partial<Record<TemplateName, Template>>> {
@@ -305,9 +318,9 @@ async function loadPackKit(models: Readonly<Record<string, PackModel | undefined
   };
   const out: Partial<Record<TemplateName, Template>> = {};
   await Promise.all(PACK_PARTS.map(async (spec) => {
-    const model = models[spec.key];
-    if (!model) return;
-    const nodes = model.nodes.filter((n) => spec.nodes.includes(base(n.path)));
+    const found = spec.keys.map((k) => models[k]);
+    if (found.some((m) => m === undefined)) return;
+    const nodes = found.flatMap((m) => (m as PackModel).nodes).filter((n) => !spec.nodes || spec.nodes.includes(base(n.path)));
     const parts = await Promise.all(nodes.map(async (n, i): Promise<Part> => {
       const r = await fetch(new URL(n.mesh.file, baseUrl).href);
       if (!r.ok) throw new Error(`${n.mesh.file}: HTTP ${r.status}`);
@@ -319,9 +332,13 @@ async function loadPackKit(models: Readonly<Record<string, PackModel | undefined
         matrix.compose(p, q, new THREE.Vector3(Math.sign(s.x) * spec.scale, Math.sign(s.y) * spec.scale, Math.sign(s.z) * spec.scale));
       }
       const mats = await Promise.all(n.materials.map((m) => mat(m.file)));
-      return { name: n.path, geometry, matrix, mats, portrait: null, order: i };
+      // The portrait slot is the one the prefab leaves empty (filled from the CardDef at runtime).
+      const portrait = mats.findIndex((m) => m.name.includes('Portrait'));
+      return { name: n.path, geometry, matrix, mats, portrait: portrait >= 0 ? portrait : null, order: i };
     }));
-    out[spec.name] = { parts, anchors: {} };
+    const anchors: Record<string, THREE.Matrix4> = {};
+    if (spec.anchors) for (const a of (found[0] as PackModel).anchors ?? []) anchors[base(a.path)] = unmirrorMatrix(a.matrix);
+    out[spec.name] = { parts, anchors };
   }));
   return out;
 }
@@ -330,5 +347,5 @@ async function loadPackKit(models: Readonly<Record<string, PackModel | undefined
 export async function loadKit(src: R3DSource, models: Readonly<Record<string, PackModel | undefined>>, packBase: string): Promise<Kit> {
   const [r3d, pack] = await Promise.all([loadR3DKit(src), loadPackKit(models, packBase).catch(() => ({}))]);
   if (!r3d.templates.minion || r3d.boards.tavern.length === 0) throw new Error('scene: no minion template or tavern board');
-  return { boards: r3d.boards, templates: { ...pack, ...r3d.templates } };
+  return { boards: r3d.boards, templates: { ...r3d.templates, ...pack } };
 }

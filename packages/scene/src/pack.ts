@@ -5,6 +5,8 @@ import type { PackModel, R3DSource } from './render/kit.ts';
 export interface PackInfo {
   base: string;
   artPattern: string;
+  /** Cards sharing another card's picture (docs/assets.md: `art/<alias[cardId] ?? cardId>.webp`). */
+  artAlias: Readonly<Record<string, string>>;
   artMissing: ReadonlySet<string>;
   cardsFile: string | null;
   numbers: { fnt: string; png: string } | null;
@@ -37,6 +39,8 @@ export function readPack(baseUrl: string, manifest: unknown, page: string): Pack
   const base = dir(baseUrl, page);
   const art = isObject(manifest.art) ? manifest.art : {};
   const missing = Array.isArray(art.missing) ? art.missing.filter((x): x is string => typeof x === 'string') : [];
+  const alias: Record<string, string> = {};
+  if (isObject(art.alias)) for (const [k, v] of Object.entries(art.alias)) if (typeof v === 'string') alias[k] = v;
   const fonts = isObject(manifest.fonts) ? manifest.fonts : {};
   const numbers = isObject(fonts.numbers) ? fonts.numbers : null;
   const page0 = numbers && isObject(numbers.page) ? str(numbers.page.file) : null;
@@ -67,6 +71,7 @@ export function readPack(baseUrl: string, manifest: unknown, page: string): Pack
   return {
     base,
     artPattern: str(art.pattern) ?? 'art/{cardId}.webp',
+    artAlias: alias,
     artMissing: new Set(missing),
     cardsFile: str(manifest.cards),
     numbers: fnt && page0 ? { fnt: new URL(fnt, base).href, png: new URL(page0, base).href } : null,
@@ -76,8 +81,9 @@ export function readPack(baseUrl: string, manifest: unknown, page: string): Pack
   };
 }
 
-export function artUrl(pack: PackInfo, cardId: string): string {
-  return new URL(pack.artPattern.replace('{cardId}', encodeURIComponent(cardId)), pack.base).href;
+export function artUrl(pack: Pick<PackInfo, 'base' | 'artPattern' | 'artAlias'>, cardId: string): string {
+  const file = pack.artAlias[cardId] ?? cardId;
+  return new URL(pack.artPattern.replace('{cardId}', encodeURIComponent(file)), pack.base).href;
 }
 
 /** Card renders of the hand, the choice and tavern spells (AC9). */

@@ -85,18 +85,18 @@ export class StepScenes {
 }
 
 /** Texture URLs the objects of a scene need: portraits from the pack, renders from the CDN. */
-export function textureUrls(state: SceneState, pack: Pick<PackInfo, 'base' | 'artPattern' | 'artMissing'>, goldenOf: (id: string) => string): string[] {
+export function textureUrls(state: SceneState, pack: Pick<PackInfo, 'base' | 'artPattern' | 'artAlias' | 'artMissing'>, goldenOf: (id: string) => string): string[] {
   const out = new Set<string>();
   for (const o of Object.values(state.objects)) {
     if (!o.cardId) continue;
     if (o.kind === 'hand' || o.kind === 'choice' || o.kind === 'spell') out.add(renderUrl(o.golden ? goldenOf(o.cardId) : o.cardId));
-    else if (!pack.artMissing.has(o.cardId)) out.add(artUrl(pack as PackInfo, o.cardId));
+    else if (!pack.artMissing.has(o.cardId)) out.add(artUrl(pack, o.cardId));
   }
   return [...out];
 }
 
 /** Textures of the steps after `i` (at most `PRELOAD_STEPS`), asked for while step `i` is shown (AC14). */
-export function aheadUrls(steps: StepScenes, i: number, pack: Pick<PackInfo, 'base' | 'artPattern' | 'artMissing'>, goldenOf: (id: string) => string): string[] {
+export function aheadUrls(steps: StepScenes, i: number, pack: Pick<PackInfo, 'base' | 'artPattern' | 'artAlias' | 'artMissing'>, goldenOf: (id: string) => string): string[] {
   const out = new Set<string>();
   for (let k = i + 1; k <= Math.min(i + PRELOAD_STEPS, steps.count - 1); k++) {
     for (const url of textureUrls(steps.snapshot(k), pack, goldenOf)) out.add(url);
@@ -228,10 +228,24 @@ export async function createScene(canvas: HTMLCanvasElement, o: SceneOptions): P
     return images.get(key) ?? null;
   };
 
-  // Card textures: at most 256, the least recently used one disposed (AC14).
+  // Card textures: at most 256, the least recently used one disposed (AC14). Decoded off the main thread
+  // (ImageBitmap, flipped there as TextureLoader's images are flipped on upload), so a new card does not stall a frame.
+  const bitmaps = typeof createImageBitmap === 'function' ? new THREE.ImageBitmapLoader() : null;
+  bitmaps?.setOptions({ imageOrientation: 'flipY', premultiplyAlpha: 'none' });
+  bitmaps?.setCrossOrigin('anonymous');
+  const loadCard = async (url: string): Promise<THREE.Texture> => {
+    if (!bitmaps) return prepare(await loader.loadAsync(url), [true, true]);
+    const t = new THREE.Texture(await bitmaps.loadAsync(url));
+    t.flipY = false;
+    t.needsUpdate = true;
+    return prepare(t, [true, true]);
+  };
   const cache = new TextureCache<THREE.Texture>({
-    load: (url) => loader.loadAsync(url).then((t) => prepare(t, [true, true])),
-    dispose: (t) => { t.dispose(); },
+    load: loadCard,
+    dispose: (t) => {
+      t.dispose();
+      if (t.image instanceof ImageBitmap) t.image.close();
+    },
   }, TEXTURE_CAPACITY);
   const standIns = new Map<string, THREE.Texture>();
   const reported = new Set<string>();

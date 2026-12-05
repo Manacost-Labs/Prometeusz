@@ -25,6 +25,8 @@ function serve(prefix: string, root: string): Connect.NextHandleFunction {
     const url = req.url ?? '';
     if (!url.startsWith(prefix)) { next(); return; }
     const rel = decodeURIComponent(url.slice(prefix.length).split('?')[0] ?? '');
+    // The pack's dot folders (.cache, a staging build) are never served (docs/assets.md).
+    if (rel.split('/').some((part) => part.startsWith('.'))) { res.statusCode = 404; res.end(); return; }
     const file = resolve(base, rel);
     if (file !== base && !file.startsWith(base + sep)) { res.statusCode = 403; res.end(); return; }
     let size: number;

@@ -68,9 +68,10 @@ describe('texture cache (AC14)', () => {
 });
 
 describe('preloading the next steps (AC14)', () => {
-  const pack: Pick<PackInfo, 'base' | 'artPattern' | 'artMissing'> = {
+  const pack: Pick<PackInfo, 'base' | 'artPattern' | 'artAlias' | 'artMissing'> = {
     base: 'http://localhost/replay-assets/build/',
     artPattern: 'art/{cardId}.webp',
+    artAlias: { BG_GOLDEN_G: 'BG_GOLDEN' },
     artMissing: new Set(['BG_MISSING']),
   };
   const golden = (id: string): string => `${id}_G`;
@@ -95,11 +96,16 @@ describe('preloading the next steps (AC14)', () => {
     const urls = textureUrls(steps.snapshot(i), pack, golden);
     const hand = replay.steps[i]?.frame.cards.find((c) => c.zone === 'HAND');
     expect(urls).toContain(renderUrl(hand?.cardId ?? ''));
-    expect(urls).toContain(artUrl(pack as PackInfo, 'TB_BaconShopBob'));
+    expect(urls).toContain(artUrl(pack, 'TB_BaconShopBob'));
     for (const u of urls) {
       const host = new URL(u).host;
       expect(['localhost', 'cdn.hearthpulse.net']).toContain(host);
     }
+  });
+
+  it('a card that shares another card\'s picture asks for that file', () => {
+    expect(artUrl(pack, 'BG_GOLDEN_G')).toBe('http://localhost/replay-assets/build/art/BG_GOLDEN.webp');
+    expect(artUrl(pack, 'BG_OTHER')).toBe('http://localhost/replay-assets/build/art/BG_OTHER.webp');
   });
 
   it('a card the pack lists as missing is not asked for', () => {
