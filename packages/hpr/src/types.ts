@@ -1,0 +1,146 @@
+// The contract "@hearthpulse/hpr" of TASK-2026-12-05-web-replay-player. Frames serialize to the JSON that
+// Hearthpulse's BgFramesGoldenTests writes (contract "Кадры JSON"): keys of absent optional values are left out.
+
+/** Ours (`L`), Bob's offer (`B`), the combat opponent's (`O`), our Duos partner's in combat (`P`, format 5). */
+export type Side = 'L' | 'B' | 'O' | 'P';
+
+export type Phase = 'Start' | 'Shop' | 'Combat' | 'End';
+
+export type StepKind = 'Start' | 'TurnStart' | 'Play' | 'HeroPower' | 'Use' | 'Attack' | 'Choice' | 'End' | 'Buy'
+  | 'Sell' | 'Upgrade' | 'Refresh' | 'Freeze' | 'Move' | 'CombatStart' | 'Deaths' | 'Trigger' | 'CombatEnd';
+
+/** A card shown after a step. */
+export interface BgCard {
+  id: number;
+  side: Side;
+  /** `PLAY`, `HAND` or `SECRET`. */
+  zone: string;
+  position: number;
+  cardId: string;
+  type: string;
+  attack: number;
+  /** HEALTH minus DAMAGE. */
+  health: number;
+  damaged: boolean;
+  armor: number;
+  golden: boolean;
+  taunt: boolean;
+  divineShield: boolean;
+  reborn: boolean;
+  /** POISONOUS or VENOMOUS. */
+  venomous: boolean;
+  /** POISONOUS itself (drawn over Venomous). */
+  poisonous: boolean;
+  /** WINDFURY or MEGA_WINDFURY. */
+  windfury: boolean;
+  /** MEGA_WINDFURY itself (drawn over Windfury). */
+  megaWindfury: boolean;
+  stealth: boolean;
+  frozen: boolean;
+  /** TECH_LEVEL: the card's tavern tier. */
+  tier: number;
+  /** Died in this step: shown for this step, gone from the next. */
+  dying: boolean;
+}
+
+/** A leaderboard row: the hero shown, its place, health, armor and tavern tier. */
+export interface BgLeader {
+  slot: number;
+  heroCardId: string;
+  place: number;
+  health: number;
+  armor: number;
+  tier: number;
+  local: boolean;
+  /** Health 0 or below. */
+  dead: boolean;
+}
+
+/** Our choice: the options as offered and what was picked. */
+export interface BgChoice {
+  kind: 'HERO' | 'DISCOVER' | 'TRINKET' | 'QUEST';
+  sourceCardId?: string;
+  options: string[];
+  picked: string[];
+}
+
+/** One step: what happened and every card shown after it. */
+export interface BgFrame {
+  index: number;
+  turn: number;
+  phase: Phase;
+  kind: StepKind;
+  /** Seconds since the game started; exact on TurnStart and CombatStart only (docs/hpr.md, "Frames"). */
+  seconds: number;
+  /** The card the step is about (bought, sold, played, moved, the attacker, a trigger's source). */
+  actor?: BgCard;
+  /** The attack's defender or the play's target. */
+  target?: BgCard;
+  /** Ordered by side, zone, position, id. */
+  cards: BgCard[];
+  /** Ordered by slot. */
+  leaderboard: BgLeader[];
+  choice?: BgChoice;
+  /** Gold left: RESOURCES + TEMP_RESOURCES - RESOURCES_USED, at least 0. */
+  gold: number;
+  /** The turn's gold: RESOURCES. */
+  maxGold: number;
+  /** Our tavern tier. */
+  tier: number;
+  /** The end of a combat. */
+  result?: 'WIN' | 'LOSS' | 'TIE';
+  taken: number;
+  dealt: number;
+  /** The final place (the step of the game's end). */
+  place: number;
+  /** A move: the minion's slot before it. */
+  movedFrom: number;
+}
+
+/** One event line applied between two frames. */
+export type BgChange =
+  /** `E`: the card is shown; its tags replace the ones it had. */
+  | { kind: 'show'; id: number; side: Side; zone: string; position: number; cardId: string; type: string;
+      tags: Record<string, number> }
+  /** `X`: the card left view. */
+  | { kind: 'leave'; id: number }
+  /** `Y`: the card died. */
+  | { kind: 'die'; id: number }
+  /** `Z`: the card moved to another slot. */
+  | { kind: 'move'; id: number; position: number }
+  /** `V n`: a tag of a card. */
+  | { kind: 'tag'; id: number; tag: string; value: number }
+  /** `V L`: a tag of our player (gold, tavern tier). */
+  | { kind: 'player'; tag: string; value: number }
+  /** `L`: a leaderboard row. */
+  | { kind: 'leader'; slot: number; heroCardId: string; place: number; health: number; armor: number; tier: number;
+      local: boolean }
+  /** `b` (format 6): a beat inside a combat step; 0 stands for `-`. Not produced before format 6 is read. */
+  | { kind: 'beat'; beat: 'ATTACK' | 'TRIGGER' | 'POWER' | 'DEATHS'; source: number; target: number;
+      keyword: string | null };
+
+/** A frame and the lines applied after the frame before it and up to it, in file order. */
+export interface BgStep {
+  frame: BgFrame;
+  changes: BgChange[];
+}
+
+/** The file's header line as written by Hearthpulse (`ReplayHeader`). */
+export interface ReplayHeaderJson {
+  kind: string;
+  truncated?: boolean;
+  events: number;
+  summary?: { mode?: string; heroCardId?: string; placement?: number; [key: string]: unknown };
+}
+
+export interface BgReplay {
+  version: 4 | 5 | 6;
+  header: ReplayHeaderJson;
+  /** The game hit the event cap or a combat hit the step cap; the replay stops there. */
+  truncated: boolean;
+  steps: BgStep[];
+}
+
+export type ParseError = 'NOT_A_REPLAY' | 'UNSUPPORTED_FORMAT' | 'NOT_BATTLEGROUNDS' | 'NO_STEPS';
+
+export type ParseResult = { ok: true; replay: BgReplay } | { ok: false; error: ParseError };

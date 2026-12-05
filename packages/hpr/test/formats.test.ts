@@ -1,0 +1,205 @@
+// AC3: which files read, which give which error, and that a damaged line is skipped.
+import { describe, expect, it } from 'vitest';
+import { int } from '../src/fold.ts';
+import { decodeHpr, parseHpr } from '../src/index.ts';
+import type { ParseResult } from '../src/index.ts';
+import { fixture, replayOf } from './fixtures.ts';
+
+const battlegrounds = fixture('battlegrounds-5th.web.hpr');
+const duos = fixture('duos-partner.web.hpr');
+
+const utf8 = (text: string): Uint8Array => new TextEncoder().encode(text);
+
+async function gzip(text: string): Promise<Uint8Array> {
+  const zipped = new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'));
+  return new Uint8Array(await new Response(zipped).arrayBuffer());
+}
+
+async function read(bytes: Uint8Array): Promise<ParseResult> {
+  return parseHpr(await decodeHpr(bytes));
+}
+
+/** The file with `line` put after its event line `after` (0-based) and the header's event count raised by one. */
+function withLine(text: string, after: number, line: string): string {
+  const lines = text.split('\n');
+  const header = JSON.parse(lines[1] ?? '') as { events: number };
+  lines[1] = JSON.stringify({ ...header, events: header.events + 1 });
+  lines.splice(2 + after + 1, 0, line);
+  return lines.join('\n');
+}
+
+const bgHeader = '{"kind":"battlegrounds","truncated":false,"events":1}';
+
+describe('files that read', () => {
+  it('a format 4 Battlegrounds file gives its steps', async () => {
+    const replay = replayOf(await read(utf8(battlegrounds)));
+
+    expect(replay.version).toBe(4);
+    expect(replay.truncated).toBe(false);
+    expect(replay.header).toMatchObject({ kind: 'battlegrounds', events: 64, summary: { placement: 5 } });
+    expect(replay.steps).toHaveLength(19);
+    expect(replay.steps.at(-1)?.frame).toMatchObject({ kind: 'End', phase: 'End', place: 5 });
+  });
+
+  it('a Duos file of format 5 shows our partner\'s minions in combat', async () => {
+    const replay = replayOf(await read(utf8(duos)));
+    const partner = replay.steps.filter(s => s.frame.cards.some(c => c.side === 'P'));
+
+    expect(replay.version).toBe(5);
+    expect(partner.length).toBeGreaterThan(0);
+    expect(partner.every(s => s.frame.phase === 'Combat')).toBe(true);
+    expect(partner[0]?.frame.cards.find(c => c.side === 'P')).toMatchObject({ id: 10, cardId: 'BG25_011', zone: 'PLAY' });
+  });
+
+  it('the same file gzipped reads the same', async () => {
+    const bytes = await gzip(battlegrounds);
+
+    expect([bytes[0], bytes[1]]).toEqual([0x1f, 0x8b]);
+    expect(await read(bytes)).toStrictEqual(parseHpr(battlegrounds));
+  });
+
+  it('Windows line ends read the same', () => {
+    expect(parseHpr(battlegrounds.replaceAll('\n', '\r\n'))).toStrictEqual(parseHpr(battlegrounds));
+  });
+
+  it('a file cut at the event cap says so', () => {
+    const replay = replayOf(parseHpr(battlegrounds.replace('"truncated":false', '"truncated":true')));
+
+    expect(replay.truncated).toBe(true);
+  });
+
+  it('only the header\'s number of event lines is read', () => {
+    // The first 18 event lines end just after the first combat starts.
+    const lines = battlegrounds.split('\n');
+    lines[1] = (lines[1] ?? '').replace('"events":64', '"events":18');
+    const replay = replayOf(parseHpr(lines.join('\n')));
+
+    expect(replay.steps.map(s => s.frame.kind)).toEqual(['Start', 'TurnStart', 'Buy', 'CombatStart']);
+  });
+});
+
+describe('files that do not', () => {
+  it('a format 3 Battlegrounds file has no steps', () => {
+    const text = 'HPR3\n{"kind":"battlegrounds","truncated":false,"events":0}\n{"rounds":[],"lobby":[]}\n';
+
+    expect(parseHpr(text)).toStrictEqual({ ok: false, error: 'NO_STEPS' });
+  });
+
+  it('a Constructed file is not Battlegrounds', () => {
+    const text = 'HPR4\n{"kind":"constructed","summary":{"mode":"Ranked"},"truncated":false,"events":2}\n'
+      + 'E 1 L PLAY 0 HERO_09 HERO HEALTH=30\nT 1 L 0\n';
+
+    expect(parseHpr(text)).toStrictEqual({ ok: false, error: 'NOT_BATTLEGROUNDS' });
+  });
+
+  it('a header without a kind is Constructed, as Hearthpulse reads it', () => {
+    expect(parseHpr('HPR4\n{"events":1}\nT 1 0\n')).toStrictEqual({ ok: false, error: 'NOT_BATTLEGROUNDS' });
+  });
+
+  it.each(['HPR1', 'HPR6', 'HPR7', 'HPR12'])('%s is a format this version does not read', magic => {
+    expect(parseHpr(`${magic}\n${bgHeader}\nT 1 0\n`)).toStrictEqual({ ok: false, error: 'UNSUPPORTED_FORMAT' });
+  });
+
+  it.each([
+    ['an empty file', ''],
+    ['a format line only', 'HPR4'],
+    ['another magic', `HPRX\n${bgHeader}\nT 1 0\n`],
+    ['a header that is not JSON', 'HPR4\n{"kind":"battlegrounds",\nT 1 0\n'],
+    ['a header that is not an object', 'HPR4\n[1]\nT 1 0\n'],
+    ['a header of null', 'HPR4\nnull\nT 1 0\n'],
+    ['an event count that is not a number', 'HPR4\n{"kind":"battlegrounds","events":"1"}\nT 1 0\n'],
+    ['a summary of another shape', 'HPR4\n{"kind":"battlegrounds","events":1,"summary":{"placement":"5"}}\nT 1 0\n'],
+    ['plain text', 'hello\nworld\n'],
+  ])('%s is not a replay', (_, text) => {
+    expect(parseHpr(text)).toStrictEqual({ ok: false, error: 'NOT_A_REPLAY' });
+  });
+
+  it('bytes that are no text are not a replay', async () => {
+    let seed = 7;
+    const noise = Uint8Array.from({ length: 4096 }, () => (seed = (seed * 1103515245 + 12345) % 2 ** 31) & 0xff);
+
+    expect(await read(noise)).toStrictEqual({ ok: false, error: 'NOT_A_REPLAY' });
+  });
+
+  it('a gzip stream that does not inflate is not a replay', async () => {
+    const broken = (await gzip(battlegrounds)).slice(0, 40);
+
+    expect(await decodeHpr(broken)).toBe('');
+    expect(await read(broken)).toStrictEqual({ ok: false, error: 'NOT_A_REPLAY' });
+    expect(await read(Uint8Array.of(0x1f, 0x8b, 1, 2, 3))).toStrictEqual({ ok: false, error: 'NOT_A_REPLAY' });
+  });
+
+  it.each([
+    ['no events', '{"kind":"battlegrounds","events":0}', 'T 1 0'],
+    ['events that make no step', '{"kind":"battlegrounds","events":1}', 'V L RESOURCES 3'],
+  ])('a Battlegrounds file with %s has no steps', (_, header, line) => {
+    expect(parseHpr(`HPR4\n${header}\n${line}\n`)).toStrictEqual({ ok: false, error: 'NO_STEPS' });
+  });
+});
+
+describe('a damaged line', () => {
+  const frames = replayOf(parseHpr(battlegrounds)).steps;
+
+  // Put inside the first combat's step `M ATTACK 9 6`, after its `V 6 DAMAGE 2` (event line 28).
+  it.each([
+    'V x ATK y',
+    'V 6 ATK',
+    'V L RESOURCES',
+    'V',
+    'E 6 L PLAY x BG26_801 MINION ATK=99',
+    'E 6 L PLAY 1',
+    'E 6 Q PLAY 1 BG26_801 MINION ATK=99',
+    'E x L PLAY 1 BG26_801 MINION',
+    'T x 0',
+    'F 3',
+    'f WIN x 0',
+    'f DRAW 0 0',
+    'M ATTACK 6 x',
+    'M',
+    'C HERO -',
+    'C FOO - A,B',
+    'R x',
+    'L 1 L TB_BaconShop_HERO_50 1 x 0 2',
+    'L 2147483648 L TB_BaconShop_HERO_50 1 30 0 2',
+    'X 99999999999',
+    'Z 6',
+    'Z 6 1.5',
+  ])('"%s" is skipped and the steps stay as without it', line => {
+    expect(replayOf(parseHpr(withLine(battlegrounds, 28, line))).steps).toStrictEqual(frames);
+  });
+
+  it.each(['Y 777', 'X 777', 'Z 777 1', 'V 777 ATK 1', 'G {}', 'S MAIN_READY', ''])(
+    '"%s" about a card never shown, or a line of no kind read, changes nothing',
+    line => {
+      expect(replayOf(parseHpr(withLine(battlegrounds, 28, line))).steps).toStrictEqual(frames);
+    },
+  );
+
+  it('a tag value that does not read is 0, as int.TryParse gives', () => {
+    const steps = replayOf(parseHpr(withLine(battlegrounds, 28, 'V 6 ATK 9x'))).steps;
+    const attack = steps.find(s => s.frame.kind === 'Attack' && s.frame.actor?.id === 9);
+
+    expect(attack?.changes).toContainEqual({ kind: 'tag', id: 6, tag: 'ATK', value: 0 });
+    expect(attack?.frame.cards.find(c => c.id === 6)?.attack).toBe(0);
+  });
+});
+
+describe('numbers as .NET reads them', () => {
+  it.each([
+    ['0', 0], ['7', 7], ['007', 7], ['+7', 7], ['-7', -7], [' 7\t', 7], ['2147483647', 2147483647],
+    ['-2147483648', -2147483648],
+  ])('"%s" is %d', (text, value) => {
+    expect(int(text)).toBe(value);
+  });
+
+  it.each(['', ' ', '-', '+-1', '7a', '1.5', '1e3', '0x10', '2147483648', '-2147483649', '99999999999999999999', '٣'])(
+    '"%s" does not read',
+    text => {
+      expect(int(text)).toBeUndefined();
+    },
+  );
+
+  it('minus zero is zero', () => {
+    expect(Object.is(int('-0'), 0)).toBe(true);
+  });
+});

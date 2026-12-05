@@ -1,1 +1,1 @@
-{"name":"hearthpulse-replay","private":true,"workspaces":["packages/*"],"engines":{"node":">=22"}}
+{"name":"hearthpulse-replay","private":true,"workspaces":["packages/*"],"engines":{"node":">=22"},"scripts":{"check":"npm run check --workspaces --if-present","test":"npm run test --workspaces --if-present"}}
