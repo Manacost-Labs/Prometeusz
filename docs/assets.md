@@ -64,14 +64,15 @@ serve the dot folders.
   orthographic render), `derived:<key>` (the portrait mask from the frame's opening) or `wiki:<file>`, allowed only
   for the frame, crystals, taunt and shield (card decision on the fallback); a `wiki:` image carries the sha256 of the
   file it was read from.
-- `models`: the "точь-в-точь" path. Each key names prefab nodes; a node gives its mesh, the material of each submesh
-  in order, its active and renderer flags as stored in the prefab (keyword effects ship disabled; the game's
+- `models`: single parts of the actors, kept as they are; whole actors, their layout and the table are the `scene`
+  section of P2b (coordinator, 06.12). Each key names prefab nodes; a node gives its mesh, the material of each
+  submesh in order, its active and renderer flags as stored in the prefab (keyword effects ship disabled; the game's
   animations switch them on), and its matrix relative to the prefab root. `anchors` are nodes without a mesh whose
   position matters (the stat text). `skipped` lists nodes whose mesh lies outside the indexed bundles (Unity's
-  built-in Quad). The golden minion is its own actor, `Card_Play_Ally_Premium` (`cardasset_*`): `minion.frame.golden`,
-  `minion.attack.golden`, `minion.health.golden`. `minion.attack.silver`/`.health.silver` are the gems that
-  `PremiumMaterialSwitcher` puts on the normal actor. The hero is `hero.portrait` (`Card_Play_Bacon_Hero`) plus
-  `hero.frame` (its default frame `Bacon_HeroFrame_Default`, attached at runtime).
+  built-in Quad). The golden minion is its own actor, `Card_Play_Ally_Premium` (`cardasset_*`), whose frame is
+  `minion.frame.golden`; its gems (`Gem_*_Gem_Premium`) and the silver gems `PremiumMaterialSwitcher` puts on the
+  normal actor are P2b's. `hero.frame` is the Battlegrounds hero's default frame `Bacon_HeroFrame_Default`, attached
+  to `Card_Play_Bacon_Hero` at runtime.
 - `art`: a card's picture is `art/<alias[cardId] ?? cardId>.webp`. `count` is the number of files, `cards` the number
   of cards that have one; `size` is the common size and `sizes` lists files that differ. `fallback` lists files from
   HearthstoneJSON (`hsjson:art/512x/<id>` in `art-sources.json`), every other file comes from the client

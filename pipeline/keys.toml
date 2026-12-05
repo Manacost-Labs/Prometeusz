@@ -180,28 +180,6 @@ nodes = ["RootObject/AttackObject/Gem_Attack"]
 prefab = "Card_Play_Ally"
 nodes = ["RootObject/HealthObject/Gem_Health"]
 
-[models."minion.attack.golden"]
-prefab = "Card_Play_Ally_Premium"
-nodes = ["RootObject/AttackObject/Gem_Attack"]
-why = "the golden actor's own gem: material Gem_Attack_Gem_Premium (_MainTex Gem_Attack_Premium)"
-
-[models."minion.health.golden"]
-prefab = "Card_Play_Ally_Premium"
-nodes = ["RootObject/HealthObject/Gem_Health"]
-why = "the golden actor's own gem: material Gem_Health_Gem_Premium (_MainTex Gem_Health_Premium)"
-
-[models."minion.attack.silver"]
-prefab = "Card_Play_Ally"
-nodes = ["RootObject/AttackObject/Gem_Attack"]
-materials = ["Gem_Attack_Gem _Silver"]
-why = "what PremiumMaterialSwitcher on Card_Play_Ally puts on the gem of a golden minion drawn by the normal actor"
-
-[models."minion.health.silver"]
-prefab = "Card_Play_Ally"
-nodes = ["RootObject/HealthObject/Gem_Health"]
-materials = ["Gem_Health_Gem_Silver"]
-why = "as minion.attack.silver"
-
 [models."minion.taunt"]
 prefab = "Card_Play_Ally_Taunt"
 nodes = ["*/Taunt_Shield_mesh", "*/Taunt_Shield_Gleam_mesh"]
@@ -241,15 +219,7 @@ nodes = ["*"]
 [models."hero.frame"]
 prefab = "Bacon_HeroFrame_Default"
 nodes = ["*"]
-why = "Card_Play_Bacon_Hero's m_defaultFrame; _Epic, _Legendary and CardDef.m_FrameMeshOverride are variants"
-
-[models."hero.portrait"]
-prefab = "Card_Play_Bacon_Hero"
-nodes = ["RootObject/Mesh", "RootObject/Mesh/Shadow", "RootObject/AttackObject/Gem_Attack",
-         "RootObject/HealthObject/Gem_Health"]
-anchors = ["RootObject/Mesh", "RootObject/AttackObject", "RootObject/AttackObject/AttackUberText",
-           "RootObject/HealthObject", "RootObject/HealthObject/HealthUberText"]
-why = "the Battlegrounds hero actor: portrait Hero_Mesh_Portrait, shadow, gems; the frame (hero.frame) is attached at runtime"
+why = "Card_Play_Bacon_Hero's m_defaultFrame, attached at runtime (the hero actor is P2b's scene); _Epic, _Legendary and CardDef.m_FrameMeshOverride are variants"
 
 [models."hero.power.frame"]
 prefab = "Card_Play_HeroPower"

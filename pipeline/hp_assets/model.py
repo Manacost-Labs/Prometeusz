@@ -79,6 +79,8 @@ class MeshData:
 
 
 def read_mesh(mesh) -> MeshData:
+    """The mesh's vertex streams and triangles; each submesh's `baseVertex` is added to its indices, which UnityPy's
+    `get_triangles` leaves out (found by P2b on 37.2 meshes)."""
     handler = MeshHandler(mesh)
     handler.process()
     count = handler.m_VertexCount
@@ -89,7 +91,10 @@ def read_mesh(mesh) -> MeshData:
     return MeshData(
         name=mesh.m_Name,
         positions=vectors(handler.m_Vertices, 3, count),
-        triangles=handler.get_triangles(),
+        triangles=[
+            [tuple(index + (submesh.baseVertex or 0) for index in triangle) for triangle in part]
+            for submesh, part in zip(mesh.m_SubMeshes, handler.get_triangles(), strict=True)
+        ],
         normals=vectors(handler.m_Normals, 3, count),
         tangents=tangents if tangents is not None and tangents.shape[1] == 4 else None,
         uvs=[uv for uv in (vectors(handler.m_UV0, 2, count), vectors(handler.m_UV1, 2, count)) if uv is not None],

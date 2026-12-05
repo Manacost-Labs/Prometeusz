@@ -2,6 +2,7 @@
 
 import json
 import struct
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -215,3 +216,28 @@ def test_a_golden_variant_takes_its_materials_by_name(exporter, tmp_path):
 def test_a_spec_matching_no_mesh_node_is_an_error(exporter):
     with pytest.raises(LookupError):
         exporter.model(ModelSpec("minion.frame", "Card_Play_Ally", ("Nowhere/*",)))
+
+
+class FakeHandler:
+    """MeshHandler as UnityPy fills it: indices of each submesh relative to that submesh's baseVertex."""
+
+    def __init__(self, mesh) -> None:
+        self.m_VertexCount = 6
+        self.m_Vertices = [0.0] * 18
+        self.m_Normals = self.m_Tangents = self.m_UV1 = self.m_Colors = []
+        self.m_UV0 = [0.0] * 12
+
+    def process(self) -> None:
+        pass
+
+    def get_triangles(self):
+        return [[(0, 1, 2)], [(0, 1, 2)]]
+
+
+def test_each_submesh_starts_at_its_base_vertex(monkeypatch):
+    monkeypatch.setattr(model, "MeshHandler", FakeHandler)
+    mesh = SimpleNamespace(m_Name="Split", m_SubMeshes=[SimpleNamespace(baseVertex=0), SimpleNamespace(baseVertex=3)])
+    data = model.read_mesh(mesh)
+    assert data.triangles == [[(0, 1, 2)], [(3, 4, 5)]]
+    gltf, blob = read_glb(mesh_glb(data, ["A", "B"]))
+    assert accessor(gltf, blob, gltf["meshes"][0]["primitives"][1]["indices"]).tolist() == [3, 5, 4]
