@@ -128,7 +128,7 @@ class Pool:
             }
             try:
                 image = data.image
-            except Exception as error:  # an undecodable format: listed, the material slot stays empty
+            except Exception as error:  # an undecodable format: kept with its error, verify fails on it
                 entry["error"] = f"{type(error).__name__}: {error}"
             else:
                 entry.update(self.file_entry(f"scene/tex/{texture_id}.webp", self.encode(image)))
@@ -165,7 +165,7 @@ class Pool:
                 "source": self.unity.label(obj),
             }
             if empty:
-                entry["emptyTex"] = sorted(empty)  # filled at run time (a card portrait) or unused
+                entry["emptyTex"] = sorted(empty)
             if missing:
                 entry["missingTex"] = sorted(missing)
             self.materials[key] = entry
