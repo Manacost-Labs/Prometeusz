@@ -196,7 +196,8 @@ extended to place actors and spells (below).
     that actor with this local offset (`CustomHeroFrameBehaviour`, code).
 - **Mesh**: `id`, `name`, `vcount`, channels `pos` (3), `nrm` (3), `uv0` (2), `uv1` (2), `col` (4) as
   `[byteOffset, components]` of float32 data, `sub` = `[[byteOffset, indexCount]]` of uint32 triangle lists (base
-  vertex already added), `file`, `sha256`, `source`. A missing channel is absent.
+  vertex already added), `file`, `sha256`, `source` (a client bundle, or the engine's built-in `unity default
+  resources` for its Quad). A missing channel is absent.
 - **Material**: `id`, `name`, `shader` (Unity name), `queue` (custom render queue, -1 = the shader's), `keywords`,
   `tex` = `{slot: {tex: id, scale, offset}}`, `emptyTex` (slots Unity leaves empty: the card portrait `_MainTex` is
   filled from `art/<cardId>.webp`), `missingTex` (slots whose texture could not be read), `floats`, `ints`,
@@ -244,6 +245,8 @@ Actors in practice:
   wrap modes, `order` (euler order) and `keys` = `{t, v, in, out, wm, win, wout}` (value, slopes, `weightedMode`,
   weights; per component). Unity evaluates a segment as a cubic Hermite from `out` of the first key and `in` of the
   next, or a weighted Bézier when `wm` says so. An infinite slope (stepped) is the string `"Infinity"`/`"-Infinity"`.
+  A clip can be empty in the client (37.2: `AllyInPlay_Frozen`, `Hero_FadeIn`, `Hero_FadeOut`); `verify` counts them
+  (`emptyClips`) rather than failing.
 - `fsms`: `{"<owner>|<node path>": FSM}`, owner `actor:<key>` or `spell:<key>`. FSM: `name`, `start`, `events`,
   `global` (event → state), `states` (`name`, `transitions`, `actions`: `action` (PlayMaker type, short name),
   `enabled`, `params`), `variables` (defaults). Parameters are decoded by PlayMaker type: numbers, vectors, colours,
