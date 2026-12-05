@@ -1,0 +1,12 @@
+node_modules/
+dist/
+shots/
+.venv/
+__pycache__/
+out/
+hs-assets/
+playwright-report/
+test-results/
+*.unity3d
+*.resS
+.env*

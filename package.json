@@ -1,0 +1,1 @@
+{"name":"hearthpulse-replay","private":true,"workspaces":["packages/*"],"engines":{"node":">=22"}}
