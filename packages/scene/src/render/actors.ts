@@ -1,0 +1,489 @@
+// Scene actors: the client's prefabs (Card_Play_Ally, Card_Play_Bacon_Hero, Card_Play_Guide, Card_Play_HeroPower,
+// Card_Play_GameModeButton and the keyword spells) built from the kit's templates, and flat card renders for the
+// hand, the choice and tavern spells (AC9: renders from the site's CDN). Each actor draws one `Obj` of the scene
+// state; it holds no timing of its own.
+import * as THREE from 'three';
+import type { Obj, ObjKind } from '../model.ts';
+import type { Kit, Part, Template, TemplateName } from './kit.ts';
+import { actorFx, makeMaterial, setMainTexture, type ActorFx, type SceneMaterial, type TexGetter } from './materials.ts';
+import { formatStat, TONES, type Digits } from './numbers.ts';
+
+export interface ActorContext {
+  kit: Kit;
+  tex: TexGetter;
+  digits: Digits;
+  lang: 'ru' | 'en';
+  /** Card portrait (pack art) or the stand-in with the card's name. */
+  art(cardId: string): THREE.Texture;
+  /** Card render (hand, choice, tavern spell) or the stand-in. */
+  render(cardId: string): THREE.Texture;
+  /** Flat images of the pack (`images` keys), null when absent. */
+  image(key: string): THREE.Texture | null;
+  /** Golden card id of a normal card (for renders). */
+  goldenOf(cardId: string): string;
+}
+
+const DIGIT_EM = 0.5;
+/** Card render size in world units at scale 1 (360x546 renders). Калибровать. */
+const CARD_W = 2.0;
+const CARD_H = (CARD_W * 546) / 360;
+
+function partMeshes(parts: readonly Part[], ctx: ActorContext, fx: ActorFx, mats: SceneMaterial[], portraits: SceneMaterial[]): THREE.Object3D[] {
+  return parts.map((p) => {
+    const ms = p.mats.map((def, i) => {
+      const m = makeMaterial(def, ctx.tex, fx);
+      mats.push(m);
+      if (p.portrait === i) portraits.push(m);
+      return m;
+    });
+    const mesh = new THREE.Mesh(p.geometry, ms.length === 1 ? ms[0] : ms);
+    mesh.matrixAutoUpdate = false;
+    mesh.matrix.copy(p.matrix);
+    const q = ms[0]?.userData.queue ?? 2000;
+    mesh.renderOrder = q * 1000 + p.order;
+    mesh.name = p.name;
+    return mesh;
+  });
+}
+
+/** A number on a stat gem (or anywhere): atlas glyph quads lying on the table, tinted. */
+class Num {
+  readonly mesh: THREE.Mesh;
+  private readonly geo = new THREE.BufferGeometry();
+  private readonly color = { value: new THREE.Color(1, 1, 1) };
+  private text = '';
+  private readonly digits: Digits;
+  private readonly em: number;
+
+  constructor(digits: Digits, fade: { value: number }, em: number, at: THREE.Matrix4 | null, onTop = false) {
+    this.digits = digits;
+    this.em = em;
+    this.mesh = new THREE.Mesh(this.geo, digits.material(this.color, fade, onTop));
+    this.mesh.matrixAutoUpdate = false;
+    // UberText anchors stand the text plane up; ours lies on the table facing the camera (text +y to Unity +z, the
+    // top of the screen), slightly above the gem.
+    const m = new THREE.Matrix4().makeRotationX(Math.PI / 2);
+    if (at) {
+      const p = new THREE.Vector3().setFromMatrixPosition(at);
+      m.setPosition(p.x, p.y + 0.2, p.z);
+    }
+    this.mesh.matrix.copy(m);
+    this.mesh.renderOrder = 4_000_000;
+  }
+
+  set(text: string, tone: THREE.Color, visible: boolean): void {
+    this.mesh.visible = visible && text !== '';
+    if (text !== this.text) {
+      this.text = text;
+      this.digits.layout(text, this.em, this.geo);
+    }
+    this.color.value.copy(tone);
+  }
+
+  dispose(): void {
+    this.geo.dispose();
+    (this.mesh.material as THREE.Material).dispose();
+  }
+}
+
+/** A flat textured quad lying on the table (Unity XZ plane), top of the image towards +z. */
+function flatQuad(w: number, h: number): THREE.BufferGeometry {
+  const g = new THREE.PlaneGeometry(w, h);
+  g.rotateX(-Math.PI / 2);
+  // PlaneGeometry's +y (image top) went to -z; Unity's screen-up is +z.
+  g.scale(1, 1, -1);
+  const n = g.getAttribute('position').count;
+  g.setAttribute('uv1x', g.getAttribute('uv'));
+  g.setAttribute('color4', new THREE.BufferAttribute(new Float32Array(n * 4).fill(1), 4));
+  return g;
+}
+
+const FLAT_VERT = /* glsl */ `
+varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`;
+const FLAT_FRAG = /* glsl */ `
+uniform sampler2D map; uniform float uFade; uniform float uFlash; uniform float uDeath; uniform float round; varying vec2 vUv;
+void main(){ vec4 t = texture2D(map, vUv); if (t.a < 0.5 || (round > 0.5 && distance(vUv, vec2(0.5)) > 0.5)) discard;
+  vec3 c = mix(t.rgb, vec3(dot(vec3(0.3, 0.59, 0.11), t.rgb) * 0.35), uDeath) + uFlash * vec3(0.55, 0.45, 0.22);
+  gl_FragColor = vec4(c, t.a * uFade); }`;
+
+function flatMaterial(fx: ActorFx, round = false): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    uniforms: { map: { value: null }, uFade: fx.fade, uFlash: fx.flash, uDeath: fx.death, round: { value: round ? 1 : 0 } },
+    // Depth written (the image's transparent margin is discarded), so numbers under a flying card stay hidden.
+    vertexShader: FLAT_VERT, fragmentShader: FLAT_FRAG, transparent: true, depthWrite: true, side: THREE.DoubleSide,
+  });
+}
+
+export abstract class Actor {
+  readonly root = new THREE.Group();
+  readonly fx = actorFx();
+  protected readonly mats: SceneMaterial[] = [];
+  protected readonly owned: { dispose(): void }[] = [];
+  private transparent = false;
+  readonly kind: ObjKind;
+  protected readonly ctx: ActorContext;
+
+  constructor(kind: ObjKind, ctx: ActorContext) {
+    this.kind = kind;
+    this.ctx = ctx;
+    this.root.matrixAutoUpdate = false;
+  }
+
+  /** Draws the object as it is at this moment. `time` (s) drives the shake. */
+  apply(o: Obj, time: number): void {
+    const s = o.scale * (1 + 0.14 * o.pop);
+    const shake = o.shake > 0 ? Math.sin(time * 70) * 0.06 * o.shake : 0;
+    const m = this.root.matrix;
+    m.makeRotationY((o.rot * Math.PI) / 180);
+    m.scale(new THREE.Vector3(s, s, s));
+    m.setPosition(o.x + shake, o.y + o.lift, o.z);
+    this.root.matrixWorldNeedsUpdate = true;
+    this.root.visible = o.alpha > 0.001;
+    this.fx.fade.value = o.alpha;
+    this.fx.flash.value = o.flash;
+    this.fx.death.value = o.dissolve;
+    this.fx.frost.value = o.frozen ? 1 : 0;
+    const fading = o.alpha < 0.999;
+    if (fading !== this.transparent) {
+      this.transparent = fading;
+      for (const mat of this.mats) if (mat.userData.family === 'opaque') mat.transparent = fading;
+    }
+    this.update(o);
+  }
+
+  protected abstract update(o: Obj): void;
+
+  protected add(objects: readonly THREE.Object3D[], parent: THREE.Object3D = this.root): void {
+    for (const ob of objects) parent.add(ob);
+  }
+
+  protected template(name: TemplateName): Template | undefined {
+    return this.ctx.kit.templates[name];
+  }
+
+  protected build(name: TemplateName, portraits: SceneMaterial[] = []): THREE.Group {
+    const g = new THREE.Group();
+    const t = this.template(name);
+    if (t) this.add(partMeshes(t.parts, this.ctx, this.fx, this.mats, portraits), g);
+    this.root.add(g);
+    return g;
+  }
+
+  dispose(): void {
+    for (const m of this.mats) m.dispose();
+    for (const o of this.owned) o.dispose();
+    this.root.removeFromParent();
+  }
+}
+
+/** Damage splat with its number (Card_Play_Ally_DamageSplat). */
+class Splat {
+  readonly group = new THREE.Group();
+  private readonly num: Num;
+  private readonly scale = new THREE.Group();
+
+  constructor(owner: Actor, ctx: ActorContext, mats: SceneMaterial[], owned: { dispose(): void }[], size: number) {
+    const fade = { value: 1 };
+    const fx = { ...actorFx(), fade };
+    const t = ctx.kit.templates.splat;
+    if (t) {
+      for (const ob of partMeshes(t.parts, ctx, fx, mats, [])) {
+        ob.renderOrder = 3_900_000;
+        this.scale.add(ob);
+      }
+    } else {
+      const tex = ctx.image('fx.damage');
+      const mat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, color: 0xd02020 });
+      const quad = new THREE.Mesh(flatQuad(1.6, 1.6), mat);
+      quad.renderOrder = 3_900_000;
+      owned.push(mat);
+      this.scale.add(quad);
+    }
+    this.num = new Num(ctx.digits, fade, DIGIT_EM * 1.4, null, true);
+    this.scale.traverse((ob) => {
+      if (ob instanceof THREE.Mesh) {
+        const list: THREE.Material[] = Array.isArray(ob.material) ? (ob.material as THREE.Material[]) : [ob.material as THREE.Material];
+        for (const mat of list) mat.depthTest = false;
+      }
+    });
+    owned.push(this.num);
+    this.scale.add(this.num.mesh);
+    this.group.add(this.scale);
+    this.group.scale.setScalar(size);
+    // Over the portrait and the gems.
+    this.group.position.y = 0.5;
+    this.fade = fade;
+    owner.root.add(this.group);
+  }
+
+  private readonly fade: { value: number };
+
+  set(alpha: number, value: number): void {
+    this.group.visible = alpha > 0.001 && value > 0;
+    this.fade.value = alpha;
+    this.scale.scale.setScalar(0.6 + 0.4 * Math.min(alpha * 1.2, 1));
+    this.num.set(`-${value}`, TONES.plain, true);
+  }
+}
+
+/** Card_Play_Ally: portrait, frame (normal or golden), gems with numbers, keyword spells, damage splat. */
+export class MinionActor extends Actor {
+  private golden: boolean | null = null;
+  private body: THREE.Group | null = null;
+  private portraits: SceneMaterial[] = [];
+  private attack: Num | null = null;
+  private health: Num | null = null;
+  private readonly spells = new Map<string, THREE.Group>();
+  private splat: Splat | null = null;
+  private cardId = '';
+
+  constructor(ctx: ActorContext) {
+    super('minion', ctx);
+  }
+
+  private rebuild(golden: boolean): void {
+    if (this.body) {
+      this.body.removeFromParent();
+      for (const m of this.mats.splice(0)) m.dispose();
+      for (const g of this.spells.values()) g.removeFromParent();
+      this.spells.clear();
+      this.splat?.group.removeFromParent();
+      this.splat = null;
+    }
+    this.portraits = [];
+    const name: TemplateName = golden ? 'minionGolden' : 'minion';
+    this.body = this.build(this.template(name) ? name : 'minion', this.portraits);
+    const anchors = (this.template(name) ?? this.template('minion'))?.anchors ?? {};
+    this.attack?.dispose();
+    this.health?.dispose();
+    this.attack = new Num(this.ctx.digits, this.fx.fade, DIGIT_EM, anchors.AttackUberText ?? null);
+    this.health = new Num(this.ctx.digits, this.fx.fade, DIGIT_EM, anchors.HealthUberText ?? null);
+    this.root.add(this.attack.mesh, this.health.mesh);
+    this.golden = golden;
+  }
+
+  private spell(name: TemplateName, on: boolean): THREE.Group | null {
+    let g = this.spells.get(name);
+    if (!on) {
+      if (g) g.visible = false;
+      return null;
+    }
+    if (!g) {
+      g = this.build(name);
+      this.spells.set(name, g);
+    }
+    g.visible = true;
+    return g;
+  }
+
+  protected update(o: Obj): void {
+    if (this.golden !== o.golden) this.rebuild(o.golden);
+    if (o.cardId !== this.cardId) this.cardId = o.cardId;
+    const art = this.ctx.art(o.cardId);
+    for (const m of this.portraits) setMainTexture(m, art);
+    this.attack?.set(formatStat(o.attack, this.ctx.lang), TONES[o.attackTone], true);
+    this.health?.set(formatStat(o.health, this.ctx.lang), TONES[o.healthTone], true);
+    this.spell(o.golden && this.template('tauntGolden') ? 'tauntGolden' : 'taunt', o.taunt);
+    this.spell(o.golden && this.template('tauntGolden') ? 'taunt' : 'tauntGolden', false);
+    const shield = this.spell('shield', o.shield > 0);
+    if (shield) shield.scale.setScalar(1 + 0.35 * (1 - o.shield));
+    this.spell('poison', o.poisonous);
+    this.spell('venom', o.venomous && !o.poisonous);
+    this.spell('windfury', o.windfury);
+    this.spell('stealth', o.stealth);
+    this.spell('reborn', o.reborn);
+    this.spell('deathrattle', o.deathrattle);
+    if (o.splat > 0 && !this.splat) this.splat = new Splat(this, this.ctx, this.mats, this.owned, 1);
+    this.splat?.set(o.splat, o.splatValue);
+  }
+
+  override dispose(): void {
+    this.attack?.dispose();
+    this.health?.dispose();
+    super.dispose();
+  }
+}
+
+/** Card_Play_Bacon_Hero with Bacon_HeroFrame_Default: portrait, health, armor, damage splat. */
+export class HeroActor extends Actor {
+  private readonly portraits: SceneMaterial[] = [];
+  private readonly health: Num;
+  private readonly armor: Num;
+  private readonly armorIcon: THREE.Mesh | null;
+  private splat: Splat | null = null;
+
+  constructor(ctx: ActorContext) {
+    super('hero', ctx);
+    this.build('hero', this.portraits);
+    const anchors = this.template('hero')?.anchors ?? {};
+    const at = anchors.HealthUberText ?? null;
+    this.health = new Num(ctx.digits, this.fx.fade, DIGIT_EM, at);
+    // The armor gem is not exported yet: the pack's armor image above the health gem (калибровать).
+    const above = at ? at.clone().multiply(new THREE.Matrix4().makeTranslation(0, 0.62, 0)) : null;
+    this.armor = new Num(ctx.digits, this.fx.fade, DIGIT_EM * 0.9, above ? new THREE.Matrix4().makeTranslation(new THREE.Vector3().setFromMatrixPosition(above).setY(0.12).add(new THREE.Vector3(0, 0, 0.55))) : null);
+    const icon = ctx.image('hero.armor');
+    if (icon && at) {
+      const mat = new THREE.MeshBasicMaterial({ map: icon, transparent: true, depthWrite: false });
+      this.armorIcon = new THREE.Mesh(flatQuad(0.62, 0.62), mat);
+      const p = new THREE.Vector3().setFromMatrixPosition(at);
+      this.armorIcon.position.set(p.x, p.y + 0.15, p.z + 0.55);
+      this.armorIcon.renderOrder = 3_800_000;
+      this.owned.push(mat);
+      this.root.add(this.armorIcon);
+    } else {
+      this.armorIcon = null;
+    }
+    this.root.add(this.health.mesh, this.armor.mesh);
+    this.owned.push(this.health, this.armor);
+  }
+
+  protected update(o: Obj): void {
+    const art = this.ctx.art(o.cardId);
+    for (const m of this.portraits) setMainTexture(m, art);
+    this.health.set(formatStat(o.health, this.ctx.lang), TONES[o.healthTone], true);
+    this.armor.set(String(o.armor), TONES.plain, o.armor > 0);
+    if (this.armorIcon) this.armorIcon.visible = o.armor > 0;
+    if (o.splat > 0 && !this.splat) this.splat = new Splat(this, this.ctx, this.mats, this.owned, 1.2);
+    this.splat?.set(o.splat, o.splatValue);
+  }
+}
+
+/** Card_Play_Guide with Bacon_BartenderFrame_Default, and our tavern tier under it. */
+export class BobActor extends Actor {
+  private readonly portraits: SceneMaterial[] = [];
+  private readonly tier: Num;
+  private readonly disc: THREE.Mesh;
+
+  constructor(ctx: ActorContext) {
+    super('bob', ctx);
+    this.build('bob', this.portraits);
+    // Tier badge (not exported): a dark disc with the tier under the portrait. Калибровать.
+    const mat = new THREE.MeshBasicMaterial({ color: 0x1a120b, transparent: true, opacity: 0.85, depthWrite: false });
+    this.disc = new THREE.Mesh(new THREE.CircleGeometry(0.32, 32).rotateX(-Math.PI / 2), mat);
+    this.disc.position.set(0, 0.25, -0.95);
+    this.disc.renderOrder = 3_800_000;
+    this.tier = new Num(ctx.digits, this.fx.fade, DIGIT_EM, new THREE.Matrix4().makeTranslation(0, 0.1, -0.95));
+    this.root.add(this.disc, this.tier.mesh);
+    this.owned.push(mat, this.tier);
+  }
+
+  protected update(o: Obj): void {
+    const art = this.ctx.art(o.cardId);
+    for (const m of this.portraits) setMainTexture(m, art);
+    this.disc.visible = o.tier > 0;
+    this.tier.set(String(o.tier), TONES.plain, o.tier > 0);
+  }
+}
+
+/** Card_Play_HeroPower: portrait; a used power goes dark until the next turn (the flip is code; калибровать). */
+export class HeroPowerActor extends Actor {
+  private readonly portraits: SceneMaterial[] = [];
+
+  constructor(ctx: ActorContext) {
+    super('heroPower', ctx);
+    this.build('heroPower', this.portraits);
+  }
+
+  protected update(o: Obj): void {
+    const art = this.ctx.art(o.cardId);
+    for (const m of this.portraits) setMainTexture(m, art);
+    this.fx.death.value = Math.max(this.fx.death.value, o.used ? 0.6 : 0);
+  }
+}
+
+/** Card_Play_GameModeButton: upgrade, refresh or freeze; a held freeze glows. */
+export class ButtonActor extends Actor {
+  private readonly portraits: SceneMaterial[] = [];
+  private built = '';
+
+  constructor(ctx: ActorContext) {
+    super('button', ctx);
+  }
+
+  protected update(o: Obj): void {
+    const name: TemplateName = o.key === 'btn:freeze' ? 'button:freeze' : o.key === 'btn:refresh' ? 'button:refresh' : 'button:upgrade';
+    if (this.built !== name) {
+      this.build(name, this.portraits);
+      this.built = name;
+    }
+    const art = this.ctx.art(o.cardId);
+    for (const m of this.portraits) setMainTexture(m, art);
+    if (o.used) this.fx.flash.value = Math.max(this.fx.flash.value, 0.35);
+  }
+}
+
+/** A flat card: hand, choice, tavern spell (card render), trinket (round portrait), leaderboard tile. */
+export class FlatActor extends Actor {
+  private readonly mat: THREE.ShaderMaterial;
+  private readonly mesh: THREE.Mesh;
+  private readonly num: Num | null;
+  private readonly ring: THREE.Mesh | null;
+
+  constructor(kind: ObjKind, ctx: ActorContext) {
+    super(kind, ctx);
+    const round = kind === 'trinket';
+    this.mat = flatMaterial(this.fx, round);
+    const square = kind === 'trinket' || kind === 'leader';
+    const geo = square ? flatQuad(0.95, 0.95) : flatQuad(CARD_W, CARD_H);
+    this.mesh = new THREE.Mesh(geo, this.mat);
+    this.mesh.renderOrder = kind === 'choice' ? 3_700_000 : kind === 'hand' ? 3_600_000 : 3_100_000;
+    this.root.add(this.mesh);
+    this.owned.push(this.mat, geo);
+    if (kind === 'leader') {
+      this.num = new Num(ctx.digits, this.fx.fade, DIGIT_EM * 0.8, new THREE.Matrix4().makeTranslation(0.36, 0.05, -0.36));
+      this.root.add(this.num.mesh);
+      this.owned.push(this.num);
+    } else {
+      this.num = null;
+    }
+    if (kind === 'choice') {
+      // The pick's highlight: a warm rim under the card (the game's glow is a particle effect; калибровать).
+      const rim = new THREE.MeshBasicMaterial({ color: 0xf1d27e, transparent: true, opacity: 0.0, depthWrite: false });
+      this.ring = new THREE.Mesh(flatQuad(CARD_W * 1.08, CARD_H * 1.06), rim);
+      this.ring.position.y = -0.01;
+      this.ring.renderOrder = 3_690_000;
+      this.root.add(this.ring);
+      this.owned.push(rim);
+    } else {
+      this.ring = null;
+    }
+  }
+
+  protected update(o: Obj): void {
+    let tex: THREE.Texture;
+    if (this.kind === 'trinket' || this.kind === 'leader') tex = this.ctx.art(o.cardId);
+    else tex = this.ctx.render(o.golden ? this.ctx.goldenOf(o.cardId) : o.cardId);
+    const u = this.mat.uniforms.map;
+    if (u) u.value = tex;
+    if (this.kind === 'leader') {
+      this.fx.death.value = o.used ? 0.8 : 0;
+      this.num?.set(String(o.health), TONES.plain, !o.used);
+    }
+    if (this.ring) {
+      (this.ring.material as THREE.MeshBasicMaterial).opacity = o.used ? 0.85 * o.alpha : 0;
+      // The picked option glows (the game's glow is a particle effect; калибровать).
+      if (o.used) this.fx.flash.value = Math.max(this.fx.flash.value, 0.3);
+    }
+  }
+}
+
+export function createActor(kind: ObjKind, ctx: ActorContext): Actor {
+  switch (kind) {
+    case 'minion':
+      return new MinionActor(ctx);
+    case 'hero':
+      return new HeroActor(ctx);
+    case 'bob':
+      return new BobActor(ctx);
+    case 'heroPower':
+      return new HeroPowerActor(ctx);
+    case 'button':
+      return new ButtonActor(ctx);
+    case 'spell':
+    case 'hand':
+    case 'choice':
+    case 'trinket':
+    case 'leader':
+      return new FlatActor(kind, ctx);
+  }
+}

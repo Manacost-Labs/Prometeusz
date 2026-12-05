@@ -1,0 +1,301 @@
+// Shader families of the client recreated in three.js. Ported from the R3D proof viewer
+// (TASK-2026-12-05-web-replay-player `research-3d/render/view.js`, formulas from the DXBC of the client shaders,
+// research-3d.md section 6) and extended: shared time, light and the per-actor fade, flash, death and frost the
+// replay needs. Families the research did not disassemble are marked "допущение".
+import * as THREE from 'three';
+import { rotate } from '../layout.ts';
+
+/** A texture slot of a Unity material. */
+export interface TexRef {
+  url: string;
+  scale: readonly [number, number];
+  offset: readonly [number, number];
+  /** Clamp instead of repeat, per axis. */
+  clamp: readonly [boolean, boolean];
+}
+
+/** A Unity material as the exports give it: shader name, texture slots, floats and colours, render queue. */
+export interface MatDef {
+  name: string;
+  shader: string;
+  queue: number;
+  tex: Readonly<Record<string, TexRef | undefined>>;
+  floats: Readonly<Record<string, number>>;
+  colors: Readonly<Record<string, readonly number[]>>;
+}
+
+/** `BaconBoard`: directional light (48.25, -120.3, 15.9) at 0.3, white; ambient = the skin's `m_AmbientColor`. */
+const LIGHT_INTENSITY = 0.3;
+export const AMBIENT_TAVERN: readonly [number, number, number] = [0.8015, 0.6781, 0.607];
+
+function eulerToQuat(ex: number, ey: number, ez: number): [number, number, number, number] {
+  const d = Math.PI / 180;
+  const cx = Math.cos((ex * d) / 2), sx = Math.sin((ex * d) / 2);
+  const cy = Math.cos((ey * d) / 2), sy = Math.sin((ey * d) / 2);
+  const cz = Math.cos((ez * d) / 2), sz = Math.sin((ez * d) / 2);
+  // Unity applies Z, then X, then Y.
+  return [sx * cy * cz + cx * sy * sz, cx * sy * cz - sx * cy * sz, cx * cy * sz - sx * sy * cz, cx * cy * cz + sx * sy * sz];
+}
+
+const LIGHT_DIR = rotate(eulerToQuat(48.25, -120.3, 15.9), [0, 0, 1]);
+
+/** Uniforms every material shares: time (s), light, ambient. */
+export const shared = {
+  time: { value: 0 },
+  lightDir: { value: new THREE.Vector3(-LIGHT_DIR[0], -LIGHT_DIR[1], LIGHT_DIR[2]) },
+  lightCol: { value: new THREE.Vector3(1, 1, 1).multiplyScalar(LIGHT_INTENSITY) },
+  ambient: { value: new THREE.Vector3(...AMBIENT_TAVERN) },
+};
+
+/** Per-actor effect uniforms, set by the actor every frame. */
+export interface ActorFx {
+  fade: { value: number };
+  flash: { value: number };
+  death: { value: number };
+  frost: { value: number };
+  /** Stat tint for the digit material only. */
+  tint: { value: THREE.Color };
+}
+
+export function actorFx(): ActorFx {
+  return { fade: { value: 1 }, flash: { value: 0 }, death: { value: 0 }, frost: { value: 0 }, tint: { value: new THREE.Color(1, 1, 1) } };
+}
+
+const VERT = /* glsl */ `
+attribute vec2 uv1x; attribute vec4 color4;
+uniform vec4 st0; uniform vec4 st1;
+varying vec2 vUv; varying vec2 vUv1; varying vec3 vN; varying vec4 vCol; varying vec3 vW;
+void main(){ vUv = uv * st0.xy + st0.zw; vUv1 = uv1x * st1.xy + st1.zw; vCol = color4;
+  vN = normalize(mat3(modelMatrix) * normal); vW = (modelMatrix * vec4(position, 1.0)).xyz;
+  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`;
+
+const COMMON = /* glsl */ `
+uniform float time; uniform vec3 lightDir; uniform vec3 lightCol; uniform vec3 ambient;
+uniform float uFade; uniform float uFlash; uniform float uDeath; uniform float uFrost; uniform float lightBlend;
+varying vec2 vUv; varying vec2 vUv1; varying vec3 vN; varying vec4 vCol; varying vec3 vW;
+vec3 lit(vec3 n){ return lightCol * clamp(dot(normalize(n), lightDir), 0.0, 1.0) + ambient; }
+vec3 cardL(){ return mix(vCol.rgb, ambient + lightCol, lightBlend); }
+vec3 lightBlendL(){ return vec3(1.0) + lightBlend * (ambient + lightCol - vec3(1.0)); }
+// Our replay effects on top of the client look: a warm glow, the death clip's darkening, frost (no client model).
+vec3 fx(vec3 c){
+  float lum = dot(vec3(0.3, 0.59, 0.11), c);
+  c = mix(c, vec3(lum) * vec3(0.78, 0.9, 1.05) + vec3(0.12, 0.16, 0.22), 0.55 * uFrost);
+  c = mix(c, vec3(lum * 0.35), uDeath);
+  return c + uFlash * vec3(0.55, 0.45, 0.22);
+}`;
+
+export type Family = 'opaque' | 'alpha' | 'additive' | 'premultiplied' | 'multiply';
+
+interface Built {
+  frag: string;
+  family: Family;
+  uniforms: Record<string, THREE.IUniform>;
+}
+
+export type TexGetter = (ref: TexRef) => THREE.Texture;
+
+function family(def: MatDef, get: TexGetter): Built {
+  const sh = def.shader;
+  const T = (slot: string): THREE.Texture | null => {
+    const r = def.tex[slot];
+    return r ? get(r) : null;
+  };
+  const st = (slot: string): THREE.Vector4 => {
+    const r = def.tex[slot];
+    return r ? new THREE.Vector4(r.scale[0], r.scale[1], r.offset[0], r.offset[1]) : new THREE.Vector4(1, 1, 0, 0);
+  };
+  const col = (k: string, d: readonly number[] = [1, 1, 1, 1]): THREE.Vector4 => {
+    const c = def.colors[k] ?? d;
+    return new THREE.Vector4(c[0] ?? 1, c[1] ?? 1, c[2] ?? 1, c[3] ?? 1);
+  };
+  const f = (k: string, d = 0): number => def.floats[k] ?? d;
+  const u: Record<string, THREE.IUniform> = {
+    map: { value: T('_MainTex') }, map2: { value: null }, map3: { value: null },
+    st0: { value: st('_MainTex') }, st1: { value: new THREE.Vector4(1, 1, 0, 0) },
+    tint: { value: col('_Color') }, lightBlend: { value: f('_LightingBlend', 0) },
+  };
+
+  if (sh.startsWith('Hero/Multiply')) {
+    // DXBC: out.rgb = tex.rgb + vertexColor * _Color * (1 + _LightingBlend * (ambient + mainLight - 1)); DstColor Zero.
+    return {
+      family: 'multiply', uniforms: u,
+      frag: `uniform sampler2D map; uniform vec4 tint;
+        void main(){ vec3 add = vCol.rgb * tint.rgb * lightBlendL(); vec3 c = texture2D(map, vUv).rgb + add;
+          gl_FragColor = vec4(mix(vec3(1.0), c, uFade), 0.0); }`,
+    };
+  }
+  if (sh.includes('Render Late Split')) {
+    const top = T('_TopTex') ?? T('_MainTex');
+    u.map = { value: top };
+    u.st0 = { value: st('_TopTex') };
+    u.map2 = { value: T('_BotTex') ?? top };
+    u.mid = { value: f('_MiddleValue', 0) };
+    u.bw = { value: f('_BlendWidthValue', 1) };
+    return {
+      family: 'opaque', uniforms: u,
+      frag: `uniform sampler2D map; uniform sampler2D map2; uniform float mid; uniform float bw;
+        void main(){ float x = clamp((-vW.z + mid + bw) / (2.0 * bw), 0.0, 1.0);
+          vec4 t = mix(texture2D(map, vUv), texture2D(map2, vUv), x); gl_FragColor = vec4(t.rgb * lit(vN), uFade); }`,
+    };
+  }
+  if (sh === 'Custom/Card/UnlitTexture' || sh === 'Hero/Unlit/Unlit_Texture' || sh === 'Hero/Unlit/Unlit_TextureColor') {
+    const withTint = sh.endsWith('TextureColor');
+    return {
+      family: withTint ? 'alpha' : 'opaque', uniforms: u,
+      frag: `uniform sampler2D map; uniform vec4 tint;
+        void main(){ vec4 t = texture2D(map, vUv)${withTint ? ' * tint' : ''};
+          gl_FragColor = vec4(fx(t.rgb * cardL()), ${withTint ? 't.a * uFade' : 'uFade'}); }`,
+    };
+  }
+  if (sh === 'Custom/Card/UnlitTextureReflection') {
+    u.map2 = { value: T('_SpecTex') };
+    u.map3 = { value: T('_ReflTex') };
+    u.reflI = { value: f('_ReflectionIntensity', 1) };
+    u.reflRot = { value: f('_ReflectionRotation', 0) };
+    return {
+      family: 'opaque', uniforms: u,
+      frag: `uniform sampler2D map; uniform sampler2D map2; uniform sampler2D map3; uniform float reflI; uniform float reflRot;
+        void main(){ vec2 wxz = vec2(vW.x, -vW.z) - vUv.x * vec2(vN.x, -vN.z) * 0.3; vec2 ruv = 2.0 * (wxz * 0.07) + time * reflRot * 0.01;
+          vec4 r = texture2D(map2, vUv) * texture2D(map3, ruv) * reflI; vec4 c = clamp(r * 0.5 + texture2D(map, vUv), 0.0, 1.0);
+          gl_FragColor = vec4(fx(c.rgb * lightBlendL()), uFade); }`,
+    };
+  }
+  if (sh === 'Hero/Diffuse/DiffuseAlphaMaskScroller') {
+    u.map2 = { value: T('_ScrollingTex') };
+    u.st1 = { value: st('_ScrollingTex') };
+    u.tint2 = { value: col('_TintColor') };
+    u.inten = { value: f('_Intensity', 1) };
+    u.tintFx = { value: col('_tint') };
+    u.speed = { value: new THREE.Vector2(f('_XSpeed', 0), f('_YSpeed', 0)) };
+    return {
+      family: 'opaque', uniforms: u,
+      frag: `uniform sampler2D map; uniform sampler2D map2; uniform vec4 tint; uniform vec4 tint2; uniform vec4 tintFx; uniform float inten; uniform vec2 speed;
+        void main(){ vec4 b = texture2D(map, vUv); vec3 sc = texture2D(map2, vUv1 + time * speed * 0.01).r * tint2.rgb * b.a * 1.5;
+          vec3 c = (sc * inten + b.rgb) * tintFx.rgb; gl_FragColor = vec4(fx(c * lightBlendL() * tint.rgb), uFade); }`,
+    };
+  }
+  if (sh === 'Custom/Card/Unlit_Desaturate_2Texture2uv' || sh === 'Custom/Card/Unlit_Portrait') {
+    u.map2 = { value: T('_SecondTex') };
+    u.st1 = { value: st('_SecondTex') };
+    u.secondTint = { value: col('_SecondTint', [0.5, 0.5, 0.5, 0.5]) };
+    u.blendI = { value: f('_BlendIntensity', 2) };
+    u.darkC = { value: col('_DarkColor', [0.3, 0.3, 0.3, 1]) };
+    u.avgLum = { value: col('_AvgLum', [0.5, 0.5, 0.5, 1]) };
+    u.desat = { value: f('_Desaturate', 0) };
+    u.contrast = { value: f('_Contrast', 0) };
+    u.inten = { value: f('_Intensity', 1) };
+    return {
+      family: 'opaque', uniforms: u,
+      frag: `uniform sampler2D map; uniform sampler2D map2; uniform vec4 tint; uniform vec4 secondTint; uniform float blendI; uniform vec4 darkC; uniform vec4 avgLum; uniform float desat; uniform float contrast; uniform float inten;
+        void main(){ vec4 s2 = texture2D(map2, vUv1) * secondTint * blendI; vec4 b = texture2D(map, vUv); vec4 c = mix(b, b * s2, s2.a);
+          float lum = dot(vec3(0.3, 0.59, 0.11), c.rgb); vec4 d = mix(c, lum * (tint - darkC) + darkC, desat); d = mix(d, avgLum, contrast);
+          vec4 L = vec4(cardL(), 1.0) * tint; d = min(d, (d + 0.15) * L); gl_FragColor = vec4(fx(d.rgb * inten), uFade); }`,
+    };
+  }
+  if (sh === 'Hero/Unlit/Unlit_TransparentColor') {
+    return {
+      family: 'alpha', uniforms: u,
+      frag: `uniform sampler2D map; uniform vec4 tint;
+        void main(){ vec4 c = texture2D(map, vUv) * tint; gl_FragColor = vec4(c.rgb, c.a * uFade); }`,
+    };
+  }
+  if (sh.startsWith('Hero/AddMultiply/')) {
+    // AddMultiplyFXScrolling (DXBC; the alpha constant is an assumption); FXRotation and FXScrollingManual: допущение.
+    u.map2 = { value: T('_FxTex') };
+    u.st1 = { value: st('_FxTex') };
+    u.inten = { value: Math.max(f('_Intensity', 1), f('_FxIntensity', 0)) };
+    u.scroll = { value: new THREE.Vector2(f('_ScrollX', f('_FxScrollX', 0)), f('_ScrollY', f('_FxScrollY', 0))) };
+    return {
+      family: 'premultiplied', uniforms: u,
+      frag: `uniform sampler2D map; uniform sampler2D map2; uniform vec4 tint; uniform float inten; uniform vec2 scroll;
+        void main(){ vec4 b = texture2D(map, vUv); vec4 fxc = texture2D(map2, vUv1 + time * scroll * 0.1);
+          vec4 r = vec4(b.rgb * tint.rgb, b.a * max(tint.a - b.a, 0.0)) * fxc; gl_FragColor = clamp(r * inten, 0.0, 1.0) * uFade; }`,
+    };
+  }
+  if (sh.startsWith('Hero/Additive/')) {
+    // Additive (assumed tex * _TintColor * 2) and the fresnel-scroll variants of wind and reborn (допущение).
+    const fresnel = sh.includes('Fresnel');
+    u.tint2 = { value: fresnel ? col('_Color') : col('_TintColor', [0.5, 0.5, 0.5, 0.5]) };
+    u.inten = { value: fresnel ? f('_Intensity', 1) * 0.5 : 2 };
+    u.scroll = { value: new THREE.Vector2(f('_UScroll', 0), f('_VScroll', 0)) };
+    return {
+      family: 'additive', uniforms: u,
+      frag: `uniform sampler2D map; uniform vec4 tint2; uniform float inten; uniform vec2 scroll;
+        void main(){ vec4 t = texture2D(map, vUv + time * scroll);
+          gl_FragColor = vec4(t.rgb * tint2.rgb * inten * tint2.a * t.a * uFade, 1.0); }`,
+    };
+  }
+  if (sh === 'Hero/Unlit/Unlit_Transparent2uvScrollMaskScroll') {
+    // Stealth dome (допущение): main texture under a scrolling mask.
+    u.map2 = { value: T('_MaskTex') };
+    u.scroll = { value: new THREE.Vector2(f('_ScrollMaskX', 0), f('_ScrollMaskY', 0)) };
+    return {
+      family: 'alpha', uniforms: u,
+      frag: `uniform sampler2D map; uniform sampler2D map2; uniform vec4 tint; uniform vec2 scroll;
+        void main(){ vec4 t = texture2D(map, vUv) * tint; float m = texture2D(map2, vUv + time * scroll * 0.05).r;
+          gl_FragColor = vec4(t.rgb * cardL(), t.a * (0.6 + 0.4 * m) * uFade); }`,
+    };
+  }
+  if (sh === 'Effects/FX_Transparent_ColorAsAlpha' || sh === 'Hero/Particle/Particles_Transparent_ColorAsAlpha') {
+    u.inten = { value: f('_Intensity', 1) };
+    u.alphaI = { value: f('_AlphaIntensity', 1) };
+    return {
+      family: 'premultiplied', uniforms: u,
+      frag: `uniform sampler2D map; uniform vec4 tint; uniform float inten; uniform float alphaI;
+        void main(){ vec4 t = texture2D(map, vUv);
+          gl_FragColor = vec4(t.rgb * tint.rgb, dot(vec3(0.3, 0.59, 0.11), t.rgb) * alphaI) * inten * uFade; }`,
+    };
+  }
+  // Hero/Diffuse/Diffuse, DiffuseColor, Custom/Card/Diffuse, DiffuseBlend2 (drawn as Diffuse: допущение) and the rest.
+  const useTint = sh.includes('DiffuseColor');
+  return {
+    family: 'opaque', uniforms: u,
+    frag: `uniform sampler2D map; uniform vec4 tint;
+      void main(){ vec4 t = texture2D(map, vUv)${useTint ? ' * tint' : ''}; gl_FragColor = vec4(fx(t.rgb * lit(vN)), uFade); }`,
+  };
+}
+
+export interface SceneMaterial extends THREE.ShaderMaterial {
+  userData: { def: MatDef; family: Family; queue: number };
+}
+
+/** A three.js material for a Unity material, with the actor's effect uniforms when given. */
+export function makeMaterial(def: MatDef, get: TexGetter, fxu: ActorFx = actorFx()): SceneMaterial {
+  const b = family(def, get);
+  const uniforms: Record<string, THREE.IUniform> = {
+    ...b.uniforms,
+    time: shared.time, lightDir: shared.lightDir, lightCol: shared.lightCol, ambient: shared.ambient,
+    uFade: fxu.fade, uFlash: fxu.flash, uDeath: fxu.death, uFrost: fxu.frost,
+  };
+  const blend: Partial<THREE.ShaderMaterialParameters> = {};
+  let transparent = false;
+  let depthWrite = true;
+  switch (b.family) {
+    case 'multiply':
+      Object.assign(blend, { blending: THREE.CustomBlending, blendSrc: THREE.DstColorFactor, blendDst: THREE.ZeroFactor });
+      transparent = true; depthWrite = false; break;
+    case 'alpha':
+      Object.assign(blend, { blending: THREE.CustomBlending, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneMinusSrcAlphaFactor });
+      transparent = true; depthWrite = false; break;
+    case 'premultiplied':
+      Object.assign(blend, { blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor });
+      transparent = true; depthWrite = false; break;
+    case 'additive':
+      Object.assign(blend, { blending: THREE.AdditiveBlending });
+      transparent = true; depthWrite = false; break;
+    case 'opaque':
+      break;
+  }
+  const mat = new THREE.ShaderMaterial({
+    uniforms, vertexShader: VERT, fragmentShader: COMMON + b.frag, transparent, depthWrite,
+    side: THREE.DoubleSide, ...blend,
+  }) as SceneMaterial;
+  mat.userData = { def, family: b.family, queue: def.queue > 0 ? def.queue : transparent ? 3000 : 2000 };
+  return mat;
+}
+
+/** Material slot that takes a per-card texture (the portrait). */
+export function setMainTexture(mat: THREE.ShaderMaterial, tex: THREE.Texture | null): void {
+  const u = mat.uniforms.map;
+  if (u) u.value = tex;
+}

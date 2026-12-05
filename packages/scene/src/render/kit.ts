@@ -1,0 +1,340 @@
+// The client objects the scene is built from, in Unity space (left-handed; the view mirrors Z once at its root):
+// - the tavern and combat boards and the actor templates from the R3D scene export (`scene.json` + `mesh/*.bin` +
+//   `tex/*.png`, the format of TASK-2026-12-05-web-replay-player `research-3d/scripts/scene_export.py`, which P2b
+//   moves into the pack; read here until the pack has its `scene` section);
+// - keyword effects (poison, venom, windfury, stealth, reborn, deathrattle), the golden taunt and the damage splat
+//   from the pack's `models` (glTF binaries converted back to Unity space, docs/assets.md "Model conventions").
+import * as THREE from 'three';
+import type { MatDef, TexRef } from './materials.ts';
+
+/** One mesh of a template: geometry, matrix relative to the actor root, Unity materials per submesh. */
+export interface Part {
+  name: string;
+  geometry: THREE.BufferGeometry;
+  matrix: THREE.Matrix4;
+  mats: MatDef[];
+  /** Index of the material whose `_MainTex` is the card's portrait. */
+  portrait: number | null;
+  order: number;
+}
+
+export interface Template {
+  parts: Part[];
+  /** Stat text anchors (`AttackUberText`, `HealthUberText`, `CostUberText`) relative to the root. */
+  anchors: Record<string, THREE.Matrix4 | undefined>;
+}
+
+export type TemplateName =
+  | 'minion' | 'minionGolden' | 'taunt' | 'tauntGolden' | 'shield' | 'hero' | 'bob' | 'heroPower'
+  | 'button:upgrade' | 'button:refresh' | 'button:freeze'
+  | 'poison' | 'venom' | 'windfury' | 'stealth' | 'reborn' | 'deathrattle' | 'splat';
+
+export interface Kit {
+  boards: { tavern: Part[]; combat: Part[] };
+  templates: Partial<Record<TemplateName, Template>>;
+  /** Textures that failed to load (each is drawn black). */
+  missing: string[];
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// R3D scene export
+
+interface R3DTex { id: string; wrap: [number, number] }
+interface R3DMat {
+  id: string; name: string; shader: string; queue: number;
+  tex: Record<string, { tex: string; scale: [number, number]; offset: [number, number] } | undefined>;
+  floats: Record<string, number>; colors: Record<string, number[]>;
+}
+interface R3DMesh {
+  id: string; vcount: number; sub: [number, number][];
+  pos: [number, number]; nrm?: [number, number]; uv0?: [number, number]; uv1?: [number, number]; col?: [number, number];
+}
+interface R3DNode { path: string; prefab: string; mesh: string; mats: string[]; m: number[]; order?: number }
+interface R3DLabel { prefab: string; path: string; m: number[] }
+interface R3DScene { nodes: R3DNode[]; meshes: R3DMesh[]; materials: R3DMat[]; textures: R3DTex[]; labels?: R3DLabel[] }
+interface R3DPrefab {
+  name: string; matrix?: number[]; parent?: [string, string];
+  tex_override?: Record<string, Record<string, Record<string, unknown>>>;
+}
+interface R3DSpec { prefabs: R3DPrefab[] }
+
+/** Where the R3D export of the tavern and combat tables lies (dirs end with `/`). */
+export interface R3DSource {
+  tavern: string;
+  tavernSpec: string;
+  combat: string;
+  combatSpec: string;
+}
+
+/** Actor templates cut out of the staged tables: the instance whose root is the template's root, and its members. */
+const GROUPS: Record<string, { scene: 'tavern' | 'combat'; root: string; members: string[] }> = {
+  minion: { scene: 'tavern', root: 'ally_0', members: ['ally_0'] },
+  minionGolden: { scene: 'tavern', root: 'ally_1_golden', members: ['ally_1_golden'] },
+  taunt: { scene: 'tavern', root: 'shop_0', members: ['taunt_on_shop_0'] },
+  shield: { scene: 'tavern', root: 'shop_2', members: ['divine_on_shop_2'] },
+  hero: { scene: 'tavern', root: 'hero', members: ['hero', 'hero_frame'] },
+  bob: { scene: 'tavern', root: 'bob', members: ['bob', 'bob_frame'] },
+  heroPower: { scene: 'tavern', root: 'hero_power', members: ['hero_power'] },
+  'button:upgrade': { scene: 'tavern', root: 'btn_upgrade', members: ['btn_upgrade'] },
+  'button:refresh': { scene: 'tavern', root: 'btn_refresh', members: ['btn_refresh'] },
+  'button:freeze': { scene: 'tavern', root: 'btn_freeze', members: ['btn_freeze'] },
+};
+const BOARDS = { tavern: ['Default_1T_Board'], combat: ['Default_C_Board', 'Bacon_Wrapper_TableTop'] };
+/** The price gem: the file has no prices (AC15), so the gem is not drawn. */
+const HIDDEN = new Set(['Gem_Mana']);
+
+async function json<T>(url: string): Promise<T> {
+  const r = await fetch(url);
+  if (!r.ok) throw new Error(`${url}: HTTP ${r.status}`);
+  return (await r.json()) as T;
+}
+
+function r3dGeometry(g: R3DMesh, buf: ArrayBuffer): THREE.BufferGeometry {
+  const f32 = (o: [number, number]): Float32Array => new Float32Array(buf, o[0], g.vcount * o[1]);
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(f32(g.pos), 3));
+  const up = new Float32Array(g.vcount * 3);
+  for (let i = 1; i < up.length; i += 3) up[i] = 1;
+  geo.setAttribute('normal', new THREE.BufferAttribute(g.nrm ? f32(g.nrm) : up, 3));
+  const uv = g.uv0 ? new THREE.BufferAttribute(f32(g.uv0), 2) : new THREE.BufferAttribute(new Float32Array(g.vcount * 2), 2);
+  geo.setAttribute('uv', uv);
+  geo.setAttribute('uv1x', g.uv1 ? new THREE.BufferAttribute(f32(g.uv1), 2) : uv);
+  geo.setAttribute('color4', new THREE.BufferAttribute(g.col ? f32(g.col) : new Float32Array(g.vcount * 4).fill(1), 4));
+  const total = g.sub.reduce((n, [, c]) => n + c, 0);
+  const idx = new Uint32Array(total);
+  let at = 0;
+  g.sub.forEach(([off, n], i) => {
+    idx.set(new Uint32Array(buf, off, n), at);
+    geo.addGroup(at, n, i);
+    at += n;
+  });
+  geo.setIndex(new THREE.BufferAttribute(idx, 1));
+  return geo;
+}
+
+function r3dMat(m: R3DMat, dir: string, wraps: Map<string, [number, number]>): MatDef {
+  const tex: Record<string, TexRef | undefined> = {};
+  for (const [slot, t] of Object.entries(m.tex)) {
+    if (!t) continue;
+    const w = wraps.get(t.tex) ?? [0, 0];
+    tex[slot] = { url: `${dir}tex/${t.tex}.png`, scale: t.scale, offset: t.offset, clamp: [w[0] === 1, w[1] === 1] };
+  }
+  return { name: m.name, shader: m.shader, queue: m.queue, tex, floats: m.floats, colors: m.colors };
+}
+
+function base(path: string): string {
+  return path.slice(path.lastIndexOf('/') + 1);
+}
+
+async function loadR3D(dir: string, specUrl: string): Promise<{ scene: R3DScene; spec: R3DSpec; geos: Map<string, THREE.BufferGeometry>; mats: Map<string, MatDef> }> {
+  const [scene, spec] = await Promise.all([json<R3DScene>(`${dir}scene.json`), json<R3DSpec>(specUrl)]);
+  const wraps = new Map(scene.textures.map((t) => [t.id, t.wrap] as const));
+  const mats = new Map(scene.materials.map((m) => [m.id, r3dMat(m, dir, wraps)] as const));
+  const geos = new Map<string, THREE.BufferGeometry>();
+  await Promise.all(scene.meshes.map(async (g) => {
+    const r = await fetch(`${dir}mesh/${g.id}.bin`);
+    if (!r.ok) throw new Error(`${dir}mesh/${g.id}.bin: HTTP ${r.status}`);
+    geos.set(g.id, r3dGeometry(g, await r.arrayBuffer()));
+  }));
+  return { scene, spec, geos, mats };
+}
+
+function partsOf(
+  loaded: Awaited<ReturnType<typeof loadR3D>>, members: readonly string[], root: THREE.Matrix4 | null,
+  portraits: Map<string, Map<string, number>>,
+): Part[] {
+  const inv = root ? root.clone().invert() : null;
+  const out: Part[] = [];
+  loaded.scene.nodes.forEach((n, i) => {
+    if (!members.includes(n.prefab) || HIDDEN.has(base(n.path))) return;
+    const geometry = loaded.geos.get(n.mesh);
+    if (!geometry) return;
+    const world = new THREE.Matrix4().fromArray(n.m);
+    const matrix = inv ? inv.clone().multiply(world) : world;
+    const mats = n.mats.map((id) => loaded.mats.get(id)).filter((m): m is MatDef => m !== undefined);
+    out.push({ name: n.path, geometry, matrix, mats, portrait: portraits.get(n.prefab)?.get(base(n.path)) ?? null, order: n.order ?? i });
+  });
+  return out;
+}
+
+async function loadR3DKit(src: R3DSource): Promise<Pick<Kit, 'boards' | 'templates'>> {
+  const [tavern, combat] = await Promise.all([loadR3D(src.tavern, src.tavernSpec), loadR3D(src.combat, src.combatSpec)]);
+  const roots = new Map<string, THREE.Matrix4>();
+  const portraits = new Map<string, Map<string, number>>();
+  for (const p of [...tavern.spec.prefabs, ...combat.spec.prefabs]) {
+    if (p.matrix) roots.set(p.name, new THREE.Matrix4().fromArray(p.matrix));
+    for (const [node, byIndex] of Object.entries(p.tex_override ?? {})) {
+      for (const [index, slots] of Object.entries(byIndex)) {
+        if ('_MainTex' in slots) {
+          let m = portraits.get(p.name);
+          if (!m) portraits.set(p.name, (m = new Map<string, number>()));
+          m.set(node, Number(index));
+        }
+      }
+    }
+  }
+  const templates: Partial<Record<TemplateName, Template>> = {};
+  for (const [name, g] of Object.entries(GROUPS)) {
+    const loaded = g.scene === 'tavern' ? tavern : combat;
+    const root = roots.get(g.root);
+    if (!root) continue;
+    const inv = root.clone().invert();
+    const anchors: Record<string, THREE.Matrix4> = {};
+    for (const l of loaded.scene.labels ?? []) {
+      if (g.members.includes(l.prefab)) anchors[base(l.path)] = inv.clone().multiply(new THREE.Matrix4().fromArray(l.m));
+    }
+    templates[name as TemplateName] = { parts: partsOf(loaded, g.members, root, portraits), anchors };
+  }
+  return {
+    boards: { tavern: partsOf(tavern, BOARDS.tavern, null, portraits), combat: partsOf(combat, BOARDS.combat, null, portraits) },
+    templates,
+  };
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Pack models (glTF binaries of P2)
+
+interface PackTexSlot { file?: string; scale?: [number, number]; offset?: [number, number]; empty?: boolean; missing?: string }
+interface PackMat {
+  name: string; shader: string; renderQueue: number; textures: Record<string, PackTexSlot>;
+  floats: Record<string, number>; colors: Record<string, number[]>;
+}
+interface PackNode {
+  path: string; matrix: number[]; active: boolean; enabled: boolean;
+  mesh: { file: string; submeshes: number }; materials: { file: string }[];
+}
+export interface PackModel { prefab: string; nodes: PackNode[]; anchors?: { path: string; matrix: number[] }[] }
+
+/** glTF stores the client mesh mirrored on X with `v` flipped (docs/assets.md); back to Unity's convention. */
+export function unmirrorMatrix(m: readonly number[]): THREE.Matrix4 {
+  const a = [...m];
+  for (const i of [1, 2, 3, 4, 8, 12]) a[i] = -(a[i] ?? 0);
+  return new THREE.Matrix4().fromArray(a);
+}
+
+interface GltfAccessor { bufferView: number; byteOffset?: number; componentType: number; count: number; type: string }
+interface GltfJson {
+  meshes: { primitives: { attributes: Record<string, number>; indices: number; material?: number }[] }[];
+  accessors: GltfAccessor[];
+  bufferViews: { byteOffset?: number; byteLength: number }[];
+}
+
+const COMPONENTS: Record<string, number> = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4 };
+
+/** Reads a glTF binary written by the pipeline (float attributes, uint32 indices) into Unity-space geometry. */
+export function readGlb(bytes: ArrayBuffer): THREE.BufferGeometry {
+  const view = new DataView(bytes);
+  const jsonLen = view.getUint32(12, true);
+  const gltf = JSON.parse(new TextDecoder().decode(new Uint8Array(bytes, 20, jsonLen))) as GltfJson;
+  const binStart = 20 + jsonLen + 8;
+  const read = (i: number): Float32Array | Uint32Array => {
+    const a = gltf.accessors[i] as GltfAccessor;
+    const bv = gltf.bufferViews[a.bufferView] as { byteOffset?: number };
+    const off = binStart + (bv.byteOffset ?? 0) + (a.byteOffset ?? 0);
+    const n = a.count * (COMPONENTS[a.type] ?? 1);
+    const src = a.componentType === 5125 ? new Uint32Array(bytes.slice(off, off + n * 4)) : new Float32Array(bytes.slice(off, off + n * 4));
+    return src;
+  };
+  const prims = gltf.meshes[0]?.primitives ?? [];
+  const first = prims[0];
+  if (!first) throw new Error('glb without primitives');
+  const attr = first.attributes;
+  const pos = read(attr.POSITION as number) as Float32Array;
+  const count = pos.length / 3;
+  for (let i = 0; i < pos.length; i += 3) pos[i] = -(pos[i] as number);
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  let nrm: Float32Array;
+  if (attr.NORMAL !== undefined) {
+    nrm = read(attr.NORMAL) as Float32Array;
+    for (let i = 0; i < nrm.length; i += 3) nrm[i] = -(nrm[i] as number);
+  } else {
+    nrm = new Float32Array(count * 3);
+    for (let i = 1; i < nrm.length; i += 3) nrm[i] = 1;
+  }
+  geo.setAttribute('normal', new THREE.BufferAttribute(nrm, 3));
+  const uvOf = (i: number | undefined): Float32Array => {
+    if (i === undefined) return new Float32Array(count * 2);
+    const uv = read(i) as Float32Array;
+    for (let k = 1; k < uv.length; k += 2) uv[k] = 1 - (uv[k] as number);
+    return uv;
+  };
+  const uv0 = new THREE.BufferAttribute(uvOf(attr.TEXCOORD_0), 2);
+  geo.setAttribute('uv', uv0);
+  geo.setAttribute('uv1x', attr.TEXCOORD_1 !== undefined ? new THREE.BufferAttribute(uvOf(attr.TEXCOORD_1), 2) : uv0);
+  geo.setAttribute('color4', new THREE.BufferAttribute(new Float32Array(count * 4).fill(1), 4));
+  const lists = prims.map((p) => read(p.indices) as Uint32Array);
+  const idx = new Uint32Array(lists.reduce((n, l) => n + l.length, 0));
+  let at = 0;
+  lists.forEach((l, gi) => {
+    // Back to Unity's winding.
+    for (let k = 0; k + 2 < l.length; k += 3) {
+      idx[at + k] = l[k] as number;
+      idx[at + k + 1] = l[k + 2] as number;
+      idx[at + k + 2] = l[k + 1] as number;
+    }
+    geo.addGroup(at, l.length, gi);
+    at += l.length;
+  });
+  geo.setIndex(new THREE.BufferAttribute(idx, 1));
+  return geo;
+}
+
+function packMat(m: PackMat, baseUrl: string): MatDef {
+  const tex: Record<string, TexRef | undefined> = {};
+  for (const [slot, t] of Object.entries(m.textures)) {
+    if (!t.file) continue;
+    tex[slot] = { url: new URL(t.file, baseUrl).href, scale: t.scale ?? [1, 1], offset: t.offset ?? [0, 0], clamp: [false, false] };
+  }
+  return { name: m.name, shader: m.shader, queue: m.renderQueue, tex, floats: m.floats, colors: m.colors };
+}
+
+/** Keyword spells: which model key, which nodes (by name), and a scale where the prefab rests in its zero pose. */
+const PACK_PARTS: { name: TemplateName; key: string; nodes: string[]; scale?: number }[] = [
+  { name: 'poison', key: 'minion.poison', nodes: ['PoisonousModel'] },
+  { name: 'venom', key: 'minion.venom', nodes: ['VenomousModel'] },
+  { name: 'windfury', key: 'minion.windfury', nodes: ['WindCurl3', 'WindCurl3b'] },
+  { name: 'stealth', key: 'minion.stealth', nodes: ['Stealth', 'Stealth_InnerShadow'] },
+  { name: 'reborn', key: 'minion.reborn', nodes: ['mesh_EdgeGlow', 'mesh_EdgeGlow_Underlay'] },
+  { name: 'deathrattle', key: 'minion.deathrattle', nodes: ['DeathRattleSkull'] },
+  // The taunt FSM grows the shield from 0.1 to 0.9776 (research-3d.md section 4).
+  { name: 'tauntGolden', key: 'minion.taunt.golden', nodes: ['Taunt_Shield_mesh'], scale: 0.9776 },
+  { name: 'splat', key: 'fx.damage', nodes: ['BloodSplat_mesh'] },
+];
+
+async function loadPackKit(models: Readonly<Record<string, PackModel | undefined>>, baseUrl: string): Promise<Partial<Record<TemplateName, Template>>> {
+  const matCache = new Map<string, Promise<MatDef>>();
+  const mat = (file: string): Promise<MatDef> => {
+    let p = matCache.get(file);
+    if (!p) matCache.set(file, (p = json<PackMat>(new URL(file, baseUrl).href).then((m) => packMat(m, baseUrl))));
+    return p;
+  };
+  const out: Partial<Record<TemplateName, Template>> = {};
+  await Promise.all(PACK_PARTS.map(async (spec) => {
+    const model = models[spec.key];
+    if (!model) return;
+    const nodes = model.nodes.filter((n) => spec.nodes.includes(base(n.path)));
+    const parts = await Promise.all(nodes.map(async (n, i): Promise<Part> => {
+      const r = await fetch(new URL(n.mesh.file, baseUrl).href);
+      if (!r.ok) throw new Error(`${n.mesh.file}: HTTP ${r.status}`);
+      const geometry = readGlb(await r.arrayBuffer());
+      const matrix = unmirrorMatrix(n.matrix);
+      if (spec.scale !== undefined) {
+        const p = new THREE.Vector3(), q = new THREE.Quaternion(), s = new THREE.Vector3();
+        matrix.decompose(p, q, s);
+        matrix.compose(p, q, new THREE.Vector3(Math.sign(s.x) * spec.scale, Math.sign(s.y) * spec.scale, Math.sign(s.z) * spec.scale));
+      }
+      const mats = await Promise.all(n.materials.map((m) => mat(m.file)));
+      return { name: n.path, geometry, matrix, mats, portrait: null, order: i };
+    }));
+    out[spec.name] = { parts, anchors: {} };
+  }));
+  return out;
+}
+
+/** Loads every object the scene draws. Fails (pack-error) when the boards or the minion cannot be built. */
+export async function loadKit(src: R3DSource, models: Readonly<Record<string, PackModel | undefined>>, packBase: string): Promise<Kit> {
+  const [r3d, pack] = await Promise.all([loadR3DKit(src), loadPackKit(models, packBase).catch(() => ({}))]);
+  if (!r3d.templates.minion || r3d.boards.tavern.length === 0) throw new Error('scene: no minion template or tavern board');
+  return { boards: r3d.boards, templates: { ...pack, ...r3d.templates }, missing: [] };
+}

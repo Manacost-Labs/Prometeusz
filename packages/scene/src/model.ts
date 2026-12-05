@@ -1,0 +1,101 @@
+import type { Phase, Side } from '@hearthpulse/hpr';
+
+/** What an object on the table is drawn as. */
+export type ObjKind =
+  | 'minion' // Card_Play_Ally
+  | 'spell' // a tavern spell in Bob's row (card render)
+  | 'hero' // Card_Play_Bacon_Hero
+  | 'bob' // Card_Play_Guide
+  | 'heroPower' // Card_Play_HeroPower
+  | 'button' // Card_Play_GameModeButton
+  | 'hand' // a card in our hand (card render)
+  | 'choice' // an offered card (card render)
+  | 'trinket' // a trinket or quest reward (portrait)
+  | 'leader'; // a leaderboard tile
+
+/** Stat colour: white, buffed above the card (green), damaged health (red). */
+export type Tone = 'plain' | 'buffed' | 'damaged';
+
+/**
+ * One object of the scene at one moment. Positions are the actor root in Unity world units; the effect fields
+ * (`lift` to `splatValue`) are 0 in every snapshot and only move during a step's animation.
+ */
+export interface Obj {
+  key: string;
+  kind: ObjKind;
+  /** Replay id of the card, 0 for objects that are not cards of the file (Bob, buttons, choice, leaderboard). */
+  id: number;
+  side: Side | null;
+  cardId: string;
+  x: number;
+  y: number;
+  z: number;
+  scale: number;
+  /** Rotation around the vertical axis, degrees. */
+  rot: number;
+  alpha: number;
+  attack: number;
+  health: number;
+  armor: number;
+  attackTone: Tone;
+  healthTone: Tone;
+  /** Tavern tier shown on the object (leaderboard tile, Bob's tier badge). */
+  tier: number;
+  golden: boolean;
+  taunt: boolean;
+  /** Divine shield: 1 whole, 0 none; between, the shield is popping. */
+  shield: number;
+  reborn: boolean;
+  poisonous: boolean;
+  venomous: boolean;
+  windfury: boolean;
+  stealth: boolean;
+  frozen: boolean;
+  deathrattle: boolean;
+  /** A Duos partner's card in our row (format 5). */
+  partner: boolean;
+  /** Hero power used this turn; freeze button held; leaderboard: dead; choice: picked. */
+  used: boolean;
+  /** Raised above the table (Unity y). */
+  lift: number;
+  /** Scale bump: 0 rest, 1 = the clip's full grow. */
+  pop: number;
+  /** Glow of a source, an impact or a buff, 0..1. */
+  flash: number;
+  /** Death: 0 alive, 1 dissolved. */
+  dissolve: number;
+  /** Shake amplitude 0..1. */
+  shake: number;
+  /** Damage splat opacity and its number. */
+  splat: number;
+  splatValue: number;
+}
+
+export interface SceneState {
+  phase: Phase;
+  board: 'tavern' | 'combat';
+  gold: number;
+  maxGold: number;
+  tier: number;
+  /** Our final place on the End step, else 0. */
+  place: number;
+  objects: Record<string, Obj>;
+}
+
+/** The fields of `Obj` a track may change. */
+export type NumProp =
+  | 'x' | 'y' | 'z' | 'scale' | 'rot' | 'alpha' | 'lift' | 'pop' | 'flash' | 'dissolve' | 'shake' | 'shield'
+  | 'splat';
+export type StepProp =
+  | 'kind' | 'attack' | 'health' | 'armor' | 'attackTone' | 'healthTone' | 'golden' | 'taunt' | 'reborn'
+  | 'poisonous' | 'venomous' | 'windfury' | 'stealth' | 'frozen' | 'deathrattle' | 'used' | 'splatValue' | 'tier'
+  | 'cardId';
+export type GlobalProp = 'board' | 'gold' | 'maxGold' | 'tier' | 'place' | 'phase';
+
+export const NUM_PROPS: readonly NumProp[] = [
+  'x', 'y', 'z', 'scale', 'rot', 'alpha', 'lift', 'pop', 'flash', 'dissolve', 'shake', 'shield', 'splat',
+];
+export const STEP_PROPS: readonly StepProp[] = [
+  'kind', 'attack', 'health', 'armor', 'attackTone', 'healthTone', 'golden', 'taunt', 'reborn', 'poisonous',
+  'venomous', 'windfury', 'stealth', 'frozen', 'deathrattle', 'used', 'splatValue', 'tier', 'cardId',
+];
