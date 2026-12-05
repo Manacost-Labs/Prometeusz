@@ -21,19 +21,21 @@ if (result.ok) play(result.replay.steps); else show(result.error);
 ```
 
 - `decodeHpr(bytes)`: gzip when the bytes start with `1f 8b` (how Hearthpulse stores `.hpr`; `DecompressionStream`),
-  else UTF-8. A gzip stream that does not inflate gives `''`, which `parseHpr` reports as `NOT_A_REPLAY`. It reads
-  chunk by chunk and stops once the text is past 8 MiB, so a gzip bomb costs no more (`parseHpr`: `TOO_LARGE`).
+  else UTF-8. A gzip stream that does not inflate gives `''`, which `parseHpr` reports as `NOT_A_REPLAY`. It feeds
+  the inflater 4 KiB at a time (Chromium inflates a whole input chunk before the first read) and stops once the text
+  is past 8 MiB, so a gzip bomb costs no more (`parseHpr`: `TOO_LARGE`). The bytes themselves are the caller's: check
+  the size of a file or a response before reading it (the site takes at most 512 KiB of gzip).
 - `parseHpr(text)`: `{ ok: true, replay }` or `{ ok: false, error }`. Types: `src/types.ts` (contract
   "`@hearthpulse/hpr`" of `TASK-2026-12-05-web-replay-player`).
 
 | Input | Result |
 |---|---|
-| a text over 8 MiB, or over 100 003 lines (trailing empty lines left out) | `TOO_LARGE` |
+| a text over 8 MiB, or over 100 003 lines (trailing empty lines left out), or a ceiling of "Limits" met before the first step | `TOO_LARGE` |
 | `HPR4` or `HPR5` Battlegrounds file with steps | `ok`; `replay.version` 4 or 5; `truncated` from the header or a ceiling ("Limits") |
 | `HPR2`/`HPR3` Battlegrounds file, or one whose events give no step | `NO_STEPS` |
 | a file of another kind (`"kind":"constructed"`, or none: Hearthpulse reads that as Constructed) | `NOT_BATTLEGROUNDS` |
 | `HPR1`, `HPR6` and any other `HPR<n>` | `UNSUPPORTED_FORMAT` (`HPR6` is read from P6 on) |
-| anything else: no `HPR` line, a header that is not a JSON object, an empty text | `NOT_A_REPLAY` |
+| anything else: no `HPR` line, a header that is not a JSON object or is over 64 KiB, an empty text | `NOT_A_REPLAY` |
 
 The checks go in that order: size, format line, header, kind, steps; the text is split into lines only after them.
 `replay.header` holds the fields of its type only (`kind`, `events`, `truncated`, `summary`); the summary keeps all of
@@ -73,10 +75,10 @@ order. So the clean-up after `f` (hero damage, the opponent's cards leaving) ope
 Step lines and `c` are no changes. A line about a card that is not shown (`X`, `Y`, `Z`, `V n`) changes nothing and
 is no change.
 
-One change is no line of the file: after `f` no step is open, so the hero killed by the attack after the fight
-(`V n DAMAGE`, `Y n`) is dropped at the next step line without a frame showing it. Its `die` is then followed by a
-`leave` of the same card, where that step line stands (before the lines after it: the next tavern's offer, or the
-game's end for our own hero). Every real game of the owner has one.
+One change is no line of the file: after `f` no step is open, so a card that dies there (in real games the hero
+killed by the attack after the fight: `V n DAMAGE`, `Y n`) is dropped at the next step line without a frame showing
+it. Its `die` is then followed by a `leave` of the same card, where that step line stands (before the lines after it:
+the next tavern's offer, or the game's end for our own hero). Every real game of the owner has one.
 
 So: applying the changes of each step to the state after the frame before it, then dropping the `dying` cards after
 each frame, gives every frame's cards (every field), gold, tier and leaderboard. `changes.test.ts` checks that on
@@ -102,9 +104,10 @@ Two differences from the C# folder, on lines outside the grammar only (no file H
 
 As the site's (`server/modules/replayShares/sanitize.ts`): at most 8 MiB of text (`TOO_LARGE`), 100 000 event lines
 plus the format line, the header and the G line (`TOO_LARGE`), and 512 characters an event line (a longer one is
-skipped as damaged). Within those a file the site's grammar allows could still show thousands of cards at once, and
+skipped as damaged); a header line over 64 KiB is no replay, as Hearthpulse's `ReplayStore` reads it. Within those a file the site's grammar allows could still show thousands of cards at once, and
 every frame copies them; so the fold stops, and the replay is `truncated`, at more than 128 cards shown at once, 16
-leaderboard rows or 500 000 cards and rows over all frames together (`limits` in `fold.ts`). A choice of more than 16
+leaderboard rows or 500 000 cards and rows over all frames together (`limits` in `fold.ts`); met before the first
+frame, that is `TOO_LARGE`. A choice of more than 16
 options is a damaged line, and a choice keeps at most 16 picks. The owner's real games show at most 33 cards at once,
 8 rows and under 20 000 cards and rows over a game.
 

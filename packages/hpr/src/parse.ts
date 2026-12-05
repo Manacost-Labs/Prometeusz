@@ -8,6 +8,9 @@ export const maxLines = 100_000;
 /** A longer event line is skipped as damaged, as the site's `REPLAY_MAX_LINE_LENGTH`. */
 export const maxLineLength = 512;
 
+/** A longer header line is not a replay, as Hearthpulse's `ReplayStore.MaxHeaderChars` (real ones are under 2 KB). */
+export const maxHeaderLength = 64 * 1024;
+
 /**
  * Reads a Battlegrounds replay of format 4 or 5 into its steps. Older formats, other modes and files without steps
  * give an error instead (`ReplayFile.Read` and `BattlegroundsMatchReplay.From` in Hearthpulse).
@@ -20,6 +23,7 @@ export function parseHpr(text: string): ParseResult {
   if (version === undefined) return fail(/^HPR[0-9]+$/.test(magic) ? 'UNSUPPORTED_FORMAT' : 'NOT_A_REPLAY');
   if (magicEnd === text.length) return fail('NOT_A_REPLAY');
   const headerEnd = lineEnd(text, magicEnd + 1);
+  if (headerEnd - (magicEnd + 1) > maxHeaderLength) return fail('NOT_A_REPLAY');
   const header = readHeader(text.slice(magicEnd + 1, headerEnd));
   if (header === undefined) return fail('NOT_A_REPLAY');
   if (header.kind !== 'battlegrounds') return fail('NOT_BATTLEGROUNDS');
@@ -38,7 +42,8 @@ export function parseHpr(text: string): ParseResult {
   }
 
   const { steps, cut } = fold(events);
-  if (steps.length === 0) return fail('NO_STEPS');
+  // A ceiling met before the first frame: the file is too large, not empty.
+  if (steps.length === 0) return fail(cut ? 'TOO_LARGE' : 'NO_STEPS');
   const replay: BgReplay = {
     version: version === 5 ? 5 : 4, header, truncated: header.truncated === true || cut, steps,
   };
