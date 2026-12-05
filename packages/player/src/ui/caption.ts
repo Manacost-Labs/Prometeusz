@@ -1,0 +1,118 @@
+import type { BgCard, BgFrame, Side } from '@hearthpulse/hpr';
+import type { Texts } from '../i18n/index.ts';
+
+// What a step says, built as the app's match page builds it (MatchPage.Battlegrounds: BgTitle, BgAction, BgDetail),
+// with the app's strings.
+
+export type NameOf = (cardId: string) => string;
+
+/** Names in the interface language from the pack, then the site's (Russian) names, then "Unknown card". */
+export function nameResolver(t: Texts, packNames: Record<string, string>, siteNames: Record<string, string>): NameOf {
+  return cardId => packNames[cardId] ?? siteNames[cardId] ?? t.t('Player.Card.Unknown');
+}
+
+export interface Caption {
+  /** "Таверна · Вы купили: Мурлок-налётчик" — the line under the board. */
+  line: string;
+  /** "Ход 7 · таверна · Вы купили: …" — the narrow line, which carries the turn instead of the position. */
+  narrowLine: string;
+  /** "Шаг 34 / 368 · ход 7". */
+  position: string;
+  /** "34 / 368". */
+  positionShort: string;
+  /** "Шаг 34 из 368, ход 7. Таверна · …" — the screen reader's sentence and the timeline's value text. */
+  spoken: string;
+}
+
+export function captionOf(frame: BgFrame, count: number, t: Texts, name: NameOf): Caption {
+  const action = actionOf(frame, t, name);
+  const detail = detailOf(frame, t, name);
+  const join = (...parts: string[]): string => parts.filter(p => p.length > 0).join(' · ');
+  const line = join(t.t(phaseKey(frame)), action, detail);
+  const n = frame.index + 1;
+  const withTurn = frame.turn > 0;
+  return {
+    line,
+    narrowLine: join(titleOf(frame, t), action, detail),
+    position: withTurn ? t.t('Player.Position', n, count, frame.turn) : t.t('Player.PositionNoTurn', n, count),
+    positionShort: t.t('Player.PositionShort', n, count),
+    spoken: withTurn ? t.t('Player.PositionSpoken', n, count, frame.turn, line) : t.t('Player.PositionSpokenNoTurn', n, count, line),
+  };
+}
+
+function phaseKey(frame: BgFrame): 'Player.Phase.Start' | 'Player.Phase.Shop' | 'Player.Phase.Combat' | 'Player.Phase.End' {
+  return `Player.Phase.${frame.phase}`;
+}
+
+function titleOf(frame: BgFrame, t: Texts): string {
+  switch (frame.phase) {
+    case 'Shop': return t.t('Match.Bg.Title.Shop', frame.turn);
+    case 'Combat': return t.t('Match.Bg.Title.Combat', frame.turn);
+    case 'End': return t.t('Match.Bg.Title.End');
+    case 'Start': return t.t('Match.Bg.Title.Start');
+  }
+}
+
+/** One line for a step: "You bought Alleycat", "Combat against Reno". */
+export function actionOf(f: BgFrame, t: Texts, name: NameOf): string {
+  const actor = f.actor ? name(f.actor.cardId) : '';
+  const aimed = f.target ? t.t('Match.Action.Target', actor, name(f.target.cardId)) : actor;
+  switch (f.kind) {
+    case 'Choice':
+      return f.choice && f.choice.picked.length > 0
+        ? t.t('Match.Action.Picked', f.choice.picked.map(name).join(', '))
+        : t.t('Match.Action.Offered');
+    case 'TurnStart': return t.t('Match.Bg.Action.TavernOpens');
+    case 'Buy': return t.t('Match.Bg.Action.Buy', actor);
+    case 'Sell': return t.t('Match.Bg.Action.Sell', actor);
+    case 'Play': return t.t('Match.Action.YouPlayed', aimed);
+    case 'HeroPower':
+    case 'Use': return t.t('Match.Action.YouUsed', aimed);
+    case 'Refresh': return t.t('Match.Bg.Action.Refresh');
+    case 'Upgrade': return t.t('Match.Bg.Action.Upgrade', f.tier);
+    case 'Freeze':
+      return t.t(of(f, 'B').some(c => c.frozen) ? 'Match.Bg.Action.Freeze' : 'Match.Bg.Action.Unfreeze');
+    case 'Move': return t.t('Match.Bg.Action.Move', actor);
+    case 'Trigger': return t.t('Match.Bg.Action.Trigger', actor);
+    case 'CombatStart': {
+      const hero = of(f, 'O', 'PLAY', 'HERO').at(-1);
+      return t.t('Match.Bg.Action.CombatStart', hero ? name(hero.cardId) : t.t('Match.Opponent'));
+    }
+    case 'Attack':
+      return f.target ? t.t('Match.Action.Attacked', actor, name(f.target.cardId)) : t.t('Match.Action.AttackedNoTarget', actor);
+    case 'Deaths':
+      return t.t('Match.Bg.Action.Deaths', f.cards.filter(c => c.dying).map(c => name(c.cardId)).join(', '));
+    case 'CombatEnd':
+      return t.t(f.result === 'WIN' ? 'Match.Action.Won' : f.result === 'LOSS' ? 'Match.Action.Lost' : 'Match.Action.Tied');
+    case 'End': return t.t('Match.Bg.Action.End', t.place(f.place));
+    case 'Start': return '';
+  }
+}
+
+/** What else the step tells: the combat's damage, a move's slots, the options not picked. */
+function detailOf(f: BgFrame, t: Texts, name: NameOf): string {
+  if (f.kind === 'CombatEnd' && f.result === 'WIN' && f.dealt > 0) return t.t('Match.Bg.Detail.Dealt', f.dealt);
+  if (f.kind === 'CombatEnd' && f.result === 'LOSS' && f.taken > 0) return t.t('Match.Bg.Detail.Taken', f.taken);
+  if (f.kind === 'Move' && f.movedFrom > 0 && f.actor && f.actor.position !== f.movedFrom) {
+    return t.t('Match.Bg.Detail.Position', f.movedFrom, f.actor.position);
+  }
+
+  if (f.kind === 'Choice' && f.choice && f.choice.picked.length > 0) {
+    const others = [...f.choice.options];
+    for (const picked of f.choice.picked) {
+      const i = others.indexOf(picked);
+      if (i >= 0) others.splice(i, 1);
+    }
+
+    if (others.length > 0) return t.t('Match.Detail.Over', others.map(name).join(', '));
+  }
+
+  return '';
+}
+
+/** The step's cards of one side and zone (and card types), left to right. */
+export function of(f: BgFrame, side: Side, zone?: string, ...types: string[]): BgCard[] {
+  return f.cards
+    .filter(c => c.side === side && (zone === undefined || c.zone === zone) && (types.length === 0 || types.includes(c.type)))
+    .sort((a, b) => a.position - b.position || a.id - b.id);
+}

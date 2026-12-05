@@ -1,0 +1,193 @@
+// AC13: every way loading can go, and the card each one gets (design.md, «Состояния»).
+import { describe, expect, it } from 'vitest';
+import { texts } from '../src/i18n/index.ts';
+import { loadCardNames, loadPack } from '../src/load/pack.ts';
+import { loadReplay, type ErrorKind, type Fetch, type Loaded, type LoadedReplay } from '../src/load/source.ts';
+import { errorView } from '../src/ui/states.ts';
+import { fixture, truncated } from './fixtures.ts';
+
+/** A fake server: answers by exact URL, 404 for the rest; records what was asked. */
+function server(routes: Record<string, () => Response | Promise<Response>>): Fetch & { asked: string[] } {
+  const asked: string[] = [];
+  const fetchFn = (url: string): Promise<Response> => {
+    asked.push(url);
+    const route = routes[url];
+    return Promise.resolve(route ? route() : new Response('', { status: 404 }));
+  };
+  return Object.assign(fetchFn, { asked });
+}
+
+const json = (body: unknown, status = 200): Response => new Response(JSON.stringify(body), { status });
+const offline: Fetch = () => Promise.reject(new TypeError('Failed to fetch'));
+
+function errorOf(result: Loaded<unknown>): ErrorKind | 'ok' {
+  return result.ok ? 'ok' : result.error;
+}
+
+function replayOf(result: Loaded<LoadedReplay>): LoadedReplay {
+  if (!result.ok) throw new Error(result.error);
+  return result.value;
+}
+
+const bg = '{"kind":"battlegrounds","truncated":false,"events":1}';
+
+describe('the replay', () => {
+  it.each<[string, string, ErrorKind | 'ok']>([
+    ['a Battlegrounds replay', fixture('battlegrounds-steps.web.hpr'), 'ok'],
+    ['a Duos replay (format 5)', fixture('duos-partner.web.hpr'), 'ok'],
+    ['not an .hpr', 'Just some text\nthat is not a replay\n', 'not-replay'],
+    ['an empty file', '', 'not-replay'],
+    ['Constructed', 'HPR4\n{"kind":"constructed","events":1}\nT 1 0\n', 'constructed'],
+    ['HPR3 Battlegrounds (no steps)', `HPR3\n${bg}\nT 1 0\n`, 'no-steps'],
+    ['HPR1', `HPR1\n${bg}\n`, 'unsupported'],
+    ['HPR7', `HPR7\n${bg}\n`, 'unsupported'],
+    ['over 8 MiB of text', `HPR4\n${bg}\n${'x'.repeat(8 * 1024 * 1024)}`, 'too-large'],
+  ])('%s → %s', async (_, text, expected) => {
+    expect(errorOf(await loadReplay({ kind: 'text', text }, offline))).toBe(expected);
+  });
+
+  it('a cut-off recording plays, with the banner flag', async () => {
+    const loaded = replayOf(await loadReplay({ kind: 'text', text: truncated('battlegrounds-5th.web.hpr') }, offline));
+
+    expect(loaded.replay.truncated).toBe(true);
+    expect(loaded.replay.steps.length).toBeGreaterThan(0);
+  });
+
+  it('?src: the file at a URL, gzip or text', async () => {
+    const text = fixture('battlegrounds-5th.web.hpr');
+    const gzip = new Response(new Blob([text]).stream().pipeThrough(new CompressionStream('gzip')));
+    const site = server({ '/a.hpr': () => new Response(text), '/b.hpr': () => gzip });
+
+    expect(errorOf(await loadReplay({ kind: 'url', url: '/a.hpr' }, site))).toBe('ok');
+    expect(errorOf(await loadReplay({ kind: 'url', url: '/b.hpr' }, site))).toBe('ok');
+    expect(errorOf(await loadReplay({ kind: 'url', url: '/missing.hpr' }, site))).toBe('not-found');
+  });
+});
+
+describe('a replay of the site (?id=)', () => {
+  const id = 'Ab3dE6gH9k';
+  const url = `/api/v1/replays/${id}`;
+  const answer = { id, kind: 'battlegrounds', createdAt: '2026-12-05T10:00:00Z', header: {},
+    text: fixture('battlegrounds-5th.web.hpr'), cardNames: { BG21_001: 'Тест' } };
+
+  it('reads the text and keeps the site\'s card names', async () => {
+    const site = server({ [url]: () => json(answer) });
+    const loaded = replayOf(await loadReplay({ kind: 'site', id }, site));
+
+    expect(site.asked).toEqual([url]);
+    expect(loaded.siteNames).toEqual({ BG21_001: 'Тест' });
+    expect(loaded.replay.steps.length).toBe(19);
+  });
+
+  it.each<[string, () => Response, ErrorKind]>([
+    ['404: deleted or a typo', () => json({ error: 'NOT_FOUND' }, 404), 'not-found'],
+    ['500', () => json({}, 500), 'network'],
+    ['503 from the proxy', () => new Response('<html>busy</html>', { status: 503 }), 'network'],
+    ['200 that is not JSON', () => new Response('<html></html>'), 'network'],
+    ['200 without the text', () => json({ id }), 'network'],
+    ['Constructed', () => json({ ...answer, kind: 'constructed', text: 'HPR4\n{"kind":"constructed","events":1}\n' }), 'constructed'],
+  ])('%s → %s', async (_, respond, expected) => {
+    expect(errorOf(await loadReplay({ kind: 'site', id }, server({ [url]: respond })))).toBe(expected);
+  });
+
+  it('offline → network', async () => {
+    expect(errorOf(await loadReplay({ kind: 'site', id }, offline))).toBe('network');
+  });
+
+  it('no answer within the timeout → network', async () => {
+    const hanging: Fetch = (_, init) => new Promise((_, reject) => {
+      init?.signal?.addEventListener('abort', () => { reject(new DOMException('aborted', 'AbortError')); });
+    });
+
+    expect(errorOf(await loadReplay({ kind: 'site', id }, hanging, 20))).toBe('network');
+  });
+
+  it('an id that is not one is not asked for', async () => {
+    for (const bad of ['', 'short', 'Ab3dE6gH9k1', '../../etc/x', 'Ab3dE6gH9%']) {
+      const site = server({});
+      expect(errorOf(await loadReplay({ kind: 'site', id: bad }, site)), bad).toBe('not-found');
+      expect(site.asked, bad).toEqual([]);
+    }
+  });
+});
+
+describe('the asset pack', () => {
+  const manifest = { schema: 1, images: { 'minion.frame': {} }, art: { pattern: 'art/{cardId}.webp' }, cards: 'cards.json' };
+
+  it('current.json, then the build\'s manifest', async () => {
+    const site = server({
+      '/replay-assets/current.json': () => json({ build: '37.2.0.258741' }),
+      '/replay-assets/37.2.0.258741/manifest.json': () => json(manifest),
+    });
+    const pack = await loadPack('/replay-assets/', site);
+
+    expect(pack).toEqual({ ok: true, value: { baseUrl: '/replay-assets/37.2.0.258741/', manifest } });
+    expect(site.asked).toEqual(['/replay-assets/current.json', '/replay-assets/37.2.0.258741/manifest.json']);
+  });
+
+  it.each<[string, Record<string, () => Response>]>([
+    ['no current.json', {}],
+    ['current.json 500', { '/replay-assets/current.json': () => json({}, 500) }],
+    ['current.json not JSON', { '/replay-assets/current.json': () => new Response('<html>') }],
+    ['no build in it', { '/replay-assets/current.json': () => json({}) }],
+    ['a build that leaves the folder', { '/replay-assets/current.json': () => json({ build: '../secret' }) }],
+    ['no manifest', { '/replay-assets/current.json': () => json({ build: '1.0' }) }],
+    ['a manifest of another schema', {
+      '/replay-assets/current.json': () => json({ build: '1.0' }),
+      '/replay-assets/1.0/manifest.json': () => json({ ...manifest, schema: 2 }),
+    }],
+  ])('%s → assets', async (_, routes) => {
+    const site = server(routes);
+
+    expect(errorOf(await loadPack('/replay-assets/', site))).toBe('assets');
+    expect(site.asked.every(u => u.startsWith('/replay-assets/') && !u.includes('..'))).toBe(true);
+  });
+
+  it('offline → assets', async () => {
+    expect(errorOf(await loadPack('/replay-assets/', offline))).toBe('assets');
+  });
+
+  it('card names in the interface language; none when cards.json fails', async () => {
+    const pack = { baseUrl: '/p/', manifest };
+    const site = server({ '/p/cards.json': () => json({ BG21_001: { name: { ru: 'Мурлок', en: 'Murloc' } }, X: {} }) });
+
+    expect(await loadCardNames(pack, 'en', site)).toEqual({ BG21_001: 'Murloc' });
+    expect(await loadCardNames(pack, 'ru', site)).toEqual({ BG21_001: 'Мурлок' });
+    expect(await loadCardNames(pack, 'ru', offline)).toEqual({});
+  });
+});
+
+describe('the card of each stop', () => {
+  const kinds: ErrorKind[] = ['not-replay', 'unsupported', 'constructed', 'no-steps', 'too-large', 'not-found', 'network',
+    'assets', 'webgl', 'unknown'];
+
+  it('every card has its title and text in both languages', () => {
+    for (const lang of ['ru', 'en'] as const) {
+      const t = texts(lang);
+      for (const kind of kinds) {
+        const view = errorView(kind, false);
+        expect(t.t(view.title).length, `${lang} ${kind}`).toBeGreaterThan(0);
+        expect(t.t(view.body).length, `${lang} ${kind}`).toBeGreaterThan(0);
+      }
+    }
+  });
+
+  it('Try again where a load can come back; Reload for the unforeseen; nothing for a missing replay or WebGL', () => {
+    const actions = Object.fromEntries(kinds.map(k => [k, errorView(k, false).actions]));
+
+    expect(actions).toEqual({
+      'not-replay': [], 'unsupported': [], 'constructed': [], 'no-steps': [], 'too-large': [], 'not-found': [],
+      'network': ['retry'], 'assets': ['retry'], 'webgl': [], 'unknown': ['reload'],
+    });
+  });
+
+  it('on the dev page a wrong file offers another, and the asset error names HP_ASSETS_DIR', () => {
+    for (const kind of ['not-replay', 'unsupported', 'constructed', 'no-steps', 'too-large'] as const) {
+      expect(errorView(kind, true).actions, kind).toEqual(['pick-other']);
+    }
+
+    expect(errorView('assets', true).devLine).toBe('Player.Error.AssetsDev');
+    expect(errorView('assets', false).devLine).toBeUndefined();
+    expect(texts('ru').t('Player.Error.AssetsDev')).toContain('HP_ASSETS_DIR');
+  });
+});
