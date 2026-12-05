@@ -1,7 +1,7 @@
 import type { BgFrame } from '@hearthpulse/hpr';
 import { texts, type Lang, type TextKey, type Texts } from '../i18n/index.ts';
 import { loadCardNames, loadPack } from '../load/pack.ts';
-import { loadReplay, type ErrorKind, type Fetch, type Loaded, type LoadedReplay, type Source } from '../load/source.ts';
+import { loadReplay, type ErrorKind, type Fetch, type Loaded, type LoadedReplay, type ReplaySource } from '../load/source.ts';
 import { canPick, type CreateScene, type PackRef, type ReplayScene } from '../scene/contract.ts';
 import { readSpeed, writeSpeed } from '../storage.ts';
 import { captionOf, nameResolver, type Caption, type NameOf } from '../ui/caption.ts';
@@ -19,7 +19,7 @@ import { faster, slower, type Speed } from './speed.ts';
 
 export interface PlayerConfig {
   /** Null on the dev page before a file is chosen: the empty state. */
-  source: Source | null;
+  source: ReplaySource | null;
   assetsBase: string;
   cardImageBase: string;
   lang: Lang;
@@ -124,6 +124,7 @@ class Player {
     this.banner = doc.createElement('div');
     this.banner.className = 'hp-banner';
     this.banner.hidden = true;
+    this.banner.setAttribute('role', 'status');
     this.cover = doc.createElement('div');
     this.cover.className = 'hp-cover';
     this.alert = doc.createElement('div');
@@ -188,7 +189,7 @@ class Player {
   }
 
   /** Replay and pack load side by side; Try again repeats only what failed. */
-  private async load(source: Source): Promise<void> {
+  private async load(source: ReplaySource): Promise<void> {
     const run = ++this.loadRun;
     this.setState('loading');
     this.alert.replaceChildren();
@@ -381,7 +382,6 @@ class Player {
       this.banner.hidden = true;
       this.root.focus({ preventScroll: true });
     });
-    this.banner.setAttribute('role', 'status');
     this.banner.replaceChildren(icon(this.doc, mdiAlertOutline, 16, 'hp-banner__icon'), text, close);
     this.banner.hidden = false;
   }

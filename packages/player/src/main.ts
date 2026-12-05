@@ -1,7 +1,6 @@
 import './player.css';
-import { decodeHpr } from '@hearthpulse/hpr';
 import { isLang, texts, type Lang } from './i18n/index.ts';
-import type { Source } from './load/source.ts';
+import type { ReplaySource } from './load/source.ts';
 import { DEFAULT_ASSETS_BASE, DEFAULT_CARD_IMAGE_BASE } from './mount.ts';
 import { createPlayer, type PlayerHandle } from './player/player.ts';
 import { createScene } from './scene/index.ts';
@@ -66,7 +65,7 @@ picker.hidden = true;
 picker.addEventListener('change', () => {
   const file = picker.files?.[0];
   picker.value = '';
-  if (file) void openFile(file);
+  if (file) openFile(file);
 });
 openButton.addEventListener('click', () => { picker.click(); });
 
@@ -105,11 +104,11 @@ window.addEventListener('drop', e => {
   drop.hidden = true;
   const files = [...(e.dataTransfer?.files ?? [])];
   const file = files.find(f => f.name.toLowerCase().endsWith('.hpr')) ?? files[0];
-  if (file) void openFile(file);
+  if (file) openFile(file);
 });
 
 /** ?src only on this host (no request leaves for another), ?id as the site's id. */
-function sourceOf(query: URLSearchParams): Source | null {
+function sourceOf(query: URLSearchParams): ReplaySource | null {
   const src = query.get('src');
   if (src) {
     const url = new URL(src, location.href);
@@ -120,16 +119,9 @@ function sourceOf(query: URLSearchParams): Source | null {
   return id ? { kind: 'site', id } : null;
 }
 
-async function openFile(file: File): Promise<void> {
-  let text: string;
-  try {
-    text = await decodeHpr(new Uint8Array(await file.arrayBuffer()));
-  } catch {
-    // Unreadable or not inflatable here: the player says it is not a replay.
-    text = '';
-  }
-
-  source = { kind: 'text', text };
+/** The player reads the file: its size first (too large is said before it is read), then the text. */
+function openFile(file: File): void {
+  source = { kind: 'file', file };
   fileName = file.name;
   const url = new URL(location.href);
   url.searchParams.delete('src');

@@ -2,7 +2,9 @@
 import { describe, expect, it } from 'vitest';
 import { texts } from '../src/i18n/index.ts';
 import { loadCardNames, loadPack } from '../src/load/pack.ts';
-import { loadReplay, type ErrorKind, type Fetch, type Loaded, type LoadedReplay } from '../src/load/source.ts';
+import {
+  loadReplay, MAX_GZIP_BYTES, MAX_TEXT_BYTES, type ErrorKind, type Fetch, type Loaded, type LoadedReplay,
+} from '../src/load/source.ts';
 import { errorView } from '../src/ui/states.ts';
 import { fixture, truncated } from './fixtures.ts';
 
@@ -61,6 +63,64 @@ describe('the replay', () => {
     expect(errorOf(await loadReplay({ kind: 'url', url: '/a.hpr' }, site))).toBe('ok');
     expect(errorOf(await loadReplay({ kind: 'url', url: '/b.hpr' }, site))).toBe('ok');
     expect(errorOf(await loadReplay({ kind: 'url', url: '/missing.hpr' }, site))).toBe('not-found');
+  });
+});
+
+describe('size, checked before the file or the answer is read', () => {
+  const gzipMagic = new Uint8Array([0x1f, 0x8b]);
+  /** A body that never ends, chunk after chunk starting with `head`: only a reader that stops gets an answer. */
+  function endless(head: Uint8Array, counter: { chunks: number }): Response {
+    return new Response(new ReadableStream<Uint8Array>({
+      pull(controller) {
+        const chunk = new Uint8Array(64 * 1024);
+        if (counter.chunks === 0) chunk.set(head);
+        counter.chunks++;
+        controller.enqueue(chunk);
+      },
+    }));
+  }
+
+  it('a picked gzip file over 512 KiB, a text file over 8 MiB: too large', async () => {
+    const gzip = new Blob([gzipMagic, new Uint8Array(MAX_GZIP_BYTES - 1)]);
+    const text = new Blob(['HPR4\n', 'x'.repeat(MAX_TEXT_BYTES)]);
+
+    expect(errorOf(await loadReplay({ kind: 'file', file: gzip }, offline))).toBe('too-large');
+    expect(errorOf(await loadReplay({ kind: 'file', file: text }, offline))).toBe('too-large');
+  });
+
+  it('a picked file within the limits reads, gzip or text', async () => {
+    const text = fixture('battlegrounds-5th.web.hpr');
+    const gzip = await new Response(new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'))).blob();
+
+    expect(errorOf(await loadReplay({ kind: 'file', file: new Blob([text]) }, offline))).toBe('ok');
+    expect(errorOf(await loadReplay({ kind: 'file', file: gzip }, offline))).toBe('ok');
+  });
+
+  it('?src: a gzip answer is read up to 512 KiB, a text answer up to 8 MiB, then dropped', async () => {
+    const gzip = { chunks: 0 };
+    const text = { chunks: 0 };
+    const site = server({ '/gzip.hpr': () => endless(gzipMagic, gzip), '/text.hpr': () => endless(new Uint8Array([72, 80]), text) });
+
+    expect(errorOf(await loadReplay({ kind: 'url', url: '/gzip.hpr' }, site))).toBe('too-large');
+    expect(errorOf(await loadReplay({ kind: 'url', url: '/text.hpr' }, site))).toBe('too-large');
+    expect(gzip.chunks * 64 * 1024).toBeLessThanOrEqual(MAX_GZIP_BYTES + 2 * 64 * 1024);
+    expect(text.chunks * 64 * 1024).toBeLessThanOrEqual(MAX_TEXT_BYTES + 2 * 64 * 1024);
+  });
+
+  it('a declared Content-Length over the limit is not read', async () => {
+    const counter = { chunks: 0 };
+    const answer = endless(gzipMagic, counter);
+    const declared = new Response(answer.body, { headers: { 'content-length': String(MAX_GZIP_BYTES + 1) } });
+
+    expect(errorOf(await loadReplay({ kind: 'url', url: '/big.hpr' }, server({ '/big.hpr': () => declared })))).toBe('too-large');
+    expect(counter.chunks).toBeLessThanOrEqual(2);
+  });
+
+  it('?id: an answer over 16 MiB is too large', async () => {
+    const counter = { chunks: 0 };
+    const site = server({ '/api/v1/replays/Ab3dE6gH9k': () => endless(new Uint8Array([123, 32]), counter) });
+
+    expect(errorOf(await loadReplay({ kind: 'site', id: 'Ab3dE6gH9k' }, site))).toBe('too-large');
   });
 });
 

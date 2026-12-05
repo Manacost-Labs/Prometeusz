@@ -3,6 +3,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { basename, resolve } from 'node:path';
 import { expect, test } from '@playwright/test';
+import noGame from './no-game.ts';
 
 const file = process.env['HP_OWNER_REPLAY'];
 const shots = resolve(process.env['SHOTS_DIR'] ?? 'shots');
@@ -10,6 +11,7 @@ const shots = resolve(process.env['SHOTS_DIR'] ?? 'shots');
 test('AC8: the owner\'s replay opens within 3 s and plays to the end at ×1 without console errors', async ({ page }) => {
   test.skip(!file, 'HP_OWNER_REPLAY is not set');
   if (!file) return;
+  noGame();
   test.setTimeout(30 * 60_000);
   const errors: string[] = [];
   const hosts = new Set<string>();

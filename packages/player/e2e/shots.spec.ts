@@ -1,8 +1,11 @@
 // The player in a real browser on the fixtures: AC8 (first step, play to the end), AC12 (keys, buttons, reduced motion,
 // 360 px), AC13 (states), AC15 (network and storage). PNGs and network.json go to SHOTS_DIR.
+import { once } from 'node:events';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { createGzip } from 'node:zlib';
 import { expect, test, type Page, type Route } from '@playwright/test';
+import noGame from './no-game.ts';
 
 const shots = resolve(process.env['SHOTS_DIR'] ?? 'shots');
 mkdirSync(shots, { recursive: true });
@@ -19,6 +22,7 @@ const pixel = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQ
 let consoleErrors: string[] = [];
 
 test.beforeEach(async ({ page }) => {
+  noGame();
   consoleErrors = [];
   page.on('request', request => { requests.push(request.url()); });
   page.on('console', message => { if (message.type() === 'error') consoleErrors.push(message.text()); });
@@ -35,6 +39,22 @@ test.afterAll(() => {
 
 async function shot(page: Page, name: string): Promise<void> {
   await page.screenshot({ path: resolve(shots, name), animations: 'disabled' });
+}
+
+/** Zeros gzipped up to about `target` bytes: a few hundred KB that inflate to hundreds of MB. */
+async function gzipBomb(target: number): Promise<Buffer> {
+  const gzip = createGzip({ level: 9 });
+  const out: Buffer[] = [];
+  let size = 0;
+  gzip.on('data', (chunk: Buffer) => { out.push(chunk); size += chunk.length; });
+  const zeros = Buffer.alloc(1024 * 1024);
+  while (size < target) {
+    if (!gzip.write(zeros)) await once(gzip, 'drain');
+  }
+
+  gzip.end();
+  await once(gzip, 'end');
+  return Buffer.concat(out);
 }
 
 async function step(page: Page): Promise<number> {
@@ -304,6 +324,23 @@ test.describe('AC13: states', () => {
     await shot(page, 'truncated.png');
     await page.getByRole('button', { name: 'Скрыть уведомление' }).click();
     await expect(page.getByText('Запись обрезана')).toBeHidden();
+  });
+
+  test('a gzip bomb under the site 512 KiB limit stops at 8 MiB of text: too large, at once', async ({ page }) => {
+    const bomb = await gzipBomb(500 * 1024);
+    expect(bomb.length).toBeLessThan(512 * 1024);
+    await page.goto('/');
+    const chooser = page.waitForEvent('filechooser');
+    await page.getByRole('button', { name: 'Выбрать файл' }).click();
+    const started = Date.now();
+    await (await chooser).setFiles({ name: 'bomb.hpr', mimeType: 'application/octet-stream', buffer: bomb });
+    await errorCard(page, 'too-large');
+    const ms = Date.now() - started;
+    writeFileSync(resolve(shots, 'bomb.json'), `${JSON.stringify({ gzipBytes: bomb.length, ms })}
+`);
+    await expect(page.getByRole('heading', { name: 'Файл реплея слишком большой' })).toBeVisible();
+    await shot(page, 'error-too-large.png');
+    expect(ms).toBeLessThan(3000);
   });
 
   test('the dev page without a replay', async ({ page }) => {

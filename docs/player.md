@@ -55,7 +55,8 @@ the site's `cardNames` (Russian), then «Неизвестная карта».
 
 ## Loading and states
 
-The replay and the pack load side by side (`src/load/source.ts`, `src/load/pack.ts`): `current.json`, then
+Sizes come first: a picked file by its size, an answer by its `Content-Length` and then by the bytes read so far (the
+rest is not read). The replay and the pack load side by side (`src/load/source.ts`, `src/load/pack.ts`): `current.json`, then
 `<build>/manifest.json`; every other pack file only under `<build>/`. A failed load keeps what did arrive: Try again
 repeats only the failed part. The loading card appears after 160 ms.
 
@@ -65,7 +66,7 @@ repeats only the failed part. The loading card appears after 160 ms.
 | `unsupported` | `HPR1`, `HPR6` (until format 6 is read), `HPR7`+ | dev: Choose another file |
 | `constructed` | not Battlegrounds | dev: Choose another file |
 | `no-steps` | Battlegrounds `HPR2`/`HPR3`, or a file without steps | dev: Choose another file |
-| `too-large` | text over 8 MiB or 100 003 lines | dev: Choose another file |
+| `too-large` | a gzip file or answer over 512 KiB, a text one over 8 MiB, a site answer over 16 MiB (all before they are read); text over 100 003 lines, or a ceiling of `@hearthpulse/hpr` met before the first step | dev: Choose another file |
 | `not-found` | 404 from the site or `?src` | — |
 | `network` | site unreachable, 5xx, timeout, not JSON | Try again |
 | `assets` | `current.json`, the manifest or the scene's pack | Try again (dev: names `HP_ASSETS_DIR`) |
@@ -130,7 +131,8 @@ npm run shots                            # Playwright, Chromium; PNGs and networ
 ```
 
 Playwright runs its own dev server on port 5183 with the pack of `HP_ASSETS_DIR`. Run it under the machine's
-`Hearthpulse.LocalCheck` mutex and never while `Hearthstone.exe` runs. `SHOTS_DIR` defaults to
+`Hearthpulse.LocalCheck` mutex. It never runs beside the game: `e2e/no-game.ts` stops the run, and each test, while
+`Hearthstone.exe` is up. `SHOTS_DIR` defaults to
 `packages/player/shots/` (ignored by git). No test reaches the site: `/api` and the CDN are answered by the test.
 
 `e2e/owner.spec.ts` plays a real replay: set `HP_OWNER_REPLAY` to a copy of an `.hpr` in a temp folder (never in
