@@ -101,8 +101,8 @@ shows; a spell whose FSM has no such state shows all its renderers). The portrai
 `m_portraitMatIdx`. The pack's `models` are not used then.
 
 Until the pack has that section, the boards and templates come from the R3D export at `/scene-data/` of the same
-host (`tavern_full/`, `tavern_full_spec.json`, `combat/`, `combat_spec.json`), the golden minion and the keyword
-spells from the pack's `models`. The dev server of this package serves `/scene-data/` from `HP_SCENE_DIR`; the
+host (`tavern_full/`, `tavern_full_spec.json`, `combat/`, `combat_spec.json`; the golden minion there is
+`Card_Play_Ally` with the switcher's gold frame and silver gems), the keyword spells from the pack's `models`. The dev server of this package serves `/scene-data/` from `HP_SCENE_DIR`; the
 player's dev server has to do the same until the section is in the pack. Nothing of it is in git.
 
 ## Dev page and shots
