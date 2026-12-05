@@ -39,10 +39,6 @@ export interface Timeline {
 
 type Num = Extract<keyof Obj, NumProp>;
 
-function get(o: Obj, prop: NumProp | StepProp): Val {
-  return o[prop];
-}
-
 /** Tracks of one step under construction. */
 class Builder {
   readonly tracks: Track[] = [];
@@ -121,12 +117,6 @@ function ids(changes: readonly BgChange[], kind: BgChange['kind']): Set<number> 
   return out;
 }
 
-function shownIds(changes: readonly BgChange[]): Set<number> {
-  const out = new Set<number>();
-  for (const c of changes) if (c.kind === 'show') out.add(c.id);
-  return out;
-}
-
 /** Cards whose DAMAGE (or a hero's armor) went up in the step, with the hit it shows. */
 function hits(b: Builder, changes: readonly BgChange[]): Map<string, number> {
   const out = new Map<string, number>();
@@ -134,8 +124,8 @@ function hits(b: Builder, changes: readonly BgChange[]): Map<string, number> {
     if (c.kind !== 'tag' || (c.tag !== 'DAMAGE' && c.tag !== 'ARMOR')) continue;
     const key = `c${c.id}`;
     const a = b.before(key);
-    const z = b.after(key) ?? b.prev.objects[key];
-    if (!a || !z) continue;
+    if (!a) continue;
+    const z = b.after(key) ?? a;
     const lost = a.health - z.health + Math.max(a.armor - z.armor, 0);
     if (lost > 0) out.set(key, lost);
   }
@@ -154,8 +144,6 @@ interface Times {
   shift: number;
   /** New objects without their own animation enter. */
   enter: number;
-  /** Objects without their own animation leave. */
-  leave: number;
 }
 
 function center(o: Obj): Vec3 {
@@ -268,7 +256,7 @@ function choreoTavern(b: Builder, step: BgStep, kind: StepKind, t: Times): void 
     case 'Buy': {
       if (actor && b.before(actor) && b.after(actor)) {
         b.travel(actor, 0, PART.buyFlight, 'inOutQuad', 'main', ['x', 'y', 'z', 'scale', 'rot']);
-        b.add(actor, 'kind', PART.buyFlight, 0, get(b.before(actor) as Obj, 'kind'), get(b.after(actor) as Obj, 'kind'), 'step', 'main');
+        b.add(actor, 'kind', PART.buyFlight, 0, (b.before(actor) as Obj).kind, (b.after(actor) as Obj).kind, 'step', 'main');
         b.add(actor, 'lift', 0, PART.buyFlight, 0, 0.4, 'outQuad', 'main');
         b.add(actor, 'lift', PART.buyFlight, KIND_MS.Buy - PART.buyFlight, 0.4, 0, 'outQuad', 'main');
       } else if (actor && b.after(actor)) {
@@ -334,7 +322,7 @@ function choreoTavern(b: Builder, step: BgStep, kind: StepKind, t: Times): void 
       b.bump('btn:upgrade', 'pop', 0, PART.flash, 0.6, 'flash');
       const half = KIND_MS.Upgrade / 2;
       if (b.before('bob') && b.after('bob')) {
-        b.add('bob', 'tier', half, 0, get(b.before('bob') as Obj, 'tier'), get(b.after('bob') as Obj, 'tier'), 'step', 'main');
+        b.add('bob', 'tier', half, 0, (b.before('bob') as Obj).tier, (b.after('bob') as Obj).tier, 'step', 'main');
         b.bump('bob', 'flash', half, KIND_MS.Upgrade - half, 1, 'main');
       }
       b.global('tier', half, 'main');
@@ -494,7 +482,7 @@ function ownLength(step: BgStep): number {
 export function choreograph(prev: SceneState, step: BgStep, next: SceneState): Timeline {
   const kind = step.frame.kind;
   const b = new Builder(prev, next);
-  const times: Times = { impact: null, shift: 0, enter: 0, leave: 0 };
+  const times: Times = { impact: null, shift: 0, enter: 0 };
   if (step.frame.phase === 'Combat' || kind === 'CombatStart' || kind === 'CombatEnd') choreoCombat(b, step, kind, times);
   else choreoTavern(b, step, kind, times);
 
@@ -515,7 +503,7 @@ export function choreograph(prev: SceneState, step: BgStep, next: SceneState): T
   const afterDeath = deaths(b, deathStart, dead);
 
   // Summons: new minions of a row that no step animation took.
-  const shown = shownIds(step.changes);
+  const shown = ids(step.changes, 'show');
   const summoned = newKeys(b, new Set(['minion'])).filter((k) => {
     const o = b.after(k) as Obj;
     return shown.has(o.id) && (o.side === 'L' || o.side === 'O' || o.side === 'P') && !b.touched.has(`${k}|alpha`);
@@ -568,7 +556,7 @@ export function choreograph(prev: SceneState, step: BgStep, next: SceneState): T
     if (!b.has(key, 'alpha')) {
       const o = prev.objects[key] as Obj;
       const lane: Lane = o.kind === 'choice' ? 'choice' : 'leave';
-      b.leave(key, times.leave, o.kind === 'choice' ? PART.choiceLeave : PART.fade, 0, lane);
+      b.leave(key, 0, o.kind === 'choice' ? PART.choiceLeave : PART.fade, 0, lane);
     }
   }
   for (const o of Object.values(next.objects)) {

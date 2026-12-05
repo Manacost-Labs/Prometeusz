@@ -86,7 +86,8 @@ class Num {
   }
 }
 
-/** A flat textured quad lying on the table (Unity XZ plane), top of the image towards +z. */
+/** A flat textured quad lying on the table (Unity XZ plane), top of the image towards +z; its faces point down, so
+ * its materials are double-sided. */
 function flatQuad(w: number, h: number): THREE.BufferGeometry {
   const g = new THREE.PlaneGeometry(w, h);
   g.rotateX(-Math.PI / 2);
@@ -193,7 +194,7 @@ class Splat {
       }
     } else {
       const tex = ctx.image('fx.damage');
-      const mat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, color: 0xd02020 });
+      const mat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, color: 0xd02020, side: THREE.DoubleSide });
       const quad = new THREE.Mesh(flatQuad(1.6, 1.6), mat);
       quad.renderOrder = 3_900_000;
       owned.push(mat);
@@ -227,7 +228,7 @@ class Splat {
 }
 
 /** Card_Play_Ally: portrait, frame (normal or golden), gems with numbers, keyword spells, damage splat. */
-export class MinionActor extends Actor {
+class MinionActor extends Actor {
   private golden: boolean | null = null;
   private body: THREE.Group | null = null;
   private portraits: SceneMaterial[] = [];
@@ -235,7 +236,6 @@ export class MinionActor extends Actor {
   private health: Num | null = null;
   private readonly spells = new Map<string, THREE.Group>();
   private splat: Splat | null = null;
-  private cardId = '';
 
   constructor(ctx: ActorContext) {
     super('minion', ctx);
@@ -278,7 +278,6 @@ export class MinionActor extends Actor {
 
   protected update(o: Obj): void {
     if (this.golden !== o.golden) this.rebuild(o.golden);
-    if (o.cardId !== this.cardId) this.cardId = o.cardId;
     const art = this.ctx.art(o.cardId);
     for (const m of this.portraits) setMainTexture(m, art);
     this.attack?.set(formatStat(o.attack, this.ctx.lang), TONES[o.attackTone], true);
@@ -305,7 +304,7 @@ export class MinionActor extends Actor {
 }
 
 /** Card_Play_Bacon_Hero with Bacon_HeroFrame_Default: portrait, health, armor, damage splat. */
-export class HeroActor extends Actor {
+class HeroActor extends Actor {
   private readonly portraits: SceneMaterial[] = [];
   private readonly health: Num;
   private readonly armor: Num;
@@ -319,14 +318,13 @@ export class HeroActor extends Actor {
     const at = anchors.HealthUberText ?? null;
     this.health = new Num(ctx.digits, this.fx.fade, DIGIT_EM, at);
     // The armor gem is not exported yet: the pack's armor image above the health gem (калибровать).
-    const above = at ? at.clone().multiply(new THREE.Matrix4().makeTranslation(0, 0.62, 0)) : null;
-    this.armor = new Num(ctx.digits, this.fx.fade, DIGIT_EM * 0.9, above ? new THREE.Matrix4().makeTranslation(new THREE.Vector3().setFromMatrixPosition(above).setY(0.12).add(new THREE.Vector3(0, 0, 0.55))) : null);
+    const p = at ? new THREE.Vector3().setFromMatrixPosition(at) : null;
+    this.armor = new Num(ctx.digits, this.fx.fade, DIGIT_EM * 0.9, p ? new THREE.Matrix4().makeTranslation(p.x, p.y, p.z + 0.62) : null);
     const icon = ctx.image('hero.armor');
-    if (icon && at) {
-      const mat = new THREE.MeshBasicMaterial({ map: icon, transparent: true, depthWrite: false });
+    if (icon && p) {
+      const mat = new THREE.MeshBasicMaterial({ map: icon, transparent: true, depthWrite: false, side: THREE.DoubleSide });
       this.armorIcon = new THREE.Mesh(flatQuad(0.62, 0.62), mat);
-      const p = new THREE.Vector3().setFromMatrixPosition(at);
-      this.armorIcon.position.set(p.x, p.y + 0.15, p.z + 0.55);
+      this.armorIcon.position.set(p.x, p.y + 0.15, p.z + 0.62);
       this.armorIcon.renderOrder = 3_800_000;
       this.owned.push(mat);
       this.root.add(this.armorIcon);
@@ -349,7 +347,7 @@ export class HeroActor extends Actor {
 }
 
 /** Card_Play_Guide with Bacon_BartenderFrame_Default, and our tavern tier under it. */
-export class BobActor extends Actor {
+class BobActor extends Actor {
   private readonly portraits: SceneMaterial[] = [];
   private readonly tier: Num;
   private readonly disc: THREE.Mesh;
@@ -376,7 +374,7 @@ export class BobActor extends Actor {
 }
 
 /** Card_Play_HeroPower: portrait; a used power goes dark until the next turn (the flip is code; калибровать). */
-export class HeroPowerActor extends Actor {
+class HeroPowerActor extends Actor {
   private readonly portraits: SceneMaterial[] = [];
 
   constructor(ctx: ActorContext) {
@@ -392,7 +390,7 @@ export class HeroPowerActor extends Actor {
 }
 
 /** Card_Play_GameModeButton: upgrade, refresh or freeze; a held freeze glows. */
-export class ButtonActor extends Actor {
+class ButtonActor extends Actor {
   private readonly portraits: SceneMaterial[] = [];
   private built = '';
 
@@ -413,7 +411,7 @@ export class ButtonActor extends Actor {
 }
 
 /** A flat card: hand, choice, tavern spell (card render), trinket (round portrait), leaderboard tile. */
-export class FlatActor extends Actor {
+class FlatActor extends Actor {
   private readonly mat: THREE.ShaderMaterial;
   private readonly mesh: THREE.Mesh;
   private readonly num: Num | null;
@@ -438,7 +436,7 @@ export class FlatActor extends Actor {
     }
     if (kind === 'choice') {
       // The pick's highlight: a warm rim under the card (the game's glow is a particle effect; калибровать).
-      const rim = new THREE.MeshBasicMaterial({ color: 0xf1d27e, transparent: true, opacity: 0.0, depthWrite: false });
+      const rim = new THREE.MeshBasicMaterial({ color: 0xf1d27e, transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide });
       this.ring = new THREE.Mesh(flatQuad(CARD_W * 1.08, CARD_H * 1.06), rim);
       this.ring.position.y = -0.01;
       this.ring.renderOrder = 3_690_000;

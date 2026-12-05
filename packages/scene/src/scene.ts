@@ -166,16 +166,21 @@ async function loadDigits(pack: PackInfo, loader: THREE.TextureLoader): Promise<
   }
 }
 
-function hasWebGL(canvas: HTMLCanvasElement): boolean {
+/** Probed on a canvas of its own: a context made on the scene's canvas would be the one three.js gets, with the
+ * default `alpha: true`, and the multiply shadows (alpha 0) would show the page through. */
+function hasWebGL(): boolean {
   try {
-    return (canvas.getContext('webgl2') ?? canvas.getContext('webgl')) !== null;
+    const probe = document.createElement('canvas');
+    const gl = probe.getContext('webgl2') ?? probe.getContext('webgl');
+    gl?.getExtension('WEBGL_lose_context')?.loseContext();
+    return gl !== null;
   } catch {
     return false;
   }
 }
 
 export async function createScene(canvas: HTMLCanvasElement, o: SceneOptions): Promise<ReplayScene> {
-  if (!hasWebGL(canvas)) throw new Error('webgl-unavailable');
+  if (!hasWebGL()) throw new Error('webgl-unavailable');
   const page = typeof location === 'undefined' ? 'http://localhost/' : location.href;
   const pack = readPack(o.pack.baseUrl, o.pack.manifest, page);
   const listeners = new Map<SceneEvent, Set<(detail: string) => void>>();
@@ -190,7 +195,6 @@ export async function createScene(canvas: HTMLCanvasElement, o: SceneOptions): P
     loadKit(pack.scene, pack.models, pack.base),
     loadDigits(pack, loader),
   ]);
-  const book: CardBook = cards;
   const goldenOf = (id: string): string => cards[id]?.golden ?? id;
   const nameOf = (id: string): string => cards[id]?.name?.[o.lang] ?? cards[id]?.name?.ru ?? '';
 
@@ -229,9 +233,9 @@ export async function createScene(canvas: HTMLCanvasElement, o: SceneOptions): P
       reported.add(cardId);
       emit('missing-art', cardId);
     }
-    return pending(cardId, render);
+    return standInOf(cardId, render);
   };
-  const pending = (cardId: string, render: boolean): THREE.Texture => {
+  const standInOf = (cardId: string, render: boolean): THREE.Texture => {
     const key = `${render ? 'r' : 'a'}|${cardId}`;
     let t = standIns.get(key);
     if (!t) {
@@ -245,7 +249,7 @@ export async function createScene(canvas: HTMLCanvasElement, o: SceneOptions): P
     const t = cache.peek(url);
     if (t) return t;
     if (!cache.has(url)) void cache.get(url).then((x) => { if (!x) missing(cardId, render); });
-    return pending(cardId, render);
+    return standInOf(cardId, render);
   };
 
   const ctx: ActorContext = {
@@ -254,23 +258,22 @@ export async function createScene(canvas: HTMLCanvasElement, o: SceneOptions): P
     digits,
     lang: o.lang,
     art: (cardId) => {
-      if (!cardId) return pending('', false);
+      if (!cardId) return standInOf('', false);
       return pack.artMissing.has(cardId) ? missing(cardId, false) : cardTexture(artUrl(pack, cardId), cardId, false);
     },
-    render: (cardId) => (cardId ? cardTexture(renderUrl(cardId), cardId, true) : pending('', true)),
+    render: (cardId) => (cardId ? cardTexture(renderUrl(cardId), cardId, true) : standInOf('', true)),
     image,
     goldenOf,
   };
 
   const view = new SceneView(canvas, ctx);
   view.warmUp(probes());
-  const steps = new StepScenes(o.replay, book);
+  const steps = new StepScenes(o.replay, cards);
   canvas.addEventListener('webglcontextlost', (e) => {
     e.preventDefault();
     emit('webgl-lost', 'context lost');
   });
 
-  let shown = 0;
   let state: SceneState = steps.count > 0 ? steps.snapshot(0) : emptyState();
   let anim: { step: number; tl: Timeline; start: number; speed: number; done: () => void } | null = null;
   let marksOn = o.marks;
@@ -307,9 +310,9 @@ export async function createScene(canvas: HTMLCanvasElement, o: SceneOptions): P
       dirty = true;
     }
     const marksAlpha = marksOn && !anim ? Math.min(1, (now - marksSince) / PART.marksIn) : 0;
-    if (!dirty && reduced && marksAlpha >= 1) return;
+    if (!dirty && reduced && (marksAlpha >= 1 || !marksOn)) return;
     dirty = false;
-    view.draw(state, reduced ? 0 : (now - clock0) / 1000, marksAlpha > 0 ? stepMarks : null);
+    view.draw(state, reduced ? 0 : (now - clock0) / 1000, stepMarks, marksAlpha);
   };
   raf = requestAnimationFrame(frame);
 
@@ -329,7 +332,6 @@ export async function createScene(canvas: HTMLCanvasElement, o: SceneOptions): P
       finish();
       const step = Math.min(Math.max(Math.trunc(i), 0), steps.count - 1);
       if (step < 0) return Promise.resolve();
-      shown = step;
       stepMarks = marksFor(step);
       preload(step);
       if (!opts.animate || reduced) {
@@ -367,29 +369,24 @@ export async function createScene(canvas: HTMLCanvasElement, o: SceneOptions): P
       listeners.clear();
     },
   };
-  // For the package's dev page and the shots: the state on screen and screen positions of objects.
+  // For the package's dev page and the shots (and the AC25 measurements): the state on screen, objects' pixels.
   Object.defineProperty(scene, 'debug', {
     enumerable: false,
     value: {
       state: () => state,
-      shown: () => shown,
       timeline: (i: number) => steps.timeline(i),
-      snapshot: (i: number) => steps.snapshot(i),
       screenOf: (ob: Obj) => view.screenOf(ob),
-      hideMeshes: (part: string) => view.hideMeshes(part),
-      inspectMeshes: (part: string) => view.inspectMeshes(part),
       seek(i: number, t: number) {
         finish();
-        shown = i;
         state = t >= steps.timeline(i).duration ? steps.snapshot(i) : sceneAt(steps.timeline(i), t);
         stepMarks = marksFor(i);
         dirty = true;
       },
-      cacheSize: () => cache.size,
+      load: (urls: string[]) => Promise.all(urls.map((u) => cache.get(u))).then(() => undefined),
       textureUrls: (i: number) => textureUrls(steps.snapshot(i), pack, goldenOf),
       cachedUrls: () => cache.keys(),
       draw() {
-        view.draw(state, reduced ? 0 : (performance.now() - clock0) / 1000, marksOn && !anim ? stepMarks : null);
+        view.draw(state, reduced ? 0 : (performance.now() - clock0) / 1000, stepMarks, marksOn && !anim ? 1 : 0);
       },
     },
   });

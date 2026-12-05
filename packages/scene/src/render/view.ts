@@ -44,7 +44,7 @@ class MarksLayer {
   readonly camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
   private readonly quad: THREE.Mesh;
   private readonly material: THREE.MeshBasicMaterial;
-  opacity = 0;
+  private drawn = '';
 
   constructor() {
     this.texture = new THREE.CanvasTexture(this.canvas);
@@ -54,20 +54,32 @@ class MarksLayer {
     this.scene.add(this.quad);
   }
 
-  draw(list: readonly Mark[], state: SceneState, vp: Viewport): void {
+  /**
+   * Step marks at `alpha` (they fade in) and the partner mark on every Duos partner card (always shown).
+   * Returns false when there is nothing to draw. Redraws the canvas only when the picture changes.
+   */
+  draw(list: readonly Mark[], alpha: number, state: SceneState, vp: Viewport, lang: 'ru' | 'en'): boolean {
+    const partners = Object.values(state.objects).filter((o) => o.partner && o.kind === 'minion' && o.alpha > 0.01);
+    if (partners.length === 0 && (list.length === 0 || alpha <= 0)) return false;
+    const at = (key: string): [number, number] | null => {
+      const o = state.objects[key];
+      return o ? project([o.x, o.y + o.lift, o.z], vp.w, vp.h) : null;
+    };
+    const sig = JSON.stringify([vp, alpha.toFixed(2), list, partners.map((o) => at(o.key)?.map(Math.round)),
+      list.map((m) => ('key' in m ? at(m.key)?.map(Math.round) : null))]);
+    if (sig === this.drawn) return true;
+    this.drawn = sig;
     const c = this.canvas;
     if (c.width !== vp.w || c.height !== vp.h) {
       c.width = vp.w;
       c.height = vp.h;
     }
     const g = c.getContext('2d');
-    if (!g) return;
+    if (!g) return false;
     g.clearRect(0, 0, c.width, c.height);
     const k = vp.h / 900;
-    const at = (key: string): [number, number] | null => {
-      const o = state.objects[key];
-      return o ? project([o.x, o.y + o.lift, o.z], vp.w, vp.h) : null;
-    };
+    this.partners(g, partners.map((o) => at(o.key)).filter((p): p is [number, number] => p !== null), k, lang);
+    g.globalAlpha = alpha;
     const radius = (key: string): number => (state.objects[key]?.kind === 'hero' ? 62 : 54) * k;
     g.lineCap = 'round';
     for (const m of list) {
@@ -131,7 +143,46 @@ class MarksLayer {
         g.fillText(`−${m.value}`, p[0], p[1]);
       }
     }
+    g.globalAlpha = 1;
     this.texture.needsUpdate = true;
+    return true;
+  }
+
+  /** design.md §П3: a disc with a ring and a two-people glyph on each partner card, the word by the first one. */
+  private partners(g: CanvasRenderingContext2D, at: readonly [number, number][], k: number, lang: 'ru' | 'en'): void {
+    const first = [...at].sort((a, b) => a[0] - b[0])[0];
+    for (const [x, y] of at) {
+      const cx = x - 40 * k;
+      const cy = y - 52 * k;
+      g.fillStyle = 'rgba(0,0,0,0.5)';
+      g.beginPath();
+      g.arc(cx, cy, 12 * k, 0, Math.PI * 2);
+      g.fill();
+      g.lineWidth = 2 * k;
+      g.strokeStyle = '#6fb8f2';
+      g.stroke();
+      g.fillStyle = '#f5e7c6';
+      for (const [dx, r] of [[-3, 1], [3, 0.85]] as const) {
+        g.beginPath();
+        g.arc(cx + dx * k, cy - 3 * k, 2.6 * k * r, 0, Math.PI * 2);
+        g.fill();
+        g.beginPath();
+        g.ellipse(cx + dx * k, cy + 4.5 * k, 4.2 * k * r, 3 * k * r, 0, Math.PI, 0);
+        g.fill();
+      }
+    }
+    if (!first) return;
+    const word = lang === 'en' ? 'Partner' : 'Напарник';
+    g.font = `600 ${Math.round(12 * k)}px system-ui, "Segoe UI", Roboto, Arial, sans-serif`;
+    const w = g.measureText(word).width + 16 * k;
+    const lx = first[0] - 56 * k - w;
+    const ly = first[1] - 12 * k;
+    g.fillStyle = 'rgba(0,0,0,0.5)';
+    g.fillRect(lx, ly, w, 24 * k);
+    g.fillStyle = '#f5e7c6';
+    g.textAlign = 'left';
+    g.textBaseline = 'middle';
+    g.fillText(word, lx + 8 * k, ly + 12 * k);
   }
 
   dispose(): void {
@@ -200,7 +251,7 @@ export class SceneView {
     group.add(mesh);
     if (icon) {
       const m = new THREE.Mesh(new THREE.PlaneGeometry(em * 1.2, em * 1.2).rotateX(-Math.PI / 2).scale(1, 1, -1),
-        new THREE.MeshBasicMaterial({ map: icon, transparent: true, depthWrite: false }));
+        new THREE.MeshBasicMaterial({ map: icon, transparent: true, depthWrite: false, side: THREE.DoubleSide }));
       m.position.x = -em * 1.6;
       m.renderOrder = 3_990_000;
       group.add(m);
@@ -245,12 +296,8 @@ export class SceneView {
     this.viewport = fit(size.x, size.y);
   }
 
-  get frame(): Viewport {
-    return this.viewport;
-  }
-
-  /** Draws the scene state; `time` (s) runs the idle effects (gem clouds, golden reflection, shield). */
-  draw(state: SceneState, time: number, marks: readonly Mark[] | null): void {
+  /** Draws the scene state; `time` (s) runs the idle effects; step marks at `marksAlpha` (0 = hidden). */
+  draw(state: SceneState, time: number, marks: readonly Mark[], marksAlpha: number): void {
     shared.time.value = time;
     this.boards.tavern.visible = state.board === 'tavern';
     this.boards.combat.visible = state.board === 'combat';
@@ -290,10 +337,7 @@ export class SceneView {
     renderer.setScissor(vp.x / pr, vp.y / pr, vp.w / pr, vp.h / pr);
     renderer.setScissorTest(true);
     renderer.render(this.scene, this.camera);
-    if (marks && marks.length > 0) {
-      this.marks.draw(marks, state, vp);
-      renderer.render(this.marks.scene, this.marks.camera);
-    }
+    if (this.marks.draw(marks, marksAlpha, state, vp, this.ctx.lang)) renderer.render(this.marks.scene, this.marks.camera);
     renderer.setScissorTest(false);
   }
 
@@ -303,30 +347,6 @@ export class SceneView {
     const pr = this.renderer.getPixelRatio();
     const [px, py] = project([o.x, o.y + o.lift, o.z], vp.w, vp.h);
     return [(vp.x + px) / pr, (vp.y + py) / pr];
-  }
-
-  /** Dev page only: material state of meshes whose name contains `part`. */
-  inspectMeshes(part: string): unknown[] {
-    const out: unknown[] = [];
-    this.scene.traverse((ob) => {
-      if (ob instanceof THREE.Mesh && ob.name.includes(part)) {
-        const list = (Array.isArray(ob.material) ? ob.material : [ob.material]) as THREE.Material[];
-        out.push({ name: ob.name, renderOrder: ob.renderOrder, visible: ob.visible, mats: list.map((m) => ({ type: m.type, blending: m.blending, src: m.blendSrc, dst: m.blendDst, transparent: m.transparent, depthWrite: m.depthWrite, premult: m.premultipliedAlpha })) });
-      }
-    });
-    return out;
-  }
-
-  /** Dev page only: hides meshes whose name contains `part` (to find which object draws what). */
-  hideMeshes(part: string): string[] {
-    const hidden: string[] = [];
-    this.scene.traverse((ob) => {
-      if (ob.name.includes(part)) {
-        ob.visible = false;
-        hidden.push(ob.name);
-      }
-    });
-    return hidden;
   }
 
   dispose(): void {

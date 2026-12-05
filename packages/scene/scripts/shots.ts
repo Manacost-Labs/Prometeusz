@@ -21,7 +21,7 @@ const gl = process.env.GL === 'swiftshader'
 const fixture = process.env.REPLAY ?? '/fixtures/battlegrounds-steps.web.hpr';
 
 interface Tl { duration: number; impact: number | null; kind: string }
-interface Shot { name: string; kind: string; nth?: number; at: (tl: Tl) => number; query?: string }
+interface Shot { name: string; kind: string; nth?: number; at: (tl: Tl) => number; query?: string; src?: string }
 
 // design.md §П1: "mid" shots are fractions of the step so they survive calibration.
 const SHOTS: Shot[] = [
@@ -35,6 +35,7 @@ const SHOTS: Shot[] = [
   { name: 'hero-choice', kind: 'Choice', nth: 0, at: (tl) => tl.duration },
   { name: 'discover', kind: 'Choice', nth: 1, at: (tl) => tl.duration },
   { name: 'marks', kind: 'Attack', nth: 0, at: (tl) => tl.duration, query: '&marks=1' },
+  { name: 'duos-partner', kind: 'Attack', nth: 0, at: (tl) => tl.duration, src: '/fixtures/duos-partner.web.hpr' },
 ];
 
 const server = await createServer({ configFile: join(root, 'vite.config.ts'), root, server: { port: 0 }, logLevel: 'error' });
@@ -43,11 +44,11 @@ const address = server.httpServer?.address();
 const port = typeof address === 'object' && address ? address.port : 5174;
 const base = `http://localhost:${port}/dev.html`;
 
-const browser = await chromium.launch({ executablePath: chrome, headless: true, args: [...gl, '--disable-gpu-vsync', '--disable-frame-rate-limit'] });
+let browser = await chromium.launch({ executablePath: chrome, headless: true, args: [...gl, '--disable-gpu-vsync', '--disable-frame-rate-limit'] });
 const hosts = new Map<string, number>();
 const problems: string[] = [];
 
-async function open(query: string): Promise<Page> {
+async function open(query: string, src = fixture): Promise<Page> {
   const page = await browser.newPage({ viewport: { width: 1600, height: 960 }, deviceScaleFactor: 1 });
   page.on('request', (r) => {
     const host = new URL(r.url()).host;
@@ -56,7 +57,7 @@ async function open(query: string): Promise<Page> {
   page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') problems.push(`${m.type()}: ${m.text()}`); });
   page.on('pageerror', (e) => problems.push(`pageerror: ${e.message}`));
   page.on('response', (r) => { if (r.status() >= 400) problems.push(`HTTP ${r.status()} ${r.url()}`); });
-  await page.goto(`${base}?shot=1&src=${encodeURIComponent(fixture)}${query}`);
+  await page.goto(`${base}?shot=1&src=${encodeURIComponent(src)}${query}`);
   await page.waitForFunction('window.__ready === true || window.__error !== undefined', null, { timeout: 60_000 });
   const err = await page.evaluate('window.__error');
   if (typeof err === 'string') throw new Error(`dev page: ${err}`);
@@ -71,18 +72,22 @@ async function settle(page: Page, step: number): Promise<void> {
 }
 
 const first = await open('');
-const kinds = await first.evaluate<string[]>('Array.from({ length: window.__scene.stepCount }, (_, i) => window.__scene.debug.timeline(i).kind)');
+const KINDS = 'Array.from({ length: window.__scene.stepCount }, (_, i) => window.__scene.debug.timeline(i).kind)';
+const kinds = await first.evaluate<string[]>(KINDS);
 await first.close();
 
 const report: Record<string, unknown> = {};
 for (const shot of SHOTS) {
-  const idx = kinds.map((k, i) => [k, i] as const).filter(([k]) => k === shot.kind).map(([, i]) => i);
+  const page = await open(shot.query ?? '', shot.src);
+  const own = shot.src ? await page.evaluate<string[]>(KINDS) : kinds;
+  const idx = own.map((k, i) => [k, i] as const).filter(([k]) => k === shot.kind).map(([, i]) => i);
   const step = idx[Math.min(shot.nth ?? 0, idx.length - 1)];
   if (step === undefined) {
     problems.push(`no ${shot.kind} step for ${shot.name}`);
+    await page.close();
     continue;
   }
-  const page = await open(`&step=${step}${shot.query ?? ''}`);
+  await page.evaluate(`window.__scene.show(${step}, { animate: false, speed: 1 })`);
   const tl = await page.evaluate<Tl>(`window.__scene.debug.timeline(${step})`);
   await settle(page, step);
   const t = shot.at(tl);
@@ -93,9 +98,8 @@ for (const shot of SHOTS) {
   await page.close();
 }
 
-// Frame times of a whole combat played at x4 after its textures loaded (AC14), with a Chrome trace.
-const perf = await open('');
-// The longest combat of the replay: CombatStart up to its CombatEnd.
+// Frame times of the longest combat played at x4 after its textures loaded (AC14): once with the frame rate
+// unlimited (each interval is the frame's own work, with a Chrome trace), once at the display's rate (vsync).
 let from = 0;
 let to = 0;
 kinds.forEach((k, i) => {
@@ -103,24 +107,35 @@ kinds.forEach((k, i) => {
   const end = kinds.indexOf('CombatEnd', i);
   if (end > i && end - i > to - from) { from = i; to = end; }
 });
-await perf.evaluate(`window.__scene.show(${from - 1}, { animate: false, speed: 4 })`);
-for (let i = from; i <= Math.min(to + 3, kinds.length - 1); i++) await settle(perf, i);
-await browser.startTracing(perf, { path: join(out, 'trace-x4.json'), screenshots: false, categories: ['devtools.timeline', 'disabled-by-default-devtools.timeline.frame', 'blink', 'gpu'] });
-const frames = await perf.evaluate<number[]>(`(async () => {
-  const s = window.__scene; const times = []; let last = performance.now(); let run = true;
-  const tick = (now) => { times.push(now - last); last = now; if (run) requestAnimationFrame(tick); };
-  requestAnimationFrame(tick);
-  for (let i = ${from}; i <= ${to}; i++) await s.show(i, { animate: true, speed: 4 });
-  run = false; return times.slice(1);
-})()`);
-await browser.stopTracing();
-await perf.close();
-const sorted = [...frames].sort((a, b) => a - b);
-const p = (q: number): number => sorted[Math.min(sorted.length - 1, Math.floor(q * sorted.length))] ?? 0;
-report.perf = {
-  steps: [from, to], frames: frames.length, p50: +p(0.5).toFixed(2), p95: +p(0.95).toFixed(2), max: +(sorted.at(-1) ?? 0).toFixed(2),
-  over50: frames.filter((f) => f > 50).length, gl: process.env.GL ?? 'd3d11',
-};
+
+async function measure(page: Page, trace: string | null): Promise<Record<string, number>> {
+  await page.evaluate(`(async () => { const s = window.__scene; await s.show(${from - 1}, { animate: false, speed: 4 });
+    for (let i = ${from}; i <= ${to}; i++) await s.debug.load(s.debug.textureUrls(i)); })()`);
+  await page.waitForTimeout(500);
+  if (trace) await browser.startTracing(page, { path: trace, screenshots: false, categories: ['devtools.timeline', 'disabled-by-default-devtools.timeline.frame', 'blink', 'gpu'] });
+  const frames = await page.evaluate<number[]>(`(async () => {
+    const s = window.__scene; const times = []; let last = performance.now(); let run = true;
+    const tick = (now) => { times.push(now - last); last = now; if (run) requestAnimationFrame(tick); };
+    requestAnimationFrame(tick);
+    for (let i = ${from}; i <= ${to}; i++) await s.show(i, { animate: true, speed: 4 });
+    run = false; return times.slice(1);
+  })()`);
+  if (trace) await browser.stopTracing();
+  const sorted = [...frames].sort((a, b) => a - b);
+  const p = (q: number): number => +(sorted[Math.min(sorted.length - 1, Math.floor(q * sorted.length))] ?? 0).toFixed(2);
+  return { frames: frames.length, p50: p(0.5), p95: p(0.95), max: +(sorted.at(-1) ?? 0).toFixed(2), over50: frames.filter((f) => f > 50).length, over16_7: frames.filter((f) => f > 16.7).length };
+}
+
+const unlimited = await open('');
+const work = await measure(unlimited, join(out, 'trace-x4.json'));
+await unlimited.close();
+await browser.close();
+// The same combat at the display's frame rate.
+browser = await chromium.launch({ executablePath: chrome, headless: true, args: gl });
+const paced = await open('');
+const vsync = await measure(paced, null);
+await paced.close();
+report.perf = { steps: [from, to], gl: process.env.GL ?? 'd3d11', unlimited: work, vsync };
 
 writeFileSync(join(out, 'network.json'), JSON.stringify(Object.fromEntries(hosts), null, 2) + '\n');
 writeFileSync(join(out, 'report.json'), JSON.stringify({ shots: report, problems }, null, 2) + '\n');

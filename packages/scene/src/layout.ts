@@ -21,7 +21,7 @@ export const ASPECT = 16 / 9;
 export interface Zone { center: Vec3; scale: number }
 
 /** `ZonePlay` of both rows: `m_MaxSlots` 7, `BoxCollider` 12 wide, `localScale` 0.92. */
-export const PLAY_SLOTS = 7;
+const PLAY_SLOTS = 7;
 export const FRIENDLY_PLAY: Zone = { center: [-7.83, -0.0476, -5.4588], scale: 0.92 };
 /** Bob's offer in the tavern, the opponent's minions in combat. */
 export const OPPOSING_PLAY: Zone = { center: [-7.83, -0.0476, -3.3372], scale: 0.92 };
@@ -63,8 +63,6 @@ export const LEADERBOARD = { top: [-15.03, 0.8, -1.35] as Vec3, step: 1.05, scal
 
 /** `ManaCounter_Friendly`: the gold counter. */
 export const GOLD: Vec3 = [-4.46, 0.3256, -9.9729];
-/** The tavern tier badge under Bob's portrait. Калибровать. */
-export const TIER_BADGE: Vec3 = [-7.7513, 0.3, -2.05];
 
 /** Center of card `i` of `n` in a play zone. */
 export function slotPosition(zone: Zone, i: number, n: number): Vec3 {
@@ -124,11 +122,4 @@ export function project(p: Vec3, width: number, height: number): [number, number
   const nx = cx / (cz * TAN * (width / height));
   const ny = cy / (cz * TAN);
   return [((nx + 1) / 2) * width, ((1 - ny) / 2) * height];
-}
-
-/** World units per pixel at a point (for sizes measured on screen). */
-export function pixelsPerUnit(p: Vec3, height: number): number {
-  const d: Vec3 = [p[0] - CAMERA.pos[0], p[1] - CAMERA.pos[1], p[2] - CAMERA.pos[2]];
-  const cz = d[0] * FORWARD[0] + d[1] * FORWARD[1] + d[2] * FORWARD[2];
-  return height / (2 * cz * TAN);
 }

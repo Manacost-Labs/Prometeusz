@@ -9,7 +9,6 @@ interface Debug {
   timeline(i: number): { duration: number; impact: number | null; kind: string };
   state(): unknown;
   draw(): void;
-  cacheSize(): number;
   cachedUrls(): string[];
   textureUrls(i: number): string[];
 }

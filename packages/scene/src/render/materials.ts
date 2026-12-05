@@ -26,7 +26,7 @@ export interface MatDef {
 
 /** `BaconBoard`: directional light (48.25, -120.3, 15.9) at 0.3, white; ambient = the skin's `m_AmbientColor`. */
 const LIGHT_INTENSITY = 0.3;
-export const AMBIENT_TAVERN: readonly [number, number, number] = [0.8015, 0.6781, 0.607];
+const AMBIENT_TAVERN: readonly [number, number, number] = [0.8015, 0.6781, 0.607];
 
 function eulerToQuat(ex: number, ey: number, ez: number): [number, number, number, number] {
   const d = Math.PI / 180;
@@ -53,12 +53,10 @@ export interface ActorFx {
   flash: { value: number };
   death: { value: number };
   frost: { value: number };
-  /** Stat tint for the digit material only. */
-  tint: { value: THREE.Color };
 }
 
 export function actorFx(): ActorFx {
-  return { fade: { value: 1 }, flash: { value: 0 }, death: { value: 0 }, frost: { value: 0 }, tint: { value: new THREE.Color(1, 1, 1) } };
+  return { fade: { value: 1 }, flash: { value: 0 }, death: { value: 0 }, frost: { value: 0 } };
 }
 
 const VERT = /* glsl */ `
@@ -84,7 +82,7 @@ vec3 fx(vec3 c){
   return c + uFlash * vec3(0.55, 0.45, 0.22);
 }`;
 
-export type Family = 'opaque' | 'alpha' | 'additive' | 'premultiplied' | 'multiply';
+type Family = 'opaque' | 'alpha' | 'additive' | 'premultiplied' | 'multiply';
 
 interface Built {
   frag: string;

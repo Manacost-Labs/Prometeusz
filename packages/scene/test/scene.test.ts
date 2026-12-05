@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { sceneAt } from '../src/choreo.ts';
 import { FRIENDLY_PLAY, OPPOSING_PLAY, project, slotPosition, SLOT_W } from '../src/layout.ts';
+import { fit } from '../src/render/view.ts';
 import { StepScenes } from '../src/scene.ts';
 import { snapshot, type CardBook } from '../src/snapshot.ts';
 import { fixtureReplay, games, synthetic } from './fixtures.ts';
@@ -91,6 +92,16 @@ describe('layout from the client data', () => {
     expect(SLOT_W).toBeCloseTo(1.577143, 5);
     const xs = [0, 1, 2, 3, 4, 5, 6].map((i) => Math.round(project(slotPosition(FRIENDLY_PLAY, i, 7), 1600, 900)[0]));
     expect(xs).toEqual([452, 567, 682, 797, 913, 1028, 1143]);
+  });
+});
+
+describe('the 16:9 frame inside any canvas', () => {
+  it('keeps 16:9 and centers it with fields', () => {
+    expect(fit(1600, 900)).toEqual({ x: 0, y: 0, w: 1600, h: 900 });
+    expect(fit(1000, 1000)).toEqual({ x: 0, y: 218, w: 1000, h: 563 });
+    expect(fit(2000, 900)).toEqual({ x: 200, y: 0, w: 1600, h: 900 });
+    const narrow = fit(360, 640);
+    expect(narrow.w / narrow.h).toBeCloseTo(16 / 9, 1);
   });
 });
 

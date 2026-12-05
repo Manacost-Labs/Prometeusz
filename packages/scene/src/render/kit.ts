@@ -32,12 +32,8 @@ export type TemplateName =
 export interface Kit {
   boards: { tavern: Part[]; combat: Part[] };
   templates: Partial<Record<TemplateName, Template>>;
-  /** Textures that failed to load (each is drawn black). */
-  missing: string[];
 }
 
-// ---------------------------------------------------------------------------------------------------------------
-// R3D scene export
 
 interface R3DTex { id: string; wrap: [number, number] }
 interface R3DMat {
@@ -191,8 +187,6 @@ async function loadR3DKit(src: R3DSource): Promise<Pick<Kit, 'boards' | 'templat
   };
 }
 
-// ---------------------------------------------------------------------------------------------------------------
-// Pack models (glTF binaries of P2)
 
 interface PackTexSlot { file?: string; scale?: [number, number]; offset?: [number, number]; empty?: boolean; missing?: string }
 interface PackMat {
@@ -336,5 +330,5 @@ async function loadPackKit(models: Readonly<Record<string, PackModel | undefined
 export async function loadKit(src: R3DSource, models: Readonly<Record<string, PackModel | undefined>>, packBase: string): Promise<Kit> {
   const [r3d, pack] = await Promise.all([loadR3DKit(src), loadPackKit(models, packBase).catch(() => ({}))]);
   if (!r3d.templates.minion || r3d.boards.tavern.length === 0) throw new Error('scene: no minion template or tavern board');
-  return { boards: r3d.boards, templates: { ...pack, ...r3d.templates }, missing: [] };
+  return { boards: r3d.boards, templates: { ...pack, ...r3d.templates } };
 }
