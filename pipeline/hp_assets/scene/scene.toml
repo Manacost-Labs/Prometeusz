@@ -1,0 +1,131 @@
+# The Battlegrounds 3D scene of the client (pack section `scene`, docs/assets.md).
+# A prefab is found by name in the object index (hp_assets.census); `bundle` names where to look when the index does
+# not list it. Choices and numbers: reference/tasks/TASK-2026-12-05-web-replay-player/research-3d.md (R3D).
+#
+# Part fields: prefab, bundle, only (node names whose subtrees are kept), exclude (dropped with their subtrees),
+# include_inactive (inactive in the prefab, the game's code switches them on), hidden (active in the prefab, the code
+# hides them until needed: the node is exported with visible = false), premium (materials from
+# PremiumMaterialSwitcher), why.
+
+[layout]
+board = { prefab = "BoardStandardGame" }
+cameras = { prefab = "BoardCameras", bundle = "essential_base_qualityhigh_global-content-0.unity3d" }
+camera_node = "Main Camera"
+light = { prefab = "Bacon_Wrapper" }  # BaconBoard: the directional light and the ambient colour
+zones = "ZoneMgr"
+# Nodes of BoardStandardGame outside ZoneMgr whose place the player needs (leaderboard, turn button socket, gold,
+# choice bones). Matched by name anywhere under the root.
+bones = ["PlayerLeaderboardManager", "EndTurnButton", "ManaCounter_Friendly", "ManaCounter_FriendlyGoldSack",
+         "ManaCrystalMgr", "AnomalyMedallion", "FriendlyChoice", "BGTrinketFriendlyChoice", "ChoiceBanner",
+         "CenterPointBone"]
+attack = [
+  { prefab = "AttackSpellController_Battlegrounds_Minion" },
+  { prefab = "AttackSpellController_Battlegrounds_Hero" },
+]
+
+[boards.tavern]
+why = "DBF BATTLEGROUNDS_BOARD_SKIN 1 m_fullTavernBoardPrefab: the default tavern skin (it has its own table top)"
+parts = [
+  { prefab = "Default_1T_Board" },
+]
+
+[boards.combat]
+why = "DBF BATTLEGROUNDS_BOARD_SKIN 1 m_fullBoardPrefab; its table top comes from BaconBoard (inactive in the prefab, switched on for skins with m_HasOwnTableTop = 0)"
+parts = [
+  { prefab = "Default_C_Board" },
+  { prefab = "Bacon_Wrapper", only = ["TableTop"], include_inactive = ["TableTop"] },
+]
+
+[actors.minion]
+prefab = "Card_Play_Ally"
+hidden = ["Bacon_Faction_Banner"]
+why = "minion on the board; the portrait is material m_portraitMatIdx of Actor.m_portraitMesh, its _MainTex is art/<cardId>.webp; the tier shield (Bob's minions), the legendary dragon and the cost gem are inactive in the prefab and switched on by the code; the faction banners are Mercenaries'"
+
+[actors."minion.premium"]
+prefab = "Card_Play_Ally_Premium"
+premium = true
+hidden = ["Bacon_Faction_Banner"]
+why = "golden minion: the client picks this prefab for a premium card (own gold frame material); its PremiumMaterialSwitcher materials are applied (silver gems)"
+
+[actors.hero]
+prefab = "Card_Play_Bacon_Hero"
+why = "Battlegrounds hero; the frame is actors.hero.frame (Actor m_defaultFrame)"
+
+[actors."hero.frame"]
+prefab = "Bacon_HeroFrame_Default"
+attach = { actor = "hero", node = "*/Mesh", offset = [0.0, 0.1, 0.0], from = "code: CustomHeroFrameBehaviour (client 37.2)" }
+why = "Card_Play_Bacon_Hero m_defaultFrame"
+
+[actors.bob]
+prefab = "Card_Play_Guide"
+why = "Bob (TB_BaconShopBob, hero type BATTLEGROUNDS_GUIDE) in the opposing hero zone in the tavern"
+
+[actors."bob.frame"]
+prefab = "Bacon_BartenderFrame_Default"
+attach = { actor = "bob", node = "*/Mesh", offset = [0.0, 0.1, 0.0], from = "code: CustomHeroFrameBehaviour (client 37.2)" }
+why = "Card_Play_Guide m_defaultFrame"
+
+[actors.button]
+prefab = "Card_Play_GameModeButton"
+why = "tavern buttons (refresh, freeze, upgrade): TB_BaconShop_8p_Reroll_Button, TB_BaconShopLockAll_Button, TB_BaconShopTechUp0N_Button; the slot comes from GAME_MODE_BUTTON_SLOT"
+
+[actors."hero.power"]
+prefab = "Card_Play_HeroPower"
+why = "hero power in Zone_Friendly_HeroPower"
+
+[spell_table]
+prefab = "Card_Play_Ally_SpellTable"
+
+# Keyword spells of Card_Play_Ally_SpellTable; the game attaches them to the actor root keeping their local transform
+# (SpellTable/Actor.LoadSpell, code). `tag` is the entity tag that switches the spell on.
+[spells.taunt]
+prefab = "Card_Play_Ally_Taunt"
+tag = "TAUNT"
+
+[spells."taunt.premium"]
+prefab = "Card_Play_Ally_Taunt_Premium"
+tag = "TAUNT"
+
+[spells."divine.shield"]
+prefab = "Card_Play_Ally_DivineShield"
+tag = "DIVINE_SHIELD"
+
+[spells.reborn]
+prefab = "Card_Play_Ally_Reborn"
+tag = "REBORN"
+
+[spells.poisonous]
+prefab = "Card_Play_Ally_Poisonous_Quick"
+tag = "POISONOUS"
+
+[spells.venomous]
+prefab = "Card_Play_Ally_Venomous_Quick"
+tag = "VENOMOUS"
+
+[spells.windfury]
+prefab = "Card_Play_Ally_WindFury_Idle"
+tag = "WINDFURY"
+
+[spells.stealth]
+prefab = "Card_Play_Ally_Stealth"
+tag = "STEALTH"
+
+[spells.frozen]
+prefab = "Card_Play_Ally_Frozen"
+tag = "FROZEN"
+
+[spells.deathrattle]
+prefab = "Card_Play_Ally_DeathRattle_Idle"
+tag = "DEATHRATTLE"
+
+[spells.damage]
+prefab = "Card_Play_Ally_DamageSplat"
+
+[spells.attack]
+prefab = "Card_Play_Ally_Friendly_Attack"
+
+[clips]
+# Clips no exported Animation component lists (R3D section 4); searched in these bundles.
+bundles = ["essential_base_global-prefab-0.unity3d"]
+names = ["AllyInPlay_ReadyAttack", "AllyInPlay_FinishAttack", "AllyAttack_IMPACT_Hit", "AllyInPlaySpawn",
+         "AllyInPlay_Death", "HeroAttack_Birth_Friendly", "HeroAttack_Attack_Friendly"]

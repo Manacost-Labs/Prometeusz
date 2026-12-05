@@ -1,0 +1,468 @@
+"""Prefabs of the scene in Unity space, and the pool of meshes, materials and textures they share.
+
+Prototype: `research-3d/scripts/scene_export.py` (R3D). Reused from P2: `model.material_properties` (material JSON),
+`model.trs_matrix`, `model.vectors`, `model.safe_name`, `manifest.write_if_changed`, `manifest.sha256_hex`.
+
+Coordinates stay as Unity stores them (left-handed, Y up, UV origin at the bottom left); the player mirrors Z at the
+scene root, as `research-3d/render/view.js` does. A mesh is one `scene/mesh/<id>.bin`: float32 arrays (positions,
+normals, uv0, uv1, colours) then one uint32 index array per submesh, offsets in the mesh entry.
+"""
+
+from __future__ import annotations
+
+import fnmatch
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from pathlib import Path
+
+import numpy as np
+from UnityPy.helpers.MeshHelper import MeshHandler
+
+from hp_assets.manifest import sha256_hex, write_if_changed
+from hp_assets.model import material_properties, safe_name, trs_matrix, vectors
+
+ROUND = 6
+# MonoBehaviours whose fields the scene keeps, besides every Zone* and *SpellController class; others are listed by
+# class name only.
+READ_BEHAVIOURS = {
+    "Actor", "PremiumMaterialSwitcher", "UberText", "Spell", "ActorAttackSpell", "SpellState", "TransformOverride",
+    "BoardCameras", "BaconBoard", "BaconBoardTavernSkinBehaviour", "BaconBoardSkinBehaviour",
+    "CustomHeroFrameBehaviour", "PlayerLeaderboardManager", "SpellTable",
+}
+FIELD_DEPTH = 4
+FIELD_ITEMS = 64
+LONG_LISTS = {"SpellTable": 1000}  # behaviours whose lists are the point (the spell table has ~170 rows)
+
+
+def rounded(values) -> list:
+    return [round(float(v), ROUND) for v in values]
+
+
+def column_major(matrix: np.ndarray) -> list[float]:
+    return [round(float(v), ROUND) + 0.0 for v in matrix.T.reshape(-1)]
+
+
+def vector(value: dict, axes: str = "xyz") -> list[float]:
+    return rounded(value[a] for a in axes)
+
+
+CHANNELS = (("pos", 3), ("nrm", 3), ("uv0", 2), ("uv1", 2), ("col", 4))
+
+
+@dataclass
+class MeshArrays:
+    """A mesh as the scene stores it: float32 channels (`CHANNELS`) and one uint32 index array per submesh."""
+
+    name: str
+    count: int
+    channels: dict[str, np.ndarray]
+    submeshes: list[np.ndarray]
+
+
+def unity_mesh(obj) -> MeshArrays:
+    """Vertex channels and triangle lists of a client Mesh, in Unity space."""
+    mesh = obj.read()
+    handler = MeshHandler(mesh)
+    handler.process()
+    count = handler.m_VertexCount
+    colors = vectors(handler.m_Colors, 4, count)
+    if colors is not None and colors.max(initial=0) > 1:
+        colors = colors / 255
+    found = {
+        "pos": vectors(handler.m_Vertices, 3, count),
+        "nrm": vectors(handler.m_Normals, 3, count),
+        "uv0": vectors(handler.m_UV0, 2, count),
+        "uv1": vectors(handler.m_UV1, 2, count),
+        "col": colors,
+    }
+    widths = dict(CHANNELS)
+    channels = {k: v for k, v in found.items() if v is not None and v.shape[1] == widths[k]}
+    if "pos" not in channels:
+        raise ValueError(f"mesh {mesh.m_Name} has no positions")
+    # UnityPy returns submesh-local indices; Unity adds the submesh's baseVertex when it draws.
+    submeshes = [
+        np.asarray(triangles, dtype=np.uint32).reshape(-1) + np.uint32(submesh.baseVertex or 0)
+        for submesh, triangles in zip(mesh.m_SubMeshes, handler.get_triangles(), strict=True)
+    ]
+    return MeshArrays(mesh.m_Name, count, channels, submeshes)
+
+
+class Pool:
+    """Meshes, materials and textures of every board and actor, each client object written once per build."""
+
+    def __init__(self, unity, shader_name: Callable[[object], str | None], root: Path,
+                 encode: Callable[[object], bytes], write=write_if_changed,
+                 read_mesh: Callable[[object], MeshArrays] = unity_mesh) -> None:
+        self.unity, self.shader_name, self.root = unity, shader_name, root
+        self.encode, self.write, self.read_mesh = encode, write, read_mesh
+        self.meshes: dict[tuple, dict] = {}
+        self.materials: dict[tuple, dict] = {}
+        self.textures: dict[tuple, dict] = {}
+        self._ids: dict[str, dict[str, tuple]] = {"mesh": {}, "material": {}, "texture": {}}
+
+    def unique(self, kind: str, name: str, path_id: int, key: tuple) -> str:
+        taken = self._ids[kind]
+        base = candidate = safe_name(name, path_id)
+        suffix = 1
+        while candidate in taken and taken[candidate] != key:
+            candidate = f"{base}.{suffix}"
+            suffix += 1
+        taken[candidate] = key
+        return candidate
+
+    def file_entry(self, file: str, data: bytes) -> dict:
+        self.write(self.root / file, data)
+        return {"file": file, "sha256": sha256_hex(data)}
+
+    def texture(self, obj) -> dict:
+        key = (obj.assets_file.name, obj.path_id)
+        if key not in self.textures:
+            data = obj.read()
+            texture_id = self.unique("texture", data.m_Name, obj.path_id, key)
+            settings = data.m_TextureSettings
+            entry = {
+                "id": texture_id,
+                "name": data.m_Name,
+                "w": data.m_Width,
+                "h": data.m_Height,
+                "fmt": getattr(data.m_TextureFormat, "name", str(data.m_TextureFormat)),
+                "wrap": [settings.m_WrapU, settings.m_WrapV],
+                "filter": settings.m_FilterMode,
+                "aniso": settings.m_Aniso,
+                "mipBias": round(settings.m_MipBias, ROUND),
+                "mips": getattr(data, "m_MipCount", 1),
+                "source": self.unity.label(obj),
+            }
+            try:
+                image = data.image
+            except Exception as error:  # an undecodable format: listed, the material slot stays empty
+                entry["error"] = f"{type(error).__name__}: {error}"
+            else:
+                entry.update(self.file_entry(f"scene/tex/{texture_id}.webp", self.encode(image)))
+            self.textures[key] = entry
+        return self.textures[key]
+
+    def material(self, obj) -> str:
+        key = (obj.assets_file.name, obj.path_id)
+        if key not in self.materials:
+            tree = self.unity.tree(obj)
+            props = material_properties(tree)
+            slots, empty, missing = {}, [], []
+            for slot, env in tree["m_SavedProperties"].get("m_TexEnvs", []):
+                target = self.unity.deref(obj, env["m_Texture"])
+                if target is None:
+                    (missing if env["m_Texture"].get("m_PathID") else empty).append(slot)
+                    continue
+                texture = self.texture(target)
+                if "file" not in texture:
+                    missing.append(slot)
+                    continue
+                slots[slot] = {"tex": texture["id"], **{k: props["textures"][slot][k] for k in ("scale", "offset")}}
+            shader = self.unity.deref(obj, tree["m_Shader"])
+            entry = {
+                "id": self.unique("material", tree["m_Name"], obj.path_id, key),
+                "name": tree["m_Name"],
+                "shader": self.shader_name(shader) if shader is not None else None,
+                "queue": props["renderQueue"],
+                "keywords": props["keywords"],
+                "tex": slots,
+                "floats": props["floats"],
+                "ints": props["ints"],
+                "colors": props["colors"],
+                "source": self.unity.label(obj),
+            }
+            if empty:
+                entry["emptyTex"] = sorted(empty)  # filled at run time (a card portrait) or unused
+            if missing:
+                entry["missingTex"] = sorted(missing)
+            self.materials[key] = entry
+        return self.materials[key]["id"]
+
+    def mesh(self, obj) -> str:
+        key = (obj.assets_file.name, obj.path_id)
+        if key not in self.meshes:
+            arrays = self.read_mesh(obj)
+            mesh_id = self.unique("mesh", arrays.name, obj.path_id, key)
+            entry: dict = {"id": mesh_id, "name": arrays.name, "vcount": arrays.count}
+            parts: list[bytes] = []
+            offset = 0
+            for label, width in CHANNELS:
+                array = arrays.channels.get(label)
+                if array is None:
+                    continue
+                data = np.ascontiguousarray(array, dtype="<f4").tobytes()
+                entry[label] = [offset, width]
+                parts.append(data)
+                offset += len(data)
+            entry["sub"] = []
+            for indices in arrays.submeshes:
+                data = np.ascontiguousarray(indices, dtype="<u4").tobytes()
+                entry["sub"].append([offset, len(indices)])
+                parts.append(data)
+                offset += len(data)
+            entry.update(self.file_entry(f"scene/mesh/{mesh_id}.bin", b"".join(parts)))
+            entry["source"] = self.unity.label(obj)
+            self.meshes[key] = entry
+        return self.meshes[key]["id"]
+
+    def section(self) -> dict:
+        return {
+            "meshes": sorted(self.meshes.values(), key=lambda e: e["id"]),
+            "materials": sorted(self.materials.values(), key=lambda e: e["id"]),
+            "textures": sorted(self.textures.values(), key=lambda e: e["id"]),
+        }
+
+
+def fields(unity, owner, value, paths: dict[int, str], depth: int = 0, items: int = FIELD_ITEMS,
+           seen: Callable[[object], None] | None = None):
+    """Plain copy of serialized fields: numbers rounded, PPtrs replaced by a node path inside the prefab or an
+    `<bundle>:<name>` label, long arrays and byte blobs cut; `seen` gets every object referenced outside the prefab."""
+    if isinstance(value, dict):
+        if set(value) == {"m_FileID", "m_PathID"}:
+            if not value["m_PathID"]:
+                return None
+            if value["m_FileID"] == 0 and value["m_PathID"] in paths:
+                return {"node": paths[value["m_PathID"]]}
+            target = unity.deref(owner, value)
+            if target is None:
+                return {"ref": f"?:{value['m_PathID']}"}
+            if seen is not None:
+                seen(target)
+            return {"ref": unity.label(target)}
+        if depth >= FIELD_DEPTH:
+            return "…"
+        return {k: fields(unity, owner, v, paths, depth + 1, items, seen) for k, v in value.items()
+                if k not in ("m_GameObject", "m_Script", "m_ObjectHideFlags", "m_CorrespondingSourceObject",
+                             "m_PrefabInstance", "m_PrefabAsset")}
+    if isinstance(value, list | tuple):
+        kept = [fields(unity, owner, v, paths, depth + 1, items, seen) for v in value[:items]]
+        if len(value) > items:
+            kept.append(f"… {len(value) - items} more")
+        return kept
+    if isinstance(value, bytes | bytearray | memoryview):
+        return f"<{len(bytes(value))} bytes>"
+    if isinstance(value, float):
+        return round(value, ROUND) if value == value and abs(value) != float("inf") else str(value)
+    return value
+
+
+@dataclass
+class Part:
+    """One prefab of a board or actor (`scene.toml`)."""
+
+    prefab: str
+    bundle: str = ""  # where to look when the object index does not list the prefab
+    only: tuple[str, ...] = ()  # node names whose subtrees are kept (default: everything)
+    exclude: tuple[str, ...] = ()  # node names dropped with their subtrees
+    include_inactive: tuple[str, ...] = ()  # inactive in the prefab, switched on by the game's code
+    hidden: tuple[str, ...] = ()  # active in the prefab, hidden by the game's code until needed
+    premium: bool = False  # swap materials through PremiumMaterialSwitcher (a golden actor)
+    root_identity: bool = True  # an actor template: the root's own transform is replaced by the player's
+    render: bool = True  # False: transforms and behaviours only (the layout prefabs), no mesh goes into the pool
+    why: str = ""
+
+
+@dataclass
+class Instance:
+    """The walked prefab: transforms, render nodes, behaviours, clips and FSMs."""
+
+    prefab: str
+    source: str
+    transforms: list[dict] = field(default_factory=list)
+    nodes: list[dict] = field(default_factory=list)
+    behaviours: list[dict] = field(default_factory=list)
+    animations: list[dict] = field(default_factory=list)
+    animators: list[dict] = field(default_factory=list)
+    fsms: list[dict] = field(default_factory=list)  # {"path", "obj"}: decoded by the caller
+    particles: list[str] = field(default_factory=list)
+    lights: list[dict] = field(default_factory=list)
+    cameras: list[dict] = field(default_factory=list)
+    colliders: list[dict] = field(default_factory=list)
+    clips: list = field(default_factory=list)  # AnimationClips of Animation components and behaviour fields
+    paths: dict[int, str] = field(default_factory=dict)  # GameObject/Transform path id -> node path
+
+    def json(self) -> dict:
+        result = {"prefab": self.prefab, "source": self.source, "transforms": self.transforms, "nodes": self.nodes}
+        for name in ("behaviours", "animations", "animators", "particles", "lights", "cameras", "colliders"):
+            if getattr(self, name):
+                result[name] = getattr(self, name)
+        return result
+
+
+def matches(name: str, patterns: tuple[str, ...]) -> bool:
+    return any(fnmatch.fnmatchcase(name, p) for p in patterns)
+
+
+class PrefabWalker:
+    """Walks one prefab root: Unity-space matrices, components by type, mesh nodes through the pool."""
+
+    def __init__(self, unity, pool: Pool) -> None:
+        self.unity, self.pool = unity, pool
+
+    def components(self, objects, game_object: dict) -> list:
+        found = []
+        for entry in game_object.get("m_Component", []):
+            pointer = entry["component"]
+            if pointer.get("m_FileID") == 0 and pointer["m_PathID"] in objects:
+                found.append(objects[pointer["m_PathID"]])
+        return found
+
+    def walk(self, root_transform, part: Part) -> Instance:
+        objects = root_transform.assets_file.objects
+        base = np.eye(4)
+        instance = Instance(prefab=part.prefab, source=f"{self.unity.bundle_of(root_transform)}:{part.prefab}")
+        paths = instance.paths
+        pending: list[tuple] = []  # (path, components): behaviours are read once every node has its path
+
+        def visit(transform_obj, parent: int, parent_path: str, parent_matrix: np.ndarray, parent_active: bool,
+                  kept: bool, hidden: bool) -> None:
+            transform = self.unity.tree(transform_obj)
+            go_obj = objects[transform["m_GameObject"]["m_PathID"]]
+            go = self.unity.tree(go_obj)
+            name = go["m_Name"]
+            if matches(name, part.exclude):
+                return
+            path = f"{parent_path}/{name}" if parent_path else name
+            kept = kept or not part.only or matches(name, part.only)
+            hidden = hidden or matches(name, part.hidden)
+            active = bool(go.get("m_IsActive", 1)) or matches(name, part.include_inactive)
+            active = active and parent_active
+            local = trs_matrix(transform)
+            matrix = base if (parent < 0 and part.root_identity) else parent_matrix @ local
+            index = len(instance.transforms)
+            paths[go_obj.path_id] = path
+            paths[transform_obj.path_id] = path
+            instance.transforms.append({
+                "path": path,
+                "parent": parent,
+                "p": vector(transform["m_LocalPosition"]),
+                "r": vector(transform["m_LocalRotation"], "xyzw"),
+                "s": vector(transform["m_LocalScale"]),
+                "active": bool(go.get("m_IsActive", 1)),
+                "layer": go.get("m_Layer", 0),
+            })
+            components = self.components(objects, go)
+            if kept:
+                self.collect(instance, part, components, path, index, matrix, active and not hidden)
+                pending.append((path, components))
+            for child in transform["m_Children"]:
+                if child.get("m_FileID") == 0 and child["m_PathID"] in objects:
+                    visit(objects[child["m_PathID"]], index, path, matrix, active, kept, hidden)
+
+        visit(root_transform, -1, "", base, True, False, False)
+        for path, components in pending:
+            self.read_behaviours(instance, components, path, paths)
+        return instance
+
+    def collect(self, instance: Instance, part: Part, components, path: str, index: int, matrix: np.ndarray,
+                shown: bool) -> None:
+        """Render node, clips, animators, particles, lights, cameras and colliders of one GameObject; `shown` is
+        false when the node or a parent is inactive or hidden by the game's code."""
+        by_type: dict[str, list] = {}
+        for component in components:
+            by_type.setdefault(component.type.name, []).append(component)
+        renderer = (by_type.get("MeshRenderer") or by_type.get("SkinnedMeshRenderer") or [None])[0]
+        if renderer is not None and part.render:
+            tree = self.unity.tree(renderer)
+            mesh_ptr = tree.get("m_Mesh") if renderer.type.name == "SkinnedMeshRenderer" else None
+            if mesh_ptr is None and by_type.get("MeshFilter"):
+                mesh_ptr = self.unity.tree(by_type["MeshFilter"][0]).get("m_Mesh")
+            mesh_obj = self.unity.deref(renderer, mesh_ptr)
+            if mesh_obj is not None:
+                materials = [self.unity.deref(renderer, m) for m in tree.get("m_Materials", [])]
+                premium = self.premium_materials(by_type.get("MonoBehaviour", []), len(materials))
+                if part.premium:
+                    materials = [p if p is not None else m for m, p in zip(materials, premium, strict=True)]
+                enabled = bool(tree.get("m_Enabled", 1))
+                node = {
+                    "path": path,
+                    "t": index,
+                    "mesh": self.pool.mesh(mesh_obj),
+                    "mats": [self.pool.material(m) if m is not None else None for m in materials],
+                    "m": column_major(matrix),
+                    "sort": [tree.get("m_SortingLayerID", 0), tree.get("m_SortingOrder", 0)],
+                    "skinned": renderer.type.name == "SkinnedMeshRenderer",
+                    "enabled": enabled,
+                    "visible": shown and enabled,
+                }
+                if not part.premium and any(p is not None for p in premium):
+                    node["premium"] = [self.pool.material(p) if p is not None else None for p in premium]
+                instance.nodes.append(node)
+        for animation in by_type.get("Animation", []):
+            tree = self.unity.tree(animation)
+            clips = [self.unity.deref(animation, c) for c in tree.get("m_Animations", [])]
+            default = self.unity.deref(animation, tree.get("m_Animation"))
+            clips = [c for c in clips if c is not None]
+            instance.clips += clips
+            instance.animations.append({
+                "path": path,
+                "clips": [self.unity.name_of(c) for c in clips],
+                "default": self.unity.name_of(default) if default is not None else None,
+                "playAutomatically": bool(tree.get("m_PlayAutomatically", 0)),
+                "wrap": tree.get("m_WrapMode", 0),
+            })
+        for animator in by_type.get("Animator", []):
+            tree = self.unity.tree(animator)
+            controller = self.unity.deref(animator, tree.get("m_Controller"))
+            instance.animators.append({"path": path, "controller": self.unity.name_of(controller) if controller
+                                       is not None else None})
+        if by_type.get("ParticleSystem"):
+            instance.particles.append(path)
+        for light in by_type.get("Light", []):
+            tree = self.unity.tree(light)
+            instance.lights.append({
+                "path": path, "type": tree.get("m_Type"), "color": vector(tree["m_Color"], "rgba"),
+                "intensity": round(tree.get("m_Intensity", 1), ROUND), "range": round(tree.get("m_Range", 0), ROUND),
+                "spotAngle": round(tree.get("m_SpotAngle", 0), ROUND),
+                "shadows": tree.get("m_Shadows", {}).get("m_Type"),
+                "shadowStrength": round(tree.get("m_Shadows", {}).get("m_Strength", 0), ROUND),
+                "enabled": bool(tree.get("m_Enabled", 1)), "m": column_major(matrix),
+            })
+        for collider in by_type.get("BoxCollider", []):
+            tree = self.unity.tree(collider)
+            instance.colliders.append({"path": path, "t": index, "center": vector(tree["m_Center"]),
+                                       "size": vector(tree["m_Size"]), "enabled": bool(tree.get("m_Enabled", 1))})
+        for camera in by_type.get("Camera", []):
+            tree = self.unity.tree(camera)
+            instance.cameras.append({
+                "path": path, "fov": round(tree.get("field of view", tree.get("m_FieldOfView", 60)), ROUND),
+                "near": round(tree.get("near clip plane", 0.3), ROUND), "far": round(tree.get("far clip plane", 1000),
+                                                                                     ROUND),
+                "orthographic": bool(tree.get("orthographic", 0)), "depth": tree.get("m_Depth", 0),
+                "gateFit": tree.get("m_GateFitMode"), "enabled": bool(tree.get("m_Enabled", 1)),
+                "m": column_major(matrix),
+            })
+
+    def premium_materials(self, behaviours, count: int) -> list:
+        """Materials a PremiumMaterialSwitcher on this node puts in place for a golden card, by material index."""
+        result: list = [None] * count
+        for behaviour in behaviours:
+            if self.unity.script_class(behaviour) != "PremiumMaterialSwitcher":
+                continue
+            tree = self.unity.tree(behaviour)
+            for index, pointer in enumerate(tree.get("m_PremiumMaterials", [])[:count]):
+                result[index] = self.unity.deref(behaviour, pointer)
+        return result
+
+    def referenced(self, instance: Instance, target) -> None:
+        """A behaviour refers to an AnimationClip (a SpellState's clips on the actor): export it with the rest."""
+        if target.type.name == "AnimationClip":
+            instance.clips.append(target)
+
+    def read_behaviours(self, instance: Instance, components, path: str, paths: dict[int, str]) -> None:
+        for component in components:
+            if component.type.name != "MonoBehaviour":
+                continue
+            try:
+                kind = self.unity.script_class(component)
+            except Exception:
+                kind = "?"
+            entry: dict = {"path": path, "class": kind}
+            if kind == "PlayMakerFSM":
+                instance.fsms.append({"path": path, "obj": component})
+            elif kind in READ_BEHAVIOURS or kind.startswith("Zone") or kind.endswith("SpellController"):
+                tree = self.unity.tree(component)
+                entry["enabled"] = bool(tree.get("m_Enabled", 1))
+                entry["fields"] = fields(self.unity, component, tree, paths, items=LONG_LISTS.get(kind, FIELD_ITEMS),
+                                         seen=lambda target: self.referenced(instance, target))
+            instance.behaviours.append(entry)

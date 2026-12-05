@@ -1,0 +1,264 @@
+"""Layout of the Battlegrounds board: game camera, light, zones and bones from the client's prefabs, and the layout
+rules the client keeps in code (slot spacing, hand fan, leaderboard tiles) as constants marked "code 37.2".
+
+Zones come from `BoardStandardGame/ZoneMgr` with the PC values of each node's `TransformOverride` (screen category 4;
+1 is the phone). Numbers that only the game's code holds were read from the client assemblies' metadata and
+constants (R3D, research-3d.md section 2) with the owner's permission; no code is copied, the rules are restated.
+"""
+
+from __future__ import annotations
+
+import numpy as np
+
+from hp_assets.model import trs_matrix
+from hp_assets.scene.export import Instance, column_major, rounded
+
+PC_SCREEN = 4  # TransformOverride.m_screenCategory: 4 = PC, 1 = phone
+SCALARS = (int, float, str, bool)
+
+# The game's code, client 37.2.0.258741 (R3D section 2). The player recomputes these when the client changes them.
+CODE = {
+    "source": "code of the client 37.2.0.258741 (research-3d.md section 2); not in the client's data",
+    "playZone": {
+        "slotWidth": "world width of the zone's BoxCollider (size.x * zone world scale.x) / m_MaxSlots",
+        "slotCenterX": "zone collider world centre x - n * w / 2 + w / 2 + i * w, for card i of n",
+        "slotCenterYZ": "the zone collider's world centre",
+        "cardScale": "the zone's world scale; rotation: the zone's rotation",
+        "transitionTime": 1.0,
+        "transitionEase": "easeOutExpo",
+        "note": "iTween MoveTo/ScaleTo/RotateTo without an ease type: the library default easeOutExpo, time 1 s",
+    },
+    "hand": {
+        "scale": 0.62,
+        "scaleY": 0.125,
+        "opponentScale": 0.682,
+        "angleOfCards": 40.0,
+        "animateTime": 0.35,
+        "tiltZLeft": 352.5,
+        "tiltZRight": 3.0,
+        "mouseOverScale": 1.5,
+        "driftAmount": 0.08,
+        "arc": "z offset grows with the square of the distance from the middle card, divided by 6 * n",
+    },
+    "leaderboard": {
+        "tileScale": 1.75,
+        "spacing": [-1.5, -3.4],
+        "offsets": [0.15, 0.2, -0.08],
+        "tilePrefab": "Bacon_Leaderboard_Hero",
+    },
+    "heroFrame": {"offset": [0.0, 0.1, 0.0], "attachTo": "the hero actor's Mesh node (CustomHeroFrameBehaviour)"},
+    "spells": "keyword spells attach to the actor root, keeping their prefab-local transform (Actor.LoadSpell)",
+    "attack": {
+        "windfuryReminderWait": 1.2,
+        "stateFallback": 1.0,
+        "proposedImpactPointScalar": 0.5,
+        "impactPoint": "fraction of the way to the target from m_ImpactStagingPoint and m_SourceImpactOffset",
+    },
+    "ambient": "tavern <-> combat: the skin's m_AmbientColor, after m_AmbientTransitionDelay, over "
+               "m_AmbientTransitionTime",
+}
+
+
+def quaternion(rotation: np.ndarray) -> list[float]:
+    """Unit quaternion (x, y, z, w) of a 3x3 rotation matrix."""
+    m = rotation
+    trace = m[0, 0] + m[1, 1] + m[2, 2]
+    if trace > 0:
+        s = 2 * np.sqrt(trace + 1)
+        q = [(m[2, 1] - m[1, 2]) / s, (m[0, 2] - m[2, 0]) / s, (m[1, 0] - m[0, 1]) / s, s / 4]
+    elif m[0, 0] > m[1, 1] and m[0, 0] > m[2, 2]:
+        s = 2 * np.sqrt(1 + m[0, 0] - m[1, 1] - m[2, 2])
+        q = [s / 4, (m[0, 1] + m[1, 0]) / s, (m[0, 2] + m[2, 0]) / s, (m[2, 1] - m[1, 2]) / s]
+    elif m[1, 1] > m[2, 2]:
+        s = 2 * np.sqrt(1 + m[1, 1] - m[0, 0] - m[2, 2])
+        q = [(m[0, 1] + m[1, 0]) / s, s / 4, (m[1, 2] + m[2, 1]) / s, (m[0, 2] - m[2, 0]) / s]
+    else:
+        s = 2 * np.sqrt(1 + m[2, 2] - m[0, 0] - m[1, 1])
+        q = [(m[0, 2] + m[2, 0]) / s, (m[1, 2] + m[2, 1]) / s, s / 4, (m[1, 0] - m[0, 1]) / s]
+    q = np.array(q) * (1 if q[3] >= 0 else -1)
+    return rounded(q / np.linalg.norm(q))
+
+
+def decompose(matrix: np.ndarray) -> dict:
+    """World position, rotation (x, y, z, w) and lossy scale of a TRS matrix without shear."""
+    scale = np.linalg.norm(matrix[:3, :3], axis=0)
+    return {"p": rounded(matrix[:3, 3]), "r": quaternion(matrix[:3, :3] / scale), "s": rounded(scale)}
+
+
+def pc_overrides(instance: Instance) -> dict[str, dict]:
+    """Node path -> the PC local transform its TransformOverride sets."""
+    result = {}
+    for behaviour in instance.behaviours:
+        if behaviour["class"] != "TransformOverride":
+            continue
+        fields = behaviour.get("fields") or {}
+        screens = fields.get("m_screenCategory", [])
+        if PC_SCREEN not in screens:
+            continue
+        at = screens.index(PC_SCREEN)
+        result[behaviour["path"]] = {
+            "m_LocalPosition": fields["m_localPosition"][at],
+            "m_LocalRotation": fields["m_localRotation"][at],
+            "m_LocalScale": fields["m_localScale"][at],
+        }
+    return result
+
+
+def world_matrices(instance: Instance, overrides: dict[str, dict]) -> list[np.ndarray]:
+    """World matrix of every transform (the prefab root included), PC overrides applied."""
+    result: list[np.ndarray] = []
+    for transform in instance.transforms:
+        local = overrides.get(transform["path"]) or {
+            "m_LocalPosition": dict(zip("xyz", transform["p"], strict=True)),
+            "m_LocalRotation": dict(zip("xyzw", transform["r"], strict=True)),
+            "m_LocalScale": dict(zip("xyz", transform["s"], strict=True)),
+        }
+        matrix = trs_matrix(local)
+        result.append(result[transform["parent"]] @ matrix if transform["parent"] >= 0 else matrix)
+    return result
+
+
+def plain_fields(fields: dict | None) -> dict:
+    """Scalars, scalar lists and node references of a behaviour (the zone settings)."""
+    result = {}
+    for key, value in (fields or {}).items():
+        if key in ("m_Enabled", "m_Name"):
+            continue
+        scalar_list = isinstance(value, list) and all(isinstance(v, SCALARS) for v in value)
+        vector = isinstance(value, dict) and set(value) <= {"x", "y", "z", "w", "r", "g", "b", "a"}
+        node = isinstance(value, dict) and "node" in value
+        if isinstance(value, SCALARS) or scalar_list or vector or node:
+            result[key] = value
+    return result
+
+
+def place(instance: Instance, worlds: list[np.ndarray], index: int, overrides: dict) -> dict:
+    transform = instance.transforms[index]
+    local = overrides.get(transform["path"])
+    entry = {
+        "path": transform["path"],
+        "world": decompose(worlds[index]),
+        "m": column_major(worlds[index]),
+        "active": transform["active"],
+    }
+    if local:
+        entry["local"] = {"p": rounded(local["m_LocalPosition"][a] for a in "xyz"),
+                          "r": rounded(local["m_LocalRotation"][a] for a in "xyzw"),
+                          "s": rounded(local["m_LocalScale"][a] for a in "xyz"), "from": "TransformOverride PC"}
+    else:
+        entry["local"] = {"p": transform["p"], "r": transform["r"], "s": transform["s"]}
+    return entry
+
+
+def zones_json(instance: Instance, root_name: str, zone_parent: str) -> tuple[dict, list[np.ndarray], dict]:
+    overrides = pc_overrides(instance)
+    worlds = world_matrices(instance, overrides)
+    prefix = f"{root_name}/{zone_parent}/"
+    behaviours: dict[str, list[dict]] = {}
+    for behaviour in instance.behaviours:
+        behaviours.setdefault(behaviour["path"], []).append(behaviour)
+    colliders = {c["path"]: c for c in instance.colliders}
+    zones = {}
+    for index, transform in enumerate(instance.transforms):
+        path = transform["path"]
+        if not path.startswith(prefix) or "/" in path[len(prefix):]:
+            continue
+        entry = place(instance, worlds, index, overrides)
+        zone = next((b for b in behaviours.get(path, []) if b["class"].startswith("Zone")), None)
+        if zone is not None:
+            entry["class"] = zone["class"]
+            entry["fields"] = plain_fields(zone.get("fields"))
+        if path in colliders:
+            collider = colliders[path]
+            centre = worlds[index] @ np.array([*collider["center"], 1.0])
+            size = np.abs(np.array(collider["size"]) * np.linalg.norm(worlds[index][:3, :3], axis=0))
+            entry["collider"] = {"center": collider["center"], "size": collider["size"],
+                                 "worldCenter": rounded(centre[:3]), "worldSize": rounded(size)}
+            if zone is not None and zone["class"] == "ZonePlay" and entry["fields"].get("m_MaxSlots"):
+                entry["slotWidth"] = round(float(size[0]) / entry["fields"]["m_MaxSlots"], 6)
+        zones[path[len(prefix):]] = entry
+    return zones, worlds, overrides
+
+
+def bones_json(instance: Instance, worlds: list[np.ndarray], overrides: dict, names: list[str]) -> dict:
+    found = {}
+    for index, transform in enumerate(instance.transforms):
+        name = transform["path"].rsplit("/", 1)[-1]
+        if name in names and name not in found:
+            found[name] = place(instance, worlds, index, overrides)
+    if missing := [n for n in names if n not in found]:
+        raise LookupError(f"layout bones not found: {missing}")
+    return found
+
+
+def camera_json(instance: Instance, node: str) -> dict:
+    overrides = pc_overrides(instance)
+    worlds = world_matrices(instance, overrides)
+    camera = next((c for c in instance.cameras if c["path"].rsplit("/", 1)[-1] == node), None)
+    if camera is None:
+        raise LookupError(f"no camera {node} in {instance.prefab}")
+    index = next(i for i, t in enumerate(instance.transforms) if t["path"] == camera["path"])
+    world = decompose(worlds[index])
+    result = {"pos": world["p"], "quat": world["r"], "fov": camera["fov"], "near": camera["near"],
+              "far": camera["far"], "gateFit": camera["gateFit"], "path": camera["path"], "source": instance.source,
+              "fovAxis": "vertical", "note": "fixed vertical FOV, no aspect correction in the client: keep 16:9"}
+    cameras = next((b for b in instance.behaviours if b["class"] == "BoardCameras"), None)
+    if cameras:
+        fields = cameras.get("fields") or {}
+        result["fovDefault"] = fields.get("m_FieldOfViewDefault")
+        result["fovZoomed"] = fields.get("m_FieldOfViewZoomed")
+        result["zoomCurve"] = fields.get("m_ZoomCurve")
+    return result
+
+
+def light_json(instance: Instance) -> dict:
+    light = next((x for x in instance.lights if x["type"] == 1), None)  # LightType.Directional
+    if light is None:
+        raise LookupError(f"no directional light in {instance.prefab}")
+    matrix = np.array(light["m"]).reshape(4, 4).T
+    forward = matrix[:3, :3] @ np.array([0.0, 0.0, 1.0])
+    board = next((b for b in instance.behaviours if b["class"] == "BaconBoard"), None)
+    fields = (board or {}).get("fields") or {}
+    return {
+        "path": light["path"],
+        "quat": quaternion(matrix[:3, :3] / np.linalg.norm(matrix[:3, :3], axis=0)),
+        "direction": rounded(forward / np.linalg.norm(forward)),
+        "color": light["color"],
+        "intensity": fields.get("m_DirectionalLightIntensity", light["intensity"]),
+        "shadowStrength": light["shadowStrength"],
+        "ambient": fields.get("m_AmbientColor"),
+        "shadowColor": fields.get("m_ShadowColor"),
+        "source": instance.source,
+    }
+
+
+def attack_json(builder, entries: list[dict]) -> dict:
+    result = {}
+    for entry in entries:
+        instance = builder.walk({**entry, "render": False}, board=True)
+        controller = next((b for b in instance.behaviours if b.get("fields") and "m_AllyInfo" in b["fields"]), None)
+        if controller is None:
+            raise LookupError(f"{entry['prefab']}: no AttackSpellController fields")
+        result[entry["prefab"]] = {"class": controller["class"], "fields": controller["fields"],
+                                   "source": instance.source}
+    return result
+
+
+def layout_json(builder, spec: dict) -> dict:
+    """The `layout.json` document of the scene."""
+    board = builder.walk({**spec["board"], "render": False}, board=True)
+    root_name = board.transforms[0]["path"]
+    zones, worlds, overrides = zones_json(board, root_name, spec["zones"])
+    cameras = builder.walk({**spec["cameras"], "render": False}, board=True)
+    lights = builder.walk({**spec["light"], "render": False}, board=True)
+    return {
+        "version": 1,
+        "space": "unity",
+        "source": board.source,
+        "camera": camera_json(cameras, spec["camera_node"]),
+        "light": light_json(lights),
+        "zones": zones,
+        "bones": bones_json(board, worlds, overrides, spec["bones"]),
+        "attack": attack_json(builder, spec.get("attack", [])),
+        "code": CODE,
+    }

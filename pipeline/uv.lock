@@ -180,6 +180,7 @@ source = { editable = "." }
 dependencies = [
     { name = "numpy" },
     { name = "pillow" },
+    { name = "typetreegeneratorapi" },
     { name = "unitypy" },
 ]
 
@@ -193,6 +194,7 @@ dev = [
 requires-dist = [
     { name = "numpy", specifier = ">=2.2" },
     { name = "pillow", specifier = ">=12" },
+    { name = "typetreegeneratorapi", specifier = "==0.0.10" },
     { name = "unitypy", specifier = "==1.25.4" },
 ]
 
@@ -474,6 +476,23 @@ name = "tpk-ar"
 version = "0.2.4"
 source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/fa/02/654a73cbd323970b5c1551881968dbadec1d697984fff5fdd33b66764dfc/tpk_ar-0.2.4.tar.gz", hash = "sha256:d64897e5a0bcddd58e8a7d4dd922f372da984a0f98bc3b460ec869aab906ee78", size = 10796, upload-time = "2026-08-01T17:52:56.473Z" }
+
+[[package]]
+name = "typetreegeneratorapi"
+version = "0.0.10"
+source = { registry = "https://pypi.org/simple" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/a4/ae/a881d33c296276dd9bf9c0bb8d89acec6301831291fcec5bb12587bc715c/typetreegeneratorapi-0.0.10-cp36-abi3-macosx_11_0_arm64.whl", hash = "sha256:8ba72e60ba512707fe63873d3bb55f8e86d99c0b45d4b5205bd4ca43465cf331", size = 8307535, upload-time = "2025-11-28T13:36:50.91Z" },
+    { url = "https://files.pythonhosted.org/packages/20/07/9ba8ba47c623f6533206c3c15526e91413bef661e457642b727921841b73/typetreegeneratorapi-0.0.10-cp36-abi3-macosx_11_0_x86_64.whl", hash = "sha256:037c8ddddaa39134c7a5ea8c004749d7df6a28a9cdeb89a6ae12c73eeef40ee0", size = 8566995, upload-time = "2025-11-28T13:36:52.525Z" },
+    { url = "https://files.pythonhosted.org/packages/a0/6c/d0d976267909f1e0cd271c7d025c78c3dc6d2a5597f422f67db898689c1e/typetreegeneratorapi-0.0.10-cp36-abi3-manylinux2014_aarch64.whl", hash = "sha256:90b2e132aa2b8698a5ea2698227fb91932bf5c334f89e7fa2394ed401d510aea", size = 8329186, upload-time = "2025-11-28T13:36:54.732Z" },
+    { url = "https://files.pythonhosted.org/packages/e7/fc/ec2d7e5c7fb8f8eb53489aa9387cd21f58da9556b18730a06ada4ce2a81a/typetreegeneratorapi-0.0.10-cp36-abi3-manylinux2014_armv7l.whl", hash = "sha256:ba0f5a7127ea728cd6e8724526910d26e68fece10f433b0481d5b239377c8151", size = 8054460, upload-time = "2025-11-28T13:36:56.223Z" },
+    { url = "https://files.pythonhosted.org/packages/79/f0/cabdd091063c844ffdaf1f5b7a8efce7835556ce81affab5329cdf49b87a/typetreegeneratorapi-0.0.10-cp36-abi3-manylinux2014_x86_64.whl", hash = "sha256:c61b3986d49ccd69d62e5147795d1e82c1f6582cfdd3df169f95dd00cd605219", size = 8613588, upload-time = "2025-11-28T13:36:57.797Z" },
+    { url = "https://files.pythonhosted.org/packages/74/3f/551d1ccac5f76272253d28ea3bd31cf80f35cb093fd062766b6baef72e5d/typetreegeneratorapi-0.0.10-cp36-abi3-musllinux_2_0_aarch64.whl", hash = "sha256:97dcd61e64ff631db53443a72375bbd0cb5727e3aeba762c72629ce0dbfc77a8", size = 8328432, upload-time = "2025-11-28T13:36:59.762Z" },
+    { url = "https://files.pythonhosted.org/packages/ce/16/1f820e201327afcadf42d5208d34b3961d9dae73dc3848eed579e39afc6e/typetreegeneratorapi-0.0.10-cp36-abi3-musllinux_2_0_x86_64.whl", hash = "sha256:a5859d4b10e120e7bb09cbcc4725f2141a09b7591019afe1fb8705a0ffe64353", size = 8613543, upload-time = "2025-11-28T13:37:01.406Z" },
+    { url = "https://files.pythonhosted.org/packages/68/36/e739b865587116ab889f598f3d5f9236c6496298eb1b64ab70960babca6b/typetreegeneratorapi-0.0.10-cp36-abi3-win32.whl", hash = "sha256:aeba7f30accc86a48b844e3ce2dc939184d831da381dd41d6415623228f54e51", size = 7678680, upload-time = "2025-11-28T13:37:03.574Z" },
+    { url = "https://files.pythonhosted.org/packages/ed/bc/f911995cae93fa8fd882a677f6bc304965db6f066bbabdee6e761762d512/typetreegeneratorapi-0.0.10-cp36-abi3-win_amd64.whl", hash = "sha256:e96003e973c8d52d221b4ae50f377bcaf7538f2098e437d5383a1b7f13fa72ba", size = 7859632, upload-time = "2025-11-28T13:37:05.165Z" },
+    { url = "https://files.pythonhosted.org/packages/44/0e/7f9c8cdafcb966d32e6e4c1e4cd333a4706b8d84ef70b2f21e33f68c4c88/typetreegeneratorapi-0.0.10-cp36-abi3-win_arm64.whl", hash = "sha256:b5a6b62e2b6cfe19c9659afd8f194cf7b53380924a7a56447e1c6a5914afbe9a", size = 7529325, upload-time = "2025-11-28T13:37:07.188Z" },
+]
 
 [[package]]
 name = "unitypy"
