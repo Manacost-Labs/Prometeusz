@@ -1,10 +1,10 @@
 // AC3: which files read, which give which error, and that a damaged line is skipped.
-import { describe, expect, it } from 'vitest';
-import { maxTextLength } from '../src/decode.ts';
+import { describe, expect, it, vi } from 'vitest';
+import { inflateInputSize, maxTextLength } from '../src/decode.ts';
 import { int, limits } from '../src/fold.ts';
 import { decodeHpr, parseHpr } from '../src/index.ts';
 import type { ParseResult } from '../src/index.ts';
-import { maxLineLength, maxLines } from '../src/parse.ts';
+import { maxHeaderLength, maxLineLength, maxLines } from '../src/parse.ts';
 import { fixture, replayOf } from './fixtures.ts';
 
 const battlegrounds = fixture('battlegrounds-5th.web.hpr');
@@ -231,19 +231,35 @@ function file(events: string[]): string {
 }
 
 describe('size ceilings, as the site\'s', () => {
-  it('a text over 8 MiB is too large', () => {
-    const text = `${battlegrounds}${'x'.repeat(maxTextLength)}`;
+  it('8 MiB of text read; one character more is too large', () => {
+    // The padding is a last line after the G line, which no step reads.
+    const fits = `${battlegrounds}${'x'.repeat(maxTextLength - battlegrounds.length)}`;
 
-    expect(parseHpr(text)).toStrictEqual({ ok: false, error: 'TOO_LARGE' });
+    expect(fits).toHaveLength(maxTextLength);
+    expect(parseHpr(fits).ok).toBe(true);
+    expect(parseHpr(`${fits}x`)).toStrictEqual({ ok: false, error: 'TOO_LARGE' });
   });
 
-  it('more lines than 100 000 events and the three around them is too large', () => {
-    const lines = battlegrounds.trimEnd().split('\n');
-    const fits = [...lines, ...Array<string>(maxLines + 3 - lines.length).fill('')].join('\n');
-    const over = `${fits}\nV L RESOURCES 3`;
+  it('100 000 events with the format line, the header and the G line read; one line more is too large', () => {
+    const events = ['E 1 L PLAY 0 TB_BaconShop_HERO_01 HERO', 'T 1 0', ...Array<string>(maxLines - 2).fill('V L RESOURCES 3')];
+    const fits = `${file(events)}G {}`;
 
-    expect(parseHpr(fits).ok).toBe(true);
-    expect(parseHpr(over)).toStrictEqual({ ok: false, error: 'TOO_LARGE' });
+    expect(fits.split('\n')).toHaveLength(maxLines + 3);
+    expect(replayOf(parseHpr(fits)).steps.map(s => s.frame.kind)).toEqual(['Start', 'TurnStart']);
+    expect(parseHpr(`${fits}${'\n'.repeat(50_000)}`).ok).toBe(true);
+    expect(parseHpr(`${fits}\nG {}`)).toStrictEqual({ ok: false, error: 'TOO_LARGE' });
+  });
+
+  it('a header line of 64 KiB reads; a longer one is no replay', () => {
+    const header = (length: number): string => {
+      const bare = '{"kind":"battlegrounds","events":2,"summary":{"pad":""}}';
+      return bare.replace('"pad":""', `"pad":"${'x'.repeat(length - bare.length)}"`);
+    };
+    const text = (length: number): string => `HPR4\n${header(length)}\nE 1 L PLAY 0 TB_BaconShop_HERO_01 HERO\nT 1 0\n`;
+
+    expect(header(maxHeaderLength)).toHaveLength(maxHeaderLength);
+    expect(parseHpr(text(maxHeaderLength)).ok).toBe(true);
+    expect(parseHpr(text(maxHeaderLength + 1))).toStrictEqual({ ok: false, error: 'NOT_A_REPLAY' });
   });
 
   it('a gzip bomb is inflated no further than the ceiling', async () => {
@@ -263,12 +279,48 @@ describe('size ceilings, as the site\'s', () => {
     expect(parseHpr(text)).toStrictEqual({ ok: false, error: 'TOO_LARGE' });
   });
 
-  it('an event line over 512 characters is skipped as damaged', () => {
-    const long = `E 6 L PLAY 1 BG26_801 MINION ATK=99${' TAUNT=1'.repeat(70)}`;
+  it('an event line of 512 characters reads; a longer one is skipped as damaged', () => {
+    // `V n TAG v` reads its first four tokens; the rest pads the line to its length.
+    const line = (length: number): string => `V 6 ATK 99 ${'x'.repeat(length - 'V 6 ATK 99 '.length)}`;
+    const attack = (text: string): number | undefined => replayOf(parseHpr(text)).steps
+      .find(s => s.frame.kind === 'Attack' && s.frame.actor?.id === 9)?.frame.cards.find(c => c.id === 6)?.attack;
 
-    expect(long.length).toBeGreaterThan(maxLineLength);
-    expect(replayOf(parseHpr(withLine(battlegrounds, 28, long))).steps)
+    expect(line(maxLineLength)).toHaveLength(maxLineLength);
+    expect(attack(withLine(battlegrounds, 28, line(maxLineLength)))).toBe(99);
+    expect(replayOf(parseHpr(withLine(battlegrounds, 28, line(maxLineLength + 1)))).steps)
       .toStrictEqual(replayOf(parseHpr(battlegrounds)).steps);
+  });
+
+  it('feeds the inflater 4 KiB at a time', async () => {
+    const Real = globalThis.DecompressionStream;
+    const written: number[] = [];
+    vi.stubGlobal('DecompressionStream', class {
+      readonly readable: ReadableStream<Uint8Array>;
+      readonly writable: WritableStream<BufferSource>;
+      constructor(format: CompressionFormat) {
+        const inner = new Real(format);
+        const spy = new TransformStream<BufferSource, BufferSource>({
+          transform(chunk, controller) {
+            written.push(chunk.byteLength);
+            controller.enqueue(chunk);
+          },
+        });
+        void spy.readable.pipeTo(inner.writable).catch(() => undefined);
+        this.readable = inner.readable;
+        this.writable = spy.writable;
+      }
+    });
+    try {
+      const noise = Array.from({ length: 20_000 }, (_, i) => String((i * 7919) % 100_003)).join(' ');
+      const bytes = await gzip(`${battlegrounds}${noise}`);
+
+      expect(await decodeHpr(bytes)).toMatch(/^HPR4\n/);
+      expect(bytes.length).toBeGreaterThan(4 * inflateInputSize);
+      expect(written.length).toBeGreaterThan(4);
+      expect(Math.max(...written)).toBeLessThanOrEqual(inflateInputSize);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
 
@@ -302,7 +354,24 @@ describe('a file within the grammar that would take all memory is cut', () => {
     expect(snapshots).toBeGreaterThan(limits.snapshots - 200);
   });
 
-  it('a choice keeps at most 16 picks, however many follow', () => {
+  it('a ceiling met before the first frame is too large, not a file without steps', () => {
+    const cards = Array.from({ length: limits.shownCards + 1 }, (_, i) => `E ${String(i + 1)} L PLAY 1 BGS_004 MINION`);
+    const rows = Array.from({ length: limits.leaders + 1 }, (_, i) => `L ${String(i)} - BG20_HERO_102 1 30 0 1`);
+
+    expect(parseHpr(file(['T 1 0', ...cards]))).toStrictEqual({ ok: false, error: 'TOO_LARGE' });
+    expect(parseHpr(file([...rows, 'T 1 0']))).toStrictEqual({ ok: false, error: 'TOO_LARGE' });
+    expect(replayOf(parseHpr(file(['T 1 0', ...cards.slice(0, -1)]))).truncated).toBe(false);
+  });
+
+  it('an open choice keeps at most 16 picks, however many follow', () => {
+    const events = ['E 1 L PLAY 0 TB_BaconShop_HERO_01 HERO', 'T 1 0', 'C DISCOVER - BGS_004,BGS_039',
+      ...Array<string>(30_000).fill('c BGS_004'), 'M BUY -'];
+    const choice = replayOf(parseHpr(file(events))).steps.find(s => s.frame.kind === 'Choice')?.frame.choice;
+
+    expect(choice?.picked).toHaveLength(limits.options);
+  });
+
+  it('a closed choice keeps at most 16 picks, however many follow', () => {
     const events = ['E 1 L PLAY 0 TB_BaconShop_HERO_01 HERO', 'T 1 0', 'C DISCOVER - BGS_004,BGS_039', 'M BUY -',
       ...Array<string>(30_000).fill('c BGS_004')];
     const choice = replayOf(parseHpr(file(events))).steps.find(s => s.frame.kind === 'Choice')?.frame.choice;
@@ -310,11 +379,14 @@ describe('a file within the grammar that would take all memory is cut', () => {
     expect(choice?.picked).toHaveLength(limits.options);
   });
 
-  it('a choice of more than 16 options is a damaged line', () => {
-    const options = Array.from({ length: 17 }, (_, i) => `BGS_${String(i)}`).join(',');
-    const steps = replayOf(parseHpr(file(['E 1 L PLAY 0 TB_BaconShop_HERO_01 HERO', 'T 1 0', `C DISCOVER - ${options}`,
-      'M BUY -']))).steps;
+  it('a choice of 16 options reads; one of 17 is a damaged line', () => {
+    const kinds = (count: number): string[] => {
+      const options = Array.from({ length: count }, (_, i) => `BGS_${String(i)}`).join(',');
+      return replayOf(parseHpr(file(['E 1 L PLAY 0 TB_BaconShop_HERO_01 HERO', 'T 1 0', `C DISCOVER - ${options}`,
+        'M BUY -']))).steps.map(s => s.frame.kind);
+    };
 
-    expect(steps.map(s => s.frame.kind)).toEqual(['Start', 'TurnStart', 'Buy']);
+    expect(kinds(limits.options)).toEqual(['Start', 'TurnStart', 'Choice', 'Buy']);
+    expect(kinds(limits.options + 1)).toEqual(['Start', 'TurnStart', 'Buy']);
   });
 });

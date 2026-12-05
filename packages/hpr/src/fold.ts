@@ -1,5 +1,5 @@
 // Port of BattlegroundsMatchReplay.Folder (Hearthpulse, src/Hearthpulse.Core/Replay/BattlegroundsMatchReplay.cs,
-// main dbf0c083; the owner's code). The frames must stay equal to the C# ones: the fixtures of parity.test.ts are
+// commit 24688087 of P1; the owner's code). The frames must stay equal to the C# ones: the fixtures of parity.test.ts are
 // written by Hearthpulse's BgFramesGoldenTests.
 import type { BgCard, BgChange, BgChoice, BgFrame, BgLeader, BgStep, Phase, Side, StepKind } from './types.ts';
 
