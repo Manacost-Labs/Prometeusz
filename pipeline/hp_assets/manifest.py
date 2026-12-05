@@ -1,0 +1,144 @@
+"""The asset pack contract: `manifest.json`, its keys and sources, and writes that leave unchanged files alone."""
+
+from __future__ import annotations
+
+import hashlib
+import io
+import json
+import re
+from dataclasses import dataclass
+from pathlib import Path
+
+from PIL import Image
+
+SCHEMA = 1
+REQUIRED_KEYS = (
+    "board.tavern",
+    "minion.frame",
+    "minion.frame.golden",
+    "minion.mask",
+    "minion.attack",
+    "minion.health",
+    "minion.taunt",
+    "minion.shield",
+    "hero.frame",
+    "fx.damage",
+)
+OPTIONAL_KEYS = (
+    "board.combat",
+    "minion.taunt.golden",
+    "minion.reborn",
+    "minion.poison",
+    "minion.venom",
+    "minion.windfury",
+    "minion.stealth",
+    "minion.frozen",
+    "minion.deathrattle",
+    "minion.tier",
+    "hero.health",
+    "hero.armor",
+    "hero.power.frame",
+    "trinket.frame",
+    "bob.portrait",
+    "tavern.star",
+    "button.refresh",
+    "button.freeze",
+    "button.upgrade",
+    "gold.coin",
+    "choice.glow",
+)
+# The card's decision allows the wiki images (Hearthpulse BgKeywords) only for these when the client has nothing usable.
+WIKI_KEYS = frozenset(
+    {"minion.frame", "minion.frame.golden", "minion.attack", "minion.health", "minion.taunt", "minion.taunt.golden",
+     "minion.shield"}
+)
+SOURCE = re.compile(
+    r"^(?:[\w.-]+\.(?:unity3d|assets):[^:]+"
+    r"|mesh:[\w.-]+\.unity3d:[^+]+\+.+"
+    r"|derived:[\w.]+"
+    r"|wiki:[\w.-]+"
+    r"|hsjson:art/512x/.+)$"
+)
+
+
+def sha256_hex(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def write_if_changed(path: Path, data: bytes) -> bool:
+    """Writes through a temporary file only when the bytes differ, so a rebuild keeps files and their times."""
+    if path.is_file() and path.read_bytes() == data:
+        return False
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_name(path.name + ".part")
+    temporary.write_bytes(data)
+    temporary.replace(path)
+    return True
+
+
+def lossless_webp(image: Image.Image) -> bytes:
+    """As in the game: no resampling, alpha kept, colour under transparent pixels kept (`exact`)."""
+    buffer = io.BytesIO()
+    image.save(buffer, "WEBP", lossless=True, quality=100, method=6, exact=True)
+    return buffer.getvalue()
+
+
+def source_allowed(key: str, source: str) -> bool:
+    if not SOURCE.match(source):
+        return False
+    return not source.startswith("wiki:") or key in WIKI_KEYS
+
+
+@dataclass(frozen=True)
+class PackImage:
+    key: str
+    image: Image.Image
+    source: str
+
+
+def image_entries(root: Path, images: list[PackImage]) -> dict[str, dict]:
+    entries = {}
+    for item in sorted(images, key=lambda i: i.key):
+        if not source_allowed(item.key, item.source):
+            raise ValueError(f"{item.key}: source {item.source!r} is not allowed")
+        data = lossless_webp(item.image)
+        file = f"ui/{item.key}.webp"
+        write_if_changed(root / file, data)
+        entries[item.key] = {
+            "file": file,
+            "w": item.image.width,
+            "h": item.image.height,
+            "sha256": sha256_hex(data),
+            "source": item.source,
+        }
+    return entries
+
+
+def manifest_bytes(manifest: dict) -> bytes:
+    return (json.dumps(manifest, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
+
+
+def write_manifest(root: Path, manifest: dict) -> dict:
+    """Keeps the previous `created` when nothing else changed, so a rebuild rewrites nothing."""
+    path = root / "manifest.json"
+    if path.is_file():
+        previous = json.loads(path.read_text(encoding="utf-8"))
+        if {**previous, "created": None} == {**manifest, "created": None}:
+            manifest = {**manifest, "created": previous["created"]}
+    write_if_changed(path, manifest_bytes(manifest))
+    return manifest
+
+
+def write_current(out: Path, build: str) -> None:
+    write_if_changed(out / "current.json", (json.dumps({"build": build}) + "\n").encode("utf-8"))
+
+
+def remove_unlisted(folder: Path, keep: set[str]) -> list[str]:
+    """Deletes files of an earlier build run that the new manifest no longer lists (renamed keys, dropped cards)."""
+    removed = []
+    if folder.is_dir():
+        for path in folder.iterdir():
+            if path.is_file() and path.name not in keep:
+                path.unlink()
+                removed.append(path.name)
+    return removed

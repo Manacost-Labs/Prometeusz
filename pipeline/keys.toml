@@ -1,0 +1,221 @@
+# Pack key -> client object. Two kinds of entries:
+# [keys.*]   flat images (`images` in the manifest): the 2D player's layers and the 3D player's fallback.
+#            kind: texture (default) | mesh (orthographic render) | derived | wiki. `look` is the census name search.
+# [models.*] prefab nodes exported as glTF + Unity materials + textures (`models`): the "точь-в-точь" path.
+# Choices and candidates: reference/tasks/TASK-2026-12-05-web-replay-player/census-P2.md.
+
+[keys."board.tavern"]
+look = '^Default_C_|^BaconBoard|Bacon_\w*GameplayArea'
+bundle = "initial_bgs_global-9f496f52-texture-0.unity3d"
+family = "initial_bgs_global-*-texture-*.unity3d"
+object = "Default_C_GameplayArea_Texture"
+why = "the default Battlegrounds board (Default_C set: gameplay area, frame, hero trays, corners); the play surface"
+
+[keys."minion.frame"]
+kind = "mesh"
+look = '^GenFX_Card_Inplay_D$|InPlay_AllyFrame$|^Card_InPlay_AllyFrame'
+mesh_bundle = "essential_base_global-mesh-0.unity3d"
+mesh = "Card_InPlay_Ally_mesh"
+bundle = "essential_base_global-texture-2.unity3d"
+object = "GenFX_Card_InPlay_AllyFrame"
+cover = "Card_InPlay_Ally_Portrait_mesh"
+axes = "xz"
+flip = true
+bounds = [-1.0, -1.25, 1.0, 1.25]
+ppu = 200
+why = "Card_Play_Ally/RootObject/Card_InPlay_Ally/Mesh renders this atlas on Card_InPlay_Ally_mesh (material GenFX_Card_InPlay_AllyFrame InPlay); what lies under the portrait plane is cut out"
+
+[keys."minion.frame.golden"]
+kind = "mesh"
+look = 'AllyFrame_Gold|^GenFX_Card_Inplay_Diamond$|Inplay\w*Premium$'
+mesh_bundle = "essential_base_global-mesh-0.unity3d"
+mesh = "Card_InPlay_Ally_mesh"
+bundle = "essential_base_global-texture-2.unity3d"
+object = "GenFX_Card_InPlay_AllyFrame_Gold"
+cover = "Card_InPlay_Ally_Portrait_mesh"
+axes = "xz"
+flip = true
+bounds = [-1.0, -1.25, 1.0, 1.25]
+ppu = 200
+why = "the same mesh with material GenFX_Card_InPlay_AllyFrameGold (its _MainTex), on the same canvas as minion.frame"
+
+[keys."minion.mask"]
+kind = "derived"
+derive = "minion.frame"
+
+[keys."minion.attack"]
+kind = "wiki"
+look = '^Gem_Attack|Attack_?Gem'
+wiki = "attack.png"
+why = "the client gem is 3D (polySurface6 + GenFX_Gem_Attack_Gem, scrolling shader; see models.minion.attack); its flat Gem_Attack_D_Fake is DXT1 without alpha"
+
+[keys."minion.health"]
+kind = "wiki"
+look = '^Gem_Health|Health_?Gem'
+wiki = "health.png"
+why = "as minion.attack: mesh_Gem_Health + GenFX_Gem_Health_Gem in models; Gem_Health_D_Fake has no alpha"
+
+[keys."minion.taunt"]
+kind = "mesh"
+look = 'taunt'
+mesh_bundle = "essential_base_global-mesh-0.unity3d"
+mesh = "TauntShield_mesh"
+bundle = "essential_base_global-texture-2.unity3d"
+object = "GenFX_ally_taunt_d"
+axes = "xz"
+flip = true
+ppu = 200
+why = "Card_Play_Ally_Taunt/GameObjectContainer/Taunt_Shield_mesh: TauntShield_mesh with material GenFX_Taunt_Shield-mat_tauntshield"
+
+[keys."minion.taunt.golden"]
+kind = "mesh"
+mesh_bundle = "essential_base_global-mesh-0.unity3d"
+mesh = "TauntShield_mesh"
+bundle = "initial_base_global-41caf0cf-texture-0.unity3d"
+family = "initial_base_global-*-texture-*.unity3d"
+object = "GenFX_ally_taunt_gold"
+axes = "xz"
+flip = true
+ppu = 200
+why = "Card_Play_Ally_Taunt_Premium uses the same mesh with the gold shield texture"
+
+[keys."minion.shield"]
+look = '^DivineShield_(Bubble|Glow|Mask)|^DamageShield'
+bundle = "initial_base_global-8411aad9-texture-26.unity3d"
+family = "initial_base_global-*-texture-*.unity3d"
+object = "DivineShield_Bubble2"
+why = "the golden bubble with its own alpha; Card_Play_Ally_DivineShield animates several quads and shells (models.minion.shield)"
+
+[keys."hero.frame"]
+kind = "mesh"
+look = '^BaconGenFX_HeroFrame|^HeroFrame|^GenFX_HeroFrame|^Hero_?Frame|^Board_HeroTray'
+mesh_bundle = "initial_base_global-c9f52d29-mesh-2.unity3d"
+mesh = "Hero_Frame"
+bundle = "essential_base_global-texture-2.unity3d"
+object = "GenFX_HeroFrame"
+axes = "xz"
+flip = true
+ppu = 200
+why = "material HeroFrame (_MainTex GenFX_HeroFrame) of Card_Play_Hero; Hero_Frame is the rim alone, so the portrait opening stays clear"
+
+[keys."fx.damage"]
+look = 'BloodSplat|DamageSplat'
+bundle = "essential_base_global-texture-1.unity3d"
+object = "BloodSplatA"
+why = "Card_Play_Ally_DamageSplat/BloodSplat_mesh, the default damage splat, uses material BloodSplatYellow = BloodSplatA"
+
+[keys."minion.poison"]
+look = '^Poisonous'
+bundle = "initial_base_global-8411aad9-texture-13.unity3d"
+family = "initial_base_global-*-texture-*.unity3d"
+object = "Poisonous"
+
+[keys."minion.venom"]
+look = '^Venomous'
+bundle = "initial_base_global-8411aad9-texture-20.unity3d"
+family = "initial_base_global-*-texture-*.unity3d"
+object = "Venomous"
+
+[keys."minion.reborn"]
+look = 'Reborn'
+bundle = "initial_base_global-8411aad9-texture-26.unity3d"
+family = "initial_base_global-*-texture-*.unity3d"
+object = "RebornMinionGlow"
+
+[keys."minion.deathrattle"]
+look = 'Death_?rattle'
+bundle = "initial_base_global-41caf0cf-texture-1.unity3d"
+family = "initial_base_global-*-texture-*.unity3d"
+object = "GenFX_Deathrattle_Skull"
+
+[keys."hero.armor"]
+look = '^Armor_D|^ArmorGlow'
+bundle = "initial_base_global-8411aad9-texture-10.unity3d"
+family = "initial_base_global-*-texture-*.unity3d"
+object = "Armor_D_Light"
+
+[keys."bob.portrait"]
+look = '\bBob\b|_Bob_|Bartender'
+bundle = "essential_base_global-texture-0.unity3d"
+object = "brassRing_bob_alpha"
+
+[keys."gold.coin"]
+look = '^Coin|Bacon\w*Coin|Gold_?Coin'
+bundle = "essential_base_global-texture-0.unity3d"
+object = "GoldCoin"
+
+[fonts.numbers]
+assets = "resources.assets"
+object = "Belwe_Outline"
+
+# 3D models: prefab nodes exported as glTF meshes, Unity material JSON and the textures they use, untouched.
+# `nodes`/`anchors` are paths below the prefab root (fnmatch patterns for nodes).
+
+[models."minion.frame"]
+prefab = "Card_Play_Ally"
+nodes = ["RootObject/Card_InPlay_Ally/Mesh"]
+anchors = ["RootObject/AttackObject", "RootObject/AttackObject/AttackUberText", "RootObject/HealthObject",
+           "RootObject/HealthObject/HealthUberText", "RootObject/Card_InPlay_Ally"]
+why = "the in-play minion actor; submesh 0 is the portrait disk, 1 the frame"
+
+[models."minion.frame.golden"]
+prefab = "Card_Play_Ally"
+nodes = ["RootObject/Card_InPlay_Ally/Mesh"]
+materials = ["GenFX_Card_InPlay-AllyPortrait InPlay", "GenFX_Card_InPlay_AllyFrameGold"]
+why = "no golden actor prefab: the client swaps the frame material at runtime (material GenFX_Card_InPlay_AllyFrameGold)"
+
+[models."minion.attack"]
+prefab = "Card_Play_Ally"
+nodes = ["RootObject/AttackObject/Gem_Attack"]
+
+[models."minion.health"]
+prefab = "Card_Play_Ally"
+nodes = ["RootObject/HealthObject/Gem_Health"]
+
+[models."minion.taunt"]
+prefab = "Card_Play_Ally_Taunt"
+nodes = ["*/Taunt_Shield_mesh", "*/Taunt_Shield_Gleam_mesh"]
+
+[models."minion.taunt.golden"]
+prefab = "Card_Play_Ally_Taunt_Premium"
+nodes = ["*/Taunt_Shield_mesh", "*/Taunt_Shield_Gleam_mesh"]
+
+[models."minion.shield"]
+prefab = "Card_Play_Ally_DivineShield"
+nodes = ["*"]
+
+[models."minion.reborn"]
+prefab = "Card_Play_Ally_Reborn"
+nodes = ["*"]
+
+[models."minion.poison"]
+prefab = "Card_Play_Ally_Poisonous_Quick"
+nodes = ["*"]
+
+[models."minion.venom"]
+prefab = "Card_Play_Ally_Venomous_Quick"
+nodes = ["*"]
+
+[models."minion.windfury"]
+prefab = "Card_Play_Ally_WindFury_Idle"
+nodes = ["*"]
+
+[models."minion.stealth"]
+prefab = "Card_Play_Ally_Stealth"
+nodes = ["*"]
+
+[models."minion.deathrattle"]
+prefab = "Card_Play_Ally_DeathRattle_Idle"
+nodes = ["*"]
+
+[models."hero.frame"]
+prefab = "Card_Play_Hero"
+nodes = ["*/Mesh", "Mesh"]
+
+[models."hero.power.frame"]
+prefab = "Card_Play_HeroPower"
+nodes = ["*/Mesh", "Mesh", "*/Gem_Mana", "Gem_Mana"]
+
+[models."fx.damage"]
+prefab = "Card_Play_Ally_DamageSplat"
+nodes = ["*"]
