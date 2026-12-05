@@ -25,6 +25,9 @@ The dev server (`packages/player/vite.config.ts`) serves:
 | `/fixtures/…` | `packages/hpr/test/fixtures/` | no-cache |
 | `/api/…` | proxy to `https://hearthpulse.net` | as the site answers |
 
+`dev/serve-folder.ts` serves GET and HEAD only, nothing outside the folder and no path with a part starting with
+a dot (the pack's `.cache`, `.staging`).
+
 The dev page (`index.html`, `src/main.ts`) opens a replay by its button, by a file dropped anywhere on the window,
 by `?src=<path on this host>` (another host is ignored) or by `?id=<10 base62>` (the site's replay through the proxy).
 `?lang=en` switches the language; the choice is kept. A new file or language replaces the player, paused; a language
