@@ -50,7 +50,7 @@ def render_numbers(font: ImageFont.FreeTypeFont, face: str, page_file: str = "nu
         placed.append((char, glyph, x, y, x_offset, y_offset, advance))
         x += glyph.width + PADDING
         row_height = max(row_height, glyph.height)
-    height = 1 << (y + row_height).bit_length()
+    height = 1 << (y + row_height - 1).bit_length()
     page = Image.new("RGBA", (ATLAS_WIDTH, height), (0, 0, 0, 0))
 
     lines = [

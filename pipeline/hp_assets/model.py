@@ -190,9 +190,9 @@ class PrefabNode:
 
 
 class Prefab:
-    """The GameObject tree of one root in a prefab bundle: node paths, transforms, meshes and their materials."""
+    """The GameObject trees of a prefab bundle: node paths, transforms, meshes and their materials, read once."""
 
-    def __init__(self, objects, root_transform: int) -> None:
+    def __init__(self, objects) -> None:
         self.objects = {obj.path_id: obj for obj in objects}
         self.trees: dict[int, dict] = {}
         self.components: dict[int, list[tuple[str, dict]]] = defaultdict(list)
@@ -200,14 +200,14 @@ class Prefab:
             if obj.type.name in ("MeshFilter", "MeshRenderer", "SkinnedMeshRenderer"):
                 tree = self.tree(obj.path_id)
                 self.components[tree["m_GameObject"]["m_PathID"]].append((obj.type.name, tree))
-        self.root = root_transform
 
     def tree(self, path_id: int) -> dict:
         if path_id not in self.trees:
             self.trees[path_id] = self.objects[path_id].read_typetree()
         return self.trees[path_id]
 
-    def nodes(self) -> list[PrefabNode]:
+    def nodes(self, root_transform: int) -> list[PrefabNode]:
+        """Every node below the root (its Transform path id), the root first, children in prefab order."""
         found: list[PrefabNode] = []
 
         def walk(transform_id: int, parent: str, parent_matrix: np.ndarray, parent_active: bool) -> None:
@@ -228,7 +228,7 @@ class Prefab:
             for child in transform["m_Children"]:
                 walk(child["m_PathID"], path, matrix, active)
 
-        walk(self.root, "", np.eye(4), True)
+        walk(root_transform, "", np.eye(4), True)
         return found
 
 
@@ -263,6 +263,7 @@ class ModelExporter:
         self.client, self.index, self.root = client, index, root
         self.write, self.lossless = write, lossless
         self.bundles: dict[str, dict[int, object]] = {}
+        self.prefabs: dict[str, Prefab] = {}
         self.textures: dict[int, dict] = {}
         self.materials: dict[int, dict] = {}
         self.meshes: dict[tuple, dict] = {}
@@ -327,8 +328,9 @@ class ModelExporter:
 
     def model(self, spec: ModelSpec) -> dict:
         root = self.index.named("Prefab", spec.prefab)
-        prefab = Prefab(list(self.objects(root.bundle).values()), root.path_id)
-        nodes = prefab.nodes()
+        if root.bundle not in self.prefabs:
+            self.prefabs[root.bundle] = Prefab(list(self.objects(root.bundle).values()))
+        nodes = self.prefabs[root.bundle].nodes(root.path_id)
         chosen = [
             n for n in nodes
             if n.mesh and any(fnmatch.fnmatchcase(n.path.partition("/")[2], p) for p in spec.nodes)

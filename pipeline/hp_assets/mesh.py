@@ -1,9 +1,8 @@
 """Orthographic rendering of a textured client mesh into a flat RGBA image.
 
-Rasteriser of Zulut30/buildbgframe (`scripts/compose.py`, `render_mesh_wind`): the mesh comes in as UnityPy's OBJ
-export, each triangle is filled by barycentric weights and samples the texture at its UV (nearest texel). Added here:
-a depth buffer on the axis the camera looks along, the cut under a covering mesh (the portrait over the frame) and a
-2x render averaged down for smooth edges.
+Rasteriser of Zulut30/buildbgframe (`scripts/compose.py`, `render_mesh_wind`): each triangle is filled by barycentric
+weights and samples the texture at its UV (nearest texel). Added here: a depth buffer on the axis the camera looks
+along, the cut under a covering mesh (the portrait over the frame) and a 2x render averaged down for smooth edges.
 """
 
 from __future__ import annotations
@@ -16,19 +15,6 @@ from PIL import Image
 AXES = {"x": 0, "y": 1, "z": 2}
 SUPERSAMPLE = 2
 COPLANAR = 1e-4  # the frame's inner disk lies in the portrait's plane (Card_InPlay_Ally_mesh, 37.2)
-
-
-def parse_obj(text: str) -> tuple[np.ndarray, np.ndarray, list[list[tuple[int, int]]]]:
-    vertices, uvs, faces = [], [], []
-    for line in text.splitlines():
-        if line.startswith("v "):
-            vertices.append([float(x) for x in line.split()[1:4]])
-        elif line.startswith("vt "):
-            uvs.append([float(x) for x in line.split()[1:3]])
-        elif line.startswith("f "):
-            corners = [tuple(int(i) - 1 for i in corner.split("/")[:2]) for corner in line.split()[1:]]
-            faces += [[corners[0], corners[i], corners[i + 1]] for i in range(1, len(corners) - 1)]
-    return np.asarray(vertices, dtype=np.float64), np.asarray(uvs, dtype=np.float64), faces
 
 
 @dataclass(frozen=True)

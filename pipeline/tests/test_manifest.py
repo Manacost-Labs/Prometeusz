@@ -33,7 +33,7 @@ def frame() -> Image.Image:
     return image
 
 
-def synthetic_images(client, specs):
+def synthetic_images(client, specs, wiki_dir, guard):
     images = [PackImage(key, Image.new("RGBA", (32, 24), (index * 20, 0, 0, 128)), f"{BUNDLE}:{key}_tex")
               for index, key in enumerate(REQUIRED_KEYS) if key not in ("minion.frame", "minion.mask")]
     images.append(PackImage("minion.frame", frame(), f"{BUNDLE}:MinionFrame"))
@@ -49,7 +49,7 @@ QUAD = MeshData(
 )
 
 
-def synthetic_models(client, root, raw_keys, cache, jobs):
+def synthetic_models(client, root, raw_keys, cache, jobs, guard):
     """What ModelExporter writes for one node: a GLB, a material JSON and the texture it names."""
     exporter = ModelExporter(client, None, root, write_if_changed, lossless_webp)
     texture = exporter.entry("textures", "Frame.00000001.webp", lossless_webp(frame()), f"{BUNDLE}:Frame", w=64, h=80)
@@ -86,8 +86,8 @@ def pack(tmp_path, monkeypatch):
     client = Client(game=tmp_path / "game", product="hs_beta", build=BUILD, unity="6000.3.25f1")
     out = tmp_path / "hs-assets"
 
-    def run():
-        return build_module.build(client, out, keys, out / ".cache", 2, fetch, client_art=False)
+    def run(guard=build_module.hs.no_guard):
+        return build_module.build(client, out, keys, out / ".cache", 2, fetch, client_art=False, guard=guard)
 
     run()
     return out, run
@@ -104,8 +104,10 @@ def test_the_pack_holds_every_required_key_with_a_matching_file(pack):
             assert image.size == (entry["w"], entry["h"])
             assert image.format == "WEBP"
     assert manifest["images"]["minion.mask"]["source"] == "derived:minion.frame"
-    assert manifest["art"] == {"pattern": "art/{cardId}.webp", "size": 512, "count": 1, "missing": ["BGS_004"],
+    assert manifest["art"] == {"pattern": "art/{cardId}.webp", "alias": {}, "size": 512, "count": 1, "cards": 1,
+                               "missing": ["BGS_004"], "excludedTypes": ["ENCHANTMENT"], "excluded": 0,
                                "sources": "art-sources.json", "fallback": ["BG19_010"]}
+    assert manifest["cardsSource"] == "hsjson:1"
     assert manifest["models"]["minion.frame"]["nodes"][0]["mesh"]["submeshes"] == 1
     assert manifest["fonts"]["numbers"]["glyphs"] == "0123456789+-,./kMB"
     assert json.loads((out / "current.json").read_text(encoding="utf-8")) == {"build": BUILD}
@@ -149,9 +151,13 @@ def edit_manifest(out, change):
         (lambda m: m["images"]["hero.frame"].update(source="https://example.com/frame.png"), "is not allowed"),
         (lambda m: m["art"].update(count=5), "art.count is 5"),
         (lambda m: m["art"].update(missing=[]), "neither art nor a missing entry"),
-        (lambda m: m["client"].update(build="1.0"), "is not the folder name"),
+        (lambda m: m["client"].update(build="1.0"), "client.build '1.0' is not"),
         (lambda m: m["models"]["minion.frame"]["nodes"][0]["mesh"].update(sha256="0" * 64), "models.minion.frame"),
         (lambda m: m["models"]["minion.frame"]["nodes"][0].update(matrix=[1, 0]), "matrix is not 4x4"),
+        (lambda m: m["models"]["minion.frame"]["nodes"][0]["materials"][0].update(source="https://x/frame.json"),
+         "source 'https://x/frame.json' is not allowed"),
+        (lambda m: m["fonts"]["numbers"].update(source="fonts/Belwe.ttf"), "fonts.numbers: source"),
+        (lambda m: m["art"].update(alias={"BGS_004": "BG19_010"}), "art listed as missing but present"),
     ],
 )
 def test_verify_reports_a_broken_manifest(pack, capsys, change, message):
@@ -194,3 +200,72 @@ def test_verify_requires_current_json_to_point_at_the_pack(pack, capsys):
 )
 def test_sources_follow_the_contract(key, source, allowed):
     assert source_allowed(key, source) is allowed
+
+
+def test_verify_reports_files_the_manifest_does_not_name(pack, capsys):
+    out, _ = pack
+    (out / BUILD / "ui" / "stale.webp").write_bytes(b"x")
+    (out / BUILD / "fonts" / "Belwe.ttf").write_bytes(b"x")
+    assert verify.main([str(out / BUILD)]) == 1
+    printed = capsys.readouterr().out
+    assert "unlisted file in the pack: ui/stale.webp" in printed
+    assert "font file in the pack: fonts/Belwe.ttf" in printed
+
+
+def snapshot(out):
+    return {p.relative_to(out).as_posix(): p.read_bytes() for p in out.rglob("*") if p.is_file()
+            and ".cache" not in p.parts}
+
+
+def test_a_failed_build_leaves_the_live_pack_and_current_json(pack, monkeypatch):
+    out, run = pack
+    before = snapshot(out)
+
+    def broken(*args):
+        raise RuntimeError("models failed")
+
+    monkeypatch.setattr(build_module, "collect_models", broken)
+    with pytest.raises(RuntimeError):
+        run()
+    assert snapshot(out) == before
+    assert not (out / f".{BUILD}.staging").exists()
+    assert verify.main([str(out / BUILD)]) == 0
+
+
+def test_a_pack_that_fails_verify_is_not_swapped_in(pack, monkeypatch):
+    out, run = pack
+    before = snapshot(out)
+    monkeypatch.setattr(build_module, "collect_images",
+                        lambda *a: [i for i in synthetic_images(*a) if i.key != "fx.damage"])
+    with pytest.raises(build_module.BuildError, match=r"required key fx\.damage"):
+        run()
+    assert snapshot(out) == before
+
+
+def test_the_game_starting_mid_build_stops_it_and_keeps_the_live_pack(pack):
+    out, run = pack
+    before = snapshot(out)
+    calls = []
+
+    def guard(force=False):
+        calls.append(force)
+        if len(calls) == 1:
+            raise build_module.hs.ClientRunning(["Hearthstone.exe"])
+
+    with pytest.raises(build_module.hs.ClientRunning):
+        run(guard)
+    assert snapshot(out) == before
+    assert not (out / f".{BUILD}.staging").exists()
+
+
+def test_a_wiki_image_must_be_the_pinned_version(tmp_path):
+    Image.new("RGBA", (4, 4), "red").save(tmp_path / "attack.png")
+    digest = build_module.sha256_hex((tmp_path / "attack.png").read_bytes())
+    spec = build_module.KeySpec("minion.attack", kind="wiki", wiki="attack.png", wiki_sha256=digest)
+    image = build_module.wiki_image(spec, tmp_path)
+    assert (image.source, image.source_sha256) == ("wiki:attack.png", digest)
+    with pytest.raises(build_module.BuildError, match="not the pinned version"):
+        build_module.wiki_image(build_module.KeySpec("minion.attack", kind="wiki", wiki="attack.png",
+                                                     wiki_sha256="0" * 64), tmp_path)
+    with pytest.raises(build_module.BuildError, match="HP_WIKI_DIR"):
+        build_module.wiki_image(spec, None)

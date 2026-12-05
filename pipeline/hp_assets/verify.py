@@ -2,7 +2,8 @@
 
     python -m hp_assets.verify D:\\HeartLens-main\\hs-assets\\<build>
 
-Exit 0 when the pack matches the contract, 1 with one line per problem otherwise.
+Exit 0 when the pack matches the contract, 1 with one line per problem otherwise. Every file in the pack must be one
+the manifest names (directly, through a material, or as art); a font file is never allowed (legal report L-B2).
 """
 
 from __future__ import annotations
@@ -14,140 +15,181 @@ from pathlib import Path
 
 from PIL import Image
 
-from hp_assets.manifest import REQUIRED_KEYS, SCHEMA, sha256_hex, source_allowed
+from hp_assets.manifest import ART_SOURCE, CLIENT_SOURCE, REQUIRED_KEYS, SCHEMA, sha256_hex, source_allowed
 
 CARD_FIELDS = ("dbfId", "name", "type", "techLevel", "attack", "health", "mechanics", "races", "golden", "normal")
 ART_PATTERN = "art/{cardId}.webp"
+FONT_FILES = (".ttf", ".otf", ".ttc", ".woff", ".woff2")
 
 
-def check_file(root: Path, label: str, entry: dict, problems: list[str]) -> None:
-    """The file exists inside the pack, its sha256 matches and, for an image, its size is `w` x `h`."""
-    relative = entry.get("file", "")
-    path = (root / relative).resolve()
-    if not relative or not path.is_relative_to(root.resolve()) or not path.is_file():
-        problems.append(f"{label}: file {relative!r} is missing")
-        return
-    data = path.read_bytes()
-    if entry.get("sha256") != sha256_hex(data):
-        problems.append(f"{label}: sha256 of {relative} does not match")
-    if "w" in entry or "h" in entry:
-        with Image.open(path) as image:
-            if image.size != (entry.get("w"), entry.get("h")):
-                problems.append(f"{label}: {relative} is {image.width}x{image.height}, manifest says {entry.get('w')}x"
-                                f"{entry.get('h')}")
+class Check:
+    def __init__(self, root: Path) -> None:
+        self.root = root
+        self.problems: list[str] = []
+        self.listed: set[str] = set()
+
+    def fail(self, problem: str) -> None:
+        self.problems.append(problem)
+
+    def file(self, label: str, entry: dict, source=None) -> None:
+        """The file exists inside the pack, its sha256 matches, an image is `w` x `h`, the source has its form."""
+        relative = entry.get("file", "")
+        path = (self.root / relative).resolve()
+        if source is not None and not source.match(entry.get("source", "")):
+            self.fail(f"{label}: source {entry.get('source')!r} is not allowed")
+        if not relative or not path.is_relative_to(self.root.resolve()) or not path.is_file():
+            self.fail(f"{label}: file {relative!r} is missing")
+            return
+        self.listed.add(relative)
+        if entry.get("sha256") != sha256_hex(path.read_bytes()):
+            self.fail(f"{label}: sha256 of {relative} does not match")
+        if "w" in entry or "h" in entry:
+            with Image.open(path) as image:
+                if image.size != (entry.get("w"), entry.get("h")):
+                    self.fail(f"{label}: {relative} is {image.width}x{image.height}, manifest says "
+                              f"{entry.get('w')}x{entry.get('h')}")
 
 
-def check_art(root: Path, art: dict, cards: dict) -> list[str]:
-    problems = []
+def check_art(check: Check, art: dict, cards: dict) -> None:
     size = art.get("size")
     if art.get("pattern") != ART_PATTERN or not size:
-        return [f"art pattern/size are {art.get('pattern')!r}/{size!r}"]
+        check.fail(f"art pattern/size are {art.get('pattern')!r}/{size!r}")
+        return
     expected = tuple(size) if isinstance(size, list) else (size, size)
-    art_dir = root / "art"
+    art_dir = check.root / "art"
     files = sorted(art_dir.glob("*.webp")) if art_dir.is_dir() else []
     present = {f.stem for f in files}
+    alias = art.get("alias", {})
     missing = set(art.get("missing", []))
+    excluded = set(art.get("excludedTypes", []))
     if art.get("count") != len(files):
-        problems.append(f"art.count is {art.get('count')}, art/ holds {len(files)} files")
-    if present & missing:
-        problems.append(f"art listed as missing but present: {sorted(present & missing)[:5]}")
-    if unknown := sorted((present | missing) - set(cards)):
-        problems.append(f"art for cards not in cards.json: {unknown[:5]}")
-    if cards and (without := sorted(set(cards) - present - missing)):
-        problems.append(f"cards with neither art nor a missing entry: {without[:5]}")
+        check.fail(f"art.count is {art.get('count')}, art/ holds {len(files)} files")
+    if bad := sorted(card for card, file in alias.items() if file not in present or card in present):
+        check.fail(f"art.alias points at no file or shadows one: {bad[:5]}")
+    covered = present | set(alias)
+    if covered & missing:
+        check.fail(f"art listed as missing but present: {sorted(covered & missing)[:5]}")
+    if unknown := sorted((covered | missing) - set(cards)):
+        check.fail(f"art for cards not in cards.json: {unknown[:5]}")
+    wanted = {card for card, data in cards.items() if data.get("type") not in excluded}
+    if without := sorted(wanted - covered - missing):
+        check.fail(f"cards with neither art nor a missing entry: {without[:5]}")
+    if shipped := sorted(card for card in covered if cards.get(card, {}).get("type") in excluded):
+        check.fail(f"art for an excluded card type: {shipped[:5]}")
     if not set(art.get("fallback", [])) <= present:
-        problems.append("art.fallback names cards without a file")
-    sources_path = root / art.get("sources", "art-sources.json")
+        check.fail("art.fallback names cards without a file")
+    sources_name = art.get("sources", "art-sources.json")
+    sources_path = check.root / sources_name
     sources = json.loads(sources_path.read_text(encoding="utf-8")) if sources_path.is_file() else {}
+    check.listed.add(sources_name)
     if set(sources) != present:
-        problems.append(f"{sources_path.name} does not list exactly the cards in art/")
-    if bad := [card for card, source in sources.items() if not source_allowed("art", source)]:
-        problems.append(f"art sources not allowed: {bad[:5]}")
+        check.fail(f"{sources_name} does not list exactly the files in art/")
+    if bad := [card for card, source in sources.items() if not ART_SOURCE.match(source)]:
+        check.fail(f"art sources not allowed: {bad[:5]}")
     sizes = art.get("sizes", {})
     for file in files:
+        check.listed.add(f"art/{file.name}")
         with Image.open(file) as image:
             want = tuple(sizes.get(file.stem, expected))
             if image.size != want:
-                problems.append(f"art/{file.name} is {image.width}x{image.height}, expected {want[0]}x{want[1]}")
-    return problems
+                check.fail(f"art/{file.name} is {image.width}x{image.height}, expected {want[0]}x{want[1]}")
 
 
-def check_models(root: Path, models: dict) -> list[str]:
-    problems: list[str] = []
-    checked: set[str] = set()
+def check_models(check: Check, models: dict) -> None:
+    seen: set[str] = set()
 
-    def once(label: str, entry: dict) -> None:
-        if entry.get("file") not in checked:
-            checked.add(entry.get("file"))
-            check_file(root, label, entry, problems)
+    def once(label: str, entry: dict) -> bool:
+        if entry.get("file") in seen:
+            return False
+        seen.add(entry.get("file"))
+        check.file(label, entry, CLIENT_SOURCE)
+        return True
 
     for key, model in models.items():
         if not model.get("nodes"):
-            problems.append(f"models.{key} has no nodes")
+            check.fail(f"models.{key} has no nodes")
         for node in model.get("nodes", []):
             label = f"models.{key} {node.get('path')}"
             if len(node.get("matrix", [])) != 16:
-                problems.append(f"{label}: matrix is not 4x4")
+                check.fail(f"{label}: matrix is not 4x4")
             once(label, node.get("mesh", {}))
             for material in node.get("materials", []):
-                if "missing" in material:
+                if "missing" in material or not once(label, material):
                     continue
-                once(label, material)
-                path = root / material.get("file", "")
-                if path.is_file():
-                    for slot, texture in json.loads(path.read_text(encoding="utf-8")).get("textures", {}).items():
-                        if "file" in texture:
-                            once(f"{material['file']} {slot}", texture)
-    return problems
+                path = check.root / material.get("file", "")
+                if not path.is_file():
+                    continue
+                for slot, texture in json.loads(path.read_text(encoding="utf-8")).get("textures", {}).items():
+                    if "file" in texture:
+                        once(f"{material['file']} {slot}", texture)
 
 
-def verify(root: Path) -> tuple[list[str], dict]:
-    problems: list[str] = []
+def check_unlisted(check: Check) -> None:
+    for path in sorted(check.root.rglob("*")):
+        if not path.is_file():
+            continue
+        relative = path.relative_to(check.root).as_posix()
+        if path.suffix.lower() in FONT_FILES:
+            check.fail(f"font file in the pack: {relative}")
+        elif relative not in check.listed:
+            check.fail(f"unlisted file in the pack: {relative}")
+
+
+def verify(root: Path, build: str | None = None, current: bool = True) -> tuple[list[str], dict]:
+    """Problems and a summary. `build` defaults to the folder name; `current` checks ../current.json points here."""
+    check = Check(root)
+    build = build or root.name
     path = root / "manifest.json"
     if not path.is_file():
         return [f"{path} is missing"], {}
+    check.listed.add("manifest.json")
     manifest = json.loads(path.read_text(encoding="utf-8"))
     if manifest.get("schema") != SCHEMA:
-        problems.append(f"schema is {manifest.get('schema')!r}, expected {SCHEMA}")
+        check.fail(f"schema is {manifest.get('schema')!r}, expected {SCHEMA}")
     client = manifest.get("client", {})
     for field in ("product", "build", "unity"):
         if not client.get(field):
-            problems.append(f"client.{field} is empty")
-    if client.get("build") != root.name:
-        problems.append(f"client.build {client.get('build')!r} is not the folder name {root.name!r}")
+            check.fail(f"client.{field} is empty")
+    if client.get("build") != build:
+        check.fail(f"client.build {client.get('build')!r} is not {build!r}")
 
     images = manifest.get("images", {})
-    problems += [f"required key {key} is missing" for key in REQUIRED_KEYS if key not in images]
+    for key in REQUIRED_KEYS:
+        if key not in images:
+            check.fail(f"required key {key} is missing")
     for key, entry in images.items():
         if not source_allowed(key, entry.get("source", "")):
-            problems.append(f"{key}: source {entry.get('source')!r} is not allowed")
-        check_file(root, key, entry, problems)
+            check.fail(f"{key}: source {entry.get('source')!r} is not allowed")
+        check.file(key, entry)
 
-    cards_path = root / manifest.get("cards", "cards.json")
+    cards_name = manifest.get("cards", "cards.json")
+    cards_path = root / cards_name
     cards = json.loads(cards_path.read_text(encoding="utf-8")) if cards_path.is_file() else {}
+    check.listed.add(cards_name)
     if not cards:
-        problems.append(f"{cards_path.name} is missing or empty")
+        check.fail(f"{cards_name} is missing or empty")
     for card_id, card in cards.items():
         absent = [field for field in CARD_FIELDS if field not in card]
         if absent or set(card.get("name", {})) != {"ru", "en"}:
-            problems.append(f"cards.json {card_id}: fields {absent or ['name.ru/en']} are missing")
+            check.fail(f"cards.json {card_id}: fields {absent or ['name.ru/en']} are missing")
 
-    problems += check_art(root, manifest.get("art", {}), cards)
-    problems += check_models(root, manifest.get("models", {}))
-
+    check_art(check, manifest.get("art", {}), cards)
+    check_models(check, manifest.get("models", {}))
     for name, font in manifest.get("fonts", {}).items():
-        check_file(root, f"fonts.{name}", font, problems)
+        check.file(f"fonts.{name}", font, CLIENT_SOURCE)
         if "page" in font:
-            check_file(root, f"fonts.{name}.page", font["page"], problems)
+            check.file(f"fonts.{name}.page", font["page"])
+    check_unlisted(check)
 
-    current = root.parent / "current.json"
-    if not current.is_file() or json.loads(current.read_text(encoding="utf-8")).get("build") != root.name:
-        problems.append(f"{current} does not point at {root.name}")
+    if current:
+        pointer = root.parent / "current.json"
+        if not pointer.is_file() or json.loads(pointer.read_text(encoding="utf-8")).get("build") != build:
+            check.fail(f"{pointer} does not point at {build}")
     art = manifest.get("art", {})
-    summary = {"images": len(images), "models": len(manifest.get("models", {})), "art": art.get("count"),
-               "artFallback": len(art.get("fallback", [])), "artMissing": len(art.get("missing", [])),
-               "cards": len(cards), "fonts": len(manifest.get("fonts", {}))}
-    return problems, summary
+    summary = {"images": len(images), "models": len(manifest.get("models", {})), "artFiles": art.get("count"),
+               "artCards": art.get("cards"), "artFallback": len(art.get("fallback", [])),
+               "artMissing": len(art.get("missing", [])), "cards": len(cards), "fonts": len(manifest.get("fonts", {}))}
+    return check.problems, summary
 
 
 def main(argv: list[str] | None = None) -> int:

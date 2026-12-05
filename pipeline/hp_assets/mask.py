@@ -1,7 +1,8 @@
 """Portrait mask from the transparent aperture of a minion frame.
 
-Technique of Zulut30/buildbgframe (`scripts/compose.mjs`, `frameAperture`): fill from the centre over pixels whose
-alpha is at most 145, then grow the hole two pixels so the art runs under the frame's antialiased rim.
+Technique of Zulut30/buildbgframe (`scripts/compose.mjs` `frameAperture`, `scripts/compose.py` `portrait_mask`): fill
+from the centre over pixels whose alpha is at most 145, then grow the hole two pixels so the art runs under the frame's
+antialiased rim.
 """
 
 from __future__ import annotations

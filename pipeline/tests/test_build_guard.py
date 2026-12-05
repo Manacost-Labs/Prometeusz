@@ -1,9 +1,12 @@
 """AC5: the pipeline reads the client only while the game and Battle.net are closed; build and Unity versions."""
 
+import contextlib
+
 import pytest
 
 from hp_assets import build, census
 from hp_assets import client as hs
+from hp_assets.client import Client
 
 
 @pytest.mark.parametrize("module", [build, census])
@@ -59,3 +62,44 @@ def test_a_folder_without_the_client_is_refused(tmp_path):
     with pytest.raises(hs.ClientError):
         hs.open_client(tmp_path)
 
+
+
+@pytest.mark.parametrize(("module", "work"), [(build, "build"), (census, "census")])
+def test_the_game_starting_during_the_mutex_wait_stops_the_pipeline(tmp_path, monkeypatch, capsys, module, work):
+    running: list[str] = []
+    monkeypatch.setattr(hs, "running_processes", lambda: list(running))
+    monkeypatch.setattr(hs, "open_client", lambda game: Client(tmp_path, "hs_beta", "37.2.0.1", "6000.3.25f1"))
+
+    @contextlib.contextmanager
+    def lock_while_the_game_starts(log=print):
+        running.append("Hearthstone.exe")
+        yield
+
+    monkeypatch.setattr(hs, "machine_lock", lock_while_the_game_starts)
+    called = []
+    monkeypatch.setattr(module, work, lambda *a, **k: called.append(1))
+    out = tmp_path / "hs-assets"
+
+    assert module.main(["--game", str(tmp_path), "--out", str(out)]) == 2
+    assert "Hearthstone.exe" in capsys.readouterr().err
+    assert called == []
+    assert not out.exists()
+
+
+def test_the_guard_rechecks_at_most_every_few_seconds_unless_forced(monkeypatch):
+    checks, now = [], [100.0]
+    monkeypatch.setattr(hs, "running_processes", lambda: checks.append(now[0]) or [])
+    guard = hs.ClosedGuard(every=5, clock=lambda: now[0])
+    guard()
+    now[0] = 102
+    guard()
+    guard(force=True)
+    now[0] = 107.5
+    guard()
+    assert checks == [100.0, 102, 107.5]
+
+
+def test_the_guard_raises_once_the_game_runs(monkeypatch):
+    monkeypatch.setattr(hs, "running_processes", lambda: ["Battle.net.exe"])
+    with pytest.raises(hs.ClientRunning, match=r"Battle\.net\.exe is running"):
+        hs.ClosedGuard()(force=True)

@@ -11,6 +11,7 @@ import io
 import re
 import subprocess
 import sys
+import time
 import warnings
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
@@ -58,12 +59,10 @@ def find_game_dir() -> Path:
     if sys.platform == "win32":
         import winreg
 
+        uninstall = r"SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\Hearthstone"
         try:
-            key = winreg.OpenKey(
-                winreg.HKEY_LOCAL_MACHINE,
-                r"SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\Hearthstone",
-            )
-            return Path(winreg.QueryValueEx(key, "InstallLocation")[0])
+            with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, uninstall) as key:
+                return Path(winreg.QueryValueEx(key, "InstallLocation")[0])
         except OSError:
             pass
     return DEFAULT_GAME_DIR
@@ -111,8 +110,36 @@ def running_processes(names: tuple[str, ...] = GAME_PROCESSES) -> list[str]:
     return [name for name in names if name.lower() in seen]
 
 
-def client_running_message(running: list[str]) -> str:
-    return f"{', '.join(running)} is running: close the game and Battle.net, then run the pipeline again."
+class ClientRunning(Exception):
+    """The game or Battle.net is open: the pipeline stops (exit code 2) and leaves the live pack as it was."""
+
+    def __init__(self, running: list[str]) -> None:
+        names = ", ".join(running)
+        super().__init__(f"{names} is running: close the game and Battle.net, then run the pipeline again.")
+
+
+def ensure_closed() -> None:
+    if running := running_processes():
+        raise ClientRunning(running)
+
+
+def no_guard(force: bool = False) -> None:
+    """The guard of a run that reads no client (tests)."""
+
+
+class ClosedGuard:
+    """Re-checks that the game and Battle.net stay closed while the client is read: forced after the mutex wait,
+    otherwise at most once per `every` seconds between steps (`tasklist` costs about 0.2 s)."""
+
+    def __init__(self, every: float = 5.0, clock: Callable[[], float] = time.monotonic) -> None:
+        self.every, self.clock = every, clock
+        self.checked = -every
+
+    def __call__(self, force: bool = False) -> None:
+        now = self.clock()
+        if force or now - self.checked >= self.every:
+            ensure_closed()
+            self.checked = now
 
 
 @contextlib.contextmanager
@@ -131,12 +158,13 @@ def machine_lock(log: Callable[[str], None] = print) -> Iterator[None]:
     handle = kernel32.CreateMutexW(None, False, LOCAL_CHECK_MUTEX)
     if not handle:
         raise OSError(ctypes.get_last_error(), "CreateMutexW failed")
-    wait_object_0, wait_abandoned, infinite = 0, 0x80, 0xFFFFFFFF
+    wait_object_0, wait_abandoned, wait_timeout = 0, 0x80, 0x102
     try:
         state = kernel32.WaitForSingleObject(handle, 0)
-        if state not in (wait_object_0, wait_abandoned):
+        if state == wait_timeout:
             log(f"Waiting for the current {LOCAL_CHECK_MUTEX} holder to finish...")
-            state = kernel32.WaitForSingleObject(handle, infinite)
+        while state == wait_timeout:  # one-second slices keep Ctrl+C working
+            state = kernel32.WaitForSingleObject(handle, 1000)
         if state not in (wait_object_0, wait_abandoned):
             raise OSError(ctypes.get_last_error(), "waiting for the local-check mutex failed")
         try:

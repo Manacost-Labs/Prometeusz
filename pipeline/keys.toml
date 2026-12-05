@@ -1,43 +1,57 @@
 # Pack key -> client object. Two kinds of entries:
 # [keys.*]   flat images (`images` in the manifest): the 2D player's layers and the 3D player's fallback.
 #            kind: texture (default) | mesh (orthographic render) | derived | wiki. `look` is the census name search.
+#            `bundle`/`mesh_bundle` are tried first, then the `family`/`mesh_family` glob (bundle hashes change).
 # [models.*] prefab nodes exported as glTF + Unity materials + textures (`models`): the "точь-в-точь" path.
-# Choices and candidates: reference/tasks/TASK-2026-12-05-web-replay-player/census-P2.md.
+# Choices and candidates: reference/tasks/TASK-2026-12-05-web-replay-player/census-P2.md and research-3d.md.
 
 [keys."board.tavern"]
-look = '^Default_C_|^BaconBoard|Bacon_\w*GameplayArea'
+look = '^Default_[CT]_|^NCE_|GameplayArea|^BaconBoard'
+bundle = "initial_base_global-bd9c2bdf-texture-0.unity3d"
+family = "initial_base_global-*-texture-*.unity3d"
+object = "NCE_GameplayArea"
+why = "the tavern play surface: the default tavern skin Default_1T_Board draws PlaySurface1..8 with material NCE_GameplayArea (research-3d §1.2)"
+
+[keys."board.combat"]
+look = '^Default_[CT]_|^NCE_|GameplayArea|^BaconBoard'
 bundle = "initial_bgs_global-9f496f52-texture-0.unity3d"
 family = "initial_bgs_global-*-texture-*.unity3d"
 object = "Default_C_GameplayArea_Texture"
-why = "the default Battlegrounds board (Default_C set: gameplay area, frame, hero trays, corners); the play surface"
+why = "the combat skin Default_C_Board blends this (_MainTex2, Hero/Diffuse/DiffuseBlend2) over NCE_GameplayArea; alone it is only that layer"
 
 [keys."minion.frame"]
 kind = "mesh"
 look = '^GenFX_Card_Inplay_D$|InPlay_AllyFrame$|^Card_InPlay_AllyFrame'
 mesh_bundle = "essential_base_global-mesh-0.unity3d"
+mesh_family = "essential_base_global-mesh-*.unity3d"
 mesh = "Card_InPlay_Ally_mesh"
 bundle = "essential_base_global-texture-2.unity3d"
+family = "essential_base_global-texture-*.unity3d"
 object = "GenFX_Card_InPlay_AllyFrame"
-cover = "Card_InPlay_Ally_Portrait_mesh"
+submesh = 1
+cover_submesh = 0
 axes = "xz"
 flip = true
 bounds = [-1.0, -1.25, 1.0, 1.25]
 ppu = 200
-why = "Card_Play_Ally/RootObject/Card_InPlay_Ally/Mesh renders this atlas on Card_InPlay_Ally_mesh (material GenFX_Card_InPlay_AllyFrame InPlay); what lies under the portrait plane is cut out"
+why = "Card_Play_Ally/RootObject/Card_InPlay_Ally/Mesh: submesh 1 (material GenFX_Card_InPlay_AllyFrame InPlay) cut under the portrait disk, submesh 0"
 
 [keys."minion.frame.golden"]
 kind = "mesh"
-look = 'AllyFrame_Gold|^GenFX_Card_Inplay_Diamond$|Inplay\w*Premium$'
+look = 'AllyFrame_Gold|AllyFrame_Premium|^GenFX_Card_Inhand_Premium$|Inplay\w*Premium$'
 mesh_bundle = "essential_base_global-mesh-0.unity3d"
-mesh = "Card_InPlay_Ally_mesh"
-bundle = "essential_base_global-texture-2.unity3d"
-object = "GenFX_Card_InPlay_AllyFrame_Gold"
-cover = "Card_InPlay_Ally_Portrait_mesh"
+mesh_family = "essential_base_global-mesh-*.unity3d"
+mesh = "Card_InPlay_Ally_Portrait_Premium_mesh"
+bundle = "initial_base_global-41caf0cf-texture-0.unity3d"
+family = "initial_base_global-*-texture-*.unity3d"
+object = "GenFX_Card_Inhand_Premium"
+submesh = 1
+cover_submesh = 0
 axes = "xz"
 flip = true
 bounds = [-1.0, -1.25, 1.0, 1.25]
 ppu = 200
-why = "the same mesh with material GenFX_Card_InPlay_AllyFrameGold (its _MainTex), on the same canvas as minion.frame"
+why = "the golden actor Card_Play_Ally_Premium (cardasset_*): Card_InPlay_Ally_Portrait_Premium_mesh, submesh 1 with material GenFX_Card_InPlay_AllyFrame_Premium InPlay (_MainTex GenFX_Card_Inhand_Premium); same canvas as minion.frame"
 
 [keys."minion.mask"]
 kind = "derived"
@@ -47,20 +61,24 @@ derive = "minion.frame"
 kind = "wiki"
 look = '^Gem_Attack|Attack_?Gem'
 wiki = "attack.png"
-why = "the client gem is 3D (polySurface6 + GenFX_Gem_Attack_Gem, scrolling shader; see models.minion.attack); its flat Gem_Attack_D_Fake is DXT1 without alpha"
+wiki_sha256 = "65b7957d8ebebb4f47ed89f49adbb5014f168a7dd70cad4fcd86bc62ac566479"
+why = "the client gem is 3D only (polySurface6 + GenFX_Gem_Attack_Gem with a scrolling mask, models.minion.attack); its flat Gem_Attack_D_Fake is DXT1 without alpha"
 
 [keys."minion.health"]
 kind = "wiki"
 look = '^Gem_Health|Health_?Gem'
 wiki = "health.png"
+wiki_sha256 = "472f729c3772c0ef1258b80671426a2965a628d5c0c1157d3eed014dc8e3120a"
 why = "as minion.attack: mesh_Gem_Health + GenFX_Gem_Health_Gem in models; Gem_Health_D_Fake has no alpha"
 
 [keys."minion.taunt"]
 kind = "mesh"
 look = 'taunt'
 mesh_bundle = "essential_base_global-mesh-0.unity3d"
+mesh_family = "essential_base_global-mesh-*.unity3d"
 mesh = "TauntShield_mesh"
 bundle = "essential_base_global-texture-2.unity3d"
+family = "essential_base_global-texture-*.unity3d"
 object = "GenFX_ally_taunt_d"
 axes = "xz"
 flip = true
@@ -70,6 +88,7 @@ why = "Card_Play_Ally_Taunt/GameObjectContainer/Taunt_Shield_mesh: TauntShield_m
 [keys."minion.taunt.golden"]
 kind = "mesh"
 mesh_bundle = "essential_base_global-mesh-0.unity3d"
+mesh_family = "essential_base_global-mesh-*.unity3d"
 mesh = "TauntShield_mesh"
 bundle = "initial_base_global-41caf0cf-texture-0.unity3d"
 family = "initial_base_global-*-texture-*.unity3d"
@@ -88,19 +107,23 @@ why = "the golden bubble with its own alpha; Card_Play_Ally_DivineShield animate
 
 [keys."hero.frame"]
 kind = "mesh"
-look = '^BaconGenFX_HeroFrame|^HeroFrame|^GenFX_HeroFrame|^Hero_?Frame|^Board_HeroTray'
-mesh_bundle = "initial_base_global-c9f52d29-mesh-2.unity3d"
-mesh = "Hero_Frame"
-bundle = "essential_base_global-texture-2.unity3d"
-object = "GenFX_HeroFrame"
+look = '^BaconGenFX_HeroFrame|^BaconHeroFrame|^HeroFrame|^GenFX_HeroFrame|^Hero_?Frame|^Board_HeroTray'
+mesh_bundle = "initial_base_global-50c8f3bf-mesh-0.unity3d"
+mesh_family = "initial_base_global-*-mesh-*.unity3d"
+mesh = "Hero_Mesh_Frame"
+bundle = "initial_base_global-8411aad9-texture-2.unity3d"
+family = "initial_base_global-*-texture-*.unity3d"
+object = "BaconGenFX_HeroFrame_Hero"
+cover = "Hero_Mesh_Portrait"
 axes = "xz"
 flip = true
 ppu = 200
-why = "material HeroFrame (_MainTex GenFX_HeroFrame) of Card_Play_Hero; Hero_Frame is the rim alone, so the portrait opening stays clear"
+why = "the Battlegrounds hero: Card_Play_Bacon_Hero takes m_defaultFrame Bacon_HeroFrame_Default, node GenFX_Portrait_Hero = Hero_Mesh_Frame with material BaconHeroFrame_Hero (_MainTex BaconGenFX_HeroFrame_Hero); cut under Hero_Mesh_Portrait"
 
 [keys."fx.damage"]
 look = 'BloodSplat|DamageSplat'
 bundle = "essential_base_global-texture-1.unity3d"
+family = "essential_base_global-texture-*.unity3d"
 object = "BloodSplatA"
 why = "Card_Play_Ally_DamageSplat/BloodSplat_mesh, the default damage splat, uses material BloodSplatYellow = BloodSplatA"
 
@@ -122,26 +145,10 @@ bundle = "initial_base_global-8411aad9-texture-26.unity3d"
 family = "initial_base_global-*-texture-*.unity3d"
 object = "RebornMinionGlow"
 
-[keys."minion.deathrattle"]
-look = 'Death_?rattle'
-bundle = "initial_base_global-41caf0cf-texture-1.unity3d"
-family = "initial_base_global-*-texture-*.unity3d"
-object = "GenFX_Deathrattle_Skull"
-
-[keys."hero.armor"]
-look = '^Armor_D|^ArmorGlow'
-bundle = "initial_base_global-8411aad9-texture-10.unity3d"
-family = "initial_base_global-*-texture-*.unity3d"
-object = "Armor_D_Light"
-
-[keys."bob.portrait"]
-look = '\bBob\b|_Bob_|Bartender'
-bundle = "essential_base_global-texture-0.unity3d"
-object = "brassRing_bob_alpha"
-
 [keys."gold.coin"]
 look = '^Coin|Bacon\w*Coin|Gold_?Coin'
 bundle = "essential_base_global-texture-0.unity3d"
+family = "essential_base_global-texture-*.unity3d"
 object = "GoldCoin"
 
 [fonts.numbers]
@@ -159,10 +166,11 @@ anchors = ["RootObject/AttackObject", "RootObject/AttackObject/AttackUberText", 
 why = "the in-play minion actor; submesh 0 is the portrait disk, 1 the frame"
 
 [models."minion.frame.golden"]
-prefab = "Card_Play_Ally"
-nodes = ["RootObject/Card_InPlay_Ally/Mesh"]
-materials = ["GenFX_Card_InPlay-AllyPortrait InPlay", "GenFX_Card_InPlay_AllyFrameGold"]
-why = "no golden actor prefab: the client swaps the frame material at runtime (material GenFX_Card_InPlay_AllyFrameGold)"
+prefab = "Card_Play_Ally_Premium"
+nodes = ["RootObject/*/Mesh", "RootObject/Mesh"]
+anchors = ["RootObject/AttackObject", "RootObject/AttackObject/AttackUberText", "RootObject/HealthObject",
+           "RootObject/HealthObject/HealthUberText"]
+why = "the golden actor ActorNames picks for a premium minion (cardasset_*): Card_InPlay_Ally_Portrait_Premium_mesh with GenFX_Card_InPlay_AllyFrame_Premium InPlay"
 
 [models."minion.attack"]
 prefab = "Card_Play_Ally"
@@ -171,6 +179,28 @@ nodes = ["RootObject/AttackObject/Gem_Attack"]
 [models."minion.health"]
 prefab = "Card_Play_Ally"
 nodes = ["RootObject/HealthObject/Gem_Health"]
+
+[models."minion.attack.golden"]
+prefab = "Card_Play_Ally_Premium"
+nodes = ["RootObject/AttackObject/Gem_Attack"]
+why = "the golden actor's own gem: material Gem_Attack_Gem_Premium (_MainTex Gem_Attack_Premium)"
+
+[models."minion.health.golden"]
+prefab = "Card_Play_Ally_Premium"
+nodes = ["RootObject/HealthObject/Gem_Health"]
+why = "the golden actor's own gem: material Gem_Health_Gem_Premium (_MainTex Gem_Health_Premium)"
+
+[models."minion.attack.silver"]
+prefab = "Card_Play_Ally"
+nodes = ["RootObject/AttackObject/Gem_Attack"]
+materials = ["Gem_Attack_Gem _Silver"]
+why = "what PremiumMaterialSwitcher on Card_Play_Ally puts on the gem of a golden minion drawn by the normal actor"
+
+[models."minion.health.silver"]
+prefab = "Card_Play_Ally"
+nodes = ["RootObject/HealthObject/Gem_Health"]
+materials = ["Gem_Health_Gem_Silver"]
+why = "as minion.attack.silver"
 
 [models."minion.taunt"]
 prefab = "Card_Play_Ally_Taunt"
@@ -209,8 +239,17 @@ prefab = "Card_Play_Ally_DeathRattle_Idle"
 nodes = ["*"]
 
 [models."hero.frame"]
-prefab = "Card_Play_Hero"
-nodes = ["*/Mesh", "Mesh"]
+prefab = "Bacon_HeroFrame_Default"
+nodes = ["*"]
+why = "Card_Play_Bacon_Hero's m_defaultFrame; _Epic, _Legendary and CardDef.m_FrameMeshOverride are variants"
+
+[models."hero.portrait"]
+prefab = "Card_Play_Bacon_Hero"
+nodes = ["RootObject/Mesh", "RootObject/Mesh/Shadow", "RootObject/AttackObject/Gem_Attack",
+         "RootObject/HealthObject/Gem_Health"]
+anchors = ["RootObject/Mesh", "RootObject/AttackObject", "RootObject/AttackObject/AttackUberText",
+           "RootObject/HealthObject", "RootObject/HealthObject/HealthUberText"]
+why = "the Battlegrounds hero actor: portrait Hero_Mesh_Portrait, shadow, gems; the frame (hero.frame) is attached at runtime"
 
 [models."hero.power.frame"]
 prefab = "Card_Play_HeroPower"

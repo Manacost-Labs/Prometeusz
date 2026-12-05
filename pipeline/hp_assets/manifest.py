@@ -52,13 +52,10 @@ WIKI_KEYS = frozenset(
     {"minion.frame", "minion.frame.golden", "minion.attack", "minion.health", "minion.taunt", "minion.taunt.golden",
      "minion.shield"}
 )
-SOURCE = re.compile(
-    r"^(?:[\w.-]+\.(?:unity3d|assets):[^:]+"
-    r"|mesh:[\w.-]+\.unity3d:[^+]+\+.+"
-    r"|derived:[\w.]+"
-    r"|wiki:[\w.-]+"
-    r"|hsjson:art/512x/.+)$"
-)
+CLIENT_OBJECT = r"[\w.-]+\.(?:unity3d|assets):[^:]+"
+CLIENT_SOURCE = re.compile(rf"^{CLIENT_OBJECT}$")
+IMAGE_SOURCE = re.compile(rf"^(?:{CLIENT_OBJECT}|mesh:[\w.-]+\.unity3d:[^+]+\+.+|derived:[\w.]+|wiki:[\w.-]+)$")
+ART_SOURCE = re.compile(rf"^(?:{CLIENT_OBJECT}|hsjson:art/512x/[A-Za-z0-9_]+)$")
 
 
 def sha256_hex(data: bytes) -> str:
@@ -84,7 +81,7 @@ def lossless_webp(image: Image.Image) -> bytes:
 
 
 def source_allowed(key: str, source: str) -> bool:
-    if not SOURCE.match(source):
+    if not IMAGE_SOURCE.match(source):
         return False
     return not source.startswith("wiki:") or key in WIKI_KEYS
 
@@ -94,6 +91,7 @@ class PackImage:
     key: str
     image: Image.Image
     source: str
+    source_sha256: str = ""  # of the file a `wiki:` image was read from: which version of it the pack holds
 
 
 def image_entries(root: Path, images: list[PackImage]) -> dict[str, dict]:
@@ -111,6 +109,8 @@ def image_entries(root: Path, images: list[PackImage]) -> dict[str, dict]:
             "sha256": sha256_hex(data),
             "source": item.source,
         }
+        if item.source_sha256:
+            entries[item.key]["sourceSha256"] = item.source_sha256
     return entries
 
 

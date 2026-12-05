@@ -2,9 +2,10 @@
 
 import numpy as np
 import pytest
+from fakes import FakeClient, FakeObject
 from PIL import Image, ImageDraw, ImageFont
 
-from hp_assets.extract import crop_image, load_keys
+from hp_assets.extract import ObjectNotFound, crop_image, find_object, load_keys
 from hp_assets.fonts import GLYPHS, render_numbers
 from hp_assets.mask import ApertureError, portrait_mask
 from hp_assets.mesh import View, render
@@ -129,3 +130,14 @@ seed = [10, 20]
     assert specs["minion.frame"].source == "initial_bgs_global-1-texture-0.unity3d:Frame"
     assert specs["minion.mask"].options == {"seed": [10, 20]}
     assert specs["minion.mask"].source == "derived:minion.frame"
+
+
+def test_an_object_is_found_in_its_family_after_a_patch_renames_the_bundle():
+    renamed = "initial_base_global-feedf00d-mesh-0.unity3d"
+    mesh = FakeObject(5, "Mesh", "Hero_Mesh_Frame")
+    client = FakeClient({renamed: [mesh], "initial_base_global-00000000-texture-0.unity3d": []})
+    bundle, found = find_object(client, "initial_base_global-50c8f3bf-mesh-0.unity3d",
+                                "initial_base_global-*-mesh-*.unity3d", "Mesh", "Hero_Mesh_Frame")
+    assert (bundle, found) == (renamed, mesh)
+    with pytest.raises(ObjectNotFound):
+        find_object(client, "initial_base_global-50c8f3bf-mesh-0.unity3d", "", "Mesh", "Hero_Mesh_Frame")

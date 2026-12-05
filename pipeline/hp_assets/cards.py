@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import http.client
 import json
 import time
 import urllib.error
@@ -9,15 +10,14 @@ import urllib.request
 from collections.abc import Callable
 from pathlib import Path
 
-CARDS_URL = "https://api.hearthstonejson.com/v1/latest/{locale}/cards.json"
-LOCALES = ("enUS", "ruRU")
-CACHE_HOURS = 24
+CARDS_URL = "https://api.hearthstonejson.com/v1/{version}/{locale}/cards.json"
+LATEST_HOURS = 24
 BG_PREFIXES = ("BG", "BGS_", "TB_Bacon")
 USER_AGENT = "hearthpulse-replay-assets/0.1"
 
 
 def fetch_bytes(url: str, attempts: int = 3) -> bytes | None:
-    """The body of `url`, or None on 404; other failures are retried, then raised."""
+    """The body of `url`, or None on 404; other failures (also a dropped connection) are retried, then raised."""
     request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
     for attempt in range(attempts):
         try:
@@ -28,7 +28,7 @@ def fetch_bytes(url: str, attempts: int = 3) -> bytes | None:
                 return None
             if attempt + 1 == attempts:
                 raise
-        except (urllib.error.URLError, TimeoutError):
+        except (urllib.error.URLError, TimeoutError, ConnectionError, http.client.HTTPException):
             if attempt + 1 == attempts:
                 raise
         time.sleep(1 + attempt)
@@ -39,19 +39,31 @@ def is_battlegrounds(card: dict) -> bool:
     return card.get("set") == "BATTLEGROUNDS" or card["id"].startswith(BG_PREFIXES)
 
 
-def load_locale(cache: Path, locale: str, fetch: Callable[[str], bytes | None] = fetch_bytes) -> list[dict]:
-    """HearthstoneJSON cards of one locale, cached for a day: one build of the pack reads them once."""
-    path = cache / f"cards.{locale}.json"
-    if not path.is_file() or time.time() - path.stat().st_mtime > CACHE_HOURS * 3600:
-        data = fetch(CARDS_URL.format(locale=locale))
-        if data is None:
+def load_locale(cache: Path, locale: str, version: str, fetch: Callable[[str], bytes | None] = fetch_bytes,
+                log=print) -> tuple[list[dict], str]:
+    """(cards, version): HearthstoneJSON's data for the client's build number, kept for good once fetched; `latest`,
+    kept a day, only when HearthstoneJSON has no data for that build yet (the day of a patch)."""
+    pinned = cache / f"cards.{version}.{locale}.json"
+    if pinned.is_file():
+        return json.loads(pinned.read_text(encoding="utf-8")), version
+    if (data := fetch(CARDS_URL.format(version=version, locale=locale))) is not None:
+        store(pinned, data)
+        return json.loads(data), version
+    latest = cache / f"cards.latest.{locale}.json"
+    log(f"HearthstoneJSON has no cards for build {version} yet: using latest for {locale}")
+    if not latest.is_file() or time.time() - latest.stat().st_mtime > LATEST_HOURS * 3600:
+        if (data := fetch(CARDS_URL.format(version="latest", locale=locale))) is None:
             raise RuntimeError(f"HearthstoneJSON has no cards.json for {locale}")
-        json.loads(data)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        temporary = path.with_suffix(".part")
-        temporary.write_bytes(data)
-        temporary.replace(path)
-    return json.loads(path.read_text(encoding="utf-8"))
+        store(latest, data)
+    return json.loads(latest.read_text(encoding="utf-8")), "latest"
+
+
+def store(path: Path, data: bytes) -> None:
+    json.loads(data)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_suffix(".part")
+    temporary.write_bytes(data)
+    temporary.replace(path)
 
 
 def build_cards(english: list[dict], russian: list[dict]) -> dict[str, dict]:

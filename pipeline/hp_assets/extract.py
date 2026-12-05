@@ -26,8 +26,10 @@ class KeySpec:
     crop: tuple[int, int, int, int] | None = None
     mesh: str = ""
     mesh_bundle: str = ""
+    mesh_family: str = ""
     derive: str = ""
     wiki: str = ""
+    wiki_sha256: str = ""
     why: str = ""
     options: dict = field(default_factory=dict)
 
@@ -72,14 +74,13 @@ class ObjectNotFound(LookupError):
 def find_object(client, bundle: str, family: str, kind: str, name: str, load=None):
     """(bundle file name, object) for `name` of type `kind`, searching `bundle` first, then the `family` glob."""
     load = load or client.load
-    paths = [client.bundles_dir / bundle] if bundle else []
+    paths = client.bundles(bundle) if bundle else []
     if family:
         paths += [p for p in client.bundles(family) if p.name != bundle]
     for path in paths:
-        if path.is_file():
-            for obj in load(path).objects:
-                if obj.type.name == kind and obj.peek_name() == name:
-                    return path.name, obj
+        for obj in load(path).objects:
+            if obj.type.name == kind and obj.peek_name() == name:
+                return path.name, obj
     raise ObjectNotFound(f"{kind} {name} not found in {bundle or '-'} / {family or '-'}")
 
 

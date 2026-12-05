@@ -29,6 +29,7 @@ FAMILIES = (
     *(f"{family}-*-{kind}-*.unity3d" for family in ("initial_bgs_global", "initial_base_global")
       for kind in ("texture", "mesh", "material", "prefab")),
     "essential_base_global-*.unity3d",
+    "cardasset_*.unity3d",
     "*-shader-*.unity3d",
 )
 INDEXED_TYPES = ("Texture2D", "Sprite", "Mesh", "Font", "Material", "Shader")
@@ -107,15 +108,19 @@ def census_files(client: hs.Client) -> list[Path]:
     return [*files, client.data_dir / "resources.assets"]
 
 
-def build_index(client: hs.Client, jobs: int, log=print) -> list[Row]:
+def build_index(client: hs.Client, jobs: int, log=print, guard=hs.no_guard) -> list[Row]:
     files = census_files(client)
     log(f"Census: {len(files)} files, {sum(f.stat().st_size for f in files) / 2**20:.0f} MB, {jobs} processes")
     rows: list[Row] = []
-    with ProcessPoolExecutor(jobs) as pool:
+    pool = ProcessPoolExecutor(jobs)
+    try:
         for done, part in enumerate(pool.map(index_file, map(str, files), [client.unity] * len(files)), 1):
+            guard()
             rows.extend(part)
             if done % 100 == 0:
                 log(f"  {done}/{len(files)}")
+    finally:
+        pool.shutdown(cancel_futures=True)
     return sorted(rows, key=lambda r: (r.bundle, r.type, r.name, r.path_id))
 
 
@@ -138,7 +143,7 @@ def read_index(path: Path) -> list[Row]:
 
 class ObjectIndex:
     """Client objects by type and path id or name: resolves PPtrs across bundles (path ids are client-wide hashes;
-    the 37.2 index has 43 duplicated ones, where the first row in bundle order wins)."""
+    in 37.2 81 (type, path id) pairs repeat, mostly shaders; the first row in bundle order wins)."""
 
     def __init__(self, rows: list[Row]) -> None:
         self.by_id: dict[tuple[str, int], Row] = {}
@@ -157,11 +162,11 @@ class ObjectIndex:
         return rows[0]
 
 
-def load_index(client: hs.Client, cache: Path, jobs: int, log=print) -> ObjectIndex:
+def load_index(client: hs.Client, cache: Path, jobs: int, log=print, guard=hs.no_guard) -> ObjectIndex:
     """The object index of this client build, built once (several minutes) and kept in `cache`."""
     path = cache / f"index-{client.build}.csv"
     if not path.is_file():
-        write_index(build_index(client, jobs, log), path)
+        write_index(build_index(client, jobs, log, guard), path)
     return ObjectIndex(read_index(path))
 
 
@@ -269,30 +274,42 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--jobs", type=int, default=4)
     args = parser.parse_args(argv)
 
-    if running := hs.running_processes():
-        print(hs.client_running_message(running), file=sys.stderr)
+    guard = hs.ClosedGuard()
+    try:
+        guard(force=True)
+        client = hs.open_client(args.game)
+        with hs.machine_lock():
+            guard(force=True)
+            census(client, args, guard)
+    except hs.ClientRunning as error:
+        print(error, file=sys.stderr)
         return hs.EXIT_CLIENT_RUNNING
-    client = hs.open_client(args.game)
+    except hs.ClientError as error:
+        print(error, file=sys.stderr)
+        return 1
+    return 0
+
+
+def census(client: hs.Client, args, guard) -> None:
     specs = load_keys(args.keys)
     index_path = args.out / f"index-{client.build}.csv"
-    with hs.machine_lock():
-        if index_path.is_file():
-            rows = read_index(index_path)
-        else:
-            rows = build_index(client, args.jobs)
-            write_index(rows, index_path)
-        print(f"Index: {len(rows)} objects in {index_path}")
-        only = {k for k in args.only.split(",") if k}
-        found = {key: candidates(rows, spec) for key, spec in specs.items()}
-        for key, rows_for_key in found.items():
-            if rows_for_key and (not only or key in only):
-                contact_sheet(client, rows_for_key, f"{key} - {client.build}").save(args.out / f"{key}.png")
+    if index_path.is_file():
+        rows = read_index(index_path)
+    else:
+        rows = build_index(client, args.jobs, guard=guard)
+        write_index(rows, index_path)
+    print(f"Index: {len(rows)} objects in {index_path}")
+    only = {k for k in args.only.split(",") if k}
+    found = {key: candidates(rows, spec) for key, spec in specs.items()}
+    for key, rows_for_key in found.items():
+        if rows_for_key and (not only or key in only):
+            guard()
+            contact_sheet(client, rows_for_key, f"{key} - {client.build}").save(args.out / f"{key}.png")
     if args.report:
         models = load_models(tomllib.loads(args.keys.read_text(encoding="utf-8")))
         text = report(client, specs, models, rows, found, len(census_files(client)))
         args.report.write_text(text, encoding="utf-8")
         print(f"Report: {args.report}")
-    return 0
 
 
 if __name__ == "__main__":

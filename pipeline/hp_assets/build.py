@@ -1,9 +1,10 @@
 """Builds the replay player's asset pack from the installed Hearthstone client.
 
-    python -m hp_assets.build --game D:\\Hearthstone --out D:\\HeartLens-main\\hs-assets
+    python -m hp_assets.build --game D:\\Hearthstone --out D:\\HeartLens-main\\hs-assets [--wiki-dir DIR]
 
-Writes `<out>/<build>/` (manifest.json, models/, materials/, textures/, ui/, art/, cards.json, fonts/) and
-`<out>/current.json`. Exit 2 while the game or Battle.net runs. A rebuild of the same client rewrites nothing.
+Builds `<out>/.<build>.staging/` next to the live `<out>/<build>/` (unchanged files are hard links of the live ones),
+verifies it, swaps it in and only then writes `<out>/current.json`. Exit 2 while the game or Battle.net runs, also when
+one starts during the build: the live pack stays as it was. A rebuild of the same client rewrites nothing.
 """
 
 from __future__ import annotations
@@ -13,12 +14,14 @@ import functools
 import io
 import json
 import os
+import shutil
 import sys
 import time
 import tomllib
 from datetime import UTC, datetime
 from pathlib import Path
 
+import numpy as np
 from PIL import Image, ImageFont
 
 from hp_assets import art as art_source
@@ -40,46 +43,81 @@ from hp_assets.manifest import (
     write_manifest,
 )
 from hp_assets.mask import portrait_mask
-from hp_assets.mesh import View, mesh_bounds, parse_obj, render
-from hp_assets.model import ModelExporter, load_models
+from hp_assets.mesh import View, mesh_bounds, render
+from hp_assets.model import MeshData, ModelExporter, load_models, read_mesh
+from hp_assets.verify import verify
 
 DEFAULT_OUT = Path(os.environ.get("HP_ASSETS_DIR", r"D:\HeartLens-main\hs-assets"))
-WIKI_DIR = Path(r"D:\HeartLens-main\HeartLens-main\src\Hearthpulse.App\Assets\BgKeywords")
 KEYS_FILE = Path(__file__).resolve().parents[1] / "keys.toml"
 
 
+class BuildError(Exception):
+    """The keys or the inputs do not give a pack that passes verify; the live pack is left as it was."""
+
+
 def mesh_sprite(client: hs.Client, spec: KeySpec, load) -> Image.Image:
-    """Orthographic render of `spec.mesh` with `spec.object` as its texture (the 2D fallback of a 3D part)."""
-    _, mesh = find_object(client, spec.mesh_bundle, "", "Mesh", spec.mesh, load)
+    """Orthographic render of `spec.mesh` (or one submesh) with `spec.object` as its texture: the 2D fallback of a
+    3D part. What lies under `cover` (another mesh) or `cover_submesh` (the portrait disk) is cut out."""
+    _, mesh_object = find_object(client, spec.mesh_bundle, spec.mesh_family, "Mesh", spec.mesh, load)
     _, texture = find_object(client, spec.bundle, spec.family, "Texture2D", spec.object, load)
-    vertices, uvs, faces = parse_obj(mesh.read().export())
+    mesh = read_mesh(mesh_object.read())
+    vertices = mirrored(mesh)
     options = spec.options
+    faces = triangles(mesh, options.get("submesh"))
     axes = options.get("axes", "xz")
     bounds = tuple(options["bounds"]) if "bounds" in options else mesh_bounds(vertices, axes)
     view = View(axes, options.get("flip", True), bounds, options.get("ppu", 200))
     cover = None
-    if "cover" in options:
-        _, cover_mesh = find_object(client, spec.mesh_bundle, "", "Mesh", options["cover"], load)
-        cover_vertices, _, cover_faces = parse_obj(cover_mesh.read().export())
-        cover = (cover_vertices, cover_faces)
-    return render(vertices, uvs, faces, object_image(texture), view, cover)
+    if "cover_submesh" in options:
+        cover = (vertices, triangles(mesh, options["cover_submesh"]))
+    elif "cover" in options:
+        _, cover_object = find_object(client, spec.mesh_bundle, spec.mesh_family, "Mesh", options["cover"], load)
+        cover_mesh = read_mesh(cover_object.read())
+        cover = (mirrored(cover_mesh), triangles(cover_mesh, None))
+    return render(vertices, mesh.uvs[0], faces, object_image(texture), view, cover)
 
 
-def client_image(client: hs.Client, spec: KeySpec, load) -> PackImage:
+def mirrored(mesh: MeshData) -> np.ndarray:
+    """Positions with X negated, the handedness `View` and the glTF export use."""
+    return mesh.positions.astype(np.float64) * np.array([-1.0, 1.0, 1.0])
+
+
+def triangles(mesh: MeshData, submesh: int | None) -> list:
+    """Faces of one submesh (all when None) as the rasteriser's (vertex, uv) corners."""
+    chosen = mesh.triangles if submesh is None else [mesh.triangles[submesh]]
+    return [[(a, a), (b, b), (c, c)] for part in chosen for a, b, c in part]
+
+
+def wiki_image(spec: KeySpec, wiki_dir: Path | None) -> PackImage:
+    """A fallback image from Hearthpulse's BgKeywords, pinned by `wiki_sha256` so a changed file stops the build."""
+    if wiki_dir is None:
+        raise BuildError(f"{spec.key} needs the wiki images: pass --wiki-dir or set HP_WIKI_DIR")
+    data = (wiki_dir / spec.wiki).read_bytes()
+    digest = sha256_hex(data)
+    if spec.wiki_sha256 and digest != spec.wiki_sha256:
+        raise BuildError(f"{spec.key}: {wiki_dir / spec.wiki} is not the pinned version (sha256 {digest})")
+    with Image.open(io.BytesIO(data)) as image:
+        return PackImage(spec.key, image.convert("RGBA"), spec.source, digest)
+
+
+def client_image(client: hs.Client, spec: KeySpec, load, wiki_dir: Path | None) -> PackImage:
     if spec.kind == "texture":
         bundle, obj = find_object(client, spec.bundle, spec.family, "Texture2D", spec.object, load)
         return PackImage(spec.key, crop_image(object_image(obj), spec.crop), f"{bundle}:{spec.object}")
     if spec.kind == "mesh":
         return PackImage(spec.key, crop_image(mesh_sprite(client, spec, load), spec.crop), spec.source)
     if spec.kind == "wiki":
-        with Image.open(WIKI_DIR / spec.wiki) as image:
-            return PackImage(spec.key, image.convert("RGBA"), spec.source)
+        return wiki_image(spec, wiki_dir)
     raise ValueError(f"{spec.key}: kind {spec.kind} is not read from the client")
 
 
-def collect_images(client: hs.Client, specs: dict[str, KeySpec]) -> list[PackImage]:
+def collect_images(client: hs.Client, specs: dict[str, KeySpec], wiki_dir: Path | None, guard) -> list[PackImage]:
     load = functools.cache(client.load)
-    images = {key: client_image(client, spec, load) for key, spec in specs.items() if spec.kind != "derived"}
+    images = {}
+    for key, spec in specs.items():
+        if spec.kind != "derived":
+            guard()
+            images[key] = client_image(client, spec, load, wiki_dir)
     for key, spec in specs.items():
         if spec.kind == "derived":
             seed = tuple(spec.options["seed"]) if "seed" in spec.options else None
@@ -87,12 +125,16 @@ def collect_images(client: hs.Client, specs: dict[str, KeySpec]) -> list[PackIma
     return list(images.values())
 
 
-def collect_models(client: hs.Client, root: Path, raw_keys: dict, cache: Path, jobs: int) -> dict:
+def collect_models(client: hs.Client, root: Path, raw_keys: dict, cache: Path, jobs: int, guard) -> dict:
     specs = load_models(raw_keys)
     if not specs:
         return {}
-    exporter = ModelExporter(client, load_index(client, cache, jobs), root, write_if_changed, lossless_webp)
-    models = {key: exporter.model(spec) for key, spec in specs.items()}
+    exporter = ModelExporter(client, load_index(client, cache, jobs, guard=guard), root, write_if_changed,
+                             lossless_webp)
+    models = {}
+    for key, spec in specs.items():
+        guard()
+        models[key] = exporter.model(spec)
     remove_unlisted(root / "models", {Path(e["file"]).name for e in exporter.meshes.values()})
     remove_unlisted(root / "materials", {Path(e["file"]).name for e in exporter.materials.values() if "file" in e})
     remove_unlisted(root / "textures", {Path(e["file"]).name for e in exporter.textures.values() if "file" in e})
@@ -101,11 +143,10 @@ def collect_models(client: hs.Client, root: Path, raw_keys: dict, cache: Path, j
 
 def numbers_font(client: hs.Client, font: dict) -> ImageFont.FreeTypeFont:
     """The client font at the atlas size, read into memory only (never written anywhere)."""
-    face = next(
-        o.read() for o in client.load(client.data_dir / font["assets"]).objects
-        if o.type.name == "Font" and o.peek_name() == font["object"]
-    )
-    return ImageFont.truetype(io.BytesIO(bytes(face.m_FontData)), FONT_SIZE)
+    for obj in client.load(client.data_dir / font["assets"]).objects:
+        if obj.type.name == "Font" and obj.peek_name() == font["object"]:
+            return ImageFont.truetype(io.BytesIO(bytes(obj.read().m_FontData)), FONT_SIZE)
+    raise BuildError(f"no Font {font['object']} in {font['assets']}")
 
 
 def write_fonts(root: Path, font: ImageFont.FreeTypeFont, spec: dict) -> dict:
@@ -130,34 +171,55 @@ def write_fonts(root: Path, font: ImageFont.FreeTypeFont, spec: dict) -> dict:
     }
 
 
-def build_art(root: Path, cache: Path, card_ids: list[str], jobs: int, fetch, client: hs.Client | None = None) -> dict:
+def build_art(root: Path, cache: Path, cards: dict, jobs: int, fetch, client: hs.Client | None = None,
+              guard=hs.no_guard) -> dict:
     """Client portraits first, HearthstoneJSON for the rest; writes art/ and art-sources.json, returns `art`."""
     art_dir = root / "art"
-    sources = art_source.client_art(client, set(card_ids), art_dir, cache, jobs) if client else {}
-    rest = [card for card in card_ids if card not in sources]
-    sources.update(art_source.hsjson_art(rest, art_dir, cache, jobs, fetch))
-    remove_unlisted(art_dir, {f"{card}.webp" for card in sources})
-    section, per_card = art_source.art_section(card_ids, sources)
-    write_if_changed(root / section["sources"], (json.dumps(per_card, indent=0) + "\n").encode("utf-8"))
+    excluded = sorted(card for card, data in cards.items() if data.get("type") in art_source.EXCLUDED_TYPES)
+    card_ids = sorted(set(cards) - set(excluded))
+    art = art_source.client_art(client, set(card_ids), art_dir, cache, jobs, guard) if client else {}
+    rest = [card for card in card_ids if card not in art]
+    art.update(art_source.hsjson_art(rest, art_dir, cache, jobs, fetch))
+    remove_unlisted(art_dir, {f"{entry.card}.webp" for entry in art.values()})
+    section, per_file = art_source.art_section(card_ids, excluded, art)
+    write_if_changed(root / section["sources"], (json.dumps(per_file, indent=0) + "\n").encode("utf-8"))
     return section
 
 
 def build(client: hs.Client, out: Path, keys_file: Path, cache: Path, jobs: int, fetch=card_source.fetch_bytes,
-          client_art: bool = True) -> dict:
-    """The whole pack; `fetch` reads HearthstoneJSON and `client_art` reads portraits (tests turn both off)."""
-    root = out / client.build
-    raw_keys = tomllib.loads(keys_file.read_text(encoding="utf-8"))
-    entries = image_entries(root, collect_images(client, load_keys(keys_file)))
-    remove_unlisted(root / "ui", {Path(e["file"]).name for e in entries.values()})
-    models = collect_models(client, root, raw_keys, cache, jobs)
-    numbers = raw_keys["fonts"]["numbers"]
-    fonts = write_fonts(root, numbers_font(client, numbers), numbers)
+          client_art: bool = True, wiki_dir: Path | None = None, guard=hs.no_guard) -> dict:
+    """The whole pack into `<out>/.<build>.staging`, verified, then swapped in; `fetch` reads HearthstoneJSON and
+    `client_art` reads portraits (tests turn both off)."""
+    live = out / client.build
+    stage = out / f".{client.build}.staging"
+    stage_from(live, stage)
+    try:
+        manifest = build_stage(client, stage, keys_file, cache, jobs, fetch, client_art, wiki_dir, guard)
+        guard(force=True)
+    except BaseException:
+        shutil.rmtree(stage, ignore_errors=True)
+        raise
+    swap_in(stage, live)
+    write_current(out, client.build)
+    return manifest
 
-    english = card_source.load_locale(cache / "hsjson", "enUS", fetch)
-    russian = card_source.load_locale(cache / "hsjson", "ruRU", fetch)
+
+def build_stage(client: hs.Client, stage: Path, keys_file: Path, cache: Path, jobs: int, fetch, client_art: bool,
+                wiki_dir: Path | None, guard) -> dict:
+    raw_keys = tomllib.loads(keys_file.read_text(encoding="utf-8"))
+    entries = image_entries(stage, collect_images(client, load_keys(keys_file), wiki_dir, guard))
+    remove_unlisted(stage / "ui", {Path(e["file"]).name for e in entries.values()})
+    models = collect_models(client, stage, raw_keys, cache, jobs, guard)
+    numbers = raw_keys["fonts"]["numbers"]
+    fonts = write_fonts(stage, numbers_font(client, numbers), numbers)
+
+    version = client.build.rsplit(".", 1)[-1]
+    english, cards_version = card_source.load_locale(cache / "hsjson", "enUS", version, fetch)
+    russian, _ = card_source.load_locale(cache / "hsjson", "ruRU", cards_version, fetch)
     cards = card_source.build_cards(english, russian)
-    write_if_changed(root / "cards.json", card_source.cards_json(cards))
-    art = build_art(root, cache, sorted(cards), jobs, fetch, client if client_art else None)
+    write_if_changed(stage / "cards.json", card_source.cards_json(cards))
+    guard()
+    art = build_art(stage, cache, cards, jobs, fetch, client if client_art else None, guard)
 
     manifest = {
         "schema": SCHEMA,
@@ -168,11 +230,44 @@ def build(client: hs.Client, out: Path, keys_file: Path, cache: Path, jobs: int,
         "flipbooks": {},
         "art": art,
         "cards": "cards.json",
+        "cardsSource": f"hsjson:{cards_version}",
         "fonts": fonts,
     }
-    manifest = write_manifest(root, manifest)
-    write_current(out, client.build)
+    manifest = write_manifest(stage, manifest)
+    problems, _ = verify(stage, client.build, current=False)
+    if problems:
+        raise BuildError("the new pack fails verify, the live one is kept:\n  " + "\n  ".join(problems[:20]))
     return manifest
+
+
+def stage_from(live: Path, stage: Path) -> None:
+    """A fresh staging folder holding hard links of the live pack's files (copies where links fail)."""
+    if stage.exists():
+        shutil.rmtree(stage)
+    stage.mkdir(parents=True)
+    if not live.is_dir():
+        return
+    for path in live.rglob("*"):
+        target = stage / path.relative_to(live)
+        if path.is_dir():
+            target.mkdir(exist_ok=True)
+            continue
+        target.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            os.link(path, target)
+        except OSError:
+            shutil.copy2(path, target)
+
+
+def swap_in(stage: Path, live: Path) -> None:
+    old = live.with_name(f".{live.name}.old")
+    if old.exists():
+        shutil.rmtree(old)
+    if live.exists():
+        live.rename(old)
+    stage.rename(live)
+    if old.exists():
+        shutil.rmtree(old)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -181,21 +276,31 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--out", type=Path, default=DEFAULT_OUT, help="hs-assets folder (default: HP_ASSETS_DIR)")
     parser.add_argument("--keys", type=Path, default=KEYS_FILE)
     parser.add_argument("--cache", type=Path, default=None, help="index and downloads (default: <out>/.cache)")
+    parser.add_argument("--wiki-dir", type=Path, default=os.environ.get("HP_WIKI_DIR"),
+                        help="Hearthpulse's Assets/BgKeywords for the wiki fallbacks (default: HP_WIKI_DIR)")
     parser.add_argument("--jobs", type=int, default=4)
     args = parser.parse_args(argv)
 
-    if running := hs.running_processes():
-        print(hs.client_running_message(running), file=sys.stderr)
-        return hs.EXIT_CLIENT_RUNNING
-    client = hs.open_client(args.game)
+    guard = hs.ClosedGuard()
     started = time.monotonic()
-    with hs.machine_lock():
-        manifest = build(client, args.out, args.keys, args.cache or args.out / ".cache", args.jobs)
+    try:
+        guard(force=True)
+        client = hs.open_client(args.game)
+        with hs.machine_lock():
+            guard(force=True)
+            manifest = build(client, args.out, args.keys, args.cache or args.out / ".cache", args.jobs,
+                             wiki_dir=args.wiki_dir and Path(args.wiki_dir), guard=guard)
+    except hs.ClientRunning as error:
+        print(error, file=sys.stderr)
+        return hs.EXIT_CLIENT_RUNNING
+    except (hs.ClientError, BuildError) as error:
+        print(error, file=sys.stderr)
+        return 1
     art = manifest["art"]
     print(
         f"Pack {args.out / client.build}: {len(manifest['images'])} images, {len(manifest['models'])} models, "
-        f"art {art['count']} ({len(art['fallback'])} from HearthstoneJSON, missing {len(art['missing'])}), "
-        f"{time.monotonic() - started:.0f} s"
+        f"art {art['count']} files for {art['cards']} cards ({len(art['fallback'])} from HearthstoneJSON, "
+        f"missing {len(art['missing'])}), cards {manifest['cardsSource']}, {time.monotonic() - started:.0f} s"
     )
     return 0
 
