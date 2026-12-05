@@ -34,7 +34,7 @@ SPEC_FILE = Path(__file__).with_name("scene.toml")
 
 
 class SceneError(Exception):
-    """No pack to add the scene to, or a new pack that fails verify: the live pack is left as it was."""
+    """No pack to add the scene to: the command builds nothing (exit 1)."""
 
 
 def part_of(entry: dict) -> Part:
@@ -248,28 +248,33 @@ def with_scene(manifest: dict, section: dict) -> dict:
 
 
 def scene_into_pack(client, out: Path, cache: Path, jobs: int, guard, log=print) -> dict:
-    """The scene of the live `<out>/<build>/` rebuilt in its staging copy, verified, then swapped in."""
+    """The scene of the live `<out>/<build>/` rebuilt in its staging copy, verified, then swapped in, as the full build
+    does (`hp_assets.build.build`: the same staging, swap and recovery of a swap stopped half way)."""
     # hp_assets.build imports this module for the full build, so its helpers are imported here
-    from hp_assets.build import stage_from, swap_in
+    from hp_assets.build import BuildError, rename, stage_from, swap_in
     from hp_assets.verify import verify
 
     live = out / client.build
+    stage = out / f".{client.build}.staging"
+    old = out / f".{client.build}.old"
+    if old.is_dir() and not live.exists():
+        rename(old, live)  # an earlier swap stopped half way
     if not (live / "manifest.json").is_file():
         raise SceneError(f"{live / 'manifest.json'} is missing: build the pack first (python -m hp_assets.build)")
-    stage = out / f".{client.build}.staging"
-    stage_from(live, stage)
     try:
+        stage_from(live, stage)
         section = build_scene(client, stage, cache, jobs, log=log, guard=guard)
         manifest = json.loads((stage / "manifest.json").read_text(encoding="utf-8"))
         write_manifest(stage, with_scene(manifest, section))
         problems, _ = verify(stage, client.build, current=False)
         if problems:
-            raise SceneError("the new pack fails verify, the live one is kept:\n  " + "\n  ".join(problems[:20]))
+            raise BuildError("the new pack fails verify, the live one is kept:\n  " + "\n  ".join(problems[:20]))
         guard(force=True)
+        swap_in(stage, live, old)
     except BaseException:
         shutil.rmtree(stage, ignore_errors=True)
         raise
-    swap_in(stage, live)
+    shutil.rmtree(old, ignore_errors=True)
     return section
 
 
@@ -280,6 +285,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--cache", type=Path, default=None, help="index and downloads (default: <out>/.cache)")
     parser.add_argument("--jobs", type=int, default=4)
     args = parser.parse_args(argv)
+
+    from hp_assets.build import BuildError
 
     guard = hs.ClosedGuard()
     started = time.monotonic()
@@ -292,7 +299,7 @@ def main(argv: list[str] | None = None) -> int:
     except hs.ClientRunning as error:
         print(error, file=sys.stderr)
         return hs.EXIT_CLIENT_RUNNING
-    except (hs.ClientError, SceneError, MissingObject) as error:
+    except (hs.ClientError, SceneError, MissingObject, BuildError) as error:
         print(error, file=sys.stderr)
         return 1
     print(f"Scene {args.out / client.build / 'scene'}: {section['counts']}, {time.monotonic() - started:.0f} s")
