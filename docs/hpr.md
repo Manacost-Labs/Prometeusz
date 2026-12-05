@@ -46,10 +46,8 @@ step; a `c` pick goes to the open choice, else to the last choice already closed
 frame shows the boards as the fight left them. A card that died (`Y`) is in its step's frame with `dying: true` and
 gone from the next.
 
-`seconds` is exact only on `TurnStart` and `CombatStart` (their line carries it). Any other step takes the `seconds`
-of the last frame taken when its line was read, which is the frame two before it, so the values alternate (a real
-game: `TurnStart 74, Buy 73, Buy 74, Play 73`). That is the C# folder's behaviour, kept for parity; a player should
-time a step by the `TurnStart`/`CombatStart` of its stretch.
+`seconds` comes from the `T` and `F` lines only: a step has the time of the `T` or `F` line it follows, 0 before the
+first one.
 
 ## Changes
 

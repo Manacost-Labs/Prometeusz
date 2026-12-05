@@ -70,7 +70,7 @@ export interface BgFrame {
   turn: number;
   phase: Phase;
   kind: StepKind;
-  /** Seconds since the game started; exact on TurnStart and CombatStart only (docs/hpr.md, "Frames"). */
+  /** Seconds since the game started: those of the `T` or `F` line the step follows (0 before the first). */
   seconds: number;
   /** The card the step is about (bought, sold, played, moved, the attacker, a trigger's source). */
   actor?: BgCard;

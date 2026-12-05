@@ -68,7 +68,7 @@ describe('choices are steps, not changes', () => {
     const discover = steps.find(s => s.frame.choice?.kind === 'DISCOVER');
 
     expect(discover?.frame.choice).toStrictEqual({
-      kind: 'DISCOVER', sourceCardId: 'BG33_101', options: ['BG25_001', 'BG29_611', 'BG32_330'], picked: ['BG29_611'],
+      kind: 'DISCOVER', sourceCardId: 'BG33_101', options: ['BG25_001', 'BG29_611', 'BG32_330'], picked: ['BG25_001'],
     });
     expect(discover?.changes).toStrictEqual([]);
   });

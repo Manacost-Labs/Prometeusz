@@ -57,6 +57,8 @@ class Folder {
   private started = false;
   private phase: Phase = 'Start';
   private turn = 0;
+  // Only T and F lines carry a time: every other step takes that of its tavern or combat.
+  private seconds = 0;
 
   run(lines: readonly string[]): BgStep[] {
     for (const line of lines) {
@@ -77,6 +79,7 @@ class Folder {
         const combat = t[0] === 'F';
         this.phase = combat ? 'Combat' : 'Shop';
         this.turn = turn;
+        this.seconds = seconds;
         this.step(info(this.phase, combat ? 'CombatStart' : 'TurnStart', turn, seconds));
         return;
       }
@@ -87,7 +90,7 @@ class Folder {
         const taken = int(t[2]);
         const dealt = int(t[3]);
         if (!isResult(result) || taken === undefined || dealt === undefined) return;
-        this.step({ ...info('Combat', 'CombatEnd', this.turn, this.seconds()), result, taken, dealt });
+        this.step({ ...info('Combat', 'CombatEnd', this.turn, this.seconds), result, taken, dealt });
         this.step(null);
         return;
       }
@@ -98,7 +101,7 @@ class Folder {
         if (word === undefined || actorId === undefined || targetId === undefined) return;
         const kind = kindOf(word);
         const movedFrom = kind === 'Move' ? this.cards.get(actorId)?.position ?? 0 : 0;
-        this.step({ ...info(this.phase, kind, this.turn, this.seconds()), actorId, targetId, movedFrom });
+        this.step({ ...info(this.phase, kind, this.turn, this.seconds), actorId, targetId, movedFrom });
         return;
       }
       case 'C': {
@@ -117,7 +120,7 @@ class Folder {
           return;
         }
 
-        this.step({ ...info(this.phase, 'Choice', this.turn, this.seconds()), choice });
+        this.step({ ...info(this.phase, 'Choice', this.turn, this.seconds), choice });
         return;
       }
       case 'c': {
@@ -129,7 +132,7 @@ class Folder {
         const place = int(t[1]);
         if (place === undefined) return;
         this.phase = 'End';
-        this.step({ ...info('End', 'End', this.turn, this.seconds()), place });
+        this.step({ ...info('End', 'End', this.turn, this.seconds), place });
         return;
       }
       case 'E':
@@ -234,10 +237,6 @@ class Folder {
     const value = tagValue(raw);
     card.tags.set(tag, value);
     this.changes.push({ kind: 'tag', id: card.id, tag, value });
-  }
-
-  private seconds(): number {
-    return this.steps.at(-1)?.frame.seconds ?? 0;
   }
 
   /** A pick goes to the open choice, else to the last one (picked after other lines). */
