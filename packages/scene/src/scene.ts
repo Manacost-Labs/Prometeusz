@@ -18,9 +18,10 @@ import { emptyState, frameContexts, probes, snapshot, type CardBook, type FrameC
 import { TextureCache } from './textures.ts';
 import { CardTextures, FixedTextures, imageBitmapsWork, refusingBareArt, validCardId } from './assets.ts';
 import { SceneEvents, type SceneEvent } from './events.ts';
-import { fetchText, HEADERS_MS, STALL_MS } from './fetch.ts';
+import { fetchJson, fetchText, HEADERS_MS, STALL_MS } from './fetch.ts';
 import { PALETTE } from './palette.ts';
 import { fetchParticles, fxEvents, loadFx, neededEffects, particlesUrl, type SceneFx } from './fx/index.ts';
+import { loadCornerClips, screenActor, textPicture } from './screens/index.ts';
 
 export interface PackRef { baseUrl: string; manifest: unknown }
 export interface SceneOptions {
@@ -67,10 +68,27 @@ export const PRELOAD_STEPS = 3;
 /** Card textures kept at most (AC14). */
 export const TEXTURE_CAPACITY = 256;
 
-interface CardEntry { attack: number; health: number; golden: string | null; mechanics: string[]; name?: { ru?: string; en?: string } }
+interface CardEntry {
+  attack: number; health: number; golden: string | null; mechanics: string[]; name?: { ru?: string; en?: string };
+  dbfId?: number;
+  /** A hero skin's hero (P2f, HSJSON `battlegroundsSkinParentId`): its card id or dbfId. */
+  parent?: string | number;
+}
 
 /** The pack's cards.json: card data by card id (docs/assets.md). */
 export type CardsJson = Readonly<Record<string, CardEntry | undefined>>;
+
+/** The hero of a hero skin by cards.json's `parent` (a card id, or a dbfId as HSJSON has it); '' without one. */
+export function skinHero(cards: CardsJson): (cardId: string) => string {
+  let byDbf: Map<number, string> | null = null;
+  return (cardId) => {
+    const parent = cards[cardId]?.parent;
+    if (typeof parent === 'string') return parent;
+    if (typeof parent !== 'number') return '';
+    byDbf ??= new Map(Object.entries(cards).flatMap(([id, c]) => (c?.dbfId !== undefined ? [[c.dbfId, id] as const] : [])));
+    return byDbf.get(parent) ?? '';
+  };
+}
 
 /** cards.json fetched by the scene: at most this long until the response headers... */
 export const CARDS_HEADERS_MS = HEADERS_MS;
@@ -96,7 +114,7 @@ export class StepScenes {
 
   constructor(replay: BgReplay, cards?: CardBook) {
     this.replay = replay;
-    this.contexts = frameContexts(replay.steps, cards);
+    this.contexts = frameContexts(replay.steps, cards, replay.header.summary?.mode === 'Duos');
   }
 
   get count(): number {
@@ -453,6 +471,7 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
     dispose: freeTexture,
   });
 
+  const texts = new Map<string, ReturnType<NonNullable<ActorContext['text']>>>();
   const ctx: ActorContext = {
     kit,
     tex: (ref: TexRef) => fixed.get(ref.url, ref.clamp, true),
@@ -463,7 +482,23 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
     render: (cardId) => cardTextures.render(cardId),
     image,
     goldenOf,
+    heroOf: skinHero(cards),
+    actor: screenActor,
+    text: (key) => {
+      if (!texts.has(key)) {
+        const pic = textPicture(o.pack.manifest, pack.base, o.lang, key);
+        texts.set(key, pic ? { texture: fixed.get(pic.url, [true, true], false), size: pic.size, box: pic.box } : null);
+      }
+      return texts.get(key) ?? null;
+    },
   };
+  // The tables' corners turn by their clips once these have arrived; until then (or if they fail) they stand still.
+  const screens = kit.screens;
+  if (screens) {
+    Promise.resolve()
+      .then(() => loadCornerClips(screens, o.pack.manifest, pack.base, (url) => fetchJson<unknown>(url)))
+      .catch((e: unknown) => { if (!released) emit('missing-art', `clips: ${e instanceof Error ? e.message : String(e)}`); });
+  }
 
   let fx: SceneFx | null = null;
   // Textures, geometry and the digit atlas are freed while the renderer still knows them (after renderer.dispose()

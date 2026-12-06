@@ -261,12 +261,13 @@ def burst_prefab(unity: FakeUnity, dust: int) -> int:
     return root
 
 
-def rules_prefab(unity: FakeUnity) -> int:
+def rules_prefab(unity: FakeUnity, changes: dict[str, tuple[list, list]] | None = None) -> int:
     """`FX_Test_Rules`: one system per timing rule. Setup scales Container to 0.5; Birth tweens it back to 1 over
     0.6 s and plays Loop, Hidden, Ghost (hidden before it plays) and the inactive Late; at 0.5 s Mid stops Loop, hides
     Hidden and activates Late (play on awake), then waits at random 0.05-0.1 s; at 0.6 s Pop plays Shards and moves
     Holder/Floor (Loop's collision plane) to local (0, -0.5, 0); at 0.8 s Check branches: `small` plays Take 001 on
-    Clip2 (1 s; Clip1's Take 001 is 0.5 s), `big` plays the looping Bubble for 1 s and ends. End plays OnStop."""
+    Clip2 (1 s; Clip1's Take 001 is 0.5 s), `big` plays the looping Bubble for 1 s and ends. End plays OnStop.
+    `changes` ({state: ([(particle action, node)], [(event, state)])}) adds actions and transitions to states."""
     texture = unity.texture("GenFX_Rules_tex", size=(4, 4))
     ramp = unity.texture("GenFX_Rules_ramp", size=(4, 1))
     by_default = shader(unity, "Test/Default", ["_TintColor", "_SrcBlend"], src=0.0, dst=1.0, src_prop="_SrcBlend",
@@ -311,35 +312,40 @@ def rules_prefab(unity: FakeUnity) -> int:
     def target(name: str) -> tuple[str, str, int]:
         return ("gameObject", "FsmOwnerDefault", nodes.get(name, floor_go))
 
+    def state(name: str, actions, transitions=()) -> dict:
+        more, leaves = (changes or {}).get(name, ([], []))
+        added = [(action, [node(on), ("m_IncludeChildren", "FsmBool", True)]) for action, on in more]
+        return fsm_state(name, [*actions, *added], [*transitions, *leaves])
+
     states = [
-        fsm_state("Idle", []),
-        fsm_state("Setup", [("SetScale", [target("Container"), ("x", "FsmFloat", 0.5), ("y", "FsmFloat", 0.5),
-                                          ("z", "FsmFloat", 0.5)])]),
-        fsm_state("Birth", [
+        state("Idle", []),
+        state("Setup", [("SetScale", [target("Container"), ("x", "FsmFloat", 0.5), ("y", "FsmFloat", 0.5),
+                                      ("z", "FsmFloat", 0.5)])]),
+        state("Birth", [
             ("iTweenScaleTo", [target("Container"), ("vectorScale", "FsmVector3", (1, 1, 1)), ("time", "FsmFloat", 0.6),
                                ("delay", "FsmFloat", 0.0), ("easeType", "Enum", 21)]),
             ("SetVisibility", [target("Ghost"), ("visible", "FsmBool", False)]),
             play("Loop"), play("Hidden"), play("Ghost"), play("Late"), ("Wait", [("time", "FsmFloat", 0.5)])],
             [("FINISHED", "Mid")]),
-        fsm_state("Mid", [
+        state("Mid", [
             ("ParticleStopAction", [node("Loop"), ("m_IncludeChildren", "FsmBool", False)]),
             ("SetVisibilityRecursiveAction", [target("Hidden"), ("visible", "FsmBool", False),
                                               ("includeChildren", "FsmBool", True)]),
             ("ActivateGameObject", [target("Late"), ("activate", "FsmBool", True), ("recursive", "FsmBool", False)]),
             ("RandomWaitAction", [("m_MinTime", "FsmFloat", 0.05), ("m_MaxTime", "FsmFloat", 0.1)])],
             [("FINISHED", "Pop")]),
-        fsm_state("Pop", [play("Shards"),
-                          ("iTweenMoveTo", [("gameObject", "FsmOwnerDefault", floor_go),
-                                            ("vectorPosition", "FsmVector3", (0, -0.5, 0)), ("time", "FsmFloat", 1.0),
-                                            ("delay", "FsmFloat", 0.0), ("space", "Enum", 1),
-                                            ("easeType", "Enum", 21)]),
-                          ("Wait", [("time", "FsmFloat", 0.2)])], [("FINISHED", "Check")]),
-        fsm_state("Check", [], [("small", "Small"), ("big", "Big")]),
-        fsm_state("Small", [("AnimationPlaythroughAction", [node("Clip2"), ("m_AnimName", "String", "Take 001")])],
-                  [("FINISHED", "Done")]),
-        fsm_state("Big", [play("Bubble"), ("Wait", [("time", "FsmFloat", 1.0)])], [("FINISHED", "Done")]),
-        fsm_state("Done", []),
-        fsm_state("End", [play("OnStop")]),
+        state("Pop", [play("Shards"),
+                      ("iTweenMoveTo", [("gameObject", "FsmOwnerDefault", floor_go),
+                                        ("vectorPosition", "FsmVector3", (0, -0.5, 0)), ("time", "FsmFloat", 1.0),
+                                        ("delay", "FsmFloat", 0.0), ("space", "Enum", 1),
+                                        ("easeType", "Enum", 21)]),
+                      ("Wait", [("time", "FsmFloat", 0.2)])], [("FINISHED", "Check")]),
+        state("Check", [], [("small", "Small"), ("big", "Big")]),
+        state("Small", [("AnimationPlaythroughAction", [node("Clip2"), ("m_AnimName", "String", "Take 001")])],
+              [("FINISHED", "Done")]),
+        state("Big", [play("Bubble"), ("Wait", [("time", "FsmFloat", 1.0)])], [("FINISHED", "Done")]),
+        state("Done", []),
+        state("End", [play("OnStop")]),
     ]
     unity.component(unity.trees[root]["m_GameObject"]["m_PathID"], "MonoBehaviour", {"fsm": {
         "name": "FX_Rules", "startState": "Idle", "events": [],
@@ -359,13 +365,13 @@ stop = "End"
 """
 
 
-def build(tmp_path, effects_toml: str, spec_edit=lambda text: text):
+def build(tmp_path, effects_toml: str, spec_edit=lambda text: text, changes: dict | None = None):
     unity = FakeUnity()
     rows, spec = fake_client(unity)
     ids = effect_prefab(unity)
     rows.append(Row(BUNDLE, "Prefab", "FX_Test_Death", ids["root"], 0, 0, ""))
     rows.append(Row(BUNDLE, "Prefab", "FX_Test_Burst", ids["burst"], 0, 0, ""))
-    rows.append(Row(BUNDLE, "Prefab", "FX_Test_Rules", rules_prefab(unity), 0, 0, ""))
+    rows.append(Row(BUNDLE, "Prefab", "FX_Test_Rules", rules_prefab(unity, changes), 0, 0, ""))
     spec_file = tmp_path / "scene.toml"
     spec_file.write_text(spec_edit(spec) + effects_toml, encoding="utf-8")
     root = tmp_path / "pack"
@@ -466,8 +472,10 @@ def test_the_fsm_timeline_times_each_state_and_follows_branches():
     assert result["states"] == [["Check", 0.0], ["Spawn", 0.0], ["Land", 0.483333]]  # back to Spawn: ends
     assert [(op["t"], op["op"], op.get("node") or op.get("var")) for op in result["ops"]] == [
         (0.0, "anim", "Actor"), (0.0, "play", "R/Edge"), (0.483333, "stop", "R"), (0.733333, "scale", "R/Edge")]
-    assert result["end"] == 2.483333 and result["waits"] is None
-    assert fsm_source.timeline(fsm, "Birth", "R")["waits"] == "Check"  # no branch: waits for the game's event
+    assert result["end"] == 2.483333 and result["waits"] is None and result["until"] == "loop"
+    waiting = fsm_source.timeline(fsm, "Birth", "R")
+    assert (waiting["waits"], waiting["until"]) == ("Check", "event")  # no branch: waits for the game's event
+    assert fsm_source.timeline(fsm, "Birth", "R", {"Check": "isGold"})["until"] == "none"
     with pytest.raises(KeyError):
         fsm_source.entry_state(fsm, "Nope")
 
@@ -538,10 +546,10 @@ def test_the_pack_with_particles_passes_verify(built):
     assert check.listed == files - {"manifest.json"}
 
 
-def broken(root, section, change) -> list[str]:
+def broken(root, section, change, key: str = "test.death") -> list[str]:
     path = root / section["particles"]["file"]
     document = json.loads(path.read_text(encoding="utf-8"))
-    change(document["effects"]["test.death"])
+    change(document["effects"][key])
     data = json.dumps(document).encode("utf-8")
     path.write_bytes(data)
     section = {**section, "particles": {**section["particles"], "sha256": sha256_hex(data)}}
@@ -570,6 +578,13 @@ def broken(root, section, change) -> list[str]:
 def test_verify_fails_on_broken_effects(built, change, problem):
     root, section, _ = built
     assert any(problem in p for p in broken(root, section, change))
+
+
+def test_the_span_holds_the_longest_trail_after_the_fsm(built):
+    """Review K3a m9: `span` is the FSM's end (2 s) plus the trail's time (0.2 s), past the last particle (1.5 s)."""
+    _, _, effect = built
+    assert (effect["fsmEnd"], effect["trailRenderers"][0]["time"], effect["length"]) == (2.0, 0.2, 1.5)
+    assert effect["span"] == 2.2
 
 
 def test_a_held_effect_needs_no_stop_and_a_missing_section_fails(built):
@@ -703,6 +718,73 @@ def test_finish_ends_loops_with_the_run(tmp_path):
     check = Check(root)
     check_scene(check, section, BUILD)
     assert check.problems == []
+
+
+@pytest.mark.parametrize("back", [("Again", "Birth"), ("FINISHED", "Pop")], ids=["waits for an event", "loops"])
+def test_finish_ends_loops_only_at_a_state_without_transitions(tmp_path, back):
+    """Review K3a m7, QA N1: a run that ends waiting for the game's event, or back at a state it ran, goes on in the
+    game: `finish` gives its loops no stop and verify reports them."""
+    root, section = build(tmp_path, RULES + "finish = true\n", changes={"Done": ([], [back])})
+    effect = read(root, section, "particles")["effects"]["rules"]
+    index = effect["systems"].index(system(effect, "Bubble"))
+    big = effect["variants"]["big"]
+    assert big["waits"] == ("Done" if back[0] == "Again" else None)
+    assert big["systems"][index]["playAt"] == 0.8 and "stopAt" not in big["systems"][index]
+    check = Check(root)
+    check_scene(check, section, BUILD)
+    assert check.problems == [
+        "particles.effects.rules FX_Test_Rules/Bubble (variant big): looping system has no stop (FSM stop or hide, "
+        "stop event, finish or hold)"]
+
+
+def test_a_variant_run_inherits_no_timing_from_the_default_run(tmp_path):
+    """Review K3a m8: Small plays and stops Bubble, Big only plays it. The variant's record has no `stopAt` (a missing
+    field is none, not the default run's) and verify reports its loop."""
+    stops = [("ParticlePlayAction", "Bubble"), ("ParticleStopAction", "Bubble")]
+    root, section = build(tmp_path, RULES, changes={"Small": (stops, [])})
+    effect = read(root, section, "particles")["effects"]["rules"]
+    bubble = system(effect, "Bubble")
+    assert (bubble["playAt"], bubble["stopAt"]) == (0.8, 0.8)
+    variant = effect["variants"]["big"]["systems"][effect["systems"].index(bubble)]
+    assert variant["playAt"] == 0.8 and "stopAt" not in variant
+    check = Check(root)
+    check_scene(check, section, BUILD)
+    assert check.problems == [
+        "particles.effects.rules FX_Test_Rules/Bubble (variant big): looping system has no stop (FSM stop or hide, "
+        "stop event, finish or hold)"]
+
+
+def test_verify_takes_a_system_s_visibility_from_its_run(rules):
+    """QA K3a N2: the default run does not draw Bubble, the variant `big` does: a missing material is a problem of
+    the variant."""
+    root, section, _ = rules
+
+    def change(effect: dict) -> None:
+        system(effect, "Bubble")["render"].update(visible=False, mat=99)
+
+    problems = broken(root, section, change, "rules")
+    assert "particles.effects.rules FX_Test_Rules/Bubble (variant big): drawn without a material" in problems
+    assert not any(p.startswith("particles.effects.rules FX_Test_Rules/Bubble: ") for p in problems)
+
+
+def test_effect_clips_have_their_own_file_and_verify_wants_it(rules):
+    """Review K3a m10: the clips an effect plays (Clip1's and Clip2's Take 001) are in
+    `scene/clips/effects.<key>.json`; an index without that entry fails verify."""
+    root, section, effect = rules
+    index_file = root / section["clipFiles"]["file"]
+    index = json.loads(index_file.read_text(encoding="utf-8"))
+    played = sorted(clip for animation in effect["animations"] for clip in animation["clips"])
+    entry = index["instances"]["effects.rules"]
+    assert len(played) == 2 and entry["file"] == "scene/clips/effects.rules.json" and entry["clips"] == played
+    clips = read(root, section, "clips")["clips"]
+    held = json.loads((root / entry["file"]).read_text(encoding="utf-8"))["clips"]
+    assert held == {clip: clips[clip] for clip in played}
+    del index["instances"]["effects.rules"]
+    data = (json.dumps(index) + "\n").encode("utf-8")
+    index_file.write_bytes(data)
+    check = Check(root)
+    check_scene(check, {**section, "clipFiles": {**section["clipFiles"], "sha256": sha256_hex(data)}}, BUILD)
+    assert "scene.clipFiles: no instance entry for ['effects.rules']" in check.problems
 
 
 def test_material_rules_of_the_rules_effect(rules):

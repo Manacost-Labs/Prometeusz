@@ -25,6 +25,15 @@ export interface ActorContext {
   image(key: string): THREE.Texture | null;
   /** Golden card id of a normal card (for renders). */
   goldenOf(cardId: string): string;
+  /** The hero a hero skin belongs to (the pack's cards.json `parent`); '' when the pack does not say. */
+  heroOf?: (cardId: string) => string;
+  /** The screens' actors (screens/): offered cards and screen objects; null leaves the kind to this file. */
+  actor?: (kind: ObjKind, ctx: ActorContext) => Actor | null;
+  /**
+   * A picture of a string of the pack (P2f) by key, with its size at its `UberText` node and its style's box; null when
+   * the pack has none.
+   */
+  text?: (key: string) => { texture: THREE.Texture; size: readonly [number, number]; box: readonly [number, number] | null } | null;
 }
 
 const DIGIT_EM = 0.5;
@@ -757,6 +766,8 @@ class FlatActor extends Actor {
 }
 
 export function createActor(kind: ObjKind, ctx: ActorContext): Actor {
+  const own = ctx.actor?.(kind, ctx);
+  if (own) return own;
   switch (kind) {
     case 'minion':
       return new MinionActor(ctx);
@@ -777,6 +788,7 @@ export function createActor(kind: ObjKind, ctx: ActorContext): Actor {
       return ctx.kit.templates.leaderTile ? new LeaderActor(ctx) : new FlatActor(kind, ctx);
     case 'hand':
     case 'choice':
+    case 'screen':
       return new FlatActor(kind, ctx);
   }
 }

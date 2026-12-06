@@ -30,13 +30,19 @@ from hp_assets.scene.export import Instance, MissingObject, Part, Pool, PrefabWa
 from hp_assets.scene.fsm import EASE_TYPES, fsm_json
 from hp_assets.scene.particles import link_instances, particles_json
 from hp_assets.scene.unity import Unity, load_cab_index, typetree_generator
-from hp_assets.scene.verify import SCENE_VERSION
+from hp_assets.scene.verify import SCENE_VERSION, clip_split
 
 SPEC_FILE = Path(__file__).with_name("scene.toml")
 
 
 class SceneError(Exception):
     """No pack to add the scene to: the command builds nothing (exit 1)."""
+
+
+# Components that sit on a GameObject of a hierarchy (FSM references to them name a node); assets are not among them.
+HIERARCHY_COMPONENTS = {"Transform", "RectTransform", "MonoBehaviour", "MeshRenderer", "SkinnedMeshRenderer",
+                        "MeshFilter", "Animator", "Animation", "ParticleSystem", "ParticleSystemRenderer", "Light",
+                        "Camera", "BoxCollider", "SphereCollider", "MeshCollider", "AudioSource", "Projector"}
 
 
 def part_of(entry: dict) -> Part:
@@ -179,12 +185,35 @@ class SceneBuilder:
             result.append({"tex": texture["id"], "replaces": replaced[0], "from": swap.get("from", "")})
         return result
 
+    def root_of(self, obj) -> tuple[str, int] | None:
+        """(file, path id) of the root Transform of the hierarchy a GameObject or a component lies in; None for an
+        asset (a sound, a material, a mesh), which has no place in a hierarchy."""
+        kind = obj.type.name
+        if kind == "GameObject":
+            components = self.unity.tree(obj).get("m_Component") or []
+            transform = self.unity.deref(obj, components[0].get("component")) if components else None
+        elif kind in HIERARCHY_COMPONENTS:
+            owner = self.unity.deref(obj, self.unity.tree(obj).get("m_GameObject"))
+            return self.root_of(owner) if owner is not None and owner.type.name == "GameObject" else None
+        else:
+            return None
+        seen = set()
+        while transform is not None and transform.path_id not in seen:
+            seen.add(transform.path_id)
+            father = self.unity.tree(transform).get("m_Father")
+            parent = self.unity.deref(transform, father) if father and father.get("m_PathID") else None
+            if parent is None:
+                return transform.assets_file.name, transform.path_id
+            transform = parent
+        return None
+
     def add_fsms(self, owner: str, instance: Instance) -> list[str]:
         keys = []
         for item in instance.fsms:
             obj = item["obj"]
+            own_root = self.root_of(obj)
 
-            def ref(pointer, obj=obj):
+            def ref(pointer, obj=obj, own_root=own_root):
                 if pointer and pointer.get("m_FileID") == 0 and pointer.get("m_PathID") in instance.paths:
                     return {"node": instance.paths[pointer["m_PathID"]]}
                 target = self.unity.deref(obj, pointer)
@@ -192,6 +221,10 @@ class SceneBuilder:
                     return None
                 if target.type.name == "AnimationClip":
                     return {"clip": self.pool.clip(target)}
+                if own_root is not None and self.root_of(target) == own_root:
+                    # A node of the owner's own prefab the walk did not keep: a label would name it by name only
+                    # (review P2d m7); verify fails on the error.
+                    return {"error": f"{self.unity.label(target)} is a node of the owner's prefab outside its paths"}
                 return self.unity.label(target)
 
             key = f"{owner}|{item['path']}"
@@ -277,6 +310,39 @@ def document(root: Path, name: str, payload: dict, indent: int | None = 1) -> di
     return {"file": file, "sha256": sha256_hex(data)}
 
 
+def file_name(text: str) -> str:
+    return "".join(c if c.isalnum() or c in "._-" else "_" for c in text)
+
+
+def clip_files(root: Path, scene: dict, clips: dict, fsms: dict, effects: dict | None = None) -> dict:
+    """The clips of clips.json again, split for a player that needs a few (review P4e m6): one file per Animator
+    (`scene/clips/<group>.<key>@<animator path>.json`, the clips of its states) and one per instance for the rest
+    (`scene/clips/<group>.<key>.json`: legacy animations, behaviours, its FSMs; `@`, `/` and spaces become `_` in
+    a file name), the effects of particles.json as `effects.<key>` (K3a m10); `scene/clips/index.json` names the
+    file and the clip ids of each. Returns the manifest's `scene.clipFiles`."""
+    index: dict[str, dict] = {"instances": {}, "animators": {}}
+    written: set[str] = set()
+
+    def write(name: str, ids: set[str]) -> dict:
+        unique, number = name, 1
+        while f"{unique}.json" in written:
+            number += 1
+            unique = f"{name}.{number}"
+        payload = {"version": SCENE_VERSION, "clips": {clip: clips[clip] for clip in sorted(ids)}}
+        entry = document(root, f"clips/{unique}", payload)
+        written.add(f"{unique}.json")
+        return {**entry, "clips": sorted(ids)}
+
+    split = clip_split(scene, clips, fsms, effects)
+    for owner, ids in split["animators"].items():
+        index["animators"][owner] = write(file_name(owner.replace("|", "@")), ids)
+    for owner, ids in split["instances"].items():
+        index["instances"][owner] = write(file_name(owner), ids)
+    entry = document(root, "clips/index", {"version": SCENE_VERSION, **index})
+    remove_unlisted(root / "scene" / "clips", written | {"index.json"})
+    return entry
+
+
 def client_unity(client, cache: Path, log=print, guard=hs.no_guard) -> Unity:
     return Unity(client, load_cab_index(client, cache, log, guard), typetree_generator(client, log))
 
@@ -313,6 +379,7 @@ def build_scene(client, root: Path, cache: Path, jobs: int = 4, spec_file: Path 
     section["clips"] = document(root, "clips", clips)
     section["fsm"] = document(root, "fsm", fsm)
     section["particles"] = document(root, "particles", particles, indent=None)  # compact: about half the size
+    section["clipFiles"] = clip_files(root, scene, clips["clips"], fsm["fsms"], particles["effects"])
     remove_unlisted(root / "scene" / "mesh", {Path(m["file"]).name for m in scene["meshes"]})
     remove_unlisted(root / "scene" / "tex", {Path(t["file"]).name for t in scene["textures"] if "file" in t})
     remove_unlisted(root / "scene", {"scene.json", "layout.json", "clips.json", "fsm.json", "particles.json"})

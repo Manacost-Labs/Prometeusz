@@ -1,9 +1,10 @@
 import type { BgCard, BgFrame, BgStep } from '@hearthpulse/hpr';
 import {
   BUTTONS, FRIENDLY_HERO, FRIENDLY_HERO_POWER, FRIENDLY_PLAY, HAND, LEADERBOARD, OPPOSING_HERO, OPPOSING_HERO_POWER,
-  OPPOSING_PLAY, QUEST_REWARD, TRINKET_ZONES, choicePlace, handPlace, leaderPlace, slotPosition, type Vec3, type Zone,
+  OPPOSING_PLAY, QUEST_REWARD, TRINKET_ZONES, handPlace, leaderPlace, slotPosition, type Vec3, type Zone,
 } from './layout.ts';
 import type { Obj, ObjKind, SceneState, Tone } from './model.ts';
+import { screenObjects, screenProbes } from './screens/objects.ts';
 
 /** What the scene needs of a card from the pack's `cards.json`. */
 export interface CardInfo {
@@ -21,6 +22,8 @@ export interface FrameContext {
   heroPowerUsed: boolean;
   /** In the tavern: the hero of the coming combat, whose tile the game moves out there too (recording 9:23). */
   nextOpponent?: string | undefined;
+  /** A Duos game (the header's mode): the end screen's frames go by the team's place. */
+  duos?: boolean | undefined;
   /**
    * The leaderboard frame glows: from the first combat on (recording 0:13.5; it stays until the player points at the
    * leaderboard, 9:08, which the file does not say).
@@ -34,7 +37,7 @@ function opponentOf(frame: BgFrame): string | undefined {
 }
 
 /** Per step: the context its frame is drawn with. */
-export function frameContexts(steps: readonly BgStep[], cards?: CardBook): FrameContext[] {
+export function frameContexts(steps: readonly BgStep[], cards?: CardBook, duos = false): FrameContext[] {
   const coming: (string | undefined)[] = [];
   let next: string | undefined;
   for (let i = steps.length - 1; i >= 0; i--) {
@@ -48,7 +51,7 @@ export function frameContexts(steps: readonly BgStep[], cards?: CardBook): Frame
     if (frame.kind === 'TurnStart' || frame.kind === 'Start' || frame.phase !== 'Shop') used = false;
     if (frame.kind === 'HeroPower') used = true;
     if (frame.kind === 'CombatStart') glow = true;
-    return { cards, heroPowerUsed: used, nextOpponent: coming[i], glow };
+    return { cards, heroPowerUsed: used, nextOpponent: coming[i], glow, duos };
   });
 }
 
@@ -197,17 +200,8 @@ export function snapshot(frame: BgFrame, ctx: FrameContext): SceneState {
     put({ ...blank('btn:freeze', 'button', BUTTONS.freeze.center, BUTTONS.freeze.scale), cardId: 'TB_BaconShopLockAll_Button', used: frozen });
   }
 
-  // The offered cards of this step's choice.
-  if (frame.choice) {
-    const { options, picked } = frame.choice;
-    options.forEach((id, i) => {
-      put({
-        ...blank(`choice:${i}`, 'choice', choicePlace(i, options.length), 1),
-        cardId: id,
-        used: picked.includes(id),
-      });
-    });
-  }
+  // The hero choice, the offered cards, the end screen, the combat table's corners (screens/).
+  screenObjects(frame, blank, put, ctx.duos === true);
 
   // Leaderboard tiles by place; the opponent's tile is marked in its combat and in the tavern before it. The first
   // four places carry their icon (the crown, then 2-4), the two heroes of a combat their swords (recording 0:14).
@@ -268,6 +262,7 @@ export function probes(): Obj[] {
     })),
     // A dead hero's tile: the skull (the live one above shows the bar, the crown, the swords and the glow).
     { ...blank('probe:leaderDead', 'leader', at, 1), cardId: '', used: true, rank: 2 },
+    ...screenProbes(blank, at),
   ];
 }
 

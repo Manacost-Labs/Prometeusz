@@ -51,6 +51,9 @@ export function templatesOf(o: Obj): TemplateName[] {
     case 'trinket':
       out.push('trinket');
       break;
+    case 'screen':
+      out.push('screens');
+      break;
     case 'hand':
     case 'choice':
       break;

@@ -18,6 +18,8 @@ ENGLISH = [
      "battlegroundsNormalDbfId": 70790},
     {"id": "TB_BaconShop_HERO_50", "dbfId": 57950, "name": "Tess Greymane", "set": "BATTLEGROUNDS", "type": "HERO",
      "health": 30},
+    {"id": "BG22_HERO_007_SKIN_At", "dbfId": 57951, "name": "Midsummer Naga Queen", "set": "BATTLEGROUNDS",
+     "type": "HERO", "battlegroundsSkinParentId": 57950},
     {"id": "TB_BaconUps_001", "dbfId": 58000, "name": "Old golden", "set": "TB", "type": "MINION",
      "race": "MECHANICAL"},
     {"id": "BGS_004", "dbfId": 59000, "name": "Wrath Weaver", "set": "CORE", "type": "MINION"},
@@ -34,7 +36,8 @@ RUSSIAN = [
 
 def test_only_battlegrounds_cards_from_the_english_list_enter_the_pack():
     built = cards.build_cards(ENGLISH, RUSSIAN)
-    assert list(built) == ["BG19_010", "BG19_010_G", "BGS_004", "TB_BaconShop_HERO_50", "TB_BaconUps_001"]
+    assert list(built) == ["BG19_010", "BG19_010_G", "BG22_HERO_007_SKIN_At", "BGS_004", "TB_BaconShop_HERO_50",
+                           "TB_BaconUps_001"]
     assert "BG99_RU_ONLY" not in built
 
 
@@ -51,7 +54,15 @@ def test_a_card_carries_the_contract_fields():
         "races": ["BEAST"],
         "golden": "BG19_010_G",
         "normal": None,
+        "parent": None,
     }
+
+
+def test_a_hero_skin_names_its_hero_through_the_skin_parent_dbf_id():
+    """Review P2f m1: a skin whose hero is not its id without `_SKIN_*` (BG22_HERO_007_SKIN_At -> BG22_HERO_007t)."""
+    built = cards.build_cards(ENGLISH, RUSSIAN)
+    assert built["BG22_HERO_007_SKIN_At"]["parent"] == "TB_BaconShop_HERO_50"
+    assert built["TB_BaconShop_HERO_50"]["parent"] is None
 
 
 def test_golden_and_normal_pair_through_the_premium_dbf_id():
@@ -164,7 +175,7 @@ def test_art_keeps_its_size_and_the_rest_is_listed_missing(tmp_path):
     result = build_art(tmp_path / "pack", tmp_path / "cache", cards.build_cards(ENGLISH, RUSSIAN), 2, fetch)
 
     assert (result["count"], result["cards"]) == (2, 2)
-    assert result["missing"] == ["BG19_010_G", "BGS_004", "TB_BaconUps_001"]
+    assert result["missing"] == ["BG19_010_G", "BG22_HERO_007_SKIN_At", "BGS_004", "TB_BaconUps_001"]
     assert (result["pattern"], result["size"]) == ("art/{cardId}.webp", 512)
     assert result["fallback"] == ["BG19_010", "TB_BaconShop_HERO_50"]
     for card_id in ("BG19_010", "TB_BaconShop_HERO_50"):

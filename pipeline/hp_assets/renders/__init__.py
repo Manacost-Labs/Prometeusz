@@ -5,8 +5,8 @@ The pictures are HearthstoneJSON's renders (512x776 RGBA), from the first of its
 `bgs/<version>/<locale>/512x/<id>.png`, the card as Battlegrounds shows it, then `render/...`, the card as Constructed
 shows it (golden minions and old cards, which `bgs` lacks). Heroes are not taken (Constructed has them as a blank
 card) and neither is a Constructed card with no cost and no text: the site's CDN draws those. For the cards left
-without a render the CDN's picture is read once a day: those it does not draw as a card are `cdnPlaceholder`. The
-client is not read.
+without a render the CDN's picture is read once a day: those it does not draw as a card are `cdnPlaceholder`. Golden
+minions are composed from the pack's scene with the client's fonts instead (`renders.golden`, P2f).
 """
 
 from __future__ import annotations
@@ -30,7 +30,7 @@ from PIL import Image
 from hp_assets import cards as card_source
 from hp_assets.cards import USER_AGENT, fetch_bytes
 from hp_assets.client import no_guard
-from hp_assets.manifest import remove_unlisted, write_if_changed
+from hp_assets.manifest import remove_unlisted, sha256_hex, write_if_changed
 
 RENDER_URL = "https://art.hearthstonejson.com/v1/{kind}/{version}/{locale}/512x/{card_id}.png"
 KINDS = ("bgs", "render")  # HearthstoneJSON's render folders, asked in this order
@@ -59,6 +59,9 @@ PATCH_DAY_MISSING_DAYS = 1  # until then (patch day): new cards may get their re
 PROBE_DAYS = 1
 CDN_DAYS = 1
 PROBES = 3
+# The normal minion whose bgs render places the golden cards in HearthstoneJSON's frame (review P2f m4: one card
+# for every build, so the fit does not follow whichever render a run fetched).
+FIT_CARD = "BGS_004"
 ERROR_SHARE = 0.02  # more cards than this losing or not getting a render (failed requests) stop the build
 
 
@@ -82,10 +85,12 @@ def blank_cards(english: list[dict]) -> set[str]:
     return {card["id"] for card in english if not card.get("cost") and not card.get("text")}
 
 
-def kinds_of(cards: dict[str, dict], blank: set[str]) -> Callable[[str], tuple[str, ...]]:
-    """The folders a card's render may come from: none for a hero, `bgs` only for a blank card."""
+def kinds_of(cards: dict[str, dict], blank: set[str],
+             composed: set[str] = frozenset()) -> Callable[[str], tuple[str, ...]]:
+    """The folders a card's render may come from: none for a hero or a composed golden card, `bgs` only for a
+    blank card."""
     def kinds(card: str) -> tuple[str, ...]:
-        if cards[card].get("type") == "HERO":
+        if cards[card].get("type") == "HERO" or card in composed:
             return ()
         return KINDS[:1] if card in blank else KINDS
 
@@ -315,7 +320,7 @@ def encode(originals: dict[str, Path], target_dir: Path, jobs: int, again: bool,
 
 
 def renders_section(version: str, sizes: dict[str, dict[str, tuple[int, int]]], missing: dict[str, list[str]],
-                    placeholders: list[str]) -> dict:
+                    placeholders: list[str], composed: dict | None = None) -> dict:
     """The manifest's `renders` block: one common size and the files that differ, per language."""
     common_counter = Counter(size for per_lang in sizes.values() for size in per_lang.values())
     common = common_counter.most_common(1)[0][0] if common_counter else RENDER_SIZE
@@ -332,6 +337,8 @@ def renders_section(version: str, sizes: dict[str, dict[str, tuple[int, int]]], 
         "missing": {lang: sorted(missing.get(lang, [])) for lang in LOCALES},
         "cdnPlaceholder": sorted(placeholders),
     }
+    if composed is not None:
+        section["composed"] = composed
     other = {lang: {card: list(size) for card, size in sorted(per_lang.items()) if size != common}
              for lang, per_lang in sizes.items()}
     if any(other.values()):
@@ -344,15 +351,15 @@ def previous_encoding(root: Path) -> dict | None:
     return (read_json(root / "manifest.json").get("renders") or {}).get("encoding")
 
 
-def english_cards(cache: Path, cards_version: str, fetch, log=print) -> list[dict]:
-    """HearthstoneJSON's enUS cards of the pack's version, from the pipeline's cache when it has them; `latest`
-    older than a day is fetched again, and offline the cached one of any age stands (review P2c m10)."""
+def english_cards(cache: Path, cards_version: str, fetch, log=print, locale: str = "enUS") -> list[dict]:
+    """HearthstoneJSON's cards (enUS, or `locale`) of the pack's version, from the pipeline's cache when it has them;
+    `latest` older than a day is fetched again, and offline the cached one of any age stands (review P2c m10)."""
     try:
         if cards_version == "latest":
-            return card_source.latest_locale(cache / "hsjson", "enUS", fetch)
-        cards = card_source.pinned_locale(cache / "hsjson", "enUS", cards_version, fetch)
+            return card_source.latest_locale(cache / "hsjson", locale, fetch)
+        cards = card_source.pinned_locale(cache / "hsjson", locale, cards_version, fetch)
     except Exception as error:
-        stale = cache / "hsjson" / "cards.latest.enUS.json"
+        stale = cache / "hsjson" / f"cards.latest.{locale}.json"
         if cards_version == "latest" and stale.is_file():
             log(f"HearthstoneJSON cards could not be read ({error}): using the cached latest ones")
             return json.loads(stale.read_text(encoding="utf-8"))
@@ -362,11 +369,56 @@ def english_cards(cache: Path, cards_version: str, fetch, log=print) -> list[dic
     return cards
 
 
+def previous_fit(root: Path):
+    """The fit the pack's golden cards were placed with (`renders.composed.fit` of the manifest in `root`)."""
+    from hp_assets.renders.golden import Fit
+
+    fit = ((read_json(root / "manifest.json").get("renders") or {}).get("composed") or {}).get("fit")
+    return Fit(fit["ppu"], fit["x0"], fit["top"]) if isinstance(fit, dict) and fit.get("ppu") else None
+
+
+def compose_golden(golden, chosen: dict[str, tuple[Path, str]], root: Path, target_dir: Path, locale: str,
+                   lang: str, stamps: dict, log=print) -> dict[str, tuple[int, int]]:
+    """The golden cards `golden` (`renders.golden.GoldenRenders`) composes, written to `target_dir`. A card is drawn
+    again unless its file is the one written last time (`stamps`: input digest and the file's sha256, so a build
+    that failed after drawing does not leave the live pack's older picture standing, review P2f M1)."""
+    if golden.composer is None:
+        path, kind = chosen.get(FIT_CARD, (None, None))
+        fit = previous_fit(root)
+        if kind == "bgs":
+            with Image.open(path) as image:
+                golden.prepare(image.convert("RGBA"))
+        elif fit is not None:  # the reference render is not at hand (offline, a failed request): keep the place
+            log(f"Golden cards: no bgs render of {FIT_CARD}, the earlier fit stands")
+            golden.prepare(None, fit)
+        else:
+            log(f"Golden cards: no bgs render of {FIT_CARD} to fit the card on and no earlier fit, none composed")
+            return {}
+    sizes: dict[str, tuple[int, int]] = {}
+    drawn = 0
+    for card in golden.cards_drawn:
+        target = target_dir / f"{card}.webp"
+        stamp = golden.stamp(card, locale, lang)
+        if target.is_file() and stamps.get(lang, {}).get(card) == [stamp, sha256_hex(target.read_bytes())]:
+            with Image.open(target) as image:
+                sizes[card] = image.size
+            continue
+        data = render_webp(golden.picture(card, locale, lang))
+        write_if_changed(target, data)
+        stamps.setdefault(lang, {})[card] = [stamp, sha256_hex(data)]
+        with Image.open(target) as image:
+            sizes[card] = image.size
+        drawn += 1
+    log(f"Golden cards {locale}: {len(sizes)} composed ({drawn} drawn now)")
+    return sizes
+
+
 def build_renders(root: Path, cache: Path, cards: dict[str, dict], cards_version: str, build: str, jobs: int,
                   fetch: Callable[[str], bytes | None] = fetch_bytes, log=print, clock=time.time,
                   english: list[dict] | None = None, cdn_source: Callable[[str], bool] | None = None,
-                  guard=no_guard) -> dict:
-    """Downloads what the cache lacks, writes `root/renders/<lang>/*.webp` and returns the manifest's `renders`."""
+                  guard=no_guard, golden=None) -> dict:
+    """Downloads what the cache lacks, writes `root/renders/<lang>/*.webp` and returns the manifest's `renders`.
+    `golden` (`renders.golden.GoldenRenders`) composes the golden minions instead of HearthstoneJSON's renders."""
     if not VERSION.fullmatch(cards_version) or not BUILD.fullmatch(build) or ".." in build:
         raise RenderError(f"cards version {cards_version!r} or build {build!r} is not one")
     if english is None:
@@ -375,7 +427,8 @@ def build_renders(root: Path, cache: Path, cards: dict[str, dict], cards_version
         fetch = functools.partial(fetch_bytes, limit=MAX_RENDER_BYTES)
     now = clock()
     card_ids = wanted_cards(cards)
-    kinds = kinds_of(cards, blank_cards(english))
+    composed = set(golden.cards_drawn) if golden is not None else set()
+    kinds = kinds_of(cards, blank_cards(english), composed)
     renders_cache = cache / "renders"
     version = pick_version(cards_version, probe_cards(cards), fetch, renders_cache, now)
     if version != cards_version:
@@ -384,6 +437,8 @@ def build_renders(root: Path, cache: Path, cards: dict[str, dict], cards_version
     stamp = stamps_of(english)
     missing_days = PATCH_DAY_MISSING_DAYS if cards_version == "latest" else MISSING_DAYS
     again = previous_encoding(root) not in (None, ENCODING)
+    stamps_file = renders_cache / f"composed-{build}.json"
+    stamps = {} if again else read_json(stamps_file)
     sizes, missing = {}, {}
     for lang, locale in LOCALES.items():
         guard()
@@ -395,7 +450,17 @@ def build_renders(root: Path, cache: Path, cards: dict[str, dict], cards_version
         if len(lost) > ERROR_SHARE * max(1, len(card_ids)):
             raise RenderError(f"{len(lost)} of {len(card_ids)} {locale} renders could not be downloaded "
                               f"(first: {lost[:3]}); the pack keeps the renders it had")
-        sizes[lang] = encode({card: path for card, (path, _) in chosen.items()}, target_dir, jobs, again, kept)
+        drawn = {card for card in composed if (target_dir / f"{card}.webp").is_file()}
+        sizes[lang] = encode({card: path for card, (path, _) in chosen.items()}, target_dir, jobs, again,
+                             kept | drawn)
+        if composed:
+            guard()
+            done = compose_golden(golden, chosen, root, target_dir, locale, lang, stamps, log)
+            for card in drawn - set(done):  # composed before, not now: the file goes
+                (target_dir / f"{card}.webp").unlink()
+                sizes[lang].pop(card, None)
+            sizes[lang].update(done)
+            absent = sorted(set(absent) - set(done))
         missing[lang] = absent + lost
         per_kind = Counter(kind for _, kind in chosen.values())
         log(f"Renders {locale}: {len(chosen) + len(kept)} of {len(card_ids)} cards ("
@@ -410,4 +475,8 @@ def build_renders(root: Path, cache: Path, cards: dict[str, dict], cards_version
         if other.is_dir() and other != folder:
             log(f"Removing the render cache of another version: {other.name}")
             shutil.rmtree(other)
-    return renders_section(version, sizes, missing, placeholders)
+    if golden is not None:
+        write_if_changed(stamps_file, json.dumps(stamps, sort_keys=True, indent=0).encode("utf-8"))
+    return renders_section(version, sizes, missing, placeholders,
+                           golden.section(set(sizes.get("ru", {})) & set(sizes.get("en", {})))
+                           if golden is not None else None)

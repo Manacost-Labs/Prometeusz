@@ -157,6 +157,23 @@ include_inactive = ["BannerBacon"]
 hidden = ["BannerMulligan"]
 why = "MulliganManager.mulliganChooseBannerPrefab; Battlegrounds shows BannerBacon (purple banner, the season medallion on its left, the anomaly card), not the Constructed BannerMulligan (video 0:02); headline and caption are UberText; which medallion shows is code"
 
+[actors."choice.banner"]
+prefab = "Mulligan_Banner_Choose"
+exclude = ["AlgalonsVisionContent", "BannerMurlocHolmes", "BannerSuspicious", "BannerHearthstoneAnomaly", "BannerBacon"]
+why = "ChoiceCardMgr.m_ChoiceData.m_BannerPrefab: the Discover banner, the Constructed BannerMulligan (video 2:54: beige banner, Choose One, no caption); headline and caption are UberText"
+
+[actors."choice.hide"]
+prefab = "MulliganButton"
+why = "ChoiceCardMgr.m_ChoiceData.m_ButtonPrefab: the Hide / Show button of a Discover (video 2:54); its text is UberText"
+
+[actors."phase.banner"]
+prefab = "BaconTurnIndicator"
+why = "the Battlegrounds turn indicator (no field of TurnStartManager names it, the code picks it): the tavern sign with the Recruit ribbon at the start of a tavern turn (video 0:09) and the Combat sign; the phase name is UberText"
+
+[actors."end.turn.button"]
+prefab = "EndTurnButton"
+why = "the button right of the board; in combat it reads Combat (video 0:14); its text is UberText"
+
 [actors."place.screen"]
 prefab = "BaconTwoScoop"
 why = "end of game: BaconTwoScoop with Placement_1st / _Win (2-4) / _Lost (5-8), each Singles/Duos with its Animator intro and idle; the hero goes to TwoScoop/Root/HeroBone; rating texts are UberText"
@@ -273,8 +290,9 @@ names = ["AllyInPlay_ReadyAttack", "AllyInPlay_FinishAttack", "AllyAttack_IMPACT
 # setup (states that ran before t = 0: their end values are the effect's pose), branch (state -> event to follow out of
 # a state that tests the card), stop (the state or event that ends a lasting effect), hold (looping systems the scene
 # stops: the effect lasts while its tag does), finish (looping systems nothing stops end where the FSM run ends at a
-# state with nowhere to go: the spell is done), variants (name -> branch overrides: other runs of the same FSM, each
-# with its own timing), fsm (node of the FSM, default: the root's).
+# state without transitions: the spell is done; not at one waiting for an event or back at a state it ran), variants
+# (name -> branch overrides: other runs of the same FSM, each with its own timing), fsm (node of the FSM, default: the
+# root's).
 
 # Attack impact at the target by damage (layout.attack m_ImpactDefHandles): Small, regular, Large, Mega.
 [effects."impact.small"]

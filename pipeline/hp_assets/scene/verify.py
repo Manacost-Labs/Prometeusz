@@ -25,8 +25,6 @@ CAMERA_FIELDS = ("pos", "quat", "fov", "near", "far")
 PLAY_ZONES = ("Zone_Friendly_Play", "Zone_Opposing_Play", "Zone_Friendly_Hero", "Zone_Opposing_Hero")
 # The engine's built-in resources ship with the client too (Hearthstone_Data/Resources): the Quad mesh, for one.
 BUILT_IN = re.compile(r"^(?:unity default resources|unity_builtin_extra):[^:]+$")
-LABEL = re.compile(r"^(?P<bundle>[^:]+\.(?:unity3d|assets)):(?P<name>.+)$")  # `<bundle>:<name>` of another object
-OWNER_GROUPS = {"board": "boards", "actor": "actors", "spell": "spells"}
 
 
 def client_source(source: str) -> bool:
@@ -211,32 +209,100 @@ def check_clips(check, clips: dict) -> tuple[list[str], int]:
     return sorted(empty), keyless
 
 
-def strings(value):
-    if isinstance(value, str):
-        yield value
-    elif isinstance(value, dict | list):
-        for item in value.values() if isinstance(value, dict) else value:
-            yield from strings(item)
-
-
 def check_fsms(check, fsms: dict, scene: dict) -> None:
-    """Parameters that did not decode, and a node of the owner named by a `<bundle>:<name>` label where a `{node}`
-    reference belongs (a reference followed outside the owner's path ids)."""
+    """Parameters that did not decode, among them a reference to a node of the owner's own prefab that the export did
+    not walk (`scene.build` `ref` gives it an `error`: review P2d m7)."""
     for key, fsm in fsms.items():
-        kind, _, name = fsm.get("owner", "").partition(":")
-        owner = scene.get(OWNER_GROUPS.get(kind, ""), {}).get(name, {})
-        bundles = {source.split(":")[0] for source in owner.get("source", "").split(", ")}
-        nodes = {t["path"].rsplit("/", 1)[-1] for t in owner.get("transforms", [])}
         for state in fsm.get("states", []):
             for action in state.get("actions", []):
                 for param, value in action.get("params", {}).items():
-                    where = f"fsm {key} {state['name']} {action['action']}.{param}"
                     if isinstance(value, dict) and "error" in value:
-                        check.fail(f"{where}: {value['error']}")
-                    for text in strings(value):
-                        label = LABEL.match(text)
-                        if label and label["bundle"] in bundles and label["name"] in nodes:
-                            check.fail(f"{where}: {text!r} names a node of its {kind} by label, not {{node}}")
+                        check.fail(f"fsm {key} {state['name']} {action['action']}.{param}: {value['error']}")
+
+
+OWNER_PREFIX = {"boards": "board", "actors": "actor", "spells": "spell", "effects": "effect"}
+
+
+def clip_ids(value, known: dict) -> set[str]:
+    """Clip ids anywhere in `value` (an instance, an Animator, FSMs): `{clip: id}`, animation and state clips."""
+    found: set[str] = set()
+    stack = [value]
+    while stack:
+        item = stack.pop()
+        if isinstance(item, str):
+            if item in known:
+                found.add(item)
+        elif isinstance(item, dict):
+            stack.extend(item.values())
+        elif isinstance(item, list):
+            stack.extend(item)
+    return found
+
+
+def clip_split(scene: dict, clips: dict, fsms: dict, effects: dict | None) -> dict[str, dict[str, set[str]]]:
+    """The clips of each Animator (`"<group>.<key>|<path>"`) and the rest of each instance's (legacy animations,
+    behaviours, its FSMs: `"<group>.<key>"`), owners without clips left out: what `scene/clips/` holds. The effects
+    of particles.json are the group `effects`, with their `effect:<key>|` FSMs."""
+    split: dict[str, dict[str, set[str]]] = {"instances": {}, "animators": {}}
+    owners = {**{group: scene.get(group, {}) for group in ("boards", "actors", "spells")}, "effects": effects or {}}
+    for group, prefix in OWNER_PREFIX.items():
+        for key, instance in sorted(owners[group].items()):
+            for animator in instance.get("animators", []):
+                if ids := clip_ids(animator, clips):
+                    split["animators"][f"{group}.{key}|{animator['path']}"] = ids
+            own = [fsm for owner, fsm in fsms.items() if owner.startswith(f"{prefix}:{key}|")]
+            rest = {name: value for name, value in instance.items() if name != "animators"}
+            if ids := clip_ids([rest, own], clips):
+                split["instances"][f"{group}.{key}"] = ids
+    return split
+
+
+def check_clip_files(check, entry: dict | None, clips: dict, scene: dict, fsms: dict, effects: dict) -> int:
+    """`scene/clips/`: the index and each file it names, whose clips are those of clips.json, as listed, and an entry
+    with every clip for each Animator, instance and effect that plays some (review P2f m6, K3a m10). Returns the
+    number of files (a pack built before P2f has none)."""
+    if entry is None:
+        return 0
+    data = read_file(check, "scene.clipFiles", entry)
+    index = json.loads(data) if data else {}
+    expected = clip_split(scene, clips, fsms, effects)
+    for kind, owners in expected.items():
+        listed = index.get(kind, {})
+        if absent := sorted(set(owners) - set(listed)):
+            check.fail(f"scene.clipFiles: no {kind[:-1]} entry for {absent[:3]}")
+        if extra := sorted(set(listed) - set(owners)):
+            check.fail(f"scene.clipFiles: {kind} entries no instance plays: {extra[:3]}")
+        for owner, ids in owners.items():
+            if owner in listed and sorted(ids) != listed[owner].get("clips"):
+                check.fail(f"scene.clipFiles {owner}: the index lists {len(listed[owner].get('clips') or [])} "
+                           f"clips, it plays {len(ids)}")
+    files = 0
+    for kind in ("instances", "animators"):
+        for owner, item in index.get(kind, {}).items():
+            body = read_file(check, f"scene.clipFiles {owner}", item)
+            if body is None:
+                continue
+            files += 1
+            held = json.loads(body).get("clips", {})
+            if sorted(held) != item.get("clips"):
+                check.fail(f"scene.clipFiles {owner}: {item.get('file')} holds other clips than the index lists")
+            if changed := sorted(clip for clip, value in held.items() if clips.get(clip) != value):
+                check.fail(f"scene.clipFiles {owner}: clips differ from clips.json: {changed[:3]}")
+    return files
+
+
+def check_tile(check, layout: dict, actors: dict) -> None:
+    """`layout.code.leaderboard.tileActor` names the actor whose prefab is `tilePrefab` (QA P2d Q3/Q8: the two
+    went apart once)."""
+    board = layout.get("code", {}).get("leaderboard") or {}
+    if "tileActor" not in board:
+        return
+    actor = actors.get(board["tileActor"])
+    if actor is None:
+        check.fail(f"layout.code.leaderboard.tileActor {board['tileActor']!r} is not an actor of the scene")
+    elif actor.get("prefab") != board.get("tilePrefab"):
+        check.fail(f"layout.code.leaderboard.tileActor {board['tileActor']!r} is the prefab {actor.get('prefab')!r}, "
+                   f"tilePrefab says {board.get('tilePrefab')!r}")
 
 
 def check_layout(check, layout: dict, client_build: str | None) -> bool:
@@ -304,9 +370,11 @@ def check_scene(check, section: dict | None, client_build: str | None = None) ->
             check.fail(f"scene has no {name} board")
     check_attach(check, scene.get("actors", {}))
     empty, keyless = check_clips(check, clips)
+    particles, effects = check_particles(check, section.get("particles"), ids, textures)
+    clip_files = check_clip_files(check, section.get("clipFiles"), clips, scene, fsms, effects)
     check_fsms(check, fsms, scene)
     recheck = check_layout(check, documents["layout"], client_build)
-    particles = check_particles(check, section.get("particles"), ids, textures)
+    check_tile(check, documents["layout"], scene.get("actors", {}))
     animators = [a for g in ("boards", "actors", "spells") for i in scene.get(g, {}).values()
                  for a in i.get("animators", [])]
     states = [s for a in animators for layer in a.get("layers", []) for s in layer["states"]]
@@ -319,6 +387,7 @@ def check_scene(check, section: dict | None, client_build: str | None = None) ->
         "clips": len(clips),
         "emptyClips": empty,
         "curvesWithoutKeys": keyless,
+        "clipFiles": clip_files,
         "fsms": len(fsms),
         "animators": len(animators),
         "animatorStates": len(states),
@@ -330,15 +399,16 @@ def check_scene(check, section: dict | None, client_build: str | None = None) ->
     }
 
 
-def check_particles(check, entry: dict | None, ids: dict[str, set[str]], textures: dict[str, dict]) -> dict:
+def check_particles(check, entry: dict | None, ids: dict[str, set[str]],
+                    textures: dict[str, dict]) -> tuple[dict, dict]:
     """particles.json: every effect's nodes, clips and FSMs exist; in every run (the default one and each variant)
     each system that plays and is drawn has a material with a known blend state and a texture, and a looping one a
     stop (a time, a hide, the stop event, or `hold`: the scene stops it); meshes are in the pool; sub-emitters and
-    collision planes resolved; every length is finite. Returns the summary: effects, systems, the textures and meshes
-    they use and their weight."""
+    collision planes resolved; every length is finite. Returns the summary (effects, systems, the textures and meshes
+    they use and their weight) and the effects."""
     if not entry:
         check.fail("scene.particles is missing")
-        return {}
+        return {}, {}
     data = read_file(check, "scene.particles", entry)
     document = json.loads(data) if data else {}
     if data is not None and document.get("version") != PARTICLES_VERSION:
@@ -392,7 +462,7 @@ def check_particles(check, entry: dict | None, ids: dict[str, set[str]], texture
         "particleTextureBytes": sum(sizes),
         "particleMeshes": len(used_meshes),
         "particlesBytes": len(data or b""),
-    }
+    }, document.get("effects", {})
 
 
 RUN_FIELDS = ("playAt", "stopAt", "hideAt", "playOn", "stopOn", "stopFrom", "end")

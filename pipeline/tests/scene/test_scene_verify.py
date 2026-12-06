@@ -7,7 +7,7 @@ import pytest
 from scene_fakes import CLIP, LAYOUT, scene_pack
 
 from hp_assets.manifest import sha256_hex
-from hp_assets.scene.build import document
+from hp_assets.scene.build import clip_files, document
 from hp_assets.scene.verify import check_scene
 from hp_assets.verify import Check
 
@@ -19,10 +19,17 @@ def problems_of(root, section, build=None) -> tuple[list[str], dict]:
 
 
 def rewrite(root, section, scene=None, **documents) -> None:
+    """Writes changed scene documents and the clip files that follow from them, as the build does."""
     if scene is not None:
         section.update(document(root, "scene", scene))
     for name, payload in documents.items():
         section[name] = document(root, name, payload)
+
+    def read(entry):
+        return json.loads((root / entry["file"]).read_text(encoding="utf-8"))
+
+    section["clipFiles"] = clip_files(root, read(section), read(section["clips"]).get("clips", {}),
+                                      read(section["fsm"]).get("fsms", {}))
 
 
 def test_a_consistent_scene_passes_and_lists_every_file(tmp_path):
@@ -31,10 +38,10 @@ def test_a_consistent_scene_passes_and_lists_every_file(tmp_path):
     summary = check_scene(check, section)
     assert check.problems == []
     assert summary == {"sceneNodes": 12, "sceneMeshes": 3, "sceneMaterials": 3, "sceneTextures": 3, "clips": 1,
-                       "emptyClips": [], "curvesWithoutKeys": 0, "fsms": 1, "animators": 0, "animatorStates": 0,
-                       "statePoses": 0, "mecanimClips": 0, "nodesWithFewerMaterials": 0, "layoutCodeRecheck": False,
-                       "effects": 0, "particleSystems": 0, "particleTextures": 0, "particleTextureBytes": 0,
-                       "particleMeshes": 0, "particlesBytes": 34}
+                       "emptyClips": [], "curvesWithoutKeys": 0, "clipFiles": 2, "fsms": 1, "animators": 0,
+                       "animatorStates": 0, "statePoses": 0, "mecanimClips": 0, "nodesWithFewerMaterials": 0,
+                       "layoutCodeRecheck": False, "effects": 0, "particleSystems": 0, "particleTextures": 0,
+                       "particleTextureBytes": 0, "particleMeshes": 0, "particlesBytes": 34}
     files = {path.relative_to(tmp_path).as_posix() for path in tmp_path.rglob("*") if path.is_file()}
     assert check.listed == files  # the pack's "unlisted file" rule then covers scene/
 
@@ -242,15 +249,63 @@ def test_a_retexture_must_name_a_pool_texture_the_actor_uses(tmp_path):
         f"scene.actors.minion: retexture replaces {other!r}, which no material of it uses"]
 
 
-def test_an_fsm_naming_a_node_of_its_owner_by_label_fails(tmp_path):
+def test_an_fsm_parameter_with_an_error_fails_and_a_label_of_another_object_does_not(tmp_path):
+    """Review P2d m7: whether a reference names a node of the owner is settled at build time (`ref`), where the
+    object's type and hierarchy are known; verify fails only on the `error` the build leaves."""
     section, _ = scene_pack(tmp_path)
-    action = {"action": "SetScale", "enabled": True, "params": {"gameObject": "fake_bundle.unity3d:Mesh",
-                                                                "fx": "other_bundle.unity3d:Mesh",
-                                                                "spawn": "fake_bundle.unity3d:FX_Elsewhere"}}
+    action = {"action": "SetScale", "enabled": True, "params": {
+        "gameObject": {"error": "fake_bundle.unity3d:Hidden is a node of the owner's prefab outside its paths"},
+        "sound": "fake_bundle.unity3d:Mesh"}}  # a sound named like a node of the owner
     fsm = json.loads((tmp_path / section["fsm"]["file"]).read_text(encoding="utf-8"))
     fsm["fsms"]["board:combat|Card_Play_Ally"] = {"owner": "board:combat", "states": [
         {"name": "State 2", "actions": [action]}]}
     rewrite(tmp_path, section, fsm=fsm)
     assert problems_of(tmp_path, section)[0] == [
-        "fsm board:combat|Card_Play_Ally State 2 SetScale.gameObject: 'fake_bundle.unity3d:Mesh' names a node of its "
-        "board by label, not {node}"]
+        "fsm board:combat|Card_Play_Ally State 2 SetScale.gameObject: fake_bundle.unity3d:Hidden is a node of the "
+        "owner's prefab outside its paths"]
+
+
+@pytest.mark.parametrize(("leaderboard", "problem"), [
+    ({"tilePrefab": "Card_Play_Ally", "tileActor": "minion"}, None),
+    ({"tilePrefab": "PlayerLeaderboardTeamSolo", "tileActor": "minion"}, "is the prefab 'Card_Play_Ally'"),
+    ({"tilePrefab": "Card_Play_Ally", "tileActor": "leaderboard.tile"}, "is not an actor of the scene"),
+])
+def test_the_leaderboard_tile_actor_is_the_actor_of_its_prefab(tmp_path, leaderboard, problem):
+    """QA P2d Q8: layout.code names the tile by prefab and by actor; verify keeps the two together."""
+    section, _ = scene_pack(tmp_path)
+    layout = json.loads((tmp_path / section["layout"]["file"]).read_text(encoding="utf-8"))
+    layout["code"]["leaderboard"] = leaderboard
+    rewrite(tmp_path, section, layout=layout)
+    found = [p for p in problems_of(tmp_path, section)[0] if "tileActor" in p]
+    if problem is None:
+        assert found == []
+    else:
+        assert len(found) == 1 and problem in found[0]
+
+
+def test_a_clip_file_that_differs_from_clips_json_fails(tmp_path):
+    """Review P4e m6: the split clip files carry the same clips as clips.json, as their index lists them."""
+    section, _ = scene_pack(tmp_path)
+    index = json.loads((tmp_path / section["clipFiles"]["file"]).read_text(encoding="utf-8"))
+    [(owner, item)] = [(o, i) for o, i in index["instances"].items() if o == "actors.minion"]
+    body = json.loads((tmp_path / item["file"]).read_text(encoding="utf-8"))
+    body["clips"][item["clips"][0]]["length"] = 9.0
+    item.update(document(tmp_path, item["file"].removeprefix("scene/").removesuffix(".json"), body))
+    section["clipFiles"] = document(tmp_path, "clips/index", index)
+    assert problems_of(tmp_path, section)[0] == [
+        f"scene.clipFiles {owner}: clips differ from clips.json: {item['clips'][:1]}"]
+
+
+def test_an_instance_or_animator_without_its_clip_file_fails(tmp_path):
+    """Review P2f m6, m9: a player reading the per-animator files must find every clip there: no entry, an entry
+    nobody plays, an entry short of a clip."""
+    section, _ = scene_pack(tmp_path)
+    index = json.loads((tmp_path / section["clipFiles"]["file"]).read_text(encoding="utf-8"))
+    del index["instances"]["spells.taunt"]
+    index["animators"]["boards.combat|Nowhere"] = index["instances"]["actors.minion"]
+    index["instances"]["actors.minion"] = {**index["instances"]["actors.minion"], "clips": []}
+    section["clipFiles"] = document(tmp_path, "clips/index", index)
+    problems = problems_of(tmp_path, section)[0]
+    assert "scene.clipFiles: no instance entry for ['spells.taunt']" in problems
+    assert "scene.clipFiles: animators entries no instance plays: ['boards.combat|Nowhere']" in problems
+    assert "scene.clipFiles actors.minion: the index lists 0 clips, it plays 1" in problems

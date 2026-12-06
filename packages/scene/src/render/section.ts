@@ -8,6 +8,7 @@ import type { Kit, Part, Template, TemplateName } from './kit.ts';
 import { inPack } from '../pack.ts';
 import { meshGeometry } from './buffers.ts';
 import type { MatDef, TexRef } from './materials.ts';
+import { cornerPaths, screenKit, type ScreenKit } from '../screens/kit.ts';
 
 interface SecTransform { path: string; parent: number; p: number[]; r: number[]; s: number[] }
 interface SecNode {
@@ -267,7 +268,7 @@ function centered(list: Part[], center: string): Template | null {
 const MEDALLION = 'BaconTrinketMedalion/RootObject/Trinket_UI_Models/Trinket_Medallion';
 
 /** How each template is made from the section; `null` when the section lacks what it needs. */
-const RECIPES: Record<TemplateName, (s: SecScene, loaded: Loaded, fsm: FsmDoc | null) => Template | null> = {
+const RECIPES: Record<Exclude<TemplateName, 'screens'>, (s: SecScene, loaded: Loaded, fsm: FsmDoc | null) => Template | null> = {
   ...Object.fromEntries(SPELLS.map((spec) => [spec.name, (s: SecScene, l: Loaded, fsm: FsmDoc | null): Template | null => {
     const spell = s.spells[spec.key];
     return spell ? spellTemplate(spec, spell, fsm, l) : null;
@@ -341,7 +342,7 @@ function button(s: SecScene, l: Loaded): Template | null {
 }
 
 /** Every template the section can make. */
-export const ALL_TEMPLATES = Object.keys(RECIPES) as TemplateName[];
+export const ALL_TEMPLATES = [...Object.keys(RECIPES), 'screens'] as TemplateName[];
 
 /** The leaderboard frame's glow of the tavern board (`Bacon_Leaderboard_Frame_glow`), off in the prefab. */
 const GLOW = 'Bacon_Leaderboard_Frame_glow';
@@ -386,29 +387,37 @@ export async function sectionKit(
   };
 
   const combat = scene.boards.combat;
+  // The tables' corners turn over by their clips: the rigs of the screens draw them, not the still tables (screens/).
+  const corners = cornerPaths(scene);
   const boards = (l: Loaded): Kit['boards'] => ({
-    tavern: parts(scene.boards.tavern, l, { keepRoot: true, skip: [GLOW] }),
-    combat: parts(combat, l, { keepRoot: true, poses: combatPose(combat) }),
+    tavern: parts(scene.boards.tavern, l, { keepRoot: true, skip: [GLOW, ...corners.tavern] }),
+    combat: parts(combat, l, { keepRoot: true, poses: combatPose(combat), skip: corners.combat }),
   });
   const glow = (l: Loaded): Part[] => parts(scene.boards.tavern, l, { keepRoot: true, all: true, only: [GLOW] });
   await fetchMeshes(meshesOf((l) => [boards(l), glow(l)]));
 
   const templates: Partial<Record<TemplateName, Template>> = {};
   const tried = new Set<TemplateName>();
+  // `screens` (the screens' actors and the corner rigs) is built into `kit.screens`, the rest into `templates`.
+  const build = (n: TemplateName, l: Loaded): Template | ScreenKit | null => (n === 'screens' ? screenKit(scene, l) : RECIPES[n](scene, l, fsm));
   const ensure = async (names: Iterable<TemplateName>): Promise<void> => {
-    const todo = [...new Set(names)].filter((n) => !tried.has(n) && n in RECIPES);
+    const todo = [...new Set(names)].filter((n) => !tried.has(n) && (n === 'screens' || n in RECIPES));
     if (todo.length === 0) return;
     const ids = new Set<string>();
-    for (const n of todo) for (const id of meshesOf((l) => RECIPES[n](scene, l, fsm))) ids.add(id);
+    for (const n of todo) for (const id of meshesOf((l) => build(n, l))) ids.add(id);
     await fetchMeshes(ids);
     for (const n of todo) {
       tried.add(n);
-      const t = RECIPES[n](scene, loaded, fsm);
-      if (t) templates[n] = t;
+      if (n === 'screens') kit.screens = screenKit(scene, loaded);
+      else {
+        const t = RECIPES[n](scene, loaded, fsm);
+        if (t) templates[n] = t;
+      }
     }
   };
+  const kit: Kit = { boards: boards(loaded), templates, glow: glow(loaded), ensure };
   await ensure(want);
-  return { boards: boards(loaded), templates, glow: glow(loaded), ensure };
+  return kit;
 }
 
 /**

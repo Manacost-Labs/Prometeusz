@@ -10,7 +10,7 @@ import numpy as np
 from PIL import Image
 
 from hp_assets.manifest import lossless_webp
-from hp_assets.scene.build import document
+from hp_assets.scene.build import clip_files, document
 from hp_assets.scene.export import MeshArrays, Part, Pool, PrefabWalker
 from hp_assets.scene.fsm import PARAM_TYPES
 from hp_assets.scene.mecanim import crc
@@ -187,8 +187,9 @@ def clip_tree(name: str, key_times=(0.0, 0.25), events=()) -> dict:
                                               "intParameter": 0} for t, fn in events]}
 
 
-def scene_pack(root):
-    """A scene section with one prefab as both boards, the actor and a spell, written into `root`."""
+def scene_pack(root, behaviours: dict | None = None):
+    """A scene section with one prefab as both boards, the actor and a spell, written into `root`. `behaviours`
+    ({group: {key: [behaviour]}}) adds instances of that prefab with these behaviours (the text section's UberTexts)."""
     unity = FakeUnity()
     prefab, _ = minion(unity)
     pool = Pool(unity, lambda shader: unity.name_of(shader), root, lossless_webp, read_mesh=unity.read_mesh)
@@ -198,12 +199,16 @@ def scene_pack(root):
     actor["animations"] = [{"path": "Card_Play_Ally", "clips": [CLIP], "default": None}]
     scene = {"version": 1, "boards": {"tavern": board, "combat": board}, "actors": {"minion": actor},
              "spells": {"taunt": {**actor, "fsm": ["spell:taunt|Card_Play_Ally"]}}, **pool.section()}
+    for group, instances in (behaviours or {}).items():
+        for key, listed in instances.items():
+            scene[group][key] = {**actor, "behaviours": listed}
     clips = {"clips": {CLIP: {"name": "AllyInPlay_ReadyAttack", "length": 0.25, "events": [],
                               "curves": [{"path": "", "prop": "position", "keys": [{"t": 0.0}]}]}}}
     fsm = {"fsms": {"spell:taunt|Card_Play_Ally": {"states": []}}}
     section = document(root, "scene", scene)
     section.update(layout=document(root, "layout", LAYOUT), clips=document(root, "clips", clips),
-                   fsm=document(root, "fsm", fsm), particles=document(root, "particles", {"version": 1, "effects": {}}))
+                   fsm=document(root, "fsm", fsm), particles=document(root, "particles", {"version": 1, "effects": {}}),
+                   clipFiles=clip_files(root, scene, clips["clips"], fsm["fsms"]))
     return section, scene
 
 
@@ -373,6 +378,7 @@ def fake_client(unity: FakeUnity) -> tuple[list, str]:
     prefab("Tavern_Board", board_part(unity, "Tavern_Board", ["Surface", "Frame"], plain))
     prefab("Combat_Board", board_part(unity, "Combat_Board", ["Surface"], plain))
     prefab("Combat_Corners", corner(unity, plain))
+    prefab("PlayerLeaderboardTeamSolo", board_part(unity, "PlayerLeaderboardTeamSolo", ["History_Tile"], plain))
     wrapper_go, wrapper = unity.node("Bacon_Wrapper", None)
     top_go, _ = unity.node("TableTop", wrapper, active=False)
     unity.renderer(top_go, unity.mesh("TableTop_mesh", 1), [plain], enabled=False)
@@ -451,6 +457,9 @@ parts = [
 prefab = "Card_Play_Ally"
 hidden = ["Highlight"]
 retexture = [{ texture = "Card_Frame_Neutral", replaces = "GenFX_Card_InPlay_AllyFrame", from = "test" }]
+
+[actors."leaderboard.tile"]
+prefab = "PlayerLeaderboardTeamSolo"
 
 [spells.taunt]
 prefab = "Card_Play_Ally_Taunt"

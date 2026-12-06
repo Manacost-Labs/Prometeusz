@@ -1,0 +1,150 @@
+// What the screens put into a step's still scene (`snapshot`): the hero choice of the first step, the offered cards of
+// a Discover with its banner and Hide, the end screen of the last step, and in every step the tables' corners, the end
+// turn plate and the Recruit sign (hidden: it only shows while the first tavern turn starts). Only what the file holds:
+// the options as offered and the pick, the armor of the hero the file shows, our place.
+import type { BgFrame } from '@hearthpulse/hpr';
+import type { Vec3 } from '../layout.ts';
+import type { Obj, ObjKind } from '../model.ts';
+import type { Placement } from './kit.ts';
+import {
+  bannerAt, BANNER, CARD, CHOICE_BANNER_AT, CONFIRM_AT, DISCOVER, discoverAt, END_TURN_AT, HERO_ROW, heroOptionAt, HIDE_AT,
+  PLACE_ROOT, pxWidth, SIGN_AT, unproject,
+} from './layout.ts';
+
+/** A blank object of the scene (`snapshot.ts`), passed in so its fields stay defined in one place. */
+export type Blank = (key: string, kind: ObjKind, at: Vec3, scale: number) => Obj;
+
+export const KEYS = {
+  dim: 'screen:dim',
+  banner: 'screen:banner',
+  confirm: 'screen:confirm',
+  grey: 'screen:grey',
+  hero: (i: number): string => `screen:hero:${i}`,
+  /** A piece of the end frame; the key names the frame and, for the frame itself, our hero (no card under the cursor). */
+  place: (piece: string, placement: Placement, hero = ''): string => `screen:place:${piece}:${placement}${hero ? `:${hero}` : ''}`,
+  corners: 'phase:corners',
+  /** The end turn plate: `used` in a combat (its word Combat). */
+  endTurn: 'phase:endturn',
+  /** The Recruit sign over the table. */
+  turnSign: 'phase:sign',
+  /** Offered cards: the step's own keys, so a choice right after another one is new cards, not the old ones changed. */
+  choice: (step: number, i: number): string => `choice:${step}:${i}`,
+  /** A Discover's banner and Hide, keyed by the step as its cards are. */
+  choiceBanner: (step: number): string => `screen:cbanner:${step}`,
+  choiceHide: (step: number): string => `screen:chide:${step}`,
+} as const;
+
+export type Role = 'dim' | 'grey' | 'hero' | 'banner' | 'confirm' | 'place' | 'corners' | 'endturn' | 'sign' | 'cbanner' | 'chide';
+
+const own = (key: string): string => (key.startsWith('probe:') ? key.slice(6) : key);
+
+/** The role of a screen object by its key (a shader probe's key is `probe:` + the key). */
+export function roleOf(key: string): Role | null {
+  const k = own(key);
+  if (k === KEYS.corners) return 'corners';
+  if (k === KEYS.endTurn) return 'endturn';
+  if (k === KEYS.turnSign) return 'sign';
+  const m = /^screen:(dim|grey|hero|banner|confirm|place|cbanner|chide)\b/.exec(k);
+  return m ? (m[1] as Role) : null;
+}
+
+/** The end screen's piece, frame and hero of a key `screen:place:<piece>:<placement>[:<hero>]`. */
+export function placeOf(key: string): { piece: string; placement: Placement; hero: string } {
+  const [, , piece = '', placement = 'first', hero = ''] = own(key).split(':');
+  return { piece, placement: placement as Placement, hero };
+}
+
+/** The frame of a final place: the crown for 1st, the posts for the other winners (2nd-4th; Duos 2nd), else banners. */
+export function placementOf(place: number, duos = false): Placement {
+  return place <= 1 ? 'first' : place <= (duos ? 2 : 4) ? 'win' : 'lost';
+}
+
+/** Pieces of each end frame in the order they come in (kit.ts `PIECES`). */
+export const PLACE_PIECES: Readonly<Record<Placement, readonly string[]>> = {
+  first: ['frame', 'swords', 'wings', 'crown'],
+  win: ['frame', 'posts', 'banners', 'crown'],
+  lost: ['frame', 'posts', 'banners', 'crown'],
+};
+
+/**
+ * Where the darkening lies: under the hero choice (its lowest part, the banner, is at 2.27) and over the table with its
+ * hand (2.9), under the end screen (8.2).
+ */
+const DIM_AT: Vec3 = [-7.8, 2.0, -5];
+const GREY_AT: Vec3 = [-7.8, 3.5, -5];
+
+/** Our hero at the end: the hero of our leaderboard row, else the one on the table. */
+function ourHero(frame: BgFrame): string {
+  return frame.leaderboard.find((l) => l.local)?.heroCardId
+    ?? frame.cards.find((c) => c.side === 'L' && c.zone === 'PLAY' && c.type === 'HERO')?.cardId ?? '';
+}
+
+/** Scale of a card render so that its card is as wide as the recording's (the card is 87.7 % of a 512-px render). */
+function choiceScale(at: Vec3): number {
+  return pxWidth(at, DISCOVER.cardPx / 0.877) / CARD.w;
+}
+
+/** Where the corners' object stands (their meshes stand in the world; this point is only the object's). */
+const CORNERS_AT: Vec3 = [-7.8, 0, -4.7];
+
+/**
+ * The screens' objects of a frame, put with `put`. For an offered hero `used` is the pick (its glow), `armor` its
+ * number (-1: not in the file) and `tier` 1 once the choice is made (Reroll empty); the corners' `used` is the combat
+ * face up.
+ */
+export function screenObjects(frame: BgFrame, blank: Blank, put: (o: Obj) => void, duos = false): void {
+  const choice = frame.choice;
+  if (choice?.kind === 'HERO') {
+    // The armor of the hero the file shows (the picked one); the other heroes' armor is not in the file.
+    const shown = frame.cards.find((c) => c.side === 'L' && c.zone === 'PLAY' && c.type === 'HERO');
+    const made = choice.picked.length > 0 ? 1 : 0;
+    put(blank(KEYS.dim, 'screen', DIM_AT, 1));
+    choice.options.forEach((id, i) => {
+      put({
+        ...blank(KEYS.hero(i), 'screen', heroOptionAt(i, choice.options.length), HERO_ROW.scale),
+        cardId: id,
+        armor: shown?.cardId === id ? shown.armor : -1,
+        used: choice.picked.includes(id),
+        tier: made,
+      });
+    });
+    put({ ...blank(KEYS.banner, 'screen', bannerAt(), BANNER.scale) });
+    put({ ...blank(KEYS.confirm, 'screen', unproject(CONFIRM_AT.x, CONFIRM_AT.y, CONFIRM_AT.height), 1), used: choice.picked.length > 0 });
+  } else if (choice) {
+    choice.options.forEach((id, i) => {
+      const at = discoverAt(i, choice.options.length);
+      put({ ...blank(KEYS.choice(frame.index, i), 'choice', at, choiceScale(at)), cardId: id, used: choice.picked.includes(id) });
+    });
+    put(blank(KEYS.choiceBanner(frame.index), 'screen', CHOICE_BANNER_AT, 1));
+    put(blank(KEYS.choiceHide(frame.index), 'screen', unproject(HIDE_AT.x, HIDE_AT.y, HIDE_AT.height), 1));
+  }
+  put({ ...blank(KEYS.corners, 'screen', CORNERS_AT, 1), used: frame.phase === 'Combat' });
+  put({ ...blank(KEYS.endTurn, 'screen', END_TURN_AT, 1), used: frame.phase === 'Combat' });
+  put({ ...blank(KEYS.turnSign, 'screen', SIGN_AT, 1), alpha: 0 });
+  if (frame.kind === 'End' && frame.place > 0) {
+    put(blank(KEYS.grey, 'screen', GREY_AT, 1));
+    const placement = placementOf(frame.place, duos);
+    for (const piece of PLACE_PIECES[placement]) {
+      put({ ...blank(KEYS.place(piece, placement, piece === 'frame' ? ourHero(frame) : ''), 'screen', PLACE_ROOT, 1), tier: frame.place });
+    }
+  }
+}
+
+/** One object of each screen look, for the scene's shader warm-up (`probes`). */
+export function screenProbes(blank: Blank, at: Vec3): Obj[] {
+  const probe = (key: string, extra: Partial<Obj> = {}): Obj => ({ ...blank(`probe:${key}`, 'screen', at, 1), ...extra });
+  return [
+    probe(KEYS.dim),
+    probe(KEYS.grey),
+    probe(KEYS.hero(0), { armor: 12, used: true }),
+    probe(KEYS.banner),
+    probe(`${KEYS.confirm}:on`, { used: true }),
+    probe(`${KEYS.confirm}:off`),
+    probe(KEYS.corners, { pop: 0.5, used: true }),
+    probe(KEYS.endTurn, { used: true }),
+    probe(KEYS.turnSign),
+    probe(KEYS.choiceBanner(0)),
+    probe(KEYS.choiceHide(0)),
+    ...(['first', 'win', 'lost'] as const).flatMap((p, i) => PLACE_PIECES[p].map((piece) => probe(KEYS.place(piece, p), { tier: [1, 2, 5][i] ?? 1 }))),
+  ];
+}

@@ -11,7 +11,8 @@ export type ObjKind =
   | 'hand' // a card in our hand (card render)
   | 'choice' // an offered card (card render)
   | 'trinket' // a trinket or quest reward (portrait)
-  | 'leader'; // a leaderboard tile
+  | 'leader' // a leaderboard tile
+  | 'screen'; // the hero choice, the end screen, the combat table's corners (screens/)
 
 /** Stat colour: white, buffed above the card (green), damaged health (red). */
 export type Tone = 'plain' | 'buffed' | 'damaged';
