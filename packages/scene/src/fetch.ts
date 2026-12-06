@@ -1,26 +1,60 @@
 // The scene's own downloads (cards.json, the `scene` section and its meshes, the R3D export, the pack's models, the
 // number atlas) with the player's deadlines: the response headers within `HEADERS_MS`, then no pause in the body
-// longer than `STALL_MS` (review m13). A download past either is aborted and rejects; callers turn it into `PackError`.
+// longer than `STALL_MS` (review m13). A download past either is aborted and rejects. At most `MAX_PARALLEL` run at
+// once and a download's clock starts when it runs, so the browser's own queue (6 connections per host over HTTP/1.1)
+// never eats the deadline of a slow but live server (review m16).
 
 /** At most this long until the response headers... */
 export const HEADERS_MS = 10_000;
 /** ...and at most this long without a single byte of the body. */
 export const STALL_MS = 10_000;
+/** Downloads of the scene running at once; the rest wait their turn. */
+export const MAX_PARALLEL = 6;
 
-/** Settles as `p`, or rejects when `ms` pass first (and aborts the download). */
+let running = 0;
+const queue: (() => void)[] = [];
+
+/** Waits for a free place; the returned function gives it to the next download in line. */
+async function place(): Promise<() => void> {
+  if (running < MAX_PARALLEL) running++;
+  else await new Promise<void>((r) => queue.push(r));
+  let given = false;
+  return () => {
+    if (given) return;
+    given = true;
+    const next = queue.shift();
+    if (next) next();
+    else running--;
+  };
+}
+
+/**
+ * Settles as `p`, or rejects when `ms` pass first and aborts the download with the same error, so the message keeps
+ * the address and what was missing whichever of the two the caller hears first (review N12).
+ */
 export function within<T>(p: Promise<T>, ms: number, what: string, abort: AbortController): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const late = new Promise<never>((_, reject) => {
     timer = setTimeout(() => {
-      abort.abort();
-      reject(new Error(`${what} in ${String(ms / 1000)} s`));
+      const e = new Error(`${what} in ${String(ms / 1000)} s`);
+      reject(e);
+      abort.abort(e);
     }, ms);
   });
   return Promise.race([p, late]).finally(() => { clearTimeout(timer); });
 }
 
-/** The bytes at `url` within the deadlines; more than `maxBytes` rejects. */
+/** The bytes at `url` within the deadlines, in turn with the scene's other downloads; more than `maxBytes` rejects. */
 export async function fetchBytes(url: string, maxBytes = Infinity): Promise<Uint8Array> {
+  const free = await place();
+  try {
+    return await download(url, maxBytes);
+  } finally {
+    free();
+  }
+}
+
+async function download(url: string, maxBytes: number): Promise<Uint8Array> {
   const abort = new AbortController();
   const r = await within(fetch(url, { signal: abort.signal }), HEADERS_MS, `${url}: no response`, abort);
   if (!r.ok) throw new Error(`${url}: HTTP ${String(r.status)}`);

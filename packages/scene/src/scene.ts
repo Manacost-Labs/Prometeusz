@@ -16,6 +16,7 @@ import { SceneView } from './render/view.ts';
 import { emptyState, frameContexts, probes, snapshot, type CardBook, type FrameContext } from './snapshot.ts';
 import { TextureCache } from './textures.ts';
 import { CardTextures, FixedTextures, imageBitmapsWork, validCardId } from './assets.ts';
+import { SceneEvents, type SceneEvent } from './events.ts';
 import { fetchText, HEADERS_MS, STALL_MS } from './fetch.ts';
 import { PALETTE } from './palette.ts';
 
@@ -35,7 +36,7 @@ export interface SceneOptions {
   /** Words the scene draws, from the player's i18n (`Player.Scene.*`); defaults by `lang`. */
   strings?: { partner?: string };
 }
-export type SceneEvent = 'missing-art' | 'webgl-lost' | 'pack-error';
+export type { SceneEvent };
 export interface ReplayScene {
   readonly stepCount: number;
   durationOf(step: number): number;
@@ -248,24 +249,33 @@ function hasWebGL(): boolean {
   }
 }
 
-export async function createScene(canvas: HTMLCanvasElement, o: SceneOptions): Promise<ReplayScene> {
+export function createScene(canvas: HTMLCanvasElement, o: SceneOptions): Promise<ReplayScene> {
+  return createSceneWith(canvas, o, { kit: loadKit, view: (c, ctx) => new SceneView(c, ctx) });
+}
+
+/** What `createSceneWith` needs of the view: the parts of `SceneView` the scene calls. */
+export type SceneViewPart = Pick<SceneView, 'warmUp' | 'resize' | 'draw' | 'frameBox' | 'screenOf' | 'dispose'> & {
+  renderer: Pick<SceneView['renderer'], 'initTexture'> & { info: { programs?: unknown[] | null } };
+};
+
+/** The pieces of `createScene` that need WebGL or the network: replaced in the tests of its failure paths. */
+export interface SceneDeps {
+  kit: typeof loadKit;
+  view: (canvas: HTMLCanvasElement, ctx: ActorContext) => SceneViewPart;
+}
+
+export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions, deps: SceneDeps): Promise<ReplayScene> {
   if (!hasWebGL()) throw new Error('webgl-unavailable');
   const page = typeof location === 'undefined' ? 'http://localhost/' : location.href;
   const pack = readPack(o.pack.baseUrl, o.pack.manifest, page);
-  const listeners = new Map<SceneEvent, Set<(detail: string) => void>>();
-  // A pack-error nobody has subscribed to yet waits for the first subscriber (review m14).
-  let unheard: string | null = null;
-  const emit = (event: SceneEvent, detail: string): void => {
-    const set = listeners.get(event);
-    if (event === 'pack-error' && !set?.size) unheard ??= detail;
-    for (const cb of set ?? []) cb(detail);
-  };
+  const events = new SceneEvents();
+  const emit = (event: SceneEvent, detail: string): void => { events.emit(event, detail); };
 
   const loader = new THREE.TextureLoader();
   loader.setCrossOrigin('anonymous');
   const [cards, kit, digits] = await Promise.all([
     resolveCards(o.cards, pack),
-    loadKit(pack.scene, pack.models, pack.base),
+    deps.kit(pack.scene, pack.models, pack.base),
     loadDigits(pack, loader),
   ]);
   const goldenOf = (id: string): string => cards[id]?.golden ?? id;
@@ -328,6 +338,12 @@ export async function createScene(canvas: HTMLCanvasElement, o: SceneOptions): P
     } else {
       t = await loader.loadAsync(url);
     }
+    // A picture of a scene that let go (dispose, or a rejected createScene whose canvas another scene now uses) never
+    // reaches the GPU (review m15, QA Q9).
+    if (released) {
+      freeTexture(t);
+      throw new Error(`${url}: arrived after the scene was released`);
+    }
     prepare(t, [true, true]);
     upload(t);
     return t;
@@ -361,15 +377,16 @@ export async function createScene(canvas: HTMLCanvasElement, o: SceneOptions): P
   // three no longer deletes them on the GPU).
   const releaseAssets = (): void => {
     released = true;
+    upload = () => undefined;
     cache.clear();
     cardTextures.dispose();
     for (const t of fixed.all()) freeTexture(t);
     digits.texture.dispose();
     disposeKit(kit);
   };
-  let view: SceneView;
+  let view: SceneViewPart;
   try {
-    view = new SceneView(canvas, ctx);
+    view = deps.view(canvas, ctx);
   } catch {
     releaseAssets();
     throw new Error('webgl-unavailable');
@@ -406,7 +423,7 @@ export async function createScene(canvas: HTMLCanvasElement, o: SceneOptions): P
     canvas.removeEventListener('webglcontextlost', onLost);
     releaseAssets();
     view.dispose(loseContext);
-    listeners.clear();
+    events.clear();
   };
 
   const preload = (i: number): void => {
@@ -463,16 +480,7 @@ export async function createScene(canvas: HTMLCanvasElement, o: SceneOptions): P
       playback.dirty = true;
     },
     on(event, cb) {
-      let set = listeners.get(event);
-      if (!set) listeners.set(event, (set = new Set()));
-      set.add(cb);
-      if (event === 'pack-error' && unheard !== null) {
-        // A required texture failed after the first step's window but before anyone listened (review m14).
-        const detail = unheard;
-        unheard = null;
-        queueMicrotask(() => { if (set.has(cb)) cb(detail); });
-      }
-      return () => set.delete(cb);
+      return events.on(event, cb);
     },
     dispose() {
       release(true);
