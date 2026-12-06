@@ -255,7 +255,7 @@ ported from R5's prototype (`research-particles.md` §3) with the format's types
 | `fx/emit.ts` | births: bursts and rate on the 1/60 s grid, rate over distance along a moving emitter, the emitter shapes (a mesh emitter's triangles by area), start values; scaling modes (hierarchy, the node's own scale for `local`, the shape only for `shape`); randoms from a hash of (seed, system, particle, channel) |
 | `fx/simulate.ts` | motion of one particle from its birth on the grid: gravity, force, velocity over lifetime (orbit too), the speed limit (dampen per 1/30 s), drag, noise (a smooth hash noise, not Unity's curl), rotation, collisions with planes that move; a cache per particle (forward continues it, a jump back restarts it) |
 | `fx/world.ts` | an effect prepared (`EffectDef`: its runs, the systems drawn, the LOD ones), an instance (`EffectInstance`: every birth of a run, sub-emitters at their parents' death or along their way), the instanced batches (one per effect and system) and the frame's attribute writing |
-| `fx/materials.ts` | one shader program for all systems (render mode, blending rule and colour rule are uniforms and blend state); colour = texture x tint x `mul` x vertex colour, the material's Unity blend factors, premultiplied and multiply shaders, card debris lit |
+| `fx/materials.ts` | one shader program for all systems (render mode, blending rule and colour rule are uniforms and blend state); colour = texture x tint x `mul` x vertex colour, the material's Unity blend factors, premultiplied and multiply shaders, add-multiply (the alpha darkens only as much as the colour is bright: допущение), card debris lit |
 | `fx/track.ts` | the lane `fx` of a step and the frame's effects (`playingAt`) |
 | `fx/stars.ts` | the stars of the end of round (mesh renderers of the prefab) as one-particle systems riding their path |
 | `fx/index.ts` | loading (only the effects the replay can play: `neededEffects`; their meshes before the first step, textures as they arrive), the instances of the events, `draw` |
@@ -284,6 +284,10 @@ frame allocates nothing per particle: rows of the frame lists are reused, attrib
 arrays (grown only when a larger set of effects plays together). The batches are made and shown for the scene's
 warm-up compile: no program links while a step plays. `scene.debug.fx()` gives the last frame's live particles,
 instances, batches, dropped ones and its CPU time.
+
+**Order.** Particles draw over the table and its cards and under splats, numbers and the hand (render order
+3 500 000), so under the screens' dim (P4e, 9 000 000): every effect of particles.json is a table effect; none plays
+on the hero choice, Discover or the place screen.
 
 **Calibrated by the recording.** The divine shield's break is drawn at 0.73 of its size (`SHIELD_FIT`): the client's
 data at the actor's scale give 1.37x the recording's broken ring (87 -> 100 -> 102 px over 15.833-15.900 s); QA K3a

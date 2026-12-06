@@ -72,7 +72,7 @@ uniform vec4 uTint;
 uniform float uMul;
 uniform float uVC;
 uniform vec3 uLight;
-uniform int uBlend;    // 0 as the blend state says, 2 multiply (towards white by alpha), 5 opaque, 6 premultiplied
+uniform int uBlend;    // 0 as the blend state says, 2 multiply (towards white by alpha), 5 opaque, 6 premultiplied, 7 add-multiply
 varying vec2 vUv;
 varying vec4 vColor;
 void main() {
@@ -83,6 +83,9 @@ void main() {
   if (uBlend == 2) { gl_FragColor = vec4(mix(vec3(1.0), c.rgb, clamp(c.a, 0.0, 1.0)), 1.0); return; }
   if (uBlend == 5) { if (t.a < 0.3) discard; c.a = 1.0; }
   if (uBlend == 6) c.rgb *= c.a;
+  // Add-multiply: the colour adds, the alpha darkens under it only as much as the colour is bright (a black start
+  // of the gradient draws nothing; допущение, the program is not read).
+  if (uBlend == 7) c.a *= max(c.r, max(c.g, c.b));
   gl_FragColor = c;
 }`;
 
@@ -117,7 +120,8 @@ export function blendOf(mat: MaterialData | null): { src: THREE.BlendingSrcFacto
   const dst = mat?.dst ?? 'OneMinusSrcAlpha';
   const f = (k: string, d: THREE.BlendingSrcFactor): THREE.BlendingSrcFactor => FACTOR[k] ?? d;
   if (src === 'One' && dst === 'Zero') return { src: THREE.OneFactor, dst: THREE.ZeroFactor, rule: 5, opaque: true };
-  const rule = src === 'Zero' && dst === 'SrcColor' ? 2 : /Premultiply/.test(mat?.shader ?? '') ? 6 : 0;
+  const shader = mat?.shader ?? '';
+  const rule = src === 'Zero' && dst === 'SrcColor' ? 2 : /Premultiply/.test(shader) ? 6 : /AddMultiply/.test(shader) ? 7 : 0;
   return { src: f(src, THREE.SrcAlphaFactor), dst: f(dst, THREE.OneMinusSrcAlphaFactor) as THREE.BlendingDstFactor, rule, opaque: false };
 }
 

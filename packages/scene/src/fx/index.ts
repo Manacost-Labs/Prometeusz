@@ -212,10 +212,8 @@ function geometryOf(m: PoolMesh, bytes: ArrayBuffer): { geo: THREE.BufferGeometr
 }
 
 /**
- * Loads the effects `want` names: particles.json, the meshes of their particles and emitters (before the first step:
- * an emitter's shape decides where particles are born) and their textures through `texture` (as they arrive; a system
- * draws once its picture is there). Null when the pack has no particles.json or it cannot be read: the scene plays
- * without particles.
+ * Loads the effects `want` names: their meshes before the first step (an emitter's shape decides where particles are
+ * born), their textures as they arrive. Null without a readable particles.json: the scene plays without particles.
  */
 export async function loadFx(
   url: string | null, pools: FxPools | null, base: string, want: ReadonlySet<string>,
