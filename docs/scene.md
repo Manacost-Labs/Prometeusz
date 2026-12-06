@@ -170,7 +170,7 @@ keyword spells' FSM), frames of the video, or the design's starting value where 
 | Hero's stop | 1.17 short of the other hero | video frame 1153 (QA P4c, 1:1 grid): the attacker's center at y ≈ 263 px, the arch at 190, the base at 337 |
 | Hero's height at the impact | 1.0 above the table (`HERO_HIT_LIFT`) | video frame 1153: its arch over the other hero's portrait; the clip's own height is 0 from 0.167 s |
 | Hero's impact to the turn to the tavern | 800 | video 1153 -> 1203 (0.82-0.85 s) |
-| A combat end with damage: on each survivor of the winner its stars, they fly to the winner's attack gem, the hero hits as the last bursts | survivors 65 apart, stars grown at 600, hover 350, burst 500 later; the hero's impact at `starsBurstAt(n)` (`endRoundLead(n)` before its rise: 1180 + 65 per survivor past the first) | `Bacon_EndRound_BuffHeroAttack_Impact_Variable` (leave 1.9-2.14 s, burst 2.4 s); video 876.27-876.53 (stars one after another), combat 1 18.58 -> 18.93 (hover); 878.1 -> 878.5 -> 879.75 is longer (not fitted) |
+| A combat end with damage: on each survivor of the winner its stars, they fly to the winner's attack gem, the hero hits as the last bursts | survivors 65 apart, stars grown at 600, hover 350, burst 500 later; the hero rises at the last burst, still in its place (`endRoundLead(n)` = `starsBurstAt(n)`: 1450 + 65 per survivor past the first), without particles.json it does not wait (920 as before) | `Bacon_EndRound_BuffHeroAttack_Impact_Variable` (leave 1.9-2.14 s, burst 2.4 s); video 876.27-876.53 (the six stars of one survivor one after another), combat 1 18.58 -> 18.93 (hover); 878.1 -> 878.5 -> 879.75 is longer (not fitted) |
 | ...of it the `CombatEnd` after the hero's own `Attack` step | 150 | our split of the 800 between the two steps |
 | Tavern <-> combat: the table turns over | 130 | video 804 -> 812, 26560 -> 26566 |
 | ...the table before it fading out | 2 frames (2/3, 1/3) | video 194.467 s, 442.7 s (P4e): a cross-fade of two frames; drawn once into a texture (`Crossfade`, `view.ts`), only while a step plays |
@@ -267,8 +267,8 @@ minion's or a hero's table; which value the game tests is not read) at the defen
 attacker; the attacker's lunge (dust, pebbles, the trail riding it)
 from the throw; a divine shield's shards as the shield breaks (`impact + 1130`; the effect's shards play 0.6 s into
 it); a death's debris as the portrait goes (`Card_Play_Ally_Death` 0.5 s after its birth), the deathrattle's red smoke
-0.47 s before; a summon from its card's appearance, riding the card (never before it, and after a turn of the table
-over the new table); a minion played from the hand likewise; Bob's offers (`SummonIn_Opponent`) with their card; a buff's sparks with its pulse (looping motes stopped at 1.2 s);
+0.47 s before; a summon from its card's appearance, riding the card, its clock running to the dust (0.983 s) while the card lands
+(never before it, and after a turn of the table over the new table); Bob's offers keep a quarter of their particles; a minion played from the hand likewise; Bob's offers (`SummonIn_Opponent`) with their card; a buff's sparks with its pulse (looping motes stopped at 1.2 s);
 taunt and windfury gained; a trigger's star; a purchase's coins to Bob; a sale's coins off the minion; a freeze over
 Bob's row and the mist of each frozen offer; a triple coming together in the hand; at a combat end with damage
 one end-of-round effect per survivor of the winner (its tier the run, the opponent's run has one; its hover cut by a

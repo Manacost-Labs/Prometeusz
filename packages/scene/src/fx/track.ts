@@ -29,8 +29,10 @@ export interface FxEvent {
   readonly stopAt?: number;
   /** A system's emitter path: the attacker it rides on, a star flying to the hero. */
   readonly motion?: MotionOf;
-  /** The effect's clock from the time since its start (s): the stars' hover cut short. */
+  /** The effect's clock from the time since its start (s): the stars' hover cut short, a summon's landing. */
   readonly warp?: (t: number) => number;
+  /** The share of its particles kept (Bob's offers: seven of them stay inside the budget). */
+  readonly keep?: number;
 }
 
 /** Impact prefabs by the damage dealt (layout.json `m_ImpactDefHandles`, 37.2): a minion's attack and a hero's. */
@@ -113,6 +115,16 @@ function starMotion(hero: Vec3): MotionOf {
   };
 }
 
+/** `Card_Play_Ally_SummonIn` lands its dust at 0.983 s: its clock runs that far while the card takes `ms` to land. */
+const SUMMON_DUST = 0.983;
+/** Bob's offers keep this share of their summon's particles (about 700 each): seven stay inside the budget (review m10). */
+const OFFER_SHARE = 0.25;
+
+function landing(ms: number): (t: number) => number {
+  const land = ms / 1000;
+  return (t) => (t < land ? (t * SUMMON_DUST) / land : t + SUMMON_DUST - land);
+}
+
 /** The stars' clock: they grow as the clip does, then their FSM's hover until 1.9 s passes in `VIDEO.starsHover`. */
 function hoverCut(t: number): number {
   const grown = VIDEO.starsGrown / 1000, hover = VIDEO.starsHover / 1000, leave = STARS_FSM.leave / 1000;
@@ -191,7 +203,7 @@ function build(tl: Timeline, step: BgStep, index: number): FxEvent[] {
   const kind = step.frame.kind;
   const turn = boardTurnAt(tl);
   const sampler = new Sampler(tl);
-  const add = (effect: string, key: string, start: number, place: Place, extra: Partial<Pick<FxEvent, 'run' | 'stopAt' | 'motion' | 'warp'>> = {}): void => {
+  const add = (effect: string, key: string, start: number, place: Place, extra: Partial<Pick<FxEvent, 'run' | 'stopAt' | 'motion' | 'warp' | 'keep'>> = {}): void => {
     const board = turn !== null && start >= turn ? next.board : prev.board;
     out.push({ effect, key, start, seed: hashOf(index, key, effect, Math.round(start)), place, board, ...extra });
   };
@@ -252,14 +264,14 @@ function build(tl: Timeline, step: BgStep, index: number): FxEvent[] {
     // From the card's appearance, riding it down (its motes are never before the card; QA K3b Q8), so after a turn of
     // the table too: an offer of a new turn plays over the tavern (review M2).
     const path = pathOf(tl, tr.key, tr.start);
-    add(effect, tr.key, tr.start, placeOf(sampler.at(tr.key, tr.start) ?? o), { motion: () => path });
+    add(effect, tr.key, tr.start, placeOf(sampler.at(tr.key, tr.start) ?? o), { motion: () => path, warp: landing(CLIENT.spawn) });
     if (rebornFrom.has(`${o.side ?? ''}|${o.cardId}`)) add('reborn', tr.key, tr.start, placeOf(o));
   }
   // A minion played from the hand lands on the table.
   if (kind === 'Play' && actor) {
     const z = next.objects[actor];
     const a = prev.objects[actor];
-    if (z?.kind === 'minion' && (!a || a.kind === 'hand')) add(z.golden ? 'summon.premium' : 'summon', actor, PART.playFlight, placeOf(z));
+    if (z?.kind === 'minion' && (!a || a.kind === 'hand')) add(z.golden ? 'summon.premium' : 'summon', actor, PART.playFlight, placeOf(z), { warp: landing(PART.playLand) });
   }
   // Bob hands out a row: each offer lands in its slot.
   if (kind === 'Refresh' || kind === 'TurnStart') {
@@ -268,7 +280,8 @@ function build(tl: Timeline, step: BgStep, index: number): FxEvent[] {
       const o = next.objects[tr.key];
       if (o?.side !== 'B' || o.kind !== 'minion') continue;
       const path = pathOf(tl, tr.key, tr.start);
-      add('summon.opponent', tr.key, tr.start, placeOf(sampler.at(tr.key, tr.start) ?? o), { motion: () => path });
+      add('summon.opponent', tr.key, tr.start, placeOf(sampler.at(tr.key, tr.start) ?? o),
+        { motion: () => path, warp: landing(VIDEO.rowIn - VIDEO.rowAppear), keep: OFFER_SHARE });
     }
   }
 
@@ -310,7 +323,8 @@ function build(tl: Timeline, step: BgStep, index: number): FxEvent[] {
   }
   // A triple: the golden card comes together in the hand.
   for (const o of Object.values(next.objects)) {
-    if (o.kind === 'hand' && o.golden && !(o.key in prev.objects)) add('triple.merge', o.key, 0, placeOf(o), { run: 'hand' });
+    // After a turn of the table (a triple at the start of a turn): over the tavern (QA K3b Q11).
+    if (o.kind === 'hand' && o.golden && !(o.key in prev.objects)) add('triple.merge', o.key, turn ?? 0, placeOf(o), { run: 'hand' });
   }
 
   // The combat's end: the hero's hit by the damage, and a hero knocked out by it.

@@ -111,9 +111,12 @@ export class StepScenes {
   private readonly continuations = new WeakMap<Timeline, Map<number, Timeline>>();
   private readonly durations = new Map<number, number>();
   readonly replay: BgReplay;
+  /** The end of round's stars are drawn: a combat end with damage waits for them (none without particles.json). */
+  readonly stars: boolean;
 
-  constructor(replay: BgReplay, cards?: CardBook) {
+  constructor(replay: BgReplay, cards?: CardBook, stars = true) {
     this.replay = replay;
+    this.stars = stars;
     this.contexts = frameContexts(replay.steps, cards, replay.header.summary?.mode === 'Duos');
   }
 
@@ -139,7 +142,7 @@ export class StepScenes {
     if (!tl) {
       const step = this.replay.steps[i];
       if (!step) throw new RangeError(`step ${i}`);
-      tl = choreograph(this.snapshot(i - 1), step, this.snapshot(i), { before: this.replay.steps[i - 1] });
+      tl = choreograph(this.snapshot(i - 1), step, this.snapshot(i), { before: this.replay.steps[i - 1], stars: this.stars });
       this.timelines.set(i, tl);
       if (this.timelines.size > 64) this.timelines.delete(this.timelines.keys().next().value as number);
       this.durations.set(i, tl.duration);
@@ -159,7 +162,7 @@ export class StepScenes {
     if (!byStep) this.continuations.set(prev, (byStep = new Map<number, Timeline>()));
     let tl = byStep.get(i);
     if (!tl) {
-      tl = choreograph(this.snapshot(i - 1), step, this.snapshot(i), { carry: prev.carry, before: this.replay.steps[i - 1] });
+      tl = choreograph(this.snapshot(i - 1), step, this.snapshot(i), { carry: prev.carry, before: this.replay.steps[i - 1], stars: this.stars });
       byStep.set(i, tl);
     }
     return tl;
@@ -376,6 +379,8 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
   const nameOf = (id: string): string => cards[id]?.name?.[o.lang] ?? cards[id]?.name?.ru ?? '';
   // Set once the playback exists: an arrived texture redraws the scene (it draws on demand under reduced motion).
   let redraw = (): void => undefined;
+  // Set with the upload queue: a texture freed before its turn leaves it.
+  let forget: (t: THREE.Texture) => void = () => undefined;
   // Set once the renderer exists: a card texture goes to the GPU when it arrives, not in the frame that shows it.
   let upload: (t: THREE.Texture) => void = () => undefined;
   // Set when the scene let go of everything (dispose or a rejected createScene): late arrivals are dropped.
@@ -392,6 +397,7 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
   renderBitmaps?.setOptions({ imageOrientation: 'flipY', premultiplyAlpha: 'none', resizeWidth: RENDER_TEXTURE_WIDTH, resizeQuality: 'high' });
   renderBitmaps?.setCrossOrigin('anonymous');
   const freeTexture = (t: THREE.Texture): void => {
+    forget(t);
     t.dispose();
     if (typeof ImageBitmap !== 'undefined' && t.image instanceof ImageBitmap) t.image.close();
   };
@@ -538,6 +544,11 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
     const t = uploads.shift();
     if (t) view.renderer.initTexture(t);
   };
+  // A picture freed while it waits (evicted from the cache, its bitmap closed) never goes up (review m11).
+  forget = (t) => {
+    const k = uploads.indexOf(t);
+    if (k >= 0) uploads.splice(k, 1);
+  };
   let steps: StepScenes;
   try {
     let late: ReturnType<typeof setTimeout> | undefined;
@@ -558,7 +569,7 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
     }
     view.warmUp(probes());
     fx?.showAll(false);
-    steps = new StepScenes(o.replay, cards);
+    steps = new StepScenes(o.replay, cards, fx?.defs.has('end.round.hero') ?? false);
     fx?.bind(steps);
   } catch (e) {
     giveUp();

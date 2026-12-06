@@ -11,7 +11,8 @@ import { Playback } from '../src/playback.ts';
 import * as THREE from 'three';
 import type { BgStep } from '@hearthpulse/hpr';
 import { StepScenes } from '../src/scene.ts';
-import { STARS_FSM, starsBurstAt, VIDEO } from '../src/timings.ts';
+import { CLIENT, KIND_MS, PART, PAUSE, STARS_FSM, starsBurstAt, VIDEO } from '../src/timings.ts';
+import { SceneEvents } from '../src/events.ts';
 import { fixtureReplay, games, synthetic } from './fixtures.ts';
 
 const C = (s: number, n = s, m = s === n ? 0 : 3): CurveData => ({ m, s, n });
@@ -461,7 +462,8 @@ describe('the rules of the runtime (review K3b M1)', () => {
     expect(p.b.born[0]).toBeCloseTo(0.25 + 0.3 / 1.5, 12);
     const last = Math.max(...Array.from(p.b.born, (b, i) => b + (p.b.life[i] as number) / 1.5));
     expect(inst.until).toBeCloseTo(last, 12);
-    expect(inst.count(last - 1e-6) + inst.count(last + 1e-6)).toBeGreaterThan(0);
+    expect(inst.count(last - 1e-3)).toBeGreaterThan(0);
+    expect(inst.count(last + 1e-6)).toBe(0);
   });
 
   it('a variant plays its own timing; a system without its own pose there keeps the default one', () => {
@@ -611,7 +613,8 @@ describe('the lane: combat end, the second queue, what is loaded', () => {
           expect(e.start).toBe(k * VIDEO.starsStagger);
           expect(e.warp?.(STARS_FSM.leave / 1000 - 0.95)).toBeCloseTo(0.6 + 1.3 * ((STARS_FSM.leave / 1000 - 0.95 - 0.6) / 0.35), 9);
         });
-        expect(tl.impact).toBe(starsBurstAt(survivors.length));
+        // The hero rises at the last burst, still in its place (QA K3b Q9).
+        expect(tl.impact).toBe(starsBurstAt(survivors.length) + PART.heroImpact);
         seen++;
       });
     }
@@ -674,5 +677,66 @@ describe('the lane: combat end, the second queue, what is loaded', () => {
     expect(need.has('poison.bottle')).toBe(true);
     expect(need.has('impact.small')).toBe(true);
     expect(need.has('impact')).toBe(true);
+  });
+});
+
+describe('the last round of QA K3b (Q9-Q11, m10-m13)', () => {
+  const lossWithout = (ours: boolean): string[] => [
+    ...(ours ? ['E 1 L PLAY 0 TB_BaconShop_HERO_01 HERO HEALTH=30'] : []), 'T 1 10', 'F 1 20',
+    'E 6 O PLAY 0 BG20_HERO_102 HERO HEALTH=30', 'E 7 O PLAY 1 BG26_146 MINION ATK=3 HEALTH=3 TECH_LEVEL=1',
+    'f LOSS 5 0', ...(ours ? ['V 1 DAMAGE 5'] : []), 'X 7', 'X 6', 'T 2 60',
+  ];
+  const end = (steps: StepScenes): number => steps.replay.steps.findIndex((st) => st.frame.kind === 'CombatEnd');
+
+  it('a combat end waits for the stars only with both heroes and with particles (Q2, m13)', () => {
+    const both = new StepScenes(synthetic(lossWithout(true)));
+    expect(both.timeline(end(both)).duration).toBeGreaterThan(KIND_MS.CombatEnd + PAUSE);
+    const alone = new StepScenes(synthetic(lossWithout(false)));
+    expect(alone.timeline(end(alone)).duration).toBe(KIND_MS.CombatEnd + PAUSE);
+    const plain = new StepScenes(synthetic(lossWithout(true)), undefined, false);
+    expect(plain.timeline(end(plain)).duration).toBe(KIND_MS.CombatEnd + PAUSE);
+    expect(plain.timeline(end(plain)).impact).toBe(PART.heroImpact);
+  });
+
+  it('a failure of the particles nobody heard yet reaches the first subscriber (m13)', async () => {
+    const events = new SceneEvents();
+    events.emit('missing-art', 'particles: late');
+    events.emit('missing-art', 'CARD_1');
+    const heard: string[] = [];
+    events.on('missing-art', (d) => { heard.push(d); });
+    await Promise.resolve();
+    expect(heard).toEqual(['particles: late']);
+  });
+
+  it('a summon’s dust lands with its card: the clock runs to 0.983 s while the card lands (Q10)', () => {
+    const replay = fixtureReplay('battlegrounds-steps');
+    const steps = new StepScenes(replay);
+    let seen = 0;
+    replay.steps.forEach((s, i) => {
+      for (const e of fxEvents(steps.timeline(i), s, i)) {
+        if (!e.effect.startsWith('summon') || !e.warp) continue;
+        if (e.effect === 'summon' && s.frame.kind !== 'Play') expect(e.warp(CLIENT.spawn / 1000)).toBeCloseTo(0.983, 9);
+        expect(e.warp(5)).toBeGreaterThan(5);
+        if (s.frame.kind === 'TurnStart' || s.frame.kind === 'Refresh') expect(e.keep).toBe(0.25);
+        seen++;
+      }
+    });
+    expect(seen).toBeGreaterThan(0);
+  });
+
+  it('Bob’s offers keep a quarter of their particles: seven of them inside the budget (m10)', () => {
+    const data = effect([system({ count: 700, main: { ...system().main, lifetime: C(2) } })]);
+    const def = new EffectDef('summon.opponent', data, () => null);
+    const kept = new EffectInstance(def, { seed: 1, place: { at: [0, 0, 0], yaw: 0, scale: 1 }, keep: 0.25 });
+    expect(kept.parts[0]?.b.n).toBe(175);
+    expect(7 * 175).toBeLessThan(PARTICLE_BUDGET);
+  });
+
+  it('a triple on a hand card and the burst at the hero’s gem draw over the hand (Q8)', () => {
+    const world = new ParticleWorld({ texture: () => null, geometry: () => null });
+    world.warm([new EffectDef('triple.merge', effect([system()]), () => null), new EffectDef('death', effect([system()]), () => null)]);
+    const order = (name: string): number => world.group.children.find((m) => m.name === name)?.renderOrder ?? 0;
+    expect(order('triple.merge#0')).toBeGreaterThan(3_600_000);
+    expect(order('death#0')).toBeLessThan(3_600_000);
   });
 });

@@ -114,16 +114,15 @@ export const STARS_FSM = { leave: 1900, burst: 2400 } as const;
 
 /**
  * When the stars of `survivors` effects (in order) burst at the hero (ms into the combat end): the last survivor's
- * starts `starsStagger` later each, its hover is cut to `starsHover` (the effect's clock skips the rest). The hero
- * hits right as the last one bursts (coordinator, QA K3b Q5).
+ * starts `starsStagger` later each, its hover is cut to `starsHover` (the effect's clock skips the rest).
  */
 export function starsBurstAt(survivors: number): number {
   return Math.max(0, survivors - 1) * VIDEO.starsStagger + VIDEO.starsGrown + VIDEO.starsHover + (STARS_FSM.burst - STARS_FSM.leave);
 }
 
-/** How long the combat end waits before the hero rises: its impact lands with the last burst; no survivors, no wait. */
+/** How long the combat end waits before the hero rises: at the last burst, while it is still in its place (QA K3b Q9). */
 export function endRoundLead(survivors: number): number {
-  return survivors > 0 ? Math.max(0, starsBurstAt(survivors) - HERO_IMPACT) : 0;
+  return survivors > 0 ? starsBurstAt(survivors) : 0;
 }
 /** A minion's impact into its step: the birth state, then the throw (video 0.650 / 0.667 s). */
 const ATTACK_IMPACT = CLIENT.attackBirth + CLIENT.moveToTarget;

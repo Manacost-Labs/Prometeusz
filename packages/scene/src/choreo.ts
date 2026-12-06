@@ -51,6 +51,8 @@ export interface StepContext {
   carry?: readonly Track[] | undefined;
   /** The step before, to know whether a combat end follows the hero's own attack. */
   before?: BgStep | undefined;
+  /** The end of round's stars are drawn (a pack with particles): a combat end waits for them; else 920 ms as before. */
+  stars?: boolean | undefined;
 }
 
 type Num = Extract<keyof Obj, NumProp>;
@@ -511,7 +513,7 @@ function choreoTavern(b: Builder, step: BgStep, kind: StepKind, t: Times): void 
   }
 }
 
-function choreoCombat(b: Builder, step: BgStep, kind: StepKind, t: Times, heroHitBefore: boolean): void {
+function choreoCombat(b: Builder, step: BgStep, kind: StepKind, t: Times, heroHitBefore: boolean, stars: boolean): void {
   const { frame } = step;
   const actor = keyOf(frame.actor?.id);
   const target = keyOf(frame.target?.id);
@@ -560,7 +562,7 @@ function choreoCombat(b: Builder, step: BgStep, kind: StepKind, t: Times, heroHi
         const [hitter, hit] = won ? [ours.key, theirs.key] : [theirs.key, ours.key];
         // The winner's survivors' stars fly to its hero first (K3b, fx lane): the hero rises after them.
         const side = won ? 'L' : 'O';
-        const lead = endRoundLead(Object.values(b.prev.objects).filter((o) => o.kind === 'minion' && o.side === side).length);
+        const lead = stars ? endRoundLead(Object.values(b.prev.objects).filter((o) => o.kind === 'minion' && o.side === side).length) : 0;
         const from = b.tracks.length;
         const impact = attack(b, hitter, hit, true) + lead;
         for (let k = from; k < b.tracks.length; k++) (b.tracks[k] as Track).start += lead;
@@ -673,7 +675,7 @@ export function choreograph(prev: SceneState, step: BgStep, next: SceneState, ct
   const actorKey = keyOf(step.frame.actor?.id);
   const heroAttack = kind === 'Attack' && actorKey !== null && b.start(actorKey)?.kind === 'hero';
   if (kind === 'Attack' || (kind === 'CombatEnd' && !heroHitBefore)) fadeCarried(b);
-  if (step.frame.phase === 'Combat' || kind === 'CombatStart' || kind === 'CombatEnd') choreoCombat(b, step, kind, times, heroHitBefore);
+  if (step.frame.phase === 'Combat' || kind === 'CombatStart' || kind === 'CombatEnd') choreoCombat(b, step, kind, times, heroHitBefore, ctx.stars !== false);
   else choreoTavern(b, step, kind, times);
   // The hero choice, the offered cards, the end screen and the combat table's corners (screens/).
   choreoScreens(b, step);

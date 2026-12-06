@@ -150,7 +150,7 @@ export class SceneFx {
     let e = this.instances.get(event);
     if (!e) {
       const def = this.defs.get(event.effect);
-      const inst = def ? new EffectInstance(def, { run: event.run, seed: event.seed, place: event.place, motion: event.motion, stopAt: event.stopAt }) : null;
+      const inst = def ? new EffectInstance(def, { run: event.run, seed: event.seed, place: event.place, motion: event.motion, stopAt: event.stopAt, keep: event.keep }) : null;
       this.instances.set(event, (e = { inst, used: this.frameNo }));
     }
     e.used = this.frameNo;

@@ -4,13 +4,18 @@
 
 export type SceneEvent = 'missing-art' | 'webgl-lost' | 'pack-error';
 
+function kept(event: SceneEvent, detail: string): boolean {
+  return event === 'pack-error' || (event === 'missing-art' && detail.startsWith('particles:'));
+}
+
 export class SceneEvents {
   private readonly listeners = new Map<SceneEvent, Set<(detail: string) => void>>();
-  private unheard: string | null = null;
+  /** The event nobody heard yet, by kind: a `pack-error`, a failure of the particles (`missing-art` `particles: …`). */
+  private readonly unheard = new Map<SceneEvent, string>();
 
   emit(event: SceneEvent, detail: string): void {
     const set = this.listeners.get(event);
-    if (event === 'pack-error' && !set?.size) this.unheard ??= detail;
+    if (kept(event, detail) && !set?.size) this.unheard.set(event, this.unheard.get(event) ?? detail);
     for (const cb of set ?? []) cb(detail);
   }
 
@@ -19,9 +24,9 @@ export class SceneEvents {
     let set = this.listeners.get(event);
     if (!set) this.listeners.set(event, (set = new Set()));
     set.add(cb);
-    if (event === 'pack-error' && this.unheard !== null) {
-      const detail = this.unheard;
-      this.unheard = null;
+    const detail = this.unheard.get(event);
+    if (detail !== undefined) {
+      this.unheard.delete(event);
       queueMicrotask(() => { if (set.has(cb)) cb(detail); });
     }
     return () => set.delete(cb);
@@ -29,6 +34,6 @@ export class SceneEvents {
 
   clear(): void {
     this.listeners.clear();
-    this.unheard = null;
+    this.unheard.clear();
   }
 }
