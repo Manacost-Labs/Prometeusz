@@ -7,7 +7,7 @@ import pytest
 from scene_fakes import CLIP, LAYOUT, scene_pack
 
 from hp_assets.manifest import sha256_hex
-from hp_assets.scene.build import document
+from hp_assets.scene.build import clip_files, document
 from hp_assets.scene.verify import check_scene
 from hp_assets.verify import Check
 
@@ -19,10 +19,17 @@ def problems_of(root, section, build=None) -> tuple[list[str], dict]:
 
 
 def rewrite(root, section, scene=None, **documents) -> None:
+    """Writes changed scene documents and the clip files that follow from them, as the build does."""
     if scene is not None:
         section.update(document(root, "scene", scene))
     for name, payload in documents.items():
         section[name] = document(root, name, payload)
+
+    def read(entry):
+        return json.loads((root / entry["file"]).read_text(encoding="utf-8"))
+
+    section["clipFiles"] = clip_files(root, read(section), read(section["clips"]).get("clips", {}),
+                                      read(section["fsm"]).get("fsms", {}))
 
 
 def test_a_consistent_scene_passes_and_lists_every_file(tmp_path):
@@ -31,7 +38,8 @@ def test_a_consistent_scene_passes_and_lists_every_file(tmp_path):
     summary = check_scene(check, section)
     assert check.problems == []
     assert summary == {"sceneNodes": 12, "sceneMeshes": 3, "sceneMaterials": 3, "sceneTextures": 3, "clips": 1,
-                       "emptyClips": [], "curvesWithoutKeys": 0, "fsms": 1, "animators": 0, "animatorStates": 0,
+                       "emptyClips": [], "curvesWithoutKeys": 0, "clipFiles": 2, "fsms": 1, "animators": 0,
+                       "animatorStates": 0,
                        "statePoses": 0, "mecanimClips": 0, "nodesWithFewerMaterials": 0, "layoutCodeRecheck": False}
     files = {path.relative_to(tmp_path).as_posix() for path in tmp_path.rglob("*") if path.is_file()}
     assert check.listed == files  # the pack's "unlisted file" rule then covers scene/
@@ -272,3 +280,16 @@ def test_the_leaderboard_tile_actor_is_the_actor_of_its_prefab(tmp_path, leaderb
         assert found == []
     else:
         assert len(found) == 1 and problem in found[0]
+
+
+def test_a_clip_file_that_differs_from_clips_json_fails(tmp_path):
+    """Review P4e m6: the split clip files carry the same clips as clips.json, as their index lists them."""
+    section, _ = scene_pack(tmp_path)
+    index = json.loads((tmp_path / section["clipFiles"]["file"]).read_text(encoding="utf-8"))
+    [(owner, item)] = [(o, i) for o, i in index["instances"].items() if o == "actors.minion"]
+    body = json.loads((tmp_path / item["file"]).read_text(encoding="utf-8"))
+    body["clips"][item["clips"][0]]["length"] = 9.0
+    item.update(document(tmp_path, item["file"].removeprefix("scene/").removesuffix(".json"), body))
+    section["clipFiles"] = document(tmp_path, "clips/index", index)
+    assert problems_of(tmp_path, section)[0] == [
+        f"scene.clipFiles {owner}: clips differ from clips.json: {item['clips'][:1]}"]

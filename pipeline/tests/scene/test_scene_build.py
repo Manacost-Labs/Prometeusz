@@ -4,6 +4,7 @@ exit 1 without a pack or on a missing name, the live pack kept in every failure.
 
 import contextlib
 import json
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -121,6 +122,23 @@ def test_a_clip_two_animators_share_binds_under_each_and_poses_stay_in_their_sub
                                                       "Combat_Corners/PulseA/OnlyA": {"active": False}}
     assert deep["layers"][0]["states"][0]["pose"] == {"Combat_Corners/PulseB/Deeper": {"s": [2.0, 1.0, 1.0]},
                                                       "Combat_Corners/PulseB/Deeper/OnlyB": {"active": True}}
+
+
+def test_clips_are_split_by_animator_and_by_instance_with_an_index(tmp_path):
+    """Review P4e m6: a player needing the corners' flip reads one small file, not the whole clips.json."""
+    root, section = build(tmp_path)
+    clips = read(root, section, "clips")["clips"]
+    index = read(root, section, "clipFiles")
+    corner = index["animators"]["boards.combat|Combat_Corners/BL_Corner"]
+    assert corner["file"] == "scene/clips/boards.combat_Combat_Corners_BL_Corner.json"
+    held = json.loads((root / corner["file"]).read_text(encoding="utf-8"))["clips"]
+    assert [clips[c]["name"] for c in held] == ["Bacon_BL_FlipToCombat"] and held == {c: clips[c] for c in held}
+    minion = index["instances"]["actors.minion"]
+    assert {clips[c]["name"] for c in minion["clips"]} == {"AllyInPlay_ReadyAttack", "Take 001"}
+    assert len(json.dumps(held)) < len(json.dumps(clips))
+    files = {p.name for p in (root / "scene" / "clips").iterdir()}
+    assert files == {"index.json", *(Path(i["file"]).name for kind in ("instances", "animators")
+                                     for i in index[kind].values())}
 
 
 def test_board_fsms_name_the_nodes_of_their_part(tmp_path):

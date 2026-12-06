@@ -218,6 +218,28 @@ def check_fsms(check, fsms: dict, scene: dict) -> None:
                         check.fail(f"fsm {key} {state['name']} {action['action']}.{param}: {value['error']}")
 
 
+def check_clip_files(check, entry: dict | None, clips: dict) -> int:
+    """`scene/clips/`: the index and each file it names, whose clips are those of clips.json, as listed. Returns the
+    number of files (a pack built before P2f has none)."""
+    if entry is None:
+        return 0
+    data = read_file(check, "scene.clipFiles", entry)
+    index = json.loads(data) if data else {}
+    files = 0
+    for kind in ("instances", "animators"):
+        for owner, item in index.get(kind, {}).items():
+            body = read_file(check, f"scene.clipFiles {owner}", item)
+            if body is None:
+                continue
+            files += 1
+            held = json.loads(body).get("clips", {})
+            if sorted(held) != item.get("clips"):
+                check.fail(f"scene.clipFiles {owner}: {item.get('file')} holds other clips than the index lists")
+            if changed := sorted(clip for clip, value in held.items() if clips.get(clip) != value):
+                check.fail(f"scene.clipFiles {owner}: clips differ from clips.json: {changed[:3]}")
+    return files
+
+
 def check_tile(check, layout: dict, actors: dict) -> None:
     """`layout.code.leaderboard.tileActor` names the actor whose prefab is `tilePrefab` (QA P2d Q3/Q8: the two
     went apart once)."""
@@ -297,6 +319,7 @@ def check_scene(check, section: dict | None, client_build: str | None = None) ->
             check.fail(f"scene has no {name} board")
     check_attach(check, scene.get("actors", {}))
     empty, keyless = check_clips(check, clips)
+    clip_files = check_clip_files(check, section.get("clipFiles"), clips)
     check_fsms(check, fsms, scene)
     recheck = check_layout(check, documents["layout"], client_build)
     check_tile(check, documents["layout"], scene.get("actors", {}))
@@ -312,6 +335,7 @@ def check_scene(check, section: dict | None, client_build: str | None = None) ->
         "clips": len(clips),
         "emptyClips": empty,
         "curvesWithoutKeys": keyless,
+        "clipFiles": clip_files,
         "fsms": len(fsms),
         "animators": len(animators),
         "animatorStates": len(states),

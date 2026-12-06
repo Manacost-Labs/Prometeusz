@@ -34,6 +34,8 @@ READ_BEHAVIOURS = {
     "SpriteSheetImage", "ManaCrystal", "Notification", "BaconTwoScoop", "Banner", "GemObject",
     # the states of the hero choice's Confirm (P2f, QA P2d Q6)
     "VisualController", "MulliganButton",
+    # the Discover's Hide button and the end turn button (P2f)
+    "NormalButton", "EndTurnButton", "ActorState",
 }
 FIELD_DEPTH = 4
 FIELD_DEPTHS = {"VisualController": 8}  # behaviours whose nesting is the point (states -> actions -> targets)

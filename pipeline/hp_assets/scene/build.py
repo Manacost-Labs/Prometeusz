@@ -307,6 +307,62 @@ def document(root: Path, name: str, payload: dict) -> dict:
     return {"file": file, "sha256": sha256_hex(data)}
 
 
+OWNER_PREFIX = {"boards": "board", "actors": "actor", "spells": "spell"}
+
+
+def clip_ids(value, known: dict) -> set[str]:
+    """Clip ids anywhere in `value` (an instance, an Animator, FSMs): `{clip: id}`, animation and state clips."""
+    found: set[str] = set()
+    stack = [value]
+    while stack:
+        item = stack.pop()
+        if isinstance(item, str):
+            if item in known:
+                found.add(item)
+        elif isinstance(item, dict):
+            stack.extend(item.values())
+        elif isinstance(item, list):
+            stack.extend(item)
+    return found
+
+
+def file_name(text: str) -> str:
+    return "".join(c if c.isalnum() or c in "._-" else "_" for c in text)
+
+
+def clip_files(root: Path, scene: dict, clips: dict, fsms: dict) -> dict:
+    """The clips of clips.json again, split for a player that needs a few (review P4e m6): one file per Animator
+    (`scene/clips/<group>.<key>@<animator path>.json`, the clips of its states) and one per instance for the rest
+    (`scene/clips/<group>.<key>.json`: legacy animations, behaviours, its FSMs); `scene/clips/index.json` names the
+    file and the clip ids of each. Returns the manifest's `scene.clipFiles`."""
+    index: dict[str, dict] = {"instances": {}, "animators": {}}
+    written: set[str] = set()
+
+    def write(name: str, ids: set[str]) -> dict:
+        unique, number = name, 1
+        while f"{unique}.json" in written:
+            number += 1
+            unique = f"{name}.{number}"
+        payload = {"version": SCENE_VERSION, "clips": {clip: clips[clip] for clip in sorted(ids)}}
+        entry = document(root, f"clips/{unique}", payload)
+        written.add(f"{unique}.json")
+        return {**entry, "clips": sorted(ids)}
+
+    for group, prefix in OWNER_PREFIX.items():
+        for key, instance in sorted(scene.get(group, {}).items()):
+            for animator in instance.get("animators", []):
+                if ids := clip_ids(animator, clips):
+                    index["animators"][f"{group}.{key}|{animator['path']}"] = write(
+                        file_name(f"{group}.{key}@{animator['path']}"), ids)
+            own = [fsm for owner, fsm in fsms.items() if owner.startswith(f"{prefix}:{key}|")]
+            rest = {name: value for name, value in instance.items() if name != "animators"}
+            if ids := clip_ids([rest, own], clips):
+                index["instances"][f"{group}.{key}"] = write(file_name(f"{group}.{key}"), ids)
+    entry = document(root, "clips/index", {"version": SCENE_VERSION, **index})
+    remove_unlisted(root / "scene" / "clips", written | {"index.json"})
+    return entry
+
+
 def client_unity(client, cache: Path, log=print, guard=hs.no_guard) -> Unity:
     return Unity(client, load_cab_index(client, cache, log, guard), typetree_generator(client, log))
 
@@ -340,6 +396,7 @@ def build_scene(client, root: Path, cache: Path, jobs: int = 4, spec_file: Path 
     section["layout"] = document(root, "layout", layout)
     section["clips"] = document(root, "clips", clips)
     section["fsm"] = document(root, "fsm", fsm)
+    section["clipFiles"] = clip_files(root, scene, clips["clips"], fsm["fsms"])
     remove_unlisted(root / "scene" / "mesh", {Path(m["file"]).name for m in scene["meshes"]})
     remove_unlisted(root / "scene" / "tex", {Path(t["file"]).name for t in scene["textures"] if "file" in t})
     remove_unlisted(root / "scene", {"scene.json", "layout.json", "clips.json", "fsm.json"})

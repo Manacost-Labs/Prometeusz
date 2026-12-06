@@ -10,7 +10,7 @@ import numpy as np
 from PIL import Image
 
 from hp_assets.manifest import lossless_webp
-from hp_assets.scene.build import document
+from hp_assets.scene.build import clip_files, document
 from hp_assets.scene.export import MeshArrays, Part, Pool, PrefabWalker
 from hp_assets.scene.fsm import PARAM_TYPES
 from hp_assets.scene.mecanim import crc
@@ -207,7 +207,7 @@ def scene_pack(root, behaviours: dict | None = None):
     fsm = {"fsms": {"spell:taunt|Card_Play_Ally": {"states": []}}}
     section = document(root, "scene", scene)
     section.update(layout=document(root, "layout", LAYOUT), clips=document(root, "clips", clips),
-                   fsm=document(root, "fsm", fsm))
+                   fsm=document(root, "fsm", fsm), clipFiles=clip_files(root, scene, clips["clips"], fsm["fsms"]))
     return section, scene
 
 
