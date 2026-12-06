@@ -24,8 +24,12 @@ export interface SceneOptions {
   lang: 'ru' | 'en';
   reducedMotion: boolean;
   marks: boolean;
-  /** The pack's cards.json the player has already loaded: the scene does not fetch it again. */
-  cards?: unknown;
+  /**
+   * The pack's cards.json as the player loaded it: the scene does not fetch it again. `null`: the player could not
+   * load it; the scene does not try either and draws without card names (stand-ins without a name). Absent: the scene
+   * fetches it itself, with the player's deadlines (`CARDS_HEADERS_MS`, `CARDS_STALL_MS`).
+   */
+  cards?: CardsJson | null;
   /** Words the scene draws, from the player's i18n (`Player.Scene.*`); defaults by `lang`. */
   strings?: { partner?: string };
 }
@@ -50,6 +54,14 @@ export const PRELOAD_STEPS = 3;
 export const TEXTURE_CAPACITY = 256;
 
 interface CardEntry { attack: number; health: number; golden: string | null; mechanics: string[]; name?: { ru?: string; en?: string } }
+
+/** The pack's cards.json: card data by card id (docs/assets.md). */
+export type CardsJson = Readonly<Record<string, CardEntry | undefined>>;
+
+/** cards.json fetched by the scene: at most this long until the response headers... */
+export const CARDS_HEADERS_MS = 10_000;
+/** ...and at most this long without a single byte of the body (the player's own downloads use the same). */
+export const CARDS_STALL_MS = 10_000;
 
 /** The steps of a replay as scenes: contexts, snapshots and timelines, built once per step and kept. */
 export class StepScenes {
@@ -167,22 +179,62 @@ function standIn(name: string | null, w: number, h: number, rim: boolean): THREE
   return prepare(t, [true, true]);
 }
 
-type Cards = Readonly<Record<string, CardEntry | undefined>>;
-
-/** The card data: what the player passed (SceneOptions.cards), else the pack's cards.json. */
-export async function resolveCards(given: unknown, pack: Pick<PackInfo, 'base' | 'cardsFile'>): Promise<Cards> {
-  if (given === undefined) return loadCards(pack);
-  if (typeof given !== 'object' || given === null || Array.isArray(given)) throw new PackError('cards: not an object');
-  return given as Cards;
+/** Settles as `p`, or rejects when `ms` pass first (and aborts the download). */
+function within<T>(p: Promise<T>, ms: number, what: string, abort: AbortController): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      abort.abort();
+      reject(new Error(`${what} in ${String(ms / 1000)} s`));
+    }, ms);
+  });
+  return Promise.race([p, late]).finally(() => { clearTimeout(timer); });
 }
 
-async function loadCards(pack: Pick<PackInfo, 'base' | 'cardsFile'>): Promise<Cards> {
+/** The text at `url`: headers within `CARDS_HEADERS_MS`, then no pause in the body longer than `CARDS_STALL_MS`. */
+async function fetchText(url: string): Promise<string> {
+  const abort = new AbortController();
+  const r = await within(fetch(url, { signal: abort.signal }), CARDS_HEADERS_MS, 'no response', abort);
+  if (!r.ok) throw new Error(`HTTP ${String(r.status)}`);
+  if (!r.body) return within(r.text(), CARDS_STALL_MS, 'no data', abort);
+  const reader = r.body.getReader();
+  const chunks: Uint8Array[] = [];
+  try {
+    for (;;) {
+      const { done, value } = await within(reader.read(), CARDS_STALL_MS, 'no data', abort);
+      if (done) break;
+      chunks.push(value);
+    }
+  } catch (e) {
+    void reader.cancel().catch(() => undefined);
+    throw e;
+  }
+  const bytes = new Uint8Array(chunks.reduce((n, c) => n + c.length, 0));
+  let at = 0;
+  for (const c of chunks) {
+    bytes.set(c, at);
+    at += c.length;
+  }
+  return new TextDecoder().decode(bytes);
+}
+
+/**
+ * The card data: what the player passed (`SceneOptions.cards`); `null` (the player could not load it) gives no
+ * data and no download; absent, the pack's cards.json is fetched.
+ */
+export async function resolveCards(given: unknown, pack: Pick<PackInfo, 'base' | 'cardsFile'>): Promise<CardsJson> {
+  if (given === undefined) return loadCards(pack);
+  if (given === null) return {};
+  if (typeof given !== 'object' || Array.isArray(given)) throw new PackError('cards: not an object');
+  return given as CardsJson;
+}
+
+async function loadCards(pack: Pick<PackInfo, 'base' | 'cardsFile'>): Promise<CardsJson> {
   if (!pack.cardsFile) return {};
   let data: unknown;
   try {
-    const r = await fetch(new URL(pack.cardsFile, pack.base).href);
-    if (!r.ok) throw new Error(`HTTP ${r.status}`);
-    data = await r.json();
+    data = JSON.parse(await fetchText(new URL(pack.cardsFile, pack.base).href));
+    if (data === null) throw new Error('null');
   } catch (e) {
     throw new PackError(`cards.json: ${e instanceof Error ? e.message : String(e)}`, { cause: e });
   }
@@ -239,9 +291,30 @@ export async function createScene(canvas: HTMLCanvasElement, o: SceneOptions): P
   // Set once the renderer exists: a card texture goes to the GPU when it arrives, not in the frame that shows it.
   let upload: (t: THREE.Texture) => void = () => undefined;
 
+  // Images are decoded off the main thread (ImageBitmap, flipped there as TextureLoader's images are flipped on
+  // upload) and go to the GPU when they arrive: neither happens in the frame that first shows them (AC14).
+  const bitmaps = typeof createImageBitmap === 'function' ? new THREE.ImageBitmapLoader() : null;
+  bitmaps?.setOptions({ imageOrientation: 'flipY', premultiplyAlpha: 'none' });
+  bitmaps?.setCrossOrigin('anonymous');
+  const freeTexture = (t: THREE.Texture): void => {
+    t.dispose();
+    if (typeof ImageBitmap !== 'undefined' && t.image instanceof ImageBitmap) t.image.close();
+  };
+
   // Fixed textures of the tables and actors (required) and the pack's flat images (optional, a failure is silent).
   const fixed = new FixedTextures<THREE.Texture>({
-    make: (url, clamp, done) => prepare(loader.load(url, () => { done(true); }, undefined, () => { done(false); }), clamp),
+    make: (url, clamp, done) => {
+      if (!bitmaps) return prepare(loader.load(url, (t) => { upload(t); done(true); }, undefined, () => { done(false); }), clamp);
+      const t = prepare(new THREE.Texture(), clamp);
+      t.flipY = false;
+      bitmaps.load(url, (image) => {
+        t.image = image;
+        t.needsUpdate = true;
+        upload(t);
+        done(true);
+      }, undefined, () => { done(false); });
+      return t;
+    },
     arrived: () => { redraw(); },
     fatal: (url) => { emit('pack-error', url); },
   });
@@ -254,11 +327,7 @@ export async function createScene(canvas: HTMLCanvasElement, o: SceneOptions): P
     return images.get(key) ?? null;
   };
 
-  // Card textures: at most 256, the least recently used one disposed (AC14). Decoded off the main thread
-  // (ImageBitmap, flipped there as TextureLoader's images are flipped on upload), so a new card does not stall a frame.
-  const bitmaps = typeof createImageBitmap === 'function' ? new THREE.ImageBitmapLoader() : null;
-  bitmaps?.setOptions({ imageOrientation: 'flipY', premultiplyAlpha: 'none' });
-  bitmaps?.setCrossOrigin('anonymous');
+  // Card textures: at most 256, the least recently used one disposed (AC14).
   const loadCard = async (url: string): Promise<THREE.Texture> => {
     let t: THREE.Texture;
     if (bitmaps) {
@@ -271,10 +340,6 @@ export async function createScene(canvas: HTMLCanvasElement, o: SceneOptions): P
     prepare(t, [true, true]);
     upload(t);
     return t;
-  };
-  const freeTexture = (t: THREE.Texture): void => {
-    t.dispose();
-    if (t.image instanceof ImageBitmap) t.image.close();
   };
   const cache = new TextureCache<THREE.Texture>({ load: loadCard, dispose: freeTexture }, TEXTURE_CAPACITY);
   const cardTextures = new CardTextures<THREE.Texture>({
@@ -304,7 +369,7 @@ export async function createScene(canvas: HTMLCanvasElement, o: SceneOptions): P
   const releaseAssets = (): void => {
     cache.clear();
     cardTextures.dispose();
-    for (const t of fixed.all()) t.dispose();
+    for (const t of fixed.all()) freeTexture(t);
     digits.texture.dispose();
     disposeKit(kit);
   };
@@ -416,6 +481,8 @@ export async function createScene(canvas: HTMLCanvasElement, o: SceneOptions): P
       textureUrls: (i: number) => textureUrls(steps.snapshot(i), pack, goldenOf),
       cachedUrls: () => cache.keys(),
       draw: () => { draw(performance.now()); },
+      // Shader programs linked so far: none may be added while steps play (AC14, the shots' x4 measure).
+      programs: () => view.renderer.info.programs?.length ?? 0,
     },
   });
   return scene;

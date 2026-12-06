@@ -5,7 +5,8 @@ import type { Obj } from '../src/model.ts';
 import { PackError, readPack } from '../src/pack.ts';
 import { loadKit } from '../src/render/kit.ts';
 import { Playback } from '../src/playback.ts';
-import { resolveCards, StepScenes } from '../src/scene.ts';
+import type { CreateScene } from '../src/index.ts';
+import { CARDS_HEADERS_MS, CARDS_STALL_MS, createScene, resolveCards, StepScenes } from '../src/scene.ts';
 import { fixtureReplay } from './fixtures.ts';
 
 const W = 1600;
@@ -154,6 +155,64 @@ describe('SceneOptions.cards: cards.json the player loaded', () => {
     await expect(resolveCards('cards', pack)).rejects.toBeInstanceOf(PackError);
   });
 
+  it('null: the player could not load it; the scene does not fetch it and has no card data (no names)', async () => {
+    let fetched = 0;
+    vi.stubGlobal('fetch', () => { fetched++; return Promise.resolve(new Response('{}')); });
+    expect(await resolveCards(null, pack)).toEqual({});
+    expect(fetched).toBe(0);
+  });
+
+  describe('absent: the scene fetches it with the player\'s deadlines', () => {
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+    const slow = (chunks: string[], everyMs: number, thenHang = false): ReadableStream<Uint8Array> => {
+      let i = 0;
+      return new ReadableStream<Uint8Array>({
+        pull: (c) => new Promise<void>((done) => {
+          if (i >= chunks.length) {
+            if (!thenHang) c.close();
+            if (!thenHang) done();
+            return;
+          }
+          setTimeout(() => { c.enqueue(new TextEncoder().encode(chunks[i++])); done(); }, i === 0 ? 0 : everyMs);
+        }),
+      });
+    };
+
+    it(`no response headers within ${String(CARDS_HEADERS_MS)} ms is a PackError`, async () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      let aborted = false;
+      vi.stubGlobal('fetch', (_url: string, init: RequestInit) => {
+        init.signal?.addEventListener('abort', () => { aborted = true; });
+        return new Promise<Response>(() => undefined);
+      });
+      const result = resolveCards(undefined, pack);
+      const settled = vi.fn();
+      result.then(settled, settled);
+      await vi.advanceTimersByTimeAsync(CARDS_HEADERS_MS - 1);
+      expect(settled).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+      await expect(result).rejects.toBeInstanceOf(PackError);
+      expect(aborted).toBe(true);
+    });
+
+    it(`a body that stops for ${String(CARDS_STALL_MS)} ms is a PackError; a slow body that keeps coming is read`, async () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      vi.stubGlobal('fetch', () => Promise.resolve(new Response(slow(['{"X":', '{"attack":1'], 1000, true))));
+      const stalled = resolveCards(undefined, pack);
+      const caught = expect(stalled).rejects.toBeInstanceOf(PackError);
+      await vi.advanceTimersByTimeAsync(1000 + CARDS_STALL_MS + 10);
+      await caught;
+
+      const parts = ['{"X":', '{"attack":1,', '"health":1,', '"golden":null,', '"mechanics":[]}}'];
+      vi.stubGlobal('fetch', () => Promise.resolve(new Response(slow(parts, CARDS_STALL_MS - 1000))));
+      const steady = resolveCards(undefined, pack);
+      await vi.advanceTimersByTimeAsync(parts.length * CARDS_STALL_MS);
+      expect(Object.keys(await steady)).toEqual(['X']);
+    });
+  });
+
   it('cards.json that does not load, is not JSON or is a list is a PackError (review m6)', async () => {
     for (const reply of [
       () => Promise.reject(new TypeError('Failed to fetch')),
@@ -164,6 +223,13 @@ describe('SceneOptions.cards: cards.json the player loaded', () => {
       vi.stubGlobal('fetch', reply);
       await expect(resolveCards(undefined, pack)).rejects.toBeInstanceOf(PackError);
     }
+  });
+});
+
+describe('CreateScene: the type of createScene for the player', () => {
+  it('is exported from the package', () => {
+    const make: CreateScene = createScene;
+    expect(make).toBe(createScene);
   });
 });
 

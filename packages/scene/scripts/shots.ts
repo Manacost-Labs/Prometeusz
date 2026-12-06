@@ -162,6 +162,7 @@ async function measure(page: Page, trace: string | null): Promise<Record<string,
     for (let i = ${from}; i <= ${to}; i++) await s.debug.load(s.debug.textureUrls(i)); })()`);
   await page.waitForTimeout(500);
   await guard('before the x4 measure');
+  const programs = await page.evaluate<number>('window.__scene.debug.programs()');
   if (trace) written.push(trace);
   if (trace) await (browser as Browser).startTracing(page, { path: trace, screenshots: false, categories: ['devtools.timeline', 'disabled-by-default-devtools.timeline.frame', 'blink', 'gpu'] });
   const frames = await page.evaluate<number[]>(`(async () => {
@@ -175,7 +176,8 @@ async function measure(page: Page, trace: string | null): Promise<Record<string,
   await guard('after the x4 measure');
   const sorted = [...frames].sort((a, b) => a - b);
   const p = (q: number): number => +(sorted[Math.min(sorted.length - 1, Math.floor(q * sorted.length))] ?? 0).toFixed(2);
-  return { frames: frames.length, p50: p(0.5), p95: p(0.95), max: +(sorted.at(-1) ?? 0).toFixed(2), over50: frames.filter((f) => f > 50).length, over16_7: frames.filter((f) => f > 16.7).length };
+  const linked = (await page.evaluate<number>('window.__scene.debug.programs()')) - programs;
+  return { programsLinkedWhilePlaying: linked, frames: frames.length, p50: p(0.5), p95: p(0.95), max: +(sorted.at(-1) ?? 0).toFixed(2), over50: frames.filter((f) => f > 50).length, over16_7: frames.filter((f) => f > 16.7).length };
 }
 
 const unlimited = await open('');

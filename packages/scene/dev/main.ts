@@ -11,6 +11,7 @@ interface Debug {
   draw(): void;
   cachedUrls(): string[];
   textureUrls(i: number): string[];
+  programs(): number;
 }
 
 declare global {

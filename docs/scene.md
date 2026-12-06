@@ -42,8 +42,12 @@ await scene.show(1, { animate: true, speed: 2 });   // resolves when the step's 
 - `setReducedMotion(on)`: prefers-reduced-motion changed while playing. On, a running animation ends at its snapshot
   and every later step shows at once, idle effects stand still and marks appear without fading; off, steps animate
   again (`src/playback.ts`).
-- `SceneOptions.cards`: the pack's `cards.json` the player already loaded; when given, the scene does not fetch it
-  again (it must be an object, else `PackError`).
+- `SceneOptions.cards?: CardsJson | null`: the pack's `cards.json` the player already loaded; when given, the scene
+  does not fetch it again (it must be an object, else `PackError`). `null`: the player could not load it; the scene
+  does not try either and draws without card data (stand-ins without names, all stats white). Absent: the scene
+  fetches it itself with the player's deadlines: 10 s until the response headers (`CARDS_HEADERS_MS`) and 10 s
+  without a single byte of the body (`CARDS_STALL_MS`); past either, `PackError`.
+- `CreateScene = typeof createScene` and `CardsJson` are exported types for the player's point of attachment.
 - `SceneOptions.strings` (optional, an addition to the contract to agree with the coordinator): the words the scene
   draws itself, from the player's i18n. Today one: `partner`, the Duos partner mark (key proposed for the player:
   `Player.Scene.Partner`). Without it the scene uses "Напарник" / "Partner" by `lang`.
@@ -124,6 +128,9 @@ shows the dark slot (one texture shared by all loading cards); when it arrives t
 reduced motion. A card the pack lists in `art.missing`, or whose image fails, gets the stand-in (dark slot and its
 name) and one `missing-art` event; named stand-ins are kept in a second LRU of 64 and disposed when evicted
 (`src/assets.ts`). Frames allocate nothing: `sceneAt` writes into the state of the previous frame of the same step.
+Every image, card or table, is decoded off the main thread (`ImageBitmap`) and goes to the GPU when it arrives, not
+in the first frame that shows it; the shots count the shader programs linked while the x4 combat plays (none
+expected after the warm-up).
 
 Every file the manifest, the `scene` section and the models name must resolve inside the pack's folder (no `..`,
 root paths, other hosts, backslashes or encoded separators; `inPack` in `src/pack.ts`). Mesh bytes are checked
