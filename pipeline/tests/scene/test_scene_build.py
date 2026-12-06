@@ -7,7 +7,7 @@ import json
 from types import SimpleNamespace
 
 import pytest
-from scene_fakes import FakeUnity, fake_client, scene_pack
+from scene_fakes import FakeUnity, activate, fake_client, scene_pack
 
 from hp_assets import client as hs
 from hp_assets import verify as pack_verify
@@ -133,6 +133,72 @@ def test_board_fsms_name_the_nodes_of_their_part(tmp_path):
     [action] = fsm["states"][1]["actions"]
     assert action["action"] == "ActivateGameObject"
     assert action["params"] == {"gameObject": {"node": "Combat_Corners/BL_Corner/BL_CombatPhase"}, "activate": True}
+
+
+def test_an_fsm_reference_to_a_node_its_prefab_export_left_out_is_an_error_and_a_sound_keeps_its_label(tmp_path):
+    """Review P2d m7: a reference to a GameObject of the owner's own hierarchy outside the walked paths is an error
+    (not a `<bundle>:<name>` label); a sound of the same bundle named like a node is a label as before."""
+    unity = FakeUnity()
+    rows, spec = fake_client(unity)
+    corner_go = next(pid for pid, name in unity.names.items()
+                     if name == "BL_Corner" and unity.file.objects[pid].type.name == "GameObject")
+    corner = unity.trees[corner_go]["m_Component"][0]["component"]["m_PathID"]
+    hidden, _ = unity.node("Hidden_Child", corner)
+    sound = unity.add("AudioClip", {"m_Name": "BL_ShopPhase"}, "BL_ShopPhase")
+    fsm = next(tree for pid, tree in unity.trees.items() if unity.classes.get(pid) == "PlayMakerFSM")
+    fsm["fsm"]["states"] += [{"name": "HIDE", "transitions": [], "actionData": activate(hidden)},
+                             {"name": "SOUND", "transitions": [], "actionData": activate(sound)}]
+    spec_file = tmp_path / "scene.toml"
+    spec_file.write_text(spec.replace('{ prefab = "Combat_Corners" }',
+                                      '{ prefab = "Combat_Corners", exclude = ["Hidden_Child"] }'), encoding="utf-8")
+    root = tmp_path / "pack"
+    section = scene_build.build_scene(SimpleNamespace(build=BUILD), root, tmp_path / "cache", spec_file=spec_file,
+                                      log=lambda line: None, index=ObjectIndex(rows), unity=unity)
+    fsms = read(root, section, "fsm")["fsms"]
+    states = {s["name"]: s for s in fsms["board:combat|Combat_Corners/BL_Corner"]["states"]}
+    assert states["HIDE"]["actions"][0]["params"]["gameObject"] == {
+        "error": "fake_bundle.unity3d:Hidden_Child is a node of the owner's prefab outside its paths"}
+    assert states["SOUND"]["actions"][0]["params"]["gameObject"] == "fake_bundle.unity3d:BL_ShopPhase"
+    check = Check(root)
+    check_scene(check, section, BUILD)
+    assert [p for p in check.problems if "fsm" in p] == [
+        "fsm board:combat|Combat_Corners/BL_Corner HIDE ActivateGameObject.gameObject: fake_bundle.unity3d:"
+        "Hidden_Child is a node of the owner's prefab outside its paths"]
+
+
+def build_with(tmp_path, change):
+    """`build` on the fake client after `change(unity)`."""
+    unity = FakeUnity()
+    rows, spec = fake_client(unity)
+    change(unity)
+    spec_file = tmp_path / "scene.toml"
+    spec_file.write_text(spec, encoding="utf-8")
+    root = tmp_path / "pack"
+    return root, scene_build.build_scene(SimpleNamespace(build=BUILD), root, tmp_path / "cache", spec_file=spec_file,
+                                         log=lambda line: None, index=ObjectIndex(rows), unity=unity)
+
+
+def test_a_state_playing_a_looping_clip_has_no_pose(tmp_path):
+    """QA P2d Q8: a state that does not loop but plays a clip that does has no end, so no pose."""
+    def looping(unity):
+        clip = next(tree for tree in unity.trees.values() if tree.get("m_Name") == "Shared_Pulse")
+        clip["m_MuscleClip"]["m_LoopTime"] = 1
+
+    root, section = build_with(tmp_path, looping)
+    animators = {a["path"]: a for a in read(root, section)["boards"]["combat"]["animators"]}
+    pulse = animators["Combat_Corners/PulseA"]["layers"][0]["states"][0]
+    assert pulse["name"] == "Pulse" and not pulse["loop"] and "pose" not in pulse
+
+
+def test_two_textures_of_the_replaced_name_on_the_actor_stop_the_build(tmp_path):
+    """QA P2d Q8 (review P2d m5): retexture cannot tell which of two same-named textures the code swaps: exit 1."""
+    def twin(unity):
+        material = next(tree for tree in unity.trees.values() if tree.get("m_Name") == "Portrait InPlay")
+        twin_texture = unity.texture("GenFX_Card_InPlay_AllyFrame", size=(8, 8))
+        material["m_SavedProperties"]["m_TexEnvs"][1][1]["m_Texture"] = {"m_FileID": 0, "m_PathID": twin_texture}
+
+    with pytest.raises(MissingObject, match="are all named GenFX_Card_InPlay_AllyFrame"):
+        build_with(tmp_path, twin)
 
 
 def test_a_card_frame_retexture_names_textures_of_the_pool(tmp_path):

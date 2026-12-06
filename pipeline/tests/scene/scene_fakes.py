@@ -377,6 +377,7 @@ def fake_client(unity: FakeUnity) -> tuple[list, str]:
     prefab("Tavern_Board", board_part(unity, "Tavern_Board", ["Surface", "Frame"], plain))
     prefab("Combat_Board", board_part(unity, "Combat_Board", ["Surface"], plain))
     prefab("Combat_Corners", corner(unity, plain))
+    prefab("PlayerLeaderboardTeamSolo", board_part(unity, "PlayerLeaderboardTeamSolo", ["History_Tile"], plain))
     wrapper_go, wrapper = unity.node("Bacon_Wrapper", None)
     top_go, _ = unity.node("TableTop", wrapper, active=False)
     unity.renderer(top_go, unity.mesh("TableTop_mesh", 1), [plain], enabled=False)
@@ -455,6 +456,9 @@ parts = [
 prefab = "Card_Play_Ally"
 hidden = ["Highlight"]
 retexture = [{ texture = "Card_Frame_Neutral", replaces = "GenFX_Card_InPlay_AllyFrame", from = "test" }]
+
+[actors."leaderboard.tile"]
+prefab = "PlayerLeaderboardTeamSolo"
 
 [spells.taunt]
 prefab = "Card_Play_Ally_Taunt"

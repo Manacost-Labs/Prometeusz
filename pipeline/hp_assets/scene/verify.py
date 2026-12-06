@@ -23,8 +23,6 @@ CAMERA_FIELDS = ("pos", "quat", "fov", "near", "far")
 PLAY_ZONES = ("Zone_Friendly_Play", "Zone_Opposing_Play", "Zone_Friendly_Hero", "Zone_Opposing_Hero")
 # The engine's built-in resources ship with the client too (Hearthstone_Data/Resources): the Quad mesh, for one.
 BUILT_IN = re.compile(r"^(?:unity default resources|unity_builtin_extra):[^:]+$")
-LABEL = re.compile(r"^(?P<bundle>[^:]+\.(?:unity3d|assets)):(?P<name>.+)$")  # `<bundle>:<name>` of another object
-OWNER_GROUPS = {"board": "boards", "actor": "actors", "spell": "spells"}
 
 
 def client_source(source: str) -> bool:
@@ -209,32 +207,29 @@ def check_clips(check, clips: dict) -> tuple[list[str], int]:
     return sorted(empty), keyless
 
 
-def strings(value):
-    if isinstance(value, str):
-        yield value
-    elif isinstance(value, dict | list):
-        for item in value.values() if isinstance(value, dict) else value:
-            yield from strings(item)
-
-
 def check_fsms(check, fsms: dict, scene: dict) -> None:
-    """Parameters that did not decode, and a node of the owner named by a `<bundle>:<name>` label where a `{node}`
-    reference belongs (a reference followed outside the owner's path ids)."""
+    """Parameters that did not decode, among them a reference to a node of the owner's own prefab that the export did
+    not walk (`scene.build` `ref` gives it an `error`: review P2d m7)."""
     for key, fsm in fsms.items():
-        kind, _, name = fsm.get("owner", "").partition(":")
-        owner = scene.get(OWNER_GROUPS.get(kind, ""), {}).get(name, {})
-        bundles = {source.split(":")[0] for source in owner.get("source", "").split(", ")}
-        nodes = {t["path"].rsplit("/", 1)[-1] for t in owner.get("transforms", [])}
         for state in fsm.get("states", []):
             for action in state.get("actions", []):
                 for param, value in action.get("params", {}).items():
-                    where = f"fsm {key} {state['name']} {action['action']}.{param}"
                     if isinstance(value, dict) and "error" in value:
-                        check.fail(f"{where}: {value['error']}")
-                    for text in strings(value):
-                        label = LABEL.match(text)
-                        if label and label["bundle"] in bundles and label["name"] in nodes:
-                            check.fail(f"{where}: {text!r} names a node of its {kind} by label, not {{node}}")
+                        check.fail(f"fsm {key} {state['name']} {action['action']}.{param}: {value['error']}")
+
+
+def check_tile(check, layout: dict, actors: dict) -> None:
+    """`layout.code.leaderboard.tileActor` names the actor whose prefab is `tilePrefab` (QA P2d Q3/Q8: the two
+    went apart once)."""
+    board = layout.get("code", {}).get("leaderboard") or {}
+    if "tileActor" not in board:
+        return
+    actor = actors.get(board["tileActor"])
+    if actor is None:
+        check.fail(f"layout.code.leaderboard.tileActor {board['tileActor']!r} is not an actor of the scene")
+    elif actor.get("prefab") != board.get("tilePrefab"):
+        check.fail(f"layout.code.leaderboard.tileActor {board['tileActor']!r} is the prefab {actor.get('prefab')!r}, "
+                   f"tilePrefab says {board.get('tilePrefab')!r}")
 
 
 def check_layout(check, layout: dict, client_build: str | None) -> bool:
@@ -304,6 +299,7 @@ def check_scene(check, section: dict | None, client_build: str | None = None) ->
     empty, keyless = check_clips(check, clips)
     check_fsms(check, fsms, scene)
     recheck = check_layout(check, documents["layout"], client_build)
+    check_tile(check, documents["layout"], scene.get("actors", {}))
     animators = [a for g in ("boards", "actors", "spells") for i in scene.get(g, {}).values()
                  for a in i.get("animators", [])]
     states = [s for a in animators for layer in a.get("layers", []) for s in layer["states"]]

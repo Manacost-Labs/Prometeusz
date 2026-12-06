@@ -38,6 +38,12 @@ class SceneError(Exception):
     """No pack to add the scene to: the command builds nothing (exit 1)."""
 
 
+# Components that sit on a GameObject of a hierarchy (FSM references to them name a node); assets are not among them.
+HIERARCHY_COMPONENTS = {"Transform", "RectTransform", "MonoBehaviour", "MeshRenderer", "SkinnedMeshRenderer",
+                        "MeshFilter", "Animator", "Animation", "ParticleSystem", "ParticleSystemRenderer", "Light",
+                        "Camera", "BoxCollider", "SphereCollider", "MeshCollider", "AudioSource", "Projector"}
+
+
 def part_of(entry: dict) -> Part:
     known = {f.name for f in dataclass_fields(Part)}
     unknown = set(entry) - known - {"attach", "tag", "retexture"}
@@ -178,12 +184,35 @@ class SceneBuilder:
             result.append({"tex": texture["id"], "replaces": replaced[0], "from": swap.get("from", "")})
         return result
 
+    def root_of(self, obj) -> tuple[str, int] | None:
+        """(file, path id) of the root Transform of the hierarchy a GameObject or a component lies in; None for an
+        asset (a sound, a material, a mesh), which has no place in a hierarchy."""
+        kind = obj.type.name
+        if kind == "GameObject":
+            components = self.unity.tree(obj).get("m_Component") or []
+            transform = self.unity.deref(obj, components[0].get("component")) if components else None
+        elif kind in HIERARCHY_COMPONENTS:
+            owner = self.unity.deref(obj, self.unity.tree(obj).get("m_GameObject"))
+            return self.root_of(owner) if owner is not None and owner.type.name == "GameObject" else None
+        else:
+            return None
+        seen = set()
+        while transform is not None and transform.path_id not in seen:
+            seen.add(transform.path_id)
+            father = self.unity.tree(transform).get("m_Father")
+            parent = self.unity.deref(transform, father) if father and father.get("m_PathID") else None
+            if parent is None:
+                return transform.assets_file.name, transform.path_id
+            transform = parent
+        return None
+
     def add_fsms(self, owner: str, instance: Instance) -> list[str]:
         keys = []
         for item in instance.fsms:
             obj = item["obj"]
+            own_root = self.root_of(obj)
 
-            def ref(pointer, obj=obj):
+            def ref(pointer, obj=obj, own_root=own_root):
                 if pointer and pointer.get("m_FileID") == 0 and pointer.get("m_PathID") in instance.paths:
                     return {"node": instance.paths[pointer["m_PathID"]]}
                 target = self.unity.deref(obj, pointer)
@@ -191,6 +220,10 @@ class SceneBuilder:
                     return None
                 if target.type.name == "AnimationClip":
                     return {"clip": self.pool.clip(target)}
+                if own_root is not None and self.root_of(target) == own_root:
+                    # A node of the owner's own prefab the walk did not keep: a label would name it by name only
+                    # (review P2d m7); verify fails on the error.
+                    return {"error": f"{self.unity.label(target)} is a node of the owner's prefab outside its paths"}
                 return self.unity.label(target)
 
             key = f"{owner}|{item['path']}"

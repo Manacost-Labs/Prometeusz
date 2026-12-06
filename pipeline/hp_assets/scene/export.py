@@ -32,6 +32,8 @@ READ_BEHAVIOURS = {
     # the leaderboard, hero choice and end screen actors of P2d
     "PlayerLeaderboardMainCardActor", "HeroChoiceActor", "PlayerLeaderboardSoloTeam", "PlayerLeaderboardCard",
     "SpriteSheetImage", "ManaCrystal", "Notification", "BaconTwoScoop", "Banner", "GemObject",
+    # the states of the hero choice's Confirm (P2f, QA P2d Q6)
+    "VisualController", "MulliganButton",
 }
 FIELD_DEPTH = 4
 FIELD_ITEMS = 64

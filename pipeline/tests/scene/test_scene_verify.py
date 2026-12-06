@@ -240,15 +240,35 @@ def test_a_retexture_must_name_a_pool_texture_the_actor_uses(tmp_path):
         f"scene.actors.minion: retexture replaces {other!r}, which no material of it uses"]
 
 
-def test_an_fsm_naming_a_node_of_its_owner_by_label_fails(tmp_path):
+def test_an_fsm_parameter_with_an_error_fails_and_a_label_of_another_object_does_not(tmp_path):
+    """Review P2d m7: whether a reference names a node of the owner is settled at build time (`ref`), where the
+    object's type and hierarchy are known; verify fails only on the `error` the build leaves."""
     section, _ = scene_pack(tmp_path)
-    action = {"action": "SetScale", "enabled": True, "params": {"gameObject": "fake_bundle.unity3d:Mesh",
-                                                                "fx": "other_bundle.unity3d:Mesh",
-                                                                "spawn": "fake_bundle.unity3d:FX_Elsewhere"}}
+    action = {"action": "SetScale", "enabled": True, "params": {
+        "gameObject": {"error": "fake_bundle.unity3d:Hidden is a node of the owner's prefab outside its paths"},
+        "sound": "fake_bundle.unity3d:Mesh"}}  # a sound named like a node of the owner
     fsm = json.loads((tmp_path / section["fsm"]["file"]).read_text(encoding="utf-8"))
     fsm["fsms"]["board:combat|Card_Play_Ally"] = {"owner": "board:combat", "states": [
         {"name": "State 2", "actions": [action]}]}
     rewrite(tmp_path, section, fsm=fsm)
     assert problems_of(tmp_path, section)[0] == [
-        "fsm board:combat|Card_Play_Ally State 2 SetScale.gameObject: 'fake_bundle.unity3d:Mesh' names a node of its "
-        "board by label, not {node}"]
+        "fsm board:combat|Card_Play_Ally State 2 SetScale.gameObject: fake_bundle.unity3d:Hidden is a node of the "
+        "owner's prefab outside its paths"]
+
+
+@pytest.mark.parametrize(("leaderboard", "problem"), [
+    ({"tilePrefab": "Card_Play_Ally", "tileActor": "minion"}, None),
+    ({"tilePrefab": "PlayerLeaderboardTeamSolo", "tileActor": "minion"}, "is the prefab 'Card_Play_Ally'"),
+    ({"tilePrefab": "Card_Play_Ally", "tileActor": "leaderboard.tile"}, "is not an actor of the scene"),
+])
+def test_the_leaderboard_tile_actor_is_the_actor_of_its_prefab(tmp_path, leaderboard, problem):
+    """QA P2d Q8: layout.code names the tile by prefab and by actor; verify keeps the two together."""
+    section, _ = scene_pack(tmp_path)
+    layout = json.loads((tmp_path / section["layout"]["file"]).read_text(encoding="utf-8"))
+    layout["code"]["leaderboard"] = leaderboard
+    rewrite(tmp_path, section, layout=layout)
+    found = [p for p in problems_of(tmp_path, section)[0] if "tileActor" in p]
+    if problem is None:
+        assert found == []
+    else:
+        assert len(found) == 1 and problem in found[0]
