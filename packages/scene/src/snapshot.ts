@@ -258,7 +258,11 @@ export function probes(): Obj[] {
     { ...blank('btn:upgrade', 'button', at, 1), cardId: '' },
     { ...blank('btn:refresh', 'button', at, 1), cardId: '' },
     { ...blank('btn:freeze', 'button', at, 1), cardId: '' },
-    ...(['spell', 'hand', 'choice', 'trinket', 'leader'] as const).map((k) => ({ ...blank(`probe:${k}`, k, at, 1), cardId: '', side: 'B' as const, tier: 1 })),
+    ...(['spell', 'hand', 'choice', 'trinket', 'leader'] as const).map((k) => ({
+      ...blank(`probe:${k}`, k, at, 1), cardId: '', side: 'B' as const, tier: 1, frozen: true, rank: 1, fighting: true, opponent: true,
+    })),
+    // A dead hero's tile: the skull (the live one above shows the bar, the crown, the swords and the glow).
+    { ...blank('probe:leaderDead', 'leader', at, 1), cardId: '', used: true, rank: 2 },
   ];
 }
 
