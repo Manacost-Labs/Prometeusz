@@ -3,7 +3,7 @@
 // births are worked out once, each particle's motion from its birth (simulate.ts). The frame writes the attributes of
 // every live particle into preallocated arrays (no allocation per particle or per frame), within the particle budget.
 import * as THREE from 'three';
-import { mmc, mmg } from './curves.ts';
+import { maxOf, mmc, mmg } from './curves.ts';
 import {
   births, prepareSystem, spawnTimes, startState, STEP, timingOf, type Births, type EmitterMesh, type Motion, type Sys,
   type Timing, type Vec3,
@@ -63,6 +63,22 @@ export class EffectDef {
       const mat = data.materials[s.render.mat];
       return s.render.mode !== 5 && s.render.visible && mat !== undefined && mat !== null;
     });
+  }
+
+  /** The latest any particle of any run can live (s): how far back the frame looks for its tails. */
+  get horizon(): number {
+    let h = 0;
+    for (const run of this.runs.values()) {
+      this.systems.forEach((sys, si) => {
+        const tm = run.timings[si] as Timing;
+        if (tm.playAt === null && !this.subOnly[si]) return;
+        const start = tm.playAt ?? run.length;
+        const life = maxOf(sys.lifetime) / sys.speed;
+        const emitted = tm.stopAt ?? (sys.loop ? start + Math.max(run.length, HOLD_HORIZON) : start + (maxOf(sys.delay) + sys.duration) / sys.speed);
+        h = Math.max(h, tm.hideAt ?? emitted + life);
+      });
+    }
+    return h;
   }
 
   run(name: string | undefined): Run {
@@ -343,6 +359,9 @@ const QUAD = new THREE.PlaneGeometry(1, 1);
 const ATTRS = ['iPos', 'iSize', 'iColor', 'iUv', 'iVel'] as const;
 /** Draw order of particles: over the table and its cards (queue 3000 and below), under splats, numbers and the hand. */
 const ORDER = 3_500_000;
+/** Effects drawn over the hand (3 600 000): a triple coming together on a hand card, the burst at the hero's gem. */
+const OVER_HAND: ReadonlySet<string> = new Set(['triple.merge', 'end.round.hero']);
+const ORDER_OVER_HAND = 3_650_000;
 
 export interface FrameStats {
   particles: number;
@@ -357,7 +376,9 @@ export interface FrameStats {
 export class ParticleWorld {
   readonly group = new THREE.Group();
   readonly stats: FrameStats = { particles: 0, instances: 0, batches: 0, dropped: 0, cpu: 0 };
-  private readonly batches = new Map<string, Batch>();
+  /** Batches by effect, one slot per system (looked up by object, not by a key built in the frame). */
+  private readonly byDef = new Map<EffectDef, (Batch | undefined)[]>();
+  private readonly batches: Batch[] = [];
   private readonly assets: FxAssets;
   private readonly s = sample();
   private readonly col = new Float32Array(4);
@@ -369,15 +390,17 @@ export class ParticleWorld {
     this.group.name = 'particles';
   }
 
-  private key(def: EffectDef, si: number): string {
-    return `${def.key}#${String(si)}`;
+  private slots(def: EffectDef): (Batch | undefined)[] {
+    let list = this.byDef.get(def);
+    if (!list) this.byDef.set(def, (list = []));
+    return list;
   }
 
   /** The batch of a system, made or grown to at least `capacity` rows. */
   batch(def: EffectDef, si: number, capacity: number): Batch | null {
     if (!def.drawn[si]) return null;
-    const key = this.key(def, si);
-    let b = this.batches.get(key);
+    const slots = this.slots(def);
+    let b = slots[si];
     if (b && b.capacity >= capacity) return b;
     if (!b) {
       const sys = def.data.systems[si];
@@ -396,12 +419,13 @@ export class ParticleWorld {
       const mesh = new THREE.Mesh(geo, material);
       mesh.frustumCulled = false;
       mesh.matrixAutoUpdate = false;
-      mesh.renderOrder = ORDER + r.order * 100 + si - r.fudge * 0.01;
-      mesh.name = key;
+      mesh.renderOrder = (OVER_HAND.has(def.key) ? ORDER_OVER_HAND : ORDER) + r.order * 100 + si - r.fudge * 0.01;
+      mesh.name = `${def.key}#${String(si)}`;
       mesh.visible = false;
       this.group.add(mesh);
       b = { mesh, tex, shape, geo, capacity: 0, n: 0, pos: new Float32Array(0), size: new Float32Array(0), color: new Float32Array(0), uv: new Float32Array(0), vel: new Float32Array(0) };
-      this.batches.set(key, b);
+      slots[si] = b;
+      this.batches.push(b);
     }
     this.grow(b, Math.max(64, capacity, b.capacity * 2));
     return b;
@@ -428,6 +452,14 @@ export class ParticleWorld {
     old?.dispose();
   }
 
+  /** The batches of an instance's systems, made or grown now (not in a frame). */
+  reserve(inst: EffectInstance): void {
+    for (let si = 0; si < inst.parts.length; si++) {
+      const p = inst.parts[si];
+      if (p) this.batch(inst.def, si, p.b.n);
+    }
+  }
+
   /** Every batch of the effects for the warm-up: made, shown with no rows, so their program links now. */
   warm(defs: Iterable<EffectDef>): void {
     for (const def of defs) def.systems.forEach((_, si) => { this.batch(def, si, 64); });
@@ -439,18 +471,18 @@ export class ParticleWorld {
    */
   frame(list: readonly Playing[], count: number, lod: boolean): void {
     // Rows each batch can need this frame: grown here only when a new largest set of effects plays together.
-    for (const b of this.batches.values()) b.n = 0;
+    for (const b of this.batches) b.n = 0;
     for (let li = 0; li < count; li++) {
       const { inst, t } = list[li] as Playing;
       if (t < 0 || t > inst.until) continue;
       for (let si = 0; si < inst.parts.length; si++) {
         const p = inst.parts[si];
         if (!p) continue;
-        const b = this.batches.get(this.key(inst.def, si)) ?? this.batch(inst.def, si, p.b.n);
+        const b = this.slots(inst.def)[si] ?? this.batch(inst.def, si, p.b.n);
         if (b) b.n += p.b.n;
       }
     }
-    for (const b of this.batches.values()) {
+    for (const b of this.batches) {
       if (b.n > b.capacity) this.grow(b, Math.max(b.n, b.capacity * 2));
       b.n = 0;
     }
@@ -472,7 +504,7 @@ export class ParticleWorld {
         const part = inst.parts[si];
         if (!part || !def.drawn[si] || (lean && def.lod[si])) continue;
         if (part.tm.hideAt !== null && t >= part.tm.hideAt) continue;
-        const b = this.batches.get(this.key(def, si));
+        const b = this.slots(def)[si];
         if (!b || (b.tex !== null && b.tex.version === 0)) continue;
         const sys = part.sys;
         const data = sys.data;
@@ -533,7 +565,7 @@ export class ParticleWorld {
         }
       }
     }
-    for (const b of this.batches.values()) {
+    for (const b of this.batches) {
       b.geo.instanceCount = b.n;
       b.mesh.visible = b.n > 0;
       if (b.n === 0) continue;
@@ -546,21 +578,22 @@ export class ParticleWorld {
     }
     this.stats.particles = total;
     this.stats.instances = active;
-    this.stats.batches = this.batches.size;
+    this.stats.batches = this.batches.length;
     this.stats.dropped = dropped;
   }
 
   /** Shows every batch (no rows) for a program compile, or hides them again. */
   showAll(on: boolean): void {
-    for (const b of this.batches.values()) b.mesh.visible = on;
+    for (const b of this.batches) b.mesh.visible = on;
   }
 
   dispose(): void {
-    for (const b of this.batches.values()) {
+    for (const b of this.batches) {
       b.geo.dispose();
       (b.mesh.material as THREE.Material).dispose();
     }
-    this.batches.clear();
+    this.batches.length = 0;
+    this.byDef.clear();
     this.group.clear();
   }
 }

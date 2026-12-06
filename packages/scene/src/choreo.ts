@@ -2,7 +2,7 @@ import type { BgChange, BgStep, StepKind } from '@hearthpulse/hpr';
 import { ease, type Ease } from './easing.ts';
 import { FRIENDLY_PLAY, HERO_HIT_LIFT, HERO_STOP, MINION_STOP, OPPOSING_HERO, type Vec3 } from './layout.ts';
 import { NUM_PROPS, STEP_PROPS, type GlobalProp, type NumProp, type Obj, type SceneState, type StepProp } from './model.ts';
-import { CLIENT, KIND_MS, PART, PAUSE, VIDEO } from './timings.ts';
+import { CLIENT, endRoundLead, KIND_MS, PART, PAUSE, VIDEO } from './timings.ts';
 
 // A step's animation is a set of tracks over the still scenes before and after it (design.md §П1, AC10, AC11):
 // every track names one field of one object, so the scene at any time is a pure function of the timeline and the
@@ -161,6 +161,8 @@ interface Times {
   shift: number;
   /** New objects without their own animation enter. */
   enter: number;
+  /** A combat end's wait for the stars before the hero rises. */
+  lead: number;
 }
 
 function center(o: Obj): Vec3 {
@@ -244,7 +246,7 @@ function popped(b: Builder): string[] {
 
 /** A lost divine shield stays whole after the hit, then breaks. */
 function shields(b: Builder, at: number): void {
-  for (const key of popped(b)) b.add(key, 'shield', at + VIDEO.shieldHold, VIDEO.shieldBreak, 1, 0, 'inQuad', 'shield');
+  for (const key of popped(b)) b.add(key, 'shield', at + VIDEO.shieldHold, VIDEO.shieldGone, 1, 0, 'inQuad', 'shield');
 }
 
 /**
@@ -567,10 +569,13 @@ function choreoCombat(b: Builder, step: BgStep, kind: StepKind, t: Times, heroHi
       // After the hero's own Attack step the hit has been shown: one hit, as in the game.
       if (amount > 0 && ours && theirs && !heroHitBefore) {
         const [hitter, hit] = won ? [ours.key, theirs.key] : [theirs.key, ours.key];
-        // The winner's stars fly to its hero first (K3b, fx lane): the hero rises after them.
+        // The winner's survivors' stars fly to its hero first (K3b, fx lane): the hero rises after them.
+        const side = won ? 'L' : 'O';
+        const lead = endRoundLead(Object.values(b.prev.objects).filter((o) => o.kind === 'minion' && o.side === side).length);
         const from = b.tracks.length;
-        const impact = attack(b, hitter, hit, true) + PART.endRoundLead;
-        for (let k = from; k < b.tracks.length; k++) (b.tracks[k] as Track).start += PART.endRoundLead;
+        const impact = attack(b, hitter, hit, true) + lead;
+        for (let k = from; k < b.tracks.length; k++) (b.tracks[k] as Track).start += lead;
+        t.lead = lead;
         splat(b, hit, impact + VIDEO.heroSplat, amount);
         t.impact = impact;
       } else {
@@ -587,13 +592,13 @@ function choreoCombat(b: Builder, step: BgStep, kind: StepKind, t: Times, heroHi
  * The step's own length: the hero's attack and a combat end right after it share `VIDEO.heroAfter`; the tie of
  * CombatEnd is shorter (design §П1).
  */
-function ownLength(step: BgStep, heroAttack: boolean, heroHitBefore: boolean): number {
+function ownLength(step: BgStep, heroAttack: boolean, heroHitBefore: boolean, lead: number): number {
   const { frame } = step;
   if (frame.kind === 'Attack' && heroAttack) return PART.heroImpact + PART.heroAttackAfter;
   if (frame.kind !== 'CombatEnd') return KIND_MS[frame.kind];
   const amount = frame.result === 'WIN' ? frame.dealt : frame.result === 'LOSS' ? frame.taken : 0;
   if (amount <= 0) return PART.tie;
-  return heroHitBefore ? PART.afterHeroAttack : KIND_MS.CombatEnd;
+  return heroHitBefore ? PART.afterHeroAttack : KIND_MS.CombatEnd + lead;
 }
 
 /** Steps of a combat after its start: they take over the splats and shields still running at the step before. */
@@ -674,7 +679,7 @@ export function choreograph(prev: SceneState, step: BgStep, next: SceneState, ct
       b.carried.add(tr);
     }
   }
-  const times: Times = { impact: null, shift: 0, enter: 0 };
+  const times: Times = { impact: null, shift: 0, enter: 0, lead: 0 };
   const heroHitBefore = kind === 'CombatEnd' && heroAttacked(ctx.before, prev);
   const actorKey = keyOf(step.frame.actor?.id);
   const heroAttack = kind === 'Attack' && actorKey !== null && b.start(actorKey)?.kind === 'hero';
@@ -683,7 +688,7 @@ export function choreograph(prev: SceneState, step: BgStep, next: SceneState, ct
   else choreoTavern(b, step, kind, times);
 
   // Damage numbers and popped shields from the impact (or the action's end).
-  const own = ownLength(step, heroAttack, heroHitBefore);
+  const own = ownLength(step, heroAttack, heroHitBefore, times.lead);
   // A new turn and the start of combat carry the clean-up of the step before (healed copies, the hero's damage
   // already shown at the combat's end): their numbers switch when the table changes, without splats or pulses.
   const quiet = kind === 'TurnStart' || kind === 'CombatStart';

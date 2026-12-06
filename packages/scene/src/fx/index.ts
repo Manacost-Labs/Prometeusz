@@ -42,13 +42,19 @@ export function particlesUrl(manifest: unknown, base: string): string | null {
  */
 export function neededEffects(replay: BgReplay): Set<string> {
   const want = new Set<string>();
-  for (const step of replay.steps) {
+  replay.steps.forEach((step, i) => {
     const f = step.frame;
+    // The attacker as it stood before the step (the lane's source) and after it: a buff or a venom used up in the
+    // step changes which effect plays (QA K3b Q1, review m8).
+    const before = f.actor ? replay.steps[i - 1]?.frame.cards.find((c) => c.id === f.actor?.id) : undefined;
     switch (f.kind) {
       case 'Attack':
-        if (f.actor) want.add(impactOf(f.actor.attack, f.actor.type === 'HERO')).add(f.actor.side === 'O' ? 'attack.opponent' : 'attack');
-        if (f.actor?.poisonous) want.add('poisonous');
-        else if (f.actor?.venomous) want.add('poison.bottle');
+        for (const a of [before, f.actor]) {
+          if (!a) continue;
+          want.add(impactOf(a.attack, a.type === 'HERO')).add(a.side === 'O' ? 'attack.opponent' : 'attack');
+          if (a.poisonous) want.add('poisonous');
+          else if (a.venomous) want.add('poison.bottle');
+        }
         break;
       case 'CombatEnd': {
         const amount = f.result === 'WIN' ? f.dealt : f.taken;
@@ -72,7 +78,7 @@ export function neededEffects(replay: BgReplay): Set<string> {
       if (c.golden && c.zone === 'HAND') want.add('triple.merge');
     }
     for (const ch of step.changes) if (ch.kind === 'die') want.add('death').add('deathrattle');
-  }
+  });
   return want;
 }
 
@@ -103,10 +109,13 @@ export class SceneFx {
   private readonly playing: Playing[] = [];
   private steps: FxSteps | null = null;
   private frameNo = 0;
+  /** How far back (ms) the frame looks for tails: the longest life of the loaded effects. */
+  private readonly carry: number;
 
   constructor(defs: ReadonlyMap<string, EffectDef>, assets: FxAssets) {
     this.defs = defs;
     this.world = new ParticleWorld(assets);
+    this.carry = Math.max(0, ...[...defs.values()].map((d) => d.horizon)) * 1000;
   }
 
   get group(): THREE.Group {
@@ -122,6 +131,7 @@ export class SceneFx {
         return step ? fxEvents(src.timeline(i), step, i) : [];
       },
       duration: (i) => src.duration(i),
+      board: (i) => src.timeline(i).next.board,
     };
   }
 
@@ -153,7 +163,7 @@ export class SceneFx {
     this.frameNo++;
     let n = 0;
     if (clock && this.steps) {
-      const m = playingAt(this.steps, clock.step, clock.t, clock.from, board, this.at);
+      const m = playingAt(this.steps, clock.step, clock.t, clock.from, board, this.at, this.carry);
       for (let i = 0; i < m; i++) {
         const a = this.at[i] as FxAt;
         const inst = this.instance(a.event);
@@ -169,7 +179,6 @@ export class SceneFx {
       }
     }
     this.world.frame(this.playing, n, lod);
-    if (clock) this.ahead(clock);
     if (this.instances.size > 64 && this.frameNo % 30 === 0) {
       for (const [ev, e] of this.instances) if (this.frameNo - e.used > KEEP_FRAMES) this.instances.delete(ev);
     }
@@ -177,17 +186,15 @@ export class SceneFx {
   }
 
   /**
-   * Builds one instance a frame of what plays next (the step's events still to start, then the next step's), so a
-   * frame that shows several new effects does not build them all.
+   * Outside the frames (the scene calls it when a step starts, in idle time): the events and instances of step `i` and
+   * the next one, so no frame builds them (review m5).
    */
-  private ahead(clock: FxClock): void {
+  prepare(i: number): void {
     if (!this.steps) return;
-    for (const i of [clock.step, clock.step + 1]) {
-      if (i >= this.steps.count) return;
-      for (const ev of this.steps.events(i)) {
-        if ((i === clock.step && ev.start <= clock.t) || this.instances.has(ev)) continue;
-        this.instance(ev);
-        return;
+    for (let k = i; k <= i + 1 && k < this.steps.count; k++) {
+      for (const ev of this.steps.events(k)) {
+        const e = this.instance(ev);
+        if (e) this.world.reserve(e);
       }
     }
   }
@@ -211,21 +218,21 @@ function geometryOf(m: PoolMesh, bytes: ArrayBuffer): { geo: THREE.BufferGeometr
   return { geo, emitter: emitterMesh(pos, nrm, idx) };
 }
 
+/** particles.json read (started with the kit, not after it: review m4); null for a pack without it. */
+export async function fetchParticles(url: string | null): Promise<ParticlesDoc | null> {
+  return url ? readParticles(await fetchJson<unknown>(url)) : null;
+}
+
 /**
- * Loads the effects `want` names: their meshes before the first step (an emitter's shape decides where particles are
- * born), their textures as they arrive. Null without a readable particles.json: the scene plays without particles.
+ * Loads the effects `want` names from the read document: their meshes before the first step (an emitter's shape
+ * decides where particles are born), their textures as they arrive. Null for a pack without particles.json.
  */
 export async function loadFx(
-  url: string | null, pools: FxPools | null, base: string, want: ReadonlySet<string>,
+  docLoad: Promise<ParticlesDoc | null>, pools: FxPools | null, base: string, want: ReadonlySet<string>,
   texture: (url: string, clamp: readonly [boolean, boolean]) => THREE.Texture,
 ): Promise<SceneFx | null> {
-  if (!url || !pools) return null;
-  let doc: ParticlesDoc;
-  try {
-    doc = readParticles(await fetchJson<unknown>(url));
-  } catch {
-    return null;
-  }
+  const doc = await docLoad;
+  if (!doc || !pools) return null;
   const keys = [...want].filter((k) => k in doc.effects);
   const meshIds = new Set<string>();
   for (const k of keys) {

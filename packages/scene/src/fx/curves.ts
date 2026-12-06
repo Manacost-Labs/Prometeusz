@@ -79,6 +79,23 @@ export function mmc(v: Curve | null, t: number, r: number): number {
   }
 }
 
+/** The largest value a MinMaxCurve can take. */
+export function maxOf(v: Curve | null): number {
+  if (!v) return 0;
+  const top = (k: Keys | null): number => {
+    if (!k) return 1;
+    let m = -Infinity;
+    for (let i = 1; i < k.length; i += 4) m = Math.max(m, k[i] as number);
+    return m;
+  };
+  switch (v.m) {
+    case 0: return v.s;
+    case 1: return v.s * top(v.c);
+    case 2: return v.s * Math.max(top(v.c), top(v.d));
+    default: return Math.max(v.s, v.n);
+  }
+}
+
 /** A curve is constant over the life of a particle (its value needs no time). */
 export function constant(v: Curve | null): boolean {
   return !v || v.m === 0 || v.m === 3;

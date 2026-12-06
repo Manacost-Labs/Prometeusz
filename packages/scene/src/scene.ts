@@ -20,7 +20,7 @@ import { CardTextures, FixedTextures, imageBitmapsWork, refusingBareArt, validCa
 import { SceneEvents, type SceneEvent } from './events.ts';
 import { fetchText, HEADERS_MS, STALL_MS } from './fetch.ts';
 import { PALETTE } from './palette.ts';
-import { fxEvents, loadFx, neededEffects, particlesUrl, type SceneFx } from './fx/index.ts';
+import { fetchParticles, fxEvents, loadFx, neededEffects, particlesUrl, type SceneFx } from './fx/index.ts';
 
 export interface PackRef { baseUrl: string; manifest: unknown }
 export interface SceneOptions {
@@ -58,6 +58,9 @@ export function fadeOf(playing: { tl: Timeline; t: number } | null): number {
   const turn = playing ? boardTurnAt(playing.tl) : null;
   return playing && turn !== null ? crossfadeAlpha(playing.t - turn) : 0;
 }
+
+/** How long past the kit the scene waits for the particles before its first step (AC8: on screen within 3 s). */
+export const FX_WAIT_MS = 1000;
 
 /** Steps whose card textures are asked for ahead of the one shown (AC14). */
 export const PRELOAD_STEPS = 3;
@@ -343,6 +346,9 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
 
   const loader = new THREE.TextureLoader();
   loader.setCrossOrigin('anonymous');
+  // The particles are optional: read beside the kit, waited for at most `FX_WAIT_MS` past it, a failure is an event.
+  const particles = fetchParticles(particlesUrl(o.pack.manifest, pack.base));
+  particles.catch(() => undefined);
   const [cards, kit, digits] = await Promise.all([
     resolveCards(o.cards, pack),
     deps.kit(pack.scene, pack.models, pack.base, neededTemplates(o.replay)),
@@ -394,8 +400,11 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
     fatal: (url) => { emit('pack-error', url); },
   });
   // The particle effects the replay can play (K3b): their meshes before the first step, their textures as they come.
-  const fxLoad = loadFx(particlesUrl(o.pack.manifest, pack.base), kit.section ?? null, pack.base, neededEffects(o.replay),
-    (url, clamp) => fixed.get(url, clamp, false)).catch(() => null);
+  const fxLoad = loadFx(particles, kit.section ?? null, pack.base, neededEffects(o.replay), (url, clamp) => fixed.get(url, clamp, false))
+    .catch((e: unknown) => {
+      emit('missing-art', `particles: ${e instanceof Error ? e.message : String(e)}`);
+      return null;
+    });
   const images = new Map<string, THREE.Texture | null>();
   const image = (key: string): THREE.Texture | null => {
     if (!images.has(key)) {
@@ -481,10 +490,35 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
     releaseAssets();
     view.dispose(false);
   };
-  upload = (t) => { view.renderer.initTexture(t); };
+  // Pictures go to the GPU one a frame, two in a frame with nothing to draw: three at once made a 70 ms frame at CPU
+  // x4 (QA K3b, step 374). A picture drawn before its turn is uploaded by that draw, as before.
+  const uploads: THREE.Texture[] = [];
+  upload = (t) => { uploads.push(t); };
+  const uploadSome = (n: number): void => {
+    for (let k = 0; k < n; k++) {
+      const t = uploads.shift();
+      if (!t) return;
+      view.renderer.initTexture(t);
+    }
+  };
+  const idle = (fn: () => void): void => {
+    const run = (): void => { if (!released) fn(); };
+    if (typeof requestIdleCallback === 'function') requestIdleCallback(run, { timeout: 250 });
+    else setTimeout(run, 0);
+  };
   let steps: StepScenes;
   try {
-    fx = await fxLoad;
+    let late: ReturnType<typeof setTimeout> | undefined;
+    fx = await Promise.race([fxLoad, new Promise<null>((r) => { late = setTimeout(() => { r(null); }, FX_WAIT_MS); })]);
+    clearTimeout(late);
+    if (!fx) {
+      // Too late for the first step: played without particles; what still arrives is freed.
+      void fxLoad.then((f) => {
+        if (!f) return;
+        f.dispose();
+        emit('missing-art', 'particles: not loaded in time');
+      });
+    }
     if (fx && view.add) {
       // Their batches are in the graph for the compile below: no program links while a step plays.
       view.add(fx.group);
@@ -536,9 +570,13 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
     // A step that just ended: its snapshot waits a frame for a step played right after it.
     if (playback.holdFrame()) return;
     // Under reduced motion idle effects stand still: draw only when something changed or marks still fade in.
-    if (!changed && playback.reducedMotion && (playback.marksAlpha(marksOn) >= 1 || !marksOn)) return;
+    if (!changed && playback.reducedMotion && (playback.marksAlpha(marksOn) >= 1 || !marksOn)) {
+      uploadSome(2);
+      return;
+    }
     playback.dirty = false;
     draw(now);
+    uploadSome(1);
   };
   raf = requestAnimationFrame(frame);
 
@@ -565,6 +603,8 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
     show(i, opts) {
       fxAt = null;
       const shown = playback.show(i, opts.animate, opts.speed);
+      const effects = fx;
+      if (opts.animate && effects) idle(() => { effects.prepare(Math.trunc(i)); });
       preload(Math.min(Math.max(Math.trunc(i), 0), steps.count - 1));
       return shown;
     },

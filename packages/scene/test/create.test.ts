@@ -189,6 +189,8 @@ describe('the frame loop of createScene (QA P4c risk 2: the held frame is wired)
 describe('a square picture from the CDN is bare art, not a card (QA P2c R2)', () => {
   it('through createSceneWith: missing-art for that card, the picture never goes to the GPU', async () => {
     const log = { disposed: [] as boolean[], uploads: 0 };
+    const frames: ((now: number) => void)[] = [];
+    vi.stubGlobal('requestAnimationFrame', (cb: (now: number) => void) => { frames.push(cb); return frames.length; });
     let ctx: ActorContext | null = null;
     const make = fakeView(log);
     const scene = await start({ kit, view: (c, x) => { ctx = x; return make(c, x); } }, 'load');
@@ -197,6 +199,8 @@ describe('a square picture from the CDN is bare art, not a card (QA P2c R2)', ()
     const cdn = [...images.byUrl.keys()].filter((u) => u.startsWith(CARD_IMAGE_BASE));
     expect(cdn.length).toBeGreaterThan(0);
     const url = cdn[0] as string;
+    // The frames take the pictures that came before.
+    for (let k = 0; k < 40; k++) frames.at(-1)?.(k * 16);
     const before = log.uploads;
     images.fire(url, 'load', { width: 360, height: 360 });
     await vi.advanceTimersByTimeAsync(0);
@@ -204,13 +208,17 @@ describe('a square picture from the CDN is bare art, not a card (QA P2c R2)', ()
     const id = url.slice(CARD_IMAGE_BASE.length).split('/')[0] as string;
     (ctx as ActorContext | null)?.render(id);
     await vi.advanceTimersByTimeAsync(0);
+    frames.at(-1)?.(500);
     expect(missing).toEqual([id]);
     expect(log.uploads).toBe(before);
     // A card picture (taller than wide) from the same CDN does go to the GPU.
     const other = cdn[1];
     if (other) {
       images.fire(other, 'load', { width: 404, height: 558 });
+      // Pictures go to the GPU one a frame (QA K3b): with the next frame.
       await vi.advanceTimersByTimeAsync(0);
+      expect(log.uploads).toBe(before);
+      frames.at(-1)?.(1000);
       expect(log.uploads).toBe(before + 1);
     }
     scene.dispose();

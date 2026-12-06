@@ -5,7 +5,7 @@ import { HERO_STOP, MINION_STOP, OPPOSING_HERO, project } from '../src/layout.ts
 import type { SceneState } from '../src/model.ts';
 import { StepScenes } from '../src/scene.ts';
 import { snapshot } from '../src/snapshot.ts';
-import { CLIENT, KIND_MS, PART, PAUSE, VIDEO } from '../src/timings.ts';
+import { CLIENT, endRoundLead, KIND_MS, PART, PAUSE, VIDEO } from '../src/timings.ts';
 import { fixtureReplay, games, synthetic } from './fixtures.ts';
 
 const KINDS: StepKind[] = [
@@ -196,7 +196,7 @@ describe('combat order of wave 1 (AC11)', () => {
     expect(rest.map((t) => t.key).sort()).toEqual(['c4', 'c7']);
     for (const t of rest) {
       expect(t.start + tl.duration - impact).toBe(VIDEO.shieldHold);
-      expect([t.from, t.to, t.dur]).toEqual([1, 0, VIDEO.shieldBreak]);
+      expect([t.from, t.to, t.dur]).toEqual([1, 0, VIDEO.shieldGone]);
     }
   });
 
@@ -269,15 +269,16 @@ describe('combat order of wave 1 (AC11)', () => {
 
   it('CombatEnd with dealt > 0: our hero hits theirs after the stars, the number shows dealt from the impact', () => {
     const { tl } = stepOf('CombatEnd');
-    expect(tl.impact).toBe(PART.endRoundLead + PART.heroImpact);
-    // The hero rises once the stars have burst at it and settled (video 878.5 -> 879.75).
-    expect(tl.impact).toBe(VIDEO.starsBurst + VIDEO.heroAfterStars);
-    expect(Math.min(...tl.tracks.filter((t) => t.key === 'c1').map((t) => t.start))).toBe(PART.endRoundLead);
+    const lead = endRoundLead(Object.values(tl.prev.objects).filter((o) => o.kind === 'minion' && o.side === 'L').length);
+    expect(lead).toBeGreaterThan(0);
+    // The hero hits as the last survivor's stars burst at its gem (QA K3b Q5).
+    expect(tl.impact).toBe(lead + PART.heroImpact);
+    expect(Math.min(...tl.tracks.filter((t) => t.key === 'c1').map((t) => t.start))).toBe(lead);
     const number = tl.tracks.find((t) => t.prop === 'splatValue' && t.to === 4);
     expect(number?.key).toBe('c6');
-    expect(number?.start).toBe(PART.endRoundLead + PART.heroImpact + VIDEO.heroSplat);
+    expect(number?.start).toBe(lead + PART.heroImpact + VIDEO.heroSplat);
+    expect(tl.duration).toBe(KIND_MS.CombatEnd + lead + PAUSE);
     expect(tl.tracks.some((t) => t.key === 'c1' && t.lane === 'lunge')).toBe(true);
-    expect(tl.duration).toBe(KIND_MS.CombatEnd + PAUSE);
   });
 });
 
@@ -329,13 +330,19 @@ describe('CombatEnd LOSS (QA Q8)', () => {
 
   it('the opponent hero hits ours and our hero shows taken from the impact', () => {
     const tl = steps.timeline(i);
-    expect(tl.impact).toBe(PART.endRoundLead + PART.heroImpact);
+    const lead = endRoundLead(1);
+    expect(tl.impact).toBe(lead + PART.heroImpact);
     const number = tl.tracks.find((t) => t.prop === 'splatValue' && t.to === 5);
     expect(number?.key).toBe('c1');
-    expect(number?.start).toBe(PART.endRoundLead + PART.heroImpact + VIDEO.heroSplat);
+    expect(number?.start).toBe(lead + PART.heroImpact + VIDEO.heroSplat);
     expect(tl.tracks.some((t) => t.key === 'c6' && t.lane === 'lunge')).toBe(true);
     expect(tl.tracks.some((t) => t.key === 'c1' && t.lane === 'lunge')).toBe(false);
-    expect(tl.duration).toBe(KIND_MS.CombatEnd + PAUSE);
+    expect(tl.duration).toBe(KIND_MS.CombatEnd + lead + PAUSE);
+  });
+
+  it('the stars take longer with more survivors: one stagger each', () => {
+    expect(endRoundLead(3) - endRoundLead(1)).toBe(2 * VIDEO.starsStagger);
+    expect(endRoundLead(0)).toBe(0);
   });
 });
 

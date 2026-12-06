@@ -5,10 +5,14 @@ import { colorOf, curveAt, curveOf, keysOf, mmc, mmg, num } from '../src/fx/curv
 import { emitterMesh, shapeSample, spawnTimes, prepareSystem, STEP } from '../src/fx/emit.ts';
 import { fxEvents, impactOf, neededEffects, playingAt, type FxAt, type FxEvent, type FxSteps } from '../src/fx/index.ts';
 import { readParticles, type CurveData, type EffectData, type MaterialData, type SystemData } from '../src/fx/types.ts';
-import { EffectDef, EffectInstance, LOD_INSTANCES, PARTICLE_BUDGET } from '../src/fx/world.ts';
+import { EffectDef, EffectInstance, LOD_INSTANCES, PARTICLE_BUDGET, ParticleWorld } from '../src/fx/world.ts';
+import { blendOf, mulOf } from '../src/fx/materials.ts';
+import { Playback } from '../src/playback.ts';
+import * as THREE from 'three';
+import type { BgStep } from '@hearthpulse/hpr';
 import { StepScenes } from '../src/scene.ts';
-import { CLIENT, VIDEO } from '../src/timings.ts';
-import { fixtureReplay, games } from './fixtures.ts';
+import { STARS_FSM, starsBurstAt, VIDEO } from '../src/timings.ts';
+import { fixtureReplay, games, synthetic } from './fixtures.ts';
 
 const C = (s: number, n = s, m = s === n ? 0 : 3): CurveData => ({ m, s, n });
 
@@ -260,7 +264,7 @@ describe('the end of an effect', () => {
 });
 
 describe('the lane fx of the steps (research-particles.md §4.1)', () => {
-  it('picks the impact by the damage dealt (layout.json m_ImpactDefHandles)', () => {
+  it('picks the impact by the attacker’s attack (layout.json m_ImpactDefHandles ranges)', () => {
     expect([0, 4, 5, 19, 20, 29, 30, 99].map((d) => impactOf(d, false))).toEqual(
       ['impact.small', 'impact.small', 'impact', 'impact', 'impact.large', 'impact.large', 'impact.mega', 'impact.mega']);
     expect([4, 5, 14, 15, 24, 25].map((d) => impactOf(d, true))).toEqual(
@@ -268,7 +272,7 @@ describe('the lane fx of the steps (research-particles.md §4.1)', () => {
   });
 
   for (const name of games) {
-    it(`${name}: impacts at the attack's impact on its defender, deaths as the portrait goes, shields as they break`, () => {
+    it(`${name}: impacts by the attacker's attack before the step on its defender, deaths as the portrait goes, shields as they break`, () => {
       const replay = fixtureReplay(name);
       const steps = new StepScenes(replay);
       let attacks = 0;
@@ -290,7 +294,9 @@ describe('the lane fx of the steps (research-particles.md §4.1)', () => {
             expect(events.find((e) => e.effect === 'death' && e.key === tr.key)?.start).toBe(tr.start - 500);
           }
           if (tr.lane === 'shield' && tr.prop === 'shield' && tl.impact !== null && f.kind !== 'CombatEnd') {
-            expect(events.find((e) => e.effect === 'divine.shield.pop' && e.key === tr.key)?.start).toBe(tl.impact + VIDEO.shieldHold - 600);
+            const pop = events.find((e) => e.effect === 'divine.shield.pop' && e.key === tr.key);
+            expect(pop?.start).toBe(tl.impact + VIDEO.shieldHold - 600);
+            expect(pop?.place.fit).toBe(0.73);
           }
         }
         for (const e of events) expect(Number.isInteger(e.seed) && e.seed >= 0).toBe(true);
@@ -317,7 +323,7 @@ describe('the lane fx of the steps (research-particles.md §4.1)', () => {
     }
   });
 
-  it('a summon lands its dust as the minion lands', () => {
+  it('a summon starts with its card and rides it, over the table it comes with', () => {
     const replay = fixtureReplay('battlegrounds-steps');
     const steps = new StepScenes(replay);
     let seen = 0;
@@ -326,7 +332,9 @@ describe('the lane fx of the steps (research-particles.md §4.1)', () => {
       for (const tr of tl.tracks) {
         if (tr.lane !== 'summon' || tr.prop !== 'alpha') continue;
         const e = fxEvents(tl, s, i).find((x) => x.key === tr.key && x.effect.startsWith('summon'));
-        expect(e?.start).toBe(tr.start + CLIENT.spawn - 983);
+        expect(e?.start).toBe(tr.start);
+        expect(e?.board).toBe(tl.next.board);
+        expect(e?.motion).toBeDefined();
         seen++;
       }
     });
@@ -339,28 +347,46 @@ describe('tails carried into the next steps, and none in a still step', () => {
     effect: 'x', key: 'k', start, seed: 1, place: { at: [0, 0, 0], yaw: 0, scale: 1 }, board,
   });
   const list: FxEvent[][] = [[ev(100)], [ev(50)], [ev(0, 'tavern')]];
-  const steps: FxSteps = { count: 3, events: (i) => list[i] ?? [], duration: () => 1000 };
+  const boards = ['combat', 'combat', 'tavern'] as const;
+  const steps: FxSteps = { count: 3, events: (i) => list[i] ?? [], duration: () => 1000, board: (i) => boards[i] ?? 'tavern' };
   const rows: FxAt[] = [];
+  const LIMIT = 6000;
 
   it('step S at t: its own events at t − start, the earlier steps’ at t + their durations − start', () => {
-    const n = playingAt(steps, 1, 200, 0, 'combat', rows);
+    const n = playingAt(steps, 1, 200, 0, 'combat', rows, LIMIT);
     expect(rows.slice(0, n).map((r) => [r.event.start, r.t])).toEqual([[50, 0.15], [100, 1.1]]);
   });
 
   it('only from the first step played right on: a step started from its snapshot carries nothing', () => {
-    const n = playingAt(steps, 1, 200, 1, 'combat', rows);
+    const n = playingAt(steps, 1, 200, 1, 'combat', rows, LIMIT);
     expect(rows.slice(0, n).map((r) => r.event.start)).toEqual([50]);
   });
 
   it('a carried effect ends when the table turns', () => {
-    const n = playingAt(steps, 2, 10, 0, 'tavern', rows);
+    const n = playingAt(steps, 2, 10, 0, 'tavern', rows, LIMIT);
     expect(rows.slice(0, n).map((r) => r.event.board)).toEqual(['tavern']);
   });
 
+  it('a tavern’s tails do not come back in the next tavern after a short combat (review m2)', () => {
+    const tav: FxEvent[][] = [[ev(0, 'tavern')], [ev(0)], [ev(0, 'tavern')]];
+    const b = ['tavern', 'combat', 'tavern'] as const;
+    const s3: FxSteps = { count: 3, events: (i) => tav[i] ?? [], duration: () => 300, board: (i) => b[i] ?? 'tavern' };
+    const n = playingAt(s3, 2, 10, 0, 'tavern', rows, LIMIT);
+    expect(n).toBe(1);
+    expect(rows[0]?.event).toBe(tav[2]?.[0]);
+  });
+
+  it('a warped effect’s clock: the stars’ hover cut short', () => {
+    const warped: FxEvent = { ...ev(0), warp: (t) => t * 2 };
+    const one: FxSteps = { count: 1, events: () => [warped], duration: () => 1000, board: () => 'combat' };
+    playingAt(one, 0, 300, 0, 'combat', rows, LIMIT);
+    expect(rows[0]?.t).toBeCloseTo(0.6, 12);
+  });
+
   it('rows are reused: no new row in the next frame', () => {
-    playingAt(steps, 1, 200, 0, 'combat', rows);
+    playingAt(steps, 1, 200, 0, 'combat', rows, LIMIT);
     const first = rows[0];
-    playingAt(steps, 1, 230, 0, 'combat', rows);
+    playingAt(steps, 1, 230, 0, 'combat', rows, LIMIT);
     expect(rows[0]).toBe(first);
   });
 });
@@ -395,13 +421,15 @@ const real = packParticles();
 
 describe.skipIf(real === null)('particles.json of the pack', () => {
   const doc = real ? readParticles(JSON.parse(readFileSync(real, 'utf8'))) : null;
-  it('every effect in every run has no particle left at its length', () => {
+  it('every effect in every run has no particle left at its length (held and game-stopped ones at their horizon)', () => {
     for (const [key, data] of Object.entries(doc?.effects ?? {})) {
       const def = new EffectDef(key, data, () => null);
+      const held = data.hold === true || data.systems.some((x) => 'stopOn' in x && x.stopOn);
       for (const run of def.runs.keys()) {
-        const inst = new EffectInstance(def, { run, seed: 11, place: { at: [0, 0, 0], yaw: 0, scale: 1 }, stopAt: data.runLength });
-        expect(inst.count(Math.max(inst.until, 0) + STEP), `${key} ${run}`).toBe(0);
-        if (!data.hold && data.length > 0) expect(inst.until, `${key} ${run}`).toBeLessThanOrEqual(Math.max(data.length, data.span) + 6.01);
+        const inst = new EffectInstance(def, { run, seed: 11, place: { at: [0, 0, 0], yaw: 0, scale: 1 } });
+        const end = held ? def.horizon : data.length;
+        expect(inst.count(end + STEP), `${key} ${run}`).toBe(0);
+        expect(inst.until, `${key} ${run}`).toBeLessThanOrEqual(def.horizon + 1e-9);
       }
     }
   });
@@ -415,5 +443,236 @@ describe.skipIf(real === null)('particles.json of the pack', () => {
       for (let t = 0; t <= 1.5; t += 1 / 60) picture(b, t);
       expect(picture(b, 1.5), key).toEqual(picture(a, 1.5));
     }
+  });
+});
+
+describe('the rules of the runtime (review K3b M1)', () => {
+  const place = { at: [0, 0, 0] as [number, number, number], yaw: 0, scale: 1 };
+  const make = (data: EffectData, o: Partial<{ run: string; seed: number; scale: number; fit: number }> = {}): EffectInstance =>
+    new EffectInstance(new EffectDef('t', data, () => null), {
+      run: o.run, seed: o.seed ?? 3, place: { ...place, scale: o.scale ?? 1, ...(o.fit === undefined ? {} : { fit: o.fit }) },
+    });
+
+  it('the simulation speed divides every lifetime and the start delay', () => {
+    const data = effect([system({ playAt: 0.25, main: { ...system().main, simSpeed: 1.5, delay: C(0.3) } })]);
+    const inst = make(data);
+    const p = inst.parts[0];
+    if (!p) throw new Error('no system');
+    expect(p.b.born[0]).toBeCloseTo(0.25 + 0.3 / 1.5, 12);
+    const last = Math.max(...Array.from(p.b.born, (b, i) => b + (p.b.life[i] as number) / 1.5));
+    expect(inst.until).toBeCloseTo(last, 12);
+    expect(inst.count(last - 1e-6) + inst.count(last + 1e-6)).toBeGreaterThan(0);
+  });
+
+  it('a variant plays its own timing; a system without its own pose there keeps the default one', () => {
+    const data: EffectData = {
+      ...effect([system(), system({ path: 'Root/Two', playAt: null, end: null })]),
+      variants: { v: { length: 2, systems: [{ playAt: null, end: null }, { playAt: 0.5, end: 2 }] } },
+    };
+    expect(make(data).parts.map((p) => p !== null)).toEqual([true, false]);
+    const v = make(data, { run: 'v' });
+    expect(v.parts.map((p) => p !== null)).toEqual([false, true]);
+    expect(v.parts[1]?.b.born[0]).toBe(0.5);
+    expect(v.parts[1]?.tm.xf).toBe(data.systems[1]?.xf);
+  });
+
+  it('a death sub-emitter is born where and when its parent dies', () => {
+    const data = effect([
+      system({ count: 4, main: { ...system().main, lifetime: C(0.5), gravity: C(0) }, subs: [{ sys: 1, type: 2, p: 1 }] }),
+      system({ path: 'Root/Dust', subOnly: true, playAt: null, count: 1, shape: { ...(system().shape as NonNullable<SystemData['shape']>), radius: 0 },
+        main: { ...system().main, speed: C(0), gravity: C(0), lifetime: C(1) } }),
+    ]);
+    const inst = make(data);
+    const child = inst.parts[1];
+    if (!child) throw new Error('no child');
+    expect(child.b.n).toBe(4);
+    for (let i = 0; i < 4; i++) {
+      expect(child.b.born[i]).toBeCloseTo(0.5, 3);
+      const parent = inst.particle(0, i, 0.5 - 1e-4);
+      expect(parent).not.toBeNull();
+      expect(child.b.p0[i * 3]).toBeCloseTo(parent?.x ?? NaN, 2);
+      expect(child.b.p0[i * 3 + 1]).toBeCloseTo(parent?.y ?? NaN, 2);
+    }
+  });
+
+  it('scaling local: the node’s own scale for speeds and forces alike, not the place (review m1)', () => {
+    const data = effect([system({ scaling: 1, force: { x: C(1), y: C(0), z: C(0), world: true }, main: { ...system().main, gravity: C(0) } })]);
+    const at = (d: EffectData, scale: number): number => make(d, { scale }).particle(0, 0, 0.4)?.x ?? NaN;
+    expect(at(data, 0.92)).toBe(at(data, 1));
+    const half: EffectData = { ...data, systems: [{ ...(data.systems[0] as SystemData), t: 1, xf: { p: [0, 0, 0], q: [0, 0, 0, 1], s: [1, 1, 1] } }],
+      transforms: [...data.transforms, { p: [0, 0, 0], q: [0, 0, 0, 1], s: [0.5, 0.5, 0.5] }] };
+    const full: EffectData = { ...half, transforms: [...data.transforms, { p: [0, 0, 0], q: [0, 0, 0, 1], s: [1, 1, 1] }] };
+    expect(at(half, 1)).toBeCloseTo(at(full, 1) / 2, 9);
+  });
+
+  it('`fit` draws the whole effect smaller about its root (the shield at 0.73)', () => {
+    const data = effect([system()]);
+    const a = make(data).particle(0, 0, 0.3), b = make(data, { fit: 0.73 }).particle(0, 0, 0.3);
+    expect(b?.x).toBeCloseTo((a?.x ?? NaN) * 0.73, 9);
+    expect(b?.y).toBeCloseTo((a?.y ?? NaN) * 0.73, 9);
+  });
+});
+
+describe('the frame: budget and LOD (review K3b M1)', () => {
+  const assets = { texture: () => null, geometry: () => null };
+  const rows = (world: ParticleWorld, name: string): number => {
+    let n = 0;
+    for (const m of world.group.children) {
+      if (m instanceof THREE.Mesh && m.name === name && m.geometry instanceof THREE.InstancedBufferGeometry) n += m.geometry.instanceCount;
+    }
+    return n;
+  };
+
+  it('at most 3000 particles; the rest is counted as left out', () => {
+    const def = new EffectDef('big', effect([system({ count: 400, main: { ...system().main, lifetime: C(5) } })]), () => null);
+    const list = Array.from({ length: 10 }, (_, k) => ({ inst: new EffectInstance(def, { seed: k + 1, place: { at: [0, 0, 0], yaw: 0, scale: 1 } }), t: 0.1 }));
+    const world = new ParticleWorld(assets);
+    world.frame(list, list.length, false);
+    expect(world.stats.particles).toBe(PARTICLE_BUDGET);
+    expect(world.stats.dropped).toBe(4000 - PARTICLE_BUDGET);
+  });
+
+  it('past 8 effects at x4 the impacts’ pebbles are left out, the rest drawn; not at x1', () => {
+    const def = new EffectDef('impact.test', effect([system({ path: 'R/FX_Debris1_new', count: 5 }), system({ path: 'R/FX_Flare1_new', count: 5 })]), () => null);
+    const list = Array.from({ length: 9 }, (_, k) => ({ inst: new EffectInstance(def, { seed: k + 1, place: { at: [0, 0, 0], yaw: 0, scale: 1 } }), t: 0.1 }));
+    const world = new ParticleWorld(assets);
+    world.frame(list, list.length, true);
+    expect(rows(world, 'impact.test#0')).toBe(0);
+    expect(rows(world, 'impact.test#1')).toBe(45);
+    world.frame(list, list.length, false);
+    expect(rows(world, 'impact.test#0')).toBe(45);
+    world.frame(list, 8, true);
+    expect(rows(world, 'impact.test#0')).toBe(40);
+  });
+});
+
+describe('blending of the client’s particle shaders (37.2)', () => {
+  const mat = (shader: string, src: string, dst: string, extra: Partial<MaterialData> = {}): MaterialData => ({ ...MATERIAL, shader, src, dst, ...extra });
+  it('by the blend factors and the shader’s rule', () => {
+    expect(blendOf(mat('Hero/Particle/Particle Additive', 'SrcAlpha', 'One')).rule).toBe(0);
+    expect(blendOf(mat('Hero/Particle/Particle Multiply', 'Zero', 'SrcColor')).rule).toBe(2);
+    expect(blendOf(mat('Custom/Card/SelfIlluminDiffuse', 'One', 'Zero'))).toMatchObject({ rule: 5, opaque: true });
+    expect(blendOf(mat('Legacy Shaders/Particles/Alpha Blended Premultiply', 'One', 'OneMinusSrcAlpha')).rule).toBe(6);
+    // ae366fa: the burst at the hero's gem, black squares without it.
+    expect(blendOf(mat('Hero/AddMultiply/AddMultiply', 'One', 'OneMinusSrcAlpha')).rule).toBe(7);
+  });
+
+  it('a legacy _TintColor of Particles_Transparent counts twice (the purchase’s coins, QA K3b Q4)', () => {
+    expect(mulOf(mat('Hero/Particle/Particles_Transparent', 'SrcAlpha', 'OneMinusSrcAlpha', { colorProp: '_TintColor', mulFrom: 'intensity', mul: 1 }))).toBe(2);
+    expect(mulOf(mat('Hero/Particle/Particle Additive', 'SrcAlpha', 'One', { colorProp: '_Color', mulFrom: 'none', mul: 1 }))).toBe(1);
+    expect(mulOf(mat('Hero/Additive/Additive', 'SrcAlpha', 'One', { colorProp: '_TintColor', mulFrom: 'tintColor', mul: 2 }))).toBe(2);
+  });
+});
+
+describe('the snapshot rule in the playback (fxClock, runFrom)', () => {
+  const replay = fixtureReplay('battlegrounds-steps');
+  const steps = new StepScenes(replay);
+  const i = replay.steps.findIndex((s) => s.frame.kind === 'Attack');
+
+  it('none in a still step; a step played on carries from the first step of its run, one started from a snapshot does not', () => {
+    let now = 0;
+    const p = new Playback(steps, false, () => now);
+    void p.show(i, false, 1);
+    expect(p.fxClock).toBeNull();
+    void p.show(i, true, 1);
+    p.tick((now += 10));
+    expect(p.fxClock).toMatchObject({ step: i, from: i });
+    p.tick((now += steps.duration(i)));
+    expect(p.fxClock).toBeNull();
+    void p.show(i + 1, true, 1);
+    p.tick((now += 10));
+    expect(p.fxClock).toMatchObject({ step: i + 1, from: i });
+    p.seek(i + 1, 100);
+    expect(p.fxClock).toBeNull();
+    void p.show(i + 2, true, 1);
+    p.tick((now += 10));
+    expect(p.fxClock?.from).toBe(i + 2);
+    p.setReducedMotion(true);
+    expect(p.fxClock).toBeNull();
+  });
+});
+
+describe('the lane: combat end, the second queue, what is loaded', () => {
+  it('the end of round: one effect per survivor of the winner, its tier the run, the hero hit at the last burst', () => {
+    let seen = 0;
+    for (const name of games) {
+      const replay = fixtureReplay(name);
+      const steps = new StepScenes(replay);
+      replay.steps.forEach((s, i) => {
+        const tl = steps.timeline(i);
+        if (s.frame.kind !== 'CombatEnd' || tl.impact === null) return;
+        const stars = fxEvents(tl, s, i).filter((e) => e.effect === 'end.round.hero');
+        const hitter = s.frame.result === 'WIN' ? 'L' : 'O';
+        const survivors = Object.values(tl.prev.objects).filter((o) => o.kind === 'minion' && o.side === hitter).sort((x, y) => x.x - y.x);
+        expect(stars.map((e) => e.key)).toEqual(survivors.map((o) => o.key));
+        stars.forEach((e, k) => {
+          const o = survivors[k];
+          expect(e.run ?? '1').toBe(hitter === 'O' ? 'opponent' : String(Math.min(Math.max(o?.tier ?? 1, 1), 7)));
+          expect(e.start).toBe(k * VIDEO.starsStagger);
+          expect(e.warp?.(STARS_FSM.leave / 1000 - 0.95)).toBeCloseTo(0.6 + 1.3 * ((STARS_FSM.leave / 1000 - 0.95 - 0.6) / 0.35), 9);
+        });
+        expect(tl.impact).toBe(starsBurstAt(survivors.length));
+        seen++;
+      });
+    }
+    expect(seen).toBeGreaterThan(0);
+  });
+
+  it('a survivor of tier 3 brings three stars (the run of its tier)', () => {
+    const replay = synthetic([
+      'E 1 L PLAY 0 TB_BaconShop_HERO_01 HERO HEALTH=30', 'T 1 10', 'F 1 20', 'E 6 O PLAY 0 BG20_HERO_102 HERO HEALTH=30',
+      'E 7 L PLAY 1 BG26_146 MINION ATK=3 HEALTH=3 TECH_LEVEL=3', 'f WIN 0 4', 'V 6 DAMAGE 4', 'X 7', 'X 6', 'T 2 60',
+    ]);
+    const steps = new StepScenes(replay);
+    const i = replay.steps.findIndex((st) => st.frame.kind === 'CombatEnd');
+    const stars = fxEvents(steps.timeline(i), replay.steps[i] as BgStep, i).filter((e) => e.effect === 'end.round.hero');
+    expect(stars.map((e) => [e.key, e.run])).toEqual([['c7', '3']]);
+  });
+
+  it('a knocked-out hero cracks only when the damage reaches its health and armor', () => {
+    const fight = (taken: number): FxEvent[] => {
+      const replay = synthetic([
+        'E 1 L PLAY 0 TB_BaconShop_HERO_01 HERO HEALTH=30 DAMAGE=25', 'T 1 10', 'F 1 20',
+        'E 6 O PLAY 0 BG20_HERO_102 HERO HEALTH=30', 'E 7 O PLAY 1 BG26_146 MINION ATK=3 HEALTH=3 TECH_LEVEL=1',
+        `f LOSS ${String(taken)} 0`, `V 1 DAMAGE ${String(25 + taken)}`, 'X 7', 'X 6', 'T 2 60',
+      ]);
+      const steps = new StepScenes(replay);
+      const i = replay.steps.findIndex((st) => st.frame.kind === 'CombatEnd');
+      return [...fxEvents(steps.timeline(i), replay.steps[i] as BgStep, i)];
+    };
+    expect(fight(5).some((e) => e.effect === 'hero.death')).toBe(true);
+    expect(fight(4).some((e) => e.effect === 'hero.death')).toBe(false);
+  });
+
+  it('the second queue: coins of a purchase, a sale, a trigger, offers landing over the tavern', () => {
+    const seen = new Set<string>();
+    for (const name of games) {
+      const replay = fixtureReplay(name);
+      const steps = new StepScenes(replay);
+      replay.steps.forEach((s, i) => {
+        const tl = steps.timeline(i);
+        const events = fxEvents(tl, s, i);
+        const has = (effect: string): boolean => events.some((e) => e.effect === effect);
+        const k = s.frame.kind;
+        if (k === 'Buy') { expect(has('coins.buy'), `${name} ${String(i)}`).toBe(true); seen.add(k); }
+        if (k === 'Sell' && s.frame.actor) { expect(has('sell')).toBe(true); seen.add(k); }
+        if (k === 'Trigger' && s.frame.actor) { expect(has('trigger')).toBe(true); seen.add(k); }
+        for (const e of events) if (e.effect === 'summon.opponent' && k === 'TurnStart') { expect(e.board).toBe('tavern'); seen.add('offers'); }
+        for (const e of events) if (e.effect === 'buff') expect(e.stopAt).toBe(1.2);
+      });
+    }
+    expect([...seen].sort()).toEqual(['Buy', 'Sell', 'Trigger', 'offers']);
+  });
+
+  it('a venom used up in the attack still loads its bottle (QA K3b Q1)', () => {
+    const replay = synthetic([
+      'E 1 L PLAY 0 TB_BaconShop_HERO_01 HERO HEALTH=30', 'T 1 10', 'F 1 20', 'E 2 O PLAY 0 BG20_HERO_102 HERO HEALTH=30',
+      'E 4 O PLAY 1 BG26_146 MINION ATK=4 HEALTH=3 TECH_LEVEL=1 VENOMOUS=1', 'E 7 L PLAY 1 BGS_061 MINION ATK=2 HEALTH=5 TECH_LEVEL=1',
+      'M ATTACK 4 7', 'V 4 VENOMOUS 0', 'V 4 ATK 5', 'V 7 DAMAGE 4',
+    ]);
+    const need = neededEffects(replay);
+    expect(need.has('poison.bottle')).toBe(true);
+    expect(need.has('impact.small')).toBe(true);
+    expect(need.has('impact')).toBe(true);
   });
 });

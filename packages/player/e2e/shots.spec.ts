@@ -761,6 +761,8 @@ test('AC9: the real scene at the moments of design.md §П1, no console errors',
   await moment('combat-start.png', find('CombatStart'), 455);
   await moment('attack-mid.png', find('Attack', f => f.cards.some(c => c.dying) || f.target !== undefined), 400);
   await moment('deaths-mid.png', find('Deaths'), 300);
-  await moment('combat-end.png', find('CombatEnd', f => f.result !== 'TIE'), 500);
+  // The hero rises once the survivors' stars have burst at its gem (scene `endRoundLead`: 1180 ms and 65 more per
+  // survivor past the first): at 2 s it has hit, its splat on the other hero (review K3b m3).
+  await moment('combat-end.png', find('CombatEnd', f => f.result !== 'TIE'), 2000);
   expect(consoleErrors).toEqual([]);
 });

@@ -195,8 +195,8 @@ const v3 = new Float64Array(3);
 
 /**
  * A point of the emitter shape for particle `idx` into `pos` and its direction into `dir` (the shape's own space,
- * unscaled). Volumes take radius x thickness linearly (Unity's sampling: denser at the centre, which the shield's ring
- * in the recording shows).
+ * unscaled). A sphere's volume takes its radius linearly (denser at the centre): a fit to the shield's ring in the
+ * recording, not known of Unity; the other shapes are uniform over their area or volume, as R5's prototype.
  */
 export function shapeSample(shape: Shape, seed: number, si: number, idx: number, pos: Float64Array, dir: Float64Array): void {
   const sh = shape.data;
@@ -212,7 +212,7 @@ export function shapeSample(shape: Shape, seed: number, si: number, idx: number,
       break;
     }
     case 4: case 7: case 8: case 9: {
-      const phi = r1 * arc, f = sh.type === 7 || sh.type === 9 ? 1 : 1 - th * r2;
+      const phi = r1 * arc, f = sh.type === 7 || sh.type === 9 || th <= 0 ? 1 : Math.sqrt(1 - th + th * r2);
       const rx = Math.cos(phi), ry = Math.sin(phi);
       x = rx * R * f; y = ry * R * f;
       const ang = (sh.angle * Math.PI / 180) * f;
@@ -221,7 +221,7 @@ export function shapeSample(shape: Shape, seed: number, si: number, idx: number,
       break;
     }
     case 10: case 11: {
-      const phi = r1 * arc, f = sh.type === 11 ? 1 : 1 - th * r2;
+      const phi = r1 * arc, f = sh.type === 11 ? 1 : 1 - th + th * Math.sqrt(r2);
       dx = Math.cos(phi); dy = Math.sin(phi); dz = 0;
       x = dx * R * f; y = dy * R * f;
       break;
@@ -230,7 +230,7 @@ export function shapeSample(shape: Shape, seed: number, si: number, idx: number,
       x = (2 * r1 - 1) * R; dx = 0; dy = 1; dz = 0;
       break;
     case 17: {
-      const phi = r1 * arc, a2 = r2 * 2 * Math.PI, rr = sh.donut * (1 - th * r3);
+      const phi = r1 * arc, a2 = r2 * 2 * Math.PI, rr = sh.donut * Math.sqrt(r3);
       const cx = Math.cos(phi) * R, cy = Math.sin(phi) * R;
       x = cx + Math.cos(phi) * Math.cos(a2) * rr; y = cy + Math.sin(phi) * Math.cos(a2) * rr; z = Math.sin(a2) * rr;
       const l = Math.hypot(x - cx, y - cy, z) || 1;
@@ -359,18 +359,20 @@ export function spawnTimes(sys: Sys, seed: number, until: number, motionAt?: (ta
   return out;
 }
 
+/**
+ * The scale of a system's particles (size, speeds, forces, limits, all alike): the node's lossy scale under the
+ * place for hierarchy, its own scale for local, none for shape.
+ */
+export function kinOf(sys: Sys, xf: Pose, place: number): number {
+  return sys.scaling === 0 ? (xf.s[0] ?? 1) * place : sys.scaling === 1 ? sys.own : 1;
+}
+
 /** The scale of the effect's place a system takes for its shape and for its particles (size, speed). */
 export function scales(sys: Sys, xf: Pose, place: number): { shape: Vec3; kin: number } {
   const s0 = xf.s[0] ?? 1, s1 = xf.s[1] ?? 1, s2 = xf.s[2] ?? 1;
-  switch (sys.scaling) {
-    case 0:
-      return { shape: [s0 * place, s1 * place, s2 * place], kin: s0 * place };
-    case 1:
-      // Local: the node's own scale only, none of its parents' or the place's.
-      return { shape: [sys.own, sys.own, sys.own], kin: sys.own };
-    default:
-      return { shape: [s0 * place, s1 * place, s2 * place], kin: 1 };
-  }
+  const kin = kinOf(sys, xf, place);
+  // Local: the node's own scale only, none of its parents' or the place's.
+  return sys.scaling === 1 ? { shape: [kin, kin, kin], kin } : { shape: [s0 * place, s1 * place, s2 * place], kin };
 }
 
 /** Start values of particles, one row per particle (structure of arrays). */
@@ -442,5 +444,5 @@ export function startState(
   if (sys.color) mmg(sys.color, tNorm, rnd(seed, si, idx, 10), b.col, i * 4);
   else b.col.fill(1, i * 4, i * 4 + 4);
   b.r[i] = rnd(seed, si, idx, 20);
-  b.grav[i] = mmc(sys.gravity, tNorm, rnd(seed, si, idx, 21)) * (sys.scaling === 2 ? 1 : kin);
+  b.grav[i] = mmc(sys.gravity, tNorm, rnd(seed, si, idx, 21)) * kin;
 }

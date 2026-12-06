@@ -67,8 +67,6 @@ export const VIDEO = {
   splatFade: 90,
   /** A divine shield that took the hit stays whole 1.13 s (881 -> 948)... */
   shieldHold: 1130,
-  /** ...then breaks within 0.15 s (949 -> 958). */
-  shieldBreak: 150,
   /** From the impact until the dying minion vanishes: 1.067 / 1.05 s (881 -> 945, 1061 -> 1124). */
   impactToDeath: 1050,
   /** The dying minion's portrait is gone within one frame (1123 -> 1124); no darkening. */
@@ -97,18 +95,36 @@ export const VIDEO = {
   heroRise: 67,
   /** ...and is thrown 9 frames after it began (1145; the impact in 1153, 0.28 s). */
   heroThrow: 150,
+  /** ...and then breaks in the frame the broken ring of particles shows (15.817 -> 15.833; QA K3b Q3). */
+  shieldGone: 17,
   /**
-   * A combat end with damage (`Bacon_EndRound_BuffHeroAttack_Impact_Variable`, 878.1-879.75): the stars are 1.1 s in
-   * when it begins, fly to the hero at their 2.0 s and burst at 2.4 s (878.5); the hero hits 1.25 s later (879.75).
+   * The end of a won round (`Bacon_EndRound_BuffHeroAttack_Impact_Variable`, one per survivor of the winner, as many
+   * stars as its tier): the survivors' stars come one after another (876.27-876.53: 65 ms)...
    */
-  starsAt: -1100,
-  starsBurst: 1300,
-  heroAfterStars: 1250,
+  starsStagger: 65,
+  /** ...hover over them 0.35 s once grown (combat 1: 18.58 -> 18.93), the clip's 0.6 s to grow them... */
+  starsHover: 350,
+  starsGrown: 600,
 } as const;
 
 const HERO_IMPACT = VIDEO.heroThrow + CLIENT.moveToTarget;
-/** A combat end with damage: the hero rises once the stars have burst at it and the burst has settled. */
-const END_ROUND_LEAD = VIDEO.starsBurst + VIDEO.heroAfterStars - HERO_IMPACT;
+
+/** The FSM of the stars: they leave for the hero at 1.9-2.14 s and burst there at 2.4 s (`end.round.hero`). */
+export const STARS_FSM = { leave: 1900, burst: 2400 } as const;
+
+/**
+ * When the stars of `survivors` effects (in order) burst at the hero (ms into the combat end): the last survivor's
+ * starts `starsStagger` later each, its hover is cut to `starsHover` (the effect's clock skips the rest). The hero
+ * hits right as the last one bursts (coordinator, QA K3b Q5).
+ */
+export function starsBurstAt(survivors: number): number {
+  return Math.max(0, survivors - 1) * VIDEO.starsStagger + VIDEO.starsGrown + VIDEO.starsHover + (STARS_FSM.burst - STARS_FSM.leave);
+}
+
+/** How long the combat end waits before the hero rises: its impact lands with the last burst; no survivors, no wait. */
+export function endRoundLead(survivors: number): number {
+  return survivors > 0 ? Math.max(0, starsBurstAt(survivors) - HERO_IMPACT) : 0;
+}
 /** A minion's impact into its step: the birth state, then the throw (video 0.650 / 0.667 s). */
 const ATTACK_IMPACT = CLIENT.attackBirth + CLIENT.moveToTarget;
 /**
@@ -141,7 +157,7 @@ export const KIND_MS: Readonly<Record<StepKind, number>> = {
   // vanish within a frame, then the neighbours close up.
   Deaths: VIDEO.impactToDeath - (CLIENT.impactHit + PAUSE) + VIDEO.vanish + 250,
   // The hero's hit (impact at 270), then the table stays until the turn to the tavern.
-  CombatEnd: END_ROUND_LEAD + HERO_IMPACT + VIDEO.heroAfter - PAUSE,
+  CombatEnd: HERO_IMPACT + VIDEO.heroAfter - PAUSE,
   End: 1000,
 };
 
@@ -163,8 +179,6 @@ export const PART = {
   pulse: 300,
   flash: 300,
   heroImpact: HERO_IMPACT,
-  /** The combat end's hero rises after the winner's stars (`VIDEO.starsAt`), its impact this much later. */
-  endRoundLead: END_ROUND_LEAD,
   /** An Attack step of a hero: after its impact, until the combat end takes over. */
   heroAttackAfter: VIDEO.heroAfter - PAUSE - AFTER_HERO_ATTACK - PAUSE,
   /** A combat end right after the hero's own Attack step: no second hit. */

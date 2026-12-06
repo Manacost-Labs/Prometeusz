@@ -6,9 +6,9 @@
 // reduced motion) has no particles: the end of a step stays its snapshot.
 import type { BgStep } from '@hearthpulse/hpr';
 import { boardTurnAt, sceneAt, type Timeline } from '../choreo.ts';
-import { FRIENDLY_PLAY, OPPOSING_PLAY } from '../layout.ts';
+import { OPPOSING_PLAY } from '../layout.ts';
 import type { Obj, SceneState } from '../model.ts';
-import { CLIENT, KIND_MS, PART, VIDEO } from '../timings.ts';
+import { CLIENT, KIND_MS, PART, STARS_FSM, VIDEO } from '../timings.ts';
 import { hashOf, STEP, type Motion, type Vec3 } from './emit.ts';
 import type { MotionOf, Place } from './world.ts';
 
@@ -29,6 +29,8 @@ export interface FxEvent {
   readonly stopAt?: number;
   /** A system's emitter path: the attacker it rides on, a star flying to the hero. */
   readonly motion?: MotionOf;
+  /** The effect's clock from the time since its start (s): the stars' hover cut short. */
+  readonly warp?: (t: number) => number;
 }
 
 /** Impact prefabs by the damage dealt (layout.json `m_ImpactDefHandles`, 37.2): a minion's attack and a hero's. */
@@ -41,11 +43,6 @@ export function impactOf(damage: number, hero: boolean): string {
   return (table[table.length - 1] as readonly [number, string])[1];
 }
 
-/**
- * Where the effects of `Card_Play_Ally_SummonIn` land: its dust and land motes start at 0.983 s (FSM `BIRTH`), the
- * minion lands `CLIENT.spawn` after its summon starts; the effect starts that much earlier.
- */
-const SUMMON_LAND = 983;
 /** `Card_Play_Ally_Death`: the debris fly 0.5 s after `Birth` (its FSM), when the portrait is gone (video 15.78 s). */
 const DEATH_DEBRIS = 500;
 /** `Card_Play_Ally_DeathRattle_Death`: the spell 0.58 s after the impact, the minion gone 1.05 s after it (R5). */
@@ -114,6 +111,14 @@ function starMotion(hero: Vec3): MotionOf {
       return true;
     };
   };
+}
+
+/** The stars' clock: they grow as the clip does, then their FSM's hover until 1.9 s passes in `VIDEO.starsHover`. */
+function hoverCut(t: number): number {
+  const grown = VIDEO.starsGrown / 1000, hover = VIDEO.starsHover / 1000, leave = STARS_FSM.leave / 1000;
+  if (t < grown) return t;
+  if (t < grown + hover) return grown + ((t - grown) * (leave - grown)) / hover;
+  return t + leave - grown - hover;
 }
 
 const memo = new WeakMap<Timeline, readonly FxEvent[]>();
@@ -186,7 +191,7 @@ function build(tl: Timeline, step: BgStep, index: number): FxEvent[] {
   const kind = step.frame.kind;
   const turn = boardTurnAt(tl);
   const sampler = new Sampler(tl);
-  const add = (effect: string, key: string, start: number, place: Place, extra: Partial<Pick<FxEvent, 'run' | 'stopAt' | 'motion'>> = {}): void => {
+  const add = (effect: string, key: string, start: number, place: Place, extra: Partial<Pick<FxEvent, 'run' | 'stopAt' | 'motion' | 'warp'>> = {}): void => {
     const board = turn !== null && start >= turn ? next.board : prev.board;
     out.push({ effect, key, start, seed: hashOf(index, key, effect, Math.round(start)), place, board, ...extra });
   };
@@ -244,14 +249,17 @@ function build(tl: Timeline, step: BgStep, index: number): FxEvent[] {
     const o = next.objects[tr.key];
     if (!o) continue;
     const effect = o.golden ? 'summon.premium' : o.side === 'O' || o.side === 'B' ? 'summon.opponent' : 'summon';
-    add(effect, tr.key, tr.start + CLIENT.spawn - SUMMON_LAND, placeOf(o));
+    // From the card's appearance, riding it down (its motes are never before the card; QA K3b Q8), so after a turn of
+    // the table too: an offer of a new turn plays over the tavern (review M2).
+    const path = pathOf(tl, tr.key, tr.start);
+    add(effect, tr.key, tr.start, placeOf(sampler.at(tr.key, tr.start) ?? o), { motion: () => path });
     if (rebornFrom.has(`${o.side ?? ''}|${o.cardId}`)) add('reborn', tr.key, tr.start, placeOf(o));
   }
   // A minion played from the hand lands on the table.
   if (kind === 'Play' && actor) {
     const z = next.objects[actor];
     const a = prev.objects[actor];
-    if (z?.kind === 'minion' && (!a || a.kind === 'hand')) add(z.golden ? 'summon.premium' : 'summon', actor, KIND_MS.Play - SUMMON_LAND, placeOf(z));
+    if (z?.kind === 'minion' && (!a || a.kind === 'hand')) add(z.golden ? 'summon.premium' : 'summon', actor, PART.playFlight, placeOf(z));
   }
   // Bob hands out a row: each offer lands in its slot.
   if (kind === 'Refresh' || kind === 'TurnStart') {
@@ -259,7 +267,8 @@ function build(tl: Timeline, step: BgStep, index: number): FxEvent[] {
       if (tr.lane !== 'main' || tr.prop !== 'alpha' || tr.to !== 1 || tr.key in prev.objects) continue;
       const o = next.objects[tr.key];
       if (o?.side !== 'B' || o.kind !== 'minion') continue;
-      add('summon.opponent', tr.key, tr.start + VIDEO.rowIn - SUMMON_LAND, placeOf(o));
+      const path = pathOf(tl, tr.key, tr.start);
+      add('summon.opponent', tr.key, tr.start, placeOf(sampler.at(tr.key, tr.start) ?? o), { motion: () => path });
     }
   }
 
@@ -314,12 +323,15 @@ function build(tl: Timeline, step: BgStep, index: number): FxEvent[] {
     if (ours && theirs && amount > 0) {
       const [hitter, hit] = won ? [ours, theirs] : [theirs, ours];
       add(impactOf(amount, true), hit.key, impact, placeOf(hit, facing(hit, hitter)));
-      // The winner's stars, one per tavern tier of ours (the opponent's run has one), from over its row to its hero.
-      const row = won ? FRIENDLY_PLAY.center : OPPOSING_PLAY.center;
-      const run = won ? String(Math.min(Math.max(step.frame.tier, 1), 7)) : 'opponent';
-      const hero: Vec3 = [hitter.x + HERO_GEM[0] - row[0], hitter.y + HERO_GEM[1] - row[1], hitter.z + HERO_GEM[2] - row[2]];
-      add('end.round.hero', hitter.key, VIDEO.starsAt, { at: [row[0], row[1], row[2]], yaw: 0, scale: 1 },
-        { ...(run === '1' ? {} : { run }), motion: starMotion(hero) });
+      // On each survivor of the winner its stars, as many as its tier (the opponent's run has one), one survivor after
+      // another; they fly to the winner's attack gem and the hero hits as the last bursts (choreo `endRoundLead`).
+      const survivors = Object.values(prev.objects).filter((o) => o.kind === 'minion' && o.side === hitter.side).sort((x, y) => x.x - y.x);
+      survivors.forEach((m, k) => {
+        const run = hitter.side === 'O' ? 'opponent' : String(Math.min(Math.max(m.tier, 1), 7));
+        const hero: Vec3 = [hitter.x + HERO_GEM[0] - m.x, hitter.y + HERO_GEM[1] - m.y, hitter.z + HERO_GEM[2] - m.z];
+        add('end.round.hero', m.key, k * VIDEO.starsStagger, { at: [m.x, m.y, m.z], yaw: 0, scale: 1 },
+          { ...(run === '1' ? {} : { run }), motion: starMotion(hero), warp: hoverCut });
+      });
       if (hit.health + hit.armor <= amount) add('hero.death', hit.key, impact + HERO_CRACKS, placeOf(hit));
     }
   }
@@ -337,26 +349,32 @@ export interface FxSteps {
   readonly count: number;
   events(i: number): readonly FxEvent[];
   duration(i: number): number;
+  /** The board the step ends on. */
+  board(i: number): SceneState['board'];
 }
-
-/** A carried effect is followed back at most this far (ms x1): every effect of the pack is over by then. */
-export const CARRY_LIMIT = 6000;
 
 /**
  * The effects of step `step` at `t` ms (x1) into it, steps `from`..`step` having played right on one after another:
  * its own events and what is left of the earlier ones, over the board `board` only. Written into the first rows of
  * `out` (made once, then reused); returns how many.
  */
-export function playingAt(steps: FxSteps, step: number, t: number, from: number, board: SceneState['board'], out: FxAt[]): number {
+export function playingAt(
+  steps: FxSteps, step: number, t: number, from: number, board: SceneState['board'], out: FxAt[], limit: number,
+): number {
   let n = 0;
   let offset = t;
   for (let i = step; i >= Math.max(from, 0); i--) {
-    if (i < step) offset += steps.duration(i);
-    if (offset > CARRY_LIMIT + steps.duration(i)) break;
+    if (i < step) {
+      // A tail never crosses a turn of the table: what the last tavern left does not show in the next one.
+      if (steps.board(i) !== board) break;
+      offset += steps.duration(i);
+    }
+    if (offset > limit + steps.duration(i)) break;
     for (const event of steps.events(i)) {
       if (event.board !== board) continue;
-      const te = (offset - event.start) / 1000;
-      if (te < 0) continue;
+      const since = (offset - event.start) / 1000;
+      if (since < 0) continue;
+      const te = event.warp ? event.warp(since) : since;
       const row = out[n];
       if (row) {
         row.event = event;

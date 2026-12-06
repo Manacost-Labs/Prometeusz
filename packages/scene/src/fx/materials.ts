@@ -125,6 +125,16 @@ export function blendOf(mat: MaterialData | null): { src: THREE.BlendingSrcFacto
   return { src: f(src, THREE.SrcAlphaFactor), dst: f(dst, THREE.OneMinusSrcAlphaFactor) as THREE.BlendingDstFactor, rule, opaque: false };
 }
 
+/**
+ * The colour multiplier: the material's `mul`, and x2 more for the legacy `_TintColor` of `Particles_Transparent`
+ * (its `_Intensity` is `mul`): at x1 the purchase's coins were dark half-transparent discs (QA K3b Q4, video 35.05).
+ */
+export function mulOf(mat: MaterialData | null): number {
+  const m = num(mat?.mul, 1);
+  const base = Number.isFinite(m) ? m : 1;
+  return mat?.colorProp === '_TintColor' && mat.mulFrom === 'intensity' ? base * 2 : base;
+}
+
 export interface ParticleLook {
   mode: number;
   align: number;
@@ -143,7 +153,7 @@ export function particleMaterial(mat: MaterialData | null, tex: THREE.Texture | 
       uTex: { value: tex },
       uHasTex: { value: tex ? 1 : 0 },
       uTint: { value: new THREE.Vector4(num(tint[0], 1), num(tint[1], 1), num(tint[2], 1), num(tint[3], 1)) },
-      uMul: { value: Number.isFinite(num(mat?.mul, 1)) ? num(mat?.mul, 1) : 1 },
+      uMul: { value: mulOf(mat) },
       uVC: { value: mat?.vertexColor === false ? 0 : 1 },
       uLight: { value: lightOf(mat?.shader ?? '') },
       uBlend: { value: b.rule },

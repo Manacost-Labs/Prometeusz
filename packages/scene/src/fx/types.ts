@@ -243,6 +243,8 @@ export interface MaterialData {
   readonly colorProp?: string;
   readonly tint: readonly FileNum[];
   readonly mul: FileNum;
+  /** Where `mul` comes from: `intensity`, `tintColor` or `none`. */
+  readonly mulFrom?: string;
   readonly tex: string | null;
   readonly texST: readonly number[];
   readonly src: string | null;

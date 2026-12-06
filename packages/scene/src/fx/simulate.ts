@@ -3,7 +3,7 @@
 // state at an age is cached per particle: playing forward continues it, a jump back restarts it from the birth, so the
 // state at a time does not depend on how the clock got there.
 import { mmc } from './curves.ts';
-import { GRAVITY, qrot, rnd, STEP, type Births, type Quat, type Sys, type Timing } from './emit.ts';
+import { GRAVITY, kinOf, qrot, rnd, STEP, type Births, type Quat, type Sys, type Timing } from './emit.ts';
 
 /**
  * Integration cache, one row per particle: steps done, then x y z vx vy vz rot life (life shrinks on collisions) and
@@ -87,7 +87,7 @@ export function advance(sys: Sys, tm: Timing, b: Births, c: Cache, i: number, ag
   const { force: frc, vol, limit: lim, rotol, collision: col, noise, rotBySpeed: rbs } = sys;
   const damp = lim ? 1 - Math.pow(1 - Math.min(1, Math.max(0, lim.dampen)), STEP * 30) : 0;
   const rdir = b.rdir[i] as number;
-  const kin = sys.scaling === 2 ? 1 : place;
+  const kin = kinOf(sys, tm.xf, place);
   const nseed = seed ^ Math.imul(i + 1, 0x9e3779b1) ^ sys.index;
   let x = s[o] as number, y = s[o + 1] as number, z = s[o + 2] as number;
   let vx = s[o + 3] as number, vy = s[o + 4] as number, vz = s[o + 5] as number;
