@@ -124,13 +124,13 @@ class MarksLayer {
 }
 
 /**
- * Tavern <-> combat as the game turns the table (recording 194.467 s, 442.7 s): a cross-fade of two frames. The last
- * frame of the table before the turn is drawn once more into a texture, then laid over the next two frames at 2/3
- * and 1/3. The cost is one extra render on the frame of the turn.
+ * Tavern <-> combat as the game turns the table (recording 3:14.45, 7:22.68): the table before the turn fades out
+ * under the next one (`crossfadeAlpha`, a function of the step's time). On the frame of the turn the scene as it
+ * stood is drawn once more into a texture made beforehand (`resize`: the frame's size in CSS px, one texture).
  */
 class Crossfade {
   private target: THREE.WebGLRenderTarget | null = null;
-  private frames = 0;
+  private captured = false;
   private readonly material = new THREE.MeshBasicMaterial({ transparent: true, depthTest: false, depthWrite: false });
   private readonly quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.material);
   private readonly scene = new THREE.Scene();
@@ -140,34 +140,40 @@ class Crossfade {
     this.scene.add(this.quad);
   }
 
-  private size(w: number, h: number): void {
-    if (this.target?.width === w && this.target.height === h) return;
+  /** The texture at `w` x `h` (made here, never in the frame of a turn). */
+  size(w: number, h: number): void {
+    const cw = Math.max(1, Math.round(w));
+    const ch = Math.max(1, Math.round(h));
+    if (this.target?.width === cw && this.target.height === ch) return;
     this.target?.dispose();
-    this.target = new THREE.WebGLRenderTarget(w, h);
+    this.target = new THREE.WebGLRenderTarget(cw, ch);
     this.material.map = this.target.texture;
   }
 
   /** Its program linked before the first step (with a texture: the variant every fade uses). */
   warm(renderer: THREE.WebGLRenderer): void {
-    this.size(1, 1);
+    if (!this.target) this.size(1, 1);
     renderer.compile(this.scene, this.camera);
   }
 
-  /** The scene as it stands (the table before the turn) into the texture, at the frame's size. */
-  capture(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera, vp: Viewport): void {
-    this.size(vp.w, vp.h);
+  /** The scene as it stands (the table before the turn) into the texture. */
+  capture(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera): void {
+    if (!this.target) return;
     renderer.setRenderTarget(this.target);
     renderer.clear();
     renderer.render(scene, camera);
     renderer.setRenderTarget(null);
-    this.frames = 2;
+    this.captured = true;
   }
 
-  /** Over the frame just drawn, while frames of the fade are left. */
-  overlay(renderer: THREE.WebGLRenderer): void {
-    if (this.frames <= 0) return;
-    this.material.opacity = this.frames / 3;
-    this.frames--;
+  /** Over the frame just drawn at `alpha`, while the fade of a captured turn lasts. */
+  overlay(renderer: THREE.WebGLRenderer, alpha: number): void {
+    if (alpha <= 0) {
+      this.captured = false;
+      return;
+    }
+    if (!this.captured) return;
+    this.material.opacity = alpha;
     renderer.render(this.scene, this.camera);
   }
 
@@ -176,6 +182,15 @@ class Crossfade {
     this.material.dispose();
     this.quad.geometry.dispose();
   }
+}
+
+/**
+ * The brightness of each coin of the row: one per gold of the turn, ten at most (the rack), the first `gold` bright
+ * and the rest spent (recording: a spent coin is 0.44 of a bright one).
+ */
+export function coinLevels(gold: number, max: number): number[] {
+  const n = Math.min(Math.max(max, 0), MAX_COINS);
+  return Array.from({ length: n }, (_, i) => (i < gold ? COIN_BRIGHT : COIN_BRIGHT * COIN_SPENT));
 }
 
 export class SceneView {
@@ -299,13 +314,14 @@ export class SceneView {
     return this.coinMats[i] ?? null;
   }
 
-  /** `max` coins, the first `gold` bright and the rest spent (recording: a spent coin is 0.44 of a bright one). */
+  /** The row of `coinLevels(gold, max)`. */
   private setCoins(gold: number, max: number): void {
-    const n = Math.min(Math.max(max, 0), MAX_COINS);
+    const levels = coinLevels(gold, max);
+    const n = levels.length;
     for (let i = 0; i < n; i++) {
       const mats = this.coin(i);
       if (!mats) return;
-      const k = i < gold ? COIN_BRIGHT : COIN_BRIGHT * COIN_SPENT;
+      const k = levels[i] ?? COIN_BRIGHT;
       for (const m of mats) {
         (m.uniforms.tintFx?.value as THREE.Vector4 | undefined)?.set(k, k, k, 1);
         // The coin's cyan `_Color` is the code's to set: the recording's coins are gold (207, 141, 53).
@@ -347,16 +363,17 @@ export class SceneView {
     this.renderer.setSize(Math.max(1, Math.round(cssWidth)), Math.max(1, Math.round(cssHeight)), false);
     this.renderer.getDrawingBufferSize(this.size);
     this.viewport = fit(this.size.x, this.size.y);
+    this.crossfade.size(this.viewport.w / r, this.viewport.h / r);
   }
 
   /**
-   * Draws the scene state; `time` (s) runs the idle effects; step marks at `marksAlpha` (0 = hidden); `blend`: a
-   * turn of the table while a step plays fades the table before it out over two frames.
+   * Draws the scene state; `time` (s) runs the idle effects; step marks at `marksAlpha` (0 = hidden); `fade`: the
+   * opacity of the table before a turn over this frame (`crossfadeAlpha`, 0 outside a playing turn).
    */
-  draw(state: SceneState, time: number, marks: readonly Mark[], marksAlpha: number, blend = false): void {
+  draw(state: SceneState, time: number, marks: readonly Mark[], marksAlpha: number, fade = 0): void {
     shared.time.value = time;
     if (state.board !== this.drawnBoard) {
-      if (blend && this.drawnBoard !== '') this.crossfade.capture(this.renderer, this.scene, this.camera, this.viewport);
+      if (fade > 0 && this.drawnBoard !== '') this.crossfade.capture(this.renderer, this.scene, this.camera);
       this.drawnBoard = state.board;
     }
     this.boards.tavern.visible = state.board === 'tavern';
@@ -405,7 +422,7 @@ export class SceneView {
     renderer.setScissor(vp.x / pr, vp.y / pr, vp.w / pr, vp.h / pr);
     renderer.setScissorTest(true);
     renderer.render(this.scene, this.camera);
-    this.crossfade.overlay(renderer);
+    this.crossfade.overlay(renderer, fade);
     if (this.marks.draw(marks, marksAlpha, state, vp, this.ctx.partnerWord)) renderer.render(this.marks.scene, this.marks.camera);
     renderer.setScissorTest(false);
   }

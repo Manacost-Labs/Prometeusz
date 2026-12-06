@@ -232,23 +232,3 @@ describe('only the meshes of what is built are downloaded (review P2d m6)', asyn
     expect(kit.templates.hero?.parts).toHaveLength(2);
   });
 });
-
-describe('a pose that switches a node on shows its renderer (Animator `active`)', async () => {
-  const board: SecInstance = {
-    transforms: [
-      { path: 'Default_C_Board/Corners', parent: -1, ...I },
-      { path: 'Default_C_Board/Corners/TL_Corner', parent: 0, ...I },
-      { path: 'Default_C_Board/Corners/TL_Corner/TL_CombatPhase', parent: 1, ...I, active: false },
-      { path: 'Default_C_Board/Corners/TL_Corner/TL_CombatPhase/Rock', parent: 2, ...I },
-    ],
-    nodes: [{ ...node('Default_C_Board/Corners/TL_Corner/TL_CombatPhase/Rock', 3, ['frame'], false), enabled: true }],
-    animators: [{ path: 'Default_C_Board/Corners/TL_Corner', layers: [{ states: [{ name: 'Bacon_TL_FlipToCombat', pose: {
-      'Default_C_Board/Corners/TL_Corner/TL_CombatPhase': { active: true },
-    } }] }] }],
-  };
-  const kit = await sectionKit({ ...SCENE, boards: { ...SCENE.boards, combat: board } }, FSM, 'http://localhost/replay-assets/b/', () => Promise.resolve(TRIANGLE));
-
-  it('the combat branch the prefab keeps off is drawn once FlipToCombat switches it on', () => {
-    expect(kit.boards.combat.map((p) => p.name)).toEqual(['Default_C_Board/Corners/TL_Corner/TL_CombatPhase/Rock']);
-  });
-});

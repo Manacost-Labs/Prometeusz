@@ -9,11 +9,9 @@ import { inPack } from '../pack.ts';
 import { meshGeometry } from './buffers.ts';
 import type { MatDef, TexRef } from './materials.ts';
 
-interface SecTransform { path: string; parent: number; p: number[]; r: number[]; s: number[]; active?: boolean }
+interface SecTransform { path: string; parent: number; p: number[]; r: number[]; s: number[] }
 interface SecNode {
   path: string; t: number; mesh: string; mats: (string | null)[]; m: number[]; visible: boolean;
-  /** The renderer's own flag in the prefab (a node the code shows still needs it). */
-  enabled?: boolean;
   premium?: (string | null)[] | null;
 }
 interface SecBehaviour { path: string; class: string; fields?: Record<string, unknown> }
@@ -103,25 +101,10 @@ function name(path: string): string {
 }
 
 /**
- * Whether each transform is active in the hierarchy once the poses' `active` flags apply, and whether a pose decided
- * it (its own or a parent's): such a node shows by its renderer flag, not by the prefab's `visible`.
- */
-function activity(inst: SecInstance, poses: Readonly<Record<string, Pose>>): { active: boolean[]; posed: boolean[] } {
-  const active: boolean[] = [];
-  const posed: boolean[] = [];
-  inst.transforms.forEach((t) => {
-    const own = poses[t.path]?.active;
-    const parent = t.parent >= 0 ? t.parent : -1;
-    active.push((parent < 0 || active[parent] === true) && (own ?? t.active !== false));
-    posed.push(own !== undefined || (parent >= 0 && posed[parent] === true));
-  });
-  return { active, posed };
-}
-
-/**
- * The combat table's pose: where its corners' Animators (`*_Corner`) end their `*_FlipToCombat` state (P2d, K1):
+ * The still combat table's pose: where its corners' Animators (`*_Corner`) end their `*_FlipToCombat` state (P2d, K1):
  * position, rotation and the active flags; each node keeps its own scale (docs/assets.md "Animators"). A pack without
- * them: each corner turned 180° about X, the rest as the prefab has it (docs/scene.md).
+ * them: each corner turned 180° about X. Once the corner rig of the screens (P4e) draws the corners by their clips,
+ * the still table leaves them out and this pose stays the fallback of a pack without that rig.
  */
 export function combatPose(board: SecInstance): Record<string, Pose> {
   const poses: Record<string, Pose> = {};
@@ -178,17 +161,13 @@ interface PlaceOptions {
 function parts(inst: SecInstance, loaded: Loaded, o: PlaceOptions = {}): Part[] {
   const mats = hierarchy(inst, o.keepRoot ?? false, o.poses);
   const portrait = o.portrait ?? portraitOf(inst);
-  const { active, posed } = activity(inst, o.poses ?? {});
-  // A pose that switches a node off hides what lies under its path too (a renderer without a transform of its own).
   const off = Object.entries(o.poses ?? {}).filter(([, pose]) => pose.active === false).map(([path]) => path);
   const out: Part[] = [];
   inst.nodes.forEach((n, i) => {
     const short = name(n.path);
-    const isPosed = posed[n.t] === true;
-    if (o.all !== true && ((isPosed && active[n.t] !== true) || off.some((p) => n.path === p || n.path.startsWith(`${p}/`)))) return;
+    if (o.all !== true && off.some((p) => n.path === p || n.path.startsWith(`${p}/`))) return;
     if (o.under !== undefined && !n.path.includes(o.under)) return;
-    const shown = isPosed ? n.enabled !== false : n.visible;
-    if (!(shown || o.show?.has(short) || o.under !== undefined || o.all === true)) return;
+    if (!(n.visible || o.show?.has(short) || o.under !== undefined || o.all === true)) return;
     if (o.skip?.some((s) => n.path.includes(s))) return;
     if (o.only && !o.only.includes(short)) return;
     const geometry = loaded.geometry(n.mesh);

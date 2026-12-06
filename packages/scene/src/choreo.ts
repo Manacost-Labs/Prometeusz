@@ -767,6 +767,19 @@ export function choreograph(prev: SceneState, step: BgStep, next: SceneState, ct
   return { kind, prev, next, tracks, impact: times.impact, duration, carry };
 }
 
+/**
+ * The table before a turn tavern <-> combat over the one after: its opacity `ms` (at x1) after the board changed in
+ * the step, 1 at the change and 0 from `VIDEO.boardFade` on; the speed divides it as it divides the step.
+ */
+export function crossfadeAlpha(ms: number): number {
+  return ms < 0 ? 0 : Math.max(0, 1 - ms / VIDEO.boardFade);
+}
+
+/** When the step changes the board (ms at x1), null when it does not. */
+export function boardTurnAt(tl: Timeline): number | null {
+  return tl.tracks.find((tr) => tr.key === '' && tr.prop === 'board')?.start ?? null;
+}
+
 /** Value of a field from its tracks at time `t` (tracks in start order; the last one started wins). */
 function evaluate(tracks: readonly Track[], t: number): Val {
   const first = tracks[0] as Track;

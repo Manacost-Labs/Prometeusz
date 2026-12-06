@@ -6,7 +6,9 @@ import type { ReplayScene, SceneOptions } from '../src/index.ts';
 import type { SceneState } from '../src/model.ts';
 import { CARD_IMAGE_BASE, PackError } from '../src/pack.ts';
 import type { ActorContext } from '../src/render/actors.ts';
-import { createSceneWith, StepScenes, type SceneDeps, type SceneViewPart } from '../src/scene.ts';
+import { boardTurnAt, crossfadeAlpha } from '../src/choreo.ts';
+import { createSceneWith, neededTemplates, StepScenes, type SceneDeps, type SceneViewPart } from '../src/scene.ts';
+import { VIDEO } from '../src/timings.ts';
 import { fixtureReplay } from './fixtures.ts';
 
 const BASE = 'http://localhost/replay-assets/b/';
@@ -211,6 +213,42 @@ describe('a square picture from the CDN is bare art, not a card (QA P2c R2)', ()
       await vi.advanceTimersByTimeAsync(0);
       expect(log.uploads).toBe(before + 1);
     }
+    scene.dispose();
+  });
+});
+
+describe('the board turn cross-fades only while a step plays (review P4d m1, m3)', () => {
+  it('a playing turn gives the view the old table\'s opacity by the step\'s time; a jump and reduced motion give 0; the kit gets neededTemplates', async () => {
+    const frames: ((now: number) => void)[] = [];
+    vi.stubGlobal('requestAnimationFrame', (cb: (now: number) => void) => { frames.push(cb); return frames.length; });
+    let now = 0;
+    vi.spyOn(performance, 'now').mockImplementation(() => now);
+    const fades: number[] = [];
+    const make = fakeView({ disposed: [], uploads: 0 });
+    const view: SceneDeps['view'] = (c, ctx) => ({ ...make(c, ctx), draw: (...a: unknown[]) => { fades.push(a[4] as number); } });
+    let wanted: unknown = null;
+    const spyKit: SceneDeps['kit'] = (...a) => { wanted = a[3]; return kit(...a); };
+    const o = { ...options(), reducedMotion: false };
+    const created = createSceneWith(canvas, o, { kit: spyKit, view });
+    await vi.advanceTimersByTimeAsync(0);
+    images.fire(BOARD, 'load');
+    await vi.advanceTimersByTimeAsync(2500);
+    const scene = await created;
+    expect([...(wanted as Set<string>)].sort()).toEqual([...neededTemplates(o.replay)].sort());
+    const steps = new StepScenes(o.replay);
+    const i = o.replay.steps.findIndex((s) => s.frame.kind === 'CombatStart');
+    const turn = boardTurnAt(steps.timeline(i)) as number;
+    const tick = (at: number): number => { now = at; frames.at(-1)?.(at); return fades.at(-1) ?? NaN; };
+    void scene.show(i, { animate: true, speed: 1 });
+    tick(1);
+    expect(tick(turn + 1 + 20)).toBeCloseTo(crossfadeAlpha(20), 1);
+    expect(tick(turn + 1 + VIDEO.boardFade + 5)).toBe(0);
+    void scene.show(i, { animate: false, speed: 1 });
+    expect(tick(5000)).toBe(0);
+    scene.setReducedMotion(true);
+    void scene.show(i, { animate: true, speed: 1 });
+    tick(5001);
+    expect(tick(5001 + turn + 20)).toBe(0);
     scene.dispose();
   });
 });

@@ -3,12 +3,13 @@
 // `sceneAt(timeline(step), t)`; without animation it is `snapshot(step)`.
 import * as THREE from 'three';
 import type { BgReplay, BgStep } from '@hearthpulse/hpr';
-import { choreograph, receives, type Timeline } from './choreo.ts';
+import { boardTurnAt, choreograph, crossfadeAlpha, receives, type Timeline } from './choreo.ts';
 import { cardAt, type CardSpot } from './hit.ts';
 import type { Obj, SceneState } from './model.ts';
 import { artUrl, CARD_IMAGE_BASE, isRenderUrl, PackError, readPack, RENDER_TEXTURE_WIDTH, renderUrls, type Lang, type PackInfo } from './pack.ts';
 import type { ActorContext } from './render/actors.ts';
 import { disposeKit, loadKit, type TemplateName } from './render/kit.ts';
+import { templatesOf } from './render/needs.ts';
 import type { TexRef } from './render/materials.ts';
 import { canvasDigits, Digits, parseFnt } from './render/numbers.ts';
 import { Playback } from './playback.ts';
@@ -49,6 +50,12 @@ export interface ReplayScene {
   resize(cssWidth: number, cssHeight: number, dpr: number): void;
   on(event: SceneEvent, cb: (detail: string) => void): () => void;
   dispose(): void;
+}
+
+/** The opacity of the table before a board turn over the frame of a playing step (`crossfadeAlpha`), else 0. */
+export function fadeOf(playing: { tl: Timeline; t: number } | null): number {
+  const turn = playing ? boardTurnAt(playing.tl) : null;
+  return playing && turn !== null ? crossfadeAlpha(playing.t - turn) : 0;
 }
 
 /** Steps whose card textures are asked for ahead of the one shown (AC14). */
@@ -155,36 +162,24 @@ export class StepScenes {
 type TexturePack = Pick<PackInfo, 'base' | 'artPattern' | 'artAlias' | 'artMissing' | 'renders'>;
 
 /**
- * The actor templates the replay's frames draw (review P2d m6): the scene downloads only their meshes. Deathrattle
- * comes with any minion (it is a mechanic of the card data, which loads beside the meshes).
+ * The actor templates the replay's frames draw (review P2d m6): the scene downloads only their meshes. Each frame's
+ * snapshot goes through `templatesOf`; what only a step's animation shows comes with what it shows on: a splat and a
+ * summon's glow with any minion or hero, deathrattle with any minion (a mechanic of the card data, which loads beside
+ * the meshes), the coins with any gold.
  */
 export function neededTemplates(replay: BgReplay): Set<TemplateName> {
-  const want = new Set<TemplateName>(['minion', 'hero', 'heroPower', 'splat', 'deathrattle']);
-  const add = (...names: TemplateName[]): void => { for (const n of names) want.add(n); };
-  for (const { frame } of replay.steps) {
-    if (frame.phase === 'Shop') add('bob', 'button:upgrade', 'button:refresh', 'button:freeze', 'tierBadge', 'tierShield');
-    if (frame.maxGold > 0) add('coin');
-    if (frame.phase === 'Combat') add('summonGlow');
-    if (frame.leaderboard.length > 0) add('leaderTile');
-    for (const c of frame.cards) {
-      if (c.zone === 'SECRET' && c.side === 'L') add('trinket');
-      if (c.zone !== 'PLAY') continue;
-      if (c.type === 'MINION') {
-        if (c.golden) add('minionGolden');
-        if (c.taunt) add(c.golden ? 'tauntGolden' : 'taunt');
-        if (c.divineShield) add('shield');
-        if (c.reborn) add('reborn');
-        if (c.poisonous) add('poison');
-        else if (c.venomous) add('venom');
-        if (c.windfury) add('windfury');
-        if (c.stealth) add('stealth');
-        if (c.frozen) add('frozen');
-      } else if (c.type !== 'HERO' && c.type !== 'HERO_POWER') {
-        if (c.side === 'B') add('bobSpell', 'bobSpellTier', ...(c.frozen ? ['spellFrozen' as const] : []));
-        if (c.side === 'L') add('trinket');
-      }
+  const want = new Set<TemplateName>();
+  const contexts = frameContexts(replay.steps);
+  replay.steps.forEach(({ frame }, i) => {
+    const snap = snapshot(frame, contexts[i] as FrameContext);
+    for (const key in snap.objects) {
+      const o = snap.objects[key] as Obj;
+      for (const n of templatesOf(o)) want.add(n);
+      if (o.kind === 'minion') want.add('summonGlow').add('deathrattle').add('splat');
+      if (o.kind === 'hero') want.add('splat');
     }
-  }
+    if (frame.maxGold > 0) want.add('coin');
+  });
   return want;
 }
 
@@ -515,7 +510,7 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
   };
   const draw = (now: number): void => {
     const reduced = playback.reducedMotion;
-    view.draw(playback.state, reduced ? 0 : (now - clock0) / 1000, playback.marks, playback.marksAlpha(marksOn), playback.animating && !reduced);
+    view.draw(playback.state, reduced ? 0 : (now - clock0) / 1000, playback.marks, playback.marksAlpha(marksOn), reduced ? 0 : fadeOf(playback.playing));
   };
   const frame = (now: number): void => {
     raf = requestAnimationFrame(frame);

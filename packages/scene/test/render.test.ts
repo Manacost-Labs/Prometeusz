@@ -9,7 +9,10 @@ import type { Kit, Part } from '../src/render/kit.ts';
 import type { MatDef } from '../src/render/materials.ts';
 import { drawPartners, drawStepMarks } from '../src/render/marks-draw.ts';
 import { Digits, type BmFont } from '../src/render/numbers.ts';
-import { freeRenderer } from '../src/render/view.ts';
+import { coinLevels, freeRenderer } from '../src/render/view.ts';
+import { templatesOf } from '../src/render/needs.ts';
+import { crossfadeAlpha } from '../src/choreo.ts';
+import { VIDEO } from '../src/timings.ts';
 import { partnerWord, StepScenes } from '../src/scene.ts';
 import { fixtureReplay } from './fixtures.ts';
 
@@ -429,5 +432,37 @@ describe('the P2d actors: leaderboard tile, tavern spell token, tier badge, trin
     let mats: THREE.ShaderMaterial[] = [];
     a.root.traverse((ob) => { if (ob instanceof THREE.Mesh && ob.name === 'Trinket_Medallion_Mesh') mats = ob.material as THREE.ShaderMaterial[]; });
     expect(mats[1]?.uniforms.map?.value).toBe(tex);
+  });
+});
+
+describe('P4d: coins, the cross-fade, one table of templates', () => {
+  it('coins: one per gold of the turn, ten at most, the spent ones 0.44 of a bright one', () => {
+    expect(coinLevels(16, 19)).toEqual(Array(10).fill(1));
+    expect(coinLevels(0, 6)).toEqual(Array(6).fill(0.44));
+    expect(coinLevels(3, 5)).toEqual([1, 1, 1, 0.44, 0.44]);
+    expect(coinLevels(0, 0)).toEqual([]);
+  });
+
+  it('the cross-fade by the step\'s time: whole at the turn, gone after 83 ms at x1 (a quarter of it at x4 on screen)', () => {
+    expect(crossfadeAlpha(-1)).toBe(0);
+    expect(crossfadeAlpha(0)).toBe(1);
+    expect(crossfadeAlpha(VIDEO.boardFade / 2)).toBeCloseTo(0.5, 6);
+    expect(crossfadeAlpha(VIDEO.boardFade)).toBe(0);
+    expect(VIDEO.boardFade).toBe(83);
+  });
+
+  it('every actor asks only for the templates templatesOf names (the set the scene downloads)', () => {
+    const asked = new Set<string>();
+    const base = context(true);
+    const templates = new Proxy({}, { get: (_, name: string) => { asked.add(name); return { parts: [], anchors: {} }; } });
+    const ctx: ActorContext = { ...base, kit: { ...base.kit, templates } };
+    const objects = Array.from({ length: steps.count }, (_, i) => Object.values(steps.snapshot(i).objects)).flat();
+    const looks = objects.flatMap((o) => [o, { ...o, splat: 1, summon: 1, frozen: true, side: 'B' as const, tier: 2, golden: !o.golden }]);
+    for (const o of looks) {
+      asked.clear();
+      createActor(o.kind, ctx).apply(o, 0);
+      const allowed = new Set<string>(templatesOf(o));
+      for (const name of asked) expect(allowed.has(name), `${o.kind} ${o.key} asked ${name}`).toBe(true);
+    }
   });
 });

@@ -696,8 +696,9 @@ test('the preview follows the table while a step plays: a card that vanishes mid
   const started = Date.now();
   await page.keyboard.press('ArrowRight');
   await expect(page.locator('.hp-player[data-animating="true"]')).toHaveCount(1);
-  // Gone 0.43 s into the step; the step runs at least 0.83 s: checked every 0.1 s, the preview leaves before its end.
-  await expect(preview).toHaveCount(0, { timeout: 700 });
+  // The card is gone 0.43 s into the step (0.63 s in the browser, QA P4d); checked every 0.1 s, the preview leaves
+  // well before the step ends: without those checks it stays until the end.
+  await expect(preview).toHaveCount(0, { timeout: steps.duration(at) - 200 });
   expect(Date.now() - started).toBeLessThan(steps.duration(at));
 });
 

@@ -379,8 +379,9 @@ class MinionActor extends Actor {
     for (const m of this.portraits) setMainTexture(m, art);
     this.attack?.set(formatStat(o.attack, this.ctx.lang), TONES[o.attackTone], true);
     this.health?.set(formatStat(o.health, this.ctx.lang), TONES[o.healthTone], true);
-    this.spell(o.golden && this.template('tauntGolden') ? 'tauntGolden' : 'taunt', o.taunt);
-    this.spell(o.golden && this.template('tauntGolden') ? 'taunt' : 'tauntGolden', false);
+    const goldTaunt = o.taunt && o.golden && this.template('tauntGolden') !== undefined;
+    this.spell(goldTaunt ? 'tauntGolden' : 'taunt', o.taunt);
+    this.spell(goldTaunt ? 'taunt' : 'tauntGolden', false);
     const shield = this.spell('shield', o.shield > 0);
     if (shield) shield.scale.setScalar(1 + 0.35 * (1 - o.shield));
     this.spell('poison', o.poisonous);
@@ -629,28 +630,53 @@ class LeaderActor extends Actor {
   }
 
   private show(icon: string, on: boolean): void {
-    for (const m of this.icons.get(icon) ?? []) m.visible = on;
+    for (const m of this.icons.get(icon) ?? NONE) m.visible = on;
   }
 
+  /** What the tile shows last drawn: its look changes once a step, not every frame (review P4d m4). */
+  private drawn: Pick<Obj, 'ours' | 'health' | 'maxHealth' | 'used' | 'fighting' | 'rank' | 'opponent'> | null = null;
+
   protected update(o: Obj): void {
+    // The portrait is asked every frame: it may still be loading (a lookup, nothing allocated).
     const art = this.ctx.art(o.cardId);
     for (const m of this.portraits) setMainTexture(m, art);
-    const [r, g, b] = o.ours ? BORDER.self : BORDER.enemy;
-    for (const m of this.frames) (m.uniforms.tint?.value as THREE.Vector4 | undefined)?.set(r, g, b, 1);
-    const pct = Math.min(Math.max(o.health / Math.max(o.maxHealth, 1), 0), 1);
-    for (const m of this.bars) {
-      const u = m.uniforms;
-      if (u.pct) u.pct.value = pct;
-      (u.tint?.value as THREE.Vector4 | undefined)?.set(HEALTH_RED[0], HEALTH_RED[1], HEALTH_RED[2], 1);
+    const first = this.drawn === null;
+    const d = (this.drawn ??= { ours: o.ours, health: o.health, maxHealth: o.maxHealth, used: o.used, fighting: o.fighting, rank: o.rank, opponent: o.opponent });
+    if (first || o.ours !== d.ours) {
+      d.ours = o.ours;
+      const [r, g, b] = o.ours ? BORDER.self : BORDER.enemy;
+      for (const m of this.frames) (m.uniforms.tint?.value as THREE.Vector4 | undefined)?.set(r, g, b, 1);
     }
-    this.show('XPBar', !o.used);
-    this.show('Bacon_Skull', o.used);
-    this.show('Bacon_Swords', o.fighting);
-    for (const n of [1, 2, 3, 4]) this.show(`Bacon_Rank${String(n)}`, o.rank === n);
-    for (const [n, num] of this.ranks) num.set(String(n), TONES.plain, o.rank === n);
-    this.glow.visible = o.opponent;
+    if (first || o.health !== d.health || o.maxHealth !== d.maxHealth) {
+      d.health = o.health;
+      d.maxHealth = o.maxHealth;
+      const pct = Math.min(Math.max(o.health / Math.max(o.maxHealth, 1), 0), 1);
+      for (const m of this.bars) {
+        const u = m.uniforms;
+        if (u.pct) u.pct.value = pct;
+        (u.tint?.value as THREE.Vector4 | undefined)?.set(HEALTH_RED[0], HEALTH_RED[1], HEALTH_RED[2], 1);
+      }
+    }
+    if (first || o.used !== d.used || o.fighting !== d.fighting || o.rank !== d.rank) {
+      d.used = o.used;
+      d.fighting = o.fighting;
+      d.rank = o.rank;
+      this.show('XPBar', !o.used);
+      this.show('Bacon_Skull', o.used);
+      this.show('Bacon_Swords', o.fighting);
+      for (const [n, icon] of RANK_ICONS) this.show(icon, o.rank === n);
+      for (const [n, num] of this.ranks) num.set(PLACES[n] ?? '', TONES.plain, o.rank === n);
+    }
+    if (first || o.opponent !== d.opponent) {
+      d.opponent = o.opponent;
+      this.glow.visible = o.opponent;
+    }
   }
 }
+
+const NONE: readonly THREE.Object3D[] = [];
+const RANK_ICONS: readonly (readonly [number, string])[] = [[1, 'Bacon_Rank1'], [2, 'Bacon_Rank2'], [3, 'Bacon_Rank3'], [4, 'Bacon_Rank4']];
+const PLACES: readonly string[] = ['', '1', '2', '3', '4'];
 
 /** A soft glow around a square: brightest at the edge of the inner square, gone at the quad's edge. */
 const GLOW_FRAG = /* glsl */ `
