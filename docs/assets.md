@@ -22,6 +22,7 @@ player's own OFL fonts in `packages/player/public/fonts/`: next to `OFL.txt` and
 | `<build>/art/<cardId>.webp` | card portraits, one file per distinct picture, lossless, at the source's size (512x512) |
 | `<build>/art-sources.json` | art file -> where its picture came from |
 | `<build>/renders/<lang>/<cardId>.webp` | whole cards (frame, text, stats) for the hand, the choice, Bob's spells and the hover preview, `ru` and `en`, from HearthstoneJSON |
+| `<build>/text/<lang>/<key>.webp` | whole strings drawn with the client's font for the scene's text (hero names, hero choice and end screen texts, armor and health numbers), `ru` and `en` |
 | `<build>/cards.json` | Battlegrounds card data (HearthstoneJSON enUS + ruRU of the client's build) |
 | `<build>/fonts/numbers.{png,fnt}` | the stat digits as a BMFont atlas |
 | `.<build>.staging/` | a build in progress; it replaces `<build>/` only after verify |
@@ -56,6 +57,22 @@ serve the dot folders.
                "encoding": { "format": "webp", "quality": 90, "method": 4, "alphaQuality": 100 }, "size": [512, 776],
                "sizes": { "ru": { "…": [512, 774] } }, "count": { "ru": 0, "en": 0 }, "missing": { "ru": [], "en": [] },
                "cdnPlaceholder": ["BG24_Quest_Bob"] },
+  "text": { "pattern": "text/{lang}/{key}.webp", "locales": { "ru": "ruRU", "en": "enUS" }, "emScale": 0.001,
+            "outlineEm": 0.032,
+            "styles": { "heroName": { "uberText": { "section": "actors", "key": "hero.choice",
+                                                    "path": "Bacon_Leaderboard_Hero/RootObject/NameUberText" },
+                                      "font": { "en": "essential_base_global-content-0.unity3d:Belwe_Outline",
+                                                "ru": "essential_base_ruru-content-0.unity3d:BNT85_Outline" },
+                                      "px": 64, "em": 0.1892, "box": [1.6, 0.5], "wrap": true, "fit": true,
+                                      "lineHeight": { "en": 1.215, "ru": 1.264 }, "align": 1, "anchor": 1,
+                                      "fill": [1, 1, 1, 1], "outline": [0, 0, 0, 1], "outlineWidth": 0.096,
+                                      "shadow": null } },
+            "strings": { "heroName.BG20_HERO_100": {
+                           "style": "heroName", "source": "cards.json:BG20_HERO_100",
+                           "en": { "text": "Rokara", "lines": ["Rokara"], "file": "text/en/heroName.BG20_HERO_100.webp",
+                                   "w": 262, "h": 92, "sha256": "…", "pad": 8, "baseline": 69, "size": [0.775, 0.272] },
+                           "ru": { "…": "…" } } },
+            "count": { "ru": 0, "en": 0 }, "missingGlyphs": { "ru": {}, "en": {} } },
   "cards": "cards.json",
   "cardsSource": "hsjson:258741",
   "fonts": { "numbers": { "file": "fonts/numbers.fnt", "sha256": "…", "glyphs": "0123456789+-,./kMB", "lineHeight": 0,
@@ -110,6 +127,59 @@ serve the dot folders.
   from one HearthstoneJSON version, named by `cardsSource`: the client's build number once HearthstoneJSON has both
   locales of it, else `latest` for both (on a patch day; refetched when older than a day and replaced by the build's
   data as soon as HearthstoneJSON publishes it).
+- `text` (P2f): pictures of whole strings for the scene's `UberText` nodes, below.
+
+### Text pictures (`text`)
+
+The client draws its text with `UberText` (a text mesh of its own); the scene exports only the fields
+(`behaviours`), no text. `text` holds each string the replay needs as a picture drawn with the font the client uses
+for that `UberText` in that language, with its colour and outline: one lossless WebP (alpha) per string and language,
+`text/<lang>/<key>.webp`. It is not a font: the font file is never written, cached or published (legal report L-B2),
+and there is no atlas of the font's glyphs, only the strings below.
+
+| Key | Text (per language) | Style: the `UberText` it is drawn for |
+|---|---|---|
+| `heroName.<cardId>` | the card's name from `cards.json` (`name.ru` / `name.en`), for every `HERO` card | `heroName`: `hero.choice` `…/RootObject/NameUberText` (the name on the purple ribbon) |
+| `heroChoice.title` | client string `GAMEPLAY_BACON_MULLIGAN_CHOOSE_HERO_BANNER` ("Choose a Hero", «Выберите героя») | `bannerHeadline`: `hero.choice.banner` `…/BannerBacon/Banner/HeadlineText` |
+| `heroChoice.reroll` | `GLUE_BACON_REROLL` ("Reroll", «Заменить») | `rerollButton`: `hero.choice.reroll` `…/ButtonFramed/Button/ButtonText` |
+| `heroChoice.confirm` | `GLOBAL_CONFIRM` ("Confirm", «ОК») | `confirmButton`: `hero.choice.confirm` `MulliganManager/ConfirmButton/BlueButtonContainer/Button_text` |
+| `place.1` … `place.8` | `GAMEPLAY_END_OF_GAME_PLACE_<n>` ("1st Place!!!" … "8th Place", «1-е место!!!» …) | `placeBanner`: `place.screen` `…/TwoScoop/Root/VictoryBanner/VictoryText` |
+| `armor.0` … `armor.99` | the number | `armor`: `spells.hero.armor` `Hero_Armor/Armor/ArmorText` |
+| `health.0` … `health.99` | the number | `health`: `hero` `Card_Play_Bacon_Hero/RootObject/HealthObject/HealthUberText` |
+
+Client strings come from `Strings/<locale>/*.txt` of the installed client (tab-separated `TAG`, `TEXT`); `source` is
+`strings:<TAG>`, `cards.json:<cardId>` or `number`.
+
+- **Font.** The `UberText`'s `m_Font` (`Belwe_Outline` for all of these) unless the language's bundle
+  `essential_base_<locale>-content-0.unity3d` has a `FontDefinition` of that name: then its font and modifiers. In
+  37.2 ruRU has one (`Belwe_Outline` → `BNT85_Outline`, BenguiatBoldITC, all modifiers 1.0), enUS none (Belwe Bd BT).
+  So the Russian client draws even its digits in Benguiat, not in the Belwe of `fonts.numbers`. A character the font
+  lacks comes from its Unity fallback fonts (`m_FallbackFonts`, e.g. BlizzardGlobal); a character none of them has is
+  left out and listed in `missingGlyphs` (`{lang: {character: [keys]}}`). `styles.<style>.font` names the font per
+  language (`<bundle>:<Font>`).
+- **Size.** One em is `em` = `m_FontSize` × `m_CharacterSize` × `emScale` (× the `FontDefinition`'s
+  `m_FontSizeModifier` and `m_CharacterSizeModifier`) in the `UberText` node's local units, the units of its box
+  (`m_Width` × `m_Height` = `box`). `emScale` 0.001 is measured, not read from the client's code: with it the hero names
+  wrap where the video wraps them (0:02: "Death Speaker" fits the ribbon's box, "George the Fallen" does not) and the
+  name's em is 24 px at 1080p. Lines are `lineHeight` em apart (the font's `m_LineSpacing` / `m_FontSize`, × the
+  `UberText`'s `m_LineSpacing`). With `wrap` (`m_WordWrap`) words go to the next line where a line would be wider than
+  the box; with `fit` (`m_ResizeToFit`) a block wider or taller than the box is scaled down to fit it.
+- **Look.** `fill` = `m_TextColor`, `outline` = `m_OutlineColor` drawn `outlineWidth` em wide (`m_OutlineSize` ×
+  `outlineEm`; 0.032 measured on the video's "Choose a Hero" and names) when `m_Outline` is on, `shadow` =
+  `{color, offset: [x, y], blur}` in em when `m_Shadow` is on (`m_ShadowOffset` × `outlineEm` down, `m_ShadowBlur`
+  × `outlineEm`). Numbers are drawn white as the client's are; the player tints them (damaged health red) by multiplying
+  the colour, which keeps the black outline.
+- **The picture.** `px` pixels per em (64, or 96 for the larger banner texts: at least twice the size the game
+  shows at 1080p). It holds the text block, lines of the widest line's advance by `lines` × `lineHeight` em, with `pad`
+  pixels on every side for the outline and shadow, so its centre is the block's centre. `lines` is the text as
+  wrapped, `baseline` the first line's baseline in pixels from the top, `w` × `h` the picture's size.
+- **Placing it.** `size` = [w, h] of the picture in the node's local units after `fit`. Draw it as a quad of `size` in
+  the node's local XY plane (the plane of its box), centred on the node's origin: every style here has `align` 1
+  (centre) and `anchor` 1 (middle), as the `UberText` fields say. The node's own transform (scale, rotation) applies.
+- **verify**: the pattern and locales, every key above present in both languages (a `heroName` for every `HERO` card of
+  `cards.json` and nothing else), each file listed with its sha256 and `w` x `h`, every style naming an `UberText` of
+  the scene (`uberText`: `section` `actors` or `spells`, `key`, node `path`), fonts as client objects
+  (`<bundle>:<Font>`), and no other file under `text/`.
 
 ### Model conventions
 
