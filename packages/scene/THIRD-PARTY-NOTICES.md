@@ -9,7 +9,7 @@ git), and the tests use synthetic data only.
 | Component | Version | Licence | What we use |
 |---|---|---|---|
 | [three.js](https://github.com/mrdoob/three.js) | 0.171.0 | MIT | WebGL renderer, scene graph, loaders (`three`) |
-| [Material Design Icons](https://pictogrammers.com/library/mdi/) (Pictogrammers, `@mdi/js`) | — | Apache-2.0 | path data of three glyphs in `src/palette.ts`: `crosshairs`, `sword`, `account-multiple` |
+| [Material Design Icons](https://pictogrammers.com/library/mdi/) (Pictogrammers, `@mdi/js`) | 7.4.47 | Pictogrammers Free License: icons Apache-2.0 | path data of three glyphs in `src/palette.ts`: `crosshairs`, `sword`, `account-multiple` |
 
 Our own work: the shader families, the camera and layout constants, the choreography and the stand-ins. The shaders
 and constants are ported from the TASK-2026-12-05 R3D proof (`research-3d/render/view.js`, Hearthpulse's own code),
@@ -63,7 +63,7 @@ THE SOFTWARE.
 ## Material Design Icons — Apache License 2.0
 
 Copyright Pictogrammers (Material Design Icons contributors). Only the path data of the three glyphs named above is
-included, unchanged.
+included, unchanged, as published in `@mdi/js` 7.4.47.
 
 ```text
 Apache License

@@ -15,7 +15,9 @@ import { Playback } from './playback.ts';
 import { SceneView } from './render/view.ts';
 import { emptyState, frameContexts, probes, snapshot, type CardBook, type FrameContext } from './snapshot.ts';
 import { TextureCache } from './textures.ts';
-import { CardTextures, FixedTextures } from './assets.ts';
+import { CardTextures, FixedTextures, imageBitmapsWork, validCardId } from './assets.ts';
+import { fetchText, HEADERS_MS, STALL_MS } from './fetch.ts';
+import { PALETTE } from './palette.ts';
 
 export interface PackRef { baseUrl: string; manifest: unknown }
 export interface SceneOptions {
@@ -59,9 +61,16 @@ interface CardEntry { attack: number; health: number; golden: string | null; mec
 export type CardsJson = Readonly<Record<string, CardEntry | undefined>>;
 
 /** cards.json fetched by the scene: at most this long until the response headers... */
-export const CARDS_HEADERS_MS = 10_000;
+export const CARDS_HEADERS_MS = HEADERS_MS;
 /** ...and at most this long without a single byte of the body (the player's own downloads use the same). */
-export const CARDS_STALL_MS = 10_000;
+export const CARDS_STALL_MS = STALL_MS;
+/** cards.json fetched by the scene: at most this many bytes, as the player's own download (review N9). */
+export const MAX_CARDS_BYTES = 16 * 1024 * 1024;
+
+/** The word of the Duos partner mark: the player's i18n string, else ours by `lang` (review m9). */
+export function partnerWord(strings: SceneOptions['strings'], lang: 'ru' | 'en'): string {
+  return strings?.partner ?? (lang === 'en' ? 'Partner' : 'Напарник');
+}
 
 /** The steps of a replay as scenes: contexts, snapshots and timelines, built once per step and kept. */
 export class StepScenes {
@@ -115,7 +124,7 @@ export class StepScenes {
 export function textureUrls(state: SceneState, pack: Pick<PackInfo, 'base' | 'artPattern' | 'artAlias' | 'artMissing'>, goldenOf: (id: string) => string): string[] {
   const out = new Set<string>();
   for (const o of Object.values(state.objects)) {
-    if (!o.cardId) continue;
+    if (!o.cardId || !validCardId(o.cardId)) continue;
     if (o.kind === 'hand' || o.kind === 'choice' || o.kind === 'spell') out.add(renderUrl(o.golden ? goldenOf(o.cardId) : o.cardId));
     else if (!pack.artMissing.has(o.cardId)) out.add(artUrl(pack, o.cardId));
   }
@@ -146,10 +155,10 @@ function standIn(name: string | null, w: number, h: number, rim: boolean): THREE
   c.height = h;
   const g = c.getContext('2d');
   if (g) {
-    g.fillStyle = '#21160e';
+    g.fillStyle = PALETTE.slotEmpty;
     g.fillRect(0, 0, w, h);
     if (rim) {
-      g.strokeStyle = '#f1d27e';
+      g.strokeStyle = PALETTE.acting;
       g.lineWidth = 8;
       g.strokeRect(4, 4, w - 8, h - 8);
     }
@@ -169,53 +178,14 @@ function standIn(name: string | null, w: number, h: number, rim: boolean): THREE
     shown.forEach((line, i) => {
       const y = h / 2 + (i - (shown.length - 1) / 2) * lh;
       g.lineWidth = 6;
-      g.strokeStyle = '#050508';
+      g.strokeStyle = PALETTE.statOutline;
       g.strokeText(line, w / 2, y);
-      g.fillStyle = '#f5e7c6';
+      g.fillStyle = PALETTE.sceneText;
       g.fillText(line, w / 2, y);
     });
   }
   const t = new THREE.CanvasTexture(c);
   return prepare(t, [true, true]);
-}
-
-/** Settles as `p`, or rejects when `ms` pass first (and aborts the download). */
-function within<T>(p: Promise<T>, ms: number, what: string, abort: AbortController): Promise<T> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const late = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => {
-      abort.abort();
-      reject(new Error(`${what} in ${String(ms / 1000)} s`));
-    }, ms);
-  });
-  return Promise.race([p, late]).finally(() => { clearTimeout(timer); });
-}
-
-/** The text at `url`: headers within `CARDS_HEADERS_MS`, then no pause in the body longer than `CARDS_STALL_MS`. */
-async function fetchText(url: string): Promise<string> {
-  const abort = new AbortController();
-  const r = await within(fetch(url, { signal: abort.signal }), CARDS_HEADERS_MS, 'no response', abort);
-  if (!r.ok) throw new Error(`HTTP ${String(r.status)}`);
-  if (!r.body) return within(r.text(), CARDS_STALL_MS, 'no data', abort);
-  const reader = r.body.getReader();
-  const chunks: Uint8Array[] = [];
-  try {
-    for (;;) {
-      const { done, value } = await within(reader.read(), CARDS_STALL_MS, 'no data', abort);
-      if (done) break;
-      chunks.push(value);
-    }
-  } catch (e) {
-    void reader.cancel().catch(() => undefined);
-    throw e;
-  }
-  const bytes = new Uint8Array(chunks.reduce((n, c) => n + c.length, 0));
-  let at = 0;
-  for (const c of chunks) {
-    bytes.set(c, at);
-    at += c.length;
-  }
-  return new TextDecoder().decode(bytes);
 }
 
 /**
@@ -233,7 +203,7 @@ async function loadCards(pack: Pick<PackInfo, 'base' | 'cardsFile'>): Promise<Ca
   if (!pack.cardsFile) return {};
   let data: unknown;
   try {
-    data = JSON.parse(await fetchText(new URL(pack.cardsFile, pack.base).href));
+    data = JSON.parse(await fetchText(new URL(pack.cardsFile, pack.base).href, MAX_CARDS_BYTES));
     if (data === null) throw new Error('null');
   } catch (e) {
     throw new PackError(`cards.json: ${e instanceof Error ? e.message : String(e)}`, { cause: e });
@@ -241,17 +211,27 @@ async function loadCards(pack: Pick<PackInfo, 'base' | 'cardsFile'>): Promise<Ca
   return resolveCards(data, pack);
 }
 
+/** The pack's number atlas within the download deadlines (review m13); without it, the canvas atlas. */
 async function loadDigits(pack: PackInfo, loader: THREE.TextureLoader): Promise<Digits> {
   if (!pack.numbers) return canvasDigits();
+  const png = pack.numbers.png;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const picture = loader.loadAsync(png);
   try {
     const [fnt, tex] = await Promise.all([
-      fetch(pack.numbers.fnt).then((r) => (r.ok ? r.text() : Promise.reject(new Error(`numbers.fnt: HTTP ${r.status}`)))),
-      loader.loadAsync(pack.numbers.png),
+      fetchText(pack.numbers.fnt),
+      Promise.race([picture, new Promise<never>((_, reject) => {
+        timer = setTimeout(() => { reject(new Error(`${png}: not loaded`)); }, HEADERS_MS + STALL_MS);
+      })]),
     ]);
     tex.colorSpace = THREE.NoColorSpace;
     return new Digits(parseFnt(fnt), tex);
   } catch {
+    // A picture that still arrives is not used.
+    void picture.then((t) => { t.dispose(); }, () => undefined);
     return canvasDigits();
+  } finally {
+    clearTimeout(timer);
   }
 }
 
@@ -273,8 +253,12 @@ export async function createScene(canvas: HTMLCanvasElement, o: SceneOptions): P
   const page = typeof location === 'undefined' ? 'http://localhost/' : location.href;
   const pack = readPack(o.pack.baseUrl, o.pack.manifest, page);
   const listeners = new Map<SceneEvent, Set<(detail: string) => void>>();
+  // A pack-error nobody has subscribed to yet waits for the first subscriber (review m14).
+  let unheard: string | null = null;
   const emit = (event: SceneEvent, detail: string): void => {
-    for (const cb of listeners.get(event) ?? []) cb(detail);
+    const set = listeners.get(event);
+    if (event === 'pack-error' && !set?.size) unheard ??= detail;
+    for (const cb of set ?? []) cb(detail);
   };
 
   const loader = new THREE.TextureLoader();
@@ -290,10 +274,13 @@ export async function createScene(canvas: HTMLCanvasElement, o: SceneOptions): P
   let redraw = (): void => undefined;
   // Set once the renderer exists: a card texture goes to the GPU when it arrives, not in the frame that shows it.
   let upload: (t: THREE.Texture) => void = () => undefined;
+  // Set when the scene let go of everything (dispose or a rejected createScene): late arrivals are dropped.
+  let released = false;
 
   // Images are decoded off the main thread (ImageBitmap, flipped there as TextureLoader's images are flipped on
   // upload) and go to the GPU when they arrive: neither happens in the frame that first shows them (AC14).
-  const bitmaps = typeof createImageBitmap === 'function' ? new THREE.ImageBitmapLoader() : null;
+  const ua = typeof navigator === 'undefined' ? '' : navigator.userAgent;
+  const bitmaps = imageBitmapsWork(ua, typeof createImageBitmap === 'function') ? new THREE.ImageBitmapLoader() : null;
   bitmaps?.setOptions({ imageOrientation: 'flipY', premultiplyAlpha: 'none' });
   bitmaps?.setCrossOrigin('anonymous');
   const freeTexture = (t: THREE.Texture): void => {
@@ -304,10 +291,14 @@ export async function createScene(canvas: HTMLCanvasElement, o: SceneOptions): P
   // Fixed textures of the tables and actors (required) and the pack's flat images (optional, a failure is silent).
   const fixed = new FixedTextures<THREE.Texture>({
     make: (url, clamp, done) => {
-      if (!bitmaps) return prepare(loader.load(url, (t) => { upload(t); done(true); }, undefined, () => { done(false); }), clamp);
+      if (!bitmaps) return prepare(loader.load(url, (t) => { if (!released) upload(t); done(true); }, undefined, () => { done(false); }), clamp);
       const t = prepare(new THREE.Texture(), clamp);
       t.flipY = false;
       bitmaps.load(url, (image) => {
+        if (released) {
+          image.close();
+          return;
+        }
         t.image = image;
         t.needsUpdate = true;
         upload(t);
@@ -359,14 +350,17 @@ export async function createScene(canvas: HTMLCanvasElement, o: SceneOptions): P
     tex: (ref: TexRef) => fixed.get(ref.url, ref.clamp, true),
     digits,
     lang: o.lang,
-    partnerWord: o.strings?.partner ?? (o.lang === 'en' ? 'Partner' : 'Напарник'),
+    partnerWord: partnerWord(o.strings, o.lang),
     art: (cardId) => cardTextures.art(cardId),
     render: (cardId) => cardTextures.render(cardId),
     image,
     goldenOf,
   };
 
+  // Textures, geometry and the digit atlas are freed while the renderer still knows them (after renderer.dispose()
+  // three no longer deletes them on the GPU).
   const releaseAssets = (): void => {
+    released = true;
     cache.clear();
     cardTextures.dispose();
     for (const t of fixed.all()) freeTexture(t);
@@ -380,14 +374,18 @@ export async function createScene(canvas: HTMLCanvasElement, o: SceneOptions): P
     releaseAssets();
     throw new Error('webgl-unavailable');
   }
+  // A rejected createScene keeps the canvas's context, so the player can try again on the same canvas (review M5).
+  const giveUp = (): void => {
+    releaseAssets();
+    view.dispose(false);
+  };
   upload = (t) => { view.renderer.initTexture(t); };
   let steps: StepScenes;
   try {
     view.warmUp(probes());
     steps = new StepScenes(o.replay, cards);
   } catch (e) {
-    view.dispose();
-    releaseAssets();
+    giveUp();
     throw e;
   }
   const onLost = (e: Event): void => {
@@ -401,12 +399,13 @@ export async function createScene(canvas: HTMLCanvasElement, o: SceneOptions): P
   let marksOn = o.marks;
   let raf = 0;
   const clock0 = performance.now();
-  const release = (): void => {
+  /** `loseContext`: dispose() of a working scene; a rejected createScene keeps the context (review M5). */
+  const release = (loseContext: boolean): void => {
     cancelAnimationFrame(raf);
     playback.finish();
     canvas.removeEventListener('webglcontextlost', onLost);
-    view.dispose();
     releaseAssets();
+    view.dispose(loseContext);
     listeners.clear();
   };
 
@@ -429,12 +428,16 @@ export async function createScene(canvas: HTMLCanvasElement, o: SceneOptions): P
 
   // The first step's textures before the scene is shown (AC8: on screen within 3 s; then what has loaded).
   const first = steps.count > 0 ? textureUrls(steps.snapshot(0), pack, goldenOf) : [];
-  const broken = await Promise.race([
+  let wait: ReturnType<typeof setTimeout> | undefined;
+  const settled = await Promise.race([
     Promise.all(first.map((u) => cache.get(u))).then(() => fixed.settled()),
-    new Promise<null>((r) => setTimeout(() => { r(null); }, 2500)),
+    new Promise<null>((r) => { wait = setTimeout(() => { r(null); }, 2500); }),
   ]);
+  clearTimeout(wait);
+  // A required texture that failed while the first step's art was still loading counts too (review m14).
+  const broken = settled ?? fixed.failed;
   if (broken) {
-    release();
+    release(false);
     throw new PackError(`pack: texture ${broken} did not load`);
   }
   preload(0);
@@ -463,10 +466,16 @@ export async function createScene(canvas: HTMLCanvasElement, o: SceneOptions): P
       let set = listeners.get(event);
       if (!set) listeners.set(event, (set = new Set()));
       set.add(cb);
+      if (event === 'pack-error' && unheard !== null) {
+        // A required texture failed after the first step's window but before anyone listened (review m14).
+        const detail = unheard;
+        unheard = null;
+        queueMicrotask(() => { if (set.has(cb)) cb(detail); });
+      }
       return () => set.delete(cb);
     },
     dispose() {
-      release();
+      release(true);
     },
   };
   // For the package's dev page and the shots (and the AC25 measurements): the state on screen, objects' pixels.

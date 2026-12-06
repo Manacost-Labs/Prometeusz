@@ -188,13 +188,16 @@ export abstract class Actor {
   }
 }
 
-/** Damage splat with its number (Card_Play_Ally_DamageSplat). */
+/** Damage splat with its number (Card_Play_Ally_DamageSplat). Its materials go into the actor's `mats`; the rest
+ * it frees itself. */
 class Splat {
   readonly group = new THREE.Group();
   private readonly num: Num;
   private readonly scale = new THREE.Group();
+  private readonly owned: { dispose(): void }[] = [];
 
-  constructor(owner: Actor, ctx: ActorContext, mats: SceneMaterial[], owned: { dispose(): void }[], size: number) {
+  constructor(owner: Actor, ctx: ActorContext, mats: SceneMaterial[], size: number) {
+    const owned = this.owned;
     const fade = { value: 1 };
     const fx = { ...actorFx(), fade };
     const t = ctx.kit.templates.splat;
@@ -230,6 +233,11 @@ class Splat {
 
   private readonly fade: { value: number };
 
+  dispose(): void {
+    for (const o of this.owned) o.dispose();
+    this.group.removeFromParent();
+  }
+
   set(alpha: number, value: number): void {
     this.group.visible = alpha > 0.001 && value > 0;
     this.fade.value = alpha;
@@ -258,8 +266,11 @@ class MinionActor extends Actor {
       for (const m of this.mats.splice(0)) m.dispose();
       for (const g of this.spells.values()) g.removeFromParent();
       this.spells.clear();
-      this.splat?.group.removeFromParent();
-      this.splat = null;
+      if (this.splat) {
+        this.splat.dispose();
+        this.owned.splice(this.owned.indexOf(this.splat), 1);
+        this.splat = null;
+      }
     }
     this.portraits = [];
     const name: TemplateName = golden ? 'minionGolden' : 'minion';
@@ -306,7 +317,10 @@ class MinionActor extends Actor {
     this.spell('deathrattle', o.deathrattle);
     // Frost: the client's frozen spell when the kit has it, else our tint of the portrait.
     if (this.spell('frozen', o.frozen)) this.fx.frost.value = 0;
-    if (o.splat > 0 && !this.splat) this.splat = new Splat(this, this.ctx, this.mats, this.owned, 1);
+    if (o.splat > 0 && !this.splat) {
+      this.splat = new Splat(this, this.ctx, this.mats, 1);
+      this.owned.push(this.splat);
+    }
     this.splat?.set(o.splat, o.splatValue);
   }
 
@@ -375,7 +389,10 @@ class HeroActor extends Actor {
     const tier = o.side === 'O' && o.tier > 0;
     this.tier.disc.visible = tier;
     this.tier.num.set(String(o.tier), TONES.plain, tier);
-    if (o.splat > 0 && !this.splat) this.splat = new Splat(this, this.ctx, this.mats, this.owned, 1.2);
+    if (o.splat > 0 && !this.splat) {
+      this.splat = new Splat(this, this.ctx, this.mats, 1.2);
+      this.owned.push(this.splat);
+    }
     this.splat?.set(o.splat, o.splatValue);
   }
 }

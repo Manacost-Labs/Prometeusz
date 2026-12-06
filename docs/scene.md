@@ -24,11 +24,20 @@ await scene.show(1, { animate: true, speed: 2 });   // resolves when the step's 
 - `createScene` rejects with `PackError` when what the scene needs cannot be read: the manifest is not an object or
   names a file outside the pack, `cards.json` does not load, is not JSON or not an object, the `scene` section (or the
   R3D export) does not load, has broken mesh bytes or no minion template or tavern board, or a texture of the tables
-  and actors fails. It rejects with a plain `Error('webgl-unavailable')` when the browser has no WebGL or the renderer
-  cannot be made. The player shows its error state. Before resolving it waits (at most 2.5 s) for the first step's
-  portraits and every fixed texture, and compiles every shader program. Every exit by error frees what was made.
+  and actors fails (also one that failed while the first step's art was still loading). It rejects with a plain
+  `Error('webgl-unavailable')` when the browser has no WebGL or the renderer cannot be made. The player shows its error
+  state. Before resolving it waits (at most 2.5 s) for the first step's portraits and every fixed texture, and compiles
+  every shader program. Every exit by error frees what was made.
+- **The canvas after a rejection and after `dispose()`.** A rejected `createScene` frees everything it made but keeps
+  the canvas's WebGL context: the same canvas can be passed to `createScene` again ("Повторить"). `dispose()` of a
+  scene that was created loses the context: the next `createScene` goes to a new canvas.
+- **Deadlines of the scene's own downloads** (`src/fetch.ts`): `cards.json`, the `scene` section and its meshes, the
+  R3D export, the pack's models and `numbers.fnt` each get the response headers within 10 s and never wait more than
+  10 s for the next byte; past either the download is aborted and `createScene` rejects with `PackError`. The
+  number atlas's picture that does not come within 20 s gives the canvas atlas, as a missing atlas does.
 - Required and optional: only the manifest, `cards.json`, the tables and their textures are required. A required
-  texture failing after `createScene` resolved emits `pack-error`; an optional picture (the pack's `images`: the gold
+  texture failing after `createScene` resolved emits `pack-error` (one that failed before anyone subscribed goes to the
+  first subscriber); an optional picture (the pack's `images`: the gold
   coin, the armor icon, the damage splat image) failing is silent and the scene goes on without it; a card portrait or
   render failing gives the stand-in and `missing-art`, never an error.
 - `show(i, { animate })`: a running animation is first brought to its end; `animate: false` (or `reducedMotion`)
@@ -48,9 +57,9 @@ await scene.show(1, { animate: true, speed: 2 });   // resolves when the step's 
   fetches it itself with the player's deadlines: 10 s until the response headers (`CARDS_HEADERS_MS`) and 10 s
   without a single byte of the body (`CARDS_STALL_MS`); past either, `PackError`.
 - `CreateScene = typeof createScene` and `CardsJson` are exported types for the player's point of attachment.
-- `SceneOptions.strings` (optional, an addition to the contract to agree with the coordinator): the words the scene
-  draws itself, from the player's i18n. Today one: `partner`, the Duos partner mark (key proposed for the player:
-  `Player.Scene.Partner`). Without it the scene uses "Напарник" / "Partner" by `lang`.
+- `SceneOptions.strings?: { partner?: string }` (contract, accepted 06.12): the words the scene draws itself, from the
+  player's i18n. Today one: `partner`, the Duos partner mark, by the player's key `Player.Scene.Partner`. Without it
+  the scene uses "Напарник" / "Partner" by `lang` (`partnerWord`).
 - `PackError` (`readonly name = 'PackError'`) is exported for `instanceof`.
 - `setMarks(on)`: our step marks (design.md §П3), drawn only while no animation runs; they fade in over 120 ms. Rings
   follow each object's outline on screen (the footprint `cardAt` uses): the actor's in `acting`, the target's in
@@ -65,8 +74,9 @@ await scene.show(1, { animate: true, speed: 2 });   // resolves when the step's 
   калибровать).
 - `on('missing-art' | 'webgl-lost' | 'pack-error', cb)`: a card id without art (once per card), the lost context, a
   required texture of the tables that failed. Returns the unsubscribe function.
-- `dispose()` frees the actors, the boards' materials and geometry, every texture (cards, stand-ins, fixed, the digit
-  atlas) and the WebGL context.
+- `dispose()` deletes every texture (cards, stand-ins, fixed, the digit atlas) and the kit's geometry one by one while
+  the renderer still knows them, then the actors, the boards' materials and the renderer, and loses the WebGL
+  context. Images arriving after it are dropped.
 - `replay` is `BgReplay` of `@hearthpulse/hpr` (the contract names it `Replay`).
 
 The pure parts are exported for the player and the tests: `snapshot`, `frameContexts`, `choreograph`, `sceneAt`,
@@ -128,8 +138,10 @@ shows the dark slot (one texture shared by all loading cards); when it arrives t
 reduced motion. A card the pack lists in `art.missing`, or whose image fails, gets the stand-in (dark slot and its
 name) and one `missing-art` event; named stand-ins are kept in a second LRU of 64 and disposed when evicted
 (`src/assets.ts`). Frames allocate nothing: `sceneAt` writes into the state of the previous frame of the same step.
-Every image, card or table, is decoded off the main thread (`ImageBitmap`) and goes to the GPU when it arrives, not
-in the first frame that shows it; the shots count the shader programs linked while the x4 combat plays (none
+Card and table images are decoded off the main thread as `ImageBitmap` where three.js itself uses it (not without
+`createImageBitmap`, not in Safari before 17 or Firefox before 98, whose `ImageBitmap` options are not applied;
+`imageBitmapsWork` in `src/assets.ts`), elsewhere and for the digit atlas by TextureLoader. Either way a texture goes
+to the GPU when it arrives, not in the first frame that shows it; the shots count the shader programs linked while the x4 combat plays (none
 expected after the warm-up).
 
 Every file the manifest, the `scene` section and the models name must resolve inside the pack's folder (no `..`,
@@ -172,9 +184,14 @@ npm run -w @hearthpulse/scene shots
 
 The script goes through `scripts/run-locked.ps1` (mutex `Hearthpulse.LocalCheck`; it waits while Hearthstone.exe
 runs and checks again once it holds the mutex) and refuses to start without it (exit 2). It checks the game itself as
-well: before it starts, before each page, each snapshot and the trace. When the game appears it closes the browser and
-the server, removes the files of this run and exits with 3. The dev server never serves dot folders (`.cache`) or
-anything outside its folders, whatever the spelling of the separator (`dev/serve.ts`).
+well: every 5 s while it runs (also inside the texture waits and the x4 combat), and before it starts, before each
+browser, page, snapshot and the trace. When the game appears it closes the browser and the server, removes the files
+of this run and exits with 3. The dev server never serves dot folders (`.cache`) or anything outside its folders,
+whatever the spelling of the separator (`dev/serve.ts`).
+
+The shots also check the canvas after a rejection: with every table texture answering 404 the dev page's
+`createScene` rejects with `PackError`, then `window.__retry()` creates the scene again on the same canvas with the
+textures back; `report.json` → `retry` holds both outcomes, `retry.png` the second scene.
 
 `SHOTS_DIR` (default `packages/scene/shots/`, git-ignored) gets `tavern`, `buy-mid`, `play-mid`, `combat-start`,
 `attack-mid`, `deaths-mid`, `combat-end` (design.md §П1 moments), `hero-choice`, `discover`, `marks`, plus
@@ -202,7 +219,9 @@ of the x4 combat at an unlimited frame rate; the same combat is then measured ag
   with the sword, the crosshairs and rings along the outline.
 - `test/pack.test.ts`: paths out of the pack refused; mesh ranges and indices checked.
 - `test/serve.test.ts`: the dev server answers 404 for `%5C.cache%5Cx` and other ways out.
-- `test/kit.test.ts`: a pack model read back into Unity space (X, `v`, winding, node matrices); broken GLBs refused.
+- `test/fetch.test.ts`: the deadlines of the scene's own downloads (no headers, a stalled body, the byte cap).
+- `test/kit.test.ts`: a pack model read back into Unity space (X, `v`, winding, node matrices); broken GLBs refused,
+  negative offsets too.
 - `test/section.test.ts`: a synthetic `scene` section: files in the pack, roots, portrait slot, frame attach, spell
   pose from the FSM.
 - `test/textures.test.ts` (AC14): at most 256 textures, the least recently used evicted and disposed, one load per

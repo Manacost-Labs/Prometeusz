@@ -6,6 +6,7 @@
 //   from the pack's `models` (glTF binaries converted back to Unity space, docs/assets.md "Model conventions").
 import * as THREE from 'three';
 import type { MatDef, TexRef } from './materials.ts';
+import { fetchBuffer, fetchJson } from '../fetch.ts';
 import { indicesWithin, meshGeometry, type RawMesh } from './buffers.ts';
 import { sectionKit, type FsmDoc, type SecScene } from './section.ts';
 import { inPack, PackError, type SceneSource } from '../pack.ts';
@@ -78,11 +79,7 @@ const BOARDS = { tavern: ['Default_1T_Board'], combat: ['Default_C_Board', 'Baco
 /** The price gem: the file has no prices (AC15), so the gem is not drawn. */
 const HIDDEN = new Set(['Gem_Mana']);
 
-async function json<T>(url: string): Promise<T> {
-  const r = await fetch(url);
-  if (!r.ok) throw new Error(`${url}: HTTP ${r.status}`);
-  return (await r.json()) as T;
-}
+const json = fetchJson;
 
 function r3dMat(m: R3DMat, dir: string, wraps: Map<string, [number, number]>): MatDef {
   const tex: Record<string, TexRef | undefined> = {};
@@ -105,9 +102,7 @@ async function loadR3D(dir: string, specUrl: string): Promise<{ scene: R3DScene;
   const geos = new Map<string, THREE.BufferGeometry>();
   await Promise.all(scene.meshes.map(async (g) => {
     const url = inPack(`mesh/${g.id}.bin`, dir);
-    const r = await fetch(url);
-    if (!r.ok) throw new Error(`${url}: HTTP ${r.status}`);
-    geos.set(g.id, meshGeometry(g, await r.arrayBuffer()));
+    geos.set(g.id, meshGeometry(g, await fetchBuffer(url)));
   }));
   return { scene, spec, geos, mats };
 }
@@ -223,8 +218,11 @@ export function readGlb(bytes: ArrayBuffer): THREE.BufferGeometry {
     const bv = doc.bufferViews[a.bufferView];
     if (!bv) return fail(`buffer view ${String(a.bufferView)} is missing`);
     const n = a.count * (COMPONENTS[type] ?? 1);
-    const start = (bv.byteOffset ?? 0) + (a.byteOffset ?? 0);
-    if (!Number.isInteger(n) || n < 0 || (a.byteOffset ?? 0) + n * 4 > bv.byteLength || start + n * 4 > binLen) {
+    const viewAt = bv.byteOffset ?? 0;
+    const at = a.byteOffset ?? 0;
+    const start = viewAt + at;
+    const whole = (v: number): boolean => Number.isInteger(v) && v >= 0;
+    if (!whole(n) || !whole(viewAt) || !whole(at) || !whole(bv.byteLength) || at + n * 4 > bv.byteLength || start + n * 4 > binLen) {
       fail(`accessor ${String(i)} runs past its view or the BIN chunk`);
     }
     const off = binStart + start;
@@ -317,9 +315,7 @@ async function loadPackKit(models: Readonly<Record<string, PackModel | undefined
     if (!model) return;
     const nodes = model.nodes.filter((n) => spec.nodes.includes(base(n.path)));
     const parts = await Promise.all(nodes.map(async (n, i): Promise<Part> => {
-      const r = await fetch(inPack(n.mesh.file, baseUrl));
-      if (!r.ok) throw new Error(`${n.mesh.file}: HTTP ${r.status}`);
-      const geometry = readGlb(await r.arrayBuffer());
+      const geometry = readGlb(await fetchBuffer(inPack(n.mesh.file, baseUrl)));
       const matrix = unmirrorMatrix(n.matrix);
       if (spec.scale !== undefined) {
         const p = new THREE.Vector3(), q = new THREE.Quaternion(), s = new THREE.Vector3();
@@ -359,11 +355,7 @@ async function buildKit(src: SceneSource, models: Readonly<Record<string, PackMo
       json<SecScene>(src.file),
       src.fsm ? json<FsmDoc>(src.fsm).catch(() => null) : Promise.resolve(null),
     ]);
-    kit = await sectionKit(scene, fsm, packBase, async (url) => {
-      const r = await fetch(url);
-      if (!r.ok) throw new Error(`${url}: HTTP ${r.status}`);
-      return r.arrayBuffer();
-    });
+    kit = await sectionKit(scene, fsm, packBase, fetchBuffer);
   } else {
     const [r3d, pack] = await Promise.all([loadR3DKit(src.src), loadPackKit(models, packBase).catch(() => ({}))]);
     kit = { boards: r3d.boards, templates: { ...r3d.templates, ...pack } };

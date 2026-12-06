@@ -19,6 +19,8 @@ declare global {
     __scene?: ReplayScene & { debug: Debug };
     __ready?: boolean;
     __error?: string;
+    __errorName?: string;
+    __retry?: () => Promise<void>;
     __events?: string[];
   }
 }
@@ -91,7 +93,16 @@ async function main(): Promise<void> {
   window.__ready = true;
 }
 
-main().catch((e: unknown) => {
+// A failed start can be tried again on the same canvas, as the player's "Повторить" (the shots check it, review M5).
+function failed(e: unknown): void {
   window.__error = e instanceof Error ? e.message : String(e);
+  window.__errorName = e instanceof Error ? e.name : 'Error';
+  window.__retry = () => {
+    delete window.__error;
+    delete window.__errorName;
+    return main().catch(failed);
+  };
   console.error(e);
-});
+}
+
+main().catch(failed);

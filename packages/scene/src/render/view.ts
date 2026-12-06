@@ -40,6 +40,12 @@ function boardGroup(parts: readonly Part[], ctx: ActorContext): THREE.Group {
 
 const path = (d: string): Path2D => new Path2D(d);
 
+/** Frees the renderer's own GPU objects; the context is lost only when asked (review M5). */
+export function freeRenderer(r: Pick<THREE.WebGLRenderer, 'dispose' | 'forceContextLoss'>, loseContext: boolean): void {
+  r.dispose();
+  if (loseContext) r.forceContextLoss();
+}
+
 /** Our marks drawn with Canvas 2D into a texture over the frame; the canvas is redrawn only when the picture changes. */
 class MarksLayer {
   readonly canvas = document.createElement('canvas');
@@ -284,8 +290,12 @@ export class SceneView {
     return [(vp.x + px) / pr, (vp.y + py) / pr];
   }
 
-  /** Frees the actors, the boards' materials, our own meshes and the WebGL context. */
-  dispose(): void {
+  /**
+   * Frees the actors, the boards' materials and geometry, our own meshes and the renderer. `loseContext`: also lose
+   * the canvas's WebGL context (`dispose()` of a scene); a rejected `createScene` keeps it, so the caller can pass
+   * the same canvas again (review M5).
+   */
+  dispose(loseContext = true): void {
     for (const a of [...this.actors.values(), ...this.warm]) a.dispose();
     this.actors.clear();
     this.warm.length = 0;
@@ -297,7 +307,6 @@ export class SceneView {
       for (const m of list) m.dispose();
     });
     this.marks.dispose();
-    this.renderer.dispose();
-    this.renderer.forceContextLoss();
+    freeRenderer(this.renderer, loseContext);
   }
 }

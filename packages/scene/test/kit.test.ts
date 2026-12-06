@@ -94,3 +94,14 @@ describe('a broken model file is a PackError, never a shorter mesh (review m3)',
     expect(() => readGlb(swap('"count":3,"type":"VEC3"', '"count":9,"type":"VEC3"'))).toThrow(/runs past/);
   });
 });
+
+describe('negative or fractional offsets are refused (review N4)', () => {
+  it('a buffer view that starts before the BIN chunk', () => {
+    const bytes = new Uint8Array(glb([1, 2, 3, 4, 5, 6, 7, 8, 9], [0, 0.25, 1, 0, 0.5, 1], [0, 1, 2]));
+    const text = new TextDecoder().decode(bytes);
+    const i = text.indexOf('"byteOffset":36,');
+    expect(i).toBeGreaterThan(0);
+    bytes.set(new TextEncoder().encode('"byteOffset":-4,'), i);
+    expect(() => readGlb(bytes.buffer)).toThrow(/runs past/);
+  });
+});

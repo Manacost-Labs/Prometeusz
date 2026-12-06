@@ -52,6 +52,11 @@ export function serve(prefix: string, root: string): Handler {
     res.setHeader('Content-Type', TYPES[extname(file).toLowerCase()] ?? 'application/octet-stream');
     res.setHeader('Content-Length', String(size));
     res.setHeader('Cache-Control', 'no-cache');
-    createReadStream(file).pipe(res);
+    const stream = createReadStream(file);
+    stream.on('error', () => {
+      if (!res.headersSent) res.statusCode = 500;
+      res.end();
+    });
+    stream.pipe(res);
   };
 }

@@ -8,7 +8,8 @@ import { createActor, GEM_FIT, type ActorContext } from '../src/render/actors.ts
 import type { Kit } from '../src/render/kit.ts';
 import { drawPartners, drawStepMarks } from '../src/render/marks-draw.ts';
 import { Digits, type BmFont } from '../src/render/numbers.ts';
-import { StepScenes } from '../src/scene.ts';
+import { freeRenderer } from '../src/render/view.ts';
+import { partnerWord, StepScenes } from '../src/scene.ts';
 import { fixtureReplay } from './fixtures.ts';
 
 /** A synthetic atlas: digits 40 units of advance on an 80-unit line. */
@@ -97,6 +98,52 @@ describe('numbers fit their gem (QA Q3)', () => {
     geo.computeBoundingBox();
     const box = geo.boundingBox as THREE.Box3;
     expect(box.min.x + box.max.x).toBeCloseTo(0, 5);
+  });
+});
+
+describe('the actors fit their stat numbers to the gem (QA Q3, repeat check)', () => {
+  /** Widths of the digit meshes' text in the actor (geometry of each number, in its own units). */
+  const widths = (root: THREE.Object3D): number[] => digitMeshes(root).filter((m) => m.visible).map((m) => {
+    const geo = (m as Partial<THREE.Mesh>).geometry as THREE.BufferGeometry;
+    geo.computeBoundingBox();
+    const box = geo.boundingBox as THREE.Box3;
+    return box.max.x - box.min.x;
+  });
+
+  it('a minion with 2900 attack and health: both numbers within GEM_FIT', () => {
+    const a = createActor('minion', context());
+    a.apply({ ...(all('minion')[0] as Obj), attack: 2900, health: 2900, golden: false }, 0);
+    const w = widths(a.root);
+    expect(w).toHaveLength(2);
+    for (const x of w) expect(x).toBeLessThanOrEqual(GEM_FIT + 1e-6);
+    expect(Math.max(...w)).toBeGreaterThan(GEM_FIT * 0.9);
+  });
+
+  it("a hero with 2900 health: the number within GEM_FIT", () => {
+    const a = createActor('hero', context());
+    a.apply({ ...(all('hero')[0] as Obj), health: 2900, armor: 0 }, 0);
+    const w = widths(a.root);
+    expect(w).toHaveLength(1);
+    expect(w[0]).toBeLessThanOrEqual(GEM_FIT + 1e-6);
+  });
+});
+
+describe('the word of the partner mark (review m9, QA)', () => {
+  it("the player's string when given, else ours by lang", () => {
+    expect(partnerWord({ partner: 'Teammate' }, 'ru')).toBe('Teammate');
+    expect(partnerWord(undefined, 'ru')).toBe('Напарник');
+    expect(partnerWord({}, 'en')).toBe('Partner');
+  });
+});
+
+describe('a rejected createScene keeps the canvas context; dispose loses it (review M5)', () => {
+  it('freeRenderer loses the context only when asked', () => {
+    const calls: string[] = [];
+    const r = { dispose: () => { calls.push('dispose'); }, forceContextLoss: () => { calls.push('lose'); } };
+    freeRenderer(r, false);
+    expect(calls).toEqual(['dispose']);
+    freeRenderer(r, true);
+    expect(calls).toEqual(['dispose', 'dispose', 'lose']);
   });
 });
 

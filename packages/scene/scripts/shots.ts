@@ -1,7 +1,8 @@
 // Snapshots of the scene's dev page on the real pack and a frame-time trace of a combat at x4.
 // Only through `npm run -w @hearthpulse/scene shots`: run-locked.ps1 takes the shared-PC mutex Hearthpulse.LocalCheck
-// and waits while Hearthstone.exe runs. The script checks the game itself too (review M1): before it starts, before
-// each page, snapshot and trace; when the game appears it stops, removes the files it wrote and exits with 3.
+// and waits while Hearthstone.exe runs. The script checks the game itself too (review M1, m11): every 5 s while it
+// runs, and before each page, snapshot and trace; when the game appears it stops, removes the files it wrote and exits
+// with 3. It also checks that a createScene rejected after its renderer was made leaves the canvas usable (review M5).
 // SHOTS_DIR (default packages/scene/shots/, git-ignored), HP_ASSETS_DIR / HP_SCENE_DIR as for the dev server,
 // CHROME (default Playwright's chromium-1255), GL=swiftshader for software rendering.
 import { execFileSync } from 'node:child_process';
@@ -36,15 +37,21 @@ let server: ViteDevServer | null = null;
 let browser: Browser | null = null;
 const written: string[] = [];
 
+let stopping = false;
+
 /** Stops the run when the game has started: browser and server closed, this run's files removed. */
 async function guard(where: string): Promise<void> {
-  if (!gameRunning()) return;
+  if (stopping || !gameRunning()) return;
+  stopping = true;
   console.error(`shots: Hearthstone.exe started (${where}); stopped, ${written.length} files of this run removed`);
   for (const f of written) rmSync(f, { force: true });
   await browser?.close().catch(() => undefined);
   await server?.close().catch(() => undefined);
   process.exit(3);
 }
+
+// Between the checkpoints too: a game started during a long wait (textures, the x4 combat) stops the run within 5 s.
+const watch = setInterval(() => { void guard('watch'); }, 5000);
 
 const here = fileURLToPath(new URL('.', import.meta.url));
 const root = resolve(here, '..');
@@ -116,6 +123,35 @@ const kinds = await first.evaluate<string[]>(KINDS);
 await first.close();
 
 const report: Record<string, unknown> = {};
+
+// Review M5: every table texture answers 404, createScene rejects with PackError; then the same canvas, the same
+// page, the textures back: createScene must resolve and draw. The expected errors stay out of `problems`.
+async function retryCheck(): Promise<Record<string, unknown>> {
+  await guard('before the retry check');
+  const page = await (browser as Browser).newPage({ viewport: { width: 1600, height: 960 }, deviceScaleFactor: 1 });
+  const tables = /\/tex\/[^/?]+(\?.*)?$/;
+  let refused = 0;
+  await page.route(tables, (r) => { refused++; void r.fulfill({ status: 404, body: '' }); });
+  await page.goto(`${base}?shot=1&src=${encodeURIComponent(fixture)}`);
+  await page.waitForFunction('window.__ready === true || window.__error !== undefined', null, { timeout: 60_000 });
+  const firstTry = await page.evaluate<string>('window.__ready === true ? "resolved" : `${window.__errorName}: ${window.__error}`');
+  await page.unroute(tables);
+  await page.evaluate('window.__retry()');
+  await page.waitForFunction('window.__ready === true || window.__error !== undefined', null, { timeout: 60_000 });
+  const secondTry = await page.evaluate<string>('window.__ready === true ? "resolved" : `${window.__errorName}: ${window.__error}`');
+  let drawn = 0;
+  if (secondTry === 'resolved') {
+    await page.evaluate('window.__scene.debug.draw()');
+    drawn = await page.evaluate<number>('window.__scene.debug.programs()');
+    await guard('before retry.png');
+    written.push(join(out, 'retry.png'));
+    await page.locator('#stage').screenshot({ path: join(out, 'retry.png') });
+  }
+  await page.close();
+  if (!firstTry.startsWith('PackError') || secondTry !== 'resolved') problems.push(`retry check: ${firstTry} -> ${secondTry}`);
+  return { refusedTableTextures: refused, firstTry, secondTry, programsAfterRetry: drawn };
+}
+report.retry = await retryCheck();
 const positions: Record<string, unknown> = {};
 const cardAt: Record<string, unknown> = {};
 for (const shot of SHOTS) {
@@ -185,6 +221,7 @@ const work = await measure(unlimited, join(out, 'trace-x4.json'));
 await unlimited.close();
 await (browser).close();
 // The same combat at the display's frame rate.
+await guard('before the second browser');
 browser = await chromium.launch({ executablePath: chrome, headless: true, args: gl });
 const paced = await open('');
 const vsync = await measure(paced, null);
@@ -196,5 +233,6 @@ writeFileSync(join(out, 'positions.json'), JSON.stringify(positions, null, 1) + 
 writeFileSync(join(out, 'network.json'), JSON.stringify(Object.fromEntries(hosts), null, 2) + '\n');
 writeFileSync(join(out, 'report.json'), JSON.stringify({ shots: report, cardAt, problems }, null, 2) + '\n');
 console.log(JSON.stringify({ out, report, hosts: Object.fromEntries(hosts), problems: problems.slice(0, 20) }, null, 2));
+clearInterval(watch);
 await browser.close();
 await (server).close();

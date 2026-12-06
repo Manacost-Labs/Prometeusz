@@ -2,6 +2,7 @@
 // with a dark outline, BMFont text format). Buffed and damaged values are the same glyphs tinted (design.md §Э4).
 // Without the atlas the digits come from a canvas in the OFL fallback stack (design.md §Э3).
 import * as THREE from 'three';
+import { PALETTE } from '../palette.ts';
 
 export interface Glyph { x: number; y: number; w: number; h: number; xo: number; yo: number; adv: number }
 
@@ -144,8 +145,8 @@ export function canvasDigits(): Digits {
     g.textBaseline = 'alphabetic';
     g.lineJoin = 'round';
     g.lineWidth = 9;
-    g.strokeStyle = '#050508';
-    g.fillStyle = '#ffffff';
+    g.strokeStyle = PALETTE.statOutline;
+    g.fillStyle = PALETTE.statPlain;
     chars.split('').forEach((ch, i) => {
       const w = Math.ceil(g.measureText(ch).width) + 12;
       g.strokeText(ch, i * cell + 6, size + 6);
@@ -161,7 +162,7 @@ export function canvasDigits(): Digits {
 
 /** Tints of design.md §Э4: white, buffed green, damaged red. Калибровать against the game. */
 export const TONES = {
-  plain: new THREE.Color(0xffffff),
-  buffed: new THREE.Color(0x38f424),
-  damaged: new THREE.Color(0xff5a4c),
+  plain: new THREE.Color(PALETTE.statPlain),
+  buffed: new THREE.Color(PALETTE.statBuffed),
+  damaged: new THREE.Color(PALETTE.statDamaged),
 } as const;

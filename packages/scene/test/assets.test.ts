@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CardTextures, FixedTextures, STAND_IN_CAPACITY } from '../src/assets.ts';
+import { CardTextures, FixedTextures, imageBitmapsWork, STAND_IN_CAPACITY } from '../src/assets.ts';
 import { TextureCache, type TextureSource } from '../src/textures.ts';
 
 /** Loads that finish when the test says so. */
@@ -63,6 +63,26 @@ describe('card textures: what the actors get while art loads (QA Q1, Q7)', () =>
     expect(textures.art('BG_A')).toBe('tex:art/BG_A.webp');
   });
 
+  it('the scene hears of a texture whose load the preload started (QA Q1′)', async () => {
+    const { source, cache, log, textures } = cards();
+    cache.preload(['art/BG_A.webp']);
+    const slot = textures.art('BG_A');
+    expect(textures.art('BG_A')).toBe(slot);
+    expect(log.arrived).toBe(0);
+    source.arrive('art/BG_A.webp');
+    await tick();
+    expect(log.arrived).toBe(1);
+    expect(textures.art('BG_A')).toBe('tex:art/BG_A.webp');
+  });
+
+  it('an id that is not a card id is never put into a URL: the stand-in (review N5)', () => {
+    const { source, log, textures } = cards();
+    expect(textures.render('..')).toMatch(/^r:Name of \.\./);
+    expect(textures.art('BG/../x')).toMatch(/^a:Name of BG/);
+    expect(source.waiting.size).toBe(0);
+    expect(log.missing).toEqual(['..', 'BG/../x']);
+  });
+
   it('a card without art gets its named stand-in, reported once', async () => {
     const { source, log, textures } = cards(['BG_NOART']);
     expect(textures.art('BG_NOART')).toMatch(/^a:Name of BG_NOART/);
@@ -119,11 +139,41 @@ describe('fixed textures: required and optional (QA Q2)', () => {
     expect(log.fatal).toEqual(['textures/board.png']);
   });
 
+  it('a required failure is known at once, before every load settles (review m14); an optional one is not', () => {
+    const { done, textures } = fixed();
+    textures.get('ui/gold.png', [true, true], false);
+    textures.get('textures/board.png', [false, false], true);
+    textures.get('textures/slow.png', [false, false], true);
+    done.get('ui/gold.png')?.(false);
+    expect(textures.failed).toBeNull();
+    done.get('textures/board.png')?.(false);
+    expect(textures.failed).toBe('textures/board.png');
+  });
+
   it('one load per URL and wrap mode', () => {
     const { textures } = fixed();
     const a = textures.get('t.png', [true, true], true);
     expect(textures.get('t.png', [true, true], true)).toBe(a);
     textures.get('t.png', [false, true], true);
     expect([...textures.all()]).toHaveLength(2);
+  });
+});
+
+describe('ImageBitmap only where three.js itself takes it (review m12)', () => {
+  const UA = {
+    chrome: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+    safari166: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/16.6 Safari/605.1.15',
+    safari17: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15',
+    firefox97: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:97.0) Gecko/20100101 Firefox/97.0',
+    firefox98: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:98.0) Gecko/20100101 Firefox/98.0',
+  };
+
+  it('Chrome, Safari 17, Firefox 98: ImageBitmap; Safari 16.6, Firefox 97, no createImageBitmap: TextureLoader', () => {
+    expect(imageBitmapsWork(UA.chrome, true)).toBe(true);
+    expect(imageBitmapsWork(UA.safari17, true)).toBe(true);
+    expect(imageBitmapsWork(UA.firefox98, true)).toBe(true);
+    expect(imageBitmapsWork(UA.safari166, true)).toBe(false);
+    expect(imageBitmapsWork(UA.firefox97, true)).toBe(false);
+    expect(imageBitmapsWork(UA.chrome, false)).toBe(false);
   });
 });
