@@ -1,6 +1,8 @@
 // Smoke render of the pack's `scene` section (manual check, see shot.mjs): loads scene.json, layout.json and fsm.json
 // from /pack/scene, puts the tavern or combat board, Bob or the opposing hero, our hero, tavern buttons, the hero power
 // and a few minions with keyword spells into the zones of layout.json, and draws them with the game camera.
+// Also the hand, Bob's spell, leaderboard, tier badge and gold, the corners in their FlipToCombat pose, and the hero
+// choice and end screen (board=herochoice|place); places only the game's code knows are smoke guesses.
 // Shaders: the families of research-3d/render/view.js (R3D section 6), unchanged. Not the player: no animation, no
 // numbers; spells stand in the pose their FSM's birth state ends in.
 import * as THREE from 'three';
@@ -67,9 +69,9 @@ void main(){ vUv = uv * st0.xy + st0.zw; vUv1 = uv1x * st1.xy + st1.zw; vCol = c
   vN = normalize(mat3(modelMatrix) * normal); vW = (modelMatrix * vec4(position,1.0)).xyz;
   gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`;
 
-function makeMaterial(m, portrait) {
+function makeMaterial(m, portrait, swaps = {}) {
   const T = (slot) => (slot === '_MainTex' && portrait) ? texture(null, portrait)
-    : (m.tex[slot] ? texture(m.tex[slot].tex) : null);
+    : (m.tex[slot] ? texture(swaps[m.tex[slot].tex] || m.tex[slot].tex) : null);
   const st = (slot) => m.tex[slot] ? new THREE.Vector4(m.tex[slot].scale[0], m.tex[slot].scale[1], m.tex[slot].offset[0],
     m.tex[slot].offset[1]) : new THREE.Vector4(1, 1, 0, 0);
   const col = (k, d = [1, 1, 1, 1]) => new THREE.Vector4(...(m.colors[k] || d));
@@ -87,7 +89,7 @@ function makeMaterial(m, portrait) {
   const Lc = 'vec3 Lterm(){ return mix(vCol.rgb, ambient + lightCol, lightBlend); }';
   const card = ['Custom/Card/UnlitTexture', 'Hero/Unlit/Unlit_Texture', 'Custom/Card/UnlitTextureReflection',
     'Custom/Card/Unlit_Desaturate_2Texture2uv', 'Custom/Card/Unlit_Portrait', 'Hero/Diffuse/DiffuseAlphaMaskScroller'];
-  if (sh.startsWith('Hero/Multiply')) {
+  if (sh.startsWith('Hero/Multiply') || sh.endsWith('Particle Multiply')) {
     uniforms.map.value = T('_MainTex'); uniforms.st0.value = st('_MainTex');
     frag = `uniform sampler2D map; uniform vec4 tint; uniform vec3 ambient; uniform vec3 lightCol; uniform float lightBlend;
       varying vec2 vUv; varying vec4 vCol;
@@ -138,7 +140,8 @@ function makeMaterial(m, portrait) {
           float lum = dot(vec3(0.3, 0.59, 0.11), c.rgb); vec4 d = mix(c, lum * (tint - darkC) + darkC, desat); d = mix(d, avgLum, contrast);
           vec4 L = vec4(Lterm(), 1.0) * tint; d = min(d, (d + 0.15) * L); gl_FragColor = vec4(d.rgb * inten, 1.0); }`;
     }
-  } else if (sh === 'Hero/Unlit/Unlit_TransparentColor') {
+  } else if (['Hero/Unlit/Unlit_TransparentColor', 'Hero/Unlit_Transparent', 'Unlit/Transparent',
+    'Obsolete/Pegasus/UnlitTransparent'].includes(sh)) {
     uniforms.map.value = T('_MainTex'); uniforms.st0.value = st('_MainTex');
     frag = 'uniform sampler2D map; uniform vec4 tint; varying vec2 vUv; void main(){ gl_FragColor = texture2D(map, vUv) * tint; }';
     blending = { blending: THREE.CustomBlending, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneMinusSrcAlphaFactor };
@@ -157,7 +160,7 @@ function makeMaterial(m, portrait) {
     frag = `uniform sampler2D map; uniform vec4 tint2; varying vec2 vUv;
       void main(){ gl_FragColor = vec4(texture2D(map, vUv).rgb * tint2.rgb * 2.0 * tint2.a, 1.0); }`;
     blending = { blending: THREE.AdditiveBlending }; transparent = true; depthWrite = false;
-  } else if (sh === 'Effects/FX_Transparent_ColorAsAlpha') {
+  } else if (sh.endsWith('Transparent_ColorAsAlpha')) {
     uniforms.map.value = T('_MainTex'); uniforms.st0.value = st('_MainTex');
     uniforms.inten = { value: f('_Intensity', 1) }; uniforms.alphaI = { value: f('_AlphaIntensity', 1) };
     frag = `uniform sampler2D map; uniform vec4 tint; uniform float inten; uniform float alphaI; varying vec2 vUv;
@@ -179,9 +182,9 @@ function makeMaterial(m, portrait) {
 
 const materials = Object.fromEntries(scene.materials.map((m) => [m.id, m]));
 const matCache = new Map();
-function material(id, portrait) {
-  const key = `${id}|${portrait || ''}`;
-  if (!matCache.has(key)) matCache.set(key, makeMaterial(materials[id], portrait));
+function material(id, portrait, swaps = {}) {
+  const key = `${id}|${portrait || ''}|${JSON.stringify(swaps)}`;
+  if (!matCache.has(key)) matCache.set(key, makeMaterial(materials[id], portrait, swaps));
   return matCache.get(key);
 }
 
@@ -213,22 +216,57 @@ const M = (a) => new THREE.Matrix4().fromArray(a);
 function trs(p, r, s) {
   return new THREE.Matrix4().compose(new THREE.Vector3(...p), new THREE.Quaternion(...r), new THREE.Vector3(...s));
 }
+// A pose is a scale array (a spell's FSM pose) or {p, r, s, active} (an Animator state's pose, scene.json).
 function matrices(instance, poses = {}, rootIdentity = true) {
   const out = [];
-  instance.transforms.forEach((t, i) => {
-    const local = trs(t.p, t.r, poses[t.path] || t.s);
+  instance.transforms.forEach((t) => {
+    const pose = poses[t.path];
+    const local = Array.isArray(pose) ? trs(t.p, t.r, pose)
+      : trs((pose && pose.p) || t.p, (pose && pose.r) || t.r, (pose && pose.s) || t.s);
     out.push(t.parent < 0 ? (rootIdentity ? new THREE.Matrix4() : local) : out[t.parent].clone().multiply(local));
   });
   return out;
+}
+// Whether each transform is active once the pose's `active` flags apply, and whether a pose touched it or a parent.
+function activity(instance, poses) {
+  const active = []; const touched = [];
+  instance.transforms.forEach((t, i) => {
+    const pose = poses[t.path];
+    const own = (pose && !Array.isArray(pose) && pose.active !== undefined) ? pose.active : t.active;
+    const parentActive = t.parent < 0 ? true : active[t.parent];
+    active.push(parentActive && own);
+    touched.push((pose && !Array.isArray(pose) && pose.active !== undefined) || (t.parent >= 0 && touched[t.parent]));
+  });
+  return { active, touched };
+}
+// The pose the states whose names match `pattern` end in (every Animator of the instance).
+function animatorPose(instance, pattern) {
+  const poses = {};
+  for (const a of instance.animators || []) {
+    for (const layer of a.layers || []) {
+      for (const state of layer.states) if (pattern.test(state.name) && state.pose) Object.assign(poses, state.pose);
+    }
+  }
+  return poses;
+}
+// Switch on nodes the game's code activates (by name): {path: {active: true}}.
+function enable(instance, names, into = {}) {
+  for (const t of instance.transforms) {
+    if (names.includes(t.path.split('/').pop())) into[t.path] = { ...(into[t.path] || {}), active: true };
+  }
+  return into;
 }
 
 let order = 0;
 async function place(instance, base, o = {}) {
   const mats = matrices(instance, o.poses || {}, !(o.board || o.keepRoot));
+  const act = activity(instance, o.poses || {});
   const shown = new Set(o.show || []);
+  const swaps = Object.fromEntries((instance.retexture || []).map((r) => [r.replaces, r.tex]));
   for (const n of instance.nodes) {
     const name = n.path.split('/').pop();
-    if (!(n.visible || shown.has(name)) || (o.skip || []).some((s) => n.path.includes(s))) continue;
+    const visible = act.touched[n.t] ? act.active[n.t] && n.enabled : n.visible;
+    if (!(visible || shown.has(name)) || (o.skip || []).some((s) => n.path.includes(s))) continue;
     // the hierarchy must give the exported node matrix when no pose is applied
     if (!o.poses) {
       const diff = mats[n.t].elements.reduce((d, v, k) => Math.max(d, Math.abs(v - n.m[k])), 0);
@@ -236,7 +274,7 @@ async function place(instance, base, o = {}) {
     }
     const ids = (o.golden && n.premium) ? n.mats.map((m, i) => n.premium[i] || m) : n.mats;
     const list = ids.map((id, i) => (id ? material(id, o.portrait && n.path === o.portrait.node && i === o.portrait.index
-      ? o.portrait.file : null) : new THREE.MeshBasicMaterial({ visible: false })));
+      ? o.portrait.file : null, swaps) : new THREE.MeshBasicMaterial({ visible: false })));
     const mesh = new THREE.Mesh(await geometry(n.mesh), list.length === 1 ? list[0] : list);
     mesh.matrixAutoUpdate = false;
     mesh.matrix.copy(base.clone().multiply(mats[n.t]));
@@ -246,15 +284,19 @@ async function place(instance, base, o = {}) {
     root.add(mesh);
     stats.nodes += 1;
   }
+  return mats;
 }
 
 // The actor's portrait slot: Actor.m_portraitMesh / m_portraitMatIdx from the exported behaviour fields.
-function portraitOf(instance, cardId) {
-  const actor = (instance.behaviours || []).find((b) => b.class === 'Actor');
-  if (!manifest.art || !actor || !actor.fields.m_portraitMesh) return null; // a synthetic pack has no art
+const ACTORS = ['Actor', 'PlayerLeaderboardMainCardActor', 'HeroChoiceActor', 'PlayerLeaderboardCard'];
+function portraitOf(instance, cardId, index) {
+  const actor = (instance.behaviours || []).find((b) => ACTORS.includes(b.class) && b.fields
+    && b.fields.m_portraitMesh && b.fields.m_portraitMesh.node);
+  if (!manifest.art || !actor) return null; // a synthetic pack has no art
   // cards with the same portrait share one file: art.alias names the card whose file it is (P2)
   const file = (manifest.art.alias || {})[cardId] || cardId;
-  return { node: actor.fields.m_portraitMesh.node, index: actor.fields.m_portraitMatIdx, file: `art/${file}.webp` };
+  return { node: actor.fields.m_portraitMesh.node, index: index ?? actor.fields.m_portraitMatIdx ?? 0,
+    file: `art/${file}.webp` };
 }
 
 // Spell idle pose from its FSM: the scale its birth state tweens each node to, and the nodes it makes visible.
@@ -286,11 +328,11 @@ function slot(zoneName, i, n) {
 
 const A = scene.actors; const S = scene.spells;
 // What the pack lacks (a synthetic pack has one actor and four zones) is left out.
-async function minion(zone, i, n, cardId, golden = false, spells = []) {
+async function minion(zone, i, n, cardId, golden = false, spells = [], poses = {}) {
   const actor = (golden && A['minion.premium']) || A.minion;
   if (!actor || !layout.zones[zone]) return;
   const base = slot(zone, i, n);
-  await place(actor, base, { portrait: portraitOf(actor, cardId), golden });
+  await place(actor, base, { portrait: portraitOf(actor, cardId), golden, poses });
   for (const key of spells.filter((k) => S[k])) {
     const spell = S[key];
     const pose = spellPose(spell);
@@ -299,10 +341,10 @@ async function minion(zone, i, n, cardId, golden = false, spells = []) {
       skip: ['Toreth', 'Death', 'Cracks', 'Gleam'] });
   }
 }
-async function hero(zone, actorKey, frameKey, cardId) {
+async function hero(zone, actorKey, frameKey, cardId, baseOverride) {
   const actor = A[actorKey];
-  if (!actor || !layout.zones[zone]) return;
-  const base = zoneMatrix(zone);
+  if (!actor || !(baseOverride || layout.zones[zone])) return;
+  const base = baseOverride || zoneMatrix(zone);
   // the attack gem shows only while the hero has attack (code)
   await place(actor, base, { portrait: portraitOf(actor, cardId), skip: ['AttackObject'] });
   const frame = A[frameKey];
@@ -315,12 +357,82 @@ async function hero(zone, actorKey, frameKey, cardId) {
   await place(frame, base.clone().multiply(mats[index]).multiply(offset));
 }
 
-await place(scene.boards[BOARD], new THREE.Matrix4(), { board: true });
+const bone = (name) => layout.bones && layout.bones[name];
+// an actor template drawn where its prefab root stands (screens, the badge): the root's own transform as the base
+const ownRoot = (instance) => trs(instance.transforms[0].p, instance.transforms[0].r, instance.transforms[0].s);
+const boneMatrix = (name) => trs(bone(name).world.p, bone(name).world.r, bone(name).world.s);
+
+// Hand cards along Zone_Friendly_Hand: a smoke guess of the fan (ZoneHand code; layout.code.hand).
+async function hand(cards) {
+  const z = layout.zones.Zone_Friendly_Hand;
+  if (!z) return;
+  const n = cards.length;
+  for (const [i, [key, cardId, spell, golden]] of cards.entries()) {
+    const actor = A[key];
+    if (!actor) continue;
+    const offset = i - (n - 1) / 2;
+    const angle = THREE.MathUtils.degToRad(-offset * 4); // tilt about the board's up axis
+    const p = [z.world.p[0] + offset * 1.35, z.world.p[1] + i * 0.02, z.world.p[2] - Math.abs(offset) * 0.12];
+    const r = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), angle).toArray();
+    const base = trs(p, r, [0.62, 0.62, 0.62]);
+    await place(actor, base, { portrait: portraitOf(actor, cardId), golden });
+    if (spell && S[spell]) {
+      const poses = enable(S[spell], ['Lv3']); // the tier flag of a tier-3 card (code switches the level on)
+      await place(S[spell], base, { keepRoot: true, poses });
+    }
+  }
+}
+
+async function leaderboard() {
+  const tile = A['leaderboard.tile'];
+  if (!tile || !bone('PlayerLeaderboardManager')) return;
+  const heroes = ['TB_BaconShop_HERO_01', 'TB_BaconShop_HERO_02', 'TB_BaconShop_HERO_18', 'TB_BaconShop_HERO_22',
+    'TB_BaconShop_HERO_08', 'TB_BaconShop_HERO_12', 'TB_BaconShop_HERO_16', 'TB_BaconShop_HERO_25'];
+  const icons = [['Bacon_Rank1'], ['Bacon_Rank2'], ['Bacon_Rank3', 'Bacon_Swords'], ['Bacon_Rank4'], [], [],
+    ['Bacon_Skull'], ['Bacon_Skull']];
+  const step = 1.07; // smoke guess of the column step (PlayerLeaderboardManager code)
+  for (const [i, cardId] of heroes.entries()) {
+    const b = bone('PlayerLeaderboardManager').world;
+    const base = trs([b.p[0], b.p[1], b.p[2] - i * step], b.r, b.s);
+    const poses = enable(tile, ['XPBar', ...icons[i]]);
+    await place(tile, base, { poses, portrait: portraitOf(tile, cardId, 1) });
+  }
+}
+
+async function gold(count) {
+  const coin = A['gold.coin'];
+  if (!coin || !bone('ManaCrystalMgr')) return;
+  const b = bone('ManaCrystalMgr').world;
+  for (let i = 0; i < count; i += 1) {
+    await place(coin, trs([b.p[0] + i * 0.33, b.p[1], b.p[2]], b.r, [0.815, 0.815, 0.815])); // step: smoke guess
+  }
+}
+
+if (BOARD === 'combat') {
+  // corners: where FlipToCombat leaves them (Animator states of the combat board, scene.json)
+  await place(scene.boards.combat, new THREE.Matrix4(), { board: true,
+    poses: animatorPose(scene.boards.combat, /FlipToCombat$/) });
+} else {
+  await place(scene.boards.tavern, new THREE.Matrix4(), { board: true });
+}
 if (BOARD === 'tavern') {
   await hero('Zone_Opposing_Hero', 'bob', 'bob.frame', 'TB_BaconShopBob');
-  await minion('Zone_Opposing_Play', 0, 3, 'BG30_101', false, ['taunt']);
-  await minion('Zone_Opposing_Play', 1, 3, 'BGS_004');
-  await minion('Zone_Opposing_Play', 2, 3, 'BG34_110', false, ['divine.shield']);
+  const tierFlag = A.minion ? enable(A.minion, ['TierShield', 'Lv2']) : {};
+  await minion('Zone_Opposing_Play', 0, 4, 'BG30_101', false, ['taunt'], tierFlag);
+  await minion('Zone_Opposing_Play', 1, 4, 'BGS_004', false, [], tierFlag);
+  await minion('Zone_Opposing_Play', 2, 4, 'BG34_110', false, ['divine.shield'], tierFlag);
+  if (A['bob.spell'] && layout.zones.Zone_Opposing_Play) {
+    const spell = A['bob.spell'];
+    await place(spell, slot('Zone_Opposing_Play', 3, 4), { portrait: portraitOf(spell, 'BG28_503'),
+      poses: enable(spell, ['TierShield', 'Lv2']) });
+  }
+  if (A['tier.badge'] && layout.zones.Zone_Opposing_Hero) {
+    // the ribbon's own root transform, at Bob's zone: a smoke guess of where the code hangs it
+    // smoke guess: the shield 1.1 units left of Bob's centre, as measured on the video (gaps.md B3)
+    const badge = zoneMatrix('Zone_Opposing_Hero', [1, 1, 1]).premultiply(new THREE.Matrix4().makeTranslation(-2.0, 0, 0.2));
+    await place(A['tier.badge'], badge.multiply(ownRoot(A['tier.badge'])),
+      { poses: enable(A['tier.badge'], ['Lv3']) });
+  }
   await minion('Zone_Friendly_Play', 0, 2, 'BGS_004');
   await minion('Zone_Friendly_Play', 1, 2, 'TB_BaconUps_079', true);
   const buttons = [['Zone_Friendly_GameModeButton3', 'TB_BaconShopTechUp02_Button'],
@@ -328,18 +440,48 @@ if (BOARD === 'tavern') {
   for (const [zone, card] of buttons.filter(([zone]) => A.button && layout.zones[zone])) {
     await place(A.button, zoneMatrix(zone), { portrait: portraitOf(A.button, card) });
   }
-} else {
+  await hand([['hand.minion', 'BG28_300', 'hand.tier'], ['hand.minion.premium', 'TB_BaconUps_079', 'hand.tier', true],
+    ['hand.spell', 'BG28_503', 'hand.coin'], ['hand.minion', 'BG34_110', 'hand.tier']]);
+  await leaderboard();
+  await gold(7);
+} else if (BOARD === 'combat') {
   await hero('Zone_Opposing_Hero', 'hero', 'hero.frame', 'TB_BaconShop_HERO_01');
   await minion('Zone_Opposing_Play', 0, 2, 'BG30_101', false, ['taunt']);
   await minion('Zone_Opposing_Play', 1, 2, 'BG34_110');
   await minion('Zone_Friendly_Play', 0, 3, 'BGS_004', false, ['divine.shield']);
   await minion('Zone_Friendly_Play', 1, 3, 'TB_BaconUps_079', true);
   await minion('Zone_Friendly_Play', 2, 3, 'BG34_110');
+  await leaderboard();
+} else if (BOARD === 'herochoice') {
+  // heroes where the Animator's Hero_Spawn_Lineup_0N states leave the card root (which N the code picks for four
+  // heroes, and where it moves them after, is not in the data: 01, 03, 05, 07 spread them as wide as the video)
+  const choice = A['hero.choice'];
+  for (const [n, cardId] of [['01', 'TB_BaconShop_HERO_01'], ['03', 'TB_BaconShop_HERO_02'],
+    ['05', 'TB_BaconShop_HERO_18'], ['07', 'TB_BaconShop_HERO_22']]) {
+    if (!choice) break;
+    const pose = animatorPose(choice, new RegExp(`^Hero_Spawn_Lineup_${n}$`))[choice.transforms[0].path];
+    if (!pose) { stats.errors.push(`no lineup pose ${n}`); continue; }
+    await hero(null, 'hero.choice', 'hero.choice.frame', cardId, trs(pose.p, pose.r, pose.s || choice.transforms[0].s));
+  }
+  if (A['hero.choice.banner']) await place(A['hero.choice.banner'], ownRoot(A['hero.choice.banner']));
+} else if (BOARD === 'place') {
+  const screen = A['place.screen'];
+  if (screen) {
+    // first place, Singles: the code switches them on; the intro state's end pose stands the frame up
+    const poses = enable(screen, ['Placement_1st', 'Singles', 'VictoryBanner']);
+    Object.assign(poses, animatorPose(screen, /Victory1_Intro$/));
+    const base = ownRoot(screen);
+    const mats = await place(screen, base, { poses, skip: ['Duos', 'VictoryVisuals_Duos'] });
+    const heroBone = screen.transforms.findIndex((t) => t.path.endsWith('/HeroBone'));
+    if (heroBone >= 0) await hero(null, 'hero', 'hero.frame', 'TB_BaconShop_HERO_01', base.clone().multiply(mats[heroBone]));
+  }
 }
-await hero('Zone_Friendly_Hero', 'hero', 'hero.frame', 'TB_BaconShop_HERO_02');
-if (A['hero.power'] && layout.zones.Zone_Friendly_HeroPower) {
-  await place(A['hero.power'], zoneMatrix('Zone_Friendly_HeroPower'),
-    { portrait: portraitOf(A['hero.power'], 'TB_BaconShop_HP_001') });
+if (BOARD !== 'herochoice' && BOARD !== 'place') {
+  await hero('Zone_Friendly_Hero', 'hero', 'hero.frame', 'TB_BaconShop_HERO_02');
+  if (A['hero.power'] && layout.zones.Zone_Friendly_HeroPower) {
+    await place(A['hero.power'], zoneMatrix('Zone_Friendly_HeroPower'),
+      { portrait: portraitOf(A['hero.power'], 'TB_BaconShop_HP_001') });
+  }
 }
 
 // --- camera of layout.json (Unity space, mirrored like the root) ---

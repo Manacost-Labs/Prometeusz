@@ -92,6 +92,19 @@ def test_behaviours_name_nodes_inside_the_prefab(tmp_path):
     assert actor["fields"]["m_portraitMatIdx"] == 0
 
 
+def test_a_field_naming_a_component_names_its_node(tmp_path):
+    unity = FakeUnity()
+    root_go, root = unity.node("Tile", None)
+    mesh_go, _ = unity.node("Mesh", root)
+    renderer = unity.component(mesh_go, "MeshRenderer", {"m_Materials": [], "m_Enabled": 1})
+    unity.component(root_go, "MonoBehaviour", {"m_portraitMesh": pptr(renderer), "m_Enabled": 1},
+                    script="PlayerLeaderboardCard")
+    pool = Pool(unity, lambda shader: unity.name_of(shader), tmp_path, lossless_webp, read_mesh=unity.read_mesh)
+    instance = PrefabWalker(unity, pool).walk(unity.file.objects[root], Part("Tile"))
+    card = next(b for b in instance.behaviours if b["class"] == "PlayerLeaderboardCard")
+    assert card["fields"]["m_portraitMesh"] == {"node": "Tile/Mesh"}
+
+
 def test_clips_a_behaviour_refers_to_are_collected_by_id(tmp_path):
     """A SpellState names the actor clip it plays (AllyInPlay_ReadyAttack in BIRTH): exported and named by its id."""
     unity = FakeUnity()

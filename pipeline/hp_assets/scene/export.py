@@ -20,6 +20,7 @@ import numpy as np
 from hp_assets.manifest import sha256_hex, write_if_changed
 from hp_assets.model import MeshData, material_properties, read_mesh, safe_name, trs_matrix
 from hp_assets.scene.clips import clip_json
+from hp_assets.scene.mecanim import mecanim_clip_json
 
 ROUND = 6
 # MonoBehaviours whose fields the scene keeps, besides every Zone* and *SpellController class; others are listed by
@@ -28,6 +29,9 @@ READ_BEHAVIOURS = {
     "Actor", "PremiumMaterialSwitcher", "UberText", "Spell", "ActorAttackSpell", "SpellState", "TransformOverride",
     "BoardCameras", "BaconBoard", "BaconBoardTavernSkinBehaviour", "BaconBoardSkinBehaviour",
     "CustomHeroFrameBehaviour", "PlayerLeaderboardManager", "SpellTable",
+    # the leaderboard, hero choice and end screen actors of P2d
+    "PlayerLeaderboardMainCardActor", "HeroChoiceActor", "PlayerLeaderboardSoloTeam", "PlayerLeaderboardCard",
+    "SpriteSheetImage", "ManaCrystal", "Notification", "BaconTwoScoop", "Banner", "GemObject",
 }
 FIELD_DEPTH = 4
 FIELD_ITEMS = 64
@@ -92,6 +96,7 @@ class Pool:
         self.materials: dict[tuple, dict] = {}
         self.textures: dict[tuple, dict] = {}
         self.clips: dict[tuple, dict] = {}
+        self._contexts: dict[tuple, tuple[dict, dict]] = {}  # Mecanim clip -> the hashes it was decoded with
         self._ids: dict[str, dict[str, tuple]] = {"mesh": {}, "material": {}, "texture": {}, "clip": {}}
 
     def unique(self, kind: str, name: str, path_id: int, key: tuple) -> str:
@@ -209,6 +214,27 @@ class Pool:
             self.clips[key] = {"id": clip_id, "source": self.unity.label(obj), **data}
         return self.clips[key]["id"]
 
+    def mecanim_clip(self, obj, paths: dict[int, str], materials: dict[int, str]) -> str:
+        """Id of a Mecanim clip decoded against an Animator's hierarchy (`paths`: path hash -> path relative to
+        the Animator) and its material property names. A clip shared by several Animators is decoded again with the
+        hashes of all of them, so a curve bound under any of them is named."""
+        key = (obj.assets_file.name, obj.path_id)
+        known_paths, known_materials = self._contexts.get(key, ({}, {}))
+        merged = ({**known_paths, **paths}, {**known_materials, **materials})
+        if key not in self.clips or merged != (known_paths, known_materials):
+            tree = self.unity.tree(obj)
+            data = mecanim_clip_json(tree, *merged) if not tree.get("m_Legacy") else clip_json(tree)
+            known = self.clips.get(key)
+            clip_id = known["id"] if known else self.unique("clip", data["name"], obj.path_id, key)
+            self.clips[key] = {"id": clip_id, "source": self.unity.label(obj), **data}
+            self._contexts[key] = merged
+        return self.clips[key]["id"]
+
+    def entry(self, kind: str, entry_id: str) -> dict | None:
+        """A pool entry (`clip`, `material`, `texture`) by its id."""
+        table = {"clip": self.clips, "material": self.materials, "texture": self.textures}[kind]
+        return next((e for e in table.values() if e["id"] == entry_id), None)
+
     def clips_json(self) -> dict:
         return {entry["id"]: {k: v for k, v in entry.items() if k != "id"}
                 for entry in sorted(self.clips.values(), key=lambda e: e["id"])}
@@ -281,11 +307,12 @@ class Instance:
     animations: list[dict] = field(default_factory=list)
     animators: list[dict] = field(default_factory=list)
     fsms: list[dict] = field(default_factory=list)  # {"path", "obj"}: decoded by the caller
+    controllers: list[tuple] = field(default_factory=list)  # (index into animators, controller object): the caller
     particles: list[str] = field(default_factory=list)
     lights: list[dict] = field(default_factory=list)
     cameras: list[dict] = field(default_factory=list)
     colliders: list[dict] = field(default_factory=list)
-    paths: dict[int, str] = field(default_factory=dict)  # GameObject/Transform path id -> node path
+    paths: dict[int, str] = field(default_factory=dict)  # GameObject/Transform/component path id -> node path
 
     def json(self) -> dict:
         result = {"prefab": self.prefab, "source": self.source, "transforms": self.transforms, "nodes": self.nodes}
@@ -349,6 +376,8 @@ class PrefabWalker:
                 "layer": go.get("m_Layer", 0),
             })
             components = self.components(objects, go)
+            for component in components:  # a field naming a component (a MeshRenderer, an Actor) names its node
+                paths.setdefault(component.path_id, path)
             if kept:
                 self.collect(instance, part, components, path, index, matrix, active and not hidden, switched_on)
                 pending.append((path, components))
@@ -410,8 +439,9 @@ class PrefabWalker:
         for animator in by_type.get("Animator", []):
             tree = self.unity.tree(animator)
             controller = self.unity.deref(animator, tree.get("m_Controller"))
+            instance.controllers.append((len(instance.animators), controller))
             instance.animators.append({"path": path, "controller": self.unity.name_of(controller) if controller
-                                       is not None else None})
+                                       is not None else None, "enabled": bool(tree.get("m_Enabled", 1))})
         if by_type.get("ParticleSystem"):
             instance.particles.append(path)
         for light in by_type.get("Light", []):

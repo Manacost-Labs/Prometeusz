@@ -104,8 +104,10 @@ the crystals; the player tints buffed and damaged values. The font file is never
 
 ## scene (the 3D scene)
 
-The Battlegrounds board as the client draws it: both default board skins, the actors as templates, the game camera,
-zones and bones, animation clips and the PlayMaker FSMs of the keyword spells. Built by `hp_assets/scene`
+The Battlegrounds board as the client draws it: both default board skins, the actors as templates (minions, heroes,
+Bob, buttons, hand cards, Bob's tavern spell, leaderboard tiles, the tier badge, gold coins, the hero choice and the end
+screen), the game camera, zones and bones, animation clips, the PlayMaker FSMs of boards, actors and spells, and the
+Animator (Mecanim) state machines with the pose each state ends in. Built by `hp_assets/scene`
 (`hp_assets.build` writes it with the rest of the pack; `python -m hp_assets.scene.build` rebuilds only this section
 the same way: a staging copy, `verify`, then the swap); what is exported is listed in
 `pipeline/hp_assets/scene/scene.toml`. The numbers behind it are in `research-3d.md` of the task (R3D).
@@ -123,14 +125,14 @@ load is logged, and without `Assembly-CSharp.dll` or `PlayMaker.dll` the build s
 bundle names its CAB; `.cache/cabs-<build>.json` maps each CAB to its bundle (headers of `Data\Win`, seconds to a
 minute, written only after a last check that the game stayed closed). A reference that cannot be followed is listed
 in `scene.json` `unresolved` and fails `verify`: delete `cabs-<build>.json` and build again.
-A scene build reads about 40 bundles and takes 15-30 s under the `Hearthpulse.LocalCheck` mutex.
+A scene build reads about 60 bundles and takes 30-50 s under the `Hearthpulse.LocalCheck` mutex.
 
 | Path | What |
 |---|---|
 | `<build>/scene/scene.json` | boards, actors, spells and the pools of meshes, materials and textures they share |
 | `<build>/scene/layout.json` | camera, light, zones, bones, attack timings and the layout rules of the client's code |
-| `<build>/scene/clips.json` | legacy AnimationClips with Hermite keys |
-| `<build>/scene/fsm.json` | PlayMaker FSMs of actors and spells: states, transitions, decoded action parameters |
+| `<build>/scene/clips.json` | AnimationClips with Hermite keys: legacy ones and decoded Mecanim ones |
+| `<build>/scene/fsm.json` | PlayMaker FSMs of boards, actors and spells: states, transitions, decoded action parameters |
 | `<build>/scene/mesh/<id>.bin` | one mesh: float32 vertex channels, then a uint32 index array per submesh |
 | `<build>/scene/tex/<id>.webp` | the textures of scene materials, lossless, as in `textures/` |
 
@@ -169,11 +171,15 @@ extended to place actors and spells (below).
 
 ```json
 { "version": 1, "space": "unity", "camera": { … },
-  "boards": { "tavern": Instance, "combat": Instance },
-  "actors": { "minion", "minion.premium", "hero", "hero.frame", "bob", "bob.frame", "button", "hero.power": Instance },
+  "boards": { "tavern", "combat": Instance + { "fsm": [keys of fsm.json] } },
+  "actors": { "minion", "minion.premium", "hero", "hero.frame", "bob", "bob.frame", "button", "hero.power",
+              "hand.minion", "hand.minion.premium", "hand.spell", "hand.hero", "bob.spell", "leaderboard.tile",
+              "leaderboard.hero", "leaderboard.icon", "tier.badge", "gold.coin", "hero.choice", "hero.choice.frame",
+              "hero.choice.banner", "place.screen": Instance + { "fsm", "retexture"?, "attach"? } },
   "spells": { "taunt", "taunt.premium", "divine.shield", "reborn", "poisonous", "venomous", "windfury",
               "windfury.burst", "stealth", "frozen", "deathrattle", "damage", "death", "death.splat", "summon",
-              "summon.premium", "spawn", "attack", "attack.opponent": Instance + { "tag", "fsm": [keys of fsm.json] } },
+              "summon.premium", "spawn", "attack", "attack.opponent", "hand.coin", "hand.tier", "bob.spell.frozen",
+              "hero.damage": Instance + { "tag", "fsm": [keys of fsm.json] } },
   "spellTable": [ { "type": 0, "prefab": "Card_Play_Ally_Taunt" } ],
   "meshes": [ Mesh ], "materials": [ Material ], "textures": [ Texture ] }
 ```
@@ -194,10 +200,15 @@ extended to place actors and spells (below).
   - `behaviours`: `{path, class}` of every MonoBehaviour; `fields` for the classes the player needs (`Actor`,
     `UberText`, `PremiumMaterialSwitcher`, `Spell`, `SpellState`, every `Zone*`, `TransformOverride`, skins,
     `*SpellController`): numbers rounded, references to nodes as `{node: path}`, to clips as `{clip: id}`, to other
-    objects as `{ref: "<bundle>:<name>"}`; lists cut at 64 items and nesting at depth 4 (`"…"`).
+    objects as `{ref: "<bundle>:<name>"}`; a reference to a component of the prefab (a MeshRenderer, an Actor) is
+    the node of its GameObject; lists cut at 64 items and nesting at depth 4 (`"…"`).
   - `animations` (legacy `Animation` components: `path`, `clips` and `default` as clip ids, `playAutomatically`,
-    `wrap`), `animators` (Mecanim: controller name only, not exported), `particles` (paths of ParticleSystems, not
-    exported), `lights`, `cameras`, `colliders` (`BoxCollider` centre and size).
+    `wrap`), `animators` (Mecanim state machines, below), `particles` (paths of ParticleSystems, not exported),
+    `lights`, `cameras`, `colliders` (`BoxCollider` centre and size).
+  - `retexture` (actors): `[{tex, replaces, from}]`, texture ids of the pool: the game's code puts `tex` where a
+    material of the actor has `replaces` (`CardColorSwitcher`: the prefabs carry a Warlock card frame, a Battlegrounds
+    minion is neutral, a tavern spell has `Card_Inhand_Ability_Bacon`). Swap the texture in every material of that
+    actor whose slot holds `replaces`.
   - actors with a frame: `attach` = `{actor, node, offset, from}`: the frame instance goes under the matching node of
     that actor with this local offset (`CustomHeroFrameBehaviour`, code).
 - **Mesh**: `id`, `name`, `vcount`, channels `pos` (3), `nrm` (3), `uv0` (2), `uv1` (2), `col` (4) as
@@ -226,6 +237,43 @@ Actors in practice:
 - **Spells**: `nodes[].m` is relative to the actor root, so the player multiplies the actor's slot matrix by it.
   The prefab's pose is the "nothing yet" one (shield scale 0.1, renderers off); the FSM's birth state takes the spell
   to its idle pose (`smoke/view.js` → `spellPose`).
+- **Hand cards** (`hand.minion`, `hand.minion.premium`, `hand.spell`, `hand.hero`): portrait from `Actor.m_portraitMesh`
+  / `m_portraitMatIdx` as on the board; `retexture` gives the neutral (Battlegrounds) frame. Name, text and race are
+  `UberText` (`NameUberText`, `PowersUberText`, `RaceUberText`): no mesh text, the player writes them. In
+  Battlegrounds the mana gem is replaced (hidden here): a minion card carries `spells.hand.tier` (tier flag,
+  `Shield/Root/Stars/Lv1..7`, switch one level on), a tavern spell `spells.hand.coin` (coin cost, number in
+  `CostUberText`). The highlight, the DK rune banner and the race plates (`RacePlate_mesh` for one tribe,
+  `Multi_RacePlate_mesh` for two) are hidden until the code shows them. The hand fan is code (`layout.code.hand`).
+- **Bob's tavern spell** (`bob.spell`, `Card_Play_Bacon_Spell`): the token in Bob's row; frozen: `spells.bob.spell.frozen`.
+  The tier flag over Bob's items is `TierShield` (`Actor.m_tierShieldObject`, `m_tierStarsObject`): off in the
+  prefabs of `bob.spell` and `minion`, switch it and `Stars/Lv<tier>` on for Bob's row.
+- **Leaderboard** (`leaderboard.tile`, `PlayerLeaderboardTeamSolo`): one player's tile; `PlayerLeaderboardSoloTeam`
+  fields name its parts: `m_HealthBar` (`XPBar`), `m_ArmorBar`, `m_IconFirst..Fourth` (`Bacon_Rank1..4`, Rank1 the
+  crown), `m_IconSkull` (dead), `m_IconSwords` (next opponent), border colours `m_enemyBorderColor` /
+  `m_selfBorderColor` / `m_deadColor`; all off in the prefab. The portrait is material 1 of
+  `HistoryTile_Player/PlayerCard 1/RootObject/Mesh` (`PlayerLeaderboardCard.m_portraitMesh`). `SpawnFX/Glow_plane`
+  has an Animator (`Bacon_TilePlayer_Spawn_glow`). The column (tile scale 1.75, spacing) is code
+  (`layout.code.leaderboard`) from `bones.PlayerLeaderboardManager`. `leaderboard.hero` is the hero card a tile pops
+  out (`PlayerLeaderboardMainCardActor`). `leaderboard.icon`: a quad on the `BaconLeaderboardIcons` atlas, a 4 x 4
+  grid of 256-px cells (bottom row: gold, silver, bronze place circle, crown); the material's `_MainTex` scale is
+  0.25 and its offset picks the cell (the prefab's is the top-left one); `SpriteSheetImage.spriteIndex` is the cell
+  the code shows (the index to cell order is code: row-major from the top left is not confirmed).
+- **Tier badge** (`tier.badge`, `BaconTechLevelRibbon`): shield with stars, `Root/Shield/root/Stars/Lv1..7` (Lv7 on in
+  the prefab; the code switches the tier's level on), and the "Tavern Tier" banner (`Root/Banner`, off). The video shows
+  it left of Bob (gaps.md B3); where the code hangs it is not in the data.
+- **Gold** (`gold.coin`, `Resource_Coin`): one coin (`ManaCrystalMgr.m_ManaCrystalAssetTable[1]`); the row starts at
+  `bones.ManaCrystalMgr`, inside `bones.MyManaRack` (the coins' box); the step between coins is code.
+- **Hero choice**: `hero.choice` (`Card_Choice_Hero`, `HeroChoiceActor`) with `hero.choice.frame` attached like the
+  hero's frame, and `hero.choice.banner` (`Mulligan_Banner_Choose`: `BannerBacon` switched on, the Constructed
+  `BannerMulligan` hidden; headline and caption are UberText; the season medallion the code picks). The card's
+  Animator states `Hero_Spawn_Lineup_01..07` end with the card root at the seven places of the lineup row (world
+  position and Euler Y in `pose`); `Hero_FlyIn_Lineup_0N` fly the chosen one to the hero socket. Which lineup states
+  the code uses for four heroes, and where it moves them after, is code.
+- **End screen** (`place.screen`, `BaconTwoScoop`): `TwoScoop/Root/Placement_1st` (1st), `Placement_Win` (2nd-4th),
+  `Placement_Lost` (5th-8th), each with `Singles` and `Duos`; the code switches one on. Each has an Animator: the intro
+  state (`Bacon_Single_Victory1_Intro`...) ends in the pose of the frame, swords, wings and crown; the idle state
+  loops. The hero goes to `TwoScoop/Root/HeroBone` (`BaconTwoScoop.m_heroBone`); `VictoryBanner` ("1st Place") and the
+  rating texts are UberText switched on by the code.
 
 ### layout.json
 
@@ -238,13 +286,58 @@ Actors in practice:
   `world` (`p`, `r`, `s`), `m`, `class` (`ZonePlay`, `ZoneHero`, `ZoneGameModeButton`...), `fields` (`m_MaxSlots`,
   `m_ButtonSlot`, `m_Side`...), `collider` (`center`, `size`, `worldCenter`, `worldSize`) and, for `ZonePlay`,
   `slotWidth` = collider world width / `m_MaxSlots` (1.577143 in 37.2).
-- `bones`: other places by name (`PlayerLeaderboardManager`, `EndTurnButton`, `ManaCounter_Friendly`, choice bones...).
+- `bones`: other places by name (`PlayerLeaderboardManager`, `EndTurnButton`, `ManaCounter_Friendly`, choice bones,
+  `MyManaRack`: the box our gold coins stand in...).
 - `attack`: `AttackSpellController_Battlegrounds_Minion`/`_Hero` fields (`m_AllyInfo`, `m_HeroInfo`: durations and
   iTween ease types, `m_ImpactStagingPoint`, `m_SourceImpactOffset`).
 - `code`: rules the client keeps in code, read from client `build` (37.2.0.258741): slot placement, the 1 s
   `easeOutExpo` zone transition, the hand fan, leaderboard tiles, the hero frame offset, attack constants. They are
   restated from R3D. A pack of another client build gets `code.recheck` = that build, the build log warns and
   `verify` reports `layoutCodeRecheck True`: recheck the rules against the patched client and update `layout.py`.
+
+### Animators (Mecanim)
+
+Each entry of an instance's `animators` is one Animator component, its controller decoded (the player does not run an
+Animator; it reads states, poses and clips):
+
+```json
+{ "path": "Default_C_Board/Corners/BL_Corner", "controller": "BL_Corner", "enabled": true,
+  "parameters": [ { "name": "COMBAT", "type": "trigger", "default": false } ],
+  "layers": [ { "name": "Base Layer", "weight": 0.0, "blending": "override", "default": "Bacon_BL_Shop_Entry",
+    "anyState": [ Transition ],
+    "states": [ { "name": "Bacon_BL_FlipToCombat", "clip": "<clip id>", "speed": 1.0, "loop": false,
+                  "writeDefaults": true, "transitions": [ Transition ],
+                  "pose": { "Default_C_Board/Corners/BL_Corner": { "p": [-3, -0.07, -1.97], "euler": [-180, 0, 0],
+                                                                  "r": [-1, 0, 0, 0] },
+                            "Default_C_Board/Corners/BL_Corner/BL_CombatPhase": { "active": true },
+                            "Default_C_Board/Corners/BL_Corner/BL_ShopPhase": { "active": false } } } ] } ] }
+```
+
+- `parameters`: `type` float, int, bool or trigger (Unity `AnimatorControllerParameterType`), `default`.
+- A state: `clip` (id in clips.json; `clips` when a blend tree mixes several, `clip` is then null), `speed`
+  (`speedParam` when a parameter scales it), `loop`, `writeDefaults`. A state without a clip with `writeDefaults`
+  writes the prefab's values: the prefab pose.
+- Transition: `to` (state name; null with `selector` for a state machine entry or exit), `conditions` (`param`, `mode`
+  if / ifNot / greater / less / equals / notEqual, `threshold`), `duration` (seconds when `fixedDuration`, else a share
+  of the source state), `offset`, `exitTime` (null when the transition does not wait for it), `interruption`.
+  `layers[].weight` is the serialized default weight; Unity runs the first layer at weight 1 whatever it says.
+- `pose` (non-looping states only): what the state's clip sets at its end, by node path of the instance: `p`, `r`
+  (quaternion x, y, z, w), `s`, `euler` (degrees; `r` is computed from it in Unity's order: Z, then X, then Y),
+  `active` (GameObject), `enabled` (renderer), `material` (`{"_Intensity": 1.0, "_TintColor.a": 0.5}`). Apply it over
+  the instance's own `p`/`r`/`s` and active flags; properties a clip does not animate keep the prefab's value.
+
+How the scene uses them:
+
+- **Combat board corners** (`boards.combat`, `Corners/{BL,BR,TL,TR}_Corner`): the prefab pose leaves the
+  `*_CombatPhase` branches upside down under the table. In combat the board stands in the pose of each corner's
+  `Bacon_*_FlipToCombat` state (the corner turned 180° about X, the combat branch on, the shop branch off); the
+  transition into combat plays that clip (1 s: up to y 2.57, turn, down). `Bacon_*_FlipToShop` flips back. The
+  parameters `COMBAT` / `SHOP` are triggers the code fires. These poses replace P4c's temporary turn of the corners.
+- **Leaderboard frame glow** (`boards.tavern`, `Bacon_Leaderboard_Frame_glow`): one looping state
+  `Leaderboard_Frame_glow` (1.917 s) driving the renderer's `m_Enabled` and the material's `_Intensity` and
+  `_FxIntensity`; play its curves in a loop.
+- The others (hero choice lineup, end screen, leaderboard tile spawn glow, reborn, Toreth's shield, the coin gem of a
+  tavern spell) are the same form.
 
 ### clips.json and fsm.json
 
@@ -259,11 +352,22 @@ Actors in practice:
   component). Unity evaluates a segment as a cubic Hermite from `out` of the first key and `in` of the next, or a
   weighted Bézier when `wm` says so. An infinite slope (stepped) is the string `"Infinity"`/`"-Infinity"`.
   `pptrCurves` lists sprite/material swap curves (not exported). `unsupported` names curves the export cannot read
-  (compressed rotations, Mecanim muscle data): `verify` fails on it. A clip with no curves and no events is empty in
+  (compressed rotations; a Mecanim clip only an FSM or a component other than an Animator refers to): `verify` fails
+  on it.
+- Mecanim clips (`legacy` false, `mecanim` true, `loop`): the muscle clip's streamed (cubic, keys where a curve changes),
+  dense (sampled, linear) and constant blocks are decoded into the same `keys`: a cubic segment is exact as Hermite
+  keys, a flat segment followed by a jump is stepped (`"Infinity"`). `length` = stop - start time. Curve `path` is
+  relative to the Animator's GameObject (`""` for itself), found by the CRC-32 Unity stores; `prop` `position`,
+  `rotation`, `scale`, `euler` (degrees, order Z X Y) or `float` with `classId` (1 GameObject, 23 MeshRenderer...)
+  and `attr`: `m_IsActive`, `m_Enabled`, `material.<property>` (float), `material.<property>.<r|g|b|a>` (colour),
+  `material.<property>.<x|y|z|w>` (vector, `_MainTex_ST`). A clip shared by several Animators is named against all of
+  their hierarchies. `particleCurves` lists curves on particle systems (not exported); `unbound` (a hash no node or
+  property has) and `error` (blocks that do not match the bindings) fail `verify`. In 37.2 every block is streamed or
+  constant, and every curve outside particles binds. A clip with no curves and no events is empty in
   the client (37.2: `AllyInPlay_Frozen`, `Hero_FadeIn`, `Hero_FadeOut`); `verify` lists them (`emptyClips`). A curve
   can have no keys, as the client stores it (37.2: one in `ENDTURN_NO_MORE_PLAYS`, one in `FX_WindFuryCurlsBurst`): it
   gives no value, the player skips it; `verify` counts them (`curvesWithoutKeys`).
-- `fsms`: `{"<owner>|<node path>": FSM}`, owner `actor:<key>` or `spell:<key>`. FSM: `name`, `start`, `events`, `global`
+- `fsms`: `{"<owner>|<node path>": FSM}`, owner `board:<name>`, `actor:<key>` or `spell:<key>`. FSM: `name`, `start`, `events`, `global`
   (event → state), `states` (`name`, `transitions`, `actions`: `action` (PlayMaker type, short name), `enabled`,
   `params`), `variables` (defaults). Parameters are decoded by PlayMaker type, from the byte blob or the typed lists
   (`fsmBoolParams`, `fsmFloatParams`...): numbers, booleans as `true`/`false`, vectors, colours, events, enums
@@ -279,21 +383,28 @@ rule covers `scene/`) and its sha256 matches; textures decode to their `w` x `h`
 its indices stay below `vcount`; every id a node, material, animation, FSM key or `attach` names exists; no reference
 was left unresolved; sources are client objects only (`<bundle>:<name>` or the engine's built-in resources, never
 `hsjson:`, `derived:`, `wiki:`, `mesh:`); a texture with `error`, a material with `missingTex`, an FSM parameter with
-`error` or an `unsupported` clip fail. The summary adds `sceneNodes`, `sceneMeshes`, `sceneMaterials`, `sceneTextures`,
-`clips`, `emptyClips`, `curvesWithoutKeys`, `fsms`, `nodesWithFewerMaterials` (renderers with fewer materials than
-submeshes; Unity leaves those submeshes undrawn) and `layoutCodeRecheck`.
+`error` or an `unsupported` clip fail. Animators: a controller that did not decode, a state's clip missing from
+clips.json, a transition to an unknown state, a default state that is not one, a pose naming a node outside the
+instance, a Mecanim clip with `error` or `unbound` fail; a `retexture` must name a pool texture with a file and a
+texture the actor's materials use. The summary adds `sceneNodes`, `sceneMeshes`, `sceneMaterials`, `sceneTextures`,
+`clips`, `emptyClips`, `curvesWithoutKeys`, `fsms`, `animators`, `animatorStates`, `statePoses`, `mecanimClips`,
+`nodesWithFewerMaterials` (renderers with fewer materials than submeshes; Unity leaves those submeshes undrawn) and
+`layoutCodeRecheck`.
 
 ### Smoke render
 
 `pipeline/tests/scene/smoke/` draws a board from a pack with three.js in headless Chromium: the board, Bob or the
 opposing hero, our hero, buttons, the hero power and five minions (one golden, two with keyword spells) placed by
-`layout.json`; what a pack lacks is left out. Its server listens on 127.0.0.1 only and serves files under its three
+`layout.json`; the tavern adds the hand, Bob's tavern spell, the tier flags over Bob's row, the tier badge, gold coins
+and the leaderboard, the combat board stands its corners in the FlipToCombat poses, `herochoice` and `place` draw the
+hero choice and the end screen. Where only the game's code places a thing (hand fan, leaderboard step, coin step,
+badge, which lineup states) the viewer guesses; what a pack lacks is left out. Its server listens on 127.0.0.1 only and serves files under its three
 roots only (the pack holds client files). It fails (exit 1) on a page error, a failed request, a console error, a
 WebGL error or a node whose hierarchy does not give its exported matrix. It needs Node, `three@0.171.0`,
 `playwright-core` and Playwright's Chromium (`PLAYWRIGHT_CHROMIUM` or the newest `%LOCALAPPDATA%\ms-playwright`):
 
 ```
-node pipeline/tests/scene/smoke/shot.mjs D:\HeartLens-main\hs-assets\<build> <node_modules> tavern <out.png>
+node pipeline/tests/scene/smoke/shot.mjs D:\HeartLens-main\hs-assets\<build> <node_modules> tavern|combat|herochoice|place <out.png>
 uv run --project pipeline python pipeline/tests/scene/smoke/synthetic_pack.py <empty folder>   # a synthetic pack
 ```
 
@@ -302,9 +413,9 @@ uv run --project pipeline python pipeline/tests/scene/smoke/synthetic_pack.py <e
 
 ### Not exported
 
-Particle systems, Mecanim (Animator) clips, Timeline, shaders (the player recreates them by name, R3D section 6),
-UberText meshes, projected shadows, sound. They are listed (`particles`, `animators`) so the player can say what it
-does not draw.
+Particle systems (and Mecanim curves on them), Timeline, shaders (the player recreates them by name, R3D section 6),
+UberText meshes, projected shadows, sound. Particles are listed (`particles`, `particleCurves`) so the player can say
+what it does not draw.
 
 ## Building and rebuilding after a patch
 

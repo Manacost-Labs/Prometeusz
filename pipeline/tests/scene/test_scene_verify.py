@@ -31,8 +31,8 @@ def test_a_consistent_scene_passes_and_lists_every_file(tmp_path):
     summary = check_scene(check, section)
     assert check.problems == []
     assert summary == {"sceneNodes": 12, "sceneMeshes": 3, "sceneMaterials": 3, "sceneTextures": 3, "clips": 1,
-                       "emptyClips": [], "curvesWithoutKeys": 0, "fsms": 1, "nodesWithFewerMaterials": 0,
-                       "layoutCodeRecheck": False}
+                       "emptyClips": [], "curvesWithoutKeys": 0, "fsms": 1, "animators": 0, "animatorStates": 0,
+                       "statePoses": 0, "mecanimClips": 0, "nodesWithFewerMaterials": 0, "layoutCodeRecheck": False}
     files = {path.relative_to(tmp_path).as_posix() for path in tmp_path.rglob("*") if path.is_file()}
     assert check.listed == files  # the pack's "unlisted file" rule then covers scene/
 
@@ -161,3 +161,80 @@ def test_references_that_were_not_followed_fail(tmp_path):
     problems = problems_of(tmp_path, section)[0]
     assert len(problems) == 1 and "references were not followed (['cab-0123abcd:4242'])" in problems[0]
     assert "delete .cache/cabs-<build>.json" in problems[0]
+
+
+def animated(scene: dict, clips: dict) -> dict:
+    """The combat board with one decoded Animator whose flip state ends in a pose; returns the animator."""
+    path = scene["boards"]["combat"]["transforms"][0]["path"]
+    animator = {"path": path, "controller": "Corner", "enabled": True, "parameters": [], "layers": [{
+        "name": "Base Layer", "weight": 0.0, "blending": "override", "default": "Entry", "anyState": [],
+        "states": [{"name": "Entry", "clip": None, "loop": True, "transitions": [{"to": "Flip", "conditions": []}]},
+                   {"name": "Flip", "clip": CLIP, "loop": False, "transitions": [],
+                    "pose": {path: {"p": [0.0, 0.0, 0.0]}}}]}]}
+    scene["boards"]["combat"] = {**scene["boards"]["combat"], "animators": [animator]}
+    clips["clips"][CLIP]["mecanim"] = True
+    return animator
+
+
+def clips_of(root, section) -> dict:
+    return json.loads((root / section["clips"]["file"]).read_text(encoding="utf-8"))
+
+
+def test_a_decoded_animator_passes_and_is_counted(tmp_path):
+    section, scene = scene_pack(tmp_path)
+    clips = clips_of(tmp_path, section)
+    animated(scene, clips)
+    rewrite(tmp_path, section, scene, clips=clips)
+    problems, summary = problems_of(tmp_path, section)
+    assert problems == []
+    assert [summary[k] for k in ("animators", "animatorStates", "statePoses", "mecanimClips")] == [1, 2, 1, 1]
+
+
+@pytest.mark.parametrize(("change", "problem"), [
+    (lambda a: a["layers"][0]["states"][1].update(clip="Gone.1"), "Flip: clip 'Gone.1' is not in clips.json"),
+    (lambda a: a["layers"][0]["states"][0]["transitions"][0].update(to="Nowhere"),
+     "a transition leads to 'Nowhere', not a state"),
+    (lambda a: a["layers"][0].update(default="Missing"), "default state 'Missing' is not a state of Base Layer"),
+    (lambda a: a["layers"][0]["states"][1].update(pose={"Other/Node": {"active": True}}),
+     "Flip: pose names 'Other/Node', not a node of the instance"),
+    (lambda a: a.update(error="AnimatorOverrideController is not decoded"),
+     "AnimatorOverrideController is not decoded"),
+    (lambda a: a.pop("layers"), "controller Corner was not decoded"),
+])
+def test_animator_problems_are_reported(tmp_path, change, problem):
+    section, scene = scene_pack(tmp_path)
+    clips = clips_of(tmp_path, section)
+    change(animated(scene, clips))
+    rewrite(tmp_path, section, scene, clips=clips)
+    problems = problems_of(tmp_path, section)[0]
+    assert len(problems) == 1 and problems[0].startswith("scene.boards.combat animator ") and problem in problems[0]
+
+
+@pytest.mark.parametrize(("field", "problem"), [
+    ("error", "bindings cover 3 curves, the clip has 1"),
+    ("unbound", "1 curves bind to unknown hashes"),
+])
+def test_a_mecanim_clip_that_did_not_decode_or_bind_fails(tmp_path, field, problem):
+    section, _ = scene_pack(tmp_path)
+    clips = clips_of(tmp_path, section)
+    clips["clips"][CLIP][field] = ("bindings cover 3 curves, the clip has 1" if field == "error"
+                                   else [{"pathHash": 7, "prop": "position"}])
+    rewrite(tmp_path, section, clips=clips)
+    problems = problems_of(tmp_path, section)[0]
+    assert len(problems) == 1 and problem in problems[0]
+
+
+def test_a_retexture_must_name_a_pool_texture_the_actor_uses(tmp_path):
+    section, scene = scene_pack(tmp_path)
+    actor = scene["actors"]["minion"]
+    used = {t for n in actor["nodes"] for m in n["mats"] if m
+            for t in (slot["tex"] for x in scene["materials"] if x["id"] == m for slot in x["tex"].values())}
+    other = next(t["id"] for t in scene["textures"] if t["id"] not in used)
+    actor["retexture"] = [{"tex": other, "replaces": sorted(used)[0], "from": "test"}]
+    rewrite(tmp_path, section, scene)
+    assert problems_of(tmp_path, section)[0] == []
+    actor["retexture"] = [{"tex": "Absent.1", "replaces": other, "from": "test"}]
+    rewrite(tmp_path, section, scene)
+    assert problems_of(tmp_path, section)[0] == [
+        "scene.actors.minion: retexture 'Absent.1' is not in scene.textures",
+        f"scene.actors.minion: retexture replaces {other!r}, which no material of it uses"]
