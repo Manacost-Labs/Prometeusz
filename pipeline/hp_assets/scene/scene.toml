@@ -141,7 +141,7 @@ why = "Card_Choice_Hero CustomHeroFrameBehaviour.m_defaultFrame"
 
 [actors."hero.choice.banner"]
 prefab = "Mulligan_Banner_Choose"
-exclude = ["AlgalonsVisionContent", "BannerMurlocHolmes", "BannerSuspicious"]
+exclude = ["AlgalonsVisionContent", "BannerMurlocHolmes", "BannerSuspicious", "BannerHearthstoneAnomaly"]
 include_inactive = ["BannerBacon"]
 hidden = ["BannerMulligan"]
 why = "MulliganManager.mulliganChooseBannerPrefab; Battlegrounds shows BannerBacon (purple banner, the season medallion on its left, the anomaly card), not the Constructed BannerMulligan (video 0:02); headline and caption are UberText; which medallion shows is code"
