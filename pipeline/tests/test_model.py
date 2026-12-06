@@ -241,3 +241,16 @@ def test_each_submesh_starts_at_its_base_vertex(monkeypatch):
     assert data.triangles == [[(0, 1, 2)], [(3, 4, 5)]]
     gltf, blob = read_glb(mesh_glb(data, ["A", "B"]))
     assert accessor(gltf, blob, gltf["meshes"][0]["primitives"][1]["indices"]).tolist() == [3, 5, 4]
+
+
+class OnlySecondUvHandler(FakeHandler):
+    def process(self) -> None:
+        self.m_UV1, self.m_UV0 = self.m_UV0, []
+
+
+def test_a_mesh_with_only_uv1_keeps_its_channel_number(monkeypatch):
+    """glTF numbers TEXCOORD from 0, the scene (P2b) writes uv1: `uv_channels` says which Unity channel `uvs` holds."""
+    monkeypatch.setattr(model, "MeshHandler", OnlySecondUvHandler)
+    mesh = SimpleNamespace(m_Name="Fx", m_SubMeshes=[SimpleNamespace(baseVertex=0), SimpleNamespace(baseVertex=0)])
+    data = model.read_mesh(mesh)
+    assert len(data.uvs) == 1 and data.uv_channels == [1]

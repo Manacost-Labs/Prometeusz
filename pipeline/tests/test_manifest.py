@@ -7,6 +7,7 @@ import sys
 import numpy as np
 import pytest
 from PIL import Image, ImageDraw, ImageFont
+from scene_fakes import scene_pack
 
 from hp_assets import build as build_module
 from hp_assets import verify
@@ -81,6 +82,7 @@ def fetch(url: str) -> bytes | None:
 def pack(tmp_path, monkeypatch):
     monkeypatch.setattr(build_module, "collect_images", synthetic_images)
     monkeypatch.setattr(build_module, "collect_models", synthetic_models)
+    monkeypatch.setattr(build_module, "collect_scene", lambda client, root, cache, jobs, guard: scene_pack(root)[0])
     monkeypatch.setattr(build_module, "numbers_font", lambda client, spec: ImageFont.load_default(64))
     keys = tmp_path / "keys.toml"
     keys.write_text(KEYS, encoding="utf-8")

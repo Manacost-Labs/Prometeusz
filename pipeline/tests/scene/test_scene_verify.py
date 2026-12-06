@@ -1,0 +1,163 @@
+"""`verify` checks the scene section: files and hashes, mesh binaries against their layout, every id referenced,
+client-only sources, FSM parameters and textures that did not decode."""
+
+import json
+
+import pytest
+from scene_fakes import CLIP, LAYOUT, scene_pack
+
+from hp_assets.manifest import sha256_hex
+from hp_assets.scene.build import document
+from hp_assets.scene.verify import check_scene
+from hp_assets.verify import Check
+
+
+def problems_of(root, section, build=None) -> tuple[list[str], dict]:
+    check = Check(root)
+    summary = check_scene(check, section, build)
+    return check.problems, summary
+
+
+def rewrite(root, section, scene=None, **documents) -> None:
+    if scene is not None:
+        section.update(document(root, "scene", scene))
+    for name, payload in documents.items():
+        section[name] = document(root, name, payload)
+
+
+def test_a_consistent_scene_passes_and_lists_every_file(tmp_path):
+    section, _ = scene_pack(tmp_path)
+    check = Check(tmp_path)
+    summary = check_scene(check, section)
+    assert check.problems == []
+    assert summary == {"sceneNodes": 12, "sceneMeshes": 3, "sceneMaterials": 3, "sceneTextures": 3, "clips": 1,
+                       "emptyClips": [], "curvesWithoutKeys": 0, "fsms": 1, "nodesWithFewerMaterials": 0,
+                       "layoutCodeRecheck": False}
+    files = {path.relative_to(tmp_path).as_posix() for path in tmp_path.rglob("*") if path.is_file()}
+    assert check.listed == files  # the pack's "unlisted file" rule then covers scene/
+
+
+def test_missing_section_and_changed_files_are_reported(tmp_path):
+    assert problems_of(tmp_path, None)[0] == ["scene section is missing"]
+    section, scene = scene_pack(tmp_path)
+    texture = scene["textures"][0]
+    (tmp_path / texture["file"]).write_bytes(b"not the texture")
+    problems = problems_of(tmp_path, section)[0]
+    assert f"scene texture {texture['id']}: sha256 of {texture['file']} does not match" in problems
+
+
+def test_a_mesh_index_past_the_vertices_is_reported(tmp_path):
+    section, scene = scene_pack(tmp_path)
+    mesh = scene["meshes"][0]
+    data = bytearray((tmp_path / mesh["file"]).read_bytes())
+    offset = mesh["sub"][0][0]
+    data[offset : offset + 4] = (99).to_bytes(4, "little")
+    (tmp_path / mesh["file"]).write_bytes(bytes(data))
+    mesh["sha256"] = sha256_hex(bytes(data))
+    rewrite(tmp_path, section, scene)
+    assert problems_of(tmp_path, section)[0] == [
+        f"scene mesh {mesh['id']}: submesh 0 has indices past {mesh['vcount']} vertices or a broken triangle"]
+
+
+def test_dangling_ids_are_reported(tmp_path):
+    section, scene = scene_pack(tmp_path)
+    actor = scene["actors"]["minion"]
+    actor["nodes"][0]["mesh"] = "nope"
+    actor["animations"][0]["clips"] = ["Missing_Clip"]
+    actor["animations"][0]["default"] = "Missing_Default"
+    actor["fsm"] = ["actor:minion|nowhere"]
+    scene["spells"]["taunt"]["fsm"] = ["spell:taunt|elsewhere"]
+    rewrite(tmp_path, section, scene)
+    problems = "\n".join(problems_of(tmp_path, section)[0])
+    assert "mesh 'nope' is not in scene.meshes" in problems
+    assert "clip 'Missing_Clip' is not in clips.json" in problems
+    assert "clip 'Missing_Default' is not in clips.json" in problems
+    assert "scene.actors.minion: FSM 'actor:minion|nowhere' is not in fsm.json" in problems
+    assert "scene.spells.taunt: FSM 'spell:taunt|elsewhere' is not in fsm.json" in problems
+
+
+@pytest.mark.parametrize("source", ["hsjson:art/512x/BGS_004", "derived:minion.frame", "wiki:attack.png",
+                                    "mesh:essential_base_global-mesh-0.unity3d:Card_InPlay_Ally_mesh+X"])
+def test_only_client_objects_are_scene_sources(tmp_path, source):
+    section, scene = scene_pack(tmp_path)
+    scene["textures"][0]["source"] = source
+    rewrite(tmp_path, section, scene)
+    assert problems_of(tmp_path, section)[0] == [
+        f"scene texture {scene['textures'][0]['id']}: source {source!r} is not a client object"]
+
+
+def test_textures_that_did_not_decode_and_missing_slots_fail(tmp_path):
+    section, scene = scene_pack(tmp_path)
+    texture = scene["textures"][0]
+    (tmp_path / texture.pop("file")).unlink()
+    del texture["sha256"]
+    texture["error"] = "NotImplementedError: format 99"
+    scene["materials"][0]["missingTex"] = ["_MaskTex"]
+    rewrite(tmp_path, section, scene)
+    problems = problems_of(tmp_path, section)[0]
+    assert f"scene texture {texture['id']}: not decoded (NotImplementedError: format 99)" in problems
+    assert f"scene material {scene['materials'][0]['id']}: textures of ['_MaskTex'] could not be read" in problems
+
+
+def test_an_fsm_parameter_that_did_not_decode_fails(tmp_path):
+    section, _ = scene_pack(tmp_path)
+    fsm = {"fsms": {"spell:taunt|Card_Play_Ally": {"states": [{"name": "BirthState", "actions": [
+        {"action": "SetVisibility", "params": {"visible": {"type": "FsmBool", "error": "buffer size is 0"}}}]}]}}}
+    rewrite(tmp_path, section, fsm=fsm)
+    assert problems_of(tmp_path, section)[0] == [
+        "fsm spell:taunt|Card_Play_Ally BirthState SetVisibility.visible: buffer size is 0"]
+
+
+def test_a_frame_attaches_to_a_known_actor_node(tmp_path):
+    section, scene = scene_pack(tmp_path)
+    scene["actors"]["minion.frame"] = {**scene["actors"]["minion"], "attach": {"actor": "minion", "node": "*/Mesh"}}
+    rewrite(tmp_path, section, scene)
+    assert problems_of(tmp_path, section)[0] == []
+    scene["actors"]["minion.frame"]["attach"] = {"actor": "hero", "node": "*/Mesh"}
+    scene["actors"]["minion.gem"] = {**scene["actors"]["minion"], "attach": {"actor": "minion", "node": "Nope"}}
+    rewrite(tmp_path, section, scene)
+    assert problems_of(tmp_path, section)[0] == ["scene.actors.minion.frame: attaches to unknown actor 'hero'",
+                                                 "scene.actors.minion.gem: no node 'Nope' in minion"]
+
+
+def test_empty_clips_and_keyless_curves_are_counted_and_unsupported_clips_fail(tmp_path):
+    """37.2: AllyInPlay_Frozen, Hero_FadeIn/Out have no curves; ENDTURN_NO_MORE_PLAYS and FX_WindFuryCurlsBurst each
+    hold one curve without keys, as the client stores them; a compressed or Mecanim clip is not "empty"."""
+    section, scene = scene_pack(tmp_path)
+    scene["meshes"][0]["source"] = "unity default resources:Quad"  # the engine's built-in mesh ships with the client
+    clips = {"clips": {
+        CLIP: {"name": "AllyInPlay_ReadyAttack", "curves": [{"path": "", "keys": [{"t": 0}]}], "events": []},
+        "AllyInPlay_Frozen.1": {"name": "AllyInPlay_Frozen", "curves": [], "events": []},
+    }}
+    rewrite(tmp_path, section, scene, clips=clips)
+    problems, summary = problems_of(tmp_path, section)
+    assert problems == [] and summary["emptyClips"] == ["AllyInPlay_Frozen"]
+    clips["clips"][CLIP]["curves"].append({"path": "WindCurl2", "prop": "float", "keys": []})
+    clips["clips"]["Fx.2"] = {"name": "Fx", "curves": [], "events": [], "unsupported": "Mecanim (muscle) curves"}
+    rewrite(tmp_path, section, clips=clips)
+    problems, summary = problems_of(tmp_path, section)
+    assert problems == ["clip Fx.2 (Fx): Mecanim (muscle) curves not exported"]
+    assert summary["curvesWithoutKeys"] == 1
+
+
+def test_layout_needs_the_camera_and_the_play_zones_and_flags_code_of_another_build(tmp_path):
+    section, _ = scene_pack(tmp_path)
+    assert problems_of(tmp_path, section, "37.2.0.1")[1]["layoutCodeRecheck"] is False
+    assert problems_of(tmp_path, section, "38.0.0.1")[1]["layoutCodeRecheck"] is True
+    layout = json.loads(json.dumps(LAYOUT))
+    del layout["camera"]["fov"]
+    del layout["zones"]["Zone_Opposing_Play"]
+    rewrite(tmp_path, section, layout=layout)
+    problems = problems_of(tmp_path, section)[0]
+    assert "scene layout camera lacks ['fov']" in problems
+    assert "scene layout has no zone Zone_Opposing_Play" in problems
+
+
+def test_references_that_were_not_followed_fail(tmp_path):
+    """A CAB index that misses a bundle drops a mesh or a material silently; the scene lists those references."""
+    section, scene = scene_pack(tmp_path)
+    scene["unresolved"] = ["cab-0123abcd:4242"]
+    rewrite(tmp_path, section, scene)
+    problems = problems_of(tmp_path, section)[0]
+    assert len(problems) == 1 and "references were not followed (['cab-0123abcd:4242'])" in problems[0]
+    assert "delete .cache/cabs-<build>.json" in problems[0]

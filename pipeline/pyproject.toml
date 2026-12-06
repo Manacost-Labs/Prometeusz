@@ -7,6 +7,8 @@ dependencies = [
     "UnityPy==1.25.4",
     "Pillow>=12",
     "numpy>=2.2",
+    "typetreegeneratorapi==0.0.10",
+    "lz4>=4.4",
 ]
 
 [dependency-groups]
@@ -32,3 +34,4 @@ allowed-confusables = ["×"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = ["tests", "tests/scene"]  # fakes, scene_fakes: each module under one name in any import mode
