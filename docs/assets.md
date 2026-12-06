@@ -174,12 +174,13 @@ extended to place actors and spells (below).
   "boards": { "tavern", "combat": Instance + { "fsm": [keys of fsm.json] } },
   "actors": { "minion", "minion.premium", "hero", "hero.frame", "bob", "bob.frame", "button", "hero.power",
               "hand.minion", "hand.minion.premium", "hand.spell", "hand.hero", "bob.spell", "leaderboard.tile",
-              "leaderboard.hero", "leaderboard.icon", "tier.badge", "gold.coin", "hero.choice", "hero.choice.frame",
-              "hero.choice.banner", "place.screen": Instance + { "fsm", "retexture"?, "attach"? } },
+              "leaderboard.icon", "tier.badge", "gold.coin", "hero.choice", "hero.choice.frame", "hero.choice.reroll",
+              "hero.choice.reroll.token", "hero.choice.confirm", "hero.choice.banner",
+              "place.screen": Instance + { "fsm", "retexture"?, "attach"? } },
   "spells": { "taunt", "taunt.premium", "divine.shield", "reborn", "poisonous", "venomous", "windfury",
               "windfury.burst", "stealth", "frozen", "deathrattle", "damage", "death", "death.splat", "summon",
               "summon.premium", "spawn", "attack", "attack.opponent", "hand.coin", "hand.tier", "bob.spell.frozen",
-              "hero.damage": Instance + { "tag", "fsm": [keys of fsm.json] } },
+              "hero.armor", "hero.damage": Instance + { "tag", "fsm": [keys of fsm.json] } },
   "spellTable": [ { "type": 0, "prefab": "Card_Play_Ally_Taunt" } ],
   "meshes": [ Mesh ], "materials": [ Material ], "textures": [ Texture ] }
 ```
@@ -208,8 +209,9 @@ extended to place actors and spells (below).
   - `retexture` (actors): `[{tex, replaces, from}]`, texture ids of the pool: the game's code puts `tex` where a
     material of the actor has `replaces` (`CardColorSwitcher`: the prefabs carry a Warlock card frame, a Battlegrounds
     minion is neutral, a tavern spell has `Card_Inhand_Ability_Bacon`). Swap the texture in every material of that
-    actor whose slot holds `replaces`.
-  - actors with a frame: `attach` = `{actor, node, offset, from}`: the frame instance goes under the matching node of
+    actor whose slot holds `replaces`. Two pool textures of the `replaces` name stop the build.
+  - actors with a frame or a nested widget: `attach` = `{actor, node, offset, from}`: the instance goes under the
+    matching node of
     that actor with this local offset (`CustomHeroFrameBehaviour`, code).
 - **Mesh**: `id`, `name`, `vcount`, channels `pos` (3), `nrm` (3), `uv0` (2), `uv1` (2), `col` (4) as
   `[byteOffset, components]` of float32 data, `sub` = `[[byteOffset, indexCount]]` of uint32 triangle lists (base
@@ -243,7 +245,9 @@ Actors in practice:
   Battlegrounds the mana gem is replaced (hidden here): a minion card carries `spells.hand.tier` (tier flag,
   `Shield/Root/Stars/Lv1..7`, switch one level on), a tavern spell `spells.hand.coin` (coin cost, number in
   `CostUberText`). The highlight, the DK rune banner and the race plates (`RacePlate_mesh` for one tribe,
-  `Multi_RacePlate_mesh` for two) are hidden until the code shows them. The hand fan is code (`layout.code.hand`).
+  `Multi_RacePlate_mesh` for two) are hidden until the code shows them. So is the rarity gem with its socket
+  (`Actor.m_rarityFrameMesh`, `m_rarityGemMesh`): the code shows it by rarity, and Battlegrounds cards have none (video
+  9:23). The hand fan is code (`layout.code.hand`).
 - **Bob's tavern spell** (`bob.spell`, `Card_Play_Bacon_Spell`): the token in Bob's row; frozen: `spells.bob.spell.frozen`.
   The tier flag over Bob's items is `TierShield` (`Actor.m_tierShieldObject`, `m_tierStarsObject`): off in the
   prefabs of `bob.spell` and `minion`, switch it and `Stars/Lv<tier>` on for Bob's row.
@@ -253,8 +257,8 @@ Actors in practice:
   `m_selfBorderColor` / `m_deadColor`; all off in the prefab. The portrait is material 1 of
   `HistoryTile_Player/PlayerCard 1/RootObject/Mesh` (`PlayerLeaderboardCard.m_portraitMesh`). `SpawnFX/Glow_plane`
   has an Animator (`Bacon_TilePlayer_Spawn_glow`). The column (tile scale 1.75, spacing) is code
-  (`layout.code.leaderboard`) from `bones.PlayerLeaderboardManager`. `leaderboard.hero` is the hero card a tile pops
-  out (`PlayerLeaderboardMainCardActor`). `leaderboard.icon`: a quad on the `BaconLeaderboardIcons` atlas, a 4 x 4
+  (`layout.code.leaderboard`, `tilePrefab` / `tileActor`) from `bones.PlayerLeaderboardManager`. The hero card a tile
+  pops out is `actors.hero.choice` (`PlayerLeaderboardMainCardActor`). `leaderboard.icon`: a quad on the `BaconLeaderboardIcons` atlas, a 4 x 4
   grid of 256-px cells (bottom row: gold, silver, bronze place circle, crown); the material's `_MainTex` scale is
   0.25 and its offset picks the cell (the prefab's is the top-left one); `SpriteSheetImage.spriteIndex` is the cell
   the code shows (the index to cell order is code: row-major from the top left is not confirmed).
@@ -263,12 +267,20 @@ Actors in practice:
   it left of Bob (gaps.md B3); where the code hangs it is not in the data.
 - **Gold** (`gold.coin`, `Resource_Coin`): one coin (`ManaCrystalMgr.m_ManaCrystalAssetTable[1]`); the row starts at
   `bones.ManaCrystalMgr`, inside `bones.MyManaRack` (the coins' box); the step between coins is code.
-- **Hero choice**: `hero.choice` (`Card_Choice_Hero`, `HeroChoiceActor`) with `hero.choice.frame` attached like the
-  hero's frame, and `hero.choice.banner` (`Mulligan_Banner_Choose`: `BannerBacon` switched on, the Constructed
-  `BannerMulligan` hidden; headline and caption are UberText; the season medallion the code picks). The card's
-  Animator states `Hero_Spawn_Lineup_01..07` end with the card root at the seven places of the lineup row (world
-  position and Euler Y in `pose`); `Hero_FlyIn_Lineup_0N` fly the chosen one to the hero socket. Which lineup states
-  the code uses for four heroes, and where it moves them after, is code.
+- **Hero choice** (video 0:01-0:09): each offered hero is `hero.choice` (`Bacon_Leaderboard_Hero`,
+  `PlayerLeaderboardMainCardActor`; MulliganManager names no prefab for it, the code picks this one: it carries the
+  choice's name ribbon and the Reroll widget) with `hero.choice.frame` attached like the hero's frame. The code
+  switches on `RootObject/Mesh/mulligan hero banner` (`m_mulliganBanner`, the purple name ribbon; the name is
+  `PlayerNameUberText`), puts the armor `spells.hero.armor` (`Hero_Armor`: shield with `ArmorText`, meshes on by its
+  FSM) at `m_armorSpellBone`, and hides the attack and health gems. Under the card, `RootObject/Button_Framed_Bacon_Reroll`
+  holds the Reroll button `hero.choice.reroll` (z −1.76 in the card) with its token `hero.choice.reroll.token`; both
+  attach as their `WidgetInstance`s place them. `hero.choice.confirm` is MulliganManager's Confirm button
+  (`ConfirmButton`, parked at x 1000 in the prefab), `hero.choice.banner` the banner (`Mulligan_Banner_Choose`:
+  `BannerBacon` switched on, the Constructed `BannerMulligan` hidden; headline and caption are UberText; the season
+  medallion the code picks). Where the four heroes and Confirm stand is code (the video: a straight row, centres 460 /
+  796 / 1140 / 1484 x 460 of 1920 x 1080, Confirm under the middle). The card's Animator is the start-of-game lineup,
+  not the choice: `Hero_Spawn_Lineup_01..07` end with the card root at the seven places of the opponents' row (world
+  position and Euler Y), `Hero_FlyIn_Lineup_01..07` fly each into the leaderboard column (x ≈ −14.1, scale 0).
 - **End screen** (`place.screen`, `BaconTwoScoop`): `TwoScoop/Root/Placement_1st` (1st), `Placement_Win` (2nd-4th),
   `Placement_Lost` (5th-8th), each with `Singles` and `Duos`; the code switches one on. Each has an Animator: the intro
   state (`Bacon_Single_Victory1_Intro`...) ends in the pose of the frame, swords, wings and crown; the idle state
@@ -321,10 +333,15 @@ Animator; it reads states, poses and clips):
   if / ifNot / greater / less / equals / notEqual, `threshold`), `duration` (seconds when `fixedDuration`, else a share
   of the source state), `offset`, `exitTime` (null when the transition does not wait for it), `interruption`.
   `layers[].weight` is the serialized default weight; Unity runs the first layer at weight 1 whatever it says.
-- `pose` (non-looping states only): what the state's clip sets at its end, by node path of the instance: `p`, `r`
-  (quaternion x, y, z, w), `s`, `euler` (degrees; `r` is computed from it in Unity's order: Z, then X, then Y),
-  `active` (GameObject), `enabled` (renderer), `material` (`{"_Intensity": 1.0, "_TintColor.a": 0.5}`). Apply it over
-  the instance's own `p`/`r`/`s` and active flags; properties a clip does not animate keep the prefab's value.
+- `pose`: what the state's clip sets where it ends (at the clip's end; at its start when `speed` < 0), by node path of
+  the instance: `p`, `r` (quaternion x, y, z, w), `s`, `euler` (degrees; `r` is computed from it in Unity's order: Z,
+  then X, then Y), `active` (GameObject), `enabled` (a renderer's `m_Enabled`), `material`
+  (`{"_Intensity": 1.0, "_TintColor.a": 0.5}`) and `components` (`{"<classId>": {"m_Enabled": 0}}` for other
+  components). Apply it over the instance's own `p`/`r`/`s` and active flags; what a clip does not animate keeps the
+  prefab's value. No pose when the state or its clip loops (no end), and a curve whose path is not under the
+  playing Animator does not apply, as in Unity: a clip shared by Animators of different depths poses each one's
+  subtree only, and a state whose curves all lie elsewhere has no pose (37.2: 8 states of Toreth's shield). A
+  `speedParam` can turn a state backwards at run time; the pose follows the stored `speed` only.
 
 How the scene uses them:
 
@@ -332,10 +349,18 @@ How the scene uses them:
   `*_CombatPhase` branches upside down under the table. In combat the board stands in the pose of each corner's
   `Bacon_*_FlipToCombat` state (the corner turned 180° about X, the combat branch on, the shop branch off); the
   transition into combat plays that clip (1 s: up to y 2.57, turn, down). `Bacon_*_FlipToShop` flips back. The
-  parameters `COMBAT` / `SHOP` are triggers the code fires. These poses replace P4c's temporary turn of the corners.
-- **Leaderboard frame glow** (`boards.tavern`, `Bacon_Leaderboard_Frame_glow`): one looping state
-  `Leaderboard_Frame_glow` (1.917 s) driving the renderer's `m_Enabled` and the material's `_Intensity` and
-  `_FxIntensity`; play its curves in a loop.
+  parameters `COMBAT` / `SHOP` are triggers the corner's FSM fires (`board:combat|…/*_Corner`: states `COMBAT` and
+  `SHOP` reset one trigger and set the other).
+  To stand the combat board: for each `animators[]` entry under `Corners/`, take the state whose name ends in
+  `_FlipToCombat` and set, for every path of its `pose`, the transform's `p` and `r` and the GameObject's `active`
+  (`*_CombatPhase` on, `*_ShopPhase` off); keep the node's own `s`. This replaces P4c's temporary turn (it matches
+  P4c's 180° to 0.03°). Do not straighten `TL_CombatPhase/Root`: its y scale 0.1 is the prefab's and stays on PC
+  (its FSM `board:combat|…/TL_CombatPhase/Root` goes to the empty state `Null` on `PC`; only `Mobile` sets y 0.1,
+  and no TransformOverride changes it).
+- **Leaderboard frame glow** (`boards.tavern`, `Bacon_Leaderboard_Frame_glow`): the Animator and the renderer are
+  off in the prefab; the code switches them on. Each play of the state `Leaderboard_Frame_glow` is one flash:
+  1.917 s, the renderer on at 0.033 s, `_Intensity` 0 → 1 → 0 and `_FxIntensity` 0 → 4.69 → 0 (`loop` is set on the
+  clip). When the code flashes it is not in the data (open for the video), not a constant glow.
 - The others (hero choice lineup, end screen, leaderboard tile spawn glow, reborn, Toreth's shield, the coin gem of a
   tavern spell) are the same form.
 
@@ -371,7 +396,9 @@ How the scene uses them:
   (event → state), `states` (`name`, `transitions`, `actions`: `action` (PlayMaker type, short name), `enabled`,
   `params`), `variables` (defaults). Parameters are decoded by PlayMaker type, from the byte blob or the typed lists
   (`fsmBoolParams`, `fsmFloatParams`...): numbers, booleans as `true`/`false`, vectors, colours, events, enums
-  (`easeType` indexes `easeTypes`, the iTween order), owner (`"owner"`), node references (`{node: path}`), clips
+  (`easeType` indexes `easeTypes`, the iTween order), owner (`"owner"`), references to the owner's own nodes
+  (`{node: path}`; for a board of several prefabs each part's FSMs resolve in that part), other objects
+  (`"<bundle>:<name>"`: FX prefabs, sounds), clips
   (`{clip: id}`), variables (`{var, value}`). `{none: true}` is PlayMaker's "None": an optional parameter left unset
   (the variable flag without a name, e.g. `iTweenScaleTo.speed`); it is not a value. Other types keep `{type, raw}`; a
   parameter that does not decode is `{type, error}` and `verify` fails.
@@ -386,7 +413,8 @@ was left unresolved; sources are client objects only (`<bundle>:<name>` or the e
 `error` or an `unsupported` clip fail. Animators: a controller that did not decode, a state's clip missing from
 clips.json, a transition to an unknown state, a default state that is not one, a pose naming a node outside the
 instance, a Mecanim clip with `error` or `unbound` fail; a `retexture` must name a pool texture with a file and a
-texture the actor's materials use. The summary adds `sceneNodes`, `sceneMeshes`, `sceneMaterials`, `sceneTextures`,
+texture the actor's materials use; an FSM parameter that names a node of its own owner by a `"<bundle>:<name>"` label
+(a reference that did not resolve to `{node}`) fails. The summary adds `sceneNodes`, `sceneMeshes`, `sceneMaterials`, `sceneTextures`,
 `clips`, `emptyClips`, `curvesWithoutKeys`, `fsms`, `animators`, `animatorStates`, `statePoses`, `mecanimClips`,
 `nodesWithFewerMaterials` (renderers with fewer materials than submeshes; Unity leaves those submeshes undrawn) and
 `layoutCodeRecheck`.
