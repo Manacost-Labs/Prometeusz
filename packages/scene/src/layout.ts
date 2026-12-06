@@ -63,10 +63,10 @@ export const HAND = {
   arc: 0.18,
   /**
    * From eight cards on the recording's fan is wider and rounder (6:04 and 13:56 ten cards, 8:36 eight; QA P4e Q9):
-   * centers over ≈ 455 px, the outer cards tilted 27° with their middles ≈ 50 px (their tops ≈ 60 px) below the
-   * fan's, the whole fan ≈ 625 px across, up to the gold plaque.
+   * centers over ≈ 455 px, the outer cards tilted 27° with their middles ≈ 44 px below the fan's (by the cards' tier
+   * marks: 615-1147 px, the outer ones 71 and 35 px below the middle ones), up to the gold plaque.
    */
-  wide: { from: 8, width: 4.37, tilt: 27, arc: 0.47 },
+  wide: { from: 8, width: 4.37, tilt: 27, arc: 0.43 },
 } as const;
 
 /**
@@ -142,7 +142,8 @@ export function handPlace(i: number, n: number): { pos: Vec3; rot: number } {
   const off = i - mid;
   // Where the card is between the middle (0) and an end (±1) of the fan.
   const u = mid > 0 ? off / mid : 0;
-  const rot = n >= 4 ? -u * fan.tilt : (-off * HAND.tilt * 2) / 3;
+  // The cards' tops lean away from the middle: the left ones' to the left (9:05, 6:04, 13:56).
+  const rot = n >= 4 ? u * fan.tilt : (off * HAND.tilt * 2) / 3;
   const dz = -fan.arc * u * u * Math.min(1, (n - 1) / 3);
   return { pos: [cx + off * step, cy + i * 0.01, cz + dz], rot };
 }

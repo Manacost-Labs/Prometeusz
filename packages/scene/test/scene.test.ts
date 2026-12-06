@@ -263,16 +263,17 @@ describe('P4d: what the snapshot says and where it puts things', () => {
     }
   });
 
-  it('a fan of 8-10 cards as the recording\'s (6:04, 8:36, 13:56): centers over ≈ 455 px, the outer ones 27° and ≈ 50 px lower (QA P4e Q9)', () => {
+  it('a fan of 8-10 cards as the recording\'s (6:04, 8:36, 13:56): centers over ≈ 455 px, the outer ones 27° and ≈ 44 px lower (QA P4e Q9)', () => {
     for (const n of [8, 9, 10]) {
       const at = (i: number): number[] => project(handPlace(i, n).pos, 1920, 1080);
       const [l, r, m] = [at(0), at(n - 1), at(Math.floor((n - 1) / 2))] as [number[], number[], number[]];
       expect(Math.abs((r[0] ?? 0) - (l[0] ?? 0) - 455), `${n} cards`).toBeLessThan(19);
-      expect(Math.abs((l[1] ?? 0) - (m[1] ?? 0) - 50), `${n} cards`).toBeLessThan(8);
-      expect([handPlace(0, n).rot, handPlace(n - 1, n).rot]).toEqual([27, -27]);
+      expect(Math.abs((l[1] ?? 0) - (m[1] ?? 0) - 44), `${n} cards`).toBeLessThan(8);
+      // The tops lean away from the middle: the left card's to the left (its rotation negative here).
+      expect([handPlace(0, n).rot, handPlace(n - 1, n).rot]).toEqual([-27, 27]);
     }
     // Up to seven cards the fan of four (9:00-9:23) stays as it was.
     expect(project(handPlace(6, 7).pos, 1920, 1080)[0] - project(handPlace(0, 7).pos, 1920, 1080)[0]).toBeCloseTo(418, -1);
-    expect(handPlace(0, 7).rot).toBe(HAND.tilt);
+    expect(handPlace(0, 7).rot).toBe(-HAND.tilt);
   });
 });
