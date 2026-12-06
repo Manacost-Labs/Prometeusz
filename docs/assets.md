@@ -25,7 +25,7 @@ player's own OFL fonts in `packages/player/public/fonts/`: next to `OFL.txt` and
 | `<build>/cards.json` | Battlegrounds card data (HearthstoneJSON enUS + ruRU of the client's build) |
 | `<build>/fonts/numbers.{png,fnt}` | the stat digits as a BMFont atlas |
 | `.<build>.staging/` | a build in progress; it replaces `<build>/` only after verify |
-| `.cache/` | the object index, HearthstoneJSON downloads (`renders/<version>/<locale>/` the render originals), portrait locations; never published |
+| `.cache/` | the object index, HearthstoneJSON downloads (`renders/<version>/<kind>/<locale>/` the render originals, `cdn.json` the CDN's answers), portrait locations; never published |
 
 `<build>` is the client build from `.product.db` (`37.2.0.258741` on 2026-12-05). The pack holds nothing else: verify
 fails on any file the manifest does not name and on any font file. A dev server that serves `HP_ASSETS_DIR` must not
@@ -55,7 +55,7 @@ serve the dot folders.
                "source": "hsjson:{kind}/latest/{locale}/512x/{cardId}", "kinds": ["bgs", "render"], "types": ["MINION", "…"],
                "encoding": { "format": "webp", "quality": 90, "method": 4, "alphaQuality": 100 }, "size": [512, 776],
                "sizes": { "ru": { "…": [512, 774] } }, "count": { "ru": 0, "en": 0 }, "missing": { "ru": [], "en": [] },
-               "byKind": { "ru": { "render": ["BG21_013_G"] }, "en": { "render": [] } } },
+               "cdnPlaceholder": ["BG24_Quest_Bob"] },
   "cards": "cards.json",
   "cardsSource": "hsjson:258741",
   "fonts": { "numbers": { "file": "fonts/numbers.fnt", "sha256": "…", "glyphs": "0123456789+-,./kMB", "lineHeight": 0,
@@ -86,17 +86,22 @@ serve the dot folders.
   art: the replay recorder never writes enchantments.
 - `renders` (P2c): the whole card as the game shows it in the hand, so the player does not take the site's CDN, which
   answers some cards with their bare art. A card's render is `renders/<lang>/<cardId>.webp` (`lang` is the player's
-  interface language, `locales` the HearthstoneJSON locale behind it), for every card of `cards.json` whose type is in
+  interface language, `locales` the HearthstoneJSON locale behind it), for the cards of `cards.json` whose type is in
   `types` (minions normal and golden, tavern spells, heroes, hero powers, trinkets, quest rewards, anomalies,
   buddies). The picture is HearthstoneJSON's render (512x776 RGBA) from the first of its folders (`kinds`) that has
   the card: `bgs/<version>/<locale>/512x/<cardId>.png`, the card as Battlegrounds shows it (the tavern tier banner,
   no mana cost; also the newest cards), then `render/…`, the card as Constructed shows it (golden minions with their
-  golden text and stats but a plain frame and a mana gem, heroes, old cards; `bgs` has none of these). `byKind` lists
-  per language the cards taken from `render`. `version` is the build `cardsSource` names when HearthstoneJSON serves
-  renders of it (a few shop minions are asked first), else `latest` (on 2026-12-06 it has no per-build renders).
-  `missing` per language lists the cards neither folder has; the player asks the CDN for those. Lossy WebP at quality 90, alpha lossless: 62 KB a card against 268 KB
-  lossless, the card text unchanged at 2x zoom (handover-P2c). Verify checks the pattern, the source form, a file or a
-  `missing` entry for every such card and nothing else, and each file's size (`size`, or `sizes` per language).
+  golden text and stats but a plain frame and a mana gem, old cards; `bgs` has none of these). Heroes are never taken
+  (`render` has them as a blank card with no cost and no text; the CDN draws the Battlegrounds hero frame), nor is a
+  card whose Constructed render is blank (no cost and no text in HearthstoneJSON's data): `bgs` or the CDN. `version`
+  is the build `cardsSource` names when HearthstoneJSON serves renders of it (a few shop minions are asked, once a
+  day), else `latest` (on 2026-12-06 it has no per-build renders). `missing` per language lists the cards without a
+  render; the player asks the CDN for those, except the cards of `cdnPlaceholder`: the build asked the CDN
+  (`X-Card-Image-Source`, a HEAD request) and it draws them only as a placeholder or the bare art (anything but
+  `blizzard`), so the player shows the stand-in at once. Lossy WebP at quality 90, alpha lossless: 62 KB a card
+  against 268 KB lossless, the card text unchanged at 2x zoom (handover-P2c). Verify checks the pattern, the source
+  form, a file or a `missing` entry for every such card and nothing else, `cdnPlaceholder` among the missing ones, and
+  each file's size (`size`, or `sizes` per language, within 4 px of 512x776).
 - `cards.json`: `{ "<cardId>": { "dbfId", "name": {"ru", "en"}, "type", "techLevel", "attack", "health", "mechanics",
   "races", "golden", "normal" } }` for every card HearthstoneJSON lists with `set == "BATTLEGROUNDS"` or an id starting
   with `BG`, `BGS_`, `TB_Bacon`; `golden`/`normal` pair cards through `battlegroundsPremiumDbfId`. Both locales come
@@ -342,13 +347,18 @@ does not draw.
    interrupted swap is put back by the next build.
 4. The card renders are one step of the build. `uv run --project pipeline python -m hp_assets.renders.build --out
    D:\HeartLens-main\hs-assets` rebuilds only them in the pack `current.json` names (`--build` for another), the same
-   way: staging, verify, swap. It reads no client file, so the game may run, and holds the `Hearthpulse.LocalCheck`
-   mutex. At most 8 requests go to HearthstoneJSON at once, each retried three times; a 404 is remembered in the cache
-   for a week (then `bgs` is asked again before the `render` copy is used), a failed request is listed as missing and
-   asked again next time, more than 2 % failed stop the step and keep the pack. Originals stay in
-   `.cache/renders/<version>/<kind>/<locale>/` (`latest-<build>` for `latest`, so a patch fetches them again; the
-   folder of another version is removed); a rebuild asks nothing and rewrites nothing. A change of `renders.ENCODING`
-   encodes every file again.
+   way: staging, verify, swap. It reads no client file but, like every step, runs only with the game and Battle.net
+   closed (exit 2, also when one starts meanwhile) and holds the `Hearthpulse.LocalCheck` mutex; a missing pack is
+   reported before the mutex is waited for. At most 8 requests go out at once, each retried three times, a body over
+   4 MB or a picture not 512x776 (±4) is refused. A 404 is remembered for a week (a day while HearthstoneJSON has no
+   cards of the client's build, patch day); a failed request takes the original a later folder already has on disk,
+   else the pack keeps the file it had, else the card is missing and asked again next time; more than 2 % of the cards
+   left without a render that way stop the step and keep the pack. Originals stay in
+   `.cache/renders/<version>/<kind>/<locale>/` (`latest-<build>` for `latest`, `latest-<build>-<date>` on patch day, so
+   a patch fetches them again); the cache of another version is removed only after a good run. The version probe and
+   the CDN's answers (`cdn.json`) are kept a day; offline the last ones stand, so a rebuild with a warm cache works
+   without the network. A rebuild asks HearthstoneJSON only for what the cache lacks or has forgotten and rewrites
+   nothing that did not change. A change of `renders.ENCODING` encodes every file again.
 5. After a client patch read the build log for `layout.code comes from client …` (or `layoutCodeRecheck True` in
    `verify`): the layout rules from the client's code may have changed (`hp_assets/scene/layout.py`). A prefab or clip
    of `hp_assets/scene/scene.toml` that is gone stops the build with exit 1 and its name.

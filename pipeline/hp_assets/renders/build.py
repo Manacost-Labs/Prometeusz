@@ -3,10 +3,10 @@
     python -m hp_assets.renders.build --out D:\\HeartLens-main\\hs-assets [--build 37.2.0.258741]
 
 The full build (`python -m hp_assets.build`) does the same as one of its steps. The client is not read: the cards are
-the pack's `cards.json`, the HearthstoneJSON version its `cardsSource`, so the game may run meanwhile. The work holds
-the `Hearthpulse.LocalCheck` mutex and goes into `<out>/.<build>.staging/` (hard links of the live pack), verified,
-then swapped in. Exit 1 without a pack, when HearthstoneJSON cannot be read or when the new pack fails verify; the
-live pack stays as it was. A rebuild with the cache in place rewrites nothing.
+the pack's `cards.json`, the HearthstoneJSON version its `cardsSource`. Like every pipeline step it runs only with the
+game and Battle.net closed (exit 2, also when one starts meanwhile) and holds the `Hearthpulse.LocalCheck` mutex. The
+work goes into `<out>/.<build>.staging/` (hard links of the live pack), verified, then swapped in. Exit 1 without a
+pack, when HearthstoneJSON cannot be read or when the new pack fails verify; the live pack stays as it was.
 """
 
 from __future__ import annotations
@@ -21,7 +21,7 @@ from pathlib import Path
 from hp_assets import client as hs
 from hp_assets.cards import fetch_bytes
 from hp_assets.manifest import write_manifest
-from hp_assets.renders import RenderError, build_renders
+from hp_assets.renders import BUILD, RenderError, build_renders
 
 
 class NoPack(Exception):
@@ -40,14 +40,22 @@ def with_renders(manifest: dict, section: dict) -> dict:
     return result
 
 
-def current_build(out: Path) -> str:
-    path = out / "current.json"
-    if not path.is_file():
-        raise NoPack(f"{path} is missing: build the pack first (python -m hp_assets.build) or pass --build")
-    return json.loads(path.read_text(encoding="utf-8"))["build"]
+def live_pack(out: Path, build: str | None) -> str:
+    """The build whose pack gets the renders: `build`, else current.json's. Checked before the mutex is waited for."""
+    if build is None:
+        path = out / "current.json"
+        if not path.is_file():
+            raise NoPack(f"{path} is missing: build the pack first (python -m hp_assets.build) or pass --build")
+        build = json.loads(path.read_text(encoding="utf-8")).get("build", "")
+    if not isinstance(build, str) or not BUILD.fullmatch(build) or ".." in build:
+        raise NoPack(f"{build!r} is not a pack folder name")
+    if not (out / build / "manifest.json").is_file() and not (out / f".{build}.old" / "manifest.json").is_file():
+        raise NoPack(f"{out / build / 'manifest.json'} is missing: build the pack first (python -m hp_assets.build)")
+    return build
 
 
-def renders_into_pack(out: Path, build: str, cache: Path, jobs: int, fetch=fetch_bytes, log=print) -> dict:
+def renders_into_pack(out: Path, build: str, cache: Path, jobs: int, fetch=fetch_bytes, log=print,
+                      guard=hs.no_guard, cdn_source=None) -> dict:
     """The renders of the live `<out>/<build>/` rebuilt in its staging copy, verified, then swapped in, as the full
     build does (`hp_assets.build.build`: the same staging, swap and recovery of a swap stopped half way)."""
     # hp_assets.build imports hp_assets.renders for the full build, so its helpers are imported here
@@ -66,11 +74,13 @@ def renders_into_pack(out: Path, build: str, cache: Path, jobs: int, fetch=fetch
         manifest = json.loads((stage / "manifest.json").read_text(encoding="utf-8"))
         cards = json.loads((stage / manifest.get("cards", "cards.json")).read_text(encoding="utf-8"))
         cards_version = manifest.get("cardsSource", "hsjson:latest").removeprefix("hsjson:")
-        section = build_renders(stage, cache, cards, cards_version, build, jobs, fetch, log)
+        section = build_renders(stage, cache, cards, cards_version, build, jobs, fetch, log,
+                                cdn_source=cdn_source, guard=guard)
         write_manifest(stage, with_renders(manifest, section))
         problems, _ = verify(stage, build, current=False)
         if problems:
             raise BuildError("the new pack fails verify, the live one is kept:\n  " + "\n  ".join(problems[:20]))
+        guard(force=True)
         swap_in(stage, live, old)
     except BaseException:
         shutil.rmtree(stage, ignore_errors=True)
@@ -89,18 +99,24 @@ def main(argv: list[str] | None = None) -> int:
 
     from hp_assets.build import BuildError
 
+    guard = hs.ClosedGuard()
     started = time.monotonic()
     try:
-        build = args.build or current_build(args.out)
+        build = live_pack(args.out, args.build)
+        guard(force=True)
         with hs.machine_lock():
-            section = renders_into_pack(args.out, build, args.cache or args.out / ".cache", args.jobs)
-    except (NoPack, RenderError, BuildError, OSError) as error:  # OSError: also HearthstoneJSON unreachable
+            guard(force=True)
+            section = renders_into_pack(args.out, build, args.cache or args.out / ".cache", args.jobs, guard=guard)
+    except hs.ClientRunning as error:
+        print(error, file=sys.stderr)
+        return hs.EXIT_CLIENT_RUNNING
+    except (NoPack, RenderError, BuildError, OSError) as error:
         print(error, file=sys.stderr)
         return 1
     count, missing = section["count"], section["missing"]
     print(f"Renders {args.out / build / 'renders'} ({section['version']}): "
           + ", ".join(f"{lang} {count[lang]} files, {len(missing[lang])} missing" for lang in count)
-          + f", {time.monotonic() - started:.0f} s")
+          + f", CDN placeholders {len(section['cdnPlaceholder'])}, {time.monotonic() - started:.0f} s")
     return 0
 
 

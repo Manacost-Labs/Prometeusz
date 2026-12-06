@@ -53,6 +53,8 @@ No code of Coliseum, Joust, Firestone or Hearthstone Deck Tracker was read.
 - Images, meshes, materials, textures, portraits and the digits atlas come from the installed Hearthstone client
   (Hearthstone (c) Blizzard Entertainment, Inc.). The client font is rasterised in memory and never written to disk.
 - Card data from HearthstoneJSON; card art from HearthstoneJSON only for the cards the client has no portrait for.
+- Card renders (`renders/`): whole cards from HearthstoneJSON (`art.hearthstonejson.com`, `bgs` and `render`, 512x),
+  Hearthstone (c) Blizzard Entertainment, Inc. The site's CDN is only asked which cards it draws (a HEAD request).
 - Two fallback images, `minion.attack` and `minion.health` (`wiki:attack.png`, `wiki:health.png`): Hearthstone wiki
   images kept in Hearthpulse's `Assets/BgKeywords`, used under the owner's accepted risk of 2026-12-03; the pack
   records their sha256 (`sourceSha256`) and the build refuses any other version.

@@ -77,7 +77,7 @@ def fetch(url: str) -> bytes | None:
         return buffer.getvalue()
     if "/bgs/" in url and url.endswith("/512x/BG19_010.png"):  # a card render, ruRU and enUS
         buffer = io.BytesIO()
-        Image.new("RGBA", (64, 97), (30, 90, 200, 255)).save(buffer, "PNG")
+        Image.new("RGBA", (512, 776), (30, 90, 200, 255)).save(buffer, "PNG")
         return buffer.getvalue()
     return None
 
@@ -88,6 +88,7 @@ def pack(tmp_path, monkeypatch):
     monkeypatch.setattr(build_module, "collect_models", synthetic_models)
     monkeypatch.setattr(build_module, "collect_scene", lambda client, root, cache, jobs, guard: scene_pack(root)[0])
     monkeypatch.setattr(build_module, "numbers_font", lambda client, spec: ImageFont.load_default(64))
+    monkeypatch.setattr(renders, "cdn_draws", lambda card: False)  # the site's CDN, never the network
     keys = tmp_path / "keys.toml"
     keys.write_text(KEYS, encoding="utf-8")
     client = Client(game=tmp_path / "game", product="hs_beta", build=BUILD, unity="6000.3.25f1")
@@ -117,8 +118,8 @@ def test_the_pack_holds_every_required_key_with_a_matching_file(pack):
     assert manifest["renders"] == {
         "pattern": "renders/{lang}/{cardId}.webp", "locales": {"ru": "ruRU", "en": "enUS"}, "version": "latest",
         "source": "hsjson:{kind}/latest/{locale}/512x/{cardId}", "kinds": ["bgs", "render"],
-        "types": list(renders.TYPES), "encoding": renders.ENCODING, "size": [64, 97], "count": {"ru": 1, "en": 1},
-        "missing": {"ru": ["BGS_004"], "en": ["BGS_004"]}, "byKind": {"ru": {"render": []}, "en": {"render": []}}}
+        "types": list(renders.TYPES), "encoding": renders.ENCODING, "size": [512, 776], "count": {"ru": 1, "en": 1},
+        "missing": {"ru": ["BGS_004"], "en": ["BGS_004"]}, "cdnPlaceholder": ["BGS_004"]}
     assert list(manifest).index("renders") == list(manifest).index("art") + 1
     assert manifest["cardsSource"] == "hsjson:1"
     assert manifest["models"]["minion.frame"]["nodes"][0]["mesh"]["submeshes"] == 1
@@ -180,9 +181,10 @@ def edit_manifest(out, change):
         (lambda m: m["renders"].update(version="258741"), "renders source"),
         (lambda m: m["renders"].update(pattern="renders/{cardId}.png"), "renders pattern/locales"),
         (lambda m: m["renders"].update(kinds=["bgs", "cdn"]), "renders kinds"),
-        (lambda m: m["renders"]["byKind"]["ru"].update(render=["BGS_004"]), "renders byKind.ru"),
-        (lambda m: m["renders"].update(size=[512, 776]),
-         "renders/en/BG19_010.webp is WEBP 64x97, expected WEBP 512x776"),
+        (lambda m: m["renders"].update(cdnPlaceholder=["BG19_010"]), "cdnPlaceholder names a card"),
+        (lambda m: m["renders"].update(size=[64, 97]), "renders size is [64, 97]"),
+        (lambda m: m["renders"].update(size=[512, 774]),
+         "renders/en/BG19_010.webp is WEBP 512x776, expected WEBP 512x774"),
     ],
 )
 def test_verify_reports_a_broken_manifest(pack, capsys, change, message):

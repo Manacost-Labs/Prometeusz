@@ -245,7 +245,7 @@ def build_stage(client: hs.Client, stage: Path, keys_file: Path, cache: Path, jo
     write_if_changed(stage / "cards.json", card_source.cards_json(cards))
     guard()
     art = build_art(stage, cache, cards, jobs, fetch, client if client_art else None, guard)
-    renders = build_renders(stage, cache, cards, cards_version, client.build, jobs, fetch)
+    renders = build_renders(stage, cache, cards, cards_version, client.build, jobs, fetch, english=english, guard=guard)
 
     manifest = {
         "schema": SCHEMA,

@@ -2,44 +2,64 @@
 preview show, one WebP per card and interface language under `renders/<lang>/<cardId>.webp`.
 
 The pictures are HearthstoneJSON's renders (512x776 RGBA), from the first of its folders that has the card:
-`bgs/<version>/<locale>/512x/<id>.png`, the card as Battlegrounds shows it (the tavern tier, not a mana cost), then
-`render/...`, the card as Constructed shows it (golden minions, heroes and old cards, which `bgs` lacks). The version is
-the one `cardsSource` names when HearthstoneJSON serves renders of it, else `latest`. Originals are kept in
-`<cache>/renders/<key>/<kind>/<locale>/`; a 404 is remembered there for a week. The client is not read.
+`bgs/<version>/<locale>/512x/<id>.png`, the card as Battlegrounds shows it, then `render/...`, the card as Constructed
+shows it (golden minions and old cards, which `bgs` lacks). Heroes are not taken (Constructed has them as a blank
+card) and neither is a Constructed card with no cost and no text: the site's CDN draws those. For the cards left
+without a render the CDN's picture is read once a day: those it does not draw as a card are `cdnPlaceholder`. The
+client is not read.
 """
 
 from __future__ import annotations
 
+import functools
 import io
 import json
 import re
 import shutil
 import time
+import urllib.request
 from collections import Counter
 from collections.abc import Callable, Iterable
 from concurrent.futures import ThreadPoolExecutor
+from datetime import UTC, datetime
 from pathlib import Path
 
+import numpy as np
 from PIL import Image
 
-from hp_assets.cards import fetch_bytes
+from hp_assets import cards as card_source
+from hp_assets.cards import USER_AGENT, fetch_bytes
+from hp_assets.client import no_guard
 from hp_assets.manifest import remove_unlisted, write_if_changed
 
 RENDER_URL = "https://art.hearthstonejson.com/v1/{kind}/{version}/{locale}/512x/{card_id}.png"
 KINDS = ("bgs", "render")  # HearthstoneJSON's render folders, asked in this order
 SOURCE = "hsjson:{{kind}}/{version}/{{locale}}/512x/{{cardId}}"
+CDN_URL = "https://cdn.hearthpulse.net/api/card-image/{card_id}/thumb.webp"
+MAX_CDN_BYTES = 2 * 2**20
+# The CDN's generated cards without art have their art window white: 0.66-0.77 of it, 0.00 on real cards (06.12).
+WHITE_WINDOW = 0.3
 PATTERN = "renders/{lang}/{cardId}.webp"
 LOCALES = {"ru": "ruRU", "en": "enUS"}  # the player's language -> HearthstoneJSON locale
 # Card types that can be in the hand, the choice, Bob's row or under the pointer (cards.json of the pack).
 TYPES = ("MINION", "SPELL", "BATTLEGROUND_SPELL", "HERO", "HERO_POWER", "BATTLEGROUND_TRINKET",
          "BATTLEGROUND_QUEST_REWARD", "BATTLEGROUND_ANOMALY", "BATTLEGROUND_HERO_BUDDY")
-CARD_ID = re.compile(r"^[A-Za-z0-9_]{1,64}$")
-HTTP_JOBS = 8  # at most this many requests to HearthstoneJSON at once
+CARD_ID = re.compile(r"[A-Za-z0-9_]{1,64}")  # fullmatch
+VERSION = re.compile(r"latest|[0-9]+")  # fullmatch
+BUILD = re.compile(r"[0-9A-Za-z][0-9A-Za-z._-]{0,63}")  # fullmatch, the player's rule for a pack folder
+HTTP_JOBS = 8  # at most this many requests at once
 # Lossy at q90 is 62 KB a card against 268 KB lossless, the text unchanged at 2x zoom (measured 06.12, handover-P2c).
 ENCODING = {"format": "webp", "quality": 90, "method": 4, "alphaQuality": 100}
-MISSING_DAYS = 7
+RENDER_SIZE = (512, 776)
+SIZE_SLACK = 4  # HearthstoneJSON has a few 512x774
+MAX_RENDER_BYTES = 4 * 2**20  # a render is about 0.5 MB
+DAY = 86400.0
+MISSING_DAYS = 7  # a 404 is not asked again for this long once HearthstoneJSON has the build's cards
+PATCH_DAY_MISSING_DAYS = 1  # until then (patch day): new cards may get their renders any time
+PROBE_DAYS = 1
+CDN_DAYS = 1
 PROBES = 3
-ERROR_SHARE = 0.02  # more failed requests than this (after retries) stop the build: the network is down
+ERROR_SHARE = 0.02  # more cards than this losing or not getting a render (failed requests) stop the build
 
 
 class RenderError(Exception):
@@ -48,7 +68,7 @@ class RenderError(Exception):
 
 def wanted_cards(cards: dict[str, dict]) -> list[str]:
     """Card ids of `cards.json` whose type can be shown as a whole card, sorted."""
-    return sorted(card for card, data in cards.items() if data.get("type") in TYPES and CARD_ID.match(card))
+    return sorted(card for card, data in cards.items() if data.get("type") in TYPES and CARD_ID.fullmatch(card))
 
 
 def probe_cards(cards: dict[str, dict]) -> list[str]:
@@ -57,43 +77,90 @@ def probe_cards(cards: dict[str, dict]) -> list[str]:
             if cards[card].get("type") == "MINION" and cards[card].get("golden") and cards[card].get("techLevel")]
 
 
+def blank_cards(english: list[dict]) -> set[str]:
+    """Cards whose Constructed render is a blank card: no cost and no text (QA P2c Q2: heroes and the like)."""
+    return {card["id"] for card in english if not card.get("cost") and not card.get("text")}
+
+
+def kinds_of(cards: dict[str, dict], blank: set[str]) -> Callable[[str], tuple[str, ...]]:
+    """The folders a card's render may come from: none for a hero, `bgs` only for a blank card."""
+    def kinds(card: str) -> tuple[str, ...]:
+        if cards[card].get("type") == "HERO":
+            return ()
+        return KINDS[:1] if card in blank else KINDS
+
+    return kinds
+
+
 def render_url(kind: str, version: str, locale: str, card: str) -> str:
     return RENDER_URL.format(kind=kind, version=version, locale=locale, card_id=card)
 
 
-def pick_version(cards_version: str, probes: list[str], fetch: Callable[[str], bytes | None]) -> str:
-    """`cards_version` when HearthstoneJSON serves renders of that build (asked for a few cards), else `latest`."""
+def read_json(path: Path) -> dict:
+    return json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
+
+
+def pick_version(cards_version: str, probes: list[str], fetch, cache: Path, now: float) -> str:
+    """`cards_version` when HearthstoneJSON serves renders of that build (asked for a few cards once a day), else
+    `latest`. Offline the answer of the last probe stands, or `latest`."""
     if cards_version == "latest":
         return "latest"
-    for card in probes[:PROBES]:
-        if fetch(render_url(KINDS[0], cards_version, "enUS", card)) is not None:
-            return cards_version
-    return "latest"
+    path = cache / "probe.json"
+    known = read_json(path)
+    entry = known.get(cards_version)
+    if entry and now - entry[1] < PROBE_DAYS * DAY:
+        return entry[0]
+    try:
+        found = any(fetch(render_url(KINDS[0], cards_version, "enUS", card)) is not None
+                    for card in probes[:PROBES])
+    except Exception:  # offline: nothing to learn now
+        return entry[0] if entry else "latest"
+    version = cards_version if found else "latest"
+    known[cards_version] = [version, now]
+    write_if_changed(path, json.dumps(known, sort_keys=True).encode("utf-8"))
+    return version
 
 
-def cache_key(version: str, build: str) -> str:
-    """A pinned version never changes; `latest` is kept per client build, so a patch fetches the renders again."""
-    return version if version != "latest" else f"latest-{build}"
+def cache_key(version: str, build: str, cards_version: str, now: float) -> str:
+    """A pinned version never changes. `latest` is kept per client build once HearthstoneJSON has the build's cards;
+    before that (patch day) it may still be the previous patch's, so it is kept for the day only."""
+    if version != "latest":
+        return version
+    if cards_version == "latest":
+        return f"latest-{build}-{datetime.fromtimestamp(now, UTC):%Y%m%d}"
+    return f"latest-{build}"
+
+
+def check_picture(data: bytes) -> bool:
+    """A whole PNG of a render's size."""
+    if len(data) > MAX_RENDER_BYTES:
+        return False
+    Image.open(io.BytesIO(data)).verify()
+    with Image.open(io.BytesIO(data)) as image:
+        width, height = image.size
+    return abs(width - RENDER_SIZE[0]) <= SIZE_SLACK and abs(height - RENDER_SIZE[1]) <= SIZE_SLACK
 
 
 def fetch_renders(card_ids: Iterable[str], url: Callable[[str], str], folder: Path, fetch, now: float,
+                  missing_days: float = MISSING_DAYS,
                   jobs: int = HTTP_JOBS) -> tuple[dict[str, Path], list[str], list[str]]:
-    """(card id -> original, ids the folder has no render of, ids whose request failed after the retries)."""
+    """(card id -> original, ids the folder has no render of, ids whose request failed or gave no usable picture)."""
     folder.mkdir(parents=True, exist_ok=True)
     missing_path = folder / "missing.json"
-    missing: dict[str, float] = json.loads(missing_path.read_text(encoding="utf-8")) if missing_path.is_file() else {}
+    missing: dict[str, float] = read_json(missing_path)
 
     def one(card: str) -> tuple[str, str]:
         path = folder / f"{card}.png"
         if path.is_file():
             return card, "cached"
-        if now - missing.get(card, 0) < MISSING_DAYS * 86400:
+        if now - missing.get(card, 0) < missing_days * DAY:
             return card, "missing"
         try:
             data = fetch(url(card))
             if data is None:
                 return card, "404"
-            Image.open(io.BytesIO(data)).verify()
+            if not check_picture(data):
+                return card, "error"
         except Exception:  # one card's failure is counted; too many stop the build
             return card, "error"
         temporary = path.with_suffix(".part")
@@ -119,22 +186,82 @@ def fetch_renders(card_ids: Iterable[str], url: Callable[[str], str], folder: Pa
     return found, absent, errors
 
 
-def fetch_locale(card_ids: list[str], version: str, locale: str, folder: Path, fetch,
-                 now: float) -> tuple[dict[str, tuple[Path, str]], list[str], list[str]]:
-    """(card id -> (original, kind) from the first kind that has it, ids no kind has, ids whose request failed).
-    A failed card is not asked of the next kind: it is asked again next time, and the first kind still wins."""
+def fetch_locale(card_ids: list[str], kinds: Callable[[str], tuple[str, ...]], version: str, locale: str,
+                 folder: Path, fetch, now: float,
+                 missing_days: float) -> tuple[dict[str, tuple[Path, str]], list[str], list[str]]:
+    """(card id -> (original, kind) from the first of its kinds that has it, ids none has, ids whose request failed).
+    A card whose request failed takes the original a later kind already has on disk, without asking (review m1)."""
     chosen: dict[str, tuple[Path, str]] = {}
     errors: list[str] = []
-    left = card_ids
-    for kind in KINDS:
+    left = {card: kinds(card) for card in card_ids}
+    for index, kind in enumerate(KINDS):
         def url(card: str, kind: str = kind) -> str:
             return render_url(kind, version, locale, card)
 
-        found, absent, failed = fetch_renders(left, url, folder / kind / locale, fetch, now)
-        chosen.update({card: (path, kind) for card, path in found.items()})
-        errors += failed
-        left = absent
+        ask = [card for card, allowed in left.items() if kind in allowed]
+        found, _, failed = fetch_renders(ask, url, folder / kind / locale, fetch, now, missing_days)
+        for card, path in found.items():
+            chosen[card] = (path, kind)
+            del left[card]
+        for card in failed:
+            later = [(folder / k / locale / f"{card}.png", k) for k in KINDS[index + 1:] if k in left[card]]
+            cached = next(((path, k) for path, k in later if path.is_file()), None)
+            if cached:
+                chosen[card] = cached
+            else:
+                errors.append(card)
+            del left[card]
     return chosen, sorted(left), sorted(errors)
+
+
+def draws_card(image: Image.Image) -> bool:
+    """Whether a CDN picture is a card: upright (its bare art is a square) and with art in the art window (its
+    generated cards without art leave it white). The Battlegrounds hero frames it generates (330x429) are cards."""
+    width, height = image.size
+    if width == 0 or height / width < 1.2:
+        return False
+    pixels = np.asarray(image.convert("RGBA"))
+    window = pixels[int(height * 0.12):int(height * 0.42), int(width * 0.25):int(width * 0.75)]
+    white = ((window[..., :3] >= 240).all(axis=-1) & (window[..., 3] > 200)).mean()
+    return bool(white < WHITE_WINDOW)
+
+
+def cdn_draws(card: str) -> bool:
+    """Whether the site's CDN draws a card as a card: not `X-Card-Image-Source: placeholder` ("no image") and
+    `draws_card` (its `fallback` may be the bare art, a card without art or a good hero frame). Errors are raised."""
+    request = urllib.request.Request(CDN_URL.format(card_id=card), headers={"User-Agent": USER_AGENT})
+    with urllib.request.urlopen(request, timeout=30) as response:
+        source = response.headers.get("X-Card-Image-Source", "")
+        data = response.read(MAX_CDN_BYTES + 1)
+    if source == "placeholder" or len(data) > MAX_CDN_BYTES:
+        return False
+    with Image.open(io.BytesIO(data)) as image:
+        return draws_card(image)
+
+
+def cdn_placeholders(card_ids: Iterable[str], cache_file: Path, ask: Callable[[str], bool], now: float) -> list[str]:
+    """Cards the CDN does not draw as a card (a placeholder, the bare art, a card without art): the player shows the
+    stand-in for them without asking the CDN. Each card is asked again after a day."""
+    known: dict[str, list] = read_json(cache_file)
+
+    def one(card: str) -> tuple[str, bool | None, bool]:
+        """(card, whether the CDN draws it, None when unknown, whether the CDN was asked now)."""
+        entry = known.get(card)
+        last = entry[0] if entry and isinstance(entry[0], bool) else None
+        if last is not None and now - entry[1] < CDN_DAYS * DAY:
+            return card, last, False
+        try:
+            return card, ask(card), True
+        except Exception:  # the CDN is the fallback: offline, the last answer stands, else the card is not listed
+            return card, last, False
+
+    with ThreadPoolExecutor(HTTP_JOBS) as pool:
+        answers = list(pool.map(one, sorted(set(card_ids))))
+    for card, draws, asked in answers:
+        if asked:
+            known[card] = [draws, now]
+    write_if_changed(cache_file, json.dumps(known, sort_keys=True, indent=0).encode("utf-8"))
+    return sorted(card for card, draws, _ in answers if draws is False)
 
 
 def render_webp(image: Image.Image) -> bytes:
@@ -144,14 +271,16 @@ def render_webp(image: Image.Image) -> bytes:
     return buffer.getvalue()
 
 
-def encode(originals: dict[str, Path], target_dir: Path, jobs: int, again: bool) -> dict[str, tuple[int, int]]:
+def encode(originals: dict[str, Path], target_dir: Path, jobs: int, again: bool,
+           keep: set[str] = frozenset()) -> dict[str, tuple[int, int]]:
     """Card id -> (w, h) of `target_dir/<id>.webp`; encodes a card whose file is absent or older than its original,
-    every card when `again` (the encoding changed). Files of other cards are removed."""
+    every card when `again` (the encoding changed). `keep`: files left as they are. Files of other cards are removed."""
     target_dir.mkdir(parents=True, exist_ok=True)
 
     def one(card: str) -> tuple[str, tuple[int, int]]:
-        source, target = originals[card], target_dir / f"{card}.webp"
-        if again or not target.is_file() or target.stat().st_mtime < source.stat().st_mtime:
+        target = target_dir / f"{card}.webp"
+        source = originals.get(card)
+        if source and (again or not target.is_file() or target.stat().st_mtime < source.stat().st_mtime):
             with Image.open(source) as image:
                 rgba = image.convert("RGBA")
             write_if_changed(target, render_webp(rgba))
@@ -160,17 +289,16 @@ def encode(originals: dict[str, Path], target_dir: Path, jobs: int, again: bool)
             return card, image.size
 
     with ThreadPoolExecutor(max(1, jobs)) as pool:
-        sizes = dict(pool.map(one, sorted(originals)))
+        sizes = dict(pool.map(one, sorted(set(originals) | keep)))
     remove_unlisted(target_dir, {f"{card}.webp" for card in sizes})
     return sizes
 
 
 def renders_section(version: str, sizes: dict[str, dict[str, tuple[int, int]]], missing: dict[str, list[str]],
-                    kinds: dict[str, dict[str, str]]) -> dict:
-    """The manifest's `renders` block: one common size and the files that differ, per language; `byKind` lists the
-    cards whose file comes from a later kind than the first."""
+                    placeholders: list[str]) -> dict:
+    """The manifest's `renders` block: one common size and the files that differ, per language."""
     common_counter = Counter(size for per_lang in sizes.values() for size in per_lang.values())
-    common = common_counter.most_common(1)[0][0] if common_counter else (512, 776)
+    common = common_counter.most_common(1)[0][0] if common_counter else RENDER_SIZE
     section = {
         "pattern": PATTERN,
         "locales": dict(LOCALES),
@@ -182,8 +310,7 @@ def renders_section(version: str, sizes: dict[str, dict[str, tuple[int, int]]], 
         "size": list(common),
         "count": {lang: len(sizes.get(lang, {})) for lang in LOCALES},
         "missing": {lang: sorted(missing.get(lang, [])) for lang in LOCALES},
-        "byKind": {lang: {kind: sorted(card for card, k in kinds.get(lang, {}).items() if k == kind)
-                          for kind in KINDS[1:]} for lang in LOCALES},
+        "cdnPlaceholder": sorted(placeholders),
     }
     other = {lang: {card: list(size) for card, size in sorted(per_lang.items()) if size != common}
              for lang, per_lang in sizes.items()}
@@ -194,39 +321,66 @@ def renders_section(version: str, sizes: dict[str, dict[str, tuple[int, int]]], 
 
 def previous_encoding(root: Path) -> dict | None:
     """The encoding of the renders the folder holds now (the live pack's, through the staging links)."""
-    path = root / "manifest.json"
-    if not path.is_file():
-        return None
-    return (json.loads(path.read_text(encoding="utf-8")).get("renders") or {}).get("encoding")
+    return (read_json(root / "manifest.json").get("renders") or {}).get("encoding")
+
+
+def english_cards(cache: Path, cards_version: str, fetch) -> list[dict]:
+    """HearthstoneJSON's enUS cards of the pack's version, from the pipeline's cache when it has them."""
+    try:
+        if cards_version == "latest":
+            return card_source.latest_locale(cache / "hsjson", "enUS", fetch)
+        cards = card_source.pinned_locale(cache / "hsjson", "enUS", cards_version, fetch)
+    except Exception as error:
+        raise RenderError(f"HearthstoneJSON cards {cards_version} could not be read: {error}") from error
+    if cards is None:
+        raise RenderError(f"HearthstoneJSON has no cards {cards_version}")
+    return cards
 
 
 def build_renders(root: Path, cache: Path, cards: dict[str, dict], cards_version: str, build: str, jobs: int,
-                  fetch: Callable[[str], bytes | None] = fetch_bytes, log=print, clock=time.time) -> dict:
+                  fetch: Callable[[str], bytes | None] = fetch_bytes, log=print, clock=time.time,
+                  english: list[dict] | None = None, cdn_source: Callable[[str], bool] | None = None,
+                  guard=no_guard) -> dict:
     """Downloads what the cache lacks, writes `root/renders/<lang>/*.webp` and returns the manifest's `renders`."""
+    if not VERSION.fullmatch(cards_version) or not BUILD.fullmatch(build) or ".." in build:
+        raise RenderError(f"cards version {cards_version!r} or build {build!r} is not one")
+    if fetch is fetch_bytes:
+        fetch = functools.partial(fetch_bytes, limit=MAX_RENDER_BYTES)
+    if english is None:
+        english = english_cards(cache, cards_version, fetch_bytes)
+    now = clock()
     card_ids = wanted_cards(cards)
-    version = pick_version(cards_version, probe_cards(cards), fetch)
+    kinds = kinds_of(cards, blank_cards(english))
+    renders_cache = cache / "renders"
+    version = pick_version(cards_version, probe_cards(cards), fetch, renders_cache, now)
     if version != cards_version:
         log(f"HearthstoneJSON has no renders for {cards_version}: using {version}")
-    folder = cache / "renders" / cache_key(version, build)
-    if (cache / "renders").is_dir():
-        for other in (cache / "renders").iterdir():
-            if other.is_dir() and other != folder:
-                log(f"Removing the render cache of another version: {other.name}")
-                shutil.rmtree(other)
-    now = clock()
+    folder = renders_cache / cache_key(version, build, cards_version, now)
+    missing_days = PATCH_DAY_MISSING_DAYS if cards_version == "latest" else MISSING_DAYS
     again = previous_encoding(root) not in (None, ENCODING)
-    sizes, missing, kinds = {}, {}, {}
+    sizes, missing = {}, {}
     for lang, locale in LOCALES.items():
-        chosen, absent, errors = fetch_locale(card_ids, version, locale, folder, fetch, now)
-        if len(errors) > ERROR_SHARE * max(1, len(card_ids)):
-            raise RenderError(f"{len(errors)} of {len(card_ids)} {locale} renders could not be downloaded "
-                              f"(first: {errors[:3]}); the pack keeps the renders it had")
-        sizes[lang] = encode({card: path for card, (path, _) in chosen.items()}, root / "renders" / lang, jobs, again)
-        missing[lang] = absent + errors
-        kinds[lang] = {card: kind for card, (_, kind) in chosen.items()}
-        per_kind = Counter(kinds[lang].values())
-        log(f"Renders {locale}: {len(chosen)} of {len(card_ids)} cards ("
+        guard()
+        target_dir = root / "renders" / lang
+        chosen, absent, errors = fetch_locale(card_ids, kinds, version, locale, folder, fetch, now, missing_days)
+        kept = {card for card in errors if (target_dir / f"{card}.webp").is_file()}
+        lost = [card for card in errors if card not in kept]
+        if len(lost) > ERROR_SHARE * max(1, len(card_ids)):
+            raise RenderError(f"{len(lost)} of {len(card_ids)} {locale} renders could not be downloaded "
+                              f"(first: {lost[:3]}); the pack keeps the renders it had")
+        sizes[lang] = encode({card: path for card, (path, _) in chosen.items()}, target_dir, jobs, again, kept)
+        missing[lang] = absent + lost
+        per_kind = Counter(kind for _, kind in chosen.values())
+        log(f"Renders {locale}: {len(chosen) + len(kept)} of {len(card_ids)} cards ("
             + ", ".join(f"{kind} {per_kind[kind]}" for kind in KINDS)
-            + f"), {len(absent)} without a render, {len(errors)} failed")
+            + f", kept {len(kept)}), {len(absent)} without a render, {len(errors)} failed")
     remove_unlisted(root / "renders", set())
-    return renders_section(version, sizes, missing, kinds)
+    guard()
+    without = set(missing["ru"]) | set(missing["en"])
+    placeholders = cdn_placeholders(without, folder / "cdn.json", cdn_source or cdn_draws, now)
+    log(f"CDN: {len(without) - len(placeholders)} of the {len(without)} cards without a render are cards there")
+    for other in renders_cache.iterdir():  # only now: a failed run keeps the cache it had
+        if other.is_dir() and other != folder:
+            log(f"Removing the render cache of another version: {other.name}")
+            shutil.rmtree(other)
+    return renders_section(version, sizes, missing, placeholders)

@@ -17,7 +17,7 @@ from pathlib import Path
 from PIL import Image
 
 from hp_assets.manifest import ART_SOURCE, CLIENT_SOURCE, REQUIRED_KEYS, SCHEMA, sha256_hex, source_allowed
-from hp_assets.renders import CARD_ID, KINDS, LOCALES, PATTERN
+from hp_assets.renders import CARD_ID, KINDS, LOCALES, PATTERN, RENDER_SIZE, SIZE_SLACK
 from hp_assets.scene.verify import check_scene
 
 CARD_FIELDS = ("dbfId", "name", "type", "techLevel", "attack", "health", "mechanics", "races", "golden", "normal")
@@ -110,21 +110,23 @@ def check_renders(check: Check, renders: dict | None, cards: dict) -> dict:
         check.fail(f"renders source {renders.get('source')!r} is not HearthstoneJSON's render of version "
                    f"{renders.get('version')!r}")
     kinds = renders.get("kinds", [])
-    if not kinds or not set(kinds) <= set(KINDS):
+    if not isinstance(kinds, list) or not kinds or not set(kinds) <= set(KINDS):
         check.fail(f"renders kinds are {kinds!r}, HearthstoneJSON's folders are {list(KINDS)}")
     size = renders.get("size")
-    if not (isinstance(size, list) and len(size) == 2 and all(isinstance(n, int) and n > 0 for n in size)):
-        check.fail(f"renders size is {size!r}")
+    if not (isinstance(size, list) and len(size) == 2 and all(isinstance(n, int) for n in size)
+            and all(abs(n - want) <= SIZE_SLACK for n, want in zip(size, RENDER_SIZE, strict=True))):
+        check.fail(f"renders size is {size!r}, a render is {RENDER_SIZE[0]}x{RENDER_SIZE[1]}")
         return {}
     types = set(renders.get("types", []))
-    wanted = {card for card, data in cards.items() if data.get("type") in types and CARD_ID.match(card)}
-    counts, missing_counts = {}, {}
+    wanted = {card for card, data in cards.items() if data.get("type") in types and CARD_ID.fullmatch(card)}
+    counts, missing_counts, all_missing = {}, {}, set()
     for lang in LOCALES:
         folder = check.root / "renders" / lang
         files = sorted(folder.glob("*.webp")) if folder.is_dir() else []
         present = {f.stem for f in files}
         missing = set(renders.get("missing", {}).get(lang, []))
         counts[lang], missing_counts[lang] = len(files), len(missing)
+        all_missing |= missing
         if renders.get("count", {}).get(lang) != len(files):
             check.fail(f"renders.count.{lang} is {renders.get('count', {}).get(lang)}, renders/{lang} holds "
                        f"{len(files)} files")
@@ -134,9 +136,6 @@ def check_renders(check: Check, renders: dict | None, cards: dict) -> dict:
             check.fail(f"renders {lang} for cards not in cards.json or of another type: {other[:5]}")
         if without := sorted(wanted - present - missing):
             check.fail(f"cards with neither a render ({lang}) nor a missing entry: {without[:5]}")
-        by_kind = renders.get("byKind", {}).get(lang, {})
-        if set(by_kind) - set(kinds[1:]) or not set().union(*by_kind.values()) <= present:
-            check.fail(f"renders byKind.{lang} names a kind or a card the renders do not have")
         sizes = renders.get("sizes", {}).get(lang, {})
         for file in files:
             check.listed.add(f"renders/{lang}/{file.name}")
@@ -145,8 +144,12 @@ def check_renders(check: Check, renders: dict | None, cards: dict) -> dict:
                 if image.format != "WEBP" or image.size != want:
                     check.fail(f"renders/{lang}/{file.name} is {image.format} {image.width}x{image.height}, "
                                f"expected WEBP {want[0]}x{want[1]}")
+    placeholders = renders.get("cdnPlaceholder", [])
+    if not isinstance(placeholders, list) or not set(placeholders) <= all_missing:
+        check.fail("renders.cdnPlaceholder names a card that is not missing a render")
     return {"renders": ", ".join(f"{lang} {n}" for lang, n in counts.items()),
-            "rendersMissing": ", ".join(f"{lang} {n}" for lang, n in missing_counts.items())}
+            "rendersMissing": ", ".join(f"{lang} {n}" for lang, n in missing_counts.items()),
+            "cdnPlaceholder": len(placeholders) if isinstance(placeholders, list) else 0}
 
 
 def check_models(check: Check, models: dict) -> None:

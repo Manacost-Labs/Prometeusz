@@ -17,13 +17,17 @@ BG_PREFIXES = ("BG", "BGS_", "TB_Bacon")
 USER_AGENT = "hearthpulse-replay-assets/0.1"
 
 
-def fetch_bytes(url: str, attempts: int = 3) -> bytes | None:
-    """The body of `url`, or None on 404; other failures (also a dropped connection) are retried, then raised."""
+def fetch_bytes(url: str, attempts: int = 3, limit: int | None = None) -> bytes | None:
+    """The body of `url`, or None on 404; other failures (also a dropped connection) are retried, then raised. A body
+    longer than `limit` bytes raises ValueError without being read further."""
     request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
     for attempt in range(attempts):
         try:
             with urllib.request.urlopen(request, timeout=30) as response:
-                return response.read()
+                data = response.read() if limit is None else response.read(limit + 1)
+                if limit is not None and len(data) > limit:
+                    raise ValueError(f"{url}: the body is over {limit} bytes")
+                return data
         except urllib.error.HTTPError as error:
             if error.code == 404:
                 return None
