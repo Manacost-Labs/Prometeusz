@@ -238,3 +238,17 @@ def test_a_retexture_must_name_a_pool_texture_the_actor_uses(tmp_path):
     assert problems_of(tmp_path, section)[0] == [
         "scene.actors.minion: retexture 'Absent.1' is not in scene.textures",
         f"scene.actors.minion: retexture replaces {other!r}, which no material of it uses"]
+
+
+def test_an_fsm_naming_a_node_of_its_owner_by_label_fails(tmp_path):
+    section, _ = scene_pack(tmp_path)
+    action = {"action": "SetScale", "enabled": True, "params": {"gameObject": "fake_bundle.unity3d:Mesh",
+                                                                "fx": "other_bundle.unity3d:Mesh",
+                                                                "spawn": "fake_bundle.unity3d:FX_Elsewhere"}}
+    fsm = json.loads((tmp_path / section["fsm"]["file"]).read_text(encoding="utf-8"))
+    fsm["fsms"]["board:combat|Card_Play_Ally"] = {"owner": "board:combat", "states": [
+        {"name": "State 2", "actions": [action]}]}
+    rewrite(tmp_path, section, fsm=fsm)
+    assert problems_of(tmp_path, section)[0] == [
+        "fsm board:combat|Card_Play_Ally State 2 SetScale.gameObject: 'fake_bundle.unity3d:Mesh' names a node of its "
+        "board by label, not {node}"]

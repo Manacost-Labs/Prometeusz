@@ -20,6 +20,9 @@ MATERIAL_BINDING = 22  # genericBinding.customType of a material property
 # The top four bits of a material property's attribute: 8 a float, 4-7 a colour channel, 0-3 a vector component
 # (37.2: `_Intensity` 8, `_TintColor` 4-7, `_MainTex_ST` 0-3); the low 28 bits are the CRC-32 of the property name.
 MATERIAL_FLOAT = 8
+# Renderer classes (MeshRenderer, SkinnedMeshRenderer, SpriteRenderer, TrailRenderer, LineRenderer,
+# ParticleSystemRenderer): their m_Enabled is the node's `enabled` in a pose
+RENDERERS = {23, 137, 212, 96, 120, 199}
 # ParticleSystem, ParticleSystemRenderer, ParticleSystemForceField: particles are not exported, so curves on their
 # module properties are listed (`particleCurves`), not bound
 PARTICLE_CLASSES = {198, 199, 330}
@@ -302,7 +305,8 @@ POSE_KEYS = {"position": "p", "rotation": "r", "scale": "s", "euler": "euler"}
 
 def clip_pose(clip: dict, time: float, prefix: str) -> dict[str, dict]:
     """Node path (`prefix` + the curve's relative path) -> what the clip sets there at `time`: `p`, `r`, `s`,
-    `euler` (degrees, with `r` from it), `active` (GameObject), `enabled` (renderer) and `material` {name: value}."""
+    `euler` (degrees, with `r` from it), `active` (GameObject), `enabled` (renderer), `material` {name: value} and
+    `components` {classId: {attr: value}} for the other components (a Light's m_Enabled)."""
     pose: dict[str, dict] = {}
     for curve in clip.get("curves", []):
         if "path" not in curve or not curve["keys"]:
@@ -316,10 +320,12 @@ def clip_pose(clip: dict, time: float, prefix: str) -> dict[str, dict]:
                 entry["r"] = euler_quaternion(values)
         elif curve.get("attr") == "m_IsActive":
             entry["active"] = values[0] > 0.5
-        elif curve.get("attr") == "m_Enabled":
+        elif curve.get("attr") == "m_Enabled" and curve.get("classId") in RENDERERS:
             entry["enabled"] = values[0] > 0.5
         elif str(curve.get("attr", "")).startswith("material."):
             entry.setdefault("material", {})[curve["attr"][len("material."):]] = values[0]
+        elif "attr" in curve:
+            entry.setdefault("components", {}).setdefault(str(curve.get("classId")), {})[curve["attr"]] = values[0]
     return dict(sorted(pose.items()))
 
 

@@ -49,7 +49,8 @@ def test_a_board_of_two_parts_keeps_each_parts_hierarchy(tmp_path):
     assert table["visible"] and not table["enabled"]  # inactive and disabled in the prefab, on by the code
     assert [n["path"] for n in combat["nodes"]] == ["Combat_Board/Surface", "Bacon_Wrapper/TableTop",
                                                     "Combat_Corners/BL_Corner/BL_ShopPhase",
-                                                    "Combat_Corners/BL_Corner/BL_CombatPhase"]
+                                                    "Combat_Corners/BL_Corner/BL_CombatPhase",
+                                                    "Combat_Corners/PulseA/OnlyA"]
 
 
 def test_the_scene_passes_verify_and_clips_are_told_apart(tmp_path):
@@ -68,7 +69,7 @@ def test_the_scene_passes_verify_and_clips_are_told_apart(tmp_path):
     assert state["fields"]["m_ExternalAnimatedObjects"][0]["m_AnimClip"] == {"clip": actor_clips[0]}
     assert clips["clips"][clips["named"]["GameStart_HeroSocketIn_player"]]["length"] == 1.533
     counts = [summary[key] for key in ("animators", "animatorStates", "statePoses", "mecanimClips")]
-    assert counts == [1, 2, 1, 1]
+    assert counts == [3, 8, 5, 2]
     layout = read(root, section, "layout")
     assert layout["zones"]["Zone_Friendly_Play"]["slotWidth"] == pytest.approx(12 * 0.92 / 7, abs=1e-6)
     assert layout["camera"]["fov"] == 34.87045 and layout["light"]["intensity"] == 0.3
@@ -104,11 +105,34 @@ def test_the_combat_corner_animator_gives_the_pose_of_its_flip_state(tmp_path):
     assert abs(world[3]) == pytest.approx(1.0) and world[:3] == pytest.approx([0.0, 0.0, 0.0], abs=1e-9)
 
 
-def test_board_fsms_go_into_fsm_json(tmp_path):
+def test_a_clip_two_animators_share_binds_under_each_and_poses_stay_in_their_subtree(tmp_path):
+    root, section = build(tmp_path)
+    scene, clips = read(root, section), read(root, section, "clips")
+    animators = {a["path"]: a for a in scene["boards"]["combat"]["animators"]}
+    shallow, deep = animators["Combat_Corners/PulseA"], animators["Combat_Corners/PulseB/Deeper"]
+    clip = clips["clips"][shallow["layers"][0]["states"][0]["clip"]]
+    assert clip["name"] == "Shared_Pulse" and "unbound" not in clip  # OnlyA binds under one, OnlyB under the other
+    assert sorted(curve["path"] for curve in clip["curves"]) == ["", "OnlyA", "OnlyB"]
+    pulse, loop, back = shallow["layers"][0]["states"]
+    assert pulse["pose"] == {"Combat_Corners/PulseA": {"s": [2.0, 1.0, 1.0]},
+                             "Combat_Corners/PulseA/OnlyA": {"active": True}}
+    assert loop["loop"] and "pose" not in loop  # a looping state has no end
+    assert back["speed"] == -1.0 and back["pose"] == {"Combat_Corners/PulseA": {"s": [1.0, 1.0, 1.0]},
+                                                      "Combat_Corners/PulseA/OnlyA": {"active": False}}
+    assert deep["layers"][0]["states"][0]["pose"] == {"Combat_Corners/PulseB/Deeper": {"s": [2.0, 1.0, 1.0]},
+                                                      "Combat_Corners/PulseB/Deeper/OnlyB": {"active": True}}
+
+
+def test_board_fsms_name_the_nodes_of_their_part(tmp_path):
+    """A board of several parts: each part's FSM resolves its references through that part's own path ids."""
     root, section = build(tmp_path)
     combat = read(root, section)["boards"]["combat"]
     assert combat["fsm"] == ["board:combat|Combat_Corners/BL_Corner"]
-    assert read(root, section, "fsm")["fsms"][combat["fsm"][0]]["name"] == "Corner"
+    fsm = read(root, section, "fsm")["fsms"][combat["fsm"][0]]
+    assert fsm["name"] == "Corner"
+    [action] = fsm["states"][1]["actions"]
+    assert action["action"] == "ActivateGameObject"
+    assert action["params"] == {"gameObject": {"node": "Combat_Corners/BL_Corner/BL_CombatPhase"}, "activate": True}
 
 
 def test_a_card_frame_retexture_names_textures_of_the_pool(tmp_path):

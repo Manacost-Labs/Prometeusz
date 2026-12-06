@@ -57,6 +57,30 @@ def test_dense_samples_are_linear_keys_and_constants_hold():
     assert [k["t"] for k in active["keys"]] == [0.0, 1.0] and mecanim.evaluate(active, 0.6) == [1.0]
 
 
+def test_dense_samples_are_stored_frame_by_frame_for_several_curves():
+    dense = {"m_FrameCount": 3, "m_CurveCount": 2, "m_SampleRate": 1.0, "m_BeginTime": 0.0,
+             "m_SampleArray": [0.0, 10.0, 1.0, 11.0, 2.0, 12.0]}
+    bindings = [binding("", "m_Enabled", type_id=23), binding("", "m_IsActive", type_id=1)]
+    clip = mecanim.mecanim_clip_json(mecanim_clip("Two", bindings, dense=dense, stop=2.0), {0: ""}, {})
+    first, second = clip["curves"]
+    assert [k["v"][0] for k in first["keys"]] == [0.0, 1.0, 2.0]
+    assert [k["v"][0] for k in second["keys"]] == [10.0, 11.0, 12.0]
+
+
+def test_the_pose_keeps_renderer_flags_materials_and_other_components_apart():
+    intensity = mecanim.crc("_Intensity") & 0x0FFFFFFF
+    bindings = [binding("Glow", "m_Enabled", type_id=23), binding("Glow", (8 << 28) | intensity, type_id=23, custom=22),
+                binding("Glow", "m_Enabled", type_id=108)]
+    frames = [(0.0, [(0, 0, 0, 0, 1.0), (1, 0, 0, 2.0, 0.0), (2, 0, 0, 0, 1.0)]),
+              (0.5, [(0, 0, 0, 0, 0.0), (1, 0, 0, 0, 1.0), (2, 0, 0, 0, 0.0)])]
+    paths = {0: "", mecanim.crc("Glow"): "Glow"}
+    clip = mecanim.mecanim_clip_json(mecanim_clip("Flash", bindings, frames, streamed=3, stop=0.5), paths,
+                                     mecanim.material_hashes(["_Intensity"]))
+    assert "unbound" not in clip
+    assert mecanim.clip_pose(clip, 0.5, "Frame") == {
+        "Frame/Glow": {"enabled": False, "material": {"_Intensity": 1.0}, "components": {"108": {"m_Enabled": 0.0}}}}
+
+
 def test_material_properties_resolve_by_their_28_bit_hash_and_kind():
     names = mecanim.material_hashes(["_Intensity", "_TintColor", "_MainTex_ST"])
     low = {name: mecanim.crc(name) & 0x0FFFFFFF for name in ("_Intensity", "_TintColor", "_MainTex_ST")}

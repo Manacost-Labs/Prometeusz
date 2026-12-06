@@ -74,8 +74,6 @@ def merged(instances: list[Instance]) -> Instance:
                               for t in instance.transforms]
         result.nodes += [{**n, "t": n["t"] + shift} for n in instance.nodes]
         result.colliders += [{**c, "t": c["t"] + shift} for c in instance.colliders]
-        shift_animators = len(result.animators)
-        result.controllers += [(index + shift_animators, controller) for index, controller in instance.controllers]
         for name in ("behaviours", "animations", "animators", "particles", "lights", "cameras", "fsms"):
             getattr(result, name).extend(getattr(instance, name))
     result.source = ", ".join(i.source for i in instances)
@@ -145,8 +143,8 @@ class SceneBuilder:
             entry.update(mecanim.controller_json(tree, clip_id))
 
     def pose_states(self, groups: list[dict]) -> None:
-        """The pose each non-looping state's clip ends in, on nodes of that instance only (a clip shared by
-        Animators of different hierarchies is decoded with the hashes of all of them)."""
+        """The pose each non-looping state's clip ends in (its start when the state plays it backwards), on nodes
+        under that Animator only: a curve whose path is not in the instance does not apply there, as in Unity."""
         for group in groups:
             for instance in group.values():
                 paths = {t["path"] for t in instance["transforms"]}
@@ -154,9 +152,10 @@ class SceneBuilder:
                     for layer in animator.get("layers", []):
                         for state in layer["states"]:
                             clip = self.pool.entry("clip", state["clip"]) if state.get("clip") else None
-                            if clip is None or state["loop"] or "error" in clip:
+                            if clip is None or state["loop"] or clip.get("loop") or "error" in clip:
                                 continue
-                            pose = mecanim.clip_pose(clip, clip["length"], animator["path"])
+                            end = 0.0 if state["speed"] < 0 else clip["length"]
+                            pose = mecanim.clip_pose(clip, end, animator["path"])
                             state["pose"] = {path: value for path, value in pose.items() if path in paths}
 
     def retexture(self, entry: dict, instance: Instance) -> list[dict]:
@@ -170,9 +169,12 @@ class SceneBuilder:
             if not row:
                 raise MissingObject(f"texture {swap['texture']} of {entry['prefab']} is not in the object index")
             texture = self.pool.texture(self.unity.get(row[0].bundle, row[0].path_id))
-            replaced = [t for t in used if self.pool.entry("texture", t)["name"] == swap["replaces"]]
+            replaced = sorted(t for t in used if self.pool.entry("texture", t)["name"] == swap["replaces"])
             if not replaced:
                 raise MissingObject(f"{entry['prefab']} has no material with the texture {swap['replaces']}")
+            if len(replaced) > 1:
+                raise MissingObject(f"{entry['prefab']}: textures {replaced} are all named {swap['replaces']}; "
+                                    "retexture names one")
             result.append({"tex": texture["id"], "replaces": replaced[0], "from": swap.get("from", "")})
         return result
 
@@ -199,9 +201,11 @@ class SceneBuilder:
     def boards(self) -> dict:
         result = {}
         for name, entry in self.spec["boards"].items():
-            instance = merged([self.walk(part, board=True) for part in entry["parts"]])
-            result[name] = {**instance.json(), "fsm": self.add_fsms(f"board:{name}", instance),
-                            "why": entry.get("why", "")}
+            parts = [self.walk(part, board=True) for part in entry["parts"]]
+            # FSM references resolve through each part's own path ids; the merged board keeps the paths, not the ids
+            fsms = [key for part in parts for key in self.add_fsms(f"board:{name}", part)]
+            instance = merged(parts)
+            result[name] = {**instance.json(), "fsm": fsms, "why": entry.get("why", "")}
             self.log(f"  board {name}: {len(instance.nodes)} nodes, {len(instance.animators)} animators")
         return result
 

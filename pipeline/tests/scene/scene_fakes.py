@@ -12,6 +12,7 @@ from PIL import Image
 from hp_assets.manifest import lossless_webp
 from hp_assets.scene.build import document
 from hp_assets.scene.export import MeshArrays, Part, Pool, PrefabWalker
+from hp_assets.scene.fsm import PARAM_TYPES
 from hp_assets.scene.mecanim import crc
 
 
@@ -238,13 +239,14 @@ def mecanim_clip(name: str, bindings: list[dict], frames=(), streamed: int = 0, 
 
 
 def controller_tree(name: str, states, parameters, clips: list[int]) -> dict:
-    """An AnimatorController typetree: states [(name, clip index or None, loop, [(destination, [(param, mode)])])],
-    parameters [(name, type)], one layer; names in m_TOS as Unity keeps them."""
+    """An AnimatorController typetree: states [(name, clip index or None, loop, [(destination, [(param, mode)])],
+    speed?)], parameters [(name, type)], one layer; names in m_TOS as Unity keeps them."""
     names = [*(state[0] for state in states), *(param for param, _ in parameters), "Base Layer"]
     rows = []
-    for state, clip, loop, transitions in states:
+    for state, clip, loop, transitions, *speed in states:
         rows.append({"data": {
-            "m_NameID": crc(state), "m_Speed": 1.0, "m_SpeedParamID": 0, "m_Loop": loop, "m_WriteDefaultValues": True,
+            "m_NameID": crc(state), "m_Speed": speed[0] if speed else 1.0, "m_SpeedParamID": 0, "m_Loop": loop,
+            "m_WriteDefaultValues": True,
             "m_BlendTreeConstantIndexArray": [0 if clip is not None else -1],
             "m_BlendTreeConstantArray": [{"data": {"m_NodeArray": [{"data": {"m_ClipID": clip}}]}}]
             if clip is not None else [],
@@ -286,9 +288,44 @@ EMPTY_ACTIONS = {"actionNames": [], "actionEnabled": [], "actionStartIndex": [],
                  "paramDataPos": [], "paramByteDataSize": [], "byteData": b""}
 
 
+def activate(game_object: int) -> dict:
+    """PlayMaker actionData of one ActivateGameObject on `game_object` (a node of the prefab)."""
+    kinds = {name: code for code, name in enumerate(PARAM_TYPES)}
+    return {**EMPTY_ACTIONS, "actionNames": ["HutongGames.PlayMaker.Actions.ActivateGameObject"],
+            "actionEnabled": [1], "actionStartIndex": [0], "paramName": ["gameObject", "activate"],
+            "paramDataType": [kinds["FsmOwnerDefault"], kinds["FsmBool"]], "paramDataPos": [0, 0],
+            "paramByteDataSize": [0, 2], "byteData": b"\x01\x00",
+            "fsmOwnerDefaultParams": [{"ownerOption": 1, "gameObject": {"value": pptr(game_object), "useVariable": 0,
+                                                                       "name": ""}}]}
+
+
+def pulse_clip() -> dict:
+    """A clip two Animators share: the root's scale, then `OnlyA` and `OnlyB`, each under one of them only."""
+    bindings = [binding("", 3), binding("OnlyA", "m_IsActive", type_id=1), binding("OnlyB", "m_IsActive", type_id=1)]
+    frames = [(0.0, [(0, 0, 0, 1.0, 1.0), (1, 0, 0, 0, 1.0), (2, 0, 0, 0, 1.0), (3, 0, 0, 0, 0.0), (4, 0, 0, 0, 0.0)]),
+              (1.0, [(0, 0, 0, 0, 2.0), (1, 0, 0, 0, 1.0), (2, 0, 0, 0, 1.0), (3, 0, 0, 0, 1.0), (4, 0, 0, 0, 1.0)])]
+    return mecanim_clip("Shared_Pulse", bindings, frames, streamed=5)
+
+
+def pulses(unity: FakeUnity, root: int, material: int) -> None:
+    """Two Animators at different depths with one controller and clip: a played state, the same clip in a looping
+    state and played backwards."""
+    clip = unity.add("AnimationClip", pulse_clip(), "Shared_Pulse")
+    states = [("Pulse", 0, False, []), ("Pulse_Loop", 0, True, []), ("Pulse_Back", 0, False, [], -1.0)]
+    controller = unity.add("AnimatorController", controller_tree("Pulse", states, [], [clip]), "Pulse")
+    a_go, a_tf = unity.node("PulseA", root)
+    only_a, _ = unity.node("OnlyA", a_tf)
+    unity.renderer(only_a, unity.mesh("OnlyA_mesh", 1), [material])
+    _, holder = unity.node("PulseB", root)
+    b_go, b_tf = unity.node("Deeper", holder)
+    unity.node("OnlyB", b_tf)
+    for animator in (a_go, b_go):
+        unity.component(animator, "Animator", {"m_Controller": pptr(controller), "m_Enabled": 1})
+
+
 def corner(unity: FakeUnity, material: int) -> int:
     """`Corners/BL_Corner` of the combat board: the shop and combat branches, an Animator whose FlipToCombat state
-    flips the corner, and a PlayMakerFSM; returns the root transform."""
+    flips the corner, a PlayMakerFSM, and two Animators sharing a clip; returns the root transform."""
     _, root = unity.node("Combat_Corners", None)
     corner_go, corner_tf = unity.node("BL_Corner", root, position=(-3.0, -0.07, -1.97))
     shop_go, _ = unity.node("BL_ShopPhase", corner_tf, position=(2.83, 0.0, 2.0))
@@ -302,7 +339,10 @@ def corner(unity: FakeUnity, material: int) -> int:
                            "BL_Corner")
     unity.component(corner_go, "Animator", {"m_Controller": pptr(controller), "m_Enabled": 1})
     unity.component(corner_go, "MonoBehaviour", {"fsm": {"name": "Corner", "startState": "Idle", "states": [
-        {"name": "Idle", "transitions": [], "actionData": EMPTY_ACTIONS}]}, "m_Enabled": 1}, script="PlayMakerFSM")
+        {"name": "Idle", "transitions": [], "actionData": EMPTY_ACTIONS},
+        {"name": "COMBAT", "transitions": [], "actionData": activate(combat_go)}]}, "m_Enabled": 1},
+        script="PlayMakerFSM")
+    pulses(unity, root, material)
     return root
 
 
