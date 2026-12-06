@@ -28,6 +28,7 @@ from hp_assets.scene import layout as layout_source
 from hp_assets.scene import mecanim
 from hp_assets.scene.export import Instance, MissingObject, Part, Pool, PrefabWalker
 from hp_assets.scene.fsm import EASE_TYPES, fsm_json
+from hp_assets.scene.particles import link_instances, particles_json
 from hp_assets.scene.unity import Unity, load_cab_index, typetree_generator
 from hp_assets.scene.verify import SCENE_VERSION, clip_split
 
@@ -300,8 +301,10 @@ class SceneBuilder:
         return found
 
 
-def document(root: Path, name: str, payload: dict) -> dict:
-    data = (json.dumps(payload, ensure_ascii=False, indent=1, allow_nan=False) + "\n").encode("utf-8")
+def document(root: Path, name: str, payload: dict, indent: int | None = 1) -> dict:
+    separators = (",", ":") if indent is None else None
+    data = (json.dumps(payload, ensure_ascii=False, indent=indent, separators=separators, allow_nan=False)
+            + "\n").encode("utf-8")
     file = f"scene/{name}.json"
     write_if_changed(root / file, data)
     return {"file": file, "sha256": sha256_hex(data)}
@@ -356,6 +359,8 @@ def build_scene(client, root: Path, cache: Path, jobs: int = 4, spec_file: Path 
     layout = layout_source.layout_json(builder, spec["layout"], client.build, log)
     spell_table = builder.spell_table()
     named = builder.named_clips()
+    particles = particles_json(builder, named)  # after the named clips: an FSM step lasts as long as its clip
+    link_instances([boards, actors, spells], particles["effects"])
     scene = {
         "version": SCENE_VERSION,
         "space": "unity",
@@ -373,10 +378,11 @@ def build_scene(client, root: Path, cache: Path, jobs: int = 4, spec_file: Path 
     section["layout"] = document(root, "layout", layout)
     section["clips"] = document(root, "clips", clips)
     section["fsm"] = document(root, "fsm", fsm)
+    section["particles"] = document(root, "particles", particles, indent=None)  # compact: about half the size
     section["clipFiles"] = clip_files(root, scene, clips["clips"], fsm["fsms"])
     remove_unlisted(root / "scene" / "mesh", {Path(m["file"]).name for m in scene["meshes"]})
     remove_unlisted(root / "scene" / "tex", {Path(t["file"]).name for t in scene["textures"] if "file" in t})
-    remove_unlisted(root / "scene", {"scene.json", "layout.json", "clips.json", "fsm.json"})
+    remove_unlisted(root / "scene", {"scene.json", "layout.json", "clips.json", "fsm.json", "particles.json"})
     section["counts"] = {
         "nodes": sum(len(i["nodes"]) for group in (boards, actors, spells) for i in group.values()),
         "meshes": len(scene["meshes"]),
@@ -384,6 +390,8 @@ def build_scene(client, root: Path, cache: Path, jobs: int = 4, spec_file: Path 
         "textures": len(scene["textures"]),
         "clips": len(clips["clips"]),
         "fsms": len(fsm["fsms"]),
+        "effects": len(particles["effects"]),
+        "particleSystems": sum(len(e["systems"]) for e in particles["effects"].values()),
     }
     return section
 

@@ -1,6 +1,6 @@
 import type { BgFrame, BgStep, StepKind } from '@hearthpulse/hpr';
 import { describe, expect, it } from 'vitest';
-import { choreograph, sceneAt, type Lane, type Timeline } from '../src/choreo.ts';
+import { choreograph, sceneAt, type Lane, type Timeline, type Track } from '../src/choreo.ts';
 import { HERO_STOP, MINION_STOP, OPPOSING_HERO, project } from '../src/layout.ts';
 import type { SceneState } from '../src/model.ts';
 import { StepScenes } from '../src/scene.ts';
@@ -343,12 +343,15 @@ describe('tavern steps', () => {
     return steps.timeline(i);
   };
 
-  it('Buy: the bought card flies from Bob\'s row to the hand and turns into a hand card', () => {
+  it('Buy: the bought card is its hand card as it is picked up (recording 34.4 s) and lands in the hand in 0.25 s', () => {
     const tl = find('Buy');
     const kind = tl.tracks.find((t) => t.prop === 'kind');
     expect(kind?.from).toBe('minion');
     expect(kind?.to).toBe('hand');
-    expect(kind?.start).toBe(PART.buyFlight);
+    expect(kind?.start).toBe(0);
+    expect(PART.buyFlight).toBe(250);
+    const flight = tl.tracks.filter((t) => t.key === kind?.key && t.prop === 'x');
+    expect(Math.max(...flight.map((t) => t.start + t.dur))).toBe(PART.buyFlight);
     expect(tl.duration).toBeGreaterThanOrEqual(KIND_MS.Buy + PAUSE);
   });
 
@@ -551,15 +554,21 @@ describe("the hero's attack (recording 1136 -> 1175, clip HeroAttack_Attack_Frie
   const heroAttacks = replay.steps.map((_, i) => i).filter((i) => steps.timeline(i).tracks.some((t) => t.lane === 'tail' && t.prop === 'x'));
   const at = (o: SceneState['objects'][string] | undefined): [number, number] => project([o?.x ?? 0, (o?.y ?? 0) + (o?.lift ?? 0), o?.z ?? 0], 1920, 1080);
 
-  it('rises, is thrown at 0.15 s, hits at 0.27 s leaning back 32.9°, upright 83 ms later', () => {
+  it('rises, is thrown at 0.15 s, hits at 0.27 s leaning: ours back 36° (frame 1153), the opponent the other way (its clip); upright 83 ms later', () => {
     expect(heroAttacks.length).toBeGreaterThan(0);
+    const sides = new Set<string>();
     for (const i of heroAttacks) {
       const tl = steps.timeline(i);
       const hero = tl.tracks.find((t) => t.lane === 'tail' && t.prop === 'x')?.key as string;
+      const side = tl.prev.objects[hero]?.side ?? 'L';
+      sides.add(side);
       expect(tl.impact).toBe(VIDEO.heroThrow + CLIENT.moveToTarget);
-      expect(sceneAt(tl, tl.impact as number).objects[hero]?.tilt).toBeCloseTo(CLIENT.heroTilt, 6);
+      // Review P4c m8: HeroAttack_Attack_Opponent leans -45.7° from 4.92 high, the friendly clip +32.9° from 5.46.
+      expect(sceneAt(tl, tl.impact as number).objects[hero]?.tilt).toBeCloseTo(side === 'O' ? CLIENT.heroTiltOpponent : VIDEO.heroLean, 6);
+      expect(sceneAt(tl, VIDEO.heroRise).objects[hero]?.lift).toBeCloseTo(side === 'O' ? CLIENT.heroHighOpponent : CLIENT.heroHigh, 6);
       expect(sceneAt(tl, (tl.impact as number) + CLIENT.heroTiltBack).objects[hero]?.tilt).toBe(0);
     }
+    expect([...sides].sort()).toEqual(['L', 'O']);
   });
 
   it('played on, its way back runs on into the combat end: no jump at the steps\' edges (review m2)', () => {
@@ -582,5 +591,80 @@ describe("the hero's attack (recording 1136 -> 1175, clip HeroAttack_Attack_Frie
     const z = tl.tracks.find((t) => t.key === 'c5' && t.lane === 'lunge' && t.prop === 'z');
     const target = tl.prev.objects.c8;
     expect(Math.hypot((x?.to as number) - (target?.x ?? 0), (z?.to as number) - (target?.z ?? 0))).toBeCloseTo(MINION_STOP, 6);
+  });
+});
+
+describe('P4d: the summon as the client plays it (AllyInPlaySpawn, Actor_Summon_In, Card_Play_Ally_Spawn_Minion)', () => {
+  it('there at once high over its slot, hangs, drops leaning towards the camera, lands upright; the glow fades in and out; the step holds 1.167 s', () => {
+    const { tl } = stepOf('Deaths', 0);
+    const key = 'c9';
+    const start = tl.tracks.find((t) => t.key === key && t.prop === 'alpha')?.start as number;
+    const at = (t: number): SceneState['objects'][string] => sceneAt(tl, start + t).objects[key] as SceneState['objects'][string];
+    const k = tl.next.objects[key]?.scale as number;
+    expect(at(1).alpha).toBe(1);
+    expect(at(0).lift).toBeCloseTo(3.205 * k, 3);
+    expect(at(CLIENT.spawnHang).lift).toBeCloseTo(3.057 * k, 3);
+    expect(at(CLIENT.spawnHang + CLIENT.spawnDrop).tilt).toBeCloseTo(CLIENT.spawnLean, 3);
+    expect(at(CLIENT.spawn).lift).toBe(0);
+    expect(at(CLIENT.spawn).tilt).toBe(0);
+    expect(at(CLIENT.summonGlowIn).summon).toBeCloseTo(1, 6);
+    expect(at(CLIENT.summonGlowIn + CLIENT.summonGlowOut).summon).toBe(0);
+    expect(tl.duration).toBeGreaterThanOrEqual(start + CLIENT.summonIn + PAUSE);
+  });
+});
+
+describe('P4d: carried splats fade from where they are (review P4c m7)', () => {
+  // The second Attack of AC11 takes over a splat of c5, which it does not hit, as the steps before left it running.
+  const steps = new StepScenes(AC11);
+  const i = AC11.steps.map((s, k) => [s.frame.kind, k] as const).filter(([k]) => k === 'Attack').map(([, k]) => k)[1] as number;
+  const play = (carry: Track[]): Timeline => choreograph(steps.snapshot(i - 1), AC11.steps[i] as BgStep, steps.snapshot(i), { carry });
+  const fade = (start: number): Track => ({ key: 'c5', prop: 'splat', start, dur: 90, from: 1, to: 0, ease: 'linear', lane: 'carry' });
+  const reset = (start: number): Track => ({ key: 'c5', prop: 'splatValue', start, dur: 0, from: 2, to: 0, ease: 'step', lane: 'carry' });
+
+  it('a fade that had begun goes on from where it is, never brighter, the number kept while it shows', () => {
+    const tl = play([fade(-30), reset(60)]);
+    const at0 = sceneAt(tl, 0).objects.c5?.splat ?? 0;
+    expect(at0).toBeCloseTo(2 / 3, 6);
+    for (let t = 0; t <= 100; t += 2) {
+      const o = sceneAt(tl, t).objects.c5;
+      expect(o?.splat ?? 0).toBeLessThanOrEqual(at0 + 1e-9);
+      if ((o?.splat ?? 0) > 0.001) expect(o?.splatValue).toBe(2);
+    }
+    expect(sceneAt(tl, 60).objects.c5?.splat).toBe(0);
+  });
+
+  it('a splat whose number the carry already took: gone at once, no "−0"', () => {
+    const tl = play([fade(-30), reset(-10)]);
+    for (let t = 0; t <= 100; t += 2) expect(sceneAt(tl, t).objects.c5?.splat).toBe(0);
+  });
+
+  it('a "−0" of a broken shield still fades as a splat (its number is 0 from the start)', () => {
+    const zero: Track = { key: 'c5', prop: 'splatValue', start: -500, dur: 0, from: 0, to: 0, ease: 'step', lane: 'carry' };
+    const tl = play([{ ...fade(-500), start: 1500 }, zero]);
+    expect(sceneAt(tl, 0).objects.c5?.splat).toBe(1);
+    expect(sceneAt(tl, VIDEO.splatFade).objects.c5?.splat).toBe(0);
+  });
+});
+
+describe('P4d: by the recording', () => {
+  it('new offers start in a compact line from under Bob to the right (frame 39568)', () => {
+    const { tl } = stepOf('TurnStart', 0);
+    const xs = tl.tracks.filter((t) => t.prop === 'x' && t.lane === 'main' && tl.next.objects[t.key]?.side === 'B').map((t) => t.from as number);
+    expect(xs.length).toBeGreaterThan(0);
+    xs.forEach((x, i) => { expect(x).toBeCloseTo(OPPOSING_HERO.center[0] + i * 0.77, 6); });
+  });
+
+  it('the attacker is x1.18 at its impact (recording x1.16-1.20), x1.14 when ready', () => {
+    const { tl } = stepOf('Attack', 0);
+    const key = tl.tracks.find((t) => t.lane === 'windup' && t.prop === 'pop')?.key as string;
+    expect(sceneAt(tl, VIDEO.readyAttack).objects[key]?.pop).toBeCloseTo(1, 6);
+    expect(sceneAt(tl, tl.impact as number).objects[key]?.pop).toBeCloseTo(VIDEO.attackGrow, 6);
+    expect(1 + 0.14 * VIDEO.attackGrow).toBeCloseTo(1.18, 2);
+  });
+
+  it('the leaderboard frame glows from the first combat on (0:13.5), not before', () => {
+    const steps = new StepScenes(AC11);
+    const first = AC11.steps.findIndex((s) => s.frame.kind === 'CombatStart');
+    for (let i = 0; i < AC11.steps.length; i++) expect(steps.snapshot(i).glow).toBe(i >= first ? 1 : 0);
   });
 });

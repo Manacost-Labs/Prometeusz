@@ -11,6 +11,7 @@ normals, uv0, uv1, colours) then one uint32 index array per submesh, offsets in 
 from __future__ import annotations
 
 import fnmatch
+import math
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -19,7 +20,7 @@ import numpy as np
 
 from hp_assets.manifest import sha256_hex, write_if_changed
 from hp_assets.model import MeshData, material_properties, read_mesh, safe_name, trs_matrix
-from hp_assets.scene.clips import clip_json
+from hp_assets.scene.clips import clip_json, number
 from hp_assets.scene.mecanim import mecanim_clip_json
 
 ROUND = 6
@@ -36,11 +37,19 @@ READ_BEHAVIOURS = {
     "VisualController", "MulliganButton",
     # the Discover's Hide button and the end turn button (P2f)
     "NormalButton", "EndTurnButton", "ActorState",
+    # particle nodes (K3a): speed set at run time, render queue, systems played by clip events
+    "ParticlePlaybackSpeed", "SetRenderQue", "PlayNewParticles",
 }
 FIELD_DEPTH = 4
 FIELD_DEPTHS = {"VisualController": 8}  # behaviours whose nesting is the point (states -> actions -> targets)
 FIELD_ITEMS = 64
 LONG_LISTS = {"SpellTable": 1000}  # behaviours whose lists are the point (the spell table has ~170 rows)
+
+
+def json_float(value: float) -> float | str:
+    """A material value as JSON holds it: as read, or "Infinity"/"-Infinity"/"NaN" (some particle materials store an
+    infinite float, 37.2)."""
+    return value if math.isfinite(value) else number(value)
 
 
 def rounded(values) -> list:
@@ -118,7 +127,9 @@ class Pool:
         self.write(self.root / file, data)
         return {"file": file, "sha256": sha256_hex(data)}
 
-    def texture(self, obj) -> dict:
+    def texture(self, obj, encode: Callable[[object], bytes] | None = None) -> dict:
+        """A texture written once; `encode` replaces the pool's encoder for its first write (lossy particle
+        textures, `particles.particle_webp`), and the entry then says which `quality` it has."""
         key = (obj.assets_file.name, obj.path_id)
         if key not in self.textures:
             data = obj.read()
@@ -142,11 +153,15 @@ class Pool:
             except Exception as error:  # an undecodable format: kept with its error, verify fails on it
                 entry["error"] = f"{type(error).__name__}: {error}"
             else:
-                entry.update(self.file_entry(f"scene/tex/{texture_id}.webp", self.encode(image)))
+                entry.update(self.file_entry(f"scene/tex/{texture_id}.webp", (encode or self.encode)(image)))
+                if encode is not None and getattr(encode, "quality", None):
+                    entry["quality"] = encode.quality
             self.textures[key] = entry
         return self.textures[key]
 
-    def material(self, obj) -> str:
+    def material(self, obj, encode: Callable[[object], bytes] | None = None, encoded: tuple[str, ...] = ()) -> str:
+        """A material written once; `encode` writes the textures of the `encoded` slots (the particles' main texture
+        as lossy WebP), the other slots as the pool does."""
         key = (obj.assets_file.name, obj.path_id)
         if key not in self.materials:
             tree = self.unity.tree(obj)
@@ -157,7 +172,7 @@ class Pool:
                 if target is None:
                     (missing if env["m_Texture"].get("m_PathID") else empty).append(slot)
                     continue
-                texture = self.texture(target)
+                texture = self.texture(target, encode if slot in encoded else None)
                 if "file" not in texture:
                     missing.append(slot)
                     continue
@@ -170,9 +185,9 @@ class Pool:
                 "queue": props["renderQueue"],
                 "keywords": props["keywords"],
                 "tex": slots,
-                "floats": props["floats"],
+                "floats": {name: json_float(value) for name, value in props["floats"].items()},
                 "ints": props["ints"],
-                "colors": props["colors"],
+                "colors": {name: [json_float(v) for v in value] for name, value in props["colors"].items()},
                 "source": self.unity.label(obj),
             }
             if empty:
@@ -313,7 +328,8 @@ class Instance:
     animators: list[dict] = field(default_factory=list)
     fsms: list[dict] = field(default_factory=list)  # {"path", "obj"}: decoded by the caller
     controllers: list[tuple] = field(default_factory=list)  # (index into animators, controller object): the caller
-    particles: list[str] = field(default_factory=list)
+    particles: list = field(default_factory=list)  # node paths; build links them to particles.json
+    fx: list[dict] = field(default_factory=list)  # {path, t, shown, ps, renderer, trail}: read by `particles`
     lights: list[dict] = field(default_factory=list)
     cameras: list[dict] = field(default_factory=list)
     colliders: list[dict] = field(default_factory=list)
@@ -449,6 +465,11 @@ class PrefabWalker:
                                        is not None else None, "enabled": bool(tree.get("m_Enabled", 1))})
         if by_type.get("ParticleSystem"):
             instance.particles.append(path)
+        if by_type.get("ParticleSystem") or by_type.get("TrailRenderer"):
+            one = {kind: (by_type.get(kind) or [None])[0]
+                   for kind in ("ParticleSystem", "ParticleSystemRenderer", "TrailRenderer")}
+            instance.fx.append({"path": path, "t": index, "shown": shown, "ps": one["ParticleSystem"],
+                                "renderer": one["ParticleSystemRenderer"], "trail": one["TrailRenderer"]})
         for light in by_type.get("Light", []):
             tree = self.unity.tree(light)
             instance.lights.append({

@@ -39,8 +39,9 @@ def test_a_consistent_scene_passes_and_lists_every_file(tmp_path):
     assert check.problems == []
     assert summary == {"sceneNodes": 12, "sceneMeshes": 3, "sceneMaterials": 3, "sceneTextures": 3, "clips": 1,
                        "emptyClips": [], "curvesWithoutKeys": 0, "clipFiles": 2, "fsms": 1, "animators": 0,
-                       "animatorStates": 0,
-                       "statePoses": 0, "mecanimClips": 0, "nodesWithFewerMaterials": 0, "layoutCodeRecheck": False}
+                       "animatorStates": 0, "statePoses": 0, "mecanimClips": 0, "nodesWithFewerMaterials": 0,
+                       "layoutCodeRecheck": False, "effects": 0, "particleSystems": 0, "particleTextures": 0,
+                       "particleTextureBytes": 0, "particleMeshes": 0, "particlesBytes": 34}
     files = {path.relative_to(tmp_path).as_posix() for path in tmp_path.rglob("*") if path.is_file()}
     assert check.listed == files  # the pack's "unlisted file" rule then covers scene/
 

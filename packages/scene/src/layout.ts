@@ -43,27 +43,36 @@ export const BUTTONS = {
 } as const;
 
 /**
- * Our hand until the 3D hand cards (P2d), by the recording (9:23, four cards): centers x 710-1127 px at y 1019 of
- * 1920x1080, 120 px wide, the top edge at 935 px, the outer ones tilted 8-10°. Height of `ZoneHand`.
+ * Our hand: card renders of the pack (P2c) in a fan, by the recording (9:00-9:23, four cards): centers x 710-1127 px
+ * at y 1019 of 1920x1080, 120 px wide, the inner tops at 935 px and the outer ones about 17 px lower, the outer cards
+ * tilted 12-14° and the inner 5-7°. More cards (not in the recording) keep that fan: the same width, so the last card
+ * stays clear of the gold plaque (from x 1205), a shorter step, the same tilt and arc at the ends. Height of `ZoneHand`.
  */
 export const HAND = {
   center: [-8.2055, 2.872, -9.622] as Vec3,
   /** Scale of a hand card: a pack render 512x776 (the card ~86 % of its width) 120 px wide. */
   cardScale: 0.67,
-  /** Step between the cards' centers while they fit (139 px), and the width they spread over at most. */
+  /** Step between the cards' centers while they fit (139 px), and the width their centers spread over at most (four
+   * cards' worth: 417 px). */
   step: 1.333,
-  width: 8.4,
-  /** Tilt per card from the middle with four cards in hand, degrees; more cards tilt less. */
-  tilt: 6,
+  width: 4.0,
+  /** Tilt of the outermost cards from four cards on, degrees (inner ones of four: a third of it); fewer cards tilt 8°
+   * a place from the middle. */
+  tilt: 12,
+  /** The outermost cards sit this much lower than the middle (17 px), in world units along z. */
+  arc: 0.18,
 } as const;
 
 /**
- * The hero's attack stops this far short of the other hero's center: at its deepest (recording frame 1153) the
- * attacker's portrait center is at y ≈ 250 px of 1080, its arch over the other hero's portrait; here 255.
+ * The hero's attack stops this far short of the other hero's center: at its deepest (recording frame 1153, QA P4c
+ * by a 1:1 grid) the attacker's portrait center is at y ≈ 263 px of 1080, the arch at 190, the base at 337.
  */
-export const HERO_STOP = 1.0;
+export const HERO_STOP = 1.17;
 
-/** How high the hero hits: its arch over the other hero's portrait, leaning as it does (frame 1153). */
+/**
+ * How high the hero hits, above the table: its arch over the other hero's portrait in frame 1153 (with the lean of
+ * `VIDEO.heroLean`). Set by that frame; the clip's own height runs out at 0 by 0.167 s.
+ */
 export const HERO_HIT_LIFT = 1.0;
 
 /** A minion's attack stops this far short of its target's center: in the frame of the impact (881) the two centers are
@@ -76,15 +85,36 @@ export const MINION_STOP = 1.68;
  */
 export const SPELL_TOKEN = { w: 1.82, h: 2.29, cut: 0.17, dz: 0.28 } as const;
 
-/** Bob's tavern tier: the tier shield with its stars left of his portrait (recording 9:23: 63 x 70 px at (882, 222)). */
-export const BOB_TIER = { at: [-0.806, 0.287, -0.313] as Vec3, scale: 1.15 } as const;
+/**
+ * Bob's tier badge in his own space: the shield's center where the recording has it (9:23: 63 x 70 px at (882, 222));
+ * `scale` of `BaconTechLevelRibbon`, `flagScale` of the tier flag standing in for it.
+ */
+export const BOB_TIER = { at: [-0.806, 0.287, -0.313] as Vec3, scale: 0.48, flagScale: 1.15 } as const;
+
+/**
+ * Our trinkets and quest reward: `ZoneBattlegroundTrinket` and `ZoneBattlegroundQuestReward` of
+ * `BoardStandardGame/ZoneMgr` (PC), with their scale: the first trinket, the second, a third one, the reward.
+ */
+export const TRINKET_ZONES: readonly Zone[] = [
+  { center: [-9.35, 0.15241, -8.62], scale: 0.7 },
+  { center: [-10.22, 0.15241, -7.83], scale: 0.7 },
+  { center: [-9.695, 0.45241, -8.225], scale: 1 },
+];
+export const QUEST_REWARD: Zone = { center: [-9.8, 0.104195, -8.090192], scale: 1 };
+
+/**
+ * Our gold coins (`Resource_Coin`, P2d): from the bone `ManaCrystalMgr` to the right, one per gold of the turn, the
+ * spent ones dull (recording: 0/6 six dull coins, 16/19 bright ones from x 1330 px, 30 px apart at y 1000).
+ */
+export const COINS = { first: [-3.674102, 0.067664, -10.03144] as Vec3, step: 0.33, scale: 0.815 } as const;
 
 /** `FriendlyChoice` bone: where offered cards (Discover, hero pick) stand. Card width and gap: калибровать. */
 export const CHOICE = { center: [-7.8, 3.65, -4.95] as Vec3, scale: 1.3, step: 3.1 } as const;
 
 /**
- * Leaderboard tiles until those of P2d, where the recording has them (0:32.5, 9:23): centers y 205-858 px, step
- * 93.3 px, 78 px wide; the opponent of the combat 30 px further right.
+ * Leaderboard tiles (`PlayerLeaderboardTeamSolo`, P2d) where the recording has them (0:32.5, 9:23): centers y 205-858
+ * px, step 93.3 px, 78 px wide with the frame; the opponent of the combat (or the next one in the tavern) 30 px further
+ * right. P2d's smoke viewer guessed the step (1.07); the recording gives 1.024.
  */
 export const LEADERBOARD = { top: [-15.03, 0.8, -1.2] as Vec3, step: 1.024, scale: 1.0, opponent: 0.33 } as const;
 
@@ -103,9 +133,10 @@ export function handPlace(i: number, n: number): { pos: Vec3; rot: number } {
   const step = n > 1 ? Math.min(HAND.step, HAND.width / (n - 1)) : 0;
   const mid = (n - 1) / 2;
   const off = i - mid;
-  const rot = n > 1 ? (-off * HAND.tilt * 4) / Math.max(n, 4) : 0;
-  // The arc: a card further from the middle sits lower (the client divides the squared offset by 6n).
-  const dz = n > 0 ? -(off * off) / (6 * n) : 0;
+  // Where the card is between the middle (0) and an end (±1) of the fan.
+  const u = mid > 0 ? off / mid : 0;
+  const rot = n >= 4 ? -u * HAND.tilt : (-off * HAND.tilt * 2) / 3;
+  const dz = -HAND.arc * u * u * Math.min(1, (n - 1) / 3);
   return { pos: [cx + off * step, cy + i * 0.01, cz + dz], rot };
 }
 

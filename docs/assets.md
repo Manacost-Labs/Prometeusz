@@ -282,9 +282,10 @@ A scene build reads about 60 bundles and takes 30-50 s under the `Hearthpulse.Lo
 | `<build>/scene/scene.json` | boards, actors, spells and the pools of meshes, materials and textures they share |
 | `<build>/scene/layout.json` | camera, light, zones, bones, attack timings and the layout rules of the client's code |
 | `<build>/scene/clips.json` | AnimationClips with Hermite keys: legacy ones and decoded Mecanim ones |
-| `<build>/scene/fsm.json` | PlayMaker FSMs of boards, actors and spells: states, transitions, decoded action parameters |
+| `<build>/scene/fsm.json` | PlayMaker FSMs of boards, actors, spells and effects: states, transitions, decoded action parameters |
+| `<build>/scene/particles.json` | particle effects: systems, their materials' blend state, FSM timelines ("Particles" below) |
 | `<build>/scene/mesh/<id>.bin` | one mesh: float32 vertex channels, then a uint32 index array per submesh |
-| `<build>/scene/tex/<id>.webp` | the textures of scene materials, lossless, as in `textures/` |
+| `<build>/scene/tex/<id>.webp` | the textures of scene materials, lossless, as in `textures/`; particle textures lossy (q90) |
 
 Manifest entry (after `models`):
 
@@ -293,8 +294,10 @@ Manifest entry (after `models`):
            "layout": { "file": "scene/layout.json", "sha256": "…" },
            "clips": { "file": "scene/clips.json", "sha256": "…" },
            "fsm": { "file": "scene/fsm.json", "sha256": "…" },
+           "particles": { "file": "scene/particles.json", "sha256": "…" },
            "clipFiles": { "file": "scene/clips/index.json", "sha256": "…" },
-           "counts": { "nodes": 0, "meshes": 0, "materials": 0, "textures": 0, "clips": 0, "fsms": 0 } }
+           "counts": { "nodes": 0, "meshes": 0, "materials": 0, "textures": 0, "clips": 0, "fsms": 0, "effects": 0,
+                       "particleSystems": 0 } }
 ```
 
 ### Space and the prototype viewer
@@ -357,7 +360,8 @@ extended to place actors and spells (below).
     `{ref: "<bundle>:<name>"}`; a reference to a component of the prefab (a MeshRenderer, an Actor) is the node of its
     GameObject; lists cut at 64 items and nesting at depth 4 (`VisualController` 8: states, actions, targets) (`"…"`).
   - `animations` (legacy `Animation` components: `path`, `clips` and `default` as clip ids, `playAutomatically`,
-    `wrap`), `animators` (Mecanim state machines, below), `particles` (paths of ParticleSystems, not exported),
+    `wrap`), `animators` (Mecanim state machines, below), `particles` (`{path}` of each ParticleSystem, with
+    `{effect, system}` when `particles.json` exports that system: an effect of the same prefab),
     `lights`, `cameras`, `colliders` (`BoxCollider` centre and size).
   - `retexture` (actors): `[{tex, replaces, from}]`, texture ids of the pool: the game's code puts `tex` where a
     material of the actor has `replaces` (`CardColorSwitcher`: the prefabs carry a Warlock card frame, a Battlegrounds
@@ -371,12 +375,15 @@ extended to place actors and spells (below).
   resources` for its Quad). A missing channel is absent; `uv1` keeps its number when the mesh has no `uv0`.
 - **Material**: `id`, `name`, `shader` (Unity name), `queue` (custom render queue, -1 = the shader's), `keywords`,
   `tex` = `{slot: {tex: id, scale, offset}}`, `emptyTex` (slots Unity leaves empty), `missingTex` (slots whose
-  texture could not be read: `verify` fails), `floats`, `ints`, `colors` (`[r, g, b, a]`), `source`. A card portrait
+  texture could not be read: `verify` fails), `floats`, `ints`, `colors` (`[r, g, b, a]`), `source`. A non-finite
+  float or colour component is the string `"Infinity"`, `"-Infinity"` or `"NaN"` (JSON has none; 37.2:
+  `GenFX_RedSplat1` `_CameraFadeParams`): read numbers of a material through a type check. A card portrait
   slot is not empty: it holds a placeholder (`GenFX_white32x32`, `GenFX_Gray_32x32`) that the player replaces with
   `art/<cardId>.webp` (see "Portrait" below).
 - **Texture**: `id`, `name`, `w`, `h`, `fmt` (client format), `wrap` `[u, v]` (0 repeat, 1 clamp), `filter`,
   `aniso`, `mipBias`, `mips`, `file`, `sha256`, `source`; `error` instead of `file` when the format cannot be decoded
-  (`verify` fails).
+  (`verify` fails); `quality` (90) when the file is lossy WebP: the main texture of a particle material
+  ("Particles").
 
 Actors in practice:
 
@@ -621,7 +628,7 @@ and hierarchy; a sound or a material of the same bundle named like a node stays 
 `layout.code.leaderboard.tileActor` must name the actor whose `prefab` is `tilePrefab` (QA P2d Q8). The summary adds `sceneNodes`, `sceneMeshes`, `sceneMaterials`, `sceneTextures`,
 `clips`, `emptyClips`, `curvesWithoutKeys`, `fsms`, `animators`, `animatorStates`, `statePoses`, `mecanimClips`,
 `nodesWithFewerMaterials` (renderers with fewer materials than submeshes; Unity leaves those submeshes undrawn) and
-`layoutCodeRecheck`.
+`layoutCodeRecheck`. Particle checks and their summary keys: "Particles", verify.
 
 ### Smoke render
 
@@ -643,11 +650,144 @@ uv run --project pipeline python pipeline/tests/scene/smoke/synthetic_pack.py <e
 `pytest` runs it on the synthetic pack when `HP_SMOKE_NODE_MODULES` names the `node_modules` folder
 (`tests/scene/test_scene_smoke.py`), and skips it otherwise.
 
+### Particles (particles.json)
+
+The particle effects of `[effects]` in `scene.toml` (33 in 37.2): attack impacts on minions and heroes by damage,
+death, deathrattle, the divine shield breaking, the end-of-round stars to the hero, the attack lunge, summons, trigger,
+buff, freeze, frozen, coins, triples, reborn, poison, windfury, taunt, a hero knocked out. Built by
+`hp_assets/scene/particles.py` with the rest of the scene; the numbers and choices are R5 (`research-particles.md` of
+the task) and the prototype runtime that reads this form is `particles/proto/ps.js` there. Only asset data is read:
+the typetrees of `ParticleSystem`, `ParticleSystemRenderer` and `TrailRenderer`, material properties, and the
+serialized ShaderLab state of each particle shader (`Shader.m_ParsedForm`: Blend, ZWrite, ZTest, Cull, property
+names; no shader program). Space is the scene's: Unity, left-handed, Y up; every position is relative to the effect
+root, which the player places (an impact at the target, a death on the minion) like an actor root. The file is compact
+JSON (37.2: 0.67 MB, 49 KB gzip).
+
+```text
+particles.json = { version: 1, sceneVersion, space: "unity", effects: { "<key>": Effect } }
+Effect = { prefab, source, why, root (path of the prefab root), fsm: [keys of fsm.json], drivenBy (node of the FSM),
+           play (the state t = 0 is), ops: [Op], states: [[state, t]], fsmEnd, waits, setup?: [setup op],
+           stopEvent?, stopOps?: [Op], stopStates?, tail?, hold?, finish?,
+           variants?: { name: { ops, states, end, waits, length, span, tail?, systems: [Run] } },
+           runLength, length, span, transforms, systems: [System], materials: [ParticleMaterial], trailRenderers?,
+           nodes?, animations?, behaviours?, lights? }
+Run    = { playAt, end, stopAt?, hideAt?, playOn?, stopOn?, stopFrom?, visible, xf?, planes? } (a system in a variant,
+           by index: what differs from the default run; xf and planes only when its pose differs)
+Op     = { t, op: play | stop | show | active | move | moveBy | scale | position | rotate | anim, node | var, state,
+           children? (play, stop, show, active), visible? (show), value? (active), to? ([x, y, z] with null = keep,
+           {node} or {var, value}), space? (0 world, 1 local), time?, ease? (index into fsm.json easeTypes), name? (anim) }
+System = { path, t (transform index), xf: {p, q, s} (relative to the effect root), space (0 local | 1 world | 2 custom),
+           customSpace?, scaling (0 hierarchy | 1 local | 2 shape), seed (null = random per play),
+           playAt, stopAt, hideAt?, playOn?, stopOn?, stopFrom?, subOnly?, inheritColor?, end, ignored?, scripts?,
+           main: { duration, loop, prewarm, playOnAwake, simSpeed, stopAction, emitterVelocity, delay, lifetime, speed,
+                   size: [x, y, z], size3, rot: [x, y, z] (radians), rot3, flip, color, gravity, max },
+           emission: { rate, rateOverDistance?, bursts: [{ t, count, cycles, interval, p }] } | null,
+           shape: { type, radius, radiusMode, radiusSpread, thick, arc, arcMode, arcSpread, arcSpeed, angle, length,
+                    donut, boxThickness, pos, rot (Euler degrees, Z X Y), scale, randDir, sphDir, randPos, align,
+                    mesh?, meshNode?, placement?, normalOffset?, meshColors?, meshMaterial? } | null,
+           modules: [names of the modules on],
+           colol?, sizeol? {x, y, z, sep}, rotol? {x, y, z, sep}, vol? {x, y, z, world, radial, orbital, offset, speedMod},
+           force? {x, y, z, world, perFrame}, limit? {mag, dampen, drag, sep, world, dragBySize, dragByVelocity, x?, y?, z?},
+           uv? {tx, ty, anim, row, rowMode, frame, start, cycles, mode, timeMode, fps, flipU, flipV},
+           noise? {strength, strengthY, strengthZ, sep, freq, scroll, damping, octaves, octaveMul, octaveScale, quality,
+                   position, rotation, size},
+           collision? {type, mode, planes: [{ path, t, p, n, y, move?, dy?, delay?, dt? }], dampen, bounce, lifetimeLoss,
+                       minKill, maxKill, radiusScale, quality},
+           subs? [{ sys (index in systems), type (0 birth, 1 collision, 2 death, 3 trigger, 4 manual), props, p }],
+           trails? {mode, ratio, lifetime, minVertexDistance, textureMode, ribbons, world, dieWithParticles,
+                    sizeAffectsWidth, sizeAffectsLifetime, inheritColor, colorOverLifetime, width, colorOverTrail},
+           inherit? {mode, curve}, rotBySpeed?, sizeBySpeed?, colBySpeed?, lifeBySpeed?,
+           render: { mode (0 billboard, 1 stretched, 2 horizontal, 3 vertical, 4 mesh, 5 none), mat, trailMat (indices
+                     into materials, -1 none), enabled, visible, lengthScale, velocityScale, cameraVelocityScale,
+                     sortMode, fudge, order, layer, align, minSize, maxSize, normal, pivot, flip, allowRoll,
+                     mesh?, meshes?, meshWeights? } }
+ParticleMaterial = { id (scene.json material), name, shader, keywords, queue, colorProp, tint, mul, mulFrom
+           (intensity | tintColor | none), tex (scene.json texture id or null), texST [sx, sy, ox, oy], src, dst, srcA,
+           dstA (Unity blend factor names), op, zWrite, zTest, cull, vertexColor, shaderDefaults? }
+           (state: null when the shader has no parsed form)
+MinMaxCurve    = { m: 0 const | 1 curve | 2 two curves | 3 two consts, s: scalar, n: minScalar, c?: max keys, d?: min keys }
+                 keys [[t, v, in, out]] (+ wm, win, wout for a weighted key), t normalized 0..1, clamped outside;
+                 an infinite slope (stepped) is "Infinity" / "-Infinity"
+MinMaxGradient = { m: 0 color | 1 gradient | 2 two colors | 3 two gradients | 4 random color, a, b: [r, g, b, a],
+                   ga?, gb?: { c: [[t, r, g, b]], a: [[t, a]], f: 1 fixed | 0 blend } }
+```
+
+- **Time.** `t = 0` is the moment the game starts the effect: the FSM entry `play` (a state, or a global event such as
+  `Birth`, `Death`, `Action`: what the game sends the spell), else the FSM's `Birth`, else its start state. An effect
+  without an FSM (the impacts: their `Spell` and `SpellState` play every system through `PlayNewParticles` at frame
+  0) plays every system at 0. `ops` are the FSM's actions on nodes of the prefab with their times: a state lasts its
+  `Wait` (a `RandomWaitAction` its `m_MaxTime`), else its longest tween or ease, else the clip an
+  `AnimationPlaythroughAction` plays, taken from the `Animation` of the node it plays on (for the actor,
+  `{var: "Actor"}`, the clip `scene.toml` names); a sound's length is not known and counts 0. The chain follows
+  FINISHED, or the event `branch` in `scene.toml` names for a state that tests the card; it stops at a state that waits
+  for the game (`waits`) or has nowhere to go. `setup` lists the ops of states that ran before t = 0 (no time: they
+  ran to their end); their end values are in `transforms`, the pose at t = 0 (the divine shield: root scale 0 in the
+  prefab, 1 after its birth states; container 0.92).
+- **Pose.** A system's `xf` and its collision planes are its pose at its `playAt`: `transforms` plus the run's
+  `scale` and local `move`/`position` ops that ended by then, at their end values (the shield's `Death` tweens the
+  container back to 1 over 0.6 s, so the shards play at 1, as R5 drew them). A tween still running when a system starts
+  is not in the pose (none in 37.2).
+- **Per system**, from the ops: `playAt` (first `play` that reaches it while its node is active, or when it first
+  becomes active if `playOnAwake`), `stopAt` (first `stop` after that: emission stops, particles live out), `hideAt`
+  (a `show` false after it: what it draws disappears), `playOn` / `stopOn` = `{event, t}` from the stop timeline
+  (`stop` in `scene.toml`: `stopEvent`, `stopOps`): the scene runs them when the effect's tag goes (a frozen minion
+  thaws, a buff ends). `null` playAt: the system does not play in this run (another branch, another variant, or a sub
+  emitter: `subOnly`, born where its parent's particles are born or die, `inheritColor` when it takes their colour).
+  `end` is when its last particle can die (a stopped one: the stop plus a lifetime at its speed); `runLength` is the
+  latest `end` of the default run, `length` the latest of every run (variants too), `tail` the same after the stop
+  event. `span` is how long the effect's other parts live, meshes, clips and trail renderers: the latest of `length`
+  and the FSM's end plus the longest trail `time`; keep the effect until `span`, its particles end by `length`. A
+  looping system has a stop (`stopAt`, `hideAt`, `stopOn`), or the effect is `finish` (`stopAt` = the run's end,
+  `stopFrom: "end"`, when the run ends at a state with nowhere to go: the spell is done; end of round, capped) or
+  `hold`: the scene stops it (the triple's arrow, the crater smoke of a knocked-out hero).
+- **Simulation speed.** `main.simSpeed` scales the system's clock (the impacts run at 1.5, R5's prototype ran them at
+  1): every duration, delay and lifetime divides by it. `scripts.ParticlePlaybackSpeed` repeats the same value in
+  37.2.
+- **Variants.** `end.round.hero` runs one of several branches: one star per `Tier 01..07` (the FSM's events; which tag
+  it tests is code), friendly or opponent hero, capped damage bounce; `triple.merge` in hand. Each variant holds its
+  run's ops and every system's timing in it (`systems`, by index), with its own `length`, `span` and `tail`.
+- **Moving nodes.** `move` ops carry nodes over time: a collision plane (`collision.planes[].move`, and `dy`, `delay`,
+  `dt` as `ps.js` reads them: the death's plane drops to local (0, -1, 0) over 1.5 s after 1.5 s), the end-of-round
+  stars to `{var: "HeroPosition"}` (the game's code sets it; `value` is the FSM default). `anim` ops play clips by name
+  (`animations` of the effect, or `{var: "Actor"}`: the minion's own clip).
+- **Drawing.** A playing system is drawn when `render.visible`: a renderer, not mode 5, a material, and no `show`
+  false before it plays. `render.enabled` is the prefab's flag: the deathrattle smoke, the summon motes and the death
+  debris ship disabled and show in the video, so a played system's renderer is drawn regardless (R5; the code that
+  switches them on is not read). Colour = texture x `tint` x `mul` x vertex colour (when `vertexColor`), blended with
+  `src`/`dst` in gamma space (R5 matched the video that way). `colorProp` is the property the shader declares
+  (`_BaseColor` for URP particles, legacy `_TintColor`, else `_Color`: `Hero/Particle/Particle Additive` takes
+  `_Color`, the shield shards are yellow by it); `mul` (`mulFrom`) is the material's `_Intensity` where the shader has
+  one, x2 for a legacy `_TintColor` on a blended shader, else 1 (an opaque `Hero/Diffuse/Diffuse` rubble is x1; by
+  R5's match to the video; the shader programs were not read). Blend factors that the shader reads from material
+  properties (`Particles_Transparent` `_RgbSrcBlend`/`_RgbDstBlend`, `FX/CommonFX` and URP `_SrcBlend`/`_DstBlend`)
+  are resolved to the material's values, or to the property's default in the shader when the material lacks it
+  (`shaderDefaults` names those; none in 37.2). The main texture is `_MainTex`, URP `_BaseMap`; it is lossy WebP q90
+  (`quality` on the texture), ramps and second textures (`_LookupTex`, `_AddTex`) stay lossless.
+  Textures and meshes are pool entries of `scene.json` (`scene/tex`, `scene/mesh`): mesh particles (`render.mesh`,
+  death debris on the card shader `Custom/Card/SelfIlluminDiffuse`, lit in the game) and mesh emitters
+  (`shape.mesh`, `meshNode` for a renderer the shape follows).
+- **Trails.** `trails` is the TrailModule of a system (`render.trailMat`); `trailRenderers` are TrailRenderer
+  components (the end-of-round star meshes), with `width` keys x `widthMultiplier`, `color` gradient, `time`.
+- **Effects and spells.** A spell of `scene.json` whose prefab is also an effect lists its systems in `particles` as
+  `{path, effect, system}`.
+- **verify** (with the scene): the file and its sha256; every effect's nodes, clips and FSM keys exist; each system
+  that plays and is drawn, in the default run and in every variant, has a material with a texture and a known blend
+  state; particle and emitter meshes are in the pool; sub-emitters and collision planes resolve; a looping system that
+  plays in a run has a stop there, or its effect `finish`es or `hold`s; `length`, `runLength`, `span`, `tail` and
+  `end` of every run are finite. Summary: `effects`, `particleSystems`, `particleTextures`, `particleTextureBytes`,
+  `particleMeshes` (meshes of particles and emitters), `particlesBytes`.
+
+Not exported or not confirmed: Toreth's shield, finishers, the gods' and other cards' effects, the tavern upgrade (its
+prefab is not found); noise is the data of Unity's own noise, which is not reproduced exactly (R5); the URP lit
+`Particles/Simple Lit` rays of the impacts (`FX_wavedirectoinal1_new`, `_BaseMap` `GenFX_RaysDirectional_1`) are in
+the data, R5 did not draw them (it found no texture then) and the video shows no dark rays: check against the video
+before drawing them lit; `ExternalForces`, `Trigger`, `Lights`, `CustomData` modules (none on in 37.2) are listed in
+`ignored`.
+
 ### Not exported
 
-Particle systems (and Mecanim curves on them), Timeline, shaders (the player recreates them by name, R3D section 6),
-UberText meshes, projected shadows, sound. Particles are listed (`particles`, `particleCurves`) so the player can say
-what it does not draw.
+Timeline, shaders (the player recreates them by name, R3D section 6), UberText meshes, projected shadows, sound, and
+particle systems outside `[effects]` (Mecanim curves on particles are listed in `particleCurves`).
 
 ## Building and rebuilding after a patch
 

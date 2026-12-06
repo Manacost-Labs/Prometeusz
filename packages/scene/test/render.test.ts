@@ -9,7 +9,10 @@ import type { Kit, Part } from '../src/render/kit.ts';
 import type { MatDef } from '../src/render/materials.ts';
 import { drawPartners, drawStepMarks } from '../src/render/marks-draw.ts';
 import { Digits, type BmFont } from '../src/render/numbers.ts';
-import { freeRenderer } from '../src/render/view.ts';
+import { coinLevels, freeRenderer } from '../src/render/view.ts';
+import { templatesOf } from '../src/render/needs.ts';
+import { crossfadeAlpha } from '../src/choreo.ts';
+import { VIDEO } from '../src/timings.ts';
 import { partnerWord, StepScenes } from '../src/scene.ts';
 import { fixtureReplay } from './fixtures.ts';
 
@@ -43,6 +46,7 @@ function context(flag = false): ActorContext {
       hero: { parts: [], anchors: { HealthUberText: at(0.55, -0.6) } },
       ...(flag ? { tierShield: { parts: FLAG, anchors: { TierShield: at(0, 0.97) } } } : {}),
     },
+    ensure: () => Promise.resolve(),
   };
   const tex = new THREE.Texture();
   return {
@@ -191,13 +195,14 @@ describe('the tavern tier (gaps.md B3, S7)', () => {
     }
   });
 
-  it("Bob: the tier shield with the stars of the tier, its field dark as in the game", () => {
+  it("Bob: a pack without the tier badge shows the tier flag of Card_Play_Ally with the stars of the tier, purple as in the game", () => {
     const bob = createActor('bob', context(true));
     bob.apply({ ...(all('bob')[0] as Obj), tier: 2 }, 0);
     expect(flagParts(bob.root)).toEqual(['Bacon_TechLevel_Shield', 'Stars/Lv2/Bacon_TechLevel_Star (2)', 'Stars/Lv2/Bacon_TechLevel_Star (3)']);
     let field: THREE.Mesh | undefined;
     bob.root.traverse((ob) => { if (ob instanceof THREE.Mesh && ob.name.endsWith('/Bacon_TechLevel_Shield')) field = ob; });
-    expect((field?.material as THREE.ShaderMaterial).fragmentShader).toContain('smoothstep');
+    // The recording (0:21, 9:23): the field is the texture's own purple, not recoloured.
+    expect((field?.material as THREE.ShaderMaterial).fragmentShader).not.toContain('smoothstep');
     bob.apply({ ...(all('bob')[0] as Obj), tier: 1 }, 0);
     expect(flagParts(bob.root)).toEqual(['Bacon_TechLevel_Shield', 'Stars/Lv1/Bacon_TechLevel_Star (1)']);
   });
@@ -320,5 +325,144 @@ describe('step marks (review m10)', () => {
     expect(cy).toBeCloseTo((t + bottom) / 2, 5);
     expect(rx).toBeGreaterThan((r - l) / 2);
     expect(ry).toBeGreaterThan((bottom - t) / 2);
+  });
+});
+
+describe('the P2d actors: leaderboard tile, tavern spell token, tier badge, trinket', () => {
+  const def = (shader: string): MatDef => ({ ...BANNER, shader, name: shader });
+  const part = (name: string, mats: MatDef[], portrait: number | null = null): Part => ({
+    name, geometry: new THREE.BufferGeometry(), matrix: new THREE.Matrix4(), mats, portrait, order: 0,
+  });
+  const tile = 'PlayerLeaderboardTeamSolo/HistoryTile_Player/PlayerCard 1/RootObject';
+  function withTemplates(extra: Partial<Kit['templates']>): ActorContext {
+    const ctx = context(true);
+    return { ...ctx, kit: { ...ctx.kit, templates: { ...ctx.kit.templates, ...extra } } };
+  }
+  const leaderCtx = (): ActorContext => withTemplates({
+    leaderTile: {
+      parts: [
+        part(`${tile}/Mesh`, [def('Hero/Diffuse/DiffuseColor'), def('Hero/Unlit/Unlit_Texture')], 1),
+        part(`${tile}/XPBar`, [def('Custom/FX/FX_XPBar')]),
+        ...['Bacon_Rank1', 'Bacon_Rank2', 'Bacon_Rank3', 'Bacon_Rank4', 'Bacon_Skull', 'Bacon_Swords'].map((n) => part(`${tile}/${n}`, [BANNER])),
+      ],
+      anchors: { Rank2Text: new THREE.Matrix4(), Rank3Text: new THREE.Matrix4(), Rank4Text: new THREE.Matrix4() },
+    },
+  });
+  const drawn = (root: THREE.Object3D): string[] => {
+    const out: string[] = [];
+    root.traverse((ob) => { if (ob instanceof THREE.Mesh && ob.name.startsWith(tile) && shown(ob)) out.push(ob.name.slice(tile.length + 1)); });
+    return out.sort();
+  };
+  const leader = (all('leader')[0] as Obj);
+
+  it('a tile: our frame blue and the others red (PlayerLeaderboardSoloTeam), the bar at the health left, the place icon', () => {
+    const ours = createActor('leader', leaderCtx());
+    ours.apply({ ...leader, ours: true, rank: 1, health: 15, maxHealth: 30, used: false, fighting: false, opponent: false }, 0);
+    const mesh = (root: THREE.Object3D, name: string): THREE.Mesh => {
+      let found: THREE.Mesh | undefined;
+      root.traverse((ob) => { if (ob instanceof THREE.Mesh && ob.name === `${tile}/${name}`) found = ob; });
+      if (!found) throw new Error(name);
+      return found;
+    };
+    const tint = (root: THREE.Object3D): number[] => {
+      const m = mesh(root, 'Mesh').material as THREE.ShaderMaterial[];
+      return (m[0]?.uniforms.tint?.value as THREE.Vector4).toArray().slice(0, 3).map((v) => +v.toFixed(3));
+    };
+    expect(tint(ours.root)).toEqual([0, 0.596, 1]);
+    expect(((mesh(ours.root, 'XPBar').material as THREE.ShaderMaterial).uniforms.pct?.value as number)).toBe(0.5);
+    expect(drawn(ours.root)).toEqual(['Bacon_Rank1', 'Mesh', 'XPBar']);
+    const theirs = createActor('leader', leaderCtx());
+    theirs.apply({ ...leader, ours: false, rank: 3, health: 30, maxHealth: 30, fighting: true, opponent: true, used: false }, 0);
+    expect(tint(theirs.root)).toEqual([0.8, 0.255, 0.255]);
+    expect(drawn(theirs.root)).toEqual(['Bacon_Rank3', 'Bacon_Swords', 'Mesh', 'XPBar']);
+  });
+
+  it('a dead hero: the skull and no health bar; no icon past the fourth place', () => {
+    const dead = createActor('leader', leaderCtx());
+    dead.apply({ ...leader, used: true, rank: 0, fighting: false, opponent: false }, 0);
+    expect(drawn(dead.root)).toEqual(['Bacon_Skull', 'Mesh']);
+  });
+
+  it('without the tile in the pack: the flat portrait', () => {
+    const flat = createActor('leader', context(true));
+    flat.apply(leader, 0);
+    let named = 0;
+    flat.root.traverse((ob) => { if (ob.name.startsWith(tile)) named++; });
+    expect(named).toBe(0);
+  });
+
+  const token = 'Card_Play_Bacon_Spell/RootObject';
+  const spellCtx = (): ActorContext => withTemplates({
+    bobSpell: { parts: [part(`${token}/Card_InPlay_Ability/Mesh`, [BANNER, BANNER], 0)], anchors: {} },
+    bobSpellTier: { parts: FLAG.map((p) => ({ ...p, name: p.name.replace('Card_Play_Ally/', `${token}/`) })), anchors: {} },
+    spellFrozen: { parts: [part('Card_Play_Bacon_Ability_Frozen/GameObjectContainer/Frozen_mesh', [BANNER])], anchors: {} },
+  });
+
+  it("Bob's tavern spell is the client's token with the flag of its tier, iced while the tavern is frozen", () => {
+    const spell = all('minion')[0] as Obj;
+    const a = createActor('spell', spellCtx());
+    a.apply({ ...spell, kind: 'spell', side: 'B', tier: 2, frozen: false }, 0);
+    expect(flagParts(a.root)).toEqual(['Bacon_TechLevel_Shield', 'Stars/Lv2/Bacon_TechLevel_Star (2)', 'Stars/Lv2/Bacon_TechLevel_Star (3)']);
+    const ice = (): boolean => {
+      let on = false;
+      a.root.traverse((ob) => { if (ob.name.endsWith('/Frozen_mesh') && shown(ob)) on = true; });
+      return on;
+    };
+    expect(ice()).toBe(false);
+    a.apply({ ...spell, kind: 'spell', side: 'B', tier: 2, frozen: true }, 0);
+    expect(ice()).toBe(true);
+  });
+
+  it("Bob's tier: BaconTechLevelRibbon with the stars of the tier when the pack has it", () => {
+    const badge = FLAG.map((p) => ({ ...p, name: p.name.replace('Card_Play_Ally/TierShield/Root/', 'BaconTechLevelRibbon/Root/Shield/root/') }));
+    const bob = createActor('bob', withTemplates({ tierBadge: { parts: badge, anchors: {} } }));
+    bob.apply({ ...(all('bob')[0] as Obj), tier: 1 }, 0);
+    const names: string[] = [];
+    bob.root.traverse((ob) => { if (ob instanceof THREE.Mesh && ob.name.startsWith('BaconTechLevelRibbon/') && shown(ob)) names.push(ob.name); });
+    expect(names.map((n) => n.slice(n.indexOf('root/') + 5)).sort()).toEqual(['Bacon_TechLevel_Shield', 'Stars/Lv1/Bacon_TechLevel_Star (1)']);
+    // The flag of Card_Play_Ally stands in only without the ribbon.
+    expect(flagParts(bob.root)).toEqual([]);
+  });
+
+  it('a trinket: the medallion with the card portrait in its portrait slot', () => {
+    const tex = new THREE.Texture();
+    const ctx = { ...withTemplates({ trinket: { parts: [part('Trinket_Medallion_Mesh', [BANNER, def('Custom/Card/Unlit_Portrait')], 1)], anchors: {} } }), art: () => tex };
+    const a = createActor('trinket', ctx);
+    a.apply({ ...(all('minion')[0] as Obj), kind: 'trinket' }, 0);
+    let mats: THREE.ShaderMaterial[] = [];
+    a.root.traverse((ob) => { if (ob instanceof THREE.Mesh && ob.name === 'Trinket_Medallion_Mesh') mats = ob.material as THREE.ShaderMaterial[]; });
+    expect(mats[1]?.uniforms.map?.value).toBe(tex);
+  });
+});
+
+describe('P4d: coins, the cross-fade, one table of templates', () => {
+  it('coins: one per gold of the turn, ten at most, the spent ones 0.44 of a bright one', () => {
+    expect(coinLevels(16, 19)).toEqual(Array(10).fill(1));
+    expect(coinLevels(0, 6)).toEqual(Array(6).fill(0.44));
+    expect(coinLevels(3, 5)).toEqual([1, 1, 1, 0.44, 0.44]);
+    expect(coinLevels(0, 0)).toEqual([]);
+  });
+
+  it('the cross-fade by the step\'s time: whole at the turn, gone after 83 ms at x1 (a quarter of it at x4 on screen)', () => {
+    expect(crossfadeAlpha(-1)).toBe(0);
+    expect(crossfadeAlpha(0)).toBe(1);
+    expect(crossfadeAlpha(VIDEO.boardFade / 2)).toBeCloseTo(0.5, 6);
+    expect(crossfadeAlpha(VIDEO.boardFade)).toBe(0);
+    expect(VIDEO.boardFade).toBe(83);
+  });
+
+  it('every actor asks only for the templates templatesOf names (the set the scene downloads)', () => {
+    const asked = new Set<string>();
+    const base = context(true);
+    const templates = new Proxy({}, { get: (_, name: string) => { asked.add(name); return { parts: [], anchors: {} }; } });
+    const ctx: ActorContext = { ...base, kit: { ...base.kit, templates } };
+    const objects = Array.from({ length: steps.count }, (_, i) => Object.values(steps.snapshot(i).objects)).flat();
+    const looks = objects.flatMap((o) => [o, { ...o, splat: 1, summon: 1, frozen: true, side: 'B' as const, tier: 2, golden: !o.golden }]);
+    for (const o of looks) {
+      asked.clear();
+      createActor(o.kind, ctx).apply(o, 0);
+      const allowed = new Set<string>(templatesOf(o));
+      for (const name of asked) expect(allowed.has(name), `${o.kind} ${o.key} asked ${name}`).toBe(true);
+    }
   });
 });

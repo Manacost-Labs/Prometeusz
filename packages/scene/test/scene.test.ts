@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { sceneAt } from '../src/choreo.ts';
-import { FRIENDLY_PLAY, LEADERBOARD, OPPOSING_PLAY, project, slotPosition, SLOT_W } from '../src/layout.ts';
+import { FRIENDLY_PLAY, HAND, handPlace, LEADERBOARD, OPPOSING_PLAY, project, QUEST_REWARD, slotPosition, SLOT_W, TRINKET_ZONES } from '../src/layout.ts';
+import { templatesOf } from '../src/render/needs.ts';
 import type { Obj } from '../src/model.ts';
 import { fit } from '../src/render/view.ts';
-import { StepScenes } from '../src/scene.ts';
+import { StepScenes, neededTemplates } from '../src/scene.ts';
 import { snapshot, type CardBook } from '../src/snapshot.ts';
 import { fixtureReplay, games, synthetic } from './fixtures.ts';
 
@@ -19,6 +20,8 @@ describe('what stands on the table (AC15)', () => {
           .filter((c) => !c.dying)
           .filter((c) => c.side !== 'B' || frame.phase === 'Shop')
           .filter((c) => c.side !== 'O' || frame.phase === 'Combat')
+          // The hero choice shows neither our hero and its power nor the leaderboard (recording 0:02).
+          .filter((c) => !(frame.choice?.kind === 'HERO' && c.side === 'L' && c.zone === 'PLAY'))
           .map((c) => `c${c.id}`)
           .sort();
         expect(cards.map((o) => o.key).sort(), `${name} step ${i}`).toEqual(expected);
@@ -37,6 +40,7 @@ describe('what stands on the table (AC15)', () => {
           expect(cards.some((o) => o.side === 'O'), `${name} step ${i}`).toBe(false);
         }
         expect(s.objects.bob !== undefined).toBe(frame.phase === 'Shop');
+        if (frame.choice?.kind === 'HERO') expect(Object.values(s.objects).some((o) => o.kind === 'leader')).toBe(false);
       });
     });
   }
@@ -165,5 +169,96 @@ describe('stat colours from the card data (design.md §Р1)', () => {
     expect([s.objects.c3?.attackTone, s.objects.c3?.healthTone]).toEqual(['plain', 'damaged']);
     expect([s.objects.c4?.attackTone, s.objects.c4?.healthTone]).toEqual(['plain', 'plain']);
     expect(s.objects.c2?.deathrattle).toBe(true);
+  });
+});
+
+describe('the actors a replay needs (review P2d m6)', () => {
+  it('the table set of the frames, the golden frame and keyword spells only when a frame has them; Bob\'s spell token with a spell in his row', () => {
+    const steps = fixtureReplay('battlegrounds-steps');
+    const want = neededTemplates(steps);
+    for (const n of ['minion', 'hero', 'heroPower', 'bob', 'button:refresh', 'tierBadge', 'leaderTile', 'coin', 'splat'] as const) expect(want.has(n)).toBe(true);
+    const cards = steps.steps.flatMap((s) => s.frame.cards);
+    expect(want.has('minionGolden')).toBe(cards.some((c) => c.zone === 'PLAY' && c.type === 'MINION' && c.golden));
+    expect(want.has('shield')).toBe(cards.some((c) => c.zone === 'PLAY' && c.divineShield));
+    expect(want.has('bobSpell')).toBe(cards.some((c) => c.side === 'B' && c.zone === 'PLAY' && c.type !== 'MINION' && c.type !== 'HERO' && c.type !== 'HERO_POWER'));
+    const tavernOnly = synthetic(['E 1 L PLAY 0 TB_BaconShop_HERO_01 HERO HEALTH=30', 'T 1 10', 'E 3 B PLAY 1 BG28_503 BATTLEGROUND_SPELL TECH_LEVEL=1 FROZEN=1']);
+    const t = neededTemplates(tavernOnly);
+    expect([...t].filter((n) => ['bobSpell', 'bobSpellTier', 'spellFrozen'].includes(n)).sort()).toEqual(['bobSpell', 'bobSpellTier', 'spellFrozen']);
+    expect(t.has('minionGolden')).toBe(false);
+    expect(t.has('summonGlow')).toBe(false);
+  });
+});
+
+describe('P4d: what the snapshot says and where it puts things', () => {
+  it('neededTemplates holds every template an object asks for at any moment of any step (sampled every 16 ms)', () => {
+    for (const name of games) {
+      const replay = fixtureReplay(name);
+      const want = neededTemplates(replay);
+      const steps = new StepScenes(replay);
+      for (let i = 0; i < steps.count; i++) {
+        const tl = steps.chained(i);
+        for (let t = 0; t <= tl.duration; t += 16) {
+          for (const o of Object.values(sceneAt(tl, t).objects)) {
+            for (const n of templatesOf(o)) expect(want.has(n), `${name} step ${i} t ${t} ${o.key} ${n}`).toBe(true);
+          }
+        }
+      }
+    }
+  });
+
+  it('a replay without a combat still gets the glow of a summon (a token played in the tavern)', () => {
+    const tavern = synthetic(['E 1 L PLAY 0 TB_BaconShop_HERO_01 HERO HEALTH=30', 'T 1 10', 'E 3 L PLAY 1 BG28_300 MINION ATK=1 HEALTH=1 TECH_LEVEL=1']);
+    expect(neededTemplates(tavern).has('summonGlow')).toBe(true);
+  });
+
+  it('leaderboard tiles: the place icon of the first four, our tile, the swords of both heroes of a combat, the full health', () => {
+    const replay = fixtureReplay('battlegrounds-steps');
+    const steps = new StepScenes(replay);
+    let combats = 0;
+    replay.steps.forEach(({ frame }, i) => {
+      for (const o of Object.values(steps.snapshot(i).objects).filter((x) => x.kind === 'leader')) {
+        const l = frame.leaderboard.find((x) => `lead:${String(x.slot)}` === o.key);
+        expect(o.rank).toBe(l && l.place <= 4 ? l.place : 0);
+        expect(o.ours).toBe(l?.local ?? false);
+        expect(o.maxHealth).toBeGreaterThanOrEqual(o.health);
+        expect(o.fighting).toBe(frame.phase === 'Combat' && (o.ours || o.opponent));
+        if (o.fighting && !o.ours) combats++;
+      }
+    });
+    expect(combats).toBeGreaterThan(0);
+  });
+
+  it('trinkets stand in the client\'s zones: the first two trinkets in theirs, a quest reward in its own', () => {
+    const replay = synthetic([
+      'E 1 L PLAY 0 TB_BaconShop_HERO_01 HERO HEALTH=30', 'T 1 10',
+      'E 60 L PLAY 0 BG36_MagicItem_400 BATTLEGROUND_TRINKET', 'E 61 L PLAY 0 BG36_MagicItem_418 BATTLEGROUND_TRINKET',
+      'E 62 L PLAY 0 BG24_Reward_313 BATTLEGROUND_QUEST_REWARD',
+    ]);
+    const s = new StepScenes(replay).snapshot(replay.steps.length - 1).objects;
+    const at = (key: string): number[] => [s[key]?.x, s[key]?.z, s[key]?.scale].map((v) => +(v ?? NaN).toFixed(3));
+    const zone = (z: { center: readonly number[]; scale: number }): number[] => [z.center[0], z.center[2], z.scale].map((v) => +(v ?? NaN).toFixed(3));
+    expect(at('c60')).toEqual(zone(TRINKET_ZONES[0] as never));
+    expect(at('c61')).toEqual(zone(TRINKET_ZONES[1] as never));
+    expect(at('c62')).toEqual(zone(QUEST_REWARD));
+  });
+
+  it('the hand fan of 1 to 10 cards stays in the frame, under our hero and clear of the gold plaque (from x 1205 px)', () => {
+    // A card render\'s card: 86 % of its 2.0 x 3.03 quad at the hand\'s scale.
+    const w = 2.0 * 0.86 * HAND.cardScale;
+    const h = 3.03 * 0.8 * HAND.cardScale;
+    for (let n = 1; n <= 10; n++) {
+      for (let i = 0; i < n; i++) {
+        const { pos, rot } = handPlace(i, n);
+        const a = (rot * Math.PI) / 180;
+        const corners = [[-w / 2, h / 2], [w / 2, h / 2], [w / 2, -h / 2], [-w / 2, -h / 2]].map(([x, z]) => project(
+          [pos[0] + (x as number) * Math.cos(a) + (z as number) * Math.sin(a), pos[1], pos[2] - (x as number) * Math.sin(a) + (z as number) * Math.cos(a)], 1920, 1080));
+        const xs = corners.map((c) => c[0]);
+        const top = Math.min(...corners.map((c) => c[1]));
+        expect(Math.max(...xs), `${n} cards, card ${i}`).toBeLessThan(1205);
+        expect(Math.min(...xs), `${n} cards, card ${i}`).toBeGreaterThan(560);
+        expect(top, `${n} cards, card ${i}`).toBeGreaterThan(905);
+      }
+      if (n >= 4) expect(Math.abs(handPlace(0, n).rot)).toBeCloseTo(HAND.tilt, 6);
+    }
   });
 });

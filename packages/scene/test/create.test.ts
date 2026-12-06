@@ -3,9 +3,12 @@
 // after it (m15, QA Q9), a pack-error before anyone listened (m14).
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ReplayScene, SceneOptions } from '../src/index.ts';
-import { PackError } from '../src/pack.ts';
+import type { SceneState } from '../src/model.ts';
+import { CARD_IMAGE_BASE, PackError } from '../src/pack.ts';
 import type { ActorContext } from '../src/render/actors.ts';
-import { createSceneWith, type SceneDeps, type SceneViewPart } from '../src/scene.ts';
+import { boardTurnAt, crossfadeAlpha } from '../src/choreo.ts';
+import { createSceneWith, neededTemplates, StepScenes, type SceneDeps, type SceneViewPart } from '../src/scene.ts';
+import { VIDEO } from '../src/timings.ts';
 import { fixtureReplay } from './fixtures.ts';
 
 const BASE = 'http://localhost/replay-assets/b/';
@@ -14,25 +17,29 @@ const LATER = `${BASE}scene/tex/later.webp`;
 
 /** Stand-in <img> elements by URL; the test fires their load or error. */
 class Images {
-  readonly byUrl = new Map<string, { fire(kind: 'load' | 'error'): void }>();
+  readonly byUrl = new Map<string, { fire(kind: 'load' | 'error', size?: { width: number; height: number }): void }>();
 
   element(): unknown {
     const byUrl = this.byUrl;
     const listeners = new Map<string, (this: unknown, e: unknown) => void>();
     const img = {
+      width: 1, height: 1,
       addEventListener: (kind: string, fn: (this: unknown, e: unknown) => void) => { listeners.set(kind, fn); },
       removeEventListener: (kind: string) => { listeners.delete(kind); },
       set src(url: string) {
-        byUrl.set(url, { fire: (kind) => { listeners.get(kind)?.call(img, { type: kind }); } });
+        byUrl.set(url, { fire: (kind, size) => {
+          if (size) Object.assign(img, size);
+          listeners.get(kind)?.call(img, { type: kind });
+        } });
       },
     };
     return img;
   }
 
-  fire(url: string, kind: 'load' | 'error'): void {
+  fire(url: string, kind: 'load' | 'error', size?: { width: number; height: number }): void {
     const img = this.byUrl.get(url);
     if (!img) throw new Error(`no image asked for ${url}`);
-    img.fire(kind);
+    img.fire(kind, size);
   }
 }
 
@@ -52,7 +59,7 @@ function fakeView(log: { disposed: boolean[]; uploads: number }, extra: string[]
   };
 }
 
-const kit: SceneDeps['kit'] = () => Promise.resolve({ boards: { tavern: [], combat: [] }, templates: {} });
+const kit: SceneDeps['kit'] = () => Promise.resolve({ boards: { tavern: [], combat: [] }, templates: {}, ensure: () => Promise.resolve() });
 const canvas = { addEventListener: () => undefined, removeEventListener: () => undefined } as unknown as HTMLCanvasElement;
 const options = (): SceneOptions => ({
   pack: { baseUrl: BASE, manifest: {} }, replay: fixtureReplay('battlegrounds-steps'), lang: 'ru',
@@ -135,6 +142,113 @@ describe('a required texture that fails before anyone listens (review m14)', () 
     expect(first).toHaveBeenCalledTimes(1);
     expect(first).toHaveBeenCalledWith(LATER);
     expect(second).not.toHaveBeenCalled();
+    scene.dispose();
+  });
+});
+
+describe('the frame loop of createScene (QA P4c risk 2: the held frame is wired)', () => {
+  it('the frame a step ends on draws nothing; the next draws the snapshot, and a step after a pause starts from it', async () => {
+    const frames: ((now: number) => void)[] = [];
+    vi.stubGlobal('requestAnimationFrame', (cb: (now: number) => void) => { frames.push(cb); return frames.length; });
+    let now = 0;
+    vi.spyOn(performance, 'now').mockImplementation(() => now);
+    const log = { disposed: [] as boolean[], uploads: 0 };
+    const drawn: SceneState[] = [];
+    const make = fakeView(log);
+    const view: SceneDeps['view'] = (c, ctx) => ({ ...make(c, ctx), draw: (s: SceneState) => { drawn.push(s); } });
+    const o = { ...options(), reducedMotion: false };
+    const created = createSceneWith(canvas, o, { kit, view });
+    await vi.advanceTimersByTimeAsync(0);
+    images.fire(BOARD, 'load');
+    await vi.advanceTimersByTimeAsync(2500);
+    const scene = await created;
+    const debug = (scene as unknown as { debug: { state(): SceneState } }).debug;
+    const steps = new StepScenes(o.replay);
+    // A step of a combat whose step before breaks a shield or hits: what a carry would change.
+    const i = o.replay.steps.findIndex((s, k) => k > 0 && s.frame.kind === 'Attack' && o.replay.steps[k - 1]?.frame.kind === 'Attack');
+    expect(i).toBeGreaterThan(0);
+    const tick = (at: number): void => { now = at; frames.at(-1)?.(at); };
+    void scene.show(i - 1, { animate: true, speed: 1 });
+    tick(1);
+    const before = drawn.length;
+    tick(steps.duration(i - 1) + 2);
+    // The step just ended: its snapshot waits a frame (playback.holdFrame), nothing is drawn.
+    expect(drawn.length).toBe(before);
+    tick(steps.duration(i - 1) + 20);
+    expect(drawn.length).toBe(before + 1);
+    const still = (s: SceneState): unknown => Object.values(s.objects).map((ob) => [ob.key, ob.splat, ob.shield]);
+    expect(still(debug.state())).toEqual(still(steps.snapshot(i - 1)));
+    // After that frame the next step starts from the table on screen, without the carry.
+    void scene.show(i, { animate: true, speed: 1 });
+    tick(steps.duration(i - 1) + 21);
+    expect(still(debug.state())).toEqual(still(steps.snapshot(i - 1)));
+    scene.dispose();
+  });
+});
+
+describe('a square picture from the CDN is bare art, not a card (QA P2c R2)', () => {
+  it('through createSceneWith: missing-art for that card, the picture never goes to the GPU', async () => {
+    const log = { disposed: [] as boolean[], uploads: 0 };
+    let ctx: ActorContext | null = null;
+    const make = fakeView(log);
+    const scene = await start({ kit, view: (c, x) => { ctx = x; return make(c, x); } }, 'load');
+    const missing: string[] = [];
+    scene.on('missing-art', (id) => { missing.push(id); });
+    const cdn = [...images.byUrl.keys()].filter((u) => u.startsWith(CARD_IMAGE_BASE));
+    expect(cdn.length).toBeGreaterThan(0);
+    const url = cdn[0] as string;
+    const before = log.uploads;
+    images.fire(url, 'load', { width: 360, height: 360 });
+    await vi.advanceTimersByTimeAsync(0);
+    // The actor asks for the card render: the stand-in, and the event once.
+    const id = url.slice(CARD_IMAGE_BASE.length).split('/')[0] as string;
+    (ctx as ActorContext | null)?.render(id);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(missing).toEqual([id]);
+    expect(log.uploads).toBe(before);
+    // A card picture (taller than wide) from the same CDN does go to the GPU.
+    const other = cdn[1];
+    if (other) {
+      images.fire(other, 'load', { width: 404, height: 558 });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(log.uploads).toBe(before + 1);
+    }
+    scene.dispose();
+  });
+});
+
+describe('the board turn cross-fades only while a step plays (review P4d m1, m3)', () => {
+  it('a playing turn gives the view the old table\'s opacity by the step\'s time; a jump and reduced motion give 0; the kit gets neededTemplates', async () => {
+    const frames: ((now: number) => void)[] = [];
+    vi.stubGlobal('requestAnimationFrame', (cb: (now: number) => void) => { frames.push(cb); return frames.length; });
+    let now = 0;
+    vi.spyOn(performance, 'now').mockImplementation(() => now);
+    const fades: number[] = [];
+    const make = fakeView({ disposed: [], uploads: 0 });
+    const view: SceneDeps['view'] = (c, ctx) => ({ ...make(c, ctx), draw: (...a: unknown[]) => { fades.push(a[4] as number); } });
+    let wanted: unknown = null;
+    const spyKit: SceneDeps['kit'] = (...a) => { wanted = a[3]; return kit(...a); };
+    const o = { ...options(), reducedMotion: false };
+    const created = createSceneWith(canvas, o, { kit: spyKit, view });
+    await vi.advanceTimersByTimeAsync(0);
+    images.fire(BOARD, 'load');
+    await vi.advanceTimersByTimeAsync(2500);
+    const scene = await created;
+    expect([...(wanted as Set<string>)].sort()).toEqual([...neededTemplates(o.replay)].sort());
+    const steps = new StepScenes(o.replay);
+    const i = o.replay.steps.findIndex((s) => s.frame.kind === 'CombatStart');
+    const turn = boardTurnAt(steps.timeline(i)) as number;
+    const tick = (at: number): number => { now = at; frames.at(-1)?.(at); return fades.at(-1) ?? NaN; };
+    void scene.show(i, { animate: true, speed: 1 });
+    tick(1);
+    expect(tick(turn + 1 + 20)).toBeCloseTo(crossfadeAlpha(20), 1);
+    expect(tick(turn + 1 + VIDEO.boardFade + 5)).toBe(0);
+    void scene.show(i, { animate: false, speed: 1 });
+    expect(tick(5000)).toBe(0);
+    scene.setReducedMotion(true);
+    void scene.show(i, { animate: true, speed: 1 });
+    tick(5001);
+    expect(tick(5001 + turn + 20)).toBe(0);
     scene.dispose();
   });
 });

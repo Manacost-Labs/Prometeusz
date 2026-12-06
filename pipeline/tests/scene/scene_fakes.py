@@ -207,7 +207,8 @@ def scene_pack(root, behaviours: dict | None = None):
     fsm = {"fsms": {"spell:taunt|Card_Play_Ally": {"states": []}}}
     section = document(root, "scene", scene)
     section.update(layout=document(root, "layout", LAYOUT), clips=document(root, "clips", clips),
-                   fsm=document(root, "fsm", fsm), clipFiles=clip_files(root, scene, clips["clips"], fsm["fsms"]))
+                   fsm=document(root, "fsm", fsm), particles=document(root, "particles", {"version": 1, "effects": {}}),
+                   clipFiles=clip_files(root, scene, clips["clips"], fsm["fsms"]))
     return section, scene
 
 
