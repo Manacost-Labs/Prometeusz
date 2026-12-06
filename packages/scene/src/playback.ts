@@ -89,10 +89,19 @@ export class Playback {
     this.dirty = true;
   }
 
+  /** Time into the animating step at the last tick (ms at x1). */
+  private at = 0;
+
+  /** The timeline that animates and the time into it at the last tick (ms at x1); null when no step animates. */
+  get playing(): { tl: Timeline; t: number } | null {
+    return this.anim ? { tl: this.anim.tl, t: this.at } : null;
+  }
+
   /** Advances the animation to `now`; true when the scene changed. */
   tick(now: number): boolean {
     if (this.anim) {
       const t = (now - this.anim.start) * this.anim.speed;
+      this.at = t;
       if (t >= this.anim.tl.duration) {
         const { step, tl } = this.anim;
         this.finish();

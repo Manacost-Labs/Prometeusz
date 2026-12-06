@@ -8,7 +8,7 @@ import type { Kit, Part, Template, TemplateName } from './kit.ts';
 import { inPack } from '../pack.ts';
 import { meshGeometry } from './buffers.ts';
 import type { MatDef, TexRef } from './materials.ts';
-import { screenKit } from '../screens/kit.ts';
+import { cornerPaths, screenKit, type ScreenKit } from '../screens/kit.ts';
 
 interface SecTransform { path: string; parent: number; p: number[]; r: number[]; s: number[] }
 interface SecNode {
@@ -102,14 +102,21 @@ function name(path: string): string {
 }
 
 /**
- * The combat table's pose: where its corners' Animators (`*_Corner`) end their `*_FlipToCombat` state (P2d, K1).
- * A pack without them: each corner turned 180° about X, the rest as the prefab has it (docs/scene.md).
+ * The still combat table's pose: where its corners' Animators (`*_Corner`) end their `*_FlipToCombat` state (P2d, K1):
+ * position, rotation and the active flags; each node keeps its own scale (docs/assets.md "Animators"). A pack without
+ * them: each corner turned 180° about X. Once the corner rig of the screens (P4e) draws the corners by their clips,
+ * the still table leaves them out and this pose stays the fallback of a pack without that rig.
  */
 export function combatPose(board: SecInstance): Record<string, Pose> {
   const poses: Record<string, Pose> = {};
   for (const a of board.animators ?? []) {
     for (const layer of a.layers ?? []) {
-      for (const state of layer.states ?? []) if (/FlipToCombat$/.test(state.name) && state.pose) Object.assign(poses, state.pose);
+      for (const state of layer.states ?? []) {
+        if (!/FlipToCombat$/.test(state.name) || !state.pose) continue;
+        for (const [path, { p, r, active }] of Object.entries(state.pose)) {
+          poses[path] = { ...(p ? { p } : {}), ...(r ? { r } : {}), ...(active !== undefined ? { active } : {}) };
+        }
+      }
     }
   }
   if (Object.keys(poses).length > 0) return poses;
@@ -140,24 +147,28 @@ interface PlaceOptions {
   poses?: Readonly<Record<string, Pose>>;
   /** Only nodes under this path, hidden ones too (a part of the prefab the code shows). */
   under?: string;
+  /** Hidden nodes too: the actor switches them itself (the leaderboard tile's icons, the badge's stars). */
+  all?: boolean;
   show?: ReadonlySet<string>;
   skip?: readonly string[];
   only?: readonly string[];
   golden?: boolean;
   /** Placed under this matrix (a frame under its actor's node). */
   base?: THREE.Matrix4;
+  /** The portrait slot when no `Actor` names it (the leaderboard tile: `PlayerLeaderboardCard.m_portraitMesh`). */
+  portrait?: { node: string; index: number };
 }
 
 function parts(inst: SecInstance, loaded: Loaded, o: PlaceOptions = {}): Part[] {
   const mats = hierarchy(inst, o.keepRoot ?? false, o.poses);
-  const portrait = portraitOf(inst);
+  const portrait = o.portrait ?? portraitOf(inst);
   const off = Object.entries(o.poses ?? {}).filter(([, pose]) => pose.active === false).map(([path]) => path);
   const out: Part[] = [];
   inst.nodes.forEach((n, i) => {
     const short = name(n.path);
-    if (off.some((path) => n.path === path || n.path.startsWith(`${path}/`))) return;
+    if (o.all !== true && off.some((p) => n.path === p || n.path.startsWith(`${p}/`))) return;
     if (o.under !== undefined && !n.path.includes(o.under)) return;
-    if (!(n.visible || o.show?.has(short) || o.under !== undefined)) return;
+    if (!(n.visible || o.show?.has(short) || o.under !== undefined || o.all === true)) return;
     if (o.skip?.some((s) => n.path.includes(s))) return;
     if (o.only && !o.only.includes(short)) return;
     const geometry = loaded.geometry(n.mesh);
@@ -175,16 +186,20 @@ function parts(inst: SecInstance, loaded: Loaded, o: PlaceOptions = {}): Part[] 
   return out;
 }
 
-function anchors(inst: SecInstance): Record<string, THREE.Matrix4> {
+
+/** Matrices of transforms by the name their path ends with, relative to the instance root, under `names` keys. */
+function anchors(inst: SecInstance, names: Readonly<Record<string, string>> = STAT_TEXTS): Record<string, THREE.Matrix4> {
   const mats = hierarchy(inst, false);
   const out: Record<string, THREE.Matrix4> = {};
   inst.transforms.forEach((t, i) => {
-    const n = name(t.path);
     const m = mats[i];
-    if (m && (n === 'AttackUberText' || n === 'HealthUberText' || n === 'CostUberText')) out[n] = m;
+    if (!m) return;
+    for (const [key, suffix] of Object.entries(names)) if (t.path.endsWith(suffix)) out[key] = m;
   });
   return out;
 }
+
+const STAT_TEXTS = { AttackUberText: '/AttackUberText', HealthUberText: '/HealthUberText', CostUberText: '/CostUberText' };
 
 /** An actor with its frame attached (hero, Bob): the frame under the actor's matching node, with the offset. */
 function framed(actor: SecInstance, frame: SecInstance | undefined, loaded: Loaded, skip: readonly string[]): Template {
@@ -216,12 +231,130 @@ const SPELLS: { name: TemplateName; key: string; skip?: string[]; only?: string[
   { name: 'frozen', key: 'frozen' },
   { name: 'deathrattle', key: 'deathrattle' },
   { name: 'splat', key: 'damage', only: ['BloodSplat_mesh'] },
+  // The ice of a frozen tavern spell (`Card_Play_Bacon_Ability_Frozen`: its FSM shows the three renderers).
+  { name: 'spellFrozen', key: 'bob.spell.frozen' },
+  // The glow quad a summoned minion shows (its FSM fades it in and out: the actor drives it).
+  { name: 'summonGlow', key: 'spawn', only: ['SummonMinion_quad'] },
 ];
 
-/** Builds the boards and templates from the section's documents; mesh bytes come through `bin`. */
+function spellTemplate(spec: (typeof SPELLS)[number], spell: SecInstance, fsm: FsmDoc | null, loaded: Loaded): Template {
+  const pose = spellPose(spell, fsm);
+  const opts: PlaceOptions = { keepRoot: true, poses: pose.poses, show: pose.show };
+  if (spec.skip) opts.skip = spec.skip;
+  if (spec.only) {
+    opts.only = spec.only;
+    opts.show = new Set([...pose.show, ...spec.only]);
+  }
+  let list = parts(spell, loaded, opts);
+  // Spells whose FSM shows their model without a birth tween (poison, venom, windfury, frozen, deathrattle):
+  // every renderer of the spell is its idle look.
+  if (list.length === 0) list = parts(spell, loaded, { ...opts, show: new Set(spell.nodes.map((n) => name(n.path))) });
+  return { parts: list, anchors: {} };
+}
+
+/** Parts moved so that the center of the part named `center` is their origin; `at` is where that center was. */
+function centered(list: Part[], center: string): Template | null {
+  const c = list.find((p) => p.name.endsWith(center));
+  if (!c) return null;
+  const at = new THREE.Vector3().setFromMatrixPosition(c.matrix);
+  const back = new THREE.Matrix4().makeTranslation(-at.x, -at.y, -at.z);
+  return {
+    parts: list.map((p) => ({ ...p, matrix: back.clone().multiply(p.matrix) })),
+    anchors: { center: new THREE.Matrix4().makeTranslation(at.x, at.y, at.z) },
+  };
+}
+
+/** The in-play trinket: the medallion of `Mulligan_Banner_Choose` (frame `Battlegrounds_InPlay_Trinket`, portrait). */
+const MEDALLION = 'BaconTrinketMedalion/RootObject/Trinket_UI_Models/Trinket_Medallion';
+
+/** How each template is made from the section; `null` when the section lacks what it needs. */
+const RECIPES: Record<Exclude<TemplateName, 'screens'>, (s: SecScene, loaded: Loaded, fsm: FsmDoc | null) => Template | null> = {
+  ...Object.fromEntries(SPELLS.map((spec) => [spec.name, (s: SecScene, l: Loaded, fsm: FsmDoc | null): Template | null => {
+    const spell = s.spells[spec.key];
+    return spell ? spellTemplate(spec, spell, fsm, l) : null;
+  }])) as Record<(typeof SPELLS)[number]['name'], (s: SecScene, l: Loaded, fsm: FsmDoc | null) => Template | null>,
+  minion: (s, l) => (s.actors.minion ? { parts: parts(s.actors.minion, l), anchors: anchors(s.actors.minion) } : null),
+  minionGolden: (s, l) => {
+    const premium = s.actors['minion.premium'];
+    return premium ? { parts: parts(premium, l, { golden: true }), anchors: anchors(premium) } : null;
+  },
+  // The hero's attack gem shows only while the hero has attack (code); our scene draws no hero attack.
+  hero: (s, l) => (s.actors.hero ? framed(s.actors.hero, s.actors['hero.frame'], l, ['AttackObject']) : null),
+  bob: (s, l) => (s.actors.bob ? framed(s.actors.bob, s.actors['bob.frame'], l, ['AttackObject', 'HealthObject']) : null),
+  // No prices in the file (AC15): the cost gems are not drawn.
+  heroPower: (s, l) => (s.actors['hero.power'] ? { parts: parts(s.actors['hero.power'], l, { skip: ['Gem_Mana'] }), anchors: {} } : null),
+  'button:upgrade': (s, l) => button(s, l),
+  'button:refresh': (s, l) => button(s, l),
+  'button:freeze': (s, l) => button(s, l),
+  tierShield: (s, l) => (s.actors.minion ? tierShield(parts(s.actors.minion, l, { under: '/TierShield/' })) : null),
+  // Bob's tavern spell (`Card_Play_Bacon_Spell`): the token without its price (not in the file, AC15) and its tier
+  // flag; the flag's stars are the template `bobSpellTier`, switched by the spell's tier.
+  bobSpell: (s, l) => {
+    const a = s.actors['bob.spell'];
+    return a ? { parts: parts(a, l, { skip: ['CostObject', '/TierShield', 'Highlight'] }), anchors: {} } : null;
+  },
+  bobSpellTier: (s, l) => {
+    const a = s.actors['bob.spell'];
+    return a ? { parts: parts(a, l, { under: '/TierShield/' }), anchors: {} } : null;
+  },
+  // `PlayerLeaderboardTeamSolo`: frame and portrait, the health bar, place icons, skull and swords (the actor
+  // switches them); not its damage splat, spawn glow or armor bar.
+  leaderTile: (s, l) => {
+    const a = s.actors['leaderboard.tile'];
+    if (!a) return null;
+    const card = a.behaviours?.find((b) => b.class === 'PlayerLeaderboardCard')?.fields?.m_portraitMesh as { node?: string } | undefined;
+    const opts: PlaceOptions = { all: true, skip: ['DamageSplat', 'SpawnFX', 'ArmorBar', 'NextOpponenetFX'] };
+    if (card?.node) opts.portrait = { node: card.node, index: 1 };
+    return {
+      parts: parts(a, l, opts),
+      anchors: anchors(a, { Rank2Text: 'Bacon_Rank2/UberText', Rank3Text: 'Bacon_Rank3/UberText', Rank4Text: 'Bacon_Rank4/UberText' }),
+    };
+  },
+  // `BaconTechLevelRibbon` around the center of its shield, without the "Tavern Tier" banner (off in the prefab).
+  tierBadge: (s, l) => {
+    const a = s.actors['tier.badge'];
+    return a ? centered(parts(a, l, { keepRoot: true, all: true, skip: ['/Banner'] }), '/Bacon_TechLevel_Shield') : null;
+  },
+  coin: (s, l) => (s.actors['gold.coin'] ? { parts: parts(s.actors['gold.coin'], l), anchors: {} } : null),
+  trinket: (s, l) => {
+    const banner = s.actors['hero.choice.banner'];
+    if (!banner) return null;
+    const i = banner.transforms.findIndex((t) => t.path.endsWith(MEDALLION));
+    const at = hierarchy(banner, false)[i];
+    if (!at) return null;
+    // Relative to the medallion's node without its scale and the banner's tilt: the ring of the hero power's size.
+    const inv = new THREE.Matrix4().makeTranslation(...new THREE.Vector3().setFromMatrixPosition(at).toArray()).invert();
+    const s0 = new THREE.Vector3().setFromMatrixScale(at).x;
+    const list = parts(banner, l, { all: true, only: ['Trinket_Medallion_Mesh', 'Trinket_Medallion_Shadow_Mesh'] })
+      .map((p) => {
+        const local = inv.clone().multiply(p.matrix);
+        const pos = new THREE.Vector3(), q = new THREE.Quaternion(), sc = new THREE.Vector3();
+        local.decompose(pos, q, sc);
+        return { ...p, matrix: new THREE.Matrix4().compose(pos.divideScalar(s0), new THREE.Quaternion(0, 1, 0, 0), sc.divideScalar(s0)),
+          portrait: p.name.endsWith('/Trinket_Medallion_Mesh') ? 1 : null };
+      });
+    return list.length > 0 ? { parts: list, anchors: {} } : null;
+  },
+};
+
+function button(s: SecScene, l: Loaded): Template | null {
+  return s.actors.button ? { parts: parts(s.actors.button, l, { skip: ['Gem_Mana'] }), anchors: {} } : null;
+}
+
+/** Every template the section can make. */
+export const ALL_TEMPLATES = [...Object.keys(RECIPES), 'screens'] as TemplateName[];
+
+/** The leaderboard frame's glow of the tavern board (`Bacon_Leaderboard_Frame_glow`), off in the prefab. */
+const GLOW = 'Bacon_Leaderboard_Frame_glow';
+
+/**
+ * Builds the boards and the templates `want` names (all of them when not given) from the section's documents; mesh
+ * bytes come through `bin`, only for what is built (review P2d m6). `kit.ensure` builds more later the same way.
+ */
 export async function sectionKit(
   scene: SecScene, fsm: FsmDoc | null, packBase: string, bin: (url: string) => Promise<ArrayBuffer>,
-): Promise<Pick<Kit, 'boards' | 'templates' | 'screens'>> {
+  want: Iterable<TemplateName> = ALL_TEMPLATES,
+): Promise<Kit> {
   const tex = new Map(scene.textures.map((t) => [t.id, t] as const));
   const defs = new Map<string, MatDef>();
   for (const m of scene.materials) {
@@ -234,68 +367,57 @@ export async function sectionKit(
     }
     defs.set(m.id, { name: m.name, shader: m.shader, queue: m.queue, tex: slots, floats: m.floats, colors: m.colors });
   }
-  const used = new Set<string>();
-  const collect = (inst: SecInstance | undefined): void => {
-    for (const n of inst?.nodes ?? []) used.add(n.mesh);
-  };
-  collect(scene.boards.tavern);
-  collect(scene.boards.combat);
-  for (const a of Object.values(scene.actors)) collect(a);
-  for (const s of Object.values(scene.spells)) collect(s);
+  const meshes = new Map(scene.meshes.map((g) => [g.id, g] as const));
   const geos = new Map<string, THREE.BufferGeometry>();
-  await Promise.all(scene.meshes.filter((g) => used.has(g.id)).map(async (g) => {
-    geos.set(g.id, meshGeometry(g, await bin(inPack(g.file, packBase))));
-  }));
   const loaded: Loaded = { geometry: (id) => geos.get(id), material: (id) => defs.get(id) };
-
-  const A = scene.actors;
-  const templates: Partial<Record<TemplateName, Template>> = {};
-  if (A.minion) templates.minion = { parts: parts(A.minion, loaded), anchors: anchors(A.minion) };
-  if (A.minion) {
-    const shield = tierShield(parts(A.minion, loaded, { under: '/TierShield/' }));
-    if (shield) templates.tierShield = shield;
-  }
-  const premium = A['minion.premium'];
-  if (premium) templates.minionGolden = { parts: parts(premium, loaded, { golden: true }), anchors: anchors(premium) };
-  // The hero's attack gem shows only while the hero has attack (code); our scene draws no hero attack.
-  if (A.hero) templates.hero = framed(A.hero, A['hero.frame'], loaded, ['AttackObject']);
-  if (A.bob) templates.bob = framed(A.bob, A['bob.frame'], loaded, ['AttackObject', 'HealthObject']);
-  const power = A['hero.power'];
-  // No prices in the file (AC15): the cost gems are not drawn.
-  if (power) templates.heroPower = { parts: parts(power, loaded, { skip: ['Gem_Mana'] }), anchors: {} };
-  if (A.button) {
-    const button = { parts: parts(A.button, loaded, { skip: ['Gem_Mana'] }), anchors: {} };
-    templates['button:upgrade'] = button;
-    templates['button:refresh'] = button;
-    templates['button:freeze'] = button;
-  }
-  for (const spec of SPELLS) {
-    const spell = scene.spells[spec.key];
-    if (!spell) continue;
-    const pose = spellPose(spell, fsm);
-    const opts: PlaceOptions = { keepRoot: true, poses: pose.poses, show: pose.show };
-    if (spec.skip) opts.skip = spec.skip;
-    if (spec.only) {
-      opts.only = spec.only;
-      opts.show = new Set([...pose.show, ...spec.only]);
-    }
-    let list = parts(spell, loaded, opts);
-    // Spells whose FSM shows their model without a birth tween (poison, venom, windfury, frozen, deathrattle):
-    // every renderer of the spell is its idle look.
-    if (list.length === 0) list = parts(spell, loaded, { ...opts, show: new Set(spell.nodes.map((n) => name(n.path))) });
-    templates[spec.name] = { parts: list, anchors: {} };
-  }
-  const combat = scene.boards.combat;
-  // The tables' corners turn over by their clips (screens/): they are drawn there, not with the still tables.
-  const screens = screenKit(scene, loaded);
-  return {
-    boards: {
-      tavern: parts(scene.boards.tavern, loaded, { keepRoot: true, skip: screens.cornerPaths.tavern }),
-      combat: parts(combat, loaded, { keepRoot: true, poses: combatPose(combat), skip: screens.cornerPaths.combat }),
-    },
-    templates,
-    screens,
+  // A first pass of a build with a stand-in geometry names the meshes it uses; only those are downloaded.
+  const stand = new THREE.BufferGeometry();
+  const meshesOf = (build: (l: Loaded) => unknown): Set<string> => {
+    const ids = new Set<string>();
+    build({ geometry: (id) => { ids.add(id); return stand; }, material: (id) => defs.get(id) });
+    return ids;
   };
+  const fetchMeshes = async (ids: Iterable<string>): Promise<void> => {
+    await Promise.all([...ids].filter((id) => !geos.has(id)).map(async (id) => {
+      const g = meshes.get(id);
+      if (!g) return;
+      const bytes = await bin(inPack(g.file, packBase));
+      if (!geos.has(id)) geos.set(id, meshGeometry(g, bytes));
+    }));
+  };
+
+  const combat = scene.boards.combat;
+  // The tables' corners turn over by their clips: the rigs of the screens draw them, not the still tables (screens/).
+  const corners = cornerPaths(scene);
+  const boards = (l: Loaded): Kit['boards'] => ({
+    tavern: parts(scene.boards.tavern, l, { keepRoot: true, skip: [GLOW, ...corners.tavern] }),
+    combat: parts(combat, l, { keepRoot: true, poses: combatPose(combat), skip: corners.combat }),
+  });
+  const glow = (l: Loaded): Part[] => parts(scene.boards.tavern, l, { keepRoot: true, all: true, only: [GLOW] });
+  await fetchMeshes(meshesOf((l) => [boards(l), glow(l)]));
+
+  const templates: Partial<Record<TemplateName, Template>> = {};
+  const tried = new Set<TemplateName>();
+  // `screens` (the screens' actors and the corner rigs) is built into `kit.screens`, the rest into `templates`.
+  const build = (n: TemplateName, l: Loaded): Template | ScreenKit | null => (n === 'screens' ? screenKit(scene, l) : RECIPES[n](scene, l, fsm));
+  const ensure = async (names: Iterable<TemplateName>): Promise<void> => {
+    const todo = [...new Set(names)].filter((n) => !tried.has(n) && (n === 'screens' || n in RECIPES));
+    if (todo.length === 0) return;
+    const ids = new Set<string>();
+    for (const n of todo) for (const id of meshesOf((l) => build(n, l))) ids.add(id);
+    await fetchMeshes(ids);
+    for (const n of todo) {
+      tried.add(n);
+      if (n === 'screens') kit.screens = screenKit(scene, loaded);
+      else {
+        const t = RECIPES[n](scene, loaded, fsm);
+        if (t) templates[n] = t;
+      }
+    }
+  };
+  const kit: Kit = { boards: boards(loaded), templates, glow: glow(loaded), ensure };
+  await ensure(want);
+  return kit;
 }
 
 /**
@@ -303,12 +425,6 @@ export async function sectionKit(
  * origin; the anchor `TierShield` is where the minion has it.
  */
 function tierShield(list: Part[]): Template | null {
-  const shield = list.find((p) => p.name.endsWith('/Bacon_TechLevel_Shield'));
-  if (!shield) return null;
-  const at = new THREE.Vector3().setFromMatrixPosition(shield.matrix);
-  const back = new THREE.Matrix4().makeTranslation(-at.x, -at.y, -at.z);
-  return {
-    parts: list.map((p) => ({ ...p, matrix: back.clone().multiply(p.matrix) })),
-    anchors: { TierShield: new THREE.Matrix4().makeTranslation(at.x, at.y, at.z) },
-  };
+  const t = centered(list, '/Bacon_TechLevel_Shield');
+  return t ? { parts: t.parts, anchors: { TierShield: t.anchors.center } } : null;
 }

@@ -32,13 +32,28 @@ export interface Template {
 export type TemplateName =
   | 'minion' | 'minionGolden' | 'taunt' | 'tauntGolden' | 'shield' | 'hero' | 'bob' | 'heroPower'
   | 'button:upgrade' | 'button:refresh' | 'button:freeze'
-  | 'poison' | 'venom' | 'windfury' | 'stealth' | 'reborn' | 'deathrattle' | 'frozen' | 'splat' | 'tierShield';
+  | 'poison' | 'venom' | 'windfury' | 'stealth' | 'reborn' | 'deathrattle' | 'frozen' | 'splat' | 'tierShield'
+  // P2d actors: Bob's tavern spell with its tier stars and ice, the leaderboard tile, the tier badge, a gold coin, the
+  // in-play trinket's medallion.
+  | 'bobSpell' | 'bobSpellTier' | 'spellFrozen' | 'leaderTile' | 'tierBadge' | 'coin' | 'trinket'
+  // The glow of a summoned minion (`Card_Play_Ally_Spawn_Minion`).
+  | 'summonGlow'
+  // The screens and the tables' corner rigs (screens/: `SCREEN_ACTORS`, `SCREEN_SPELLS`, the corners of both tables):
+  // built into `Kit.screens`, not `templates`.
+  | 'screens';
 
 export interface Kit {
   boards: { tavern: Part[]; combat: Part[] };
   templates: Partial<Record<TemplateName, Template>>;
-  /** The screens' parts and the combat table's corner rigs (screens/; the pack's `scene` section only). */
+  /** The screens' parts and the tables' corner rigs (screens/; the pack's `scene` section only). */
   screens?: ScreenKit;
+  /** The leaderboard frame's glow (a part of the tavern board, off in the prefab); drawn over either board. */
+  glow?: Part[];
+  /**
+   * Builds the named templates not built yet, downloading only their meshes (review P2d m6). A template the pack
+   * lacks stays absent. The scene builds what the replay's frames need before its first step.
+   */
+  ensure(names: Iterable<TemplateName>): Promise<void>;
 }
 
 interface R3DTex { id: string; wrap: [number, number] }
@@ -336,22 +351,29 @@ async function loadPackKit(models: Readonly<Record<string, PackModel | undefined
 /** Frees the GPU buffers of every mesh of the boards and templates. */
 export function disposeKit(kit: Kit): void {
   const geos = new Set<THREE.BufferGeometry>();
-  for (const p of [...kit.boards.tavern, ...kit.boards.combat]) geos.add(p.geometry);
+  for (const p of [...kit.boards.tavern, ...kit.boards.combat, ...(kit.glow ?? [])]) geos.add(p.geometry);
   for (const t of Object.values(kit.templates)) for (const p of t.parts) geos.add(p.geometry);
   for (const p of screenParts(kit.screens)) geos.add(p.geometry);
   for (const g of geos) g.dispose();
 }
 
-/** Loads every object the scene draws; rejects with `PackError` when the boards or the minion cannot be built. */
-export async function loadKit(src: SceneSource, models: Readonly<Record<string, PackModel | undefined>>, packBase: string): Promise<Kit> {
+/**
+ * Loads the boards and the templates `want` names (every one when not given); rejects with `PackError` when the boards
+ * or the minion cannot be built.
+ */
+export async function loadKit(
+  src: SceneSource, models: Readonly<Record<string, PackModel | undefined>>, packBase: string, want?: Iterable<TemplateName>,
+): Promise<Kit> {
   try {
-    return await buildKit(src, models, packBase);
+    return await buildKit(src, models, packBase, want);
   } catch (e) {
     throw e instanceof PackError ? e : new PackError(`scene: ${e instanceof Error ? e.message : String(e)}`, { cause: e });
   }
 }
 
-async function buildKit(src: SceneSource, models: Readonly<Record<string, PackModel | undefined>>, packBase: string): Promise<Kit> {
+async function buildKit(
+  src: SceneSource, models: Readonly<Record<string, PackModel | undefined>>, packBase: string, want?: Iterable<TemplateName>,
+): Promise<Kit> {
   let kit: Kit;
   if (src.kind === 'section') {
     // The section is the only source of actors and boards when the pack has it (P2b).
@@ -359,10 +381,11 @@ async function buildKit(src: SceneSource, models: Readonly<Record<string, PackMo
       json<SecScene>(src.file),
       src.fsm ? json<FsmDoc>(src.fsm).catch(() => null) : Promise.resolve(null),
     ]);
-    kit = await sectionKit(scene, fsm, packBase, fetchBuffer);
+    kit = await sectionKit(scene, fsm, packBase, fetchBuffer, want);
   } else {
     const [r3d, pack] = await Promise.all([loadR3DKit(src.src), loadPackKit(models, packBase).catch(() => ({}))]);
-    kit = { boards: r3d.boards, templates: { ...r3d.templates, ...pack } };
+    // The R3D export is read whole: there is nothing to build later.
+    kit = { boards: r3d.boards, templates: { ...r3d.templates, ...pack }, ensure: () => Promise.resolve() };
   }
   if (!kit.templates.minion || kit.boards.tavern.length === 0) throw new PackError('scene: no minion template or tavern board');
   return kit;

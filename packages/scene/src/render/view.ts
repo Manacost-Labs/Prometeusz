@@ -2,17 +2,27 @@
 // `SceneState` and nothing else; time and steps live in `../scene.ts`. Camera and Z mirror as in the R3D proof
 // viewer (`research-3d/render/view.js`).
 import * as THREE from 'three';
-import { ASPECT, CAMERA, GOLD, project, rotate } from '../layout.ts';
+import { ASPECT, CAMERA, COINS, GOLD, project, rotate } from '../layout.ts';
 import type { FrameBox } from '../hit.ts';
 import type { Mark } from '../marks.ts';
 import type { Obj, SceneState } from '../model.ts';
 import { createActor, type Actor, type ActorContext } from './actors.ts';
 import type { Part } from './kit.ts';
 import { drawPartners, drawStepMarks } from './marks-draw.ts';
-import { actorFx, makeMaterial, shared } from './materials.ts';
+import { actorFx, makeMaterial, shared, type SceneMaterial } from './materials.ts';
 
 /** Stage colour around the 16:9 frame (design.md `--hp-stage`). */
 const STAGE = 0x140d08;
+/**
+ * The coin rack (`MyManaRack`: 4.71 wide from x -5.05) holds ten coins from the bone `ManaCrystalMgr` (1330-1630 px);
+ * with 16/19 the recording shows them all bright.
+ */
+const MAX_COINS = 10;
+/** `_tint` of a coin the code sets: a bright coin, and a spent one as a share of it (recording: 0.44). */
+const COIN_BRIGHT = 1;
+const COIN_SPENT = 0.44;
+/** The leaderboard frame's glow as bright as the recording's rim (0:14, 0:20.75: (73, 149, 178) at x 230 of 1920). */
+const GLOW_LEVEL = 0.6;
 
 export interface Viewport { x: number; y: number; w: number; h: number }
 
@@ -23,9 +33,8 @@ export function fit(w: number, h: number): Viewport {
   return { x: Math.floor((w - vw) / 2), y: Math.floor((h - vh) / 2), w: vw, h: vh };
 }
 
-function boardGroup(parts: readonly Part[], ctx: ActorContext): THREE.Group {
+function boardGroup(parts: readonly Part[], ctx: ActorContext, fx = actorFx()): THREE.Group {
   const g = new THREE.Group();
-  const fx = actorFx();
   for (const p of parts) {
     const ms = p.mats.map((def) => makeMaterial(def, ctx.tex, fx));
     const mesh = new THREE.Mesh(p.geometry, ms.length === 1 ? ms[0] : ms);
@@ -114,22 +123,100 @@ class MarksLayer {
   }
 }
 
+/**
+ * Tavern <-> combat as the game turns the table (recording 3:14.45, 7:22.68): the table before the turn fades out
+ * under the next one (`crossfadeAlpha`, a function of the step's time). On the frame of the turn the scene as it
+ * stood is drawn once more into a texture made beforehand (`resize`: the frame's size in CSS px, one texture).
+ */
+class Crossfade {
+  private target: THREE.WebGLRenderTarget | null = null;
+  private captured = false;
+  private readonly material = new THREE.MeshBasicMaterial({ transparent: true, depthTest: false, depthWrite: false });
+  private readonly quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.material);
+  private readonly scene = new THREE.Scene();
+  private readonly camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+
+  constructor() {
+    this.scene.add(this.quad);
+  }
+
+  /** The texture at `w` x `h` (made here, never in the frame of a turn). */
+  size(w: number, h: number): void {
+    const cw = Math.max(1, Math.round(w));
+    const ch = Math.max(1, Math.round(h));
+    if (this.target?.width === cw && this.target.height === ch) return;
+    this.target?.dispose();
+    this.target = new THREE.WebGLRenderTarget(cw, ch);
+    this.material.map = this.target.texture;
+  }
+
+  /** Its program linked before the first step (with a texture: the variant every fade uses). */
+  warm(renderer: THREE.WebGLRenderer): void {
+    if (!this.target) this.size(1, 1);
+    renderer.compile(this.scene, this.camera);
+  }
+
+  /** The scene as it stands (the table before the turn) into the texture. */
+  capture(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera): void {
+    if (!this.target) return;
+    renderer.setRenderTarget(this.target);
+    renderer.clear();
+    renderer.render(scene, camera);
+    renderer.setRenderTarget(null);
+    this.captured = true;
+  }
+
+  /** Over the frame just drawn at `alpha`, while the fade of a captured turn lasts. */
+  overlay(renderer: THREE.WebGLRenderer, alpha: number): void {
+    if (alpha <= 0) {
+      this.captured = false;
+      return;
+    }
+    if (!this.captured) return;
+    this.material.opacity = alpha;
+    renderer.render(this.scene, this.camera);
+  }
+
+  dispose(): void {
+    this.target?.dispose();
+    this.material.dispose();
+    this.quad.geometry.dispose();
+  }
+}
+
+/**
+ * The brightness of each coin of the row: one per gold of the turn, ten at most (the rack), the first `gold` bright
+ * and the rest spent (recording: a spent coin is 0.44 of a bright one).
+ */
+export function coinLevels(gold: number, max: number): number[] {
+  const n = Math.min(Math.max(max, 0), MAX_COINS);
+  return Array.from({ length: n }, (_, i) => (i < gold ? COIN_BRIGHT : COIN_BRIGHT * COIN_SPENT));
+}
+
 export class SceneView {
   readonly renderer: THREE.WebGLRenderer;
   private readonly scene = new THREE.Scene();
   private readonly root = new THREE.Group();
   private readonly camera: THREE.PerspectiveCamera;
   private readonly boards: { tavern: THREE.Group; combat: THREE.Group };
+  /** The leaderboard frame's glow (`Bacon_Leaderboard_Frame_glow`), over either board; its fade is the state's glow. */
+  private readonly glow: THREE.Group;
+  private readonly glowFx = actorFx();
+  /** Our gold coins (`Resource_Coin`), one per gold of the turn: each coin's own materials, bright or spent. */
+  private readonly coins = new THREE.Group();
+  private readonly coinMats: SceneMaterial[][] = [];
   private readonly actors = new Map<string, Actor>();
   private readonly gold: { group: THREE.Group; set(text: string): void };
-  private readonly place: { group: THREE.Group; set(text: string): void };
   private readonly marks = new MarksLayer();
+  private readonly crossfade = new Crossfade();
+  /** The board of the frame drawn last ('' before the first). */
+  private drawnBoard = '';
   private viewport: Viewport = { x: 0, y: 0, w: 1, h: 1 };
   private readonly ctx: ActorContext;
   private readonly warm: Actor[] = [];
   private readonly seen = new Set<string>();
   private readonly size = new THREE.Vector2();
-  /** Gold, max gold and place last written to their labels. */
+  /** Gold and max gold last written to the label and the coins. */
   private shown = NaN;
 
   constructor(canvas: HTMLCanvasElement, ctx: ActorContext) {
@@ -152,12 +239,15 @@ export class SceneView {
 
     this.boards = { tavern: boardGroup(ctx.kit.boards.tavern, ctx), combat: boardGroup(ctx.kit.boards.combat, ctx) };
     this.root.add(this.boards.tavern, this.boards.combat);
+    this.glow = boardGroup(ctx.kit.glow ?? [], ctx, this.glowFx);
+    this.glow.visible = false;
+    this.root.add(this.glow, this.coins);
 
-    this.gold = this.label(GOLD, 0.55, ctx.image('gold.coin'));
-    this.place = this.label([-7.77, 1.2, -6.4], 1.6, null);
+    // With the client's coins (P2d) the counter stands alone in its plaque, as in the game.
+    this.gold = this.label(GOLD, 0.55, ctx.kit.templates.coin ? null : ctx.image('gold.coin'));
   }
 
-  /** A number lying on the table at `at` (gold, place), with an optional icon to its left. */
+  /** A number lying on the table at `at` (the gold), with an optional icon to its left. */
   private label(at: readonly [number, number, number], em: number, icon: THREE.Texture | null): { group: THREE.Group; set(text: string): void } {
     const group = new THREE.Group();
     group.position.set(at[0], at[1], at[2]);
@@ -189,6 +279,50 @@ export class SceneView {
     };
   }
 
+  /** Coin `i` of the row, made when first needed. */
+  private coin(i: number): SceneMaterial[] | null {
+    const t = this.ctx.kit.templates.coin;
+    if (!t) return null;
+    while (this.coinMats.length <= i) {
+      const mats: SceneMaterial[] = [];
+      const g = new THREE.Group();
+      g.position.set(COINS.first[0] + this.coinMats.length * COINS.step, COINS.first[1], COINS.first[2]);
+      g.scale.setScalar(COINS.scale);
+      for (const p of t.parts) {
+        const ms = p.mats.map((def) => {
+          const m = makeMaterial(def, this.ctx.tex, actorFx());
+          mats.push(m);
+          return m;
+        });
+        const mesh = new THREE.Mesh(p.geometry, ms.length === 1 ? ms[0] : ms);
+        mesh.matrixAutoUpdate = false;
+        mesh.matrix.copy(p.matrix);
+        mesh.renderOrder = (ms[0]?.userData.queue ?? 2000) * 1000 + p.order;
+        g.add(mesh);
+      }
+      this.coins.add(g);
+      this.coinMats.push(mats);
+    }
+    return this.coinMats[i] ?? null;
+  }
+
+  /** The row of `coinLevels(gold, max)`. */
+  private setCoins(gold: number, max: number): void {
+    const levels = coinLevels(gold, max);
+    const n = levels.length;
+    for (let i = 0; i < n; i++) {
+      const mats = this.coin(i);
+      if (!mats) return;
+      const k = levels[i] ?? COIN_BRIGHT;
+      for (const m of mats) {
+        (m.uniforms.tintFx?.value as THREE.Vector4 | undefined)?.set(k, k, k, 1);
+        // The coin's cyan `_Color` is the code's to set: the recording's coins are gold (207, 141, 53).
+        (m.uniforms.tint?.value as THREE.Vector4 | undefined)?.set(1, 1, 1, 1);
+      }
+    }
+    this.coins.children.forEach((c, i) => { c.visible = i < n; });
+  }
+
   /** Builds one actor per probe and compiles every shader program now; the probes stay hidden to keep them. */
   warmUp(probes: readonly Obj[]): void {
     const g = new THREE.Group();
@@ -199,15 +333,20 @@ export class SceneView {
       this.warm.push(a);
     }
     this.root.add(g);
-    // compile() skips hidden objects: both boards are shown for it.
+    // compile() skips hidden objects: both boards, the glow and a coin are shown for it.
     this.boards.tavern.visible = true;
     this.boards.combat.visible = true;
+    this.glow.visible = true;
+    this.setCoins(1, 1);
     this.renderer.compile(this.scene, this.camera);
     // A fading actor's opaque materials turn transparent, another program variant in three.js: compile those too.
     for (const [i, a] of this.warm.entries()) a.apply({ ...(probes[i] as Obj), alpha: 0.5 }, 0);
     this.renderer.compile(this.scene, this.camera);
+    this.crossfade.warm(this.renderer);
     g.visible = false;
     this.boards.combat.visible = false;
+    this.glow.visible = false;
+    this.setCoins(0, 0);
   }
 
   resize(cssWidth: number, cssHeight: number, dpr: number): void {
@@ -216,13 +355,23 @@ export class SceneView {
     this.renderer.setSize(Math.max(1, Math.round(cssWidth)), Math.max(1, Math.round(cssHeight)), false);
     this.renderer.getDrawingBufferSize(this.size);
     this.viewport = fit(this.size.x, this.size.y);
+    this.crossfade.size(this.viewport.w / r, this.viewport.h / r);
   }
 
-  /** Draws the scene state; `time` (s) runs the idle effects; step marks at `marksAlpha` (0 = hidden). */
-  draw(state: SceneState, time: number, marks: readonly Mark[], marksAlpha: number): void {
+  /**
+   * Draws the scene state; `time` (s) runs the idle effects; step marks at `marksAlpha` (0 = hidden); `fade`: the
+   * opacity of the table before a turn over this frame (`crossfadeAlpha`, 0 outside a playing turn).
+   */
+  draw(state: SceneState, time: number, marks: readonly Mark[], marksAlpha: number, fade = 0): void {
     shared.time.value = time;
+    if (state.board !== this.drawnBoard) {
+      if (fade > 0 && this.drawnBoard !== '') this.crossfade.capture(this.renderer, this.scene, this.camera);
+      this.drawnBoard = state.board;
+    }
     this.boards.tavern.visible = state.board === 'tavern';
     this.boards.combat.visible = state.board === 'combat';
+    this.glow.visible = state.glow > 0.001;
+    this.glowFx.fade.value = state.glow * GLOW_LEVEL;
     const seen = this.seen;
     seen.clear();
     for (const key in state.objects) {
@@ -243,11 +392,11 @@ export class SceneView {
         this.actors.delete(key);
       }
     }
-    const shown = state.gold * 1000 + state.maxGold * 10_000_000 + state.place;
+    const shown = state.gold * 1000 + state.maxGold * 10_000_000;
     if (shown !== this.shown) {
       this.shown = shown;
       this.gold.set(state.maxGold > 0 ? `${state.gold}/${state.maxGold}` : '');
-      this.place.set(state.place > 0 ? String(state.place) : '');
+      this.setCoins(state.gold, state.maxGold);
     }
 
     const { renderer } = this;
@@ -261,6 +410,7 @@ export class SceneView {
     renderer.setScissor(vp.x / pr, vp.y / pr, vp.w / pr, vp.h / pr);
     renderer.setScissorTest(true);
     renderer.render(this.scene, this.camera);
+    this.crossfade.overlay(renderer, fade);
     if (this.marks.draw(marks, marksAlpha, state, vp, this.ctx.partnerWord)) renderer.render(this.marks.scene, this.marks.camera);
     renderer.setScissorTest(false);
   }
@@ -295,6 +445,7 @@ export class SceneView {
       for (const m of list) m.dispose();
     });
     this.marks.dispose();
+    this.crossfade.dispose();
     freeRenderer(this.renderer, loseContext);
   }
 }

@@ -63,8 +63,9 @@ TASK-2026-12-05-web-replay-player. Reference: the owner's recording (`reference-
 | `choreo.ts` | `choreoScreens(b, step)` after the step's own action; the old `case 'Choice'` removed |
 | `render/actors.ts` | `ActorContext.actor` and `.text`; `createActor` asks `ctx.actor` first |
 | `render/view.ts` | the darkening under offered cards removed (the recording shows none; screens darken their own) |
-| `render/kit.ts` | `Kit.screens`; `disposeKit` frees its geometry |
-| `render/section.ts` | `screens: screenKit(...)`; both still tables without the corners the rigs draw |
+| `render/kit.ts` | `Kit.screens`; `TemplateName` `'screens'`; `disposeKit` frees its geometry |
+| `render/needs.ts` | `templatesOf` of a `screen` object: `['screens']` |
+| `render/section.ts` | `ensure(['screens'])` builds `kit.screens = screenKit(...)`; both still tables without the corners the rigs draw |
 | `scene.ts` | `ctx.actor: screenActor`, `ctx.text` from `textPicture` (kept per key), the corners' clips loaded |
 
 ## Not from the data

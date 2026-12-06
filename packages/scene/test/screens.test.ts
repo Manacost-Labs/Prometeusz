@@ -8,7 +8,8 @@ import type { Kit, Part } from '../src/render/kit.ts';
 import type { MatDef } from '../src/render/materials.ts';
 import { Digits } from '../src/render/numbers.ts';
 import { sectionKit, type SecInstance, type SecScene } from '../src/render/section.ts';
-import { StepScenes } from '../src/scene.ts';
+import { templatesOf } from '../src/render/needs.ts';
+import { neededTemplates, StepScenes } from '../src/scene.ts';
 import { cornerPoseInto, newCornerPose, ScreenActor } from '../src/screens/actors.ts';
 import { eulerQuat, sample, type Clip, type ClipKey } from '../src/screens/clips.ts';
 import { cornerClipFiles, loadCornerClips, SCREEN_ACTORS, SCREEN_SPELLS, screenKit, type CornerRig, type ScreenKit } from '../src/screens/kit.ts';
@@ -332,7 +333,8 @@ describe('text pictures of the pack (P2f)', () => {
   });
 });
 
-// A section with each actor and spell the screens use (one triangle each) and the corner of both tables.
+// A section with each actor and spell the screens use (one triangle each, a mesh of their own) and the corner of both
+// tables.
 const I = { p: [0, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] };
 const M = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
 const tri = (path: string, t: number, visible = true): SecInstance['nodes'][number] => ({ path, t, mesh: 'tri', mats: ['m'], m: M, visible });
@@ -374,43 +376,70 @@ const TRI = (() => {
   new Uint32Array(buf, 36, 3).set([0, 1, 2]);
   return buf;
 })();
+/** The screens' instances on their own mesh, which only they make the kit download. */
+const scr = (inst: SecInstance): SecInstance => ({ ...inst, nodes: inst.nodes.map((n) => ({ ...n, mesh: 'scr' })) });
 function section(animated = true): SecScene {
+  const actors: Record<string, SecInstance> = {
+    'hero.choice': { ...one('Bacon_Leaderboard_Hero', 'RootObject/Mesh'), behaviours: [{ path: 'Bacon_Leaderboard_Hero', class: 'PlayerLeaderboardMainCardActor', fields: { m_portraitMesh: { node: 'Bacon_Leaderboard_Hero/RootObject/Mesh' }, m_portraitMatIdx: 0 } }] },
+    'hero.choice.confirm': { ...one('MulliganManager', 'ConfirmButton'), nodes: [tri('MulliganManager/ConfirmButton/Button_mesh', 1)] },
+    'hero.choice.banner': one('Mulligan_Banner_Choose', 'BannerBacon/Banner'),
+    'place.screen': {
+      transforms: [
+        { path: 'BaconTwoScoop', parent: -1, ...I },
+        { path: 'BaconTwoScoop/TwoScoop/Root/Placement_1st/Singles/Bacon_VictoryFrame1/frame', parent: 0, ...I },
+        { path: 'BaconTwoScoop/TwoScoop/Root/Placement_1st/Singles/Bacon_VictoryFrame1/crown', parent: 0, ...I },
+      ],
+      nodes: [tri('BaconTwoScoop/TwoScoop/Root/Placement_1st/Singles/Bacon_VictoryFrame1/frame', 1, false), tri('BaconTwoScoop/TwoScoop/Root/Placement_1st/Singles/Bacon_VictoryFrame1/crown', 2, false)],
+    },
+    hero: one('Card_Play_Bacon_Hero', 'RootObject/Mesh'),
+  };
   return {
     boards: { tavern: corner('Default_1T_Board', false), combat: corner('Default_C_Board', animated) },
-    actors: {
-      'hero.choice': { ...one('Bacon_Leaderboard_Hero', 'RootObject/Mesh'), behaviours: [{ path: 'Bacon_Leaderboard_Hero', class: 'PlayerLeaderboardMainCardActor', fields: { m_portraitMesh: { node: 'Bacon_Leaderboard_Hero/RootObject/Mesh' }, m_portraitMatIdx: 0 } }] },
-      'hero.choice.confirm': { ...one('MulliganManager', 'ConfirmButton'), nodes: [tri('MulliganManager/ConfirmButton/Button_mesh', 1)] },
-      'hero.choice.banner': one('Mulligan_Banner_Choose', 'BannerBacon/Banner'),
-      'place.screen': {
-        transforms: [
-          { path: 'BaconTwoScoop', parent: -1, ...I },
-          { path: 'BaconTwoScoop/TwoScoop/Root/Placement_1st/Singles/Bacon_VictoryFrame1/frame', parent: 0, ...I },
-          { path: 'BaconTwoScoop/TwoScoop/Root/Placement_1st/Singles/Bacon_VictoryFrame1/crown', parent: 0, ...I },
-        ],
-        nodes: [tri('BaconTwoScoop/TwoScoop/Root/Placement_1st/Singles/Bacon_VictoryFrame1/frame', 1, false), tri('BaconTwoScoop/TwoScoop/Root/Placement_1st/Singles/Bacon_VictoryFrame1/crown', 2, false)],
-      },
-      hero: one('Card_Play_Bacon_Hero', 'RootObject/Mesh'),
-    },
-    spells: { 'hero.armor': one('Hero_Armor', 'Armor/Armor_L_mesh') },
-    meshes: [{ id: 'tri', vcount: 3, sub: [[36, 3]], pos: [0, 3], file: 'scene/mesh/tri.bin' }],
+    actors: Object.fromEntries(Object.entries(actors).map(([k, v]) => [k, scr(v)])),
+    spells: { 'hero.armor': scr(one('Hero_Armor', 'Armor/Armor_L_mesh')) },
+    meshes: [
+      { id: 'tri', vcount: 3, sub: [[36, 3]], pos: [0, 3], file: 'scene/mesh/tri.bin' },
+      { id: 'scr', vcount: 3, sub: [[36, 3]], pos: [0, 3], file: 'scene/mesh/scr.bin' },
+    ],
     materials: [{ id: 'm', name: 'M', shader: 'Custom/Card/UnlitTexture', queue: -1, tex: {}, floats: {}, colors: {} }],
     textures: [],
   };
 }
 
+describe('the screens in the download set (templatesOf, review P4e M1)', () => {
+  it('every screen object asks for `screens`; the scene downloads it for any replay (the corners are in every step)', () => {
+    const replay = fixtureReplay('battlegrounds-steps');
+    const steps = new StepScenes(replay);
+    for (let i = 0; i < steps.count; i++) {
+      const screens = Object.values(steps.snapshot(i).objects).filter((o) => o.kind === 'screen');
+      expect(screens.length).toBeGreaterThan(0);
+      for (const o of screens) expect(templatesOf(o)).toEqual(['screens']);
+    }
+    expect(neededTemplates(replay).has('screens')).toBe(true);
+  });
+});
+
 describe('the screens\' kit from the section', () => {
-  it('built from the actors and spells it names, every part with its mesh', async () => {
+  it('built from the actors and spells it names, every part with its mesh, by the template `screens` alone', async () => {
     const scene = section();
     expect(Object.keys(scene.actors).every((k) => (SCREEN_ACTORS as readonly string[]).includes(k))).toBe(true);
     expect(Object.keys(scene.spells).every((k) => (SCREEN_SPELLS as readonly string[]).includes(k))).toBe(true);
-    const kit = (await sectionKit(scene, null, 'https://pack.test/b/', () => Promise.resolve(TRI))).screens as ScreenKit;
+    const urls: string[] = [];
+    const bin = (url: string): Promise<ArrayBuffer> => { urls.push(url); return Promise.resolve(TRI); };
+    // Lazy (P4d): not asked, nothing of the screens is downloaded; `ensure(['screens'])` brings all of them.
+    const lazy = await sectionKit(scene, null, 'https://pack.test/b/', bin, []);
+    expect(lazy.screens).toBeUndefined();
+    expect(urls).not.toContain('https://pack.test/b/scene/mesh/scr.bin');
+    await lazy.ensure(['screens']);
+    expect(urls).toContain('https://pack.test/b/scene/mesh/scr.bin');
+    const kit = lazy.screens as ScreenKit;
     expect(kit.hero?.parts.length).toBeGreaterThan(0);
     expect(kit.hero?.armor.length).toBeGreaterThan(0);
     expect(kit.confirm?.active.length).toBeGreaterThan(0);
     expect(kit.place.first?.groups.frame?.length).toBeGreaterThan(0);
     expect(kit.place.first?.groups.crown?.length).toBeGreaterThan(0);
     expect(kit.placeHero.length).toBeGreaterThan(0);
-    for (const p of [...(kit.hero?.parts ?? []), ...(kit.place.first?.groups.frame ?? []), ...kit.placeHero]) expect(p.geometry).toBeInstanceOf(THREE.BufferGeometry);
+    for (const p of [...(kit.hero?.parts ?? []), ...(kit.place.first?.groups.frame ?? []), ...kit.placeHero]) expect(p.geometry.getAttribute('position')).toBeDefined();
   });
 
   it('the corner rig draws both faces of both tables: the still tables leave them out', async () => {
@@ -450,7 +479,7 @@ const FONT = { lineHeight: 80, base: 64, scaleW: 64, scaleH: 64, glyphs: new Map
 function actorContext(screens: ScreenKit | null, pictures: Record<string, boolean> = {}): ActorContext {
   const tex = new THREE.Texture();
   const loaded = new THREE.Texture({ width: 64, height: 16 } as never);
-  const kit: Kit = { boards: { tavern: [], combat: [] }, templates: {}, ...(screens ? { screens } : {}) };
+  const kit: Kit = { boards: { tavern: [], combat: [] }, templates: {}, ensure: () => Promise.resolve(), ...(screens ? { screens } : {}) };
   return {
     kit, tex: () => tex, digits: new Digits(FONT, tex), lang: 'ru', partnerWord: '', art: () => tex, render: () => tex,
     image: () => null, goldenOf: (id) => id,

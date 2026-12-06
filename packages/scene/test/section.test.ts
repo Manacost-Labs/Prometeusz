@@ -152,7 +152,7 @@ describe('the combat table in its combat pose (gaps.md B8, S1)', async () => {
     expect(kit.boards.tavern.map((p) => position(p.matrix))).toEqual([[-8, 0, -5]]);
   });
 
-  it("with the corners' Animators in the pack (P2d), the pose their FlipToCombat state ends in", async () => {
+  it("with the corners' Animators in the pack (P2d), the pose their FlipToCombat state ends in, each node's own scale kept", async () => {
     const animated: SecInstance = {
       ...board,
       nodes: [...board.nodes, node('Default_C_Board/Corners/TL_Corner/TL_CombatPhase/Root/Extra', 4, ['frame'])],
@@ -178,7 +178,8 @@ describe('the combat table in its combat pose (gaps.md B8, S1)', async () => {
     const local = new THREE.Matrix4().compose(new THREE.Vector3(...end.p), new THREE.Quaternion(...end.r), new THREE.Vector3(...rig.rest.s));
     const m = rig.parent.clone().multiply(local).multiply(root.rel);
     expect(position(m)).toEqual([-0.17, 2.4, 0.03]);
-    expect(+new THREE.Vector3().setFromMatrixScale(m).y.toFixed(4)).toBe(0.5);
+    // docs/assets.md "Animators": p, r and active from the pose, the node keeps its own s (TL root y 0.1 on PC).
+    expect(+new THREE.Vector3().setFromMatrixScale(m).y.toFixed(4)).toBe(0.1);
     expect(rig.nodes.some((n) => n.part.name.endsWith('/Extra'))).toBe(false);
   });
 });
@@ -209,5 +210,32 @@ describe('the tier flag of Card_Play_Ally (gaps.md S7, B3)', async () => {
     ]);
     expect(position(flag?.anchors.TierShield ?? new THREE.Matrix4())).toEqual([0.04, 0.33, 0.97]);
     expect(kit.templates.minion?.parts.some((p) => p.name.includes('TierShield'))).toBe(false);
+  });
+});
+
+describe('only the meshes of what is built are downloaded (review P2d m6)', async () => {
+  // The hero has a mesh of its own: asked for only when the hero is built.
+  const scene: SecScene = {
+    ...SCENE,
+    actors: {
+      ...SCENE.actors,
+      hero: { ...(SCENE.actors.hero as SecInstance), nodes: [{ ...(SCENE.actors.hero as SecInstance).nodes[0] as SecInstance['nodes'][number], mesh: 'tri2' }] },
+    },
+    meshes: [...SCENE.meshes, { id: 'tri2', vcount: 3, sub: [[36, 3]], pos: [0, 3], file: 'scene/mesh/tri2.bin' }],
+  };
+  const asked: string[] = [];
+  const kit = await sectionKit(scene, FSM, 'http://localhost/replay-assets/b/', (url) => { asked.push(url); return Promise.resolve(TRIANGLE.slice(0)); }, ['minion']);
+
+  it('a kit for the minion alone: the boards and the minion, not the hero', () => {
+    expect(asked).toEqual(['http://localhost/replay-assets/b/scene/mesh/tri.bin']);
+    expect(kit.templates.minion).toBeDefined();
+    expect(kit.templates.hero).toBeUndefined();
+  });
+
+  it('ensure builds the hero later, downloading its mesh once', async () => {
+    await kit.ensure(['hero', 'hero']);
+    await kit.ensure(['hero']);
+    expect(asked).toEqual(['http://localhost/replay-assets/b/scene/mesh/tri.bin', 'http://localhost/replay-assets/b/scene/mesh/tri2.bin']);
+    expect(kit.templates.hero?.parts).toHaveLength(2);
   });
 });

@@ -61,6 +61,14 @@ export interface Obj {
   opponent: boolean;
   /** Hero power used this turn; freeze button held; leaderboard: dead; choice: picked. */
   used: boolean;
+  /** Leaderboard: the place icon of the tile (1 the crown, 2-4 the numbered circles), 0 none. */
+  rank: number;
+  /** Leaderboard: our own tile (the blue frame). */
+  ours: boolean;
+  /** Leaderboard: a hero of the combat being fought (the swords on its tile). */
+  fighting: boolean;
+  /** Leaderboard: the hero's full health, what its health bar is measured against. */
+  maxHealth: number;
   /** Raised above the table (Unity y). */
   lift: number;
   /** Scale bump: 0 rest, 1 = the clip's full grow. */
@@ -71,6 +79,8 @@ export interface Obj {
   dissolve: number;
   /** Shake amplitude 0..1. */
   shake: number;
+  /** The glow of a summoned minion (`Card_Play_Ally_Spawn_Minion`), 0..1. */
+  summon: number;
   /** Damage splat opacity and its number. */
   splat: number;
   splatValue: number;
@@ -84,23 +94,27 @@ export interface SceneState {
   tier: number;
   /** Our final place on the End step, else 0. */
   place: number;
+  /** The leaderboard frame's glow, 0..1 (on from the first combat, recording 0:13.5). */
+  glow: number;
   objects: Record<string, Obj>;
 }
 
 /** The fields of `Obj` a track may change. */
 export type NumProp =
   | 'x' | 'y' | 'z' | 'scale' | 'rot' | 'tilt' | 'alpha' | 'lift' | 'pop' | 'flash' | 'dissolve' | 'shake' | 'shield'
-  | 'splat';
+  | 'splat' | 'summon';
 export type StepProp =
   | 'kind' | 'attack' | 'health' | 'armor' | 'attackTone' | 'healthTone' | 'golden' | 'taunt' | 'reborn'
   | 'poisonous' | 'venomous' | 'windfury' | 'stealth' | 'frozen' | 'deathrattle' | 'used' | 'splatValue' | 'tier'
-  | 'cardId' | 'opponent';
-export type GlobalProp = 'board' | 'gold' | 'maxGold' | 'tier' | 'place' | 'phase';
+  | 'cardId' | 'opponent' | 'rank' | 'ours' | 'fighting' | 'maxHealth';
+export type GlobalProp = 'board' | 'gold' | 'maxGold' | 'tier' | 'place' | 'phase' | 'glow';
 
 export const NUM_PROPS: readonly NumProp[] = [
   'x', 'y', 'z', 'scale', 'rot', 'tilt', 'alpha', 'lift', 'pop', 'flash', 'dissolve', 'shake', 'shield', 'splat',
+  'summon',
 ];
 export const STEP_PROPS: readonly StepProp[] = [
   'kind', 'attack', 'health', 'armor', 'attackTone', 'healthTone', 'golden', 'taunt', 'reborn', 'poisonous',
   'venomous', 'windfury', 'stealth', 'frozen', 'deathrattle', 'used', 'splatValue', 'tier', 'cardId', 'opponent',
+  'rank', 'ours', 'fighting', 'maxHealth',
 ];

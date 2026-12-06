@@ -98,9 +98,11 @@ function family(def: MatDef, get: TexGetter): Built {
     const r = def.tex[slot];
     return r ? get(r) : null;
   };
+  // A whole turn of offset is nothing to a repeating texture, but our card art is clamped: the portrait of a tavern
+  // spell (offset v 1.015) would show the art's top row stretched. Only the fraction is kept.
   const st = (slot: string): THREE.Vector4 => {
     const r = def.tex[slot];
-    return r ? new THREE.Vector4(r.scale[0], r.scale[1], r.offset[0], r.offset[1]) : new THREE.Vector4(1, 1, 0, 0);
+    return r ? new THREE.Vector4(r.scale[0], r.scale[1], r.offset[0] % 1, r.offset[1] % 1) : new THREE.Vector4(1, 1, 0, 0);
   };
   const col = (k: string, d: readonly number[] = [1, 1, 1, 1]): THREE.Vector4 => {
     const c = def.colors[k] ?? d;
@@ -113,7 +115,28 @@ function family(def: MatDef, get: TexGetter): Built {
     tint: { value: col('_Color') }, lightBlend: { value: f('_LightingBlend', 0) },
   };
 
-  if (sh.startsWith('Hero/Multiply')) {
+  if (sh === 'Custom/FX/FX_XPBar') {
+    // The leaderboard tile's health bar (допущение: the shader is not disassembled): left of `_Percent` the fill
+    // colour (`_Color`, the code sets it), the rest `_DarkColor`, both shaded by the glass texture's left column.
+    u.pct = { value: f('_Percent', 1) };
+    u.darkC = { value: col('_DarkColor', [0.3, 0.3, 0.3, 1]) };
+    return {
+      family: 'opaque', uniforms: u,
+      frag: `uniform sampler2D map; uniform vec4 tint; uniform vec4 darkC; uniform float pct;
+        void main(){ float on = step(vUv.x, pct); vec3 glass = texture2D(map, vec2(0.25, vUv.y)).rgb;
+          vec3 c = mix(darkC.rgb * 0.35, tint.rgb, on) * (0.45 + 0.9 * glass); gl_FragColor = vec4(fx(c), uFade); }`,
+    };
+  }
+  if (sh === 'Uber/UberCardBack' || sh === 'Obsolete/Pegasus/UnlitTransparent') {
+    // The crown of the first place (its flame layers are not drawn: допущение) and the atlas icons: the main texture
+    // with its alpha.
+    return {
+      family: 'alpha', uniforms: u,
+      frag: `uniform sampler2D map; uniform vec4 tint;
+        void main(){ vec4 t = texture2D(map, vUv) * tint; gl_FragColor = vec4(fx(t.rgb), t.a * uFade); }`,
+    };
+  }
+  if (sh.startsWith('Hero/Multiply') || sh.endsWith('Particle Multiply')) {
     // DXBC: out.rgb = tex.rgb + vertexColor * _Color * (1 + _LightingBlend * (ambient + mainLight - 1)); DstColor Zero.
     return {
       family: 'multiply', uniforms: u,

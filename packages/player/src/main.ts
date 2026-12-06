@@ -8,7 +8,8 @@ import { readLang, writeLang } from './storage.ts';
 import { icon, mdiFileDownloadOutline, mdiFolderOpenOutline } from './ui/icons.ts';
 
 // The local dev page (design.md §Р5): open a file, drop one on the window, or ?src=<same-origin path>, ?id=<site id>;
-// ?lang=en. Never published: the site gets only embed.html (P6).
+// ?lang=en; ?cdn=<same-origin path/> the card pictures of a host that serves them itself (mountReplayPlayer's
+// cardImageBase). Never published: the site gets only embed.html (P6).
 
 const params = new URLSearchParams(location.search);
 let lang: Lang = ((): Lang => {
@@ -107,6 +108,12 @@ window.addEventListener('drop', e => {
   if (file) openFile(file);
 });
 
+/** `?cdn=`: a path of this host ending in a slash; any other value (another host, a scheme) keeps the CDN. */
+function cardImageBaseOf(query: URLSearchParams): string {
+  const asked = query.get('cdn');
+  return asked !== null && /^\/(?!\/)[\w./-]*\/$/.test(asked) && !asked.includes('..') ? asked : DEFAULT_CARD_IMAGE_BASE;
+}
+
 /** ?src only on this host (no request leaves for another), ?id as the site's id. */
 function sourceOf(query: URLSearchParams): ReplaySource | null {
   const src = query.get('src');
@@ -156,7 +163,7 @@ function mount(startStep: number): void {
   handle = createPlayer(host, {
     source,
     assetsBase: DEFAULT_ASSETS_BASE,
-    cardImageBase: DEFAULT_CARD_IMAGE_BASE,
+    cardImageBase: cardImageBaseOf(params),
     lang,
     autoplay: false,
     startStep,

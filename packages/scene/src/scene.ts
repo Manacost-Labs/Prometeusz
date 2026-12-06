@@ -3,12 +3,13 @@
 // `sceneAt(timeline(step), t)`; without animation it is `snapshot(step)`.
 import * as THREE from 'three';
 import type { BgReplay, BgStep } from '@hearthpulse/hpr';
-import { choreograph, receives, type Timeline } from './choreo.ts';
+import { boardTurnAt, choreograph, crossfadeAlpha, receives, type Timeline } from './choreo.ts';
 import { cardAt, type CardSpot } from './hit.ts';
 import type { Obj, SceneState } from './model.ts';
 import { artUrl, CARD_IMAGE_BASE, isRenderUrl, PackError, readPack, RENDER_TEXTURE_WIDTH, renderUrls, type Lang, type PackInfo } from './pack.ts';
 import type { ActorContext } from './render/actors.ts';
-import { disposeKit, loadKit } from './render/kit.ts';
+import { disposeKit, loadKit, type TemplateName } from './render/kit.ts';
+import { templatesOf } from './render/needs.ts';
 import type { TexRef } from './render/materials.ts';
 import { canvasDigits, Digits, parseFnt } from './render/numbers.ts';
 import { Playback } from './playback.ts';
@@ -50,6 +51,12 @@ export interface ReplayScene {
   resize(cssWidth: number, cssHeight: number, dpr: number): void;
   on(event: SceneEvent, cb: (detail: string) => void): () => void;
   dispose(): void;
+}
+
+/** The opacity of the table before a board turn over the frame of a playing step (`crossfadeAlpha`), else 0. */
+export function fadeOf(playing: { tl: Timeline; t: number } | null): number {
+  const turn = playing ? boardTurnAt(playing.tl) : null;
+  return playing && turn !== null ? crossfadeAlpha(playing.t - turn) : 0;
 }
 
 /** Steps whose card textures are asked for ahead of the one shown (AC14). */
@@ -155,6 +162,28 @@ export class StepScenes {
 
 type TexturePack = Pick<PackInfo, 'base' | 'artPattern' | 'artAlias' | 'artMissing' | 'renders'>;
 
+/**
+ * The actor templates the replay's frames draw (review P2d m6): the scene downloads only their meshes. Each frame's
+ * snapshot goes through `templatesOf`; what only a step's animation shows comes with what it shows on: a splat and a
+ * summon's glow with any minion or hero, deathrattle with any minion (a mechanic of the card data, which loads beside
+ * the meshes), the coins with any gold.
+ */
+export function neededTemplates(replay: BgReplay): Set<TemplateName> {
+  const want = new Set<TemplateName>();
+  const contexts = frameContexts(replay.steps);
+  replay.steps.forEach(({ frame }, i) => {
+    const snap = snapshot(frame, contexts[i] as FrameContext);
+    for (const key in snap.objects) {
+      const o = snap.objects[key] as Obj;
+      for (const n of templatesOf(o)) want.add(n);
+      if (o.kind === 'minion') want.add('summonGlow').add('deathrattle').add('splat');
+      if (o.kind === 'hero') want.add('splat');
+    }
+    if (frame.maxGold > 0) want.add('coin');
+  });
+  return want;
+}
+
 /** Texture URLs the objects of a scene need: portraits and renders from the pack (renders it lacks from the CDN). */
 export function textureUrls(state: SceneState, pack: TexturePack, goldenOf: (id: string) => string, lang: Lang): string[] {
   const out = new Set<string>();
@@ -193,11 +222,16 @@ function standIn(name: string | null, w: number, h: number, rim: boolean): THREE
   const g = c.getContext('2d');
   if (g) {
     g.fillStyle = PALETTE.slotEmpty;
-    g.fillRect(0, 0, w, h);
     if (rim) {
+      // A card render's own footprint in its picture (pack renders: x 4-91 %, y 8-89 %): a stand-in in the hand is no
+      // taller than the cards beside it.
+      const [x0, y0, x1, y1] = [0.04 * w, 0.085 * h, 0.905 * w, 0.885 * h];
+      g.fillRect(x0, y0, x1 - x0, y1 - y0);
       g.strokeStyle = PALETTE.acting;
       g.lineWidth = 8;
-      g.strokeRect(4, 4, w - 8, h - 8);
+      g.strokeRect(x0 + 4, y0 + 4, x1 - x0 - 8, y1 - y0 - 8);
+    } else {
+      g.fillRect(0, 0, w, h);
     }
     g.font = `700 ${Math.round(w / 9)}px system-ui, "Segoe UI", Roboto, Arial, sans-serif`;
     g.textAlign = 'center';
@@ -311,7 +345,7 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
   loader.setCrossOrigin('anonymous');
   const [cards, kit, digits] = await Promise.all([
     resolveCards(o.cards, pack),
-    deps.kit(pack.scene, pack.models, pack.base),
+    deps.kit(pack.scene, pack.models, pack.base, neededTemplates(o.replay)),
     loadDigits(pack, loader),
   ]);
   const goldenOf = (id: string): string => cards[id]?.golden ?? id;
@@ -493,7 +527,7 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
   };
   const draw = (now: number): void => {
     const reduced = playback.reducedMotion;
-    view.draw(playback.state, reduced ? 0 : (now - clock0) / 1000, playback.marks, playback.marksAlpha(marksOn));
+    view.draw(playback.state, reduced ? 0 : (now - clock0) / 1000, playback.marks, playback.marksAlpha(marksOn), reduced ? 0 : fadeOf(playback.playing));
   };
   const frame = (now: number): void => {
     raf = requestAnimationFrame(frame);

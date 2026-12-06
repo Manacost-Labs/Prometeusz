@@ -26,6 +26,9 @@ export interface Loaded {
 
 export type Placement = 'first' | 'win' | 'lost';
 
+/** A corner of a table (`Corners/BL_Corner`...), the root its Animator turns. */
+const CORNER = /\/Corners\/(BL|BR|TL|TR)_Corner$/;
+
 /** A hero offered at the start: everything relative to the card root (`Bacon_Leaderboard_Hero`, root not applied). */
 export interface HeroOptionKit {
   /** The card with its portrait slot, the purple name ribbon, the frame and Reroll's empty plate. */
@@ -327,7 +330,7 @@ function corners(board: SecInstance, loaded: Loaded): CornerRig[] {
   const world = hierarchy(board, true);
   const out: CornerRig[] = [];
   for (const a of board.animators ?? []) {
-    if (!/\/Corners\/(BL|BR|TL|TR)_Corner$/.test(a.path)) continue;
+    if (!CORNER.test(a.path)) continue;
     const states = (a.layers?.[0]?.states ?? []) as { name: string; clip?: string; pose?: Record<string, Pose> | null }[];
     const toCombat = states.find((s) => /_FlipToCombat$/.test(s.name));
     const toShop = states.find((s) => /_FlipToShop$/.test(s.name));
@@ -336,10 +339,11 @@ function corners(board: SecInstance, loaded: Loaded): CornerRig[] {
     const parent = t ? world[t.parent] : undefined;
     const self = world[i];
     if (!toCombat || !t || !parent || !self) continue;
-    // What the states' poses say of nodes inside the branches (scale, a node off) holds whatever the face.
+    // What the states' poses say of nodes inside the branches holds whatever the face: `p`, `r` and `active`; a node
+    // keeps its own scale (docs/assets.md "Animators": the TL root's y 0.1 on PC), as the still table takes poses.
     const inner: Record<string, Pose> = {};
     for (const st of [toCombat, toShop]) {
-      for (const [path, pose] of Object.entries(st?.pose ?? {})) {
+      for (const [path, { s: _scale, ...pose }] of Object.entries(st?.pose ?? {})) {
         if (path.startsWith(`${a.path}/`) && path.slice(a.path.length + 1).includes('/')) inner[path] = { ...inner[path], ...pose };
       }
     }
@@ -363,12 +367,17 @@ function flipped(active: Readonly<Record<string, boolean>>): Record<string, bool
   return Object.fromEntries(Object.entries(active).map(([k, v]) => [k, !v]));
 }
 
-/** The corners of both tables the rigs draw, as path prefixes to leave out of the still tables. */
-function cornerPathsOf(rigs: readonly CornerRig[], tavern: SecInstance): ScreenKit['cornerPaths'] {
-  const names = new Set(rigs.map((r) => r.path.slice(r.path.lastIndexOf('/') + 1)));
+/**
+ * The corners of both tables the rigs draw (those whose combat table's Animator has a `*_FlipToCombat` state), as path
+ * prefixes the still tables leave out.
+ */
+export function cornerPaths(scene: SecScene): ScreenKit['cornerPaths'] {
+  const rigged = (scene.boards.combat.animators ?? []).filter((a) => CORNER.test(a.path)
+    && (a.layers?.[0]?.states ?? []).some((s) => /_FlipToCombat$/.test(s.name))).map((a) => a.path);
+  const names = new Set(rigged.map(name));
   return {
-    combat: rigs.map((r) => `${r.path}/`),
-    tavern: tavern.transforms.filter((t) => /\/Corners\/(BL|BR|TL|TR)_Corner$/.test(t.path) && names.has(name(t.path))).map((t) => `${t.path}/`),
+    combat: rigged.map((p) => `${p}/`),
+    tavern: scene.boards.tavern.transforms.filter((t) => CORNER.test(t.path) && names.has(name(t.path))).map((t) => `${t.path}/`),
   };
 }
 
@@ -383,7 +392,7 @@ export function screenKit(scene: SecScene, loaded: Loaded): ScreenKit {
     place: placeKit,
     placeHero: hero,
     corners: rigs,
-    cornerPaths: cornerPathsOf(rigs, scene.boards.tavern),
+    cornerPaths: cornerPaths(scene),
     clips: new Map(),
   };
 }
