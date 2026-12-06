@@ -1,0 +1,925 @@
+"""Particle effects of the scene (`scene/particles.json`): the ParticleSystems, their renderers and the TrailRenderers
+of the prefabs `scene.toml` lists under `[effects]`, when the effect's FSM plays, stops, shows and moves them, and the
+blend state of each particle material from its shader's serialized ShaderLab state.
+
+Prototype: R5 in the task folder (`particles/scripts/ps_convert.py`, `shader_state.py`, `proto_prep.py`) and its
+deterministic runtime `particles/proto/ps.js`, which reads systems in this form. Only asset data is read: typetrees of
+Unity's built-in components, material properties and the shader's `m_ParsedForm` state (Blend, ZWrite, property
+names); no shader program and no game code. Positions stay in Unity space, relative to the effect root (the player
+places the root), like actors in `scene.json`.
+"""
+
+from __future__ import annotations
+
+import io
+import math
+from collections.abc import Callable
+from dataclasses import fields as dataclass_fields
+
+import numpy as np
+from PIL import Image
+
+from hp_assets.scene import fsm as fsm_source
+from hp_assets.scene.clips import number
+from hp_assets.scene.export import MissingObject, Part, matches
+from hp_assets.scene.verify import PARTICLES_VERSION, SCENE_VERSION
+
+QUALITY = 90  # lossy WebP of particle textures (R5: 59 textures 4.4 MB in the client, 0.74 MB at q90)
+PART_FIELDS = {f.name for f in dataclass_fields(Part)}
+EFFECT_FIELDS = PART_FIELDS | {"play", "stop", "setup", "branch", "variants", "fsm", "hold"}
+
+BLEND_FACTORS = ("Zero", "One", "DstColor", "SrcColor", "OneMinusDstColor", "SrcAlpha", "OneMinusSrcColor", "DstAlpha",
+                 "OneMinusDstAlpha", "SrcAlphaSaturate", "OneMinusSrcAlpha")
+# Passes that draw no colour; the first other pass of the first subshader is the one the PC client draws with.
+NO_COLOR_PASSES = {"ShadowCaster", "DepthOnly", "DepthNormals", "DepthNormalsOnly", "Meta", "MotionVectors"}
+# Module flags of the serialized ParticleSystem -> short name in `modules` (the R5 tables use the same names).
+MODULES = {
+    "ShapeModule": "shape", "EmissionModule": "emis", "SizeModule": "sizeOL", "RotationModule": "rotOL",
+    "ColorModule": "colOL", "UVModule": "sheet", "VelocityModule": "velOL", "InheritVelocityModule": "inherit",
+    "LifetimeByEmitterSpeedModule": "lifeBySpeed", "ForceModule": "forceOL", "ExternalForcesModule": "extForce",
+    "ClampVelocityModule": "limitVel", "NoiseModule": "noise", "SizeBySpeedModule": "sizeBySpeed",
+    "RotationBySpeedModule": "rotBySpeed", "ColorBySpeedModule": "colBySpeed", "CollisionModule": "collision",
+    "TriggerModule": "trigger", "SubModule": "sub", "LightsModule": "lights", "TrailModule": "trails",
+    "CustomDataModule": "custom",
+}
+NOT_EXPORTED = ("extForce", "trigger", "lights", "custom")  # none in 37.2's effects; listed in `ignored` if on
+COLOR_PROPS = ("_BaseColor", "_TintColor", "_Color")  # URP particles (they keep a legacy _Color), legacy, Hero
+MAIN_TEXTURES = ("_MainTex", "_BaseMap")  # URP's particle shaders name the main texture _BaseMap
+# Behaviours on a particle node whose fields the system keeps (speed set at run time, render queue, played by events)
+SCRIPTS = ("ParticlePlaybackSpeed", "PlayNewParticles", "SetRenderQue")
+
+
+def particle_webp(image: Image.Image) -> bytes:
+    """Particle textures as lossy WebP: additive sprites and sheets, where q90 is not told apart on the board."""
+    buffer = io.BytesIO()
+    image.save(buffer, "WEBP", quality=QUALITY, alpha_quality=100, method=6)
+    return buffer.getvalue()
+
+
+particle_webp.quality = QUALITY  # type: ignore[attr-defined]
+
+
+def vec(value: dict, axes: str = "xyz") -> list:
+    return [number(value[a]) for a in axes]
+
+
+def curve(value: dict | None) -> list[list]:
+    """AnimationCurve keys as `[t, v, in, out]` (a weighted key adds `wm, win, wout`); normalized time 0..1."""
+    keys = []
+    for key in (value or {}).get("m_Curve", []):
+        row = [number(key["time"]), number(key["value"]), number(key["inSlope"]), number(key["outSlope"])]
+        if key.get("weightedMode"):
+            row += [key["weightedMode"], number(key.get("inWeight", 0)), number(key.get("outWeight", 0))]
+        keys.append(row)
+    return keys
+
+
+def min_max_curve(value: dict | None) -> dict | None:
+    """MinMaxCurve `{m: 0 const | 1 curve | 2 two curves | 3 two consts, s: scalar, n: minScalar, c: max curve,
+    d: min curve}`."""
+    if value is None:
+        return None
+    mode = value["minMaxState"]
+    result = {"m": mode, "s": number(value["scalar"]), "n": number(value.get("minScalar", 0.0))}
+    if mode in (1, 2):
+        result["c"] = curve(value.get("maxCurve"))
+    if mode == 2:
+        result["d"] = curve(value.get("minCurve"))
+    return result
+
+
+def color(value: dict) -> list:
+    return [number(value[c]) for c in "rgba"]
+
+
+def gradient(value: dict) -> dict:
+    """Gradient `{c: [[t, r, g, b]], a: [[t, a]], f: 1 fixed | 0 blend}`; times 0..1 (stored as 0..65535)."""
+    colors = [[number(value[f"ctime{i}"] / 65535), *color(value[f"key{i}"])[:3]]
+              for i in range(value["m_NumColorKeys"])]
+    alphas = [[number(value[f"atime{i}"] / 65535), number(value[f"key{i}"]["a"])]
+              for i in range(value["m_NumAlphaKeys"])]
+    return {"c": colors, "a": alphas, "f": 1 if value.get("m_Mode") == 1 else 0}
+
+
+def min_max_gradient(value: dict) -> dict:
+    """MinMaxGradient `{m: 0 color | 1 gradient | 2 two colors | 3 two gradients | 4 random color, a, b, ga, gb}`."""
+    mode = value["minMaxState"]
+    result = {"m": mode, "a": color(value["maxColor"]), "b": color(value["minColor"])}
+    if mode in (1, 3, 4):
+        result["ga"] = gradient(value["maxGradient"])
+    if mode == 3:
+        result["gb"] = gradient(value["minGradient"])
+    return result
+
+
+def largest(value: dict | None) -> float:
+    """The largest value a MinMaxCurve can take (lifetimes, delays: how long an effect can last)."""
+    if value is None:
+        return 0.0
+    if value["m"] in (1, 2):
+        keys = [k[1] for k in value.get("c", [])] + [k[1] for k in value.get("d", [])]
+        return float(value["s"]) * max([float(k) for k in keys if isinstance(k, int | float)] or [1.0])
+    if value["m"] == 0:
+        return float(value["s"])
+    return max(float(value["s"]), float(value["n"]))
+
+
+def _state_value(entry: dict) -> dict:
+    """A SerializedShaderFloatValue: its value and, when the state reads a property (`Blend [_SrcBlend]`), its name."""
+    name = entry.get("name") or ""
+    return {"val": entry.get("val"), "prop": name if name and not name.startswith("<") else ""}
+
+
+def shader_state(tree: dict) -> dict | None:
+    """Blend, ZWrite, ZTest and Cull of the pass the client draws with, and the shader's property names, from
+    `Shader.m_ParsedForm` (asset data: the ShaderLab state, not the programs). None without a parsed form."""
+    form = tree.get("m_ParsedForm") or {}
+    subshaders = form.get("m_SubShaders") or []
+    if not subshaders:
+        return None
+    passes = subshaders[0].get("m_Passes", [])
+
+    def light_mode(item: dict) -> str:
+        tags = (item.get("m_State", {}).get("m_Tags") or {}).get("tags", [])
+        return dict((t[0], t[1]) for t in tags).get("LightMode", "")
+
+    drawn = next((p for p in passes if light_mode(p) not in NO_COLOR_PASSES), passes[0] if passes else None)
+    if drawn is None:
+        return None
+    state = drawn["m_State"]
+    target = state["rtBlend0"] if "rtBlend0" in state else state["rtBlend"][0]
+    return {
+        "shader": form.get("m_Name", ""),
+        "props": [p["m_Name"] for p in form.get("m_PropInfo", {}).get("m_Props", [])],
+        "pass": state.get("m_Name", ""),
+        "src": _state_value(target["srcBlend"]), "dst": _state_value(target["destBlend"]),
+        "srcA": _state_value(target["srcBlendAlpha"]), "dstA": _state_value(target["destBlendAlpha"]),
+        "op": _state_value(target["blendOp"]),
+        "zWrite": _state_value(state["zWrite"]), "zTest": _state_value(state["zTest"]),
+        "cull": _state_value(state["culling"]),
+    }
+
+
+def resolved(value: dict, floats: dict) -> float | None:
+    """A state value; one the shader reads from a material property takes the material's float."""
+    if value["prop"] and value["prop"] in floats:
+        return floats[value["prop"]]
+    return value["val"]
+
+
+def factor(value: dict, floats: dict) -> str | None:
+    number_ = resolved(value, floats)
+    if number_ is None:
+        return None
+    index = int(number_)
+    return BLEND_FACTORS[index] if 0 <= index < len(BLEND_FACTORS) else None
+
+
+def particle_material(material: dict, state: dict | None, textures: dict[str, dict]) -> dict:
+    """What the particle runtime draws a material with: blend factors (the material's floats where the shader reads
+    them: `Particles_Transparent` `_RgbSrcBlend`/`_RgbDstBlend`, `FX/CommonFX`), colour property and multiplier, the
+    main texture (`_MainTex`, URP `_BaseMap`). The multiplier is the one R5 matched to the video: x2 for a legacy
+    `_TintColor`, `_Intensity` where the shader has it, x1 for `_Color` (`Hero/Particle/Particle Additive` takes
+    `_Color`)."""
+    floats, colors = material.get("floats", {}), material.get("colors", {})
+    props = state["props"] if state else []
+    color_prop = next((p for p in COLOR_PROPS if p in props and p in colors), None)
+    if color_prop is None:
+        color_prop = next((p for p in COLOR_PROPS if p in colors), None)
+    if "_Intensity" in props and "_Intensity" in floats:
+        multiplier = floats["_Intensity"]
+    else:
+        multiplier = 2.0 if color_prop == "_TintColor" else 1.0
+    slots = material.get("tex", {})
+    main = next((slots[slot] for slot in MAIN_TEXTURES if slot in slots), None)
+    result = {
+        "id": material["id"],
+        "name": material["name"],
+        "shader": material.get("shader"),
+        "keywords": material.get("keywords", []),
+        "queue": material.get("queue", -1),
+        "colorProp": color_prop,
+        "tint": [number(c) for c in colors.get(color_prop, [1.0, 1.0, 1.0, 1.0])] if color_prop else [1.0] * 4,
+        "mul": number(multiplier),
+        "tex": main["tex"] if main and "file" in textures.get(main["tex"], {}) else None,
+        "texST": [number(v) for v in (*main["scale"], *main["offset"])] if main else [1.0, 1.0, 0.0, 0.0],
+    }
+    if state is None:
+        result["state"] = None
+        return result
+    result.update({
+        "src": factor(state["src"], floats), "dst": factor(state["dst"], floats),
+        "srcA": factor(state["srcA"], floats), "dstA": factor(state["dstA"], floats),
+        "op": resolved(state["op"], floats), "zWrite": bool(resolved(state["zWrite"], floats)),
+        "zTest": resolved(state["zTest"], floats), "cull": resolved(state["cull"], floats),
+    })
+    result["vertexColor"] = (result["src"], result["dst"]) != ("One", "Zero")
+    return result
+
+
+def quat_matrix(r: list) -> np.ndarray:
+    x, y, z, w = r
+    return np.array([
+        [1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)],
+        [2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)],
+        [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)],
+    ])
+
+
+def trs(p: list, r: list, s: list) -> np.ndarray:
+    matrix = np.eye(4)
+    matrix[:3, :3] = quat_matrix(r) * np.array(s, dtype=float)
+    matrix[:3, 3] = p
+    return matrix
+
+
+def matrices(transforms: list[dict]) -> list[np.ndarray]:
+    """Each transform relative to the effect root (the root's own transform is the player's: identity)."""
+    result: list[np.ndarray] = []
+    for transform in transforms:
+        parent = transform["parent"]
+        if parent < 0:
+            result.append(np.eye(4))
+        else:
+            result.append(result[parent] @ trs(transform["p"], transform["r"], transform["s"]))
+    return result
+
+
+def matrix_quat(rotation: np.ndarray) -> list[float]:
+    trace = rotation[0, 0] + rotation[1, 1] + rotation[2, 2]
+    if trace > 0:
+        k = 0.5 / math.sqrt(trace + 1.0)
+        q = [(rotation[2, 1] - rotation[1, 2]) * k, (rotation[0, 2] - rotation[2, 0]) * k,
+             (rotation[1, 0] - rotation[0, 1]) * k, 0.25 / k]
+    elif rotation[0, 0] > rotation[1, 1] and rotation[0, 0] > rotation[2, 2]:
+        k = 2.0 * math.sqrt(1.0 + rotation[0, 0] - rotation[1, 1] - rotation[2, 2])
+        q = [0.25 * k, (rotation[0, 1] + rotation[1, 0]) / k, (rotation[0, 2] + rotation[2, 0]) / k,
+             (rotation[2, 1] - rotation[1, 2]) / k]
+    elif rotation[1, 1] > rotation[2, 2]:
+        k = 2.0 * math.sqrt(1.0 + rotation[1, 1] - rotation[0, 0] - rotation[2, 2])
+        q = [(rotation[0, 1] + rotation[1, 0]) / k, 0.25 * k, (rotation[1, 2] + rotation[2, 1]) / k,
+             (rotation[0, 2] - rotation[2, 0]) / k]
+    else:
+        k = 2.0 * math.sqrt(1.0 + rotation[2, 2] - rotation[0, 0] - rotation[1, 1])
+        q = [(rotation[0, 2] + rotation[2, 0]) / k, (rotation[1, 2] + rotation[2, 1]) / k, 0.25 * k,
+             (rotation[1, 0] - rotation[0, 1]) / k]
+    return q
+
+
+def decompose(matrix: np.ndarray) -> dict:
+    """`{p, q, s}` of a TRS matrix (a negative determinant goes to the X scale)."""
+    basis = matrix[:3, :3]
+    scale = np.linalg.norm(basis, axis=0)
+    if np.linalg.det(basis) < 0:
+        scale[0] = -scale[0]
+    safe = np.where(np.abs(scale) > 1e-12, scale, 1.0)
+    rotation = np.eye(3) if np.all(np.abs(scale) <= 1e-12) else basis / safe
+    return {"p": [number(v) + 0.0 for v in matrix[:3, 3]], "q": [number(v) + 0.0 for v in matrix_quat(rotation)],
+            "s": [number(v) + 0.0 for v in scale]}
+
+
+def covers(op: dict, path: str) -> bool:
+    """Whether an op on `op["node"]` reaches the node `path` (itself, or a descendant when it takes children)."""
+    node = op.get("node")
+    return node is not None and (node == path or (bool(op.get("children")) and path.startswith(node + "/")))
+
+
+def apply_setup(transforms: list[dict], ops: list[dict]) -> list[dict]:
+    """Transforms after the setup states' ops have run to their end values: SetScale/iTweenScaleTo, local
+    SetPosition/iTweenMoveTo, ActivateGameObject (R5: the shield's root is scale 0 in the prefab, 1 by its FSM)."""
+    by_path = {t["path"]: i for i, t in enumerate(transforms)}
+    result = [dict(t) for t in transforms]
+    for op in ops:
+        index = by_path.get(op.get("node", ""))
+        if index is None:
+            continue
+        target = result[index]
+        to = op.get("to")
+        if op["op"] == "scale" and isinstance(to, list):
+            target["s"] = [v if v is not None else old for v, old in zip(to, target["s"], strict=True)]
+        elif op["op"] in ("position", "move") and isinstance(to, list) and op.get("space", 1) == 1:
+            target["p"] = [v if v is not None else old for v, old in zip(to, target["p"], strict=True)]
+        elif op["op"] == "active":
+            target["active"] = op["value"]
+    return result
+
+
+class Activity:
+    """Which nodes are active in the hierarchy at a time: the prefab's flags after setup, then the timeline's
+    ActivateGameObject ops."""
+
+    def __init__(self, transforms: list[dict], ops: list[dict]) -> None:
+        self.parents = {t["path"]: (transforms[t["parent"]]["path"] if t["parent"] >= 0 else None)
+                        for t in transforms}
+        self.own = {t["path"]: bool(t.get("active", True)) for t in transforms}
+        self.ops = [op for op in ops if op["op"] == "active" and "node" in op]
+
+    def at(self, path: str, t: float) -> bool:
+        own = dict(self.own)
+        for op in self.ops:
+            if op["t"] > t + 1e-9:
+                break
+            for node in own:
+                if node == op["node"] or (op["children"] and node.startswith(op["node"] + "/")):
+                    own[node] = op["value"]
+        node: str | None = path
+        while node is not None:
+            if not own.get(node, True):
+                return False
+            node = self.parents.get(node)
+        return True
+
+    def first_active(self, path: str) -> float | None:
+        """When the node is first active: 0, or the first ActivateGameObject that makes it so."""
+        for t in [0.0, *(op["t"] for op in self.ops)]:
+            if self.at(path, t):
+                return t
+        return None
+
+
+class EffectReader:
+    """Systems, materials and trails of one walked effect prefab."""
+
+    def __init__(self, unity, pool, instance, shader_state_of: Callable[[object], dict | None]) -> None:
+        self.unity, self.pool, self.instance = unity, pool, instance
+        self.state_of = shader_state_of
+        self.materials: list[dict] = []
+        self._material_index: dict[str, int] = {}
+
+    def material(self, owner, pointer) -> int:
+        """Index into the effect's `materials` of a renderer's material (-1 for none); the material and its textures
+        go into the scene pool, particle textures as lossy WebP."""
+        target = self.unity.deref(owner, pointer)
+        if target is None:
+            return -1
+        material_id = self.pool.material(target, particle_webp)
+        if material_id not in self._material_index:
+            entry = self.pool.entry("material", material_id)
+            shader = self.unity.deref(target, self.unity.tree(target)["m_Shader"])
+            state = self.state_of(shader) if shader is not None else None
+            textures = {t["id"]: t for t in self.pool.textures.values()}
+            self._material_index[material_id] = len(self.materials)
+            self.materials.append(particle_material(entry, state, textures))
+        return self._material_index[material_id]
+
+    def mesh(self, owner, pointer) -> str | None:
+        target = self.unity.deref(owner, pointer)
+        return self.pool.mesh(target) if target is not None and target.type.name == "Mesh" else None
+
+    def renderer_mesh(self, owner, pointer) -> tuple[str | None, str | None]:
+        """(mesh id, node path) of a MeshRenderer or SkinnedMeshRenderer a shape emits from."""
+        renderer = self.unity.deref(owner, pointer)
+        if renderer is None:
+            return None, None
+        tree = self.unity.tree(renderer)
+        node = self.instance.paths.get(renderer.path_id)
+        if renderer.type.name == "SkinnedMeshRenderer":
+            return self.mesh(renderer, tree.get("m_Mesh")), node
+        owner_go = self.unity.deref(renderer, tree.get("m_GameObject"))
+        for entry in (self.unity.tree(owner_go).get("m_Component", []) if owner_go is not None else []):
+            component = self.unity.deref(owner_go, entry["component"])
+            if component is not None and component.type.name == "MeshFilter":
+                return self.mesh(component, self.unity.tree(component).get("m_Mesh")), node
+        return None, node
+
+    def shape(self, ps, module: dict) -> dict:
+        radius, arc = module["radius"], module["arc"]
+        result = {
+            "type": module["type"], "radius": number(radius["value"]), "radiusMode": radius.get("mode", 0),
+            "radiusSpread": number(radius.get("spread", 0.0)), "thick": number(module.get("radiusThickness", 1.0)),
+            "arc": number(arc["value"]), "arcMode": arc.get("mode", 0), "arcSpread": number(arc.get("spread", 0.0)),
+            "arcSpeed": min_max_curve(arc.get("speed")), "angle": number(module.get("angle", 25.0)),
+            "length": number(module.get("length", 5.0)), "donut": number(module.get("donutRadius", 0.2)),
+            "boxThickness": vec(module.get("boxThickness", {"x": 0, "y": 0, "z": 0})),
+            "pos": vec(module["m_Position"]), "rot": vec(module["m_Rotation"]), "scale": vec(module["m_Scale"]),
+            "randDir": number(module.get("randomDirectionAmount", 0.0)),
+            "sphDir": number(module.get("sphericalDirectionAmount", 0.0)),
+            "randPos": number(module.get("randomPositionAmount", 0.0)),
+            "align": bool(module.get("alignToDirection", False)),
+        }
+        if module["type"] in (6, 13, 14):  # mesh, mesh renderer, skinned mesh renderer
+            if module["type"] == 6:
+                mesh, node = self.mesh(ps, module.get("m_Mesh")), None
+            else:
+                key = "m_MeshRenderer" if module["type"] == 13 else "m_SkinnedMeshRenderer"
+                mesh, node = self.renderer_mesh(ps, module.get(key))
+            result.update({"mesh": mesh, "placement": module.get("placementMode", 0),
+                           "normalOffset": number(module.get("m_MeshNormalOffset", 0.0)),
+                           "meshColors": bool(module.get("m_UseMeshColors", True))})
+            if node is not None:
+                result["meshNode"] = node
+            if module.get("m_UseMeshMaterialIndex"):
+                result["meshMaterial"] = module.get("m_MeshMaterialIndex", 0)
+        return result
+
+    def system(self, fx: dict, matrix: np.ndarray, ps_index: dict[int, int], planes: Callable[[dict], list]) -> dict:
+        ps = self.unity.tree(fx["ps"])
+        initial = ps["InitialModule"]
+        on = [short for name, short in MODULES.items() if (ps.get(name) or {}).get("enabled")]
+        result: dict = {
+            "path": fx["path"],
+            "t": fx["t"],
+            "xf": decompose(matrix),
+            "space": ps["moveWithTransform"],
+            "scaling": ps["scalingMode"],
+            "seed": None if ps["autoRandomSeed"] else ps["randomSeed"],
+            "main": {
+                "duration": number(ps["lengthInSec"]), "loop": bool(ps["looping"]), "prewarm": bool(ps["prewarm"]),
+                "playOnAwake": bool(ps["playOnAwake"]), "simSpeed": number(ps["simulationSpeed"]),
+                "stopAction": ps.get("stopAction", 0), "emitterVelocity": ps.get("emitterVelocityMode", 0),
+                "delay": min_max_curve(ps["startDelay"]),
+                "lifetime": min_max_curve(initial["startLifetime"]), "speed": min_max_curve(initial["startSpeed"]),
+                "size": [min_max_curve(initial["startSize"]), min_max_curve(initial["startSizeY"]),
+                         min_max_curve(initial["startSizeZ"])],
+                "size3": bool(initial.get("size3D")),
+                "rot": [min_max_curve(initial["startRotationX"]), min_max_curve(initial["startRotationY"]),
+                        min_max_curve(initial["startRotation"])],
+                "rot3": bool(initial.get("rotation3D")),
+                "flip": number(initial.get("randomizeRotationDirection", 0.0)),
+                "color": min_max_gradient(initial["startColor"]),
+                "gravity": min_max_curve(initial["gravityModifier"]), "max": initial["maxNumParticles"],
+            },
+            "modules": on,
+        }
+        if ps.get("moveWithCustomTransform", {}) and (ps["moveWithCustomTransform"] or {}).get("m_PathID"):
+            result["customSpace"] = self.instance.paths.get(ps["moveWithCustomTransform"]["m_PathID"])
+        if ignored := [name for name in NOT_EXPORTED if name in on]:
+            result["ignored"] = ignored
+        result["emission"] = self.emission(ps["EmissionModule"]) if "emis" in on else None
+        result["shape"] = self.shape(fx["ps"], ps["ShapeModule"]) if "shape" in on else None
+        self.modules(ps, on, result, ps_index, planes)
+        result["render"] = self.render(fx)
+        return result
+
+    def emission(self, module: dict) -> dict:
+        result = {"rate": min_max_curve(module["rateOverTime"]), "bursts": [
+            {"t": number(b["time"]), "count": min_max_curve(b["countCurve"]), "cycles": b.get("cycleCount", 1),
+             "interval": number(b.get("repeatInterval", 0.01)), "p": number(b.get("probability", 1.0))}
+            for b in module.get("m_Bursts", [])[: module.get("m_BurstCount", len(module.get("m_Bursts", [])))]]}
+        distance = module.get("rateOverDistance")
+        if distance and (distance["scalar"] or distance["minMaxState"] in (1, 2)):
+            result["rateOverDistance"] = min_max_curve(distance)
+        return result
+
+    def modules(self, ps: dict, on: list[str], result: dict, ps_index: dict[int, int], planes) -> None:
+        if "colOL" in on:
+            result["colol"] = min_max_gradient(ps["ColorModule"]["gradient"])
+        if "sizeOL" in on:
+            module = ps["SizeModule"]
+            separate = bool(module.get("separateAxes"))
+            result["sizeol"] = {"x": min_max_curve(module["curve"]), "y": min_max_curve(module["y"]) if separate
+                                else None, "z": min_max_curve(module["z"]) if separate else None, "sep": separate}
+        if "rotOL" in on:
+            module = ps["RotationModule"]
+            separate = bool(module.get("separateAxes"))
+            result["rotol"] = {"x": min_max_curve(module["x"]) if separate else None,
+                               "y": min_max_curve(module["y"]) if separate else None,
+                               "z": min_max_curve(module["curve"]), "sep": separate}
+        if "velOL" in on:
+            module = ps["VelocityModule"]
+            result["vol"] = {
+                "x": min_max_curve(module["x"]), "y": min_max_curve(module["y"]), "z": min_max_curve(module["z"]),
+                "world": bool(module.get("inWorldSpace")), "radial": min_max_curve(module.get("radial")),
+                "orbital": [min_max_curve(module.get(f"orbital{a}")) for a in "XYZ"],
+                "offset": [min_max_curve(module.get(f"orbitalOffset{a}")) for a in "XYZ"],
+                "speedMod": min_max_curve(module.get("speedModifier"))}
+        if "forceOL" in on:
+            module = ps["ForceModule"]
+            result["force"] = {"x": min_max_curve(module["x"]), "y": min_max_curve(module["y"]),
+                               "z": min_max_curve(module["z"]), "world": bool(module.get("inWorldSpace")),
+                               "perFrame": bool(module.get("randomizePerFrame"))}
+        if "limitVel" in on:
+            module = ps["ClampVelocityModule"]
+            separate = bool(module.get("separateAxis"))
+            result["limit"] = {
+                "mag": min_max_curve(module["magnitude"]), "dampen": number(module.get("dampen", 1.0)),
+                "drag": min_max_curve(module.get("drag")), "sep": separate, "world": bool(module.get("inWorldSpace")),
+                "dragBySize": bool(module.get("multiplyDragByParticleSize")),
+                "dragByVelocity": bool(module.get("multiplyDragByParticleVelocity"))}
+            if separate:
+                result["limit"].update({a: min_max_curve(module[a]) for a in "xyz"})
+        if "sheet" in on:
+            module = ps["UVModule"]
+            result["uv"] = {
+                "tx": module["tilesX"], "ty": module["tilesY"], "anim": module["animationType"],
+                "row": module.get("rowIndex", 0) if module.get("rowMode", 1) == 0 else -1,
+                "rowMode": module.get("rowMode", 1), "frame": min_max_curve(module["frameOverTime"]),
+                "start": min_max_curve(module["startFrame"]), "cycles": number(module.get("cycles", 1.0)),
+                "mode": module.get("mode", 0), "timeMode": module.get("timeMode", 0),
+                "fps": number(module.get("fps", 30.0)), "flipU": number(module.get("flipU", 0.0)),
+                "flipV": number(module.get("flipV", 0.0))}
+        if "noise" in on:
+            module = ps["NoiseModule"]
+            result["noise"] = {
+                "strength": min_max_curve(module["strength"]), "strengthY": min_max_curve(module.get("strengthY")),
+                "strengthZ": min_max_curve(module.get("strengthZ")), "sep": bool(module.get("separateAxes")),
+                "freq": number(module["frequency"]), "scroll": min_max_curve(module["scrollSpeed"]),
+                "damping": bool(module.get("damping")), "octaves": module.get("octaves", 1),
+                "octaveMul": number(module.get("octaveMultiplier", 0.5)),
+                "octaveScale": number(module.get("octaveScale", 2.0)), "quality": module.get("quality", 2),
+                "position": min_max_curve(module.get("positionAmount")),
+                "rotation": min_max_curve(module.get("rotationAmount")),
+                "size": min_max_curve(module.get("sizeAmount"))}
+        if "collision" in on:
+            module = ps["CollisionModule"]
+            result["collision"] = {
+                "type": module["type"], "mode": module.get("collisionMode", 0), "planes": planes(module),
+                "dampen": min_max_curve(module["m_Dampen"]), "bounce": min_max_curve(module["m_Bounce"]),
+                "lifetimeLoss": min_max_curve(module["m_EnergyLossOnCollision"]),
+                "minKill": number(module.get("minKillSpeed", 0.0)), "maxKill": number(module.get("maxKillSpeed", 1e4)),
+                "radiusScale": number(module.get("radiusScale", 1.0)), "quality": module.get("quality", 0)}
+        if "sub" in on:
+            subs = []
+            for sub in ps["SubModule"].get("subEmitters", []):
+                pointer = sub.get("emitter") or {}
+                if not pointer.get("m_PathID"):
+                    continue  # an empty slot: Unity emits nothing for it
+                target = ps_index.get(pointer.get("m_PathID", 0), -1)
+                entry = {"sys": target, "type": sub.get("type", 0), "props": sub.get("properties", 0),
+                         "p": number(sub.get("emitProbability", 1.0))}
+                if target < 0:
+                    entry["path"] = self.instance.paths.get(pointer.get("m_PathID", 0))
+                subs.append(entry)
+            result["subs"] = subs
+        if "trails" in on:
+            module = ps["TrailModule"]
+            result["trails"] = {
+                "mode": module.get("mode", 0), "ratio": number(module.get("ratio", 1.0)),
+                "lifetime": min_max_curve(module.get("lifetime")),
+                "minVertexDistance": number(module.get("minVertexDistance", 0.2)),
+                "textureMode": module.get("textureMode", 0), "ribbons": module.get("ribbonCount", 1),
+                "world": bool(module.get("worldSpace")), "dieWithParticles": bool(module.get("dieWithParticles", True)),
+                "sizeAffectsWidth": bool(module.get("sizeAffectsWidth", True)),
+                "sizeAffectsLifetime": bool(module.get("sizeAffectsLifetime")),
+                "inheritColor": bool(module.get("inheritParticleColor", True)),
+                "colorOverLifetime": min_max_gradient(module["colorOverLifetime"]),
+                "width": min_max_curve(module.get("widthOverTrail")),
+                "colorOverTrail": min_max_gradient(module["colorOverTrail"])}
+        if "inherit" in on:
+            module = ps["InheritVelocityModule"]
+            result["inherit"] = {"mode": module.get("m_Mode", 0), "curve": min_max_curve(module.get("m_Curve"))}
+        if "rotBySpeed" in on:
+            module = ps["RotationBySpeedModule"]
+            result["rotBySpeed"] = {"x": min_max_curve(module.get("x")), "y": min_max_curve(module.get("y")),
+                                    "z": min_max_curve(module["curve"]), "sep": bool(module.get("separateAxes")),
+                                    "range": vec(module.get("range", {"x": 0, "y": 1}), "xy")}
+        if "sizeBySpeed" in on:
+            module = ps["SizeBySpeedModule"]
+            result["sizeBySpeed"] = {"x": min_max_curve(module["curve"]), "y": min_max_curve(module.get("y")),
+                                     "z": min_max_curve(module.get("z")), "sep": bool(module.get("separateAxes")),
+                                     "range": vec(module.get("range", {"x": 0, "y": 1}), "xy")}
+        if "colBySpeed" in on:
+            module = ps["ColorBySpeedModule"]
+            result["colBySpeed"] = {"gradient": min_max_gradient(module["gradient"]),
+                                    "range": vec(module.get("range", {"x": 0, "y": 1}), "xy")}
+        if "lifeBySpeed" in on:
+            module = ps["LifetimeByEmitterSpeedModule"]
+            result["lifeBySpeed"] = {"curve": min_max_curve(module.get("m_Curve")),
+                                     "range": vec(module.get("m_Range", {"x": 0, "y": 1}), "xy")}
+
+    def render(self, fx: dict) -> dict:
+        renderer = fx.get("renderer")
+        if renderer is None:
+            return {"mode": 5, "mat": -1, "enabled": False}
+        tree = self.unity.tree(renderer)
+        mode = tree.get("m_RenderMode", 0)
+        pointers = tree.get("m_Materials", [])
+        result = {
+            "mode": mode, "mat": self.material(renderer, pointers[0]) if pointers else -1,
+            "trailMat": self.material(renderer, pointers[1]) if len(pointers) > 1 else -1,
+            "enabled": bool(tree.get("m_Enabled", 1)),
+            "lengthScale": number(tree.get("m_LengthScale", 2.0)),
+            "velocityScale": number(tree.get("m_VelocityScale", 0.0)),
+            "cameraVelocityScale": number(tree.get("m_CameraVelocityScale", 0.0)),
+            "sortMode": tree.get("m_SortMode", 0), "fudge": number(tree.get("m_SortingFudge", 0.0)),
+            "order": tree.get("m_SortingOrder", 0), "layer": tree.get("m_SortingLayerID", 0),
+            "align": tree.get("m_RenderAlignment", 0), "minSize": number(tree.get("m_MinParticleSize", 0.0)),
+            "maxSize": number(tree.get("m_MaxParticleSize", 0.5)), "normal": number(tree.get("m_NormalDirection", 1.0)),
+            "pivot": vec(tree["m_Pivot"]) if "m_Pivot" in tree else [0.0, 0.0, 0.0],
+            "flip": vec(tree["m_Flip"]) if "m_Flip" in tree else [0.0, 0.0, 0.0],
+            "allowRoll": bool(tree.get("m_AllowRoll", True)),
+        }
+        if mode == 4:
+            meshes = [self.mesh(renderer, tree.get(name)) for name in ("m_Mesh", "m_Mesh1", "m_Mesh2", "m_Mesh3")]
+            result["mesh"] = meshes[0]
+            if any(meshes[1:]):
+                result["meshes"] = [m for m in meshes if m]
+                result["meshWeights"] = [number(tree.get(f"m_MeshWeighting{s}", 1.0)) for s in ("", "1", "2", "3")]
+        return result
+
+    def trail_renderer(self, fx: dict) -> dict:
+        tree = self.unity.tree(fx["trail"])
+        parameters = tree.get("m_Parameters", {})
+        return {
+            "path": fx["path"], "t": fx["t"], "shown": fx["shown"],
+            "mats": [self.material(fx["trail"], m) for m in tree.get("m_Materials", [])],
+            "enabled": bool(tree.get("m_Enabled", 1)), "time": number(tree.get("m_Time", 5.0)),
+            "minVertexDistance": number(tree.get("m_MinVertexDistance", 0.1)),
+            "emitting": bool(tree.get("m_Emitting", 1)), "autodestruct": bool(tree.get("m_Autodestruct", 0)),
+            "width": curve(parameters.get("widthCurve")),
+            "widthMultiplier": number(parameters.get("widthMultiplier", 1.0)),
+            "color": gradient(parameters["colorGradient"]) if "colorGradient" in parameters else None,
+            "alignment": parameters.get("alignment", 0), "textureMode": parameters.get("textureMode", 0),
+            "cornerVertices": parameters.get("numCornerVertices", 0),
+            "capVertices": parameters.get("numCapVertices", 0),
+        }
+
+
+def system_span(system: dict) -> float:
+    """Seconds from the system's play to its last particle's death: start delay, emission, lifetime."""
+    main = system["main"]
+    emission = system.get("emission") or {}
+    rate = emission.get("rate")
+    emits = (rate is not None and largest(rate) > 0) or "rateOverDistance" in emission
+    bursts = [b["t"] + max(0, (b["cycles"] or 1) - 1) * b["interval"] for b in emission.get("bursts", [])]
+    emitting = float(main["duration"]) if emits else max(bursts or [0.0])
+    speed = float(main["simSpeed"]) or 1.0
+    return (largest(main["delay"]) + emitting + largest(main["lifetime"])) / speed
+
+
+def finish_times(systems: list[dict]) -> None:
+    """`end` of each system that plays: when its last particle can die (a looping one emits until `stopAt`); a
+    sub-emitter's particles die at most one span after its parent's end."""
+    for system in systems:
+        start = system["playAt"]
+        if start is None or system.get("subOnly"):
+            system["end"] = None
+            continue
+        hide = system.get("hideAt")
+        if system["main"]["loop"]:
+            stop = system.get("stopAt")
+            end = None if stop is None else stop + largest(system["main"]["lifetime"]) / (
+                float(system["main"]["simSpeed"]) or 1.0)
+            if hide is not None:
+                end = hide if end is None else min(end, hide)
+            system["end"] = None if end is None else number(end)
+            continue
+        span = system_span(system)
+        if system.get("stopAt") is not None:
+            span = min(span, system["stopAt"] - start + largest(system["main"]["lifetime"]))
+        system["end"] = number(start + span if hide is None else min(start + span, hide))
+    for _ in range(len(systems)):  # chains of sub-emitters, at most one level per pass
+        for system in systems:
+            if system["end"] is None:
+                continue
+            for sub in system.get("subs", []):
+                child = systems[sub["sys"]] if 0 <= sub["sys"] < len(systems) else None
+                if child is not None and child.get("subOnly"):
+                    end = number(system["end"] + system_span(child))
+                    if child["end"] is None or child["end"] < end:
+                        child["end"] = end
+
+
+def effect_spec(key: str, entry: dict) -> dict:
+    if unknown := set(entry) - EFFECT_FIELDS - {"why"}:
+        raise ValueError(f"scene.toml: unknown fields {sorted(unknown)} in effects.{key}")
+    return entry
+
+
+class EffectBuilder:
+    """Builds `particles.json` from the `[effects]` of `scene.toml` on a SceneBuilder (its walker, pool, FSMs)."""
+
+    def __init__(self, builder) -> None:
+        self.builder = builder
+        self.unity, self.pool = builder.unity, builder.pool
+        self._states: dict[tuple, dict | None] = {}
+
+    def shader_state(self, shader) -> dict | None:
+        key = (shader.assets_file.name, shader.path_id)
+        if key not in self._states:
+            try:
+                self._states[key] = shader_state(self.unity.tree(shader))
+            except (KeyError, IndexError, TypeError):
+                self._states[key] = None
+        return self._states[key]
+
+    def clip_length(self, name: str) -> float | None:
+        return next((float(c["length"]) for c in self.pool.clips.values() if c.get("name") == name
+                     and isinstance(c.get("length"), int | float)), None)
+
+    def effects(self) -> dict:
+        result = {}
+        for key, entry in self.builder.spec.get("effects", {}).items():
+            result[key] = self.effect(key, effect_spec(key, entry))
+            effect = result[key]
+            plays = sum(1 for s in effect["systems"] if s["playAt"] is not None or s.get("playOn"))
+            self.builder.log(f"  effect {key}: {len(effect['systems'])} systems ({plays} play), "
+                             f"{len(effect['materials'])} materials, length {effect['length']} s")
+        return result
+
+    def fsm_of(self, key: str, entry: dict, instance, keys: list[str]) -> tuple[dict | None, str]:
+        """The FSM that drives the effect: the one on `fsm` (a node path), else the root's, else the only one."""
+        wanted = entry.get("fsm")
+        root = instance.transforms[0]["path"]
+        chosen = None
+        for item_key in keys:
+            path = item_key.split("|", 1)[1]
+            if path == (wanted or root):
+                chosen = item_key
+        if chosen is None and wanted is None and len(keys) == 1:
+            chosen = keys[0]
+        if wanted is not None and chosen is None:
+            raise MissingObject(f"effects.{key}: no FSM on {wanted}")
+        if chosen is None:
+            return None, ""
+        return self.builder.fsms[chosen], chosen.split("|", 1)[1]
+
+    def effect(self, key: str, entry: dict) -> dict:
+        from hp_assets.scene.build import find_root, part_of  # build imports this module
+
+        # the whole prefab is walked: its FSM sits on the root, outside the subtrees `only` keeps. Animators are not
+        # decoded: an effect's own (the sell coins reuse a card's controller whose curves bind nothing there) does
+        # not drive particles, and the reborn spell's is in scene.json
+        self.builder.guard()
+        part = part_of({"root_identity": True, **{k: v for k, v in entry.items() if k in PART_FIELDS and k != "only"}})
+        instance = self.builder.walker.walk(find_root(self.unity, self.builder.index, part), part)
+        only = tuple(entry.get("only", ()))
+
+        def kept(path: str) -> bool:
+            return not only or any(matches(name, only) for name in path.split("/"))
+
+        fsm_keys = self.builder.add_fsms(f"effect:{key}", instance)
+        fsm, owner = self.fsm_of(key, entry, instance, fsm_keys)
+        root = instance.transforms[0]["path"]
+        setup_ops: list[dict] = []
+        if fsm is not None:
+            states = {s["name"]: s for s in fsm["states"]}
+            for name in entry.get("setup", []):
+                if name not in states:
+                    raise MissingObject(f"effects.{key}: FSM {fsm['name']!r} has no state {name!r}")
+                setup_ops += fsm_source.state_ops(states[name], owner)
+            try:
+                play = fsm_source.timeline(fsm, entry.get("play"), owner, entry.get("branch"), self.clip_length)
+                stop = (fsm_source.timeline(fsm, entry["stop"], owner, entry.get("branch"), self.clip_length)
+                        if "stop" in entry else None)
+            except KeyError as error:
+                raise MissingObject(f"effects.{key}: {error.args[0]}") from error
+        else:
+            if "play" in entry or "stop" in entry or "setup" in entry:
+                raise MissingObject(f"effects.{key}: {entry['prefab']} has no FSM to play from")
+            # no FSM: the Spell plays every system when the game starts it (impacts: R5, all at the hit)
+            play = {"ops": [{"t": 0.0, "op": "play", "node": root, "children": True, "state": None}],
+                    "states": [], "end": 0.0, "waits": None}
+            stop = None
+        transforms = apply_setup(instance.transforms, setup_ops)
+        world = matrices(transforms)
+        reader = EffectReader(self.unity, self.pool, instance, self.shader_state)
+        particle_fx = [fx for fx in instance.fx if fx["ps"] is not None and kept(fx["path"])]
+        ps_index = {fx["ps"].path_id: i for i, fx in enumerate(particle_fx)}
+        index = {t["path"]: i for i, t in enumerate(transforms)}
+
+        def planes(module: dict) -> list[dict]:
+            found = []
+            for pointer in module.get("m_Planes", []):
+                path_id = (pointer or {}).get("m_PathID")
+                if not path_id:
+                    continue  # Unity keeps six plane slots, most empty
+                path = instance.paths.get(path_id)
+                if path not in index:
+                    found.append({"path": None, "missing": path_id})
+                    continue
+                found.append(self.plane(path, index[path], transforms, world, play["ops"]))
+            return found
+
+        systems = [reader.system(fx, world[fx["t"]], ps_index, planes) for fx in particle_fx]
+        scripts: dict[str, dict] = {}
+        for behaviour in instance.behaviours:
+            if behaviour["class"] in SCRIPTS and "fields" in behaviour:
+                scripts.setdefault(behaviour["path"], {})[behaviour["class"]] = {
+                    k: v for k, v in behaviour["fields"].items() if k not in ("m_Enabled", "m_Name")}
+        for system in systems:
+            if system["path"] in scripts:
+                system["scripts"] = scripts[system["path"]]
+        for system in systems:
+            for sub in system.get("subs", []):
+                if 0 <= sub["sys"] < len(systems):
+                    systems[sub["sys"]]["subOnly"] = True
+                    if sub["props"] & 1:  # SubEmitterProperties.InheritColor
+                        systems[sub["sys"]]["inheritColor"] = True
+        activity = Activity(transforms, play["ops"])
+        for system in systems:
+            self.timing(system, play, stop, activity, entry)
+        finish_times(systems)
+        ends = [s["end"] for s in systems if s["end"] is not None]
+        result = {
+            "prefab": entry["prefab"], "source": instance.source, "why": entry.get("why", ""), "root": root,
+            "fsm": fsm_keys, "drivenBy": owner or None, "play": play["states"][0][0] if play["states"] else None,
+            "ops": play["ops"], "states": play["states"], "fsmEnd": play["end"], "waits": play["waits"],
+            "length": number(max(ends or [0.0])),
+            "transforms": transforms, "systems": systems, "materials": reader.materials,
+        }
+        if setup_ops:
+            result["setup"] = setup_ops
+        if stop is not None:
+            result.update(stopEvent=entry["stop"], stopOps=stop["ops"], stopStates=stop["states"])
+            tails = [s["playOn"]["t"] + system_span(s) for s in systems if s.get("playOn")]
+            tails += [s["stopOn"]["t"] + largest(s["main"]["lifetime"]) for s in systems
+                      if s.get("stopOn") and not s.get("playOn")]
+            result["tail"] = number(max(tails or [0.0]))
+        if entry.get("hold"):
+            result["hold"] = True
+        if fsm is not None and entry.get("variants"):
+            # other branches of the same FSM (the end-of-round stars by the tested tag): ops only, the systems'
+            # playAt/stopAt follow from them by the same rule
+            result["variants"] = {}
+            for name, overrides in entry["variants"].items():
+                branch = {**entry.get("branch", {}), **overrides}
+                other = fsm_source.timeline(fsm, entry.get("play"), owner, branch, self.clip_length)
+                result["variants"][name] = {k: other[k] for k in ("ops", "states", "end", "waits")}
+        trails = [reader.trail_renderer(fx) for fx in instance.fx if fx["trail"] is not None and kept(fx["path"])]
+        if trails:
+            result["trailRenderers"] = trails
+        data = instance.json()
+        for name in ("nodes", "animations", "behaviours", "lights"):
+            # behaviours: those whose fields are kept (Spell, SpellState: the clips a state plays; particle scripts)
+            items = [item for item in data.get(name, []) if kept(item["path"])
+                     and (name != "behaviours" or "fields" in item)]
+            if items:
+                result[name] = items
+        return result
+
+    def plane(self, path: str, t: int, transforms: list[dict], world: list[np.ndarray], ops: list[dict]) -> dict:
+        """A collision plane: position and normal (its transform's Y) in effect space, and the FSM move that carries
+        it (R5: the death's plane goes to local (0, -1, 0) over 1.5 s after 1.5 s): `dy`, `delay`, `dt` as ps.js
+        reads them."""
+        matrix = world[t]
+        normal = matrix[:3, 1] / (np.linalg.norm(matrix[:3, 1]) or 1.0)
+        position = [number(v) + 0.0 for v in matrix[:3, 3]]
+        result = {"path": path, "t": t, "p": position, "n": [number(v) + 0.0 for v in normal], "y": position[1]}
+        move = next((op for op in ops if op["op"] == "move" and op.get("node") == path), None)
+        if move is not None:
+            result["move"] = {k: move[k] for k in ("t", "to", "space", "time", "ease") if k in move}
+            if isinstance(move.get("to"), list) and None not in move["to"]:
+                parent = transforms[t]["parent"]
+                base = world[parent] if parent >= 0 else np.eye(4)
+                target = (base @ np.array([*move["to"], 1.0]))[:3] if move.get("space", 1) == 1 \
+                    else np.array(move["to"], dtype=float)
+                result.update(dy=number(float(target[1]) - position[1]) + 0.0, delay=move["t"],
+                              dt=move.get("time", 0.0))
+        return result
+
+    def timing(self, system: dict, play: dict, stop: dict | None, activity: Activity, entry: dict) -> None:
+        """`playAt`/`stopAt` (seconds from the effect's start) from the play timeline; `playOn`/`stopOn` from the stop
+        timeline (`{event, t}`: t from that event); whether the renderer is shown when it plays."""
+        path = system["path"]
+        plays = [op["t"] for op in play["ops"] if op["op"] == "play" and covers(op, path)]
+        start = None
+        for t in plays:
+            if activity.at(path, t):
+                start = t
+                break
+        if start is None and system["main"]["playOnAwake"]:
+            start = activity.first_active(path)
+        if system.get("subOnly"):  # plays where and when its parent's particles are born or die
+            start = None
+        system["playAt"] = start
+        stops = [op["t"] for op in play["ops"] if op["op"] == "stop" and covers(op, path)
+                 and start is not None and op["t"] >= start]
+        system["stopAt"] = min(stops) if stops else None
+        # hiding a playing system's renderer ends what it draws (end of round: Impact hides Missile_Root and the
+        # looping motes of its stars)
+        hides = [op["t"] for op in play["ops"] if op["op"] == "show" and not op["visible"] and covers(op, path)
+                 and start is not None and op["t"] > start]
+        if hides:
+            system["hideAt"] = min(hides)
+        if stop is not None:
+            event = entry["stop"]
+            stop_plays = [op["t"] for op in stop["ops"] if op["op"] == "play" and covers(op, path)]
+            stop_stops = [op["t"] for op in stop["ops"] if op["op"] == "stop" and covers(op, path)]
+            if stop_plays and start is None:
+                system["playOn"] = {"event": event, "t": min(stop_plays)}
+            if stop_stops:
+                system["stopOn"] = {"event": event, "t": min(stop_stops)}
+        when = start if start is not None else 0.0
+        hidden = [op for op in play["ops"] if op["op"] == "show" and covers(op, path) and op["t"] <= when + 1e-9]
+        shown = not hidden or hidden[-1]["visible"]
+        render = system["render"]
+        render["visible"] = bool(render["mode"] != 5 and render["mat"] >= 0 and shown)
+
+
+def link_instances(groups: list[dict], effects: dict) -> None:
+    """`particles` of boards, actors and spells: each ParticleSystem path as `{path}`, with `{effect, system}` when an
+    effect of `particles.json` exports it (same prefab, same path)."""
+    exported: dict[tuple[str, str], tuple[str, int]] = {}
+    for key, effect in effects.items():
+        for index, system in enumerate(effect["systems"]):
+            exported.setdefault((effect["prefab"], system["path"]), (key, index))
+    for group in groups:
+        for instance in group.values():
+            if not instance.get("particles"):
+                continue
+            prefabs = instance["prefab"].split("+")
+            linked = []
+            for path in instance["particles"]:
+                entry: dict = {"path": path}
+                found = next((exported[(p, path)] for p in prefabs if (p, path) in exported), None)
+                if found is not None:
+                    entry.update(effect=found[0], system=found[1])
+                linked.append(entry)
+            instance["particles"] = linked
+
+
+def particles_json(builder) -> dict:
+    """The `particles.json` document of a SceneBuilder whose boards, actors, spells and named clips are read."""
+    effects = EffectBuilder(builder).effects()
+    return {"version": PARTICLES_VERSION, "sceneVersion": SCENE_VERSION, "space": "unity", "effects": effects}

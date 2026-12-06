@@ -266,3 +266,145 @@ names = ["AllyInPlay_ReadyAttack", "AllyInPlay_FinishAttack", "AllyAttack_IMPACT
          "Actor_Summon_In", "AllyAttack_Freindly_BIRTH_AnimEvents", "AllyAttack_DEATH_AnimEvents",
          "HeroAttack_Birth_Friendly", "HeroAttack_Birth_Opponent", "HeroAttack_Attack_Friendly",
          "HeroAttack_Attack_Opponent", "HeroAttack_Idle_Friendly", "GameStart_HeroSocketIn_player"]
+
+# Particle effects (`scene/particles.json`, docs/assets.md "Particles"; numbers in research-particles.md of the task,
+# R5). Part fields as above, and: play (the FSM state or global event the effect starts at, t = 0; default: the
+# `Birth` event, else the start state; an effect without an FSM plays every system at once, as its Spell does),
+# setup (states that ran before t = 0: their end values are the effect's pose), branch (state -> event to follow out of
+# a state that tests the card), stop (the state or event that ends a lasting effect), hold (looping systems the scene
+# stops: the effect lasts while its tag does), variants (name -> branch overrides: other runs of the same FSM, exported
+# as ops), fsm (node of the FSM, default: the root's).
+
+# Attack impact at the target by damage (layout.attack m_ImpactDefHandles): Small, regular, Large, Mega.
+[effects."impact.small"]
+prefab = "FX_Ally_Attack_Impact_Battlegrounds_Small_PREFAB"
+
+[effects.impact]
+prefab = "FX_Ally_Attack_Impact_Battlegrounds_PREFAB"
+
+[effects."impact.large"]
+prefab = "FX_Ally_Attack_Impact_Battlegrounds_Large_PREFAB"
+
+[effects."impact.mega"]
+prefab = "FX_Ally_Attack_Impact_Battlegrounds_Mega_PREFAB"
+
+# Impact on a hero by damage (AttackSpellController m_HeroInfo).
+[effects."hero.impact.small"]
+prefab = "ReuseFX_Ally_Attack_Impact_Small_PREFAB"
+
+[effects."hero.impact"]
+prefab = "FX_Ally_Attack_Impact_PREFAB"
+
+[effects."hero.impact.large"]
+prefab = "FX_Ally_Attack_Impact_Large_PREFAB"
+
+[effects."hero.impact.mega"]
+prefab = "FX_Ally_Attack_Impact_Mega_PREFAB"
+
+[effects.death]
+prefab = "Card_Play_Ally_Death"
+why = "Birth: the actor's AllyInPlay_Death clip, then Birth SubState shows and plays FX_Debris_Generic1 (renderers off in the prefab) and moves FX_CollisionPlaneLocation1 to local (0, -1, 0) over 1.5 s after 1.5 s"
+
+[effects.deathrattle]
+prefab = "Card_Play_Ally_DeathRattle_Death"
+why = "the red smoke where a minion with a deathrattle dies (R5: the 'red cloud of death'); Birth plays FX_Smoke"
+
+[effects."divine.shield.pop"]
+prefab = "Card_Play_Ally_DivineShield"
+only = ["RegularDivineShield_Root"]
+play = "Death"
+setup = ["CheckIfTorethIsInPlay", "Idle State", "State 1"]
+why = "the shield breaking: Death fades the bubble, State 3 plays FX_DivineShards (FX_Pop under it); the birth states scale GameObjectContainer to 0.92 and RegularDivineShield_Root from 0 to 1. Toreth's shield (TorethDivineShieldRoot) is not exported"
+
+[effects."end.round.hero"]
+prefab = "Bacon_EndRound_BuffHeroAttack_Impact_Variable"
+play = "Death"
+branch = { "Get Tier 2" = "Friendly", "Get Tier" = "1", "Check for Damage Cap" = "playFX" }
+variants = { "opponent" = { "Get Tier 2" = "Opponent" }, "2" = { "Get Tier" = "2" }, "3" = { "Get Tier" = "3" }, "4" = { "Get Tier" = "4" }, "5" = { "Get Tier" = "5" }, "6" = { "Get Tier" = "6" }, "7" = { "Get Tier" = "7" }, "capped" = { "Check for Damage Cap" = "1" } }
+why = "end of a won round (video 878.1): stars fly from the board to the hero (Missile_Root clips Bacon_BuffHeroAttack_Star0N, iTweenMoveTo to the FSM variable HeroPosition the code sets), then FX_Hero_Flare at the hero. The FSM picks Tier 01-07 by a tag (one star per tier: the event names; which tag is code) and Impact or a capped Bounce N"
+
+[effects.attack]
+prefab = "Card_Play_Ally_Friendly_Attack"
+
+[effects."attack.opponent"]
+prefab = "Card_Play_Ally_Opponent_Attack"
+
+[effects.summon]
+prefab = "Card_Play_Ally_SummonIn"
+
+[effects."summon.premium"]
+prefab = "Card_Play_Ally_SummonIn_Premium"
+
+[effects."summon.opponent"]
+prefab = "Card_Play_Ally_SummonIn_Opponent"
+
+[effects.trigger]
+prefab = "Card_Play_Ally_Trigger_Quick"
+play = "Action"
+
+[effects.buff]
+prefab = "Card_Play_Ally_Enchantment_Positive"
+stop = "Death"
+why = "a buff: Birth sucks sparks in, Idle loops the motes until Death stops them and blows sparks out"
+
+[effects.freeze]
+prefab = "Bacon_FreezeMinions_AE_OpponentSide"
+
+[effects.frozen]
+prefab = "Card_Play_Ally_Frozen"
+branch = { "CheckIfMerc" = "notMerc" }
+stop = "Death"
+why = "the mist of a frozen minion loops while FROZEN holds; Death stops it and plays FX_Shatter"
+
+[effects."coins.buy"]
+prefab = "Bacon_Purchase_AE_CoinThrow"
+play = "Action"
+
+[effects."coins.sell"]
+prefab = "Bacon_Sell_AE_CoinThrow"
+play = "Action"
+
+[effects.sell]
+prefab = "Bacon_Sell_Impact_MinionAnim"
+play = "Death"
+
+[effects."triple.spawn"]
+prefab = "Bacon_TripleMerge_CustomSpawn"
+
+[effects."triple.merge"]
+prefab = "Bacon_TripleMerge_Impact_MergeMinion"
+play = "Death"
+branch = { "Check Zone" = "inPlay" }
+variants = { "hand" = { "Check Zone" = "inHand" } }
+
+[effects."triple.last"]
+prefab = "Card_Play_Ally_Bacon_LastofaTriple"
+hold = true
+why = "the arrow over the last card of a triple loops while the card waits; the scene ends it"
+
+[effects.reborn]
+prefab = "Card_Play_Ally_Reborn"
+branch = { "Is Diamond?" = "isRegular" }
+stop = "Death"
+
+[effects.poisonous]
+prefab = "Card_Play_Ally_Poisonous_Quick"
+play = "Action"
+
+[effects."poison.bottle"]
+prefab = "FX_PoisonBottle_Break"
+
+[effects."windfury.burst"]
+prefab = "Card_Play_Ally_WindFury_Burst"
+branch = { "Starship Check" = "IsNotLaunchpad" }
+
+[effects.taunt]
+prefab = "Card_Play_Ally_Taunt"
+branch = { "Starship Check" = "IsNotLaunchpad" }
+stop = "Death"
+
+[effects."hero.death"]
+prefab = "Card_Play_Hero_EndGame_Lose_Impact"
+play = "Action"
+hold = true
+why = "a hero knocked out (Action: cracks, then the explosion with rubble); FX_SmokeStay loops on the crater until the game ends"

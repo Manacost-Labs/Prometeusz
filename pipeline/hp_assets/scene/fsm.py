@@ -207,3 +207,171 @@ def variables(data: dict) -> dict:
         for variable in data.get(field, []):
             result[variable["name"]] = read(variable)
     return result
+
+
+# What a particle effect needs from its FSM (K3a): the actions that play, stop, show, activate, move or scale a node of
+# the effect prefab, with the time each one runs at. Short PlayMaker type -> op of `particles.json`.
+NODE_OPS = {
+    "ParticlePlayAction": "play", "ParticleStopAction": "stop",
+    "SetVisibilityRecursiveAction": "show", "SetVisibility": "show", "ActivateGameObject": "active",
+    "iTweenMoveTo": "move", "iTweenMoveAdd": "moveBy", "iTweenScaleTo": "scale", "SetScale": "scale",
+    "SetPosition": "position", "iTweenRotateTo": "rotate",
+    "AnimationPlaythroughAction": "anim", "PlayAnimation": "anim",
+}
+# Actions whose own length keeps their state from finishing (PlayMaker sends FINISHED once every action is done).
+TIMED_ACTIONS = ("iTween", "Ease")
+STEP_LIMIT = 64  # states followed from one entry; FSMs loop back (an idle state), a chain never needs more
+
+
+def _value(param) -> object:
+    """A parameter's value: a variable's default stands in for the variable; PlayMaker's None is None."""
+    if isinstance(param, dict):
+        if param.get("none"):
+            return None
+        if "var" in param:
+            return param.get("value")
+    return param
+
+
+def _seconds(param) -> float:
+    value = _value(param)
+    return float(value) if isinstance(value, int | float) else 0.0
+
+
+def _target(action: dict, owner: str) -> dict | None:
+    """The node an action works on: `{node}` (path in the prefab), `{var}` (an FSM variable the game's code sets)."""
+    params = action["params"]
+    target = params.get("m_GameObject", params.get("gameObject"))
+    if target == "owner":
+        return {"node": owner}
+    if isinstance(target, dict) and ("node" in target or target.get("var")):
+        return {"node": target["node"]} if "node" in target else {"var": target["var"]}
+    return None
+
+
+def _vector(params: dict, name: str) -> list | None:
+    """`vector*` of an iTween/Set action; SetScale/SetPosition also take x, y, z (None keeps that axis)."""
+    vector = _value(params.get(name))
+    axes = [_value(params.get(axis)) for axis in "xyz"]
+    if isinstance(vector, list) and len(vector) == 3:
+        return [v if a is None else a for v, a in zip(vector, axes, strict=True)]
+    if any(a is not None for a in axes):
+        return axes
+    return None
+
+
+def node_op(action: dict, owner: str) -> dict | None:
+    """One action as an op `{op, node|var, delay, ...}`, or None for actions particles do not need."""
+    kind = NODE_OPS.get(action["action"])
+    if kind is None or not action.get("enabled", True):
+        return None
+    target = _target(action, owner)
+    if target is None:
+        return None
+    params = action["params"]
+    op: dict = {"op": kind, **target}
+    if kind in ("play", "stop"):
+        op["children"] = bool(_value(params.get("m_IncludeChildren")))
+    elif kind == "show":
+        op["visible"] = bool(_value(params.get("visible")))
+        op["children"] = action["action"] == "SetVisibilityRecursiveAction" and bool(
+            _value(params.get("includeChildren", True)))
+    elif kind == "active":
+        op["value"] = bool(_value(params.get("activate")))
+        op["children"] = bool(_value(params.get("recursive")))
+    elif kind == "anim":
+        op["name"] = _value(params.get("m_AnimName", params.get("animName")))
+    else:
+        source = {"move": "transformPosition", "moveBy": None, "scale": "transformScale", "rotate": "transformRotation",
+                  "position": None}[kind]
+        vector_name = {"move": "vectorPosition", "moveBy": "vector", "scale": "vectorScale", "rotate": "vectorRotation",
+                       "position": "vector"}[kind]
+        if action["action"] == "SetScale":
+            vector_name = "vector"
+        reference = params.get(source) if source else None
+        vector = params.get(vector_name)
+        if isinstance(reference, dict) and ("node" in reference or reference.get("var")):
+            op["to"] = {"node": reference["node"]} if "node" in reference else {"var": reference["var"]}
+        elif isinstance(vector, dict) and vector.get("var"):  # set by the game's code (the hero's position)
+            op["to"] = {"var": vector["var"], "value": vector.get("value")}
+        else:
+            op["to"] = _vector(params, vector_name)
+        if "space" in params:
+            op["space"] = _value(params["space"])  # UnityEngine.Space: 0 world, 1 self (local)
+        if action["action"].startswith("iTween"):
+            op["time"] = _seconds(params.get("time"))
+            op["ease"] = _value(params.get("easeType"))
+    if action["action"].startswith("iTween"):
+        op["delay"] = _seconds(params.get("delay"))
+    return op
+
+
+def state_ops(state: dict, owner: str) -> list[dict]:
+    return [op for op in (node_op(action, owner) for action in state["actions"]) if op is not None]
+
+
+def state_length(state: dict, clip_length: Callable[[str], float | None] = lambda name: None) -> float:
+    """How long a state runs before FINISHED: its Wait, else the longest tween or ease, else a played clip's length
+    (AnimationPlaythroughAction waits for its clip). Sounds are not timed: their length is not in the FSM."""
+    actions = [a for a in state["actions"] if a.get("enabled", True)]
+    waits = [_seconds(a["params"].get("time")) for a in actions if a["action"] == "Wait"]
+    waits += [max(_seconds(a["params"].get("min")), _seconds(a["params"].get("max"))) for a in actions
+              if a["action"] == "RandomWaitAction"]
+    if waits:
+        return max(waits)
+    longest = 0.0
+    for action in actions:
+        params = action["params"]
+        if action["action"].startswith(TIMED_ACTIONS) and "time" in params:
+            longest = max(longest, _seconds(params.get("delay")) + _seconds(params.get("time")))
+        elif action["action"] == "AnimationPlaythroughAction":
+            longest = max(longest, clip_length(_value(params.get("m_AnimName")) or "") or 0.0)
+    return longest
+
+
+def entry_state(fsm: dict, entry: str | None) -> str:
+    """The state an effect starts in: a state by name, else a global event (`Birth`, `Death`), else for no entry the
+    `Birth` event when the FSM has one, else its start state."""
+    names = {state["name"] for state in fsm["states"]}
+    events = {transition["event"]: transition["to"] for transition in fsm.get("global", [])}
+    if entry is None:
+        return events.get("Birth", fsm["start"])
+    if entry in names:
+        return entry
+    if entry in events:
+        return events[entry]
+    raise KeyError(f"FSM {fsm.get('name')!r} has no state or global event {entry!r}")
+
+
+def timeline(fsm: dict, entry: str | None, owner: str, branch: dict[str, str] | None = None,
+             clip_length: Callable[[str], float | None] = lambda name: None) -> dict:
+    """Ops of the states an effect runs through from `entry`, each at its time from the entry: a state hands over on
+    FINISHED after `state_length`, or on the event `branch` names for it (a state that tests a tag). The chain ends
+    at a state with nowhere to go on FINISHED (it waits for the game's next event), or at one already run.
+
+    Returns `{ops, states: [[name, t]], end, waits}`: `end` is when the last state was entered plus its length;
+    `waits` names the last state when it leaves only on an event of the game."""
+    states = {state["name"]: state for state in fsm["states"]}
+    branch = branch or {}
+    name: str | None = entry_state(fsm, entry)
+    t = 0.0
+    ops: list[dict] = []
+    visited: list[list] = []
+    last = None
+    while name is not None and name not in {v[0] for v in visited} and len(visited) < STEP_LIMIT:
+        state = states[name]
+        visited.append([name, round(t, 6)])
+        for op in state_ops(state, owner):
+            delay = op.pop("delay", 0.0)
+            ops.append({"t": round(t + delay, 6), **op, "state": name})
+        length = state_length(state, clip_length)
+        event = branch.get(name, "FINISHED")
+        following = next((tr["to"] for tr in state["transitions"] if tr["event"] == event), None)
+        last = state
+        t += length
+        name = following
+    waits = None
+    if last is not None and name is None and any(tr["event"] != "FINISHED" for tr in last["transitions"]):
+        waits = last["name"]
+    ops.sort(key=lambda op: op["t"])
+    return {"ops": ops, "states": visited, "end": round(t, 6), "waits": waits}

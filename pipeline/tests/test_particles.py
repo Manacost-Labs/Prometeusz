@@ -1,0 +1,511 @@
+"""Particle effects (`scene/particles.json`, K3a) on a synthetic client: ParticleSystem typetrees with curves,
+gradients, bursts, a sub-emitter, a collision plane, mesh particles and a trail; shaders whose blend reads material
+properties; an FSM that plays, shows, moves and stops systems. No client is read."""
+
+import json
+import struct
+from types import SimpleNamespace
+
+import pytest
+from scene_fakes import FakeUnity, fake_client, pptr, vec
+
+from hp_assets.census import Row
+from hp_assets.manifest import sha256_hex
+from hp_assets.scene import build as scene_build
+from hp_assets.scene import fsm as fsm_source
+from hp_assets.scene import particles
+from hp_assets.scene.fsm import PARAM_TYPES
+from hp_assets.scene.verify import check_scene
+from hp_assets.verify import Check
+
+BUILD = "37.2.0.1"
+KINDS = {name: code for code, name in enumerate(PARAM_TYPES)}
+BUNDLE = "fake_bundle.unity3d"
+
+
+def curve(keys=()) -> dict:
+    return {"m_Curve": [{"time": t, "value": v, "inSlope": i, "outSlope": o, "weightedMode": 0}
+                        for t, v, i, o in keys], "m_PreInfinity": 2, "m_PostInfinity": 2, "m_RotationOrder": 4}
+
+
+def mmc(scalar=0.0, mode=0, minimum=0.0, keys=(), low=()) -> dict:
+    return {"minMaxState": mode, "scalar": scalar, "minScalar": minimum, "maxCurve": curve(keys),
+            "minCurve": curve(low)}
+
+
+def rgba(r=1.0, g=1.0, b=1.0, a=1.0) -> dict:
+    return {"r": r, "g": g, "b": b, "a": a}
+
+
+def gradient(colors=((0.0, (1.0, 1.0, 1.0)),), alphas=((0.0, 1.0),), fixed=False) -> dict:
+    tree = {f"key{i}": rgba(0, 0, 0, 0) for i in range(8)}
+    tree.update({f"ctime{i}": 0 for i in range(8)} | {f"atime{i}": 0 for i in range(8)})
+    for i, (t, (r, g, b)) in enumerate(colors):
+        tree[f"key{i}"].update(r=r, g=g, b=b)
+        tree[f"ctime{i}"] = round(t * 65535)
+    for i, (t, a) in enumerate(alphas):
+        tree[f"key{i}"]["a"] = a
+        tree[f"atime{i}"] = round(t * 65535)
+    tree.update(m_Mode=int(fixed), m_NumColorKeys=len(colors), m_NumAlphaKeys=len(alphas))
+    return tree
+
+
+def mmg(color: dict | None = None, mode=0, grad=None) -> dict:
+    color = color or rgba()
+    return {"minMaxState": mode, "minColor": color, "maxColor": color, "maxGradient": grad or gradient(),
+            "minGradient": gradient()}
+
+
+def multi(value) -> dict:
+    return {"value": value, "mode": 0, "spread": 0.0, "speed": mmc(1.0)}
+
+
+def particle_system(**changes) -> dict:
+    """A ParticleSystem typetree as 37.2 stores it: every module present, only shape and emission on."""
+    tree = {
+        "lengthInSec": 1.0, "simulationSpeed": 1.0, "stopAction": 0, "emitterVelocityMode": 0, "looping": False,
+        "prewarm": False, "playOnAwake": False, "autoRandomSeed": True, "randomSeed": 0, "startDelay": mmc(0.0),
+        "moveWithTransform": 0, "moveWithCustomTransform": pptr(0), "scalingMode": 2,
+        "InitialModule": {"enabled": True, "startLifetime": mmc(1.0, 3, 0.5), "startSpeed": mmc(4.0),
+                          "startColor": mmg(), "startSize": mmc(0.2), "startSizeY": mmc(1.0), "startSizeZ": mmc(1.0),
+                          "startRotationX": mmc(0.0), "startRotationY": mmc(0.0), "startRotation": mmc(6.283),
+                          "randomizeRotationDirection": 0.0, "gravityModifier": mmc(1.0), "maxNumParticles": 1000,
+                          "size3D": False, "rotation3D": False},
+        "ShapeModule": {"enabled": True, "type": 4, "angle": 25.0, "length": 5.0, "radiusThickness": 1.0,
+                        "donutRadius": 0.2, "boxThickness": vec(), "m_Position": vec(), "m_Rotation": vec(-90, 0, 0),
+                        "m_Scale": vec(1, 1, 1), "radius": multi(0.5), "arc": multi(360.0),
+                        "randomDirectionAmount": 0.0, "sphericalDirectionAmount": 0.0, "randomPositionAmount": 0.0,
+                        "alignToDirection": False, "placementMode": 0, "m_Mesh": pptr(0), "m_MeshRenderer": pptr(0),
+                        "m_SkinnedMeshRenderer": pptr(0), "m_MeshNormalOffset": 0.0, "m_UseMeshColors": True,
+                        "m_UseMeshMaterialIndex": False, "m_MeshMaterialIndex": 0},
+        "EmissionModule": {"enabled": True, "rateOverTime": mmc(0.0), "rateOverDistance": mmc(0.0),
+                           "m_BurstCount": 1, "m_Bursts": [{"time": 0.0, "countCurve": mmc(5.0), "cycleCount": 1,
+                                                            "repeatInterval": 0.01, "probability": 1.0}]},
+    }
+    for name in particles.MODULES:
+        tree.setdefault(name, {"enabled": False})
+    for key, value in changes.items():
+        if isinstance(value, dict) and isinstance(tree.get(key), dict):
+            tree[key] = {**tree[key], **value}
+        else:
+            tree[key] = value
+    return tree
+
+
+def renderer(material: int, mode: int = 0, mesh: int = 0, enabled: bool = True, trail_material: int = 0) -> dict:
+    return {"m_Enabled": int(enabled), "m_Materials": [pptr(material), pptr(trail_material)], "m_RenderMode": mode,
+            "m_SortMode": 0, "m_MinParticleSize": 0.0, "m_MaxParticleSize": 0.5, "m_CameraVelocityScale": 0.0,
+            "m_VelocityScale": 0.0, "m_LengthScale": 2.0, "m_SortingFudge": 0.0, "m_RenderAlignment": 0,
+            "m_Pivot": vec(), "m_Flip": vec(), "m_SortingOrder": 0, "m_SortingLayerID": 0, "m_Mesh": pptr(mesh),
+            "m_Mesh1": pptr(0), "m_Mesh2": pptr(0), "m_Mesh3": pptr(0)}
+
+
+def state_value(value: float, name: str = "") -> dict:
+    return {"val": value, "name": name}
+
+
+def shader(unity: FakeUnity, name: str, props: list[str], src=5.0, dst=1.0, src_prop="", dst_prop="") -> int:
+    """A Shader with its serialized ShaderLab state: Blend from constants or from material properties."""
+    state = {"m_Name": "", "m_Tags": {"tags": [["LightMode", "UniversalForward"]]},
+             "rtBlend0": {"srcBlend": state_value(src, src_prop), "destBlend": state_value(dst, dst_prop),
+                          "srcBlendAlpha": state_value(1.0), "destBlendAlpha": state_value(0.0),
+                          "blendOp": state_value(0.0)},
+             "zWrite": state_value(0.0), "zTest": state_value(4.0), "culling": state_value(0.0)}
+    shadow = {"m_State": {**state, "m_Tags": {"tags": [["LightMode", "ShadowCaster"]]},
+                          "rtBlend0": {**state["rtBlend0"], "srcBlend": state_value(1.0),
+                                       "destBlend": state_value(0.0)}}}
+    form = {"m_Name": name, "m_PropInfo": {"m_Props": [{"m_Name": p} for p in props]},
+            "m_SubShaders": [{"m_Passes": [shadow, {"m_State": state}]}]}
+    return unity.add("Shader", {"m_ParsedForm": form}, name)
+
+
+def material(unity: FakeUnity, name: str, shader_id: int, texture: int | None, floats=None, colors=None,
+             slot: str = "_MainTex") -> int:
+    envs = [[slot, {"m_Texture": pptr(texture or 0), "m_Scale": {"x": 1.0, "y": 1.0},
+                    "m_Offset": {"x": 0.0, "y": 0.0}}]]
+    tree = {"m_Name": name, "m_Shader": pptr(shader_id), "m_CustomRenderQueue": -1, "m_ValidKeywords": [],
+            "m_SavedProperties": {"m_TexEnvs": envs, "m_Floats": list((floats or {}).items()), "m_Ints": [],
+                                  "m_Colors": [[k, rgba(*v)] for k, v in (colors or {}).items()]}}
+    return unity.add("Material", tree, name)
+
+
+def action_data(actions: list[tuple[str, list[tuple[str, str, object]]]]) -> dict:
+    """actionData of PlayMaker actions [(type, [(param, kind, value)])]: node references (FsmOwnerDefault, a
+    GameObject path id), FsmBool, FsmFloat, FsmVector3 and Enum, as PlayMaker serializes them."""
+    data = {"actionNames": [], "actionEnabled": [], "actionStartIndex": [], "paramName": [], "paramDataType": [],
+            "paramDataPos": [], "paramByteDataSize": [], "fsmOwnerDefaultParams": []}
+    blob = b""
+    for kind_name, params in actions:
+        data["actionNames"].append(f"HutongGames.PlayMaker.Actions.{kind_name}")
+        data["actionEnabled"].append(1)
+        data["actionStartIndex"].append(len(data["paramName"]))
+        for name, kind, value in params:
+            data["paramName"].append(name)
+            data["paramDataType"].append(KINDS[kind])
+            if kind == "FsmOwnerDefault":
+                data["paramDataPos"].append(len(data["fsmOwnerDefaultParams"]))
+                data["paramByteDataSize"].append(0)
+                data["fsmOwnerDefaultParams"].append({"ownerOption": 1, "gameObject": {
+                    "value": pptr(value), "useVariable": 0, "name": ""}})
+                continue
+            raw = {"FsmBool": lambda v: struct.pack("<?", v) + b"\x00",
+                   "FsmFloat": lambda v: struct.pack("<f", v) + b"\x00",
+                   "FsmVector3": lambda v: struct.pack("<3f", *v) + b"\x00",
+                   "Enum": lambda v: struct.pack("<i", v)}[kind](value)
+            data["paramDataPos"].append(len(blob))
+            data["paramByteDataSize"].append(len(raw))
+            blob += raw
+    data["byteData"] = blob
+    return data
+
+
+def fsm_state(name: str, actions, transitions=()) -> dict:
+    return {"name": name, "transitions": [{"fsmEvent": {"name": e}, "toState": to} for e, to in transitions],
+            "actionData": action_data(actions)}
+
+
+def effect_prefab(unity: FakeUnity) -> dict:
+    """`FX_Test_Death`: an emitter of mesh debris that collides with a plane and leaves dust where each piece dies, a
+    looping glow, a trail renderer, an FSM: Birth shows and plays the emitter with its children, moves the plane to
+    local (0, -1, 0) over 1.5 s after 1.5 s, waits 2 s, then plays the glow; Death stops the glow."""
+    texture = unity.texture("GenFX_Debris_tex", size=(8, 8))
+    dust_texture = unity.texture("GenFX_Dust_tex", size=(8, 4))
+    glow_texture = unity.texture("GenFX_Glow_tex", size=(4, 4))
+    by_props = shader(unity, "Hero/Particle/Particles_Transparent", ["_TintColor", "_MainTex", "_Intensity"],
+                      src=0.0, dst=0.0, src_prop="_RgbSrcBlend", dst_prop="_RgbDstBlend")
+    additive = shader(unity, "Hero/Additive/Additive", ["_TintColor", "_MainTex"])
+    urp = shader(unity, "Universal Render Pipeline/Particles/Simple Lit", ["_BaseMap", "_BaseColor", "_Color"],
+                 src=0.0, dst=0.0, src_prop="_SrcBlend", dst_prop="_DstBlend")
+    debris = material(unity, "Debris_mat", by_props, texture, floats={"_RgbSrcBlend": 5.0, "_RgbDstBlend": 10.0,
+                                                                     "_Intensity": 1.5},
+                      colors={"_TintColor": (0.5, 0.4, 0.3, 1.0)})
+    dust = material(unity, "Dust_mat", additive, dust_texture, floats={"_Cutoff": float("inf")},
+                    colors={"_TintColor": (0.5, 0.5, 0.5, 0.5)})
+    glow = material(unity, "Glow_mat", urp, glow_texture, floats={"_SrcBlend": 1.0, "_DstBlend": 1.0},
+                    colors={"_BaseColor": (1.0, 0.8, 0.2, 1.0), "_Color": (1.0, 1.0, 1.0, 1.0)}, slot="_BaseMap")
+    mesh = unity.mesh("Debris_GenericA", 1)
+
+    root_go, root = unity.node("FX_Test_Death", None, position=(3.0, 0.0, 0.0))
+    emitter_go, emitter = unity.node("Emitter", root, position=(0.0, 0.5, 0.0), scale=(2.0, 2.0, 2.0))
+    dust_go, _ = unity.node("Dust", emitter)
+    plane_go, plane = unity.node("Plane", root, position=(0.0, 0.25, 0.0))
+    glow_go, _ = unity.node("Glow", root, position=(1.0, 0.0, 0.0))
+    trail_go, _ = unity.node("Trail", root)
+    dust_ps = unity.component(dust_go, "ParticleSystem", particle_system(
+        lengthInSec=0.5, SizeModule={"enabled": True, "curve": mmc(1.0, 1, keys=[(0, 0, 0, 2), (1, 1, 0, 0)]),
+                                     "y": mmc(1.0), "z": mmc(1.0), "separateAxes": False}))
+    unity.component(dust_go, "ParticleSystemRenderer", renderer(dust, enabled=False))
+    unity.component(emitter_go, "ParticleSystem", particle_system(
+        simulationSpeed=2.0,
+        CollisionModule={"enabled": True, "type": 0, "collisionMode": 0, "m_Planes": [pptr(plane), pptr(0)],
+                         "m_Dampen": mmc(0.2), "m_Bounce": mmc(0.5), "m_EnergyLossOnCollision": mmc(0.0),
+                         "minKillSpeed": 60.0, "maxKillSpeed": 1e4, "radiusScale": 1.0, "quality": 0},
+        SubModule={"enabled": True, "subEmitters": [{"emitter": pptr(dust_ps), "type": 2, "properties": 1,
+                                                      "emitProbability": 1.0},
+                                                     {"emitter": pptr(0), "type": 0, "properties": 0,
+                                                      "emitProbability": 1.0}]},
+        ColorModule={"enabled": True, "gradient": mmg(mode=1, grad=gradient(
+            ((0.0, (1.0, 0.5, 0.0)), (1.0, (0.0, 0.0, 1.0))), ((0.0, 1.0), (0.5, 0.25), (1.0, 0.0))))}))
+    unity.component(emitter_go, "ParticleSystemRenderer", renderer(debris, mode=4, mesh=mesh, enabled=False))
+    unity.component(glow_go, "ParticleSystem", particle_system(
+        looping=True, EmissionModule={"rateOverTime": mmc(10.0), "m_BurstCount": 0, "m_Bursts": []},
+        UVModule={"enabled": True, "tilesX": 4, "tilesY": 2, "animationType": 0, "rowIndex": 0, "rowMode": 1,
+                  "frameOverTime": mmc(1.0, 1, keys=[(0, 0, 1, 1), (1, 1, 1, 1)]), "startFrame": mmc(0.0),
+                  "cycles": 1.0, "mode": 0, "timeMode": 0, "fps": 30.0}))
+    unity.component(glow_go, "ParticleSystemRenderer", renderer(glow, mode=2))
+    unity.component(trail_go, "TrailRenderer", {
+        "m_Enabled": 1, "m_Materials": [pptr(glow)], "m_Time": 0.2, "m_MinVertexDistance": 0.1, "m_Emitting": 1,
+        "m_Autodestruct": 0, "m_Parameters": {"widthMultiplier": 2.0, "widthCurve": curve([(0, 1, 0, 0)]),
+                                              "colorGradient": gradient(), "alignment": 0, "textureMode": 0}})
+    unity.component(emitter_go, "MonoBehaviour", {"m_ParticlePlaybackSpeed": 2.0, "m_RestoreSpeedOnDisable": 0,
+                                                  "m_Enabled": 1}, script="ParticlePlaybackSpeed")
+    birth = fsm_state("Birth", [
+        ("SetVisibilityRecursiveAction", [("gameObject", "FsmOwnerDefault", emitter_go), ("visible", "FsmBool", True),
+                                          ("includeChildren", "FsmBool", True)]),
+        ("ParticlePlayAction", [("m_GameObject", "FsmOwnerDefault", emitter_go),
+                                ("m_IncludeChildren", "FsmBool", True)]),
+        ("iTweenMoveTo", [("gameObject", "FsmOwnerDefault", plane_go), ("vectorPosition", "FsmVector3", (0, -1, 0)),
+                          ("time", "FsmFloat", 1.5), ("delay", "FsmFloat", 1.5), ("space", "Enum", 1),
+                          ("easeType", "Enum", 21)]),
+        ("Wait", [("time", "FsmFloat", 2.0)]),
+    ], [("FINISHED", "Glow")])
+    glow_state = fsm_state("Glow", [("ParticlePlayAction", [("m_GameObject", "FsmOwnerDefault", glow_go),
+                                                            ("m_IncludeChildren", "FsmBool", False)])])
+    death = fsm_state("Death", [("ParticleStopAction", [("m_GameObject", "FsmOwnerDefault", glow_go),
+                                                        ("m_IncludeChildren", "FsmBool", False)]),
+                                ("Wait", [("time", "FsmFloat", 1.0)])])
+    unity.component(root_go, "MonoBehaviour", {"fsm": {
+        "name": "FX_Test", "startState": "Idle", "events": [{"name": "Birth"}, {"name": "Death"}],
+        "globalTransitions": [{"fsmEvent": {"name": "Birth"}, "toState": "Birth"},
+                              {"fsmEvent": {"name": "Death"}, "toState": "Death"}],
+        "states": [fsm_state("Idle", []), birth, glow_state, death]}, "m_Enabled": 1}, script="PlayMakerFSM")
+    return {"root": root, "emitter": emitter, "plane": plane, "burst": burst_prefab(unity, dust)}
+
+
+def burst_prefab(unity: FakeUnity, dust: int) -> int:
+    """`FX_Test_Burst`: two systems and no FSM (an impact: its Spell plays them all at once)."""
+    _, root = unity.node("FX_Test_Burst", None)
+    for name in ("Flare", "Sparks"):
+        go, _ = unity.node(name, root)
+        unity.component(go, "ParticleSystem", particle_system())
+        unity.component(go, "ParticleSystemRenderer", renderer(dust))
+    return root
+
+
+def build(tmp_path, effects_toml: str, spec_edit=lambda text: text):
+    unity = FakeUnity()
+    rows, spec = fake_client(unity)
+    ids = effect_prefab(unity)
+    rows.append(Row(BUNDLE, "Prefab", "FX_Test_Death", ids["root"], 0, 0, ""))
+    rows.append(Row(BUNDLE, "Prefab", "FX_Test_Burst", ids["burst"], 0, 0, ""))
+    spec_file = tmp_path / "scene.toml"
+    spec_file.write_text(spec_edit(spec) + effects_toml, encoding="utf-8")
+    root = tmp_path / "pack"
+    section = scene_build.build_scene(SimpleNamespace(build=BUILD), root, tmp_path / "cache", spec_file=spec_file,
+                                      log=lambda line: None, index=scene_build.ObjectIndex(rows), unity=unity)
+    return root, section
+
+
+EFFECT = """
+[effects."test.death"]
+prefab = "FX_Test_Death"
+stop = "Death"
+"""
+
+
+def read(root, section, name):
+    entry = section if name == "file" else section[name]
+    return json.loads((root / entry["file"]).read_text(encoding="utf-8"))
+
+
+@pytest.fixture
+def built(tmp_path):
+    root, section = build(tmp_path, EFFECT)
+    return root, section, read(root, section, "particles")["effects"]["test.death"]
+
+
+def system(effect: dict, name: str) -> dict:
+    return next(s for s in effect["systems"] if s["path"].endswith("/" + name))
+
+
+def test_curves_and_gradients_keep_hermite_keys_and_normalized_times():
+    assert particles.min_max_curve(mmc(2.0, 1, keys=[(0, 0, 0, 1), (1, 1, float("inf"), 0)])) == {
+        "m": 1, "s": 2.0, "n": 0.0, "c": [[0.0, 0.0, 0.0, 1.0], [1.0, 1.0, "Infinity", 0.0]]}
+    assert particles.min_max_curve(mmc(3.0, 3, 1.0)) == {"m": 3, "s": 3.0, "n": 1.0}
+    two = particles.min_max_curve(mmc(1.0, 2, keys=[(0, 1, 0, 0)], low=[(0, 0.5, 0, 0)]))
+    assert two["c"] == [[0.0, 1.0, 0.0, 0.0]] and two["d"] == [[0.0, 0.5, 0.0, 0.0]]
+    grad = particles.gradient(gradient(((0.0, (1, 0, 0)), (0.5, (0, 1, 0))), ((0.0, 1.0), (1.0, 0.0)), fixed=True))
+    assert grad == {"c": [[0.0, 1.0, 0.0, 0.0], [0.500008, 0.0, 1.0, 0.0]], "a": [[0.0, 1.0], [1.0, 0.0]], "f": 1}
+    assert particles.largest(particles.min_max_curve(mmc(2.0, 1, keys=[(0, 0.5, 0, 0), (1, 1.5, 0, 0)]))) == 3.0
+
+
+def test_blend_comes_from_the_shader_state_or_the_material_properties_it_names():
+    unity = FakeUnity()
+    by_props = shader(unity, "Hero/Particle/Particles_Transparent", ["_TintColor", "_Intensity"], src=0.0, dst=0.0,
+                      src_prop="_RgbSrcBlend", dst_prop="_RgbDstBlend")
+    state = particles.shader_state(unity.trees[by_props])
+    assert state["src"] == {"val": 0.0, "prop": "_RgbSrcBlend"}  # the colour pass, not the shadow caster
+    entry = {"id": "m", "name": "m", "shader": "s", "floats": {"_RgbSrcBlend": 5.0, "_RgbDstBlend": 10.0,
+                                                               "_Intensity": 0.6},
+             "colors": {"_TintColor": [1, 1, 1, 1]}, "tex": {"_MainTex": {"tex": "t", "scale": [2, 1],
+                                                                          "offset": [0, 0.5]}}}
+    result = particles.particle_material(entry, state, {"t": {"file": "scene/tex/t.webp"}})
+    assert (result["src"], result["dst"], result["colorProp"], result["mul"]) == ("SrcAlpha", "OneMinusSrcAlpha",
+                                                                                  "_TintColor", 0.6)
+    assert result["texST"] == [2.0, 1.0, 0.0, 0.5] and result["vertexColor"] and result["zWrite"] is False
+    legacy = particles.shader_state(unity.trees[shader(unity, "Hero/Additive/Additive", ["_TintColor"])])
+    assert particles.particle_material({**entry, "floats": {}}, legacy, {})["mul"] == 2.0  # legacy _TintColor x2
+    assert particles.particle_material(entry, legacy, {})["tex"] is None  # a texture without a file is none
+    opaque = particles.shader_state(unity.trees[shader(unity, "Custom/Card", ["_Color"], src=1.0, dst=0.0)])
+    card = particles.particle_material({**entry, "colors": {"_Color": [1, 1, 1, 1]}}, opaque, {})
+    assert (card["colorProp"], card["mul"], card["vertexColor"]) == ("_Color", 1.0, False)
+    assert particles.shader_state({}) is None
+
+
+def test_the_fsm_timeline_times_each_state_and_follows_branches():
+    fsm = {"name": "F", "start": "Idle", "global": [{"event": "Birth", "to": "Check"}], "states": [
+        {"name": "Idle", "transitions": [], "actions": []},
+        {"name": "Check", "transitions": [{"event": "isRegular", "to": "Spawn"}, {"event": "isGold", "to": "Gold"}],
+         "actions": []},
+        {"name": "Spawn", "transitions": [{"event": "FINISHED", "to": "Land"}], "actions": [
+            {"action": "AnimationPlaythroughAction", "enabled": True,
+             "params": {"m_GameObject": {"var": "Actor"}, "m_AnimName": "AllyInPlaySpawn"}},
+            {"action": "ParticlePlayAction", "enabled": True,
+             "params": {"m_GameObject": {"node": "R/Edge"}, "m_IncludeChildren": False}},
+            {"action": "ParticlePlayAction", "enabled": False,
+             "params": {"m_GameObject": {"node": "R/Off"}, "m_IncludeChildren": False}}]},
+        {"name": "Land", "transitions": [{"event": "FINISHED", "to": "Spawn"}], "actions": [
+            {"action": "ParticleStopAction", "enabled": True,
+             "params": {"m_GameObject": "owner", "m_IncludeChildren": True}},
+            {"action": "iTweenScaleTo", "enabled": True,
+             "params": {"gameObject": {"node": "R/Edge"}, "vectorScale": [1, 1, 1], "time": 0.5,
+                        "delay": {"var": "D", "value": 0.25}, "easeType": 30}},
+            {"action": "Wait", "enabled": True, "params": {"time": {"var": "T", "value": 2.0}}}]},
+        {"name": "Gold", "transitions": [], "actions": []}]}
+    clips = {"AllyInPlaySpawn": 0.483333}.get
+    result = fsm_source.timeline(fsm, None, "R", {"Check": "isRegular"}, clips)
+    assert result["states"] == [["Check", 0.0], ["Spawn", 0.0], ["Land", 0.483333]]  # back to Spawn: ends
+    assert [(op["t"], op["op"], op.get("node") or op.get("var")) for op in result["ops"]] == [
+        (0.0, "anim", "Actor"), (0.0, "play", "R/Edge"), (0.483333, "stop", "R"), (0.733333, "scale", "R/Edge")]
+    assert result["end"] == 2.483333 and result["waits"] is None
+    assert fsm_source.timeline(fsm, "Birth", "R")["waits"] == "Check"  # no branch: waits for the game's event
+    with pytest.raises(KeyError):
+        fsm_source.entry_state(fsm, "Nope")
+
+
+def test_systems_play_where_the_fsm_says_with_setup_and_sub_emitters(built):
+    _, _, effect = built
+    assert effect["play"] == "Birth" and effect["drivenBy"] == "FX_Test_Death"
+    emitter, dust, glow = system(effect, "Emitter"), system(effect, "Dust"), system(effect, "Glow")
+    assert emitter["playAt"] == 0.0 and emitter["main"]["simSpeed"] == 2.0
+    assert emitter["xf"] == {"p": [0.0, 0.5, 0.0], "q": [0.0, 0.0, 0.0, 1.0], "s": [2.0, 2.0, 2.0]}  # root: player
+    assert emitter["render"]["visible"] and not emitter["render"]["enabled"]  # off in the prefab, played: drawn
+    assert emitter["render"]["mode"] == 4 and emitter["render"]["mesh"].startswith("Debris_GenericA.")
+    assert emitter["subs"] == [{"sys": effect["systems"].index(dust), "type": 2, "props": 1, "p": 1.0}]
+    assert dust["subOnly"] and dust["inheritColor"] and dust["playAt"] is None  # where a debris piece dies
+    assert emitter["colol"]["ga"]["a"] == [[0.0, 1.0], [0.500008, 0.25], [1.0, 0.0]]
+    assert emitter["scripts"] == {"ParticlePlaybackSpeed": {"m_ParticlePlaybackSpeed": 2.0,
+                                                            "m_RestoreSpeedOnDisable": 0}}
+    # Birth waits 2 s, then Glow plays the looping glow; Death stops it
+    assert glow["playAt"] == 2.0 and glow["main"]["loop"] and glow["stopAt"] is None
+    assert glow["stopOn"] == {"event": "Death", "t": 0.0} and glow["end"] is None
+    assert glow["uv"]["tx"] == 4 and glow["uv"]["row"] == -1
+    # emitter: a burst at 0 and lifetime 1 at speed 2 -> 0.5 s; dust lives one span (1 s) after its parent
+    assert emitter["end"] == 0.5 and dust["end"] == 1.5 and effect["length"] == 1.5 and effect["tail"] == 1.0
+
+
+def test_collision_plane_moves_as_the_fsm_moves_it(built):
+    _, _, effect = built
+    plane = system(effect, "Emitter")["collision"]["planes"][0]
+    assert plane["path"] == "FX_Test_Death/Plane" and plane["y"] == 0.25 and plane["n"] == [0.0, 1.0, 0.0]
+    assert (plane["dy"], plane["delay"], plane["dt"]) == (-1.25, 1.5, 1.5)  # local (0, -1, 0) from y 0.25
+    assert plane["move"]["ease"] == 21
+    ops = [(op["t"], op["op"]) for op in effect["ops"]]
+    assert ops == [(0.0, "show"), (0.0, "play"), (1.5, "move"), (2.0, "play")]
+
+
+def test_materials_textures_and_meshes_go_into_the_scene_pool(built):
+    root, section, effect = built
+    scene = read(root, section, "file")
+    by_name = {m["name"]: m for m in effect["materials"]}
+    assert (by_name["Debris_mat"]["src"], by_name["Debris_mat"]["dst"]) == ("SrcAlpha", "OneMinusSrcAlpha")
+    assert by_name["Debris_mat"]["mul"] == 1.5 and by_name["Dust_mat"]["mul"] == 2.0
+    glow = by_name["Glow_mat"]  # URP: _BaseMap and _BaseColor
+    assert (glow["src"], glow["dst"], glow["colorProp"], glow["tint"]) == ("One", "One", "_BaseColor",
+                                                                          [1.0, 0.8, 0.2, 1.0])
+    textures = {t["id"]: t for t in scene["textures"]}
+    for entry in effect["materials"]:
+        texture = textures[entry["tex"]]
+        assert texture["quality"] == particles.QUALITY and (root / texture["file"]).read_bytes()[8:12] == b"WEBP"
+        assert entry["id"] in {m["id"] for m in scene["materials"]}
+    dust = next(m for m in scene["materials"] if m["name"] == "Dust_mat")
+    assert dust["floats"]["_Cutoff"] == "Infinity"  # JSON has no infinity
+    assert any(m["id"] == system(effect, "Emitter")["render"]["mesh"] for m in scene["meshes"])
+    trail = effect["trailRenderers"][0]
+    assert trail["path"] == "FX_Test_Death/Trail" and effect["materials"][trail["mats"][0]]["name"] == "Glow_mat"
+    fsm = read(root, section, "fsm")["fsms"]
+    assert effect["fsm"] == ["effect:test.death|FX_Test_Death"] and effect["fsm"][0] in fsm
+    assert section["counts"]["effects"] == 1 and section["counts"]["particleSystems"] == 3
+
+
+def test_the_pack_with_particles_passes_verify(built):
+    root, section, _ = built
+    check = Check(root)
+    summary = check_scene(check, section, BUILD)
+    assert check.problems == []
+    assert (summary["effects"], summary["particleSystems"], summary["particleTextures"]) == (1, 3, 3)
+    assert summary["particleMeshes"] == 1 and summary["particlesBytes"] > 0
+    files = {path.relative_to(root).as_posix() for path in root.rglob("*") if path.is_file()}
+    assert check.listed == files - {"manifest.json"}
+
+
+def broken(root, section, change) -> list[str]:
+    path = root / section["particles"]["file"]
+    document = json.loads(path.read_text(encoding="utf-8"))
+    change(document["effects"]["test.death"])
+    data = json.dumps(document).encode("utf-8")
+    path.write_bytes(data)
+    section = {**section, "particles": {**section["particles"], "sha256": sha256_hex(data)}}
+    check = Check(root)
+    check_scene(check, section, BUILD)
+    return check.problems
+
+
+@pytest.mark.parametrize(("change", "problem"), [
+    (lambda e: e["materials"][e["systems"][0]["render"]["mat"]].update(tex=None), "has no texture"),
+    (lambda e: e["materials"][0].update(src=None), "blend state of"),
+    (lambda e: e["systems"][0].update(subs=[{"sys": -1, "path": "X", "type": 2, "props": 0, "p": 1.0}]),
+     "sub-emitter 'X' is not a system"),
+    (lambda e: e["systems"][0]["collision"]["planes"].append({"path": None, "missing": 7}), "collision plane 7"),
+    (lambda e: [s.pop("stopOn", None) for s in e["systems"]], "looping system has no stop"),
+    (lambda e: e.update(length="Infinity"), "length 'Infinity' is not a finite number"),
+    (lambda e: e["systems"][0]["render"].update(mesh="gone"), "particle mesh 'gone'"),
+    (lambda e: e.update(fsm=["effect:none|X"]), "FSM 'effect:none|X' is not in fsm.json"),
+])
+def test_verify_fails_on_broken_effects(built, change, problem):
+    root, section, _ = built
+    assert any(problem in p for p in broken(root, section, change))
+
+
+def test_a_held_effect_needs_no_stop_and_a_missing_section_fails(built):
+    root, section, _ = built
+    assert broken(root, section, lambda e: ([s.pop("stopOn", None) for s in e["systems"]], e.update(hold=True))) \
+        == []
+    check = Check(root)
+    check_scene(check, {k: v for k, v in section.items() if k != "particles"}, BUILD)
+    assert "scene.particles is missing" in check.problems
+
+
+def test_setup_states_pose_the_effect_and_only_keeps_subtrees(tmp_path):
+    effects = """
+[effects.glow]
+prefab = "FX_Test_Death"
+only = ["Glow"]
+play = "Death"
+setup = ["Birth"]
+"""
+    root, section = build(tmp_path, effects)
+    effect = read(root, section, "particles")["effects"]["glow"]
+    assert [s["path"] for s in effect["systems"]] == ["FX_Test_Death/Glow"]
+    plane = next(t for t in effect["transforms"] if t["path"] == "FX_Test_Death/Plane")
+    assert plane["p"] == [0.0, -1.0, 0.0]  # Birth's iTweenMoveTo ran to its end
+    assert effect["setup"][0]["op"] == "show" and effect["systems"][0]["playAt"] is None  # Death only stops it
+
+
+def test_an_effect_without_an_fsm_plays_every_system_at_once(tmp_path):
+    root, section = build(tmp_path, '[effects.burst]\nprefab = "FX_Test_Burst"\n')
+    effect = read(root, section, "particles")["effects"]["burst"]
+    assert [s["playAt"] for s in effect["systems"]] == [0.0, 0.0] and effect["fsm"] == []
+    assert effect["ops"] == [{"t": 0.0, "op": "play", "node": "FX_Test_Burst", "children": True, "state": None}]
+    with pytest.raises(scene_build.MissingObject, match="has no FSM to play from"):
+        build(tmp_path, '[effects.burst]\nprefab = "FX_Test_Burst"\nplay = "Birth"\n')
+    with pytest.raises(scene_build.MissingObject, match="no FSM on FX_Test_Death/Emitter"):
+        build(tmp_path, '[effects.x]\nprefab = "FX_Test_Death"\nfsm = "FX_Test_Death/Emitter"\n')
+    with pytest.raises(ValueError, match="unknown fields"):
+        particles.effect_spec("x", {"prefab": "P", "plya": "Birth"})
+
+
+def test_instances_of_the_same_prefab_link_their_systems_to_the_effect(tmp_path):
+    def spell(text: str) -> str:
+        return text + '\n[spells."test.death"]\nprefab = "FX_Test_Death"\n'
+    root, section = build(tmp_path, EFFECT, spell)
+    linked = {p["path"]: p for p in read(root, section, "file")["spells"]["test.death"]["particles"]}
+    assert linked["FX_Test_Death/Emitter"] == {"path": "FX_Test_Death/Emitter", "effect": "test.death", "system": 0}
+    assert set(linked) == {"FX_Test_Death/Emitter", "FX_Test_Death/Emitter/Dust", "FX_Test_Death/Glow"}
+
+
+def test_decompose_and_setup_scale():
+    transforms = [{"path": "R", "parent": -1, "p": [5, 0, 0], "r": [0, 0, 0, 1], "s": [1, 1, 1], "active": True},
+                  {"path": "R/A", "parent": 0, "p": [0, 1, 0], "r": [0, 0, 0.7071068, 0.7071068], "s": [0, 0, 0],
+                   "active": False},
+                  {"path": "R/A/B", "parent": 1, "p": [1, 0, 0], "r": [0, 0, 0, 1], "s": [1, 1, 1], "active": True}]
+    posed = particles.apply_setup(transforms, [{"op": "scale", "node": "R/A", "to": [1, 1, None]},
+                                              {"op": "active", "node": "R/A", "value": True}])
+    assert posed[1]["s"] == [1, 1, 0] and posed[1]["active"] and transforms[1]["s"] == [0, 0, 0]
+    world = particles.matrices([{**t, "s": [1, 1, 1]} if t["path"] == "R/A" else t for t in posed])
+    xf = particles.decompose(world[2])
+    assert xf["p"] == [0.0, 2.0, 0.0] and xf["s"] == [1.0, 1.0, 1.0]  # rotated 90 degrees about Z
+    assert xf["q"] == [0.0, 0.0, 0.707107, 0.707107]
+    activity = particles.Activity(transforms, [{"t": 1.0, "op": "active", "node": "R/A", "value": True,
+                                                "children": False}])
+    assert not activity.at("R/A/B", 0.5) and activity.at("R/A/B", 1.0) and activity.first_active("R/A/B") == 1.0
