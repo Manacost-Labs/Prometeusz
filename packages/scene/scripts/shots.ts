@@ -147,7 +147,7 @@ report.perf = { steps: [from, to], gl: process.env.GL ?? 'd3d11', unlimited: wor
 
 writeFileSync(join(out, 'positions.json'), JSON.stringify(positions, null, 1) + '\n');
 writeFileSync(join(out, 'network.json'), JSON.stringify(Object.fromEntries(hosts), null, 2) + '\n');
-writeFileSync(join(out, 'report.json'), JSON.stringify({ shots: report, problems }, null, 2) + '\n');
+writeFileSync(join(out, 'report.json'), JSON.stringify({ shots: report, cardAt, problems }, null, 2) + '\n');
 console.log(JSON.stringify({ out, report, hosts: Object.fromEntries(hosts), problems: problems.slice(0, 20) }, null, 2));
 await browser.close();
 await server.close();
