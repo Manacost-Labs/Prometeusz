@@ -13,16 +13,24 @@ const scene = await createScene(canvas, {
   pack: { baseUrl: '/replay-assets/37.2.0.258741/', manifest },   // manifest.json of the asset pack
   replay,                                                          // parseHpr(text).replay
   lang: 'ru', reducedMotion: false, marks: false,
+  cards,                                                           // optional: cards.json already loaded
+  strings: { partner: t('Player.Scene.Partner') },                 // optional: words the scene draws
 });
 scene.resize(width, height, devicePixelRatio);
 await scene.show(0, { animate: false, speed: 1 });
 await scene.show(1, { animate: true, speed: 2 });   // resolves when the step's animation ends
 ```
 
-- `createScene` rejects with `PackError` when the pack cannot be read: the manifest is not an object, `cards.json`, the
-  `scene` section (or the R3D export) does not load or has no minion template or tavern board, or a texture of the
-  tables and actors fails; with a plain `Error('webgl-unavailable')` without WebGL. The player shows its error state. Before resolving it waits
-  (at most 2.5 s) for the first step's portraits and every fixed texture, and compiles every shader program.
+- `createScene` rejects with `PackError` when what the scene needs cannot be read: the manifest is not an object or
+  names a file outside the pack, `cards.json` does not load, is not JSON or not an object, the `scene` section (or the
+  R3D export) does not load, has broken mesh bytes or no minion template or tavern board, or a texture of the tables
+  and actors fails. It rejects with a plain `Error('webgl-unavailable')` when the browser has no WebGL or the renderer
+  cannot be made. The player shows its error state. Before resolving it waits (at most 2.5 s) for the first step's
+  portraits and every fixed texture, and compiles every shader program. Every exit by error frees what was made.
+- Required and optional: only the manifest, `cards.json`, the tables and their textures are required. A required
+  texture failing after `createScene` resolved emits `pack-error`; an optional picture (the pack's `images`: the gold
+  coin, the armor icon, the damage splat image) failing is silent and the scene goes on without it; a card portrait or
+  render failing gives the stand-in and `missing-art`, never an error.
 - `show(i, { animate })`: a running animation is first brought to its end; `animate: false` (or `reducedMotion`)
   shows `snapshot(i)` at once; `animate: true` plays the timeline of step `i` from the snapshot of step `i - 1`.
 - `durationOf(i)`: milliseconds at x1 (the speed divides it).
@@ -36,12 +44,25 @@ await scene.show(1, { animate: true, speed: 2 });   // resolves when the step's 
   again (`src/playback.ts`).
 - `SceneOptions.cards`: the pack's `cards.json` the player already loaded; when given, the scene does not fetch it
   again (it must be an object, else `PackError`).
+- `SceneOptions.strings` (optional, an addition to the contract to agree with the coordinator): the words the scene
+  draws itself, from the player's i18n. Today one: `partner`, the Duos partner mark (key proposed for the player:
+  `Player.Scene.Partner`). Without it the scene uses "Напарник" / "Partner" by `lang`.
 - `PackError` (`readonly name = 'PackError'`) is exported for `instanceof`.
-- `setMarks(on)`: our step marks (design.md §П3: actor and target rings, arrow, damage badges), drawn only while no
-  animation runs; they fade in over 120 ms. The partner mark of Duos (§П3) is drawn whenever a partner card is on
-  the table, marks on or off ("Напарник" / "Partner" by `lang`).
-- `on('missing-art' | 'webgl-lost' | 'pack-error', cb)`: a card id without art (once per card), the lost context,
-  a fixed texture of the pack that failed. Returns the unsubscribe function.
+- `setMarks(on)`: our step marks (design.md §П3), drawn only while no animation runs; they fade in over 120 ms. Rings
+  follow each object's outline on screen (the footprint `cardAt` uses): the actor's in `acting`, the target's in
+  `target` (dashed `acting` for a non-attack target; colours of design.md §Э4 in `src/palette.ts`); in an attack a
+  sword icon over the attacker and crosshairs over
+  the defender (Material Design Icons, THIRD-PARTY-NOTICES.md); the arrow from the actor to the target; damage badges.
+  The partner mark of Duos is drawn whenever a partner card is on the table, marks on or off: the two-people glyph on
+  every partner card and the word above the leftmost one, inside its width.
+- In combat the opponent's tavern tier is a badge at the top left of its hero portrait and its leaderboard tile has a
+  ring in the target colour (design.md §Р1, §П3).
+- Numbers of four or more characters ("2,9k") shrink to the width of their gem, as in the game (`GEM_FIT`,
+  калибровать).
+- `on('missing-art' | 'webgl-lost' | 'pack-error', cb)`: a card id without art (once per card), the lost context, a
+  required texture of the tables that failed. Returns the unsubscribe function.
+- `dispose()` frees the actors, the boards' materials and geometry, every texture (cards, stand-ins, fixed, the digit
+  atlas) and the WebGL context.
 - `replay` is `BgReplay` of `@hearthpulse/hpr` (the contract names it `Replay`).
 
 The pure parts are exported for the player and the tests: `snapshot`, `frameContexts`, `choreograph`, `sceneAt`,
@@ -98,8 +119,16 @@ Everything else is design.md §П1 and "калибровать по записи
 
 Textures: portraits `art/<cardId>.webp` of the pack, card renders `https://cdn.hearthpulse.net/api/card-image/<id>/thumb.webp`
 (hand, choice, tavern spells), both through one cache of at most 256 textures that disposes the least recently used
-(AC14). While step `i` is shown the textures of steps `i+1..i+3` are requested. A card the pack lists in
-`art.missing`, or whose image fails, gets the stand-in (dark slot and its name) and one `missing-art` event.
+(AC14). While step `i` is shown the textures of steps `i+1..i+3` are requested. While a card's picture loads it
+shows the dark slot (one texture shared by all loading cards); when it arrives the scene is drawn again, also under
+reduced motion. A card the pack lists in `art.missing`, or whose image fails, gets the stand-in (dark slot and its
+name) and one `missing-art` event; named stand-ins are kept in a second LRU of 64 and disposed when evicted
+(`src/assets.ts`). Frames allocate nothing: `sceneAt` writes into the state of the previous frame of the same step.
+
+Every file the manifest, the `scene` section and the models name must resolve inside the pack's folder (no `..`,
+root paths, other hosts, backslashes or encoded separators; `inPack` in `src/pack.ts`). Mesh bytes are checked
+before a geometry is made (`src/render/buffers.ts`, `readGlb`): ranges inside the buffer, attribute widths, indices
+inside the vertices; a broken file is a `PackError`, never a shorter mesh.
 
 ### Where the tables come from
 
@@ -131,8 +160,14 @@ folder) point at files outside git; `HP_REPLAY_DIR`, when set, serves a folder o
 Shots and the x4 frame trace, under the shared-PC mutex and never with Hearthstone running:
 
 ```
-powershell -File packages/scene/scripts/run-locked.ps1 node packages/scene/scripts/shots.ts
+npm run -w @hearthpulse/scene shots
 ```
+
+The script goes through `scripts/run-locked.ps1` (mutex `Hearthpulse.LocalCheck`; it waits while Hearthstone.exe
+runs and checks again once it holds the mutex) and refuses to start without it (exit 2). It checks the game itself as
+well: before it starts, before each page, each snapshot and the trace. When the game appears it closes the browser and
+the server, removes the files of this run and exits with 3. The dev server never serves dot folders (`.cache`) or
+anything outside its folders, whatever the spelling of the separator (`dev/serve.ts`).
 
 `SHOTS_DIR` (default `packages/scene/shots/`, git-ignored) gets `tavern`, `buy-mid`, `play-mid`, `combat-start`,
 `attack-mid`, `deaths-mid`, `combat-end` (design.md §П1 moments), `hero-choice`, `discover`, `marks`, plus
@@ -151,12 +186,20 @@ of the x4 combat at an unlimited frame rate; the same combat is then measured ag
 - `test/scene.test.ts` (AC15): the table holds exactly the frame's cards by the rules above; dying cards; Duos;
   the layout projects where the R3D render put the zones.
 - `test/contract.test.ts`: `cardAt` (`objectAt`) finds each object at its center, nothing on empty table, a card
-  above another wins, a fading card is not picked; `PackError` for a bad manifest, a scene that does not load, a scene
-  without a minion.
-- `test/kit.test.ts`: a pack model read back into Unity space (X, `v`, winding, node matrices).
+  above another wins, a fading card is not picked; `setReducedMotion`; `cards` given or fetched; `PackError` for a bad
+  manifest, a `cards.json` that does not load or parse, a scene that does not load, a scene without a minion.
+- `test/assets.test.ts`: the shared loading slot, the redraw when a texture arrives (QA Q1), required textures fatal
+  and optional ones silent (Q2), named stand-ins bounded and disposed (Q7).
+- `test/render.test.ts`: a minion turning golden keeps exactly two numbers (M4); "2,9k" fits the gem (Q3); the
+  opponent's tier badge and tile ring (Q4); the partner word and glyphs on a recording 2D context (Q5); attack marks
+  with the sword, the crosshairs and rings along the outline.
+- `test/pack.test.ts`: paths out of the pack refused; mesh ranges and indices checked.
+- `test/serve.test.ts`: the dev server answers 404 for `%5C.cache%5Cx` and other ways out.
+- `test/kit.test.ts`: a pack model read back into Unity space (X, `v`, winding, node matrices); broken GLBs refused.
 - `test/section.test.ts`: a synthetic `scene` section: files in the pack, roots, portrait slot, frame attach, spell
   pose from the FSM.
 - `test/textures.test.ts` (AC14): at most 256 textures, the least recently used evicted and disposed, one load per
   URL, the next three steps preloaded, portraits from the pack and renders from the CDN only.
 
-Coliseum, Joust, Firestone and HDT were not read; their code and sprites are not used.
+Licences of what the package uses: `packages/scene/THIRD-PARTY-NOTICES.md`. Coliseum, Joust, Firestone and HDT were
+not read; their code and sprites are not used.

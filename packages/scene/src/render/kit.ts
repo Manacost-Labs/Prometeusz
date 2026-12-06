@@ -292,7 +292,6 @@ function packMat(m: PackMat, baseUrl: string): MatDef {
   return { name: m.name, shader: m.shader, queue: m.renderQueue, tex, floats: m.floats, colors: m.colors };
 }
 
-/** Keyword spells: which model key, which nodes (by name), and a scale where the prefab rests in its zero pose. */
 /** Keyword spells from the pack's `models` until the `scene` section is in the pack: key, nodes, a scale where the
  * prefab rests in its zero pose. */
 const PACK_PARTS: { name: TemplateName; key: string; nodes: string[]; scale?: number }[] = [
