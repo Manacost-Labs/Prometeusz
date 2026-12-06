@@ -25,7 +25,7 @@ player's own OFL fonts in `packages/player/public/fonts/`: next to `OFL.txt` and
 | `<build>/cards.json` | Battlegrounds card data (HearthstoneJSON enUS + ruRU of the client's build) |
 | `<build>/fonts/numbers.{png,fnt}` | the stat digits as a BMFont atlas |
 | `.<build>.staging/` | a build in progress; it replaces `<build>/` only after verify |
-| `.cache/` | the object index, HearthstoneJSON downloads (`renders/<version>/<kind>/<locale>/` the render originals, `cdn.json` the CDN's answers), portrait locations; never published |
+| `.cache/` | the object index, HearthstoneJSON downloads (`renders/<version>/<kind>/<locale>/` the render originals with `stamps.json` and `missing.json`, `renders/<version>/cdn.json` the CDN's answers, `renders/probe.json` the version probe), portrait locations; never published |
 
 `<build>` is the client build from `.product.db` (`37.2.0.258741` on 2026-12-05). The pack holds nothing else: verify
 fails on any file the manifest does not name and on any font file. A dev server that serves `HP_ASSETS_DIR` must not
@@ -96,9 +96,11 @@ serve the dot folders.
   card whose Constructed render is blank (no cost and no text in HearthstoneJSON's data): `bgs` or the CDN. `version`
   is the build `cardsSource` names when HearthstoneJSON serves renders of it (a few shop minions are asked, once a
   day), else `latest` (on 2026-12-06 it has no per-build renders). `missing` per language lists the cards without a
-  render; the player asks the CDN for those, except the cards of `cdnPlaceholder`: the build asked the CDN
-  (`X-Card-Image-Source`, a HEAD request) and it draws them only as a placeholder or the bare art (anything but
-  `blizzard`), so the player shows the stand-in at once. Lossy WebP at quality 90, alpha lossless: 62 KB a card
+  render; the player asks the CDN for those, except the cards of `cdnPlaceholder`, which it does not draw as a card:
+  the build reads the CDN's `thumb.webp` of each card without a render once a day (a GET, at most 2 MB), and a
+  `X-Card-Image-Source: placeholder` header, a square picture (the bare art) or a white art window (a generated card
+  without art) is not a card; its generated Battlegrounds hero frames (330x429) are. The player shows the stand-in
+  for those at once. Lossy WebP at quality 90, alpha lossless: 62 KB a card
   against 268 KB lossless, the card text unchanged at 2x zoom (handover-P2c). Verify checks the pattern, the source
   form, a file or a `missing` entry for every such card and nothing else, `cdnPlaceholder` among the missing ones, and
   each file's size (`size`, or `sizes` per language, within 4 px of 512x776).
@@ -350,15 +352,19 @@ does not draw.
    way: staging, verify, swap. It reads no client file but, like every step, runs only with the game and Battle.net
    closed (exit 2, also when one starts meanwhile) and holds the `Hearthpulse.LocalCheck` mutex; a missing pack is
    reported before the mutex is waited for. At most 8 requests go out at once, each retried three times, a body over
-   4 MB or a picture not 512x776 (±4) is refused. A 404 is remembered for a week (a day while HearthstoneJSON has no
-   cards of the client's build, patch day); a failed request takes the original a later folder already has on disk,
-   else the pack keeps the file it had, else the card is missing and asked again next time; more than 2 % of the cards
-   left without a render that way stop the step and keep the pack. Originals stay in
-   `.cache/renders/<version>/<kind>/<locale>/` (`latest-<build>` for `latest`, `latest-<build>-<date>` on patch day, so
-   a patch fetches them again); the cache of another version is removed only after a good run. The version probe and
-   the CDN's answers (`cdn.json`) are kept a day; offline the last ones stand, so a rebuild with a warm cache works
-   without the network. A rebuild asks HearthstoneJSON only for what the cache lacks or has forgotten and rewrites
-   nothing that did not change. A change of `renders.ENCODING` encodes every file again.
+   4 MB or a picture not 512x776 (±4) is refused. Originals stay in `.cache/renders/<version>/<kind>/<locale>/`
+   (`latest-<build>` for `latest`, so a patch fetches them again), each with a digest of the card's HearthstoneJSON
+   data it was fetched for (`stamps.json`: name, text, cost, stats). Within a build a card is asked again only when
+   that data changed (on patch day `latest` moves while the build stays) and keeps its original until a new one comes;
+   a 404 is asked again after a week (a day while HearthstoneJSON has no cards of the client's build, patch day,
+   `missing.json`). A request that fails for a card already known (an original or a 404) changes nothing: the last
+   answer stands. A failed request for a new card takes the original a later folder already has on disk, else the
+   pack keeps the file it had, else the card is missing and asked again next time; more than 2 % of the cards left
+   without a render that way stop the step and keep the pack. The version probe (`renders/probe.json`) and the CDN's
+   answers (`cdn.json`) are kept a day; offline the last ones stand, and `latest` cards.json older than a day is used
+   with a warning, so a rebuild with a warm cache works without the network. The cache of another version is removed
+   at the end of a good step. A rebuild asks HearthstoneJSON only for what the cache lacks, has forgotten or holds for
+   other data, and rewrites nothing that did not change. A change of `renders.ENCODING` encodes every file again.
 5. After a client patch read the build log for `layout.code comes from client …` (or `layoutCodeRecheck True` in
    `verify`): the layout rules from the client's code may have changed (`hp_assets/scene/layout.py`). A prefab or clip
    of `hp_assets/scene/scene.toml` that is gone stops the build with exit 1 and its name.

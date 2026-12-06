@@ -145,7 +145,8 @@ def check_renders(check: Check, renders: dict | None, cards: dict) -> dict:
                     check.fail(f"renders/{lang}/{file.name} is {image.format} {image.width}x{image.height}, "
                                f"expected WEBP {want[0]}x{want[1]}")
     placeholders = renders.get("cdnPlaceholder", [])
-    if not isinstance(placeholders, list) or not set(placeholders) <= all_missing:
+    if (not isinstance(placeholders, list) or not all(isinstance(card, str) for card in placeholders)
+            or not set(placeholders) <= all_missing):
         check.fail("renders.cdnPlaceholder names a card that is not missing a render")
     return {"renders": ", ".join(f"{lang} {n}" for lang, n in counts.items()),
             "rendersMissing": ", ".join(f"{lang} {n}" for lang, n in missing_counts.items()),

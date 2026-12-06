@@ -182,6 +182,7 @@ def edit_manifest(out, change):
         (lambda m: m["renders"].update(pattern="renders/{cardId}.png"), "renders pattern/locales"),
         (lambda m: m["renders"].update(kinds=["bgs", "cdn"]), "renders kinds"),
         (lambda m: m["renders"].update(cdnPlaceholder=["BG19_010"]), "cdnPlaceholder names a card"),
+        (lambda m: m["renders"].update(cdnPlaceholder=[{}]), "cdnPlaceholder names a card"),
         (lambda m: m["renders"].update(size=[64, 97]), "renders size is [64, 97]"),
         (lambda m: m["renders"].update(size=[512, 774]),
          "renders/en/BG19_010.webp is WEBP 512x776, expected WEBP 512x774"),

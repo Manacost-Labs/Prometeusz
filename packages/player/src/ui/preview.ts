@@ -1,5 +1,5 @@
 import type { Lang } from '../i18n/index.ts';
-import { isCardPicture, renderFile, type CardSpot, type PackRenders, type ReplayScene } from '../scene/index.ts';
+import { CARD_IMAGE_BASE, isCardPicture, renderFile, type CardSpot, type PackRenders, type ReplayScene } from '../scene/index.ts';
 
 // The full card on hover (design.md §П5): a DOM <img> of the card's render next to the object, mouse only. The render
 // comes from the asset pack (P2c), else from cdn.hearthpulse.net; a picture that does not decode within 1 s, or the
@@ -98,7 +98,7 @@ export class HoverPreview {
   private readonly cardImageBase: string;
 
   constructor(doc: Document, layer: HTMLElement, canvas: HTMLCanvasElement, scene: ReplayScene,
-    sources: (cardId: string) => string[], cardImageBase: string) {
+    sources: (cardId: string) => string[], cardImageBase: string = CARD_IMAGE_BASE) {
     this.doc = doc;
     this.layer = layer;
     this.canvas = canvas;

@@ -286,13 +286,70 @@ def test_a_card_without_a_render_is_asked_again_after_a_week(tmp_path):
     assert section["missing"]["ru"] == ["BG24_Reward_109", "BG_BLANK", "TB_BaconShop_HERO_50"]
 
 
-def test_on_patch_day_the_renders_are_kept_for_the_day_only(tmp_path):
-    """HearthstoneJSON has no cards of the client's build yet: `latest` may still be the previous patch (review m4)."""
+def test_on_patch_day_a_new_day_asks_only_the_404s_and_the_cards_whose_data_changed(tmp_path):
+    """HearthstoneJSON has no cards of the client's build yet (review P2c m4, m9): `latest` moves, the build stays."""
     run(tmp_path, FakeHttp(served()), version="latest")
     http = FakeHttp(served())
-    run(tmp_path, http, version="latest", now=NOW + 2 * DAY)
-    assert url("BG19_010") in http.asked and url("BGS_004") in http.asked
-    assert len(list((tmp_path / "cache" / "renders").iterdir())) == 1  # the day's folder; yesterday's is gone
+    run(tmp_path, http, version="latest", now=NOW + 1.5 * DAY)
+    missing_ru = ["BG19_010_G", "BG24_Reward_109", "BGS_004", "BG_BLANK"]  # a 404 is kept a day on patch day
+    missing_en = ["BG19_010_G", "BG24_Reward_109", "BGS_004", "BG_BLANK"]
+    # BG19_010_G's Russian original from render/ stands; BG_BLANK is never asked of render/.
+    assert sorted(http.asked) == sorted([url(card) for card in missing_ru]
+                                        + [url(card, kind="render") for card in ("BG24_Reward_109", "BGS_004")]
+                                        + [url(card, "enUS") for card in missing_en]
+                                        + [url(card, "enUS", kind="render") for card in missing_en
+                                           if card != "BG_BLANK"])
+    changed = [{**card, "text": "Deathrattle: new"} if card["id"] == "BG19_010" else card for card in ENGLISH]
+    http = FakeHttp({**served(), url("BG19_010"): GREEN})
+    run(tmp_path, http, version="latest", now=NOW + 1.6 * DAY, english=changed)
+    assert http.asked == [url("BG19_010"), url("BG19_010", "enUS")]
+    with Image.open(tmp_path / "pack" / "renders" / "ru" / "BG19_010.webp") as image:
+        assert image.convert("RGBA").getpixel((256, 388))[1] > 150  # the new picture
+    assert [p.name for p in (tmp_path / "cache" / "renders").iterdir() if p.is_dir()] == [f"latest-{BUILD}"]
+
+
+def test_a_changed_card_keeps_its_original_while_hearthstonejson_is_unreachable(tmp_path):
+    run(tmp_path, FakeHttp(served()))
+    changed = [{**card, "cost": 2} if card["id"] == "BG19_010" else card for card in ENGLISH]
+    section = run(tmp_path, FakeHttp(served(), offline=True), FakeCdn(offline=True), now=NOW + DAY / 2,
+                  english=changed)
+    assert section["count"] == {"ru": 3, "en": 2}
+    assert "BG19_010" not in section["missing"]["ru"]
+
+
+def test_a_cache_from_before_the_stamps_is_taken_as_it_is(tmp_path):
+    run(tmp_path, FakeHttp(served()))
+    for stamps in (tmp_path / "cache" / "renders").rglob("stamps.json"):
+        stamps.unlink()
+    http = FakeHttp(served())
+    run(tmp_path, http, now=NOW + DAY / 2)
+    assert http.asked == []
+
+
+@pytest.mark.parametrize(("version", "later"), [(PINNED, 8 * DAY), ("latest", 2 * DAY)])
+def test_offline_after_the_404_window_the_section_is_the_same(tmp_path, version, later):
+    """Review P2c m10: a 404 asked again and failing for the network is no loss; the last answer stands."""
+    first = run(tmp_path, FakeHttp(served()), version=version)
+    second = run(tmp_path, FakeHttp(served(), offline=True), FakeCdn(offline=True), version=version, now=NOW + later)
+    assert second == first
+
+
+def test_offline_the_cached_latest_cards_of_any_age_stand(tmp_path):
+    """Review P2c m10: `latest` cards.json older than a day is fetched again; offline the cached one stands."""
+    cards_url = card_source.CARDS_URL.format(version="latest", locale="enUS")
+
+    def build(http, cdn_, now, log):
+        return renders.build_renders(tmp_path / "pack", tmp_path / "cache", CARDS, "latest", BUILD, 2, http, log=log,
+                                     clock=lambda: now, cdn_source=cdn_)
+
+    first = build(FakeHttp({**served(), cards_url: json.dumps(ENGLISH).encode()}), cdn(), NOW, lambda line: None)
+    cached = tmp_path / "cache" / "hsjson" / "cards.latest.enUS.json"
+    os.utime(cached, (time.time() - 3 * DAY, time.time() - 3 * DAY))
+    log: list[str] = []
+    assert build(FakeHttp(served(), offline=True), FakeCdn(offline=True), NOW + 2 * DAY, log.append) == first
+    assert any("using the cached latest ones" in line for line in log)
+    with pytest.raises(renders.RenderError, match="could not be read"):
+        renders.english_cards(tmp_path / "cache", PINNED, FakeHttp({}, offline=True), log.append)
 
 
 def test_a_failed_request_takes_a_later_folders_original_or_keeps_the_packs_file(tmp_path):

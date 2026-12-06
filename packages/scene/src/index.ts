@@ -15,7 +15,7 @@ export type { Obj, ObjKind, SceneState, Tone } from './model.ts';
 export { CLIENT, KIND_MS, PART, PAUSE } from './timings.ts';
 export { project } from './layout.ts';
 export { TextureCache } from './textures.ts';
-export { isCardPicture, packRenders, PackError, renderFile } from './pack.ts';
+export { CARD_IMAGE_BASE, isCardPicture, packRenders, PackError, renderFile } from './pack.ts';
 export type { PackRenders } from './pack.ts';
 export { cardAt, objectAt } from './hit.ts';
 export type { CardSpot, FrameBox } from './hit.ts';

@@ -12,6 +12,7 @@ client is not read.
 from __future__ import annotations
 
 import functools
+import hashlib
 import io
 import json
 import re
@@ -21,7 +22,6 @@ import urllib.request
 from collections import Counter
 from collections.abc import Callable, Iterable
 from concurrent.futures import ThreadPoolExecutor
-from datetime import UTC, datetime
 from pathlib import Path
 
 import numpy as np
@@ -121,14 +121,21 @@ def pick_version(cards_version: str, probes: list[str], fetch, cache: Path, now:
     return version
 
 
-def cache_key(version: str, build: str, cards_version: str, now: float) -> str:
-    """A pinned version never changes. `latest` is kept per client build once HearthstoneJSON has the build's cards;
-    before that (patch day) it may still be the previous patch's, so it is kept for the day only."""
-    if version != "latest":
-        return version
-    if cards_version == "latest":
-        return f"latest-{build}-{datetime.fromtimestamp(now, UTC):%Y%m%d}"
-    return f"latest-{build}"
+def cache_key(version: str, build: str) -> str:
+    """A pinned version never changes; `latest` is kept per client build, so a patch fetches the renders again. Within
+    a build a card's original is asked again only when its data changed (`stamps`)."""
+    return version if version != "latest" else f"latest-{build}"
+
+
+STAMP_FIELDS = ("name", "text", "cost", "attack", "health", "techLevel")
+
+
+def stamps_of(english: list[dict]) -> Callable[[str], str]:
+    """A card id -> a digest of its HearthstoneJSON data (name, text, stats): an original fetched for other data is
+    stale (review P2c m9: on patch day `latest` moves while the build stays)."""
+    digests = {card["id"]: hashlib.sha256(json.dumps([card.get(f) for f in STAMP_FIELDS], ensure_ascii=False)
+                                          .encode("utf-8")).hexdigest()[:16] for card in english if "id" in card}
+    return lambda card: digests.get(card, "")
 
 
 def check_picture(data: bytes) -> bool:
@@ -142,27 +149,36 @@ def check_picture(data: bytes) -> bool:
 
 
 def fetch_renders(card_ids: Iterable[str], url: Callable[[str], str], folder: Path, fetch, now: float,
-                  missing_days: float = MISSING_DAYS,
+                  stamp: Callable[[str], str] = lambda card: "", missing_days: float = MISSING_DAYS,
                   jobs: int = HTTP_JOBS) -> tuple[dict[str, Path], list[str], list[str]]:
-    """(card id -> original, ids the folder has no render of, ids whose request failed or gave no usable picture)."""
+    """(card id -> original, ids the folder has no render of, ids whose request failed or gave no usable picture).
+
+    An original stands while its card's data is the one it was fetched for (`stamp`); a changed card is asked again
+    and keeps its original until a new one comes. A request that fails for a card already known (an original or a 404)
+    is no failure: the last answer stands (review P2c m10). Only a card never seen can fail."""
     folder.mkdir(parents=True, exist_ok=True)
-    missing_path = folder / "missing.json"
+    missing_path, stamps_path = folder / "missing.json", folder / "stamps.json"
     missing: dict[str, float] = read_json(missing_path)
+    # A cache from before the stamps: its originals count as fetched for the data of now.
+    stamps: dict[str, str] = (read_json(stamps_path) if stamps_path.is_file()
+                              else {path.stem: stamp(path.stem) for path in folder.glob("*.png")})
 
     def one(card: str) -> tuple[str, str]:
         path = folder / f"{card}.png"
-        if path.is_file():
+        have = path.is_file()
+        if have and stamps.get(card) == stamp(card):
             return card, "cached"
         if now - missing.get(card, 0) < missing_days * DAY:
-            return card, "missing"
+            return card, "stale" if have else "missing"
         try:
             data = fetch(url(card))
-            if data is None:
-                return card, "404"
-            if not check_picture(data):
-                return card, "error"
-        except Exception:  # one card's failure is counted; too many stop the build
-            return card, "error"
+            usable = data is not None and check_picture(data)
+        except Exception:  # known cards keep their last answer; a new card's failure is counted
+            return card, "stale" if have else "missing" if card in missing else "error"
+        if data is None:
+            return card, "stale-404" if have else "404"
+        if not usable:
+            return card, "stale" if have else "error"
         temporary = path.with_suffix(".part")
         temporary.write_bytes(data)
         temporary.replace(path)
@@ -173,22 +189,26 @@ def fetch_renders(card_ids: Iterable[str], url: Callable[[str], str], folder: Pa
     errors: list[str] = []
     with ThreadPoolExecutor(max(1, min(jobs, HTTP_JOBS))) as pool:
         for card, state in pool.map(one, sorted(set(card_ids))):
-            if state in ("cached", "fetched"):
+            if state in ("cached", "fetched", "stale", "stale-404"):
                 found[card] = folder / f"{card}.png"
+            if state == "fetched":
+                stamps[card] = stamp(card)
+            if state in ("cached", "fetched"):
                 missing.pop(card, None)
+            elif state in ("404", "stale-404"):
+                missing[card] = now
             elif state == "error":
                 errors.append(card)
-            else:
+            if state in ("404", "missing"):
                 absent.append(card)
-                if state == "404":
-                    missing[card] = now
     write_if_changed(missing_path, json.dumps(missing, sort_keys=True, indent=0).encode("utf-8"))
+    write_if_changed(stamps_path, json.dumps(stamps, sort_keys=True, indent=0).encode("utf-8"))
     return found, absent, errors
 
 
 def fetch_locale(card_ids: list[str], kinds: Callable[[str], tuple[str, ...]], version: str, locale: str,
-                 folder: Path, fetch, now: float,
-                 missing_days: float) -> tuple[dict[str, tuple[Path, str]], list[str], list[str]]:
+                 folder: Path, fetch, now: float, missing_days: float,
+                 stamp: Callable[[str], str]) -> tuple[dict[str, tuple[Path, str]], list[str], list[str]]:
     """(card id -> (original, kind) from the first of its kinds that has it, ids none has, ids whose request failed).
     A card whose request failed takes the original a later kind already has on disk, without asking (review m1)."""
     chosen: dict[str, tuple[Path, str]] = {}
@@ -199,7 +219,7 @@ def fetch_locale(card_ids: list[str], kinds: Callable[[str], tuple[str, ...]], v
             return render_url(kind, version, locale, card)
 
         ask = [card for card, allowed in left.items() if kind in allowed]
-        found, _, failed = fetch_renders(ask, url, folder / kind / locale, fetch, now, missing_days)
+        found, _, failed = fetch_renders(ask, url, folder / kind / locale, fetch, now, stamp, missing_days)
         for card, path in found.items():
             chosen[card] = (path, kind)
             del left[card]
@@ -324,13 +344,18 @@ def previous_encoding(root: Path) -> dict | None:
     return (read_json(root / "manifest.json").get("renders") or {}).get("encoding")
 
 
-def english_cards(cache: Path, cards_version: str, fetch) -> list[dict]:
-    """HearthstoneJSON's enUS cards of the pack's version, from the pipeline's cache when it has them."""
+def english_cards(cache: Path, cards_version: str, fetch, log=print) -> list[dict]:
+    """HearthstoneJSON's enUS cards of the pack's version, from the pipeline's cache when it has them; `latest`
+    older than a day is fetched again, and offline the cached one of any age stands (review P2c m10)."""
     try:
         if cards_version == "latest":
             return card_source.latest_locale(cache / "hsjson", "enUS", fetch)
         cards = card_source.pinned_locale(cache / "hsjson", "enUS", cards_version, fetch)
     except Exception as error:
+        stale = cache / "hsjson" / "cards.latest.enUS.json"
+        if cards_version == "latest" and stale.is_file():
+            log(f"HearthstoneJSON cards could not be read ({error}): using the cached latest ones")
+            return json.loads(stale.read_text(encoding="utf-8"))
         raise RenderError(f"HearthstoneJSON cards {cards_version} could not be read: {error}") from error
     if cards is None:
         raise RenderError(f"HearthstoneJSON has no cards {cards_version}")
@@ -344,10 +369,10 @@ def build_renders(root: Path, cache: Path, cards: dict[str, dict], cards_version
     """Downloads what the cache lacks, writes `root/renders/<lang>/*.webp` and returns the manifest's `renders`."""
     if not VERSION.fullmatch(cards_version) or not BUILD.fullmatch(build) or ".." in build:
         raise RenderError(f"cards version {cards_version!r} or build {build!r} is not one")
+    if english is None:
+        english = english_cards(cache, cards_version, fetch, log)  # cards.json is larger than a render's limit
     if fetch is fetch_bytes:
         fetch = functools.partial(fetch_bytes, limit=MAX_RENDER_BYTES)
-    if english is None:
-        english = english_cards(cache, cards_version, fetch_bytes)
     now = clock()
     card_ids = wanted_cards(cards)
     kinds = kinds_of(cards, blank_cards(english))
@@ -355,14 +380,16 @@ def build_renders(root: Path, cache: Path, cards: dict[str, dict], cards_version
     version = pick_version(cards_version, probe_cards(cards), fetch, renders_cache, now)
     if version != cards_version:
         log(f"HearthstoneJSON has no renders for {cards_version}: using {version}")
-    folder = renders_cache / cache_key(version, build, cards_version, now)
+    folder = renders_cache / cache_key(version, build)
+    stamp = stamps_of(english)
     missing_days = PATCH_DAY_MISSING_DAYS if cards_version == "latest" else MISSING_DAYS
     again = previous_encoding(root) not in (None, ENCODING)
     sizes, missing = {}, {}
     for lang, locale in LOCALES.items():
         guard()
         target_dir = root / "renders" / lang
-        chosen, absent, errors = fetch_locale(card_ids, kinds, version, locale, folder, fetch, now, missing_days)
+        chosen, absent, errors = fetch_locale(card_ids, kinds, version, locale, folder, fetch, now, missing_days,
+                                              stamp)
         kept = {card for card in errors if (target_dir / f"{card}.webp").is_file()}
         lost = [card for card in errors if card not in kept]
         if len(lost) > ERROR_SHARE * max(1, len(card_ids)):
