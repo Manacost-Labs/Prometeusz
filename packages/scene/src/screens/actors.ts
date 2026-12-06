@@ -94,6 +94,11 @@ class Words {
     this.mesh.renderOrder = ORDER.text;
   }
 
+  /** Whether the pack has a picture of the current key (loaded or not). */
+  get has(): boolean {
+    return this.pic !== null;
+  }
+
   /** Shows the picture of `key` once it has loaded; the pack is asked only when the key changes. */
   set(ctx: ActorContext, key: string, on: boolean): void {
     if (key !== this.key) {
@@ -116,6 +121,10 @@ class Words {
     this.mat.dispose();
   }
 }
+
+/** A clear picture: what a word's quad shows until its own has loaded. */
+const CLEAR = new THREE.DataTexture(new Uint8Array([0, 0, 0, 0]), 1, 1);
+CLEAR.needsUpdate = true;
 
 /** Glow pictures by the roundness of their top: drawn once per page (heroes 1, cards 0.15). */
 const GLOWS = new Map<number, THREE.CanvasTexture | null>();
@@ -348,8 +357,8 @@ export class ScreenActor extends Actor {
     // The number in the middle of the closed shield (recording 0:02: "12" centered on it, 50 px of 1080 high).
     const shield = box(k.armor, () => true);
     const middle = shield.isEmpty() ? k.armorText : new THREE.Matrix4().makeTranslation(shield.getCenter(new THREE.Vector3()));
-    const number = new ArmorDigits(this.ctx, this.fx, middle, 0.62);
-    this.body.add(number.mesh);
+    // The pack's digits: made only for a pack without the number's picture (its material then is never drawn idle).
+    let number: ArmorDigits | null = null;
     // The glow follows the portrait's arch (recording 0:05.5-0:07: a green line around the frame).
     const arch = box(k.parts, (name) => name.endsWith('/RootObject/Mesh'));
     const size = arch.isEmpty() ? new THREE.Vector3(1.2, 0, 1.4) : arch.getSize(new THREE.Vector3());
@@ -369,9 +378,15 @@ export class ScreenActor extends Actor {
         for (const m of portraits) setMainTexture(m, art);
         // Armor: the shield with its number once the file shows it (the picked hero, from the pick), else the shield alone.
         armor.visible = o.armor !== 0;
-        // The number as the client's font draws it (P2f), else the pack's digits.
+        // The number as the client's font draws it (P2f), nothing while its picture loads; the pack's digits only for a
+        // pack without the picture (review m13).
         armorWords.set(this.ctx, TEXT.armor(o.armor), o.armor > 0);
-        number.set(armorWords.mesh.visible ? 0 : o.armor);
+        const digits = armorWords.has ? 0 : o.armor;
+        if (digits > 0 && !number) {
+          number = new ArmorDigits(this.ctx, this.fx, middle, 0.62);
+          this.body.add(number.mesh);
+        }
+        number?.set(digits);
         glow.visible = o.used;
         if (o.cardId !== named) {
           named = o.cardId;
@@ -381,7 +396,7 @@ export class ScreenActor extends Actor {
         reroll.visible = o.tier === 0;
         word.set(this.ctx, TEXT.reroll, o.tier === 0);
       },
-      dispose: () => { number.dispose(); name.dispose(); word.dispose(); armorWords.dispose(); },
+      dispose: () => { number?.dispose(); name.dispose(); word.dispose(); armorWords.dispose(); },
     };
   }
 
@@ -441,20 +456,21 @@ export class ScreenActor extends Actor {
     mesh.matrixAutoUpdate = false;
     mesh.matrix.copy(strip.matrix);
     mesh.renderOrder = ORDER.text;
-    mesh.visible = false;
+    // Drawn from the role's first frame, clear until its picture has loaded: the shader warm-up links its program then,
+    // not the first tavern turn (review m12).
+    const map = mat.uniforms.map as { value: THREE.Texture | null };
+    map.value = CLEAR;
     this.body.add(mesh);
     this.owned.push(mat);
     const pic = this.ctx.text?.(TEXT.recruit) ?? null;
     if (pic) {
       const [bw, bh] = pic.box ?? pic.size;
       fit.set(bw / pic.size[0], bh / pic.size[1]);
-      const u = mat.uniforms.map;
-      if (u) u.value = pic.texture;
     }
     return {
       set: () => {
         const img = pic?.texture.image as { width?: number } | null | undefined;
-        mesh.visible = (img?.width ?? 0) > 0;
+        if (pic && map.value !== pic.texture && (img?.width ?? 0) > 0) map.value = pic.texture;
       },
       dispose: () => undefined,
     };
@@ -499,26 +515,46 @@ export class ScreenActor extends Actor {
 
   /** The corners with the face `used` gives (combat or tavern), at the point `1 - pop` of the clip turning them to it. */
   private cornerRigs(kit: ScreenKit): Role {
-    const rigs = kit.corners.map((rig) => ({
-      rig,
-      pose: newCornerPose(),
-      list: rig.nodes.map((n) => {
-        const mesh = meshes([n.part], this.ctx, this.fx, this.mats, [], 0)[0] as THREE.Mesh;
-        this.body.add(mesh);
-        return { mesh, rel: n.rel, branch: n.branch };
-      }),
-    }));
     const local = new THREE.Matrix4();
     const world = new THREE.Matrix4();
     const q = new THREE.Quaternion();
     const p = new THREE.Vector3();
     const s = new THREE.Vector3();
+    const rigs = kit.corners.map((rig) => {
+      // Under a corner the clip lifts (to y 2.57) the frame's cut-out would show the room behind the table: the tavern
+      // face lies in its place meanwhile, a little lower so that the corner landing covers it (QA Q8, the coordinator's
+      // decision; the recording's boards are skins whose corners do not lift).
+      const shop = rig.ends.shop;
+      const rest = new THREE.Matrix4().makeTranslation(0, -PLUG_DROP, 0).multiply(rig.parent)
+        .multiply(local.compose(p.fromArray(shop.p), q.fromArray(shop.r), s.fromArray(rig.rest.s)));
+      const plug = new THREE.Group();
+      for (const n of rig.nodes) {
+        if (n.branch !== null && shop.active[n.branch] !== true) continue;
+        const mesh = meshes([n.part], this.ctx, this.fx, this.mats, [], 0)[0] as THREE.Mesh;
+        mesh.matrix.copy(rest).multiply(n.rel);
+        plug.add(mesh);
+      }
+      plug.visible = false;
+      this.body.add(plug);
+      return {
+        rig,
+        plug,
+        pose: newCornerPose(),
+        list: rig.nodes.map((n) => {
+          const mesh = meshes([n.part], this.ctx, this.fx, this.mats, [], 0)[0] as THREE.Mesh;
+          this.body.add(mesh);
+          return { mesh, rel: n.rel, branch: n.branch };
+        }),
+      };
+    });
     return {
       set: (o) => {
         const face: Face = o.used ? 'combat' : 'shop';
         const t = ((1 - o.pop) * SCREEN_MS.cornerFlip[face]) / 1000;
-        for (const { rig, pose, list } of rigs) {
+        for (const { rig, plug, pose, list } of rigs) {
           cornerPoseInto(rig, kit, face, o.pop > 0 ? t : Infinity, pose);
+          const end = rig.ends[face].p;
+          plug.visible = Math.hypot((pose.p[0] ?? 0) - (end[0] ?? 0), (pose.p[1] ?? 0) - (end[1] ?? 0), (pose.p[2] ?? 0) - (end[2] ?? 0)) > PLUG_LIFT;
           local.compose(p.fromArray(pose.p), q.fromArray(pose.r), s.fromArray(rig.rest.s));
           world.copy(rig.parent).multiply(local);
           for (const n of list) {
@@ -536,6 +572,10 @@ export class ScreenActor extends Actor {
     super.dispose();
   }
 }
+
+/** The tavern face under a lifted corner: shown while the corner is off its place by more than this, this much lower. */
+const PLUG_LIFT = 0.01;
+const PLUG_DROP = 0.02;
 
 /** A pose with its own arrays, written over each frame by `cornerPoseInto`. */
 export function newCornerPose(): CornerPose {

@@ -8,6 +8,7 @@ import type { Ease } from '../easing.ts';
 import { FRIENDLY_HERO } from '../layout.ts';
 import type { GlobalProp, NumProp, Obj, SceneState, StepProp } from '../model.ts';
 import { VIDEO } from '../timings.ts';
+import { unproject } from './layout.ts';
 import { KEYS, PLACE_PIECES, placeOf, roleOf } from './objects.ts';
 import { SCREEN_MS } from './timings.ts';
 
@@ -121,14 +122,25 @@ function turnSign(b: TrackSink, step: BgStep, afterChoice: boolean): void {
   if (!z) return;
   if (!(KEYS.turnSign in b.prev.objects)) b.add(KEYS.turnSign, 'alpha', 0, 0, 0, z.alpha, 'step', 'choice');
   if (step.frame.kind !== 'TurnStart' || step.frame.turn !== 1 || !afterChoice) return;
-  const { in: grow, hold, out } = SCREEN_MS.sign;
+  const { in: grow, hold, out, endScale, dropPx } = SCREEN_MS.sign;
   const start = Math.max(0, SCREEN_MS.heroHold + SCREEN_MS.heroFly - grow);
+  const leave = start + grow + hold;
+  const gone = leave + out;
+  // Lower on the screen by `dropPx` at the sign's height: towards the camera's bottom edge, our row.
+  const lower = unproject(VIDEO_CENTER_X, SIGN_PY + dropPx, z.y);
+  const dz = lower[2] - unproject(VIDEO_CENTER_X, SIGN_PY, z.y)[2];
   b.add(KEYS.turnSign, 'alpha', start, 0, 0, 1, 'step', 'choice');
   b.add(KEYS.turnSign, 'scale', start, grow, 0, z.scale, 'linear', 'choice');
-  b.add(KEYS.turnSign, 'scale', start + grow + hold, out, z.scale, 0, 'linear', 'choice');
-  b.add(KEYS.turnSign, 'alpha', start + grow + hold + out, 0, 1, 0, 'step', 'choice');
-  b.add(KEYS.turnSign, 'scale', start + grow + hold + out, 0, 0, z.scale, 'step', 'choice');
+  b.add(KEYS.turnSign, 'scale', leave, out, z.scale, z.scale * endScale, 'linear', 'choice');
+  b.add(KEYS.turnSign, 'z', leave, out, z.z, z.z + dz, 'linear', 'choice');
+  b.add(KEYS.turnSign, 'alpha', gone, 0, 1, 0, 'step', 'choice');
+  b.add(KEYS.turnSign, 'scale', gone, 0, z.scale * endScale, z.scale, 'step', 'choice');
+  b.add(KEYS.turnSign, 'z', gone, 0, z.z + dz, z.z, 'step', 'choice');
 }
+
+/** Where the sign stands in the recording's frame (its prefab root, 969 x 518; `SIGN_AT`). */
+const VIDEO_CENTER_X = 969;
+const SIGN_PY = 518;
 
 /** The end: the table greys, the frame grows in, then its pieces one after another. */
 function endIn(b: TrackSink, keys: readonly string[]): void {
@@ -167,7 +179,10 @@ function corners(b: TrackSink, step: BgStep): void {
     if (!a || !z || a.used === z.used) continue;
     b.add(key, 'used', at, 0, a.used, z.used, 'step', 'main');
     if (key !== KEYS.corners) continue;
-    b.add(key, 'pop', at, z.used ? SCREEN_MS.cornerFlip.combat : SCREEN_MS.cornerFlip.shop, 1, 0, 'linear', step.frame.kind === 'CombatStart' ? 'tail' : 'main');
+    const lane = step.frame.kind === 'CombatStart' ? 'tail' : 'main';
+    // Until the table turns the corners stay as the step before left them: the end of their clip (QA Q7, review M2).
+    b.add(key, 'pop', 0, 0, 0, 0, 'step', lane);
+    b.add(key, 'pop', at, z.used ? SCREEN_MS.cornerFlip.combat : SCREEN_MS.cornerFlip.shop, 1, 0, 'linear', lane);
   }
 }
 

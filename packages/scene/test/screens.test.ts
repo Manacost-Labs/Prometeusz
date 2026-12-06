@@ -40,6 +40,25 @@ describe('shader probes of the screens', () => {
   });
 });
 
+describe('shader warm-up of the screens', () => {
+  it('every shader the probes\' actors use is on a mesh they draw, before any word\'s picture has loaded (review m12)', () => {
+    const blank = (key: string, kind: Obj['kind'], at: readonly number[], scale: number): Obj => ({ ...obj(key), kind, x: at[0] ?? 0, y: at[1] ?? 0, z: at[2] ?? 0, scale });
+    const ctx = actorContext(kitOf());
+    // Every word has a picture, none loaded yet.
+    ctx.text = () => ({ texture: new THREE.Texture(), size: [1, 0.2], box: [2, 0.4] });
+    const used = new Set<string>();
+    const drawn = new Set<string>();
+    for (const p of screenProbes(blank, [0, 0, 0])) {
+      const a = new ScreenActor(ctx);
+      a.apply(p, 0);
+      a.root.traverse((ob) => { if (ob instanceof THREE.Mesh && ob.material instanceof THREE.ShaderMaterial) used.add(ob.material.fragmentShader); });
+      a.root.traverseVisible((ob) => { if (ob instanceof THREE.Mesh && ob.material instanceof THREE.ShaderMaterial) drawn.add(ob.material.fragmentShader); });
+    }
+    expect(used.size).toBeGreaterThan(0);
+    for (const frag of used) expect(drawn.has(frag), frag.slice(0, 80)).toBe(true);
+  });
+});
+
 describe('screen places by the recording', () => {
   it('a world point found for a pixel of the recording projects back onto that pixel', () => {
     for (const [x, y, h] of [[460, 460, 3.1], [963, 852, 3.1], [710, 160, 2.38], [1345, 512, 3.65]] as const) {
@@ -244,8 +263,13 @@ describe('the phase signs and a Discover\'s banner and Hide', () => {
     expect(at(whole - grow - 1).alpha).toBe(0);
     expect(at(whole - grow / 2).scale).toBeCloseTo(0.5, 5);
     expect([at(whole).scale, at(whole + hold).scale, at(whole).alpha]).toEqual([1, 1, 1]);
-    expect(at(whole + hold + out / 2).scale).toBeCloseTo(0.5, 5);
+    // It goes in 0.22 s towards our row: a fifth of its size, 12 px lower, then gone (9.283 -> 9.50, QA Q10).
+    expect(at(whole + hold + out - 1).scale).toBeCloseTo(0.2, 2);
+    const [, y0] = project([at(whole).x, at(whole).y, at(whole).z], VIDEO_W, VIDEO_H);
+    const end = at(whole + hold + out - 1);
+    expect(project([end.x, end.y, end.z], VIDEO_W, VIDEO_H)[1] - y0).toBeCloseTo(12, 0);
     expect(at(whole + hold + out).alpha).toBe(0);
+    expect(out).toBe(220);
     expect(tl.duration).toBeGreaterThanOrEqual(whole + hold + out);
     // Not at a later turn (the recording's 7:22.7 has none).
     const later = steps.timeline(second);
@@ -287,6 +311,21 @@ describe('the tables\' corners turn over with the table', () => {
       const o = steps.snapshot(i).objects[KEYS.corners] as Obj;
       expect([o.used, o.pop], `step ${i}`).toEqual([st.frame.phase === 'Combat', 0]);
     });
+  });
+
+  it('until the middle of the table\'s turn the corners stay as the step before left them, both ways (QA Q7, review M2)', () => {
+    for (const i of [start, back]) {
+      const tl = steps.timeline(i);
+      const before = steps.snapshot(i - 1).objects[KEYS.corners] as Obj;
+      for (const t of [0, 33, VIDEO.boardTurn / 2 - 1]) {
+        const o = sceneAt(tl, t).objects[KEYS.corners] as Obj;
+        expect([o.used, o.pop], `step ${i} at ${t} ms`).toEqual([before.used, 0]);
+      }
+    }
+    // The actor shows the old face in its end pose then: the tavern face before a combat.
+    const a = new ScreenActor(actorContext(kitOf()));
+    a.apply(sceneAt(steps.timeline(start), VIDEO.boardTurn / 2 - 1).objects[KEYS.corners] as Obj, 0);
+    expect(visibleMeshes(a)).toEqual(['shop']);
   });
 
   it('into a combat: turned with the table at the middle of its turn, the 1 s clip plays on into the next step', () => {
@@ -749,6 +788,29 @@ describe('the screens\' actors', () => {
     expect((mat.uniforms.fit?.value as THREE.Vector2).toArray()).toEqual([2, 2]);
   });
 
+  it("the armor's number: the client's font, nothing while its picture loads, the pack's digits only without one (review m13)", () => {
+    const quads = (a: ScreenActor): { words: number; digits: number } => {
+      const n = { words: 0, digits: 0 };
+      a.root.traverseVisible((ob) => {
+        if (!(ob instanceof THREE.Mesh) || ob.name) return;
+        if (ob.geometry instanceof THREE.PlaneGeometry) n.words++;
+        else n.digits++;
+      });
+      return n;
+    };
+    const loading = actorContext(kitOf());
+    loading.text = (k) => (k === 'armor.12' ? { texture: new THREE.Texture(), size: [1, 0.2], box: null } : null);
+    const a = new ScreenActor(loading);
+    a.apply(obj(KEYS.hero(0), { armor: 12, tier: 1 }), 0);
+    expect(quads(a)).toEqual({ words: 0, digits: 0 });
+    const loaded = new ScreenActor(actorContext(kitOf(), { 'armor.12': true }));
+    loaded.apply(obj(KEYS.hero(0), { armor: 12, tier: 1 }), 0);
+    expect(quads(loaded)).toEqual({ words: 1, digits: 0 });
+    const none = new ScreenActor(actorContext(kitOf()));
+    none.apply(obj(KEYS.hero(0), { armor: 12, tier: 1 }), 0);
+    expect(quads(none)).toEqual({ words: 0, digits: 1 });
+  });
+
   it('Confirm: grey before the pick, blue after it', () => {
     const a = new ScreenActor(actorContext(kitOf()));
     a.apply(obj(KEYS.confirm, { used: false }), 0);
@@ -763,6 +825,23 @@ describe('the screens\' actors', () => {
     expect(visibleMeshes(a)).toEqual(['combat']);
     a.apply(obj(KEYS.corners, { used: false, pop: 0 }), 0);
     expect(visibleMeshes(a)).toEqual(['shop']);
+  });
+
+  it('under a corner the clip lifts lies the tavern face in its place, a little lower; none once it has landed (QA Q8)', () => {
+    const kit = kitOf();
+    kit.clips.set('c', TO_COMBAT);
+    const a = new ScreenActor(actorContext(kit));
+    const shops = (): THREE.Object3D[] => {
+      const out: THREE.Object3D[] = [];
+      a.root.traverseVisible((ob) => { if (ob.name === 'shop') out.push(ob); });
+      return out;
+    };
+    // 0.3 s into FlipToCombat: the corner is up at y 2.57, still its tavern face; the plug under it.
+    a.apply(obj(KEYS.corners, { used: true, pop: 0.7 }), 0);
+    const heights = shops().map((ob) => +new THREE.Vector3().setFromMatrixPosition(ob.matrix).y.toFixed(3)).sort((x, y) => x - y);
+    expect(heights).toEqual([-0.09, 2.57]);
+    a.apply(obj(KEYS.corners, { used: true, pop: 0 }), 0);
+    expect(visibleMeshes(a)).toEqual(['combat']);
   });
 
   it('without the screens\' actors: no darkening, the offered hero as its card render', () => {

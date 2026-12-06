@@ -306,7 +306,8 @@ client's data:
   it gives (hand card, trinket) arrives; in the next step the others, the banner and Hide vanish within a frame and the
   picked card stays 0.27 s, then goes into its hand card in 0.1 s.
 - **Recruit sign** (`phase.banner`, `BaconTurnIndicator`): at the first tavern turn, the one the hero choice leaves
-  into, it pops up as its FSM tweens it (0.33 s), stays 0.3 s and shrinks away (0.33 s); hidden in every snapshot. The
+  into, it pops up as its FSM tweens it (0.33 s), stays 0.3 s and shrinks away towards our row in 0.22 s (a fifth of
+  its size, 12 px lower, then gone); hidden in every snapshot. The
   recording shows it there and after the last combat only (no step of the file stands for that one), never a Combat
   sign.
 - **End turn plate** (`end.turn.button`, at the bone `EndTurnButton`): its grey face up (the end of `ENDTURN_WAITING`),
@@ -315,7 +316,8 @@ client's data:
 - **End screen** (`End` step with a place): `BaconTwoScoop` by place (Duos: top 2 win) with our hero and the place's
   words, piece after piece over the greying table.
 - **Corners of the tables**: drawn by one rig per corner in every step, the combat face up in combat. When the table
-  turns, the combat table's Animators play `*_FlipToCombat` (into a combat; it plays on into the next combat step) or
+  turns (at the middle of the table's turn; until then the corners stand as the step before left them), the combat
+  table's Animators play `*_FlipToCombat` (into a combat; it plays on into the next combat step) or
   `*_FlipToShop` (back; it lengthens the `TurnStart`) from the Animators' own clip files (`scene/clips/index.json`; else
   `clips.json`), fetched after the scene starts; until the clips
   arrive the corners stand in the pose their state ends in. The tavern face is `*_ShopPhase/NCE_GroundCorners_*`, as
@@ -332,7 +334,7 @@ client's data:
 | Discover: the others vanish / the picked one stays, flies | 17 / 270, 100 | 175.50-175.9 s |
 | end: grey / frame / swords, wings, crown | 130 / 200 + 330 / 650, 900, 1050 (+200) | 883.67-884.87 s |
 | corners into a combat / back | 1000 / 1267 | clips `*_FlipToCombat` / `*_FlipToShop` (the bottom right one 1.267 s) |
-| Recruit sign: pops up / stays / goes | 330 / 300 / 330, whole at 400 | its FSM (`iTweenScaleTo` 0.33 s, linear); 8.967-9.6 s |
+| Recruit sign: pops up / stays / goes | 330 / 300 / 220, whole at 400 | its FSM (`iTweenScaleTo` 0.33 s, linear); 8.967-9.283 s; 9.283-9.50 s, gone at 9.517 |
 | Discover: the banner / Hide | with the cards (70) / 50 + 150 | 169.80 / 169.85-170.0 s |
 
 ## Dev page and shots
