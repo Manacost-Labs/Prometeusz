@@ -140,13 +140,22 @@ class Crossfade {
     this.scene.add(this.quad);
   }
 
+  private size(w: number, h: number): void {
+    if (this.target?.width === w && this.target.height === h) return;
+    this.target?.dispose();
+    this.target = new THREE.WebGLRenderTarget(w, h);
+    this.material.map = this.target.texture;
+  }
+
+  /** Its program linked before the first step (with a texture: the variant every fade uses). */
+  warm(renderer: THREE.WebGLRenderer): void {
+    this.size(1, 1);
+    renderer.compile(this.scene, this.camera);
+  }
+
   /** The scene as it stands (the table before the turn) into the texture, at the frame's size. */
   capture(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera, vp: Viewport): void {
-    if (!this.target || this.target.width !== vp.w || this.target.height !== vp.h) {
-      this.target?.dispose();
-      this.target = new THREE.WebGLRenderTarget(vp.w, vp.h);
-      this.material.map = this.target.texture;
-    }
+    this.size(vp.w, vp.h);
     renderer.setRenderTarget(this.target);
     renderer.clear();
     renderer.render(scene, camera);
@@ -325,6 +334,7 @@ export class SceneView {
     // A fading actor's opaque materials turn transparent, another program variant in three.js: compile those too.
     for (const [i, a] of this.warm.entries()) a.apply({ ...(probes[i] as Obj), alpha: 0.5 }, 0);
     this.renderer.compile(this.scene, this.camera);
+    this.crossfade.warm(this.renderer);
     g.visible = false;
     this.boards.combat.visible = false;
     this.glow.visible = false;
