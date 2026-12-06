@@ -187,8 +187,9 @@ def clip_tree(name: str, key_times=(0.0, 0.25), events=()) -> dict:
                                               "intParameter": 0} for t, fn in events]}
 
 
-def scene_pack(root):
-    """A scene section with one prefab as both boards, the actor and a spell, written into `root`."""
+def scene_pack(root, behaviours: dict | None = None):
+    """A scene section with one prefab as both boards, the actor and a spell, written into `root`. `behaviours`
+    ({group: {key: [behaviour]}}) adds instances of that prefab with these behaviours (the text section's UberTexts)."""
     unity = FakeUnity()
     prefab, _ = minion(unity)
     pool = Pool(unity, lambda shader: unity.name_of(shader), root, lossless_webp, read_mesh=unity.read_mesh)
@@ -198,6 +199,9 @@ def scene_pack(root):
     actor["animations"] = [{"path": "Card_Play_Ally", "clips": [CLIP], "default": None}]
     scene = {"version": 1, "boards": {"tavern": board, "combat": board}, "actors": {"minion": actor},
              "spells": {"taunt": {**actor, "fsm": ["spell:taunt|Card_Play_Ally"]}}, **pool.section()}
+    for group, instances in (behaviours or {}).items():
+        for key, listed in instances.items():
+            scene[group][key] = {**actor, "behaviours": listed}
     clips = {"clips": {CLIP: {"name": "AllyInPlay_ReadyAttack", "length": 0.25, "events": [],
                               "curves": [{"path": "", "prop": "position", "keys": [{"t": 0.0}]}]}}}
     fsm = {"fsms": {"spell:taunt|Card_Play_Ally": {"states": []}}}

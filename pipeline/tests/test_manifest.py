@@ -8,12 +8,14 @@ import numpy as np
 import pytest
 from PIL import Image, ImageDraw, ImageFont
 from scene_fakes import scene_pack
+from text_fakes import fonts, strings, text_scene
 
 from hp_assets import build as build_module
 from hp_assets import renders, verify
 from hp_assets.client import Client
 from hp_assets.manifest import REQUIRED_KEYS, PackImage, lossless_webp, source_allowed, write_if_changed
 from hp_assets.model import MeshData, ModelExporter, mesh_glb
+from hp_assets.text import build_text
 
 BUILD = "37.2.0.1"
 BUNDLE = "initial_bgs_global-00000000-texture-0.unity3d"
@@ -82,11 +84,24 @@ def fetch(url: str) -> bytes | None:
     return None
 
 
+def scene_with_text(root) -> dict:
+    """The synthetic scene with the instances that hold the text section's UberTexts."""
+    behaviours = {group: {key: instance["behaviours"] for key, instance in instances.items()}
+                  for group, instances in text_scene().items()}
+    return scene_pack(root, behaviours)[0]
+
+
+def synthetic_text(client, root, cache, cards, guard):
+    scene = json.loads((root / "scene" / "scene.json").read_text(encoding="utf-8"))
+    return build_text(root, scene, cards, strings, fonts, log=lambda _: None, guard=guard)
+
+
 @pytest.fixture
 def pack(tmp_path, monkeypatch):
     monkeypatch.setattr(build_module, "collect_images", synthetic_images)
     monkeypatch.setattr(build_module, "collect_models", synthetic_models)
-    monkeypatch.setattr(build_module, "collect_scene", lambda client, root, cache, jobs, guard: scene_pack(root)[0])
+    monkeypatch.setattr(build_module, "collect_scene", lambda client, root, cache, jobs, guard: scene_with_text(root))
+    monkeypatch.setattr(build_module, "collect_text", synthetic_text)
     monkeypatch.setattr(build_module, "numbers_font", lambda client, spec: ImageFont.load_default(64))
     monkeypatch.setattr(renders, "cdn_draws", lambda card: False)  # the site's CDN, never the network
     keys = tmp_path / "keys.toml"

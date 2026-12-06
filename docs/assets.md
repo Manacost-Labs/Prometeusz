@@ -57,7 +57,8 @@ serve the dot folders.
                "encoding": { "format": "webp", "quality": 90, "method": 4, "alphaQuality": 100 }, "size": [512, 776],
                "sizes": { "ru": { "…": [512, 774] } }, "count": { "ru": 0, "en": 0 }, "missing": { "ru": [], "en": [] },
                "cdnPlaceholder": ["BG24_Quest_Bob"] },
-  "text": { "pattern": "text/{lang}/{key}.webp", "locales": { "ru": "ruRU", "en": "enUS" }, "emScale": 0.001,
+  "text": { "pattern": "text/{lang}/{key}.webp", "locales": { "ru": "ruRU", "en": "enUS" },
+            "encoding": { "format": "webp", "lossless": true, "quality": 80, "method": 2 }, "emScale": 0.001,
             "outlineEm": 0.032,
             "styles": { "heroName": { "uberText": { "section": "actors", "key": "hero.choice",
                                                     "path": "Bacon_Leaderboard_Hero/RootObject/NameUberText" },
@@ -179,7 +180,8 @@ Client strings come from `Strings/<locale>/*.txt` of the installed client (tab-s
 - **verify**: the pattern and locales, every key above present in both languages (a `heroName` for every `HERO` card of
   `cards.json` and nothing else), each file listed with its sha256 and `w` x `h`, every style naming an `UberText` of
   the scene (`uberText`: `section` `actors` or `spells`, `key`, node `path`), fonts as client objects
-  (`<bundle>:<Font>`), and no other file under `text/`.
+  (`<bundle>:<Font>`), and no other file under `text/`. The summary adds `text` (strings per language) and
+  `textMissingGlyphs`.
 
 ### Model conventions
 
@@ -574,16 +576,24 @@ what it does not draw.
    with a warning, so a rebuild with a warm cache works without the network. The cache of another version is removed
    at the end of a good step. A rebuild asks HearthstoneJSON only for what the cache lacks, has forgotten or holds for
    other data, and rewrites nothing that did not change. A change of `renders.ENCODING` encodes every file again.
-5. After a client patch read the build log for `layout.code comes from client …` (or `layoutCodeRecheck True` in
+5. The text pictures are the step after the renders. `uv run --project pipeline python -m hp_assets.text.build --out
+   D:\HeartLens-main\hs-assets` rebuilds only them in the pack of the installed client's build, the same way (staging,
+   verify, swap, exit 2 while the game or Battle.net runs, the mutex). It reads the client's `Strings/<locale>/*.txt`,
+   the font bundles `essential_base_global-content-0` and `essential_base_<locale>-content-0` and the managed
+   assemblies (for the `FontDefinition` fields), and the pack's own `scene/scene.json` and `cards.json`. A client string
+   or an `UberText` of `hp_assets/text` `STYLES` that is gone stops it with exit 1 and its name. A string is drawn in
+   about 10 ms (lossless WebP, method 2), the whole section in under a minute; a rebuild rewrites nothing.
+6. After a client patch read the build log for `layout.code comes from client …` (or `layoutCodeRecheck True` in
    `verify`): the layout rules from the client's code may have changed (`hp_assets/scene/layout.py`). A prefab or clip
    of `hp_assets/scene/scene.toml` that is gone stops the build with exit 1 and its name.
-6. If a key's object moved or was renamed, the build stops with `ObjectNotFound` (bundle hashes alone may change: the
+7. If a key's object moved or was renamed, the build stops with `ObjectNotFound` (bundle hashes alone may change: the
    family glob finds the object again): run `python -m hp_assets.census --out <folder> --report <folder>.md`, look at
    the contact sheets and update `pipeline/keys.toml`. A changed wiki image stops the build until its `wiki_sha256` is
    updated on purpose.
 
 The pipeline opens client files read-only and only in the families it names (`census.FAMILIES`, `carddef_*`,
-`cardtexture_*`, the bundles in `keys.toml`). The renders step reads none.
+`cardtexture_*`, the bundles in `keys.toml`, the two font bundles and `Strings/` of the text step). The renders step
+reads none.
 
 ## Clean room
 

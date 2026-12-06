@@ -1,0 +1,300 @@
+"""The text section: client strings drawn with the client's font for the scene's UberTexts (P2f)."""
+
+import json
+from types import SimpleNamespace
+
+import numpy as np
+import pytest
+from PIL import Image, ImageFont
+from text_fakes import CARDS, FONT, face, fonts, strings, text_scene, uber_fields
+
+from hp_assets.client import ClientRunning
+from hp_assets.text import Chain, TextError, build_text, cmap_chars, draw, layout, read_strings, style_of
+from hp_assets.text.client import ClientFonts, fallback_chain
+from hp_assets.text.verify import check_text
+from hp_assets.verify import Check
+
+UBER = ("actors", "hero.choice", "Bacon_Leaderboard_Hero/RootObject/NameUberText")
+
+
+def style(**changes):
+    return style_of("heroName", uber_fields(**changes), "enUS", UBER, 64)
+
+
+def test_the_cmap_lists_what_the_font_maps():
+    chars = cmap_chars(ImageFont.load_default(10).font_bytes)
+    assert ord("A") in chars and ord("z") in chars
+    assert ord("Ж") not in chars
+
+
+def test_a_name_wider_than_the_box_wraps_at_a_word_and_keeps_its_size():
+    chain = Chain([face()])
+    block = layout("Death Speaker Blackthorn", style(), chain, set())
+    assert block.lines == ["Death Speaker", "Blackthorn"]
+    assert block.scale == 1.0
+    assert layout("Rokara", style(), chain, set()).lines == ["Rokara"]
+
+
+def test_a_block_taller_than_its_box_shrinks_until_it_fits():
+    chain = Chain([face()])
+    tall = style(m_Height=0.2, m_WordWrap=0)
+    block = layout("Reroll", tall, chain, set())
+    assert block.lines == ["Reroll"]
+    assert block.height * tall.em * block.scale == pytest.approx(0.2, rel=1e-3)
+    assert layout("Reroll", style(m_Height=0.2, m_WordWrap=0, m_ResizeToFit=0), chain, set()).scale == 1.0
+
+
+def test_shrinking_lets_more_words_share_a_line():
+    chain = Chain([face()])
+    narrow = style(m_Width=0.9, m_Height=0.25)
+    block = layout("Death Speaker Blackthorn", narrow, chain, set())
+    assert block.scale < 1.0
+    assert block.width * narrow.em * block.scale <= 0.9 + 1e-6
+    assert block.height * narrow.em * block.scale <= 0.25 + 1e-6
+
+
+def test_the_locale_adjustment_of_the_language_applies_and_others_do_not():
+    adjust = {"m_LocaleAdjustments": [{"m_Locale": 7, "m_FontSizeModifier": 0.5, "m_LineSpaceModifier": 2.0,
+                                       "m_OutlineModifier": 2.0, "m_Width": 0.0, "m_Height": 0.9}]}
+    russian = style_of("x", uber_fields(m_LocalizedSettings=adjust), "ruRU", UBER, 64)
+    english = style_of("x", uber_fields(m_LocalizedSettings=adjust), "enUS", UBER, 64)
+    assert russian.em == pytest.approx(english.em / 2)
+    assert (russian.line_spacing, russian.outline_width, russian.box) == (2.0, 2 * english.outline_width, (1.6, 0.9))
+
+
+def test_a_character_the_font_lacks_comes_from_its_fallback_or_is_listed():
+    without_z = face(chars="".join(chr(c) for c in range(32, 127) if chr(c) != "Z"))
+    missing = set()
+    runs = Chain([without_z, face("b:Fallback")]).runs("N'Zoth", missing)
+    assert [(f.source, run) for f, run in runs] == [(FONT, "N'"), ("b:Fallback", "Z"), (FONT, "oth")]
+    assert not missing
+    Chain([without_z]).runs("N'Zoth Ж", missing)
+    assert missing == {"Z", "Ж"}
+
+
+def test_the_picture_holds_the_block_centred_with_its_outline_under_the_fill():
+    chain = Chain([face()])
+    named = style()
+    block = layout("Rokara", named, chain, set())
+    picture = draw(block, named, chain, set())
+    image = np.asarray(picture.image)
+    width, height = round(block.width * 64), round(block.height * 64)
+    assert abs(picture.image.width - 2 * picture.pad - width) <= 1
+    assert abs(picture.image.height - 2 * picture.pad - height) <= 1
+    edge = np.concatenate([image[0, :, 3], image[-1, :, 3], image[:, 0, 3], image[:, -1, 3]])
+    assert edge.max() == 0  # nothing of the outline is cut
+    opaque = image[..., 3] == 255
+    colours = {tuple(px) for px in image[opaque][:, :3]}
+    assert (255, 255, 255) in colours and (0, 0, 0) in colours  # white fill, black outline
+    assert picture.baseline == round(picture.pad + 0.978 * 64)
+
+
+def test_a_shadow_is_drawn_below_the_text():
+    chain = Chain([face()])
+    shaded = style(m_Outline=0, m_Shadow=1, m_ShadowOffset=4.0, m_ShadowBlur=0.0,
+                   m_ShadowColor={"r": 0.0, "g": 0.0, "b": 1.0, "a": 1.0})
+    picture = draw(layout("I", shaded, chain, set()), shaded, chain, set())
+    image = np.asarray(picture.image)
+    blue = np.argwhere((image[..., 2] > 200) & (image[..., 0] < 50) & (image[..., 3] > 200))
+    white = np.argwhere((image[..., :3] > 200).all(-1) & (image[..., 3] > 200))
+    assert blue[:, 0].max() > white[:, 0].max()
+
+
+def test_client_strings_are_read_by_tag_with_line_breaks(tmp_path):
+    (tmp_path / "GLUE.txt").write_text("TAG\tTEXT\tCOMMENT\nGLUE_BACON_REROLL\tReroll\t\nOTHER\tx\n", encoding="utf-8")
+    (tmp_path / "GAMEPLAY.txt").write_text("GLOBAL_CONFIRM\tOne\\nTwo\tcomment\n", encoding="utf-8-sig")
+    assert read_strings(tmp_path, {"GLUE_BACON_REROLL", "GLOBAL_CONFIRM", "ABSENT"}) == {
+        "GLUE_BACON_REROLL": "Reroll", "GLOBAL_CONFIRM": "One\nTwo"}
+
+
+def build(root, cards=CARDS, **kw):
+    return build_text(root, text_scene(), cards, kw.pop("strings", strings), kw.pop("fonts", fonts), log=lambda _: None,
+                      **kw)
+
+
+def test_the_section_draws_every_hero_name_and_client_string_in_both_languages(tmp_path):
+    section = build(tmp_path)
+    keys = set(section["strings"])
+    assert {"heroName.BG20_HERO_100", "heroName.TB_BaconShop_HERO_56", "heroChoice.title", "heroChoice.reroll",
+            "heroChoice.confirm", "place.1", "place.8", "armor.0", "armor.99", "health.99"} <= keys
+    assert "heroName.BG19_010" not in keys
+    assert section["count"] == {"ru": len(keys), "en": len(keys)}
+    blackthorn = section["strings"]["heroName.TB_BaconShop_HERO_56"]
+    assert blackthorn["style"] == "heroName" and blackthorn["source"] == "cards.json:TB_BaconShop_HERO_56"
+    assert blackthorn["en"]["lines"] == ["Death Speaker", "Blackthorn"]
+    assert blackthorn["ru"]["text"] == "Blackthorn"
+    with Image.open(tmp_path / blackthorn["en"]["file"]) as image:
+        assert image.format == "WEBP" and image.size == (blackthorn["en"]["w"], blackthorn["en"]["h"])
+    styles = section["styles"]
+    assert styles["heroName"]["font"] == {"ru": FONT.replace("Belwe_Outline", "BNT85_Outline"), "en": FONT}
+    assert styles["armor"]["uberText"] == {"section": "spells", "key": "hero.armor",
+                                           "path": "Hero_Armor/Armor/ArmorText"}
+    assert section["strings"]["armor.12"]["en"]["text"] == "12"
+    unit = styles["heroName"]["em"] / 64
+    assert blackthorn["en"]["size"] == [round(blackthorn["en"]["w"] * unit, 5), round(blackthorn["en"]["h"] * unit, 5)]
+
+
+def test_a_rebuild_rewrites_no_picture_and_drops_strings_no_longer_wanted(tmp_path):
+    build(tmp_path)
+    before = {p: p.stat().st_mtime_ns for p in (tmp_path / "text").rglob("*.webp")}
+    fewer = {k: v for k, v in CARDS.items() if k != "BG20_HERO_100"}
+    build(tmp_path, fewer)
+    after = {p: p.stat().st_mtime_ns for p in (tmp_path / "text").rglob("*.webp")}
+    gone = {tmp_path / "text" / lang / "heroName.BG20_HERO_100.webp" for lang in ("ru", "en")}
+    assert set(before) - set(after) == gone
+    assert all(after[p] == before[p] for p in after)
+
+
+def test_a_client_string_missing_in_a_language_stops_the_step(tmp_path):
+    def partial(locale, tags):
+        found = strings(locale, tags)
+        if locale == "ruRU":
+            del found["GLOBAL_CONFIRM"]
+        return found
+
+    with pytest.raises(TextError, match="GLOBAL_CONFIRM"):
+        build(tmp_path, strings=partial)
+
+
+def test_an_uber_text_gone_from_the_scene_stops_the_step(tmp_path):
+    scene = text_scene()
+    del scene["spells"]["hero.armor"]
+    with pytest.raises(TextError, match="ArmorText"):
+        build_text(tmp_path, scene, CARDS, strings, fonts, log=lambda _: None)
+
+
+def test_the_game_starting_during_the_step_stops_it(tmp_path):
+    calls = []
+
+    def guard(force=False):
+        calls.append(force)
+        if len(calls) == 2:
+            raise ClientRunning(["Hearthstone.exe"])
+
+    with pytest.raises(ClientRunning):
+        build(tmp_path, guard=guard)
+
+
+def write_scene(root):
+    (root / "scene").mkdir(parents=True, exist_ok=True)
+    (root / "scene" / "scene.json").write_text(json.dumps(text_scene()), encoding="utf-8")
+
+
+def checked(root, section, cards=CARDS):
+    check = Check(root)
+    summary = check_text(check, section, cards, {"file": "scene/scene.json"})
+    return check, summary
+
+
+@pytest.fixture(scope="module")
+def built(tmp_path_factory):
+    """One pack with its scene and text section; tests change copies of the section only."""
+    root = tmp_path_factory.mktemp("text-pack")
+    write_scene(root)
+    return root, build(root)
+
+
+def test_verify_passes_the_section_and_lists_its_files(built):
+    root, section = built
+    check, summary = checked(root, section)
+    assert check.problems == []
+    count = len(section["strings"])
+    assert summary == {"text": f"ru {count}, en {count}", "textMissingGlyphs": 0}
+    assert len([f for f in check.listed if f.startswith("text/")]) == 2 * count
+
+
+@pytest.mark.parametrize(("change", "problem"), [
+    (lambda s, c: s["strings"].pop("heroName.BG20_HERO_100"), "text lacks 1 strings"),
+    (lambda s, c: c.update({"BG99_HERO": {"type": "HERO", "name": {"en": "X", "ru": "X"}}}), "text lacks 1 strings"),
+    (lambda s, c: s["strings"]["place.1"].update(source="strings:OTHER"), "style/source"),
+    (lambda s, c: s["styles"]["armor"]["uberText"].update(path="Hero_Armor/Gone"), "no UberText"),
+    (lambda s, c: s["styles"]["armor"]["font"].update(ru="BNT85_Outline"), "not a client font"),
+    (lambda s, c: s["strings"]["armor.1"]["en"].update(sha256="0" * 64), "sha256 of text/en/armor.1.webp"),
+    (lambda s, c: s["strings"]["armor.1"]["ru"].update(w=1), "manifest says 1x"),
+    (lambda s, c: s["count"].update(en=1), "text.count.en is 1"),
+])
+def test_verify_fails_a_section_that_does_not_match_the_pack(built, change, problem):
+    root, section = built
+    section, cards = json.loads(json.dumps(section)), json.loads(json.dumps(CARDS))
+    change(section, cards)
+    check, _ = checked(root, section, cards)
+    assert any(problem in p for p in check.problems), check.problems
+
+
+def test_a_pack_without_the_section_passes_and_reports_nothing(tmp_path):
+    check, summary = checked(tmp_path, None)
+    assert (check.problems, summary) == ([], {})
+
+
+class FakeFont:
+    def __init__(self, path_id, name, objects, fallbacks=(), data=b"font"):
+        self.path_id, self.type, self.name = path_id, SimpleNamespace(name="Font"), name
+        self.assets_file = SimpleNamespace(objects=objects)
+        self.fields = SimpleNamespace(m_Name=name, m_FontSize=24.0, m_LineSpacing=30.0, m_Ascent=24.0,
+                                      m_FontData=data, m_FallbackFonts=[SimpleNamespace(m_FileID=0, m_PathID=p)
+                                                                        for p in fallbacks])
+
+    def peek_name(self):
+        return self.name
+
+    def read(self):
+        return self.fields
+
+
+def font_bytes():
+    return ImageFont.load_default(10).font_bytes
+
+
+def test_a_font_brings_its_fallbacks_once_in_order():
+    objects = {}
+    objects[1] = FakeFont(1, "Belwe_Outline", objects, fallbacks=(2, 3), data=font_bytes())
+    objects[2] = FakeFont(2, "BlizzardGlobal", objects, fallbacks=(1,), data=font_bytes())
+    objects[3] = FakeFont(3, "Belwe", objects, data=font_bytes())
+    faces = fallback_chain(objects[1], "global.unity3d")
+    assert [f.source for f in faces] == ["global.unity3d:Belwe_Outline", "global.unity3d:BlizzardGlobal",
+                                         "global.unity3d:Belwe"]
+    assert (faces[0].line_spacing, faces[0].ascent) == (1.25, 1.0)
+
+
+class FakeUnity:
+    """Bundles of fonts and FontDefinitions, read as the scene's Unity reads them."""
+
+    def __init__(self, tmp_path, bundles):
+        self.bundles = bundles
+        self.env = SimpleNamespace(client=SimpleNamespace(bundles_dir=tmp_path))
+        for name in bundles:
+            (tmp_path / name).write_bytes(b"")
+
+    def objects(self, bundle):
+        return self.bundles[bundle]
+
+    def script_class(self, obj):
+        return obj.script
+
+    def tree(self, obj):
+        return obj.tree
+
+    def deref(self, owner, pointer):
+        return owner.assets_file.objects.get(pointer["m_PathID"])
+
+
+def test_a_font_definition_of_the_language_replaces_the_font_with_its_modifiers(tmp_path):
+    global_objects, russian_objects = {}, {}
+    global_objects[1] = FakeFont(1, "Belwe_Outline", global_objects, data=font_bytes())
+    russian_objects[5] = FakeFont(5, "BNT85_Outline", russian_objects, data=font_bytes())
+    definition = SimpleNamespace(path_id=6, type=SimpleNamespace(name="MonoBehaviour"), script="FontDefinition",
+                                 assets_file=SimpleNamespace(objects=russian_objects),
+                                 peek_name=lambda: "Belwe_Outline",
+                                 tree={"m_Font": {"m_FileID": 0, "m_PathID": 5}, "m_FontSizeModifier": 0.9,
+                                       "m_CharacterSizeModifier": 1.0, "m_LineSpaceModifier": 1.1,
+                                       "m_OutlineModifier": 1.0})
+    russian_objects[6] = definition
+    unity = FakeUnity(tmp_path, {"essential_base_global-content-0.unity3d": global_objects,
+                                 "essential_base_ruru-content-0.unity3d": russian_objects})
+    client_fonts = ClientFonts(unity)
+    russian = client_fonts(FONT, "ruRU")
+    english = client_fonts(FONT, "enUS")
+    assert russian.faces[0].source == "essential_base_ruru-content-0.unity3d:BNT85_Outline"
+    assert (russian.size, russian.line, russian.outline) == (0.9, 1.1, 1.0)
+    assert english.faces[0].source == FONT and (english.size, english.line) == (1.0, 1.0)
+

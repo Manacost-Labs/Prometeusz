@@ -1,0 +1,425 @@
+"""Pictures of the scene's strings drawn with the client's font: `text/<lang>/<key>.webp` and the manifest's `text`.
+
+The client draws hero names, the hero choice texts, the end screen places and the armor and health numbers with
+`UberText`, a text mesh of its own that the scene section exports as fields only. Each string is drawn here for its
+`UberText` (font, size, colours, outline, box, wrapping) in each language, with the font the client uses in that
+language: the `UberText`'s own, or the language's `FontDefinition` of that name (ruRU: Benguiat for Belwe). The font
+bytes stay in memory: no font file and no glyph atlas is written (legal report L-B2), only these strings.
+
+Two numbers are measured on the owner's video, not read from the client's code: `EM_SCALE` (an em in the `UberText`'s
+local units per font size x character size: the hero names wrap where the video wraps them) and `OUTLINE_EM` (an
+outline width in em per unit of `m_OutlineSize`).
+"""
+
+from __future__ import annotations
+
+import io
+import math
+import struct
+from collections.abc import Callable, Iterable
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from PIL import Image, ImageDraw, ImageFilter, ImageFont
+
+from hp_assets.manifest import remove_unlisted, sha256_hex, write_if_changed
+
+PATTERN = "text/{lang}/{key}.webp"
+LOCALES = {"ru": "ruRU", "en": "enUS"}  # the player's language -> the client's locale
+LOCALE_IDS = {"enUS": 0, "ruRU": 7}  # Blizzard.T5.Localization.Locale, for UberText.m_LocaleAdjustments
+EM_SCALE = 0.001
+OUTLINE_EM = 0.032
+FIT_STEPS = 40  # bisection steps of the scale a block is fitted into its box with
+
+# style -> (scene section, instance key, UberText node path, pixels per em)
+STYLES = {
+    "heroName": ("actors", "hero.choice", "Bacon_Leaderboard_Hero/RootObject/NameUberText", 64),
+    "bannerHeadline": ("actors", "hero.choice.banner", "Mulligan_Banner_Choose/BannerBacon/Banner/HeadlineText", 96),
+    "rerollButton": ("actors", "hero.choice.reroll", "Button_Framed_Bacon_Reroll/ButtonFramed/Button/ButtonText", 64),
+    "confirmButton": ("actors", "hero.choice.confirm",
+                      "MulliganManager/ConfirmButton/BlueButtonContainer/Button_text", 64),
+    "placeBanner": ("actors", "place.screen", "BaconTwoScoop/TwoScoop/Root/VictoryBanner/VictoryText", 96),
+    "armor": ("spells", "hero.armor", "Hero_Armor/Armor/ArmorText", 64),
+    "health": ("actors", "hero", "Card_Play_Bacon_Hero/RootObject/HealthObject/HealthUberText", 64),
+}
+# key -> (style, client string tag)
+CLIENT_STRINGS = {
+    "heroChoice.title": ("bannerHeadline", "GAMEPLAY_BACON_MULLIGAN_CHOOSE_HERO_BANNER"),
+    "heroChoice.reroll": ("rerollButton", "GLUE_BACON_REROLL"),
+    "heroChoice.confirm": ("confirmButton", "GLOBAL_CONFIRM"),
+    **{f"place.{n}": ("placeBanner", f"GAMEPLAY_END_OF_GAME_PLACE_{n}") for n in range(1, 9)},
+}
+NUMBERS = {"armor": range(100), "health": range(100)}
+HERO_STYLE = "heroName"
+# Lossless; method 2 writes a string in 10 ms against 0.8 s for method 6, 2 % larger (measured 06.12).
+ENCODING = {"format": "webp", "lossless": True, "quality": 80, "method": 2}
+
+
+class TextError(Exception):
+    """The client lacks a string, a font or an `UberText` the section needs: the pack keeps the text it had."""
+
+
+def cmap_chars(data: bytes) -> frozenset[int]:
+    """Code points a TrueType/OpenType font maps (its `cmap` subtables of format 4 and 12)."""
+    if data[:4] == b"ttcf":
+        data = data[struct.unpack_from(">I", data, 12)[0]:]
+    tables = struct.unpack_from(">H", data, 4)[0]
+    cmap = next((struct.unpack_from(">I", data, 12 + 16 * i + 8)[0] for i in range(tables)
+                 if data[12 + 16 * i:16 + 16 * i] == b"cmap"), None)
+    if cmap is None:
+        return frozenset()
+    chars: set[int] = set()
+    for i in range(struct.unpack_from(">H", data, cmap + 2)[0]):
+        start = cmap + struct.unpack_from(">I", data, cmap + 4 + 8 * i + 4)[0]
+        fmt = struct.unpack_from(">H", data, start)[0]
+        if fmt == 4:
+            segments = struct.unpack_from(">H", data, start + 6)[0] // 2
+            ends = struct.unpack_from(f">{segments}H", data, start + 14)
+            starts = struct.unpack_from(f">{segments}H", data, start + 16 + 2 * segments)
+            deltas = struct.unpack_from(f">{segments}h", data, start + 16 + 4 * segments)
+            ranges = start + 16 + 6 * segments
+            offsets = struct.unpack_from(f">{segments}H", data, ranges)
+            for s, (begin, end, delta, offset) in enumerate(zip(starts, ends, deltas, offsets, strict=True)):
+                for code in range(begin, min(end, 0xFFFE) + 1):
+                    if offset:
+                        glyph = struct.unpack_from(">H", data, ranges + 2 * s + offset + 2 * (code - begin))[0]
+                        glyph = (glyph + delta) & 0xFFFF if glyph else 0
+                    else:
+                        glyph = (code + delta) & 0xFFFF
+                    if glyph:
+                        chars.add(code)
+        elif fmt == 12:
+            for g in range(struct.unpack_from(">I", data, start + 12)[0]):
+                begin, end, _ = struct.unpack_from(">III", data, start + 16 + 12 * g)
+                chars.update(range(begin, end + 1))
+    return frozenset(chars)
+
+
+@dataclass
+class Face:
+    """One font of the client: its bytes (memory only), the code points it maps and Unity's metrics in em."""
+
+    source: str  # <bundle>:<Font>
+    data: bytes = field(repr=False)
+    line_spacing: float  # Font.m_LineSpacing / m_FontSize
+    ascent: float  # Font.m_Ascent / m_FontSize
+    chars: frozenset[int] = field(init=False, repr=False)
+    _sizes: dict[int, ImageFont.FreeTypeFont] = field(init=False, default_factory=dict, repr=False)
+
+    def __post_init__(self) -> None:
+        self.chars = cmap_chars(self.data)
+
+    def at(self, px: int) -> ImageFont.FreeTypeFont:
+        if px not in self._sizes:
+            self._sizes[px] = ImageFont.truetype(io.BytesIO(self.data), px)
+        return self._sizes[px]
+
+
+@dataclass
+class Chain:
+    """A font with its Unity fallbacks and the `FontDefinition` modifiers of the language (1.0 without one)."""
+
+    faces: list[Face]
+    size: float = 1.0  # m_FontSizeModifier x m_CharacterSizeModifier
+    line: float = 1.0  # m_LineSpaceModifier
+    outline: float = 1.0  # m_OutlineModifier
+
+    def face(self, char: str) -> Face | None:
+        return next((f for f in self.faces if ord(char) in f.chars), None)
+
+    def runs(self, line: str, missing: set[str]) -> list[tuple[Face, str]]:
+        """The line cut where the font that draws it changes; a character no font has is left out (`missing`)."""
+        runs: list[tuple[Face, str]] = []
+        for char in line:
+            face = self.face(char)
+            if face is None:
+                if not char.isspace():
+                    missing.add(char)
+                    continue
+                face = self.faces[0]
+            if runs and runs[-1][0] is face:
+                runs[-1] = (face, runs[-1][1] + char)
+            else:
+                runs.append((face, char))
+        return runs
+
+
+@dataclass(frozen=True)
+class Style:
+    """What one `UberText` says about its text, with the language's adjustments applied."""
+
+    name: str
+    uber: tuple[str, str, str]  # scene section, key, node path
+    px: int
+    em: float  # local units per em
+    box: tuple[float, float]
+    wrap: bool
+    fit: bool
+    line_spacing: float  # UberText.m_LineSpacing
+    align: int
+    anchor: int
+    fill: tuple[float, float, float, float]
+    outline: tuple[float, float, float, float] | None
+    outline_width: float  # em
+    shadow: dict | None  # color, offset [x, y] em, blur em
+
+
+def color(value: dict) -> tuple[float, float, float, float]:
+    return tuple(round(float(value.get(c, 0.0)), 6) for c in "rgba")
+
+
+def style_of(name: str, fields: dict, locale: str, uber: tuple[str, str, str], px: int) -> Style:
+    """The style of one `UberText` (its `fields` in scene.json) in `locale`: `m_LocaleAdjustments` of that locale
+    change the font size, line spacing, outline and box (other adjustment fields are not applied)."""
+    font_size, line_spacing = float(fields["m_FontSize"]), float(fields.get("m_LineSpacing", 1.0))
+    outline_size, box = float(fields.get("m_OutlineSize", 0.0)), (float(fields["m_Width"]), float(fields["m_Height"]))
+    adjustments = (fields.get("m_LocalizedSettings") or {}).get("m_LocaleAdjustments") or []
+    for adjust in adjustments if isinstance(adjustments, list) else []:
+        if isinstance(adjust, dict) and adjust.get("m_Locale") == LOCALE_IDS.get(locale):
+            font_size *= float(adjust.get("m_FontSizeModifier", 1.0))
+            line_spacing *= float(adjust.get("m_LineSpaceModifier", 1.0))
+            outline_size *= float(adjust.get("m_OutlineModifier", 1.0))
+            box = (float(adjust.get("m_Width") or box[0]), float(adjust.get("m_Height") or box[1]))
+    shadow = None
+    if fields.get("m_Shadow"):
+        shadow = {"color": list(color(fields.get("m_ShadowColor", {}))),
+                  "offset": [0.0, round(float(fields.get("m_ShadowOffset", 0.0)) * OUTLINE_EM, 6)],
+                  "blur": round(float(fields.get("m_ShadowBlur", 0.0)) * OUTLINE_EM, 6)}
+    return Style(
+        name=name, uber=uber, px=px, em=font_size * float(fields["m_CharacterSize"]) * EM_SCALE, box=box,
+        wrap=bool(fields.get("m_WordWrap")), fit=bool(fields.get("m_ResizeToFit")), line_spacing=line_spacing,
+        align=int(fields.get("m_Alignment", 1)), anchor=int(fields.get("m_Anchor", 1)),
+        fill=color(fields.get("m_TextColor", {})),
+        outline=color(fields.get("m_OutlineColor", {})) if fields.get("m_Outline") else None,
+        outline_width=outline_size * OUTLINE_EM if fields.get("m_Outline") else 0.0, shadow=shadow)
+
+
+@dataclass(frozen=True)
+class Layout:
+    lines: list[str]
+    scale: float  # of the em, from `fit`
+    width: float  # em, the widest line's advance
+    height: float  # em, lines x line height
+
+
+def advance(line: str, chain: Chain, missing: set[str]) -> float:
+    """The line's advance in em."""
+    return sum(face.at(1000).getlength(run) for face, run in chain.runs(line, missing)) / 1000
+
+
+def wrap(text: str, width: float | None, chain: Chain, missing: set[str]) -> list[str]:
+    """Hard breaks kept; with `width` (em) words go to the next line where a line would be wider."""
+    lines: list[str] = []
+    for paragraph in text.split("\n"):
+        if width is None:
+            lines.append(paragraph)
+            continue
+        line = ""
+        for word in paragraph.split(" "):
+            candidate = f"{line} {word}" if line else word
+            if line and advance(candidate, chain, missing) > width:
+                lines.append(line)
+                line = word
+            else:
+                line = candidate
+        lines.append(line)
+    return lines
+
+
+def layout(text: str, style: Style, chain: Chain, missing: set[str]) -> Layout:
+    """The text wrapped in the style's box and, with `fit`, scaled down until the block fits the box."""
+    em = style.em * chain.size
+    line_height = chain.faces[0].line_spacing * style.line_spacing * chain.line
+
+    def at(scale: float) -> Layout:
+        lines = wrap(text, style.box[0] / (em * scale) if style.wrap else None, chain, missing)
+        return Layout(lines, scale, max(advance(line, chain, missing) for line in lines), len(lines) * line_height)
+
+    def fits(block: Layout) -> bool:
+        unit = em * block.scale
+        return block.width * unit <= style.box[0] + 1e-9 and block.height * unit <= style.box[1] + 1e-9
+
+    whole = at(1.0)
+    if not style.fit or fits(whole):
+        return whole
+    low, high = 0.0, 1.0
+    best = None
+    for _ in range(FIT_STEPS):
+        middle = (low + high) / 2
+        block = at(middle)
+        if fits(block):
+            low, best = middle, block
+        else:
+            high = middle
+    return best or at(high)
+
+
+def text_webp(image: Image.Image) -> bytes:
+    buffer = io.BytesIO()
+    image.save(buffer, "WEBP", lossless=True, quality=ENCODING["quality"], method=ENCODING["method"], exact=True)
+    return buffer.getvalue()
+
+
+def rgba8(value: Iterable[float]) -> tuple[int, ...]:
+    return tuple(max(0, min(255, round(c * 255))) for c in value)
+
+
+@dataclass(frozen=True)
+class Picture:
+    image: Image.Image
+    pad: int
+    baseline: int
+
+
+def draw(block: Layout, style: Style, chain: Chain, missing: set[str]) -> Picture:
+    """The block at `style.px` per em: outline (and shadow) under the fill, `pad` pixels around the block on every side
+    (the larger of what the outline, the shadow and the glyphs' overhang need)."""
+    px = style.px
+    line_px = chain.faces[0].line_spacing * style.line_spacing * chain.line * px
+    ascent = chain.faces[0].ascent * px
+    stroke = style.outline_width * chain.outline * px
+    margin = math.ceil(stroke + px)  # room for overhang, measured below
+    width, height = math.ceil(block.width * px), math.ceil(block.height * px)
+    size = (width + 2 * margin, height + 2 * margin)
+    shape = Image.new("L", size, 0)  # glyphs with their outline
+    fill = Image.new("L", size, 0)
+    shape_draw, fill_draw = ImageDraw.Draw(shape), ImageDraw.Draw(fill)
+    for index, line in enumerate(block.lines):
+        runs = chain.runs(line, missing)
+        line_width = sum(face.at(px).getlength(run) for face, run in runs)
+        x = margin + (width - line_width) * style.align / 2  # UberText alignment: 0 left, 1 centre, 2 right
+        y = margin + index * line_px + ascent
+        for face, run in runs:
+            font = face.at(px)
+            if stroke > 0:
+                shape_draw.text((x, y), run, font=font, fill=255, anchor="ls", stroke_width=stroke, stroke_fill=255)
+            else:
+                shape_draw.text((x, y), run, font=font, fill=255, anchor="ls")
+            fill_draw.text((x, y), run, font=font, fill=255, anchor="ls")
+            x += font.getlength(run)
+    layers = []
+    if style.shadow:
+        dx, dy = (round(v * px) for v in style.shadow["offset"])
+        blur = style.shadow["blur"] * px
+        shadow = Image.new("L", size, 0)
+        shadow.paste(shape, (dx, dy))
+        if blur > 0:
+            shadow = shadow.filter(ImageFilter.GaussianBlur(blur))
+        layers.append((shadow, style.shadow["color"]))
+    if stroke > 0 and style.outline is not None:
+        layers.append((shape, style.outline))
+    layers.append((fill, style.fill))
+    picture = Image.new("RGBA", size, (0, 0, 0, 0))
+    for mask, rgba in layers:
+        r, g, b, a = rgba8(rgba)
+        layer = Image.new("RGBA", size, (r, g, b, 0))
+        layer.putalpha(mask.point(lambda v, a=a: v * a // 255))
+        picture.alpha_composite(layer)
+    box = picture.getbbox(alpha_only=True) or (margin, margin, margin + width, margin + height)
+    pad = max(margin - box[0], margin - box[1], box[2] - margin - width, box[3] - margin - height, 0) + 1
+    cut = margin - pad
+    picture = picture.crop((cut, cut, size[0] - cut, size[1] - cut))
+    return Picture(picture, pad, round(pad + ascent))
+
+
+def entry(text: str, block: Layout, style: Style, chain: Chain, picture: Picture, file: str, data: bytes) -> dict:
+    unit = style.em * chain.size * block.scale / style.px
+    return {"text": text, "lines": block.lines, "file": file, "w": picture.image.width, "h": picture.image.height,
+            "sha256": sha256_hex(data), "pad": picture.pad, "baseline": picture.baseline,
+            "size": [round(picture.image.width * unit, 5), round(picture.image.height * unit, 5)]}
+
+
+def read_strings(folder: Path, tags: set[str]) -> dict[str, str]:
+    """`TAG\\tTEXT\\t...` lines of the client's `Strings/<locale>/*.txt`: the text of each wanted tag (`\\n` as a
+    line break)."""
+    found: dict[str, str] = {}
+    for path in sorted(folder.glob("*.txt")):
+        for line in path.read_text(encoding="utf-8-sig").splitlines():
+            tag, _, rest = line.partition("\t")
+            if tag in tags and tag not in found:
+                found[tag] = rest.split("\t", 1)[0].replace("\\n", "\n")
+    return found
+
+
+def wanted(cards: dict[str, dict]) -> dict[str, tuple[str, str]]:
+    """key -> (style, source) of every string the section holds for `cards.json`."""
+    keys = {f"heroName.{card}": (HERO_STYLE, f"cards.json:{card}")
+            for card, data in sorted(cards.items()) if data.get("type") == "HERO"}
+    keys.update({key: (style, f"strings:{tag}") for key, (style, tag) in CLIENT_STRINGS.items()})
+    keys.update({f"{style}.{n}": (style, "number") for style, numbers in NUMBERS.items() for n in numbers})
+    return keys
+
+
+def uber_fields(scene: dict, section: str, key: str, path: str) -> dict:
+    instance = scene.get(section, {}).get(key) or {}
+    for behaviour in instance.get("behaviours", []):
+        if behaviour.get("class") == "UberText" and behaviour.get("path") == path and behaviour.get("fields"):
+            return behaviour["fields"]
+    raise TextError(f"no UberText {path} in scene {section}.{key}: the scene section changed (hp_assets/text STYLES)")
+
+
+def font_name(fields: dict) -> str:
+    """The `UberText`'s font as `<bundle>:<Font>` (`m_Font.ref`)."""
+    ref = (fields.get("m_Font") or {}).get("ref", "")
+    if ":" not in ref:
+        raise TextError(f"UberText font {fields.get('m_Font')!r} is not a client font")
+    return ref
+
+
+def build_text(root: Path, scene: dict, cards: dict[str, dict], strings: Callable[[str, set[str]], dict[str, str]],
+               fonts: Callable[[str, str], Chain], log=print, guard=lambda force=False: None) -> dict:
+    """Writes `root/text/<lang>/*.webp` and returns the manifest's `text`. `strings(locale, tags)` reads the client's
+    strings, `fonts(font, locale)` the font chain the client draws `font` with in `locale`."""
+    keys = wanted(cards)
+    styles_out: dict[str, dict] = {}
+    strings_out: dict[str, dict] = {key: {"style": style, "source": source} for key, (style, source) in keys.items()}
+    counts, missing_out = {}, {}
+    for lang, locale in LOCALES.items():
+        guard()
+        tags = {tag for _, tag in CLIENT_STRINGS.values()}
+        texts = strings(locale, tags)
+        if absent := sorted(tags - set(texts)):
+            raise TextError(f"the client's {locale} strings lack {absent}")
+        folder = root / "text" / lang
+        written: set[str] = set()
+        missing_chars: dict[str, list[str]] = {}
+        for style_name, (section, key, path, px) in STYLES.items():
+            fields = uber_fields(scene, section, key, path)
+            chain = fonts(font_name(fields), locale)
+            style = style_of(style_name, fields, locale, (section, key, path), px)
+            out = styles_out.setdefault(style_name, {
+                "uberText": {"section": section, "key": key, "path": path}, "font": {}, "px": px,
+                "em": round(style.em, 6), "box": list(style.box), "wrap": style.wrap, "fit": style.fit,
+                "lineHeight": {}, "align": style.align, "anchor": style.anchor, "fill": list(style.fill),
+                "outline": list(style.outline) if style.outline else None,
+                "outlineWidth": round(style.outline_width, 6), "shadow": style.shadow})
+            out["font"][lang] = chain.faces[0].source
+            out["lineHeight"][lang] = round(chain.faces[0].line_spacing * style.line_spacing * chain.line, 6)
+            for string_key, (string_style, source) in keys.items():
+                if string_style != style_name:
+                    continue
+                if source.startswith("cards.json:"):
+                    text = cards[source.split(":", 1)[1]]["name"][lang]
+                elif source.startswith("strings:"):
+                    text = texts[source.split(":", 1)[1]]
+                else:
+                    text = string_key.rsplit(".", 1)[1]
+                missing: set[str] = set()
+                block = layout(text, style, chain, missing)
+                picture = draw(block, style, chain, missing)
+                data = text_webp(picture.image)
+                file = PATTERN.format(lang=lang, key=string_key)
+                write_if_changed(root / file, data)
+                written.add(Path(file).name)
+                strings_out[string_key][lang] = entry(text, block, style, chain, picture, file, data)
+                for char in sorted(missing):
+                    missing_chars.setdefault(char, []).append(string_key)
+        remove_unlisted(folder, written)
+        counts[lang] = len(written)
+        missing_out[lang] = missing_chars
+        log(f"Text {locale}: {len(written)} strings" + (f", characters no font has: {''.join(missing_chars)}"
+                                                         if missing_chars else ""))
+    remove_unlisted(root / "text", set())
+    return {"pattern": PATTERN, "locales": dict(LOCALES), "encoding": dict(ENCODING), "emScale": EM_SCALE,
+            "outlineEm": OUTLINE_EM,
+            "styles": styles_out, "strings": strings_out, "count": counts, "missingGlyphs": missing_out}

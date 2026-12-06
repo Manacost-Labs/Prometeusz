@@ -48,6 +48,8 @@ from hp_assets.model import MeshData, ModelExporter, load_models, read_mesh
 from hp_assets.renders import RenderError, build_renders
 from hp_assets.scene.build import build_scene
 from hp_assets.scene.export import MissingObject
+from hp_assets.text import TextError
+from hp_assets.text.build import client_text
 from hp_assets.verify import verify
 
 DEFAULT_OUT = Path(os.environ.get("HP_ASSETS_DIR", r"D:\HeartLens-main\hs-assets"))
@@ -162,6 +164,11 @@ def collect_scene(client: hs.Client, root: Path, cache: Path, jobs: int, guard) 
     return build_scene(client, root, cache, jobs, guard=guard)
 
 
+def collect_text(client: hs.Client, root: Path, cache: Path, cards: dict, guard) -> dict:
+    """The text pictures (`text/`, P2f): the scene's strings drawn with the client's fonts."""
+    return client_text(client, root, cache, cards, guard)
+
+
 def numbers_font(client: hs.Client, font: dict) -> ImageFont.FreeTypeFont:
     """The client font at the atlas size, read into memory only (never written anywhere)."""
     for obj in client.load(client.data_dir / font["assets"]).objects:
@@ -246,6 +253,7 @@ def build_stage(client: hs.Client, stage: Path, keys_file: Path, cache: Path, jo
     guard()
     art = build_art(stage, cache, cards, jobs, fetch, client if client_art else None, guard)
     renders = build_renders(stage, cache, cards, cards_version, client.build, jobs, fetch, english=english, guard=guard)
+    text = collect_text(client, stage, cache, cards, guard)
 
     manifest = {
         "schema": SCHEMA,
@@ -257,6 +265,7 @@ def build_stage(client: hs.Client, stage: Path, keys_file: Path, cache: Path, jo
         "flipbooks": {},
         "art": art,
         "renders": renders,
+        "text": text,
         "cards": "cards.json",
         "cardsSource": f"hsjson:{cards_version}",
         "fonts": fonts,
@@ -341,7 +350,7 @@ def main(argv: list[str] | None = None) -> int:
     except hs.ClientRunning as error:
         print(error, file=sys.stderr)
         return hs.EXIT_CLIENT_RUNNING
-    except (hs.ClientError, BuildError, MissingObject, RenderError) as error:
+    except (hs.ClientError, BuildError, MissingObject, RenderError, TextError) as error:
         print(error, file=sys.stderr)
         return 1
     art, renders = manifest["art"], manifest["renders"]
