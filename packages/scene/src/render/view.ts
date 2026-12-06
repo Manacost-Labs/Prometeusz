@@ -123,6 +123,52 @@ class MarksLayer {
   }
 }
 
+/**
+ * Tavern <-> combat as the game turns the table (recording 194.467 s, 442.7 s): a cross-fade of two frames. The last
+ * frame of the table before the turn is drawn once more into a texture, then laid over the next two frames at 2/3
+ * and 1/3. The cost is one extra render on the frame of the turn.
+ */
+class Crossfade {
+  private target: THREE.WebGLRenderTarget | null = null;
+  private frames = 0;
+  private readonly material = new THREE.MeshBasicMaterial({ transparent: true, depthTest: false, depthWrite: false });
+  private readonly quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.material);
+  private readonly scene = new THREE.Scene();
+  private readonly camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+
+  constructor() {
+    this.scene.add(this.quad);
+  }
+
+  /** The scene as it stands (the table before the turn) into the texture, at the frame's size. */
+  capture(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera, vp: Viewport): void {
+    if (!this.target || this.target.width !== vp.w || this.target.height !== vp.h) {
+      this.target?.dispose();
+      this.target = new THREE.WebGLRenderTarget(vp.w, vp.h);
+      this.material.map = this.target.texture;
+    }
+    renderer.setRenderTarget(this.target);
+    renderer.clear();
+    renderer.render(scene, camera);
+    renderer.setRenderTarget(null);
+    this.frames = 2;
+  }
+
+  /** Over the frame just drawn, while frames of the fade are left. */
+  overlay(renderer: THREE.WebGLRenderer): void {
+    if (this.frames <= 0) return;
+    this.material.opacity = this.frames / 3;
+    this.frames--;
+    renderer.render(this.scene, this.camera);
+  }
+
+  dispose(): void {
+    this.target?.dispose();
+    this.material.dispose();
+    this.quad.geometry.dispose();
+  }
+}
+
 export class SceneView {
   readonly renderer: THREE.WebGLRenderer;
   private readonly scene = new THREE.Scene();
@@ -137,15 +183,17 @@ export class SceneView {
   private readonly coinMats: SceneMaterial[][] = [];
   private readonly actors = new Map<string, Actor>();
   private readonly gold: { group: THREE.Group; set(text: string): void };
-  private readonly place: { group: THREE.Group; set(text: string): void };
   private readonly dim: THREE.Mesh;
   private readonly marks = new MarksLayer();
+  private readonly crossfade = new Crossfade();
+  /** The board of the frame drawn last ('' before the first). */
+  private drawnBoard = '';
   private viewport: Viewport = { x: 0, y: 0, w: 1, h: 1 };
   private readonly ctx: ActorContext;
   private readonly warm: Actor[] = [];
   private readonly seen = new Set<string>();
   private readonly size = new THREE.Vector2();
-  /** Gold, max gold and place last written to their labels. */
+  /** Gold and max gold last written to the label and the coins. */
   private shown = NaN;
 
   constructor(canvas: HTMLCanvasElement, ctx: ActorContext) {
@@ -174,7 +222,6 @@ export class SceneView {
 
     // With the client's coins (P2d) the counter stands alone in its plaque, as in the game.
     this.gold = this.label(GOLD, 0.55, ctx.kit.templates.coin ? null : ctx.image('gold.coin'));
-    this.place = this.label([-7.77, 1.2, -6.4], 1.6, null);
 
     const dimMat = new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0, depthWrite: false, depthTest: false });
     this.dim = new THREE.Mesh(new THREE.PlaneGeometry(60, 40).rotateX(-Math.PI / 2), dimMat);
@@ -184,7 +231,7 @@ export class SceneView {
     this.root.add(this.dim);
   }
 
-  /** A number lying on the table at `at` (gold, place), with an optional icon to its left. */
+  /** A number lying on the table at `at` (the gold), with an optional icon to its left. */
   private label(at: readonly [number, number, number], em: number, icon: THREE.Texture | null): { group: THREE.Group; set(text: string): void } {
     const group = new THREE.Group();
     group.position.set(at[0], at[1], at[2]);
@@ -292,9 +339,16 @@ export class SceneView {
     this.viewport = fit(this.size.x, this.size.y);
   }
 
-  /** Draws the scene state; `time` (s) runs the idle effects; step marks at `marksAlpha` (0 = hidden). */
-  draw(state: SceneState, time: number, marks: readonly Mark[], marksAlpha: number): void {
+  /**
+   * Draws the scene state; `time` (s) runs the idle effects; step marks at `marksAlpha` (0 = hidden); `blend`: a
+   * turn of the table while a step plays fades the table before it out over two frames.
+   */
+  draw(state: SceneState, time: number, marks: readonly Mark[], marksAlpha: number, blend = false): void {
     shared.time.value = time;
+    if (state.board !== this.drawnBoard) {
+      if (blend && this.drawnBoard !== '') this.crossfade.capture(this.renderer, this.scene, this.camera, this.viewport);
+      this.drawnBoard = state.board;
+    }
     this.boards.tavern.visible = state.board === 'tavern';
     this.boards.combat.visible = state.board === 'combat';
     this.glow.visible = state.glow > 0.001;
@@ -323,11 +377,10 @@ export class SceneView {
     }
     (this.dim.material as THREE.MeshBasicMaterial).opacity = 0.55 * choice;
     this.dim.visible = choice > 0;
-    const shown = state.gold * 1000 + state.maxGold * 10_000_000 + state.place;
+    const shown = state.gold * 1000 + state.maxGold * 10_000_000;
     if (shown !== this.shown) {
       this.shown = shown;
       this.gold.set(state.maxGold > 0 ? `${state.gold}/${state.maxGold}` : '');
-      this.place.set(state.place > 0 ? String(state.place) : '');
       this.setCoins(state.gold, state.maxGold);
     }
 
@@ -342,6 +395,7 @@ export class SceneView {
     renderer.setScissor(vp.x / pr, vp.y / pr, vp.w / pr, vp.h / pr);
     renderer.setScissorTest(true);
     renderer.render(this.scene, this.camera);
+    this.crossfade.overlay(renderer);
     if (this.marks.draw(marks, marksAlpha, state, vp, this.ctx.partnerWord)) renderer.render(this.marks.scene, this.marks.camera);
     renderer.setScissorTest(false);
   }
@@ -376,6 +430,7 @@ export class SceneView {
       for (const m of list) m.dispose();
     });
     this.marks.dispose();
+    this.crossfade.dispose();
     freeRenderer(this.renderer, loseContext);
   }
 }

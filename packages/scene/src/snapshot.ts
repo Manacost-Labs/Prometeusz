@@ -126,9 +126,14 @@ export function snapshot(frame: BgFrame, ctx: FrameContext): SceneState {
   const live = frame.cards.filter((c) => !c.dying);
   const inPlay = (side: string): BgCard[] => live.filter((c) => c.side === side && c.zone === 'PLAY');
 
+  // On the hero choice the game shows neither our hero and its power nor the leaderboard (recording 0:02): the
+  // screen of the choice stands over the table.
+  const heroChoice = frame.choice?.kind === 'HERO';
+
   // Heroes and hero powers.
   for (const c of live) {
     if (c.zone !== 'PLAY') continue;
+    if (heroChoice && c.side === 'L') continue;
     if (c.type === 'HERO') {
       if (c.side === 'L') put(cardObj(c, 'hero', FRIENDLY_HERO.center, FRIENDLY_HERO.scale, cards));
       // The game shows no tavern tier on the opponent's hero in combat (recording 0:14, 8:10.9, 14:39).
@@ -207,7 +212,7 @@ export function snapshot(frame: BgFrame, ctx: FrameContext): SceneState {
   // Leaderboard tiles by place; the opponent's tile is marked in its combat and in the tavern before it. The first
   // four places carry their icon (the crown, then 2-4), the two heroes of a combat their swords (recording 0:14).
   const against = combat ? opponentOf(frame) : shop ? ctx.nextOpponent : undefined;
-  [...frame.leaderboard].sort((a, b) => a.place - b.place || a.slot - b.slot).forEach((l, i) => {
+  [...(heroChoice ? [] : frame.leaderboard)].sort((a, b) => a.place - b.place || a.slot - b.slot).forEach((l, i) => {
     const opponent = against !== undefined && !l.local && l.heroCardId === against;
     const [x, y, z] = leaderPlace(i);
     put({

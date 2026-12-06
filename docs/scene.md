@@ -122,6 +122,9 @@ a choice; the leaderboard by place. Derived from the steps: the hero power is "u
 next `TurnStart`; the freeze button is held while an offer is frozen; Bob shows our tier; gold is `gold/maxGold`.
 Nothing the file lacks is drawn: no prices on buttons (the price gem is hidden), no names, no timer.
 
+On the hero choice our hero, its power and the leaderboard are not on the table (recording 0:02: the choice's screen
+stands over it). The final place has no number of ours over the hero: the end screen (P4e) shows it.
+
 Stat colours: attack above the card's base is green, damaged health red (over green), the rest white; the base is
 the golden card's when the card is golden (`cards.json` of the pack).
 
@@ -169,6 +172,7 @@ keyword spells' FSM), frames of the video, or the design's starting value where 
 | Hero's impact to the turn to the tavern | 800 | video 1153 -> 1203 (0.82-0.85 s) |
 | ...of it the `CombatEnd` after the hero's own `Attack` step | 150 | our split of the 800 between the two steps |
 | Tavern <-> combat: the table turns over | 130 | video 804 -> 812, 26560 -> 26566 |
+| ...the table before it fading out | 2 frames (2/3, 1/3) | video 194.467 s, 442.7 s (P4e): a cross-fade of two frames; drawn once into a texture (`Crossfade`, `view.ts`), only while a step plays |
 | Combat start to the first attack | 610 | video 0.13 + 0.48 s (812 -> 841) |
 | Bob hands out his row (refresh, after a combat) | 270 | video 39563 -> 39580 (0.28 s); after a combat 26566 -> 26578 |
 | The old row is gone | 33 | video 39563 -> 39564 (1-2 frames) |

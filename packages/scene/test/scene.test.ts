@@ -19,6 +19,8 @@ describe('what stands on the table (AC15)', () => {
           .filter((c) => !c.dying)
           .filter((c) => c.side !== 'B' || frame.phase === 'Shop')
           .filter((c) => c.side !== 'O' || frame.phase === 'Combat')
+          // The hero choice shows neither our hero and its power nor the leaderboard (recording 0:02).
+          .filter((c) => !(frame.choice?.kind === 'HERO' && c.side === 'L' && c.zone === 'PLAY'))
           .map((c) => `c${c.id}`)
           .sort();
         expect(cards.map((o) => o.key).sort(), `${name} step ${i}`).toEqual(expected);
@@ -37,6 +39,7 @@ describe('what stands on the table (AC15)', () => {
           expect(cards.some((o) => o.side === 'O'), `${name} step ${i}`).toBe(false);
         }
         expect(s.objects.bob !== undefined).toBe(frame.phase === 'Shop');
+        if (frame.choice?.kind === 'HERO') expect(Object.values(s.objects).some((o) => o.kind === 'leader')).toBe(false);
       });
     });
   }
