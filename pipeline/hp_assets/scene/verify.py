@@ -218,13 +218,60 @@ def check_fsms(check, fsms: dict, scene: dict) -> None:
                         check.fail(f"fsm {key} {state['name']} {action['action']}.{param}: {value['error']}")
 
 
-def check_clip_files(check, entry: dict | None, clips: dict) -> int:
-    """`scene/clips/`: the index and each file it names, whose clips are those of clips.json, as listed. Returns the
-    number of files (a pack built before P2f has none)."""
+OWNER_PREFIX = {"boards": "board", "actors": "actor", "spells": "spell"}
+
+
+def clip_ids(value, known: dict) -> set[str]:
+    """Clip ids anywhere in `value` (an instance, an Animator, FSMs): `{clip: id}`, animation and state clips."""
+    found: set[str] = set()
+    stack = [value]
+    while stack:
+        item = stack.pop()
+        if isinstance(item, str):
+            if item in known:
+                found.add(item)
+        elif isinstance(item, dict):
+            stack.extend(item.values())
+        elif isinstance(item, list):
+            stack.extend(item)
+    return found
+
+
+def clip_split(scene: dict, clips: dict, fsms: dict) -> dict[str, dict[str, set[str]]]:
+    """The clips of each Animator (`"<group>.<key>|<path>"`) and the rest of each instance's (legacy animations,
+    behaviours, its FSMs: `"<group>.<key>"`), owners without clips left out: what `scene/clips/` holds."""
+    split: dict[str, dict[str, set[str]]] = {"instances": {}, "animators": {}}
+    for group, prefix in OWNER_PREFIX.items():
+        for key, instance in sorted(scene.get(group, {}).items()):
+            for animator in instance.get("animators", []):
+                if ids := clip_ids(animator, clips):
+                    split["animators"][f"{group}.{key}|{animator['path']}"] = ids
+            own = [fsm for owner, fsm in fsms.items() if owner.startswith(f"{prefix}:{key}|")]
+            rest = {name: value for name, value in instance.items() if name != "animators"}
+            if ids := clip_ids([rest, own], clips):
+                split["instances"][f"{group}.{key}"] = ids
+    return split
+
+
+def check_clip_files(check, entry: dict | None, clips: dict, scene: dict, fsms: dict) -> int:
+    """`scene/clips/`: the index and each file it names, whose clips are those of clips.json, as listed, and an entry
+    with every clip for each Animator and instance that plays some (review P2f m6). Returns the number of files (a
+    pack built before P2f has none)."""
     if entry is None:
         return 0
     data = read_file(check, "scene.clipFiles", entry)
     index = json.loads(data) if data else {}
+    expected = clip_split(scene, clips, fsms)
+    for kind, owners in expected.items():
+        listed = index.get(kind, {})
+        if absent := sorted(set(owners) - set(listed)):
+            check.fail(f"scene.clipFiles: no {kind[:-1]} entry for {absent[:3]}")
+        if extra := sorted(set(listed) - set(owners)):
+            check.fail(f"scene.clipFiles: {kind} entries no instance plays: {extra[:3]}")
+        for owner, ids in owners.items():
+            if owner in listed and sorted(ids) != listed[owner].get("clips"):
+                check.fail(f"scene.clipFiles {owner}: the index lists {len(listed[owner].get('clips') or [])} "
+                           f"clips, it plays {len(ids)}")
     files = 0
     for kind in ("instances", "animators"):
         for owner, item in index.get(kind, {}).items():
@@ -319,7 +366,7 @@ def check_scene(check, section: dict | None, client_build: str | None = None) ->
             check.fail(f"scene has no {name} board")
     check_attach(check, scene.get("actors", {}))
     empty, keyless = check_clips(check, clips)
-    clip_files = check_clip_files(check, section.get("clipFiles"), clips)
+    clip_files = check_clip_files(check, section.get("clipFiles"), clips, scene, fsms)
     check_fsms(check, fsms, scene)
     recheck = check_layout(check, documents["layout"], client_build)
     check_tile(check, documents["layout"], scene.get("actors", {}))

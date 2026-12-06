@@ -29,7 +29,7 @@ from hp_assets.scene import mecanim
 from hp_assets.scene.export import Instance, MissingObject, Part, Pool, PrefabWalker
 from hp_assets.scene.fsm import EASE_TYPES, fsm_json
 from hp_assets.scene.unity import Unity, load_cab_index, typetree_generator
-from hp_assets.scene.verify import SCENE_VERSION
+from hp_assets.scene.verify import SCENE_VERSION, clip_split
 
 SPEC_FILE = Path(__file__).with_name("scene.toml")
 
@@ -307,25 +307,6 @@ def document(root: Path, name: str, payload: dict) -> dict:
     return {"file": file, "sha256": sha256_hex(data)}
 
 
-OWNER_PREFIX = {"boards": "board", "actors": "actor", "spells": "spell"}
-
-
-def clip_ids(value, known: dict) -> set[str]:
-    """Clip ids anywhere in `value` (an instance, an Animator, FSMs): `{clip: id}`, animation and state clips."""
-    found: set[str] = set()
-    stack = [value]
-    while stack:
-        item = stack.pop()
-        if isinstance(item, str):
-            if item in known:
-                found.add(item)
-        elif isinstance(item, dict):
-            stack.extend(item.values())
-        elif isinstance(item, list):
-            stack.extend(item)
-    return found
-
-
 def file_name(text: str) -> str:
     return "".join(c if c.isalnum() or c in "._-" else "_" for c in text)
 
@@ -333,7 +314,8 @@ def file_name(text: str) -> str:
 def clip_files(root: Path, scene: dict, clips: dict, fsms: dict) -> dict:
     """The clips of clips.json again, split for a player that needs a few (review P4e m6): one file per Animator
     (`scene/clips/<group>.<key>@<animator path>.json`, the clips of its states) and one per instance for the rest
-    (`scene/clips/<group>.<key>.json`: legacy animations, behaviours, its FSMs); `scene/clips/index.json` names the
+    (`scene/clips/<group>.<key>.json`: legacy animations, behaviours, its FSMs; `@`, `/` and spaces become `_` in
+    a file name); `scene/clips/index.json` names the
     file and the clip ids of each. Returns the manifest's `scene.clipFiles`."""
     index: dict[str, dict] = {"instances": {}, "animators": {}}
     written: set[str] = set()
@@ -348,16 +330,11 @@ def clip_files(root: Path, scene: dict, clips: dict, fsms: dict) -> dict:
         written.add(f"{unique}.json")
         return {**entry, "clips": sorted(ids)}
 
-    for group, prefix in OWNER_PREFIX.items():
-        for key, instance in sorted(scene.get(group, {}).items()):
-            for animator in instance.get("animators", []):
-                if ids := clip_ids(animator, clips):
-                    index["animators"][f"{group}.{key}|{animator['path']}"] = write(
-                        file_name(f"{group}.{key}@{animator['path']}"), ids)
-            own = [fsm for owner, fsm in fsms.items() if owner.startswith(f"{prefix}:{key}|")]
-            rest = {name: value for name, value in instance.items() if name != "animators"}
-            if ids := clip_ids([rest, own], clips):
-                index["instances"][f"{group}.{key}"] = write(file_name(f"{group}.{key}"), ids)
+    split = clip_split(scene, clips, fsms)
+    for owner, ids in split["animators"].items():
+        index["animators"][owner] = write(file_name(owner.replace("|", "@")), ids)
+    for owner, ids in split["instances"].items():
+        index["instances"][owner] = write(file_name(owner), ids)
     entry = document(root, "clips/index", {"version": SCENE_VERSION, **index})
     remove_unlisted(root / "scene" / "clips", written | {"index.json"})
     return entry
