@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Scene dev page</title>
+<link rel="icon" href="data:,">
+<style>
+  html, body { margin: 0; background: #140d08; color: #f5e7c6; font: 14px/20px system-ui, "Segoe UI", Roboto, Arial, sans-serif; }
+  #stage { display: block; width: 1600px; height: 900px; }
+  #bar { display: flex; gap: 8px; align-items: center; padding: 8px; }
+  #bar button { min-width: 40px; height: 32px; }
+  #bar input[type=range] { width: 600px; }
+  body.shot #bar { display: none; }
+</style>
+</head>
+<body>
+<canvas id="stage" width="1600" height="900"></canvas>
+<div id="bar">
+  <button id="prev" type="button" aria-label="Шаг назад">◀</button>
+  <button id="play" type="button" aria-label="Воспроизвести">▶</button>
+  <button id="next" type="button" aria-label="Шаг вперёд">▶|</button>
+  <input id="seek" type="range" min="0" max="0" value="0" aria-label="Шаг">
+  <select id="speed" aria-label="Скорость"><option>1</option><option>2</option><option>4</option></select>
+  <label><input id="marks" type="checkbox"> отметки</label>
+  <span id="caption"></span>
+</div>
+<script type="module" src="./dev/main.ts"></script>
+</body>
+</html>

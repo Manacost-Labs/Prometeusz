@@ -1,0 +1,155 @@
+import { describe, expect, it } from 'vitest';
+import { sceneAt } from '../src/choreo.ts';
+import { FRIENDLY_PLAY, OPPOSING_PLAY, project, slotPosition, SLOT_W } from '../src/layout.ts';
+import { fit } from '../src/render/view.ts';
+import { StepScenes } from '../src/scene.ts';
+import { snapshot, type CardBook } from '../src/snapshot.ts';
+import { fixtureReplay, games, synthetic } from './fixtures.ts';
+
+describe('what stands on the table (AC15)', () => {
+  for (const name of games) {
+    it(`${name}: exactly the frame's cards, Bob's only in the tavern, the opponent's only in combat`, () => {
+      const replay = fixtureReplay(name);
+      const steps = new StepScenes(replay);
+      replay.steps.forEach(({ frame }, i) => {
+        const s = steps.snapshot(i);
+        const cards = Object.values(s.objects).filter((o) => o.id > 0);
+        const expected = frame.cards
+          .filter((c) => !c.dying)
+          .filter((c) => c.side !== 'B' || frame.phase === 'Shop')
+          .filter((c) => c.side !== 'O' || frame.phase === 'Combat')
+          .map((c) => `c${c.id}`)
+          .sort();
+        expect(cards.map((o) => o.key).sort(), `${name} step ${i}`).toEqual(expected);
+        for (const o of cards) {
+          const card = frame.cards.find((c) => c.id === o.id);
+          expect(o.cardId).toBe(card?.cardId);
+          expect([o.attack, o.health, o.golden, o.taunt, o.shield === 1, o.reborn]).toEqual(
+            [card?.attack, card?.health, card?.golden, card?.taunt, card?.divineShield, card?.reborn],
+          );
+        }
+        if (frame.phase === 'Combat') {
+          expect(cards.some((o) => o.side === 'B'), `${name} step ${i}`).toBe(false);
+          expect(s.objects.bob).toBeUndefined();
+          expect(Object.keys(s.objects).some((k) => k.startsWith('btn:'))).toBe(false);
+        } else {
+          expect(cards.some((o) => o.side === 'O'), `${name} step ${i}`).toBe(false);
+        }
+        expect(s.objects.bob !== undefined).toBe(frame.phase === 'Shop');
+      });
+    });
+  }
+
+  it('a dying card is drawn during its death and gone after it', () => {
+    const replay = fixtureReplay('battlegrounds-5th');
+    const steps = new StepScenes(replay);
+    const i = replay.steps.findIndex((s) => s.frame.kind === 'Deaths');
+    const dying = replay.steps[i]?.frame.cards.filter((c) => c.dying) ?? [];
+    expect(dying.length).toBeGreaterThan(0);
+    const tl = steps.timeline(i);
+    for (const c of dying) {
+      expect(steps.snapshot(i).objects[`c${c.id}`]).toBeUndefined();
+      expect(sceneAt(tl, 50).objects[`c${c.id}`]).toBeDefined();
+      expect(sceneAt(tl, tl.duration).objects[`c${c.id}`]).toBeUndefined();
+    }
+  });
+
+  it("Duos: the partner's cards stand in our row with the partner mark", () => {
+    const replay = fixtureReplay('duos-partner');
+    const steps = new StepScenes(replay);
+    let seen = 0;
+    replay.steps.forEach(({ frame }, i) => {
+      for (const c of frame.cards.filter((x) => x.side === 'P' && !x.dying)) {
+        const o = steps.snapshot(i).objects[`c${c.id}`];
+        expect(o?.partner).toBe(true);
+        expect(o?.z).toBeCloseTo(FRIENDLY_PLAY.center[2]);
+        seen++;
+      }
+    });
+    expect(seen).toBeGreaterThan(0);
+  });
+
+  it('a frame of the file shows nothing the file does not have: no names, no prices, no ratings', () => {
+    const s = new StepScenes(fixtureReplay('battlegrounds-steps')).snapshot(5);
+    for (const o of Object.values(s.objects)) {
+      expect(Object.keys(o)).not.toContain('name');
+      expect(Object.keys(o)).not.toContain('cost');
+    }
+  });
+});
+
+describe('the opponent in combat (QA Q4, review m10)', () => {
+  const replay = fixtureReplay('battlegrounds-steps');
+  const steps = new StepScenes(replay);
+
+  it('the opponent hero shows the tier of its leaderboard row; its tile is marked only during the combat', () => {
+    let seen = 0;
+    replay.steps.forEach(({ frame }, i) => {
+      const s = steps.snapshot(i);
+      const hero = Object.values(s.objects).find((o) => o.kind === 'hero' && o.side === 'O');
+      const marked = Object.values(s.objects).filter((o) => o.kind === 'leader' && o.opponent);
+      if (frame.phase !== 'Combat' || !hero) {
+        expect(marked, `step ${i}`).toEqual([]);
+        return;
+      }
+      const row = frame.leaderboard.find((l) => !l.local && l.heroCardId === hero.cardId);
+      if (!row) return;
+      expect(hero.tier, `step ${i}`).toBe(row.tier);
+      expect(marked.map((o) => o.cardId)).toEqual([hero.cardId]);
+      seen++;
+    });
+    expect(seen).toBeGreaterThan(0);
+  });
+});
+
+describe('layout from the client data', () => {
+  it('the zones project where the R3D render put them (1600x900)', () => {
+    const [fx, fy] = project(FRIENDLY_PLAY.center, 1600, 900);
+    expect(fx).toBeCloseTo(797.5, 0);
+    expect(fy).toBeCloseTo(493.1, 0);
+    const [ox, oy] = project(OPPOSING_PLAY.center, 1600, 900);
+    expect(ox).toBeCloseTo(797.5, 0);
+    expect(oy).toBeCloseTo(339.3, 0);
+  });
+
+  it('seven slots step 115 px, as ZonePlay places them', () => {
+    expect(SLOT_W).toBeCloseTo(1.577143, 5);
+    const xs = [0, 1, 2, 3, 4, 5, 6].map((i) => Math.round(project(slotPosition(FRIENDLY_PLAY, i, 7), 1600, 900)[0]));
+    expect(xs).toEqual([452, 567, 682, 797, 913, 1028, 1143]);
+  });
+});
+
+describe('the 16:9 frame inside any canvas', () => {
+  it('keeps 16:9 and centers it with fields', () => {
+    expect(fit(1600, 900)).toEqual({ x: 0, y: 0, w: 1600, h: 900 });
+    expect(fit(1000, 1000)).toEqual({ x: 0, y: 218, w: 1000, h: 563 });
+    expect(fit(2000, 900)).toEqual({ x: 200, y: 0, w: 1600, h: 900 });
+    const narrow = fit(360, 640);
+    expect(narrow.w / narrow.h).toBeCloseTo(16 / 9, 1);
+  });
+});
+
+describe('stat colours from the card data (design.md §Р1)', () => {
+  const cards: CardBook = {
+    BG26_146: { attack: 2, health: 2, golden: 'BG26_146_G', mechanics: ['DEATHRATTLE'] },
+    BG26_146_G: { attack: 4, health: 4, golden: null, mechanics: ['DEATHRATTLE'] },
+  };
+  const replay = synthetic([
+    'E 1 L PLAY 0 TB_BaconShop_HERO_01 HERO HEALTH=30',
+    'T 1 10',
+    'E 2 L PLAY 1 BG26_146 MINION ATK=3 HEALTH=2 TECH_LEVEL=1',
+    'E 3 L PLAY 2 BG26_146 MINION ATK=2 HEALTH=5 DAMAGE=1 TECH_LEVEL=1',
+    'E 4 L PLAY 3 BG26_146 MINION ATK=4 HEALTH=4 PREMIUM=1 TECH_LEVEL=1',
+    'M BUY 2',
+  ]);
+  const last = replay.steps[replay.steps.length - 1];
+  if (!last) throw new Error('no step');
+  const s = snapshot(last.frame, { cards, heroPowerUsed: false });
+
+  it('buffed attack is green, damaged health red over buffed, golden compares with the golden card', () => {
+    expect([s.objects.c2?.attackTone, s.objects.c2?.healthTone]).toEqual(['buffed', 'plain']);
+    expect([s.objects.c3?.attackTone, s.objects.c3?.healthTone]).toEqual(['plain', 'damaged']);
+    expect([s.objects.c4?.attackTone, s.objects.c4?.healthTone]).toEqual(['plain', 'plain']);
+    expect(s.objects.c2?.deathrattle).toBe(true);
+  });
+});

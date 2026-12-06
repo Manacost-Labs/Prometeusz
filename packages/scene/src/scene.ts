@@ -1,0 +1,498 @@
+// `createScene` of the contract "Сцена" (TASK-2026-12-05-web-replay-player): loads the pack's objects, keeps the
+// steps' snapshots and timelines, and plays a step on the animation clock. The scene at any moment is
+// `sceneAt(timeline(step), t)`; without animation it is `snapshot(step)`.
+import * as THREE from 'three';
+import type { BgReplay } from '@hearthpulse/hpr';
+import { choreograph, type Timeline } from './choreo.ts';
+import { cardAt, type CardSpot } from './hit.ts';
+import type { Obj, SceneState } from './model.ts';
+import { artUrl, PackError, readPack, renderUrl, type PackInfo } from './pack.ts';
+import type { ActorContext } from './render/actors.ts';
+import { disposeKit, loadKit } from './render/kit.ts';
+import type { TexRef } from './render/materials.ts';
+import { canvasDigits, Digits, parseFnt } from './render/numbers.ts';
+import { Playback } from './playback.ts';
+import { SceneView } from './render/view.ts';
+import { emptyState, frameContexts, probes, snapshot, type CardBook, type FrameContext } from './snapshot.ts';
+import { TextureCache } from './textures.ts';
+import { CardTextures, FixedTextures, imageBitmapsWork, validCardId } from './assets.ts';
+import { fetchText, HEADERS_MS, STALL_MS } from './fetch.ts';
+import { PALETTE } from './palette.ts';
+
+export interface PackRef { baseUrl: string; manifest: unknown }
+export interface SceneOptions {
+  pack: PackRef;
+  replay: BgReplay;
+  lang: 'ru' | 'en';
+  reducedMotion: boolean;
+  marks: boolean;
+  /**
+   * The pack's cards.json as the player loaded it: the scene does not fetch it again. `null`: the player could not
+   * load it; the scene does not try either and draws without card names (stand-ins without a name). Absent: the scene
+   * fetches it itself, with the player's deadlines (`CARDS_HEADERS_MS`, `CARDS_STALL_MS`).
+   */
+  cards?: CardsJson | null;
+  /** Words the scene draws, from the player's i18n (`Player.Scene.*`); defaults by `lang`. */
+  strings?: { partner?: string };
+}
+export type SceneEvent = 'missing-art' | 'webgl-lost' | 'pack-error';
+export interface ReplayScene {
+  readonly stepCount: number;
+  durationOf(step: number): number;
+  /** The card under a point of the canvas (CSS px) and its outline there, for the full-card preview; else null. */
+  cardAt(cssX: number, cssY: number): CardSpot | null;
+  /** prefers-reduced-motion changed while the player runs. */
+  setReducedMotion(on: boolean): void;
+  show(step: number, o: { animate: boolean; speed: 1 | 2 | 4 }): Promise<void>;
+  setMarks(on: boolean): void;
+  resize(cssWidth: number, cssHeight: number, dpr: number): void;
+  on(event: SceneEvent, cb: (detail: string) => void): () => void;
+  dispose(): void;
+}
+
+/** Steps whose card textures are asked for ahead of the one shown (AC14). */
+export const PRELOAD_STEPS = 3;
+/** Card textures kept at most (AC14). */
+export const TEXTURE_CAPACITY = 256;
+
+interface CardEntry { attack: number; health: number; golden: string | null; mechanics: string[]; name?: { ru?: string; en?: string } }
+
+/** The pack's cards.json: card data by card id (docs/assets.md). */
+export type CardsJson = Readonly<Record<string, CardEntry | undefined>>;
+
+/** cards.json fetched by the scene: at most this long until the response headers... */
+export const CARDS_HEADERS_MS = HEADERS_MS;
+/** ...and at most this long without a single byte of the body (the player's own downloads use the same). */
+export const CARDS_STALL_MS = STALL_MS;
+/** cards.json fetched by the scene: at most this many bytes, as the player's own download (review N9). */
+export const MAX_CARDS_BYTES = 16 * 1024 * 1024;
+
+/** The word of the Duos partner mark: the player's i18n string, else ours by `lang` (review m9). */
+export function partnerWord(strings: SceneOptions['strings'], lang: 'ru' | 'en'): string {
+  return strings?.partner ?? (lang === 'en' ? 'Partner' : 'Напарник');
+}
+
+/** The steps of a replay as scenes: contexts, snapshots and timelines, built once per step and kept. */
+export class StepScenes {
+  readonly contexts: FrameContext[];
+  private readonly snaps = new Map<number, SceneState>();
+  private readonly timelines = new Map<number, Timeline>();
+  private readonly durations = new Map<number, number>();
+  readonly replay: BgReplay;
+
+  constructor(replay: BgReplay, cards?: CardBook) {
+    this.replay = replay;
+    this.contexts = frameContexts(replay.steps, cards);
+  }
+
+  get count(): number {
+    return this.replay.steps.length;
+  }
+
+  snapshot(i: number): SceneState {
+    if (i < 0) return emptyState();
+    let s = this.snaps.get(i);
+    if (!s) {
+      const step = this.replay.steps[i];
+      const ctx = this.contexts[i];
+      s = step && ctx ? snapshot(step.frame, ctx) : emptyState();
+      this.snaps.set(i, s);
+    }
+    return s;
+  }
+
+  timeline(i: number): Timeline {
+    let tl = this.timelines.get(i);
+    if (!tl) {
+      const step = this.replay.steps[i];
+      if (!step) throw new RangeError(`step ${i}`);
+      tl = choreograph(this.snapshot(i - 1), step, this.snapshot(i));
+      this.timelines.set(i, tl);
+      if (this.timelines.size > 64) this.timelines.delete(this.timelines.keys().next().value as number);
+      this.durations.set(i, tl.duration);
+    }
+    return tl;
+  }
+
+  /** Milliseconds at x1; kept for every step (the player's timeline asks for all of them). */
+  duration(i: number): number {
+    return this.durations.get(i) ?? this.timeline(i).duration;
+  }
+}
+
+/** Texture URLs the objects of a scene need: portraits from the pack, renders from the CDN. */
+export function textureUrls(state: SceneState, pack: Pick<PackInfo, 'base' | 'artPattern' | 'artAlias' | 'artMissing'>, goldenOf: (id: string) => string): string[] {
+  const out = new Set<string>();
+  for (const o of Object.values(state.objects)) {
+    if (!o.cardId || !validCardId(o.cardId)) continue;
+    if (o.kind === 'hand' || o.kind === 'choice' || o.kind === 'spell') out.add(renderUrl(o.golden ? goldenOf(o.cardId) : o.cardId));
+    else if (!pack.artMissing.has(o.cardId)) out.add(artUrl(pack, o.cardId));
+  }
+  return [...out];
+}
+
+/** Textures of the steps after `i` (at most `PRELOAD_STEPS`), asked for while step `i` is shown (AC14). */
+export function aheadUrls(steps: StepScenes, i: number, pack: Pick<PackInfo, 'base' | 'artPattern' | 'artAlias' | 'artMissing'>, goldenOf: (id: string) => string): string[] {
+  const out = new Set<string>();
+  for (let k = i + 1; k <= Math.min(i + PRELOAD_STEPS, steps.count - 1); k++) {
+    for (const url of textureUrls(steps.snapshot(k), pack, goldenOf)) out.add(url);
+  }
+  return [...out];
+}
+
+function prepare(t: THREE.Texture, clamp: readonly [boolean, boolean] = [false, false]): THREE.Texture {
+  t.colorSpace = THREE.NoColorSpace;
+  t.wrapS = clamp[0] ? THREE.ClampToEdgeWrapping : THREE.RepeatWrapping;
+  t.wrapT = clamp[1] ? THREE.ClampToEdgeWrapping : THREE.RepeatWrapping;
+  t.anisotropy = 4;
+  return t;
+}
+
+/** The dark slot of a card: with the card's name when it has no art (design.md §Э1), without while its art loads. */
+function standIn(name: string | null, w: number, h: number, rim: boolean): THREE.Texture {
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  const g = c.getContext('2d');
+  if (g) {
+    g.fillStyle = PALETTE.slotEmpty;
+    g.fillRect(0, 0, w, h);
+    if (rim) {
+      g.strokeStyle = PALETTE.acting;
+      g.lineWidth = 8;
+      g.strokeRect(4, 4, w - 8, h - 8);
+    }
+    g.font = `700 ${Math.round(w / 9)}px system-ui, "Segoe UI", Roboto, Arial, sans-serif`;
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.lineJoin = 'round';
+    const words = name ? name.split(/\s+/) : [];
+    const lines: string[] = [];
+    for (const word of words) {
+      const last = lines[lines.length - 1];
+      if (last !== undefined && g.measureText(`${last} ${word}`).width < w * 0.8) lines[lines.length - 1] = `${last} ${word}`;
+      else lines.push(word);
+    }
+    const shown = lines.slice(0, 3);
+    const lh = w / 8;
+    shown.forEach((line, i) => {
+      const y = h / 2 + (i - (shown.length - 1) / 2) * lh;
+      g.lineWidth = 6;
+      g.strokeStyle = PALETTE.statOutline;
+      g.strokeText(line, w / 2, y);
+      g.fillStyle = PALETTE.sceneText;
+      g.fillText(line, w / 2, y);
+    });
+  }
+  const t = new THREE.CanvasTexture(c);
+  return prepare(t, [true, true]);
+}
+
+/**
+ * The card data: what the player passed (`SceneOptions.cards`); `null` (the player could not load it) gives no
+ * data and no download; absent, the pack's cards.json is fetched.
+ */
+export async function resolveCards(given: unknown, pack: Pick<PackInfo, 'base' | 'cardsFile'>): Promise<CardsJson> {
+  if (given === undefined) return loadCards(pack);
+  if (given === null) return {};
+  if (typeof given !== 'object' || Array.isArray(given)) throw new PackError('cards: not an object');
+  return given as CardsJson;
+}
+
+async function loadCards(pack: Pick<PackInfo, 'base' | 'cardsFile'>): Promise<CardsJson> {
+  if (!pack.cardsFile) return {};
+  let data: unknown;
+  try {
+    data = JSON.parse(await fetchText(new URL(pack.cardsFile, pack.base).href, MAX_CARDS_BYTES));
+    if (data === null) throw new Error('null');
+  } catch (e) {
+    throw new PackError(`cards.json: ${e instanceof Error ? e.message : String(e)}`, { cause: e });
+  }
+  return resolveCards(data, pack);
+}
+
+/** The pack's number atlas within the download deadlines (review m13); without it, the canvas atlas. */
+async function loadDigits(pack: PackInfo, loader: THREE.TextureLoader): Promise<Digits> {
+  if (!pack.numbers) return canvasDigits();
+  const png = pack.numbers.png;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const picture = loader.loadAsync(png);
+  try {
+    const [fnt, tex] = await Promise.all([
+      fetchText(pack.numbers.fnt),
+      Promise.race([picture, new Promise<never>((_, reject) => {
+        timer = setTimeout(() => { reject(new Error(`${png}: not loaded`)); }, HEADERS_MS + STALL_MS);
+      })]),
+    ]);
+    tex.colorSpace = THREE.NoColorSpace;
+    return new Digits(parseFnt(fnt), tex);
+  } catch {
+    // A picture that still arrives is not used.
+    void picture.then((t) => { t.dispose(); }, () => undefined);
+    return canvasDigits();
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** Probed on a canvas of its own: a context made on the scene's canvas would be the one three.js gets, with the
+ * default `alpha: true`, and the multiply shadows (alpha 0) would show the page through. */
+function hasWebGL(): boolean {
+  try {
+    const probe = document.createElement('canvas');
+    const gl = probe.getContext('webgl2') ?? probe.getContext('webgl');
+    gl?.getExtension('WEBGL_lose_context')?.loseContext();
+    return gl !== null;
+  } catch {
+    return false;
+  }
+}
+
+export async function createScene(canvas: HTMLCanvasElement, o: SceneOptions): Promise<ReplayScene> {
+  if (!hasWebGL()) throw new Error('webgl-unavailable');
+  const page = typeof location === 'undefined' ? 'http://localhost/' : location.href;
+  const pack = readPack(o.pack.baseUrl, o.pack.manifest, page);
+  const listeners = new Map<SceneEvent, Set<(detail: string) => void>>();
+  // A pack-error nobody has subscribed to yet waits for the first subscriber (review m14).
+  let unheard: string | null = null;
+  const emit = (event: SceneEvent, detail: string): void => {
+    const set = listeners.get(event);
+    if (event === 'pack-error' && !set?.size) unheard ??= detail;
+    for (const cb of set ?? []) cb(detail);
+  };
+
+  const loader = new THREE.TextureLoader();
+  loader.setCrossOrigin('anonymous');
+  const [cards, kit, digits] = await Promise.all([
+    resolveCards(o.cards, pack),
+    loadKit(pack.scene, pack.models, pack.base),
+    loadDigits(pack, loader),
+  ]);
+  const goldenOf = (id: string): string => cards[id]?.golden ?? id;
+  const nameOf = (id: string): string => cards[id]?.name?.[o.lang] ?? cards[id]?.name?.ru ?? '';
+  // Set once the playback exists: an arrived texture redraws the scene (it draws on demand under reduced motion).
+  let redraw = (): void => undefined;
+  // Set once the renderer exists: a card texture goes to the GPU when it arrives, not in the frame that shows it.
+  let upload: (t: THREE.Texture) => void = () => undefined;
+  // Set when the scene let go of everything (dispose or a rejected createScene): late arrivals are dropped.
+  let released = false;
+
+  // Images are decoded off the main thread (ImageBitmap, flipped there as TextureLoader's images are flipped on
+  // upload) and go to the GPU when they arrive: neither happens in the frame that first shows them (AC14).
+  const ua = typeof navigator === 'undefined' ? '' : navigator.userAgent;
+  const bitmaps = imageBitmapsWork(ua, typeof createImageBitmap === 'function') ? new THREE.ImageBitmapLoader() : null;
+  bitmaps?.setOptions({ imageOrientation: 'flipY', premultiplyAlpha: 'none' });
+  bitmaps?.setCrossOrigin('anonymous');
+  const freeTexture = (t: THREE.Texture): void => {
+    t.dispose();
+    if (typeof ImageBitmap !== 'undefined' && t.image instanceof ImageBitmap) t.image.close();
+  };
+
+  // Fixed textures of the tables and actors (required) and the pack's flat images (optional, a failure is silent).
+  const fixed = new FixedTextures<THREE.Texture>({
+    make: (url, clamp, done) => {
+      if (!bitmaps) return prepare(loader.load(url, (t) => { if (!released) upload(t); done(true); }, undefined, () => { done(false); }), clamp);
+      const t = prepare(new THREE.Texture(), clamp);
+      t.flipY = false;
+      bitmaps.load(url, (image) => {
+        if (released) {
+          image.close();
+          return;
+        }
+        t.image = image;
+        t.needsUpdate = true;
+        upload(t);
+        done(true);
+      }, undefined, () => { done(false); });
+      return t;
+    },
+    arrived: () => { redraw(); },
+    fatal: (url) => { emit('pack-error', url); },
+  });
+  const images = new Map<string, THREE.Texture | null>();
+  const image = (key: string): THREE.Texture | null => {
+    if (!images.has(key)) {
+      const url = pack.images[key];
+      images.set(key, url ? fixed.get(url, [true, true], false) : null);
+    }
+    return images.get(key) ?? null;
+  };
+
+  // Card textures: at most 256, the least recently used one disposed (AC14).
+  const loadCard = async (url: string): Promise<THREE.Texture> => {
+    let t: THREE.Texture;
+    if (bitmaps) {
+      t = new THREE.Texture(await bitmaps.loadAsync(url));
+      t.flipY = false;
+      t.needsUpdate = true;
+    } else {
+      t = await loader.loadAsync(url);
+    }
+    prepare(t, [true, true]);
+    upload(t);
+    return t;
+  };
+  const cache = new TextureCache<THREE.Texture>({ load: loadCard, dispose: freeTexture }, TEXTURE_CAPACITY);
+  const cardTextures = new CardTextures<THREE.Texture>({
+    cache,
+    artUrl: (id) => artUrl(pack, id),
+    renderUrl,
+    artMissing: pack.artMissing,
+    standIn: (name, render) => (render ? standIn(name, 360, 546, true) : standIn(name, 256, 256, false)),
+    nameOf,
+    arrived: () => { redraw(); },
+    missing: (id) => { emit('missing-art', id); },
+    dispose: freeTexture,
+  });
+
+  const ctx: ActorContext = {
+    kit,
+    tex: (ref: TexRef) => fixed.get(ref.url, ref.clamp, true),
+    digits,
+    lang: o.lang,
+    partnerWord: partnerWord(o.strings, o.lang),
+    art: (cardId) => cardTextures.art(cardId),
+    render: (cardId) => cardTextures.render(cardId),
+    image,
+    goldenOf,
+  };
+
+  // Textures, geometry and the digit atlas are freed while the renderer still knows them (after renderer.dispose()
+  // three no longer deletes them on the GPU).
+  const releaseAssets = (): void => {
+    released = true;
+    cache.clear();
+    cardTextures.dispose();
+    for (const t of fixed.all()) freeTexture(t);
+    digits.texture.dispose();
+    disposeKit(kit);
+  };
+  let view: SceneView;
+  try {
+    view = new SceneView(canvas, ctx);
+  } catch {
+    releaseAssets();
+    throw new Error('webgl-unavailable');
+  }
+  // A rejected createScene keeps the canvas's context, so the player can try again on the same canvas (review M5).
+  const giveUp = (): void => {
+    releaseAssets();
+    view.dispose(false);
+  };
+  upload = (t) => { view.renderer.initTexture(t); };
+  let steps: StepScenes;
+  try {
+    view.warmUp(probes());
+    steps = new StepScenes(o.replay, cards);
+  } catch (e) {
+    giveUp();
+    throw e;
+  }
+  const onLost = (e: Event): void => {
+    e.preventDefault();
+    emit('webgl-lost', 'context lost');
+  };
+  canvas.addEventListener('webglcontextlost', onLost);
+
+  const playback = new Playback(steps, o.reducedMotion, () => performance.now());
+  redraw = () => { playback.dirty = true; };
+  let marksOn = o.marks;
+  let raf = 0;
+  const clock0 = performance.now();
+  /** `loseContext`: dispose() of a working scene; a rejected createScene keeps the context (review M5). */
+  const release = (loseContext: boolean): void => {
+    cancelAnimationFrame(raf);
+    playback.finish();
+    canvas.removeEventListener('webglcontextlost', onLost);
+    releaseAssets();
+    view.dispose(loseContext);
+    listeners.clear();
+  };
+
+  const preload = (i: number): void => {
+    cache.preload(aheadUrls(steps, i, pack, goldenOf));
+  };
+  const draw = (now: number): void => {
+    const reduced = playback.reducedMotion;
+    view.draw(playback.state, reduced ? 0 : (now - clock0) / 1000, playback.marks, playback.marksAlpha(marksOn));
+  };
+  const frame = (now: number): void => {
+    raf = requestAnimationFrame(frame);
+    const changed = playback.tick(now);
+    // Under reduced motion idle effects stand still: draw only when something changed or marks still fade in.
+    if (!changed && playback.reducedMotion && (playback.marksAlpha(marksOn) >= 1 || !marksOn)) return;
+    playback.dirty = false;
+    draw(now);
+  };
+  raf = requestAnimationFrame(frame);
+
+  // The first step's textures before the scene is shown (AC8: on screen within 3 s; then what has loaded).
+  const first = steps.count > 0 ? textureUrls(steps.snapshot(0), pack, goldenOf) : [];
+  let wait: ReturnType<typeof setTimeout> | undefined;
+  const settled = await Promise.race([
+    Promise.all(first.map((u) => cache.get(u))).then(() => fixed.settled()),
+    new Promise<null>((r) => { wait = setTimeout(() => { r(null); }, 2500); }),
+  ]);
+  clearTimeout(wait);
+  // A required texture that failed while the first step's art was still loading counts too (review m14).
+  const broken = settled ?? fixed.failed;
+  if (broken) {
+    release(false);
+    throw new PackError(`pack: texture ${broken} did not load`);
+  }
+  preload(0);
+
+  const scene: ReplayScene = {
+    stepCount: steps.count,
+    durationOf: (i) => (i >= 0 && i < steps.count ? steps.duration(i) : 0),
+    cardAt: (cssX, cssY) => cardAt(Object.values(playback.state.objects), cssX, cssY, view.frameBox(), goldenOf),
+    show(i, opts) {
+      const shown = playback.show(i, opts.animate, opts.speed);
+      preload(Math.min(Math.max(Math.trunc(i), 0), steps.count - 1));
+      return shown;
+    },
+    setMarks(on) {
+      marksOn = on;
+      playback.dirty = true;
+    },
+    setReducedMotion(on) {
+      playback.setReducedMotion(on);
+    },
+    resize(w, h, dpr) {
+      view.resize(w, h, dpr);
+      playback.dirty = true;
+    },
+    on(event, cb) {
+      let set = listeners.get(event);
+      if (!set) listeners.set(event, (set = new Set()));
+      set.add(cb);
+      if (event === 'pack-error' && unheard !== null) {
+        // A required texture failed after the first step's window but before anyone listened (review m14).
+        const detail = unheard;
+        unheard = null;
+        queueMicrotask(() => { if (set.has(cb)) cb(detail); });
+      }
+      return () => set.delete(cb);
+    },
+    dispose() {
+      release(true);
+    },
+  };
+  // For the package's dev page and the shots (and the AC25 measurements): the state on screen, objects' pixels.
+  Object.defineProperty(scene, 'debug', {
+    enumerable: false,
+    value: {
+      state: () => playback.state,
+      timeline: (i: number) => steps.timeline(i),
+      screenOf: (ob: Obj) => view.screenOf(ob),
+      seek: (i: number, t: number) => { playback.seek(i, t); },
+      load: (urls: string[]) => Promise.all(urls.map((u) => cache.get(u))).then(() => undefined),
+      textureUrls: (i: number) => textureUrls(steps.snapshot(i), pack, goldenOf),
+      cachedUrls: () => cache.keys(),
+      draw: () => { draw(performance.now()); },
+      // Shader programs linked so far: none may be added while steps play (AC14, the shots' x4 measure).
+      programs: () => view.renderer.info.programs?.length ?? 0,
+    },
+  });
+  return scene;
+}
