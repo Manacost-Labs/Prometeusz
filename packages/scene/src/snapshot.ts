@@ -1,7 +1,7 @@
 import type { BgCard, BgFrame, BgStep } from '@hearthpulse/hpr';
 import {
   BUTTONS, FRIENDLY_HERO, FRIENDLY_HERO_POWER, FRIENDLY_PLAY, HAND, LEADERBOARD, OPPOSING_HERO, OPPOSING_HERO_POWER,
-  OPPOSING_PLAY, SPELL_TOKEN, choicePlace, handPlace, leaderPlace, slotPosition, type Vec3,
+  OPPOSING_PLAY, QUEST_REWARD, TRINKET_ZONES, choicePlace, handPlace, leaderPlace, slotPosition, type Vec3, type Zone,
 } from './layout.ts';
 import type { Obj, ObjKind, SceneState, Tone } from './model.ts';
 
@@ -21,6 +21,11 @@ export interface FrameContext {
   heroPowerUsed: boolean;
   /** In the tavern: the hero of the coming combat, whose tile the game moves out there too (recording 9:23). */
   nextOpponent?: string | undefined;
+  /**
+   * The leaderboard frame glows: from the first combat on (recording 0:13.5; it stays until the player points at the
+   * leaderboard, 9:08, which the file does not say).
+   */
+  glow?: boolean;
 }
 
 /** The opponent's hero in a frame of a combat. */
@@ -38,10 +43,12 @@ export function frameContexts(steps: readonly BgStep[], cards?: CardBook): Frame
     coming[i] = frame.phase === 'Shop' ? next : undefined;
   }
   let used = false;
+  let glow = false;
   return steps.map(({ frame }, i) => {
     if (frame.kind === 'TurnStart' || frame.kind === 'Start' || frame.phase !== 'Shop') used = false;
     if (frame.kind === 'HeroPower') used = true;
-    return { cards, heroPowerUsed: used, nextOpponent: coming[i] };
+    if (frame.kind === 'CombatStart') glow = true;
+    return { cards, heroPowerUsed: used, nextOpponent: coming[i], glow };
   });
 }
 
@@ -50,8 +57,8 @@ function blank(key: string, kind: ObjKind, at: Vec3, scale: number): Obj {
     key, kind, id: 0, side: null, cardId: '', x: at[0], y: at[1], z: at[2], scale, rot: 0, tilt: 0, alpha: 1,
     attack: 0, health: 0, armor: 0, attackTone: 'plain', healthTone: 'plain', tier: 0, golden: false, taunt: false,
     shield: 0, reborn: false, poisonous: false, venomous: false, windfury: false, stealth: false, frozen: false,
-    deathrattle: false, partner: false, opponent: false, used: false, lift: 0, pop: 0, flash: 0, dissolve: 0, shake: 0, splat: 0,
-    splatValue: 0,
+    deathrattle: false, partner: false, opponent: false, used: false, rank: 0, ours: false, fighting: false, maxHealth: 0,
+    lift: 0, pop: 0, flash: 0, dissolve: 0, shake: 0, summon: 0, splat: 0, splatValue: 0,
   };
 }
 
@@ -119,9 +126,14 @@ export function snapshot(frame: BgFrame, ctx: FrameContext): SceneState {
   const live = frame.cards.filter((c) => !c.dying);
   const inPlay = (side: string): BgCard[] => live.filter((c) => c.side === side && c.zone === 'PLAY');
 
+  // On the hero choice the game shows neither our hero and its power nor the leaderboard (recording 0:02): the
+  // screen of the choice stands over the table.
+  const heroChoice = frame.choice?.kind === 'HERO';
+
   // Heroes and hero powers.
   for (const c of live) {
     if (c.zone !== 'PLAY') continue;
+    if (heroChoice && c.side === 'L') continue;
     if (c.type === 'HERO') {
       if (c.side === 'L') put(cardObj(c, 'hero', FRIENDLY_HERO.center, FRIENDLY_HERO.scale, cards));
       // The game shows no tavern tier on the opponent's hero in combat (recording 0:14, 8:10.9, 14:39).
@@ -144,9 +156,7 @@ export function snapshot(frame: BgFrame, ctx: FrameContext): SceneState {
     const offer = row(inPlay('B').filter((c) => c.type !== 'HERO' && c.type !== 'HERO_POWER'));
     offer.forEach((c, i) => {
       const kind: ObjKind = c.type === 'MINION' ? 'minion' : 'spell';
-      const [x, y, z] = slotPosition(OPPOSING_PLAY, i, offer.length);
-      // A tavern spell's token stands a little above the slot center (recording 0:21).
-      put(cardObj(c, kind, [x, y, kind === 'spell' ? z + SPELL_TOKEN.dz : z], OPPOSING_PLAY.scale, cards));
+      put(cardObj(c, kind, slotPosition(OPPOSING_PLAY, i, offer.length), OPPOSING_PLAY.scale, cards));
     });
   }
   if (combat) {
@@ -156,15 +166,17 @@ export function snapshot(frame: BgFrame, ctx: FrameContext): SceneState {
     });
   }
 
-  // Our trinkets, quest and its reward: their own sockets (BG_Trinket1/2, then beside them).
+  // Our trinkets in the zones of the client, in the order they came (the first is the lesser one), then the quest
+  // reward and what else stands beside the hero.
   const extras = live.filter(
     (c) => c.side === 'L' && (c.zone === 'SECRET' || (c.zone === 'PLAY' && c.type !== 'MINION'
       && c.type !== 'HERO' && c.type !== 'HERO_POWER')),
-  );
-  const sockets: Vec3[] = [[-9.35, 0.1524, -8.62], [-10.22, 0.1524, -7.83], [-9.8, 0.3124, -8.07], [-10.9, 0.15, -8.9]];
-  extras.sort((a, b) => a.position - b.position || a.id - b.id).forEach((c, i) => {
-    const at = sockets[Math.min(i, sockets.length - 1)] ?? FRIENDLY_HERO.center;
-    put(cardObj(c, 'trinket', at, 0.7, cards));
+  ).sort((a, b) => a.position - b.position || a.id - b.id);
+  const trinkets = extras.filter((c) => c.type === 'BATTLEGROUND_TRINKET');
+  const others = extras.filter((c) => c.type !== 'BATTLEGROUND_TRINKET');
+  [...trinkets, ...others].forEach((c, i) => {
+    const z: Zone = (i < trinkets.length ? TRINKET_ZONES[Math.min(i, TRINKET_ZONES.length - 1)] : undefined) ?? QUEST_REWARD;
+    put(cardObj(c, 'trinket', z.center, z.scale, cards));
   });
 
   // Our hand: in every phase, as in the game.
@@ -197,9 +209,10 @@ export function snapshot(frame: BgFrame, ctx: FrameContext): SceneState {
     });
   }
 
-  // Leaderboard tiles by place; the opponent's tile is marked in its combat and in the tavern before it.
+  // Leaderboard tiles by place; the opponent's tile is marked in its combat and in the tavern before it. The first
+  // four places carry their icon (the crown, then 2-4), the two heroes of a combat their swords (recording 0:14).
   const against = combat ? opponentOf(frame) : shop ? ctx.nextOpponent : undefined;
-  [...frame.leaderboard].sort((a, b) => a.place - b.place || a.slot - b.slot).forEach((l, i) => {
+  [...(heroChoice ? [] : frame.leaderboard)].sort((a, b) => a.place - b.place || a.slot - b.slot).forEach((l, i) => {
     const opponent = against !== undefined && !l.local && l.heroCardId === against;
     const [x, y, z] = leaderPlace(i);
     put({
@@ -211,6 +224,10 @@ export function snapshot(frame: BgFrame, ctx: FrameContext): SceneState {
       tier: l.tier,
       used: l.dead,
       opponent,
+      rank: l.place >= 1 && l.place <= 4 ? l.place : 0,
+      ours: l.local,
+      fighting: combat && (opponent || l.local),
+      maxHealth: Math.max(cards?.[l.heroCardId]?.health ?? 0, l.health, 1),
     });
   });
 
@@ -221,6 +238,7 @@ export function snapshot(frame: BgFrame, ctx: FrameContext): SceneState {
     maxGold: frame.maxGold,
     tier: frame.tier,
     place: frame.kind === 'End' ? frame.place : 0,
+    glow: ctx.glow === true ? 1 : 0,
     objects,
   };
 }
@@ -234,7 +252,7 @@ export function probes(): Obj[] {
   // Bob's offers (side B) with a tier: their tier flags compile too.
   const minion = (key: string, golden: boolean): Obj => ({
     ...blank(key, 'minion', at, 1), side: 'B', tier: 1, cardId: '', golden, taunt: true, shield: 1, reborn: true, poisonous: !golden,
-    venomous: golden, windfury: true, stealth: true, frozen: true, deathrattle: true, splat: 1, splatValue: 1,
+    venomous: golden, windfury: true, stealth: true, frozen: true, deathrattle: true, splat: 1, splatValue: 1, summon: 1,
   });
   return [
     minion('probe:minion', false),
@@ -245,11 +263,15 @@ export function probes(): Obj[] {
     { ...blank('btn:upgrade', 'button', at, 1), cardId: '' },
     { ...blank('btn:refresh', 'button', at, 1), cardId: '' },
     { ...blank('btn:freeze', 'button', at, 1), cardId: '' },
-    ...(['spell', 'hand', 'choice', 'trinket', 'leader'] as const).map((k) => ({ ...blank(`probe:${k}`, k, at, 1), cardId: '', side: 'B' as const, tier: 1 })),
+    ...(['spell', 'hand', 'choice', 'trinket', 'leader'] as const).map((k) => ({
+      ...blank(`probe:${k}`, k, at, 1), cardId: '', side: 'B' as const, tier: 1, frozen: true, rank: 1, fighting: true, opponent: true,
+    })),
+    // A dead hero's tile: the skull (the live one above shows the bar, the crown, the swords and the glow).
+    { ...blank('probe:leaderDead', 'leader', at, 1), cardId: '', used: true, rank: 2 },
   ];
 }
 
 /** The state the game shows before the first step: an empty tavern table. */
 export function emptyState(): SceneState {
-  return { phase: 'Start', board: 'tavern', gold: 0, maxGold: 0, tier: 0, place: 0, objects: {} };
+  return { phase: 'Start', board: 'tavern', gold: 0, maxGold: 0, tier: 0, place: 0, glow: 0, objects: {} };
 }

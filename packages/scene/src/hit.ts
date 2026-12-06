@@ -1,31 +1,34 @@
-import { project, SPELL_TOKEN, type Vec3 } from './layout.ts';
+import { project, type Vec3 } from './layout.ts';
 import type { Obj, ObjKind } from './model.ts';
 
 // Which card is under a point of the frame: for the player's full-card preview (design.md §П5, contract «Сцена»
 // `cardAt`). Each object's outline is its footprint on the table (world units at scale 1, measured on the client's
-// meshes in R3D: minion 1.505 x 1.99, hero 1.38 x 1.51, Bob 1.58 x 1.8) projected by the game camera.
+// meshes in R3D: minion 1.505 x 1.99, hero 1.38 x 1.51, Bob 1.58 x 1.8; P2d's tavern spell token with its flag 125 x 160 px
+// at (1165, 391) of 1920 x 1080 over its slot at (1163, 407), the leaderboard tile 78 px, the trinket medallion a
+// ring of radius 0.826) projected by the game camera; the third number moves the outline up from the object's root.
 
-const FOOTPRINT: Readonly<Record<ObjKind, readonly [number, number]>> = {
+const FOOTPRINT: Readonly<Record<ObjKind, readonly [number, number, number?]>> = {
   minion: [1.5, 2.0],
-  spell: [SPELL_TOKEN.w, SPELL_TOKEN.h],
+  spell: [1.55, 1.98, 0.2],
   hero: [1.38, 1.51],
   bob: [1.58, 1.8],
   heroPower: [1.2, 1.2],
   button: [1.0, 1.3],
   hand: [2.0, 3.03],
   choice: [2.0, 3.03],
-  trinket: [0.95, 0.95],
-  leader: [0.95, 0.95],
+  trinket: [1.65, 1.65],
+  leader: [0.87, 0.87],
 };
 
 /** The outline of an object in a `width` x `height` frame: left, top, right, bottom (px). */
 export function outline(o: Obj, width: number, height: number): [number, number, number, number] {
-  const [w, h] = FOOTPRINT[o.kind];
+  const [w, h, dz = 0] = FOOTPRINT[o.kind];
   const s = o.scale * (1 + 0.14 * o.pop);
   const y = o.y + o.lift;
+  const z = o.z + dz * s;
   const corners: Vec3[] = [
-    [o.x - (w * s) / 2, y, o.z - (h * s) / 2], [o.x + (w * s) / 2, y, o.z - (h * s) / 2],
-    [o.x - (w * s) / 2, y, o.z + (h * s) / 2], [o.x + (w * s) / 2, y, o.z + (h * s) / 2],
+    [o.x - (w * s) / 2, y, z - (h * s) / 2], [o.x + (w * s) / 2, y, z - (h * s) / 2],
+    [o.x - (w * s) / 2, y, z + (h * s) / 2], [o.x + (w * s) / 2, y, z + (h * s) / 2],
   ];
   const px = corners.map((c) => project(c, width, height));
   const xs = px.map((p) => p[0]);

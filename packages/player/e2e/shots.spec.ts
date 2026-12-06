@@ -1,10 +1,11 @@
 // The player in a real browser on the fixtures: AC8 (first step, play to the end), AC12 (keys, buttons, reduced motion,
 // 360 px), AC13 (states), AC15 (network and storage). PNGs and network.json go to SHOTS_DIR.
 import { once } from 'node:events';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { createGzip } from 'node:zlib';
 import { parseHpr } from '@hearthpulse/hpr';
+import { project, StepScenes } from '@hearthpulse/scene';
 import { expect, test, type Page, type Route } from '@playwright/test';
 import noGame, { watchNoGame } from './no-game.ts';
 
@@ -621,6 +622,86 @@ test("hover over a card the pack lacks: the CDN's card is shown, its bare art is
   await page.waitForTimeout(1500);
   await expect(preview).toHaveCount(0);
 });
+
+test("a host's own card image base: its square picture is bare art, no preview; a card is shown (QA P2c R1)", async ({ page }) => {
+  // A pack without the renders section: the preview goes to the host's base, which the dev page takes from ?cdn=.
+  await page.route('**/manifest.json', async route => {
+    const manifest = await (await route.fetch()).json() as Record<string, unknown>;
+    delete manifest['renders'];
+    await route.fulfill({ json: manifest });
+  });
+  const base = '/host-cards/';
+  const parsed = parseHpr(readFileSync(resolve('../hpr/test/fixtures', fixture.split('/').at(-1) ?? ''), 'utf8'));
+  if (!parsed.ok) throw new Error(parsed.error);
+  const hover = async (): Promise<string> => {
+    await page.goto(`/?src=${fixture}&cdn=${encodeURIComponent(base)}`);
+    await page.locator(`${ready}[data-step="0"]`).waitFor();
+    await page.keyboard.press('Control+ArrowRight');
+    const hero = parsed.replay.steps[await step(page)]?.frame.cards.find(c => c.side === 'L' && c.zone === 'PLAY' && c.type === 'HERO');
+    if (!hero) throw new Error('no hero');
+    const canvas = await page.locator('canvas').boundingBox();
+    if (!canvas) throw new Error('no canvas');
+    await page.mouse.move(canvas.x + canvas.width / 2, canvas.y + canvas.height * 0.76);
+    return hero.cardId;
+  };
+  const preview = page.locator('img.hp-preview');
+  await page.route(`**${base}**`, route => route.fulfill({ body: square, contentType: 'image/png' }));
+  await hover();
+  await page.waitForTimeout(1500);
+  await expect(preview).toHaveCount(0);
+
+  await page.unroute(`**${base}**`);
+  await page.route(`**${base}**`, route => route.fulfill({ body: tallPicture(), contentType: 'image/webp' }));
+  const heroId = await hover();
+  await expect(preview).toHaveCount(1);
+  expect(await preview.getAttribute('src')).toBe(`${base}${heroId}/full.webp`);
+});
+
+/** A picture taller than wide: a card render of the pack (512 x 776). */
+function tallPicture(): Buffer {
+  const assets = resolve(process.env['HP_ASSETS_DIR'] ?? 'D:\\HeartLens-main\\hs-assets');
+  const { build } = JSON.parse(readFileSync(resolve(assets, 'current.json'), 'utf8')) as { build: string };
+  const dir = resolve(assets, build, 'renders', 'ru');
+  const first = readdirSync(dir).find(f => f.endsWith('.webp'));
+  if (!first) throw new Error('no render in the pack');
+  return readFileSync(resolve(dir, first));
+}
+
+test('the preview follows the table while a step plays: a card that vanishes mid-step loses it (QA P4c risk 3)', async ({ page }) => {
+  const parsed = parseHpr(readFileSync(resolve('../hpr/test/fixtures', fixture.split('/').at(-1) ?? ''), 'utf8'));
+  if (!parsed.ok) throw new Error(parsed.error);
+  const steps = new StepScenes(parsed.replay);
+  // A Deaths step whose dying minion stood still before it.
+  const at = parsed.replay.steps.findIndex((s, i) => s.frame.kind === 'Deaths' && i > 0
+    && s.frame.cards.some(c => c.dying && c.type === 'MINION' && steps.snapshot(i - 1).objects[`c${String(c.id)}`]));
+  if (at < 1) throw new Error('no Deaths step');
+  const dying = parsed.replay.steps[at]?.frame.cards.find(c => c.dying && c.type === 'MINION');
+  const o = dying ? steps.snapshot(at - 1).objects[`c${String(dying.id)}`] : undefined;
+  if (!o) throw new Error('no dying minion');
+  await page.goto(`/?src=${fixture}`);
+  await page.locator(`${ready}[data-step="0"]`).waitFor();
+  // Step back from the last step: each step back is shown at once, the table at rest.
+  await page.keyboard.press('End');
+  while (await step(page) > at - 1) await page.keyboard.press('ArrowLeft');
+  await page.locator('.hp-player[data-animating="false"]').waitFor();
+  const canvas = await page.locator('canvas').boundingBox();
+  if (!canvas) throw new Error('no canvas');
+  // The 16:9 frame inside the canvas, as the scene fits it.
+  const w = Math.min(canvas.width, canvas.height * 16 / 9);
+  const h = w * 9 / 16;
+  const [px, py] = project([o.x, o.y, o.z], w, h);
+  await page.mouse.move(canvas.x + (canvas.width - w) / 2 + px, canvas.y + (canvas.height - h) / 2 + py);
+  const preview = page.locator('img.hp-preview');
+  await expect(preview).toHaveCount(1);
+  const started = Date.now();
+  await page.keyboard.press('ArrowRight');
+  await expect(page.locator('.hp-player[data-animating="true"]')).toHaveCount(1);
+  // The card is gone 0.43 s into the step (0.63 s in the browser, QA P4d); checked every 0.1 s, the preview leaves
+  // well before the step ends: without those checks it stays until the end.
+  await expect(preview).toHaveCount(0, { timeout: steps.duration(at) - 200 });
+  expect(Date.now() - started).toBeLessThan(steps.duration(at));
+});
+
 
 test('AC15: the browser keeps only the speed and the language', async ({ page }) => {
   await page.goto(`/?src=${fixture}`);
