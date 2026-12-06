@@ -8,7 +8,7 @@ bytes stay in memory: no font file and no glyph atlas is written (legal report L
 
 Two numbers are measured on the owner's video, not read from the client's code: `EM_SCALE` (an em in the `UberText`'s
 local units per font size x character size: the hero names wrap where the video wraps them) and `OUTLINE_EM` (an
-outline width in em per unit of `m_OutlineSize`).
+outline width in em per unit of `m_OutlineSize`); `OUTLINE_FIT` corrects it for a style the video outlines thinner.
 """
 
 from __future__ import annotations
@@ -17,7 +17,7 @@ import io
 import math
 import struct
 from collections.abc import Callable, Iterable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 import numpy as np
@@ -30,6 +30,11 @@ LOCALES = {"ru": "ruRU", "en": "enUS"}  # the player's language -> the client's 
 LOCALE_IDS = {"enUS": 0, "ruRU": 7}  # Blizzard.T5.Localization.Locale, for UberText.m_LocaleAdjustments
 EM_SCALE = 0.001
 OUTLINE_EM = 0.032
+# style -> (factor on its outline width, why): a style whose outline on the video is not m_OutlineSize x OUTLINE_EM.
+OUTLINE_FIT = {
+    "armor": (0.725, "QA P2f: the armor 12 of the hero choice (0:03) came out 1.38x as thick as the video's at "
+                     "OUTLINE_EM (outline area / perimeter at 1080p); OUTLINE_EM was measured on the names"),
+}
 FIT_STEPS = 40  # bisection steps of the scale a block is fitted into its box with
 
 # style -> (scene section, instance key, UberText node path, pixels per em)
@@ -468,6 +473,8 @@ def build_text(root: Path, scene: dict, cards: dict[str, dict], strings: Callabl
             fields = {**uber_fields(scene, section, key, path), **changed}
             chain = fonts(font_name(fields), locale)
             style = style_of(style_name, fields, locale, (section, key, path), px)
+            outline_fit, outline_why = OUTLINE_FIT.get(style_name, (1.0, ""))
+            style = replace(style, outline_width=style.outline_width * outline_fit)
             render_on = (fields.get("m_RenderOnObject") or {}).get("node") if fields.get("m_RenderToTexture") else None
             out = styles_out.setdefault(style_name, {
                 "uberText": {"section": section, "key": key, "path": path}, "font": {}, "px": px,
@@ -478,6 +485,8 @@ def build_text(root: Path, scene: dict, cards: dict[str, dict], strings: Callabl
                 "plane": text_plane(scene, section, key, path), "renderOn": render_on})
             if changed:
                 out["overrides"] = {"fields": changed, "why": why}
+            if outline_fit != 1.0:
+                out["outlineFit"] = {"scale": outline_fit, "why": outline_why}
             out["font"][lang] = chain.faces[0].source
             out["em"][lang] = round(style.em * chain.size, 6)  # m_LocaleAdjustments and FontDefinition per language
             out["box"][lang] = list(style.box)
