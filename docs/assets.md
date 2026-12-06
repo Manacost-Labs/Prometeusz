@@ -21,10 +21,11 @@ player's own OFL fonts in `packages/player/public/fonts/`: next to `OFL.txt` and
 | `<build>/ui/<key>.webp` | flat images: the 2D layers and the 3D fallbacks |
 | `<build>/art/<cardId>.webp` | card portraits, one file per distinct picture, lossless, at the source's size (512x512) |
 | `<build>/art-sources.json` | art file -> where its picture came from |
+| `<build>/renders/<lang>/<cardId>.webp` | whole cards (frame, text, stats) for the hand, the choice, Bob's spells and the hover preview, `ru` and `en`, from HearthstoneJSON |
 | `<build>/cards.json` | Battlegrounds card data (HearthstoneJSON enUS + ruRU of the client's build) |
 | `<build>/fonts/numbers.{png,fnt}` | the stat digits as a BMFont atlas |
 | `.<build>.staging/` | a build in progress; it replaces `<build>/` only after verify |
-| `.cache/` | the object index, HearthstoneJSON downloads, portrait locations; never published |
+| `.cache/` | the object index, HearthstoneJSON downloads (`renders/<version>/<locale>/` the render originals), portrait locations; never published |
 
 `<build>` is the client build from `.product.db` (`37.2.0.258741` on 2026-12-05). The pack holds nothing else: verify
 fails on any file the manifest does not name and on any font file. A dev server that serves `HP_ASSETS_DIR` must not
@@ -50,6 +51,11 @@ serve the dot folders.
   "art": { "pattern": "art/{cardId}.webp", "alias": { "BG19_010_G": "BG19_010" }, "size": 512, "sizes": { "…": [256, 256] },
            "count": 0, "cards": 0, "missing": [], "excludedTypes": ["ENCHANTMENT"], "excluded": 0,
            "sources": "art-sources.json", "fallback": [] },
+  "renders": { "pattern": "renders/{lang}/{cardId}.webp", "locales": { "ru": "ruRU", "en": "enUS" }, "version": "latest",
+               "source": "hsjson:{kind}/latest/{locale}/512x/{cardId}", "kinds": ["bgs", "render"], "types": ["MINION", "…"],
+               "encoding": { "format": "webp", "quality": 90, "method": 4, "alphaQuality": 100 }, "size": [512, 776],
+               "sizes": { "ru": { "…": [512, 774] } }, "count": { "ru": 0, "en": 0 }, "missing": { "ru": [], "en": [] },
+               "byKind": { "ru": { "render": ["BG21_013_G"] }, "en": { "render": [] } } },
   "cards": "cards.json",
   "cardsSource": "hsjson:258741",
   "fonts": { "numbers": { "file": "fonts/numbers.fnt", "sha256": "…", "glyphs": "0123456789+-,./kMB", "lineHeight": 0,
@@ -78,6 +84,19 @@ serve the dot folders.
   HearthstoneJSON (`hsjson:art/512x/<id>` in `art-sources.json`), every other file comes from the client
   (`<cardtexture bundle>:<texture>`). `missing`: cards with no picture anywhere. Card types in `excludedTypes` get no
   art: the replay recorder never writes enchantments.
+- `renders` (P2c): the whole card as the game shows it in the hand, so the player does not take the site's CDN, which
+  answers some cards with their bare art. A card's render is `renders/<lang>/<cardId>.webp` (`lang` is the player's
+  interface language, `locales` the HearthstoneJSON locale behind it), for every card of `cards.json` whose type is in
+  `types` (minions normal and golden, tavern spells, heroes, hero powers, trinkets, quest rewards, anomalies,
+  buddies). The picture is HearthstoneJSON's render (512x776 RGBA) from the first of its folders (`kinds`) that has
+  the card: `bgs/<version>/<locale>/512x/<cardId>.png`, the card as Battlegrounds shows it (the tavern tier banner,
+  no mana cost; also the newest cards), then `render/…`, the card as Constructed shows it (golden minions with their
+  golden text and stats but a plain frame and a mana gem, heroes, old cards; `bgs` has none of these). `byKind` lists
+  per language the cards taken from `render`. `version` is the build `cardsSource` names when HearthstoneJSON serves
+  renders of it (a few shop minions are asked first), else `latest` (on 2026-12-06 it has no per-build renders).
+  `missing` per language lists the cards neither folder has; the player asks the CDN for those. Lossy WebP at quality 90, alpha lossless: 62 KB a card against 268 KB
+  lossless, the card text unchanged at 2x zoom (handover-P2c). Verify checks the pattern, the source form, a file or a
+  `missing` entry for every such card and nothing else, and each file's size (`size`, or `sizes` per language).
 - `cards.json`: `{ "<cardId>": { "dbfId", "name": {"ru", "en"}, "type", "techLevel", "attack", "health", "mechanics",
   "races", "golden", "normal" } }` for every card HearthstoneJSON lists with `set == "BATTLEGROUNDS"` or an id starting
   with `BG`, `BGS_`, `TB_Bacon`; `golden`/`normal` pair cards through `battlegroundsPremiumDbfId`. Both locales come
@@ -321,16 +340,25 @@ does not draw.
    dev server or a browser holds one, the swap is retried for a few seconds, then undone (the live pack and
    `current.json` stay as they were) and the build ends with code 1 and a message; a pack left half way by an
    interrupted swap is put back by the next build.
-4. After a client patch read the build log for `layout.code comes from client …` (or `layoutCodeRecheck True` in
+4. The card renders are one step of the build. `uv run --project pipeline python -m hp_assets.renders.build --out
+   D:\HeartLens-main\hs-assets` rebuilds only them in the pack `current.json` names (`--build` for another), the same
+   way: staging, verify, swap. It reads no client file, so the game may run, and holds the `Hearthpulse.LocalCheck`
+   mutex. At most 8 requests go to HearthstoneJSON at once, each retried three times; a 404 is remembered in the cache
+   for a week (then `bgs` is asked again before the `render` copy is used), a failed request is listed as missing and
+   asked again next time, more than 2 % failed stop the step and keep the pack. Originals stay in
+   `.cache/renders/<version>/<kind>/<locale>/` (`latest-<build>` for `latest`, so a patch fetches them again; the
+   folder of another version is removed); a rebuild asks nothing and rewrites nothing. A change of `renders.ENCODING`
+   encodes every file again.
+5. After a client patch read the build log for `layout.code comes from client …` (or `layoutCodeRecheck True` in
    `verify`): the layout rules from the client's code may have changed (`hp_assets/scene/layout.py`). A prefab or clip
    of `hp_assets/scene/scene.toml` that is gone stops the build with exit 1 and its name.
-5. If a key's object moved or was renamed, the build stops with `ObjectNotFound` (bundle hashes alone may change: the
+6. If a key's object moved or was renamed, the build stops with `ObjectNotFound` (bundle hashes alone may change: the
    family glob finds the object again): run `python -m hp_assets.census --out <folder> --report <folder>.md`, look at
    the contact sheets and update `pipeline/keys.toml`. A changed wiki image stops the build until its `wiki_sha256` is
    updated on purpose.
 
 The pipeline opens client files read-only and only in the families it names (`census.FAMILIES`, `carddef_*`,
-`cardtexture_*`, the bundles in `keys.toml`).
+`cardtexture_*`, the bundles in `keys.toml`). The renders step reads none.
 
 ## Clean room
 

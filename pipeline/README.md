@@ -9,6 +9,7 @@ repository; nothing it reads or writes goes into git. Contract and rebuild steps
 uv run --project pipeline python -m hp_assets.build --game D:\Hearthstone --out D:\HeartLens-main\hs-assets ^
     --wiki-dir D:\HeartLens-main\HeartLens-main\src\Hearthpulse.App\Assets\BgKeywords
 uv run --project pipeline python -m hp_assets.verify D:\HeartLens-main\hs-assets\<build>
+uv run --project pipeline python -m hp_assets.renders.build --out D:\HeartLens-main\hs-assets
 uv run --project pipeline python -m hp_assets.census --out <folder> --report <folder>.md
 python -I pipeline/check_no_assets.py
 ```
@@ -32,6 +33,7 @@ python -I pipeline/check_no_assets.py
 | `extract` | `keys.toml` specs, object search in a bundle family, atlas crop |
 | `mesh`, `mask` | orthographic mesh render for flat fallbacks; portrait mask from a frame's opening |
 | `art`, `cards` | portraits through CardDef (HearthstoneJSON fallback); Battlegrounds card data |
+| `renders` | whole-card renders from HearthstoneJSON per language; `renders.build` adds them to a built pack |
 | `fonts` | the digits BMFont atlas, rendered from the client font in memory |
 | `manifest`, `build`, `verify` | the contract, the build, the check of a built pack |
 

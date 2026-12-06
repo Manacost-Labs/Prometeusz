@@ -45,6 +45,7 @@ from hp_assets.manifest import (
 from hp_assets.mask import portrait_mask
 from hp_assets.mesh import View, mesh_bounds, render
 from hp_assets.model import MeshData, ModelExporter, load_models, read_mesh
+from hp_assets.renders import RenderError, build_renders
 from hp_assets.scene.build import build_scene
 from hp_assets.scene.export import MissingObject
 from hp_assets.verify import verify
@@ -244,6 +245,7 @@ def build_stage(client: hs.Client, stage: Path, keys_file: Path, cache: Path, jo
     write_if_changed(stage / "cards.json", card_source.cards_json(cards))
     guard()
     art = build_art(stage, cache, cards, jobs, fetch, client if client_art else None, guard)
+    renders = build_renders(stage, cache, cards, cards_version, client.build, jobs, fetch)
 
     manifest = {
         "schema": SCHEMA,
@@ -254,6 +256,7 @@ def build_stage(client: hs.Client, stage: Path, keys_file: Path, cache: Path, jo
         "scene": scene,
         "flipbooks": {},
         "art": art,
+        "renders": renders,
         "cards": "cards.json",
         "cardsSource": f"hsjson:{cards_version}",
         "fonts": fonts,
@@ -338,14 +341,15 @@ def main(argv: list[str] | None = None) -> int:
     except hs.ClientRunning as error:
         print(error, file=sys.stderr)
         return hs.EXIT_CLIENT_RUNNING
-    except (hs.ClientError, BuildError, MissingObject) as error:
+    except (hs.ClientError, BuildError, MissingObject, RenderError) as error:
         print(error, file=sys.stderr)
         return 1
-    art = manifest["art"]
+    art, renders = manifest["art"], manifest["renders"]
     print(
         f"Pack {args.out / client.build}: {len(manifest['images'])} images, {len(manifest['models'])} models, "
         f"art {art['count']} files for {art['cards']} cards ({len(art['fallback'])} from HearthstoneJSON, "
-        f"missing {len(art['missing'])}), cards {manifest['cardsSource']}, {time.monotonic() - started:.0f} s"
+        f"missing {len(art['missing'])}), renders {renders['count']} ({renders['version']}), "
+        f"cards {manifest['cardsSource']}, {time.monotonic() - started:.0f} s"
     )
     return 0
 

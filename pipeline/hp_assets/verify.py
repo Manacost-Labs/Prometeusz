@@ -10,17 +10,20 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
 from pathlib import Path
 
 from PIL import Image
 
 from hp_assets.manifest import ART_SOURCE, CLIENT_SOURCE, REQUIRED_KEYS, SCHEMA, sha256_hex, source_allowed
+from hp_assets.renders import CARD_ID, KINDS, LOCALES, PATTERN
 from hp_assets.scene.verify import check_scene
 
 CARD_FIELDS = ("dbfId", "name", "type", "techLevel", "attack", "health", "mechanics", "races", "golden", "normal")
 ART_PATTERN = "art/{cardId}.webp"
 FONT_FILES = (".ttf", ".otf", ".ttc", ".woff", ".woff2")
+RENDER_SOURCE = re.compile(r"^hsjson:\{kind\}/(latest|[0-9]+)/\{locale\}/512x/\{cardId\}$")
 
 
 class Check:
@@ -94,6 +97,56 @@ def check_art(check: Check, art: dict, cards: dict) -> None:
             want = tuple(sizes.get(file.stem, expected))
             if image.size != want:
                 check.fail(f"art/{file.name} is {image.width}x{image.height}, expected {want[0]}x{want[1]}")
+
+
+def check_renders(check: Check, renders: dict | None, cards: dict) -> dict:
+    """`renders/<lang>/<cardId>.webp`: one file or one `missing` entry per card of the listed types, at its size."""
+    if renders is None:  # a pack built before the renders: the player takes them from the site's CDN
+        return {}
+    source = RENDER_SOURCE.match(renders.get("source", ""))
+    if renders.get("pattern") != PATTERN or renders.get("locales") != LOCALES:
+        check.fail(f"renders pattern/locales are {renders.get('pattern')!r}/{renders.get('locales')!r}")
+    if not source or source.group(1) != renders.get("version"):
+        check.fail(f"renders source {renders.get('source')!r} is not HearthstoneJSON's render of version "
+                   f"{renders.get('version')!r}")
+    kinds = renders.get("kinds", [])
+    if not kinds or not set(kinds) <= set(KINDS):
+        check.fail(f"renders kinds are {kinds!r}, HearthstoneJSON's folders are {list(KINDS)}")
+    size = renders.get("size")
+    if not (isinstance(size, list) and len(size) == 2 and all(isinstance(n, int) and n > 0 for n in size)):
+        check.fail(f"renders size is {size!r}")
+        return {}
+    types = set(renders.get("types", []))
+    wanted = {card for card, data in cards.items() if data.get("type") in types and CARD_ID.match(card)}
+    counts, missing_counts = {}, {}
+    for lang in LOCALES:
+        folder = check.root / "renders" / lang
+        files = sorted(folder.glob("*.webp")) if folder.is_dir() else []
+        present = {f.stem for f in files}
+        missing = set(renders.get("missing", {}).get(lang, []))
+        counts[lang], missing_counts[lang] = len(files), len(missing)
+        if renders.get("count", {}).get(lang) != len(files):
+            check.fail(f"renders.count.{lang} is {renders.get('count', {}).get(lang)}, renders/{lang} holds "
+                       f"{len(files)} files")
+        if both := sorted(present & missing):
+            check.fail(f"renders {lang} listed as missing but present: {both[:5]}")
+        if other := sorted((present | missing) - wanted):
+            check.fail(f"renders {lang} for cards not in cards.json or of another type: {other[:5]}")
+        if without := sorted(wanted - present - missing):
+            check.fail(f"cards with neither a render ({lang}) nor a missing entry: {without[:5]}")
+        by_kind = renders.get("byKind", {}).get(lang, {})
+        if set(by_kind) - set(kinds[1:]) or not set().union(*by_kind.values()) <= present:
+            check.fail(f"renders byKind.{lang} names a kind or a card the renders do not have")
+        sizes = renders.get("sizes", {}).get(lang, {})
+        for file in files:
+            check.listed.add(f"renders/{lang}/{file.name}")
+            with Image.open(file) as image:
+                want = tuple(sizes.get(file.stem, size))
+                if image.format != "WEBP" or image.size != want:
+                    check.fail(f"renders/{lang}/{file.name} is {image.format} {image.width}x{image.height}, "
+                               f"expected WEBP {want[0]}x{want[1]}")
+    return {"renders": ", ".join(f"{lang} {n}" for lang, n in counts.items()),
+            "rendersMissing": ", ".join(f"{lang} {n}" for lang, n in missing_counts.items())}
 
 
 def check_models(check: Check, models: dict) -> None:
@@ -175,6 +228,7 @@ def verify(root: Path, build: str | None = None, current: bool = True) -> tuple[
             check.fail(f"cards.json {card_id}: fields {absent or ['name.ru/en']} are missing")
 
     check_art(check, manifest.get("art", {}), cards)
+    renders = check_renders(check, manifest.get("renders"), cards)
     check_models(check, manifest.get("models", {}))
     scene = check_scene(check, manifest.get("scene"), build)
     for name, font in manifest.get("fonts", {}).items():
@@ -190,8 +244,8 @@ def verify(root: Path, build: str | None = None, current: bool = True) -> tuple[
     art = manifest.get("art", {})
     summary = {"images": len(images), "models": len(manifest.get("models", {})), "artFiles": art.get("count"),
                "artCards": art.get("cards"), "artFallback": len(art.get("fallback", [])),
-               "artMissing": len(art.get("missing", [])), "cards": len(cards), "fonts": len(manifest.get("fonts", {})),
-               **scene}
+               "artMissing": len(art.get("missing", [])), **renders, "cards": len(cards),
+               "fonts": len(manifest.get("fonts", {})), **scene}
     return check.problems, summary
 
 

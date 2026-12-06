@@ -10,7 +10,7 @@ from PIL import Image, ImageDraw, ImageFont
 from scene_fakes import scene_pack
 
 from hp_assets import build as build_module
-from hp_assets import verify
+from hp_assets import renders, verify
 from hp_assets.client import Client
 from hp_assets.manifest import REQUIRED_KEYS, PackImage, lossless_webp, source_allowed, write_if_changed
 from hp_assets.model import MeshData, ModelExporter, mesh_glb
@@ -75,6 +75,10 @@ def fetch(url: str) -> bytes | None:
         buffer = io.BytesIO()
         Image.new("RGB", (512, 512), "green").save(buffer, "JPEG")
         return buffer.getvalue()
+    if "/bgs/" in url and url.endswith("/512x/BG19_010.png"):  # a card render, ruRU and enUS
+        buffer = io.BytesIO()
+        Image.new("RGBA", (64, 97), (30, 90, 200, 255)).save(buffer, "PNG")
+        return buffer.getvalue()
     return None
 
 
@@ -110,6 +114,12 @@ def test_the_pack_holds_every_required_key_with_a_matching_file(pack):
     assert manifest["art"] == {"pattern": "art/{cardId}.webp", "alias": {}, "size": 512, "count": 1, "cards": 1,
                                "missing": ["BGS_004"], "excludedTypes": ["ENCHANTMENT"], "excluded": 0,
                                "sources": "art-sources.json", "fallback": ["BG19_010"]}
+    assert manifest["renders"] == {
+        "pattern": "renders/{lang}/{cardId}.webp", "locales": {"ru": "ruRU", "en": "enUS"}, "version": "latest",
+        "source": "hsjson:{kind}/latest/{locale}/512x/{cardId}", "kinds": ["bgs", "render"],
+        "types": list(renders.TYPES), "encoding": renders.ENCODING, "size": [64, 97], "count": {"ru": 1, "en": 1},
+        "missing": {"ru": ["BGS_004"], "en": ["BGS_004"]}, "byKind": {"ru": {"render": []}, "en": {"render": []}}}
+    assert list(manifest).index("renders") == list(manifest).index("art") + 1
     assert manifest["cardsSource"] == "hsjson:1"
     assert manifest["models"]["minion.frame"]["nodes"][0]["mesh"]["submeshes"] == 1
     assert manifest["fonts"]["numbers"]["glyphs"] == "0123456789+-,./kMB"
@@ -161,6 +171,18 @@ def edit_manifest(out, change):
          "source 'https://x/frame.json' is not allowed"),
         (lambda m: m["fonts"]["numbers"].update(source="fonts/Belwe.ttf"), "fonts.numbers: source"),
         (lambda m: m["art"].update(alias={"BGS_004": "BG19_010"}), "art listed as missing but present"),
+        (lambda m: m["renders"]["count"].update(ru=5), "renders.count.ru is 5, renders/ru holds 1 files"),
+        (lambda m: m["renders"]["missing"].update(en=[]), "cards with neither a render (en) nor a missing entry"),
+        (lambda m: m["renders"]["missing"]["ru"].append("BG19_010"), "renders ru listed as missing but present"),
+        (lambda m: m["renders"]["missing"]["ru"].append("BG_NOT_A_CARD"), "renders ru for cards not in cards.json"),
+        (lambda m: m["renders"].update(source="https://cdn.hearthpulse.net/api/card-image/{cardId}/full.webp"),
+         "renders source"),
+        (lambda m: m["renders"].update(version="258741"), "renders source"),
+        (lambda m: m["renders"].update(pattern="renders/{cardId}.png"), "renders pattern/locales"),
+        (lambda m: m["renders"].update(kinds=["bgs", "cdn"]), "renders kinds"),
+        (lambda m: m["renders"]["byKind"]["ru"].update(render=["BGS_004"]), "renders byKind.ru"),
+        (lambda m: m["renders"].update(size=[512, 776]),
+         "renders/en/BG19_010.webp is WEBP 64x97, expected WEBP 512x776"),
     ],
 )
 def test_verify_reports_a_broken_manifest(pack, capsys, change, message):
@@ -208,10 +230,12 @@ def test_sources_follow_the_contract(key, source, allowed):
 def test_verify_reports_files_the_manifest_does_not_name(pack, capsys):
     out, _ = pack
     (out / BUILD / "ui" / "stale.webp").write_bytes(b"x")
+    (out / BUILD / "renders" / "BG19_010.webp").write_bytes(b"x")
     (out / BUILD / "fonts" / "Belwe.ttf").write_bytes(b"x")
     assert verify.main([str(out / BUILD)]) == 1
     printed = capsys.readouterr().out
     assert "unlisted file in the pack: ui/stale.webp" in printed
+    assert "unlisted file in the pack: renders/BG19_010.webp" in printed
     assert "font file in the pack: fonts/Belwe.ttf" in printed
 
 
