@@ -10,6 +10,7 @@ from __future__ import annotations
 import fnmatch
 import io
 import json
+import math
 import re
 
 import numpy as np
@@ -18,6 +19,7 @@ from PIL import Image
 from hp_assets.manifest import CLIENT_SOURCE, sha256_hex
 
 SCENE_VERSION = 1
+PARTICLES_VERSION = 1
 CHANNEL_WIDTHS = {"pos": 3, "nrm": 3, "uv0": 2, "uv1": 2, "col": 4}
 CAMERA_FIELDS = ("pos", "quat", "fov", "near", "far")
 PLAY_ZONES = ("Zone_Friendly_Play", "Zone_Opposing_Play", "Zone_Friendly_Hero", "Zone_Opposing_Hero")
@@ -109,7 +111,7 @@ def check_instance(check, label: str, instance: dict, ids: dict[str, set[str]]) 
     for index, transform in enumerate(transforms):
         if not -1 <= transform.get("parent", -1) < index:
             check.fail(f"{label} {transform.get('path')}: parent {transform.get('parent')} is not before it")
-    if not instance.get("nodes") and not label.startswith("scene.spells."):  # an attack spell only drives states
+    if not instance.get("nodes") and not label.startswith(("scene.spells.", "particles.")):  # states or particles
         check.fail(f"{label}: no render nodes")
     short = 0
     for node in instance.get("nodes", []):
@@ -304,6 +306,7 @@ def check_scene(check, section: dict | None, client_build: str | None = None) ->
     empty, keyless = check_clips(check, clips)
     check_fsms(check, fsms, scene)
     recheck = check_layout(check, documents["layout"], client_build)
+    particles = check_particles(check, section.get("particles"), ids, textures)
     animators = [a for g in ("boards", "actors", "spells") for i in scene.get(g, {}).values()
                  for a in i.get("animators", [])]
     states = [s for a in animators for layer in a.get("layers", []) for s in layer["states"]]
@@ -323,4 +326,125 @@ def check_scene(check, section: dict | None, client_build: str | None = None) ->
         "mecanimClips": sum(1 for c in clips.values() if c.get("mecanim")),
         "nodesWithFewerMaterials": short,
         "layoutCodeRecheck": recheck,
+        **particles,
     }
+
+
+def check_particles(check, entry: dict | None, ids: dict[str, set[str]], textures: dict[str, dict]) -> dict:
+    """particles.json: every effect's nodes, clips and FSMs exist; in every run (the default one and each variant)
+    each system that plays and is drawn has a material with a known blend state and a texture, and a looping one a
+    stop (a time, a hide, the stop event, or `hold`: the scene stops it); meshes are in the pool; sub-emitters and
+    collision planes resolved; every length is finite. Returns the summary: effects, systems, the textures and meshes
+    they use and their weight."""
+    if not entry:
+        check.fail("scene.particles is missing")
+        return {}
+    data = read_file(check, "scene.particles", entry)
+    document = json.loads(data) if data else {}
+    if data is not None and document.get("version") != PARTICLES_VERSION:
+        check.fail(f"particles version is {document.get('version')!r}, expected {PARTICLES_VERSION}")
+    used_textures, used_meshes = set(), set()
+    systems = 0
+    for key, effect in document.get("effects", {}).items():
+        label = f"particles.effects.{key}"
+        check_instance(check, label, effect, ids)
+        materials = effect.get("materials", [])
+        for material in materials:
+            if material.get("id") not in ids["material"]:
+                check.fail(f"{label}: material {material.get('id')!r} is not in scene.materials")
+            if material.get("tex") is not None and material["tex"] not in ids["texture"]:
+                check.fail(f"{label}: texture {material['tex']!r} of {material.get('name')} has no file")
+        count = len(effect.get("systems", []))
+        systems += count
+        runs = [("", effect.get("systems", []), effect)]
+        for name, variant in effect.get("variants", {}).items():
+            timings = variant.get("systems", [])
+            if len(timings) != count:
+                check.fail(f"{label} variant {name}: {len(timings)} system timings for {count} systems")
+                continue
+            runs.append((f" (variant {name})", [run_system(s, t) for s, t in zip(effect["systems"], timings,
+                                                                                    strict=True)], variant))
+            for field in ("length", "span", "tail"):
+                if field in variant and not finite(variant[field]):
+                    check.fail(f"{label} variant {name}: {field} {variant[field]!r} is not a finite number")
+        for system in effect.get("systems", []):
+            check_structure(check, f"{label} {system.get('path')}", system, count, ids)
+            used_meshes.update(m for m in (system.get("render", {}).get("mesh"),
+                                           (system.get("shape") or {}).get("mesh")) if m)
+        for suffix, run_systems, _ in runs:
+            for system in run_systems:
+                used_textures.update(check_run(check, f"{label} {system.get('path')}{suffix}", system, effect, ids))
+        for trail in effect.get("trailRenderers", []):
+            for index in trail.get("mats", []):
+                if not 0 <= index < len(materials):
+                    check.fail(f"{label} {trail.get('path')}: trail material {index} is not in the effect")
+                elif materials[index].get("tex"):
+                    used_textures.add(materials[index]["tex"])
+        for name in ("length", "runLength", "span", "tail"):
+            if name in effect and not finite(effect[name]):
+                check.fail(f"{label}: {name} {effect[name]!r} is not a finite number")
+    sizes = [(check.root / textures[t]["file"]).stat().st_size for t in sorted(used_textures)
+             if t in textures and (check.root / textures[t].get("file", "")).is_file()]
+    return {
+        "effects": len(document.get("effects", {})),
+        "particleSystems": systems,
+        "particleTextures": len(used_textures),
+        "particleTextureBytes": sum(sizes),
+        "particleMeshes": len(used_meshes),
+        "particlesBytes": len(data or b""),
+    }
+
+
+RUN_FIELDS = ("playAt", "stopAt", "hideAt", "playOn", "stopOn", "stopFrom", "end")
+
+
+def run_system(system: dict, timing: dict) -> dict:
+    """A system as one variant runs it: its timing replaces the default run's (a variant lists only what is set)."""
+    base = {k: v for k, v in system.items() if k not in RUN_FIELDS}
+    return {**base, **timing, "render": {**system.get("render", {}), "visible": timing.get("visible")}}
+
+
+def finite(value) -> bool:
+    return isinstance(value, int | float) and not isinstance(value, bool) and math.isfinite(value)
+
+
+def check_structure(check, where: str, system: dict, count: int, ids: dict[str, set[str]]) -> None:
+    """What does not depend on the run: the emitter mesh, sub-emitters, collision planes."""
+    shape = system.get("shape") or {}
+    if shape.get("type") in (6, 13, 14) and shape.get("mesh") not in ids["mesh"]:
+        check.fail(f"{where}: emitter mesh {shape.get('mesh')!r} is not in scene.meshes")
+    for sub in system.get("subs", []):
+        if not 0 <= sub.get("sys", -1) < count:
+            check.fail(f"{where}: sub-emitter {sub.get('path') or sub.get('sys')!r} is not a system of the effect")
+    for plane in (system.get("collision") or {}).get("planes", []):
+        if plane.get("path") is None:
+            check.fail(f"{where}: collision plane {plane.get('missing')!r} is not a node of the effect")
+
+
+def check_run(check, where: str, system: dict, effect: dict, ids: dict[str, set[str]]) -> set[str]:
+    """Problems of one system in one run; returns the textures it draws with."""
+    plays = system.get("playAt") is not None or bool(system.get("playOn")) or bool(system.get("subOnly"))
+    render = system.get("render", {})
+    materials = effect.get("materials", [])
+    used = set()
+    if plays and render.get("visible"):
+        index = render.get("mat", -1)
+        material = materials[index] if 0 <= index < len(materials) else None
+        if material is None:
+            check.fail(f"{where}: drawn without a material")
+        else:
+            if not material.get("tex"):
+                check.fail(f"{where}: material {material.get('name')} has no texture")
+            else:
+                used.add(material["tex"])
+            if not material.get("src") or not material.get("dst"):
+                check.fail(f"{where}: blend state of {material.get('shader')} is unknown")
+        if render.get("mode") == 4 and render.get("mesh") not in ids["mesh"]:
+            check.fail(f"{where}: particle mesh {render.get('mesh')!r} is not in scene.meshes")
+    looping = system.get("main", {}).get("loop")
+    stopped = system.get("stopAt") is not None or system.get("hideAt") is not None or system.get("stopOn")
+    if plays and looping and not stopped and not effect.get("hold"):
+        check.fail(f"{where}: looping system has no stop (FSM stop or hide, stop event, finish or hold)")
+    if system.get("end") is not None and not finite(system["end"]):
+        check.fail(f"{where}: end {system['end']!r} is not finite")
+    return used
