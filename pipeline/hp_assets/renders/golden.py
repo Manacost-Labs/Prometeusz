@@ -26,7 +26,7 @@ from PIL import Image, ImageDraw
 
 from hp_assets.manifest import sha256_hex
 from hp_assets.mesh import View, rasterise
-from hp_assets.text import Chain, Style, draw, layout, style_of
+from hp_assets.text import Chain, Style, draw, layout, node_matrix, style_of
 
 ACTOR = "hand.minion.premium"
 NORMAL_ACTOR = "hand.minion"
@@ -48,26 +48,6 @@ RACE_STRINGS = {"BEAST": "GLOBAL_RACE_PET"}  # HearthstoneJSON race -> client st
 
 class ComposeError(Exception):
     """The scene lacks the golden hand card or a part of it: no golden card is composed."""
-
-
-def quat_matrix(q) -> np.ndarray:
-    x, y, z, w = q
-    return np.array([[1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)],
-                     [2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)],
-                     [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)]])
-
-
-def transform_matrix(transforms: list[dict], index: int) -> np.ndarray:
-    """A transform relative to its instance root (the root's own transform is not applied, as for actor nodes)."""
-    matrix = np.eye(4)
-    while index >= 0 and transforms[index]["parent"] >= 0:
-        t = transforms[index]
-        local = np.eye(4)
-        local[:3, :3] = quat_matrix(t["r"]) * np.array(t["s"])
-        local[:3, 3] = t["p"]
-        matrix = local @ matrix
-        index = t["parent"]
-    return matrix
 
 
 @dataclass(frozen=True)
@@ -489,7 +469,7 @@ class Composer:
         fields, index = uber(self.actor, suffix)
         style = style_of(suffix, fields, locale, ("actors", ACTOR, suffix), TEXT_PX)
         chain = self.fonts(fields["m_Font"]["ref"], locale)
-        return style, chain, transform_matrix(self.actor["transforms"], index)
+        return style, chain, node_matrix(self.actor["transforms"], index)
 
     def frame(self, tier: int, races: int) -> Frame:
         key = (tier, min(races, 2))
@@ -624,11 +604,15 @@ class GoldenRenders:
         if not scene_file.is_file():
             raise ComposeError(f"{scene_file} is missing: the golden cards are drawn from the pack's scene")
         scene = Scene(self.root, json.loads(scene_file.read_text(encoding="utf-8")))
-        # What the pictures are drawn from: the three instances and the pools (with their files' sha256), not the
-        # rest of the scene, so a change to another actor draws no golden card again.
-        used = [scene.scene.get(group, {}).get(key) for group, key in
+        # What the pictures are drawn from: the three instances and the meshes, materials and textures they use (with
+        # their files' sha256), so a change to another actor draws no golden card again.
+        used = [scene.scene.get(group, {}).get(key) or {} for group, key in
                 (("actors", ACTOR), ("actors", NORMAL_ACTOR), ("spells", TIER_SPELL))]
-        pools = [scene.scene.get(name) for name in ("meshes", "materials", "textures")]
+        nodes = [node for instance in used for node in instance.get("nodes", [])]
+        materials = sorted({m for node in nodes for m in node.get("mats", []) if m})
+        textures = sorted({slot["tex"] for m in materials for slot in scene.materials[m].get("tex", {}).values()})
+        pools = [[scene.meshes[n["mesh"]] for n in nodes], [scene.materials[m] for m in materials],
+                 [scene.textures[t] for t in textures if t in scene.textures]]
         self.scene_sha = sha256_hex(json.dumps([used, pools], sort_keys=True).encode("utf-8"))
         fit = fit_layout(scene, bgs_render)
         self.composer = Composer(scene, fit, self.fonts)

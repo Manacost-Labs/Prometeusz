@@ -45,7 +45,11 @@ def fonts(ref: str, locale: str) -> Chain:
 
 
 STRINGS = {"GAMEPLAY_BACON_MULLIGAN_CHOOSE_HERO_BANNER": "Choose a Hero", "GLUE_BACON_REROLL": "Reroll",
-           "GLOBAL_CONFIRM": "Confirm", **{f"GAMEPLAY_END_OF_GAME_PLACE_{n}": f"{n}th Place" for n in range(1, 9)}}
+           "GLOBAL_CONFIRM": "Confirm", **{f"GAMEPLAY_END_OF_GAME_PLACE_{n}": f"{n}th Place" for n in range(1, 9)},
+           "GAMEPLAY_BACON_SHOP_PHASE_NAME": "Recruit", "GAMEPLAY_BACON_COMBAT_PHASE_NAME": "Combat",
+           "GAMEPLAY_CHOOSE_ONE": "Choose One", "GLOBAL_HIDE": "Hide", "GLOBAL_SHOW": "Show",
+           "GAMEPLAY_BACON_SHOP_END_TURN_BUTTON_TEXT": "Recruit",
+           "GAMEPLAY_BACON_COMBAT_END_TURN_BUTTON_TEXT": "Combat"}
 
 
 def strings(locale: str, tags: set[str]) -> dict[str, str]:

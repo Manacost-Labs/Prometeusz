@@ -9,7 +9,17 @@ from PIL import Image, ImageFont
 from text_fakes import CARDS, FONT, face, fonts, strings, text_scene, uber_fields
 
 from hp_assets.client import ClientRunning
-from hp_assets.text import Chain, TextError, build_text, cmap_chars, draw, layout, read_strings, style_of
+from hp_assets.text import (
+    Chain,
+    TextError,
+    build_text,
+    cmap_chars,
+    draw,
+    layout,
+    read_strings,
+    style_of,
+    text_plane,
+)
 from hp_assets.text.client import ClientFonts, fallback_chain
 from hp_assets.text.verify import check_text
 from hp_assets.verify import Check
@@ -212,6 +222,7 @@ def test_verify_passes_the_section_and_lists_its_files(built):
     (lambda s, c: s["strings"]["armor.1"]["en"].update(sha256="0" * 64), "sha256 of text/en/armor.1.webp"),
     (lambda s, c: s["strings"]["armor.1"]["ru"].update(w=1), "manifest says 1x"),
     (lambda s, c: s["count"].update(en=1), "text.count.en is 1"),
+    (lambda s, c: s["strings"]["choice.hide"]["ru"].update(block=[9.0, 0.1]), "larger than its UberText's box"),
 ])
 def test_verify_fails_a_section_that_does_not_match_the_pack(built, change, problem):
     root, section = built
@@ -298,3 +309,43 @@ def test_a_font_definition_of_the_language_replaces_the_font_with_its_modifiers(
     assert (russian.size, russian.line, russian.outline) == (0.9, 1.1, 1.0)
     assert english.faces[0].source == FONT and (english.size, english.line) == (1.0, 1.0)
 
+
+
+def unrotated(path, rotation=(0.0, 0.0, 0.0, 1.0)):
+    return {"actors": {"card": {"transforms": [
+        {"path": "Root", "parent": -1, "p": [0, 0, 0], "r": [0, 0, 0, 1], "s": [1, 1, 1]},
+        {"path": path, "parent": 0, "p": [0.1, 0.2, 0.0], "r": list(rotation), "s": [1, 1, 1]}]}}}
+
+
+def test_a_widget_text_whose_xy_plane_stands_up_lies_flat_in_xz_and_a_card_text_in_xy():
+    """Review P4e: Reroll, Confirm and Hide are unrotated (their XY plane stands up); the game shows them flat."""
+    assert text_plane(unrotated("Root/ButtonText"), "actors", "card", "Root/ButtonText") == "xz"
+    turned = unrotated("Root/NameUberText", (0.7071068, 0.0, 0.0, 0.7071068))  # 90 degrees about X: Y -> Z
+    assert text_plane(turned, "actors", "card", "Root/NameUberText") == "xy"
+
+
+def test_the_section_records_the_plane_the_strip_and_the_fields_the_code_sets(tmp_path):
+    scene = text_scene()
+    hide = scene["actors"]["choice.hide"]["behaviours"][0]["fields"]
+    hide["m_TextColor"] = {"r": 1.0, "g": 1.0, "b": 1.0, "a": 0.0}  # as the prefab keeps it
+    recruit = scene["actors"]["phase.banner"]["behaviours"][0]["fields"]
+    recruit.update(m_RenderToTexture=1, m_RenderOnObject={"node": "BaconTurnIndicator/RootObject/Shop/Strip"})
+    section = build_text(tmp_path, scene, CARDS, strings, fonts, log=lambda _: None)
+    styles = section["styles"]
+    assert styles["hideButton"]["fill"] == [1.0, 1.0, 1.0, 1.0]
+    assert styles["hideButton"]["overrides"]["fields"]["m_TextColor"]["a"] == 1.0
+    assert "overrides" not in styles["heroName"]
+    assert styles["phaseRecruit"]["renderOn"] == "BaconTurnIndicator/RootObject/Shop/Strip"
+    assert styles["heroName"]["renderOn"] is None and styles["heroName"]["plane"] == "xy"
+    for key in ("choice.title", "choice.hide", "choice.show", "phase.recruit", "phase.combat", "endTurn.combat"):
+        assert {"ru", "en"} <= set(section["strings"][key])
+
+
+def test_a_fitted_text_never_leaves_its_box(tmp_path):
+    section = build_text(tmp_path, text_scene(), CARDS, strings, fonts, log=lambda _: None)
+    for key, entry in section["strings"].items():
+        style = section["styles"][entry["style"]]
+        for lang in ("ru", "en"):
+            width, height = entry[lang]["block"]
+            if style["fit"]:
+                assert width <= style["box"][0] + 1e-4 and height <= style["box"][1] + 1e-4, key

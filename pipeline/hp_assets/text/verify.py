@@ -53,6 +53,10 @@ def check_text(check, text: dict | None, cards: dict, scene: dict | None) -> dic
                 check.fail(f"text {key} {lang}: file {picture.get('file')!r} does not follow the pattern")
             check.file(f"text {key} {lang}", picture)
             counts[lang] = counts.get(lang, 0) + 1
+            style = styles.get(entry.get("style"), {})
+            block, box = picture.get("block") or [0, 0], style.get("box") or [0, 0]
+            if style.get("fit") and (block[0] > box[0] + 1e-4 or block[1] > box[1] + 1e-4):
+                check.fail(f"text {key} {lang}: the text {block} is larger than its UberText's box {box}")
     for lang in LOCALES:
         folder = check.root / "text" / lang
         files = len(list(folder.glob("*.webp"))) if folder.is_dir() else 0

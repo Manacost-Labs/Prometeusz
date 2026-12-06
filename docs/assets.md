@@ -70,11 +70,12 @@ serve the dot folders.
                                       "px": 64, "em": 0.1892, "box": [1.6, 0.5], "wrap": true, "fit": true,
                                       "lineHeight": { "en": 1.215, "ru": 1.264 }, "align": 1, "anchor": 1,
                                       "fill": [1, 1, 1, 1], "outline": [0, 0, 0, 1], "outlineWidth": 0.096,
-                                      "shadow": null } },
+                                      "shadow": null, "plane": "xy", "renderOn": null } },
             "strings": { "heroName.BG20_HERO_100": {
                            "style": "heroName", "source": "cards.json:BG20_HERO_100",
                            "en": { "text": "Rokara", "lines": ["Rokara"], "file": "text/en/heroName.BG20_HERO_100.webp",
-                                   "w": 262, "h": 92, "sha256": "…", "pad": 8, "baseline": 69, "size": [0.775, 0.272] },
+                                   "w": 262, "h": 92, "sha256": "…", "pad": 8, "baseline": 69, "size": [0.775, 0.272],
+                                   "block": [0.733, 0.23] },
                            "ru": { "…": "…" } } },
             "count": { "ru": 0, "en": 0 }, "missingGlyphs": { "ru": {}, "en": {} } },
   "cards": "cards.json",
@@ -167,6 +168,10 @@ and there is no atlas of the font's glyphs, only the strings below.
 | `place.1` … `place.8` | `GAMEPLAY_END_OF_GAME_PLACE_<n>` ("1st Place!!!" … "8th Place", «1-е место!!!» …) | `placeBanner`: `place.screen` `…/TwoScoop/Root/VictoryBanner/VictoryText` |
 | `armor.0` … `armor.99` | the number | `armor`: `spells.hero.armor` `Hero_Armor/Armor/ArmorText` |
 | `health.0` … `health.99` | the number | `health`: `hero` `Card_Play_Bacon_Hero/RootObject/HealthObject/HealthUberText` |
+| `phase.recruit`, `phase.combat` | `GAMEPLAY_BACON_SHOP_PHASE_NAME`, `GAMEPLAY_BACON_COMBAT_PHASE_NAME` ("Recruit" / «Вербовка», "Combat" / «Бой») | `phaseRecruit`: `phase.banner` `…/Shop/RecruitCurvedText/Recruit_bottom_text` (rendered onto a curved strip, `renderOn`); `phaseCombat`: `…/Combat/Combat_text` |
+| `choice.title` | `GAMEPLAY_CHOOSE_ONE` ("Choose One", «Выберите одно») | `choiceHeadline`: `choice.banner` `Mulligan_Banner_Choose/BannerMulligan/HeadlineText` |
+| `choice.hide`, `choice.show` | `GLOBAL_HIDE`, `GLOBAL_SHOW` ("Hide" / «Скрыть», "Show" / «Показать») | `hideButton`: `choice.hide` `MulliganButton/Button_FloatyButton/UberText` |
+| `endTurn.recruit`, `endTurn.combat` | `GAMEPLAY_BACON_SHOP_END_TURN_BUTTON_TEXT`, `GAMEPLAY_BACON_COMBAT_END_TURN_BUTTON_TEXT` | `endTurnButton`: `end.turn.button` `…/ButtonMesh/MyTurnText` |
 
 Client strings come from `Strings/<locale>/*.txt` of the installed client (tab-separated `TAG`, `TEXT`); `source` is
 `strings:<TAG>`, `cards.json:<cardId>` or `number`.
@@ -189,14 +194,31 @@ Client strings come from `Strings/<locale>/*.txt` of the installed client (tab-s
   `outlineEm`; 0.032 measured on the video's "Choose a Hero" and names) when `m_Outline` is on, `shadow` =
   `{color, offset: [x, y], blur}` in em when `m_Shadow` is on (`m_ShadowOffset` × `outlineEm` down, `m_ShadowBlur`
   × `outlineEm`). Numbers are drawn white as the client's are; the player tints them (damaged health red) by multiplying
-  the colour, which keeps the black outline.
+  the colour, which keeps the black outline. A field the code sets at run time is taken from the video where the
+  prefab says otherwise, and the style says so in `overrides` (`{fields, why}`): `hideButton` (the prefab keeps the
+  text clear, alpha 0; the video's Hide is white) and `endTurnButton` (the prefab's END TURN is black without an
+  outline; the video's Combat plate is white with a black outline).
 - **The picture.** `px` pixels per em (64, or 96 for the larger banner texts: at least twice the size the game
   shows at 1080p). It holds the text block, lines of the widest line's advance by `lines` × `lineHeight` em, with `pad`
   pixels on every side for the outline and shadow, so its centre is the block's centre. `lines` is the text as
   wrapped, `baseline` the first line's baseline in pixels from the top, `w` × `h` the picture's size.
-- **Placing it.** `size` = [w, h] of the picture in the node's local units after `fit`. Draw it as a quad of `size` in
-  the node's local XY plane (the plane of its box), centred on the node's origin: every style here has `align` 1
-  (centre) and `anchor` 1 (middle), as the `UberText` fields say. The node's own transform (scale, rotation) applies.
+- **Placing it.** `size` = [w, h] of the picture in the node's local units after `fit`; `block` the text inside it
+  (no `pad`), never larger than `box` when `fit` is on (verify). Draw it as a quad of `size` centred on the node's
+  origin (every style here has `align` 1, centre, and `anchor` 1, middle), lying in the plane `plane` names, in the
+  node's local axes with its scale: `xy` — right along local +X, up along local +Y (the card, banner and end screen
+  texts and the end turn button's, whose nodes are turned so their XY plane lies on the board); `xz` — right along
+  local +X, up along local +Z, facing up out of the board (Reroll `ButtonText`, Confirm `Button_text`, Hide `UberText`,
+  the Combat sign's `Combat_text`: unrotated nodes whose XY plane stands up, while the video shows them flat; P4e
+  draws them so). `plane` is worked out from the node's transform: `xz` where its local Y points out of the board. A style with `renderOn` is the client's `RenderToTexture`: the text is rendered into a texture
+  of its `box` (the picture centred at `size` in it, box edges = texture edges) that the strip node `renderOn` names
+  carries through its UVs (0..1), curved as the strip is (`phaseRecruit` on `Recruit_bottom_mesh`, as the golden card's
+  name on `Card_InHand_Ally_CurvedText`).
+- **Fields that reach under a neighbour.** `fit` keeps a text inside its `UberText`'s box, and the box is the
+  client's, not the free space: Reroll's `ButtonText` box spans x −0.28…0.46 of the button, the token's coin (its
+  texture is clear outside 0.09–0.91 of the quad) ends at x −0.22. "Reroll" is fitted by height (`block` 0.45 wide)
+  and stays clear; «Заменить» is fitted by width and fills the box (0.74), its first letter 0.06 under the coin's rim.
+  The coin lies above the text (y 0.29 against 0.146): draw the token over the text, as the client's depth does; no
+  ru client frame was at hand to check what the game shows there.
 - **verify**: the pattern and locales, every key above present in both languages (a `heroName` for every `HERO` card of
   `cards.json` and nothing else), each file listed with its sha256 and `w` x `h`, every style naming an `UberText` of
   the scene (`uberText`: `section` `actors` or `spells`, `key`, node `path`), fonts as client objects
@@ -261,6 +283,7 @@ Manifest entry (after `models`):
            "layout": { "file": "scene/layout.json", "sha256": "…" },
            "clips": { "file": "scene/clips.json", "sha256": "…" },
            "fsm": { "file": "scene/fsm.json", "sha256": "…" },
+           "clipFiles": { "file": "scene/clips/index.json", "sha256": "…" },
            "counts": { "nodes": 0, "meshes": 0, "materials": 0, "textures": 0, "clips": 0, "fsms": 0 } }
 ```
 
@@ -293,7 +316,8 @@ extended to place actors and spells (below).
   "actors": { "minion", "minion.premium", "hero", "hero.frame", "bob", "bob.frame", "button", "hero.power",
               "hand.minion", "hand.minion.premium", "hand.spell", "hand.hero", "bob.spell", "leaderboard.tile",
               "leaderboard.icon", "tier.badge", "gold.coin", "hero.choice", "hero.choice.frame", "hero.choice.reroll",
-              "hero.choice.reroll.token", "hero.choice.confirm", "hero.choice.banner",
+              "hero.choice.reroll.token", "hero.choice.confirm", "hero.choice.banner", "choice.banner", "choice.hide",
+              "phase.banner", "end.turn.button",
               "place.screen": Instance + { "fsm", "retexture"?, "attach"? } },
   "spells": { "taunt", "taunt.premium", "divine.shield", "reborn", "poisonous", "venomous", "windfury",
               "windfury.burst", "stealth", "frozen", "deathrattle", "damage", "death", "death.splat", "summon",
@@ -318,10 +342,10 @@ extended to place actors and spells (below).
     material ids a `PremiumMaterialSwitcher` on the node swaps in for a golden card (null = keep).
   - `behaviours`: `{path, class}` of every MonoBehaviour; `fields` for the classes the player needs (`Actor`,
     `UberText`, `PremiumMaterialSwitcher`, `Spell`, `SpellState`, every `Zone*`, `TransformOverride`, skins,
-    `*SpellController`, `VisualController`, `MulliganButton`): numbers rounded, references to nodes as `{node: path}`,
-    to clips as `{clip: id}`, to other objects as `{ref: "<bundle>:<name>"}`; a reference to a component of the
-    prefab (a MeshRenderer, an Actor) is the node of its GameObject; lists cut at 64 items and nesting at depth 4
-    (`VisualController` 8: states, actions, targets) (`"…"`).
+    `*SpellController`, `VisualController`, `MulliganButton`, `NormalButton`, `EndTurnButton`, `ActorState`): numbers
+    rounded, references to nodes as `{node: path}`, to clips as `{clip: id}`, to other objects as
+    `{ref: "<bundle>:<name>"}`; a reference to a component of the prefab (a MeshRenderer, an Actor) is the node of its
+    GameObject; lists cut at 64 items and nesting at depth 4 (`VisualController` 8: states, actions, targets) (`"…"`).
   - `animations` (legacy `Animation` components: `path`, `clips` and `default` as clip ids, `playAutomatically`,
     `wrap`), `animators` (Mecanim state machines, below), `particles` (paths of ParticleSystems, not exported),
     `lights`, `cameras`, `colliders` (`BoxCollider` centre and size).
@@ -415,6 +439,25 @@ Actors in practice:
   not the choice: `Hero_Spawn_Lineup_01..07` end with the card root at the seven places of the opponents' row (world
   position and Euler Y), `Hero_FlyIn_Lineup_01..07` fly each into the leaderboard column (x ≈ −14.1; scale 0, 0.206
   for `_07`).
+- **Phase banner** (`phase.banner`, `BaconTurnIndicator` of `initial_bgs_global-c8d4f97c-prefab-0`; no field of
+  `TurnStartManager` names it, the code picks it; its look matches the video):
+  `RootObject/Shop` is the Recruit sign (tavern sign, beer, coins, the purple ribbon; `YourTurnIndicatorRays` behind)
+  and `RootObject/Combat` the Combat sign; both are on in the prefab, its FSM (`actor:phase.banner|BaconTurnIndicator`)
+  shows one. The Recruit name is rendered onto the curved strip `RecruitCurvedText/Recruit_bottom_mesh`
+  (`text` `phase.recruit`, `renderOn`), the Combat name is flat (`phase.combat`). The video shows the Recruit sign at
+  the start of a tavern turn in the middle of the board (0:09, ≈ (950, 500) of 1920 x 1080, then it shrinks away) and
+  no sign at the start of combat. `Recruit_Popup` and `Combat_Popup`, which `fsm.json` names
+  (`initial_base_global-e70f171c-prefab-0`), are sound prefabs (no children, beside `CornerFlipTo_*` and
+  `Card_Drop_*`), not banners.
+- **End turn button** (`end.turn.button`, `EndTurnButton`): the plate right of the board; in combat it is the grey
+  stone plate reading Combat (video 0:14; `text` `endTurn.combat`, `endTurn.recruit`). `ActorStateMgr` states
+  (`ActorState`, `m_StateType`) play its clips; the button's place is `bones.EndTurnButton`.
+- **Discover** (video 2:54): the banner `choice.banner` is `ChoiceCardMgr.m_ChoiceData.m_BannerPrefab`, the same
+  `Mulligan_Banner_Choose` as the hero choice but its Constructed `BannerMulligan` (the beige banner; `BannerBacon`
+  left out), headline `text` `choice.title`, no caption in the video; the Hide / Show button `choice.hide` is
+  `m_ButtonPrefab` (`MulliganButton`, `NormalButton`): `GameObjectContainer` (blue, the video's Hide) and
+  `GameObjectContainerDisabled` (grey) are both on in the prefab, the code keeps one; text `choice.hide` /
+  `choice.show`. Their places are code; the video: banner centre ≈ (980, 150), Hide ≈ (565, 812).
 - **End screen** (`place.screen`, `BaconTwoScoop`): `TwoScoop/Root/Placement_1st` (1st), `Placement_Win` (2nd-4th),
   `Placement_Lost` (5th-8th), each with `Singles` and `Duos`; the code switches one on. Each has an Animator: the intro
   state (`Bacon_Single_Victory1_Intro`...) ends in the pose of the frame, swords, wings and crown; the idle state
@@ -499,6 +542,15 @@ How the scene uses them:
   tavern spell) are the same form.
 
 ### clips.json and fsm.json
+
+`clips.json` holds every clip and stays for the tools and players that read it. The same clips are also split
+(review P4e m6: 3.1 MB parsed for four clips): `scene/clips/<group>.<key>@<animator path>.json` holds the clips of one
+Animator's states, `scene/clips/<group>.<key>.json` the rest of an instance's clips (legacy `Animation`s,
+behaviours, its FSMs); names have `/` and spaces as `_`. `scene/clips/index.json` = `{version, instances: {"<group>.<key>":
+{file, sha256, clips}}, animators: {"<group>.<key>|<animator path>": {file, sha256, clips}}}`, named by the manifest's
+`scene.clipFiles`. A file is `{version, clips: {id: Clip}}`, each clip as in clips.json. The combat board's corners:
+`animators["boards.combat|Default_C_Board/Corners/BL_Corner"]` and the three others. Verify checks each file's sha256,
+that it holds the clips its index lists and that they equal clips.json's; the summary adds `clipFiles`.
 
 - `clips`: `{id: Clip}` for every clip an exported `Animation` component lists, a behaviour (`SpellState`) or an FSM
   action references, or `scene.toml` names. Ids are per object, `<name>.<path id>`: FBX clips are all called

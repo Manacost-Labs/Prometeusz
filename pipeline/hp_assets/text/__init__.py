@@ -20,6 +20,7 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 
+import numpy as np
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 from hp_assets.manifest import remove_unlisted, sha256_hex, write_if_changed
@@ -41,6 +42,22 @@ STYLES = {
     "placeBanner": ("actors", "place.screen", "BaconTwoScoop/TwoScoop/Root/VictoryBanner/VictoryText", 96),
     "armor": ("spells", "hero.armor", "Hero_Armor/Armor/ArmorText", 64),
     "health": ("actors", "hero", "Card_Play_Bacon_Hero/RootObject/HealthObject/HealthUberText", 64),
+    "phaseRecruit": ("actors", "phase.banner",
+                     "BaconTurnIndicator/RootObject/Shop/RecruitCurvedText/Recruit_bottom_text", 96),
+    "phaseCombat": ("actors", "phase.banner", "BaconTurnIndicator/RootObject/Combat/Combat_text", 96),
+    "choiceHeadline": ("actors", "choice.banner", "Mulligan_Banner_Choose/BannerMulligan/HeadlineText", 96),
+    "hideButton": ("actors", "choice.hide", "MulliganButton/Button_FloatyButton/UberText", 64),
+    "endTurnButton": ("actors", "end.turn.button", "EndTurnButton/ButtonContainer/ButtonMesh/MyTurnText", 64),
+}
+# UberText fields the code sets at run time, taken from the video where the prefab says otherwise.
+WHITE, BLACK = {"r": 1.0, "g": 1.0, "b": 1.0, "a": 1.0}, {"r": 0.0, "g": 0.0, "b": 0.0, "a": 1.0}
+OVERRIDES = {
+    "hideButton": ({"m_TextColor": WHITE},
+                   "the prefab keeps the text clear (alpha 0) until the code shows the button; the video's Hide is "
+                   "white (2:54)"),
+    "endTurnButton": ({"m_TextColor": WHITE, "m_Outline": 1, "m_OutlineColor": BLACK},
+                      "the prefab's END TURN is black without an outline; the video's Combat plate is white with a "
+                      "black outline (0:14)"),
 }
 # key -> (style, client string tag)
 CLIENT_STRINGS = {
@@ -48,6 +65,13 @@ CLIENT_STRINGS = {
     "heroChoice.reroll": ("rerollButton", "GLUE_BACON_REROLL"),
     "heroChoice.confirm": ("confirmButton", "GLOBAL_CONFIRM"),
     **{f"place.{n}": ("placeBanner", f"GAMEPLAY_END_OF_GAME_PLACE_{n}") for n in range(1, 9)},
+    "phase.recruit": ("phaseRecruit", "GAMEPLAY_BACON_SHOP_PHASE_NAME"),
+    "phase.combat": ("phaseCombat", "GAMEPLAY_BACON_COMBAT_PHASE_NAME"),
+    "choice.title": ("choiceHeadline", "GAMEPLAY_CHOOSE_ONE"),
+    "choice.hide": ("hideButton", "GLOBAL_HIDE"),
+    "choice.show": ("hideButton", "GLOBAL_SHOW"),
+    "endTurn.recruit": ("endTurnButton", "GAMEPLAY_BACON_SHOP_END_TURN_BUTTON_TEXT"),
+    "endTurn.combat": ("endTurnButton", "GAMEPLAY_BACON_COMBAT_END_TURN_BUTTON_TEXT"),
 }
 NUMBERS = {"armor": range(100), "health": range(100)}
 HERO_STYLE = "heroName"
@@ -323,10 +347,43 @@ def draw(block: Layout, style: Style, chain: Chain, missing: set[str]) -> Pictur
 
 
 def entry(text: str, block: Layout, style: Style, chain: Chain, picture: Picture, file: str, data: bytes) -> dict:
-    unit = style.em * chain.size * block.scale / style.px
+    em = style.em * chain.size * block.scale
+    unit = em / style.px
     return {"text": text, "lines": block.lines, "file": file, "w": picture.image.width, "h": picture.image.height,
             "sha256": sha256_hex(data), "pad": picture.pad, "baseline": picture.baseline,
-            "size": [round(picture.image.width * unit, 5), round(picture.image.height * unit, 5)]}
+            "size": [round(picture.image.width * unit, 5), round(picture.image.height * unit, 5)],
+            "block": [round(block.width * em, 5), round(block.height * em, 5)]}
+
+
+def quat_matrix(q) -> np.ndarray:
+    x, y, z, w = q
+    return np.array([[1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)],
+                     [2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)],
+                     [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)]])
+
+
+def node_matrix(transforms: list[dict], index: int) -> np.ndarray:
+    """A transform relative to its instance root (the root's own transform is not applied, as for actor nodes)."""
+    matrix = np.eye(4)
+    while index >= 0 and transforms[index]["parent"] >= 0:
+        t = transforms[index]
+        local = np.eye(4)
+        local[:3, :3] = quat_matrix(t["r"]) * np.array(t["s"])
+        local[:3, 3] = t["p"]
+        matrix = local @ matrix
+        index = t["parent"]
+    return matrix
+
+
+def text_plane(scene: dict, section: str, key: str, path: str) -> str:
+    """`xy` when the node's local XY plane lies on the board (its local Y along the board), else `xz`: the widget
+    texts (Reroll, Confirm, Hide) are unrotated, their XY plane stands up, and the game shows them lying flat."""
+    transforms = (scene.get(section, {}).get(key) or {}).get("transforms", [])
+    index = next((i for i, t in enumerate(transforms) if t["path"] == path), None)
+    if index is None:
+        return "xy"
+    up = node_matrix(transforms, index)[:3, 1]
+    return "xz" if abs(up[1]) > 0.7 * max(np.linalg.norm(up), 1e-9) else "xy"
 
 
 def read_strings(folder: Path, tags: set[str]) -> dict[str, str]:
@@ -384,15 +441,20 @@ def build_text(root: Path, scene: dict, cards: dict[str, dict], strings: Callabl
         written: set[str] = set()
         missing_chars: dict[str, list[str]] = {}
         for style_name, (section, key, path, px) in STYLES.items():
-            fields = uber_fields(scene, section, key, path)
+            changed, why = OVERRIDES.get(style_name, ({}, ""))
+            fields = {**uber_fields(scene, section, key, path), **changed}
             chain = fonts(font_name(fields), locale)
             style = style_of(style_name, fields, locale, (section, key, path), px)
+            render_on = (fields.get("m_RenderOnObject") or {}).get("node") if fields.get("m_RenderToTexture") else None
             out = styles_out.setdefault(style_name, {
                 "uberText": {"section": section, "key": key, "path": path}, "font": {}, "px": px,
                 "em": round(style.em, 6), "box": list(style.box), "wrap": style.wrap, "fit": style.fit,
                 "lineHeight": {}, "align": style.align, "anchor": style.anchor, "fill": list(style.fill),
                 "outline": list(style.outline) if style.outline else None,
-                "outlineWidth": round(style.outline_width, 6), "shadow": style.shadow})
+                "outlineWidth": round(style.outline_width, 6), "shadow": style.shadow,
+                "plane": text_plane(scene, section, key, path), "renderOn": render_on})
+            if changed:
+                out["overrides"] = {"fields": changed, "why": why}
             out["font"][lang] = chain.faces[0].source
             out["lineHeight"][lang] = round(chain.faces[0].line_spacing * style.line_spacing * chain.line, 6)
             for string_key, (string_style, source) in keys.items():
