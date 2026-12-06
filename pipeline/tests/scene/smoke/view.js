@@ -19,6 +19,7 @@ const section = manifest.scene;
 const scene = await (await fetch(`${PACK}/${section.file}`)).json();
 const layout = await (await fetch(`${PACK}/${section.layout.file}`)).json();
 const fsmDoc = await (await fetch(`${PACK}/${section.fsm.file}`)).json();
+const clipsDoc = await (await fetch(`${PACK}/${section.clips.file}`)).json();
 
 const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
 renderer.setSize(W, H);
@@ -246,6 +247,19 @@ function animatorPose(instance, pattern) {
     for (const layer of a.layers || []) {
       for (const state of layer.states) if (pattern.test(state.name) && state.pose) Object.assign(poses, state.pose);
     }
+  }
+  return poses;
+}
+// Where a legacy clip of the node's Animation component leaves its curves (the last key of each).
+function clipEndPose(instance, node, clipName) {
+  const poses = {};
+  const animation = (instance.animations || []).find((a) => a.path === node);
+  const id = animation && animation.clips.find((c) => clipsDoc.clips[c].name === clipName);
+  for (const curve of id ? clipsDoc.clips[id].curves : []) {
+    const key = { position: 'p', rotation: 'r', scale: 's' }[curve.prop];
+    if (!key || !curve.keys.length) continue;
+    const path = curve.path ? `${node}/${curve.path}` : node;
+    poses[path] = { ...(poses[path] || {}), [key]: curve.keys[curve.keys.length - 1].v.map(Number) };
   }
   return poses;
 }
@@ -483,7 +497,7 @@ if (BOARD === 'tavern') {
   // Where the code puts the four heroes and Confirm is not in the data: the smoke stands them where the video shows
   // them at 0:03 (pairs/p01: centres 460, 796, 1140, 1484 x 460 of 1920 x 1080) at the height of MulliganManager.
   const choice = A['hero.choice'];
-  const height = 3.1; const scale = 1.25;
+  const height = 3.1; const scale = 1.4;
   const heroes = [[0.2396, 'TB_BaconShop_HERO_01'], [0.4146, 'TB_BaconShop_HERO_02'], [0.5938, 'TB_BaconShop_HERO_18'],
     [0.7729, 'TB_BaconShop_HERO_22']];
   for (const [fx, cardId] of heroes.filter(() => choice)) {
@@ -491,7 +505,11 @@ if (BOARD === 'tavern') {
     const poses = enable(choice, ['mulligan hero banner']);
     await place(choice, base, { poses, portrait: portraitOf(choice, cardId), skip: ['AttackObject', 'HealthObject'] });
     if (A['hero.choice.frame']) await place(A['hero.choice.frame'], attachedBase('hero.choice.frame', base));
-    if (S['hero.armor']) await place(S['hero.armor'], base, { keepRoot: true, show: ['Armor_L_mesh', 'Armor_R_mesh'] });
+    if (S['hero.armor']) {
+      // the FSM shows the shield and plays ArmorShield, which closes its two halves
+      await place(S['hero.armor'], base, { keepRoot: true, show: ['Armor_L_mesh', 'Armor_R_mesh'],
+        poses: clipEndPose(S['hero.armor'], 'Hero_Armor/Armor', 'ArmorShield') });
+    }
     for (const key of ['hero.choice.reroll', 'hero.choice.reroll.token'].filter((k) => A[k])) {
       await place(A[key], attachedBase(key, base));
     }
