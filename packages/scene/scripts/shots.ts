@@ -41,7 +41,9 @@ let stopping = false;
 
 /** Stops the run when the game has started: browser and server closed, this run's files removed. */
 async function guard(where: string): Promise<void> {
-  if (stopping || !gameRunning()) return;
+  // Once stopping, no checkpoint lets the run go on (no second browser, no PNG after the cleanup; review N13).
+  if (stopping) return new Promise<never>(() => undefined);
+  if (!gameRunning()) return;
   stopping = true;
   console.error(`shots: Hearthstone.exe started (${where}); stopped, ${written.length} files of this run removed`);
   for (const f of written) rmSync(f, { force: true });

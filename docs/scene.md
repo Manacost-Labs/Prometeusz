@@ -31,10 +31,15 @@ await scene.show(1, { animate: true, speed: 2 });   // resolves when the step's 
 - **The canvas after a rejection and after `dispose()`.** A rejected `createScene` frees everything it made but keeps
   the canvas's WebGL context: the same canvas can be passed to `createScene` again ("Повторить"). `dispose()` of a
   scene that was created loses the context: the next `createScene` goes to a new canvas.
-- **Deadlines of the scene's own downloads** (`src/fetch.ts`): `cards.json`, the `scene` section and its meshes, the
-  R3D export, the pack's models and `numbers.fnt` each get the response headers within 10 s and never wait more than
-  10 s for the next byte; past either the download is aborted and `createScene` rejects with `PackError`. The
-  number atlas's picture that does not come within 20 s gives the canvas atlas, as a missing atlas does.
+- **Deadlines of the scene's own downloads** (`src/fetch.ts`): `cards.json`, the `scene` section, its FSM and meshes,
+  the R3D export, the pack's models and `numbers.fnt` each get the response headers within 10 s and never wait more
+  than 10 s for the next byte; past either the download is aborted. At most 6 of them run at once, and a download's
+  clock starts when it runs, so a slow but live server (HTTP/1.1, 6 connections per host) is not cut off. What a
+  download past its deadline means:
+  - the `scene` section, its meshes, the R3D export, `cards.json`: `createScene` rejects with `PackError`;
+  - the section's FSM: the keyword spells show all their renderers (no idle pose);
+  - the pack's models (keyword spells while the pack has no `scene` section): those spells are not drawn;
+  - `numbers.fnt`, or the atlas picture not there within 20 s: the canvas atlas, as a missing atlas does.
 - Required and optional: only the manifest, `cards.json`, the tables and their textures are required. A required
   texture failing after `createScene` resolved emits `pack-error` (one that failed before anyone subscribed goes to the
   first subscriber); an optional picture (the pack's `images`: the gold
@@ -76,7 +81,8 @@ await scene.show(1, { animate: true, speed: 2 });   // resolves when the step's 
   required texture of the tables that failed. Returns the unsubscribe function.
 - `dispose()` deletes every texture (cards, stand-ins, fixed, the digit atlas) and the kit's geometry one by one while
   the renderer still knows them, then the actors, the boards' materials and the renderer, and loses the WebGL
-  context. Images arriving after it are dropped.
+  context. Images arriving after it, or after a rejected `createScene`, are dropped: tables and cards alike never
+  reach a renderer that let go.
 - `replay` is `BgReplay` of `@hearthpulse/hpr` (the contract names it `Replay`).
 
 The pure parts are exported for the player and the tests: `snapshot`, `frameContexts`, `choreograph`, `sceneAt`,
@@ -219,7 +225,13 @@ of the x4 combat at an unlimited frame rate; the same combat is then measured ag
   with the sword, the crosshairs and rings along the outline.
 - `test/pack.test.ts`: paths out of the pack refused; mesh ranges and indices checked.
 - `test/serve.test.ts`: the dev server answers 404 for `%5C.cache%5Cx` and other ways out.
-- `test/fetch.test.ts`: the deadlines of the scene's own downloads (no headers, a stalled body, the byte cap).
+- `test/fetch.test.ts`: the deadlines of the scene's own downloads (no headers, a stalled body and its message, the
+  byte cap), at most 6 at once against a slow server.
+- `test/create.test.ts`: `createScene` failure paths through `createSceneWith` with a stand-in view and images: a
+  failing table texture rejects with `PackError` without losing the context, the same canvas then works, `dispose()`
+  loses it; a failing warm-up likewise; late card pictures of the rejected scene never reach the renderer; a
+  `pack-error` before anyone listened reaches the first subscriber.
+- `test/events.test.ts`: the kept `pack-error` (first subscriber only, after a microtask, not after `clear()`).
 - `test/kit.test.ts`: a pack model read back into Unity space (X, `v`, winding, node matrices); broken GLBs refused,
   negative offsets too.
 - `test/section.test.ts`: a synthetic `scene` section: files in the pack, roots, portrait slot, frame attach, spell

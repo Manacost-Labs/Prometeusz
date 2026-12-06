@@ -108,6 +108,7 @@ export class CardTextures<T> {
   /** URLs loading whose arrival this object waits for, whoever started the load (preload, the first step). */
   private readonly watched = new Set<string>();
   private loading: { art: T | null; render: T | null } = { art: null, render: null };
+  private closed = false;
 
   constructor(hooks: CardHooks<T>) {
     this.hooks = hooks;
@@ -131,6 +132,7 @@ export class CardTextures<T> {
   }
 
   dispose(): void {
+    this.closed = true;
     for (const t of this.named.values()) this.hooks.dispose(t);
     this.named.clear();
     for (const t of [this.loading.art, this.loading.render]) if (t) this.hooks.dispose(t);
@@ -154,6 +156,7 @@ export class CardTextures<T> {
       this.watched.add(url);
       void cache.get(url).then((x) => {
         this.watched.delete(url);
+        if (this.closed) return;
         if (x) this.hooks.arrived();
         else this.missing(cardId, render);
       });
