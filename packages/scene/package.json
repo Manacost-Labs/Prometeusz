@@ -13,7 +13,7 @@
     "check": "tsc -p tsconfig.json && eslint . --max-warnings 0 && vitest run",
     "test": "vitest run",
     "dev": "vite",
-    "shots": "node scripts/shots.ts"
+    "shots": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/run-locked.ps1 node scripts/shots.ts"
   },
   "dependencies": {
     "@hearthpulse/hpr": "0.1.0",

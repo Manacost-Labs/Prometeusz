@@ -19,6 +19,8 @@ try {
         $gate.ReleaseMutex()
         $owns = $false
     }
+    # The shots refuse to start without it (they check the game themselves as well).
+    $env:HP_LOCKED = '1'
     & $Exe @Rest
     $code = $LASTEXITCODE
 } finally {

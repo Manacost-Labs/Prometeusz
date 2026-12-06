@@ -1,13 +1,50 @@
 // Snapshots of the scene's dev page on the real pack and a frame-time trace of a combat at x4.
-// Run under the shared-PC mutex and never while Hearthstone.exe runs:
-//   powershell -File packages/scene/scripts/run-locked.ps1 node packages/scene/scripts/shots.ts
+// Only through `npm run -w @hearthpulse/scene shots`: run-locked.ps1 takes the shared-PC mutex Hearthpulse.LocalCheck
+// and waits while Hearthstone.exe runs. The script checks the game itself too (review M1): before it starts, before
+// each page, snapshot and trace; when the game appears it stops, removes the files it wrote and exits with 3.
 // SHOTS_DIR (default packages/scene/shots/, git-ignored), HP_ASSETS_DIR / HP_SCENE_DIR as for the dev server,
 // CHROME (default Playwright's chromium-1255), GL=swiftshader for software rendering.
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { chromium, type Page } from 'playwright-core';
-import { createServer } from 'vite';
+import { chromium, type Browser, type Page } from 'playwright-core';
+import { createServer, type ViteDevServer } from 'vite';
+
+/** Hearthstone.exe is running (or the process list cannot be read: then it counts as running). */
+function gameRunning(): boolean {
+  try {
+    if (process.platform === 'win32') {
+      return /hearthstone\.exe/i.test(execFileSync('tasklist', ['/FI', 'IMAGENAME eq Hearthstone.exe', '/NH', '/FO', 'CSV'], { encoding: 'utf8' }));
+    }
+    return /hearthstone/i.test(execFileSync('ps', ['-A', '-o', 'comm='], { encoding: 'utf8' }));
+  } catch {
+    return true;
+  }
+}
+
+if (process.env.HP_LOCKED !== '1') {
+  console.error('shots: run through `npm run -w @hearthpulse/scene shots` (scripts/run-locked.ps1 holds Hearthpulse.LocalCheck)');
+  process.exit(2);
+}
+if (gameRunning()) {
+  console.error('shots: Hearthstone.exe is running; nothing was started');
+  process.exit(3);
+}
+
+let server: ViteDevServer | null = null;
+let browser: Browser | null = null;
+const written: string[] = [];
+
+/** Stops the run when the game has started: browser and server closed, this run's files removed. */
+async function guard(where: string): Promise<void> {
+  if (!gameRunning()) return;
+  console.error(`shots: Hearthstone.exe started (${where}); stopped, ${written.length} files of this run removed`);
+  for (const f of written) rmSync(f, { force: true });
+  await browser?.close().catch(() => undefined);
+  await server?.close().catch(() => undefined);
+  process.exit(3);
+}
 
 const here = fileURLToPath(new URL('.', import.meta.url));
 const root = resolve(here, '..');
@@ -38,18 +75,20 @@ const SHOTS: Shot[] = [
   { name: 'duos-partner', kind: 'Attack', nth: 0, at: (tl) => tl.duration, src: '/fixtures/duos-partner.web.hpr' },
 ];
 
-const server = await createServer({ configFile: join(root, 'vite.config.ts'), root, server: { port: 0 }, logLevel: 'error' });
+server = await createServer({ configFile: join(root, 'vite.config.ts'), root, server: { port: 0 }, logLevel: 'error' });
 await server.listen();
 const address = server.httpServer?.address();
 const port = typeof address === 'object' && address ? address.port : 5174;
 const base = `http://localhost:${port}/dev.html`;
 
-let browser = await chromium.launch({ executablePath: chrome, headless: true, args: [...gl, '--disable-gpu-vsync', '--disable-frame-rate-limit'] });
+await guard('before the browser');
+browser = await chromium.launch({ executablePath: chrome, headless: true, args: [...gl, '--disable-gpu-vsync', '--disable-frame-rate-limit'] });
 const hosts = new Map<string, number>();
 const problems: string[] = [];
 
 async function open(query: string, src = fixture): Promise<Page> {
-  const page = await browser.newPage({ viewport: { width: 1600, height: 960 }, deviceScaleFactor: 1 });
+  await guard('before a page');
+  const page = await (browser as Browser).newPage({ viewport: { width: 1600, height: 960 }, deviceScaleFactor: 1 });
   page.on('request', (r) => {
     const host = new URL(r.url()).host;
     hosts.set(host, (hosts.get(host) ?? 0) + 1);
@@ -95,6 +134,8 @@ for (const shot of SHOTS) {
   const t = shot.at(tl);
   await page.evaluate(`window.__scene.debug.seek(${step}, ${t}); window.__scene.debug.draw()`);
   await page.waitForTimeout(150);
+  await guard(`before ${shot.name}.png`);
+  written.push(join(out, `${shot.name}.png`));
   await page.locator('#stage').screenshot({ path: join(out, `${shot.name}.png`) });
   report[shot.name] = { step, kind: shot.kind, t: Math.round(t), duration: tl.duration };
   // Object centers in the 1600x900 frame: the player's side of the AC25 table (game | player).
@@ -120,7 +161,9 @@ async function measure(page: Page, trace: string | null): Promise<Record<string,
   await page.evaluate(`(async () => { const s = window.__scene; await s.show(${from - 1}, { animate: false, speed: 4 });
     for (let i = ${from}; i <= ${to}; i++) await s.debug.load(s.debug.textureUrls(i)); })()`);
   await page.waitForTimeout(500);
-  if (trace) await browser.startTracing(page, { path: trace, screenshots: false, categories: ['devtools.timeline', 'disabled-by-default-devtools.timeline.frame', 'blink', 'gpu'] });
+  await guard('before the x4 measure');
+  if (trace) written.push(trace);
+  if (trace) await (browser as Browser).startTracing(page, { path: trace, screenshots: false, categories: ['devtools.timeline', 'disabled-by-default-devtools.timeline.frame', 'blink', 'gpu'] });
   const frames = await page.evaluate<number[]>(`(async () => {
     const s = window.__scene; const times = []; let last = performance.now(); let run = true;
     const tick = (now) => { times.push(now - last); last = now; if (run) requestAnimationFrame(tick); };
@@ -128,7 +171,8 @@ async function measure(page: Page, trace: string | null): Promise<Record<string,
     for (let i = ${from}; i <= ${to}; i++) await s.show(i, { animate: true, speed: 4 });
     run = false; return times.slice(1);
   })()`);
-  if (trace) await browser.stopTracing();
+  if (trace) await (browser as Browser).stopTracing();
+  await guard('after the x4 measure');
   const sorted = [...frames].sort((a, b) => a - b);
   const p = (q: number): number => +(sorted[Math.min(sorted.length - 1, Math.floor(q * sorted.length))] ?? 0).toFixed(2);
   return { frames: frames.length, p50: p(0.5), p95: p(0.95), max: +(sorted.at(-1) ?? 0).toFixed(2), over50: frames.filter((f) => f > 50).length, over16_7: frames.filter((f) => f > 16.7).length };
@@ -137,7 +181,7 @@ async function measure(page: Page, trace: string | null): Promise<Record<string,
 const unlimited = await open('');
 const work = await measure(unlimited, join(out, 'trace-x4.json'));
 await unlimited.close();
-await browser.close();
+await (browser).close();
 // The same combat at the display's frame rate.
 browser = await chromium.launch({ executablePath: chrome, headless: true, args: gl });
 const paced = await open('');
@@ -145,9 +189,10 @@ const vsync = await measure(paced, null);
 await paced.close();
 report.perf = { steps: [from, to], gl: process.env.GL ?? 'd3d11', unlimited: work, vsync };
 
+await guard('before the reports');
 writeFileSync(join(out, 'positions.json'), JSON.stringify(positions, null, 1) + '\n');
 writeFileSync(join(out, 'network.json'), JSON.stringify(Object.fromEntries(hosts), null, 2) + '\n');
 writeFileSync(join(out, 'report.json'), JSON.stringify({ shots: report, cardAt, problems }, null, 2) + '\n');
 console.log(JSON.stringify({ out, report, hosts: Object.fromEntries(hosts), problems: problems.slice(0, 20) }, null, 2));
 await browser.close();
-await server.close();
+await (server).close();
