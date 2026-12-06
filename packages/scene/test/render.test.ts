@@ -5,7 +5,8 @@ import type { Mark } from '../src/marks.ts';
 import type { Obj } from '../src/model.ts';
 import { ICONS, PALETTE } from '../src/palette.ts';
 import { createActor, GEM_FIT, type ActorContext } from '../src/render/actors.ts';
-import type { Kit } from '../src/render/kit.ts';
+import type { Kit, Part } from '../src/render/kit.ts';
+import type { MatDef } from '../src/render/materials.ts';
 import { drawPartners, drawStepMarks } from '../src/render/marks-draw.ts';
 import { Digits, type BmFont } from '../src/render/numbers.ts';
 import { freeRenderer } from '../src/render/view.ts';
@@ -24,7 +25,15 @@ function font(): BmFont {
 
 const digits = new Digits(font(), new THREE.Texture());
 
-function context(): ActorContext {
+const BANNER: MatDef = {
+  name: 'Bacon_TechLevelBanner', shader: 'Custom/Card/Diffuse', queue: -1,
+  tex: { _MainTex: { url: 'banner', scale: [1, 1], offset: [0, 0], clamp: [false, false] } }, floats: {}, colors: {},
+};
+/** The tier flag of `Card_Play_Ally` as the section kit cuts it: the shield and the stars of tiers 1 and 2. */
+const FLAG: Part[] = ['Bacon_TechLevel_Shield', 'Stars/Lv1/Bacon_TechLevel_Star (1)', 'Stars/Lv2/Bacon_TechLevel_Star (2)', 'Stars/Lv2/Bacon_TechLevel_Star (3)']
+  .map((name, order) => ({ name: `Card_Play_Ally/TierShield/Root/${name}`, geometry: new THREE.BufferGeometry(), matrix: new THREE.Matrix4(), mats: [BANNER], portrait: null, order }));
+
+function context(flag = false): ActorContext {
   const at = (x: number, z: number): THREE.Matrix4 => new THREE.Matrix4().makeTranslation(x, 0, z);
   const kit: Kit = {
     boards: { tavern: [], combat: [] },
@@ -32,6 +41,7 @@ function context(): ActorContext {
       minion: { parts: [], anchors: { AttackUberText: at(-0.6, -0.7), HealthUberText: at(0.6, -0.7) } },
       minionGolden: { parts: [], anchors: { AttackUberText: at(-0.65, -0.75), HealthUberText: at(0.65, -0.75) } },
       hero: { parts: [], anchors: { HealthUberText: at(0.55, -0.6) } },
+      ...(flag ? { tierShield: { parts: FLAG, anchors: { TierShield: at(0, 0.97) } } } : {}),
     },
   };
   const tex = new THREE.Texture();
@@ -147,7 +157,22 @@ describe('a rejected createScene keeps the canvas context; dispose loses it (rev
   });
 });
 
-describe("the opponent's tavern tier in combat (QA Q4)", () => {
+/** Is the object drawn: it and every parent visible. */
+function shown(ob: THREE.Object3D): boolean {
+  for (let o: THREE.Object3D | null = ob; o; o = o.parent) if (!o.visible) return false;
+  return true;
+}
+
+/** Names of the drawn meshes of the actor's tier flag. */
+function flagParts(root: THREE.Object3D): string[] {
+  const out: string[] = [];
+  root.traverse((ob) => {
+    if (ob instanceof THREE.Mesh && ob.name.includes('/TierShield/') && shown(ob)) out.push(ob.name.slice(ob.name.indexOf('Root/') + 5));
+  });
+  return out.sort();
+}
+
+describe('the tavern tier (gaps.md B3, S7)', () => {
   const discs = (root: THREE.Object3D): THREE.Object3D[] => {
     const out: THREE.Object3D[] = [];
     root.traverse((ob) => {
@@ -156,16 +181,65 @@ describe("the opponent's tavern tier in combat (QA Q4)", () => {
     return out;
   };
 
-  it("a badge on the opponent's hero, none on ours", () => {
+  it('no tier on either hero: the game shows none on the opponent in combat', () => {
     const hero = all('hero')[0] as Obj;
-    const theirs = createActor('hero', context());
-    theirs.apply({ ...hero, side: 'O', tier: 5 }, 0);
-    expect(discs(theirs.root).map((d) => d.visible)).toEqual([true]);
-    const ours = createActor('hero', context());
-    ours.apply({ ...hero, side: 'L', tier: 5 }, 0);
-    expect(discs(ours.root).map((d) => d.visible)).toEqual([false]);
+    for (const side of ['O', 'L'] as const) {
+      const a = createActor('hero', context(true));
+      a.apply({ ...hero, side, tier: 5 }, 0);
+      expect(discs(a.root)).toEqual([]);
+      expect(flagParts(a.root)).toEqual([]);
+    }
   });
 
+  it("Bob: the tier shield with the stars of the tier, its field dark as in the game", () => {
+    const bob = createActor('bob', context(true));
+    bob.apply({ ...(all('bob')[0] as Obj), tier: 2 }, 0);
+    expect(flagParts(bob.root)).toEqual(['Bacon_TechLevel_Shield', 'Stars/Lv2/Bacon_TechLevel_Star (2)', 'Stars/Lv2/Bacon_TechLevel_Star (3)']);
+    let field: THREE.Mesh | undefined;
+    bob.root.traverse((ob) => { if (ob instanceof THREE.Mesh && ob.name.endsWith('/Bacon_TechLevel_Shield')) field = ob; });
+    expect((field?.material as THREE.ShaderMaterial).fragmentShader).toContain('smoothstep');
+    bob.apply({ ...(all('bob')[0] as Obj), tier: 1 }, 0);
+    expect(flagParts(bob.root)).toEqual(['Bacon_TechLevel_Shield', 'Stars/Lv1/Bacon_TechLevel_Star (1)']);
+  });
+
+  it("Bob's minions carry the flag of their tier; ours, a tavern spell (its render has its own) and a pack without the flag do not", () => {
+    const minion = all('minion')[0] as Obj;
+    const offer = createActor('minion', context(true));
+    offer.apply({ ...minion, side: 'B', tier: 2 }, 0);
+    expect(flagParts(offer.root)).toHaveLength(3);
+    const ours = createActor('minion', context(true));
+    ours.apply({ ...minion, side: 'L', tier: 2 }, 0);
+    expect(flagParts(ours.root)).toEqual([]);
+    const spell = createActor('spell', context(true));
+    spell.apply({ ...minion, kind: 'spell', side: 'B', tier: 1 }, 0);
+    expect(flagParts(spell.root)).toEqual([]);
+    const bare = createActor('minion', context(false));
+    bare.apply({ ...minion, side: 'B', tier: 2 }, 0);
+    expect(flagParts(bare.root)).toEqual([]);
+  });
+});
+
+describe('damage splats (gaps.md G12, G11)', () => {
+  const minion = all('minion')[0] as Obj;
+  const drawn = (root: THREE.Object3D): THREE.Object3D[] => digitMeshes(root).filter(shown);
+
+  it('a divine shield that took the hit shows "−0"', () => {
+    const a = createActor('minion', context());
+    a.apply({ ...minion, splat: 1, splatValue: 0 }, 0);
+    expect(drawn(a.root)).toHaveLength(3);
+  });
+
+  it("the splat stays when the dying card is gone; the card's own numbers go with it", () => {
+    const a = createActor('minion', context());
+    a.apply({ ...minion, alpha: 0, splat: 1, splatValue: 3 }, 0);
+    expect(a.root.visible).toBe(true);
+    expect(drawn(a.root)).toHaveLength(1);
+    a.apply({ ...minion, alpha: 0, splat: 0, splatValue: 0 }, 0);
+    expect(a.root.visible).toBe(false);
+  });
+});
+
+describe("the opponent's leaderboard tile in combat (QA Q4)", () => {
   it("the opponent's leaderboard tile has the target ring", () => {
     const tile = all('leader')[0] as Obj;
     const a = createActor('leader', context());

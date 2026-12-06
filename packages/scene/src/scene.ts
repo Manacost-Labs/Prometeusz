@@ -2,8 +2,8 @@
 // steps' snapshots and timelines, and plays a step on the animation clock. The scene at any moment is
 // `sceneAt(timeline(step), t)`; without animation it is `snapshot(step)`.
 import * as THREE from 'three';
-import type { BgReplay } from '@hearthpulse/hpr';
-import { choreograph, type Timeline } from './choreo.ts';
+import type { BgReplay, BgStep } from '@hearthpulse/hpr';
+import { choreograph, receives, type Timeline } from './choreo.ts';
 import { cardAt, type CardSpot } from './hit.ts';
 import type { Obj, SceneState } from './model.ts';
 import { artUrl, PackError, readPack, renderUrl, type PackInfo } from './pack.ts';
@@ -102,17 +102,28 @@ export class StepScenes {
     return s;
   }
 
+  /**
+   * The step's timeline. A step of a combat takes over what is left of the step before (splats, popping shields), so
+   * the timelines of a combat are built in order from the first one not yet kept.
+   */
   timeline(i: number): Timeline {
-    let tl = this.timelines.get(i);
-    if (!tl) {
-      const step = this.replay.steps[i];
-      if (!step) throw new RangeError(`step ${i}`);
-      tl = choreograph(this.snapshot(i - 1), step, this.snapshot(i));
-      this.timelines.set(i, tl);
-      if (this.timelines.size > 64) this.timelines.delete(this.timelines.keys().next().value as number);
-      this.durations.set(i, tl.duration);
+    const kept = this.timelines.get(i);
+    if (kept) return kept;
+    const steps = this.replay.steps;
+    if (!steps[i]) throw new RangeError(`step ${i}`);
+    let from = i;
+    while (from > 0 && receives(steps[from] as BgStep) && !this.timelines.has(from - 1)) from--;
+    let tl: Timeline | undefined;
+    for (let k = from; k <= i; k++) {
+      const step = steps[k] as BgStep;
+      const before = steps[k - 1];
+      const carry = k > 0 && receives(step) ? this.timelines.get(k - 1)?.carry : undefined;
+      tl = this.timelines.get(k) ?? choreograph(this.snapshot(k - 1), step, this.snapshot(k), { carry, before });
+      this.timelines.set(k, tl);
+      this.durations.set(k, tl.duration);
     }
-    return tl;
+    while (this.timelines.size > 64) this.timelines.delete(this.timelines.keys().next().value as number);
+    return tl as Timeline;
   }
 
   /** Milliseconds at x1; kept for every step (the player's timeline asks for all of them). */
@@ -436,6 +447,11 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
   const frame = (now: number): void => {
     raf = requestAnimationFrame(frame);
     const changed = playback.tick(now);
+    // A step that just ended: its snapshot waits a frame for a step played right after it.
+    if (playback.ended) {
+      playback.ended = false;
+      return;
+    }
     // Under reduced motion idle effects stand still: draw only when something changed or marks still fade in.
     if (!changed && playback.reducedMotion && (playback.marksAlpha(marksOn) >= 1 || !marksOn)) return;
     playback.dirty = false;

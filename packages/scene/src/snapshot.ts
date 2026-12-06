@@ -1,7 +1,7 @@
 import type { BgCard, BgFrame, BgStep } from '@hearthpulse/hpr';
 import {
-  BUTTONS, FRIENDLY_HERO, FRIENDLY_HERO_POWER, FRIENDLY_PLAY, LEADERBOARD, OPPOSING_HERO, OPPOSING_HERO_POWER,
-  OPPOSING_PLAY, choicePlace, handPlace, leaderPlace, slotPosition, type Vec3,
+  BUTTONS, FRIENDLY_HERO, FRIENDLY_HERO_POWER, FRIENDLY_PLAY, HAND, LEADERBOARD, OPPOSING_HERO, OPPOSING_HERO_POWER,
+  OPPOSING_PLAY, SPELL_TOKEN, choicePlace, handPlace, leaderPlace, slotPosition, type Vec3,
 } from './layout.ts';
 import type { Obj, ObjKind, SceneState, Tone } from './model.ts';
 
@@ -110,11 +110,8 @@ export function snapshot(frame: BgFrame, ctx: FrameContext): SceneState {
     if (c.zone !== 'PLAY') continue;
     if (c.type === 'HERO') {
       if (c.side === 'L') put(cardObj(c, 'hero', FRIENDLY_HERO.center, FRIENDLY_HERO.scale, cards));
-      else if (c.side === 'O' && combat) {
-        // The opponent's tavern tier is the one of its leaderboard row (design.md §Р1).
-        const row = frame.leaderboard.find((l) => !l.local && l.heroCardId === c.cardId);
-        put({ ...cardObj(c, 'hero', OPPOSING_HERO.center, OPPOSING_HERO.scale, cards), tier: row?.tier ?? c.tier });
-      }
+      // The game shows no tavern tier on the opponent's hero in combat (recording 0:14, 8:10.9, 14:39).
+      else if (c.side === 'O' && combat) put({ ...cardObj(c, 'hero', OPPOSING_HERO.center, OPPOSING_HERO.scale, cards), tier: 0 });
     } else if (c.type === 'HERO_POWER') {
       if (c.side === 'L') {
         put({ ...cardObj(c, 'heroPower', FRIENDLY_HERO_POWER.center, FRIENDLY_HERO_POWER.scale, cards), used: ctx.heroPowerUsed });
@@ -133,7 +130,9 @@ export function snapshot(frame: BgFrame, ctx: FrameContext): SceneState {
     const offer = row(inPlay('B').filter((c) => c.type !== 'HERO' && c.type !== 'HERO_POWER'));
     offer.forEach((c, i) => {
       const kind: ObjKind = c.type === 'MINION' ? 'minion' : 'spell';
-      put(cardObj(c, kind, slotPosition(OPPOSING_PLAY, i, offer.length), OPPOSING_PLAY.scale, cards));
+      const [x, y, z] = slotPosition(OPPOSING_PLAY, i, offer.length);
+      // A tavern spell's token stands a little above the slot center (recording 0:21).
+      put(cardObj(c, kind, [x, y, kind === 'spell' ? z + SPELL_TOKEN.dz : z], OPPOSING_PLAY.scale, cards));
     });
   }
   if (combat) {
@@ -158,7 +157,7 @@ export function snapshot(frame: BgFrame, ctx: FrameContext): SceneState {
   const hand = live.filter((c) => c.side === 'L' && c.zone === 'HAND').sort((a, b) => a.position - b.position || a.id - b.id);
   hand.forEach((c, i) => {
     const { pos, rot } = handPlace(i, hand.length);
-    put({ ...cardObj(c, 'hand', pos, 1, cards), rot });
+    put({ ...cardObj(c, 'hand', pos, HAND.cardScale, cards), rot });
   });
 
   // Bob and the tavern buttons.
@@ -187,14 +186,17 @@ export function snapshot(frame: BgFrame, ctx: FrameContext): SceneState {
   // Leaderboard tiles by place; in combat the opponent's tile is marked.
   const against = combat ? live.find((c) => c.side === 'O' && c.zone === 'PLAY' && c.type === 'HERO')?.cardId : undefined;
   [...frame.leaderboard].sort((a, b) => a.place - b.place || a.slot - b.slot).forEach((l, i) => {
+    const opponent = against !== undefined && !l.local && l.heroCardId === against;
+    const [x, y, z] = leaderPlace(i);
     put({
-      ...blank(`lead:${l.slot}`, 'leader', leaderPlace(i), LEADERBOARD.scale),
+      // The opponent's tile stands out to the right, as in the game.
+      ...blank(`lead:${l.slot}`, 'leader', [opponent ? x + LEADERBOARD.opponent : x, y, z], LEADERBOARD.scale),
       cardId: l.heroCardId,
       health: l.health,
       armor: l.armor,
       tier: l.tier,
       used: l.dead,
-      opponent: against !== undefined && !l.local && l.heroCardId === against,
+      opponent,
     });
   });
 
@@ -215,8 +217,9 @@ export function snapshot(frame: BgFrame, ctx: FrameContext): SceneState {
  */
 export function probes(): Obj[] {
   const at: Vec3 = [-7.8, -20, -5];
+  // Bob's offers (side B) with a tier: their tier flags compile too.
   const minion = (key: string, golden: boolean): Obj => ({
-    ...blank(key, 'minion', at, 1), cardId: '', golden, taunt: true, shield: 1, reborn: true, poisonous: !golden,
+    ...blank(key, 'minion', at, 1), side: 'B', tier: 1, cardId: '', golden, taunt: true, shield: 1, reborn: true, poisonous: !golden,
     venomous: golden, windfury: true, stealth: true, frozen: true, deathrattle: true, splat: 1, splatValue: 1,
   });
   return [
@@ -228,7 +231,7 @@ export function probes(): Obj[] {
     { ...blank('btn:upgrade', 'button', at, 1), cardId: '' },
     { ...blank('btn:refresh', 'button', at, 1), cardId: '' },
     { ...blank('btn:freeze', 'button', at, 1), cardId: '' },
-    ...(['spell', 'hand', 'choice', 'trinket', 'leader'] as const).map((k) => ({ ...blank(`probe:${k}`, k, at, 1), cardId: '' })),
+    ...(['spell', 'hand', 'choice', 'trinket', 'leader'] as const).map((k) => ({ ...blank(`probe:${k}`, k, at, 1), cardId: '', side: 'B' as const, tier: 1 })),
   ];
 }
 

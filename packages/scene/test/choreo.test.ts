@@ -1,11 +1,11 @@
 import type { BgFrame, BgStep, StepKind } from '@hearthpulse/hpr';
 import { describe, expect, it } from 'vitest';
 import { choreograph, sceneAt, type Lane, type Timeline } from '../src/choreo.ts';
-import { project } from '../src/layout.ts';
+import { HERO_STOP, OPPOSING_HERO, project } from '../src/layout.ts';
 import type { SceneState } from '../src/model.ts';
 import { StepScenes } from '../src/scene.ts';
 import { snapshot } from '../src/snapshot.ts';
-import { KIND_MS, PART, PAUSE } from '../src/timings.ts';
+import { CLIENT, KIND_MS, PART, PAUSE, VIDEO } from '../src/timings.ts';
 import { fixtureReplay, games, synthetic } from './fixtures.ts';
 
 const KINDS: StepKind[] = [
@@ -61,8 +61,9 @@ describe('timings (AC10)', () => {
     expect(choreograph(state, { frame, changes: [] }, state).duration).toBe(PART.tie + PAUSE);
   });
 
-  it('the attack is the client clip and controller timing: ready 250, move 120, recoil 483', () => {
-    expect(KIND_MS.Attack).toBe(250 + 120 + 483);
+  it('the attack: thrown when the birth state ends (533), move 120, then the recoil 483', () => {
+    expect(PART.attackImpact).toBe(533 + 120);
+    expect(KIND_MS.Attack).toBe(533 + 120 + 483);
   });
 });
 
@@ -167,28 +168,43 @@ describe('combat order of wave 1 (AC11)', () => {
     expect(tl.impact).toBe(impact);
     const splatted = new Set(tl.tracks.filter((t) => t.lane === 'damage' && t.prop === 'splatValue' && t.to !== 0).map((t) => t.key));
     expect([...splatted].sort()).toEqual(['c5', 'c8']);
-    const numbers = tl.tracks.filter((t) => t.lane === 'damage' && t.prop === 'splat');
-    expect(Math.max(...numbers.map((t) => t.start + t.dur)) - (impact as number)).toBe(PART.damageNumber);
+    // A splat lives 1.3 s from the impact: past the step's end it switches off there and goes on in the next step.
+    const tail = tl.carry.filter((t) => t.prop === 'splat');
+    expect(new Set(tail.map((t) => t.key))).toEqual(new Set(['c5', 'c8']));
+    expect(Math.max(...tail.map((t) => t.start + t.dur))).toBe((impact as number) + VIDEO.splat - tl.duration);
+    expect(sceneAt(tl, tl.duration - 1).objects.c8?.splat).toBe(1);
+    expect(sceneAt(tl, tl.duration).objects.c8?.splat).toBe(0);
     expect(laneStart(tl, 'death')).toBeNull();
   });
 
-  it('ATTACK with DIVINE_SHIELD 1 -> 0: the shields pop from the impact, no damage number', () => {
+  it('ATTACK with DIVINE_SHIELD 1 -> 0: "−0" on both, the shields hold 0.6 s, then pop into the next step', () => {
     const { tl } = stepOf('Attack', 1);
     const impact = tl.impact as number;
-    const shields = tl.tracks.filter((t) => t.lane === 'shield');
-    expect(shields.map((t) => t.key).sort()).toEqual(['c4', 'c7']);
-    for (const t of shields) {
-      expect(t.start).toBe(impact);
-      expect([t.from, t.to]).toEqual([1, 0]);
+    const pops = tl.tracks.filter((t) => t.lane === 'shield' && t.ease !== 'step');
+    expect(pops.map((t) => t.key).sort()).toEqual(['c4', 'c7']);
+    for (const t of pops) {
+      expect(t.start).toBe(impact + CLIENT.shieldWait);
+      expect([t.from, t.to, t.dur]).toEqual([1, 0, CLIENT.shieldPop]);
     }
-    expect(tl.tracks.some((t) => t.lane === 'damage')).toBe(false);
+    const zero = tl.tracks.filter((t) => t.lane === 'damage' && t.prop === 'splat' && t.to === 1);
+    expect(zero.map((t) => [t.key, t.start]).sort()).toEqual([['c4', impact], ['c7', impact]]);
+    expect(tl.tracks.some((t) => t.prop === 'splatValue' && t.to !== 0)).toBe(false);
+    // Gone 1.2 s after the hit (video 1.15 s): the rest of the pop runs in the next step.
+    const rest = tl.carry.filter((t) => t.prop === 'shield');
+    expect(Math.max(...rest.map((t) => t.start + t.dur)) + tl.duration - impact).toBe(CLIENT.shieldWait + CLIENT.shieldPop);
   });
 
-  it('DEATHS with a summon: shake and vanish, then the summon lands, then neighbours close up', () => {
+  it('DEATHS with a summon: the dying stand, vanish within a frame, then the summon lands, then neighbours close up', () => {
     const { tl } = stepOf('Deaths');
     const death = laneStart(tl, 'death');
     const summon = laneStart(tl, 'summon');
-    expect(death).toBe(0);
+    expect(death).toBe(PART.deathHold);
+    const vanish = tl.tracks.filter((t) => t.lane === 'death');
+    expect(vanish.map((t) => [t.prop, t.from, t.to, t.dur])).toEqual([['alpha', 1, 0, VIDEO.vanish]]);
+    // The splat of the attack before stays on the spot after the card is gone (video 18.717 -> 19.03 s).
+    const after = sceneAt(tl, PART.deathHold + VIDEO.vanish + 50).objects.c8;
+    expect(after?.alpha).toBe(0);
+    expect(after?.splat).toBe(1);
     expect(summon).not.toBeNull();
     expect(death as number).toBeLessThanOrEqual(summon as number);
     expect(tl.tracks.filter((t) => t.lane === 'death').every((t) => t.key === 'c8')).toBe(true);
@@ -249,7 +265,7 @@ describe('combat order of wave 1 (AC11)', () => {
     expect(tl.impact).toBe(PART.heroImpact);
     const number = tl.tracks.find((t) => t.prop === 'splatValue' && t.to === 4);
     expect(number?.key).toBe('c6');
-    expect(number?.start).toBe(PART.heroImpact);
+    expect(number?.start).toBe(PART.heroImpact + VIDEO.heroSplat);
     expect(tl.tracks.some((t) => t.key === 'c1' && t.lane === 'lunge')).toBe(true);
     expect(tl.duration).toBe(KIND_MS.CombatEnd + PAUSE);
   });
@@ -306,7 +322,7 @@ describe('CombatEnd LOSS (QA Q8)', () => {
     expect(tl.impact).toBe(PART.heroImpact);
     const number = tl.tracks.find((t) => t.prop === 'splatValue' && t.to === 5);
     expect(number?.key).toBe('c1');
-    expect(number?.start).toBe(PART.heroImpact);
+    expect(number?.start).toBe(PART.heroImpact + VIDEO.heroSplat);
     expect(tl.tracks.some((t) => t.key === 'c6' && t.lane === 'lunge')).toBe(true);
     expect(tl.tracks.some((t) => t.key === 'c1' && t.lane === 'lunge')).toBe(false);
     expect(tl.duration).toBe(KIND_MS.CombatEnd + PAUSE);
@@ -345,5 +361,103 @@ describe('tavern steps', () => {
     expect(Math.min(...inn.map((t) => t.start))).toBeGreaterThanOrEqual(Math.max(...out.map((t) => t.start)));
     const starts = inn.map((t) => t.start);
     expect([...starts].sort((a, b) => a - b)).toEqual(starts);
+  });
+});
+
+describe('timings of the recording (gaps.md §3, AC25)', () => {
+  const steps = new StepScenes(AC11);
+  const at = (kind: StepKind, nth = 0): Timeline => steps.timeline(stepOf(kind, nth).i);
+
+  it('a minion attack: risen at 0.2 s, thrown at 0.533 s, impact at 0.653 s, back in its slot 40 ms later', () => {
+    const tl = at('Attack');
+    const rise = tl.tracks.filter((t) => t.key === 'c5' && t.lane === 'windup');
+    expect(Math.max(...rise.map((t) => t.start + t.dur))).toBe(VIDEO.readyAttack);
+    expect(laneStart(tl, 'lunge')).toBe(CLIENT.attackBirth);
+    expect(tl.impact).toBe(653);
+    const home = tl.tracks.filter((t) => t.key === 'c5' && t.lane === 'main' && (t.prop === 'x' || t.prop === 'z'));
+    for (const t of home) expect([t.start, t.dur]).toEqual([653, VIDEO.attackReturn]);
+  });
+
+  it('the dying vanish 1 s after the impact of the attack before', () => {
+    const attack = at('Attack');
+    const deaths = at('Deaths');
+    expect(attack.duration - (attack.impact as number) + (laneStart(deaths, 'death') as number)).toBe(VIDEO.impactToDeath);
+  });
+
+  it('a splat carried into a step of the same combat plays there; a step outside it does not take it', () => {
+    const attack = at('Attack');
+    const deaths = at('Deaths');
+    const taken = deaths.tracks.filter((t) => t.lane === 'carry');
+    expect(taken.length).toBeGreaterThan(0);
+    expect(taken.every((t) => attack.carry.some((c) => c.key === t.key && c.prop === t.prop))).toBe(true);
+    const tavern = synthetic(['E 1 L PLAY 0 TB_BaconShop_HERO_01 HERO HEALTH=30', 'T 1 10', 'T 2 20']);
+    const s = new StepScenes(tavern);
+    const prev = s.snapshot(0);
+    const tl = choreograph(prev, tavern.steps[1] as BgStep, s.snapshot(1), {
+      carry: [{ key: 'c1', prop: 'splat', start: 0, dur: 100, from: 1, to: 0, ease: 'linear', lane: 'carry' }],
+    });
+    expect(tl.tracks.some((t) => t.lane === 'carry')).toBe(false);
+  });
+
+  it('combat start: the table turns over in 0.13 s, the first attack begins 0.48 s later', () => {
+    const tl = at('CombatStart');
+    expect(tl.tracks.find((t) => t.prop === 'board')?.start).toBe(VIDEO.boardTurn / 2);
+    expect(tl.duration).toBe(VIDEO.boardTurn + VIDEO.combatHold);
+  });
+
+  it('the hero hits right at the other hero', () => {
+    const tl = at('CombatEnd');
+    const x = tl.tracks.find((t) => t.key === 'c1' && t.lane === 'lunge' && t.prop === 'x');
+    const z = tl.tracks.find((t) => t.key === 'c1' && t.lane === 'lunge' && t.prop === 'z');
+    const target = tl.prev.objects.c6 ?? { x: OPPOSING_HERO.center[0], z: OPPOSING_HERO.center[2] };
+    expect(Math.hypot((x?.to as number) - target.x, (z?.to as number) - target.z)).toBeCloseTo(HERO_STOP, 6);
+    expect(x?.dur).toBe(CLIENT.moveToTarget);
+    const back = tl.tracks.filter((t) => t.key === 'c1' && t.lane === 'tail' && t.ease === 'outExpo');
+    expect(back.every((t) => t.dur === CLIENT.heroMoveBack)).toBe(true);
+  });
+});
+
+describe("the hero's own attack before the combat end (fixture battlegrounds-steps)", () => {
+  const replay = fixtureReplay('battlegrounds-steps');
+  const steps = new StepScenes(replay);
+  const ends = replay.steps.map((s, i) => [s, i] as const).filter(([s]) => s.frame.kind === 'CombatEnd').map(([, i]) => i);
+
+  it('one hit: the combat end after it does not throw the hero again, and the table turns 0.8 s after the impact', () => {
+    let seen = 0;
+    for (const i of ends) {
+      const before = steps.timeline(i - 1);
+      if (before.kind !== 'Attack' || before.tracks.every((t) => t.lane !== 'tail')) continue;
+      const end = steps.timeline(i);
+      expect(end.tracks.some((t) => t.lane === 'lunge'), `step ${i}`).toBe(false);
+      expect(end.duration).toBe(PART.afterHeroAttack + PAUSE);
+      expect(before.duration - (before.impact as number) + end.duration).toBe(VIDEO.heroAfter);
+      seen++;
+    }
+    expect(seen).toBeGreaterThan(0);
+  });
+});
+
+describe('tavern rows from Bob (recording 10:59.38, 7:22.77)', () => {
+  const steps = new StepScenes(fixtureReplay('battlegrounds-steps'));
+  const find = (kind: StepKind): Timeline => steps.timeline(steps.replay.steps.findIndex((s) => s.frame.kind === kind));
+
+  it('refresh: the old row is gone within two frames, the new one flies out of Bob and is in place at 0.27 s', () => {
+    const tl = find('Refresh');
+    const out = tl.tracks.filter((t) => t.lane === 'leave' && t.prop === 'alpha');
+    expect(Math.max(...out.map((t) => t.start + t.dur))).toBe(VIDEO.rowOut);
+    const fly = tl.tracks.filter((t) => t.lane === 'main' && t.prop === 'x');
+    expect(fly.length).toBeGreaterThan(0);
+    for (const t of fly) {
+      expect(t.from).toBe(OPPOSING_HERO.center[0]);
+      expect(t.start + t.dur).toBe(VIDEO.rowIn);
+    }
+  });
+
+  it('a new turn after a combat: the table turns over in 0.13 s, then the row is in place 0.27 s later', () => {
+    const i = steps.replay.steps.findIndex((st, k) => st.frame.kind === 'TurnStart' && steps.snapshot(k - 1).board === 'combat');
+    const tl = steps.timeline(i);
+    expect(tl.tracks.find((t) => t.prop === 'board')?.start).toBe(VIDEO.boardTurn / 2);
+    const fly = tl.tracks.filter((t) => t.lane === 'main' && t.prop === 'x');
+    for (const t of fly) expect(t.start + t.dur).toBe(VIDEO.boardTurn + VIDEO.rowIn);
   });
 });

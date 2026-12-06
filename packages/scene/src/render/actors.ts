@@ -3,6 +3,7 @@
 // hand, the choice and tavern spells (AC9: renders from the site's CDN). Each actor draws one `Obj` of the scene
 // state; it holds no timing of its own.
 import * as THREE from 'three';
+import { BOB_TIER, SPELL_TOKEN } from '../layout.ts';
 import type { Obj, ObjKind } from '../model.ts';
 import type { Kit, Part, Template, TemplateName } from './kit.ts';
 import { actorFx, makeMaterial, setMainTexture, type ActorFx, type SceneMaterial, type TexGetter } from './materials.ts';
@@ -27,8 +28,11 @@ export interface ActorContext {
 }
 
 const DIGIT_EM = 0.5;
-/** Widest a stat number may be on its gem (world units at scale 1); longer ones ("2,9k") shrink, as in the game. Калибровать. */
-export const GEM_FIT = 0.62;
+/**
+ * Widest a stat number may be on its gem (world units at scale 1), as UberText fits its box (`m_Width` 0.45, plus
+ * our atlas's outline). Set by the recording (8:10.9): "201" is 41 px of 1920x1080 on the opponent's row.
+ */
+export const GEM_FIT = 0.58;
 /** Card render size in world units at scale 1 (360x546 renders). Калибровать. */
 const CARD_W = 2.0;
 const CARD_H = (CARD_W * 546) / 360;
@@ -96,13 +100,17 @@ class Num {
 }
 
 /** A flat textured quad lying on the table (Unity XZ plane), top of the image towards +z; its faces point down, so
- * its materials are double-sided. */
-function flatQuad(w: number, h: number): THREE.BufferGeometry {
+ * its materials are double-sided. `cut`: the share of the image's height left out at its bottom. */
+function flatQuad(w: number, h: number, cut = 0): THREE.BufferGeometry {
   const g = new THREE.PlaneGeometry(w, h);
   g.rotateX(-Math.PI / 2);
   // PlaneGeometry's +y (image top) went to -z; Unity's screen-up is +z.
   g.scale(1, 1, -1);
   const n = g.getAttribute('position').count;
+  if (cut > 0) {
+    const uv = g.getAttribute('uv');
+    for (let i = 0; i < n; i++) uv.setY(i, cut + uv.getY(i) * (1 - cut));
+  }
   g.setAttribute('uv1x', g.getAttribute('uv'));
   g.setAttribute('color4', new THREE.BufferAttribute(new Float32Array(n * 4).fill(1), 4));
   return g;
@@ -128,6 +136,8 @@ const scaleOf = new THREE.Vector3();
 
 export abstract class Actor {
   readonly root = new THREE.Group();
+  /** All of the actor but its damage splat, which stays after a dying card is gone (video 18.717 -> 19.03 s). */
+  protected readonly body = new THREE.Group();
   readonly fx = actorFx();
   protected readonly mats: SceneMaterial[] = [];
   protected readonly owned: { dispose(): void }[] = [];
@@ -139,6 +149,7 @@ export abstract class Actor {
     this.kind = kind;
     this.ctx = ctx;
     this.root.matrixAutoUpdate = false;
+    this.root.add(this.body);
   }
 
   /** Draws the object as it is at this moment. `time` (s) drives the shake. */
@@ -150,7 +161,8 @@ export abstract class Actor {
     m.scale(scaleOf.set(s, s, s));
     m.setPosition(o.x + shake, o.y + o.lift, o.z);
     this.root.matrixWorldNeedsUpdate = true;
-    this.root.visible = o.alpha > 0.001;
+    this.root.visible = o.alpha > 0.001 || o.splat > 0.001;
+    this.body.visible = o.alpha > 0.001;
     this.fx.fade.value = o.alpha;
     this.fx.flash.value = o.flash;
     this.fx.death.value = o.dissolve;
@@ -165,7 +177,7 @@ export abstract class Actor {
 
   protected abstract update(o: Obj): void;
 
-  protected add(objects: readonly THREE.Object3D[], parent: THREE.Object3D = this.root): void {
+  protected add(objects: readonly THREE.Object3D[], parent: THREE.Object3D = this.body): void {
     for (const ob of objects) parent.add(ob);
   }
 
@@ -177,7 +189,7 @@ export abstract class Actor {
     const g = new THREE.Group();
     const t = this.template(name);
     if (t) this.add(partMeshes(t.parts, this.ctx, this.fx, this.mats, portraits), g);
-    this.root.add(g);
+    this.body.add(g);
     return g;
   }
 
@@ -238,31 +250,84 @@ class Splat {
     this.group.removeFromParent();
   }
 
+  /** A splat of 0 is the "−0" of a divine shield that took the hit (video 14.733 s). */
   set(alpha: number, value: number): void {
-    this.group.visible = alpha > 0.001 && value > 0;
+    this.group.visible = alpha > 0.001;
     this.fade.value = alpha;
     this.scale.scale.setScalar(0.6 + 0.4 * Math.min(alpha * 1.2, 1));
     this.num.set(`-${value}`, TONES.plain, true);
   }
 }
 
+const DARK_VERT = /* glsl */ `
+varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`;
+// The purple field of the tier shield turned to the dark metal of Bob's tier shield in the game; the grey rim stays.
+const DARK_FRAG = /* glsl */ `
+uniform sampler2D map; uniform float uFade; varying vec2 vUv;
+void main(){ vec3 t = texture2D(map, vUv).rgb; float sat = max(t.r, max(t.g, t.b)) - min(t.r, min(t.g, t.b));
+  vec3 c = mix(t, vec3(0.13, 0.12, 0.14) + t * 0.1, smoothstep(0.12, 0.35, sat));
+  gl_FragColor = vec4(c, uFade); }`;
+
+/**
+ * The tavern tier flag (`TierShield` of Card_Play_Ally: the shield and the stars of the tier); `dark`: Bob's tier
+ * shield, dark metal in the game (its own prefab is not exported yet, P2d). Null in a pack without the `scene` section.
+ */
+function tierFlag(
+  ctx: ActorContext, fx: ActorFx, mats: SceneMaterial[], owned: { dispose(): void }[], at: THREE.Matrix4, scale: number, dark: boolean,
+): { group: THREE.Group; set(tier: number): void } | null {
+  const t = ctx.kit.templates.tierShield;
+  if (!t) return null;
+  const group = new THREE.Group();
+  group.matrixAutoUpdate = false;
+  group.matrix.copy(at).multiply(new THREE.Matrix4().makeScale(scale, scale, scale));
+  const stars: [number, THREE.Object3D][] = [];
+  partMeshes(t.parts, ctx, fx, mats, []).forEach((mesh, i) => {
+    const part = t.parts[i];
+    const lv = /\/Stars\/Lv(\d)\//.exec(part?.name ?? '')?.[1];
+    if (lv) stars.push([Number(lv), mesh]);
+    const tex = part?.mats[0]?.tex._MainTex;
+    if (dark && tex && part.name.endsWith('/Bacon_TechLevel_Shield') && mesh instanceof THREE.Mesh) {
+      const mat = new THREE.ShaderMaterial({
+        uniforms: { map: { value: ctx.tex(tex) }, uFade: fx.fade },
+        vertexShader: DARK_VERT, fragmentShader: DARK_FRAG, transparent: true, side: THREE.DoubleSide,
+      });
+      mesh.material = mat;
+      owned.push(mat);
+    }
+    group.add(mesh);
+  });
+  let shown = -1;
+  return {
+    group,
+    set(tier: number): void {
+      group.visible = tier > 0;
+      const lv = Math.min(tier, 7);
+      if (lv === shown) return;
+      shown = lv;
+      for (const [n, mesh] of stars) mesh.visible = n === lv;
+    },
+  };
+}
+
 /** Card_Play_Ally: portrait, frame (normal or golden), gems with numbers, keyword spells, damage splat. */
 class MinionActor extends Actor {
   private golden: boolean | null = null;
-  private body: THREE.Group | null = null;
+  private frameGroup: THREE.Group | null = null;
   private portraits: SceneMaterial[] = [];
   private attack: Num | null = null;
   private health: Num | null = null;
   private readonly spells = new Map<string, THREE.Group>();
   private splat: Splat | null = null;
+  /** The tier flag over an offer of Bob's (built when first needed). */
+  private flag: { group: THREE.Group; set(tier: number): void } | null | undefined;
 
   constructor(ctx: ActorContext) {
     super('minion', ctx);
   }
 
   private rebuild(golden: boolean): void {
-    if (this.body) {
-      this.body.removeFromParent();
+    if (this.frameGroup) {
+      this.frameGroup.removeFromParent();
       for (const m of this.mats.splice(0)) m.dispose();
       for (const g of this.spells.values()) g.removeFromParent();
       this.spells.clear();
@@ -273,16 +338,31 @@ class MinionActor extends Actor {
       }
     }
     this.portraits = [];
+    if (this.flag) {
+      this.flag.group.removeFromParent();
+      this.flag = undefined;
+    }
     const name: TemplateName = golden ? 'minionGolden' : 'minion';
-    this.body = this.build(this.template(name) ? name : 'minion', this.portraits);
+    this.frameGroup = this.build(this.template(name) ? name : 'minion', this.portraits);
     const anchors = (this.template(name) ?? this.template('minion'))?.anchors ?? {};
     // The old frame's numbers leave the scene with it (review M4).
     this.attack?.dispose();
     this.health?.dispose();
     this.attack = new Num(this.ctx.digits, this.fx.fade, DIGIT_EM, anchors.AttackUberText ?? null, { fit: GEM_FIT });
     this.health = new Num(this.ctx.digits, this.fx.fade, DIGIT_EM, anchors.HealthUberText ?? null, { fit: GEM_FIT });
-    this.root.add(this.attack.mesh, this.health.mesh);
+    this.body.add(this.attack.mesh, this.health.mesh);
     this.golden = golden;
+  }
+
+  /** Bob's offers carry their tier flag over the portrait (`TierShield`, shown by `TECH_LEVEL`). */
+  private tierFlag(tier: number): void {
+    if (tier <= 0 && !this.flag) return;
+    if (this.flag === undefined) {
+      const at = this.ctx.kit.templates.tierShield?.anchors.TierShield ?? new THREE.Matrix4();
+      this.flag = tierFlag(this.ctx, this.fx, this.mats, this.owned, at, 1, false);
+      if (this.flag) this.body.add(this.flag.group);
+    }
+    this.flag?.set(tier);
   }
 
   private spell(name: TemplateName, on: boolean): THREE.Group | null {
@@ -317,6 +397,7 @@ class MinionActor extends Actor {
     this.spell('deathrattle', o.deathrattle);
     // Frost: the client's frozen spell when the kit has it, else our tint of the portrait.
     if (this.spell('frozen', o.frozen)) this.fx.frost.value = 0;
+    this.tierFlag(o.side === 'B' ? o.tier : 0);
     if (o.splat > 0 && !this.splat) {
       this.splat = new Splat(this, this.ctx, this.mats, 1);
       this.owned.push(this.splat);
@@ -331,7 +412,7 @@ class MinionActor extends Actor {
   }
 }
 
-/** A dark disc with a number lying on the table: the tavern tier of Bob and of the opponent (not exported). */
+/** A dark disc with a number lying on the table: Bob's tier when the pack has no tier shield (no `scene` section). */
 function tierBadge(ctx: ActorContext, fx: ActorFx, x: number, z: number): { disc: THREE.Mesh; num: Num; owned: { dispose(): void }[] } {
   const mat = new THREE.MeshBasicMaterial({ color: 0x1a120b, transparent: true, opacity: 0.85, depthWrite: false, side: THREE.DoubleSide });
   const geo = new THREE.CircleGeometry(0.32, 32).rotateX(-Math.PI / 2);
@@ -342,13 +423,12 @@ function tierBadge(ctx: ActorContext, fx: ActorFx, x: number, z: number): { disc
   return { disc, num, owned: [mat, geo, num] };
 }
 
-/** Card_Play_Bacon_Hero with Bacon_HeroFrame_Default: portrait, health, armor, damage splat; the opponent's tier. */
+/** Card_Play_Bacon_Hero with Bacon_HeroFrame_Default: portrait, health, armor, damage splat. */
 class HeroActor extends Actor {
   private readonly portraits: SceneMaterial[] = [];
   private readonly health: Num;
   private readonly armor: Num;
   private readonly armorIcon: THREE.Mesh | null;
-  private readonly tier: { disc: THREE.Mesh; num: Num };
   private splat: Splat | null = null;
 
   constructor(ctx: ActorContext) {
@@ -367,17 +447,12 @@ class HeroActor extends Actor {
       this.armorIcon.position.set(p.x, p.y + 0.15, p.z + 0.62);
       this.armorIcon.renderOrder = 3_800_000;
       this.owned.push(mat);
-      this.root.add(this.armorIcon);
+      this.body.add(this.armorIcon);
     } else {
       this.armorIcon = null;
     }
-    this.root.add(this.health.mesh, this.armor.mesh);
+    this.body.add(this.health.mesh, this.armor.mesh);
     this.owned.push(this.health, this.armor);
-    // The opponent's tavern tier in combat (design.md §Р1): at the top left of the portrait. Калибровать.
-    const badge = tierBadge(ctx, this.fx, -0.62, 0.62);
-    this.tier = badge;
-    this.root.add(badge.disc, badge.num.mesh);
-    this.owned.push(...badge.owned);
   }
 
   protected update(o: Obj): void {
@@ -386,9 +461,6 @@ class HeroActor extends Actor {
     this.health.set(formatStat(o.health, this.ctx.lang), TONES[o.healthTone], true);
     this.armor.set(String(o.armor), TONES.plain, o.armor > 0);
     if (this.armorIcon) this.armorIcon.visible = o.armor > 0;
-    const tier = o.side === 'O' && o.tier > 0;
-    this.tier.disc.visible = tier;
-    this.tier.num.set(String(o.tier), TONES.plain, tier);
     if (o.splat > 0 && !this.splat) {
       this.splat = new Splat(this, this.ctx, this.mats, 1.2);
       this.owned.push(this.splat);
@@ -397,28 +469,34 @@ class HeroActor extends Actor {
   }
 }
 
-/** Card_Play_Guide with Bacon_BartenderFrame_Default, and our tavern tier under it. */
+/** Card_Play_Guide with Bacon_BartenderFrame_Default, and our tavern tier: the tier shield left of the portrait. */
 class BobActor extends Actor {
   private readonly portraits: SceneMaterial[] = [];
-  private readonly tier: Num;
-  private readonly disc: THREE.Mesh;
+  private readonly tier: (tier: number) => void;
 
   constructor(ctx: ActorContext) {
     super('bob', ctx);
     this.build('bob', this.portraits);
-    // Our tier under the portrait. Калибровать.
-    const badge = tierBadge(ctx, this.fx, 0, -0.95);
-    this.disc = badge.disc;
-    this.tier = badge.num;
-    this.root.add(badge.disc, badge.num.mesh);
-    this.owned.push(...badge.owned);
+    const at = new THREE.Matrix4().makeTranslation(...BOB_TIER.at);
+    const flag = tierFlag(ctx, this.fx, this.mats, this.owned, at, BOB_TIER.scale, true);
+    if (flag) {
+      this.body.add(flag.group);
+      this.tier = (tier) => { flag.set(tier); };
+    } else {
+      const badge = tierBadge(ctx, this.fx, BOB_TIER.at[0], BOB_TIER.at[2]);
+      this.body.add(badge.disc, badge.num.mesh);
+      this.owned.push(...badge.owned);
+      this.tier = (tier) => {
+        badge.disc.visible = tier > 0;
+        badge.num.set(String(tier), TONES.plain, tier > 0);
+      };
+    }
   }
 
   protected update(o: Obj): void {
     const art = this.ctx.art(o.cardId);
     for (const m of this.portraits) setMainTexture(m, art);
-    this.disc.visible = o.tier > 0;
-    this.tier.set(String(o.tier), TONES.plain, o.tier > 0);
+    this.tier(o.tier);
   }
 }
 
@@ -472,22 +550,25 @@ class FlatActor extends Actor {
     const round = kind === 'trinket';
     this.mat = flatMaterial(this.fx, round);
     const square = kind === 'trinket' || kind === 'leader';
-    const geo = square ? flatQuad(0.95, 0.95) : flatQuad(CARD_W, CARD_H);
+    // A tavern spell: the top of its render in the size of the game's token until the token itself (P2d).
+    const geo = square ? flatQuad(0.95, 0.95) : kind === 'spell' ? flatQuad(SPELL_TOKEN.w, SPELL_TOKEN.h, SPELL_TOKEN.cut) : flatQuad(CARD_W, CARD_H);
     this.mesh = new THREE.Mesh(geo, this.mat);
     this.mesh.renderOrder = kind === 'choice' ? 4_200_000 : kind === 'hand' ? 3_600_000 : 3_100_000;
     // A tavern spell stands in a minion's slot: above the table surface the slot height sits in.
     if (kind === 'spell') this.mesh.position.y = 0.15;
-    this.root.add(this.mesh);
+    this.body.add(this.mesh);
     this.owned.push(this.mat, geo);
     if (kind === 'leader') {
-      this.num = new Num(ctx.digits, this.fx.fade, DIGIT_EM * 0.8, new THREE.Matrix4().makeTranslation(0.36, 0.05, -0.36));
-      this.root.add(this.num.mesh);
+      // The leaderboard lies over the table and the decorations of its corners, as in the game.
+      this.mat.depthTest = false;
+      this.num = new Num(ctx.digits, this.fx.fade, DIGIT_EM * 0.8, new THREE.Matrix4().makeTranslation(0.36, 0.05, -0.36), { onTop: true });
+      this.body.add(this.num.mesh);
       const rimGeo = flatQuad(1.13, 1.13);
-      const rimMat = new THREE.MeshBasicMaterial({ color: PALETTE.target, transparent: true, depthWrite: false, side: THREE.DoubleSide });
+      const rimMat = new THREE.MeshBasicMaterial({ color: PALETTE.target, transparent: true, depthTest: false, depthWrite: false, side: THREE.DoubleSide });
       this.rim = new THREE.Mesh(rimGeo, rimMat);
       this.rim.position.y = -0.02;
       this.rim.renderOrder = 3_090_000;
-      this.root.add(this.rim);
+      this.body.add(this.rim);
       this.owned.push(this.num, rimGeo, rimMat);
     } else {
       this.num = null;

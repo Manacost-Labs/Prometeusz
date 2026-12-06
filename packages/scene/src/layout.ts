@@ -42,24 +42,44 @@ export const BUTTONS = {
   upgrade: { center: [-9.68, 0.252, -1.1] as Vec3, scale: 0.8 },
 } as const;
 
-/** `ZoneHand` and its code constants (`HAND_SCALE` 0.62, `ANGLE_OF_CARDS` 40°). */
+/**
+ * Our hand until the 3D hand cards (P2d), by the recording (9:23, four cards): centers x 710-1127 px at y 1019 of
+ * 1920x1080, 120 px wide, the top edge at 935 px, the outer ones tilted 8-10°. Height of `ZoneHand`.
+ */
 export const HAND = {
-  center: [-8.149, 2.872, -9.714] as Vec3,
-  scale: 0.62,
-  angle: 40,
-  /** World width of one card in hand at scale 1 and the spread limit. Калибровать. */
-  cardWidth: 2.0,
+  center: [-8.2055, 2.872, -9.622] as Vec3,
+  /** Scale of a hand card: a pack render 512x776 (the card ~86 % of its width) 120 px wide. */
+  cardScale: 0.67,
+  /** Step between the cards' centers while they fit (139 px), and the width they spread over at most. */
+  step: 1.333,
   width: 8.4,
+  /** Tilt per card from the middle with four cards in hand, degrees; more cards tilt less. */
+  tilt: 6,
 } as const;
+
+/**
+ * The hero's attack stops this far short of the other hero's center: at its deepest (recording frame 1153) the
+ * attacker's portrait center is at y ≈ 250 px of 1080, its arch over the other hero's portrait; here 255.
+ */
+export const HERO_STOP = 1.0;
+
+/**
+ * A tavern spell in Bob's row until its 3D token (P2d): the top of its render, 125 x 160 px at (1167, 390) of
+ * 1920x1080 as the token of the recording (0:21); the share of the render cut off at the bottom; the rise over the slot.
+ */
+export const SPELL_TOKEN = { w: 1.82, h: 2.29, cut: 0.17, dz: 0.28 } as const;
+
+/** Bob's tavern tier: the tier shield with its stars left of his portrait (recording 9:23: 63 x 70 px at (882, 222)). */
+export const BOB_TIER = { at: [-0.806, 0.287, -0.313] as Vec3, scale: 1.15 } as const;
 
 /** `FriendlyChoice` bone: where offered cards (Discover, hero pick) stand. Card width and gap: калибровать. */
 export const CHOICE = { center: [-7.8, 3.65, -4.95] as Vec3, scale: 1.3, step: 3.1 } as const;
 
 /**
- * Leaderboard column: `PlayerLeaderboardManager` at (-15.15, 0.8, -1.3); the frame mesh `Bacon_Leaderboard_Frame`
- * spans z -9.23 .. -0.50. Tile step and size: калибровать (tiles are not exported yet).
+ * Leaderboard tiles until those of P2d, where the recording has them (0:32.5, 9:23): centers y 205-858 px, step
+ * 93.3 px, 78 px wide; the opponent of the combat 30 px further right.
  */
-export const LEADERBOARD = { top: [-15.03, 0.8, -1.35] as Vec3, step: 1.05, scale: 0.92 } as const;
+export const LEADERBOARD = { top: [-15.03, 0.8, -1.2] as Vec3, step: 1.024, scale: 1.0, opponent: 0.33 } as const;
 
 /** `ManaCounter_Friendly`: the gold counter. */
 export const GOLD: Vec3 = [-4.46, 0.3256, -9.9729];
@@ -73,11 +93,10 @@ export function slotPosition(zone: Zone, i: number, n: number): Vec3 {
 /** Card `i` of `n` in our hand: a flat fan centered on the zone, rotated around the vertical axis. */
 export function handPlace(i: number, n: number): { pos: Vec3; rot: number } {
   const [cx, cy, cz] = HAND.center;
-  const w = HAND.cardWidth * HAND.scale;
-  const step = n > 1 ? Math.min(w * 0.92, (HAND.width - w) / (n - 1)) : 0;
+  const step = n > 1 ? Math.min(HAND.step, HAND.width / (n - 1)) : 0;
   const mid = (n - 1) / 2;
   const off = i - mid;
-  const rot = n > 1 ? (-off * HAND.angle) / Math.max(n, 4) / 2 : 0;
+  const rot = n > 1 ? (-off * HAND.tilt * 4) / Math.max(n, 4) : 0;
   // The arc: a card further from the middle sits lower (the client divides the squared offset by 6n).
   const dz = n > 0 ? -(off * off) / (6 * n) : 0;
   return { pos: [cx + off * step, cy + i * 0.01, cz + dz], rot };

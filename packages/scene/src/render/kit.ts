@@ -31,7 +31,7 @@ export interface Template {
 export type TemplateName =
   | 'minion' | 'minionGolden' | 'taunt' | 'tauntGolden' | 'shield' | 'hero' | 'bob' | 'heroPower'
   | 'button:upgrade' | 'button:refresh' | 'button:freeze'
-  | 'poison' | 'venom' | 'windfury' | 'stealth' | 'reborn' | 'deathrattle' | 'frozen' | 'splat';
+  | 'poison' | 'venom' | 'windfury' | 'stealth' | 'reborn' | 'deathrattle' | 'frozen' | 'splat' | 'tierShield';
 
 export interface Kit {
   boards: { tavern: Part[]; combat: Part[] };

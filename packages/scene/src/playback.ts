@@ -14,6 +14,9 @@ export class Playback {
   marks: Mark[] = [];
   /** Something changed since the last frame was drawn. */
   dirty = true;
+  /** An animation ended in the last `tick`: its snapshot is drawn a frame later, so that a step played right after it
+   * takes over without that frame (a splat carried into the next step would blink). */
+  ended = false;
   private anim: { step: number; tl: Timeline; start: number; speed: number; done: () => void; frame?: SceneState } | null = null;
   private marksSince = 0;
   private reduced: boolean;
@@ -80,8 +83,12 @@ export class Playback {
   tick(now: number): boolean {
     if (this.anim) {
       const t = (now - this.anim.start) * this.anim.speed;
-      if (t >= this.anim.tl.duration) this.finish();
-      else this.state = this.anim.frame = sceneAt(this.anim.tl, t, this.anim.frame);
+      if (t >= this.anim.tl.duration) {
+        this.finish();
+        this.ended = true;
+      } else {
+        this.state = this.anim.frame = sceneAt(this.anim.tl, t, this.anim.frame);
+      }
       this.dirty = true;
     }
     return this.dirty;

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { sceneAt } from '../src/choreo.ts';
-import { FRIENDLY_PLAY, OPPOSING_PLAY, project, slotPosition, SLOT_W } from '../src/layout.ts';
+import { FRIENDLY_PLAY, LEADERBOARD, OPPOSING_PLAY, project, slotPosition, SLOT_W } from '../src/layout.ts';
+import type { Obj } from '../src/model.ts';
 import { fit } from '../src/render/view.ts';
 import { StepScenes } from '../src/scene.ts';
 import { snapshot, type CardBook } from '../src/snapshot.ts';
@@ -82,7 +83,7 @@ describe('the opponent in combat (QA Q4, review m10)', () => {
   const replay = fixtureReplay('battlegrounds-steps');
   const steps = new StepScenes(replay);
 
-  it('the opponent hero shows the tier of its leaderboard row; its tile is marked only during the combat', () => {
+  it('the opponent hero shows no tier (gaps.md B3); its tile is marked and stands out only during the combat', () => {
     let seen = 0;
     replay.steps.forEach(({ frame }, i) => {
       const s = steps.snapshot(i);
@@ -94,8 +95,11 @@ describe('the opponent in combat (QA Q4, review m10)', () => {
       }
       const row = frame.leaderboard.find((l) => !l.local && l.heroCardId === hero.cardId);
       if (!row) return;
-      expect(hero.tier, `step ${i}`).toBe(row.tier);
+      expect(hero.tier, `step ${i}`).toBe(0);
       expect(marked.map((o) => o.cardId)).toEqual([hero.cardId]);
+      const others = Object.values(s.objects).filter((o) => o.kind === 'leader' && !o.opponent);
+      const left = Math.max(...others.map((o) => o.x));
+      expect((marked[0] as Obj).x - left, `step ${i}`).toBeGreaterThan(LEADERBOARD.opponent * 0.9);
       seen++;
     });
     expect(seen).toBeGreaterThan(0);

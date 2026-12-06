@@ -116,3 +116,67 @@ describe('the pack scene section (P2b)', async () => {
     expect(scale(shield?.matrix ?? new THREE.Matrix4())).toBe(0.9776);
   });
 });
+
+describe('the combat table in its combat pose (gaps.md B8, S1)', async () => {
+  const corner = (c: string, extra: SecInstance['transforms'] = []): SecInstance['transforms'] => [
+    { path: `Default_C_Board/Corners/${c}_Corner`, parent: 0, ...I, p: [-3, -0.07, -1.97] },
+    { path: `Default_C_Board/Corners/${c}_Corner/${c}_ShopPhase`, parent: 1, ...I, p: [2.83, 0, 2] },
+    // The prefab keeps the combat half turned over under the table.
+    { path: `Default_C_Board/Corners/${c}_Corner/${c}_CombatPhase`, parent: 1, ...I, p: [2.83, 0, -2], r: [-1, 0, 0, 0] },
+    ...extra,
+  ];
+  const board: SecInstance = {
+    transforms: [
+      { path: 'Default_C_Board/Corners', parent: -1, ...I },
+      ...corner('TL', [{ path: 'Default_C_Board/Corners/TL_Corner/TL_CombatPhase/Root', parent: 3, ...I, p: [0, 0.4, 0], s: [1, 0.1, 1] }]),
+    ],
+    nodes: [
+      node('Default_C_Board/Corners/TL_Corner/TL_ShopPhase', 2, ['frame'], false),
+      node('Default_C_Board/Corners/TL_Corner/TL_CombatPhase/Root', 4, ['frame']),
+    ],
+  };
+  const kit = await sectionKit({ ...SCENE, boards: { ...SCENE.boards, combat: board } }, FSM, 'http://localhost/replay-assets/b/', () => Promise.resolve(TRIANGLE));
+
+  it('the corner is turned over: its combat half stands where the tavern half was, face up, at full height', () => {
+    const part = kit.boards.combat.find((p) => p.name.endsWith('TL_CombatPhase/Root'));
+    const m = part?.matrix ?? new THREE.Matrix4();
+    // Corner (-3, -0.07, -1.97) + its combat half (2.83, 0, 2 after the turn) + the root (0, 0.4, 0) above it.
+    expect(position(m)).toEqual([-0.17, 0.33, 0.03]);
+    const up = new THREE.Vector3(0, 1, 0).transformDirection(m);
+    expect(up.y).toBeCloseTo(1, 6);
+    expect(+new THREE.Vector3().setFromMatrixScale(m).y.toFixed(4)).toBe(1);
+  });
+
+  it('the tavern table is left as the prefab has it', () => {
+    expect(kit.boards.tavern.map((p) => position(p.matrix))).toEqual([[-8, 0, -5]]);
+  });
+});
+
+describe('the tier flag of Card_Play_Ally (gaps.md S7, B3)', async () => {
+  const minion = SCENE.actors.minion as SecInstance;
+  const withFlag: SecInstance = {
+    ...minion,
+    transforms: [
+      ...minion.transforms,
+      { path: 'Card_Play_Ally/TierShield', parent: 0, ...I, p: [0, 0.33, 1.28] },
+      { path: 'Card_Play_Ally/TierShield/Root/Bacon_TechLevel_Shield', parent: 4, ...I, p: [0.04, 0, -0.31] },
+      { path: 'Card_Play_Ally/TierShield/Root/Stars/Lv2/Bacon_TechLevel_Star (2)', parent: 4, ...I, p: [0.1, 0.05, -0.2] },
+    ],
+    nodes: [
+      ...minion.nodes,
+      node('Card_Play_Ally/TierShield/Root/Bacon_TechLevel_Shield', 5, ['frame'], false),
+      node('Card_Play_Ally/TierShield/Root/Stars/Lv2/Bacon_TechLevel_Star (2)', 6, ['frame'], false),
+    ],
+  };
+  const kit = await sectionKit({ ...SCENE, actors: { ...SCENE.actors, minion: withFlag } }, FSM, 'http://localhost/replay-assets/b/', () => Promise.resolve(TRIANGLE));
+
+  it('the hidden flag becomes a template around the shield center; the minion keeps it out of its own parts', () => {
+    const flag = kit.templates.tierShield;
+    expect(flag?.parts.map((p) => [p.name.slice(p.name.lastIndexOf('/') + 1), position(p.matrix)])).toEqual([
+      ['Bacon_TechLevel_Shield', [0, 0, 0]],
+      ['Bacon_TechLevel_Star (2)', [0.06, 0.05, 0.11]],
+    ]);
+    expect(position(flag?.anchors.TierShield ?? new THREE.Matrix4())).toEqual([0.04, 0.33, 0.97]);
+    expect(kit.templates.minion?.parts.some((p) => p.name.includes('TierShield'))).toBe(false);
+  });
+});
