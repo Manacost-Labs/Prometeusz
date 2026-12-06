@@ -3,7 +3,7 @@ import { sceneAt } from '../src/choreo.ts';
 import { FRIENDLY_PLAY, LEADERBOARD, OPPOSING_PLAY, project, slotPosition, SLOT_W } from '../src/layout.ts';
 import type { Obj } from '../src/model.ts';
 import { fit } from '../src/render/view.ts';
-import { StepScenes } from '../src/scene.ts';
+import { StepScenes, neededTemplates } from '../src/scene.ts';
 import { snapshot, type CardBook } from '../src/snapshot.ts';
 import { fixtureReplay, games, synthetic } from './fixtures.ts';
 
@@ -165,5 +165,22 @@ describe('stat colours from the card data (design.md §Р1)', () => {
     expect([s.objects.c3?.attackTone, s.objects.c3?.healthTone]).toEqual(['plain', 'damaged']);
     expect([s.objects.c4?.attackTone, s.objects.c4?.healthTone]).toEqual(['plain', 'plain']);
     expect(s.objects.c2?.deathrattle).toBe(true);
+  });
+});
+
+describe('the actors a replay needs (review P2d m6)', () => {
+  it('the table set of the frames, the golden frame and keyword spells only when a frame has them; Bob\'s spell token with a spell in his row', () => {
+    const steps = fixtureReplay('battlegrounds-steps');
+    const want = neededTemplates(steps);
+    for (const n of ['minion', 'hero', 'heroPower', 'bob', 'button:refresh', 'tierBadge', 'leaderTile', 'coin', 'splat'] as const) expect(want.has(n)).toBe(true);
+    const cards = steps.steps.flatMap((s) => s.frame.cards);
+    expect(want.has('minionGolden')).toBe(cards.some((c) => c.zone === 'PLAY' && c.type === 'MINION' && c.golden));
+    expect(want.has('shield')).toBe(cards.some((c) => c.zone === 'PLAY' && c.divineShield));
+    expect(want.has('bobSpell')).toBe(cards.some((c) => c.side === 'B' && c.zone === 'PLAY' && c.type !== 'MINION' && c.type !== 'HERO' && c.type !== 'HERO_POWER'));
+    const tavernOnly = synthetic(['E 1 L PLAY 0 TB_BaconShop_HERO_01 HERO HEALTH=30', 'T 1 10', 'E 3 B PLAY 1 BG28_503 BATTLEGROUND_SPELL TECH_LEVEL=1 FROZEN=1']);
+    const t = neededTemplates(tavernOnly);
+    expect([...t].filter((n) => ['bobSpell', 'bobSpellTier', 'spellFrozen'].includes(n)).sort()).toEqual(['bobSpell', 'bobSpellTier', 'spellFrozen']);
+    expect(t.has('minionGolden')).toBe(false);
+    expect(t.has('summonGlow')).toBe(false);
   });
 });

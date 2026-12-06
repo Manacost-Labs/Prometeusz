@@ -178,12 +178,19 @@ function attack(b: Builder, attacker: string, defender: string, hero: boolean): 
   const throwAt = hero ? VIDEO.heroThrow : CLIENT.attackBirth;
   const impact = throwAt + CLIENT.moveToTarget;
   if (!a || !d) return impact;
-  // A minion: `AllyInPlay_ReadyAttack`, rise 0.3007 and grow x1.14 (pop 1 = the clip's full grow). The hero rises to the
-  // camera (video 1146-1149: larger than itself) and comes down over the other hero as it is thrown.
+  // A minion: `AllyInPlay_ReadyAttack`, rise 0.3007 and grow x1.14 (pop 1 = the clip's full grow), and on its way to
+  // x1.18 at the impact (`VIDEO.attackGrow`). The hero rises to the camera (video 1146-1149: larger than itself) and
+  // comes down over the other hero as it is thrown: ours by `HeroAttack_Attack_Friendly`, the opponent's by
+  // `HeroAttack_Attack_Opponent` (review P4c m8: lower, leaning the other way).
+  const theirs = hero && a.side === 'O';
+  const high = theirs ? CLIENT.heroHighOpponent : CLIENT.heroHigh;
+  const lean = theirs ? CLIENT.heroTiltOpponent : VIDEO.heroLean;
   const lift = hero ? HERO_HIT_LIFT : 0.3007;
-  b.add(attacker, 'lift', 0, ready, 0, hero ? CLIENT.heroHigh : lift, 'outQuad', 'windup');
+  const grow = hero ? 1 : VIDEO.attackGrow;
+  b.add(attacker, 'lift', 0, ready, 0, hero ? high : lift, 'outQuad', 'windup');
   b.add(attacker, 'pop', 0, ready, 0, 1, 'outQuad', 'windup');
-  if (hero) b.add(attacker, 'lift', throwAt, CLIENT.moveToTarget, CLIENT.heroHigh, lift, 'linear', 'lunge');
+  if (hero) b.add(attacker, 'lift', throwAt, CLIENT.moveToTarget, high, lift, 'linear', 'lunge');
+  else b.add(attacker, 'pop', throwAt, CLIENT.moveToTarget, 1, grow, 'linear', 'lunge');
   // To the target, stopping short of its center (`MINION_STOP`, `HERO_STOP`: frames 881 and 1153). It returns to its
   // slot after the step, which moves when a minion is summoned into its row during the attack.
   const from = center(a);
@@ -198,8 +205,8 @@ function attack(b: Builder, attacker: string, defender: string, hero: boolean): 
   b.add(attacker, 'x', throwAt, CLIENT.moveToTarget, from[0], hitX, 'linear', 'lunge');
   b.add(attacker, 'z', throwAt, CLIENT.moveToTarget, from[2], hitZ, 'linear', 'lunge');
   if (hero) {
-    b.add(attacker, 'tilt', throwAt, CLIENT.moveToTarget, 0, CLIENT.heroTilt, 'linear', 'lunge');
-    b.add(attacker, 'tilt', impact, CLIENT.heroTiltBack, CLIENT.heroTilt, 0, 'outQuad', 'main');
+    b.add(attacker, 'tilt', throwAt, CLIENT.moveToTarget, 0, lean, 'linear', 'lunge');
+    b.add(attacker, 'tilt', impact, CLIENT.heroTiltBack, lean, 0, 'outQuad', 'main');
     for (const [p, v0, v1] of [['x', hitX, home[0]], ['z', hitZ, home[2]], ['lift', lift, 0], ['pop', 1, 0]] as const) {
       b.add(attacker, p, impact, CLIENT.heroMoveBack, v0, v1, 'outExpo', 'tail');
     }
@@ -207,7 +214,7 @@ function attack(b: Builder, attacker: string, defender: string, hero: boolean): 
     b.add(attacker, 'x', impact, VIDEO.attackReturn, hitX, home[0], 'outQuad', 'main');
     b.add(attacker, 'z', impact, VIDEO.attackReturn, hitZ, home[2], 'outQuad', 'main');
     b.add(attacker, 'lift', impact, CLIENT.finishAttack, 0.3007, 0, 'inOutQuad', 'main');
-    b.add(attacker, 'pop', impact, CLIENT.finishAttack, 1, 0, 'inOutQuad', 'main');
+    b.add(attacker, 'pop', impact, CLIENT.finishAttack, grow, 0, 'inOutQuad', 'main');
   }
   // `AllyAttack_IMPACT_Hit` on the defender: up to y 0.36 and x1.15, back down. The hero's hit does not wait for it.
   b.bump(defender, 'lift', impact, CLIENT.impactHit, 0.36, hero ? 'tail' : 'impact');
@@ -240,14 +247,33 @@ function shields(b: Builder, at: number): void {
   for (const key of popped(b)) b.add(key, 'shield', at + VIDEO.shieldHold, VIDEO.shieldBreak, 1, 0, 'inQuad', 'shield');
 }
 
-/** The next attacker rises: the splats left by the steps before fade (video 1136 -> 1141). */
+/**
+ * The next attacker rises: the splats left by the steps before fade (video 1136 -> 1141) from where they are, their
+ * number kept until they are gone; a splat already fading goes on fading, never brighter (review P4c m7: no "−0").
+ */
 function fadeCarried(b: Builder): void {
-  const values = new Map<string, Val>();
-  for (const tr of b.carried) if (tr.prop === 'splatValue') values.set(tr.key, tr.from);
-  for (const key of new Set([...b.carried].filter((tr) => tr.prop === 'splat').map((tr) => tr.key))) {
-    b.add(key, 'splat', 0, VIDEO.splatFade, 1, 0, 'linear', 'damage');
-    const value = values.get(key);
-    if (value !== undefined) b.add(key, 'splatValue', VIDEO.splatFade, 0, value, 0, 'step', 'damage');
+  const byKey = new Map<string, { alpha: Track[]; value: Track[] }>();
+  for (const tr of b.carried) {
+    if (tr.prop !== 'splat' && tr.prop !== 'splatValue') continue;
+    let g = byKey.get(tr.key);
+    if (!g) byKey.set(tr.key, (g = { alpha: [], value: [] }));
+    (tr.prop === 'splat' ? g.alpha : g.value).push(tr);
+  }
+  const byStart = (x: Track, y: Track): number => x.start - y.start;
+  for (const [key, { alpha, value }] of byKey) {
+    if (alpha.length === 0) continue;
+    alpha.sort(byStart);
+    value.sort(byStart);
+    const a0 = Number(evaluate(alpha, 0));
+    const v0 = value.length > 0 ? evaluate(value, 0) : 0;
+    // A number the carried tracks already took away (its splat still fading) leaves nothing to show: no "−0" of a
+    // splat that had a number. One they take away later ends the fade by then. ("−0" of a broken shield stays.)
+    const resets = value.filter((tr) => tr.to === 0 && tr.from !== 0);
+    const gone = resets.some((tr) => tr.start <= 0);
+    const end = gone ? 0 : Math.min(VIDEO.splatFade * a0, resets.find((tr) => tr.start > 0)?.start ?? Infinity);
+    b.add(key, 'splat', 0, end, a0, 0, end > 0 ? 'linear' : 'step', 'damage');
+    b.add(key, 'splatValue', 0, 0, v0, v0, 'step', 'damage');
+    b.add(key, 'splatValue', end, 0, v0, 0, 'step', 'damage');
   }
 }
 
@@ -258,11 +284,37 @@ function deaths(b: Builder, start: number, dead: readonly string[]): number {
   return start + VIDEO.vanish;
 }
 
-/** New minions in a row land in their slot (`AllyInPlaySpawn`: from y 3.2 onto the table). */
+/** The height and the lead a summoned minion starts from (`AllyInPlaySpawn` at 0 s, local units of the row). */
+const SPAWN_FROM = { lift: 3.205, hang: 3.057, low: 0.702, z: 0.502 } as const;
+
+/**
+ * New minions of a row land in their slot as `AllyInPlaySpawn` moves them: there at once 3.2 above the slot and a
+ * little ahead, hanging, then dropping onto the table leaning towards the camera and upright as they land; the glow of
+ * `Card_Play_Ally_Spawn_Minion` fades in and out. The summon spell ends with `Actor_Summon_In` (1.167 s).
+ */
 function summons(b: Builder, start: number, keys: readonly string[]): number {
   if (keys.length === 0) return start;
-  for (const key of keys) b.enter(key, start, CLIENT.spawn, 3.2, 'summon');
-  return start + CLIENT.spawn;
+  const fall = start + CLIENT.spawnHang;
+  const low = fall + CLIENT.spawnDrop;
+  const land = CLIENT.spawn - CLIENT.spawnHang - CLIENT.spawnDrop;
+  const glowOut = start + CLIENT.summonGlowIn + CLIENT.summonGlowOut;
+  for (const key of keys) {
+    const z = b.after(key) as Obj;
+    // The clip moves the actor in its row's space (scale 0.92).
+    const k = z.scale;
+    b.add(key, 'alpha', start, 0, 0, 1, 'step', 'summon');
+    b.add(key, 'lift', start, CLIENT.spawnHang, SPAWN_FROM.lift * k, SPAWN_FROM.hang * k, 'linear', 'summon');
+    b.add(key, 'lift', fall, CLIENT.spawnDrop, SPAWN_FROM.hang * k, SPAWN_FROM.low * k, 'inQuad', 'summon');
+    b.add(key, 'lift', low, land, SPAWN_FROM.low * k, 0, 'linear', 'summon');
+    b.add(key, 'z', start, CLIENT.spawn, z.z + SPAWN_FROM.z * k, z.z, 'inQuad', 'summon');
+    b.add(key, 'tilt', start, CLIENT.spawnHang + CLIENT.spawnDrop, 0, CLIENT.spawnLean, 'linear', 'summon');
+    b.add(key, 'tilt', low, land, CLIENT.spawnLean, 0, 'linear', 'summon');
+    b.add(key, 'summon', start, CLIENT.summonGlowIn, 0, 1, 'linear', 'summon');
+    b.add(key, 'summon', start + CLIENT.summonGlowIn, CLIENT.summonGlowOut, 1, 0, 'linear', 'summon');
+    // The spell holds the step until it finishes.
+    b.add(key, 'summon', glowOut, start + CLIENT.summonIn - glowOut, 0, 0, 'step', 'summon');
+  }
+  return start + CLIENT.summonIn;
 }
 
 /** Hand, row or offer cards that are new in the next scene (a step-specific animation may have taken them). */
@@ -277,21 +329,24 @@ function goneKeys(b: Builder, test: (o: Obj) => boolean): string[] {
 }
 
 /**
- * New offers show tiny at the height of the row, the first under Bob and each next one further along, then spread
- * into their slots growing past their size and back (video 39566 -> 39580; after a combat 26566 -> 26578).
+ * New offers show tiny at the height of the row in a compact line from under Bob to the right, each next one
+ * `ROW_GAP` further, then spread into their slots growing past their size and back (video 39566 -> 39580; after a
+ * combat 26566 -> 26578; at 39568 the first five at x 960 / 1030 / 1100 / 1165 / 1230 of 1920).
  */
 function fromBob(b: Builder, keys: readonly string[], start: number): void {
   const bx = OPPOSING_HERO.center[0];
-  const last = Math.max(keys.length - 1, 1);
   keys.forEach((key, i) => {
     const z = b.after(key) as Obj;
     const s = start + VIDEO.rowAppear + i * VIDEO.rowStagger;
     const dur = start + VIDEO.rowIn - s;
     b.add(key, 'alpha', s, 0, 0, 1, 'step', 'main');
-    b.add(key, 'x', s, dur, bx + (z.x - bx) * (i / last) * 0.9, z.x, 'outQuad', 'main');
+    b.add(key, 'x', s, dur, bx + i * ROW_GAP, z.x, 'outQuad', 'main');
     b.add(key, 'scale', s, dur, z.scale * VIDEO.rowFrom, z.scale, 'outBack', 'main');
   });
 }
+
+/** The gap of the compact line new offers start in: 67.5 px of 1920 at the row's depth (88 px a unit). */
+const ROW_GAP = 0.77;
 
 /**
  * The card of the step changed its id on the way (a tavern spell bought into the hand, a card played from the hand
@@ -302,6 +357,8 @@ function handOver(b: Builder, actor: string, from: (o: Obj) => boolean, flight: 
   const src = goneKeys(b, (o) => o.cardId === z.cardId && from(o))[0];
   if (!src) return;
   const a = b.before(src) as Obj;
+  // Picked up, it is the card it becomes (a tavern spell's token is a card render in flight, recording 34.4 s).
+  if (a.kind !== z.kind) b.add(src, 'kind', 0, 0, a.kind, z.kind, 'step', 'main');
   b.add(src, 'x', 0, flight, a.x, z.x, 'inOutQuad', 'main');
   b.add(src, 'y', 0, flight, a.y, z.y, 'inOutQuad', 'main');
   b.add(src, 'z', 0, flight, a.z, z.z, 'inOutQuad', 'main');
@@ -321,7 +378,8 @@ function choreoTavern(b: Builder, step: BgStep, kind: StepKind, t: Times): void 
     case 'Buy': {
       if (actor && b.before(actor) && b.after(actor)) {
         b.travel(actor, 0, PART.buyFlight, 'inOutQuad', 'main', ['x', 'y', 'z', 'scale', 'rot']);
-        b.add(actor, 'kind', PART.buyFlight, 0, (b.before(actor) as Obj).kind, (b.after(actor) as Obj).kind, 'step', 'main');
+        // The bought minion flies as its card (recording 34.4 s), not as the minion it was in Bob's row.
+        b.add(actor, 'kind', 0, 0, (b.before(actor) as Obj).kind, (b.after(actor) as Obj).kind, 'step', 'main');
         b.add(actor, 'lift', 0, PART.buyFlight, 0, 0.4, 'outQuad', 'main');
         b.add(actor, 'lift', PART.buyFlight, KIND_MS.Buy - PART.buyFlight, 0.4, 0, 'outQuad', 'main');
       } else if (actor && b.after(actor)) {
@@ -475,6 +533,7 @@ function choreoCombat(b: Builder, step: BgStep, kind: StepKind, t: Times, heroHi
       }
       b.global('board', half, 'board');
       b.global('phase', half, 'board');
+      b.global('glow', half, 'board');
       for (const o of Object.values(b.next.objects)) {
         if (o.key in b.prev.objects || o.side !== 'O') continue;
         if (o.kind === 'hero' || o.kind === 'heroPower' || ROW_KINDS.has(o.kind)) b.enter(o.key, half, half, 0, 'main');
@@ -699,7 +758,7 @@ export function choreograph(prev: SceneState, step: BgStep, next: SceneState, ct
   for (const o of Object.values(next.objects)) {
     if (!(o.key in prev.objects) && !b.has(o.key, 'alpha')) b.enter(o.key, times.enter, PART.appear, 0, 'appear');
   }
-  for (const p of ['board', 'phase', 'gold', 'maxGold', 'tier', 'place'] as const) {
+  for (const p of ['board', 'phase', 'gold', 'maxGold', 'tier', 'place', 'glow'] as const) {
     if (!b.has('', p)) b.global(p, p === 'board' || p === 'phase' ? 0 : pulseAt, 'stat');
   }
 
@@ -785,6 +844,7 @@ export function sceneAt(tl: Timeline, t: number, into?: SceneState): SceneState 
   g.maxGold = tl.next.maxGold;
   g.tier = tl.next.tier;
   g.place = tl.next.place;
+  g.glow = tl.next.glow;
   const globals = byKey.get('');
   if (globals) for (const [prop, list] of globals) g[prop] = evaluate(list, t);
   return out;

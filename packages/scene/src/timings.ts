@@ -19,8 +19,18 @@ export const CLIENT = {
   impactHit: 483,
   /** `AllyInPlay_FinishAttack`: the attacker, back in its slot, settles onto the table (video 14.75 -> 15.0 s). */
   finishAttack: 300,
-  /** `AllyInPlaySpawn`: the minion drops from y 3.2 onto the table. */
+  /** `AllyInPlaySpawn`: the summoned minion hangs at y 3.2 (0.25 s), then drops onto the table leaning towards the
+   * camera (to 49.4° about X at 0.467 s) and lands upright at 0.483 s. */
   spawn: 483,
+  spawnHang: 250,
+  spawnDrop: 217,
+  spawnLean: -49.4,
+  /** `Actor_Summon_In`: the summon spell finishes at 1.167 s (`OnSpellStateFinished`). */
+  summonIn: 1167,
+  /** `Card_Play_Ally_Spawn_Minion`: its glow fades in over 0.683 s (`AllyInPlay_SummonMinionGlowFadeIn`)... */
+  summonGlowIn: 683,
+  /** ...and out over 0.35 s (`...FadeOut`). */
+  summonGlowOut: 350,
   /** Taunt FSM, birth: `iTweenScaleTo` 0.9776 in 0.4 s easeOutElastic. */
   tauntIn: 400,
   /** `HeroAttack_Attack_Friendly`: the thrown hero comes down from 5.46 above its way onto the target (0 -> 0.167 s)... */
@@ -29,12 +39,23 @@ export const CLIENT = {
   heroTilt: 32.9,
   /** ...and is upright again 0.083 s later (0.25 s). */
   heroTiltBack: 83,
+  /** `HeroAttack_Attack_Opponent`: the opponent's hero comes down from 4.92 (0 s)... */
+  heroHighOpponent: 4.92,
+  /** ...leaning the other way, to -45.7° about X (rotation x -0.388 at 0.15 s). */
+  heroTiltOpponent: -45.7,
 } as const;
 
 /** Frames of the recording (gaps.md §3). */
 export const VIDEO = {
   /** The attacker rises x1.14 (`AllyInPlay_ReadyAttack` is 0.25 s; the rise is done after 0.18-0.23 s). */
   readyAttack: 200,
+  /** ...and is x1.16-1.20 at the impact (855 -> 881): pop 1.3 = x1.18 on its way to the target. */
+  attackGrow: 1.3,
+  /**
+   * Our hero at its impact is 147 px high of 1080 (frame 1153), squashed by its lean: 36° about X, where the clip
+   * `HeroAttack_Attack_Friendly` has 32.9° (`CLIENT.heroTilt`; at 32.9° ours was 160 px).
+   */
+  heroLean: 36,
   /** The attacker is back in its slot 0.03-0.05 s after the impact (frames 882 -> 884). */
   attackReturn: 40,
   /**
@@ -115,7 +136,8 @@ export const KIND_MS: Readonly<Record<StepKind, number>> = {
 
 /** Parts of steps (design §П1 unless named as client data or video frames above). */
 export const PART = {
-  buyFlight: 350,
+  /** A bought card on its way to the hand once released: recording 34.3 -> 34.6 s (0.2-0.3 s); the drag is the player's. */
+  buyFlight: 250,
   sellFlight: 450,
   playFlight: 350,
   playLand: 200,

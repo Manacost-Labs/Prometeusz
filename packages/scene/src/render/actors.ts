@@ -187,10 +187,11 @@ export abstract class Actor {
     return this.ctx.kit.templates[name];
   }
 
-  protected build(name: TemplateName, portraits: SceneMaterial[] = []): THREE.Group {
+  /** The template's meshes in a group of the body; `fx`: effect uniforms of their own (a glow that fades alone). */
+  protected build(name: TemplateName, portraits: SceneMaterial[] = [], fx: ActorFx = this.fx): THREE.Group {
     const g = new THREE.Group();
     const t = this.template(name);
-    if (t) this.add(partMeshes(t.parts, this.ctx, this.fx, this.mats, portraits), g);
+    if (t) this.add(partMeshes(t.parts, this.ctx, fx, this.mats, portraits), g);
     this.body.add(g);
     return g;
   }
@@ -261,41 +262,27 @@ class Splat {
   }
 }
 
-const DARK_VERT = /* glsl */ `
-varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`;
-// The purple field of the tier shield turned to the dark metal of Bob's tier shield in the game; the grey rim stays.
-const DARK_FRAG = /* glsl */ `
-uniform sampler2D map; uniform float uFade; varying vec2 vUv;
-void main(){ vec3 t = texture2D(map, vUv).rgb; float sat = max(t.r, max(t.g, t.b)) - min(t.r, min(t.g, t.b));
-  vec3 c = mix(t, vec3(0.13, 0.12, 0.14) + t * 0.1, smoothstep(0.12, 0.35, sat));
-  gl_FragColor = vec4(c, uFade); }`;
+/** The tier of a group of stars `Stars/Lv<n>/` in a part's path, 0 for a part that is not a star. */
+function starLevel(path: string): number {
+  return Number(/\/Stars\/Lv(\d)\//.exec(path)?.[1] ?? 0);
+}
 
 /**
- * The tavern tier flag (`TierShield` of Card_Play_Ally: the shield and the stars of the tier); `dark`: Bob's tier
- * shield, dark metal in the game (its own prefab is not exported yet, P2d). Null in a pack without the `scene` section.
+ * A tier shield with its stars under `at` (scaled): the tier flag of Card_Play_Ally or of a tavern spell, Bob's
+ * `BaconTechLevelRibbon`; `set(tier)` shows the stars of that tier and hides the shield for 0. Null when the template
+ * is not in the pack.
  */
-function tierFlag(
-  ctx: ActorContext, fx: ActorFx, mats: SceneMaterial[], owned: { dispose(): void }[], at: THREE.Matrix4, scale: number, dark: boolean,
+function tierStars(
+  t: Template | undefined, ctx: ActorContext, fx: ActorFx, mats: SceneMaterial[], at: THREE.Matrix4, scale: number,
 ): { group: THREE.Group; set(tier: number): void } | null {
-  const t = ctx.kit.templates.tierShield;
   if (!t) return null;
   const group = new THREE.Group();
   group.matrixAutoUpdate = false;
   group.matrix.copy(at).multiply(new THREE.Matrix4().makeScale(scale, scale, scale));
   const stars: [number, THREE.Object3D][] = [];
   partMeshes(t.parts, ctx, fx, mats, []).forEach((mesh, i) => {
-    const part = t.parts[i];
-    const lv = /\/Stars\/Lv(\d)\//.exec(part?.name ?? '')?.[1];
-    if (lv) stars.push([Number(lv), mesh]);
-    const tex = part?.mats[0]?.tex._MainTex;
-    if (dark && tex && part.name.endsWith('/Bacon_TechLevel_Shield') && mesh instanceof THREE.Mesh) {
-      const mat = new THREE.ShaderMaterial({
-        uniforms: { map: { value: ctx.tex(tex) }, uFade: fx.fade },
-        vertexShader: DARK_VERT, fragmentShader: DARK_FRAG, transparent: true, side: THREE.DoubleSide,
-      });
-      mesh.material = mat;
-      owned.push(mat);
-    }
+    const lv = starLevel(t.parts[i]?.name ?? '');
+    if (lv > 0) stars.push([lv, mesh]);
     group.add(mesh);
   });
   let shown = -1;
@@ -322,6 +309,9 @@ class MinionActor extends Actor {
   private splat: Splat | null = null;
   /** The tier flag over an offer of Bob's (built when first needed). */
   private flag: { group: THREE.Group; set(tier: number): void } | null | undefined;
+  /** The glow of a summon (`Card_Play_Ally_Spawn_Minion`), fading on its own. */
+  private glow: THREE.Group | null = null;
+  private readonly glowFx = actorFx();
 
   constructor(ctx: ActorContext) {
     super('minion', ctx);
@@ -344,6 +334,8 @@ class MinionActor extends Actor {
       this.flag.group.removeFromParent();
       this.flag = undefined;
     }
+    this.glow?.removeFromParent();
+    this.glow = null;
     const name: TemplateName = golden ? 'minionGolden' : 'minion';
     this.frameGroup = this.build(this.template(name) ? name : 'minion', this.portraits);
     const anchors = (this.template(name) ?? this.template('minion'))?.anchors ?? {};
@@ -360,8 +352,8 @@ class MinionActor extends Actor {
   private tierFlag(tier: number): void {
     if (tier <= 0 && !this.flag) return;
     if (this.flag === undefined) {
-      const at = this.ctx.kit.templates.tierShield?.anchors.TierShield ?? new THREE.Matrix4();
-      this.flag = tierFlag(this.ctx, this.fx, this.mats, this.owned, at, 1, false);
+      const t = this.ctx.kit.templates.tierShield;
+      this.flag = tierStars(t, this.ctx, this.fx, this.mats, t?.anchors.TierShield ?? new THREE.Matrix4(), 1);
       if (this.flag) this.body.add(this.flag.group);
     }
     this.flag?.set(tier);
@@ -400,6 +392,11 @@ class MinionActor extends Actor {
     // Frost: the client's frozen spell when the kit has it, else our tint of the portrait.
     if (this.spell('frozen', o.frozen)) this.fx.frost.value = 0;
     this.tierFlag(o.side === 'B' ? o.tier : 0);
+    if (o.summon > 0.001 && !this.glow) this.glow = this.build('summonGlow', [], this.glowFx);
+    if (this.glow) {
+      this.glow.visible = o.summon > 0.001;
+      this.glowFx.fade.value = o.summon * o.alpha;
+    }
     if (o.splat > 0 && !this.splat) {
       this.splat = new Splat(this, this.ctx, this.mats, 1);
       this.owned.push(this.splat);
@@ -471,7 +468,11 @@ class HeroActor extends Actor {
   }
 }
 
-/** Card_Play_Guide with Bacon_BartenderFrame_Default, and our tavern tier: the tier shield left of the portrait. */
+/**
+ * Card_Play_Guide with Bacon_BartenderFrame_Default, and our tavern tier left of the portrait: `BaconTechLevelRibbon`
+ * (purple with the tier's stars, recording 0:21 and 9:23); without it in the pack the tier flag of Card_Play_Ally, then
+ * a disc with the number.
+ */
 class BobActor extends Actor {
   private readonly portraits: SceneMaterial[] = [];
   private readonly tier: (tier: number) => void;
@@ -480,7 +481,10 @@ class BobActor extends Actor {
     super('bob', ctx);
     this.build('bob', this.portraits);
     const at = new THREE.Matrix4().makeTranslation(...BOB_TIER.at);
-    const flag = tierFlag(ctx, this.fx, this.mats, this.owned, at, BOB_TIER.scale, true);
+    const badge = ctx.kit.templates.tierBadge;
+    const flag = badge
+      ? tierStars(badge, ctx, this.fx, this.mats, at, BOB_TIER.scale)
+      : tierStars(ctx.kit.templates.tierShield, ctx, this.fx, this.mats, at, BOB_TIER.flagScale);
     if (flag) {
       this.body.add(flag.group);
       this.tier = (tier) => { flag.set(tier); };
@@ -539,6 +543,137 @@ class ButtonActor extends Actor {
   }
 }
 
+/**
+ * Bob's tavern spell (`Card_Play_Bacon_Spell`, P2d): the token with its round portrait and the tier flag of its tier;
+ * the ice of `Card_Play_Bacon_Ability_Frozen` while the tavern is frozen. No price: the file has none (AC15).
+ */
+class SpellTokenActor extends Actor {
+  private readonly portraits: SceneMaterial[] = [];
+  private readonly tier: { group: THREE.Group; set(tier: number): void } | null;
+  private ice: THREE.Group | null = null;
+
+  constructor(ctx: ActorContext) {
+    super('spell', ctx);
+    this.build('bobSpell', this.portraits);
+    this.tier = tierStars(ctx.kit.templates.bobSpellTier, ctx, this.fx, this.mats, new THREE.Matrix4(), 1);
+    if (this.tier) this.body.add(this.tier.group);
+  }
+
+  protected update(o: Obj): void {
+    const art = this.ctx.art(o.cardId);
+    for (const m of this.portraits) setMainTexture(m, art);
+    this.tier?.set(o.tier);
+    if (o.frozen && !this.ice && this.template('spellFrozen')) this.ice = this.build('spellFrozen');
+    if (this.ice) this.ice.visible = o.frozen;
+    // The ice is the client's model: no tint of ours on top.
+    if (this.ice) this.fx.frost.value = 0;
+  }
+}
+
+/** `PlayerLeaderboardSoloTeam`: the border colours of our tile and of the others' (client 37.2). */
+const BORDER = { self: [0, 0.596078, 1], enemy: [0.8, 0.254902, 0.254902] } as const;
+/** The health bar's fill: the red of the recording (0:32.5, 9:23); the bar's material leaves it to the code. */
+const HEALTH_RED = [0.86, 0.12, 0.1] as const;
+
+/**
+ * A leaderboard tile (`PlayerLeaderboardTeamSolo`, P2d): the portrait in the frame of `History_Tile_Full`, blue for
+ * our own and red for the others, the health bar, the place icon (the crown of the first, the numbered circles of
+ * 2-4), the skull of a dead hero, the swords of the two heroes of a combat, the red glow of the opponent's tile.
+ */
+class LeaderActor extends Actor {
+  private readonly portraits: SceneMaterial[] = [];
+  private readonly frames: SceneMaterial[] = [];
+  private readonly bars: SceneMaterial[] = [];
+  private readonly icons = new Map<string, THREE.Object3D[]>();
+  private readonly ranks: [number, Num][] = [];
+  private readonly glow: THREE.Mesh;
+
+  constructor(ctx: ActorContext) {
+    super('leader', ctx);
+    const t = this.template('leaderTile');
+    const parts = t?.parts ?? [];
+    partMeshes(parts, ctx, this.fx, this.mats, this.portraits).forEach((mesh, i) => {
+      const part = parts[i];
+      if (!part) return;
+      const icon = /\/RootObject\/(XPBar|Bacon_Rank\d|Bacon_Skull|Bacon_Swords)(\/|$)/.exec(part.name)?.[1];
+      if (icon) {
+        const list = this.icons.get(icon) ?? [];
+        list.push(mesh);
+        this.icons.set(icon, list);
+      }
+      if (part.name.endsWith('/RootObject/Mesh') && mesh instanceof THREE.Mesh) {
+        const frame = (Array.isArray(mesh.material) ? mesh.material[0] : mesh.material) as SceneMaterial | undefined;
+        if (frame) this.frames.push(frame);
+      }
+      if (part.name.endsWith('/XPBar') && mesh instanceof THREE.Mesh) this.bars.push(mesh.material as SceneMaterial);
+      this.body.add(mesh);
+    });
+    for (const n of [2, 3, 4]) {
+      // The place number fills about 70 % of its circle (recording 9:23).
+      const num = new Num(ctx.digits, this.fx.fade, DIGIT_EM, t?.anchors[`Rank${String(n)}Text`] ?? null, { onTop: true });
+      this.body.add(num.mesh);
+      this.owned.push(num);
+      this.ranks.push([n, num]);
+    }
+    const glowMat = new THREE.ShaderMaterial({
+      uniforms: { uFade: this.fx.fade, color: { value: new THREE.Color(0.95, 0.12, 0.1) } },
+      vertexShader: FLAT_VERT, fragmentShader: GLOW_FRAG, transparent: true, depthTest: false, depthWrite: false,
+      blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+    });
+    const glowGeo = flatQuad(1.25, 1.25);
+    this.glow = new THREE.Mesh(glowGeo, glowMat);
+    this.glow.position.set(0.02, -0.05, 0);
+    this.glow.renderOrder = 3_089_000;
+    this.body.add(this.glow);
+    this.owned.push(glowMat, glowGeo);
+  }
+
+  private show(icon: string, on: boolean): void {
+    for (const m of this.icons.get(icon) ?? []) m.visible = on;
+  }
+
+  protected update(o: Obj): void {
+    const art = this.ctx.art(o.cardId);
+    for (const m of this.portraits) setMainTexture(m, art);
+    const [r, g, b] = o.ours ? BORDER.self : BORDER.enemy;
+    for (const m of this.frames) (m.uniforms.tint?.value as THREE.Vector4 | undefined)?.set(r, g, b, 1);
+    const pct = Math.min(Math.max(o.health / Math.max(o.maxHealth, 1), 0), 1);
+    for (const m of this.bars) {
+      const u = m.uniforms;
+      if (u.pct) u.pct.value = pct;
+      (u.tint?.value as THREE.Vector4 | undefined)?.set(HEALTH_RED[0], HEALTH_RED[1], HEALTH_RED[2], 1);
+    }
+    this.show('XPBar', !o.used);
+    this.show('Bacon_Skull', o.used);
+    this.show('Bacon_Swords', o.fighting);
+    for (const n of [1, 2, 3, 4]) this.show(`Bacon_Rank${String(n)}`, o.rank === n);
+    for (const [n, num] of this.ranks) num.set(String(n), TONES.plain, o.rank === n);
+    this.glow.visible = o.opponent;
+  }
+}
+
+/** A soft glow around a square: brightest at the edge of the inner square, gone at the quad's edge. */
+const GLOW_FRAG = /* glsl */ `
+uniform vec3 color; uniform float uFade; varying vec2 vUv;
+void main(){ vec2 d = max(abs(vUv - 0.5) - 0.34, 0.0); float r = length(d) / 0.16;
+  float a = (1.0 - smoothstep(0.0, 1.0, r)) * step(0.0001, max(abs(vUv.x - 0.5), abs(vUv.y - 0.5)) - 0.33);
+  gl_FragColor = vec4(color * a * uFade, 1.0); }`;
+
+/** An in-play trinket: the client's trinket medallion (`Battlegrounds_InPlay_Trinket` ring) with the card's portrait. */
+class TrinketActor extends Actor {
+  private readonly portraits: SceneMaterial[] = [];
+
+  constructor(ctx: ActorContext) {
+    super('trinket', ctx);
+    this.build('trinket', this.portraits);
+  }
+
+  protected update(o: Obj): void {
+    const art = this.ctx.art(o.cardId);
+    for (const m of this.portraits) setMainTexture(m, art);
+  }
+}
+
 /** A flat card: hand, choice, tavern spell (card render), trinket (round portrait), leaderboard tile. */
 class FlatActor extends Actor {
   private readonly mat: THREE.ShaderMaterial;
@@ -556,8 +691,9 @@ class FlatActor extends Actor {
     const geo = square ? flatQuad(0.95, 0.95) : kind === 'spell' ? flatQuad(SPELL_TOKEN.w, SPELL_TOKEN.h, SPELL_TOKEN.cut) : flatQuad(CARD_W, CARD_H);
     this.mesh = new THREE.Mesh(geo, this.mat);
     this.mesh.renderOrder = kind === 'choice' ? 4_200_000 : kind === 'hand' ? 3_600_000 : 3_100_000;
-    // A tavern spell stands in a minion's slot: above the table surface the slot height sits in.
-    if (kind === 'spell') this.mesh.position.y = 0.15;
+    // A tavern spell stands in a minion's slot: above the table surface the slot height sits in, its render's top a
+    // little above the slot center (recording 0:21).
+    if (kind === 'spell') this.mesh.position.set(0, 0.15, SPELL_TOKEN.dz);
     this.body.add(this.mesh);
     this.owned.push(this.mat, geo);
     if (kind === 'leader') {
@@ -606,11 +742,15 @@ export function createActor(kind: ObjKind, ctx: ActorContext): Actor {
       return new HeroPowerActor(ctx);
     case 'button':
       return new ButtonActor(ctx);
+    // The client's actors (P2d) when the pack has them, else the flat stand-ins.
     case 'spell':
+      return ctx.kit.templates.bobSpell ? new SpellTokenActor(ctx) : new FlatActor(kind, ctx);
+    case 'trinket':
+      return ctx.kit.templates.trinket ? new TrinketActor(ctx) : new FlatActor(kind, ctx);
+    case 'leader':
+      return ctx.kit.templates.leaderTile ? new LeaderActor(ctx) : new FlatActor(kind, ctx);
     case 'hand':
     case 'choice':
-    case 'trinket':
-    case 'leader':
       return new FlatActor(kind, ctx);
   }
 }

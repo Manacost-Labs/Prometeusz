@@ -8,7 +8,7 @@ import { cardAt, type CardSpot } from './hit.ts';
 import type { Obj, SceneState } from './model.ts';
 import { artUrl, CARD_IMAGE_BASE, isRenderUrl, PackError, readPack, RENDER_TEXTURE_WIDTH, renderUrls, type Lang, type PackInfo } from './pack.ts';
 import type { ActorContext } from './render/actors.ts';
-import { disposeKit, loadKit } from './render/kit.ts';
+import { disposeKit, loadKit, type TemplateName } from './render/kit.ts';
 import type { TexRef } from './render/materials.ts';
 import { canvasDigits, Digits, parseFnt } from './render/numbers.ts';
 import { Playback } from './playback.ts';
@@ -154,6 +154,40 @@ export class StepScenes {
 
 type TexturePack = Pick<PackInfo, 'base' | 'artPattern' | 'artAlias' | 'artMissing' | 'renders'>;
 
+/**
+ * The actor templates the replay's frames draw (review P2d m6): the scene downloads only their meshes. Deathrattle
+ * comes with any minion (it is a mechanic of the card data, which loads beside the meshes).
+ */
+export function neededTemplates(replay: BgReplay): Set<TemplateName> {
+  const want = new Set<TemplateName>(['minion', 'hero', 'heroPower', 'splat', 'deathrattle']);
+  const add = (...names: TemplateName[]): void => { for (const n of names) want.add(n); };
+  for (const { frame } of replay.steps) {
+    if (frame.phase === 'Shop') add('bob', 'button:upgrade', 'button:refresh', 'button:freeze', 'tierBadge', 'tierShield');
+    if (frame.maxGold > 0) add('coin');
+    if (frame.phase === 'Combat') add('summonGlow');
+    if (frame.leaderboard.length > 0) add('leaderTile');
+    for (const c of frame.cards) {
+      if (c.zone === 'SECRET' && c.side === 'L') add('trinket');
+      if (c.zone !== 'PLAY') continue;
+      if (c.type === 'MINION') {
+        if (c.golden) add('minionGolden');
+        if (c.taunt) add(c.golden ? 'tauntGolden' : 'taunt');
+        if (c.divineShield) add('shield');
+        if (c.reborn) add('reborn');
+        if (c.poisonous) add('poison');
+        else if (c.venomous) add('venom');
+        if (c.windfury) add('windfury');
+        if (c.stealth) add('stealth');
+        if (c.frozen) add('frozen');
+      } else if (c.type !== 'HERO' && c.type !== 'HERO_POWER') {
+        if (c.side === 'B') add('bobSpell', 'bobSpellTier', ...(c.frozen ? ['spellFrozen' as const] : []));
+        if (c.side === 'L') add('trinket');
+      }
+    }
+  }
+  return want;
+}
+
 /** Texture URLs the objects of a scene need: portraits and renders from the pack (renders it lacks from the CDN). */
 export function textureUrls(state: SceneState, pack: TexturePack, goldenOf: (id: string) => string, lang: Lang): string[] {
   const out = new Set<string>();
@@ -192,11 +226,16 @@ function standIn(name: string | null, w: number, h: number, rim: boolean): THREE
   const g = c.getContext('2d');
   if (g) {
     g.fillStyle = PALETTE.slotEmpty;
-    g.fillRect(0, 0, w, h);
     if (rim) {
+      // A card render's own footprint in its picture (pack renders: x 4-91 %, y 8-89 %): a stand-in in the hand is no
+      // taller than the cards beside it.
+      const [x0, y0, x1, y1] = [0.04 * w, 0.085 * h, 0.905 * w, 0.885 * h];
+      g.fillRect(x0, y0, x1 - x0, y1 - y0);
       g.strokeStyle = PALETTE.acting;
       g.lineWidth = 8;
-      g.strokeRect(4, 4, w - 8, h - 8);
+      g.strokeRect(x0 + 4, y0 + 4, x1 - x0 - 8, y1 - y0 - 8);
+    } else {
+      g.fillRect(0, 0, w, h);
     }
     g.font = `700 ${Math.round(w / 9)}px system-ui, "Segoe UI", Roboto, Arial, sans-serif`;
     g.textAlign = 'center';
@@ -310,7 +349,7 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
   loader.setCrossOrigin('anonymous');
   const [cards, kit, digits] = await Promise.all([
     resolveCards(o.cards, pack),
-    deps.kit(pack.scene, pack.models, pack.base),
+    deps.kit(pack.scene, pack.models, pack.base, neededTemplates(o.replay)),
     loadDigits(pack, loader),
   ]);
   const goldenOf = (id: string): string => cards[id]?.golden ?? id;
