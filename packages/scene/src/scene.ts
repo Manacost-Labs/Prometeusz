@@ -20,7 +20,7 @@ import { CardTextures, FixedTextures, imageBitmapsWork, refusingBareArt, validCa
 import { SceneEvents, type SceneEvent } from './events.ts';
 import { fetchJson, fetchText, HEADERS_MS, STALL_MS } from './fetch.ts';
 import { PALETTE } from './palette.ts';
-import { cornerClipFiles, loadCornerClips, screenActor, textPicture, type ClipsDoc } from './screens/index.ts';
+import { loadCornerClips, screenActor, textPicture } from './screens/index.ts';
 
 export interface PackRef { baseUrl: string; manifest: unknown }
 export interface SceneOptions {
@@ -456,7 +456,7 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
     text: (key) => {
       if (!texts.has(key)) {
         const pic = textPicture(o.pack.manifest, pack.base, o.lang, key);
-        texts.set(key, pic ? { texture: fixed.get(pic.url, [true, true], false), size: pic.size } : null);
+        texts.set(key, pic ? { texture: fixed.get(pic.url, [true, true], false), size: pic.size, plane: pic.plane } : null);
       }
       return texts.get(key) ?? null;
     },
@@ -465,7 +465,7 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
   const screens = kit.screens;
   if (screens) {
     Promise.resolve()
-      .then(() => loadCornerClips(screens, cornerClipFiles(o.pack.manifest, pack.base, screens), (url) => fetchJson<ClipsDoc>(url)))
+      .then(() => loadCornerClips(screens, o.pack.manifest, pack.base, (url) => fetchJson<unknown>(url)))
       .catch((e: unknown) => { if (!released) emit('missing-art', `clips: ${e instanceof Error ? e.message : String(e)}`); });
   }
 

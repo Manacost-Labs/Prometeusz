@@ -17,10 +17,14 @@ export const TEXT = {
   armor: (n: number): string => `armor.${n}`,
 } as const;
 
-/** A picture of a string: its file and its size in the local units of the `UberText` node it is drawn at. */
+/**
+ * A picture of a string: its file, its size in the local units of the `UberText` node it is drawn at, and the node's
+ * plane it lies in (its style's `plane`: `xz` lies flat where the node's XY plane stands up; null in a pack without it).
+ */
 export interface TextPicture {
   url: string;
   size: readonly [number, number];
+  plane: 'xy' | 'xz' | null;
 }
 
 function isObject(v: unknown): v is Record<string, unknown> {
@@ -38,8 +42,10 @@ export function textPicture(manifest: unknown, base: string, lang: Lang, key: st
   if (!isObject(own) || typeof own.file !== 'string' || !Array.isArray(own.size)) return null;
   const [w, h] = own.size as unknown[];
   if (typeof w !== 'number' || typeof h !== 'number' || !(w > 0) || !(h > 0)) return null;
+  const style = isObject(entry) && typeof entry.style === 'string' && isObject(manifest.text.styles) ? manifest.text.styles[entry.style] : null;
+  const plane = isObject(style) && (style.plane === 'xy' || style.plane === 'xz') ? style.plane : null;
   try {
-    return { url: inPack(own.file, base), size: [w, h] };
+    return { url: inPack(own.file, base), size: [w, h], plane };
   } catch {
     return null;
   }

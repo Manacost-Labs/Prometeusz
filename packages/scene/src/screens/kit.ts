@@ -33,10 +33,13 @@ const CORNER = /\/Corners\/(BL|BR|TL|TR)_Corner$/;
 export interface HeroOptionKit {
   /** The card with its portrait slot, the purple name ribbon, the frame and Reroll's empty plate. */
   parts: Part[];
-  /** Reroll's button and token on the plate: gone once the hero is picked (recording 0:06.4). */
+  /** Reroll's button on the plate and its token: gone once the hero is picked (recording 0:06.4). */
   reroll: Part[];
-  /** The room on the plate right of the token (x centre and width, card units): the word on Reroll fits it. */
-  rerollRoom: { x: number; width: number } | null;
+  /**
+   * The token: drawn over the word on Reroll, as the client's depth does (the coin lies above the text, y 0.29 against
+   * 0.146; the word fills its `UberText` box, which reaches under the coin; docs/assets.md "Text pictures").
+   */
+  token: Part[];
   /** The armor shield, its halves closed (end of `ArmorShield`). */
   armor: Part[];
   /** Where the armor's number, the hero's name and the word on Reroll go. */
@@ -172,16 +175,6 @@ const ARMOR_CLOSED: Record<string, Pose> = {
   'Hero_Armor/Armor/Armor_R_mesh': { p: [-0.165792, -0.047114, 0.062182], r: [0, 0, 0, 1] },
 };
 
-/** Box of parts in their common space (x, z on the table). */
-function boxOf(parts: readonly Part[]): THREE.Box3 {
-  const b = new THREE.Box3();
-  for (const p of parts) {
-    p.geometry.computeBoundingBox();
-    if (p.geometry.boundingBox) b.union(p.geometry.boundingBox.clone().applyMatrix4(p.matrix));
-  }
-  return b;
-}
-
 function heroOption(scene: SecScene, loaded: Loaded): HeroOptionKit | null {
   const card = scene.actors['hero.choice'];
   if (!card) return null;
@@ -211,15 +204,10 @@ function heroOption(scene: SecScene, loaded: Loaded): HeroOptionKit | null {
   const reroll = scene.actors['hero.choice.reroll'];
   const rerollBase = attachBase(scene, 'hero.choice.reroll', root);
   const rerollText = reroll && rerollBase ? nodeAt(reroll, '/ButtonFramed/Button/ButtonText') : null;
-  // The room right of the token up to the button's right end (a word wider than it would run onto the token).
-  const [tokenBox, buttonBox] = [boxOf(token.filter((p) => p.name.endsWith('/Token'))), boxOf(button)];
-  const rerollRoom = tokenBox.isEmpty() || buttonBox.isEmpty() || buttonBox.max.x <= tokenBox.max.x
-    ? null
-    : { x: (tokenBox.max.x + buttonBox.max.x) / 2, width: (buttonBox.max.x - tokenBox.max.x) * 0.82 };
   return {
     parts,
-    reroll: [...button, ...token],
-    rerollRoom,
+    reroll: button,
+    token,
     armor,
     armorText: spell ? nodeAt(spell, '/Armor/ArmorText', ARMOR_CLOSED, true) : null,
     nameText: nodeAt(card, '/RootObject/NameUberText'),
@@ -398,27 +386,37 @@ export function screenKit(scene: SecScene, loaded: Loaded): ScreenKit {
 }
 
 /**
- * Where the corners' clips are: the files the pack keeps per Animator (`scene.clips.animators[<path>].file`, provisional
- * until P2f writes them), else the whole `clips.json`.
+ * Where the corners' clips are: the files of their Animators (`scene.clipFiles` → `scene/clips/index.json`,
+ * `animators["boards.combat|<Animator path>"].file`; docs/assets.md "clips.json and fsm.json") when the index lists every
+ * rig's, else the whole `clips.json` (`scene.clips.file`). `fetch` reads the index.
  */
-export function cornerClipFiles(manifest: unknown, base: string, kit: ScreenKit): string[] {
-  const clips = isObject(manifest) && isObject(manifest.scene) && isObject(manifest.scene.clips) ? manifest.scene.clips : null;
-  if (!clips || kit.corners.length === 0) return [];
-  const byAnimator = isObject(clips.animators) ? clips.animators : null;
+export async function cornerClipFiles(
+  manifest: unknown, base: string, kit: ScreenKit, fetch: (url: string) => Promise<unknown>,
+): Promise<string[]> {
+  const scene = isObject(manifest) && isObject(manifest.scene) ? manifest.scene : null;
+  if (!scene || kit.corners.length === 0) return [];
+  const whole = isObject(scene.clips) && typeof scene.clips.file === 'string' ? [inPack(scene.clips.file, base)] : [];
+  const index = isObject(scene.clipFiles) && typeof scene.clipFiles.file === 'string' ? await fetch(inPack(scene.clipFiles.file, base)) : null;
+  const animators = isObject(index) && isObject(index.animators) ? index.animators : null;
+  if (!animators) return whole;
   const own = kit.corners.map((c) => {
-    const entry = byAnimator?.[c.path];
+    const entry = animators[`boards.combat|${c.path}`];
     return isObject(entry) && typeof entry.file === 'string' ? entry.file : null;
   });
-  const files = own.every((f): f is string => f !== null) ? [...new Set(own)] : typeof clips.file === 'string' ? [clips.file] : [];
-  return files.map((f) => inPack(f, base));
+  return own.every((f): f is string => f !== null) ? [...new Set(own)].map((f) => inPack(f, base)) : whole;
 }
 
-/** Fetches the corners' clips (`cornerClipFiles`) into the kit; rejects when one cannot be read. */
-export async function loadCornerClips(kit: ScreenKit, files: readonly string[], fetch: (url: string) => Promise<ClipsDoc>): Promise<void> {
+/**
+ * Fetches the corners' clips into the kit (`cornerClipFiles`; a file is `{clips: {id: Clip}}`, `clips.json` or an
+ * Animator's own); rejects when one cannot be read.
+ */
+export async function loadCornerClips(kit: ScreenKit, manifest: unknown, base: string, fetch: (url: string) => Promise<unknown>): Promise<void> {
   const wanted = new Set(kit.corners.flatMap((c) => [c.clips.combat, c.clips.shop]).filter((id): id is string => id !== null));
+  const files = await cornerClipFiles(manifest, base, kit, fetch);
   for (const doc of await Promise.all(files.map(fetch))) {
+    const clips = isObject(doc) && isObject(doc.clips) ? (doc.clips as ClipsDoc['clips']) : {};
     for (const id of wanted) {
-      const clip = doc.clips[id];
+      const clip = clips[id];
       if (clip) kit.clips.set(id, clip);
     }
   }
@@ -432,7 +430,7 @@ function isObject(v: unknown): v is Record<string, unknown> {
 export function screenParts(kit: ScreenKit | null | undefined): Part[] {
   if (!kit) return [];
   return [
-    ...(kit.hero ? [...kit.hero.parts, ...kit.hero.reroll, ...kit.hero.armor] : []),
+    ...(kit.hero ? [...kit.hero.parts, ...kit.hero.reroll, ...kit.hero.token, ...kit.hero.armor] : []),
     ...(kit.banner?.parts ?? []),
     ...(kit.confirm ? [...kit.confirm.active, ...kit.confirm.disabled] : []),
     ...Object.values(kit.place).flatMap((p) => Object.values(p.groups).flat()),

@@ -312,17 +312,20 @@ describe('text pictures of the pack (P2f)', () => {
   const manifest = {
     text: {
       pattern: 'text/{lang}/{key}.webp',
+      styles: { confirmButton: { plane: 'xz' } },
       strings: {
-        'heroChoice.confirm': { ru: { file: 'text/ru/heroChoice.confirm.webp', size: [0.43594, 0.34805] }, en: { file: 'text/en/heroChoice.confirm.webp', size: [0.9, 0.3] } },
+        'heroChoice.confirm': { style: 'confirmButton', ru: { file: 'text/ru/heroChoice.confirm.webp', size: [0.43594, 0.34805] }, en: { file: 'text/en/heroChoice.confirm.webp', size: [0.9, 0.3] } },
+        'heroChoice.reroll': { ru: { file: 'text/ru/heroChoice.reroll.webp', size: [0.74, 0.17] } },
         'heroName.X': { ru: { file: '../../outside.webp', size: [1, 1] } },
       },
     },
   };
   const base = 'https://pack.test/37.2/';
 
-  it('a string\'s picture and its size at its UberText node, by key and language', () => {
-    expect(textPicture(manifest, base, 'ru', TEXT.confirm)).toEqual({ url: `${base}text/ru/heroChoice.confirm.webp`, size: [0.43594, 0.34805] });
+  it('a string\'s picture, its size at its UberText node and the plane of its style, by key and language', () => {
+    expect(textPicture(manifest, base, 'ru', TEXT.confirm)).toEqual({ url: `${base}text/ru/heroChoice.confirm.webp`, size: [0.43594, 0.34805], plane: 'xz' });
     expect(textPicture(manifest, base, 'en', TEXT.confirm)?.size).toEqual([0.9, 0.3]);
+    expect(textPicture(manifest, base, 'ru', TEXT.reroll)?.plane).toBeNull();
   });
 
   it('none without the section, the key, the language, or with a file outside the pack', () => {
@@ -458,16 +461,29 @@ describe('the screens\' kit from the section', () => {
     expect(kit.boards.tavern.map((p) => p.name)).toContain('Default_1T_Board/Corners/BL_Corner/BL_ShopPhase/NCE_GroundCorners_BL_mesh');
   });
 
-  it('the corners\' clips: the files per Animator when the pack lists all, else scene.clips.file; only the rigs\' clips kept', async () => {
+  it('the corners\' clips: the Animators\' files when the clip index lists every rig\'s, else clips.json; only the rigs\' clips kept', async () => {
     const kit = screenKit(section(), { geometry: () => new THREE.BufferGeometry(), material: () => undefined });
     const base = 'https://pack.test/b/';
-    expect(cornerClipFiles({ scene: { clips: { file: 'scene/clips.json' } } }, base, kit)).toEqual([`${base}scene/clips.json`]);
-    const own = { scene: { clips: { file: 'scene/clips.json', animators: { 'Default_C_Board/Corners/BL_Corner': { file: 'scene/clips/bl.json' } } } } };
-    expect(cornerClipFiles(own, base, kit)).toEqual([`${base}scene/clips/bl.json`]);
-    expect(cornerClipFiles({}, base, kit)).toEqual([]);
-    await loadCornerClips(kit, ['x'], () => Promise.resolve({ clips: { c: TO_COMBAT, s: TO_SHOP, other: TO_SHOP } }));
+    const files: Record<string, unknown> = {
+      [`${base}scene/clips/index.json`]: { version: 1, animators: { 'boards.combat|Default_C_Board/Corners/BL_Corner': { file: 'scene/clips/bl.json', clips: ['c', 's'] } } },
+      [`${base}scene/clips/bl.json`]: { version: 1, clips: { c: TO_COMBAT, s: TO_SHOP, other: TO_SHOP } },
+      [`${base}scene/clips/none.json`]: { version: 1, animators: {} },
+    };
+    const read: string[] = [];
+    const fetch = (url: string): Promise<unknown> => {
+      read.push(url);
+      return url in files ? Promise.resolve(files[url]) : Promise.reject(new Error(`404 ${url}`));
+    };
+    const pack = (index: string | null): unknown => ({ scene: { clips: { file: 'scene/clips.json' }, ...(index ? { clipFiles: { file: index } } : {}) } });
+    expect(await cornerClipFiles(pack('scene/clips/index.json'), base, kit, fetch)).toEqual([`${base}scene/clips/bl.json`]);
+    expect(await cornerClipFiles(pack('scene/clips/none.json'), base, kit, fetch)).toEqual([`${base}scene/clips.json`]);
+    expect(await cornerClipFiles(pack(null), base, kit, fetch)).toEqual([`${base}scene/clips.json`]);
+    expect(await cornerClipFiles({}, base, kit, fetch)).toEqual([]);
+    read.length = 0;
+    await loadCornerClips(kit, pack('scene/clips/index.json'), base, fetch);
+    expect(read).toEqual([`${base}scene/clips/index.json`, `${base}scene/clips/bl.json`]);
     expect([...kit.clips.keys()].sort()).toEqual(['c', 's']);
-    await expect(loadCornerClips(kit, ['x'], () => Promise.reject(new Error('404')))).rejects.toThrow('404');
+    await expect(loadCornerClips(kit, pack(null), base, fetch)).rejects.toThrow('404');
   });
 });
 
@@ -476,22 +492,25 @@ const MAT: MatDef = { name: 'M', shader: 'Hero/Unlit/Unlit_Texture', queue: -1, 
 const part = (name: string): Part => ({ name, geometry: new THREE.BufferGeometry(), matrix: new THREE.Matrix4(), mats: [MAT], portrait: null, order: 0 });
 const FONT = { lineHeight: 80, base: 64, scaleW: 64, scaleH: 64, glyphs: new Map([['1', { x: 0, y: 0, w: 40, h: 70, xo: 0, yo: 0, adv: 40 }], ['2', { x: 0, y: 0, w: 40, h: 70, xo: 0, yo: 0, adv: 40 }]]) };
 
-function actorContext(screens: ScreenKit | null, pictures: Record<string, boolean> = {}): ActorContext {
+function actorContext(screens: ScreenKit | null, pictures: Record<string, boolean | 'xy' | 'xz'> = {}): ActorContext {
   const tex = new THREE.Texture();
   const loaded = new THREE.Texture({ width: 64, height: 16 } as never);
   const kit: Kit = { boards: { tavern: [], combat: [] }, templates: {}, ensure: () => Promise.resolve(), ...(screens ? { screens } : {}) };
   return {
     kit, tex: () => tex, digits: new Digits(FONT, tex), lang: 'ru', partnerWord: '', art: () => tex, render: () => tex,
     image: () => null, goldenOf: (id) => id,
-    text: (k) => (pictures[k] ? { texture: loaded, size: [1, 0.2] } : null),
+    text: (k) => {
+      const p = pictures[k];
+      return p ? { texture: loaded, size: [1, 0.2], plane: p === true ? null : p } : null;
+    },
   };
 }
 
 function kitOf(): ScreenKit {
   return {
     hero: {
-      parts: [part('Bacon_Leaderboard_Hero/RootObject/Mesh')], reroll: [part('ButtonBack_Center_mesh'), part('BattlegroundsToken/Token')],
-      rerollRoom: { x: 0.2, width: 0.5 }, armor: [part('Hero_Armor/Armor/Armor_L_mesh')],
+      parts: [part('Bacon_Leaderboard_Hero/RootObject/Mesh')], reroll: [part('ButtonBack_Center_mesh')],
+      token: [part('BattlegroundsToken/Token')], armor: [part('Hero_Armor/Armor/Armor_L_mesh')],
       armorText: new THREE.Matrix4(), nameText: new THREE.Matrix4().makeRotationX(Math.PI / 2), rerollText: new THREE.Matrix4(), portrait: new THREE.Matrix4(),
     },
     banner: null,
@@ -531,6 +550,29 @@ describe('the screens\' actors', () => {
     let words = 0;
     a.root.traverseVisible((ob) => { if (ob instanceof THREE.Mesh && !ob.name && ob.geometry instanceof THREE.PlaneGeometry) words++; });
     expect(words).toBe(1);
+  });
+
+  it('the word on Reroll in its style\'s plane, at its node and size, under the token (docs/assets.md)', () => {
+    const quad = (plane: 'xy' | 'xz'): THREE.Object3D => {
+      const a = new ScreenActor(actorContext(kitOf(), { 'heroChoice.reroll': plane }));
+      a.apply(obj(KEYS.hero(0), { armor: -1, tier: 0 }), 0);
+      const words: THREE.Object3D[] = [];
+      a.root.traverseVisible((ob) => { if (ob instanceof THREE.Mesh && !ob.name && ob.geometry instanceof THREE.PlaneGeometry) words.push(ob); });
+      const [word] = words;
+      if (!word) throw new Error('no word');
+      return word;
+    };
+    const flat = quad('xz');
+    // xz: the picture's up runs along the node's +Z, its face looks out of the table (the node is not turned here).
+    expect(new THREE.Vector3(0, 1, 0).transformDirection(flat.matrix).toArray().map((v) => +v.toFixed(6) + 0)).toEqual([0, 0, 1]);
+    expect(new THREE.Vector3().setFromMatrixScale(flat.matrix).toArray().map((v) => +v.toFixed(6))).toEqual([1, 0.2, 1]);
+    expect(new THREE.Vector3().setFromMatrixPosition(flat.matrix).toArray()).toEqual([0, 0, 0]);
+    expect(new THREE.Vector3(0, 1, 0).transformDirection(quad('xy').matrix).toArray().map((v) => +v.toFixed(6) + 0)).toEqual([0, 1, 0]);
+    const a = new ScreenActor(actorContext(kitOf(), { 'heroChoice.reroll': 'xz' }));
+    a.apply(obj(KEYS.hero(0), { armor: -1, tier: 0 }), 0);
+    let token = 0;
+    a.root.traverse((ob) => { if (ob.name === 'BattlegroundsToken/Token') token = ob.renderOrder; });
+    expect(token).toBeGreaterThan(flat.renderOrder);
   });
 
   it('Confirm: grey before the pick, blue after it', () => {

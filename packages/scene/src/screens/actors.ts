@@ -16,7 +16,7 @@ import { SCREEN_MS } from './timings.ts';
 import { TEXT } from './text.ts';
 
 /** Draw order: the table (up to ~4.2 M), the darkening behind a screen, the screen's glow, its parts, its words. */
-const ORDER = { dim: 9_000_000, glow: 9_500_000, parts: 10_000_000, text: 20_000_000 } as const;
+const ORDER = { dim: 9_000_000, glow: 9_500_000, parts: 10_000_000, text: 20_000_000, over: 30_000_000 } as const;
 
 /** Meshes of parts with the screens' materials, drawn after the table (`base`) in their materials' order. */
 function meshes(parts: readonly Part[], ctx: ActorContext, fx: ActorFx, mats: SceneMaterial[], portraits: SceneMaterial[], base: number): THREE.Mesh[] {
@@ -59,11 +59,13 @@ const UP = new THREE.Vector3();
 const LAY = new THREE.Matrix4().makeRotationX(Math.PI / 2);
 
 /**
- * The node's text plane laid on the table when it stands up: the button words (`ButtonText`, `Button_text`) have no
- * turn of their own in the data (the names and the banner's headline are turned 90° about X), and the recording shows
- * them read from above (0:02).
+ * The plane a picture lies in at its node: the style's (`xz`: right along local X, up along local Z, flat on the table,
+ * the button words and the Combat sign; `xy` the node's own), else, in a pack without it, laid on the table when the
+ * node's XY plane stands up (the recording shows the button words read from above, 0:02).
  */
-function flatten(at: THREE.Matrix4): THREE.Matrix4 {
+function textPlane(at: THREE.Matrix4, plane: 'xy' | 'xz' | null): THREE.Matrix4 {
+  if (plane === 'xz') return at.clone().multiply(LAY);
+  if (plane === 'xy') return at;
   UP.set(0, 0, 1).transformDirection(at);
   return Math.abs(UP.y) < 0.5 ? at.clone().multiply(LAY) : at;
 }
@@ -72,22 +74,19 @@ function flatten(at: THREE.Matrix4): THREE.Matrix4 {
 type TextPic = ReturnType<NonNullable<ActorContext['text']>>;
 
 /**
- * A picture of a string (P2f) at its `UberText` node: a quad of the picture's `size` in the node's local XY plane,
- * centred on the node (docs/assets.md "Text pictures"); nothing while the pack has no picture of it. `room`: the width
- * the words may take (in the actor's units, centred at its `x`), a wider picture shrinks into it.
+ * A picture of a string (P2f) at its `UberText` node: a quad of the picture's `size` centred on the node, in the plane
+ * its style names (docs/assets.md "Text pictures"); nothing while the pack has no picture of it.
  */
 class Words {
   readonly mesh: THREE.Mesh;
   private readonly mat: THREE.ShaderMaterial;
   private readonly at: THREE.Matrix4 | null;
-  private readonly room: { x: number; width: number } | null;
   private key = '';
   private pic: TextPic = null;
   private placed = false;
 
-  constructor(at: THREE.Matrix4 | null, fx: ActorFx, room: { x: number; width: number } | null = null) {
-    this.at = at ? flatten(at) : null;
-    this.room = room;
+  constructor(at: THREE.Matrix4 | null, fx: ActorFx) {
+    this.at = at;
     this.mat = picture(new THREE.Color(1, 1, 1), fx.fade, false);
     this.mesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), this.mat);
     this.mesh.matrixAutoUpdate = false;
@@ -109,14 +108,7 @@ class Words {
     const u = this.mat.uniforms.map;
     if (u) u.value = this.pic.texture;
     const [w, h] = this.pic.size;
-    const m = this.mesh.matrix.copy(this.at).multiply(new THREE.Matrix4().makeScale(w, h, 1));
-    if (this.room) {
-      // Shrunk into its room and centred on it (the client fits a string into its box; P2f fits the picture to the box).
-      const span = w * new THREE.Vector3().setFromMatrixColumn(this.at, 0).length();
-      const k = Math.min(1, this.room.width / span);
-      m.copy(this.at).multiply(new THREE.Matrix4().makeScale(w * k, h * k, 1));
-      m.elements[12] = this.room.x;
-    }
+    this.mesh.matrix.copy(textPlane(this.at, this.pic.plane)).multiply(new THREE.Matrix4().makeScale(w, h, 1));
   }
 
   dispose(): void {
@@ -340,6 +332,7 @@ export class ScreenActor extends Actor {
     this.addAll(meshes(k.parts, this.ctx, this.fx, this.mats, portraits, ORDER.parts));
     const reroll = new THREE.Group();
     for (const m of meshes(k.reroll, this.ctx, this.fx, this.mats, [], ORDER.parts)) reroll.add(m);
+    for (const m of meshes(k.token, this.ctx, this.fx, this.mats, [], ORDER.over)) reroll.add(m);
     const armor = new THREE.Group();
     for (const m of meshes(k.armor, this.ctx, this.fx, this.mats, [], ORDER.parts)) armor.add(m);
     this.body.add(reroll, armor);
@@ -356,7 +349,7 @@ export class ScreenActor extends Actor {
     glow.position.set(center.x, center.y - 0.02, center.z);
     this.body.add(glow);
     const name = new Words(k.nameText, this.fx);
-    const word = new Words(k.rerollText, this.fx, k.rerollRoom);
+    const word = new Words(k.rerollText, this.fx);
     const armorWords = new Words(k.armorText, this.fx);
     this.body.add(name.mesh, word.mesh, armorWords.mesh);
     let named = '';

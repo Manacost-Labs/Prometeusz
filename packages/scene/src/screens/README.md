@@ -24,8 +24,8 @@ TASK-2026-12-05-web-replay-player. Reference: the owner's recording (`reference-
   with its token (no price: the file has none); the banner `Mulligan_Banner_Choose` (`BannerBacon`, the Timewarp and
   Deity medallions of the recording) with "Choose a Hero"; Confirm grey (`ButtonFloaty_Desaturate`) until the pick, blue
   after it. Places: heroes 966 ± 344 px at y 460, the banner's medallion at (710, 160), Confirm at (963, 852). The name
-  on a skin's ribbon is its hero's (`heroName.<id without _SKIN_*>`, 0:02: "N'Zoth"); the word on Reroll fits the plate
-  right of the token.
+  on a skin's ribbon is its hero's (`heroName.<id without _SKIN_*>`, 0:02: "N'Zoth"); the word on Reroll fills its
+  `UberText` box, which reaches under the token's coin: the token is drawn over it, as the client's depth does.
   Only what the file holds, and nothing of the pick before it: the options; at the pick the glow, the armor's number of
   the hero the file shows (the other heroes' armor is not in the file: `armor` -1, a shield without a number), the
   empty Reroll plates (0:06.4) and the blue Confirm. The stream's statistics overlay (tier, pick rate) is not the game's.
@@ -49,8 +49,9 @@ TASK-2026-12-05-web-replay-player. Reference: the owner's recording (`reference-
   it lands; it runs on into the combat's next step, lane `tail`) or `*_FlipToShop` (1-1.267 s, back; it lengthens the
   `TurnStart`). Why the tavern face: the tavern table's corner FSM hides its own corner on COMBAT and shows it again
   1.483 s after SHOP, when the combat table's corner has turned back (fsm.json `board:tavern|…/Corners/*_Corner`).
-  The clips come from the Animators' own files when the pack lists them (`scene.clips.animators`, provisional), else
-  from `clips.json`, fetched after the scene starts; until they arrive, or if they fail (`missing-art` with `clips:`),
+  The clips come from the Animators' own files when the pack's clip index lists them (`scene.clipFiles` →
+  `scene/clips/index.json`, `animators["boards.combat|<Animator path>"]`), else from `clips.json`, fetched after the
+  scene starts; until they arrive, or if they fail (`missing-art` with `clips:`),
   the corners stand in the pose their state ends in.
 
 ## Points of attachment in the scene's shared files
@@ -73,8 +74,8 @@ TASK-2026-12-05-web-replay-player. Reference: the owner's recording (`reference-
 - Places of the screens on the table are the recording's (the client's code places them).
 - The glow of a hero or card to pick is ours (the client draws a silhouette effect); its colour is
   `GenFX_HighlightGreen`'s.
-- The button words (`ButtonText`, `Button_text`) have no turn of their own in the data; they are laid on the table as
-  the recording shows them.
+- A pack without the text styles' `plane` (P2f) lays a word whose node stands up flat on the table, as the recording
+  shows the button words.
 - The corners' turn on the default tables: the recording plays every combat on board skins, so the clips are not
   checked against it; the tavern face is the FSM's reading above.
 - Timings of the end screen's 2nd-8th frames and of a trinket or quest choice: the 1st place's and the Discover's

@@ -306,7 +306,8 @@ client's data:
   words, piece after piece over the greying table.
 - **Corners of the tables**: drawn by one rig per corner in every step, the combat face up in combat. When the table
   turns, the combat table's Animators play `*_FlipToCombat` (into a combat; it plays on into the next combat step) or
-  `*_FlipToShop` (back; it lengthens the `TurnStart`) from `clips.json`, fetched after the scene starts; until the clips
+  `*_FlipToShop` (back; it lengthens the `TurnStart`) from the Animators' own clip files (`scene/clips/index.json`; else
+  `clips.json`), fetched after the scene starts; until the clips
   arrive the corners stand in the pose their state ends in. The tavern face is `*_ShopPhase/NCE_GroundCorners_*`, as
   the tavern table's corner FSM shows (it hides its own corner on COMBAT and shows it 1.483 s after SHOP).
 - Words are the pack's text pictures (P2f, docs/assets.md "Text pictures").
