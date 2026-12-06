@@ -7,7 +7,7 @@ desktop app keeps its step-by-step match page.
 | Folder | What |
 |---|---|
 | `packages/hpr` | `@hearthpulse/hpr`: reads `.hpr` files (text or gzip) into frames and changes, TypeScript, no runtime dependencies |
-| `packages/player` | `@hearthpulse/player`: the PixiJS player, its controls and the dev page |
+| `packages/player` | `@hearthpulse/player`: the player around the board: loading, states, controls, keyboard and the dev page |
 | `pipeline` | Python asset pipeline: reads the installed Hearthstone client and builds the asset pack |
 | `docs` | formats, asset pack, player |
 

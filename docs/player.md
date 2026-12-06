@@ -1,0 +1,150 @@
+# Player (`@hearthpulse/player`)
+
+The shell around the board: loads a replay and the asset pack, shows every loading and error state, and plays the
+replay on the scene (`@hearthpulse/scene`) with the panel, the timeline and the keyboard. Design:
+`reference/tasks/TASK-2026-12-05-web-replay-player/design.md` (§Р3, §Э2, §П2–§П7, «Состояния», «Тексты»).
+
+Coliseum and Joust are ideas only: their code was not read.
+
+## Run it locally
+
+```
+npm install
+npm run dev                       # http://localhost:5173/
+```
+
+| Variable | Default | What |
+|---|---|---|
+| `HP_ASSETS_DIR` | `D:\HeartLens-main\hs-assets` | the folder with `current.json` and `<build>/` (the pack is never in git) |
+| `HP_SCENE_DIR` | `…\TASK-2026-12-05-web-replay-player\research-3d\out\scenes` | the R3D scene export, until the pack has its `scene` section (as `packages/scene` serves it) |
+
+The dev server (`packages/player/vite.config.ts`) serves:
+
+| Path | From | Caching |
+|---|---|---|
+| `/replay-assets/…` | `HP_ASSETS_DIR` | `current.json` no-cache, the rest an hour |
+| `/scene-data/…` | `HP_SCENE_DIR` | no-cache |
+| `/fixtures/…` | `packages/hpr/test/fixtures/` | no-cache |
+| `/api/…` | proxy to `https://hearthpulse.net` | as the site answers |
+
+`dev/serve-folder.ts` serves GET and HEAD only (a read error ends that response, a dropped request closes its file),
+nothing outside the folder and no path with a part starting with
+a dot (the pack's `.cache`, `.staging`).
+
+The dev page (`index.html`, `src/main.ts`) opens a replay by its button, by a file dropped anywhere on the window,
+by `?src=<path on this host>` (another host is ignored) or by `?id=<10 base62>` (the site's replay through the proxy).
+`?lang=en` switches the language; the choice is kept. A new file or language replaces the player, paused; a language
+switch keeps the step.
+
+## Embedding: `mountReplayPlayer`
+
+```ts
+import { mountReplayPlayer } from '@hearthpulse/player';
+
+const player = mountReplayPlayer(element, {
+  source: { kind: 'site', id: 'Ab3dE6gH9k' },   // or { kind: 'url', url } / { kind: 'text', text }
+  assetsBase: '/replay-assets/',                  // default
+  cardImageBase: 'https://cdn.hearthpulse.net/api/card-image/', // default
+  lang: 'ru',                                     // default
+  autoplay: false,                                // default
+});
+player.seek(10);   // a step index from 0, as frame.index
+```
+
+The player fills `element` when it has a height (the board is the largest 16:9 box above the panel and the footer);
+an element without a height gets a 16:9 board at its width. The layout follows the player's own width: `wide`
+(≥ 1024), `compact` (640–1023), `narrow` (< 640).
+
+`{ kind: 'site', id }` reads `GET /api/v1/replays/<id>` on the same host (`{ id, kind, createdAt, header, text,
+cardNames }`). Card names for captions: the pack's `cards.json` in the interface language, then the site's
+`cardNames` (Russian), then «Неизвестная карта».
+
+## Loading and states
+
+Sizes come first: a picked file by its size, an answer by its `Content-Length` and then by the bytes read so far (the
+rest is not read). Every request has 10 s until its headers and then 10 s without a byte of the body: a slow body
+that keeps coming is not cut. The replay and the pack (`current.json`, then `<build>/manifest.json`; every other pack
+file only under `<build>/`) load side by side, and `cards.json` follows the manifest at once, while the replay is
+still read (`src/load/source.ts`, `src/load/pack.ts`). `cards.json` goes to the scene in `SceneOptions.cards`, so it
+is fetched once; when it does not come the player passes `cards: null` and plays without the pack's names (the scene
+does not fetch it either). A part that failed forgets itself: one Try again asks again for every failed part and keeps what came. The
+loading card appears after 160 ms and names the stage loading is at (the replay, then the board and cards). Any
+exception while loading or a step the scene cannot show ends in the `unknown` card, never an endless loading card.
+
+| State (`data-error`) | When | Action |
+|---|---|---|
+| `not-replay` | not an `.hpr` | dev: Choose another file |
+| `unsupported` | `HPR1`, `HPR6` (until format 6 is read), `HPR7`+ | dev: Choose another file |
+| `constructed` | not Battlegrounds | dev: Choose another file |
+| `no-steps` | Battlegrounds `HPR2`/`HPR3`, or a file without steps | dev: Choose another file |
+| `too-large` | a gzip file or answer over 512 KiB, a text one over 8 MiB, a site answer over 16 MiB (all before they are read); text over 100 003 lines, or a ceiling of `@hearthpulse/hpr` met before the first step | dev: Choose another file |
+| `not-found` | 404 from the site or `?src` | — |
+| `network` | site unreachable, 5xx, timeout, not JSON | Try again |
+| `assets` | `current.json`, the manifest or the scene's pack | Try again (dev: names `HP_ASSETS_DIR`) |
+| `no-gzip` | a gzip file in a browser without `DecompressionStream` (Safari before 16.4) | dev: Choose another file |
+| `webgl` | no WebGL context | — |
+| `webgl-lost` | the scene lost its context (`webgl-lost`) | Try again (a new canvas and scene; replay and pack kept) |
+| `unknown` | a picked file that can no longer be read, any other exception | Reload the page |
+
+A cut-off recording (`truncated`) plays with a dismissable banner. The error card sits in a `role="alert"` container
+that is in the page from the start; the panel hides while it shows.
+
+## Controls
+
+| Key | Command |
+|---|---|
+| Space | play / pause; at the last step, watch from the start |
+| ← / → | step back (snapshot) / forward (animated, a held key is not) |
+| Ctrl+← / Ctrl+→, PageUp / PageDown | start of the previous / next segment (tavern or combat) |
+| Home / End | first / last step |
+| + (`=`, Num+) / − (`_`, Num−) | speed ×1 ↔ ×2 ↔ ×4 |
+| Esc | close the shortcuts list |
+
+Keys are caught on the document before the focused control, except in text fields, with Alt or Meta, with Ctrl and
+anything but ←/→, and Space on a button outside the player. A click on the board moves focus to the player root.
+Buttons are never `disabled` at the ends (`aria-disabled`), so focus stays on them.
+
+The timeline: spans by step count; combats by result (won green, lost red with stripes, tie outlined, no result
+dashed); click goes to a step, a drag over 4 px scrubs (playback held, resumed on release).
+
+Step marks (who acts, on whom) are a toggle in the panel: off by default, on under `prefers-reduced-motion`. The
+player turns them off on the scene while playing, except under reduced motion. Under reduced motion nothing animates and playing
+shows a step a second ÷ speed.
+
+The screen reader hears «Шаг 34 из 368, ход 7. …» on every step change while paused and on Pause; the live region is
+off while playing.
+
+Hover (mouse only): the full card `<cardImageBase><cardId>/full.webp` next to the object after 150 ms, if it decodes
+within 1 s.
+
+## What leaves the browser and what stays
+
+Requests: this host (`/api`, `/replay-assets`, the player's own files) and `cdn.hearthpulse.net` (card renders).
+Nothing is sent. `localStorage` holds only `hp-replay:speed` and `hp-replay:lang` (the dev page), read and written in
+`try`/`catch`.
+
+## The scene
+
+The board is `@hearthpulse/scene` (contract «Сцена», `docs/scene.md`): the player takes `createScene`, `PackError` and
+the types from `src/scene/index.ts`, which re-exports them. The player always passes `cards` (the data, or `null`) and
+`strings.partner`; a rejection with `PackError` is the `assets` card, `Error('webgl-unavailable')` the `webgl` card,
+anything else `unknown`. After a rejected `createScene` the same canvas is used again; after `dispose()` a new one.
+Until the pack has its `scene` section the scene reads the R3D export at `/scene-data/` (`HP_SCENE_DIR`).
+
+The hover preview takes only an answer of `cardAt` with a card id and a finite outline (`validSpot`), and stands
+right of the outline (`previewBox`, design.md §П5). A scene that rejects with `PackError` gives the `assets` card.
+
+## Checks
+
+```
+npm run -w @hearthpulse/player check     # tsc (strict) + ESLint (0 warnings) + vitest
+npm run shots                            # Playwright, Chromium; PNGs and network.json in SHOTS_DIR
+```
+
+Playwright runs its own dev server on port 5183 with the pack of `HP_ASSETS_DIR`. Run it under the machine's
+`Hearthpulse.LocalCheck` mutex. It never runs beside the game: `e2e/no-game.ts` does not start the run or a test, and a
+running test stops within 5 s (the page closes) once `Hearthstone.exe` starts. `SHOTS_DIR` defaults to
+`packages/player/shots/` (ignored by git). No test reaches the site: `/api` and the CDN are answered by the test.
+
+`e2e/owner.spec.ts` plays a real replay: set `HP_OWNER_REPLAY` to a copy of an `.hpr` in a temp folder (never in
+git); without it the test is skipped.
