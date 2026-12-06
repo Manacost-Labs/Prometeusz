@@ -16,6 +16,7 @@
   },
   "dependencies": {
     "@hearthpulse/hpr": "*",
+    "@hearthpulse/scene": "*",
     "@mdi/js": "7.4.47"
   },
   "devDependencies": {

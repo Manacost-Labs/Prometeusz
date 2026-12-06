@@ -420,31 +420,22 @@ test.describe('AC13: states', () => {
     expect(asked).toBe(1);
   });
 
-  test('an exception while the board is first laid out: the unforeseen error', async ({ page }) => {
+  test('the scene failing after it came up (its resize throws): the unforeseen error', async ({ page }) => {
     await page.addInitScript(() => {
-      CanvasRenderingContext2D.prototype.setTransform = () => { throw new Error('broken canvas'); };
-    });
-    await page.goto(`/?src=${fixture}`);
-    await errorCard(page, 'unknown');
-  });
-
-  test('a step the scene cannot show: the unforeseen error, playback stopped', async ({ page }) => {
-    await page.addInitScript(() => {
-      const proto = CanvasRenderingContext2D.prototype as unknown as {
-        setTransform: (this: CanvasRenderingContext2D, ...args: unknown[]) => void;
-      };
-      const draw = proto.setTransform;
-      proto.setTransform = function (this: CanvasRenderingContext2D, ...args: unknown[]) {
+      const proto = WebGL2RenderingContext.prototype as unknown as { viewport: (this: WebGL2RenderingContext, ...a: number[]) => void };
+      const viewport = proto.viewport;
+      proto.viewport = function (this: WebGL2RenderingContext, ...args: number[]) {
         if ((window as unknown as { broken?: boolean }).broken) throw new Error('scene broke');
-        draw.apply(this, args);
+        viewport.apply(this, args);
       };
     });
     await page.goto(`/?src=${fixture}`);
     await page.locator(`${ready}[data-step="0"]`).waitFor();
     await page.evaluate(() => { (window as unknown as { broken?: boolean }).broken = true; });
-    await page.keyboard.press('End');
+    await page.setViewportSize({ width: 1400, height: 900 });
     await errorCard(page, 'unknown');
     await expect(page.getByRole('button', { name: 'Обновить страницу' })).toBeVisible();
+    // The broken gl.viewport also fails the scene's own frames until the player disposes it: page errors are expected.
   });
 
   test('the loading card names the stage: the board and cards while the pack is on its way', async ({ page }) => {
@@ -590,4 +581,49 @@ test('AC15: the browser keeps only the speed and the language', async ({ page })
 test('the dev server serves the scene export at /scene-data/, without dot folders', async ({ page }) => {
   expect((await page.request.get('/scene-data/minion_spec.json')).status()).toBe(200);
   expect((await page.request.get('/scene-data/.cache/x.json')).status()).toBe(404);
+});
+
+test('AC9: the real scene at the moments of design.md §П1, no console errors', async ({ page }) => {
+  test.setTimeout(180_000);
+  const parsed = parseHpr(readFileSync(resolve('../hpr/test/fixtures', fixture.split('/').at(-1) ?? ''), 'utf8'));
+  if (!parsed.ok) throw new Error(parsed.error);
+  const frames = parsed.replay.steps.map(st => st.frame);
+  const find = (kind: string, ok: (f: (typeof frames)[number]) => boolean = () => true): number => {
+    const at = frames.findIndex(f => f.kind === kind && ok(f));
+    if (at < 1) throw new Error(`no ${kind} step`);
+    return at;
+  };
+  // The real card renders of the hand and of Bob's spells (cdn.hearthpulse.net, an allowed host), not the test's pixel.
+  await page.unroute('https://cdn.hearthpulse.net/**');
+  await page.goto(`/?src=${fixture}`);
+  await page.locator(`${ready}[data-step="0"]`).waitFor();
+  const slider = page.getByRole('slider');
+  const seek = async (step: number): Promise<void> => {
+    const box = await slider.boundingBox();
+    if (!box) throw new Error('no timeline');
+    await page.mouse.click(box.x + box.width * ((step + 0.5) / frames.length), box.y + box.height / 2);
+    await expect(page.locator('.hp-player')).toHaveAttribute('data-step', String(step));
+    // Off the timeline (no tooltip, no focus ring on it); a moment for the step's textures.
+    await page.mouse.move(2, 2);
+    await page.locator('.hp-player').focus();
+    await page.waitForTimeout(400);
+  };
+  /** The step animated from the one before it, shot `afterMs` into it (design.md §П1, «Снимки P4»). */
+  const moment = async (name: string, step: number, afterMs: number): Promise<void> => {
+    await seek(step - 1);
+    await page.keyboard.press('ArrowRight');
+    await page.waitForTimeout(afterMs);
+    await shot(page, name);
+    await expect(page.locator('.hp-player')).toHaveAttribute('data-animating', 'false', { timeout: 5000 });
+  };
+
+  await seek(find('TurnStart', f => f.turn === 2));
+  await shot(page, 'tavern.png');
+  await moment('buy-mid.png', find('Buy'), 175);
+  await moment('play-mid.png', find('Play'), 175);
+  await moment('combat-start.png', find('CombatStart'), 455);
+  await moment('attack-mid.png', find('Attack', f => f.cards.some(c => c.dying) || f.target !== undefined), 400);
+  await moment('deaths-mid.png', find('Deaths'), 300);
+  await moment('combat-end.png', find('CombatEnd', f => f.result !== 'TIE'), 500);
+  expect(consoleErrors).toEqual([]);
 });

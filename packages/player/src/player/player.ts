@@ -255,7 +255,9 @@ class Player {
         this.cardsTask = undefined;
       }
 
-      this.fail(error instanceof PackError ? 'assets' : 'unknown');
+      // The scene says Error('webgl-unavailable') when it cannot make a renderer (docs/scene.md).
+      const noWebGl = error instanceof Error && error.message === 'webgl-unavailable';
+      this.fail(error instanceof PackError ? 'assets' : noWebGl ? 'webgl' : 'unknown');
       return;
     }
 
