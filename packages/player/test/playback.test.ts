@@ -141,6 +141,28 @@ describe('a scene that fails', () => {
   });
 });
 
+describe('a scene broken everywhere', () => {
+  it('a failed step reports the error even when the change notice after it would throw', async () => {
+    const errors: unknown[] = [];
+    let broken = false;
+    const stage: Stage = {
+      stepCount: 5,
+      durationOf: () => 400,
+      show: () => {
+        broken = true;
+        return Promise.reject(new Error('lost'));
+      },
+    };
+    const playback = new Playback(stage, new FakeClock(), 1, false, () => { if (broken) throw new Error('setMarks'); },
+      e => errors.push(e));
+    playback.forward(true);
+    for (let i = 0; i < 10; i++) await settle();
+
+    expect(errors).toHaveLength(1);
+    expect(playback.state.playing).toBe(false);
+  });
+});
+
 describe('commands', () => {
   it('→ animates the next step, a repeated → does not; ← and jumps show snapshots', async () => {
     const { stage, playback } = make(10);

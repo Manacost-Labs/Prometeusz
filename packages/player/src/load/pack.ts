@@ -1,5 +1,5 @@
 import type { Lang } from '../i18n/index.ts';
-import type { PackRef } from '../scene/index.ts';
+import type { CardsJson, PackRef } from '../scene/index.ts';
 import { API_TIMEOUT_MS, fetchBody, type Fetch, type Loaded } from './source.ts';
 
 // The asset pack (contract «Пакет ассетов»): `<base>current.json` names the build, every other file is read under
@@ -27,19 +27,20 @@ export async function loadPack(assetsBase: string, fetchFn: Fetch, timeoutMs = A
 
 /**
  * The pack's cards.json (`{ "<cardId>": { "name": { "ru", "en" }, … } }`), for captions and for the scene, which then
- * does not fetch it again. Undefined when it does not come: captions fall back to the site's names.
+ * does not fetch it again. Undefined when it does not come: captions fall back to the site's names, the scene gets null.
  */
-export async function loadCards(pack: PackRef, fetchFn: Fetch, timeoutMs = API_TIMEOUT_MS): Promise<Record<string, unknown> | undefined> {
+export async function loadCards(pack: PackRef, fetchFn: Fetch, timeoutMs = API_TIMEOUT_MS): Promise<CardsJson | undefined> {
   const file = isRecord(pack.manifest) ? pack.manifest['cards'] : undefined;
   if (typeof file !== 'string' || file.includes('..')) return undefined;
   const cards = await json(`${pack.baseUrl}${file}`, fetchFn, timeoutMs, MAX_CARDS_BYTES);
-  return isRecord(cards) ? cards : undefined;
+  // Its entries are read defensively (namesOf, the scene): the file is only checked to be an object here.
+  return isRecord(cards) ? cards as CardsJson : undefined;
 }
 
 /** Card names in the interface language. */
-export function namesOf(cards: Record<string, unknown> | undefined, lang: Lang): Record<string, string> {
+export function namesOf(cards: CardsJson | undefined, lang: Lang): Record<string, string> {
   const names: Record<string, string> = {};
-  for (const [cardId, card] of Object.entries(cards ?? {})) {
+  for (const [cardId, card] of Object.entries(cards ?? {}) as [string, unknown][]) {
     const name = isRecord(card) && isRecord(card['name']) ? card['name'][lang] : undefined;
     if (typeof name === 'string' && name.length > 0) names[cardId] = name;
   }

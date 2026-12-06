@@ -279,12 +279,19 @@ test('AC12: on any step of a combat the timeline names the combat\'s result', as
   expect(value).toMatch(/победа|поражение|ничья/);
 });
 
-test('AC12: reduced motion switched on while the player runs reaches the scene and turns the marks on', async ({ page }) => {
+test('AC12: reduced motion switched on mid-step reaches the scene: the step ends on its snapshot, marks turn on', async ({ page }) => {
   await page.goto(`/?src=${fixture}`);
   await page.locator(`${ready}[data-step="0"]`).waitFor();
-  await expect(page.locator('canvas')).toHaveAttribute('data-reduced-motion', 'false');
+  const player = page.locator('.hp-player');
+  // The game's end animates for a second at ×1.
+  await page.keyboard.press('End');
+  await page.keyboard.press('ArrowLeft');
+  await page.keyboard.press('ArrowRight');
+  await expect(player).toHaveAttribute('data-animating', 'true');
+  const switched = Date.now();
   await page.emulateMedia({ reducedMotion: 'reduce' });
-  await expect(page.locator('canvas')).toHaveAttribute('data-reduced-motion', 'true');
+  await expect(player).toHaveAttribute('data-animating', 'false', { timeout: 600 });
+  expect(Date.now() - switched).toBeLessThan(700);
   await expect(page.getByRole('button', { name: 'Отметки шага' })).toHaveAttribute('aria-pressed', 'true');
 });
 
@@ -400,6 +407,44 @@ test.describe('AC13: states', () => {
     await page.getByRole('button', { name: 'Повторить' }).click();
     await page.locator(`${ready}[data-step="0"]`).waitFor();
     expect(replayAsked).toBe(1);
+  });
+
+  test('cards.json does not come: the player plays without the pack\'s names, asking for it once', async ({ page }) => {
+    let asked = 0;
+    await page.route('**/cards.json', route => {
+      asked++;
+      return route.fulfill({ status: 503, body: '' });
+    });
+    await page.goto(`/?src=${fixture}`);
+    await page.locator(`${ready}[data-step="0"]`).waitFor();
+    expect(asked).toBe(1);
+  });
+
+  test('an exception while the board is first laid out: the unforeseen error', async ({ page }) => {
+    await page.addInitScript(() => {
+      CanvasRenderingContext2D.prototype.setTransform = () => { throw new Error('broken canvas'); };
+    });
+    await page.goto(`/?src=${fixture}`);
+    await errorCard(page, 'unknown');
+  });
+
+  test('a step the scene cannot show: the unforeseen error, playback stopped', async ({ page }) => {
+    await page.addInitScript(() => {
+      const proto = CanvasRenderingContext2D.prototype as unknown as {
+        setTransform: (this: CanvasRenderingContext2D, ...args: unknown[]) => void;
+      };
+      const draw = proto.setTransform;
+      proto.setTransform = function (this: CanvasRenderingContext2D, ...args: unknown[]) {
+        if ((window as unknown as { broken?: boolean }).broken) throw new Error('scene broke');
+        draw.apply(this, args);
+      };
+    });
+    await page.goto(`/?src=${fixture}`);
+    await page.locator(`${ready}[data-step="0"]`).waitFor();
+    await page.evaluate(() => { (window as unknown as { broken?: boolean }).broken = true; });
+    await page.keyboard.press('End');
+    await errorCard(page, 'unknown');
+    await expect(page.getByRole('button', { name: 'Обновить страницу' })).toBeVisible();
   });
 
   test('the loading card names the stage: the board and cards while the pack is on its way', async ({ page }) => {

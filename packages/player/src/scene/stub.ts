@@ -58,7 +58,6 @@ class StubScene implements ReplayScene {
     this.ctx = ctx;
     this.options = options;
     this.reducedMotion = options.reducedMotion;
-    canvas.dataset['reducedMotion'] = String(options.reducedMotion);
     canvas.addEventListener('webglcontextlost', this.onLost);
     this.replay = options.replay;
     this.stepCount = options.replay.steps.length;
@@ -128,9 +127,13 @@ class StubScene implements ReplayScene {
     return () => { set.delete(cb); };
   }
 
+  /** As the real scene: turned on, a running animation ends on its snapshot. */
   setReducedMotion(on: boolean): void {
     this.reducedMotion = on;
-    this.canvas.dataset['reducedMotion'] = String(on);
+    if (on && this.running) {
+      this.finish();
+      this.draw(1);
+    }
   }
 
   cardAt(x: number, y: number): CardSpot | null {

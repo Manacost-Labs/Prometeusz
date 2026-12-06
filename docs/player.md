@@ -56,16 +56,18 @@ an element without a height gets a 16:9 board at its width. The layout follows t
 (≥ 1024), `compact` (640–1023), `narrow` (< 640).
 
 `{ kind: 'site', id }` reads `GET /api/v1/replays/<id>` on the same host (`{ id, kind, createdAt, header, text,
-cardNames }`); the request and its whole body come within 10 s. Card names for captions: the pack's `cards.json` in the interface language, then
-the site's `cardNames` (Russian), then «Неизвестная карта».
+cardNames }`). Card names for captions: the pack's `cards.json` in the interface language, then the site's
+`cardNames` (Russian), then «Неизвестная карта».
 
 ## Loading and states
 
 Sizes come first: a picked file by its size, an answer by its `Content-Length` and then by the bytes read so far (the
-rest is not read). Every request, body included, has 10 s. The replay, the pack (`current.json`, then
-`<build>/manifest.json`; every other pack file only under `<build>/`) and its `cards.json` load side by side
-(`src/load/source.ts`, `src/load/pack.ts`); `cards.json` goes to the scene in `SceneOptions.cards`, so it is fetched
-once. A part that failed forgets itself: one Try again asks again for every failed part and keeps what came. The
+rest is not read). Every request has 10 s until its headers and then 10 s without a byte of the body: a slow body
+that keeps coming is not cut. The replay and the pack (`current.json`, then `<build>/manifest.json`; every other pack
+file only under `<build>/`) load side by side, and `cards.json` follows the manifest at once, while the replay is
+still read (`src/load/source.ts`, `src/load/pack.ts`). `cards.json` goes to the scene in `SceneOptions.cards`, so it
+is fetched once; when it does not come the player passes `cards: null` and plays without the pack's names (the scene
+does not fetch it either). A part that failed forgets itself: one Try again asks again for every failed part and keeps what came. The
 loading card appears after 160 ms and names the stage loading is at (the replay, then the board and cards). Any
 exception while loading or a step the scene cannot show ends in the `unknown` card, never an endless loading card.
 
@@ -126,9 +128,11 @@ Nothing is sent. `localStorage` holds only `hp-replay:speed` and `hp-replay:lang
 `src/scene/contract.ts` is the contract «Сцена» (edition 06.12: `cardAt` with the card's outline, `PackError`,
 `setReducedMotion`, `SceneOptions.cards`). The player takes everything of the scene from `src/scene/index.ts`. Until
 `@hearthpulse/scene` is in main, `src/scene/stub.ts` stands in (a flat 2D board with the pack's art, labelled STUB; it
-reports `webglcontextlost` on its canvas as `webgl-lost`, as the real scene does). Switching: both lines of
-`src/scene/index.ts` read `from '@hearthpulse/scene'`, `stub.ts` and `contract.ts` go, and the player's
-`package.json` gets `"@hearthpulse/scene": "*"`.
+reports `webglcontextlost` on its canvas as `webgl-lost` and ends a running animation on `setReducedMotion(true)`, as the
+real scene does). Switching: both lines of `src/scene/index.ts` read `from '@hearthpulse/scene'` (the package exports
+`CreateScene = typeof createScene` and `CardsJson` beside its other types), `stub.ts` and `contract.ts` go, and the
+player's `package.json` gets `"@hearthpulse/scene": "*"`. The preview test of `e2e/shots.spec.ts` points where the stub
+draws our hero; with the real scene, at our hero there.
 
 The hover preview takes only an answer of `cardAt` with a card id and a finite outline (`validSpot`), and stands
 right of the outline (`previewBox`, design.md §П5). A scene that rejects with `PackError` gives the `assets` card.

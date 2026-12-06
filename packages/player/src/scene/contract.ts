@@ -11,9 +11,19 @@ export interface SceneOptions {
   lang: 'ru' | 'en';
   reducedMotion: boolean;
   marks: boolean;
-  /** The pack's cards.json, already loaded by the player: the scene does not fetch it again. */
-  cards?: unknown;
+  /**
+   * The pack's cards.json as the player loaded it: the scene does not fetch it again. `null`: the player could not
+   * load it; the scene does not try either and draws without card names. The player always passes one of the two.
+   */
+  cards?: CardsJson | null;
+  /** Words the scene draws, from the player's i18n: the Duos partner's mark (`Player.Scene.Partner`). */
+  strings?: { partner?: string };
 }
+
+interface CardEntry { attack: number; health: number; golden: string | null; mechanics: string[]; name?: { ru?: string; en?: string } }
+
+/** The pack's cards.json: card data by card id (docs/assets.md). */
+export type CardsJson = Readonly<Record<string, CardEntry | undefined>>;
 
 export type SceneEvent = 'missing-art' | 'webgl-lost' | 'pack-error';
 

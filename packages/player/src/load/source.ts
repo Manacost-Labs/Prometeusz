@@ -25,7 +25,7 @@ export type Fetch = (url: string, init?: { signal?: AbortSignal; headers?: Recor
 /** A site replay id: 10 characters of base62, as the site writes them. */
 const SITE_ID = /^[0-9A-Za-z]{10}$/;
 
-/** A request and its whole body come within 10 s, or count as unreachable (design.md «Состояния»). */
+/** The headers come within 10 s, and the body never stops for 10 s, or the host counts as unreachable. */
 export const API_TIMEOUT_MS = 10_000;
 
 /** The site keeps at most 512 KiB of gzip a replay: a gzip file over it is too large before it is read. */
@@ -110,14 +110,19 @@ function read(text: string, siteNames: Record<string, string>): Loaded<LoadedRep
 }
 
 /**
- * GET and the whole body within `timeoutMs`, read only up to the limit its first two bytes set (a Content-Length over
- * it stops after the first chunk): 404 is "not-found", over the limit "too-large", any other failure or the timeout
- * "network".
+ * GET with `timeoutMs` until the headers and `timeoutMs` without a byte of the body (a slow body that keeps coming is
+ * not cut), read only up to the limit its first two bytes set (a Content-Length over it stops after the first chunk):
+ * 404 is "not-found", over the limit "too-large", any other failure or a deadline "network".
  */
 export async function fetchBody(url: string, fetchFn: Fetch, timeoutMs: number, limitOf: (head: Uint8Array) => number,
   headers?: Record<string, string>): Promise<Loaded<Uint8Array>> {
   const abort = new AbortController();
-  const timer = setTimeout(() => { abort.abort(); }, timeoutMs);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const arm = (): void => {
+    clearTimeout(timer);
+    timer = setTimeout(() => { abort.abort(); }, timeoutMs);
+  };
+  arm();
   const timedOut = new Promise<Loaded<Uint8Array>>(resolve => {
     abort.signal.addEventListener('abort', () => { resolve({ ok: false, error: 'network' }); });
   });
@@ -131,7 +136,8 @@ export async function fetchBody(url: string, fetchFn: Fetch, timeoutMs: number, 
 
     if (response.status === 404) return { ok: false, error: 'not-found' };
     if (!response.ok) return { ok: false, error: 'network' };
-    return readCapped(response, limitOf, abort.signal);
+    arm();
+    return readCapped(response, limitOf, abort.signal, arm);
   };
   try {
     return await Promise.race([work(), timedOut]);
@@ -141,7 +147,8 @@ export async function fetchBody(url: string, fetchFn: Fetch, timeoutMs: number, 
   }
 }
 
-async function readCapped(response: Response, limitOf: (head: Uint8Array) => number, signal: AbortSignal): Promise<Loaded<Uint8Array>> {
+async function readCapped(response: Response, limitOf: (head: Uint8Array) => number, signal: AbortSignal,
+  progress: () => void): Promise<Loaded<Uint8Array>> {
   const declared = Number(response.headers.get('content-length') ?? NaN);
   const reader = response.body?.getReader();
   if (!reader) return { ok: true, value: new Uint8Array() };
@@ -154,6 +161,7 @@ async function readCapped(response: Response, limitOf: (head: Uint8Array) => num
     for (;;) {
       const { done, value } = await reader.read();
       if (done) break;
+      progress();
       chunks.push(value);
       size += value.length;
       if (limit === Number.POSITIVE_INFINITY && size >= 2) limit = limitOf(concat(chunks, 2));

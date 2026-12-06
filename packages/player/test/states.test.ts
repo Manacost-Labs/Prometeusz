@@ -167,6 +167,25 @@ describe('failures while reading', () => {
     expect(errorOf(await loadReplay({ kind: 'site', id: 'Ab3dE6gH9k' }, site, 20))).toBe('network');
   });
 
+  it('a slow body that keeps coming is not cut: the deadline counts from the last byte', async () => {
+    const text = new TextEncoder().encode(fixture('battlegrounds-5th.web.hpr'));
+    const slow = (): Response => {
+      let at = 0;
+      return new Response(new ReadableStream<Uint8Array>({
+        async pull(controller) {
+          await new Promise(done => setTimeout(done, 10));
+          const next = Math.min(text.length, at + Math.ceil(text.length / 8));
+          controller.enqueue(text.slice(at, next));
+          at = next;
+          if (at >= text.length) controller.close();
+        },
+      }));
+    };
+
+    // 8 pieces 10 ms apart: 80 ms in all, twice the 40 ms deadline, never 40 ms without a byte.
+    expect(errorOf(await loadReplay({ kind: 'url', url: '/slow.hpr' }, server({ '/slow.hpr': slow }), 40))).toBe('ok');
+  });
+
   it('a body that breaks off → network', async () => {
     const broken = (): Response => new Response(new ReadableStream<Uint8Array>({
       start(controller) {
@@ -271,6 +290,25 @@ describe('the asset pack', () => {
     expect(namesOf(cards, 'ru')).toEqual({ BG21_001: 'Мурлок' });
     expect(await loadCards(pack, offline)).toBeUndefined();
     expect(await loadCards(pack, server({ '/p/cards.json': stalled }), 20)).toBeUndefined();
+  });
+
+  it('ceilings of the pack\'s JSON: current.json 4 KiB, manifest.json 4 MiB, cards.json 16 MiB', async () => {
+    const padded = (body: Record<string, unknown>, size: number): Response => {
+      const json = JSON.stringify(body);
+      return new Response(`${json.slice(0, -1)},"pad":"${'x'.repeat(size - json.length - 9)}"}`);
+    };
+    const kib = 1024;
+    const pack = (current: number, manifestSize: number): Fetch => server({
+      '/replay-assets/current.json': () => padded({ build: '1.0' }, current),
+      '/replay-assets/1.0/manifest.json': () => padded(manifest, manifestSize),
+    });
+
+    expect(errorOf(await loadPack('/replay-assets/', pack(4 * kib, 4 * kib * kib)))).toBe('ok');
+    expect(errorOf(await loadPack('/replay-assets/', pack(4 * kib + 1, 1000)))).toBe('assets');
+    expect(errorOf(await loadPack('/replay-assets/', pack(100, 4 * kib * kib + 1)))).toBe('assets');
+    const cards = (size: number): Fetch => server({ '/p/cards.json': () => padded({ A: { name: { en: 'A' } } }, size) });
+    expect(await loadCards({ baseUrl: '/p/', manifest }, cards(16 * kib * kib))).toBeDefined();
+    expect(await loadCards({ baseUrl: '/p/', manifest }, cards(16 * kib * kib + 1))).toBeUndefined();
   });
 
   it('a pack file whose body stalls after the headers → assets, within the timeout', async () => {

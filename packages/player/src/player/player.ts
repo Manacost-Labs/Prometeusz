@@ -2,7 +2,7 @@ import type { BgFrame } from '@hearthpulse/hpr';
 import { texts, type Lang, type TextKey, type Texts } from '../i18n/index.ts';
 import { loadCards, loadPack, namesOf } from '../load/pack.ts';
 import { loadReplay, type ErrorKind, type Fetch, type Loaded, type LoadedReplay, type ReplaySource } from '../load/source.ts';
-import { PackError, type CreateScene, type PackRef, type ReplayScene } from '../scene/index.ts';
+import { PackError, type CardsJson, type CreateScene, type PackRef, type ReplayScene } from '../scene/index.ts';
 import { readSpeed, writeSpeed } from '../storage.ts';
 import { captionOf, nameResolver, type Caption, type NameOf } from '../ui/caption.ts';
 import { Panel, type LayoutMode } from '../ui/controls.ts';
@@ -76,7 +76,7 @@ class Player {
   private mode: LayoutMode = 'wide';
   private replayTask: Promise<Loaded<LoadedReplay>> | undefined;
   private packTask: Promise<Loaded<PackRef>> | undefined;
-  private cardsTask: Promise<Record<string, unknown> | undefined> | undefined;
+  private cardsTask: Promise<CardsJson | undefined> | undefined;
   private loadRun = 0;
   private loadingTimer: ReturnType<typeof setTimeout> | undefined;
   /** What the loading card says when it shows: the stage loading is at. */
@@ -215,6 +215,9 @@ class Player {
       task => { if (this.replayTask === task) this.replayTask = undefined; });
     const packTask = this.packTask ??= forgetting(loadPack(this.config.assetsBase, fetch), r => !r.ok,
       task => { if (this.packTask === task) this.packTask = undefined; });
+    // cards.json follows the manifest at once, while the replay is still read.
+    const cardsTask = this.cardsTask ??= forgetting(packTask.then(pack => (pack.ok ? loadCards(pack.value, fetch) : undefined)),
+      cards => !cards, task => { if (this.cardsTask === task) this.cardsTask = undefined; });
 
     const replay = await replayTask;
     if (run !== this.loadRun) return;
@@ -236,8 +239,6 @@ class Player {
       return;
     }
 
-    const cardsTask = this.cardsTask ??= forgetting(loadCards(pack.value, fetch), cards => !cards,
-      task => { if (this.cardsTask === task) this.cardsTask = undefined; });
     const cards = await cardsTask;
     if (run !== this.loadRun) return;
     this.setLoading('Player.State.LoadingAssets', 0.7);
@@ -245,7 +246,7 @@ class Player {
     try {
       scene = await this.config.createScene(this.canvas, {
         pack: pack.value, replay: replay.value.replay, lang: this.config.lang, reducedMotion: this.reduced,
-        marks: this.effectiveMarks(false), ...(cards && { cards }),
+        marks: this.effectiveMarks(false), cards: cards ?? null, strings: { partner: this.t.t('Player.Scene.Partner') },
       });
     } catch (error) {
       if (run !== this.loadRun) return;
@@ -346,8 +347,15 @@ class Player {
     this.panel?.dispose();
     this.panel = undefined;
     this.panelHost.replaceChildren();
-    if (this.scene) {
-      this.scene.dispose();
+    const scene = this.scene;
+    this.scene = undefined;
+    if (scene) {
+      try {
+        scene.dispose();
+      } catch {
+        // A broken scene goes all the same.
+      }
+
       // A disposed scene may leave its WebGL context lost: the next scene gets a canvas of its own.
       const canvas = newCanvas(this.doc);
       canvas.style.cssText = this.canvas.style.cssText;
@@ -355,9 +363,17 @@ class Player {
       this.canvas = canvas;
     }
 
-    this.scene = undefined;
     this.banner.hidden = true;
     this.shownStep = -1;
+  }
+
+  /** A call into the scene outside `show`: a scene that throws there gives the unforeseen card, not a page error. */
+  private safely(call: () => void): void {
+    try {
+      call();
+    } catch {
+      if (this.state !== 'error') this.fail('unknown');
+    }
   }
 
   private showLoading(): void {
@@ -433,7 +449,8 @@ class Player {
     this.frameBox.style.top = `${Math.floor((stageHeight - h) / 2)}px`;
     this.canvas.style.width = `${w}px`;
     this.canvas.style.height = `${h}px`;
-    if (w > 0 && h > 0) this.scene?.resize(w, h, Math.min(2, this.doc.defaultView?.devicePixelRatio ?? 1));
+    const scene = this.scene;
+    if (scene && w > 0 && h > 0) this.safely(() => { scene.resize(w, h, Math.min(2, this.doc.defaultView?.devicePixelRatio ?? 1)); });
     this.panel?.timeline.layout(this.panel.timeline.element.clientWidth);
   }
 
@@ -462,7 +479,8 @@ class Player {
   }
 
   private applyMarks(): void {
-    this.scene?.setMarks(this.effectiveMarks(this.playback?.state.playing ?? false));
+    const scene = this.scene;
+    if (scene) this.safely(() => { scene.setMarks(this.effectiveMarks(this.playback?.state.playing ?? false)); });
   }
 
   private render(): void {
@@ -578,7 +596,8 @@ class Player {
     this.reduced = e.matches;
     if (!this.marksChosen) this.marks = e.matches;
     this.playback?.setReducedMotion(e.matches);
-    this.scene?.setReducedMotion(e.matches);
+    const scene = this.scene;
+    if (scene) this.safely(() => { scene.setReducedMotion(e.matches); });
     this.applyMarks();
     this.render();
   };

@@ -167,7 +167,7 @@ export class Playback {
       this.animating = false;
       this.session++;
       this.shown++;
-      this.emit();
+      // The owner shows the error first: a change notice into a broken scene must not swallow it.
       this.onError(error);
       return false;
     }
