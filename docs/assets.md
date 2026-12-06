@@ -480,7 +480,7 @@ the typetrees of `ParticleSystem`, `ParticleSystemRenderer` and `TrailRenderer`,
 serialized ShaderLab state of each particle shader (`Shader.m_ParsedForm`: Blend, ZWrite, ZTest, Cull, property
 names; no shader program). Space is the scene's: Unity, left-handed, Y up; every position is relative to the effect
 root, which the player places (an impact at the target, a death on the minion) like an actor root. The file is compact
-JSON (about 0.7 MB, 60 KB gzip).
+JSON (37.2: 0.67 MB, 49 KB gzip).
 
 ```text
 particles.json = { version: 1, sceneVersion, space: "unity", effects: { "<key>": Effect } }
