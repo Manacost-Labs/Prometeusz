@@ -67,7 +67,8 @@ serve the dot folders.
                                                     "path": "Bacon_Leaderboard_Hero/RootObject/NameUberText" },
                                       "font": { "en": "essential_base_global-content-0.unity3d:Belwe_Outline",
                                                 "ru": "essential_base_ruru-content-0.unity3d:BNT85_Outline" },
-                                      "px": 64, "em": 0.1892, "box": [1.6, 0.5], "wrap": true, "fit": true,
+                                      "px": 64, "em": { "en": 0.1892, "ru": 0.1892 },
+                                      "box": { "en": [1.6, 0.5], "ru": [1.6, 0.5] }, "wrap": true, "fit": true,
                                       "lineHeight": { "en": 1.215, "ru": 1.264 }, "align": 1, "anchor": 1,
                                       "fill": [1, 1, 1, 1], "outline": [0, 0, 0, 1], "outlineWidth": 0.096,
                                       "shadow": null, "plane": "xy", "renderOn": null } },
@@ -134,18 +135,25 @@ serve the dot folders.
   written with the client's fonts of the language (`text`'s fonts: Belwe, or Benguiat in ruRU; FranklinGothic for
   the description): the name rendered to a texture on the banner's curved strip `Card_InHand_Ally_CurvedText` (as the
   game's `RenderToTexture` does), the golden card's HearthstoneJSON text in the description (white, `<b>` bold,
-  `<i>` italic, `[x]` the card's own line breaks, scaled to fit above the race plate), the race names (client strings
+  `<i>` italic, `[x]` at the start the card's own line breaks, scaled to fit above the race plate), read as the card
+  in the hand shows it (QA P2f Q1): `|4(one,few,many)` takes the form of the number before it (ruRU 1 / 2–4 / else,
+  11–14 many; enUS 1 / else), a counter `{N}` the game fills during play goes with its parentheses, an `[x]` later in
+  the text and its padding of non-breaking spaces goes, `$` and `#` go; the race names (client strings
   `GLOBAL_RACE_*`) on their plate, the golden attack and health on the gems at character size 5.5 (the in-play
   minion's Battlegrounds override; the hand card says 6.5, the video's golden card shows 0.83 of it). The two race
   plates of the golden actor carry a material whose texture does not fit their UVs; they are drawn with the golden
   plates of the name banner's atlas (one tribe) and of `Multitribe_HSBG_Nameplates` (two), as the video shows
   (2:56). `fit` places the card in HearthstoneJSON's 512x776 frame (`ppu`, `x0`, `top`: the normal hand card's body
-  fitted on a `bgs` render), so a composed card stands where a downloaded one does. A golden minion without art in
+  fitted on the `bgs` render of one pinned minion, `renders.FIT_CARD` = `BGS_004`; without that render the pack's
+  earlier `fit` stands, without either no golden card is composed: review P2f m4), so a composed card stands where a
+  downloaded one does. A golden minion without art in
   the pack is not composed: missing, as before. Verify checks `source` (`composed:hand.minion.premium`), that the
   composed cards are golden minions and that each has its file in both languages.
 - `cards.json`: `{ "<cardId>": { "dbfId", "name": {"ru", "en"}, "type", "techLevel", "attack", "health", "mechanics",
-  "races", "golden", "normal" } }` for every card HearthstoneJSON lists with `set == "BATTLEGROUNDS"` or an id starting
-  with `BG`, `BGS_`, `TB_Bacon`; `golden`/`normal` pair cards through `battlegroundsPremiumDbfId`. Both locales come
+  "races", "golden", "normal", "parent" } }` for every card HearthstoneJSON lists with `set == "BATTLEGROUNDS"` or an id
+  starting with `BG`, `BGS_`, `TB_Bacon`; `golden`/`normal` pair cards through `battlegroundsPremiumDbfId`; `parent`
+  is a hero skin's hero (`battlegroundsSkinParentId`; null otherwise; a pack built before P2f has no field). Both
+  locales come
   from one HearthstoneJSON version, named by `cardsSource`: the client's build number once HearthstoneJSON has both
   locales of it, else `latest` for both (on a patch day; refetched when older than a day and replaced by the build's
   data as soon as HearthstoneJSON publishes it).
@@ -161,7 +169,7 @@ and there is no atlas of the font's glyphs, only the strings below.
 
 | Key | Text (per language) | Style: the `UberText` it is drawn for |
 |---|---|---|
-| `heroName.<cardId>` | the card's name from `cards.json` (`name.ru` / `name.en`), for every `HERO` card | `heroName`: `hero.choice` `…/RootObject/NameUberText` (the name on the purple ribbon) |
+| `heroName.<cardId>` | the card's name from `cards.json` (`name.ru` / `name.en`), for every `HERO` card without a `parent` (a hero, not a skin: 145 in 37.2). The choice's ribbon of a skin shows its hero's name (video 0:02: `TB_BaconShop_HERO_93_SKIN_D` reads "N'Zoth"): draw `heroName.<parent>` | `heroName`: `hero.choice` `…/RootObject/NameUberText` (the name on the purple ribbon) |
 | `heroChoice.title` | client string `GAMEPLAY_BACON_MULLIGAN_CHOOSE_HERO_BANNER` ("Choose a Hero", «Выберите героя») | `bannerHeadline`: `hero.choice.banner` `…/BannerBacon/Banner/HeadlineText` |
 | `heroChoice.reroll` | `GLUE_BACON_REROLL` ("Reroll", «Заменить») | `rerollButton`: `hero.choice.reroll` `…/ButtonFramed/Button/ButtonText` |
 | `heroChoice.confirm` | `GLOBAL_CONFIRM` ("Confirm", «ОК») | `confirmButton`: `hero.choice.confirm` `MulliganManager/ConfirmButton/BlueButtonContainer/Button_text` |
@@ -185,7 +193,8 @@ Client strings come from `Strings/<locale>/*.txt` of the installed client (tab-s
   language (`<bundle>:<Font>`).
 - **Size.** One em is `em` = `m_FontSize` × `m_CharacterSize` × `emScale` (× the `FontDefinition`'s
   `m_FontSizeModifier` and `m_CharacterSizeModifier`) in the `UberText` node's local units, the units of its box
-  (`m_Width` × `m_Height` = `box`). `emScale` 0.001 is measured, not read from the client's code: with it the hero names
+  (`m_Width` × `m_Height` = `box`); both per language (`{ru, en}`): a language's `m_LocaleAdjustments` and
+  `FontDefinition` change them for it alone (QA P2f Q6). `emScale` 0.001 is measured, not read from the client's code: with it the hero names
   wrap where the video wraps them (0:02: "Death Speaker" fits the ribbon's box, "George the Fallen" does not) and the
   name's em is 24 px at 1080p. Lines are `lineHeight` em apart (the font's `m_LineSpacing` / `m_FontSize`, × the
   `UberText`'s `m_LineSpacing`). With `wrap` (`m_WordWrap`) words go to the next line where a line would be wider than
@@ -219,11 +228,12 @@ Client strings come from `Strings/<locale>/*.txt` of the installed client (tab-s
   and stays clear; «Заменить» is fitted by width and fills the box (0.74), its first letter 0.06 under the coin's rim.
   The coin lies above the text (y 0.29 against 0.146): draw the token over the text, as the client's depth does; no
   ru client frame was at hand to check what the game shows there.
-- **verify**: the pattern and locales, every key above present in both languages (a `heroName` for every `HERO` card of
-  `cards.json` and nothing else), each file listed with its sha256 and `w` x `h`, every style naming an `UberText` of
-  the scene (`uberText`: `section` `actors` or `spells`, `key`, node `path`), fonts as client objects
-  (`<bundle>:<Font>`), and no other file under `text/`. The summary adds `text` (strings per language) and
-  `textMissingGlyphs`.
+- **verify**: the pattern and locales, every key above of the styles the section draws present in both languages (a
+  `heroName` for every `HERO` card of `cards.json` without a `parent` and nothing else), each file listed with its
+  sha256 and `w` x `h`, a fitted `block` inside its language's `box`, every style naming an `UberText` of the scene
+  (`uberText`: `section` `actors` or `spells`, `key`, node `path`), fonts as client objects (`<bundle>:<Font>`), and
+  no other file under `text/`. The summary adds `text` (strings per language), `textMissingGlyphs` and
+  `textPending` (styles of the code the section does not draw yet).
 
 ### Model conventions
 
@@ -446,7 +456,8 @@ Actors in practice:
   shows one. The Recruit name is rendered onto the curved strip `RecruitCurvedText/Recruit_bottom_mesh`
   (`text` `phase.recruit`, `renderOn`), the Combat name is flat (`phase.combat`). The video shows the Recruit sign at
   the start of a tavern turn in the middle of the board (0:09, ≈ (950, 500) of 1920 x 1080, then it shrinks away) and
-  no sign at the start of combat. `Recruit_Popup` and `Combat_Popup`, which `fsm.json` names
+  no sign at the start of combat. Place: the prefab root's own transform in world space (`transforms[0]`, x −7.72,
+  y 4.58, z −4.93, turned 90° about X) matches the video's sign (QA P2f Q5). `Recruit_Popup` and `Combat_Popup`, which `fsm.json` names
   (`initial_base_global-e70f171c-prefab-0`), are sound prefabs (no children, beside `CornerFlipTo_*` and
   `Card_Drop_*`), not banners.
 - **End turn button** (`end.turn.button`, `EndTurnButton`): the plate right of the board; in combat it is the grey
@@ -457,7 +468,9 @@ Actors in practice:
   left out), headline `text` `choice.title`, no caption in the video; the Hide / Show button `choice.hide` is
   `m_ButtonPrefab` (`MulliganButton`, `NormalButton`): `GameObjectContainer` (blue, the video's Hide) and
   `GameObjectContainerDisabled` (grey) are both on in the prefab, the code keeps one; text `choice.hide` /
-  `choice.show`. Their places are code; the video: banner centre ≈ (980, 150), Hide ≈ (565, 812).
+  `choice.show`. The banner stands at `bones.ChoiceBanner` (world x −7.76, y 4.37, z −1.8) with the prefab root's
+  rotation and scale (1.75); so placed it matches the video's banner at 2:54 (QA P2f Q5). The Hide button's place is
+  code; the video: ≈ (565, 812) of 1920 x 1080.
 - **End screen** (`place.screen`, `BaconTwoScoop`): `TwoScoop/Root/Placement_1st` (1st), `Placement_Win` (2nd-4th),
   `Placement_Lost` (5th-8th), each with `Singles` and `Duos`; the code switches one on. Each has an Animator: the intro
   state (`Bacon_Single_Victory1_Intro`...) ends in the pose of the frame, swords, wings and crown; the idle state
@@ -544,13 +557,16 @@ How the scene uses them:
 ### clips.json and fsm.json
 
 `clips.json` holds every clip and stays for the tools and players that read it. The same clips are also split
-(review P4e m6: 3.1 MB parsed for four clips): `scene/clips/<group>.<key>@<animator path>.json` holds the clips of one
-Animator's states, `scene/clips/<group>.<key>.json` the rest of an instance's clips (legacy `Animation`s,
-behaviours, its FSMs); names have `/` and spaces as `_`. `scene/clips/index.json` = `{version, instances: {"<group>.<key>":
-{file, sha256, clips}}, animators: {"<group>.<key>|<animator path>": {file, sha256, clips}}}`, named by the manifest's
-`scene.clipFiles`. A file is `{version, clips: {id: Clip}}`, each clip as in clips.json. The combat board's corners:
-`animators["boards.combat|Default_C_Board/Corners/BL_Corner"]` and the three others. Verify checks each file's sha256,
-that it holds the clips its index lists and that they equal clips.json's; the summary adds `clipFiles`.
+(review P4e m6: 3.1 MB parsed for four clips): one file holds the clips of one Animator's states, one the rest of an
+instance's clips (legacy `Animation`s, behaviours, its FSMs). Read the file's name from `scene/clips/index.json`
+(named by the manifest's `scene.clipFiles`), never build it: `index.json` = `{version, instances: {"<group>.<key>":
+{file, sha256, clips}}, animators: {"<group>.<key>|<animator path>": {file, sha256, clips}}}` (the names come out
+as `<group>.<key>_<animator path>.json` with `@`, `/`, spaces and brackets as `_`, for example
+`scene/clips/boards.combat_Default_C_Board_Corners_BL_Corner.json`). A file is `{version, clips: {id: Clip}}`, each
+clip as in clips.json. The combat board's corners: `animators["boards.combat|Default_C_Board/Corners/BL_Corner"]` and
+the three others. Verify checks each file's sha256, that it holds the clips its index lists and that they equal
+clips.json's, and that every Animator and instance that plays clips has its entry with all of them (review P2f m6);
+the summary adds `clipFiles`.
 
 - `clips`: `{id: Clip}` for every clip an exported `Animation` component lists, a behaviour (`SpellState`) or an FSM
   action references, or `scene.toml` names. Ids are per object, `<name>.<path id>`: FBX clips are all called
@@ -652,8 +668,9 @@ what it does not draw.
    D:\HeartLens-main\hs-assets` rebuilds only them in the pack `current.json` names (`--build` for another), the same
    way: staging, verify, swap. Like every step it runs only with the game and Battle.net closed (exit 2, also when
    one starts meanwhile) and holds the `Hearthpulse.LocalCheck` mutex; a missing pack is reported before the mutex is
-   waited for. Of the client it reads only the golden cards' fonts and strings (`--game`, the text step's sources),
-   and only when `cards.json` has golden minions. At most 8 requests go out at once, each retried three times, a body over
+   waited for. Of the client it reads, only when `cards.json` has golden minions, what the golden cards' text needs
+   (`--game`, the text step's sources): `Strings/<locale>`, the two font bundles, the CAB index of `Data/Win`
+   (`.cache/cabs-<build>.json`, built once) and the managed assemblies for the `FontDefinition` typetrees. At most 8 requests go out at once, each retried three times, a body over
    4 MB or a picture not 512x776 (±4) is refused. Originals stay in `.cache/renders/<version>/<kind>/<locale>/`
    (`latest-<build>` for `latest`, so a patch fetches them again), each with a digest of the card's HearthstoneJSON
    data it was fetched for (`stamps.json`: name, text, cost, stats). Within a build a card is asked again only when
@@ -667,16 +684,25 @@ what it does not draw.
    with a warning, so a rebuild with a warm cache works without the network. The cache of another version is removed
    at the end of a good step. A rebuild asks HearthstoneJSON only for what the cache lacks, has forgotten or holds for
    other data, and rewrites nothing that did not change. A change of `renders.ENCODING` encodes every file again.
-   A golden card is drawn again only when what it is drawn from changed (`.cache/renders/composed-<build>.json`: a
-   digest of the scene, the fit, the fonts, the card's name, text, races, tier, stats and portrait, and
-   `renders.golden.COMPOSE_VERSION`); the first draw of all golden cards takes about 1 s a card and language.
+   A golden card is drawn again unless both what it is drawn from and its file are the ones of the last draw
+   (`.cache/renders/composed-<build>.json`: `{lang: {card: [digest, sha256 of the file]}}`; the digest covers
+   `renders.golden.COMPOSE_VERSION`, the text constants, the three instances it is drawn from with their meshes,
+   materials and textures, the fit, the fonts' bytes, the card's name, text, client race names, tier, stats and
+   portrait). A build that drew a card and then failed (verify, the game, a busy swap) left the live pack's older
+   file, whose sha256 differs, so the next build draws it again (review P2f M1). The first draw of all golden cards
+   takes about 1 s a card and language.
 5. The text pictures are the step after the renders. `uv run --project pipeline python -m hp_assets.text.build --out
    D:\HeartLens-main\hs-assets` rebuilds only them in the pack of the installed client's build, the same way (staging,
    verify, swap, exit 2 while the game or Battle.net runs, the mutex). It reads the client's `Strings/<locale>/*.txt`,
    the font bundles `essential_base_global-content-0` and `essential_base_<locale>-content-0` and the managed
    assemblies (for the `FontDefinition` fields), and the pack's own `scene/scene.json` and `cards.json`. A client string
-   or an `UberText` of `hp_assets/text` `STYLES` that is gone stops it with exit 1 and its name. A string is drawn in
-   about 10 ms (lossless WebP, method 2), the whole section in under a minute; a rebuild rewrites nothing.
+   that is gone stops it with exit 1 and its name. A string is drawn in about 10 ms (lossless WebP, method 2), the
+   whole section in under a minute; a rebuild rewrites nothing.
+   The steps on their own and a new actor (review P2f m3): a style of `hp_assets/text` `STYLES` whose `UberText` the
+   pack's scene does not have yet is left out by `text.build` and listed in `text.pending` (the log says so); verify
+   reports the styles of `STYLES` the section does not draw as `textPending`, not as a failure. So `scene.build` and
+   `text.build` work in either order: after a change that adds an actor and its texts, run both (or the full build).
+   The full build stops on a missing `UberText` (exit 1): its scene is new, so the node is really gone.
 6. After a client patch read the build log for `layout.code comes from client …` (or `layoutCodeRecheck True` in
    `verify`): the layout rules from the client's code may have changed (`hp_assets/scene/layout.py`). A prefab or clip
    of `hp_assets/scene/scene.toml` that is gone stops the build with exit 1 and its name.
