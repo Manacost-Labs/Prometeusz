@@ -33,6 +33,8 @@ export interface Obj {
   scale: number;
   /** Rotation around the vertical axis, degrees. */
   rot: number;
+  /** Lean about the X axis, degrees: the hero leans back as it hits (clip `HeroAttack_Attack_Friendly`). */
+  tilt: number;
   alpha: number;
   attack: number;
   health: number;
@@ -54,7 +56,7 @@ export interface Obj {
   deathrattle: boolean;
   /** A Duos partner's card in our row (format 5). */
   partner: boolean;
-  /** Leaderboard tile of the hero we fight in this combat (design.md, hidden information: only during it). */
+  /** Leaderboard tile of the hero we fight in this combat, or in the tavern the next one: the game marks it there too. */
   opponent: boolean;
   /** Hero power used this turn; freeze button held; leaderboard: dead; choice: picked. */
   used: boolean;
@@ -86,7 +88,7 @@ export interface SceneState {
 
 /** The fields of `Obj` a track may change. */
 export type NumProp =
-  | 'x' | 'y' | 'z' | 'scale' | 'rot' | 'alpha' | 'lift' | 'pop' | 'flash' | 'dissolve' | 'shake' | 'shield'
+  | 'x' | 'y' | 'z' | 'scale' | 'rot' | 'tilt' | 'alpha' | 'lift' | 'pop' | 'flash' | 'dissolve' | 'shake' | 'shield'
   | 'splat';
 export type StepProp =
   | 'kind' | 'attack' | 'health' | 'armor' | 'attackTone' | 'healthTone' | 'golden' | 'taunt' | 'reborn'
@@ -95,7 +97,7 @@ export type StepProp =
 export type GlobalProp = 'board' | 'gold' | 'maxGold' | 'tier' | 'place' | 'phase';
 
 export const NUM_PROPS: readonly NumProp[] = [
-  'x', 'y', 'z', 'scale', 'rot', 'alpha', 'lift', 'pop', 'flash', 'dissolve', 'shake', 'shield', 'splat',
+  'x', 'y', 'z', 'scale', 'rot', 'tilt', 'alpha', 'lift', 'pop', 'flash', 'dissolve', 'shake', 'shield', 'splat',
 ];
 export const STEP_PROPS: readonly StepProp[] = [
   'kind', 'attack', 'health', 'armor', 'attackTone', 'healthTone', 'golden', 'taunt', 'reborn', 'poisonous',

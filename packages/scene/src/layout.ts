@@ -63,6 +63,13 @@ export const HAND = {
  */
 export const HERO_STOP = 1.0;
 
+/** How high the hero hits: its arch over the other hero's portrait, leaning as it does (frame 1153). */
+export const HERO_HIT_LIFT = 1.0;
+
+/** A minion's attack stops this far short of its target's center: in the frame of the impact (881) the two centers are
+ * 143 px apart of 1080, the frames touching. */
+export const MINION_STOP = 1.68;
+
 /**
  * A tavern spell in Bob's row until its 3D token (P2d): the top of its render, 125 x 160 px at (1167, 390) of
  * 1920x1080 as the token of the recording (0:21); the share of the render cut off at the bottom; the rise over the slot.

@@ -21,12 +21,14 @@ export const CLIENT = {
   finishAttack: 300,
   /** `AllyInPlaySpawn`: the minion drops from y 3.2 onto the table. */
   spawn: 483,
-  /** Divine shield FSM: the Idle state waits 0.6 s after the hit... */
-  shieldWait: 600,
-  /** ...then destroy: `iTweenScaleTo` 0.6 s easeInQuad and colour 0.6 s (gone 1.2 s after the hit; video 1.15 s). */
-  shieldPop: 600,
   /** Taunt FSM, birth: `iTweenScaleTo` 0.9776 in 0.4 s easeOutElastic. */
   tauntIn: 400,
+  /** `HeroAttack_Attack_Friendly`: the thrown hero comes down from 5.46 above its way onto the target (0 -> 0.167 s)... */
+  heroHigh: 5.46,
+  /** ...leaning about X up to 32.9° at its impact... */
+  heroTilt: 32.9,
+  /** ...and is upright again 0.083 s later (0.25 s). */
+  heroTiltBack: 83,
 } as const;
 
 /** Frames of the recording (gaps.md §3). */
@@ -35,35 +37,52 @@ export const VIDEO = {
   readyAttack: 200,
   /** The attacker is back in its slot 0.03-0.05 s after the impact (frames 882 -> 884). */
   attackReturn: 40,
-  /** A damage splat lives 1.27-1.33 s from the impact (frames 1061 -> 1137-1141)... */
-  splat: 1300,
-  /** ...and fades over its last 5 frames (1136 -> 1141). */
+  /**
+   * A damage splat stays until the next attacker rises (1.33 s: 1061 -> 1136; 2.55 s after a death with a summon:
+   * 882 -> 1035); this long at most when no attack follows...
+   */
+  splat: 2550,
+  /** ...and fades over 5 frames as the next attack starts (1136 -> 1141). */
   splatFade: 90,
-  /** From the impact until the dying minion vanishes: 0.98 / 1.03 s (881 -> 940, 1061 -> 1123). */
-  impactToDeath: 1000,
+  /** A divine shield that took the hit stays whole 1.13 s (881 -> 948)... */
+  shieldHold: 1130,
+  /** ...then breaks within 0.15 s (949 -> 958). */
+  shieldBreak: 150,
+  /** From the impact until the dying minion vanishes: 1.067 / 1.05 s (881 -> 945, 1061 -> 1124). */
+  impactToDeath: 1050,
   /** The dying minion's portrait is gone within one frame (1123 -> 1124); no darkening. */
   vanish: 17,
   /** Tavern <-> combat: the table turns over in 0.13 s (804 -> 812, 26560 -> 26566). */
   boardTurn: 130,
   /** Combat start: the first attack begins 0.48 s after the turn (812 -> 841). */
   combatHold: 480,
-  /** Bob hands out his row: every offer in its slot 0.27 s after it starts (refresh 0.27-0.30 s, after a combat 0.27 s). */
+  /** Bob hands out his row: every offer in its slot 0.27 s after it starts (refresh 39563 -> 39580, after a combat 0.27 s). */
   rowIn: 270,
-  /** The old row is gone in 1-2 frames (659.383 s). */
+  /** The old row is gone in 1-2 frames (39563 -> 39564). */
   rowOut: 33,
+  /** New offers show 3 frames after the refresh (39563 -> 39566)... */
+  rowAppear: 50,
+  /** ...one after another, seven in 4 frames (39566 -> 39570)... */
+  rowStagger: 11,
+  /** ...about 8 px of a 95 px minion at first (39566). */
+  rowFrom: 0.08,
   /** The hero's hit: from its impact until the table turns to the tavern 0.8 s (19.233 -> 20.0-20.05 s). */
   heroAfter: 800,
   /** The hero's splat shows 0.05 s after its impact (frames 1154 -> 1157). */
   heroSplat: 50,
+  /** The hero rises in 4 frames (1136 -> 1140)... */
+  heroRise: 67,
+  /** ...and is thrown 9 frames after it began (1145; the impact in 1153, 0.28 s). */
+  heroThrow: 150,
 } as const;
 
-/** Hero attack, until the impact: the rise before the throw is not in the measured frames (design, не измерено). */
-const HERO_READY = 230;
-/** The hero's impact into its step: rise, then the throw. */
-const HERO_IMPACT = HERO_READY + CLIENT.moveToTarget;
+const HERO_IMPACT = VIDEO.heroThrow + CLIENT.moveToTarget;
 /** A minion's impact into its step: the birth state, then the throw (video 0.650 / 0.667 s). */
 const ATTACK_IMPACT = CLIENT.attackBirth + CLIENT.moveToTarget;
-/** A combat end that follows the hero's own Attack step: only the rest of `VIDEO.heroAfter`. */
+/**
+ * A combat end that follows the hero's own Attack step: its share of `VIDEO.heroAfter` (the split between the two
+ * steps is ours, the sum is measured).
+ */
 const AFTER_HERO_ATTACK = 150;
 
 /** The step's own action. */
@@ -89,7 +108,7 @@ export const KIND_MS: Readonly<Record<StepKind, number>> = {
   // The dying stay until 1 s after the impact of the attack before (its tail after the impact plus the pause),
   // vanish within a frame, then the neighbours close up.
   Deaths: VIDEO.impactToDeath - (CLIENT.impactHit + PAUSE) + VIDEO.vanish + 250,
-  // The hero's hit (impact at 350), then the table stays until the turn to the tavern.
+  // The hero's hit (impact at 270), then the table stays until the turn to the tavern.
   CombatEnd: HERO_IMPACT + VIDEO.heroAfter - PAUSE,
   End: 1000,
 };
@@ -105,19 +124,11 @@ export const PART = {
   attackImpact: ATTACK_IMPACT,
   /** A Deaths step: how long the dying stand before they vanish. */
   deathHold: VIDEO.impactToDeath - (CLIENT.impactHit + PAUSE),
-  /** Offers that leave Bob's row (refresh, the turn to combat): faded within two frames. */
-  rowOut: VIDEO.rowOut,
-  /** New offers fly out of Bob one after another by this much, all landing at `VIDEO.rowIn`. */
-  rowStagger: 15,
-  /** A new offer starts at this share of its size and grows into its slot. */
-  rowFrom: 0.3,
   powerImpact: 300,
   moveLift: 300,
   shift: 250,
   pulse: 300,
   flash: 300,
-  /** The hero's attack: rise, throw, impact. */
-  heroReady: HERO_READY,
   heroImpact: HERO_IMPACT,
   /** An Attack step of a hero: after its impact, until the combat end takes over. */
   heroAttackAfter: VIDEO.heroAfter - PAUSE - AFTER_HERO_ATTACK - PAUSE,

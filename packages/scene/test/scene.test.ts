@@ -83,12 +83,21 @@ describe('the opponent in combat (QA Q4, review m10)', () => {
   const replay = fixtureReplay('battlegrounds-steps');
   const steps = new StepScenes(replay);
 
-  it('the opponent hero shows no tier (gaps.md B3); its tile is marked and stands out only during the combat', () => {
+  it('the opponent hero shows no tier (gaps.md B3); its tile is marked and stands out in its combat and the tavern before it', () => {
     let seen = 0;
+    let shop = 0;
     replay.steps.forEach(({ frame }, i) => {
       const s = steps.snapshot(i);
       const hero = Object.values(s.objects).find((o) => o.kind === 'hero' && o.side === 'O');
       const marked = Object.values(s.objects).filter((o) => o.kind === 'leader' && o.opponent);
+      if (frame.phase === 'Shop') {
+        // The coming combat's opponent, as the game marks it in the tavern (recording 9:23).
+        const next = replay.steps.slice(i).find((st) => st.frame.phase === 'Combat')?.frame.cards
+          .find((c) => c.side === 'O' && c.type === 'HERO' && c.zone === 'PLAY')?.cardId;
+        expect(marked.map((o) => o.cardId), `step ${i}`).toEqual(next ? [next] : []);
+        if (next) shop++;
+        return;
+      }
       if (frame.phase !== 'Combat' || !hero) {
         expect(marked, `step ${i}`).toEqual([]);
         return;
@@ -103,6 +112,7 @@ describe('the opponent in combat (QA Q4, review m10)', () => {
       seen++;
     });
     expect(seen).toBeGreaterThan(0);
+    expect(shop).toBeGreaterThan(0);
   });
 });
 

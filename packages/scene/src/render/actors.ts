@@ -133,6 +133,7 @@ function flatMaterial(fx: ActorFx, round = false): THREE.ShaderMaterial {
 }
 
 const scaleOf = new THREE.Vector3();
+const tiltOf = new THREE.Matrix4();
 
 export abstract class Actor {
   readonly root = new THREE.Group();
@@ -158,6 +159,7 @@ export abstract class Actor {
     const shake = o.shake > 0 ? Math.sin(time * 70) * 0.06 * o.shake : 0;
     const m = this.root.matrix;
     m.makeRotationY((o.rot * Math.PI) / 180);
+    if (o.tilt !== 0) m.multiply(tiltOf.makeRotationX((o.tilt * Math.PI) / 180));
     m.scale(scaleOf.set(s, s, s));
     m.setPosition(o.x + shake, o.y + o.lift, o.z);
     this.root.matrixWorldNeedsUpdate = true;

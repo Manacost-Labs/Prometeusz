@@ -1,7 +1,7 @@
 import type { BgFrame, BgStep, StepKind } from '@hearthpulse/hpr';
 import { describe, expect, it } from 'vitest';
 import { choreograph, sceneAt, type Lane, type Timeline } from '../src/choreo.ts';
-import { HERO_STOP, OPPOSING_HERO, project } from '../src/layout.ts';
+import { HERO_STOP, MINION_STOP, OPPOSING_HERO, project } from '../src/layout.ts';
 import type { SceneState } from '../src/model.ts';
 import { StepScenes } from '../src/scene.ts';
 import { snapshot } from '../src/snapshot.ts';
@@ -74,6 +74,14 @@ describe('the end of every step is its snapshot (AC10)', () => {
       for (let i = 0; i < steps.count; i++) {
         const tl = steps.timeline(i);
         expectSameScene(sceneAt(tl, tl.duration), steps.snapshot(i), `${name} step ${i} ${tl.kind}`);
+      }
+    });
+
+    it(`${name}: played on from the start of each combat, the end of every step is its snapshot too`, () => {
+      const steps = new StepScenes(fixtureReplay(name));
+      for (let i = 0; i < steps.count; i++) {
+        const tl = steps.chained(i);
+        expectSameScene(sceneAt(tl, tl.duration), steps.snapshot(i), `${name} step ${i} ${tl.kind} played on`);
       }
     });
 
@@ -177,21 +185,19 @@ describe('combat order of wave 1 (AC11)', () => {
     expect(laneStart(tl, 'death')).toBeNull();
   });
 
-  it('ATTACK with DIVINE_SHIELD 1 -> 0: "−0" on both, the shields hold 0.6 s, then pop into the next step', () => {
+  it('ATTACK with DIVINE_SHIELD 1 -> 0: "−0" on both; the shields stay whole 1.13 s, then break in the next step', () => {
     const { tl } = stepOf('Attack', 1);
     const impact = tl.impact as number;
-    const pops = tl.tracks.filter((t) => t.lane === 'shield' && t.ease !== 'step');
-    expect(pops.map((t) => t.key).sort()).toEqual(['c4', 'c7']);
-    for (const t of pops) {
-      expect(t.start).toBe(impact + CLIENT.shieldWait);
-      expect([t.from, t.to, t.dur]).toEqual([1, 0, CLIENT.shieldPop]);
-    }
     const zero = tl.tracks.filter((t) => t.lane === 'damage' && t.prop === 'splat' && t.to === 1);
     expect(zero.map((t) => [t.key, t.start]).sort()).toEqual([['c4', impact], ['c7', impact]]);
     expect(tl.tracks.some((t) => t.prop === 'splatValue' && t.to !== 0)).toBe(false);
-    // Gone 1.2 s after the hit (video 1.15 s): the rest of the pop runs in the next step.
+    expect(sceneAt(tl, tl.duration - 1).objects.c7?.shield).toBe(1);
     const rest = tl.carry.filter((t) => t.prop === 'shield');
-    expect(Math.max(...rest.map((t) => t.start + t.dur)) + tl.duration - impact).toBe(CLIENT.shieldWait + CLIENT.shieldPop);
+    expect(rest.map((t) => t.key).sort()).toEqual(['c4', 'c7']);
+    for (const t of rest) {
+      expect(t.start + tl.duration - impact).toBe(VIDEO.shieldHold);
+      expect([t.from, t.to, t.dur]).toEqual([1, 0, VIDEO.shieldBreak]);
+    }
   });
 
   it('DEATHS with a summon: the dying stand, vanish within a frame, then the summon lands, then neighbours close up', () => {
@@ -201,8 +207,9 @@ describe('combat order of wave 1 (AC11)', () => {
     expect(death).toBe(PART.deathHold);
     const vanish = tl.tracks.filter((t) => t.lane === 'death');
     expect(vanish.map((t) => [t.prop, t.from, t.to, t.dur])).toEqual([['alpha', 1, 0, VIDEO.vanish]]);
-    // The splat of the attack before stays on the spot after the card is gone (video 18.717 -> 19.03 s).
-    const after = sceneAt(tl, PART.deathHold + VIDEO.vanish + 50).objects.c8;
+    // Played on from the attack, its splat stays on the spot after the card is gone (video 18.717 -> 19.03 s).
+    const played = new StepScenes(AC11).chained(stepOf('Deaths').i);
+    const after = sceneAt(played, PART.deathHold + VIDEO.vanish + 50).objects.c8;
     expect(after?.alpha).toBe(0);
     expect(after?.splat).toBe(1);
     expect(summon).not.toBeNull();
@@ -386,7 +393,8 @@ describe('timings of the recording (gaps.md §3, AC25)', () => {
 
   it('a splat carried into a step of the same combat plays there; a step outside it does not take it', () => {
     const attack = at('Attack');
-    const deaths = at('Deaths');
+    const deaths = steps.continued(stepOf('Deaths').i, attack);
+    expect(at('Deaths').tracks.some((t) => t.lane === 'carry')).toBe(false);
     const taken = deaths.tracks.filter((t) => t.lane === 'carry');
     expect(taken.length).toBeGreaterThan(0);
     expect(taken.every((t) => attack.carry.some((c) => c.key === t.key && c.prop === t.prop))).toBe(true);
@@ -441,16 +449,20 @@ describe('tavern rows from Bob (recording 10:59.38, 7:22.77)', () => {
   const steps = new StepScenes(fixtureReplay('battlegrounds-steps'));
   const find = (kind: StepKind): Timeline => steps.timeline(steps.replay.steps.findIndex((s) => s.frame.kind === kind));
 
-  it('refresh: the old row is gone within two frames, the new one flies out of Bob and is in place at 0.27 s', () => {
+  it('refresh: the old row is gone within two frames; the new one shows tiny on the row under Bob and spreads, in place at 0.27 s', () => {
     const tl = find('Refresh');
     const out = tl.tracks.filter((t) => t.lane === 'leave' && t.prop === 'alpha');
     expect(Math.max(...out.map((t) => t.start + t.dur))).toBe(VIDEO.rowOut);
-    const fly = tl.tracks.filter((t) => t.lane === 'main' && t.prop === 'x');
-    expect(fly.length).toBeGreaterThan(0);
-    for (const t of fly) {
-      expect(t.from).toBe(OPPOSING_HERO.center[0]);
-      expect(t.start + t.dur).toBe(VIDEO.rowIn);
-    }
+    const fly = tl.tracks.filter((t) => t.lane === 'main' && t.prop === 'x').sort((a, b) => a.start - b.start);
+    expect(fly.length).toBeGreaterThan(1);
+    expect(fly[0]?.from).toBe(OPPOSING_HERO.center[0]);
+    expect(fly[0]?.start).toBe(VIDEO.rowAppear);
+    for (const t of fly) expect(t.start + t.dur).toBe(VIDEO.rowIn);
+    // At the height of the row from the start: it never covers Bob.
+    const keys = new Set(fly.map((t) => t.key));
+    expect(tl.tracks.some((t) => keys.has(t.key) && (t.prop === 'z' || t.prop === 'lift'))).toBe(false);
+    const grow = tl.tracks.filter((t) => keys.has(t.key) && t.prop === 'scale');
+    for (const t of grow) expect(t.from as number).toBeCloseTo((t.to as number) * VIDEO.rowFrom, 6);
   });
 
   it('a new turn after a combat: the table turns over in 0.13 s, then the row is in place 0.27 s later', () => {
@@ -459,5 +471,116 @@ describe('tavern rows from Bob (recording 10:59.38, 7:22.77)', () => {
     expect(tl.tracks.find((t) => t.prop === 'board')?.start).toBe(VIDEO.boardTurn / 2);
     const fly = tl.tracks.filter((t) => t.lane === 'main' && t.prop === 'x');
     for (const t of fly) expect(t.start + t.dur).toBe(VIDEO.boardTurn + VIDEO.rowIn);
+  });
+});
+
+describe('carried effects give way to the step\'s own (review M1, m1)', () => {
+  it('a card hit in two attacks running: the carried splat keeps its "−2" until the next attack takes it off', () => {
+    const replay = synthetic([
+      'E 1 L PLAY 0 TB_BaconShop_HERO_01 HERO HEALTH=30',
+      'T 1 10',
+      'F 1 30',
+      'E 6 O PLAY 0 BG20_HERO_102 HERO HEALTH=30',
+      'E 5 L PLAY 1 BG26_146 MINION ATK=3 HEALTH=9 TECH_LEVEL=1',
+      'E 7 O PLAY 1 BGS_061 MINION ATK=3 HEALTH=9 TECH_LEVEL=1',
+      'E 8 O PLAY 2 BGS_061 MINION ATK=2 HEALTH=9 TECH_LEVEL=1',
+      'M ATTACK 5 8',
+      'V 8 DAMAGE 1',
+      'V 5 DAMAGE 2',
+      'M ATTACK 7 5',
+      'V 5 DAMAGE 5',
+      'V 7 DAMAGE 3',
+    ]);
+    const steps = new StepScenes(replay);
+    const i = replay.steps.findLastIndex((st) => st.frame.kind === 'Attack');
+    const tl = steps.chained(i);
+    const early = sceneAt(tl, VIDEO.splatFade / 2).objects.c5;
+    expect(early?.splat).toBeGreaterThan(0);
+    expect(early?.splatValue).toBe(2);
+    expect(sceneAt(tl, VIDEO.splatFade + 1).objects.c5?.splat).toBe(0);
+    const hit = sceneAt(tl, (tl.impact as number) + 200).objects.c5;
+    expect([hit?.splat, hit?.splatValue]).toEqual([1, 3]);
+  });
+
+  it('on every fixture played on: a splat of 0 only on a card whose divine shield broke in the combat', () => {
+    for (const name of games) {
+      const steps = new StepScenes(fixtureReplay(name));
+      let broke = new Set<string>();
+      for (let i = 0; i < steps.count; i++) {
+        if (steps.replay.steps[i]?.frame.kind === 'CombatStart') broke = new Set();
+        const before = steps.snapshot(i - 1);
+        for (const [key, o] of Object.entries(steps.snapshot(i).objects)) if (before.objects[key]?.shield === 1 && o.shield === 0) broke.add(key);
+        const tl = steps.chained(i);
+        for (const t of [0, 50, 300, 700, tl.duration * 0.9]) {
+          for (const o of Object.values(sceneAt(tl, t).objects)) {
+            if (o.splat > 0 && o.splatValue === 0) expect(broke.has(o.key), `${name} step ${i} at ${t} ${o.key}`).toBe(true);
+          }
+        }
+      }
+    }
+  });
+
+  it('a shield given back after it broke is not taken again by the carried break (AC10)', () => {
+    const replay = synthetic([
+      'E 1 L PLAY 0 TB_BaconShop_HERO_01 HERO HEALTH=30',
+      'T 1 10',
+      'F 1 30',
+      'E 6 O PLAY 0 BG20_HERO_102 HERO HEALTH=30',
+      'E 5 L PLAY 1 BG26_146 MINION ATK=3 HEALTH=9 TECH_LEVEL=1',
+      'E 7 O PLAY 1 BGS_061 MINION ATK=3 HEALTH=9 DIVINE_SHIELD=1 TECH_LEVEL=1',
+      'M TRIGGER 7',
+      'V 7 DIVINE_SHIELD 0',
+      'M TRIGGER 7',
+      'V 7 DIVINE_SHIELD 1',
+      'M ATTACK 5 7',
+      'V 5 DAMAGE 3',
+    ]);
+    const steps = new StepScenes(replay);
+    for (let i = 0; i < steps.count; i++) {
+      const tl = steps.chained(i);
+      expectSameScene(sceneAt(tl, tl.duration), steps.snapshot(i), `step ${i} ${tl.kind}`);
+    }
+    const again = replay.steps.findLastIndex((st) => st.frame.kind === 'Trigger');
+    expect(steps.chained(again).carry.some((t) => t.key === 'c7' && t.prop === 'shield')).toBe(false);
+  });
+});
+
+describe("the hero's attack (recording 1136 -> 1175, clip HeroAttack_Attack_Friendly)", () => {
+  const replay = fixtureReplay('battlegrounds-steps');
+  const steps = new StepScenes(replay);
+  const heroAttacks = replay.steps.map((_, i) => i).filter((i) => steps.timeline(i).tracks.some((t) => t.lane === 'tail' && t.prop === 'x'));
+  const at = (o: SceneState['objects'][string] | undefined): [number, number] => project([o?.x ?? 0, (o?.y ?? 0) + (o?.lift ?? 0), o?.z ?? 0], 1920, 1080);
+
+  it('rises, is thrown at 0.15 s, hits at 0.27 s leaning back 32.9°, upright 83 ms later', () => {
+    expect(heroAttacks.length).toBeGreaterThan(0);
+    for (const i of heroAttacks) {
+      const tl = steps.timeline(i);
+      const hero = tl.tracks.find((t) => t.lane === 'tail' && t.prop === 'x')?.key as string;
+      expect(tl.impact).toBe(VIDEO.heroThrow + CLIENT.moveToTarget);
+      expect(sceneAt(tl, tl.impact as number).objects[hero]?.tilt).toBeCloseTo(CLIENT.heroTilt, 6);
+      expect(sceneAt(tl, (tl.impact as number) + CLIENT.heroTiltBack).objects[hero]?.tilt).toBe(0);
+    }
+  });
+
+  it('played on, its way back runs on into the combat end: no jump at the steps\' edges (review m2)', () => {
+    for (const i of heroAttacks) {
+      const tl = steps.chained(i);
+      const hero = tl.tracks.find((t) => t.lane === 'tail' && t.prop === 'x')?.key as string;
+      const end = steps.continued(i + 1, tl);
+      const [ax, ay] = at(sceneAt(tl, tl.duration - 0.01).objects[hero]);
+      const [bx, by] = at(sceneAt(end, 0).objects[hero]);
+      expect(Math.hypot(ax - bx, ay - by), `step ${i}`).toBeLessThan(1);
+      const [cx, cy] = at(sceneAt(end, end.duration - 0.01).objects[hero]);
+      const [dx, dy] = at(steps.snapshot(i + 1).objects[hero]);
+      expect(Math.hypot(cx - dx, cy - dy), `step ${i + 1}`).toBeLessThan(1);
+    }
+  });
+
+  it('a minion stops short of its target as far as the frames touch (frame 881)', () => {
+    const tl = new StepScenes(AC11).timeline(stepOf('Attack').i);
+    const x = tl.tracks.find((t) => t.key === 'c5' && t.lane === 'lunge' && t.prop === 'x');
+    const z = tl.tracks.find((t) => t.key === 'c5' && t.lane === 'lunge' && t.prop === 'z');
+    const target = tl.prev.objects.c8;
+    expect(Math.hypot((x?.to as number) - (target?.x ?? 0), (z?.to as number) - (target?.z ?? 0))).toBeCloseTo(MINION_STOP, 6);
   });
 });

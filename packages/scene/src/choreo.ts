@@ -1,24 +1,21 @@
 import type { BgChange, BgStep, StepKind } from '@hearthpulse/hpr';
 import { ease, type Ease } from './easing.ts';
-import { FRIENDLY_PLAY, HERO_STOP, OPPOSING_HERO, type Vec3 } from './layout.ts';
+import { FRIENDLY_PLAY, HERO_HIT_LIFT, HERO_STOP, MINION_STOP, OPPOSING_HERO, type Vec3 } from './layout.ts';
 import { NUM_PROPS, STEP_PROPS, type GlobalProp, type NumProp, type Obj, type SceneState, type StepProp } from './model.ts';
 import { CLIENT, KIND_MS, PART, PAUSE, VIDEO } from './timings.ts';
 
 // A step's animation is a set of tracks over the still scenes before and after it (design.md §П1, AC10, AC11):
 // every track names one field of one object, so the scene at any time is a pure function of the timeline and the
-// time, and the last track of every field ends on the value of the snapshot after the step. Splats and popping
-// shields outlive their step (1.3 s, 1.2 s; the dying vanish 1 s after the hit): the rest of them goes on in the next
-// step of the combat (`Timeline.carry`, docs/scene.md "Timings").
+// time, and the last track of every field ends on the value of the snapshot after the step. Splats, breaking shields
+// and the hero's way back outlive their step: when the next step of the combat is played right on, it takes over what
+// is left of them (`Timeline.carry`, docs/scene.md "Timings").
 
 export type Lane =
   | 'flash' | 'windup' | 'lunge' | 'impact' | 'damage' | 'shield' | 'death' | 'summon' | 'shift' | 'pulse' | 'stat'
   | 'main' | 'appear' | 'leave' | 'choice' | 'leaders' | 'board' | 'tail' | 'carry';
 
-/**
- * Lanes that do not lengthen their step: `carry` goes on in the next step of the combat, `cut` ends with the step.
- * The lane `carry` holds what the step before handed over.
- */
-const LINGER: Partial<Record<Lane, 'carry' | 'cut'>> = { damage: 'carry', shield: 'carry', carry: 'carry', tail: 'cut' };
+/** Lanes that do not lengthen their step; the lane `carry` holds what the step before handed over. */
+const LINGER: ReadonlySet<Lane> = new Set(['damage', 'shield', 'tail', 'carry']);
 
 export type Val = number | string | boolean;
 
@@ -43,13 +40,13 @@ export interface Timeline {
   impact: number | null;
   /** End of the last track plus the pause; never shorter than the kind's own action plus the pause. */
   duration: number;
-  /** Splats and popping shields still running at the end, timed from it, for the next step of the combat. */
+  /** Splats, breaking shields and the hero's way back still running at the end, timed from it, for the next step. */
   carry: readonly Track[];
 }
 
 /** What a step takes over from the step before it. */
 export interface StepContext {
-  /** The previous step's `carry`; used only by a step of the same combat (`receives`). */
+  /** The `carry` of the step played right before; taken only by a step of the same combat (`receives`). */
   carry?: readonly Track[] | undefined;
   /** The step before, to know whether a combat end follows the hero's own attack. */
   before?: BgStep | undefined;
@@ -172,34 +169,38 @@ function center(o: Obj): Vec3 {
 
 /**
  * The attack: a minion waits for its birth state after the rise, is back in its slot 40 ms after the impact and
- * settles there; the hero comes back over `CLIENT.heroMoveBack`, cut at the end of its step (lane `tail`).
+ * settles there; the hero leans back as it hits and comes back over `CLIENT.heroMoveBack` (lane `tail`).
  */
 function attack(b: Builder, attacker: string, defender: string, hero: boolean): number {
   const a = b.before(attacker) ?? b.after(attacker);
   const d = b.before(defender) ?? b.after(defender);
-  const ready = hero ? PART.heroReady : VIDEO.readyAttack;
-  const throwAt = hero ? PART.heroReady : CLIENT.attackBirth;
+  const ready = hero ? VIDEO.heroRise : VIDEO.readyAttack;
+  const throwAt = hero ? VIDEO.heroThrow : CLIENT.attackBirth;
   const impact = throwAt + CLIENT.moveToTarget;
   if (!a || !d) return impact;
-  // `AllyInPlay_ReadyAttack`: rise 0.3007 and grow x1.14 (pop 1 = the clip's full grow).
-  b.add(attacker, 'lift', 0, ready, 0, 0.3007, 'outQuad', 'windup');
+  // A minion: `AllyInPlay_ReadyAttack`, rise 0.3007 and grow x1.14 (pop 1 = the clip's full grow). The hero rises to the
+  // camera (video 1146-1149: larger than itself) and comes down over the other hero as it is thrown.
+  const lift = hero ? HERO_HIT_LIFT : 0.3007;
+  b.add(attacker, 'lift', 0, ready, 0, hero ? CLIENT.heroHigh : lift, 'outQuad', 'windup');
   b.add(attacker, 'pop', 0, ready, 0, 1, 'outQuad', 'windup');
-  // To the target: a minion stops short of the defender's center (калибровать), the hero over the other hero's
-  // portrait (`HERO_STOP`, video frame 1153). It returns to its slot after the step, which moves when a minion is
-  // summoned into its row during the attack.
+  if (hero) b.add(attacker, 'lift', throwAt, CLIENT.moveToTarget, CLIENT.heroHigh, lift, 'linear', 'lunge');
+  // To the target, stopping short of its center (`MINION_STOP`, `HERO_STOP`: frames 881 and 1153). It returns to its
+  // slot after the step, which moves when a minion is summoned into its row during the attack.
   const from = center(a);
   const home = center(b.after(attacker) ?? a);
   const to = center(d);
   const dx = to[0] - from[0];
   const dz = to[2] - from[2];
   const len = Math.hypot(dx, dz) || 1;
-  const stop = Math.min(hero ? HERO_STOP : 1.0, len);
+  const stop = Math.min(hero ? HERO_STOP : MINION_STOP, len);
   const hitX = to[0] - (dx / len) * stop;
   const hitZ = to[2] - (dz / len) * stop;
   b.add(attacker, 'x', throwAt, CLIENT.moveToTarget, from[0], hitX, 'linear', 'lunge');
   b.add(attacker, 'z', throwAt, CLIENT.moveToTarget, from[2], hitZ, 'linear', 'lunge');
   if (hero) {
-    for (const [p, v0, v1] of [['x', hitX, home[0]], ['z', hitZ, home[2]], ['lift', 0.3007, 0], ['pop', 1, 0]] as const) {
+    b.add(attacker, 'tilt', throwAt, CLIENT.moveToTarget, 0, CLIENT.heroTilt, 'linear', 'lunge');
+    b.add(attacker, 'tilt', impact, CLIENT.heroTiltBack, CLIENT.heroTilt, 0, 'outQuad', 'main');
+    for (const [p, v0, v1] of [['x', hitX, home[0]], ['z', hitZ, home[2]], ['lift', lift, 0], ['pop', 1, 0]] as const) {
       b.add(attacker, p, impact, CLIENT.heroMoveBack, v0, v1, 'outExpo', 'tail');
     }
   } else {
@@ -214,7 +215,7 @@ function attack(b: Builder, attacker: string, defender: string, hero: boolean): 
   return impact;
 }
 
-/** One splat: in at `at` with its number, gone `VIDEO.splat` later after a short fade. */
+/** One splat: in at `at` with its number; the next attack takes it off (`fadeCarried`), else it goes `VIDEO.splat` later. */
 function splat(b: Builder, key: string, at: number, value: number): void {
   b.add(key, 'splatValue', at, 0, 0, value, 'step', 'damage');
   b.add(key, 'splat', at, 100, 0, 1, 'outBack', 'damage');
@@ -234,9 +235,20 @@ function popped(b: Builder): string[] {
   return Object.entries(b.prev.objects).filter(([key, a]) => a.shield === 1 && b.after(key)?.shield === 0).map(([key]) => key);
 }
 
-/** A lost divine shield holds after the hit, then pops (the shield FSM: Idle 0.6 s, destroy 0.6 s). */
+/** A lost divine shield stays whole after the hit, then breaks. */
 function shields(b: Builder, at: number): void {
-  for (const key of popped(b)) b.add(key, 'shield', at + CLIENT.shieldWait, CLIENT.shieldPop, 1, 0, 'inQuad', 'shield');
+  for (const key of popped(b)) b.add(key, 'shield', at + VIDEO.shieldHold, VIDEO.shieldBreak, 1, 0, 'inQuad', 'shield');
+}
+
+/** The next attacker rises: the splats left by the steps before fade (video 1136 -> 1141). */
+function fadeCarried(b: Builder): void {
+  const values = new Map<string, Val>();
+  for (const tr of b.carried) if (tr.prop === 'splatValue') values.set(tr.key, tr.from);
+  for (const key of new Set([...b.carried].filter((tr) => tr.prop === 'splat').map((tr) => tr.key))) {
+    b.add(key, 'splat', 0, VIDEO.splatFade, 1, 0, 'linear', 'damage');
+    const value = values.get(key);
+    if (value !== undefined) b.add(key, 'splatValue', VIDEO.splatFade, 0, value, 0, 'step', 'damage');
+  }
 }
 
 /** Deaths: the dying stand still from `start`, then vanish within a frame (no darkening; video 18.717 s). */
@@ -265,19 +277,19 @@ function goneKeys(b: Builder, test: (o: Obj) => boolean): string[] {
 }
 
 /**
- * New offers fly out of Bob small and grow into their slots past their size and back (outBack), left to right, all
- * in place `VIDEO.rowIn` after `start` (video: refresh 10:59.38 -> 10:59.65, after a combat 7:22.77 -> 7:23.03).
+ * New offers show tiny at the height of the row, the first under Bob and each next one further along, then spread
+ * into their slots growing past their size and back (video 39566 -> 39580; after a combat 26566 -> 26578).
  */
 function fromBob(b: Builder, keys: readonly string[], start: number): void {
-  const [bx, , bz] = OPPOSING_HERO.center;
+  const bx = OPPOSING_HERO.center[0];
+  const last = Math.max(keys.length - 1, 1);
   keys.forEach((key, i) => {
     const z = b.after(key) as Obj;
-    const s = start + i * PART.rowStagger;
+    const s = start + VIDEO.rowAppear + i * VIDEO.rowStagger;
     const dur = start + VIDEO.rowIn - s;
-    b.add(key, 'alpha', s, Math.min(dur, 60), 0, 1, 'linear', 'main');
-    b.add(key, 'x', s, dur, bx, z.x, 'outQuad', 'main');
-    b.add(key, 'z', s, dur, bz, z.z, 'outQuad', 'main');
-    b.add(key, 'scale', s, dur, z.scale * PART.rowFrom, z.scale, 'outBack', 'main');
+    b.add(key, 'alpha', s, 0, 0, 1, 'step', 'main');
+    b.add(key, 'x', s, dur, bx + (z.x - bx) * (i / last) * 0.9, z.x, 'outQuad', 'main');
+    b.add(key, 'scale', s, dur, z.scale * VIDEO.rowFrom, z.scale, 'outBack', 'main');
   });
 }
 
@@ -361,7 +373,7 @@ function choreoTavern(b: Builder, step: BgStep, kind: StepKind, t: Times): void 
       break;
     }
     case 'Refresh': {
-      for (const key of goneKeys(b, (o) => o.side === 'B')) b.leave(key, 0, PART.rowOut, 0, 'leave');
+      for (const key of goneKeys(b, (o) => o.side === 'B')) b.leave(key, 0, VIDEO.rowOut, 0, 'leave');
       fromBob(b, newKeys(b, ROW_KINDS, 'B'), 0);
       b.bump('btn:refresh', 'pop', 0, KIND_MS.Refresh, 0.6, 'flash');
       b.global('gold', 0, 'main');
@@ -537,16 +549,22 @@ function heroAttacked(before: BgStep | undefined, prev: SceneState): boolean {
 
 /**
  * The step's length and its tracks: lingering lanes do not lengthen it; at its end they switch to the snapshot and
- * what is left of a `carry` lane goes to the next step, timed from this step's end. A carried track gives way to the
- * step's own tracks of the same field from their start.
+ * what is left of them goes to `carry`, timed from this step's end. A field the step moves itself (any lane) drops
+ * what was carried into it from that moment, holds the carried value until then and hands nothing carried on.
  */
 function settle(b: Builder, own: number): { tracks: Track[]; duration: number; carry: Track[] } {
-  const end = b.tracks.reduce((m, tr) => (LINGER[tr.lane] ? m : Math.max(m, tr.start + tr.dur)), own);
+  const end = b.tracks.reduce((m, tr) => (LINGER.has(tr.lane) ? m : Math.max(m, tr.start + tr.dur)), own);
   const duration = end + PAUSE;
+  const ownStart = new Map<string, number>();
+  for (const tr of b.tracks) {
+    if (b.carried.has(tr)) continue;
+    const id = `${tr.key}|${tr.prop}`;
+    ownStart.set(id, Math.min(ownStart.get(id) ?? Infinity, tr.start));
+  }
   const tracks: Track[] = [];
   const groups = new Map<string, Track[]>();
   for (const tr of b.tracks) {
-    if (!LINGER[tr.lane]) {
+    if (!LINGER.has(tr.lane)) {
       tracks.push(tr);
       continue;
     }
@@ -556,32 +574,34 @@ function settle(b: Builder, own: number): { tracks: Track[]; duration: number; c
     else groups.set(id, [tr]);
   }
   const carry: Track[] = [];
-  for (const group of groups.values()) {
-    const ownStart = group.reduce((m, tr) => (b.carried.has(tr) ? m : Math.min(m, tr.start)), Infinity);
-    const list = group.filter((tr) => !(b.carried.has(tr) && tr.start >= ownStart)).sort((x, y) => x.start - y.start);
-    const first = list[0];
+  for (const [id, group] of groups) {
+    const cut = ownStart.get(id) ?? Infinity;
+    const carried = group.filter((tr) => b.carried.has(tr)).sort((x, y) => x.start - y.start);
+    const list = group.filter((tr) => !(b.carried.has(tr) && tr.start >= cut)).sort((x, y) => x.start - y.start);
+    const first = list[0] ?? carried[0];
     if (!first) continue;
+    const { key, prop, lane } = first;
+    // The carried value up to the step's own first track (a later carried track that set it is gone).
+    if (carried.length > 0 && cut < Infinity && (list[0]?.start ?? Infinity) >= cut) {
+      const held = evaluate(carried, cut);
+      list.unshift({ key, prop, start: Math.min(0, carried[0]?.start ?? 0), dur: 0, from: held, to: held, ease: 'step', lane: 'carry' });
+    }
     if (list.every((tr) => tr.start + tr.dur <= duration)) {
       tracks.push(...list);
       continue;
     }
-    const { key, prop, lane } = first;
     const at = evaluate(list, duration);
     const after = b.next.objects[key] as unknown as Record<string, Val> | undefined;
     tracks.push(...list.filter((tr) => tr.start < duration));
     tracks.push({ key, prop, start: duration, dur: 0, from: at, to: after?.[prop] ?? at, ease: 'step', lane });
-    if (LINGER[lane] === 'carry' && after) {
-      for (const tr of list) if (tr.start + tr.dur > duration) carry.push({ ...tr, start: tr.start - duration, lane: 'carry' });
+    if (!after) continue;
+    for (const tr of list) {
+      if (tr.start + tr.dur > duration && !(cut < Infinity && b.carried.has(tr))) carry.push({ ...tr, start: tr.start - duration, lane: 'carry' });
     }
   }
   return { tracks, duration, carry };
 }
 
-/**
- * The tracks of a step from the scene before it to the scene after it, in the wave-1 order of AC11: the source's
- * flash, the step's action (lunge), the impact with damage numbers and popped shields, deaths, summons with the
- * neighbours closing up, and buffed numbers pulsing.
- */
 export function choreograph(prev: SceneState, step: BgStep, next: SceneState, ctx: StepContext = {}): Timeline {
   const kind = step.frame.kind;
   const b = new Builder(prev, next);
@@ -596,6 +616,7 @@ export function choreograph(prev: SceneState, step: BgStep, next: SceneState, ct
   const heroHitBefore = kind === 'CombatEnd' && heroAttacked(ctx.before, prev);
   const actorKey = keyOf(step.frame.actor?.id);
   const heroAttack = kind === 'Attack' && actorKey !== null && b.start(actorKey)?.kind === 'hero';
+  if (kind === 'Attack' || (kind === 'CombatEnd' && !heroHitBefore)) fadeCarried(b);
   if (step.frame.phase === 'Combat' || kind === 'CombatStart' || kind === 'CombatEnd') choreoCombat(b, step, kind, times, heroHitBefore);
   else choreoTavern(b, step, kind, times);
 

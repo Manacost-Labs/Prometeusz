@@ -14,10 +14,12 @@ export class Playback {
   marks: Mark[] = [];
   /** Something changed since the last frame was drawn. */
   dirty = true;
-  /** An animation ended in the last `tick`: its snapshot is drawn a frame later, so that a step played right after it
-   * takes over without that frame (a splat carried into the next step would blink). */
-  ended = false;
+
   private anim: { step: number; tl: Timeline; start: number; speed: number; done: () => void; frame?: SceneState } | null = null;
+  /** The step whose animation ran to its end, and its timeline, while its snapshot is not on screen yet. */
+  private ended: { step: number; tl: Timeline } | null = null;
+  /** A frame was held for `ended`. */
+  private held = false;
   private marksSince = 0;
   private reduced: boolean;
   private readonly steps: StepScenes;
@@ -46,7 +48,9 @@ export class Playback {
   }
 
   show(i: number, animate: boolean, speed: number): Promise<void> {
+    const before = this.ended;
     this.finish();
+    this.ended = null;
     const step = Math.min(Math.max(Math.trunc(i), 0), this.steps.count - 1);
     if (step < 0) return Promise.resolve();
     this.marks = this.marksFor(step);
@@ -56,8 +60,11 @@ export class Playback {
       this.dirty = true;
       return Promise.resolve();
     }
+    // Played right on from the step before, the step takes over what it left running; else it starts from the table
+    // on screen, the snapshot (docs/scene.md "Timings").
+    const tl = before?.step === step - 1 ? this.steps.continued(step, before.tl) : this.steps.timeline(step);
     return new Promise<void>((resolve) => {
-      this.anim = { step, tl: this.steps.timeline(step), start: this.now(), speed, done: resolve };
+      this.anim = { step, tl, start: this.now(), speed, done: resolve };
     });
   }
 
@@ -75,7 +82,10 @@ export class Playback {
   /** prefers-reduced-motion changed: turning it on ends a running animation at its snapshot. */
   setReducedMotion(on: boolean): void {
     this.reduced = on;
-    if (on) this.finish();
+    if (on) {
+      this.finish();
+      this.ended = null;
+    }
     this.dirty = true;
   }
 
@@ -84,8 +94,10 @@ export class Playback {
     if (this.anim) {
       const t = (now - this.anim.start) * this.anim.speed;
       if (t >= this.anim.tl.duration) {
+        const { step, tl } = this.anim;
         this.finish();
-        this.ended = true;
+        this.ended = { step, tl };
+        this.held = false;
       } else {
         this.state = this.anim.frame = sceneAt(this.anim.tl, t, this.anim.frame);
       }
@@ -94,10 +106,26 @@ export class Playback {
     return this.dirty;
   }
 
-  /** The dev page and the shots: the scene `t` ms into step `i`. */
-  seek(i: number, t: number): void {
+  /**
+   * Whether the frame loop skips this frame: a step just ran to its end and the next one may follow at once, so its
+   * snapshot waits one frame (a carried splat would blink); the frame after draws it and ends the continuation.
+   */
+  holdFrame(): boolean {
+    if (!this.ended) return false;
+    if (this.held) {
+      this.ended = null;
+      this.held = false;
+      return false;
+    }
+    this.held = true;
+    return true;
+  }
+
+  /** The dev page and the shots: the scene `t` ms into step `i`; `played`: as playing on from its combat's start. */
+  seek(i: number, t: number, played = false): void {
     this.finish();
-    const tl = this.steps.timeline(i);
+    this.ended = null;
+    const tl = played ? this.steps.chained(i) : this.steps.timeline(i);
     this.state = t >= tl.duration ? this.steps.snapshot(i) : sceneAt(tl, t);
     this.marks = this.marksFor(i);
     this.dirty = true;

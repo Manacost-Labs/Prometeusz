@@ -78,6 +78,8 @@ export class StepScenes {
   readonly contexts: FrameContext[];
   private readonly snaps = new Map<number, SceneState>();
   private readonly timelines = new Map<number, Timeline>();
+  /** Timelines played on from another, by that one. */
+  private readonly continuations = new WeakMap<Timeline, Map<number, Timeline>>();
   private readonly durations = new Map<number, number>();
   readonly replay: BgReplay;
 
@@ -102,28 +104,46 @@ export class StepScenes {
     return s;
   }
 
-  /**
-   * The step's timeline. A step of a combat takes over what is left of the step before (splats, popping shields), so
-   * the timelines of a combat are built in order from the first one not yet kept.
-   */
+  /** The step's timeline from the still table of the step before (its snapshot). */
   timeline(i: number): Timeline {
-    const kept = this.timelines.get(i);
-    if (kept) return kept;
-    const steps = this.replay.steps;
-    if (!steps[i]) throw new RangeError(`step ${i}`);
-    let from = i;
-    while (from > 0 && receives(steps[from] as BgStep) && !this.timelines.has(from - 1)) from--;
-    let tl: Timeline | undefined;
-    for (let k = from; k <= i; k++) {
-      const step = steps[k] as BgStep;
-      const before = steps[k - 1];
-      const carry = k > 0 && receives(step) ? this.timelines.get(k - 1)?.carry : undefined;
-      tl = this.timelines.get(k) ?? choreograph(this.snapshot(k - 1), step, this.snapshot(k), { carry, before });
-      this.timelines.set(k, tl);
-      this.durations.set(k, tl.duration);
+    let tl = this.timelines.get(i);
+    if (!tl) {
+      const step = this.replay.steps[i];
+      if (!step) throw new RangeError(`step ${i}`);
+      tl = choreograph(this.snapshot(i - 1), step, this.snapshot(i), { before: this.replay.steps[i - 1] });
+      this.timelines.set(i, tl);
+      if (this.timelines.size > 64) this.timelines.delete(this.timelines.keys().next().value as number);
+      this.durations.set(i, tl.duration);
     }
-    while (this.timelines.size > 64) this.timelines.delete(this.timelines.keys().next().value as number);
-    return tl as Timeline;
+    return tl;
+  }
+
+  /**
+   * Step `i` played right on from `prev`, the timeline of step `i - 1` that just ran to its end: a step of the same
+   * combat takes over what `prev` left running. Its length is the step's own.
+   */
+  continued(i: number, prev: Timeline): Timeline {
+    const base = this.timeline(i);
+    const step = this.replay.steps[i];
+    if (!step || prev.carry.length === 0 || !receives(step)) return base;
+    let byStep = this.continuations.get(prev);
+    if (!byStep) this.continuations.set(prev, (byStep = new Map<number, Timeline>()));
+    let tl = byStep.get(i);
+    if (!tl) {
+      tl = choreograph(this.snapshot(i - 1), step, this.snapshot(i), { carry: prev.carry, before: this.replay.steps[i - 1] });
+      byStep.set(i, tl);
+    }
+    return tl;
+  }
+
+  /** Step `i` as playing on from the start of its combat makes it (the shots and the tests). */
+  chained(i: number): Timeline {
+    const steps = this.replay.steps;
+    let from = i;
+    while (from > 0 && steps[from] && receives(steps[from] as BgStep)) from--;
+    let tl = this.timeline(from);
+    for (let k = from + 1; k <= i; k++) tl = this.continued(k, tl);
+    return tl;
   }
 
   /** Milliseconds at x1; kept for every step (the player's timeline asks for all of them). */
@@ -448,10 +468,7 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
     raf = requestAnimationFrame(frame);
     const changed = playback.tick(now);
     // A step that just ended: its snapshot waits a frame for a step played right after it.
-    if (playback.ended) {
-      playback.ended = false;
-      return;
-    }
+    if (playback.holdFrame()) return;
     // Under reduced motion idle effects stand still: draw only when something changed or marks still fade in.
     if (!changed && playback.reducedMotion && (playback.marksAlpha(marksOn) >= 1 || !marksOn)) return;
     playback.dirty = false;
@@ -509,7 +526,7 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
       state: () => playback.state,
       timeline: (i: number) => steps.timeline(i),
       screenOf: (ob: Obj) => view.screenOf(ob),
-      seek: (i: number, t: number) => { playback.seek(i, t); },
+      seek: (i: number, t: number, played = false) => { playback.seek(i, t, played); },
       load: (urls: string[]) => Promise.all(urls.map((u) => cache.get(u))).then(() => undefined),
       textureUrls: (i: number) => textureUrls(steps.snapshot(i), pack, goldenOf),
       cachedUrls: () => cache.keys(),

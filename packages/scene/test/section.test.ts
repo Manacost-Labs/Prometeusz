@@ -137,18 +137,42 @@ describe('the combat table in its combat pose (gaps.md B8, S1)', async () => {
   };
   const kit = await sectionKit({ ...SCENE, boards: { ...SCENE.boards, combat: board } }, FSM, 'http://localhost/replay-assets/b/', () => Promise.resolve(TRIANGLE));
 
-  it('the corner is turned over: its combat half stands where the tavern half was, face up, at full height', () => {
+  it('the corner is turned over: its combat half stands where the tavern half was, face up; the prefab scale stays', () => {
     const part = kit.boards.combat.find((p) => p.name.endsWith('TL_CombatPhase/Root'));
     const m = part?.matrix ?? new THREE.Matrix4();
     // Corner (-3, -0.07, -1.97) + its combat half (2.83, 0, 2 after the turn) + the root (0, 0.4, 0) above it.
     expect(position(m)).toEqual([-0.17, 0.33, 0.03]);
     const up = new THREE.Vector3(0, 1, 0).transformDirection(m);
     expect(up.y).toBeCloseTo(1, 6);
-    expect(+new THREE.Vector3().setFromMatrixScale(m).y.toFixed(4)).toBe(1);
+    // The PC client keeps the prefab's scale y 0.1 of the TL root (the board's FSM squashes it on phones only).
+    expect(+new THREE.Vector3().setFromMatrixScale(m).y.toFixed(4)).toBe(0.1);
   });
 
   it('the tavern table is left as the prefab has it', () => {
     expect(kit.boards.tavern.map((p) => position(p.matrix))).toEqual([[-8, 0, -5]]);
+  });
+
+  it("with the corners' Animators in the pack (P2d), the pose their FlipToCombat state ends in", async () => {
+    const animated: SecInstance = {
+      ...board,
+      nodes: [...board.nodes, node('Default_C_Board/Corners/TL_Corner/TL_CombatPhase/Root/Extra', 4, ['frame'])],
+      animators: [{
+        path: 'Default_C_Board/Corners/TL_Corner',
+        layers: [{ states: [
+          { name: 'Bacon_TL_Shop_Entry', pose: null },
+          { name: 'Bacon_TL_FlipToCombat', pose: {
+            'Default_C_Board/Corners/TL_Corner': { p: [-3, 2, -1.97], r: [-1, 0, 0, 0] },
+            'Default_C_Board/Corners/TL_Corner/TL_CombatPhase/Root': { s: [1, 0.5, 1] },
+            'Default_C_Board/Corners/TL_Corner/TL_CombatPhase/Root/Extra': { active: false },
+          } },
+        ] }],
+      }],
+    };
+    const k = await sectionKit({ ...SCENE, boards: { ...SCENE.boards, combat: animated } }, FSM, 'http://localhost/replay-assets/b/', () => Promise.resolve(TRIANGLE));
+    const root = k.boards.combat.find((p) => p.name.endsWith('TL_CombatPhase/Root'));
+    expect(position(root?.matrix ?? new THREE.Matrix4())).toEqual([-0.17, 2.4, 0.03]);
+    expect(+new THREE.Vector3().setFromMatrixScale(root?.matrix ?? new THREE.Matrix4()).y.toFixed(4)).toBe(0.5);
+    expect(k.boards.combat.some((p) => p.name.endsWith('/Extra'))).toBe(false);
   });
 });
 

@@ -19,21 +19,35 @@ export interface FrameContext {
   cards?: CardBook | undefined;
   /** Our hero power was used since the last `TurnStart`. */
   heroPowerUsed: boolean;
+  /** In the tavern: the hero of the coming combat, whose tile the game moves out there too (recording 9:23). */
+  nextOpponent?: string | undefined;
+}
+
+/** The opponent's hero in a frame of a combat. */
+function opponentOf(frame: BgFrame): string | undefined {
+  return frame.cards.find((c) => c.side === 'O' && c.zone === 'PLAY' && c.type === 'HERO' && !c.dying)?.cardId;
 }
 
 /** Per step: the context its frame is drawn with. */
 export function frameContexts(steps: readonly BgStep[], cards?: CardBook): FrameContext[] {
+  const coming: (string | undefined)[] = [];
+  let next: string | undefined;
+  for (let i = steps.length - 1; i >= 0; i--) {
+    const frame = (steps[i] as BgStep).frame;
+    if (frame.phase === 'Combat') next = opponentOf(frame) ?? next;
+    coming[i] = frame.phase === 'Shop' ? next : undefined;
+  }
   let used = false;
-  return steps.map(({ frame }) => {
+  return steps.map(({ frame }, i) => {
     if (frame.kind === 'TurnStart' || frame.kind === 'Start' || frame.phase !== 'Shop') used = false;
     if (frame.kind === 'HeroPower') used = true;
-    return { cards, heroPowerUsed: used };
+    return { cards, heroPowerUsed: used, nextOpponent: coming[i] };
   });
 }
 
 function blank(key: string, kind: ObjKind, at: Vec3, scale: number): Obj {
   return {
-    key, kind, id: 0, side: null, cardId: '', x: at[0], y: at[1], z: at[2], scale, rot: 0, alpha: 1,
+    key, kind, id: 0, side: null, cardId: '', x: at[0], y: at[1], z: at[2], scale, rot: 0, tilt: 0, alpha: 1,
     attack: 0, health: 0, armor: 0, attackTone: 'plain', healthTone: 'plain', tier: 0, golden: false, taunt: false,
     shield: 0, reborn: false, poisonous: false, venomous: false, windfury: false, stealth: false, frozen: false,
     deathrattle: false, partner: false, opponent: false, used: false, lift: 0, pop: 0, flash: 0, dissolve: 0, shake: 0, splat: 0,
@@ -183,8 +197,8 @@ export function snapshot(frame: BgFrame, ctx: FrameContext): SceneState {
     });
   }
 
-  // Leaderboard tiles by place; in combat the opponent's tile is marked.
-  const against = combat ? live.find((c) => c.side === 'O' && c.zone === 'PLAY' && c.type === 'HERO')?.cardId : undefined;
+  // Leaderboard tiles by place; the opponent's tile is marked in its combat and in the tavern before it.
+  const against = combat ? opponentOf(frame) : shop ? ctx.nextOpponent : undefined;
   [...frame.leaderboard].sort((a, b) => a.place - b.place || a.slot - b.slot).forEach((l, i) => {
     const opponent = against !== undefined && !l.local && l.heroCardId === against;
     const [x, y, z] = leaderPlace(i);

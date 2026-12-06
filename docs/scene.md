@@ -76,7 +76,8 @@ await scene.show(1, { animate: true, speed: 2 });   // resolves when the step's 
 - The tavern tier as in the game (gaps.md B3, S7): Bob shows ours as the tier shield with its stars left of his
   portrait; every minion of Bob's row carries the flag of its tier (`TierShield` of `Card_Play_Ally`, the stars of
   `Lv1..7` by `TECH_LEVEL`); the opponent's hero shows none in combat. Its leaderboard tile has a ring in the target
-  colour (design.md §П3) and stands 30 px further right, as the game's.
+  colour (design.md §П3) and stands 30 px further right, as the game's, in the combat and in the tavern before it (the
+  file has no next opponent: it is the hero of the coming combat, whom the game shows there).
 - A stat number wider than its gem shrinks to `GEM_FIT` 0.58, as UberText fits its box (`m_Width` 0.45, the atlas
   outline on top); set by the recording: "201" is 41 px of 1920x1080, three-digit neighbours do not run together.
 - `on('missing-art' | 'webgl-lost' | 'pack-error', cb)`: a card id without art (once per card), the lost context, a
@@ -96,7 +97,7 @@ The pure parts are exported for the player and the tests: `snapshot`, `frameCont
 |---|---|---|
 | Layout | `src/layout.ts` | camera, zones, slots, buttons from client 37.2 data (research-3d.md §1.3, §2); the hand, the leaderboard tiles, a tavern spell's token, Bob's tier shield and the hero's stop from frames of the recording (gaps.md); values in neither are marked "калибровать" |
 | Snapshot | `src/snapshot.ts` | `snapshot(frame, ctx)`: one `Obj` per object on the table (`src/model.ts`) |
-| Choreography | `src/choreo.ts` | `choreograph(prev, step, next)`: tracks (object, field, start, duration, from, to, easing, lane) |
+| Choreography | `src/choreo.ts` | `choreograph(prev, step, next, ctx?)`: tracks (object, field, start, duration, from, to, easing, lane); `ctx.carry` what the step played right before left running |
 | Time | `src/choreo.ts` | `sceneAt(timeline, t)`: the scene at `t`; at `timeline.duration` it equals `snapshot(frame)` |
 | Timings | `src/timings.ts` | the contract table with the client's own numbers where it has them |
 | Marks | `src/marks.ts` | actor and target rings, arrow, damage badges |
@@ -131,39 +132,52 @@ keyword spells' FSM), frames of the video, or the design's starting value where 
 | Wait, then the throw | at 533 | clip `AllyAttack_Freindly_BIRTH_AnimEvents`, `OnStateFinished` 0.533 s (video 0.55 s) |
 | Throw to the target, linear | 120 | `m_AllyInfo.m_MoveToTargetDuration` 0.12 (video 0.083-0.117 s) |
 | Impact | 653 | 533 + 120 (video 0.650 / 0.667 s) |
+| Minion's stop | 1.68 short of the target's center | video 881: the centers 143 px apart, the frames touching |
 | Attacker back in its slot | 40 | video 0.03-0.05 s (882 -> 884) |
 | Attacker settles onto the table | 300 | clip `AllyInPlay_FinishAttack` |
 | Defender's recoil | 483 | clip `AllyAttack_IMPACT_Hit` |
-| Damage splat | 1300, fade 90 | video 1.27-1.33 s (1061 -> 1137-1141), fade 1136 -> 1141 |
+| Damage splat: until the next attacker rises, then fades | fade 90 | video 1061 -> 1136 (1.33 s), 882 -> 1035 (2.55 s, a death and a summon between); fade 1136 -> 1141 |
+| ...at most, with no attack after it | 2550 | the longest in the video (882 -> 1035) |
 | "−0" on a divine shield that took the hit | at the impact | video 14.733 s |
-| Divine shield: holds, then pops | 600 + 600 | shield FSM: Idle 0.6 s, destroy `iTweenScaleTo` 0.6 s easeInQuad (video 1.15 s) |
-| Impact to the dying vanishing | 1000 | video 0.98 / 1.03 s (881 -> 940, 1061 -> 1123) |
-| The dying vanish (no darkening) | 17 | video: the portrait is gone in one frame (1123 -> 1124) |
-| Hero attack: rise | 230 | design (не измерено: before the measured frames) |
-| Hero throw, linear | 120 | `m_HeroInfo.m_MoveToTargetDuration` 0.12 (video 0.13 s, 1146 -> 1154) |
-| Hero's way back, easeOutExpo | 880 | `m_HeroInfo.m_MoveBackDuration` 0.88 (video: back to the eye after 0.35 s) |
+| Divine shield: whole, then breaks | 1130 + 150 | video 881 -> 948 whole, 949 -> 958 shards (the FSM: Idle 0.6 s, destroy 0.6 s) |
+| Impact to the dying vanishing | 1050 | video 1.067 / 1.05 s (881 -> 945, 1061 -> 1124) |
+| The dying vanish (no darkening, no shake) | 17 | video: the portrait is gone in one frame (1123 -> 1124) |
+| Hero attack: rise | 67 | video 1136 -> 1140 |
+| Hero thrown | at 150 | video 1136 -> 1145 |
+| Hero throw, linear | 120 | `m_HeroInfo.m_MoveToTargetDuration` 0.12 (video 1145 -> 1153: impact at 0.28 s; ours 0.27) |
+| Hero leans back about X | 32.9° at the impact, upright 83 later | clip `HeroAttack_Attack_Friendly` (rotation x to 32.9° at 0.167 s, 0 at 0.25 s) |
+| Hero's way back, easeOutExpo | 880 | `m_HeroInfo.m_MoveBackDuration` 0.88 (video: 95 % at 1175, 0.37 s) |
 | Hero's splat after its impact | 50 | video 1154 -> 1157 |
 | Hero's stop | 1.0 short of the other hero | video frame 1153: the attacker's center at y ≈ 250 px, its arch over the other portrait |
-| Hero's impact to the turn to the tavern | 800 | video 19.233 -> 20.0-20.05 s |
+| Hero's impact to the turn to the tavern | 800 | video 1153 -> 1203 (0.82-0.85 s) |
+| ...of it the `CombatEnd` after the hero's own `Attack` step | 150 | our split of the 800 between the two steps |
 | Tavern <-> combat: the table turns over | 130 | video 804 -> 812, 26560 -> 26566 |
 | Combat start to the first attack | 610 | video 0.13 + 0.48 s (812 -> 841) |
-| Bob hands out his row (refresh, after a combat) | 270 | video 0.27-0.30 s (659.383 -> 659.667; 442.77 -> 443.03); grows past its size and back |
-| The old row is gone | 33 | video: 1-2 frames |
+| Bob hands out his row (refresh, after a combat) | 270 | video 39563 -> 39580 (0.28 s); after a combat 26566 -> 26578 |
+| The old row is gone | 33 | video 39563 -> 39564 (1-2 frames) |
+| The new row shows | at 50, 11 apart | video 39566 (3 frames after the refresh), seven offers within 4 frames |
+| A new offer at first | 0.08 of its size, at the row's height, the first under Bob | video 39566: ≈ 8 px of 95, then spreading and growing past its size |
+| The refresh button pressed | 270 | ours: as long as the step |
 | Spawn | 483 | clip `AllyInPlaySpawn` |
 | Neighbours close up | 250 | design (не измерено) |
 | Buy, sell, play, upgrade, freeze, move, power, trigger, choice | 300-700 | design §П1 (не измерено: the player's mouse leads them in the game) |
 
-So an `Attack` lasts 1136 ms (+ the pause), a `Deaths` 634 (+ summons), `CombatStart` 460, `TurnStart` and `Refresh`
-400 and 270, a hero's `Attack` 700 and the `CombatEnd` after it 150 (a `CombatEnd` that throws the hero itself: 1000).
+So an `Attack` lasts 1136 ms (+ the pause), a `Deaths` 684 (+ summons), `CombatStart` 460, `TurnStart` and `Refresh`
+400 and 270, a hero's `Attack` 620 and the `CombatEnd` after it 150 (a `CombatEnd` that throws the hero itself: 920).
 
-Effects that outlive their step: a splat lives 1.3 s and a shield pops 1.2 s after the hit, while the next step of
-the combat starts 0.63 s after it. Their lanes (`damage`, `shield`) do not lengthen the step: at its end they switch
-to the snapshot (AC10 holds) and the rest goes to the next step of the same combat as `Timeline.carry` (lane `carry`),
-which `StepScenes` builds in order. The splat of a dying card stays after the card is gone, as in the game. The
-hero's way back and the recoil of the hero it hit (lane `tail`) are cut at the end of their step, the hero 99 % home.
-A step that just ended is drawn a frame later (`Playback.ended`), so the next step takes over without a frame of the
-snapshot, which would blink a carried splat. A combat end right after the hero's own `Attack` step does not throw the
-hero again.
+Effects that outlive their step: splats (until the next attack), breaking shields (1.28 s after the hit) and the hero's
+way back (0.88 s) run past the end of the step that starts them, while the next step of the combat starts 0.63 s
+after the hit. Their lanes (`damage`, `shield`, `tail`) do not lengthen the step: at its end they switch to the
+snapshot (AC10 holds) and what is left goes to `Timeline.carry`. Only a step **played right on** from the one before
+takes it over: `Playback` keeps the timeline that just ran to its end and builds the next step with its carry
+(`StepScenes.continued`); the frame loop holds the finished step's snapshot one frame (`Playback.holdFrame`), so that
+it does not blink between the steps. A step started from a still table (a step key, a pause, a jump, Play after a
+jump) starts from the snapshot on screen (`StepScenes.timeline`), without what the step before left running.
+In a step played on: the next attack takes the carried splats off as it starts; a field the step moves itself drops
+the carried tracks from that moment, holding the carried value until then (a card hit again shows its "−N", a shield
+given back is not broken by the carried break). The splat of a dying card stays after the card is gone, as in the
+game. A combat end right after the hero's own `Attack` step does not throw the hero again. `StepScenes.chained(i)` is
+step `i` as continuous play from the start of its combat makes it (the shots, the tests).
 
 ## Drawing
 
@@ -206,11 +220,13 @@ root, in the idle pose their FSM's birth state tweens to (the scale of `iTweenSc
 shows; a spell whose FSM has no such state shows all its renderers). The portrait slot is `Actor.m_portraitMesh` /
 `m_portraitMatIdx`. The pack's `models` are not used then.
 
-The combat table stands in its combat pose (gaps.md B8) until the Animator clips are decoded (P2d, K1): the prefab
-keeps the corners of `Default_C_Board` in their tavern pose with the combat half (`*_CombatPhase`) turned over under
-the table, where the game's controllers `BL/BR/TL/TR_Corner` turn each corner over on the way into combat. The scene
-turns every `*_C_Board/Corners/*_Corner` 180° about X and stands the squashed `TL_CombatPhase/Root` (scale y 0.1) at
-full height (`combatPose`). The tier flag of `Card_Play_Ally` (`TierShield`, hidden in the prefab, shown by the code)
+The combat table stands in its combat pose (gaps.md B8): the prefab keeps the corners of `Default_C_Board` in their
+tavern pose with the combat half (`*_CombatPhase`) turned over under the table, where the game's controllers
+`BL/BR/TL/TR_Corner` turn each corner over on the way into combat. When the section has the corners' `animators`
+(P2d, docs/assets.md "Animators"), the board takes the pose their `*_FlipToCombat` states end in (`p`, `r`, `s`,
+`active` of each node, the type `Pose`). Without them the scene turns every `*_C_Board/Corners/*_Corner` 180° about
+X and leaves the rest as the prefab has it (`combatPose`): the scale y 0.1 of `TL_CombatPhase/Root` stays, the PC
+client keeps it (P2d QA: the board's FSM changes it on phones only). The tier flag of `Card_Play_Ally` (`TierShield`, hidden in the prefab, shown by the code)
 becomes the template `tierShield` around the shield's center: over Bob's minions as it is, left of Bob larger with
 its purple field turned to the dark metal of the game's tier shield (Bob's own tier prefab is not exported yet).
 
@@ -223,7 +239,9 @@ drawn over the table and its corners).
 Until the pack has that section, the boards and templates come from the R3D export at `/scene-data/` of the same
 host (`tavern_full/`, `tavern_full_spec.json`, `combat/`, `combat_spec.json`; the golden minion there is
 `Card_Play_Ally` with the switcher's gold frame and silver gems), the keyword spells from the pack's `models`. The dev server of this package serves `/scene-data/` from `HP_SCENE_DIR`; the
-player's dev server has to do the same until the section is in the pack. Nothing of it is in git.
+player's dev server has to do the same until the section is in the pack. Nothing of it is in git. That path is for
+development only: it has no combat pose of the corners (the board as the prefab has it) and no tier flags (Bob's tier
+is a dark disc with the number, Bob's minions carry no flag).
 
 ## Dev page and shots
 
@@ -265,10 +283,14 @@ of the x4 combat at an unlimited frame rate; the same combat is then measured ag
 `npm run -w @hearthpulse/scene check`: `tsc` (strict), ESLint (`strictTypeChecked`, no warnings), vitest:
 
 - `test/choreo.test.ts` (AC10, AC11, AC25): every kind without consequences lasts its table time; at the end of every
-  step of the three fixtures the scene equals the snapshot (positions within 0.5 px of 1600x900); the wave-1 order on
-  a synthetic combat and on every fixture step; buy, play and refresh tracks; the numbers of the recording (rise,
-  throw, impact, return, splat, "−0", shield, death 1 s after the impact, board turn, Bob's row, the hero's hit once);
-  splats carried into the next step of a combat and not into the tavern.
+  step of the three fixtures the scene equals the snapshot (positions within 0.5 px of 1600x900), played from a still
+  table and played on from the start of each combat; the wave-1 order on a synthetic combat and on every fixture step;
+  buy, play and refresh tracks; the numbers of the recording (rise, throw, impact, stops, return, splat, "−0", shield,
+  death after the impact, board turn, Bob's row under him, the hero's rise, lean and single hit); carried splats in
+  the next step of a combat and not in the tavern; a card hit again keeps its "−N"; a shield given back stays; no
+  jump of the hero between its attack and the combat end.
+- `test/playback.test.ts` (review M2, QA Q1, Q3): a step started from a still table starts from the snapshot; played
+  right on, it takes over the splats and the breaking shield; the finished step's snapshot is held one frame.
 - `test/scene.test.ts` (AC15): the table holds exactly the frame's cards by the rules above; dying cards; Duos;
   the layout projects where the R3D render put the zones.
 - `test/contract.test.ts`: `cardAt` (`objectAt`) finds each object at its center, nothing on empty table, a card
