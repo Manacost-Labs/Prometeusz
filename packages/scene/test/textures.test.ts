@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { artUrl, renderUrl, type PackInfo } from '../src/pack.ts';
+import { artUrl, cdnRenderUrl, isCardPicture, renderUrls, type PackInfo } from '../src/pack.ts';
 import { aheadUrls, PRELOAD_STEPS, StepScenes, TEXTURE_CAPACITY, textureUrls } from '../src/scene.ts';
 import { TextureCache, type TextureSource } from '../src/textures.ts';
 import { fixtureReplay } from './fixtures.ts';
@@ -68,11 +68,12 @@ describe('texture cache (AC14)', () => {
 });
 
 describe('preloading the next steps (AC14)', () => {
-  const pack: Pick<PackInfo, 'base' | 'artPattern' | 'artAlias' | 'artMissing'> = {
+  const pack: Pick<PackInfo, 'base' | 'artPattern' | 'artAlias' | 'artMissing' | 'renders'> = {
     base: 'http://localhost/replay-assets/build/',
     artPattern: 'art/{cardId}.webp',
     artAlias: { BG_GOLDEN_G: 'BG_GOLDEN' },
     artMissing: new Set(['BG_MISSING']),
+    renders: { pattern: 'renders/{lang}/{cardId}.webp', missing: { ru: new Set(['BG_NO_RENDER']), en: new Set() } },
   };
   const golden = (id: string): string => `${id}_G`;
   const replay = fixtureReplay('battlegrounds-steps');
@@ -80,9 +81,9 @@ describe('preloading the next steps (AC14)', () => {
 
   it('asks for the textures of the 3 steps after the shown one, and only those', () => {
     const i = 4;
-    const urls = aheadUrls(steps, i, pack, golden);
+    const urls = aheadUrls(steps, i, pack, golden, 'ru');
     const expected = new Set<string>();
-    for (let k = i + 1; k <= i + PRELOAD_STEPS; k++) for (const u of textureUrls(steps.snapshot(k), pack, golden)) expected.add(u);
+    for (let k = i + 1; k <= i + PRELOAD_STEPS; k++) for (const u of textureUrls(steps.snapshot(k), pack, golden, 'ru')) expected.add(u);
     expect(new Set(urls)).toEqual(expected);
     expect(PRELOAD_STEPS).toBe(3);
     const stub = new Stub();
@@ -91,16 +92,33 @@ describe('preloading the next steps (AC14)', () => {
     expect(new Set(stub.requested)).toEqual(expected);
   });
 
-  it('portraits come from the pack, hand and choice cards from the site CDN', () => {
+  it('portraits and hand cards come from the pack, in the interface language (P2c)', () => {
     const i = replay.steps.findIndex((s) => s.frame.cards.some((c) => c.zone === 'HAND'));
-    const urls = textureUrls(steps.snapshot(i), pack, golden);
     const hand = replay.steps[i]?.frame.cards.find((c) => c.zone === 'HAND');
-    expect(urls).toContain(renderUrl(hand?.cardId ?? ''));
+    const id = hand?.golden ? golden(hand.cardId) : hand?.cardId ?? '';
+    const urls = textureUrls(steps.snapshot(i), pack, golden, 'ru');
+    expect(urls).toContain(`http://localhost/replay-assets/build/renders/ru/${id}.webp`);
     expect(urls).toContain(artUrl(pack, 'TB_BaconShopBob'));
-    for (const u of urls) {
-      const host = new URL(u).host;
-      expect(['localhost', 'cdn.hearthpulse.net']).toContain(host);
-    }
+    expect(urls.every((u) => new URL(u).host === 'localhost')).toBe(true);
+    expect(textureUrls(steps.snapshot(i), pack, golden, 'en')).toContain(`http://localhost/replay-assets/build/renders/en/${id}.webp`);
+  });
+
+  it('the CDN is the fallback: a render the pack lists as missing, a pack built without renders', () => {
+    expect(renderUrls(pack, 'BG_OTHER', 'ru')).toEqual(['http://localhost/replay-assets/build/renders/ru/BG_OTHER.webp', cdnRenderUrl('BG_OTHER')]);
+    expect(renderUrls(pack, 'BG_NO_RENDER', 'ru')).toEqual([cdnRenderUrl('BG_NO_RENDER')]);
+    expect(renderUrls(pack, 'BG_NO_RENDER', 'en')[0]).toBe('http://localhost/replay-assets/build/renders/en/BG_NO_RENDER.webp');
+    expect(renderUrls({ ...pack, renders: null }, 'BG_OTHER', 'ru')).toEqual([cdnRenderUrl('BG_OTHER')]);
+    expect(cdnRenderUrl('BG_OTHER')).toBe('https://cdn.hearthpulse.net/api/card-image/BG_OTHER/thumb.webp');
+  });
+
+  it("the CDN's bare art (a square) is not a card: the stand-in takes its place; the pack's pictures always count", () => {
+    const cdn = cdnRenderUrl('BG36_345');
+    expect(isCardPicture(cdn, 360, 360)).toBe(false);
+    expect(isCardPicture(cdn.replace('thumb', 'full'), 512, 512)).toBe(false);
+    expect(isCardPicture(cdn, 0, 0)).toBe(false);
+    for (const [w, h] of [[360, 497], [360, 546], [404, 558], [375, 518], [512, 776]] as const) expect(isCardPicture(cdn, w, h)).toBe(true);
+    expect(isCardPicture('http://localhost/replay-assets/build/art/BG36_345.webp', 512, 512)).toBe(true);
+    expect(isCardPicture('http://localhost/replay-assets/build/renders/ru/BG36_345.webp', 512, 512)).toBe(true);
   });
 
   it('a card that shares another card\'s picture asks for that file', () => {
@@ -113,6 +131,6 @@ describe('preloading the next steps (AC14)', () => {
     const first = Object.values(s.objects).find((o) => o.kind === 'minion');
     if (!first) throw new Error('no minion');
     const withMissing = { ...s, objects: { ...s.objects, [first.key]: { ...first, cardId: 'BG_MISSING' } } };
-    expect(textureUrls(withMissing, pack, golden).some((u) => u.includes('BG_MISSING'))).toBe(false);
+    expect(textureUrls(withMissing, pack, golden, 'ru').some((u) => u.includes('BG_MISSING'))).toBe(false);
   });
 });

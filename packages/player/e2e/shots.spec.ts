@@ -544,7 +544,18 @@ test.describe('AC13: states', () => {
   });
 });
 
-test('hover over a card: the full card of that card from the CDN, right of it', async ({ page }) => {
+/** The hover preview's picture of a card: the pack's Russian render (P2c), or the CDN for a card the pack lacks. */
+function previewSrc(cardId: string): string {
+  const assets = resolve(process.env['HP_ASSETS_DIR'] ?? 'D:\\HeartLens-main\\hs-assets');
+  const { build } = JSON.parse(readFileSync(resolve(assets, 'current.json'), 'utf8')) as { build: string };
+  const manifest = JSON.parse(readFileSync(resolve(assets, build, 'manifest.json'), 'utf8')) as {
+    renders?: { missing: { ru: string[] } };
+  };
+  if (manifest.renders && !manifest.renders.missing.ru.includes(cardId)) return `/replay-assets/${build}/renders/ru/${cardId}.webp`;
+  return `https://cdn.hearthpulse.net/api/card-image/${cardId}/full.webp`;
+}
+
+test('hover over a card: the full card of that card from the pack (else the CDN), right of it', async ({ page }) => {
   await page.goto(`/?src=${fixture}`);
   await page.locator(`${ready}[data-step="0"]`).waitFor();
   await page.keyboard.press('Control+ArrowRight');
@@ -560,7 +571,7 @@ test('hover over a card: the full card of that card from the CDN, right of it', 
   await page.mouse.move(x, canvas.y + canvas.height * 0.76);
   const preview = page.locator('img.hp-preview');
   await expect(preview).toHaveCount(1);
-  expect(await preview.getAttribute('src')).toBe(`https://cdn.hearthpulse.net/api/card-image/${hero.cardId}/full.webp`);
+  expect(await preview.getAttribute('src')).toBe(previewSrc(hero.cardId));
   expect((await preview.boundingBox())?.x).toBeGreaterThan(x);
   await page.mouse.move(canvas.x - 10, canvas.y - 10);
   await expect(preview).toHaveCount(0);
@@ -593,7 +604,7 @@ test('AC9: the real scene at the moments of design.md §П1, no console errors',
     if (at < 1) throw new Error(`no ${kind} step`);
     return at;
   };
-  // The real card renders of the hand and of Bob's spells (cdn.hearthpulse.net, an allowed host), not the test's pixel.
+  // The real card renders of cards the pack lacks (cdn.hearthpulse.net, an allowed host), not the test's pixel.
   await page.unroute('https://cdn.hearthpulse.net/**');
   await page.goto(`/?src=${fixture}`);
   await page.locator(`${ready}[data-step="0"]`).waitFor();

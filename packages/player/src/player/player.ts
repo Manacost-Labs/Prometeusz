@@ -2,13 +2,13 @@ import type { BgFrame } from '@hearthpulse/hpr';
 import { texts, type Lang, type TextKey, type Texts } from '../i18n/index.ts';
 import { loadCards, loadPack, namesOf } from '../load/pack.ts';
 import { loadReplay, type ErrorKind, type Fetch, type Loaded, type LoadedReplay, type ReplaySource } from '../load/source.ts';
-import { PackError, type CardsJson, type CreateScene, type PackRef, type ReplayScene } from '../scene/index.ts';
+import { packRenders, PackError, type CardsJson, type CreateScene, type PackRef, type ReplayScene } from '../scene/index.ts';
 import { readSpeed, writeSpeed } from '../storage.ts';
 import { captionOf, nameResolver, type Caption, type NameOf } from '../ui/caption.ts';
 import { Panel, type LayoutMode } from '../ui/controls.ts';
 import { icon, mdiAlertOutline, mdiClose, mdiFileUploadOutline } from '../ui/icons.ts';
 import { commandOf, isTextField, type Command } from '../ui/keys.ts';
-import { HoverPreview } from '../ui/preview.ts';
+import { HoverPreview, previewSources } from '../ui/preview.ts';
 import { segmentsOf, segmentTarget, timelineValueText, type Segment } from '../ui/segments.ts';
 import { errorCard, errorView, stateCard, type ErrorAction } from '../ui/states.ts';
 import { Playback, realClock, type PlaybackState } from './playback.ts';
@@ -266,10 +266,10 @@ class Player {
       return;
     }
 
-    this.ready(scene, replay.value, namesOf(cards, this.config.lang));
+    this.ready(scene, replay.value, namesOf(cards, this.config.lang), pack.value);
   }
 
-  private ready(scene: ReplayScene, loaded: LoadedReplay, packNames: Record<string, string>): void {
+  private ready(scene: ReplayScene, loaded: LoadedReplay, packNames: Record<string, string>, pack: PackRef): void {
     clearTimeout(this.loadingTimer);
     this.scene = scene;
     this.frames = loaded.replay.steps.map(s => s.frame);
@@ -301,7 +301,9 @@ class Player {
       // A lost context can come back (a driver reset, a phone in the background): Try again builds a new scene.
       scene.on('webgl-lost', () => { this.fail('webgl-lost'); }),
     );
-    this.preview = new HoverPreview(this.doc, this.root, this.canvas, scene, this.config.cardImageBase);
+    const renders = { baseUrl: pack.baseUrl, renders: packRenders(pack.manifest) };
+    this.preview = new HoverPreview(this.doc, this.root, this.canvas, scene,
+      cardId => previewSources(cardId, renders, this.config.lang, this.config.cardImageBase));
     if (loaded.replay.truncated) this.showBanner();
 
     this.cover.replaceChildren();

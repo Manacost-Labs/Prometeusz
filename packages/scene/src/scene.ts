@@ -6,7 +6,7 @@ import type { BgReplay } from '@hearthpulse/hpr';
 import { choreograph, type Timeline } from './choreo.ts';
 import { cardAt, type CardSpot } from './hit.ts';
 import type { Obj, SceneState } from './model.ts';
-import { artUrl, PackError, readPack, renderUrl, type PackInfo } from './pack.ts';
+import { artUrl, isCardPicture, PackError, readPack, renderUrls, type Lang, type PackInfo } from './pack.ts';
 import type { ActorContext } from './render/actors.ts';
 import { disposeKit, loadKit } from './render/kit.ts';
 import type { TexRef } from './render/materials.ts';
@@ -121,22 +121,26 @@ export class StepScenes {
   }
 }
 
-/** Texture URLs the objects of a scene need: portraits from the pack, renders from the CDN. */
-export function textureUrls(state: SceneState, pack: Pick<PackInfo, 'base' | 'artPattern' | 'artAlias' | 'artMissing'>, goldenOf: (id: string) => string): string[] {
+type TexturePack = Pick<PackInfo, 'base' | 'artPattern' | 'artAlias' | 'artMissing' | 'renders'>;
+
+/** Texture URLs the objects of a scene need: portraits and renders from the pack (renders it lacks from the CDN). */
+export function textureUrls(state: SceneState, pack: TexturePack, goldenOf: (id: string) => string, lang: Lang): string[] {
   const out = new Set<string>();
   for (const o of Object.values(state.objects)) {
     if (!o.cardId || !validCardId(o.cardId)) continue;
-    if (o.kind === 'hand' || o.kind === 'choice' || o.kind === 'spell') out.add(renderUrl(o.golden ? goldenOf(o.cardId) : o.cardId));
-    else if (!pack.artMissing.has(o.cardId)) out.add(artUrl(pack, o.cardId));
+    if (o.kind === 'hand' || o.kind === 'choice' || o.kind === 'spell') {
+      const first = renderUrls(pack, o.golden ? goldenOf(o.cardId) : o.cardId, lang)[0];
+      if (first) out.add(first);
+    } else if (!pack.artMissing.has(o.cardId)) out.add(artUrl(pack, o.cardId));
   }
   return [...out];
 }
 
 /** Textures of the steps after `i` (at most `PRELOAD_STEPS`), asked for while step `i` is shown (AC14). */
-export function aheadUrls(steps: StepScenes, i: number, pack: Pick<PackInfo, 'base' | 'artPattern' | 'artAlias' | 'artMissing'>, goldenOf: (id: string) => string): string[] {
+export function aheadUrls(steps: StepScenes, i: number, pack: TexturePack, goldenOf: (id: string) => string, lang: Lang): string[] {
   const out = new Set<string>();
   for (let k = i + 1; k <= Math.min(i + PRELOAD_STEPS, steps.count - 1); k++) {
-    for (const url of textureUrls(steps.snapshot(k), pack, goldenOf)) out.add(url);
+    for (const url of textureUrls(steps.snapshot(k), pack, goldenOf, lang)) out.add(url);
   }
   return [...out];
 }
@@ -344,6 +348,11 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
       freeTexture(t);
       throw new Error(`${url}: arrived after the scene was released`);
     }
+    const { width, height } = t.image as { width: number; height: number };
+    if (!isCardPicture(url, width, height)) {
+      freeTexture(t);
+      throw new Error(`${url}: the bare art, not a card`);
+    }
     prepare(t, [true, true]);
     upload(t);
     return t;
@@ -352,7 +361,7 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
   const cardTextures = new CardTextures<THREE.Texture>({
     cache,
     artUrl: (id) => artUrl(pack, id),
-    renderUrl,
+    renderUrls: (id) => renderUrls(pack, id, o.lang),
     artMissing: pack.artMissing,
     standIn: (name, render) => (render ? standIn(name, 360, 546, true) : standIn(name, 256, 256, false)),
     nameOf,
@@ -427,7 +436,7 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
   };
 
   const preload = (i: number): void => {
-    cache.preload(aheadUrls(steps, i, pack, goldenOf));
+    cache.preload(aheadUrls(steps, i, pack, goldenOf, o.lang));
   };
   const draw = (now: number): void => {
     const reduced = playback.reducedMotion;
@@ -444,7 +453,7 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
   raf = requestAnimationFrame(frame);
 
   // The first step's textures before the scene is shown (AC8: on screen within 3 s; then what has loaded).
-  const first = steps.count > 0 ? textureUrls(steps.snapshot(0), pack, goldenOf) : [];
+  const first = steps.count > 0 ? textureUrls(steps.snapshot(0), pack, goldenOf, o.lang) : [];
   let wait: ReturnType<typeof setTimeout> | undefined;
   const settled = await Promise.race([
     Promise.all(first.map((u) => cache.get(u))).then(() => fixed.settled()),
@@ -495,7 +504,7 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
       screenOf: (ob: Obj) => view.screenOf(ob),
       seek: (i: number, t: number) => { playback.seek(i, t); },
       load: (urls: string[]) => Promise.all(urls.map((u) => cache.get(u))).then(() => undefined),
-      textureUrls: (i: number) => textureUrls(steps.snapshot(i), pack, goldenOf),
+      textureUrls: (i: number) => textureUrls(steps.snapshot(i), pack, goldenOf, o.lang),
       cachedUrls: () => cache.keys(),
       draw: () => { draw(performance.now()); },
       // Shader programs linked so far: none may be added while steps play (AC14, the shots' x4 measure).

@@ -137,8 +137,10 @@ Everything else is design.md §П1 and "калибровать по записи
 | `src/render/view.ts` | camera (Unity quaternion, Z mirrored at the root), boards, actor reconciliation, 16:9 letterbox, marks layer |
 | `src/scene.ts` | `createScene`, the clock, the texture cache and preloading |
 
-Textures: portraits `art/<cardId>.webp` of the pack, card renders `https://cdn.hearthpulse.net/api/card-image/<id>/thumb.webp`
-(hand, choice, tavern spells), both through one cache of at most 256 textures that disposes the least recently used
+Textures: portraits `art/<cardId>.webp` of the pack, card renders (hand, choice, tavern spells) `renders/<lang>/<id>.webp`
+of the pack in the interface language (`renders` section, P2c), `https://cdn.hearthpulse.net/api/card-image/<id>/thumb.webp`
+for a card the pack lists as missing, for a pack without the section, or when the pack's file fails to load (the next
+frame asks the CDN; a failed CDN gives the stand-in). All through one cache of at most 256 textures that disposes the least recently used
 (AC14). While step `i` is shown the textures of steps `i+1..i+3` are requested. While a card's picture loads it
 shows the dark slot (one texture shared by all loading cards); when it arrives the scene is drawn again, also under
 reduced motion. A card the pack lists in `art.missing`, or whose image fails, gets the stand-in (dark slot and its
@@ -237,7 +239,8 @@ of the x4 combat at an unlimited frame rate; the same combat is then measured ag
 - `test/section.test.ts`: a synthetic `scene` section: files in the pack, roots, portrait slot, frame attach, spell
   pose from the FSM.
 - `test/textures.test.ts` (AC14): at most 256 textures, the least recently used evicted and disposed, one load per
-  URL, the next three steps preloaded, portraits from the pack and renders from the CDN only.
+  URL, the next three steps preloaded, portraits and renders from the pack, the CDN only for renders the pack lacks.
+- `test/assets.test.ts`: the render chain pack → CDN → named stand-in, without a stand-in shown between the two loads.
 
 Licences of what the package uses: `packages/scene/THIRD-PARTY-NOTICES.md`. Coliseum, Joust, Firestone and HDT were
 not read; their code and sprites are not used.

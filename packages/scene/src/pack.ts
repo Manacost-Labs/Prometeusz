@@ -12,6 +12,14 @@ export type SceneSource =
   | { kind: 'section'; file: string; fsm: string | null }
   | { kind: 'r3d'; src: R3DSource };
 
+/** Card renders of the pack (P2c): `pattern` with `{lang}` and `{cardId}`, and the cards without one per language. */
+export interface PackRenders {
+  pattern: string;
+  missing: Readonly<Record<Lang, ReadonlySet<string>>>;
+}
+
+export type Lang = 'ru' | 'en';
+
 export interface PackInfo {
   base: string;
   artPattern: string;
@@ -23,6 +31,8 @@ export interface PackInfo {
   images: Readonly<Record<string, string>>;
   models: Readonly<Record<string, PackModel | undefined>>;
   scene: SceneSource;
+  /** Null for a pack built before the renders: they all come from the site's CDN. */
+  renders: PackRenders | null;
 }
 
 function isObject(v: unknown): v is Record<string, unknown> {
@@ -97,6 +107,7 @@ export function readPack(baseUrl: string, manifest: unknown, page: string): Pack
   inPack(artPattern.replace('{cardId}', 'x'), base);
   const cardsFile = str(manifest.cards);
   if (cardsFile) inPack(cardsFile, base);
+  const renders = readRenders(manifest.renders, base);
   return {
     base,
     artPattern,
@@ -107,7 +118,40 @@ export function readPack(baseUrl: string, manifest: unknown, page: string): Pack
     images,
     models,
     scene,
+    renders,
   };
+}
+
+/** A base the render pattern is checked against when no pack folder is at hand (the player's hover preview). */
+const CHECK_BASE = 'https://pack.invalid/build/';
+
+/** The pack's renders for the player's hover preview: null without a section, or with one `readPack` would refuse. */
+export function packRenders(manifest: unknown): PackRenders | null {
+  if (!isObject(manifest)) return null;
+  try {
+    return readRenders(manifest.renders, CHECK_BASE);
+  } catch {
+    return null;
+  }
+}
+
+/** A card's render file relative to the pack's folder; null when the pack lists the card as missing. */
+export function renderFile(renders: PackRenders, cardId: string, lang: Lang): string | null {
+  if (renders.missing[lang].has(cardId)) return null;
+  return renders.pattern.replace('{lang}', lang).replace('{cardId}', encodeURIComponent(cardId));
+}
+
+function readRenders(section: unknown, base: string): PackRenders | null {
+  if (!isObject(section)) return null;
+  const pattern = str(section.pattern);
+  if (!pattern?.includes('{lang}') || !pattern.includes('{cardId}')) throw new PackError(`pack: renders pattern ${pattern ?? ''} needs {lang} and {cardId}`);
+  inPack(pattern.replace('{lang}', 'ru').replace('{cardId}', 'x'), base);
+  const lists = isObject(section.missing) ? section.missing : {};
+  const missing = (lang: Lang): ReadonlySet<string> => {
+    const list = lists[lang];
+    return new Set(Array.isArray(list) ? list.filter((x): x is string => typeof x === 'string') : []);
+  };
+  return { pattern, missing: { ru: missing('ru'), en: missing('en') } };
 }
 
 export function artUrl(pack: Pick<PackInfo, 'base' | 'artPattern' | 'artAlias'>, cardId: string): string {
@@ -115,9 +159,27 @@ export function artUrl(pack: Pick<PackInfo, 'base' | 'artPattern' | 'artAlias'>,
   return new URL(pack.artPattern.replace('{cardId}', encodeURIComponent(file)), pack.base).href;
 }
 
-/** Card renders of the hand, the choice and tavern spells (AC9). */
+/** The site's card renders: the fallback for cards the pack has no render of (AC9). */
 export const CARD_IMAGE_BASE = 'https://cdn.hearthpulse.net/api/card-image/';
 
-export function renderUrl(cardId: string): string {
+/**
+ * Whether a picture the CDN sent is a card: for some cards it answers with the bare art, a square (360×360, 512×512),
+ * where a card is upright (360×497, 404×558, 512×776; checked 06.12). Such a picture counts as a failed load.
+ */
+export function isCardPicture(url: string, width: number, height: number): boolean {
+  return !url.startsWith(CARD_IMAGE_BASE) || (width > 0 && height / width >= 1.2);
+}
+
+export function cdnRenderUrl(cardId: string): string {
   return `${CARD_IMAGE_BASE}${encodeURIComponent(cardId)}/thumb.webp`;
+}
+
+/**
+ * Where the whole card of the hand, the choice and tavern spells comes from, in order: the pack's render in the
+ * interface language (P2c), then the site's CDN. A card the pack lists as missing goes straight to the CDN.
+ */
+export function renderUrls(pack: Pick<PackInfo, 'base' | 'renders'>, cardId: string, lang: Lang): string[] {
+  const cdn = cdnRenderUrl(cardId);
+  const file = pack.renders ? renderFile(pack.renders, cardId, lang) : null;
+  return file ? [new URL(file, pack.base).href, cdn] : [cdn];
 }

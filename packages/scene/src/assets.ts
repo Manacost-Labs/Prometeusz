@@ -82,7 +82,8 @@ export class FixedTextures<T> {
 export interface CardHooks<T> {
   cache: TextureCache<T>;
   artUrl: (cardId: string) => string;
-  renderUrl: (cardId: string) => string;
+  /** Where a card's render may come from, in order (the pack, then the site's CDN); the next is asked when one fails. */
+  renderUrls: (cardId: string) => readonly string[];
   /** The pack has no art for these cards: not asked for. */
   artMissing: ReadonlySet<string>;
   /** The stand-in: the dark slot, with the card's name when the art is missing (design.md §Э1), without while loading. */
@@ -98,11 +99,12 @@ export const STAND_IN_CAPACITY = 64;
 
 /**
  * Card portraits and renders as the actors ask for them every frame: the loaded texture, the shared dark slot while
- * it loads, or the named stand-in when it has none. URLs are built once per card.
+ * it loads, or the named stand-in when no source has it. URLs are built once per card.
  */
 export class CardTextures<T> {
   private readonly hooks: CardHooks<T>;
   private readonly urls = new Map<string, string>();
+  private readonly renderChains = new Map<string, readonly string[]>();
   private readonly named = new Map<string, T>();
   private readonly reported = new Set<string>();
   /** URLs loading whose arrival this object waits for, whoever started the load (preload, the first step). */
@@ -123,7 +125,11 @@ export class CardTextures<T> {
   render(cardId: string): T {
     if (!cardId) return this.slot(true);
     if (!validCardId(cardId)) return this.missing(cardId, true);
-    return this.texture(this.url('r', cardId, this.hooks.renderUrl), cardId, true);
+    let chain = this.renderChains.get(cardId);
+    if (chain === undefined) this.renderChains.set(cardId, (chain = this.hooks.renderUrls(cardId)));
+    const url = chain.find((u) => !this.hooks.cache.hasFailed(u));
+    if (url === undefined) return this.missing(cardId, true);
+    return this.texture(url, cardId, true, url === chain[chain.length - 1]);
   }
 
   /** Named stand-ins alive now (bounded by `STAND_IN_CAPACITY`). */
@@ -146,7 +152,8 @@ export class CardTextures<T> {
     return u;
   }
 
-  private texture(url: string, cardId: string, render: boolean): T {
+  /** `last`: no other source follows, so a failed load gives the stand-in; otherwise the next frame asks the next. */
+  private texture(url: string, cardId: string, render: boolean, last = true): T {
     const { cache } = this.hooks;
     if (cache.hasFailed(url)) return this.missing(cardId, render);
     const t = cache.peek(url);
@@ -157,7 +164,7 @@ export class CardTextures<T> {
       void cache.get(url).then((x) => {
         this.watched.delete(url);
         if (this.closed) return;
-        if (x) this.hooks.arrived();
+        if (x || !last) this.hooks.arrived();
         else this.missing(cardId, render);
       });
     }

@@ -30,9 +30,20 @@ describe('every file of the manifest lies inside the pack (review m2)', () => {
       { art: { pattern: 'https://example.org/{cardId}.webp' } },
       { art: { pattern: 'art/fixed.webp' } },
       { fonts: { numbers: { file: '/fonts/n.fnt', page: { file: 'fonts/n.png' } } } },
+      { renders: { pattern: 'https://example.org/{lang}/{cardId}.webp' } },
+      { renders: { pattern: '../renders/{lang}/{cardId}.webp' } },
+      { renders: { pattern: 'renders/ru/{cardId}.webp' } },
     ];
     for (const manifest of bad) expect(() => readPack(BASE, manifest, PAGE), JSON.stringify(manifest)).toThrow(PackError);
     expect(() => readPack(BASE, { images: { 'gold.coin': { file: 'ui/gold.png' } }, cards: 'cards.json' }, PAGE)).not.toThrow();
+  });
+
+  it('readPack reads the renders section: pattern and the cards each language lacks (P2c)', () => {
+    const pack = readPack(BASE, { renders: { pattern: 'renders/{lang}/{cardId}.webp', missing: { ru: ['BG_A', 3], en: [] } } }, PAGE);
+    expect(pack.renders?.pattern).toBe('renders/{lang}/{cardId}.webp');
+    expect([...(pack.renders?.missing.ru ?? [])]).toEqual(['BG_A']);
+    expect(pack.renders?.missing.en.size).toBe(0);
+    expect(readPack(BASE, {}, PAGE).renders).toBeNull();
   });
 
   it('the scene section cannot send the loader out of the pack', async () => {

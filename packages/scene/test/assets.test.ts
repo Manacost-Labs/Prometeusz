@@ -33,7 +33,8 @@ function cards(missing: string[] = []) {
   const textures = new CardTextures<string>({
     cache,
     artUrl: (id) => `art/${id}.webp`,
-    renderUrl: (id) => `render/${id}.png`,
+    // A render from the pack first, then the CDN (P2c); BG_CDN_ONLY is one the pack lists as missing.
+    renderUrls: (id) => (id === 'BG_CDN_ONLY' ? [`cdn/${id}.webp`] : [`renders/ru/${id}.webp`, `cdn/${id}.webp`]),
     artMissing: new Set(missing),
     standIn: (name, render) => {
       log.made.push(name);
@@ -88,10 +89,42 @@ describe('card textures: what the actors get while art loads (QA Q1, Q7)', () =>
     expect(textures.art('BG_NOART')).toMatch(/^a:Name of BG_NOART/);
     expect(textures.art('BG_NOART')).toBe(textures.art('BG_NOART'));
     textures.render('BG_X');
-    source.fail('render/BG_X.png');
+    source.fail('renders/ru/BG_X.webp');
+    await tick();
+    textures.render('BG_X');
+    source.fail('cdn/BG_X.webp');
     await tick();
     expect(textures.render('BG_X')).toMatch(/^r:Name of BG_X/);
     expect(log.missing).toEqual(['BG_NOART', 'BG_X']);
+  });
+
+  it('a render comes from the pack; the CDN only when the pack has none, then the named stand-in (P2c)', async () => {
+    const { source, log, textures } = cards();
+    const slot = textures.render('BG_A');
+    expect([...source.waiting.keys()]).toEqual(['renders/ru/BG_A.webp']);
+    source.arrive('renders/ru/BG_A.webp');
+    await tick();
+    expect(textures.render('BG_A')).toBe('tex:renders/ru/BG_A.webp');
+    expect(source.waiting.has('cdn/BG_A.webp')).toBe(false);
+
+    // The pack's file fails: the scene draws again and the next frame asks the CDN, without a stand-in in between.
+    expect(textures.render('BG_B')).toBe(slot);
+    source.fail('renders/ru/BG_B.webp');
+    await tick();
+    expect(log.arrived).toBe(2);
+    expect(log.missing).toEqual([]);
+    expect(textures.render('BG_B')).toBe(slot);
+    source.arrive('cdn/BG_B.webp');
+    await tick();
+    expect(textures.render('BG_B')).toBe('tex:cdn/BG_B.webp');
+
+    // Listed as missing by the pack: straight to the CDN; failing there too gives the dark plate with the name.
+    textures.render('BG_CDN_ONLY');
+    expect(source.waiting.has('renders/ru/BG_CDN_ONLY.webp')).toBe(false);
+    source.fail('cdn/BG_CDN_ONLY.webp');
+    await tick();
+    expect(textures.render('BG_CDN_ONLY')).toMatch(/^r:Name of BG_CDN_ONLY/);
+    expect(log.missing).toEqual(['BG_CDN_ONLY']);
   });
 
   it(`named stand-ins are bounded (${STAND_IN_CAPACITY}) and the evicted ones disposed; dispose frees the rest`, () => {

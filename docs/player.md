@@ -114,12 +114,15 @@ shows a step a second ÷ speed.
 The screen reader hears «Шаг 34 из 368, ход 7. …» on every step change while paused and on Pause; the live region is
 off while playing.
 
-Hover (mouse only): the full card `<cardImageBase><cardId>/full.webp` next to the object after 150 ms, if it decodes
-within 1 s.
+Hover (mouse only): the full card next to the object after 150 ms, if it decodes within 1 s: the pack's render
+`<pack>/renders/<lang>/<cardId>.webp` (P2c), else `<cardImageBase><cardId>/full.webp` (a card the pack lists as
+missing, a pack without renders, or the pack's file failing; one 1 s budget for both). Its height follows the picture's
+own proportions.
 
 ## What leaves the browser and what stays
 
-Requests: this host (`/api`, `/replay-assets`, the player's own files) and `cdn.hearthpulse.net` (card renders).
+Requests: this host (`/api`, `/replay-assets`, the player's own files) and `cdn.hearthpulse.net` (renders of cards the
+pack lacks).
 Nothing is sent. `localStorage` holds only `hp-replay:speed` and `hp-replay:lang` (the dev page), read and written in
 `try`/`catch`.
 
