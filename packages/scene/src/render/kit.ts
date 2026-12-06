@@ -37,7 +37,6 @@ export interface Kit {
   templates: Partial<Record<TemplateName, Template>>;
 }
 
-
 interface R3DTex { id: string; wrap: [number, number] }
 interface R3DMat {
   id: string; name: string; shader: string; queue: number;
@@ -164,7 +163,6 @@ async function loadR3DKit(src: R3DSource): Promise<Pick<Kit, 'boards' | 'templat
     templates,
   };
 }
-
 
 interface PackTexSlot { file?: string; scale?: [number, number]; offset?: [number, number]; empty?: boolean; missing?: string }
 interface PackMat {
