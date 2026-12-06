@@ -33,6 +33,21 @@ function str(v: unknown): string | null {
   return typeof v === 'string' && v !== '' ? v : null;
 }
 
+/**
+ * A file of the pack as a URL under the pack's base (review m2): no `..` out of it, no absolute path to another
+ * host, no backslash or encoded separator a server could turn into one.
+ */
+export function inPack(file: string, base: string): string {
+  let u: URL;
+  try {
+    u = new URL(file, base);
+  } catch {
+    throw new PackError(`pack: bad path ${file}`);
+  }
+  if (!u.href.startsWith(base) || /\\|%5c|%2f|%2e/i.test(file)) throw new PackError(`pack: ${file} is outside the pack`);
+  return u.href;
+}
+
 /** The base URL as a directory URL. */
 function dir(url: string, against: string): string {
   const u = new URL(url, against).href;
@@ -58,7 +73,7 @@ export function readPack(baseUrl: string, manifest: unknown, page: string): Pack
   if (isObject(manifest.images)) {
     for (const [k, v] of Object.entries(manifest.images)) {
       const f = isObject(v) ? str(v.file) : null;
-      if (f) images[k] = new URL(f, base).href;
+      if (f) images[k] = inPack(f, base);
     }
   }
   const models = isObject(manifest.models) ? (manifest.models as Record<string, PackModel | undefined>) : {};
@@ -67,7 +82,7 @@ export function readPack(baseUrl: string, manifest: unknown, page: string): Pack
   const sectionFile = sc ? str(sc.file) : null;
   const fsmFile = sc && isObject(sc.fsm) ? str(sc.fsm.file) : null;
   const scene: SceneSource = sc && sectionFile
-    ? { kind: 'section', file: new URL(sectionFile, base).href, fsm: fsmFile ? new URL(fsmFile, base).href : null }
+    ? { kind: 'section', file: inPack(sectionFile, base), fsm: fsmFile ? inPack(fsmFile, base) : null }
     : {
       kind: 'r3d',
       src: {
@@ -77,13 +92,18 @@ export function readPack(baseUrl: string, manifest: unknown, page: string): Pack
         combatSpec: `${fallback}combat_spec.json`,
       },
     };
+  const artPattern = str(art.pattern) ?? 'art/{cardId}.webp';
+  if (!artPattern.includes('{cardId}')) throw new PackError(`pack: art pattern ${artPattern} has no {cardId}`);
+  inPack(artPattern.replace('{cardId}', 'x'), base);
+  const cardsFile = str(manifest.cards);
+  if (cardsFile) inPack(cardsFile, base);
   return {
     base,
-    artPattern: str(art.pattern) ?? 'art/{cardId}.webp',
+    artPattern,
     artAlias: alias,
     artMissing: new Set(missing),
-    cardsFile: str(manifest.cards),
-    numbers: fnt && page0 ? { fnt: new URL(fnt, base).href, png: new URL(page0, base).href } : null,
+    cardsFile,
+    numbers: fnt && page0 ? { fnt: inPack(fnt, base), png: inPack(page0, base) } : null,
     images,
     models,
     scene,

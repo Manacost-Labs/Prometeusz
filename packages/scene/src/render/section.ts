@@ -5,6 +5,8 @@
 // state tweens to.
 import * as THREE from 'three';
 import type { Kit, Part, Template, TemplateName } from './kit.ts';
+import { inPack } from '../pack.ts';
+import { meshGeometry } from './buffers.ts';
 import type { MatDef, TexRef } from './materials.ts';
 
 interface SecTransform { path: string; parent: number; p: number[]; r: number[]; s: number[] }
@@ -176,29 +178,6 @@ const SPELLS: { name: TemplateName; key: string; skip?: string[]; only?: string[
   { name: 'splat', key: 'damage', only: ['BloodSplat_mesh'] },
 ];
 
-function sectionGeometry(g: SecMesh, buf: ArrayBuffer): THREE.BufferGeometry {
-  const f32 = (o: [number, number]): Float32Array => new Float32Array(buf, o[0], g.vcount * o[1]);
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.BufferAttribute(f32(g.pos), 3));
-  const up = new Float32Array(g.vcount * 3);
-  for (let i = 1; i < up.length; i += 3) up[i] = 1;
-  geo.setAttribute('normal', new THREE.BufferAttribute(g.nrm ? f32(g.nrm) : up, 3));
-  const uv = new THREE.BufferAttribute(g.uv0 ? f32(g.uv0) : new Float32Array(g.vcount * 2), 2);
-  geo.setAttribute('uv', uv);
-  geo.setAttribute('uv1x', g.uv1 ? new THREE.BufferAttribute(f32(g.uv1), 2) : uv);
-  geo.setAttribute('color4', new THREE.BufferAttribute(g.col ? f32(g.col) : new Float32Array(g.vcount * 4).fill(1), 4));
-  const total = g.sub.reduce((n, [, c]) => n + c, 0);
-  const idx = new Uint32Array(total);
-  let at = 0;
-  g.sub.forEach(([off, n], i) => {
-    idx.set(new Uint32Array(buf, off, n), at);
-    geo.addGroup(at, n, i);
-    at += n;
-  });
-  geo.setIndex(new THREE.BufferAttribute(idx, 1));
-  return geo;
-}
-
 /** Builds the boards and templates from the section's documents; mesh bytes come through `bin`. */
 export async function sectionKit(
   scene: SecScene, fsm: FsmDoc | null, packBase: string, bin: (url: string) => Promise<ArrayBuffer>,
@@ -211,7 +190,7 @@ export async function sectionKit(
       const t = ref ? tex.get(ref.tex) : undefined;
       if (!ref || !t?.file) continue;
       const wrap = t.wrap ?? [0, 0];
-      slots[slot] = { url: new URL(t.file, packBase).href, scale: ref.scale, offset: ref.offset, clamp: [wrap[0] === 1, wrap[1] === 1] };
+      slots[slot] = { url: inPack(t.file, packBase), scale: ref.scale, offset: ref.offset, clamp: [wrap[0] === 1, wrap[1] === 1] };
     }
     defs.set(m.id, { name: m.name, shader: m.shader, queue: m.queue, tex: slots, floats: m.floats, colors: m.colors });
   }
@@ -225,7 +204,7 @@ export async function sectionKit(
   for (const s of Object.values(scene.spells)) collect(s);
   const geos = new Map<string, THREE.BufferGeometry>();
   await Promise.all(scene.meshes.filter((g) => used.has(g.id)).map(async (g) => {
-    geos.set(g.id, sectionGeometry(g, await bin(new URL(g.file, packBase).href)));
+    geos.set(g.id, meshGeometry(g, await bin(inPack(g.file, packBase))));
   }));
   const loaded: Loaded = { geometry: (id) => geos.get(id), material: (id) => defs.get(id) };
 

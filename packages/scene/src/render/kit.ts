@@ -6,8 +6,9 @@
 //   from the pack's `models` (glTF binaries converted back to Unity space, docs/assets.md "Model conventions").
 import * as THREE from 'three';
 import type { MatDef, TexRef } from './materials.ts';
+import { indicesWithin, meshGeometry, type RawMesh } from './buffers.ts';
 import { sectionKit, type FsmDoc, type SecScene } from './section.ts';
-import { PackError, type SceneSource } from '../pack.ts';
+import { inPack, PackError, type SceneSource } from '../pack.ts';
 
 /** One mesh of a template: geometry, matrix relative to the actor root, Unity materials per submesh. */
 export interface Part {
@@ -43,10 +44,7 @@ interface R3DMat {
   tex: Record<string, { tex: string; scale: [number, number]; offset: [number, number] } | undefined>;
   floats: Record<string, number>; colors: Record<string, number[]>;
 }
-interface R3DMesh {
-  id: string; vcount: number; sub: [number, number][];
-  pos: [number, number]; nrm?: [number, number]; uv0?: [number, number]; uv1?: [number, number]; col?: [number, number];
-}
+type R3DMesh = RawMesh;
 interface R3DNode { path: string; prefab: string; mesh: string; mats: string[]; m: number[]; order?: number }
 interface R3DLabel { prefab: string; path: string; m: number[] }
 interface R3DScene { nodes: R3DNode[]; meshes: R3DMesh[]; materials: R3DMat[]; textures: R3DTex[]; labels?: R3DLabel[] }
@@ -87,35 +85,12 @@ async function json<T>(url: string): Promise<T> {
   return (await r.json()) as T;
 }
 
-function r3dGeometry(g: R3DMesh, buf: ArrayBuffer): THREE.BufferGeometry {
-  const f32 = (o: [number, number]): Float32Array => new Float32Array(buf, o[0], g.vcount * o[1]);
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.BufferAttribute(f32(g.pos), 3));
-  const up = new Float32Array(g.vcount * 3);
-  for (let i = 1; i < up.length; i += 3) up[i] = 1;
-  geo.setAttribute('normal', new THREE.BufferAttribute(g.nrm ? f32(g.nrm) : up, 3));
-  const uv = g.uv0 ? new THREE.BufferAttribute(f32(g.uv0), 2) : new THREE.BufferAttribute(new Float32Array(g.vcount * 2), 2);
-  geo.setAttribute('uv', uv);
-  geo.setAttribute('uv1x', g.uv1 ? new THREE.BufferAttribute(f32(g.uv1), 2) : uv);
-  geo.setAttribute('color4', new THREE.BufferAttribute(g.col ? f32(g.col) : new Float32Array(g.vcount * 4).fill(1), 4));
-  const total = g.sub.reduce((n, [, c]) => n + c, 0);
-  const idx = new Uint32Array(total);
-  let at = 0;
-  g.sub.forEach(([off, n], i) => {
-    idx.set(new Uint32Array(buf, off, n), at);
-    geo.addGroup(at, n, i);
-    at += n;
-  });
-  geo.setIndex(new THREE.BufferAttribute(idx, 1));
-  return geo;
-}
-
 function r3dMat(m: R3DMat, dir: string, wraps: Map<string, [number, number]>): MatDef {
   const tex: Record<string, TexRef | undefined> = {};
   for (const [slot, t] of Object.entries(m.tex)) {
     if (!t) continue;
     const w = wraps.get(t.tex) ?? [0, 0];
-    tex[slot] = { url: `${dir}tex/${t.tex}.png`, scale: t.scale, offset: t.offset, clamp: [w[0] === 1, w[1] === 1] };
+    tex[slot] = { url: inPack(`tex/${t.tex}.png`, dir), scale: t.scale, offset: t.offset, clamp: [w[0] === 1, w[1] === 1] };
   }
   return { name: m.name, shader: m.shader, queue: m.queue, tex, floats: m.floats, colors: m.colors };
 }
@@ -130,9 +105,10 @@ async function loadR3D(dir: string, specUrl: string): Promise<{ scene: R3DScene;
   const mats = new Map(scene.materials.map((m) => [m.id, r3dMat(m, dir, wraps)] as const));
   const geos = new Map<string, THREE.BufferGeometry>();
   await Promise.all(scene.meshes.map(async (g) => {
-    const r = await fetch(`${dir}mesh/${g.id}.bin`);
-    if (!r.ok) throw new Error(`${dir}mesh/${g.id}.bin: HTTP ${r.status}`);
-    geos.set(g.id, r3dGeometry(g, await r.arrayBuffer()));
+    const url = inPack(`mesh/${g.id}.bin`, dir);
+    const r = await fetch(url);
+    if (!r.ok) throw new Error(`${url}: HTTP ${r.status}`);
+    geos.set(g.id, meshGeometry(g, await r.arrayBuffer()));
   }));
   return { scene, spec, geos, mats };
 }
@@ -217,32 +193,58 @@ interface GltfJson {
 
 const COMPONENTS: Record<string, number> = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4 };
 
-/** Reads a glTF binary written by the pipeline (float attributes, uint32 indices) into Unity-space geometry. */
+/**
+ * Reads a glTF binary written by the pipeline (float attributes, uint32 indices) into Unity-space geometry. Every
+ * chunk, view and accessor is checked against the file first (review m3): a broken file is a `PackError`.
+ */
 export function readGlb(bytes: ArrayBuffer): THREE.BufferGeometry {
-  const view = new DataView(bytes);
-  const jsonLen = view.getUint32(12, true);
-  const gltf = JSON.parse(new TextDecoder().decode(new Uint8Array(bytes, 20, jsonLen))) as GltfJson;
-  const binStart = 20 + jsonLen + 8;
-  const read = (i: number): Float32Array | Uint32Array => {
-    const a = gltf.accessors[i] as GltfAccessor;
-    const bv = gltf.bufferViews[a.bufferView] as { byteOffset?: number };
-    const off = binStart + (bv.byteOffset ?? 0) + (a.byteOffset ?? 0);
-    const n = a.count * (COMPONENTS[a.type] ?? 1);
-    const src = a.componentType === 5125 ? new Uint32Array(bytes.slice(off, off + n * 4)) : new Float32Array(bytes.slice(off, off + n * 4));
-    return src;
+  const fail = (why: string): never => {
+    throw new PackError(`glb: ${why}`);
   };
-  const prims = gltf.meshes[0]?.primitives ?? [];
+  if (bytes.byteLength < 28) fail('shorter than a header and two chunk headers');
+  const view = new DataView(bytes);
+  if (view.getUint32(0, true) !== 0x46546c67) fail('not a glTF binary');
+  const jsonLen = view.getUint32(12, true);
+  if (view.getUint32(16, true) !== 0x4e4f534a) fail('the first chunk is not JSON');
+  if (28 + jsonLen > bytes.byteLength) fail('the JSON chunk runs past the file');
+  let gltf: GltfJson | null = null;
+  try {
+    gltf = JSON.parse(new TextDecoder().decode(new Uint8Array(bytes, 20, jsonLen))) as GltfJson;
+  } catch {
+    fail('the JSON chunk does not parse');
+  }
+  const doc = gltf as GltfJson;
+  const binLen = view.getUint32(20 + jsonLen, true);
+  if (view.getUint32(24 + jsonLen, true) !== 0x004e4942) fail('the second chunk is not BIN');
+  const binStart = 28 + jsonLen;
+  if (binStart + binLen > bytes.byteLength) fail('the BIN chunk runs past the file');
+  const read = (i: number | undefined, componentType: 5125 | 5126, type: string): Float32Array | Uint32Array => {
+    const a = i === undefined ? undefined : doc.accessors[i];
+    if (!a) return fail(`accessor ${String(i)} is missing`);
+    if (a.componentType !== componentType || a.type !== type) fail(`accessor ${String(i)} is ${String(a.componentType)} ${a.type}, ${String(componentType)} ${type} expected`);
+    const bv = doc.bufferViews[a.bufferView];
+    if (!bv) return fail(`buffer view ${String(a.bufferView)} is missing`);
+    const n = a.count * (COMPONENTS[type] ?? 1);
+    const start = (bv.byteOffset ?? 0) + (a.byteOffset ?? 0);
+    if (!Number.isInteger(n) || n < 0 || (a.byteOffset ?? 0) + n * 4 > bv.byteLength || start + n * 4 > binLen) {
+      fail(`accessor ${String(i)} runs past its view or the BIN chunk`);
+    }
+    const off = binStart + start;
+    return componentType === 5125 ? new Uint32Array(bytes.slice(off, off + n * 4)) : new Float32Array(bytes.slice(off, off + n * 4));
+  };
+  const prims = doc.meshes[0]?.primitives ?? [];
   const first = prims[0];
-  if (!first) throw new Error('glb without primitives');
+  if (!first) return fail('no primitives');
   const attr = first.attributes;
-  const pos = read(attr.POSITION as number) as Float32Array;
+  const pos = read(attr.POSITION, 5126, 'VEC3') as Float32Array;
   const count = pos.length / 3;
   for (let i = 0; i < pos.length; i += 3) pos[i] = -(pos[i] as number);
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
   let nrm: Float32Array;
   if (attr.NORMAL !== undefined) {
-    nrm = read(attr.NORMAL) as Float32Array;
+    nrm = read(attr.NORMAL, 5126, 'VEC3') as Float32Array;
+    if (nrm.length !== count * 3) fail('NORMAL count differs from POSITION');
     for (let i = 0; i < nrm.length; i += 3) nrm[i] = -(nrm[i] as number);
   } else {
     nrm = new Float32Array(count * 3);
@@ -251,7 +253,8 @@ export function readGlb(bytes: ArrayBuffer): THREE.BufferGeometry {
   geo.setAttribute('normal', new THREE.BufferAttribute(nrm, 3));
   const uvOf = (i: number | undefined): Float32Array => {
     if (i === undefined) return new Float32Array(count * 2);
-    const uv = read(i) as Float32Array;
+    const uv = read(i, 5126, 'VEC2') as Float32Array;
+    if (uv.length !== count * 2) fail('TEXCOORD count differs from POSITION');
     for (let k = 1; k < uv.length; k += 2) uv[k] = 1 - (uv[k] as number);
     return uv;
   };
@@ -259,7 +262,11 @@ export function readGlb(bytes: ArrayBuffer): THREE.BufferGeometry {
   geo.setAttribute('uv', uv0);
   geo.setAttribute('uv1x', attr.TEXCOORD_1 !== undefined ? new THREE.BufferAttribute(uvOf(attr.TEXCOORD_1), 2) : uv0);
   geo.setAttribute('color4', new THREE.BufferAttribute(new Float32Array(count * 4).fill(1), 4));
-  const lists = prims.map((p) => read(p.indices) as Uint32Array);
+  const lists = prims.map((p, gi) => {
+    const l = read(p.indices, 5125, 'SCALAR') as Uint32Array;
+    indicesWithin(l, count, `glb primitive ${String(gi)}`);
+    return l;
+  });
   const idx = new Uint32Array(lists.reduce((n, l) => n + l.length, 0));
   let at = 0;
   lists.forEach((l, gi) => {
@@ -280,7 +287,7 @@ function packMat(m: PackMat, baseUrl: string): MatDef {
   const tex: Record<string, TexRef | undefined> = {};
   for (const [slot, t] of Object.entries(m.textures)) {
     if (!t.file) continue;
-    tex[slot] = { url: new URL(t.file, baseUrl).href, scale: t.scale ?? [1, 1], offset: t.offset ?? [0, 0], clamp: [false, false] };
+    tex[slot] = { url: inPack(t.file, baseUrl), scale: t.scale ?? [1, 1], offset: t.offset ?? [0, 0], clamp: [false, false] };
   }
   return { name: m.name, shader: m.shader, queue: m.renderQueue, tex, floats: m.floats, colors: m.colors };
 }
@@ -304,7 +311,7 @@ async function loadPackKit(models: Readonly<Record<string, PackModel | undefined
   const matCache = new Map<string, Promise<MatDef>>();
   const mat = (file: string): Promise<MatDef> => {
     let p = matCache.get(file);
-    if (!p) matCache.set(file, (p = json<PackMat>(new URL(file, baseUrl).href).then((m) => packMat(m, baseUrl))));
+    if (!p) matCache.set(file, (p = Promise.resolve(inPack(file, baseUrl)).then((u) => json<PackMat>(u)).then((m) => packMat(m, baseUrl))));
     return p;
   };
   const out: Partial<Record<TemplateName, Template>> = {};
@@ -313,7 +320,7 @@ async function loadPackKit(models: Readonly<Record<string, PackModel | undefined
     if (!model) return;
     const nodes = model.nodes.filter((n) => spec.nodes.includes(base(n.path)));
     const parts = await Promise.all(nodes.map(async (n, i): Promise<Part> => {
-      const r = await fetch(new URL(n.mesh.file, baseUrl).href);
+      const r = await fetch(inPack(n.mesh.file, baseUrl));
       if (!r.ok) throw new Error(`${n.mesh.file}: HTTP ${r.status}`);
       const geometry = readGlb(await r.arrayBuffer());
       const matrix = unmirrorMatrix(n.matrix);

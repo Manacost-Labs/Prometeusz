@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
+import { PackError } from '../src/pack.ts';
 import { readGlb, unmirrorMatrix } from '../src/render/kit.ts';
 
 /** A one-triangle glTF binary as the pipeline writes it: X mirrored, `v` flipped, winding reversed (docs/assets.md). */
@@ -58,5 +59,38 @@ describe('pack models back in Unity space', () => {
     const stored = s.clone().multiply(unity).multiply(s);
     const back = unmirrorMatrix(stored.toArray());
     back.elements.forEach((v, i) => { expect(v).toBeCloseTo(unity.elements[i] ?? NaN, 6); });
+  });
+});
+
+describe('a broken model file is a PackError, never a shorter mesh (review m3)', () => {
+  const good = (): ArrayBuffer => glb([1, 2, 3, 4, 5, 6, 7, 8, 9], [0, 0.25, 1, 0, 0.5, 1], [0, 1, 2]);
+
+  it('cut short, not glTF, or a chunk past the end', () => {
+    const whole = good();
+    expect(() => readGlb(whole.slice(0, whole.byteLength - 4))).toThrow(PackError);
+    expect(() => readGlb(whole.slice(0, 16))).toThrow(PackError);
+    const magic = good();
+    new DataView(magic).setUint32(0, 0x12345678, true);
+    expect(() => readGlb(magic)).toThrow(/not a glTF/);
+    const json = good();
+    new DataView(json).setUint32(12, 1_000_000, true);
+    expect(() => readGlb(json)).toThrow(PackError);
+  });
+
+  it('an index past the vertices', () => {
+    expect(() => readGlb(glb([1, 2, 3, 4, 5, 6, 7, 8, 9], [0, 0.25, 1, 0, 0.5, 1], [0, 1, 3]))).toThrow(/index 3 past 3/);
+  });
+
+  it('an accessor of another component type or past its view', () => {
+    const bytes = new Uint8Array(good());
+    const text = new TextDecoder().decode(bytes);
+    const swap = (from: string, to: string): ArrayBuffer => {
+      const i = text.indexOf(from);
+      const out = bytes.slice();
+      out.set(new TextEncoder().encode(to.padEnd(from.length, ' ')), i);
+      return out.buffer;
+    };
+    expect(() => readGlb(swap('"componentType":5125', '"componentType":5123'))).toThrow(/5123/);
+    expect(() => readGlb(swap('"count":3,"type":"VEC3"', '"count":9,"type":"VEC3"'))).toThrow(/runs past/);
   });
 });
