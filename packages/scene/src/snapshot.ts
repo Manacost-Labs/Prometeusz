@@ -22,6 +22,8 @@ export interface FrameContext {
   heroPowerUsed: boolean;
   /** In the tavern: the hero of the coming combat, whose tile the game moves out there too (recording 9:23). */
   nextOpponent?: string | undefined;
+  /** A Duos game (the header's mode): the end screen's frames go by the team's place. */
+  duos?: boolean | undefined;
 }
 
 /** The opponent's hero in a frame of a combat. */
@@ -30,7 +32,7 @@ function opponentOf(frame: BgFrame): string | undefined {
 }
 
 /** Per step: the context its frame is drawn with. */
-export function frameContexts(steps: readonly BgStep[], cards?: CardBook): FrameContext[] {
+export function frameContexts(steps: readonly BgStep[], cards?: CardBook, duos = false): FrameContext[] {
   const coming: (string | undefined)[] = [];
   let next: string | undefined;
   for (let i = steps.length - 1; i >= 0; i--) {
@@ -42,7 +44,7 @@ export function frameContexts(steps: readonly BgStep[], cards?: CardBook): Frame
   return steps.map(({ frame }, i) => {
     if (frame.kind === 'TurnStart' || frame.kind === 'Start' || frame.phase !== 'Shop') used = false;
     if (frame.kind === 'HeroPower') used = true;
-    return { cards, heroPowerUsed: used, nextOpponent: coming[i] };
+    return { cards, heroPowerUsed: used, nextOpponent: coming[i], duos };
   });
 }
 
@@ -187,7 +189,7 @@ export function snapshot(frame: BgFrame, ctx: FrameContext): SceneState {
   }
 
   // The hero choice, the offered cards, the end screen, the combat table's corners (screens/).
-  screenObjects(frame, blank, put);
+  screenObjects(frame, blank, put, ctx.duos === true);
 
   // Leaderboard tiles by place; the opponent's tile is marked in its combat and in the tavern before it.
   const against = combat ? opponentOf(frame) : shop ? ctx.nextOpponent : undefined;

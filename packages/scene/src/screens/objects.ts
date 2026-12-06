@@ -1,6 +1,6 @@
 // What the screens put into a step's still scene (`snapshot`): the hero choice of the first step, the offered cards of
-// a Discover, the end screen of the last step, and the combat table's corners in every combat step. Only what the
-// file holds: the options as offered and the pick, the armor of the hero the file shows, our place.
+// a Discover, the end screen of the last step, and the tables' corners in every step. Only what the file holds: the
+// options as offered and the pick, the armor of the hero the file shows, our place.
 import type { BgFrame } from '@hearthpulse/hpr';
 import type { Vec3 } from '../layout.ts';
 import type { Obj, ObjKind } from '../model.ts';
@@ -16,7 +16,8 @@ export const KEYS = {
   confirm: 'screen:confirm',
   grey: 'screen:grey',
   hero: (i: number): string => `screen:hero:${i}`,
-  place: (group: string): string => `screen:place:${group}`,
+  /** A piece of the end frame; the key names the frame and, for the frame itself, our hero (no card under the cursor). */
+  place: (piece: string, placement: Placement, hero = ''): string => `screen:place:${piece}:${placement}${hero ? `:${hero}` : ''}`,
   corners: 'phase:corners',
   /** Offered cards: the step's own keys, so a choice right after another one is new cards, not the old ones changed. */
   choice: (step: number, i: number): string => `choice:${step}:${i}`,
@@ -24,23 +25,25 @@ export const KEYS = {
 
 export type Role = 'dim' | 'grey' | 'hero' | 'banner' | 'confirm' | 'place' | 'corners';
 
+const own = (key: string): string => (key.startsWith('probe:') ? key.slice(6) : key);
+
 /** The role of a screen object by its key (a shader probe's key is `probe:` + the key). */
 export function roleOf(key: string): Role | null {
-  const k = key.startsWith('probe:') ? key.slice(6) : key;
+  const k = own(key);
   if (k === KEYS.corners) return 'corners';
   const m = /^screen:(dim|grey|hero|banner|confirm|place)\b/.exec(k);
   return m ? (m[1] as Role) : null;
 }
 
-/** The end screen's piece of a key `screen:place:<piece>` (a probe's key may say more after it). */
-export function groupOf(key: string): string {
-  const k = key.startsWith('probe:') ? key.slice(6) : key;
-  return k.split(':')[2] ?? '';
+/** The end screen's piece, frame and hero of a key `screen:place:<piece>:<placement>[:<hero>]`. */
+export function placeOf(key: string): { piece: string; placement: Placement; hero: string } {
+  const [, , piece = '', placement = 'first', hero = ''] = own(key).split(':');
+  return { piece, placement: placement as Placement, hero };
 }
 
-/** The frame of a final place: the crown frame for 1st, the posts for 2nd-4th, the banners for 5th-8th. */
-export function placementOf(place: number): Placement {
-  return place <= 1 ? 'first' : place <= 4 ? 'win' : 'lost';
+/** The frame of a final place: the crown for 1st, the posts for the other winners (2nd-4th; Duos 2nd), else banners. */
+export function placementOf(place: number, duos = false): Placement {
+  return place <= 1 ? 'first' : place <= (duos ? 2 : 4) ? 'win' : 'lost';
 }
 
 /** Pieces of each end frame in the order they come in (kit.ts `PIECES`). */
@@ -68,12 +71,20 @@ function choiceScale(at: Vec3): number {
   return pxWidth(at, DISCOVER.cardPx / 0.877) / CARD.w;
 }
 
-/** The screens' objects of a frame, put with `put`. */
-export function screenObjects(frame: BgFrame, blank: Blank, put: (o: Obj) => void): void {
+/** Where the corners' object stands (their meshes stand in the world; this point is only the object's). */
+const CORNERS_AT: Vec3 = [-7.8, 0, -4.7];
+
+/**
+ * The screens' objects of a frame, put with `put`. For an offered hero `used` is the pick (its glow), `armor` its
+ * number (-1: not in the file) and `tier` 1 once the choice is made (Reroll empty); the corners' `used` is the combat
+ * face up.
+ */
+export function screenObjects(frame: BgFrame, blank: Blank, put: (o: Obj) => void, duos = false): void {
   const choice = frame.choice;
   if (choice?.kind === 'HERO') {
     // The armor of the hero the file shows (the picked one); the other heroes' armor is not in the file.
     const shown = frame.cards.find((c) => c.side === 'L' && c.zone === 'PLAY' && c.type === 'HERO');
+    const made = choice.picked.length > 0 ? 1 : 0;
     put(blank(KEYS.dim, 'screen', DIM_AT, 1));
     choice.options.forEach((id, i) => {
       put({
@@ -81,6 +92,7 @@ export function screenObjects(frame: BgFrame, blank: Blank, put: (o: Obj) => voi
         cardId: id,
         armor: shown?.cardId === id ? shown.armor : -1,
         used: choice.picked.includes(id),
+        tier: made,
       });
     });
     put({ ...blank(KEYS.banner, 'screen', bannerAt(), BANNER.scale) });
@@ -91,12 +103,12 @@ export function screenObjects(frame: BgFrame, blank: Blank, put: (o: Obj) => voi
       put({ ...blank(KEYS.choice(frame.index, i), 'choice', at, choiceScale(at)), cardId: id, used: choice.picked.includes(id) });
     });
   }
-  if (frame.phase === 'Combat') put(blank(KEYS.corners, 'screen', [-7.8, 0, -4.7], 1));
+  put({ ...blank(KEYS.corners, 'screen', CORNERS_AT, 1), used: frame.phase === 'Combat' });
   if (frame.kind === 'End' && frame.place > 0) {
     put(blank(KEYS.grey, 'screen', GREY_AT, 1));
-    const hero = ourHero(frame);
-    for (const piece of PLACE_PIECES[placementOf(frame.place)]) {
-      put({ ...blank(KEYS.place(piece), 'screen', PLACE_ROOT, 1), tier: frame.place, cardId: piece === 'frame' ? hero : '' });
+    const placement = placementOf(frame.place, duos);
+    for (const piece of PLACE_PIECES[placement]) {
+      put({ ...blank(KEYS.place(piece, placement, piece === 'frame' ? ourHero(frame) : ''), 'screen', PLACE_ROOT, 1), tier: frame.place });
     }
   }
 }
@@ -111,7 +123,7 @@ export function screenProbes(blank: Blank, at: Vec3): Obj[] {
     probe(KEYS.banner),
     probe(`${KEYS.confirm}:on`, { used: true }),
     probe(`${KEYS.confirm}:off`),
-    probe(KEYS.corners, { pop: 0.5 }),
-    ...(['first', 'win', 'lost'] as const).flatMap((p, i) => PLACE_PIECES[p].map((piece) => probe(`${KEYS.place(piece)}:${p}`, { tier: [1, 2, 5][i] ?? 1 }))),
+    probe(KEYS.corners, { pop: 0.5, used: true }),
+    ...(['first', 'win', 'lost'] as const).flatMap((p, i) => PLACE_PIECES[p].map((piece) => probe(KEYS.place(piece, p), { tier: [1, 2, 5][i] ?? 1 }))),
   ];
 }

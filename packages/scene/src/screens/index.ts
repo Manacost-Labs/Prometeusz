@@ -5,7 +5,7 @@ import type { Actor, ActorContext } from '../render/actors.ts';
 import { ChoiceActor, ScreenActor } from './actors.ts';
 
 export { choreoScreens, type TrackSink } from './choreo.ts';
-export { cornerPaths, screenKit, screenParts, type ScreenKit } from './kit.ts';
+export { cornerClipFiles, loadCornerClips, SCREEN_ACTORS, SCREEN_SPELLS, screenKit, screenParts, type ScreenKit } from './kit.ts';
 export type { ClipsDoc } from './clips.ts';
 export { screenObjects, screenProbes } from './objects.ts';
 export { textPicture, TEXT, type TextPicture } from './text.ts';

@@ -8,8 +8,7 @@ import type { Kit, Part, Template, TemplateName } from './kit.ts';
 import { inPack } from '../pack.ts';
 import { meshGeometry } from './buffers.ts';
 import type { MatDef, TexRef } from './materials.ts';
-import type { ClipsDoc } from '../screens/clips.ts';
-import { cornerPaths, screenKit } from '../screens/kit.ts';
+import { screenKit } from '../screens/kit.ts';
 
 interface SecTransform { path: string; parent: number; p: number[]; r: number[]; s: number[] }
 interface SecNode {
@@ -222,7 +221,6 @@ const SPELLS: { name: TemplateName; key: string; skip?: string[]; only?: string[
 /** Builds the boards and templates from the section's documents; mesh bytes come through `bin`. */
 export async function sectionKit(
   scene: SecScene, fsm: FsmDoc | null, packBase: string, bin: (url: string) => Promise<ArrayBuffer>,
-  clips: (() => Promise<ClipsDoc>) | null = null,
 ): Promise<Pick<Kit, 'boards' | 'templates' | 'screens'>> {
   const tex = new Map(scene.textures.map((t) => [t.id, t] as const));
   const defs = new Map<string, MatDef>();
@@ -288,12 +286,12 @@ export async function sectionKit(
     templates[spec.name] = { parts: list, anchors: {} };
   }
   const combat = scene.boards.combat;
-  // The combat table's corners turn over by their clips (screens/): they are drawn there, not with the still table.
-  const screens = screenKit(scene, loaded, clips);
+  // The tables' corners turn over by their clips (screens/): they are drawn there, not with the still tables.
+  const screens = screenKit(scene, loaded);
   return {
     boards: {
-      tavern: parts(scene.boards.tavern, loaded, { keepRoot: true }),
-      combat: parts(combat, loaded, { keepRoot: true, poses: combatPose(combat), skip: cornerPaths(screens) }),
+      tavern: parts(scene.boards.tavern, loaded, { keepRoot: true, skip: screens.cornerPaths.tavern }),
+      combat: parts(combat, loaded, { keepRoot: true, poses: combatPose(combat), skip: screens.cornerPaths.combat }),
     },
     templates,
     screens,

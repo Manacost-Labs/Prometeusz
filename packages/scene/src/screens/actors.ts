@@ -8,10 +8,11 @@ import type { Part } from '../render/kit.ts';
 import { setMainTexture, type ActorFx, type SceneMaterial } from '../render/materials.ts';
 import { TONES } from '../render/numbers.ts';
 import { eulerQuat, sample } from './clips.ts';
-import type { CornerPose, CornerRig, PlaceKit, ScreenKit } from './kit.ts';
+import type { CornerPose, CornerRig, Face, PlaceKit, ScreenKit } from './kit.ts';
 import { screenMaterial } from './materials.ts';
 import { CARD, PLACE_ROOT } from './layout.ts';
-import { groupOf, placementOf, roleOf } from './objects.ts';
+import { placeOf, roleOf } from './objects.ts';
+import { SCREEN_MS } from './timings.ts';
 import { TEXT } from './text.ts';
 
 /** Draw order: the table (up to ~4.2 M), the darkening behind a screen, the screen's glow, its parts, its words. */
@@ -67,18 +68,26 @@ function flatten(at: THREE.Matrix4): THREE.Matrix4 {
   return Math.abs(UP.y) < 0.5 ? at.clone().multiply(LAY) : at;
 }
 
+/** The picture of a string with its size at its node; null while the pack has none. */
+type TextPic = ReturnType<NonNullable<ActorContext['text']>>;
+
 /**
  * A picture of a string (P2f) at its `UberText` node: a quad of the picture's `size` in the node's local XY plane,
- * centred on the node (docs/assets.md "Text pictures"); nothing while the pack has no picture of it.
+ * centred on the node (docs/assets.md "Text pictures"); nothing while the pack has no picture of it. `room`: the width
+ * the words may take (in the actor's units, centred at its `x`), a wider picture shrinks into it.
  */
 class Words {
   readonly mesh: THREE.Mesh;
   private readonly mat: THREE.ShaderMaterial;
   private readonly at: THREE.Matrix4 | null;
+  private readonly room: { x: number; width: number } | null;
   private key = '';
+  private pic: TextPic = null;
+  private placed = false;
 
-  constructor(at: THREE.Matrix4 | null, fx: ActorFx) {
+  constructor(at: THREE.Matrix4 | null, fx: ActorFx, room: { x: number; width: number } | null = null) {
     this.at = at ? flatten(at) : null;
+    this.room = room;
     this.mat = picture(new THREE.Color(1, 1, 1), fx.fade, false);
     this.mesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), this.mat);
     this.mesh.matrixAutoUpdate = false;
@@ -86,16 +95,28 @@ class Words {
     this.mesh.renderOrder = ORDER.text;
   }
 
-  /** Shows the picture of `key` once it has loaded. */
+  /** Shows the picture of `key` once it has loaded; the pack is asked only when the key changes. */
   set(ctx: ActorContext, key: string, on: boolean): void {
-    const pic = on && this.at ? ctx.text?.(key) ?? null : null;
-    const img = pic?.texture.image as { width?: number } | null | undefined;
-    this.mesh.visible = pic !== null && (img?.width ?? 0) > 0;
-    if (!pic || !this.at || key === this.key) return;
-    this.key = key;
+    if (key !== this.key) {
+      this.key = key;
+      this.pic = this.at ? ctx.text?.(key) ?? null : null;
+      this.placed = false;
+    }
+    const img = this.pic?.texture.image as { width?: number } | null | undefined;
+    this.mesh.visible = on && this.pic !== null && (img?.width ?? 0) > 0;
+    if (!this.mesh.visible || this.placed || !this.pic || !this.at) return;
+    this.placed = true;
     const u = this.mat.uniforms.map;
-    if (u) u.value = pic.texture;
-    this.mesh.matrix.copy(this.at).multiply(new THREE.Matrix4().makeScale(pic.size[0], pic.size[1], 1));
+    if (u) u.value = this.pic.texture;
+    const [w, h] = this.pic.size;
+    const m = this.mesh.matrix.copy(this.at).multiply(new THREE.Matrix4().makeScale(w, h, 1));
+    if (this.room) {
+      // Shrunk into its room and centred on it (the client fits a string into its box; P2f fits the picture to the box).
+      const span = w * new THREE.Vector3().setFromMatrixColumn(this.at, 0).length();
+      const k = Math.min(1, this.room.width / span);
+      m.copy(this.at).multiply(new THREE.Matrix4().makeScale(w * k, h * k, 1));
+      m.elements[12] = this.room.x;
+    }
   }
 
   dispose(): void {
@@ -104,8 +125,12 @@ class Words {
   }
 }
 
-/** A soft ring of light drawn once on a canvas: the selection glow (the client's is a silhouette effect; допущение). */
+/** Glow pictures by the roundness of their top: drawn once per page (heroes 1, cards 0.15). */
+const GLOWS = new Map<number, THREE.CanvasTexture | null>();
+
+/** A soft ring of light: the selection glow (the client's is a silhouette effect; допущение). */
 function glowTexture(round: number): THREE.CanvasTexture | null {
+  if (GLOWS.has(round)) return GLOWS.get(round) ?? null;
   if (typeof document === 'undefined') return null;
   const c = document.createElement('canvas');
   c.width = 256;
@@ -130,25 +155,24 @@ function glowTexture(round: number): THREE.CanvasTexture | null {
     g.arcTo(l, b, l, b - 20, 20);
     g.stroke();
   }
-  const t = new THREE.CanvasTexture(c);
-  t.colorSpace = THREE.NoColorSpace;
-  return t;
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.NoColorSpace;
+  GLOWS.set(round, tex);
+  return tex;
 }
 
 /** `GenFX_HighlightGreen` `_Color` and `_HiColor`: the green of a hero or card that can be picked. */
 const GLOW = new THREE.Color(0.1, 1.0, 0.05);
 
+/** A glow quad; its picture is shared (not freed with the actor). */
 function glowMesh(w: number, h: number, round: number, fx: ActorFx, owned: { dispose(): void }[]): THREE.Mesh {
-  const tex = glowTexture(round);
   const mat = picture(GLOW, fx.fade, true);
   const u = mat.uniforms.map;
-  if (u) u.value = tex;
+  if (u) u.value = glowTexture(round);
   const geo = flat(w, h);
   owned.push(mat, geo);
-  if (tex) owned.push(tex);
   const mesh = new THREE.Mesh(geo, mat);
   mesh.renderOrder = ORDER.glow;
-  mesh.visible = tex !== null;
   return mesh;
 }
 
@@ -237,25 +261,30 @@ export class ScreenActor extends Actor {
     this.role?.set(o);
   }
 
-  /** The role's parts; nothing for a role the pack has no parts of (a pack without the `scene` section). */
+  /**
+   * The role's parts. A pack without the screens' actors (no `scene` section, or one before P2d) shows the offered
+   * heroes as card renders over the table as it is, without the darkening, banner and Confirm.
+   */
   private make(o: Obj): Role | null {
-    const role = roleOf(o.key);
-    if (role === 'dim' || role === 'grey') return this.backdrop(role === 'grey');
     const kit = this.ctx.kit.screens;
-    if (!kit) return null;
-    switch (role) {
+    switch (roleOf(o.key)) {
+      case 'dim':
+        return kit?.hero ? this.backdrop(false) : null;
+      case 'grey':
+        return kit && Object.keys(kit.place).length > 0 ? this.backdrop(true) : null;
       case 'hero':
-        return kit.hero ? this.hero(kit.hero) : null;
+        return kit?.hero ? this.hero(kit.hero) : this.card();
       case 'banner':
-        return kit.banner ? this.banner(kit.banner) : null;
+        return kit?.banner ? this.banner(kit.banner) : null;
       case 'confirm':
-        return kit.confirm ? this.confirm(kit.confirm) : null;
+        return kit?.confirm ? this.confirm(kit.confirm) : null;
       case 'place': {
-        const p = kit.place[placementOf(o.tier)];
-        return p ? this.place(p, kit, groupOf(o.key)) : null;
+        const { piece, placement, hero } = placeOf(o.key);
+        const p = kit?.place[placement];
+        return kit && p ? this.place(p, kit, piece, hero) : null;
       }
       case 'corners':
-        return this.cornerRigs(kit);
+        return kit && kit.corners.length > 0 ? this.cornerRigs(kit) : null;
       case null:
         return null;
     }
@@ -282,13 +311,38 @@ export class ScreenActor extends Actor {
     return { set: (o) => { mat.opacity = strength * o.alpha; }, dispose: () => { mat.dispose(); geo.dispose(); } };
   }
 
-  /** An offered hero: card, ribbon, frame, Reroll with its token (no price: not in the file), armor, the pick's glow. */
+  /** An offered hero as its card render (a pack without the hero choice's actors). */
+  private card(): Role {
+    const mat = new THREE.ShaderMaterial({
+      uniforms: { map: { value: null }, uFade: this.fx.fade },
+      vertexShader: CARD_VERT, fragmentShader: CARD_FRAG, transparent: true, depthWrite: true, side: THREE.DoubleSide,
+    });
+    const geo = flat(CARD.w * 0.6, CARD.h * 0.6);
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.renderOrder = ORDER.parts;
+    this.body.add(mesh);
+    this.owned.push(mat, geo);
+    return {
+      set: (o) => {
+        const u = mat.uniforms.map;
+        if (u) u.value = this.ctx.render(o.cardId);
+      },
+      dispose: () => undefined,
+    };
+  }
+
+  /**
+   * An offered hero: card, ribbon with the hero's name, frame, Reroll with its token (no price: not in the file), armor,
+   * the pick's glow. Once the choice is made (`tier` 1) the Reroll plates are empty (recording 0:06.4).
+   */
   private hero(k: NonNullable<ScreenKit['hero']>): Role {
     const portraits: SceneMaterial[] = [];
     this.addAll(meshes(k.parts, this.ctx, this.fx, this.mats, portraits, ORDER.parts));
+    const reroll = new THREE.Group();
+    for (const m of meshes(k.reroll, this.ctx, this.fx, this.mats, [], ORDER.parts)) reroll.add(m);
     const armor = new THREE.Group();
     for (const m of meshes(k.armor, this.ctx, this.fx, this.mats, [], ORDER.parts)) armor.add(m);
-    this.body.add(armor);
+    this.body.add(reroll, armor);
     // The number in the middle of the closed shield (recording 0:02: "12" centered on it, 50 px of 1080 high).
     const shield = box(k.armor, () => true);
     const middle = shield.isEmpty() ? k.armorText : new THREE.Matrix4().makeTranslation(shield.getCenter(new THREE.Vector3()));
@@ -302,24 +356,38 @@ export class ScreenActor extends Actor {
     glow.position.set(center.x, center.y - 0.02, center.z);
     this.body.add(glow);
     const name = new Words(k.nameText, this.fx);
-    const reroll = new Words(k.rerollText, this.fx);
+    const word = new Words(k.rerollText, this.fx, k.rerollRoom);
     const armorWords = new Words(k.armorText, this.fx);
-    this.body.add(name.mesh, reroll.mesh, armorWords.mesh);
+    this.body.add(name.mesh, word.mesh, armorWords.mesh);
+    let named = '';
+    let nameKey = '';
     return {
       set: (o) => {
         const art = this.ctx.art(o.cardId);
         for (const m of portraits) setMainTexture(m, art);
-        // Armor: the shield with its number when the file has it (the picked hero), the shield alone when it does not.
+        // Armor: the shield with its number once the file shows it (the picked hero, from the pick), else the shield alone.
         armor.visible = o.armor !== 0;
         // The number as the client's font draws it (P2f), else the pack's digits.
         armorWords.set(this.ctx, TEXT.armor(o.armor), o.armor > 0);
         number.set(armorWords.mesh.visible ? 0 : o.armor);
         glow.visible = o.used;
-        name.set(this.ctx, TEXT.name(o.cardId), o.cardId !== '');
-        reroll.set(this.ctx, TEXT.reroll, true);
+        if (o.cardId !== named) {
+          named = o.cardId;
+          nameKey = this.nameKey(o.cardId);
+        }
+        name.set(this.ctx, nameKey, nameKey !== '');
+        reroll.visible = o.tier === 0;
+        word.set(this.ctx, TEXT.reroll, o.tier === 0);
       },
-      dispose: () => { number.dispose(); name.dispose(); reroll.dispose(); armorWords.dispose(); },
+      dispose: () => { number.dispose(); name.dispose(); word.dispose(); armorWords.dispose(); },
     };
+  }
+
+  /** The name on a hero's ribbon: its hero's, not its skin's (recording 0:02: "N'Zoth" over `…HERO_93_SKIN_D`). */
+  private nameKey(cardId: string): string {
+    if (!cardId) return '';
+    const base = TEXT.name(cardId.replace(/_SKIN_[A-Z0-9]+$/, ''));
+    return this.ctx.text?.(base) ? base : TEXT.name(cardId);
   }
 
   private banner(k: NonNullable<ScreenKit['banner']>): Role {
@@ -349,52 +417,50 @@ export class ScreenActor extends Actor {
   }
 
   /** A piece of the end screen's frame (BaconTwoScoop); the frame piece carries our hero and the place's words. */
-  private place(k: PlaceKit, kit: ScreenKit, group: string): Role {
+  private place(k: PlaceKit, kit: ScreenKit, piece: string, hero: string): Role {
     // The object stands at the TwoScoop root: the parts are moved so that it is their pivot.
     const pivot = new THREE.Matrix4().makeTranslation(-PLACE_ROOT[0], -PLACE_ROOT[1], -PLACE_ROOT[2]);
     const moved = (parts: readonly Part[], base: THREE.Matrix4): Part[] => parts.map((p) => ({ ...p, matrix: base.clone().multiply(p.matrix) }));
-    this.addAll(meshes(moved(k.groups[group] ?? [], pivot), this.ctx, this.fx, this.mats, [], ORDER.parts));
-    if (group !== 'frame') return { set: () => undefined, dispose: () => undefined };
+    this.addAll(meshes(moved(k.groups[piece] ?? [], pivot), this.ctx, this.fx, this.mats, [], ORDER.parts));
+    if (piece !== 'frame') return { set: () => undefined, dispose: () => undefined };
     const portraits: SceneMaterial[] = [];
     this.addAll(meshes(moved(kit.placeHero, pivot.clone().multiply(k.hero)), this.ctx, this.fx, this.mats, portraits, ORDER.parts + 1_000_000));
+    for (const m of portraits) setMainTexture(m, this.ctx.art(hero));
     const label = new Words(k.label ? pivot.clone().multiply(k.label) : null, this.fx);
     this.body.add(label.mesh);
     return {
-      set: (o) => {
-        const art = this.ctx.art(o.cardId);
-        for (const m of portraits) setMainTexture(m, art);
-        label.set(this.ctx, TEXT.place(o.tier), o.tier > 0);
-      },
+      set: (o) => { label.set(this.ctx, TEXT.place(o.tier), o.tier > 0); },
       dispose: () => { label.dispose(); },
     };
   }
 
-  /** The combat table's corners at the point `1 - pop` (0..1) of their `*_FlipToCombat` clips. */
+  /** The corners with the face `used` gives (combat or tavern), at the point `1 - pop` of the clip turning them to it. */
   private cornerRigs(kit: ScreenKit): Role {
-    const rigs = kit.corners.map((rig) => {
-      const list = rig.nodes.map((n) => {
+    const rigs = kit.corners.map((rig) => ({
+      rig,
+      pose: newCornerPose(),
+      list: rig.nodes.map((n) => {
         const mesh = meshes([n.part], this.ctx, this.fx, this.mats, [], 0)[0] as THREE.Mesh;
         this.body.add(mesh);
         return { mesh, rel: n.rel, branch: n.branch };
-      });
-      return { rig, list };
-    });
+      }),
+    }));
     const local = new THREE.Matrix4();
+    const world = new THREE.Matrix4();
     const q = new THREE.Quaternion();
     const p = new THREE.Vector3();
     const s = new THREE.Vector3();
     return {
       set: (o) => {
-        for (const { rig, list } of rigs) {
-          const pose = cornerPose(rig, kit, 1 - o.pop);
-          p.fromArray(pose.p);
-          q.fromArray(pose.r);
-          s.fromArray(rig.rest.s);
-          local.compose(p, q, s);
-          const world = rig.parent.clone().multiply(local);
+        const face: Face = o.used ? 'combat' : 'shop';
+        const t = ((1 - o.pop) * SCREEN_MS.cornerFlip[face]) / 1000;
+        for (const { rig, pose, list } of rigs) {
+          cornerPoseInto(rig, kit, face, o.pop > 0 ? t : Infinity, pose);
+          local.compose(p.fromArray(pose.p), q.fromArray(pose.r), s.fromArray(rig.rest.s));
+          world.copy(rig.parent).multiply(local);
           for (const n of list) {
             n.mesh.matrix.copy(world).multiply(n.rel);
-            n.mesh.visible = n.branch === null || pose.active[n.branch] !== false;
+            n.mesh.visible = n.branch === null || pose.active[n.branch] === true;
           }
         }
       },
@@ -408,25 +474,45 @@ export class ScreenActor extends Actor {
   }
 }
 
-/**
- * A corner's root and branches at `progress` (0..1) of its clip: the clip's curves when they have arrived, else the
- * pose its state ends in (the still combat table).
- */
-export function cornerPose(rig: CornerRig, kit: Pick<ScreenKit, 'clips'>, progress: number): CornerPose {
-  const clip = kit.clips.get(rig.clip);
-  if (!clip || progress >= 1) return rig.end;
-  const t = Math.max(progress, 0) * clip.length;
-  let p = rig.rest.p;
-  let r = rig.rest.r;
-  const active: Record<string, boolean> = { ...rig.end.active };
-  for (const c of clip.curves) {
-    if (c.path === '' && c.prop === 'position') p = sample(c.keys, t);
-    else if (c.path === '' && c.prop === 'euler') r = eulerQuat(sample(c.keys, t));
-    else if (c.path === '' && c.prop === 'rotation') r = sample(c.keys, t);
-    else if (c.attr === 'm_IsActive') active[c.path] = (sample(c.keys, t)[0] ?? 1) > 0.5;
-  }
-  return { p, r, active };
+/** A pose with its own arrays, written over each frame by `cornerPoseInto`. */
+export function newCornerPose(): CornerPose {
+  return { p: [0, 0, 0], r: [0, 0, 0, 1], active: {} };
 }
+
+const ANGLES = [0, 0, 0];
+const FLAG = [0];
+
+function setAll(out: number[], from: readonly number[]): void {
+  for (let i = 0; i < out.length; i++) out[i] = from[i] ?? 0;
+}
+
+/**
+ * A corner turned to `face`, `t` s into the clip doing it, written into `out`: the clip's curves when they have arrived,
+ * else (and from its end on) the pose its state ends in, so the corner never stands without a face.
+ */
+export function cornerPoseInto(rig: CornerRig, kit: Pick<ScreenKit, 'clips'>, face: Face, t: number, out: CornerPose): CornerPose {
+  const id = rig.clips[face];
+  const clip = id ? kit.clips.get(id) : undefined;
+  const end = rig.ends[face];
+  for (const k of Object.keys(end.active)) out.active[k] = end.active[k] === true;
+  if (!clip || t >= clip.length) {
+    setAll(out.p, end.p);
+    setAll(out.r, end.r);
+    return out;
+  }
+  setAll(out.p, rig.rest.p);
+  setAll(out.r, rig.rest.r);
+  for (const c of clip.curves) {
+    if (c.path === '' && c.prop === 'position') sample(c.keys, t, out.p);
+    else if (c.path === '' && c.prop === 'euler') eulerQuat(sample(c.keys, t, ANGLES), out.r);
+    else if (c.path === '' && c.prop === 'rotation') sample(c.keys, t, out.r);
+    else if (c.attr === 'm_IsActive') out.active[c.path] = (sample(c.keys, t, FLAG)[0] ?? 1) > 0.5;
+  }
+  return out;
+}
+
+const CARD_VERT = 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }';
+const CARD_FRAG = 'uniform sampler2D map; uniform float uFade; varying vec2 vUv; void main(){ vec4 t = texture2D(map, vUv); if (t.a < 0.5) discard; gl_FragColor = vec4(t.rgb, t.a * uFade); }';
 
 /** An offered card of a Discover, a trinket or a quest: the card's render with the green glow of a card to pick. */
 export class ChoiceActor extends Actor {
@@ -437,9 +523,7 @@ export class ChoiceActor extends Actor {
     super('choice', ctx);
     this.mat = new THREE.ShaderMaterial({
       uniforms: { map: { value: null }, uFade: this.fx.fade },
-      vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-      fragmentShader: 'uniform sampler2D map; uniform float uFade; varying vec2 vUv; void main(){ vec4 t = texture2D(map, vUv); if (t.a < 0.5) discard; gl_FragColor = vec4(t.rgb, t.a * uFade); }',
-      transparent: true, depthWrite: true, side: THREE.DoubleSide,
+      vertexShader: CARD_VERT, fragmentShader: CARD_FRAG, transparent: true, depthWrite: true, side: THREE.DoubleSide,
     });
     const geo = flat(CARD.w, CARD.h);
     const mesh = new THREE.Mesh(geo, this.mat);

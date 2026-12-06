@@ -17,9 +17,9 @@ import { emptyState, frameContexts, probes, snapshot, type CardBook, type FrameC
 import { TextureCache } from './textures.ts';
 import { CardTextures, FixedTextures, imageBitmapsWork, refusingBareArt, validCardId } from './assets.ts';
 import { SceneEvents, type SceneEvent } from './events.ts';
-import { fetchText, HEADERS_MS, STALL_MS } from './fetch.ts';
+import { fetchJson, fetchText, HEADERS_MS, STALL_MS } from './fetch.ts';
 import { PALETTE } from './palette.ts';
-import { screenActor, textPicture } from './screens/index.ts';
+import { cornerClipFiles, loadCornerClips, screenActor, textPicture, type ClipsDoc } from './screens/index.ts';
 
 export interface PackRef { baseUrl: string; manifest: unknown }
 export interface SceneOptions {
@@ -86,7 +86,7 @@ export class StepScenes {
 
   constructor(replay: BgReplay, cards?: CardBook) {
     this.replay = replay;
-    this.contexts = frameContexts(replay.steps, cards);
+    this.contexts = frameContexts(replay.steps, cards, replay.header.summary?.mode === 'Duos');
   }
 
   get count(): number {
@@ -407,6 +407,7 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
     dispose: freeTexture,
   });
 
+  const texts = new Map<string, ReturnType<NonNullable<ActorContext['text']>>>();
   const ctx: ActorContext = {
     kit,
     tex: (ref: TexRef) => fixed.get(ref.url, ref.clamp, true),
@@ -419,10 +420,20 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
     goldenOf,
     actor: screenActor,
     text: (key) => {
-      const pic = textPicture(o.pack.manifest, pack.base, o.lang, key);
-      return pic ? { texture: fixed.get(pic.url, [true, true], false), size: pic.size } : null;
+      if (!texts.has(key)) {
+        const pic = textPicture(o.pack.manifest, pack.base, o.lang, key);
+        texts.set(key, pic ? { texture: fixed.get(pic.url, [true, true], false), size: pic.size } : null);
+      }
+      return texts.get(key) ?? null;
     },
   };
+  // The tables' corners turn by their clips once these have arrived; until then (or if they fail) they stand still.
+  const screens = kit.screens;
+  if (screens) {
+    Promise.resolve()
+      .then(() => loadCornerClips(screens, cornerClipFiles(o.pack.manifest, pack.base, screens), (url) => fetchJson<ClipsDoc>(url)))
+      .catch((e: unknown) => { if (!released) emit('missing-art', `clips: ${e instanceof Error ? e.message : String(e)}`); });
+  }
 
   // Textures, geometry and the digit atlas are freed while the renderer still knows them (after renderer.dispose()
   // three no longer deletes them on the GPU).

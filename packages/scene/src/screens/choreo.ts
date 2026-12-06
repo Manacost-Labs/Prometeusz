@@ -1,13 +1,13 @@
 // Tracks of the screens in a step's timeline (`choreograph` calls `choreoScreens` after the step's own action): the
-// hero choice coming in and going after the pick, a Discover's cards, the end screen piece by piece, and the corners of
-// the combat table turning over when a combat starts. Every track ends on the value of the step's snapshot.
+// hero choice coming in and going after the pick, a Discover's cards, the end screen piece by piece, and the tables'
+// corners turning over when the table does. Every track ends on the value of the step's snapshot.
 import type { BgStep } from '@hearthpulse/hpr';
 import type { Lane, Val } from '../choreo.ts';
 import type { Ease } from '../easing.ts';
 import { FRIENDLY_HERO } from '../layout.ts';
 import type { GlobalProp, NumProp, Obj, SceneState, StepProp } from '../model.ts';
 import { VIDEO } from '../timings.ts';
-import { KEYS, PLACE_PIECES, groupOf, placementOf, roleOf } from './objects.ts';
+import { KEYS, PLACE_PIECES, placeOf, roleOf } from './objects.ts';
 import { SCREEN_MS } from './timings.ts';
 
 /** The part of `choreo.ts`'s step builder the screens use. */
@@ -20,12 +20,18 @@ export interface TrackSink {
 
 const isScreen = (o: Obj): boolean => o.kind === 'screen' || o.kind === 'choice';
 
-/** The hero choice comes in; the pick lights the hero and turns Confirm blue. */
+/**
+ * The hero choice comes in; the pick lights the hero, shows its armor's number, empties the Reroll plates and turns
+ * Confirm blue: nothing of the pick shows before it.
+ */
 function heroIn(b: TrackSink, keys: readonly string[]): void {
+  const at = SCREEN_MS.heroPick;
   for (const key of keys) {
     const z = b.next.objects[key] as Obj;
     b.add(key, 'alpha', 0, SCREEN_MS.heroIn, 0, 1, 'outQuad', 'choice');
-    if (z.used) b.add(key, 'used', SCREEN_MS.heroPick, 0, false, true, 'step', 'choice');
+    if (z.used) b.add(key, 'used', at, 0, false, true, 'step', 'choice');
+    if (z.armor !== -1 && roleOf(key) === 'hero') b.add(key, 'armor', at, 0, -1, z.armor, 'step', 'choice');
+    if (z.tier !== 0) b.add(key, 'tier', at, 0, 0, z.tier, 'step', 'choice');
   }
 }
 
@@ -51,7 +57,10 @@ function heroOut(b: TrackSink, keys: readonly string[]): void {
   }
 }
 
-/** A Discover: the cards show and grow; at the pick the others stop glowing; the picked card's hand card waits for it. */
+/**
+ * A Discover: the cards show and grow; at the pick the others stop glowing; what the pick gives (the hand card, the
+ * trinket in its socket) waits for it.
+ */
 function discoverIn(b: TrackSink, keys: readonly string[], picked: readonly string[]): void {
   for (const key of keys) {
     const z = b.next.objects[key] as Obj;
@@ -59,9 +68,8 @@ function discoverIn(b: TrackSink, keys: readonly string[], picked: readonly stri
     b.add(key, 'scale', 0, SCREEN_MS.discoverGrow, z.scale * 0.85, z.scale, 'outBack', 'choice');
     if (!z.used) b.add(key, 'used', SCREEN_MS.discoverPick, 0, true, false, 'step', 'choice');
   }
-  // The picked card's hand card arrives with the pick (in the game after it: the next step's flight ends on it).
   for (const o of Object.values(b.next.objects)) {
-    if (o.kind !== 'hand' || o.key in b.prev.objects || !picked.includes(o.cardId) || b.has(o.key, 'alpha')) continue;
+    if ((o.kind !== 'hand' && o.kind !== 'trinket') || o.key in b.prev.objects || !picked.includes(o.cardId) || b.has(o.key, 'alpha')) continue;
     b.add(o.key, 'alpha', SCREEN_MS.discoverPick, 100, 0, 1, 'linear', 'choice');
   }
 }
@@ -97,7 +105,8 @@ function endIn(b: TrackSink, keys: readonly string[]): void {
       b.add(key, 'alpha', 0, SCREEN_MS.greyIn, 0, 1, 'linear', 'choice');
       continue;
     }
-    const order = PLACE_PIECES[placementOf(z.tier)].indexOf(groupOf(key));
+    const { piece, placement } = placeOf(key);
+    const order = PLACE_PIECES[placement].indexOf(piece);
     const at = SCREEN_MS.pieces[Math.max(order, 0)] ?? 0;
     const grow = order <= 0 ? SCREEN_MS.frameGrow : SCREEN_MS.pieceGrow;
     b.add(key, 'alpha', at, Math.min(grow, 100), 0, 1, 'linear', 'choice');
@@ -112,10 +121,20 @@ function turnAt(step: BgStep): number {
 }
 
 /**
- * Tracks of the screens' objects new or gone in the step. The corners' clip (`pop`: the share of it still to play, 0 in
- * every snapshot) runs on past a short `CombatStart` (lane `tail`): the next step of the combat takes it over, as
- * splats do.
+ * The corners turn the other face up with the table: `*_FlipToCombat` into a combat, `*_FlipToShop` back. `pop` is the
+ * share of the clip still to play (0 in every snapshot). The clip into a combat runs on into its next step (lane
+ * `tail`, as splats do); the one back lengthens its step: no step of the tavern takes over what one leaves.
  */
+function corners(b: TrackSink, step: BgStep): void {
+  const a = b.prev.objects[KEYS.corners];
+  const z = b.next.objects[KEYS.corners];
+  if (!a || !z || a.used === z.used) return;
+  const at = turnAt(step);
+  b.add(KEYS.corners, 'used', at, 0, a.used, z.used, 'step', 'main');
+  b.add(KEYS.corners, 'pop', at, z.used ? SCREEN_MS.cornerFlip.combat : SCREEN_MS.cornerFlip.shop, 1, 0, 'linear', step.frame.kind === 'CombatStart' ? 'tail' : 'main');
+}
+
+/** Tracks of the screens' objects new or gone in the step, and of the corners. */
 export function choreoScreens(b: TrackSink, step: BgStep): void {
   const fresh = Object.values(b.next.objects).filter((o) => isScreen(o) && !(o.key in b.prev.objects)).map((o) => o.key);
   const gone = Object.values(b.prev.objects).filter((o) => isScreen(o) && !(o.key in b.next.objects)).map((o) => o.key);
@@ -127,10 +146,5 @@ export function choreoScreens(b: TrackSink, step: BgStep): void {
   discoverIn(b, cards(fresh), choice?.picked ?? []);
   discoverOut(b, cards(gone));
   endIn(b, fresh.filter((k) => roleOf(k) === 'grey' || roleOf(k) === 'place'));
-  if (fresh.includes(KEYS.corners)) {
-    const at = turnAt(step);
-    b.add(KEYS.corners, 'alpha', at, 0, 0, 1, 'step', 'main');
-    b.add(KEYS.corners, 'pop', at, SCREEN_MS.cornerFlip, 1, 0, 'linear', 'tail');
-  }
-  if (gone.includes(KEYS.corners)) b.add(KEYS.corners, 'alpha', turnAt(step), 0, 1, 0, 'step', 'main');
+  corners(b, step);
 }

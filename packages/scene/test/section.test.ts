@@ -169,10 +169,17 @@ describe('the combat table in its combat pose (gaps.md B8, S1)', async () => {
       }],
     };
     const k = await sectionKit({ ...SCENE, boards: { ...SCENE.boards, combat: animated } }, FSM, 'http://localhost/replay-assets/b/', () => Promise.resolve(TRIANGLE));
-    const root = k.boards.combat.find((p) => p.name.endsWith('TL_CombatPhase/Root'));
-    expect(position(root?.matrix ?? new THREE.Matrix4())).toEqual([-0.17, 2.4, 0.03]);
-    expect(+new THREE.Vector3().setFromMatrixScale(root?.matrix ?? new THREE.Matrix4()).y.toFixed(4)).toBe(0.5);
-    expect(k.boards.combat.some((p) => p.name.endsWith('/Extra'))).toBe(false);
+    // The corner rig of the screens draws such a corner (it turns by its clips): the still table leaves it out.
+    expect(k.boards.combat.some((p) => p.name.includes('/TL_Corner/'))).toBe(false);
+    const rig = k.screens?.corners[0];
+    const end = rig?.ends.combat;
+    const root = rig?.nodes.find((n) => n.part.name.endsWith('TL_CombatPhase/Root'));
+    if (!rig || !end || !root) throw new Error('no corner rig');
+    const local = new THREE.Matrix4().compose(new THREE.Vector3(...end.p), new THREE.Quaternion(...end.r), new THREE.Vector3(...rig.rest.s));
+    const m = rig.parent.clone().multiply(local).multiply(root.rel);
+    expect(position(m)).toEqual([-0.17, 2.4, 0.03]);
+    expect(+new THREE.Vector3().setFromMatrixScale(m).y.toFixed(4)).toBe(0.5);
+    expect(rig.nodes.some((n) => n.part.name.endsWith('/Extra'))).toBe(false);
   });
 });
 

@@ -9,7 +9,7 @@ export class PackError extends Error {
 
 /** The tables: the pack's `scene` section (P2b), or the R3D export until the pack has it. */
 export type SceneSource =
-  | { kind: 'section'; file: string; fsm: string | null; clips: string | null }
+  | { kind: 'section'; file: string; fsm: string | null }
   | { kind: 'r3d'; src: R3DSource };
 
 /**
@@ -95,12 +95,8 @@ export function readPack(baseUrl: string, manifest: unknown, page: string): Pack
   const fallback = new URL('/scene-data/', page).href;
   const sectionFile = sc ? str(sc.file) : null;
   const fsmFile = sc && isObject(sc.fsm) ? str(sc.fsm.file) : null;
-  const clipsFile = sc && isObject(sc.clips) ? str(sc.clips.file) : null;
   const scene: SceneSource = sc && sectionFile
-    ? {
-      kind: 'section', file: inPack(sectionFile, base), fsm: fsmFile ? inPack(fsmFile, base) : null,
-      clips: clipsFile ? inPack(clipsFile, base) : null,
-    }
+    ? { kind: 'section', file: inPack(sectionFile, base), fsm: fsmFile ? inPack(fsmFile, base) : null }
     : {
       kind: 'r3d',
       src: {

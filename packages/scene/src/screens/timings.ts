@@ -18,11 +18,11 @@ export const SCREEN_MS = {
   discoverGrow: 130,
   /** The pick (ours: the step's own length less the pause before the next step). */
   discoverPick: 550,
-  /** Picked: the other cards are gone within a frame (175.50 -> 175.55)... */
+  /** Picked: the other cards are gone within a frame (175.50 -> 175.533)... */
   discoverVanish: 17,
-  /** ...the picked one stays a moment and goes to the hand (175.55 -> 175.85). */
-  discoverHold: 50,
-  discoverFly: 250,
+  /** ...the picked one stays where it was (175.533 -> 175.80) and is in the hand at about 175.9. */
+  discoverHold: 270,
+  discoverFly: 100,
   /** The end: the table goes grey within 0.13 s (883.67 -> 883.80)... */
   greyIn: 130,
   /** ...the frame shows small 0.26 s in and is at its size at 0.53 s (883.93, 884.20; frames 7.5 per second, ±70 ms)... */
@@ -31,6 +31,9 @@ export const SCREEN_MS = {
    * (884.60), the crown from 1.06 s (884.73 -> 884.87). Frames of the 2nd-8th place: не сверено (the same rhythm). */
   pieces: [200, 650, 900, 1050] as readonly number[],
   pieceGrow: 200,
-  /** `Bacon_*_FlipToCombat`: the corners of the combat table turn over in their clip's 1 s (clips.json, length 1.0). */
-  cornerFlip: 1000,
+  /**
+   * The corners turn over in their clips (clips.json): `Bacon_*_FlipToCombat` 1.0 s each, `Bacon_*_FlipToShop` 1.0 s,
+   * the bottom right one's 1.267 s.
+   */
+  cornerFlip: { combat: 1000, shop: 1267 },
 } as const;

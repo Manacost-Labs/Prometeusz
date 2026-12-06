@@ -1,11 +1,22 @@
 // What the screens and the phase change draw, cut out of the pack's `scene` section (P2d, docs/assets.md "Hero
 // choice", "End screen", "Animators"): the hero choice's card with its frame, armor and Reroll, its banner and Confirm,
-// the end screen's frame by place, and the combat table's corners with their Animator clips.
+// the end screen's frame by place, and the corners of both tables with their Animator clips.
 import * as THREE from 'three';
 import type { Part } from '../render/kit.ts';
 import type { MatDef } from '../render/materials.ts';
 import { hierarchy, type Pose, type SecInstance, type SecScene } from '../render/section.ts';
+import { inPack } from '../pack.ts';
 import type { Clip, ClipsDoc } from './clips.ts';
+
+/**
+ * The section's actors and spells the screens are built from: a loader that fetches meshes by need has to fetch
+ * theirs before `screenKit` runs (a missing mesh leaves its part out without a word).
+ */
+export const SCREEN_ACTORS = [
+  'hero.choice', 'hero.choice.frame', 'hero.choice.reroll', 'hero.choice.reroll.token', 'hero.choice.confirm',
+  'hero.choice.banner', 'place.screen', 'hero', 'hero.frame',
+] as const;
+export const SCREEN_SPELLS = ['hero.armor'] as const;
 
 /** Meshes and materials of the section, as `sectionKit` loaded them. */
 export interface Loaded {
@@ -17,8 +28,12 @@ export type Placement = 'first' | 'win' | 'lost';
 
 /** A hero offered at the start: everything relative to the card root (`Bacon_Leaderboard_Hero`, root not applied). */
 export interface HeroOptionKit {
-  /** The card with its portrait slot, the purple name ribbon, the frame, Reroll and its token. */
+  /** The card with its portrait slot, the purple name ribbon, the frame and Reroll's empty plate. */
   parts: Part[];
+  /** Reroll's button and token on the plate: gone once the hero is picked (recording 0:06.4). */
+  reroll: Part[];
+  /** The room on the plate right of the token (x centre and width, card units): the word on Reroll fits it. */
+  rerollRoom: { x: number; width: number } | null;
   /** The armor shield, its halves closed (end of `ArmorShield`). */
   armor: Part[];
   /** Where the armor's number, the hero's name and the word on Reroll go. */
@@ -37,15 +52,21 @@ export interface PlaceKit {
   label: THREE.Matrix4 | null;
 }
 
-/** One corner of the combat table: its Animator's `*_FlipToCombat` clip moves the corner root and switches its branches. */
+/** Which face of the corners is up: the tavern's (`*_ShopPhase`) or the combat's (`*_CombatPhase`). */
+export type Face = 'shop' | 'combat';
+
+/**
+ * One corner of the tables (the tavern's and the combat's stand in the same place): the combat table's Animator turns
+ * it over, `*_FlipToCombat` to the combat face, `*_FlipToShop` back; each face is its branch of meshes.
+ */
 export interface CornerRig {
   path: string;
-  clip: string;
+  /** The clip turning the corner to each face, and the pose its state ends in. */
+  clips: Record<Face, string | null>;
+  ends: Record<Face, CornerPose>;
   /** The corner's parent in the world, its own prefab transform, its meshes relative to it with their branch. */
   parent: THREE.Matrix4;
   rest: { p: number[]; r: number[]; s: number[] };
-  /** The pose its FlipToCombat state ends in (the still combat table): the corner's root and its branches' flags. */
-  end: CornerPose;
   nodes: { part: Part; rel: THREE.Matrix4; branch: string | null }[];
 }
 
@@ -60,7 +81,9 @@ export interface ScreenKit {
   /** Our hero in the end screen's frame: card and frame without gems, relative to the hero bone. */
   placeHero: Part[];
   corners: CornerRig[];
-  /** Clips of `corners` once `clips.json` has arrived (fetched after the scene starts; until then the end pose). */
+  /** Paths the corner rigs draw, left out of the still tables. */
+  cornerPaths: { tavern: string[]; combat: string[] };
+  /** Clips of `corners` once they have arrived (`loadCornerClips`; until then the corners stand in their end pose). */
   clips: Map<string, Clip>;
 }
 
@@ -146,6 +169,16 @@ const ARMOR_CLOSED: Record<string, Pose> = {
   'Hero_Armor/Armor/Armor_R_mesh': { p: [-0.165792, -0.047114, 0.062182], r: [0, 0, 0, 1] },
 };
 
+/** Box of parts in their common space (x, z on the table). */
+function boxOf(parts: readonly Part[]): THREE.Box3 {
+  const b = new THREE.Box3();
+  for (const p of parts) {
+    p.geometry.computeBoundingBox();
+    if (p.geometry.boundingBox) b.union(p.geometry.boundingBox.clone().applyMatrix4(p.matrix));
+  }
+  return b;
+}
+
 function heroOption(scene: SecScene, loaded: Loaded): HeroOptionKit | null {
   const card = scene.actors['hero.choice'];
   if (!card) return null;
@@ -156,11 +189,18 @@ function heroOption(scene: SecScene, loaded: Loaded): HeroOptionKit | null {
     poses: enable(card, ['mulligan hero banner']),
     take: (path, visible) => (visible || path.endsWith('/mulligan hero banner')) && !hidden.some((h) => path.includes(h)),
   });
-  for (const key of ['hero.choice.frame', 'hero.choice.reroll', 'hero.choice.reroll.token']) {
+  const attached = (key: string): Part[] => {
     const inst = scene.actors[key];
     const base = attachBase(scene, key, root);
-    if (inst && base) parts.push(...partsOf(inst, loaded, { base }));
-  }
+    return inst && base ? partsOf(inst, loaded, { base }) : [];
+  };
+  parts.push(...attached('hero.choice.frame'));
+  // Reroll: the plate stays after the pick, the button on it and the token go.
+  const widget = attached('hero.choice.reroll');
+  const plate = widget.filter((p) => p.name.endsWith('/Bacon_ButtonFrame'));
+  const button = widget.filter((p) => !plate.includes(p));
+  const token = attached('hero.choice.reroll.token');
+  parts.push(...plate);
   const spell = scene.spells['hero.armor'];
   const armor = spell
     ? partsOf(spell, loaded, { keepRoot: true, poses: ARMOR_CLOSED, take: (path) => /\/Armor_[LR]_mesh$/.test(path) })
@@ -168,8 +208,15 @@ function heroOption(scene: SecScene, loaded: Loaded): HeroOptionKit | null {
   const reroll = scene.actors['hero.choice.reroll'];
   const rerollBase = attachBase(scene, 'hero.choice.reroll', root);
   const rerollText = reroll && rerollBase ? nodeAt(reroll, '/ButtonFramed/Button/ButtonText') : null;
+  // The room right of the token up to the button's right end (a word wider than it would run onto the token).
+  const [tokenBox, buttonBox] = [boxOf(token.filter((p) => p.name.endsWith('/Token'))), boxOf(button)];
+  const rerollRoom = tokenBox.isEmpty() || buttonBox.isEmpty() || buttonBox.max.x <= tokenBox.max.x
+    ? null
+    : { x: (tokenBox.max.x + buttonBox.max.x) / 2, width: (buttonBox.max.x - tokenBox.max.x) * 0.82 };
   return {
     parts,
+    reroll: [...button, ...token],
+    rerollRoom,
     armor,
     armorText: spell ? nodeAt(spell, '/Armor/ArmorText', ARMOR_CLOSED, true) : null,
     nameText: nodeAt(card, '/RootObject/NameUberText'),
@@ -270,69 +317,113 @@ function endPose(path: string, pose: Readonly<Record<string, Pose>>, t: { p: num
   return { p: pose[path]?.p ?? t.p, r: pose[path]?.r ?? t.r, active };
 }
 
-/** The four corners of the combat table with their `*_FlipToCombat` clips (P2d, K1). */
+/**
+ * The four corners with the combat table's Animators (P2d, K1). Both faces are drawn: the combat one
+ * (`*_CombatPhase`) and the tavern one (`*_ShopPhase/NCE_GroundCorners_*`), off in the combat prefab but the face the
+ * corner turns up while it shows the tavern: the tavern table's corner FSM hides its own on COMBAT and shows it again
+ * 1.483 s after SHOP, when the corner has turned back (fsm.json `board:tavern|…/Corners/*_Corner`).
+ */
 function corners(board: SecInstance, loaded: Loaded): CornerRig[] {
   const world = hierarchy(board, true);
   const out: CornerRig[] = [];
   for (const a of board.animators ?? []) {
     if (!/\/Corners\/(BL|BR|TL|TR)_Corner$/.test(a.path)) continue;
-    const state = a.layers?.[0]?.states?.find((s) => /_FlipToCombat$/.test(s.name)) as { clip?: string; pose?: Record<string, Pose> | null } | undefined;
+    const states = (a.layers?.[0]?.states ?? []) as { name: string; clip?: string; pose?: Record<string, Pose> | null }[];
+    const toCombat = states.find((s) => /_FlipToCombat$/.test(s.name));
+    const toShop = states.find((s) => /_FlipToShop$/.test(s.name));
     const i = board.transforms.findIndex((t) => t.path === a.path);
     const t = board.transforms[i];
     const parent = t ? world[t.parent] : undefined;
     const self = world[i];
-    if (!state?.clip || !t || !parent || !self) continue;
+    if (!toCombat || !t || !parent || !self) continue;
+    // What the states' poses say of nodes inside the branches (scale, a node off) holds whatever the face.
+    const inner: Record<string, Pose> = {};
+    for (const st of [toCombat, toShop]) {
+      for (const [path, pose] of Object.entries(st?.pose ?? {})) {
+        if (path.startsWith(`${a.path}/`) && path.slice(a.path.length + 1).includes('/')) inner[path] = { ...inner[path], ...pose };
+      }
+    }
     const inv = self.clone().invert();
-    const nodes = partsOf(board, loaded, { keepRoot: true, take: (path) => path.startsWith(`${a.path}/`) }).map((part) => {
-      const branch = part.name.slice(a.path.length + 1).split('/')[0] ?? null;
-      const n = board.nodes.find((x) => x.path === part.name);
-      return { part, rel: inv.clone().multiply(part.matrix), branch, visible: n?.visible ?? false };
-    });
+    const nodes = partsOf(board, loaded, { keepRoot: true, poses: inner, take: (path) => path.startsWith(`${a.path}/`) }).map((part) => ({
+      part, rel: inv.clone().multiply(part.matrix), branch: part.name.slice(a.path.length + 1).split('/')[0] ?? null,
+    }));
+    const combat = endPose(a.path, toCombat.pose ?? {}, t);
     out.push({
-      path: a.path, clip: state.clip, parent, rest: { p: t.p, r: t.r, s: t.s }, end: endPose(a.path, state.pose ?? {}, t),
-      // A mesh the prefab hides inside its branch stays hidden whatever the clip does with the branch.
-      nodes: nodes.filter((n) => n.visible).map(({ part, rel, branch }) => ({ part, rel, branch })),
+      path: a.path,
+      clips: { combat: toCombat.clip ?? null, shop: toShop?.clip ?? null },
+      // Without a FlipToShop state: the corner at rest with the branches the other way round.
+      ends: { combat, shop: toShop ? endPose(a.path, toShop.pose ?? {}, t) : { p: t.p, r: t.r, active: flipped(combat.active) } },
+      parent, rest: { p: t.p, r: t.r, s: t.s }, nodes,
     });
   }
   return out;
 }
 
-/** Paths of the combat table the corner rigs draw: left out of the still table (`sectionKit`). */
-export function cornerPaths(kit: ScreenKit | null | undefined): string[] {
-  return (kit?.corners ?? []).map((c) => `${c.path}/`);
+function flipped(active: Readonly<Record<string, boolean>>): Record<string, boolean> {
+  return Object.fromEntries(Object.entries(active).map(([k, v]) => [k, !v]));
 }
 
-/**
- * Builds the screens' parts from the section; `clips` (the pack's clips.json) is fetched in the background for the
- * corners: a table drawn before it arrives stands in the clips' end pose.
- */
-export function screenKit(scene: SecScene, loaded: Loaded, clips: (() => Promise<ClipsDoc>) | null): ScreenKit {
+/** The corners of both tables the rigs draw, as path prefixes to leave out of the still tables. */
+function cornerPathsOf(rigs: readonly CornerRig[], tavern: SecInstance): ScreenKit['cornerPaths'] {
+  const names = new Set(rigs.map((r) => r.path.slice(r.path.lastIndexOf('/') + 1)));
+  return {
+    combat: rigs.map((r) => `${r.path}/`),
+    tavern: tavern.transforms.filter((t) => /\/Corners\/(BL|BR|TL|TR)_Corner$/.test(t.path) && names.has(name(t.path))).map((t) => `${t.path}/`),
+  };
+}
+
+/** Builds the screens' parts from the section (meshes of `SCREEN_ACTORS`, `SCREEN_SPELLS` and the boards loaded). */
+export function screenKit(scene: SecScene, loaded: Loaded): ScreenKit {
   const { place: placeKit, hero } = place(scene, loaded);
-  const kit: ScreenKit = {
+  const rigs = corners(scene.boards.combat, loaded);
+  return {
     hero: heroOption(scene, loaded),
     banner: banner(scene, loaded),
     confirm: confirm(scene, loaded),
     place: placeKit,
     placeHero: hero,
-    corners: corners(scene.boards.combat, loaded),
+    corners: rigs,
+    cornerPaths: cornerPathsOf(rigs, scene.boards.tavern),
     clips: new Map(),
   };
-  if (clips && kit.corners.length > 0) {
-    clips().then((doc) => {
-      for (const c of kit.corners) {
-        const clip = doc.clips[c.clip];
-        if (clip) kit.clips.set(c.clip, clip);
-      }
-    }, () => undefined);
+}
+
+/**
+ * Where the corners' clips are: the files the pack keeps per Animator (`scene.clips.animators[<path>].file`, provisional
+ * until P2f writes them), else the whole `clips.json`.
+ */
+export function cornerClipFiles(manifest: unknown, base: string, kit: ScreenKit): string[] {
+  const clips = isObject(manifest) && isObject(manifest.scene) && isObject(manifest.scene.clips) ? manifest.scene.clips : null;
+  if (!clips || kit.corners.length === 0) return [];
+  const byAnimator = isObject(clips.animators) ? clips.animators : null;
+  const own = kit.corners.map((c) => {
+    const entry = byAnimator?.[c.path];
+    return isObject(entry) && typeof entry.file === 'string' ? entry.file : null;
+  });
+  const files = own.every((f): f is string => f !== null) ? [...new Set(own)] : typeof clips.file === 'string' ? [clips.file] : [];
+  return files.map((f) => inPack(f, base));
+}
+
+/** Fetches the corners' clips (`cornerClipFiles`) into the kit; rejects when one cannot be read. */
+export async function loadCornerClips(kit: ScreenKit, files: readonly string[], fetch: (url: string) => Promise<ClipsDoc>): Promise<void> {
+  const wanted = new Set(kit.corners.flatMap((c) => [c.clips.combat, c.clips.shop]).filter((id): id is string => id !== null));
+  for (const doc of await Promise.all(files.map(fetch))) {
+    for (const id of wanted) {
+      const clip = doc.clips[id];
+      if (clip) kit.clips.set(id, clip);
+    }
   }
-  return kit;
+}
+
+function isObject(v: unknown): v is Record<string, unknown> {
+  return typeof v === 'object' && v !== null && !Array.isArray(v);
 }
 
 /** Every part of the kit (to free their geometry with the kit's). */
 export function screenParts(kit: ScreenKit | null | undefined): Part[] {
   if (!kit) return [];
   return [
-    ...(kit.hero ? [...kit.hero.parts, ...kit.hero.armor] : []),
+    ...(kit.hero ? [...kit.hero.parts, ...kit.hero.reroll, ...kit.hero.armor] : []),
     ...(kit.banner?.parts ?? []),
     ...(kit.confirm ? [...kit.confirm.active, ...kit.confirm.disabled] : []),
     ...Object.values(kit.place).flatMap((p) => Object.values(p.groups).flat()),

@@ -10,7 +10,6 @@ import { fetchBuffer, fetchJson } from '../fetch.ts';
 import { indicesWithin, meshGeometry, type RawMesh } from './buffers.ts';
 import { sectionKit, type FsmDoc, type SecScene } from './section.ts';
 import { inPack, PackError, type SceneSource } from '../pack.ts';
-import type { ClipsDoc } from '../screens/clips.ts';
 import { screenParts, type ScreenKit } from '../screens/kit.ts';
 
 /** One mesh of a template: geometry, matrix relative to the actor root, Unity materials per submesh. */
@@ -360,8 +359,7 @@ async function buildKit(src: SceneSource, models: Readonly<Record<string, PackMo
       json<SecScene>(src.file),
       src.fsm ? json<FsmDoc>(src.fsm).catch(() => null) : Promise.resolve(null),
     ]);
-    const clips = src.clips;
-    kit = await sectionKit(scene, fsm, packBase, fetchBuffer, clips ? () => json<ClipsDoc>(clips) : null);
+    kit = await sectionKit(scene, fsm, packBase, fetchBuffer);
   } else {
     const [r3d, pack] = await Promise.all([loadR3DKit(src.src), loadPackKit(models, packBase).catch(() => ({}))]);
     kit = { boards: r3d.boards, templates: { ...r3d.templates, ...pack } };
