@@ -8,11 +8,13 @@ import { readParticles, type CurveData, type EffectData, type MaterialData, type
 import { EffectDef, EffectInstance, LOD_INSTANCES, PARTICLE_BUDGET, ParticleWorld } from '../src/fx/world.ts';
 import { blendOf, mulOf } from '../src/fx/materials.ts';
 import { Playback } from '../src/playback.ts';
+import { boardTurnAt } from '../src/choreo.ts';
 import * as THREE from 'three';
 import type { BgStep } from '@hearthpulse/hpr';
 import { StepScenes } from '../src/scene.ts';
 import { CLIENT, KIND_MS, PART, PAUSE, STARS_FSM, starsBurstAt, VIDEO } from '../src/timings.ts';
 import { SceneEvents } from '../src/events.ts';
+import type { Obj } from '../src/model.ts';
 import { fixtureReplay, games, synthetic } from './fixtures.ts';
 
 const C = (s: number, n = s, m = s === n ? 0 : 3): CurveData => ({ m, s, n });
@@ -330,9 +332,14 @@ describe('the lane fx of the steps (research-particles.md §4.1)', () => {
     let seen = 0;
     replay.steps.forEach((s, i) => {
       const tl = steps.timeline(i);
+      const first = new Set<string>();
       for (const tr of tl.tracks) {
-        if (tr.lane !== 'summon' || tr.prop !== 'alpha') continue;
-        const e = fxEvents(tl, s, i).find((x) => x.key === tr.key && x.effect.startsWith('summon'));
+        // The summon's start: its first track (unseen while it hangs, it shows as it drops).
+        if (tr.lane !== 'summon' || tr.prop !== 'alpha' || first.has(tr.key)) continue;
+        first.add(tr.key);
+        const all = fxEvents(tl, s, i).filter((x) => x.key === tr.key && x.effect.startsWith('summon'));
+        expect(all.length).toBe(1);
+        const e = all[0];
         expect(e?.start).toBe(tr.start);
         expect(e?.board).toBe(tl.next.board);
         expect(e?.motion).toBeDefined();
@@ -349,7 +356,7 @@ describe('tails carried into the next steps, and none in a still step', () => {
   });
   const list: FxEvent[][] = [[ev(100)], [ev(50)], [ev(0, 'tavern')]];
   const boards = ['combat', 'combat', 'tavern'] as const;
-  const steps: FxSteps = { count: 3, events: (i) => list[i] ?? [], duration: () => 1000, board: (i) => boards[i] ?? 'tavern' };
+  const steps: FxSteps = { count: 3, events: (i) => list[i] ?? [], duration: () => 1000, board: (i) => boards[i] ?? 'tavern', object: () => undefined };
   const rows: FxAt[] = [];
   const LIMIT = 6000;
 
@@ -371,7 +378,7 @@ describe('tails carried into the next steps, and none in a still step', () => {
   it('a tavern’s tails do not come back in the next tavern after a short combat (review m2)', () => {
     const tav: FxEvent[][] = [[ev(0, 'tavern')], [ev(0)], [ev(0, 'tavern')]];
     const b = ['tavern', 'combat', 'tavern'] as const;
-    const s3: FxSteps = { count: 3, events: (i) => tav[i] ?? [], duration: () => 300, board: (i) => b[i] ?? 'tavern' };
+    const s3: FxSteps = { count: 3, events: (i) => tav[i] ?? [], duration: () => 300, board: (i) => b[i] ?? 'tavern', object: () => undefined };
     const n = playingAt(s3, 2, 10, 0, 'tavern', rows, LIMIT);
     expect(n).toBe(1);
     expect(rows[0]?.event).toBe(tav[2]?.[0]);
@@ -379,7 +386,7 @@ describe('tails carried into the next steps, and none in a still step', () => {
 
   it('a warped effect’s clock: the stars’ hover cut short', () => {
     const warped: FxEvent = { ...ev(0), warp: (t) => t * 2 };
-    const one: FxSteps = { count: 1, events: () => [warped], duration: () => 1000, board: () => 'combat' };
+    const one: FxSteps = { count: 1, events: () => [warped], duration: () => 1000, board: () => 'combat', object: () => undefined };
     playingAt(one, 0, 300, 0, 'combat', rows, LIMIT);
     expect(rows[0]?.t).toBeCloseTo(0.6, 12);
   });
@@ -389,6 +396,29 @@ describe('tails carried into the next steps, and none in a still step', () => {
     const first = rows[0];
     playingAt(steps, 1, 230, 0, 'combat', rows, LIMIT);
     expect(rows[0]).toBe(first);
+  });
+
+  it('a summon’s tail ends once its card has moved or gone; it stays while the card stands (QA K3b m15)', () => {
+    const dust: FxEvent = { ...ev(0), effect: 'summon', key: 'c5' };
+    const at = (x: number): Obj => ({ x, z: -3 }) as Obj;
+    const where: (Obj | undefined)[] = [at(1), at(1), undefined];
+    const s: FxSteps = { count: 3, events: (i) => (i === 0 ? [dust] : []), duration: () => 500, board: () => 'combat', object: (i) => where[i] };
+    expect(playingAt(s, 1, 100, 0, 'combat', rows, LIMIT)).toBe(1);
+    where[1] = at(1.5);
+    expect(playingAt(s, 1, 100, 0, 'combat', rows, LIMIT)).toBe(0);
+    expect(playingAt(s, 2, 100, 0, 'combat', rows, LIMIT)).toBe(0);
+    // Its own step draws it wherever the card goes; an effect on no card is carried as before.
+    expect(playingAt(s, 0, 100, 0, 'combat', rows, LIMIT)).toBe(1);
+    const flash: FxSteps = { ...s, events: (i) => (i === 0 ? [{ ...dust, effect: 'trigger' }] : []) };
+    expect(playingAt(flash, 1, 100, 0, 'combat', rows, LIMIT)).toBe(1);
+  });
+
+  it('an effect is not drawn from its `until` on: the burst at the gem once the hero rises (QA K3b m15)', () => {
+    const burst: FxEvent = { ...ev(0), until: 400 };
+    const one: FxSteps = { count: 2, events: (i) => (i === 0 ? [burst] : []), duration: () => 1000, board: () => 'combat', object: () => undefined };
+    expect(playingAt(one, 0, 399, 0, 'combat', rows, LIMIT)).toBe(1);
+    expect(playingAt(one, 0, 400, 0, 'combat', rows, LIMIT)).toBe(0);
+    expect(playingAt(one, 1, 10, 0, 'combat', rows, LIMIT)).toBe(0);
   });
 });
 
@@ -647,7 +677,7 @@ describe('the lane: combat end, the second queue, what is loaded', () => {
     expect(fight(4).some((e) => e.effect === 'hero.death')).toBe(false);
   });
 
-  it('the second queue: coins of a purchase, a sale, a trigger, offers landing over the tavern', () => {
+  it('the second queue: coins of a purchase, a sale, a trigger', () => {
     const seen = new Set<string>();
     for (const name of games) {
       const replay = fixtureReplay(name);
@@ -660,11 +690,10 @@ describe('the lane: combat end, the second queue, what is loaded', () => {
         if (k === 'Buy') { expect(has('coins.buy'), `${name} ${String(i)}`).toBe(true); seen.add(k); }
         if (k === 'Sell' && s.frame.actor) { expect(has('sell')).toBe(true); seen.add(k); }
         if (k === 'Trigger' && s.frame.actor) { expect(has('trigger')).toBe(true); seen.add(k); }
-        for (const e of events) if (e.effect === 'summon.opponent' && k === 'TurnStart') { expect(e.board).toBe('tavern'); seen.add('offers'); }
         for (const e of events) if (e.effect === 'buff') expect(e.stopAt).toBe(1.2);
       });
     }
-    expect([...seen].sort()).toEqual(['Buy', 'Sell', 'Trigger', 'offers']);
+    expect([...seen].sort()).toEqual(['Buy', 'Sell', 'Trigger']);
   });
 
   it('a venom used up in the attack still loads its bottle (QA K3b Q1)', () => {
@@ -717,19 +746,70 @@ describe('the last round of QA K3b (Q9-Q11, m10-m13)', () => {
         if (!e.effect.startsWith('summon') || !e.warp) continue;
         if (e.effect === 'summon' && s.frame.kind !== 'Play') expect(e.warp(CLIENT.spawn / 1000)).toBeCloseTo(0.983, 9);
         expect(e.warp(5)).toBeGreaterThan(5);
-        if (s.frame.kind === 'TurnStart' || s.frame.kind === 'Refresh') expect(e.keep).toBe(0.25);
         seen++;
       }
     });
     expect(seen).toBeGreaterThan(0);
   });
 
-  it('Bob’s offers keep a quarter of their particles: seven of them inside the budget (m10)', () => {
-    const data = effect([system({ count: 700, main: { ...system().main, lifetime: C(2) } })]);
-    const def = new EffectDef('summon.opponent', data, () => null);
-    const kept = new EffectInstance(def, { seed: 1, place: { at: [0, 0, 0], yaw: 0, scale: 1 }, keep: 0.25 });
-    expect(kept.parts[0]?.b.n).toBe(175);
-    expect(7 * 175).toBeLessThan(PARTICLE_BUDGET);
+  it('the second queue on a synthetic game: freeze and frozen, a trigger, taunt and windfury gained, a reborn', () => {
+    const replay = synthetic([
+      'E 1 L PLAY 0 TB_BaconShop_HERO_01 HERO HEALTH=30', 'T 1 10',
+      'E 3 B PLAY 1 BG26_146 MINION ATK=3 HEALTH=3 TECH_LEVEL=1', 'E 4 B PLAY 2 BG26_146 MINION ATK=3 HEALTH=3 TECH_LEVEL=1',
+      'E 7 L PLAY 1 BG26_146 MINION ATK=3 HEALTH=3 TECH_LEVEL=1',
+      'M FREEZE - -', 'V 3 FROZEN 1', 'V 4 FROZEN 1',
+      'M TRIGGER 7 -', 'V 7 TAUNT 1', 'V 7 WINDFURY 1',
+      'F 1 20', 'E 6 O PLAY 0 BG20_HERO_102 HERO HEALTH=30', 'E 8 O PLAY 1 BG26_146 MINION ATK=3 HEALTH=3 REBORN=1 TECH_LEVEL=1',
+      'M ATTACK 7 8', 'V 8 DAMAGE 3', 'V 7 DAMAGE 3', 'M DEATHS - -', 'Y 8', 'Y 7',
+      'E 9 O PLAY 1 BG26_146 MINION ATK=3 HEALTH=1 TECH_LEVEL=1',
+      'f TIE 0 0', 'X 9', 'X 6', 'T 2 60',
+    ]);
+    const steps = new StepScenes(replay);
+    const of = (kind: string): [string, string][] => {
+      const i = replay.steps.findIndex((st) => st.frame.kind === kind);
+      return fxEvents(steps.timeline(i), replay.steps[i] as BgStep, i).map((e) => [e.effect, e.key]);
+    };
+    expect(of('Freeze')).toEqual(expect.arrayContaining([['freeze', ''], ['frozen', 'c3'], ['frozen', 'c4']]));
+    expect(of('Trigger')).toEqual(expect.arrayContaining([['trigger', 'c7'], ['taunt', 'c7'], ['windfury.burst', 'c7']]));
+    expect(of('Deaths')).toEqual(expect.arrayContaining([['death', 'c8'], ['death', 'c7'], ['reborn', 'c9'], ['summon.opponent', 'c9']]));
+  });
+
+  it('a triple at the start of a turn comes together over the tavern, once the table has turned (QA K3b Q11)', () => {
+    const replay = synthetic([
+      'E 1 L PLAY 0 TB_BaconShop_HERO_01 HERO HEALTH=30', 'T 1 10', 'F 1 20', 'E 6 O PLAY 0 BG20_HERO_102 HERO HEALTH=30',
+      'f TIE 0 0', 'X 6', 'T 2 60', 'E 30 L HAND 0 BG26_146_G MINION ATK=6 HEALTH=6 PREMIUM=1 TECH_LEVEL=1',
+    ]);
+    const steps = new StepScenes(replay);
+    const i = replay.steps.findIndex((st) => st.frame.kind === 'TurnStart' && st.frame.turn === 2);
+    const tl = steps.timeline(i);
+    const triple = fxEvents(tl, replay.steps[i] as BgStep, i).filter((e) => e.effect === 'triple.merge');
+    expect(triple.map((e) => [e.key, e.run, e.board])).toEqual([['c30', 'hand', 'tavern']]);
+    expect(triple[0]?.start).toBe(boardTurnAt(tl));
+    expect(boardTurnAt(tl)).toBeGreaterThan(0);
+  });
+
+  it('Bob’s new row lands without particles, as in the recording (QA K3b m16)', () => {
+    const replay = fixtureReplay('battlegrounds-steps');
+    const steps = new StepScenes(replay);
+    let rows = 0;
+    replay.steps.forEach((s, i) => {
+      if (s.frame.kind !== 'Refresh' && s.frame.kind !== 'TurnStart') return;
+      const offers = new Set(Object.values(steps.snapshot(i).objects).filter((o) => o.side === 'B').map((o) => o.key));
+      expect(fxEvents(steps.timeline(i), s, i).filter((e) => offers.has(e.key))).toEqual([]);
+      rows += offers.size > 0 ? 1 : 0;
+    });
+    expect(rows).toBeGreaterThan(0);
+  });
+
+  it('the end of round’s effects end as the winner’s hero rises from its gem (QA K3b m15)', () => {
+    const steps = new StepScenes(synthetic(lossWithout(true)));
+    const i = end(steps);
+    const tl = steps.timeline(i);
+    const stars = fxEvents(tl, steps.replay.steps[i] as BgStep, i).filter((e) => e.effect === 'end.round.hero');
+    expect(stars.length).toBe(1);
+    const rise = Math.min(...tl.tracks.filter((tr) => tr.key === 'c6' && tr.lane === 'windup').map((tr) => tr.start));
+    expect(rise).toBe(starsBurstAt(1) + VIDEO.burstFade);
+    expect(stars[0]?.until).toBe(rise);
   });
 
   it('a triple on a hand card and the burst at the hero’s gem draw over the hand (Q8)', () => {

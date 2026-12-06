@@ -15,6 +15,8 @@ export const TEXT = {
   name: (cardId: string): string => `heroName.${cardId}`,
   /** The armor's number on its shield (0-99). */
   armor: (n: number): string => `armor.${n}`,
+  /** A hero's health on its gem (0-99). */
+  health: (n: number): string => `health.${n}`,
   /** The Recruit sign's name, the end turn plate's word in a combat, a Discover's headline and Hide. */
   recruit: 'phase.recruit',
   endTurnCombat: 'endTurn.combat',

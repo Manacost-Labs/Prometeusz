@@ -65,7 +65,7 @@ describe('the preview of a card the table moves', () => {
       getBoundingClientRect: () => box(1600, 900),
     };
     const layer = { append: () => undefined, getBoundingClientRect: () => box(1600, 1000) };
-    const spot: { value: CardSpot | null } = { value: { cardId: 'BG21_001', left: 300, top: 400, width: 120, height: 150 } };
+    const spot: { value: CardSpot | null } = { value: { cardId: 'BG21_001', left: 300, top: 400, width: 120, height: 150, hero: false } };
     const scene = { cardAt: () => spot.value } as unknown as ReplayScene;
     // A list of sources or a URL base, whichever the preview takes: either gives a picture here.
     const sources = (() => ['https://cdn.invalid/BG21_001.webp']) as never;
@@ -80,7 +80,7 @@ describe('the preview of a card the table moves', () => {
     await vi.advanceTimersByTimeAsync(200);
     const top = img.style.top;
     expect(top).toBeDefined();
-    spot.value = { cardId: 'BG21_001', left: 300, top: 250, width: 120, height: 150 };
+    spot.value = { cardId: 'BG21_001', left: 300, top: 250, width: 120, height: 150, hero: false };
     preview.refresh();
     expect(img.style.top).not.toBe(top);
     expect(img.classes).toEqual([]);
@@ -93,5 +93,40 @@ describe('the preview of a card the table moves', () => {
     spot.value = null;
     preview.refresh();
     expect(img.classes).toEqual(['hp-preview--out']);
+  });
+});
+
+describe('a hero under the pointer: its card is the scene\'s own (P4f)', () => {
+  it('no picture is made; the scene draws the card while the hero is under the pointer, and takes it away after', async () => {
+    const handlers = new Map<string, (e: unknown) => void>();
+    const made: string[] = [];
+    const doc = {
+      createElement: () => { made.push('img'); return {}; },
+      defaultView: { addEventListener: () => undefined, removeEventListener: () => undefined },
+    };
+    const canvas = {
+      addEventListener: (type: string, fn: (e: unknown) => void) => { handlers.set(type, fn); },
+      removeEventListener: () => undefined,
+      getBoundingClientRect: () => ({ left: 0, top: 0, width: 1600, height: 900 }) as DOMRect,
+    };
+    const layer = { append: () => undefined, getBoundingClientRect: () => canvas.getBoundingClientRect() };
+    const spot: { value: CardSpot | null } = { value: { cardId: 'BG27_HERO_801', left: 250, top: 400, width: 80, height: 80, hero: true } };
+    const asked: ({ x: number; y: number } | null)[] = [];
+    const scene = {
+      cardAt: () => spot.value,
+      previewHero: (at: { x: number; y: number } | null) => { asked.push(at); return at !== null; },
+    } as unknown as ReplayScene;
+    const preview = new HoverPreview(doc as unknown as Document, layer as unknown as HTMLElement, canvas as unknown as HTMLCanvasElement, scene, () => ['https://cdn.invalid/x.webp']);
+    handlers.get('pointermove')?.({ pointerType: 'mouse', clientX: 290, clientY: 440 });
+    await vi.advanceTimersByTimeAsync(200);
+    expect(asked).toEqual([{ x: 290, y: 440 }]);
+    expect(made).toEqual([]);
+    // The table moves, the hero stays under the pointer: the card stays.
+    preview.refresh();
+    expect(asked).toHaveLength(1);
+    spot.value = null;
+    preview.refresh();
+    expect(asked).toEqual([{ x: 290, y: 440 }, null]);
+    preview.dispose();
   });
 });

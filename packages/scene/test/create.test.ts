@@ -3,13 +3,15 @@
 // after it (m15, QA Q9), a pack-error before anyone listened (m14).
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ReplayScene, SceneOptions } from '../src/index.ts';
-import type { SceneState } from '../src/model.ts';
+import type { Obj, SceneState } from '../src/model.ts';
+import { project } from '../src/layout.ts';
+import type { ScreenKit } from '../src/screens/kit.ts';
 import { CARD_IMAGE_BASE, PackError } from '../src/pack.ts';
 import type { ActorContext } from '../src/render/actors.ts';
 import { boardTurnAt, crossfadeAlpha } from '../src/choreo.ts';
-import { createSceneWith, neededTemplates, StepScenes, type SceneDeps, type SceneViewPart } from '../src/scene.ts';
-import { VIDEO } from '../src/timings.ts';
-import { fixtureReplay } from './fixtures.ts';
+import { createSceneWith, FX_WAIT_MS, neededTemplates, StepScenes, type SceneDeps, type SceneViewPart } from '../src/scene.ts';
+import { KIND_MS, PAUSE, VIDEO } from '../src/timings.ts';
+import { fixtureReplay, synthetic } from './fixtures.ts';
 
 const BASE = 'http://localhost/replay-assets/b/';
 const BOARD = `${BASE}scene/tex/board.webp`;
@@ -250,5 +252,106 @@ describe('the board turn cross-fades only while a step plays (review P4d m1, m3)
     tick(5001);
     expect(tick(5001 + turn + 20)).toBe(0);
     scene.dispose();
+  });
+});
+
+describe('pictures to the GPU and the particles in the frame loop (QA K3b, the last round)', () => {
+  it('pictures that arrive together go to the GPU one a frame, after its draw (risk 2)', async () => {
+    const frames: ((now: number) => void)[] = [];
+    vi.stubGlobal('requestAnimationFrame', (cb: (now: number) => void) => { frames.push(cb); return frames.length; });
+    const log = { disposed: [] as boolean[], uploads: 0 };
+    const scene = await start({ kit, view: fakeView(log) }, 'load');
+    const frame = (): void => { frames.at(-1)?.(0); };
+    // What was queued before (the table) goes first.
+    for (let k = 0; k < 5; k++) frame();
+    const base = log.uploads;
+    const cards = [...images.byUrl.keys()].filter((u) => u !== BOARD && !u.startsWith(CARD_IMAGE_BASE)).slice(0, 3);
+    expect(cards.length).toBe(3);
+    for (const url of cards) images.fire(url, 'load', { width: 256, height: 256 });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(log.uploads).toBe(base);
+    frame();
+    expect(log.uploads).toBe(base + 1);
+    frame();
+    expect(log.uploads).toBe(base + 2);
+    frame();
+    frame();
+    expect(log.uploads).toBe(base + 3);
+    scene.dispose();
+  });
+
+  it('a pack without particles.json: a combat end with damage does not wait for the stars (m13)', async () => {
+    const replay = synthetic([
+      'E 1 L PLAY 0 TB_BaconShop_HERO_01 HERO HEALTH=30', 'T 1 10', 'F 1 20', 'E 6 O PLAY 0 BG20_HERO_102 HERO HEALTH=30',
+      'E 7 O PLAY 1 BG26_146 MINION ATK=3 HEALTH=3 TECH_LEVEL=1', 'f LOSS 5 0', 'V 1 DAMAGE 5', 'X 7', 'X 6', 'T 2 60',
+    ]);
+    const scene = createSceneWith(canvas, { ...options(), replay }, { kit, view: fakeView({ disposed: [], uploads: 0 }) });
+    await vi.advanceTimersByTimeAsync(0);
+    images.fire(BOARD, 'load');
+    await vi.advanceTimersByTimeAsync(2500);
+    const ready = await scene;
+    const i = replay.steps.findIndex((s) => s.frame.kind === 'CombatEnd');
+    expect(ready.durationOf(i)).toBe(KIND_MS.CombatEnd + PAUSE);
+    expect(new StepScenes(replay).duration(i)).toBeGreaterThan(KIND_MS.CombatEnd + PAUSE);
+    ready.dispose();
+  });
+
+  it('a particles.json that never comes holds the first step at most 1 s past the kit (m4, AC8)', async () => {
+    vi.stubGlobal('fetch', () => new Promise<never>(() => undefined));
+    let warmed = -1;
+    const make = fakeView({ disposed: [], uploads: 0 });
+    const view: SceneDeps['view'] = (c, ctx) => ({ ...make(c, ctx), warmUp: () => { warmed = Date.now(); } });
+    const o = { ...options(), pack: { baseUrl: BASE, manifest: { scene: { particles: { file: 'scene/particles.json' } } } } };
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    const t0 = Date.now();
+    const created = createSceneWith(canvas, o, { kit, view });
+    created.catch(() => undefined);
+    await vi.advanceTimersByTimeAsync(FX_WAIT_MS - 1);
+    expect(warmed).toBe(-1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(warmed - t0).toBe(FX_WAIT_MS);
+    images.fire(BOARD, 'load');
+    await vi.advanceTimersByTimeAsync(2500);
+    (await created).dispose();
+  });
+});
+
+describe('the hero card under the cursor (P4f)', () => {
+  it('drawn by the scene over its state for a hero, never for another card; a pack without the actor gives none', async () => {
+    const overs: unknown[] = [];
+    const make = fakeView({ disposed: [], uploads: 0 });
+    const view: SceneDeps['view'] = (c, ctx) => ({ ...make(c, ctx), draw: (...a: unknown[]) => { overs.push(a[5]); } });
+    const screens = {
+      hero: { parts: [], plate: [], health: [], reroll: [], token: [], armor: [] }, banner: null, confirm: null, place: {},
+      placeHero: [], corners: [], cornerPaths: { tavern: [], combat: [] }, clips: new Map(), turnSign: null, endTurn: null,
+      choiceBanner: null, choiceHide: null,
+    } as unknown as ScreenKit;
+    const withCard: SceneDeps['kit'] = (...a) => kit(...a).then((k) => ({ ...k, screens }));
+    const o = options();
+    const i = o.replay.steps.findIndex((s) => s.frame.kind === 'Attack');
+    const point = (s: SceneState, test: (ob: Obj) => boolean): { x: number; y: number } => {
+      const ob = Object.values(s.objects).find(test) as Obj;
+      const [x, y] = project([ob.x, ob.y, ob.z], 1600, 900);
+      return { x, y };
+    };
+    for (const [deps, card] of [[{ kit, view }, false], [{ kit: withCard, view }, true]] as const) {
+      const scene = await start(deps, 'load');
+      await scene.show(i, { animate: false, speed: 1 });
+      const debug = (scene as unknown as { debug: { state(): SceneState; draw(): void } }).debug;
+      const state = debug.state();
+      expect(scene.previewHero(point(state, (ob) => ob.kind === 'hero' && ob.side === 'O'))).toBe(card);
+      debug.draw();
+      const over = overs.at(-1) as Obj | null;
+      expect(over?.kind ?? null).toBe(card ? 'screen' : null);
+      if (card) expect(over?.cardId).toBe(Object.values(state.objects).find((ob) => ob.kind === 'hero' && ob.side === 'O')?.cardId);
+      expect(scene.previewHero(point(state, (ob) => ob.kind === 'minion'))).toBe(false);
+      debug.draw();
+      expect(overs.at(-1)).toBeNull();
+      if (card) {
+        expect(scene.previewHero(point(state, (ob) => ob.kind === 'leader'))).toBe(true);
+        expect(scene.previewHero(null)).toBe(false);
+      }
+      scene.dispose();
+    }
   });
 });

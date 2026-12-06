@@ -2,7 +2,7 @@ import type { BgFrame, BgStep, StepKind } from '@hearthpulse/hpr';
 import { describe, expect, it } from 'vitest';
 import { choreograph, sceneAt, type Lane, type Timeline, type Track } from '../src/choreo.ts';
 import { HERO_STOP, MINION_STOP, OPPOSING_HERO, project } from '../src/layout.ts';
-import type { SceneState } from '../src/model.ts';
+import type { Obj, SceneState } from '../src/model.ts';
 import { StepScenes } from '../src/scene.ts';
 import { snapshot } from '../src/snapshot.ts';
 import { CLIENT, endRoundLead, KIND_MS, PART, PAUSE, VIDEO } from '../src/timings.ts';
@@ -271,14 +271,26 @@ describe('combat order of wave 1 (AC11)', () => {
     const { tl } = stepOf('CombatEnd');
     const lead = endRoundLead(Object.values(tl.prev.objects).filter((o) => o.kind === 'minion' && o.side === 'L').length);
     expect(lead).toBeGreaterThan(0);
-    // The hero hits as the last survivor's stars burst at its gem (QA K3b Q5).
+    // The hero rises once the last survivor's stars have burst at its gem and faded (QA K3b Q9), and hits after it.
     expect(tl.impact).toBe(lead + PART.heroImpact);
-    expect(Math.min(...tl.tracks.filter((t) => t.key === 'c1').map((t) => t.start))).toBe(lead);
+    expect(Math.min(...tl.tracks.filter((t) => t.key === 'c1' && t.prop !== 'attack').map((t) => t.start))).toBe(lead);
     const number = tl.tracks.find((t) => t.prop === 'splatValue' && t.to === 4);
     expect(number?.key).toBe('c6');
     expect(number?.start).toBe(lead + PART.heroImpact + VIDEO.heroSplat);
     expect(tl.duration).toBe(KIND_MS.CombatEnd + lead + PAUSE);
     expect(tl.tracks.some((t) => t.key === 'c1' && t.lane === 'lunge')).toBe(true);
+  });
+
+  it('CombatEnd: the winner’s attack gem shows its tier, then the damage from the stars’ burst, gone at the step’s end (P4f)', () => {
+    const { tl } = stepOf('CombatEnd');
+    const lead = endRoundLead(Object.values(tl.prev.objects).filter((o) => o.kind === 'minion' && o.side === 'L').length);
+    const burst = lead - VIDEO.burstFade;
+    const tier = tl.prev.tier;
+    expect(sceneAt(tl, 0).objects.c1?.attack).toBe(tier > 0 && tier < 4 ? tier : 0);
+    expect(sceneAt(tl, burst - 1).objects.c1?.attack).toBe(tier > 0 && tier < 4 ? tier : 0);
+    expect(sceneAt(tl, burst).objects.c1?.attack).toBe(4);
+    expect(sceneAt(tl, tl.duration - 1).objects.c1?.attack).toBe(4);
+    expect(sceneAt(tl, tl.duration).objects.c1?.attack).toBe(tl.next.objects.c1?.attack);
   });
 });
 
@@ -605,21 +617,38 @@ describe("the hero's attack (recording 1136 -> 1175, clip HeroAttack_Attack_Frie
 });
 
 describe('P4d: the summon as the client plays it (AllyInPlaySpawn, Actor_Summon_In, Card_Play_Ally_Spawn_Minion)', () => {
-  it('there at once high over its slot, hangs, drops leaning towards the camera, lands upright; the glow fades in and out; the step holds 1.167 s', () => {
+  it('high over its slot unseen, hangs, shows as it drops leaning and turning by the clip, lands upright; the glow fades in and out', () => {
     const { tl } = stepOf('Deaths', 0);
     const key = 'c9';
     const start = tl.tracks.find((t) => t.key === key && t.prop === 'alpha')?.start as number;
     const at = (t: number): SceneState['objects'][string] => sceneAt(tl, start + t).objects[key] as SceneState['objects'][string];
     const k = tl.next.objects[key]?.scale as number;
-    expect(at(1).alpha).toBe(1);
+    // Unseen while it hangs, see-through as it drops, whole as it lands (recording 966-980, 981-986, 987).
+    expect(at(1).alpha).toBe(0);
+    expect(at(CLIENT.spawnHang - 1).alpha).toBe(0);
+    expect(at((CLIENT.spawnHang + CLIENT.spawn) / 2).alpha).toBeCloseTo(0.5, 6);
+    expect(at(CLIENT.spawn).alpha).toBe(1);
     expect(at(0).lift).toBeCloseTo(3.205 * k, 3);
     expect(at(CLIENT.spawnHang).lift).toBeCloseTo(3.057 * k, 3);
-    expect(at(CLIENT.spawnHang + CLIENT.spawnDrop).tilt).toBeCloseTo(CLIENT.spawnLean, 3);
+    // The clip's turn at its keys: 41.3° about X and 19.8° about Z at 0.4 s, 49.6° and 10.3° at 0.467 s.
+    expect(at(400).tilt).toBeCloseTo(-41.3, 6);
+    expect(at(400).roll).toBeCloseTo(19.8, 6);
+    expect(at(467).tilt).toBeCloseTo(-49.6, 6);
+    expect(at(467).roll).toBeCloseTo(10.3, 6);
     expect(at(CLIENT.spawn).lift).toBe(0);
     expect(at(CLIENT.spawn).tilt).toBe(0);
+    expect(at(CLIENT.spawn).roll).toBe(0);
     expect(at(CLIENT.summonGlowIn).summon).toBeCloseTo(1, 6);
     expect(at(CLIENT.summonGlowIn + CLIENT.summonGlowOut).summon).toBe(0);
-    expect(tl.duration).toBeGreaterThanOrEqual(start + CLIENT.summonIn + PAUSE);
+  });
+
+  it('a deathrattle’s summon starts 0.217 s after its minion vanished; the step ends as before (frames 945 -> 958 -> 1022)', () => {
+    const { tl } = stepOf('Deaths', 0);
+    const vanish = tl.tracks.find((t) => t.lane === 'death' && t.prop === 'alpha') as { start: number; dur: number };
+    const start = tl.tracks.find((t) => t.key === 'c9' && t.prop === 'alpha')?.start as number;
+    expect(start).toBe(vanish.start + vanish.dur + VIDEO.summonAfterDeath);
+    expect(tl.duration).toBeGreaterThanOrEqual(start + CLIENT.summonIn - VIDEO.summonAfterDeath + PAUSE);
+    expect(tl.duration).toBe(Math.max(KIND_MS.Deaths, vanish.start + vanish.dur + CLIENT.summonIn) + PAUSE);
   });
 });
 
@@ -676,5 +705,72 @@ describe('P4d: by the recording', () => {
     const steps = new StepScenes(AC11);
     const first = AC11.steps.findIndex((s) => s.frame.kind === 'CombatStart');
     for (let i = 0; i < AC11.steps.length; i++) expect(steps.snapshot(i).glow).toBe(i >= first ? 1 : 0);
+  });
+});
+
+describe('P4f: a hit as the recording and the client play it (AllyAttack_IMPACT_Hit, splats, gems)', () => {
+  const replay = synthetic([
+    'E 1 L PLAY 0 TB_BaconShop_HERO_01 HERO HEALTH=30', 'T 1 10', 'F 1 20', 'E 2 O PLAY 0 BG20_HERO_102 HERO HEALTH=30 ARMOR=5',
+    'E 4 O PLAY 1 BG26_146 MINION ATK=3 HEALTH=5 TECH_LEVEL=1', 'E 5 O PLAY 2 BG26_146 MINION ATK=3 HEALTH=5 DIVINE_SHIELD=1 TECH_LEVEL=1',
+    'E 7 L PLAY 1 BG26_146 MINION ATK=2 HEALTH=9 TECH_LEVEL=1',
+    'M ATTACK 7 4', 'V 4 DAMAGE 2', 'V 7 DAMAGE 3',
+    'M ATTACK 7 5', 'V 5 DIVINE_SHIELD 0', 'V 7 DAMAGE 6',
+    'M ATTACK 1 2', 'V 2 ARMOR 2',
+    'f WIN 0 3', 'X 2', 'T 2 60',
+  ]);
+  const steps = new StepScenes(replay);
+  const attacks = replay.steps.map((s, i) => (s.frame.kind === 'Attack' ? i : -1)).filter((i) => i >= 0);
+  const at = (i: number, t: number, key: string): Obj => sceneAt(steps.timeline(i), t).objects[key] as Obj;
+
+  it('the hit minion bounces twice, grows and rocks by the clip; no shake', () => {
+    const i = attacks[0] as number;
+    const impact = steps.timeline(i).impact as number;
+    const k = steps.snapshot(i).objects.c4?.scale as number;
+    expect(at(i, impact + 250, 'c4').lift).toBeCloseTo(0.36 * k, 6);
+    expect(at(i, impact + 333, 'c4').lift).toBeCloseTo(0, 6);
+    expect(at(i, impact + 383, 'c4').lift).toBeCloseTo(0.318 * k, 6);
+    expect(at(i, impact + 250, 'c4').pop).toBeCloseTo(0.152 / 0.14, 6);
+    expect(at(i, impact + 250, 'c4').tilt).toBeCloseTo(-22.4, 6);
+    expect(at(i, impact + 250, 'c4').roll).toBeCloseTo(-14.4, 6);
+    expect(at(i, impact + 383, 'c4').tilt).toBeCloseTo(14.6, 6);
+    const rest = at(i, impact + CLIENT.impactHit, 'c4');
+    expect([rest.lift, rest.pop, rest.tilt, rest.roll]).toEqual([0, 0, 0, 0]);
+    expect('shake' in rest).toBe(false);
+  });
+
+  it('a divine shield takes the hit without the clip; so does a hero (recording 881-893, 1153-1172)', () => {
+    const shielded = steps.timeline(attacks[1] as number).tracks.filter((tr) => tr.key === 'c5' && tr.lane === 'impact');
+    expect(shielded).toEqual([]);
+    const hero = steps.timeline(attacks[2] as number).tracks.filter((tr) => tr.key === 'c2' && ['lift', 'pop', 'tilt', 'roll', 'hurt'].includes(tr.prop));
+    expect(hero).toEqual([]);
+  });
+
+  it('a splat shows small, whole, and grows past its size (882 -> 887 -> 893)', () => {
+    const i = attacks[0] as number;
+    const impact = steps.timeline(i).impact as number;
+    const first = at(i, impact + 17, 'c4').splat;
+    expect(first).toBeGreaterThan(0);
+    expect(first).toBeLessThan(0.5);
+    expect(at(i, impact + 117, 'c4').splat).toBeGreaterThan(1);
+    expect(at(i, impact + VIDEO.splatGrow, 'c4').splat).toBeCloseTo(1, 6);
+  });
+
+  it('the hit minions\' health gems jump with their numbers, the attacker\'s too', () => {
+    const i = attacks[0] as number;
+    const impact = steps.timeline(i).impact as number;
+    const up = VIDEO.hurt * 0.4;
+    for (const key of ['c4', 'c7']) {
+      expect(at(i, impact + up, key).hurt).toBeCloseTo(1, 6);
+      expect(at(i, impact + up, key).health).toBe(steps.snapshot(i).objects[key]?.health);
+      expect(at(i, impact + VIDEO.hurt, key).hurt).toBe(0);
+    }
+  });
+
+  it('the attacking hero shows its attack on its gem through its step (recording 1136-1165)', () => {
+    const i = attacks[2] as number;
+    const tl = steps.timeline(i);
+    expect(at(i, 1, 'c1').attack).toBe(3);
+    expect(at(i, tl.duration - 1, 'c1').attack).toBe(3);
+    expect(sceneAt(tl, tl.duration).objects.c1?.attack).toBe(steps.snapshot(i).objects.c1?.attack);
   });
 });

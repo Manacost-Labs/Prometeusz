@@ -9,6 +9,7 @@ import type { Kit, Part, Template, TemplateName } from './kit.ts';
 import { actorFx, makeMaterial, setMainTexture, type ActorFx, type SceneMaterial, type TexGetter } from './materials.ts';
 import { PALETTE } from '../palette.ts';
 import { formatStat, TONES, type Digits } from './numbers.ts';
+import { VIDEO } from '../timings.ts';
 
 export interface ActorContext {
   kit: Kit;
@@ -108,6 +109,40 @@ class Num {
   }
 }
 
+/**
+ * The health gem and its number jumping as damage changes the number (`Obj.hurt`): their meshes scaled about the
+ * number's place.
+ */
+class GemJump {
+  private readonly parts: { mesh: THREE.Object3D; base: THREE.Matrix4 }[] = [];
+  private readonly at = new THREE.Vector3();
+  private shown = 0;
+
+  constructor(meshes: readonly THREE.Object3D[], at: THREE.Matrix4 | null) {
+    for (const mesh of meshes) this.parts.push({ mesh, base: mesh.matrix.clone() });
+    if (at) this.at.setFromMatrixPosition(at);
+  }
+
+  set(hurt: number): void {
+    if (hurt === this.shown) return;
+    this.shown = hurt;
+    const s = 1 + VIDEO.hurtGrow * hurt;
+    JUMP.makeTranslation(this.at.x, this.at.y, this.at.z).multiply(SCALE.makeScale(s, s, s)).multiply(BACK.makeTranslation(-this.at.x, -this.at.y, -this.at.z));
+    for (const p of this.parts) {
+      p.mesh.matrix.multiplyMatrices(JUMP, p.base);
+      p.mesh.matrixWorldNeedsUpdate = true;
+    }
+  }
+}
+const JUMP = new THREE.Matrix4();
+const SCALE = new THREE.Matrix4();
+const BACK = new THREE.Matrix4();
+
+/** The meshes of a group whose part lies under `HealthObject`. */
+function healthGem(group: THREE.Object3D): THREE.Object3D[] {
+  return group.children.filter((m) => m.name.includes('/HealthObject/'));
+}
+
 /** A flat textured quad lying on the table (Unity XZ plane), top of the image towards +z; its faces point down, so
  * its materials are double-sided. `cut`: the share of the image's height left out at its bottom. */
 function flatQuad(w: number, h: number, cut = 0): THREE.BufferGeometry {
@@ -143,6 +178,7 @@ function flatMaterial(fx: ActorFx, round = false): THREE.ShaderMaterial {
 
 const scaleOf = new THREE.Vector3();
 const tiltOf = new THREE.Matrix4();
+const rollOf = new THREE.Matrix4();
 
 export abstract class Actor {
   readonly root = new THREE.Group();
@@ -162,15 +198,16 @@ export abstract class Actor {
     this.root.add(this.body);
   }
 
-  /** Draws the object as it is at this moment. `time` (s) drives the shake. */
-  apply(o: Obj, time: number): void {
+  /** Draws the object as it is at this moment. */
+  apply(o: Obj): void {
     const s = o.scale * (1 + 0.14 * o.pop);
-    const shake = o.shake > 0 ? Math.sin(time * 70) * 0.06 * o.shake : 0;
     const m = this.root.matrix;
     m.makeRotationY((o.rot * Math.PI) / 180);
+    // Unity's order: Y, then X, then Z (`Quaternion.Euler`).
     if (o.tilt !== 0) m.multiply(tiltOf.makeRotationX((o.tilt * Math.PI) / 180));
+    if (o.roll !== 0) m.multiply(rollOf.makeRotationZ((o.roll * Math.PI) / 180));
     m.scale(scaleOf.set(s, s, s));
-    m.setPosition(o.x + shake, o.y + o.lift, o.z);
+    m.setPosition(o.x, o.y + o.lift, o.z);
     this.root.matrixWorldNeedsUpdate = true;
     this.root.visible = o.alpha > 0.001 || o.splat > 0.001;
     this.body.visible = o.alpha > 0.001;
@@ -262,11 +299,14 @@ class Splat {
     this.group.removeFromParent();
   }
 
-  /** A splat of 0 is the "−0" of a divine shield that took the hit (video 14.733 s). */
-  set(alpha: number, value: number): void {
-    this.group.visible = alpha > 0.001;
-    this.fade.value = alpha;
-    this.scale.scale.setScalar(0.6 + 0.4 * Math.min(alpha * 1.2, 1));
+  /**
+   * `splat` is its size (past 1 as it grows, `VIDEO.splatGrow`): whole from its first frame, it shows small and grows
+   * (recording 882 -> 887), and shrinks as it goes. A splat of 0 is the "−0" of a divine shield that took the hit.
+   */
+  set(splat: number, value: number): void {
+    this.group.visible = splat > 0.001;
+    this.fade.value = Math.min(splat * 4, 1);
+    this.scale.scale.setScalar(Math.max(splat, 0));
     this.num.set(`-${value}`, TONES.plain, true);
   }
 }
@@ -314,6 +354,7 @@ class MinionActor extends Actor {
   private portraits: SceneMaterial[] = [];
   private attack: Num | null = null;
   private health: Num | null = null;
+  private jump: GemJump | null = null;
   private readonly spells = new Map<string, THREE.Group>();
   private splat: Splat | null = null;
   /** The tier flag over an offer of Bob's (built when first needed). */
@@ -354,6 +395,7 @@ class MinionActor extends Actor {
     this.attack = new Num(this.ctx.digits, this.fx.fade, DIGIT_EM, anchors.AttackUberText ?? null, { fit: GEM_FIT });
     this.health = new Num(this.ctx.digits, this.fx.fade, DIGIT_EM, anchors.HealthUberText ?? null, { fit: GEM_FIT });
     this.body.add(this.attack.mesh, this.health.mesh);
+    this.jump = new GemJump([...healthGem(this.frameGroup), this.health.mesh], anchors.HealthUberText ?? null);
     this.golden = golden;
   }
 
@@ -388,6 +430,7 @@ class MinionActor extends Actor {
     for (const m of this.portraits) setMainTexture(m, art);
     this.attack?.set(formatStat(o.attack, this.ctx.lang), TONES[o.attackTone], true);
     this.health?.set(formatStat(o.health, this.ctx.lang), TONES[o.healthTone], true);
+    this.jump?.set(o.hurt);
     const goldTaunt = o.taunt && o.golden && this.template('tauntGolden') !== undefined;
     this.spell(goldTaunt ? 'tauntGolden' : 'taunt', o.taunt);
     this.spell(goldTaunt ? 'taunt' : 'tauntGolden', false);
@@ -432,44 +475,72 @@ function tierBadge(ctx: ActorContext, fx: ActorFx, x: number, z: number): { disc
   return { disc, num, owned: [mat, geo, num] };
 }
 
-/** Card_Play_Bacon_Hero with Bacon_HeroFrame_Default: portrait, health, armor, damage splat. */
+/** Card_Play_Bacon_Hero with Bacon_HeroFrame_Default: portrait, health, armor, the attack gem while it has attack, splat. */
 class HeroActor extends Actor {
   private readonly portraits: SceneMaterial[] = [];
   private readonly health: Num;
   private readonly armor: Num;
-  private readonly armorIcon: THREE.Mesh | null;
+  /** `AttackObject`: the gem and its number, shown while the hero has attack (recording 19.0-19.5 s: "3" as it hits). */
+  private readonly attack: { gem: THREE.Group; num: Num } | null;
+  /** The armor shield (`Hero_Armor`), or the pack's flat armor image in a pack without it; null without either. */
+  private readonly armorIcon: THREE.Object3D | null;
   private splat: Splat | null = null;
+  private readonly jump: GemJump;
 
   constructor(ctx: ActorContext) {
     super('hero', ctx);
-    this.build('hero', this.portraits);
+    const card = this.build('hero', this.portraits);
     const anchors = this.template('hero')?.anchors ?? {};
     const at = anchors.HealthUberText ?? null;
     this.health = new Num(ctx.digits, this.fx.fade, DIGIT_EM, at, { fit: GEM_FIT });
-    // The armor gem is not exported yet: the pack's armor image above the health gem (калибровать).
     const p = at ? new THREE.Vector3().setFromMatrixPosition(at) : null;
-    this.armor = new Num(ctx.digits, this.fx.fade, DIGIT_EM * 0.9, p ? new THREE.Matrix4().makeTranslation(p.x, p.y, p.z + 0.62) : null, { fit: GEM_FIT });
-    const icon = ctx.image('hero.armor');
-    if (icon && p) {
-      const mat = new THREE.MeshBasicMaterial({ map: icon, transparent: true, depthWrite: false, side: THREE.DoubleSide });
-      this.armorIcon = new THREE.Mesh(flatQuad(0.62, 0.62), mat);
-      this.armorIcon.position.set(p.x, p.y + 0.15, p.z + 0.62);
-      this.armorIcon.renderOrder = 3_800_000;
-      this.owned.push(mat);
-      this.body.add(this.armorIcon);
+    const shield = this.template('armor');
+    if (shield) {
+      // The shield over the portrait's right edge above the health gem, its number in the middle (recording 14.5 s: "15"
+      // over "30" on the opponent's hero, 9:08 "5" over "27" on ours).
+      this.armorIcon = this.build('armor');
+      this.armor = new Num(ctx.digits, this.fx.fade, DIGIT_EM * 0.9, shield.anchors.ArmorText ?? null, { fit: GEM_FIT });
     } else {
-      this.armorIcon = null;
+      // A pack without the shield: its armor image above the health gem (калибровать).
+      this.armor = new Num(ctx.digits, this.fx.fade, DIGIT_EM * 0.9, p ? new THREE.Matrix4().makeTranslation(p.x, p.y, p.z + 0.62) : null, { fit: GEM_FIT });
+      const icon = ctx.image('hero.armor');
+      if (icon && p) {
+        const mat = new THREE.MeshBasicMaterial({ map: icon, transparent: true, depthWrite: false, side: THREE.DoubleSide });
+        const mesh = new THREE.Mesh(flatQuad(0.62, 0.62), mat);
+        mesh.position.set(p.x, p.y + 0.15, p.z + 0.62);
+        mesh.renderOrder = 3_800_000;
+        this.owned.push(mat);
+        this.body.add(mesh);
+        this.armorIcon = mesh;
+      } else {
+        this.armorIcon = null;
+      }
     }
     this.body.add(this.health.mesh, this.armor.mesh);
     this.owned.push(this.health, this.armor);
+    this.jump = new GemJump([...healthGem(card), this.health.mesh], at);
+    if (this.template('heroAttack')) {
+      const gem = this.build('heroAttack');
+      const num = new Num(ctx.digits, this.fx.fade, DIGIT_EM, anchors.AttackUberText ?? null, { fit: GEM_FIT });
+      this.body.add(num.mesh);
+      this.owned.push(num);
+      this.attack = { gem, num };
+    } else {
+      this.attack = null;
+    }
   }
 
   protected update(o: Obj): void {
     const art = this.ctx.art(o.cardId);
     for (const m of this.portraits) setMainTexture(m, art);
     this.health.set(formatStat(o.health, this.ctx.lang), TONES[o.healthTone], true);
+    this.jump.set(o.hurt);
     this.armor.set(String(o.armor), TONES.plain, o.armor > 0);
     if (this.armorIcon) this.armorIcon.visible = o.armor > 0;
+    if (this.attack) {
+      this.attack.gem.visible = o.attack > 0;
+      this.attack.num.set(formatStat(o.attack, this.ctx.lang), TONES[o.attackTone], o.attack > 0);
+    }
     if (o.splat > 0 && !this.splat) {
       this.splat = new Splat(this, this.ctx, this.mats, 1.2);
       this.owned.push(this.splat);

@@ -33,8 +33,16 @@ const CORNER = /\/Corners\/(BL|BR|TL|TR)_Corner$/;
 
 /** A hero offered at the start: everything relative to the card root (`Bacon_Leaderboard_Hero`, root not applied). */
 export interface HeroOptionKit {
-  /** The card with its portrait slot, the purple name ribbon, the frame and Reroll's empty plate. */
+  /** The card with its portrait slot, the purple name ribbon and the frame. */
   parts: Part[];
+  /** Reroll's empty plate under the card: it stays after the pick (recording 0:06.4). */
+  plate: Part[];
+  /**
+   * The health gem the choice hides and the card a leaderboard tile pops out shows (recording 9:54), with the place of
+   * its number.
+   */
+  health: Part[];
+  healthText: THREE.Matrix4 | null;
   /** Reroll's button on the plate and its token: gone once the hero is picked (recording 0:06.4). */
   reroll: Part[];
   /**
@@ -190,7 +198,7 @@ function enable(inst: SecInstance, names: readonly string[], into: Record<string
 }
 
 /** `ArmorShield`'s end: both halves of the shield together (clips.json, keys at 1.133 s). */
-const ARMOR_CLOSED: Record<string, Pose> = {
+export const ARMOR_CLOSED: Record<string, Pose> = {
   'Hero_Armor/Armor/Armor_L_mesh': { p: [0.177746, -0.047114, 0.062182], r: [0, 0, 0, 1] },
   'Hero_Armor/Armor/Armor_R_mesh': { p: [-0.165792, -0.047114, 0.062182], r: [0, 0, 0, 1] },
 };
@@ -216,7 +224,7 @@ function heroOption(scene: SecScene, loaded: Loaded): HeroOptionKit | null {
   const plate = widget.filter((p) => p.name.endsWith('/Bacon_ButtonFrame'));
   const button = widget.filter((p) => !plate.includes(p));
   const token = attached('hero.choice.reroll.token');
-  parts.push(...plate);
+  const health = partsOf(card, loaded, { take: (path, visible) => visible && path.includes('/HealthObject/') });
   const spell = scene.spells['hero.armor'];
   const armor = spell
     ? partsOf(spell, loaded, { keepRoot: true, poses: ARMOR_CLOSED, take: (path) => /\/Armor_[LR]_mesh$/.test(path) })
@@ -226,6 +234,9 @@ function heroOption(scene: SecScene, loaded: Loaded): HeroOptionKit | null {
   const rerollText = reroll && rerollBase ? nodeAt(reroll, '/ButtonFramed/Button/ButtonText') : null;
   return {
     parts,
+    plate,
+    health,
+    healthText: nodeAt(card, '/HealthObject/HealthUberText'),
     reroll: button,
     token,
     armor,
@@ -494,7 +505,7 @@ function isObject(v: unknown): v is Record<string, unknown> {
 export function screenParts(kit: ScreenKit | null | undefined): Part[] {
   if (!kit) return [];
   return [
-    ...(kit.hero ? [...kit.hero.parts, ...kit.hero.reroll, ...kit.hero.token, ...kit.hero.armor] : []),
+    ...(kit.hero ? [...kit.hero.parts, ...kit.hero.plate, ...kit.hero.health, ...kit.hero.reroll, ...kit.hero.token, ...kit.hero.armor] : []),
     ...(kit.banner?.parts ?? []),
     ...(kit.confirm ? [...kit.confirm.active, ...kit.confirm.disabled] : []),
     ...Object.values(kit.place).flatMap((p) => Object.values(p.groups).flat()),

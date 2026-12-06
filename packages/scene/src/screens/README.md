@@ -76,6 +76,13 @@ TASK-2026-12-05-web-replay-player. Reference: the owner's recording (`reference-
   scene starts; until they arrive, or if they fail (`missing-art` with `clips:`),
   the corners stand in the pose their state ends in.
 
+- **Hero card under the cursor** (`screen:preview`, P4f; not part of any step's scene: `previewObject` builds it from
+  the hero pointed at and `view.draw` draws it over the state): `hero.choice` (`Bacon_Leaderboard_Hero`, the card a
+  leaderboard tile pops out, docs/assets.md) with its frame, the name ribbon with the hero's name (the game's strip
+  carries the player's name, 9:54: the file has none), its health gem (`HealthObject`, the choice hides it) over the
+  frame's corner with `health.<n>`, the armor shield with `armor.<n>` while there is armor. No card without the actor.
+  Placed by the recording (`PREVIEW`): tile 4 at (315, 485), the card's arch 245 px wide over x 435-680.
+
 ## Points of attachment in the scene's shared files
 
 | File | Line |
@@ -89,7 +96,8 @@ TASK-2026-12-05-web-replay-player. Reference: the owner's recording (`reference-
 | `render/kit.ts` | `Kit.screens`; `TemplateName` `'screens'`; `disposeKit` frees its geometry |
 | `render/needs.ts` | `templatesOf` of a `screen` object: `['screens']` |
 | `render/section.ts` | `ensure(['screens'])` builds `kit.screens = screenKit(...)`; both still tables without the corners the rigs draw |
-| `scene.ts` | `ctx.actor: screenActor`, `ctx.text` from `textPicture` (kept per key), `ctx.heroOf` (`skinHero`: a skin's `parent` in cards.json), the corners' clips loaded |
+| `render/view.ts` | `draw(…, over)`: the hero card under the cursor drawn over the state |
+| `scene.ts` | `previewHero` and `previewObject` (the card of the hero pointed at); `ctx.actor: screenActor`, `ctx.text` from `textPicture` (kept per key), `ctx.heroOf` (`skinHero`: a skin's `parent` in cards.json), the corners' clips loaded |
 
 ## Not from the data
 

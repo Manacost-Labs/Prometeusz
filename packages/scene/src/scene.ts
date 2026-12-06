@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 import type { BgReplay, BgStep } from '@hearthpulse/hpr';
 import { boardTurnAt, choreograph, crossfadeAlpha, receives, type Timeline } from './choreo.ts';
-import { cardAt, type CardSpot } from './hit.ts';
+import { cardAt, hasHeroCard, pointedAt, type CardSpot } from './hit.ts';
 import type { Obj, SceneState } from './model.ts';
 import { artUrl, CARD_IMAGE_BASE, isRenderUrl, PackError, readPack, RENDER_TEXTURE_WIDTH, renderUrls, type Lang, type PackInfo } from './pack.ts';
 import type { ActorContext } from './render/actors.ts';
@@ -21,7 +21,7 @@ import { SceneEvents, type SceneEvent } from './events.ts';
 import { fetchJson, fetchText, HEADERS_MS, STALL_MS } from './fetch.ts';
 import { PALETTE } from './palette.ts';
 import { fetchParticles, fxEvents, loadFx, neededEffects, particlesUrl, type SceneFx } from './fx/index.ts';
-import { loadCornerClips, screenActor, textPicture } from './screens/index.ts';
+import { loadCornerClips, previewObject, screenActor, textPicture } from './screens/index.ts';
 
 export interface PackRef { baseUrl: string; manifest: unknown }
 export interface SceneOptions {
@@ -45,6 +45,11 @@ export interface ReplayScene {
   durationOf(step: number): number;
   /** The card under a point of the canvas (CSS px) and its outline there, for the full-card preview; else null. */
   cardAt(cssX: number, cssY: number): CardSpot | null;
+  /**
+   * Draws the card of the hero under a point of the canvas (CSS px) beside it, as the game pops it out (recording 9:54);
+   * null or no hero there takes it away. True while drawn; false in a pack without the actor (no CDN card for a hero).
+   */
+  previewHero(at: { x: number; y: number } | null): boolean;
   /** prefers-reduced-motion changed while the player runs. */
   setReducedMotion(on: boolean): void;
   show(step: number, o: { animate: boolean; speed: 1 | 2 | 4 }): Promise<void>;
@@ -602,10 +607,24 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
   // The dev page and the shots draw a still step's effects at a chosen moment (`debug.seek` with `fx`).
   let fxAt: { step: number; t: number; from: number } | null = null;
   let fxOff = false;
+  // The hero whose card is drawn under the cursor (`previewHero`), and its card as last placed.
+  let pointed: string | null = null;
+  let card: { of: Obj; at: Obj } | null = null;
+  const heroCard = (): Obj | null => {
+    const o = pointed === null ? undefined : playback.state.objects[pointed];
+    if (!o || o.alpha < 0.5) return null;
+    // Placed again only when the hero moved or changed (a frame allocates nothing while it stands).
+    const c = card;
+    if (c && c.of.x === o.x && c.of.z === o.z && c.of.lift === o.lift && c.of.scale === o.scale && c.of.pop === o.pop
+      && c.of.health === o.health && c.of.armor === o.armor && c.of.cardId === o.cardId) return c.at;
+    const placed = { of: { ...o }, at: previewObject(o) };
+    card = placed;
+    return placed.at;
+  };
   const draw = (now: number): void => {
     const reduced = playback.reducedMotion;
     fx?.draw(reduced || fxOff ? null : playback.fxClock ?? fxAt, playback.state.board, playback.speed >= 4);
-    view.draw(playback.state, reduced ? 0 : (now - clock0) / 1000, playback.marks, playback.marksAlpha(marksOn), reduced ? 0 : fadeOf(playback.playing));
+    view.draw(playback.state, reduced ? 0 : (now - clock0) / 1000, playback.marks, playback.marksAlpha(marksOn), reduced ? 0 : fadeOf(playback.playing), heroCard());
   };
   const frame = (now: number): void => {
     raf = requestAnimationFrame(frame);
@@ -643,6 +662,16 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
     stepCount: steps.count,
     durationOf: (i) => (i >= 0 && i < steps.count ? steps.duration(i) : 0),
     cardAt: (cssX, cssY) => cardAt(Object.values(playback.state.objects), cssX, cssY, view.frameBox(), goldenOf),
+    previewHero(at) {
+      const o = at && kit.screens?.hero ? pointedAt(Object.values(playback.state.objects), at.x, at.y, view.frameBox()) : null;
+      const key = o && hasHeroCard(o) ? o.key : null;
+      if (key !== pointed) {
+        pointed = key;
+        card = null;
+        playback.dirty = true;
+      }
+      return key !== null;
+    },
     show(i, opts) {
       fxAt = null;
       const shown = playback.show(i, opts.animate, opts.speed);

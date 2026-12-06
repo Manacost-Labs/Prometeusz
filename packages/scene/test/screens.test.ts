@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { sceneAt } from '../src/choreo.ts';
-import { project } from '../src/layout.ts';
+import { leaderPlace, project } from '../src/layout.ts';
 import type { Obj } from '../src/model.ts';
 import type { ActorContext } from '../src/render/actors.ts';
 import type { Kit, Part } from '../src/render/kit.ts';
@@ -13,8 +13,8 @@ import { neededTemplates, skinHero, StepScenes } from '../src/scene.ts';
 import { cornerPoseInto, newCornerPose, ScreenActor } from '../src/screens/actors.ts';
 import { eulerQuat, sample, type Clip, type ClipKey } from '../src/screens/clips.ts';
 import { cornerClipFiles, loadCornerClips, SCREEN_ACTORS, SCREEN_SPELLS, screenKit, type CornerRig, type ScreenKit } from '../src/screens/kit.ts';
-import { CONFIRM_AT, DISCOVER, HERO_ROW, PLACE_ROOT, unproject, VIDEO_H, VIDEO_W } from '../src/screens/layout.ts';
-import { KEYS, placeOf, placementOf, roleOf, screenProbes } from '../src/screens/objects.ts';
+import { CONFIRM_AT, DISCOVER, HERO_ROW, PLACE_ROOT, PREVIEW, unproject, VIDEO_H, VIDEO_W } from '../src/screens/layout.ts';
+import { KEYS, placeOf, placementOf, previewObject, roleOf, screenProbes } from '../src/screens/objects.ts';
 import { textPicture, TEXT } from '../src/screens/text.ts';
 import { SCREEN_MS } from '../src/screens/timings.ts';
 import { VIDEO } from '../src/timings.ts';
@@ -50,7 +50,7 @@ describe('shader warm-up of the screens', () => {
     const drawn = new Set<string>();
     for (const p of screenProbes(blank, [0, 0, 0])) {
       const a = new ScreenActor(ctx);
-      a.apply(p, 0);
+      a.apply(p);
       a.root.traverse((ob) => { if (ob instanceof THREE.Mesh && ob.material instanceof THREE.ShaderMaterial) used.add(ob.material.fragmentShader); });
       a.root.traverseVisible((ob) => { if (ob instanceof THREE.Mesh && ob.material instanceof THREE.ShaderMaterial) drawn.add(ob.material.fragmentShader); });
     }
@@ -324,7 +324,7 @@ describe('the tables\' corners turn over with the table', () => {
     }
     // The actor shows the old face in its end pose then: the tavern face before a combat.
     const a = new ScreenActor(actorContext(kitOf()));
-    a.apply(sceneAt(steps.timeline(start), VIDEO.boardTurn / 2 - 1).objects[KEYS.corners] as Obj, 0);
+    a.apply(sceneAt(steps.timeline(start), VIDEO.boardTurn / 2 - 1).objects[KEYS.corners] as Obj);
     expect(visibleMeshes(a)).toEqual(['shop']);
   });
 
@@ -660,7 +660,9 @@ function actorContext(screens: ScreenKit | null, pictures: Record<string, boolea
 function kitOf(): ScreenKit {
   return {
     hero: {
-      parts: [part('Bacon_Leaderboard_Hero/RootObject/Mesh')], reroll: [part('ButtonBack_Center_mesh')],
+      parts: [part('Bacon_Leaderboard_Hero/RootObject/Mesh')], plate: [part('Bacon_ButtonFrame')],
+      health: [part('Bacon_Leaderboard_Hero/RootObject/HealthObject/Gem_Health')], healthText: new THREE.Matrix4(),
+      reroll: [part('ButtonBack_Center_mesh')],
       token: [part('BattlegroundsToken/Token')], armor: [part('Hero_Armor/Armor/Armor_L_mesh')],
       armorText: new THREE.Matrix4(), nameText: new THREE.Matrix4().makeRotationX(Math.PI / 2), rerollText: new THREE.Matrix4(), portrait: new THREE.Matrix4(),
     },
@@ -688,10 +690,10 @@ const visibleMeshes = (a: ScreenActor): string[] => {
 describe('the screens\' actors', () => {
   it('an offered hero: the shield without a number when the armor is not in the file, none at 0; Reroll gone once picked', () => {
     const a = new ScreenActor(actorContext(kitOf()));
-    a.apply(obj(KEYS.hero(0), { armor: -1, tier: 0 }), 0);
-    expect(visibleMeshes(a)).toEqual(['Bacon_Leaderboard_Hero/RootObject/Mesh', 'BattlegroundsToken/Token', 'ButtonBack_Center_mesh', 'Hero_Armor/Armor/Armor_L_mesh']);
-    a.apply(obj(KEYS.hero(0), { armor: 0, tier: 1 }), 0);
-    expect(visibleMeshes(a)).toEqual(['Bacon_Leaderboard_Hero/RootObject/Mesh']);
+    a.apply(obj(KEYS.hero(0), { armor: -1, tier: 0 }));
+    expect(visibleMeshes(a)).toEqual(['Bacon_ButtonFrame', 'Bacon_Leaderboard_Hero/RootObject/Mesh', 'BattlegroundsToken/Token', 'ButtonBack_Center_mesh', 'Hero_Armor/Armor/Armor_L_mesh']);
+    a.apply(obj(KEYS.hero(0), { armor: 0, tier: 1 }));
+    expect(visibleMeshes(a)).toEqual(['Bacon_ButtonFrame', 'Bacon_Leaderboard_Hero/RootObject/Mesh']);
   });
 
   it('words show only with their picture; the name is the hero\'s, not its skin\'s', () => {
@@ -700,7 +702,7 @@ describe('the screens\' actors', () => {
     const text = ctx.text;
     ctx.text = (k) => { asked.push(k); return text?.(k) ?? null; };
     const a = new ScreenActor(ctx);
-    a.apply(obj(KEYS.hero(0), { cardId: 'TB_BaconShop_HERO_93_SKIN_D', armor: 12 }), 0);
+    a.apply(obj(KEYS.hero(0), { cardId: 'TB_BaconShop_HERO_93_SKIN_D', armor: 12 }));
     expect(asked).toContain('heroName.TB_BaconShop_HERO_93');
     let words = 0;
     a.root.traverseVisible((ob) => { if (ob instanceof THREE.Mesh && !ob.name && ob.geometry instanceof THREE.PlaneGeometry) words++; });
@@ -720,7 +722,7 @@ describe('the screens\' actors', () => {
     const text = ctx.text;
     ctx.text = (k) => { asked.push(k); return text?.(k) ?? null; };
     ctx.heroOf = heroOf;
-    new ScreenActor(ctx).apply(obj(KEYS.hero(0), { cardId: 'BG_HERO_A_SKIN_X' }), 0);
+    new ScreenActor(ctx).apply(obj(KEYS.hero(0), { cardId: 'BG_HERO_A_SKIN_X' }));
     expect(asked).toContain('heroName.BG_OTHER');
     expect(asked).not.toContain('heroName.BG_HERO_A');
   });
@@ -730,7 +732,7 @@ describe('the screens\' actors', () => {
       const kit = kitOf();
       if (kit.hero) kit.hero.rerollText = node;
       const a = new ScreenActor(actorContext(kit, { 'heroChoice.reroll': true }));
-      a.apply(obj(KEYS.hero(0), { armor: -1, tier: 0 }), 0);
+      a.apply(obj(KEYS.hero(0), { armor: -1, tier: 0 }));
       const words: THREE.Object3D[] = [];
       a.root.traverseVisible((ob) => { if (ob instanceof THREE.Mesh && !ob.name && ob.geometry instanceof THREE.PlaneGeometry) words.push(ob); });
       const [word] = words;
@@ -746,7 +748,7 @@ describe('the screens\' actors', () => {
     const lying = new THREE.Matrix4().makeRotationX(-Math.PI / 2);
     expect(new THREE.Vector3(0, 1, 0).transformDirection(quad(lying).matrix).toArray().map((v) => +v.toFixed(6) + 0)).toEqual([0, 0, -1]);
     const a = new ScreenActor(actorContext(kitOf(), { 'heroChoice.reroll': true }));
-    a.apply(obj(KEYS.hero(0), { armor: -1, tier: 0 }), 0);
+    a.apply(obj(KEYS.hero(0), { armor: -1, tier: 0 }));
     let token = 0;
     a.root.traverse((ob) => { if (ob.name === 'BattlegroundsToken/Token') token = ob.renderOrder; });
     expect(token).toBeGreaterThan(flat.renderOrder);
@@ -763,15 +765,15 @@ describe('the screens\' actors', () => {
       return n;
     };
     const plate = new ScreenActor(ctx);
-    plate.apply(obj(KEYS.endTurn, { used: false }), 0);
+    plate.apply(obj(KEYS.endTurn, { used: false }));
     expect(visibleMeshes(plate)).toEqual(['EndTurnButton/ButtonContainer/ButtonMesh']);
     expect(words(plate)).toBe(0);
-    plate.apply(obj(KEYS.endTurn, { used: true }), 0);
+    plate.apply(obj(KEYS.endTurn, { used: true }));
     expect(words(plate)).toBe(1);
     expect(asked).toContain('endTurn.combat');
     for (const [k, word] of [[KEYS.choiceBanner(3), 'choice.title'], [KEYS.choiceHide(3), 'choice.hide']] as const) {
       const a = new ScreenActor(ctx);
-      a.apply(obj(k), 0);
+      a.apply(obj(k));
       expect(words(a)).toBe(1);
       expect(asked).toContain(word);
     }
@@ -779,7 +781,7 @@ describe('the screens\' actors', () => {
 
   it('the Recruit sign: its name on the strip, the picture centred in its box (fit = box / size)', () => {
     const a = new ScreenActor(actorContext(kitOf(), { 'phase.recruit': true }));
-    a.apply(obj(KEYS.turnSign), 0);
+    a.apply(obj(KEYS.turnSign));
     expect(visibleMeshes(a)).toContain('BaconTurnIndicator/RootObject/Shop/Mesh');
     const strips: THREE.Object3D[] = [];
     a.root.traverseVisible((ob) => { if (ob instanceof THREE.Mesh && ob.material instanceof THREE.ShaderMaterial && 'fit' in ob.material.uniforms) strips.push(ob); });
@@ -801,29 +803,29 @@ describe('the screens\' actors', () => {
     const loading = actorContext(kitOf());
     loading.text = (k) => (k === 'armor.12' ? { texture: new THREE.Texture(), size: [1, 0.2], box: null } : null);
     const a = new ScreenActor(loading);
-    a.apply(obj(KEYS.hero(0), { armor: 12, tier: 1 }), 0);
+    a.apply(obj(KEYS.hero(0), { armor: 12, tier: 1 }));
     expect(quads(a)).toEqual({ words: 0, digits: 0 });
     const loaded = new ScreenActor(actorContext(kitOf(), { 'armor.12': true }));
-    loaded.apply(obj(KEYS.hero(0), { armor: 12, tier: 1 }), 0);
+    loaded.apply(obj(KEYS.hero(0), { armor: 12, tier: 1 }));
     expect(quads(loaded)).toEqual({ words: 1, digits: 0 });
     const none = new ScreenActor(actorContext(kitOf()));
-    none.apply(obj(KEYS.hero(0), { armor: 12, tier: 1 }), 0);
+    none.apply(obj(KEYS.hero(0), { armor: 12, tier: 1 }));
     expect(quads(none)).toEqual({ words: 0, digits: 1 });
   });
 
   it('Confirm: grey before the pick, blue after it', () => {
     const a = new ScreenActor(actorContext(kitOf()));
-    a.apply(obj(KEYS.confirm, { used: false }), 0);
+    a.apply(obj(KEYS.confirm, { used: false }));
     expect(visibleMeshes(a)).toEqual(['ConfirmButton/Button_mesh grey']);
-    a.apply(obj(KEYS.confirm, { used: true }), 0);
+    a.apply(obj(KEYS.confirm, { used: true }));
     expect(visibleMeshes(a)).toEqual(['ConfirmButton/Button_mesh']);
   });
 
   it('the corners show the face their pose has on', () => {
     const a = new ScreenActor(actorContext(kitOf()));
-    a.apply(obj(KEYS.corners, { used: true, pop: 0 }), 0);
+    a.apply(obj(KEYS.corners, { used: true, pop: 0 }));
     expect(visibleMeshes(a)).toEqual(['combat']);
-    a.apply(obj(KEYS.corners, { used: false, pop: 0 }), 0);
+    a.apply(obj(KEYS.corners, { used: false, pop: 0 }));
     expect(visibleMeshes(a)).toEqual(['shop']);
   });
 
@@ -837,21 +839,65 @@ describe('the screens\' actors', () => {
       return out;
     };
     // 0.3 s into FlipToCombat: the corner is up at y 2.57, still its tavern face; the plug under it.
-    a.apply(obj(KEYS.corners, { used: true, pop: 0.7 }), 0);
+    a.apply(obj(KEYS.corners, { used: true, pop: 0.7 }));
     const heights = shops().map((ob) => +new THREE.Vector3().setFromMatrixPosition(ob.matrix).y.toFixed(3)).sort((x, y) => x - y);
     expect(heights).toEqual([-0.09, 2.57]);
-    a.apply(obj(KEYS.corners, { used: true, pop: 0 }), 0);
+    a.apply(obj(KEYS.corners, { used: true, pop: 0 }));
     expect(visibleMeshes(a)).toEqual(['combat']);
   });
 
   it('without the screens\' actors: no darkening, the offered hero as its card render', () => {
     const dim = new ScreenActor(actorContext(null));
-    dim.apply(obj(KEYS.dim), 0);
+    dim.apply(obj(KEYS.dim));
     expect(dim.root.children.flatMap((c) => c.children)).toEqual([]);
     const hero = new ScreenActor(actorContext(null));
-    hero.apply(obj(KEYS.hero(0)), 0);
+    hero.apply(obj(KEYS.hero(0)));
     let quads = 0;
     hero.root.traverseVisible((ob) => { if (ob instanceof THREE.Mesh) quads++; });
     expect(quads).toBe(1);
+  });
+});
+
+describe('the hero card under the cursor (P4f: Bacon_Leaderboard_Hero, never the CDN)', () => {
+  it('the card with its ribbon, health gem and its number; the armor shield only with armor', () => {
+    const asked: string[] = [];
+    const ctx = actorContext(kitOf());
+    const text = ctx.text;
+    const a = new ScreenActor({ ...ctx, text: (k) => { asked.push(k); return text?.(k) ?? null; } });
+    a.apply(obj(KEYS.preview, { cardId: 'TB_BaconShop_HERO_93_SKIN_D', health: 27, armor: 5 }));
+    expect(visibleMeshes(a)).toEqual(expect.arrayContaining(['Bacon_Leaderboard_Hero/RootObject/Mesh',
+      'Bacon_Leaderboard_Hero/RootObject/HealthObject/Gem_Health', 'Hero_Armor/Armor/Armor_L_mesh']));
+    expect(visibleMeshes(a)).not.toContain('ButtonBack_Center_mesh');
+    expect(visibleMeshes(a)).not.toContain('Bacon_ButtonFrame');
+    expect(asked).toEqual(expect.arrayContaining([TEXT.health(27), TEXT.armor(5)]));
+    a.apply(obj(KEYS.preview, { cardId: 'TB_BaconShop_HERO_93_SKIN_D', health: 27, armor: 0 }));
+    expect(visibleMeshes(a)).not.toContain('Hero_Armor/Armor/Armor_L_mesh');
+  });
+
+  it('a pack without the actor shows no card at all', () => {
+    const a = new ScreenActor(actorContext({ ...kitOf(), hero: null }));
+    a.apply(obj(KEYS.preview, { cardId: 'TB_BaconShop_HERO_93_SKIN_D' }));
+    expect(visibleMeshes(a)).toEqual([]);
+  });
+
+  it('beside a leaderboard tile as the recording pops it out (9:54), right of a hero clear of its power, inside the frame', () => {
+    const place = (o: Obj): [number, number] => project([o.x, o.y, o.z], VIDEO_W, VIDEO_H);
+    // The fourth tile, as in the recording (the top one's card is held inside the frame).
+    const any = Object.values(new StepScenes(fixtureReplay('battlegrounds-steps')).snapshot(3).objects).find((o) => o.kind === 'leader') as Obj;
+    const [lx, ly, lz] = leaderPlace(3);
+    const tile: Obj = { ...any, x: lx, y: ly, z: lz };
+    const card = previewObject(tile);
+    const [x, y] = place(card);
+    const [tx, ty] = place(tile);
+    expect(card.key).toBe(KEYS.preview);
+    expect(card.kind).toBe('screen');
+    expect(x - tx).toBeGreaterThan(PREVIEW.gap);
+    expect(Math.abs(y - (ty + PREVIEW.dy))).toBeLessThan(4);
+    expect([card.cardId, card.health, card.armor]).toEqual([tile.cardId, tile.health, tile.armor]);
+    const hero: Obj = { ...tile, kind: 'hero', ...Object.fromEntries(['x', 'y', 'z'].map((k, i) => [k, [-7.7726, 0.0056, -8.054][i]])), scale: 1.134 };
+    const [hx, hy] = place(previewObject(hero));
+    // Clear of the hero power (1140 ± 65 px), and kept inside the frame at the bottom.
+    expect(hx - 245 / 2).toBeGreaterThan(1205);
+    expect(hy).toBeLessThanOrEqual(VIDEO_H - PREVIEW.bottom - PREVIEW.margin + 1);
   });
 });

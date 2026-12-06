@@ -3,7 +3,8 @@ import { CARD_IMAGE_BASE, isCardPicture, renderFile, type CardSpot, type PackRen
 
 // The full card on hover (design.md §П5): a DOM <img> of the card's render next to the object, mouse only. The render
 // comes from the asset pack (P2c), else from cdn.hearthpulse.net; a picture that does not decode within 1 s, or the
-// CDN's bare art, is not shown, without a message.
+// CDN's bare art, is not shown, without a message. A hero's card (a leaderboard tile, our hero, the opponent's) is the
+// scene's own `Bacon_Leaderboard_Hero` beside it, as the game pops it out (P4f): never a render.
 
 const DELAY_MS = 150;
 const DECODE_MS = 1000;
@@ -85,6 +86,8 @@ export function previewBox(spot: CardSpot, canvas: { left: number; top: number; 
 export class HoverPreview {
   private pointer: { x: number; y: number } | undefined;
   private current: { cardId: string; img: HTMLImageElement } | undefined;
+  /** The hero whose card the scene draws (`ReplayScene.previewHero`), '' for none. */
+  private hero = '';
   private pending: ReturnType<typeof setTimeout> | undefined;
   private wanted = '';
   private readonly doc: Document;
@@ -112,8 +115,14 @@ export class HoverPreview {
 
   /** The table moved: another card (or none) under the pointer takes the preview away; its own card it follows. */
   refresh(): void {
-    if (!this.pointer || !this.current) return;
+    if (!this.pointer || (!this.current && !this.hero)) return;
     const spot = validSpot(this.scene.cardAt(this.pointer.x, this.pointer.y));
+    if (this.hero) {
+      // The scene draws the hero's card beside the hero wherever it goes.
+      if (spot?.cardId !== this.hero || !spot.hero) this.hide();
+      return;
+    }
+    if (!this.current) return;
     if (spot?.cardId !== this.current.cardId) this.hide();
     else this.place(this.current.img, spot);
   }
@@ -135,12 +144,24 @@ export class HoverPreview {
       return;
     }
 
-    if (pick.cardId === this.wanted) return;
-    this.wanted = pick.cardId;
+    const wanted = pick.hero ? `hero:${pick.cardId}` : pick.cardId;
+    if (wanted === this.wanted) return;
+    this.wanted = wanted;
     clearTimeout(this.pending);
     // A preview already on screen switches at once; the first one waits a moment.
-    this.pending = setTimeout(() => { void this.show(pick); }, this.current ? 0 : DELAY_MS);
+    const delay = this.current || this.hero ? 0 : DELAY_MS;
+    const at = this.pointer;
+    this.pending = setTimeout(() => { if (pick.hero) this.showHero(pick, at); else void this.show(pick); }, delay);
   };
+
+  /**
+   * A hero's card is the scene's own (`Bacon_Leaderboard_Hero`, owner's bug P4f): never a card render, which for a
+   * Battlegrounds hero is its Constructed card or nothing.
+   */
+  private showHero(pick: CardSpot, at: { x: number; y: number }): void {
+    this.fadeOut();
+    this.hero = this.scene.previewHero(at) ? pick.cardId : '';
+  }
 
   private async show(pick: CardSpot): Promise<void> {
     const img = await firstPicture(this.sources(pick.cardId), src => this.image(src),
@@ -148,6 +169,7 @@ export class HoverPreview {
       DECODE_MS, () => this.wanted === pick.cardId);
     if (!img) return;
 
+    this.hideHero();
     this.fadeOut();
     this.place(img, pick);
     this.layer.append(img);
@@ -180,9 +202,16 @@ export class HoverPreview {
     setTimeout(() => { old.img.remove(); }, FADE_MS);
   }
 
+  private hideHero(): void {
+    if (!this.hero) return;
+    this.hero = '';
+    this.scene.previewHero(null);
+  }
+
   private readonly hide = (): void => {
     clearTimeout(this.pending);
     this.wanted = '';
     this.fadeOut();
+    this.hideHero();
   };
 }

@@ -5,7 +5,7 @@ import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { createGzip } from 'node:zlib';
 import { parseHpr } from '@hearthpulse/hpr';
-import { project, StepScenes } from '@hearthpulse/scene';
+import { project, StepScenes, type Obj } from '@hearthpulse/scene';
 import { expect, test, type Page, type Route } from '@playwright/test';
 import noGame, { watchNoGame } from './no-game.ts';
 
@@ -564,22 +564,44 @@ function previewSrc(cardId: string): string | null {
   return `https://cdn.hearthpulse.net/api/card-image/${cardId}/full.webp`;
 }
 
+const fixtureSteps = (): StepScenes => {
+  const parsed = parseHpr(readFileSync(resolve('../hpr/test/fixtures', fixture.split('/').at(-1) ?? ''), 'utf8'));
+  if (!parsed.ok) throw new Error(parsed.error);
+  return new StepScenes(parsed.replay);
+};
+
+/**
+ * Turn by turn (Ctrl+Right) to a table with a card of ours, a minion (else a hand card), not golden; its id and its
+ * centre on the page. Not a hero: a hero's card is the scene's own (P4f).
+ */
+async function ourCard(page: Page): Promise<{ cardId: string; x: number; y: number }> {
+  const scenes = fixtureSteps();
+  let o: Obj | undefined;
+  for (let turn = 0; !o && turn < 12; turn++) {
+    await page.keyboard.press('Control+ArrowRight');
+    const all = Object.values(scenes.snapshot(await step(page)).objects).filter(ob => !ob.golden && ob.cardId !== '');
+    o = all.find(ob => ob.kind === 'minion' && ob.side === 'L') ?? all.find(ob => ob.kind === 'hand');
+  }
+  if (!o) throw new Error('no card of ours');
+  const canvas = await page.locator('canvas').boundingBox();
+  if (!canvas) throw new Error('no canvas');
+  // The 16:9 frame inside the canvas, as the scene fits it.
+  const w = Math.min(canvas.width, canvas.height * 16 / 9);
+  const h = w * 9 / 16;
+  const [px, py] = project([o.x, o.y + o.lift, o.z], w, h);
+  return { cardId: o.cardId, x: canvas.x + (canvas.width - w) / 2 + px, y: canvas.y + (canvas.height - h) / 2 + py };
+}
+
 test('hover over a card: the full card of that card from the pack (else the CDN), right of it', async ({ page }) => {
   await page.goto(`/?src=${fixture}`);
   await page.locator(`${ready}[data-step="0"]`).waitFor();
-  await page.keyboard.press('Control+ArrowRight');
-  const at = await step(page);
-  const parsed = parseHpr(readFileSync(resolve('../hpr/test/fixtures', fixture.split('/').at(-1) ?? ''), 'utf8'));
-  if (!parsed.ok) throw new Error(parsed.error);
-  const hero = parsed.replay.steps[at]?.frame.cards.find(c => c.side === 'L' && c.zone === 'PLAY' && c.type === 'HERO');
-  if (!hero) throw new Error('no hero');
+  const card = await ourCard(page);
   const canvas = await page.locator('canvas').boundingBox();
   if (!canvas) throw new Error('no canvas');
-  // The stand-in scene puts our hero at the bottom centre (after P4a: where the real scene puts it).
-  const x = canvas.x + canvas.width / 2;
-  await page.mouse.move(x, canvas.y + canvas.height * 0.76);
+  const x = card.x;
+  await page.mouse.move(card.x, card.y);
   const preview = page.locator('img.hp-preview');
-  const src = previewSrc(hero.cardId);
+  const src = previewSrc(card.cardId);
   if (src === null) {
     await page.waitForTimeout(1500);
     await expect(preview).toHaveCount(0);
@@ -592,6 +614,19 @@ test('hover over a card: the full card of that card from the pack (else the CDN)
   await expect(preview).toHaveCount(0);
 });
 
+test('hover over a hero: no picture, the scene pops out its card (Bacon_Leaderboard_Hero, P4f)', async ({ page }) => {
+  await page.goto(`/?src=${fixture}`);
+  await page.locator(`${ready}[data-step="0"]`).waitFor();
+  await page.keyboard.press('Control+ArrowRight');
+  const canvas = await page.locator('canvas').boundingBox();
+  if (!canvas) throw new Error('no canvas');
+  // Our hero at the bottom centre of the table.
+  await page.mouse.move(canvas.x + canvas.width / 2, canvas.y + canvas.height * 0.76);
+  await page.waitForTimeout(1000);
+  await expect(page.locator('img.hp-preview')).toHaveCount(0);
+  await shot(page, 'hero-card.png');
+});
+
 test("hover over a card the pack lacks: the CDN's card is shown, its bare art is not (QA P2c Q5)", async ({ page }) => {
   // A pack without the renders section: every render comes from the CDN, none is known as a placeholder.
   await page.route('**/manifest.json', async route => {
@@ -599,25 +634,19 @@ test("hover over a card the pack lacks: the CDN's card is shown, its bare art is
     delete manifest['renders'];
     await route.fulfill({ json: manifest });
   });
-  const parsed = parseHpr(readFileSync(resolve('../hpr/test/fixtures', fixture.split('/').at(-1) ?? ''), 'utf8'));
-  if (!parsed.ok) throw new Error(parsed.error);
   const hover = async (): Promise<string> => {
     await page.goto(`/?src=${fixture}`);
     await page.locator(`${ready}[data-step="0"]`).waitFor();
-    await page.keyboard.press('Control+ArrowRight');
-    const hero = parsed.replay.steps[await step(page)]?.frame.cards.find(c => c.side === 'L' && c.zone === 'PLAY' && c.type === 'HERO');
-    if (!hero) throw new Error('no hero');
-    const canvas = await page.locator('canvas').boundingBox();
-    if (!canvas) throw new Error('no canvas');
-    await page.mouse.move(canvas.x + canvas.width / 2, canvas.y + canvas.height * 0.76);
-    return hero.cardId;
+    const card = await ourCard(page);
+    await page.mouse.move(card.x, card.y);
+    return card.cardId;
   };
   const preview = page.locator('img.hp-preview');
-  const heroId = await hover();
+  const cardId = await hover();
   await expect(preview).toHaveCount(1);
-  expect(await preview.getAttribute('src')).toBe(`https://cdn.hearthpulse.net/api/card-image/${heroId}/full.webp`);
+  expect(await preview.getAttribute('src')).toBe(`https://cdn.hearthpulse.net/api/card-image/${cardId}/full.webp`);
 
-  await page.route(`https://cdn.hearthpulse.net/api/card-image/${heroId}/full.webp`, route => route.fulfill({ body: square, contentType: 'image/png' }));
+  await page.route(`https://cdn.hearthpulse.net/api/card-image/${cardId}/full.webp`, route => route.fulfill({ body: square, contentType: 'image/png' }));
   await hover();
   await page.waitForTimeout(1500);
   await expect(preview).toHaveCount(0);
@@ -631,18 +660,12 @@ test("a host's own card image base: its square picture is bare art, no preview; 
     await route.fulfill({ json: manifest });
   });
   const base = '/host-cards/';
-  const parsed = parseHpr(readFileSync(resolve('../hpr/test/fixtures', fixture.split('/').at(-1) ?? ''), 'utf8'));
-  if (!parsed.ok) throw new Error(parsed.error);
   const hover = async (): Promise<string> => {
     await page.goto(`/?src=${fixture}&cdn=${encodeURIComponent(base)}`);
     await page.locator(`${ready}[data-step="0"]`).waitFor();
-    await page.keyboard.press('Control+ArrowRight');
-    const hero = parsed.replay.steps[await step(page)]?.frame.cards.find(c => c.side === 'L' && c.zone === 'PLAY' && c.type === 'HERO');
-    if (!hero) throw new Error('no hero');
-    const canvas = await page.locator('canvas').boundingBox();
-    if (!canvas) throw new Error('no canvas');
-    await page.mouse.move(canvas.x + canvas.width / 2, canvas.y + canvas.height * 0.76);
-    return hero.cardId;
+    const card = await ourCard(page);
+    await page.mouse.move(card.x, card.y);
+    return card.cardId;
   };
   const preview = page.locator('img.hp-preview');
   await page.route(`**${base}**`, route => route.fulfill({ body: square, contentType: 'image/png' }));
@@ -652,9 +675,9 @@ test("a host's own card image base: its square picture is bare art, no preview; 
 
   await page.unroute(`**${base}**`);
   await page.route(`**${base}**`, route => route.fulfill({ body: tallPicture(), contentType: 'image/webp' }));
-  const heroId = await hover();
+  const cardId = await hover();
   await expect(preview).toHaveCount(1);
-  expect(await preview.getAttribute('src')).toBe(`${base}${heroId}/full.webp`);
+  expect(await preview.getAttribute('src')).toBe(`${base}${cardId}/full.webp`);
 });
 
 /** A picture taller than wide: a card render of the pack (512 x 776). */
@@ -761,8 +784,8 @@ test('AC9: the real scene at the moments of design.md §П1, no console errors',
   await moment('combat-start.png', find('CombatStart'), 455);
   await moment('attack-mid.png', find('Attack', f => f.cards.some(c => c.dying) || f.target !== undefined), 400);
   await moment('deaths-mid.png', find('Deaths'), 300);
-  // The hero rises once the survivors' stars have burst at its gem (scene `endRoundLead`: 1180 ms and 65 more per
-  // survivor past the first): at 2 s it has hit, its splat on the other hero (review K3b m3).
+  // The fixture's first decided combat end follows the hero's own Attack step: no stars and no second hit (scene
+  // `PART.afterHeroAttack`, 150 ms + the pause); at 2 s the table stands as the step left it (review K3b m3, QA m14).
   await moment('combat-end.png', find('CombatEnd', f => f.result !== 'TIE'), 2000);
   expect(consoleErrors).toEqual([]);
 });

@@ -333,7 +333,7 @@ export class SceneView {
     const g = new THREE.Group();
     for (const o of probes) {
       const a = createActor(o.kind, this.ctx);
-      a.apply(o, 0);
+      a.apply(o);
       g.add(a.root);
       this.warm.push(a);
     }
@@ -345,7 +345,7 @@ export class SceneView {
     this.setCoins(1, 1);
     this.renderer.compile(this.scene, this.camera);
     // A fading actor's opaque materials turn transparent, another program variant in three.js: compile those too.
-    for (const [i, a] of this.warm.entries()) a.apply({ ...(probes[i] as Obj), alpha: 0.5 }, 0);
+    for (const [i, a] of this.warm.entries()) a.apply({ ...(probes[i] as Obj), alpha: 0.5 });
     this.renderer.compile(this.scene, this.camera);
     this.crossfade.warm(this.renderer);
     // One frame of all of it off screen: the first draw of the combat table and the particles links and uploads now,
@@ -372,9 +372,10 @@ export class SceneView {
 
   /**
    * Draws the scene state; `time` (s) runs the idle effects; step marks at `marksAlpha` (0 = hidden); `fade`: the
-   * opacity of the table before a turn over this frame (`crossfadeAlpha`, 0 outside a playing turn).
+   * opacity of the table before a turn over this frame (`crossfadeAlpha`, 0 outside a playing turn); `over`: an object
+   * drawn over the state that is not part of it (the hero card under the cursor).
    */
-  draw(state: SceneState, time: number, marks: readonly Mark[], marksAlpha: number, fade = 0): void {
+  draw(state: SceneState, time: number, marks: readonly Mark[], marksAlpha: number, fade = 0, over: Obj | null = null): void {
     shared.time.value = time;
     if (state.board !== this.drawnBoard) {
       if (fade > 0 && this.drawnBoard !== '') this.crossfade.capture(this.renderer, this.scene, this.camera);
@@ -386,18 +387,8 @@ export class SceneView {
     this.glowFx.fade.value = state.glow * GLOW_LEVEL;
     const seen = this.seen;
     seen.clear();
-    for (const key in state.objects) {
-      const o = state.objects[key] as Obj;
-      seen.add(key);
-      let a = this.actors.get(key);
-      if (!a || a.kind !== o.kind) {
-        a?.dispose();
-        a = createActor(o.kind, this.ctx);
-        this.actors.set(key, a);
-        this.root.add(a.root);
-      }
-      a.apply(o, time);
-    }
+    for (const key in state.objects) this.put(state.objects[key] as Obj);
+    if (over) this.put(over);
     for (const [key, a] of this.actors) {
       if (!seen.has(key)) {
         a.dispose();
@@ -425,6 +416,19 @@ export class SceneView {
     this.crossfade.overlay(renderer, fade);
     if (this.marks.draw(marks, marksAlpha, state, vp, this.ctx.partnerWord)) renderer.render(this.marks.scene, this.marks.camera);
     renderer.setScissorTest(false);
+  }
+
+  /** The actor of `o` as it stands now, made (or remade for another kind) when needed. */
+  private put(o: Obj): void {
+    this.seen.add(o.key);
+    let a = this.actors.get(o.key);
+    if (!a || a.kind !== o.kind) {
+      a?.dispose();
+      a = createActor(o.kind, this.ctx);
+      this.actors.set(o.key, a);
+      this.root.add(a.root);
+    }
+    a.apply(o);
   }
 
   /** The 16:9 frame in the drawing buffer and its pixels per CSS pixel. */

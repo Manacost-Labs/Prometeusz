@@ -31,8 +31,11 @@ export interface FxEvent {
   readonly motion?: MotionOf;
   /** The effect's clock from the time since its start (s): the stars' hover cut short, a summon's landing. */
   readonly warp?: (t: number) => number;
-  /** The share of its particles kept (Bob's offers: seven of them stay inside the budget). */
-  readonly keep?: number;
+  /**
+   * From this time into its step on (ms, x1) the effect is not drawn: what it hangs on leaves (the hero rises from the
+   * burst at its gem, QA K3b m15).
+   */
+  readonly until?: number;
 }
 
 /** Impact prefabs by the damage dealt (layout.json `m_ImpactDefHandles`, 37.2): a minion's attack and a hero's. */
@@ -117,8 +120,6 @@ function starMotion(hero: Vec3): MotionOf {
 
 /** `Card_Play_Ally_SummonIn` lands its dust at 0.983 s: its clock runs that far while the card takes `ms` to land. */
 const SUMMON_DUST = 0.983;
-/** Bob's offers keep this share of their summon's particles (about 700 each): seven stay inside the budget (review m10). */
-const OFFER_SHARE = 0.25;
 
 function landing(ms: number): (t: number) => number {
   const land = ms / 1000;
@@ -203,7 +204,7 @@ function build(tl: Timeline, step: BgStep, index: number): FxEvent[] {
   const kind = step.frame.kind;
   const turn = boardTurnAt(tl);
   const sampler = new Sampler(tl);
-  const add = (effect: string, key: string, start: number, place: Place, extra: Partial<Pick<FxEvent, 'run' | 'stopAt' | 'motion' | 'warp' | 'keep'>> = {}): void => {
+  const add = (effect: string, key: string, start: number, place: Place, extra: Partial<Pick<FxEvent, 'run' | 'stopAt' | 'motion' | 'warp' | 'until'>> = {}): void => {
     const board = turn !== null && start >= turn ? next.board : prev.board;
     out.push({ effect, key, start, seed: hashOf(index, key, effect, Math.round(start)), place, board, ...extra });
   };
@@ -211,19 +212,14 @@ function build(tl: Timeline, step: BgStep, index: number): FxEvent[] {
   const target = step.frame.target ? `c${String(step.frame.target.id)}` : null;
   const impact = tl.impact;
 
-  // Attacks: the impact by damage at the defender, facing the attacker; the attacker's lunge; poison on the hit.
+  // Attacks: the impact by damage at the defender, facing the attacker; poison on the hit. The attack spell's dust,
+  // rocks and trail (`Card_Play_Ally_Friendly_Attack`) are not played: the recording shows none of them as the minion
+  // rises and lunges (838-888, 1022-1062).
   if (kind === 'Attack' && actor && target && impact !== null) {
     const a = prev.objects[actor] ?? next.objects[actor];
     const d = prev.objects[target] ?? next.objects[target];
     if (a && d) {
-      const hero = a.kind === 'hero';
-      add(impactOf(a.attack, hero), target, impact, placeOf(d, facing(d, a)));
-      if (!hero) {
-        const throwAt = CLIENT.attackBirth;
-        const from = sampler.at(actor, throwAt) ?? a;
-        const path = pathOf(tl, actor, throwAt);
-        add(a.side === 'O' ? 'attack.opponent' : 'attack', actor, throwAt, placeOf(from), { motion: () => path });
-      }
+      add(impactOf(a.attack, a.kind === 'hero'), target, impact, placeOf(d, facing(d, a)));
       const at = sampler.at(actor, impact) ?? a;
       if (a.poisonous && d.kind === 'minion') add('poisonous', actor, impact, placeOf(at));
       else if (a.venomous && next.objects[actor]?.venomous === false) add('poison.bottle', actor, impact, placeOf(at));
@@ -256,8 +252,11 @@ function build(tl: Timeline, step: BgStep, index: number): FxEvent[] {
     const o = prev.objects[key] as Obj;
     if (o.reborn) rebornFrom.set(`${o.side ?? ''}|${o.cardId}`, o);
   }
+  const summoned = new Set<string>();
   for (const tr of tl.tracks) {
-    if (tr.lane !== 'summon' || tr.prop !== 'alpha') continue;
+    // The summon's first track is its start (the minion, unseen while it hangs, shows as it drops).
+    if (tr.lane !== 'summon' || tr.prop !== 'alpha' || summoned.has(tr.key)) continue;
+    summoned.add(tr.key);
     const o = next.objects[tr.key];
     if (!o) continue;
     const effect = o.golden ? 'summon.premium' : o.side === 'O' || o.side === 'B' ? 'summon.opponent' : 'summon';
@@ -273,17 +272,8 @@ function build(tl: Timeline, step: BgStep, index: number): FxEvent[] {
     const a = prev.objects[actor];
     if (z?.kind === 'minion' && (!a || a.kind === 'hand')) add(z.golden ? 'summon.premium' : 'summon', actor, PART.playFlight, placeOf(z), { warp: landing(PART.playLand) });
   }
-  // Bob hands out a row: each offer lands in its slot.
-  if (kind === 'Refresh' || kind === 'TurnStart') {
-    for (const tr of tl.tracks) {
-      if (tr.lane !== 'main' || tr.prop !== 'alpha' || tr.to !== 1 || tr.key in prev.objects) continue;
-      const o = next.objects[tr.key];
-      if (o?.side !== 'B' || o.kind !== 'minion') continue;
-      const path = pathOf(tl, tr.key, tr.start);
-      add('summon.opponent', tr.key, tr.start, placeOf(sampler.at(tr.key, tr.start) ?? o),
-        { motion: () => path, warp: landing(VIDEO.rowIn - VIDEO.rowAppear), keep: OFFER_SHARE });
-    }
-  }
+  // Bob's new row has no particles: the recording shows the offers land on the bare table, with neither motes nor dust
+  // (refresh 659.3-660.5 s, turn start 20.0-21.6 s; QA K3b m16).
 
   // Buffs, a taunt or windfury gained.
   const pulsed = new Set<string>();
@@ -338,13 +328,17 @@ function build(tl: Timeline, step: BgStep, index: number): FxEvent[] {
       const [hitter, hit] = won ? [ours, theirs] : [theirs, ours];
       add(impactOf(amount, true), hit.key, impact, placeOf(hit, facing(hit, hitter)));
       // On each survivor of the winner its stars, as many as its tier (the opponent's run has one), one survivor after
-      // another; they fly to the winner's attack gem and the hero hits as the last bursts (choreo `endRoundLead`).
+      // another; they fly to the winner's attack gem and burst there, and the hero rises once the last burst has faded
+      // (choreo `endRoundLead`, QA K3b Q9).
       const survivors = Object.values(prev.objects).filter((o) => o.kind === 'minion' && o.side === hitter.side).sort((x, y) => x.x - y.x);
+      // The burst's last sparks do not fall on in the empty niche once the hero has left it (QA K3b m15).
+      const rise = Math.min(...tl.tracks.filter((tr) => tr.key === hitter.key && tr.lane === 'windup').map((tr) => tr.start));
+      const until = Number.isFinite(rise) ? { until: rise } : {};
       survivors.forEach((m, k) => {
         const run = hitter.side === 'O' ? 'opponent' : String(Math.min(Math.max(m.tier, 1), 7));
         const hero: Vec3 = [hitter.x + HERO_GEM[0] - m.x, hitter.y + HERO_GEM[1] - m.y, hitter.z + HERO_GEM[2] - m.z];
         add('end.round.hero', m.key, k * VIDEO.starsStagger, { at: [m.x, m.y, m.z], yaw: 0, scale: 1 },
-          { ...(run === '1' ? {} : { run }), motion: starMotion(hero), warp: hoverCut });
+          { ...(run === '1' ? {} : { run }), motion: starMotion(hero), warp: hoverCut, ...until });
       });
       if (hit.health + hit.armor <= amount) add('hero.death', hit.key, impact + HERO_CRACKS, placeOf(hit));
     }
@@ -365,6 +359,23 @@ export interface FxSteps {
   duration(i: number): number;
   /** The board the step ends on. */
   board(i: number): SceneState['board'];
+  /** An object as the step leaves it (its snapshot); undefined when it is not there. */
+  object(i: number, key: string): Obj | undefined;
+}
+
+/**
+ * Effects that stay where their card landed (a summon's dust, a reborn's glow): their tail in a later step ends once
+ * the card has moved or gone by then, as the game's hangs on its actor (QA K3b m15).
+ */
+function staysWithCard(event: FxEvent): boolean {
+  return event.key !== '' && (event.effect.startsWith('summon') || event.effect === 'reborn');
+}
+
+/** The card of `key` stands at the end of step `step` where step `i` left it. */
+function stillThere(steps: FxSteps, i: number, step: number, key: string): boolean {
+  const a = steps.object(i, key);
+  const b = steps.object(step, key);
+  return a !== undefined && b !== undefined && Math.abs(a.x - b.x) < 0.01 && Math.abs(a.z - b.z) < 0.01;
 }
 
 /**
@@ -386,6 +397,8 @@ export function playingAt(
     if (offset > limit + steps.duration(i)) break;
     for (const event of steps.events(i)) {
       if (event.board !== board) continue;
+      if (event.until !== undefined && offset >= event.until) continue;
+      if (i < step && staysWithCard(event) && !stillThere(steps, i, step, event.key)) continue;
       const since = (offset - event.start) / 1000;
       if (since < 0) continue;
       const te = event.warp ? event.warp(since) : since;

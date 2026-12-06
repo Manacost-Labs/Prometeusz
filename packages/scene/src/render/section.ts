@@ -8,7 +8,7 @@ import type { Kit, Part, Template, TemplateName } from './kit.ts';
 import { inPack } from '../pack.ts';
 import { meshGeometry } from './buffers.ts';
 import type { MatDef, TexRef } from './materials.ts';
-import { cornerPaths, screenKit, type ScreenKit } from '../screens/kit.ts';
+import { ARMOR_CLOSED, cornerPaths, screenKit, type ScreenKit } from '../screens/kit.ts';
 
 interface SecTransform { path: string; parent: number; p: number[]; r: number[]; s: number[] }
 interface SecNode {
@@ -278,8 +278,9 @@ const RECIPES: Record<Exclude<TemplateName, 'screens'>, (s: SecScene, loaded: Lo
     const premium = s.actors['minion.premium'];
     return premium ? { parts: parts(premium, l, { golden: true }), anchors: anchors(premium) } : null;
   },
-  // The hero's attack gem shows only while the hero has attack (code); our scene draws no hero attack.
+  // The hero's attack gem shows only while the hero has attack (code): the template `heroAttack`, which the actor shows.
   hero: (s, l) => (s.actors.hero ? framed(s.actors.hero, s.actors['hero.frame'], l, ['AttackObject']) : null),
+  heroAttack: (s, l) => (s.actors.hero ? { parts: parts(s.actors.hero, l, { under: '/AttackObject/' }), anchors: anchors(s.actors.hero) } : null),
   bob: (s, l) => (s.actors.bob ? framed(s.actors.bob, s.actors['bob.frame'], l, ['AttackObject', 'HealthObject']) : null),
   // No prices in the file (AC15): the cost gems are not drawn.
   heroPower: (s, l) => (s.actors['hero.power'] ? { parts: parts(s.actors['hero.power'], l, { skip: ['Gem_Mana'] }), anchors: {} } : null),
@@ -316,6 +317,15 @@ const RECIPES: Record<Exclude<TemplateName, 'screens'>, (s: SecScene, loaded: Lo
     return a ? centered(parts(a, l, { keepRoot: true, all: true, skip: ['/Banner'] }), '/Bacon_TechLevel_Shield') : null;
   },
   coin: (s, l) => (s.actors['gold.coin'] ? { parts: parts(s.actors['gold.coin'], l), anchors: {} } : null),
+  // The hero's armor (`Hero_Armor` at its own root: `ArmorSpellBone` of `Card_Play_Bacon_Hero` scaled by the hero root's
+  // 1.11), the shield closed as `ArmorShield` ends, and where its number goes (`ArmorText`).
+  armor: (s, l) => {
+    const a = s.spells['hero.armor'];
+    if (!a) return null;
+    const list = parts(a, l, { keepRoot: true, poses: ARMOR_CLOSED, all: true, only: ['Armor_L_mesh', 'Armor_R_mesh'] });
+    const text = hierarchy(a, true, ARMOR_CLOSED)[a.transforms.findIndex((t) => t.path.endsWith('/Armor/ArmorText'))];
+    return list.length > 0 ? { parts: list, anchors: text ? { ArmorText: text } : {} } : null;
+  },
   trinket: (s, l) => {
     const banner = s.actors['hero.choice.banner'];
     if (!banner) return null;

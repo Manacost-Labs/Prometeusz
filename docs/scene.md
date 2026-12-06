@@ -48,11 +48,19 @@ await scene.show(1, { animate: true, speed: 2 });   // resolves when the step's 
 - `show(i, { animate })`: a running animation is first brought to its end; `animate: false` (or `reducedMotion`)
   shows `snapshot(i)` at once; `animate: true` plays the timeline of step `i` from the snapshot of step `i - 1`.
 - `durationOf(i)`: milliseconds at x1 (the speed divides it).
-- `cardAt(cssX, cssY)`: `{ cardId, left, top, width, height }` — the card under a point of the canvas and its outline
+- `cardAt(cssX, cssY)`: `{ cardId, left, top, width, height, hero }` — the card under a point of the canvas and its outline
   in CSS px of the canvas, for the full-card preview beside the object (design.md §П5): minions, heroes, hero powers,
   Bob, hand, choice, tavern spells, trinkets, leaderboard heroes (not the tavern buttons); the golden card's id for a
   golden minion; null outside the 16:9 frame or on an empty spot. The outline is each object's footprint on the table
-  (`src/hit.ts`, sizes from the client meshes) through the game camera; the object nearest the camera wins.
+  (`src/hit.ts`, sizes from the client meshes) through the game camera; the object nearest the camera wins. `hero`: a
+  hero or a leaderboard tile, whose card the scene draws itself (next).
+- `previewHero({ x, y } | null)`: the hero card of the hero under a point of the canvas (a leaderboard tile, our hero,
+  the opponent's), drawn by the scene as the game pops it out under the cursor (recording 9:54): `Bacon_Leaderboard_Hero`
+  with its frame, the name ribbon (the hero's name: the game writes the player's, which the file does not hold), the
+  health gem and the armor shield with their numbers in the client's font, right of the object (`PREVIEW`,
+  `src/screens/layout.ts`: 203 px from a tile's right edge as in the recording, clear of the hero power for a hero on
+  the table), kept inside the frame; it follows the hero while it moves. Null or a point over no hero takes it away.
+  True while drawn; false in a pack without the actor: a hero gets no card render from the CDN (owner's bug, P4f).
 - `setReducedMotion(on)`: prefers-reduced-motion changed while playing. On, a running animation ends at its snapshot
   and every later step shows at once, idle effects stand still and marks appear without fading; off, steps animate
   again (`src/playback.ts`).
@@ -132,7 +140,7 @@ the golden card's when the card is golden (`cards.json` of the pack).
 
 Files of format 4/5 do not keep the order of effects inside a step, so every step plays in one fixed order: the
 source's flash (0) -> the action (the attack's ready and lunge) -> the impact (damage numbers on every card whose
-DAMAGE grew, popped divine shields; health changes here) -> deaths (shake, the death clip) -> summons landing in
+DAMAGE grew, popped divine shields; health changes here, a hit minion recoils) -> deaths (they vanish) -> summons landing in
 their slots with neighbours closing up -> grown numbers pulsing. A link without data makes no track. The step lasts
 until its last track ends plus the 150 ms pause, never less than its own table time.
 
@@ -152,8 +160,10 @@ keyword spells' FSM), frames of the video, or the design's starting value where 
 | Minion's stop | 1.68 short of the target's center | video 881: the centers 143 px apart, the frames touching |
 | Attacker back in its slot | 40 | video 0.03-0.05 s (882 -> 884) |
 | Attacker settles onto the table | 300 | clip `AllyInPlay_FinishAttack` |
-| Defender's recoil | 483 | clip `AllyAttack_IMPACT_Hit` |
-| Damage splat: until the next attacker rises, then fades | fade 90 | video 1061 -> 1136 (1.33 s), 882 -> 1035 (2.55 s, a death and a summon between); fade 1136 -> 1141 |
+| A hit minion's recoil: bounces to y 0.36 and 0.318, grows x1.152, rocks -22.4° / -14.4° about X / Z and back | 483 | clip `AllyAttack_IMPACT_Hit` (its keys; in `Card_Play_Ally`'s animations only: none for a hero, video 1153-1172; none under a divine shield, 881-893) |
+| A hit minion's health gem jumps with its new number | x1.7, 133 | video 881 -> 883 -> 887, 1060 -> 1062 -> 1068 (a hero's does not, 1154) |
+| Damage splat: small and whole the frame after the hit, grows past its size and settles (outBack) | 200 | video x0.2 in 882, x0.65 in 884, whole in 887, settled by 893; the hero's 1156 -> 1160 -> 1166 |
+| ...until the next attacker rises, then shrinks away | fade 90 | video 1061 -> 1136 (1.33 s), 882 -> 1035 (2.55 s, a death and a summon between); fade 1136 -> 1141 |
 | ...at most, with no attack after it | 2550 | the longest in the video (882 -> 1035) |
 | "−0" on a divine shield that took the hit | at the impact | video 14.733 s |
 | Divine shield: whole, then breaks | 1130 + 150 | video 881 -> 948 whole, 949 -> 958 shards (the FSM: Idle 0.6 s, destroy 0.6 s) |
@@ -170,7 +180,7 @@ keyword spells' FSM), frames of the video, or the design's starting value where 
 | Hero's stop | 1.17 short of the other hero | video frame 1153 (QA P4c, 1:1 grid): the attacker's center at y ≈ 263 px, the arch at 190, the base at 337 |
 | Hero's height at the impact | 1.0 above the table (`HERO_HIT_LIFT`) | video frame 1153: its arch over the other hero's portrait; the clip's own height is 0 from 0.167 s |
 | Hero's impact to the turn to the tavern | 800 | video 1153 -> 1203 (0.82-0.85 s) |
-| A combat end with damage: on each survivor of the winner its stars, they fly to the winner's attack gem, the hero hits as the last bursts | survivors 65 apart, stars grown at 600, hover 350, burst 500 later; the hero rises 300 after the last burst, which shows at its gem while it is in its place (878.5 -> 878.75; `endRoundLead(n)` = 1750 + 65 per survivor past the first), without particles.json it does not wait (920 as before) | `Bacon_EndRound_BuffHeroAttack_Impact_Variable` (leave 1.9-2.14 s, burst 2.4 s); video 876.27-876.53 (the six stars of one survivor one after another), combat 1 18.58 -> 18.93 (hover); 878.1 -> 878.5 -> 879.75 is longer (not fitted) |
+| A combat end with damage: on each survivor of the winner its stars, they fly to the winner's attack gem and burst there, the hero rises once the last burst has faded | survivors 65 apart, stars grown at 600, hover 350, burst 500 later; the hero rises 300 after the last burst, which shows at its gem while it is in its place (878.5 -> 878.75; `endRoundLead(n)` = 1750 + 65 per survivor past the first), without particles.json it does not wait (920 as before) | `Bacon_EndRound_BuffHeroAttack_Impact_Variable` (leave 1.9-2.14 s, burst 2.4 s); video 876.27-876.53 (one survivor's six stars, one after another), combat 1 18.58 -> 18.93 (hover); 878.1 -> 878.5 -> 879.75 is longer (not fitted) |
 | ...of it the `CombatEnd` after the hero's own `Attack` step | 150 | our split of the 800 between the two steps |
 | Tavern <-> combat: the table turns over | 130 | video 804 -> 812, 26560 -> 26566 |
 | ...the table before it fading out | 2 frames (2/3, 1/3) | video 194.467 s, 442.7 s (P4e): a cross-fade of two frames; drawn once into a texture (`Crossfade`, `view.ts`), only while a step plays |
@@ -180,8 +190,9 @@ keyword spells' FSM), frames of the video, or the design's starting value where 
 | The new row shows | at 50, 11 apart | video 39566 (3 frames after the refresh), seven offers within 4 frames |
 | A new offer at first | 0.08 of its size, at the row's height, in a line from under Bob to the right 0.77 apart | video 39566: ≈ 8 px of 95; 39568: x 960 / 1030 / 1100 / 1165 / 1230 of 1920 (67.5 px, QA P4c Q4), then spreading and growing past its size |
 | The refresh button pressed | 270 | ours: as long as the step |
-| Summon: at once 3.2 above the slot, hangs | 250 | clip `AllyInPlaySpawn`: y 3.205 -> 3.057 (row units), z +0.50 |
-| ...drops leaning towards the camera | 217 | the same clip: y -> 0.702 at 0.467 s, rotation x to -49.4° |
+| A deathrattle's summon starts after its minion vanished | 217 | video: gone in 945, the summon lands in 987 as the clip ends (so it began in 958); the next attack still rises in 1022 (the summon's hold is that much shorter) |
+| Summon: at once 3.2 above the slot, hangs unseen | 250 | clip `AllyInPlaySpawn`: y 3.205 -> 3.057 (row units), z +0.50; video: nothing over the slot in 966-980 |
+| ...drops leaning towards the camera and turning, showing as it drops | 217 | the same clip: y -> 0.702 at 0.467 s; its rotation keys as Euler angles: -49.6° about X, up to 19.8° about Z at 0.4 s (`CLIENT.spawnTurn`); video: see-through in 981-986, whole as it lands in 987 |
 | ...lands upright | 16 (483 in all) | the same clip, 0.483 s |
 | Summon glow fades in, then out | 683 + 350 | clips `AllyInPlay_SummonMinionGlowFadeIn` / `FadeOut` on `Card_Play_Ally_Spawn_Minion` |
 | The summon holds its step | 1167 | clip `Actor_Summon_In`: `OnSpellStateFinished` at 1.167 s |
@@ -214,7 +225,7 @@ card is gone, as in the game. A combat end right after the hero's own `Attack` s
 | `src/render/section.ts` | the pack's `scene` section (P2b): boards, actor templates, frames, keyword spells in their FSM idle pose |
 | `src/render/kit.ts` | picks the source; until the section exists, the R3D scene export (`scene.json`, `mesh/*.bin`, `tex/*.png`) and the pack's `models` (glTF binaries mirrored back to Unity space) |
 | `src/render/materials.ts` | the client's shader families in three.js (port of `research-3d/render/view.js`, formulas from the DXBC; families not disassembled are marked "допущение") |
-| `src/render/actors.ts` | minion (normal/golden, gems, taunt, divine shield, reborn, poisonous, venomous, windfury, stealth, deathrattle, damage splat, summon glow), hero, Bob with the tier badge, hero power, tavern buttons, Bob's tavern spell token (its tier flag, its ice), leaderboard tile, trinket medallion; flat card renders for the hand (and the stand-ins of the P2d actors in a pack without them) |
+| `src/render/actors.ts` | minion (normal/golden, gems, taunt, divine shield, reborn, poisonous, venomous, windfury, stealth, deathrattle, damage splat, summon glow, the health gem's jump), hero (its armor shield `Hero_Armor` closed as `ArmorShield` ends, template `armor`; its attack gem `AttackObject` while it has attack, template `heroAttack`: the winner's tier from a combat end's start, the damage from the stars' burst, recording 18.4 -> 19.0 s and 877.6 -> 878.5 s; the attacking hero's damage in its own Attack step), Bob with the tier badge, hero power, tavern buttons, Bob's tavern spell token (its tier flag, its ice), leaderboard tile, trinket medallion; flat card renders for the hand (and the stand-ins of the P2d actors in a pack without them) |
 | `src/screens/` | the hero choice, Discover (trinket, quest), the end screen and the tables' corners turning over (below, "Screens") |
 | `src/render/numbers.ts` | stat digits from the pack's atlas (`fonts.numbers`, BMFont), tinted; a canvas fallback without it |
 | `src/render/view.ts` | camera (Unity quaternion, Z mirrored at the root), boards, the leaderboard frame's glow, the gold coins, actor reconciliation, 16:9 letterbox, marks layer |
@@ -264,23 +275,28 @@ ported from R5's prototype (`research-particles.md` §3) with the format's types
 The lane `fx` (`fxEvents`, once per timeline) reads its times off the step's tracks, so effects keep time with the
 choreography: the impact by the attacker's attack before the step (`m_ImpactDefHandles` ranges of the attacker: a
 minion's or a hero's table; which value the game tests is not read) at the defender at `tl.impact`, turned to face the
-attacker; the attacker's lunge (dust, pebbles, the trail riding it)
-from the throw; a divine shield's shards as the shield breaks (`impact + 1130`; the effect's shards play 0.6 s into
+attacker (not the attack spell's dust, rocks and trail: the recording shows none as the minion rises and lunges,
+838-888, 1022-1062); a divine shield's shards as the shield breaks (`impact + 1130`; the effect's shards play 0.6 s into
 it); a death's debris as the portrait goes (`Card_Play_Ally_Death` 0.5 s after its birth), the deathrattle's red smoke
 0.47 s before; a summon from its card's appearance, riding the card, its clock running to the dust (0.983 s) while the card lands
-(never before it, and after a turn of the table over the new table); Bob's offers keep a quarter of their particles; a minion played from the hand likewise; Bob's offers (`SummonIn_Opponent`) with their card; a buff's sparks with its pulse (looping motes stopped at 1.2 s);
+(never before it, and after a turn of the table over the new table); a minion played from the hand likewise; Bob's new
+row none (the recording shows neither motes nor dust around it, 659.3-660.5 s and 20.0-21.6 s; QA K3b m16); a buff's
+sparks with its pulse (looping motes stopped at 1.2 s);
 taunt and windfury gained; a trigger's star; a purchase's coins to Bob; a sale's coins off the minion; a freeze over
 Bob's row and the mist of each frozen offer; a triple coming together in the hand; at a combat end with damage
 one end-of-round effect per survivor of the winner (its tier the run, the opponent's run has one; its hover cut by a
-warp of the effect's clock, a pure function), the burst at the winner's attack gem, the hero's hit as the last bursts
-(the hero's impact table by the damage) and a knocked-out hero. The event's seed is a hash of (step,
-object, effect).
+warp of the effect's clock, a pure function), the burst at the winner's attack gem, the hero's hit once the last
+burst has faded (the hero's impact table by the damage) and a knocked-out hero. The event's seed is a hash of (step,
+object, effect). An event may end before its effect does (`until`, ms into its step): the end of round's effects as
+the winner's hero rises from its gem, so the burst's last sparks do not fall on in the empty niche (QA K3b m15).
 
 **Snapshot rule.** A still step (pause, a step key, seeking, reduced motion) has no particles: its end stays its
 snapshot. A step played right on from the one before (`Playback.fxClock`: the first step of the run played on) draws
 its own events at `t − start` and the tails of the steps before at `t + their durations − start`, a pure function of
 (step, t, first step of the run). A tail never crosses a turn of the table (the frame stops at the first earlier step
-that ends on another board) and is followed as long as the loaded effects can live (`EffectDef.horizon`).
+that ends on another board) and is followed as long as the loaded effects can live (`EffectDef.horizon`). A summon's
+dust and a reborn's glow stay with their card: their tail in a later step ends once the card has moved or gone by then
+(QA K3b m15: no haze left on an old slot).
 
 **Budget.** At most 3000 particles a frame (`PARTICLE_BUDGET`; the rest is counted as dropped); at x4 with more than 6
 effects playing the LOD leaves out the dust born of other particles and the impacts' pebbles (`LOD_INSTANCES`). The
@@ -482,6 +498,15 @@ of the x4 combat at an unlimited frame rate; the same combat is then measured ag
 - `test/choreo.test.ts` (also): the summon by `AllyInPlaySpawn` and `Actor_Summon_In`; carried splats fading from
   where they are (m7); the new row's compact start; the attacker's x1.18 at the impact; both heroes' leans (m8); the
   frame glow from the first combat; a bought card flying as its card.
+- P4f: `test/choreo.test.ts` — a hit minion's recoil by `AllyAttack_IMPACT_Hit` (none under a divine shield, none for a
+  hero), a splat small and growing past its size, the health gems jumping, the summon unseen while it hangs and turning
+  by its clip, a deathrattle's summon 0.217 s after the vanish with the step's end kept, the winner's attack gem (tier,
+  then the damage from the burst) and the attacking hero's; `test/render.test.ts` — the hero's shield and attack gem,
+  the gem's jump; `test/screens.test.ts` — the hero card (`preview`) and where it stands; `test/create.test.ts` — the
+  scene's `previewHero` (none without the actor), one picture to the GPU a frame, a pack without particles.json not
+  waiting for the stars, a particles.json that never comes holding the first step 1 s at most; `test/fx.test.ts` —
+  the second queue on a synthetic game, a triple at a turn's start over the tavern, Bob's row without particles, the
+  end of round's effects ending as the hero rises, a summon's tail ending with its card moved or gone.
 - `test/fx.test.ts` (K3b): curves and gradients against the dump's keys (the shield shards' size and limit curve,
   their two alpha gradients, stepped keys, every MinMaxCurve mode); bursts and rate on the grid, a volume's linear
   radius, a mesh emitter's triangles; determinism: direct = frame by frame = random steps = seeking back on an effect

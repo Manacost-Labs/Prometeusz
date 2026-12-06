@@ -36,6 +36,8 @@ export interface Obj {
   rot: number;
   /** Lean about the X axis, degrees: the hero leans back as it hits (clip `HeroAttack_Attack_Friendly`). */
   tilt: number;
+  /** Turn about the Z axis, degrees: a summoned minion as it drops (clip `AllyInPlaySpawn`). */
+  roll: number;
   alpha: number;
   attack: number;
   health: number;
@@ -77,10 +79,10 @@ export interface Obj {
   flash: number;
   /** Death: 0 alive, 1 dissolved. */
   dissolve: number;
-  /** Shake amplitude 0..1. */
-  shake: number;
   /** The glow of a summoned minion (`Card_Play_Ally_Spawn_Minion`), 0..1. */
   summon: number;
+  /** The health gem's jump as damage changes its number, 0..1 (recording 881-887, 1060-1068). */
+  hurt: number;
   /** Damage splat opacity and its number. */
   splat: number;
   splatValue: number;
@@ -101,8 +103,8 @@ export interface SceneState {
 
 /** The fields of `Obj` a track may change. */
 export type NumProp =
-  | 'x' | 'y' | 'z' | 'scale' | 'rot' | 'tilt' | 'alpha' | 'lift' | 'pop' | 'flash' | 'dissolve' | 'shake' | 'shield'
-  | 'splat' | 'summon';
+  | 'x' | 'y' | 'z' | 'scale' | 'rot' | 'tilt' | 'roll' | 'alpha' | 'lift' | 'pop' | 'flash' | 'dissolve' | 'shield'
+  | 'splat' | 'summon' | 'hurt';
 export type StepProp =
   | 'kind' | 'attack' | 'health' | 'armor' | 'attackTone' | 'healthTone' | 'golden' | 'taunt' | 'reborn'
   | 'poisonous' | 'venomous' | 'windfury' | 'stealth' | 'frozen' | 'deathrattle' | 'used' | 'splatValue' | 'tier'
@@ -110,8 +112,8 @@ export type StepProp =
 export type GlobalProp = 'board' | 'gold' | 'maxGold' | 'tier' | 'place' | 'phase' | 'glow';
 
 export const NUM_PROPS: readonly NumProp[] = [
-  'x', 'y', 'z', 'scale', 'rot', 'tilt', 'alpha', 'lift', 'pop', 'flash', 'dissolve', 'shake', 'shield', 'splat',
-  'summon',
+  'x', 'y', 'z', 'scale', 'rot', 'tilt', 'roll', 'alpha', 'lift', 'pop', 'flash', 'dissolve', 'shield', 'splat',
+  'summon', 'hurt',
 ];
 export const STEP_PROPS: readonly StepProp[] = [
   'kind', 'attack', 'health', 'armor', 'attackTone', 'healthTone', 'golden', 'taunt', 'reborn', 'poisonous',

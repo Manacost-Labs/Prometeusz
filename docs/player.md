@@ -141,7 +141,10 @@ Until the pack has its `scene` section the scene reads the R3D export at `/scene
 The hover preview takes only an answer of `cardAt` with a card id and a finite outline (`validSpot`), and stands
 right of the outline (`previewBox`, design.md §П5). Under a resting pointer it is checked when a step starts, every
 100 ms while it animates and when it ends (`PreviewFollow`): it follows its card where the step moves it, and goes
-when another card or none is under the pointer (gaps.md B5: a preview left by a card the combat moved away). A scene that rejects with `PackError` gives the `assets` card.
+when another card or none is under the pointer (gaps.md B5: a preview left by a card the combat moved away). A hero
+(`spot.hero`: a leaderboard tile, our hero, the opponent's) gets no picture: the scene draws its card itself
+(`ReplayScene.previewHero`, `Bacon_Leaderboard_Hero` as the game pops it out; owner's bug P4f: the CDN gave a
+Constructed hero card), and takes it away as the pointer leaves the hero. A scene that rejects with `PackError` gives the `assets` card.
 
 ## Checks
 

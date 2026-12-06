@@ -120,8 +120,6 @@ export interface InstanceOptions {
   readonly motion?: MotionOf | undefined;
   /** Looping systems without a stop of their own stop emitting at this effect time (s): the game's stop event. */
   readonly stopAt?: number | undefined;
-  /** The share of each system's particles kept (every n-th birth), 1 all. */
-  readonly keep?: number | undefined;
 }
 
 /** The particles of one system in one instance. */
@@ -148,7 +146,6 @@ export class EffectInstance {
   private readonly cos: number;
   private readonly sin: number;
   private readonly stopAt: number | null;
-  private readonly every: number;
 
   constructor(def: EffectDef, o: InstanceOptions) {
     this.def = def;
@@ -158,7 +155,6 @@ export class EffectInstance {
     this.cos = Math.cos((o.place.yaw * Math.PI) / 180);
     this.sin = Math.sin((o.place.yaw * Math.PI) / 180);
     this.stopAt = o.stopAt ?? null;
-    this.every = o.keep !== undefined && o.keep > 0 && o.keep < 1 ? Math.round(1 / o.keep) : 1;
     // The prefab root keeps its own scale under the actor (the divine shield's 1.079, as its spell on the minion).
     const scale = o.place.scale * (def.data.transforms[0]?.s[0] ?? 1);
     const parts: (Part | null)[] = def.systems.map(() => null);
@@ -205,8 +201,7 @@ export class EffectInstance {
     const stop = tm.stopAt ?? tm.hideAt ?? (sys.loop ? this.stopAt ?? playAt + Math.max(this.run.length, HOLD_HORIZON) : null);
     const until = stop === null ? sys.duration : Math.max(0, (stop - start) * sys.speed);
     const motionAt = motion ? (tau: number, out: Float64Array): boolean => motion(start + tau / sys.speed, out) : undefined;
-    const all = spawnTimes(sys, seed, until, motionAt);
-    const times = this.every > 1 && all.length > this.every ? all.filter((_, i) => i % this.every === 0) : all;
+    const times = spawnTimes(sys, seed, until, motionAt);
     const b = births(times.length);
     times.forEach((tau, i) => {
       const born = start + tau / sys.speed;

@@ -15,16 +15,29 @@ export const CLIENT = {
   moveToTarget: 120,
   /** `m_HeroInfo.m_MoveBackDuration` 0.88 s, easeOutExpo (video: back to the eye after 0.35 s). */
   heroMoveBack: 880,
-  /** `AllyAttack_IMPACT_Hit`: the defender's recoil. */
+  /**
+   * `AllyAttack_IMPACT_Hit` (in `Card_Play_Ally`'s animations, not the hero's): the hit minion bounces twice, [ms, y]
+   * of its keys (row units)...
+   */
   impactHit: 483,
+  hitLift: [[0, 0], [250, 0.36], [333, 0], [383, 0.318], [433, 0], [467, 0.081], [483, 0]],
+  /** ...grows to x1.152 and back (in `pop`, where 1 is x1.14)... */
+  hitPop: [[0, 0], [250, 0.152 / 0.14], [333, 0]],
+  /** ...and rocks: Unity Euler angles [ms, about X, about Z] at its rotation keys. */
+  hitTurn: [[0, 0, 0], [133, -17.9, -11.5], [250, -22.4, -14.4], [317, -5.1, -2.3], [350, 5.4, 0.7], [383, 14.6, 0.1],
+    [417, 4.8, 0.5], [433, 0, 0], [467, -3.6, -3.9], [483, 0, 0]],
   /** `AllyInPlay_FinishAttack`: the attacker, back in its slot, settles onto the table (video 14.75 -> 15.0 s). */
   finishAttack: 300,
   /** `AllyInPlaySpawn`: the summoned minion hangs at y 3.2 (0.25 s), then drops onto the table leaning towards the
-   * camera (to 49.4° about X at 0.467 s) and lands upright at 0.483 s. */
+   * camera and turning (`spawnTurn`) and lands upright at 0.483 s. */
   spawn: 483,
   spawnHang: 250,
   spawnDrop: 217,
-  spawnLean: -49.4,
+  /**
+   * ...its rotation at the clip's keys as Unity Euler angles: [ms, about X, about Z] (Y stays within 1.5°). It leans to
+   * 49.6° about X and turns up to 19.8° about Z, then lands upright.
+   */
+  spawnTurn: [[0, 0, 0], [150, -9.8, -0.7], [250, -22.7, 4.4], [350, -35.3, 17.2], [400, -41.3, 19.8], [467, -49.6, 10.3], [483, 0, 0]],
   /** `Actor_Summon_In`: the summon spell finishes at 1.167 s (`OnSpellStateFinished`). */
   summonIn: 1167,
   /** `Card_Play_Ally_Spawn_Minion`: its glow fades in over 0.683 s (`AllyInPlay_SummonMinionGlowFadeIn`)... */
@@ -65,6 +78,17 @@ export const VIDEO = {
   splat: 2550,
   /** ...and fades over 5 frames as the next attack starts (1136 -> 1141). */
   splatFade: 90,
+  /**
+   * A splat comes small the frame after the impact and grows past its size, whole from the start: x0.2 in 882, x0.65
+   * in 884, full in 887, the largest in 888-889, settled by 893 (the hero's 1156 -> 1160 -> 1166).
+   */
+  splatGrow: 200,
+  /**
+   * The health gem of a damaged card jumps as its number changes: x1.7 two to three frames after the impact, back by
+   * the eighth (881 -> 883 -> 887, 1060 -> 1062 -> 1068).
+   */
+  hurt: 133,
+  hurtGrow: 0.7,
   /** A divine shield that took the hit stays whole 1.13 s (881 -> 948)... */
   shieldHold: 1130,
   /** From the impact until the dying minion vanishes: 1.067 / 1.05 s (881 -> 945, 1061 -> 1124). */
@@ -97,6 +121,11 @@ export const VIDEO = {
   heroThrow: 150,
   /** ...and then breaks in the frame the broken ring of particles shows (15.817 -> 15.833; QA K3b Q3). */
   shieldGone: 17,
+  /**
+   * A minion summoned as another dies (its deathrattle) starts 0.217 s after the dying one vanished: gone in 945, the
+   * summon lands in 987 as `AllyInPlaySpawn` ends (0.483 s), so it began in 958; the next attack still rises in 1022.
+   */
+  summonAfterDeath: 217,
   /**
    * The end of a won round (`Bacon_EndRound_BuffHeroAttack_Impact_Variable`, one per survivor of the winner, as many
    * stars as its tier): the survivors' stars come one after another (876.27-876.53: 65 ms)...

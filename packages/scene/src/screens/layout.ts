@@ -87,6 +87,13 @@ export function bannerAt(): Vec3 {
   return [m[0] - BANNER_MEDALLION[0] * BANNER.scale, m[1], m[2] - BANNER_MEDALLION[2] * BANNER.scale];
 }
 
+/**
+ * The hero card under the cursor (recording 9:54: tile 4 at (315, 485), the arch 245 px wide over x 435-680, y 265-522;
+ * the hero choice's arches are 264 px): px from the object's right edge to the card's root (`heroGap`: clear of the hero
+ * power at 1140 ± 65), from its middle, and from the root to the arch's top and the ribbon's bottom.
+ */
+export const PREVIEW = { height: 3.1, scale: (1.4 * 245) / 264, gap: 203, heroGap: 310, dy: -41, top: 180, bottom: 100, margin: 8 } as const;
+
 /** A card render's quad in world units at scale 1 (the scene's flat cards; renders are 512 x 776). */
 export const CARD = { w: 2.0, h: (2.0 * 776) / 512 } as const;
 

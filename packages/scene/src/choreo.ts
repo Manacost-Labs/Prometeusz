@@ -172,6 +172,16 @@ function center(o: Obj): Vec3 {
   return [o.x, o.y, o.z];
 }
 
+/** A clip's keys [ms, value...] as linear tracks of `prop` from `start` (column `col` of the keys, scaled by `k`). */
+function keyed(b: Builder, key: string, prop: Num, start: number, keys: readonly (readonly number[])[], col: number, lane: Lane, k = 1): void {
+  keys.forEach((row, i) => {
+    const prev = keys[i - 1];
+    if (!prev) return;
+    const t0 = prev[0] ?? 0, t1 = row[0] ?? 0;
+    if (t1 > t0) b.add(key, prop, start + t0, t1 - t0, (prev[col] ?? 0) * k, (row[col] ?? 0) * k, 'linear', lane);
+  });
+}
+
 /**
  * The attack: a minion waits for its birth state after the rise, is back in its slot 40 ms after the impact and
  * settles there; the hero leans back as it hits and comes back over `CLIENT.heroMoveBack` (lane `tail`).
@@ -221,16 +231,40 @@ function attack(b: Builder, attacker: string, defender: string, hero: boolean): 
     b.add(attacker, 'lift', impact, CLIENT.finishAttack, 0.3007, 0, 'inOutQuad', 'main');
     b.add(attacker, 'pop', impact, CLIENT.finishAttack, grow, 0, 'inOutQuad', 'main');
   }
-  // `AllyAttack_IMPACT_Hit` on the defender: up to y 0.36 and x1.15, back down. The hero's hit does not wait for it.
-  b.bump(defender, 'lift', impact, CLIENT.impactHit, 0.36, hero ? 'tail' : 'impact');
-  b.bump(defender, 'shake', impact, CLIENT.impactHit, 1, hero ? 'tail' : 'impact');
+  // A hit minion plays `AllyAttack_IMPACT_Hit`: it bounces twice, grows and rocks back and forth. A hero has no such clip
+  // (the recording's hero stands still under the hit, 1153-1172); a divine shield takes the hit without it (881-893).
+  const after = b.after(defender);
+  if (d.kind === 'minion' && (!after || after.health < d.health)) {
+    keyed(b, defender, 'lift', impact, CLIENT.hitLift, 1, 'impact', d.scale);
+    keyed(b, defender, 'pop', impact, CLIENT.hitPop, 1, 'impact');
+    keyed(b, defender, 'tilt', impact, CLIENT.hitTurn, 1, 'impact');
+    keyed(b, defender, 'roll', impact, CLIENT.hitTurn, 2, 'impact');
+  }
   return impact;
+}
+
+/** The tavern tier the leaderboard shows for the hero `cardId`, 0 when it is not there. */
+function tierOf(b: Builder, cardId: string): number {
+  return Object.values(b.prev.objects).find((o) => o.kind === 'leader' && o.cardId === cardId)?.tier ?? 0;
+}
+
+/**
+ * The hero's attack gem: `tier` from the start, `damage` from `burst` until `back` (recording 18.4 -> 19.0 s "1" then
+ * "3", 877.6 -> 878.5 s "6" then "12"). The file keeps no hero attack: its ATK only goes back to 0.
+ */
+function heroGem(b: Builder, key: string, tier: number, damage: number, burst: number, back: number): void {
+  const a = b.before(key);
+  if (!a) return;
+  const first = tier > 0 && tier < damage ? tier : a.attack;
+  if (first !== a.attack) b.add(key, 'attack', 0, 0, a.attack, first, 'step', 'stat');
+  b.add(key, 'attack', Math.max(burst, 0), 0, first, damage, 'step', 'stat');
+  b.add(key, 'attack', back, 0, damage, b.after(key)?.attack ?? a.attack, 'step', 'tail');
 }
 
 /** One splat: in at `at` with its number; the next attack takes it off (`fadeCarried`), else it goes `VIDEO.splat` later. */
 function splat(b: Builder, key: string, at: number, value: number): void {
   b.add(key, 'splatValue', at, 0, 0, value, 'step', 'damage');
-  b.add(key, 'splat', at, 100, 0, 1, 'outBack', 'damage');
+  b.add(key, 'splat', at, VIDEO.splatGrow, 0, 1, 'outBack', 'damage');
   b.add(key, 'splat', at + VIDEO.splat - VIDEO.splatFade, VIDEO.splatFade, 1, 0, 'linear', 'damage');
   b.add(key, 'splatValue', at + VIDEO.splat, 0, value, 0, 'step', 'damage');
 }
@@ -269,7 +303,7 @@ function fadeCarried(b: Builder): void {
     if (alpha.length === 0) continue;
     alpha.sort(byStart);
     value.sort(byStart);
-    const a0 = Number(evaluate(alpha, 0));
+    const a0 = Math.min(Number(evaluate(alpha, 0)), 1);
     const v0 = value.length > 0 ? evaluate(value, 0) : 0;
     // A number the carried tracks already took away (its splat still fading) leaves nothing to show: no "−0" of a
     // splat that had a number. One they take away later ends the fade by then. ("−0" of a broken shield stays.)
@@ -293,33 +327,34 @@ function deaths(b: Builder, start: number, dead: readonly string[]): number {
 const SPAWN_FROM = { lift: 3.205, hang: 3.057, low: 0.702, z: 0.502 } as const;
 
 /**
- * New minions of a row land in their slot as `AllyInPlaySpawn` moves them: there at once 3.2 above the slot and a
- * little ahead, hanging, then dropping onto the table leaning towards the camera and upright as they land; the glow of
- * `Card_Play_Ally_Spawn_Minion` fades in and out. The summon spell ends with `Actor_Summon_In` (1.167 s).
+ * New minions of a row land in their slot as `AllyInPlaySpawn` moves and turns them, unseen while they hang and showing
+ * as they drop (recording: nothing over the slot in 966-980, see-through in 981-986, whole in 987), with the glow of
+ * `Card_Play_Ally_Spawn_Minion`. The summon spell (`Actor_Summon_In`) holds the step `hold` ms.
  */
-function summons(b: Builder, start: number, keys: readonly string[]): number {
+function summons(b: Builder, start: number, keys: readonly string[], hold: number): number {
   if (keys.length === 0) return start;
   const fall = start + CLIENT.spawnHang;
   const low = fall + CLIENT.spawnDrop;
   const land = CLIENT.spawn - CLIENT.spawnHang - CLIENT.spawnDrop;
-  const glowOut = start + CLIENT.summonGlowIn + CLIENT.summonGlowOut;
   for (const key of keys) {
     const z = b.after(key) as Obj;
     // The clip moves the actor in its row's space (scale 0.92).
     const k = z.scale;
-    b.add(key, 'alpha', start, 0, 0, 1, 'step', 'summon');
+    b.add(key, 'alpha', start, 0, 0, 0, 'step', 'summon');
+    b.add(key, 'alpha', fall, CLIENT.spawn - CLIENT.spawnHang, 0, 1, 'linear', 'summon');
     b.add(key, 'lift', start, CLIENT.spawnHang, SPAWN_FROM.lift * k, SPAWN_FROM.hang * k, 'linear', 'summon');
     b.add(key, 'lift', fall, CLIENT.spawnDrop, SPAWN_FROM.hang * k, SPAWN_FROM.low * k, 'inQuad', 'summon');
     b.add(key, 'lift', low, land, SPAWN_FROM.low * k, 0, 'linear', 'summon');
     b.add(key, 'z', start, CLIENT.spawn, z.z + SPAWN_FROM.z * k, z.z, 'inQuad', 'summon');
-    b.add(key, 'tilt', start, CLIENT.spawnHang + CLIENT.spawnDrop, 0, CLIENT.spawnLean, 'linear', 'summon');
-    b.add(key, 'tilt', low, land, CLIENT.spawnLean, 0, 'linear', 'summon');
+    keyed(b, key, 'tilt', start, CLIENT.spawnTurn, 1, 'summon');
+    keyed(b, key, 'roll', start, CLIENT.spawnTurn, 2, 'summon');
     b.add(key, 'summon', start, CLIENT.summonGlowIn, 0, 1, 'linear', 'summon');
-    b.add(key, 'summon', start + CLIENT.summonGlowIn, CLIENT.summonGlowOut, 1, 0, 'linear', 'summon');
-    // The spell holds the step until it finishes.
-    b.add(key, 'summon', glowOut, start + CLIENT.summonIn - glowOut, 0, 0, 'step', 'summon');
+    // The glow's fade may outlast the spell: it does not hold the step (played on, the next step takes it over).
+    b.add(key, 'summon', start + CLIENT.summonGlowIn, CLIENT.summonGlowOut, 1, 0, 'linear', 'tail');
+    // The spell holds the step until it finishes: the minion stands in its slot meanwhile.
+    b.add(key, 'lift', start + CLIENT.spawn, Math.max(hold - CLIENT.spawn, 0), 0, 0, 'step', 'summon');
   }
-  return start + CLIENT.summonIn;
+  return start + hold;
 }
 
 /** Hand, row or offer cards that are new in the next scene (a step-specific animation may have taken them). */
@@ -538,6 +573,9 @@ function choreoCombat(b: Builder, step: BgStep, kind: StepKind, t: Times, heroHi
       if (actor && target) {
         const hero = b.start(actor)?.kind === 'hero';
         t.impact = attack(b, actor, target, hero);
+        // The attacking hero shows its attack on its gem (recording 1136-1165: "3").
+        const damage = hits(b, step.changes).get(target) ?? 0;
+        if (hero && damage > 0) heroGem(b, actor, 0, damage, 0, t.impact + CLIENT.heroMoveBack);
       } else {
         t.impact = PART.attackImpact;
       }
@@ -567,6 +605,7 @@ function choreoCombat(b: Builder, step: BgStep, kind: StepKind, t: Times, heroHi
         const impact = attack(b, hitter, hit, true) + lead;
         for (let k = from; k < b.tracks.length; k++) (b.tracks[k] as Track).start += lead;
         t.lead = lead;
+        heroGem(b, hitter, won ? b.prev.tier : tierOf(b, theirs.cardId), amount, stars ? lead - VIDEO.burstFade : 0, impact + CLIENT.heroMoveBack);
         splat(b, hit, impact + VIDEO.heroSplat, amount);
         t.impact = impact;
       } else {
@@ -705,8 +744,12 @@ export function choreograph(prev: SceneState, step: BgStep, next: SceneState, ct
     const o = b.after(k) as Obj;
     return shown.has(o.id) && (o.side === 'L' || o.side === 'O' || o.side === 'P') && !b.touched.has(`${k}|alpha`);
   });
-  const summonStart = dead.length > 0 ? afterDeath : Math.max(impact, times.enter);
-  const afterSummon = summons(b, summonStart, step.frame.phase === 'Combat' || kind === 'Play' ? summoned : []);
+  // A deathrattle's summon comes a moment after its minion vanished, and the next attack keeps its time (frames 945 ->
+  // 958 -> 1022): the spell's hold is that much shorter.
+  const afterDeaths = dead.length > 0;
+  const summonStart = afterDeaths ? afterDeath + VIDEO.summonAfterDeath : Math.max(impact, times.enter);
+  const hold = afterDeaths ? CLIENT.summonIn - VIDEO.summonAfterDeath : CLIENT.summonIn;
+  const afterSummon = summons(b, summonStart, step.frame.phase === 'Combat' || kind === 'Play' ? summoned : [], hold);
 
   // Neighbours close up after deaths (and open a slot for a summon), or move with the step's action.
   const shiftAt = dead.length > 0 ? afterDeath : summoned.length > 0 ? summonStart : times.shift;
@@ -723,6 +766,8 @@ export function choreograph(prev: SceneState, step: BgStep, next: SceneState, ct
 
   // Numbers: a hit card's health changes at the impact; buffs pulse after summons; anything else switches there.
   const hit = hits(b, step.changes);
+  // A minion's health gem jumps with its new number; a hero's does not (recording 1154).
+  for (const key of hit.keys()) if (!quiet && b.before(key)?.kind === 'minion') b.bump(key, 'hurt', impact, VIDEO.hurt, 1, 'impact');
   const pulseAt = Math.max(afterSummon, dead.length > 0 ? afterDeath : 0, impact);
   for (const [key, z] of Object.entries(next.objects)) {
     const a = prev.objects[key];
@@ -819,6 +864,8 @@ function indexOf(tl: Timeline): Index {
     else props.set(tr.prop, [tr]);
     ends.set(tr.key, Math.max(ends.get(tr.key) ?? 0, tr.start + tr.dur));
   }
+  // An object that leaves is gone at the step's end at the latest, whatever its carried splat still had to run.
+  for (const [key, end] of ends) if (!(key in tl.next.objects)) ends.set(key, Math.min(end, tl.duration));
   const keys = [...new Set([...Object.keys(tl.prev.objects), ...Object.keys(tl.next.objects)])];
   idx = { byKey, ends, keys };
   indexes.set(tl, idx);

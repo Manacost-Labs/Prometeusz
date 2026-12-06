@@ -17,7 +17,7 @@ import { SCREEN_MS } from './timings.ts';
 import { TEXT } from './text.ts';
 
 /** Draw order: the table (up to ~4.2 M), the darkening behind a screen, the screen's glow, its parts, its words. */
-const ORDER = { dim: 9_000_000, glow: 9_500_000, parts: 10_000_000, text: 20_000_000, over: 30_000_000 } as const;
+const ORDER = { dim: 9_000_000, glow: 9_500_000, parts: 10_000_000, gem: 15_000_000, text: 20_000_000, over: 30_000_000 } as const;
 
 /** Meshes of parts with the screens' materials, drawn after the table (`base`) in their materials' order. */
 function meshes(parts: readonly Part[], ctx: ActorContext, fx: ActorFx, mats: SceneMaterial[], portraits: SceneMaterial[], base: number): THREE.Mesh[] {
@@ -242,7 +242,7 @@ export class ScreenActor extends Actor {
     super('screen', ctx);
   }
 
-  override apply(o: Obj, time: number): void {
+  override apply(o: Obj): void {
     // The corners stand in the world and turn by their clip (`pop`: the share of the clip still to play, not a grow).
     this.corners ??= roleOf(o.key) === 'corners';
     if (this.corners) {
@@ -254,7 +254,7 @@ export class ScreenActor extends Actor {
       this.update(o);
       return;
     }
-    super.apply(o, time);
+    super.apply(o);
   }
 
   protected update(o: Obj): void {
@@ -275,6 +275,9 @@ export class ScreenActor extends Actor {
         return kit && Object.keys(kit.place).length > 0 ? this.backdrop(true) : null;
       case 'hero':
         return kit?.hero ? this.hero(kit.hero) : this.card();
+      // No card render from the CDN for a hero (owner's bug, P4f): without the pack's actor there is no preview.
+      case 'preview':
+        return kit?.hero ? this.preview(kit.hero) : null;
       case 'banner':
         return kit?.banner ? this.banner(kit.banner) : null;
       case 'confirm':
@@ -347,7 +350,7 @@ export class ScreenActor extends Actor {
    */
   private hero(k: NonNullable<ScreenKit['hero']>): Role {
     const portraits: SceneMaterial[] = [];
-    this.addAll(meshes(k.parts, this.ctx, this.fx, this.mats, portraits, ORDER.parts));
+    this.addAll(meshes([...k.parts, ...k.plate], this.ctx, this.fx, this.mats, portraits, ORDER.parts));
     const reroll = new THREE.Group();
     for (const m of meshes(k.reroll, this.ctx, this.fx, this.mats, [], ORDER.parts)) reroll.add(m);
     for (const m of meshes(k.token, this.ctx, this.fx, this.mats, [], ORDER.over)) reroll.add(m);
@@ -397,6 +400,58 @@ export class ScreenActor extends Actor {
         word.set(this.ctx, TEXT.reroll, o.tier === 0);
       },
       dispose: () => { number?.dispose(); name.dispose(); word.dispose(); armorWords.dispose(); },
+    };
+  }
+
+  /**
+   * The hero card a leaderboard tile pops out under the cursor (recording 9:54): the game writes the player's name on it,
+   * which the file has not, so the hero's name goes on the hero choice's ribbon. The pack's digits only without pictures.
+   */
+  private preview(k: NonNullable<ScreenKit['hero']>): Role {
+    const portraits: SceneMaterial[] = [];
+    this.addAll(meshes(k.parts, this.ctx, this.fx, this.mats, portraits, ORDER.parts));
+    // The health gem lies over the frame's corner (recording 9:54), under its number.
+    this.addAll(meshes(k.health, this.ctx, this.fx, this.mats, [], ORDER.gem));
+    const armor = new THREE.Group();
+    for (const m of meshes(k.armor, this.ctx, this.fx, this.mats, [], ORDER.parts)) armor.add(m);
+    this.body.add(armor);
+    const shield = box(k.armor, () => true);
+    const middle = shield.isEmpty() ? k.armorText : new THREE.Matrix4().makeTranslation(shield.getCenter(new THREE.Vector3()));
+    const name = new Words(k.nameText, this.fx);
+    const armorWords = new Words(k.armorText, this.fx);
+    const healthWords = new Words(k.healthText, this.fx);
+    this.body.add(name.mesh, armorWords.mesh, healthWords.mesh);
+    let armorDigits: ArmorDigits | null = null;
+    let healthDigits: ArmorDigits | null = null;
+    let named = '';
+    let nameKey = '';
+    return {
+      set: (o) => {
+        const art = this.ctx.art(o.cardId);
+        for (const m of portraits) setMainTexture(m, art);
+        armor.visible = o.armor > 0;
+        armorWords.set(this.ctx, TEXT.armor(o.armor), o.armor > 0);
+        const armorShown = armorWords.has ? 0 : o.armor;
+        if (armorShown > 0 && !armorDigits) {
+          armorDigits = new ArmorDigits(this.ctx, this.fx, middle, 0.62);
+          this.body.add(armorDigits.mesh);
+        }
+        armorDigits?.set(armorShown);
+        const health = Math.max(o.health, 0);
+        healthWords.set(this.ctx, TEXT.health(health), true);
+        const healthShown = healthWords.has ? 0 : health;
+        if (healthShown > 0 && !healthDigits) {
+          healthDigits = new ArmorDigits(this.ctx, this.fx, k.healthText, 0.5);
+          this.body.add(healthDigits.mesh);
+        }
+        healthDigits?.set(healthShown);
+        if (o.cardId !== named) {
+          named = o.cardId;
+          nameKey = this.nameKey(o.cardId);
+        }
+        name.set(this.ctx, nameKey, nameKey !== '');
+      },
+      dispose: () => { armorDigits?.dispose(); healthDigits?.dispose(); name.dispose(); armorWords.dispose(); healthWords.dispose(); },
     };
   }
 

@@ -79,11 +79,11 @@ describe('a minion that turns golden where it stands (review M4)', () => {
   it('keeps exactly its two numbers: the old frame takes its digits along', () => {
     const minion = all('minion')[0] as Obj;
     const a = createActor('minion', context());
-    a.apply({ ...minion, golden: false }, 0);
+    a.apply({ ...minion, golden: false });
     expect(digitMeshes(a.root)).toHaveLength(2);
-    a.apply({ ...minion, golden: true }, 0);
+    a.apply({ ...minion, golden: true });
     expect(digitMeshes(a.root)).toHaveLength(2);
-    a.apply({ ...minion, golden: false }, 0);
+    a.apply({ ...minion, golden: false });
     expect(digitMeshes(a.root)).toHaveLength(2);
     a.dispose();
     expect(a.root.parent).toBeNull();
@@ -126,7 +126,7 @@ describe('the actors fit their stat numbers to the gem (QA Q3, repeat check)', (
 
   it('a minion with 2900 attack and health: both numbers within GEM_FIT', () => {
     const a = createActor('minion', context());
-    a.apply({ ...(all('minion')[0] as Obj), attack: 2900, health: 2900, golden: false }, 0);
+    a.apply({ ...(all('minion')[0] as Obj), attack: 2900, health: 2900, golden: false });
     const w = widths(a.root);
     expect(w).toHaveLength(2);
     for (const x of w) expect(x).toBeLessThanOrEqual(GEM_FIT + 1e-6);
@@ -135,7 +135,7 @@ describe('the actors fit their stat numbers to the gem (QA Q3, repeat check)', (
 
   it("a hero with 2900 health: the number within GEM_FIT", () => {
     const a = createActor('hero', context());
-    a.apply({ ...(all('hero')[0] as Obj), health: 2900, armor: 0 }, 0);
+    a.apply({ ...(all('hero')[0] as Obj), health: 2900, armor: 0 });
     const w = widths(a.root);
     expect(w).toHaveLength(1);
     expect(w[0]).toBeLessThanOrEqual(GEM_FIT + 1e-6);
@@ -189,7 +189,7 @@ describe('the tavern tier (gaps.md B3, S7)', () => {
     const hero = all('hero')[0] as Obj;
     for (const side of ['O', 'L'] as const) {
       const a = createActor('hero', context(true));
-      a.apply({ ...hero, side, tier: 5 }, 0);
+      a.apply({ ...hero, side, tier: 5 });
       expect(discs(a.root)).toEqual([]);
       expect(flagParts(a.root)).toEqual([]);
     }
@@ -197,29 +197,29 @@ describe('the tavern tier (gaps.md B3, S7)', () => {
 
   it("Bob: a pack without the tier badge shows the tier flag of Card_Play_Ally with the stars of the tier, purple as in the game", () => {
     const bob = createActor('bob', context(true));
-    bob.apply({ ...(all('bob')[0] as Obj), tier: 2 }, 0);
+    bob.apply({ ...(all('bob')[0] as Obj), tier: 2 });
     expect(flagParts(bob.root)).toEqual(['Bacon_TechLevel_Shield', 'Stars/Lv2/Bacon_TechLevel_Star (2)', 'Stars/Lv2/Bacon_TechLevel_Star (3)']);
     let field: THREE.Mesh | undefined;
     bob.root.traverse((ob) => { if (ob instanceof THREE.Mesh && ob.name.endsWith('/Bacon_TechLevel_Shield')) field = ob; });
     // The recording (0:21, 9:23): the field is the texture's own purple, not recoloured.
     expect((field?.material as THREE.ShaderMaterial).fragmentShader).not.toContain('smoothstep');
-    bob.apply({ ...(all('bob')[0] as Obj), tier: 1 }, 0);
+    bob.apply({ ...(all('bob')[0] as Obj), tier: 1 });
     expect(flagParts(bob.root)).toEqual(['Bacon_TechLevel_Shield', 'Stars/Lv1/Bacon_TechLevel_Star (1)']);
   });
 
   it("Bob's minions carry the flag of their tier; ours, a tavern spell (its render has its own) and a pack without the flag do not", () => {
     const minion = all('minion')[0] as Obj;
     const offer = createActor('minion', context(true));
-    offer.apply({ ...minion, side: 'B', tier: 2 }, 0);
+    offer.apply({ ...minion, side: 'B', tier: 2 });
     expect(flagParts(offer.root)).toHaveLength(3);
     const ours = createActor('minion', context(true));
-    ours.apply({ ...minion, side: 'L', tier: 2 }, 0);
+    ours.apply({ ...minion, side: 'L', tier: 2 });
     expect(flagParts(ours.root)).toEqual([]);
     const spell = createActor('spell', context(true));
-    spell.apply({ ...minion, kind: 'spell', side: 'B', tier: 1 }, 0);
+    spell.apply({ ...minion, kind: 'spell', side: 'B', tier: 1 });
     expect(flagParts(spell.root)).toEqual([]);
     const bare = createActor('minion', context(false));
-    bare.apply({ ...minion, side: 'B', tier: 2 }, 0);
+    bare.apply({ ...minion, side: 'B', tier: 2 });
     expect(flagParts(bare.root)).toEqual([]);
   });
 });
@@ -230,16 +230,16 @@ describe('damage splats (gaps.md G12, G11)', () => {
 
   it('a divine shield that took the hit shows "−0"', () => {
     const a = createActor('minion', context());
-    a.apply({ ...minion, splat: 1, splatValue: 0 }, 0);
+    a.apply({ ...minion, splat: 1, splatValue: 0 });
     expect(drawn(a.root)).toHaveLength(3);
   });
 
   it("the splat stays when the dying card is gone; the card's own numbers go with it", () => {
     const a = createActor('minion', context());
-    a.apply({ ...minion, alpha: 0, splat: 1, splatValue: 3 }, 0);
+    a.apply({ ...minion, alpha: 0, splat: 1, splatValue: 3 });
     expect(a.root.visible).toBe(true);
     expect(drawn(a.root)).toHaveLength(1);
-    a.apply({ ...minion, alpha: 0, splat: 0, splatValue: 0 }, 0);
+    a.apply({ ...minion, alpha: 0, splat: 0, splatValue: 0 });
     expect(a.root.visible).toBe(false);
   });
 });
@@ -255,9 +255,9 @@ describe("the opponent's leaderboard tile in combat (QA Q4)", () => {
       });
       return found;
     };
-    a.apply({ ...tile, opponent: true }, 0);
+    a.apply({ ...tile, opponent: true });
     expect(rim()?.visible).toBe(true);
-    a.apply({ ...tile, opponent: false }, 0);
+    a.apply({ ...tile, opponent: false });
     expect(rim()?.visible).toBe(false);
   });
 });
@@ -357,7 +357,7 @@ describe('the P2d actors: leaderboard tile, tavern spell token, tier badge, trin
 
   it('a tile: our frame blue and the others red (PlayerLeaderboardSoloTeam), the bar at the health left, the place icon', () => {
     const ours = createActor('leader', leaderCtx());
-    ours.apply({ ...leader, ours: true, rank: 1, health: 15, maxHealth: 30, used: false, fighting: false, opponent: false }, 0);
+    ours.apply({ ...leader, ours: true, rank: 1, health: 15, maxHealth: 30, used: false, fighting: false, opponent: false });
     const mesh = (root: THREE.Object3D, name: string): THREE.Mesh => {
       let found: THREE.Mesh | undefined;
       root.traverse((ob) => { if (ob instanceof THREE.Mesh && ob.name === `${tile}/${name}`) found = ob; });
@@ -372,20 +372,20 @@ describe('the P2d actors: leaderboard tile, tavern spell token, tier badge, trin
     expect(((mesh(ours.root, 'XPBar').material as THREE.ShaderMaterial).uniforms.pct?.value as number)).toBe(0.5);
     expect(drawn(ours.root)).toEqual(['Bacon_Rank1', 'Mesh', 'XPBar']);
     const theirs = createActor('leader', leaderCtx());
-    theirs.apply({ ...leader, ours: false, rank: 3, health: 30, maxHealth: 30, fighting: true, opponent: true, used: false }, 0);
+    theirs.apply({ ...leader, ours: false, rank: 3, health: 30, maxHealth: 30, fighting: true, opponent: true, used: false });
     expect(tint(theirs.root)).toEqual([0.8, 0.255, 0.255]);
     expect(drawn(theirs.root)).toEqual(['Bacon_Rank3', 'Bacon_Swords', 'Mesh', 'XPBar']);
   });
 
   it('a dead hero: the skull and no health bar; no icon past the fourth place', () => {
     const dead = createActor('leader', leaderCtx());
-    dead.apply({ ...leader, used: true, rank: 0, fighting: false, opponent: false }, 0);
+    dead.apply({ ...leader, used: true, rank: 0, fighting: false, opponent: false });
     expect(drawn(dead.root)).toEqual(['Bacon_Skull', 'Mesh']);
   });
 
   it('without the tile in the pack: the flat portrait', () => {
     const flat = createActor('leader', context(true));
-    flat.apply(leader, 0);
+    flat.apply(leader);
     let named = 0;
     flat.root.traverse((ob) => { if (ob.name.startsWith(tile)) named++; });
     expect(named).toBe(0);
@@ -401,7 +401,7 @@ describe('the P2d actors: leaderboard tile, tavern spell token, tier badge, trin
   it("Bob's tavern spell is the client's token with the flag of its tier, iced while the tavern is frozen", () => {
     const spell = all('minion')[0] as Obj;
     const a = createActor('spell', spellCtx());
-    a.apply({ ...spell, kind: 'spell', side: 'B', tier: 2, frozen: false }, 0);
+    a.apply({ ...spell, kind: 'spell', side: 'B', tier: 2, frozen: false });
     expect(flagParts(a.root)).toEqual(['Bacon_TechLevel_Shield', 'Stars/Lv2/Bacon_TechLevel_Star (2)', 'Stars/Lv2/Bacon_TechLevel_Star (3)']);
     const ice = (): boolean => {
       let on = false;
@@ -409,14 +409,14 @@ describe('the P2d actors: leaderboard tile, tavern spell token, tier badge, trin
       return on;
     };
     expect(ice()).toBe(false);
-    a.apply({ ...spell, kind: 'spell', side: 'B', tier: 2, frozen: true }, 0);
+    a.apply({ ...spell, kind: 'spell', side: 'B', tier: 2, frozen: true });
     expect(ice()).toBe(true);
   });
 
   it("Bob's tier: BaconTechLevelRibbon with the stars of the tier when the pack has it", () => {
     const badge = FLAG.map((p) => ({ ...p, name: p.name.replace('Card_Play_Ally/TierShield/Root/', 'BaconTechLevelRibbon/Root/Shield/root/') }));
     const bob = createActor('bob', withTemplates({ tierBadge: { parts: badge, anchors: {} } }));
-    bob.apply({ ...(all('bob')[0] as Obj), tier: 1 }, 0);
+    bob.apply({ ...(all('bob')[0] as Obj), tier: 1 });
     const names: string[] = [];
     bob.root.traverse((ob) => { if (ob instanceof THREE.Mesh && ob.name.startsWith('BaconTechLevelRibbon/') && shown(ob)) names.push(ob.name); });
     expect(names.map((n) => n.slice(n.indexOf('root/') + 5)).sort()).toEqual(['Bacon_TechLevel_Shield', 'Stars/Lv1/Bacon_TechLevel_Star (1)']);
@@ -428,7 +428,7 @@ describe('the P2d actors: leaderboard tile, tavern spell token, tier badge, trin
     const tex = new THREE.Texture();
     const ctx = { ...withTemplates({ trinket: { parts: [part('Trinket_Medallion_Mesh', [BANNER, def('Custom/Card/Unlit_Portrait')], 1)], anchors: {} } }), art: () => tex };
     const a = createActor('trinket', ctx);
-    a.apply({ ...(all('minion')[0] as Obj), kind: 'trinket' }, 0);
+    a.apply({ ...(all('minion')[0] as Obj), kind: 'trinket' });
     let mats: THREE.ShaderMaterial[] = [];
     a.root.traverse((ob) => { if (ob instanceof THREE.Mesh && ob.name === 'Trinket_Medallion_Mesh') mats = ob.material as THREE.ShaderMaterial[]; });
     expect(mats[1]?.uniforms.map?.value).toBe(tex);
@@ -460,9 +460,72 @@ describe('P4d: coins, the cross-fade, one table of templates', () => {
     const looks = objects.flatMap((o) => [o, { ...o, splat: 1, summon: 1, frozen: true, side: 'B' as const, tier: 2, golden: !o.golden }]);
     for (const o of looks) {
       asked.clear();
-      createActor(o.kind, ctx).apply(o, 0);
+      createActor(o.kind, ctx).apply(o);
       const allowed = new Set<string>(templatesOf(o));
       for (const name of asked) expect(allowed.has(name), `${o.kind} ${o.key} asked ${name}`).toBe(true);
     }
+  });
+});
+
+describe('the hero on the table: its armor shield and attack gem, the health gem jumping (P4f)', () => {
+  const part = (name: string, at = new THREE.Matrix4()): Part => ({ name, geometry: new THREE.BufferGeometry(), matrix: at, mats: [BANNER], portrait: null, order: 0 });
+  const withHero = (): ActorContext => {
+    const ctx = context();
+    const t = ctx.kit.templates;
+    t.hero = { parts: [part('Card_Play_Bacon_Hero/RootObject/HealthObject/Gem_Health', new THREE.Matrix4().makeTranslation(0.55, 0, -0.6))],
+      anchors: { HealthUberText: new THREE.Matrix4().makeTranslation(0.55, 0, -0.6), AttackUberText: new THREE.Matrix4().makeTranslation(-0.6, 0, -0.7) } };
+    t.armor = { parts: [part('Hero_Armor/Armor/Armor_L_mesh')], anchors: { ArmorText: new THREE.Matrix4().makeTranslation(0.7, 0.4, -0.2) } };
+    t.heroAttack = { parts: [part('Card_Play_Bacon_Hero/RootObject/AttackObject/Gem_Attack')], anchors: {} };
+    return ctx;
+  };
+  const named = (root: THREE.Object3D, name: string): THREE.Object3D => {
+    let found: THREE.Object3D | undefined;
+    root.traverse((ob) => { if (ob.name === name) found = ob; });
+    if (!found) throw new Error(name);
+    return found;
+  };
+  const shown = (ob: THREE.Object3D): boolean => {
+    for (let p: THREE.Object3D | null = ob; p; p = p.parent) if (!p.visible) return false;
+    return true;
+  };
+
+  it('the shield with its number while there is armor (owner: "6" without a shield), none without', () => {
+    const a = createActor('hero', withHero());
+    const hero = all('hero')[0] as Obj;
+    a.apply({ ...hero, armor: 6 });
+    expect(shown(named(a.root, 'Hero_Armor/Armor/Armor_L_mesh'))).toBe(true);
+    expect(digitMeshes(a.root).filter(shown)).toHaveLength(2);
+    a.apply({ ...hero, armor: 0 });
+    expect(shown(named(a.root, 'Hero_Armor/Armor/Armor_L_mesh'))).toBe(false);
+    expect(digitMeshes(a.root).filter(shown)).toHaveLength(1);
+  });
+
+  it('the attack gem with its number only while the hero has attack (recording 19.0 s: "3")', () => {
+    const a = createActor('hero', withHero());
+    const hero = all('hero')[0] as Obj;
+    a.apply({ ...hero, attack: 0, armor: 0 });
+    expect(shown(named(a.root, 'Card_Play_Bacon_Hero/RootObject/AttackObject/Gem_Attack'))).toBe(false);
+    a.apply({ ...hero, attack: 3, armor: 0 });
+    expect(shown(named(a.root, 'Card_Play_Bacon_Hero/RootObject/AttackObject/Gem_Attack'))).toBe(true);
+    expect(digitMeshes(a.root).filter(shown)).toHaveLength(2);
+  });
+
+  it('the health gem and its number grow about the number by hurt (x1.7 at the top)', () => {
+    const a = createActor('hero', withHero());
+    const gem = named(a.root, 'Card_Play_Bacon_Hero/RootObject/HealthObject/Gem_Health');
+    const hero = all('hero')[0] as Obj;
+    const size = (): number => new THREE.Vector3().setFromMatrixScale(gem.matrix).x;
+    a.apply({ ...hero, hurt: 0 });
+    expect(size()).toBeCloseTo(1, 6);
+    a.apply({ ...hero, hurt: 1 });
+    expect(size()).toBeCloseTo(1 + VIDEO.hurtGrow, 6);
+    // About the number's place: the gem's centre (at the number) stays.
+    expect(new THREE.Vector3().setFromMatrixPosition(gem.matrix).x).toBeCloseTo(0.55, 6);
+    a.apply({ ...hero, hurt: 0 });
+    expect(size()).toBeCloseTo(1, 6);
+  });
+
+  it('the hero needs its shield and attack gem among its templates', () => {
+    expect(templatesOf(all('hero')[0] as Obj)).toEqual(['hero', 'armor', 'heroAttack']);
   });
 });

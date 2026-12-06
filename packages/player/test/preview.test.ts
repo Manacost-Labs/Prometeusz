@@ -28,7 +28,7 @@ describe('where the preview stands', () => {
   const canvas = { left: 100, top: 50, width: 1400 };
 
   it('right of the object with a gap of 12, centred on its height, 20 % of the board wide', () => {
-    const box = previewBox({ cardId: 'A', left: 300, top: 400, width: 120, height: 150 }, canvas, layer);
+    const box = previewBox({ cardId: 'A', left: 300, top: 400, width: 120, height: 150, hero: false }, canvas, layer);
 
     expect(box.width).toBe(280);
     expect(box.left).toBe(100 + 300 + 120 + 12);
@@ -36,15 +36,15 @@ describe('where the preview stands', () => {
   });
 
   it('left of the object near the right edge; never out of the layer', () => {
-    const right = previewBox({ cardId: 'A', left: 1250, top: 0, width: 120, height: 150 }, canvas, layer);
-    const top = previewBox({ cardId: 'A', left: 300, top: -500, width: 120, height: 150 }, canvas, layer);
+    const right = previewBox({ cardId: 'A', left: 1250, top: 0, width: 120, height: 150, hero: false }, canvas, layer);
+    const top = previewBox({ cardId: 'A', left: 300, top: -500, width: 120, height: 150, hero: false }, canvas, layer);
 
     expect(right.left).toBe(100 + 1250 - 12 - right.width);
     expect(top.top).toBe(8);
   });
 
   it('180 to 300 px wide', () => {
-    const spot = { cardId: 'A', left: 0, top: 0, width: 10, height: 10 };
+    const spot = { cardId: 'A', left: 0, top: 0, width: 10, height: 10, hero: false };
 
     expect(previewBox(spot, { ...canvas, width: 500 }, layer).width).toBe(180);
     expect(previewBox(spot, { ...canvas, width: 3000 }, layer).width).toBe(300);
@@ -75,7 +75,7 @@ describe('where the picture comes from (P2c)', () => {
   });
 
   it("the preview takes the picture's own proportions: a pack render is 512×776", () => {
-    const spot = { cardId: 'A', left: 300, top: 400, width: 120, height: 150 };
+    const spot = { cardId: 'A', left: 300, top: 400, width: 120, height: 150, hero: false };
     const layer = { left: 0, top: 0, width: 1600, height: 1000 };
     const box = previewBox(spot, { left: 100, top: 50, width: 1400 }, layer, 776 / 512);
 

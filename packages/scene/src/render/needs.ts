@@ -28,7 +28,7 @@ export function templatesOf(o: Obj): TemplateName[] {
       if (o.summon > 0) out.push('summonGlow');
       break;
     case 'hero':
-      out.push('hero');
+      out.push('hero', 'armor', 'heroAttack');
       break;
     case 'bob':
       out.push('bob', 'tierBadge', 'tierShield');

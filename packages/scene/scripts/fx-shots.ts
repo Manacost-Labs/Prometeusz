@@ -5,7 +5,7 @@
 // script checks the game itself too and stops, removing what it wrote, when the game starts.
 //   node scripts/fx-shots.ts <jobs.json>
 // jobs.json: { "out": dir, "replay": "/local-replays/x.hpr" | "/fixtures/...", "shots": [{ "name", "step" | "find":
-//   { "effect", "nth" }, "t" (ms into the step, or "start+<ms>" from the effect's start), "played": bool }],
+//   { "effect", "nth" }, "t" (ms into the step, or "start+<ms>" from the effect's start), "played": bool, "hover": [x, y] }],
 //   "list": bool (write every step's effects), "trace": { "throttle": [1, 4], "runs": 1 } }
 // HP_ASSETS_DIR / HP_REPLAY_DIR as for the dev server, CHROME as for shots.ts.
 import { execFileSync } from 'node:child_process';
@@ -40,9 +40,13 @@ interface Shot {
   clip?: [number, number, number, number];
   /** The moment falls in the next step: shot there, as played right on (a shield breaking after its attack). */
   carry?: boolean;
+  /** The cursor over this point of the 1920x1080 frame: the hero card the scene pops out there (P4f). */
+  hover?: [number, number];
 }
 interface Jobs {
   out: string; replay: string; shots?: Shot[]; list?: boolean;
+  /** Device pixels per CSS pixel of the shots (2: close-ups at twice the frame's resolution); 1 by default. */
+  dpr?: number;
   /** `withoutFx`: each measure once more with the particles off (the baseline). */
   trace?: { throttle?: number[]; runs?: number; from?: number; to?: number; withoutFx?: boolean };
 }
@@ -76,17 +80,17 @@ const port = typeof address === 'object' && address ? address.port : 5174;
 const base = `http://localhost:${port}/dev.html`;
 const problems: string[] = [];
 
-async function open(vsync: boolean): Promise<Page> {
+async function open(vsync: boolean, dpr = 1): Promise<Page> {
   await guard('before a page');
   browser ??= await chromium.launch({
     executablePath: chrome, headless: true,
     args: ['--use-angle=d3d11', '--enable-gpu', '--ignore-gpu-blocklist', ...(vsync ? [] : ['--disable-gpu-vsync', '--disable-frame-rate-limit'])],
   });
-  const page = await browser.newPage({ viewport: { width: 1920, height: 1080 }, deviceScaleFactor: 1 });
+  const page = await browser.newPage({ viewport: { width: 1920, height: 1080 }, deviceScaleFactor: dpr });
   page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') problems.push(`${m.type()}: ${m.text()}`); });
   page.on('pageerror', (e) => problems.push(`pageerror: ${e.message}`));
   page.on('response', (r) => { if (r.status() >= 400) problems.push(`HTTP ${r.status()} ${r.url()}`); });
-  await page.goto(`${base}?shot=1&w=1920&h=1080&src=${encodeURIComponent(jobs.replay)}`);
+  await page.goto(`${base}?shot=1&w=1920&h=1080&dpr=${String(dpr)}&src=${encodeURIComponent(jobs.replay)}`);
   await page.waitForFunction('window.__ready === true || window.__error !== undefined', null, { timeout: 90_000 });
   const err = await page.evaluate('window.__error');
   if (typeof err === 'string') throw new Error(`dev page: ${err}`);
@@ -95,7 +99,7 @@ async function open(vsync: boolean): Promise<Page> {
 
 interface Ev { effect: string; key: string; start: number; run: string }
 const report: Record<string, unknown> = {};
-const page = await open(false);
+const page = await open(false, jobs.dpr);
 const count = await page.evaluate<number>('window.__scene.stepCount');
 const kinds = await page.evaluate<string[]>(`Array.from({ length: ${count} }, (_, i) => window.__scene.debug.timeline(i).kind)`);
 const events: Ev[][] = await page.evaluate<Ev[][]>(`Array.from({ length: ${count} }, (_, i) => window.__scene.debug.fxEvents(i))`);
@@ -124,8 +128,10 @@ for (const shot of jobs.shots ?? []) {
   await page.evaluate(`(async () => { const s = window.__scene; await s.show(${step}, { animate: false, speed: 1 });
     await s.debug.load(s.debug.textureUrls(${step})); })()`);
   await page.waitForTimeout(300);
+  const hover = shot.hover ? `{ x: ${String(shot.hover[0])}, y: ${String(shot.hover[1])} }` : 'null';
   for (const dt of shot.series ?? [0]) {
-    await page.evaluate(`window.__scene.debug.seek(${step}, ${t + dt}, ${shot.played ? 'true' : 'false'}, true); window.__scene.debug.draw()`);
+    await page.evaluate(`window.__scene.debug.seek(${step}, ${t + dt}, ${shot.played ? 'true' : 'false'}, true);
+      window.__scene.previewHero(${hover}); window.__scene.debug.draw()`);
     await page.waitForTimeout(60);
     await page.evaluate('window.__scene.debug.draw()');
     await guard(`before ${shot.name}.png`);

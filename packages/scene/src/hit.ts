@@ -53,8 +53,24 @@ export function objectAt(objects: Iterable<Obj>, x: number, y: number, width: nu
 /** The 16:9 frame in the canvas' drawing buffer (device px) and the buffer's pixels per CSS pixel. */
 export interface FrameBox { x: number; y: number; w: number; h: number; ratio: number }
 
-/** `cardAt` of the contract: the card under a CSS point of the canvas and its outline in CSS px. */
-export interface CardSpot { cardId: string; left: number; top: number; width: number; height: number }
+/**
+ * `cardAt` of the contract: the card under a CSS point of the canvas and its outline in CSS px; `hero`: a hero (a
+ * leaderboard tile, ours, the opponent's), whose card the scene draws itself (`previewHero`).
+ */
+export interface CardSpot { cardId: string; left: number; top: number; width: number; height: number; hero: boolean }
+
+/** Objects whose card pops out under the cursor as the hero card the scene draws (P4f): the heroes and their tiles. */
+export function hasHeroCard(o: Pick<Obj, 'kind'>): boolean {
+  return o.kind === 'hero' || o.kind === 'leader';
+}
+
+/** The object with a card under (cssX, cssY) of the canvas, the tavern buttons left out; null for none. */
+export function pointedAt(objects: Iterable<Obj>, cssX: number, cssY: number, frame: FrameBox): Obj | null {
+  const x = cssX * frame.ratio - frame.x;
+  const y = cssY * frame.ratio - frame.y;
+  if (x < 0 || y < 0 || x > frame.w || y > frame.h) return null;
+  return objectAt([...objects].filter((ob) => ob.kind !== 'button'), x, y, frame.w, frame.h);
+}
 
 /**
  * The card under (cssX, cssY): minions, heroes, hero powers, Bob, hand, choice, tavern spells, trinkets,
@@ -63,13 +79,11 @@ export interface CardSpot { cardId: string; left: number; top: number; width: nu
 export function cardAt(
   objects: Iterable<Obj>, cssX: number, cssY: number, frame: FrameBox, goldenOf: (id: string) => string,
 ): CardSpot | null {
-  const x = cssX * frame.ratio - frame.x;
-  const y = cssY * frame.ratio - frame.y;
-  if (x < 0 || y < 0 || x > frame.w || y > frame.h) return null;
-  const o = objectAt([...objects].filter((ob) => ob.kind !== 'button'), x, y, frame.w, frame.h);
+  const o = pointedAt(objects, cssX, cssY, frame);
   if (!o) return null;
   const [l, t, r, b] = outline(o, frame.w, frame.h);
   return {
+    hero: hasHeroCard(o),
     cardId: o.golden ? goldenOf(o.cardId) : o.cardId,
     left: (frame.x + l) / frame.ratio,
     top: (frame.y + t) / frame.ratio,

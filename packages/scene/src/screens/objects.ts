@@ -3,12 +3,13 @@
 // turn plate and the Recruit sign (hidden: it only shows while the first tavern turn starts). Only what the file holds:
 // the options as offered and the pick, the armor of the hero the file shows, our place.
 import type { BgFrame } from '@hearthpulse/hpr';
+import { outline } from '../hit.ts';
 import type { Vec3 } from '../layout.ts';
 import type { Obj, ObjKind } from '../model.ts';
 import type { Placement } from './kit.ts';
 import {
   bannerAt, BANNER, CARD, CHOICE_BANNER_AT, CONFIRM_AT, DISCOVER, discoverAt, END_TURN_AT, HERO_ROW, heroOptionAt, HIDE_AT,
-  PLACE_ROOT, pxWidth, SIGN_AT, unproject,
+  PLACE_ROOT, PREVIEW, pxWidth, SIGN_AT, unproject, VIDEO_H, VIDEO_W,
 } from './layout.ts';
 
 /** A blank object of the scene (`snapshot.ts`), passed in so its fields stay defined in one place. */
@@ -32,9 +33,11 @@ export const KEYS = {
   /** A Discover's banner and Hide, keyed by the step as its cards are. */
   choiceBanner: (step: number): string => `screen:cbanner:${step}`,
   choiceHide: (step: number): string => `screen:chide:${step}`,
+  /** The hero card under the cursor (`previewObject`): drawn over the table, never part of a step's scene. */
+  preview: 'screen:preview',
 } as const;
 
-export type Role = 'dim' | 'grey' | 'hero' | 'banner' | 'confirm' | 'place' | 'corners' | 'endturn' | 'sign' | 'cbanner' | 'chide';
+export type Role = 'dim' | 'grey' | 'hero' | 'banner' | 'confirm' | 'place' | 'corners' | 'endturn' | 'sign' | 'cbanner' | 'chide' | 'preview';
 
 const own = (key: string): string => (key.startsWith('probe:') ? key.slice(6) : key);
 
@@ -44,7 +47,7 @@ export function roleOf(key: string): Role | null {
   if (k === KEYS.corners) return 'corners';
   if (k === KEYS.endTurn) return 'endturn';
   if (k === KEYS.turnSign) return 'sign';
-  const m = /^screen:(dim|grey|hero|banner|confirm|place|cbanner|chide)\b/.exec(k);
+  const m = /^screen:(dim|grey|hero|banner|confirm|place|cbanner|chide|preview)\b/.exec(k);
   return m ? (m[1] as Role) : null;
 }
 
@@ -130,6 +133,24 @@ export function screenObjects(frame: BgFrame, blank: Blank, put: (o: Obj) => voi
   }
 }
 
+/**
+ * The hero card of `o` (a leaderboard tile, our hero, the opponent's) as the game pops it out under the cursor
+ * (recording 9:54, `PREVIEW`): right of the object, or left of it where the card would leave the frame, a little above
+ * its middle and kept inside the frame. Card, health and armor are the object's.
+ */
+export function previewObject(o: Obj): Obj {
+  const [l, t, r, b] = outline(o, VIDEO_W, VIDEO_H);
+  const gap = o.kind === 'hero' ? PREVIEW.heroGap : PREVIEW.gap;
+  // The card's half width at its height: the arch is 245 px wide.
+  const right = r + gap + 245 / 2 > VIDEO_W - PREVIEW.margin ? l - gap : r + gap;
+  const y = Math.min(Math.max((t + b) / 2 + PREVIEW.dy, PREVIEW.top + PREVIEW.margin), VIDEO_H - PREVIEW.bottom - PREVIEW.margin);
+  const [x, h, z] = unproject(right, y, PREVIEW.height);
+  return {
+    ...o, key: KEYS.preview, kind: 'screen', x, y: h, z, scale: PREVIEW.scale, rot: 0, tilt: 0, roll: 0, alpha: 1, lift: 0, pop: 0,
+    flash: 0, dissolve: 0, summon: 0, hurt: 0, splat: 0, splatValue: 0,
+  };
+}
+
 /** One object of each screen look, for the scene's shader warm-up (`probes`). */
 export function screenProbes(blank: Blank, at: Vec3): Obj[] {
   const probe = (key: string, extra: Partial<Obj> = {}): Obj => ({ ...blank(`probe:${key}`, 'screen', at, 1), ...extra });
@@ -137,6 +158,7 @@ export function screenProbes(blank: Blank, at: Vec3): Obj[] {
     probe(KEYS.dim),
     probe(KEYS.grey),
     probe(KEYS.hero(0), { armor: 12, used: true }),
+    probe(KEYS.preview, { armor: 12, health: 30 }),
     probe(KEYS.banner),
     probe(`${KEYS.confirm}:on`, { used: true }),
     probe(`${KEYS.confirm}:off`),

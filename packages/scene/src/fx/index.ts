@@ -51,7 +51,7 @@ export function neededEffects(replay: BgReplay): Set<string> {
       case 'Attack':
         for (const a of [before, f.actor]) {
           if (!a) continue;
-          want.add(impactOf(a.attack, a.type === 'HERO')).add(a.side === 'O' ? 'attack.opponent' : 'attack');
+          want.add(impactOf(a.attack, a.type === 'HERO'));
           if (a.poisonous) want.add('poisonous');
           else if (a.venomous) want.add('poison.bottle');
         }
@@ -132,6 +132,7 @@ export class SceneFx {
       },
       duration: (i) => src.duration(i),
       board: (i) => src.timeline(i).next.board,
+      object: (i, key) => src.timeline(i).next.objects[key],
     };
   }
 
@@ -150,7 +151,7 @@ export class SceneFx {
     let e = this.instances.get(event);
     if (!e) {
       const def = this.defs.get(event.effect);
-      const inst = def ? new EffectInstance(def, { run: event.run, seed: event.seed, place: event.place, motion: event.motion, stopAt: event.stopAt, keep: event.keep }) : null;
+      const inst = def ? new EffectInstance(def, { run: event.run, seed: event.seed, place: event.place, motion: event.motion, stopAt: event.stopAt }) : null;
       this.instances.set(event, (e = { inst, used: this.frameNo }));
     }
     e.used = this.frameNo;

@@ -38,6 +38,8 @@ export type TemplateName =
   | 'bobSpell' | 'bobSpellTier' | 'spellFrozen' | 'leaderTile' | 'tierBadge' | 'coin' | 'trinket'
   // The glow of a summoned minion (`Card_Play_Ally_Spawn_Minion`).
   | 'summonGlow'
+  // The hero's armor shield (`Hero_Armor`, both halves closed) and its attack gem while it attacks.
+  | 'armor' | 'heroAttack'
   // The screens and the tables' corner rigs (screens/: `SCREEN_ACTORS`, `SCREEN_SPELLS`, the corners of both tables):
   // built into `Kit.screens`, not `templates`.
   | 'screens';
