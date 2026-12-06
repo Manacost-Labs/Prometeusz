@@ -105,6 +105,8 @@ export const VIDEO = {
   /** ...hover over them 0.35 s once grown (combat 1: 18.58 -> 18.93), the clip's 0.6 s to grow them... */
   starsHover: 350,
   starsGrown: 600,
+  /** ...and their burst at the gem fades before the hero rises (878.5 -> 878.75). */
+  burstFade: 300,
 } as const;
 
 const HERO_IMPACT = VIDEO.heroThrow + CLIENT.moveToTarget;
@@ -122,7 +124,7 @@ export function starsBurstAt(survivors: number): number {
 
 /** How long the combat end waits before the hero rises: at the last burst, while it is still in its place (QA K3b Q9). */
 export function endRoundLead(survivors: number): number {
-  return survivors > 0 ? starsBurstAt(survivors) : 0;
+  return survivors > 0 ? starsBurstAt(survivors) + VIDEO.burstFade : 0;
 }
 /** A minion's impact into its step: the birth state, then the throw (video 0.650 / 0.667 s). */
 const ATTACK_IMPACT = CLIENT.attackBirth + CLIENT.moveToTarget;

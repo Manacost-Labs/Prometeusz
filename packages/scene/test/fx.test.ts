@@ -614,7 +614,7 @@ describe('the lane: combat end, the second queue, what is loaded', () => {
           expect(e.warp?.(STARS_FSM.leave / 1000 - 0.95)).toBeCloseTo(0.6 + 1.3 * ((STARS_FSM.leave / 1000 - 0.95 - 0.6) / 0.35), 9);
         });
         // The hero rises at the last burst, still in its place (QA K3b Q9).
-        expect(tl.impact).toBe(starsBurstAt(survivors.length) + PART.heroImpact);
+        expect(tl.impact).toBe(starsBurstAt(survivors.length) + VIDEO.burstFade + PART.heroImpact);
         seen++;
       });
     }
