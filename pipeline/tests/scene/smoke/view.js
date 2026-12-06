@@ -252,7 +252,9 @@ async function place(instance, base, o = {}) {
 function portraitOf(instance, cardId) {
   const actor = (instance.behaviours || []).find((b) => b.class === 'Actor');
   if (!manifest.art || !actor || !actor.fields.m_portraitMesh) return null; // a synthetic pack has no art
-  return { node: actor.fields.m_portraitMesh.node, index: actor.fields.m_portraitMatIdx, file: `art/${cardId}.webp` };
+  // cards with the same portrait share one file: art.alias names the card whose file it is (P2)
+  const file = (manifest.art.alias || {})[cardId] || cardId;
+  return { node: actor.fields.m_portraitMesh.node, index: actor.fields.m_portraitMatIdx, file: `art/${file}.webp` };
 }
 
 // Spell idle pose from its FSM: the scale its birth state tweens each node to, and the nodes it makes visible.
