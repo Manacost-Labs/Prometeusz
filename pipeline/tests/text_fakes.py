@@ -59,5 +59,7 @@ def strings(locale: str, tags: set[str]) -> dict[str, str]:
 CARDS = {
     "BG20_HERO_100": {"type": "HERO", "name": {"en": "Rokara", "ru": "Rokara"}},
     "TB_BaconShop_HERO_56": {"type": "HERO", "name": {"en": "Death Speaker Blackthorn", "ru": "Blackthorn"}},
+    "BG22_HERO_007_SKIN_At": {"type": "HERO", "parent": "TB_BaconShop_HERO_56",
+                              "name": {"en": "Midsummer Naga Queen", "ru": "Naga"}},
     "BG19_010": {"type": "MINION", "name": {"en": "Sewer Rat", "ru": "Rat"}},
 }

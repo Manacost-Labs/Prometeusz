@@ -140,7 +140,7 @@ def test_the_section_draws_every_hero_name_and_client_string_in_both_languages(t
     assert styles["armor"]["uberText"] == {"section": "spells", "key": "hero.armor",
                                            "path": "Hero_Armor/Armor/ArmorText"}
     assert section["strings"]["armor.12"]["en"]["text"] == "12"
-    unit = styles["heroName"]["em"] / 64
+    unit = styles["heroName"]["em"]["en"] / 64
     assert blackthorn["en"]["size"] == [round(blackthorn["en"]["w"] * unit, 5), round(blackthorn["en"]["h"] * unit, 5)]
 
 
@@ -171,6 +171,40 @@ def test_an_uber_text_gone_from_the_scene_stops_the_step(tmp_path):
     del scene["spells"]["hero.armor"]
     with pytest.raises(TextError, match="ArmorText"):
         build_text(tmp_path, scene, CARDS, strings, fonts, log=lambda _: None)
+
+
+def test_without_strict_a_style_whose_uber_text_is_not_in_the_scene_waits(tmp_path):
+    """Review P2f m3: text.build on a pack whose scene has not got a new actor yet draws the rest and lists the
+    style as pending; verify reports it, not fails it."""
+    scene = text_scene()
+    del scene["spells"]["hero.armor"]
+    section = build_text(tmp_path, scene, CARDS, strings, fonts, log=lambda _: None, strict=False)
+    assert section["pending"] == ["armor"] and "armor" not in section["styles"]
+    assert "armor.1" not in section["strings"] and "health.1" in section["strings"]
+    (tmp_path / "scene").mkdir()
+    (tmp_path / "scene" / "scene.json").write_text(json.dumps(scene), encoding="utf-8")
+    check = Check(tmp_path)
+    summary = check_text(check, section, CARDS, {"file": "scene/scene.json"})
+    assert check.problems == [] and summary["textPending"] == ["armor"]
+
+
+def test_a_hero_skin_has_no_name_picture_its_ribbon_shows_its_hero_s(tmp_path):
+    """Review P2f m1: the choice's ribbon of a skin shows its hero's name: heroName.<parent>."""
+    section = build(tmp_path)
+    assert "heroName.BG22_HERO_007_SKIN_At" not in section["strings"]
+    assert section["strings"]["heroName.TB_BaconShop_HERO_56"]["en"]["text"] == "Death Speaker Blackthorn"
+
+
+def test_em_and_box_are_per_language(tmp_path):
+    """QA P2f Q6: a ruRU adjustment of the box reaches the Russian strings only."""
+    scene = text_scene()
+    reroll = scene["actors"]["hero.choice.reroll"]["behaviours"][0]["fields"]
+    reroll["m_LocalizedSettings"] = {"m_LocaleAdjustments": [{"m_Locale": 7, "m_Width": 2.0, "m_Height": 0.0,
+                                                              "m_FontSizeModifier": 0.5}]}
+    section = build_text(tmp_path, scene, CARDS, strings, fonts, log=lambda _: None)
+    style = section["styles"]["rerollButton"]
+    assert style["box"]["ru"] == [2.0, 0.5] and style["box"]["en"] == [1.6, 0.5]
+    assert style["em"]["ru"] == pytest.approx(style["em"]["en"] / 2)
 
 
 def test_the_game_starting_during_the_step_stops_it(tmp_path):
@@ -209,7 +243,7 @@ def test_verify_passes_the_section_and_lists_its_files(built):
     check, summary = checked(root, section)
     assert check.problems == []
     count = len(section["strings"])
-    assert summary == {"text": f"ru {count}, en {count}", "textMissingGlyphs": 0}
+    assert summary == {"text": f"ru {count}, en {count}", "textMissingGlyphs": 0, "textPending": []}
     assert len([f for f in check.listed if f.startswith("text/")]) == 2 * count
 
 
@@ -348,4 +382,5 @@ def test_a_fitted_text_never_leaves_its_box(tmp_path):
         for lang in ("ru", "en"):
             width, height = entry[lang]["block"]
             if style["fit"]:
-                assert width <= style["box"][0] + 1e-4 and height <= style["box"][1] + 1e-4, key
+                box = style["box"][lang]
+                assert width <= box[0] + 1e-4 and height <= box[1] + 1e-4, key

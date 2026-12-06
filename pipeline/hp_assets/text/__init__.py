@@ -399,20 +399,28 @@ def read_strings(folder: Path, tags: set[str]) -> dict[str, str]:
 
 
 def wanted(cards: dict[str, dict]) -> dict[str, tuple[str, str]]:
-    """key -> (style, source) of every string the section holds for `cards.json`."""
+    """key -> (style, source) of every string the section holds for `cards.json`. A hero skin (`parent` set) has no
+    name of its own: the choice's ribbon shows its hero's (review P2f m1)."""
     keys = {f"heroName.{card}": (HERO_STYLE, f"cards.json:{card}")
-            for card, data in sorted(cards.items()) if data.get("type") == "HERO"}
+            for card, data in sorted(cards.items()) if data.get("type") == "HERO" and not data.get("parent")}
     keys.update({key: (style, f"strings:{tag}") for key, (style, tag) in CLIENT_STRINGS.items()})
     keys.update({f"{style}.{n}": (style, "number") for style, numbers in NUMBERS.items() for n in numbers})
     return keys
 
 
-def uber_fields(scene: dict, section: str, key: str, path: str) -> dict:
+def find_uber(scene: dict, section: str, key: str, path: str) -> dict | None:
     instance = scene.get(section, {}).get(key) or {}
     for behaviour in instance.get("behaviours", []):
         if behaviour.get("class") == "UberText" and behaviour.get("path") == path and behaviour.get("fields"):
             return behaviour["fields"]
-    raise TextError(f"no UberText {path} in scene {section}.{key}: the scene section changed (hp_assets/text STYLES)")
+    return None
+
+
+def uber_fields(scene: dict, section: str, key: str, path: str) -> dict:
+    if (fields := find_uber(scene, section, key, path)) is None:
+        raise TextError(f"no UberText {path} in scene {section}.{key}: the scene section changed (hp_assets/text "
+                        "STYLES)")
+    return fields
 
 
 def font_name(fields: dict) -> str:
@@ -424,10 +432,19 @@ def font_name(fields: dict) -> str:
 
 
 def build_text(root: Path, scene: dict, cards: dict[str, dict], strings: Callable[[str, set[str]], dict[str, str]],
-               fonts: Callable[[str, str], Chain], log=print, guard=lambda force=False: None) -> dict:
+               fonts: Callable[[str, str], Chain], log=print, guard=lambda force=False: None,
+               strict: bool = True) -> dict:
     """Writes `root/text/<lang>/*.webp` and returns the manifest's `text`. `strings(locale, tags)` reads the client's
-    strings, `fonts(font, locale)` the font chain the client draws `font` with in `locale`."""
-    keys = wanted(cards)
+    strings, `fonts(font, locale)` the font chain the client draws `font` with in `locale`. A style whose `UberText`
+    is not in the scene stops the step; with `strict` off (`text.build` on a pack whose scene has not got a new
+    actor yet) its strings wait: the style is listed in `pending` (review P2f m3)."""
+    pending = sorted(name for name, (section, key, path, _) in STYLES.items()
+                     if find_uber(scene, section, key, path) is None)
+    if pending and strict:
+        uber_fields(scene, *STYLES[pending[0]][:3])
+    if pending:
+        log(f"Text: the scene has no UberText for {pending}: their strings wait for a scene build (text.build again)")
+    keys = {key: value for key, value in wanted(cards).items() if value[0] not in pending}
     styles_out: dict[str, dict] = {}
     strings_out: dict[str, dict] = {key: {"style": style, "source": source} for key, (style, source) in keys.items()}
     counts, missing_out = {}, {}
@@ -441,6 +458,8 @@ def build_text(root: Path, scene: dict, cards: dict[str, dict], strings: Callabl
         written: set[str] = set()
         missing_chars: dict[str, list[str]] = {}
         for style_name, (section, key, path, px) in STYLES.items():
+            if style_name in pending:
+                continue
             changed, why = OVERRIDES.get(style_name, ({}, ""))
             fields = {**uber_fields(scene, section, key, path), **changed}
             chain = fonts(font_name(fields), locale)
@@ -448,7 +467,7 @@ def build_text(root: Path, scene: dict, cards: dict[str, dict], strings: Callabl
             render_on = (fields.get("m_RenderOnObject") or {}).get("node") if fields.get("m_RenderToTexture") else None
             out = styles_out.setdefault(style_name, {
                 "uberText": {"section": section, "key": key, "path": path}, "font": {}, "px": px,
-                "em": round(style.em, 6), "box": list(style.box), "wrap": style.wrap, "fit": style.fit,
+                "em": {}, "box": {}, "wrap": style.wrap, "fit": style.fit,
                 "lineHeight": {}, "align": style.align, "anchor": style.anchor, "fill": list(style.fill),
                 "outline": list(style.outline) if style.outline else None,
                 "outlineWidth": round(style.outline_width, 6), "shadow": style.shadow,
@@ -456,6 +475,8 @@ def build_text(root: Path, scene: dict, cards: dict[str, dict], strings: Callabl
             if changed:
                 out["overrides"] = {"fields": changed, "why": why}
             out["font"][lang] = chain.faces[0].source
+            out["em"][lang] = round(style.em * chain.size, 6)  # m_LocaleAdjustments and FontDefinition per language
+            out["box"][lang] = list(style.box)
             out["lineHeight"][lang] = round(chain.faces[0].line_spacing * style.line_spacing * chain.line, 6)
             for string_key, (string_style, source) in keys.items():
                 if string_style != style_name:
@@ -484,4 +505,5 @@ def build_text(root: Path, scene: dict, cards: dict[str, dict], strings: Callabl
     remove_unlisted(root / "text", set())
     return {"pattern": PATTERN, "locales": dict(LOCALES), "encoding": dict(ENCODING), "emScale": EM_SCALE,
             "outlineEm": OUTLINE_EM,
-            "styles": styles_out, "strings": strings_out, "count": counts, "missingGlyphs": missing_out}
+            "styles": styles_out, "strings": strings_out, "count": counts, "missingGlyphs": missing_out,
+            "pending": pending}

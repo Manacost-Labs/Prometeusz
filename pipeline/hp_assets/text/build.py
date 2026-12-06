@@ -37,14 +37,14 @@ def with_text(manifest: dict, section: dict) -> dict:
     return result
 
 
-def pack_text(root: Path, cards: dict, fonts, strings, guard=hs.no_guard, log=print) -> dict:
+def pack_text(root: Path, cards: dict, fonts, strings, guard=hs.no_guard, log=print, strict: bool = True) -> dict:
     """The text section of the pack in `root` (its scene already written) from the client's `fonts` and `strings`
     (`text.client.client_sources`)."""
     scene_file = root / "scene" / "scene.json"
     if not scene_file.is_file():
         raise TextError(f"{scene_file} is missing: the text step needs the pack's scene")
     scene = json.loads(scene_file.read_text(encoding="utf-8"))
-    return build_text(root, scene, cards, strings, fonts, log, guard)
+    return build_text(root, scene, cards, strings, fonts, log, guard, strict)
 
 
 def text_into_pack(client, out: Path, cache: Path, guard, log=print) -> dict:
@@ -65,7 +65,7 @@ def text_into_pack(client, out: Path, cache: Path, guard, log=print) -> dict:
         manifest = json.loads((stage / "manifest.json").read_text(encoding="utf-8"))
         cards = json.loads((stage / manifest.get("cards", "cards.json")).read_text(encoding="utf-8"))
         fonts, strings = client_sources(client, cache, guard, log)
-        section = pack_text(stage, cards, fonts, strings, guard, log)
+        section = pack_text(stage, cards, fonts, strings, guard, log, strict=False)
         write_manifest(stage, with_text(manifest, section))
         problems, _ = verify(stage, client.build, current=False)
         if problems:

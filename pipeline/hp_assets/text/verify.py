@@ -33,7 +33,11 @@ def check_text(check, text: dict | None, cards: dict, scene: dict | None) -> dic
         fonts = style.get("font", {})
         if set(fonts) != set(LOCALES) or not all(CLIENT_SOURCE.match(str(f)) for f in fonts.values()):
             check.fail(f"text style {name}: fonts {fonts} are not a client font per language")
-    expected = wanted(cards)
+    # Strings of a style the section does not draw yet (a new actor whose scene or text step has not run, review P2f
+    # m3) are reported as pending, not as a failure; the full build draws every style.
+    every = wanted(cards)
+    pending = sorted({style for style, _ in every.values()} - set(styles))
+    expected = {key: value for key, value in every.items() if value[0] in styles}
     if absent := sorted(set(expected) - set(strings)):
         check.fail(f"text lacks {len(absent)} strings: {absent[:5]}")
     if extra := sorted(set(strings) - set(expected)):
@@ -54,7 +58,8 @@ def check_text(check, text: dict | None, cards: dict, scene: dict | None) -> dic
             check.file(f"text {key} {lang}", picture)
             counts[lang] = counts.get(lang, 0) + 1
             style = styles.get(entry.get("style"), {})
-            block, box = picture.get("block") or [0, 0], style.get("box") or [0, 0]
+            block = picture.get("block") or [0, 0]
+            box = (style.get("box") or {}).get(lang, [0, 0]) if isinstance(style.get("box"), dict) else [0, 0]
             if style.get("fit") and (block[0] > box[0] + 1e-4 or block[1] > box[1] + 1e-4):
                 check.fail(f"text {key} {lang}: the text {block} is larger than its UberText's box {box}")
     for lang in LOCALES:
@@ -63,4 +68,5 @@ def check_text(check, text: dict | None, cards: dict, scene: dict | None) -> dic
         if text.get("count", {}).get(lang) != files:
             check.fail(f"text.count.{lang} is {text.get('count', {}).get(lang)}, text/{lang} holds {files} files")
     return {"text": ", ".join(f"{lang} {counts.get(lang, 0)}" for lang in LOCALES),
-            "textMissingGlyphs": sum(len(chars) for chars in text.get("missingGlyphs", {}).values())}
+            "textMissingGlyphs": sum(len(chars) for chars in text.get("missingGlyphs", {}).values()),
+            "textPending": pending}
