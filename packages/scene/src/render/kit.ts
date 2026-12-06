@@ -7,7 +7,7 @@
 import * as THREE from 'three';
 import type { MatDef, TexRef } from './materials.ts';
 import { sectionKit, type FsmDoc, type SecScene } from './section.ts';
-import type { SceneSource } from '../pack.ts';
+import { PackError, type SceneSource } from '../pack.ts';
 
 /** One mesh of a template: geometry, matrix relative to the actor root, Unity materials per submesh. */
 export interface Part {
@@ -330,8 +330,16 @@ async function loadPackKit(models: Readonly<Record<string, PackModel | undefined
   return out;
 }
 
-/** Loads every object the scene draws. Fails (pack-error) when the boards or the minion cannot be built. */
+/** Loads every object the scene draws; rejects with `PackError` when the boards or the minion cannot be built. */
 export async function loadKit(src: SceneSource, models: Readonly<Record<string, PackModel | undefined>>, packBase: string): Promise<Kit> {
+  try {
+    return await buildKit(src, models, packBase);
+  } catch (e) {
+    throw e instanceof PackError ? e : new PackError(`scene: ${e instanceof Error ? e.message : String(e)}`, { cause: e });
+  }
+}
+
+async function buildKit(src: SceneSource, models: Readonly<Record<string, PackModel | undefined>>, packBase: string): Promise<Kit> {
   let kit: Kit;
   if (src.kind === 'section') {
     // The section is the only source of actors and boards when the pack has it (P2b).
@@ -348,6 +356,6 @@ export async function loadKit(src: SceneSource, models: Readonly<Record<string, 
     const [r3d, pack] = await Promise.all([loadR3DKit(src.src), loadPackKit(models, packBase).catch(() => ({}))]);
     kit = { boards: r3d.boards, templates: { ...r3d.templates, ...pack } };
   }
-  if (!kit.templates.minion || kit.boards.tavern.length === 0) throw new Error('scene: no minion template or tavern board');
+  if (!kit.templates.minion || kit.boards.tavern.length === 0) throw new PackError('scene: no minion template or tavern board');
   return kit;
 }

@@ -203,7 +203,8 @@ export class SceneView {
   private readonly place: { group: THREE.Group; set(text: string): void };
   private readonly dim: THREE.Mesh;
   private readonly marks = new MarksLayer();
-  private viewport: Viewport = { x: 0, y: 0, w: 1, h: 1 };
+  /** The 16:9 frame in the drawing buffer (device px). */
+  viewport: Viewport = { x: 0, y: 0, w: 1, h: 1 };
   private readonly ctx: ActorContext;
   private readonly warm: Actor[] = [];
 
@@ -343,6 +344,14 @@ export class SceneView {
     renderer.render(this.scene, this.camera);
     if (this.marks.draw(marks, marksAlpha, state, vp, this.ctx.lang)) renderer.render(this.marks.scene, this.marks.camera);
     renderer.setScissorTest(false);
+  }
+
+  /** A canvas point (CSS px) in frame pixels, null outside the 16:9 frame. */
+  toFrame(cssX: number, cssY: number): [number, number] | null {
+    const pr = this.renderer.getPixelRatio();
+    const x = cssX * pr - this.viewport.x;
+    const y = cssY * pr - this.viewport.y;
+    return x < 0 || y < 0 || x > this.viewport.w || y > this.viewport.h ? null : [x, y];
   }
 
   /** Screen position (CSS px in the canvas) of an object's root, for the player's overlay layer. */

@@ -78,6 +78,7 @@ await first.close();
 
 const report: Record<string, unknown> = {};
 const positions: Record<string, unknown> = {};
+const cardAt: Record<string, unknown> = {};
 for (const shot of SHOTS) {
   const page = await open(shot.query ?? '', shot.src);
   const own = shot.src ? await page.evaluate<string[]>(KINDS) : kinds;
@@ -97,6 +98,9 @@ for (const shot of SHOTS) {
   await page.locator('#stage').screenshot({ path: join(out, `${shot.name}.png`) });
   report[shot.name] = { step, kind: shot.kind, t: Math.round(t), duration: tl.duration };
   // Object centers in the 1600x900 frame: the player's side of the AC25 table (game | player).
+  // cardAt (contract «Сцена») at each object's center: how many answer their own card.
+  cardAt[shot.name] = await page.evaluate(`(() => { const s = window.__scene; const objs = Object.values(s.debug.state().objects).filter((o) => o.kind !== 'button' && o.alpha > 0.5);
+    let hit = 0; for (const o of objs) { const [x, y] = s.debug.screenOf(o); const id = s.cardAt(x, y); if (id === o.cardId || (o.golden && id)) hit++; } return { objects: objs.length, hit }; })()`);
   positions[shot.name] = await page.evaluate(`Object.values(window.__scene.debug.state().objects).map((o) => {
     const [x, y] = window.__scene.debug.screenOf(o); return { key: o.key, kind: o.kind, cardId: o.cardId, x: Math.round(x * 10) / 10, y: Math.round(y * 10) / 10 }; })`);
   await page.close();

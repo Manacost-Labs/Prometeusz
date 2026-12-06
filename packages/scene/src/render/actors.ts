@@ -417,7 +417,6 @@ class FlatActor extends Actor {
   private readonly mat: THREE.ShaderMaterial;
   private readonly mesh: THREE.Mesh;
   private readonly num: Num | null;
-  private readonly ring: THREE.Mesh | null;
 
   constructor(kind: ObjKind, ctx: ActorContext) {
     super(kind, ctx);
@@ -438,17 +437,7 @@ class FlatActor extends Actor {
     } else {
       this.num = null;
     }
-    if (kind === 'choice') {
-      // The pick's highlight: a warm rim under the card (the game's glow is a particle effect; калибровать).
-      const rim = new THREE.MeshBasicMaterial({ color: 0xf1d27e, transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide });
-      this.ring = new THREE.Mesh(flatQuad(CARD_W * 1.08, CARD_H * 1.06), rim);
-      this.ring.position.y = -0.01;
-      this.ring.renderOrder = 4_190_000;
-      this.root.add(this.ring);
-      this.owned.push(rim);
-    } else {
-      this.ring = null;
-    }
+
   }
 
   protected update(o: Obj): void {
@@ -461,11 +450,8 @@ class FlatActor extends Actor {
       this.fx.death.value = o.used ? 0.8 : 0;
       this.num?.set(String(o.health), TONES.plain, !o.used);
     }
-    if (this.ring) {
-      (this.ring.material as THREE.MeshBasicMaterial).opacity = o.used ? 0.85 * o.alpha : 0;
-      // The picked option glows (the game's glow is a particle effect; калибровать).
-      if (o.used) this.fx.flash.value = Math.max(this.fx.flash.value, 0.3);
-    }
+    // The picked option glows (the game's glow is a particle effect; калибровать).
+    if (this.kind === 'choice' && o.used) this.fx.flash.value = Math.max(this.fx.flash.value, 0.3);
   }
 }
 

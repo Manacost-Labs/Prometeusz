@@ -11,4 +11,6 @@ export type { Obj, ObjKind, SceneState, Tone } from './model.ts';
 export { CLIENT, KIND_MS, PART, PAUSE } from './timings.ts';
 export { project } from './layout.ts';
 export { TextureCache } from './textures.ts';
+export { PackError } from './pack.ts';
+export { objectAt } from './hit.ts';
 export type { TextureSource } from './textures.ts';

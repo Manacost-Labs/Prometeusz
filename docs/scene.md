@@ -19,12 +19,17 @@ await scene.show(0, { animate: false, speed: 1 });
 await scene.show(1, { animate: true, speed: 2 });   // resolves when the step's animation ends
 ```
 
-- `createScene` rejects when WebGL is missing (`webgl-unavailable`), the manifest is not an object, or the tables
-  cannot be built (no minion template or tavern board): the player shows its error state. Before resolving it waits
+- `createScene` rejects with `PackError` when the pack cannot be read: the manifest is not an object, `cards.json`, the
+  `scene` section (or the R3D export) does not load or has no minion template or tavern board, or a texture of the
+  tables and actors fails; with a plain `Error('webgl-unavailable')` without WebGL. The player shows its error state. Before resolving it waits
   (at most 2.5 s) for the first step's portraits and every fixed texture, and compiles every shader program.
 - `show(i, { animate })`: a running animation is first brought to its end; `animate: false` (or `reducedMotion`)
   shows `snapshot(i)` at once; `animate: true` plays the timeline of step `i` from the snapshot of step `i - 1`.
 - `durationOf(i)`: milliseconds at x1 (the speed divides it).
+- `cardAt(cssX, cssY)`: the card id under a point of the canvas for the full-card preview (design.md §П5): minions,
+  heroes, hero powers, Bob, hand, choice, tavern spells, trinkets, leaderboard heroes; the golden card's id for a
+  golden minion; null outside the 16:9 frame or on an empty spot. The outline is each object's footprint on the table
+  (`src/hit.ts`, sizes from the client meshes) through the game camera; the object nearest the camera wins.
 - `setMarks(on)`: our step marks (design.md §П3: actor and target rings, arrow, damage badges), drawn only while no
   animation runs; they fade in over 120 ms. The partner mark of Duos (§П3) is drawn whenever a partner card is on
   the table, marks on or off ("Напарник" / "Partner" by `lang`).
@@ -138,6 +143,9 @@ of the x4 combat at an unlimited frame rate; the same combat is then measured ag
   a synthetic combat and on every fixture step; buy, play and refresh tracks.
 - `test/scene.test.ts` (AC15): the table holds exactly the frame's cards by the rules above; dying cards; Duos;
   the layout projects where the R3D render put the zones.
+- `test/contract.test.ts`: `cardAt` (`objectAt`) finds each object at its center, nothing on empty table, a card
+  above another wins, a fading card is not picked; `PackError` for a bad manifest, a scene that does not load, a scene
+  without a minion.
 - `test/kit.test.ts`: a pack model read back into Unity space (X, `v`, winding, node matrices).
 - `test/section.test.ts`: a synthetic `scene` section: files in the pack, roots, portrait slot, frame attach, spell
   pose from the FSM.

@@ -6,7 +6,8 @@ import type { BgReplay } from '@hearthpulse/hpr';
 import { choreograph, sceneAt, type Timeline } from './choreo.ts';
 import { marks as marksOf, type Mark } from './marks.ts';
 import type { Obj, SceneState } from './model.ts';
-import { artUrl, readPack, renderUrl, type PackInfo } from './pack.ts';
+import { objectAt } from './hit.ts';
+import { artUrl, PackError, readPack, renderUrl, type PackInfo } from './pack.ts';
 import type { ActorContext } from './render/actors.ts';
 import { loadKit } from './render/kit.ts';
 import type { TexRef } from './render/materials.ts';
@@ -22,6 +23,8 @@ export type SceneEvent = 'missing-art' | 'webgl-lost' | 'pack-error';
 export interface ReplayScene {
   readonly stepCount: number;
   durationOf(step: number): number;
+  /** The card under a point of the canvas (CSS px) for the full-card preview: table, hand, choice, Bob; else null. */
+  cardAt(cssX: number, cssY: number): string | null;
   show(step: number, o: { animate: boolean; speed: 1 | 2 | 4 }): Promise<void>;
   setMarks(on: boolean): void;
   resize(cssWidth: number, cssHeight: number, dpr: number): void;
@@ -155,7 +158,7 @@ function standIn(name: string, w: number, h: number, rim: boolean): THREE.Textur
 async function loadCards(pack: PackInfo): Promise<Record<string, CardEntry | undefined>> {
   if (!pack.cardsFile) return {};
   const r = await fetch(new URL(pack.cardsFile, pack.base).href);
-  if (!r.ok) throw new Error(`cards.json: HTTP ${r.status}`);
+  if (!r.ok) throw new PackError(`cards.json: HTTP ${r.status}`);
   return (await r.json()) as Record<string, CardEntry | undefined>;
 }
 
@@ -205,16 +208,20 @@ export async function createScene(canvas: HTMLCanvasElement, o: SceneOptions): P
   const goldenOf = (id: string): string => cards[id]?.golden ?? id;
   const nameOf = (id: string): string => cards[id]?.name?.[o.lang] ?? cards[id]?.name?.ru ?? '';
 
-  // Fixed textures of the kit's materials and the pack's flat images.
+  // Fixed textures of the kit's materials (required: `createScene` fails without them) and the pack's flat images.
   const fixed = new Map<string, THREE.Texture>();
-  const fixedLoads: Promise<void>[] = [];
-  const fixedTexture = (url: string, clamp: readonly [boolean, boolean]): THREE.Texture => {
+  const fixedLoads: Promise<string | null>[] = [];
+  const fixedTexture = (url: string, clamp: readonly [boolean, boolean], required = true): THREE.Texture => {
     const key = `${url}|${clamp.join()}`;
     let t = fixed.get(key);
     if (!t) {
-      let done: () => void = () => undefined;
-      fixedLoads.push(new Promise<void>((r) => { done = r; }));
-      t = prepare(loader.load(url, () => { done(); }, undefined, () => { emit('pack-error', url); done(); }), clamp);
+      let done: (failed: string | null) => void = () => undefined;
+      fixedLoads.push(new Promise<string | null>((r) => { done = r; }));
+      const failed = (): void => {
+        emit('pack-error', url);
+        done(required ? url : null);
+      };
+      t = prepare(loader.load(url, () => { done(null); }, undefined, failed), clamp);
       fixed.set(key, t);
     }
     return t;
@@ -223,7 +230,7 @@ export async function createScene(canvas: HTMLCanvasElement, o: SceneOptions): P
   const image = (key: string): THREE.Texture | null => {
     if (!images.has(key)) {
       const url = pack.images[key];
-      images.set(key, url ? fixedTexture(url, [true, true]) : null);
+      images.set(key, url ? fixedTexture(url, [true, true], false) : null);
     }
     return images.get(key) ?? null;
   };
@@ -339,16 +346,30 @@ export async function createScene(canvas: HTMLCanvasElement, o: SceneOptions): P
 
   // The first step's textures before the scene is shown (AC8: on screen within 3 s; then what has loaded).
   const first = steps.count > 0 ? textureUrls(steps.snapshot(0), pack, goldenOf) : [];
-  await Promise.race([
-    Promise.all([...first.map((u) => cache.get(u)), ...fixedLoads]),
-    new Promise((r) => setTimeout(r, 2500)),
+  const loads = await Promise.race([
+    Promise.all([Promise.all(first.map((u) => cache.get(u))), Promise.all(fixedLoads)]).then(([, f]) => f),
+    new Promise<null>((r) => setTimeout(() => { r(null); }, 2500)),
   ]);
+  const broken = loads?.find((u) => u !== null);
+  if (broken) {
+    cancelAnimationFrame(raf);
+    view.dispose();
+    throw new PackError(`pack: texture ${broken} did not load`);
+  }
   preload(0);
   stepMarks = marksFor(0);
 
   const scene: ReplayScene = {
     stepCount: steps.count,
     durationOf: (i) => (i >= 0 && i < steps.count ? steps.duration(i) : 0),
+    cardAt(cssX, cssY) {
+      const at = view.toFrame(cssX, cssY);
+      if (!at) return null;
+      const vp = view.viewport;
+      const o = objectAt(Object.values(state.objects).filter((x) => x.kind !== 'button'), at[0], at[1], vp.w, vp.h);
+      if (!o) return null;
+      return o.golden ? goldenOf(o.cardId) : o.cardId;
+    },
     show(i, opts) {
       finish();
       const step = Math.min(Math.max(Math.trunc(i), 0), steps.count - 1);

@@ -2,6 +2,14 @@
 // manifest arrives as `unknown` (contract "Сцена"); every field is checked before use.
 import type { PackModel, R3DSource } from './render/kit.ts';
 
+/** The asset pack could not be read: its manifest, its scene or a required texture. `createScene` rejects with it. */
+export class PackError extends Error {
+  constructor(message: string, options?: { cause?: unknown }) {
+    super(message, options);
+    this.name = 'PackError';
+  }
+}
+
 /** The tables: the pack's `scene` section (P2b), or the R3D export until the pack has it. */
 export type SceneSource =
   | { kind: 'section'; file: string; fsm: string | null }
@@ -39,7 +47,7 @@ function dir(url: string, against: string): string {
  * pack has it, from the R3D export at `/scene-data/` of the same host (the dev server serves it; docs/scene.md).
  */
 export function readPack(baseUrl: string, manifest: unknown, page: string): PackInfo {
-  if (!isObject(manifest)) throw new Error('pack: manifest is not an object');
+  if (!isObject(manifest)) throw new PackError('pack: manifest is not an object');
   const base = dir(baseUrl, page);
   const art = isObject(manifest.art) ? manifest.art : {};
   const missing = Array.isArray(art.missing) ? art.missing.filter((x): x is string => typeof x === 'string') : [];
