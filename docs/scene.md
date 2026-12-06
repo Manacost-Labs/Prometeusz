@@ -170,7 +170,7 @@ keyword spells' FSM), frames of the video, or the design's starting value where 
 | Hero's stop | 1.17 short of the other hero | video frame 1153 (QA P4c, 1:1 grid): the attacker's center at y ≈ 263 px, the arch at 190, the base at 337 |
 | Hero's height at the impact | 1.0 above the table (`HERO_HIT_LIFT`) | video frame 1153: its arch over the other hero's portrait; the clip's own height is 0 from 0.167 s |
 | Hero's impact to the turn to the tavern | 800 | video 1153 -> 1203 (0.82-0.85 s) |
-| A combat end with damage: the winner's stars fly to its hero, the hero rises after them | stars from -1100 (the effect 1.1 s in when the step starts), burst at 1300, the hero's impact 1250 after it (`PART.endRoundLead` 2280 before the rise) | `Bacon_EndRound_BuffHeroAttack_Impact_Variable` FSM (stars leave at 2.0 s, burst at 2.4 s); video 878.1 (stars leave) -> 878.5 (burst) -> 879.75 (impact) |
+| A combat end with damage: on each survivor of the winner its stars, they fly to the winner's attack gem, the hero hits as the last bursts | survivors 65 apart, stars grown at 600, hover 350, burst 500 later; the hero's impact at `starsBurstAt(n)` (`endRoundLead(n)` before its rise: 1180 + 65 per survivor past the first) | `Bacon_EndRound_BuffHeroAttack_Impact_Variable` (leave 1.9-2.14 s, burst 2.4 s); video 876.27-876.53 (stars one after another), combat 1 18.58 -> 18.93 (hover); 878.1 -> 878.5 -> 879.75 is longer (not fitted) |
 | ...of it the `CombatEnd` after the hero's own `Attack` step | 150 | our split of the 800 between the two steps |
 | Tavern <-> combat: the table turns over | 130 | video 804 -> 812, 26560 -> 26566 |
 | ...the table before it fading out | 2 frames (2/3, 1/3) | video 194.467 s, 442.7 s (P4e): a cross-fade of two frames; drawn once into a texture (`Crossfade`, `view.ts`), only while a step plays |
@@ -262,24 +262,27 @@ ported from R5's prototype (`research-particles.md` §3) with the format's types
 | `fx/index.ts` | loading (only the effects the replay can play: `neededEffects`; their meshes before the first step, textures as they arrive), the instances of the events, `draw` |
 
 The lane `fx` (`fxEvents`, once per timeline) reads its times off the step's tracks, so effects keep time with the
-choreography: the impact by the damage dealt (`m_ImpactDefHandles` of the attacker: a minion's or a hero's table) at
-the defender at `tl.impact`, turned to face the attacker; the attacker's lunge (dust, pebbles, the trail riding it)
+choreography: the impact by the attacker's attack before the step (`m_ImpactDefHandles` ranges of the attacker: a
+minion's or a hero's table; which value the game tests is not read) at the defender at `tl.impact`, turned to face the
+attacker; the attacker's lunge (dust, pebbles, the trail riding it)
 from the throw; a divine shield's shards as the shield breaks (`impact + 1130`; the effect's shards play 0.6 s into
 it); a death's debris as the portrait goes (`Card_Play_Ally_Death` 0.5 s after its birth), the deathrattle's red smoke
-0.47 s before; a summon's motes and its dust as it lands (`SummonIn` dust at 0.983 s); a minion played from the hand
-likewise; Bob's offers landing (`SummonIn_Opponent`); a buff's sparks with its pulse (looping motes stopped at 1.2 s);
+0.47 s before; a summon from its card's appearance, riding the card (never before it, and after a turn of the table
+over the new table); a minion played from the hand likewise; Bob's offers (`SummonIn_Opponent`) with their card; a buff's sparks with its pulse (looping motes stopped at 1.2 s);
 taunt and windfury gained; a trigger's star; a purchase's coins to Bob; a sale's coins off the minion; a freeze over
-Bob's row and the mist of each frozen offer; a triple coming together in the hand; at a combat end with damage the
-winner's stars (one per our tavern tier; the opponent's run has one) from over its row to its hero, the burst there,
-the hero's hit by the damage (the hero's impact table) and a knocked-out hero. The event's seed is a hash of (step,
+Bob's row and the mist of each frozen offer; a triple coming together in the hand; at a combat end with damage
+one end-of-round effect per survivor of the winner (its tier the run, the opponent's run has one; its hover cut by a
+warp of the effect's clock, a pure function), the burst at the winner's attack gem, the hero's hit as the last bursts
+(the hero's impact table by the damage) and a knocked-out hero. The event's seed is a hash of (step,
 object, effect).
 
 **Snapshot rule.** A still step (pause, a step key, seeking, reduced motion) has no particles: its end stays its
 snapshot. A step played right on from the one before (`Playback.fxClock`: the first step of the run played on) draws
 its own events at `t − start` and the tails of the steps before at `t + their durations − start`, a pure function of
-(step, t, first step of the run); a carried effect ends when the table turns (its board is not the frame's).
+(step, t, first step of the run). A tail never crosses a turn of the table (the frame stops at the first earlier step
+that ends on another board) and is followed as long as the loaded effects can live (`EffectDef.horizon`).
 
-**Budget.** At most 3000 particles a frame (`PARTICLE_BUDGET`; the rest is counted as dropped); at x4 with more than 8
+**Budget.** At most 3000 particles a frame (`PARTICLE_BUDGET`; the rest is counted as dropped); at x4 with more than 6
 effects playing the LOD leaves out the dust born of other particles and the impacts' pebbles (`LOD_INSTANCES`). The
 frame allocates nothing per particle: rows of the frame lists are reused, attributes are written into the batches'
 arrays (grown only when a larger set of effects plays together). The batches are made and shown for the scene's
@@ -287,10 +290,19 @@ warm-up compile: no program links while a step plays. `scene.debug.fx()` gives t
 instances, batches, dropped ones and its CPU time.
 
 **Order.** Particles draw over the table and its cards and under splats, numbers and the hand (render order
-3 500 000), so under the screens' dim (P4e, 9 000 000): every effect of particles.json is a table effect; none plays
-on the hero choice, Discover or the place screen.
+3 500 000); a triple on a hand card and the end of round's burst at the gem draw over the hand (3 650 000); all under
+the screens' dim (P4e, 9 000 000): every effect of particles.json is a table effect.
 
-**Calibrated by the recording.** The divine shield's break is drawn at 0.73 of its size (`SHIELD_FIT`): the client's
+**Loading.** particles.json is read beside the kit; the scene waits for the effects at most `FX_WAIT_MS` (1 s) past the
+kit, then plays without them; a failure or a late arrival is a `missing-art` event (`particles: …`). A step's events
+and instances are made in idle time when it starts (`SceneFx.prepare`), the batches with them. Card and table
+pictures go to the GPU one a frame after its draw (three at once made a 70 ms frame at CPU x4; idle callbacks measured
+worse).
+
+**Calibrated by the recording, or assumed.** A sphere's volume takes its radius linearly (denser at the centre): a
+fit to the shield's ring, not known of Unity; cones, circles and the donut stay uniform as in R5's prototype. A legacy
+`_TintColor` of `Particles_Transparent` counts x2 on top of its `_Intensity` (the purchase's coins were dark discs at
+x1). The divine shield's break is drawn at 0.73 of its size (`SHIELD_FIT`): the client's
 data at the actor's scale give 1.37x the recording's broken ring (87 -> 100 -> 102 px over 15.833-15.900 s); QA K3a
 found the same 1.4x in R5's prototype on the same data. The cause is not found (the impact flare needs its size over
 lifetime multiplier as written; without it the flare is 17 px where the recording has 100-150).

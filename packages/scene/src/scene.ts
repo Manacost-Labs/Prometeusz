@@ -525,21 +525,18 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
     releaseAssets();
     view.dispose(false);
   };
-  // Pictures go to the GPU one a frame, two in a frame with nothing to draw: three at once made a 70 ms frame at CPU
-  // x4 (QA K3b, step 374). A picture drawn before its turn is uploaded by that draw, as before.
-  const uploads: THREE.Texture[] = [];
-  upload = (t) => { uploads.push(t); };
-  const uploadSome = (n: number): void => {
-    for (let k = 0; k < n; k++) {
-      const t = uploads.shift();
-      if (!t) return;
-      view.renderer.initTexture(t);
-    }
-  };
   const idle = (fn: () => void): void => {
     const run = (): void => { if (!released) fn(); };
     if (typeof requestIdleCallback === 'function') requestIdleCallback(run, { timeout: 250 });
     else setTimeout(run, 0);
+  };
+  // Pictures go to the GPU one a frame, after its draw: three at once made a 70 ms frame at CPU x4 (QA K3b, step 374;
+  // uploading in idle callbacks measured worse). A picture drawn before its turn is uploaded by that draw, as before.
+  const uploads: THREE.Texture[] = [];
+  upload = (t) => { uploads.push(t); };
+  const uploadOne = (): void => {
+    const t = uploads.shift();
+    if (t) view.renderer.initTexture(t);
   };
   let steps: StepScenes;
   try {
@@ -606,12 +603,12 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
     if (playback.holdFrame()) return;
     // Under reduced motion idle effects stand still: draw only when something changed or marks still fade in.
     if (!changed && playback.reducedMotion && (playback.marksAlpha(marksOn) >= 1 || !marksOn)) {
-      uploadSome(2);
+      uploadOne();
       return;
     }
     playback.dirty = false;
     draw(now);
-    uploadSome(1);
+    uploadOne();
   };
   raf = requestAnimationFrame(frame);
 

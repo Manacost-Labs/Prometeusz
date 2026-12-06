@@ -392,9 +392,9 @@ describe('tails carried into the next steps, and none in a still step', () => {
 });
 
 describe('the budget (K3b)', () => {
-  it('at most 3000 particles, the LOD past 8 instances', () => {
+  it('at most 3000 particles, the LOD past 6 instances', () => {
     expect(PARTICLE_BUDGET).toBe(3000);
-    expect(LOD_INSTANCES).toBe(8);
+    expect(LOD_INSTANCES).toBe(6);
   });
 
   it('LOD systems: dust born of other particles and the impacts’ pebbles', () => {
@@ -532,7 +532,7 @@ describe('the frame: budget and LOD (review K3b M1)', () => {
     expect(world.stats.dropped).toBe(4000 - PARTICLE_BUDGET);
   });
 
-  it('past 8 effects at x4 the impacts’ pebbles are left out, the rest drawn; not at x1', () => {
+  it('past LOD_INSTANCES effects at x4 the impacts’ pebbles are left out, the rest drawn; not at x1', () => {
     const def = new EffectDef('impact.test', effect([system({ path: 'R/FX_Debris1_new', count: 5 }), system({ path: 'R/FX_Flare1_new', count: 5 })]), () => null);
     const list = Array.from({ length: 9 }, (_, k) => ({ inst: new EffectInstance(def, { seed: k + 1, place: { at: [0, 0, 0], yaw: 0, scale: 1 } }), t: 0.1 }));
     const world = new ParticleWorld(assets);
@@ -541,8 +541,8 @@ describe('the frame: budget and LOD (review K3b M1)', () => {
     expect(rows(world, 'impact.test#1')).toBe(45);
     world.frame(list, list.length, false);
     expect(rows(world, 'impact.test#0')).toBe(45);
-    world.frame(list, 8, true);
-    expect(rows(world, 'impact.test#0')).toBe(40);
+    world.frame(list, LOD_INSTANCES, true);
+    expect(rows(world, 'impact.test#0')).toBe(5 * LOD_INSTANCES);
   });
 });
 

@@ -38,6 +38,8 @@ interface Shot {
   series?: number[];
   /** Only this part of the 1920x1080 frame: x, y, w, h. */
   clip?: [number, number, number, number];
+  /** The moment falls in the next step: shot there, as played right on (a shield breaking after its attack). */
+  carry?: boolean;
 }
 interface Jobs {
   out: string; replay: string; shots?: Shot[]; list?: boolean;
@@ -114,7 +116,11 @@ for (const shot of jobs.shots ?? []) {
     start = hit.e.start;
   }
   if (step === undefined) continue;
-  const t = typeof shot.t === 'number' ? shot.t : start + Number(shot.t.replace('start+', ''));
+  let t = typeof shot.t === 'number' ? shot.t : start + Number(shot.t.replace('start+', ''));
+  if (shot.carry) {
+    t -= await page.evaluate<number>(`window.__scene.durationOf(${step})`);
+    step += 1;
+  }
   await page.evaluate(`(async () => { const s = window.__scene; await s.show(${step}, { animate: false, speed: 1 });
     await s.debug.load(s.debug.textureUrls(${step})); })()`);
   await page.waitForTimeout(300);

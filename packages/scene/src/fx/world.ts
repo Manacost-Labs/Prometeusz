@@ -14,8 +14,11 @@ import type { EffectData, MaterialData, OpData, SystemData } from './types.ts';
 
 /** At most this many particles are drawn in a frame (K3b budget). */
 export const PARTICLE_BUDGET = 3000;
-/** More active instances than this at x4: the dust of sub-emitters and the impacts' pebbles are left out (LOD). */
-export const LOD_INSTANCES = 8;
+/**
+ * More active instances than this at x4: the dust of sub-emitters and the impacts' pebbles are left out (LOD; 6, not 8:
+ * the particles' CPU p95 at x4 with the CPU slowed x4 was 2.1-2.2 ms at 8).
+ */
+export const LOD_INSTANCES = 6;
 /** A looping system nothing stops (a held effect) emits at most this long (s of the effect). */
 export const HOLD_HORIZON = 6;
 
