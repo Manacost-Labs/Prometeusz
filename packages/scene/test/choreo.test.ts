@@ -241,6 +241,64 @@ describe('combat order of wave 1 (AC11)', () => {
   });
 });
 
+describe('the attacker goes home to its slot after the step (review M2)', () => {
+  // As `M ATTACK 131 95` of an owner's replay: a minion is summoned into the attacker's row during its attack, so
+  // every slot of that row moves by half a slot; the attacker must come back to its new slot, not the old one.
+  const replay = synthetic([
+    'E 1 L PLAY 0 TB_BaconShop_HERO_01 HERO HEALTH=30',
+    'T 1 10',
+    'F 1 20',
+    'E 2 O PLAY 0 BG20_HERO_102 HERO HEALTH=30',
+    'E 4 O PLAY 1 BG26_146 MINION ATK=3 HEALTH=3 TECH_LEVEL=1',
+    'E 5 O PLAY 2 BG26_146 MINION ATK=3 HEALTH=3 TECH_LEVEL=1',
+    'E 7 L PLAY 1 BGS_061 MINION ATK=2 HEALTH=5 TECH_LEVEL=1',
+    'M ATTACK 4 7',
+    'V 7 DAMAGE 3',
+    'V 4 DAMAGE 2',
+    'E 10 O PLAY 3 BG28_603t MINION ATK=2 HEALTH=2 TECH_LEVEL=1',
+  ]);
+  const steps = new StepScenes(replay);
+  const i = replay.steps.findIndex((st) => st.frame.kind === 'Attack');
+
+  it('the end of the attack is its snapshot, the attacker in its new slot', () => {
+    const tl = steps.timeline(i);
+    const before = steps.snapshot(i - 1).objects.c4;
+    const after = steps.snapshot(i).objects.c4;
+    expect(before && after && before.x !== after.x).toBe(true);
+    expectSameScene(sceneAt(tl, tl.duration), steps.snapshot(i), 'attack with a summon in the row');
+    const back = tl.tracks.filter((t) => t.key === 'c4' && t.prop === 'x' && t.lane === 'main');
+    expect(back.map((t) => t.to)).toEqual([after?.x]);
+  });
+});
+
+describe('CombatEnd LOSS (QA Q8)', () => {
+  const replay = synthetic([
+    'E 1 L PLAY 0 TB_BaconShop_HERO_01 HERO HEALTH=30',
+    'T 1 10',
+    'F 1 20',
+    'E 6 O PLAY 0 BG20_HERO_102 HERO HEALTH=30',
+    'E 7 O PLAY 1 BG26_146 MINION ATK=3 HEALTH=3 TECH_LEVEL=1',
+    'f LOSS 5 0',
+    'V 1 DAMAGE 5',
+    'X 7',
+    'X 6',
+    'T 2 60',
+  ]);
+  const steps = new StepScenes(replay);
+  const i = replay.steps.findIndex((st) => st.frame.kind === 'CombatEnd');
+
+  it('the opponent hero hits ours and our hero shows taken from the impact', () => {
+    const tl = steps.timeline(i);
+    expect(tl.impact).toBe(PART.heroImpact);
+    const number = tl.tracks.find((t) => t.prop === 'splatValue' && t.to === 5);
+    expect(number?.key).toBe('c1');
+    expect(number?.start).toBe(PART.heroImpact);
+    expect(tl.tracks.some((t) => t.key === 'c6' && t.lane === 'lunge')).toBe(true);
+    expect(tl.tracks.some((t) => t.key === 'c1' && t.lane === 'lunge')).toBe(false);
+    expect(tl.duration).toBe(KIND_MS.CombatEnd + PAUSE);
+  });
+});
+
 describe('tavern steps', () => {
   const steps = new StepScenes(fixtureReplay('battlegrounds-steps'));
   const find = (kind: StepKind): Timeline => {

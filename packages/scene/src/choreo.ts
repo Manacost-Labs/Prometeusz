@@ -161,8 +161,10 @@ function attack(b: Builder, attacker: string, defender: string, hero: boolean): 
   // `AllyInPlay_ReadyAttack`: rise 0.3007 and grow x1.14 (pop 1 = the clip's full grow).
   b.add(attacker, 'lift', 0, ready, 0, 0.3007, 'outQuad', 'windup');
   b.add(attacker, 'pop', 0, ready, 0, 1, 'outQuad', 'windup');
-  // To the target: the attacker stops short of the defender's center (калибровать against a recording).
+  // To the target: the attacker stops short of the defender's center (калибровать against a recording). It returns to
+  // its slot after the step, which moves when a minion is summoned into its row during the attack.
   const from = center(a);
+  const home = center(b.after(attacker) ?? a);
   const to = center(d);
   const dx = to[0] - from[0];
   const dz = to[2] - from[2];
@@ -172,8 +174,8 @@ function attack(b: Builder, attacker: string, defender: string, hero: boolean): 
   const hitZ = to[2] - (dz / len) * stop;
   b.add(attacker, 'x', ready, CLIENT.moveToTarget, from[0], hitX, 'linear', 'lunge');
   b.add(attacker, 'z', ready, CLIENT.moveToTarget, from[2], hitZ, 'linear', 'lunge');
-  b.add(attacker, 'x', impact, back, hitX, from[0], 'outExpo', 'main');
-  b.add(attacker, 'z', impact, back, hitZ, from[2], 'outExpo', 'main');
+  b.add(attacker, 'x', impact, back, hitX, home[0], 'outExpo', 'main');
+  b.add(attacker, 'z', impact, back, hitZ, home[2], 'outExpo', 'main');
   b.add(attacker, 'lift', impact, back, 0.3007, 0, 'inOutQuad', 'main');
   b.add(attacker, 'pop', impact, back, 1, 0, 'inOutQuad', 'main');
   // `AllyAttack_IMPACT_Hit` on the defender: up to y 0.36 and x1.15, back down.

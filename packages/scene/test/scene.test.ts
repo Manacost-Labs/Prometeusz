@@ -78,6 +78,30 @@ describe('what stands on the table (AC15)', () => {
   });
 });
 
+describe('the opponent in combat (QA Q4, review m10)', () => {
+  const replay = fixtureReplay('battlegrounds-steps');
+  const steps = new StepScenes(replay);
+
+  it('the opponent hero shows the tier of its leaderboard row; its tile is marked only during the combat', () => {
+    let seen = 0;
+    replay.steps.forEach(({ frame }, i) => {
+      const s = steps.snapshot(i);
+      const hero = Object.values(s.objects).find((o) => o.kind === 'hero' && o.side === 'O');
+      const marked = Object.values(s.objects).filter((o) => o.kind === 'leader' && o.opponent);
+      if (frame.phase !== 'Combat' || !hero) {
+        expect(marked, `step ${i}`).toEqual([]);
+        return;
+      }
+      const row = frame.leaderboard.find((l) => !l.local && l.heroCardId === hero.cardId);
+      if (!row) return;
+      expect(hero.tier, `step ${i}`).toBe(row.tier);
+      expect(marked.map((o) => o.cardId)).toEqual([hero.cardId]);
+      seen++;
+    });
+    expect(seen).toBeGreaterThan(0);
+  });
+});
+
 describe('layout from the client data', () => {
   it('the zones project where the R3D render put them (1600x900)', () => {
     const [fx, fy] = project(FRIENDLY_PLAY.center, 1600, 900);

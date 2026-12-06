@@ -36,7 +36,7 @@ function blank(key: string, kind: ObjKind, at: Vec3, scale: number): Obj {
     key, kind, id: 0, side: null, cardId: '', x: at[0], y: at[1], z: at[2], scale, rot: 0, alpha: 1,
     attack: 0, health: 0, armor: 0, attackTone: 'plain', healthTone: 'plain', tier: 0, golden: false, taunt: false,
     shield: 0, reborn: false, poisonous: false, venomous: false, windfury: false, stealth: false, frozen: false,
-    deathrattle: false, partner: false, used: false, lift: 0, pop: 0, flash: 0, dissolve: 0, shake: 0, splat: 0,
+    deathrattle: false, partner: false, opponent: false, used: false, lift: 0, pop: 0, flash: 0, dissolve: 0, shake: 0, splat: 0,
     splatValue: 0,
   };
 }
@@ -110,7 +110,11 @@ export function snapshot(frame: BgFrame, ctx: FrameContext): SceneState {
     if (c.zone !== 'PLAY') continue;
     if (c.type === 'HERO') {
       if (c.side === 'L') put(cardObj(c, 'hero', FRIENDLY_HERO.center, FRIENDLY_HERO.scale, cards));
-      else if (c.side === 'O' && combat) put(cardObj(c, 'hero', OPPOSING_HERO.center, OPPOSING_HERO.scale, cards));
+      else if (c.side === 'O' && combat) {
+        // The opponent's tavern tier is the one of its leaderboard row (design.md §Р1).
+        const row = frame.leaderboard.find((l) => !l.local && l.heroCardId === c.cardId);
+        put({ ...cardObj(c, 'hero', OPPOSING_HERO.center, OPPOSING_HERO.scale, cards), tier: row?.tier ?? c.tier });
+      }
     } else if (c.type === 'HERO_POWER') {
       if (c.side === 'L') {
         put({ ...cardObj(c, 'heroPower', FRIENDLY_HERO_POWER.center, FRIENDLY_HERO_POWER.scale, cards), used: ctx.heroPowerUsed });
@@ -180,7 +184,8 @@ export function snapshot(frame: BgFrame, ctx: FrameContext): SceneState {
     });
   }
 
-  // Leaderboard tiles by place.
+  // Leaderboard tiles by place; in combat the opponent's tile is marked.
+  const against = combat ? live.find((c) => c.side === 'O' && c.zone === 'PLAY' && c.type === 'HERO')?.cardId : undefined;
   [...frame.leaderboard].sort((a, b) => a.place - b.place || a.slot - b.slot).forEach((l, i) => {
     put({
       ...blank(`lead:${l.slot}`, 'leader', leaderPlace(i), LEADERBOARD.scale),
@@ -189,6 +194,7 @@ export function snapshot(frame: BgFrame, ctx: FrameContext): SceneState {
       armor: l.armor,
       tier: l.tier,
       used: l.dead,
+      opponent: against !== undefined && !l.local && l.heroCardId === against,
     });
   });
 

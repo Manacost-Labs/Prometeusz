@@ -54,6 +54,8 @@ export interface Obj {
   deathrattle: boolean;
   /** A Duos partner's card in our row (format 5). */
   partner: boolean;
+  /** Leaderboard tile of the hero we fight in this combat (design.md, hidden information: only during it). */
+  opponent: boolean;
   /** Hero power used this turn; freeze button held; leaderboard: dead; choice: picked. */
   used: boolean;
   /** Raised above the table (Unity y). */
@@ -89,7 +91,7 @@ export type NumProp =
 export type StepProp =
   | 'kind' | 'attack' | 'health' | 'armor' | 'attackTone' | 'healthTone' | 'golden' | 'taunt' | 'reborn'
   | 'poisonous' | 'venomous' | 'windfury' | 'stealth' | 'frozen' | 'deathrattle' | 'used' | 'splatValue' | 'tier'
-  | 'cardId';
+  | 'cardId' | 'opponent';
 export type GlobalProp = 'board' | 'gold' | 'maxGold' | 'tier' | 'place' | 'phase';
 
 export const NUM_PROPS: readonly NumProp[] = [
@@ -97,5 +99,5 @@ export const NUM_PROPS: readonly NumProp[] = [
 ];
 export const STEP_PROPS: readonly StepProp[] = [
   'kind', 'attack', 'health', 'armor', 'attackTone', 'healthTone', 'golden', 'taunt', 'reborn', 'poisonous',
-  'venomous', 'windfury', 'stealth', 'frozen', 'deathrattle', 'used', 'splatValue', 'tier', 'cardId',
+  'venomous', 'windfury', 'stealth', 'frozen', 'deathrattle', 'used', 'splatValue', 'tier', 'cardId', 'opponent',
 ];
