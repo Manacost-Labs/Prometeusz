@@ -125,14 +125,11 @@ Nothing is sent. `localStorage` holds only `hp-replay:speed` and `hp-replay:lang
 
 ## The scene
 
-`src/scene/contract.ts` is the contract «Сцена» (edition 06.12: `cardAt` with the card's outline, `PackError`,
-`setReducedMotion`, `SceneOptions.cards`). The player takes everything of the scene from `src/scene/index.ts`. Until
-`@hearthpulse/scene` is in main, `src/scene/stub.ts` stands in (a flat 2D board with the pack's art, labelled STUB; it
-reports `webglcontextlost` on its canvas as `webgl-lost` and ends a running animation on `setReducedMotion(true)`, as the
-real scene does). Switching: both lines of `src/scene/index.ts` read `from '@hearthpulse/scene'` (the package exports
-`CreateScene = typeof createScene` and `CardsJson` beside its other types), `stub.ts` and `contract.ts` go, and the
-player's `package.json` gets `"@hearthpulse/scene": "*"`. The preview test of `e2e/shots.spec.ts` points where the stub
-draws our hero; with the real scene, at our hero there.
+The board is `@hearthpulse/scene` (contract «Сцена», `docs/scene.md`): the player takes `createScene`, `PackError` and
+the types from `src/scene/index.ts`, which re-exports them. The player always passes `cards` (the data, or `null`) and
+`strings.partner`; a rejection with `PackError` is the `assets` card, `Error('webgl-unavailable')` the `webgl` card,
+anything else `unknown`. After a rejected `createScene` the same canvas is used again; after `dispose()` a new one.
+Until the pack has its `scene` section the scene reads the R3D export at `/scene-data/` (`HP_SCENE_DIR`).
 
 The hover preview takes only an answer of `cardAt` with a card id and a finite outline (`validSpot`), and stands
 right of the outline (`previewBox`, design.md §П5). A scene that rejects with `PackError` gives the `assets` card.
