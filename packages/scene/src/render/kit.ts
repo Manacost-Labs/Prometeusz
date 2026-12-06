@@ -330,6 +330,14 @@ async function loadPackKit(models: Readonly<Record<string, PackModel | undefined
   return out;
 }
 
+/** Frees the GPU buffers of every mesh of the boards and templates. */
+export function disposeKit(kit: Kit): void {
+  const geos = new Set<THREE.BufferGeometry>();
+  for (const p of [...kit.boards.tavern, ...kit.boards.combat]) geos.add(p.geometry);
+  for (const t of Object.values(kit.templates)) for (const p of t.parts) geos.add(p.geometry);
+  for (const g of geos) g.dispose();
+}
+
 /** Loads every object the scene draws; rejects with `PackError` when the boards or the minion cannot be built. */
 export async function loadKit(src: SceneSource, models: Readonly<Record<string, PackModel | undefined>>, packBase: string): Promise<Kit> {
   try {

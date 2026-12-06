@@ -153,6 +153,18 @@ describe('SceneOptions.cards: cards.json the player loaded', () => {
     expect(urls).toEqual(['http://localhost/replay-assets/b/cards.json']);
     await expect(resolveCards('cards', pack)).rejects.toBeInstanceOf(PackError);
   });
+
+  it('cards.json that does not load, is not JSON or is a list is a PackError (review m6)', async () => {
+    for (const reply of [
+      () => Promise.reject(new TypeError('Failed to fetch')),
+      () => Promise.resolve(new Response('[', { status: 200 })),
+      () => Promise.resolve(new Response('[]', { status: 200 })),
+      () => Promise.resolve(new Response('gone', { status: 404 })),
+    ]) {
+      vi.stubGlobal('fetch', reply);
+      await expect(resolveCards(undefined, pack)).rejects.toBeInstanceOf(PackError);
+    }
+  });
 });
 
 describe('PackError: the pack could not be read', () => {

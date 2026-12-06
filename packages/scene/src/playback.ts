@@ -14,7 +14,7 @@ export class Playback {
   marks: Mark[] = [];
   /** Something changed since the last frame was drawn. */
   dirty = true;
-  private anim: { step: number; tl: Timeline; start: number; speed: number; done: () => void } | null = null;
+  private anim: { step: number; tl: Timeline; start: number; speed: number; done: () => void; frame?: SceneState } | null = null;
   private marksSince = 0;
   private reduced: boolean;
   private readonly steps: StepScenes;
@@ -81,7 +81,7 @@ export class Playback {
     if (this.anim) {
       const t = (now - this.anim.start) * this.anim.speed;
       if (t >= this.anim.tl.duration) this.finish();
-      else this.state = sceneAt(this.anim.tl, t);
+      else this.state = this.anim.frame = sceneAt(this.anim.tl, t, this.anim.frame);
       this.dirty = true;
     }
     return this.dirty;

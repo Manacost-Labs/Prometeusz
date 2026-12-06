@@ -76,6 +76,20 @@ describe('the end of every step is its snapshot (AC10)', () => {
       }
     });
 
+    it(`${name}: frames written over one state (no new objects per frame, review m7) equal fresh ones, back and forth`, () => {
+      const steps = new StepScenes(fixtureReplay(name));
+      for (let i = 0; i < steps.count; i++) {
+        const tl = steps.timeline(i);
+        let frame: SceneState | undefined;
+        for (const t of [0, tl.duration * 0.3, tl.duration * 0.8, tl.duration * 0.1, tl.duration]) {
+          const reused = sceneAt(tl, t, frame);
+          if (frame) expect(reused).toBe(frame);
+          frame = reused;
+          expectSameScene(reused, sceneAt(tl, t), `${name} step ${i} at ${t}`);
+        }
+      }
+    });
+
     it(`${name}: the scene at 0 shows the step before (objects present then stay where they were)`, () => {
       const steps = new StepScenes(fixtureReplay(name));
       for (let i = 1; i < steps.count; i++) {

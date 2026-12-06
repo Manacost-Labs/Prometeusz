@@ -6,6 +6,7 @@ import * as THREE from 'three';
 import type { Obj, ObjKind } from '../model.ts';
 import type { Kit, Part, Template, TemplateName } from './kit.ts';
 import { actorFx, makeMaterial, setMainTexture, type ActorFx, type SceneMaterial, type TexGetter } from './materials.ts';
+import { PALETTE } from '../palette.ts';
 import { formatStat, TONES, type Digits } from './numbers.ts';
 
 export interface ActorContext {
@@ -13,6 +14,8 @@ export interface ActorContext {
   tex: TexGetter;
   digits: Digits;
   lang: 'ru' | 'en';
+  /** The word of the Duos partner mark (player's i18n or the default by `lang`). */
+  partnerWord: string;
   /** Card portrait (pack art) or the stand-in with the card's name. */
   art(cardId: string): THREE.Texture;
   /** Card render (hand, choice, tavern spell) or the stand-in. */
@@ -24,6 +27,8 @@ export interface ActorContext {
 }
 
 const DIGIT_EM = 0.5;
+/** Widest a stat number may be on its gem (world units at scale 1); longer ones ("2,9k") shrink, as in the game. Калибровать. */
+export const GEM_FIT = 0.62;
 /** Card render size in world units at scale 1 (360x546 renders). Калибровать. */
 const CARD_W = 2.0;
 const CARD_H = (CARD_W * 546) / 360;
@@ -54,11 +59,14 @@ class Num {
   private text = '';
   private readonly digits: Digits;
   private readonly em: number;
+  private readonly fit: number;
 
-  constructor(digits: Digits, fade: { value: number }, em: number, at: THREE.Matrix4 | null, onTop = false) {
+  /** `onTop`: over everything (damage numbers); `fit`: the widest the number may be. */
+  constructor(digits: Digits, fade: { value: number }, em: number, at: THREE.Matrix4 | null, opts: { onTop?: boolean; fit?: number } = {}) {
     this.digits = digits;
     this.em = em;
-    this.mesh = new THREE.Mesh(this.geo, digits.material(this.color, fade, onTop));
+    this.fit = opts.fit ?? Infinity;
+    this.mesh = new THREE.Mesh(this.geo, digits.material(this.color, fade, opts.onTop === true));
     this.mesh.matrixAutoUpdate = false;
     // UberText anchors stand the text plane up; ours lies on the table facing the camera (text +y to Unity +z, the
     // top of the screen), slightly above the gem.
@@ -75,12 +83,13 @@ class Num {
     this.mesh.visible = visible && text !== '';
     if (text !== this.text) {
       this.text = text;
-      this.digits.layout(text, this.em, this.geo);
+      this.digits.layout(text, this.em, this.geo, this.fit);
     }
     this.color.value.copy(tone);
   }
 
   dispose(): void {
+    this.mesh.removeFromParent();
     this.geo.dispose();
     (this.mesh.material as THREE.Material).dispose();
   }
@@ -115,6 +124,8 @@ function flatMaterial(fx: ActorFx, round = false): THREE.ShaderMaterial {
   });
 }
 
+const scaleOf = new THREE.Vector3();
+
 export abstract class Actor {
   readonly root = new THREE.Group();
   readonly fx = actorFx();
@@ -136,7 +147,7 @@ export abstract class Actor {
     const shake = o.shake > 0 ? Math.sin(time * 70) * 0.06 * o.shake : 0;
     const m = this.root.matrix;
     m.makeRotationY((o.rot * Math.PI) / 180);
-    m.scale(new THREE.Vector3(s, s, s));
+    m.scale(scaleOf.set(s, s, s));
     m.setPosition(o.x + shake, o.y + o.lift, o.z);
     this.root.matrixWorldNeedsUpdate = true;
     this.root.visible = o.alpha > 0.001;
@@ -200,7 +211,7 @@ class Splat {
       owned.push(mat);
       this.scale.add(quad);
     }
-    this.num = new Num(ctx.digits, fade, DIGIT_EM * 1.4, null, true);
+    this.num = new Num(ctx.digits, fade, DIGIT_EM * 1.4, null, { onTop: true });
     this.scale.traverse((ob) => {
       if (ob instanceof THREE.Mesh) {
         const list: THREE.Material[] = Array.isArray(ob.material) ? (ob.material as THREE.Material[]) : [ob.material as THREE.Material];
@@ -254,10 +265,11 @@ class MinionActor extends Actor {
     const name: TemplateName = golden ? 'minionGolden' : 'minion';
     this.body = this.build(this.template(name) ? name : 'minion', this.portraits);
     const anchors = (this.template(name) ?? this.template('minion'))?.anchors ?? {};
+    // The old frame's numbers leave the scene with it (review M4).
     this.attack?.dispose();
     this.health?.dispose();
-    this.attack = new Num(this.ctx.digits, this.fx.fade, DIGIT_EM, anchors.AttackUberText ?? null);
-    this.health = new Num(this.ctx.digits, this.fx.fade, DIGIT_EM, anchors.HealthUberText ?? null);
+    this.attack = new Num(this.ctx.digits, this.fx.fade, DIGIT_EM, anchors.AttackUberText ?? null, { fit: GEM_FIT });
+    this.health = new Num(this.ctx.digits, this.fx.fade, DIGIT_EM, anchors.HealthUberText ?? null, { fit: GEM_FIT });
     this.root.add(this.attack.mesh, this.health.mesh);
     this.golden = golden;
   }
@@ -305,12 +317,24 @@ class MinionActor extends Actor {
   }
 }
 
-/** Card_Play_Bacon_Hero with Bacon_HeroFrame_Default: portrait, health, armor, damage splat. */
+/** A dark disc with a number lying on the table: the tavern tier of Bob and of the opponent (not exported). */
+function tierBadge(ctx: ActorContext, fx: ActorFx, x: number, z: number): { disc: THREE.Mesh; num: Num; owned: { dispose(): void }[] } {
+  const mat = new THREE.MeshBasicMaterial({ color: 0x1a120b, transparent: true, opacity: 0.85, depthWrite: false, side: THREE.DoubleSide });
+  const geo = new THREE.CircleGeometry(0.32, 32).rotateX(-Math.PI / 2);
+  const disc = new THREE.Mesh(geo, mat);
+  disc.position.set(x, 0.25, z);
+  disc.renderOrder = 3_800_000;
+  const num = new Num(ctx.digits, fx.fade, DIGIT_EM, new THREE.Matrix4().makeTranslation(x, 0.1, z));
+  return { disc, num, owned: [mat, geo, num] };
+}
+
+/** Card_Play_Bacon_Hero with Bacon_HeroFrame_Default: portrait, health, armor, damage splat; the opponent's tier. */
 class HeroActor extends Actor {
   private readonly portraits: SceneMaterial[] = [];
   private readonly health: Num;
   private readonly armor: Num;
   private readonly armorIcon: THREE.Mesh | null;
+  private readonly tier: { disc: THREE.Mesh; num: Num };
   private splat: Splat | null = null;
 
   constructor(ctx: ActorContext) {
@@ -318,10 +342,10 @@ class HeroActor extends Actor {
     this.build('hero', this.portraits);
     const anchors = this.template('hero')?.anchors ?? {};
     const at = anchors.HealthUberText ?? null;
-    this.health = new Num(ctx.digits, this.fx.fade, DIGIT_EM, at);
+    this.health = new Num(ctx.digits, this.fx.fade, DIGIT_EM, at, { fit: GEM_FIT });
     // The armor gem is not exported yet: the pack's armor image above the health gem (калибровать).
     const p = at ? new THREE.Vector3().setFromMatrixPosition(at) : null;
-    this.armor = new Num(ctx.digits, this.fx.fade, DIGIT_EM * 0.9, p ? new THREE.Matrix4().makeTranslation(p.x, p.y, p.z + 0.62) : null);
+    this.armor = new Num(ctx.digits, this.fx.fade, DIGIT_EM * 0.9, p ? new THREE.Matrix4().makeTranslation(p.x, p.y, p.z + 0.62) : null, { fit: GEM_FIT });
     const icon = ctx.image('hero.armor');
     if (icon && p) {
       const mat = new THREE.MeshBasicMaterial({ map: icon, transparent: true, depthWrite: false, side: THREE.DoubleSide });
@@ -335,6 +359,11 @@ class HeroActor extends Actor {
     }
     this.root.add(this.health.mesh, this.armor.mesh);
     this.owned.push(this.health, this.armor);
+    // The opponent's tavern tier in combat (design.md §Р1): at the top left of the portrait. Калибровать.
+    const badge = tierBadge(ctx, this.fx, -0.62, 0.62);
+    this.tier = badge;
+    this.root.add(badge.disc, badge.num.mesh);
+    this.owned.push(...badge.owned);
   }
 
   protected update(o: Obj): void {
@@ -343,6 +372,9 @@ class HeroActor extends Actor {
     this.health.set(formatStat(o.health, this.ctx.lang), TONES[o.healthTone], true);
     this.armor.set(String(o.armor), TONES.plain, o.armor > 0);
     if (this.armorIcon) this.armorIcon.visible = o.armor > 0;
+    const tier = o.side === 'O' && o.tier > 0;
+    this.tier.disc.visible = tier;
+    this.tier.num.set(String(o.tier), TONES.plain, tier);
     if (o.splat > 0 && !this.splat) this.splat = new Splat(this, this.ctx, this.mats, this.owned, 1.2);
     this.splat?.set(o.splat, o.splatValue);
   }
@@ -357,14 +389,12 @@ class BobActor extends Actor {
   constructor(ctx: ActorContext) {
     super('bob', ctx);
     this.build('bob', this.portraits);
-    // Tier badge (not exported): a dark disc with the tier under the portrait. Калибровать.
-    const mat = new THREE.MeshBasicMaterial({ color: 0x1a120b, transparent: true, opacity: 0.85, depthWrite: false });
-    this.disc = new THREE.Mesh(new THREE.CircleGeometry(0.32, 32).rotateX(-Math.PI / 2), mat);
-    this.disc.position.set(0, 0.25, -0.95);
-    this.disc.renderOrder = 3_800_000;
-    this.tier = new Num(ctx.digits, this.fx.fade, DIGIT_EM, new THREE.Matrix4().makeTranslation(0, 0.1, -0.95));
-    this.root.add(this.disc, this.tier.mesh);
-    this.owned.push(mat, this.tier);
+    // Our tier under the portrait. Калибровать.
+    const badge = tierBadge(ctx, this.fx, 0, -0.95);
+    this.disc = badge.disc;
+    this.tier = badge.num;
+    this.root.add(badge.disc, badge.num.mesh);
+    this.owned.push(...badge.owned);
   }
 
   protected update(o: Obj): void {
@@ -417,6 +447,8 @@ class FlatActor extends Actor {
   private readonly mat: THREE.ShaderMaterial;
   private readonly mesh: THREE.Mesh;
   private readonly num: Num | null;
+  /** The leaderboard tile of the current opponent: a ring in the target colour (design.md §П3). */
+  private readonly rim: THREE.Mesh | null;
 
   constructor(kind: ObjKind, ctx: ActorContext) {
     super(kind, ctx);
@@ -433,11 +465,17 @@ class FlatActor extends Actor {
     if (kind === 'leader') {
       this.num = new Num(ctx.digits, this.fx.fade, DIGIT_EM * 0.8, new THREE.Matrix4().makeTranslation(0.36, 0.05, -0.36));
       this.root.add(this.num.mesh);
-      this.owned.push(this.num);
+      const rimGeo = flatQuad(1.13, 1.13);
+      const rimMat = new THREE.MeshBasicMaterial({ color: PALETTE.target, transparent: true, depthWrite: false, side: THREE.DoubleSide });
+      this.rim = new THREE.Mesh(rimGeo, rimMat);
+      this.rim.position.y = -0.02;
+      this.rim.renderOrder = 3_090_000;
+      this.root.add(this.rim);
+      this.owned.push(this.num, rimGeo, rimMat);
     } else {
       this.num = null;
+      this.rim = null;
     }
-
   }
 
   protected update(o: Obj): void {
@@ -449,6 +487,7 @@ class FlatActor extends Actor {
     if (this.kind === 'leader') {
       this.fx.death.value = o.used ? 0.8 : 0;
       this.num?.set(String(o.health), TONES.plain, !o.used);
+      if (this.rim) this.rim.visible = o.opponent;
     }
     // The picked option glows (the game's glow is a particle effect; калибровать).
     if (this.kind === 'choice' && o.used) this.fx.flash.value = Math.max(this.fx.flash.value, 0.3);

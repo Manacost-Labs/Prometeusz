@@ -8,13 +8,14 @@ import { cardAt, type CardSpot } from './hit.ts';
 import type { Obj, SceneState } from './model.ts';
 import { artUrl, PackError, readPack, renderUrl, type PackInfo } from './pack.ts';
 import type { ActorContext } from './render/actors.ts';
-import { loadKit } from './render/kit.ts';
+import { disposeKit, loadKit } from './render/kit.ts';
 import type { TexRef } from './render/materials.ts';
 import { canvasDigits, Digits, parseFnt } from './render/numbers.ts';
 import { Playback } from './playback.ts';
 import { SceneView } from './render/view.ts';
 import { emptyState, frameContexts, probes, snapshot, type CardBook, type FrameContext } from './snapshot.ts';
 import { TextureCache } from './textures.ts';
+import { CardTextures, FixedTextures } from './assets.ts';
 
 export interface PackRef { baseUrl: string; manifest: unknown }
 export interface SceneOptions {
@@ -25,6 +26,8 @@ export interface SceneOptions {
   marks: boolean;
   /** The pack's cards.json the player has already loaded: the scene does not fetch it again. */
   cards?: unknown;
+  /** Words the scene draws, from the player's i18n (`Player.Scene.*`); defaults by `lang`. */
+  strings?: { partner?: string };
 }
 export type SceneEvent = 'missing-art' | 'webgl-lost' | 'pack-error';
 export interface ReplayScene {
@@ -124,8 +127,8 @@ function prepare(t: THREE.Texture, clamp: readonly [boolean, boolean] = [false, 
   return t;
 }
 
-/** The stand-in for a card without art: the dark slot and the card's name (design.md §Э1). */
-function standIn(name: string, w: number, h: number, rim: boolean): THREE.Texture {
+/** The dark slot of a card: with the card's name when it has no art (design.md §Э1), without while its art loads. */
+function standIn(name: string | null, w: number, h: number, rim: boolean): THREE.Texture {
   const c = document.createElement('canvas');
   c.width = w;
   c.height = h;
@@ -142,7 +145,7 @@ function standIn(name: string, w: number, h: number, rim: boolean): THREE.Textur
     g.textAlign = 'center';
     g.textBaseline = 'middle';
     g.lineJoin = 'round';
-    const words = name.split(/\s+/);
+    const words = name ? name.split(/\s+/) : [];
     const lines: string[] = [];
     for (const word of words) {
       const last = lines[lines.length - 1];
@@ -168,18 +171,22 @@ type Cards = Readonly<Record<string, CardEntry | undefined>>;
 
 /** The card data: what the player passed (SceneOptions.cards), else the pack's cards.json. */
 export async function resolveCards(given: unknown, pack: Pick<PackInfo, 'base' | 'cardsFile'>): Promise<Cards> {
-  if (given !== undefined) {
-    if (typeof given !== 'object' || given === null || Array.isArray(given)) throw new PackError('cards: not an object');
-    return given as Cards;
-  }
-  return loadCards(pack);
+  if (given === undefined) return loadCards(pack);
+  if (typeof given !== 'object' || given === null || Array.isArray(given)) throw new PackError('cards: not an object');
+  return given as Cards;
 }
 
 async function loadCards(pack: Pick<PackInfo, 'base' | 'cardsFile'>): Promise<Cards> {
   if (!pack.cardsFile) return {};
-  const r = await fetch(new URL(pack.cardsFile, pack.base).href);
-  if (!r.ok) throw new PackError(`cards.json: HTTP ${r.status}`);
-  return (await r.json()) as Cards;
+  let data: unknown;
+  try {
+    const r = await fetch(new URL(pack.cardsFile, pack.base).href);
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    data = await r.json();
+  } catch (e) {
+    throw new PackError(`cards.json: ${e instanceof Error ? e.message : String(e)}`, { cause: e });
+  }
+  return resolveCards(data, pack);
 }
 
 async function loadDigits(pack: PackInfo, loader: THREE.TextureLoader): Promise<Digits> {
@@ -227,30 +234,22 @@ export async function createScene(canvas: HTMLCanvasElement, o: SceneOptions): P
   ]);
   const goldenOf = (id: string): string => cards[id]?.golden ?? id;
   const nameOf = (id: string): string => cards[id]?.name?.[o.lang] ?? cards[id]?.name?.ru ?? '';
+  // Set once the playback exists: an arrived texture redraws the scene (it draws on demand under reduced motion).
+  let redraw = (): void => undefined;
+  // Set once the renderer exists: a card texture goes to the GPU when it arrives, not in the frame that shows it.
+  let upload: (t: THREE.Texture) => void = () => undefined;
 
-  // Fixed textures of the kit's materials (required: `createScene` fails without them) and the pack's flat images.
-  const fixed = new Map<string, THREE.Texture>();
-  const fixedLoads: Promise<string | null>[] = [];
-  const fixedTexture = (url: string, clamp: readonly [boolean, boolean], required = true): THREE.Texture => {
-    const key = `${url}|${clamp.join()}`;
-    let t = fixed.get(key);
-    if (!t) {
-      let done: (failed: string | null) => void = () => undefined;
-      fixedLoads.push(new Promise<string | null>((r) => { done = r; }));
-      const failed = (): void => {
-        emit('pack-error', url);
-        done(required ? url : null);
-      };
-      t = prepare(loader.load(url, () => { done(null); }, undefined, failed), clamp);
-      fixed.set(key, t);
-    }
-    return t;
-  };
+  // Fixed textures of the tables and actors (required) and the pack's flat images (optional, a failure is silent).
+  const fixed = new FixedTextures<THREE.Texture>({
+    make: (url, clamp, done) => prepare(loader.load(url, () => { done(true); }, undefined, () => { done(false); }), clamp),
+    arrived: () => { redraw(); },
+    fatal: (url) => { emit('pack-error', url); },
+  });
   const images = new Map<string, THREE.Texture | null>();
   const image = (key: string): THREE.Texture | null => {
     if (!images.has(key)) {
       const url = pack.images[key];
-      images.set(key, url ? fixedTexture(url, [true, true], false) : null);
+      images.set(key, url ? fixed.get(url, [true, true], false) : null);
     }
     return images.get(key) ?? null;
   };
@@ -261,71 +260,90 @@ export async function createScene(canvas: HTMLCanvasElement, o: SceneOptions): P
   bitmaps?.setOptions({ imageOrientation: 'flipY', premultiplyAlpha: 'none' });
   bitmaps?.setCrossOrigin('anonymous');
   const loadCard = async (url: string): Promise<THREE.Texture> => {
-    if (!bitmaps) return prepare(await loader.loadAsync(url), [true, true]);
-    const t = new THREE.Texture(await bitmaps.loadAsync(url));
-    t.flipY = false;
-    t.needsUpdate = true;
-    return prepare(t, [true, true]);
-  };
-  const cache = new TextureCache<THREE.Texture>({
-    load: loadCard,
-    dispose: (t) => {
-      t.dispose();
-      if (t.image instanceof ImageBitmap) t.image.close();
-    },
-  }, TEXTURE_CAPACITY);
-  const standIns = new Map<string, THREE.Texture>();
-  const reported = new Set<string>();
-  const missing = (cardId: string, render: boolean): THREE.Texture => {
-    if (!reported.has(cardId)) {
-      reported.add(cardId);
-      emit('missing-art', cardId);
+    let t: THREE.Texture;
+    if (bitmaps) {
+      t = new THREE.Texture(await bitmaps.loadAsync(url));
+      t.flipY = false;
+      t.needsUpdate = true;
+    } else {
+      t = await loader.loadAsync(url);
     }
-    return standInOf(cardId, render);
-  };
-  const standInOf = (cardId: string, render: boolean): THREE.Texture => {
-    const key = `${render ? 'r' : 'a'}|${cardId}`;
-    let t = standIns.get(key);
-    if (!t) {
-      t = render ? standIn(nameOf(cardId), 360, 546, true) : standIn(nameOf(cardId), 256, 256, false);
-      standIns.set(key, t);
-    }
+    prepare(t, [true, true]);
+    upload(t);
     return t;
   };
-  const cardTexture = (url: string, cardId: string, render: boolean): THREE.Texture => {
-    if (cache.hasFailed(url)) return missing(cardId, render);
-    const t = cache.peek(url);
-    if (t) return t;
-    if (!cache.has(url)) void cache.get(url).then((x) => { if (!x) missing(cardId, render); });
-    return standInOf(cardId, render);
+  const freeTexture = (t: THREE.Texture): void => {
+    t.dispose();
+    if (t.image instanceof ImageBitmap) t.image.close();
   };
+  const cache = new TextureCache<THREE.Texture>({ load: loadCard, dispose: freeTexture }, TEXTURE_CAPACITY);
+  const cardTextures = new CardTextures<THREE.Texture>({
+    cache,
+    artUrl: (id) => artUrl(pack, id),
+    renderUrl,
+    artMissing: pack.artMissing,
+    standIn: (name, render) => (render ? standIn(name, 360, 546, true) : standIn(name, 256, 256, false)),
+    nameOf,
+    arrived: () => { redraw(); },
+    missing: (id) => { emit('missing-art', id); },
+    dispose: freeTexture,
+  });
 
   const ctx: ActorContext = {
     kit,
-    tex: (ref: TexRef) => fixedTexture(ref.url, ref.clamp),
+    tex: (ref: TexRef) => fixed.get(ref.url, ref.clamp, true),
     digits,
     lang: o.lang,
-    art: (cardId) => {
-      if (!cardId) return standInOf('', false);
-      return pack.artMissing.has(cardId) ? missing(cardId, false) : cardTexture(artUrl(pack, cardId), cardId, false);
-    },
-    render: (cardId) => (cardId ? cardTexture(renderUrl(cardId), cardId, true) : standInOf('', true)),
+    partnerWord: o.strings?.partner ?? (o.lang === 'en' ? 'Partner' : 'Напарник'),
+    art: (cardId) => cardTextures.art(cardId),
+    render: (cardId) => cardTextures.render(cardId),
     image,
     goldenOf,
   };
 
-  const view = new SceneView(canvas, ctx);
-  view.warmUp(probes());
-  const steps = new StepScenes(o.replay, cards);
-  canvas.addEventListener('webglcontextlost', (e) => {
+  const releaseAssets = (): void => {
+    cache.clear();
+    cardTextures.dispose();
+    for (const t of fixed.all()) t.dispose();
+    digits.texture.dispose();
+    disposeKit(kit);
+  };
+  let view: SceneView;
+  try {
+    view = new SceneView(canvas, ctx);
+  } catch {
+    releaseAssets();
+    throw new Error('webgl-unavailable');
+  }
+  upload = (t) => { view.renderer.initTexture(t); };
+  let steps: StepScenes;
+  try {
+    view.warmUp(probes());
+    steps = new StepScenes(o.replay, cards);
+  } catch (e) {
+    view.dispose();
+    releaseAssets();
+    throw e;
+  }
+  const onLost = (e: Event): void => {
     e.preventDefault();
     emit('webgl-lost', 'context lost');
-  });
+  };
+  canvas.addEventListener('webglcontextlost', onLost);
 
   const playback = new Playback(steps, o.reducedMotion, () => performance.now());
+  redraw = () => { playback.dirty = true; };
   let marksOn = o.marks;
   let raf = 0;
   const clock0 = performance.now();
+  const release = (): void => {
+    cancelAnimationFrame(raf);
+    playback.finish();
+    canvas.removeEventListener('webglcontextlost', onLost);
+    view.dispose();
+    releaseAssets();
+    listeners.clear();
+  };
 
   const preload = (i: number): void => {
     cache.preload(aheadUrls(steps, i, pack, goldenOf));
@@ -346,14 +364,12 @@ export async function createScene(canvas: HTMLCanvasElement, o: SceneOptions): P
 
   // The first step's textures before the scene is shown (AC8: on screen within 3 s; then what has loaded).
   const first = steps.count > 0 ? textureUrls(steps.snapshot(0), pack, goldenOf) : [];
-  const loads = await Promise.race([
-    Promise.all([Promise.all(first.map((u) => cache.get(u))), Promise.all(fixedLoads)]).then(([, f]) => f),
+  const broken = await Promise.race([
+    Promise.all(first.map((u) => cache.get(u))).then(() => fixed.settled()),
     new Promise<null>((r) => setTimeout(() => { r(null); }, 2500)),
   ]);
-  const broken = loads?.find((u) => u !== null);
   if (broken) {
-    cancelAnimationFrame(raf);
-    view.dispose();
+    release();
     throw new PackError(`pack: texture ${broken} did not load`);
   }
   preload(0);
@@ -385,13 +401,7 @@ export async function createScene(canvas: HTMLCanvasElement, o: SceneOptions): P
       return () => set.delete(cb);
     },
     dispose() {
-      cancelAnimationFrame(raf);
-      playback.finish();
-      view.dispose();
-      cache.clear();
-      for (const t of fixed.values()) t.dispose();
-      for (const t of standIns.values()) t.dispose();
-      listeners.clear();
+      release();
     },
   };
   // For the package's dev page and the shots (and the AC25 measurements): the state on screen, objects' pixels.

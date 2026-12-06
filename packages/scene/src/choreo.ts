@@ -592,6 +592,7 @@ function evaluate(tracks: readonly Track[], t: number): Val {
 interface Index {
   byKey: Map<string, Map<string, Track[]>>;
   ends: Map<string, number>;
+  keys: string[];
 }
 
 const indexes = new WeakMap<Timeline, Index>();
@@ -610,36 +611,46 @@ function indexOf(tl: Timeline): Index {
     else props.set(tr.prop, [tr]);
     ends.set(tr.key, Math.max(ends.get(tr.key) ?? 0, tr.start + tr.dur));
   }
-  idx = { byKey, ends };
+  const keys = [...new Set([...Object.keys(tl.prev.objects), ...Object.keys(tl.next.objects)])];
+  idx = { byKey, ends, keys };
   indexes.set(tl, idx);
   return idx;
 }
 
-/** The scene at `t` ms (x1) into the step. `sceneAt(tl, tl.duration)` equals the snapshot after the step. */
-export function sceneAt(tl: Timeline, t: number): SceneState {
-  const { byKey, ends } = indexOf(tl);
-  const objects: Record<string, Obj> = {};
-  const keys = new Set([...Object.keys(tl.prev.objects), ...Object.keys(tl.next.objects)]);
+/**
+ * The scene at `t` ms (x1) into the step. `sceneAt(tl, tl.duration)` equals the snapshot after the step. `into`, a
+ * state an earlier call returned for the same timeline, is written over: the frames of a step make no new objects
+ * (review m7).
+ */
+export function sceneAt(tl: Timeline, t: number, into?: SceneState): SceneState {
+  const { byKey, ends, keys } = indexOf(tl);
+  const out: SceneState = into ?? { ...tl.next, objects: {} };
+  const objects = out.objects;
   for (const key of keys) {
     const after = tl.next.objects[key];
     const base = after ?? tl.prev.objects[key];
-    if (!base) continue;
     // An object that leaves stays until its last track ends.
-    if (!after && t >= (ends.get(key) ?? 0)) continue;
+    if (!base || (!after && t >= (ends.get(key) ?? 0))) {
+      if (key in objects) Reflect.deleteProperty(objects, key);
+      continue;
+    }
     const props = byKey.get(key);
     if (!props) {
       objects[key] = base;
       continue;
     }
-    const o: Record<string, Val | null> = { ...base };
+    let o = objects[key] as Record<string, Val | null> | undefined;
+    if (!o) objects[key] = (o = { ...base } as unknown as Record<string, Val | null>) as unknown as Obj;
     for (const [prop, list] of props) o[prop] = evaluate(list, t);
-    objects[key] = o as unknown as Obj;
   }
-  const g: Record<string, Val> = {
-    phase: tl.next.phase, board: tl.next.board, gold: tl.next.gold, maxGold: tl.next.maxGold, tier: tl.next.tier,
-    place: tl.next.place,
-  };
+  const g = out as unknown as Record<string, Val>;
+  g.phase = tl.next.phase;
+  g.board = tl.next.board;
+  g.gold = tl.next.gold;
+  g.maxGold = tl.next.maxGold;
+  g.tier = tl.next.tier;
+  g.place = tl.next.place;
   const globals = byKey.get('');
   if (globals) for (const [prop, list] of globals) g[prop] = evaluate(list, t);
-  return { ...(g as unknown as Omit<SceneState, 'objects'>), objects };
+  return out;
 }

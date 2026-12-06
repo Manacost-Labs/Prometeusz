@@ -1,0 +1,203 @@
+import * as THREE from 'three';
+import { describe, expect, it } from 'vitest';
+import { outline } from '../src/hit.ts';
+import type { Mark } from '../src/marks.ts';
+import type { Obj } from '../src/model.ts';
+import { ICONS, PALETTE } from '../src/palette.ts';
+import { createActor, GEM_FIT, type ActorContext } from '../src/render/actors.ts';
+import type { Kit } from '../src/render/kit.ts';
+import { drawPartners, drawStepMarks } from '../src/render/marks-draw.ts';
+import { Digits, type BmFont } from '../src/render/numbers.ts';
+import { StepScenes } from '../src/scene.ts';
+import { fixtureReplay } from './fixtures.ts';
+
+/** A synthetic atlas: digits 40 units of advance on an 80-unit line. */
+function font(): BmFont {
+  const glyphs = new Map<string, { x: number; y: number; w: number; h: number; xo: number; yo: number; adv: number }>();
+  '0123456789,.kM-'.split('').forEach((ch, i) => {
+    const narrow = ch === ',' || ch === '.';
+    glyphs.set(ch, { x: i * 50, y: 0, w: narrow ? 16 : 44, h: 70, xo: -2, yo: 5, adv: narrow ? 14 : 40 });
+  });
+  return { lineHeight: 80, base: 64, scaleW: 1024, scaleH: 128, glyphs };
+}
+
+const digits = new Digits(font(), new THREE.Texture());
+
+function context(): ActorContext {
+  const at = (x: number, z: number): THREE.Matrix4 => new THREE.Matrix4().makeTranslation(x, 0, z);
+  const kit: Kit = {
+    boards: { tavern: [], combat: [] },
+    templates: {
+      minion: { parts: [], anchors: { AttackUberText: at(-0.6, -0.7), HealthUberText: at(0.6, -0.7) } },
+      minionGolden: { parts: [], anchors: { AttackUberText: at(-0.65, -0.75), HealthUberText: at(0.65, -0.75) } },
+      hero: { parts: [], anchors: { HealthUberText: at(0.55, -0.6) } },
+    },
+  };
+  const tex = new THREE.Texture();
+  return {
+    kit, tex: () => tex, digits, lang: 'ru', partnerWord: 'Напарник',
+    art: () => tex, render: () => tex, image: () => null, goldenOf: (id) => `${id}_G`,
+  };
+}
+
+const replay = fixtureReplay('battlegrounds-steps');
+const steps = new StepScenes(replay);
+const all = (kind: Obj['kind']): Obj[] => {
+  for (let i = 0; i < steps.count; i++) {
+    const found = Object.values(steps.snapshot(i).objects).filter((o) => o.kind === kind);
+    if (found.length > 0) return found;
+  }
+  throw new Error(`no ${kind} in the fixture`);
+};
+
+/** The digit meshes in the actor's tree (their material samples the atlas). */
+function digitMeshes(root: THREE.Object3D): THREE.Object3D[] {
+  const out: THREE.Object3D[] = [];
+  root.traverse((ob) => {
+    const m = (ob as Partial<THREE.Mesh>).material;
+    if (m instanceof THREE.ShaderMaterial && m.uniforms.map?.value === digits.texture) out.push(ob);
+  });
+  return out;
+}
+
+describe('a minion that turns golden where it stands (review M4)', () => {
+  it('keeps exactly its two numbers: the old frame takes its digits along', () => {
+    const minion = all('minion')[0] as Obj;
+    const a = createActor('minion', context());
+    a.apply({ ...minion, golden: false }, 0);
+    expect(digitMeshes(a.root)).toHaveLength(2);
+    a.apply({ ...minion, golden: true }, 0);
+    expect(digitMeshes(a.root)).toHaveLength(2);
+    a.apply({ ...minion, golden: false }, 0);
+    expect(digitMeshes(a.root)).toHaveLength(2);
+    a.dispose();
+    expect(a.root.parent).toBeNull();
+  });
+});
+
+describe('numbers fit their gem (QA Q3)', () => {
+  const width = (text: string, max?: number): number => {
+    const geo = new THREE.BufferGeometry();
+    digits.layout(text, 0.5, geo, max);
+    geo.computeBoundingBox();
+    const box = geo.boundingBox as THREE.Box3;
+    return box.max.x - box.min.x;
+  };
+
+  it('"2,9k" shrinks to the gem; a short number keeps its size', () => {
+    expect(width('2,9k')).toBeGreaterThan(GEM_FIT);
+    expect(width('2,9k', GEM_FIT)).toBeCloseTo(GEM_FIT, 5);
+    expect(width('7', GEM_FIT)).toBeCloseTo(width('7'), 5);
+    expect(width('12', GEM_FIT)).toBeCloseTo(width('12'), 5);
+  });
+
+  it('stays centered on the gem', () => {
+    const geo = new THREE.BufferGeometry();
+    digits.layout('2,9k', 0.5, geo, GEM_FIT);
+    geo.computeBoundingBox();
+    const box = geo.boundingBox as THREE.Box3;
+    expect(box.min.x + box.max.x).toBeCloseTo(0, 5);
+  });
+});
+
+describe("the opponent's tavern tier in combat (QA Q4)", () => {
+  const discs = (root: THREE.Object3D): THREE.Object3D[] => {
+    const out: THREE.Object3D[] = [];
+    root.traverse((ob) => {
+      if ((ob as Partial<THREE.Mesh>).geometry instanceof THREE.CircleGeometry) out.push(ob);
+    });
+    return out;
+  };
+
+  it("a badge on the opponent's hero, none on ours", () => {
+    const hero = all('hero')[0] as Obj;
+    const theirs = createActor('hero', context());
+    theirs.apply({ ...hero, side: 'O', tier: 5 }, 0);
+    expect(discs(theirs.root).map((d) => d.visible)).toEqual([true]);
+    const ours = createActor('hero', context());
+    ours.apply({ ...hero, side: 'L', tier: 5 }, 0);
+    expect(discs(ours.root).map((d) => d.visible)).toEqual([false]);
+  });
+
+  it("the opponent's leaderboard tile has the target ring", () => {
+    const tile = all('leader')[0] as Obj;
+    const a = createActor('leader', context());
+    const rim = (): THREE.Mesh | undefined => {
+      let found: THREE.Mesh | undefined;
+      a.root.traverse((ob) => {
+        if (ob instanceof THREE.Mesh && ob.material instanceof THREE.MeshBasicMaterial && ob.material.color.getHexString() === PALETTE.target.slice(1)) found = ob;
+      });
+      return found;
+    };
+    a.apply({ ...tile, opponent: true }, 0);
+    expect(rim()?.visible).toBe(true);
+    a.apply({ ...tile, opponent: false }, 0);
+    expect(rim()?.visible).toBe(false);
+  });
+});
+
+/** A 2D context that records what is drawn. */
+function recorder(): { g: CanvasRenderingContext2D; calls: [string, unknown[]][] } {
+  const calls: [string, unknown[]][] = [];
+  const props: Record<string, unknown> = {};
+  const g = new Proxy(props, {
+    get(t, p: string) {
+      if (p in t) return t[p];
+      if (p === 'measureText') return (s: string) => ({ width: s.length * 7 });
+      return (...args: unknown[]) => { calls.push([p, args]); };
+    },
+    set(t, p: string, v) {
+      t[p] = v;
+      return true;
+    },
+  }) as unknown as CanvasRenderingContext2D;
+  return { g, calls };
+}
+
+const path = (d: string): Path2D => ({ d }) as unknown as Path2D;
+const FRAME = { w: 1600, h: 900 };
+
+describe('the partner mark (QA Q5, review m9)', () => {
+  it("draws the player's word above the partner card, inside its width, and the glyph on every partner card", () => {
+    const [first, second] = all('minion');
+    const one = first as Obj;
+    const cards = [{ ...one, partner: true }, { ...(second ?? one), partner: true, x: one.x + 2 }];
+    const { g, calls } = recorder();
+    drawPartners(g, cards, FRAME, 'Teammate', path);
+    const text = calls.filter(([n]) => n === 'fillText');
+    expect(text.map(([, a]) => a[0])).toEqual(['Teammate']);
+    const [, [, x, y]] = text[0] as [string, [string, number, number]];
+    const left = Math.min(...cards.map((o) => outline(o, FRAME.w, FRAME.h)[0]));
+    const [l, t, r] = outline(cards.find((o) => outline(o, FRAME.w, FRAME.h)[0] === left) as Obj, FRAME.w, FRAME.h);
+    expect(x).toBeGreaterThanOrEqual(l);
+    expect(x).toBeLessThan(r);
+    expect(y).toBeLessThan(t);
+    const glyphs = calls.filter(([n, a]) => n === 'fill' && (a[0] as { d?: string } | undefined)?.d === ICONS.accountMultiple);
+    expect(glyphs).toHaveLength(2);
+  });
+});
+
+describe('step marks (review m10)', () => {
+  it('an attack: the sword over the attacker, the crosshairs over the defender, rings along their outlines', () => {
+    const [a, b] = all('minion');
+    const one = a as Obj;
+    const state = { ...steps.snapshot(0), objects: { A: { ...one, key: 'A' }, B: { ...(b ?? one), key: 'B', z: one.z + 3 } } };
+    const list: Mark[] = [
+      { kind: 'actor', key: 'A' },
+      { kind: 'target', key: 'B', attack: true },
+      { kind: 'arrow', from: 'A', to: 'B', attack: true },
+    ];
+    const { g, calls } = recorder();
+    drawStepMarks(g, list, 1, state, FRAME, path);
+    const icons = calls.filter(([n]) => n === 'fill').map(([, args]) => (args[0] as { d?: string } | undefined)?.d).filter(Boolean);
+    expect(icons).toEqual([ICONS.sword, ICONS.crosshairs]);
+    const rings = calls.filter(([n]) => n === 'ellipse');
+    expect(rings).toHaveLength(2);
+    const [l, t, r, bottom] = outline(state.objects.A, FRAME.w, FRAME.h);
+    const [, [cx, cy, rx, ry]] = rings[0] as [string, number[]];
+    expect(cx).toBeCloseTo((l + r) / 2, 5);
+    expect(cy).toBeCloseTo((t + bottom) / 2, 5);
+    expect(rx).toBeGreaterThan((r - l) / 2);
+    expect(ry).toBeGreaterThan((bottom - t) / 2);
+  });
+});

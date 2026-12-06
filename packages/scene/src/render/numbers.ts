@@ -81,27 +81,33 @@ export class Digits {
   }
 
   /**
-   * Quads of `text` in the XY plane, the digits' box centered on the origin, one em = `em` units high. Writes into
-   * `geo` so a changing number reuses its geometry.
+   * Quads of `text` in the XY plane, the glyphs' box centered on the origin, one em = `em` units high, at most
+   * `maxWidth` units wide (a longer number shrinks to fit its gem). Writes into `geo` so a changing number reuses
+   * its geometry.
    */
-  layout(text: string, em: number, geo: THREE.BufferGeometry): void {
+  layout(text: string, em: number, geo: THREE.BufferGeometry, maxWidth = Infinity): void {
     const { font } = this;
-    const k = em / font.lineHeight;
     // Digits and ASCII signs only: one UTF-16 unit per glyph.
     const glyphs = text.split('').map((ch) => font.glyphs.get(ch)).filter((g): g is Glyph => g !== undefined);
-    let width = 0;
+    let left = Infinity;
+    let right = -Infinity;
     let top = Infinity;
     let bottom = -Infinity;
+    let at = 0;
     for (const g of glyphs) {
-      width += g.adv;
+      left = Math.min(left, at + g.xo);
+      right = Math.max(right, at + g.xo + g.w);
+      at += g.adv;
       top = Math.min(top, g.yo);
       bottom = Math.max(bottom, g.yo + g.h);
     }
+    const ink = glyphs.length ? right - left : 0;
+    const k = Math.min(em / font.lineHeight, ink > 0 ? maxWidth / ink : Infinity);
     const midY = glyphs.length ? (top + bottom) / 2 : 0;
     const pos = new Float32Array(glyphs.length * 12);
     const uv = new Float32Array(glyphs.length * 8);
     const idx = new Uint16Array(glyphs.length * 6);
-    let pen = -width / 2;
+    let pen = glyphs.length ? -(left + right) / 2 : 0;
     glyphs.forEach((g, i) => {
       const x0 = (pen + g.xo) * k;
       const x1 = x0 + g.w * k;
