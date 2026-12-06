@@ -19,7 +19,8 @@ def scene_uber_texts(root, scene: dict | None) -> set[tuple[str, str, str]]:
             if behaviour.get("class") == "UberText" and behaviour.get("fields")}
 
 
-def check_text(check, text: dict | None, cards: dict, scene: dict | None) -> dict:
+def check_text(check, text: dict | None, cards: dict, scene: dict | None, current: bool = False) -> dict:
+    """`current`: the live pack's own check, where a style still waiting for text.build is a problem."""
     if text is None:  # a pack built before P2f: the scene draws no text
         return {}
     if text.get("pattern") != PATTERN or text.get("locales") != LOCALES:
@@ -33,10 +34,14 @@ def check_text(check, text: dict | None, cards: dict, scene: dict | None) -> dic
         fonts = style.get("font", {})
         if set(fonts) != set(LOCALES) or not all(CLIENT_SOURCE.match(str(f)) for f in fonts.values()):
             check.fail(f"text style {name}: fonts {fonts} are not a client font per language")
-    # Strings of a style the section does not draw yet (a new actor whose scene or text step has not run, review P2f
-    # m3) are reported as pending, not as a failure; the full build draws every style.
+    # A style the section lists in `pending` (a new actor whose scene or text step has not run, review P2f m3) waits
+    # within a step; one neither drawn nor pending is lost (m7).
     every = wanted(cards)
     pending = sorted({style for style, _ in every.values()} - set(styles))
+    if lost := sorted(set(pending) - set(text.get("pending", []))):
+        check.fail(f"text styles {lost} are neither drawn nor pending: run python -m hp_assets.text.build")
+    if current and (waiting := sorted(set(pending) & set(text.get("pending", [])))):
+        check.fail(f"text styles {waiting} wait for their strings: run python -m hp_assets.text.build")
     expected = {key: value for key, value in every.items() if value[0] in styles}
     if absent := sorted(set(expected) - set(strings)):
         check.fail(f"text lacks {len(absent)} strings: {absent[:5]}")

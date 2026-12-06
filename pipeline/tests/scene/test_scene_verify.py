@@ -297,12 +297,15 @@ def test_a_clip_file_that_differs_from_clips_json_fails(tmp_path):
 
 
 def test_an_instance_or_animator_without_its_clip_file_fails(tmp_path):
-    """Review P2f m6: a player reading the per-animator files must find every clip there."""
+    """Review P2f m6, m9: a player reading the per-animator files must find every clip there: no entry, an entry
+    nobody plays, an entry short of a clip."""
     section, _ = scene_pack(tmp_path)
     index = json.loads((tmp_path / section["clipFiles"]["file"]).read_text(encoding="utf-8"))
     del index["instances"]["spells.taunt"]
     index["animators"]["boards.combat|Nowhere"] = index["instances"]["actors.minion"]
+    index["instances"]["actors.minion"] = {**index["instances"]["actors.minion"], "clips": []}
     section["clipFiles"] = document(tmp_path, "clips/index", index)
     problems = problems_of(tmp_path, section)[0]
     assert "scene.clipFiles: no instance entry for ['spells.taunt']" in problems
     assert "scene.clipFiles: animators entries no instance plays: ['boards.combat|Nowhere']" in problems
+    assert "scene.clipFiles actors.minion: the index lists 0 clips, it plays 1" in problems

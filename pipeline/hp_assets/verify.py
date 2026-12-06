@@ -247,7 +247,7 @@ def verify(root: Path, build: str | None = None, current: bool = True) -> tuple[
 
     check_art(check, manifest.get("art", {}), cards)
     renders = check_renders(check, manifest.get("renders"), cards)
-    text = check_text(check, manifest.get("text"), cards, manifest.get("scene"))
+    text = check_text(check, manifest.get("text"), cards, manifest.get("scene"), current)
     check_models(check, manifest.get("models", {}))
     scene = check_scene(check, manifest.get("scene"), build)
     for name, font in manifest.get("fonts", {}).items():

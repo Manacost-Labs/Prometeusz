@@ -186,6 +186,9 @@ def test_without_strict_a_style_whose_uber_text_is_not_in_the_scene_waits(tmp_pa
     check = Check(tmp_path)
     summary = check_text(check, section, CARDS, {"file": "scene/scene.json"})
     assert check.problems == [] and summary["textPending"] == ["armor"]
+    live = Check(tmp_path)  # review P2f m7: the live pack's own check does not pass a waiting style
+    check_text(live, section, CARDS, {"file": "scene/scene.json"}, current=True)
+    assert live.problems == ["text styles ['armor'] wait for their strings: run python -m hp_assets.text.build"]
 
 
 def test_a_hero_skin_has_no_name_picture_its_ribbon_shows_its_hero_s(tmp_path):
@@ -257,6 +260,10 @@ def test_verify_passes_the_section_and_lists_its_files(built):
     (lambda s, c: s["strings"]["armor.1"]["ru"].update(w=1), "manifest says 1x"),
     (lambda s, c: s["count"].update(en=1), "text.count.en is 1"),
     (lambda s, c: s["strings"]["choice.hide"]["ru"].update(block=[9.0, 0.1]), "larger than its UberText's box"),
+    # review P2f m7: no hero name at all, and heroName not pending
+    (lambda s, c: [s["styles"].pop("heroName")] + [s["strings"].pop(k) for k in list(s["strings"])
+                                                    if k.startswith("heroName.")],
+     "text styles ['heroName'] are neither drawn nor pending"),
 ])
 def test_verify_fails_a_section_that_does_not_match_the_pack(built, change, problem):
     root, section = built

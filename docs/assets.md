@@ -233,8 +233,9 @@ Client strings come from `Strings/<locale>/*.txt` of the installed client (tab-s
   `heroName` for every `HERO` card of `cards.json` without a `parent` and nothing else), each file listed with its
   sha256 and `w` x `h`, a fitted `block` inside its language's `box`, every style naming an `UberText` of the scene
   (`uberText`: `section` `actors` or `spells`, `key`, node `path`), fonts as client objects (`<bundle>:<Font>`), and
-  no other file under `text/`. The summary adds `text` (strings per language), `textMissingGlyphs` and
-  `textPending` (styles of the code the section does not draw yet).
+  no other file under `text/`; a style of the code the section does not draw must be in its `pending`, and the live
+  pack's own check (`python -m hp_assets.verify`) fails on a pending one (review P2f m7). The summary adds `text`
+  (strings per language), `textMissingGlyphs` and `textPending` (the styles waiting for `text.build`).
 
 ### Model conventions
 
@@ -833,8 +834,9 @@ particle systems outside `[effects]` (Mecanim curves on particles are listed in 
    A golden card is drawn again unless both what it is drawn from and its file are the ones of the last draw
    (`.cache/renders/composed-<build>.json`: `{lang: {card: [digest, sha256 of the file]}}`; the digest covers
    `renders.golden.COMPOSE_VERSION`, the text constants, the three instances it is drawn from with their meshes,
-   materials and textures, the fit, the fonts' bytes, the card's name, text, client race names, tier, stats and
-   portrait). A build that drew a card and then failed (verify, the game, a busy swap) left the live pack's older
+   materials and textures, the fit, each font their `UberText`s name with its faces' bytes and the language's
+   `FontDefinition` modifiers (size, line, outline; review P2f m8), the card's name, text, client race names, tier,
+   stats and portrait). A build that drew a card and then failed (verify, the game, a busy swap) left the live pack's older
    file, whose sha256 differs, so the next build draws it again (review P2f M1). The first draw of all golden cards
    takes about 1 s a card and language.
 5. The text pictures are the step after the renders. `uv run --project pipeline python -m hp_assets.text.build --out
@@ -845,9 +847,10 @@ particle systems outside `[effects]` (Mecanim curves on particles are listed in 
    that is gone stops it with exit 1 and its name. A string is drawn in about 10 ms (lossless WebP, method 2), the
    whole section in under a minute; a rebuild rewrites nothing.
    The steps on their own and a new actor (review P2f m3): a style of `hp_assets/text` `STYLES` whose `UberText` the
-   pack's scene does not have yet is left out by `text.build` and listed in `text.pending` (the log says so); verify
-   reports the styles of `STYLES` the section does not draw as `textPending`, not as a failure. So `scene.build` and
-   `text.build` work in either order: after a change that adds an actor and its texts, run both (or the full build).
+   pack's scene does not have yet is left out by `text.build` and listed in `text.pending` (the log says so); the
+   verify of a step reports it as `textPending`, not as a failure. So `scene.build` and `text.build` work in either
+   order: after a change that adds an actor and its texts, run both (or the full build). A style neither drawn nor
+   pending fails verify, and so does a pending one in `python -m hp_assets.verify` of the live pack (review P2f m7).
    The full build stops on a missing `UberText` (exit 1): its scene is new, so the node is really gone.
 6. After a client patch read the build log for `layout.code comes from client …` (or `layoutCodeRecheck True` in
    `verify`): the layout rules from the client's code may have changed (`hp_assets/scene/layout.py`). A prefab or clip

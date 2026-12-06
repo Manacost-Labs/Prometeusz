@@ -166,19 +166,26 @@ def test_an_earlier_fit_places_the_card_without_a_render(pack):
     assert golden.prepare(None, fit) == fit and golden.composer.fit == fit
 
 
-def stamp_of(root, **kw):
+EARLIER_FIT = Fit(206.0, -1.25, 1.9)
+
+
+def stamp_of(root, fit=EARLIER_FIT, **kw):
     golden = renders(root, **kw)
-    golden.prepare(None, Fit(206.0, -1.25, 1.9))
+    golden.prepare(None, fit)
     return golden.stamp("BG1_G", "enUS", "en")
 
 
 def test_the_digest_follows_every_input_of_the_picture_and_nothing_else(pack, tmp_path):
-    """QA P2f Q2/Q3: a changed name, text, portrait, scene, race name or font draws the card again."""
+    """QA P2f Q2/Q3, review m8/m9: a changed name, text, tier, stat, fit, portrait, scene, race name, font or the
+    language's font modifier draws the card again."""
     base = stamp_of(pack)
     assert stamp_of(pack) == base
-    renamed = json.loads(json.dumps(CARDS))
-    renamed["BG1_G"]["name"]["en"] = "Other Rat"
-    assert stamp_of(pack, cards=renamed) != base
+    for card, field, value in (("BG1_G", "name", {"en": "Other Rat", "ru": "Rat"}), ("BG1", "techLevel", 3),
+                               ("BG1_G", "attack", 3), ("BG1_G", "health", 7)):
+        changed = json.loads(json.dumps(CARDS))
+        changed[card][field] = value
+        assert stamp_of(pack, cards=changed) != base, field
+    assert stamp_of(pack, fit=Fit(206.0, -1.25, 1.91)) != base
     assert stamp_of(pack, texts={"enUS": {"BG1_G": "Gain +4/+4."}}) != base
     assert stamp_of(pack, string_source=lambda locale, tags: {"GLOBAL_RACE_PET": "Zver"}) != base
 
@@ -188,6 +195,7 @@ def test_the_digest_follows_every_input_of_the_picture_and_nothing_else(pack, tm
         return Chain([changed])
 
     assert stamp_of(pack, font_source=other_font) != base
+    assert stamp_of(pack, font_source=lambda ref, locale: Chain([face(ref)], size=1.3)) != base
     Image.new("RGBA", (64, 64), (1, 2, 3, 255)).save(pack / "art" / "BG1.webp", "WEBP", lossless=True)
     assert stamp_of(pack) != base
     other = tmp_path / "other"

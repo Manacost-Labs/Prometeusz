@@ -622,8 +622,6 @@ def golden_minions(cards: dict[str, dict]) -> list[str]:
 
 
 COMPOSE_VERSION = 2  # raise when the drawing changes: every golden card is drawn again (2: the text's markup, QA Q1)
-BELWE = "essential_base_global-content-0.unity3d:Belwe_Outline"
-FRANKLIN = "essential_base_global-content-0.unity3d:FranklinGothic"
 
 
 class GoldenRenders:
@@ -637,7 +635,8 @@ class GoldenRenders:
         self.composer: Composer | None = None
         self.scene_sha = ""
         self.races: dict[str, dict[str, str]] = {}
-        self._fonts: dict[str, list[str]] = {}
+        self.font_refs: list[str] = []
+        self._fonts: dict[str, list] = {}
         self.cards_drawn = [card for card in golden_minions(cards)
                             if (root / "art" / f"{art.get('alias', {}).get(card, card)}.webp").is_file()]
 
@@ -658,6 +657,10 @@ class GoldenRenders:
         pools = [[scene.meshes[n["mesh"]] for n in nodes], [scene.materials[m] for m in materials],
                  [scene.textures[t] for t in textures if t in scene.textures]]
         self.scene_sha = sha256_hex(json.dumps([used, pools], sort_keys=True).encode("utf-8"))
+        self.font_refs = sorted({ref for instance in used for behaviour in instance.get("behaviours", [])
+                                 if behaviour.get("class") == "UberText"
+                                 and (ref := ((behaviour.get("fields") or {}).get("m_Font") or {}).get("ref"))})
+        self._fonts = {}
         if fit is None:
             if bgs_render is None:
                 raise ComposeError("no bgs render and no earlier fit to place the golden cards with")
@@ -683,17 +686,19 @@ class GoldenRenders:
                         art_image(self.root, self.art, card))
         return self.composer.compose(golden, locale)
 
-    def font_digest(self, locale: str) -> list[str]:
-        """The fonts of the language by their bytes (memory only), once per language."""
+    def font_digest(self, locale: str) -> list:
+        """Each font the scene's UberTexts name, in the language: its faces by their bytes (memory only) and the
+        language's `FontDefinition` modifiers (review P2f m8); once per language."""
         if locale not in self._fonts:
-            self._fonts[locale] = [f"{face.source}:{sha256_hex(face.data)[:16]}" for ref in (BELWE, FRANKLIN)
-                                   for face in self.fonts(ref, locale).faces]
+            chains = [(ref, self.fonts(ref, locale)) for ref in self.font_refs]
+            self._fonts[locale] = [[ref, [[face.source, sha256_hex(face.data)[:16]] for face in chain.faces],
+                                    chain.size, chain.line, chain.outline] for ref, chain in chains]
         return self._fonts[locale]
 
     def stamp(self, card: str, locale: str, lang: str) -> str:
         """A digest of what the card's picture is drawn from: a card whose digest is unchanged is not drawn again.
-        It covers the drawing (`COMPOSE_VERSION`, the text constants), the scene, the fit, the fonts' bytes, the
-        card's name, text, client race names, tier, stats and portrait (QA P2f Q2)."""
+        It covers the drawing (`COMPOSE_VERSION`, the text constants), the scene, the fit, the fonts (bytes and the
+        language's modifiers), the card's name, text, client race names, tier, stats and portrait (QA P2f Q2)."""
         data = self.cards[card]
         art = self.root / "art" / f"{self.art.get('alias', {}).get(card, card)}.webp"
         constants = [EM_SCALE, OUTLINE_EM, TEXT_PX, NAME_TEXTURE, BOLD_EM, ITALIC_SHEAR, STAT_SIZE, SUPERSAMPLE]
