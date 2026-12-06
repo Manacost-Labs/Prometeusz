@@ -7,7 +7,7 @@ import copy
 
 from PIL import ImageFont
 
-from hp_assets.text import CLIENT_STRINGS, STYLES, Chain, Face
+from hp_assets.text import STYLES, Chain, Face
 
 FONT = "essential_base_global-content-0.unity3d:Belwe_Outline"
 
@@ -49,8 +49,7 @@ STRINGS = {"GAMEPLAY_BACON_MULLIGAN_CHOOSE_HERO_BANNER": "Choose a Hero", "GLUE_
 
 
 def strings(locale: str, tags: set[str]) -> dict[str, str]:
-    assert tags == {tag for _, tag in CLIENT_STRINGS.values()}
-    return {tag: STRINGS[tag] for tag in tags}
+    return {tag: STRINGS[tag] for tag in tags if tag in STRINGS}
 
 
 CARDS = {

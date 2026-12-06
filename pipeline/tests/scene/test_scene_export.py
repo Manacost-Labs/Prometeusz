@@ -5,7 +5,7 @@ from scene_fakes import FakeUnity, clip_tree, minion, pptr
 
 from hp_assets.manifest import lossless_webp, sha256_hex
 from hp_assets.model import MeshData
-from hp_assets.scene.export import Part, Pool, PrefabWalker, mesh_arrays
+from hp_assets.scene.export import FIELD_DEPTHS, Part, Pool, PrefabWalker, fields, mesh_arrays
 
 
 def walk(part: Part, tmp_path):
@@ -178,3 +178,14 @@ def test_ids_of_different_objects_with_one_safe_name_get_a_suffix(tmp_path):
     assert pool.unique("mesh", "Quad", 0x1_0000_0001, ("a", 1)) == "Quad.00000001"
     assert pool.unique("mesh", "Quad", 0x2_0000_0001, ("b", 2)) == "Quad.00000001.1"
     assert pool.unique("mesh", "Quad", 0x1_0000_0001, ("a", 1)) == "Quad.00000001"
+
+
+def test_a_visual_controller_keeps_its_states_actions_and_targets():
+    """QA P2d Q6: the Confirm's states sit five levels down (collection, states, state, actions, action, override)."""
+    unity = FakeUnity()
+    tree = {"m_stateCollection": {"m_states": [{"m_name": "Inactive", "m_actions": [{"m_actionType": 1, "m_override": {
+        "m_nestedReference": {"m_targetPath": "sharedMaterial"}, "m_valueAsset": "ButtonFloaty_Desaturate.mat:x"}}]}]}}
+    kept = fields(unity, None, tree, {}, deepest=FIELD_DEPTHS["VisualController"])
+    action = kept["m_stateCollection"]["m_states"][0]["m_actions"][0]
+    assert action["m_override"]["m_valueAsset"] == "ButtonFloaty_Desaturate.mat:x"
+    assert fields(unity, None, tree, {})["m_stateCollection"]["m_states"][0]["m_actions"] == ["…"]

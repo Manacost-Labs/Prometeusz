@@ -22,7 +22,7 @@ from pathlib import Path
 from hp_assets import client as hs
 from hp_assets.manifest import write_manifest
 from hp_assets.text import TextError, build_text
-from hp_assets.text.client import ClientFonts, client_strings
+from hp_assets.text.client import client_sources
 
 
 def with_text(manifest: dict, section: dict) -> dict:
@@ -37,17 +37,14 @@ def with_text(manifest: dict, section: dict) -> dict:
     return result
 
 
-def client_text(client, root: Path, cache: Path, cards: dict, guard=hs.no_guard, log=print) -> dict:
-    """The text section of the pack in `root` (its scene already written) from the client's fonts and strings."""
-    from hp_assets.scene.build import client_unity
-
+def pack_text(root: Path, cards: dict, fonts, strings, guard=hs.no_guard, log=print) -> dict:
+    """The text section of the pack in `root` (its scene already written) from the client's `fonts` and `strings`
+    (`text.client.client_sources`)."""
     scene_file = root / "scene" / "scene.json"
     if not scene_file.is_file():
         raise TextError(f"{scene_file} is missing: the text step needs the pack's scene")
     scene = json.loads(scene_file.read_text(encoding="utf-8"))
-    guard()
-    fonts = ClientFonts(client_unity(client, cache, log, guard))
-    return build_text(root, scene, cards, client_strings(client.game), fonts, log, guard)
+    return build_text(root, scene, cards, strings, fonts, log, guard)
 
 
 def text_into_pack(client, out: Path, cache: Path, guard, log=print) -> dict:
@@ -67,7 +64,8 @@ def text_into_pack(client, out: Path, cache: Path, guard, log=print) -> dict:
         stage_from(live, stage)
         manifest = json.loads((stage / "manifest.json").read_text(encoding="utf-8"))
         cards = json.loads((stage / manifest.get("cards", "cards.json")).read_text(encoding="utf-8"))
-        section = client_text(client, stage, cache, cards, guard, log)
+        fonts, strings = client_sources(client, cache, guard, log)
+        section = pack_text(stage, cards, fonts, strings, guard, log)
         write_manifest(stage, with_text(manifest, section))
         problems, _ = verify(stage, client.build, current=False)
         if problems:

@@ -46,10 +46,12 @@ from hp_assets.mask import portrait_mask
 from hp_assets.mesh import View, mesh_bounds, render
 from hp_assets.model import MeshData, ModelExporter, load_models, read_mesh
 from hp_assets.renders import RenderError, build_renders
+from hp_assets.renders.golden import ComposeError, GoldenRenders, card_texts
 from hp_assets.scene.build import build_scene
 from hp_assets.scene.export import MissingObject
 from hp_assets.text import TextError
-from hp_assets.text.build import client_text
+from hp_assets.text import client as text_client
+from hp_assets.text.build import pack_text
 from hp_assets.verify import verify
 
 DEFAULT_OUT = Path(os.environ.get("HP_ASSETS_DIR", r"D:\HeartLens-main\hs-assets"))
@@ -164,9 +166,14 @@ def collect_scene(client: hs.Client, root: Path, cache: Path, jobs: int, guard) 
     return build_scene(client, root, cache, jobs, guard=guard)
 
 
-def collect_text(client: hs.Client, root: Path, cache: Path, cards: dict, guard) -> dict:
+def client_sources(client: hs.Client, cache: Path, guard):
+    """(fonts, strings) of the client for the text pictures and the golden cards (P2f)."""
+    return text_client.client_sources(client, cache, guard)
+
+
+def collect_text(root: Path, cards: dict, fonts, strings, guard) -> dict:
     """The text pictures (`text/`, P2f): the scene's strings drawn with the client's fonts."""
-    return client_text(client, root, cache, cards, guard)
+    return pack_text(root, cards, fonts, strings, guard)
 
 
 def numbers_font(client: hs.Client, font: dict) -> ImageFont.FreeTypeFont:
@@ -252,8 +259,11 @@ def build_stage(client: hs.Client, stage: Path, keys_file: Path, cache: Path, jo
     write_if_changed(stage / "cards.json", card_source.cards_json(cards))
     guard()
     art = build_art(stage, cache, cards, jobs, fetch, client if client_art else None, guard)
-    renders = build_renders(stage, cache, cards, cards_version, client.build, jobs, fetch, english=english, guard=guard)
-    text = collect_text(client, stage, cache, cards, guard)
+    faces, strings = client_sources(client, cache, guard)
+    golden = GoldenRenders(stage, cards, art, card_texts({"enUS": english, "ruRU": russian}, cards), faces, strings)
+    renders = build_renders(stage, cache, cards, cards_version, client.build, jobs, fetch, english=english, guard=guard,
+                            golden=golden)
+    text = collect_text(stage, cards, faces, strings, guard)
 
     manifest = {
         "schema": SCHEMA,
@@ -350,7 +360,7 @@ def main(argv: list[str] | None = None) -> int:
     except hs.ClientRunning as error:
         print(error, file=sys.stderr)
         return hs.EXIT_CLIENT_RUNNING
-    except (hs.ClientError, BuildError, MissingObject, RenderError, TextError) as error:
+    except (hs.ClientError, BuildError, MissingObject, RenderError, TextError, ComposeError) as error:
         print(error, file=sys.stderr)
         return 1
     art, renders = manifest["art"], manifest["renders"]

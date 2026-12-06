@@ -18,6 +18,7 @@ from PIL import Image
 
 from hp_assets.manifest import ART_SOURCE, CLIENT_SOURCE, REQUIRED_KEYS, SCHEMA, sha256_hex, source_allowed
 from hp_assets.renders import CARD_ID, KINDS, LOCALES, PATTERN, RENDER_SIZE, SIZE_SLACK
+from hp_assets.renders.golden import SOURCE as COMPOSED_SOURCE
 from hp_assets.scene.verify import check_scene
 from hp_assets.text.verify import check_text
 
@@ -120,11 +121,12 @@ def check_renders(check: Check, renders: dict | None, cards: dict) -> dict:
         return {}
     types = set(renders.get("types", []))
     wanted = {card for card, data in cards.items() if data.get("type") in types and CARD_ID.fullmatch(card)}
-    counts, missing_counts, all_missing = {}, {}, set()
+    counts, missing_counts, all_missing, presents = {}, {}, set(), {}
     for lang in LOCALES:
         folder = check.root / "renders" / lang
         files = sorted(folder.glob("*.webp")) if folder.is_dir() else []
         present = {f.stem for f in files}
+        presents[lang] = present
         missing = set(renders.get("missing", {}).get(lang, []))
         counts[lang], missing_counts[lang] = len(files), len(missing)
         all_missing |= missing
@@ -145,11 +147,22 @@ def check_renders(check: Check, renders: dict | None, cards: dict) -> dict:
                 if image.format != "WEBP" or image.size != want:
                     check.fail(f"renders/{lang}/{file.name} is {image.format} {image.width}x{image.height}, "
                                f"expected WEBP {want[0]}x{want[1]}")
+    composed = renders.get("composed")
+    if composed is not None:
+        drawn = set(composed.get("cards", []))
+        if composed.get("source") != COMPOSED_SOURCE:
+            check.fail(f"renders.composed source {composed.get('source')!r} is not {COMPOSED_SOURCE!r}")
+        if not drawn <= {card for card in wanted if cards[card].get("type") == "MINION" and cards[card].get("normal")}:
+            check.fail(f"renders.composed names cards that are not golden minions: {sorted(drawn)[:5]}")
+        for lang, present in presents.items():
+            if absent := sorted(drawn - present):
+                check.fail(f"renders.composed cards without a {lang} file: {absent[:5]}")
     placeholders = renders.get("cdnPlaceholder", [])
     if (not isinstance(placeholders, list) or not all(isinstance(card, str) for card in placeholders)
             or not set(placeholders) <= all_missing):
         check.fail("renders.cdnPlaceholder names a card that is not missing a render")
     return {"renders": ", ".join(f"{lang} {n}" for lang, n in counts.items()),
+            "rendersComposed": len((composed or {}).get("cards", [])),
             "rendersMissing": ", ".join(f"{lang} {n}" for lang, n in missing_counts.items()),
             "cdnPlaceholder": len(placeholders) if isinstance(placeholders, list) else 0}
 

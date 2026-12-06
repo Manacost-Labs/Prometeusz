@@ -13,6 +13,7 @@ from PIL import Image
 from test_manifest import BUILD, pack  # noqa: F401 - `pack` is the synthetic full build, a fixture
 
 from hp_assets import cards as card_source
+from hp_assets import client as hs
 from hp_assets import renders
 from hp_assets import verify as verify_module
 from hp_assets.renders import build as renders_build
@@ -482,6 +483,51 @@ def test_a_pack_failing_verify_after_the_renders_is_not_swapped_in(pack, monkeyp
     assert not (out / f".{BUILD}.staging").exists()
 
 
+@pytest.mark.parametrize("stop_at", [1, 2, 3])
+def test_the_game_starting_inside_the_renders_step_stops_it_and_keeps_the_live_pack(pack, stop_at):  # noqa: F811
+    """QA P2c R3: the real build_renders checks the guard between the languages and before asking the CDN; the game
+    appearing at any of those checks (the N-th) stops the step and the live pack stays as it was."""
+    out, _ = pack
+    before = files(out / BUILD)
+    checks: list[bool] = []
+
+    def guard(force=False):  # the step's own checks; the forced one before the swap lets the game through
+        checks.append(force)
+        if checks.count(False) == stop_at and not force:
+            raise hs.ClientRunning(["Hearthstone.exe"])
+
+    with pytest.raises(hs.ClientRunning):
+        renders_build.renders_into_pack(out, BUILD, out / ".cache", 2, FakeHttp(served()), log=lambda line: None,
+                                        guard=guard, cdn_source=cdn())
+    assert checks == [False] * stop_at
+    assert files(out / BUILD) == before
+    assert not (out / f".{BUILD}.staging").exists()
+
+
+def test_the_game_starting_after_the_renders_stops_the_swap_with_code_2(pack, monkeypatch, capsys):  # noqa: F811
+    """QA P2c R3: renders that never look at the guard still meet it before the swap: the game seen at the third
+    process check (after the two around the mutex) ends the command with code 2 and the live pack untouched."""
+    out, _ = pack
+    before = files(out / BUILD)
+    checks: list[int] = []
+
+    def running():
+        checks.append(1)
+        return [] if len(checks) <= 2 else ["Hearthstone.exe"]
+
+    def quiet_renders(root, *args, guard, **kwargs):  # no guard call of its own
+        return json.loads((root / "manifest.json").read_text(encoding="utf-8"))["renders"]
+
+    monkeypatch.setattr(renders_build.hs, "machine_lock", contextlib.nullcontext)
+    monkeypatch.setattr(renders_build.hs, "running_processes", running)
+    monkeypatch.setattr(renders_build, "build_renders", quiet_renders)
+    assert renders_build.main(["--out", str(out)]) == 2
+    assert len(checks) == 3
+    assert "Hearthstone.exe" in capsys.readouterr().err
+    assert files(out / BUILD) == before
+    assert not (out / f".{BUILD}.staging").exists()
+
+
 @contextlib.contextmanager
 def no_mutex(log=print):
     raise AssertionError("the mutex is not waited for")
@@ -511,7 +557,7 @@ def test_the_command_holds_the_local_check_mutex(pack, monkeypatch, capsys):  # 
         yield
         held.append(False)
 
-    def into_pack(out_, build, cache, jobs, guard):
+    def into_pack(out_, build, cache, jobs, guard, sources):
         assert held == [True]
         return renders.renders_section("latest", {"ru": {"BG19_010": (512, 776)}}, {"ru": [], "en": ["BG19_010"]}, [])
 

@@ -96,3 +96,12 @@ def client_strings(game: Path):
         return read_strings(folder, tags)
 
     return strings
+
+
+def client_sources(client, cache: Path, guard=lambda force=False: None, log=print):
+    """(fonts, strings) of the installed client: the font chains (`ClientFonts`, through the managed assemblies'
+    typetrees) and `Strings/<locale>`."""
+    from hp_assets.scene.build import client_unity
+
+    guard()
+    return ClientFonts(client_unity(client, cache, log, guard)), client_strings(client.game)

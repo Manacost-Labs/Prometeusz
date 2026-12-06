@@ -15,7 +15,6 @@ from hp_assets import renders, verify
 from hp_assets.client import Client
 from hp_assets.manifest import REQUIRED_KEYS, PackImage, lossless_webp, source_allowed, write_if_changed
 from hp_assets.model import MeshData, ModelExporter, mesh_glb
-from hp_assets.text import build_text
 
 BUILD = "37.2.0.1"
 BUNDLE = "initial_bgs_global-00000000-texture-0.unity3d"
@@ -91,17 +90,12 @@ def scene_with_text(root) -> dict:
     return scene_pack(root, behaviours)[0]
 
 
-def synthetic_text(client, root, cache, cards, guard):
-    scene = json.loads((root / "scene" / "scene.json").read_text(encoding="utf-8"))
-    return build_text(root, scene, cards, strings, fonts, log=lambda _: None, guard=guard)
-
-
 @pytest.fixture
 def pack(tmp_path, monkeypatch):
     monkeypatch.setattr(build_module, "collect_images", synthetic_images)
     monkeypatch.setattr(build_module, "collect_models", synthetic_models)
     monkeypatch.setattr(build_module, "collect_scene", lambda client, root, cache, jobs, guard: scene_with_text(root))
-    monkeypatch.setattr(build_module, "collect_text", synthetic_text)
+    monkeypatch.setattr(build_module, "client_sources", lambda client, cache, guard: (fonts, strings))
     monkeypatch.setattr(build_module, "numbers_font", lambda client, spec: ImageFont.load_default(64))
     monkeypatch.setattr(renders, "cdn_draws", lambda card: False)  # the site's CDN, never the network
     keys = tmp_path / "keys.toml"
@@ -134,7 +128,8 @@ def test_the_pack_holds_every_required_key_with_a_matching_file(pack):
         "pattern": "renders/{lang}/{cardId}.webp", "locales": {"ru": "ruRU", "en": "enUS"}, "version": "latest",
         "source": "hsjson:{kind}/latest/{locale}/512x/{cardId}", "kinds": ["bgs", "render"],
         "types": list(renders.TYPES), "encoding": renders.ENCODING, "size": [512, 776], "count": {"ru": 1, "en": 1},
-        "missing": {"ru": ["BGS_004"], "en": ["BGS_004"]}, "cdnPlaceholder": ["BGS_004"]}
+        "missing": {"ru": ["BGS_004"], "en": ["BGS_004"]}, "cdnPlaceholder": ["BGS_004"],
+        "composed": {"source": "composed:hand.minion.premium", "fit": None, "cards": []}}
     assert list(manifest).index("renders") == list(manifest).index("art") + 1
     assert manifest["cardsSource"] == "hsjson:1"
     assert manifest["models"]["minion.frame"]["nodes"][0]["mesh"]["submeshes"] == 1

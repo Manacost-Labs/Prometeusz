@@ -36,6 +36,7 @@ READ_BEHAVIOURS = {
     "VisualController", "MulliganButton",
 }
 FIELD_DEPTH = 4
+FIELD_DEPTHS = {"VisualController": 8}  # behaviours whose nesting is the point (states -> actions -> targets)
 FIELD_ITEMS = 64
 LONG_LISTS = {"SpellTable": 1000}  # behaviours whose lists are the point (the spell table has ~170 rows)
 
@@ -250,7 +251,7 @@ class Pool:
 
 
 def fields(unity, owner, value, paths: dict[int, str], depth: int = 0, items: int = FIELD_ITEMS,
-           refer: Callable[[object], dict | None] | None = None):
+           refer: Callable[[object], dict | None] | None = None, deepest: int = FIELD_DEPTH):
     """Plain copy of serialized fields: numbers rounded, PPtrs replaced by a node path inside the prefab, by what
     `refer` makes of the object (a clip id) or by an `<bundle>:<name>` label; long arrays and byte blobs cut."""
     if isinstance(value, dict):
@@ -264,13 +265,13 @@ def fields(unity, owner, value, paths: dict[int, str], depth: int = 0, items: in
                 return {"ref": f"?:{value['m_PathID']}"}
             replaced = refer(target) if refer is not None else None
             return replaced or {"ref": unity.label(target)}
-        if depth >= FIELD_DEPTH:
+        if depth >= deepest:
             return "…"
-        return {k: fields(unity, owner, v, paths, depth + 1, items, refer) for k, v in value.items()
+        return {k: fields(unity, owner, v, paths, depth + 1, items, refer, deepest) for k, v in value.items()
                 if k not in ("m_GameObject", "m_Script", "m_ObjectHideFlags", "m_CorrespondingSourceObject",
                              "m_PrefabInstance", "m_PrefabAsset")}
     if isinstance(value, list | tuple):
-        kept = [fields(unity, owner, v, paths, depth + 1, items, refer) for v in value[:items]]
+        kept = [fields(unity, owner, v, paths, depth + 1, items, refer, deepest) for v in value[:items]]
         if len(value) > items:
             kept.append(f"… {len(value) - items} more")
         return kept
@@ -503,5 +504,5 @@ class PrefabWalker:
                 tree = self.unity.tree(component)
                 entry["enabled"] = bool(tree.get("m_Enabled", 1))
                 entry["fields"] = fields(self.unity, component, tree, paths, items=LONG_LISTS.get(kind, FIELD_ITEMS),
-                                         refer=self.referenced)
+                                         refer=self.referenced, deepest=FIELD_DEPTHS.get(kind, FIELD_DEPTH))
             instance.behaviours.append(entry)
