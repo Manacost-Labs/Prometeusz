@@ -91,7 +91,8 @@ class Player {
   private reduced: boolean;
   private marks: boolean;
   private marksChosen = false;
-  private shownStep = -1;
+  /** Step and animation the hover preview was last checked against. */
+  private previewAt = '';
   private announced = '';
   private scrub: { resume: boolean; step: number; frame: number } | undefined;
   private spaceDown = false;
@@ -366,7 +367,7 @@ class Player {
     }
 
     this.banner.hidden = true;
-    this.shownStep = -1;
+    this.previewAt = '';
   }
 
   /** A call into the scene outside `show`: a scene that throws there gives the unforeseen card, not a page error. */
@@ -467,8 +468,11 @@ class Player {
     }
 
     this.applyMarks();
-    if (state.step !== this.shownStep) {
-      this.shownStep = state.step;
+    // The card under a resting pointer changes when a step starts and again when its animation has moved the table:
+    // the preview is checked both times, so it does not stay by a card that has gone (gaps.md B5).
+    const at = `${String(state.step)}:${String(state.animating)}`;
+    if (at !== this.previewAt) {
+      this.previewAt = at;
       this.preview?.refresh();
     }
 

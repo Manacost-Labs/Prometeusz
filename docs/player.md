@@ -132,7 +132,9 @@ anything else `unknown`. After a rejected `createScene` the same canvas is used 
 Until the pack has its `scene` section the scene reads the R3D export at `/scene-data/` (`HP_SCENE_DIR`).
 
 The hover preview takes only an answer of `cardAt` with a card id and a finite outline (`validSpot`), and stands
-right of the outline (`previewBox`, design.md §П5). A scene that rejects with `PackError` gives the `assets` card.
+right of the outline (`previewBox`, design.md §П5). Under a resting pointer it is checked when a step starts and again
+when its animation ends, and goes when the card under the pointer has changed (gaps.md B5: a preview left by a card
+the combat moved away). A scene that rejects with `PackError` gives the `assets` card.
 
 ## Checks
 
