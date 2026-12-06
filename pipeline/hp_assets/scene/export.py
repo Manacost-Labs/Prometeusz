@@ -66,7 +66,8 @@ class MeshArrays:
 def mesh_arrays(data: MeshData) -> MeshArrays:
     """The scene's form of P2's `model.read_mesh` result (Unity space; base vertices already added)."""
     channels = {"pos": data.positions, "nrm": data.normals, "col": data.colors}
-    channels.update({f"uv{index}": uv for index, uv in enumerate(data.uvs[:2])})
+    numbers = data.uv_channels or range(len(data.uvs))  # a mesh with only UV1 keeps it as uv1, not uv0
+    channels.update({f"uv{number}": uv for number, uv in zip(numbers, data.uvs, strict=True) if number < 2})
     return MeshArrays(
         name=data.name,
         count=len(data.positions),

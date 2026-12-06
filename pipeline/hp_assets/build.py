@@ -46,6 +46,7 @@ from hp_assets.mask import portrait_mask
 from hp_assets.mesh import View, mesh_bounds, render
 from hp_assets.model import MeshData, ModelExporter, load_models, read_mesh
 from hp_assets.scene.build import build_scene
+from hp_assets.scene.export import MissingObject
 from hp_assets.verify import verify
 
 DEFAULT_OUT = Path(os.environ.get("HP_ASSETS_DIR", r"D:\HeartLens-main\hs-assets"))
@@ -337,7 +338,7 @@ def main(argv: list[str] | None = None) -> int:
     except hs.ClientRunning as error:
         print(error, file=sys.stderr)
         return hs.EXIT_CLIENT_RUNNING
-    except (hs.ClientError, BuildError) as error:
+    except (hs.ClientError, BuildError, MissingObject) as error:
         print(error, file=sys.stderr)
         return 1
     art = manifest["art"]

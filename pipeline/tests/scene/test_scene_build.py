@@ -101,19 +101,26 @@ class Machine:
         (self.live / "keep.bin").write_bytes(b"live file")
         self.on_build = lambda: None
         self.problems: list[str] = []
+        self.calls: list[str] = []  # open_client, lock, build_scene: what the run reached
         monkeypatch.setattr(hs, "running_processes", lambda names=hs.GAME_PROCESSES: list(self.running))
-        monkeypatch.setattr(hs, "open_client", lambda game: SimpleNamespace(build=BUILD))
+        monkeypatch.setattr(hs, "open_client", self.open_client)
         monkeypatch.setattr(hs, "machine_lock", self.lock)
         monkeypatch.setattr(scene_build, "build_scene", self.build_scene)
         monkeypatch.setattr(pack_verify, "verify", lambda root, build, current=True: (list(self.problems), {}))
         self.on_lock = lambda: None
 
+    def open_client(self, game):
+        self.calls.append("open_client")
+        return SimpleNamespace(build=BUILD)
+
     @contextlib.contextmanager
     def lock(self, log=print):
+        self.calls.append("lock")
         self.on_lock()
         yield
 
     def build_scene(self, client, root, cache, jobs=4, log=print, guard=hs.no_guard):
+        self.calls.append("build_scene")
         section, _ = scene_pack(root)
         self.on_build()
         guard()
@@ -143,8 +150,12 @@ def test_the_scene_goes_into_the_manifest_after_models_and_the_rest_stays(machin
     assert {p: p.stat().st_mtime_ns for p in machine.live.rglob("*") if p.is_file()} == before
 
 
-@pytest.mark.parametrize("when", ["before the lock", "after the lock", "during the build"])
-def test_a_running_game_stops_with_code_2_and_keeps_the_live_pack(machine, capsys, when):
+@pytest.mark.parametrize(("when", "reached"), [
+    ("before the lock", []),  # the client is not even opened, the lock not taken
+    ("after the lock", ["open_client", "lock"]),  # the game started while this run waited: nothing is read
+    ("during the build", ["open_client", "lock", "build_scene"]),
+])
+def test_a_running_game_stops_with_code_2_and_keeps_the_live_pack(machine, capsys, when, reached):
     def start_game():
         machine.running = ["Hearthstone.exe"]
 
@@ -157,6 +168,7 @@ def test_a_running_game_stops_with_code_2_and_keeps_the_live_pack(machine, capsy
     before = machine.snapshot()
     assert machine.run() == hs.EXIT_CLIENT_RUNNING
     assert "Hearthstone.exe is running" in capsys.readouterr().err
+    assert machine.calls == reached
     assert machine.snapshot() == before
 
 
@@ -179,3 +191,22 @@ def test_no_pack_exits_1(machine, capsys):
     (machine.live / "manifest.json").unlink()
     assert machine.run() == 1
     assert "build the pack first" in capsys.readouterr().err
+
+
+def test_the_full_build_reports_a_missing_scene_name_without_a_traceback(tmp_path, monkeypatch, capsys):
+    """After a patch a `scene.toml` name may be gone: `python -m hp_assets.build` says which, exit 1 (QA Q9)."""
+    from hp_assets import build as pack_build
+
+    keys = tmp_path / "keys.toml"
+    keys.write_text('[keys."fx.damage"]\nbundle = "b.unity3d"\nobject = "BloodSplatA"\n', encoding="utf-8")
+    monkeypatch.setattr(hs, "running_processes", lambda names=hs.GAME_PROCESSES: [])
+    monkeypatch.setattr(hs, "open_client", lambda game: SimpleNamespace(build=BUILD))
+    monkeypatch.setattr(hs, "machine_lock", lambda log=print: contextlib.nullcontext())
+
+    def missing(*args, **kwargs):
+        raise MissingObject("clips not found in ['essential_base_global-prefab-0.unity3d']: ['Take 002']")
+
+    monkeypatch.setattr(pack_build, "build", missing)
+    code = pack_build.main(["--out", str(tmp_path / "hs-assets"), "--keys", str(keys)])
+    err = capsys.readouterr().err
+    assert code == 1 and "['Take 002']" in err and "Traceback" not in err

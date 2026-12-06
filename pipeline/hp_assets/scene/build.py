@@ -191,8 +191,8 @@ def document(root: Path, name: str, payload: dict) -> dict:
     return {"file": file, "sha256": sha256_hex(data)}
 
 
-def client_unity(client, cache: Path, log=print) -> Unity:
-    return Unity(client, load_cab_index(client, cache, log), typetree_generator(client, log))
+def client_unity(client, cache: Path, log=print, guard=hs.no_guard) -> Unity:
+    return Unity(client, load_cab_index(client, cache, log, guard), typetree_generator(client, log))
 
 
 def build_scene(client, root: Path, cache: Path, jobs: int = 4, spec_file: Path = SPEC_FILE, log=print,
@@ -200,7 +200,8 @@ def build_scene(client, root: Path, cache: Path, jobs: int = 4, spec_file: Path 
     """Writes `scene/` of the pack in `root` and returns the manifest's `scene` section."""
     spec = tomllib.loads(spec_file.read_text(encoding="utf-8"))
     index = index or load_index(client, cache, jobs, log, guard=guard)
-    builder = SceneBuilder(unity or client_unity(client, cache, log), index, root, spec, log, guard)
+    unity = unity or client_unity(client, cache, log, guard)
+    builder = SceneBuilder(unity, index, root, spec, log, guard)
     boards, actors, spells = builder.boards(), builder.actors(), builder.spells()
     layout = layout_source.layout_json(builder, spec["layout"], client.build, log)
     spell_table = builder.spell_table()
@@ -213,6 +214,7 @@ def build_scene(client, root: Path, cache: Path, jobs: int = 4, spec_file: Path 
         "actors": actors,
         "spells": spells,
         "spellTable": spell_table,
+        "unresolved": sorted(unity.unresolved),
         **builder.pool.section(),
     }
     clips = {"version": SCENE_VERSION, "named": dict(sorted(named.items())), "clips": builder.pool.clips_json()}

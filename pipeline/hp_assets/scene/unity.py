@@ -20,8 +20,9 @@ import lz4.block
 import UnityPy
 from UnityPy.helpers.TypeTreeGenerator import TypeTreeGenerator
 
-from hp_assets.client import ClientError
+from hp_assets.client import ClientError, no_guard
 from hp_assets.manifest import write_if_changed
+from hp_assets.scene.export import MeshArrays, MissingObject, unity_mesh
 
 UNITYFS = b"UnityFS\0"
 
@@ -54,7 +55,7 @@ def bundle_cabs(path: Path) -> list[str]:
     elif compression in (2, 3):
         info = lz4.block.decompress(raw, uncompressed_size=uncompressed)
     else:
-        raise ValueError(f"{path.name}: block directory compression {compression} is not supported")
+        raise ClientError(f"{path.name}: block directory compression {compression} is not supported")
     offset = 16  # uncompressed data hash
     (blocks,) = struct.unpack_from(">i", info, offset)
     offset += 4 + blocks * 10
@@ -68,22 +69,29 @@ def bundle_cabs(path: Path) -> list[str]:
     return names
 
 
-def cab_index(bundles: list[Path]) -> dict[str, str]:
+GUARD_EVERY = 200  # bundles between two calls of the guard (it checks the processes at most every 5 s)
+
+
+def cab_index(bundles: list[Path], guard=no_guard) -> dict[str, str]:
     """CAB name (lower case) -> bundle file name."""
     index: dict[str, str] = {}
-    for bundle in bundles:
+    for number, bundle in enumerate(bundles):
+        if number % GUARD_EVERY == 0:
+            guard()
         for cab in bundle_cabs(bundle):
             index.setdefault(cab.lower(), bundle.name)
     return index
 
 
-def load_cab_index(client, cache: Path, log: Callable[[str], None] = print) -> dict[str, str]:
-    """The CAB index of this client build, built once (headers of every bundle, under a minute) and kept in `cache`."""
+def load_cab_index(client, cache: Path, log: Callable[[str], None] = print, guard=no_guard) -> dict[str, str]:
+    """The CAB index of this client build, built once (headers of every bundle, seconds to a minute) and kept in
+    `cache`; written only after a last check that the game stayed closed, so a run stopped mid-way leaves no cache."""
     path = cache / f"cabs-{client.build}.json"
     if path.is_file():
         return json.loads(path.read_text(encoding="utf-8"))
     log("Indexing bundle headers (CAB -> bundle)...")
-    index = cab_index(client.bundles("*.unity3d"))
+    index = cab_index(client.bundles("*.unity3d"), guard)
+    guard(force=True)
     write_if_changed(path, (json.dumps(index, sort_keys=True, indent=0) + "\n").encode("utf-8"))
     return index
 
@@ -98,9 +106,12 @@ class TypesUnavailable(ClientError):
 
 def typetree_generator(client, log: Callable[[str], None] = print) -> TypeTreeGenerator:
     """Types of the client's MonoBehaviours from its managed assemblies (read into memory, never written)."""
+    managed = client.data_dir / "Managed"
+    if absent := [name for name in REQUIRED_ASSEMBLIES if not (managed / name).is_file()]:
+        raise TypesUnavailable(f"{', '.join(absent)} not in {managed}: the scene's MonoBehaviours cannot be read")
     generator = TypeTreeGenerator(client.unity)
     failed = []
-    for dll in sorted((client.data_dir / "Managed").glob("*.dll")):
+    for dll in sorted(managed.glob("*.dll")):
         try:
             generator.load_dll(dll.read_bytes())
         except Exception as error:
@@ -158,6 +169,7 @@ class Unity:
         self.cab_bundles = cabs
         self._trees: dict[tuple[str, int], dict] = {}
         self._classes: dict[tuple[str, int], str] = {}
+        self.unresolved: set[str] = set()  # "<file>:<path id>" references that could not be followed
 
     def files_of(self, bundle: str) -> list:
         """Serialized files of a bundle (or the `.assets` file itself)."""
@@ -173,27 +185,25 @@ class Unity:
         for f in self.files_of(bundle):
             if path_id in f.objects:
                 return f.objects[path_id]
-        raise LookupError(f"object {path_id} is not in {bundle}")
+        raise MissingObject(f"object {path_id} is not in {bundle} (run hp_assets.census and update scene.toml)")
 
     def deref(self, owner, pptr: dict | None):
-        """The object a typetree PPtr (`{m_FileID, m_PathID}`) of `owner` points to, or None for a null reference."""
+        """The object a typetree PPtr (`{m_FileID, m_PathID}`) of `owner` points to; None for a null reference, and
+        for one that cannot be followed, which is kept in `unresolved` (verify fails on it)."""
         if not pptr or not pptr.get("m_PathID"):
             return None
         source = owner.assets_file
-        file_id = pptr.get("m_FileID", 0)
-        if file_id == 0:
-            target = source
-        else:
-            external = source.externals[file_id - 1].path
-            target = self.env.find_file(external.rsplit("/", 1)[-1])
-            if target is None:
-                return None
-        return target.objects.get(pptr["m_PathID"])
+        name = ntpath.basename(source.name)
+        if pptr.get("m_FileID", 0) != 0:
+            name = source.externals[pptr["m_FileID"] - 1].path.rsplit("/", 1)[-1]
+            source = self.env.find_file(name)
+        found = source.objects.get(pptr["m_PathID"]) if source is not None else None
+        if found is None:
+            self.unresolved.add(f"{name}:{pptr['m_PathID']}")
+        return found
 
-    def read_mesh(self, obj):
-        """A Mesh as the scene stores it (`export.MeshArrays`), read through P2's `model.read_mesh`."""
-        from hp_assets.scene.export import unity_mesh
-
+    def read_mesh(self, obj) -> MeshArrays:
+        """A Mesh as the scene stores it, read through P2's `model.read_mesh`."""
         return unity_mesh(obj)
 
     def tree(self, obj) -> dict:

@@ -40,6 +40,7 @@ class FakeUnity:
         self.classes: dict[int, str] = {}
         self.reads: dict[int, object] = {}
         self.meshes: dict[int, MeshArrays] = {}
+        self.unresolved: set[str] = set()
         self.next_id = 1000
 
     def add(self, kind: str, tree: dict | None = None, name: str = "", script: str = "", read=None) -> int:
@@ -61,7 +62,10 @@ class FakeUnity:
     def deref(self, owner, pointer):
         if not pointer or not pointer.get("m_PathID"):
             return None
-        return self.file.objects.get(pointer["m_PathID"])
+        found = self.file.objects.get(pointer["m_PathID"])
+        if found is None:
+            self.unresolved.add(f"{self.file.name}:{pointer['m_PathID']}")
+        return found
 
     def name_of(self, obj) -> str:
         return self.names.get(obj.path_id, "")

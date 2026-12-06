@@ -148,3 +148,13 @@ def test_layout_needs_the_camera_and_the_play_zones_and_flags_code_of_another_bu
     problems = problems_of(tmp_path, section)[0]
     assert "scene layout camera lacks ['fov']" in problems
     assert "scene layout has no zone Zone_Opposing_Play" in problems
+
+
+def test_references_that_were_not_followed_fail(tmp_path):
+    """A CAB index that misses a bundle drops a mesh or a material silently; the scene lists those references."""
+    section, scene = scene_pack(tmp_path)
+    scene["unresolved"] = ["cab-0123abcd:4242"]
+    rewrite(tmp_path, section, scene)
+    problems = problems_of(tmp_path, section)[0]
+    assert len(problems) == 1 and "references were not followed (['cab-0123abcd:4242'])" in problems[0]
+    assert "delete .cache/cabs-<build>.json" in problems[0]

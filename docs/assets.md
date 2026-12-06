@@ -120,7 +120,9 @@ fragment per key has none of that. The scene exporter reuses `model.read_mesh`, 
 Reading: MonoBehaviour typetrees are stripped from the bundles, so the exporter generates them from the client's
 `Hearthstone_Data\Managed` assemblies (TypeTreeGeneratorAPI, type metadata only, in memory); an assembly that does not
 load is logged, and without `Assembly-CSharp.dll` or `PlayMaker.dll` the build stops (exit 1). A reference to another
-bundle names its CAB; `.cache/cabs-<build>.json` maps each CAB to its bundle (headers of `Data\Win`, a few seconds).
+bundle names its CAB; `.cache/cabs-<build>.json` maps each CAB to its bundle (headers of `Data\Win`, seconds to a
+minute, written only after a last check that the game stayed closed). A reference that cannot be followed is listed
+in `scene.json` `unresolved` and fails `verify`: delete `cabs-<build>.json` and build again.
 A scene build reads about 40 bundles and takes 15-30 s under the `Hearthpulse.LocalCheck` mutex.
 
 | Path | What |
@@ -201,7 +203,7 @@ extended to place actors and spells (below).
 - **Mesh**: `id`, `name`, `vcount`, channels `pos` (3), `nrm` (3), `uv0` (2), `uv1` (2), `col` (4) as
   `[byteOffset, components]` of float32 data, `sub` = `[[byteOffset, indexCount]]` of uint32 triangle lists (base
   vertex already added), `file`, `sha256`, `source` (a client bundle, or the engine's built-in `unity default
-  resources` for its Quad). A missing channel is absent.
+  resources` for its Quad). A missing channel is absent; `uv1` keeps its number when the mesh has no `uv0`.
 - **Material**: `id`, `name`, `shader` (Unity name), `queue` (custom render queue, -1 = the shader's), `keywords`,
   `tex` = `{slot: {tex: id, scale, offset}}`, `emptyTex` (slots Unity leaves empty), `missingTex` (slots whose
   texture could not be read: `verify` fails), `floats`, `ints`, `colors` (`[r, g, b, a]`), `source`. A card portrait
@@ -259,31 +261,32 @@ Actors in practice:
   `pptrCurves` lists sprite/material swap curves (not exported). `unsupported` names curves the export cannot read
   (compressed rotations, Mecanim muscle data): `verify` fails on it. A clip with no curves and no events is empty in
   the client (37.2: `AllyInPlay_Frozen`, `Hero_FadeIn`, `Hero_FadeOut`); `verify` lists them (`emptyClips`).
-- `fsms`: `{"<owner>|<node path>": FSM}`, owner `actor:<key>` or `spell:<key>`. FSM: `name`, `start`, `events`,
-  `global` (event → state), `states` (`name`, `transitions`, `actions`: `action` (PlayMaker type, short name),
-  `enabled`, `params`), `variables` (defaults). Parameters are decoded by PlayMaker type, from the byte blob or the
-  typed lists (`fsmBoolParams`, `fsmFloatParams`...): numbers, vectors, colours, events, enums (`easeType` indexes
-  `easeTypes`, the iTween order), owner (`"owner"`), node references (`{node: path}`), clips (`{clip: id}`),
-  variables (`{var, value}`). `{none: true}` is PlayMaker's "None": an optional parameter left unset (the variable
-  flag without a name, e.g. `iTweenScaleTo.speed`); it is not a value. Other types keep `{type, raw}`; a parameter
-  that does not decode is `{type, error}` and `verify` fails.
+- `fsms`: `{"<owner>|<node path>": FSM}`, owner `actor:<key>` or `spell:<key>`. FSM: `name`, `start`, `events`, `global`
+  (event → state), `states` (`name`, `transitions`, `actions`: `action` (PlayMaker type, short name), `enabled`,
+  `params`), `variables` (defaults). Parameters are decoded by PlayMaker type, from the byte blob or the typed lists
+  (`fsmBoolParams`, `fsmFloatParams`...): numbers, booleans as `true`/`false`, vectors, colours, events, enums
+  (`easeType` indexes `easeTypes`, the iTween order), owner (`"owner"`), node references (`{node: path}`), clips
+  (`{clip: id}`), variables (`{var, value}`). `{none: true}` is PlayMaker's "None": an optional parameter left unset
+  (the variable flag without a name, e.g. `iTweenScaleTo.speed`); it is not a value. Other types keep `{type, raw}`; a
+  parameter that does not decode is `{type, error}` and `verify` fails.
 
 ### verify
 
-`hp_assets.verify` checks the section with the rest of the pack: every scene file is listed (the pack's "unlisted
-file" rule covers `scene/`) and its sha256 matches; textures decode to their `w` x `h`; each mesh binary fits its
-layout and its indices stay below `vcount`; every id a node, material, animation, FSM key or `attach` names exists;
-sources are client objects only (`<bundle>:<name>` or the engine's built-in resources, never `hsjson:`, `derived:`,
-`wiki:`, `mesh:`); a texture with `error`, a material with `missingTex`, an FSM parameter with `error`, an
-`unsupported` clip or a curve without keys fail. The summary adds `sceneNodes`, `sceneMeshes`, `sceneMaterials`,
-`sceneTextures`, `clips`, `emptyClips`, `fsms`, `nodesWithFewerMaterials` (renderers with fewer materials than
-submeshes; Unity leaves those submeshes undrawn) and `layoutCodeRecheck`.
+`hp_assets.verify` checks the section with the rest of the pack: every scene file is listed (the pack's "unlisted file"
+rule covers `scene/`) and its sha256 matches; textures decode to their `w` x `h`; each mesh binary fits its layout and
+its indices stay below `vcount`; every id a node, material, animation, FSM key or `attach` names exists; no reference
+was left unresolved; sources are client objects only (`<bundle>:<name>` or the engine's built-in resources, never
+`hsjson:`, `derived:`, `wiki:`, `mesh:`); a texture with `error`, a material with `missingTex`, an FSM parameter with
+`error`, an `unsupported` clip or a curve without keys fail. The summary adds `sceneNodes`, `sceneMeshes`,
+`sceneMaterials`, `sceneTextures`, `clips`, `emptyClips`, `fsms`, `nodesWithFewerMaterials` (renderers with fewer
+materials than submeshes; Unity leaves those submeshes undrawn) and `layoutCodeRecheck`.
 
 ### Smoke render
 
 `pipeline/tests/scene/smoke/` draws a board from a pack with three.js in headless Chromium: the board, Bob or the
 opposing hero, our hero, buttons, the hero power and five minions (one golden, two with keyword spells) placed by
-`layout.json`; what a pack lacks is left out. It fails (exit 1) on a page error, a failed request, a console error, a
+`layout.json`; what a pack lacks is left out. Its server listens on 127.0.0.1 only and serves files under its three
+roots only (the pack holds client files). It fails (exit 1) on a page error, a failed request, a console error, a
 WebGL error or a node whose hierarchy does not give its exported matrix. It needs Node, `three@0.171.0`,
 `playwright-core` and Playwright's Chromium (`PLAYWRIGHT_CHROMIUM` or the newest `%LOCALAPPDATA%\ms-playwright`):
 

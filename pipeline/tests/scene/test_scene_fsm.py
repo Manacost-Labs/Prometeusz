@@ -133,7 +133,8 @@ def test_fsm_values_kept_in_the_typed_lists_decode():
     ).data
     tree = {"fsm": {"states": [{"name": "BirthState", "transitions": [], "actionData": data}]}}
     visibility, wait, scale, color = fsm_json(tree, names)["states"][0]["actions"]
-    assert visibility["params"] == {"visible": True, "toggle": False}
+    # the client stores FsmBool as 0/1: JSON must carry true/false (the player compares with === true)
+    assert visibility["params"]["visible"] is True and visibility["params"]["toggle"] is False
     assert wait["params"] == {"time": 0.6}
     assert scale["params"] == {"vector": {"var": "Size", "value": [1.0, 0.5, 1.0]}}
     assert color["params"] == {"color": [0.2, 1.0, 0.1, 1.0]}

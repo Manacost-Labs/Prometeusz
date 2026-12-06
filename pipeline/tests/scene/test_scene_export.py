@@ -152,6 +152,14 @@ def test_mesh_arrays_take_p2s_read_mesh_with_base_vertices(tmp_path):
     assert [s.tolist() for s in arrays.submeshes] == [[0, 1, 2], [3, 4, 5]]
 
 
+def test_a_mesh_with_only_uv1_writes_uv1_not_uv0():
+    """read_mesh drops absent channels from `uvs`; the scene keeps the Unity channel number (review m12)."""
+    uv = np.ones((3, 2), dtype=np.float32)
+    data = MeshData(name="Fx", positions=np.zeros((3, 3), dtype=np.float32), triangles=[[(0, 1, 2)]], uvs=[uv],
+                    uv_channels=[1])
+    assert set(mesh_arrays(data).channels) == {"pos", "uv1"}
+
+
 def test_ids_of_different_objects_with_one_safe_name_get_a_suffix(tmp_path):
     pool = Pool(FakeUnity(), lambda shader: None, tmp_path, lossless_webp)
     assert pool.unique("mesh", "Quad", 0x1_0000_0001, ("a", 1)) == "Quad.00000001"

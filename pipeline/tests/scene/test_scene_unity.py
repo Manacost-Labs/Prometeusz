@@ -6,8 +6,9 @@ from types import SimpleNamespace
 import lz4.block
 import pytest
 
+from hp_assets import client as hs
 from hp_assets.scene import unity as unity_module
-from hp_assets.scene.unity import TypesUnavailable, bundle_cabs, cab_index, typetree_generator
+from hp_assets.scene.unity import TypesUnavailable, bundle_cabs, cab_index, load_cab_index, typetree_generator
 
 
 def unityfs(path, cabs: list[str], at_end: bool, compressed: bool = True) -> None:
@@ -76,4 +77,31 @@ def test_without_the_game_or_playmaker_assembly_the_scene_stops(tmp_path, monkey
     monkeypatch.setattr(unity_module, "TypeTreeGenerator", Generator)
     client = client_with(tmp_path, {"Assembly-CSharp.dll": b"ok", "PlayMaker.dll": b"bad"})
     with pytest.raises(TypesUnavailable, match=r"PlayMaker.dll"):
+        typetree_generator(client, lambda line: None)
+
+
+def test_a_game_started_while_indexing_leaves_no_cab_cache(tmp_path):
+    win = tmp_path / "Data" / "Win"
+    win.mkdir(parents=True)
+    for number in range(3):
+        unityfs(win / f"b{number}.unity3d", [f"CAB-{number}"], at_end=True)
+    client = SimpleNamespace(build="37.2.0.1", bundles=lambda pattern: sorted(win.glob(pattern)))
+    calls = []
+
+    def guard(force=False):
+        calls.append(force)
+        if force:
+            raise hs.ClientRunning(["Hearthstone.exe"])
+
+    with pytest.raises(hs.ClientRunning):
+        load_cab_index(client, tmp_path / "cache", lambda line: None, guard)
+    assert calls == [False, True] and not (tmp_path / "cache").exists()
+    index = load_cab_index(client, tmp_path / "cache", lambda line: None)
+    assert index == {f"cab-{n}": f"b{n}.unity3d" for n in range(3)}
+
+
+def test_without_the_game_assembly_file_the_scene_stops_with_a_clear_error(tmp_path, monkeypatch):
+    monkeypatch.setattr(unity_module, "TypeTreeGenerator", Generator)
+    client = client_with(tmp_path, {"PlayMaker.dll": b"ok"})
+    with pytest.raises(TypesUnavailable, match=r"Assembly-CSharp\.dll not in"):
         typetree_generator(client, lambda line: None)

@@ -7,7 +7,7 @@ import sys
 import numpy as np
 import pytest
 from PIL import Image, ImageDraw, ImageFont
-from scene.scene_fakes import scene_pack
+from scene_fakes import scene_pack
 
 from hp_assets import build as build_module
 from hp_assets import verify

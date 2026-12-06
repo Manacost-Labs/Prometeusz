@@ -76,6 +76,7 @@ class MeshData:
     tangents: np.ndarray | None = None
     uvs: list[np.ndarray] = field(default_factory=list)
     colors: np.ndarray | None = None
+    uv_channels: list[int] = field(default_factory=list)  # Unity UV channel of each `uvs` entry; empty: 0, 1, ...
 
 
 def read_mesh(mesh) -> MeshData:
@@ -88,6 +89,7 @@ def read_mesh(mesh) -> MeshData:
     colors = vectors(handler.m_Colors, 4, count)
     if colors is not None and colors.max(initial=0) > 1:
         colors = colors / 255
+    uv_sets = (vectors(handler.m_UV0, 2, count), vectors(handler.m_UV1, 2, count))
     return MeshData(
         name=mesh.m_Name,
         positions=vectors(handler.m_Vertices, 3, count),
@@ -97,7 +99,8 @@ def read_mesh(mesh) -> MeshData:
         ],
         normals=vectors(handler.m_Normals, 3, count),
         tangents=tangents if tangents is not None and tangents.shape[1] == 4 else None,
-        uvs=[uv for uv in (vectors(handler.m_UV0, 2, count), vectors(handler.m_UV1, 2, count)) if uv is not None],
+        uvs=[uv for uv in uv_sets if uv is not None],
+        uv_channels=[channel for channel, uv in enumerate(uv_sets) if uv is not None],
         colors=colors if colors is not None and colors.shape[1] == 4 else None,
     )
 

@@ -8,7 +8,7 @@
 import http from 'node:http';
 import { readFile, readdir } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
-import { extname, join, resolve } from 'node:path';
+import { extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { createRequire } from 'node:module';
 
 const [, , pack, modules, board, out, w = '1600', h = '900'] = process.argv;
@@ -35,13 +35,18 @@ const server = http.createServer(async (req, res) => {
   if (path === '/favicon.ico') { res.writeHead(204); res.end(); return; }
   const prefix = Object.keys(roots).find((p) => path.startsWith(p));
   const file = prefix ? resolve(roots[prefix], '.' + path.slice(prefix.length - 1)) : null;
-  if (!file || !file.startsWith(roots[prefix])) { res.writeHead(404); res.end(); return; }
+  const inside = file && relative(roots[prefix], file);
+  // only files under the root: `..` or another drive would leave it (a sibling folder with the same prefix too)
+  if (!file || inside === '..' || inside.startsWith('..' + sep) || isAbsolute(inside)) {
+    res.writeHead(404); res.end(); return;
+  }
   try {
     const body = await readFile(file);
     res.writeHead(200, { 'content-type': types[extname(file)] || 'application/octet-stream' });
     res.end(body);
   } catch { res.writeHead(404); res.end(); }
-}).listen(0);
+});
+await new Promise((ready) => server.listen(0, '127.0.0.1', ready)); // the pack holds client files: this machine only
 const port = server.address().port;
 const browser = await chromium.launch({ executablePath: await chromiumPath(), headless: true,
   args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
@@ -51,7 +56,7 @@ page.on('console', (m) => { if (m.type() === 'error') failures.push(`console: ${
 page.on('pageerror', (e) => failures.push(`pageerror: ${e.message}`));
 page.on('response', (r) => { if (r.status() >= 400) failures.push(`HTTP ${r.status()} ${r.url()}`); });
 const crashed = new Promise((done) => page.on('pageerror', done)); // a page error ends the wait at once
-await page.goto(`http://localhost:${port}/smoke/view.html?board=${board}&w=${w}&h=${h}`);
+await page.goto(`http://127.0.0.1:${port}/smoke/view.html?board=${board}&w=${w}&h=${h}`);
 await Promise.race([page.waitForFunction('window.__done === true', null, { timeout: 180000 }), crashed])
   .catch((e) => failures.push(`timeout ${e.message}`));
 await page.locator('canvas').screenshot({ path: resolve(out) });

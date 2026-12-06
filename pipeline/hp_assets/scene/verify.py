@@ -200,6 +200,9 @@ def check_scene(check, section: dict | None, client_build: str | None = None) ->
         data = read_file(check, f"scene.{part}", entry)
         documents[part] = json.loads(data) if data else {}
     scene = documents["file"]
+    if scene.get("unresolved"):
+        check.fail(f"scene: {len(scene['unresolved'])} references were not followed ({scene['unresolved'][:3]}): "
+                   "delete .cache/cabs-<build>.json and build again; if they stay, a bundle is missing")
     if scene.get("version") != SCENE_VERSION:
         check.fail(f"scene version is {scene.get('version')!r}, expected {SCENE_VERSION}")
     textures = {t.get("id"): t for t in scene.get("textures", [])}
