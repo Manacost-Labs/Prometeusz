@@ -1,6 +1,7 @@
 // Tracks of the screens in a step's timeline (`choreograph` calls `choreoScreens` after the step's own action): the
-// hero choice coming in and going after the pick, a Discover's cards, the end screen piece by piece, and the tables'
-// corners turning over when the table does. Every track ends on the value of the step's snapshot.
+// hero choice coming in and going after the pick, a Discover's cards with its banner and Hide, the end screen piece by
+// piece, the tables' corners turning over and the end turn plate changing its word when the table does, the Recruit
+// sign at the first tavern turn. Every track ends on the value of the step's snapshot.
 import type { BgStep } from '@hearthpulse/hpr';
 import type { Lane, Val } from '../choreo.ts';
 import type { Ease } from '../easing.ts';
@@ -97,6 +98,38 @@ function discoverOut(b: TrackSink, keys: readonly string[]): void {
   }
 }
 
+/** A Discover's banner shows with its cards, Hide a moment after them; both go at once with the pick. */
+function choiceSigns(b: TrackSink, fresh: readonly string[], gone: readonly string[]): void {
+  for (const key of fresh) {
+    const role = roleOf(key);
+    if (role === 'cbanner') b.add(key, 'alpha', 0, SCREEN_MS.discoverIn, 0, 1, 'linear', 'choice');
+    else if (role === 'chide') b.add(key, 'alpha', SCREEN_MS.hideIn, SCREEN_MS.hideFade, 0, 1, 'linear', 'choice');
+  }
+  for (const key of gone) {
+    const role = roleOf(key);
+    if (role === 'cbanner' || role === 'chide') b.add(key, 'alpha', 0, SCREEN_MS.discoverVanish, 1, 0, 'linear', 'choice');
+  }
+}
+
+/**
+ * The Recruit sign at the first tavern turn, the one the hero choice leaves into (the recording shows it there, 0:09,
+ * and once more after the last combat, 14:41.3, which no step of the file stands for): whole as the table lights up,
+ * then gone. Hidden (alpha 0) in every snapshot, from its first step on.
+ */
+function turnSign(b: TrackSink, step: BgStep, afterChoice: boolean): void {
+  const z = b.next.objects[KEYS.turnSign];
+  if (!z) return;
+  if (!(KEYS.turnSign in b.prev.objects)) b.add(KEYS.turnSign, 'alpha', 0, 0, 0, z.alpha, 'step', 'choice');
+  if (step.frame.kind !== 'TurnStart' || step.frame.turn !== 1 || !afterChoice) return;
+  const { in: grow, hold, out } = SCREEN_MS.sign;
+  const start = Math.max(0, SCREEN_MS.heroHold + SCREEN_MS.heroFly - grow);
+  b.add(KEYS.turnSign, 'alpha', start, 0, 0, 1, 'step', 'choice');
+  b.add(KEYS.turnSign, 'scale', start, grow, 0, z.scale, 'linear', 'choice');
+  b.add(KEYS.turnSign, 'scale', start + grow + hold, out, z.scale, 0, 'linear', 'choice');
+  b.add(KEYS.turnSign, 'alpha', start + grow + hold + out, 0, 1, 0, 'step', 'choice');
+  b.add(KEYS.turnSign, 'scale', start + grow + hold + out, 0, 0, z.scale, 'step', 'choice');
+}
+
 /** The end: the table greys, the frame grows in, then its pieces one after another. */
 function endIn(b: TrackSink, keys: readonly string[]): void {
   for (const key of keys) {
@@ -123,15 +156,19 @@ function turnAt(step: BgStep): number {
 /**
  * The corners turn the other face up with the table: `*_FlipToCombat` into a combat, `*_FlipToShop` back. `pop` is the
  * share of the clip still to play (0 in every snapshot). The clip into a combat runs on into its next step (lane
- * `tail`, as splats do); the one back lengthens its step: no step of the tavern takes over what one leaves.
+ * `tail`, as splats do); the one back lengthens its step: no step of the tavern takes over what one leaves. The end
+ * turn plate changes its word with the table (the tavern's timer, 194.0, to Combat, 195.2).
  */
 function corners(b: TrackSink, step: BgStep): void {
-  const a = b.prev.objects[KEYS.corners];
-  const z = b.next.objects[KEYS.corners];
-  if (!a || !z || a.used === z.used) return;
   const at = turnAt(step);
-  b.add(KEYS.corners, 'used', at, 0, a.used, z.used, 'step', 'main');
-  b.add(KEYS.corners, 'pop', at, z.used ? SCREEN_MS.cornerFlip.combat : SCREEN_MS.cornerFlip.shop, 1, 0, 'linear', step.frame.kind === 'CombatStart' ? 'tail' : 'main');
+  for (const key of [KEYS.corners, KEYS.endTurn]) {
+    const a = b.prev.objects[key];
+    const z = b.next.objects[key];
+    if (!a || !z || a.used === z.used) continue;
+    b.add(key, 'used', at, 0, a.used, z.used, 'step', 'main');
+    if (key !== KEYS.corners) continue;
+    b.add(key, 'pop', at, z.used ? SCREEN_MS.cornerFlip.combat : SCREEN_MS.cornerFlip.shop, 1, 0, 'linear', step.frame.kind === 'CombatStart' ? 'tail' : 'main');
+  }
 }
 
 /** Tracks of the screens' objects new or gone in the step, and of the corners. */
@@ -141,7 +178,10 @@ export function choreoScreens(b: TrackSink, step: BgStep): void {
   const choice = step.frame.choice;
   const heroScreen = (key: string): boolean => ['dim', 'hero', 'banner', 'confirm'].includes(roleOf(key) ?? '');
   heroIn(b, fresh.filter(heroScreen));
-  heroOut(b, gone.filter(heroScreen));
+  const left = gone.filter(heroScreen);
+  heroOut(b, left);
+  turnSign(b, step, left.length > 0);
+  choiceSigns(b, fresh, gone);
   const cards = (keys: string[]): string[] => keys.filter((k) => b.next.objects[k]?.kind === 'choice' || b.prev.objects[k]?.kind === 'choice');
   discoverIn(b, cards(fresh), choice?.picked ?? []);
   discoverOut(b, cards(gone));

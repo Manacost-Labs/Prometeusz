@@ -1,7 +1,8 @@
 # Screens and the phase change (`src/screens/`)
 
-What the game shows over the table, and the tables' corners turning over: the hero choice of the first step, the
-offered cards of a Discover (trinket, quest), the end screen of the last step. Package P4e of
+What the game shows over the table, and the phase change around it: the hero choice of the first step, the offered
+cards of a Discover (trinket, quest) with its banner and Hide, the end screen of the last step, the tables' corners
+turning over, the end turn plate and the Recruit sign. Package P4e of
 TASK-2026-12-05-web-replay-player. Reference: the owner's recording (`reference-video`, YouTube FaviTdnn5qE,
 1920x1080, 60 fps), only for comparison; the pairs "game | player" are in the task's `shots-P4e/`.
 
@@ -15,7 +16,7 @@ TASK-2026-12-05-web-replay-player. Reference: the owner's recording (`reference-
 | `actors.ts` | the actors (`ScreenActor` for kind `screen`, `ChoiceActor` for kind `choice`) |
 | `materials.ts` | shader families only the screens use (transparent unlit, desaturated Confirm, end frames) |
 | `clips.ts` | sampling the client's clips (`clips.json`): Hermite keys, stepped tangents, Unity Euler angles |
-| `text.ts` | pictures of strings drawn with the client's font (P2f, docs/assets.md "Text pictures") |
+| `text.ts` | pictures of strings drawn with the client's font (P2f, docs/assets.md "Text pictures") and their style's box |
 
 ## What is drawn
 
@@ -35,8 +36,22 @@ TASK-2026-12-05-web-replay-player. Reference: the owner's recording (`reference-
   1345 at y 512, each card 285 px wide (2:50.6), all with the green line of a card to pick; they show within 2 frames
   and grow (169.80 -> 169.93); at the pick the others stop glowing and what the pick gives (the hand card, the trinket
   in its socket) arrives. No darkening of the table (the recording has none). In the next step the others vanish
-  within a frame, the picked card stays 0.27 s and is in the hand 0.1 s later (175.50 -> 175.9). The "Choose One"
-  banner and the Hide button are not in the pack.
+  within a frame, the picked card stays 0.27 s and is in the hand 0.1 s later (175.50 -> 175.9). The banner
+  "Choose One" (`choice.banner`: `Mulligan_Banner_Choose` with the Constructed `BannerMulligan`, at the board's bone
+  `ChoiceBanner`) shows with the cards; Hide (`choice.hide`: `MulliganButton`, its blue `GameObjectContainer`, at
+  (565, 812)) a moment later (its word with the cards, the button 169.85 -> 170.0); both vanish with the others. The
+  player's Hide / Show presses (175.15) are not in the file.
+- **Recruit sign** (`phase.banner`: `BaconTurnIndicator/RootObject/Shop` at its prefab's root, (969, 518)): at the
+  first tavern turn, the one the hero choice leaves into, it pops up as its FSM's `Popup` tweens it (scale 0 -> 1 in
+  0.33 s, linear), whole as the table lights up (8.967), stays 0.3 s and shrinks away (`Hide`, 0.33 s; gone by 9.6).
+  Its name is the text picture `phase.recruit` drawn on the curved strip `Recruit_bottom_mesh` (the client's
+  `RenderToTexture`: the picture centred in the style's box, which the strip's UVs span). The recording shows the sign
+  there and once more after the last combat (14:41.3-14:43.0), which no step of the file stands for; never a Combat
+  sign (the whole recording, scanned at 4 frames per second).
+- **End turn plate** (`end.turn.button`: `EndTurnButton` at the board's bone `EndTurnButton`, (1557, 494)): its grey
+  face up, where `ENDTURN_WAITING` ends (turned over about X, down 0.33), as the recording shows it in both phases;
+  "Combat" (`endTurn.combat`, on `WaitingText`) in a combat from the middle of the table's turn (194.5 -> 195.2), no
+  word in the tavern: the game shows the turn's timer there (0:10, 7:23.5), which the file does not hold.
 - **End screen** (`End` step with a place): `BaconTwoScoop` by place (1st: the crown frame; the other winners, 2nd-4th
   or in Duos 2nd; the rest) at the pose its intro state ends in, our hero (the leaderboard's local row, named by the
   key: no card preview here) in `HeroBone`, "1st Place!!!" on the frame's stone; the table goes grey within 0.13 s,
@@ -74,8 +89,11 @@ TASK-2026-12-05-web-replay-player. Reference: the owner's recording (`reference-
 - Places of the screens on the table are the recording's (the client's code places them).
 - The glow of a hero or card to pick is ours (the client draws a silhouette effect); its colour is
   `GenFX_HighlightGreen`'s.
-- A pack without the text styles' `plane` (P2f) lays a word whose node stands up flat on the table, as the recording
-  shows the button words.
+- A word faces the camera at its node: laid flat where its node stands up (the button words, as the recording shows
+  them). The styles' `plane` (P2f) agrees for every string but 37.2's `hideButton` (`xz`, though its node lies flat), so
+  the node's transform decides.
+- The Recruit sign's rays (`YourTurn_glow`, the scene's `AddMultiply` family) are faint beside the recording's glow,
+  and the blur and vignette its FSM asks for (`BlurVignetteAction`) are not drawn.
 - The corners' turn on the default tables: the recording plays every combat on board skins, so the clips are not
   checked against it; the tavern face is the FSM's reading above.
 - Timings of the end screen's 2nd-8th frames and of a trinket or quest choice: the 1st place's and the Discover's

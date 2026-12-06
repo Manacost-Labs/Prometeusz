@@ -1,6 +1,7 @@
 // Actors of the screens: the hero choice (offered heroes, banner, Confirm, the dark behind them), the end screen (its
-// frame by place with our hero, the grey table behind), the offered cards of a Discover and the corners of the combat
-// table turning over. Each draws one `Obj`; what it is comes from the object's key (`roleOf`).
+// frame by place with our hero, the grey table behind), the offered cards of a Discover with its banner and Hide, the
+// corners of the combat table turning over, the end turn plate and the Recruit sign. Each draws one `Obj`; what it is
+// comes from the object's key (`roleOf`).
 import * as THREE from 'three';
 import type { Obj } from '../model.ts';
 import { Actor, type ActorContext } from '../render/actors.ts';
@@ -8,7 +9,7 @@ import type { Part } from '../render/kit.ts';
 import { setMainTexture, type ActorFx, type SceneMaterial } from '../render/materials.ts';
 import { TONES } from '../render/numbers.ts';
 import { eulerQuat, sample } from './clips.ts';
-import type { CornerPose, CornerRig, Face, PlaceKit, ScreenKit } from './kit.ts';
+import type { CornerPose, CornerRig, Face, PlaceKit, ScreenKit, SignKit } from './kit.ts';
 import { screenMaterial } from './materials.ts';
 import { CARD, PLACE_ROOT } from './layout.ts';
 import { placeOf, roleOf } from './objects.ts';
@@ -59,13 +60,12 @@ const UP = new THREE.Vector3();
 const LAY = new THREE.Matrix4().makeRotationX(Math.PI / 2);
 
 /**
- * The plane a picture lies in at its node: the style's (`xz`: right along local X, up along local Z, flat on the table,
- * the button words and the Combat sign; `xy` the node's own), else, in a pack without it, laid on the table when the
- * node's XY plane stands up (the recording shows the button words read from above, 0:02).
+ * The plane a picture lies in at its node, facing the camera: the node's XY plane, laid on the table (its XZ plane)
+ * where it stands up (the button words; the recording shows them read from above, 0:02). The styles' `plane` (P2f)
+ * says the same for every string but 37.2's `hideButton`: `xz`, though its node lies flat (MulliganButton's root and
+ * `Button_FloatyButton` turn back each other), which would stand the word edge-on; so the node's transform decides.
  */
-function textPlane(at: THREE.Matrix4, plane: 'xy' | 'xz' | null): THREE.Matrix4 {
-  if (plane === 'xz') return at.clone().multiply(LAY);
-  if (plane === 'xy') return at;
+function textPlane(at: THREE.Matrix4): THREE.Matrix4 {
   UP.set(0, 0, 1).transformDirection(at);
   return Math.abs(UP.y) < 0.5 ? at.clone().multiply(LAY) : at;
 }
@@ -74,8 +74,8 @@ function textPlane(at: THREE.Matrix4, plane: 'xy' | 'xz' | null): THREE.Matrix4 
 type TextPic = ReturnType<NonNullable<ActorContext['text']>>;
 
 /**
- * A picture of a string (P2f) at its `UberText` node: a quad of the picture's `size` centred on the node, in the plane
- * its style names (docs/assets.md "Text pictures"); nothing while the pack has no picture of it.
+ * A picture of a string (P2f) at its `UberText` node: a quad of the picture's `size` centred on the node, facing the
+ * camera (`textPlane`; docs/assets.md "Text pictures"); nothing while the pack has no picture of it.
  */
 class Words {
   readonly mesh: THREE.Mesh;
@@ -108,7 +108,7 @@ class Words {
     const u = this.mat.uniforms.map;
     if (u) u.value = this.pic.texture;
     const [w, h] = this.pic.size;
-    this.mesh.matrix.copy(textPlane(this.at, this.pic.plane)).multiply(new THREE.Matrix4().makeScale(w, h, 1));
+    this.mesh.matrix.copy(textPlane(this.at)).multiply(new THREE.Matrix4().makeScale(w, h, 1));
   }
 
   dispose(): void {
@@ -277,6 +277,15 @@ export class ScreenActor extends Actor {
       }
       case 'corners':
         return kit && kit.corners.length > 0 ? this.cornerRigs(kit) : null;
+      // The plate's word in the tavern is the turn's timer (0:10, 194.0), which the file does not hold: none there.
+      case 'endturn':
+        return kit?.endTurn ? this.sign(kit.endTurn, (ob) => (ob.used ? TEXT.endTurnCombat : null)) : null;
+      case 'cbanner':
+        return kit?.choiceBanner ? this.sign(kit.choiceBanner, () => TEXT.chooseOne) : null;
+      case 'chide':
+        return kit?.choiceHide ? this.sign(kit.choiceHide, () => TEXT.hide) : null;
+      case 'sign':
+        return kit?.turnSign ? this.turnSign(kit.turnSign) : null;
       case null:
         return null;
     }
@@ -388,6 +397,62 @@ export class ScreenActor extends Actor {
     const title = new Words(k.title, this.fx);
     this.body.add(title.mesh);
     return { set: () => { title.set(this.ctx, TEXT.chooseHero, true); }, dispose: () => { title.dispose(); } };
+  }
+
+  /** A prefab drawn whole with its word (`word` of the object; null shows none). */
+  private sign(k: SignKit, word: (o: Obj) => string | null): Role {
+    this.addAll(meshes(k.parts, this.ctx, this.fx, this.mats, [], ORDER.parts));
+    const words = new Words(k.text, this.fx);
+    this.body.add(words.mesh);
+    return {
+      set: (o) => {
+        const key = word(o);
+        words.set(this.ctx, key ?? '', key !== null);
+      },
+      dispose: () => { words.dispose(); },
+    };
+  }
+
+  /**
+   * The Recruit sign with its name on the curved strip: the client renders the name into a texture of its box that the
+   * strip's UVs span, the picture centred in it (docs/assets.md "Text pictures", `renderOn`).
+   */
+  private turnSign(k: NonNullable<ScreenKit['turnSign']>): Role {
+    this.addAll(meshes(k.parts, this.ctx, this.fx, this.mats, [], ORDER.parts));
+    const strip = k.strip;
+    if (!strip) return { set: () => undefined, dispose: () => undefined };
+    const fit = new THREE.Vector2(1, 1);
+    const mat = new THREE.ShaderMaterial({
+      uniforms: { map: { value: null }, fit: { value: fit }, uFade: this.fx.fade },
+      vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+      fragmentShader: `uniform sampler2D map; uniform vec2 fit; uniform float uFade; varying vec2 vUv;
+        void main(){ vec2 p = (vUv - 0.5) * fit + 0.5; if (p.x < 0.0 || p.x > 1.0 || p.y < 0.0 || p.y > 1.0) discard;
+          vec4 t = texture2D(map, p); gl_FragColor = vec4(t.rgb, t.a * uFade); }`,
+      transparent: true, depthTest: false, depthWrite: false, side: THREE.DoubleSide,
+      blending: THREE.CustomBlending, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
+      blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor,
+    });
+    const mesh = new THREE.Mesh(strip.geometry, mat);
+    mesh.matrixAutoUpdate = false;
+    mesh.matrix.copy(strip.matrix);
+    mesh.renderOrder = ORDER.text;
+    mesh.visible = false;
+    this.body.add(mesh);
+    this.owned.push(mat);
+    const pic = this.ctx.text?.(TEXT.recruit) ?? null;
+    if (pic) {
+      const [bw, bh] = pic.box ?? pic.size;
+      fit.set(bw / pic.size[0], bh / pic.size[1]);
+      const u = mat.uniforms.map;
+      if (u) u.value = pic.texture;
+    }
+    return {
+      set: () => {
+        const img = pic?.texture.image as { width?: number } | null | undefined;
+        mesh.visible = (img?.width ?? 0) > 0;
+      },
+      dispose: () => undefined,
+    };
   }
 
   /** Confirm: grey until a hero is picked (recording 0:02), then blue (0:05.5). */

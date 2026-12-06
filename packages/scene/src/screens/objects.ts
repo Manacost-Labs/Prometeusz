@@ -1,11 +1,15 @@
 // What the screens put into a step's still scene (`snapshot`): the hero choice of the first step, the offered cards of
-// a Discover, the end screen of the last step, and the tables' corners in every step. Only what the file holds: the
-// options as offered and the pick, the armor of the hero the file shows, our place.
+// a Discover with its banner and Hide, the end screen of the last step, and in every step the tables' corners, the end
+// turn plate and the Recruit sign (hidden: it only shows while the first tavern turn starts). Only what the file holds:
+// the options as offered and the pick, the armor of the hero the file shows, our place.
 import type { BgFrame } from '@hearthpulse/hpr';
 import type { Vec3 } from '../layout.ts';
 import type { Obj, ObjKind } from '../model.ts';
 import type { Placement } from './kit.ts';
-import { bannerAt, BANNER, CARD, CONFIRM_AT, DISCOVER, discoverAt, HERO_ROW, heroOptionAt, PLACE_ROOT, pxWidth, unproject } from './layout.ts';
+import {
+  bannerAt, BANNER, CARD, CHOICE_BANNER_AT, CONFIRM_AT, DISCOVER, discoverAt, END_TURN_AT, HERO_ROW, heroOptionAt, HIDE_AT,
+  PLACE_ROOT, pxWidth, SIGN_AT, unproject,
+} from './layout.ts';
 
 /** A blank object of the scene (`snapshot.ts`), passed in so its fields stay defined in one place. */
 export type Blank = (key: string, kind: ObjKind, at: Vec3, scale: number) => Obj;
@@ -19,11 +23,18 @@ export const KEYS = {
   /** A piece of the end frame; the key names the frame and, for the frame itself, our hero (no card under the cursor). */
   place: (piece: string, placement: Placement, hero = ''): string => `screen:place:${piece}:${placement}${hero ? `:${hero}` : ''}`,
   corners: 'phase:corners',
+  /** The end turn plate: `used` in a combat (its word Combat). */
+  endTurn: 'phase:endturn',
+  /** The Recruit sign over the table. */
+  turnSign: 'phase:sign',
   /** Offered cards: the step's own keys, so a choice right after another one is new cards, not the old ones changed. */
   choice: (step: number, i: number): string => `choice:${step}:${i}`,
+  /** A Discover's banner and Hide, keyed by the step as its cards are. */
+  choiceBanner: (step: number): string => `screen:cbanner:${step}`,
+  choiceHide: (step: number): string => `screen:chide:${step}`,
 } as const;
 
-export type Role = 'dim' | 'grey' | 'hero' | 'banner' | 'confirm' | 'place' | 'corners';
+export type Role = 'dim' | 'grey' | 'hero' | 'banner' | 'confirm' | 'place' | 'corners' | 'endturn' | 'sign' | 'cbanner' | 'chide';
 
 const own = (key: string): string => (key.startsWith('probe:') ? key.slice(6) : key);
 
@@ -31,7 +42,9 @@ const own = (key: string): string => (key.startsWith('probe:') ? key.slice(6) : 
 export function roleOf(key: string): Role | null {
   const k = own(key);
   if (k === KEYS.corners) return 'corners';
-  const m = /^screen:(dim|grey|hero|banner|confirm|place)\b/.exec(k);
+  if (k === KEYS.endTurn) return 'endturn';
+  if (k === KEYS.turnSign) return 'sign';
+  const m = /^screen:(dim|grey|hero|banner|confirm|place|cbanner|chide)\b/.exec(k);
   return m ? (m[1] as Role) : null;
 }
 
@@ -102,8 +115,12 @@ export function screenObjects(frame: BgFrame, blank: Blank, put: (o: Obj) => voi
       const at = discoverAt(i, choice.options.length);
       put({ ...blank(KEYS.choice(frame.index, i), 'choice', at, choiceScale(at)), cardId: id, used: choice.picked.includes(id) });
     });
+    put(blank(KEYS.choiceBanner(frame.index), 'screen', CHOICE_BANNER_AT, 1));
+    put(blank(KEYS.choiceHide(frame.index), 'screen', unproject(HIDE_AT.x, HIDE_AT.y, HIDE_AT.height), 1));
   }
   put({ ...blank(KEYS.corners, 'screen', CORNERS_AT, 1), used: frame.phase === 'Combat' });
+  put({ ...blank(KEYS.endTurn, 'screen', END_TURN_AT, 1), used: frame.phase === 'Combat' });
+  put({ ...blank(KEYS.turnSign, 'screen', SIGN_AT, 1), alpha: 0 });
   if (frame.kind === 'End' && frame.place > 0) {
     put(blank(KEYS.grey, 'screen', GREY_AT, 1));
     const placement = placementOf(frame.place, duos);
@@ -124,6 +141,10 @@ export function screenProbes(blank: Blank, at: Vec3): Obj[] {
     probe(`${KEYS.confirm}:on`, { used: true }),
     probe(`${KEYS.confirm}:off`),
     probe(KEYS.corners, { pop: 0.5, used: true }),
+    probe(`${KEYS.endTurn}:combat`, { used: true }),
+    probe(KEYS.turnSign),
+    probe(KEYS.choiceBanner(0)),
+    probe(KEYS.choiceHide(0)),
     ...(['first', 'win', 'lost'] as const).flatMap((p, i) => PLACE_PIECES[p].map((piece) => probe(KEYS.place(piece, p), { tier: [1, 2, 5][i] ?? 1 }))),
   ];
 }

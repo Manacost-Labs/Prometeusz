@@ -51,6 +51,19 @@ export const BANNER_MEDALLION: Vec3 = [-1.289, 0, 0.035];
  */
 export const DISCOVER = { centerX: 955, step: 390, y: 512, height: 3.65, cardPx: 285 } as const;
 
+/** A Discover's Hide: its centre (565, 812) at 2:49.9, at the cards' height (the client's code places it). */
+export const HIDE_AT = { x: 565, y: 812, height: 3.65 } as const;
+
+/**
+ * Places the pack gives: the Recruit sign at its prefab's own root (`BaconTurnIndicator`: (969, 518) of the frame, the
+ * recording's sign at (960, 490), 0:09), the end turn plate at the board's bone `EndTurnButton` ((1557, 494); the
+ * recording's plate at (1551, 489), 0:14), a Discover's banner at the bone `ChoiceBanner` ((964, 171); the recording's at
+ * (980, 150), 2:54). layout.json `bones`, scene.json `actors`.
+ */
+export const SIGN_AT: Vec3 = [-7.72, 4.58, -4.93];
+export const END_TURN_AT: Vec3 = [-1.053632, 0.240152, -4.359367];
+export const CHOICE_BANNER_AT: Vec3 = [-7.755752, 4.371788, -1.8];
+
 /** Where a hero option of `n` stands (Unity world, card root). */
 export function heroOptionAt(i: number, n: number): Vec3 {
   return unproject(HERO_ROW.centerX + (i - (n - 1) / 2) * HERO_ROW.step, HERO_ROW.y, HERO_ROW.height);

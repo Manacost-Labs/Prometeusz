@@ -23,6 +23,15 @@ export const SCREEN_MS = {
   /** ...the picked one stays where it was (175.533 -> 175.80) and is in the hand at about 175.9. */
   discoverHold: 270,
   discoverFly: 100,
+  /** A Discover's Hide: its word shows with the cards, the button fades in 0.05-0.2 s after them (169.85 -> 170.0). */
+  hideIn: 50,
+  hideFade: 150,
+  /**
+   * The Recruit sign at the first tavern turn: it pops up (its FSM's `Popup`: scale 0 -> 1 in 0.33 s, linear) to be
+   * whole as the table lights up (8.967), stays 0.3 s (-> 9.267) and shrinks away (`Hide`: 1 -> 0 in 0.33 s, linear,
+   * gone by 9.6).
+   */
+  sign: { in: 330, hold: 300, out: 330 },
   /** The end: the table goes grey within 0.13 s (883.67 -> 883.80)... */
   greyIn: 130,
   /** ...the frame shows small 0.26 s in and is at its size at 0.53 s (883.93, 884.20; frames 7.5 per second, ±70 ms)... */

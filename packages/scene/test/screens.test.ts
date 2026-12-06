@@ -210,6 +210,62 @@ describe('the end screen (recording 14:43.67-14:44.87)', () => {
   });
 });
 
+describe('the phase signs and a Discover\'s banner and Hide', () => {
+  const replay = fixtureReplay('battlegrounds-steps');
+  const steps = new StepScenes(replay);
+  const first = replay.steps.findIndex((st) => st.frame.kind === 'TurnStart' && st.frame.turn === 1);
+  const second = replay.steps.findIndex((st) => st.frame.kind === 'TurnStart' && st.frame.turn === 2);
+  const start = replay.steps.findIndex((st) => st.frame.kind === 'CombatStart');
+  const discover = replay.steps.findIndex((st) => st.frame.choice?.kind === 'DISCOVER');
+
+  it('every step has the end turn plate (Combat in a combat) and the Recruit sign, hidden', () => {
+    replay.steps.forEach((st, i) => {
+      const o = steps.snapshot(i).objects;
+      expect(o[KEYS.endTurn]?.used, `step ${i}`).toBe(st.frame.phase === 'Combat');
+      expect(o[KEYS.turnSign]?.alpha, `step ${i}`).toBe(0);
+    });
+  });
+
+  it('the Recruit sign at the first tavern turn: whole as the table lights up after the hero choice, 0.3 s, gone (0:08.6-0:09.6)', () => {
+    const tl = steps.timeline(first);
+    const { in: grow, hold, out } = SCREEN_MS.sign;
+    const whole = SCREEN_MS.heroHold + SCREEN_MS.heroFly;
+    const at = (t: number): Obj => sceneAt(tl, t).objects[KEYS.turnSign] as Obj;
+    expect(at(whole - grow - 1).alpha).toBe(0);
+    expect(at(whole - grow / 2).scale).toBeCloseTo(0.5, 5);
+    expect([at(whole).scale, at(whole + hold).scale, at(whole).alpha]).toEqual([1, 1, 1]);
+    expect(at(whole + hold + out / 2).scale).toBeCloseTo(0.5, 5);
+    expect(at(whole + hold + out).alpha).toBe(0);
+    expect(tl.duration).toBeGreaterThanOrEqual(whole + hold + out);
+    // Not at a later turn (the recording's 7:22.7 has none).
+    const later = steps.timeline(second);
+    for (let t = 0; t <= later.duration; t += 50) expect(sceneAt(later, t).objects[KEYS.turnSign]?.alpha).toBe(0);
+  });
+
+  it('the plate\'s word turns to Combat with the table, at the middle of its turn', () => {
+    const tl = steps.timeline(start);
+    expect(sceneAt(tl, VIDEO.boardTurn / 2 - 1).objects[KEYS.endTurn]?.used).toBe(false);
+    expect(sceneAt(tl, VIDEO.boardTurn / 2).objects[KEYS.endTurn]?.used).toBe(true);
+  });
+
+  it('a Discover\'s banner (bone ChoiceBanner) shows with its cards, Hide a moment later; both go with the pick', () => {
+    const z = steps.snapshot(discover).objects;
+    const banner = z[KEYS.choiceBanner(discover)] as Obj;
+    expect([banner.x, banner.y, banner.z]).toEqual([-7.755752, 4.371788, -1.8]);
+    const hide = z[KEYS.choiceHide(discover)] as Obj;
+    const [hx, hy] = project([hide.x, hide.y, hide.z], VIDEO_W, VIDEO_H);
+    expect([Math.round(hx), Math.round(hy)]).toEqual([565, 812]);
+    const tl = steps.timeline(discover);
+    expect(sceneAt(tl, SCREEN_MS.discoverIn).objects[banner.key]?.alpha).toBe(1);
+    expect(sceneAt(tl, SCREEN_MS.hideIn).objects[hide.key]?.alpha).toBe(0);
+    expect(sceneAt(tl, SCREEN_MS.hideIn + SCREEN_MS.hideFade).objects[hide.key]?.alpha).toBe(1);
+    const out = steps.timeline(discover + 1);
+    expect(sceneAt(out, SCREEN_MS.discoverVanish).objects[banner.key]?.alpha ?? 0).toBe(0);
+    expect(sceneAt(out, SCREEN_MS.discoverVanish).objects[hide.key]?.alpha ?? 0).toBe(0);
+    expect(steps.snapshot(discover + 1).objects[banner.key]).toBeUndefined();
+  });
+});
+
 describe('the tables\' corners turn over with the table', () => {
   const replay = fixtureReplay('battlegrounds-steps');
   const steps = new StepScenes(replay);
@@ -312,7 +368,7 @@ describe('text pictures of the pack (P2f)', () => {
   const manifest = {
     text: {
       pattern: 'text/{lang}/{key}.webp',
-      styles: { confirmButton: { plane: 'xz' } },
+      styles: { confirmButton: { box: [0.81, 0.47] } },
       strings: {
         'heroChoice.confirm': { style: 'confirmButton', ru: { file: 'text/ru/heroChoice.confirm.webp', size: [0.43594, 0.34805] }, en: { file: 'text/en/heroChoice.confirm.webp', size: [0.9, 0.3] } },
         'heroChoice.reroll': { ru: { file: 'text/ru/heroChoice.reroll.webp', size: [0.74, 0.17] } },
@@ -322,10 +378,10 @@ describe('text pictures of the pack (P2f)', () => {
   };
   const base = 'https://pack.test/37.2/';
 
-  it('a string\'s picture, its size at its UberText node and the plane of its style, by key and language', () => {
-    expect(textPicture(manifest, base, 'ru', TEXT.confirm)).toEqual({ url: `${base}text/ru/heroChoice.confirm.webp`, size: [0.43594, 0.34805], plane: 'xz' });
+  it('a string\'s picture, its size at its UberText node and the box of its style, by key and language', () => {
+    expect(textPicture(manifest, base, 'ru', TEXT.confirm)).toEqual({ url: `${base}text/ru/heroChoice.confirm.webp`, size: [0.43594, 0.34805], box: [0.81, 0.47] });
     expect(textPicture(manifest, base, 'en', TEXT.confirm)?.size).toEqual([0.9, 0.3]);
-    expect(textPicture(manifest, base, 'ru', TEXT.reroll)?.plane).toBeNull();
+    expect(textPicture(manifest, base, 'ru', TEXT.reroll)?.box).toBeNull();
   });
 
   it('none without the section, the key, the language, or with a file outside the pack', () => {
@@ -395,6 +451,39 @@ function section(animated = true): SecScene {
       nodes: [tri('BaconTwoScoop/TwoScoop/Root/Placement_1st/Singles/Bacon_VictoryFrame1/frame', 1, false), tri('BaconTwoScoop/TwoScoop/Root/Placement_1st/Singles/Bacon_VictoryFrame1/crown', 2, false)],
     },
     hero: one('Card_Play_Bacon_Hero', 'RootObject/Mesh'),
+    'phase.banner': {
+      transforms: [
+        { path: 'BaconTurnIndicator', parent: -1, ...I, p: [-7.72, 4.58, -4.93], r: [0.707107, 0, 0, 0.707107] },
+        { path: 'BaconTurnIndicator/RootObject/Shop/Mesh', parent: 0, ...I },
+        { path: 'BaconTurnIndicator/RootObject/Shop/RecruitCurvedText/Recruit_bottom_mesh', parent: 0, ...I },
+        { path: 'BaconTurnIndicator/RootObject/Combat/Mesh', parent: 0, ...I },
+      ],
+      nodes: [
+        tri('BaconTurnIndicator/RootObject/Shop/Mesh', 1),
+        { ...tri('BaconTurnIndicator/RootObject/Shop/RecruitCurvedText/Recruit_bottom_mesh', 2), mats: [] },
+        tri('BaconTurnIndicator/RootObject/Combat/Mesh', 3),
+      ],
+    },
+    'end.turn.button': {
+      transforms: [
+        { path: 'EndTurnButton', parent: -1, ...I, r: [0, 1, 0, 0], s: [0.923, 0.93, 0.93] },
+        { path: 'EndTurnButton/ButtonContainer/ButtonMesh', parent: 0, ...I },
+        { path: 'EndTurnButton/ButtonContainer/ButtonMesh/WaitingText', parent: 1, ...I, p: [0, -0.15, 0] },
+      ],
+      nodes: [tri('EndTurnButton/ButtonContainer/ButtonMesh', 1)],
+    },
+    'choice.banner': one('Mulligan_Banner_Choose', 'BannerMulligan'),
+    'choice.hide': {
+      transforms: [
+        { path: 'MulliganButton', parent: -1, ...I, p: [-7.79, 1.9, 1.6] },
+        { path: 'MulliganButton/Button_FloatyButton/GameObjectContainer/ButtonFloaty2_mesh', parent: 0, ...I },
+        { path: 'MulliganButton/Button_FloatyButton/GameObjectContainerDisabled/ButtonFloaty2_mesh', parent: 0, ...I },
+      ],
+      nodes: [
+        tri('MulliganButton/Button_FloatyButton/GameObjectContainer/ButtonFloaty2_mesh', 1),
+        tri('MulliganButton/Button_FloatyButton/GameObjectContainerDisabled/ButtonFloaty2_mesh', 2),
+      ],
+    },
   };
   return {
     boards: { tavern: corner('Default_1T_Board', false), combat: corner('Default_C_Board', animated) },
@@ -445,6 +534,22 @@ describe('the screens\' kit from the section', () => {
     for (const p of [...(kit.hero?.parts ?? []), ...(kit.place.first?.groups.frame ?? []), ...kit.placeHero]) expect(p.geometry.getAttribute('position')).toBeDefined();
   });
 
+  it('the signs: the Recruit sign\'s Shop branch and its strip, the plate, the banner, the blue Hide; at their object, the root turned', async () => {
+    const kit = (await sectionKit(section(), null, 'https://pack.test/b/', () => Promise.resolve(TRI))).screens as ScreenKit;
+    expect(kit.turnSign?.parts.map((p) => p.name)).toEqual(['BaconTurnIndicator/RootObject/Shop/Mesh']);
+    expect(kit.turnSign?.strip?.name).toBe('BaconTurnIndicator/RootObject/Shop/RecruitCurvedText/Recruit_bottom_mesh');
+    expect(kit.choiceHide?.parts.map((p) => p.name)).toEqual(['MulliganButton/Button_FloatyButton/GameObjectContainer/ButtonFloaty2_mesh']);
+    expect(kit.choiceBanner?.parts.length).toBe(1);
+    // The root's place is the object's: none in the parts, its turn and scale kept.
+    const sign = kit.turnSign?.parts[0]?.matrix ?? new THREE.Matrix4();
+    expect(new THREE.Vector3().setFromMatrixPosition(sign).toArray().map((v) => +v.toFixed(6) + 0)).toEqual([0, 0, 0]);
+    const plate = kit.endTurn?.parts[0]?.matrix ?? new THREE.Matrix4();
+    expect(new THREE.Vector3().setFromMatrixScale(plate).toArray().map((v) => +v.toFixed(3))).toEqual([0.923, 0.93, 0.93]);
+    // Its grey face up (ENDTURN_WAITING's end: over about X, down 0.33): the word on WaitingText, now above the mesh.
+    const word = new THREE.Vector3().setFromMatrixPosition(kit.endTurn?.text ?? new THREE.Matrix4());
+    expect(word.y / 0.93).toBeCloseTo(-0.33 + 0.15, 4);
+  });
+
   it('the corner rig draws both faces of both tables: the still tables leave them out', async () => {
     const kit = await sectionKit(section(), null, 'https://pack.test/b/', () => Promise.resolve(TRI));
     const rig = kit.screens?.corners[0] as CornerRig;
@@ -492,17 +597,14 @@ const MAT: MatDef = { name: 'M', shader: 'Hero/Unlit/Unlit_Texture', queue: -1, 
 const part = (name: string): Part => ({ name, geometry: new THREE.BufferGeometry(), matrix: new THREE.Matrix4(), mats: [MAT], portrait: null, order: 0 });
 const FONT = { lineHeight: 80, base: 64, scaleW: 64, scaleH: 64, glyphs: new Map([['1', { x: 0, y: 0, w: 40, h: 70, xo: 0, yo: 0, adv: 40 }], ['2', { x: 0, y: 0, w: 40, h: 70, xo: 0, yo: 0, adv: 40 }]]) };
 
-function actorContext(screens: ScreenKit | null, pictures: Record<string, boolean | 'xy' | 'xz'> = {}): ActorContext {
+function actorContext(screens: ScreenKit | null, pictures: Record<string, boolean> = {}): ActorContext {
   const tex = new THREE.Texture();
   const loaded = new THREE.Texture({ width: 64, height: 16 } as never);
   const kit: Kit = { boards: { tavern: [], combat: [] }, templates: {}, ensure: () => Promise.resolve(), ...(screens ? { screens } : {}) };
   return {
     kit, tex: () => tex, digits: new Digits(FONT, tex), lang: 'ru', partnerWord: '', art: () => tex, render: () => tex,
     image: () => null, goldenOf: (id) => id,
-    text: (k) => {
-      const p = pictures[k];
-      return p ? { texture: loaded, size: [1, 0.2], plane: p === true ? null : p } : null;
-    },
+    text: (k) => (pictures[k] ? { texture: loaded, size: [1, 0.2], box: [2, 0.4] } : null),
   };
 }
 
@@ -516,6 +618,10 @@ function kitOf(): ScreenKit {
     banner: null,
     confirm: { active: [part('ConfirmButton/Button_mesh')], disabled: [part('ConfirmButton/Button_mesh grey')], text: null },
     place: {}, placeHero: [], corners: [{ ...RIG, nodes: [{ part: part('combat'), rel: new THREE.Matrix4(), branch: 'BL_CombatPhase' }, { part: part('shop'), rel: new THREE.Matrix4(), branch: 'BL_ShopPhase' }] }],
+    turnSign: { parts: [part('BaconTurnIndicator/RootObject/Shop/Mesh')], text: null, strip: part('BaconTurnIndicator/RootObject/Shop/RecruitCurvedText/Recruit_bottom_mesh') },
+    endTurn: { parts: [part('EndTurnButton/ButtonContainer/ButtonMesh')], text: new THREE.Matrix4() },
+    choiceBanner: { parts: [part('Mulligan_Banner_Choose/BannerMulligan')], text: new THREE.Matrix4() },
+    choiceHide: { parts: [part('MulliganButton/Button_FloatyButton/GameObjectContainer/ButtonFloaty2_mesh')], text: new THREE.Matrix4() },
     cornerPaths: { tavern: [], combat: [] }, clips: new Map(),
   };
 }
@@ -552,9 +658,11 @@ describe('the screens\' actors', () => {
     expect(words).toBe(1);
   });
 
-  it('the word on Reroll in its style\'s plane, at its node and size, under the token (docs/assets.md)', () => {
-    const quad = (plane: 'xy' | 'xz'): THREE.Object3D => {
-      const a = new ScreenActor(actorContext(kitOf(), { 'heroChoice.reroll': plane }));
+  it('a word faces the camera at its node and size (a standing node laid flat); the token over the word on Reroll', () => {
+    const quad = (node: THREE.Matrix4): THREE.Object3D => {
+      const kit = kitOf();
+      if (kit.hero) kit.hero.rerollText = node;
+      const a = new ScreenActor(actorContext(kit, { 'heroChoice.reroll': true }));
       a.apply(obj(KEYS.hero(0), { armor: -1, tier: 0 }), 0);
       const words: THREE.Object3D[] = [];
       a.root.traverseVisible((ob) => { if (ob instanceof THREE.Mesh && !ob.name && ob.geometry instanceof THREE.PlaneGeometry) words.push(ob); });
@@ -562,17 +670,55 @@ describe('the screens\' actors', () => {
       if (!word) throw new Error('no word');
       return word;
     };
-    const flat = quad('xz');
-    // xz: the picture's up runs along the node's +Z, its face looks out of the table (the node is not turned here).
+    // The node stands up (its XY plane upright, as Reroll's `ButtonText`): the picture's up runs along its +Z.
+    const flat = quad(new THREE.Matrix4());
     expect(new THREE.Vector3(0, 1, 0).transformDirection(flat.matrix).toArray().map((v) => +v.toFixed(6) + 0)).toEqual([0, 0, 1]);
     expect(new THREE.Vector3().setFromMatrixScale(flat.matrix).toArray().map((v) => +v.toFixed(6))).toEqual([1, 0.2, 1]);
     expect(new THREE.Vector3().setFromMatrixPosition(flat.matrix).toArray()).toEqual([0, 0, 0]);
-    expect(new THREE.Vector3(0, 1, 0).transformDirection(quad('xy').matrix).toArray().map((v) => +v.toFixed(6) + 0)).toEqual([0, 1, 0]);
-    const a = new ScreenActor(actorContext(kitOf(), { 'heroChoice.reroll': 'xz' }));
+    // A node lying flat (Hide's `UberText`, the names) keeps its own plane.
+    const lying = new THREE.Matrix4().makeRotationX(-Math.PI / 2);
+    expect(new THREE.Vector3(0, 1, 0).transformDirection(quad(lying).matrix).toArray().map((v) => +v.toFixed(6) + 0)).toEqual([0, 0, -1]);
+    const a = new ScreenActor(actorContext(kitOf(), { 'heroChoice.reroll': true }));
     a.apply(obj(KEYS.hero(0), { armor: -1, tier: 0 }), 0);
     let token = 0;
     a.root.traverse((ob) => { if (ob.name === 'BattlegroundsToken/Token') token = ob.renderOrder; });
     expect(token).toBeGreaterThan(flat.renderOrder);
+  });
+
+  it('the end turn plate: Combat in a combat, no word in the tavern (its timer is not in the file); Discover\'s words', () => {
+    const asked: string[] = [];
+    const ctx = actorContext(kitOf(), { 'endTurn.combat': true, 'choice.title': true, 'choice.hide': true });
+    const text = ctx.text;
+    ctx.text = (k) => { asked.push(k); return text?.(k) ?? null; };
+    const words = (a: ScreenActor): number => {
+      let n = 0;
+      a.root.traverseVisible((ob) => { if (ob instanceof THREE.Mesh && !ob.name && ob.geometry instanceof THREE.PlaneGeometry) n++; });
+      return n;
+    };
+    const plate = new ScreenActor(ctx);
+    plate.apply(obj(KEYS.endTurn, { used: false }), 0);
+    expect(visibleMeshes(plate)).toEqual(['EndTurnButton/ButtonContainer/ButtonMesh']);
+    expect(words(plate)).toBe(0);
+    plate.apply(obj(KEYS.endTurn, { used: true }), 0);
+    expect(words(plate)).toBe(1);
+    expect(asked).toContain('endTurn.combat');
+    for (const [k, word] of [[KEYS.choiceBanner(3), 'choice.title'], [KEYS.choiceHide(3), 'choice.hide']] as const) {
+      const a = new ScreenActor(ctx);
+      a.apply(obj(k), 0);
+      expect(words(a)).toBe(1);
+      expect(asked).toContain(word);
+    }
+  });
+
+  it('the Recruit sign: its name on the strip, the picture centred in its box (fit = box / size)', () => {
+    const a = new ScreenActor(actorContext(kitOf(), { 'phase.recruit': true }));
+    a.apply(obj(KEYS.turnSign), 0);
+    expect(visibleMeshes(a)).toContain('BaconTurnIndicator/RootObject/Shop/Mesh');
+    const strips: THREE.Object3D[] = [];
+    a.root.traverseVisible((ob) => { if (ob instanceof THREE.Mesh && ob.material instanceof THREE.ShaderMaterial && 'fit' in ob.material.uniforms) strips.push(ob); });
+    expect(strips.length).toBe(1);
+    const mat = (strips[0] as THREE.Mesh).material as THREE.ShaderMaterial;
+    expect((mat.uniforms.fit?.value as THREE.Vector2).toArray()).toEqual([2, 2]);
   });
 
   it('Confirm: grey before the pick, blue after it', () => {

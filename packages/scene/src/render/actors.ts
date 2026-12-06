@@ -28,10 +28,10 @@ export interface ActorContext {
   /** The screens' actors (screens/): offered cards and screen objects; null leaves the kind to this file. */
   actor?: (kind: ObjKind, ctx: ActorContext) => Actor | null;
   /**
-   * A picture of a string of the pack (P2f) by key, with its size at its `UberText` node and the node's plane it lies in;
-   * null when the pack has none.
+   * A picture of a string of the pack (P2f) by key, with its size at its `UberText` node and its style's box; null when
+   * the pack has none.
    */
-  text?: (key: string) => { texture: THREE.Texture; size: readonly [number, number]; plane: 'xy' | 'xz' | null } | null;
+  text?: (key: string) => { texture: THREE.Texture; size: readonly [number, number]; box: readonly [number, number] | null } | null;
 }
 
 const DIGIT_EM = 0.5;

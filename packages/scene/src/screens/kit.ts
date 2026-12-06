@@ -1,6 +1,7 @@
-// What the screens and the phase change draw, cut out of the pack's `scene` section (P2d, docs/assets.md "Hero
+// What the screens and the phase change draw, cut out of the pack's `scene` section (P2d, P2f, docs/assets.md "Hero
 // choice", "End screen", "Animators"): the hero choice's card with its frame, armor and Reroll, its banner and Confirm,
-// the end screen's frame by place, and the corners of both tables with their Animator clips.
+// the end screen's frame by place, the corners of both tables with their Animator clips, the Recruit sign, the end turn
+// plate, and a Discover's banner and Hide.
 import * as THREE from 'three';
 import type { Part } from '../render/kit.ts';
 import type { MatDef } from '../render/materials.ts';
@@ -14,7 +15,8 @@ import type { Clip, ClipsDoc } from './clips.ts';
  */
 export const SCREEN_ACTORS = [
   'hero.choice', 'hero.choice.frame', 'hero.choice.reroll', 'hero.choice.reroll.token', 'hero.choice.confirm',
-  'hero.choice.banner', 'place.screen', 'hero', 'hero.frame',
+  'hero.choice.banner', 'place.screen', 'hero', 'hero.frame', 'phase.banner', 'end.turn.button', 'choice.banner',
+  'choice.hide',
 ] as const;
 export const SCREEN_SPELLS = ['hero.armor'] as const;
 
@@ -79,6 +81,13 @@ export interface CornerRig {
 /** A corner's root (position, quaternion) and whether each branch (`BL_CombatPhase`...) is on. */
 export interface CornerPose { p: number[]; r: number[]; active: Record<string, boolean> }
 
+/** A prefab drawn whole at its object: its parts with the root's own turn and scale (its place is the object's). */
+export interface SignKit {
+  parts: Part[];
+  /** Its word's `UberText` node. */
+  text: THREE.Matrix4 | null;
+}
+
 export interface ScreenKit {
   hero: HeroOptionKit | null;
   banner: { parts: Part[]; title: THREE.Matrix4 | null } | null;
@@ -91,6 +100,17 @@ export interface ScreenKit {
   cornerPaths: { tavern: string[]; combat: string[] };
   /** Clips of `corners` once they have arrived (`loadCornerClips`; until then the corners stand in their end pose). */
   clips: Map<string, Clip>;
+  /**
+   * The Recruit sign (`phase.banner`, `BaconTurnIndicator/RootObject/Shop`) and the curved strip its name is drawn on
+   * (`Recruit_bottom_mesh`: the client renders the name into a texture the strip carries).
+   */
+  turnSign: (SignKit & { strip: Part | null }) | null;
+  /** The end turn plate right of the table (`end.turn.button`, `EndTurnButton`). */
+  endTurn: SignKit | null;
+  /** A Discover's banner (`choice.banner`: `Mulligan_Banner_Choose` with the Constructed `BannerMulligan`). */
+  choiceBanner: SignKit | null;
+  /** A Discover's Hide (`choice.hide`: `MulliganButton`, its blue `GameObjectContainer`). */
+  choiceHide: SignKit | null;
 }
 
 function name(path: string): string {
@@ -255,6 +275,46 @@ function confirm(scene: SecScene, loaded: Loaded): ScreenKit['confirm'] {
   return { active, disabled, text: text ? base.clone().multiply(text) : null };
 }
 
+/** The root's place taken out of an instance's matrices: its parts stand at their object, turned and scaled as the root. */
+function rootless(inst: SecInstance): THREE.Matrix4 {
+  const root = hierarchy(inst, true)[0] ?? new THREE.Matrix4();
+  return new THREE.Matrix4().makeTranslation(new THREE.Vector3().setFromMatrixPosition(root).negate());
+}
+
+/** A prefab as a sign at its object: the nodes `take` keeps (in `poses`) and the node of its word. */
+function sign(
+  scene: SecScene, key: string, loaded: Loaded, take: (path: string, visible: boolean) => boolean, text: string | null,
+  poses?: Readonly<Record<string, Pose>>,
+): SignKit | null {
+  const inst = scene.actors[key];
+  if (!inst) return null;
+  const base = rootless(inst);
+  const at = text ? nodeAt(inst, text, poses, true) : null;
+  return { parts: partsOf(inst, loaded, { keepRoot: true, base, take, ...(poses ? { poses } : {}) }), text: at ? base.clone().multiply(at) : null };
+}
+
+/**
+ * The end turn plate as the recording shows it in both phases (0:10, 0:14, 194.0): its grey face up, where
+ * `ENDTURN_WAITING` (clips.json, on `ButtonMesh`) ends: turned over about X and down 0.33; its word then on `WaitingText`.
+ * The yellow face is the Constructed turn's.
+ */
+const PLATE_WAITING: Record<string, Pose> = {
+  'EndTurnButton/ButtonContainer/ButtonMesh': { p: [0, -0.33, 0], r: [1, 0, 0, 0] },
+};
+
+/** The Recruit sign: the Shop branch (the Combat one is for a combat, which the recording never shows) and its strip. */
+function turnSign(scene: SecScene, loaded: Loaded): ScreenKit['turnSign'] {
+  const inst = scene.actors['phase.banner'];
+  const STRIP = '/RootObject/Shop/RecruitCurvedText/Recruit_bottom_mesh';
+  const parts = sign(scene, 'phase.banner', loaded, (path, visible) => visible && path.includes('/RootObject/Shop/') && !path.endsWith(STRIP), null);
+  if (!inst || !parts) return null;
+  const n = inst.nodes.find((x) => x.path.endsWith(STRIP));
+  const geometry = n ? loaded.geometry(n.mesh) : undefined;
+  const at = n ? hierarchy(inst, true)[n.t] : undefined;
+  const strip = n && geometry && at ? { name: n.path, geometry, matrix: rootless(inst).multiply(at), mats: [], portrait: null, order: 0 } : null;
+  return { ...parts, strip };
+}
+
 /** The pieces of each frame as the recording brings them in (14:43.9-14:44.9): frame, then the rest one after another. */
 const PIECES: Record<Placement, { root: string; groups: Record<string, readonly string[]> }> = {
   first: { root: 'Placement_1st', groups: { swords: ['swordL', 'swordR'], wings: ['wingL', 'wingR'], crown: ['crown'] } },
@@ -382,6 +442,10 @@ export function screenKit(scene: SecScene, loaded: Loaded): ScreenKit {
     corners: rigs,
     cornerPaths: cornerPaths(scene),
     clips: new Map(),
+    turnSign: turnSign(scene, loaded),
+    endTurn: sign(scene, 'end.turn.button', loaded, (_path, visible) => visible, '/ButtonMesh/WaitingText', PLATE_WAITING),
+    choiceBanner: sign(scene, 'choice.banner', loaded, (path, visible) => visible && path.includes('/BannerMulligan'), '/BannerMulligan/HeadlineText'),
+    choiceHide: sign(scene, 'choice.hide', loaded, (path, visible) => visible && path.includes('/GameObjectContainer/'), '/Button_FloatyButton/UberText'),
   };
 }
 
@@ -436,5 +500,7 @@ export function screenParts(kit: ScreenKit | null | undefined): Part[] {
     ...Object.values(kit.place).flatMap((p) => Object.values(p.groups).flat()),
     ...kit.placeHero,
     ...kit.corners.flatMap((c) => c.nodes.map((n) => n.part)),
+    ...(kit.turnSign ? [...kit.turnSign.parts, ...(kit.turnSign.strip ? [kit.turnSign.strip] : [])] : []),
+    ...[kit.endTurn, kit.choiceBanner, kit.choiceHide].flatMap((k) => k?.parts ?? []),
   ];
 }

@@ -456,7 +456,7 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
     text: (key) => {
       if (!texts.has(key)) {
         const pic = textPicture(o.pack.manifest, pack.base, o.lang, key);
-        texts.set(key, pic ? { texture: fixed.get(pic.url, [true, true], false), size: pic.size, plane: pic.plane } : null);
+        texts.set(key, pic ? { texture: fixed.get(pic.url, [true, true], false), size: pic.size, box: pic.box } : null);
       }
       return texts.get(key) ?? null;
     },

@@ -15,16 +15,21 @@ export const TEXT = {
   name: (cardId: string): string => `heroName.${cardId}`,
   /** The armor's number on its shield (0-99). */
   armor: (n: number): string => `armor.${n}`,
+  /** The Recruit sign's name, the end turn plate's word in a combat, a Discover's headline and Hide. */
+  recruit: 'phase.recruit',
+  endTurnCombat: 'endTurn.combat',
+  chooseOne: 'choice.title',
+  hide: 'choice.hide',
 } as const;
 
 /**
- * A picture of a string: its file, its size in the local units of the `UberText` node it is drawn at, and the node's
- * plane it lies in (its style's `plane`: `xz` lies flat where the node's XY plane stands up; null in a pack without it).
+ * A picture of a string: its file, its size in the local units of the `UberText` node it is drawn at, and its style's
+ * `box` (the texture a `renderOn` style is rendered into spans it, the picture centred).
  */
 export interface TextPicture {
   url: string;
   size: readonly [number, number];
-  plane: 'xy' | 'xz' | null;
+  box: readonly [number, number] | null;
 }
 
 function isObject(v: unknown): v is Record<string, unknown> {
@@ -43,9 +48,10 @@ export function textPicture(manifest: unknown, base: string, lang: Lang, key: st
   const [w, h] = own.size as unknown[];
   if (typeof w !== 'number' || typeof h !== 'number' || !(w > 0) || !(h > 0)) return null;
   const style = isObject(entry) && typeof entry.style === 'string' && isObject(manifest.text.styles) ? manifest.text.styles[entry.style] : null;
-  const plane = isObject(style) && (style.plane === 'xy' || style.plane === 'xz') ? style.plane : null;
+  const [bw, bh] = isObject(style) && Array.isArray(style.box) ? (style.box as unknown[]) : [];
+  const box = typeof bw === 'number' && typeof bh === 'number' && bw > 0 && bh > 0 ? [bw, bh] as const : null;
   try {
-    return { url: inPack(own.file, base), size: [w, h], plane };
+    return { url: inPack(own.file, base), size: [w, h], box };
   } catch {
     return null;
   }

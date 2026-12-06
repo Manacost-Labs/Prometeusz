@@ -299,9 +299,17 @@ client's data:
   shield (its number from the pick on, for the hero the file shows), Reroll with its token until the pick, the banner,
   Confirm grey until the pick and blue after it, the table darkened; after the pick the others go and the picked hero
   comes down onto ours.
-- **Discover, trinket, quest** (`Choice` step): the card renders in a row with the green line of a card to pick; at the
-  pick what it gives (hand card, trinket) arrives; in the next step the others vanish within a frame and the picked
-  card stays 0.27 s, then goes into its hand card in 0.1 s.
+- **Discover, trinket, quest** (`Choice` step): the card renders in a row with the green line of a card to pick, the
+  banner "Choose One" (`choice.banner`, at the board's bone `ChoiceBanner`) and Hide (`choice.hide`); at the pick what
+  it gives (hand card, trinket) arrives; in the next step the others, the banner and Hide vanish within a frame and the
+  picked card stays 0.27 s, then goes into its hand card in 0.1 s.
+- **Recruit sign** (`phase.banner`, `BaconTurnIndicator`): at the first tavern turn, the one the hero choice leaves
+  into, it pops up as its FSM tweens it (0.33 s), stays 0.3 s and shrinks away (0.33 s); hidden in every snapshot. The
+  recording shows it there and after the last combat only (no step of the file stands for that one), never a Combat
+  sign.
+- **End turn plate** (`end.turn.button`, at the bone `EndTurnButton`): its grey face up (the end of `ENDTURN_WAITING`),
+  "Combat" in a combat, from the middle of the table's turn; no word in the tavern, where the game shows the turn's
+  timer, which the file does not hold.
 - **End screen** (`End` step with a place): `BaconTwoScoop` by place (Duos: top 2 win) with our hero and the place's
   words, piece after piece over the greying table.
 - **Corners of the tables**: drawn by one rig per corner in every step, the combat face up in combat. When the table
@@ -310,7 +318,8 @@ client's data:
   `clips.json`), fetched after the scene starts; until the clips
   arrive the corners stand in the pose their state ends in. The tavern face is `*_ShopPhase/NCE_GroundCorners_*`, as
   the tavern table's corner FSM shows (it hides its own corner on COMBAT and shows it 1.483 s after SHOP).
-- Words are the pack's text pictures (P2f, docs/assets.md "Text pictures").
+- Words are the pack's text pictures (P2f, docs/assets.md "Text pictures"), facing the camera at their node (laid flat
+  where the node stands up); the Recruit sign's name is drawn on its curved strip (`renderOn`).
 - A pack without the screens' actors shows the offered heroes as card renders without the darkening, banner and Confirm.
 
 | Step | Screens' time, ms | Source |
@@ -321,6 +330,8 @@ client's data:
 | Discover: the others vanish / the picked one stays, flies | 17 / 270, 100 | 175.50-175.9 s |
 | end: grey / frame / swords, wings, crown | 130 / 200 + 330 / 650, 900, 1050 (+200) | 883.67-884.87 s |
 | corners into a combat / back | 1000 / 1267 | clips `*_FlipToCombat` / `*_FlipToShop` (the bottom right one 1.267 s) |
+| Recruit sign: pops up / stays / goes | 330 / 300 / 330, whole at 400 | its FSM (`iTweenScaleTo` 0.33 s, linear); 8.967-9.6 s |
+| Discover: the banner / Hide | with the cards (70) / 50 + 150 | 169.80 / 169.85-170.0 s |
 
 ## Dev page and shots
 
