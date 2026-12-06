@@ -61,6 +61,12 @@ export const HAND = {
   tilt: 12,
   /** The outermost cards sit this much lower than the middle (17 px), in world units along z. */
   arc: 0.18,
+  /**
+   * From eight cards on the recording's fan is wider and rounder (6:04 and 13:56 ten cards, 8:36 eight; QA P4e Q9):
+   * centers over ≈ 455 px, the outer cards tilted 27° with their middles ≈ 50 px (their tops ≈ 60 px) below the
+   * fan's, the whole fan ≈ 625 px across, up to the gold plaque.
+   */
+  wide: { from: 8, width: 4.37, tilt: 27, arc: 0.47 },
 } as const;
 
 /**
@@ -130,13 +136,14 @@ export function slotPosition(zone: Zone, i: number, n: number): Vec3 {
 /** Card `i` of `n` in our hand: a flat fan centered on the zone, rotated around the vertical axis. */
 export function handPlace(i: number, n: number): { pos: Vec3; rot: number } {
   const [cx, cy, cz] = HAND.center;
-  const step = n > 1 ? Math.min(HAND.step, HAND.width / (n - 1)) : 0;
+  const fan = n >= HAND.wide.from ? HAND.wide : HAND;
+  const step = n > 1 ? Math.min(HAND.step, fan.width / (n - 1)) : 0;
   const mid = (n - 1) / 2;
   const off = i - mid;
   // Where the card is between the middle (0) and an end (±1) of the fan.
   const u = mid > 0 ? off / mid : 0;
-  const rot = n >= 4 ? -u * HAND.tilt : (-off * HAND.tilt * 2) / 3;
-  const dz = -HAND.arc * u * u * Math.min(1, (n - 1) / 3);
+  const rot = n >= 4 ? -u * fan.tilt : (-off * HAND.tilt * 2) / 3;
+  const dz = -fan.arc * u * u * Math.min(1, (n - 1) / 3);
   return { pos: [cx + off * step, cy + i * 0.01, cz + dz], rot };
 }
 

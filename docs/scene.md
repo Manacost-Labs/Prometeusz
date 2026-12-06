@@ -278,7 +278,9 @@ around its shield), the flag standing in for it in a pack without it.
 
 The hand stays the pack's card renders (P2c: name, text and tier mark are in the render; the client's hand card has
 them as UberText, not as data), in the fan of the recording: four cards at x 710-1127 px, 120 px wide, the inner tops
-at 935 px and the outer ones 17 px lower, tilted ±12° (outer) and ±4°; eight to ten cards over 600-640 px. A golden
+at 935 px and the outer ones 17 px lower, tilted ±12° (outer) and ±4°; up to seven cards that fan's width and tilt.
+From eight cards on the recording's fan is wider and rounder (6:04, 8:36, 13:56): centers over ≈ 455 px, the outer
+cards tilted ±27° and ≈ 50 px lower (their tops ≈ 60 px), the whole fan ≈ 600-1240 px, up to the gold plaque. A golden
 card without a render of its own (P2f) is the dark stand-in with its name, in the footprint of a render (no taller
 than the cards beside it). Bob's tavern spell is the 3D token (125 x 160 px at (1165, 391) as the recording's
 (1167, 390)), without its price: the file has none.
