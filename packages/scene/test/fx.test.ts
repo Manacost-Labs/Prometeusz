@@ -243,6 +243,13 @@ describe('the end of an effect', () => {
     expect(inst.count(RICH.length)).toBe(0);
   });
 
+  it('a system hidden early does not cut the others short (the end of round’s burst after its stars hide)', () => {
+    const data = effect([system({ hideAt: 0.3 }), system({ path: 'Root/Late', playAt: 2.4 })]);
+    const inst = new EffectInstance(new EffectDef('late', data, () => null), { seed: 1, place: { at: [0, 0, 0], yaw: 0, scale: 1 } });
+    expect(inst.until).toBeGreaterThan(2.4);
+    expect(inst.count(2.5)).toBeGreaterThan(0);
+  });
+
   it('a looping system stops emitting at its stop, or at the game’s stop event', () => {
     const loop = effect([system({ emission: { rate: C(20), bursts: [] }, main: { ...system().main, loop: true }, stopAt: null })]);
     const held = new EffectInstance(new EffectDef('loop', loop, () => null), { seed: 1, place: { at: [0, 0, 0], yaw: 0, scale: 1 }, stopAt: 1 });

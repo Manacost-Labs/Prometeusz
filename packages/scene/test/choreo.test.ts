@@ -267,12 +267,15 @@ describe('combat order of wave 1 (AC11)', () => {
     expect(sceneAt(tl, 0).board).toBe('tavern');
   });
 
-  it('CombatEnd with dealt > 0: our hero hits theirs, the number shows dealt from the impact', () => {
+  it('CombatEnd with dealt > 0: our hero hits theirs after the stars, the number shows dealt from the impact', () => {
     const { tl } = stepOf('CombatEnd');
-    expect(tl.impact).toBe(PART.heroImpact);
+    expect(tl.impact).toBe(PART.endRoundLead + PART.heroImpact);
+    // The hero rises once the stars have burst at it and settled (video 878.5 -> 879.75).
+    expect(tl.impact).toBe(VIDEO.starsBurst + VIDEO.heroAfterStars);
+    expect(Math.min(...tl.tracks.filter((t) => t.key === 'c1').map((t) => t.start))).toBe(PART.endRoundLead);
     const number = tl.tracks.find((t) => t.prop === 'splatValue' && t.to === 4);
     expect(number?.key).toBe('c6');
-    expect(number?.start).toBe(PART.heroImpact + VIDEO.heroSplat);
+    expect(number?.start).toBe(PART.endRoundLead + PART.heroImpact + VIDEO.heroSplat);
     expect(tl.tracks.some((t) => t.key === 'c1' && t.lane === 'lunge')).toBe(true);
     expect(tl.duration).toBe(KIND_MS.CombatEnd + PAUSE);
   });
@@ -326,10 +329,10 @@ describe('CombatEnd LOSS (QA Q8)', () => {
 
   it('the opponent hero hits ours and our hero shows taken from the impact', () => {
     const tl = steps.timeline(i);
-    expect(tl.impact).toBe(PART.heroImpact);
+    expect(tl.impact).toBe(PART.endRoundLead + PART.heroImpact);
     const number = tl.tracks.find((t) => t.prop === 'splatValue' && t.to === 5);
     expect(number?.key).toBe('c1');
-    expect(number?.start).toBe(PART.heroImpact + VIDEO.heroSplat);
+    expect(number?.start).toBe(PART.endRoundLead + PART.heroImpact + VIDEO.heroSplat);
     expect(tl.tracks.some((t) => t.key === 'c6' && t.lane === 'lunge')).toBe(true);
     expect(tl.tracks.some((t) => t.key === 'c1' && t.lane === 'lunge')).toBe(false);
     expect(tl.duration).toBe(KIND_MS.CombatEnd + PAUSE);

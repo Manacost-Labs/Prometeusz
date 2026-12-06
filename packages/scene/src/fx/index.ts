@@ -10,6 +10,7 @@ import { inPack } from '../pack.ts';
 import { meshGeometry } from '../render/buffers.ts';
 import { emitterMesh, type EmitterMesh } from './emit.ts';
 import { fxEvents, impactOf, playingAt, type FxAt, type FxEvent, type FxSteps } from './track.ts';
+import { withStars, type PoolMaterial } from './stars.ts';
 import { readParticles, type ParticlesDoc, type PoolMesh, type PoolTexture } from './types.ts';
 import { EffectDef, EffectInstance, ParticleWorld, type FxAssets, type Playing } from './world.ts';
 
@@ -51,7 +52,7 @@ export function neededEffects(replay: BgReplay): Set<string> {
         break;
       case 'CombatEnd': {
         const amount = f.result === 'WIN' ? f.dealt : f.taken;
-        if (amount > 0) want.add(impactOf(amount, true)).add('hero.death');
+        if (amount > 0) want.add(impactOf(amount, true)).add('hero.death').add('end.round.hero');
         break;
       }
       case 'Buy': want.add('coins.buy'); break;
@@ -79,6 +80,7 @@ export function neededEffects(replay: BgReplay): Set<string> {
 export interface FxPools {
   readonly textures: readonly PoolTexture[];
   readonly meshes: readonly PoolMesh[];
+  readonly materials: readonly PoolMaterial[];
 }
 
 /** The steps as the effects need them: their events and lengths. */
@@ -147,6 +149,7 @@ export class SceneFx {
 
   /** Draws the effects of `clock` over `board`; none for a still step (null). `lod` at x4. */
   draw(clock: FxClock | null, board: SceneState['board'], lod: boolean): void {
+    const t0 = performance.now();
     this.frameNo++;
     let n = 0;
     if (clock && this.steps) {
@@ -166,8 +169,26 @@ export class SceneFx {
       }
     }
     this.world.frame(this.playing, n, lod);
+    if (clock) this.ahead(clock);
     if (this.instances.size > 64 && this.frameNo % 30 === 0) {
       for (const [ev, e] of this.instances) if (this.frameNo - e.used > KEEP_FRAMES) this.instances.delete(ev);
+    }
+    this.world.stats.cpu = performance.now() - t0;
+  }
+
+  /**
+   * Builds one instance a frame of what plays next (the step's events still to start, then the next step's), so a
+   * frame that shows several new effects does not build them all.
+   */
+  private ahead(clock: FxClock): void {
+    if (!this.steps) return;
+    for (const i of [clock.step, clock.step + 1]) {
+      if (i >= this.steps.count) return;
+      for (const ev of this.steps.events(i)) {
+        if ((i === clock.step && ev.start <= clock.t) || this.instances.has(ev)) continue;
+        this.instance(ev);
+        return;
+      }
     }
   }
 
@@ -239,8 +260,10 @@ export async function loadFx(
     geometry: (id) => loaded.get(id)?.geo ?? null,
   };
   const defs = new Map<string, EffectDef>();
+  const materials = new Map(pools.materials.map((m) => [m.id, m] as const));
   for (const k of keys) {
-    const def = new EffectDef(k, doc.effects[k] as ParticlesDoc['effects'][string], (id) => loaded.get(id)?.emitter ?? null);
+    const data = withStars(doc.effects[k] as ParticlesDoc['effects'][string], materials);
+    const def = new EffectDef(k, data, (id) => loaded.get(id)?.emitter ?? null);
     defs.set(k, def);
     def.data.materials.forEach((m) => { if (m?.tex) assets.texture(m.tex); });
   }

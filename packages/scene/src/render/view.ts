@@ -356,6 +356,13 @@ export class SceneView {
     for (const [i, a] of this.warm.entries()) a.apply({ ...(probes[i] as Obj), alpha: 0.5 }, 0);
     this.renderer.compile(this.scene, this.camera);
     this.crossfade.warm(this.renderer);
+    // One frame of all of it off screen: the first draw of the combat table and the particles links and uploads now,
+    // not in the frame of the board turn.
+    const off = new THREE.WebGLRenderTarget(16, 16);
+    this.renderer.setRenderTarget(off);
+    this.renderer.render(this.scene, this.camera);
+    this.renderer.setRenderTarget(null);
+    off.dispose();
     g.visible = false;
     this.boards.combat.visible = false;
     this.glow.visible = false;

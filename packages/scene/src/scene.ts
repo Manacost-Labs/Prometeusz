@@ -524,9 +524,10 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
   };
   // The dev page and the shots draw a still step's effects at a chosen moment (`debug.seek` with `fx`).
   let fxAt: { step: number; t: number; from: number } | null = null;
+  let fxOff = false;
   const draw = (now: number): void => {
     const reduced = playback.reducedMotion;
-    fx?.draw(reduced ? null : playback.fxClock ?? fxAt, playback.state.board, playback.speed >= 4);
+    fx?.draw(reduced || fxOff ? null : playback.fxClock ?? fxAt, playback.state.board, playback.speed >= 4);
     view.draw(playback.state, reduced ? 0 : (now - clock0) / 1000, playback.marks, playback.marksAlpha(marksOn), reduced ? 0 : fadeOf(playback.playing));
   };
   const frame = (now: number): void => {
@@ -612,6 +613,8 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
       programs: () => view.renderer.info.programs?.length ?? 0,
       // The particles of the last frame (K3b): live, instances, batches, left out by the budget.
       fx: () => (fx ? { ...fx.world.stats } : null),
+      // The x4 measure without particles, the baseline of what they cost.
+      fxOff: (off: boolean) => { fxOff = off; },
       fxEvents: (i: number) => fxEvents(steps.timeline(i), o.replay.steps[i] as BgStep, i)
         .map((e) => ({ effect: e.effect, key: e.key, start: Math.round(e.start), run: e.run ?? '', at: e.place.at, yaw: e.place.yaw })),
     },

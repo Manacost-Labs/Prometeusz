@@ -6,11 +6,11 @@
 // reduced motion) has no particles: the end of a step stays its snapshot.
 import type { BgStep } from '@hearthpulse/hpr';
 import { boardTurnAt, sceneAt, type Timeline } from '../choreo.ts';
-import { OPPOSING_PLAY } from '../layout.ts';
+import { FRIENDLY_PLAY, OPPOSING_PLAY } from '../layout.ts';
 import type { Obj, SceneState } from '../model.ts';
 import { CLIENT, KIND_MS, PART, VIDEO } from '../timings.ts';
-import { hashOf, STEP, type Motion } from './emit.ts';
-import type { Place } from './world.ts';
+import { hashOf, STEP, type Motion, type Vec3 } from './emit.ts';
+import type { MotionOf, Place } from './world.ts';
 
 export interface FxEvent {
   /** Key of the effect in particles.json. */
@@ -27,8 +27,8 @@ export interface FxEvent {
   readonly board: SceneState['board'];
   /** Looping systems stop emitting at this effect time (s): the game's stop event (a buff's end). */
   readonly stopAt?: number;
-  /** A system's emitter path: the attacker it rides on. */
-  readonly motion?: (si: number) => Motion | null;
+  /** A system's emitter path: the attacker it rides on, a star flying to the hero. */
+  readonly motion?: MotionOf;
 }
 
 /** Impact prefabs by the damage dealt (layout.json `m_ImpactDefHandles`, 37.2): a minion's attack and a hero's. */
@@ -52,12 +52,69 @@ const DEATH_DEBRIS = 500;
 const DEATHRATTLE_LEAD = VIDEO.impactToDeath - 580;
 /** `Card_Play_Ally_DivineShield` `Death`: the shards fly 0.6 s into it, as the shield breaks. */
 const SHIELD_SHARDS = 600;
+/**
+ * The divine shield's break drawn at this share of its size: the recording's broken ring is 87 -> 100 -> 102 px from
+ * the minion's centre over its first three frames (15.833-15.900 s), the client's data at the actor's scale give
+ * 1.37x that (QA K3a: 1.4x in R5's prototype too, the same data). Calibrated by the recording; the cause is not found.
+ */
+const SHIELD_FIT = 0.73;
 /** A knocked-out hero cracks this long after the hit (video 879.75 -> 880.1). */
 const HERO_CRACKS = 350;
 /** The buff's looping motes stop when its birth ends (the enchantment's `Death` is the game's). */
 const BUFF_LENGTH = 1.2;
 /** `Bacon_Purchase_AE_CoinThrow`: the coins fly 0.35 s into `Coin Toss`. */
 const COINS_AT = 350;
+
+/**
+ * `Bacon_BuffHeroAttack_Star0N` (clips.json, 37.2): where each of N stars stands at the end of its clip, in the space of
+ * `Missile_Root` (x, z; scale 0.2 under `StarsRoot`, 0.25 over the effect's root).
+ */
+const STAR_LAYOUTS: readonly (readonly (readonly [number, number])[])[] = [
+  [[0, 0]],
+  [[-1.43, 0.09], [1.38, 0.09]],
+  [[-1.5, 1], [1.5, 1], [0, -1.35]],
+  [[-1.43, 1.92], [1.38, 1.92], [-1.43, -1.1], [1.38, -1.1]],
+  [[-1.2, 1.9], [-1.2, -1.9], [1.2, 1.9], [1.2, -1.9], [0, 0]],
+  [[-1.2, 2.2], [1.2, 2.2], [-1.2, 0], [1.2, 0], [-1.2, -2.2], [1.2, -2.2]],
+  [[0, 0], [-1.2, 2.3], [1.2, 2.3], [2.2, 0], [1.2, -2.3], [-1.2, -2.25], [-2.2, 0]],
+];
+const MISSILE = { y: 0.25, scale: 0.2 } as const;
+/**
+ * `HeroPosition` the game sets: the hero's attack gem, where the stars land and burst (video 878.5). The FSM's default
+ * (-8.55, 0.35, -8.9) less our hero's zone centre (-7.7726, 0.0056, -8.054).
+ */
+const HERO_GEM: Vec3 = [-0.777, 0.344, -0.846];
+
+/**
+ * The end-of-round effect's moving parts: star K's trail motes ride the star from its place in the layout to the hero
+ * (the run's `move` of `mesh_Star0K`, linear: iTween ease 21), the burst at the hero (`position` to `HeroPosition`)
+ * stands there. Offsets from each system's own node.
+ */
+function starMotion(hero: Vec3): MotionOf {
+  return (_si, sys, ops) => {
+    const name = sys.path;
+    const n = ops.filter((o) => o.op === 'move' && /mesh_Star0\d$/.test(o.node ?? '')).length;
+    const p = sys.xf.p;
+    if (/HeroRoot\/FX_Hero_Flare/.test(name)) {
+      const off: Vec3 = [hero[0] - (p[0] ?? 0), hero[1] - (p[1] ?? 0), hero[2] - (p[2] ?? 0)];
+      return (_t, out) => { out[0] = off[0]; out[1] = off[1]; out[2] = off[2]; return true; };
+    }
+    const k = /Star0(\d)\//.exec(name)?.[1];
+    if (!k) return null;
+    const layout = STAR_LAYOUTS[Math.max(n, 1) - 1] ?? [];
+    const at = layout[Number(k) - 1];
+    const move = ops.find((o) => o.op === 'move' && (o.node ?? '').endsWith(`mesh_Star0${k}`));
+    if (!at || !move) return null;
+    const x0 = at[0] * MISSILE.scale - (p[0] ?? 0), y0 = MISSILE.y - (p[1] ?? 0), z0 = at[1] * MISSILE.scale - (p[2] ?? 0);
+    const x1 = hero[0] - (p[0] ?? 0), y1 = hero[1] - (p[1] ?? 0), z1 = hero[2] - (p[2] ?? 0);
+    const leave = move.t, flight = move.time ?? 0.4;
+    return (t, out) => {
+      const u = Math.min(1, Math.max(0, (t - leave) / flight));
+      out[0] = x0 + (x1 - x0) * u; out[1] = y0 + (y1 - y0) * u; out[2] = z0 + (z1 - z0) * u;
+      return true;
+    };
+  };
+}
 
 const memo = new WeakMap<Timeline, readonly FxEvent[]>();
 
@@ -160,7 +217,7 @@ function build(tl: Timeline, step: BgStep, index: number): FxEvent[] {
   if (impact !== null && kind !== 'CombatEnd') {
     for (const key of popped(tl)) {
       const o = prev.objects[key] as Obj;
-      add('divine.shield.pop', key, impact + VIDEO.shieldHold - SHIELD_SHARDS, placeOf(o));
+      add('divine.shield.pop', key, impact + VIDEO.shieldHold - SHIELD_SHARDS, { ...placeOf(o), fit: SHIELD_FIT });
     }
   }
 
@@ -257,6 +314,12 @@ function build(tl: Timeline, step: BgStep, index: number): FxEvent[] {
     if (ours && theirs && amount > 0) {
       const [hitter, hit] = won ? [ours, theirs] : [theirs, ours];
       add(impactOf(amount, true), hit.key, impact, placeOf(hit, facing(hit, hitter)));
+      // The winner's stars, one per tavern tier of ours (the opponent's run has one), from over its row to its hero.
+      const row = won ? FRIENDLY_PLAY.center : OPPOSING_PLAY.center;
+      const run = won ? String(Math.min(Math.max(step.frame.tier, 1), 7)) : 'opponent';
+      const hero: Vec3 = [hitter.x + HERO_GEM[0] - row[0], hitter.y + HERO_GEM[1] - row[1], hitter.z + HERO_GEM[2] - row[2]];
+      add('end.round.hero', hitter.key, VIDEO.starsAt, { at: [row[0], row[1], row[2]], yaw: 0, scale: 1 },
+        { ...(run === '1' ? {} : { run }), motion: starMotion(hero) });
       if (hit.health + hit.armor <= amount) add('hero.death', hit.key, impact + HERO_CRACKS, placeOf(hit));
     }
   }

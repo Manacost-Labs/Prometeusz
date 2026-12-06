@@ -97,9 +97,20 @@ export const VIDEO = {
   heroRise: 67,
   /** ...and is thrown 9 frames after it began (1145; the impact in 1153, 0.28 s). */
   heroThrow: 150,
+  /**
+   * The end of a won round (`Bacon_EndRound_BuffHeroAttack_Impact_Variable`, 878.1-879.75): the winner's stars stand
+   * over its row when the combat end begins (the effect 1.1 s in), fly to its hero at the effect's 2.0 s and burst
+   * there at 2.4 s (878.5), and the hero hits 1.25 s after the burst (879.75). The lead is the combat end's time
+   * before the hero rises.
+   */
+  starsAt: -1100,
+  starsBurst: 1300,
+  heroAfterStars: 1250,
 } as const;
 
 const HERO_IMPACT = VIDEO.heroThrow + CLIENT.moveToTarget;
+/** A combat end with damage: the hero rises once the stars have burst at it and the burst has settled. */
+const END_ROUND_LEAD = VIDEO.starsBurst + VIDEO.heroAfterStars - HERO_IMPACT;
 /** A minion's impact into its step: the birth state, then the throw (video 0.650 / 0.667 s). */
 const ATTACK_IMPACT = CLIENT.attackBirth + CLIENT.moveToTarget;
 /**
@@ -132,7 +143,7 @@ export const KIND_MS: Readonly<Record<StepKind, number>> = {
   // vanish within a frame, then the neighbours close up.
   Deaths: VIDEO.impactToDeath - (CLIENT.impactHit + PAUSE) + VIDEO.vanish + 250,
   // The hero's hit (impact at 270), then the table stays until the turn to the tavern.
-  CombatEnd: HERO_IMPACT + VIDEO.heroAfter - PAUSE,
+  CombatEnd: END_ROUND_LEAD + HERO_IMPACT + VIDEO.heroAfter - PAUSE,
   End: 1000,
 };
 
@@ -154,6 +165,8 @@ export const PART = {
   pulse: 300,
   flash: 300,
   heroImpact: HERO_IMPACT,
+  /** The combat end's hero rises after the winner's stars (`VIDEO.starsAt`), its impact this much later. */
+  endRoundLead: END_ROUND_LEAD,
   /** An Attack step of a hero: after its impact, until the combat end takes over. */
   heroAttackAfter: VIDEO.heroAfter - PAUSE - AFTER_HERO_ATTACK - PAUSE,
   /** A combat end right after the hero's own Attack step: no second hit. */

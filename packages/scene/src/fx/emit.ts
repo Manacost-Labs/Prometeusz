@@ -85,6 +85,8 @@ export interface Shape {
 export interface Sys {
   readonly index: number;
   readonly data: SystemData;
+  /** The node's own local scale (x): what the scaling mode `local` scales particles by. */
+  readonly own: number;
   readonly speed: number;
   readonly duration: number;
   readonly loop: boolean;
@@ -118,7 +120,7 @@ export interface Sys {
 
 const c = (v: CurveData | null | undefined): Curve | null => curveOf(v);
 
-export function prepareSystem(data: SystemData, index: number, mesh: (id: string) => EmitterMesh | null): Sys {
+export function prepareSystem(data: SystemData, index: number, mesh: (id: string) => EmitterMesh | null, own = 1): Sys {
   const m = data.main;
   const sh = data.shape;
   const vol = data.vol;
@@ -126,6 +128,7 @@ export function prepareSystem(data: SystemData, index: number, mesh: (id: string
   return {
     index,
     data,
+    own,
     speed: m.simSpeed > 0 ? m.simSpeed : 1,
     duration: m.duration > 0 ? m.duration : 1,
     loop: m.loop,
@@ -363,7 +366,8 @@ export function scales(sys: Sys, xf: Pose, place: number): { shape: Vec3; kin: n
     case 0:
       return { shape: [s0 * place, s1 * place, s2 * place], kin: s0 * place };
     case 1:
-      return { shape: [s0, s1, s2], kin: s0 };
+      // Local: the node's own scale only, none of its parents' or the place's.
+      return { shape: [sys.own, sys.own, sys.own], kin: sys.own };
     default:
       return { shape: [s0 * place, s1 * place, s2 * place], kin: 1 };
   }

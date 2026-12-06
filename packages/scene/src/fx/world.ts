@@ -10,7 +10,7 @@ import {
 } from './emit.ts';
 import { particleMaterial } from './materials.ts';
 import { advance, cache, ROW, sample, type Cache } from './simulate.ts';
-import type { EffectData, MaterialData } from './types.ts';
+import type { EffectData, MaterialData, OpData, SystemData } from './types.ts';
 
 /** At most this many particles are drawn in a frame (K3b budget). */
 export const PARTICLE_BUDGET = 3000;
@@ -48,7 +48,7 @@ export class EffectDef {
   constructor(key: string, data: EffectData, mesh: (id: string) => EmitterMesh | null) {
     this.key = key;
     this.data = data;
-    this.systems = data.systems.map((s, i) => prepareSystem(s, i, mesh));
+    this.systems = data.systems.map((s, i) => prepareSystem(s, i, mesh, data.transforms[s.t ?? -1]?.s[0] ?? 1));
     const subOnly = data.systems.map((s) => s.subOnly === true);
     for (const s of this.systems) for (const sub of s.subs) if (sub.type === 0 || sub.type === 2) subOnly[sub.sys] = true;
     this.subOnly = subOnly;
@@ -75,19 +75,30 @@ export class EffectDef {
   }
 }
 
-/** Where an effect plays: its root in the world (Unity), turned about Y (degrees) and scaled. */
+/** The emitter path of system `si` (`sys`) in a run whose FSM does `ops`. */
+export type MotionOf = (si: number, sys: SystemData, ops: readonly OpData[]) => Motion | null;
+
+/**
+ * Where an effect plays: its root in the world (Unity), turned about Y (degrees) and scaled as its actor (`scale`, by
+ * the systems' scaling modes); `fit` draws the whole effect larger or smaller about its root, where the recording
+ * says so (a calibration, docs/scene.md "Particles").
+ */
 export interface Place {
   readonly at: Readonly<Vec3>;
   readonly yaw: number;
   readonly scale: number;
+  readonly fit?: number;
 }
 
 export interface InstanceOptions {
   readonly run?: string | undefined;
   readonly seed: number;
   readonly place: Place;
-  /** The path of a system's emitter (the effect root's space, the place's scale applied), or null when it stays. */
-  readonly motion?: ((si: number) => Motion | null) | undefined;
+  /**
+   * The path of a system's emitter, an offset from its node (the effect root's space), or null when it stays; it gets
+   * the system and the run's FSM actions.
+   */
+  readonly motion?: MotionOf | undefined;
   /** Looping systems without a stop of their own stop emitting at this effect time (s): the game's stop event. */
   readonly stopAt?: number | undefined;
 }
@@ -132,7 +143,8 @@ export class EffectInstance {
     def.systems.forEach((sys, si) => {
       const tm = this.run.timings[si] as Timing;
       if (tm.playAt === null || def.subOnly[si]) return;
-      const motion = o.motion?.(si) ?? null;
+      const ops = (o.run ? def.data.variants?.[o.run]?.ops : undefined) ?? def.data.ops ?? [];
+      const motion = o.motion?.(si, sys.data, ops) ?? null;
       parts[si] = this.emit(sys, tm, scale, motion);
     });
     // Then the sub-emitters, where and when their parents' particles are born or die.
@@ -146,11 +158,13 @@ export class EffectInstance {
       }
     });
     this.parts = parts;
+    // The latest a system draws: its last particle's death, or its hiding before that.
     let until = 0;
     for (const p of parts) {
       if (!p) continue;
-      for (let i = 0; i < p.b.n; i++) until = Math.max(until, (p.b.born[i] as number) + (p.b.life[i] as number) / p.sys.speed);
-      if (p.tm.hideAt !== null) until = Math.min(until, Math.max(p.tm.hideAt, 0));
+      let end = 0;
+      for (let i = 0; i < p.b.n; i++) end = Math.max(end, (p.b.born[i] as number) + (p.b.life[i] as number) / p.sys.speed);
+      until = Math.max(until, p.tm.hideAt === null ? end : Math.min(end, p.tm.hideAt));
     }
     this.until = until;
   }
@@ -240,18 +254,25 @@ export class EffectInstance {
     return { sys: child, tm, b, c: cache(b.n), motion: null };
   }
 
-  /** The effect root's space (the place's scale applied) to the world: turned about Y, then moved. */
-  toWorld(x: number, y: number, z: number, out: Float64Array): void {
-    out[0] = this.place.at[0] + x * this.cos + z * this.sin;
-    out[1] = this.place.at[1] + y;
-    out[2] = this.place.at[2] - x * this.sin + z * this.cos;
+  /** The effect's calibration: everything drawn this much larger about its root. */
+  get fit(): number {
+    return this.place.fit ?? 1;
   }
 
-  /** A direction of the effect root's space in the world. */
+  /** The effect root's space (the place's scale applied) to the world: scaled by `fit`, turned about Y, moved. */
+  toWorld(x: number, y: number, z: number, out: Float64Array): void {
+    const f = this.fit;
+    out[0] = this.place.at[0] + (x * this.cos + z * this.sin) * f;
+    out[1] = this.place.at[1] + y * f;
+    out[2] = this.place.at[2] + (-x * this.sin + z * this.cos) * f;
+  }
+
+  /** A velocity of the effect root's space in the world. */
   dirToWorld(x: number, y: number, z: number, out: Float64Array): void {
-    out[0] = x * this.cos + z * this.sin;
-    out[1] = y;
-    out[2] = -x * this.sin + z * this.cos;
+    const f = this.fit;
+    out[0] = (x * this.cos + z * this.sin) * f;
+    out[1] = y * f;
+    out[2] = (-x * this.sin + z * this.cos) * f;
   }
 
   /** The place's scale times the prefab root's: what the systems scale by. */
@@ -328,12 +349,14 @@ export interface FrameStats {
   instances: number;
   batches: number;
   dropped: number;
+  /** Milliseconds the frame's particles took on the CPU (events, instances, motion, attributes). */
+  cpu: number;
 }
 
 /** The batches of every effect and the frame's writing of their attributes. */
 export class ParticleWorld {
   readonly group = new THREE.Group();
-  readonly stats: FrameStats = { particles: 0, instances: 0, batches: 0, dropped: 0 };
+  readonly stats: FrameStats = { particles: 0, instances: 0, batches: 0, dropped: 0, cpu: 0 };
   private readonly batches = new Map<string, Batch>();
   private readonly assets: FxAssets;
   private readonly s = sample();
@@ -461,11 +484,12 @@ export class ParticleWorld {
         for (let i = 0; i < pb.n; i++) {
           const age = (t - (pb.born[i] as number)) * sys.speed;
           if (age < 0 || age >= (pb.life[i] as number)) continue;
-          if (!advance(sys, part.tm, pb, part.c, i, age, S, seed, s)) continue;
+          // Past the budget a particle is not moved either: it is counted as left out.
           if (total >= PARTICLE_BUDGET || b.n >= b.capacity) {
             dropped++;
             continue;
           }
+          if (!advance(sys, part.tm, pb, part.c, i, age, S, seed, s)) continue;
           const k = b.n++;
           total++;
           let x = s.x, y = s.y, z = s.z;
@@ -473,7 +497,8 @@ export class ParticleWorld {
           inst.toWorld(x, y, z, w);
           const n = s.n;
           const pr = pb.r[i] as number;
-          let sx = pb.size[i * 3] as number, sy = pb.size[i * 3 + 1] as number, sz = pb.size[i * 3 + 2] as number;
+          const fit = inst.fit;
+          let sx = (pb.size[i * 3] as number) * fit, sy = (pb.size[i * 3 + 1] as number) * fit, sz = (pb.size[i * 3 + 2] as number) * fit;
           if (sys.sizeol) {
             const f = mmc(sys.sizeol.x, n, pr);
             sx *= f;
@@ -487,7 +512,7 @@ export class ParticleWorld {
           }
           inst.dirToWorld(s.vx, s.vy, s.vz, tmp3);
           let len = 0;
-          if (r.mode === 1) len = sx * r.lengthScale + Math.hypot(s.vx, s.vy, s.vz) * r.velocityScale;
+          if (r.mode === 1) len = sx * r.lengthScale + Math.hypot(s.vx, s.vy, s.vz) * fit * r.velocityScale;
           else if (r.mode === 4) len = sz;
           const o = k * 4;
           b.pos[o] = w[0] as number; b.pos[o + 1] = w[1] as number; b.pos[o + 2] = w[2] as number; b.pos[o + 3] = s.rot;

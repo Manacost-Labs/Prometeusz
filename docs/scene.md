@@ -170,6 +170,7 @@ keyword spells' FSM), frames of the video, or the design's starting value where 
 | Hero's stop | 1.17 short of the other hero | video frame 1153 (QA P4c, 1:1 grid): the attacker's center at y ≈ 263 px, the arch at 190, the base at 337 |
 | Hero's height at the impact | 1.0 above the table (`HERO_HIT_LIFT`) | video frame 1153: its arch over the other hero's portrait; the clip's own height is 0 from 0.167 s |
 | Hero's impact to the turn to the tavern | 800 | video 1153 -> 1203 (0.82-0.85 s) |
+| A combat end with damage: the winner's stars fly to its hero, the hero rises after them | stars from -1100 (the effect 1.1 s in when the step starts), burst at 1300, the hero's impact 1250 after it (`PART.endRoundLead` 2280 before the rise) | `Bacon_EndRound_BuffHeroAttack_Impact_Variable` FSM (stars leave at 2.0 s, burst at 2.4 s); video 878.1 (stars leave) -> 878.5 (burst) -> 879.75 (impact) |
 | ...of it the `CombatEnd` after the hero's own `Attack` step | 150 | our split of the 800 between the two steps |
 | Tavern <-> combat: the table turns over | 130 | video 804 -> 812, 26560 -> 26566 |
 | ...the table before it fading out | 2 frames (2/3, 1/3) | video 194.467 s, 442.7 s (P4e): a cross-fade of two frames; drawn once into a texture (`Crossfade`, `view.ts`), only while a step plays |
@@ -242,6 +243,53 @@ root paths, other hosts, backslashes or encoded separators; `inPack` in `src/pac
 before a geometry is made (`src/render/buffers.ts`, `readGlb`): ranges inside the buffer, attribute widths, indices
 inside the vertices; a broken file is a `PackError`, never a shorter mesh.
 
+### Particles (K3b)
+
+`src/fx/` draws the particle effects of the pack's `scene/particles.json` (K3a, docs/assets.md "Particles"): a runtime
+ported from R5's prototype (`research-particles.md` §3) with the format's types.
+
+| File | What |
+|---|---|
+| `fx/types.ts` | the file's shape (`readParticles` checks version, effects, systems) |
+| `fx/curves.ts` | MinMaxCurve / MinMaxGradient as Unity evaluates them (Hermite keys, stepped keys as `"Infinity"`), prepared into typed arrays |
+| `fx/emit.ts` | births: bursts and rate on the 1/60 s grid, rate over distance along a moving emitter, the emitter shapes (a mesh emitter's triangles by area), start values; scaling modes (hierarchy, the node's own scale for `local`, the shape only for `shape`); randoms from a hash of (seed, system, particle, channel) |
+| `fx/simulate.ts` | motion of one particle from its birth on the grid: gravity, force, velocity over lifetime (orbit too), the speed limit (dampen per 1/30 s), drag, noise (a smooth hash noise, not Unity's curl), rotation, collisions with planes that move; a cache per particle (forward continues it, a jump back restarts it) |
+| `fx/world.ts` | an effect prepared (`EffectDef`: its runs, the systems drawn, the LOD ones), an instance (`EffectInstance`: every birth of a run, sub-emitters at their parents' death or along their way), the instanced batches (one per effect and system) and the frame's attribute writing |
+| `fx/materials.ts` | one shader program for all systems (render mode, blending rule and colour rule are uniforms and blend state); colour = texture x tint x `mul` x vertex colour, the material's Unity blend factors, premultiplied and multiply shaders, card debris lit |
+| `fx/track.ts` | the lane `fx` of a step and the frame's effects (`playingAt`) |
+| `fx/stars.ts` | the stars of the end of round (mesh renderers of the prefab) as one-particle systems riding their path |
+| `fx/index.ts` | loading (only the effects the replay can play: `neededEffects`; their meshes before the first step, textures as they arrive), the instances of the events, `draw` |
+
+The lane `fx` (`fxEvents`, once per timeline) reads its times off the step's tracks, so effects keep time with the
+choreography: the impact by the damage dealt (`m_ImpactDefHandles` of the attacker: a minion's or a hero's table) at
+the defender at `tl.impact`, turned to face the attacker; the attacker's lunge (dust, pebbles, the trail riding it)
+from the throw; a divine shield's shards as the shield breaks (`impact + 1130`; the effect's shards play 0.6 s into
+it); a death's debris as the portrait goes (`Card_Play_Ally_Death` 0.5 s after its birth), the deathrattle's red smoke
+0.47 s before; a summon's motes and its dust as it lands (`SummonIn` dust at 0.983 s); a minion played from the hand
+likewise; Bob's offers landing (`SummonIn_Opponent`); a buff's sparks with its pulse (looping motes stopped at 1.2 s);
+taunt and windfury gained; a trigger's star; a purchase's coins to Bob; a sale's coins off the minion; a freeze over
+Bob's row and the mist of each frozen offer; a triple coming together in the hand; at a combat end with damage the
+winner's stars (one per our tavern tier; the opponent's run has one) from over its row to its hero, the burst there,
+the hero's hit by the damage (the hero's impact table) and a knocked-out hero. The event's seed is a hash of (step,
+object, effect).
+
+**Snapshot rule.** A still step (pause, a step key, seeking, reduced motion) has no particles: its end stays its
+snapshot. A step played right on from the one before (`Playback.fxClock`: the first step of the run played on) draws
+its own events at `t − start` and the tails of the steps before at `t + their durations − start`, a pure function of
+(step, t, first step of the run); a carried effect ends when the table turns (its board is not the frame's).
+
+**Budget.** At most 3000 particles a frame (`PARTICLE_BUDGET`; the rest is counted as dropped); at x4 with more than 8
+effects playing the LOD leaves out the dust born of other particles and the impacts' pebbles (`LOD_INSTANCES`). The
+frame allocates nothing per particle: rows of the frame lists are reused, attributes are written into the batches'
+arrays (grown only when a larger set of effects plays together). The batches are made and shown for the scene's
+warm-up compile: no program links while a step plays. `scene.debug.fx()` gives the last frame's live particles,
+instances, batches, dropped ones and its CPU time.
+
+**Calibrated by the recording.** The divine shield's break is drawn at 0.73 of its size (`SHIELD_FIT`): the client's
+data at the actor's scale give 1.37x the recording's broken ring (87 -> 100 -> 102 px over 15.833-15.900 s); QA K3a
+found the same 1.4x in R5's prototype on the same data. The cause is not found (the impact flare needs its size over
+lifetime multiplier as written; without it the flare is 17 px where the recording has 100-150).
+
 ### Where the tables come from
 
 The pack's `scene` section (P2b, docs/assets.md "scene") is the source when the manifest has it (`scene.file`,
@@ -310,6 +358,12 @@ browser, page, snapshot and the trace. When the game appears it closes the brows
 of this run and exits with 3. The dev server never serves dot folders (`.cache`) or anything outside its folders,
 whatever the spelling of the separator (`dev/serve.ts`).
 
+The particle effects have their own run (`scripts/fx-shots.ts <jobs.json>`, through `scripts/run-locked.ps1` the same
+way): frames of chosen steps at chosen moments with the particles as played on (`debug.seek(i, t, played, true)`:
+`find` an effect's n-th event and take moments from its start, a `series` of moments, a `clip` of the frame), the list
+of every step's effects, and the frame times of a combat at x4 with the particles' numbers (live, CPU p95 and max,
+programs linked while it plays), optionally with the CPU slowed down through DevTools (`trace.throttle`).
+
 The shots also check the canvas after a rejection: with every table texture answering 404 the dev page's
 `createScene` rejects with `PackError`, then `window.__retry()` creates the scene again on the same canvas with the
 textures back; `report.json` → `retry` holds both outcomes, `retry.png` the second scene.
@@ -360,6 +414,16 @@ of the x4 combat at an unlimited frame rate; the same combat is then measured ag
 - `test/choreo.test.ts` (also): the summon by `AllyInPlaySpawn` and `Actor_Summon_In`; carried splats fading from
   where they are (m7); the new row's compact start; the attacker's x1.18 at the impact; both heroes' leans (m8); the
   frame glow from the first combat; a bought card flying as its card.
+- `test/fx.test.ts` (K3b): curves and gradients against the dump's keys (the shield shards' size and limit curve,
+  their two alpha gradients, stepped keys, every MinMaxCurve mode); bursts and rate on the grid, a volume's linear
+  radius, a mesh emitter's triangles; determinism: direct = frame by frame = random steps = seeking back on an effect
+  with every module, a death sub-emitter, a moving plane and a faster clock; no particle at the end of an effect, a
+  loop stopped by the game's event; the lane on the three fixtures (impact on the defender at the impact by the
+  damage table, debris as the portrait goes, shards as the shield breaks, summons landing, distinct seeds, every
+  effect among the loaded ones); tails carried from the first step played on, none from a still step, none over
+  another board, rows reused; the budget and the LOD systems. With the pack's particles.json at hand (`HP_ASSETS_DIR`):
+  every effect and run of the client ends with no particle; impact, shield, death and deathrattle direct = frame by
+  frame on the real data.
 - `test/events.test.ts`: the kept `pack-error` (first subscriber only, after a microtask, not after `clear()`).
 - `test/kit.test.ts`: a pack model read back into Unity space (X, `v`, winding, node matrices); broken GLBs refused,
   negative offsets too.

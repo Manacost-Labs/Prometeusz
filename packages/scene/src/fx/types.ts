@@ -208,6 +208,8 @@ export interface TimingData {
 
 export interface SystemData extends TimingData {
   readonly path: string;
+  /** Index of its node in the effect's `transforms` (its own local scale). */
+  readonly t?: number;
   readonly xf: Pose;
   /** 0 local, 1 world. */
   readonly space: number;
@@ -250,8 +252,17 @@ export interface MaterialData {
   readonly vertexColor: boolean;
 }
 
+/** An action of the effect's FSM on a node, timed from the effect's start (the ones the scene reads). */
+export interface OpData {
+  readonly t: number;
+  readonly op: string;
+  readonly node?: string;
+  readonly time?: number;
+}
+
 export interface RunData {
   readonly length: number;
+  readonly ops?: readonly OpData[];
   readonly systems: readonly TimingData[];
 }
 
@@ -262,6 +273,7 @@ export interface EffectData {
   readonly span: number;
   readonly tail?: number | null;
   readonly hold?: boolean | null;
+  readonly ops?: readonly OpData[];
   readonly transforms: readonly Pose[];
   readonly systems: readonly SystemData[];
   readonly materials: readonly (MaterialData | null)[];

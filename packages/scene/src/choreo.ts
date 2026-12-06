@@ -567,7 +567,10 @@ function choreoCombat(b: Builder, step: BgStep, kind: StepKind, t: Times, heroHi
       // After the hero's own Attack step the hit has been shown: one hit, as in the game.
       if (amount > 0 && ours && theirs && !heroHitBefore) {
         const [hitter, hit] = won ? [ours.key, theirs.key] : [theirs.key, ours.key];
-        const impact = attack(b, hitter, hit, true);
+        // The winner's stars fly to its hero first (K3b, fx lane): the hero rises after them.
+        const from = b.tracks.length;
+        const impact = attack(b, hitter, hit, true) + PART.endRoundLead;
+        for (let k = from; k < b.tracks.length; k++) (b.tracks[k] as Track).start += PART.endRoundLead;
         splat(b, hit, impact + VIDEO.heroSplat, amount);
         t.impact = impact;
       } else {

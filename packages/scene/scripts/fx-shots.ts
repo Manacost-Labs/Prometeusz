@@ -39,7 +39,11 @@ interface Shot {
   /** Only this part of the 1920x1080 frame: x, y, w, h. */
   clip?: [number, number, number, number];
 }
-interface Jobs { out: string; replay: string; shots?: Shot[]; list?: boolean; trace?: { throttle?: number[]; runs?: number; from?: number; to?: number } }
+interface Jobs {
+  out: string; replay: string; shots?: Shot[]; list?: boolean;
+  /** `withoutFx`: each measure once more with the particles off (the baseline). */
+  trace?: { throttle?: number[]; runs?: number; from?: number; to?: number; withoutFx?: boolean };
+}
 
 const jobs = JSON.parse(readFileSync(process.argv[2] ?? '', 'utf8')) as Jobs;
 const out = resolve(jobs.out);
@@ -125,12 +129,16 @@ for (const shot of jobs.shots ?? []) {
     const c = shot.clip ?? [0, 0, box.width, box.height];
     await page.screenshot({ path: file, clip: { x: box.x + c[0], y: box.y + c[1], width: c[2], height: c[3] } });
   }
-  report[shot.name] = { step, kind: kinds[step], t, fx: await page.evaluate('window.__scene.debug.fx()') };
+  const key = shot.find ? events[step]?.find((e) => e.effect === shot.find?.effect)?.key ?? '' : '';
+  const at = key ? await page.evaluate<[number, number] | null>(`(() => { const s = window.__scene; const o = s.debug.state().objects[${JSON.stringify(key)}];
+    return o ? s.debug.screenOf(o) : null; })()`) : null;
+  report[shot.name] = { step, kind: kinds[step], t, start, key, at, fx: await page.evaluate('window.__scene.debug.fx()') };
 }
 await page.close();
 
-async function measure(throttle: number, from: number, to: number): Promise<Record<string, unknown>> {
+async function measure(throttle: number, from: number, to: number, fx = true): Promise<Record<string, unknown>> {
   const p = await open(false);
+  await p.evaluate(`window.__scene.debug.fxOff(${fx ? 'false' : 'true'})`);
   const cdp = await p.context().newCDPSession(p);
   await p.evaluate(`(async () => { const s = window.__scene; await s.show(${from - 1}, { animate: false, speed: 4 });
     for (let i = ${from}; i <= ${to}; i++) await s.debug.load(s.debug.textureUrls(i)); })()`);
@@ -138,21 +146,28 @@ async function measure(throttle: number, from: number, to: number): Promise<Reco
   if (throttle > 1) await cdp.send('Emulation.setCPUThrottlingRate', { rate: throttle });
   await guard('before the x4 measure');
   const programs = await p.evaluate<number>('window.__scene.debug.programs()');
-  const r = await p.evaluate<{ frames: number[]; particles: number[]; cpu: number[] }>(`(async () => {
-    const s = window.__scene; const frames = []; const particles = []; const cpu = []; let last = performance.now(); let run = true;
-    const tick = (now) => { frames.push(now - last); last = now; const f = s.debug.fx(); if (f) particles.push(f.particles); if (run) requestAnimationFrame(tick); };
+  const r = await p.evaluate<{ frames: number[]; particles: number[]; cpu: number[]; at: number[] }>(`(async () => {
+    const s = window.__scene; const frames = []; const particles = []; const cpu = []; const at = []; let last = performance.now(); let run = true; let step = ${from};
+    const tick = (now) => { frames.push(now - last); at.push(step); last = now; const f = s.debug.fx(); if (f) { particles.push(f.particles); cpu.push(f.cpu); } if (run) requestAnimationFrame(tick); };
     requestAnimationFrame(tick);
-    for (let i = ${from}; i <= ${to}; i++) await s.show(i, { animate: true, speed: 4 });
-    run = false; return { frames: frames.slice(1), particles, cpu };
+    for (let i = ${from}; i <= ${to}; i++) { step = i; await s.show(i, { animate: true, speed: 4 }); }
+    run = false; return { frames: frames.slice(1), particles, cpu, at: at.slice(1) };
   })()`);
   const linked = (await p.evaluate<number>('window.__scene.debug.programs()')) - programs;
   if (throttle > 1) await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 });
   await p.close();
-  const sorted = [...r.frames].sort((a, b) => a - b);
-  const q = (x: number): number => +(sorted[Math.min(sorted.length - 1, Math.floor(x * sorted.length))] ?? 0).toFixed(2);
+  const pct = (list: number[], x: number): number => {
+    const sorted = [...list].sort((a, b) => a - b);
+    return +(sorted[Math.min(sorted.length - 1, Math.floor(x * sorted.length))] ?? 0).toFixed(2);
+  };
   return {
-    throttle, steps: [from, to], frames: r.frames.length, p50: q(0.5), p95: q(0.95), max: +(sorted.at(-1) ?? 0).toFixed(2),
-    over50: r.frames.filter((f) => f > 50).length, programsLinkedWhilePlaying: linked, particlesMax: Math.max(0, ...r.particles),
+    throttle, fx, steps: [from, to], frames: r.frames.length, p50: pct(r.frames, 0.5), p95: pct(r.frames, 0.95),
+    max: +Math.max(0, ...r.frames).toFixed(2), over50: r.frames.filter((f) => f > 50).length,
+    programsLinkedWhilePlaying: linked, particlesMax: Math.max(0, ...r.particles),
+    fxCpuP95: pct(r.cpu, 0.95), fxCpuMax: +Math.max(0, ...r.cpu).toFixed(2),
+    // The board turn: the frames of the combat's first step (CombatStart).
+    boardTurnMax: +Math.max(0, ...r.frames.filter((_, k) => r.at[k] === from)).toFixed(2),
+    worst: r.frames.map((f, k) => [+f.toFixed(1), r.at[k] ?? 0, kinds[r.at[k] ?? 0] ?? '']).sort((a, b) => (b[0] as number) - (a[0] as number)).slice(0, 5),
   };
 }
 
@@ -172,7 +187,10 @@ if (jobs.trace) {
   }
   const runs: unknown[] = [];
   for (const throttle of jobs.trace.throttle ?? [1]) {
-    for (let k = 0; k < (jobs.trace.runs ?? 1); k++) runs.push(await measure(throttle, from, to));
+    for (let k = 0; k < (jobs.trace.runs ?? 1); k++) {
+      runs.push(await measure(throttle, from, to));
+      if (jobs.trace.withoutFx) runs.push(await measure(throttle, from, to, false));
+    }
   }
   report.trace = runs;
 }
