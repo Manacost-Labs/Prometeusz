@@ -293,7 +293,7 @@ def build_scene(client, root: Path, cache: Path, jobs: int = 4, spec_file: Path 
     layout = layout_source.layout_json(builder, spec["layout"], client.build, log)
     spell_table = builder.spell_table()
     named = builder.named_clips()
-    particles = particles_json(builder)  # after the named clips: an FSM step lasts as long as the clip it plays
+    particles = particles_json(builder, named)  # after the named clips: an FSM step lasts as long as its clip
     link_instances([boards, actors, spells], particles["effects"])
     scene = {
         "version": SCENE_VERSION,

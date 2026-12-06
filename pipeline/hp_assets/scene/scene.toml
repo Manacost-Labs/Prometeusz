@@ -272,8 +272,9 @@ names = ["AllyInPlay_ReadyAttack", "AllyInPlay_FinishAttack", "AllyAttack_IMPACT
 # `Birth` event, else the start state; an effect without an FSM plays every system at once, as its Spell does),
 # setup (states that ran before t = 0: their end values are the effect's pose), branch (state -> event to follow out of
 # a state that tests the card), stop (the state or event that ends a lasting effect), hold (looping systems the scene
-# stops: the effect lasts while its tag does), variants (name -> branch overrides: other runs of the same FSM, exported
-# as ops), fsm (node of the FSM, default: the root's).
+# stops: the effect lasts while its tag does), finish (looping systems nothing stops end where the FSM run ends at a
+# state with nowhere to go: the spell is done), variants (name -> branch overrides: other runs of the same FSM, each
+# with its own timing), fsm (node of the FSM, default: the root's).
 
 # Attack impact at the target by damage (layout.attack m_ImpactDefHandles): Small, regular, Large, Mega.
 [effects."impact.small"]
@@ -321,7 +322,8 @@ prefab = "Bacon_EndRound_BuffHeroAttack_Impact_Variable"
 play = "Death"
 branch = { "Get Tier 2" = "Friendly", "Get Tier" = "1", "Check for Damage Cap" = "playFX" }
 variants = { "opponent" = { "Get Tier 2" = "Opponent" }, "2" = { "Get Tier" = "2" }, "3" = { "Get Tier" = "3" }, "4" = { "Get Tier" = "4" }, "5" = { "Get Tier" = "5" }, "6" = { "Get Tier" = "6" }, "7" = { "Get Tier" = "7" }, "capped" = { "Check for Damage Cap" = "1" } }
-why = "end of a won round (video 878.1): stars fly from the board to the hero (Missile_Root clips Bacon_BuffHeroAttack_Star0N, iTweenMoveTo to the FSM variable HeroPosition the code sets), then FX_Hero_Flare at the hero. The FSM picks Tier 01-07 by a tag (one star per tier: the event names; which tag is code) and Impact or a capped Bounce N"
+finish = true
+why = "end of a won round (video 878.1): stars fly from the board to the hero (Missile_Root clips Bacon_BuffHeroAttack_Star0N, iTweenMoveTo to the FSM variable HeroPosition the code sets), then FX_Hero_Flare at the hero. The FSM picks Tier 01-07 by a tag (one star per tier: the event names; which tag is code) and Impact or a capped Bounce N. Capped: the looping bubble and ricochet glow at the hero run until Capped Impact ends the FSM at NoneState (3.9 s)"
 
 [effects.attack]
 prefab = "Card_Play_Ally_Friendly_Attack"

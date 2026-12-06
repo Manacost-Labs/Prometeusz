@@ -154,7 +154,9 @@ class Pool:
             self.textures[key] = entry
         return self.textures[key]
 
-    def material(self, obj, encode: Callable[[object], bytes] | None = None) -> str:
+    def material(self, obj, encode: Callable[[object], bytes] | None = None, encoded: tuple[str, ...] = ()) -> str:
+        """A material written once; `encode` writes the textures of the `encoded` slots (the particles' main texture
+        as lossy WebP), the other slots as the pool does."""
         key = (obj.assets_file.name, obj.path_id)
         if key not in self.materials:
             tree = self.unity.tree(obj)
@@ -165,7 +167,7 @@ class Pool:
                 if target is None:
                     (missing if env["m_Texture"].get("m_PathID") else empty).append(slot)
                     continue
-                texture = self.texture(target, encode)
+                texture = self.texture(target, encode if slot in encoded else None)
                 if "file" not in texture:
                     missing.append(slot)
                     continue

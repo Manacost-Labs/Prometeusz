@@ -310,12 +310,16 @@ def state_ops(state: dict, owner: str) -> list[dict]:
     return [op for op in (node_op(action, owner) for action in state["actions"]) if op is not None]
 
 
-def state_length(state: dict, clip_length: Callable[[str], float | None] = lambda name: None) -> float:
-    """How long a state runs before FINISHED: its Wait, else the longest tween or ease, else a played clip's length
-    (AnimationPlaythroughAction waits for its clip). Sounds are not timed: their length is not in the FSM."""
+ClipLength = Callable[[str, dict | None], float | None]  # (clip name, the action's target) -> seconds
+
+
+def state_length(state: dict, clip_length: ClipLength = lambda name, target: None, owner: str = "") -> float:
+    """How long a state runs before FINISHED: its Wait (a RandomWaitAction at its longest), else the longest tween or
+    ease, else a played clip's length (AnimationPlaythroughAction waits for its clip, looked up on the node it plays
+    on). Sounds are not timed: their length is not in the FSM."""
     actions = [a for a in state["actions"] if a.get("enabled", True)]
     waits = [_seconds(a["params"].get("time")) for a in actions if a["action"] == "Wait"]
-    waits += [max(_seconds(a["params"].get("min")), _seconds(a["params"].get("max"))) for a in actions
+    waits += [max(_seconds(a["params"].get("m_MinTime")), _seconds(a["params"].get("m_MaxTime"))) for a in actions
               if a["action"] == "RandomWaitAction"]
     if waits:
         return max(waits)
@@ -325,7 +329,8 @@ def state_length(state: dict, clip_length: Callable[[str], float | None] = lambd
         if action["action"].startswith(TIMED_ACTIONS) and "time" in params:
             longest = max(longest, _seconds(params.get("delay")) + _seconds(params.get("time")))
         elif action["action"] == "AnimationPlaythroughAction":
-            longest = max(longest, clip_length(_value(params.get("m_AnimName")) or "") or 0.0)
+            name = _value(params.get("m_AnimName")) or ""
+            longest = max(longest, clip_length(name, _target(action, owner)) or 0.0)
     return longest
 
 
@@ -344,7 +349,7 @@ def entry_state(fsm: dict, entry: str | None) -> str:
 
 
 def timeline(fsm: dict, entry: str | None, owner: str, branch: dict[str, str] | None = None,
-             clip_length: Callable[[str], float | None] = lambda name: None) -> dict:
+             clip_length: ClipLength = lambda name, target: None) -> dict:
     """Ops of the states an effect runs through from `entry`, each at its time from the entry: a state hands over on
     FINISHED after `state_length`, or on the event `branch` names for it (a state that tests a tag). The chain ends
     at a state with nowhere to go on FINISHED (it waits for the game's next event), or at one already run.
@@ -364,7 +369,7 @@ def timeline(fsm: dict, entry: str | None, owner: str, branch: dict[str, str] | 
         for op in state_ops(state, owner):
             delay = op.pop("delay", 0.0)
             ops.append({"t": round(t + delay, 6), **op, "state": name})
-        length = state_length(state, clip_length)
+        length = state_length(state, clip_length, owner)
         event = branch.get(name, "FINISHED")
         following = next((tr["to"] for tr in state["transitions"] if tr["event"] == event), None)
         last = state

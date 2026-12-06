@@ -26,7 +26,8 @@ from hp_assets.scene.verify import PARTICLES_VERSION, SCENE_VERSION
 
 QUALITY = 90  # lossy WebP of particle textures (R5: 59 textures 4.4 MB in the client, 0.74 MB at q90)
 PART_FIELDS = {f.name for f in dataclass_fields(Part)}
-EFFECT_FIELDS = PART_FIELDS | {"play", "stop", "setup", "branch", "variants", "fsm", "hold"}
+EFFECT_FIELDS = PART_FIELDS | {"play", "stop", "setup", "branch", "variants", "fsm", "hold", "finish"}
+POSE_OPS = ("scale", "position", "move")
 
 BLEND_FACTORS = ("Zero", "One", "DstColor", "SrcColor", "OneMinusDstColor", "SrcAlpha", "OneMinusSrcColor", "DstAlpha",
                  "OneMinusDstAlpha", "SrcAlphaSaturate", "OneMinusSrcAlpha")
@@ -148,9 +149,12 @@ def shader_state(tree: dict) -> dict | None:
         return None
     state = drawn["m_State"]
     target = state["rtBlend0"] if "rtBlend0" in state else state["rtBlend"][0]
+    props = form.get("m_PropInfo", {}).get("m_Props", [])
     return {
         "shader": form.get("m_Name", ""),
-        "props": [p["m_Name"] for p in form.get("m_PropInfo", {}).get("m_Props", [])],
+        "props": [p["m_Name"] for p in props],
+        # what Unity takes for a property the material does not set (a state bound to `[_SrcBlend]`)
+        "defaults": {p["m_Name"]: p["m_DefValue[0]"] for p in props if "m_DefValue[0]" in p},
         "pass": state.get("m_Name", ""),
         "src": _state_value(target["srcBlend"]), "dst": _state_value(target["destBlend"]),
         "srcA": _state_value(target["srcBlendAlpha"]), "dstA": _state_value(target["destBlendAlpha"]),
@@ -160,36 +164,50 @@ def shader_state(tree: dict) -> dict | None:
     }
 
 
-def resolved(value: dict, floats: dict) -> float | None:
-    """A state value; one the shader reads from a material property takes the material's float."""
-    if value["prop"] and value["prop"] in floats:
-        return floats[value["prop"]]
+def resolved(value: dict, floats: dict, defaults: dict | None = None) -> float | None:
+    """A state value; one the shader reads from a material property takes the material's float, else the
+    property's default in the shader."""
+    if value["prop"]:
+        if value["prop"] in floats:
+            return floats[value["prop"]]
+        if defaults and value["prop"] in defaults:
+            return defaults[value["prop"]]
     return value["val"]
 
 
-def factor(value: dict, floats: dict) -> str | None:
-    number_ = resolved(value, floats)
+def factor(value: dict, floats: dict, defaults: dict | None = None) -> str | None:
+    number_ = resolved(value, floats, defaults)
     if number_ is None:
         return None
     index = int(number_)
     return BLEND_FACTORS[index] if 0 <= index < len(BLEND_FACTORS) else None
 
 
+def material_number(value: float | str) -> float | str:
+    """A material value of the pool: a number, or "Infinity"/"NaN" as the pool writes a non-finite one."""
+    return number(value) if isinstance(value, int | float) else value
+
+
 def particle_material(material: dict, state: dict | None, textures: dict[str, dict]) -> dict:
     """What the particle runtime draws a material with: blend factors (the material's floats where the shader reads
     them: `Particles_Transparent` `_RgbSrcBlend`/`_RgbDstBlend`, `FX/CommonFX`), colour property and multiplier, the
-    main texture (`_MainTex`, URP `_BaseMap`). The multiplier is the one R5 matched to the video: x2 for a legacy
-    `_TintColor`, `_Intensity` where the shader has it, x1 for `_Color` (`Hero/Particle/Particle Additive` takes
-    `_Color`)."""
+    main texture (`_MainTex`, URP `_BaseMap`). The multiplier is the one R5 matched to the video (`mulFrom`):
+    `_Intensity` where the shader has it, x2 for a legacy `_TintColor` on a blended shader, else x1 (`_Color`:
+    `Hero/Particle/Particle Additive`; an opaque shader such as `Hero/Diffuse/Diffuse` is not a particle blend)."""
     floats, colors = material.get("floats", {}), material.get("colors", {})
     props = state["props"] if state else []
+    defaults = state.get("defaults", {}) if state else {}
     color_prop = next((p for p in COLOR_PROPS if p in props and p in colors), None)
     if color_prop is None:
         color_prop = next((p for p in COLOR_PROPS if p in colors), None)
+    opaque = state is not None and (factor(state["src"], floats, defaults),
+                                    factor(state["dst"], floats, defaults)) == ("One", "Zero")
     if "_Intensity" in props and "_Intensity" in floats:
-        multiplier = floats["_Intensity"]
+        multiplier, source = floats["_Intensity"], "intensity"
+    elif color_prop == "_TintColor" and not opaque:
+        multiplier, source = 2.0, "tintColor"
     else:
-        multiplier = 2.0 if color_prop == "_TintColor" else 1.0
+        multiplier, source = 1.0, "none"
     slots = material.get("tex", {})
     main = next((slots[slot] for slot in MAIN_TEXTURES if slot in slots), None)
     result = {
@@ -199,8 +217,9 @@ def particle_material(material: dict, state: dict | None, textures: dict[str, di
         "keywords": material.get("keywords", []),
         "queue": material.get("queue", -1),
         "colorProp": color_prop,
-        "tint": [number(c) for c in colors.get(color_prop, [1.0, 1.0, 1.0, 1.0])] if color_prop else [1.0] * 4,
-        "mul": number(multiplier),
+        "tint": [material_number(c) for c in colors.get(color_prop, [1.0] * 4)] if color_prop else [1.0] * 4,
+        "mul": material_number(multiplier),
+        "mulFrom": source,
         "tex": main["tex"] if main and "file" in textures.get(main["tex"], {}) else None,
         "texST": [number(v) for v in (*main["scale"], *main["offset"])] if main else [1.0, 1.0, 0.0, 0.0],
     }
@@ -208,12 +227,16 @@ def particle_material(material: dict, state: dict | None, textures: dict[str, di
         result["state"] = None
         return result
     result.update({
-        "src": factor(state["src"], floats), "dst": factor(state["dst"], floats),
-        "srcA": factor(state["srcA"], floats), "dstA": factor(state["dstA"], floats),
-        "op": resolved(state["op"], floats), "zWrite": bool(resolved(state["zWrite"], floats)),
-        "zTest": resolved(state["zTest"], floats), "cull": resolved(state["cull"], floats),
+        "src": factor(state["src"], floats, defaults), "dst": factor(state["dst"], floats, defaults),
+        "srcA": factor(state["srcA"], floats, defaults), "dstA": factor(state["dstA"], floats, defaults),
+        "op": resolved(state["op"], floats, defaults), "zWrite": bool(resolved(state["zWrite"], floats, defaults)),
+        "zTest": resolved(state["zTest"], floats, defaults), "cull": resolved(state["cull"], floats, defaults),
     })
-    result["vertexColor"] = (result["src"], result["dst"]) != ("One", "Zero")
+    result["vertexColor"] = not opaque
+    unset = sorted({v["prop"] for k, v in state.items() if isinstance(v, dict) and v.get("prop")
+                    and v["prop"] not in floats})
+    if unset:  # the shader's defaults stood in (none in 37.2)
+        result["shaderDefaults"] = unset
     return result
 
 
@@ -284,9 +307,9 @@ def covers(op: dict, path: str) -> bool:
     return node is not None and (node == path or (bool(op.get("children")) and path.startswith(node + "/")))
 
 
-def apply_setup(transforms: list[dict], ops: list[dict]) -> list[dict]:
-    """Transforms after the setup states' ops have run to their end values: SetScale/iTweenScaleTo, local
-    SetPosition/iTweenMoveTo, ActivateGameObject (R5: the shield's root is scale 0 in the prefab, 1 by its FSM)."""
+def apply_ops(transforms: list[dict], ops: list[dict]) -> list[dict]:
+    """Transforms after `ops` have run to their end values: SetScale/iTweenScaleTo, local SetPosition/iTweenMoveTo,
+    ActivateGameObject (R5: the shield's root is scale 0 in the prefab, 1 after its birth states)."""
     by_path = {t["path"]: i for i, t in enumerate(transforms)}
     result = [dict(t) for t in transforms]
     for op in ops:
@@ -302,6 +325,13 @@ def apply_setup(transforms: list[dict], ops: list[dict]) -> list[dict]:
         elif op["op"] == "active":
             target["active"] = op["value"]
     return result
+
+
+def pose_at(transforms: list[dict], ops: list[dict], t: float) -> list[dict]:
+    """The transforms at `t` of a run: its scale and local moves that ended by then, at their end values. A tween
+    still running at `t` is not applied (in 37.2 none runs when a system starts)."""
+    return apply_ops(transforms, [op for op in ops if op["op"] in POSE_OPS
+                                  and op["t"] + op.get("time", 0.0) <= t + 1e-9])
 
 
 class Activity:
@@ -348,11 +378,11 @@ class EffectReader:
 
     def material(self, owner, pointer) -> int:
         """Index into the effect's `materials` of a renderer's material (-1 for none); the material and its textures
-        go into the scene pool, particle textures as lossy WebP."""
+        go into the scene pool, the main texture as lossy WebP (ramps and second textures stay lossless)."""
         target = self.unity.deref(owner, pointer)
         if target is None:
             return -1
-        material_id = self.pool.material(target, particle_webp)
+        material_id = self.pool.material(target, particle_webp, MAIN_TEXTURES)
         if material_id not in self._material_index:
             entry = self.pool.entry("material", material_id)
             shader = self.unity.deref(target, self.unity.tree(target)["m_Shader"])
@@ -633,31 +663,36 @@ def system_span(system: dict) -> float:
     emits = (rate is not None and largest(rate) > 0) or "rateOverDistance" in emission
     bursts = [b["t"] + max(0, (b["cycles"] or 1) - 1) * b["interval"] for b in emission.get("bursts", [])]
     emitting = float(main["duration"]) if emits else max(bursts or [0.0])
-    speed = float(main["simSpeed"]) or 1.0
-    return (largest(main["delay"]) + emitting + largest(main["lifetime"])) / speed
+    return (largest(main["delay"]) + emitting + largest(main["lifetime"])) / speed(system)
+
+
+def speed(system: dict) -> float:
+    return float(system["main"]["simSpeed"]) or 1.0
+
+
+def lifetime(system: dict) -> float:
+    """How long a particle born last can live, in the effect's seconds."""
+    return largest(system["main"]["lifetime"]) / speed(system)
 
 
 def finish_times(systems: list[dict]) -> None:
-    """`end` of each system that plays: when its last particle can die (a looping one emits until `stopAt`); a
-    sub-emitter's particles die at most one span after its parent's end."""
+    """`end` of each system that plays: when its last particle can die. A looping one emits until `stopAt`, a hidden
+    one ends at `hideAt`; a sub-emitter's particles die at most one span after its parent's end."""
     for system in systems:
         start = system["playAt"]
         if start is None or system.get("subOnly"):
             system["end"] = None
             continue
-        hide = system.get("hideAt")
+        stop, hide = system.get("stopAt"), system.get("hideAt")
         if system["main"]["loop"]:
-            stop = system.get("stopAt")
-            end = None if stop is None else stop + largest(system["main"]["lifetime"]) / (
-                float(system["main"]["simSpeed"]) or 1.0)
-            if hide is not None:
-                end = hide if end is None else min(end, hide)
-            system["end"] = None if end is None else number(end)
-            continue
-        span = system_span(system)
-        if system.get("stopAt") is not None:
-            span = min(span, system["stopAt"] - start + largest(system["main"]["lifetime"]))
-        system["end"] = number(start + span if hide is None else min(start + span, hide))
+            end = None if stop is None else stop + lifetime(system)
+        else:
+            end = start + system_span(system)
+            if stop is not None:
+                end = min(end, stop + lifetime(system))
+        if hide is not None:
+            end = hide if end is None else min(end, hide)
+        system["end"] = None if end is None else number(end)
     for _ in range(len(systems)):  # chains of sub-emitters, at most one level per pass
         for system in systems:
             if system["end"] is None:
@@ -670,6 +705,52 @@ def finish_times(systems: list[dict]) -> None:
                         child["end"] = end
 
 
+TIMING = ("playAt", "stopAt", "hideAt", "playOn", "stopOn", "stopFrom", "end")
+
+
+def run_timing(system: dict, run: dict, stop: dict | None, activity: Activity, entry: dict) -> dict:
+    """When a system plays in one run of the FSM: `playAt`/`stopAt`/`hideAt` (seconds from the effect's start),
+    `playOn`/`stopOn` (`{event, t}`: t from the stop event), whether its renderer is shown when it plays. With
+    `finish`, a looping system nothing stops ends where the run does when the run ends at a state with nowhere to go
+    (the spell is done: end of round, capped damage)."""
+    path = system["path"]
+    start = None
+    for t in [op["t"] for op in run["ops"] if op["op"] == "play" and covers(op, path)]:
+        if activity.at(path, t):
+            start = t
+            break
+    if start is None and system["main"]["playOnAwake"]:
+        start = activity.first_active(path)
+    if system.get("subOnly"):  # plays where and when its parent's particles are born or die
+        start = None
+    result: dict = {"playAt": start}
+    stops = [op["t"] for op in run["ops"] if op["op"] == "stop" and covers(op, path)
+             and start is not None and op["t"] >= start]
+    result["stopAt"] = min(stops) if stops else None
+    # hiding a playing system's renderer ends what it draws (end of round: Impact hides Missile_Root and the
+    # looping motes of its stars)
+    hides = [op["t"] for op in run["ops"] if op["op"] == "show" and not op["visible"] and covers(op, path)
+             and start is not None and op["t"] > start]
+    if hides:
+        result["hideAt"] = min(hides)
+    if stop is not None:
+        event = entry["stop"]
+        stop_plays = [op["t"] for op in stop["ops"] if op["op"] == "play" and covers(op, path)]
+        stop_stops = [op["t"] for op in stop["ops"] if op["op"] == "stop" and covers(op, path)]
+        if stop_plays and start is None:
+            result["playOn"] = {"event": event, "t": min(stop_plays)}
+        if stop_stops:
+            result["stopOn"] = {"event": event, "t": min(stop_stops)}
+    if (entry.get("finish") and system["main"]["loop"] and start is not None and result["stopAt"] is None
+            and "hideAt" not in result and "stopOn" not in result and run["waits"] is None):
+        result["stopAt"], result["stopFrom"] = run["end"], "end"
+    when = start if start is not None else 0.0
+    shows = [op for op in run["ops"] if op["op"] == "show" and covers(op, path) and op["t"] <= when + 1e-9]
+    render = system["render"]
+    result["visible"] = bool(render["mode"] != 5 and render["mat"] >= 0 and (not shows or shows[-1]["visible"]))
+    return result
+
+
 def effect_spec(key: str, entry: dict) -> dict:
     if unknown := set(entry) - EFFECT_FIELDS - {"why"}:
         raise ValueError(f"scene.toml: unknown fields {sorted(unknown)} in effects.{key}")
@@ -677,11 +758,13 @@ def effect_spec(key: str, entry: dict) -> dict:
 
 
 class EffectBuilder:
-    """Builds `particles.json` from the `[effects]` of `scene.toml` on a SceneBuilder (its walker, pool, FSMs)."""
+    """Builds `particles.json` from the `[effects]` of `scene.toml` on a SceneBuilder (its walker, pool, FSMs);
+    `named` maps the clip names `scene.toml` lists to their ids (the actor's clips an FSM plays by name)."""
 
-    def __init__(self, builder) -> None:
+    def __init__(self, builder, named: dict[str, str] | None = None) -> None:
         self.builder = builder
         self.unity, self.pool = builder.unity, builder.pool
+        self.named = named or {}
         self._states: dict[tuple, dict | None] = {}
 
     def shader_state(self, shader) -> dict | None:
@@ -693,9 +776,27 @@ class EffectBuilder:
                 self._states[key] = None
         return self._states[key]
 
-    def clip_length(self, name: str) -> float | None:
-        return next((float(c["length"]) for c in self.pool.clips.values() if c.get("name") == name
-                     and isinstance(c.get("length"), int | float)), None)
+    def clip_lengths(self, key: str, instance) -> Callable[[str, dict | None], float | None]:
+        """The length of the clip an AnimationPlaythroughAction plays: among the clips of the node it plays on, or for
+        the actor (`{var}`) the named clip; by name anywhere in the pool only as a last resort, logged (FBX clips
+        share names such as `Take 001`)."""
+        on_node = {a["path"]: [c for c in [*a.get("clips", []), a.get("default")] if c] for a in instance.animations}
+
+        def length(name: str, target: dict | None) -> float | None:
+            if target and "node" in target:
+                ids = on_node.get(target["node"], [])
+            else:
+                ids = [self.named[name]] if name in self.named else []
+            for clip_id in ids:
+                clip = self.pool.entry("clip", clip_id)
+                if clip is not None and clip.get("name") == name:
+                    return float(clip["length"])
+            found = next((float(c["length"]) for c in self.pool.clips.values() if c.get("name") == name), None)
+            if found is not None:
+                self.builder.log(f"  effect {key}: clip {name} found by name only ({found} s)")
+            return found
+
+        return length
 
     def effects(self) -> dict:
         result = {}
@@ -741,32 +842,40 @@ class EffectBuilder:
         fsm_keys = self.builder.add_fsms(f"effect:{key}", instance)
         fsm, owner = self.fsm_of(key, entry, instance, fsm_keys)
         root = instance.transforms[0]["path"]
+        clip_length = self.clip_lengths(key, instance)
         setup_ops: list[dict] = []
+        runs: dict[str | None, tuple[dict, dict | None]] = {}
         if fsm is not None:
             states = {s["name"]: s for s in fsm["states"]}
             for name in entry.get("setup", []):
                 if name not in states:
                     raise MissingObject(f"effects.{key}: FSM {fsm['name']!r} has no state {name!r}")
-                setup_ops += fsm_source.state_ops(states[name], owner)
+                setup_ops += [{k: v for k, v in op.items() if k != "delay"}
+                              for op in fsm_source.state_ops(states[name], owner)]
+            branches = {None: entry.get("branch", {})}
+            branches.update({name: {**entry.get("branch", {}), **overrides}
+                             for name, overrides in entry.get("variants", {}).items()})
             try:
-                play = fsm_source.timeline(fsm, entry.get("play"), owner, entry.get("branch"), self.clip_length)
-                stop = (fsm_source.timeline(fsm, entry["stop"], owner, entry.get("branch"), self.clip_length)
-                        if "stop" in entry else None)
+                for name, branch in branches.items():
+                    play = fsm_source.timeline(fsm, entry.get("play"), owner, branch, clip_length)
+                    stop = (fsm_source.timeline(fsm, entry["stop"], owner, branch, clip_length)
+                            if "stop" in entry else None)
+                    runs[name] = (play, stop)
             except KeyError as error:
                 raise MissingObject(f"effects.{key}: {error.args[0]}") from error
         else:
-            if "play" in entry or "stop" in entry or "setup" in entry:
+            if any(field in entry for field in ("play", "stop", "setup", "variants")):
                 raise MissingObject(f"effects.{key}: {entry['prefab']} has no FSM to play from")
             # no FSM: the Spell plays every system when the game starts it (impacts: R5, all at the hit)
-            play = {"ops": [{"t": 0.0, "op": "play", "node": root, "children": True, "state": None}],
-                    "states": [], "end": 0.0, "waits": None}
-            stop = None
-        transforms = apply_setup(instance.transforms, setup_ops)
+            runs[None] = ({"ops": [{"t": 0.0, "op": "play", "node": root, "children": True, "state": None}],
+                           "states": [], "end": 0.0, "waits": None}, None)
+        transforms = apply_ops(instance.transforms, setup_ops)  # the pose at t = 0
         world = matrices(transforms)
         reader = EffectReader(self.unity, self.pool, instance, self.shader_state)
         particle_fx = [fx for fx in instance.fx if fx["ps"] is not None and kept(fx["path"])]
         ps_index = {fx["ps"].path_id: i for i, fx in enumerate(particle_fx)}
         index = {t["path"]: i for i, t in enumerate(transforms)}
+        play, stop = runs[None]
 
         def planes(module: dict) -> list[dict]:
             found = []
@@ -796,37 +905,52 @@ class EffectBuilder:
                     systems[sub["sys"]]["subOnly"] = True
                     if sub["props"] & 1:  # SubEmitterProperties.InheritColor
                         systems[sub["sys"]]["inheritColor"] = True
-        activity = Activity(transforms, play["ops"])
-        for system in systems:
-            self.timing(system, play, stop, activity, entry)
-        finish_times(systems)
-        ends = [s["end"] for s in systems if s["end"] is not None]
+        trails = [reader.trail_renderer(fx) for fx in instance.fx if fx["trail"] is not None and kept(fx["path"])]
+        trail_time = max([t["time"] for t in trails] or [0.0])
+        timed = {name: self.time_run(systems, run, run_stop, transforms, world, entry, trail_time)
+                 for name, (run, run_stop) in runs.items()}
+        main = timed.pop(None)
+        for system, timing in zip(systems, main["systems"], strict=True):
+            visible, planes = timing.pop("visible"), timing.pop("planes", None)
+            system.update(timing)
+            system["render"]["visible"] = visible
+            if planes is not None:
+                system["collision"]["planes"] = planes
         result = {
             "prefab": entry["prefab"], "source": instance.source, "why": entry.get("why", ""), "root": root,
             "fsm": fsm_keys, "drivenBy": owner or None, "play": play["states"][0][0] if play["states"] else None,
             "ops": play["ops"], "states": play["states"], "fsmEnd": play["end"], "waits": play["waits"],
-            "length": number(max(ends or [0.0])),
+            "runLength": main["length"],
+            "length": number(max([main["length"], *(v["length"] for v in timed.values())])),
+            "span": number(max([main["span"], *(v["span"] for v in timed.values())])),
             "transforms": transforms, "systems": systems, "materials": reader.materials,
         }
         if setup_ops:
             result["setup"] = setup_ops
         if stop is not None:
-            result.update(stopEvent=entry["stop"], stopOps=stop["ops"], stopStates=stop["states"])
-            tails = [s["playOn"]["t"] + system_span(s) for s in systems if s.get("playOn")]
-            tails += [s["stopOn"]["t"] + largest(s["main"]["lifetime"]) for s in systems
-                      if s.get("stopOn") and not s.get("playOn")]
-            result["tail"] = number(max(tails or [0.0]))
-        if entry.get("hold"):
-            result["hold"] = True
-        if fsm is not None and entry.get("variants"):
-            # other branches of the same FSM (the end-of-round stars by the tested tag): ops only, the systems'
-            # playAt/stopAt follow from them by the same rule
+            result.update(stopEvent=entry["stop"], stopOps=stop["ops"], stopStates=stop["states"], tail=main["tail"])
+        for flag in ("hold", "finish"):
+            if entry.get(flag):
+                result[flag] = True
+        if timed:
+            # other branches of the same FSM (the end-of-round stars by the tested tag, capped damage): their ops and
+            # each system's timing in that run; `xf` only where the pose at its playAt differs
             result["variants"] = {}
-            for name, overrides in entry["variants"].items():
-                branch = {**entry.get("branch", {}), **overrides}
-                other = fsm_source.timeline(fsm, entry.get("play"), owner, branch, self.clip_length)
-                result["variants"][name] = {k: other[k] for k in ("ops", "states", "end", "waits")}
-        trails = [reader.trail_renderer(fx) for fx in instance.fx if fx["trail"] is not None and kept(fx["path"])]
+            for name, variant in timed.items():
+                run, _ = runs[name]
+                entries = []
+                for system, timing in zip(systems, variant["systems"], strict=True):
+                    item = {k: v for k, v in timing.items() if v is not None or k in ("playAt", "end")}
+                    planes = (system.get("collision") or {}).get("planes")
+                    for field, same in (("xf", system["xf"]), ("planes", planes)):
+                        if item.get(field) == same:
+                            item.pop(field, None)
+                    entries.append(item)
+                result["variants"][name] = {"ops": run["ops"], "states": run["states"], "end": run["end"],
+                                            "waits": run["waits"], "length": variant["length"],
+                                            "span": variant["span"], "systems": entries}
+                if variant.get("tail") is not None:
+                    result["variants"][name]["tail"] = variant["tail"]
         if trails:
             result["trailRenderers"] = trails
         data = instance.json()
@@ -836,6 +960,46 @@ class EffectBuilder:
                      and (name != "behaviours" or "fields" in item)]
             if items:
                 result[name] = items
+        return result
+
+    def time_run(self, systems: list[dict], run: dict, stop: dict | None, transforms: list[dict],
+                 world: list[np.ndarray], entry: dict, trail_time: float) -> dict:
+        """Every system's timing in one run, with `end`, and its pose at its `playAt` (`xf`, collision planes): the
+        run's scale and local moves that ended by then at their end values (the shield's container is back at 1 when
+        its shards play). The run's `length` (last particle), `span` (meshes, clips and trails: the FSM's end plus
+        the longest trail) and `tail` (after the stop event)."""
+        activity = Activity(transforms, run["ops"])
+        timings = [run_timing(system, run, stop, activity, entry) for system in systems]
+        copies = [{**{k: v for k, v in system.items() if k not in TIMING}, **timing}
+                  for system, timing in zip(systems, timings, strict=True)]
+        finish_times(copies)
+        poses: dict[float, tuple[list[dict], list[np.ndarray]]] = {}
+        for system, timing, copy in zip(systems, timings, copies, strict=True):
+            timing["end"] = copy["end"]
+            start = timing["playAt"]
+            if start is None:
+                timing["xf"] = system["xf"]
+                if system.get("collision"):
+                    timing["planes"] = system["collision"]["planes"]
+                continue
+            if start not in poses:
+                posed = pose_at(transforms, run["ops"], start)
+                poses[start] = (posed, matrices(posed))
+            posed, posed_world = poses[start]
+            timing["xf"] = decompose(posed_world[system["t"]])
+            if system.get("collision"):
+                timing["planes"] = [self.plane(p["path"], p["t"], posed, posed_world, run["ops"])
+                                    if p.get("path") else p for p in system["collision"]["planes"]]
+        ends = [t["end"] for t in timings if t["end"] is not None]
+        length = number(max(ends or [0.0]))
+        result = {"systems": timings, "length": length,
+                  "span": number(max(length, run["end"] + (trail_time if trail_time else 0.0)))}
+        if stop is not None:
+            tails = [t["playOn"]["t"] + system_span(s) for s, t in zip(systems, timings, strict=True)
+                     if t.get("playOn")]
+            tails += [t["stopOn"]["t"] + lifetime(s) for s, t in zip(systems, timings, strict=True)
+                      if t.get("stopOn") and not t.get("playOn")]
+            result["tail"] = number(max(tails or [0.0]))
         return result
 
     def plane(self, path: str, t: int, transforms: list[dict], world: list[np.ndarray], ops: list[dict]) -> dict:
@@ -857,44 +1021,6 @@ class EffectBuilder:
                 result.update(dy=number(float(target[1]) - position[1]) + 0.0, delay=move["t"],
                               dt=move.get("time", 0.0))
         return result
-
-    def timing(self, system: dict, play: dict, stop: dict | None, activity: Activity, entry: dict) -> None:
-        """`playAt`/`stopAt` (seconds from the effect's start) from the play timeline; `playOn`/`stopOn` from the stop
-        timeline (`{event, t}`: t from that event); whether the renderer is shown when it plays."""
-        path = system["path"]
-        plays = [op["t"] for op in play["ops"] if op["op"] == "play" and covers(op, path)]
-        start = None
-        for t in plays:
-            if activity.at(path, t):
-                start = t
-                break
-        if start is None and system["main"]["playOnAwake"]:
-            start = activity.first_active(path)
-        if system.get("subOnly"):  # plays where and when its parent's particles are born or die
-            start = None
-        system["playAt"] = start
-        stops = [op["t"] for op in play["ops"] if op["op"] == "stop" and covers(op, path)
-                 and start is not None and op["t"] >= start]
-        system["stopAt"] = min(stops) if stops else None
-        # hiding a playing system's renderer ends what it draws (end of round: Impact hides Missile_Root and the
-        # looping motes of its stars)
-        hides = [op["t"] for op in play["ops"] if op["op"] == "show" and not op["visible"] and covers(op, path)
-                 and start is not None and op["t"] > start]
-        if hides:
-            system["hideAt"] = min(hides)
-        if stop is not None:
-            event = entry["stop"]
-            stop_plays = [op["t"] for op in stop["ops"] if op["op"] == "play" and covers(op, path)]
-            stop_stops = [op["t"] for op in stop["ops"] if op["op"] == "stop" and covers(op, path)]
-            if stop_plays and start is None:
-                system["playOn"] = {"event": event, "t": min(stop_plays)}
-            if stop_stops:
-                system["stopOn"] = {"event": event, "t": min(stop_stops)}
-        when = start if start is not None else 0.0
-        hidden = [op for op in play["ops"] if op["op"] == "show" and covers(op, path) and op["t"] <= when + 1e-9]
-        shown = not hidden or hidden[-1]["visible"]
-        render = system["render"]
-        render["visible"] = bool(render["mode"] != 5 and render["mat"] >= 0 and shown)
 
 
 def link_instances(groups: list[dict], effects: dict) -> None:
@@ -919,7 +1045,7 @@ def link_instances(groups: list[dict], effects: dict) -> None:
             instance["particles"] = linked
 
 
-def particles_json(builder) -> dict:
+def particles_json(builder, named: dict[str, str] | None = None) -> dict:
     """The `particles.json` document of a SceneBuilder whose boards, actors, spells and named clips are read."""
-    effects = EffectBuilder(builder).effects()
+    effects = EffectBuilder(builder, named).effects()
     return {"version": PARTICLES_VERSION, "sceneVersion": SCENE_VERSION, "space": "unity", "effects": effects}
