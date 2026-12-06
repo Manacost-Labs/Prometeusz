@@ -186,7 +186,8 @@ step `i` as continuous play from the start of its combat makes it (the shots, th
 | `src/render/section.ts` | the pack's `scene` section (P2b): boards, actor templates, frames, keyword spells in their FSM idle pose |
 | `src/render/kit.ts` | picks the source; until the section exists, the R3D scene export (`scene.json`, `mesh/*.bin`, `tex/*.png`) and the pack's `models` (glTF binaries mirrored back to Unity space) |
 | `src/render/materials.ts` | the client's shader families in three.js (port of `research-3d/render/view.js`, formulas from the DXBC; families not disassembled are marked "допущение") |
-| `src/render/actors.ts` | minion (normal/golden, gems, taunt, divine shield, reborn, poisonous, venomous, windfury, stealth, deathrattle, damage splat), hero, Bob, hero power, tavern buttons; flat card renders for the hand, the choice, tavern spells, trinkets and leaderboard tiles |
+| `src/render/actors.ts` | minion (normal/golden, gems, taunt, divine shield, reborn, poisonous, venomous, windfury, stealth, deathrattle, damage splat), hero, Bob, hero power, tavern buttons; flat card renders for the hand, tavern spells, trinkets and leaderboard tiles |
+| `src/screens/` | the hero choice, Discover (trinket, quest), the end screen and the tables' corners turning over (below, "Screens") |
 | `src/render/numbers.ts` | stat digits from the pack's atlas (`fonts.numbers`, BMFont), tinted; a canvas fallback without it |
 | `src/render/view.ts` | camera (Unity quaternion, Z mirrored at the root), boards, actor reconciliation, 16:9 letterbox, marks layer |
 | `src/scene.ts` | `createScene`, the clock, the texture cache and preloading |
@@ -229,10 +230,10 @@ shows; a spell whose FSM has no such state shows all its renderers). The portrai
 The combat table stands in its combat pose (gaps.md B8): the prefab keeps the corners of `Default_C_Board` in their
 tavern pose with the combat half (`*_CombatPhase`) turned over under the table, where the game's controllers
 `BL/BR/TL/TR_Corner` turn each corner over on the way into combat. When the section has the corners' `animators`
-(P2d, docs/assets.md "Animators"), the board takes the pose their `*_FlipToCombat` states end in (`p`, `r`, `s`,
-`active` of each node, the type `Pose`). Without them the scene turns every `*_C_Board/Corners/*_Corner` 180° about
-X and leaves the rest as the prefab has it (`combatPose`): the scale y 0.1 of `TL_CombatPhase/Root` stays, the PC
-client keeps it (P2d QA: the board's FSM changes it on phones only). The tier flag of `Card_Play_Ally` (`TierShield`, hidden in the prefab, shown by the code)
+(P2d, docs/assets.md "Animators"), the corners of both tables are drawn by the corner rigs of `src/screens/` (below,
+"Screens"), which turn them by their clips; the still tables leave them out. Without the animators the scene turns
+every `*_C_Board/Corners/*_Corner` 180° about X and leaves the rest as the prefab has it (`combatPose`): the scale
+y 0.1 of `TL_CombatPhase/Root` stays, the PC client keeps it (P2d QA: the board's FSM changes it on phones only). The tier flag of `Card_Play_Ally` (`TierShield`, hidden in the prefab, shown by the code)
 becomes the template `tierShield` around the shield's center: over Bob's minions as it is, left of Bob larger with
 its purple field turned to the dark metal of the game's tier shield (Bob's own tier prefab is not exported yet).
 
@@ -248,6 +249,37 @@ host (`tavern_full/`, `tavern_full_spec.json`, `combat/`, `combat_spec.json`; th
 player's dev server has to do the same until the section is in the pack. Nothing of it is in git. That path is for
 development only: it has no combat pose of the corners (the board as the prefab has it) and no tier flags (Bob's tier
 is a dark disc with the number, Bob's minions carry no flag).
+
+## Screens
+
+`src/screens/` (README there) draws what the game shows over the table, by frames of the owner's recording and the
+client's data:
+
+- **Hero choice** (`Choice` step, `HERO`): the offered heroes (`hero.choice`) with their ribbons and names, the armor
+  shield (its number from the pick on, for the hero the file shows), Reroll with its token until the pick, the banner,
+  Confirm grey until the pick and blue after it, the table darkened; after the pick the others go and the picked hero
+  comes down onto ours.
+- **Discover, trinket, quest** (`Choice` step): the card renders in a row with the green line of a card to pick; at the
+  pick what it gives (hand card, trinket) arrives; in the next step the others vanish within a frame and the picked
+  card stays 0.27 s, then goes into its hand card in 0.1 s.
+- **End screen** (`End` step with a place): `BaconTwoScoop` by place (Duos: top 2 win) with our hero and the place's
+  words, piece after piece over the greying table.
+- **Corners of the tables**: drawn by one rig per corner in every step, the combat face up in combat. When the table
+  turns, the combat table's Animators play `*_FlipToCombat` (into a combat; it plays on into the next combat step) or
+  `*_FlipToShop` (back; it lengthens the `TurnStart`) from `clips.json`, fetched after the scene starts; until the clips
+  arrive the corners stand in the pose their state ends in. The tavern face is `*_ShopPhase/NCE_GroundCorners_*`, as
+  the tavern table's corner FSM shows (it hides its own corner on COMBAT and shows it 1.483 s after SHOP).
+- Words are the pack's text pictures (P2f, docs/assets.md "Text pictures").
+- A pack without the screens' actors shows the offered heroes as card renders without the darkening, banner and Confirm.
+
+| Step | Screens' time, ms | Source |
+|---|---|---|
+| hero choice: in / pick | 400 / at 1000 | recording 0:00.2-0:00.6; the moment of the pick is ours |
+| after the pick: the others go / the picked hero comes down | 150 / 100 + 300 | 7.6-7.7 s; shortened (the game shows our hero alone in the dark for 1.3 s) |
+| Discover: in, grow / pick | 70, 130 / at 550 | 169.80-169.93 s |
+| Discover: the others vanish / the picked one stays, flies | 17 / 270, 100 | 175.50-175.9 s |
+| end: grey / frame / swords, wings, crown | 130 / 200 + 330 / 650, 900, 1050 (+200) | 883.67-884.87 s |
+| corners into a combat / back | 1000 / 1267 | clips `*_FlipToCombat` / `*_FlipToShop` (the bottom right one 1.267 s) |
 
 ## Dev page and shots
 
