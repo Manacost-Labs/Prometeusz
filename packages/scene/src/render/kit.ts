@@ -10,6 +10,7 @@ import { fetchBuffer, fetchJson } from '../fetch.ts';
 import { indicesWithin, meshGeometry, type RawMesh } from './buffers.ts';
 import { sectionKit, type FsmDoc, type SecScene } from './section.ts';
 import { inPack, PackError, type SceneSource } from '../pack.ts';
+import { screenParts, type ScreenKit } from '../screens/kit.ts';
 
 /** One mesh of a template: geometry, matrix relative to the actor root, Unity materials per submesh. */
 export interface Part {
@@ -36,11 +37,16 @@ export type TemplateName =
   // in-play trinket's medallion.
   | 'bobSpell' | 'bobSpellTier' | 'spellFrozen' | 'leaderTile' | 'tierBadge' | 'coin' | 'trinket'
   // The glow of a summoned minion (`Card_Play_Ally_Spawn_Minion`).
-  | 'summonGlow';
+  | 'summonGlow'
+  // The screens and the tables' corner rigs (screens/: `SCREEN_ACTORS`, `SCREEN_SPELLS`, the corners of both tables):
+  // built into `Kit.screens`, not `templates`.
+  | 'screens';
 
 export interface Kit {
   boards: { tavern: Part[]; combat: Part[] };
   templates: Partial<Record<TemplateName, Template>>;
+  /** The screens' parts and the tables' corner rigs (screens/; the pack's `scene` section only). */
+  screens?: ScreenKit;
   /** The leaderboard frame's glow (a part of the tavern board, off in the prefab); drawn over either board. */
   glow?: Part[];
   /**
@@ -347,6 +353,7 @@ export function disposeKit(kit: Kit): void {
   const geos = new Set<THREE.BufferGeometry>();
   for (const p of [...kit.boards.tavern, ...kit.boards.combat, ...(kit.glow ?? [])]) geos.add(p.geometry);
   for (const t of Object.values(kit.templates)) for (const p of t.parts) geos.add(p.geometry);
+  for (const p of screenParts(kit.screens)) geos.add(p.geometry);
   for (const g of geos) g.dispose();
 }
 

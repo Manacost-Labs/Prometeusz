@@ -242,7 +242,7 @@ describe('P4d: what the snapshot says and where it puts things', () => {
     expect(at('c62')).toEqual(zone(QUEST_REWARD));
   });
 
-  it('the hand fan of 1 to 10 cards stays in the frame, under our hero and clear of the gold plaque (from x 1205 px)', () => {
+  it('the hand fan of 1 to 10 cards stays in the frame, under our hero; up to 7 cards clear of the gold plaque (from x 1205 px)', () => {
     // A card render\'s card: 86 % of its 2.0 x 3.03 quad at the hand\'s scale.
     const w = 2.0 * 0.86 * HAND.cardScale;
     const h = 3.03 * 0.8 * HAND.cardScale;
@@ -254,11 +254,26 @@ describe('P4d: what the snapshot says and where it puts things', () => {
           [pos[0] + (x as number) * Math.cos(a) + (z as number) * Math.sin(a), pos[1], pos[2] - (x as number) * Math.sin(a) + (z as number) * Math.cos(a)], 1920, 1080));
         const xs = corners.map((c) => c[0]);
         const top = Math.min(...corners.map((c) => c[1]));
-        expect(Math.max(...xs), `${n} cards, card ${i}`).toBeLessThan(1205);
+        // From 8 cards the recording's fan reaches the plaque (its right edge ≈ 1230 px at 6:04 and 13:56).
+        expect(Math.max(...xs), `${n} cards, card ${i}`).toBeLessThan(n >= HAND.wide.from ? 1245 : 1205);
         expect(Math.min(...xs), `${n} cards, card ${i}`).toBeGreaterThan(560);
         expect(top, `${n} cards, card ${i}`).toBeGreaterThan(905);
       }
-      if (n >= 4) expect(Math.abs(handPlace(0, n).rot)).toBeCloseTo(HAND.tilt, 6);
+      if (n >= 4) expect(Math.abs(handPlace(0, n).rot)).toBeCloseTo(n >= HAND.wide.from ? HAND.wide.tilt : HAND.tilt, 6);
     }
+  });
+
+  it('a fan of 8-10 cards as the recording\'s (6:04, 8:36, 13:56): centers over ≈ 455 px, the outer ones 27° and ≈ 44 px lower (QA P4e Q9)', () => {
+    for (const n of [8, 9, 10]) {
+      const at = (i: number): number[] => project(handPlace(i, n).pos, 1920, 1080);
+      const [l, r, m] = [at(0), at(n - 1), at(Math.floor((n - 1) / 2))] as [number[], number[], number[]];
+      expect(Math.abs((r[0] ?? 0) - (l[0] ?? 0) - 455), `${n} cards`).toBeLessThan(19);
+      expect(Math.abs((l[1] ?? 0) - (m[1] ?? 0) - 44), `${n} cards`).toBeLessThan(8);
+      // The tops lean away from the middle: the left card's to the left (its rotation negative here).
+      expect([handPlace(0, n).rot, handPlace(n - 1, n).rot]).toEqual([-27, 27]);
+    }
+    // Up to seven cards the fan of four (9:00-9:23) stays as it was.
+    expect(project(handPlace(6, 7).pos, 1920, 1080)[0] - project(handPlace(0, 7).pos, 1920, 1080)[0]).toBeCloseTo(418, -1);
+    expect(handPlace(0, 7).rot).toBe(-HAND.tilt);
   });
 });

@@ -213,7 +213,8 @@ card is gone, as in the game. A combat end right after the hero's own `Attack` s
 | `src/render/section.ts` | the pack's `scene` section (P2b): boards, actor templates, frames, keyword spells in their FSM idle pose |
 | `src/render/kit.ts` | picks the source; until the section exists, the R3D scene export (`scene.json`, `mesh/*.bin`, `tex/*.png`) and the pack's `models` (glTF binaries mirrored back to Unity space) |
 | `src/render/materials.ts` | the client's shader families in three.js (port of `research-3d/render/view.js`, formulas from the DXBC; families not disassembled are marked "допущение") |
-| `src/render/actors.ts` | minion (normal/golden, gems, taunt, divine shield, reborn, poisonous, venomous, windfury, stealth, deathrattle, damage splat, summon glow), hero, Bob with the tier badge, hero power, tavern buttons, Bob's tavern spell token (its tier flag, its ice), leaderboard tile, trinket medallion; flat card renders for the hand and the choice (and the stand-ins of the P2d actors in a pack without them) |
+| `src/render/actors.ts` | minion (normal/golden, gems, taunt, divine shield, reborn, poisonous, venomous, windfury, stealth, deathrattle, damage splat, summon glow), hero, Bob with the tier badge, hero power, tavern buttons, Bob's tavern spell token (its tier flag, its ice), leaderboard tile, trinket medallion; flat card renders for the hand (and the stand-ins of the P2d actors in a pack without them) |
+| `src/screens/` | the hero choice, Discover (trinket, quest), the end screen and the tables' corners turning over (below, "Screens") |
 | `src/render/numbers.ts` | stat digits from the pack's atlas (`fonts.numbers`, BMFont), tinted; a canvas fallback without it |
 | `src/render/view.ts` | camera (Unity quaternion, Z mirrored at the root), boards, the leaderboard frame's glow, the gold coins, actor reconciliation, 16:9 letterbox, marks layer |
 | `src/scene.ts` | `createScene`, the clock, the texture cache and preloading |
@@ -256,7 +257,9 @@ shows; a spell whose FSM has no such state shows all its renderers). The portrai
 Only what the replay draws is built (review P2d m6): `neededTemplates(replay)` names the templates its frames need (the
 table set, the golden frame and keyword spells only when a card has them, Bob's spell token with a spell in his row,
 trinkets...), and `sectionKit` downloads only the meshes those templates use (a first pass of each build with a
-stand-in geometry names them). `kit.ensure(names)` builds more later the same way (a screen that needs its actors).
+stand-in geometry names them). `kit.ensure(names)` builds more later the same way. The template `screens` is the
+screens' actors and the tables' corner rigs (`kit.screens`, screens/): every `screen` object asks for it, and the
+corners are in every step, so a replay always has it.
 With 37.2: 58-67 meshes, 0.60-0.79 MB at the start for the fixtures and the R4 replays, where every actor and spell
 was 245 meshes, 1.83 MB. A node an Animator pose switches on (`active`) shows by its renderer flag; one it switches off
 hides with what lies under it.
@@ -264,8 +267,9 @@ hides with what lies under it.
 The combat table stands in its combat pose (gaps.md B8): the prefab keeps the corners of `Default_C_Board` in their
 tavern pose with the combat half (`*_CombatPhase`) turned over under the table, where the game's controllers
 `BL/BR/TL/TR_Corner` turn each corner over on the way into combat. When the section has the corners' `animators` (P2d,
-docs/assets.md "Animators"), the board takes the pose their `*_FlipToCombat` states end in (`p`, `r` and `active` of
-each node; its own `s` stays, docs/assets.md "Animators"). Without them the scene turns every
+docs/assets.md "Animators"), the corners of both tables are drawn by the corner rigs of `src/screens/` (below,
+"Screens"), which turn them by their clips and stand in the pose their states end in (`p`, `r` and `active` of each
+node; its own `s` stays); the still tables leave them out. Without them the scene turns every
 `*_C_Board/Corners/*_Corner` 180° about X and leaves the rest as the prefab has it (`combatPose`): the scale y 0.1 of
 `TL_CombatPhase/Root` stays, the PC client keeps it (P2d QA: the board's FSM changes it on phones only). The tier flag
 of `Card_Play_Ally` (`TierShield`, hidden in the prefab, shown by the code) becomes the template `tierShield` around
@@ -274,7 +278,10 @@ around its shield), the flag standing in for it in a pack without it.
 
 The hand stays the pack's card renders (P2c: name, text and tier mark are in the render; the client's hand card has
 them as UberText, not as data), in the fan of the recording: four cards at x 710-1127 px, 120 px wide, the inner tops
-at 935 px and the outer ones 17 px lower, tilted ±12° (outer) and ±4°; eight to ten cards over 600-640 px. A golden
+at 935 px and the outer ones 17 px lower, tilted ±12° (outer) and ±4°; up to seven cards that fan's width and tilt.
+From eight cards on the recording's fan is wider and rounder (6:04, 8:36, 13:56): centers over ≈ 455 px, the outer
+cards tilted ±27° and ≈ 44 px lower, up to the gold plaque (the cards' tier marks within 8 px of 13:56's). In every
+fan the cards' tops lean away from the middle, the left ones' to the left (9:05). A golden
 card without a render of its own (P2f) is the dark stand-in with its name, in the footprint of a render (no taller
 than the cards beside it). Bob's tavern spell is the 3D token (125 x 160 px at (1165, 391) as the recording's
 (1167, 390)), without its price: the file has none.
@@ -285,6 +292,51 @@ host (`tavern_full/`, `tavern_full_spec.json`, `combat/`, `combat_spec.json`; th
 player's dev server has to do the same until the section is in the pack. Nothing of it is in git. That path is for
 development only: it has no combat pose of the corners (the board as the prefab has it) and no tier flags (Bob's tier
 is a dark disc with the number, Bob's minions carry no flag).
+
+## Screens
+
+`src/screens/` (README there) draws what the game shows over the table, by frames of the owner's recording and the
+client's data:
+
+- **Hero choice** (`Choice` step, `HERO`): the offered heroes (`hero.choice`) with their ribbons and names, the armor
+  shield (its number from the pick on, for the hero the file shows), Reroll with its token until the pick, the banner,
+  Confirm grey until the pick and blue after it, the table darkened; after the pick the others go and the picked hero
+  comes down onto ours.
+- **Discover, trinket, quest** (`Choice` step): the card renders in a row with the green line of a card to pick, the
+  banner "Choose One" (`choice.banner`, at the board's bone `ChoiceBanner`) and Hide (`choice.hide`); at the pick what
+  it gives (hand card, trinket) arrives; in the next step the others, the banner and Hide vanish within a frame and the
+  picked card stays 0.27 s, then goes into its hand card in 0.1 s.
+- **Recruit sign** (`phase.banner`, `BaconTurnIndicator`): at the first tavern turn, the one the hero choice leaves
+  into, it pops up as its FSM tweens it (0.33 s), stays 0.3 s and shrinks away towards our row in 0.22 s (a fifth of
+  its size, 12 px lower, then gone); hidden in every snapshot. The
+  recording shows it there and after the last combat only (no step of the file stands for that one), never a Combat
+  sign.
+- **End turn plate** (`end.turn.button`, at the bone `EndTurnButton`): its grey face up (the end of `ENDTURN_WAITING`),
+  "Combat" in a combat, from the middle of the table's turn; no word in the tavern, where the game shows the turn's
+  timer, which the file does not hold.
+- **End screen** (`End` step with a place): `BaconTwoScoop` by place (Duos: top 2 win) with our hero and the place's
+  words, piece after piece over the greying table.
+- **Corners of the tables**: drawn by one rig per corner in every step, the combat face up in combat. When the table
+  turns (at the middle of the table's turn; until then the corners stand as the step before left them), the combat
+  table's Animators play `*_FlipToCombat` (into a combat; it plays on into the next combat step) or
+  `*_FlipToShop` (back; it lengthens the `TurnStart`) from the Animators' own clip files (`scene/clips/index.json`; else
+  `clips.json`), fetched after the scene starts; until the clips
+  arrive the corners stand in the pose their state ends in. The tavern face is `*_ShopPhase/NCE_GroundCorners_*`, as
+  the tavern table's corner FSM shows (it hides its own corner on COMBAT and shows it 1.483 s after SHOP).
+- Words are the pack's text pictures (P2f, docs/assets.md "Text pictures"), facing the camera at their node (laid flat
+  where the node stands up); the Recruit sign's name is drawn on its curved strip (`renderOn`).
+- A pack without the screens' actors shows the offered heroes as card renders without the darkening, banner and Confirm.
+
+| Step | Screens' time, ms | Source |
+|---|---|---|
+| hero choice: in / pick | 400 / at 1000 | recording 0:00.2-0:00.6; the moment of the pick is ours |
+| after the pick: the others go / the picked hero comes down | 150 / 100 + 300 | 7.6-7.7 s; shortened (the game shows our hero alone in the dark for 1.3 s) |
+| Discover: in, grow / pick | 70, 130 / at 550 | 169.80-169.93 s |
+| Discover: the others vanish / the picked one stays, flies | 17 / 270, 100 | 175.50-175.9 s |
+| end: grey / frame / swords, wings, crown | 130 / 200 + 330 / 650, 900, 1050 (+200) | 883.67-884.87 s |
+| corners into a combat / back | 1000 / 1267 | clips `*_FlipToCombat` / `*_FlipToShop` (the bottom right one 1.267 s) |
+| Recruit sign: pops up / stays / goes | 330 / 300 / 220, whole at 400 | its FSM (`iTweenScaleTo` 0.33 s, linear); 8.967-9.283 s; 9.283-9.50 s, gone at 9.517 |
+| Discover: the banner / Hide | with the cards (70) / 50 + 150 | 169.80 / 169.85-170.0 s |
 
 ## Dev page and shots
 

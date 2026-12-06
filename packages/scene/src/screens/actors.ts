@@ -1,0 +1,648 @@
+// Actors of the screens: the hero choice (offered heroes, banner, Confirm, the dark behind them), the end screen (its
+// frame by place with our hero, the grey table behind), the offered cards of a Discover with its banner and Hide, the
+// corners of the combat table turning over, the end turn plate and the Recruit sign. Each draws one `Obj`; what it is
+// comes from the object's key (`roleOf`).
+import * as THREE from 'three';
+import type { Obj } from '../model.ts';
+import { Actor, type ActorContext } from '../render/actors.ts';
+import type { Part } from '../render/kit.ts';
+import { setMainTexture, type ActorFx, type SceneMaterial } from '../render/materials.ts';
+import { TONES } from '../render/numbers.ts';
+import { eulerQuat, sample } from './clips.ts';
+import type { CornerPose, CornerRig, Face, PlaceKit, ScreenKit, SignKit } from './kit.ts';
+import { screenMaterial } from './materials.ts';
+import { CARD, PLACE_ROOT } from './layout.ts';
+import { placeOf, roleOf } from './objects.ts';
+import { SCREEN_MS } from './timings.ts';
+import { TEXT } from './text.ts';
+
+/** Draw order: the table (up to ~4.2 M), the darkening behind a screen, the screen's glow, its parts, its words. */
+const ORDER = { dim: 9_000_000, glow: 9_500_000, parts: 10_000_000, text: 20_000_000, over: 30_000_000 } as const;
+
+/** Meshes of parts with the screens' materials, drawn after the table (`base`) in their materials' order. */
+function meshes(parts: readonly Part[], ctx: ActorContext, fx: ActorFx, mats: SceneMaterial[], portraits: SceneMaterial[], base: number): THREE.Mesh[] {
+  return parts.map((p) => {
+    const ms = p.mats.map((def, i) => {
+      const m = screenMaterial(def, ctx.tex, fx);
+      mats.push(m);
+      if (p.portrait === i) portraits.push(m);
+      return m;
+    });
+    const mesh = new THREE.Mesh(p.geometry, ms.length === 1 ? ms[0] : ms);
+    mesh.matrixAutoUpdate = false;
+    mesh.matrix.copy(p.matrix);
+    // A multiply shadow goes under what casts it (Unity sorts a queue back to front; the shadow lies lower).
+    const under = ms[0]?.userData.family === 'multiply' ? -500 : 0;
+    mesh.renderOrder = base + (ms[0]?.userData.queue ?? 2000) * 1000 + p.order + under;
+    mesh.name = p.name;
+    return mesh;
+  });
+}
+
+/** A flat quad lying on the table facing the camera, top of the picture towards +z (as the scene's flat cards). */
+function flat(w: number, h: number): THREE.BufferGeometry {
+  return new THREE.PlaneGeometry(w, h).rotateX(-Math.PI / 2).scale(1, 1, -1);
+}
+
+/** A picture tinted and faded with its actor: alpha-blended (words) or added (glow); the canvas keeps the table's alpha. */
+function picture(color: THREE.Color, fade: { value: number }, additive: boolean): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    uniforms: { map: { value: null }, color: { value: color }, uFade: fade },
+    vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: 'uniform sampler2D map; uniform vec3 color; uniform float uFade; varying vec2 vUv; void main(){ vec4 t = texture2D(map, vUv); gl_FragColor = vec4(t.rgb * color, t.a * uFade); }',
+    transparent: true, depthTest: false, depthWrite: false, side: THREE.DoubleSide,
+    blending: THREE.CustomBlending, blendSrc: THREE.SrcAlphaFactor, blendDst: additive ? THREE.OneFactor : THREE.OneMinusSrcAlphaFactor,
+    blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor,
+  });
+}
+
+const UP = new THREE.Vector3();
+const LAY = new THREE.Matrix4().makeRotationX(Math.PI / 2);
+
+/**
+ * The plane a picture lies in at its node, facing the camera: the node's XY plane, laid on the table (its XZ plane)
+ * where it stands up (the button words; the recording shows them read from above, 0:02). The styles' `plane` (P2f)
+ * says the same for every string but 37.2's `hideButton`: `xz`, though its node lies flat (MulliganButton's root and
+ * `Button_FloatyButton` turn back each other), which would stand the word edge-on; so the node's transform decides.
+ */
+function textPlane(at: THREE.Matrix4): THREE.Matrix4 {
+  UP.set(0, 0, 1).transformDirection(at);
+  return Math.abs(UP.y) < 0.5 ? at.clone().multiply(LAY) : at;
+}
+
+/** The picture of a string with its size at its node; null while the pack has none. */
+type TextPic = ReturnType<NonNullable<ActorContext['text']>>;
+
+/**
+ * A picture of a string (P2f) at its `UberText` node: a quad of the picture's `size` centred on the node, facing the
+ * camera (`textPlane`; docs/assets.md "Text pictures"); nothing while the pack has no picture of it.
+ */
+class Words {
+  readonly mesh: THREE.Mesh;
+  private readonly mat: THREE.ShaderMaterial;
+  private readonly at: THREE.Matrix4 | null;
+  private key = '';
+  private pic: TextPic = null;
+  private placed = false;
+
+  constructor(at: THREE.Matrix4 | null, fx: ActorFx) {
+    this.at = at;
+    this.mat = picture(new THREE.Color(1, 1, 1), fx.fade, false);
+    this.mesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), this.mat);
+    this.mesh.matrixAutoUpdate = false;
+    this.mesh.visible = false;
+    this.mesh.renderOrder = ORDER.text;
+  }
+
+  /** Whether the pack has a picture of the current key (loaded or not). */
+  get has(): boolean {
+    return this.pic !== null;
+  }
+
+  /** Shows the picture of `key` once it has loaded; the pack is asked only when the key changes. */
+  set(ctx: ActorContext, key: string, on: boolean): void {
+    if (key !== this.key) {
+      this.key = key;
+      this.pic = this.at ? ctx.text?.(key) ?? null : null;
+      this.placed = false;
+    }
+    const img = this.pic?.texture.image as { width?: number } | null | undefined;
+    this.mesh.visible = on && this.pic !== null && (img?.width ?? 0) > 0;
+    if (!this.mesh.visible || this.placed || !this.pic || !this.at) return;
+    this.placed = true;
+    const u = this.mat.uniforms.map;
+    if (u) u.value = this.pic.texture;
+    const [w, h] = this.pic.size;
+    this.mesh.matrix.copy(textPlane(this.at)).multiply(new THREE.Matrix4().makeScale(w, h, 1));
+  }
+
+  dispose(): void {
+    this.mesh.geometry.dispose();
+    this.mat.dispose();
+  }
+}
+
+/** A clear picture: what a word's quad shows until its own has loaded. */
+const CLEAR = new THREE.DataTexture(new Uint8Array([0, 0, 0, 0]), 1, 1);
+CLEAR.needsUpdate = true;
+
+/** Glow pictures by the roundness of their top: drawn once per page (heroes 1, cards 0.15). */
+const GLOWS = new Map<number, THREE.CanvasTexture | null>();
+
+/** A soft ring of light: the selection glow (the client's is a silhouette effect; допущение). */
+function glowTexture(round: number): THREE.CanvasTexture | null {
+  if (GLOWS.has(round)) return GLOWS.get(round) ?? null;
+  if (typeof document === 'undefined') return null;
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 256;
+  const g = c.getContext('2d');
+  if (g) {
+    g.filter = 'blur(5px)';
+    g.strokeStyle = '#fff';
+    g.lineWidth = 12;
+    g.beginPath();
+    // An arch (round top) for a hero, a rounded card for a Discover.
+    const [l, t, r, b] = [28, 28, 228, 228];
+    const rad = round * 100;
+    g.moveTo(l, b);
+    g.lineTo(l, t + rad);
+    g.arcTo(l, t, l + rad, t, rad);
+    g.lineTo(r - rad, t);
+    g.arcTo(r, t, r, t + rad, rad);
+    g.lineTo(r, b - 20);
+    g.arcTo(r, b, r - 20, b, 20);
+    g.lineTo(l + 20, b);
+    g.arcTo(l, b, l, b - 20, 20);
+    g.stroke();
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.NoColorSpace;
+  GLOWS.set(round, tex);
+  return tex;
+}
+
+/** `GenFX_HighlightGreen` `_Color` and `_HiColor`: the green of a hero or card that can be picked. */
+const GLOW = new THREE.Color(0.1, 1.0, 0.05);
+
+/** A glow quad; its picture is shared (not freed with the actor). */
+function glowMesh(w: number, h: number, round: number, fx: ActorFx, owned: { dispose(): void }[]): THREE.Mesh {
+  const mat = picture(GLOW, fx.fade, true);
+  const u = mat.uniforms.map;
+  if (u) u.value = glowTexture(round);
+  const geo = flat(w, h);
+  owned.push(mat, geo);
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.renderOrder = ORDER.glow;
+  return mesh;
+}
+
+/** Box of the parts `take` picks by name, in the actor's frame. */
+function box(parts: readonly Part[], take: (name: string) => boolean): THREE.Box3 {
+  const b = new THREE.Box3();
+  for (const p of parts) {
+    if (!take(p.name)) continue;
+    p.geometry.computeBoundingBox();
+    if (p.geometry.boundingBox) b.union(p.geometry.boundingBox.clone().applyMatrix4(p.matrix));
+  }
+  return b;
+}
+
+/** The armor's number in the pack's digits, on the shield: while the pack has no picture of it (P2f `armor.<n>`, 0-99). */
+class ArmorDigits {
+  readonly mesh: THREE.Mesh;
+  private readonly geo = new THREE.BufferGeometry();
+  private readonly color = { value: new THREE.Color(1, 1, 1) };
+  private text = '';
+  private readonly ctx: ActorContext;
+  private readonly em: number;
+
+  constructor(ctx: ActorContext, fx: ActorFx, at: THREE.Matrix4 | null, em: number) {
+    this.ctx = ctx;
+    this.em = em;
+    this.mesh = new THREE.Mesh(this.geo, ctx.digits.material(this.color, fx.fade, true));
+    this.mesh.matrixAutoUpdate = false;
+    const m = new THREE.Matrix4().makeRotationX(Math.PI / 2);
+    if (at) {
+      const p = new THREE.Vector3().setFromMatrixPosition(at);
+      m.setPosition(p.x, p.y + 0.1, p.z);
+    }
+    this.mesh.matrix.copy(m);
+    this.mesh.renderOrder = ORDER.text;
+  }
+
+  set(value: number): void {
+    const text = value > 0 ? String(value) : '';
+    this.mesh.visible = text !== '';
+    if (text !== this.text) {
+      this.text = text;
+      this.ctx.digits.layout(text, this.em, this.geo);
+    }
+    this.color.value.copy(TONES.plain);
+  }
+
+  dispose(): void {
+    this.geo.dispose();
+    (this.mesh.material as THREE.Material).dispose();
+  }
+}
+
+/** One role of a screen actor: built once, then set from the object every frame. */
+interface Role {
+  set(o: Obj): void;
+  dispose(): void;
+}
+
+/** Screens and the corners of the combat table (`ObjKind` `screen`). */
+export class ScreenActor extends Actor {
+  private role: Role | null | undefined;
+  private corners: boolean | null = null;
+
+  constructor(ctx: ActorContext) {
+    super('screen', ctx);
+  }
+
+  override apply(o: Obj, time: number): void {
+    // The corners stand in the world and turn by their clip (`pop`: the share of the clip still to play, not a grow).
+    this.corners ??= roleOf(o.key) === 'corners';
+    if (this.corners) {
+      this.root.matrix.identity();
+      this.root.matrixWorldNeedsUpdate = true;
+      this.root.visible = o.alpha > 0.001;
+      this.body.visible = this.root.visible;
+      this.fx.fade.value = o.alpha;
+      this.update(o);
+      return;
+    }
+    super.apply(o, time);
+  }
+
+  protected update(o: Obj): void {
+    if (this.role === undefined) this.role = this.make(o);
+    this.role?.set(o);
+  }
+
+  /**
+   * The role's parts. A pack without the screens' actors (no `scene` section, or one before P2d) shows the offered
+   * heroes as card renders over the table as it is, without the darkening, banner and Confirm.
+   */
+  private make(o: Obj): Role | null {
+    const kit = this.ctx.kit.screens;
+    switch (roleOf(o.key)) {
+      case 'dim':
+        return kit?.hero ? this.backdrop(false) : null;
+      case 'grey':
+        return kit && Object.keys(kit.place).length > 0 ? this.backdrop(true) : null;
+      case 'hero':
+        return kit?.hero ? this.hero(kit.hero) : this.card();
+      case 'banner':
+        return kit?.banner ? this.banner(kit.banner) : null;
+      case 'confirm':
+        return kit?.confirm ? this.confirm(kit.confirm) : null;
+      case 'place': {
+        const { piece, placement, hero } = placeOf(o.key);
+        const p = kit?.place[placement];
+        return kit && p ? this.place(p, kit, piece, hero) : null;
+      }
+      case 'corners':
+        return kit && kit.corners.length > 0 ? this.cornerRigs(kit) : null;
+      // The plate's word in the tavern is the turn's timer (0:10, 194.0), which the file does not hold: none there.
+      case 'endturn':
+        return kit?.endTurn ? this.sign(kit.endTurn, (ob) => (ob.used ? TEXT.endTurnCombat : null)) : null;
+      case 'cbanner':
+        return kit?.choiceBanner ? this.sign(kit.choiceBanner, () => TEXT.chooseOne) : null;
+      case 'chide':
+        return kit?.choiceHide ? this.sign(kit.choiceHide, () => TEXT.hide) : null;
+      case 'sign':
+        return kit?.turnSign ? this.turnSign(kit.turnSign) : null;
+      case null:
+        return null;
+    }
+  }
+
+  private addAll(list: readonly THREE.Object3D[]): void {
+    for (const ob of list) this.body.add(ob);
+  }
+
+  /** The table darkened behind the hero choice (recording 0:02), greyed behind the end screen (14:43.8). */
+  private backdrop(grey: boolean): Role {
+    const mat = new THREE.MeshBasicMaterial({
+      // Depth-tested at its height: the table under it darkens, the screen's own parts above it (opaque ones are drawn
+      // before any transparent object) stay as they are.
+      color: grey ? 0x5a5a5a : 0x000000, transparent: true, depthWrite: false, side: THREE.DoubleSide,
+      blending: THREE.CustomBlending, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
+      blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor,
+    });
+    const geo = new THREE.PlaneGeometry(60, 40).rotateX(-Math.PI / 2);
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.renderOrder = ORDER.dim;
+    this.body.add(mesh);
+    const strength = grey ? 0.75 : 0.74;
+    return { set: (o) => { mat.opacity = strength * o.alpha; }, dispose: () => { mat.dispose(); geo.dispose(); } };
+  }
+
+  /** An offered hero as its card render (a pack without the hero choice's actors). */
+  private card(): Role {
+    const mat = new THREE.ShaderMaterial({
+      uniforms: { map: { value: null }, uFade: this.fx.fade },
+      vertexShader: CARD_VERT, fragmentShader: CARD_FRAG, transparent: true, depthWrite: true, side: THREE.DoubleSide,
+    });
+    const geo = flat(CARD.w * 0.6, CARD.h * 0.6);
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.renderOrder = ORDER.parts;
+    this.body.add(mesh);
+    this.owned.push(mat, geo);
+    return {
+      set: (o) => {
+        const u = mat.uniforms.map;
+        if (u) u.value = this.ctx.render(o.cardId);
+      },
+      dispose: () => undefined,
+    };
+  }
+
+  /**
+   * An offered hero: card, ribbon with the hero's name, frame, Reroll with its token (no price: not in the file), armor,
+   * the pick's glow. Once the choice is made (`tier` 1) the Reroll plates are empty (recording 0:06.4).
+   */
+  private hero(k: NonNullable<ScreenKit['hero']>): Role {
+    const portraits: SceneMaterial[] = [];
+    this.addAll(meshes(k.parts, this.ctx, this.fx, this.mats, portraits, ORDER.parts));
+    const reroll = new THREE.Group();
+    for (const m of meshes(k.reroll, this.ctx, this.fx, this.mats, [], ORDER.parts)) reroll.add(m);
+    for (const m of meshes(k.token, this.ctx, this.fx, this.mats, [], ORDER.over)) reroll.add(m);
+    const armor = new THREE.Group();
+    for (const m of meshes(k.armor, this.ctx, this.fx, this.mats, [], ORDER.parts)) armor.add(m);
+    this.body.add(reroll, armor);
+    // The number in the middle of the closed shield (recording 0:02: "12" centered on it, 50 px of 1080 high).
+    const shield = box(k.armor, () => true);
+    const middle = shield.isEmpty() ? k.armorText : new THREE.Matrix4().makeTranslation(shield.getCenter(new THREE.Vector3()));
+    // The pack's digits: made only for a pack without the number's picture (its material then is never drawn idle).
+    let number: ArmorDigits | null = null;
+    // The glow follows the portrait's arch (recording 0:05.5-0:07: a green line around the frame).
+    const arch = box(k.parts, (name) => name.endsWith('/RootObject/Mesh'));
+    const size = arch.isEmpty() ? new THREE.Vector3(1.2, 0, 1.4) : arch.getSize(new THREE.Vector3());
+    const center = arch.isEmpty() ? new THREE.Vector3().setFromMatrixPosition(k.portrait) : arch.getCenter(new THREE.Vector3());
+    const glow = glowMesh(size.x * 1.42, size.z * 1.36, 1, this.fx, this.owned);
+    glow.position.set(center.x, center.y - 0.02, center.z);
+    this.body.add(glow);
+    const name = new Words(k.nameText, this.fx);
+    const word = new Words(k.rerollText, this.fx);
+    const armorWords = new Words(k.armorText, this.fx);
+    this.body.add(name.mesh, word.mesh, armorWords.mesh);
+    let named = '';
+    let nameKey = '';
+    return {
+      set: (o) => {
+        const art = this.ctx.art(o.cardId);
+        for (const m of portraits) setMainTexture(m, art);
+        // Armor: the shield with its number once the file shows it (the picked hero, from the pick), else the shield alone.
+        armor.visible = o.armor !== 0;
+        // The number as the client's font draws it (P2f), nothing while its picture loads; the pack's digits only for a
+        // pack without the picture (review m13).
+        armorWords.set(this.ctx, TEXT.armor(o.armor), o.armor > 0);
+        const digits = armorWords.has ? 0 : o.armor;
+        if (digits > 0 && !number) {
+          number = new ArmorDigits(this.ctx, this.fx, middle, 0.62);
+          this.body.add(number.mesh);
+        }
+        number?.set(digits);
+        glow.visible = o.used;
+        if (o.cardId !== named) {
+          named = o.cardId;
+          nameKey = this.nameKey(o.cardId);
+        }
+        name.set(this.ctx, nameKey, nameKey !== '');
+        reroll.visible = o.tier === 0;
+        word.set(this.ctx, TEXT.reroll, o.tier === 0);
+      },
+      dispose: () => { number?.dispose(); name.dispose(); word.dispose(); armorWords.dispose(); },
+    };
+  }
+
+  /**
+   * The name on a hero's ribbon: its hero's, not its skin's (recording 0:02: "N'Zoth" over `…HERO_93_SKIN_D`). The hero
+   * is the skin's `parent` in the pack's cards.json; a pack without it: the id without `_SKIN_…` (wrong for 23 skins
+   * of 37.2, review P2f m1); its own name when the pack has no picture of the hero's.
+   */
+  private nameKey(cardId: string): string {
+    if (!cardId) return '';
+    const hero = this.ctx.heroOf?.(cardId) || cardId.replace(/_SKIN_[A-Z0-9]+$/, '');
+    const base = TEXT.name(hero);
+    return this.ctx.text?.(base) ? base : TEXT.name(cardId);
+  }
+
+  private banner(k: NonNullable<ScreenKit['banner']>): Role {
+    this.addAll(meshes(k.parts, this.ctx, this.fx, this.mats, [], ORDER.parts));
+    const title = new Words(k.title, this.fx);
+    this.body.add(title.mesh);
+    return { set: () => { title.set(this.ctx, TEXT.chooseHero, true); }, dispose: () => { title.dispose(); } };
+  }
+
+  /** A prefab drawn whole with its word (`word` of the object; null shows none). */
+  private sign(k: SignKit, word: (o: Obj) => string | null): Role {
+    this.addAll(meshes(k.parts, this.ctx, this.fx, this.mats, [], ORDER.parts));
+    const words = new Words(k.text, this.fx);
+    this.body.add(words.mesh);
+    return {
+      set: (o) => {
+        const key = word(o);
+        words.set(this.ctx, key ?? '', key !== null);
+      },
+      dispose: () => { words.dispose(); },
+    };
+  }
+
+  /**
+   * The Recruit sign with its name on the curved strip: the client renders the name into a texture of its box that the
+   * strip's UVs span, the picture centred in it (docs/assets.md "Text pictures", `renderOn`).
+   */
+  private turnSign(k: NonNullable<ScreenKit['turnSign']>): Role {
+    this.addAll(meshes(k.parts, this.ctx, this.fx, this.mats, [], ORDER.parts));
+    const strip = k.strip;
+    if (!strip) return { set: () => undefined, dispose: () => undefined };
+    const fit = new THREE.Vector2(1, 1);
+    const mat = new THREE.ShaderMaterial({
+      uniforms: { map: { value: null }, fit: { value: fit }, uFade: this.fx.fade },
+      vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+      fragmentShader: `uniform sampler2D map; uniform vec2 fit; uniform float uFade; varying vec2 vUv;
+        void main(){ vec2 p = (vUv - 0.5) * fit + 0.5; if (p.x < 0.0 || p.x > 1.0 || p.y < 0.0 || p.y > 1.0) discard;
+          vec4 t = texture2D(map, p); gl_FragColor = vec4(t.rgb, t.a * uFade); }`,
+      transparent: true, depthTest: false, depthWrite: false, side: THREE.DoubleSide,
+      blending: THREE.CustomBlending, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
+      blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor,
+    });
+    const mesh = new THREE.Mesh(strip.geometry, mat);
+    mesh.matrixAutoUpdate = false;
+    mesh.matrix.copy(strip.matrix);
+    mesh.renderOrder = ORDER.text;
+    // Drawn from the role's first frame, clear until its picture has loaded: the shader warm-up links its program then,
+    // not the first tavern turn (review m12).
+    const map = mat.uniforms.map as { value: THREE.Texture | null };
+    map.value = CLEAR;
+    this.body.add(mesh);
+    this.owned.push(mat);
+    const pic = this.ctx.text?.(TEXT.recruit) ?? null;
+    if (pic) {
+      const [bw, bh] = pic.box ?? pic.size;
+      fit.set(bw / pic.size[0], bh / pic.size[1]);
+    }
+    return {
+      set: () => {
+        const img = pic?.texture.image as { width?: number } | null | undefined;
+        if (pic && map.value !== pic.texture && (img?.width ?? 0) > 0) map.value = pic.texture;
+      },
+      dispose: () => undefined,
+    };
+  }
+
+  /** Confirm: grey until a hero is picked (recording 0:02), then blue (0:05.5). */
+  private confirm(k: NonNullable<ScreenKit['confirm']>): Role {
+    const on = new THREE.Group();
+    const off = new THREE.Group();
+    for (const m of meshes(k.active, this.ctx, this.fx, this.mats, [], ORDER.parts)) on.add(m);
+    for (const m of meshes(k.disabled, this.ctx, this.fx, this.mats, [], ORDER.parts)) off.add(m);
+    this.body.add(on, off);
+    const word = new Words(k.text, this.fx);
+    this.body.add(word.mesh);
+    return {
+      set: (o) => {
+        on.visible = o.used;
+        off.visible = !o.used;
+        word.set(this.ctx, TEXT.confirm, true);
+      },
+      dispose: () => { word.dispose(); },
+    };
+  }
+
+  /** A piece of the end screen's frame (BaconTwoScoop); the frame piece carries our hero and the place's words. */
+  private place(k: PlaceKit, kit: ScreenKit, piece: string, hero: string): Role {
+    // The object stands at the TwoScoop root: the parts are moved so that it is their pivot.
+    const pivot = new THREE.Matrix4().makeTranslation(-PLACE_ROOT[0], -PLACE_ROOT[1], -PLACE_ROOT[2]);
+    const moved = (parts: readonly Part[], base: THREE.Matrix4): Part[] => parts.map((p) => ({ ...p, matrix: base.clone().multiply(p.matrix) }));
+    this.addAll(meshes(moved(k.groups[piece] ?? [], pivot), this.ctx, this.fx, this.mats, [], ORDER.parts));
+    if (piece !== 'frame') return { set: () => undefined, dispose: () => undefined };
+    const portraits: SceneMaterial[] = [];
+    this.addAll(meshes(moved(kit.placeHero, pivot.clone().multiply(k.hero)), this.ctx, this.fx, this.mats, portraits, ORDER.parts + 1_000_000));
+    for (const m of portraits) setMainTexture(m, this.ctx.art(hero));
+    const label = new Words(k.label ? pivot.clone().multiply(k.label) : null, this.fx);
+    this.body.add(label.mesh);
+    return {
+      set: (o) => { label.set(this.ctx, TEXT.place(o.tier), o.tier > 0); },
+      dispose: () => { label.dispose(); },
+    };
+  }
+
+  /** The corners with the face `used` gives (combat or tavern), at the point `1 - pop` of the clip turning them to it. */
+  private cornerRigs(kit: ScreenKit): Role {
+    const local = new THREE.Matrix4();
+    const world = new THREE.Matrix4();
+    const q = new THREE.Quaternion();
+    const p = new THREE.Vector3();
+    const s = new THREE.Vector3();
+    const rigs = kit.corners.map((rig) => {
+      // Under a corner the clip lifts (to y 2.57) the frame's cut-out would show the room behind the table: the tavern
+      // face lies in its place meanwhile, a little lower so that the corner landing covers it (QA Q8, the coordinator's
+      // decision; the recording's boards are skins whose corners do not lift).
+      const shop = rig.ends.shop;
+      const rest = new THREE.Matrix4().makeTranslation(0, -PLUG_DROP, 0).multiply(rig.parent)
+        .multiply(local.compose(p.fromArray(shop.p), q.fromArray(shop.r), s.fromArray(rig.rest.s)));
+      const plug = new THREE.Group();
+      for (const n of rig.nodes) {
+        if (n.branch !== null && shop.active[n.branch] !== true) continue;
+        const mesh = meshes([n.part], this.ctx, this.fx, this.mats, [], 0)[0] as THREE.Mesh;
+        mesh.matrix.copy(rest).multiply(n.rel);
+        plug.add(mesh);
+      }
+      plug.visible = false;
+      this.body.add(plug);
+      return {
+        rig,
+        plug,
+        pose: newCornerPose(),
+        list: rig.nodes.map((n) => {
+          const mesh = meshes([n.part], this.ctx, this.fx, this.mats, [], 0)[0] as THREE.Mesh;
+          this.body.add(mesh);
+          return { mesh, rel: n.rel, branch: n.branch };
+        }),
+      };
+    });
+    return {
+      set: (o) => {
+        const face: Face = o.used ? 'combat' : 'shop';
+        const t = ((1 - o.pop) * SCREEN_MS.cornerFlip[face]) / 1000;
+        for (const { rig, plug, pose, list } of rigs) {
+          cornerPoseInto(rig, kit, face, o.pop > 0 ? t : Infinity, pose);
+          const end = rig.ends[face].p;
+          plug.visible = Math.hypot((pose.p[0] ?? 0) - (end[0] ?? 0), (pose.p[1] ?? 0) - (end[1] ?? 0), (pose.p[2] ?? 0) - (end[2] ?? 0)) > PLUG_LIFT;
+          local.compose(p.fromArray(pose.p), q.fromArray(pose.r), s.fromArray(rig.rest.s));
+          world.copy(rig.parent).multiply(local);
+          for (const n of list) {
+            n.mesh.matrix.copy(world).multiply(n.rel);
+            n.mesh.visible = n.branch === null || pose.active[n.branch] === true;
+          }
+        }
+      },
+      dispose: () => undefined,
+    };
+  }
+
+  override dispose(): void {
+    this.role?.dispose();
+    super.dispose();
+  }
+}
+
+/** The tavern face under a lifted corner: shown while the corner is off its place by more than this, this much lower. */
+const PLUG_LIFT = 0.01;
+const PLUG_DROP = 0.02;
+
+/** A pose with its own arrays, written over each frame by `cornerPoseInto`. */
+export function newCornerPose(): CornerPose {
+  return { p: [0, 0, 0], r: [0, 0, 0, 1], active: {} };
+}
+
+const ANGLES = [0, 0, 0];
+const FLAG = [0];
+
+function setAll(out: number[], from: readonly number[]): void {
+  for (let i = 0; i < out.length; i++) out[i] = from[i] ?? 0;
+}
+
+/**
+ * A corner turned to `face`, `t` s into the clip doing it, written into `out`: the clip's curves when they have arrived,
+ * else (and from its end on) the pose its state ends in, so the corner never stands without a face.
+ */
+export function cornerPoseInto(rig: CornerRig, kit: Pick<ScreenKit, 'clips'>, face: Face, t: number, out: CornerPose): CornerPose {
+  const id = rig.clips[face];
+  const clip = id ? kit.clips.get(id) : undefined;
+  const end = rig.ends[face];
+  for (const k of Object.keys(end.active)) out.active[k] = end.active[k] === true;
+  if (!clip || t >= clip.length) {
+    setAll(out.p, end.p);
+    setAll(out.r, end.r);
+    return out;
+  }
+  setAll(out.p, rig.rest.p);
+  setAll(out.r, rig.rest.r);
+  for (const c of clip.curves) {
+    if (c.path === '' && c.prop === 'position') sample(c.keys, t, out.p);
+    else if (c.path === '' && c.prop === 'euler') eulerQuat(sample(c.keys, t, ANGLES), out.r);
+    else if (c.path === '' && c.prop === 'rotation') sample(c.keys, t, out.r);
+    else if (c.attr === 'm_IsActive') out.active[c.path] = (sample(c.keys, t, FLAG)[0] ?? 1) > 0.5;
+  }
+  return out;
+}
+
+const CARD_VERT = 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }';
+const CARD_FRAG = 'uniform sampler2D map; uniform float uFade; varying vec2 vUv; void main(){ vec4 t = texture2D(map, vUv); if (t.a < 0.5) discard; gl_FragColor = vec4(t.rgb, t.a * uFade); }';
+
+/** An offered card of a Discover, a trinket or a quest: the card's render with the green glow of a card to pick. */
+export class ChoiceActor extends Actor {
+  private readonly mat: THREE.ShaderMaterial;
+  private readonly glow: THREE.Mesh;
+
+  constructor(ctx: ActorContext) {
+    super('choice', ctx);
+    this.mat = new THREE.ShaderMaterial({
+      uniforms: { map: { value: null }, uFade: this.fx.fade },
+      vertexShader: CARD_VERT, fragmentShader: CARD_FRAG, transparent: true, depthWrite: true, side: THREE.DoubleSide,
+    });
+    const geo = flat(CARD.w, CARD.h);
+    const mesh = new THREE.Mesh(geo, this.mat);
+    mesh.renderOrder = 4_200_000;
+    this.body.add(mesh);
+    this.owned.push(this.mat, geo);
+    // Around the card of the render (its share of the picture: x 20-469 of 512, y 65-693 of 776).
+    this.glow = glowMesh(CARD.w * 0.877 * 1.18, CARD.h * 0.81 * 1.12, 0.15, this.fx, this.owned);
+    this.glow.position.set(CARD.w * (244.5 / 512 - 0.5), 0.01, -CARD.h * (379 / 776 - 0.5));
+    this.glow.renderOrder = 4_190_000;
+    this.body.add(this.glow);
+  }
+
+  protected update(o: Obj): void {
+    const u = this.mat.uniforms.map;
+    if (u) u.value = this.ctx.render(o.golden ? this.ctx.goldenOf(o.cardId) : o.cardId);
+    this.glow.visible = o.used;
+  }
+}

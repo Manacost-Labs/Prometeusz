@@ -207,7 +207,6 @@ export class SceneView {
   private readonly coinMats: SceneMaterial[][] = [];
   private readonly actors = new Map<string, Actor>();
   private readonly gold: { group: THREE.Group; set(text: string): void };
-  private readonly dim: THREE.Mesh;
   private readonly marks = new MarksLayer();
   private readonly crossfade = new Crossfade();
   /** The board of the frame drawn last ('' before the first). */
@@ -246,13 +245,6 @@ export class SceneView {
 
     // With the client's coins (P2d) the counter stands alone in its plaque, as in the game.
     this.gold = this.label(GOLD, 0.55, ctx.kit.templates.coin ? null : ctx.image('gold.coin'));
-
-    const dimMat = new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0, depthWrite: false, depthTest: false });
-    this.dim = new THREE.Mesh(new THREE.PlaneGeometry(60, 40).rotateX(-Math.PI / 2), dimMat);
-    this.dim.position.set(-7.8, 3.0, -5);
-    // Over the table, its numbers and the hand; under the offered cards.
-    this.dim.renderOrder = 4_100_000;
-    this.root.add(this.dim);
   }
 
   /** A number lying on the table at `at` (the gold), with an optional icon to its left. */
@@ -382,7 +374,6 @@ export class SceneView {
     this.glowFx.fade.value = state.glow * GLOW_LEVEL;
     const seen = this.seen;
     seen.clear();
-    let choice = 0;
     for (const key in state.objects) {
       const o = state.objects[key] as Obj;
       seen.add(key);
@@ -394,7 +385,6 @@ export class SceneView {
         this.root.add(a.root);
       }
       a.apply(o, time);
-      if (o.kind === 'choice') choice = Math.max(choice, o.alpha);
     }
     for (const [key, a] of this.actors) {
       if (!seen.has(key)) {
@@ -402,8 +392,6 @@ export class SceneView {
         this.actors.delete(key);
       }
     }
-    (this.dim.material as THREE.MeshBasicMaterial).opacity = 0.55 * choice;
-    this.dim.visible = choice > 0;
     const shown = state.gold * 1000 + state.maxGold * 10_000_000;
     if (shown !== this.shown) {
       this.shown = shown;
