@@ -147,18 +147,18 @@ def check_attach(check, actors: dict) -> None:
             check.fail(f"scene.actors.{name}: no node {attach.get('node')!r} in {attach.get('actor')}")
 
 
-def check_clips(check, clips: dict) -> list[str]:
-    """Problems of clips.json; returns the names of clips that are empty in the client."""
+def check_clips(check, clips: dict) -> tuple[list[str], int]:
+    """Problems of clips.json; returns the names of clips that are empty in the client and the number of curves
+    without keys (the client stores some: 37.2 `ENDTURN_NO_MORE_PLAYS`, `FX_WindFuryCurlsBurst`)."""
     empty = []
+    keyless = 0
     for clip_id, clip in clips.items():
-        label = f"clip {clip_id} ({clip.get('name')})"
         if clip.get("unsupported"):
-            check.fail(f"{label}: {clip['unsupported']} not exported")
-        if any(not curve.get("keys") for curve in clip.get("curves", [])):
-            check.fail(f"{label}: a curve without keys")
+            check.fail(f"clip {clip_id} ({clip.get('name')}): {clip['unsupported']} not exported")
+        keyless += sum(1 for curve in clip.get("curves", []) if not curve.get("keys"))
         if not clip.get("curves") and not clip.get("events") and not clip.get("pptrCurves"):
             empty.append(clip.get("name"))
-    return sorted(empty)
+    return sorted(empty), keyless
 
 
 def check_fsms(check, fsms: dict) -> None:
@@ -231,7 +231,7 @@ def check_scene(check, section: dict | None, client_build: str | None = None) ->
         if name not in scene.get("boards", {}):
             check.fail(f"scene has no {name} board")
     check_attach(check, scene.get("actors", {}))
-    empty = check_clips(check, clips)
+    empty, keyless = check_clips(check, clips)
     check_fsms(check, fsms)
     recheck = check_layout(check, documents["layout"], client_build)
     return {
@@ -242,6 +242,7 @@ def check_scene(check, section: dict | None, client_build: str | None = None) ->
         "sceneTextures": len(textures),
         "clips": len(clips),
         "emptyClips": empty,
+        "curvesWithoutKeys": keyless,
         "fsms": len(fsms),
         "nodesWithFewerMaterials": short,
         "layoutCodeRecheck": recheck,

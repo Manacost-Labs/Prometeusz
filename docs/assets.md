@@ -260,7 +260,9 @@ Actors in practice:
   weighted Bézier when `wm` says so. An infinite slope (stepped) is the string `"Infinity"`/`"-Infinity"`.
   `pptrCurves` lists sprite/material swap curves (not exported). `unsupported` names curves the export cannot read
   (compressed rotations, Mecanim muscle data): `verify` fails on it. A clip with no curves and no events is empty in
-  the client (37.2: `AllyInPlay_Frozen`, `Hero_FadeIn`, `Hero_FadeOut`); `verify` lists them (`emptyClips`).
+  the client (37.2: `AllyInPlay_Frozen`, `Hero_FadeIn`, `Hero_FadeOut`); `verify` lists them (`emptyClips`). A curve
+  can have no keys, as the client stores it (37.2: one in `ENDTURN_NO_MORE_PLAYS`, one in `FX_WindFuryCurlsBurst`): it
+  gives no value, the player skips it; `verify` counts them (`curvesWithoutKeys`).
 - `fsms`: `{"<owner>|<node path>": FSM}`, owner `actor:<key>` or `spell:<key>`. FSM: `name`, `start`, `events`, `global`
   (event → state), `states` (`name`, `transitions`, `actions`: `action` (PlayMaker type, short name), `enabled`,
   `params`), `variables` (defaults). Parameters are decoded by PlayMaker type, from the byte blob or the typed lists
@@ -277,9 +279,9 @@ rule covers `scene/`) and its sha256 matches; textures decode to their `w` x `h`
 its indices stay below `vcount`; every id a node, material, animation, FSM key or `attach` names exists; no reference
 was left unresolved; sources are client objects only (`<bundle>:<name>` or the engine's built-in resources, never
 `hsjson:`, `derived:`, `wiki:`, `mesh:`); a texture with `error`, a material with `missingTex`, an FSM parameter with
-`error`, an `unsupported` clip or a curve without keys fail. The summary adds `sceneNodes`, `sceneMeshes`,
-`sceneMaterials`, `sceneTextures`, `clips`, `emptyClips`, `fsms`, `nodesWithFewerMaterials` (renderers with fewer
-materials than submeshes; Unity leaves those submeshes undrawn) and `layoutCodeRecheck`.
+`error` or an `unsupported` clip fail. The summary adds `sceneNodes`, `sceneMeshes`, `sceneMaterials`, `sceneTextures`,
+`clips`, `emptyClips`, `curvesWithoutKeys`, `fsms`, `nodesWithFewerMaterials` (renderers with fewer materials than
+submeshes; Unity leaves those submeshes undrawn) and `layoutCodeRecheck`.
 
 ### Smoke render
 

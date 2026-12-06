@@ -31,7 +31,8 @@ def test_a_consistent_scene_passes_and_lists_every_file(tmp_path):
     summary = check_scene(check, section)
     assert check.problems == []
     assert summary == {"sceneNodes": 12, "sceneMeshes": 3, "sceneMaterials": 3, "sceneTextures": 3, "clips": 1,
-                       "emptyClips": [], "fsms": 1, "nodesWithFewerMaterials": 0, "layoutCodeRecheck": False}
+                       "emptyClips": [], "curvesWithoutKeys": 0, "fsms": 1, "nodesWithFewerMaterials": 0,
+                       "layoutCodeRecheck": False}
     files = {path.relative_to(tmp_path).as_posix() for path in tmp_path.rglob("*") if path.is_file()}
     assert check.listed == files  # the pack's "unlisted file" rule then covers scene/
 
@@ -119,8 +120,9 @@ def test_a_frame_attaches_to_a_known_actor_node(tmp_path):
                                                  "scene.actors.minion.gem: no node 'Nope' in minion"]
 
 
-def test_empty_client_clips_are_listed_unsupported_and_keyless_curves_fail(tmp_path):
-    """37.2: AllyInPlay_Frozen, Hero_FadeIn/Out have no curves; a compressed or Mecanim clip is not "empty"."""
+def test_empty_clips_and_keyless_curves_are_counted_and_unsupported_clips_fail(tmp_path):
+    """37.2: AllyInPlay_Frozen, Hero_FadeIn/Out have no curves; ENDTURN_NO_MORE_PLAYS and FX_WindFuryCurlsBurst each
+    hold one curve without keys, as the client stores them; a compressed or Mecanim clip is not "empty"."""
     section, scene = scene_pack(tmp_path)
     scene["meshes"][0]["source"] = "unity default resources:Quad"  # the engine's built-in mesh ships with the client
     clips = {"clips": {
@@ -130,11 +132,12 @@ def test_empty_client_clips_are_listed_unsupported_and_keyless_curves_fail(tmp_p
     rewrite(tmp_path, section, scene, clips=clips)
     problems, summary = problems_of(tmp_path, section)
     assert problems == [] and summary["emptyClips"] == ["AllyInPlay_Frozen"]
-    clips["clips"]["AllyInPlay_Frozen.1"]["curves"] = [{"path": "", "keys": []}]
+    clips["clips"][CLIP]["curves"].append({"path": "WindCurl2", "prop": "float", "keys": []})
     clips["clips"]["Fx.2"] = {"name": "Fx", "curves": [], "events": [], "unsupported": "Mecanim (muscle) curves"}
     rewrite(tmp_path, section, clips=clips)
-    assert problems_of(tmp_path, section)[0] == ["clip AllyInPlay_Frozen.1 (AllyInPlay_Frozen): a curve without keys",
-                                                 "clip Fx.2 (Fx): Mecanim (muscle) curves not exported"]
+    problems, summary = problems_of(tmp_path, section)
+    assert problems == ["clip Fx.2 (Fx): Mecanim (muscle) curves not exported"]
+    assert summary["curvesWithoutKeys"] == 1
 
 
 def test_layout_needs_the_camera_and_the_play_zones_and_flags_code_of_another_build(tmp_path):
