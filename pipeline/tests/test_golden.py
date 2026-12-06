@@ -143,6 +143,21 @@ def test_card_text_keeps_bold_and_italic_and_drops_the_number_marks():
     ("In 2 turns, gain +10/+12 and <b>Taunt</b>. <i>({0} left)</i>", "enUS",
      "In 2 turns, gain +10/+12 and <b>Taunt</b>.", False),
     ("Через 2 хода получает\n+10/+12. <i>(Еще {0})</i>", "ruRU", "Через 2 хода получает\n+10/+12.", False),
+    # QA P2f Q7, BG20_201_G ruRU: [d] is a soft hyphen
+    ("[x]В конце вашего хода приме[d]няет 2 <b>кровавых самоцвета</b>\nк соседним существам.", "ruRU",  # noqa: RUF001 - Russian beside markup
+     "В конце вашего хода приме\u00adняет 2 <b>кровавых самоцвета</b>\nк соседним существам.", True),  # noqa: RUF001 - Russian beside markup
+    # QA P2f Q8, BG35_801_G: the first of the variants HearthstoneJSON keeps, cut at the number before the text
+    # starts again
+    ("Once you buy 4 cards,\ngain +8/+8. <i>(4 left!)</i>4Once you buy 4 cards,\ngain +8/+8. <i>(Done!)</i>",
+     "enUS", "Once you buy 4 cards,\ngain +8/+8. <i>(4 left!)</i>", False),
+    # BG31_928_G ruRU: a space before the number
+    ("<b>Боевой раж:</b>\nнаносит цели 4 ед. урона.\n<i>(Улучшается за каждые\n4 заклинания, разыгранные\nвами в "  # noqa: RUF001 - Russian beside markup
+     "этом матче.)</i> 4<b>Боевой раж:</b> наносит цели 4 ед. урона.\n<i>(0/4 заклинаний\nдо улучшения!)</i>",  # noqa: RUF001 - Russian beside markup
+     "ruRU", "<b>Боевой раж:</b>\nнаносит цели 4 ед. урона.\n<i>(Улучшается за каждые\n4 заклинания, "  # noqa: RUF001 - Russian beside markup
+     "разыгранные\nвами в этом матче.)</i>", False),  # noqa: RUF001 - Russian beside markup
+    # the game's own separator (BE_565)
+    ("[x]If 5 minions died this turn. <i>({0} left!)</i>@[x]If 5 minions died this turn. <i>(Ready)</i>", "enUS",
+     "If 5 minions died this turn.", True),
 ])
 def test_card_text_reads_as_the_card_in_the_hand(raw, locale, text, manual):
     """QA P2f Q1: no HearthstoneJSON markup is drawn."""
@@ -157,6 +172,24 @@ def test_the_description_wraps_at_words_unless_the_card_breaks_its_own_lines():
     widths = [sum(chain.faces[0].at(64).getlength(t.text.rstrip()) for t in line) for line in lines]
     assert max(widths) <= 10.0 * 64 + 1
     assert len(rich_lines("one two\nthree", True, 0.1, chain, 64)) == 2
+
+
+def lines_of(text: str, manual: bool, width: str | float, chain: Chain) -> list[str]:
+    """`width`: a line that just fits, or a width in em."""
+    em = chain.faces[0].at(64).getlength(width) / 64 + 0.1 if isinstance(width, str) else width
+    return ["".join(t.text for t in line) for line in rich_lines(text, manual, em, chain, 64)]
+
+
+def test_a_soft_hyphen_breaks_a_word_with_a_dash_only_where_the_line_breaks():
+    """QA P2f Q7: BG20_201_G ru's first line is too wide and the game breaks it at `[d]` (`приме-`). A card that
+    breaks its own lines breaks there only; a line that fits shows the word whole."""
+    chain = Chain([face()])
+    text = "At the end of your turn ap\u00adplies 2 gems\nto adjacent minions."
+    assert lines_of(text, True, "At the end of your turn ap-", chain) == [
+        "At the end of your turn ap-", "plies 2 gems", "to adjacent minions."]
+    assert lines_of(text, True, 100.0, chain) == ["At the end of your turn applies 2 gems", "to adjacent minions."]
+    # wrapped at words, a soft hyphen is one more place to break (BG34_325_G ru `здо-ровью`)
+    assert lines_of("gain health\u00adiness", False, "gain health-", chain) == ["gain health-", "iness"]
 
 
 class FakeGolden:

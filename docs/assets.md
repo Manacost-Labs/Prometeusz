@@ -138,7 +138,11 @@ serve the dot folders.
   `<i>` italic, `[x]` at the start the card's own line breaks, scaled to fit above the race plate), read as the card
   in the hand shows it (QA P2f Q1): `|4(one,few,many)` takes the form of the number before it (ruRU 1 / 2–4 / else,
   11–14 many; enUS 1 / else), a counter `{N}` the game fills during play goes with its parentheses, an `[x]` later in
-  the text and its padding of non-breaking spaces goes, `$` and `#` go; the race names (client strings
+  the text and its padding of non-breaking spaces goes, `$` and `#` go, `[d]` is a soft hyphen (a `-` where the line
+  breaks there, else nothing; a card with its own breaks breaks a line too wide only there, BG20_201_G ru `приме-`;
+  QA P2f Q7). Of a text that changes in play HearthstoneJSON keeps every variant, split by the game's `@` or in
+  Battlegrounds by a number before the text starts again (BG35_801_G `…<i>(4 left!)</i>4Once you buy…`): the first
+  is drawn (QA P2f Q8). The race names (client strings
   `GLOBAL_RACE_*`) on their plate, the golden attack and health on the gems at character size 5.5 (the in-play
   minion's Battlegrounds override; the hand card says 6.5, the video's golden card shows 0.83 of it). The two race
   plates of the golden actor carry a material whose texture does not fit their UVs; they are drawn with the golden

@@ -287,6 +287,8 @@ PLURAL = re.compile(r"\|4\(([^)]*)\)")
 COUNTER = re.compile(r"\{\d+\}")
 NUMBER = re.compile(r"(\d+)\D*$")
 NBSP = "\u00a0"
+SHY = "\u00ad"  # a soft hyphen: `[d]`, where a word may break
+VARIANT_HEAD = 10  # characters of a text's start that open each of its variants again
 
 
 def plural_form(number: int, forms: list[str], locale: str) -> str:
@@ -304,14 +306,28 @@ def plural_form(number: int, forms: list[str], locale: str) -> str:
     return forms[min(index, len(forms) - 1)].strip()
 
 
+def first_variant(raw: str) -> str:
+    """The text a card shows first, of the variants HearthstoneJSON keeps for a text that changes in play: split by the
+    game's `@`, or in Battlegrounds by a number before the text starts again (BG35_801_G `…<i>(4 left!)</i>4Once you
+    buy…`; QA P2f Q8)."""
+    prefix = "[x]" if raw.startswith("[x]") else ""
+    body = raw.removeprefix(prefix).split("@")[0]
+    head = body[:VARIANT_HEAD]
+    if len(head) == VARIANT_HEAD and (found := re.compile(
+            rf"\d+(?=(?:\[x\])?{re.escape(head)})").search(body, 1)):
+        body = body[:found.start()]
+    return prefix + body
+
+
 def card_text(raw: str, locale: str = "enUS") -> tuple[str, bool]:
     """HearthstoneJSON text -> (text with <b>/<i> kept, manual breaks only), as the card in the hand reads it (QA
     P2f Q1). `[x]` at the start means the breaks are the card's own; a later one (and the non-breaking spaces padding
     it) joins two texts and goes. `|4(one,few,many)` takes the form of the number before it. A counter `{N}` the game
     fills during play goes with the parentheses around it. `$`, `#` mark numbers the game changes (spell damage), `_`
-    is a non-breaking space."""
+    is a non-breaking space, `[d]` a soft hyphen (QA P2f Q7). Only the first variant of the text is read."""
+    raw = first_variant(raw)
     manual = raw.startswith("[x]")
-    text = raw.removeprefix("[x]").replace("$", "").replace("#", "").replace("_", NBSP)
+    text = raw.removeprefix("[x]").replace("$", "").replace("#", "").replace("_", NBSP).replace("[d]", SHY)
     text = re.sub(rf"[ {NBSP}]*\[x\][ {NBSP}]*", " ", text)
     text = re.sub(r"</?(?!b>|i>|/b>|/i>)[^>]*>", "", text)  # other tags (none in 37.2)
 
@@ -342,7 +358,7 @@ class Token:
 
 
 def tokens(text: str) -> list[list[Token]]:
-    """Paragraphs of words with their style (a word keeps its trailing space)."""
+    """Paragraphs of words with their style (a word keeps its trailing space; a soft hyphen ends a piece of one)."""
     bold = italic = False
     paragraphs: list[list[Token]] = [[]]
     for piece in TAG.split(text):
@@ -353,7 +369,7 @@ def tokens(text: str) -> list[list[Token]]:
         for index, paragraph in enumerate(piece.split("\n")):
             if index:
                 paragraphs.append([])
-            for word in re.findall(r"\S+\s*|\s+", paragraph):
+            for word in re.findall(rf"[^\s{SHY}]+{SHY}|[^\s{SHY}]+\s*|\s+|{SHY}", paragraph):
                 paragraphs[-1].append(Token(word, bold, italic))
     return paragraphs
 
@@ -362,21 +378,34 @@ def token_width(token: Token, chain: Chain, px: int) -> float:
     return sum(face.at(px).getlength(run) for face, run in chain.runs(token.text, set()))
 
 
+def shown(token: Token, last: bool) -> Token:
+    """The token as drawn: its soft hyphen a `-` at the end of a line, else nothing."""
+    text = token.text[:-1] + "-" if last and token.text.endswith(SHY) else token.text
+    return Token(text.replace(SHY, ""), token.bold, token.italic)
+
+
 def rich_lines(text: str, manual: bool, width_em: float | None, chain: Chain, px: int) -> list[list[Token]]:
+    """Lines of the text in `width_em`: broken at words, or for a card that breaks its own lines only at a soft hyphen
+    when a line is too wide (BG20_201_G ru `приме-`); a line breaks at the last place it may before what does not
+    fit."""
     lines: list[list[Token]] = []
     for paragraph in tokens(text):
         line: list[Token] = []
         used = 0.0
         for token in paragraph:
-            size = token_width(token, chain, px)
-            ink = token_width(Token(token.text.rstrip(), token.bold, token.italic), chain, px)
-            if not manual and width_em is not None and line and token.text.strip() and used + ink > width_em * px:
-                lines.append(line)
-                line, used = [], 0.0
+            ink = token_width(shown(Token(token.text.rstrip(), token.bold, token.italic), True), chain, px)
+            if width_em is not None and line and token.text.strip() and used + ink > width_em * px:
+                following = [*line[1:], token]
+                cut = max((i for i in range(1, len(line) + 1) if following[i - 1].text.strip()
+                           and (not manual or line[i - 1].text.endswith(SHY))), default=0)
+                if cut:
+                    lines.append(line[:cut])
+                    line = line[cut:]
+                    used = sum(token_width(shown(t, False), chain, px) for t in line)
             line.append(token)
-            used += size
+            used += token_width(shown(token, False), chain, px)
         lines.append(line)
-    return lines
+    return [[shown(t, i == len(line) - 1) for i, t in enumerate(line)] for line in lines]
 
 
 def rich_picture(text: str, manual: bool, style: Style, chain: Chain,
@@ -621,7 +650,7 @@ def golden_minions(cards: dict[str, dict]) -> list[str]:
     return sorted(card for card, data in cards.items() if data.get("type") == "MINION" and data.get("normal"))
 
 
-COMPOSE_VERSION = 2  # raise when the drawing changes: every golden card is drawn again (2: the text's markup, QA Q1)
+COMPOSE_VERSION = 3  # raise when the drawing changes: every golden card is drawn again (3: variants, `[d]`, QA Q7/Q8)
 
 
 class GoldenRenders:
