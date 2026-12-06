@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { sceneAt } from '../src/choreo.ts';
-import { FRIENDLY_PLAY, OPPOSING_PLAY, project, slotPosition, SLOT_W } from '../src/layout.ts';
+import { FRIENDLY_PLAY, LEADERBOARD, OPPOSING_PLAY, project, slotPosition, SLOT_W } from '../src/layout.ts';
+import type { Obj } from '../src/model.ts';
 import { fit } from '../src/render/view.ts';
 import { StepScenes } from '../src/scene.ts';
 import { snapshot, type CardBook } from '../src/snapshot.ts';
@@ -82,23 +83,36 @@ describe('the opponent in combat (QA Q4, review m10)', () => {
   const replay = fixtureReplay('battlegrounds-steps');
   const steps = new StepScenes(replay);
 
-  it('the opponent hero shows the tier of its leaderboard row; its tile is marked only during the combat', () => {
+  it('the opponent hero shows no tier (gaps.md B3); its tile is marked and stands out in its combat and the tavern before it', () => {
     let seen = 0;
+    let shop = 0;
     replay.steps.forEach(({ frame }, i) => {
       const s = steps.snapshot(i);
       const hero = Object.values(s.objects).find((o) => o.kind === 'hero' && o.side === 'O');
       const marked = Object.values(s.objects).filter((o) => o.kind === 'leader' && o.opponent);
+      if (frame.phase === 'Shop') {
+        // The coming combat's opponent, as the game marks it in the tavern (recording 9:23).
+        const next = replay.steps.slice(i).find((st) => st.frame.phase === 'Combat')?.frame.cards
+          .find((c) => c.side === 'O' && c.type === 'HERO' && c.zone === 'PLAY')?.cardId;
+        expect(marked.map((o) => o.cardId), `step ${i}`).toEqual(next ? [next] : []);
+        if (next) shop++;
+        return;
+      }
       if (frame.phase !== 'Combat' || !hero) {
         expect(marked, `step ${i}`).toEqual([]);
         return;
       }
       const row = frame.leaderboard.find((l) => !l.local && l.heroCardId === hero.cardId);
       if (!row) return;
-      expect(hero.tier, `step ${i}`).toBe(row.tier);
+      expect(hero.tier, `step ${i}`).toBe(0);
       expect(marked.map((o) => o.cardId)).toEqual([hero.cardId]);
+      const others = Object.values(s.objects).filter((o) => o.kind === 'leader' && !o.opponent);
+      const left = Math.max(...others.map((o) => o.x));
+      expect((marked[0] as Obj).x - left, `step ${i}`).toBeGreaterThan(LEADERBOARD.opponent * 0.9);
       seen++;
     });
     expect(seen).toBeGreaterThan(0);
+    expect(shop).toBeGreaterThan(0);
   });
 });
 

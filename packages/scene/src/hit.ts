@@ -1,4 +1,4 @@
-import { project, type Vec3 } from './layout.ts';
+import { project, SPELL_TOKEN, type Vec3 } from './layout.ts';
 import type { Obj, ObjKind } from './model.ts';
 
 // Which card is under a point of the frame: for the player's full-card preview (design.md §П5, contract «Сцена»
@@ -7,7 +7,7 @@ import type { Obj, ObjKind } from './model.ts';
 
 const FOOTPRINT: Readonly<Record<ObjKind, readonly [number, number]>> = {
   minion: [1.5, 2.0],
-  spell: [2.0, 3.03],
+  spell: [SPELL_TOKEN.w, SPELL_TOKEN.h],
   hero: [1.38, 1.51],
   bob: [1.58, 1.8],
   heroPower: [1.2, 1.2],

@@ -2,8 +2,8 @@
 // steps' snapshots and timelines, and plays a step on the animation clock. The scene at any moment is
 // `sceneAt(timeline(step), t)`; without animation it is `snapshot(step)`.
 import * as THREE from 'three';
-import type { BgReplay } from '@hearthpulse/hpr';
-import { choreograph, type Timeline } from './choreo.ts';
+import type { BgReplay, BgStep } from '@hearthpulse/hpr';
+import { choreograph, receives, type Timeline } from './choreo.ts';
 import { cardAt, type CardSpot } from './hit.ts';
 import type { Obj, SceneState } from './model.ts';
 import { artUrl, CARD_IMAGE_BASE, isRenderUrl, PackError, readPack, RENDER_TEXTURE_WIDTH, renderUrls, type Lang, type PackInfo } from './pack.ts';
@@ -78,6 +78,8 @@ export class StepScenes {
   readonly contexts: FrameContext[];
   private readonly snaps = new Map<number, SceneState>();
   private readonly timelines = new Map<number, Timeline>();
+  /** Timelines played on from another, by that one. */
+  private readonly continuations = new WeakMap<Timeline, Map<number, Timeline>>();
   private readonly durations = new Map<number, number>();
   readonly replay: BgReplay;
 
@@ -102,16 +104,45 @@ export class StepScenes {
     return s;
   }
 
+  /** The step's timeline from the still table of the step before (its snapshot). */
   timeline(i: number): Timeline {
     let tl = this.timelines.get(i);
     if (!tl) {
       const step = this.replay.steps[i];
       if (!step) throw new RangeError(`step ${i}`);
-      tl = choreograph(this.snapshot(i - 1), step, this.snapshot(i));
+      tl = choreograph(this.snapshot(i - 1), step, this.snapshot(i), { before: this.replay.steps[i - 1] });
       this.timelines.set(i, tl);
       if (this.timelines.size > 64) this.timelines.delete(this.timelines.keys().next().value as number);
       this.durations.set(i, tl.duration);
     }
+    return tl;
+  }
+
+  /**
+   * Step `i` played right on from `prev`, the timeline of step `i - 1` that just ran to its end: a step of the same
+   * combat takes over what `prev` left running. Its length is the step's own.
+   */
+  continued(i: number, prev: Timeline): Timeline {
+    const base = this.timeline(i);
+    const step = this.replay.steps[i];
+    if (!step || prev.carry.length === 0 || !receives(step)) return base;
+    let byStep = this.continuations.get(prev);
+    if (!byStep) this.continuations.set(prev, (byStep = new Map<number, Timeline>()));
+    let tl = byStep.get(i);
+    if (!tl) {
+      tl = choreograph(this.snapshot(i - 1), step, this.snapshot(i), { carry: prev.carry, before: this.replay.steps[i - 1] });
+      byStep.set(i, tl);
+    }
+    return tl;
+  }
+
+  /** Step `i` as playing on from the start of its combat makes it (the shots and the tests). */
+  chained(i: number): Timeline {
+    const steps = this.replay.steps;
+    let from = i;
+    while (from > 0 && steps[from] && receives(steps[from] as BgStep)) from--;
+    let tl = this.timeline(from);
+    for (let k = from + 1; k <= i; k++) tl = this.continued(k, tl);
     return tl;
   }
 
@@ -450,6 +481,8 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
   const frame = (now: number): void => {
     raf = requestAnimationFrame(frame);
     const changed = playback.tick(now);
+    // A step that just ended: its snapshot waits a frame for a step played right after it.
+    if (playback.holdFrame()) return;
     // Under reduced motion idle effects stand still: draw only when something changed or marks still fade in.
     if (!changed && playback.reducedMotion && (playback.marksAlpha(marksOn) >= 1 || !marksOn)) return;
     playback.dirty = false;
@@ -507,7 +540,7 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
       state: () => playback.state,
       timeline: (i: number) => steps.timeline(i),
       screenOf: (ob: Obj) => view.screenOf(ob),
-      seek: (i: number, t: number) => { playback.seek(i, t); },
+      seek: (i: number, t: number, played = false) => { playback.seek(i, t, played); },
       load: (urls: string[]) => Promise.all(urls.map((u) => cache.get(u))).then(() => undefined),
       textureUrls: (i: number) => textureUrls(steps.snapshot(i), pack, goldenOf, o.lang),
       cachedUrls: () => cache.keys(),

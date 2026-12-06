@@ -110,10 +110,12 @@ export class HoverPreview {
     doc.defaultView?.addEventListener('blur', this.hide);
   }
 
-  /** After a step: the object under the pointer is gone or another one: the preview goes. */
+  /** The table moved: another card (or none) under the pointer takes the preview away; its own card it follows. */
   refresh(): void {
     if (!this.pointer || !this.current) return;
-    if (validSpot(this.scene.cardAt(this.pointer.x, this.pointer.y))?.cardId !== this.current.cardId) this.hide();
+    const spot = validSpot(this.scene.cardAt(this.pointer.x, this.pointer.y));
+    if (spot?.cardId !== this.current.cardId) this.hide();
+    else this.place(this.current.img, spot);
   }
 
   dispose(): void {

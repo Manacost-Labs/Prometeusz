@@ -15,12 +15,18 @@ interface SecNode {
   premium?: (string | null)[] | null;
 }
 interface SecBehaviour { path: string; class: string; fields?: Record<string, unknown> }
+/** Mecanim state machines of an instance with the pose each state ends in (P2d, docs/assets.md "Animators"). */
+interface SecAnimator {
+  path: string;
+  layers?: { states?: { name: string; pose?: Record<string, Pose> | null }[] }[];
+}
 export interface SecInstance {
   transforms: SecTransform[];
   nodes: SecNode[];
   behaviours?: SecBehaviour[];
   attach?: { actor: string; node: string; offset: number[] };
   fsm?: string[];
+  animators?: SecAnimator[];
 }
 interface SecMesh {
   id: string; vcount: number; sub: [number, number][]; file: string;
@@ -43,18 +49,25 @@ export interface SecScene {
 interface FsmAction { action: string; enabled: boolean; params: Record<string, unknown> }
 export interface FsmDoc { fsms: Record<string, { states: { name: string; actions: FsmAction[] }[] } | undefined> }
 
-function trs(t: { p: number[]; r: number[]; s: number[] }, s?: number[]): THREE.Matrix4 {
-  const v = (a: number[], i: number): number => a[i] ?? 0;
-  const scale = s ?? t.s;
+/**
+ * A node's pose in place of its prefab one, in its parent's space; a field left out keeps the prefab's. The form of an
+ * Animator state's pose (P2d): `active` false hides the node and what is under it.
+ */
+export interface Pose { p?: number[]; r?: number[]; s?: number[]; active?: boolean }
+
+function trs(t: { p: number[]; r: number[]; s: number[] }, pose?: Pose): THREE.Matrix4 {
+  const v = (a: readonly number[], i: number): number => a[i] ?? 0;
+  const p = pose?.p ?? t.p;
+  const r = pose?.r ?? t.r;
+  const s = pose?.s ?? t.s;
   return new THREE.Matrix4().compose(
-    new THREE.Vector3(v(t.p, 0), v(t.p, 1), v(t.p, 2)),
-    new THREE.Quaternion(v(t.r, 0), v(t.r, 1), v(t.r, 2), t.r[3] ?? 1),
-    new THREE.Vector3(v(scale, 0), v(scale, 1), v(scale, 2)),
+    new THREE.Vector3(v(p, 0), v(p, 1), v(p, 2)), new THREE.Quaternion(v(r, 0), v(r, 1), v(r, 2), r[3] ?? 1),
+    new THREE.Vector3(v(s, 0), v(s, 1), v(s, 2)),
   );
 }
 
-/** Every transform relative to the instance root (the root's own transform applied or not), with pose scales. */
-export function hierarchy(inst: SecInstance, keepRoot: boolean, poses: Readonly<Record<string, number[]>> = {}): THREE.Matrix4[] {
+/** Every transform relative to the instance root (the root's own transform applied or not), with poses. */
+export function hierarchy(inst: SecInstance, keepRoot: boolean, poses: Readonly<Record<string, Pose>> = {}): THREE.Matrix4[] {
   const out: THREE.Matrix4[] = [];
   inst.transforms.forEach((t) => {
     const local = trs(t, poses[t.path]);
@@ -65,8 +78,8 @@ export function hierarchy(inst: SecInstance, keepRoot: boolean, poses: Readonly<
 }
 
 /** A spell's idle pose from its FSM: the scale its birth state tweens each node to and the nodes it shows. */
-export function spellPose(spell: SecInstance, fsm: FsmDoc | null): { poses: Record<string, number[]>; show: Set<string> } {
-  const poses: Record<string, number[]> = {};
+export function spellPose(spell: SecInstance, fsm: FsmDoc | null): { poses: Record<string, Pose>; show: Set<string> } {
+  const poses: Record<string, Pose> = {};
   const show = new Set<string>();
   const doc = spell.fsm?.[0] !== undefined ? fsm?.fsms[spell.fsm[0]] : undefined;
   const birth = doc?.states.find((s) => s.actions.some((a) => a.action === 'iTweenScaleTo' && a.enabled));
@@ -76,7 +89,7 @@ export function spellPose(spell: SecInstance, fsm: FsmDoc | null): { poses: Reco
     const node = ref?.node;
     if (!node) continue;
     const scale = a.params.vectorScale;
-    if (a.action === 'iTweenScaleTo' && Array.isArray(scale)) poses[node] = scale as number[];
+    if (a.action === 'iTweenScaleTo' && Array.isArray(scale)) poses[node] = { s: scale as number[] };
     if ((a.action === 'SetVisibility' || a.action === 'ActivateGameObject')
       && (a.params.visible === true || a.params.activate === true)) show.add(node.slice(node.lastIndexOf('/') + 1));
   }
@@ -85,6 +98,27 @@ export function spellPose(spell: SecInstance, fsm: FsmDoc | null): { poses: Reco
 
 function name(path: string): string {
   return path.slice(path.lastIndexOf('/') + 1);
+}
+
+/**
+ * The combat table's pose: where its corners' Animators (`*_Corner`) end their `*_FlipToCombat` state (P2d, K1).
+ * A pack without them: each corner turned 180° about X, the rest as the prefab has it (docs/scene.md).
+ */
+export function combatPose(board: SecInstance): Record<string, Pose> {
+  const poses: Record<string, Pose> = {};
+  for (const a of board.animators ?? []) {
+    for (const layer of a.layers ?? []) {
+      for (const state of layer.states ?? []) if (/FlipToCombat$/.test(state.name) && state.pose) Object.assign(poses, state.pose);
+    }
+  }
+  if (Object.keys(poses).length > 0) return poses;
+  for (const t of board.transforms) {
+    if (/_C_Board\/Corners\/(BL|BR|TL|TR)_Corner$/.test(t.path)) {
+      const q = new THREE.Quaternion(t.r[0] ?? 0, t.r[1] ?? 0, t.r[2] ?? 0, t.r[3] ?? 1).multiply(new THREE.Quaternion(1, 0, 0, 0));
+      poses[t.path] = { r: q.toArray() };
+    }
+  }
+  return poses;
 }
 
 /** The node and material slot of the card's portrait (`Actor.m_portraitMesh` / `m_portraitMatIdx`). */
@@ -102,7 +136,9 @@ interface Loaded {
 
 interface PlaceOptions {
   keepRoot?: boolean;
-  poses?: Readonly<Record<string, number[]>>;
+  poses?: Readonly<Record<string, Pose>>;
+  /** Only nodes under this path, hidden ones too (a part of the prefab the code shows). */
+  under?: string;
   show?: ReadonlySet<string>;
   skip?: readonly string[];
   only?: readonly string[];
@@ -114,10 +150,13 @@ interface PlaceOptions {
 function parts(inst: SecInstance, loaded: Loaded, o: PlaceOptions = {}): Part[] {
   const mats = hierarchy(inst, o.keepRoot ?? false, o.poses);
   const portrait = portraitOf(inst);
+  const off = Object.entries(o.poses ?? {}).filter(([, pose]) => pose.active === false).map(([path]) => path);
   const out: Part[] = [];
   inst.nodes.forEach((n, i) => {
     const short = name(n.path);
-    if (!(n.visible || o.show?.has(short))) return;
+    if (off.some((path) => n.path === path || n.path.startsWith(`${path}/`))) return;
+    if (o.under !== undefined && !n.path.includes(o.under)) return;
+    if (!(n.visible || o.show?.has(short) || o.under !== undefined)) return;
     if (o.skip?.some((s) => n.path.includes(s))) return;
     if (o.only && !o.only.includes(short)) return;
     const geometry = loaded.geometry(n.mesh);
@@ -211,6 +250,10 @@ export async function sectionKit(
   const A = scene.actors;
   const templates: Partial<Record<TemplateName, Template>> = {};
   if (A.minion) templates.minion = { parts: parts(A.minion, loaded), anchors: anchors(A.minion) };
+  if (A.minion) {
+    const shield = tierShield(parts(A.minion, loaded, { under: '/TierShield/' }));
+    if (shield) templates.tierShield = shield;
+  }
   const premium = A['minion.premium'];
   if (premium) templates.minionGolden = { parts: parts(premium, loaded, { golden: true }), anchors: anchors(premium) };
   // The hero's attack gem shows only while the hero has attack (code); our scene draws no hero attack.
@@ -241,8 +284,27 @@ export async function sectionKit(
     if (list.length === 0) list = parts(spell, loaded, { ...opts, show: new Set(spell.nodes.map((n) => name(n.path))) });
     templates[spec.name] = { parts: list, anchors: {} };
   }
+  const combat = scene.boards.combat;
   return {
-    boards: { tavern: parts(scene.boards.tavern, loaded, { keepRoot: true }), combat: parts(scene.boards.combat, loaded, { keepRoot: true }) },
+    boards: {
+      tavern: parts(scene.boards.tavern, loaded, { keepRoot: true }),
+      combat: parts(combat, loaded, { keepRoot: true, poses: combatPose(combat) }),
+    },
     templates,
+  };
+}
+
+/**
+ * The tier flag of `Card_Play_Ally` (`TierShield`, hidden in the prefab), moved so that the shield's center is its
+ * origin; the anchor `TierShield` is where the minion has it.
+ */
+function tierShield(list: Part[]): Template | null {
+  const shield = list.find((p) => p.name.endsWith('/Bacon_TechLevel_Shield'));
+  if (!shield) return null;
+  const at = new THREE.Vector3().setFromMatrixPosition(shield.matrix);
+  const back = new THREE.Matrix4().makeTranslation(-at.x, -at.y, -at.z);
+  return {
+    parts: list.map((p) => ({ ...p, matrix: back.clone().multiply(p.matrix) })),
+    anchors: { TierShield: new THREE.Matrix4().makeTranslation(at.x, at.y, at.z) },
   };
 }

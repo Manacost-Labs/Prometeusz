@@ -11,6 +11,7 @@ import { commandOf, isTextField, type Command } from '../ui/keys.ts';
 import { HoverPreview, previewSources } from '../ui/preview.ts';
 import { segmentsOf, segmentTarget, timelineValueText, type Segment } from '../ui/segments.ts';
 import { errorCard, errorView, stateCard, type ErrorAction } from '../ui/states.ts';
+import { PreviewFollow } from '../ui/preview-follow.ts';
 import { Playback, realClock, type PlaybackState } from './playback.ts';
 import { faster, slower, type Speed } from './speed.ts';
 
@@ -91,7 +92,7 @@ class Player {
   private reduced: boolean;
   private marks: boolean;
   private marksChosen = false;
-  private shownStep = -1;
+  private readonly follow = new PreviewFollow(() => { this.preview?.refresh(); });
   private announced = '';
   private scrub: { resume: boolean; step: number; frame: number } | undefined;
   private spaceDown = false;
@@ -348,6 +349,7 @@ class Player {
     this.playback = undefined;
     this.preview?.dispose();
     this.preview = undefined;
+    this.follow.reset();
     this.panel?.dispose();
     this.panel = undefined;
     this.panelHost.replaceChildren();
@@ -368,7 +370,6 @@ class Player {
     }
 
     this.banner.hidden = true;
-    this.shownStep = -1;
   }
 
   /** A call into the scene outside `show`: a scene that throws there gives the unforeseen card, not a page error. */
@@ -469,10 +470,7 @@ class Player {
     }
 
     this.applyMarks();
-    if (state.step !== this.shownStep) {
-      this.shownStep = state.step;
-      this.preview?.refresh();
-    }
+    this.follow.update(state.step, state.animating);
 
     this.render();
   }
