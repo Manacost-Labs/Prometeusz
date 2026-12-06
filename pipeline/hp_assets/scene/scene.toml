@@ -58,6 +58,16 @@ prefab = "Bacon_HeroFrame_Default"
 attach = { actor = "hero", node = "*/Mesh", offset = [0.0, 0.1, 0.0], from = "code: CustomHeroFrameBehaviour (client 37.2)" }
 why = "Card_Play_Bacon_Hero m_defaultFrame"
 
+[actors."hero.frame.epic"]
+prefab = "Bacon_HeroFrame_Epic"
+attach = { actor = "hero", node = "*/Mesh", offset = [0.0, 0.1, 0.0], from = "code: CustomHeroFrameBehaviour (client 37.2)" }
+why = "the Epic hero frame: the Default frame's mesh with Rarity_Frames_epic (BaconGenFX_HeroFrame_Hero_Epic: the purple band with a gold edge). The video's heroes (base heroes, rarity FREE) wear this look in the tavern (20.5 s) and at the choice (0:02), not the Default frame's silver edge; which frame the code gives a hero is code (not read)"
+
+[actors."hero.frame.legendary"]
+prefab = "Bacon_HeroFrame_Legendary"
+attach = { actor = "hero", node = "*/Mesh", offset = [0.0, 0.1, 0.0], from = "code: CustomHeroFrameBehaviour (client 37.2)" }
+why = "the Legendary hero frame (its own mesh Rarity_Hero_Frame_Legendary); not seen in the video"
+
 [actors.bob]
 prefab = "Card_Play_Guide"
 why = "Bob (TB_BaconShopBob, hero type BATTLEGROUNDS_GUIDE) in the opposing hero zone in the tavern"
@@ -133,6 +143,16 @@ why = "Battlegrounds hero card (PlayerLeaderboardMainCardActor): a hero offered 
 prefab = "Bacon_HeroFrame_Default"
 attach = { actor = "hero.choice", node = "RootObject/Mesh", offset = [0.0, 0.1, 0.0], from = "code: CustomHeroFrameBehaviour (client 37.2)" }
 why = "Bacon_Leaderboard_Hero CustomHeroFrameBehaviour.m_defaultFrame"
+
+[actors."hero.choice.frame.epic"]
+prefab = "Bacon_HeroFrame_Epic"
+attach = { actor = "hero.choice", node = "RootObject/Mesh", offset = [0.0, 0.1, 0.0], from = "code: CustomHeroFrameBehaviour (client 37.2)" }
+why = "the Epic frame on a hero of the choice: the video's gold edge (0:02, all four heroes; open item of P4e)"
+
+[actors."hero.choice.frame.legendary"]
+prefab = "Bacon_HeroFrame_Legendary"
+attach = { actor = "hero.choice", node = "RootObject/Mesh", offset = [0.0, 0.1, 0.0], from = "code: CustomHeroFrameBehaviour (client 37.2)" }
+why = "the Legendary frame on a hero of the choice; not seen in the video"
 
 [actors."hero.choice.reroll"]
 prefab = "Button_Framed_Bacon_Reroll"
@@ -282,7 +302,10 @@ names = ["AllyInPlay_ReadyAttack", "AllyInPlay_FinishAttack", "AllyAttack_IMPACT
          "AllyInPlay_Death", "AllyInPlay_SummonMinionGlowFadeIn", "AllyInPlay_SummonMinionGlowFadeOut",
          "Actor_Summon_In", "AllyAttack_Freindly_BIRTH_AnimEvents", "AllyAttack_DEATH_AnimEvents",
          "HeroAttack_Birth_Friendly", "HeroAttack_Birth_Opponent", "HeroAttack_Attack_Friendly",
-         "HeroAttack_Attack_Opponent", "HeroAttack_Idle_Friendly", "GameStart_HeroSocketIn_player"]
+         "HeroAttack_Attack_Opponent", "HeroAttack_Idle_Friendly", "GameStart_HeroSocketIn_player",
+         "GameStart_HeroSocketIn_opponent",  # the hero's way from the middle into its socket at the start (P2g)
+         "AllyInPlaySpawnReverse", "AllyInHandDeathFast",  # actor clips summon.out and hand.summon.out play
+         "HeroPower_SuperFlip"]  # the game mode button's flip of button.summon
 
 # Particle effects (`scene/particles.json`, docs/assets.md "Particles"; numbers in research-particles.md of the task,
 # R5). Part fields as above, and: play (the FSM state or global event the effect starts at, t = 0; default: the
@@ -428,3 +451,85 @@ prefab = "Card_Play_Hero_EndGame_Lose_Impact"
 play = "Action"
 hold = true
 why = "a hero knocked out (Action: cracks, then the explosion with rubble); FX_SmokeStay loops on the crater until the game ends"
+
+# P2g: the tavern's own animations. Each spell plays on the actor (`{var: "Actor"}` ops: its clips, moves and
+# visibility) as well as its systems.
+
+[effects."summon.out"]
+prefab = "Card_Play_Ally_SummonOut"
+why = "a minion leaving the board (spell table types 1, 96): Birth plays FX_EdgeMotes, at 0.4 s the actor clip AllyInPlaySpawnReverse (0.9 s), the motes stop at 1.1 s, the actor is hidden at 1.9 s"
+
+[effects."refresh.out"]
+prefab = "Bacon_MinionSwap_Impact_SpawnOut"
+play = "Death"
+why = "the refresh's old row (TB_BaconShop_8p_Reroll_Button m_SubSpellEffectDefs -> Bacon_MinionSwap_Impact_SpawnOut_Super): Flippydip adds Bacon_MinionSwap_SpawnOut to the actor and plays it, and Disappear hides the actor in the same frame (no action keeps Flippydip running; video 10:59.38: the old row is gone in 1-2 frames)"
+
+[effects."refresh.in"]
+prefab = "Bacon_MinionSwap_CustomSpawnIn"
+play = "Action"
+branch = { "Random Anim" = "1" }
+variants = { "2" = { "Random Anim" = "2" }, "3" = { "Random Anim" = "3" } }
+why = "the refresh's new row (Bacon_MinionSwap_OverrideSpawnIn_Super m_CustomSpawnSpell): Random Anim hides the actor and picks one of three clips (SendRandomEvent 1-3: Bacon_MinionSwap_SpawnIn, _01, _02, the variants), Action Init plays it as SpawnAnim and shows the actor, at 0.8 s the dust"
+
+[effects."hand.summon.tier"]
+prefab = "Card_Hand_Ally_SummonIn_TechLevel"
+why = "a card coming into the hand with its tier gem (Battlegrounds): ScryLines clip and FX_BlueRays, then the card shown and moved to its slot in 0.05 s"
+
+[effects."hand.summon.out.tier"]
+prefab = "Card_Hand_Ally_SummonOut_TechLevel"
+why = "a card leaving the hand (played or sold from the hand): ScryLines, FX_BlueRays, the actor clip AllyInHandDeathFast and the highlight fading out in 0.25 s, then the card hidden"
+
+[effects."hero.spawn"]
+prefab = "Card_Play_Hero_SpawnIn"
+why = "the hero card spawning in (hero spell table type 134): the SummonMinion_quad glow fades in (AllyInPlay_SummonMinionGlowFadeIn, 0.68 s) with the actor hidden, then fades out (0.35 s) as the actor shows"
+
+[effects."hero.spawn.opponent"]
+prefab = "Card_Play_Hero_SpawnIn_Opponent"
+why = "the same for the opponent (type 135)"
+
+# Spells the tavern actions' CardDefs name (`m_SubSpellEffectDefs` / `m_PlayEffectDef`): a SuperSpell or an
+# OverrideCustomSpawnSpell places prefabs at the target (impact), the friendly or opposing side (area effects), or
+# spawns the new card (custom spawn), with delays. `particles.json` `supers` names each prefab's effect; verify wants
+# every one exported. Fields: prefab, cards (the CardDefs that name it), why.
+[supers.sell]
+prefab = "Bacon_Sell_AE_CoinThrow_Super"
+cards = ["TB_BaconShop_DragSell"]
+why = "selling a minion: the impact on the sold minion (sell: it vanishes with a coin burst) and the coin from the board to our side (coins.sell, the friendly area effect)"
+
+[supers.buy]
+prefab = "Bacon_Purchase_AE_CoinThrow_Super"
+cards = ["TB_BaconShop_DragBuy", "TB_BaconShop_DragBuy_Spell"]
+why = "buying a minion or a tavern spell: the coin from our side to the board (coins.buy), the impact 0.25 s later without a prefab"
+
+[supers.freeze]
+prefab = "Bacon_FreezeMinions_AE_Super"
+cards = ["TB_BaconShopLockAll_Button"]
+why = "freezing Bob's row: the area effect on both sides (freeze); each minion's ice is the FROZEN tag's spell"
+
+[supers."refresh.out"]
+prefab = "Bacon_MinionSwap_Impact_SpawnOut_Super"
+cards = ["TB_BaconShop_8p_Reroll_Button"]
+why = "refreshing: the impact on each old minion (refresh.out)"
+
+[supers."refresh.in"]
+prefab = "Bacon_MinionSwap_OverrideSpawnIn_Super"
+cards = ["TB_BaconShop_8p_Reroll_Button"]
+why = "refreshing: the new minions' custom spawn (refresh.in), 0.5 s game delay (also the CardDef's m_PlayEffectDef)"
+
+[supers."triple.merge"]
+prefab = "Bacon_TripleMerge_Impact_MergeMinions_Super"
+why = "a triple: the impact on each of the three copies (triple.merge: each flies to CenterPoint and fades); which card names it is code (not found among the CardDefs read)"
+
+[supers."triple.spawn"]
+prefab = "Bacon_TripleMerge_OverrideSpawn_Super"
+why = "a triple: the golden card's custom spawn (triple.spawn: from CenterPoint to its hand slot in 0.35 s)"
+
+# The game mode button (refresh, freeze, upgrade) is a hero-power-like card: Card_Play_GameModeButton_SpellTable gives
+# it the hero power's summon-in (types 2, 30) and death (type 5) spells; the upgrade replaces the button card.
+[effects."button.summon"]
+prefab = "Card_Play_HeroPower_SummonIn"
+why = "a game mode button coming in (spell table types 2, 30): the next tier's upgrade button after an upgrade (video 21.9-22.9: the golden flash at the button's slot, not confirmed as this spell)"
+
+[effects."button.death"]
+prefab = "Card_Play_HeroPower_Death"
+why = "a game mode button going (spell table type 5): the old upgrade button (video 21.6-21.8: it turns edge-on and goes; not confirmed as this spell)"

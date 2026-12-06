@@ -39,6 +39,8 @@ READ_BEHAVIOURS = {
     "NormalButton", "EndTurnButton", "ActorState",
     # particle nodes (K3a): speed set at run time, render queue, systems played by clip events
     "ParticlePlaybackSpeed", "SetRenderQue", "PlayNewParticles",
+    # the spells the tavern actions' CardDefs name: which prefab each part spawns, and when (P2g)
+    "SuperSpell", "OverrideCustomSpawnSpell",
 }
 FIELD_DEPTH = 4
 FIELD_DEPTHS = {"VisualController": 8}  # behaviours whose nesting is the point (states -> actions -> targets)

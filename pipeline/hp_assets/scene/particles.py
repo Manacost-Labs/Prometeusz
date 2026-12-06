@@ -752,6 +752,23 @@ def run_timing(system: dict, run: dict, stop: dict | None, activity: Activity, e
     return result
 
 
+def with_clip_ids(ops: list[dict], find: Callable[[str, dict | None], str | None]) -> list[dict]:
+    """`anim` ops name the clip they play; its id goes with the op, so the clip lands in the effect's file of
+    `scene/clips/` (an actor clip the effect plays on the minion: the sale, the swap). A name an earlier `addClip`
+    gave a clip on the same target is that clip (the tavern refresh adds Bacon_MinionSwap_SpawnIn as SpawnAnim). An op
+    whose clip the pool has not got keeps its name only."""
+    added: dict[tuple, str] = {}
+    for op in ops:
+        target = ("node", op["node"]) if "node" in op else ("var", op.get("var"))
+        if op["op"] == "addClip" and op.get("name") and op.get("clip"):
+            added[(target, op["name"])] = op["clip"]
+        elif op["op"] == "anim" and op.get("name"):
+            clip_id = added.get((target, op["name"])) or find(op["name"], dict([target]))
+            if clip_id is not None:
+                op["clip"] = clip_id
+    return ops
+
+
 def effect_spec(key: str, entry: dict) -> dict:
     if unknown := set(entry) - EFFECT_FIELDS - {"why"}:
         raise ValueError(f"scene.toml: unknown fields {sorted(unknown)} in effects.{key}")
@@ -777,13 +794,16 @@ class EffectBuilder:
                 self._states[key] = None
         return self._states[key]
 
-    def clip_lengths(self, key: str, instance) -> Callable[[str, dict | None], float | None]:
-        """The length of the clip an AnimationPlaythroughAction plays: among the clips of the node it plays on, or for
-        the actor (`{var}`) the named clip; by name anywhere in the pool only as a last resort, logged (FBX clips
+    def clip_finder(self, key: str, instance) -> Callable[[str, dict | None], str | None]:
+        """The id of the clip an AnimationPlaythroughAction plays: among the clips of the node it plays on, or for
+        the actor (`{var}`) the named clip; by name anywhere in the pool only as a last resort, logged once (FBX clips
         share names such as `Take 001`)."""
         on_node = {a["path"]: [c for c in [*a.get("clips", []), a.get("default")] if c] for a in instance.animations}
+        logged: set[str] = set()
 
-        def length(name: str, target: dict | None) -> float | None:
+        def find(name: str, target: dict | None) -> str | None:
+            if target and "clip" in target:  # a clip an AddAnimationClip gave the target under this name
+                return target["clip"]
             if target and "node" in target:
                 ids = on_node.get(target["node"], [])
             else:
@@ -791,11 +811,24 @@ class EffectBuilder:
             for clip_id in ids:
                 clip = self.pool.entry("clip", clip_id)
                 if clip is not None and clip.get("name") == name:
-                    return float(clip["length"])
-            found = next((float(c["length"]) for c in self.pool.clips.values() if c.get("name") == name), None)
-            if found is not None:
-                self.builder.log(f"  effect {key}: clip {name} found by name only ({found} s)")
-            return found
+                    return clip_id
+            found = next((c for c in self.pool.clips.values() if c.get("name") == name), None)
+            if found is None:
+                return None
+            if name not in logged:
+                logged.add(name)
+                self.builder.log(f"  effect {key}: clip {name} found by name only ({found['length']} s)")
+            return found["id"]
+
+        return find
+
+    def clip_lengths(self, find: Callable[[str, dict | None], str | None]) -> Callable[[str, dict | None],
+                                                                                      float | None]:
+        """The length of the clip `find` names for an AnimationPlaythroughAction."""
+
+        def length(name: str, target: dict | None) -> float | None:
+            clip_id = find(name, target)
+            return float(self.pool.entry("clip", clip_id)["length"]) if clip_id else None
 
         return length
 
@@ -843,7 +876,8 @@ class EffectBuilder:
         fsm_keys = self.builder.add_fsms(f"effect:{key}", instance)
         fsm, owner = self.fsm_of(key, entry, instance, fsm_keys)
         root = instance.transforms[0]["path"]
-        clip_length = self.clip_lengths(key, instance)
+        find_clip = self.clip_finder(key, instance)
+        clip_length = self.clip_lengths(find_clip)
         setup_ops: list[dict] = []
         runs: dict[str | None, tuple[dict, dict | None]] = {}
         if fsm is not None:
@@ -851,8 +885,8 @@ class EffectBuilder:
             for name in entry.get("setup", []):
                 if name not in states:
                     raise MissingObject(f"effects.{key}: FSM {fsm['name']!r} has no state {name!r}")
-                setup_ops += [{k: v for k, v in op.items() if k != "delay"}
-                              for op in fsm_source.state_ops(states[name], owner)]
+                setup_ops += with_clip_ids([{k: v for k, v in op.items() if k != "delay"}
+                                            for op in fsm_source.state_ops(states[name], owner)], find_clip)
             branches = {None: entry.get("branch", {})}
             branches.update({name: {**entry.get("branch", {}), **overrides}
                              for name, overrides in entry.get("variants", {}).items()})
@@ -861,6 +895,8 @@ class EffectBuilder:
                     play = fsm_source.timeline(fsm, entry.get("play"), owner, branch, clip_length)
                     stop = (fsm_source.timeline(fsm, entry["stop"], owner, branch, clip_length)
                             if "stop" in entry else None)
+                    for run in (play, stop):
+                        with_clip_ids(run["ops"] if run else [], find_clip)
                     runs[name] = (play, stop)
             except KeyError as error:
                 raise MissingObject(f"effects.{key}: {error.args[0]}") from error
@@ -1046,7 +1082,91 @@ def link_instances(groups: list[dict], effects: dict) -> None:
             instance["particles"] = linked
 
 
+SUPER_CLASSES = ("SuperSpell", "OverrideCustomSpawnSpell")
+SUPER_FIELDS = {"prefab", "cards", "why"}
+# SuperSpell info blocks -> the key in `supers`: where the spell puts which prefab, and when
+SUPER_PARTS = {"start": "m_StartInfo", "missile": "m_MissileInfo", "impact": "m_ImpactInfo",
+               "friendlyArea": "m_FriendlyAreaEffectInfo", "opponentArea": "m_OpponentAreaEffectInfo"}
+
+
+def prefab_label(value) -> str | None:
+    """The prefab name of a field `fields` turned into `{ref: "<bundle>:<name>"}`."""
+    if isinstance(value, dict) and isinstance(value.get("ref"), str):
+        return value["ref"].split(":", 1)[-1]
+    return None
+
+
+def span(info: dict, low: str, high: str) -> list[float] | None:
+    """[min, max] of two number fields, or None when both are 0 or missing."""
+    values = [info.get(low), info.get(high)]
+    if not all(isinstance(v, int | float) for v in values) or not any(values):
+        return None
+    return [number(float(v)) for v in values]
+
+
+def super_json(entry: dict, behaviour: dict, source: str, effects: dict) -> dict:
+    """A SuperSpell (the spell a tavern action's CardDef names, `m_SubSpellEffectDefs`): the prefab each part spawns,
+    as an effect key of particles.json where one exports it, and the part's delays. `location` is the client's
+    SpellLocation enum by number (its names are code)."""
+    by_prefab: dict[str, str] = {}
+    for effect_key, effect in sorted(effects.items()):
+        by_prefab.setdefault(effect["prefab"], effect_key)
+    fields = behaviour["fields"]
+    result: dict = {"prefab": entry["prefab"], "source": source, "class": behaviour["class"],
+                    "cards": list(entry.get("cards", [])), "why": entry.get("why", "")}
+    for name, field in SUPER_PARTS.items():
+        info = fields.get(field) or {}
+        prefab = prefab_label(info.get("m_Prefab"))
+        if not info.get("m_Enabled") and prefab is None:
+            continue
+        part: dict = {"enabled": bool(info.get("m_Enabled")), "prefab": prefab,
+                      "effect": by_prefab.get(prefab) if prefab else None}
+        for out, field_name in (("location", "m_Location"), ("parentToLocation", "m_SetParentToLocation"),
+                                ("useSuperSpellLocation", "m_UseSuperSpellLocation"),
+                                ("deathAfterAllMissiles", "m_DeathAfterAllMissilesFire"),
+                                ("ease", "m_PathEaseType"), ("targetHeightOffset", "m_TargetHeightOffset")):
+            if field_name in info:
+                value = info[field_name]
+                part[out] = bool(value) if out in ("parentToLocation", "useSuperSpellLocation",
+                                                  "deathAfterAllMissiles") else value
+        for out, (low, high) in (("spawnDelay", ("m_SpawnDelaySecMin", "m_SpawnDelaySecMax")),
+                                 ("gameDelay", ("m_GameDelaySecMin", "m_GameDelaySecMax")),
+                                 ("pathDuration", ("m_PathDurationMin", "m_PathDurationMax")),
+                                 ("centerHeight", ("m_CenterPointHeightMin", "m_CenterPointHeightMax"))):
+            if (value := span(info, low, high)) is not None:
+                part[out] = value
+        result[name] = part
+    action = fields.get("m_ActionInfo") or {}
+    if (delay := span(action, "m_StartDelayMin", "m_StartDelayMax")) is not None:
+        result["startDelay"] = delay
+    if (spawn := prefab_label(fields.get("m_CustomSpawnSpell"))) is not None:
+        result["customSpawn"] = {"prefab": spawn, "effect": by_prefab.get(spawn)}
+    return result
+
+
+def supers_json(builder, effects: dict) -> dict:
+    """`supers` of particles.json: the `[supers]` of scene.toml, each read from its SuperSpell behaviour."""
+    from hp_assets.scene.build import find_root, part_of  # build imports this module
+
+    result = {}
+    for key, entry in builder.spec.get("supers", {}).items():
+        if unknown := set(entry) - SUPER_FIELDS:
+            raise ValueError(f"scene.toml: unknown fields {sorted(unknown)} in supers.{key}")
+        builder.guard()
+        part = part_of({"root_identity": True, "render": False, "prefab": entry["prefab"]})
+        instance = builder.walker.walk(find_root(builder.unity, builder.index, part), part)
+        behaviour = next((b for b in instance.behaviours if b["class"] in SUPER_CLASSES and "fields" in b), None)
+        if behaviour is None:
+            raise MissingObject(f"supers.{key}: {entry['prefab']} has no {' or '.join(SUPER_CLASSES)}")
+        result[key] = super_json(entry, behaviour, instance.source, effects)
+        builder.log(f"  super {key}: " + ", ".join(f"{name} {part.get('effect') or part.get('prefab')}"
+                                                   for name, part in result[key].items()
+                                                   if isinstance(part, dict) and part.get("prefab")))
+    return result
+
+
 def particles_json(builder, named: dict[str, str] | None = None) -> dict:
     """The `particles.json` document of a SceneBuilder whose boards, actors, spells and named clips are read."""
     effects = EffectBuilder(builder, named).effects()
-    return {"version": PARTICLES_VERSION, "sceneVersion": SCENE_VERSION, "space": "unity", "effects": effects}
+    return {"version": PARTICLES_VERSION, "sceneVersion": SCENE_VERSION, "space": "unity", "effects": effects,
+            "supers": supers_json(builder, effects)}

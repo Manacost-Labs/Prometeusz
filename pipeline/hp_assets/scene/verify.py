@@ -453,10 +453,17 @@ def check_particles(check, entry: dict | None, ids: dict[str, set[str]],
         for name in ("length", "runLength", "span", "tail"):
             if name in effect and not finite(effect[name]):
                 check.fail(f"{label}: {name} {effect[name]!r} is not a finite number")
+    effects = document.get("effects", {})
+    for key, item in document.get("supers", {}).items():
+        # each prefab a super spell spawns is an exported effect (P2g): the scene plays the action from these
+        for name, part in item.items():
+            if isinstance(part, dict) and part.get("prefab") and part.get("effect") not in effects:
+                check.fail(f"particles.supers.{key}.{name}: {part['prefab']} is not an effect of particles.json")
     sizes = [(check.root / textures[t]["file"]).stat().st_size for t in sorted(used_textures)
              if t in textures and (check.root / textures[t].get("file", "")).is_file()]
     return {
         "effects": len(document.get("effects", {})),
+        "supers": len(document.get("supers", {})),
         "particleSystems": systems,
         "particleTextures": len(used_textures),
         "particleTextureBytes": sum(sizes),

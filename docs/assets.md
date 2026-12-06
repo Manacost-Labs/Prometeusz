@@ -204,7 +204,9 @@ Client strings come from `Strings/<locale>/*.txt` of the installed client (tab-s
   `UberText`'s `m_LineSpacing`). With `wrap` (`m_WordWrap`) words go to the next line where a line would be wider than
   the box; with `fit` (`m_ResizeToFit`) a block wider or taller than the box is scaled down to fit it.
 - **Look.** `fill` = `m_TextColor`, `outline` = `m_OutlineColor` drawn `outlineWidth` em wide (`m_OutlineSize` ×
-  `outlineEm`; 0.032 measured on the video's "Choose a Hero" and names) when `m_Outline` is on, `shadow` =
+  `outlineEm`; 0.032 measured on the video's "Choose a Hero" and names) when `m_Outline` is on; a style the video
+  outlines thinner says so in `outlineFit` (`{scale, why}`, `outlineWidth` already multiplied): `armor` × 0.725 (QA
+  P2f: the hero choice's "12" at 0:03 came out 1.38× as thick as the video's), `shadow` =
   `{color, offset: [x, y], blur}` in em when `m_Shadow` is on (`m_ShadowOffset` × `outlineEm` down, `m_ShadowBlur`
   × `outlineEm`). Numbers are drawn white as the client's are; the player tints them (damaged health red) by multiplying
   the colour, which keeps the black outline. A field the code sets at run time is taken from the video where the
@@ -332,9 +334,11 @@ extended to place actors and spells (below).
 ```json
 { "version": 1, "space": "unity", "camera": { … },
   "boards": { "tavern", "combat": Instance + { "fsm": [keys of fsm.json] } },
-  "actors": { "minion", "minion.premium", "hero", "hero.frame", "bob", "bob.frame", "button", "hero.power",
+  "actors": { "minion", "minion.premium", "hero", "hero.frame", "hero.frame.epic", "hero.frame.legendary", "bob",
+              "bob.frame", "button", "hero.power",
               "hand.minion", "hand.minion.premium", "hand.spell", "hand.hero", "bob.spell", "leaderboard.tile",
-              "leaderboard.icon", "tier.badge", "gold.coin", "hero.choice", "hero.choice.frame", "hero.choice.reroll",
+              "leaderboard.icon", "tier.badge", "gold.coin", "hero.choice", "hero.choice.frame",
+              "hero.choice.frame.epic", "hero.choice.frame.legendary", "hero.choice.reroll",
               "hero.choice.reroll.token", "hero.choice.confirm", "hero.choice.banner", "choice.banner", "choice.hide",
               "phase.banner", "end.turn.button",
               "place.screen": Instance + { "fsm", "retexture"?, "attach"? } },
@@ -426,15 +430,47 @@ Actors in practice:
   pops out is `actors.hero.choice` (`PlayerLeaderboardMainCardActor`). `leaderboard.icon`: a quad on the `BaconLeaderboardIcons` atlas, a 4 x 4
   grid of 256-px cells (bottom row: gold, silver, bronze place circle, crown); the material's `_MainTex` scale is
   0.25 and its offset picks the cell (the prefab's is the top-left one); `SpriteSheetImage.spriteIndex` is the cell
-  the code shows (the index to cell order is code: row-major from the top left is not confirmed).
+  the code shows (the index to cell order is code: row-major from the top left is not confirmed). **The crown's
+  flame** is no particle system and no prefab of its own (P2g): it is layer 1 of the crown's material
+  `Bacon_VictoryFrame1` (`Bacon_Rank1`, shader `Uber/UberCardBack`, keyword `_LAYER1_FLOWMAP`), all of it in
+  `scene.json`: `_Layer1_Tex` `GenFX_Flames_Grey` tinted `_Layer1_Color` (1, 0.27, 0, 1, orange), its UV moved by
+  the flow map `_Layer1_FlowTex` (`_Layer1_FlowScale` (0.94, 1.93, 0.5, 0.5), `_Layer1_FlowTranslate` (0, 0, 1.66,
+  0.12): a scroll), drawn where `_MaskTex` (`Bacon_VictoryFrame_1_mask`) has the channel `_Layer1_Mask` (1, 0, 0, 0:
+  red), blended by `_Layer1_Blend` (0.41, 0.41, 0, 0). The shader's pixel program (DXBC, 37.2, the variant without
+  flow maps) blends each layer the same way: c = layer texture × colour × colour.a; with blend (x, y, z, w): lerp to
+  c by sat(c.a × w) when w > 0, then + base × c × y, + c × x, an overlay mix by z; the result replaces the base by
+  min(mask · `_LayerN_Mask`, 1) × texture alpha; three layers in turn, then × vertex colour. For the crown that is
+  base + 0.41 × c + 0.41 × base × c on the mask's red. Which constant slot holds which property is read from the
+  program's structure, not from names (none in the bundle), and the flow map's UV formula (vertex program) is not
+  written out here: check the flame against the video (0:32.5, the top tile) before relying on it.
 - **Tier badge** (`tier.badge`, `BaconTechLevelRibbon`): shield with stars, `Root/Shield/root/Stars/Lv1..7` (Lv7 on in
   the prefab; the code switches the tier's level on), and the "Tavern Tier" banner (`Root/Banner`, off). The video shows
-  it left of Bob (gaps.md B3); where the code hangs it is not in the data.
+  it left of Bob (gaps.md B3); where the code hangs it is not in the data. **The tavern upgrade** (video 21.6-23.0 and
+  167.4-168.3) is this badge's FSM (`fsm.json` `actor:tier.badge|BaconTechLevelRibbon`), not a CardDef spell: the
+  `TB_BaconShopTechUp0N_Button` CardDefs name none (P2g). Its global event `Action` (State 2) punches
+  `Root/Banner/CounterText` by 1.25 over 2 s (`iTweenPunchScale`) and `Root` by local z 0.1 over 1 s
+  (`iTweenPunchPosition`), sets `CounterText/Glow` alpha 1 and fades it to 0 in 0.7 s (ease 4), switches `Stars` off
+  and on, then `IntSwitch` on the FSM variable `TechLevel` (the new tier, set by the code) sends `Stars1..7`: that
+  state switches `Stars/Lv<n>` on and goes to State 3, which punches `Root/Shield/root` by -35° about local Y over
+  3.2 s after 0.05 s; State 5 interpolates the counter colour over 0.7 s (`CountColor`, from (1, 1, 0.79, 0.46) to
+  (0.34, 0.2, 0.15, 1)). `Birth` (State 7) shows the shield turned 180° about Y. The button's own change (the old
+  upgrade button flips away, a large golden flash at its slot 21.9-22.4, the next tier's button at 22.8) is the
+  button card being replaced (`Card_Play_GameModeButton_SpellTable`: summon in / death spells of the hero power
+  family, below in "Tavern actions").
 - **Gold** (`gold.coin`, `Resource_Coin`): one coin (`ManaCrystalMgr.m_ManaCrystalAssetTable[1]`); the row starts at
   `bones.ManaCrystalMgr`, inside `bones.MyManaRack` (the coins' box); the step between coins is code.
+- **The hero's attack gem** (gaps.md G23, P2g): `actors.hero` carries it, nothing to add:
+  `RootObject/AttackObject/Gem_Attack` (material `GenFX_Gem_Attack_Gem`, visible in the prefab) with
+  `AttackUberText` (digits from `fonts.numbers`), at local (−0.65, 0.195, −0.72) of the hero card, the mirror of the
+  health gem (`Actor.m_attackObject`). Its `GemObject` has `startingScale` 0 and `jiggleAmount` 1.5: the code grows it
+  from 0 while the hero has attack (video 20.0 s: the green 3 during the hero's strike) and hides it at 0.
 - **Hero choice** (video 0:01-0:09): each offered hero is `hero.choice` (`Bacon_Leaderboard_Hero`,
   `PlayerLeaderboardMainCardActor`; MulliganManager names no prefab for it, the code picks this one: it carries the
-  choice's name ribbon and the Reroll widget) with `hero.choice.frame` attached like the hero's frame. The code
+  choice's name ribbon and the Reroll widget) with `hero.choice.frame` attached like the hero's frame
+  (`hero.choice.frame.epic` / `.legendary` and `hero.frame.epic` / `.legendary` attach the same way: the client's
+  three Battlegrounds hero frames; the Epic one, `Rarity_Frames_epic` with `BaconGenFX_HeroFrame_Hero_Epic`, is the
+  purple band with the gold edge every hero of the video wears at the choice, 0:02, and in the tavern, 20.5 s, where
+  the Default frame's texture has a silver edge; which frame the code gives a hero is code, not read). The code
   switches on `RootObject/Mesh/mulligan hero banner` (`m_mulliganBanner`, the purple name ribbon), puts the armor
   `spells.hero.armor` (`Hero_Armor`: shield with `ArmorText`, meshes on by its FSM) by the card, and hides the attack
   and health gems. The name on the ribbon wraps as `RootObject/NameUberText` wraps (a 1.6 x 0.5 box: the video's
@@ -660,9 +696,11 @@ uv run --project pipeline python pipeline/tests/scene/smoke/synthetic_pack.py <e
 
 ### Particles (particles.json)
 
-The particle effects of `[effects]` in `scene.toml` (33 in 37.2): attack impacts on minions and heroes by damage,
+The particle effects of `[effects]` in `scene.toml` (40 in 37.2): attack impacts on minions and heroes by damage,
 death, deathrattle, the divine shield breaking, the end-of-round stars to the hero, the attack lunge, summons, trigger,
-buff, freeze, frozen, coins, triples, reborn, poison, windfury, taunt, a hero knocked out. Built by
+buff, freeze, frozen, coins, triples, reborn, poison, windfury, taunt, a hero knocked out; and the tavern's own
+animations (P2g): a minion leaving the board, the refresh's old and new row, a card coming into and leaving the hand,
+the hero spawning in, with the spells the tavern actions cast (`supers`, "Tavern actions" below). Built by
 `hp_assets/scene/particles.py` with the rest of the scene; the numbers and choices are R5 (`research-particles.md` of
 the task) and the prototype runtime that reads this form is `particles/proto/ps.js` there. Only asset data is read:
 the typetrees of `ParticleSystem`, `ParticleSystemRenderer` and `TrailRenderer`, material properties, and the
@@ -672,7 +710,8 @@ root, which the player places (an impact at the target, a death on the minion) l
 JSON (37.2: 0.67 MB, 49 KB gzip).
 
 ```text
-particles.json = { version: 1, sceneVersion, space: "unity", effects: { "<key>": Effect } }
+particles.json = { version: 1, sceneVersion, space: "unity", effects: { "<key>": Effect },
+                   supers: { "<key>": Super } ("Tavern actions" below) }
 Effect = { prefab, source, why, root (path of the prefab root), fsm: [keys of fsm.json], drivenBy (node of the FSM),
            play (the state t = 0 is), ops: [Op], states: [[state, t]], fsmEnd, waits, setup?: [setup op],
            stopEvent?, stopOps?: [Op], stopStates?, tail?, hold?, finish?,
@@ -683,9 +722,13 @@ Run    = { playAt, end, stopAt?, hideAt?, playOn?, stopOn?, stopFrom?, visible, 
            by index: its whole timing in that run; a missing field is none there and is not taken from the default
            run (no stopAt: nothing stops it in this run); only xf and planes are kept when the pose is the same:
            missing = the system's)
-Op     = { t, op: play | stop | show | active | move | moveBy | scale | position | rotate | anim, node | var, state,
-           children? (play, stop, show, active), visible? (show), value? (active), to? ([x, y, z] with null = keep,
-           {node} or {var, value}), space? (0 world, 1 local), time?, ease? (index into fsm.json easeTypes), name? (anim) }
+Op     = { t, op: play | stop | show | active | move | moveBy | scale | position | rotate | anim | float, node | var,
+           state, children? (play, stop, show, active), visible? (show), value? (active), to? ([x, y, z] with null =
+           keep, {node} or {var, value}: a scale whose x, y and z read one FSM variable is {var, value}, uniform),
+           everyFrame? (the op follows its variable every frame), space? (0 world, 1 local), time?, ease? (index into
+           fsm.json easeTypes), name? and clip? (anim: the clip's name and, when the pool has it, its id: the clip is
+           in the effect's file of scene/clips/), keys? (float: [[t, v, in, out]] of the curve the variable `var`
+           follows from the op's t, Hermite like a clip's keys; the state lasts until its last key) }
 System = { path, t (transform index), xf: {p, q, s} (relative to the effect root), space (0 local | 1 world | 2 custom),
            customSpace?, scaling (0 hierarchy | 1 local | 2 shape), seed (null = random per play),
            playAt, stopAt, hideAt?, playOn?, stopOn?, stopFrom?, subOnly?, inheritColor?, end, ignored?, scripts?,
@@ -726,9 +769,13 @@ MinMaxGradient = { m: 0 color | 1 gradient | 2 two colors | 3 two gradients | 4 
   `Birth`, `Death`, `Action`: what the game sends the spell), else the FSM's `Birth`, else its start state. An effect
   without an FSM (the impacts: their `Spell` and `SpellState` play every system through `PlayNewParticles` at frame
   0) plays every system at 0. `ops` are the FSM's actions on nodes of the prefab with their times: a state lasts its
-  `Wait` (a `RandomWaitAction` its `m_MaxTime`), else its longest tween or ease, else the clip an
-  `AnimationPlaythroughAction` plays, taken from the `Animation` of the node it plays on (for the actor,
-  `{var: "Actor"}`, the clip `scene.toml` names); a sound's length is not known and counts 0. The chain follows
+  `Wait` (a `RandomWaitAction` its `m_MaxTime`), else its longest tween, ease or float curve (`AnimateFloat` until
+  its last key, `EaseFloat` its time; P2g), else the clip an `AnimationPlaythroughAction` or a `PlayAnimation` plays,
+  taken from the `Animation` of the node it plays on (for the actor, `{var: "Actor"}`, the clip `scene.toml` names,
+  or the one an `AddAnimationClip` gave it under that name); a sound's length is not known and counts 0. PlayMaker
+  finishes a state when every action has: since P2g the float curves and `PlayAnimation` hold their state too, which
+  moved two effects of K3a: `taunt` ends at 2.0 s (was 1.0; its systems keep their times) and `hero.death` enters
+  State 3 at 0.5 s and State 4 at 2.17 s (was 0 and 0) and ends at 3.47 s (was 1.3): its explosion plays at 0.5 s. The chain follows
   FINISHED, or the event `branch` in `scene.toml` names for a state that tests the card; it stops at a state that waits
   for the game (`waits`), at one without transitions, or back at a state it ran (an idle loop). `setup` lists the ops of states that ran before t = 0 (no time: they
   ran to their end); their end values are in `transforms`, the pose at t = 0 (the divine shield: root scale 0 in the
@@ -781,15 +828,61 @@ MinMaxGradient = { m: 0 color | 1 gradient | 2 two colors | 3 two gradients | 4 
   components (the end-of-round star meshes), with `width` keys x `widthMultiplier`, `color` gradient, `time`.
 - **Effects and spells.** A spell of `scene.json` whose prefab is also an effect lists its systems in `particles` as
   `{path, effect, system}`.
+- **The actor.** Spells work on the card they are cast for: ops with `var` `Actor` (or `RootObject`, the actor's
+  `RootObject`; `Highlight_Card_Plane`, its highlight) are that card. `show` with `actor: true` is the client's
+  `ActorSetVisibility*` (the card with everything on it, `children`), `move`/`rotate`/`position` move it (`to` a
+  vector, or `{var: "CenterPoint", value}`: the FSM's default stands for a point the code may set), `anim` plays one of
+  its clips (`clip` is the id: the minion's `AllyInPlaySpawnReverse`, the hand card's `AllyInHandDeathFast`, or a
+  clip the FSM gave it first by `addClip` `{name, clip}`: the refresh's `Bacon_MinionSwap_SpawnIn*` as `SpawnAnim`).
+  `material` ops set a material value of a node (`{prop, index, value}`: `_Intensity` of the triple's glow, `value`
+  `{var}` with `everyFrame` when a `float` op drives that variable: `{var, keys}` is an AnimateFloat curve from the op's
+  `t`, `{var, from, to, time, ease}` an EaseFloat). The sold coin's scale is such a variable (`scale` `to` `{var:
+  "CoinScale"}`, `everyFrame`): 0.4 → 1 → 0.4 over 0.29 s while it flies, not the variable's default 0.
+
+#### Tavern actions (P2g)
+
+The tavern's buttons and drags are cards whose CardDef names a spell in `m_SubSpellEffectDefs` (the refresh also in
+`m_PlayEffectDef`): a `SuperSpell`, or an `OverrideCustomSpawnSpell` for the cards it brings in. `particles.json`
+`supers` (from `[supers]` of `scene.toml`) is each one read:
+
+```text
+supers = { "<key>": { prefab, source, class (SuperSpell | OverrideCustomSpawnSpell), cards: [card ids], why,
+           start?, missile?, impact?, friendlyArea?, opponentArea?: Part, startDelay?: [min, max],
+           customSpawn?: { prefab, effect } } }
+Part   = { enabled, prefab (null: the part spawns nothing), effect (the key in `effects` that exports it),
+           location? (the client's SpellLocation enum by number; its names are code), parentToLocation?,
+           useSuperSpellLocation?, deathAfterAllMissiles?, spawnDelay?, gameDelay?, pathDuration?, centerHeight?:
+           [min, max] seconds or units, ease? (iTween easeTypes index), targetHeightOffset? }
+```
+
+`impact` spawns on each target card, the area effects once on that side, `customSpawn` runs for each card the action
+brings in; `gameDelay` holds the game's next step, `spawnDelay` the prefab. verify fails a part whose prefab is not
+an exported effect. What each step of the replay plays, by the client's data (37.2):
+
+| Step (HPR) | Super / spell | Effects (particles.json) | On the actor | Video |
+|---|---|---|---|---|
+| `Sell` | `supers.sell` (`TB_BaconShop_DragSell`) | `sell` on the minion (Death: the actor hidden at once, the coin burst `fx_coins` at its place, 1 s); `coins.sell` (Action: a coin mesh from world (−7.8, 0.5, −0.9) to (−7.8, 0.5, −8.1) in 0.3 s, linear, scale 0.4 → 1 → 0.4; no particle system plays: the FSM starts none) | hidden at t 0 (no flight to Bob: the drag is the player's hand, not an animation) | 34.9-35.4 (coins) |
+| `Buy` | `supers.buy` (`TB_BaconShop_DragBuy`, `_Spell`) | `coins.buy` (the coin to (−7.8, 0.5, −0.9), burst at 0.35 s); impact 0.25 s later without a prefab; the card leaving Bob's row: `summon.out` (spell table type 96, not confirmed for the buy), coming into the hand: `hand.summon.tier` | `summon.out`: clip `AllyInPlaySpawnReverse` at 0.4 s, hidden at 1.9 s; `hand.summon.tier`: shown, moved to its slot in 0.05 s | 34.06-34.4 (blue swirl on the minion, the card to the hand) |
+| `Freeze` | `supers.freeze` (`TB_BaconShopLockAll_Button`) | `freeze` on both sides (area), impact game delay 0.5 s; each minion: `frozen` (the FROZEN tag's spell: mist) and Bob's tavern spell `spells.bob.spell.frozen` | the ice is the spell's mesh (`spells.frozen`), not a clip: `AllyInPlay_Frozen` is empty in 37.2 | 60.9-61.5 |
+| `Refresh` | `supers.refresh.out`, `supers.refresh.in` (`TB_BaconShop_8p_Reroll_Button`) | `refresh.out` on each old minion (Death); `refresh.in` on each new one (Action, variants `2`, `3`: one of three clips at random, the default run is `1`; dust at 0.8 s) | old: clip `Bacon_MinionSwap_SpawnOut` and hidden in the same frame; new: hidden, clip `Bacon_MinionSwap_SpawnIn` / `_01` / `_02`, shown | 10:59.38-10:59.65 (old row gone in 1-2 frames, the new grow from Bob) |
+| triple (`Buy` / `Play` that makes one) | `supers.triple.merge`, `supers.triple.spawn` | `triple.merge` (Death, variant `hand` for cards in the hand) on each copy; `triple.spawn` (Birth) on the golden card | each copy: moved to `CenterPoint` (world (−7.92, 4, −4.44)) in 0.3 s, turned to 0 in 0.2 s, glow `_Intensity` curves, hidden at 0.35 s (Goldenize); the golden card: hidden, set at `CenterPoint`, shown and moved to its slot in 0.35 s with the ScryLines | 168.7-169.5 (the golden card played, the Triple Reward) |
+| `Upgrade` | none: the tier badge's FSM | `tier.badge` FSM `Action` (above) | the button card replaced (summon in / death spells of `Card_Play_GameModeButton_SpellTable`) | 21.6-23.0, 167.4-168.3 |
+| game start | — | `hero.spawn` / `hero.spawn.opponent` (spell table 134 / 135: a glow quad while the actor is hidden) | clip `GameStart_HeroSocketIn_player` / `_opponent` (1.53 s, `clips.json` `named`): the hero from the middle into its socket | 7.6-9.0 (the card to the middle 7.8, a white-blue burst 7.9-8.2, the board at 9.0) |
+| hero power used | the hero power's own CardDef spell (`BG20_HERO_301p` → `BaconFX_MutanusTheDevourer_Impact_Super`; per hero, not exported) | — | the hero power actor's clips `HeroPower_Used` (0.53 s) / `HeroPower_Restore` (in `actors.hero.power`) | not in the video (N'Zoth's power is passive) |
+
+Not found in the data: the white-blue burst at the game start (no CardDef of the hero names a socket-in spell;
+`BG_HeroSocket` and `BG_HeroDescend` are sounds), the large golden flash of the upgrade if it is not the button's
+summon-in spell, which card's CardDef names the triple's supers (none of those read), and what picks the hero frame.
 - **verify** (with the scene): the file and its sha256; every effect's nodes, clips and FSM keys exist; each system
   that plays and is drawn, in the default run and in every variant, has a material with a texture and a known blend
   state; particle and emitter meshes are in the pool; sub-emitters and collision planes resolve; a looping system that
   plays in a run has a stop there, or its effect `finish`es or `hold`s; `length`, `runLength`, `span`, `tail` and
-  `end` of every run are finite. Summary: `effects`, `particleSystems`, `particleTextures`, `particleTextureBytes`,
+  `end` of every run are finite; every prefab a `supers` part spawns is an exported effect. Summary: `effects`,
+  `supers`, `particleSystems`, `particleTextures`, `particleTextureBytes`,
   `particleMeshes` (meshes of particles and emitters), `particlesBytes`.
 
-Not exported or not confirmed: Toreth's shield, finishers, the gods' and other cards' effects, the tavern upgrade (its
-prefab is not found); noise is the data of Unity's own noise, which is not reproduced exactly (R5); the URP lit
+Not exported or not confirmed: Toreth's shield, finishers, the gods' and other cards' effects, the hero powers'
+own spells (one per hero power); noise is the data of Unity's own noise, which is not reproduced exactly (R5); the URP lit
 `Particles/Simple Lit` rays of the impacts (`FX_wavedirectoinal1_new`, `_BaseMap` `GenFX_RaysDirectional_1`) are in
 the data, R5 did not draw them (it found no texture then) and the video shows no dark rays: check against the video
 before drawing them lit; `ExternalForces`, `Trigger`, `Lights`, `CustomData` modules (none on in 37.2) are listed in
