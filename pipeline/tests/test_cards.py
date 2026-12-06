@@ -1,0 +1,241 @@
+"""AC6 on a HearthstoneJSON subset built here: Battlegrounds filter, golden pairs, names, art and its misses."""
+
+import io
+import json
+import os
+import time
+
+from PIL import Image
+
+from hp_assets import art, cards
+from hp_assets.build import build_art
+
+ENGLISH = [
+    {"id": "BG19_010", "dbfId": 70790, "name": "Sewer Rat", "set": "BATTLEGROUNDS", "type": "MINION", "techLevel": 2,
+     "attack": 3, "health": 2, "mechanics": ["DEATHRATTLE"], "races": ["BEAST"], "battlegroundsPremiumDbfId": 70801},
+    {"id": "BG19_010_G", "dbfId": 70801, "name": "Sewer Rat", "set": "BATTLEGROUNDS", "type": "MINION",
+     "techLevel": 2, "attack": 6, "health": 4, "mechanics": ["DEATHRATTLE"], "races": ["BEAST"],
+     "battlegroundsNormalDbfId": 70790},
+    {"id": "TB_BaconShop_HERO_50", "dbfId": 57950, "name": "Tess Greymane", "set": "BATTLEGROUNDS", "type": "HERO",
+     "health": 30},
+    {"id": "TB_BaconUps_001", "dbfId": 58000, "name": "Old golden", "set": "TB", "type": "MINION",
+     "race": "MECHANICAL"},
+    {"id": "BGS_004", "dbfId": 59000, "name": "Wrath Weaver", "set": "CORE", "type": "MINION"},
+    {"id": "CORE_CS2_029", "dbfId": 1000, "name": "Fireball", "set": "CORE", "type": "SPELL"},
+    {"id": "GAME_005", "dbfId": 1746, "name": "The Coin", "set": "CORE", "type": "SPELL"},
+]
+RUSSIAN = [
+    {"id": "BG19_010", "name": "Сточная крыса"},
+    {"id": "BG19_010_G", "name": "Сточная крыса"},
+    {"id": "TB_BaconShop_HERO_50", "name": "Седогрив"},
+    {"id": "BG99_RU_ONLY", "name": "Только в ruRU", "set": "BATTLEGROUNDS"},
+]
+
+
+def test_only_battlegrounds_cards_from_the_english_list_enter_the_pack():
+    built = cards.build_cards(ENGLISH, RUSSIAN)
+    assert list(built) == ["BG19_010", "BG19_010_G", "BGS_004", "TB_BaconShop_HERO_50", "TB_BaconUps_001"]
+    assert "BG99_RU_ONLY" not in built
+
+
+def test_a_card_carries_the_contract_fields():
+    rat = cards.build_cards(ENGLISH, RUSSIAN)["BG19_010"]
+    assert rat == {
+        "dbfId": 70790,
+        "name": {"ru": "Сточная крыса", "en": "Sewer Rat"},
+        "type": "MINION",
+        "techLevel": 2,
+        "attack": 3,
+        "health": 2,
+        "mechanics": ["DEATHRATTLE"],
+        "races": ["BEAST"],
+        "golden": "BG19_010_G",
+        "normal": None,
+    }
+
+
+def test_golden_and_normal_pair_through_the_premium_dbf_id():
+    built = cards.build_cards(ENGLISH, RUSSIAN)
+    assert built["BG19_010_G"]["normal"] == "BG19_010"
+    assert built["BG19_010_G"]["golden"] is None
+    assert built["TB_BaconShop_HERO_50"]["golden"] is None
+
+
+def test_missing_values_default_and_a_legacy_race_becomes_a_list():
+    built = cards.build_cards(ENGLISH, RUSSIAN)
+    assert built["TB_BaconUps_001"]["races"] == ["MECHANICAL"]
+    assert built["TB_BaconUps_001"]["name"] == {"ru": "Old golden", "en": "Old golden"}
+    assert built["TB_BaconShop_HERO_50"]["attack"] == 0
+    assert built["TB_BaconShop_HERO_50"]["mechanics"] == []
+
+
+def test_cards_json_is_stable_utf8():
+    built = cards.build_cards(ENGLISH, RUSSIAN)
+    data = cards.cards_json(built)
+    assert data == cards.cards_json(cards.build_cards(list(reversed(ENGLISH)), RUSSIAN))
+    assert "Сточная крыса" in data.decode("utf-8")
+
+
+class FakeHsjson:
+    """HearthstoneJSON with the given (version, locale) pairs; records every URL asked."""
+
+    def __init__(self, *available: tuple[str, str]):
+        self.available = set(available)
+        self.calls: list[str] = []
+
+    def __call__(self, url: str) -> bytes | None:
+        self.calls.append(url)
+        version, locale = url.split("/")[-3:-1]
+        if (version, locale) not in self.available:
+            return None
+        return json.dumps(ENGLISH if locale == "enUS" else RUSSIAN).encode()
+
+
+def test_cards_come_from_the_client_build_and_are_kept(tmp_path):
+    fetch = FakeHsjson(("258741", "enUS"), ("258741", "ruRU"))
+    english, russian, version = cards.load_cards(tmp_path, "258741", fetch)
+    assert (english[0]["id"], russian[0]["name"], version) == ("BG19_010", "Сточная крыса", "258741")
+    cards.load_cards(tmp_path, "258741", fetch)
+    assert fetch.calls == ["https://api.hearthstonejson.com/v1/258741/enUS/cards.json",
+                           "https://api.hearthstonejson.com/v1/258741/ruRU/cards.json"]
+
+
+def test_latest_is_the_fallback_for_both_locales(tmp_path):
+    notes = []
+    fetch = FakeHsjson(("latest", "enUS"), ("latest", "ruRU"))
+    _, _, version = cards.load_cards(tmp_path, "258741", fetch, log=notes.append)
+    assert version == "latest"
+    assert "https://api.hearthstonejson.com/v1/latest/ruRU/cards.json" in fetch.calls
+    assert "258741" in notes[0]
+
+
+def test_one_locale_missing_for_the_build_makes_both_latest(tmp_path):
+    fetch = FakeHsjson(("258741", "enUS"), ("latest", "enUS"), ("latest", "ruRU"))
+    _, _, version = cards.load_cards(tmp_path, "258741", fetch, log=lambda _: None)
+    assert version == "latest"
+    assert fetch.calls[-2:] == ["https://api.hearthstonejson.com/v1/latest/enUS/cards.json",
+                                "https://api.hearthstonejson.com/v1/latest/ruRU/cards.json"]
+
+
+def test_an_old_latest_is_fetched_again_for_every_locale(tmp_path):
+    fetch = FakeHsjson(("latest", "enUS"), ("latest", "ruRU"))
+    cards.load_cards(tmp_path, "258741", fetch, log=lambda _: None)
+    stale = time.time() - 30 * 3600
+    for locale in ("enUS", "ruRU"):
+        os.utime(tmp_path / f"cards.latest.{locale}.json", (stale, stale))
+    fetch.calls.clear()
+    cards.load_cards(tmp_path, "258741", fetch, log=lambda _: None)
+    assert "https://api.hearthstonejson.com/v1/latest/ruRU/cards.json" in fetch.calls
+    assert "https://api.hearthstonejson.com/v1/latest/enUS/cards.json" in fetch.calls
+
+
+def test_the_build_replaces_latest_once_hearthstonejson_has_it(tmp_path):
+    fetch = FakeHsjson(("latest", "enUS"), ("latest", "ruRU"))
+    assert cards.load_cards(tmp_path, "258741", fetch, log=lambda _: None)[2] == "latest"
+    fetch.available |= {("258741", "enUS"), ("258741", "ruRU")}
+    assert cards.load_cards(tmp_path, "258741", fetch)[2] == "258741"
+
+
+def jpeg(color: str) -> bytes:
+    buffer = io.BytesIO()
+    Image.new("RGB", (512, 512), color).save(buffer, "JPEG")
+    return buffer.getvalue()
+
+
+class FakeArt:
+    def __init__(self, present: set[str], colors: dict[str, str] | None = None):
+        self.present = present
+        self.colors = colors or {}
+        self.asked: list[str] = []
+
+    def __call__(self, url: str) -> bytes | None:
+        card_id = url.rsplit("/", 1)[1].removesuffix(".jpg")
+        self.asked.append(card_id)
+        return jpeg(self.colors.get(card_id, "red")) if card_id in self.present else None
+
+
+def subset(*ids: str) -> dict:
+    built = cards.build_cards(ENGLISH, RUSSIAN)
+    return {card: built[card] for card in ids}
+
+
+def test_art_keeps_its_size_and_the_rest_is_listed_missing(tmp_path):
+    fetch = FakeArt({"BG19_010", "TB_BaconShop_HERO_50"}, {"TB_BaconShop_HERO_50": "blue"})
+    result = build_art(tmp_path / "pack", tmp_path / "cache", cards.build_cards(ENGLISH, RUSSIAN), 2, fetch)
+
+    assert (result["count"], result["cards"]) == (2, 2)
+    assert result["missing"] == ["BG19_010_G", "BGS_004", "TB_BaconUps_001"]
+    assert (result["pattern"], result["size"]) == ("art/{cardId}.webp", 512)
+    assert result["fallback"] == ["BG19_010", "TB_BaconShop_HERO_50"]
+    for card_id in ("BG19_010", "TB_BaconShop_HERO_50"):
+        with Image.open(tmp_path / "pack" / "art" / f"{card_id}.webp") as image:
+            assert (image.format, image.size) == ("WEBP", (512, 512))
+    assert not (tmp_path / "pack" / "art" / "BGS_004.webp").exists()
+    sources = json.loads((tmp_path / "pack" / "art-sources.json").read_text(encoding="utf-8"))
+    assert sources == {"BG19_010": "hsjson:art/512x/BG19_010",
+                       "TB_BaconShop_HERO_50": "hsjson:art/512x/TB_BaconShop_HERO_50"}
+
+
+def test_cards_with_the_same_picture_share_one_file(tmp_path):
+    fetch = FakeArt({"BG19_010", "BG19_010_G"})
+    result = build_art(tmp_path / "pack", tmp_path / "cache", subset("BG19_010", "BG19_010_G"), 2, fetch)
+    assert result["alias"] == {"BG19_010_G": "BG19_010"}
+    assert (result["count"], result["cards"]) == (1, 2)
+    assert sorted(p.name for p in (tmp_path / "pack" / "art").iterdir()) == ["BG19_010.webp"]
+
+
+def test_enchantments_get_no_art(tmp_path):
+    enchantment = {"id": "BG19_010e", "dbfId": 9, "name": "Rat buff", "set": "BATTLEGROUNDS", "type": "ENCHANTMENT"}
+    built = cards.build_cards([*ENGLISH, enchantment], RUSSIAN)
+    fetch = FakeArt({"BG19_010e"})
+    result = build_art(tmp_path / "pack", tmp_path / "cache", built, 2, fetch)
+    assert "BG19_010e" not in fetch.asked
+    assert "BG19_010e" not in result["missing"]
+    assert (result["excludedTypes"], result["excluded"]) == (["ENCHANTMENT"], 1)
+
+
+def test_art_converts_without_loss(tmp_path):
+    build_art(tmp_path / "pack", tmp_path / "cache", subset("BG19_010"), 1, FakeArt({"BG19_010"}))
+    with Image.open(tmp_path / "cache" / "art512" / "BG19_010.jpg") as original:
+        expected = original.convert("RGB").tobytes()
+    with Image.open(tmp_path / "pack" / "art" / "BG19_010.webp") as packed:
+        assert packed.convert("RGB").tobytes() == expected
+
+
+def test_the_art_block_lists_odd_sizes_aliases_and_client_sources():
+    client_file = art.ArtFile("A", "cardtexture_base_global-1-texture-0.unity3d:HS26-001_M", 512, 512)
+    section, per_file = art.art_section(
+        ["A", "A_G", "C", "D"], ["X"],
+        {"A": client_file, "A_G": client_file, "C": art.ArtFile("C", "hsjson:art/512x/C", 256, 256)},
+    )
+    assert (section["size"], section["count"], section["cards"], section["missing"]) == (512, 2, 3, ["D"])
+    assert section["alias"] == {"A_G": "A"}
+    assert section["sizes"] == {"C": [256, 256]}
+    assert section["fallback"] == ["C"]
+    assert per_file == {"A": "cardtexture_base_global-1-texture-0.unity3d:HS26-001_M", "C": "hsjson:art/512x/C"}
+
+
+def test_a_portrait_path_names_its_texture():
+    assert art.portrait_name("HS26-058_M.tif:02537bd0b6644d268c292b668fe1c50b") == "HS26-058_M"
+    assert art.portrait_name("HS11-067_M.psd:2ca666d9") == "HS11-067_M"
+
+
+def test_a_miss_is_not_asked_again_within_a_week(tmp_path):
+    fetch = FakeArt(set())
+    art.fetch_art(["BGS_004"], tmp_path, fetch=fetch)
+    art.fetch_art(["BGS_004"], tmp_path, fetch=fetch)
+    assert fetch.asked == ["BGS_004"]
+
+
+def test_an_unsafe_card_id_never_reaches_a_url_or_a_file_name(tmp_path):
+    fetch = FakeArt({"../evil"})
+    assert art.fetch_art(["../evil"], tmp_path, fetch=fetch) == {"../evil": None}
+    assert fetch.asked == []
+
+
+def test_a_card_dropped_from_hearthstonejson_loses_its_old_art(tmp_path):
+    fetch = FakeArt({"BG19_010", "TB_BaconShop_HERO_50"}, {"TB_BaconShop_HERO_50": "blue"})
+    build_art(tmp_path / "pack", tmp_path / "cache", subset("BG19_010", "TB_BaconShop_HERO_50"), 2, fetch)
+    result = build_art(tmp_path / "pack", tmp_path / "cache", subset("BG19_010"), 2, fetch)
+    assert result["count"] == 1
+    assert sorted(p.name for p in (tmp_path / "pack" / "art").iterdir()) == ["BG19_010.webp"]
