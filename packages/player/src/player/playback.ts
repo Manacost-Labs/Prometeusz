@@ -48,13 +48,17 @@ export class Playback {
   private speed: Speed;
   private reducedMotion: boolean;
   private readonly onChange: (state: PlaybackState) => void;
+  private readonly onError: (error: unknown) => void;
 
-  constructor(stage: Stage, clock: Clock, speed: Speed, reducedMotion: boolean, onChange: (state: PlaybackState) => void) {
+  /** `onError`: the scene failed to show a step; playback has stopped. */
+  constructor(stage: Stage, clock: Clock, speed: Speed, reducedMotion: boolean, onChange: (state: PlaybackState) => void,
+    onError: (error: unknown) => void) {
     this.stage = stage;
     this.clock = clock;
     this.speed = speed;
     this.reducedMotion = reducedMotion;
     this.onChange = onChange;
+    this.onError = onError;
   }
 
   get state(): PlaybackState {
@@ -155,7 +159,19 @@ export class Playback {
     this.step = step;
     this.animating = animate && !this.reducedMotion;
     this.emit();
-    await this.stage.show(step, { animate: this.animating, speed: this.speed });
+    try {
+      await this.stage.show(step, { animate: this.animating, speed: this.speed });
+    } catch (error) {
+      if (shown !== this.shown) return false;
+      this.playing = false;
+      this.animating = false;
+      this.session++;
+      this.shown++;
+      this.emit();
+      this.onError(error);
+      return false;
+    }
+
     if (shown !== this.shown) return false;
     this.animating = false;
     this.emit();

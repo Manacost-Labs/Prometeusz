@@ -3,6 +3,7 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { Readable } from 'node:stream';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -80,5 +81,62 @@ describe('the dev server on a pack with service folders', () => {
   it('only GET and HEAD', async () => {
     expect((await fetch(`${base}/current.json`, { method: 'HEAD' })).status).toBe(200);
     expect((await fetch(`${base}/current.json`, { method: 'POST' })).status).toBe(405);
+  });
+});
+
+describe('a file stream that fails or is dropped', () => {
+  async function serveWith(open: (file: string) => Readable): Promise<{ base: string; close: () => Promise<void> }> {
+    const dir = mkdtempSync(join(tmpdir(), 'hp-stream-'));
+    writeFileSync(join(dir, 'big.bin'), 'x');
+    const handle = folderHandler(dir, () => 'no-cache', open);
+    const server = createServer((req, res) => { void handle(req, res, () => undefined); });
+    await new Promise<void>(done => server.listen(0, '127.0.0.1', done));
+    return {
+      base: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
+      close: async () => {
+        server.closeAllConnections();
+        await new Promise(done => server.close(done));
+        rmSync(dir, { recursive: true, force: true });
+      },
+    };
+  }
+
+  it('a read error ends that response; the server keeps serving', async () => {
+    let calls = 0;
+    const { base, close } = await serveWith(() => new Readable({
+      read() {
+        calls++;
+        this.destroy(new Error('EBUSY: the pipeline replaced the build'));
+      },
+    }));
+    try {
+      await expect(fetch(`${base}/big.bin`).then(r => r.arrayBuffer())).rejects.toThrow();
+      await expect(fetch(`${base}/big.bin`).then(r => r.arrayBuffer())).rejects.toThrow();
+      expect(calls).toBe(2);
+    } finally {
+      await close();
+    }
+  });
+
+  it('a request the browser drops closes the file', async () => {
+    const opened: Readable[] = [];
+    const { base, close } = await serveWith(() => {
+      const stream = new Readable({ read() { this.push(Buffer.alloc(64 * 1024)); } });
+      opened.push(stream);
+      return stream;
+    });
+    try {
+      const abort = new AbortController();
+      const response = await fetch(`${base}/big.bin`, { signal: abort.signal });
+      await response.body?.getReader().read();
+      abort.abort();
+      const stream = opened[0];
+      if (!stream) throw new Error('no stream');
+      // pipeline destroys it with ERR_STREAM_PREMATURE_CLOSE: wait for 'close', whatever error came first.
+      if (!stream.destroyed) await new Promise(done => stream.once('close', done));
+      expect(stream.destroyed).toBe(true);
+    } finally {
+      await close();
+    }
   });
 });

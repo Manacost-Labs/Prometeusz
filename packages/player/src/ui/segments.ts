@@ -65,6 +65,15 @@ function combatTooltip(head: BgFrame, last: BgFrame, result: Segment['result'], 
   }
 }
 
+/**
+ * The timeline's value for a screen reader: the step, and on any step of a combat with a result that result too
+ * («Ход 3 · бой против: … · поражение, урон по вам 5»), so it is not carried by colour alone (design.md §П2).
+ */
+export function timelineValueText(spoken: string, segments: readonly Segment[], step: number): string {
+  const segment = segments[segmentAt(segments, step)];
+  return segment?.phase === 'Combat' && segment.result ? `${spoken}. ${segment.tooltip}` : spoken;
+}
+
 export function segmentAt(segments: readonly Segment[], step: number): number {
   const i = segments.findIndex(s => step >= s.first && step <= s.last);
   return i < 0 ? 0 : i;

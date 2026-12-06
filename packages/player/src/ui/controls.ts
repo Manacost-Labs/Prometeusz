@@ -31,6 +31,8 @@ export interface PanelView {
   speed: Speed;
   marks: boolean;
   caption: Caption;
+  /** The timeline's `aria-valuetext`. */
+  valueText: string;
   mode: LayoutMode;
 }
 
@@ -161,7 +163,7 @@ export class Panel {
 
   update(view: PanelView): void {
     this.view = view;
-    this.timeline.setStep(view.step, view.caption.spoken);
+    this.timeline.setStep(view.step, view.valueText);
     const narrow = view.mode === 'narrow';
     this.caption.textContent = narrow ? view.caption.narrowLine : view.caption.line;
     this.caption.title = view.caption.line;

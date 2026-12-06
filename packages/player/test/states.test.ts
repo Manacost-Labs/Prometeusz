@@ -1,7 +1,7 @@
 // AC13: every way loading can go, and the card each one gets (design.md, «Состояния»).
 import { describe, expect, it } from 'vitest';
 import { texts } from '../src/i18n/index.ts';
-import { loadCardNames, loadPack } from '../src/load/pack.ts';
+import { loadCards, loadPack, namesOf } from '../src/load/pack.ts';
 import {
   loadReplay, MAX_GZIP_BYTES, MAX_TEXT_BYTES, type ErrorKind, type Fetch, type Loaded, type LoadedReplay,
 } from '../src/load/source.ts';
@@ -20,6 +20,8 @@ function server(routes: Record<string, () => Response | Promise<Response>>): Fet
 }
 
 const json = (body: unknown, status = 200): Response => new Response(JSON.stringify(body), { status });
+/** Headers of a 200, then a body that never sends a byte. */
+const stalled = (): Response => new Response(new ReadableStream<Uint8Array>({ pull: () => new Promise<void>(() => undefined) }));
 const offline: Fetch = () => Promise.reject(new TypeError('Failed to fetch'));
 
 function errorOf(result: Loaded<unknown>): ErrorKind | 'ok' {
@@ -122,6 +124,59 @@ describe('size, checked before the file or the answer is read', () => {
 
     expect(errorOf(await loadReplay({ kind: 'site', id: 'Ab3dE6gH9k' }, site))).toBe('too-large');
   });
+
+  it('exactly 512 KiB of gzip and exactly 8 MiB of text are within the limits', async () => {
+    const gzip = new Blob([gzipMagic, new Uint8Array(MAX_GZIP_BYTES - 2)]);
+    const text = new Blob(['x'.repeat(MAX_TEXT_BYTES)]);
+    const answer = new Uint8Array(MAX_GZIP_BYTES);
+    answer.set(gzipMagic);
+
+    expect(gzip.size).toBe(MAX_GZIP_BYTES);
+    expect(errorOf(await loadReplay({ kind: 'file', file: gzip }, offline))).not.toBe('too-large');
+    expect(errorOf(await loadReplay({ kind: 'file', file: text }, offline))).not.toBe('too-large');
+    const site = server({ '/at-limit.hpr': () => new Response(answer) });
+    expect(errorOf(await loadReplay({ kind: 'url', url: '/at-limit.hpr' }, site))).not.toBe('too-large');
+  });
+});
+
+describe('failures while reading', () => {
+  it('a picked file that can no longer be read → unknown', async () => {
+    const file = new Blob(['HPR4\n']);
+    Object.defineProperty(file, 'arrayBuffer', { value: () => Promise.reject(new DOMException('gone', 'NotReadableError')) });
+
+    expect(errorOf(await loadReplay({ kind: 'file', file }, offline))).toBe('unknown');
+  });
+
+  it('a gzip file where the browser has no DecompressionStream → no-gzip, a text file still reads', async () => {
+    const text = fixture('battlegrounds-5th.web.hpr');
+    const gzip = await new Response(new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'))).blob();
+    const original = globalThis.DecompressionStream;
+    Reflect.deleteProperty(globalThis, 'DecompressionStream');
+    try {
+      expect(errorOf(await loadReplay({ kind: 'file', file: gzip }, offline))).toBe('no-gzip');
+      expect(errorOf(await loadReplay({ kind: 'file', file: new Blob([text]) }, offline))).toBe('ok');
+    } finally {
+      globalThis.DecompressionStream = original;
+    }
+  });
+
+  it('?src and ?id: headers come, the body stalls → network within the timeout', async () => {
+    const site = server({ '/a.hpr': stalled, '/api/v1/replays/Ab3dE6gH9k': stalled });
+
+    expect(errorOf(await loadReplay({ kind: 'url', url: '/a.hpr' }, site, 20))).toBe('network');
+    expect(errorOf(await loadReplay({ kind: 'site', id: 'Ab3dE6gH9k' }, site, 20))).toBe('network');
+  });
+
+  it('a body that breaks off → network', async () => {
+    const broken = (): Response => new Response(new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new Uint8Array([72, 80]));
+        controller.error(new TypeError('connection reset'));
+      },
+    }));
+
+    expect(errorOf(await loadReplay({ kind: 'url', url: '/b.hpr' }, server({ '/b.hpr': broken })))).toBe('network');
+  });
 });
 
 describe('a replay of the site (?id=)', () => {
@@ -207,19 +262,27 @@ describe('the asset pack', () => {
     expect(errorOf(await loadPack('/replay-assets/', offline))).toBe('assets');
   });
 
-  it('card names in the interface language; none when cards.json fails', async () => {
+  it('cards.json: names in the interface language; nothing when it fails or stalls', async () => {
     const pack = { baseUrl: '/p/', manifest };
     const site = server({ '/p/cards.json': () => json({ BG21_001: { name: { ru: 'Мурлок', en: 'Murloc' } }, X: {} }) });
+    const cards = await loadCards(pack, site);
 
-    expect(await loadCardNames(pack, 'en', site)).toEqual({ BG21_001: 'Murloc' });
-    expect(await loadCardNames(pack, 'ru', site)).toEqual({ BG21_001: 'Мурлок' });
-    expect(await loadCardNames(pack, 'ru', offline)).toEqual({});
+    expect(namesOf(cards, 'en')).toEqual({ BG21_001: 'Murloc' });
+    expect(namesOf(cards, 'ru')).toEqual({ BG21_001: 'Мурлок' });
+    expect(await loadCards(pack, offline)).toBeUndefined();
+    expect(await loadCards(pack, server({ '/p/cards.json': stalled }), 20)).toBeUndefined();
+  });
+
+  it('a pack file whose body stalls after the headers → assets, within the timeout', async () => {
+    const site = server({ '/replay-assets/current.json': stalled });
+
+    expect(errorOf(await loadPack('/replay-assets/', site, 20))).toBe('assets');
   });
 });
 
 describe('the card of each stop', () => {
-  const kinds: ErrorKind[] = ['not-replay', 'unsupported', 'constructed', 'no-steps', 'too-large', 'not-found', 'network',
-    'assets', 'webgl', 'unknown'];
+  const kinds: ErrorKind[] = ['not-replay', 'unsupported', 'constructed', 'no-steps', 'too-large', 'no-gzip', 'not-found',
+    'network', 'assets', 'webgl', 'webgl-lost', 'unknown'];
 
   it('every card has its title and text in both languages', () => {
     for (const lang of ['ru', 'en'] as const) {
@@ -232,17 +295,17 @@ describe('the card of each stop', () => {
     }
   });
 
-  it('Try again where a load can come back; Reload for the unforeseen; nothing for a missing replay or WebGL', () => {
+  it('Try again where a load or a lost board can come back; Reload for the unforeseen; nothing for a missing replay or WebGL', () => {
     const actions = Object.fromEntries(kinds.map(k => [k, errorView(k, false).actions]));
 
     expect(actions).toEqual({
-      'not-replay': [], 'unsupported': [], 'constructed': [], 'no-steps': [], 'too-large': [], 'not-found': [],
-      'network': ['retry'], 'assets': ['retry'], 'webgl': [], 'unknown': ['reload'],
+      'not-replay': [], 'unsupported': [], 'constructed': [], 'no-steps': [], 'too-large': [], 'no-gzip': [], 'not-found': [],
+      'network': ['retry'], 'assets': ['retry'], 'webgl': [], 'webgl-lost': ['retry'], 'unknown': ['reload'],
     });
   });
 
   it('on the dev page a wrong file offers another, and the asset error names HP_ASSETS_DIR', () => {
-    for (const kind of ['not-replay', 'unsupported', 'constructed', 'no-steps', 'too-large'] as const) {
+    for (const kind of ['not-replay', 'unsupported', 'constructed', 'no-steps', 'too-large', 'no-gzip'] as const) {
       expect(errorView(kind, true).actions, kind).toEqual(['pick-other']);
     }
 

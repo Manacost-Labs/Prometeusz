@@ -299,7 +299,8 @@
 .hp-player[data-mode="narrow"] .hp-panel {
   padding: 8px;
   column-gap: 0;
-  grid-template-columns: repeat(8, minmax(36px, 40px));
+  /* At 360 px every button keeps 40 (play 48); narrower, the columns shrink together and never overlap. */
+  grid-template-columns: repeat(2, minmax(32px, 40px)) minmax(40px, 48px) repeat(5, minmax(32px, 40px));
   justify-content: space-between;
   grid-template-areas:
     "tl tl tl tl tl tl tl tl"
@@ -313,6 +314,14 @@
 .hp-player[data-mode="narrow"] .hp-transport > :nth-child(3) { grid-area: b3; justify-self: center; }
 .hp-player[data-mode="narrow"] .hp-transport > :nth-child(4) { grid-area: b4; }
 .hp-player[data-mode="narrow"] .hp-transport > :nth-child(5) { grid-area: b5; }
+.hp-player[data-mode="narrow"] .hp-panel .hp-round {
+  width: 100%;
+  max-width: 40px;
+  height: auto;
+  aspect-ratio: 1;
+}
+
+.hp-player[data-mode="narrow"] .hp-panel .hp-play { max-width: 48px; }
 .hp-player[data-mode="narrow"] .hp-speed { display: none; }
 .hp-player[data-mode="narrow"] .hp-speed-cycle { display: inline-flex; }
 
@@ -374,6 +383,8 @@
   cursor: pointer;
   touch-action: none;
   outline: none;
+  -webkit-user-select: none;
+  user-select: none;
 }
 
 .hp-timeline:focus-visible {

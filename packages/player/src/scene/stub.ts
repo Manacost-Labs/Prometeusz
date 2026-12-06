@@ -1,8 +1,11 @@
 import type { BgCard, BgFrame, BgReplay, StepKind } from '@hearthpulse/hpr';
-import type { CreateScene, PickableScene, SceneEvent, SceneOptions, ScenePick } from './contract.ts';
+import { PackError, type CardSpot, type CreateScene, type ReplayScene, type SceneEvent, type SceneOptions } from './contract.ts';
+
+export { PackError };
 
 // A stand-in for @hearthpulse/scene (P4a) by the contract «Сцена»: a flat 2D board with the pack's art, so the whole
-// player runs and is tested before the 3D scene lands. Not the game's look; `./index.ts` swaps it out in one line.
+// player runs and is tested before the 3D scene lands. Not the game's look; `./index.ts` swaps it out. As the real
+// scene does, it reports a lost WebGL context (`webglcontextlost` on the canvas) as 'webgl-lost'.
 
 const W = 1600;
 const H = 900;
@@ -22,10 +25,12 @@ interface Placed { card: BgCard; x: number; y: number; w: number; h: number }
 export const createScene: CreateScene = (canvas, options) => {
   const ctx = canvas.getContext('2d');
   if (!ctx) return Promise.reject(new Error('2D canvas unavailable'));
+  const manifest = options.pack.manifest as { images?: unknown };
+  if (typeof manifest.images !== 'object' || manifest.images === null) return Promise.reject(new PackError('no images'));
   return Promise.resolve(new StubScene(canvas, ctx, options));
 };
 
-class StubScene implements PickableScene {
+class StubScene implements ReplayScene {
   readonly stepCount: number;
   private readonly replay: BgReplay;
   private readonly art = new Map<string, HTMLImageElement | 'missing'>();
@@ -46,11 +51,15 @@ class StubScene implements PickableScene {
   private readonly canvas: HTMLCanvasElement;
   private readonly ctx: CanvasRenderingContext2D;
   private readonly options: SceneOptions;
+  private reducedMotion: boolean;
 
   constructor(canvas: HTMLCanvasElement, ctx: CanvasRenderingContext2D, options: SceneOptions) {
     this.canvas = canvas;
     this.ctx = ctx;
     this.options = options;
+    this.reducedMotion = options.reducedMotion;
+    canvas.dataset['reducedMotion'] = String(options.reducedMotion);
+    canvas.addEventListener('webglcontextlost', this.onLost);
     this.replay = options.replay;
     this.stepCount = options.replay.steps.length;
     this.marks = options.marks;
@@ -77,7 +86,7 @@ class StubScene implements PickableScene {
     this.step = Math.min(Math.max(0, step), this.stepCount - 1);
     this.prefetch(this.step);
     const length = (this.durationOf(this.step) - PAUSE_MS) / o.speed;
-    if (!o.animate || this.options.reducedMotion || length <= 0) {
+    if (!o.animate || this.reducedMotion || length <= 0) {
       this.draw(1);
       return Promise.resolve();
     }
@@ -119,7 +128,12 @@ class StubScene implements PickableScene {
     return () => { set.delete(cb); };
   }
 
-  cardAt(x: number, y: number): ScenePick | null {
+  setReducedMotion(on: boolean): void {
+    this.reducedMotion = on;
+    this.canvas.dataset['reducedMotion'] = String(on);
+  }
+
+  cardAt(x: number, y: number): CardSpot | null {
     const k = this.cssScale;
     const lx = x / k;
     const ly = y / k;
@@ -130,8 +144,13 @@ class StubScene implements PickableScene {
   dispose(): void {
     this.disposed = true;
     this.finish();
+    this.canvas.removeEventListener('webglcontextlost', this.onLost);
     this.listeners.clear();
   }
+
+  private readonly onLost = (): void => {
+    for (const cb of this.listeners.get('webgl-lost') ?? []) cb('context lost');
+  };
 
   private finish(): void {
     const running = this.running;

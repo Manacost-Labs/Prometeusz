@@ -1,13 +1,24 @@
 import type { BgReplay } from '@hearthpulse/hpr';
 
-// The contract «Сцена» of TASK-2026-12-05-web-replay-player: what @hearthpulse/scene (P4a) gives the player. Changed only
-// through the coordinator. Until the scene lands, `./stub.ts` implements it (see `./index.ts`).
+// The contract «Сцена» of TASK-2026-12-05-web-replay-player (edition 06.12): what @hearthpulse/scene (P4a) gives the
+// player. Until the scene lands, `./stub.ts` implements it; `./index.ts` is the one place that switches.
 
 export interface PackRef { baseUrl: string; manifest: unknown /* manifest.json of the pack */ }
 
-export interface SceneOptions { pack: PackRef; replay: BgReplay; lang: 'ru' | 'en'; reducedMotion: boolean; marks: boolean }
+export interface SceneOptions {
+  pack: PackRef;
+  replay: BgReplay;
+  lang: 'ru' | 'en';
+  reducedMotion: boolean;
+  marks: boolean;
+  /** The pack's cards.json, already loaded by the player: the scene does not fetch it again. */
+  cards?: unknown;
+}
 
 export type SceneEvent = 'missing-art' | 'webgl-lost' | 'pack-error';
+
+/** The card under a point and its outline, in CSS px of the canvas. */
+export interface CardSpot { cardId: string; left: number; top: number; width: number; height: number }
 
 export interface ReplayScene {
   readonly stepCount: number;
@@ -19,21 +30,15 @@ export interface ReplayScene {
   /** A 16:9 scene with its margins inside. */
   resize(cssWidth: number, cssHeight: number, dpr: number): void;
   on(event: SceneEvent, cb: (detail: string) => void): () => void;
+  cardAt(cssX: number, cssY: number): CardSpot | null;
+  /** prefers-reduced-motion changed while the player runs. */
+  setReducedMotion(on: boolean): void;
   dispose(): void;
 }
 
+/** `createScene` rejects with it when the pack could not be read. */
+export class PackError extends Error {
+  override readonly name = 'PackError';
+}
+
 export type CreateScene = (canvas: HTMLCanvasElement, o: SceneOptions) => Promise<ReplayScene>;
-
-/**
- * Not in the contract yet, proposed to the coordinator (handover P4b): the card under a point of the canvas (CSS px),
- * with its outline on screen, for the hover preview. The player looks for it and shows no preview without it.
- */
-export interface ScenePick { cardId: string; left: number; top: number; width: number; height: number }
-
-export interface PickableScene extends ReplayScene {
-  cardAt(x: number, y: number): ScenePick | null;
-}
-
-export function canPick(scene: ReplayScene): scene is PickableScene {
-  return typeof (scene as Partial<PickableScene>).cardAt === 'function';
-}

@@ -8,8 +8,8 @@ export type Source = { kind: 'text'; text: string } | { kind: 'url'; url: string
 export type ReplaySource = Source | { kind: 'file'; file: Blob };
 
 /** Everything that stops the player, one card each (design.md, «Состояния»). */
-export type ErrorKind = 'not-replay' | 'unsupported' | 'constructed' | 'no-steps' | 'too-large' | 'not-found' | 'network'
-  | 'assets' | 'webgl' | 'unknown';
+export type ErrorKind = 'not-replay' | 'unsupported' | 'constructed' | 'no-steps' | 'too-large' | 'no-gzip' | 'not-found'
+  | 'network' | 'assets' | 'webgl' | 'webgl-lost' | 'unknown';
 
 export type Loaded<T> = { ok: true; value: T } | { ok: false; error: ErrorKind };
 
@@ -25,7 +25,7 @@ export type Fetch = (url: string, init?: { signal?: AbortSignal; headers?: Recor
 /** A site replay id: 10 characters of base62, as the site writes them. */
 const SITE_ID = /^[0-9A-Za-z]{10}$/;
 
-/** The API answers within 10 s or counts as unreachable. */
+/** A request and its whole body come within 10 s, or count as unreachable (design.md «Состояния»). */
 export const API_TIMEOUT_MS = 10_000;
 
 /** The site keeps at most 512 KiB of gzip a replay: a gzip file over it is too large before it is read. */
@@ -36,10 +36,15 @@ export const MAX_TEXT_BYTES = 8 * 1024 * 1024;
 export const MAX_SITE_BYTES = 2 * MAX_TEXT_BYTES;
 
 const tooLarge = { ok: false, error: 'too-large' } as const;
+const unknown = { ok: false, error: 'unknown' } as const;
+
+function isGzip(head: Uint8Array): boolean {
+  return head[0] === 0x1f && head[1] === 0x8b;
+}
 
 /** The most a replay file may weigh, by its first two bytes (gzip or text). */
 export function replayLimit(head: Uint8Array): number {
-  return head[0] === 0x1f && head[1] === 0x8b ? MAX_GZIP_BYTES : MAX_TEXT_BYTES;
+  return isGzip(head) ? MAX_GZIP_BYTES : MAX_TEXT_BYTES;
 }
 
 export function errorOfParse(error: ParseError): ErrorKind {
@@ -58,48 +63,45 @@ export async function loadReplay(source: ReplaySource, fetchFn: Fetch, timeoutMs
     case 'text':
       return read(source.text, {});
     case 'file': {
-      const head = new Uint8Array(await source.file.slice(0, 2).arrayBuffer());
-      if (source.file.size > replayLimit(head)) return tooLarge;
-      return decode(new Uint8Array(await source.file.arrayBuffer()));
+      let bytes: Uint8Array;
+      try {
+        const head = new Uint8Array(await source.file.slice(0, 2).arrayBuffer());
+        if (source.file.size > replayLimit(head)) return tooLarge;
+        bytes = new Uint8Array(await source.file.arrayBuffer());
+      } catch {
+        // The file changed, moved or was locked after it was picked (NotReadableError).
+        return unknown;
+      }
+
+      return decode(bytes);
     }
     case 'url': {
-      const answer = await get(source.url, fetchFn, timeoutMs);
-      if (!answer.ok) return answer;
-      const body = await readCapped(answer.value, replayLimit);
-      if (body === 'network') return { ok: false, error: 'network' };
-      return body ? decode(body) : tooLarge;
+      const body = await fetchBody(source.url, fetchFn, timeoutMs, replayLimit);
+      return body.ok ? decode(body.value) : body;
     }
     case 'site': {
       if (!SITE_ID.test(source.id)) return { ok: false, error: 'not-found' };
-      const answer = await get(`/api/v1/replays/${source.id}`, fetchFn, timeoutMs, { accept: 'application/json' });
-      if (!answer.ok) return answer;
-      const bytes = await readCapped(answer.value, () => MAX_SITE_BYTES);
-      if (bytes === undefined) return tooLarge;
-      if (bytes === 'network') return { ok: false, error: 'network' };
-      let body: unknown;
+      const body = await fetchBody(`/api/v1/replays/${source.id}`, fetchFn, timeoutMs, () => MAX_SITE_BYTES,
+        { accept: 'application/json' });
+      if (!body.ok) return body;
+      let json: unknown;
       try {
-        body = JSON.parse(new TextDecoder().decode(bytes));
+        json = JSON.parse(new TextDecoder().decode(body.value));
       } catch {
         // A proxy's error page instead of the API's JSON.
         return { ok: false, error: 'network' };
       }
 
-      if (!isSiteReplay(body)) return { ok: false, error: 'network' };
-      return read(body.text, body.cardNames ?? {});
+      if (!isSiteReplay(json)) return { ok: false, error: 'network' };
+      return read(json.text, json.cardNames ?? {});
     }
   }
 }
 
 async function decode(bytes: Uint8Array): Promise<Loaded<LoadedReplay>> {
-  let text: string;
-  try {
-    text = await decodeHpr(bytes);
-  } catch {
-    // No DecompressionStream (Safari before 16.4).
-    return { ok: false, error: 'unknown' };
-  }
-
-  return read(text, {});
+  // Without DecompressionStream (Safari before 16.4) a gzip file cannot be read here at all.
+  if (isGzip(bytes) && typeof globalThis.DecompressionStream !== 'function') return { ok: false, error: 'no-gzip' };
+  return read(await decodeHpr(bytes), {});
 }
 
 function read(text: string, siteNames: Record<string, string>): Loaded<LoadedReplay> {
@@ -108,13 +110,43 @@ function read(text: string, siteNames: Record<string, string>): Loaded<LoadedRep
 }
 
 /**
- * The body up to the limit its first bytes set: undefined past it (the rest is not read, a declared Content-Length
- * over it is not read at all), 'network' when the body breaks off.
+ * GET and the whole body within `timeoutMs`, read only up to the limit its first two bytes set (a Content-Length over
+ * it stops after the first chunk): 404 is "not-found", over the limit "too-large", any other failure or the timeout
+ * "network".
  */
-export async function readCapped(response: Response, limitOf: (head: Uint8Array) => number): Promise<Uint8Array | undefined | 'network'> {
+export async function fetchBody(url: string, fetchFn: Fetch, timeoutMs: number, limitOf: (head: Uint8Array) => number,
+  headers?: Record<string, string>): Promise<Loaded<Uint8Array>> {
+  const abort = new AbortController();
+  const timer = setTimeout(() => { abort.abort(); }, timeoutMs);
+  const timedOut = new Promise<Loaded<Uint8Array>>(resolve => {
+    abort.signal.addEventListener('abort', () => { resolve({ ok: false, error: 'network' }); });
+  });
+  const work = async (): Promise<Loaded<Uint8Array>> => {
+    let response: Response;
+    try {
+      response = await fetchFn(url, { signal: abort.signal, ...(headers && { headers }) });
+    } catch {
+      return { ok: false, error: 'network' };
+    }
+
+    if (response.status === 404) return { ok: false, error: 'not-found' };
+    if (!response.ok) return { ok: false, error: 'network' };
+    return readCapped(response, limitOf, abort.signal);
+  };
+  try {
+    return await Promise.race([work(), timedOut]);
+  } finally {
+    clearTimeout(timer);
+    abort.abort();
+  }
+}
+
+async function readCapped(response: Response, limitOf: (head: Uint8Array) => number, signal: AbortSignal): Promise<Loaded<Uint8Array>> {
   const declared = Number(response.headers.get('content-length') ?? NaN);
   const reader = response.body?.getReader();
-  if (!reader) return new Uint8Array();
+  if (!reader) return { ok: true, value: new Uint8Array() };
+  const stop = (): void => { reader.cancel().catch(() => undefined); };
+  signal.addEventListener('abort', stop);
   const chunks: Uint8Array[] = [];
   let size = 0;
   let limit = Number.POSITIVE_INFINITY;
@@ -124,20 +156,19 @@ export async function readCapped(response: Response, limitOf: (head: Uint8Array)
       if (done) break;
       chunks.push(value);
       size += value.length;
-      if (limit === Number.POSITIVE_INFINITY && size >= 2) {
-        limit = limitOf(concat(chunks, 2));
-      }
-
+      if (limit === Number.POSITIVE_INFINITY && size >= 2) limit = limitOf(concat(chunks, 2));
       if (size > limit || declared > limit) {
-        await reader.cancel();
-        return undefined;
+        stop();
+        return tooLarge;
       }
     }
   } catch {
-    return 'network';
+    return { ok: false, error: 'network' };
+  } finally {
+    signal.removeEventListener('abort', stop);
   }
 
-  return concat(chunks, size);
+  return { ok: true, value: concat(chunks, size) };
 }
 
 function concat(chunks: readonly Uint8Array[], length: number): Uint8Array {
@@ -151,22 +182,6 @@ function concat(chunks: readonly Uint8Array[], length: number): Uint8Array {
   }
 
   return out;
-}
-
-/** GET with a timeout: 404 is "not found", any other failure "network". */
-export async function get(url: string, fetchFn: Fetch, timeoutMs: number, headers?: Record<string, string>): Promise<Loaded<Response>> {
-  const abort = new AbortController();
-  const timer = setTimeout(() => { abort.abort(); }, timeoutMs);
-  try {
-    const response = await fetchFn(url, { signal: abort.signal, ...(headers && { headers }) });
-    if (response.status === 404) return { ok: false, error: 'not-found' };
-    if (!response.ok) return { ok: false, error: 'network' };
-    return { ok: true, value: response };
-  } catch {
-    return { ok: false, error: 'network' };
-  } finally {
-    clearTimeout(timer);
-  }
 }
 
 interface SiteReplay { text: string; cardNames?: Record<string, string> }

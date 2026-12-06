@@ -31,7 +31,14 @@ test('AC8: the owner\'s replay opens within 3 s and plays to the end at ×1 with
 
   const playStarted = Date.now();
   await page.getByRole('button', { name: 'Воспроизвести' }).click();
-  await page.locator(`.hp-player[data-playing="false"][data-step="${steps - 1}"]`).waitFor({ timeout: 25 * 60_000 });
+  // Minutes of play: waited for in 5 s pieces, the game checked between them.
+  const end = page.locator(`.hp-player[data-playing="false"][data-step="${steps - 1}"]`);
+  while (Date.now() - playStarted < 25 * 60_000 && !(await end.isVisible())) {
+    noGame();
+    await end.waitFor({ timeout: 5000 }).catch(() => undefined);
+  }
+
+  await expect(end).toBeVisible();
   const playMs = Date.now() - playStarted;
   await page.screenshot({ path: resolve(shots, 'owner-end.png'), animations: 'disabled' });
 

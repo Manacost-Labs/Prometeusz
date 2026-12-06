@@ -6,7 +6,7 @@ import ru from '../src/i18n/ru.json';
 import { texts } from '../src/i18n/index.ts';
 import { faster, slower, cycle } from '../src/player/speed.ts';
 import { captionOf, nameResolver } from '../src/ui/caption.ts';
-import { segmentsOf, segmentTarget } from '../src/ui/segments.ts';
+import { segmentsOf, segmentTarget, timelineValueText } from '../src/ui/segments.ts';
 import { replayOf } from './fixtures.ts';
 
 const steps = replayOf('battlegrounds-steps.web.hpr').steps.map(s => s.frame);
@@ -75,6 +75,12 @@ describe('the caption of a step', () => {
     expect(captionOf(first(fifth, 'End'), fifth.length, enT, nameRu).line).toBe('Game over · Game over: 5th');
   });
 
+  it('names only from the tables\' own strings: not Object\'s members, not values of other types', () => {
+    const odd = nameResolver(ruT, {}, JSON.parse('{"A": {"x": 1}, "B": 5}') as Record<string, string>);
+
+    for (const id of ['toString', 'constructor', '__proto__', 'A', 'B']) expect(odd(id), id).toBe('Неизвестная карта');
+  });
+
   it('a card without a name is an unknown card; the site\'s names come after the pack\'s', () => {
     const unknown = nameResolver(ruT, {}, {});
     const site = nameResolver(ruT, {}, { A: 'С сайта' });
@@ -129,6 +135,19 @@ describe('the timeline\'s spans', () => {
     expect(combat?.phase).toBe('Combat');
     expect(combat?.result).toBeUndefined();
     expect(combat?.tooltip).not.toMatch(/победа|поражение|ничья/);
+  });
+
+  it('on every step of a combat the timeline\'s value names its result; elsewhere only the step', () => {
+    const segments = segmentsOf(fifth, ruT, nameRu);
+    for (const combat of segments.filter(s => s.phase === 'Combat')) {
+      const word = combat.result === 'WIN' ? 'победа' : combat.result === 'LOSS' ? 'поражение' : 'ничья';
+      for (let step = combat.first; step <= combat.last; step++) {
+        expect(timelineValueText('Шаг', segments, step), `step ${step}`).toContain(word);
+      }
+    }
+
+    const shop = segments.find(s => s.phase === 'Shop');
+    expect(timelineValueText('Шаг', segments, shop?.first ?? 0)).toBe('Шаг');
   });
 
   it('Ctrl+←/→ go to the start of the segment before or after; past the ends, the first or last step', () => {

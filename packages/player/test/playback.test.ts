@@ -58,8 +58,9 @@ function make(count: number, o: { reduced?: boolean; speed?: Speed; hold?: boole
   const stage = new FakeStage(count, o.hold);
   const clock = new FakeClock();
   const states: PlaybackState[] = [];
-  const playback = new Playback(stage, clock, o.speed ?? 1, o.reduced ?? false, s => states.push(s));
-  return { stage, clock, states, playback };
+  const errors: unknown[] = [];
+  const playback = new Playback(stage, clock, o.speed ?? 1, o.reduced ?? false, s => states.push(s), e => errors.push(e));
+  return { stage, clock, states, errors, playback };
 }
 
 describe('playing', () => {
@@ -120,6 +121,23 @@ describe('playing', () => {
 
     expect(stage.shown.map(s => s.step)).toEqual([1]);
     expect(playback.state.playing).toBe(false);
+  });
+});
+
+describe('a scene that fails', () => {
+  it('a step the scene cannot show stops playing and reports the error once', async () => {
+    const { stage, playback, errors } = make(10);
+    let calls = 0;
+    stage.show = (step, o) => {
+      stage.shown.push({ step, ...o });
+      return ++calls === 2 ? Promise.reject(new Error('lost')) : Promise.resolve();
+    };
+    playback.play();
+    for (let i = 0; i < 20; i++) await settle();
+
+    expect(errors).toHaveLength(1);
+    expect(playback.state).toMatchObject({ playing: false, animating: false });
+    expect(stage.shown.map(s => s.step)).toEqual([1, 2]);
   });
 });
 

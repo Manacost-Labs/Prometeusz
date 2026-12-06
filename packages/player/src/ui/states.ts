@@ -2,7 +2,7 @@ import type { TextKey, Texts } from '../i18n/index.ts';
 import type { ErrorKind } from '../load/source.ts';
 import {
   icon, mdiAlertCircleOutline, mdiCardsOutline, mdiFileAlertOutline, mdiFileCancelOutline, mdiFileQuestionOutline,
-  mdiHistory, mdiImageOffOutline, mdiLinkVariantOff, mdiMonitorOff, mdiWifiOff,
+  mdiFolderZipOutline, mdiHistory, mdiImageOffOutline, mdiLinkVariantOff, mdiMonitorOff, mdiWifiOff,
 } from './icons.ts';
 
 // The cards of AC13 (design.md, «Состояния»): what each stop says and what it offers.
@@ -32,6 +32,8 @@ export function errorView(kind: ErrorKind, dev: boolean): ErrorView {
       return { icon: mdiHistory, title: 'Player.Error.NoSteps.Title', body: 'Player.Error.NoSteps.Body', actions: pick };
     case 'too-large':
       return { icon: mdiFileCancelOutline, title: 'Player.Error.TooLarge.Title', body: 'Player.Error.TooLarge.Body', actions: pick };
+    case 'no-gzip':
+      return { icon: mdiFolderZipOutline, title: 'Player.Error.NoGzip.Title', body: 'Player.Error.NoGzip.Body', actions: pick };
     case 'not-found':
       return { icon: mdiLinkVariantOff, title: 'Player.Error.NotFound.Title', body: 'Player.Error.NotFound.Body', actions: [] };
     case 'network':
@@ -43,6 +45,8 @@ export function errorView(kind: ErrorKind, dev: boolean): ErrorView {
       };
     case 'webgl':
       return { icon: mdiMonitorOff, title: 'Player.Error.WebGl.Title', body: 'Player.Error.WebGl.Body', actions: [] };
+    case 'webgl-lost':
+      return { icon: mdiMonitorOff, title: 'Player.Error.WebGlLost.Title', body: 'Player.Error.WebGlLost.Body', actions: ['retry'] };
     case 'unknown':
       return { icon: mdiAlertCircleOutline, title: 'Player.Error.Unknown.Title', body: 'Player.Error.Unknown.Body', actions: ['reload'] };
   }

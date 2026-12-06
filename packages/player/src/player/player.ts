@@ -1,15 +1,15 @@
 import type { BgFrame } from '@hearthpulse/hpr';
 import { texts, type Lang, type TextKey, type Texts } from '../i18n/index.ts';
-import { loadCardNames, loadPack } from '../load/pack.ts';
+import { loadCards, loadPack, namesOf } from '../load/pack.ts';
 import { loadReplay, type ErrorKind, type Fetch, type Loaded, type LoadedReplay, type ReplaySource } from '../load/source.ts';
-import { canPick, type CreateScene, type PackRef, type ReplayScene } from '../scene/contract.ts';
+import { PackError, type CreateScene, type PackRef, type ReplayScene } from '../scene/index.ts';
 import { readSpeed, writeSpeed } from '../storage.ts';
 import { captionOf, nameResolver, type Caption, type NameOf } from '../ui/caption.ts';
 import { Panel, type LayoutMode } from '../ui/controls.ts';
 import { icon, mdiAlertOutline, mdiClose, mdiFileUploadOutline } from '../ui/icons.ts';
 import { commandOf, isTextField, type Command } from '../ui/keys.ts';
 import { HoverPreview } from '../ui/preview.ts';
-import { segmentsOf, segmentTarget, type Segment } from '../ui/segments.ts';
+import { segmentsOf, segmentTarget, timelineValueText, type Segment } from '../ui/segments.ts';
 import { errorCard, errorView, stateCard, type ErrorAction } from '../ui/states.ts';
 import { Playback, realClock, type PlaybackState } from './playback.ts';
 import { faster, slower, type Speed } from './speed.ts';
@@ -76,9 +76,11 @@ class Player {
   private mode: LayoutMode = 'wide';
   private replayTask: Promise<Loaded<LoadedReplay>> | undefined;
   private packTask: Promise<Loaded<PackRef>> | undefined;
-  private namesTask: Promise<Record<string, string>> | undefined;
+  private cardsTask: Promise<Record<string, unknown> | undefined> | undefined;
   private loadRun = 0;
   private loadingTimer: ReturnType<typeof setTimeout> | undefined;
+  /** What the loading card says when it shows: the stage loading is at. */
+  private loading: { key: TextKey; progress: number } = { key: 'Player.State.Loading', progress: 0.15 };
   private scene: ReplayScene | undefined;
   private panel: Panel | undefined;
   private preview: HoverPreview | undefined;
@@ -154,7 +156,7 @@ class Player {
     this.observer.observe(this.stage);
     this.layout();
 
-    if (config.source) void this.load(config.source);
+    if (config.source) this.load(config.source);
     else this.showEmpty();
   }
 
@@ -188,31 +190,43 @@ class Player {
     }));
   }
 
-  /** Replay and pack load side by side; Try again repeats only what failed. */
-  private async load(source: ReplaySource): Promise<void> {
+  /** Any exception of loading or of the scene is the unforeseen error, never an endless loading card. */
+  private load(source: ReplaySource): void {
     const run = ++this.loadRun;
+    this.loadSteps(source, run).catch(() => {
+      if (run === this.loadRun) this.fail('unknown');
+    });
+  }
+
+  /**
+   * Replay, pack and cards.json load side by side. A part that failed forgets itself, so Try again asks for exactly
+   * the parts that failed and keeps the ones that came.
+   */
+  private async loadSteps(source: ReplaySource, run: number): Promise<void> {
     this.setState('loading');
     this.alert.replaceChildren();
     this.cover.replaceChildren();
+    this.loading = { key: 'Player.State.Loading', progress: 0.15 };
     clearTimeout(this.loadingTimer);
-    this.loadingTimer = setTimeout(() => { this.showLoading('Player.State.Loading', 0.15); }, LOADING_DELAY_MS);
+    this.loadingTimer = setTimeout(() => { this.showLoading(); }, LOADING_DELAY_MS);
     const { fetch } = this.config;
-    this.replayTask ??= loadReplay(source, fetch);
-    this.packTask ??= loadPack(this.config.assetsBase, fetch);
+    // Each task is held here: a failed one empties its field before this awaits it.
+    const replayTask = this.replayTask ??= forgetting(loadReplay(source, fetch), r => !r.ok,
+      task => { if (this.replayTask === task) this.replayTask = undefined; });
+    const packTask = this.packTask ??= forgetting(loadPack(this.config.assetsBase, fetch), r => !r.ok,
+      task => { if (this.packTask === task) this.packTask = undefined; });
 
-    const replay = await this.replayTask;
+    const replay = await replayTask;
     if (run !== this.loadRun) return;
     if (!replay.ok) {
-      this.replayTask = undefined;
       this.fail(replay.error);
       return;
     }
 
-    this.updateLoading('Player.State.LoadingAssets', 0.45);
-    const pack = await this.packTask;
+    this.setLoading('Player.State.LoadingAssets', 0.45);
+    const pack = await packTask;
     if (run !== this.loadRun) return;
     if (!pack.ok) {
-      this.packTask = undefined;
       this.fail('assets');
       return;
     }
@@ -222,30 +236,34 @@ class Player {
       return;
     }
 
-    this.updateLoading('Player.State.LoadingAssets', 0.7);
-    this.namesTask ??= loadCardNames(pack.value, this.config.lang, fetch);
+    const cardsTask = this.cardsTask ??= forgetting(loadCards(pack.value, fetch), cards => !cards,
+      task => { if (this.cardsTask === task) this.cardsTask = undefined; });
+    const cards = await cardsTask;
+    if (run !== this.loadRun) return;
+    this.setLoading('Player.State.LoadingAssets', 0.7);
     let scene: ReplayScene;
     try {
       scene = await this.config.createScene(this.canvas, {
         pack: pack.value, replay: replay.value.replay, lang: this.config.lang, reducedMotion: this.reduced,
-        marks: this.effectiveMarks(false),
+        marks: this.effectiveMarks(false), ...(cards && { cards }),
       });
     } catch (error) {
       if (run !== this.loadRun) return;
-      // A pack the scene could not read: an Error named PackError (proposed to the coordinator, handover P4b).
-      const packError = error instanceof Error && error.name === 'PackError';
-      if (packError) this.packTask = undefined;
-      this.fail(packError ? 'assets' : 'unknown');
+      if (error instanceof PackError) {
+        this.packTask = undefined;
+        this.cardsTask = undefined;
+      }
+
+      this.fail(error instanceof PackError ? 'assets' : 'unknown');
       return;
     }
 
-    const names = await this.namesTask;
     if (run !== this.loadRun) {
       scene.dispose();
       return;
     }
 
-    this.ready(scene, replay.value, names);
+    this.ready(scene, replay.value, namesOf(cards, this.config.lang));
   }
 
   private ready(scene: ReplayScene, loaded: LoadedReplay, packNames: Record<string, string>): void {
@@ -274,16 +292,21 @@ class Player {
     this.unsubscribe.push(
       scene.on('pack-error', () => {
         this.packTask = undefined;
+        this.cardsTask = undefined;
         this.fail('assets');
       }),
-      scene.on('webgl-lost', () => { this.fail('webgl'); }),
+      // A lost context can come back (a driver reset, a phone in the background): Try again builds a new scene.
+      scene.on('webgl-lost', () => { this.fail('webgl-lost'); }),
     );
-    if (canPick(scene)) this.preview = new HoverPreview(this.doc, this.root, this.canvas, scene, this.config.cardImageBase);
+    this.preview = new HoverPreview(this.doc, this.root, this.canvas, scene, this.config.cardImageBase);
     if (loaded.replay.truncated) this.showBanner();
 
     this.cover.replaceChildren();
     this.setState('ready');
-    this.playback = new Playback(scene, realClock, readSpeed(), this.reduced, state => { this.onPlayback(state); });
+    const speed = readSpeed();
+    this.root.dataset['speed'] = String(speed);
+    this.playback = new Playback(scene, realClock, speed, this.reduced, state => { this.onPlayback(state); },
+      () => { this.fail('unknown'); });
     this.layout();
     this.playback.seek(this.config.startStep ?? 0);
     if (this.config.autoplay) this.playback.play();
@@ -302,7 +325,7 @@ class Player {
   private onErrorAction(action: ErrorAction): void {
     switch (action) {
       case 'retry':
-        if (this.config.source) void this.load(this.config.source);
+        if (this.config.source) this.load(this.config.source);
         break;
       case 'reload':
         this.doc.defaultView?.location.reload();
@@ -337,7 +360,8 @@ class Player {
     this.shownStep = -1;
   }
 
-  private showLoading(key: TextKey, progress: number): void {
+  private showLoading(): void {
+    const { key, progress } = this.loading;
     const card = stateCard(this.doc, { title: this.t.t(key) });
     card.classList.add('hp-card--loading');
     const bar = this.doc.createElement('div');
@@ -354,7 +378,9 @@ class Player {
     this.setProgress(progress);
   }
 
-  private updateLoading(key: TextKey, progress: number): void {
+  /** The stage of loading; the card shows it now or when it appears. */
+  private setLoading(key: TextKey, progress: number): void {
+    this.loading = { key, progress };
     const title = this.cover.querySelector('.hp-card__title');
     if (!title) return;
     title.textContent = this.t.t(key);
@@ -449,7 +475,7 @@ class Player {
     const caption: Caption = captionOf(frame, this.frames.length, this.t, this.names);
     panel.update({
       step: state.step, count: this.frames.length, playing: state.playing, atEnd: playback.atEnd, speed: state.speed,
-      marks: this.marks, caption, mode: this.mode,
+      marks: this.marks, caption, valueText: timelineValueText(caption.spoken, this.segments, state.step), mode: this.mode,
     });
     this.canvas.setAttribute('aria-label', this.t.t('Player.Scene.Name', caption.line));
 
@@ -552,9 +578,19 @@ class Player {
     this.reduced = e.matches;
     if (!this.marksChosen) this.marks = e.matches;
     this.playback?.setReducedMotion(e.matches);
+    this.scene?.setReducedMotion(e.matches);
     this.applyMarks();
     this.render();
   };
+}
+
+/** The task of `work`; a result that `failed` calls `forget`, so Try again asks for it again. */
+function forgetting<T>(work: Promise<T>, failed: (result: T) => boolean, forget: (task: Promise<T>) => void): Promise<T> {
+  const task: Promise<T> = work.then(result => {
+    if (failed(result)) forget(task);
+    return result;
+  });
+  return task;
 }
 
 function newCanvas(doc: Document): HTMLCanvasElement {

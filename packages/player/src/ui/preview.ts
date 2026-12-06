@@ -1,4 +1,4 @@
-import type { PickableScene, ScenePick } from '../scene/contract.ts';
+import type { CardSpot, ReplayScene } from '../scene/index.ts';
 
 // The full card on hover (design.md §П5): a DOM <img> of the site's render next to the object, mouse only. The render
 // comes from cdn.hearthpulse.net; a picture that does not decode within 1 s is not shown, without a message.
@@ -12,6 +12,32 @@ const MARGIN = 8;
 const RATIO = 558 / 404;
 const CARD_ID = /^[A-Za-z0-9_]{1,64}$/;
 
+/** What the scene answered, if it names a card id and a finite outline; anything else gives no preview. */
+export function validSpot(spot: unknown): CardSpot | null {
+  if (typeof spot !== 'object' || spot === null) return null;
+  const { cardId, left, top, width, height } = spot as Record<string, unknown>;
+  if (typeof cardId !== 'string' || !CARD_ID.test(cardId)) return null;
+  const box = [left, top, width, height];
+  if (!box.every(n => typeof n === 'number' && Number.isFinite(n))) return null;
+  return spot as CardSpot;
+}
+
+/**
+ * Where the preview goes, in px of the layer (design.md §П5): right of the object with a gap of 12, left of it at the
+ * right edge; centred on its height, kept 8 px inside the layer; 20 % of the board's width, 180 to 300 px.
+ */
+export function previewBox(spot: CardSpot, canvas: { left: number; top: number; width: number },
+  layer: { left: number; top: number; width: number; height: number }): { left: number; top: number; width: number } {
+  const width = Math.min(300, Math.max(180, canvas.width * 0.2));
+  const height = width * RATIO;
+  const left = canvas.left - layer.left + spot.left;
+  const top = canvas.top - layer.top + spot.top;
+  let x = left + spot.width + GAP;
+  if (x + width > layer.width - MARGIN) x = left - GAP - width;
+  const y = Math.min(Math.max(top + spot.height / 2 - height / 2, MARGIN), Math.max(MARGIN, layer.height - MARGIN - height));
+  return { left: Math.max(MARGIN, x), top: y, width };
+}
+
 export class HoverPreview {
   private pointer: { x: number; y: number } | undefined;
   private current: { cardId: string; img: HTMLImageElement } | undefined;
@@ -21,10 +47,10 @@ export class HoverPreview {
   /** Where previews are laid: the player's root, so one may cover the panel but never leaves the player. */
   private readonly layer: HTMLElement;
   private readonly canvas: HTMLCanvasElement;
-  private readonly scene: PickableScene;
+  private readonly scene: ReplayScene;
   private readonly cardImageBase: string;
 
-  constructor(doc: Document, layer: HTMLElement, canvas: HTMLCanvasElement, scene: PickableScene, cardImageBase: string) {
+  constructor(doc: Document, layer: HTMLElement, canvas: HTMLCanvasElement, scene: ReplayScene, cardImageBase: string) {
     this.doc = doc;
     this.layer = layer;
     this.canvas = canvas;
@@ -38,8 +64,7 @@ export class HoverPreview {
   /** After a step: the object under the pointer is gone or another one: the preview goes. */
   refresh(): void {
     if (!this.pointer || !this.current) return;
-    const pick = this.scene.cardAt(this.pointer.x, this.pointer.y);
-    if (pick?.cardId !== this.current.cardId) this.hide();
+    if (validSpot(this.scene.cardAt(this.pointer.x, this.pointer.y))?.cardId !== this.current.cardId) this.hide();
   }
 
   dispose(): void {
@@ -53,8 +78,8 @@ export class HoverPreview {
     if (e.pointerType !== 'mouse') return;
     const box = this.canvas.getBoundingClientRect();
     this.pointer = { x: e.clientX - box.left, y: e.clientY - box.top };
-    const pick = this.scene.cardAt(this.pointer.x, this.pointer.y);
-    if (!pick || !CARD_ID.test(pick.cardId)) {
+    const pick = validSpot(this.scene.cardAt(this.pointer.x, this.pointer.y));
+    if (!pick) {
       this.hide();
       return;
     }
@@ -66,7 +91,7 @@ export class HoverPreview {
     this.pending = setTimeout(() => { void this.show(pick); }, this.current ? 0 : DELAY_MS);
   };
 
-  private async show(pick: ScenePick): Promise<void> {
+  private async show(pick: CardSpot): Promise<void> {
     const img = this.doc.createElement('img');
     img.className = 'hp-preview';
     img.alt = '';
@@ -85,19 +110,11 @@ export class HoverPreview {
     this.current = { cardId: pick.cardId, img };
   }
 
-  private place(img: HTMLImageElement, pick: ScenePick): void {
-    const layer = this.layer.getBoundingClientRect();
-    const canvas = this.canvas.getBoundingClientRect();
-    const width = Math.min(300, Math.max(180, canvas.width * 0.2));
-    const height = width * RATIO;
-    const left = canvas.left - layer.left + pick.left;
-    const top = canvas.top - layer.top + pick.top;
-    let x = left + pick.width + GAP;
-    if (x + width > layer.width - MARGIN) x = left - GAP - width;
-    const y = Math.min(Math.max(top + pick.height / 2 - height / 2, MARGIN), Math.max(MARGIN, layer.height - MARGIN - height));
-    img.style.width = `${width}px`;
-    img.style.left = `${Math.max(MARGIN, x)}px`;
-    img.style.top = `${y}px`;
+  private place(img: HTMLImageElement, pick: CardSpot): void {
+    const box = previewBox(pick, this.canvas.getBoundingClientRect(), this.layer.getBoundingClientRect());
+    img.style.width = `${box.width}px`;
+    img.style.left = `${box.left}px`;
+    img.style.top = `${box.top}px`;
   }
 
   private fadeOut(): void {

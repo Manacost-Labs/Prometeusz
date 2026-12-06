@@ -16,16 +16,19 @@ npm run dev                       # http://localhost:5173/
 | Variable | Default | What |
 |---|---|---|
 | `HP_ASSETS_DIR` | `D:\HeartLens-main\hs-assets` | the folder with `current.json` and `<build>/` (the pack is never in git) |
+| `HP_SCENE_DIR` | `…\TASK-2026-12-05-web-replay-player\research-3d\out\scenes` | the R3D scene export, until the pack has its `scene` section (as `packages/scene` serves it) |
 
 The dev server (`packages/player/vite.config.ts`) serves:
 
 | Path | From | Caching |
 |---|---|---|
 | `/replay-assets/…` | `HP_ASSETS_DIR` | `current.json` no-cache, the rest an hour |
+| `/scene-data/…` | `HP_SCENE_DIR` | no-cache |
 | `/fixtures/…` | `packages/hpr/test/fixtures/` | no-cache |
 | `/api/…` | proxy to `https://hearthpulse.net` | as the site answers |
 
-`dev/serve-folder.ts` serves GET and HEAD only, nothing outside the folder and no path with a part starting with
+`dev/serve-folder.ts` serves GET and HEAD only (a read error ends that response, a dropped request closes its file),
+nothing outside the folder and no path with a part starting with
 a dot (the pack's `.cache`, `.staging`).
 
 The dev page (`index.html`, `src/main.ts`) opens a replay by its button, by a file dropped anywhere on the window,
@@ -53,15 +56,18 @@ an element without a height gets a 16:9 board at its width. The layout follows t
 (≥ 1024), `compact` (640–1023), `narrow` (< 640).
 
 `{ kind: 'site', id }` reads `GET /api/v1/replays/<id>` on the same host (`{ id, kind, createdAt, header, text,
-cardNames }`), with a 10 s timeout. Card names for captions: the pack's `cards.json` in the interface language, then
+cardNames }`); the request and its whole body come within 10 s. Card names for captions: the pack's `cards.json` in the interface language, then
 the site's `cardNames` (Russian), then «Неизвестная карта».
 
 ## Loading and states
 
 Sizes come first: a picked file by its size, an answer by its `Content-Length` and then by the bytes read so far (the
-rest is not read). The replay and the pack load side by side (`src/load/source.ts`, `src/load/pack.ts`): `current.json`, then
-`<build>/manifest.json`; every other pack file only under `<build>/`. A failed load keeps what did arrive: Try again
-repeats only the failed part. The loading card appears after 160 ms.
+rest is not read). Every request, body included, has 10 s. The replay, the pack (`current.json`, then
+`<build>/manifest.json`; every other pack file only under `<build>/`) and its `cards.json` load side by side
+(`src/load/source.ts`, `src/load/pack.ts`); `cards.json` goes to the scene in `SceneOptions.cards`, so it is fetched
+once. A part that failed forgets itself: one Try again asks again for every failed part and keeps what came. The
+loading card appears after 160 ms and names the stage loading is at (the replay, then the board and cards). Any
+exception while loading or a step the scene cannot show ends in the `unknown` card, never an endless loading card.
 
 | State (`data-error`) | When | Action |
 |---|---|---|
@@ -73,8 +79,10 @@ repeats only the failed part. The loading card appears after 160 ms.
 | `not-found` | 404 from the site or `?src` | — |
 | `network` | site unreachable, 5xx, timeout, not JSON | Try again |
 | `assets` | `current.json`, the manifest or the scene's pack | Try again (dev: names `HP_ASSETS_DIR`) |
-| `webgl` | no WebGL context, or the scene lost it | — |
-| `unknown` | anything else, a gzip file without `DecompressionStream` | Reload the page |
+| `no-gzip` | a gzip file in a browser without `DecompressionStream` (Safari before 16.4) | dev: Choose another file |
+| `webgl` | no WebGL context | — |
+| `webgl-lost` | the scene lost its context (`webgl-lost`) | Try again (a new canvas and scene; replay and pack kept) |
+| `unknown` | a picked file that can no longer be read, any other exception | Reload the page |
 
 A cut-off recording (`truncated`) plays with a dismissable banner. The error card sits in a `role="alert"` container
 that is in the page from the start; the panel hides while it shows.
@@ -115,16 +123,15 @@ Nothing is sent. `localStorage` holds only `hp-replay:speed` and `hp-replay:lang
 
 ## The scene
 
-`src/scene/contract.ts` is the contract «Сцена». Until `@hearthpulse/scene` lands, `src/scene/stub.ts` stands in (a
-flat 2D board with the pack's art, labelled STUB). Switching is one line in `src/scene/index.ts`:
+`src/scene/contract.ts` is the contract «Сцена» (edition 06.12: `cardAt` with the card's outline, `PackError`,
+`setReducedMotion`, `SceneOptions.cards`). The player takes everything of the scene from `src/scene/index.ts`. Until
+`@hearthpulse/scene` is in main, `src/scene/stub.ts` stands in (a flat 2D board with the pack's art, labelled STUB; it
+reports `webglcontextlost` on its canvas as `webgl-lost`, as the real scene does). Switching: both lines of
+`src/scene/index.ts` read `from '@hearthpulse/scene'`, `stub.ts` and `contract.ts` go, and the player's
+`package.json` gets `"@hearthpulse/scene": "*"`.
 
-```ts
-export { createScene } from '@hearthpulse/scene';
-```
-
-then `stub.ts` goes. Two additions are proposed to the coordinator and used only when present: `cardAt(x, y)` (the
-card under a point, for the hover preview) and a rejection of `createScene` with an `Error` named `PackError` when the
-pack cannot be read (then the `assets` card instead of `unknown`).
+The hover preview takes only an answer of `cardAt` with a card id and a finite outline (`validSpot`), and stands
+right of the outline (`previewBox`, design.md §П5). A scene that rejects with `PackError` gives the `assets` card.
 
 ## Checks
 
@@ -134,8 +141,8 @@ npm run shots                            # Playwright, Chromium; PNGs and networ
 ```
 
 Playwright runs its own dev server on port 5183 with the pack of `HP_ASSETS_DIR`. Run it under the machine's
-`Hearthpulse.LocalCheck` mutex. It never runs beside the game: `e2e/no-game.ts` stops the run, and each test, while
-`Hearthstone.exe` is up. `SHOTS_DIR` defaults to
+`Hearthpulse.LocalCheck` mutex. It never runs beside the game: `e2e/no-game.ts` does not start the run or a test, and a
+running test stops within 5 s (the page closes) once `Hearthstone.exe` starts. `SHOTS_DIR` defaults to
 `packages/player/shots/` (ignored by git). No test reaches the site: `/api` and the CDN are answered by the test.
 
 `e2e/owner.spec.ts` plays a real replay: set `HP_OWNER_REPLAY` to a copy of an `.hpr` in a temp folder (never in

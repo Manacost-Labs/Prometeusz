@@ -111,7 +111,14 @@ window.addEventListener('drop', e => {
 function sourceOf(query: URLSearchParams): ReplaySource | null {
   const src = query.get('src');
   if (src) {
-    const url = new URL(src, location.href);
+    let url: URL;
+    try {
+      url = new URL(src, location.href);
+    } catch {
+      // A broken address (`?src=http://[`) is treated as another host's: the empty state.
+      return null;
+    }
+
     return url.origin === location.origin ? { kind: 'url', url: url.pathname + url.search } : null;
   }
 

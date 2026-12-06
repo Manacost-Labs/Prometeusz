@@ -8,7 +8,13 @@ export type NameOf = (cardId: string) => string;
 
 /** Names in the interface language from the pack, then the site's (Russian) names, then "Unknown card". */
 export function nameResolver(t: Texts, packNames: Record<string, string>, siteNames: Record<string, string>): NameOf {
-  return cardId => packNames[cardId] ?? siteNames[cardId] ?? t.t('Player.Card.Unknown');
+  return cardId => own(packNames, cardId) ?? own(siteNames, cardId) ?? t.t('Player.Card.Unknown');
+}
+
+/** A string the table itself holds: not `toString` of Object, not a value of another type from the site's JSON. */
+function own(table: Record<string, unknown>, key: string): string | undefined {
+  const value = Object.hasOwn(table, key) ? table[key] : undefined;
+  return typeof value === 'string' ? value : undefined;
 }
 
 export interface Caption {

@@ -1,11 +1,12 @@
 // The player in a real browser on the fixtures: AC8 (first step, play to the end), AC12 (keys, buttons, reduced motion,
 // 360 px), AC13 (states), AC15 (network and storage). PNGs and network.json go to SHOTS_DIR.
 import { once } from 'node:events';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { createGzip } from 'node:zlib';
+import { parseHpr } from '@hearthpulse/hpr';
 import { expect, test, type Page, type Route } from '@playwright/test';
-import noGame from './no-game.ts';
+import noGame, { watchNoGame } from './no-game.ts';
 
 const shots = resolve(process.env['SHOTS_DIR'] ?? 'shots');
 mkdirSync(shots, { recursive: true });
@@ -20,9 +21,11 @@ const allowedHosts = new Set([host, 'cdn.hearthpulse.net']);
 const pixel = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=', 'base64');
 
 let consoleErrors: string[] = [];
+let stopWatch = (): void => undefined;
 
 test.beforeEach(async ({ page }) => {
   noGame();
+  stopWatch = watchNoGame(page);
   consoleErrors = [];
   page.on('request', request => { requests.push(request.url()); });
   page.on('console', message => { if (message.type() === 'error') consoleErrors.push(message.text()); });
@@ -32,9 +35,13 @@ test.beforeEach(async ({ page }) => {
   await page.route(url => url.host === host && url.pathname.startsWith('/api/'), route => route.fulfill({ status: 404, body: '{}' }));
 });
 
+test.afterEach(() => { stopWatch(); });
+
+/** AC9/AC15: every request of the file's tests went to this host or cdn.hearthpulse.net. */
 test.afterAll(() => {
   const hosts = [...new Set(requests.map(url => new URL(url).host))].sort();
   writeFileSync(resolve(shots, 'network.json'), `${JSON.stringify({ hosts, requests: [...new Set(requests)].sort() }, null, 2)}\n`);
+  for (const one of hosts) expect(allowedHosts, one).toContain(one);
 });
 
 async function shot(page: Page, name: string): Promise<void> {
@@ -141,6 +148,8 @@ test('AC12: keys do what the buttons do; buttons are named and show focus', asyn
   await page.mouse.move(box.x + box.width * 0.5, box.y + box.height / 2, { steps: 5 });
   await page.mouse.up();
   expect(Math.abs(await step(page) - Math.floor(count / 2))).toBeLessThanOrEqual(1);
+  // Dragging selects no text (the turn numbers of the spans).
+  expect(await page.evaluate(() => String(getSelection()))).toBe('');
 
   // Every control is named; Tab lands on them in screen order with a visible ring.
   const names = await page.locator('.hp-panel button:visible').evaluateAll(buttons =>
@@ -160,7 +169,7 @@ test('AC12: keys do what the buttons do; buttons are named and show focus', asyn
   await expect(page.getByRole('button', { name: 'Горячие клавиши' })).toBeFocused();
 
   // Step marks: off by default, a toggle in the panel.
-  const marks = page.getByRole('button', { name: 'Показывать отметки шага' });
+  const marks = page.getByRole('button', { name: 'Отметки шага' });
   await expect(marks).toHaveAttribute('aria-pressed', 'false');
   await marks.click();
   await expect(marks).toHaveAttribute('aria-pressed', 'true');
@@ -192,7 +201,7 @@ test.describe('AC12: reduced motion', () => {
     const seen = await page.evaluate(() => (window as unknown as { seen: string[] }).seen);
     expect(seen).not.toContain('true');
     // Marks are on under reduced motion.
-    await expect(page.getByRole('button', { name: 'Показывать отметки шага' })).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByRole('button', { name: 'Отметки шага' })).toHaveAttribute('aria-pressed', 'true');
     await shot(page, 'reduced-motion.png');
   });
 });
@@ -226,6 +235,77 @@ test.describe('AC12: 360×640', () => {
     const scroll = await page.evaluate(() => document.documentElement.scrollWidth);
     expect(scroll).toBeLessThanOrEqual(360);
     await shot(page, 'narrow.png');
+  });
+});
+
+test('AC12: a held → steps without animation; the live region is off while playing and speaks on pause', async ({ page }) => {
+  await page.goto(`/?src=${fixture}`);
+  await page.locator(`${ready}[data-step="0"]`).waitFor();
+  await page.evaluate(() => {
+    const root = document.querySelector('.hp-player');
+    const seen: string[] = [];
+    (window as unknown as { seen: string[] }).seen = seen;
+    if (root) {
+      new MutationObserver(() => { seen.push(`${root.getAttribute('data-step') ?? ''}:${root.getAttribute('data-animating') ?? ''}`); })
+        .observe(root, { attributes: true, attributeFilter: ['data-step', 'data-animating'] });
+    }
+  });
+  await page.keyboard.down('ArrowRight');
+  await page.keyboard.down('ArrowRight');
+  await page.keyboard.up('ArrowRight');
+  const player = page.locator('.hp-player');
+  await expect(player).toHaveAttribute('data-step', '2');
+  await expect(player).toHaveAttribute('data-animating', 'false');
+  const seen = await page.evaluate(() => (window as unknown as { seen: string[] }).seen);
+  expect(seen).toContain('1:true');
+  expect(seen).not.toContain('2:true');
+
+  const live = page.locator('.hp-live');
+  await page.keyboard.press(' ');
+  await expect(live).toHaveAttribute('aria-live', 'off');
+  await page.keyboard.press(' ');
+  await expect(live).toHaveAttribute('aria-live', 'polite');
+  await expect(live).toHaveText(/^Шаг \d+ из 38, ход \d+\. /);
+});
+
+test('AC12: on any step of a combat the timeline names the combat\'s result', async ({ page }) => {
+  await page.goto(`/?src=${fixture}`);
+  await page.locator(`${ready}[data-step="0"]`).waitFor();
+  await page.keyboard.press('Control+ArrowRight');
+  await page.keyboard.press('Control+ArrowRight');
+  await page.keyboard.press('ArrowRight');
+  const value = await page.getByRole('slider').getAttribute('aria-valuetext');
+  expect(value).toContain('бой против');
+  expect(value).toMatch(/победа|поражение|ничья/);
+});
+
+test('AC12: reduced motion switched on while the player runs reaches the scene and turns the marks on', async ({ page }) => {
+  await page.goto(`/?src=${fixture}`);
+  await page.locator(`${ready}[data-step="0"]`).waitFor();
+  await expect(page.locator('canvas')).toHaveAttribute('data-reduced-motion', 'false');
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await expect(page.locator('canvas')).toHaveAttribute('data-reduced-motion', 'true');
+  await expect(page.getByRole('button', { name: 'Отметки шага' })).toHaveAttribute('aria-pressed', 'true');
+});
+
+test.describe('AC12: 320×640', () => {
+  test.use({ viewport: { width: 320, height: 640 } });
+
+  test('the panel\'s buttons shrink together and never overlap', async ({ page }) => {
+    await page.goto(`/?src=${fixture}`);
+    await page.locator(`${ready}[data-step="0"]`).waitFor();
+    const boxes = await page.locator('.hp-panel button:visible').evaluateAll(buttons =>
+      buttons.map(b => b.getBoundingClientRect()).map(r => ({ left: r.left, right: r.right, top: r.top, bottom: r.bottom })));
+    expect(boxes.length).toBe(8);
+    for (const [i, a] of boxes.entries()) {
+      expect(a.right).toBeLessThanOrEqual(320);
+      for (const b of boxes.slice(i + 1)) {
+        const apart = a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top;
+        expect(apart, `${JSON.stringify(a)} / ${JSON.stringify(b)}`).toBe(true);
+      }
+    }
+
+    await shot(page, 'narrow-320.png');
   });
 });
 
@@ -289,7 +369,28 @@ test.describe('AC13: states', () => {
     await page.locator(`${ready}[data-step="0"]`).waitFor();
   });
 
-  test('the pack missing, then Try again loads it', async ({ page }) => {
+  test('the API and the pack down together: one Try again loads both', async ({ page }) => {
+    const text = await (await page.request.get(fixture)).text();
+    let up = false;
+    let current = 0;
+    await page.route(url => url.host === host && url.pathname === '/api/v1/replays/Ab3dE6gH9k', (route: Route) => up
+      ? route.fulfill({ json: { id: 'Ab3dE6gH9k', kind: 'battlegrounds', createdAt: '', header: {}, text, cardNames: {} } })
+      : route.fulfill({ status: 503, body: 'busy' }));
+    await page.route('**/replay-assets/current.json', route => {
+      current++;
+      return up ? route.fallback() : route.fulfill({ status: 503, body: '' });
+    });
+    await page.goto('/?id=Ab3dE6gH9k');
+    await errorCard(page, 'network');
+    up = true;
+    await page.getByRole('button', { name: 'Повторить' }).click();
+    await page.locator(`${ready}[data-step="0"]`).waitFor();
+    expect(current).toBe(2);
+  });
+
+  test('the pack missing, then Try again loads it without asking for the replay again', async ({ page }) => {
+    let replayAsked = 0;
+    page.on('request', request => { if (new URL(request.url()).pathname === fixture) replayAsked++; });
     await page.route('**/replay-assets/current.json', route => route.fulfill({ status: 500, body: '' }));
     await page.goto(`/?src=${fixture}`);
     await errorCard(page, 'assets');
@@ -298,6 +399,52 @@ test.describe('AC13: states', () => {
     await page.unroute('**/replay-assets/current.json');
     await page.getByRole('button', { name: 'Повторить' }).click();
     await page.locator(`${ready}[data-step="0"]`).waitFor();
+    expect(replayAsked).toBe(1);
+  });
+
+  test('the loading card names the stage: the board and cards while the pack is on its way', async ({ page }) => {
+    await page.route('**/manifest.json', async route => {
+      await new Promise(done => setTimeout(done, 1500));
+      await route.fallback();
+    });
+    await page.goto(`/?src=${fixture}`);
+    await expect(page.locator('.hp-card--loading')).toContainText('Загружаем стол и карты…');
+    await page.locator(`${ready}[data-step="0"]`).waitFor();
+  });
+
+  test('a lost board comes back with Try again', async ({ page }) => {
+    await page.goto(`/?src=${fixture}`);
+    await page.locator(`${ready}[data-step="0"]`).waitFor();
+    await page.evaluate(() => { document.querySelector('canvas')?.dispatchEvent(new Event('webglcontextlost')); });
+    await errorCard(page, 'webgl-lost');
+    await shot(page, 'error-webgl-lost.png');
+    await page.getByRole('button', { name: 'Повторить' }).click();
+    await page.locator(`${ready}[data-step="0"]`).waitFor();
+  });
+
+  test('a picked file that can no longer be read: the unforeseen error, not an endless loading', async ({ page }) => {
+    await page.addInitScript(() => {
+      const proto = Blob.prototype as unknown as { arrayBuffer: (this: Blob) => Promise<ArrayBuffer> };
+      const original = proto.arrayBuffer;
+      proto.arrayBuffer = function (this: Blob) {
+        return this instanceof File ? Promise.reject(new DOMException('gone', 'NotReadableError')) : original.call(this);
+      };
+    });
+    await page.goto('/');
+    const chooser = page.waitForEvent('filechooser');
+    await page.getByRole('button', { name: 'Выбрать файл' }).click();
+    await (await chooser).setFiles({ name: 'gone.hpr', mimeType: 'application/octet-stream', buffer: Buffer.from('HPR4\n') });
+    await errorCard(page, 'unknown');
+    await expect(page.getByRole('button', { name: 'Обновить страницу' })).toBeVisible();
+    await shot(page, 'error-unknown.png');
+  });
+
+  test('a broken ?src and another host\'s ?src: the empty state, nothing asked of that host', async ({ page }) => {
+    await page.goto('/?src=http://[');
+    await page.locator('.hp-player[data-state="empty"]').waitFor();
+    await page.goto('/?src=https://example.invalid/x.hpr');
+    await page.locator('.hp-player[data-state="empty"]').waitFor();
+    expect(requests.some(url => new URL(url).host === 'example.invalid')).toBe(false);
   });
 
   test('no WebGL', async ({ page }) => {
@@ -361,17 +508,24 @@ test.describe('AC13: states', () => {
   });
 });
 
-test('hover over a card: the full card from the CDN', async ({ page }) => {
+test('hover over a card: the full card of that card from the CDN, right of it', async ({ page }) => {
   await page.goto(`/?src=${fixture}`);
   await page.locator(`${ready}[data-step="0"]`).waitFor();
   await page.keyboard.press('Control+ArrowRight');
+  const at = await step(page);
+  const parsed = parseHpr(readFileSync(resolve('../hpr/test/fixtures', fixture.split('/').at(-1) ?? ''), 'utf8'));
+  if (!parsed.ok) throw new Error(parsed.error);
+  const hero = parsed.replay.steps[at]?.frame.cards.find(c => c.side === 'L' && c.zone === 'PLAY' && c.type === 'HERO');
+  if (!hero) throw new Error('no hero');
   const canvas = await page.locator('canvas').boundingBox();
   if (!canvas) throw new Error('no canvas');
-  // The stand-in scene puts our hero at the bottom centre.
-  await page.mouse.move(canvas.x + canvas.width / 2, canvas.y + canvas.height * 0.76);
+  // The stand-in scene puts our hero at the bottom centre (after P4a: where the real scene puts it).
+  const x = canvas.x + canvas.width / 2;
+  await page.mouse.move(x, canvas.y + canvas.height * 0.76);
   const preview = page.locator('img.hp-preview');
   await expect(preview).toHaveCount(1);
-  expect(await preview.getAttribute('src')).toMatch(/^https:\/\/cdn\.hearthpulse\.net\/api\/card-image\/[A-Za-z0-9_]+\/full\.webp$/);
+  expect(await preview.getAttribute('src')).toBe(`https://cdn.hearthpulse.net/api/card-image/${hero.cardId}/full.webp`);
+  expect((await preview.boundingBox())?.x).toBeGreaterThan(x);
   await page.mouse.move(canvas.x - 10, canvas.y - 10);
   await expect(preview).toHaveCount(0);
 });
@@ -388,8 +542,7 @@ test('AC15: the browser keeps only the speed and the language', async ({ page })
   expect(cookies).toEqual([]);
 });
 
-test('AC9/AC15: every request goes to this host or cdn.hearthpulse.net', () => {
-  const hosts = new Set(requests.map(url => new URL(url).host));
-  expect(hosts.size).toBeGreaterThan(0);
-  for (const host of hosts) expect(allowedHosts, host).toContain(host);
+test('the dev server serves the scene export at /scene-data/, without dot folders', async ({ page }) => {
+  expect((await page.request.get('/scene-data/minion_spec.json')).status()).toBe(200);
+  expect((await page.request.get('/scene-data/.cache/x.json')).status()).toBe(404);
 });

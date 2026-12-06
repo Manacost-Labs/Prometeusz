@@ -2,6 +2,7 @@ import { createReadStream } from 'node:fs';
 import { stat } from 'node:fs/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { extname, resolve, sep } from 'node:path';
+import { pipeline, type Readable } from 'node:stream';
 import type { Plugin } from 'vite';
 
 // The dev server's static folders: the asset pack (HP_ASSETS_DIR) and the hpr fixtures.
@@ -41,8 +42,12 @@ export function servedPath(root: string, pathname: string): { file: string; rela
   return file.startsWith(base + sep) ? { file, relative: parts.join('/') } : undefined;
 }
 
-/** GET and HEAD of the files under `root`; anything else under the prefix is a 404. */
-export function folderHandler(root: string, cache: (relative: string) => string) {
+/**
+ * GET and HEAD of the files under `root`; anything else under the prefix is a 404. A read error ends the response
+ * instead of the dev server, and a request the browser drops closes its file (`open` is for tests).
+ */
+export function folderHandler(root: string, cache: (relative: string) => string,
+  open: (file: string) => Readable = createReadStream) {
   return async (req: IncomingMessage, res: ServerResponse, next: () => void): Promise<void> => {
     if (req.method !== 'GET' && req.method !== 'HEAD') {
       next();
@@ -62,7 +67,7 @@ export function folderHandler(root: string, cache: (relative: string) => string)
         return;
       }
 
-      createReadStream(served.file).pipe(res);
+      pipeline(open(served.file), res, () => undefined);
     } catch {
       res.statusCode = 404;
       res.end();
