@@ -1,7 +1,7 @@
 // The hover preview takes only what the scene answers by the contract, and stands where design.md §П5 puts it.
 import { describe, expect, it } from 'vitest';
-import { packRenders } from '../src/scene/index.ts';
-import { previewBox, previewSources, validSpot } from '../src/ui/preview.ts';
+import { isCardPicture, packRenders } from '../src/scene/index.ts';
+import { firstPicture, previewBox, previewSources, validSpot, type Picture } from '../src/ui/preview.ts';
 
 describe('what the scene answered', () => {
   it('a card id and a finite outline', () => {
@@ -53,7 +53,7 @@ describe('where the preview stands', () => {
 
 describe('where the picture comes from (P2c)', () => {
   const cdn = 'https://cdn.hearthpulse.net/api/card-image/';
-  const manifest = { renders: { pattern: 'renders/{lang}/{cardId}.webp', missing: { ru: ['BG_NONE'], en: [] } } };
+  const manifest = { renders: { pattern: 'renders/{lang}/{cardId}.webp', missing: { ru: ['BG_NONE', 'BG_BLANK'], en: [] }, cdnPlaceholder: ['BG_BLANK'] } };
   const pack = { baseUrl: '/replay-assets/37.2.0.258741/', renders: packRenders(manifest) };
 
   it("the pack's render in the interface language first, the CDN after it", () => {
@@ -69,11 +69,63 @@ describe('where the picture comes from (P2c)', () => {
     expect(outside).toBeNull();
   });
 
+  it('no source for a card the CDN has only a placeholder for: no preview, no request (QA P2c Q3)', () => {
+    expect(previewSources('BG_BLANK', pack, 'ru', cdn)).toEqual([]);
+    expect(previewSources('BG_BLANK', pack, 'en', cdn)).toEqual(['/replay-assets/37.2.0.258741/renders/en/BG_BLANK.webp']);
+  });
+
   it("the preview takes the picture's own proportions: a pack render is 512×776", () => {
     const spot = { cardId: 'A', left: 300, top: 400, width: 120, height: 150 };
     const layer = { left: 0, top: 0, width: 1600, height: 1000 };
     const box = previewBox(spot, { left: 100, top: 50, width: 1400 }, layer, 776 / 512);
 
     expect(box.top).toBeCloseTo(50 + 400 + 75 - (280 * 776) / 512 / 2);
+  });
+});
+
+describe('which picture the preview shows (QA P2c Q5, review m7)', () => {
+  /** A picture that decodes (or fails) after `ms`, `w`×`h` once decoded; `hang` never settles. */
+  function picture(spec: { ms: number; ok?: boolean; w?: number; h?: number; hang?: boolean }): Picture {
+    return {
+      naturalWidth: spec.w ?? 512,
+      naturalHeight: spec.h ?? 776,
+      decode: () => (spec.hang ? new Promise<void>(() => undefined)
+        : new Promise<void>((resolve, reject) => { setTimeout(() => { if (spec.ok === false) reject(new Error('404')); else resolve(); }, spec.ms); })),
+    };
+  }
+  const cdnBase = '/api/card-image/';
+  const isCard = (src: string, p: Picture): boolean => isCardPicture(src, p.naturalWidth, p.naturalHeight, cdnBase);
+  const pack = '/replay-assets/b/renders/ru/BG_A.webp';
+  const cdn = '/api/card-image/BG_A/full.webp';
+
+  it("the pack's render when it decodes; the CDN is not asked", async () => {
+    const made: string[] = [];
+    const got = await firstPicture([pack, cdn], src => { made.push(src); return picture({ ms: 1 }); }, isCard, 200, () => true);
+    expect(got).not.toBeNull();
+    expect(made).toEqual([pack]);
+  });
+
+  it("the CDN after the pack's file fails", async () => {
+    const pictures: Record<string, Picture> = { [pack]: picture({ ms: 1, ok: false }), [cdn]: picture({ ms: 1, w: 404, h: 558 }) };
+    expect(await firstPicture([pack, cdn], src => pictures[src] ?? picture({ ms: 1 }), isCard, 200, () => true)).toBe(pictures[cdn]);
+  });
+
+  it("the CDN's bare art (a square) is not shown, under the host's own CDN base too", async () => {
+    expect(await firstPicture([cdn], () => picture({ ms: 1, w: 512, h: 512 }), isCard, 200, () => true)).toBeNull();
+  });
+
+  it('one budget for both: a slow pack failure leaves the CDN only the rest of it', async () => {
+    const made: string[] = [];
+    const pictures: Record<string, Picture> = { [pack]: picture({ ms: 60, ok: false }), [cdn]: picture({ ms: 60, w: 404, h: 558 }) };
+    const started = performance.now();
+    const got = await firstPicture([pack, cdn], src => { made.push(src); return pictures[src] ?? picture({ ms: 1 }); }, isCard, 100, () => true);
+    expect(got).toBeNull();
+    expect(made).toEqual([pack, cdn]);
+    expect(performance.now() - started).toBeLessThan(400);
+    expect(await firstPicture([pack, cdn], () => picture({ ms: 1, hang: true }), isCard, 30, () => true)).toBeNull();
+  });
+
+  it('the pointer moved to another card meanwhile: nothing is shown', async () => {
+    expect(await firstPicture([pack], () => picture({ ms: 1 }), isCard, 200, () => false)).toBeNull();
   });
 });

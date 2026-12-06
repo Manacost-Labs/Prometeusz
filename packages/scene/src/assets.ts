@@ -1,7 +1,8 @@
 // Textures the scene asks for while it draws: the fixed ones of the tables and actors (required: a failure is
 // fatal, `pack-error`) and the pack's flat images (optional: a failure is silent), and the card textures (portraits
 // and renders) through the LRU cache. Loading is injected so all of it is tested without a browser.
-import type { TextureCache } from './textures.ts';
+import { isCardPicture } from './pack.ts';
+import type { TextureCache, TextureSource } from './textures.ts';
 
 /**
  * Whether images may be decoded as ImageBitmap with `imageOrientation` and `premultiplyAlpha`: the condition three.js
@@ -16,6 +17,24 @@ export function imageBitmapsWork(userAgent: string, hasCreateImageBitmap: boolea
   const firefox = /Firefox\/(\d+)\./.exec(userAgent);
   if (firefox && Number(firefox[1]) < 98) return false;
   return true;
+}
+
+/**
+ * The card textures' source refusing the CDN's bare art (a square where a card is upright, `isCardPicture`): the load
+ * fails, so the next source or the stand-in follows, and the picture never reaches the GPU.
+ */
+export function refusingBareArt<T>(source: TextureSource<T>, size: (t: T) => { width: number; height: number },
+  cdnBase: string): TextureSource<T> {
+  return {
+    load: async (url) => {
+      const t = await source.load(url);
+      const { width, height } = size(t);
+      if (isCardPicture(url, width, height, cdnBase)) return t;
+      source.dispose(t);
+      throw new Error(`${url}: the bare art, not a card`);
+    },
+    dispose: (t) => { source.dispose(t); },
+  };
 }
 
 /** A card id the scene puts into a URL: letters, digits and `_` only (ids come from the replay file; review N5). */

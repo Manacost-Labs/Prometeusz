@@ -10,5 +10,7 @@ Development only (not shipped): Vite (MIT), Vitest (MIT), Playwright (Apache-2.0
 (MIT), typescript-eslint (MIT).
 
 The board, its meshes, textures and animations come from the asset pack built from the installed Hearthstone client
-(© Blizzard Entertainment, Inc.); none of it is in this repository. The scene's own notices (three.js) are in
+(© Blizzard Entertainment, Inc.); none of it is in this repository. The card renders of the hand, the choice and the
+hover preview come from the same pack (HearthstoneJSON, `art.hearthstonejson.com`; Hearthstone © Blizzard
+Entertainment, Inc.), those it lacks from the site's CDN `cdn.hearthpulse.net`. The scene's own notices (three.js) are in
 `packages/scene`.

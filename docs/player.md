@@ -116,8 +116,9 @@ off while playing.
 
 Hover (mouse only): the full card next to the object after 150 ms, if it decodes within 1 s: the pack's render
 `<pack>/renders/<lang>/<cardId>.webp` (P2c), else `<cardImageBase><cardId>/full.webp` (a card the pack lists as
-missing, a pack without renders, or the pack's file failing; one 1 s budget for both). Its height follows the picture's
-own proportions.
+missing, a pack without renders, or the pack's file failing; one 1 s budget for both, `firstPicture`). A square from
+the CDN (`cardImageBase`, also when the host sets its own) is the bare art and is not shown; nor is anything for a card
+in `renders.cdnPlaceholder`, which is not asked for. Its height follows the picture's own proportions.
 
 ## What leaves the browser and what stays
 

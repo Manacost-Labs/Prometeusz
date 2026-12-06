@@ -303,7 +303,7 @@ class Player {
     );
     const renders = { baseUrl: pack.baseUrl, renders: packRenders(pack.manifest) };
     this.preview = new HoverPreview(this.doc, this.root, this.canvas, scene,
-      cardId => previewSources(cardId, renders, this.config.lang, this.config.cardImageBase));
+      cardId => previewSources(cardId, renders, this.config.lang, this.config.cardImageBase), this.config.cardImageBase);
     if (loaded.replay.truncated) this.showBanner();
 
     this.cover.replaceChildren();

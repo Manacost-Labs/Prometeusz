@@ -12,10 +12,14 @@ export type SceneSource =
   | { kind: 'section'; file: string; fsm: string | null }
   | { kind: 'r3d'; src: R3DSource };
 
-/** Card renders of the pack (P2c): `pattern` with `{lang}` and `{cardId}`, and the cards without one per language. */
+/**
+ * Card renders of the pack (P2c): `pattern` with `{lang}` and `{cardId}`, the cards without one per language, and those
+ * of them the site's CDN does not draw as a card (`cdnPlaceholder`: the stand-in, no request).
+ */
 export interface PackRenders {
   pattern: string;
   missing: Readonly<Record<Lang, ReadonlySet<string>>>;
+  cdnPlaceholder: ReadonlySet<string>;
 }
 
 export type Lang = 'ru' | 'en';
@@ -147,11 +151,11 @@ function readRenders(section: unknown, base: string): PackRenders | null {
   if (!pattern?.includes('{lang}') || !pattern.includes('{cardId}')) throw new PackError(`pack: renders pattern ${pattern ?? ''} needs {lang} and {cardId}`);
   inPack(pattern.replace('{lang}', 'ru').replace('{cardId}', 'x'), base);
   const lists = isObject(section.missing) ? section.missing : {};
-  const missing = (lang: Lang): ReadonlySet<string> => {
-    const list = lists[lang];
-    return new Set(Array.isArray(list) ? list.filter((x): x is string => typeof x === 'string') : []);
-  };
-  return { pattern, missing: { ru: missing('ru'), en: missing('en') } };
+  return { pattern, missing: { ru: idSet(lists.ru), en: idSet(lists.en) }, cdnPlaceholder: idSet(section.cdnPlaceholder) };
+}
+
+function idSet(list: unknown): ReadonlySet<string> {
+  return new Set(Array.isArray(list) ? list.filter((x): x is string => typeof x === 'string') : []);
 }
 
 export function artUrl(pack: Pick<PackInfo, 'base' | 'artPattern' | 'artAlias'>, cardId: string): string {
@@ -162,12 +166,23 @@ export function artUrl(pack: Pick<PackInfo, 'base' | 'artPattern' | 'artAlias'>,
 /** The site's card renders: the fallback for cards the pack has no render of (AC9). */
 export const CARD_IMAGE_BASE = 'https://cdn.hearthpulse.net/api/card-image/';
 
+/** Width the scene decodes card renders to: the hand and the choice are 150–250 px on screen (review P2c m8). */
+export const RENDER_TEXTURE_WIDTH = 360;
+
 /**
- * Whether a picture the CDN sent is a card: for some cards it answers with the bare art, a square (360×360, 512×512),
- * where a card is upright (360×497, 404×558, 512×776; checked 06.12). Such a picture counts as a failed load.
+ * Whether a picture from the CDN at `cdnBase` is a card: for some cards it answers with the bare art, a square
+ * (360×360, 512×512), where a card is upright (360×497, 404×558, 512×776; checked 06.12). Such a picture counts as a
+ * failed load. Pictures from elsewhere (the pack) always count.
  */
-export function isCardPicture(url: string, width: number, height: number): boolean {
-  return !url.startsWith(CARD_IMAGE_BASE) || (width > 0 && height / width >= 1.2);
+export function isCardPicture(url: string, width: number, height: number, cdnBase: string = CARD_IMAGE_BASE): boolean {
+  return !url.startsWith(cdnBase) || (width > 0 && height / width >= 1.2);
+}
+
+/** A card render's URL, of the pack or of the CDN: decoded to `RENDER_TEXTURE_WIDTH`. */
+export function isRenderUrl(pack: Pick<PackInfo, 'base' | 'renders'>, url: string): boolean {
+  if (url.startsWith(CARD_IMAGE_BASE)) return true;
+  const prefix = pack.renders?.pattern.split('{lang}')[0];
+  return prefix !== undefined && url.startsWith(new URL(prefix, pack.base).href);
 }
 
 export function cdnRenderUrl(cardId: string): string {
@@ -176,10 +191,11 @@ export function cdnRenderUrl(cardId: string): string {
 
 /**
  * Where the whole card of the hand, the choice and tavern spells comes from, in order: the pack's render in the
- * interface language (P2c), then the site's CDN. A card the pack lists as missing goes straight to the CDN.
+ * interface language (P2c), then the site's CDN. A card the pack lists as missing goes straight to the CDN; one the CDN
+ * has only a placeholder for gets no source (the stand-in at once).
  */
 export function renderUrls(pack: Pick<PackInfo, 'base' | 'renders'>, cardId: string, lang: Lang): string[] {
-  const cdn = cdnRenderUrl(cardId);
+  const cdn = pack.renders?.cdnPlaceholder.has(cardId) ? [] : [cdnRenderUrl(cardId)];
   const file = pack.renders ? renderFile(pack.renders, cardId, lang) : null;
-  return file ? [new URL(file, pack.base).href, cdn] : [cdn];
+  return file ? [new URL(file, pack.base).href, ...cdn] : cdn;
 }

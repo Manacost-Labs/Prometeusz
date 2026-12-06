@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { artUrl, cdnRenderUrl, isCardPicture, renderUrls, type PackInfo } from '../src/pack.ts';
+import { artUrl, cdnRenderUrl, isCardPicture, isRenderUrl, renderUrls, type PackInfo } from '../src/pack.ts';
 import { aheadUrls, PRELOAD_STEPS, StepScenes, TEXTURE_CAPACITY, textureUrls } from '../src/scene.ts';
 import { TextureCache, type TextureSource } from '../src/textures.ts';
 import { fixtureReplay } from './fixtures.ts';
@@ -73,7 +73,11 @@ describe('preloading the next steps (AC14)', () => {
     artPattern: 'art/{cardId}.webp',
     artAlias: { BG_GOLDEN_G: 'BG_GOLDEN' },
     artMissing: new Set(['BG_MISSING']),
-    renders: { pattern: 'renders/{lang}/{cardId}.webp', missing: { ru: new Set(['BG_NO_RENDER']), en: new Set() } },
+    renders: {
+      pattern: 'renders/{lang}/{cardId}.webp',
+      missing: { ru: new Set(['BG_NO_RENDER', 'BG_PLACEHOLDER']), en: new Set(['BG_PLACEHOLDER']) },
+      cdnPlaceholder: new Set(['BG_PLACEHOLDER']),
+    },
   };
   const golden = (id: string): string => `${id}_G`;
   const replay = fixtureReplay('battlegrounds-steps');
@@ -111,6 +115,21 @@ describe('preloading the next steps (AC14)', () => {
     expect(cdnRenderUrl('BG_OTHER')).toBe('https://cdn.hearthpulse.net/api/card-image/BG_OTHER/thumb.webp');
   });
 
+  it('a card the CDN has only a placeholder for gets no CDN address: the stand-in at once (QA P2c Q3)', () => {
+    expect(renderUrls(pack, 'BG_PLACEHOLDER', 'ru')).toEqual([]);
+    const placeholderOnly = { pattern: 'renders/{lang}/{cardId}.webp', missing: { ru: new Set<string>(), en: new Set<string>() }, cdnPlaceholder: new Set(['BG_PLACEHOLDER']) };
+    expect(renderUrls({ ...pack, renders: placeholderOnly }, 'BG_PLACEHOLDER', 'ru'))
+      .toEqual(['http://localhost/replay-assets/build/renders/ru/BG_PLACEHOLDER.webp']);
+    expect(textureUrls(steps.snapshot(1), pack, golden, 'ru').some((u) => u.includes('BG_PLACEHOLDER'))).toBe(false);
+  });
+
+  it('renders of the pack and of the CDN are decoded smaller; portraits are not (review P2c m8)', () => {
+    expect(isRenderUrl(pack, 'http://localhost/replay-assets/build/renders/ru/BG_A.webp')).toBe(true);
+    expect(isRenderUrl(pack, cdnRenderUrl('BG_A'))).toBe(true);
+    expect(isRenderUrl(pack, artUrl(pack, 'BG_A'))).toBe(false);
+    expect(isRenderUrl({ ...pack, renders: null }, 'http://localhost/replay-assets/build/renders/ru/BG_A.webp')).toBe(false);
+  });
+
   it("the CDN's bare art (a square) is not a card: the stand-in takes its place; the pack's pictures always count", () => {
     const cdn = cdnRenderUrl('BG36_345');
     expect(isCardPicture(cdn, 360, 360)).toBe(false);
@@ -119,6 +138,9 @@ describe('preloading the next steps (AC14)', () => {
     for (const [w, h] of [[360, 497], [360, 546], [404, 558], [375, 518], [512, 776]] as const) expect(isCardPicture(cdn, w, h)).toBe(true);
     expect(isCardPicture('http://localhost/replay-assets/build/art/BG36_345.webp', 512, 512)).toBe(true);
     expect(isCardPicture('http://localhost/replay-assets/build/renders/ru/BG36_345.webp', 512, 512)).toBe(true);
+    // A host that serves the CDN under its own address (QA P2c Q4, review m5): the check follows that base.
+    expect(isCardPicture('/api/card-image/BG36_345/full.webp', 512, 512, '/api/card-image/')).toBe(false);
+    expect(isCardPicture('/api/card-image/BG36_345/full.webp', 404, 558, '/api/card-image/')).toBe(true);
   });
 
   it('a card that shares another card\'s picture asks for that file', () => {

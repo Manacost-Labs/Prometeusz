@@ -14,12 +14,46 @@ const MARGIN = 8;
 const RATIO = 558 / 404;
 const CARD_ID = /^[A-Za-z0-9_]{1,64}$/;
 
-/** Where the preview's picture comes from, in order: the pack's render in the interface language, then the CDN. */
+/**
+ * Where the preview's picture comes from, in order: the pack's render in the interface language, then the CDN; not the
+ * CDN for a card it has only a placeholder for (`renders.cdnPlaceholder`).
+ */
 export function previewSources(cardId: string, pack: { baseUrl: string; renders: PackRenders | null }, lang: Lang,
   cardImageBase: string): string[] {
   const file = pack.renders ? renderFile(pack.renders, cardId, lang) : null;
-  const cdn = `${cardImageBase}${cardId}/full.webp`;
-  return file ? [`${pack.baseUrl}${file}`, cdn] : [cdn];
+  const cdn = pack.renders?.cdnPlaceholder.has(cardId) ? [] : [`${cardImageBase}${cardId}/full.webp`];
+  return file ? [`${pack.baseUrl}${file}`, ...cdn] : cdn;
+}
+
+/** What the preview needs of an `<img>`. */
+export interface Picture {
+  readonly naturalWidth: number;
+  readonly naturalHeight: number;
+  decode(): Promise<void>;
+}
+
+/**
+ * The first source that decodes into a card within one budget for all of them: a pack file that fails at once leaves
+ * the CDN almost the whole second; the CDN's bare art is skipped. Null when none does, or when `wanted` turns false.
+ */
+export async function firstPicture<P extends Picture>(sources: readonly string[], make: (src: string) => P,
+  isCard: (src: string, picture: P) => boolean, budgetMs: number, wanted: () => boolean,
+  now: () => number = () => performance.now()): Promise<P | null> {
+  const deadline = now() + budgetMs;
+  for (const src of sources) {
+    const left = deadline - now();
+    if (left <= 0) return null;
+    const picture = make(src);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const decoded = await Promise.race([
+      picture.decode().then(() => true, () => false),
+      new Promise<boolean>(resolve => { timer = setTimeout(() => { resolve(false); }, left); }),
+    ]);
+    clearTimeout(timer);
+    if (!wanted()) return null;
+    if (decoded && isCard(src, picture)) return picture;
+  }
+  return null;
 }
 
 /** What the scene answered, if it names a card id and a finite outline; anything else gives no preview. */
@@ -60,14 +94,17 @@ export class HoverPreview {
   private readonly scene: ReplayScene;
   /** The picture's URLs for a card id, tried in order (`previewSources`). */
   private readonly sources: (cardId: string) => string[];
+  /** The CDN's base as the host configured it: its bare art is told apart by it (QA P2c Q4). */
+  private readonly cardImageBase: string;
 
   constructor(doc: Document, layer: HTMLElement, canvas: HTMLCanvasElement, scene: ReplayScene,
-    sources: (cardId: string) => string[]) {
+    sources: (cardId: string) => string[], cardImageBase: string) {
     this.doc = doc;
     this.layer = layer;
     this.canvas = canvas;
     this.scene = scene;
     this.sources = sources;
+    this.cardImageBase = cardImageBase;
     canvas.addEventListener('pointermove', this.onMove);
     canvas.addEventListener('pointerleave', this.hide);
     doc.defaultView?.addEventListener('blur', this.hide);
@@ -104,30 +141,25 @@ export class HoverPreview {
   };
 
   private async show(pick: CardSpot): Promise<void> {
-    // One budget for all sources: a pack file that fails at once leaves the CDN almost the whole second.
-    const deadline = performance.now() + DECODE_MS;
-    for (const src of this.sources(pick.cardId)) {
-      const left = deadline - performance.now();
-      if (left <= 0) return;
-      const img = this.doc.createElement('img');
-      img.className = 'hp-preview';
-      img.alt = '';
-      img.setAttribute('aria-hidden', 'true');
-      img.decoding = 'async';
-      img.src = src;
-      const decoded = await Promise.race([
-        img.decode().then(() => true, () => false),
-        new Promise<boolean>(resolve => setTimeout(() => { resolve(false); }, left)),
-      ]);
-      if (this.wanted !== pick.cardId) return;
-      if (!decoded || !isCardPicture(src, img.naturalWidth, img.naturalHeight)) continue;
+    const img = await firstPicture(this.sources(pick.cardId), src => this.image(src),
+      (src, picture) => isCardPicture(src, picture.naturalWidth, picture.naturalHeight, this.cardImageBase),
+      DECODE_MS, () => this.wanted === pick.cardId);
+    if (!img) return;
 
-      this.fadeOut();
-      this.place(img, pick);
-      this.layer.append(img);
-      this.current = { cardId: pick.cardId, img };
-      return;
-    }
+    this.fadeOut();
+    this.place(img, pick);
+    this.layer.append(img);
+    this.current = { cardId: pick.cardId, img };
+  }
+
+  private image(src: string): HTMLImageElement {
+    const img = this.doc.createElement('img');
+    img.className = 'hp-preview';
+    img.alt = '';
+    img.setAttribute('aria-hidden', 'true');
+    img.decoding = 'async';
+    img.src = src;
+    return img;
   }
 
   private place(img: HTMLImageElement, pick: CardSpot): void {

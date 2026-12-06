@@ -6,7 +6,7 @@ import type { BgReplay } from '@hearthpulse/hpr';
 import { choreograph, type Timeline } from './choreo.ts';
 import { cardAt, type CardSpot } from './hit.ts';
 import type { Obj, SceneState } from './model.ts';
-import { artUrl, isCardPicture, PackError, readPack, renderUrls, type Lang, type PackInfo } from './pack.ts';
+import { artUrl, CARD_IMAGE_BASE, isRenderUrl, PackError, readPack, RENDER_TEXTURE_WIDTH, renderUrls, type Lang, type PackInfo } from './pack.ts';
 import type { ActorContext } from './render/actors.ts';
 import { disposeKit, loadKit } from './render/kit.ts';
 import type { TexRef } from './render/materials.ts';
@@ -15,7 +15,7 @@ import { Playback } from './playback.ts';
 import { SceneView } from './render/view.ts';
 import { emptyState, frameContexts, probes, snapshot, type CardBook, type FrameContext } from './snapshot.ts';
 import { TextureCache } from './textures.ts';
-import { CardTextures, FixedTextures, imageBitmapsWork, validCardId } from './assets.ts';
+import { CardTextures, FixedTextures, imageBitmapsWork, refusingBareArt, validCardId } from './assets.ts';
 import { SceneEvents, type SceneEvent } from './events.ts';
 import { fetchText, HEADERS_MS, STALL_MS } from './fetch.ts';
 import { PALETTE } from './palette.ts';
@@ -297,6 +297,10 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
   const bitmaps = imageBitmapsWork(ua, typeof createImageBitmap === 'function') ? new THREE.ImageBitmapLoader() : null;
   bitmaps?.setOptions({ imageOrientation: 'flipY', premultiplyAlpha: 'none' });
   bitmaps?.setCrossOrigin('anonymous');
+  // Card renders at about the width they are seen at, not the pack's 512: half the GPU memory (review P2c m8).
+  const renderBitmaps = bitmaps ? new THREE.ImageBitmapLoader() : null;
+  renderBitmaps?.setOptions({ imageOrientation: 'flipY', premultiplyAlpha: 'none', resizeWidth: RENDER_TEXTURE_WIDTH, resizeQuality: 'high' });
+  renderBitmaps?.setCrossOrigin('anonymous');
   const freeTexture = (t: THREE.Texture): void => {
     t.dispose();
     if (typeof ImageBitmap !== 'undefined' && t.image instanceof ImageBitmap) t.image.close();
@@ -333,10 +337,11 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
   };
 
   // Card textures: at most 256, the least recently used one disposed (AC14).
-  const loadCard = async (url: string): Promise<THREE.Texture> => {
+  const decodeCard = async (url: string): Promise<THREE.Texture> => {
     let t: THREE.Texture;
-    if (bitmaps) {
-      t = new THREE.Texture(await bitmaps.loadAsync(url));
+    const decoder = renderBitmaps && isRenderUrl(pack, url) ? renderBitmaps : bitmaps;
+    if (decoder) {
+      t = new THREE.Texture(await decoder.loadAsync(url));
       t.flipY = false;
       t.needsUpdate = true;
     } else {
@@ -348,11 +353,11 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
       freeTexture(t);
       throw new Error(`${url}: arrived after the scene was released`);
     }
-    const { width, height } = t.image as { width: number; height: number };
-    if (!isCardPicture(url, width, height)) {
-      freeTexture(t);
-      throw new Error(`${url}: the bare art, not a card`);
-    }
+    return t;
+  };
+  const cardPictures = refusingBareArt({ load: decodeCard, dispose: freeTexture }, (t) => t.image as { width: number; height: number }, CARD_IMAGE_BASE);
+  const loadCard = async (url: string): Promise<THREE.Texture> => {
+    const t = await cardPictures.load(url);
     prepare(t, [true, true]);
     upload(t);
     return t;
@@ -506,6 +511,11 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
       load: (urls: string[]) => Promise.all(urls.map((u) => cache.get(u))).then(() => undefined),
       textureUrls: (i: number) => textureUrls(steps.snapshot(i), pack, goldenOf, o.lang),
       cachedUrls: () => cache.keys(),
+      // GPU bytes of the cached card textures, mipmaps counted (review P2c m8).
+      cardTextureBytes: () => cache.keys().reduce((sum, u) => {
+        const im = cache.peek(u)?.image as { width: number; height: number } | undefined;
+        return sum + (im ? Math.round((im.width * im.height * 4 * 4) / 3) : 0);
+      }, 0),
       draw: () => { draw(performance.now()); },
       // Shader programs linked so far: none may be added while steps play (AC14, the shots' x4 measure).
       programs: () => view.renderer.info.programs?.length ?? 0,

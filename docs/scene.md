@@ -140,7 +140,11 @@ Everything else is design.md §П1 and "калибровать по записи
 Textures: portraits `art/<cardId>.webp` of the pack, card renders (hand, choice, tavern spells) `renders/<lang>/<id>.webp`
 of the pack in the interface language (`renders` section, P2c), `https://cdn.hearthpulse.net/api/card-image/<id>/thumb.webp`
 for a card the pack lists as missing, for a pack without the section, or when the pack's file fails to load (the next
-frame asks the CDN; a failed CDN gives the stand-in). All through one cache of at most 256 textures that disposes the least recently used
+frame asks the CDN; a failed CDN gives the stand-in). A square picture from the CDN is its bare art, not a card: the
+load counts as failed (`isCardPicture`, `refusingBareArt` in `src/assets.ts`) and the stand-in follows. A card in
+`renders.cdnPlaceholder` (the CDN draws it only as a placeholder) gets the stand-in at once, without a request. Renders
+are decoded at 360 px wide (`RENDER_TEXTURE_WIDTH`, `createImageBitmap` `resizeWidth`; full size where three.js decodes
+without `ImageBitmap`), portraits at their own size. All through one cache of at most 256 textures that disposes the least recently used
 (AC14). While step `i` is shown the textures of steps `i+1..i+3` are requested. While a card's picture loads it
 shows the dark slot (one texture shared by all loading cards); when it arrives the scene is drawn again, also under
 reduced motion. A card the pack lists in `art.missing`, or whose image fails, gets the stand-in (dark slot and its

@@ -17,8 +17,12 @@ const ready = '.hp-player[data-state="ready"]';
 const requests: string[] = [];
 const host = 'localhost:5183';
 const allowedHosts = new Set([host, 'cdn.hearthpulse.net']);
-/** A 1×1 PNG: the CDN's card renders are answered here, the test leaves the machine for nothing. */
-const pixel = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=', 'base64');
+/**
+ * The CDN's card renders are answered here, the test leaves the machine for nothing: an upright 2×3 PNG is a card; the
+ * 3×3 square is the bare art the CDN sends for some cards, which the player refuses (QA P2c Q5).
+ */
+const upright = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAIAAAADCAYAAAC56t6BAAAAFUlEQVR4nGOMspH7z8DAwMAEIlAYACklAbmtTgKaAAAAAElFTkSuQmCC', 'base64');
+const square = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAMAAAADCAYAAABWKLW/AAAAFElEQVR4nGOMspH7zwAFTDAGBgcAPbkBuT+5YqgAAAAASUVORK5CYII=', 'base64');
 
 let consoleErrors: string[] = [];
 let stopWatch = (): void => undefined;
@@ -30,7 +34,7 @@ test.beforeEach(async ({ page }) => {
   page.on('request', request => { requests.push(request.url()); });
   page.on('console', message => { if (message.type() === 'error') consoleErrors.push(message.text()); });
   page.on('pageerror', error => { consoleErrors.push(String(error)); });
-  await page.route('https://cdn.hearthpulse.net/**', route => route.fulfill({ body: pixel, contentType: 'image/png' }));
+  await page.route('https://cdn.hearthpulse.net/**', route => route.fulfill({ body: upright, contentType: 'image/png' }));
   // No test reaches the real site: ?id= answers come from the test.
   await page.route(url => url.host === host && url.pathname.startsWith('/api/'), route => route.fulfill({ status: 404, body: '{}' }));
 });
@@ -544,14 +548,18 @@ test.describe('AC13: states', () => {
   });
 });
 
-/** The hover preview's picture of a card: the pack's Russian render (P2c), or the CDN for a card the pack lacks. */
-function previewSrc(cardId: string): string {
+/**
+ * The hover preview's picture of a card: the pack's Russian render (P2c), the CDN for a card the pack lacks, none for
+ * one the CDN has only a placeholder for.
+ */
+function previewSrc(cardId: string): string | null {
   const assets = resolve(process.env['HP_ASSETS_DIR'] ?? 'D:\\HeartLens-main\\hs-assets');
   const { build } = JSON.parse(readFileSync(resolve(assets, 'current.json'), 'utf8')) as { build: string };
   const manifest = JSON.parse(readFileSync(resolve(assets, build, 'manifest.json'), 'utf8')) as {
-    renders?: { missing: { ru: string[] } };
+    renders?: { missing: { ru: string[] }; cdnPlaceholder?: string[] };
   };
   if (manifest.renders && !manifest.renders.missing.ru.includes(cardId)) return `/replay-assets/${build}/renders/ru/${cardId}.webp`;
+  if (manifest.renders?.cdnPlaceholder?.includes(cardId)) return null;
   return `https://cdn.hearthpulse.net/api/card-image/${cardId}/full.webp`;
 }
 
@@ -570,10 +578,47 @@ test('hover over a card: the full card of that card from the pack (else the CDN)
   const x = canvas.x + canvas.width / 2;
   await page.mouse.move(x, canvas.y + canvas.height * 0.76);
   const preview = page.locator('img.hp-preview');
+  const src = previewSrc(hero.cardId);
+  if (src === null) {
+    await page.waitForTimeout(1500);
+    await expect(preview).toHaveCount(0);
+    return;
+  }
   await expect(preview).toHaveCount(1);
-  expect(await preview.getAttribute('src')).toBe(previewSrc(hero.cardId));
+  expect(await preview.getAttribute('src')).toBe(src);
   expect((await preview.boundingBox())?.x).toBeGreaterThan(x);
   await page.mouse.move(canvas.x - 10, canvas.y - 10);
+  await expect(preview).toHaveCount(0);
+});
+
+test("hover over a card the pack lacks: the CDN's card is shown, its bare art is not (QA P2c Q5)", async ({ page }) => {
+  // A pack without the renders section: every render comes from the CDN, none is known as a placeholder.
+  await page.route('**/manifest.json', async route => {
+    const manifest = await (await route.fetch()).json() as Record<string, unknown>;
+    delete manifest['renders'];
+    await route.fulfill({ json: manifest });
+  });
+  const parsed = parseHpr(readFileSync(resolve('../hpr/test/fixtures', fixture.split('/').at(-1) ?? ''), 'utf8'));
+  if (!parsed.ok) throw new Error(parsed.error);
+  const hover = async (): Promise<string> => {
+    await page.goto(`/?src=${fixture}`);
+    await page.locator(`${ready}[data-step="0"]`).waitFor();
+    await page.keyboard.press('Control+ArrowRight');
+    const hero = parsed.replay.steps[await step(page)]?.frame.cards.find(c => c.side === 'L' && c.zone === 'PLAY' && c.type === 'HERO');
+    if (!hero) throw new Error('no hero');
+    const canvas = await page.locator('canvas').boundingBox();
+    if (!canvas) throw new Error('no canvas');
+    await page.mouse.move(canvas.x + canvas.width / 2, canvas.y + canvas.height * 0.76);
+    return hero.cardId;
+  };
+  const preview = page.locator('img.hp-preview');
+  const heroId = await hover();
+  await expect(preview).toHaveCount(1);
+  expect(await preview.getAttribute('src')).toBe(`https://cdn.hearthpulse.net/api/card-image/${heroId}/full.webp`);
+
+  await page.route(`https://cdn.hearthpulse.net/api/card-image/${heroId}/full.webp`, route => route.fulfill({ body: square, contentType: 'image/png' }));
+  await hover();
+  await page.waitForTimeout(1500);
   await expect(preview).toHaveCount(0);
 });
 
@@ -604,7 +649,7 @@ test('AC9: the real scene at the moments of design.md §П1, no console errors',
     if (at < 1) throw new Error(`no ${kind} step`);
     return at;
   };
-  // The real card renders of cards the pack lacks (cdn.hearthpulse.net, an allowed host), not the test's pixel.
+  // The real card renders of cards the pack lacks (cdn.hearthpulse.net, an allowed host), not the test's picture.
   await page.unroute('https://cdn.hearthpulse.net/**');
   await page.goto(`/?src=${fixture}`);
   await page.locator(`${ready}[data-step="0"]`).waitFor();

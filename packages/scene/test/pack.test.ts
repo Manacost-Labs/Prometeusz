@@ -39,10 +39,11 @@ describe('every file of the manifest lies inside the pack (review m2)', () => {
   });
 
   it('readPack reads the renders section: pattern and the cards each language lacks (P2c)', () => {
-    const pack = readPack(BASE, { renders: { pattern: 'renders/{lang}/{cardId}.webp', missing: { ru: ['BG_A', 3], en: [] } } }, PAGE);
+    const pack = readPack(BASE, { renders: { pattern: 'renders/{lang}/{cardId}.webp', missing: { ru: ['BG_A', 3], en: [] }, cdnPlaceholder: ['BG_A', null] } }, PAGE);
     expect(pack.renders?.pattern).toBe('renders/{lang}/{cardId}.webp');
     expect([...(pack.renders?.missing.ru ?? [])]).toEqual(['BG_A']);
     expect(pack.renders?.missing.en.size).toBe(0);
+    expect([...(pack.renders?.cdnPlaceholder ?? [])]).toEqual(['BG_A']);
     expect(readPack(BASE, {}, PAGE).renders).toBeNull();
   });
 

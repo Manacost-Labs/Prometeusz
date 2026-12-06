@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { CardTextures, FixedTextures, imageBitmapsWork, STAND_IN_CAPACITY } from '../src/assets.ts';
+import { CardTextures, FixedTextures, imageBitmapsWork, refusingBareArt, STAND_IN_CAPACITY } from '../src/assets.ts';
+import { CARD_IMAGE_BASE } from '../src/pack.ts';
 import { TextureCache, type TextureSource } from '../src/textures.ts';
 
 /** Loads that finish when the test says so. */
@@ -33,8 +34,9 @@ function cards(missing: string[] = []) {
   const textures = new CardTextures<string>({
     cache,
     artUrl: (id) => `art/${id}.webp`,
-    // A render from the pack first, then the CDN (P2c); BG_CDN_ONLY is one the pack lists as missing.
-    renderUrls: (id) => (id === 'BG_CDN_ONLY' ? [`cdn/${id}.webp`] : [`renders/ru/${id}.webp`, `cdn/${id}.webp`]),
+    // A render from the pack first, then the CDN (P2c); BG_CDN_ONLY is one the pack lists as missing, BG_NOWHERE one
+    // the CDN has only a placeholder for.
+    renderUrls: (id) => (id === 'BG_NOWHERE' ? [] : id === 'BG_CDN_ONLY' ? [`cdn/${id}.webp`] : [`renders/ru/${id}.webp`, `cdn/${id}.webp`]),
     artMissing: new Set(missing),
     standIn: (name, render) => {
       log.made.push(name);
@@ -125,6 +127,11 @@ describe('card textures: what the actors get while art loads (QA Q1, Q7)', () =>
     await tick();
     expect(textures.render('BG_CDN_ONLY')).toMatch(/^r:Name of BG_CDN_ONLY/);
     expect(log.missing).toEqual(['BG_CDN_ONLY']);
+
+    // No source at all (the CDN has only a placeholder): the named stand-in at once, nothing is asked.
+    const asked = source.waiting.size;
+    expect(textures.render('BG_NOWHERE')).toMatch(/^r:Name of BG_NOWHERE/);
+    expect(source.waiting.size).toBe(asked);
   });
 
   it(`named stand-ins are bounded (${STAND_IN_CAPACITY}) and the evicted ones disposed; dispose frees the rest`, () => {
@@ -137,6 +144,51 @@ describe('card textures: what the actors get while art loads (QA Q1, Q7)', () =>
     textures.dispose();
     expect(textures.standIns).toBe(0);
     expect(log.disposed).toHaveLength(10 + STAND_IN_CAPACITY);
+  });
+});
+
+describe("the CDN's bare art in the scene's loader (QA P2c Q5)", () => {
+  type Pic = { url: string; width: number; height: number };
+  function loader(sizes: Record<string, [number, number]>) {
+    const disposed: string[] = [];
+    const source = refusingBareArt<Pic>({
+      load: (url) => Promise.resolve({ url, width: sizes[url]?.[0] ?? 0, height: sizes[url]?.[1] ?? 0 }),
+      dispose: (t) => { disposed.push(t.url); },
+    }, (t) => t, CARD_IMAGE_BASE);
+    return { cache: new TextureCache(source, 256), disposed };
+  }
+
+  it('a square from the CDN fails the load and is freed; an upright one and any picture of the pack are kept', async () => {
+    const square = `${CARD_IMAGE_BASE}BG36_345/thumb.webp`;
+    const upright = `${CARD_IMAGE_BASE}BG26_135/thumb.webp`;
+    const pack = 'http://localhost/replay-assets/b/art/BG36_345.webp';
+    const { cache, disposed } = loader({ [square]: [360, 360], [upright]: [360, 497], [pack]: [512, 512] });
+    expect(await cache.get(square)).toBeNull();
+    expect(cache.hasFailed(square)).toBe(true);
+    expect(disposed).toEqual([square]);
+    expect(await cache.get(upright)).toMatchObject({ width: 360, height: 497 });
+    expect(await cache.get(pack)).toMatchObject({ width: 512, height: 512 });
+  });
+
+  it('a card whose only CDN answer is the bare art ends with its named stand-in', async () => {
+    const square = `${CARD_IMAGE_BASE}BG36_345/thumb.webp`;
+    const { cache } = loader({ [square]: [360, 360] });
+    const log: string[] = [];
+    const textures = new CardTextures<Pic>({
+      cache,
+      artUrl: (id) => `art/${id}`,
+      renderUrls: () => [square],
+      artMissing: new Set(),
+      standIn: (name) => ({ url: `stand-in:${name ?? 'slot'}`, width: 0, height: 0 }),
+      nameOf: (id) => `Name of ${id}`,
+      arrived: () => undefined,
+      missing: (id) => { log.push(id); },
+      dispose: () => undefined,
+    });
+    expect(textures.render('BG36_345').url).toBe('stand-in:slot');
+    await tick();
+    expect(textures.render('BG36_345').url).toBe('stand-in:Name of BG36_345');
+    expect(log).toEqual(['BG36_345']);
   });
 });
 
