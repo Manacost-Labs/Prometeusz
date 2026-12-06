@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import math
+import struct
 from types import SimpleNamespace
 
 import numpy as np
@@ -10,6 +12,8 @@ from PIL import Image
 from hp_assets.manifest import lossless_webp
 from hp_assets.scene.build import document
 from hp_assets.scene.export import MeshArrays, Part, Pool, PrefabWalker
+from hp_assets.scene.fsm import PARAM_TYPES
+from hp_assets.scene.mecanim import crc
 
 
 def pptr(path_id: int) -> dict:
@@ -203,6 +207,145 @@ def scene_pack(root):
     return section, scene
 
 
+FLT_MAX = 3.4028234663852886e38
+
+
+def streamed_words(frames) -> list[int]:
+    """A streamed clip's uint32 data: [(time, [(curve, a, b, c, d)])] between Unity's lead frame at -FLT_MAX (a copy
+    of the first frame) and a closing frame at +inf."""
+    raw = b""
+    for time, keys in [(-FLT_MAX, frames[0][1]), *frames, (math.inf, [])]:
+        raw += struct.pack("<fi", time, len(keys))
+        for key in keys:
+            raw += struct.pack("<i4f", *key)
+    return list(struct.unpack(f"<{len(raw) // 4}I", raw))
+
+
+def binding(path: str, attribute, type_id: int = 4, custom: int = 0) -> dict:
+    """A genericBinding; `attribute` is a Transform property number or a name to hash."""
+    value = attribute if isinstance(attribute, int) else crc(attribute)
+    return {"path": crc(path) if path else 0, "attribute": value, "typeID": type_id, "customType": custom,
+            "isPPtrCurve": 0}
+
+
+def mecanim_clip(name: str, bindings: list[dict], frames=(), streamed: int = 0, constants=(), dense=None,
+                 stop: float = 1.0, loop: bool = False) -> dict:
+    no_dense = {"m_FrameCount": 0, "m_CurveCount": 0, "m_SampleRate": 60.0, "m_BeginTime": 0.0, "m_SampleArray": []}
+    return {"m_Name": name, "m_Legacy": 0, "m_SampleRate": 60.0, "m_WrapMode": 0, "m_Events": [],
+            "m_MuscleClip": {"m_StartTime": 0.0, "m_StopTime": stop, "m_LoopTime": int(loop), "m_Clip": {"data": {
+                "m_StreamedClip": {"data": streamed_words(frames) if frames else [], "curveCount": streamed},
+                "m_DenseClip": dense or no_dense, "m_ConstantClip": {"data": list(constants)}}}},
+            "m_ClipBindingConstant": {"genericBindings": bindings, "pptrCurveMapping": []}}
+
+
+def controller_tree(name: str, states, parameters, clips: list[int]) -> dict:
+    """An AnimatorController typetree: states [(name, clip index or None, loop, [(destination, [(param, mode)])],
+    speed?)], parameters [(name, type)], one layer; names in m_TOS as Unity keeps them."""
+    names = [*(state[0] for state in states), *(param for param, _ in parameters), "Base Layer"]
+    rows = []
+    for state, clip, loop, transitions, *speed in states:
+        rows.append({"data": {
+            "m_NameID": crc(state), "m_Speed": speed[0] if speed else 1.0, "m_SpeedParamID": 0, "m_Loop": loop,
+            "m_WriteDefaultValues": True,
+            "m_BlendTreeConstantIndexArray": [0 if clip is not None else -1],
+            "m_BlendTreeConstantArray": [{"data": {"m_NodeArray": [{"data": {"m_ClipID": clip}}]}}]
+            if clip is not None else [],
+            "m_TransitionConstantArray": [{"data": {
+                "m_DestinationState": destination, "m_TransitionDuration": 0.0, "m_TransitionOffset": 0.0,
+                "m_ExitTime": 0.0, "m_HasExitTime": False, "m_HasFixedDuration": True, "m_InterruptionSource": 0,
+                "m_ConditionConstantArray": [{"data": {"m_ConditionMode": mode, "m_EventID": crc(param),
+                                                       "m_EventThreshold": 0.0, "m_ExitTime": 0.0}}
+                                             for param, mode in conditions]}}
+                for destination, conditions in transitions]}})
+    return {"m_Name": name, "m_TOS": [[crc(n), n] for n in names], "m_AnimationClips": [pptr(c) for c in clips],
+            "m_Controller": {
+                "m_LayerArray": [{"data": {"m_StateMachineIndex": 0, "m_Binding": crc("Base Layer"),
+                                           "m_DefaultWeight": 0.0, "(int&)m_LayerBlendingMode": 0}}],
+                "m_StateMachineArray": [{"data": {"m_StateConstantArray": rows,
+                                                  "m_AnyStateTransitionConstantArray": [], "m_DefaultState": 0}}],
+                "m_Values": {"data": {"m_ValueArray": [{"m_ID": crc(p), "m_Type": t, "m_Index": i}
+                                                       for i, (p, t) in enumerate(parameters)]}},
+                "m_DefaultValues": {"data": {"m_BoolValues": [False] * len(parameters), "m_FloatValues": [],
+                                             "m_IntValues": []}}}}
+
+
+def flip_clip(name: str = "Bacon_BL_FlipToCombat") -> dict:
+    """The combat flip of a board corner as 37.2 stores it: position held, Euler X eased 0 -> -180 over the second,
+    the combat branch switched on and the shop branch off at 0.5 s (stepped)."""
+    bindings = [binding("", 1), binding("", 4, custom=4), binding("BL_CombatPhase", "m_IsActive", type_id=1),
+                binding("BL_ShopPhase", "m_IsActive", type_id=1)]
+    frames = [
+        (0.0, [(0, 0, 0, 0, -3.0), (1, 0, 0, 0, -0.07), (2, 0, 0, 0, -1.97), (3, 360.0, -540.0, 0.0, 0.0),
+               (4, 0, 0, 0, 0.0), (5, 0, 0, 0, 0.0), (6, 0, 0, 0, 0.0), (7, 0, 0, 0, 1.0)]),
+        (0.5, [(6, 0, 0, 0, 1.0), (7, 0, 0, 0, 0.0)]),
+        (1.0, [(0, 0, 0, 0, -3.0), (1, 0, 0, 0, -0.07), (2, 0, 0, 0, -1.97), (3, 0, 0, 0, -180.0),
+               (4, 0, 0, 0, 0.0), (5, 0, 0, 0, 0.0)]),
+    ]
+    return mecanim_clip(name, bindings, frames, streamed=8)
+
+
+EMPTY_ACTIONS = {"actionNames": [], "actionEnabled": [], "actionStartIndex": [], "paramName": [], "paramDataType": [],
+                 "paramDataPos": [], "paramByteDataSize": [], "byteData": b""}
+
+
+def activate(game_object: int) -> dict:
+    """PlayMaker actionData of one ActivateGameObject on `game_object` (a node of the prefab)."""
+    kinds = {name: code for code, name in enumerate(PARAM_TYPES)}
+    return {**EMPTY_ACTIONS, "actionNames": ["HutongGames.PlayMaker.Actions.ActivateGameObject"],
+            "actionEnabled": [1], "actionStartIndex": [0], "paramName": ["gameObject", "activate"],
+            "paramDataType": [kinds["FsmOwnerDefault"], kinds["FsmBool"]], "paramDataPos": [0, 0],
+            "paramByteDataSize": [0, 2], "byteData": b"\x01\x00",
+            "fsmOwnerDefaultParams": [{"ownerOption": 1, "gameObject": {"value": pptr(game_object), "useVariable": 0,
+                                                                       "name": ""}}]}
+
+
+def pulse_clip() -> dict:
+    """A clip two Animators share: the root's scale, then `OnlyA` and `OnlyB`, each under one of them only."""
+    bindings = [binding("", 3), binding("OnlyA", "m_IsActive", type_id=1), binding("OnlyB", "m_IsActive", type_id=1)]
+    frames = [(0.0, [(0, 0, 0, 1.0, 1.0), (1, 0, 0, 0, 1.0), (2, 0, 0, 0, 1.0), (3, 0, 0, 0, 0.0), (4, 0, 0, 0, 0.0)]),
+              (1.0, [(0, 0, 0, 0, 2.0), (1, 0, 0, 0, 1.0), (2, 0, 0, 0, 1.0), (3, 0, 0, 0, 1.0), (4, 0, 0, 0, 1.0)])]
+    return mecanim_clip("Shared_Pulse", bindings, frames, streamed=5)
+
+
+def pulses(unity: FakeUnity, root: int, material: int) -> None:
+    """Two Animators at different depths with one controller and clip: a played state, the same clip in a looping
+    state and played backwards."""
+    clip = unity.add("AnimationClip", pulse_clip(), "Shared_Pulse")
+    states = [("Pulse", 0, False, []), ("Pulse_Loop", 0, True, []), ("Pulse_Back", 0, False, [], -1.0)]
+    controller = unity.add("AnimatorController", controller_tree("Pulse", states, [], [clip]), "Pulse")
+    a_go, a_tf = unity.node("PulseA", root)
+    only_a, _ = unity.node("OnlyA", a_tf)
+    unity.renderer(only_a, unity.mesh("OnlyA_mesh", 1), [material])
+    _, holder = unity.node("PulseB", root)
+    b_go, b_tf = unity.node("Deeper", holder)
+    unity.node("OnlyB", b_tf)
+    for animator in (a_go, b_go):
+        unity.component(animator, "Animator", {"m_Controller": pptr(controller), "m_Enabled": 1})
+
+
+def corner(unity: FakeUnity, material: int) -> int:
+    """`Corners/BL_Corner` of the combat board: the shop and combat branches, an Animator whose FlipToCombat state
+    flips the corner, a PlayMakerFSM, and two Animators sharing a clip; returns the root transform."""
+    _, root = unity.node("Combat_Corners", None)
+    corner_go, corner_tf = unity.node("BL_Corner", root, position=(-3.0, -0.07, -1.97))
+    shop_go, _ = unity.node("BL_ShopPhase", corner_tf, position=(2.83, 0.0, 2.0))
+    unity.renderer(shop_go, unity.mesh("Shop_mesh", 1), [material])
+    combat_go, _ = unity.node("BL_CombatPhase", corner_tf, position=(2.83, 0.0, -2.0), rotation=(-1.0, 0, 0, 0))
+    unity.renderer(combat_go, unity.mesh("Combat_mesh", 1), [material])
+    clip = unity.add("AnimationClip", flip_clip(), "Bacon_BL_FlipToCombat")
+    states = [("Bacon_BL_Shop_Entry", None, True, [(1, [("COMBAT", 1)])]),
+              ("Bacon_BL_FlipToCombat", 0, False, [])]
+    controller = unity.add("AnimatorController", controller_tree("BL_Corner", states, [("COMBAT", 9)], [clip]),
+                           "BL_Corner")
+    unity.component(corner_go, "Animator", {"m_Controller": pptr(controller), "m_Enabled": 1})
+    unity.component(corner_go, "MonoBehaviour", {"fsm": {"name": "Corner", "startState": "Idle", "states": [
+        {"name": "Idle", "transitions": [], "actionData": EMPTY_ACTIONS},
+        {"name": "COMBAT", "transitions": [], "actionData": activate(combat_go)}]}, "m_Enabled": 1},
+        script="PlayMakerFSM")
+    pulses(unity, root, material)
+    return root
+
+
 def board_part(unity: FakeUnity, name: str, children: list[str], material: int, offset=0.0) -> int:
     """A board prefab whose children each carry a one-quad mesh; returns the root transform."""
     _, root = unity.node(name, None, position=(offset, 0.0, 0.0))
@@ -229,6 +372,7 @@ def fake_client(unity: FakeUnity) -> tuple[list, str]:
 
     prefab("Tavern_Board", board_part(unity, "Tavern_Board", ["Surface", "Frame"], plain))
     prefab("Combat_Board", board_part(unity, "Combat_Board", ["Surface"], plain))
+    prefab("Combat_Corners", corner(unity, plain))
     wrapper_go, wrapper = unity.node("Bacon_Wrapper", None)
     top_go, _ = unity.node("TableTop", wrapper, active=False)
     unity.renderer(top_go, unity.mesh("TableTop_mesh", 1), [plain], enabled=False)
@@ -263,6 +407,8 @@ def fake_client(unity: FakeUnity) -> tuple[list, str]:
 
     actor, _ = minion(unity)
     actor_go = unity.trees[actor]["m_GameObject"]["m_PathID"]
+    neutral = unity.texture("Card_Frame_Neutral", size=(8, 8))
+    rows.append(Row("fake_bundle.unity3d", "Texture2D", "Card_Frame_Neutral", neutral, 8, 8, ""))
     ready = unity.add("AnimationClip", clip_tree("AllyInPlay_ReadyAttack"), "AllyInPlay_ReadyAttack")
     take = unity.add("AnimationClip", clip_tree("Take 001", (0.0, 0.5)), "Take 001")
     unity.component(actor_go, "Animation", {"m_Animations": [pptr(ready), pptr(take)], "m_Animation": pptr(0),
@@ -298,11 +444,13 @@ parts = [{ prefab = "Tavern_Board" }]
 parts = [
   { prefab = "Combat_Board" },
   { prefab = "Bacon_Wrapper", only = ["TableTop"], include_inactive = ["TableTop"] },
+  { prefab = "Combat_Corners" },
 ]
 
 [actors.minion]
 prefab = "Card_Play_Ally"
 hidden = ["Highlight"]
+retexture = [{ texture = "Card_Frame_Neutral", replaces = "GenFX_Card_InPlay_AllyFrame", from = "test" }]
 
 [spells.taunt]
 prefab = "Card_Play_Ally_Taunt"

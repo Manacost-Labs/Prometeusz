@@ -23,6 +23,8 @@ CAMERA_FIELDS = ("pos", "quat", "fov", "near", "far")
 PLAY_ZONES = ("Zone_Friendly_Play", "Zone_Opposing_Play", "Zone_Friendly_Hero", "Zone_Opposing_Hero")
 # The engine's built-in resources ship with the client too (Hearthstone_Data/Resources): the Quad mesh, for one.
 BUILT_IN = re.compile(r"^(?:unity default resources|unity_builtin_extra):[^:]+$")
+LABEL = re.compile(r"^(?P<bundle>[^:]+\.(?:unity3d|assets)):(?P<name>.+)$")  # `<bundle>:<name>` of another object
+OWNER_GROUPS = {"board": "boards", "actor": "actors", "spell": "spells"}
 
 
 def client_source(source: str) -> bool:
@@ -130,7 +132,48 @@ def check_instance(check, label: str, instance: dict, ids: dict[str, set[str]]) 
     for key in instance.get("fsm", []):
         if key not in ids["fsm"]:
             check.fail(f"{label}: FSM {key!r} is not in fsm.json")
+    check_animators(check, label, instance, ids)
+    check_retexture(check, label, instance, ids)
     return short
+
+
+def check_animators(check, label: str, instance: dict, ids: dict[str, set[str]]) -> None:
+    """Decoded controllers: every state's clip exists, transitions lead to states of the layer, poses name nodes of
+    the instance."""
+    paths = {t.get("path") for t in instance.get("transforms", [])}
+    for animator in instance.get("animators", []):
+        where = f"{label} animator {animator.get('path')}"
+        if "error" in animator:
+            check.fail(f"{where}: {animator['error']}")
+            continue
+        if animator.get("controller") and "layers" not in animator:
+            check.fail(f"{where}: controller {animator['controller']} was not decoded")
+        for layer in animator.get("layers", []):
+            names = {state["name"] for state in layer.get("states", [])}
+            if layer.get("default") not in names:
+                check.fail(f"{where}: default state {layer.get('default')!r} is not a state of {layer.get('name')}")
+            transitions = [*layer.get("anyState", [])]
+            for state in layer.get("states", []):
+                transitions += state.get("transitions", [])
+                for clip in [state.get("clip"), *state.get("clips", [])]:
+                    if clip is not None and clip not in ids["clip"]:
+                        check.fail(f"{where} {state['name']}: clip {clip!r} is not in clips.json")
+                for node in state.get("pose", {}):
+                    if node not in paths:
+                        check.fail(f"{where} {state['name']}: pose names {node!r}, not a node of the instance")
+            for transition in transitions:
+                if transition.get("to") not in names and "selector" not in transition:
+                    check.fail(f"{where}: a transition leads to {transition.get('to')!r}, not a state")
+
+
+def check_retexture(check, label: str, instance: dict, ids: dict[str, set[str]]) -> None:
+    for swap in instance.get("retexture", []):
+        if swap.get("tex") not in ids["texture"]:
+            check.fail(f"{label}: retexture {swap.get('tex')!r} is not in scene.textures")
+        used = {t for node in instance.get("nodes", []) for m in node.get("mats", []) if m
+                for t in ids["materialTextures"].get(m, ())}
+        if swap.get("replaces") not in used:
+            check.fail(f"{label}: retexture replaces {swap.get('replaces')!r}, which no material of it uses")
 
 
 def check_attach(check, actors: dict) -> None:
@@ -158,16 +201,40 @@ def check_clips(check, clips: dict) -> tuple[list[str], int]:
         keyless += sum(1 for curve in clip.get("curves", []) if not curve.get("keys"))
         if not clip.get("curves") and not clip.get("events") and not clip.get("pptrCurves"):
             empty.append(clip.get("name"))
+        if clip.get("error"):
+            check.fail(f"clip {clip_id} ({clip.get('name')}): {clip['error']}")
+        if clip.get("unbound"):
+            check.fail(f"clip {clip_id} ({clip.get('name')}): {len(clip['unbound'])} curves bind to unknown hashes "
+                       f"({clip['unbound'][:2]})")
     return sorted(empty), keyless
 
 
-def check_fsms(check, fsms: dict) -> None:
+def strings(value):
+    if isinstance(value, str):
+        yield value
+    elif isinstance(value, dict | list):
+        for item in value.values() if isinstance(value, dict) else value:
+            yield from strings(item)
+
+
+def check_fsms(check, fsms: dict, scene: dict) -> None:
+    """Parameters that did not decode, and a node of the owner named by a `<bundle>:<name>` label where a `{node}`
+    reference belongs (a reference followed outside the owner's path ids)."""
     for key, fsm in fsms.items():
+        kind, _, name = fsm.get("owner", "").partition(":")
+        owner = scene.get(OWNER_GROUPS.get(kind, ""), {}).get(name, {})
+        bundles = {source.split(":")[0] for source in owner.get("source", "").split(", ")}
+        nodes = {t["path"].rsplit("/", 1)[-1] for t in owner.get("transforms", [])}
         for state in fsm.get("states", []):
             for action in state.get("actions", []):
-                for name, value in action.get("params", {}).items():
+                for param, value in action.get("params", {}).items():
+                    where = f"fsm {key} {state['name']} {action['action']}.{param}"
                     if isinstance(value, dict) and "error" in value:
-                        check.fail(f"fsm {key} {state['name']} {action['action']}.{name}: {value['error']}")
+                        check.fail(f"{where}: {value['error']}")
+                    for text in strings(value):
+                        label = LABEL.match(text)
+                        if label and label["bundle"] in bundles and label["name"] in nodes:
+                            check.fail(f"{where}: {text!r} names a node of its {kind} by label, not {{node}}")
 
 
 def check_layout(check, layout: dict, client_build: str | None) -> bool:
@@ -220,6 +287,9 @@ def check_scene(check, section: dict | None, client_build: str | None = None) ->
         "material": {m["id"] for m in scene.get("materials", [])},
         "clip": set(clips),
         "fsm": set(fsms),
+        "texture": {t for t, entry in textures.items() if "file" in entry},
+        "materialTextures": {m["id"]: {slot["tex"] for slot in m.get("tex", {}).values()}
+                             for m in scene.get("materials", [])},
     }
     short = 0
     for group in ("boards", "actors", "spells"):
@@ -232,8 +302,11 @@ def check_scene(check, section: dict | None, client_build: str | None = None) ->
             check.fail(f"scene has no {name} board")
     check_attach(check, scene.get("actors", {}))
     empty, keyless = check_clips(check, clips)
-    check_fsms(check, fsms)
+    check_fsms(check, fsms, scene)
     recheck = check_layout(check, documents["layout"], client_build)
+    animators = [a for g in ("boards", "actors", "spells") for i in scene.get(g, {}).values()
+                 for a in i.get("animators", [])]
+    states = [s for a in animators for layer in a.get("layers", []) for s in layer["states"]]
     return {
         "sceneNodes": sum(len(i.get("nodes", [])) for g in ("boards", "actors", "spells")
                           for i in scene.get(g, {}).values()),
@@ -244,6 +317,10 @@ def check_scene(check, section: dict | None, client_build: str | None = None) ->
         "emptyClips": empty,
         "curvesWithoutKeys": keyless,
         "fsms": len(fsms),
+        "animators": len(animators),
+        "animatorStates": len(states),
+        "statePoses": sum(1 for s in states if s.get("pose")),
+        "mecanimClips": sum(1 for c in clips.values() if c.get("mecanim")),
         "nodesWithFewerMaterials": short,
         "layoutCodeRecheck": recheck,
     }

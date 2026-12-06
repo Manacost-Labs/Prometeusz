@@ -23,7 +23,7 @@ def synthetic_pack(out: Path) -> dict:
 
 
 @pytest.mark.skipif(not MODULES or not shutil.which("node"), reason="set HP_SMOKE_NODE_MODULES and install Node")
-@pytest.mark.parametrize("board", ["tavern", "combat"])
+@pytest.mark.parametrize("board", ["tavern", "combat", "herochoice", "place"])
 def test_a_synthetic_scene_renders_without_errors(tmp_path, board):
     synthetic_pack(tmp_path / "pack")
     png = tmp_path / f"{board}.png"

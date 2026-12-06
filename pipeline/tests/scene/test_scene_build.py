@@ -47,7 +47,10 @@ def test_a_board_of_two_parts_keeps_each_parts_hierarchy(tmp_path):
     assert combat["transforms"][table["t"]]["path"] == "Bacon_Wrapper/TableTop"
     assert combat["transforms"][combat["transforms"][table["t"]]["parent"]]["path"] == "Bacon_Wrapper"
     assert table["visible"] and not table["enabled"]  # inactive and disabled in the prefab, on by the code
-    assert [n["path"] for n in combat["nodes"]] == ["Combat_Board/Surface", "Bacon_Wrapper/TableTop"]
+    assert [n["path"] for n in combat["nodes"]] == ["Combat_Board/Surface", "Bacon_Wrapper/TableTop",
+                                                    "Combat_Corners/BL_Corner/BL_ShopPhase",
+                                                    "Combat_Corners/BL_Corner/BL_CombatPhase",
+                                                    "Combat_Corners/PulseA/OnlyA"]
 
 
 def test_the_scene_passes_verify_and_clips_are_told_apart(tmp_path):
@@ -65,9 +68,89 @@ def test_the_scene_passes_verify_and_clips_are_told_apart(tmp_path):
     state = next(b for b in scene["spells"]["taunt"]["behaviours"] if b["class"] == "SpellState")
     assert state["fields"]["m_ExternalAnimatedObjects"][0]["m_AnimClip"] == {"clip": actor_clips[0]}
     assert clips["clips"][clips["named"]["GameStart_HeroSocketIn_player"]]["length"] == 1.533
+    counts = [summary[key] for key in ("animators", "animatorStates", "statePoses", "mecanimClips")]
+    assert counts == [3, 8, 5, 2]
     layout = read(root, section, "layout")
     assert layout["zones"]["Zone_Friendly_Play"]["slotWidth"] == pytest.approx(12 * 0.92 / 7, abs=1e-6)
     assert layout["camera"]["fov"] == 34.87045 and layout["light"]["intensity"] == 0.3
+
+
+def quaternion_product(a, b):
+    ax, ay, az, aw = a
+    bx, by, bz, bw = b
+    return [aw * bx + ax * bw + ay * bz - az * by, aw * by - ax * bz + ay * bw + az * bx,
+            aw * bz + ax * by - ay * bx + az * bw, aw * bw - ax * bx - ay * by - az * bz]
+
+
+def test_the_combat_corner_animator_gives_the_pose_of_its_flip_state(tmp_path):
+    root, section = build(tmp_path)
+    scene, clips = read(root, section), read(root, section, "clips")
+    combat = scene["boards"]["combat"]
+    animator = combat["animators"][0]
+    assert animator["path"] == "Combat_Corners/BL_Corner" and animator["controller"] == "BL_Corner"
+    assert animator["parameters"] == [{"name": "COMBAT", "type": "trigger", "default": False}]
+    layer = animator["layers"][0]
+    entry, flip = layer["states"]
+    assert layer["default"] == entry["name"] == "Bacon_BL_Shop_Entry" and "pose" not in entry
+    assert entry["transitions"][0]["to"] == "Bacon_BL_FlipToCombat"
+    clip = clips["clips"][flip["clip"]]
+    assert clip["name"] == "Bacon_BL_FlipToCombat" and clip["mecanim"] and "unbound" not in clip
+    corner = flip["pose"]["Combat_Corners/BL_Corner"]
+    assert corner == {"p": [-3.0, -0.07, -1.97], "euler": [-180.0, 0.0, 0.0], "r": [-1.0, 0.0, 0.0, 0.0]}
+    assert flip["pose"]["Combat_Corners/BL_Corner/BL_CombatPhase"] == {"active": True}
+    assert flip["pose"]["Combat_Corners/BL_Corner/BL_ShopPhase"] == {"active": False}
+    # the flip stands the combat branch (turned 180 degrees about X in the prefab) upright
+    branch = next(t for t in combat["transforms"] if t["path"].endswith("BL_CombatPhase"))
+    world = quaternion_product(corner["r"], branch["r"])
+    assert abs(world[3]) == pytest.approx(1.0) and world[:3] == pytest.approx([0.0, 0.0, 0.0], abs=1e-9)
+
+
+def test_a_clip_two_animators_share_binds_under_each_and_poses_stay_in_their_subtree(tmp_path):
+    root, section = build(tmp_path)
+    scene, clips = read(root, section), read(root, section, "clips")
+    animators = {a["path"]: a for a in scene["boards"]["combat"]["animators"]}
+    shallow, deep = animators["Combat_Corners/PulseA"], animators["Combat_Corners/PulseB/Deeper"]
+    clip = clips["clips"][shallow["layers"][0]["states"][0]["clip"]]
+    assert clip["name"] == "Shared_Pulse" and "unbound" not in clip  # OnlyA binds under one, OnlyB under the other
+    assert sorted(curve["path"] for curve in clip["curves"]) == ["", "OnlyA", "OnlyB"]
+    pulse, loop, back = shallow["layers"][0]["states"]
+    assert pulse["pose"] == {"Combat_Corners/PulseA": {"s": [2.0, 1.0, 1.0]},
+                             "Combat_Corners/PulseA/OnlyA": {"active": True}}
+    assert loop["loop"] and "pose" not in loop  # a looping state has no end
+    assert back["speed"] == -1.0 and back["pose"] == {"Combat_Corners/PulseA": {"s": [1.0, 1.0, 1.0]},
+                                                      "Combat_Corners/PulseA/OnlyA": {"active": False}}
+    assert deep["layers"][0]["states"][0]["pose"] == {"Combat_Corners/PulseB/Deeper": {"s": [2.0, 1.0, 1.0]},
+                                                      "Combat_Corners/PulseB/Deeper/OnlyB": {"active": True}}
+
+
+def test_board_fsms_name_the_nodes_of_their_part(tmp_path):
+    """A board of several parts: each part's FSM resolves its references through that part's own path ids."""
+    root, section = build(tmp_path)
+    combat = read(root, section)["boards"]["combat"]
+    assert combat["fsm"] == ["board:combat|Combat_Corners/BL_Corner"]
+    fsm = read(root, section, "fsm")["fsms"][combat["fsm"][0]]
+    assert fsm["name"] == "Corner"
+    [action] = fsm["states"][1]["actions"]
+    assert action["action"] == "ActivateGameObject"
+    assert action["params"] == {"gameObject": {"node": "Combat_Corners/BL_Corner/BL_CombatPhase"}, "activate": True}
+
+
+def test_a_card_frame_retexture_names_textures_of_the_pool(tmp_path):
+    root, section = build(tmp_path)
+    scene = read(root, section)
+    textures = {t["id"]: t for t in scene["textures"]}
+    [swap] = scene["actors"]["minion"]["retexture"]
+    assert textures[swap["tex"]]["name"] == "Card_Frame_Neutral" and "file" in textures[swap["tex"]]
+    assert textures[swap["replaces"]]["name"] == "GenFX_Card_InPlay_AllyFrame" and swap["from"] == "test"
+
+
+@pytest.mark.parametrize(("edit", "message"), [
+    (('texture = "Card_Frame_Neutral"', 'texture = "Absent"'), "texture Absent of Card_Play_Ally is not in"),
+    (('replaces = "GenFX_Card_InPlay_AllyFrame"', 'replaces = "Nope"'), "has no material with the texture Nope"),
+])
+def test_a_retexture_the_client_does_not_back_stops_the_build(tmp_path, edit, message):
+    with pytest.raises(MissingObject, match=message):
+        build(tmp_path, lambda text: text.replace(*edit))
 
 
 def test_a_rebuild_rewrites_nothing(tmp_path):

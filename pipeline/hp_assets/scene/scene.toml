@@ -5,7 +5,8 @@
 # Part fields: prefab, bundle, only (node names whose subtrees are kept), exclude (dropped with their subtrees),
 # include_inactive (inactive in the prefab, the game's code switches them on), hidden (active in the prefab, the code
 # hides them until needed: the node is exported with visible = false), premium (materials from
-# PremiumMaterialSwitcher), why.
+# PremiumMaterialSwitcher), why. Actors also take retexture (textures the game's code puts in place of one the prefab
+# carries: [{texture, replaces, from}], by object name) and attach.
 
 [layout]
 board = { prefab = "BoardStandardGame" }
@@ -17,7 +18,7 @@ zones = "ZoneMgr"
 # choice bones). Matched by name anywhere under the root.
 bones = ["PlayerLeaderboardManager", "EndTurnButton", "ManaCounter_Friendly", "ManaCounter_FriendlyGoldSack",
          "ManaCrystalMgr", "AnomalyMedallion", "FriendlyChoice", "BGTrinketFriendlyChoice", "ChoiceBanner",
-         "CenterPointBone"]
+         "CenterPointBone", "MyManaRack"]  # MyManaRack: the box of our gold coins (TooltipZones)
 attack = [
   { prefab = "AttackSpellController_Battlegrounds_Minion" },
   { prefab = "AttackSpellController_Battlegrounds_Hero" },
@@ -73,6 +74,113 @@ why = "tavern buttons (refresh, freeze, upgrade): TB_BaconShop_8p_Reroll_Button,
 [actors."hero.power"]
 prefab = "Card_Play_HeroPower"
 why = "hero power in Zone_Friendly_HeroPower"
+
+# Card frames: the prefabs carry the Warlock frame; CardColorSwitcher (essential_base_global-prefab-0) lists the
+# texture per class, index 0 neutral (every Battlegrounds minion), battlegroundsSpellCardTextures for tavern spells.
+
+[actors."hand.minion"]
+prefab = "Card_Hand_Ally"
+hidden = ["CardStateMgr", "RuneBanner", "RacePlate_mesh", "Multi_RacePlate_mesh", "Gem_Mana", "RarityGemFrame"]
+retexture = [{ texture = "Card_Inhand_Generic", replaces = "Card_Inhand_Minion_Warlock", from = "CardColorSwitcher.minionCardTextures[0] (neutral)" }]
+why = "minion card in the hand and in Discover; portrait from Actor.m_portraitMesh, name/text/race are UberText (no mesh text); the code shows the highlight, the DK rune banner and the race plate (RacePlate_mesh for one tribe, Multi_RacePlate_mesh for two); Battlegrounds shows the tier flag (spells.hand.tier) where the mana gem is and no rarity gem (Actor.m_rarityFrameMesh / m_rarityGemMesh, shown by the code by rarity; video 9:23)"
+
+[actors."hand.minion.premium"]
+prefab = "Card_Hand_Ally_Premium"
+premium = true
+hidden = ["CardStateMgr", "RuneBanner", "RacePlate_mesh", "Multi_RacePlate_mesh", "Gem_Mana", "RarityGemFrame"]
+why = "golden minion card in the hand (own gold frame); no rarity gem in Battlegrounds"
+
+[actors."hand.spell"]
+prefab = "Card_Hand_Ability"
+hidden = ["CardStateMgr", "RuneBanner", "Gem_Mana", "InHand_Ability_Unique_Dragon", "RarityFrame_mesh"]
+retexture = [{ texture = "Card_Inhand_Ability_Bacon", replaces = "Card_Inhand_Ability_Warlock", from = "CardColorSwitcher.battlegroundsSpellCardTextures" }]
+why = "tavern spell card in the hand and in Discover; its cost in coins is spells.hand.coin (in place of the mana gem); the legendary dragon and the rarity gem are code (none in Battlegrounds)"
+
+[actors."hand.hero"]
+prefab = "Card_Hand_Hero"
+hidden = ["CardStateMgr", "HeroCard_InHand_EliteDragon", "RarityGemFrame"]
+retexture = [{ texture = "Card_Inhand_Hero_Neutral", replaces = "Card_Inhand_Hero_Druid", from = "CardColorSwitcher.heroCardTextures[0] (neutral)" }]
+why = "hero card in the hand (a hero offered as a card)"
+
+[actors."bob.spell"]
+prefab = "Card_Play_Bacon_Spell"
+hidden = ["CardStateMgr"]
+why = "tavern spell in Bob's row: round portrait (Actor.m_portraitMesh), coin cost; TierShield (m_tierShieldObject) is off in the prefab, the code shows it with the spell's tier"
+
+[actors."leaderboard.tile"]
+prefab = "PlayerLeaderboardTeamSolo"
+why = "a player's tile in the leaderboard column (PlayerLeaderboardSoloTeam: frame colours, XPBar = health bar, ArmorBar, Bacon_Rank1..4 = place badges (Rank1 the crown), Bacon_Skull = dead, Bacon_Swords = next opponent); scale 1.75 and the column spacing are code (layout.code.leaderboard)"
+
+[actors."leaderboard.icon"]
+prefab = "Bacon_Leaderboard_Icon"
+why = "an icon of the BaconLeaderboardIcons atlas (SpriteSheetImage.spriteIndex picks the cell)"
+
+[actors."tier.badge"]
+prefab = "BaconTechLevelRibbon"
+why = "tavern tier shield with stars (Stars/Lv1..7, one on by the code) and the Tavern Tier banner (inactive until shown); placement by Bob is code"
+
+[actors."gold.coin"]
+prefab = "Resource_Coin"
+hidden = ["Proposed_Quad", "ManaSpawnEffects", "Temp_ManaSpawnEffects"]
+why = "one gold coin: ManaCrystalMgr.m_ManaCrystalAssetTable[1] (Battlegrounds); the row starts at bones.ManaCrystalMgr inside bones.MyManaRack, the spacing is code"
+
+[actors."hero.choice"]
+prefab = "Bacon_Leaderboard_Hero"
+hidden = ["CardStateMgr"]
+why = "Battlegrounds hero card (PlayerLeaderboardMainCardActor): a hero offered at the start and the card a leaderboard tile pops out; at the choice the code shows RootObject/Mesh/mulligan hero banner (m_mulliganBanner, the name ribbon), the armor (spells.hero.armor at m_armorSpellBone) and Reroll (actors.hero.choice.reroll); its Animator holds the opponents' lineup and fly-in states"
+
+[actors."hero.choice.frame"]
+prefab = "Bacon_HeroFrame_Default"
+attach = { actor = "hero.choice", node = "RootObject/Mesh", offset = [0.0, 0.1, 0.0], from = "code: CustomHeroFrameBehaviour (client 37.2)" }
+why = "Bacon_Leaderboard_Hero CustomHeroFrameBehaviour.m_defaultFrame"
+
+[actors."hero.choice.reroll"]
+prefab = "Button_Framed_Bacon_Reroll"
+bundle = "initial_base_global-eeeb9963-prefab-0.unity3d"  # not in the object index
+attach = { actor = "hero.choice", node = "RootObject/Button_Framed_Bacon_Reroll", offset = [0.0, 0.0, 0.0], from = "WidgetInstance.m_widgetTemplate" }
+why = "the Reroll button under a hero of the choice (BaconRerollButton); its label and cost are UberText, the token is actors.hero.choice.reroll.token"
+
+[actors."hero.choice.reroll.token"]
+prefab = "BattlegroundsToken"
+attach = { actor = "hero.choice.reroll", node = "ButtonFramed/Button/BattlegroundsToken", offset = [0.0, 0.0, 0.0], from = "WidgetInstance.m_widgetTemplate" }
+why = "the reroll token (cost) on the Reroll button"
+
+[actors."hero.choice.confirm"]
+prefab = "MulliganManager"
+only = ["ConfirmButton"]
+why = "MulliganManager.mulliganButtonWidget: the Confirm button (text UberText); the prefab parks it at x 1000, the code places it"
+
+[actors."hero.choice.banner"]
+prefab = "Mulligan_Banner_Choose"
+exclude = ["AlgalonsVisionContent", "BannerMurlocHolmes", "BannerSuspicious", "BannerHearthstoneAnomaly"]
+include_inactive = ["BannerBacon"]
+hidden = ["BannerMulligan"]
+why = "MulliganManager.mulliganChooseBannerPrefab; Battlegrounds shows BannerBacon (purple banner, the season medallion on its left, the anomaly card), not the Constructed BannerMulligan (video 0:02); headline and caption are UberText; which medallion shows is code"
+
+[actors."place.screen"]
+prefab = "BaconTwoScoop"
+why = "end of game: BaconTwoScoop with Placement_1st / _Win (2-4) / _Lost (5-8), each Singles/Duos with its Animator intro and idle; the hero goes to TwoScoop/Root/HeroBone; rating texts are UberText"
+
+[spells."hand.coin"]
+prefab = "Card_Hand_Ability_CoinManaGem_BaconSpell"
+why = "the coin cost of a tavern spell card in the hand (replaces the mana gem)"
+
+[spells."hand.tier"]
+prefab = "Card_Hand_Ally_TechLevelManaGem"
+why = "the tier shield of a minion card in the hand (Shield/Root/Stars/Lv1..7, one on by the code)"
+
+[spells."bob.spell.frozen"]
+prefab = "Card_Play_Bacon_Ability_Frozen"
+tag = "FROZEN"
+why = "ice on a frozen tavern spell in Bob's row"
+
+[spells."hero.armor"]
+prefab = "Hero_Armor"
+why = "armor shield with its number (ArmorSpell, ArmorText UberText) at Actor.m_armorSpellBone of a hero card; its meshes are off until the FSM shows them"
+
+[spells."hero.damage"]
+prefab = "Card_Play_BG_Hero_DamageSplat"
+why = "damage splat on a Battlegrounds hero"
 
 [spell_table]
 prefab = "Card_Play_Ally_SpellTable"

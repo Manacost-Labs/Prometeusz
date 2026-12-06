@@ -25,6 +25,7 @@ from hp_assets.art import art_webp
 from hp_assets.census import ObjectIndex, load_index
 from hp_assets.manifest import remove_unlisted, sha256_hex, write_if_changed, write_manifest
 from hp_assets.scene import layout as layout_source
+from hp_assets.scene import mecanim
 from hp_assets.scene.export import Instance, MissingObject, Part, Pool, PrefabWalker
 from hp_assets.scene.fsm import EASE_TYPES, fsm_json
 from hp_assets.scene.unity import Unity, load_cab_index, typetree_generator
@@ -39,7 +40,7 @@ class SceneError(Exception):
 
 def part_of(entry: dict) -> Part:
     known = {f.name for f in dataclass_fields(Part)}
-    unknown = set(entry) - known - {"attach", "tag"}
+    unknown = set(entry) - known - {"attach", "tag", "retexture"}
     if unknown:
         raise ValueError(f"scene.toml: unknown fields {sorted(unknown)} in {entry.get('prefab')}")
     return Part(**{k: tuple(v) if isinstance(v, list) else v for k, v in entry.items() if k in known})
@@ -98,7 +99,84 @@ class SceneBuilder:
     def walk(self, entry: dict, board: bool = False) -> Instance:
         self.guard()
         part = part_of({"root_identity": not board, **entry})
-        return self.walker.walk(find_root(self.unity, self.index, part), part)
+        instance = self.walker.walk(find_root(self.unity, self.index, part), part)
+        if part.render:  # the layout prefabs give places only; their Animators are not exported
+            self.decode_animators(instance)
+        return instance
+
+    def material_names(self, instance: Instance) -> dict[int, str]:
+        """Hashes of the property names of every material on the instance's renderers (Mecanim material curves)."""
+        names = set()
+        for node in instance.nodes:
+            for material_id in [*node["mats"], *(node.get("premium") or [])]:
+                material = self.pool.entry("material", material_id) if material_id else None
+                if material is None:
+                    continue
+                names.update(material["floats"], material["colors"], material["ints"])
+                slots = [*material["tex"], *material.get("emptyTex", []), *material.get("missingTex", [])]
+                names.update(slots)
+                names.update(f"{slot}_ST" for slot in slots)
+        return mecanim.material_hashes(sorted(names))
+
+    def decode_animators(self, instance: Instance) -> None:
+        """Each Animator's controller: parameters, layers, states with clip ids; its clips decoded against the
+        hierarchy under the Animator. Poses come later (`pose_states`), once every Animator sharing a clip is read."""
+        paths = [t["path"] for t in instance.transforms]
+        materials = self.material_names(instance)
+        for index, controller in instance.controllers:
+            entry = instance.animators[index]
+            if controller is None:
+                continue
+            if controller.type.name != "AnimatorController":
+                entry["error"] = f"{controller.type.name} is not decoded"
+                continue
+            prefix = entry["path"] + "/"
+            below = [path[len(prefix):] for path in paths if path.startswith(prefix)]
+            relative = {mecanim.crc(path): path for path in below} | {0: ""}
+            tree = self.unity.tree(controller)
+            clips = [self.unity.deref(controller, pointer) for pointer in tree.get("m_AnimationClips", [])]
+
+            def clip_id(number: int, clips=clips, relative=relative) -> str | None:
+                clip = clips[number] if number < len(clips) else None
+                return self.pool.mecanim_clip(clip, relative, materials) if clip is not None else None
+
+            entry.update(mecanim.controller_json(tree, clip_id))
+
+    def pose_states(self, groups: list[dict]) -> None:
+        """The pose each non-looping state's clip ends in (its start when the state plays it backwards), on nodes
+        under that Animator only: a curve whose path is not in the instance does not apply there, as in Unity."""
+        for group in groups:
+            for instance in group.values():
+                paths = {t["path"] for t in instance["transforms"]}
+                for animator in instance.get("animators", []):
+                    for layer in animator.get("layers", []):
+                        for state in layer["states"]:
+                            clip = self.pool.entry("clip", state["clip"]) if state.get("clip") else None
+                            if clip is None or state["loop"] or clip.get("loop") or "error" in clip:
+                                continue
+                            end = 0.0 if state["speed"] < 0 else clip["length"]
+                            pose = mecanim.clip_pose(clip, end, animator["path"])
+                            state["pose"] = {path: value for path, value in pose.items() if path in paths}
+
+    def retexture(self, entry: dict, instance: Instance) -> list[dict]:
+        """Textures the game's code puts in place of a prefab texture (CardColorSwitcher: the frame of a card by its
+        class): `{tex, replaces, from}` with pool ids; the replaced texture must be on one of the actor's materials."""
+        used = {texture["tex"] for node in instance.nodes for material_id in node["mats"] if material_id
+                for texture in self.pool.entry("material", material_id)["tex"].values()}
+        result = []
+        for swap in entry.get("retexture", []):
+            row = self.index.by_name.get(("Texture2D", swap["texture"]))
+            if not row:
+                raise MissingObject(f"texture {swap['texture']} of {entry['prefab']} is not in the object index")
+            texture = self.pool.texture(self.unity.get(row[0].bundle, row[0].path_id))
+            replaced = sorted(t for t in used if self.pool.entry("texture", t)["name"] == swap["replaces"])
+            if not replaced:
+                raise MissingObject(f"{entry['prefab']} has no material with the texture {swap['replaces']}")
+            if len(replaced) > 1:
+                raise MissingObject(f"{entry['prefab']}: textures {replaced} are all named {swap['replaces']}; "
+                                    "retexture names one")
+            result.append({"tex": texture["id"], "replaces": replaced[0], "from": swap.get("from", "")})
+        return result
 
     def add_fsms(self, owner: str, instance: Instance) -> list[str]:
         keys = []
@@ -123,9 +201,12 @@ class SceneBuilder:
     def boards(self) -> dict:
         result = {}
         for name, entry in self.spec["boards"].items():
-            instance = merged([self.walk(part, board=True) for part in entry["parts"]])
-            result[name] = {**instance.json(), "why": entry.get("why", "")}
-            self.log(f"  board {name}: {len(instance.nodes)} nodes")
+            parts = [self.walk(part, board=True) for part in entry["parts"]]
+            # FSM references resolve through each part's own path ids; the merged board keeps the paths, not the ids
+            fsms = [key for part in parts for key in self.add_fsms(f"board:{name}", part)]
+            instance = merged(parts)
+            result[name] = {**instance.json(), "fsm": fsms, "why": entry.get("why", "")}
+            self.log(f"  board {name}: {len(instance.nodes)} nodes, {len(instance.animators)} animators")
         return result
 
     def actors(self) -> dict:
@@ -135,6 +216,8 @@ class SceneBuilder:
             data = instance.json()
             if "attach" in entry:
                 data["attach"] = entry["attach"]
+            if "retexture" in entry:
+                data["retexture"] = self.retexture(entry, instance)
             data["fsm"] = self.add_fsms(f"actor:{name}", instance)
             data["why"] = entry.get("why", "")
             result[name] = data
@@ -203,6 +286,7 @@ def build_scene(client, root: Path, cache: Path, jobs: int = 4, spec_file: Path 
     unity = unity or client_unity(client, cache, log, guard)
     builder = SceneBuilder(unity, index, root, spec, log, guard)
     boards, actors, spells = builder.boards(), builder.actors(), builder.spells()
+    builder.pose_states([boards, actors, spells])
     layout = layout_source.layout_json(builder, spec["layout"], client.build, log)
     spell_table = builder.spell_table()
     named = builder.named_clips()
