@@ -13,8 +13,8 @@ import type { Clip, ClipsDoc } from './clips.ts';
  * theirs before `screenKit` runs (a missing mesh leaves its part out without a word).
  */
 export const SCREEN_ACTORS = [
-  'hero.choice', 'hero.choice.frame', 'hero.choice.reroll', 'hero.choice.reroll.token', 'hero.choice.confirm',
-  'hero.choice.banner', 'place.screen', 'hero', 'hero.frame',
+  'hero.choice', 'hero.choice.reroll', 'hero.choice.reroll.token', 'hero.choice.confirm', 'hero.choice.banner',
+  'place.screen', 'hero', 'hero.frame',
 ] as const;
 export const SCREEN_SPELLS = ['hero.armor'] as const;
 
@@ -28,7 +28,8 @@ export type Placement = 'first' | 'win' | 'lost';
 
 /** A hero offered at the start: everything relative to the card root (`Bacon_Leaderboard_Hero`, root not applied). */
 export interface HeroOptionKit {
-  /** The card with its portrait slot, the purple name ribbon, the frame and Reroll's empty plate. */
+  /** The card with its portrait slot (its golden rim is the portrait material's `GenFX_HeroFrame`), the purple name
+   * ribbon and Reroll's empty plate. */
   parts: Part[];
   /** Reroll's button and token on the plate: gone once the hero is picked (recording 0:06.4). */
   reroll: Part[];
@@ -194,7 +195,6 @@ function heroOption(scene: SecScene, loaded: Loaded): HeroOptionKit | null {
     const base = attachBase(scene, key, root);
     return inst && base ? partsOf(inst, loaded, { base }) : [];
   };
-  parts.push(...attached('hero.choice.frame'));
   // Reroll: the plate stays after the pick, the button on it and the token go.
   const widget = attached('hero.choice.reroll');
   const plate = widget.filter((p) => p.name.endsWith('/Bacon_ButtonFrame'));
