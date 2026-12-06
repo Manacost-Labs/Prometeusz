@@ -20,8 +20,7 @@ TASK-2026-12-05-web-replay-player. Reference: the owner's recording (`reference-
 ## What is drawn
 
 - **Hero choice** (`Choice` step with a `HERO` choice): the table darkened (0:02); each offered hero is
-  `hero.choice` (`Bacon_Leaderboard_Hero`: its golden rim is its portrait material's `GenFX_HeroFrame`, no board frame
-  over it), the purple name ribbon and the name, the armor shield, Reroll
+  `hero.choice` (`Bacon_Leaderboard_Hero`) with its frame, the purple name ribbon and the name, the armor shield, Reroll
   with its token (no price: the file has none); the banner `Mulligan_Banner_Choose` (`BannerBacon`, the Timewarp and
   Deity medallions of the recording) with "Choose a Hero"; Confirm grey (`ButtonFloaty_Desaturate`) until the pick, blue
   after it. Places: heroes 966 ± 344 px at y 460, the banner's medallion at (710, 160), Confirm at (963, 852). The name
