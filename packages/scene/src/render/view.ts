@@ -3,6 +3,7 @@
 // viewer (`research-3d/render/view.js`).
 import * as THREE from 'three';
 import { ASPECT, CAMERA, GOLD, project, rotate } from '../layout.ts';
+import type { FrameBox } from '../hit.ts';
 import type { Mark } from '../marks.ts';
 import type { Obj, SceneState } from '../model.ts';
 import { createActor, type Actor, type ActorContext } from './actors.ts';
@@ -203,8 +204,7 @@ export class SceneView {
   private readonly place: { group: THREE.Group; set(text: string): void };
   private readonly dim: THREE.Mesh;
   private readonly marks = new MarksLayer();
-  /** The 16:9 frame in the drawing buffer (device px). */
-  viewport: Viewport = { x: 0, y: 0, w: 1, h: 1 };
+  private viewport: Viewport = { x: 0, y: 0, w: 1, h: 1 };
   private readonly ctx: ActorContext;
   private readonly warm: Actor[] = [];
 
@@ -346,12 +346,9 @@ export class SceneView {
     renderer.setScissorTest(false);
   }
 
-  /** A canvas point (CSS px) in frame pixels, null outside the 16:9 frame. */
-  toFrame(cssX: number, cssY: number): [number, number] | null {
-    const pr = this.renderer.getPixelRatio();
-    const x = cssX * pr - this.viewport.x;
-    const y = cssY * pr - this.viewport.y;
-    return x < 0 || y < 0 || x > this.viewport.w || y > this.viewport.h ? null : [x, y];
+  /** The 16:9 frame in the drawing buffer and its pixels per CSS pixel. */
+  frameBox(): FrameBox {
+    return { ...this.viewport, ratio: this.renderer.getPixelRatio() };
   }
 
   /** Screen position (CSS px in the canvas) of an object's root, for the player's overlay layer. */

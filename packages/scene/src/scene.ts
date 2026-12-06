@@ -3,28 +3,37 @@
 // `sceneAt(timeline(step), t)`; without animation it is `snapshot(step)`.
 import * as THREE from 'three';
 import type { BgReplay } from '@hearthpulse/hpr';
-import { choreograph, sceneAt, type Timeline } from './choreo.ts';
-import { marks as marksOf, type Mark } from './marks.ts';
+import { choreograph, type Timeline } from './choreo.ts';
+import { cardAt, type CardSpot } from './hit.ts';
 import type { Obj, SceneState } from './model.ts';
-import { objectAt } from './hit.ts';
 import { artUrl, PackError, readPack, renderUrl, type PackInfo } from './pack.ts';
 import type { ActorContext } from './render/actors.ts';
 import { loadKit } from './render/kit.ts';
 import type { TexRef } from './render/materials.ts';
 import { canvasDigits, Digits, parseFnt } from './render/numbers.ts';
+import { Playback } from './playback.ts';
 import { SceneView } from './render/view.ts';
 import { emptyState, frameContexts, probes, snapshot, type CardBook, type FrameContext } from './snapshot.ts';
 import { TextureCache } from './textures.ts';
-import { PART } from './timings.ts';
 
 export interface PackRef { baseUrl: string; manifest: unknown }
-export interface SceneOptions { pack: PackRef; replay: BgReplay; lang: 'ru' | 'en'; reducedMotion: boolean; marks: boolean }
+export interface SceneOptions {
+  pack: PackRef;
+  replay: BgReplay;
+  lang: 'ru' | 'en';
+  reducedMotion: boolean;
+  marks: boolean;
+  /** The pack's cards.json the player has already loaded: the scene does not fetch it again. */
+  cards?: unknown;
+}
 export type SceneEvent = 'missing-art' | 'webgl-lost' | 'pack-error';
 export interface ReplayScene {
   readonly stepCount: number;
   durationOf(step: number): number;
-  /** The card under a point of the canvas (CSS px) for the full-card preview: table, hand, choice, Bob; else null. */
-  cardAt(cssX: number, cssY: number): string | null;
+  /** The card under a point of the canvas (CSS px) and its outline there, for the full-card preview; else null. */
+  cardAt(cssX: number, cssY: number): CardSpot | null;
+  /** prefers-reduced-motion changed while the player runs. */
+  setReducedMotion(on: boolean): void;
   show(step: number, o: { animate: boolean; speed: 1 | 2 | 4 }): Promise<void>;
   setMarks(on: boolean): void;
   resize(cssWidth: number, cssHeight: number, dpr: number): void;
@@ -155,11 +164,22 @@ function standIn(name: string, w: number, h: number, rim: boolean): THREE.Textur
   return prepare(t, [true, true]);
 }
 
-async function loadCards(pack: PackInfo): Promise<Record<string, CardEntry | undefined>> {
+type Cards = Readonly<Record<string, CardEntry | undefined>>;
+
+/** The card data: what the player passed (SceneOptions.cards), else the pack's cards.json. */
+export async function resolveCards(given: unknown, pack: Pick<PackInfo, 'base' | 'cardsFile'>): Promise<Cards> {
+  if (given !== undefined) {
+    if (typeof given !== 'object' || given === null || Array.isArray(given)) throw new PackError('cards: not an object');
+    return given as Cards;
+  }
+  return loadCards(pack);
+}
+
+async function loadCards(pack: Pick<PackInfo, 'base' | 'cardsFile'>): Promise<Cards> {
   if (!pack.cardsFile) return {};
   const r = await fetch(new URL(pack.cardsFile, pack.base).href);
   if (!r.ok) throw new PackError(`cards.json: HTTP ${r.status}`);
-  return (await r.json()) as Record<string, CardEntry | undefined>;
+  return (await r.json()) as Cards;
 }
 
 async function loadDigits(pack: PackInfo, loader: THREE.TextureLoader): Promise<Digits> {
@@ -201,7 +221,7 @@ export async function createScene(canvas: HTMLCanvasElement, o: SceneOptions): P
   const loader = new THREE.TextureLoader();
   loader.setCrossOrigin('anonymous');
   const [cards, kit, digits] = await Promise.all([
-    loadCards(pack),
+    resolveCards(o.cards, pack),
     loadKit(pack.scene, pack.models, pack.base),
     loadDigits(pack, loader),
   ]);
@@ -302,45 +322,25 @@ export async function createScene(canvas: HTMLCanvasElement, o: SceneOptions): P
     emit('webgl-lost', 'context lost');
   });
 
-  let state: SceneState = steps.count > 0 ? steps.snapshot(0) : emptyState();
-  let anim: { step: number; tl: Timeline; start: number; speed: number; done: () => void } | null = null;
+  const playback = new Playback(steps, o.reducedMotion, () => performance.now());
   let marksOn = o.marks;
-  let marksSince = 0;
-  let stepMarks: Mark[] = [];
   let raf = 0;
-  let dirty = true;
   const clock0 = performance.now();
-  const reduced = o.reducedMotion;
 
   const preload = (i: number): void => {
     cache.preload(aheadUrls(steps, i, pack, goldenOf));
   };
-  const marksFor = (i: number): Mark[] => {
-    const step = o.replay.steps[i];
-    return step ? marksOf(step, steps.timeline(i)) : [];
+  const draw = (now: number): void => {
+    const reduced = playback.reducedMotion;
+    view.draw(playback.state, reduced ? 0 : (now - clock0) / 1000, playback.marks, playback.marksAlpha(marksOn));
   };
-  const finish = (): void => {
-    if (!anim) return;
-    const done = anim.done;
-    state = steps.snapshot(anim.step);
-    anim = null;
-    marksSince = performance.now();
-    dirty = true;
-    done();
-  };
-
   const frame = (now: number): void => {
     raf = requestAnimationFrame(frame);
-    if (anim) {
-      const t = (now - anim.start) * anim.speed;
-      if (t >= anim.tl.duration) finish();
-      else state = sceneAt(anim.tl, t);
-      dirty = true;
-    }
-    const marksAlpha = marksOn && !anim ? Math.min(1, (now - marksSince) / PART.marksIn) : 0;
-    if (!dirty && reduced && (marksAlpha >= 1 || !marksOn)) return;
-    dirty = false;
-    view.draw(state, reduced ? 0 : (now - clock0) / 1000, stepMarks, marksAlpha);
+    const changed = playback.tick(now);
+    // Under reduced motion idle effects stand still: draw only when something changed or marks still fade in.
+    if (!changed && playback.reducedMotion && (playback.marksAlpha(marksOn) >= 1 || !marksOn)) return;
+    playback.dirty = false;
+    draw(now);
   };
   raf = requestAnimationFrame(frame);
 
@@ -357,43 +357,26 @@ export async function createScene(canvas: HTMLCanvasElement, o: SceneOptions): P
     throw new PackError(`pack: texture ${broken} did not load`);
   }
   preload(0);
-  stepMarks = marksFor(0);
 
   const scene: ReplayScene = {
     stepCount: steps.count,
     durationOf: (i) => (i >= 0 && i < steps.count ? steps.duration(i) : 0),
-    cardAt(cssX, cssY) {
-      const at = view.toFrame(cssX, cssY);
-      if (!at) return null;
-      const vp = view.viewport;
-      const o = objectAt(Object.values(state.objects).filter((x) => x.kind !== 'button'), at[0], at[1], vp.w, vp.h);
-      if (!o) return null;
-      return o.golden ? goldenOf(o.cardId) : o.cardId;
-    },
+    cardAt: (cssX, cssY) => cardAt(Object.values(playback.state.objects), cssX, cssY, view.frameBox(), goldenOf),
     show(i, opts) {
-      finish();
-      const step = Math.min(Math.max(Math.trunc(i), 0), steps.count - 1);
-      if (step < 0) return Promise.resolve();
-      stepMarks = marksFor(step);
-      preload(step);
-      if (!opts.animate || reduced) {
-        state = steps.snapshot(step);
-        marksSince = performance.now() - PART.marksIn;
-        dirty = true;
-        return Promise.resolve();
-      }
-      return new Promise<void>((resolve) => {
-        anim = { step, tl: steps.timeline(step), start: performance.now(), speed: opts.speed, done: resolve };
-      });
+      const shown = playback.show(i, opts.animate, opts.speed);
+      preload(Math.min(Math.max(Math.trunc(i), 0), steps.count - 1));
+      return shown;
     },
     setMarks(on) {
       marksOn = on;
-      marksSince = performance.now();
-      dirty = true;
+      playback.dirty = true;
+    },
+    setReducedMotion(on) {
+      playback.setReducedMotion(on);
     },
     resize(w, h, dpr) {
       view.resize(w, h, dpr);
-      dirty = true;
+      playback.dirty = true;
     },
     on(event, cb) {
       let set = listeners.get(event);
@@ -403,7 +386,7 @@ export async function createScene(canvas: HTMLCanvasElement, o: SceneOptions): P
     },
     dispose() {
       cancelAnimationFrame(raf);
-      finish();
+      playback.finish();
       view.dispose();
       cache.clear();
       for (const t of fixed.values()) t.dispose();
@@ -415,21 +398,14 @@ export async function createScene(canvas: HTMLCanvasElement, o: SceneOptions): P
   Object.defineProperty(scene, 'debug', {
     enumerable: false,
     value: {
-      state: () => state,
+      state: () => playback.state,
       timeline: (i: number) => steps.timeline(i),
       screenOf: (ob: Obj) => view.screenOf(ob),
-      seek(i: number, t: number) {
-        finish();
-        state = t >= steps.timeline(i).duration ? steps.snapshot(i) : sceneAt(steps.timeline(i), t);
-        stepMarks = marksFor(i);
-        dirty = true;
-      },
+      seek: (i: number, t: number) => { playback.seek(i, t); },
       load: (urls: string[]) => Promise.all(urls.map((u) => cache.get(u))).then(() => undefined),
       textureUrls: (i: number) => textureUrls(steps.snapshot(i), pack, goldenOf),
       cachedUrls: () => cache.keys(),
-      draw() {
-        view.draw(state, reduced ? 0 : (performance.now() - clock0) / 1000, stepMarks, marksOn && !anim ? 1 : 0);
-      },
+      draw: () => { draw(performance.now()); },
     },
   });
   return scene;

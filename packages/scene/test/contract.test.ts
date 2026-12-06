@@ -1,10 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { objectAt, outline } from '../src/hit.ts';
+import { cardAt, objectAt, outline } from '../src/hit.ts';
 import { project } from '../src/layout.ts';
 import type { Obj } from '../src/model.ts';
 import { PackError, readPack } from '../src/pack.ts';
 import { loadKit } from '../src/render/kit.ts';
-import { StepScenes } from '../src/scene.ts';
+import { Playback } from '../src/playback.ts';
+import { resolveCards, StepScenes } from '../src/scene.ts';
 import { fixtureReplay } from './fixtures.ts';
 
 const W = 1600;
@@ -50,7 +51,119 @@ describe('cardAt: the card under a point (full-card preview)', () => {
   });
 });
 
+describe('cardAt: the card and its outline in CSS px of the canvas', () => {
+  const replay = fixtureReplay('battlegrounds-steps');
+  const steps = new StepScenes(replay);
+  const state = steps.snapshot(13);
+  const objects = Object.values(state.objects);
+  // A 16:9 frame letterboxed at (100, 50) device px in a canvas of devicePixelRatio 2.
+  const frame = { x: 100, y: 50, w: W, h: H, ratio: 2 };
+  const golden = (id: string): string => `${id}_G`;
+  const css = (o: Obj): [number, number] => {
+    const [x, y] = center(o);
+    return [(frame.x + x) / frame.ratio, (frame.y + y) / frame.ratio];
+  };
+  const center = (o: Obj): [number, number] => project([o.x, o.y + o.lift, o.z], W, H);
+
+  it('answers the card id with the outline around the point', () => {
+    const minion = objects.find((o) => o.kind === 'minion' && !o.golden);
+    if (!minion) throw new Error('no minion');
+    const [x, y] = css(minion);
+    const spot = cardAt(objects, x, y, frame, golden);
+    expect(spot?.cardId).toBe(minion.cardId);
+    if (!spot) return;
+    expect(x).toBeGreaterThan(spot.left);
+    expect(x).toBeLessThan(spot.left + spot.width);
+    expect(y).toBeGreaterThan(spot.top);
+    expect(y).toBeLessThan(spot.top + spot.height);
+    const [l, t, r, b] = outline(minion, W, H);
+    expect(spot.width).toBeCloseTo((r - l) / 2, 6);
+    expect(spot.height).toBeCloseTo((b - t) / 2, 6);
+    expect(spot.left).toBeCloseTo((frame.x + l) / 2, 6);
+  });
+
+  it('a golden minion answers its golden card; the tavern buttons and the fields around the frame answer nothing', () => {
+    const minion = objects.find((o) => o.kind === 'minion');
+    if (!minion) throw new Error('no minion');
+    const gold: Obj = { ...minion, golden: true };
+    const [x, y] = css(minion);
+    expect(cardAt([gold], x, y, frame, golden)?.cardId).toBe(`${minion.cardId}_G`);
+    const button = objects.find((o) => o.kind === 'button');
+    if (!button) throw new Error('no button');
+    const [bx, by] = css(button);
+    expect(cardAt([button], bx, by, frame, golden)).toBeNull();
+    expect(cardAt(objects, 10, 10, frame, golden)).toBeNull();
+  });
+});
+
+describe('setReducedMotion: a change of prefers-reduced-motion while playing', () => {
+  const replay = fixtureReplay('battlegrounds-steps');
+  const steps = new StepScenes(replay);
+  const attack = replay.steps.findIndex((s) => s.frame.kind === 'Attack');
+
+  it('ends a running animation at its snapshot, and later steps show at once', async () => {
+    let now = 0;
+    const p = new Playback(steps, false, () => now);
+    const done = p.show(attack, true, 1);
+    now = 100;
+    p.tick(now);
+    expect(p.animating).toBe(true);
+    expect(p.state).not.toBe(steps.snapshot(attack));
+    p.setReducedMotion(true);
+    await done;
+    expect(p.animating).toBe(false);
+    expect(p.state).toBe(steps.snapshot(attack));
+    await p.show(attack + 1, true, 1);
+    expect(p.animating).toBe(false);
+    expect(p.state).toBe(steps.snapshot(attack + 1));
+    expect(p.marksAlpha(true)).toBe(1);
+  });
+
+  it('turned off again, steps animate', () => {
+    let now = 0;
+    const p = new Playback(steps, true, () => now);
+    p.setReducedMotion(false);
+    void p.show(attack, true, 2);
+    expect(p.animating).toBe(true);
+    now = steps.timeline(attack).duration / 2 + 1;
+    p.tick(now);
+    expect(p.animating).toBe(false);
+    expect(p.state).toBe(steps.snapshot(attack));
+  });
+});
+
+describe('SceneOptions.cards: cards.json the player loaded', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+  const pack = { base: 'http://localhost/replay-assets/b/', cardsFile: 'cards.json' };
+
+  it('is used as given: no second download', async () => {
+    let fetched = 0;
+    vi.stubGlobal('fetch', () => { fetched++; return Promise.resolve(new Response('{}')); });
+    const given = { BG26_146: { attack: 2, health: 2, golden: 'BG26_146_G', mechanics: [] } };
+    expect(await resolveCards(given, pack)).toBe(given);
+    expect(fetched).toBe(0);
+  });
+
+  it('without it cards.json of the pack is read; a value that is not an object is a PackError', async () => {
+    const urls: string[] = [];
+    vi.stubGlobal('fetch', (url: string) => { urls.push(url); return Promise.resolve(new Response('{"X":{"attack":1,"health":1,"golden":null,"mechanics":[]}}')); });
+    expect(Object.keys(await resolveCards(undefined, pack))).toEqual(['X']);
+    expect(urls).toEqual(['http://localhost/replay-assets/b/cards.json']);
+    await expect(resolveCards('cards', pack)).rejects.toBeInstanceOf(PackError);
+  });
+});
+
 describe('PackError: the pack could not be read', () => {
+  it('is an Error the player can tell by instanceof and by name', () => {
+    const e = new PackError('pack: texture did not load', { cause: new Error('404') });
+    expect(e).toBeInstanceOf(Error);
+    expect(e).toBeInstanceOf(PackError);
+    expect(e.name).toBe('PackError');
+    expect(e.message).toBe('pack: texture did not load');
+  });
+
   afterEach(() => {
     vi.unstubAllGlobals();
   });

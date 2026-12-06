@@ -26,10 +26,17 @@ await scene.show(1, { animate: true, speed: 2 });   // resolves when the step's 
 - `show(i, { animate })`: a running animation is first brought to its end; `animate: false` (or `reducedMotion`)
   shows `snapshot(i)` at once; `animate: true` plays the timeline of step `i` from the snapshot of step `i - 1`.
 - `durationOf(i)`: milliseconds at x1 (the speed divides it).
-- `cardAt(cssX, cssY)`: the card id under a point of the canvas for the full-card preview (design.md §П5): minions,
-  heroes, hero powers, Bob, hand, choice, tavern spells, trinkets, leaderboard heroes; the golden card's id for a
+- `cardAt(cssX, cssY)`: `{ cardId, left, top, width, height }` — the card under a point of the canvas and its outline
+  in CSS px of the canvas, for the full-card preview beside the object (design.md §П5): minions, heroes, hero powers,
+  Bob, hand, choice, tavern spells, trinkets, leaderboard heroes (not the tavern buttons); the golden card's id for a
   golden minion; null outside the 16:9 frame or on an empty spot. The outline is each object's footprint on the table
   (`src/hit.ts`, sizes from the client meshes) through the game camera; the object nearest the camera wins.
+- `setReducedMotion(on)`: prefers-reduced-motion changed while playing. On, a running animation ends at its snapshot
+  and every later step shows at once, idle effects stand still and marks appear without fading; off, steps animate
+  again (`src/playback.ts`).
+- `SceneOptions.cards`: the pack's `cards.json` the player already loaded; when given, the scene does not fetch it
+  again (it must be an object, else `PackError`).
+- `PackError` (`readonly name = 'PackError'`) is exported for `instanceof`.
 - `setMarks(on)`: our step marks (design.md §П3: actor and target rings, arrow, damage badges), drawn only while no
   animation runs; they fade in over 120 ms. The partner mark of Duos (§П3) is drawn whenever a partner card is on
   the table, marks on or off ("Напарник" / "Partner" by `lang`).

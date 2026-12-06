@@ -4,10 +4,7 @@ import type { PackModel, R3DSource } from './render/kit.ts';
 
 /** The asset pack could not be read: its manifest, its scene or a required texture. `createScene` rejects with it. */
 export class PackError extends Error {
-  constructor(message: string, options?: { cause?: unknown }) {
-    super(message, options);
-    this.name = 'PackError';
-  }
+  override readonly name = 'PackError';
 }
 
 /** The tables: the pack's `scene` section (P2b), or the R3D export until the pack has it. */
