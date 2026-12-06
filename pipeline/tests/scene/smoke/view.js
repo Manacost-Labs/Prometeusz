@@ -357,6 +357,33 @@ async function hero(zone, actorKey, frameKey, cardId, baseOverride) {
   await place(frame, base.clone().multiply(mats[index]).multiply(offset));
 }
 
+// --- camera of layout.json (Unity space, mirrored like the root) ---
+const cam = layout.camera;
+const camera = new THREE.PerspectiveCamera(cam.fov, W / H, cam.near, cam.far);
+const q = new THREE.Quaternion(...cam.quat);
+const fwd = new THREE.Vector3(0, 0, 1).applyQuaternion(q); const up = new THREE.Vector3(0, 1, 0).applyQuaternion(q);
+camera.position.set(cam.pos[0], cam.pos[1], -cam.pos[2]);
+camera.up.set(up.x, up.y, -up.z);
+camera.lookAt(cam.pos[0] + fwd.x, cam.pos[1] + fwd.y, -(cam.pos[2] + fwd.z));
+camera.updateMatrixWorld();
+// The Unity-space point at height `y` under a point of the screen given as shares of its width and height.
+function screenToPlane(fx, fy, y) {
+  const ray = new THREE.Vector3(fx * 2 - 1, 1 - fy * 2, 0.5).unproject(camera).sub(camera.position).normalize();
+  const point = camera.position.clone().add(ray.multiplyScalar((y - camera.position.y) / ray.y));
+  return [point.x, point.y, -point.z];
+}
+
+// An actor with `attach` under the matching node of its parent actor (frames, widgets), parents first.
+function attachedBase(key, rootBase) {
+  const att = A[key].attach;
+  if (!att) return rootBase;
+  const parent = A[att.actor];
+  const parentBase = attachedBase(att.actor, rootBase);
+  const pattern = new RegExp('^' + att.node.replace('*', '.*') + '$');
+  const index = parent.transforms.findIndex((t) => pattern.test(t.path.split('/').slice(1).join('/')));
+  return parentBase.clone().multiply(matrices(parent)[index]).multiply(new THREE.Matrix4().makeTranslation(...att.offset));
+}
+
 const bone = (name) => layout.bones && layout.bones[name];
 // an actor template drawn where its prefab root stands (screens, the badge): the root's own transform as the base
 const ownRoot = (instance) => trs(instance.transforms[0].p, instance.transforms[0].r, instance.transforms[0].s);
@@ -453,17 +480,30 @@ if (BOARD === 'tavern') {
   await minion('Zone_Friendly_Play', 2, 3, 'BG34_110');
   await leaderboard();
 } else if (BOARD === 'herochoice') {
-  // heroes where the Animator's Hero_Spawn_Lineup_0N states leave the card root (which N the code picks for four
-  // heroes, and where it moves them after, is not in the data: 01, 03, 05, 07 spread them as wide as the video)
+  // Where the code puts the four heroes and Confirm is not in the data: the smoke stands them where the video shows
+  // them at 0:03 (pairs/p01: centres 460, 796, 1140, 1484 x 460 of 1920 x 1080) at the height of MulliganManager.
   const choice = A['hero.choice'];
-  for (const [n, cardId] of [['01', 'TB_BaconShop_HERO_01'], ['03', 'TB_BaconShop_HERO_02'],
-    ['05', 'TB_BaconShop_HERO_18'], ['07', 'TB_BaconShop_HERO_22']]) {
-    if (!choice) break;
-    const pose = animatorPose(choice, new RegExp(`^Hero_Spawn_Lineup_${n}$`))[choice.transforms[0].path];
-    if (!pose) { stats.errors.push(`no lineup pose ${n}`); continue; }
-    await hero(null, 'hero.choice', 'hero.choice.frame', cardId, trs(pose.p, pose.r, pose.s || choice.transforms[0].s));
+  const height = 3.1; const scale = 1.25;
+  const heroes = [[0.2396, 'TB_BaconShop_HERO_01'], [0.4146, 'TB_BaconShop_HERO_02'], [0.5938, 'TB_BaconShop_HERO_18'],
+    [0.7729, 'TB_BaconShop_HERO_22']];
+  for (const [fx, cardId] of heroes.filter(() => choice)) {
+    const base = trs(screenToPlane(fx, 0.426, height), [0, 0, 0, 1], [scale, scale, scale]);
+    const poses = enable(choice, ['mulligan hero banner']);
+    await place(choice, base, { poses, portrait: portraitOf(choice, cardId), skip: ['AttackObject', 'HealthObject'] });
+    if (A['hero.choice.frame']) await place(A['hero.choice.frame'], attachedBase('hero.choice.frame', base));
+    if (S['hero.armor']) await place(S['hero.armor'], base, { keepRoot: true, show: ['Armor_L_mesh', 'Armor_R_mesh'] });
+    for (const key of ['hero.choice.reroll', 'hero.choice.reroll.token'].filter((k) => A[k])) {
+      await place(A[key], attachedBase(key, base));
+    }
   }
   if (A['hero.choice.banner']) await place(A['hero.choice.banner'], ownRoot(A['hero.choice.banner']));
+  if (A['hero.choice.confirm']) {
+    const confirm = A['hero.choice.confirm'];
+    const button = confirm.transforms.findIndex((t) => t.path.endsWith('/ConfirmButton'));
+    const local = matrices(confirm)[button];
+    const at = trs(screenToPlane(0.5, 0.79, height), [0, 0, 0, 1], [1, 1, 1]);
+    await place(confirm, at.multiply(local.invert()), {});
+  }
 } else if (BOARD === 'place') {
   const screen = A['place.screen'];
   if (screen) {
@@ -484,14 +524,6 @@ if (BOARD !== 'herochoice' && BOARD !== 'place') {
   }
 }
 
-// --- camera of layout.json (Unity space, mirrored like the root) ---
-const cam = layout.camera;
-const camera = new THREE.PerspectiveCamera(cam.fov, W / H, cam.near, cam.far);
-const q = new THREE.Quaternion(...cam.quat);
-const fwd = new THREE.Vector3(0, 0, 1).applyQuaternion(q); const up = new THREE.Vector3(0, 1, 0).applyQuaternion(q);
-camera.position.set(cam.pos[0], cam.pos[1], -cam.pos[2]);
-camera.up.set(up.x, up.y, -up.z);
-camera.lookAt(cam.pos[0] + fwd.x, cam.pos[1] + fwd.y, -(cam.pos[2] + fwd.z));
 await Promise.all(pending);
 renderer.render(world, camera);
 stats.gl = renderer.getContext().getError();
