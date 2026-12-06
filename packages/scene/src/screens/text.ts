@@ -1,0 +1,46 @@
+// Words on the screens (the hero names on their ribbons, "Choose a Hero", Reroll, Confirm, the armor's number,
+// "1st Place!!!"): pictures of whole strings the pipeline draws with the client's font for every language (P2f,
+// docs/assets.md "Text pictures"), never a font file. A screen asks for a picture by key; a pack without it, or without
+// the key, gives none and the screen keeps the place empty.
+import { inPack, type Lang } from '../pack.ts';
+
+/** Keys of the pack's `text.strings` the screens draw. */
+export const TEXT = {
+  chooseHero: 'heroChoice.title',
+  reroll: 'heroChoice.reroll',
+  confirm: 'heroChoice.confirm',
+  /** "1st Place!!!" ... "8th Place" by our final place. */
+  place: (n: number): string => `place.${n}`,
+  /** A hero card's name as the client writes it on the hero's ribbon. */
+  name: (cardId: string): string => `heroName.${cardId}`,
+  /** The armor's number on its shield (0-99). */
+  armor: (n: number): string => `armor.${n}`,
+} as const;
+
+/** A picture of a string: its file and its size in the local units of the `UberText` node it is drawn at. */
+export interface TextPicture {
+  url: string;
+  size: readonly [number, number];
+}
+
+function isObject(v: unknown): v is Record<string, unknown> {
+  return typeof v === 'object' && v !== null && !Array.isArray(v);
+}
+
+/**
+ * The picture of `key` in `lang` from the manifest's `text.strings`; null when the pack has no `text` section, no such
+ * string or no picture of it in the language, or its file would leave the pack.
+ */
+export function textPicture(manifest: unknown, base: string, lang: Lang, key: string): TextPicture | null {
+  if (!isObject(manifest) || !isObject(manifest.text) || !isObject(manifest.text.strings)) return null;
+  const entry = manifest.text.strings[key];
+  const own = isObject(entry) ? entry[lang] : undefined;
+  if (!isObject(own) || typeof own.file !== 'string' || !Array.isArray(own.size)) return null;
+  const [w, h] = own.size as unknown[];
+  if (typeof w !== 'number' || typeof h !== 'number' || !(w > 0) || !(h > 0)) return null;
+  try {
+    return { url: inPack(own.file, base), size: [w, h] };
+  } catch {
+    return null;
+  }
+}

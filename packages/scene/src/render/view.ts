@@ -123,7 +123,6 @@ export class SceneView {
   private readonly actors = new Map<string, Actor>();
   private readonly gold: { group: THREE.Group; set(text: string): void };
   private readonly place: { group: THREE.Group; set(text: string): void };
-  private readonly dim: THREE.Mesh;
   private readonly marks = new MarksLayer();
   private viewport: Viewport = { x: 0, y: 0, w: 1, h: 1 };
   private readonly ctx: ActorContext;
@@ -156,13 +155,6 @@ export class SceneView {
 
     this.gold = this.label(GOLD, 0.55, ctx.image('gold.coin'));
     this.place = this.label([-7.77, 1.2, -6.4], 1.6, null);
-
-    const dimMat = new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0, depthWrite: false, depthTest: false });
-    this.dim = new THREE.Mesh(new THREE.PlaneGeometry(60, 40).rotateX(-Math.PI / 2), dimMat);
-    this.dim.position.set(-7.8, 3.0, -5);
-    // Over the table, its numbers and the hand; under the offered cards.
-    this.dim.renderOrder = 4_100_000;
-    this.root.add(this.dim);
   }
 
   /** A number lying on the table at `at` (gold, place), with an optional icon to its left. */
@@ -233,7 +225,6 @@ export class SceneView {
     this.boards.combat.visible = state.board === 'combat';
     const seen = this.seen;
     seen.clear();
-    let choice = 0;
     for (const key in state.objects) {
       const o = state.objects[key] as Obj;
       seen.add(key);
@@ -245,7 +236,6 @@ export class SceneView {
         this.root.add(a.root);
       }
       a.apply(o, time);
-      if (o.kind === 'choice') choice = Math.max(choice, o.alpha);
     }
     for (const [key, a] of this.actors) {
       if (!seen.has(key)) {
@@ -253,8 +243,6 @@ export class SceneView {
         this.actors.delete(key);
       }
     }
-    (this.dim.material as THREE.MeshBasicMaterial).opacity = 0.55 * choice;
-    this.dim.visible = choice > 0;
     const shown = state.gold * 1000 + state.maxGold * 10_000_000 + state.place;
     if (shown !== this.shown) {
       this.shown = shown;

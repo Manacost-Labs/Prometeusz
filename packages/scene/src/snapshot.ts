@@ -1,9 +1,10 @@
 import type { BgCard, BgFrame, BgStep } from '@hearthpulse/hpr';
 import {
   BUTTONS, FRIENDLY_HERO, FRIENDLY_HERO_POWER, FRIENDLY_PLAY, HAND, LEADERBOARD, OPPOSING_HERO, OPPOSING_HERO_POWER,
-  OPPOSING_PLAY, SPELL_TOKEN, choicePlace, handPlace, leaderPlace, slotPosition, type Vec3,
+  OPPOSING_PLAY, SPELL_TOKEN, handPlace, leaderPlace, slotPosition, type Vec3,
 } from './layout.ts';
 import type { Obj, ObjKind, SceneState, Tone } from './model.ts';
+import { screenObjects, screenProbes } from './screens/objects.ts';
 
 /** What the scene needs of a card from the pack's `cards.json`. */
 export interface CardInfo {
@@ -185,17 +186,8 @@ export function snapshot(frame: BgFrame, ctx: FrameContext): SceneState {
     put({ ...blank('btn:freeze', 'button', BUTTONS.freeze.center, BUTTONS.freeze.scale), cardId: 'TB_BaconShopLockAll_Button', used: frozen });
   }
 
-  // The offered cards of this step's choice.
-  if (frame.choice) {
-    const { options, picked } = frame.choice;
-    options.forEach((id, i) => {
-      put({
-        ...blank(`choice:${i}`, 'choice', choicePlace(i, options.length), 1),
-        cardId: id,
-        used: picked.includes(id),
-      });
-    });
-  }
+  // The hero choice, the offered cards, the end screen, the combat table's corners (screens/).
+  screenObjects(frame, blank, put);
 
   // Leaderboard tiles by place; the opponent's tile is marked in its combat and in the tavern before it.
   const against = combat ? opponentOf(frame) : shop ? ctx.nextOpponent : undefined;
@@ -246,6 +238,7 @@ export function probes(): Obj[] {
     { ...blank('btn:refresh', 'button', at, 1), cardId: '' },
     { ...blank('btn:freeze', 'button', at, 1), cardId: '' },
     ...(['spell', 'hand', 'choice', 'trinket', 'leader'] as const).map((k) => ({ ...blank(`probe:${k}`, k, at, 1), cardId: '', side: 'B' as const, tier: 1 })),
+    ...screenProbes(blank, at),
   ];
 }
 

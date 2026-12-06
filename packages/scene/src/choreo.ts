@@ -2,6 +2,7 @@ import type { BgChange, BgStep, StepKind } from '@hearthpulse/hpr';
 import { ease, type Ease } from './easing.ts';
 import { FRIENDLY_PLAY, HERO_HIT_LIFT, HERO_STOP, MINION_STOP, OPPOSING_HERO, type Vec3 } from './layout.ts';
 import { NUM_PROPS, STEP_PROPS, type GlobalProp, type NumProp, type Obj, type SceneState, type StepProp } from './model.ts';
+import { choreoScreens } from './screens/choreo.ts';
 import { CLIENT, KIND_MS, PART, PAUSE, VIDEO } from './timings.ts';
 
 // A step's animation is a set of tracks over the still scenes before and after it (design.md §П1, AC10, AC11):
@@ -430,18 +431,6 @@ function choreoTavern(b: Builder, step: BgStep, kind: StepKind, t: Times): void 
       t.impact = PART.flash;
       break;
     }
-    case 'Choice': {
-      newKeys(b, new Set(['choice']), undefined).forEach((key, i) => {
-        b.enter(key, i * 40, PART.choiceIn - i * 40, 1.2, 'choice');
-        b.add(key, 'scale', i * 40, PART.choiceIn - i * 40, 0.7, 1, 'outBack', 'choice');
-        const z = b.after(key) as Obj;
-        if (z.used) {
-          b.add(key, 'used', PART.choiceIn, 0, false, true, 'step', 'choice');
-          b.bump(key, 'pop', PART.choiceIn, KIND_MS.Choice - PART.choiceIn, 0.4, 'choice');
-        }
-      });
-      break;
-    }
     case 'TurnStart': {
       // The table turns over in 0.13 s, then Bob hands out his row.
       const half = VIDEO.boardTurn / 2;
@@ -619,6 +608,8 @@ export function choreograph(prev: SceneState, step: BgStep, next: SceneState, ct
   if (kind === 'Attack' || (kind === 'CombatEnd' && !heroHitBefore)) fadeCarried(b);
   if (step.frame.phase === 'Combat' || kind === 'CombatStart' || kind === 'CombatEnd') choreoCombat(b, step, kind, times, heroHitBefore);
   else choreoTavern(b, step, kind, times);
+  // The hero choice, the offered cards, the end screen and the combat table's corners (screens/).
+  choreoScreens(b, step);
 
   // Damage numbers and popped shields from the impact (or the action's end).
   const own = ownLength(step, heroAttack, heroHitBefore);

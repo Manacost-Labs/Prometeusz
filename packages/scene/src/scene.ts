@@ -19,6 +19,7 @@ import { CardTextures, FixedTextures, imageBitmapsWork, refusingBareArt, validCa
 import { SceneEvents, type SceneEvent } from './events.ts';
 import { fetchText, HEADERS_MS, STALL_MS } from './fetch.ts';
 import { PALETTE } from './palette.ts';
+import { screenActor, textPicture } from './screens/index.ts';
 
 export interface PackRef { baseUrl: string; manifest: unknown }
 export interface SceneOptions {
@@ -416,6 +417,11 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
     render: (cardId) => cardTextures.render(cardId),
     image,
     goldenOf,
+    actor: screenActor,
+    text: (key) => {
+      const pic = textPicture(o.pack.manifest, pack.base, o.lang, key);
+      return pic ? { texture: fixed.get(pic.url, [true, true], false), size: pic.size } : null;
+    },
   };
 
   // Textures, geometry and the digit atlas are freed while the renderer still knows them (after renderer.dispose()

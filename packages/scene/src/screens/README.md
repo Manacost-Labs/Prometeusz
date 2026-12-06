@@ -1,0 +1,70 @@
+# Screens and the phase change (`src/screens/`)
+
+What the game shows over the table, and the combat table's corners turning over: the hero choice of the first step,
+the offered cards of a Discover (trinket, quest), the end screen of the last step. Package P4e of
+TASK-2026-12-05-web-replay-player. Reference: the owner's recording (`reference-video`, YouTube FaviTdnn5qE,
+1920x1080, 60 fps), only for comparison; the pairs "game | player" are in the task's `shots-P4e/`.
+
+| File | What |
+|---|---|
+| `objects.ts` | the screens' objects of a step's snapshot (`screenObjects`), their keys and roles, shader probes |
+| `choreo.ts` | their tracks in the step's timeline (`choreoScreens`) |
+| `timings.ts` | the times, each with its frames of the recording |
+| `layout.ts` | places by the recording: pixels of 1920x1080 turned into world points under the game camera |
+| `kit.ts` | the parts cut out of the pack's `scene` section; the corners' rigs and their clips |
+| `actors.ts` | the actors (`ScreenActor` for kind `screen`, `ChoiceActor` for kind `choice`) |
+| `materials.ts` | shader families only the screens use (transparent unlit, desaturated Confirm, end frames) |
+| `clips.ts` | sampling the client's clips (`clips.json`): Hermite keys, stepped tangents, Unity Euler angles |
+| `text.ts` | pictures of strings drawn with the client's font (P2f, docs/assets.md "Text pictures") |
+
+## What is drawn
+
+- **Hero choice** (`Choice` step with a `HERO` choice): the table darkened (0:02); each offered hero is
+  `hero.choice` (`Bacon_Leaderboard_Hero`) with its frame, the purple name ribbon and the name, the armor shield, Reroll
+  with its token (no price: the file has none); the banner `Mulligan_Banner_Choose` (`BannerBacon`, the Timewarp and
+  Deity medallions of the recording) with "Choose a Hero"; Confirm grey (`ButtonFloaty_Desaturate`) until the pick, blue
+  after it. Places: heroes 966 ± 344 px at y 460, the banner's medallion at (710, 160), Confirm at (963, 852).
+  Only what the file holds: the options and the pick; the armor of the picked hero (the hero card the file shows); the
+  other heroes' armor is not in the file, their shields carry no number (`armor` -1). The stream's statistics overlay
+  (tier, pick rate) is not the game's.
+- **After the pick** (the next step): the other heroes, the banner and Confirm go within 0.15 s (7.6-7.7 s), the
+  picked hero comes down onto our hero's place while the table lights up.
+- **Discover** (`Choice` step with `DISCOVER`, `TRINKET`, `QUEST`): the card renders in a row, centres 565 / 955 /
+  1345 at y 512, each card 285 px wide (2:50.6), all with the green line of a card to pick; they show within 2 frames
+  and grow (169.80 -> 169.93); at the pick the others stop glowing. No darkening of the table (the recording has none).
+  In the next step the others vanish within a frame and the picked card goes into its hand card (175.50 -> 175.85).
+  The "Choose One" banner and the Hide button are not in the pack.
+- **End screen** (`End` step): `BaconTwoScoop` by place (1st: the crown frame; 2nd-4th; 5th-8th) at the pose its
+  intro state ends in, our hero (the leaderboard's local row) in `HeroBone`, "1st Place!!!" on the frame's stone; the
+  table goes grey within 0.13 s, the frame grows in, then swords, wings and crown one after another (883.67-884.87).
+  The rating is not in the file: its tray stays empty.
+- **Corners of the combat table**: the four `*_Corner` Animators play their `*_FlipToCombat` clips (1 s, Mecanim
+  curves of `clips.json`: the corner rises to y 2.57, turns 180° about X, its combat branch comes on at 0.433 s, it
+  lands) from the middle of the table's turn in `CombatStart`; the clip runs on into the combat's next step (lane
+  `tail`) and every combat snapshot holds the end pose. `clips.json` is fetched after the scene starts; until it
+  arrives the corners stand in that end pose.
+
+## Points of attachment in the scene's shared files
+
+| File | Line |
+|---|---|
+| `model.ts` | `ObjKind` `'screen'` |
+| `hit.ts` | `FOOTPRINT.screen` (an offered hero's portrait) |
+| `snapshot.ts` | `screenObjects(frame, blank, put)` in place of the old choice block; `...screenProbes(blank, at)` |
+| `choreo.ts` | `choreoScreens(b, step)` after the step's own action; the old `case 'Choice'` removed |
+| `render/actors.ts` | `ActorContext.actor` and `.text`; `createActor` asks `ctx.actor` first |
+| `render/view.ts` | the darkening under offered cards removed (the recording shows none; screens darken their own) |
+| `render/kit.ts` | `Kit.screens`; `disposeKit` frees its geometry; `sectionKit` gets the clips' loader |
+| `render/section.ts` | `screens: screenKit(...)`; the still combat table without the corners the rigs draw |
+| `pack.ts` | `SceneSource.clips` (`scene.clips.file`) |
+| `scene.ts` | `ctx.actor: screenActor`, `ctx.text` from `textPicture` |
+
+## Not from the data
+
+- Places of the screens on the table are the recording's (the client's code places them).
+- The glow of a hero or card to pick is ours (the client draws a silhouette effect); its colour is
+  `GenFX_HighlightGreen`'s.
+- The button words (`ButtonText`, `Button_text`) have no turn of their own in the data; they are laid on the table as
+  the recording shows them.
+- Timings of the end screen's 2nd-8th frames and of a trinket or quest choice: the 1st place's and the Discover's
+  (не сверено).

@@ -16,6 +16,8 @@ const FOOTPRINT: Readonly<Record<ObjKind, readonly [number, number]>> = {
   choice: [2.0, 3.03],
   trinket: [0.95, 0.95],
   leader: [0.95, 0.95],
+  // An offered hero's portrait (screens without a card id are never under the cursor).
+  screen: [1.38, 1.51],
 };
 
 /** The outline of an object in a `width` x `height` frame: left, top, right, bottom (px). */
