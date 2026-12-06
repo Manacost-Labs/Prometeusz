@@ -354,8 +354,9 @@ def timeline(fsm: dict, entry: str | None, owner: str, branch: dict[str, str] | 
     FINISHED after `state_length`, or on the event `branch` names for it (a state that tests a tag). The chain ends
     at a state with nowhere to go on FINISHED (it waits for the game's next event), or at one already run.
 
-    Returns `{ops, states: [[name, t]], end, waits}`: `end` is when the last state was entered plus its length;
-    `waits` names the last state when it leaves only on an event of the game."""
+    Returns `{ops, states: [[name, t]], end, waits, until}`: `end` is when the last state was entered plus its length;
+    `waits` names the last state when it leaves only on an event of the game; `until`: `none` (a state without
+    transitions), `event` (one waiting for an event) or `loop` (back at a state it ran, or STEP_LIMIT)."""
     states = {state["name"]: state for state in fsm["states"]}
     branch = branch or {}
     name: str | None = entry_state(fsm, entry)
@@ -378,5 +379,6 @@ def timeline(fsm: dict, entry: str | None, owner: str, branch: dict[str, str] | 
     waits = None
     if last is not None and name is None and any(tr["event"] != "FINISHED" for tr in last["transitions"]):
         waits = last["name"]
+    until = "loop" if name is not None else "none" if last is None or not last["transitions"] else "event"
     ops.sort(key=lambda op: op["t"])
-    return {"ops": ops, "states": visited, "end": round(t, 6), "waits": waits}
+    return {"ops": ops, "states": visited, "end": round(t, 6), "waits": waits, "until": until}

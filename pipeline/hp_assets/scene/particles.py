@@ -711,8 +711,9 @@ TIMING = ("playAt", "stopAt", "hideAt", "playOn", "stopOn", "stopFrom", "end")
 def run_timing(system: dict, run: dict, stop: dict | None, activity: Activity, entry: dict) -> dict:
     """When a system plays in one run of the FSM: `playAt`/`stopAt`/`hideAt` (seconds from the effect's start),
     `playOn`/`stopOn` (`{event, t}`: t from the stop event), whether its renderer is shown when it plays. With
-    `finish`, a looping system nothing stops ends where the run does when the run ends at a state with nowhere to go
-    (the spell is done: end of round, capped damage)."""
+    `finish`, a looping system nothing stops ends where the run does when the run ends at a state without transitions
+    (the spell is done: end of round, capped damage); not when it waits for the game's event or comes back to a state
+    it ran (review K3a m7: the FSM goes on)."""
     path = system["path"]
     start = None
     for t in [op["t"] for op in run["ops"] if op["op"] == "play" and covers(op, path)]:
@@ -742,7 +743,7 @@ def run_timing(system: dict, run: dict, stop: dict | None, activity: Activity, e
         if stop_stops:
             result["stopOn"] = {"event": event, "t": min(stop_stops)}
     if (entry.get("finish") and system["main"]["loop"] and start is not None and result["stopAt"] is None
-            and "hideAt" not in result and "stopOn" not in result and run["waits"] is None):
+            and "hideAt" not in result and "stopOn" not in result and run["until"] == "none"):
         result["stopAt"], result["stopFrom"] = run["end"], "end"
     when = start if start is not None else 0.0
     shows = [op for op in run["ops"] if op["op"] == "show" and covers(op, path) and op["t"] <= when + 1e-9]
@@ -868,7 +869,7 @@ class EffectBuilder:
                 raise MissingObject(f"effects.{key}: {entry['prefab']} has no FSM to play from")
             # no FSM: the Spell plays every system when the game starts it (impacts: R5, all at the hit)
             runs[None] = ({"ops": [{"t": 0.0, "op": "play", "node": root, "children": True, "state": None}],
-                           "states": [], "end": 0.0, "waits": None}, None)
+                           "states": [], "end": 0.0, "waits": None, "until": "none"}, None)
         transforms = apply_ops(instance.transforms, setup_ops)  # the pose at t = 0
         world = matrices(transforms)
         reader = EffectReader(self.unity, self.pool, instance, self.shader_state)

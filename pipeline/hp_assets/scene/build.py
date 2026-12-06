@@ -314,11 +314,11 @@ def file_name(text: str) -> str:
     return "".join(c if c.isalnum() or c in "._-" else "_" for c in text)
 
 
-def clip_files(root: Path, scene: dict, clips: dict, fsms: dict) -> dict:
+def clip_files(root: Path, scene: dict, clips: dict, fsms: dict, effects: dict | None = None) -> dict:
     """The clips of clips.json again, split for a player that needs a few (review P4e m6): one file per Animator
     (`scene/clips/<group>.<key>@<animator path>.json`, the clips of its states) and one per instance for the rest
     (`scene/clips/<group>.<key>.json`: legacy animations, behaviours, its FSMs; `@`, `/` and spaces become `_` in
-    a file name); `scene/clips/index.json` names the
+    a file name), the effects of particles.json as `effects.<key>` (K3a m10); `scene/clips/index.json` names the
     file and the clip ids of each. Returns the manifest's `scene.clipFiles`."""
     index: dict[str, dict] = {"instances": {}, "animators": {}}
     written: set[str] = set()
@@ -333,7 +333,7 @@ def clip_files(root: Path, scene: dict, clips: dict, fsms: dict) -> dict:
         written.add(f"{unique}.json")
         return {**entry, "clips": sorted(ids)}
 
-    split = clip_split(scene, clips, fsms)
+    split = clip_split(scene, clips, fsms, effects)
     for owner, ids in split["animators"].items():
         index["animators"][owner] = write(file_name(owner.replace("|", "@")), ids)
     for owner, ids in split["instances"].items():
@@ -379,7 +379,7 @@ def build_scene(client, root: Path, cache: Path, jobs: int = 4, spec_file: Path 
     section["clips"] = document(root, "clips", clips)
     section["fsm"] = document(root, "fsm", fsm)
     section["particles"] = document(root, "particles", particles, indent=None)  # compact: about half the size
-    section["clipFiles"] = clip_files(root, scene, clips["clips"], fsm["fsms"])
+    section["clipFiles"] = clip_files(root, scene, clips["clips"], fsm["fsms"], particles["effects"])
     remove_unlisted(root / "scene" / "mesh", {Path(m["file"]).name for m in scene["meshes"]})
     remove_unlisted(root / "scene" / "tex", {Path(t["file"]).name for t in scene["textures"] if "file" in t})
     remove_unlisted(root / "scene", {"scene.json", "layout.json", "clips.json", "fsm.json", "particles.json"})

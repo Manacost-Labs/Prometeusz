@@ -220,7 +220,7 @@ def check_fsms(check, fsms: dict, scene: dict) -> None:
                         check.fail(f"fsm {key} {state['name']} {action['action']}.{param}: {value['error']}")
 
 
-OWNER_PREFIX = {"boards": "board", "actors": "actor", "spells": "spell"}
+OWNER_PREFIX = {"boards": "board", "actors": "actor", "spells": "spell", "effects": "effect"}
 
 
 def clip_ids(value, known: dict) -> set[str]:
@@ -239,12 +239,14 @@ def clip_ids(value, known: dict) -> set[str]:
     return found
 
 
-def clip_split(scene: dict, clips: dict, fsms: dict) -> dict[str, dict[str, set[str]]]:
+def clip_split(scene: dict, clips: dict, fsms: dict, effects: dict | None) -> dict[str, dict[str, set[str]]]:
     """The clips of each Animator (`"<group>.<key>|<path>"`) and the rest of each instance's (legacy animations,
-    behaviours, its FSMs: `"<group>.<key>"`), owners without clips left out: what `scene/clips/` holds."""
+    behaviours, its FSMs: `"<group>.<key>"`), owners without clips left out: what `scene/clips/` holds. The effects
+    of particles.json are the group `effects`, with their `effect:<key>|` FSMs."""
     split: dict[str, dict[str, set[str]]] = {"instances": {}, "animators": {}}
+    owners = {**{group: scene.get(group, {}) for group in ("boards", "actors", "spells")}, "effects": effects or {}}
     for group, prefix in OWNER_PREFIX.items():
-        for key, instance in sorted(scene.get(group, {}).items()):
+        for key, instance in sorted(owners[group].items()):
             for animator in instance.get("animators", []):
                 if ids := clip_ids(animator, clips):
                     split["animators"][f"{group}.{key}|{animator['path']}"] = ids
@@ -255,15 +257,15 @@ def clip_split(scene: dict, clips: dict, fsms: dict) -> dict[str, dict[str, set[
     return split
 
 
-def check_clip_files(check, entry: dict | None, clips: dict, scene: dict, fsms: dict) -> int:
+def check_clip_files(check, entry: dict | None, clips: dict, scene: dict, fsms: dict, effects: dict) -> int:
     """`scene/clips/`: the index and each file it names, whose clips are those of clips.json, as listed, and an entry
-    with every clip for each Animator and instance that plays some (review P2f m6). Returns the number of files (a
-    pack built before P2f has none)."""
+    with every clip for each Animator, instance and effect that plays some (review P2f m6, K3a m10). Returns the
+    number of files (a pack built before P2f has none)."""
     if entry is None:
         return 0
     data = read_file(check, "scene.clipFiles", entry)
     index = json.loads(data) if data else {}
-    expected = clip_split(scene, clips, fsms)
+    expected = clip_split(scene, clips, fsms, effects)
     for kind, owners in expected.items():
         listed = index.get(kind, {})
         if absent := sorted(set(owners) - set(listed)):
@@ -368,11 +370,11 @@ def check_scene(check, section: dict | None, client_build: str | None = None) ->
             check.fail(f"scene has no {name} board")
     check_attach(check, scene.get("actors", {}))
     empty, keyless = check_clips(check, clips)
-    clip_files = check_clip_files(check, section.get("clipFiles"), clips, scene, fsms)
+    particles, effects = check_particles(check, section.get("particles"), ids, textures)
+    clip_files = check_clip_files(check, section.get("clipFiles"), clips, scene, fsms, effects)
     check_fsms(check, fsms, scene)
     recheck = check_layout(check, documents["layout"], client_build)
     check_tile(check, documents["layout"], scene.get("actors", {}))
-    particles = check_particles(check, section.get("particles"), ids, textures)
     animators = [a for g in ("boards", "actors", "spells") for i in scene.get(g, {}).values()
                  for a in i.get("animators", [])]
     states = [s for a in animators for layer in a.get("layers", []) for s in layer["states"]]
@@ -397,15 +399,16 @@ def check_scene(check, section: dict | None, client_build: str | None = None) ->
     }
 
 
-def check_particles(check, entry: dict | None, ids: dict[str, set[str]], textures: dict[str, dict]) -> dict:
+def check_particles(check, entry: dict | None, ids: dict[str, set[str]],
+                    textures: dict[str, dict]) -> tuple[dict, dict]:
     """particles.json: every effect's nodes, clips and FSMs exist; in every run (the default one and each variant)
     each system that plays and is drawn has a material with a known blend state and a texture, and a looping one a
     stop (a time, a hide, the stop event, or `hold`: the scene stops it); meshes are in the pool; sub-emitters and
-    collision planes resolved; every length is finite. Returns the summary: effects, systems, the textures and meshes
-    they use and their weight."""
+    collision planes resolved; every length is finite. Returns the summary (effects, systems, the textures and meshes
+    they use and their weight) and the effects."""
     if not entry:
         check.fail("scene.particles is missing")
-        return {}
+        return {}, {}
     data = read_file(check, "scene.particles", entry)
     document = json.loads(data) if data else {}
     if data is not None and document.get("version") != PARTICLES_VERSION:
@@ -459,7 +462,7 @@ def check_particles(check, entry: dict | None, ids: dict[str, set[str]], texture
         "particleTextureBytes": sum(sizes),
         "particleMeshes": len(used_meshes),
         "particlesBytes": len(data or b""),
-    }
+    }, document.get("effects", {})
 
 
 RUN_FIELDS = ("playAt", "stopAt", "hideAt", "playOn", "stopOn", "stopFrom", "end")

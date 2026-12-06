@@ -565,15 +565,17 @@ How the scene uses them:
 
 `clips.json` holds every clip and stays for the tools and players that read it. The same clips are also split
 (review P4e m6: 3.1 MB parsed for four clips): one file holds the clips of one Animator's states, one the rest of an
-instance's clips (legacy `Animation`s, behaviours, its FSMs). Read the file's name from `scene/clips/index.json`
+instance's clips (legacy `Animation`s, behaviours, its FSMs). The effects of particles.json are instances of the group
+`effects` (`"effects.<key>"`: the clips its nodes and its `effect:<key>|` FSMs play; the end-of-round stars,
+`HeroExplode`, `FX_FrostNova*`). Read the file's name from `scene/clips/index.json`
 (named by the manifest's `scene.clipFiles`), never build it: `index.json` = `{version, instances: {"<group>.<key>":
 {file, sha256, clips}}, animators: {"<group>.<key>|<animator path>": {file, sha256, clips}}}` (the names come out
 as `<group>.<key>_<animator path>.json` with `@`, `/`, spaces and brackets as `_`, for example
 `scene/clips/boards.combat_Default_C_Board_Corners_BL_Corner.json`). A file is `{version, clips: {id: Clip}}`, each
 clip as in clips.json. The combat board's corners: `animators["boards.combat|Default_C_Board/Corners/BL_Corner"]` and
 the three others. Verify checks each file's sha256, that it holds the clips its index lists and that they equal
-clips.json's, and that every Animator and instance that plays clips has its entry with all of them (review P2f m6);
-the summary adds `clipFiles`.
+clips.json's, and that every Animator, instance and effect that plays clips has its entry with all of them (review
+P2f m6, K3a m10); the summary adds `clipFiles`.
 
 - `clips`: `{id: Clip}` for every clip an exported `Animation` component lists, a behaviour (`SpellState`) or an FSM
   action references, or `scene.toml` names. Ids are per object, `<name>.<path id>`: FBX clips are all called
@@ -672,7 +674,9 @@ Effect = { prefab, source, why, root (path of the prefab root), fsm: [keys of fs
            runLength, length, span, transforms, systems: [System], materials: [ParticleMaterial], trailRenderers?,
            nodes?, animations?, behaviours?, lights? }
 Run    = { playAt, end, stopAt?, hideAt?, playOn?, stopOn?, stopFrom?, visible, xf?, planes? } (a system in a variant,
-           by index: what differs from the default run; xf and planes only when its pose differs)
+           by index: its whole timing in that run; a missing field is none there and is not taken from the default
+           run (no stopAt: nothing stops it in this run); only xf and planes are kept when the pose is the same:
+           missing = the system's)
 Op     = { t, op: play | stop | show | active | move | moveBy | scale | position | rotate | anim, node | var, state,
            children? (play, stop, show, active), visible? (show), value? (active), to? ([x, y, z] with null = keep,
            {node} or {var, value}), space? (0 world, 1 local), time?, ease? (index into fsm.json easeTypes), name? (anim) }
@@ -720,7 +724,7 @@ MinMaxGradient = { m: 0 color | 1 gradient | 2 two colors | 3 two gradients | 4 
   `AnimationPlaythroughAction` plays, taken from the `Animation` of the node it plays on (for the actor,
   `{var: "Actor"}`, the clip `scene.toml` names); a sound's length is not known and counts 0. The chain follows
   FINISHED, or the event `branch` in `scene.toml` names for a state that tests the card; it stops at a state that waits
-  for the game (`waits`) or has nowhere to go. `setup` lists the ops of states that ran before t = 0 (no time: they
+  for the game (`waits`), at one without transitions, or back at a state it ran (an idle loop). `setup` lists the ops of states that ran before t = 0 (no time: they
   ran to their end); their end values are in `transforms`, the pose at t = 0 (the divine shield: root scale 0 in the
   prefab, 1 after its birth states; container 0.92).
 - **Pose.** A system's `xf` and its collision planes are its pose at its `playAt`: `transforms` plus the run's
@@ -738,7 +742,8 @@ MinMaxGradient = { m: 0 color | 1 gradient | 2 two colors | 3 two gradients | 4 
   event. `span` is how long the effect's other parts live, meshes, clips and trail renderers: the latest of `length`
   and the FSM's end plus the longest trail `time`; keep the effect until `span`, its particles end by `length`. A
   looping system has a stop (`stopAt`, `hideAt`, `stopOn`), or the effect is `finish` (`stopAt` = the run's end,
-  `stopFrom: "end"`, when the run ends at a state with nowhere to go: the spell is done; end of round, capped) or
+  `stopFrom: "end"`, when the run ends at a state without transitions: the spell is done; end of round, capped; not
+  when the run waits for the game or comes back to a state it ran, the FSM goes on there) or
   `hold`: the scene stops it (the triple's arrow, the crater smoke of a knocked-out hero).
 - **Simulation speed.** `main.simSpeed` scales the system's clock (the impacts run at 1.5, R5's prototype ran them at
   1): every duration, delay and lifetime divides by it. `scripts.ParticlePlaybackSpeed` repeats the same value in

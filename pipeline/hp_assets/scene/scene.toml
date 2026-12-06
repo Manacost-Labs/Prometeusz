@@ -290,8 +290,9 @@ names = ["AllyInPlay_ReadyAttack", "AllyInPlay_FinishAttack", "AllyAttack_IMPACT
 # setup (states that ran before t = 0: their end values are the effect's pose), branch (state -> event to follow out of
 # a state that tests the card), stop (the state or event that ends a lasting effect), hold (looping systems the scene
 # stops: the effect lasts while its tag does), finish (looping systems nothing stops end where the FSM run ends at a
-# state with nowhere to go: the spell is done), variants (name -> branch overrides: other runs of the same FSM, each
-# with its own timing), fsm (node of the FSM, default: the root's).
+# state without transitions: the spell is done; not at one waiting for an event or back at a state it ran), variants
+# (name -> branch overrides: other runs of the same FSM, each with its own timing), fsm (node of the FSM, default: the
+# root's).
 
 # Attack impact at the target by damage (layout.attack m_ImpactDefHandles): Small, regular, Large, Mega.
 [effects."impact.small"]
