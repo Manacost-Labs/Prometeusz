@@ -345,17 +345,27 @@ def test_a_font_definition_of_the_language_replaces_the_font_with_its_modifiers(
 
 
 
-def unrotated(path, rotation=(0.0, 0.0, 0.0, 1.0)):
+def unrotated(path, rotation=(0.0, 0.0, 0.0, 1.0), root=(0.0, 0.0, 0.0, 1.0)):
     return {"actors": {"card": {"transforms": [
-        {"path": "Root", "parent": -1, "p": [0, 0, 0], "r": [0, 0, 0, 1], "s": [1, 1, 1]},
+        {"path": "Root", "parent": -1, "p": [0, 0, 0], "r": list(root), "s": [1, 1, 1]},
         {"path": path, "parent": 0, "p": [0.1, 0.2, 0.0], "r": list(rotation), "s": [1, 1, 1]}]}}}
 
 
 def test_a_widget_text_whose_xy_plane_stands_up_lies_flat_in_xz_and_a_card_text_in_xy():
-    """Review P4e: Reroll, Confirm and Hide are unrotated (their XY plane stands up); the game shows them flat."""
+    """Review P4e: Reroll and Confirm are unrotated (their XY plane stands up); the game shows them flat."""
     assert text_plane(unrotated("Root/ButtonText"), "actors", "card", "Root/ButtonText") == "xz"
     turned = unrotated("Root/NameUberText", (0.7071068, 0.0, 0.0, 0.7071068))  # 90 degrees about X: Y -> Z
     assert text_plane(turned, "actors", "card", "Root/NameUberText") == "xy"
+
+
+def test_the_prefab_root_s_rotation_counts_for_the_plane():
+    """P4e: the Hide button's text node is unrotated under `MulliganButton`, whose root is turned 90 degrees about X
+    (37.2), so the text lies on the board: `xy`, not `xz` (that stands it on its edge)."""
+    hide = unrotated("Root/UberText", root=(0.7071068, 0.0, 0.0, 0.7071068))
+    assert text_plane(hide, "actors", "card", "Root/UberText") == "xy"
+    # a node turned back by -90 degrees under that root stands up again
+    both = unrotated("Root/UberText", (0.7071068, 0.0, 0.0, -0.7071068), (0.7071068, 0.0, 0.0, 0.7071068))
+    assert text_plane(both, "actors", "card", "Root/UberText") == "xz"
 
 
 def test_the_section_records_the_plane_the_strip_and_the_fields_the_code_sets(tmp_path):

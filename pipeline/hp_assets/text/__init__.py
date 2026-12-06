@@ -376,13 +376,17 @@ def node_matrix(transforms: list[dict], index: int) -> np.ndarray:
 
 
 def text_plane(scene: dict, section: str, key: str, path: str) -> str:
-    """`xy` when the node's local XY plane lies on the board (its local Y along the board), else `xz`: the widget
-    texts (Reroll, Confirm, Hide) are unrotated, their XY plane stands up, and the game shows them lying flat."""
+    """`xy` when the node's XY plane lies on the board (its Y along the board), else `xz`: Reroll and Confirm are
+    unrotated, their XY plane stands up, and the game shows them lying flat. The prefab root's rotation counts: the
+    Hide button's and the phase sign's roots are turned 90 degrees about X, which lays their texts flat."""
     transforms = (scene.get(section, {}).get(key) or {}).get("transforms", [])
     index = next((i for i, t in enumerate(transforms) if t["path"] == path), None)
     if index is None:
         return "xy"
-    up = node_matrix(transforms, index)[:3, 1]
+    root = index
+    while transforms[root]["parent"] >= 0:
+        root = transforms[root]["parent"]
+    up = (quat_matrix(transforms[root]["r"]) * np.array(transforms[root]["s"])) @ node_matrix(transforms, index)[:3, 1]
     return "xz" if abs(up[1]) > 0.7 * max(np.linalg.norm(up), 1e-9) else "xy"
 
 

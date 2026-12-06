@@ -215,13 +215,14 @@ Client strings come from `Strings/<locale>/*.txt` of the installed client (tab-s
   (no `pad`), never larger than `box` when `fit` is on (verify). Draw it as a quad of `size` centred on the node's
   origin (every style here has `align` 1, centre, and `anchor` 1, middle), lying in the plane `plane` names, in the
   node's local axes with its scale: `xy` — right along local +X, up along local +Y (the card, banner and end screen
-  texts and the end turn button's, whose nodes are turned so their XY plane lies on the board); `xz` — right along
-  local +X, up along local +Z, facing up out of the board (Reroll `ButtonText`, Confirm `Button_text`, Hide `UberText`,
-  the Combat sign's `Combat_text`: unrotated nodes whose XY plane stands up, while the video shows them flat; P4e
-  draws them so). `plane` is worked out from the node's transform: `xz` where its local Y points out of the board. A style with `renderOn` is the client's `RenderToTexture`: the text is rendered into a texture
-  of its `box` (the picture centred at `size` in it, box edges = texture edges) that the strip node `renderOn` names
-  carries through its UVs (0..1), curved as the strip is (`phaseRecruit` on `Recruit_bottom_mesh`, as the golden card's
-  name on `Card_InHand_Ally_CurvedText`).
+  texts, the end turn button's, Hide `UberText` and the phase sign's: their XY plane lies on the board, for the last
+  two through the prefab root, `MulliganButton` and `BaconTurnIndicator`, turned 90° about X); `xz` — right along
+  local +X, up along local +Z, facing up out of the board (Reroll `ButtonText`, Confirm `Button_text`: their XY plane
+  stands up, while the video shows them flat; P4e draws them so). `plane` is worked out from the node's transform
+  with its prefab root's rotation and scale: `xz` where its local Y points out of the board. A style with `renderOn`
+  is the client's `RenderToTexture`: the text is rendered into a texture of its `box` (the picture centred at `size`
+  in it, box edges = texture edges) that the strip node `renderOn` names carries through its UVs (0..1), curved as the
+  strip is (`phaseRecruit` on `Recruit_bottom_mesh`, as the golden card's name on `Card_InHand_Ally_CurvedText`).
 - **Fields that reach under a neighbour.** `fit` keeps a text inside its `UberText`'s box, and the box is the
   client's, not the free space: Reroll's `ButtonText` box spans x −0.28…0.46 of the button, the token's coin (its
   texture is clear outside 0.09–0.91 of the quad) ends at x −0.22. "Reroll" is fitted by height (`block` 0.45 wide)
