@@ -20,6 +20,7 @@ import { CardTextures, FixedTextures, imageBitmapsWork, refusingBareArt, validCa
 import { SceneEvents, type SceneEvent } from './events.ts';
 import { fetchText, HEADERS_MS, STALL_MS } from './fetch.ts';
 import { PALETTE } from './palette.ts';
+import { fxEvents, loadFx, neededEffects, particlesUrl, type SceneFx } from './fx/index.ts';
 
 export interface PackRef { baseUrl: string; manifest: unknown }
 export interface SceneOptions {
@@ -323,7 +324,7 @@ export function createScene(canvas: HTMLCanvasElement, o: SceneOptions): Promise
 }
 
 /** What `createSceneWith` needs of the view: the parts of `SceneView` the scene calls. */
-export type SceneViewPart = Pick<SceneView, 'warmUp' | 'resize' | 'draw' | 'frameBox' | 'screenOf' | 'dispose'> & {
+export type SceneViewPart = Pick<SceneView, 'warmUp' | 'resize' | 'draw' | 'frameBox' | 'screenOf' | 'dispose'> & Partial<Pick<SceneView, 'add'>> & {
   renderer: Pick<SceneView['renderer'], 'initTexture'> & { info: { programs?: unknown[] | null } };
 };
 
@@ -392,6 +393,9 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
     arrived: () => { redraw(); },
     fatal: (url) => { emit('pack-error', url); },
   });
+  // The particle effects the replay can play (K3b): their meshes before the first step, their textures as they come.
+  const fxLoad = loadFx(particlesUrl(o.pack.manifest, pack.base), kit.section ?? null, pack.base, neededEffects(o.replay),
+    (url, clamp) => fixed.get(url, clamp, false)).catch(() => null);
   const images = new Map<string, THREE.Texture | null>();
   const image = (key: string): THREE.Texture | null => {
     if (!images.has(key)) {
@@ -452,10 +456,12 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
     goldenOf,
   };
 
+  let fx: SceneFx | null = null;
   // Textures, geometry and the digit atlas are freed while the renderer still knows them (after renderer.dispose()
   // three no longer deletes them on the GPU).
   const releaseAssets = (): void => {
     released = true;
+    fx?.dispose();
     upload = () => undefined;
     cache.clear();
     cardTextures.dispose();
@@ -478,8 +484,16 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
   upload = (t) => { view.renderer.initTexture(t); };
   let steps: StepScenes;
   try {
+    fx = await fxLoad;
+    if (fx && view.add) {
+      // Their batches are in the graph for the compile below: no program links while a step plays.
+      view.add(fx.group);
+      fx.warm();
+    }
     view.warmUp(probes());
+    fx?.showAll(false);
     steps = new StepScenes(o.replay, cards);
+    fx?.bind(steps);
   } catch (e) {
     giveUp();
     throw e;
@@ -508,8 +522,11 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
   const preload = (i: number): void => {
     cache.preload(aheadUrls(steps, i, pack, goldenOf, o.lang));
   };
+  // The dev page and the shots draw a still step's effects at a chosen moment (`debug.seek` with `fx`).
+  let fxAt: { step: number; t: number; from: number } | null = null;
   const draw = (now: number): void => {
     const reduced = playback.reducedMotion;
+    fx?.draw(reduced ? null : playback.fxClock ?? fxAt, playback.state.board, playback.speed >= 4);
     view.draw(playback.state, reduced ? 0 : (now - clock0) / 1000, playback.marks, playback.marksAlpha(marksOn), reduced ? 0 : fadeOf(playback.playing));
   };
   const frame = (now: number): void => {
@@ -545,6 +562,7 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
     durationOf: (i) => (i >= 0 && i < steps.count ? steps.duration(i) : 0),
     cardAt: (cssX, cssY) => cardAt(Object.values(playback.state.objects), cssX, cssY, view.frameBox(), goldenOf),
     show(i, opts) {
+      fxAt = null;
       const shown = playback.show(i, opts.animate, opts.speed);
       preload(Math.min(Math.max(Math.trunc(i), 0), steps.count - 1));
       return shown;
@@ -574,7 +592,13 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
       state: () => playback.state,
       timeline: (i: number) => steps.timeline(i),
       screenOf: (ob: Obj) => view.screenOf(ob),
-      seek: (i: number, t: number, played = false) => { playback.seek(i, t, played); },
+      // `fx`: with the particles as if the steps from `fx` (true: the start of its combat when `played`) played on to it.
+      seek: (i: number, t: number, played = false, fxFrom: boolean | number = false) => {
+        playback.seek(i, t, played);
+        let from = typeof fxFrom === 'number' ? fxFrom : i;
+        if (fxFrom === true && played) while (from > 0 && receives(o.replay.steps[from] as BgStep)) from--;
+        fxAt = fxFrom === false ? null : { step: i, t, from };
+      },
       load: (urls: string[]) => Promise.all(urls.map((u) => cache.get(u))).then(() => undefined),
       textureUrls: (i: number) => textureUrls(steps.snapshot(i), pack, goldenOf, o.lang),
       cachedUrls: () => cache.keys(),
@@ -586,6 +610,10 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
       draw: () => { draw(performance.now()); },
       // Shader programs linked so far: none may be added while steps play (AC14, the shots' x4 measure).
       programs: () => view.renderer.info.programs?.length ?? 0,
+      // The particles of the last frame (K3b): live, instances, batches, left out by the budget.
+      fx: () => (fx ? { ...fx.world.stats } : null),
+      fxEvents: (i: number) => fxEvents(steps.timeline(i), o.replay.steps[i] as BgStep, i)
+        .map((e) => ({ effect: e.effect, key: e.key, start: Math.round(e.start), run: e.run ?? '', at: e.place.at, yaw: e.place.yaw })),
     },
   });
   return scene;

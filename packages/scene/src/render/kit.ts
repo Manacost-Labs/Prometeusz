@@ -48,6 +48,8 @@ export interface Kit {
    * lacks stays absent. The scene builds what the replay's frames need before its first step.
    */
   ensure(names: Iterable<TemplateName>): Promise<void>;
+  /** The scene section as read (its texture and mesh pools serve the particle effects, K3b); absent for R3D. */
+  section?: SecScene;
 }
 
 interface R3DTex { id: string; wrap: [number, number] }
@@ -375,6 +377,7 @@ async function buildKit(
       src.fsm ? json<FsmDoc>(src.fsm).catch(() => null) : Promise.resolve(null),
     ]);
     kit = await sectionKit(scene, fsm, packBase, fetchBuffer, want);
+    kit.section = scene;
   } else {
     const [r3d, pack] = await Promise.all([loadR3DKit(src.src), loadPackKit(models, packBase).catch(() => ({}))]);
     // The R3D export is read whole: there is nothing to build later.

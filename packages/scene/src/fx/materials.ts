@@ -1,0 +1,167 @@
+// The particle material: one shader program for every system (render mode, blending and colour rule are uniforms
+// and blend state, not program variants), so warming it up at load compiles it once and no frame of a step links a
+// program. Colour = texture x material colour x `mul` x vertex colour (K3a, docs/assets.md "Drawing"), blended with
+// the material's Unity factors in gamma space as the rest of the scene.
+import * as THREE from 'three';
+import { CAMERA, rotate } from '../layout.ts';
+import { num } from './curves.ts';
+import type { MaterialData } from './types.ts';
+
+const VERT = /* glsl */ `
+attribute vec4 iPos;   // x, y, z (Unity world), rotation about the view or vertical axis (rad)
+attribute vec4 iSize;  // width, height, stretched length or mesh depth, rotation about Y (mesh, rad)
+attribute vec4 iColor;
+attribute vec4 iUv;    // sheet frame: offset, scale
+attribute vec4 iVel;   // velocity (Unity world), rotation about X (mesh, rad)
+uniform int uMode;     // 0 billboard, 1 stretched, 2 horizontal, 3 vertical, 4 mesh
+uniform int uAlign;    // mesh: 0 facing the view, else the world's axes
+uniform float uMaxSize;
+uniform vec4 uTexST;
+uniform vec3 uCamRight; uniform vec3 uCamUp; uniform vec3 uCamFwd;
+varying vec2 vUv;
+varying vec4 vColor;
+vec2 rot2(vec2 p, float a) { float c = cos(a), s = sin(a); return vec2(c * p.x - s * p.y, s * p.x + c * p.y); }
+// Unity applies Euler rotations Z, then X, then Y.
+vec3 rotZXY(vec3 p, vec3 r) {
+  p.xy = rot2(p.xy, r.z);
+  p.yz = rot2(p.yz, r.x);
+  p.zx = rot2(p.zx, r.y);
+  return p;
+}
+// The largest size at the particle's depth: uMaxSize of the frame's height (Unity's max particle size).
+float most(float depth) { return uMaxSize * 2.0 * depth / projectionMatrix[1][1]; }
+float capped(float s, float depth) { return min(s, most(depth)); }
+void main() {
+  vColor = iColor;
+  vUv = (iUv.xy + uv * iUv.zw) * uTexST.xy + uTexST.zw;
+  vec3 c = iPos.xyz;
+  if (uMode == 4) {
+    vec3 m = rotZXY(position * vec3(iSize.x, iSize.y, iSize.z), vec3(iVel.w, iSize.w, iPos.w));
+    if (uAlign == 0) m = m.x * uCamRight + m.y * uCamUp + m.z * uCamFwd;
+    gl_Position = projectionMatrix * viewMatrix * modelMatrix * vec4(c + m, 1.0);
+    return;
+  }
+  vec4 mv = viewMatrix * modelMatrix * vec4(c, 1.0);
+  float depth = max(-mv.z, 1e-3);
+  vec2 q = position.xy;
+  if (uMode == 2) {
+    vec2 r = rot2(q * iSize.xy * min(1.0, most(depth) / max(max(iSize.x, iSize.y), 1e-6)), -iPos.w);
+    gl_Position = projectionMatrix * viewMatrix * modelMatrix * vec4(c + vec3(r.x, 0.0, -r.y), 1.0);
+    return;
+  }
+  if (uMode == 1) {
+    vec3 vv = (viewMatrix * modelMatrix * vec4(iVel.xyz, 0.0)).xyz;
+    vec2 d = length(vv.xy) > 1e-5 ? normalize(vv.xy) : vec2(0.0, 1.0);
+    vec2 n = vec2(-d.y, d.x);
+    // The head at the particle, the tail behind it along -velocity (Unity's stretched billboard).
+    mv.xy += n * q.x * capped(iSize.x, depth) + d * (q.y - 0.5) * iSize.z;
+  } else if (uMode == 3) {
+    vec2 r = q * vec2(capped(iSize.x, depth), capped(iSize.y, depth));
+    vec3 up = (viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz;
+    mv.xyz += vec3(r.x, 0.0, 0.0) + normalize(up) * r.y;
+  } else {
+    mv.xy += rot2(q * vec2(capped(iSize.x, depth), capped(iSize.y, depth)), iPos.w);
+  }
+  gl_Position = projectionMatrix * mv;
+}`;
+
+const FRAG = /* glsl */ `
+uniform sampler2D uTex;
+uniform float uHasTex;
+uniform vec4 uTint;
+uniform float uMul;
+uniform float uVC;
+uniform vec3 uLight;
+uniform int uBlend;    // 0 as the blend state says, 2 multiply (towards white by alpha), 5 opaque, 6 premultiplied
+varying vec2 vUv;
+varying vec4 vColor;
+void main() {
+  vec4 t = uHasTex > 0.5 ? texture2D(uTex, vUv) : vec4(1.0);
+  vec4 vc = mix(vec4(1.0), vColor, uVC);
+  vec4 c = uMul * vc * uTint * t;
+  c.rgb *= uLight;
+  if (uBlend == 2) { gl_FragColor = vec4(mix(vec3(1.0), c.rgb, clamp(c.a, 0.0, 1.0)), 1.0); return; }
+  if (uBlend == 5) { if (t.a < 0.3) discard; c.a = 1.0; }
+  if (uBlend == 6) c.rgb *= c.a;
+  gl_FragColor = c;
+}`;
+
+const FACTOR: Readonly<Record<string, THREE.BlendingSrcFactor>> = {
+  Zero: THREE.ZeroFactor, One: THREE.OneFactor, DstColor: THREE.DstColorFactor, SrcColor: THREE.SrcColorFactor,
+  OneMinusDstColor: THREE.OneMinusDstColorFactor, SrcAlpha: THREE.SrcAlphaFactor, OneMinusSrcColor: THREE.OneMinusSrcColorFactor,
+  DstAlpha: THREE.DstAlphaFactor, OneMinusDstAlpha: THREE.OneMinusDstAlphaFactor, SrcAlphaSaturate: THREE.SrcAlphaSaturateFactor,
+  OneMinusSrcAlpha: THREE.OneMinusSrcAlphaFactor,
+};
+
+/** `BaconBoard` ambient + key light (render/materials.ts): what a lit debris piece gets facing the light. */
+const AMBIENT_KEY = [0.8015 + 0.3, 0.6781 + 0.3, 0.607 + 0.3] as const;
+/**
+ * Shaders lit in the game: a hero's rubble (`Hero/Diffuse`) under the table's ambient and key light; card debris
+ * (`Custom/Card/SelfIlluminDiffuse`, `_Illum` 0.95) glows by itself on top of it (допущение: the program is not read).
+ */
+function lightOf(shader: string): THREE.Vector3 {
+  if (/SelfIllum/.test(shader)) return new THREE.Vector3(...AMBIENT_KEY.map((v) => v + 0.95));
+  if (/Diffuse/.test(shader)) return new THREE.Vector3(...AMBIENT_KEY);
+  return new THREE.Vector3(1, 1, 1);
+}
+
+const AXES = {
+  right: rotate(CAMERA.quat, [1, 0, 0]),
+  up: rotate(CAMERA.quat, [0, 1, 0]),
+  fwd: rotate(CAMERA.quat, [0, 0, 1]),
+};
+
+/** Blend state of a material: three's factors and the fragment rule. */
+export function blendOf(mat: MaterialData | null): { src: THREE.BlendingSrcFactor; dst: THREE.BlendingDstFactor; rule: number; opaque: boolean } {
+  const src = mat?.src ?? 'SrcAlpha';
+  const dst = mat?.dst ?? 'OneMinusSrcAlpha';
+  const f = (k: string, d: THREE.BlendingSrcFactor): THREE.BlendingSrcFactor => FACTOR[k] ?? d;
+  if (src === 'One' && dst === 'Zero') return { src: THREE.OneFactor, dst: THREE.ZeroFactor, rule: 5, opaque: true };
+  const rule = src === 'Zero' && dst === 'SrcColor' ? 2 : /Premultiply/.test(mat?.shader ?? '') ? 6 : 0;
+  return { src: f(src, THREE.SrcAlphaFactor), dst: f(dst, THREE.OneMinusSrcAlphaFactor) as THREE.BlendingDstFactor, rule, opaque: false };
+}
+
+export interface ParticleLook {
+  mode: number;
+  align: number;
+  maxSize: number;
+}
+
+/** The material of one system: its texture (or none), colour, blending and how its particles are drawn. */
+export function particleMaterial(mat: MaterialData | null, tex: THREE.Texture | null, look: ParticleLook): THREE.ShaderMaterial {
+  const tint = mat?.tint ?? [1, 1, 1, 1];
+  const st = mat?.texST ?? [1, 1, 0, 0];
+  const b = blendOf(mat);
+  const m = new THREE.ShaderMaterial({
+    vertexShader: VERT,
+    fragmentShader: FRAG,
+    uniforms: {
+      uTex: { value: tex },
+      uHasTex: { value: tex ? 1 : 0 },
+      uTint: { value: new THREE.Vector4(num(tint[0], 1), num(tint[1], 1), num(tint[2], 1), num(tint[3], 1)) },
+      uMul: { value: Number.isFinite(num(mat?.mul, 1)) ? num(mat?.mul, 1) : 1 },
+      uVC: { value: mat?.vertexColor === false ? 0 : 1 },
+      uLight: { value: lightOf(mat?.shader ?? '') },
+      uBlend: { value: b.rule },
+      uMode: { value: look.mode },
+      uAlign: { value: look.align },
+      uMaxSize: { value: look.maxSize > 0 ? look.maxSize : 1000 },
+      uTexST: { value: new THREE.Vector4(st[0] ?? 1, st[1] ?? 1, st[2] ?? 0, st[3] ?? 0) },
+      uCamRight: { value: new THREE.Vector3(...AXES.right) },
+      uCamUp: { value: new THREE.Vector3(...AXES.up) },
+      uCamFwd: { value: new THREE.Vector3(...AXES.fwd) },
+    },
+    transparent: true,
+    side: THREE.DoubleSide,
+    depthWrite: b.opaque || mat?.zWrite === true,
+    depthTest: true,
+  });
+  if (b.opaque) {
+    m.blending = THREE.NoBlending;
+  } else {
+    m.blending = THREE.CustomBlending;
+    m.blendSrc = b.src;
+    m.blendDst = b.dst;
+  }
+  return m;
+}

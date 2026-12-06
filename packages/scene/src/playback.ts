@@ -16,6 +16,8 @@ export class Playback {
   dirty = true;
 
   private anim: { step: number; tl: Timeline; start: number; speed: number; done: () => void; frame?: SceneState } | null = null;
+  /** The first step of the run of steps played right on, one after another, up to the animating one (its effects carry). */
+  private runFrom = 0;
   /** The step whose animation ran to its end, and its timeline, while its snapshot is not on screen yet. */
   private ended: { step: number; tl: Timeline } | null = null;
   /** A frame was held for `ended`. */
@@ -62,7 +64,9 @@ export class Playback {
     }
     // Played right on from the step before, the step takes over what it left running; else it starts from the table
     // on screen, the snapshot (docs/scene.md "Timings").
-    const tl = before?.step === step - 1 ? this.steps.continued(step, before.tl) : this.steps.timeline(step);
+    const on = before?.step === step - 1;
+    const tl = on ? this.steps.continued(step, (before as { tl: Timeline }).tl) : this.steps.timeline(step);
+    if (!on) this.runFrom = step;
     return new Promise<void>((resolve) => {
       this.anim = { step, tl, start: this.now(), speed, done: resolve };
     });
@@ -95,6 +99,27 @@ export class Playback {
   /** The timeline that animates and the time into it at the last tick (ms at x1); null when no step animates. */
   get playing(): { tl: Timeline; t: number } | null {
     return this.anim ? { tl: this.anim.tl, t: this.at } : null;
+  }
+
+  /**
+   * Where the particle effects of the frame are (K3b): the animating step, the time into it (ms at x1) and the first
+   * step of the run played right on to it; null for a still step (its snapshot has no particles).
+   */
+  get fxClock(): { step: number; t: number; from: number } | null {
+    if (!this.anim) return null;
+    const c = this.clock;
+    c.step = this.anim.step;
+    c.t = this.at;
+    c.from = this.runFrom;
+    return c;
+  }
+
+  /** The row `fxClock` hands out, rewritten every frame. */
+  private readonly clock = { step: 0, t: 0, from: 0 };
+
+  /** The speed of the animating step, 1 when none animates. */
+  get speed(): number {
+    return this.anim?.speed ?? 1;
   }
 
   /** Advances the animation to `now`; true when the scene changed. */

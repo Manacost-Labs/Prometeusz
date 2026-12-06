@@ -331,6 +331,11 @@ export class SceneView {
     this.coins.children.forEach((c, i) => { c.visible = i < n; });
   }
 
+  /** An object drawn with the table in its space (Unity, Z mirrored at the root): the particle effects (K3b). */
+  add(object: THREE.Object3D): void {
+    this.root.add(object);
+  }
+
   /** Builds one actor per probe and compiles every shader program now; the probes stay hidden to keep them. */
   warmUp(probes: readonly Obj[]): void {
     const g = new THREE.Group();

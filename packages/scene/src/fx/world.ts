@@ -1,0 +1,543 @@
+// Effects of particles.json as instances on the table and their drawing: one instanced batch per (effect, system)
+// shared by every instance of the effect. An instance is a pure function of (effect, run, seed, place, time): its
+// births are worked out once, each particle's motion from its birth (simulate.ts). The frame writes the attributes of
+// every live particle into preallocated arrays (no allocation per particle or per frame), within the particle budget.
+import * as THREE from 'three';
+import { mmc, mmg } from './curves.ts';
+import {
+  births, prepareSystem, spawnTimes, startState, STEP, timingOf, type Births, type EmitterMesh, type Motion, type Sys,
+  type Timing, type Vec3,
+} from './emit.ts';
+import { particleMaterial } from './materials.ts';
+import { advance, cache, ROW, sample, type Cache } from './simulate.ts';
+import type { EffectData, MaterialData } from './types.ts';
+
+/** At most this many particles are drawn in a frame (K3b budget). */
+export const PARTICLE_BUDGET = 3000;
+/** More active instances than this at x4: the dust of sub-emitters and the impacts' pebbles are left out (LOD). */
+export const LOD_INSTANCES = 8;
+/** A looping system nothing stops (a held effect) emits at most this long (s of the effect). */
+export const HOLD_HORIZON = 6;
+
+/** One run of an effect: the default, or a variant of its FSM. */
+export interface Run {
+  readonly name: string;
+  readonly length: number;
+  readonly timings: readonly Timing[];
+}
+
+/** Systems the LOD leaves out: dust born of other particles, and the pebbles and dust of impacts. */
+function lodSystem(key: string, sys: Sys): boolean {
+  const name = sys.data.path.slice(sys.data.path.lastIndexOf('/') + 1);
+  if (sys.data.subOnly === true) return true;
+  return key.includes('impact') && /Debris|Rock|Pebble|Dust|Dirt/i.test(name);
+}
+
+/** An effect of particles.json prepared for play. */
+export class EffectDef {
+  readonly key: string;
+  readonly data: EffectData;
+  readonly systems: readonly Sys[];
+  readonly runs: ReadonlyMap<string, Run>;
+  readonly lod: readonly boolean[];
+  /** Systems drawn: a renderer that is not "none", visible, with a material. */
+  readonly drawn: readonly boolean[];
+  /** Systems that are only born of other particles (sub-emitters). */
+  readonly subOnly: readonly boolean[];
+
+  constructor(key: string, data: EffectData, mesh: (id: string) => EmitterMesh | null) {
+    this.key = key;
+    this.data = data;
+    this.systems = data.systems.map((s, i) => prepareSystem(s, i, mesh));
+    const subOnly = data.systems.map((s) => s.subOnly === true);
+    for (const s of this.systems) for (const sub of s.subs) if (sub.type === 0 || sub.type === 2) subOnly[sub.sys] = true;
+    this.subOnly = subOnly;
+    const runs = new Map<string, Run>();
+    runs.set('', { name: '', length: data.runLength, timings: data.systems.map((s) => timingOf(s, undefined)) });
+    for (const [name, v] of Object.entries(data.variants ?? {})) {
+      runs.set(name, { name, length: v.length, timings: data.systems.map((s, i) => timingOf(s, v.systems[i])) });
+    }
+    this.runs = runs;
+    this.lod = this.systems.map((s) => lodSystem(key, s));
+    this.drawn = data.systems.map((s) => {
+      const mat = data.materials[s.render.mat];
+      return s.render.mode !== 5 && s.render.visible && mat !== undefined && mat !== null;
+    });
+  }
+
+  run(name: string | undefined): Run {
+    return this.runs.get(name ?? '') ?? (this.runs.get('') as Run);
+  }
+
+  material(si: number): MaterialData | null {
+    const s = this.data.systems[si];
+    return s ? this.data.materials[s.render.mat] ?? null : null;
+  }
+}
+
+/** Where an effect plays: its root in the world (Unity), turned about Y (degrees) and scaled. */
+export interface Place {
+  readonly at: Readonly<Vec3>;
+  readonly yaw: number;
+  readonly scale: number;
+}
+
+export interface InstanceOptions {
+  readonly run?: string | undefined;
+  readonly seed: number;
+  readonly place: Place;
+  /** The path of a system's emitter (the effect root's space, the place's scale applied), or null when it stays. */
+  readonly motion?: ((si: number) => Motion | null) | undefined;
+  /** Looping systems without a stop of their own stop emitting at this effect time (s): the game's stop event. */
+  readonly stopAt?: number | undefined;
+}
+
+/** The particles of one system in one instance. */
+export interface Part {
+  readonly sys: Sys;
+  readonly tm: Timing;
+  readonly b: Births;
+  readonly c: Cache;
+  readonly motion: Motion | null;
+}
+
+const tmp3 = new Float64Array(3);
+const tmp3b = new Float64Array(3);
+
+/** One play of an effect: the births of every system of its run, sub-emitters worked out from their parents. */
+export class EffectInstance {
+  readonly def: EffectDef;
+  readonly run: Run;
+  readonly seed: number;
+  readonly place: Place;
+  readonly parts: (Part | null)[];
+  /** Effect time when its last particle can be alive (s). */
+  readonly until: number;
+  private readonly cos: number;
+  private readonly sin: number;
+  private readonly stopAt: number | null;
+
+  constructor(def: EffectDef, o: InstanceOptions) {
+    this.def = def;
+    this.run = def.run(o.run);
+    this.seed = o.seed >>> 0;
+    this.place = o.place;
+    this.cos = Math.cos((o.place.yaw * Math.PI) / 180);
+    this.sin = Math.sin((o.place.yaw * Math.PI) / 180);
+    this.stopAt = o.stopAt ?? null;
+    // The prefab root keeps its own scale under the actor (the divine shield's 1.079, as its spell on the minion).
+    const scale = o.place.scale * (def.data.transforms[0]?.s[0] ?? 1);
+    const parts: (Part | null)[] = def.systems.map(() => null);
+    // Parents first: every played system that is not born of another.
+    def.systems.forEach((sys, si) => {
+      const tm = this.run.timings[si] as Timing;
+      if (tm.playAt === null || def.subOnly[si]) return;
+      const motion = o.motion?.(si) ?? null;
+      parts[si] = this.emit(sys, tm, scale, motion);
+    });
+    // Then the sub-emitters, where and when their parents' particles are born or die.
+    def.systems.forEach((sys, si) => {
+      const part = parts[si];
+      if (!part) return;
+      for (const sub of sys.subs) {
+        const child = def.systems[sub.sys];
+        if (!child || parts[sub.sys] || (sub.type !== 0 && sub.type !== 2)) continue;
+        parts[sub.sys] = this.children(part, child, this.run.timings[sub.sys] as Timing, sub.type, sub.p, scale);
+      }
+    });
+    this.parts = parts;
+    let until = 0;
+    for (const p of parts) {
+      if (!p) continue;
+      for (let i = 0; i < p.b.n; i++) until = Math.max(until, (p.b.born[i] as number) + (p.b.life[i] as number) / p.sys.speed);
+      if (p.tm.hideAt !== null) until = Math.min(until, Math.max(p.tm.hideAt, 0));
+    }
+    this.until = until;
+  }
+
+  private seedOf(sys: Sys): number {
+    return (sys.data.seed ?? this.seed) >>> 0;
+  }
+
+  private emit(sys: Sys, tm: Timing, scale: number, motion: Motion | null): Part {
+    const seed = this.seedOf(sys);
+    const playAt = tm.playAt ?? 0;
+    const delay = mmc(sys.delay, 0, 0.5);
+    const start = playAt + delay / sys.speed;
+    // The clock of the system: emission until its stop, a looping one at most to the hold horizon.
+    const stop = tm.stopAt ?? tm.hideAt ?? (sys.loop ? this.stopAt ?? playAt + Math.max(this.run.length, HOLD_HORIZON) : null);
+    const until = stop === null ? sys.duration : Math.max(0, (stop - start) * sys.speed);
+    const motionAt = motion ? (tau: number, out: Float64Array): boolean => motion(start + tau / sys.speed, out) : undefined;
+    const times = spawnTimes(sys, seed, until, motionAt);
+    const b = births(times.length);
+    times.forEach((tau, i) => {
+      const born = start + tau / sys.speed;
+      startState(sys, tm.xf, scale, seed, i, Math.min(1, (tau % sys.duration) / sys.duration), born, b, i, null);
+      if (motion && sys.world && motion(born, tmp3)) {
+        // A world-space particle stays where the moving emitter let it go, with some of its velocity.
+        for (let k = 0; k < 3; k++) b.p0[i * 3 + k] = (b.p0[i * 3 + k] as number) + (tmp3[k] as number);
+        if (sys.inherit && motion(born + STEP, tmp3b)) {
+          const f = mmc(sys.inherit.curve, 0, b.r[i] as number) / STEP;
+          for (let k = 0; k < 3; k++) b.v0[i * 3 + k] = (b.v0[i * 3 + k] as number) + ((tmp3b[k] as number) - (tmp3[k] as number)) * f;
+        }
+      }
+    });
+    return { sys, tm, b, c: cache(b.n), motion };
+  }
+
+  /** Children born where the parent's particles die (death) or along their way (birth). */
+  private children(parent: Part, child: Sys, tm: Timing, type: number, p: number, scale: number): Part {
+    const seed = this.seedOf(child);
+    const pb = parent.b;
+    const rows: { born: number; at: Vec3; from: number; salt: number; burst: boolean }[] = [];
+    const s = sample();
+    for (let i = 0; i < pb.n; i++) {
+      if (p < 1 && ((Math.imul(seed ^ (i + 1), 2654435761) >>> 0) / 4294967296) > p) continue;
+      const born0 = pb.born[i] as number;
+      if (type === 2) {
+        const life = pb.life[i] as number;
+        // Its last moment alive on the grid: the age where it dies (a collision can end it early).
+        let age = life - 1e-4;
+        if (!advance(parent.sys, parent.tm, pb, parent.c, i, age, scale, this.seedOf(parent.sys), s)) {
+          const k = parent.c.k[i] as number;
+          age = Math.max(0, k * STEP);
+          const o = i * ROW;
+          s.x = parent.c.s[o] as number; s.y = parent.c.s[o + 1] as number; s.z = parent.c.s[o + 2] as number;
+        }
+        parent.c.k[i] = -1;
+        rows.push({ born: born0 + age / parent.sys.speed, at: [s.x, s.y, s.z], from: i, salt: i * 1000 + 7, burst: true });
+      } else {
+        const rate = child.rate ? child.rate.s : 0;
+        const life = pb.life[i] as number;
+        const n = Math.min(64, Math.floor(rate * life));
+        for (let k = 0; k < n; k++) {
+          const age = (k + 1) / rate;
+          if (!advance(parent.sys, parent.tm, pb, parent.c, i, age, scale, this.seedOf(parent.sys), s)) break;
+          rows.push({ born: born0 + age / parent.sys.speed, at: [s.x, s.y, s.z], from: i, salt: i * 1000 + k + 100, burst: false });
+        }
+        parent.c.k[i] = -1;
+      }
+    }
+    // Each row is one play of the child at its point: its own bursts for a death, one particle for a birth.
+    const plays = rows.map((r) => (r.burst ? spawnTimes(child, (seed ^ r.salt) >>> 0, child.duration) : [0]));
+    const total = plays.reduce((n, l) => n + l.length, 0);
+    const b = births(total);
+    let at = 0;
+    rows.forEach((r, ri) => {
+      const list = plays[ri] as number[];
+      list.forEach((tau, k) => {
+        const salted = (seed ^ r.salt) >>> 0;
+        startState(child, tm.xf, scale, salted, k, 0, r.born + tau / child.speed, b, at, null);
+        // A sub-emitter plays where its parent's particle is, not at its own node.
+        const ox = (tm.xf.p[0] ?? 0) * scale, oy = (tm.xf.p[1] ?? 0) * scale, oz = (tm.xf.p[2] ?? 0) * scale;
+        b.p0[at * 3] = (b.p0[at * 3] as number) - ox + r.at[0];
+        b.p0[at * 3 + 1] = (b.p0[at * 3 + 1] as number) - oy + r.at[1];
+        b.p0[at * 3 + 2] = (b.p0[at * 3 + 2] as number) - oz + r.at[2];
+        if (child.data.inheritColor === true) for (let c = 0; c < 4; c++) b.col[at * 4 + c] = (b.col[at * 4 + c] as number) * (pb.col[r.from * 4 + c] as number);
+        at++;
+      });
+    });
+    return { sys: child, tm, b, c: cache(b.n), motion: null };
+  }
+
+  /** The effect root's space (the place's scale applied) to the world: turned about Y, then moved. */
+  toWorld(x: number, y: number, z: number, out: Float64Array): void {
+    out[0] = this.place.at[0] + x * this.cos + z * this.sin;
+    out[1] = this.place.at[1] + y;
+    out[2] = this.place.at[2] - x * this.sin + z * this.cos;
+  }
+
+  /** A direction of the effect root's space in the world. */
+  dirToWorld(x: number, y: number, z: number, out: Float64Array): void {
+    out[0] = x * this.cos + z * this.sin;
+    out[1] = y;
+    out[2] = -x * this.sin + z * this.cos;
+  }
+
+  /** The place's scale times the prefab root's: what the systems scale by. */
+  get scale(): number {
+    return this.place.scale * (this.def.data.transforms[0]?.s[0] ?? 1);
+  }
+
+  /** Live particles at effect time `t` (the tests and the budget's count). */
+  count(t: number): number {
+    let n = 0;
+    const s = sample();
+    for (const p of this.parts) {
+      if (!p || (p.tm.hideAt !== null && t >= p.tm.hideAt)) continue;
+      for (let i = 0; i < p.b.n; i++) {
+        const age = (t - (p.b.born[i] as number)) * p.sys.speed;
+        if (advance(p.sys, p.tm, p.b, p.c, i, age, this.scale, this.seedOf(p.sys), s)) n++;
+      }
+    }
+    return n;
+  }
+
+  /** Particle `i` of system `si` at effect time `t` (tests): null when it is not alive. */
+  particle(si: number, i: number, t: number): { x: number; y: number; z: number; rot: number } | null {
+    const p = this.parts[si];
+    if (!p || i >= p.b.n) return null;
+    const s = sample();
+    const age = (t - (p.b.born[i] as number)) * p.sys.speed;
+    if (!advance(p.sys, p.tm, p.b, p.c, i, age, this.scale, this.seedOf(p.sys), s)) return null;
+    this.toWorld(s.x, s.y, s.z, tmp3);
+    return { x: tmp3[0] as number, y: tmp3[1] as number, z: tmp3[2] as number, rot: s.rot };
+  }
+
+  seedFor(sys: Sys): number {
+    return this.seedOf(sys);
+  }
+}
+
+/** Textures and meshes of the effects: from the pack's pools, loaded when the scene starts. */
+export interface FxAssets {
+  /** A particle system's texture by the pool id (null: drawn untextured). */
+  texture(id: string): THREE.Texture | null;
+  /** A mesh particle's geometry by the pool id (null: the system is not drawn). */
+  geometry(id: string): THREE.BufferGeometry | null;
+}
+
+interface Batch {
+  readonly mesh: THREE.Mesh;
+  /** The texture it draws with, null for none: drawn only once its picture arrived. */
+  readonly tex: THREE.Texture | null;
+  readonly shape: THREE.BufferGeometry;
+  geo: THREE.InstancedBufferGeometry;
+  capacity: number;
+  n: number;
+  pos: Float32Array;
+  size: Float32Array;
+  color: Float32Array;
+  uv: Float32Array;
+  vel: Float32Array;
+}
+
+/** An effect playing in a frame: its instance and the time into it (s). Rows are reused from frame to frame. */
+export interface Playing {
+  inst: EffectInstance;
+  t: number;
+}
+
+const QUAD = new THREE.PlaneGeometry(1, 1);
+const ATTRS = ['iPos', 'iSize', 'iColor', 'iUv', 'iVel'] as const;
+/** Draw order of particles: over the table and its cards (queue 3000 and below), under splats, numbers and the hand. */
+const ORDER = 3_500_000;
+
+export interface FrameStats {
+  particles: number;
+  instances: number;
+  batches: number;
+  dropped: number;
+}
+
+/** The batches of every effect and the frame's writing of their attributes. */
+export class ParticleWorld {
+  readonly group = new THREE.Group();
+  readonly stats: FrameStats = { particles: 0, instances: 0, batches: 0, dropped: 0 };
+  private readonly batches = new Map<string, Batch>();
+  private readonly assets: FxAssets;
+  private readonly s = sample();
+  private readonly col = new Float32Array(4);
+  private readonly w = new Float64Array(3);
+  private readonly m = new Float64Array(3);
+
+  constructor(assets: FxAssets) {
+    this.assets = assets;
+    this.group.name = 'particles';
+  }
+
+  private key(def: EffectDef, si: number): string {
+    return `${def.key}#${String(si)}`;
+  }
+
+  /** The batch of a system, made or grown to at least `capacity` rows. */
+  batch(def: EffectDef, si: number, capacity: number): Batch | null {
+    if (!def.drawn[si]) return null;
+    const key = this.key(def, si);
+    let b = this.batches.get(key);
+    if (b && b.capacity >= capacity) return b;
+    if (!b) {
+      const sys = def.data.systems[si];
+      if (!sys) return null;
+      const r = sys.render;
+      const mat = def.material(si);
+      let shape: THREE.BufferGeometry = QUAD;
+      if (r.mode === 4) {
+        const g = r.mesh ? this.assets.geometry(r.mesh) : null;
+        if (!g) return null;
+        shape = g;
+      }
+      const tex = mat?.tex ? this.assets.texture(mat.tex) : null;
+      const material = particleMaterial(mat, tex, { mode: r.mode, align: r.align, maxSize: r.maxSize });
+      const geo = new THREE.InstancedBufferGeometry();
+      const mesh = new THREE.Mesh(geo, material);
+      mesh.frustumCulled = false;
+      mesh.matrixAutoUpdate = false;
+      mesh.renderOrder = ORDER + r.order * 100 + si - r.fudge * 0.01;
+      mesh.name = key;
+      mesh.visible = false;
+      this.group.add(mesh);
+      b = { mesh, tex, shape, geo, capacity: 0, n: 0, pos: new Float32Array(0), size: new Float32Array(0), color: new Float32Array(0), uv: new Float32Array(0), vel: new Float32Array(0) };
+      this.batches.set(key, b);
+    }
+    this.grow(b, Math.max(64, capacity, b.capacity * 2));
+    return b;
+  }
+
+  /** New attribute arrays of `cap` rows on a new geometry (the old one is disposed, freeing its GPU buffers). */
+  private grow(b: Batch, cap: number): void {
+    const old = b.capacity > 0 ? b.geo : null;
+    const geo = new THREE.InstancedBufferGeometry();
+    geo.index = b.shape.index;
+    geo.setAttribute('position', b.shape.getAttribute('position'));
+    geo.setAttribute('uv', b.shape.getAttribute('uv'));
+    b.capacity = cap;
+    b.pos = new Float32Array(cap * 4);
+    b.size = new Float32Array(cap * 4);
+    b.color = new Float32Array(cap * 4);
+    b.uv = new Float32Array(cap * 4);
+    b.vel = new Float32Array(cap * 4);
+    const arrays = [b.pos, b.size, b.color, b.uv, b.vel];
+    ATTRS.forEach((name, k) => { geo.setAttribute(name, new THREE.InstancedBufferAttribute(arrays[k] as Float32Array, 4).setUsage(THREE.DynamicDrawUsage)); });
+    geo.instanceCount = 0;
+    b.geo = geo;
+    b.mesh.geometry = geo;
+    old?.dispose();
+  }
+
+  /** Every batch of the effects for the warm-up: made, shown with no rows, so their program links now. */
+  warm(defs: Iterable<EffectDef>): void {
+    for (const def of defs) def.systems.forEach((_, si) => { this.batch(def, si, 64); });
+  }
+
+  /**
+   * Writes the frame: every playing effect at its time; `lod` leaves out the LOD systems when more than
+   * `LOD_INSTANCES` play. At most `PARTICLE_BUDGET` particles.
+   */
+  frame(list: readonly Playing[], count: number, lod: boolean): void {
+    // Rows each batch can need this frame: grown here only when a new largest set of effects plays together.
+    for (const b of this.batches.values()) b.n = 0;
+    for (let li = 0; li < count; li++) {
+      const { inst, t } = list[li] as Playing;
+      if (t < 0 || t > inst.until) continue;
+      for (let si = 0; si < inst.parts.length; si++) {
+        const p = inst.parts[si];
+        if (!p) continue;
+        const b = this.batches.get(this.key(inst.def, si)) ?? this.batch(inst.def, si, p.b.n);
+        if (b) b.n += p.b.n;
+      }
+    }
+    for (const b of this.batches.values()) {
+      if (b.n > b.capacity) this.grow(b, Math.max(b.n, b.capacity * 2));
+      b.n = 0;
+    }
+    let total = 0;
+    let dropped = 0;
+    let active = 0;
+    for (let li = 0; li < count; li++) {
+      const { inst, t } = list[li] as Playing;
+      if (t >= 0 && t <= inst.until) active++;
+    }
+    const lean = lod && active > LOD_INSTANCES;
+    const s = this.s, col = this.col, w = this.w, mo = this.m;
+    for (let li = 0; li < count; li++) {
+      const { inst, t } = list[li] as Playing;
+      if (t < 0 || t > inst.until) continue;
+      const def = inst.def;
+      const S = inst.scale;
+      for (let si = 0; si < inst.parts.length; si++) {
+        const part = inst.parts[si];
+        if (!part || !def.drawn[si] || (lean && def.lod[si])) continue;
+        if (part.tm.hideAt !== null && t >= part.tm.hideAt) continue;
+        const b = this.batches.get(this.key(def, si));
+        if (!b || (b.tex !== null && b.tex.version === 0)) continue;
+        const sys = part.sys;
+        const data = sys.data;
+        const r = data.render;
+        const seed = inst.seedFor(sys);
+        // A local-space emitter that moves carries its live particles with it.
+        const carried = part.motion && !sys.world ? part.motion(t, mo) : false;
+        const pb = part.b;
+        for (let i = 0; i < pb.n; i++) {
+          const age = (t - (pb.born[i] as number)) * sys.speed;
+          if (age < 0 || age >= (pb.life[i] as number)) continue;
+          if (!advance(sys, part.tm, pb, part.c, i, age, S, seed, s)) continue;
+          if (total >= PARTICLE_BUDGET || b.n >= b.capacity) {
+            dropped++;
+            continue;
+          }
+          const k = b.n++;
+          total++;
+          let x = s.x, y = s.y, z = s.z;
+          if (carried) { x += mo[0] as number; y += mo[1] as number; z += mo[2] as number; }
+          inst.toWorld(x, y, z, w);
+          const n = s.n;
+          const pr = pb.r[i] as number;
+          let sx = pb.size[i * 3] as number, sy = pb.size[i * 3 + 1] as number, sz = pb.size[i * 3 + 2] as number;
+          if (sys.sizeol) {
+            const f = mmc(sys.sizeol.x, n, pr);
+            sx *= f;
+            sy *= sys.sizeol.y ? mmc(sys.sizeol.y, n, pr) : f;
+            sz *= f;
+          }
+          col[0] = pb.col[i * 4] as number; col[1] = pb.col[i * 4 + 1] as number; col[2] = pb.col[i * 4 + 2] as number; col[3] = pb.col[i * 4 + 3] as number;
+          if (sys.colol) {
+            mmg(sys.colol, n, pr, tmpCol, 0);
+            col[0] *= tmpCol[0] as number; col[1] *= tmpCol[1] as number; col[2] *= tmpCol[2] as number; col[3] *= tmpCol[3] as number;
+          }
+          inst.dirToWorld(s.vx, s.vy, s.vz, tmp3);
+          let len = 0;
+          if (r.mode === 1) len = sx * r.lengthScale + Math.hypot(s.vx, s.vy, s.vz) * r.velocityScale;
+          else if (r.mode === 4) len = sz;
+          const o = k * 4;
+          b.pos[o] = w[0] as number; b.pos[o + 1] = w[1] as number; b.pos[o + 2] = w[2] as number; b.pos[o + 3] = s.rot;
+          b.size[o] = sx; b.size[o + 1] = sy; b.size[o + 2] = len; b.size[o + 3] = (pb.rot[i * 3 + 1] as number) + (inst.place.yaw * Math.PI) / 180;
+          b.color[o] = col[0]; b.color[o + 1] = col[1]; b.color[o + 2] = col[2]; b.color[o + 3] = col[3];
+          b.vel[o] = tmp3[0] as number; b.vel[o + 1] = tmp3[1] as number; b.vel[o + 2] = tmp3[2] as number; b.vel[o + 3] = pb.rot[i * 3] as number;
+          const uv = data.uv;
+          if (uv) {
+            const frames = uv.tx * uv.ty;
+            const f0 = uv.anim === 1 ? (uv.row >= 0 ? uv.row : Math.floor(pr * uv.ty)) * uv.tx : 0;
+            const cnt = uv.anim === 1 ? uv.tx : frames;
+            const fr = (Math.floor(mmc(sys.sheet?.frame ?? null, n, pr) * cnt * (uv.cycles || 1) + mmc(sys.sheet?.start ?? null, 0, pr)) % cnt + cnt) % cnt + f0;
+            const cx = fr % uv.tx, cy = uv.ty - 1 - Math.floor(fr / uv.tx);
+            b.uv[o] = cx / uv.tx; b.uv[o + 1] = cy / uv.ty; b.uv[o + 2] = 1 / uv.tx; b.uv[o + 3] = 1 / uv.ty;
+          } else {
+            b.uv[o] = 0; b.uv[o + 1] = 0; b.uv[o + 2] = 1; b.uv[o + 3] = 1;
+          }
+        }
+      }
+    }
+    for (const b of this.batches.values()) {
+      b.geo.instanceCount = b.n;
+      b.mesh.visible = b.n > 0;
+      if (b.n === 0) continue;
+      for (const name of ATTRS) {
+        const a = b.geo.getAttribute(name) as THREE.InstancedBufferAttribute;
+        a.clearUpdateRanges();
+        a.addUpdateRange(0, b.n * 4);
+        a.needsUpdate = true;
+      }
+    }
+    this.stats.particles = total;
+    this.stats.instances = active;
+    this.stats.batches = this.batches.size;
+    this.stats.dropped = dropped;
+  }
+
+  /** Shows every batch (no rows) for a program compile, or hides them again. */
+  showAll(on: boolean): void {
+    for (const b of this.batches.values()) b.mesh.visible = on;
+  }
+
+  dispose(): void {
+    for (const b of this.batches.values()) {
+      b.geo.dispose();
+      (b.mesh.material as THREE.Material).dispose();
+    }
+    this.batches.clear();
+    this.group.clear();
+  }
+}
+
+const tmpCol = new Float32Array(4);

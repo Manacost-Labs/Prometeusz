@@ -1,0 +1,308 @@
+// The lane `fx` of a step: which effect of particles.json plays where and when, read off the step's timeline so it
+// keeps time with the choreography (research-particles.md §4.1). An event is `{effect, key, start, seed}` with its
+// place; `start` is the effect's t = 0 in ms (x1) into its step, the seed a hash of (step, object, effect). The frame
+// of a step is a pure function of (step, t): its own events at `t − start`, and, while steps play right on, the tails
+// of the steps before at `t + their durations − start` (`playingAt`). A still step (pause, a step by button, seeking,
+// reduced motion) has no particles: the end of a step stays its snapshot.
+import type { BgStep } from '@hearthpulse/hpr';
+import { boardTurnAt, sceneAt, type Timeline } from '../choreo.ts';
+import { OPPOSING_PLAY } from '../layout.ts';
+import type { Obj, SceneState } from '../model.ts';
+import { CLIENT, KIND_MS, PART, VIDEO } from '../timings.ts';
+import { hashOf, STEP, type Motion } from './emit.ts';
+import type { Place } from './world.ts';
+
+export interface FxEvent {
+  /** Key of the effect in particles.json. */
+  readonly effect: string;
+  /** A variant of its FSM, else the default run. */
+  readonly run?: string;
+  /** The object it plays on ('' for the table). */
+  readonly key: string;
+  /** The effect's t = 0, ms (x1) into its step; may be before the step (the part before is never seen). */
+  readonly start: number;
+  readonly seed: number;
+  readonly place: Place;
+  /** The board it plays over: a carried effect ends when the table turns. */
+  readonly board: SceneState['board'];
+  /** Looping systems stop emitting at this effect time (s): the game's stop event (a buff's end). */
+  readonly stopAt?: number;
+  /** A system's emitter path: the attacker it rides on. */
+  readonly motion?: (si: number) => Motion | null;
+}
+
+/** Impact prefabs by the damage dealt (layout.json `m_ImpactDefHandles`, 37.2): a minion's attack and a hero's. */
+const MINION_IMPACTS: readonly (readonly [number, string])[] = [[30, 'impact.mega'], [20, 'impact.large'], [5, 'impact'], [0, 'impact.small']];
+const HERO_IMPACTS: readonly (readonly [number, string])[] = [[25, 'hero.impact.mega'], [15, 'hero.impact.large'], [5, 'hero.impact'], [0, 'hero.impact.small']];
+
+export function impactOf(damage: number, hero: boolean): string {
+  const table = hero ? HERO_IMPACTS : MINION_IMPACTS;
+  for (const [from, key] of table) if (damage >= from) return key;
+  return (table[table.length - 1] as readonly [number, string])[1];
+}
+
+/**
+ * Where the effects of `Card_Play_Ally_SummonIn` land: its dust and land motes start at 0.983 s (FSM `BIRTH`), the
+ * minion lands `CLIENT.spawn` after its summon starts; the effect starts that much earlier.
+ */
+const SUMMON_LAND = 983;
+/** `Card_Play_Ally_Death`: the debris fly 0.5 s after `Birth` (its FSM), when the portrait is gone (video 15.78 s). */
+const DEATH_DEBRIS = 500;
+/** `Card_Play_Ally_DeathRattle_Death`: the spell 0.58 s after the impact, the minion gone 1.05 s after it (R5). */
+const DEATHRATTLE_LEAD = VIDEO.impactToDeath - 580;
+/** `Card_Play_Ally_DivineShield` `Death`: the shards fly 0.6 s into it, as the shield breaks. */
+const SHIELD_SHARDS = 600;
+/** A knocked-out hero cracks this long after the hit (video 879.75 -> 880.1). */
+const HERO_CRACKS = 350;
+/** The buff's looping motes stop when its birth ends (the enchantment's `Death` is the game's). */
+const BUFF_LENGTH = 1.2;
+/** `Bacon_Purchase_AE_CoinThrow`: the coins fly 0.35 s into `Coin Toss`. */
+const COINS_AT = 350;
+
+const memo = new WeakMap<Timeline, readonly FxEvent[]>();
+
+/** The object as it stands `ms` into the step (a fresh state per distinct time). */
+class Sampler {
+  private readonly states = new Map<number, SceneState>();
+  private readonly tl: Timeline;
+
+  constructor(tl: Timeline) {
+    this.tl = tl;
+  }
+
+  at(key: string, ms: number): Obj | undefined {
+    const t = Math.min(Math.max(ms, 0), this.tl.duration);
+    let s = this.states.get(t);
+    if (!s) this.states.set(t, (s = t >= this.tl.duration ? this.tl.next : sceneAt(this.tl, t)));
+    return s.objects[key] ?? this.tl.prev.objects[key] ?? this.tl.next.objects[key];
+  }
+}
+
+function placeOf(o: Obj, yaw = 0): Place {
+  return { at: [o.x, o.y + o.lift, o.z], yaw, scale: o.scale };
+}
+
+/** Yaw (degrees) that turns an effect root's −Z towards `from` (the impact faces its attacker). */
+function facing(to: Obj, from: Obj): number {
+  const dx = from.x - to.x, dz = from.z - to.z;
+  return dx === 0 && dz === 0 ? 0 : (Math.atan2(-dx, -dz) * 180) / Math.PI;
+}
+
+/** The path of `key` from `start` (ms) in the step, sampled on the grid: offsets from where it was then. */
+function pathOf(tl: Timeline, key: string, start: number): Motion {
+  const n = Math.max(2, Math.ceil((tl.duration - start) / (STEP * 1000)) + 2);
+  const xs = new Float64Array(n * 3);
+  let into: SceneState | undefined;
+  let x0 = 0, y0 = 0, z0 = 0;
+  for (let i = 0; i < n; i++) {
+    const ms = Math.min(tl.duration, start + i * STEP * 1000);
+    into = ms >= tl.duration ? tl.next : sceneAt(tl, ms, into === tl.next ? undefined : into);
+    const o = into.objects[key] ?? tl.next.objects[key] ?? tl.prev.objects[key];
+    if (!o) continue;
+    if (i === 0) { x0 = o.x; y0 = o.y + o.lift; z0 = o.z; }
+    xs[i * 3] = o.x - x0; xs[i * 3 + 1] = o.y + o.lift - y0; xs[i * 3 + 2] = o.z - z0;
+  }
+  return (t, out) => {
+    const f = Math.min(Math.max(t / STEP, 0), n - 1);
+    const i = Math.min(Math.floor(f), n - 2);
+    const u = f - i;
+    for (let k = 0; k < 3; k++) out[k] = (xs[i * 3 + k] as number) + ((xs[(i + 1) * 3 + k] as number) - (xs[i * 3 + k] as number)) * u;
+    return true;
+  };
+}
+
+/** Divine shields lost in the step. */
+function popped(tl: Timeline): string[] {
+  return Object.entries(tl.prev.objects).filter(([key, a]) => a.shield === 1 && tl.next.objects[key]?.shield === 0).map(([key]) => key);
+}
+
+/** The step's effects, worked out once per timeline. */
+export function fxEvents(tl: Timeline, step: BgStep, index: number): readonly FxEvent[] {
+  let list = memo.get(tl);
+  if (!list) memo.set(tl, (list = build(tl, step, index)));
+  return list;
+}
+
+function build(tl: Timeline, step: BgStep, index: number): FxEvent[] {
+  const out: FxEvent[] = [];
+  const { prev, next } = tl;
+  const kind = step.frame.kind;
+  const turn = boardTurnAt(tl);
+  const sampler = new Sampler(tl);
+  const add = (effect: string, key: string, start: number, place: Place, extra: Partial<Pick<FxEvent, 'run' | 'stopAt' | 'motion'>> = {}): void => {
+    const board = turn !== null && start >= turn ? next.board : prev.board;
+    out.push({ effect, key, start, seed: hashOf(index, key, effect, Math.round(start)), place, board, ...extra });
+  };
+  const actor = step.frame.actor ? `c${String(step.frame.actor.id)}` : null;
+  const target = step.frame.target ? `c${String(step.frame.target.id)}` : null;
+  const impact = tl.impact;
+
+  // Attacks: the impact by damage at the defender, facing the attacker; the attacker's lunge; poison on the hit.
+  if (kind === 'Attack' && actor && target && impact !== null) {
+    const a = prev.objects[actor] ?? next.objects[actor];
+    const d = prev.objects[target] ?? next.objects[target];
+    if (a && d) {
+      const hero = a.kind === 'hero';
+      add(impactOf(a.attack, hero), target, impact, placeOf(d, facing(d, a)));
+      if (!hero) {
+        const throwAt = CLIENT.attackBirth;
+        const from = sampler.at(actor, throwAt) ?? a;
+        const path = pathOf(tl, actor, throwAt);
+        add(a.side === 'O' ? 'attack.opponent' : 'attack', actor, throwAt, placeOf(from), { motion: () => path });
+      }
+      const at = sampler.at(actor, impact) ?? a;
+      if (a.poisonous && d.kind === 'minion') add('poisonous', actor, impact, placeOf(at));
+      else if (a.venomous && next.objects[actor]?.venomous === false) add('poison.bottle', actor, impact, placeOf(at));
+    }
+  }
+
+  // A divine shield breaks as the choreography breaks it.
+  if (impact !== null && kind !== 'CombatEnd') {
+    for (const key of popped(tl)) {
+      const o = prev.objects[key] as Obj;
+      add('divine.shield.pop', key, impact + VIDEO.shieldHold - SHIELD_SHARDS, placeOf(o));
+    }
+  }
+
+  // Deaths: the debris as the portrait goes, the red smoke of a deathrattle just before.
+  const dying = new Set<string>();
+  for (const tr of tl.tracks) {
+    if (tr.lane !== 'death' || tr.prop !== 'alpha') continue;
+    const o = prev.objects[tr.key];
+    if (!o || o.kind !== 'minion' || dying.has(tr.key)) continue;
+    dying.add(tr.key);
+    const at = sampler.at(tr.key, tr.start) ?? o;
+    add('death', tr.key, tr.start - DEATH_DEBRIS, placeOf(at));
+    if (o.deathrattle) add('deathrattle', tr.key, tr.start - DEATHRATTLE_LEAD, placeOf(at));
+  }
+
+  // Summons: the motes around the card's edge, the dust as it lands; a reborn minion its own glow.
+  const rebornFrom = new Map<string, Obj>();
+  for (const key of dying) {
+    const o = prev.objects[key] as Obj;
+    if (o.reborn) rebornFrom.set(`${o.side ?? ''}|${o.cardId}`, o);
+  }
+  for (const tr of tl.tracks) {
+    if (tr.lane !== 'summon' || tr.prop !== 'alpha') continue;
+    const o = next.objects[tr.key];
+    if (!o) continue;
+    const effect = o.golden ? 'summon.premium' : o.side === 'O' || o.side === 'B' ? 'summon.opponent' : 'summon';
+    add(effect, tr.key, tr.start + CLIENT.spawn - SUMMON_LAND, placeOf(o));
+    if (rebornFrom.has(`${o.side ?? ''}|${o.cardId}`)) add('reborn', tr.key, tr.start, placeOf(o));
+  }
+  // A minion played from the hand lands on the table.
+  if (kind === 'Play' && actor) {
+    const z = next.objects[actor];
+    const a = prev.objects[actor];
+    if (z?.kind === 'minion' && (!a || a.kind === 'hand')) add(z.golden ? 'summon.premium' : 'summon', actor, KIND_MS.Play - SUMMON_LAND, placeOf(z));
+  }
+  // Bob hands out a row: each offer lands in its slot.
+  if (kind === 'Refresh' || kind === 'TurnStart') {
+    for (const tr of tl.tracks) {
+      if (tr.lane !== 'main' || tr.prop !== 'alpha' || tr.to !== 1 || tr.key in prev.objects) continue;
+      const o = next.objects[tr.key];
+      if (o?.side !== 'B' || o.kind !== 'minion') continue;
+      add('summon.opponent', tr.key, tr.start + VIDEO.rowIn - SUMMON_LAND, placeOf(o));
+    }
+  }
+
+  // Buffs, a taunt or windfury gained.
+  const pulsed = new Set<string>();
+  for (const tr of tl.tracks) {
+    if (tr.lane !== 'pulse' || tr.prop !== 'pop' || pulsed.has(tr.key)) continue;
+    const o = next.objects[tr.key];
+    if (o?.kind !== 'minion') continue;
+    pulsed.add(tr.key);
+    add('buff', tr.key, tr.start, placeOf(o), { stopAt: BUFF_LENGTH });
+  }
+  for (const [key, z] of Object.entries(next.objects)) {
+    const a = prev.objects[key];
+    if (!a || z.kind !== 'minion' || a.kind !== 'minion') continue;
+    const when = (prop: 'taunt' | 'windfury'): number => tl.tracks.find((tr) => tr.key === key && tr.prop === prop)?.start ?? 0;
+    if (z.taunt && !a.taunt) add('taunt', key, when('taunt'), placeOf(z));
+    if (z.windfury && !a.windfury) add('windfury.burst', key, when('windfury'), placeOf(z));
+  }
+
+  // Triggers flash their source.
+  if (kind === 'Trigger' && actor) {
+    const o = prev.objects[actor] ?? next.objects[actor];
+    if (o) add('trigger', actor, 0, placeOf(o));
+  }
+
+  // The tavern: coins of a purchase fly to Bob, a sale's coins rise off the minion, a freeze sweeps Bob's row.
+  if (kind === 'Buy') add('coins.buy', '', PART.buyFlight - COINS_AT, { at: [0, 0, 0], yaw: 0, scale: 1 });
+  if (kind === 'Sell' && actor) {
+    const o = prev.objects[actor];
+    if (o) add('sell', actor, 0, placeOf(o));
+  }
+  if (kind === 'Freeze') {
+    const frozen = Object.values(next.objects).filter((o) => o.frozen && prev.objects[o.key]?.frozen === false && o.kind === 'minion');
+    if (frozen.length > 0) {
+      add('freeze', '', 0, { at: [OPPOSING_PLAY.center[0], OPPOSING_PLAY.center[1], OPPOSING_PLAY.center[2]], yaw: 0, scale: 1 });
+      frozen.sort((x, y) => x.x - y.x).forEach((o, i) => { add('frozen', o.key, KIND_MS.Freeze / 2 + i * 60, placeOf(o)); });
+    }
+  }
+  // A triple: the golden card comes together in the hand.
+  for (const o of Object.values(next.objects)) {
+    if (o.kind === 'hand' && o.golden && !(o.key in prev.objects)) add('triple.merge', o.key, 0, placeOf(o), { run: 'hand' });
+  }
+
+  // The combat's end: the hero's hit by the damage, and a hero knocked out by it.
+  if (kind === 'CombatEnd' && impact !== null) {
+    const won = step.frame.result === 'WIN';
+    const amount = won ? step.frame.dealt : step.frame.taken;
+    const heroes = Object.values(prev.objects).filter((o) => o.kind === 'hero');
+    const ours = heroes.find((o) => o.side === 'L');
+    const theirs = heroes.find((o) => o.side === 'O');
+    if (ours && theirs && amount > 0) {
+      const [hitter, hit] = won ? [ours, theirs] : [theirs, ours];
+      add(impactOf(amount, true), hit.key, impact, placeOf(hit, facing(hit, hitter)));
+      if (hit.health + hit.armor <= amount) add('hero.death', hit.key, impact + HERO_CRACKS, placeOf(hit));
+    }
+  }
+  return out;
+}
+
+/** An effect playing in a frame: its event and the time into it (s). Rows are reused from frame to frame. */
+export interface FxAt {
+  event: FxEvent;
+  t: number;
+}
+
+/** What the frame needs of the steps: their timelines, events and lengths. */
+export interface FxSteps {
+  readonly count: number;
+  events(i: number): readonly FxEvent[];
+  duration(i: number): number;
+}
+
+/** A carried effect is followed back at most this far (ms x1): every effect of the pack is over by then. */
+export const CARRY_LIMIT = 6000;
+
+/**
+ * The effects of step `step` at `t` ms (x1) into it, steps `from`..`step` having played right on one after another:
+ * its own events and what is left of the earlier ones, over the board `board` only. Written into the first rows of
+ * `out` (made once, then reused); returns how many.
+ */
+export function playingAt(steps: FxSteps, step: number, t: number, from: number, board: SceneState['board'], out: FxAt[]): number {
+  let n = 0;
+  let offset = t;
+  for (let i = step; i >= Math.max(from, 0); i--) {
+    if (i < step) offset += steps.duration(i);
+    if (offset > CARRY_LIMIT + steps.duration(i)) break;
+    for (const event of steps.events(i)) {
+      if (event.board !== board) continue;
+      const te = (offset - event.start) / 1000;
+      if (te < 0) continue;
+      const row = out[n];
+      if (row) {
+        row.event = event;
+        row.t = te;
+      } else {
+        out.push({ event, t: te });
+      }
+      n++;
+    }
+  }
+  return n;
+}
