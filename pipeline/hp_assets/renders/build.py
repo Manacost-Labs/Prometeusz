@@ -24,6 +24,7 @@ from hp_assets.cards import fetch_bytes
 from hp_assets.manifest import write_manifest
 from hp_assets.renders import BUILD, RenderError, build_renders, english_cards
 from hp_assets.renders.golden import ComposeError, GoldenRenders, card_texts, golden_minions
+from hp_assets.text import TextError
 
 
 class NoPack(Exception):
@@ -129,7 +130,7 @@ def main(argv: list[str] | None = None) -> int:
     except hs.ClientRunning as error:
         print(error, file=sys.stderr)
         return hs.EXIT_CLIENT_RUNNING
-    except (NoPack, RenderError, BuildError, ComposeError, hs.ClientError, OSError) as error:
+    except (NoPack, RenderError, BuildError, ComposeError, TextError, hs.ClientError, OSError) as error:
         print(error, file=sys.stderr)
         return 1
     count, missing = section["count"], section["missing"]

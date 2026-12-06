@@ -1,10 +1,15 @@
 """Golden cards composed from the client's golden hand card (P2f): the painter, the card text, the renders step."""
 
+import json
+import shutil
+
 import numpy as np
 import pytest
 from PIL import Image
 from text_fakes import face
 
+from hp_assets import renders
+from hp_assets.build import stage_from
 from hp_assets.manifest import lossless_webp
 from hp_assets.renders import build_renders
 from hp_assets.renders.golden import (
@@ -120,6 +125,30 @@ def test_card_text_keeps_bold_and_italic_and_drops_the_number_marks():
     assert all(t.italic for t in paragraphs[1])
 
 
+@pytest.mark.parametrize(("raw", "locale", "text", "manual"), [
+    # BG33_884_G ruRU: the form after 6 is "many"
+    ("применяет 6 |4(кровавый самоцвет,кровавых самоцвета,кровавых самоцветов) ко всем", "ruRU",
+     "применяет 6 кровавых самоцветов ко всем", False),
+    # BG36_520_G ruRU: [x] in the middle with its padding, 2 is "few"
+    ("он откроется [x]\u00a0\u00a0на 2 |4(ход,хода,ходов) раньше.", "ruRU",  # noqa: RUF001 - Russian beside [x]
+     "он откроется на 2 хода раньше.", False),
+    # 1, 11 and 21 in Russian; the number inside <b>
+    ("<b>1</b> |4(ход,хода,ходов), 11 |4(ход,хода,ходов), 21 |4(ход,хода,ходов)", "ruRU",
+     "<b>1</b> ход, 11 ходов, 21 ход", False),
+    # BG34_639_G enUS
+    ("[x]After this is in your hand for\n2 turns.\n<i>(2 |4(turn, turns) left!)</i>", "enUS",
+     "After this is in your hand for\n2 turns.\n<i>(2 turns left!)</i>", True),
+    ("<i>(1 |4(turn, turns) left!)</i>", "enUS", "<i>(1 turn left!)</i>", False),
+    # BG_BT_258_G: the counter the game fills goes with its parentheses
+    ("In 2 turns, gain +10/+12 and <b>Taunt</b>. <i>({0} left)</i>", "enUS",
+     "In 2 turns, gain +10/+12 and <b>Taunt</b>.", False),
+    ("Через 2 хода получает\n+10/+12. <i>(Еще {0})</i>", "ruRU", "Через 2 хода получает\n+10/+12.", False),
+])
+def test_card_text_reads_as_the_card_in_the_hand(raw, locale, text, manual):
+    """QA P2f Q1: no HearthstoneJSON markup is drawn."""
+    assert card_text(raw, locale) == (text, manual)
+
+
 def test_the_description_wraps_at_words_unless_the_card_breaks_its_own_lines():
     chain = Chain([face()])
     text = "After you play a Demon, deal 1 damage to your hero and gain +2/+2, twice."
@@ -131,19 +160,19 @@ def test_the_description_wraps_at_words_unless_the_card_breaks_its_own_lines():
 
 
 class FakeGolden:
-    """GoldenRenders' surface for the renders step: draws a flat colour per card and language."""
+    """GoldenRenders' surface for the renders step: draws a flat colour per card, language and version."""
 
-    def __init__(self, cards_drawn):
+    def __init__(self, cards_drawn, version="1"):
         self.cards_drawn, self.composer, self.drawn, self.prepared = list(cards_drawn), None, [], []
-        self.version = "1"
+        self.version = version
 
-    def prepare(self, image):
-        self.prepared.append(image.size)
+    def prepare(self, image, fit=None):
+        self.prepared.append(image.size if image is not None else fit)
         self.composer = object()
 
     def picture(self, card, locale, lang):
         self.drawn.append((card, lang))
-        return Image.new("RGBA", (512, 776), (200, 160, 40, 255))
+        return Image.new("RGBA", (512, 776), (200, 160, 10 * int(self.version), 255))
 
     def stamp(self, card, locale, lang):
         return f"{card}:{self.version}"
@@ -167,12 +196,18 @@ def png(colour=(30, 90, 200, 255)) -> bytes:
     return buffer.getvalue()
 
 
-def renders_of(tmp_path, golden, asked):
+@pytest.fixture(autouse=True)
+def fit_card(monkeypatch):
+    """The synthetic cards' normal minion is the reference the golden cards are fitted on."""
+    monkeypatch.setattr(renders, "FIT_CARD", "BG19_010")
+
+
+def renders_of(tmp_path, golden, asked, root=None, serve=True):
     def fetch(url):
         asked.append(url)
-        return png() if "/bgs/" in url and url.endswith("/BG19_010.png") else None
+        return png() if serve and "/bgs/" in url and url.endswith("/BG19_010.png") else None
 
-    return build_renders(tmp_path / "pack", tmp_path / "cache", CARDS, "latest", "37.2.0.1", 1, fetch,
+    return build_renders(root or tmp_path / "pack", tmp_path / "cache", CARDS, "latest", "37.2.0.1", 1, fetch,
                          log=lambda _: None, english=ENGLISH, cdn_source=lambda card: False, golden=golden)
 
 
@@ -205,6 +240,40 @@ def test_a_rebuild_draws_no_unchanged_golden_card_again_and_a_changed_one_once(t
     changed.version = "2"
     renders_of(tmp_path, changed, [])
     assert changed.drawn == [("BG19_010_G", "ru"), ("BG19_010_G", "en")]
+
+
+def test_a_build_that_failed_after_drawing_draws_the_card_again(tmp_path):
+    """Review P2f M1: the digests of a staging copy that never went live must not keep the live pack's older
+    picture: a later build with the same inputs draws it again."""
+    live = tmp_path / "pack"
+    renders_of(tmp_path, FakeGolden(["BG19_010_G"], "1"), [], live)
+    stage = tmp_path / "stage"
+    stage_from(live, stage)
+    renders_of(tmp_path, FakeGolden(["BG19_010_G"], "2"), [], stage)
+    shutil.rmtree(stage)  # verify failed, the game started: the staging copy is dropped
+    stage_from(live, stage)
+    again = FakeGolden(["BG19_010_G"], "2")
+    renders_of(tmp_path, again, [], stage)
+    assert again.drawn == [("BG19_010_G", "ru"), ("BG19_010_G", "en")]
+    with Image.open(stage / "renders" / "en" / "BG19_010_G.webp") as image:
+        assert abs(image.convert("RGBA").getpixel((10, 10))[2] - 20) <= 4  # version 2, lossy; version 1 is 10
+
+
+def test_without_the_reference_render_the_earlier_fit_stands_and_without_one_nothing_is_composed(tmp_path):
+    """Review P2f m4: the fit does not follow whichever render a run got."""
+    root = tmp_path / "pack"
+    (root).mkdir()
+    (root / "manifest.json").write_text(json.dumps({"renders": {"composed": {"fit": {
+        "ppu": 208.0, "x0": -1.2, "top": 1.8}}}}), encoding="utf-8")
+    golden = FakeGolden(["BG19_010_G"])
+    section = renders_of(tmp_path, golden, [], root, serve=False)
+    assert golden.prepared == [Fit(208.0, -1.2, 1.8)]
+    assert section["composed"]["cards"] == ["BG19_010_G"]
+    nothing = FakeGolden(["BG19_010_G"])
+    (root / "manifest.json").write_text("{}", encoding="utf-8")
+    section = renders_of(tmp_path / "other", nothing, [], tmp_path / "other" / "pack", serve=False)
+    assert nothing.prepared == [] and section["composed"]["cards"] == []
+    assert section["missing"]["en"] == ["BG19_010", "BG19_010_G"]
 
 
 def test_a_golden_card_no_longer_composed_loses_its_file_and_is_missing(tmp_path):

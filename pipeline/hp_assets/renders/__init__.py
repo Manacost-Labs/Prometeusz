@@ -30,7 +30,7 @@ from PIL import Image
 from hp_assets import cards as card_source
 from hp_assets.cards import USER_AGENT, fetch_bytes
 from hp_assets.client import no_guard
-from hp_assets.manifest import remove_unlisted, write_if_changed
+from hp_assets.manifest import remove_unlisted, sha256_hex, write_if_changed
 
 RENDER_URL = "https://art.hearthstonejson.com/v1/{kind}/{version}/{locale}/512x/{card_id}.png"
 KINDS = ("bgs", "render")  # HearthstoneJSON's render folders, asked in this order
@@ -59,6 +59,9 @@ PATCH_DAY_MISSING_DAYS = 1  # until then (patch day): new cards may get their re
 PROBE_DAYS = 1
 CDN_DAYS = 1
 PROBES = 3
+# The normal minion whose bgs render places the golden cards in HearthstoneJSON's frame (review P2f m4: one card
+# for every build, so the fit does not follow whichever render a run fetched).
+FIT_CARD = "BGS_004"
 ERROR_SHARE = 0.02  # more cards than this losing or not getting a render (failed requests) stop the build
 
 
@@ -366,32 +369,45 @@ def english_cards(cache: Path, cards_version: str, fetch, log=print, locale: str
     return cards
 
 
-def compose_golden(golden, chosen: dict[str, tuple[Path, str]], cards: dict[str, dict], target_dir: Path,
-                   locale: str, lang: str, stamps: dict, log=print) -> dict[str, tuple[int, int]]:
-    """The golden cards `golden` (`renders.golden.GoldenRenders`) composes, written to `target_dir`; a card whose
-    inputs did not change since its file was written (`stamps`) is not drawn again."""
+def previous_fit(root: Path):
+    """The fit the pack's golden cards were placed with (`renders.composed.fit` of the manifest in `root`)."""
+    from hp_assets.renders.golden import Fit
+
+    fit = ((read_json(root / "manifest.json").get("renders") or {}).get("composed") or {}).get("fit")
+    return Fit(fit["ppu"], fit["x0"], fit["top"]) if isinstance(fit, dict) and fit.get("ppu") else None
+
+
+def compose_golden(golden, chosen: dict[str, tuple[Path, str]], root: Path, target_dir: Path, locale: str,
+                   lang: str, stamps: dict, log=print) -> dict[str, tuple[int, int]]:
+    """The golden cards `golden` (`renders.golden.GoldenRenders`) composes, written to `target_dir`. A card is drawn
+    again unless its file is the one written last time (`stamps`: input digest and the file's sha256, so a build
+    that failed after drawing does not leave the live pack's older picture standing, review P2f M1)."""
     if golden.composer is None:
-        reference = next((path for card, (path, kind) in sorted(chosen.items())
-                          if kind == "bgs" and cards[card].get("type") == "MINION" and not cards[card].get("normal")),
-                         None)
-        if reference is None:
-            log("Golden cards: no bgs render of a minion to fit the card on, none composed")
+        path, kind = chosen.get(FIT_CARD, (None, None))
+        fit = previous_fit(root)
+        if kind == "bgs":
+            with Image.open(path) as image:
+                golden.prepare(image.convert("RGBA"))
+        elif fit is not None:  # the reference render is not at hand (offline, a failed request): keep the place
+            log(f"Golden cards: no bgs render of {FIT_CARD}, the earlier fit stands")
+            golden.prepare(None, fit)
+        else:
+            log(f"Golden cards: no bgs render of {FIT_CARD} to fit the card on and no earlier fit, none composed")
             return {}
-        with Image.open(reference) as image:
-            golden.prepare(image.convert("RGBA"))
     sizes: dict[str, tuple[int, int]] = {}
     drawn = 0
     for card in golden.cards_drawn:
         target = target_dir / f"{card}.webp"
         stamp = golden.stamp(card, locale, lang)
-        if target.is_file() and stamps.get(lang, {}).get(card) == stamp:
+        if target.is_file() and stamps.get(lang, {}).get(card) == [stamp, sha256_hex(target.read_bytes())]:
             with Image.open(target) as image:
                 sizes[card] = image.size
             continue
-        picture = golden.picture(card, locale, lang)
-        write_if_changed(target, render_webp(picture))
-        stamps.setdefault(lang, {})[card] = stamp
-        sizes[card] = picture.size
+        data = render_webp(golden.picture(card, locale, lang))
+        write_if_changed(target, data)
+        stamps.setdefault(lang, {})[card] = [stamp, sha256_hex(data)]
+        with Image.open(target) as image:
+            sizes[card] = image.size
         drawn += 1
     log(f"Golden cards {locale}: {len(sizes)} composed ({drawn} drawn now)")
     return sizes
@@ -439,7 +455,7 @@ def build_renders(root: Path, cache: Path, cards: dict[str, dict], cards_version
                              kept | drawn)
         if composed:
             guard()
-            done = compose_golden(golden, chosen, cards, target_dir, locale, lang, stamps, log)
+            done = compose_golden(golden, chosen, root, target_dir, locale, lang, stamps, log)
             for card in drawn - set(done):  # composed before, not now: the file goes
                 (target_dir / f"{card}.webp").unlink()
                 sizes[lang].pop(card, None)

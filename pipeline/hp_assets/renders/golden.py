@@ -26,7 +26,7 @@ from PIL import Image, ImageDraw
 
 from hp_assets.manifest import sha256_hex
 from hp_assets.mesh import View, rasterise
-from hp_assets.text import Chain, Style, draw, layout, node_matrix, style_of
+from hp_assets.text import EM_SCALE, OUTLINE_EM, Chain, Style, draw, layout, node_matrix, style_of
 
 ACTOR = "hand.minion.premium"
 NORMAL_ACTOR = "hand.minion"
@@ -283,13 +283,55 @@ def to_image(colour: np.ndarray) -> Image.Image:
 TAG = re.compile(r"(</?[bi]>)")
 
 
-def card_text(raw: str) -> tuple[str, bool]:
-    """HearthstoneJSON text -> (text with <b>/<i> kept, manual breaks only). `[x]` means the breaks are the card's
-    own; `$`, `#` mark numbers the game changes (spell damage), `_` a non-breaking space."""
+PLURAL = re.compile(r"\|4\(([^)]*)\)")
+COUNTER = re.compile(r"\{\d+\}")
+NUMBER = re.compile(r"(\d+)\D*$")
+NBSP = "\u00a0"
+
+
+def plural_form(number: int, forms: list[str], locale: str) -> str:
+    """The client's `|4(...)` form for `number`: ruRU one / few / many (1, 2-4, else; 11-14 are many), other locales
+    one / other."""
+    if locale == "ruRU":
+        if number % 10 == 1 and number % 100 != 11:
+            index = 0
+        elif 2 <= number % 10 <= 4 and not 12 <= number % 100 <= 14:
+            index = 1
+        else:
+            index = 2
+    else:
+        index = 0 if number == 1 else 1
+    return forms[min(index, len(forms) - 1)].strip()
+
+
+def card_text(raw: str, locale: str = "enUS") -> tuple[str, bool]:
+    """HearthstoneJSON text -> (text with <b>/<i> kept, manual breaks only), as the card in the hand reads it (QA
+    P2f Q1). `[x]` at the start means the breaks are the card's own; a later one (and the non-breaking spaces padding
+    it) joins two texts and goes. `|4(one,few,many)` takes the form of the number before it. A counter `{N}` the game
+    fills during play goes with the parentheses around it. `$`, `#` mark numbers the game changes (spell damage), `_`
+    is a non-breaking space."""
     manual = raw.startswith("[x]")
-    text = raw.removeprefix("[x]").replace("$", "").replace("#", "").replace("_", "\u00a0")
+    text = raw.removeprefix("[x]").replace("$", "").replace("#", "").replace("_", NBSP)
+    text = re.sub(rf"[ {NBSP}]*\[x\][ {NBSP}]*", " ", text)
     text = re.sub(r"</?(?!b>|i>|/b>|/i>)[^>]*>", "", text)  # other tags (none in 37.2)
-    return text, manual
+
+    def form(match: re.Match) -> str:
+        before = NUMBER.search(re.sub(r"<[^>]*>", "", text[:match.start()]))
+        return plural_form(int(before.group(1)) if before else 2, match.group(1).split(","), locale)
+
+    text = PLURAL.sub(form, text)
+    while counter := COUNTER.search(text):
+        start, end = text.rfind("(", 0, counter.start()), text.find(")", counter.end())
+        if start < 0 or end < 0:
+            text = text[:counter.start()] + text[counter.end():]
+            continue
+        end += 1
+        if text[:start].endswith("<i>") and text[end:].startswith("</i>"):
+            start, end = start - 3, end + 4
+        text = text[:start].rstrip(" " + NBSP) + text[end:]
+    if not manual:  # the spaces a removed [x] leaves at a line break; a manual text keeps its own indents
+        text = re.sub(rf"[ {NBSP}]*\n[ {NBSP}]*", "\n", text)
+    return text.strip(" " + NBSP), manual
 
 
 @dataclass(frozen=True)
@@ -530,7 +572,7 @@ class Composer:
         box = style.box
         if card.races and fields.get("m_Underwear"):
             box = (box[0], box[1] * (1 - float(fields.get("m_UnderwearHeight", 0.2))))
-        text, manual = card_text(card.text)
+        text, manual = card_text(card.text, locale)
         picture, unit = rich_picture(text, manual, style, chain, box)
         lift = (style.box[1] - box[1]) / 2  # the block stays above the race plate
         place(canvas, picture, unit, matrix @ np.array([[1, 0, 0, 0], [0, 1, 0, lift], [0, 0, 1, 0], [0, 0, 0, 1]]),
@@ -579,7 +621,7 @@ def golden_minions(cards: dict[str, dict]) -> list[str]:
     return sorted(card for card, data in cards.items() if data.get("type") == "MINION" and data.get("normal"))
 
 
-COMPOSE_VERSION = 1  # raise when the drawing changes: every golden card is drawn again
+COMPOSE_VERSION = 2  # raise when the drawing changes: every golden card is drawn again (2: the text's markup, QA Q1)
 BELWE = "essential_base_global-content-0.unity3d:Belwe_Outline"
 FRANKLIN = "essential_base_global-content-0.unity3d:FranklinGothic"
 
@@ -595,11 +637,13 @@ class GoldenRenders:
         self.composer: Composer | None = None
         self.scene_sha = ""
         self.races: dict[str, dict[str, str]] = {}
+        self._fonts: dict[str, list[str]] = {}
         self.cards_drawn = [card for card in golden_minions(cards)
                             if (root / "art" / f"{art.get('alias', {}).get(card, card)}.webp").is_file()]
 
-    def prepare(self, bgs_render: Image.Image) -> Fit:
-        """Reads the scene and fits it on a `bgs` render of a normal minion; before the first picture."""
+    def prepare(self, bgs_render: Image.Image | None, fit: Fit | None = None) -> Fit:
+        """Reads the scene and fits it on the `bgs` render of the reference minion (or takes `fit`, the pack's own from
+        an earlier build); before the first picture."""
         scene_file = self.root / "scene" / "scene.json"
         if not scene_file.is_file():
             raise ComposeError(f"{scene_file} is missing: the golden cards are drawn from the pack's scene")
@@ -614,7 +658,10 @@ class GoldenRenders:
         pools = [[scene.meshes[n["mesh"]] for n in nodes], [scene.materials[m] for m in materials],
                  [scene.textures[t] for t in textures if t in scene.textures]]
         self.scene_sha = sha256_hex(json.dumps([used, pools], sort_keys=True).encode("utf-8"))
-        fit = fit_layout(scene, bgs_render)
+        if fit is None:
+            if bgs_render is None:
+                raise ComposeError("no bgs render and no earlier fit to place the golden cards with")
+            fit = fit_layout(scene, bgs_render)
         self.composer = Composer(scene, fit, self.fonts)
         tags = race_tags({card: self.cards[card] for card in self.cards_drawn})
         self.races = {locale: self.strings(locale, tags) for locale in self.texts}
@@ -636,13 +683,23 @@ class GoldenRenders:
                         art_image(self.root, self.art, card))
         return self.composer.compose(golden, locale)
 
+    def font_digest(self, locale: str) -> list[str]:
+        """The fonts of the language by their bytes (memory only), once per language."""
+        if locale not in self._fonts:
+            self._fonts[locale] = [f"{face.source}:{sha256_hex(face.data)[:16]}" for ref in (BELWE, FRANKLIN)
+                                   for face in self.fonts(ref, locale).faces]
+        return self._fonts[locale]
+
     def stamp(self, card: str, locale: str, lang: str) -> str:
-        """A digest of what the card's picture is drawn from: a card whose digest is unchanged is not drawn again."""
+        """A digest of what the card's picture is drawn from: a card whose digest is unchanged is not drawn again.
+        It covers the drawing (`COMPOSE_VERSION`, the text constants), the scene, the fit, the fonts' bytes, the
+        card's name, text, client race names, tier, stats and portrait (QA P2f Q2)."""
         data = self.cards[card]
         art = self.root / "art" / f"{self.art.get('alias', {}).get(card, card)}.webp"
-        fonts = [face.source for ref in (BELWE, FRANKLIN) for face in self.fonts(ref, locale).faces]
-        inputs = [COMPOSE_VERSION, self.scene_sha, self.composer.fit.json() if self.composer else None, fonts,
-                  data["name"][lang], self.texts.get(locale, {}).get(card, ""), data.get("races"), self.tier(card),
+        constants = [EM_SCALE, OUTLINE_EM, TEXT_PX, NAME_TEXTURE, BOLD_EM, ITALIC_SHEAR, STAT_SIZE, SUPERSAMPLE]
+        inputs = [COMPOSE_VERSION, constants, self.scene_sha, self.composer.fit.json() if self.composer else None,
+                  self.font_digest(locale), data["name"][lang], self.texts.get(locale, {}).get(card, ""),
+                  race_names(data.get("races", []), self.races.get(locale, {})), self.tier(card),
                   data.get("attack"), data.get("health"), sha256_hex(art.read_bytes())]
         return sha256_hex(json.dumps(inputs, ensure_ascii=False).encode("utf-8"))[:16]
 
