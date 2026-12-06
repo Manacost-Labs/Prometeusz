@@ -25,6 +25,8 @@ export interface ActorContext {
   image(key: string): THREE.Texture | null;
   /** Golden card id of a normal card (for renders). */
   goldenOf(cardId: string): string;
+  /** The hero a hero skin belongs to (the pack's cards.json `parent`); '' when the pack does not say. */
+  heroOf?: (cardId: string) => string;
   /** The screens' actors (screens/): offered cards and screen objects; null leaves the kind to this file. */
   actor?: (kind: ObjKind, ctx: ActorContext) => Actor | null;
   /**

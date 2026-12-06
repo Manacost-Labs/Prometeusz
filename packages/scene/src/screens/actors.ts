@@ -385,10 +385,15 @@ export class ScreenActor extends Actor {
     };
   }
 
-  /** The name on a hero's ribbon: its hero's, not its skin's (recording 0:02: "N'Zoth" over `…HERO_93_SKIN_D`). */
+  /**
+   * The name on a hero's ribbon: its hero's, not its skin's (recording 0:02: "N'Zoth" over `…HERO_93_SKIN_D`). The hero
+   * is the skin's `parent` in the pack's cards.json; a pack without it: the id without `_SKIN_…` (wrong for 23 skins
+   * of 37.2, review P2f m1); its own name when the pack has no picture of the hero's.
+   */
   private nameKey(cardId: string): string {
     if (!cardId) return '';
-    const base = TEXT.name(cardId.replace(/_SKIN_[A-Z0-9]+$/, ''));
+    const hero = this.ctx.heroOf?.(cardId) || cardId.replace(/_SKIN_[A-Z0-9]+$/, '');
+    const base = TEXT.name(hero);
     return this.ctx.text?.(base) ? base : TEXT.name(cardId);
   }
 

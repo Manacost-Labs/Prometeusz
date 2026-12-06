@@ -25,7 +25,8 @@ TASK-2026-12-05-web-replay-player. Reference: the owner's recording (`reference-
   with its token (no price: the file has none); the banner `Mulligan_Banner_Choose` (`BannerBacon`, the Timewarp and
   Deity medallions of the recording) with "Choose a Hero"; Confirm grey (`ButtonFloaty_Desaturate`) until the pick, blue
   after it. Places: heroes 966 ± 344 px at y 460, the banner's medallion at (710, 160), Confirm at (963, 852). The name
-  on a skin's ribbon is its hero's (`heroName.<id without _SKIN_*>`, 0:02: "N'Zoth"); the word on Reroll fills its
+  on a skin's ribbon is its hero's (0:02: "N'Zoth"): the skin's `parent` in the pack's cards.json (P2f), else the id
+  without `_SKIN_*` (wrong for 23 skins of 37.2); the word on Reroll fills its
   `UberText` box, which reaches under the token's coin: the token is drawn over it, as the client's depth does.
   Only what the file holds, and nothing of the pick before it: the options; at the pick the glow, the armor's number of
   the hero the file shows (the other heroes' armor is not in the file: `armor` -1, a shield without a number), the
@@ -77,12 +78,12 @@ TASK-2026-12-05-web-replay-player. Reference: the owner's recording (`reference-
 | `hit.ts` | `FOOTPRINT.screen` (an offered hero's portrait) |
 | `snapshot.ts` | `screenObjects(frame, blank, put, ctx.duos === true)` in place of the old choice block; `...screenProbes(blank, at)`; `FrameContext.duos` (the header's mode, from `frameContexts`) |
 | `choreo.ts` | `choreoScreens(b, step)` after the step's own action; the old `case 'Choice'` removed |
-| `render/actors.ts` | `ActorContext.actor` and `.text`; `createActor` asks `ctx.actor` first |
+| `render/actors.ts` | `ActorContext.actor`, `.text` and `.heroOf`; `createActor` asks `ctx.actor` first |
 | `render/view.ts` | the darkening under offered cards removed (the recording shows none; screens darken their own) |
 | `render/kit.ts` | `Kit.screens`; `TemplateName` `'screens'`; `disposeKit` frees its geometry |
 | `render/needs.ts` | `templatesOf` of a `screen` object: `['screens']` |
 | `render/section.ts` | `ensure(['screens'])` builds `kit.screens = screenKit(...)`; both still tables without the corners the rigs draw |
-| `scene.ts` | `ctx.actor: screenActor`, `ctx.text` from `textPicture` (kept per key), the corners' clips loaded |
+| `scene.ts` | `ctx.actor: screenActor`, `ctx.text` from `textPicture` (kept per key), `ctx.heroOf` (`skinHero`: a skin's `parent` in cards.json), the corners' clips loaded |
 
 ## Not from the data
 

@@ -9,7 +9,7 @@ import type { MatDef } from '../src/render/materials.ts';
 import { Digits } from '../src/render/numbers.ts';
 import { sectionKit, type SecInstance, type SecScene } from '../src/render/section.ts';
 import { templatesOf } from '../src/render/needs.ts';
-import { neededTemplates, StepScenes } from '../src/scene.ts';
+import { neededTemplates, skinHero, StepScenes } from '../src/scene.ts';
 import { cornerPoseInto, newCornerPose, ScreenActor } from '../src/screens/actors.ts';
 import { eulerQuat, sample, type Clip, type ClipKey } from '../src/screens/clips.ts';
 import { cornerClipFiles, loadCornerClips, SCREEN_ACTORS, SCREEN_SPELLS, screenKit, type CornerRig, type ScreenKit } from '../src/screens/kit.ts';
@@ -666,6 +666,24 @@ describe('the screens\' actors', () => {
     let words = 0;
     a.root.traverseVisible((ob) => { if (ob instanceof THREE.Mesh && !ob.name && ob.geometry instanceof THREE.PlaneGeometry) words++; });
     expect(words).toBe(1);
+  });
+
+  it('a skin\'s name is its parent hero\'s from cards.json, by card id or dbfId; else the id without _SKIN_', () => {
+    const cards = {
+      BG_HERO_A: { attack: 0, health: 30, golden: null, mechanics: [], dbfId: 7 },
+      BG_HERO_A_SKIN_X: { attack: 0, health: 30, golden: null, mechanics: [], parent: 'BG_OTHER' },
+      BG_SKIN_9: { attack: 0, health: 30, golden: null, mechanics: [], parent: 7 },
+    };
+    const heroOf = skinHero(cards);
+    expect([heroOf('BG_HERO_A_SKIN_X'), heroOf('BG_SKIN_9'), heroOf('BG_HERO_A'), heroOf('NOPE')]).toEqual(['BG_OTHER', 'BG_HERO_A', '', '']);
+    const asked: string[] = [];
+    const ctx = actorContext(kitOf(), { 'heroName.BG_OTHER': true });
+    const text = ctx.text;
+    ctx.text = (k) => { asked.push(k); return text?.(k) ?? null; };
+    ctx.heroOf = heroOf;
+    new ScreenActor(ctx).apply(obj(KEYS.hero(0), { cardId: 'BG_HERO_A_SKIN_X' }), 0);
+    expect(asked).toContain('heroName.BG_OTHER');
+    expect(asked).not.toContain('heroName.BG_HERO_A');
   });
 
   it('a word faces the camera at its node and size (a standing node laid flat); the token over the word on Reroll', () => {

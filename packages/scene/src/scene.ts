@@ -64,10 +64,27 @@ export const PRELOAD_STEPS = 3;
 /** Card textures kept at most (AC14). */
 export const TEXTURE_CAPACITY = 256;
 
-interface CardEntry { attack: number; health: number; golden: string | null; mechanics: string[]; name?: { ru?: string; en?: string } }
+interface CardEntry {
+  attack: number; health: number; golden: string | null; mechanics: string[]; name?: { ru?: string; en?: string };
+  dbfId?: number;
+  /** A hero skin's hero (P2f, HSJSON `battlegroundsSkinParentId`): its card id or dbfId. */
+  parent?: string | number;
+}
 
 /** The pack's cards.json: card data by card id (docs/assets.md). */
 export type CardsJson = Readonly<Record<string, CardEntry | undefined>>;
+
+/** The hero of a hero skin by cards.json's `parent` (a card id, or a dbfId as HSJSON has it); '' without one. */
+export function skinHero(cards: CardsJson): (cardId: string) => string {
+  let byDbf: Map<number, string> | null = null;
+  return (cardId) => {
+    const parent = cards[cardId]?.parent;
+    if (typeof parent === 'string') return parent;
+    if (typeof parent !== 'number') return '';
+    byDbf ??= new Map(Object.entries(cards).flatMap(([id, c]) => (c?.dbfId !== undefined ? [[c.dbfId, id] as const] : [])));
+    return byDbf.get(parent) ?? '';
+  };
+}
 
 /** cards.json fetched by the scene: at most this long until the response headers... */
 export const CARDS_HEADERS_MS = HEADERS_MS;
@@ -452,6 +469,7 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
     render: (cardId) => cardTextures.render(cardId),
     image,
     goldenOf,
+    heroOf: skinHero(cards),
     actor: screenActor,
     text: (key) => {
       if (!texts.has(key)) {
