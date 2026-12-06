@@ -141,7 +141,7 @@ export function screenProbes(blank: Blank, at: Vec3): Obj[] {
     probe(`${KEYS.confirm}:on`, { used: true }),
     probe(`${KEYS.confirm}:off`),
     probe(KEYS.corners, { pop: 0.5, used: true }),
-    probe(`${KEYS.endTurn}:combat`, { used: true }),
+    probe(KEYS.endTurn, { used: true }),
     probe(KEYS.turnSign),
     probe(KEYS.choiceBanner(0)),
     probe(KEYS.choiceHide(0)),

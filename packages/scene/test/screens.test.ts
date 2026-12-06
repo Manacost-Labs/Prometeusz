@@ -14,7 +14,7 @@ import { cornerPoseInto, newCornerPose, ScreenActor } from '../src/screens/actor
 import { eulerQuat, sample, type Clip, type ClipKey } from '../src/screens/clips.ts';
 import { cornerClipFiles, loadCornerClips, SCREEN_ACTORS, SCREEN_SPELLS, screenKit, type CornerRig, type ScreenKit } from '../src/screens/kit.ts';
 import { CONFIRM_AT, DISCOVER, HERO_ROW, PLACE_ROOT, unproject, VIDEO_H, VIDEO_W } from '../src/screens/layout.ts';
-import { KEYS, placeOf, placementOf, roleOf } from '../src/screens/objects.ts';
+import { KEYS, placeOf, placementOf, roleOf, screenProbes } from '../src/screens/objects.ts';
 import { textPicture, TEXT } from '../src/screens/text.ts';
 import { SCREEN_MS } from '../src/screens/timings.ts';
 import { VIDEO } from '../src/timings.ts';
@@ -29,6 +29,16 @@ function shownAt(steps: StepScenes, i: number, key: string): number {
   for (let t = 0; t <= tl.duration; t += 10) if ((sceneAt(tl, t).objects[key]?.alpha ?? 0) > 0) return t;
   return Infinity;
 }
+
+describe('shader probes of the screens', () => {
+  it('every probe stands for a role, keys unique (a probe without one warms nothing)', () => {
+    const blank = (key: string, kind: Obj['kind'], at: readonly number[], scale: number): Obj => ({ ...obj(key), kind, x: at[0] ?? 0, y: at[1] ?? 0, z: at[2] ?? 0, scale });
+    const probes = screenProbes(blank, [0, 0, 0]);
+    for (const p of probes) expect(roleOf(p.key), p.key).not.toBeNull();
+    expect(new Set(probes.map((p) => p.key)).size).toBe(probes.length);
+    expect(probes.map((p) => roleOf(p.key))).toEqual(expect.arrayContaining(['endturn', 'sign', 'cbanner', 'chide', 'corners']));
+  });
+});
 
 describe('screen places by the recording', () => {
   it('a world point found for a pixel of the recording projects back onto that pixel', () => {
