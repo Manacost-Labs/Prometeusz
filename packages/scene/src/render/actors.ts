@@ -35,6 +35,11 @@ export interface ActorContext {
    * the pack has none.
    */
   text?: (key: string) => { texture: THREE.Texture; size: readonly [number, number]; box: readonly [number, number] | null } | null;
+  /**
+   * The same context whose `tex` only names the textures of `group` (`textureGroup`), without loading them: the scene
+   * loads a group before a step shows it (P4g). Absent: `tex` loads at once.
+   */
+  lazy?: (group: string) => ActorContext;
 }
 
 const DIGIT_EM = 0.5;

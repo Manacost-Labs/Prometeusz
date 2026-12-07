@@ -7,6 +7,7 @@ import type { FrameBox } from '../hit.ts';
 import type { Mark } from '../marks.ts';
 import type { Obj, SceneState } from '../model.ts';
 import { createActor, type Actor, type ActorContext } from './actors.ts';
+import { boardGroup as boardTextures, textureGroup } from './needs.ts';
 import type { Part } from './kit.ts';
 import { drawPartners, drawStepMarks } from './marks-draw.ts';
 import { actorFx, makeMaterial, shared, type SceneMaterial } from './materials.ts';
@@ -25,6 +26,18 @@ const COIN_SPENT = 0.44;
 const GLOW_LEVEL = 0.6;
 
 export interface Viewport { x: number; y: number; w: number; h: number }
+
+/** Above this many device pixels the canvas is drawn without MSAA (R6 finding 9: 4K at DPR 2 is 8.3 Mp). */
+export const MSAA_MAX_PIXELS = 4_000_000;
+
+/**
+ * Whether a canvas of `cssWidth` x `cssHeight` gets MSAA: not at a device pixel ratio of 2, where a pixel is too
+ * small for the steps of an edge to show, and not above `MSAA_MAX_PIXELS`. Decided once: a WebGL context keeps it.
+ */
+export function msaaFor(cssWidth: number, cssHeight: number, dpr: number): boolean {
+  const r = Math.min(Math.max(dpr, 1), 2);
+  return r < 2 && cssWidth * cssHeight * r * r <= MSAA_MAX_PIXELS;
+}
 
 /** The largest 16:9 rectangle centered in a `w` x `h` canvas (device pixels). */
 export function fit(w: number, h: number): Viewport {
@@ -206,6 +219,8 @@ export class SceneView {
   private readonly coins = new THREE.Group();
   private readonly coinMats: SceneMaterial[][] = [];
   private readonly actors = new Map<string, Actor>();
+  /** Actors built ahead of the frames that show them (`prepare`), by object key. */
+  private readonly ahead = new Map<string, Actor>();
   private readonly gold: { group: THREE.Group; set(text: string): void };
   private readonly marks = new MarksLayer();
   private readonly crossfade = new Crossfade();
@@ -221,7 +236,11 @@ export class SceneView {
 
   constructor(canvas: HTMLCanvasElement, ctx: ActorContext) {
     this.ctx = ctx;
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false });
+    // The player sizes the canvas before the scene is made; a canvas not laid out yet has its style size.
+    const cssWidth = canvas.clientWidth || Number.parseFloat(canvas.style.width) || 0;
+    const cssHeight = canvas.clientHeight || Number.parseFloat(canvas.style.height) || 0;
+    const dpr = canvas.ownerDocument.defaultView?.devicePixelRatio ?? 1;
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: msaaFor(cssWidth, cssHeight, dpr), alpha: false });
     // The client renders in gamma space: no colour conversions (research-3d.md section 6).
     this.renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
     this.renderer.setClearColor(STAGE, 1);
@@ -237,7 +256,11 @@ export class SceneView {
     this.camera.up.set(u[0], u[1], -u[2]);
     this.camera.lookAt(cam.pos[0] + f[0], cam.pos[1] + f[1], -(cam.pos[2] + f[2]));
 
-    this.boards = { tavern: boardGroup(ctx.kit.boards.tavern, ctx), combat: boardGroup(ctx.kit.boards.combat, ctx) };
+    // The combat table's textures are loaded once a step shows it (P4g); the tavern's with the first step.
+    this.boards = {
+      tavern: boardGroup(ctx.kit.boards.tavern, ctx),
+      combat: boardGroup(ctx.kit.boards.combat, ctx.lazy?.(boardTextures('combat')) ?? ctx),
+    };
     this.root.add(this.boards.tavern, this.boards.combat);
     this.glow = boardGroup(ctx.kit.glow ?? [], ctx, this.glowFx);
     this.glow.visible = false;
@@ -328,11 +351,14 @@ export class SceneView {
     this.root.add(object);
   }
 
-  /** Builds one actor per probe and compiles every shader program now; the probes stay hidden to keep them. */
+  /**
+   * Builds one actor per probe and compiles every shader program now; the probes stay hidden to keep them. Their
+   * textures are only named (`ActorContext.lazy`, P4g): a program does not depend on its pictures.
+   */
   warmUp(probes: readonly Obj[]): void {
     const g = new THREE.Group();
     for (const o of probes) {
-      const a = createActor(o.kind, this.ctx);
+      const a = createActor(o.kind, this.ctx.lazy?.(textureGroup(o)) ?? this.ctx);
       a.apply(o);
       g.add(a.root);
       this.warm.push(a);
@@ -343,17 +369,22 @@ export class SceneView {
     this.boards.combat.visible = true;
     this.glow.visible = true;
     this.setCoins(1, 1);
+    // A frame of all of it off screen after each compile: the first draw of a program (three checks its link then,
+    // waiting for the driver) and of the combat table and the particles happens now, not in a step (P4g: the opaque
+    // variants were first drawn in the frame of a combat's start).
+    const off = new THREE.WebGLRenderTarget(16, 16);
+    const drawOff = (): void => {
+      this.renderer.setRenderTarget(off);
+      this.renderer.render(this.scene, this.camera);
+      this.renderer.setRenderTarget(null);
+    };
     this.renderer.compile(this.scene, this.camera);
+    drawOff();
     // A fading actor's opaque materials turn transparent, another program variant in three.js: compile those too.
     for (const [i, a] of this.warm.entries()) a.apply({ ...(probes[i] as Obj), alpha: 0.5 });
     this.renderer.compile(this.scene, this.camera);
     this.crossfade.warm(this.renderer);
-    // One frame of all of it off screen: the first draw of the combat table and the particles links and uploads now,
-    // not in the frame of the board turn.
-    const off = new THREE.WebGLRenderTarget(16, 16);
-    this.renderer.setRenderTarget(off);
-    this.renderer.render(this.scene, this.camera);
-    this.renderer.setRenderTarget(null);
+    drawOff();
     off.dispose();
     g.visible = false;
     this.boards.combat.visible = false;
@@ -424,11 +455,38 @@ export class SceneView {
     let a = this.actors.get(o.key);
     if (!a || a.kind !== o.kind) {
       a?.dispose();
-      a = createActor(o.kind, this.ctx);
+      const built = this.ahead.get(o.key);
+      this.ahead.delete(o.key);
+      if (built && built.kind !== o.kind) built.dispose();
+      a = built?.kind === o.kind ? built : createActor(o.kind, this.ctx);
       this.actors.set(o.key, a);
       this.root.add(a.root);
     }
     a.apply(o);
+  }
+
+  /**
+   * Builds the actor of `o` before a frame shows it, with its materials' programs bound: a step that brings many new
+   * objects (a combat's start, both rows anew) made a 70 ms frame at CPU x4 building them (P4g). False when `o`
+   * already has one.
+   */
+  prepare(o: Obj): boolean {
+    if (this.actors.get(o.key)?.kind === o.kind || this.ahead.get(o.key)?.kind === o.kind) return false;
+    this.ahead.get(o.key)?.dispose();
+    const a = createActor(o.kind, this.ctx);
+    a.apply(o);
+    this.renderer.compile(a.root, this.camera, this.scene);
+    this.ahead.set(o.key, a);
+    return true;
+  }
+
+  /** Frees the actors built ahead whose keys `keep` no longer wants. */
+  dropAhead(keep: (key: string) => boolean): void {
+    for (const [key, a] of this.ahead) {
+      if (keep(key)) continue;
+      a.dispose();
+      this.ahead.delete(key);
+    }
   }
 
   /** The 16:9 frame in the drawing buffer and its pixels per CSS pixel. */
@@ -450,8 +508,9 @@ export class SceneView {
    * the same canvas again (review M5).
    */
   dispose(loseContext = true): void {
-    for (const a of [...this.actors.values(), ...this.warm]) a.dispose();
+    for (const a of [...this.actors.values(), ...this.ahead.values(), ...this.warm]) a.dispose();
     this.actors.clear();
+    this.ahead.clear();
     this.warm.length = 0;
     this.scene.traverse((ob) => {
       if (!(ob instanceof THREE.Mesh)) return;

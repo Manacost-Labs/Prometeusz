@@ -147,6 +147,28 @@ describe('card textures: what the actors get while art loads (QA Q1, Q7)', () =>
   });
 });
 
+describe('card pictures while the timeline is dragged (P4g, R6 finding 6)', () => {
+  it('held: a picture not asked for yet is not asked for; one cached or already loading is still drawn; release redraws', async () => {
+    const { source, cache, log, textures } = cards();
+    textures.art('BG_A');
+    source.arrive('art/BG_A.webp');
+    await tick();
+    cache.preload(['art/BG_B.webp']);
+    textures.hold(true);
+    expect(textures.art('BG_A')).toBe('tex:art/BG_A.webp');
+    const slot = textures.art('BG_C');
+    expect(source.waiting.has('art/BG_C.webp')).toBe(false);
+    source.arrive('art/BG_B.webp');
+    await tick();
+    expect(textures.art('BG_B')).toBe('tex:art/BG_B.webp');
+    const arrived = log.arrived;
+    textures.hold(false);
+    expect(log.arrived).toBe(arrived + 1);
+    expect(textures.art('BG_C')).toBe(slot);
+    expect(source.waiting.has('art/BG_C.webp')).toBe(true);
+  });
+});
+
 describe("the CDN's bare art in the scene's loader (QA P2c Q5)", () => {
   type Pic = { url: string; width: number; height: number };
   function loader(sizes: Record<string, [number, number]>) {
@@ -196,12 +218,14 @@ describe('fixed textures: required and optional (QA Q2)', () => {
   function fixed() {
     const done = new Map<string, (ok: boolean) => void>();
     const log = { arrived: 0, fatal: [] as string[] };
+    const asked: string[] = [];
     const textures = new FixedTextures<string>({
-      make: (url, _clamp, cb) => { done.set(url, cb); return `t:${url}`; },
+      make: (url) => `t:${url}`,
+      fill: (url, _t, cb) => { asked.push(url); done.set(url, cb); },
       arrived: () => { log.arrived++; },
       fatal: (url) => { log.fatal.push(url); },
     });
-    return { done, log, textures };
+    return { done, log, textures, asked };
   }
 
   it('an optional image that fails is silent: no pack error, the scene goes on', async () => {
@@ -236,11 +260,67 @@ describe('fixed textures: required and optional (QA Q2)', () => {
   });
 
   it('one load per URL and wrap mode', () => {
-    const { textures } = fixed();
+    const { textures, asked } = fixed();
     const a = textures.get('t.png', [true, true], true);
     expect(textures.get('t.png', [true, true], true)).toBe(a);
     textures.get('t.png', [false, true], true);
     expect([...textures.all()]).toHaveLength(2);
+    expect(asked).toEqual(['t.png', 't.png']);
+  });
+});
+
+describe('fixed textures named before they load (P4g: the warm-up, the combat table, the screens)', () => {
+  function fixed() {
+    const done = new Map<string, (ok: boolean) => void>();
+    const asked: string[] = [];
+    const textures = new FixedTextures<string>({
+      make: (url) => `t:${url}`,
+      fill: (url, _t, cb) => { asked.push(url); done.set(url, cb); },
+      arrived: () => undefined,
+      fatal: () => undefined,
+    });
+    return { done, asked, textures };
+  }
+  const key = (url: string): string => FixedTextures.key(url, [false, false]);
+
+  it('ref makes the texture without asking for its picture; get and load ask once', async () => {
+    const { done, asked, textures } = fixed();
+    const t = textures.ref('combat.png', [false, false], true);
+    expect(t).toBe('t:combat.png');
+    expect(asked).toEqual([]);
+    expect(textures.loaded([key('combat.png')])).toBe(false);
+    const loading = textures.load([key('combat.png')]);
+    expect(textures.get('combat.png', [false, false], true)).toBe(t);
+    expect(asked).toEqual(['combat.png']);
+    done.get('combat.png')?.(true);
+    expect(await loading).toBeNull();
+    expect(textures.loaded([key('combat.png')])).toBe(true);
+  });
+
+  it('settled waits only for the pictures asked for: a named one does not hold the first step', async () => {
+    const { done, textures } = fixed();
+    textures.ref('end-screen.png', [false, false], true);
+    textures.get('tavern.png', [false, false], true);
+    done.get('tavern.png')?.(true);
+    expect(await textures.settled()).toBeNull();
+    expect(textures.loaded([key('end-screen.png')])).toBe(false);
+  });
+
+  it('a required picture that fails: load gives its URL, loaded is true (the step does not wait forever)', async () => {
+    const { done, textures } = fixed();
+    textures.ref('combat.png', [false, false], true);
+    textures.ref('fx.png', [false, false], false);
+    const loading = textures.load([key('combat.png'), key('fx.png')]);
+    done.get('fx.png')?.(false);
+    done.get('combat.png')?.(false);
+    expect(await loading).toBe('combat.png');
+    expect(textures.loaded([key('combat.png'), key('fx.png')])).toBe(true);
+    expect(textures.failed).toBe('combat.png');
+  });
+
+  it('a key never named counts as loaded', () => {
+    const { textures } = fixed();
+    expect(textures.loaded([key('nothing.png')])).toBe(true);
   });
 });
 

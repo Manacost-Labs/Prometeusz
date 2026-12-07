@@ -1,6 +1,7 @@
 // Which actor templates an object of the scene is drawn with: the one table the actors' needs and the scene's
 // download set (`neededTemplates`) share (review P4d m3). An actor that starts using another template adds it here.
-import type { Obj } from '../model.ts';
+import type { Obj, SceneState } from '../model.ts';
+import { roleOf } from '../screens/objects.ts';
 import type { TemplateName } from './kit.ts';
 
 const BUTTONS: Readonly<Record<string, TemplateName>> = {
@@ -58,5 +59,23 @@ export function templatesOf(o: Obj): TemplateName[] {
     case 'choice':
       break;
   }
+  return out;
+}
+
+/**
+ * The texture group of an object (P4g): its kind, a screen object by its role. The warm-up names each group's
+ * textures; the scene loads a group before a step shows an object of it.
+ */
+export function textureGroup(o: Pick<Obj, 'kind' | 'key'>): string {
+  return o.kind === 'screen' ? `screen:${roleOf(o.key) ?? ''}` : o.kind;
+}
+
+/** The texture group of a board (`textureGroup`). */
+export const boardGroup = (board: string): string => `board:${board}`;
+
+/** The texture groups a state draws: its board and its objects' groups, into `out`. */
+export function stateGroups(state: SceneState, out: Set<string>): Set<string> {
+  out.add(boardGroup(state.board));
+  for (const key in state.objects) out.add(textureGroup(state.objects[key] as Obj));
   return out;
 }

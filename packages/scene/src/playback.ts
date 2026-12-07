@@ -122,8 +122,11 @@ export class Playback {
     return this.anim?.speed ?? 1;
   }
 
-  /** Advances the animation to `now`; true when the scene changed. */
-  tick(now: number): boolean {
+  /**
+   * Advances the animation to `now`; true when the scene changed. `build` false (the frame is not drawn: the canvas is
+   * off screen): the step still ends on time, its state is not built.
+   */
+  tick(now: number, build = true): boolean {
     if (this.anim) {
       const t = (now - this.anim.start) * this.anim.speed;
       this.at = t;
@@ -132,7 +135,7 @@ export class Playback {
         this.finish();
         this.ended = { step, tl };
         this.held = false;
-      } else {
+      } else if (build) {
         this.state = this.anim.frame = sceneAt(this.anim.tl, t, this.anim.frame);
       }
       this.dirty = true;

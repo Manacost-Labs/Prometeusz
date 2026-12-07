@@ -244,11 +244,37 @@ shows the dark slot (one texture shared by all loading cards); when it arrives t
 reduced motion. A card the pack lists in `art.missing`, or whose image fails, gets the stand-in (dark slot and its
 name) and one `missing-art` event; named stand-ins are kept in a second LRU of 64 and disposed when evicted
 (`src/assets.ts`). Frames allocate nothing: `sceneAt` writes into the state of the previous frame of the same step.
-Card and table images are decoded off the main thread as `ImageBitmap` where three.js itself uses it (not without
-`createImageBitmap`, not in Safari before 17 or Firefox before 98, whose `ImageBitmap` options are not applied;
-`imageBitmapsWork` in `src/assets.ts`), elsewhere and for the digit atlas by TextureLoader. Either way a texture goes
-to the GPU when it arrives, not in the first frame that shows it; the shots count the shader programs linked while the x4 combat plays (none
-expected after the warm-up).
+Card and table images are fetched on the page and decoded as `ImageBitmap` in a worker (`src/bitmaps.ts`,
+`src/decode.worker.ts`, P4g): `createImageBitmap` flips, un-premultiplies and resizes on the thread that calls it, and on
+the main thread that took 1.5-14 ms a picture at CPU x4 (R6 finding 2). Without a worker, or once it fails to start
+(a policy refused it), the page decodes as three's `ImageBitmapLoader` did. `ImageBitmap` only where three.js itself
+uses it (not without `createImageBitmap`, not in Safari before 17 or Firefox before 98, whose `ImageBitmap` options are
+not applied; `imageBitmapsWork` in `src/assets.ts`), elsewhere and for the digit atlas by TextureLoader. Either way a
+texture goes to the GPU when it arrives, one a frame after its draw, not in the first frame that shows it; the shots
+count the shader programs linked while the x4 combat plays (none expected after the warm-up).
+
+Fixed textures (tables, actors, screens, particles) load by group (P4g, R6 finding 4): an object's group is its kind,
+a screen object's its role (`textureGroup` in `src/render/needs.ts`), plus the combat table and the particles. The
+warm-up compiles every program with the textures only named (`ActorContext.lazy`; a program does not depend on its
+picture, three binds its 1x1 empty texture meanwhile). The first step waits for its own groups and the tavern table;
+everything else loads right after it, in the background. A step whose groups have not all arrived waits for them
+before it starts (the frame on screen stays; a later command takes over), so no frame shows a table or a frame
+without its picture. `debug.load` waits for all of them (the shots).
+
+Frames (`src/pacer.ts`, P4g, R6 finding 3): a playing step draws every frame, and so does the second after it (the
+player's dwell between steps). A still table runs its idle effects (crown flames, glows) at 30 frames a second for
+`CALM_MS` (10 s) after the last step or command, then stands on its last frame and draws only what changes: the hero
+card under the cursor, a resize, marks, a texture that arrived. The effects' clock stands with them, so they go on
+from where they stopped. Nothing is drawn while the canvas is off screen (`IntersectionObserver`, the player on the
+site's page) or the page is hidden; a playing step still runs to its end on time. Reduced motion draws only changes,
+as before.
+
+A drag along the timeline shows a still step a frame: the pictures of the steps it passes and the next steps' textures
+are asked for once a still step has stood `SCRUB_REST_MS` (150 ms; until then an uncached card shows the dark slot,
+`CardTextures.hold`); a single click or a played step asks at once (R6 finding 6).
+
+MSAA: off at a device pixel ratio of 2 and on a canvas above 4 Mp when the scene is made (`msaaFor` in
+`src/render/view.ts`; R6 finding 9: 4K at DPR 2 is 8.3 Mp with 4 samples); a WebGL context keeps its choice.
 
 Every file the manifest, the `scene` section and the models name must resolve inside the pack's folder (no `..`,
 root paths, other hosts, backslashes or encoded separators; `inPack` in `src/pack.ts`). Mesh bytes are checked

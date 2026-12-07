@@ -9,19 +9,22 @@ import type { Obj, SceneState } from './model.ts';
 import { artUrl, CARD_IMAGE_BASE, isRenderUrl, PackError, readPack, RENDER_TEXTURE_WIDTH, renderUrls, type Lang, type PackInfo } from './pack.ts';
 import type { ActorContext } from './render/actors.ts';
 import { disposeKit, loadKit, type TemplateName } from './render/kit.ts';
-import { templatesOf } from './render/needs.ts';
+import { stateGroups, templatesOf, textureGroup } from './render/needs.ts';
 import type { TexRef } from './render/materials.ts';
 import { canvasDigits, Digits, parseFnt } from './render/numbers.ts';
 import { Playback } from './playback.ts';
+import { Pacer } from './pacer.ts';
 import { SceneView } from './render/view.ts';
 import { emptyState, frameContexts, probes, snapshot, type CardBook, type FrameContext } from './snapshot.ts';
 import { TextureCache } from './textures.ts';
 import { CardTextures, FixedTextures, imageBitmapsWork, refusingBareArt, validCardId } from './assets.ts';
 import { SceneEvents, type SceneEvent } from './events.ts';
+import { Bitmaps, decodeWorker } from './bitmaps.ts';
 import { fetchJson, fetchText, HEADERS_MS, STALL_MS } from './fetch.ts';
 import { PALETTE } from './palette.ts';
 import { fetchParticles, fxEvents, loadFx, neededEffects, particlesUrl, type SceneFx } from './fx/index.ts';
 import { loadCornerClips, previewObject, screenActor, textPicture } from './screens/index.ts';
+import { KEYS } from './screens/objects.ts';
 
 export interface PackRef { baseUrl: string; manifest: unknown }
 export interface SceneOptions {
@@ -70,6 +73,10 @@ export const FX_WAIT_MS = 1000;
 
 /** Steps whose card textures are asked for ahead of the one shown (AC14). */
 export const PRELOAD_STEPS = 3;
+/** The texture group of the particle effects (`textureGroup`): loaded after the first step, waited for by a played step. */
+const FX_GROUP = 'fx';
+/** A drag along the timeline rests this long (ms) before the steps ahead of it are asked for (R6 finding 6). */
+export const SCRUB_REST_MS = 150;
 /** Card textures kept at most (AC14). */
 export const TEXTURE_CAPACITY = 256;
 
@@ -353,7 +360,8 @@ export function createScene(canvas: HTMLCanvasElement, o: SceneOptions): Promise
 }
 
 /** What `createSceneWith` needs of the view: the parts of `SceneView` the scene calls. */
-export type SceneViewPart = Pick<SceneView, 'warmUp' | 'resize' | 'draw' | 'frameBox' | 'screenOf' | 'dispose'> & Partial<Pick<SceneView, 'add'>> & {
+export type SceneViewPart = Pick<SceneView, 'warmUp' | 'resize' | 'draw' | 'frameBox' | 'screenOf' | 'dispose'>
+  & Partial<Pick<SceneView, 'add' | 'prepare' | 'dropAhead'>> & {
   renderer: Pick<SceneView['renderer'], 'initTexture'> & { info: { programs?: unknown[] | null } };
 };
 
@@ -372,6 +380,8 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
 
   const loader = new THREE.TextureLoader();
   loader.setCrossOrigin('anonymous');
+  const pictures = new THREE.ImageLoader();
+  pictures.setCrossOrigin('anonymous');
   // The particles are optional: read beside the kit, waited for at most `FX_WAIT_MS` past it, a failure is an event.
   const particles = fetchParticles(particlesUrl(o.pack.manifest, pack.base));
   particles.catch(() => undefined);
@@ -391,16 +401,10 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
   // Set when the scene let go of everything (dispose or a rejected createScene): late arrivals are dropped.
   let released = false;
 
-  // Images are decoded off the main thread (ImageBitmap, flipped there as TextureLoader's images are flipped on
-  // upload) and go to the GPU when they arrive: neither happens in the frame that first shows them (AC14).
+  // Images are decoded in a worker (ImageBitmap, flipped there as TextureLoader's images are flipped on upload) and go
+  // to the GPU when they arrive: neither happens in the frame that first shows them (AC14).
   const ua = typeof navigator === 'undefined' ? '' : navigator.userAgent;
-  const bitmaps = imageBitmapsWork(ua, typeof createImageBitmap === 'function') ? new THREE.ImageBitmapLoader() : null;
-  bitmaps?.setOptions({ imageOrientation: 'flipY', premultiplyAlpha: 'none' });
-  bitmaps?.setCrossOrigin('anonymous');
-  // Card renders at about the width they are seen at, not the pack's 512: half the GPU memory (review P2c m8).
-  const renderBitmaps = bitmaps ? new THREE.ImageBitmapLoader() : null;
-  renderBitmaps?.setOptions({ imageOrientation: 'flipY', premultiplyAlpha: 'none', resizeWidth: RENDER_TEXTURE_WIDTH, resizeQuality: 'high' });
-  renderBitmaps?.setCrossOrigin('anonymous');
+  const bitmaps = imageBitmapsWork(ua, typeof createImageBitmap === 'function') ? new Bitmaps(decodeWorker()) : null;
   const freeTexture = (t: THREE.Texture): void => {
     forget(t);
     t.dispose();
@@ -409,11 +413,23 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
 
   // Fixed textures of the tables and actors (required) and the pack's flat images (optional, a failure is silent).
   const fixed = new FixedTextures<THREE.Texture>({
-    make: (url, clamp, done) => {
-      if (!bitmaps) return prepare(loader.load(url, (t) => { if (!released) upload(t); done(true); }, undefined, () => { done(false); }), clamp);
+    make: (_url, clamp) => {
       const t = prepare(new THREE.Texture(), clamp);
-      t.flipY = false;
-      bitmaps.load(url, (image) => {
+      // An ImageBitmap comes flipped already (`BITMAP_OPTIONS`).
+      if (bitmaps) t.flipY = false;
+      return t;
+    },
+    fill: (url, t, done) => {
+      if (!bitmaps) {
+        pictures.load(url, (image) => {
+          t.image = image;
+          t.needsUpdate = true;
+          if (!released) upload(t);
+          done(true);
+        }, undefined, () => { done(false); });
+        return;
+      }
+      bitmaps.load(url).then((image) => {
         if (released) {
           image.close();
           return;
@@ -422,14 +438,29 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
         t.needsUpdate = true;
         upload(t);
         done(true);
-      }, undefined, () => { done(false); });
-      return t;
+      }, () => { if (!released) done(false); });
     },
     arrived: () => { redraw(); },
     fatal: (url) => { emit('pack-error', url); },
   });
   // The particle effects the replay can play (K3b): their meshes before the first step, their textures as they come.
-  const fxLoad = loadFx(particles, kit.section ?? null, pack.base, neededEffects(o.replay), (url, clamp) => fixed.get(url, clamp, false))
+  // Texture keys by group (`textureGroup`), as the warm-up and the particles named them; loaded when a step needs them.
+  const groups = new Map<string, Set<string>>();
+  let firstGroups = new Set<string>();
+  const name = (group: string, url: string, clamp: readonly [boolean, boolean]): void => {
+    let keys = groups.get(group);
+    if (!keys) groups.set(group, (keys = new Set<string>()));
+    keys.add(FixedTextures.key(url, clamp));
+  };
+  const keysOf = (names: Iterable<string>): string[] => {
+    const out: string[] = [];
+    for (const n of names) for (const k of groups.get(n) ?? []) out.push(k);
+    return out;
+  };
+  const fxLoad = loadFx(particles, kit.section ?? null, pack.base, neededEffects(o.replay), (url, clamp) => {
+    name(FX_GROUP, url, clamp);
+    return fixed.ref(url, clamp, false);
+  })
     .catch((e: unknown) => {
       emit('missing-art', `particles: ${e instanceof Error ? e.message : String(e)}`);
       return null;
@@ -446,9 +477,9 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
   // Card textures: at most 256, the least recently used one disposed (AC14).
   const decodeCard = async (url: string): Promise<THREE.Texture> => {
     let t: THREE.Texture;
-    const decoder = renderBitmaps && isRenderUrl(pack, url) ? renderBitmaps : bitmaps;
-    if (decoder) {
-      t = new THREE.Texture(await decoder.loadAsync(url));
+    if (bitmaps) {
+      // Card renders at about the width they are seen at, not the pack's 512: half the GPU memory (review P2c m8).
+      t = new THREE.Texture(await bitmaps.load(url, isRenderUrl(pack, url) ? RENDER_TEXTURE_WIDTH : undefined));
       t.flipY = false;
       t.needsUpdate = true;
     } else {
@@ -502,6 +533,14 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
       }
       return texts.get(key) ?? null;
     },
+    lazy: (group) => ({
+      ...ctx,
+      tex: (ref: TexRef) => {
+        name(group, ref.url, ref.clamp);
+        // The first step's groups load as soon as the warm-up names them, while it compiles.
+        return firstGroups.has(group) ? fixed.get(ref.url, ref.clamp, true) : fixed.ref(ref.url, ref.clamp, true);
+      },
+    }),
   };
   // The tables' corners turn by their clips once these have arrived; until then (or if they fail) they stand still.
   const screens = kit.screens;
@@ -516,6 +555,7 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
   // three no longer deletes them on the GPU).
   const releaseAssets = (): void => {
     released = true;
+    bitmaps?.dispose();
     fx?.dispose();
     upload = () => undefined;
     cache.clear();
@@ -536,10 +576,26 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
     releaseAssets();
     view.dispose(false);
   };
-  const idle = (fn: () => void): void => {
-    const run = (): void => { if (!released) fn(); };
+  const idle = (fn: (deadline?: IdleDeadline) => void): void => {
+    const run = (deadline?: IdleDeadline): void => { if (!released) fn(deadline); };
     if (typeof requestIdleCallback === 'function') requestIdleCallback(run, { timeout: 250 });
     else setTimeout(run, 0);
+  };
+  // The next step's new objects get their actors in idle time while a step plays (`SceneView.prepare`, P4g).
+  let ahead: Obj[] = [];
+  let building = false;
+  const buildAhead = (): void => {
+    if (building) return;
+    building = true;
+    idle((deadline) => {
+      building = false;
+      // One actor an idle period at least, more while it lasts.
+      while (ahead.length > 0) {
+        const o = ahead.shift() as Obj;
+        if (view.prepare?.(o) && (deadline?.timeRemaining() ?? 0) < 4) break;
+      }
+      if (ahead.length > 0) buildAhead();
+    });
   };
   // Pictures go to the GPU one a frame, after its draw: three at once made a 70 ms frame at CPU x4 (QA K3b, step 374;
   // uploading in idle callbacks measured worse). A picture drawn before its turn is uploaded by that draw, as before.
@@ -572,9 +628,10 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
       view.add(fx.group);
       fx.warm();
     }
+    steps = new StepScenes(o.replay, cards, fx?.defs.has('end.round.hero') ?? false);
+    if (steps.count > 0) firstGroups = stateGroups(steps.snapshot(0), new Set<string>());
     view.warmUp(probes());
     fx?.showAll(false);
-    steps = new StepScenes(o.replay, cards, fx?.defs.has('end.round.hero') ?? false);
     fx?.bind(steps);
   } catch (e) {
     giveUp();
@@ -587,13 +644,52 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
   canvas.addEventListener('webglcontextlost', onLost);
 
   const playback = new Playback(steps, o.reducedMotion, () => performance.now());
-  redraw = () => { playback.dirty = true; };
   let marksOn = o.marks;
   let raf = 0;
-  const clock0 = performance.now();
+  const pacer = new Pacer(performance.now());
+  // Nothing is drawn while the canvas is off screen (scrolled away on the site's page) or the page is hidden; a
+  // playing step still runs to its end on time.
+  let onScreen = true;
+  let pageShown = true;
+  // Set with the frame loop: asks for a frame when none is coming (the loop stops while nothing changes).
+  let wake = (): void => undefined;
+  /** A command: something to draw, and the idle effects move again (`CALM_MS`). */
+  const stir = (): void => {
+    playback.dirty = true;
+    pacer.stir(performance.now());
+    wake();
+  };
+  redraw = () => {
+    playback.dirty = true;
+    wake();
+  };
+  const setShown = (screen: boolean, page: boolean): void => {
+    const was = onScreen && pageShown;
+    onScreen = screen;
+    pageShown = page;
+    if (was && !(screen && page)) pacer.pause();
+    if (!was && screen && page) redraw();
+  };
+  // The tests' canvas has no document (a stub).
+  const doc = canvas.ownerDocument as Document | null | undefined;
+  const onVisibility = (): void => { setShown(onScreen, doc?.visibilityState !== 'hidden'); };
+  doc?.addEventListener('visibilitychange', onVisibility);
+  const seen = typeof IntersectionObserver === 'function'
+    ? new IntersectionObserver((entries) => { setShown(entries.at(-1)?.isIntersecting ?? true, pageShown); })
+    : null;
+  seen?.observe(canvas);
+  let preloadTimer: ReturnType<typeof setTimeout> | undefined;
+  // A step whose textures have not arrived waits for them (the frame on screen stays); a command after it takes over.
+  let waiting: (() => void) | null = null;
   /** `loseContext`: dispose() of a working scene; a rejected createScene keeps the context (review M5). */
   const release = (loseContext: boolean): void => {
     cancelAnimationFrame(raf);
+    raf = 0;
+    clearTimeout(preloadTimer);
+    waiting?.();
+    waiting = null;
+    seen?.disconnect();
+    doc?.removeEventListener('visibilitychange', onVisibility);
     playback.finish();
     canvas.removeEventListener('webglcontextlost', onLost);
     releaseAssets();
@@ -601,18 +697,35 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
     events.clear();
   };
 
+  /** The textures step `i` draws: its table and objects, and played, the step before's and the particles'. */
+  const stepTextures = (i: number, played: boolean): string[] => {
+    const names = stateGroups(steps.snapshot(i), new Set<string>());
+    if (played) {
+      stateGroups(steps.snapshot(i - 1), names);
+      if (fx) names.add(FX_GROUP);
+    }
+    return keysOf(names);
+  };
   const preload = (i: number): void => {
     cache.preload(aheadUrls(steps, i, pack, goldenOf, o.lang));
   };
+  // When the last step without animation was shown (ms): another one soon after it is a drag along the timeline.
+  let stillAt = -Infinity;
   // The dev page and the shots draw a still step's effects at a chosen moment (`debug.seek` with `fx`).
   let fxAt: { step: number; t: number; from: number } | null = null;
   let fxOff = false;
   // The hero whose card is drawn under the cursor (`previewHero`), and its card as last placed.
   let pointed: string | null = null;
   let card: { of: Obj; at: Obj } | null = null;
+  // The hero card's textures, as the warm-up named them.
+  const previewTextures = keysOf([textureGroup({ kind: 'screen', key: KEYS.preview })]);
   const heroCard = (): Obj | null => {
     const o = pointed === null ? undefined : playback.state.objects[pointed];
     if (!o || o.alpha < 0.5) return null;
+    if (!fixed.loaded(previewTextures)) {
+      void fixed.load(previewTextures);
+      return null;
+    }
     // Placed again only when the hero moved or changed (a frame allocates nothing while it stands).
     const c = card;
     if (c && c.of.x === o.x && c.of.z === o.z && c.of.lift === o.lift && c.of.scale === o.scale && c.of.pop === o.pop
@@ -621,32 +734,45 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
     card = placed;
     return placed.at;
   };
-  const draw = (now: number): void => {
+  const draw = (): void => {
     const reduced = playback.reducedMotion;
     fx?.draw(reduced || fxOff ? null : playback.fxClock ?? fxAt, playback.state.board, playback.speed >= 4);
-    view.draw(playback.state, reduced ? 0 : (now - clock0) / 1000, playback.marks, playback.marksAlpha(marksOn), reduced ? 0 : fadeOf(playback.playing), heroCard());
+    view.draw(playback.state, reduced ? 0 : pacer.time, playback.marks, playback.marksAlpha(marksOn), reduced ? 0 : fadeOf(playback.playing), heroCard());
   };
   const frame = (now: number): void => {
-    raf = requestAnimationFrame(frame);
-    const changed = playback.tick(now);
+    raf = 0;
+    const shown = onScreen && pageShown;
+    const changed = playback.tick(now, shown);
     // A step that just ended: its snapshot waits a frame for a step played right after it.
-    if (playback.holdFrame()) return;
-    // Under reduced motion idle effects stand still: draw only when something changed or marks still fade in.
-    if (!changed && playback.reducedMotion && (playback.marksAlpha(marksOn) >= 1 || !marksOn)) {
-      uploadOne();
+    if (playback.holdFrame()) {
+      wake();
       return;
     }
-    playback.dirty = false;
-    draw(now);
+    const reduced = playback.reducedMotion;
+    const fading = marksOn && !playback.animating && playback.marksAlpha(marksOn) < 1;
+    if (shown && pacer.frame(now, { animating: playback.animating, dirty: changed || fading, reduced })) {
+      playback.dirty = false;
+      draw();
+    }
     uploadOne();
+    if (playback.animating || uploads.length > 0 || (shown && (fading || pacer.live(now, reduced)))) wake();
   };
-  raf = requestAnimationFrame(frame);
+  wake = () => {
+    if (raf === 0 && !released) raf = requestAnimationFrame(frame);
+  };
+  upload = (t) => {
+    uploads.push(t);
+    wake();
+  };
+  wake();
 
-  // The first step's textures before the scene is shown (AC8: on screen within 3 s; then what has loaded).
+  // The first step's textures before the scene is shown (AC8: on screen within 3 s; then what has loaded). The other
+  // tables, screens and the particles load after it (P4g).
   const first = steps.count > 0 ? textureUrls(steps.snapshot(0), pack, goldenOf, o.lang) : [];
+  const firstFixed = steps.count > 0 ? stepTextures(0, false) : [];
   let wait: ReturnType<typeof setTimeout> | undefined;
   const settled = await Promise.race([
-    Promise.all(first.map((u) => cache.get(u))).then(() => fixed.settled()),
+    Promise.all([...first.map((u) => cache.get(u)), fixed.load(firstFixed)]).then(() => fixed.settled()),
     new Promise<null>((r) => { wait = setTimeout(() => { r(null); }, 2500); }),
   ]);
   clearTimeout(wait);
@@ -657,6 +783,37 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
     throw new PackError(`pack: texture ${broken} did not load`);
   }
   preload(0);
+  idle(() => { void fixed.load(keysOf(groups.keys())); });
+
+  const start = (i: number, opts: { animate: boolean; speed: 1 | 2 | 4 }): Promise<void> => {
+    const shown = playback.show(i, opts.animate, opts.speed);
+    stir();
+    const effects = fx;
+    if (opts.animate && effects) idle(() => { effects.prepare(Math.trunc(i)); });
+    const at = Math.min(Math.max(Math.trunc(i), 0), steps.count - 1);
+    if (opts.animate && !playback.reducedMotion && view.prepare) {
+      const current = steps.snapshot(at).objects;
+      const next = at + 1 < steps.count ? steps.snapshot(at + 1).objects : {};
+      view.dropAhead?.((key) => key in current || key in next);
+      ahead = Object.values(next);
+      buildAhead();
+    }
+    const now = performance.now();
+    clearTimeout(preloadTimer);
+    // Dragged along the timeline, a step a frame: its pictures and the steps ahead are asked for once it rests (R6
+    // finding 6).
+    const dragged = !opts.animate && now - stillAt < SCRUB_REST_MS;
+    cardTextures.hold(dragged);
+    if (!dragged) preload(at);
+    else {
+      preloadTimer = setTimeout(() => {
+        cardTextures.hold(false);
+        preload(at);
+      }, SCRUB_REST_MS);
+    }
+    if (!opts.animate) stillAt = now;
+    return shown;
+  };
 
   const scene: ReplayScene = {
     stepCount: steps.count,
@@ -668,28 +825,39 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
       if (key !== pointed) {
         pointed = key;
         card = null;
-        playback.dirty = true;
+        stir();
       }
       return key !== null;
     },
     show(i, opts) {
       fxAt = null;
-      const shown = playback.show(i, opts.animate, opts.speed);
-      const effects = fx;
-      if (opts.animate && effects) idle(() => { effects.prepare(Math.trunc(i)); });
-      preload(Math.min(Math.max(Math.trunc(i), 0), steps.count - 1));
-      return shown;
+      waiting?.();
+      waiting = null;
+      const at = Math.min(Math.max(Math.trunc(i), 0), steps.count - 1);
+      const need = at < 0 ? [] : stepTextures(at, opts.animate && !playback.reducedMotion);
+      if (fixed.loaded(need)) return start(i, opts);
+      playback.finish();
+      return new Promise<void>((resolve) => {
+        const done = (): void => { resolve(); };
+        waiting = done;
+        void fixed.load(need).then(() => {
+          if (waiting !== done || released) return;
+          waiting = null;
+          void start(i, opts).then(resolve);
+        });
+      });
     },
     setMarks(on) {
       marksOn = on;
-      playback.dirty = true;
+      stir();
     },
     setReducedMotion(on) {
       playback.setReducedMotion(on);
+      stir();
     },
     resize(w, h, dpr) {
       view.resize(w, h, dpr);
-      playback.dirty = true;
+      stir();
     },
     on(event, cb) {
       return events.on(event, cb);
@@ -711,8 +879,10 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
         let from = typeof fxFrom === 'number' ? fxFrom : i;
         if (fxFrom === true && played) while (from > 0 && receives(o.replay.steps[from] as BgStep)) from--;
         fxAt = fxFrom === false ? null : { step: i, t, from };
+        stir();
       },
-      load: (urls: string[]) => Promise.all(urls.map((u) => cache.get(u))).then(() => undefined),
+      // With every table, screen and particle texture (they load after the first step, P4g).
+      load: (urls: string[]) => Promise.all([...urls.map((u) => cache.get(u)), fixed.load(keysOf(groups.keys()))]).then(() => undefined),
       textureUrls: (i: number) => textureUrls(steps.snapshot(i), pack, goldenOf, o.lang),
       cachedUrls: () => cache.keys(),
       // GPU bytes of the cached card textures, mipmaps counted (review P2c m8).
@@ -720,7 +890,7 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
         const im = cache.peek(u)?.image as { width: number; height: number } | undefined;
         return sum + (im ? Math.round((im.width * im.height * 4 * 4) / 3) : 0);
       }, 0),
-      draw: () => { draw(performance.now()); },
+      draw: () => { draw(); },
       // Shader programs linked so far: none may be added while steps play (AC14, the shots' x4 measure).
       programs: () => view.renderer.info.programs?.length ?? 0,
       // The particles of the last frame (K3b): live, instances, batches, left out by the budget.

@@ -43,17 +43,31 @@ export function validCardId(cardId: string): boolean {
 }
 
 export interface FixedHooks<T> {
-  /** Starts a load: `done(true)` when the image arrived, `done(false)` when it failed. */
-  make(url: string, clamp: readonly [boolean, boolean], done: (ok: boolean) => void): T;
+  /** The texture of `url`, its picture not loaded yet. */
+  make(url: string, clamp: readonly [boolean, boolean]): T;
+  /** Loads the picture into `texture`: `done(true)` when it arrived, `done(false)` when it failed. */
+  fill(url: string, texture: T, done: (ok: boolean) => void): void;
   /** A texture arrived: the scene has to be drawn again (it draws on demand under reduced motion). */
   arrived(): void;
   /** A required texture failed: the pack is unusable (contract: `pack-error`). */
   fatal(url: string): void;
 }
 
-/** Fixed textures by URL and wrap mode, each loaded once. */
+interface FixedItem<T> {
+  texture: T;
+  url: string;
+  required: boolean;
+  /** Settles when the picture arrived (null) or failed (the URL when required, else null); null until asked for. */
+  load: Promise<string | null> | null;
+  done: boolean;
+}
+
+/**
+ * Fixed textures by URL and wrap mode, each loaded once. `ref` makes a texture without loading its picture (P4g: what
+ * the warm-up compiles and what later steps show), `load` asks for pictures by key, `get` does both.
+ */
 export class FixedTextures<T> {
-  private readonly items = new Map<string, T>();
+  private readonly items = new Map<string, FixedItem<T>>();
   private readonly loads: Promise<string | null>[] = [];
   private readonly hooks: FixedHooks<T>;
   private firstFailed: string | null = null;
@@ -62,24 +76,67 @@ export class FixedTextures<T> {
     this.hooks = hooks;
   }
 
+  /** The key of a texture for `load` and `loaded`. */
+  static key(url: string, clamp: readonly [boolean, boolean]): string {
+    return `${url}|${clamp.join()}`;
+  }
+
   get(url: string, clamp: readonly [boolean, boolean], required: boolean): T {
-    const key = `${url}|${clamp.join()}`;
-    let t = this.items.get(key);
-    if (!t) {
-      let settle: (failed: string | null) => void = () => undefined;
-      this.loads.push(new Promise<string | null>((r) => { settle = r; }));
-      t = this.hooks.make(url, clamp, (ok) => {
-        if (ok) {
-          this.hooks.arrived();
-        } else if (required) {
-          this.firstFailed ??= url;
-          this.hooks.fatal(url);
-        }
-        settle(ok || !required ? null : url);
-      });
-      this.items.set(key, t);
-    }
+    const t = this.ref(url, clamp, required);
+    void this.start(FixedTextures.key(url, clamp));
     return t;
+  }
+
+  /** The texture; its picture is loaded once `load` or `get` asks for it. */
+  ref(url: string, clamp: readonly [boolean, boolean], required: boolean): T {
+    const key = FixedTextures.key(url, clamp);
+    let item = this.items.get(key);
+    if (!item) {
+      item = { texture: this.hooks.make(url, clamp), url, required, load: null, done: false };
+      this.items.set(key, item);
+    }
+    return item.texture;
+  }
+
+  /** Asks for the pictures of these keys; the first required one that failed, else null. */
+  async load(keys: Iterable<string>): Promise<string | null> {
+    const waits: Promise<string | null>[] = [];
+    for (const key of keys) {
+      const w = this.start(key);
+      if (w) waits.push(w);
+    }
+    const results = await Promise.all(waits);
+    return results.find((u) => u !== null) ?? null;
+  }
+
+  /** Whether the pictures of these keys have all arrived or failed (a key never made counts as arrived). */
+  loaded(keys: Iterable<string>): boolean {
+    for (const key of keys) {
+      const item = this.items.get(key);
+      if (item && !item.done) return false;
+    }
+    return true;
+  }
+
+  private start(key: string): Promise<string | null> | null {
+    const item = this.items.get(key);
+    if (!item) return null;
+    if (item.load) return item.load;
+    let settle: (failed: string | null) => void = () => undefined;
+    item.load = new Promise<string | null>((r) => { settle = r; });
+    this.loads.push(item.load);
+    const { url, required } = item;
+    this.hooks.fill(url, item.texture, (ok) => {
+      item.done = true;
+      if (ok) {
+        this.hooks.arrived();
+      } else if (required) {
+        this.firstFailed ??= url;
+        this.hooks.fatal(url);
+      }
+      settle(ok || !required ? null : url);
+    });
+    return item.load;
   }
 
   /** The first required URL that failed so far, without waiting (review m14). */
@@ -93,8 +150,8 @@ export class FixedTextures<T> {
     return results.find((u) => u !== null) ?? null;
   }
 
-  all(): IterableIterator<T> {
-    return this.items.values();
+  all(): T[] {
+    return [...this.items.values()].map((i) => i.texture);
   }
 }
 
@@ -130,6 +187,7 @@ export class CardTextures<T> {
   private readonly watched = new Set<string>();
   private loading: { art: T | null; render: T | null } = { art: null, render: null };
   private closed = false;
+  private held = false;
 
   constructor(hooks: CardHooks<T>) {
     this.hooks = hooks;
@@ -149,6 +207,16 @@ export class CardTextures<T> {
     const url = chain.find((u) => !this.hooks.cache.hasFailed(u));
     if (url === undefined) return this.missing(cardId, true);
     return this.texture(url, cardId, true, url === chain[chain.length - 1]);
+  }
+
+  /**
+   * While held (a drag along the timeline shows a step a frame), a picture not asked for yet is not asked for: the
+   * dark slot stays until the drag rests and the scene draws again (P4g, R6 finding 6).
+   */
+  hold(on: boolean): void {
+    if (on === this.held) return;
+    this.held = on;
+    if (!on && !this.closed) this.hooks.arrived();
   }
 
   /** Named stand-ins alive now (bounded by `STAND_IN_CAPACITY`). */
@@ -179,6 +247,7 @@ export class CardTextures<T> {
     if (t) return t;
     // Loading, or not asked for yet: the scene hears of the arrival even when the preload started the load (QA Q1′).
     if (!this.watched.has(url)) {
+      if (this.held) return this.slot(render);
       this.watched.add(url);
       void cache.get(url).then((x) => {
         this.watched.delete(url);
