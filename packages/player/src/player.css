@@ -514,12 +514,6 @@
   text-overflow: ellipsis;
   pointer-events: none;
   z-index: 2;
-  will-change: opacity;
-}
-
-/* Hidden by opacity, not display: its layer and text stay ready for the first hover (R6 finding 10). */
-.hp-tip[data-shown='false'] {
-  opacity: 0;
 }
 
 /* Keyboard shortcuts popover, over its button. */

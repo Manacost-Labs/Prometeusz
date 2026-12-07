@@ -69,12 +69,9 @@ export class TimelineBar {
     this.hover.hidden = true;
     this.position = doc.createElement('div');
     this.position.className = 'hp-timeline__position';
-    // The tip is laid out and painted from the start, only transparent: its first showing does not build its layer and
-    // raster its text in that frame (R6 finding 10: a 133 ms frame on the first hover).
     this.tip = doc.createElement('div');
     this.tip.className = 'hp-tip';
-    this.tip.textContent = segments[0]?.tooltip ?? '';
-    this.showTip(false);
+    this.tip.hidden = true;
     root.append(track, this.hover, this.position, this.tip);
     this.element = root;
 
@@ -161,20 +158,15 @@ export class TimelineBar {
     const segment = this.segments.find(s => step >= s.first && step <= s.last);
     if (!segment) return;
     this.tip.textContent = segment.tooltip;
-    this.showTip(true);
+    this.tip.hidden = false;
     const half = this.tip.offsetWidth / 2;
     this.tip.style.left = `${Math.min(Math.max(x, half), Math.max(half, box.width - half))}px`;
   }
 
   private readonly hideHover = (): void => {
     this.hover.hidden = true;
-    this.showTip(false);
+    this.tip.hidden = true;
   };
-
-  private showTip(on: boolean): void {
-    this.tip.dataset['shown'] = String(on);
-    this.tip.setAttribute('aria-hidden', String(!on));
-  }
 }
 
 function kindOf(segment: Segment): string {
