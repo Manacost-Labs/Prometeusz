@@ -25,6 +25,16 @@ export const TEXT = {
 } as const;
 
 /**
+ * The key of the name on a hero's ribbon: its hero's, not its skin's (recording 0:02: "N'Zoth" over `…HERO_93_SKIN_D`),
+ * the skin's `parent` (`heroOf`), else the id without `_SKIN_…`; the skin's own name when the pack has no picture of it.
+ */
+export function heroNameKey(cardId: string, heroOf: ((id: string) => string) | undefined, has: (key: string) => boolean): string {
+  if (!cardId) return '';
+  const base = TEXT.name(heroOf?.(cardId) || cardId.replace(/_SKIN_[A-Z0-9]+$/, ''));
+  return has(base) ? base : TEXT.name(cardId);
+}
+
+/**
  * A picture of a string: its file, its size in the local units of the `UberText` node it is drawn at, and its style's
  * `box` (the texture a `renderOn` style is rendered into spans it, the picture centred).
  */

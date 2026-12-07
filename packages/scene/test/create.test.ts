@@ -6,6 +6,8 @@ import type { ReplayScene, SceneOptions } from '../src/index.ts';
 import type { Obj, SceneState } from '../src/model.ts';
 import { project } from '../src/layout.ts';
 import type { ScreenKit } from '../src/screens/kit.ts';
+import { previewObject } from '../src/screens/objects.ts';
+import { TEXT } from '../src/screens/text.ts';
 import { CARD_IMAGE_BASE, PackError } from '../src/pack.ts';
 import type { ActorContext } from '../src/render/actors.ts';
 import { boardTurnAt, crossfadeAlpha } from '../src/choreo.ts';
@@ -355,6 +357,100 @@ describe('the hero card under the cursor (P4f)', () => {
       }
       scene.dispose();
     }
+  });
+
+  it('comes in and goes out over 120 ms from x0.9 as the other previews, at once under reduced motion (review P4f m8)', async () => {
+    let now = 0;
+    vi.spyOn(performance, 'now').mockImplementation(() => now);
+    const overs: (Obj | null)[] = [];
+    const make = fakeView({ disposed: [], uploads: 0 });
+    const view: SceneDeps['view'] = (c, ctx) => ({ ...make(c, ctx), draw: (...a: unknown[]) => { const o = a[5] as Obj | null; overs.push(o ? { ...o } : null); } });
+    const screens = {
+      hero: { parts: [], plate: [], health: [], reroll: [], token: [], armor: [] }, banner: null, confirm: null, place: {},
+      placeHero: [], corners: [], cornerPaths: { tavern: [], combat: [] }, clips: new Map(), turnSign: null, endTurn: null,
+      choiceBanner: null, choiceHide: null,
+    } as unknown as ScreenKit;
+    const withCard: SceneDeps['kit'] = (...a) => kit(...a).then((k) => ({ ...k, screens }));
+    const o = { ...options(), reducedMotion: false };
+    const created = createSceneWith(canvas, o, { kit: withCard, view });
+    await vi.advanceTimersByTimeAsync(0);
+    images.fire(BOARD, 'load');
+    await vi.advanceTimersByTimeAsync(2500);
+    const scene = await created;
+    const i = o.replay.steps.findIndex((s) => s.frame.kind === 'Attack');
+    await scene.show(i, { animate: false, speed: 1 });
+    const debug = (scene as unknown as { debug: { state(): SceneState; draw(): void } }).debug;
+    const hero = Object.values(debug.state().objects).find((ob) => ob.kind === 'hero' && ob.side === 'O') as Obj;
+    const [x, y] = project([hero.x, hero.y, hero.z], 1600, 900);
+    const at = (t: number): Obj | null => { now = t; debug.draw(); return overs.at(-1) ?? null; };
+    now = 1000;
+    scene.previewHero({ x, y });
+    const full = previewObject(hero).scale;
+    expect(at(1000)?.alpha).toBe(0);
+    expect(at(1060)?.alpha).toBeCloseTo(0.5, 6);
+    expect(at(1060)?.scale).toBeCloseTo(full * 0.95, 6);
+    expect(at(1120)?.alpha).toBe(1);
+    expect(at(1500)?.scale).toBeCloseTo(full, 6);
+    now = 2000;
+    scene.previewHero(null);
+    expect(at(2060)?.alpha).toBeCloseTo(0.5, 6);
+    expect(at(2120)).toBeNull();
+    scene.setReducedMotion(true);
+    now = 3000;
+    scene.previewHero({ x, y });
+    expect(at(3000)?.alpha).toBe(1);
+    scene.previewHero(null);
+    expect(at(3000)).toBeNull();
+    scene.dispose();
+  });
+
+  it('shows once the pictures of its words have loaded, or after 300 ms without them (QA P4f)', async () => {
+    let now = 0;
+    vi.spyOn(performance, 'now').mockImplementation(() => now);
+    const overs: (Obj | null)[] = [];
+    const make = fakeView({ disposed: [], uploads: 0 });
+    const view: SceneDeps['view'] = (c, ctx) => ({ ...make(c, ctx), draw: (...a: unknown[]) => { const o = a[5] as Obj | null; overs.push(o ? { ...o } : null); } });
+    const screens = {
+      hero: { parts: [], plate: [], health: [], reroll: [], token: [], armor: [] }, banner: null, confirm: null, place: {},
+      placeHero: [], corners: [], cornerPaths: { tavern: [], combat: [] }, clips: new Map(), turnSign: null, endTurn: null,
+      choiceBanner: null, choiceHide: null,
+    } as unknown as ScreenKit;
+    const withCard: SceneDeps['kit'] = (...a) => kit(...a).then((k) => ({ ...k, screens }));
+    const base = options();
+    const i = base.replay.steps.findIndex((s) => s.frame.kind === 'Attack');
+    const objects = Object.values(new StepScenes(base.replay).snapshot(i).objects);
+    const hero = objects.find((ob) => ob.kind === 'hero' && ob.side === 'O') as Obj;
+    // A tile of another hero, whose name's picture never comes.
+    const tile = objects.find((ob) => ob.kind === 'leader' && ob.cardId !== hero.cardId) as Obj;
+    const keys = [TEXT.name(hero.cardId.replace(/_SKIN_[A-Z0-9]+$/, '')), TEXT.health(hero.health), ...(hero.armor > 0 ? [TEXT.armor(hero.armor)] : [])];
+    const never = TEXT.name(tile.cardId.replace(/_SKIN_[A-Z0-9]+$/, ''));
+    const strings = Object.fromEntries([...keys, never].map((k) => [k, { ru: { file: `text/ru/${k}.webp`, size: [1, 0.3] } }]));
+    const o = { ...base, reducedMotion: false, pack: { baseUrl: BASE, manifest: { text: { strings } } } };
+    const created = createSceneWith(canvas, o, { kit: withCard, view });
+    await vi.advanceTimersByTimeAsync(0);
+    images.fire(BOARD, 'load');
+    await vi.advanceTimersByTimeAsync(2500);
+    const scene = await created;
+    await scene.show(i, { animate: false, speed: 1 });
+    const debug = (scene as unknown as { debug: { draw(): void } }).debug;
+    const at = (t: number): Obj | null => { now = t; debug.draw(); return overs.at(-1) ?? null; };
+    const [x, y] = project([hero.x, hero.y, hero.z], 1600, 900);
+    now = 1000;
+    expect(scene.previewHero({ x, y })).toBe(true);
+    expect(at(1000)).toBeNull();
+    expect(at(1100)).toBeNull();
+    for (const k of keys) images.fire(`${BASE}text/ru/${k}.webp`, 'load', { width: 64, height: 16 });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(at(1150)?.alpha).toBe(0);
+    expect(at(1270)?.alpha).toBe(1);
+    // Another hero whose pictures never come: shown 300 ms after it was asked for.
+    scene.previewHero(null);
+    now = 2000;
+    const [tx, ty] = project([tile.x, tile.y, tile.z], 1600, 900);
+    expect(scene.previewHero({ x: tx, y: ty })).toBe(true);
+    expect(at(2299)).toBeNull();
+    expect(at(2300)?.alpha).toBe(0);
+    scene.dispose();
   });
 });
 

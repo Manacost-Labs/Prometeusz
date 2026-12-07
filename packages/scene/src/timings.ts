@@ -127,6 +127,11 @@ export const VIDEO = {
    */
   summonAfterDeath: 217,
   /**
+   * The summoned minion shows this far into `AllyInPlaySpawn` (started in 958): over the slot nothing until 979, faint in
+   * 980, see-through in 981-986, whole as it lands in 987 (review P4f m4).
+   */
+  summonShows: 350,
+  /**
    * The end of a won round (`Bacon_EndRound_BuffHeroAttack_Impact_Variable`, one per survivor of the winner, as many
    * stars as its tier): the survivors' stars come one after another (876.27-876.53: 65 ms)...
    */

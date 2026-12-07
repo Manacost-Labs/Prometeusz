@@ -251,7 +251,8 @@ export function probes(): Obj[] {
   return [
     minion('probe:minion', false),
     minion('probe:golden', true),
-    { ...blank('probe:hero', 'hero', at, 1), cardId: '', armor: 1, splat: 1, splatValue: 1 },
+    // With attack: its gem (template `heroAttack`) is shown, so the compile does not skip it (review P4f m6).
+    { ...blank('probe:hero', 'hero', at, 1), cardId: '', attack: 1, armor: 1, splat: 1, splatValue: 1 },
     { ...blank('probe:bob', 'bob', at, 1), cardId: '', tier: 1 },
     { ...blank('probe:power', 'heroPower', at, 1), cardId: '' },
     { ...blank('btn:upgrade', 'button', at, 1), cardId: '' },

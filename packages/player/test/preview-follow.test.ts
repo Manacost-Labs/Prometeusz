@@ -121,12 +121,68 @@ describe('a hero under the pointer: its card is the scene\'s own (P4f)', () => {
     await vi.advanceTimersByTimeAsync(200);
     expect(asked).toEqual([{ x: 290, y: 440 }]);
     expect(made).toEqual([]);
-    // The table moves, the hero stays under the pointer: the card stays.
+    // The table moves, the hero stays under the pointer: the card stays, bound again to the hero there (m5).
     preview.refresh();
-    expect(asked).toHaveLength(1);
+    expect(asked).toEqual([{ x: 290, y: 440 }, { x: 290, y: 440 }]);
     spot.value = null;
     preview.refresh();
-    expect(asked).toEqual([{ x: 290, y: 440 }, null]);
+    expect(asked.at(-1)).toBeNull();
+    preview.dispose();
+  });
+});
+
+describe('the hero card follows the pointer (review P4f m5)', () => {
+  function setup(sources: (id: string) => string[]): {
+    move: (x: number, spot: CardSpot | null) => void; asked: ({ x: number; y: number } | null)[]; preview: HoverPreview;
+  } {
+    const handlers = new Map<string, (e: unknown) => void>();
+    const doc = { createElement: () => ({}), defaultView: { addEventListener: () => undefined, removeEventListener: () => undefined } };
+    const canvas = {
+      addEventListener: (type: string, fn: (e: unknown) => void) => { handlers.set(type, fn); },
+      removeEventListener: () => undefined,
+      getBoundingClientRect: () => ({ left: 0, top: 0, width: 1600, height: 900 }) as DOMRect,
+    };
+    const layer = { append: () => undefined, getBoundingClientRect: () => canvas.getBoundingClientRect() };
+    const current: { spot: CardSpot | null } = { spot: null };
+    const asked: ({ x: number; y: number } | null)[] = [];
+    const scene = {
+      cardAt: () => current.spot,
+      previewHero: (at: { x: number; y: number } | null) => { asked.push(at); return at !== null; },
+    } as unknown as ReplayScene;
+    const preview = new HoverPreview(doc as unknown as Document, layer as unknown as HTMLElement, canvas as unknown as HTMLCanvasElement, scene, sources);
+    const move = (x: number, spot: CardSpot | null): void => {
+      current.spot = spot;
+      handlers.get('pointermove')?.({ pointerType: 'mouse', clientX: x, clientY: 400 });
+    };
+    return { move, asked, preview };
+  }
+  const hero = (id: string): CardSpot => ({ cardId: id, left: 0, top: 0, width: 80, height: 80, hero: true });
+
+  it('from a tile to the hero on the table with the same card: asked again at the new point', async () => {
+    const { move, asked, preview } = setup(() => []);
+    move(300, hero('BG27_HERO_801'));
+    await vi.advanceTimersByTimeAsync(200);
+    move(900, hero('BG27_HERO_801'));
+    expect(asked).toEqual([{ x: 300, y: 400 }, { x: 900, y: 400 }]);
+    preview.dispose();
+  });
+
+  it('the point is the pointer as the delay ends, not as it began', async () => {
+    const { move, asked, preview } = setup(() => []);
+    move(300, hero('BG27_HERO_801'));
+    move(320, hero('BG27_HERO_801'));
+    await vi.advanceTimersByTimeAsync(200);
+    expect(asked).toEqual([{ x: 320, y: 400 }]);
+    preview.dispose();
+  });
+
+  it('from a hero to a card with no picture: the hero card goes', async () => {
+    const { move, asked, preview } = setup(() => []);
+    move(300, hero('BG27_HERO_801'));
+    await vi.advanceTimersByTimeAsync(200);
+    move(500, { cardId: 'BG21_001', left: 450, top: 350, width: 100, height: 100, hero: false });
+    await vi.advanceTimersByTimeAsync(1200);
+    expect(asked.at(-1)).toBeNull();
     preview.dispose();
   });
 });

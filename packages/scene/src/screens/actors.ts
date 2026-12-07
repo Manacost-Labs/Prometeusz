@@ -14,7 +14,7 @@ import { screenMaterial } from './materials.ts';
 import { CARD, PLACE_ROOT } from './layout.ts';
 import { placeOf, roleOf } from './objects.ts';
 import { SCREEN_MS } from './timings.ts';
-import { TEXT } from './text.ts';
+import { heroNameKey, TEXT } from './text.ts';
 
 /** Draw order: the table (up to ~4.2 M), the darkening behind a screen, the screen's glow, its parts, its words. */
 const ORDER = { dim: 9_000_000, glow: 9_500_000, parts: 10_000_000, gem: 15_000_000, text: 20_000_000, over: 30_000_000 } as const;
@@ -425,12 +425,18 @@ export class ScreenActor extends Actor {
     let healthDigits: ArmorDigits | null = null;
     let named = '';
     let nameKey = '';
+    // The pictures' keys, made when their number changes (a frame makes no string).
+    let armorOf = NaN;
+    let armorKey = '';
+    let healthOf = NaN;
+    let healthKey = '';
     return {
       set: (o) => {
         const art = this.ctx.art(o.cardId);
         for (const m of portraits) setMainTexture(m, art);
         armor.visible = o.armor > 0;
-        armorWords.set(this.ctx, TEXT.armor(o.armor), o.armor > 0);
+        if (o.armor !== armorOf) [armorOf, armorKey] = [o.armor, TEXT.armor(o.armor)];
+        armorWords.set(this.ctx, armorKey, o.armor > 0);
         const armorShown = armorWords.has ? 0 : o.armor;
         if (armorShown > 0 && !armorDigits) {
           armorDigits = new ArmorDigits(this.ctx, this.fx, middle, 0.62);
@@ -438,7 +444,8 @@ export class ScreenActor extends Actor {
         }
         armorDigits?.set(armorShown);
         const health = Math.max(o.health, 0);
-        healthWords.set(this.ctx, TEXT.health(health), true);
+        if (health !== healthOf) [healthOf, healthKey] = [health, TEXT.health(health)];
+        healthWords.set(this.ctx, healthKey, true);
         const healthShown = healthWords.has ? 0 : health;
         if (healthShown > 0 && !healthDigits) {
           healthDigits = new ArmorDigits(this.ctx, this.fx, k.healthText, 0.5);
@@ -455,16 +462,9 @@ export class ScreenActor extends Actor {
     };
   }
 
-  /**
-   * The name on a hero's ribbon: its hero's, not its skin's (recording 0:02: "N'Zoth" over `…HERO_93_SKIN_D`). The hero
-   * is the skin's `parent` in the pack's cards.json; a pack without it: the id without `_SKIN_…` (wrong for 23 skins
-   * of 37.2, review P2f m1); its own name when the pack has no picture of the hero's.
-   */
+  /** The name on a hero's ribbon (`heroNameKey`; a pack without the skin's `parent` is wrong for 23 skins, P2f m1). */
   private nameKey(cardId: string): string {
-    if (!cardId) return '';
-    const hero = this.ctx.heroOf?.(cardId) || cardId.replace(/_SKIN_[A-Z0-9]+$/, '');
-    const base = TEXT.name(hero);
-    return this.ctx.text?.(base) ? base : TEXT.name(cardId);
+    return heroNameKey(cardId, this.ctx.heroOf, (key) => this.ctx.text?.(key) != null);
   }
 
   private banner(k: NonNullable<ScreenKit['banner']>): Role {

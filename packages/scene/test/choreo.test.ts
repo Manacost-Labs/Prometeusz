@@ -85,6 +85,24 @@ describe('the end of every step is its snapshot (AC10)', () => {
       }
     });
 
+    if (name === games[0]) {
+      it('a dying card whose carried splat runs past the step\'s end is gone at the end all the same (review P4f m1)', () => {
+        const replay = synthetic([
+          'E 1 L PLAY 0 TB_BaconShop_HERO_01 HERO HEALTH=30', 'T 1 10', 'F 1 20', 'E 2 O PLAY 0 BG20_HERO_102 HERO HEALTH=30',
+          'E 4 O PLAY 1 BG26_146 MINION ATK=3 HEALTH=2 TECH_LEVEL=1', 'E 7 L PLAY 1 BG26_146 MINION ATK=2 HEALTH=9 TECH_LEVEL=1',
+          'M ATTACK 7 4', 'V 4 DAMAGE 2', 'V 7 DAMAGE 3', 'M DEATHS - -', 'Y 4', 'f WIN 0 3', 'X 2', 'T 2 60',
+        ]);
+        const steps = new StepScenes(replay, undefined, false);
+        const i = replay.steps.findIndex((s) => s.frame.kind === 'Deaths');
+        const own = steps.timeline(i).duration;
+        const carry: Track[] = [{ key: 'c4', prop: 'splat', start: own - 50, dur: 200, from: 1, to: 0, ease: 'linear', lane: 'carry' }];
+        const tl = choreograph(steps.snapshot(i - 1), replay.steps[i] as BgStep, steps.snapshot(i), { carry, before: replay.steps[i - 1], stars: false });
+        expect(tl.duration).toBe(own);
+        expect(sceneAt(tl, tl.duration - 1).objects.c4).toBeDefined();
+        expect(sceneAt(tl, tl.duration).objects.c4).toBeUndefined();
+      });
+    }
+
     it(`${name}: frames written over one state (no new objects per frame, review m7) equal fresh ones, back and forth`, () => {
       const steps = new StepScenes(fixtureReplay(name));
       for (let i = 0; i < steps.count; i++) {
@@ -273,7 +291,7 @@ describe('combat order of wave 1 (AC11)', () => {
     expect(lead).toBeGreaterThan(0);
     // The hero rises once the last survivor's stars have burst at its gem and faded (QA K3b Q9), and hits after it.
     expect(tl.impact).toBe(lead + PART.heroImpact);
-    expect(Math.min(...tl.tracks.filter((t) => t.key === 'c1' && t.prop !== 'attack').map((t) => t.start))).toBe(lead);
+    expect(Math.min(...tl.tracks.filter((t) => t.key === 'c1' && t.prop !== 'attack' && t.prop !== 'attackTone').map((t) => t.start))).toBe(lead);
     const number = tl.tracks.find((t) => t.prop === 'splatValue' && t.to === 4);
     expect(number?.key).toBe('c6');
     expect(number?.start).toBe(lead + PART.heroImpact + VIDEO.heroSplat);
@@ -286,6 +304,9 @@ describe('combat order of wave 1 (AC11)', () => {
     const lead = endRoundLead(Object.values(tl.prev.objects).filter((o) => o.kind === 'minion' && o.side === 'L').length);
     const burst = lead - VIDEO.burstFade;
     const tier = tl.prev.tier;
+    // Green, as the game draws it (review P4f m3), and as the snapshot at the end.
+    expect(sceneAt(tl, burst).objects.c1?.attackTone).toBe('buffed');
+    expect(sceneAt(tl, tl.duration).objects.c1?.attackTone).toBe(tl.next.objects.c1?.attackTone);
     expect(sceneAt(tl, 0).objects.c1?.attack).toBe(tier > 0 && tier < 4 ? tier : 0);
     expect(sceneAt(tl, burst - 1).objects.c1?.attack).toBe(tier > 0 && tier < 4 ? tier : 0);
     expect(sceneAt(tl, burst).objects.c1?.attack).toBe(4);
@@ -623,10 +644,11 @@ describe('P4d: the summon as the client plays it (AllyInPlaySpawn, Actor_Summon_
     const start = tl.tracks.find((t) => t.key === key && t.prop === 'alpha')?.start as number;
     const at = (t: number): SceneState['objects'][string] => sceneAt(tl, start + t).objects[key] as SceneState['objects'][string];
     const k = tl.next.objects[key]?.scale as number;
-    // Unseen while it hangs, see-through as it drops, whole as it lands (recording 966-980, 981-986, 987).
+    // Unseen while it hangs and most of its drop, faint in 980, see-through in 981-986, whole as it lands in 987 (m4).
     expect(at(1).alpha).toBe(0);
-    expect(at(CLIENT.spawnHang - 1).alpha).toBe(0);
-    expect(at((CLIENT.spawnHang + CLIENT.spawn) / 2).alpha).toBeCloseTo(0.5, 6);
+    expect(at(VIDEO.summonShows).alpha).toBe(0);
+    expect(at(380).alpha).toBeLessThan(0.25);
+    expect(at((VIDEO.summonShows + CLIENT.spawn) / 2).alpha).toBeCloseTo(0.5, 6);
     expect(at(CLIENT.spawn).alpha).toBe(1);
     expect(at(0).lift).toBeCloseTo(3.205 * k, 3);
     expect(at(CLIENT.spawnHang).lift).toBeCloseTo(3.057 * k, 3);
@@ -736,6 +758,19 @@ describe('P4f: a hit as the recording and the client play it (AllyAttack_IMPACT_
     const rest = at(i, impact + CLIENT.impactHit, 'c4');
     expect([rest.lift, rest.pop, rest.tilt, rest.roll]).toEqual([0, 0, 0, 0]);
     expect('shake' in rest).toBe(false);
+  });
+
+  it('a minion the hit kills stands: no clip (recording 1061-1092, QA P4f Q1)', () => {
+    const kill = synthetic([
+      'E 1 L PLAY 0 TB_BaconShop_HERO_01 HERO HEALTH=30', 'T 1 10', 'F 1 20', 'E 2 O PLAY 0 BG20_HERO_102 HERO HEALTH=30',
+      'E 4 O PLAY 1 BG26_146 MINION ATK=3 HEALTH=2 TECH_LEVEL=1', 'E 7 L PLAY 1 BG26_146 MINION ATK=2 HEALTH=9 TECH_LEVEL=1',
+      'M ATTACK 7 4', 'V 4 DAMAGE 2', 'V 7 DAMAGE 3', 'M DEATHS - -', 'Y 4', 'f WIN 0 3', 'X 2', 'T 2 60',
+    ]);
+    const i = kill.steps.findIndex((st) => st.frame.kind === 'Attack');
+    const tl = new StepScenes(kill).timeline(i);
+    expect(tl.tracks.filter((tr) => tr.key === 'c4' && ['lift', 'pop', 'tilt', 'roll'].includes(tr.prop) && tr.lane === 'impact')).toEqual([]);
+    // It still shows its new number and its splat.
+    expect(tl.tracks.some((tr) => tr.key === 'c4' && tr.prop === 'splat')).toBe(true);
   });
 
   it('a divine shield takes the hit without the clip; so does a hero (recording 881-893, 1153-1172)', () => {

@@ -138,17 +138,17 @@ export function screenObjects(frame: BgFrame, blank: Blank, put: (o: Obj) => voi
  * (recording 9:54, `PREVIEW`): right of the object, or left of it where the card would leave the frame, a little above
  * its middle and kept inside the frame. Card, health and armor are the object's.
  */
-export function previewObject(o: Obj): Obj {
+export function previewObject(o: Obj, into?: Obj): Obj {
   const [l, t, r, b] = outline(o, VIDEO_W, VIDEO_H);
   const gap = o.kind === 'hero' ? PREVIEW.heroGap : PREVIEW.gap;
   // The card's half width at its height: the arch is 245 px wide.
   const right = r + gap + 245 / 2 > VIDEO_W - PREVIEW.margin ? l - gap : r + gap;
   const y = Math.min(Math.max((t + b) / 2 + PREVIEW.dy, PREVIEW.top + PREVIEW.margin), VIDEO_H - PREVIEW.bottom - PREVIEW.margin);
   const [x, h, z] = unproject(right, y, PREVIEW.height);
-  return {
-    ...o, key: KEYS.preview, kind: 'screen', x, y: h, z, scale: PREVIEW.scale, rot: 0, tilt: 0, roll: 0, alpha: 1, lift: 0, pop: 0,
+  return Object.assign(into ?? { ...o }, o, {
+    key: KEYS.preview, kind: 'screen', x, y: h, z, scale: PREVIEW.scale, rot: 0, tilt: 0, roll: 0, alpha: 1, lift: 0, pop: 0,
     flash: 0, dissolve: 0, summon: 0, hurt: 0, splat: 0, splatValue: 0,
-  };
+  } satisfies Partial<Obj>);
 }
 
 /** One object of each screen look, for the scene's shader warm-up (`probes`). */

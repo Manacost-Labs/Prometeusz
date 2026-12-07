@@ -231,10 +231,10 @@ function attack(b: Builder, attacker: string, defender: string, hero: boolean): 
     b.add(attacker, 'lift', impact, CLIENT.finishAttack, 0.3007, 0, 'inOutQuad', 'main');
     b.add(attacker, 'pop', impact, CLIENT.finishAttack, grow, 0, 'inOutQuad', 'main');
   }
-  // A hit minion plays `AllyAttack_IMPACT_Hit`: it bounces twice, grows and rocks back and forth. A hero has no such clip
-  // (the recording's hero stands still under the hit, 1153-1172); a divine shield takes the hit without it (881-893).
+  // A hit minion that lives plays `AllyAttack_IMPACT_Hit`: it bounces twice, grows and rocks. A hero has no such clip
+  // (1153-1172), a divine shield takes the hit without it (881-893), a minion the hit kills stands (1061-1092; QA P4f Q1).
   const after = b.after(defender);
-  if (d.kind === 'minion' && (!after || after.health < d.health)) {
+  if (d.kind === 'minion' && after && after.health > 0 && after.health < d.health) {
     keyed(b, defender, 'lift', impact, CLIENT.hitLift, 1, 'impact', d.scale);
     keyed(b, defender, 'pop', impact, CLIENT.hitPop, 1, 'impact');
     keyed(b, defender, 'tilt', impact, CLIENT.hitTurn, 1, 'impact');
@@ -259,6 +259,9 @@ function heroGem(b: Builder, key: string, tier: number, damage: number, burst: n
   if (first !== a.attack) b.add(key, 'attack', 0, 0, a.attack, first, 'step', 'stat');
   b.add(key, 'attack', Math.max(burst, 0), 0, first, damage, 'step', 'stat');
   b.add(key, 'attack', back, 0, damage, b.after(key)?.attack ?? a.attack, 'step', 'tail');
+  // The number is green, as an attack above the card's (gaps.md G23; review P4f m3).
+  b.add(key, 'attackTone', 0, 0, a.attackTone, 'buffed', 'step', 'stat');
+  b.add(key, 'attackTone', back, 0, 'buffed', b.after(key)?.attackTone ?? a.attackTone, 'step', 'tail');
 }
 
 /** One splat: in at `at` with its number; the next attack takes it off (`fadeCarried`), else it goes `VIDEO.splat` later. */
@@ -328,7 +331,7 @@ const SPAWN_FROM = { lift: 3.205, hang: 3.057, low: 0.702, z: 0.502 } as const;
 
 /**
  * New minions of a row land in their slot as `AllyInPlaySpawn` moves and turns them, unseen while they hang and showing
- * as they drop (recording: nothing over the slot in 966-980, see-through in 981-986, whole in 987), with the glow of
+ * late in their drop (`VIDEO.summonShows`; whole as they land in 987), with the glow of
  * `Card_Play_Ally_Spawn_Minion`. The summon spell (`Actor_Summon_In`) holds the step `hold` ms.
  */
 function summons(b: Builder, start: number, keys: readonly string[], hold: number): number {
@@ -341,7 +344,7 @@ function summons(b: Builder, start: number, keys: readonly string[], hold: numbe
     // The clip moves the actor in its row's space (scale 0.92).
     const k = z.scale;
     b.add(key, 'alpha', start, 0, 0, 0, 'step', 'summon');
-    b.add(key, 'alpha', fall, CLIENT.spawn - CLIENT.spawnHang, 0, 1, 'linear', 'summon');
+    b.add(key, 'alpha', start + VIDEO.summonShows, CLIENT.spawn - VIDEO.summonShows, 0, 1, 'linear', 'summon');
     b.add(key, 'lift', start, CLIENT.spawnHang, SPAWN_FROM.lift * k, SPAWN_FROM.hang * k, 'linear', 'summon');
     b.add(key, 'lift', fall, CLIENT.spawnDrop, SPAWN_FROM.hang * k, SPAWN_FROM.low * k, 'inQuad', 'summon');
     b.add(key, 'lift', low, land, SPAWN_FROM.low * k, 0, 'linear', 'summon');

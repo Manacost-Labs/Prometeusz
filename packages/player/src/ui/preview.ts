@@ -118,8 +118,10 @@ export class HoverPreview {
     if (!this.pointer || (!this.current && !this.hero)) return;
     const spot = validSpot(this.scene.cardAt(this.pointer.x, this.pointer.y));
     if (this.hero) {
-      // The scene draws the hero's card beside the hero wherever it goes.
+      // The scene draws the hero's card beside the hero wherever it goes; asked again, it binds to the hero under the
+      // pointer now (a tile and the hero on the table share their card).
       if (spot?.cardId !== this.hero || !spot.hero) this.hide();
+      else this.showHero(spot);
       return;
     }
     if (!this.current) return;
@@ -144,32 +146,40 @@ export class HoverPreview {
       return;
     }
 
+    // A hero's card already up follows the pointer from hero to hero at once, the same card or not.
+    if (pick.hero && this.hero) {
+      this.wanted = `hero:${pick.cardId}`;
+      this.showHero(pick);
+      return;
+    }
     const wanted = pick.hero ? `hero:${pick.cardId}` : pick.cardId;
     if (wanted === this.wanted) return;
     this.wanted = wanted;
     clearTimeout(this.pending);
     // A preview already on screen switches at once; the first one waits a moment.
     const delay = this.current || this.hero ? 0 : DELAY_MS;
-    const at = this.pointer;
-    this.pending = setTimeout(() => { if (pick.hero) this.showHero(pick, at); else void this.show(pick); }, delay);
+    this.pending = setTimeout(() => { if (pick.hero) this.showHero(pick); else void this.show(pick); }, delay);
   };
 
   /**
    * A hero's card is the scene's own (`Bacon_Leaderboard_Hero`, owner's bug P4f): never a card render, which for a
    * Battlegrounds hero is its Constructed card or nothing.
    */
-  private showHero(pick: CardSpot, at: { x: number; y: number }): void {
+  private showHero(pick: CardSpot): void {
     this.fadeOut();
-    this.hero = this.scene.previewHero(at) ? pick.cardId : '';
+    // The pointer as it is now: the hero may have moved from where it was a moment ago.
+    this.hero = this.pointer && this.scene.previewHero(this.pointer) ? pick.cardId : '';
   }
 
   private async show(pick: CardSpot): Promise<void> {
     const img = await firstPicture(this.sources(pick.cardId), src => this.image(src),
       (src, picture) => isCardPicture(src, picture.naturalWidth, picture.naturalHeight, this.cardImageBase),
       DECODE_MS, () => this.wanted === pick.cardId);
+    if (this.wanted !== pick.cardId) return;
+    // A card without a picture still takes a hero's card away (review P4f m5).
+    this.hideHero();
     if (!img) return;
 
-    this.hideHero();
     this.fadeOut();
     this.place(img, pick);
     this.layer.append(img);
