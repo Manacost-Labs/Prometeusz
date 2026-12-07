@@ -34,9 +34,11 @@ OUTLINE_EM = 0.032
 OUTLINE_FIT = {
     "armor": (0.53, "measured on the video (QA P2g Q4): the hero choice's armor 12 at 0:03, the stem of the 1: outline "
                     "/ stem 0.332 by the half-level width, 0.337 by the dip's area, against 0.62-0.63 of the raster at "
-                    "OUTLINE_EM (6.55 px of outline on a 10.4 px stem)"),
-    "health": (0.68, "measured on the video (QA P2g Q4): our hero's health 30 at 20.5 s, the left side of the 0: "
-                     "0.69 / 0.56 against 0.93 / 0.91 of the raster at OUTLINE_EM (small digits: +-0.07)"),
+                    "OUTLINE_EM (6.55 px of outline on a 10.4 px stem); QA's repeat measures the hero choice thinner "
+                    "(about 0.44) and accepts 0.53 for the tavern's armor"),
+    "health": (0.55, "measured on the video (QA P2g R2): our hero's health 30 at 20.5 s, the 0: 0.51 by its right "
+                     "stroke on free background, 0.59 by its whole outline (its left side runs into the 3's outline, "
+                     "where an earlier measure read 0.68)"),
 }
 FIT_STEPS = 40  # bisection steps of the scale a block is fitted into its box with
 

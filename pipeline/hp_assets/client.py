@@ -11,6 +11,7 @@ import io
 import re
 import subprocess
 import sys
+import threading
 import time
 import warnings
 from collections.abc import Callable, Iterator
@@ -142,18 +143,28 @@ class ClosedGuard:
             self.checked = now
 
 
+_held = threading.local()  # mutex name -> how deep this thread holds it (machine_lock nests on one thread)
+
+
 @contextlib.contextmanager
 def machine_lock(log: Callable[[str], None] = print, mutex: str = LOCAL_CHECK_MUTEX) -> Iterator[None]:
     """Holds the shared local-check mutex while a heavy step reads the client; waits for another holder.
 
     A thread of its own waits for the mutex without a timeout and holds it: a wait cut into slices leaves Windows'
     queue at every slice and lets a script that waits whole (`WaitOne()` of tools/dev/check.ps1) in first (QA P2g:
-    19 and 43 minutes). The caller's thread polls that thread every second, so Ctrl+C still stops the wait."""
-    if sys.platform != "win32":
-        yield
+    19 and 43 minutes). The caller's thread polls that thread every second, so Ctrl+C still stops the wait. Nested on
+    the thread that holds it, it holds on without a second wait, as a Windows mutex does for its owner (review P2g m6);
+    another thread of the process waits like any other process."""
+    depth = getattr(_held, "depth", {})
+    _held.depth = depth
+    if sys.platform != "win32" or depth.get(mutex):
+        depth[mutex] = depth.get(mutex, 0) + 1
+        try:
+            yield
+        finally:
+            depth[mutex] -= 1
         return
     import ctypes
-    import threading
 
     kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
     kernel32.CreateMutexW.restype = ctypes.c_void_p
@@ -165,7 +176,7 @@ def machine_lock(log: Callable[[str], None] = print, mutex: str = LOCAL_CHECK_MU
         raise OSError(ctypes.get_last_error(), "CreateMutexW failed")
     wait_object_0, wait_abandoned, wait_timeout, infinite = 0, 0x80, 0x102, 0xFFFFFFFF
     acquired, release = threading.Event(), threading.Event()
-    state: list[int] = []
+    state: list[tuple[int, int]] = []  # (wait result, the holder thread's last error)
 
     def holder() -> None:  # a mutex belongs to the thread that took it: this one takes it, holds it, gives it back
         try:
@@ -173,7 +184,7 @@ def machine_lock(log: Callable[[str], None] = print, mutex: str = LOCAL_CHECK_MU
             if result == wait_timeout:
                 log(f"Waiting for the current {mutex} holder to finish...")
                 result = kernel32.WaitForSingleObject(handle, infinite)
-            state.append(result)
+            state.append((result, ctypes.get_last_error()))
             acquired.set()
             if result in (wait_object_0, wait_abandoned):
                 release.wait()
@@ -186,9 +197,14 @@ def machine_lock(log: Callable[[str], None] = print, mutex: str = LOCAL_CHECK_MU
     try:
         while not acquired.wait(1.0):
             pass
-        if state[0] not in (wait_object_0, wait_abandoned):
-            raise OSError(ctypes.get_last_error(), "waiting for the local-check mutex failed")
-        yield
+        result, error = state[0]
+        if result not in (wait_object_0, wait_abandoned):
+            raise OSError(error, "waiting for the local-check mutex failed")
+        depth[mutex] = 1
+        try:
+            yield
+        finally:
+            depth[mutex] = 0
     finally:
         release.set()  # also after Ctrl+C during the wait: the holder gives the mutex back as soon as it gets it
         if acquired.is_set():

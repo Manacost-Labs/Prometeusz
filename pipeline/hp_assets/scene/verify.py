@@ -418,16 +418,18 @@ def check_portraits(check, entry: dict | None, ids: dict[str, set[str]]) -> int:
         check.fail(f"portraits version is {document.get('version')!r}, expected {PORTRAITS_VERSION}")
     cards_file, sources_file = check.root / "cards.json", check.root / "art-sources.json"
     sources = json.loads(sources_file.read_text(encoding="utf-8")) if sources_file.is_file() else None
+    manifest_file = check.root / "manifest.json"
+    manifest = json.loads(manifest_file.read_text(encoding="utf-8")) if manifest_file.is_file() else {}
+    alias = (manifest.get("art") or {}).get("alias", {})
     portraits = document.get("cards", {})
     if cards_file.is_file():
         cards = json.loads(cards_file.read_text(encoding="utf-8"))
-        manifest_file = check.root / "manifest.json"
-        manifest = json.loads(manifest_file.read_text(encoding="utf-8")) if manifest_file.is_file() else {}
-        alias = (manifest.get("art") or {}).get("alias", {})
         heroes = {card for card, item in cards.items() if item.get("type") == "HERO"
                   and (sources is None or card in sources or card in alias)}
         if absent := sorted(heroes - set(portraits)):
             check.fail(f"scene.portraits: {len(absent)} hero cards with art have no tile portrait: {absent[:5]}")
+        if portraits and not any("rarity" in item for item in cards.values() if item.get("type") == "HERO"):
+            check.fail("scene.portraits: cards.json has no rarity (built before P2g): every hero frame is default")
     for card, item in portraits.items():
         label = f"scene.portraits {card}"
         if "error" in item:
@@ -443,7 +445,10 @@ def check_portraits(check, entry: dict | None, ids: dict[str, set[str]]) -> int:
         elif "tex" in item and item["tex"] not in ids["texture"]:
             check.fail(f"{label}: texture {item['tex']!r} has no file")
         elif "art" in item and sources is not None:
-            if item["art"] not in sources:
+            own = card if card in sources else alias.get(card)
+            if item.get("from") in ("parent", "default") and own and item["art"] != own:
+                check.fail(f"{label}: draws the art of {item['art']}, its own art is {own} (QA P2g R1)")
+            elif item["art"] not in sources:
                 check.fail(f"{label}: its art {item['art']} is not in the pack")
             elif item.get("textureSource") and sources[item["art"]] != item["textureSource"]:
                 check.fail(f"{label}: the art is {sources[item['art']]}, the tile material shows "

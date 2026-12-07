@@ -4,11 +4,13 @@ synthetic client: CardDefs in a fake carddef bundle, materials and textures in t
 import json
 from types import SimpleNamespace
 
+import pytest
 from PIL import Image
 from scene_fakes import FakeUnity
 
 from hp_assets.census import ObjectIndex, Row
 from hp_assets.scene.build import SceneBuilder, document
+from hp_assets.scene.export import MissingObject
 from hp_assets.scene.portraits import portraits_json
 from hp_assets.scene.verify import check_portraits
 from hp_assets.verify import Check
@@ -43,6 +45,7 @@ def tile_material(unity: FakeUnity, rows: list, name: str, texture: int | None, 
 CARDS = {
     "TB_BaconShop_HERO_93": {"type": "HERO", "rarity": "FREE"},
     "TB_BaconShop_HERO_93_SKIN_D": {"type": "HERO", "rarity": "EPIC", "parent": "TB_BaconShop_HERO_93"},
+    "TB_BaconShop_HERO_93_SKIN_X": {"type": "HERO", "rarity": "RARE", "parent": "TB_BaconShop_HERO_93"},
     "TB_BaconShop_HERO_15": {"type": "HERO", "rarity": "LEGENDARY"},
     "TB_BaconShop_HERO_35": {"type": "HERO", "rarity": "RARE"},
     "TB_BaconShopBob": {"type": "HERO"},
@@ -77,6 +80,7 @@ def built(tmp_path, cards=CARDS, sources=SOURCES, george_art=None):
         "TB_BaconShop_HERO_93": {"m_PortraitTexturePath": "HS21-104A.tif:1",
                                  "m_LeaderboardTileFullPortraitPath": "HS21-104A_Leaderboard_Portrait.mat:2"},
         "TB_BaconShop_HERO_93_SKIN_D": {"m_PortraitTexturePath": "SKN31-610_H.tif:13"},
+        "TB_BaconShop_HERO_93_SKIN_X": {"m_PortraitTexturePath": "HS21-104A.tif:1"},  # its hero's very portrait
         "TB_BaconShop_HERO_15": {"m_PortraitTexturePath": "HS16-353.psd:3",
                                  "m_LeaderboardTileFullPortraitPath": "HS16-353_LeaderboardTileFull_Portrait.mat:4",
                                  "m_HistoryTileFullPortraitPath": "Bob_HistoryTileFull_Portrait.mat:5"},
@@ -110,7 +114,7 @@ def test_each_hero_gets_its_tile_material_framing(tmp_path):
     cards = document_["cards"]
     assert sorted(cards) == ["TB_BaconShopBob", "TB_BaconShop_HERO_15", "TB_BaconShop_HERO_17_SKIN_B",
                              "TB_BaconShop_HERO_35", "TB_BaconShop_HERO_93", "TB_BaconShop_HERO_93_SKIN_D",
-                             "TB_BaconShop_HERO_PH"]
+                             "TB_BaconShop_HERO_93_SKIN_X", "TB_BaconShop_HERO_PH"]
     nzoth = cards["TB_BaconShop_HERO_93"]
     assert (nzoth["from"], nzoth["material"], nzoth["art"], nzoth["texture"], nzoth["textureSource"]) == (
         "leaderboard", "HS21-104A_Leaderboard_Portrait", "TB_BaconShop_HERO_93", "HS21-104A",
@@ -127,8 +131,12 @@ def test_each_hero_gets_its_tile_material_framing(tmp_path):
     assert {t["id"] for t in builder.pool.section()["textures"]} >= {other["tex"], george["tex"]}
     blank = cards["TB_BaconShop_HERO_17_SKIN_B"]  # its material names no texture (37.2): the card's own art
     assert (blank["texture"], blank["art"]) == (None, "TB_BaconShop_HERO_17_SKIN_B")
-    skin = cards["TB_BaconShop_HERO_93_SKIN_D"]  # no tile material of its own: its hero's (QA P2g Q5)
-    assert (skin["from"], skin["parent"], skin["art"], skin["st"]) == (
+    # no tile material of its own (QA P2g Q5): a skin with its own art draws it unframed (R1: not its hero's
+    # picture); a skin that shares its hero's portrait takes its hero's tile
+    skin = cards["TB_BaconShop_HERO_93_SKIN_D"]
+    assert (skin["from"], skin["art"], skin["st"]) == ("default", "TB_BaconShop_HERO_93_SKIN_D", [1.0, 1.0, 0.0, 0.0])
+    same = cards["TB_BaconShop_HERO_93_SKIN_X"]
+    assert (same["from"], same["parent"], same["art"], same["st"]) == (
         "parent", "TB_BaconShop_HERO_93", "TB_BaconShop_HERO_93", nzoth["st"])
     placeholder = cards["TB_BaconShop_HERO_PH"]  # no hero: its art (Bob's file, by its portrait) at the mesh's UVs
     assert (placeholder["from"], placeholder["art"], placeholder["st"]) == (
@@ -166,12 +174,47 @@ def test_without_cards_json_there_are_no_portraits_and_the_log_says_so(tmp_path)
     assert any("NO cards.json with heroes" in line for line in lines)
 
 
+def test_cards_json_without_rarity_stops_the_scene_step_and_fails_verify(tmp_path):
+    """Review P2g m7, QA R3: a cards.json built before P2g has no rarity: every frame would be default."""
+    old = {card: {k: v for k, v in entry.items() if k != "rarity"} for card, entry in CARDS.items()}
+    with pytest.raises(MissingObject, match="has no rarity"):
+        built(tmp_path, cards=old)
+    (tmp_path / "ok").mkdir()
+    root, _, payload, _ = built(tmp_path / "ok")
+    (root / "cards.json").write_text(json.dumps(old), encoding="utf-8")
+    check = Check(root)
+    check_portraits(check, document(root, "portraits", payload), {"texture": set()})
+    assert "scene.portraits: cards.json has no rarity (built before P2g): every hero frame is default" in check.problems
+
+
+def test_verify_wants_a_card_s_own_art_and_an_entry_for_a_hero_with_art_by_alias(tmp_path):
+    """QA P2g R1 and R4: a skin with art of its own must not draw its hero's; a hero whose art is an alias of
+    another card's file (the placeholder, Bob's) needs its entry too."""
+    root, builder, payload, _ = built(tmp_path)
+    alias = {"TB_BaconShop_HERO_PH": "TB_BaconShopBob", "TB_BaconShop_HERO_93_SKIN_X": "TB_BaconShop_HERO_93"}
+    (root / "manifest.json").write_text(json.dumps({"art": {"alias": alias}}), encoding="utf-8")
+    ids = {"texture": {t["id"] for t in builder.pool.section()["textures"] if "file" in t}}
+    check = Check(root)
+    check_portraits(check, document(root, "portraits", payload), ids)
+    assert check.problems == []
+    cards = payload["cards"]
+    cards["TB_BaconShop_HERO_93_SKIN_D"] = {**cards["TB_BaconShop_HERO_93"], "from": "parent",
+                                           "parent": "TB_BaconShop_HERO_93", "frame": "epic"}
+    del cards["TB_BaconShop_HERO_PH"]
+    check = Check(root)
+    check_portraits(check, document(root, "portraits", payload), ids)
+    assert check.problems == [
+        "scene.portraits: 1 hero cards with art have no tile portrait: ['TB_BaconShop_HERO_PH']",
+        "scene.portraits TB_BaconShop_HERO_93_SKIN_D: draws the art of TB_BaconShop_HERO_93, its own art is "
+        "TB_BaconShop_HERO_93_SKIN_D (QA P2g R1)"]
+
+
 def test_verify_passes_the_portraits_and_fails_broken_ones(tmp_path):
     root, builder, payload, _ = built(tmp_path)
     textures = {t["id"] for t in builder.pool.section()["textures"] if "file" in t}
     ids = {"texture": textures}
     check = Check(root)
-    assert check_portraits(check, document(root, "portraits", payload), ids) == 7 and check.problems == []
+    assert check_portraits(check, document(root, "portraits", payload), ids) == 8 and check.problems == []
     cards = payload["cards"]
     cards["TB_BaconShop_HERO_93"]["st"][0] = "NaN"
     cards["TB_BaconShop_HERO_35"]["tex"] = "gone.1"

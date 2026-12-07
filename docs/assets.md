@@ -208,10 +208,11 @@ Client strings come from `Strings/<locale>/*.txt` of the installed client (tab-s
 - **Look.** `fill` = `m_TextColor`, `outline` = `m_OutlineColor` drawn `outlineWidth` em wide (`m_OutlineSize` ×
   `outlineEm`; 0.032 measured on the video's "Choose a Hero" and names) when `m_Outline` is on; a style the video
   outlines thinner says so in `outlineFit` (`{scale, why}`, `outlineWidth` already multiplied): `armor` × 0.53 and
-  `health` × 0.68, measured on the video (QA P2g Q4): outline / stroke of the "1" of the hero choice's "12" (0:03)
-  0.332 by the width between half levels and 0.337 by the area of the dip, against 0.62-0.63 of the raster at
-  `outlineEm` (6.55 px of outline on a 10.4 px stem); the "0" of our health "30" (20.5 s) 0.69 / 0.56 against
-  0.93 / 0.91 (small digits: ±0.07), `shadow` =
+  `health` × 0.55, measured on the video (QA P2g Q4, R2): outline / stroke of the "1" of the hero choice's "12"
+  (0:03) 0.332 by the width between half levels and 0.337 by the area of the dip, against 0.62-0.63 of the raster at
+  `outlineEm` (6.55 px of outline on a 10.4 px stem; QA reads the hero choice at about 0.44 and accepts 0.53 for the
+  tavern's armor); the "0" of our health "30" (20.5 s) 0.51 by its right stroke on free background and 0.59 by its
+  whole outline (its left side runs into the "3"'s outline), `shadow` =
   `{color, offset: [x, y], blur}` in em when `m_Shadow` is on (`m_ShadowOffset` × `outlineEm` down, `m_ShadowBlur`
   × `outlineEm`). Numbers are drawn white as the client's are; the player tints them (damaged health red) by multiplying
   the colour, which keeps the black outline. A field the code sets at run time is taken from the video where the
@@ -439,14 +440,16 @@ Actors in practice:
   and skins of 37.2), else `m_HistoryTileFullPortraitPath` (59): shader `Custom/HistoryTilePortrait` on the hero's
   portrait with its own scale and offset. 29 hero cards name neither (QA P2g Q5): 21 of Bob's skins, 4 playable
   skins (`BG20_HERO_100_SKIN_C`, `BG22_HERO_001_SKIN_B`, `BG23_HERO_201_SKIN_A`, `BG34_HERO_004_SKIN_B`), 3 of
-  Aranna's tokens and `TB_BaconShop_HERO_PH`: their CardDef carries the portrait only. For them the pack falls back
-  to the hero's tile (`parent`), else to the card's own art at the mesh's UVs (`default`, no framing, as the scene drew
-  every tile before); the client's own rule is code, not read. `scene/portraits.json` holds them:
+  Aranna's tokens and `TB_BaconShop_HERO_PH`: their CardDef carries the portrait only. For them the pack takes the
+  hero's tile (`parent`) only when it draws the card's own art (a skin that shares its hero's portrait), else the
+  card's own art at the mesh's UVs (`default`, no framing: the hero's framing is cut for another picture, and the
+  hero's art would show another hero, QA P2g R1; this is how the scene drew every tile before); the client's own rule
+  is code, not read. `scene/portraits.json` holds them:
 
   ```text
   portraits.json = { version: 1, sceneVersion, shader: "Custom/HistoryTilePortrait", cards: { "<cardId>": Tile } }
-  Tile = { from (leaderboard | historyTile: the CardDef field; parent: the hero's tile, `parent` its id;
-                 default: the card's art, no framing), material?, source? (<bundle>:<material>), shader?,
+  Tile = { from (leaderboard | historyTile: the CardDef field; parent: the hero's tile, `parent` its id, for a card
+                 whose art is its hero's; default: the card's own art, no framing), material?, source? (<bundle>:<material>), shader?,
            texture? (its _MainTex's name; null: the material names none, 6 in 37.2, and the tile shows the card's
            own art), textureSource? (<bundle>:<texture> the material points at),
            art (a card id whose art/ file is that very texture: draw art/<cardId> by the art alias)
@@ -470,8 +473,12 @@ Actors in practice:
   build runs the scene step after the art step. A card in `art.fallback` (its art from HearthstoneJSON, not the
   client) is framed for the client's texture. verify: each card read without error, finite numbers, a known `from`
   and `frame`, exactly one of `art` and `tex`, `tex` with a file; with `cards.json` and `art-sources.json` in the
-  pack, every hero card with art has an entry, an `art` card has art and, for a card framed by its own material,
-  its art is the material's texture (else: build the scene again after the art). `SpawnFX/Glow_plane`
+  pack, every hero card with art (a file or an alias) has an entry, an `art` card has art, a `parent` or `default`
+  entry draws the card's own art when it has one, for a card framed by its own material its art is the material's
+  texture (else: build the scene again after the art), and `cards.json` has `rarity`. The frames need the
+  `cards.json` of a build since P2g: the scene step alone (`python -m hp_assets.scene.build`) on a pack whose
+  `cards.json` has no `rarity` stops with exit 1 and says so (review P2g m7): build the whole pack.
+  `SpawnFX/Glow_plane`
   has an Animator (`Bacon_TilePlayer_Spawn_glow`). The column (tile scale 1.75, spacing) is code
   (`layout.code.leaderboard`, `tilePrefab` / `tileActor`) from `bones.PlayerLeaderboardManager`. The hero card a tile
   pops out is `actors.hero.choice` (`PlayerLeaderboardMainCardActor`). `leaderboard.icon`: a quad on the `BaconLeaderboardIcons` atlas, a 4 x 4
@@ -963,7 +970,8 @@ particle systems outside `[effects]` (Mecanim curves on particles are listed in 
    --wiki-dir D:\HeartLens-main\HeartLens-main\src\Hearthpulse.App\Assets\BgKeywords` (or set `HP_WIKI_DIR`; the
    folder and the pinned files are checked first, before the mutex wait). It waits for the `Hearthpulse.LocalCheck`
    mutex if another heavy job runs: a thread of its own waits without a timeout (since P2g; a wait cut into
-   one-second slices lost its turn to whole waiters, QA P2g: 19 and 43 minutes), Ctrl+C still stops it. The first build of a client build indexes about 2.8 GB of bundles and reads
+   one-second slices lost its turn to whole waiters, QA P2g: 19 and 43 minutes), Ctrl+C still stops it; nested on
+   the thread that holds it, it does not wait again (review P2g m6). The first build of a client build indexes about 2.8 GB of bundles and reads
    2.4 GB of portrait bundles; a second run of the same build rewrites nothing.
 3. The build verifies the new pack before it replaces the live one; `python -m hp_assets.verify
    D:\HeartLens-main\hs-assets\<build>` checks it again. Windows cannot move a folder while a file in it is open: if a

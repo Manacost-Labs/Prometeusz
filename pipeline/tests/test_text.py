@@ -151,12 +151,16 @@ def test_the_armor_and_health_outlines_are_thinned_to_the_video_and_say_why(tmp_
     armor, health, name = styles["armor"], styles["health"], styles["heroName"]
     assert name["outlineWidth"] == pytest.approx(3.0 * 0.032) and "outlineFit" not in name
     assert armor["outlineWidth"] == pytest.approx(3.0 * 0.032 * 0.53)
-    assert health["outlineWidth"] == pytest.approx(3.0 * 0.032 * 0.68)
+    assert health["outlineWidth"] == pytest.approx(3.0 * 0.032 * 0.55)
     assert armor["outlineFit"]["scale"] == 0.53 and "0.332" in armor["outlineFit"]["why"]
     armor_file = tmp_path / section["strings"]["armor.12"]["en"]["file"]
     health_file = tmp_path / section["strings"]["health.12"]["en"]["file"]
-    with Image.open(armor_file) as thin, Image.open(health_file) as thick:
-        assert thin.size < thick.size  # the same glyphs with less outline around them
+    def outline_pixels(file) -> int:
+        with Image.open(file) as image:
+            rgba = np.asarray(image.convert("RGBA"))
+        return int(((rgba[..., 3] > 128) & (rgba[..., :3].max(axis=2) < 64)).sum())
+
+    assert outline_pixels(armor_file) < outline_pixels(health_file)  # the same glyphs, less outline around them
 
 
 def test_a_rebuild_rewrites_no_picture_and_drops_strings_no_longer_wanted(tmp_path):

@@ -9,6 +9,7 @@ and material properties; the shader's arithmetic is in docs/assets.md (from its 
 
 from __future__ import annotations
 
+import copy
 import json
 import time
 from pathlib import Path
@@ -18,6 +19,7 @@ from PIL import Image
 
 from hp_assets.model import material_properties
 from hp_assets.scene.clips import number
+from hp_assets.scene.export import MissingObject
 from hp_assets.scene.verify import PORTRAITS_VERSION, SCENE_VERSION
 
 CARDDEF_BUNDLES = "carddef_*.unity3d"
@@ -139,11 +141,12 @@ def tile_portrait(builder, card: str, tile: dict, files: ArtFiles) -> dict:
 
 def fallback(card: str, entry: dict, portraits: dict[str, dict], art: str | None) -> dict | None:
     """A hero card whose CardDef names no tile material (QA P2g Q5: 4 playable skins, Aranna's tokens, the
-    placeholder, Bob's skins): its hero's tile (`parent`), else its own art at the mesh's UVs (no framing); none
-    without art. The client's own fallback is code (not read)."""
+    placeholder, Bob's skins): its hero's tile (`parent`) when it draws the card's own art (a skin sharing its hero's
+    portrait), else the card's own art at the mesh's UVs (`default`, no framing: the hero's framing is cut for another
+    picture, QA P2g R1); none without art. The client's own fallback is code (not read)."""
     parent = entry.get("parent")
-    if parent in portraits:
-        return {**portraits[parent], "from": "parent", "parent": parent}
+    if parent in portraits and (art is None or portraits[parent].get("art") == art):
+        return {**copy.deepcopy(portraits[parent]), "from": "parent", "parent": parent}
     if art is None:
         return None
     return {"from": "default", "art": art, "st": [1.0, 1.0, 0.0, 0.0], "scale": 1.0, "offset": [0.0, 0.0],
@@ -157,6 +160,9 @@ def portraits_json(builder, client, root: Path) -> dict:
     cards = read_json(root / "cards.json") or {}
     files = ArtFiles(root, read_json(root / "art-sources.json"))
     heroes = {card for card, entry in cards.items() if entry["type"] == "HERO"}
+    if heroes and not any("rarity" in cards[card] for card in heroes):  # review P2g m7: every frame would be default
+        raise MissingObject(f"{root / 'cards.json'} has no rarity (built before P2g): the hero frames need it; build "
+                            "the whole pack (python -m hp_assets.build), not the scene step alone")
     if not heroes:
         builder.log("  portraits: NO cards.json with heroes in the pack: no tile portraits (verify fails a pack "
                     "whose cards.json lists heroes and portraits.json does not)")

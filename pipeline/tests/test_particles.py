@@ -585,6 +585,21 @@ def test_material_ops_take_a_colour_or_a_constant_and_float_ops_their_timing():
     assert result["end"] == 1.0  # B: its ease's delay and time
 
 
+def test_an_animate_float_v2_without_time_lasts_its_curve_over_its_speed():
+    """QA P2g R4: no `time` (PlayMaker's None): the curve's own length, divided by `speed`."""
+    fsm = {"name": "V", "start": "S", "global": [{"event": "Birth", "to": "A"}], "states": [
+        {"name": "S", "transitions": [], "actions": []},
+        {"name": "A", "transitions": [{"event": "FINISHED", "to": "B"}], "actions": [
+            {"action": "AnimateFloatV2", "enabled": True,
+             "params": {"animCurve": {"keys": [[0.0, 0.0, 0.0, 0.0], [0.4, 1.0, 0.0, 0.0]]},
+                        "floatVariable": {"var": "Glow", "value": 0.0}, "time": {"none": True}, "speed": 2.0,
+                        "delay": {"none": True}}}]},
+        {"name": "B", "transitions": [], "actions": []}]}
+    result = fsm_source.timeline(fsm, "Birth", "R")
+    assert result["states"] == [["A", 0.0], ["B", 0.2]]
+    assert "time" not in result["ops"][0] and result["ops"][0]["speed"] == 2.0
+
+
 def test_the_old_row_of_a_refresh_waits_for_its_clip_then_hides():
     """QA P2g Q3, shaped like 37.2 `Bacon_MinionSwap_Impact_SpawnOut`: Flippydip adds Bacon_MinionSwap_SpawnOut
     (0.25 s) as SpawnAnim and plays it with a 0.3 s blend, its Wait is off; PlayAnimation holds the state until the
