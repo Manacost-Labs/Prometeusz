@@ -425,12 +425,18 @@ export class ScreenActor extends Actor {
     let healthDigits: ArmorDigits | null = null;
     let named = '';
     let nameKey = '';
+    // The pictures' keys, made when their number changes (a frame makes no string).
+    let armorOf = NaN;
+    let armorKey = '';
+    let healthOf = NaN;
+    let healthKey = '';
     return {
       set: (o) => {
         const art = this.ctx.art(o.cardId);
         for (const m of portraits) setMainTexture(m, art);
         armor.visible = o.armor > 0;
-        armorWords.set(this.ctx, TEXT.armor(o.armor), o.armor > 0);
+        if (o.armor !== armorOf) [armorOf, armorKey] = [o.armor, TEXT.armor(o.armor)];
+        armorWords.set(this.ctx, armorKey, o.armor > 0);
         const armorShown = armorWords.has ? 0 : o.armor;
         if (armorShown > 0 && !armorDigits) {
           armorDigits = new ArmorDigits(this.ctx, this.fx, middle, 0.62);
@@ -438,7 +444,8 @@ export class ScreenActor extends Actor {
         }
         armorDigits?.set(armorShown);
         const health = Math.max(o.health, 0);
-        healthWords.set(this.ctx, TEXT.health(health), true);
+        if (health !== healthOf) [healthOf, healthKey] = [health, TEXT.health(health)];
+        healthWords.set(this.ctx, healthKey, true);
         const healthShown = healthWords.has ? 0 : health;
         if (healthShown > 0 && !healthDigits) {
           healthDigits = new ArmorDigits(this.ctx, this.fx, k.healthText, 0.5);

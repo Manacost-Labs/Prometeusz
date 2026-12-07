@@ -59,7 +59,8 @@ await scene.show(1, { animate: true, speed: 2 });   // resolves when the step's 
   with its frame, the name ribbon (the hero's name: the game writes the player's, which the file does not hold), the
   health gem and the armor shield with their numbers in the client's font, right of the object (`PREVIEW`,
   `src/screens/layout.ts`: 203 px from a tile's right edge as in the recording, clear of the hero power for a hero on
-  the table), kept inside the frame; it follows the hero while it moves. Null or a point over no hero takes it away.
+  the table), kept inside the frame; it follows the hero while it moves. It comes in and goes out as the player's
+  other previews (120 ms, from x0.9; at once under reduced motion). Null or a point over no hero takes it away.
   True while drawn; false in a pack without the actor: a hero gets no card render from the CDN (owner's bug, P4f).
 - `setReducedMotion(on)`: prefers-reduced-motion changed while playing. On, a running animation ends at its snapshot
   and every later step shows at once, idle effects stand still and marks appear without fading; off, steps animate
@@ -192,7 +193,7 @@ keyword spells' FSM), frames of the video, or the design's starting value where 
 | The refresh button pressed | 270 | ours: as long as the step |
 | A deathrattle's summon starts after its minion vanished | 217 | video: gone in 945, the summon lands in 987 as the clip ends (so it began in 958); the next attack still rises in 1022 (the summon's hold is that much shorter) |
 | Summon: at once 3.2 above the slot, hangs unseen | 250 | clip `AllyInPlaySpawn`: y 3.205 -> 3.057 (row units), z +0.50; video: nothing over the slot in 966-980 |
-| ...drops leaning towards the camera and turning, showing as it drops | 217 | the same clip: y -> 0.702 at 0.467 s; its rotation keys as Euler angles: -49.6° about X, up to 19.8° about Z at 0.4 s (`CLIENT.spawnTurn`); video: see-through in 981-986, whole as it lands in 987 |
+| ...drops leaning towards the camera and turning, showing late in the drop | 217 | the same clip: y -> 0.702 at 0.467 s; its rotation keys as Euler angles: -49.6° about X, up to 19.8° about Z at 0.4 s (`CLIENT.spawnTurn`); video: nothing over the slot until 979, faint in 980 (`VIDEO.summonShows` 350 ms into the clip), see-through in 981-986, whole as it lands in 987 |
 | ...lands upright | 16 (483 in all) | the same clip, 0.483 s |
 | Summon glow fades in, then out | 683 + 350 | clips `AllyInPlay_SummonMinionGlowFadeIn` / `FadeOut` on `Card_Play_Ally_Spawn_Minion` |
 | The summon holds its step | 1167 | clip `Actor_Summon_In`: `OnSpellStateFinished` at 1.167 s |
@@ -225,7 +226,7 @@ card is gone, as in the game. A combat end right after the hero's own `Attack` s
 | `src/render/section.ts` | the pack's `scene` section (P2b): boards, actor templates, frames, keyword spells in their FSM idle pose |
 | `src/render/kit.ts` | picks the source; until the section exists, the R3D scene export (`scene.json`, `mesh/*.bin`, `tex/*.png`) and the pack's `models` (glTF binaries mirrored back to Unity space) |
 | `src/render/materials.ts` | the client's shader families in three.js (port of `research-3d/render/view.js`, formulas from the DXBC; families not disassembled are marked "допущение") |
-| `src/render/actors.ts` | minion (normal/golden, gems, taunt, divine shield, reborn, poisonous, venomous, windfury, stealth, deathrattle, damage splat, summon glow, the health gem's jump), hero (its armor shield `Hero_Armor` closed as `ArmorShield` ends, template `armor`; its attack gem `AttackObject` while it has attack, template `heroAttack`: the winner's tier from a combat end's start, the damage from the stars' burst, recording 18.4 -> 19.0 s and 877.6 -> 878.5 s; the attacking hero's damage in its own Attack step), Bob with the tier badge, hero power, tavern buttons, Bob's tavern spell token (its tier flag, its ice), leaderboard tile, trinket medallion; flat card renders for the hand (and the stand-ins of the P2d actors in a pack without them) |
+| `src/render/actors.ts` | minion (normal/golden, gems, taunt, divine shield, reborn, poisonous, venomous, windfury, stealth, deathrattle, damage splat, summon glow, the health gem's jump), hero (its armor shield `Hero_Armor` closed as `ArmorShield` ends, template `armor`; its attack gem `AttackObject` while it has attack, template `heroAttack`: the winner's tier from a combat end's start, the damage from the stars' burst, recording 18.4 -> 19.0 s and 877.6 -> 878.5 s; the attacking hero's damage in its own Attack step; its number green), Bob with the tier badge, hero power, tavern buttons, Bob's tavern spell token (its tier flag, its ice), leaderboard tile, trinket medallion; flat card renders for the hand (and the stand-ins of the P2d actors in a pack without them) |
 | `src/screens/` | the hero choice, Discover (trinket, quest), the end screen and the tables' corners turning over (below, "Screens") |
 | `src/render/numbers.ts` | stat digits from the pack's atlas (`fonts.numbers`, BMFont), tinted; a canvas fallback without it |
 | `src/render/view.ts` | camera (Unity quaternion, Z mirrored at the root), boards, the leaderboard frame's glow, the gold coins, actor reconciliation, 16:9 letterbox, marks layer |

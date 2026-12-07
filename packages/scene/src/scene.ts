@@ -22,6 +22,7 @@ import { fetchJson, fetchText, HEADERS_MS, STALL_MS } from './fetch.ts';
 import { PALETTE } from './palette.ts';
 import { fetchParticles, fxEvents, loadFx, neededEffects, particlesUrl, type SceneFx } from './fx/index.ts';
 import { loadCornerClips, previewObject, screenActor, textPicture } from './screens/index.ts';
+import { PREVIEW } from './screens/layout.ts';
 
 export interface PackRef { baseUrl: string; manifest: unknown }
 export interface SceneOptions {
@@ -607,24 +608,42 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
   // The dev page and the shots draw a still step's effects at a chosen moment (`debug.seek` with `fx`).
   let fxAt: { step: number; t: number; from: number } | null = null;
   let fxOff = false;
-  // The hero whose card is drawn under the cursor (`previewHero`), and its card as last placed.
+  // The hero whose card is drawn under the cursor (`previewHero`) since `shownAt`, its card as last placed, and the card
+  // drawn this frame: it comes and goes as the other previews do (120 ms, from x0.9; at once under reduced motion).
   let pointed: string | null = null;
+  let shownAt = 0;
   let card: { of: Obj; at: Obj } | null = null;
-  const heroCard = (): Obj | null => {
+  let leaving: { at: Obj; since: number } | null = null;
+  let drawn: Obj | null = null;
+  const fading = (o: Obj, alpha: number): Obj => {
+    drawn = Object.assign(drawn ?? { ...o }, o);
+    drawn.alpha = alpha;
+    drawn.scale = o.scale * (PREVIEW.from + (1 - PREVIEW.from) * alpha);
+    return drawn;
+  };
+  const heroCard = (now: number): Obj | null => {
     const o = pointed === null ? undefined : playback.state.objects[pointed];
-    if (!o || o.alpha < 0.5) return null;
-    // Placed again only when the hero moved or changed (a frame allocates nothing while it stands).
-    const c = card;
-    if (c && c.of.x === o.x && c.of.z === o.z && c.of.lift === o.lift && c.of.scale === o.scale && c.of.pop === o.pop
-      && c.of.health === o.health && c.of.armor === o.armor && c.of.cardId === o.cardId) return c.at;
-    const placed = { of: { ...o }, at: previewObject(o) };
-    card = placed;
-    return placed.at;
+    const fade = (since: number): number => (playback.reducedMotion ? 1 : Math.min(Math.max((now - since) / PREVIEW.fade, 0), 1));
+    if (!o || o.alpha < 0.5) {
+      const gone = leaving ? 1 - fade(leaving.since) : 0;
+      if (leaving && gone > 0 && !playback.reducedMotion) return fading(leaving.at, gone);
+      leaving = null;
+      return null;
+    }
+    // Placed again, into the same objects, only when the hero moved or changed.
+    let c = card;
+    if (!c) card = c = { of: { ...o }, at: previewObject(o) };
+    else if (c.of.x !== o.x || c.of.z !== o.z || c.of.lift !== o.lift || c.of.scale !== o.scale || c.of.pop !== o.pop
+      || c.of.health !== o.health || c.of.armor !== o.armor || c.of.cardId !== o.cardId) {
+      Object.assign(c.of, o);
+      previewObject(o, c.at);
+    }
+    return fading(c.at, fade(shownAt));
   };
   const draw = (now: number): void => {
     const reduced = playback.reducedMotion;
     fx?.draw(reduced || fxOff ? null : playback.fxClock ?? fxAt, playback.state.board, playback.speed >= 4);
-    view.draw(playback.state, reduced ? 0 : (now - clock0) / 1000, playback.marks, playback.marksAlpha(marksOn), reduced ? 0 : fadeOf(playback.playing), heroCard());
+    view.draw(playback.state, reduced ? 0 : (now - clock0) / 1000, playback.marks, playback.marksAlpha(marksOn), reduced ? 0 : fadeOf(playback.playing), heroCard(now));
   };
   const frame = (now: number): void => {
     raf = requestAnimationFrame(frame);
@@ -666,7 +685,10 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
       const o = at && kit.screens?.hero ? pointedAt(Object.values(playback.state.objects), at.x, at.y, view.frameBox()) : null;
       const key = o && hasHeroCard(o) ? o.key : null;
       if (key !== pointed) {
+        // The card on screen goes out where it stands; a new one comes in.
+        if (card && key === null) leaving = { at: { ...card.at }, since: performance.now() };
         pointed = key;
+        shownAt = performance.now();
         card = null;
         playback.dirty = true;
       }

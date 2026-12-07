@@ -529,3 +529,44 @@ describe('the hero on the table: its armor shield and attack gem, the health gem
     expect(templatesOf(all('hero')[0] as Obj)).toEqual(['hero', 'armor', 'heroAttack']);
   });
 });
+
+describe('a hit minion: its health gem jumps, its splat grows whole (review P4f m2)', () => {
+  const withGem = (): ActorContext => {
+    const ctx = context();
+    const gem: Part = { name: 'Card_Play_Ally/RootObject/HealthObject/Gem_Health', geometry: new THREE.BufferGeometry(),
+      matrix: new THREE.Matrix4().makeTranslation(0.6, 0, -0.7), mats: [BANNER], portrait: null, order: 0 };
+    const minion = ctx.kit.templates.minion;
+    if (minion) ctx.kit.templates.minion = { ...minion, parts: [gem] };
+    return ctx;
+  };
+
+  it('the minion\'s health gem and number grow x1.7 about the number at hurt 1', () => {
+    const a = createActor('minion', withGem());
+    const o = { ...(all('minion')[0] as Obj), golden: false };
+    let gem: THREE.Object3D | undefined;
+    a.apply({ ...o, hurt: 0 });
+    a.root.traverse((ob) => { if (ob.name.endsWith('/HealthObject/Gem_Health')) gem = ob; });
+    if (!gem) throw new Error('no gem');
+    const size = (): number => new THREE.Vector3().setFromMatrixScale((gem as THREE.Object3D).matrix).x;
+    expect(size()).toBeCloseTo(1, 6);
+    a.apply({ ...o, hurt: 1 });
+    expect(size()).toBeCloseTo(1 + VIDEO.hurtGrow, 6);
+    expect(new THREE.Vector3().setFromMatrixPosition(gem.matrix).x).toBeCloseTo(0.6, 6);
+  });
+
+  it('a splat at 0.3 is whole and 0.3 of its size; past 1 it is larger', () => {
+    const a = createActor('minion', context());
+    const o = { ...(all('minion')[0] as Obj), golden: false };
+    a.apply({ ...o, splat: 0.3, splatValue: 2 });
+    const onTop = (m: THREE.Object3D): THREE.ShaderMaterial | null => {
+      const mat: unknown = m instanceof THREE.Mesh ? m.material : null;
+      return mat instanceof THREE.ShaderMaterial && !mat.depthTest ? mat : null;
+    };
+    const number = digitMeshes(a.root).find((m) => onTop(m) !== null);
+    if (!number) throw new Error('no splat number');
+    expect(onTop(number)?.uniforms.uFade?.value).toBe(1);
+    expect(number.parent?.scale.x).toBeCloseTo(0.3, 6);
+    a.apply({ ...o, splat: 1.1, splatValue: 2 });
+    expect(number.parent?.scale.x).toBeCloseTo(1.1, 6);
+  });
+});
