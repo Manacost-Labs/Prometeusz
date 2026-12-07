@@ -466,13 +466,18 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
       emit('missing-art', `particles: ${e instanceof Error ? e.message : String(e)}`);
       return null;
     });
-  const images = new Map<string, THREE.Texture | null>();
-  const image = (key: string): THREE.Texture | null => {
-    if (!images.has(key)) {
-      const url = pack.images[key];
-      images.set(key, url ? fixed.get(url, [true, true], false) : null);
-    }
-    return images.get(key) ?? null;
+  /**
+   * A fixed texture for what is built: loaded at once, or for the warm-up's `group` only named (loaded at once when the
+   * first step shows that group, while the warm-up compiles).
+   */
+  const fixedIn = (group: string | null, url: string, clamp: readonly [boolean, boolean], required: boolean): THREE.Texture => {
+    if (group === null) return fixed.get(url, clamp, required);
+    name(group, url, clamp);
+    return firstGroups.has(group) ? fixed.get(url, clamp, required) : fixed.ref(url, clamp, required);
+  };
+  const image = (key: string, group: string | null = null): THREE.Texture | null => {
+    const url = pack.images[key];
+    return url ? fixedIn(group, url, [true, true], false) : null;
   };
 
   // Card textures: at most 256, the least recently used one disposed (AC14).
@@ -514,7 +519,18 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
     dispose: freeTexture,
   });
 
-  const texts = new Map<string, ReturnType<NonNullable<ActorContext['text']>>>();
+  const texts = new Map<string, (NonNullable<ReturnType<NonNullable<ActorContext['text']>>> & { url: string }) | null>();
+  const text = (key: string, group: string | null): ReturnType<NonNullable<ActorContext['text']>> => {
+    let entry = texts.get(key);
+    if (entry === undefined) {
+      const pic = textPicture(o.pack.manifest, pack.base, o.lang, key);
+      entry = pic ? { texture: fixedIn(group, pic.url, [true, true], false), size: pic.size, box: pic.box, url: pic.url } : null;
+      texts.set(key, entry);
+    } else if (entry) {
+      fixedIn(group, entry.url, [true, true], false);
+    }
+    return entry;
+  };
   const ctx: ActorContext = {
     kit,
     tex: (ref: TexRef) => fixed.get(ref.url, ref.clamp, true),
@@ -527,20 +543,12 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
     goldenOf,
     heroOf: skinHero(cards),
     actor: screenActor,
-    text: (key) => {
-      if (!texts.has(key)) {
-        const pic = textPicture(o.pack.manifest, pack.base, o.lang, key);
-        texts.set(key, pic ? { texture: fixed.get(pic.url, [true, true], false), size: pic.size, box: pic.box } : null);
-      }
-      return texts.get(key) ?? null;
-    },
+    text: (key) => text(key, null),
     lazy: (group) => ({
       ...ctx,
-      tex: (ref: TexRef) => {
-        name(group, ref.url, ref.clamp);
-        // The first step's groups load as soon as the warm-up names them, while it compiles.
-        return firstGroups.has(group) ? fixed.get(ref.url, ref.clamp, true) : fixed.ref(ref.url, ref.clamp, true);
-      },
+      tex: (ref: TexRef) => fixedIn(group, ref.url, ref.clamp, true),
+      image: (key) => image(key, group),
+      text: (key) => text(key, group),
     }),
   };
   // The tables' corners turn by their clips once these have arrived; until then (or if they fail) they stand still.
