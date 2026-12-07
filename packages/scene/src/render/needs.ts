@@ -28,7 +28,8 @@ export function templatesOf(o: Obj): TemplateName[] {
       if (o.summon > 0) out.push('summonGlow');
       break;
     case 'hero':
-      out.push('hero', 'armor', 'heroAttack');
+      // The frame by the card's rarity is known once portraits.json is read: every frame the pack has is built.
+      out.push('hero', 'hero:epic', 'hero:legendary', 'armor', 'heroAttack');
       break;
     case 'bob':
       out.push('bob', 'tierBadge', 'tierShield');

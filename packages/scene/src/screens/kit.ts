@@ -8,16 +8,23 @@ import type { MatDef } from '../render/materials.ts';
 import { hierarchy, type Pose, type SecInstance, type SecScene } from '../render/section.ts';
 import { inPack } from '../pack.ts';
 import type { Clip, ClipsDoc } from './clips.ts';
+import type { HeroFrame } from '../render/portraits.ts';
 
 /**
  * The section's actors and spells the screens are built from: a loader that fetches meshes by need has to fetch
  * theirs before `screenKit` runs (a missing mesh leaves its part out without a word).
  */
 export const SCREEN_ACTORS = [
-  'hero.choice', 'hero.choice.frame', 'hero.choice.reroll', 'hero.choice.reroll.token', 'hero.choice.confirm',
-  'hero.choice.banner', 'place.screen', 'hero', 'hero.frame', 'phase.banner', 'end.turn.button', 'choice.banner',
-  'choice.hide',
+  'hero.choice', 'hero.choice.frame', 'hero.choice.frame.epic', 'hero.choice.frame.legendary', 'hero.choice.reroll',
+  'hero.choice.reroll.token', 'hero.choice.confirm', 'hero.choice.banner', 'place.screen', 'hero', 'hero.frame',
+  'hero.frame.epic', 'hero.frame.legendary', 'phase.banner', 'end.turn.button', 'choice.banner', 'choice.hide',
 ] as const;
+
+/** The hero frames of the choice's card and of the board's hero by the card's rarity (P2g); Default the fallback. */
+const CHOICE_FRAMES: Readonly<Record<HeroFrame, string>> = {
+  default: 'hero.choice.frame', epic: 'hero.choice.frame.epic', legendary: 'hero.choice.frame.legendary',
+};
+const HERO_FRAMES: Readonly<Record<HeroFrame, string>> = { default: 'hero.frame', epic: 'hero.frame.epic', legendary: 'hero.frame.legendary' };
 export const SCREEN_SPELLS = ['hero.armor'] as const;
 
 /** Meshes and materials of the section, as `sectionKit` loaded them. */
@@ -33,8 +40,10 @@ const CORNER = /\/Corners\/(BL|BR|TL|TR)_Corner$/;
 
 /** A hero offered at the start: everything relative to the card root (`Bacon_Leaderboard_Hero`, root not applied). */
 export interface HeroOptionKit {
-  /** The card with its portrait slot, the purple name ribbon and the frame. */
+  /** The card with its portrait slot and the purple name ribbon. */
   parts: Part[];
+  /** Its frame by the card's rarity (`portraits.json` `frame`, P2g): the frames the pack has (Default always). */
+  frames: Partial<Record<HeroFrame, Part[]>>;
   /** Reroll's empty plate under the card: it stays after the pick (recording 0:06.4). */
   plate: Part[];
   /**
@@ -101,8 +110,10 @@ export interface ScreenKit {
   banner: { parts: Part[]; title: THREE.Matrix4 | null } | null;
   confirm: { active: Part[]; disabled: Part[]; text: THREE.Matrix4 | null } | null;
   place: Partial<Record<Placement, PlaceKit>>;
-  /** Our hero in the end screen's frame: card and frame without gems, relative to the hero bone. */
+  /** Our hero in the end screen's frame: card without gems, relative to the hero bone... */
   placeHero: Part[];
+  /** ...and its frame by the card's rarity, as `HeroOptionKit.frames`. */
+  placeHeroFrames: Partial<Record<HeroFrame, Part[]>>;
   corners: CornerRig[];
   /** Paths the corner rigs draw, left out of the still tables. */
   cornerPaths: { tavern: string[]; combat: string[] };
@@ -218,7 +229,11 @@ function heroOption(scene: SecScene, loaded: Loaded): HeroOptionKit | null {
     const base = attachBase(scene, key, root);
     return inst && base ? partsOf(inst, loaded, { base }) : [];
   };
-  parts.push(...attached('hero.choice.frame'));
+  const frames: Partial<Record<HeroFrame, Part[]>> = {};
+  for (const [frame, key] of Object.entries(CHOICE_FRAMES) as [HeroFrame, string][]) {
+    const list = attached(key);
+    if (list.length > 0) frames[frame] = list;
+  }
   // Reroll: the plate stays after the pick, the button on it and the token go.
   const widget = attached('hero.choice.reroll');
   const plate = widget.filter((p) => p.name.endsWith('/Bacon_ButtonFrame'));
@@ -234,6 +249,7 @@ function heroOption(scene: SecScene, loaded: Loaded): HeroOptionKit | null {
   const rerollText = reroll && rerollBase ? nodeAt(reroll, '/ButtonFramed/Button/ButtonText') : null;
   return {
     parts,
+    frames,
     plate,
     health,
     healthText: nodeAt(card, '/HealthObject/HealthUberText'),
@@ -333,12 +349,12 @@ const PIECES: Record<Placement, { root: string; groups: Record<string, readonly 
   lost: { root: 'Placement_Lost', groups: { posts: ['postL', 'postR'], banners: ['bannerL', 'bannerR'], crown: ['goldenD'] } },
 };
 
-interface PlaceParts { place: Partial<Record<Placement, PlaceKit>>; hero: Part[] }
+interface PlaceParts { place: Partial<Record<Placement, PlaceKit>>; hero: Part[]; frames: Partial<Record<HeroFrame, Part[]>> }
 
 function place(scene: SecScene, loaded: Loaded): PlaceParts {
   const inst = scene.actors['place.screen'];
   const out: Partial<Record<Placement, PlaceKit>> = {};
-  if (!inst) return { place: out, hero: [] };
+  if (!inst) return { place: out, hero: [], frames: {} };
   for (const [key, spec] of Object.entries(PIECES) as [Placement, (typeof PIECES)[Placement]][]) {
     const singles = `/${spec.root}/Singles`;
     // The code switches the place and its Singles on; the intro state ends in the pose of the frame. The words of the
@@ -364,10 +380,13 @@ function place(scene: SecScene, loaded: Loaded): PlaceParts {
   // Our hero in the frame: the board hero with its frame, without the attack and health gems (recording 14:46).
   const hero = scene.actors.hero;
   const heroParts = hero ? partsOf(hero, loaded, { take: (path, visible) => visible && !path.includes('/AttackObject/') && !path.includes('/HealthObject/') }) : [];
-  const frame = scene.actors['hero.frame'];
-  const frameBase = attachBase(scene, 'hero.frame', new THREE.Matrix4());
-  if (frame && frameBase) heroParts.push(...partsOf(frame, loaded, { base: frameBase }));
-  return { place: out, hero: heroParts };
+  const frames: Partial<Record<HeroFrame, Part[]>> = {};
+  for (const [kind, key] of Object.entries(HERO_FRAMES) as [HeroFrame, string][]) {
+    const frame = scene.actors[key];
+    const frameBase = attachBase(scene, key, new THREE.Matrix4());
+    if (frame && frameBase) frames[kind] = partsOf(frame, loaded, { base: frameBase });
+  }
+  return { place: out, hero: heroParts, frames };
 }
 
 function endPose(path: string, pose: Readonly<Record<string, Pose>>, t: { p: number[]; r: number[] }): CornerPose {
@@ -442,7 +461,7 @@ export function cornerPaths(scene: SecScene): ScreenKit['cornerPaths'] {
 
 /** Builds the screens' parts from the section (meshes of `SCREEN_ACTORS`, `SCREEN_SPELLS` and the boards loaded). */
 export function screenKit(scene: SecScene, loaded: Loaded): ScreenKit {
-  const { place: placeKit, hero } = place(scene, loaded);
+  const { place: placeKit, hero, frames } = place(scene, loaded);
   const rigs = corners(scene.boards.combat, loaded);
   return {
     hero: heroOption(scene, loaded),
@@ -450,6 +469,7 @@ export function screenKit(scene: SecScene, loaded: Loaded): ScreenKit {
     confirm: confirm(scene, loaded),
     place: placeKit,
     placeHero: hero,
+    placeHeroFrames: frames,
     corners: rigs,
     cornerPaths: cornerPaths(scene),
     clips: new Map(),
@@ -505,11 +525,12 @@ function isObject(v: unknown): v is Record<string, unknown> {
 export function screenParts(kit: ScreenKit | null | undefined): Part[] {
   if (!kit) return [];
   return [
-    ...(kit.hero ? [...kit.hero.parts, ...kit.hero.plate, ...kit.hero.health, ...kit.hero.reroll, ...kit.hero.token, ...kit.hero.armor] : []),
+    ...(kit.hero ? [...kit.hero.parts, ...Object.values(kit.hero.frames).flat(), ...kit.hero.plate, ...kit.hero.health, ...kit.hero.reroll, ...kit.hero.token, ...kit.hero.armor] : []),
     ...(kit.banner?.parts ?? []),
     ...(kit.confirm ? [...kit.confirm.active, ...kit.confirm.disabled] : []),
     ...Object.values(kit.place).flatMap((p) => Object.values(p.groups).flat()),
     ...kit.placeHero,
+    ...Object.values(kit.placeHeroFrames).flat(),
     ...kit.corners.flatMap((c) => c.nodes.map((n) => n.part)),
     ...(kit.turnSign ? [...kit.turnSign.parts, ...(kit.turnSign.strip ? [kit.turnSign.strip] : [])] : []),
     ...[kit.endTurn, kit.choiceBanner, kit.choiceHide].flatMap((k) => k?.parts ?? []),

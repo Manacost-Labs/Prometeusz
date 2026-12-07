@@ -280,6 +280,9 @@ const RECIPES: Record<Exclude<TemplateName, 'screens'>, (s: SecScene, loaded: Lo
   },
   // The hero's attack gem shows only while the hero has attack (code): the template `heroAttack`, which the actor shows.
   hero: (s, l) => (s.actors.hero ? framed(s.actors.hero, s.actors['hero.frame'], l, ['AttackObject']) : null),
+  // The Epic and Legendary frames attach the same way (P2g); a pack without them has no such template.
+  'hero:epic': (s, l) => (s.actors.hero && s.actors['hero.frame.epic'] ? framed(s.actors.hero, s.actors['hero.frame.epic'], l, ['AttackObject']) : null),
+  'hero:legendary': (s, l) => (s.actors.hero && s.actors['hero.frame.legendary'] ? framed(s.actors.hero, s.actors['hero.frame.legendary'], l, ['AttackObject']) : null),
   heroAttack: (s, l) => (s.actors.hero ? { parts: parts(s.actors.hero, l, { under: '/AttackObject/' }), anchors: anchors(s.actors.hero) } : null),
   bob: (s, l) => (s.actors.bob ? framed(s.actors.bob, s.actors['bob.frame'], l, ['AttackObject', 'HealthObject']) : null),
   // No prices in the file (AC15): the cost gems are not drawn.
@@ -298,13 +301,13 @@ const RECIPES: Record<Exclude<TemplateName, 'screens'>, (s: SecScene, loaded: Lo
     const a = s.actors['bob.spell'];
     return a ? { parts: parts(a, l, { under: '/TierShield/' }), anchors: {} } : null;
   },
-  // `PlayerLeaderboardTeamSolo`: frame and portrait, the health bar, place icons, skull and swords (the actor
-  // switches them); not its damage splat, spawn glow or armor bar.
+  // `PlayerLeaderboardTeamSolo`: frame and portrait, the health bar with the armor's over it, place icons, skull and
+  // swords (the actor switches them); not its damage splat or spawn glow.
   leaderTile: (s, l) => {
     const a = s.actors['leaderboard.tile'];
     if (!a) return null;
     const card = a.behaviours?.find((b) => b.class === 'PlayerLeaderboardCard')?.fields?.m_portraitMesh as { node?: string } | undefined;
-    const opts: PlaceOptions = { all: true, skip: ['DamageSplat', 'SpawnFX', 'ArmorBar', 'NextOpponenetFX'] };
+    const opts: PlaceOptions = { all: true, skip: ['DamageSplat', 'SpawnFX', 'NextOpponenetFX'] };
     if (card?.node) opts.portrait = { node: card.node, index: 1 };
     return {
       parts: parts(a, l, opts),

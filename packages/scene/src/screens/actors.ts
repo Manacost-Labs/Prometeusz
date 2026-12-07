@@ -7,6 +7,7 @@ import type { Obj } from '../model.ts';
 import { Actor, type ActorContext } from '../render/actors.ts';
 import type { Part } from '../render/kit.ts';
 import { setMainTexture, type ActorFx, type SceneMaterial } from '../render/materials.ts';
+import type { HeroFrame } from '../render/portraits.ts';
 import { TONES } from '../render/numbers.ts';
 import { eulerQuat, sample } from './clips.ts';
 import type { CornerPose, CornerRig, Face, PlaceKit, ScreenKit, SignKit } from './kit.ts';
@@ -307,6 +308,30 @@ export class ScreenActor extends Actor {
     for (const ob of list) this.body.add(ob);
   }
 
+  /**
+   * A hero card's frames (P2g): one group per frame the pack has, the one of the card's rarity shown (`portraits.json`
+   * `frame`; recording 0:02: N'Zoth, Mutanus and George Epic's gold edge, Blackthorn the Default's silver one).
+   */
+  private framesOf(frames: Partial<Record<HeroFrame, readonly Part[]>>, base: THREE.Matrix4 | null, order: number): (cardId: string) => void {
+    const groups = new Map<HeroFrame, THREE.Group>();
+    for (const [kind, parts] of Object.entries(frames) as [HeroFrame, readonly Part[]][]) {
+      const g = new THREE.Group();
+      const placed = base ? parts.map((p) => ({ ...p, matrix: base.clone().multiply(p.matrix) })) : parts;
+      for (const m of meshes(placed, this.ctx, this.fx, this.mats, [], order)) g.add(m);
+      g.visible = false;
+      this.body.add(g);
+      groups.set(kind, g);
+    }
+    let shown: HeroFrame | null = null;
+    return (cardId) => {
+      const want = this.ctx.kit.portraits?.frame(cardId) ?? 'default';
+      const kind = groups.has(want) ? want : 'default';
+      if (kind === shown) return;
+      shown = kind;
+      for (const [k, g] of groups) g.visible = k === kind;
+    };
+  }
+
   /** The table darkened behind the hero choice (recording 0:02), greyed behind the end screen (14:43.8). */
   private backdrop(grey: boolean): Role {
     const mat = new THREE.MeshBasicMaterial({
@@ -351,6 +376,7 @@ export class ScreenActor extends Actor {
   private hero(k: NonNullable<ScreenKit['hero']>): Role {
     const portraits: SceneMaterial[] = [];
     this.addAll(meshes([...k.parts, ...k.plate], this.ctx, this.fx, this.mats, portraits, ORDER.parts));
+    const frame = this.framesOf(k.frames, null, ORDER.parts);
     const reroll = new THREE.Group();
     for (const m of meshes(k.reroll, this.ctx, this.fx, this.mats, [], ORDER.parts)) reroll.add(m);
     for (const m of meshes(k.token, this.ctx, this.fx, this.mats, [], ORDER.over)) reroll.add(m);
@@ -379,6 +405,7 @@ export class ScreenActor extends Actor {
       set: (o) => {
         const art = this.ctx.art(o.cardId);
         for (const m of portraits) setMainTexture(m, art);
+        frame(o.cardId);
         // Armor: the shield with its number once the file shows it (the picked hero, from the pick), else the shield alone.
         armor.visible = o.armor !== 0;
         // The number as the client's font draws it (P2f), nothing while its picture loads; the pack's digits only for a
@@ -410,6 +437,7 @@ export class ScreenActor extends Actor {
   private preview(k: NonNullable<ScreenKit['hero']>): Role {
     const portraits: SceneMaterial[] = [];
     this.addAll(meshes(k.parts, this.ctx, this.fx, this.mats, portraits, ORDER.parts));
+    const frame = this.framesOf(k.frames, null, ORDER.parts);
     // The health gem lies over the frame's corner (recording 9:54), under its number.
     this.addAll(meshes(k.health, this.ctx, this.fx, this.mats, [], ORDER.gem));
     const armor = new THREE.Group();
@@ -434,6 +462,7 @@ export class ScreenActor extends Actor {
       set: (o) => {
         const art = this.ctx.art(o.cardId);
         for (const m of portraits) setMainTexture(m, art);
+        frame(o.cardId);
         armor.visible = o.armor > 0;
         if (o.armor !== armorOf) [armorOf, armorKey] = [o.armor, TEXT.armor(o.armor)];
         armorWords.set(this.ctx, armorKey, o.armor > 0);
@@ -559,6 +588,7 @@ export class ScreenActor extends Actor {
     if (piece !== 'frame') return { set: () => undefined, dispose: () => undefined };
     const portraits: SceneMaterial[] = [];
     this.addAll(meshes(moved(kit.placeHero, pivot.clone().multiply(k.hero)), this.ctx, this.fx, this.mats, portraits, ORDER.parts + 1_000_000));
+    this.framesOf(kit.placeHeroFrames, pivot.clone().multiply(k.hero), ORDER.parts + 1_000_000)(hero);
     for (const m of portraits) setMainTexture(m, this.ctx.art(hero));
     const label = new Words(k.label ? pivot.clone().multiply(k.label) : null, this.fx);
     this.body.add(label.mesh);

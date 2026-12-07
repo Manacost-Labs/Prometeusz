@@ -9,6 +9,7 @@ import type { MatDef } from '../src/render/materials.ts';
 import { Digits } from '../src/render/numbers.ts';
 import { sectionKit, type SecInstance, type SecScene } from '../src/render/section.ts';
 import { templatesOf } from '../src/render/needs.ts';
+import { readPortraits } from '../src/render/portraits.ts';
 import { neededTemplates, skinHero, StepScenes } from '../src/scene.ts';
 import { cornerPoseInto, newCornerPose, ScreenActor } from '../src/screens/actors.ts';
 import { eulerQuat, sample, type Clip, type ClipKey } from '../src/screens/clips.ts';
@@ -660,7 +661,8 @@ function actorContext(screens: ScreenKit | null, pictures: Record<string, boolea
 function kitOf(): ScreenKit {
   return {
     hero: {
-      parts: [part('Bacon_Leaderboard_Hero/RootObject/Mesh')], plate: [part('Bacon_ButtonFrame')],
+      parts: [part('Bacon_Leaderboard_Hero/RootObject/Mesh')], frames: { default: [part('Bacon_HeroFrame_Default/Frame')] },
+      plate: [part('Bacon_ButtonFrame')],
       health: [part('Bacon_Leaderboard_Hero/RootObject/HealthObject/Gem_Health')], healthText: new THREE.Matrix4(),
       reroll: [part('ButtonBack_Center_mesh')],
       token: [part('BattlegroundsToken/Token')], armor: [part('Hero_Armor/Armor/Armor_L_mesh')],
@@ -668,7 +670,7 @@ function kitOf(): ScreenKit {
     },
     banner: null,
     confirm: { active: [part('ConfirmButton/Button_mesh')], disabled: [part('ConfirmButton/Button_mesh grey')], text: null },
-    place: {}, placeHero: [], corners: [{ ...RIG, nodes: [{ part: part('combat'), rel: new THREE.Matrix4(), branch: 'BL_CombatPhase' }, { part: part('shop'), rel: new THREE.Matrix4(), branch: 'BL_ShopPhase' }] }],
+    place: {}, placeHero: [], placeHeroFrames: {}, corners: [{ ...RIG, nodes: [{ part: part('combat'), rel: new THREE.Matrix4(), branch: 'BL_CombatPhase' }, { part: part('shop'), rel: new THREE.Matrix4(), branch: 'BL_ShopPhase' }] }],
     turnSign: { parts: [part('BaconTurnIndicator/RootObject/Shop/Mesh')], text: null, strip: part('BaconTurnIndicator/RootObject/Shop/RecruitCurvedText/Recruit_bottom_mesh') },
     endTurn: { parts: [part('EndTurnButton/ButtonContainer/ButtonMesh')], text: new THREE.Matrix4() },
     choiceBanner: { parts: [part('Mulligan_Banner_Choose/BannerMulligan')], text: new THREE.Matrix4() },
@@ -691,9 +693,24 @@ describe('the screens\' actors', () => {
   it('an offered hero: the shield without a number when the armor is not in the file, none at 0; Reroll gone once picked', () => {
     const a = new ScreenActor(actorContext(kitOf()));
     a.apply(obj(KEYS.hero(0), { armor: -1, tier: 0 }));
-    expect(visibleMeshes(a)).toEqual(['Bacon_ButtonFrame', 'Bacon_Leaderboard_Hero/RootObject/Mesh', 'BattlegroundsToken/Token', 'ButtonBack_Center_mesh', 'Hero_Armor/Armor/Armor_L_mesh']);
+    expect(visibleMeshes(a)).toEqual(['Bacon_ButtonFrame', 'Bacon_HeroFrame_Default/Frame', 'Bacon_Leaderboard_Hero/RootObject/Mesh', 'BattlegroundsToken/Token', 'ButtonBack_Center_mesh', 'Hero_Armor/Armor/Armor_L_mesh']);
     a.apply(obj(KEYS.hero(0), { armor: 0, tier: 1 }));
-    expect(visibleMeshes(a)).toEqual(['Bacon_ButtonFrame', 'Bacon_Leaderboard_Hero/RootObject/Mesh']);
+    expect(visibleMeshes(a)).toEqual(['Bacon_ButtonFrame', 'Bacon_HeroFrame_Default/Frame', 'Bacon_Leaderboard_Hero/RootObject/Mesh']);
+  });
+
+  it('an offered hero wears the frame of its rarity (P2g; video 0:02: Epic gold for N\'Zoth\'s skin, Default for Blackthorn)', () => {
+    const k = kitOf();
+    if (!k.hero) throw new Error('kit');
+    k.hero.frames.epic = [part('Bacon_HeroFrame_Epic/Frame')];
+    const ctx = actorContext(k);
+    const book = readPortraits({ version: 1, cards: { TB_BaconShop_HERO_93_SKIN_D: { art: 'X', frame: 'epic' }, BG20_HERO_103: { art: 'Y', frame: 'default' } } });
+    if (book) ctx.kit.portraits = book;
+    const a = new ScreenActor(ctx);
+    const frames = (): string[] => visibleMeshes(a).filter((n) => n.endsWith('/Frame'));
+    a.apply(obj(KEYS.hero(0), { cardId: 'TB_BaconShop_HERO_93_SKIN_D', armor: -1, tier: 0 }));
+    expect(frames()).toEqual(['Bacon_HeroFrame_Epic/Frame']);
+    a.apply(obj(KEYS.hero(0), { cardId: 'BG20_HERO_103', armor: -1, tier: 0 }));
+    expect(frames()).toEqual(['Bacon_HeroFrame_Default/Frame']);
   });
 
   it('words show only with their picture; the name is the hero\'s, not its skin\'s', () => {

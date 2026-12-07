@@ -127,6 +127,19 @@ function family(def: MatDef, get: TexGetter): Built {
           vec3 c = mix(darkC.rgb * 0.35, tint.rgb, on) * (0.45 + 0.9 * glass); gl_FragColor = vec4(fx(c), uFade); }`,
     };
   }
+  if (sh === 'Custom/BaconLeaderboardArmor') {
+    // The leaderboard tile's armor over its health bar (допущение: the shader is not disassembled): the stone bar of its
+    // texture (the material's row of it) from the bar's left end to `_Percent`, the code's armor share, with a dark
+    // seam of `_EndCapSize` where it stops (recording 0:14.5, 0:20.5, 9:08).
+    u.pct = { value: f('_Percent', 1) };
+    u.cap = { value: f('_EndCapSize', 0.025) };
+    return {
+      family: 'alpha', uniforms: u,
+      frag: `uniform sampler2D map; uniform vec4 tint; uniform vec4 st0; uniform float pct; uniform float cap;
+        void main(){ float u = (vUv.x - st0.z) / st0.x; if (u > pct) discard; vec4 t = texture2D(map, vUv) * tint;
+          t.rgb *= mix(1.0, 0.35, step(pct - cap, u)); gl_FragColor = vec4(fx(t.rgb), t.a * uFade); }`,
+    };
+  }
   if (sh === 'Uber/UberCardBack' || sh === 'Obsolete/Pegasus/UnlitTransparent') {
     // The crown of the first place (its flame layers are not drawn: допущение) and the atlas icons: the main texture
     // with its alpha.

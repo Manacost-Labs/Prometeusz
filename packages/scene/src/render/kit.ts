@@ -11,6 +11,7 @@ import { indicesWithin, meshGeometry, type RawMesh } from './buffers.ts';
 import { sectionKit, type FsmDoc, type SecScene } from './section.ts';
 import { inPack, PackError, type SceneSource } from '../pack.ts';
 import { screenParts, type ScreenKit } from '../screens/kit.ts';
+import { readPortraits, type PortraitBook } from './portraits.ts';
 
 /** One mesh of a template: geometry, matrix relative to the actor root, Unity materials per submesh. */
 export interface Part {
@@ -40,6 +41,8 @@ export type TemplateName =
   | 'summonGlow'
   // The hero's armor shield (`Hero_Armor`, both halves closed) and its attack gem while it attacks.
   | 'armor' | 'heroAttack'
+  // The hero with the Epic or the Legendary frame (P2g: `portraits.json` `frame` by the card's rarity).
+  | 'hero:epic' | 'hero:legendary'
   // The screens and the tables' corner rigs (screens/: `SCREEN_ACTORS`, `SCREEN_SPELLS`, the corners of both tables):
   // built into `Kit.screens`, not `templates`.
   | 'screens';
@@ -58,6 +61,10 @@ export interface Kit {
   ensure(names: Iterable<TemplateName>): Promise<void>;
   /** The scene section as read (its texture and mesh pools serve the particle effects, K3b); absent for R3D. */
   section?: SecScene;
+  /** The tiles' framing and the heroes' frames (`portraits.json`, P2g); absent in a pack built before it. */
+  portraits?: PortraitBook;
+  /** A texture of the section's pool by id (a tile's own picture, P2g); null when the pool has none. */
+  poolTexture?: (id: string) => TexRef | null;
 }
 
 interface R3DTex { id: string; wrap: [number, number] }
@@ -352,6 +359,17 @@ async function loadPackKit(models: Readonly<Record<string, PackModel | undefined
   return out;
 }
 
+/** The section's pool textures as material slots (whole texture, its own wrap). */
+function poolTextures(scene: SecScene, packBase: string): (id: string) => TexRef | null {
+  const files = new Map(scene.textures.map((t) => [t.id, t] as const));
+  return (id) => {
+    const t = files.get(id);
+    if (!t?.file) return null;
+    const wrap = t.wrap ?? [0, 0];
+    return { url: inPack(t.file, packBase), scale: [1, 1], offset: [0, 0], clamp: [wrap[0] === 1, wrap[1] === 1] };
+  };
+}
+
 /** Frees the GPU buffers of every mesh of the boards and templates. */
 export function disposeKit(kit: Kit): void {
   const geos = new Set<THREE.BufferGeometry>();
@@ -381,12 +399,16 @@ async function buildKit(
   let kit: Kit;
   if (src.kind === 'section') {
     // The section is the only source of actors and boards when the pack has it (P2b).
-    const [scene, fsm] = await Promise.all([
+    const [scene, fsm, portraits] = await Promise.all([
       json<SecScene>(src.file),
       src.fsm ? json<FsmDoc>(src.fsm).catch(() => null) : Promise.resolve(null),
+      // Without it (or broken) the tiles draw the hero's art at the mesh's UVs and every hero the Default frame.
+      src.portraits ? json<unknown>(src.portraits).then(readPortraits, () => null) : Promise.resolve(null),
     ]);
     kit = await sectionKit(scene, fsm, packBase, fetchBuffer, want);
     kit.section = scene;
+    if (portraits) kit.portraits = portraits;
+    kit.poolTexture = poolTextures(scene, packBase);
   } else {
     const [r3d, pack] = await Promise.all([loadR3DKit(src.src), loadPackKit(models, packBase).catch(() => ({}))]);
     // The R3D export is read whole: there is nothing to build later.

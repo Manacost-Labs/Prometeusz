@@ -324,8 +324,8 @@ describe('the hero card under the cursor (P4f)', () => {
     const make = fakeView({ disposed: [], uploads: 0 });
     const view: SceneDeps['view'] = (c, ctx) => ({ ...make(c, ctx), draw: (...a: unknown[]) => { overs.push(a[5]); } });
     const screens = {
-      hero: { parts: [], plate: [], health: [], reroll: [], token: [], armor: [] }, banner: null, confirm: null, place: {},
-      placeHero: [], corners: [], cornerPaths: { tavern: [], combat: [] }, clips: new Map(), turnSign: null, endTurn: null,
+      hero: { parts: [], frames: {}, plate: [], health: [], reroll: [], token: [], armor: [] }, banner: null, confirm: null, place: {},
+      placeHero: [], placeHeroFrames: {}, corners: [], cornerPaths: { tavern: [], combat: [] }, clips: new Map(), turnSign: null, endTurn: null,
       choiceBanner: null, choiceHide: null,
     } as unknown as ScreenKit;
     const withCard: SceneDeps['kit'] = (...a) => kit(...a).then((k) => ({ ...k, screens }));
@@ -364,8 +364,8 @@ describe('the hero card under the cursor (P4f)', () => {
     const make = fakeView({ disposed: [], uploads: 0 });
     const view: SceneDeps['view'] = (c, ctx) => ({ ...make(c, ctx), draw: (...a: unknown[]) => { const o = a[5] as Obj | null; overs.push(o ? { ...o } : null); } });
     const screens = {
-      hero: { parts: [], plate: [], health: [], reroll: [], token: [], armor: [] }, banner: null, confirm: null, place: {},
-      placeHero: [], corners: [], cornerPaths: { tavern: [], combat: [] }, clips: new Map(), turnSign: null, endTurn: null,
+      hero: { parts: [], frames: {}, plate: [], health: [], reroll: [], token: [], armor: [] }, banner: null, confirm: null, place: {},
+      placeHero: [], placeHeroFrames: {}, corners: [], cornerPaths: { tavern: [], combat: [] }, clips: new Map(), turnSign: null, endTurn: null,
       choiceBanner: null, choiceHide: null,
     } as unknown as ScreenKit;
     const withCard: SceneDeps['kit'] = (...a) => kit(...a).then((k) => ({ ...k, screens }));
@@ -409,8 +409,8 @@ describe('the hero card under the cursor (P4f)', () => {
     const make = fakeView({ disposed: [], uploads: 0 });
     const view: SceneDeps['view'] = (c, ctx) => ({ ...make(c, ctx), draw: (...a: unknown[]) => { const o = a[5] as Obj | null; overs.push(o ? { ...o } : null); } });
     const screens = {
-      hero: { parts: [], plate: [], health: [], reroll: [], token: [], armor: [] }, banner: null, confirm: null, place: {},
-      placeHero: [], corners: [], cornerPaths: { tavern: [], combat: [] }, clips: new Map(), turnSign: null, endTurn: null,
+      hero: { parts: [], frames: {}, plate: [], health: [], reroll: [], token: [], armor: [] }, banner: null, confirm: null, place: {},
+      placeHero: [], placeHeroFrames: {}, corners: [], cornerPaths: { tavern: [], combat: [] }, clips: new Map(), turnSign: null, endTurn: null,
       choiceBanner: null, choiceHide: null,
     } as unknown as ScreenKit;
     const withCard: SceneDeps['kit'] = (...a) => kit(...a).then((k) => ({ ...k, screens }));

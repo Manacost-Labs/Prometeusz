@@ -9,6 +9,7 @@ import type { Kit, Part, Template, TemplateName } from './kit.ts';
 import { actorFx, makeMaterial, setMainTexture, type ActorFx, type SceneMaterial, type TexGetter } from './materials.ts';
 import { PALETTE } from '../palette.ts';
 import { formatStat, TONES, type Digits } from './numbers.ts';
+import { tileST, type HeroFrame, type TilePortrait } from './portraits.ts';
 import { VIDEO } from '../timings.ts';
 
 export interface ActorContext {
@@ -475,9 +476,17 @@ function tierBadge(ctx: ActorContext, fx: ActorFx, x: number, z: number): { disc
   return { disc, num, owned: [mat, geo, num] };
 }
 
-/** Card_Play_Bacon_Hero with Bacon_HeroFrame_Default: portrait, health, armor, the attack gem while it has attack, splat. */
+/** The template of a hero with its frame (P2g): `hero` is the Default frame; a pack without the others draws that one. */
+const HERO_TEMPLATES: Readonly<Record<HeroFrame, TemplateName>> = { default: 'hero', epic: 'hero:epic', legendary: 'hero:legendary' };
+
+/**
+ * Card_Play_Bacon_Hero with its frame by the card's rarity (`portraits.json` `frame`: Bacon_HeroFrame_Default, _Epic,
+ * _Legendary; recording 0:02, 20.5 s): portrait, health, armor, the attack gem while it has attack, splat.
+ */
 class HeroActor extends Actor {
-  private readonly portraits: SceneMaterial[] = [];
+  private portraits: SceneMaterial[] = [];
+  private card: THREE.Group | null = null;
+  private built: TemplateName | null = null;
   private readonly health: Num;
   private readonly armor: Num;
   /** `AttackObject`: the gem and its number, shown while the hero has attack (recording 19.0-19.5 s: "3" as it hits). */
@@ -485,14 +494,14 @@ class HeroActor extends Actor {
   /** The armor shield (`Hero_Armor`), or the pack's flat armor image in a pack without it; null without either. */
   private readonly armorIcon: THREE.Object3D | null;
   private splat: Splat | null = null;
-  private readonly jump: GemJump;
+  private jump: GemJump;
 
   constructor(ctx: ActorContext) {
     super('hero', ctx);
-    const card = this.build('hero', this.portraits);
     const anchors = this.template('hero')?.anchors ?? {};
     const at = anchors.HealthUberText ?? null;
     this.health = new Num(ctx.digits, this.fx.fade, DIGIT_EM, at, { fit: GEM_FIT });
+    this.jump = new GemJump([this.health.mesh], at);
     const p = at ? new THREE.Vector3().setFromMatrixPosition(at) : null;
     const shield = this.template('armor');
     if (shield) {
@@ -518,7 +527,6 @@ class HeroActor extends Actor {
     }
     this.body.add(this.health.mesh, this.armor.mesh);
     this.owned.push(this.health, this.armor);
-    this.jump = new GemJump([...healthGem(card), this.health.mesh], at);
     if (this.template('heroAttack')) {
       const gem = this.build('heroAttack');
       const num = new Num(ctx.digits, this.fx.fade, DIGIT_EM, anchors.AttackUberText ?? null, { fit: GEM_FIT });
@@ -528,9 +536,28 @@ class HeroActor extends Actor {
     } else {
       this.attack = null;
     }
+    // The Default frame until the card is known.
+    this.framed('');
+  }
+
+  /** The card and its frame for the hero `cardId` (built again only when its frame changes). */
+  private framed(cardId: string): void {
+    const want = HERO_TEMPLATES[this.ctx.kit.portraits?.frame(cardId) ?? 'default'];
+    const name: TemplateName = this.template(want) ? want : 'hero';
+    if (name === this.built) return;
+    if (this.card) {
+      this.card.removeFromParent();
+      for (const g of this.card.children) disposeMaterials(g, this.mats);
+    }
+    this.portraits = [];
+    this.card = this.build(name, this.portraits);
+    this.built = name;
+    const at = this.template(name)?.anchors.HealthUberText ?? null;
+    this.jump = new GemJump([...healthGem(this.card), this.health.mesh], at);
   }
 
   protected update(o: Obj): void {
+    this.framed(o.cardId);
     const art = this.ctx.art(o.cardId);
     for (const m of this.portraits) setMainTexture(m, art);
     this.health.set(formatStat(o.health, this.ctx.lang), TONES[o.healthTone], true);
@@ -546,6 +573,17 @@ class HeroActor extends Actor {
       this.owned.push(this.splat);
     }
     this.splat?.set(o.splat, o.splatValue);
+  }
+}
+
+/** Disposes the materials of an actor's mesh that leaves it and takes them out of `mats`. */
+function disposeMaterials(ob: THREE.Object3D, mats: SceneMaterial[]): void {
+  for (let k = mats.length - 1; k >= 0; k--) {
+    const m = mats[k] as SceneMaterial;
+    const mine = (ob as Partial<THREE.Mesh>).material;
+    if (mine !== m && !(Array.isArray(mine) && mine.includes(m))) continue;
+    mats.splice(k, 1);
+    m.dispose();
   }
 }
 
@@ -655,6 +693,13 @@ class SpellTokenActor extends Actor {
 const BORDER = { self: [0, 0.596078, 1], enemy: [0.8, 0.254902, 0.254902] } as const;
 /** The health bar's fill: the red of the recording (0:32.5, 9:23); the bar's material leaves it to the code. */
 const HEALTH_RED = [0.86, 0.12, 0.1] as const;
+/**
+ * The armor share the tile's armor bar (`ArmorBar`, `Custom/BaconLeaderboardArmor` `_Percent`) shows: armor / 21 of the
+ * plane, which reaches past both ends of the health bar. Fitted to the recording, the code is not read: the grey's end
+ * from the bar's left end is 11 px of 64 at 5 armor (9:08, 30 health or 27 alike), 36 of 63 at 12 (0:14.5, 0:20.5,
+ * 1:00), 47 of 62 at 15 (0:14.5).
+ */
+const ARMOR_FULL = 21;
 
 /**
  * A leaderboard tile (`PlayerLeaderboardTeamSolo`, P2d): the portrait in the frame of `History_Tile_Full`, blue for
@@ -665,9 +710,13 @@ class LeaderActor extends Actor {
   private readonly portraits: SceneMaterial[] = [];
   private readonly frames: SceneMaterial[] = [];
   private readonly bars: SceneMaterial[] = [];
+  /** The armor over the health bar (P2g data, recording 0:20.5: grey from the left, the red health after it). */
+  private readonly armorBars: SceneMaterial[] = [];
   private readonly icons = new Map<string, THREE.Object3D[]>();
   private readonly ranks: [number, Num][] = [];
   private readonly glow: THREE.Mesh;
+  /** The portrait's own scale and offset in the prefab (a hero without `portraits.json` framing keeps them). */
+  private readonly prefabST: THREE.Vector4[] = [];
 
   constructor(ctx: ActorContext) {
     super('leader', ctx);
@@ -676,7 +725,7 @@ class LeaderActor extends Actor {
     partMeshes(parts, ctx, this.fx, this.mats, this.portraits).forEach((mesh, i) => {
       const part = parts[i];
       if (!part) return;
-      const icon = /\/RootObject\/(XPBar|Bacon_Rank\d|Bacon_Skull|Bacon_Swords)(\/|$)/.exec(part.name)?.[1];
+      const icon = /\/RootObject\/(XPBar|ArmorBar|Bacon_Rank\d|Bacon_Skull|Bacon_Swords)(\/|$)/.exec(part.name)?.[1];
       if (icon) {
         const list = this.icons.get(icon) ?? [];
         list.push(mesh);
@@ -687,8 +736,15 @@ class LeaderActor extends Actor {
         if (frame) this.frames.push(frame);
       }
       if (part.name.endsWith('/XPBar') && mesh instanceof THREE.Mesh) this.bars.push(mesh.material as SceneMaterial);
+      if (part.name.endsWith('/ArmorBar') && mesh instanceof THREE.Mesh) {
+        const m = mesh.material as SceneMaterial;
+        // Over the health bar, whatever their depths (it is drawn after it: a transparent queue).
+        m.depthTest = false;
+        this.armorBars.push(m);
+      }
       this.body.add(mesh);
     });
+    for (const m of this.portraits) this.prefabST.push((m.uniforms.st0?.value as THREE.Vector4 | undefined)?.clone() ?? new THREE.Vector4(1, 1, 0, 0));
     for (const n of [2, 3, 4]) {
       // The place number fills about 70 % of its circle (recording 9:23).
       const num = new Num(ctx.digits, this.fx.fade, DIGIT_EM, t?.anchors[`Rank${String(n)}Text`] ?? null, { onTop: true });
@@ -714,34 +770,46 @@ class LeaderActor extends Actor {
   }
 
   /** What the tile shows last drawn: its look changes once a step, not every frame (review P4d m4). */
-  private drawn: Pick<Obj, 'ours' | 'health' | 'maxHealth' | 'used' | 'fighting' | 'rank' | 'opponent'> | null = null;
+  private drawn: Pick<Obj, 'ours' | 'health' | 'maxHealth' | 'armor' | 'used' | 'fighting' | 'rank' | 'opponent' | 'cardId'> | null = null;
+  /** The hero's framing in the tile (`portraits.json`), null without it; read when the hero changes. */
+  private tile: TilePortrait | null = null;
 
   protected update(o: Obj): void {
-    // The portrait is asked every frame: it may still be loading (a lookup, nothing allocated).
-    const art = this.ctx.art(o.cardId);
-    for (const m of this.portraits) setMainTexture(m, art);
     const first = this.drawn === null;
-    const d = (this.drawn ??= { ours: o.ours, health: o.health, maxHealth: o.maxHealth, used: o.used, fighting: o.fighting, rank: o.rank, opponent: o.opponent });
+    const d = (this.drawn ??= { ours: o.ours, health: o.health, maxHealth: o.maxHealth, armor: o.armor, used: o.used, fighting: o.fighting, rank: o.rank, opponent: o.opponent, cardId: o.cardId });
+    if (first || o.cardId !== d.cardId) {
+      d.cardId = o.cardId;
+      this.frameTile(o.cardId);
+    }
+    // The portrait is asked every frame: it may still be loading (a lookup, nothing allocated).
+    const tile = this.tile;
+    const art = tile?.tex ? this.poolTex(tile.tex) : this.ctx.art(tile?.art ?? o.cardId);
+    for (const m of this.portraits) setMainTexture(m, art);
     if (first || o.ours !== d.ours) {
       d.ours = o.ours;
       const [r, g, b] = o.ours ? BORDER.self : BORDER.enemy;
       for (const m of this.frames) (m.uniforms.tint?.value as THREE.Vector4 | undefined)?.set(r, g, b, 1);
     }
-    if (first || o.health !== d.health || o.maxHealth !== d.maxHealth) {
+    const armorChanged = o.armor !== d.armor;
+    if (first || o.health !== d.health || o.maxHealth !== d.maxHealth || armorChanged) {
       d.health = o.health;
       d.maxHealth = o.maxHealth;
+      d.armor = o.armor;
       const pct = Math.min(Math.max(o.health / Math.max(o.maxHealth, 1), 0), 1);
       for (const m of this.bars) {
         const u = m.uniforms;
         if (u.pct) u.pct.value = pct;
         (u.tint?.value as THREE.Vector4 | undefined)?.set(HEALTH_RED[0], HEALTH_RED[1], HEALTH_RED[2], 1);
       }
+      const armor = Math.min(Math.max(o.armor / ARMOR_FULL, 0), 1);
+      for (const m of this.armorBars) if (m.uniforms.pct) m.uniforms.pct.value = armor;
     }
-    if (first || o.used !== d.used || o.fighting !== d.fighting || o.rank !== d.rank) {
+    if (first || o.used !== d.used || o.fighting !== d.fighting || o.rank !== d.rank || armorChanged) {
       d.used = o.used;
       d.fighting = o.fighting;
       d.rank = o.rank;
       this.show('XPBar', !o.used);
+      this.show('ArmorBar', !o.used && o.armor > 0);
       this.show('Bacon_Skull', o.used);
       this.show('Bacon_Swords', o.fighting);
       for (const [n, icon] of RANK_ICONS) this.show(icon, o.rank === n);
@@ -751,6 +819,29 @@ class LeaderActor extends Actor {
       d.opponent = o.opponent;
       this.glow.visible = o.opponent;
     }
+  }
+
+  /**
+   * The hero's framing in the tile (P2g): the picture and the UVs of `portraits.json`, unlit, as the client's
+   * `Custom/HistoryTilePortrait` draws it; without an entry the hero's art at the prefab's UVs, as before.
+   */
+  private frameTile(cardId: string): void {
+    const tile = this.ctx.kit.portraits?.tile(cardId) ?? null;
+    this.tile = tile && (tile.art !== null || (tile.tex !== null && this.ctx.kit.poolTexture?.(tile.tex))) ? tile : null;
+    this.portraits.forEach((m, i) => {
+      const st = m.uniforms.st0?.value as THREE.Vector4 | undefined;
+      if (!st) return;
+      if (this.tile) tileST(this.tile, st);
+      else st.copy(this.prefabST[i] ?? st);
+      if (m.uniforms.lightBlend) m.uniforms.lightBlend.value = this.tile ? 0 : (m.userData.def.floats._LightingBlend ?? 0);
+      const c = this.tile?.color ?? [1, 1, 1, 1];
+      (m.uniforms.tint?.value as THREE.Vector4 | undefined)?.set(c[0], c[1], c[2], c[3]);
+    });
+  }
+
+  private poolTex(id: string): THREE.Texture | null {
+    const ref = this.ctx.kit.poolTexture?.(id);
+    return ref ? this.ctx.tex(ref) : null;
   }
 }
 
