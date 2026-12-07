@@ -773,7 +773,10 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
   const draw = (now: number): void => {
     const reduced = playback.reducedMotion;
     fx?.draw(reduced || fxOff ? null : playback.fxClock ?? fxAt, playback.state.board, playback.speed >= 4);
-    view.draw(playback.state, reduced ? 0 : pacer.time, playback.marks, playback.marksAlpha(marksOn), reduced ? 0 : fadeOf(playback.playing), heroCard(now));
+    const playing = reduced ? null : playback.playing;
+    const turn = playing ? boardTurnAt(playing.tl) : null;
+    view.draw(playback.state, reduced ? 0 : pacer.time, playback.marks, playback.marksAlpha(marksOn), fadeOf(playing), heroCard(now),
+      playing !== null && turn !== null && playing.t < turn);
   };
   const frame = (now: number): void => {
     raf = 0;

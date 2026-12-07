@@ -138,11 +138,18 @@ class MarksLayer {
 
 /**
  * Tavern <-> combat as the game turns the table (recording 3:14.45, 7:22.68): the table before the turn fades out
- * under the next one (`crossfadeAlpha`, a function of the step's time). On the frame of the turn the scene as it
- * stood is drawn once more into a texture made beforehand (`resize`: the frame's size in CSS px, one texture).
+ * under the next one (`crossfadeAlpha`, a function of the step's time). Each frame of a step before its turn is
+ * copied into a texture (`keep`, P4g: drawing the scene twice in the frame of the turn made it the longest of a
+ * combat at CPU x4); without such a frame the scene as it stood is drawn once more into a texture made beforehand
+ * (`resize`: the frame's size in CSS px).
  */
 class Crossfade {
   private target: THREE.WebGLRenderTarget | null = null;
+  private frame: THREE.FramebufferTexture | null = null;
+  private readonly at = new THREE.Vector2();
+  private readonly frameSize = new THREE.Vector2();
+  /** The last frame drawn was copied (`keep`). */
+  kept = false;
   private captured = false;
   private readonly material = new THREE.MeshBasicMaterial({ transparent: true, depthTest: false, depthWrite: false });
   private readonly quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.material);
@@ -153,8 +160,15 @@ class Crossfade {
     this.scene.add(this.quad);
   }
 
-  /** The texture at `w` x `h` (made here, never in the frame of a turn). */
-  size(w: number, h: number): void {
+  /** The textures for a frame of `vp` (device px) and `w` x `h` CSS px (made here, never in the frame of a turn). */
+  size(w: number, h: number, vp: Viewport): void {
+    if (!this.frame || this.frameSize.x !== vp.w || this.frameSize.y !== vp.h) {
+      this.frame?.dispose();
+      this.frame = new THREE.FramebufferTexture(Math.max(1, vp.w), Math.max(1, vp.h));
+      this.frameSize.set(vp.w, vp.h);
+      this.kept = false;
+    }
+    this.at.set(vp.x, vp.y);
     const cw = Math.max(1, Math.round(w));
     const ch = Math.max(1, Math.round(h));
     if (this.target?.width === cw && this.target.height === ch) return;
@@ -163,15 +177,28 @@ class Crossfade {
     this.material.map = this.target.texture;
   }
 
+  /** The frame just drawn, copied for a turn to come. */
+  keep(renderer: THREE.WebGLRenderer): void {
+    if (!this.frame) return;
+    renderer.copyFramebufferToTexture(this.frame, this.at);
+    this.kept = true;
+  }
+
   /** Its program linked before the first step (with a texture: the variant every fade uses). */
   warm(renderer: THREE.WebGLRenderer): void {
-    if (!this.target) this.size(1, 1);
+    if (!this.target) this.size(1, 1, { x: 0, y: 0, w: 1, h: 1 });
     renderer.compile(this.scene, this.camera);
   }
 
-  /** The scene as it stands (the table before the turn) into the texture. */
+  /** The table before the turn: the frame kept, else the scene as it stands drawn into the texture. */
   capture(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera): void {
+    if (this.kept && this.frame) {
+      this.material.map = this.frame;
+      this.captured = true;
+      return;
+    }
     if (!this.target) return;
+    this.material.map = this.target.texture;
     renderer.setRenderTarget(this.target);
     renderer.clear();
     renderer.render(scene, camera);
@@ -192,6 +219,7 @@ class Crossfade {
 
   dispose(): void {
     this.target?.dispose();
+    this.frame?.dispose();
     this.material.dispose();
     this.quad.geometry.dispose();
   }
@@ -398,15 +426,16 @@ export class SceneView {
     this.renderer.setSize(Math.max(1, Math.round(cssWidth)), Math.max(1, Math.round(cssHeight)), false);
     this.renderer.getDrawingBufferSize(this.size);
     this.viewport = fit(this.size.x, this.size.y);
-    this.crossfade.size(this.viewport.w / r, this.viewport.h / r);
+    this.crossfade.size(this.viewport.w / r, this.viewport.h / r, this.viewport);
   }
 
   /**
    * Draws the scene state; `time` (s) runs the idle effects; step marks at `marksAlpha` (0 = hidden); `fade`: the
    * opacity of the table before a turn over this frame (`crossfadeAlpha`, 0 outside a playing turn); `over`: an object
-   * drawn over the state that is not part of it (the hero card under the cursor).
+   * drawn over the state that is not part of it (the hero card under the cursor); `turning`: a playing step turns the
+   * table later (this frame is kept for it).
    */
-  draw(state: SceneState, time: number, marks: readonly Mark[], marksAlpha: number, fade = 0, over: Obj | null = null): void {
+  draw(state: SceneState, time: number, marks: readonly Mark[], marksAlpha: number, fade = 0, over: Obj | null = null, turning = false): void {
     shared.time.value = time;
     if (state.board !== this.drawnBoard) {
       if (fade > 0 && this.drawnBoard !== '') this.crossfade.capture(this.renderer, this.scene, this.camera);
@@ -444,6 +473,8 @@ export class SceneView {
     renderer.setScissor(vp.x / pr, vp.y / pr, vp.w / pr, vp.h / pr);
     renderer.setScissorTest(true);
     renderer.render(this.scene, this.camera);
+    if (turning) this.crossfade.keep(renderer);
+    else this.crossfade.kept = false;
     this.crossfade.overlay(renderer, fade);
     if (this.marks.draw(marks, marksAlpha, state, vp, this.ctx.partnerWord)) renderer.render(this.marks.scene, this.marks.camera);
     renderer.setScissorTest(false);
