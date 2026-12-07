@@ -143,33 +143,53 @@ class ClosedGuard:
 
 
 @contextlib.contextmanager
-def machine_lock(log: Callable[[str], None] = print) -> Iterator[None]:
-    """Holds the shared local-check mutex while a heavy step reads the client; waits for another holder."""
+def machine_lock(log: Callable[[str], None] = print, mutex: str = LOCAL_CHECK_MUTEX) -> Iterator[None]:
+    """Holds the shared local-check mutex while a heavy step reads the client; waits for another holder.
+
+    A thread of its own waits for the mutex without a timeout and holds it: a wait cut into slices leaves Windows'
+    queue at every slice and lets a script that waits whole (`WaitOne()` of tools/dev/check.ps1) in first (QA P2g:
+    19 and 43 minutes). The caller's thread polls that thread every second, so Ctrl+C still stops the wait."""
     if sys.platform != "win32":
         yield
         return
     import ctypes
+    import threading
 
     kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
     kernel32.CreateMutexW.restype = ctypes.c_void_p
     kernel32.WaitForSingleObject.argtypes = (ctypes.c_void_p, ctypes.c_uint32)
     kernel32.ReleaseMutex.argtypes = (ctypes.c_void_p,)
     kernel32.CloseHandle.argtypes = (ctypes.c_void_p,)
-    handle = kernel32.CreateMutexW(None, False, LOCAL_CHECK_MUTEX)
+    handle = kernel32.CreateMutexW(None, False, mutex)
     if not handle:
         raise OSError(ctypes.get_last_error(), "CreateMutexW failed")
-    wait_object_0, wait_abandoned, wait_timeout = 0, 0x80, 0x102
-    try:
-        state = kernel32.WaitForSingleObject(handle, 0)
-        if state == wait_timeout:
-            log(f"Waiting for the current {LOCAL_CHECK_MUTEX} holder to finish...")
-        while state == wait_timeout:  # one-second slices keep Ctrl+C working
-            state = kernel32.WaitForSingleObject(handle, 1000)
-        if state not in (wait_object_0, wait_abandoned):
-            raise OSError(ctypes.get_last_error(), "waiting for the local-check mutex failed")
+    wait_object_0, wait_abandoned, wait_timeout, infinite = 0, 0x80, 0x102, 0xFFFFFFFF
+    acquired, release = threading.Event(), threading.Event()
+    state: list[int] = []
+
+    def holder() -> None:  # a mutex belongs to the thread that took it: this one takes it, holds it, gives it back
         try:
-            yield
+            result = kernel32.WaitForSingleObject(handle, 0)
+            if result == wait_timeout:
+                log(f"Waiting for the current {mutex} holder to finish...")
+                result = kernel32.WaitForSingleObject(handle, infinite)
+            state.append(result)
+            acquired.set()
+            if result in (wait_object_0, wait_abandoned):
+                release.wait()
+                kernel32.ReleaseMutex(handle)
         finally:
-            kernel32.ReleaseMutex(handle)
+            kernel32.CloseHandle(handle)
+
+    thread = threading.Thread(target=holder, name="machine_lock", daemon=True)
+    thread.start()
+    try:
+        while not acquired.wait(1.0):
+            pass
+        if state[0] not in (wait_object_0, wait_abandoned):
+            raise OSError(ctypes.get_last_error(), "waiting for the local-check mutex failed")
+        yield
     finally:
-        kernel32.CloseHandle(handle)
+        release.set()  # also after Ctrl+C during the wait: the holder gives the mutex back as soon as it gets it
+        if acquired.is_set():
+            thread.join()
