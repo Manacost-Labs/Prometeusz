@@ -2,11 +2,12 @@
 
     python -m hp_assets.scene.build --game D:\\Hearthstone --out D:\\HeartLens-main\\hs-assets
 
-Writes `scene/{scene,layout,clips,fsm}.json`, `scene/mesh/*.bin`, `scene/tex/*.webp` and the manifest's `scene`
-section of an existing pack, the way the full build (`python -m hp_assets.build`, which calls `build_scene`) does:
-into `<out>/.<build>.staging/` (hard links of the live pack), verified, then swapped in. Exit 2 while the game or
-Battle.net runs, also when one starts during the build; exit 1 without a pack or when a `scene.toml` name is not in
-the client. In both cases the live pack stays as it was. A rebuild of the same client rewrites nothing.
+Writes `scene/{scene,layout,clips,fsm,particles,portraits}.json`, `scene/mesh/*.bin`, `scene/tex/*.webp` and the
+manifest's `scene` section of an existing pack, the way the full build (`python -m hp_assets.build`, which calls
+`build_scene`) does: into `<out>/.<build>.staging/` (hard links of the live pack), verified, then swapped in. Exit 2
+while the game or Battle.net runs, also when one starts during the build; exit 1 without a pack or when a
+`scene.toml` name is not in the client. In both cases the live pack stays as it was. A rebuild of the same client
+rewrites nothing.
 """
 
 from __future__ import annotations
@@ -29,6 +30,7 @@ from hp_assets.scene import mecanim
 from hp_assets.scene.export import Instance, MissingObject, Part, Pool, PrefabWalker
 from hp_assets.scene.fsm import EASE_TYPES, fsm_json
 from hp_assets.scene.particles import link_instances, particles_json
+from hp_assets.scene.portraits import portraits_json
 from hp_assets.scene.unity import Unity, load_cab_index, typetree_generator
 from hp_assets.scene.verify import SCENE_VERSION, clip_split
 
@@ -361,6 +363,7 @@ def build_scene(client, root: Path, cache: Path, jobs: int = 4, spec_file: Path 
     named = builder.named_clips()
     particles = particles_json(builder, named)  # after the named clips: an FSM step lasts as long as its clip
     link_instances([boards, actors, spells], particles["effects"])
+    portraits = portraits_json(builder, client, root)  # before the pool is written: a tile texture joins it
     scene = {
         "version": SCENE_VERSION,
         "space": "unity",
@@ -379,10 +382,12 @@ def build_scene(client, root: Path, cache: Path, jobs: int = 4, spec_file: Path 
     section["clips"] = document(root, "clips", clips)
     section["fsm"] = document(root, "fsm", fsm)
     section["particles"] = document(root, "particles", particles, indent=None)  # compact: about half the size
+    section["portraits"] = document(root, "portraits", portraits, indent=None)
     section["clipFiles"] = clip_files(root, scene, clips["clips"], fsm["fsms"], particles["effects"])
     remove_unlisted(root / "scene" / "mesh", {Path(m["file"]).name for m in scene["meshes"]})
     remove_unlisted(root / "scene" / "tex", {Path(t["file"]).name for t in scene["textures"] if "file" in t})
-    remove_unlisted(root / "scene", {"scene.json", "layout.json", "clips.json", "fsm.json", "particles.json"})
+    remove_unlisted(root / "scene", {"scene.json", "layout.json", "clips.json", "fsm.json", "particles.json",
+                                     "portraits.json"})
     section["counts"] = {
         "nodes": sum(len(i["nodes"]) for group in (boards, actors, spells) for i in group.values()),
         "meshes": len(scene["meshes"]),
@@ -392,6 +397,7 @@ def build_scene(client, root: Path, cache: Path, jobs: int = 4, spec_file: Path 
         "fsms": len(fsm["fsms"]),
         "effects": len(particles["effects"]),
         "particleSystems": sum(len(e["systems"]) for e in particles["effects"].values()),
+        "portraits": len(portraits["cards"]),
     }
     return section
 

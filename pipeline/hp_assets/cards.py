@@ -104,6 +104,7 @@ def build_cards(english: list[dict], russian: list[dict]) -> dict[str, dict]:
             "golden": id_by_dbf.get(card.get("battlegroundsPremiumDbfId")),
             "normal": id_by_dbf.get(card.get("battlegroundsNormalDbfId")),
             "parent": id_by_dbf.get(card.get("battlegroundsSkinParentId")),  # a hero skin's hero
+            "rarity": card.get("rarity"),  # a hero skin's frame follows it (QA P2g Q1)
         }
     return result
 

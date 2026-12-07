@@ -19,7 +19,7 @@ ENGLISH = [
     {"id": "TB_BaconShop_HERO_50", "dbfId": 57950, "name": "Tess Greymane", "set": "BATTLEGROUNDS", "type": "HERO",
      "health": 30},
     {"id": "BG22_HERO_007_SKIN_At", "dbfId": 57951, "name": "Midsummer Naga Queen", "set": "BATTLEGROUNDS",
-     "type": "HERO", "battlegroundsSkinParentId": 57950},
+     "type": "HERO", "battlegroundsSkinParentId": 57950, "rarity": "EPIC"},
     {"id": "TB_BaconUps_001", "dbfId": 58000, "name": "Old golden", "set": "TB", "type": "MINION",
      "race": "MECHANICAL"},
     {"id": "BGS_004", "dbfId": 59000, "name": "Wrath Weaver", "set": "CORE", "type": "MINION"},
@@ -55,6 +55,7 @@ def test_a_card_carries_the_contract_fields():
         "golden": "BG19_010_G",
         "normal": None,
         "parent": None,
+        "rarity": None,
     }
 
 
@@ -62,6 +63,7 @@ def test_a_hero_skin_names_its_hero_through_the_skin_parent_dbf_id():
     """Review P2f m1: a skin whose hero is not its id without `_SKIN_*` (BG22_HERO_007_SKIN_At -> BG22_HERO_007t)."""
     built = cards.build_cards(ENGLISH, RUSSIAN)
     assert built["BG22_HERO_007_SKIN_At"]["parent"] == "TB_BaconShop_HERO_50"
+    assert built["BG22_HERO_007_SKIN_At"]["rarity"] == "EPIC"  # its frame follows it (QA P2g Q1)
     assert built["TB_BaconShop_HERO_50"]["parent"] is None
 
 
