@@ -249,14 +249,13 @@ def build_stage(client: hs.Client, stage: Path, keys_file: Path, cache: Path, jo
     entries = image_entries(stage, collect_images(client, load_keys(keys_file), wiki_dir, guard))
     remove_unlisted(stage / "ui", {Path(e["file"]).name for e in entries.values()})
     models = collect_models(client, stage, raw_keys, cache, jobs, guard)
-    scene = collect_scene(client, stage, cache, jobs, guard)
-    numbers = raw_keys["fonts"]["numbers"]
-    fonts = write_fonts(stage, numbers_font(client, numbers), numbers)
-
     version = client.build.rsplit(".", 1)[-1]
     english, russian, cards_version = card_source.load_cards(cache / "hsjson", version, fetch)
     cards = card_source.build_cards(english, russian)
-    write_if_changed(stage / "cards.json", card_source.cards_json(cards))
+    write_if_changed(stage / "cards.json", card_source.cards_json(cards))  # the scene's tile portraits read its heroes
+    scene = collect_scene(client, stage, cache, jobs, guard)
+    numbers = raw_keys["fonts"]["numbers"]
+    fonts = write_fonts(stage, numbers_font(client, numbers), numbers)
     guard()
     art = build_art(stage, cache, cards, jobs, fetch, client if client_art else None, guard)
     faces, strings = client_sources(client, cache, guard)

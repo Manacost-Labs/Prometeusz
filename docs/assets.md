@@ -292,6 +292,7 @@ A scene build reads about 60 bundles and takes 30-50 s under the `Hearthpulse.Lo
 | `<build>/scene/clips.json` | AnimationClips with Hermite keys: legacy ones and decoded Mecanim ones |
 | `<build>/scene/fsm.json` | PlayMaker FSMs of boards, actors, spells and effects: states, transitions, decoded action parameters |
 | `<build>/scene/particles.json` | particle effects: systems, their materials' blend state, FSM timelines ("Particles" below) |
+| `<build>/scene/portraits.json` | how each hero's art sits in its leaderboard tile ("Leaderboard" below, P2g) |
 | `<build>/scene/mesh/<id>.bin` | one mesh: float32 vertex channels, then a uint32 index array per submesh |
 | `<build>/scene/tex/<id>.webp` | the textures of scene materials, lossless, as in `textures/`; particle textures lossy (q90) |
 
@@ -303,9 +304,10 @@ Manifest entry (after `models`):
            "clips": { "file": "scene/clips.json", "sha256": "…" },
            "fsm": { "file": "scene/fsm.json", "sha256": "…" },
            "particles": { "file": "scene/particles.json", "sha256": "…" },
+           "portraits": { "file": "scene/portraits.json", "sha256": "…" },
            "clipFiles": { "file": "scene/clips/index.json", "sha256": "…" },
            "counts": { "nodes": 0, "meshes": 0, "materials": 0, "textures": 0, "clips": 0, "fsms": 0, "effects": 0,
-                       "particleSystems": 0 } }
+                       "particleSystems": 0, "portraits": 0 } }
 ```
 
 ### Space and the prototype viewer
@@ -424,7 +426,32 @@ Actors in practice:
   fields name its parts: `m_HealthBar` (`XPBar`), `m_ArmorBar`, `m_IconFirst..Fourth` (`Bacon_Rank1..4`, Rank1 the
   crown), `m_IconSkull` (dead), `m_IconSwords` (next opponent), border colours `m_enemyBorderColor` /
   `m_selfBorderColor` / `m_deadColor`; all off in the prefab. The portrait is material 1 of
-  `HistoryTile_Player/PlayerCard 1/RootObject/Mesh` (`PlayerLeaderboardCard.m_portraitMesh`). `SpawnFX/Glow_plane`
+  `HistoryTile_Player/PlayerCard 1/RootObject/Mesh` (`PlayerLeaderboardCard.m_portraitMesh`). **The hero's framing
+  in the tile** (P2g) is not the prefab's material (`Hero/Unlit/Unlit_Texture` on a template texture, which the code
+  replaces) but the material the hero's CardDef names, `m_LeaderboardTileFullPortraitPath` (729 of the 817 hero cards
+  and skins of 37.2), else `m_HistoryTileFullPortraitPath` (59; Bob's skins have neither): shader
+  `Custom/HistoryTilePortrait` on the hero's portrait with its own scale and offset. `scene/portraits.json` holds them:
+
+  ```text
+  portraits.json = { version: 1, sceneVersion, shader: "Custom/HistoryTilePortrait", cards: { "<cardId>": Tile } }
+  Tile = { from (leaderboard | historyTile: the CardDef field), material, source (<bundle>:<material>), shader,
+           texture (its _MainTex's name; null: the material names none, 6 in 37.2, and the tile shows the card's
+           own art), art (the card id: the texture is the card's own portrait, draw art/<cardId> by the art alias)
+           | tex (a scene.json texture id: the tile shows another texture than the portrait, 14 cards in 37.2, e.g.
+           TB_BaconShop_HERO_35's HS7-053_D), st [sx, sy, ox, oy] (`_MainTex` scale
+           and offset), scale (`_Scale`), offset [x, y] (`_OffsetX`, `_OffsetY`), color (`_Color`) }
+  ```
+
+  The shader (DXBC, 37.2): uv' = ((uv + offset) × scale) × st.xy + st.zw on the tile mesh's portrait UVs
+  (submesh 1 of `History_Tile_Full_mesh`, u 0.284-0.695, v 0.230-0.680), colour = texture × vertex colour × `color`,
+  unlit. For example N'Zoth (`HS21-104A_Leaderboard_Portrait`): st (1.648, 1.648, −0.260, −0.376), so the tile
+  shows u 0.207-0.885, v 0.003-0.745 of the portrait: the head. Video 9:08 and 9:23: the four live tiles (1st-4th)
+  match the framing of `TB_BaconShop_HERO_93_SKIN_D`, `BG21_HERO_020_SKIN_G`, `BG36_HERO_101` and `BG22_HERO_201`
+  by this formula, the same heroes at both times (the art at the mesh's own UVs, as the scene drew it, matches none
+  of them consistently). Which field the code takes first is not read: the leaderboard one is the tile's by its
+  name. A card in `art.fallback` (its art from HearthstoneJSON, not the client) is framed for the client's
+  texture. verify: each card read without error, finite numbers, exactly one of `art` and `tex`, `tex` with a
+  file. `SpawnFX/Glow_plane`
   has an Animator (`Bacon_TilePlayer_Spawn_glow`). The column (tile scale 1.75, spacing) is code
   (`layout.code.leaderboard`, `tilePrefab` / `tileActor`) from `bones.PlayerLeaderboardManager`. The hero card a tile
   pops out is `actors.hero.choice` (`PlayerLeaderboardMainCardActor`). `leaderboard.icon`: a quad on the `BaconLeaderboardIcons` atlas, a 4 x 4

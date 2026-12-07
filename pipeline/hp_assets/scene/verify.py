@@ -20,6 +20,7 @@ from hp_assets.manifest import CLIENT_SOURCE, sha256_hex
 
 SCENE_VERSION = 1
 PARTICLES_VERSION = 1
+PORTRAITS_VERSION = 1
 CHANNEL_WIDTHS = {"pos": 3, "nrm": 3, "uv0": 2, "uv1": 2, "col": 4}
 CAMERA_FIELDS = ("pos", "quat", "fov", "near", "far")
 PLAY_ZONES = ("Zone_Friendly_Play", "Zone_Opposing_Play", "Zone_Friendly_Hero", "Zone_Opposing_Hero")
@@ -375,6 +376,7 @@ def check_scene(check, section: dict | None, client_build: str | None = None) ->
     check_fsms(check, fsms, scene)
     recheck = check_layout(check, documents["layout"], client_build)
     check_tile(check, documents["layout"], scene.get("actors", {}))
+    portraits = check_portraits(check, section.get("portraits"), ids)
     animators = [a for g in ("boards", "actors", "spells") for i in scene.get(g, {}).values()
                  for a in i.get("animators", [])]
     states = [s for a in animators for layer in a.get("layers", []) for s in layer["states"]]
@@ -395,8 +397,33 @@ def check_scene(check, section: dict | None, client_build: str | None = None) ->
         "mecanimClips": sum(1 for c in clips.values() if c.get("mecanim")),
         "nodesWithFewerMaterials": short,
         "layoutCodeRecheck": recheck,
+        "portraits": portraits,
         **particles,
     }
+
+
+def check_portraits(check, entry: dict | None, ids: dict[str, set[str]]) -> int:
+    """portraits.json (P2g): each hero's tile portrait read without error, framed by finite numbers, drawn from the
+    card's art or a pool texture with a file. Returns the number of cards (a pack built before P2g has none)."""
+    if entry is None:
+        return 0
+    data = read_file(check, "scene.portraits", entry)
+    document = json.loads(data) if data else {}
+    if data is not None and document.get("version") != PORTRAITS_VERSION:
+        check.fail(f"portraits version is {document.get('version')!r}, expected {PORTRAITS_VERSION}")
+    for card, item in document.get("cards", {}).items():
+        label = f"scene.portraits {card}"
+        if "error" in item:
+            check.fail(f"{label}: {item['error']}")
+            continue
+        numbers = [*item.get("st", []), item.get("scale"), *item.get("offset", []), *item.get("color", [])]
+        if len(numbers) != 11 or not all(finite(v) for v in numbers):
+            check.fail(f"{label}: st, scale, offset or color is not a set of finite numbers")
+        if ("art" in item) == ("tex" in item):
+            check.fail(f"{label}: draws from neither or both of its art and a pool texture")
+        elif "tex" in item and item["tex"] not in ids["texture"]:
+            check.fail(f"{label}: texture {item['tex']!r} has no file")
+    return len(document.get("cards", {}))
 
 
 def check_particles(check, entry: dict | None, ids: dict[str, set[str]],
