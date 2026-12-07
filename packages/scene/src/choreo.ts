@@ -231,10 +231,10 @@ function attack(b: Builder, attacker: string, defender: string, hero: boolean): 
     b.add(attacker, 'lift', impact, CLIENT.finishAttack, 0.3007, 0, 'inOutQuad', 'main');
     b.add(attacker, 'pop', impact, CLIENT.finishAttack, grow, 0, 'inOutQuad', 'main');
   }
-  // A hit minion plays `AllyAttack_IMPACT_Hit`: it bounces twice, grows and rocks back and forth. A hero has no such clip
-  // (the recording's hero stands still under the hit, 1153-1172); a divine shield takes the hit without it (881-893).
+  // A hit minion that lives plays `AllyAttack_IMPACT_Hit`: it bounces twice, grows and rocks. A hero has no such clip
+  // (1153-1172), a divine shield takes the hit without it (881-893), a minion the hit kills stands (1061-1092; QA P4f Q1).
   const after = b.after(defender);
-  if (d.kind === 'minion' && (!after || after.health < d.health)) {
+  if (d.kind === 'minion' && after && after.health > 0 && after.health < d.health) {
     keyed(b, defender, 'lift', impact, CLIENT.hitLift, 1, 'impact', d.scale);
     keyed(b, defender, 'pop', impact, CLIENT.hitPop, 1, 'impact');
     keyed(b, defender, 'tilt', impact, CLIENT.hitTurn, 1, 'impact');

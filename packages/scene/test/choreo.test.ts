@@ -760,6 +760,19 @@ describe('P4f: a hit as the recording and the client play it (AllyAttack_IMPACT_
     expect('shake' in rest).toBe(false);
   });
 
+  it('a minion the hit kills stands: no clip (recording 1061-1092, QA P4f Q1)', () => {
+    const kill = synthetic([
+      'E 1 L PLAY 0 TB_BaconShop_HERO_01 HERO HEALTH=30', 'T 1 10', 'F 1 20', 'E 2 O PLAY 0 BG20_HERO_102 HERO HEALTH=30',
+      'E 4 O PLAY 1 BG26_146 MINION ATK=3 HEALTH=2 TECH_LEVEL=1', 'E 7 L PLAY 1 BG26_146 MINION ATK=2 HEALTH=9 TECH_LEVEL=1',
+      'M ATTACK 7 4', 'V 4 DAMAGE 2', 'V 7 DAMAGE 3', 'M DEATHS - -', 'Y 4', 'f WIN 0 3', 'X 2', 'T 2 60',
+    ]);
+    const i = kill.steps.findIndex((st) => st.frame.kind === 'Attack');
+    const tl = new StepScenes(kill).timeline(i);
+    expect(tl.tracks.filter((tr) => tr.key === 'c4' && ['lift', 'pop', 'tilt', 'roll'].includes(tr.prop) && tr.lane === 'impact')).toEqual([]);
+    // It still shows its new number and its splat.
+    expect(tl.tracks.some((tr) => tr.key === 'c4' && tr.prop === 'splat')).toBe(true);
+  });
+
   it('a divine shield takes the hit without the clip; so does a hero (recording 881-893, 1153-1172)', () => {
     const shielded = steps.timeline(attacks[1] as number).tracks.filter((tr) => tr.key === 'c5' && tr.lane === 'impact');
     expect(shielded).toEqual([]);

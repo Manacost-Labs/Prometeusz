@@ -58,9 +58,10 @@ await scene.show(1, { animate: true, speed: 2 });   // resolves when the step's 
   the opponent's), drawn by the scene as the game pops it out under the cursor (recording 9:54): `Bacon_Leaderboard_Hero`
   with its frame, the name ribbon (the hero's name: the game writes the player's, which the file does not hold), the
   health gem and the armor shield with their numbers in the client's font, right of the object (`PREVIEW`,
-  `src/screens/layout.ts`: 203 px from a tile's right edge as in the recording, clear of the hero power for a hero on
+  `src/screens/layout.ts`: the arch's stone 230 px wide, 212 px from a tile's right edge as in the recording, clear of the hero power for a hero on
   the table), kept inside the frame; it follows the hero while it moves. It comes in and goes out as the player's
-  other previews (120 ms, from x0.9; at once under reduced motion). Null or a point over no hero takes it away.
+  other previews (120 ms, from x0.9; at once under reduced motion), once the pictures of its words have loaded (300 ms
+  at most), so name and numbers come with it. Null or a point over no hero takes it away.
   True while drawn; false in a pack without the actor: a hero gets no card render from the CDN (owner's bug, P4f).
 - `setReducedMotion(on)`: prefers-reduced-motion changed while playing. On, a running animation ends at its snapshot
   and every later step shows at once, idle effects stand still and marks appear without fading; off, steps animate
@@ -161,7 +162,7 @@ keyword spells' FSM), frames of the video, or the design's starting value where 
 | Minion's stop | 1.68 short of the target's center | video 881: the centers 143 px apart, the frames touching |
 | Attacker back in its slot | 40 | video 0.03-0.05 s (882 -> 884) |
 | Attacker settles onto the table | 300 | clip `AllyInPlay_FinishAttack` |
-| A hit minion's recoil: bounces to y 0.36 and 0.318, grows x1.152, rocks -22.4° / -14.4° about X / Z and back | 483 | clip `AllyAttack_IMPACT_Hit` (its keys; in `Card_Play_Ally`'s animations only: none for a hero, video 1153-1172; none under a divine shield, 881-893) |
+| A hit minion's recoil: bounces to y 0.36 and 0.318, grows x1.152, rocks -22.4° / -14.4° about X / Z and back | 483 | clip `AllyAttack_IMPACT_Hit` (its keys; in `Card_Play_Ally`'s animations only: none for a hero, video 1153-1172; none under a divine shield, 881-893; none for a minion the hit kills, 1061-1092, QA P4f Q1) |
 | A hit minion's health gem jumps with its new number | x1.7, 133 | video 881 -> 883 -> 887, 1060 -> 1062 -> 1068 (a hero's does not, 1154) |
 | Damage splat: small and whole the frame after the hit, grows past its size and settles (outBack) | 200 | video x0.2 in 882, x0.65 in 884, whole in 887, settled by 893; the hero's 1156 -> 1160 -> 1166 |
 | ...until the next attacker rises, then shrinks away | fade 90 | video 1061 -> 1136 (1.33 s), 882 -> 1035 (2.55 s, a death and a summon between); fade 1136 -> 1141 |

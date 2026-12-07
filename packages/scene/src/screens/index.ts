@@ -8,7 +8,7 @@ export { choreoScreens, type TrackSink } from './choreo.ts';
 export { cornerClipFiles, loadCornerClips, SCREEN_ACTORS, SCREEN_SPELLS, screenKit, screenParts, type ScreenKit } from './kit.ts';
 export type { ClipsDoc } from './clips.ts';
 export { previewObject, screenObjects, screenProbes } from './objects.ts';
-export { textPicture, TEXT, type TextPicture } from './text.ts';
+export { heroNameKey, textPicture, TEXT, type TextPicture } from './text.ts';
 
 /** The screens' actors (`ActorContext.actor`): offered cards and screen objects; null for the scene's own kinds. */
 export function screenActor(kind: ObjKind, ctx: ActorContext): Actor | null {

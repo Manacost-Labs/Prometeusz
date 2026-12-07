@@ -21,7 +21,7 @@ import { SceneEvents, type SceneEvent } from './events.ts';
 import { fetchJson, fetchText, HEADERS_MS, STALL_MS } from './fetch.ts';
 import { PALETTE } from './palette.ts';
 import { fetchParticles, fxEvents, loadFx, neededEffects, particlesUrl, type SceneFx } from './fx/index.ts';
-import { loadCornerClips, previewObject, screenActor, textPicture } from './screens/index.ts';
+import { heroNameKey, loadCornerClips, previewObject, screenActor, TEXT, textPicture } from './screens/index.ts';
 import { PREVIEW } from './screens/layout.ts';
 
 export interface PackRef { baseUrl: string; manifest: unknown }
@@ -615,6 +615,16 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
   let card: { of: Obj; at: Obj } | null = null;
   let leaving: { at: Obj; since: number } | null = null;
   let drawn: Obj | null = null;
+  // The pictures of its words it waits for (`PREVIEW.wait` at most), so that they come with it (QA P4f).
+  let waiting: { keys: string[]; since: number } | null = null;
+  const wordsOf = (o: Obj): string[] => [
+    heroNameKey(o.cardId, ctx.heroOf, (key) => ctx.text?.(key) != null), TEXT.health(Math.max(o.health, 0)),
+    ...(o.armor > 0 ? [TEXT.armor(o.armor)] : []),
+  ].filter((key) => key !== '');
+  const loaded = (key: string): boolean => {
+    const pic = ctx.text?.(key);
+    return !pic || ((pic.texture.image as { width?: number } | null)?.width ?? 0) > 0;
+  };
   const fading = (o: Obj, alpha: number): Obj => {
     drawn = Object.assign(drawn ?? { ...o }, o);
     drawn.alpha = alpha;
@@ -624,7 +634,11 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
   const heroCard = (now: number): Obj | null => {
     const o = pointed === null ? undefined : playback.state.objects[pointed];
     const fade = (since: number): number => (playback.reducedMotion ? 1 : Math.min(Math.max((now - since) / PREVIEW.fade, 0), 1));
-    if (!o || o.alpha < 0.5) {
+    if (o && waiting && (now - waiting.since >= PREVIEW.wait || waiting.keys.every(loaded))) {
+      shownAt = now;
+      waiting = null;
+    }
+    if (!o || o.alpha < 0.5 || waiting) {
       const gone = leaving ? 1 - fade(leaving.since) : 0;
       if (leaving && gone > 0 && !playback.reducedMotion) return fading(leaving.at, gone);
       leaving = null;
@@ -688,8 +702,13 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
         // The card on screen goes out where it stands; a new one comes in.
         if (card && key === null) leaving = { at: { ...card.at }, since: performance.now() };
         pointed = key;
-        shownAt = performance.now();
         card = null;
+        waiting = o && key !== null ? { keys: wordsOf(o), since: performance.now() } : null;
+        // Asked for, its pictures load now; a still table draws again when they arrive, or once the wait is over.
+        if (waiting) {
+          for (const word of waiting.keys) ctx.text?.(word);
+          setTimeout(() => { playback.dirty = true; }, PREVIEW.wait);
+        }
         playback.dirty = true;
       }
       return key !== null;

@@ -88,14 +88,16 @@ export function bannerAt(): Vec3 {
 }
 
 /**
- * The hero card under the cursor (recording 9:54: tile 4 at (315, 485), the arch 245 px wide over x 435-680, y 265-522;
- * the hero choice's arches are 264 px): px from the object's right edge to the card's root (`heroGap`: clear of the hero
- * power at 1140 ± 65), from its middle, and from the root to the arch's top and the ribbon's bottom.
+ * The hero card under the cursor (recording 9:54: tile 4 at (315, 485), the arch's stone 230 px wide over x 437-667,
+ * y 276-522; at the scale 1.299 it was 211 px, QA P4f): px from the object's right edge to the card's root (`heroGap`:
+ * clear of the hero power at 1140 ± 65), from its middle, and from the root to the arch's top and the ribbon's bottom.
  */
 export const PREVIEW = {
-  height: 3.1, scale: (1.4 * 245) / 264, gap: 203, heroGap: 310, dy: -41, top: 180, bottom: 100, margin: 8,
+  height: 3.1, scale: (1.299 * 230) / 211, gap: 212, heroGap: 310, dy: -71, top: 135, bottom: 180, margin: 8,
   /** It comes and goes as the player's other previews (design.md §П5): 120 ms, from x0.9 (review P4f m8). */
   fade: 120, from: 0.9,
+  /** How long it waits for the pictures of its words before it shows without them. */
+  wait: 300,
 } as const;
 
 /** A card render's quad in world units at scale 1 (the scene's flat cards; renders are 512 x 776). */
