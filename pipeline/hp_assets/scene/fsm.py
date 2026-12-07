@@ -275,7 +275,10 @@ def curve_end(curve) -> float:
 
 def float_op(action: dict) -> dict | None:
     """An AnimateFloat as `{op: float, var, keys}`: the variable follows the curve from the op's time (seconds since
-    the state started, as PlayMaker evaluates it); an EaseFloat as `{op: float, var, from, to, time, ease}`."""
+    the state started, as PlayMaker evaluates it). AnimateFloatV2 adds what its base `AnimateFsmAction` takes: `time`
+    (the curve stretched over it), `speed` (divides it), `delay` (folded into the op's time), `calculation` (how the
+    curve's value meets the variable's: PlayMaker's Calculation enum by number) and `ignoreCurveOffset`. An EaseFloat
+    is `{op: float, var, from, to, time, ease}`, its `delay` folded into the op's time."""
     params = action["params"]
     target = params.get("floatVariable")
     if not (isinstance(target, dict) and target.get("var")):
@@ -283,11 +286,29 @@ def float_op(action: dict) -> dict | None:
     if action["action"] in FLOAT_EASES:
         return {"op": "float", "var": target["var"], "from": _value(params.get("fromValue")),
                 "to": _value(params.get("toValue")), "time": _seconds(params.get("time")),
-                "ease": _value(params.get("easeType"))}
+                "ease": _value(params.get("easeType")), "delay": _seconds(params.get("delay"))}
     curve = params.get("animCurve")
     if not (isinstance(curve, dict) and curve.get("keys")):
         return None
-    return {"op": "float", "var": target["var"], "keys": curve["keys"]}
+    op = {"op": "float", "var": target["var"], "keys": curve["keys"]}
+    if action["action"] == "AnimateFloatV2":
+        for name in ("time", "speed", "calculation", "ignoreCurveOffset"):
+            if (value := _value(params.get(name))) is not None:
+                op[name] = value
+        op["delay"] = _seconds(params.get("delay"))
+    return op
+
+
+def curve_length(action: dict) -> float:
+    """How long an AnimateFloat runs: its curve's last key; an AnimateFloatV2 its delay plus its `time` (else the
+    curve's) divided by its `speed`."""
+    params = action["params"]
+    if action["action"] != "AnimateFloatV2":
+        return curve_end(params.get("animCurve"))
+    duration = _value(params.get("time"))
+    speed = _value(params.get("speed")) or 1.0
+    duration = float(duration) if isinstance(duration, int | float) else curve_end(params.get("animCurve"))
+    return _seconds(params.get("delay")) + duration / float(speed)
 
 
 def node_op(action: dict, owner: str) -> dict | None:
@@ -386,9 +407,7 @@ def state_length(state: dict, clip_length: ClipLength = lambda name, target: Non
         if action["action"].startswith(TIMED_ACTIONS) and "time" in params:
             longest = max(longest, _seconds(params.get("delay")) + _seconds(params.get("time")))
         elif action["action"] in FLOAT_CURVES:
-            longest = max(longest, curve_end(params.get("animCurve")))
-        elif action["action"] in FLOAT_EASES:
-            longest = max(longest, _seconds(params.get("time")))
+            longest = max(longest, curve_length(action))
         elif action["action"] in ("AnimationPlaythroughAction", "PlayAnimation"):
             name = _value(params.get("m_AnimName", params.get("animName"))) or ""
             longest = max(longest, clip_length(name, _target(action, owner)) or 0.0)

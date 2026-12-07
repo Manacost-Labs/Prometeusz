@@ -21,6 +21,8 @@ from hp_assets.manifest import CLIENT_SOURCE, sha256_hex
 SCENE_VERSION = 1
 PARTICLES_VERSION = 1
 PORTRAITS_VERSION = 1
+PORTRAIT_FROM = ("leaderboard", "historyTile", "parent", "default")
+HERO_FRAMES = ("default", "epic", "legendary")
 CHANNEL_WIDTHS = {"pos": 3, "nrm": 3, "uv0": 2, "uv1": 2, "col": 4}
 CAMERA_FIELDS = ("pos", "quat", "fov", "near", "far")
 PLAY_ZONES = ("Zone_Friendly_Play", "Zone_Opposing_Play", "Zone_Friendly_Hero", "Zone_Opposing_Hero")
@@ -404,14 +406,29 @@ def check_scene(check, section: dict | None, client_build: str | None = None) ->
 
 def check_portraits(check, entry: dict | None, ids: dict[str, set[str]]) -> int:
     """portraits.json (P2g): each hero's tile portrait read without error, framed by finite numbers, drawn from the
-    card's art or a pool texture with a file. Returns the number of cards (a pack built before P2g has none)."""
+    card's art or a pool texture with a file, with a known frame. With the pack's `cards.json` and art beside it
+    (review P2g m1, QA Q5): every hero card that has art has an entry, an `art` card has art, and the art of a card
+    framed by its own tile material is the very texture the material points at (`art-sources.json`). Returns the number
+    of cards (a pack built before P2g has none)."""
     if entry is None:
         return 0
     data = read_file(check, "scene.portraits", entry)
     document = json.loads(data) if data else {}
     if data is not None and document.get("version") != PORTRAITS_VERSION:
         check.fail(f"portraits version is {document.get('version')!r}, expected {PORTRAITS_VERSION}")
-    for card, item in document.get("cards", {}).items():
+    cards_file, sources_file = check.root / "cards.json", check.root / "art-sources.json"
+    sources = json.loads(sources_file.read_text(encoding="utf-8")) if sources_file.is_file() else None
+    portraits = document.get("cards", {})
+    if cards_file.is_file():
+        cards = json.loads(cards_file.read_text(encoding="utf-8"))
+        manifest_file = check.root / "manifest.json"
+        manifest = json.loads(manifest_file.read_text(encoding="utf-8")) if manifest_file.is_file() else {}
+        alias = (manifest.get("art") or {}).get("alias", {})
+        heroes = {card for card, item in cards.items() if item.get("type") == "HERO"
+                  and (sources is None or card in sources or card in alias)}
+        if absent := sorted(heroes - set(portraits)):
+            check.fail(f"scene.portraits: {len(absent)} hero cards with art have no tile portrait: {absent[:5]}")
+    for card, item in portraits.items():
         label = f"scene.portraits {card}"
         if "error" in item:
             check.fail(f"{label}: {item['error']}")
@@ -419,11 +436,19 @@ def check_portraits(check, entry: dict | None, ids: dict[str, set[str]]) -> int:
         numbers = [*item.get("st", []), item.get("scale"), *item.get("offset", []), *item.get("color", [])]
         if len(numbers) != 11 or not all(finite(v) for v in numbers):
             check.fail(f"{label}: st, scale, offset or color is not a set of finite numbers")
+        if item.get("from") not in PORTRAIT_FROM or item.get("frame") not in HERO_FRAMES:
+            check.fail(f"{label}: from {item.get('from')!r} or frame {item.get('frame')!r} is not known")
         if ("art" in item) == ("tex" in item):
             check.fail(f"{label}: draws from neither or both of its art and a pool texture")
         elif "tex" in item and item["tex"] not in ids["texture"]:
             check.fail(f"{label}: texture {item['tex']!r} has no file")
-    return len(document.get("cards", {}))
+        elif "art" in item and sources is not None:
+            if item["art"] not in sources:
+                check.fail(f"{label}: its art {item['art']} is not in the pack")
+            elif item.get("textureSource") and sources[item["art"]] != item["textureSource"]:
+                check.fail(f"{label}: the art is {sources[item['art']]}, the tile material shows "
+                           f"{item['textureSource']}: build the scene again after the art")
+    return len(portraits)
 
 
 def check_particles(check, entry: dict | None, ids: dict[str, set[str]],

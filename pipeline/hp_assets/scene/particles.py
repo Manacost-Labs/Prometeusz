@@ -794,14 +794,15 @@ class EffectBuilder:
                 self._states[key] = None
         return self._states[key]
 
-    def clip_finder(self, key: str, instance) -> Callable[[str, dict | None], str | None]:
+    def clip_finder(self, key: str, instance) -> Callable[..., str | None]:
         """The id of the clip an AnimationPlaythroughAction plays: among the clips of the node it plays on, or for
         the actor (`{var}`) the named clip; by name anywhere in the pool only as a last resort, logged once (FBX clips
         share names such as `Take 001`)."""
         on_node = {a["path"]: [c for c in [*a.get("clips", []), a.get("default")] if c] for a in instance.animations}
         logged: set[str] = set()
 
-        def find(name: str, target: dict | None) -> str | None:
+        def find(name: str, target: dict | None, by_name: bool = True) -> str | None:
+            """`by_name` off: no last-resort search, the id goes into the op (review P2g m3)."""
             if target and "clip" in target:  # a clip an AddAnimationClip gave the target under this name
                 return target["clip"]
             if target and "node" in target:
@@ -812,7 +813,7 @@ class EffectBuilder:
                 clip = self.pool.entry("clip", clip_id)
                 if clip is not None and clip.get("name") == name:
                     return clip_id
-            found = next((c for c in self.pool.clips.values() if c.get("name") == name), None)
+            found = next((c for c in self.pool.clips.values() if c.get("name") == name), None) if by_name else None
             if found is None:
                 return None
             if name not in logged:
@@ -822,8 +823,7 @@ class EffectBuilder:
 
         return find
 
-    def clip_lengths(self, find: Callable[[str, dict | None], str | None]) -> Callable[[str, dict | None],
-                                                                                      float | None]:
+    def clip_lengths(self, find: Callable[..., str | None]) -> Callable[[str, dict | None], float | None]:
         """The length of the clip `find` names for an AnimationPlaythroughAction."""
 
         def length(name: str, target: dict | None) -> float | None:
@@ -878,6 +878,9 @@ class EffectBuilder:
         root = instance.transforms[0]["path"]
         find_clip = self.clip_finder(key, instance)
         clip_length = self.clip_lengths(find_clip)
+
+        def exact_clip(name: str, target: dict | None) -> str | None:
+            return find_clip(name, target, False)
         setup_ops: list[dict] = []
         runs: dict[str | None, tuple[dict, dict | None]] = {}
         if fsm is not None:
@@ -886,7 +889,7 @@ class EffectBuilder:
                 if name not in states:
                     raise MissingObject(f"effects.{key}: FSM {fsm['name']!r} has no state {name!r}")
                 setup_ops += with_clip_ids([{k: v for k, v in op.items() if k != "delay"}
-                                            for op in fsm_source.state_ops(states[name], owner)], find_clip)
+                                            for op in fsm_source.state_ops(states[name], owner)], exact_clip)
             branches = {None: entry.get("branch", {})}
             branches.update({name: {**entry.get("branch", {}), **overrides}
                              for name, overrides in entry.get("variants", {}).items()})
@@ -896,7 +899,7 @@ class EffectBuilder:
                     stop = (fsm_source.timeline(fsm, entry["stop"], owner, branch, clip_length)
                             if "stop" in entry else None)
                     for run in (play, stop):
-                        with_clip_ids(run["ops"] if run else [], find_clip)
+                        with_clip_ids(run["ops"] if run else [], exact_clip)
                     runs[name] = (play, stop)
             except KeyError as error:
                 raise MissingObject(f"effects.{key}: {error.args[0]}") from error

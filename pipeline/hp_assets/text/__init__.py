@@ -32,8 +32,11 @@ EM_SCALE = 0.001
 OUTLINE_EM = 0.032
 # style -> (factor on its outline width, why): a style whose outline on the video is not m_OutlineSize x OUTLINE_EM.
 OUTLINE_FIT = {
-    "armor": (0.725, "QA P2f: the armor 12 of the hero choice (0:03) came out 1.38x as thick as the video's at "
-                     "OUTLINE_EM (outline area / perimeter at 1080p); OUTLINE_EM was measured on the names"),
+    "armor": (0.53, "measured on the video (QA P2g Q4): the hero choice's armor 12 at 0:03, the stem of the 1: outline "
+                    "/ stem 0.332 by the half-level width, 0.337 by the dip's area, against 0.62-0.63 of the raster at "
+                    "OUTLINE_EM (6.55 px of outline on a 10.4 px stem)"),
+    "health": (0.68, "measured on the video (QA P2g Q4): our hero's health 30 at 20.5 s, the left side of the 0: "
+                     "0.69 / 0.56 against 0.93 / 0.91 of the raster at OUTLINE_EM (small digits: +-0.07)"),
 }
 FIT_STEPS = 40  # bisection steps of the scale a block is fitted into its box with
 

@@ -553,6 +553,79 @@ def test_the_swap_spell_adds_a_clip_to_the_actor_plays_it_and_fades_a_glow():
     assert next(op for op in first if op["op"] == "anim")["clip"] == "SpawnIn.1"
 
 
+def test_material_ops_take_a_colour_or_a_constant_and_float_ops_their_timing():
+    """Review P2g m2 and QA Q6: SetMaterialColor gives its colour, SetMaterialFloat a constant as it is;
+    AnimateFloatV2 carries time, speed, delay and calculation and lasts delay + time / speed; EaseFloat's delay moves
+    the op."""
+    fsm = {"name": "M", "start": "S", "global": [{"event": "Birth", "to": "A"}], "states": [
+        {"name": "S", "transitions": [], "actions": []},
+        {"name": "A", "transitions": [{"event": "FINISHED", "to": "B"}], "actions": [
+            {"action": "SetMaterialColor", "enabled": True,
+             "params": {"gameObject": {"node": "R/Glow"}, "materialIndex": 1, "namedColor": "_Color",
+                        "color": [1.0, 0.0, 0.0, 1.0], "everyFrame": False}},
+            {"action": "SetMaterialFloat", "enabled": True,
+             "params": {"gameObject": {"node": "R/Glow"}, "materialIndex": 0, "namedFloat": "_Intensity",
+                        "floatValue": 0.7, "everyFrame": False}},
+            {"action": "AnimateFloatV2", "enabled": True,
+             "params": {"animCurve": {"keys": [[0.0, 0.0, 0.0, 0.0], [0.2, 1.0, 0.0, 0.0]]},
+                        "floatVariable": {"var": "Glow", "value": 0.0}, "calculation": 1, "time": 0.8,
+                        "speed": 2.0, "delay": 0.1, "ignoreCurveOffset": True}}]},
+        {"name": "B", "transitions": [], "actions": [
+            {"action": "EaseFloat", "enabled": True,
+             "params": {"fromValue": 0.0, "toValue": 1.0, "floatVariable": {"var": "Fade", "value": 0.0},
+                        "time": 0.3, "delay": 0.2, "easeType": 21}}]}]}
+    result = fsm_source.timeline(fsm, "Birth", "R")
+    colour, constant, curve, ease = result["ops"]
+    assert (colour["prop"], colour["index"], colour["value"]) == ("_Color", 1, [1.0, 0.0, 0.0, 1.0])
+    assert (constant["prop"], constant["value"]) == ("_Intensity", 0.7) and "everyFrame" not in constant
+    assert (curve["t"], curve["time"], curve["speed"], curve["calculation"], curve["ignoreCurveOffset"]) == (
+        0.1, 0.8, 2.0, 1, True)  # the delay is in the op's time
+    assert result["states"] == [["A", 0.0], ["B", 0.5]]  # 0.1 + 0.8 / 2, not the curve's 0.2
+    assert (ease["t"], ease["var"], ease["time"]) == (0.7, "Fade", 0.3) and "delay" not in ease
+    assert result["end"] == 1.0  # B: its ease's delay and time
+
+
+def test_the_old_row_of_a_refresh_waits_for_its_clip_then_hides():
+    """QA P2g Q3, shaped like 37.2 `Bacon_MinionSwap_Impact_SpawnOut`: Flippydip adds Bacon_MinionSwap_SpawnOut
+    (0.25 s) as SpawnAnim and plays it with a 0.3 s blend, its Wait is off; PlayAnimation holds the state until the
+    clip ends, so Disappear hides the actor at 0.25 s. The video hides the old row in one frame (659.383 -> 659.400):
+    the scene follows the video, the data stays the client's."""
+    actor = {"var": "Actor"}
+    fsm = {"name": "Out", "start": "Start", "global": [{"event": "Death", "to": "Flippydip"}], "states": [
+        {"name": "Start", "transitions": [], "actions": []},
+        {"name": "Flippydip", "transitions": [{"event": "FINISHED", "to": "Disappear"}], "actions": [
+            {"action": "AddAnimationClip", "enabled": True,
+             "params": {"gameObject": actor, "animationClip": {"clip": "SpawnOut.1"}, "animationName": "SpawnAnim"}},
+            {"action": "PlayAnimation", "enabled": True,
+             "params": {"gameObject": actor, "animName": "SpawnAnim", "playMode": 4, "blendTime": 0.3}},
+            {"action": "Wait", "enabled": False, "params": {"time": 0.25}}]},
+        {"name": "Disappear", "transitions": [], "actions": [
+            {"action": "ActorSetVisibilityRecursiveAction", "enabled": True,
+             "params": {"m_GameObject": actor, "m_Visible": False, "m_IncludeChildren": True}}]}]}
+    result = fsm_source.timeline(fsm, "Death", "O", None,
+                                 lambda name, target: {"SpawnOut.1": 0.25}.get((target or {}).get("clip")))
+    hide = next(op for op in result["ops"] if op["op"] == "show")
+    assert result["states"] == [["Flippydip", 0.0], ["Disappear", 0.25]] and hide["t"] == 0.25
+
+
+def test_a_clip_found_only_by_its_name_gives_a_length_but_no_id():
+    """Review P2g m3: FBX clips share names (`Take 001`): the last-resort search by name times the state, but only a
+    clip of the node itself (or a named one) goes into the op."""
+    clip = {"id": "Take 001.1", "name": "Take 001", "length": 0.5}
+    pool = SimpleNamespace(clips={("b", 1): clip}, entry=lambda kind, clip_id: clip if clip_id == clip["id"] else None)
+    lines: list[str] = []
+    builder = SimpleNamespace(unity=None, pool=pool, log=lines.append)
+    effects = particles.EffectBuilder(builder)
+    instance = SimpleNamespace(animations=[{"path": "R/A", "clips": ["Take 001.1"], "default": None}])
+    find = effects.clip_finder("x", instance)
+    assert find("Take 001", {"node": "R/A"}, False) == "Take 001.1"  # the node's own clip
+    assert find("Take 001", {"node": "R/B"}, False) is None
+    assert find("Take 001", {"node": "R/B"}) == "Take 001.1" and len(lines) == 1  # by name, for the length only
+    ops = [{"t": 0.0, "op": "anim", "node": "R/B", "name": "Take 001"}]
+    particles.with_clip_ids(ops, lambda name, target: find(name, target, False))
+    assert "clip" not in ops[0]
+
+
 def test_systems_play_where_the_fsm_says_with_setup_and_sub_emitters(built):
     _, _, effect = built
     assert effect["play"] == "Birth" and effect["drivenBy"] == "FX_Test_Death"
@@ -856,10 +929,11 @@ def super_spell(unity: FakeUnity, rows: list, ids: dict) -> None:
                           "m_PathEaseType": 21, "m_CenterPointHeightMin": 5.0, "m_CenterPointHeightMax": 6.0},
         "m_ImpactInfo": {"m_Enabled": 1, "m_Prefab": pptr(game_object(ids["root"])), "m_Location": 6,
                          "m_SetParentToLocation": 1, "m_SpawnDelaySecMin": 0.25, "m_SpawnDelaySecMax": 0.25,
-                         "m_GameDelaySecMin": 0.0, "m_GameDelaySecMax": 0.0},
+                         "m_GameDelaySecMin": 0.5, "m_GameDelaySecMax": 0.5},
         "m_FriendlyAreaEffectInfo": {"m_Enabled": 1, "m_Prefab": pptr(game_object(ids["burst"])), "m_Location": 0},
         "m_OpponentAreaEffectInfo": {"m_Enabled": 0, "m_Prefab": pptr(0)},
-        "m_ActionInfo": {"m_StartDelayMin": 0.0, "m_StartDelayMax": 0.0}}, script="SuperSpell")
+        "m_ActionInfo": {"m_StartDelayMin": 0.2, "m_StartDelayMax": 0.3},
+        "m_CustomSpawnSpell": pptr(game_object(ids["root"]))}, script="SuperSpell")
     rows.append(Row(BUNDLE, "Prefab", "FX_Test_Super", root, 0, 0, ""))
 
 
@@ -878,7 +952,9 @@ def test_a_super_spell_names_the_effects_it_spawns_and_when(tmp_path):
     sell = read(root, section, "particles")["supers"]["sell"]
     assert (sell["class"], sell["cards"], sell["why"]) == ("SuperSpell", ["TB_Test_DragSell"], "the sale")
     assert sell["impact"] == {"enabled": True, "prefab": "FX_Test_Death", "effect": "test.death", "location": 6,
-                              "parentToLocation": True, "spawnDelay": [0.25, 0.25]}
+                              "parentToLocation": True, "spawnDelay": [0.25, 0.25], "gameDelay": [0.5, 0.5]}
+    assert sell["startDelay"] == [0.2, 0.3]
+    assert sell["customSpawn"] == {"prefab": "FX_Test_Death", "effect": "test.death"}  # the refresh's, the triple's
     assert sell["missile"] == {"enabled": True, "prefab": None, "effect": None, "ease": 21, "pathDuration": [0.5, 1.0],
                                "centerHeight": [5.0, 6.0]}
     assert sell["friendlyArea"]["prefab"] == "FX_Test_Burst" and sell["friendlyArea"]["effect"] is None

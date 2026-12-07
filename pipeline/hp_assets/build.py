@@ -252,12 +252,13 @@ def build_stage(client: hs.Client, stage: Path, keys_file: Path, cache: Path, jo
     version = client.build.rsplit(".", 1)[-1]
     english, russian, cards_version = card_source.load_cards(cache / "hsjson", version, fetch)
     cards = card_source.build_cards(english, russian)
-    write_if_changed(stage / "cards.json", card_source.cards_json(cards))  # the scene's tile portraits read its heroes
-    scene = collect_scene(client, stage, cache, jobs, guard)
+    write_if_changed(stage / "cards.json", card_source.cards_json(cards))
     numbers = raw_keys["fonts"]["numbers"]
     fonts = write_fonts(stage, numbers_font(client, numbers), numbers)
     guard()
     art = build_art(stage, cache, cards, jobs, fetch, client if client_art else None, guard)
+    # after cards.json and art-sources.json: the tile portraits read the heroes and the art's textures
+    scene = collect_scene(client, stage, cache, jobs, guard)
     faces, strings = client_sources(client, cache, guard)
     golden = GoldenRenders(stage, cards, art, card_texts({"enUS": english, "ruRU": russian}, cards), faces, strings)
     renders = build_renders(stage, cache, cards, cards_version, client.build, jobs, fetch, english=english, guard=guard,

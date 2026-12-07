@@ -4,6 +4,7 @@ synthetic client: CardDefs in a fake carddef bundle, materials and textures in t
 import json
 from types import SimpleNamespace
 
+from PIL import Image
 from scene_fakes import FakeUnity
 
 from hp_assets.census import ObjectIndex, Row
@@ -39,10 +40,31 @@ def tile_material(unity: FakeUnity, rows: list, name: str, texture: int | None, 
     rows.append(Row(BUNDLE, "Material", name, material, 0, 0, ""))
 
 
-def built(tmp_path):
+CARDS = {
+    "TB_BaconShop_HERO_93": {"type": "HERO", "rarity": "FREE"},
+    "TB_BaconShop_HERO_93_SKIN_D": {"type": "HERO", "rarity": "EPIC", "parent": "TB_BaconShop_HERO_93"},
+    "TB_BaconShop_HERO_15": {"type": "HERO", "rarity": "LEGENDARY"},
+    "TB_BaconShop_HERO_35": {"type": "HERO", "rarity": "RARE"},
+    "TB_BaconShopBob": {"type": "HERO"},
+    "TB_BaconShop_HERO_17_SKIN_B": {"type": "HERO", "rarity": "EPIC"},
+    "TB_BaconShop_HERO_PH": {"type": "HERO"},
+    "BG30_HERO_999": {"type": "HERO"},
+    "BG20_201": {"type": "MINION"},
+}
+# what the art step took for each card: the same bundle and name as the tile's texture, or another bundle's
+SOURCES = {card: f"{BUNDLE}:{texture}" for card, texture in (
+    ("TB_BaconShop_HERO_93", "HS21-104A"), ("TB_BaconShop_HERO_93_SKIN_D", "SKN31-610_H"),
+    ("TB_BaconShop_HERO_35", "HS7-053_H"), ("TB_BaconShopBob", "HS16-349"),
+    ("TB_BaconShop_HERO_17_SKIN_B", "HRO-294_H"))}  # the placeholder shares Bob's file (an art alias)
+SOURCES["TB_BaconShop_HERO_15"] = "cardtexture_other.unity3d:HS16-353"
+
+
+def built(tmp_path, cards=CARDS, sources=SOURCES, george_art=None):
     """N'Zoth's tile material frames its own portrait by the texture's scale/offset; George's by the shader's floats
-    too; a skin's material shows another texture than its portrait (into the pool); Bob has only a history tile;
-    a hero without a CardDef and a minion are left out."""
+    too, but the art step took a texture of the same name from another bundle; HERO_35's material shows another
+    texture than its portrait (into the pool); Bob has only a history tile; HERO_17_SKIN_B's material names no
+    texture; N'Zoth's skin and the placeholder have a CardDef with a portrait only (the skin falls back to its hero,
+    the placeholder to its own art); BG30_HERO_999 has no art and no CardDef; a minion is left out."""
     unity, rows = FakeUnity(), []
     nzoth, george, other = unity.texture("HS21-104A"), unity.texture("HS16-353"), unity.texture("HS7-053_D")
     tile_material(unity, rows, "HS21-104A_Leaderboard_Portrait", nzoth, st=(1.648, 1.648, -0.26, -0.376))
@@ -54,6 +76,7 @@ def built(tmp_path):
     defs = {
         "TB_BaconShop_HERO_93": {"m_PortraitTexturePath": "HS21-104A.tif:1",
                                  "m_LeaderboardTileFullPortraitPath": "HS21-104A_Leaderboard_Portrait.mat:2"},
+        "TB_BaconShop_HERO_93_SKIN_D": {"m_PortraitTexturePath": "SKN31-610_H.tif:13"},
         "TB_BaconShop_HERO_15": {"m_PortraitTexturePath": "HS16-353.psd:3",
                                  "m_LeaderboardTileFullPortraitPath": "HS16-353_LeaderboardTileFull_Portrait.mat:4",
                                  "m_HistoryTileFullPortraitPath": "Bob_HistoryTileFull_Portrait.mat:5"},
@@ -63,53 +86,113 @@ def built(tmp_path):
                             "m_HistoryTileFullPortraitPath": "Bob_HistoryTileFull_Portrait.mat:5"},
         "TB_BaconShop_HERO_17_SKIN_B": {"m_PortraitTexturePath": "HRO-294_H.tif:11",
                                         "m_LeaderboardTileFullPortraitPath": "HRO-294_H_Leaderboard_Portrait.mat:12"},
+        "TB_BaconShop_HERO_PH": {"m_PortraitTexturePath": "HS16-349.tif:8"},
         "BG20_201": {"m_PortraitTexturePath": "x.tif:9", "m_HistoryTileFullPortraitPath": "x.mat:10"},
     }
-    cards = {card: {"type": "HERO"} for card in ("TB_BaconShop_HERO_93", "TB_BaconShop_HERO_15", "TB_BaconShop_HERO_35",
-                                                 "TB_BaconShopBob", "BG30_HERO_999", "TB_BaconShop_HERO_17_SKIN_B")}
-    cards["BG20_201"] = {"type": "MINION"}
     root = tmp_path / "pack"
     root.mkdir()
-    (root / "cards.json").write_text(json.dumps(cards), encoding="utf-8")
+    if cards is not None:
+        (root / "cards.json").write_text(json.dumps(cards), encoding="utf-8")
+    if sources is not None:
+        (root / "art-sources.json").write_text(json.dumps(sources), encoding="utf-8")
+    if george_art is not None:  # what the art step wrote for George, from the other bundle's HS16-353
+        (root / "art").mkdir()
+        Image.new("RGBA", (4, 2), george_art).save(root / "art" / "TB_BaconShop_HERO_15.webp", lossless=True)
     client = SimpleNamespace(bundles=lambda pattern: [SimpleNamespace(name="carddef_fake.unity3d")],
                              load=lambda bundle: SimpleNamespace(objects=carddef_bundle(defs)))
-    builder = SceneBuilder(unity, ObjectIndex(rows), root, {}, log=lambda line: None)
-    return root, builder, portraits_json(builder, client, root)
+    lines: list[str] = []
+    builder = SceneBuilder(unity, ObjectIndex(rows), root, {}, log=lines.append)
+    return root, builder, portraits_json(builder, client, root), lines
 
 
 def test_each_hero_gets_its_tile_material_framing(tmp_path):
-    _, builder, document_ = built(tmp_path)
+    _, builder, document_, lines = built(tmp_path)
     cards = document_["cards"]
     assert sorted(cards) == ["TB_BaconShopBob", "TB_BaconShop_HERO_15", "TB_BaconShop_HERO_17_SKIN_B",
-                             "TB_BaconShop_HERO_35", "TB_BaconShop_HERO_93"]
-    blank = cards["TB_BaconShop_HERO_17_SKIN_B"]  # its material names no texture (37.2): the card's own art
-    assert (blank["texture"], blank["art"]) == (None, "TB_BaconShop_HERO_17_SKIN_B")
+                             "TB_BaconShop_HERO_35", "TB_BaconShop_HERO_93", "TB_BaconShop_HERO_93_SKIN_D",
+                             "TB_BaconShop_HERO_PH"]
     nzoth = cards["TB_BaconShop_HERO_93"]
-    assert (nzoth["from"], nzoth["material"], nzoth["art"], nzoth["texture"]) == (
-        "leaderboard", "HS21-104A_Leaderboard_Portrait", "TB_BaconShop_HERO_93", "HS21-104A")
+    assert (nzoth["from"], nzoth["material"], nzoth["art"], nzoth["texture"], nzoth["textureSource"]) == (
+        "leaderboard", "HS21-104A_Leaderboard_Portrait", "TB_BaconShop_HERO_93", "HS21-104A",
+        f"{BUNDLE}:HS21-104A")
     assert nzoth["st"] == [1.648, 1.648, -0.26, -0.376] and (nzoth["scale"], nzoth["offset"]) == (1.0, [0.0, 0.0])
     assert nzoth["shader"] == "Custom/HistoryTilePortrait" and nzoth["color"] == [1.0, 1.0, 1.0, 1.0]
     george = cards["TB_BaconShop_HERO_15"]  # the leaderboard field wins over the history tile's
     assert (george["from"], george["scale"], george["offset"]) == ("leaderboard", 1.48, [-0.23, -0.1])
+    # the art step took another bundle's HS16-353: the tile's own texture goes into the pool (QA P2g, 14 arts)
+    assert "art" not in george and george["tex"].startswith("HS16-353.")
     assert cards["TB_BaconShopBob"]["from"] == "historyTile"
-    skin = cards["TB_BaconShop_HERO_35"]  # its tile shows HS7-053_D, not its portrait HS7-053_H: a pool texture
-    assert "art" not in skin and skin["texture"] == "HS7-053_D"
-    assert any(t["id"] == skin["tex"] for t in builder.pool.section()["textures"])
+    other = cards["TB_BaconShop_HERO_35"]  # its tile shows HS7-053_D, not its portrait HS7-053_H: a pool texture
+    assert "art" not in other and other["texture"] == "HS7-053_D"
+    assert {t["id"] for t in builder.pool.section()["textures"]} >= {other["tex"], george["tex"]}
+    blank = cards["TB_BaconShop_HERO_17_SKIN_B"]  # its material names no texture (37.2): the card's own art
+    assert (blank["texture"], blank["art"]) == (None, "TB_BaconShop_HERO_17_SKIN_B")
+    skin = cards["TB_BaconShop_HERO_93_SKIN_D"]  # no tile material of its own: its hero's (QA P2g Q5)
+    assert (skin["from"], skin["parent"], skin["art"], skin["st"]) == (
+        "parent", "TB_BaconShop_HERO_93", "TB_BaconShop_HERO_93", nzoth["st"])
+    placeholder = cards["TB_BaconShop_HERO_PH"]  # no hero: its art (Bob's file, by its portrait) at the mesh's UVs
+    assert (placeholder["from"], placeholder["art"], placeholder["st"]) == (
+        "default", "TB_BaconShopBob", [1.0, 1.0, 0.0, 0.0])
+    frames = {card: entry["frame"] for card, entry in cards.items()}
+    assert (frames["TB_BaconShop_HERO_93_SKIN_D"], frames["TB_BaconShop_HERO_15"], frames["TB_BaconShop_HERO_93"],
+            frames["TB_BaconShop_HERO_35"], frames["TB_BaconShopBob"]) == (
+        "epic", "legendary", "default", "default", "default")  # EPIC, LEGENDARY, FREE, RARE, none
+    assert any("CardDefs read in" in line for line in lines)
+
+
+def test_a_texture_of_the_same_name_in_another_bundle_is_the_art_when_its_pixels_are(tmp_path):
+    """QA P2g: 23 hero textures of 37.2 sit in two bundles; the art step took the other one. Same pixels: the art
+    stands for it (no copy in the pool), the material's own reference is kept; other pixels: the pool's copy."""
+    _, _, same, _ = built(tmp_path, george_art=(200, 100, 50, 255))  # the fake texture's colour
+    george = same["cards"]["TB_BaconShop_HERO_15"]
+    assert (george["art"], george["textureSource"], george["materialTexture"]) == (
+        "TB_BaconShop_HERO_15", "cardtexture_other.unity3d:HS16-353", f"{BUNDLE}:HS16-353") and "tex" not in george
+    (tmp_path / "other").mkdir()
+    _, _, other, _ = built(tmp_path / "other", george_art=(0, 0, 0, 255))
+    assert "tex" in other["cards"]["TB_BaconShop_HERO_15"] and "art" not in other["cards"]["TB_BaconShop_HERO_15"]
+
+
+def test_without_art_sources_a_tile_texture_is_the_art_by_its_name(tmp_path):
+    _, _, document_, lines = built(tmp_path, sources=None)
+    cards = document_["cards"]
+    assert cards["TB_BaconShop_HERO_15"]["art"] == "TB_BaconShop_HERO_15"
+    assert "BG30_HERO_999" in cards and cards["BG30_HERO_999"]["from"] == "default"  # art unknown: kept
+    assert any("matched to a tile's texture by its name only" in line for line in lines)
+
+
+def test_without_cards_json_there_are_no_portraits_and_the_log_says_so(tmp_path):
+    _, _, document_, lines = built(tmp_path, cards=None)
+    assert document_["cards"] == {}
+    assert any("NO cards.json with heroes" in line for line in lines)
 
 
 def test_verify_passes_the_portraits_and_fails_broken_ones(tmp_path):
-    root, builder, payload = built(tmp_path)
+    root, builder, payload, _ = built(tmp_path)
     textures = {t["id"] for t in builder.pool.section()["textures"] if "file" in t}
     ids = {"texture": textures}
     check = Check(root)
-    assert check_portraits(check, document(root, "portraits", payload), ids) == 5 and check.problems == []
-    payload["cards"]["TB_BaconShop_HERO_93"]["st"][0] = "NaN"
-    payload["cards"]["TB_BaconShop_HERO_35"]["tex"] = "gone.1"
-    payload["cards"]["TB_BaconShopBob"]["tex"] = "HS16-349.0"
+    assert check_portraits(check, document(root, "portraits", payload), ids) == 7 and check.problems == []
+    cards = payload["cards"]
+    cards["TB_BaconShop_HERO_93"]["st"][0] = "NaN"
+    cards["TB_BaconShop_HERO_35"]["tex"] = "gone.1"
+    cards["TB_BaconShopBob"]["tex"] = "HS16-349.0"
+    cards["TB_BaconShop_HERO_17_SKIN_B"]["frame"] = "golden"
+    cards["TB_BaconShop_HERO_PH"]["art"] = "BG30_HERO_999"
+    cards["TB_BaconShop_HERO_15"].update(art="TB_BaconShop_HERO_15", textureSource=f"{BUNDLE}:HS16-353")
+    del cards["TB_BaconShop_HERO_15"]["tex"]
+    del cards["TB_BaconShop_HERO_93_SKIN_D"]
     check = Check(root)
     check_portraits(check, document(root, "portraits", payload), ids)
     assert check.problems == [
+        "scene.portraits: 1 hero cards with art have no tile portrait: ['TB_BaconShop_HERO_93_SKIN_D']",
         "scene.portraits TB_BaconShopBob: draws from neither or both of its art and a pool texture",
+        "scene.portraits TB_BaconShop_HERO_15: the art is cardtexture_other.unity3d:HS16-353, the tile material "
+        f"shows {BUNDLE}:HS16-353: build the scene again after the art",
+        "scene.portraits TB_BaconShop_HERO_17_SKIN_B: from 'leaderboard' or frame 'golden' is not known",
         "scene.portraits TB_BaconShop_HERO_35: texture 'gone.1' has no file",
-        "scene.portraits TB_BaconShop_HERO_93: st, scale, offset or color is not a set of finite numbers"]
+        "scene.portraits TB_BaconShop_HERO_93: st, scale, offset or color is not a set of finite numbers",
+        "scene.portraits TB_BaconShop_HERO_PH: its art BG30_HERO_999 is not in the pack"]
     assert check_portraits(Check(root), None, ids) == 0  # a pack built before P2g
+    empty = Check(root)
+    check_portraits(empty, document(root, "portraits", {**payload, "cards": {}}), ids)
+    assert empty.problems[0].startswith("scene.portraits: 6 hero cards with art have no tile portrait")

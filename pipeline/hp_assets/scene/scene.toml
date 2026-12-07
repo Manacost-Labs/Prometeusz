@@ -61,12 +61,12 @@ why = "Card_Play_Bacon_Hero m_defaultFrame"
 [actors."hero.frame.epic"]
 prefab = "Bacon_HeroFrame_Epic"
 attach = { actor = "hero", node = "*/Mesh", offset = [0.0, 0.1, 0.0], from = "code: CustomHeroFrameBehaviour (client 37.2)" }
-why = "the Epic hero frame: the Default frame's mesh with Rarity_Frames_epic (BaconGenFX_HeroFrame_Hero_Epic: the purple band with a gold edge). The video's heroes (base heroes, rarity FREE) wear this look in the tavern (20.5 s) and at the choice (0:02), not the Default frame's silver edge; which frame the code gives a hero is code (not read)"
+why = "the Epic hero frame: the Default frame's mesh with Rarity_Frames_epic (BaconGenFX_HeroFrame_Hero_Epic: the purple band with a gold edge). The video's EPIC skins wear it (0:02 N'Zoth, Mutanus, George; our N'Zoth in the tavern, 20.5 s) and the FREE Blackthorn the Default frame's silver edge: portraits.json `frame` names each hero card's by its rarity (QA P2g Q1)"
 
 [actors."hero.frame.legendary"]
 prefab = "Bacon_HeroFrame_Legendary"
 attach = { actor = "hero", node = "*/Mesh", offset = [0.0, 0.1, 0.0], from = "code: CustomHeroFrameBehaviour (client 37.2)" }
-why = "the Legendary hero frame (its own mesh Rarity_Hero_Frame_Legendary); not seen in the video"
+why = "the Legendary hero frame (its own mesh Rarity_Hero_Frame_Legendary): a LEGENDARY skin's by portraits.json `frame` (not seen in the video)"
 
 [actors.bob]
 prefab = "Card_Play_Guide"
@@ -147,12 +147,12 @@ why = "Bacon_Leaderboard_Hero CustomHeroFrameBehaviour.m_defaultFrame"
 [actors."hero.choice.frame.epic"]
 prefab = "Bacon_HeroFrame_Epic"
 attach = { actor = "hero.choice", node = "RootObject/Mesh", offset = [0.0, 0.1, 0.0], from = "code: CustomHeroFrameBehaviour (client 37.2)" }
-why = "the Epic frame on a hero of the choice: the video's gold edge (0:02, all four heroes; open item of P4e)"
+why = "the Epic frame on a hero of the choice: an EPIC skin's gold edge (0:02: N'Zoth, Mutanus, George; Blackthorn, FREE, wears the Default; open item of P4e, QA P2g Q1)"
 
 [actors."hero.choice.frame.legendary"]
 prefab = "Bacon_HeroFrame_Legendary"
 attach = { actor = "hero.choice", node = "RootObject/Mesh", offset = [0.0, 0.1, 0.0], from = "code: CustomHeroFrameBehaviour (client 37.2)" }
-why = "the Legendary frame on a hero of the choice; not seen in the video"
+why = "the Legendary frame on a hero of the choice, for a LEGENDARY skin; not seen in the video"
 
 [actors."hero.choice.reroll"]
 prefab = "Button_Framed_Bacon_Reroll"
@@ -462,7 +462,7 @@ why = "a minion leaving the board (spell table types 1, 96): Birth plays FX_Edge
 [effects."refresh.out"]
 prefab = "Bacon_MinionSwap_Impact_SpawnOut"
 play = "Death"
-why = "the refresh's old row (TB_BaconShop_8p_Reroll_Button m_SubSpellEffectDefs -> Bacon_MinionSwap_Impact_SpawnOut_Super): Flippydip adds Bacon_MinionSwap_SpawnOut to the actor and plays it, and Disappear hides the actor in the same frame (no action keeps Flippydip running; video 10:59.38: the old row is gone in 1-2 frames)"
+why = "the refresh's old row (TB_BaconShop_8p_Reroll_Button m_SubSpellEffectDefs -> Bacon_MinionSwap_Impact_SpawnOut_Super): Flippydip adds Bacon_MinionSwap_SpawnOut (0.25 s: the card up 2.0 by 0.167 s, a turn about z) to the actor and plays it with a 0.3 s blend, its Wait (0.25) is off; PlayAnimation holds the state until the clip ends, so Disappear hides the actor at 0.25 s. The video differs (QA P2g Q3, 659.383 -> 659.400): the old row is gone in one frame, with no lift; the scene follows the video, these are the client's data"
 
 [effects."refresh.in"]
 prefab = "Bacon_MinionSwap_CustomSpawnIn"
