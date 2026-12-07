@@ -94,7 +94,14 @@ def scene_with_text(root) -> dict:
 def pack(tmp_path, monkeypatch):
     monkeypatch.setattr(build_module, "collect_images", synthetic_images)
     monkeypatch.setattr(build_module, "collect_models", synthetic_models)
-    monkeypatch.setattr(build_module, "collect_scene", lambda client, root, cache, jobs, guard: scene_with_text(root))
+    scene_saw: list[tuple[bool, bool]] = []
+
+    def scene_step(client, root, cache, jobs, guard):
+        # the tile portraits read the heroes of cards.json and the art's textures (QA P2g Q6, review m1)
+        scene_saw.append(((root / "cards.json").is_file(), (root / "art-sources.json").is_file()))
+        return scene_with_text(root)
+
+    monkeypatch.setattr(build_module, "collect_scene", scene_step)
     monkeypatch.setattr(build_module, "client_sources", lambda client, cache, guard: (fonts, strings))
     monkeypatch.setattr(build_module, "numbers_font", lambda client, spec: ImageFont.load_default(64))
     monkeypatch.setattr(renders, "cdn_draws", lambda card: False)  # the site's CDN, never the network
@@ -107,7 +114,13 @@ def pack(tmp_path, monkeypatch):
         return build_module.build(client, out, keys, out / ".cache", 2, fetch, client_art=False, guard=guard)
 
     run()
+    run.scene_saw = scene_saw
     return out, run
+
+
+def test_the_scene_step_runs_after_cards_json_and_the_art(pack):
+    _, run = pack
+    assert run.scene_saw == [(True, True)]
 
 
 def test_the_pack_holds_every_required_key_with_a_matching_file(pack):

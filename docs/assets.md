@@ -154,9 +154,11 @@ serve the dot folders.
   the pack is not composed: missing, as before. Verify checks `source` (`composed:hand.minion.premium`), that the
   composed cards are golden minions and that each has its file in both languages.
 - `cards.json`: `{ "<cardId>": { "dbfId", "name": {"ru", "en"}, "type", "techLevel", "attack", "health", "mechanics",
-  "races", "golden", "normal", "parent" } }` for every card HearthstoneJSON lists with `set == "BATTLEGROUNDS"` or an id
+  "races", "golden", "normal", "parent", "rarity" } }` for every card HearthstoneJSON lists with `set == "BATTLEGROUNDS"` or an id
   starting with `BG`, `BGS_`, `TB_Bacon`; `golden`/`normal` pair cards through `battlegroundsPremiumDbfId`; `parent`
-  is a hero skin's hero (`battlegroundsSkinParentId`; null otherwise; a pack built before P2f has no field). Both
+  is a hero skin's hero (`battlegroundsSkinParentId`; null otherwise; a pack built before P2f has no field);
+  `rarity` is HearthstoneJSON's (`FREE`, `COMMON`, `RARE`, `EPIC`, `LEGENDARY` or null; P2g: a hero skin's frame
+  follows it, `scene/portraits.json` `frame`; a pack built before P2g has no field). Both
   locales come
   from one HearthstoneJSON version, named by `cardsSource`: the client's build number once HearthstoneJSON has both
   locales of it, else `latest` for both (on a patch day; refetched when older than a day and replaced by the build's
@@ -204,7 +206,13 @@ Client strings come from `Strings/<locale>/*.txt` of the installed client (tab-s
   `UberText`'s `m_LineSpacing`). With `wrap` (`m_WordWrap`) words go to the next line where a line would be wider than
   the box; with `fit` (`m_ResizeToFit`) a block wider or taller than the box is scaled down to fit it.
 - **Look.** `fill` = `m_TextColor`, `outline` = `m_OutlineColor` drawn `outlineWidth` em wide (`m_OutlineSize` ×
-  `outlineEm`; 0.032 measured on the video's "Choose a Hero" and names) when `m_Outline` is on, `shadow` =
+  `outlineEm`; 0.032 measured on the video's "Choose a Hero" and names) when `m_Outline` is on; a style the video
+  outlines thinner says so in `outlineFit` (`{scale, why}`, `outlineWidth` already multiplied): `armor` × 0.53 and
+  `health` × 0.55, measured on the video (QA P2g Q4, R2): outline / stroke of the "1" of the hero choice's "12"
+  (0:03) 0.332 by the width between half levels and 0.337 by the area of the dip, against 0.62-0.63 of the raster at
+  `outlineEm` (6.55 px of outline on a 10.4 px stem; QA reads the hero choice at about 0.44 and accepts 0.53 for the
+  tavern's armor); the "0" of our health "30" (20.5 s) 0.51 by its right stroke on free background and 0.59 by its
+  whole outline (its left side runs into the "3"'s outline), `shadow` =
   `{color, offset: [x, y], blur}` in em when `m_Shadow` is on (`m_ShadowOffset` × `outlineEm` down, `m_ShadowBlur`
   × `outlineEm`). Numbers are drawn white as the client's are; the player tints them (damaged health red) by multiplying
   the colour, which keeps the black outline. A field the code sets at run time is taken from the video where the
@@ -281,7 +289,9 @@ load is logged, and without `Assembly-CSharp.dll` or `PlayMaker.dll` the build s
 bundle names its CAB; `.cache/cabs-<build>.json` maps each CAB to its bundle (headers of `Data\Win`, seconds to a
 minute, written only after a last check that the game stayed closed). A reference that cannot be followed is listed
 in `scene.json` `unresolved` and fails `verify`: delete `cabs-<build>.json` and build again.
-A scene build reads about 60 bundles and takes 30-50 s under the `Hearthpulse.LocalCheck` mutex.
+A scene build reads about 60 bundles and every `carddef_*` bundle (the tile portraits) under the
+`Hearthpulse.LocalCheck` mutex: about 100 s for 37.2 (P2g, measured: 99 s, of which the CardDefs of the heroes 2 s
+right after the art step read the same bundles, about 40 s from a cold disk; review P2g m5).
 
 | Path | What |
 |---|---|
@@ -290,6 +300,7 @@ A scene build reads about 60 bundles and takes 30-50 s under the `Hearthpulse.Lo
 | `<build>/scene/clips.json` | AnimationClips with Hermite keys: legacy ones and decoded Mecanim ones |
 | `<build>/scene/fsm.json` | PlayMaker FSMs of boards, actors, spells and effects: states, transitions, decoded action parameters |
 | `<build>/scene/particles.json` | particle effects: systems, their materials' blend state, FSM timelines ("Particles" below) |
+| `<build>/scene/portraits.json` | how each hero's art sits in its leaderboard tile ("Leaderboard" below, P2g) |
 | `<build>/scene/mesh/<id>.bin` | one mesh: float32 vertex channels, then a uint32 index array per submesh |
 | `<build>/scene/tex/<id>.webp` | the textures of scene materials, lossless, as in `textures/`; particle textures lossy (q90) |
 
@@ -301,9 +312,10 @@ Manifest entry (after `models`):
            "clips": { "file": "scene/clips.json", "sha256": "…" },
            "fsm": { "file": "scene/fsm.json", "sha256": "…" },
            "particles": { "file": "scene/particles.json", "sha256": "…" },
+           "portraits": { "file": "scene/portraits.json", "sha256": "…" },
            "clipFiles": { "file": "scene/clips/index.json", "sha256": "…" },
            "counts": { "nodes": 0, "meshes": 0, "materials": 0, "textures": 0, "clips": 0, "fsms": 0, "effects": 0,
-                       "particleSystems": 0 } }
+                       "particleSystems": 0, "portraits": 0 } }
 ```
 
 ### Space and the prototype viewer
@@ -332,9 +344,11 @@ extended to place actors and spells (below).
 ```json
 { "version": 1, "space": "unity", "camera": { … },
   "boards": { "tavern", "combat": Instance + { "fsm": [keys of fsm.json] } },
-  "actors": { "minion", "minion.premium", "hero", "hero.frame", "bob", "bob.frame", "button", "hero.power",
+  "actors": { "minion", "minion.premium", "hero", "hero.frame", "hero.frame.epic", "hero.frame.legendary", "bob",
+              "bob.frame", "button", "hero.power",
               "hand.minion", "hand.minion.premium", "hand.spell", "hand.hero", "bob.spell", "leaderboard.tile",
-              "leaderboard.icon", "tier.badge", "gold.coin", "hero.choice", "hero.choice.frame", "hero.choice.reroll",
+              "leaderboard.icon", "tier.badge", "gold.coin", "hero.choice", "hero.choice.frame",
+              "hero.choice.frame.epic", "hero.choice.frame.legendary", "hero.choice.reroll",
               "hero.choice.reroll.token", "hero.choice.confirm", "hero.choice.banner", "choice.banner", "choice.hide",
               "phase.banner", "end.turn.button",
               "place.screen": Instance + { "fsm", "retexture"?, "attach"? } },
@@ -420,21 +434,101 @@ Actors in practice:
   fields name its parts: `m_HealthBar` (`XPBar`), `m_ArmorBar`, `m_IconFirst..Fourth` (`Bacon_Rank1..4`, Rank1 the
   crown), `m_IconSkull` (dead), `m_IconSwords` (next opponent), border colours `m_enemyBorderColor` /
   `m_selfBorderColor` / `m_deadColor`; all off in the prefab. The portrait is material 1 of
-  `HistoryTile_Player/PlayerCard 1/RootObject/Mesh` (`PlayerLeaderboardCard.m_portraitMesh`). `SpawnFX/Glow_plane`
+  `HistoryTile_Player/PlayerCard 1/RootObject/Mesh` (`PlayerLeaderboardCard.m_portraitMesh`). **The hero's framing
+  in the tile** (P2g) is not the prefab's material (`Hero/Unlit/Unlit_Texture` on a template texture, which the code
+  replaces) but the material the hero's CardDef names, `m_LeaderboardTileFullPortraitPath` (729 of the 817 hero cards
+  and skins of 37.2), else `m_HistoryTileFullPortraitPath` (59): shader `Custom/HistoryTilePortrait` on the hero's
+  portrait with its own scale and offset. 29 hero cards name neither (QA P2g Q5): 21 of Bob's skins, 4 playable
+  skins (`BG20_HERO_100_SKIN_C`, `BG22_HERO_001_SKIN_B`, `BG23_HERO_201_SKIN_A`, `BG34_HERO_004_SKIN_B`), 3 of
+  Aranna's tokens and `TB_BaconShop_HERO_PH`: their CardDef carries the portrait only. For them the pack takes the
+  hero's tile (`parent`) only when it draws the card's own art (a skin that shares its hero's portrait), else the
+  card's own art at the mesh's UVs (`default`, no framing: the hero's framing is cut for another picture, and the
+  hero's art would show another hero, QA P2g R1; this is how the scene drew every tile before); the client's own rule
+  is code, not read. `scene/portraits.json` holds them:
+
+  ```text
+  portraits.json = { version: 1, sceneVersion, shader: "Custom/HistoryTilePortrait", cards: { "<cardId>": Tile } }
+  Tile = { from (leaderboard | historyTile: the CardDef field; parent: the hero's tile, `parent` its id, for a card
+                 whose art is its hero's; default: the card's own art, no framing), material?, source? (<bundle>:<material>), shader?,
+           texture? (its _MainTex's name; null: the material names none, 6 in 37.2, and the tile shows the card's
+           own art), textureSource? (<bundle>:<texture> the material points at),
+           art (a card id whose art/ file is that very texture: draw art/<cardId> by the art alias)
+           | tex (a scene.json texture id: the tile shows a texture the pack's art of the card is not: another
+             texture than the portrait, e.g. TB_BaconShop_HERO_35's HS7-053_D, or one of the same name in another
+             bundle than the art step took, QA P2g), st [sx, sy, ox, oy] (`_MainTex` scale and offset),
+           scale (`_Scale`), offset [x, y] (`_OffsetX`, `_OffsetY`), color (`_Color`),
+           frame (default | epic | legendary: the hero frame actor the card wears, `hero.frame*` and
+             `hero.choice.frame*`, by its `cards.json` rarity: EPIC epic, LEGENDARY legendary, else default) }
+  ```
+
+  The shader (DXBC, 37.2): uv' = ((uv + offset) × scale) × st.xy + st.zw on the tile mesh's portrait UVs
+  (submesh 1 of `History_Tile_Full_mesh`, u 0.284-0.695, v 0.230-0.680), colour = texture × vertex colour × `color`,
+  unlit. For example N'Zoth (`HS21-104A_Leaderboard_Portrait`): st (1.648, 1.648, −0.260, −0.376), so the tile
+  shows u 0.207-0.885, v 0.003-0.745 of the portrait: the head. Video 9:08 and 9:23: the four live tiles (1st-4th)
+  match the framing of `TB_BaconShop_HERO_93_SKIN_D`, `BG21_HERO_020_SKIN_G`, `BG36_HERO_101` and `BG22_HERO_201`
+  by this formula, the same heroes at both times (the art at the mesh's own UVs, as the scene drew it, matches none
+  of them consistently). Which field the code takes first is not read: the leaderboard one is the tile's by its
+  name. `art` is chosen by the material's exact texture (its bundle and name against `art-sources.json`), not by
+  the name alone: two bundles hold textures of one name and the art step takes one of them (QA P2g); so the full
+  build runs the scene step after the art step. A card in `art.fallback` (its art from HearthstoneJSON, not the
+  client) is framed for the client's texture. verify: each card read without error, finite numbers, a known `from`
+  and `frame`, exactly one of `art` and `tex`, `tex` with a file; with `cards.json` and `art-sources.json` in the
+  pack, every hero card with art (a file or an alias) has an entry, an `art` card has art, a `parent` or `default`
+  entry draws the card's own art when it has one, for a card framed by its own material its art is the material's
+  texture (else: build the scene again after the art), and `cards.json` has `rarity`. The frames need the
+  `cards.json` of a build since P2g: the scene step alone (`python -m hp_assets.scene.build`) on a pack whose
+  `cards.json` has no `rarity` stops with exit 1 and says so (review P2g m7): build the whole pack.
+  `SpawnFX/Glow_plane`
   has an Animator (`Bacon_TilePlayer_Spawn_glow`). The column (tile scale 1.75, spacing) is code
   (`layout.code.leaderboard`, `tilePrefab` / `tileActor`) from `bones.PlayerLeaderboardManager`. The hero card a tile
   pops out is `actors.hero.choice` (`PlayerLeaderboardMainCardActor`). `leaderboard.icon`: a quad on the `BaconLeaderboardIcons` atlas, a 4 x 4
   grid of 256-px cells (bottom row: gold, silver, bronze place circle, crown); the material's `_MainTex` scale is
   0.25 and its offset picks the cell (the prefab's is the top-left one); `SpriteSheetImage.spriteIndex` is the cell
-  the code shows (the index to cell order is code: row-major from the top left is not confirmed).
+  the code shows (the index to cell order is code: row-major from the top left is not confirmed). **The crown's
+  flame** is no particle system and no prefab of its own (P2g): it is layer 1 of the crown's material
+  `Bacon_VictoryFrame1` (`Bacon_Rank1`, shader `Uber/UberCardBack`, keyword `_LAYER1_FLOWMAP`), all of it in
+  `scene.json`: `_Layer1_Tex` `GenFX_Flames_Grey` tinted `_Layer1_Color` (1, 0.27, 0, 1, orange), its UV moved by
+  the flow map `_Layer1_FlowTex` (`_Layer1_FlowScale` (0.94, 1.93, 0.5, 0.5), `_Layer1_FlowTranslate` (0, 0, 1.66,
+  0.12): a scroll), drawn where `_MaskTex` (`Bacon_VictoryFrame_1_mask`) has the channel `_Layer1_Mask` (1, 0, 0, 0:
+  red), blended by `_Layer1_Blend` (0.41, 0.41, 0, 0). The shader's pixel program (DXBC, 37.2, the variant without
+  flow maps) blends each layer the same way: c = layer texture × colour × colour.a; with blend (x, y, z, w): lerp to
+  c by sat(c.a × w) when w > 0, then + base × c × y, + c × x, an overlay mix by z; the result replaces the base by
+  min(mask · `_LayerN_Mask`, 1) × texture alpha; three layers in turn, then × vertex colour. For the crown that is
+  base + 0.41 × c + 0.41 × base × c on the mask's red. Which constant slot holds which property is read from the
+  program's structure, not from names (none in the bundle), and the flow map's UV formula (vertex program) is not
+  written out here: check the flame against the video (0:32.5, the top tile) before relying on it.
 - **Tier badge** (`tier.badge`, `BaconTechLevelRibbon`): shield with stars, `Root/Shield/root/Stars/Lv1..7` (Lv7 on in
   the prefab; the code switches the tier's level on), and the "Tavern Tier" banner (`Root/Banner`, off). The video shows
-  it left of Bob (gaps.md B3); where the code hangs it is not in the data.
+  it left of Bob (gaps.md B3); where the code hangs it is not in the data. **The tavern upgrade** (video 21.6-23.0 and
+  167.4-168.3) is this badge's FSM (`fsm.json` `actor:tier.badge|BaconTechLevelRibbon`), not a CardDef spell: the
+  `TB_BaconShopTechUp0N_Button` CardDefs name none (P2g). Its global event `Action` (State 2) punches
+  `Root/Banner/CounterText` by 1.25 over 2 s (`iTweenPunchScale`) and `Root` by local z 0.1 over 1 s
+  (`iTweenPunchPosition`), sets `CounterText/Glow` alpha 1 and fades it to 0 in 0.7 s (ease 4), switches `Stars` off
+  and on, then `IntSwitch` on the FSM variable `TechLevel` (the new tier, set by the code) sends `Stars1..7`: that
+  state switches `Stars/Lv<n>` on and goes to State 3, which punches `Root/Shield/root` by -35° about local Y over
+  3.2 s after 0.05 s; State 5 interpolates the counter colour over 0.7 s (`CountColor`, from (1, 1, 0.79, 0.46) to
+  (0.34, 0.2, 0.15, 1)). `Birth` (State 7) shows the shield turned 180° about Y. The button's own change (the old
+  upgrade button flips away, a large golden flash at its slot 21.9-22.4, the next tier's button at 22.8) is the
+  button card being replaced (`Card_Play_GameModeButton_SpellTable`: summon in / death spells of the hero power
+  family, below in "Tavern actions").
 - **Gold** (`gold.coin`, `Resource_Coin`): one coin (`ManaCrystalMgr.m_ManaCrystalAssetTable[1]`); the row starts at
   `bones.ManaCrystalMgr`, inside `bones.MyManaRack` (the coins' box); the step between coins is code.
+- **The hero's attack gem** (gaps.md G23, P2g): `actors.hero` carries it, nothing to add:
+  `RootObject/AttackObject/Gem_Attack` (material `GenFX_Gem_Attack_Gem`, visible in the prefab) with
+  `AttackUberText` (digits from `fonts.numbers`), at local (−0.65, 0.195, −0.72) of the hero card, the mirror of the
+  health gem (`Actor.m_attackObject`). Its `GemObject` has `startingScale` 0 and `jiggleAmount` 1.5: the code grows it
+  from 0 while the hero has attack (video 20.0 s: the green 3 during the hero's strike) and hides it at 0.
 - **Hero choice** (video 0:01-0:09): each offered hero is `hero.choice` (`Bacon_Leaderboard_Hero`,
   `PlayerLeaderboardMainCardActor`; MulliganManager names no prefab for it, the code picks this one: it carries the
-  choice's name ribbon and the Reroll widget) with `hero.choice.frame` attached like the hero's frame. The code
+  choice's name ribbon and the Reroll widget) with `hero.choice.frame` attached like the hero's frame
+  (`hero.choice.frame.epic` / `.legendary` and `hero.frame.epic` / `.legendary` attach the same way: the client's
+  three Battlegrounds hero frames; the Epic one, `Rarity_Frames_epic` with `BaconGenFX_HeroFrame_Hero_Epic`, is the
+  purple band with the gold edge, the Default's texture has a silver edge). The frame follows the hero card's rarity
+  (QA P2g Q1, video 0:02): the EPIC skins N'Zoth `TB_BaconShop_HERO_93_SKIN_D`, Mutanus `BG20_HERO_301_SKIN_G` and
+  George `TB_BaconShop_HERO_15_SKIN_G` wear Epic's gold edge, the FREE `BG20_HERO_103` (Blackthorn) the Default's
+  silver one, and our N'Zoth in the tavern (20.5 s) gold. `scene/portraits.json` `frame` names it per hero card:
+  EPIC epic, LEGENDARY legendary (by name; none in the video), else default (RARE is not in the video: not
+  confirmed). The rule is the video's; what the code reads is not. The code
   switches on `RootObject/Mesh/mulligan hero banner` (`m_mulliganBanner`, the purple name ribbon), puts the armor
   `spells.hero.armor` (`Hero_Armor`: shield with `ArmorText`, meshes on by its FSM) by the card, and hides the attack
   and health gems. The name on the ribbon wraps as `RootObject/NameUberText` wraps (a 1.6 x 0.5 box: the video's
@@ -660,9 +754,11 @@ uv run --project pipeline python pipeline/tests/scene/smoke/synthetic_pack.py <e
 
 ### Particles (particles.json)
 
-The particle effects of `[effects]` in `scene.toml` (33 in 37.2): attack impacts on minions and heroes by damage,
+The particle effects of `[effects]` in `scene.toml` (42 in 37.2): attack impacts on minions and heroes by damage,
 death, deathrattle, the divine shield breaking, the end-of-round stars to the hero, the attack lunge, summons, trigger,
-buff, freeze, frozen, coins, triples, reborn, poison, windfury, taunt, a hero knocked out. Built by
+buff, freeze, frozen, coins, triples, reborn, poison, windfury, taunt, a hero knocked out; and the tavern's own
+animations (P2g): a minion leaving the board, the refresh's old and new row, a card coming into and leaving the hand,
+the hero spawning in, with the spells the tavern actions cast (`supers`, "Tavern actions" below). Built by
 `hp_assets/scene/particles.py` with the rest of the scene; the numbers and choices are R5 (`research-particles.md` of
 the task) and the prototype runtime that reads this form is `particles/proto/ps.js` there. Only asset data is read:
 the typetrees of `ParticleSystem`, `ParticleSystemRenderer` and `TrailRenderer`, material properties, and the
@@ -672,7 +768,8 @@ root, which the player places (an impact at the target, a death on the minion) l
 JSON (37.2: 0.67 MB, 49 KB gzip).
 
 ```text
-particles.json = { version: 1, sceneVersion, space: "unity", effects: { "<key>": Effect } }
+particles.json = { version: 1, sceneVersion, space: "unity", effects: { "<key>": Effect },
+                   supers: { "<key>": Super } ("Tavern actions" below) }
 Effect = { prefab, source, why, root (path of the prefab root), fsm: [keys of fsm.json], drivenBy (node of the FSM),
            play (the state t = 0 is), ops: [Op], states: [[state, t]], fsmEnd, waits, setup?: [setup op],
            stopEvent?, stopOps?: [Op], stopStates?, tail?, hold?, finish?,
@@ -683,9 +780,22 @@ Run    = { playAt, end, stopAt?, hideAt?, playOn?, stopOn?, stopFrom?, visible, 
            by index: its whole timing in that run; a missing field is none there and is not taken from the default
            run (no stopAt: nothing stops it in this run); only xf and planes are kept when the pose is the same:
            missing = the system's)
-Op     = { t, op: play | stop | show | active | move | moveBy | scale | position | rotate | anim, node | var, state,
-           children? (play, stop, show, active), visible? (show), value? (active), to? ([x, y, z] with null = keep,
-           {node} or {var, value}), space? (0 world, 1 local), time?, ease? (index into fsm.json easeTypes), name? (anim) }
+Op     = { t, op: play | stop | show | active | move | moveBy | scale | position | rotate | anim | addClip |
+           material | float, node | var, state, children? (play, stop, show, active), visible? (show),
+           actor? (show: the client's ActorSetVisibility*, the card with what is on it), value? (active: on or off;
+           material: a number, a colour [r, g, b, a] or {var, value}), to? ([x, y, z] with null = keep, {node} or
+           {var, value}: a scale whose x, y and z read one FSM variable is {var, value}, uniform), everyFrame? (the
+           op follows its variable every frame), space? (0 world, 1 local), time?, ease? (index into fsm.json
+           easeTypes), name? and clip? (anim: the clip's name and its id when the node's own clips, a named clip or
+           an earlier addClip give it: the clip is in the effect's file of scene/clips/; a clip found only by its
+           name elsewhere in the pool, FBX `Take 001`, gives the state its length and no id; addClip: the name the
+           clip gets on the target and its id), prop? and index? (material: the property, `_Intensity` or
+           `_Color`, of material `index` of the node), keys? (float, AnimateFloat: [[t, v, in, out]] of the curve the
+           variable `var` follows from the op's t, Hermite like a clip's keys), time?, speed?, calculation?,
+           ignoreCurveOffset? (float, AnimateFloatV2: the curve stretched over `time` seconds, ÷ `speed`; how its
+           value meets the variable's, PlayMaker's Calculation enum by number; its delay is in the op's t),
+           from?, to?, time?, ease? (float, EaseFloat: from -> to over time with an iTween ease; its delay is in
+           the op's t) }
 System = { path, t (transform index), xf: {p, q, s} (relative to the effect root), space (0 local | 1 world | 2 custom),
            customSpace?, scaling (0 hierarchy | 1 local | 2 shape), seed (null = random per play),
            playAt, stopAt, hideAt?, playOn?, stopOn?, stopFrom?, subOnly?, inheritColor?, end, ignored?, scripts?,
@@ -726,9 +836,14 @@ MinMaxGradient = { m: 0 color | 1 gradient | 2 two colors | 3 two gradients | 4 
   `Birth`, `Death`, `Action`: what the game sends the spell), else the FSM's `Birth`, else its start state. An effect
   without an FSM (the impacts: their `Spell` and `SpellState` play every system through `PlayNewParticles` at frame
   0) plays every system at 0. `ops` are the FSM's actions on nodes of the prefab with their times: a state lasts its
-  `Wait` (a `RandomWaitAction` its `m_MaxTime`), else its longest tween or ease, else the clip an
-  `AnimationPlaythroughAction` plays, taken from the `Animation` of the node it plays on (for the actor,
-  `{var: "Actor"}`, the clip `scene.toml` names); a sound's length is not known and counts 0. The chain follows
+  `Wait` (a `RandomWaitAction` its `m_MaxTime`), else its longest tween, ease or float curve (`AnimateFloat` until
+  its last key, `AnimateFloatV2` its delay + its `time` (else its last key) / its `speed`, `EaseFloat` its delay +
+  time; P2g), else the clip an `AnimationPlaythroughAction` or a `PlayAnimation` plays,
+  taken from the `Animation` of the node it plays on (for the actor, `{var: "Actor"}`, the clip `scene.toml` names,
+  or the one an `AddAnimationClip` gave it under that name); a sound's length is not known and counts 0. PlayMaker
+  finishes a state when every action has: since P2g the float curves and `PlayAnimation` hold their state too, which
+  moved two effects of K3a: `taunt` ends at 2.0 s (was 1.0; its systems keep their times) and `hero.death` enters
+  State 3 at 0.5 s and State 4 at 2.17 s (was 0 and 0) and ends at 3.47 s (was 1.3): its explosion plays at 0.5 s. The chain follows
   FINISHED, or the event `branch` in `scene.toml` names for a state that tests the card; it stops at a state that waits
   for the game (`waits`), at one without transitions, or back at a state it ran (an idle loop). `setup` lists the ops of states that ran before t = 0 (no time: they
   ran to their end); their end values are in `transforms`, the pose at t = 0 (the divine shield: root scale 0 in the
@@ -781,15 +896,61 @@ MinMaxGradient = { m: 0 color | 1 gradient | 2 two colors | 3 two gradients | 4 
   components (the end-of-round star meshes), with `width` keys x `widthMultiplier`, `color` gradient, `time`.
 - **Effects and spells.** A spell of `scene.json` whose prefab is also an effect lists its systems in `particles` as
   `{path, effect, system}`.
+- **The actor.** Spells work on the card they are cast for: ops with `var` `Actor` (or `RootObject`, the actor's
+  `RootObject`; `Highlight_Card_Plane`, its highlight) are that card. `show` with `actor: true` is the client's
+  `ActorSetVisibility*` (the card with everything on it, `children`), `move`/`rotate`/`position` move it (`to` a
+  vector, or `{var: "CenterPoint", value}`: the FSM's default stands for a point the code may set), `anim` plays one of
+  its clips (`clip` is the id: the minion's `AllyInPlaySpawnReverse`, the hand card's `AllyInHandDeathFast`, or a
+  clip the FSM gave it first by `addClip` `{name, clip}`: the refresh's `Bacon_MinionSwap_SpawnIn*` as `SpawnAnim`).
+  `material` ops set a material value of a node (`{prop, index, value}`: `_Intensity` of the triple's glow, `value`
+  `{var}` with `everyFrame` when a `float` op drives that variable: `{var, keys}` is an AnimateFloat curve from the op's
+  `t`, `{var, from, to, time, ease}` an EaseFloat). The sold coin's scale is such a variable (`scale` `to` `{var:
+  "CoinScale"}`, `everyFrame`): 0.4 → 1 → 0.4 over 0.29 s while it flies, not the variable's default 0.
+
+#### Tavern actions (P2g)
+
+The tavern's buttons and drags are cards whose CardDef names a spell in `m_SubSpellEffectDefs` (the refresh also in
+`m_PlayEffectDef`): a `SuperSpell`, or an `OverrideCustomSpawnSpell` for the cards it brings in. `particles.json`
+`supers` (from `[supers]` of `scene.toml`) is each one read:
+
+```text
+supers = { "<key>": { prefab, source, class (SuperSpell | OverrideCustomSpawnSpell), cards: [card ids], why,
+           start?, missile?, impact?, friendlyArea?, opponentArea?: Part, startDelay?: [min, max],
+           customSpawn?: { prefab, effect } } }
+Part   = { enabled, prefab (null: the part spawns nothing), effect (the key in `effects` that exports it),
+           location? (the client's SpellLocation enum by number; its names are code), parentToLocation?,
+           useSuperSpellLocation?, deathAfterAllMissiles?, spawnDelay?, gameDelay?, pathDuration?, centerHeight?:
+           [min, max] seconds or units, ease? (iTween easeTypes index), targetHeightOffset? }
+```
+
+`impact` spawns on each target card, the area effects once on that side, `customSpawn` runs for each card the action
+brings in; `gameDelay` holds the game's next step, `spawnDelay` the prefab. verify fails a part whose prefab is not
+an exported effect. What each step of the replay plays, by the client's data (37.2):
+
+| Step (HPR) | Super / spell | Effects (particles.json) | On the actor | Video |
+|---|---|---|---|---|
+| `Sell` | `supers.sell` (`TB_BaconShop_DragSell`) | `sell` on the minion (Death: the actor hidden at once, the coin burst `fx_coins` at its place, 1 s); `coins.sell` (Action: a coin mesh from world (−7.8, 0.5, −0.9) to (−7.8, 0.5, −8.1) in 0.3 s, linear, scale 0.4 → 1 → 0.4; no particle system plays: the FSM starts none) | hidden at t 0 (no flight to Bob: the drag is the player's hand, not an animation) | 34.9-35.4 (coins) |
+| `Buy` | `supers.buy` (`TB_BaconShop_DragBuy`, `_Spell`) | `coins.buy` (the coin to (−7.8, 0.5, −0.9), burst at 0.35 s); impact 0.25 s later without a prefab; the card leaving Bob's row: `summon.out` (spell table type 96, not confirmed for the buy), coming into the hand: `hand.summon.tier` | `summon.out`: clip `AllyInPlaySpawnReverse` at 0.4 s, hidden at 1.9 s; `hand.summon.tier`: shown, moved to its slot in 0.05 s | 34.06-34.4 (blue swirl on the minion, the card to the hand) |
+| `Freeze` | `supers.freeze` (`TB_BaconShopLockAll_Button`) | `freeze` on both sides (area), impact game delay 0.5 s; each minion: `frozen` (the FROZEN tag's spell: mist) and Bob's tavern spell `spells.bob.spell.frozen` | the ice is the spell's mesh (`spells.frozen`), not a clip: `AllyInPlay_Frozen` is empty in 37.2 | 60.9-61.5 |
+| `Refresh` | `supers.refresh.out`, `supers.refresh.in` (`TB_BaconShop_8p_Reroll_Button`) | `refresh.out` on each old minion (Death); `refresh.in` on each new one (Action, variants `2`, `3`: one of three clips at random, the default run is `1`; dust at 0.8 s) | old: clip `Bacon_MinionSwap_SpawnOut` (0.25 s: up 2.0 by 0.167 s, a turn about z) with a 0.3 s blend, hidden at 0.25 s (PlayAnimation holds the state until its clip ends); new: hidden, clip `Bacon_MinionSwap_SpawnIn` / `_01` / `_02`, shown | 659.383 -> 659.400 (10:59.4): the old row is gone in one frame, no lift (QA P2g Q3): the scene hides it at t 0 by the video, the data are the client's; the new grow from 659.43 |
+| triple (`Buy` / `Play` that makes one) | `supers.triple.merge`, `supers.triple.spawn` | `triple.merge` (Death, variant `hand` for cards in the hand) on each copy; `triple.spawn` (Birth) on the golden card | each copy: moved to `CenterPoint` (world (−7.92, 4, −4.44)) in 0.3 s, turned to 0 in 0.2 s, glow `_Intensity` curves, hidden at 0.35 s (Goldenize); the golden card: hidden, set at `CenterPoint`, shown and moved to its slot in 0.35 s with the ScryLines | 168.7-169.5 (the golden card played, the Triple Reward) |
+| `Upgrade` | none: the tier badge's FSM | `tier.badge` FSM `Action` (above) | the button card replaced (summon in / death spells of `Card_Play_GameModeButton_SpellTable`) | 21.6-23.0, 167.4-168.3 |
+| game start | — | `hero.spawn` / `hero.spawn.opponent` (spell table 134 / 135: a glow quad while the actor is hidden) | clip `GameStart_HeroSocketIn_player` / `_opponent` (1.53 s, `clips.json` `named`): the hero from the middle into its socket | 7.6-9.0 (the card to the middle 7.8, a white-blue burst 7.9-8.2, the board at 9.0) |
+| hero power used | the hero power's own CardDef spell (`BG20_HERO_301p` → `BaconFX_MutanusTheDevourer_Impact_Super`; per hero, not exported) | — | the hero power actor's clips `HeroPower_Used` (0.53 s) / `HeroPower_Restore` (in `actors.hero.power`) | not in the video (N'Zoth's power is passive) |
+
+Not found in the data: the white-blue burst at the game start (no CardDef of the hero names a socket-in spell;
+`BG_HeroSocket` and `BG_HeroDescend` are sounds), the large golden flash of the upgrade if it is not the button's
+summon-in spell, which card's CardDef names the triple's supers (none of those read), and what picks the hero frame.
 - **verify** (with the scene): the file and its sha256; every effect's nodes, clips and FSM keys exist; each system
   that plays and is drawn, in the default run and in every variant, has a material with a texture and a known blend
   state; particle and emitter meshes are in the pool; sub-emitters and collision planes resolve; a looping system that
   plays in a run has a stop there, or its effect `finish`es or `hold`s; `length`, `runLength`, `span`, `tail` and
-  `end` of every run are finite. Summary: `effects`, `particleSystems`, `particleTextures`, `particleTextureBytes`,
+  `end` of every run are finite; every prefab a `supers` part spawns is an exported effect. Summary: `effects`,
+  `supers`, `particleSystems`, `particleTextures`, `particleTextureBytes`,
   `particleMeshes` (meshes of particles and emitters), `particlesBytes`.
 
-Not exported or not confirmed: Toreth's shield, finishers, the gods' and other cards' effects, the tavern upgrade (its
-prefab is not found); noise is the data of Unity's own noise, which is not reproduced exactly (R5); the URP lit
+Not exported or not confirmed: Toreth's shield, finishers, the gods' and other cards' effects, the hero powers'
+own spells (one per hero power); noise is the data of Unity's own noise, which is not reproduced exactly (R5); the URP lit
 `Particles/Simple Lit` rays of the impacts (`FX_wavedirectoinal1_new`, `_BaseMap` `GenFX_RaysDirectional_1`) are in
 the data, R5 did not draw them (it found no texture then) and the video shows no dark rays: check against the video
 before drawing them lit; `ExternalForces`, `Trigger`, `Lights`, `CustomData` modules (none on in 37.2) are listed in
@@ -808,7 +969,9 @@ particle systems outside `[effects]` (Mecanim curves on particles are listed in 
 2. `uv run --project pipeline python -m hp_assets.build --game D:\Hearthstone --out D:\HeartLens-main\hs-assets
    --wiki-dir D:\HeartLens-main\HeartLens-main\src\Hearthpulse.App\Assets\BgKeywords` (or set `HP_WIKI_DIR`; the
    folder and the pinned files are checked first, before the mutex wait). It waits for the `Hearthpulse.LocalCheck`
-   mutex if another heavy job runs. The first build of a client build indexes about 2.8 GB of bundles and reads
+   mutex if another heavy job runs: a thread of its own waits without a timeout (since P2g; a wait cut into
+   one-second slices lost its turn to whole waiters, QA P2g: 19 and 43 minutes), Ctrl+C still stops it; nested on
+   the thread that holds it, it does not wait again (review P2g m6). The first build of a client build indexes about 2.8 GB of bundles and reads
    2.4 GB of portrait bundles; a second run of the same build rewrites nothing.
 3. The build verifies the new pack before it replaces the live one; `python -m hp_assets.verify
    D:\HeartLens-main\hs-assets\<build>` checks it again. Windows cannot move a folder while a file in it is open: if a

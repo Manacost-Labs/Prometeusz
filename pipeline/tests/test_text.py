@@ -144,6 +144,25 @@ def test_the_section_draws_every_hero_name_and_client_string_in_both_languages(t
     assert blackthorn["en"]["size"] == [round(blackthorn["en"]["w"] * unit, 5), round(blackthorn["en"]["h"] * unit, 5)]
 
 
+def test_the_armor_and_health_outlines_are_thinned_to_the_video_and_say_why(tmp_path):
+    # every UberText of the fake scene has the same fields: only OUTLINE_FIT tells the styles apart
+    section = build(tmp_path)
+    styles = section["styles"]
+    armor, health, name = styles["armor"], styles["health"], styles["heroName"]
+    assert name["outlineWidth"] == pytest.approx(3.0 * 0.032) and "outlineFit" not in name
+    assert armor["outlineWidth"] == pytest.approx(3.0 * 0.032 * 0.53)
+    assert health["outlineWidth"] == pytest.approx(3.0 * 0.032 * 0.55)
+    assert armor["outlineFit"]["scale"] == 0.53 and "0.332" in armor["outlineFit"]["why"]
+    armor_file = tmp_path / section["strings"]["armor.12"]["en"]["file"]
+    health_file = tmp_path / section["strings"]["health.12"]["en"]["file"]
+    def outline_pixels(file) -> int:
+        with Image.open(file) as image:
+            rgba = np.asarray(image.convert("RGBA"))
+        return int(((rgba[..., 3] > 128) & (rgba[..., :3].max(axis=2) < 64)).sum())
+
+    assert outline_pixels(armor_file) < outline_pixels(health_file)  # the same glyphs, less outline around them
+
+
 def test_a_rebuild_rewrites_no_picture_and_drops_strings_no_longer_wanted(tmp_path):
     build(tmp_path)
     before = {p: p.stat().st_mtime_ns for p in (tmp_path / "text").rglob("*.webp")}

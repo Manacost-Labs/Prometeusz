@@ -217,7 +217,14 @@ NODE_OPS = {
     "iTweenMoveTo": "move", "iTweenMoveAdd": "moveBy", "iTweenScaleTo": "scale", "SetScale": "scale",
     "SetPosition": "position", "iTweenRotateTo": "rotate",
     "AnimationPlaythroughAction": "anim", "PlayAnimation": "anim",
+    # P2g: the actor the spell works on (the sold, swapped, merged minion) and the materials its glows fade
+    "ActorSetVisibility": "show", "ActorSetVisibilityRecursiveAction": "show", "AddAnimationClip": "addClip",
+    "SetMaterialFloat": "material", "SetMaterialColor": "material",
 }
+# Actions that drive an FSM float variable along a curve, which other actions read every frame (the sold coin's
+# CoinScale -> SetScale, P2g): op `float` with the variable and the curve's keys.
+FLOAT_CURVES = ("AnimateFloat", "AnimateFloatV2")
+FLOAT_EASES = ("EaseFloat",)  # from -> to over time with an iTween ease: op `float` with from, to, time, ease
 # Actions whose own length keeps their state from finishing (PlayMaker sends FINISHED once every action is done).
 TIMED_ACTIONS = ("iTween", "Ease")
 STEP_LIMIT = 64  # states followed from one entry; FSMs loop back (an idle state), a chain never needs more
@@ -241,7 +248,7 @@ def _seconds(param) -> float:
 def _target(action: dict, owner: str) -> dict | None:
     """The node an action works on: `{node}` (path in the prefab), `{var}` (an FSM variable the game's code sets)."""
     params = action["params"]
-    target = params.get("m_GameObject", params.get("gameObject"))
+    target = params.get("m_GameObject", params.get("gameObject", params.get("m_ActorObject")))
     if target == "owner":
         return {"node": owner}
     if isinstance(target, dict) and ("node" in target or target.get("var")):
@@ -260,8 +267,54 @@ def _vector(params: dict, name: str) -> list | None:
     return None
 
 
+def curve_end(curve) -> float:
+    """The time of a curve parameter's last key (`{keys: [[t, v, in, out], ...]}`), 0 without keys."""
+    keys = curve.get("keys") if isinstance(curve, dict) else None
+    return max((float(key[0]) for key in keys or []), default=0.0)
+
+
+def float_op(action: dict) -> dict | None:
+    """An AnimateFloat as `{op: float, var, keys}`: the variable follows the curve from the op's time (seconds since
+    the state started, as PlayMaker evaluates it). AnimateFloatV2 adds what its base `AnimateFsmAction` takes: `time`
+    (the curve stretched over it), `speed` (divides it), `delay` (folded into the op's time), `calculation` (how the
+    curve's value meets the variable's: PlayMaker's Calculation enum by number) and `ignoreCurveOffset`. An EaseFloat
+    is `{op: float, var, from, to, time, ease}`, its `delay` folded into the op's time."""
+    params = action["params"]
+    target = params.get("floatVariable")
+    if not (isinstance(target, dict) and target.get("var")):
+        return None
+    if action["action"] in FLOAT_EASES:
+        return {"op": "float", "var": target["var"], "from": _value(params.get("fromValue")),
+                "to": _value(params.get("toValue")), "time": _seconds(params.get("time")),
+                "ease": _value(params.get("easeType")), "delay": _seconds(params.get("delay"))}
+    curve = params.get("animCurve")
+    if not (isinstance(curve, dict) and curve.get("keys")):
+        return None
+    op = {"op": "float", "var": target["var"], "keys": curve["keys"]}
+    if action["action"] == "AnimateFloatV2":
+        for name in ("time", "speed", "calculation", "ignoreCurveOffset"):
+            if (value := _value(params.get(name))) is not None:
+                op[name] = value
+        op["delay"] = _seconds(params.get("delay"))
+    return op
+
+
+def curve_length(action: dict) -> float:
+    """How long an AnimateFloat runs: its curve's last key; an AnimateFloatV2 its delay plus its `time` (else the
+    curve's) divided by its `speed`."""
+    params = action["params"]
+    if action["action"] != "AnimateFloatV2":
+        return curve_end(params.get("animCurve"))
+    duration = _value(params.get("time"))
+    speed = _value(params.get("speed")) or 1.0
+    duration = float(duration) if isinstance(duration, int | float) else curve_end(params.get("animCurve"))
+    return _seconds(params.get("delay")) + duration / float(speed)
+
+
 def node_op(action: dict, owner: str) -> dict | None:
     """One action as an op `{op, node|var, delay, ...}`, or None for actions particles do not need."""
+    if action["action"] in (*FLOAT_CURVES, *FLOAT_EASES):
+        return float_op(action) if action.get("enabled", True) else None
     kind = NODE_OPS.get(action["action"])
     if kind is None or not action.get("enabled", True):
         return None
@@ -272,10 +325,29 @@ def node_op(action: dict, owner: str) -> dict | None:
     op: dict = {"op": kind, **target}
     if kind in ("play", "stop"):
         op["children"] = bool(_value(params.get("m_IncludeChildren")))
+    elif kind == "show" and action["action"].startswith("Actor"):
+        # the actor with everything on it (ActorSetVisibility), or as the recursive action says
+        op["visible"] = bool(_value(params.get("m_Visible")))
+        op["children"] = bool(_value(params.get("m_IncludeChildren", True)))
+        op["actor"] = True
     elif kind == "show":
         op["visible"] = bool(_value(params.get("visible")))
         op["children"] = action["action"] == "SetVisibilityRecursiveAction" and bool(
             _value(params.get("includeChildren", True)))
+    elif kind == "addClip":
+        op["name"] = _value(params.get("animationName"))
+        clip = params.get("animationClip")
+        if isinstance(clip, dict) and clip.get("clip"):
+            op["clip"] = clip["clip"]
+    elif kind == "material":
+        is_float = action["action"] == "SetMaterialFloat"
+        value = params.get("floatValue" if is_float else "color")
+        op["prop"] = _value(params.get("namedFloat" if is_float else "namedColor"))
+        op["index"] = _value(params.get("materialIndex")) or 0
+        from_variable = isinstance(value, dict) and value.get("var")
+        op["value"] = {"var": value["var"], "value": value.get("value")} if from_variable else _value(value)
+        if _value(params.get("everyFrame")):
+            op["everyFrame"] = True
     elif kind == "active":
         op["value"] = bool(_value(params.get("activate")))
         op["children"] = bool(_value(params.get("recursive")))
@@ -290,12 +362,18 @@ def node_op(action: dict, owner: str) -> dict | None:
             vector_name = "vector"
         reference = params.get(source) if source else None
         vector = params.get(vector_name)
+        axes = [params.get(axis) for axis in "xyz"]
         if isinstance(reference, dict) and ("node" in reference or reference.get("var")):
             op["to"] = {"node": reference["node"]} if "node" in reference else {"var": reference["var"]}
         elif isinstance(vector, dict) and vector.get("var"):  # set by the game's code (the hero's position)
             op["to"] = {"var": vector["var"], "value": vector.get("value")}
+        elif all(isinstance(a, dict) and a.get("var") for a in axes) and len({a["var"] for a in axes}) == 1:
+            # x, y and z read one FSM variable (an AnimateFloat drives it: the coin's CoinScale): uniform, by name
+            op["to"] = {"var": axes[0]["var"], "value": axes[0].get("value")}
         else:
             op["to"] = _vector(params, vector_name)
+        if _value(params.get("everyFrame")):
+            op["everyFrame"] = True
         if "space" in params:
             op["space"] = _value(params["space"])  # UnityEngine.Space: 0 world, 1 self (local)
         if action["action"].startswith("iTween"):
@@ -315,8 +393,8 @@ ClipLength = Callable[[str, dict | None], float | None]  # (clip name, the actio
 
 def state_length(state: dict, clip_length: ClipLength = lambda name, target: None, owner: str = "") -> float:
     """How long a state runs before FINISHED: its Wait (a RandomWaitAction at its longest), else the longest tween or
-    ease, else a played clip's length (AnimationPlaythroughAction waits for its clip, looked up on the node it plays
-    on). Sounds are not timed: their length is not in the FSM."""
+    ease, else a played clip's length (AnimationPlaythroughAction and PlayAnimation wait for their clip, looked up on
+    the node it plays on). Sounds are not timed: their length is not in the FSM."""
     actions = [a for a in state["actions"] if a.get("enabled", True)]
     waits = [_seconds(a["params"].get("time")) for a in actions if a["action"] == "Wait"]
     waits += [max(_seconds(a["params"].get("m_MinTime")), _seconds(a["params"].get("m_MaxTime"))) for a in actions
@@ -328,8 +406,10 @@ def state_length(state: dict, clip_length: ClipLength = lambda name, target: Non
         params = action["params"]
         if action["action"].startswith(TIMED_ACTIONS) and "time" in params:
             longest = max(longest, _seconds(params.get("delay")) + _seconds(params.get("time")))
-        elif action["action"] == "AnimationPlaythroughAction":
-            name = _value(params.get("m_AnimName")) or ""
+        elif action["action"] in FLOAT_CURVES:
+            longest = max(longest, curve_length(action))
+        elif action["action"] in ("AnimationPlaythroughAction", "PlayAnimation"):
+            name = _value(params.get("m_AnimName", params.get("animName"))) or ""
             longest = max(longest, clip_length(name, _target(action, owner)) or 0.0)
     return longest
 
@@ -359,6 +439,11 @@ def timeline(fsm: dict, entry: str | None, owner: str, branch: dict[str, str] | 
     transitions), `event` (one waiting for an event) or `loop` (back at a state it ran, or STEP_LIMIT)."""
     states = {state["name"]: state for state in fsm["states"]}
     branch = branch or {}
+    added: dict[tuple, str] = {}  # (target, name) -> clip id an AddAnimationClip gave the target under that name
+
+    def length_of(name: str, target: dict | None) -> float | None:
+        key = (tuple(sorted((target or {}).items())), name)
+        return clip_length(name, {"clip": added[key]} if key in added else target)
     name: str | None = entry_state(fsm, entry)
     t = 0.0
     ops: list[dict] = []
@@ -370,7 +455,11 @@ def timeline(fsm: dict, entry: str | None, owner: str, branch: dict[str, str] | 
         for op in state_ops(state, owner):
             delay = op.pop("delay", 0.0)
             ops.append({"t": round(t + delay, 6), **op, "state": name})
-        length = state_length(state, clip_length, owner)
+        for op in state_ops(state, owner):
+            if op["op"] == "addClip" and op.get("clip"):
+                target = {k: op[k] for k in ("node", "var") if k in op}
+                added[(tuple(sorted(target.items())), op["name"])] = op["clip"]
+        length = state_length(state, length_of, owner)
         event = branch.get(name, "FINISHED")
         following = next((tr["to"] for tr in state["transitions"] if tr["event"] == event), None)
         last = state
