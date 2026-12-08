@@ -78,11 +78,12 @@ describe('the tavern actions by the client\'s data (P2g supers)', () => {
   const sell = tavern.steps.findIndex((s) => s.frame.kind === 'Sell');
   const buy = tavern.steps.findIndex((s) => s.frame.kind === 'Buy');
 
-  it('a sale: the minion hidden at once (no flight to Bob), its coins where it stood, the coin to our hero', () => {
+  it('a sale: the minion hidden at once (no flight to Bob), its coins burst on our hero (recording 189.617), the coin to our hero', () => {
     const tl = steps.timeline(sell);
     expect(sceneAt(tl, 1).objects.c6).toBeUndefined();
     const fx = fxEvents(tl, tavern.steps[sell] as BgStep, sell);
-    expect(fx.find((e) => e.effect === 'sell')?.place.at).toEqual([steps.snapshot(sell - 1).objects.c6?.x, steps.snapshot(sell - 1).objects.c6?.y, steps.snapshot(sell - 1).objects.c6?.z]);
+    const hero = steps.snapshot(sell - 1).objects.c1;
+    expect(fx.find((e) => e.effect === 'sell')?.place.at).toEqual([hero?.x, (hero?.y ?? 0) + (hero?.lift ?? 0), hero?.z]);
     expect(fx.find((e) => e.effect === 'coins.sell')).toMatchObject({ start: 0, place: { at: [0, 0, 0], yaw: 0, scale: 1 } });
   });
 

@@ -76,6 +76,8 @@ function floatKeys(o: NodeOp): ClipKey[] | null {
 }
 
 const KEYS = new WeakMap<NodeOp, ClipKey[] | null>();
+/** A frame of the client (s): a tween no longer than it is done in its first frame. */
+const ONE_FRAME = 1 / 60;
 const ONE: number[] = [0];
 
 /** The value of a variable at `t` from its `float` ops (an AnimateFloat curve, an EaseFloat), else its default. */
@@ -302,10 +304,13 @@ export class NodeRig {
     if (k === this.playingCount) this.playingCount++;
   }
 
-  /** A tween's share at `t` of an op over its `time` with its ease. */
+  /**
+   * A tween's share at `t` of an op over its `time` with its ease. One shorter than a frame is done in its first frame,
+   * as iTween does (the coins' container goes to its place in 0.01 s before their coin starts from it).
+   */
   private share(o: NodeOp, t: number): number {
     const time = o.time ?? 0;
-    return time > 0 ? easeOf(o.ease, (t - o.t) / time) : 1;
+    return time > ONE_FRAME ? easeOf(o.ease, (t - o.t) / time) : 1;
   }
 
   private moveNode(o: NodeOp, i: number, t: number): void {
@@ -323,13 +328,16 @@ export class NodeRig {
     }
   }
 
-  /** A world coordinate (the place's space) as the node's local one along axis `k`, through its parents' scale. */
+  /**
+   * A world coordinate (the place's space) as the node's local one along axis `k`, through its parents' place and
+   * scale as the ops have set them by now (the sold coin's container moved to Bob: the coin flies from there).
+   */
   private toLocal(i: number, k: number, v: number): number {
     let off = 0, scale = 1;
     for (let p = this.transforms[i]?.parent ?? -1; p >= 0; p = this.transforms[p]?.parent ?? -1) {
-      const tr = this.transforms[p] as NodeTransform;
-      off = off * (tr.s[k] ?? 1) + (tr.p[k] ?? 0);
-      scale *= tr.s[k] ?? 1;
+      const l = this.local[p] as Local;
+      off = off * (l.s[k] ?? 1) + (l.p[k] ?? 0);
+      scale *= l.s[k] ?? 1;
     }
     return scale !== 0 ? (v - off) / scale : v;
   }

@@ -361,8 +361,11 @@ export async function loadFx(
   return fx;
 }
 
-/** Effects whose meshes the scene draws (the others' meshes are not drawn: their particles stand for them). */
-const MESH_EFFECTS: ReadonlySet<string> = new Set(['hero.death', 'coins.sell']);
+/**
+ * Effects whose meshes the scene draws (the others' meshes are not drawn: their particles stand for them); the coin of
+ * a purchase flies as the recording shows (34.85 -> 35.2), the same mesh as a sale's.
+ */
+const MESH_EFFECTS: ReadonlySet<string> = new Set(['hero.death', 'coins.sell', 'coins.buy']);
 /**
  * Meshes left out by the recording: a knocked-out opponent's socket shows the board's own orange, no brown crater
  * (880.2-881.15; the prefab's `EndGame_CraterPlayer` is the player's).

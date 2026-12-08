@@ -82,6 +82,26 @@ describe('the meshes of an effect posed by its ops', () => {
     expect(pos(at(rig, 0.15).world, 4)).toEqual([-3.9, 0.25, -4.05]);
   });
 
+  it('a coin flies from where its container was put (QA on hs-assets-next: from Bob down the middle, 189.6-189.87)', () => {
+    // `Bacon_Sell_AE_CoinThrow`: the container to Bob in 0.01 s, the coin (0.4 over it) to our hero in the world.
+    const R = 'Bacon_Sell_AE_CoinThrow';
+    const ops: NodeOp[] = [
+      { t: 0, op: 'move', node: `${R}/GameObjectContainer`, to: [-7.8, 0.5, -0.9], space: 0, time: 0.01, ease: 21 },
+      { t: 0, op: 'show', node: `${R}/GameObjectContainer/Coin_mesh`, visible: true },
+      { t: 0, op: 'move', node: `${R}/GameObjectContainer/Coin_mesh`, to: [-7.8, 0.5, -8.1], space: 0, time: 0.3, ease: 21 },
+    ];
+    const sell: NodeEffectData = {
+      prefab: R, length: 0, runLength: 0, span: 0.3, systems: [], materials: [],
+      transforms: [T(R, -1), T(`${R}/GameObjectContainer`, 0), T(`${R}/GameObjectContainer/Coin_mesh`, 1, [0, 0.4, 0])] as never,
+      nodes: [{ path: `${R}/GameObjectContainer/Coin_mesh`, t: 2, mesh: 'coin', mats: ['m'], visible: false }],
+      ops,
+    };
+    const rig = new NodeRig(sell, new Map());
+    expect(pos(at(rig, 0).world, 2)).toEqual([-7.8, 0.9, -0.9]);
+    expect(pos(at(rig, 0.3).world, 2)).toEqual([-7.8, 0.5, -8.1]);
+    for (const t of [0.05, 0.1, 0.15, 0.2, 0.25]) expect(pos(at(rig, t).world, 2)[0]).toBe(-7.8);
+  });
+
   it('the meshes of a playing event: shown as posed, the portrait slot taking the card\'s art', () => {
     const geo = new THREE.BufferGeometry();
     const tex = new THREE.Texture();

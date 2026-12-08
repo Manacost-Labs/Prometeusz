@@ -69,6 +69,22 @@ describe('loading the meshes of the effects (review P4h M2)', () => {
   });
 });
 
+describe('the coin of a purchase (QA on hs-assets-next: recording 34.85 -> 35.2)', () => {
+  it('coins.buy gets its coin mesh as coins.sell does (no clip needed: its ops move it)', async () => {
+    const coin = (root: string): unknown => ({
+      prefab: root, length: 0.95, runLength: 0.95, span: 1.35, systems: [], materials: [],
+      transforms: [T(root, -1), T(`${root}/GameObjectContainer`, 0), T(`${root}/GameObjectContainer/Coin_mesh`, 1)],
+      nodes: [{ path: `${root}/GameObjectContainer/Coin_mesh`, t: 2, mesh: 'coin', mats: ['m'], visible: false }],
+      ops: [
+        { t: 0, op: 'show', node: `${root}/GameObjectContainer/Coin_mesh`, visible: true },
+        { t: 0, op: 'move', node: `${root}/GameObjectContainer/Coin_mesh`, to: [-7.8, 0.5, -0.9], space: 0, time: 0.35, ease: 21 },
+      ],
+    });
+    const fx = await loadFx(Promise.resolve({ version: 1, effects: { 'coins.buy': coin('Bacon_Purchase_AE_CoinThrow') } } as unknown as ParticlesDoc), POOLS, BASE, new Set(['coins.buy']), texture);
+    expect(fx?.rigs.get('coins.buy')?.nodes.map((n) => n.mesh)).toEqual(['coin']);
+  });
+});
+
 describe('the meshes of the effects in the frames (review P4h m6)', () => {
   const replay = synthetic([
     'E 1 L PLAY 0 TB_BaconShop_HERO_01 HERO HEALTH=30', 'T 1 10', 'F 1 20', 'E 6 O PLAY 0 BG20_HERO_102 HERO HEALTH=30 DAMAGE=20',
