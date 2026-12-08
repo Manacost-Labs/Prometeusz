@@ -181,15 +181,15 @@ export class SceneFx {
     }
   }
 
-  /** The meshes made for the warm-up compile, freed once it is done. */
+  /**
+   * The meshes made for the warm-up compile: out of the graph once it is done, their materials kept until the scene's
+   * end, so a program no other material uses (the cracks' `AdditivePower`) never links again while a step plays (P4i).
+   */
   private warming: EffectMeshes[] = [];
 
   showAll(on: boolean): void {
     this.world.showAll(on);
-    if (!on) {
-      for (const m of this.warming) m.dispose();
-      this.warming = [];
-    }
+    if (!on) for (const m of this.warming) m.group.removeFromParent();
   }
 
   /** The instance of an event, built the first time a frame draws it (null for an effect the pack lacks). */
