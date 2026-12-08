@@ -96,7 +96,9 @@ export function folderHandler(root: string, cache: (relative: string) => string,
       res.setHeader('Content-Length', chosen?.size ?? size);
       res.setHeader('Cache-Control', cache(served.relative));
       if (chosen) res.setHeader('Content-Encoding', chosen.coding);
-      if (copies.length > 0) res.setHeader('Vary', 'Accept-Encoding');
+      // Vite's CORS middleware may have said Vary: Origin already.
+      const vary = res.getHeader('Vary');
+      if (copies.length > 0) res.setHeader('Vary', vary === undefined ? 'Accept-Encoding' : `${String(vary)}, Accept-Encoding`);
       if (req.method === 'HEAD') {
         res.end();
         return;

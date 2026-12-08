@@ -104,7 +104,10 @@ describe('the pack\'s compressed copies', () => {
     writeFileSync(join(dir, 'scene', 'mesh', 'a.bin.gz'), gzipSync(mesh));
     writeFileSync(join(dir, 'plain.json'), '{}');
     const handle = folderHandler(dir, () => 'public, max-age=3600');
-    server = createServer((req, res) => { void handle(req, res, () => undefined); });
+    server = createServer((req, res) => {
+      if (req.url?.startsWith('/scene/')) res.setHeader('Vary', 'Origin'); // as Vite's CORS middleware does
+      void handle(req, res, () => undefined);
+    });
     await new Promise<void>(done => server.listen(0, '127.0.0.1', done));
     port = (server.address() as AddressInfo).port;
   });
@@ -156,6 +159,7 @@ describe('the pack\'s compressed copies', () => {
       const plain = await get('/plain.json', 'br, gzip');
 
       expect(coded.headers['content-encoding']).toBe('gzip');
+      expect(coded.headers['vary']).toBe('Origin, Accept-Encoding');
       expect(coded.headers['content-type']).toBe('application/octet-stream');
       expect(coded.body.equals(gzipSync(mesh))).toBe(true);
       expect(plain.headers['content-encoding']).toBeUndefined();
