@@ -29,7 +29,9 @@ from hp_assets.manifest import lossy_webp, write_if_changed
 
 ART_URL = "https://art.hearthstonejson.com/v1/512x/{card_id}.jpg"
 HSJSON_SOURCE = "hsjson:art/512x/{cardId}"
-PORTRAIT_BUNDLES = "cardtexture_*-texture-*.unity3d"
+# Where portraits are looked for, in order: a portrait no cardtexture bundle holds is looked for among the premium
+# portraits (37.2: BG22_HERO_201_SKIN_F's GUID names a texture of portpremium_*).
+PORTRAIT_BUNDLES = ("cardtexture_*-texture-*.unity3d", "portpremium_*-texture-*.unity3d")
 CARDDEF_BUNDLES = "carddef_*.unity3d"
 EXCLUDED_TYPES = ("ENCHANTMENT",)  # the replay recorder never writes enchantments (Hearthpulse, 05.12)
 MISSING_DAYS = 7
@@ -43,7 +45,8 @@ CARDDEF_FIELDS = ("m_PortraitTexturePath", "m_LeaderboardTileFullPortraitPath", 
 # The form of `carddefs-<build>.json`; raise it with CARDDEF_FIELDS or the form of a value (2: the reference with its
 # GUID, P2i), so an older cache is read again rather than silently lacking a field.
 CARDDEFS_VERSION = 2
-# The form of `portraits-<build>.json` (where each portrait was found); 2: keyed by GUID, with the object's name (P2i)
+# The form of `portraits-<build>.json` (where each portrait was found); 2: keyed by GUID, with the object's name and
+# the digest of its file (P2i)
 PORTRAITS_VERSION = 2
 
 
@@ -171,6 +174,17 @@ def scanned(client, bundles: list[Path], wanted: set[str], jobs: int, guard) -> 
         pool.shutdown(cancel_futures=True)
 
 
+def shared_files(by_key: dict[str, list[str]], known: dict[str, list | None]) -> dict[str, str]:
+    """Key -> the card its file is named after: the first card of all keys found whose files hold the same bytes (37.2:
+    a golden card and its normal one name two textures of the same pixels under two GUIDs), else its own first card."""
+    first: dict[str, str] = {}
+    for key, cards in by_key.items():
+        if known.get(key):
+            digest = known[key][4]
+            first[digest] = min(first.get(digest, cards[0]), cards[0])
+    return {key: first[known[key][4]] if known.get(key) else cards[0] for key, cards in by_key.items()}
+
+
 def client_art(client, card_ids: set[str], art_dir: Path, cache: Path, jobs: int, guard=no_guard,
                again: bool = False) -> dict:
     """Card id -> ArtFile for the cards whose portrait the client has. Where each texture was found (or that it was
@@ -183,31 +197,36 @@ def client_art(client, card_ids: set[str], art_dir: Path, cache: Path, jobs: int
     known_path = cache / f"portraits-{client.build}.json"
     kept = json.loads(known_path.read_text(encoding="utf-8")) if known_path.is_file() else {}
     known: dict[str, list | None] = kept["textures"] if kept.get("version") == PORTRAITS_VERSION else {}
-    todo = {key for key, cards in by_key.items() if known.get(key, []) is not None
-            and (again or key not in known or not (art_dir / f"{cards[0]}.webp").is_file())}
-    bundles = client.bundles(PORTRAIT_BUNDLES)
+    files = shared_files(by_key, known)
+    todo = {key for key in by_key if known.get(key, []) is not None
+            and (again or key not in known or not (art_dir / f"{files[key]}.webp").is_file())}
+    passes = [client.bundles(pattern) for pattern in PORTRAIT_BUNDLES]
     if todo and all(key in known for key in todo):
-        bundles = [b for b in bundles if b.name in {known[key][0] for key in todo}]
+        places = {known[key][0] for key in todo}
+        passes = [[b for b in bundles if b.name in places] for bundles in passes]
     if todo:
         art_dir.mkdir(parents=True, exist_ok=True)
         written: set[str] = set()
-        for found in scanned(client, bundles, todo, jobs, guard):
-            for key, bundle, name, width, height, data in found:
-                if key not in written:  # the first bundle in name order wins, as the index does
-                    write_if_changed(art_dir / f"{by_key[key][0]}.webp", data)
-                    known[key] = [bundle, name, width, height]
-                    written.add(key)
+        for bundles in passes:
+            for found in scanned(client, bundles, todo - written, jobs, guard) if todo - written else ():
+                for key, bundle, name, width, height, data in found:
+                    if key not in written:  # the first bundle in name order wins, as the index does
+                        write_if_changed(art_dir / f"{by_key[key][0]}.webp", data)
+                        known[key] = [bundle, name, width, height, hashlib.sha256(data).hexdigest()]
+                        written.add(key)
         for key in todo - written:
             known.setdefault(key, None)
         cache.mkdir(parents=True, exist_ok=True)
         write_if_changed(known_path, json.dumps({"version": PORTRAITS_VERSION, "textures": known}, sort_keys=True,
                                                 indent=0).encode("utf-8"))
+    files = shared_files(by_key, known)
+    owner = {cards[0]: key for key, cards in by_key.items()}
     result = {}
     for key, cards in by_key.items():
-        if known.get(key) and (art_dir / f"{cards[0]}.webp").is_file():
-            bundle, name, width, height = known[key]
+        if known.get(key) and (art_dir / f"{files[key]}.webp").is_file():
+            bundle, name, width, height, _ = known[owner[files[key]]]
             for card in cards:
-                result[card] = ArtFile(cards[0], f"{bundle}:{name}", width, height)
+                result[card] = ArtFile(files[key], f"{bundle}:{name}", width, height)
     return result
 
 

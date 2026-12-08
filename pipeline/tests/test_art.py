@@ -126,6 +126,35 @@ def test_the_file_is_labelled_by_the_texture_the_guid_names_not_by_the_carddefs_
     assert result["BG19_010"].source == f"{PORTRAITS_A}:HS26-001_N"
 
 
+def test_two_guids_of_the_same_pixels_share_one_file_named_after_the_first_card(tmp_path):
+    """37.2: 47 golden cards name a texture of their own whose pixels are their normal card's: one file, not two."""
+    fake = client()
+    fake.files[CARDDEF] = [*fake.files[CARDDEF][:2], *carddef(20, "BG19_010_G", "HS26-001_M.tif:ffff"),
+                           *fake.files[CARDDEF][4:]]
+    fake.files[PORTRAITS_B] = bundle((13, "HS26-050_M", "dddd", "blue"), (14, "HS26-001_M", "ffff", "red"))
+    result = art.client_art(fake, BG, tmp_path / "art", tmp_path / "cache", jobs=1)
+    assert result["BG19_010_G"] == result["BG19_010"] == art.ArtFile("BG19_010", f"{PORTRAITS_A}:HS26-001_M", 512, 512)
+    again = client()
+    again.files.update(fake.files)
+    assert art.client_art(again, BG, tmp_path / "art", tmp_path / "cache", jobs=1) == result
+    assert again.opened == []  # the copy is not looked for again
+
+
+def test_a_portrait_no_cardtexture_bundle_holds_is_found_among_the_premium_ones(tmp_path):
+    """37.2: BG22_HERO_201_SKIN_F's GUID names a texture of a portpremium bundle; those open only for what is left."""
+    premium = "portpremium_base_global-00000001-texture-0.unity3d"
+    fake = client()
+    fake.files[premium] = bundle((21, "HS26-404_M", "bbbb", "green"))
+    result = art.client_art(fake, BG, tmp_path / "art", tmp_path / "cache", jobs=1)
+    assert result["BGS_004"].source == f"{premium}:HS26-404_M"
+    assert fake.opened == [CARDDEF, PORTRAITS_A, PORTRAITS_B, premium]
+    found = client()
+    found.files[premium] = bundle((21, "HS26-404_M", "bbbb", "green"))
+    found.files[PORTRAITS_B] = bundle((13, "HS26-050_M", "dddd", "blue"), (22, "HS26-404_M", "bbbb", "green"))
+    art.client_art(found, BG, tmp_path / "other" / "art", tmp_path / "other" / "cache", jobs=1)
+    assert premium not in found.opened
+
+
 def test_a_kept_list_of_the_earlier_form_or_none_at_all_finds_every_portrait_again(tmp_path):
     """The list of P2h is keyed by name: the build of P2i reads every bundle once and writes the right texture over a
     file the name took (the staging's hard link breaks, the live pack keeps its file). A lost list does not hand the
