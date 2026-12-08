@@ -243,6 +243,11 @@ export const SPAWN_IN = { peak: 133, hold: 167, down: 250, hover: 567, land: 667
 export const PART = {
   /** A bought card on its way to the hand once released: recording 34.3 -> 34.6 s (0.2-0.3 s); the drag is the player's. */
   buyFlight: 250,
+  /**
+   * A purchase's coin (`coins.buy`) leaves our hero this long after the bought card's flight is over: it bursts at Bob
+   * 0.23 s after the card is in the hand (QA P4h: the card in 2098-2102, the burst 2114; P4i).
+   */
+  buyCoin: 230,
   /** A sale's coin (`coins.sell`: 0.3 s from Bob to our hero) lands: the gold changes then (P2g data). */
   sellCoin: 300,
   playFlight: 350,

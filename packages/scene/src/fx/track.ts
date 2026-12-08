@@ -321,10 +321,10 @@ function build(tl: Timeline, step: BgStep, index: number, times: FxTimes): FxEve
     if (o) add('trigger', actor, 0, placeOf(o));
   }
 
-  // The tavern: a purchase's coin flies from our hero to Bob and bursts there (`coins.buy`, its moves in the world's
-  // space; recording 34.85 -> 35.2); a sale's coins burst on our hero as Bob's coin flies down to it (`sell` and
+  // The tavern: a purchase's coin flies from our hero to Bob and bursts there once the card is in the hand
+  // (`coins.buy`, its moves in the world's space; recording 34.93 -> 35.23); a sale's coins burst on our hero as Bob's coin flies down to it (`sell` and
   // `coins.sell`: recording 189.6 -> 189.87, the burst from 189.617, not where the minion stood); a freeze sweeps Bob's row.
-  if (kind === 'Buy') add('coins.buy', '', PART.buyFlight - COINS_AT, { at: [0, 0, 0], yaw: 0, scale: 1 });
+  if (kind === 'Buy') add('coins.buy', '', PART.buyFlight + PART.buyCoin - COINS_AT, { at: [0, 0, 0], yaw: 0, scale: 1 });
   if (kind === 'Sell' && actor) {
     const hero = Object.values(prev.objects).find((o) => o.kind === 'hero' && o.side === 'L');
     if (hero) add('sell', actor, 0, placeOf(hero));
