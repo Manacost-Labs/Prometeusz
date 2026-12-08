@@ -116,7 +116,7 @@ export class SceneFx {
   private readonly carry: number;
   /** What the steps' events take from the effects' FSMs (`hero.death`'s State 3). */
   readonly times: FxTimes;
-  /** The effects that show meshes of their own, posed by their ops and clips (the crater, the debris, the coin). */
+  /** The effects that show meshes of their own, posed by their ops and clips (the hero's debris, the coin). */
   readonly rigs: ReadonlyMap<string, NodeRig>;
   private readonly meshes = new Map<FxEvent, { m: EffectMeshes; used: number }>();
   private readonly meshAssets: MeshAssets | null;

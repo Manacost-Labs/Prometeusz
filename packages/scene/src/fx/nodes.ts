@@ -1,6 +1,6 @@
 // The mesh renderers of an effect's prefab, posed by its FSM's ops and clips (P2g ops, docs/assets.md "Particles":
-// show, active, move, moveBy, position, scale, rotate, anim, float): the crater and the flying debris of a knocked-out
-// hero, the sold coin. A pose is a pure function of the effect's time: the frame of a step is a function of (step, t).
+// show, active, move, moveBy, position, scale, rotate, anim, float): the flying debris of a knocked-out hero, the sold
+// coin. A pose is a pure function of the effect's time and allocates nothing.
 import type { Clip, ClipKey } from '../screens/clips.ts';
 import { sample } from '../screens/clips.ts';
 import type { EffectData, OpData } from './types.ts';
