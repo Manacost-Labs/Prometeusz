@@ -85,12 +85,9 @@ vec3 fx(vec3 c){
 type Family = 'opaque' | 'alpha' | 'additive' | 'premultiplied' | 'multiply';
 
 /**
- * Layer 1 of `Uber/UberCardBack` with `_LAYER1_FLOWMAP` (the flame of the first place's crown and of its end frame's
- * wings, P2g): `_Layer1_Tex` x `_Layer1_Color` x its alpha, blended by `_Layer1_Blend` (x: + c, y: + base x c) where
- * `_MaskTex` has the channel `_Layer1_Mask`, as the pixel program does (docs/assets.md "Leaderboard"). Its UV moves by
- * the flow map `_Layer1_FlowTex`: two phases of the flow, half a cycle apart, mixed (the usual flow-map scroll), the
- * flame rising; the vertex program that does it is not read, so its speeds and strength are set by the recording
- * (14:46, the wings' flames; 0:32.5 the crown): допущение.
+ * Layer 1 of `Uber/UberCardBack` with `_LAYER1_FLOWMAP` (the first place's flame): blended as the pixel program does
+ * (docs/assets.md "Leaderboard"), its UV moved by the flow map in two phases half a cycle apart. The vertex program is
+ * not read: speeds and strength by the recording (14:46) (допущение).
  */
 export const LAYER1_GLSL = /* glsl */ `
 uniform sampler2D l1Tex; uniform sampler2D l1Flow; uniform sampler2D l1Mask;

@@ -13,10 +13,8 @@ export const SCREEN_MS = {
   /** ...and comes down to our hero's place (a pack without the hero's clip, below). */
   heroFly: 300,
   /**
-   * The game's start after the pick (P4h, recording 7.6-9.0): the others go (7.6 -> 7.7), the picked card is our hero
-   * at 7.8 (`swap`), which comes into its socket by `GameStart_HeroSocketIn_player` (`CLIENT.socketIn`, down by 8.27) and
-   * waits there in the dark; the table lights up at 8.9 (`light`) within 0.1 s (`fade`), the Recruit sign whole at
-   * 8.967.
+   * After the pick (recording 7.6-9.0): the picked card is our hero at 7.8 (`swap`), in its socket by 8.27
+   * (`CLIENT.socketIn`), in the dark until the table lights up at 8.9 (`light`) within 0.1 s (`fade`).
    */
   intro: { swap: 200, light: 1300, fade: 100 },
   /** A Discover: the banner and the cards show within 2 frames and the cards grow to their size by 169.93 (169.80 ->). */

@@ -473,11 +473,8 @@ class MinionActor extends Actor {
 }
 
 /**
- * The oval of `Card_Play_Ally`'s card (`RootObject/Card_InPlay_Ally/Mesh`, 37.2: x -0.735..0.771, z -0.973..1.017 in
- * the actor's space) and the red band around it while the minion attacks: about 12 px of a 150 px wide minion
- * (recording 841-880), a solid red fading at its outer edge. The client draws the card's silhouette into its
- * `HighlightState` plane with `Custom/Selection/Highlight`; the silhouette and the attack's red are code, not in the
- * pack: the band follows the card's oval instead (допущение).
+ * The oval of `Card_InPlay_Ally/Mesh` (37.2, actor space) and the red band around it while the minion attacks: about
+ * 12 px of a 150 px minion (recording 841-880). The client's silhouette (`HighlightState`) and red are code (допущение).
  */
 const OVAL = { x: 0.018, z: 0.022, a: 0.735, b: 0.975, band: 0.13 } as const;
 
@@ -738,10 +735,8 @@ const BORDER = { self: [0, 0.596078, 1], enemy: [0.8, 0.254902, 0.254902] } as c
 /** The health bar's fill: the red of the recording (0:32.5, 9:23); the bar's material leaves it to the code. */
 const HEALTH_RED = [0.86, 0.12, 0.1] as const;
 /**
- * The armor share the tile's armor bar (`ArmorBar`, `Custom/BaconLeaderboardArmor` `_Percent`) shows: armor / 21 of the
- * plane, which reaches past both ends of the health bar. Fitted to the recording, the code is not read: the grey's end
- * from the bar's left end is 11 px of 64 at 5 armor (9:08, 30 health or 27 alike), 36 of 63 at 12 (0:14.5, 0:20.5,
- * 1:00), 47 of 62 at 15 (0:14.5).
+ * `ArmorBar`'s `_Percent`: armor / 21 of its plane, fitted to the recording (the code is not read): the grey ends 11 px
+ * from the bar's left end at 5 armor (9:08), 36 of 63 px at 12 (0:20.5), 47 of 62 px at 15 (0:14.5).
  */
 const ARMOR_FULL = 21;
 

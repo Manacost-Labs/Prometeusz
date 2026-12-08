@@ -189,11 +189,6 @@ export class NodeRig {
     this.enabled = new Uint8Array(n);
   }
 
-  /** The effect draws something of its own (a renderer an op or a clip shows). */
-  get drawn(): boolean {
-    return this.nodes.length > 0;
-  }
-
   /** The transform of `path` relative to the prefab root's name, or -1. */
   private index(path: string | undefined): number {
     return path === undefined ? -1 : (this.byPath.get(path) ?? -1);

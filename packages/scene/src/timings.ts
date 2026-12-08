@@ -228,7 +228,6 @@ export const TRIPLE = { center: [-7.92, 4, -4.44], fly: 300, turn: 200, gone: 35
 export const PART = {
   /** A bought card on its way to the hand once released: recording 34.3 -> 34.6 s (0.2-0.3 s); the drag is the player's. */
   buyFlight: 250,
-  sellFlight: 450,
   /** A sale's coin (`coins.sell`: 0.3 s from Bob to our hero) lands: the gold changes then (P2g data). */
   sellCoin: 300,
   playFlight: 350,

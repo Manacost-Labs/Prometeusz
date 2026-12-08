@@ -120,20 +120,17 @@ export class SceneFx {
   readonly times: FxTimes;
   /** The effects that show meshes of their own, posed by their ops and clips (the crater, the debris, the coin). */
   readonly rigs: ReadonlyMap<string, NodeRig>;
-  /** The clips of the effects (their files of `scene/clips/`), for their meshes and the actors they play on. */
-  readonly clips: ReadonlyMap<string, Clip>;
   private readonly meshes = new Map<FxEvent, { m: EffectMeshes; used: number }>();
   private readonly meshAssets: MeshAssets | null;
   /** The art of a card (the portrait slot of a knocked-out hero's debris); the scene sets it. */
   art: ((cardId: string) => THREE.Texture | null) | null = null;
 
-  constructor(defs: ReadonlyMap<string, EffectDef>, assets: FxAssets, nodes?: { rigs: ReadonlyMap<string, NodeRig>; clips: ReadonlyMap<string, Clip>; assets: MeshAssets }) {
+  constructor(defs: ReadonlyMap<string, EffectDef>, assets: FxAssets, nodes?: { rigs: ReadonlyMap<string, NodeRig>; assets: MeshAssets }) {
     this.defs = defs;
     this.world = new ParticleWorld(assets);
     this.carry = Math.max(0, ...[...defs.values()].map((d) => d.horizon)) * 1000;
     this.times = fxTimes(defs);
     this.rigs = nodes?.rigs ?? new Map();
-    this.clips = nodes?.clips ?? new Map();
     this.meshAssets = nodes?.assets ?? null;
     this.world.group.add(this.nodeGroup);
   }
@@ -369,14 +366,13 @@ export async function loadFx(
 const MESH_EFFECTS: ReadonlySet<string> = new Set(['hero.death', 'coins.sell']);
 
 /**
- * The meshes of the effects `MESH_EFFECTS` names among `keys`: their rigs, the clips their ops play (the effect's file
- * of `scene/clips/`, through the clip index), the pool meshes they draw. An effect whose clips do not load keeps its
- * meshes still where the clip would move them.
+ * The meshes of the effects of `MESH_EFFECTS` among `keys`: their rigs, the clips their ops play (the effect's file of
+ * `scene/clips/`, through the clip index) and the pool meshes they draw.
  */
 async function loadNodes(
   doc: ParticlesDoc, keys: readonly string[], pools: FxPools, base: string, meshes: ReadonlyMap<string, PoolMesh>,
   particleMeshes: ReadonlyMap<string, { geo: THREE.BufferGeometry }>, texture: (url: string, clamp: readonly [boolean, boolean]) => THREE.Texture,
-): Promise<{ rigs: Map<string, NodeRig>; clips: Map<string, Clip>; assets: MeshAssets; geometries: THREE.BufferGeometry[] }> {
+): Promise<{ rigs: Map<string, NodeRig>; assets: MeshAssets; geometries: THREE.BufferGeometry[] }> {
   const datas = keys.filter((k) => MESH_EFFECTS.has(k)).map((k) => [k, doc.effects[k] as NodeEffectData] as const)
     .filter(([, d]) => (d.nodes?.length ?? 0) > 0);
   const clips = new Map<string, Clip>();
@@ -426,5 +422,5 @@ async function loadNodes(
     },
     texture: (ref) => texture(ref.url, ref.clamp),
   };
-  return { rigs, clips, assets, geometries: [...geos.values()] };
+  return { rigs, assets, geometries: [...geos.values()] };
 }
