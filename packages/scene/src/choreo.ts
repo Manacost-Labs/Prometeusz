@@ -649,6 +649,8 @@ function choreoCombat(b: Builder, step: BgStep, kind: StepKind, t: Times, heroHi
         const crack = Math.max((t.impact ?? HIT_BEFORE) + VIDEO.heroCrater, 0);
         b.add(knocked.key, 'alpha', crack, 0, 1, 0, 'step', 'crater');
         b.add(knocked.key, 'splat', crack, 0, 1, 0, 'step', 'crater');
+        // Its socket shows the back plate from then on, and only its (QA P4i Q1).
+        b.global('crater', crack, 'crater');
         t.knocked = true;
       }
       break;
@@ -881,6 +883,8 @@ export function choreograph(prev: SceneState, step: BgStep, next: SceneState, ct
   for (const p of ['board', 'phase', 'gold', 'maxGold', 'tier', 'place', 'glow'] as const) {
     if (!b.has('', p)) b.global(p, p === 'board' || p === 'phase' ? 0 : pulseAt, 'stat');
   }
+  // A knocked-out socket keeps its plate while its table stands.
+  if (!b.has('', 'crater')) b.global('crater', b.tracks.find((tr) => tr.key === '' && tr.prop === 'board')?.start ?? 0, 'board');
 
   // A step that only does its own action lasts exactly its table time (AC10).
   const { tracks, duration, carry } = settle(b, own);
@@ -980,6 +984,7 @@ export function sceneAt(tl: Timeline, t: number, into?: SceneState): SceneState 
   g.tier = tl.next.tier;
   g.place = tl.next.place;
   g.glow = tl.next.glow;
+  g.crater = tl.next.crater;
   const globals = byKey.get('');
   if (globals) for (const [prop, list] of globals) g[prop] = evaluate(list, t);
   return out;

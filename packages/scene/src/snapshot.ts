@@ -41,6 +41,8 @@ export interface FrameContext {
    * -> 881.15); our own stays gone on the end screen.
    */
   knockedOut?: number | undefined;
+  /** The side of `knockedOut`: its socket shows its back plate (`SceneState.crater`). */
+  knockedSide?: 'L' | 'O' | undefined;
   /**
    * A hero the fight killed before its end in the log (`knockedOutBefore`): drawn as it was before the deadly damage,
    * alive, until the combat end knocks it out.
@@ -53,6 +55,7 @@ export interface FrameContext {
 /** A knock-out of the combat end `i`: the hero and, when its death came before `f`, the steps that hold it alive. */
 interface KnockOut {
   id: number;
+  side: 'L' | 'O';
   held?: { card: BgCard; from: number } | undefined;
 }
 
@@ -73,7 +76,7 @@ function knockedOutIn(steps: readonly BgStep[], i: number): KnockOut | undefined
   if (before.health + before.armor <= 0) return undefined;
   const after = hero.health + hero.armor <= 0 || hero.dying;
   const diesNext = steps[i + 1]?.changes.some((c) => c.kind === 'die' && c.id === hero.id) ?? false;
-  return after || diesNext ? { id: hero.id } : undefined;
+  return after || diesNext ? { id: hero.id, side } : undefined;
 }
 
 const alive = (c: BgCard): boolean => c.health + c.armor > 0 && !c.dying;
@@ -82,7 +85,7 @@ const alive = (c: BgCard): boolean => c.health + c.armor > 0 && !c.dying;
  * The losing hero whose `V DAMAGE` and `Y` came in `M DEATHS` steps before `f` (7 of the owner's 13 hero deaths, P4i):
  * held as it last was alive from the first frame that shows it dead until the combat end, which knocks it out.
  */
-function knockedOutBefore(steps: readonly BgStep[], start: number, i: number, side: string): KnockOut | undefined {
+function knockedOutBefore(steps: readonly BgStep[], start: number, i: number, side: 'L' | 'O'): KnockOut | undefined {
   for (let j = start + 1; j < i; j++) {
     const step = steps[j] as BgStep;
     const dead = step.frame.cards.find((c) => c.side === side && c.zone === 'PLAY' && c.type === 'HERO' && c.dying
@@ -98,7 +101,7 @@ function knockedOutBefore(steps: readonly BgStep[], start: number, i: number, si
       card = c;
       from = k + 1;
     }
-    return { id: dead.id, held: { card, from } };
+    return { id: dead.id, side, held: { card, from } };
   }
   return undefined;
 }
@@ -119,7 +122,7 @@ export function frameContexts(steps: readonly BgStep[], cards?: CardBook, duos =
   }
   let used = false;
   let glow = false;
-  let knocked: number | undefined;
+  let knocked: KnockOut | undefined;
   let last: string | undefined;
   const outs = new Map<number, KnockOut>();
   const held = new Map<number, BgCard>();
@@ -136,10 +139,10 @@ export function frameContexts(steps: readonly BgStep[], cards?: CardBook, duos =
     if (frame.kind === 'HeroPower') used = true;
     if (frame.kind === 'CombatStart') glow = true;
     if (frame.kind === 'TurnStart' || frame.kind === 'CombatStart') knocked = undefined;
-    if (frame.kind === 'CombatEnd') knocked = outs.get(i)?.id ?? knocked;
+    if (frame.kind === 'CombatEnd') knocked = outs.get(i) ?? knocked;
     return {
       cards, heroPowerUsed: used, nextOpponent: coming[i], lastOpponent: frame.phase === 'Shop' ? last : undefined, glow, duos,
-      knockedOut: knocked, held: held.get(i), minionTypes,
+      knockedOut: knocked?.id, knockedSide: knocked?.side, held: held.get(i), minionTypes,
     };
   });
 }
@@ -329,6 +332,8 @@ export function snapshot(frame: BgFrame, ctx: FrameContext): SceneState {
     tier: frame.tier,
     place: frame.kind === 'End' ? frame.place : 0,
     glow: ctx.glow === true ? 1 : 0,
+    // Until the table turns to a new turn (the board says whether it is drawn).
+    crater: ctx.knockedOut !== undefined ? (ctx.knockedSide ?? '') : '',
     objects,
   };
 }
@@ -367,5 +372,5 @@ export function probes(): Obj[] {
 
 /** The state the game shows before the first step: an empty tavern table. */
 export function emptyState(): SceneState {
-  return { phase: 'Start', board: 'tavern', gold: 0, maxGold: 0, tier: 0, place: 0, glow: 0, objects: {} };
+  return { phase: 'Start', board: 'tavern', gold: 0, maxGold: 0, tier: 0, place: 0, glow: 0, crater: '', objects: {} };
 }

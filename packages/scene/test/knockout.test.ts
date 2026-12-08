@@ -2,10 +2,12 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { BgStep } from '@hearthpulse/hpr';
 import { describe, expect, it } from 'vitest';
-import { sceneAt } from '../src/choreo.ts';
+import { boardTurnAt, sceneAt, type Timeline } from '../src/choreo.ts';
 import { fxEvents, fxTimes, NO_FX_TIMES } from '../src/fx/index.ts';
 import { readParticles, type EffectData } from '../src/fx/types.ts';
 import { EffectDef, EffectInstance } from '../src/fx/world.ts';
+import type { Obj, SceneState } from '../src/model.ts';
+import { plateShown } from '../src/render/view.ts';
 import { StepScenes } from '../src/scene.ts';
 import { PART, VIDEO } from '../src/timings.ts';
 import { synthetic } from './fixtures.ts';
@@ -29,6 +31,16 @@ function combat(lines: string[]): { steps: StepScenes; i: number; step: BgStep }
   const i = replay.steps.findIndex((s) => s.frame.kind === 'CombatEnd');
   return { steps, i, step: replay.steps[i] as BgStep };
 }
+
+// P4i item 3: 7 of the owner's 13 hero deaths have the hit's damage and `Y` in `M DEATHS` steps before `f`
+// (89f72b92d567 lines 3010-3019: `M DEATHS -`, `Y 414`, `V 1 ATK 0`, `V 397 DAMAGE 37`, `M DEATHS -`, `Y 397`, `L ...`,
+// `f WIN 0 10`). The scene shows them as the other order: alive until the combat end, then the hit and the explosion.
+const diesBeforeF = [
+  'E 1 L PLAY 0 TB_BaconShop_HERO_01 HERO HEALTH=30', 'T 1 10', 'F 1 20', 'E 6 O PLAY 0 BG20_HERO_102 HERO HEALTH=30 DAMAGE=27',
+  'E 7 L PLAY 1 BG26_146 MINION ATK=3 HEALTH=3 TECH_LEVEL=1', 'E 8 O PLAY 1 BG26_146 MINION ATK=3 HEALTH=3 TECH_LEVEL=1',
+  'M ATTACK 7 8', 'V 8 DAMAGE 3', 'M DEATHS -', 'Y 8', 'V 1 ATK 0', 'V 6 DAMAGE 37', 'M DEATHS -', 'Y 6',
+  'L 1 - BG20_HERO_102 8 0 0 3', 'f WIN 0 10', 'X 7', 'T 2 60',
+];
 
 /** The data of `hero.death` as the pack holds it, with State 3 at `crater` s (P2g: 0.5; before it: 0). */
 function heroDeath(crater: number): EffectData {
@@ -92,16 +104,6 @@ describe('which hero a combat end knocks out: by the fight\'s end in the log (re
     const early = combat([...head, 'M DEATHS -', 'Y 1', 'f LOSS 5 0', 'X 7', 'X 6', 'R 8']);
     expect(early.steps.contexts[early.i]?.knockedOut).toBe(1);
   });
-
-  // P4i item 3: 7 of the owner's 13 hero deaths have the hit's damage and `Y` in `M DEATHS` steps before `f`
-  // (89f72b92d567 lines 3010-3019: `M DEATHS -`, `Y 414`, `V 1 ATK 0`, `V 397 DAMAGE 37`, `M DEATHS -`, `Y 397`, `L ...`,
-  // `f WIN 0 10`). The scene shows them as the other order: alive until the combat end, then the hit and the explosion.
-  const diesBeforeF = [
-    'E 1 L PLAY 0 TB_BaconShop_HERO_01 HERO HEALTH=30', 'T 1 10', 'F 1 20', 'E 6 O PLAY 0 BG20_HERO_102 HERO HEALTH=30 DAMAGE=27',
-    'E 7 L PLAY 1 BG26_146 MINION ATK=3 HEALTH=3 TECH_LEVEL=1', 'E 8 O PLAY 1 BG26_146 MINION ATK=3 HEALTH=3 TECH_LEVEL=1',
-    'M ATTACK 7 8', 'V 8 DAMAGE 3', 'M DEATHS -', 'Y 8', 'V 1 ATK 0', 'V 6 DAMAGE 37', 'M DEATHS -', 'Y 6',
-    'L 1 - BG20_HERO_102 8 0 0 3', 'f WIN 0 10', 'X 7', 'T 2 60',
-  ];
 
   it('the opponent killed before `f`: knocked out by the combat end, alive and whole in the steps before it', () => {
     const { steps, i } = combat(diesBeforeF);
@@ -206,6 +208,67 @@ describe('a hero knocked out at the combat\'s end', () => {
     expect(fxEvents(steps.timeline(i), step, i).filter((e) => e.effect === 'hero.death')).toHaveLength(1);
     const survived = lost(4);
     expect(fxEvents(survived.steps.timeline(survived.i), survived.step, survived.i).some((e) => e.effect === 'hero.death')).toBe(false);
+  });
+});
+
+describe("a socket's back plate: only the knocked-out hero's (QA P4i Q1)", () => {
+  /** The scene every frame of the step at x1 and at its end. */
+  const frames = (tl: Timeline): { t: number; s: SceneState }[] => {
+    const out: { t: number; s: SceneState }[] = [];
+    for (let t = 0; t < tl.duration; t += 1000 / 60) out.push({ t, s: sceneAt(tl, t) });
+    out.push({ t: tl.duration, s: sceneAt(tl, tl.duration) });
+    return out;
+  };
+
+  it('a lost combat with damage that does not knock out: the opponent flies out to hit, both sockets stay dark', () => {
+    const { steps, i } = lost(4);
+    const tl = steps.timeline(i);
+    const home = steps.snapshot(i).objects.c6 as Obj;
+    let out = false;
+    for (const { t, s } of frames(tl)) {
+      const hero = s.objects.c6;
+      if (hero && (hero.x !== home.x || hero.z !== home.z || hero.lift !== 0)) out = true;
+      expect(s.board, `t ${String(t)}`).toBe('combat');
+      expect(s.crater, `t ${String(t)}`).toBe('');
+      expect(plateShown('O', s) || plateShown('L', s), `t ${String(t)}`).toBe(false);
+    }
+    expect(out).toBe(true);
+    for (let k = 0; k < steps.count; k++) expect(steps.snapshot(k).crater, `step ${String(k)}`).toBe('');
+  });
+
+  it('our hero knocked out: our plate from its crater on, the opponent\'s never; the table turns with it', () => {
+    const { steps, i } = lost(5);
+    const tl = steps.timeline(i);
+    const crack = (tl.impact ?? NaN) + VIDEO.heroCrater;
+    for (const { t, s } of frames(tl)) {
+      expect(s.crater, `t ${String(t)}`).toBe(t < crack ? '' : 'L');
+      expect(plateShown('L', s), `t ${String(t)}`).toBe(t >= crack);
+      expect(plateShown('O', s), `t ${String(t)}`).toBe(false);
+    }
+    expect(steps.snapshot(i).crater).toBe('L');
+    // The new turn: the plate stays while the combat table stands, the tavern has none.
+    const turn = steps.timeline(i + 1);
+    const at = boardTurnAt(turn) ?? NaN;
+    expect(turn.kind).toBe('TurnStart');
+    expect(plateShown('L', sceneAt(turn, at - 1))).toBe(true);
+    for (const t of [at, turn.duration]) expect(sceneAt(turn, t).crater, `t ${String(t)}`).toBe('');
+  });
+
+  it('the opponent knocked out, after `f` or before it: its plate from its crater on, ours never', () => {
+    const after = combat([
+      'E 1 L PLAY 0 TB_BaconShop_HERO_01 HERO HEALTH=30', 'T 1 10', 'F 1 20', 'E 6 O PLAY 0 BG20_HERO_102 HERO HEALTH=30 DAMAGE=20',
+      'E 7 L PLAY 1 BG26_146 MINION ATK=3 HEALTH=3 TECH_LEVEL=1', 'f WIN 0 12', 'V 6 DAMAGE 32', 'Y 6', 'X 7', 'T 2 60',
+    ]);
+    for (const { steps, i } of [after, combat(diesBeforeF)]) {
+      const tl = steps.timeline(i);
+      const crack = (tl.impact ?? NaN) + VIDEO.heroCrater;
+      for (const { t, s } of frames(tl)) {
+        expect(plateShown('O', s), `t ${String(t)}`).toBe(t >= crack);
+        expect(plateShown('L', s), `t ${String(t)}`).toBe(false);
+      }
+      // Every step of the combat before it: dark.
+      for (let k = 0; k < i; k++) expect(steps.snapshot(k).crater, `step ${String(k)}`).toBe('');
+    }
   });
 });
 

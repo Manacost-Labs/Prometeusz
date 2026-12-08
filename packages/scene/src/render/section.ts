@@ -162,9 +162,10 @@ interface PlaceOptions {
 /**
  * BaconBoard's back plates under the sockets (`HeroBackplateB`, orange): off in the combat prefab, yet in a knocked-out
  * opponent's socket in the recording (880.2-881.15, P4i). The combat draws the tavern's as decals after the table: their
- * top (y 0.13) is above the hero zone's point (0.04) where the cracks and debris start.
+ * top (y 0.13) is above the hero zone's point (0.04) where the cracks and debris start. Each shows only in its knocked-out
+ * hero's socket (`Part.socket`, `SceneState.crater`; QA P4i Q1): a living hero's socket stays dark as it flies out to hit.
  */
-const BACK_PLATES = ['HeroBackPlate_opponent', 'HeroBackPlate_player'];
+const BACK_PLATES: Readonly<Record<string, 'L' | 'O'>> = { HeroBackPlate_opponent: 'O', HeroBackPlate_player: 'L' };
 
 function parts(inst: SecInstance, loaded: Loaded, o: PlaceOptions = {}): Part[] {
   const mats = hierarchy(inst, o.keepRoot ?? false, o.poses);
@@ -413,7 +414,8 @@ export async function sectionKit(
     tavern: parts(scene.boards.tavern, l, { keepRoot: true, skip: [GLOW, ...corners.tavern] }),
     combat: [
       ...parts(combat, l, { keepRoot: true, poses: combatPose(combat), skip: corners.combat }),
-      ...parts(scene.boards.tavern, l, { keepRoot: true, only: BACK_PLATES }).map((p) => ({ ...p, decal: true, order: 999 })),
+      ...parts(scene.boards.tavern, l, { keepRoot: true, only: Object.keys(BACK_PLATES) })
+        .map((p) => ({ ...p, decal: true, order: 999, socket: BACK_PLATES[name(p.name)] })),
     ],
   });
   const glow = (l: Loaded): Part[] => parts(scene.boards.tavern, l, { keepRoot: true, all: true, only: [GLOW] });

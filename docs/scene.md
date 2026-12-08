@@ -435,7 +435,9 @@ Where the recording and the client's data part, the scene follows the recording 
 - `hero.death`'s crater (`EndGame_CraterPlayer`, a brown blast) is not drawn: the knocked-out opponent's socket shows
   BaconBoard's orange back plate (`HeroBackPlate_opponent`, `HeroBackplateB`; 880.2-881.15). The combat table has it
   switched off in its prefab (no renderer in the pack), so the combat draws the tavern's plates, as a decal: their top
-  stands above the hero zone's point where the cracks and debris start (P4i). Its debris are drawn with their clip; a mesh whose clip did not load is not
+  stands above the hero zone's point where the cracks and debris start (P4i). A plate shows only in the socket of the
+  hero knocked out, from its crater until the table turns (`SceneState.crater`, `plateShown`); a living hero's empty
+  socket, as it flies out to hit, stays dark (QA P4i Q1). Its debris are drawn with their clip; a mesh whose clip did not load is not
   drawn (its rest pose is the whole hero; review P4h M2).
 - `hero.spawn` / `hero.spawn.opponent` are not played: their data hide the actor 0.68 s behind a glow, the recording
   shows the hero card from 7.8 on. The white-blue sparks of 7.9-8.2 have no source in the pack.

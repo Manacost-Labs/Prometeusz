@@ -105,6 +105,11 @@ export interface SceneState {
   place: number;
   /** The leaderboard frame's glow, 0..1 (on from the first combat, recording 0:13.5). */
   glow: number;
+  /**
+   * The socket whose hero the combat's end knocked out, from its crater on ('' none): the combat table shows that
+   * socket's back plate. An empty socket of a living hero (it flies out to hit) stays dark (QA P4i Q1).
+   */
+  crater: '' | 'L' | 'O';
   objects: Record<string, Obj>;
 }
 
@@ -116,7 +121,7 @@ export type StepProp =
   | 'kind' | 'attack' | 'health' | 'armor' | 'attackTone' | 'healthTone' | 'golden' | 'taunt' | 'reborn'
   | 'poisonous' | 'venomous' | 'windfury' | 'stealth' | 'frozen' | 'deathrattle' | 'used' | 'splatValue' | 'tier'
   | 'cardId' | 'opponent' | 'rank' | 'ours' | 'fighting' | 'maxHealth';
-export type GlobalProp = 'board' | 'gold' | 'maxGold' | 'tier' | 'place' | 'phase' | 'glow';
+export type GlobalProp = 'board' | 'gold' | 'maxGold' | 'tier' | 'place' | 'phase' | 'glow' | 'crater';
 
 export const NUM_PROPS: readonly NumProp[] = [
   'x', 'y', 'z', 'scale', 'rot', 'tilt', 'roll', 'alpha', 'lift', 'pop', 'flash', 'dissolve', 'shield', 'splat',

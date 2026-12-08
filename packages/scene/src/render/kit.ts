@@ -24,6 +24,8 @@ export interface Part {
   order: number;
   /** Drawn without writing depth, as a decal on what is under it (the back plates the combat table borrows). */
   decal?: boolean;
+  /** A socket's back plate: drawn only while that side's hero is knocked out (`plateShown`). */
+  socket?: 'L' | 'O' | undefined;
 }
 
 export interface Template {

@@ -47,7 +47,7 @@ export function fit(w: number, h: number): Viewport {
   return { x: Math.floor((w - vw) / 2), y: Math.floor((h - vh) / 2), w: vw, h: vh };
 }
 
-function boardGroup(parts: readonly Part[], ctx: ActorContext, fx = actorFx()): THREE.Group {
+export function boardGroup(parts: readonly Part[], ctx: ActorContext, fx = actorFx()): THREE.Group {
   const g = new THREE.Group();
   for (const p of parts) {
     const ms = p.mats.map((def) => makeMaterial(def, ctx.tex, fx));
@@ -56,10 +56,16 @@ function boardGroup(parts: readonly Part[], ctx: ActorContext, fx = actorFx()): 
     mesh.matrix.copy(p.matrix);
     mesh.renderOrder = (ms[0]?.userData.queue ?? 2000) * 1000 + p.order;
     if (p.decal) for (const m of ms) m.depthWrite = false;
+    if (p.socket) mesh.userData.socket = p.socket;
     mesh.name = p.name;
     g.add(mesh);
   }
   return g;
+}
+
+/** A socket's back plate shows on the combat table once its hero is knocked out, never under a living one (QA P4i Q1). */
+export function plateShown(socket: unknown, state: Pick<SceneState, 'board' | 'crater'>): boolean {
+  return state.board === 'combat' && state.crater !== '' && state.crater === socket;
 }
 
 const path = (d: string): Path2D => new Path2D(d);
@@ -242,6 +248,8 @@ export class SceneView {
   private readonly root = new THREE.Group();
   private readonly camera: THREE.PerspectiveCamera;
   private readonly boards: { tavern: THREE.Group; combat: THREE.Group };
+  /** The combat table's back plates of the sockets (`plateShown`). */
+  private readonly plates: THREE.Object3D[];
   /** The leaderboard frame's glow (`Bacon_Leaderboard_Frame_glow`), over either board; its fade is the state's glow. */
   private readonly glow: THREE.Group;
   private readonly glowFx = actorFx();
@@ -294,7 +302,8 @@ export class SceneView {
       combat: boardGroup(ctx.kit.boards.combat, ctx.lazy?.(boardTextures('combat')) ?? ctx),
     };
     this.root.add(this.boards.tavern, this.boards.combat);
-    this.glow = boardGroup(ctx.kit.glow ?? [], ctx, this.glowFx);
+    this.plates = this.boards.combat.children.filter((m) => m.userData.socket !== undefined);
+    this.glow =boardGroup(ctx.kit.glow ?? [], ctx, this.glowFx);
     this.glow.visible = false;
     this.root.add(this.glow, this.coins);
 
@@ -406,6 +415,7 @@ export class SceneView {
     // compile() skips hidden objects: both boards, the glow and a coin are shown for it.
     this.boards.tavern.visible = true;
     this.boards.combat.visible = true;
+    for (const m of this.plates) m.visible = true;
     this.glow.visible = true;
     this.setCoins(1, 1);
     // A frame of all of it off screen after each compile: the first draw of a program (three checks its link then,
@@ -454,6 +464,7 @@ export class SceneView {
     }
     this.boards.tavern.visible = state.board === 'tavern';
     this.boards.combat.visible = state.board === 'combat';
+    for (const m of this.plates) m.visible = plateShown(m.userData.socket, state);
     this.glow.visible = state.glow > 0.001;
     this.glowFx.fade.value = state.glow * GLOW_LEVEL;
     const seen = this.seen;

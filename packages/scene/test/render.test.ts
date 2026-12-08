@@ -9,7 +9,7 @@ import type { Kit, Part } from '../src/render/kit.ts';
 import type { MatDef } from '../src/render/materials.ts';
 import { drawPartners, drawStepMarks } from '../src/render/marks-draw.ts';
 import { Digits, type BmFont } from '../src/render/numbers.ts';
-import { coinLevels, Crossfade, freeRenderer, msaaFor } from '../src/render/view.ts';
+import { boardGroup, coinLevels, Crossfade, freeRenderer, msaaFor, plateShown } from '../src/render/view.ts';
 import { templatesOf } from '../src/render/needs.ts';
 import { crossfadeAlpha } from '../src/choreo.ts';
 import { VIDEO } from '../src/timings.ts';
@@ -568,6 +568,32 @@ describe('a hit minion: its health gem jumps, its splat grows whole (review P4f 
     expect(number.parent?.scale.x).toBeCloseTo(0.3, 6);
     a.apply({ ...o, splat: 1.1, splatValue: 2 });
     expect(number.parent?.scale.x).toBeCloseTo(1.1, 6);
+  });
+});
+
+describe("the sockets' back plates on the combat table (QA P4i Q1, review P4i m1)", () => {
+  const plate = (name: string, socket?: 'L' | 'O'): Part => ({
+    name, geometry: new THREE.BufferGeometry(), matrix: new THREE.Matrix4(), mats: [BANNER], portrait: null, order: 999,
+    decal: socket !== undefined, ...(socket ? { socket } : {}),
+  });
+  const g = boardGroup([plate('Table'), plate('Board/HeroBackPlate_opponent', 'O'), plate('Board/HeroBackPlate_player', 'L')], context());
+  const meshes = g.children.filter((m): m is THREE.Mesh => m instanceof THREE.Mesh);
+  const depthWrite = (m: THREE.Mesh): boolean => (m.material as THREE.Material).depthWrite;
+
+  it('a decal writes no depth; each plate knows its socket, the table none', () => {
+    expect(meshes.map((m): unknown[] => [m.name, depthWrite(m), m.userData.socket])).toEqual([
+      ['Table', true, undefined], ['Board/HeroBackPlate_opponent', false, 'O'], ['Board/HeroBackPlate_player', false, 'L'],
+    ]);
+  });
+
+  it("only the knocked-out side's plate, only on the combat table", () => {
+    expect(plateShown('O', { board: 'combat', crater: '' })).toBe(false);
+    expect(plateShown('L', { board: 'combat', crater: '' })).toBe(false);
+    expect(plateShown('O', { board: 'combat', crater: 'O' })).toBe(true);
+    expect(plateShown('L', { board: 'combat', crater: 'O' })).toBe(false);
+    expect(plateShown('L', { board: 'combat', crater: 'L' })).toBe(true);
+    expect(plateShown('O', { board: 'tavern', crater: 'O' })).toBe(false);
+    expect(plateShown(undefined, { board: 'combat', crater: 'O' })).toBe(false);
   });
 });
 

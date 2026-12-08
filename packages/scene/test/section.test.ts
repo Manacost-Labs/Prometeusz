@@ -184,6 +184,23 @@ describe('the combat table in its combat pose (gaps.md B8, S1)', async () => {
   });
 });
 
+describe("the sockets' back plates the combat table borrows from the tavern (P4i, QA P4i Q1, review P4i m1)", async () => {
+  const tavern: SecInstance = {
+    transforms: [{ path: 'Board', parent: -1, ...I }],
+    nodes: [node('Board', 0, ['frame']), node('Board/HeroBackPlate_opponent', 0, ['frame']), node('Board/HeroBackPlate_player', 0, ['frame'])],
+  };
+  const kit = await sectionKit({ ...SCENE, boards: { ...SCENE.boards, tavern } }, FSM, 'http://localhost/replay-assets/b/', () => Promise.resolve(TRIANGLE));
+
+  it('drawn as decals after the combat table, each named by the side of its socket', () => {
+    const plates = kit.boards.combat.filter((p) => p.name.includes('HeroBackPlate_'));
+    expect(plates.map((p) => [p.name, p.socket, p.decal, p.order])).toEqual([
+      ['Board/HeroBackPlate_opponent', 'O', true, 999], ['Board/HeroBackPlate_player', 'L', true, 999],
+    ]);
+    // The combat's own table is no socket.
+    expect(kit.boards.combat.filter((p) => !p.name.includes('HeroBackPlate_')).every((p) => p.socket === undefined && p.decal !== true)).toBe(true);
+  });
+});
+
 describe('the tier flag of Card_Play_Ally (gaps.md S7, B3)', async () => {
   const minion = SCENE.actors.minion as SecInstance;
   const withFlag: SecInstance = {
