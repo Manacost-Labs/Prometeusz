@@ -122,6 +122,14 @@ describe('which hero a combat end knocks out: by the fight\'s end in the log (re
     expect(steps.snapshot(i + 1).objects.c6).toBeUndefined();
   });
 
+  it('a step between its `Y` and `f` (no card of the hero left): it stands there too, then explodes (review P4i m2)', () => {
+    const { steps, i } = combat(diesBeforeF.flatMap((l) => (l === 'Y 6' ? [l, 'M DEATHS -'] : [l])));
+    expect(steps.contexts[i]?.knockedOut).toBe(6);
+    for (const k of [i - 2, i - 1]) expect(steps.snapshot(k).objects.c6?.health, `step ${String(k)}`).toBe(3);
+    expect(steps.timeline(i - 1).tracks.some((t) => t.key === 'c6')).toBe(false);
+    expect(steps.timeline(i).tracks.some((t) => t.key === 'c6' && t.lane === 'crater')).toBe(true);
+  });
+
   it('no false explosion: a hero that dies before `f` of a tie or of a combat its side won, a ghost, a living hero', () => {
     // The fight's end does not say this side lost (a tie; the other result).
     for (const end of ['f TIE 0 0', 'f LOSS 4 0']) {

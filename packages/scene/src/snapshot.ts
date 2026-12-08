@@ -218,6 +218,8 @@ export function snapshot(frame: BgFrame, ctx: FrameContext): SceneState {
   // A hero the fight killed before `f` stands as it last was until the combat end knocks it out (`held`).
   const held = ctx.held;
   const live = frame.cards.flatMap((c) => (held && c.id === held.id ? [held] : c.dying ? [] : [c]));
+  // A step after its `Y` has no card of it left (review P4i m2): it stands there too.
+  if (held && !frame.cards.some((c) => c.id === held.id)) live.push(held);
   const inPlay = (side: string): BgCard[] => live.filter((c) => c.side === side && c.zone === 'PLAY');
 
   // On the hero choice the game shows neither our hero and its power nor the leaderboard (recording 0:02): the
