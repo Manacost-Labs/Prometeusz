@@ -237,7 +237,7 @@ interface Role {
 
 /** The dark of the screens, with our hero's socket left clear while `hole` is on (an ellipse in the table's x, z). */
 const DIM_VERT = /* glsl */ `
-varying vec2 vW; void main(){ vW = (modelMatrix * vec4(position, 1.0)).xz; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`;
+uniform vec2 origin; varying vec2 vW; void main(){ vW = position.xz + origin; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`;
 const DIM_FRAG = /* glsl */ `
 uniform float opacity; uniform float hole; uniform vec3 color; varying vec2 vW;
 void main(){
@@ -347,9 +347,11 @@ export class ScreenActor extends Actor {
   private backdrop(grey: boolean): Role {
     const opacity = { value: 0 };
     const hole = { value: 0 };
+    // The plane's Unity x, z (its root's place; the view mirrors z above it).
+    const origin = { value: new THREE.Vector2() };
     const c = grey ? 0x5a / 255 : 0;
     const mat = new THREE.ShaderMaterial({
-      uniforms: { opacity, hole, color: { value: new THREE.Vector3(c, c, c) } },
+      uniforms: { opacity, hole, origin, color: { value: new THREE.Vector3(c, c, c) } },
       vertexShader: DIM_VERT, fragmentShader: DIM_FRAG,
       // Depth-tested at its height: the table under it darkens, the screen's own parts above it (opaque ones are drawn
       // before any transparent object) stay as they are.
@@ -364,7 +366,7 @@ export class ScreenActor extends Actor {
     const strength = grey ? 0.75 : 0.74;
     return {
       // `used`: our hero is down in its socket after the pick and stays bright in the dark (recording 8.3-8.9).
-      set: (o) => { opacity.value = strength * o.alpha; hole.value = o.used ? 1 : 0; },
+      set: (o) => { opacity.value = strength * o.alpha; hole.value = o.used ? 1 : 0; origin.value.set(o.x, o.z); },
       dispose: () => { mat.dispose(); geo.dispose(); },
     };
   }

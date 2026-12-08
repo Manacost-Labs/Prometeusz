@@ -632,7 +632,7 @@ function choreoCombat(b: Builder, step: BgStep, kind: StepKind, t: Times, heroHi
       const knocked = amount > 0 ? (won ? theirs : ours) : undefined;
       if (knocked && !b.after(knocked.key)) {
         const crack = Math.max((t.impact ?? HIT_BEFORE) + VIDEO.heroCrater, 0);
-        b.add(knocked.key, 'alpha', crack, VIDEO.vanish, 1, 0, 'linear', 'crater');
+        b.add(knocked.key, 'alpha', crack, 0, 1, 0, 'step', 'crater');
         b.add(knocked.key, 'splat', crack, 0, 1, 0, 'step', 'crater');
         t.knocked = true;
       }

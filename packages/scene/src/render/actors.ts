@@ -474,9 +474,9 @@ class MinionActor extends Actor {
 
 /**
  * The oval of `Card_InPlay_Ally/Mesh` (37.2, actor space) and the red band around it while the minion attacks: about
- * 12 px of a 150 px minion (recording 841-880). The client's silhouette (`HighlightState`) and red are code (допущение).
+ * 13 px of a 150 px minion (recording 842, 858, 878). The client's silhouette (`HighlightState`) and red are code (допущение).
  */
-const OVAL = { x: 0.018, z: 0.022, a: 0.735, b: 0.975, band: 0.13 } as const;
+const OVAL = { x: 0.018, z: 0.022, a: 0.735, b: 0.975, band: 0.22 } as const;
 
 const OUTLINE_FRAG = /* glsl */ `
 uniform float uFade; uniform float strength; varying vec2 vUv;
@@ -486,7 +486,7 @@ void main(){
   float outer = length(p / vec2(${(OVAL.a + OVAL.band).toFixed(4)}, ${(OVAL.b + OVAL.band).toFixed(4)}));
   if (inner < 1.0 || outer > 1.0) discard;
   // Solid red, its outer edge soft (recording 858).
-  float a = 1.0 - smoothstep(0.9, 1.0, outer);
+  float a = 1.0 - smoothstep(0.86, 1.0, outer);
   gl_FragColor = vec4(0.93, 0.03, 0.02, a * strength * uFade);
 }`;
 

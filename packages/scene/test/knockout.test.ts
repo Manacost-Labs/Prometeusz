@@ -49,7 +49,7 @@ describe('a hero knocked out at the combat\'s end', () => {
     expect(survived.steps.snapshot(survived.i).objects.c1).toBeDefined();
   });
 
-  it('stands until its crater opens 0.45 s after the hit, then vanishes within a frame with its splat', () => {
+  it('stands until its crater opens 0.45 s after the hit, then is gone with its splat in that frame', () => {
     const { steps, i } = lost(5);
     const tl = steps.timeline(i);
     const impact = tl.impact ?? NaN;
@@ -59,9 +59,9 @@ describe('a hero knocked out at the combat\'s end', () => {
     };
     expect(at(impact + VIDEO.heroCrater - 1)?.alpha).toBe(1);
     expect(at(impact + VIDEO.heroCrater - 1)?.splat).toBeGreaterThan(0);
-    expect(at(impact + VIDEO.heroCrater)?.splat).toBe(0);
-    const gone = at(impact + VIDEO.heroCrater + VIDEO.vanish);
-    expect(gone === undefined || gone.alpha === 0).toBe(true);
+    // Hero and splat go in the same frame (880.183: the portrait gone, the cracks shown).
+    const gone = at(impact + VIDEO.heroCrater);
+    expect(gone === undefined || (gone.alpha === 0 && gone.splat === 0)).toBe(true);
   });
 
   it('the table stays 1.42 s after the hit, 0.62 s longer than after a hit that does not knock out', () => {

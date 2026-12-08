@@ -13,10 +13,10 @@ export const SCREEN_MS = {
   /** ...and comes down to our hero's place (a pack without the hero's clip, below). */
   heroFly: 300,
   /**
-   * After the pick (recording 7.6-9.0): the picked card is our hero at 7.8 (`swap`), in its socket by 8.27
-   * (`CLIENT.socketIn`), in the dark until the table lights up at 8.9 (`light`) within 0.1 s (`fade`).
+   * After the pick (recording 7.6-9.07): the picked card is our hero at 7.8 (`swap`), shown in the middle by 8.27
+   * (`show`) and 8.6 (`drift`), then down in its socket by `CLIENT.socketIn`; the table lights up at 8.9 (`light`, `fade`).
    */
-  intro: { swap: 200, light: 1300, fade: 100 },
+  intro: { swap: 200, show: 470, drift: 330, light: 1300, fade: 100 },
   /** A Discover: the banner and the cards show within 2 frames and the cards grow to their size by 169.93 (169.80 ->). */
   discoverIn: 70,
   discoverGrow: 130,

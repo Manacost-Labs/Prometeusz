@@ -65,21 +65,39 @@ function heroOut(b: TrackSink, keys: readonly string[]): void {
   if (!hero) return;
   b.add(hero.key, 'alpha', 0, 0, 0, 0, 'step', 'choice');
   b.add(hero.key, 'alpha', swap, 0, 0, 1, 'step', 'choice');
-  // From where the picked card stands to the socket, as far along as the clip's fall (`CLIENT.socketIn`'s height): the
-  // clip's own offsets are of a parent the pack does not place (the recording: 7.8 at the card, 8.27 in the socket).
+  // By the recording: from the picked card's place (7.8) to the middle of the screen (8.27), a little further (8.6),
+  // then down into its socket as `GameStart_HeroSocketIn_player` falls and turns (0.467 s, in by 9.07).
   const picked = keys.map((k) => b.prev.objects[k] as Obj).find((o) => roleOf(o.key) === 'hero' && o.used);
-  const from = picked ? [picked.x, picked.y - hero.y, picked.z] : [hero.x, 0, hero.z];
+  const y = picked?.y ?? hero.y;
+  const lift = y - hero.y;
+  const { show, drift } = SCREEN_MS.intro;
+  const [mx, , mz] = unproject(INTRO_MIDDLE[0], INTRO_MIDDLE[1], y);
+  const [dx, , dz] = unproject(INTRO_DRIFT[0], INTRO_DRIFT[1], y);
+  const from = picked ? [picked.x, picked.z] : [mx, mz];
+  for (const [prop, a, m, d] of [['x', from[0], mx, dx], ['z', from[1], mz, dz]] as const) {
+    b.add(hero.key, prop, swap, show, a ?? m, m, 'outQuad', 'choice');
+    b.add(hero.key, prop, swap + show, drift, m, d, 'linear', 'choice');
+  }
+  b.add(hero.key, 'lift', swap, 0, lift, lift, 'step', 'choice');
   const top = CLIENT.socketIn[0][2];
-  const along = CLIENT.socketIn.map((row) => [row[0], 1 - row[2] / top] as const);
-  const [fx, fy, fz] = from as [number, number, number];
-  keyed(b, hero.key, 'x', swap, along, (u) => fx + (hero.x - fx) * u);
-  keyed(b, hero.key, 'lift', swap, along, (u) => fy * (1 - u));
-  keyed(b, hero.key, 'z', swap, along, (u) => fz + (hero.z - fz) * u);
-  keyed(b, hero.key, 'tilt', swap, CLIENT.socketInTurn.map((row) => [row[0], row[1]] as const), (v) => v);
-  keyed(b, hero.key, 'roll', swap, CLIENT.socketInTurn.map((row) => [row[0], row[2]] as const), (v) => v);
+  // Down by 0.467 s; the clip's settle of the last 0.09 after it is left out (it would hold the turn 1 s longer).
+  const along = CLIENT.socketIn.filter((row) => row[0] <= SOCKET_DOWN).map((row) => [row[0], row[0] === SOCKET_DOWN ? 1 : 1 - row[2] / top] as const);
+  const down = swap + show + drift;
+  keyed(b, hero.key, 'x', down, along, (u) => dx + (hero.x - dx) * u);
+  keyed(b, hero.key, 'z', down, along, (u) => dz + (hero.z - dz) * u);
+  keyed(b, hero.key, 'lift', down, along, (u) => lift * (1 - u));
+  keyed(b, hero.key, 'tilt', down, CLIENT.socketInTurn.map((row) => [row[0], row[1]] as const), (v) => v);
+  keyed(b, hero.key, 'roll', down, CLIENT.socketInTurn.map((row) => [row[0], row[2]] as const), (v) => v);
   // The dark leaves our hero bright once it is down in its socket (recording 8.3-8.9).
   if (b.prev.objects[KEYS.dim]) b.add(KEYS.dim, 'used', swap, 0, false, true, 'step', 'choice');
 }
+
+/** `GameStart_HeroSocketIn_player`: the hero is down in its socket at 0.467 s. */
+const SOCKET_DOWN = 467;
+
+/** Where our hero is shown in the dark after the pick, px of 1920 x 1080 (recording 8.27 and 8.6). */
+const INTRO_MIDDLE = [860, 503] as const;
+const INTRO_DRIFT = [943, 507] as const;
 
 /** Keys [ms, value] as linear tracks of `prop` from `start`, each value through `map`. */
 function keyed(b: TrackSink, key: string, prop: NumProp, start: number, keys: readonly (readonly [number, number])[], map: (v: number) => number): void {

@@ -115,7 +115,7 @@ describe('the hero choice (recording 0:01-0:09)', () => {
     expect(after.objects[KEYS.confirm]?.used).toBe(true);
   });
 
-  it('confirmed: the others go within 0.15 s, the picked card is our hero at 7.8 s, which falls into its socket as its clip falls', () => {
+  it('confirmed: the others go within 0.15 s, the picked card is our hero at 7.8 s, shown in the middle, then down into its socket (7.6-9.07)', () => {
     const tl = steps.timeline(1);
     const early = sceneAt(tl, SCREEN_MS.heroOut);
     expect(early.objects[KEYS.hero(0)]).toBeUndefined();
@@ -133,12 +133,17 @@ describe('the hero choice (recording 0:01-0:09)', () => {
     // Bright in the dark once down: the dim leaves its socket clear.
     expect(sceneAt(tl, swap).objects[KEYS.dim]?.used).toBe(true);
     // In its socket by 0.467 s of the clip (8.27 s), upright; the table still dark until it lights up (8.9 s).
-    const landed = sceneAt(tl, swap + 467).objects[hero.key] as Obj;
+    // Shown in the middle of the screen (8.27 s), then down in its socket as the clip falls (by 9.07 s), upright.
+    const { show, drift } = SCREEN_MS.intro;
+    const middle = sceneAt(tl, swap + show).objects[hero.key] as Obj;
+    const [mx] = project([middle.x, middle.y + middle.lift, middle.z], VIDEO_W, VIDEO_H);
+    expect(mx).toBeCloseTo(860, 0);
+    const down = swap + show + drift;
+    const landed = sceneAt(tl, down + 467).objects[hero.key] as Obj;
     expect(Math.hypot(landed.x - hero.x, landed.z - hero.z)).toBeLessThan(0.05);
     expect(landed.tilt).toBe(0);
-    expect(landed.lift).toBeLessThan(0.1);
-    const settled = sceneAt(tl, swap + 1533).objects[hero.key] as Obj;
-    expect([settled.x, settled.z, settled.lift]).toEqual([hero.x, hero.z, 0]);
+    expect([landed.x, landed.z, landed.lift]).toEqual([hero.x, hero.z, 0]);
+    expect(tl.duration).toBeLessThan(down + 467 + 600);
     expect(sceneAt(tl, light - 1).objects[KEYS.dim]?.alpha).toBe(1);
     expect(sceneAt(tl, light + SCREEN_MS.intro.fade).objects[KEYS.dim]).toBeUndefined();
     expect(Object.keys(sceneAt(tl, tl.duration).objects).some((k) => k.startsWith('screen:'))).toBe(false);
