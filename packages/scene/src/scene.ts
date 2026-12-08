@@ -125,8 +125,11 @@ export class StepScenes {
   private readonly continuations = new WeakMap<Timeline, Map<number, Timeline>>();
   private readonly durations = new Map<number, number>();
   readonly replay: BgReplay;
-  /** The end of round's stars are drawn: a combat end with damage waits for them (none without particles.json). */
-  readonly stars: boolean;
+  /**
+   * The end of round's stars are drawn: a combat end with damage waits for them (none without particles.json). Known
+   * once the particles are; set before the first timeline is built.
+   */
+  stars: boolean;
 
   constructor(replay: BgReplay, cards?: CardBook, stars = true) {
     this.replay = replay;
@@ -363,7 +366,7 @@ export function createScene(canvas: HTMLCanvasElement, o: SceneOptions): Promise
 
 /** What `createSceneWith` needs of the view: the parts of `SceneView` the scene calls. */
 export type SceneViewPart = Pick<SceneView, 'warmUp' | 'resize' | 'draw' | 'frameBox' | 'screenOf' | 'dispose'>
-  & Partial<Pick<SceneView, 'add' | 'prepare' | 'dropAhead'>> & {
+  & Partial<Pick<SceneView, 'add' | 'prepare' | 'dropAhead' | 'probe'>> & {
   renderer: Pick<SceneView['renderer'], 'initTexture'> & { info: { programs?: unknown[] | null } };
 };
 
@@ -632,6 +635,13 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
   };
   let steps: StepScenes;
   try {
+    // The probes first: they name the textures, and the first step's start loading while the particles come.
+    steps = new StepScenes(o.replay, cards);
+    if (steps.count > 0) firstGroups = stateGroups(steps.snapshot(0), new Set<string>());
+    const warmProbes = probes();
+    view.probe?.(warmProbes);
+    // The first step's own actors too: its card art and word pictures are asked for now, not in its first frame.
+    if (steps.count > 0) for (const ob of Object.values(steps.snapshot(0).objects)) view.prepare?.(ob);
     let late: ReturnType<typeof setTimeout> | undefined;
     fx = await Promise.race([fxLoad, new Promise<null>((r) => { late = setTimeout(() => { r(null); }, FX_WAIT_MS); })]);
     clearTimeout(late);
@@ -648,9 +658,8 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
       view.add(fx.group);
       fx.warm();
     }
-    steps = new StepScenes(o.replay, cards, fx?.defs.has('end.round.hero') ?? false);
-    if (steps.count > 0) firstGroups = stateGroups(steps.snapshot(0), new Set<string>());
-    view.warmUp(probes());
+    steps.stars = fx?.defs.has('end.round.hero') ?? false;
+    view.warmUp(warmProbes);
     fx?.showAll(false);
     fx?.bind(steps);
   } catch (e) {

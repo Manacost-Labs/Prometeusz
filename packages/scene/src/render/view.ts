@@ -257,6 +257,8 @@ export class SceneView {
   private viewport: Viewport = { x: 0, y: 0, w: 1, h: 1 };
   private readonly ctx: ActorContext;
   private readonly warm: Actor[] = [];
+  private readonly probes = new THREE.Group();
+  private probed: readonly Obj[] = [];
   private readonly seen = new Set<string>();
   private readonly size = new THREE.Vector2();
   /** Gold and max gold last written to the label and the coins. */
@@ -380,18 +382,25 @@ export class SceneView {
   }
 
   /**
-   * Builds one actor per probe and compiles every shader program now; the probes stay hidden to keep them. Their
-   * textures are only named (`ActorContext.lazy`, P4g): a program does not depend on its pictures.
+   * Builds one hidden actor per probe for `warmUp`. Their textures are only named (`ActorContext.lazy`, P4g): a program
+   * does not depend on its pictures; made before the warm-up, the first step's pictures load while it waits.
    */
-  warmUp(probes: readonly Obj[]): void {
-    const g = new THREE.Group();
+  probe(probes: readonly Obj[]): void {
     for (const o of probes) {
       const a = createActor(o.kind, this.ctx.lazy?.(textureGroup(o)) ?? this.ctx);
       a.apply(o);
-      g.add(a.root);
+      this.probes.add(a.root);
       this.warm.push(a);
     }
-    this.root.add(g);
+    this.probed = probes;
+    this.probes.visible = false;
+    this.root.add(this.probes);
+  }
+
+  /** Compiles every shader program now (the probes' too, built here unless `probe` did); the probes stay hidden. */
+  warmUp(probes: readonly Obj[]): void {
+    if (this.probed !== probes) this.probe(probes);
+    this.probes.visible = true;
     // compile() skips hidden objects: both boards, the glow and a coin are shown for it.
     this.boards.tavern.visible = true;
     this.boards.combat.visible = true;
@@ -409,12 +418,12 @@ export class SceneView {
     this.renderer.compile(this.scene, this.camera);
     drawOff();
     // A fading actor's opaque materials turn transparent, another program variant in three.js: compile those too.
-    for (const [i, a] of this.warm.entries()) a.apply({ ...(probes[i] as Obj), alpha: 0.5 });
+    for (const [i, a] of this.warm.entries()) a.apply({ ...(this.probed[i] as Obj), alpha: 0.5 });
     this.renderer.compile(this.scene, this.camera);
     this.crossfade.warm(this.renderer);
     drawOff();
     off.dispose();
-    g.visible = false;
+    this.probes.visible = false;
     this.boards.combat.visible = false;
     this.glow.visible = false;
     this.setCoins(0, 0);
