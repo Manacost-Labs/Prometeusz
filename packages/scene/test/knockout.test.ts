@@ -64,6 +64,36 @@ describe('which hero a combat end knocks out: by the fight\'s end in the log (re
     expect(steps.snapshot(i).objects.c6).toBeDefined();
   });
 
+  it('`f WIN`, then the opponent\'s damage and `Y`: the opponent knocked out (6 of the owner\'s 7; QA P4h Q3)', () => {
+    const { steps, i } = combat([
+      'E 1 L PLAY 0 TB_BaconShop_HERO_01 HERO HEALTH=30', 'T 1 10', 'F 1 20', 'E 6 O PLAY 0 BG20_HERO_102 HERO HEALTH=30 DAMAGE=20',
+      'E 7 L PLAY 1 BG26_146 MINION ATK=3 HEALTH=3 TECH_LEVEL=1', 'f WIN 0 12', 'V 6 DAMAGE 32', 'Y 6', 'X 7', 'T 2 60',
+    ]);
+    expect(steps.contexts[i]?.knockedOut).toBe(6);
+    expect(steps.snapshot(i).objects.c6).toBeUndefined();
+    expect(steps.snapshot(i).objects.c1).toBeDefined();
+    expect(steps.timeline(i).tracks.some((t) => t.key === 'c6' && t.lane === 'crater')).toBe(true);
+  });
+
+  it('our hero already at 0 in the combat end\'s own frame (its damage before `f`, no `Y` after): knocked out (QA P4h Q3)', () => {
+    // The lines after an attack belong to its step: the combat started with our hero alive, the combat end's frame has
+    // it at 0 (the `after` branch, not `diesNext`).
+    const head = [
+      'E 1 L PLAY 0 TB_BaconShop_HERO_01 HERO HEALTH=30', 'T 1 10', 'F 1 20',
+      'E 6 O PLAY 0 BG20_HERO_102 HERO HEALTH=30', 'E 7 O PLAY 1 BG26_146 MINION ATK=3 HEALTH=3 TECH_LEVEL=1', 'M ATTACK 7 1', 'V 1 DAMAGE 30',
+    ];
+    const { steps, i } = combat([...head, 'f LOSS 5 0', 'X 7', 'X 6', 'R 8']);
+    expect(steps.contexts[i]?.knockedOut).toBe(1);
+    expect(steps.snapshot(i).objects.c1).toBeUndefined();
+    // Lines with no step line before `f` belong to the combat's start: a hero dead there is a ghost (M1).
+    const ghost = combat([...head.filter((l) => !l.startsWith('M ')), 'Y 1', 'f LOSS 5 0', 'X 7', 'X 6', 'R 8']);
+    expect(ghost.steps.contexts[ghost.i]?.knockedOut).toBeUndefined();
+    // A `Y` before `f` takes the hero out of the combat end's frame: not a knock-out here, it leaves a step earlier
+    // without the explosion (7 of the owner's 13; QA P4h, next package item 11).
+    const early = combat([...head, 'M DEATHS -', 'Y 1', 'f LOSS 5 0', 'X 7', 'X 6', 'R 8']);
+    expect(early.steps.contexts[early.i]?.knockedOut).toBeUndefined();
+  });
+
   it('`f`, then the damage and `Y` of our hero: knocked out', () => {
     const { steps, i } = combat([
       'E 1 L PLAY 0 TB_BaconShop_HERO_01 HERO HEALTH=30 DAMAGE=27', 'T 1 10', 'F 1 20',
