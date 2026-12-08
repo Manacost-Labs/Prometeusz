@@ -213,6 +213,7 @@ and there is no atlas of the font's glyphs, only the strings below.
 | `heroChoice.title` | client string `GAMEPLAY_BACON_MULLIGAN_CHOOSE_HERO_BANNER` ("Choose a Hero", «Выберите героя») | `bannerHeadline`: `hero.choice.banner` `…/BannerBacon/Banner/HeadlineText` |
 | `heroChoice.reroll` | `GLUE_BACON_REROLL` ("Reroll", «Заменить») | `rerollButton`: `hero.choice.reroll` `…/ButtonFramed/Button/ButtonText` |
 | `heroChoice.confirm` | `GLOBAL_CONFIRM` ("Confirm", «ОК») | `confirmButton`: `hero.choice.confirm` `MulliganManager/ConfirmButton/BlueButtonContainer/Button_text` |
+| `heroChoice.minionTypes.<RACES>` | the lobby's minion types (owner: minion types, not tribes; P2i): `<RACES>` is 5 of the 11 Battlegrounds types by their race names (`ABERRATION`, `BEAST`, `DEMON`, `DRAGON`, `ELEMENTAL`, `MECHANICAL`, `MURLOC`, `NAGA`, `PIRATE`, `QUILBOAR`, `UNDEAD`) in alphabetical order, as the replay's `summary.tribes` names them, joined by commas; 462 a language. The text as the client builds its mulligan detail text: each type's plural name (GameStrings `GLOBAL_RACE_<RACE>_BATTLEGROUNDS`; `BEAST` is `GLOBAL_RACE_PET_…`, `QUILBOAR` `GLOBAL_RACE_QUILBOARS_…`), the names in ordinal order of the language, joined by ", ", a line break before a name once the line holds more than 20 characters (40 for more than five types): "Aberrations, Demons, / Elementals, Quilboar, / Undead" (0:02) | `bannerCaption`: `hero.choice.banner` `…/BannerBacon/Banner/CaptionText` |
 | `place.1` … `place.8` | `GAMEPLAY_END_OF_GAME_PLACE_<n>` ("1st Place!!!" … "8th Place", «1-е место!!!» …) | `placeBanner`: `place.screen` `…/TwoScoop/Root/VictoryBanner/VictoryText` |
 | `armor.0` … `armor.99` | the number | `armor`: `spells.hero.armor` `Hero_Armor/Armor/ArmorText` |
 | `health.0` … `health.99` | the number | `health`: `hero` `Card_Play_Bacon_Hero/RootObject/HealthObject/HealthUberText` |
@@ -644,7 +645,14 @@ Actors in practice:
   (the code renders the card's silhouette there, `HighlightRender` on `Highlight_Card_Plane`; the shader is not
   read), `_FlareTex` the lines that make the edge ragged, the colour and intensity in `colors`/`floats`. The plane
   stands at `Highlight_Card_Plane` of the actor (`m_RenderQueueOffset` 3000 in the behaviour). Which state the code
-  sets when is code: 47 for the attacker is the name's reading, not a read rule.
+  sets when is code: 47 for the attacker is the name's reading, not a read rule. The silhouette in `_MainTex` (the
+  client's `HighlightRender`, read for its numbers): the actor's renderers (with `HighlightSilhouetteInclude`, without
+  `HighlightExclude`) drawn flat grey by an orthographic camera into a one-channel texture of 256 px at render size 1,
+  in four passes at 0.3, 0.3, 0.5 and 1 of that size, the camera's half height shrunk by 0.2, 0.25 and 0.01 and grown
+  by 0.05 (times the plane's world scale), each blended into the last with a multi-sample blur (1.25, 1.25, 1, then a
+  blur of offsets 1.5); the result, mask-blended at 0.8, is the soft mask the outline is cut by. The programs of
+  `Custom/Selection/Highlight`, `Hero/AddMultiply/AddMultiply` and `Hero/Additive/AdditivePower` are not read (P2i:
+  the next pipeline package).
 - **Deity sigil** (`hero.deity`, `Card_Play_Hero_Deity_Sigil`, P2i): the stone medallion over a hero (`Sigil_Deity`:
   an eye with tentacles; video 20.5 s and 34-190 s over ours, 858 s in combat, 880.6 s over the opponent's). It is
   the actor of an entity with `BACON_DEITY_SIGIL` (tag 4922), an objective in its player's secret zone: the client's
