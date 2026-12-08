@@ -28,6 +28,11 @@ async function place(): Promise<() => void> {
   };
 }
 
+/** A download that missed a deadline (`HEADERS_MS`, `STALL_MS`): slow, not broken. */
+export class Timeout extends Error {
+  override readonly name = 'Timeout';
+}
+
 /**
  * Settles as `p`, or rejects when `ms` pass first and aborts the download with the same error, so the message keeps
  * the address and what was missing whichever of the two the caller hears first (review N12).
@@ -36,7 +41,7 @@ export function within<T>(p: Promise<T>, ms: number, what: string, abort: AbortC
   let timer: ReturnType<typeof setTimeout> | undefined;
   const late = new Promise<never>((_, reject) => {
     timer = setTimeout(() => {
-      const e = new Error(`${what} in ${String(ms / 1000)} s`);
+      const e = new Timeout(`${what} in ${String(ms / 1000)} s`);
       reject(e);
       abort.abort(e);
     }, ms);
@@ -52,6 +57,28 @@ export async function fetchBytes(url: string, maxBytes = Infinity): Promise<Uint
   } finally {
     free();
   }
+}
+
+/**
+ * A picture may wait behind the others in the browser's own queue (six connections a host over HTTP/1.1): its
+ * headers within this long of the request, its body within as long again. Pictures do not queue here: handed to the
+ * browser at once, they keep their order there (a line here put the steps' textures behind later requests).
+ */
+export const PICTURE_MS = 3 * HEADERS_MS;
+
+/**
+ * A picture at `url` (P4g review M1: a step waits for its pictures, so each has an end). The browser reads the body,
+ * off the page's thread; a picture past `PICTURE_MS` rejects with `Timeout`.
+ */
+export async function fetchBlob(url: string): Promise<Blob> {
+  const abort = new AbortController();
+  const r = await within(fetch(url, { signal: abort.signal }), PICTURE_MS, `${url}: no response`, abort);
+  if (!r.ok) {
+    // An unread body keeps its request open (and on HTTP/1.1 its connection) until the response is collected.
+    await r.body?.cancel().catch(() => undefined);
+    throw new Error(`${url}: HTTP ${String(r.status)}`);
+  }
+  return within(r.blob(), PICTURE_MS, `${url}: no picture`, abort);
 }
 
 async function download(url: string, maxBytes: number): Promise<Uint8Array> {

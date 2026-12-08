@@ -1,8 +1,9 @@
-// The scene's events (contract "Сцена": `on('missing-art' | 'webgl-lost' | 'pack-error', cb)`). A `pack-error` that
-// came before anyone subscribed is kept for the first subscriber (review m14): the player subscribes only after
-// `createScene` resolved.
+// The scene's events (contract "Сцена": `on('missing-art' | 'webgl-lost' | 'pack-error' | 'waiting', cb)`). A
+// `pack-error` that came before anyone subscribed is kept for the first subscriber (review m14): the player subscribes
+// only after `createScene` resolved. `waiting`: `start` when a step waits for its textures, `end` when it no longer
+// does (QA P4g Q2: the player shows its loading card past 300 ms).
 
-export type SceneEvent = 'missing-art' | 'webgl-lost' | 'pack-error';
+export type SceneEvent = 'missing-art' | 'webgl-lost' | 'pack-error' | 'waiting';
 
 function kept(event: SceneEvent, detail: string): boolean {
   return event === 'pack-error' || (event === 'missing-art' && detail.startsWith('particles:'));

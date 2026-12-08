@@ -407,17 +407,17 @@ export async function sectionKit(
     combat: parts(combat, l, { keepRoot: true, poses: combatPose(combat), skip: corners.combat }),
   });
   const glow = (l: Loaded): Part[] => parts(scene.boards.tavern, l, { keepRoot: true, all: true, only: [GLOW] });
-  await fetchMeshes(meshesOf((l) => [boards(l), glow(l)]));
 
   const templates: Partial<Record<TemplateName, Template>> = {};
   const tried = new Set<TemplateName>();
   // `screens` (the screens' actors and the corner rigs) is built into `kit.screens`, the rest into `templates`.
   const build = (n: TemplateName, l: Loaded): Template | ScreenKit | null => (n === 'screens' ? screenKit(scene, l) : RECIPES[n](scene, l, fsm));
-  const ensure = async (names: Iterable<TemplateName>): Promise<void> => {
+  /** `also`: more meshes to fetch in the same round of requests. */
+  const ensure = async (names: Iterable<TemplateName>, also: Iterable<string> = []): Promise<void> => {
     const todo = [...new Set(names)].filter((n) => !tried.has(n) && (n === 'screens' || n in RECIPES));
-    if (todo.length === 0) return;
-    const ids = new Set<string>();
+    const ids = new Set<string>(also);
     for (const n of todo) for (const id of meshesOf((l) => build(n, l))) ids.add(id);
+    if (todo.length === 0 && ids.size === 0) return;
     await fetchMeshes(ids);
     for (const n of todo) {
       tried.add(n);
@@ -428,8 +428,11 @@ export async function sectionKit(
       }
     }
   };
-  const kit: Kit = { boards: boards(loaded), templates, glow: glow(loaded), ensure };
-  await ensure(want);
+  const kit: Kit = { boards: { tavern: [], combat: [] }, templates, ensure };
+  // The tables' meshes with the templates' in one round of requests: on a slow link each round is a wait (P4g).
+  await ensure(want, meshesOf((l) => [boards(l), glow(l)]));
+  kit.boards = boards(loaded);
+  kit.glow = glow(loaded);
   return kit;
 }
 

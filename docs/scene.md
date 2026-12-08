@@ -126,8 +126,10 @@ await scene.show(1, { animate: true, speed: 2 });   // resolves when the step's 
   frame.
 - A stat number wider than its gem shrinks to `GEM_FIT` 0.58, as UberText fits its box (`m_Width` 0.45, the atlas
   outline on top); set by the recording: "201" is 41 px of 1920x1080, three-digit neighbours do not run together.
-- `on('missing-art' | 'webgl-lost' | 'pack-error', cb)`: a card id without art (once per card), the lost context, a
-  required texture of the tables that failed. Returns the unsubscribe function.
+- `on('missing-art' | 'webgl-lost' | 'pack-error' | 'waiting', cb)`: a card id without art (once per card), the lost
+  context, a required texture of the tables that failed; `waiting` with `start` when a step begins to wait for its
+  textures and `end` when it stops (they came, `SHOW_WAIT_MS` passed or a command took over; a command on a step that
+  waits too gives no second `start`). Returns the unsubscribe function.
 - `dispose()` deletes every texture (cards, stand-ins, fixed, the digit atlas) and the kit's geometry one by one while
   the renderer still knows them, then the actors, the boards' materials and the renderer, and loses the WebGL
   context. Images arriving after it, or after a rejected `createScene`, are dropped: tables and cards alike never
@@ -218,7 +220,7 @@ keyword spells' FSM), frames of the video, or the design's starting value where 
 | A combat end with damage: on each survivor of the winner its stars, they fly to the winner's attack gem and burst there, the hero rises once the last burst has faded | survivors 65 apart, stars grown at 600, hover 350, burst 500 later; the hero rises 300 after the last burst, which shows at its gem while it is in its place (878.5 -> 878.75; `endRoundLead(n)` = 1750 + 65 per survivor past the first), without particles.json it does not wait (920 as before) | `Bacon_EndRound_BuffHeroAttack_Impact_Variable` (leave 1.9-2.14 s, burst 2.4 s); video 876.27-876.53 (one survivor's six stars, one after another), combat 1 18.58 -> 18.93 (hover); 878.1 -> 878.5 -> 879.75 is longer (not fitted) |
 | ...of it the `CombatEnd` after the hero's own `Attack` step | 150 | our split of the 800 between the two steps |
 | Tavern <-> combat: the table turns over | 130 | video 804 -> 812, 26560 -> 26566 |
-| ...the table before it fading out | 2 frames (2/3, 1/3) | video 194.467 s, 442.7 s (P4e): a cross-fade of two frames; drawn once into a texture (`Crossfade`, `view.ts`), only while a step plays |
+| ...the table before it fading out | 2 frames (2/3, 1/3) | video 194.467 s, 442.7 s (P4e): a cross-fade of two frames; the last frame before the turn copied into a texture (`Crossfade.keep`, `view.ts`; drawn once more into one only when no such frame was drawn), only while a step plays |
 | Combat start to the first attack | 610 | video 0.13 + 0.48 s (812 -> 841) |
 | Bob hands out his row (refresh, after a combat) | 270 | video 39563 -> 39580 (0.28 s); after a combat 26566 -> 26578 |
 | The old row is gone | 0 | video 659.383 -> 659.400: gone from the step's first frame (QA P2g Q3; `refresh.out`'s 0.25 s lift is the client's data, not the recording's) |
@@ -285,11 +287,45 @@ shows the dark slot (one texture shared by all loading cards); when it arrives t
 reduced motion. A card the pack lists in `art.missing`, or whose image fails, gets the stand-in (dark slot and its
 name) and one `missing-art` event; named stand-ins are kept in a second LRU of 64 and disposed when evicted
 (`src/assets.ts`). Frames allocate nothing: `sceneAt` writes into the state of the previous frame of the same step.
-Card and table images are decoded off the main thread as `ImageBitmap` where three.js itself uses it (not without
-`createImageBitmap`, not in Safari before 17 or Firefox before 98, whose `ImageBitmap` options are not applied;
-`imageBitmapsWork` in `src/assets.ts`), elsewhere and for the digit atlas by TextureLoader. Either way a texture goes
-to the GPU when it arrives, not in the first frame that shows it; the shots count the shader programs linked while the x4 combat plays (none
-expected after the warm-up).
+Card and table images are fetched on the page and decoded as `ImageBitmap` in a worker (`src/bitmaps.ts`,
+`src/decode.worker.ts`, P4g): `createImageBitmap` flips, un-premultiplies and resizes on the thread that calls it, and on
+the main thread that took 1.5-14 ms a picture at CPU x4 (R6 finding 2). Without a worker, or once it fails to start
+(a policy refused it), the page decodes as three's `ImageBitmapLoader` did. `ImageBitmap` only where three.js itself
+uses it (not without `createImageBitmap`, not in Safari before 17 or Firefox before 98, whose `ImageBitmap` options are
+not applied; `imageBitmapsWork` in `src/assets.ts`), elsewhere and for the digit atlas by TextureLoader. Either way a
+texture goes to the GPU when it arrives, one a frame after its draw, not in the first frame that shows it; the shots
+count the shader programs linked while the x4 combat plays (none expected after the warm-up).
+
+Fixed textures (tables, actors, screens, particles) load by group (P4g, R6 finding 4): an object's group is its kind,
+a screen object's its role (`textureGroup` in `src/render/needs.ts`), plus the combat table and the particles. The
+warm-up compiles every program with the textures only named (`ActorContext.lazy`; a program does not depend on its
+picture, three binds its 1x1 empty texture meanwhile). The first step waits for its own groups and the tavern table;
+everything else loads right after it, in the background. A step whose groups have not all arrived waits for them
+before it starts, at most `SHOW_WAIT_MS` (2.5 s, as the first step; the frame on screen stays, a later command takes
+over; the wait is the `waiting` event, the player's loading card past 300 ms); past it the step goes on and a late
+picture is drawn when it comes, as before P4g. Textures the probes do not name (a variant only a real object shows)
+load when its actor is made, also as before. Every picture has a deadline
+(`fetchBlob` in `src/fetch.ts`: `PICTURE_MS`, 30 s, to its headers and as long to its body, counted from the request:
+pictures are handed to the browser at once and may wait in its queue; a line of the scene's own put the steps'
+textures behind later requests); a fixed one past it is `missing-art`, not `pack-error`. `debug.load` waits for all
+of them (the shots).
+
+Frames (`src/pacer.ts`, P4g, R6 finding 3): a playing step draws every frame, and so does the second after it (the
+player's dwell between steps). A still table runs its idle effects (crown flames, glows) at 30 frames a second for
+`CALM_MS` (10 s) after the last step or command, then stands on its last frame and draws only what changes: the hero
+card under the cursor, a resize, marks, a texture that arrived. The effects' clock stands with them, so they go on
+from where they stopped. Nothing is drawn while the canvas is off screen (`IntersectionObserver`, the player on the
+site's page): a playing step still runs to its end on time. In a hidden page the browser runs no frames at all: a
+playing step ends when the page shows again, as before P4g. Reduced motion draws only changes, as before.
+
+A drag along the timeline shows a still step a frame: the pictures of the steps it passes and the next steps' textures
+are asked for once a still step has stood `SCRUB_REST_MS` (150 ms; until then an uncached card shows the dark slot,
+`CardTextures.hold`); a single click or a played step asks at once (R6 finding 6).
+
+MSAA: off at a device pixel ratio of 2 and above 4 Mp (`msaaFor` in `src/render/view.ts`; R6 finding 9: 4K at DPR 2
+is 8.3 Mp with 4 samples). Decided once, when the scene is made, for the larger of the canvas and the screen (the
+size the canvas can reach): a WebGL context keeps its antialias, and a new context means every program and texture
+again.
 
 Every file the manifest, the `scene` section and the models name must resolve inside the pack's folder (no `..`,
 root paths, other hosts, backslashes or encoded separators; `inPack` in `src/pack.ts`). Mesh bytes are checked

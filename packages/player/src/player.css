@@ -139,6 +139,12 @@
   text-align: center;
 }
 
+/* A step waiting for its textures (QA P4g Q2): small, over the frame; the pointer goes through to the table. */
+.hp-card--waiting {
+  padding: 12px 16px;
+  pointer-events: none;
+}
+
 .hp-progress {
   width: 240px;
   max-width: 100%;

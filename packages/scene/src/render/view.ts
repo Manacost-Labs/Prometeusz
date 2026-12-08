@@ -7,6 +7,7 @@ import type { FrameBox } from '../hit.ts';
 import type { Mark } from '../marks.ts';
 import type { Obj, SceneState } from '../model.ts';
 import { createActor, type Actor, type ActorContext } from './actors.ts';
+import { boardGroup as boardTextures, textureGroup } from './needs.ts';
 import type { Part } from './kit.ts';
 import { drawPartners, drawStepMarks } from './marks-draw.ts';
 import { actorFx, makeMaterial, shared, type SceneMaterial } from './materials.ts';
@@ -25,6 +26,19 @@ const COIN_SPENT = 0.44;
 const GLOW_LEVEL = 0.6;
 
 export interface Viewport { x: number; y: number; w: number; h: number }
+
+/** Above this many device pixels the canvas is drawn without MSAA (R6 finding 9: 4K at DPR 2 is 8.3 Mp). */
+export const MSAA_MAX_PIXELS = 4_000_000;
+
+/**
+ * Whether a canvas that may grow to `cssWidth` x `cssHeight` gets MSAA: not at a device pixel ratio of 2, where a pixel
+ * is too small for the steps of an edge to show, and not above `MSAA_MAX_PIXELS`. Decided once, for the largest size
+ * the canvas can reach: a WebGL context keeps its antialias, and a new one means every program and texture again.
+ */
+export function msaaFor(cssWidth: number, cssHeight: number, dpr: number): boolean {
+  const r = Math.min(Math.max(dpr, 1), 2);
+  return r < 2 && cssWidth * cssHeight * r * r <= MSAA_MAX_PIXELS;
+}
 
 /** The largest 16:9 rectangle centered in a `w` x `h` canvas (device pixels). */
 export function fit(w: number, h: number): Viewport {
@@ -125,11 +139,18 @@ class MarksLayer {
 
 /**
  * Tavern <-> combat as the game turns the table (recording 3:14.45, 7:22.68): the table before the turn fades out
- * under the next one (`crossfadeAlpha`, a function of the step's time). On the frame of the turn the scene as it
- * stood is drawn once more into a texture made beforehand (`resize`: the frame's size in CSS px, one texture).
+ * under the next one (`crossfadeAlpha`, a function of the step's time). Each frame of a step before its turn is
+ * copied into a texture (`keep`, P4g: drawing the scene twice in the frame of the turn made it the longest of a
+ * combat at CPU x4); without such a frame the scene as it stood is drawn once more into a texture made beforehand
+ * (`resize`: the frame's size in CSS px).
  */
-class Crossfade {
+export class Crossfade {
   private target: THREE.WebGLRenderTarget | null = null;
+  private frame: THREE.FramebufferTexture | null = null;
+  private readonly at = new THREE.Vector2();
+  private readonly frameSize = new THREE.Vector2();
+  /** The last frame drawn was copied (`keep`). */
+  kept = false;
   private captured = false;
   private readonly material = new THREE.MeshBasicMaterial({ transparent: true, depthTest: false, depthWrite: false });
   private readonly quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.material);
@@ -140,8 +161,15 @@ class Crossfade {
     this.scene.add(this.quad);
   }
 
-  /** The texture at `w` x `h` (made here, never in the frame of a turn). */
-  size(w: number, h: number): void {
+  /** The textures for a frame of `vp` (device px) and `w` x `h` CSS px (made here, never in the frame of a turn). */
+  size(w: number, h: number, vp: Viewport): void {
+    if (!this.frame || this.frameSize.x !== vp.w || this.frameSize.y !== vp.h) {
+      this.frame?.dispose();
+      this.frame = new THREE.FramebufferTexture(Math.max(1, vp.w), Math.max(1, vp.h));
+      this.frameSize.set(vp.w, vp.h);
+      this.kept = false;
+    }
+    this.at.set(vp.x, vp.y);
     const cw = Math.max(1, Math.round(w));
     const ch = Math.max(1, Math.round(h));
     if (this.target?.width === cw && this.target.height === ch) return;
@@ -150,15 +178,28 @@ class Crossfade {
     this.material.map = this.target.texture;
   }
 
+  /** The frame just drawn, copied for a turn to come. */
+  keep(renderer: THREE.WebGLRenderer): void {
+    if (!this.frame) return;
+    renderer.copyFramebufferToTexture(this.frame, this.at);
+    this.kept = true;
+  }
+
   /** Its program linked before the first step (with a texture: the variant every fade uses). */
   warm(renderer: THREE.WebGLRenderer): void {
-    if (!this.target) this.size(1, 1);
+    if (!this.target) this.size(1, 1, { x: 0, y: 0, w: 1, h: 1 });
     renderer.compile(this.scene, this.camera);
   }
 
-  /** The scene as it stands (the table before the turn) into the texture. */
+  /** The table before the turn: the frame kept, else the scene as it stands drawn into the texture. */
   capture(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera): void {
+    if (this.kept && this.frame) {
+      this.material.map = this.frame;
+      this.captured = true;
+      return;
+    }
     if (!this.target) return;
+    this.material.map = this.target.texture;
     renderer.setRenderTarget(this.target);
     renderer.clear();
     renderer.render(scene, camera);
@@ -179,6 +220,7 @@ class Crossfade {
 
   dispose(): void {
     this.target?.dispose();
+    this.frame?.dispose();
     this.material.dispose();
     this.quad.geometry.dispose();
   }
@@ -206,6 +248,8 @@ export class SceneView {
   private readonly coins = new THREE.Group();
   private readonly coinMats: SceneMaterial[][] = [];
   private readonly actors = new Map<string, Actor>();
+  /** Actors built ahead of the frames that show them (`prepare`), by object key. */
+  private readonly ahead = new Map<string, Actor>();
   private readonly gold: { group: THREE.Group; set(text: string): void };
   private readonly marks = new MarksLayer();
   private readonly crossfade = new Crossfade();
@@ -214,6 +258,8 @@ export class SceneView {
   private viewport: Viewport = { x: 0, y: 0, w: 1, h: 1 };
   private readonly ctx: ActorContext;
   private readonly warm: Actor[] = [];
+  private readonly probes = new THREE.Group();
+  private probed: readonly Obj[] = [];
   private readonly seen = new Set<string>();
   private readonly size = new THREE.Vector2();
   /** Gold and max gold last written to the label and the coins. */
@@ -221,7 +267,11 @@ export class SceneView {
 
   constructor(canvas: HTMLCanvasElement, ctx: ActorContext) {
     this.ctx = ctx;
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false });
+    // The canvas can grow to the screen (a full window, full screen): the larger of the two decides (review P4g m5).
+    const win = canvas.ownerDocument.defaultView;
+    const cssWidth = Math.max(canvas.clientWidth || Number.parseFloat(canvas.style.width) || 0, win?.screen.width ?? 0);
+    const cssHeight = Math.max(canvas.clientHeight || Number.parseFloat(canvas.style.height) || 0, win?.screen.height ?? 0);
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: msaaFor(cssWidth, cssHeight, win?.devicePixelRatio ?? 1), alpha: false });
     // The client renders in gamma space: no colour conversions (research-3d.md section 6).
     this.renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
     this.renderer.setClearColor(STAGE, 1);
@@ -237,7 +287,11 @@ export class SceneView {
     this.camera.up.set(u[0], u[1], -u[2]);
     this.camera.lookAt(cam.pos[0] + f[0], cam.pos[1] + f[1], -(cam.pos[2] + f[2]));
 
-    this.boards = { tavern: boardGroup(ctx.kit.boards.tavern, ctx), combat: boardGroup(ctx.kit.boards.combat, ctx) };
+    // The combat table's textures are loaded once a step shows it (P4g); the tavern's with the first step.
+    this.boards = {
+      tavern: boardGroup(ctx.kit.boards.tavern, ctx),
+      combat: boardGroup(ctx.kit.boards.combat, ctx.lazy?.(boardTextures('combat')) ?? ctx),
+    };
     this.root.add(this.boards.tavern, this.boards.combat);
     this.glow = boardGroup(ctx.kit.glow ?? [], ctx, this.glowFx);
     this.glow.visible = false;
@@ -328,34 +382,49 @@ export class SceneView {
     this.root.add(object);
   }
 
-  /** Builds one actor per probe and compiles every shader program now; the probes stay hidden to keep them. */
-  warmUp(probes: readonly Obj[]): void {
-    const g = new THREE.Group();
+  /**
+   * Builds one hidden actor per probe for `warmUp`. Their textures are only named (`ActorContext.lazy`, P4g): a program
+   * does not depend on its pictures; made before the warm-up, the first step's pictures load while it waits.
+   */
+  probe(probes: readonly Obj[]): void {
     for (const o of probes) {
-      const a = createActor(o.kind, this.ctx);
+      const a = createActor(o.kind, this.ctx.lazy?.(textureGroup(o)) ?? this.ctx);
       a.apply(o);
-      g.add(a.root);
+      this.probes.add(a.root);
       this.warm.push(a);
     }
-    this.root.add(g);
+    this.probed = probes;
+    this.probes.visible = false;
+    this.root.add(this.probes);
+  }
+
+  /** Compiles every shader program now (the probes' too, built here unless `probe` did); the probes stay hidden. */
+  warmUp(probes: readonly Obj[]): void {
+    if (this.probed !== probes) this.probe(probes);
+    this.probes.visible = true;
     // compile() skips hidden objects: both boards, the glow and a coin are shown for it.
     this.boards.tavern.visible = true;
     this.boards.combat.visible = true;
     this.glow.visible = true;
     this.setCoins(1, 1);
+    // A frame of all of it off screen after each compile: the first draw of a program (three checks its link then,
+    // waiting for the driver) and of the combat table and the particles happens now, not in a step (P4g: the opaque
+    // variants were first drawn in the frame of a combat's start).
+    const off = new THREE.WebGLRenderTarget(16, 16);
+    const drawOff = (): void => {
+      this.renderer.setRenderTarget(off);
+      this.renderer.render(this.scene, this.camera);
+      this.renderer.setRenderTarget(null);
+    };
     this.renderer.compile(this.scene, this.camera);
+    drawOff();
     // A fading actor's opaque materials turn transparent, another program variant in three.js: compile those too.
-    for (const [i, a] of this.warm.entries()) a.apply({ ...(probes[i] as Obj), alpha: 0.5 });
+    for (const [i, a] of this.warm.entries()) a.apply({ ...(this.probed[i] as Obj), alpha: 0.5 });
     this.renderer.compile(this.scene, this.camera);
     this.crossfade.warm(this.renderer);
-    // One frame of all of it off screen: the first draw of the combat table and the particles links and uploads now,
-    // not in the frame of the board turn.
-    const off = new THREE.WebGLRenderTarget(16, 16);
-    this.renderer.setRenderTarget(off);
-    this.renderer.render(this.scene, this.camera);
-    this.renderer.setRenderTarget(null);
+    drawOff();
     off.dispose();
-    g.visible = false;
+    this.probes.visible = false;
     this.boards.combat.visible = false;
     this.glow.visible = false;
     this.setCoins(0, 0);
@@ -367,15 +436,16 @@ export class SceneView {
     this.renderer.setSize(Math.max(1, Math.round(cssWidth)), Math.max(1, Math.round(cssHeight)), false);
     this.renderer.getDrawingBufferSize(this.size);
     this.viewport = fit(this.size.x, this.size.y);
-    this.crossfade.size(this.viewport.w / r, this.viewport.h / r);
+    this.crossfade.size(this.viewport.w / r, this.viewport.h / r, this.viewport);
   }
 
   /**
    * Draws the scene state; `time` (s) runs the idle effects; step marks at `marksAlpha` (0 = hidden); `fade`: the
    * opacity of the table before a turn over this frame (`crossfadeAlpha`, 0 outside a playing turn); `over`: an object
-   * drawn over the state that is not part of it (the hero card under the cursor).
+   * drawn over the state that is not part of it (the hero card under the cursor); `turning`: a playing step turns the
+   * table later (this frame is kept for it).
    */
-  draw(state: SceneState, time: number, marks: readonly Mark[], marksAlpha: number, fade = 0, over: Obj | null = null): void {
+  draw(state: SceneState, time: number, marks: readonly Mark[], marksAlpha: number, fade = 0, over: Obj | null = null, turning = false): void {
     shared.time.value = time;
     if (state.board !== this.drawnBoard) {
       if (fade > 0 && this.drawnBoard !== '') this.crossfade.capture(this.renderer, this.scene, this.camera);
@@ -413,6 +483,8 @@ export class SceneView {
     renderer.setScissor(vp.x / pr, vp.y / pr, vp.w / pr, vp.h / pr);
     renderer.setScissorTest(true);
     renderer.render(this.scene, this.camera);
+    if (turning) this.crossfade.keep(renderer);
+    else this.crossfade.kept = false;
     this.crossfade.overlay(renderer, fade);
     if (this.marks.draw(marks, marksAlpha, state, vp, this.ctx.partnerWord)) renderer.render(this.marks.scene, this.marks.camera);
     renderer.setScissorTest(false);
@@ -424,11 +496,38 @@ export class SceneView {
     let a = this.actors.get(o.key);
     if (!a || a.kind !== o.kind) {
       a?.dispose();
-      a = createActor(o.kind, this.ctx);
+      const built = this.ahead.get(o.key);
+      this.ahead.delete(o.key);
+      if (built && built.kind !== o.kind) built.dispose();
+      a = built?.kind === o.kind ? built : createActor(o.kind, this.ctx);
       this.actors.set(o.key, a);
       this.root.add(a.root);
     }
     a.apply(o);
+  }
+
+  /**
+   * Builds the actor of `o` before a frame shows it, with its materials' programs bound: a step that brings many new
+   * objects (a combat's start, both rows anew) made a 70 ms frame at CPU x4 building them (P4g). False when `o`
+   * already has one.
+   */
+  prepare(o: Obj): boolean {
+    if (this.actors.get(o.key)?.kind === o.kind || this.ahead.get(o.key)?.kind === o.kind) return false;
+    this.ahead.get(o.key)?.dispose();
+    const a = createActor(o.kind, this.ctx);
+    a.apply(o);
+    this.renderer.compile(a.root, this.camera, this.scene);
+    this.ahead.set(o.key, a);
+    return true;
+  }
+
+  /** Frees the actors built ahead whose keys `keep` no longer wants. */
+  dropAhead(keep: (key: string) => boolean): void {
+    for (const [key, a] of this.ahead) {
+      if (keep(key)) continue;
+      a.dispose();
+      this.ahead.delete(key);
+    }
   }
 
   /** The 16:9 frame in the drawing buffer and its pixels per CSS pixel. */
@@ -450,8 +549,9 @@ export class SceneView {
    * the same canvas again (review M5).
    */
   dispose(loseContext = true): void {
-    for (const a of [...this.actors.values(), ...this.warm]) a.dispose();
+    for (const a of [...this.actors.values(), ...this.ahead.values(), ...this.warm]) a.dispose();
     this.actors.clear();
+    this.ahead.clear();
     this.warm.length = 0;
     this.scene.traverse((ob) => {
       if (!(ob instanceof THREE.Mesh)) return;

@@ -1,7 +1,7 @@
 // AC13: every way loading can go, and the card each one gets (design.md, «Состояния»).
 import { describe, expect, it } from 'vitest';
 import { texts } from '../src/i18n/index.ts';
-import { loadCards, loadPack, namesOf } from '../src/load/pack.ts';
+import { loadCards, loadPack, namesOf, prefetchScene } from '../src/load/pack.ts';
 import {
   loadReplay, MAX_GZIP_BYTES, MAX_TEXT_BYTES, type ErrorKind, type Fetch, type Loaded, type LoadedReplay,
 } from '../src/load/source.ts';
@@ -290,6 +290,24 @@ describe('the asset pack', () => {
     expect(namesOf(cards, 'ru')).toEqual({ BG21_001: 'Мурлок' });
     expect(await loadCards(pack, offline)).toBeUndefined();
     expect(await loadCards(pack, server({ '/p/cards.json': stalled }), 20)).toBeUndefined();
+  });
+
+  it('the scene\'s first files are fetched beside cards.json (P4g), only inside the pack (review P4g m1)', async () => {
+    const pack = { baseUrl: '/replay-assets/b/', manifest: { ...manifest, scene: { file: 'scene/scene.json', fsm: { file: 'scene/fsm.json' } } } };
+    const site = server({
+      'http://site.test/replay-assets/b/scene/scene.json': () => json({}),
+      'http://site.test/replay-assets/b/scene/fsm.json': () => json({}),
+    });
+    const page = 'http://site.test/replay/x';
+    prefetchScene(pack, site, page);
+    await Promise.resolve();
+    expect(site.asked).toEqual(['http://site.test/replay-assets/b/scene/scene.json', 'http://site.test/replay-assets/b/scene/fsm.json']);
+    site.asked.length = 0;
+    for (const file of ['https://evil.test/x.json', '//evil.test/x.json', '/root.json', '%2e%2e/secret.json', '../secret.json']) {
+      prefetchScene({ ...pack, manifest: { ...manifest, scene: { file } } }, site, page);
+    }
+    prefetchScene({ ...pack, manifest }, site, page);
+    expect(site.asked).toEqual([]);
   });
 
   it('ceilings of the pack\'s JSON: current.json 4 KiB, manifest.json 4 MiB, cards.json 16 MiB', async () => {

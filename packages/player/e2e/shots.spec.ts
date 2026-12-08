@@ -453,6 +453,30 @@ test.describe('AC13: states', () => {
     await page.locator(`${ready}[data-step="0"]`).waitFor();
   });
 
+  test('a step whose table is still on its way: a small loading card over the frame, gone once it comes (QA P4g Q2)', async ({ page }) => {
+    let release = (): void => undefined;
+    const late = new Promise<void>(done => { release = done; });
+    // The combat table's own pictures (Default_C_*): asked for after the first step, held until the test lets them go.
+    await page.route('**/scene/tex/Default_C_*', async route => {
+      await late;
+      await route.fallback();
+    });
+    await page.goto(`/?src=${fixture}`);
+    await page.locator(`${ready}[data-step="0"]`).waitFor();
+    await page.keyboard.press('Control+ArrowRight');
+    await page.keyboard.press('Control+ArrowRight');
+    await page.keyboard.press('ArrowRight');
+    const card = page.locator('.hp-card--waiting');
+    await expect(card).toContainText('Загружаем стол и карты…');
+    await expect(card).toHaveAttribute('role', 'status');
+    // No veil: the frame on screen stays as it is around the card.
+    await expect(page.locator('.hp-cover')).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+    release();
+    // Well before the step's own limit (SHOW_WAIT_MS, 2.5 s after the key).
+    await expect(card).toHaveCount(0, { timeout: 1200 });
+    expect(consoleErrors).toEqual([]);
+  });
+
   test('a lost board comes back with Try again', async ({ page }) => {
     await page.goto(`/?src=${fixture}`);
     await page.locator(`${ready}[data-step="0"]`).waitFor();
