@@ -8,6 +8,7 @@ import pytest
 from PIL import Image
 from scene_fakes import FakeUnity
 
+from hp_assets.art import art_webp, carddefs
 from hp_assets.census import ObjectIndex, Row
 from hp_assets.scene.build import SceneBuilder, document
 from hp_assets.scene.export import MissingObject
@@ -62,7 +63,7 @@ SOURCES = {card: f"{BUNDLE}:{texture}" for card, texture in (
 SOURCES["TB_BaconShop_HERO_15"] = "cardtexture_other.unity3d:HS16-353"
 
 
-def built(tmp_path, cards=CARDS, sources=SOURCES, george_art=None):
+def built(tmp_path, cards=CARDS, sources=SOURCES, george_art=None, lossy=False):
     """N'Zoth's tile material frames its own portrait by the texture's scale/offset; George's by the shader's floats
     too, but the art step took a texture of the same name from another bundle; HERO_35's material shows another
     texture than its portrait (into the pool); Bob has only a history tile; HERO_17_SKIN_B's material names no
@@ -101,7 +102,11 @@ def built(tmp_path, cards=CARDS, sources=SOURCES, george_art=None):
         (root / "art-sources.json").write_text(json.dumps(sources), encoding="utf-8")
     if george_art is not None:  # what the art step wrote for George, from the other bundle's HS16-353
         (root / "art").mkdir()
-        Image.new("RGBA", (4, 2), george_art).save(root / "art" / "TB_BaconShop_HERO_15.webp", lossless=True)
+        picture, file = Image.new("RGBA", (4, 2), george_art), root / "art" / "TB_BaconShop_HERO_15.webp"
+        if lossy:  # the art step since P2h
+            file.write_bytes(art_webp(picture))
+        else:  # a pack built before P2h
+            picture.save(file, lossless=True)
     client = SimpleNamespace(bundles=lambda pattern: [SimpleNamespace(name="carddef_fake.unity3d")],
                              load=lambda bundle: SimpleNamespace(objects=carddef_bundle(defs)))
     lines: list[str] = []
@@ -158,6 +163,57 @@ def test_a_texture_of_the_same_name_in_another_bundle_is_the_art_when_its_pixels
     (tmp_path / "other").mkdir()
     _, _, other, _ = built(tmp_path / "other", george_art=(0, 0, 0, 255))
     assert "tex" in other["cards"]["TB_BaconShop_HERO_15"] and "art" not in other["cards"]["TB_BaconShop_HERO_15"]
+
+
+def test_lossy_art_stands_for_a_texture_whose_pixels_encode_to_its_bytes(tmp_path):
+    """P2h: the art is lossy, so the art step's file is compared with the art encoding of the texture."""
+    _, _, same, _ = built(tmp_path, george_art=(200, 100, 50, 255), lossy=True)
+    george = same["cards"]["TB_BaconShop_HERO_15"]
+    assert george["art"] == "TB_BaconShop_HERO_15" and "tex" not in george
+    (tmp_path / "other").mkdir()
+    _, _, other, _ = built(tmp_path / "other", george_art=(200, 100, 52, 255), lossy=True)  # two levels off
+    assert "tex" in other["cards"]["TB_BaconShop_HERO_15"] and "art" not in other["cards"]["TB_BaconShop_HERO_15"]
+
+
+def test_the_tile_step_takes_the_carddefs_the_art_step_read(tmp_path):
+    """Review P2g m5: one read of the CardDef bundles per client build, kept in the cache."""
+    unity, rows = FakeUnity(), []
+    tile_material(unity, rows, "HS21-104A_Leaderboard_Portrait", unity.texture("HS21-104A"))
+    defs = {"TB_BaconShop_HERO_93": {"m_PortraitTexturePath": "HS21-104A.tif:1",
+                                     "m_LeaderboardTileFullPortraitPath": "HS21-104A_Leaderboard_Portrait.mat:2"}}
+    loads: list[str] = []
+    client = SimpleNamespace(build="37.2.0.1", bundles=lambda pattern: ["carddef_fake.unity3d"],
+                             load=lambda bundle: loads.append(bundle) or SimpleNamespace(objects=carddef_bundle(defs)))
+    cache, root = tmp_path / "cache", tmp_path / "pack"
+    root.mkdir()
+    (root / "cards.json").write_text(json.dumps({"TB_BaconShop_HERO_93": CARDS["TB_BaconShop_HERO_93"]}),
+                                     encoding="utf-8")
+    carddefs(client, cache)  # the art step
+    builder = SceneBuilder(unity, ObjectIndex(rows), root, {}, log=lambda line: None)
+    payload = portraits_json(builder, client, root, cache)
+    assert loads == ["carddef_fake.unity3d"]
+    assert payload["cards"]["TB_BaconShop_HERO_93"]["material"] == "HS21-104A_Leaderboard_Portrait"
+
+
+def test_a_skin_that_sorts_before_its_hero_still_takes_the_hero_s_fallback(tmp_path):
+    """Review P2g n6: the hero has no tile material (it draws its own art unframed); its skin shares the hero's
+    portrait and its id sorts first: it takes the hero's entry, not one of its own."""
+    cards = {"BG_HERO_ZED": {"type": "HERO", "rarity": "FREE"},
+             "BG_HERO_ALT_SKIN": {"type": "HERO", "rarity": "EPIC", "parent": "BG_HERO_ZED"}}
+    defs = {"BG_HERO_ZED": {"m_PortraitTexturePath": "HS99-001.tif:1"},
+            "BG_HERO_ALT_SKIN": {"m_PortraitTexturePath": "HS99-001.tif:1"}}
+    root = tmp_path / "pack"
+    root.mkdir()
+    (root / "cards.json").write_text(json.dumps(cards), encoding="utf-8")
+    (root / "art-sources.json").write_text(json.dumps({"BG_HERO_ZED": f"{BUNDLE}:HS99-001"}), encoding="utf-8")
+    client = SimpleNamespace(bundles=lambda pattern: ["carddef_fake.unity3d"],
+                             load=lambda bundle: SimpleNamespace(objects=carddef_bundle(defs)))
+    builder = SceneBuilder(FakeUnity(), ObjectIndex([]), root, {}, log=lambda line: None)
+    payload = portraits_json(builder, client, root)["cards"]
+    assert (payload["BG_HERO_ZED"]["from"], payload["BG_HERO_ZED"]["art"]) == ("default", "BG_HERO_ZED")
+    skin = payload["BG_HERO_ALT_SKIN"]
+    assert (skin["from"], skin["parent"], skin["art"], skin["frame"]) == ("parent", "BG_HERO_ZED", "BG_HERO_ZED",
+                                                                          "epic")
 
 
 def test_without_art_sources_a_tile_texture_is_the_art_by_its_name(tmp_path):

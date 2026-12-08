@@ -171,6 +171,23 @@ def client_sources(client: hs.Client, cache: Path, guard):
     return text_client.client_sources(client, cache, guard)
 
 
+ARMOR_TAG = 292  # GameTag.ARMOR (python-hearthstone's enums)
+
+
+def client_card_tags(client: hs.Client, cache: Path, guard) -> dict[int, int]:
+    """dbfId -> ARMOR in the client's `CARD_TAG` table (`dbf.unity3d`, a ScriptableObject read through the typetree
+    generator, as the scene's behaviours): the stand-in for a hero armor HearthstoneJSON lacks."""
+    from hp_assets.scene.build import client_unity
+
+    unity = client_unity(client, cache, guard=guard)
+    guard()
+    for obj in client.load(client.bundles_dir / "dbf.unity3d").objects:
+        if obj.type.name == "MonoBehaviour" and obj.peek_name() == "CARD_TAG":
+            rows = unity.tree(obj)["Records"]
+            return {row["m_cardId"]: row["m_tagValue"] for row in rows if row["m_tagId"] == ARMOR_TAG}
+    raise BuildError("dbf.unity3d has no CARD_TAG table")
+
+
 def collect_text(root: Path, cards: dict, fonts, strings, guard) -> dict:
     """The text pictures (`text/`, P2f): the scene's strings drawn with the client's fonts."""
     return pack_text(root, cards, fonts, strings, guard)
@@ -206,15 +223,27 @@ def write_fonts(root: Path, font: ImageFont.FreeTypeFont, spec: dict) -> dict:
     }
 
 
+def art_encoded_otherwise(root: Path) -> bool:
+    """Whether the art the folder holds (the live pack's, through the staging links) was written with another
+    encoding than `art.ENCODING`; a pack built before P2h names none (lossless). Without a manifest there is no art."""
+    path = root / "manifest.json"
+    if not path.is_file():
+        return False
+    previous = (json.loads(path.read_text(encoding="utf-8")).get("art") or {}).get("encoding")
+    return previous != art_source.ENCODING
+
+
 def build_art(root: Path, cache: Path, cards: dict, jobs: int, fetch, client: hs.Client | None = None,
               guard=hs.no_guard) -> dict:
-    """Client portraits first, HearthstoneJSON for the rest; writes art/ and art-sources.json, returns `art`."""
+    """Client portraits first, HearthstoneJSON for the rest; writes art/ and art-sources.json, returns `art`. Art of
+    another encoding is written again, every file."""
     art_dir = root / "art"
     excluded = sorted(card for card, data in cards.items() if data.get("type") in art_source.EXCLUDED_TYPES)
     card_ids = sorted(set(cards) - set(excluded))
-    art = art_source.client_art(client, set(card_ids), art_dir, cache, jobs, guard) if client else {}
+    again = art_encoded_otherwise(root)
+    art = art_source.client_art(client, set(card_ids), art_dir, cache, jobs, guard, again) if client else {}
     rest = [card for card in card_ids if card not in art]
-    art.update(art_source.hsjson_art(rest, art_dir, cache, jobs, fetch))
+    art.update(art_source.hsjson_art(rest, art_dir, cache, jobs, fetch, again))
     remove_unlisted(art_dir, {f"{entry.card}.webp" for entry in art.values()})
     section, per_file = art_source.art_section(card_ids, excluded, art)
     write_if_changed(root / section["sources"], (json.dumps(per_file, indent=0) + "\n").encode("utf-8"))
@@ -251,7 +280,7 @@ def build_stage(client: hs.Client, stage: Path, keys_file: Path, cache: Path, jo
     models = collect_models(client, stage, raw_keys, cache, jobs, guard)
     version = client.build.rsplit(".", 1)[-1]
     english, russian, cards_version = card_source.load_cards(cache / "hsjson", version, fetch)
-    cards = card_source.build_cards(english, russian)
+    cards = card_source.build_cards(english, russian, client_card_tags(client, cache, guard))
     write_if_changed(stage / "cards.json", card_source.cards_json(cards))
     numbers = raw_keys["fonts"]["numbers"]
     fonts = write_fonts(stage, numbers_font(client, numbers), numbers)

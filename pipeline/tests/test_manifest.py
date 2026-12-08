@@ -10,10 +10,21 @@ from PIL import Image, ImageDraw, ImageFont
 from scene_fakes import scene_pack
 from text_fakes import fonts, strings, text_scene
 
+from hp_assets import art, renders, verify
 from hp_assets import build as build_module
-from hp_assets import renders, verify
 from hp_assets.client import Client
-from hp_assets.manifest import REQUIRED_KEYS, PackImage, lossless_webp, source_allowed, write_if_changed
+from hp_assets.manifest import (
+    PRECOMPRESSED,
+    REQUIRED_KEYS,
+    PackImage,
+    compressed,
+    lossless_webp,
+    precompress,
+    source_allowed,
+    unpacks_to,
+    webp_lossy,
+    write_if_changed,
+)
 from hp_assets.model import MeshData, ModelExporter, mesh_glb
 
 BUILD = "37.2.0.1"
@@ -103,6 +114,7 @@ def pack(tmp_path, monkeypatch):
 
     monkeypatch.setattr(build_module, "collect_scene", scene_step)
     monkeypatch.setattr(build_module, "client_sources", lambda client, cache, guard: (fonts, strings))
+    monkeypatch.setattr(build_module, "client_card_tags", lambda client, cache, guard: {})
     monkeypatch.setattr(build_module, "numbers_font", lambda client, spec: ImageFont.load_default(64))
     monkeypatch.setattr(renders, "cdn_draws", lambda card: False)  # the site's CDN, never the network
     keys = tmp_path / "keys.toml"
@@ -134,9 +146,10 @@ def test_the_pack_holds_every_required_key_with_a_matching_file(pack):
             assert image.size == (entry["w"], entry["h"])
             assert image.format == "WEBP"
     assert manifest["images"]["minion.mask"]["source"] == "derived:minion.frame"
-    assert manifest["art"] == {"pattern": "art/{cardId}.webp", "alias": {}, "size": 512, "count": 1, "cards": 1,
-                               "missing": ["BGS_004"], "excludedTypes": ["ENCHANTMENT"], "excluded": 0,
-                               "sources": "art-sources.json", "fallback": ["BG19_010"]}
+    assert manifest["art"] == {"pattern": "art/{cardId}.webp", "encoding": art.ENCODING, "alias": {}, "size": 512,
+                               "count": 1, "cards": 1, "missing": ["BGS_004"], "excludedTypes": ["ENCHANTMENT"],
+                               "excluded": 0, "sources": "art-sources.json", "fallback": ["BG19_010"]}
+    assert manifest["precompressed"] == PRECOMPRESSED
     assert manifest["renders"] == {
         "pattern": "renders/{lang}/{cardId}.webp", "locales": {"ru": "ruRU", "en": "enUS"}, "version": "latest",
         "source": "hsjson:{kind}/latest/{locale}/512x/{cardId}", "kinds": ["bgs", "render"],
@@ -228,6 +241,80 @@ def test_verify_reports_a_changed_file_and_a_wrong_art_size(pack, capsys):
     assert "fx.damage: sha256" in printed
     assert "art/BG19_010.webp is 128x128, expected 512x512" in printed
     assert "Frame_InPlay.00000002.json _MainTex: sha256" in printed
+
+
+def test_every_json_of_the_pack_has_its_brotli_and_gzip_copy(pack):
+    out, _ = pack
+    files = sorted((out / BUILD).rglob("*.json"))
+    assert {"manifest.json", "cards.json", "art-sources.json", "scene.json", "index.json"} <= {f.name for f in files}
+    for file in files:
+        for suffix in (".br", ".gz"):
+            copy = file.with_name(file.name + suffix)
+            assert unpacks_to(copy.read_bytes(), suffix, file.read_bytes()), copy
+    assert compressed(b"{}", ".gz") == compressed(b"{}", ".gz")  # no time in the gzip header: a rebuild keeps it
+
+
+def test_a_compressed_copy_without_its_json_goes_and_a_stale_one_is_written_again(tmp_path):
+    (tmp_path / "scene").mkdir()
+    (tmp_path / "scene" / "a.json").write_text('{"a": 1}', encoding="utf-8")
+    (tmp_path / "scene" / "gone.json.br").write_bytes(compressed(b"{}", ".br"))
+    (tmp_path / "scene" / "a.json.gz").write_bytes(compressed(b'{"a": 0}', ".gz"))
+    assert precompress(tmp_path) == 1
+    assert sorted(p.name for p in (tmp_path / "scene").iterdir()) == ["a.json", "a.json.br", "a.json.gz"]
+    assert unpacks_to((tmp_path / "scene" / "a.json.gz").read_bytes(), ".gz", b'{"a": 1}')
+
+
+@pytest.mark.parametrize(
+    ("damage", "message"),
+    [
+        (lambda root: (root / "cards.json").write_text("{}", encoding="utf-8"),
+         "cards.json.br does not unpack to cards.json"),
+        (lambda root: (root / "scene" / "scene.json.gz").unlink(), "scene/scene.json.gz is missing"),
+        (lambda root: (root / "art-sources.json.br").write_bytes(b"not brotli"),
+         "art-sources.json.br does not unpack to art-sources.json"),
+        (lambda root: (root / "scene" / "old.json.br").write_bytes(compressed(b"{}", ".br")),
+         "unlisted file in the pack: scene/old.json.br"),
+    ],
+)
+def test_verify_reports_a_compressed_copy_that_is_not_its_json(pack, capsys, damage, message):
+    out, _ = pack
+    damage(out / BUILD)
+    assert verify.main([str(out / BUILD)]) == 1
+    assert message in capsys.readouterr().out
+
+
+def test_verify_reports_lossless_art_in_a_lossy_pack(pack, capsys):
+    out, _ = pack
+    (out / BUILD / "art" / "BG19_010.webp").write_bytes(lossless_webp(Image.new("RGB", (512, 512), "green")))
+    assert verify.main([str(out / BUILD)]) == 1
+    assert "art/BG19_010.webp is not lossy WebP as art.encoding says" in capsys.readouterr().out
+
+
+def test_a_pack_with_lossless_art_gets_it_lossy_on_the_next_build(pack):
+    """The live pack before P2h: no `art.encoding`, lossless art, no compressed JSON."""
+    out, run = pack
+    root = out / BUILD
+    (root / "art" / "BG19_010.webp").write_bytes(lossless_webp(Image.new("RGB", (512, 512), "green")))
+    edit_manifest(out, lambda m: (m["art"].pop("encoding"), m.pop("precompressed")))
+    for copy in [*root.rglob("*.json.br"), *root.rglob("*.json.gz")]:
+        copy.unlink()
+    assert verify.verify(root)[0] == []  # an old pack passes as it is
+    run()
+    assert webp_lossy((root / "art" / "BG19_010.webp").read_bytes()) is True
+    assert (root / "manifest.json.br").is_file()
+    assert verify.verify(root)[0] == []
+
+
+def test_verify_wants_the_armor_of_a_playable_hero_in_cards_json(pack, capsys):
+    out, _ = pack
+    path = out / BUILD / "cards.json"
+    cards_data = json.loads(path.read_text(encoding="utf-8"))
+    hero = {**cards_data["BG19_010"], "type": "HERO", "battlegroundsHero": True, "golden": None, "normal": None}
+    cards_data["BG19_010"] = hero
+    path.write_text(json.dumps(cards_data), encoding="utf-8")
+    precompress(out / BUILD)
+    assert verify.main([str(out / BUILD)]) == 1
+    assert "cards.json: 1 playable Battlegrounds heroes or skins without armor: ['BG19_010']" in capsys.readouterr().out
 
 
 def test_verify_requires_current_json_to_point_at_the_pack(pack, capsys):

@@ -16,7 +16,8 @@ import re
 import numpy as np
 from PIL import Image
 
-from hp_assets.manifest import CLIENT_SOURCE, sha256_hex
+from hp_assets.manifest import CLIENT_SOURCE, sha256_hex, webp_lossy
+from hp_assets.scene.export import COLOR_SLOTS
 
 SCENE_VERSION = 1
 PARTICLES_VERSION = 1
@@ -69,6 +70,10 @@ def check_texture(check, texture: dict) -> None:
         return
     if size != (texture.get("w"), texture.get("h")):
         check.fail(f"{label}: {size[0]}x{size[1]}, scene.json says {texture.get('w')}x{texture.get('h')}")
+    if (lossy := webp_lossy(data)) is not ("quality" in texture):
+        kind = {True: "lossy WebP", False: "lossless WebP", None: "not WebP"}[lossy]
+        check.fail(f"{label}: the file is {kind}, scene.json says "
+                   f"{'quality ' + str(texture['quality']) if 'quality' in texture else 'lossless'}")
 
 
 def check_mesh(check, mesh: dict) -> None:
@@ -99,8 +104,12 @@ def check_material(check, material: dict, textures: dict[str, dict]) -> None:
     label = f"scene material {material.get('id')}"
     check_source(check, label, material)
     for slot, texture in material.get("tex", {}).items():
-        if "file" not in textures.get(texture.get("tex"), {}):
+        entry = textures.get(texture.get("tex"), {})
+        if "file" not in entry:
             check.fail(f"{label} {slot}: texture {texture.get('tex')!r} has no file")
+        elif slot not in COLOR_SLOTS and "quality" in entry:
+            check.fail(f"{label} {slot}: texture {texture.get('tex')!r} is lossy (quality {entry['quality']}), a "
+                       "shader reads this slot as data: it takes the texture lossless")
     if material.get("missingTex"):
         check.fail(f"{label}: textures of {material['missingTex']} could not be read")
 

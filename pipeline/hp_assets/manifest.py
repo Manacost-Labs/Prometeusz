@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+import gzip
 import hashlib
 import io
 import json
 import re
+import zlib
 from dataclasses import dataclass
 from pathlib import Path
 
+import brotli
 from PIL import Image
 
 SCHEMA = 1
@@ -56,6 +59,9 @@ CLIENT_OBJECT = r"[\w.-]+\.(?:unity3d|assets):[^:]+"
 CLIENT_SOURCE = re.compile(rf"^{CLIENT_OBJECT}$")
 IMAGE_SOURCE = re.compile(rf"^(?:{CLIENT_OBJECT}|mesh:[\w.-]+\.unity3d:[^+]+\+.+|derived:[\w.]+|wiki:[\w.-]+)$")
 ART_SOURCE = re.compile(rf"^(?:{CLIENT_OBJECT}|hsjson:art/512x/[A-Za-z0-9_]+)$")
+# Every JSON of the pack also as Brotli (quality 11) and gzip (level 9) next to it, for a static host's
+# `brotli_static`/`gzip_static` (R6 finding 5: 5.5 MB of JSON at the start, 0.33 MB as Brotli).
+PRECOMPRESSED = {"files": "*.json", "suffixes": [".br", ".gz"]}
 
 
 def sha256_hex(data: bytes) -> str:
@@ -78,6 +84,31 @@ def lossless_webp(image: Image.Image) -> bytes:
     buffer = io.BytesIO()
     image.save(buffer, "WEBP", lossless=True, quality=100, method=6, exact=True)
     return buffer.getvalue()
+
+
+def lossy_webp(image: Image.Image, quality: int, method: int = 6) -> bytes:
+    """Lossy colour, alpha without loss (`alpha_quality` 100); libwebp leaves the alpha plane out of an opaque
+    picture. The colour under transparent pixels is kept (`exact`): shaders and the golden cards read it where alpha
+    is a mask, not transparency (the anomaly frame, the stat gems: 26 textures of 37.2, P2h). The same pixels give
+    the same bytes."""
+    buffer = io.BytesIO()
+    image.save(buffer, "WEBP", quality=quality, alpha_quality=100, method=method, exact=True)
+    return buffer.getvalue()
+
+
+def webp_lossy(data: bytes) -> bool | None:
+    """Whether a WebP file is lossy (a `VP8 ` chunk) or lossless (`VP8L`); None when it is not a WebP."""
+    if len(data) < 16 or data[:4] != b"RIFF" or data[8:12] != b"WEBP":
+        return None
+    offset = 12
+    while offset + 8 <= len(data):
+        chunk, size = data[offset:offset + 4], int.from_bytes(data[offset + 4:offset + 8], "little")
+        if chunk == b"VP8 ":
+            return True
+        if chunk == b"VP8L":
+            return False
+        offset += 8 + size + (size & 1)
+    return None
 
 
 def source_allowed(key: str, source: str) -> bool:
@@ -119,14 +150,52 @@ def manifest_bytes(manifest: dict) -> bytes:
 
 
 def write_manifest(root: Path, manifest: dict) -> dict:
-    """Keeps the previous `created` when nothing else changed, so a rebuild rewrites nothing."""
+    """Keeps the previous `created` when nothing else changed, so a rebuild rewrites nothing. The manifest is the
+    last file a step writes: the compressed copies of every JSON of the pack follow it (`precompress`)."""
+    manifest = {**manifest, "precompressed": PRECOMPRESSED}
     path = root / "manifest.json"
     if path.is_file():
         previous = json.loads(path.read_text(encoding="utf-8"))
         if {**previous, "created": None} == {**manifest, "created": None}:
             manifest = {**manifest, "created": previous["created"]}
     write_if_changed(path, manifest_bytes(manifest))
+    precompress(root)
     return manifest
+
+
+def compressed(data: bytes, suffix: str) -> bytes:
+    """The bytes of `<file><suffix>`; the same input gives the same bytes (gzip without a time or a name)."""
+    if suffix == ".br":
+        return brotli.compress(data, quality=11, mode=brotli.MODE_TEXT)
+    if suffix == ".gz":
+        return gzip.compress(data, compresslevel=9, mtime=0)
+    raise ValueError(f"no compression for {suffix}")
+
+
+def unpacks_to(data: bytes, suffix: str, original: bytes) -> bool:
+    """Whether a compressed copy unpacks to exactly `original` (a broken copy does not)."""
+    try:
+        return (brotli.decompress(data) if suffix == ".br" else gzip.decompress(data)) == original
+    except (brotli.error, OSError, EOFError, zlib.error):
+        return False
+
+
+def precompress(root: Path) -> int:
+    """Writes `<name>.json.br` and `<name>.json.gz` next to every JSON of the pack (a copy that already unpacks to
+    the JSON stays as it is: Brotli 11 takes seconds, unpacking milliseconds) and removes those whose JSON is gone;
+    returns the number of JSON files."""
+    files = sorted(root.rglob(PRECOMPRESSED["files"]))
+    for path in files:
+        data = path.read_bytes()
+        for suffix in PRECOMPRESSED["suffixes"]:
+            copy = path.with_name(path.name + suffix)
+            if not (copy.is_file() and unpacks_to(copy.read_bytes(), suffix, data)):
+                write_if_changed(copy, compressed(data, suffix))
+    for suffix in PRECOMPRESSED["suffixes"]:
+        for copy in root.rglob(PRECOMPRESSED["files"] + suffix):
+            if not copy.with_name(copy.name.removesuffix(suffix)).is_file():
+                copy.unlink()
+    return len(files)
 
 
 def write_current(out: Path, build: str) -> None:
@@ -134,7 +203,9 @@ def write_current(out: Path, build: str) -> None:
 
 
 def remove_unlisted(folder: Path, keep: set[str]) -> list[str]:
-    """Deletes files of an earlier build run that the new manifest no longer lists (renamed keys, dropped cards)."""
+    """Deletes files of an earlier build run that the new manifest no longer lists (renamed keys, dropped cards);
+    the compressed copies of a kept file stay (`precompress` renews them)."""
+    keep = keep | {name + suffix for name in keep for suffix in PRECOMPRESSED["suffixes"]}
     removed = []
     if folder.is_dir():
         for path in folder.iterdir():

@@ -154,7 +154,8 @@ def machine_lock(log: Callable[[str], None] = print, mutex: str = LOCAL_CHECK_MU
     queue at every slice and lets a script that waits whole (`WaitOne()` of tools/dev/check.ps1) in first (QA P2g:
     19 and 43 minutes). The caller's thread polls that thread every second, so Ctrl+C still stops the wait. Nested on
     the thread that holds it, it holds on without a second wait, as a Windows mutex does for its owner (review P2g m6);
-    another thread of the process waits like any other process."""
+    another thread of the process waits like any other process. `log` is called on the caller's thread (review P2g
+    n7)."""
     depth = getattr(_held, "depth", {})
     _held.depth = depth
     if sys.platform != "win32" or depth.get(mutex):
@@ -175,14 +176,14 @@ def machine_lock(log: Callable[[str], None] = print, mutex: str = LOCAL_CHECK_MU
     if not handle:
         raise OSError(ctypes.get_last_error(), "CreateMutexW failed")
     wait_object_0, wait_abandoned, wait_timeout, infinite = 0, 0x80, 0x102, 0xFFFFFFFF
-    acquired, release = threading.Event(), threading.Event()
+    acquired, release, waiting = threading.Event(), threading.Event(), threading.Event()
     state: list[tuple[int, int]] = []  # (wait result, the holder thread's last error)
 
     def holder() -> None:  # a mutex belongs to the thread that took it: this one takes it, holds it, gives it back
         try:
             result = kernel32.WaitForSingleObject(handle, 0)
             if result == wait_timeout:
-                log(f"Waiting for the current {mutex} holder to finish...")
+                waiting.set()
                 result = kernel32.WaitForSingleObject(handle, infinite)
             state.append((result, ctypes.get_last_error()))
             acquired.set()
@@ -195,8 +196,11 @@ def machine_lock(log: Callable[[str], None] = print, mutex: str = LOCAL_CHECK_MU
     thread = threading.Thread(target=holder, name="machine_lock", daemon=True)
     thread.start()
     try:
-        while not acquired.wait(1.0):
-            pass
+        told = False
+        while not acquired.wait(1.0 if told else 0.05):
+            if waiting.is_set() and not told:
+                log(f"Waiting for the current {mutex} holder to finish...")
+                told = True
         result, error = state[0]
         if result not in (wait_object_0, wait_abandoned):
             raise OSError(error, "waiting for the local-check mutex failed")

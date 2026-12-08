@@ -16,7 +16,17 @@ from pathlib import Path
 
 from PIL import Image
 
-from hp_assets.manifest import ART_SOURCE, CLIENT_SOURCE, REQUIRED_KEYS, SCHEMA, sha256_hex, source_allowed
+from hp_assets.manifest import (
+    ART_SOURCE,
+    CLIENT_SOURCE,
+    PRECOMPRESSED,
+    REQUIRED_KEYS,
+    SCHEMA,
+    sha256_hex,
+    source_allowed,
+    unpacks_to,
+    webp_lossy,
+)
 from hp_assets.renders import CARD_ID, KINDS, LOCALES, PATTERN, RENDER_SIZE, SIZE_SLACK
 from hp_assets.renders.golden import SOURCE as COMPOSED_SOURCE
 from hp_assets.scene.verify import check_scene
@@ -56,6 +66,21 @@ class Check:
                               f"{entry.get('w')}x{entry.get('h')}")
 
 
+def check_armor(check: Check, cards: dict) -> None:
+    """Every playable Battlegrounds hero (`battlegroundsHero`) and every skin of one carries its starting `armor`, a
+    whole number from 0 (P2h). A cards.json built before P2h has neither field and is not checked."""
+    if not any("armor" in card or "battlegroundsHero" in card for card in cards.values()):
+        return
+    playable = {card_id for card_id, card in cards.items() if card.get("battlegroundsHero")}
+    if not playable:
+        check.fail("cards.json has hero armor but marks no playable Battlegrounds hero (battlegroundsHero)")
+    wanted = sorted(card_id for card_id, card in cards.items()
+                    if card.get("type") == "HERO" and (card_id in playable or card.get("parent") in playable))
+    if bad := [card_id for card_id in wanted
+               if type(cards[card_id].get("armor")) is not int or cards[card_id]["armor"] < 0]:
+        check.fail(f"cards.json: {len(bad)} playable Battlegrounds heroes or skins without armor: {bad[:5]}")
+
+
 def check_art(check: Check, art: dict, cards: dict) -> None:
     size = art.get("size")
     if art.get("pattern") != ART_PATTERN or not size:
@@ -93,12 +118,17 @@ def check_art(check: Check, art: dict, cards: dict) -> None:
     if bad := [card for card, source in sources.items() if not ART_SOURCE.match(source)]:
         check.fail(f"art sources not allowed: {bad[:5]}")
     sizes = art.get("sizes", {})
+    encoding = art.get("encoding")  # a pack built before P2h names none: its art is lossless
+    lossy = encoding is not None and not encoding.get("lossless")
     for file in files:
         check.listed.add(f"art/{file.name}")
         with Image.open(file) as image:
             want = tuple(sizes.get(file.stem, expected))
             if image.size != want:
                 check.fail(f"art/{file.name} is {image.width}x{image.height}, expected {want[0]}x{want[1]}")
+        if encoding is not None and webp_lossy(file.read_bytes()) is not lossy:
+            check.fail(f"art/{file.name} is not {'lossy' if lossy else 'lossless'} WebP as art.encoding says "
+                       f"({encoding}): a file of the previous encoding was kept")
 
 
 def check_renders(check: Check, renders: dict | None, cards: dict) -> dict:
@@ -196,6 +226,25 @@ def check_models(check: Check, models: dict) -> None:
                         once(f"{material['file']} {slot}", texture)
 
 
+def check_precompressed(check: Check, precompressed: dict | None) -> None:
+    """Each listed JSON's `.br` and `.gz` unpack to its very bytes; with the manifest's `precompressed` (P2h) every
+    JSON has both. A copy checked here is listed; a copy without its JSON stays unlisted."""
+    for relative in sorted(name for name in check.listed if name.endswith(".json")):
+        path = check.root / relative
+        if not path.is_file():
+            continue
+        data = path.read_bytes()
+        for suffix in PRECOMPRESSED["suffixes"]:
+            copy = path.with_name(path.name + suffix)
+            if not copy.is_file():
+                if precompressed is not None:
+                    check.fail(f"{relative}{suffix} is missing (manifest.precompressed)")
+                continue
+            check.listed.add(relative + suffix)
+            if not unpacks_to(copy.read_bytes(), suffix, data):
+                check.fail(f"{relative}{suffix} does not unpack to {relative}: compressed before its last change")
+
+
 def check_unlisted(check: Check) -> None:
     for path in sorted(check.root.rglob("*")):
         if not path.is_file():
@@ -244,6 +293,7 @@ def verify(root: Path, build: str | None = None, current: bool = True) -> tuple[
         absent = [field for field in CARD_FIELDS if field not in card]
         if absent or set(card.get("name", {})) != {"ru", "en"}:
             check.fail(f"cards.json {card_id}: fields {absent or ['name.ru/en']} are missing")
+    check_armor(check, cards)
 
     check_art(check, manifest.get("art", {}), cards)
     renders = check_renders(check, manifest.get("renders"), cards)
@@ -254,6 +304,7 @@ def verify(root: Path, build: str | None = None, current: bool = True) -> tuple[
         check.file(f"fonts.{name}", font, CLIENT_SOURCE)
         if "page" in font:
             check.file(f"fonts.{name}.page", font["page"])
+    check_precompressed(check, manifest.get("precompressed"))
     check_unlisted(check)
 
     if current:

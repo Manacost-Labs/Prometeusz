@@ -1,6 +1,7 @@
 """The text section: client strings drawn with the client's font for the scene's UberTexts (P2f)."""
 
 import json
+import shutil
 from types import SimpleNamespace
 
 import numpy as np
@@ -9,6 +10,7 @@ from PIL import Image, ImageFont
 from text_fakes import CARDS, FONT, face, fonts, strings, text_scene, uber_fields
 
 from hp_assets.client import ClientRunning
+from hp_assets.manifest import lossy_webp, sha256_hex
 from hp_assets.text import (
     Chain,
     TextError,
@@ -290,6 +292,21 @@ def test_verify_fails_a_section_that_does_not_match_the_pack(built, change, prob
     change(section, cards)
     check, _ = checked(root, section, cards)
     assert any(problem in p for p in check.problems), check.problems
+
+
+def test_verify_wants_the_text_pictures_lossless(built, tmp_path):
+    """R6: lossy text pictures are larger (1.25 -> 1.70 MB) and soften the letters; they stay lossless (P2h)."""
+    root, section = built
+    copy = tmp_path / "pack"
+    shutil.copytree(root, copy)
+    picture = section["strings"]["armor.1"]["en"]
+    with Image.open(copy / picture["file"]) as image:
+        data = lossy_webp(image.convert("RGBA"), 90)
+    (copy / picture["file"]).write_bytes(data)
+    section = json.loads(json.dumps(section))
+    section["strings"]["armor.1"]["en"]["sha256"] = sha256_hex(data)
+    check, _ = checked(copy, section)
+    assert check.problems == ["text armor.1 en: text/en/armor.1.webp is lossy WebP, the text pictures are lossless"]
 
 
 def test_a_pack_without_the_section_passes_and_reports_nothing(tmp_path):

@@ -16,6 +16,7 @@ from hp_assets import cards as card_source
 from hp_assets import client as hs
 from hp_assets import renders
 from hp_assets import verify as verify_module
+from hp_assets.manifest import precompress
 from hp_assets.renders import build as renders_build
 
 CARDS = {
@@ -148,7 +149,7 @@ def test_renders_are_written_per_language_and_the_missing_ones_listed(tmp_path):
         "source": "hsjson:{kind}/latest/{locale}/512x/{cardId}",
         "kinds": ["bgs", "render"],
         "types": list(renders.TYPES),
-        "encoding": {"format": "webp", "quality": 90, "method": 4, "alphaQuality": 100},
+        "encoding": {"format": "webp", "quality": 85, "method": 4, "alphaQuality": 100},
         "size": [512, 776],
         "count": {"ru": 3, "en": 2},
         "missing": {"ru": ["BG24_Reward_109", "BGS_004", "BG_BLANK", "TB_BaconShop_HERO_50"],
@@ -441,6 +442,7 @@ def drop_renders(out):
     for file in sorted((out / BUILD / "renders").rglob("*"), reverse=True):
         file.rmdir() if file.is_dir() else file.unlink()
     (out / BUILD / "renders").rmdir()
+    precompress(out / BUILD)  # the manifest's compressed copies follow it
 
 
 def test_a_pack_without_renders_still_passes_verify(pack):  # noqa: F811

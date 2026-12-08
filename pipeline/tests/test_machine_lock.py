@@ -71,6 +71,28 @@ def test_a_waiter_gets_the_mutex_when_the_holder_lets_go():
     assert inside.is_set()
 
 
+def test_the_wait_is_told_on_the_caller_s_thread():
+    """Review P2g n7: `log` runs where the caller runs, not on the thread that holds the mutex."""
+    mutex = name()
+    holder = RawMutex(mutex)
+    holder.run()
+    holder.taken.wait(5)
+    told: list[threading.Thread] = []
+
+    def waiter() -> None:
+        with hs.machine_lock(log=lambda line: told.append(threading.current_thread()), mutex=mutex):
+            pass
+
+    thread = threading.Thread(target=waiter)
+    thread.start()
+    deadline = time.monotonic() + 5
+    while not told and time.monotonic() < deadline:
+        time.sleep(0.01)
+    holder.let_go.set()
+    thread.join(5)
+    assert told == [thread]
+
+
 def test_the_lock_keeps_its_turn_against_a_whole_waiter_that_came_later():
     """A slice-by-slice wait leaves the queue at each slice: a whole waiter that queued later but before the last
     slice went first (QA P2g: 0 of 4 before, 4 of 4 after)."""

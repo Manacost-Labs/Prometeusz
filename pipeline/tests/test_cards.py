@@ -4,11 +4,15 @@ import io
 import json
 import os
 import time
+from pathlib import Path
 
+import numpy as np
 from PIL import Image
 
 from hp_assets import art, cards
 from hp_assets.build import build_art
+from hp_assets.manifest import lossless_webp, webp_lossy
+from hp_assets.verify import Check, check_armor
 
 ENGLISH = [
     {"id": "BG19_010", "dbfId": 70790, "name": "Sewer Rat", "set": "BATTLEGROUNDS", "type": "MINION", "techLevel": 2,
@@ -207,12 +211,29 @@ def test_enchantments_get_no_art(tmp_path):
     assert (result["excludedTypes"], result["excluded"]) == (["ENCHANTMENT"], 1)
 
 
-def test_art_converts_without_loss(tmp_path):
-    build_art(tmp_path / "pack", tmp_path / "cache", subset("BG19_010"), 1, FakeArt({"BG19_010"}))
+def test_art_is_lossy_webp_close_to_the_original(tmp_path):
+    section = build_art(tmp_path / "pack", tmp_path / "cache", subset("BG19_010"), 1, FakeArt({"BG19_010"}))
+    assert section["encoding"] == art.ENCODING
+    packed_file = tmp_path / "pack" / "art" / "BG19_010.webp"
+    assert webp_lossy(packed_file.read_bytes()) is True
     with Image.open(tmp_path / "cache" / "art512" / "BG19_010.jpg") as original:
-        expected = original.convert("RGB").tobytes()
-    with Image.open(tmp_path / "pack" / "art" / "BG19_010.webp") as packed:
-        assert packed.convert("RGB").tobytes() == expected
+        expected = np.asarray(original.convert("RGB"), dtype=np.int16)
+    with Image.open(packed_file) as packed:
+        assert np.abs(np.asarray(packed.convert("RGB"), dtype=np.int16) - expected).max() <= 3
+
+
+def test_a_pack_of_another_art_encoding_gets_every_file_again(tmp_path):
+    """A pack built before P2h: its manifest names no art encoding and its art is lossless."""
+    pack = tmp_path / "pack"
+    build_art(pack, tmp_path / "cache", subset("BG19_010"), 1, FakeArt({"BG19_010"}))
+    target = pack / "art" / "BG19_010.webp"
+    target.write_bytes(lossless_webp(Image.new("RGB", (512, 512), "red")))  # newer than its original
+    (pack / "manifest.json").write_text(json.dumps({"art": {"encoding": art.ENCODING}}), encoding="utf-8")
+    build_art(pack, tmp_path / "cache", subset("BG19_010"), 1, FakeArt({"BG19_010"}))
+    assert webp_lossy(target.read_bytes()) is False  # the same encoding: the file stands
+    (pack / "manifest.json").write_text(json.dumps({"art": {"pattern": "art/{cardId}.webp"}}), encoding="utf-8")
+    build_art(pack, tmp_path / "cache", subset("BG19_010"), 1, FakeArt({"BG19_010"}))
+    assert webp_lossy(target.read_bytes()) is True
 
 
 def test_the_art_block_lists_odd_sizes_aliases_and_client_sources():
@@ -222,6 +243,7 @@ def test_the_art_block_lists_odd_sizes_aliases_and_client_sources():
         {"A": client_file, "A_G": client_file, "C": art.ArtFile("C", "hsjson:art/512x/C", 256, 256)},
     )
     assert (section["size"], section["count"], section["cards"], section["missing"]) == (512, 2, 3, ["D"])
+    assert section["encoding"] == {"format": "webp", "quality": 85, "method": 6, "alphaQuality": 100, "exact": True}
     assert section["alias"] == {"A_G": "A"}
     assert section["sizes"] == {"C": [256, 256]}
     assert section["fallback"] == ["C"]
@@ -252,3 +274,53 @@ def test_a_card_dropped_from_hearthstonejson_loses_its_old_art(tmp_path):
     result = build_art(tmp_path / "pack", tmp_path / "cache", subset("BG19_010"), 2, fetch)
     assert result["count"] == 1
     assert sorted(p.name for p in (tmp_path / "pack" / "art").iterdir()) == ["BG19_010.webp"]
+
+
+HEROES = [  # A with skins, B armoured only in the client, C (Patchwerk) with no armor anywhere, T a tutorial hero
+    {"id": "BG_HERO_A", "dbfId": 1, "name": "A", "set": "BATTLEGROUNDS", "type": "HERO", "battlegroundsHero": True,
+     "armor": 12},
+    {"id": "BG_HERO_A_SKIN_1", "dbfId": 2, "name": "A1", "set": "BATTLEGROUNDS", "type": "HERO",
+     "battlegroundsSkinParentId": 1},
+    {"id": "BG_HERO_A_SKIN_2", "dbfId": 3, "name": "A2", "set": "BATTLEGROUNDS", "type": "HERO",
+     "battlegroundsSkinParentId": 1, "armor": 10},
+    {"id": "BG_HERO_B", "dbfId": 4, "name": "B", "set": "BATTLEGROUNDS", "type": "HERO", "battlegroundsHero": True},
+    {"id": "BG_HERO_B_SKIN_1", "dbfId": 5, "name": "B1", "set": "BATTLEGROUNDS", "type": "HERO",
+     "battlegroundsSkinParentId": 4},
+    {"id": "TB_BaconShop_HERO_34", "dbfId": 6, "name": "Patchwerk", "set": "BATTLEGROUNDS", "type": "HERO",
+     "battlegroundsHero": True},
+    {"id": "TB_BaconShop_HERO_10_Tutorial", "dbfId": 7, "name": "T", "set": "BATTLEGROUNDS", "type": "HERO"},
+    {"id": "BG_MINION", "dbfId": 8, "name": "M", "set": "BATTLEGROUNDS", "type": "MINION", "attack": 1, "health": 1},
+]
+
+
+def test_playable_heroes_and_their_skins_carry_their_starting_armor():
+    """P2h: the hero choice shows each hero's armor on its shield (video 0:02: 12/20/15/18); the replay does not
+    carry it. HearthstoneJSON's `armor` first, then the client's ARMOR tag, then (a skin) its hero's, else 0."""
+    built = cards.build_cards(HEROES, [], client_armor={4: 7, 3: 99})
+    armor = {card: entry.get("armor") for card, entry in built.items()}
+    assert armor == {"BG_HERO_A": 12, "BG_HERO_A_SKIN_1": 12, "BG_HERO_A_SKIN_2": 10, "BG_HERO_B": 7,
+                     "BG_HERO_B_SKIN_1": 7, "TB_BaconShop_HERO_34": 0, "TB_BaconShop_HERO_10_Tutorial": None,
+                     "BG_MINION": None}
+    assert sorted(card for card, entry in built.items() if entry.get("battlegroundsHero")) == [
+        "BG_HERO_A", "BG_HERO_B", "TB_BaconShop_HERO_34"]
+    assert "armor" not in built["BG_MINION"] and "battlegroundsHero" not in built["BG_HERO_A_SKIN_1"]
+
+
+def test_verify_wants_armor_on_every_playable_hero_and_its_skins():
+    built = cards.build_cards(HEROES, [], client_armor={4: 7})
+    check = Check(Path())
+    check_armor(check, built)
+    assert check.problems == []
+    del built["BG_HERO_B_SKIN_1"]["armor"]
+    built["TB_BaconShop_HERO_34"]["armor"] = -1
+    check_armor(check, built)
+    assert check.problems == ["cards.json: 2 playable Battlegrounds heroes or skins without armor: "
+                              "['BG_HERO_B_SKIN_1', 'TB_BaconShop_HERO_34']"]
+    unmarked = Check(Path())
+    check_armor(unmarked, {card: {k: v for k, v in entry.items() if k != "battlegroundsHero"}
+                           for card, entry in built.items()})
+    assert unmarked.problems == [
+        "cards.json has hero armor but marks no playable Battlegrounds hero (battlegroundsHero)"]
+    before_p2h = Check(Path())
+    check_armor(before_p2h, cards.build_cards(ENGLISH, RUSSIAN))  # no hero of this list is playable: nothing to want
+    assert before_p2h.problems == []

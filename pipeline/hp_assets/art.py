@@ -1,4 +1,4 @@
-"""Card art for the pack: one lossless WebP per distinct portrait, at the source's own size.
+"""Card art for the pack: one lossy WebP per distinct portrait, at the source's own size.
 
 The client's portrait first: the card's CardDef (`carddef_*` bundles, GameObject named by card id) names the texture in
 `m_PortraitTexturePath`, the texture lives in `cardtexture_*` bundles. HearthstoneJSON `art/512x` only for cards the
@@ -24,7 +24,7 @@ from PIL import Image
 
 from hp_assets.cards import fetch_bytes
 from hp_assets.client import no_guard
-from hp_assets.manifest import write_if_changed
+from hp_assets.manifest import lossy_webp, write_if_changed
 
 ART_URL = "https://art.hearthstonejson.com/v1/512x/{card_id}.jpg"
 HSJSON_SOURCE = "hsjson:art/512x/{cardId}"
@@ -33,7 +33,13 @@ CARDDEF_BUNDLES = "carddef_*.unity3d"
 EXCLUDED_TYPES = ("ENCHANTMENT",)  # the replay recorder never writes enchantments (Hearthpulse, 05.12)
 MISSING_DAYS = 7
 CARD_ID = re.compile(r"^[A-Za-z0-9_]{1,64}$")
-WEBP_METHOD = 2  # lossless either way; 6 is 20x slower for 15 % less (512x512 portraits, measured 05.12)
+# Lossy q85 at the source's 512x512 (the size stays for 4K, coordinator 07.12): 39 KB a portrait against 194 KB
+# lossless, PSNR 34.6 dB median (120 portraits of 37.2, method 6 in 134 ms against 99 ms and 4 % more for method 4;
+# R6 finding 1; the pairs of P2h). Alpha and the colour under it stay as they are; an opaque portrait has no alpha.
+ENCODING = {"format": "webp", "quality": 85, "method": 6, "alphaQuality": 100, "exact": True}
+# CardDef fields the pack reads: the portrait (art) and the leaderboard tile's materials (scene/portraits.py)
+CARDDEF_FIELDS = ("m_PortraitTexturePath", "m_LeaderboardTileFullPortraitPath", "m_HistoryTileFullPortraitPath")
+CARDDEFS_VERSION = 1
 
 
 @dataclass(frozen=True)
@@ -47,9 +53,7 @@ class ArtFile:
 
 
 def art_webp(image: Image.Image) -> bytes:
-    buffer = io.BytesIO()
-    image.save(buffer, "WEBP", lossless=True, quality=100, method=WEBP_METHOD, exact=True)
-    return buffer.getvalue()
+    return lossy_webp(image, ENCODING["quality"], ENCODING["method"])
 
 
 def portrait_name(asset_path: str) -> str:
@@ -57,9 +61,10 @@ def portrait_name(asset_path: str) -> str:
     return asset_path.split(":", 1)[0].rsplit(".", 1)[0]
 
 
-def carddef_portraits(client, card_ids: set[str], guard=no_guard) -> dict[str, str]:
-    """Card id -> portrait texture name, for the cards in `card_ids` whose CardDef names one."""
-    portraits = {}
+def read_carddefs(client, guard=no_guard) -> dict[str, dict[str, str]]:
+    """Card id -> {CardDef field: asset name} of the `CARDDEF_FIELDS` a card's CardDef fills, for every CardDef of the
+    client (a later behaviour of the same card overrides a field)."""
+    found: dict[str, dict[str, str]] = {}
     for bundle in client.bundles(CARDDEF_BUNDLES):
         guard()
         objects = client.load(bundle).objects
@@ -69,9 +74,32 @@ def carddef_portraits(client, card_ids: set[str], guard=no_guard) -> dict[str, s
                 continue
             tree = obj.read_typetree()
             card = names.get(tree.get("m_GameObject", {}).get("m_PathID"))
-            if card in card_ids and tree.get("m_PortraitTexturePath"):
-                portraits[card] = portrait_name(tree["m_PortraitTexturePath"])
-    return portraits
+            fields = {field: portrait_name(tree[field]) for field in CARDDEF_FIELDS if tree.get(field)}
+            if card is not None and fields:
+                found.setdefault(card, {}).update(fields)
+    return found
+
+
+def carddefs(client, cache: Path | None, guard=no_guard) -> dict[str, dict[str, str]]:
+    """`read_carddefs` once per client build: kept in `cache/carddefs-<build>.json`, so the art step and the scene's
+    tile portraits (and a rebuild) read the CardDef bundles once (review P2g m5: 2.2 s warm, about 40 s from a cold
+    disk); without `cache` (tests) they are read each time."""
+    path = cache / f"carddefs-{client.build}.json" if cache is not None else None
+    if path is not None and path.is_file():
+        kept = json.loads(path.read_text(encoding="utf-8"))
+        if kept.get("version") == CARDDEFS_VERSION:
+            return kept["cards"]
+    found = read_carddefs(client, guard)
+    if path is not None:
+        write_if_changed(path, json.dumps({"version": CARDDEFS_VERSION, "cards": found}, sort_keys=True,
+                                          indent=0).encode("utf-8"))
+    return found
+
+
+def carddef_portraits(client, card_ids: set[str], guard=no_guard, cache: Path | None = None) -> dict[str, str]:
+    """Card id -> portrait texture name, for the cards in `card_ids` whose CardDef names one."""
+    return {card: fields["m_PortraitTexturePath"] for card, fields in carddefs(client, cache, guard).items()
+            if card in card_ids and "m_PortraitTexturePath" in fields}
 
 
 def scan_portraits(objects, bundle: str, wanted: set[str]) -> list[tuple[str, str, int, int, bytes]]:
@@ -110,17 +138,19 @@ def scanned(client, bundles: list[Path], wanted: set[str], jobs: int, guard) -> 
         pool.shutdown(cancel_futures=True)
 
 
-def client_art(client, card_ids: set[str], art_dir: Path, cache: Path, jobs: int, guard=no_guard) -> dict:
+def client_art(client, card_ids: set[str], art_dir: Path, cache: Path, jobs: int, guard=no_guard,
+               again: bool = False) -> dict:
     """Card id -> ArtFile for the cards whose portrait the client has. Where each texture was found (or that it was
-    found nowhere) is kept per client build, so a rebuild opens only bundles whose files are missing."""
-    portraits = carddef_portraits(client, card_ids, guard)
+    found nowhere) is kept per client build, so a rebuild opens only bundles whose files are missing; `again` (the
+    encoding changed) writes every file anew."""
+    portraits = carddef_portraits(client, card_ids, guard, cache)
     by_name: dict[str, list[str]] = defaultdict(list)
     for card in sorted(portraits):
         by_name[portraits[card]].append(card)
     known_path = cache / f"portraits-{client.build}.json"
     known: dict[str, list | None] = json.loads(known_path.read_text(encoding="utf-8")) if known_path.is_file() else {}
     todo = {name for name, cards in by_name.items()
-            if known.get(name, []) is not None and not (art_dir / f"{cards[0]}.webp").is_file()}
+            if known.get(name, []) is not None and (again or not (art_dir / f"{cards[0]}.webp").is_file())}
     bundles = client.bundles(PORTRAIT_BUNDLES)
     if todo and all(name in known for name in todo):
         bundles = [b for b in bundles if b.name in {known[name][0] for name in todo}]
@@ -189,8 +219,9 @@ def fetch_art(
     return found
 
 
-def hsjson_art(card_ids: list[str], art_dir: Path, cache: Path, jobs: int, fetch) -> dict[str, ArtFile]:
-    """Card id -> ArtFile from HearthstoneJSON; identical originals share one file."""
+def hsjson_art(card_ids: list[str], art_dir: Path, cache: Path, jobs: int, fetch,
+               again: bool = False) -> dict[str, ArtFile]:
+    """Card id -> ArtFile from HearthstoneJSON; identical originals share one file; `again` writes every file anew."""
     originals = {card: path for card, path in fetch_art(card_ids, cache, jobs, fetch).items() if path is not None}
     first_by_digest: dict[str, str] = {}
     for card in sorted(originals):
@@ -201,7 +232,7 @@ def hsjson_art(card_ids: list[str], art_dir: Path, cache: Path, jobs: int, fetch
         with Image.open(originals[card]) as image:
             rgb = image.convert("RGB")
         target = art_dir / f"{card}.webp"
-        if not target.is_file() or target.stat().st_mtime < originals[card].stat().st_mtime:
+        if again or not target.is_file() or target.stat().st_mtime < originals[card].stat().st_mtime:
             write_if_changed(target, art_webp(rgb))
         return card, rgb.width, rgb.height
 
@@ -222,6 +253,7 @@ def art_section(card_ids: list[str], excluded: list[str], art: dict[str, ArtFile
     common = sizes.most_common(1)[0][0] if sizes else (512, 512)
     section = {
         "pattern": "art/{cardId}.webp",
+        "encoding": dict(ENCODING),
         "alias": {card: entry.card for card, entry in sorted(art.items()) if entry.card != card},
         "size": common[0] if common[0] == common[1] else list(common),
         "count": len(files),
