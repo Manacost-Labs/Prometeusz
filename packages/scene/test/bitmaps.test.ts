@@ -2,7 +2,7 @@
 // would use; a worker that breaks hands its pictures and all later ones to the page; a released scene decodes nothing.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { BITMAP_OPTIONS, Bitmaps } from '../src/bitmaps.ts';
-import { HEADERS_MS, Timeout } from '../src/fetch.ts';
+import { PICTURE_MS, Timeout } from '../src/fetch.ts';
 
 /** A worker stand-in: records what is posted, answers when the test says. */
 class FakeWorker extends EventTarget {
@@ -67,7 +67,7 @@ describe('pictures decoded off the main thread (P4g)', () => {
     }));
     try {
       const failed = new Bitmaps(new FakeWorker() as unknown as Worker).load('art/slow.webp').catch((e: unknown) => e);
-      await vi.advanceTimersByTimeAsync(HEADERS_MS - 1);
+      await vi.advanceTimersByTimeAsync(PICTURE_MS - 1);
       let settled = false;
       void failed.then(() => { settled = true; });
       await vi.advanceTimersByTimeAsync(0);

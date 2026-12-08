@@ -53,37 +53,38 @@ export function within<T>(p: Promise<T>, ms: number, what: string, abort: AbortC
 export async function fetchBytes(url: string, maxBytes = Infinity): Promise<Uint8Array> {
   const free = await place();
   try {
-    const chunks = await download(url, maxBytes);
-    const bytes = new Uint8Array(chunks.reduce((n, c) => n + c.length, 0));
-    let at = 0;
-    for (const c of chunks) {
-      bytes.set(c, at);
-      at += c.length;
-    }
-    return bytes;
+    return await download(url, maxBytes);
   } finally {
     free();
   }
 }
 
-/** A picture at `url` within the same deadlines and queue (P4g: a step waits for its pictures, so each has an end). */
+/**
+ * A picture may wait behind the others in the browser's own queue (six connections a host over HTTP/1.1): its
+ * headers within this long of the request, its body within as long again. Pictures do not queue here: handed to the
+ * browser at once, they keep their order there (a line here put the steps' textures behind later requests).
+ */
+export const PICTURE_MS = 3 * HEADERS_MS;
+
+/**
+ * A picture at `url` (P4g review M1: a step waits for its pictures, so each has an end). The browser reads the body,
+ * off the page's thread; a picture past `PICTURE_MS` rejects with `Timeout`.
+ */
 export async function fetchBlob(url: string): Promise<Blob> {
-  const free = await place();
-  try {
-    return new Blob(await download(url, Infinity));
-  } finally {
-    free();
-  }
-}
-
-async function download(url: string, maxBytes: number): Promise<Uint8Array<ArrayBuffer>[]> {
   const abort = new AbortController();
-  const r = await within(fetch(url, { signal: abort.signal }), HEADERS_MS, `${url}: no response`, abort);
+  const r = await within(fetch(url, { signal: abort.signal }), PICTURE_MS, `${url}: no response`, abort);
   if (!r.ok) {
     // An unread body keeps its request open (and on HTTP/1.1 its connection) until the response is collected.
     await r.body?.cancel().catch(() => undefined);
     throw new Error(`${url}: HTTP ${String(r.status)}`);
   }
+  return within(r.blob(), PICTURE_MS, `${url}: no picture`, abort);
+}
+
+async function download(url: string, maxBytes: number): Promise<Uint8Array> {
+  const abort = new AbortController();
+  const r = await within(fetch(url, { signal: abort.signal }), HEADERS_MS, `${url}: no response`, abort);
+  if (!r.ok) throw new Error(`${url}: HTTP ${String(r.status)}`);
   const declared = Number(r.headers.get('content-length') ?? NaN);
   if (declared > maxBytes) {
     abort.abort();
@@ -92,10 +93,10 @@ async function download(url: string, maxBytes: number): Promise<Uint8Array<Array
   if (!r.body) {
     const all = new Uint8Array(await within(r.arrayBuffer(), STALL_MS, `${url}: no data`, abort));
     if (all.length > maxBytes) throw new Error(`${url}: more than ${String(maxBytes)} bytes`);
-    return [all];
+    return all;
   }
   const reader = r.body.getReader();
-  const chunks: Uint8Array<ArrayBuffer>[] = [];
+  const chunks: Uint8Array[] = [];
   let total = 0;
   try {
     for (;;) {
@@ -110,7 +111,13 @@ async function download(url: string, maxBytes: number): Promise<Uint8Array<Array
     void reader.cancel().catch(() => undefined);
     throw e;
   }
-  return chunks;
+  const bytes = new Uint8Array(total);
+  let at = 0;
+  for (const c of chunks) {
+    bytes.set(c, at);
+    at += c.length;
+  }
+  return bytes;
 }
 
 export async function fetchText(url: string, maxBytes = Infinity): Promise<string> {

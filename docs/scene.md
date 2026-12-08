@@ -262,9 +262,11 @@ picture, three binds its 1x1 empty texture meanwhile). The first step waits for 
 everything else loads right after it, in the background. A step whose groups have not all arrived waits for them
 before it starts, at most `SHOW_WAIT_MS` (2.5 s, as the first step; the frame on screen stays, a later command takes
 over); past it the step goes on and a late picture is drawn when it comes, as before P4g. Textures the probes do not
-name (a variant only a real object shows) load when its actor is made, also as before. Every picture has the scene's
-deadlines (`HEADERS_MS` to the headers, `STALL_MS` without a byte, in the scene's download queue, `fetchBlob`); a
-fixed one past them is `missing-art`, not `pack-error`. `debug.load` waits for all of them (the shots).
+name (a variant only a real object shows) load when its actor is made, also as before. Every picture has a deadline
+(`fetchBlob` in `src/fetch.ts`: `PICTURE_MS`, 30 s, to its headers and as long to its body, counted from the request:
+pictures are handed to the browser at once and may wait in its queue; a line of the scene's own put the steps'
+textures behind later requests); a fixed one past it is `missing-art`, not `pack-error`. `debug.load` waits for all
+of them (the shots).
 
 Frames (`src/pacer.ts`, P4g, R6 finding 3): a playing step draws every frame, and so does the second after it (the
 player's dwell between steps). A still table runs its idle effects (crown flames, glows) at 30 frames a second for
