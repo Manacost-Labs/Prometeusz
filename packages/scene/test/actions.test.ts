@@ -105,3 +105,20 @@ describe('the tavern actions by the client\'s data (P2g supers)', () => {
     expect(fx.find((e) => e.effect === 'triple.spawn')).toMatchObject({ key: 'c24', start: TRIPLE.gone });
   });
 });
+
+describe('a triple whose golden card is not <id>_G (review P4h m2)', () => {
+  it('the copies are matched through the pack\'s cards.json: Wrath Weaver and TB_BaconUps', () => {
+    const replay = synthetic([
+      'E 1 L PLAY 0 TB_BaconShop_HERO_01 HERO HEALTH=30', 'T 1 10', 'V L RESOURCES 4',
+      'E 20 L PLAY 1 BGS_004 MINION ATK=1 HEALTH=3 TECH_LEVEL=1', 'E 21 L PLAY 2 BGS_004 MINION ATK=1 HEALTH=3 TECH_LEVEL=1',
+      'E 22 B PLAY 1 BGS_004 MINION ATK=1 HEALTH=3 TECH_LEVEL=1',
+      'M BUY 22', 'V L RESOURCES_USED 3', 'X 20', 'X 21', 'X 22', 'E 24 L HAND 0 TB_BaconUps_004 MINION ATK=2 HEALTH=6 TECH_LEVEL=1 PREMIUM=1',
+    ]);
+    const buy = replay.steps.findIndex((s) => s.frame.kind === 'Buy');
+    const cards = { BGS_004: { attack: 1, health: 3, golden: 'TB_BaconUps_004', mechanics: [] }, TB_BaconUps_004: { attack: 2, health: 6, golden: null, mechanics: [] } };
+    const lane = (s: StepScenes): string[] => [...new Set(s.timeline(buy).tracks.filter((t) => t.lane === 'triple').map((t) => t.key))].sort();
+    expect(lane(new StepScenes(replay, cards, false))).toEqual(['c20', 'c21', 'c22', 'c24']);
+    // Without the card data such a golden card is not matched (the rule of main: its glow in the hand).
+    expect(lane(new StepScenes(replay, undefined, false))).toEqual([]);
+  });
+});

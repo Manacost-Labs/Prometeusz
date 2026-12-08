@@ -59,6 +59,8 @@ export interface StepContext {
   before?: BgStep | undefined;
   /** The end of round's stars are drawn (a pack with particles): a combat end waits for them; else 920 ms as before. */
   stars?: boolean | undefined;
+  /** The normal card of a golden one (the pack's cards.json); null when it does not say. */
+  normalOf?: ((golden: string) => string | null) | undefined;
 }
 
 type Num = Extract<keyof Obj, NumProp>;
@@ -646,12 +648,13 @@ function choreoCombat(b: Builder, step: BgStep, kind: StepKind, t: Times, heroHi
 /**
  * A triple made in the step (copies of a card gone, its golden card new in our hand): each copy flies to
  * `CenterPoint` and is hidden there, the golden card comes from there to its slot (`TRIPLE`, P2g data; lane `triple`).
- * The golden card of a minion is its id with `_G` (the pool since 2022); another id is not matched.
+ * The normal card is the one cards.json makes golden (95 minions of 37.2 have a `TB_BaconUps_*`), else the id without
+ * `_G` (review P4h m2).
  */
-function triples(b: Builder): void {
+function triples(b: Builder, normalOf: ((golden: string) => string | null) | undefined): void {
   for (const z of Object.values(b.next.objects)) {
     if (z.kind !== 'hand' || !z.golden || z.key in b.prev.objects) continue;
-    const base = z.cardId.endsWith('_G') ? z.cardId.slice(0, -2) : null;
+    const base = normalOf?.(z.cardId) ?? (z.cardId.endsWith('_G') ? z.cardId.slice(0, -2) : null);
     const copies = goneKeys(b, (o) => !o.golden && o.cardId === base && (o.side === 'L' || o.side === 'B') && !b.has(o.key, 'alpha'));
     if (copies.length < 2) continue;
     for (const key of copies) {
@@ -775,7 +778,7 @@ export function choreograph(prev: SceneState, step: BgStep, next: SceneState, ct
   else choreoTavern(b, step, kind, times);
   // The hero choice, the offered cards, the end screen and the combat table's corners (screens/).
   choreoScreens(b, step);
-  if (step.frame.phase !== 'Combat') triples(b);
+  if (step.frame.phase !== 'Combat') triples(b, ctx.normalOf);
 
   // Damage numbers and popped shields from the impact (or the action's end).
   const own = ownLength(step, heroAttack, heroHitBefore, times.lead, times.knocked);

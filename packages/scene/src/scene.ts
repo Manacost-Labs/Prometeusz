@@ -119,11 +119,16 @@ export class StepScenes {
   readonly replay: BgReplay;
   /** The end of round's stars are drawn: a combat end with damage waits for them (none without particles.json). */
   readonly stars: boolean;
+  /** The normal card of a golden one, by the pack's cards.json (a triple's copies). */
+  private readonly normalOf: (golden: string) => string | null;
 
   constructor(replay: BgReplay, cards?: CardBook, stars = true) {
     this.replay = replay;
     this.stars = stars;
     this.contexts = frameContexts(replay.steps, cards, replay.header.summary?.mode === 'Duos');
+    const normal = new Map<string, string>();
+    for (const [id, info] of Object.entries(cards ?? {})) if (info?.golden) normal.set(info.golden, id);
+    this.normalOf = (golden) => normal.get(golden) ?? null;
   }
 
   get count(): number {
@@ -148,7 +153,7 @@ export class StepScenes {
     if (!tl) {
       const step = this.replay.steps[i];
       if (!step) throw new RangeError(`step ${i}`);
-      tl = choreograph(this.snapshot(i - 1), step, this.snapshot(i), { before: this.replay.steps[i - 1], stars: this.stars });
+      tl = choreograph(this.snapshot(i - 1), step, this.snapshot(i), { before: this.replay.steps[i - 1], stars: this.stars, normalOf: this.normalOf });
       this.timelines.set(i, tl);
       if (this.timelines.size > 64) this.timelines.delete(this.timelines.keys().next().value as number);
       this.durations.set(i, tl.duration);
@@ -168,7 +173,7 @@ export class StepScenes {
     if (!byStep) this.continuations.set(prev, (byStep = new Map<number, Timeline>()));
     let tl = byStep.get(i);
     if (!tl) {
-      tl = choreograph(this.snapshot(i - 1), step, this.snapshot(i), { carry: prev.carry, before: this.replay.steps[i - 1], stars: this.stars });
+      tl = choreograph(this.snapshot(i - 1), step, this.snapshot(i), { carry: prev.carry, before: this.replay.steps[i - 1], stars: this.stars, normalOf: this.normalOf });
       byStep.set(i, tl);
     }
     return tl;
