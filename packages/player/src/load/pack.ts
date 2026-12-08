@@ -38,7 +38,8 @@ export async function loadCards(pack: PackRef, fetchFn: Fetch, timeoutMs = API_T
 }
 
 /**
- * Starts the downloads of the scene's first files (`scene.file`, `scene.fsm.file`) while cards.json comes: the scene
+ * Starts the downloads of the scene's first files (`scene.file`, `scene.fsm.file`, `scene.portraits.file`: the effects'
+ * meshes wait for the kit, which reads all three; review P4g К2) while cards.json comes: the scene
  * then reads them from the HTTP cache, and on a slow link they no longer come only after cards.json (P4g, AC8 at
  * 50 Mbit/s). Only files inside the pack, by the scene's own rule (`inPack`). Called once the replay is read and WebGL is
  * there, so a replay that does not open downloads nothing more (review P4g m2).
@@ -47,7 +48,8 @@ export function prefetchScene(pack: PackRef, fetchFn: Fetch, page: string): void
   const scene = isRecord(pack.manifest) ? pack.manifest['scene'] : undefined;
   if (!isRecord(scene)) return;
   const base = new URL(pack.baseUrl, page).href;
-  for (const file of [scene['file'], isRecord(scene['fsm']) ? scene['fsm']['file'] : undefined]) {
+  const fileOf = (part: unknown): unknown => (isRecord(part) ? part['file'] : undefined);
+  for (const file of [scene['file'], fileOf(scene['fsm']), fileOf(scene['portraits'])]) {
     if (typeof file !== 'string') continue;
     let url: string;
     try {

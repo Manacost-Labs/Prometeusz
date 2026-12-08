@@ -292,19 +292,22 @@ describe('the asset pack', () => {
     expect(await loadCards(pack, server({ '/p/cards.json': stalled }), 20)).toBeUndefined();
   });
 
-  it('the scene\'s first files are fetched beside cards.json (P4g), only inside the pack (review P4g m1)', async () => {
-    const pack = { baseUrl: '/replay-assets/b/', manifest: { ...manifest, scene: { file: 'scene/scene.json', fsm: { file: 'scene/fsm.json' } } } };
+  it('the scene\'s first files are fetched beside cards.json (P4g), portraits.json too (review P4g К2), only inside the pack (review P4g m1)', async () => {
+    const scene = { file: 'scene/scene.json', fsm: { file: 'scene/fsm.json' }, portraits: { file: 'scene/portraits.json' } };
+    const pack = { baseUrl: '/replay-assets/b/', manifest: { ...manifest, scene } };
     const site = server({
       'http://site.test/replay-assets/b/scene/scene.json': () => json({}),
       'http://site.test/replay-assets/b/scene/fsm.json': () => json({}),
+      'http://site.test/replay-assets/b/scene/portraits.json': () => json({}),
     });
     const page = 'http://site.test/replay/x';
     prefetchScene(pack, site, page);
     await Promise.resolve();
-    expect(site.asked).toEqual(['http://site.test/replay-assets/b/scene/scene.json', 'http://site.test/replay-assets/b/scene/fsm.json']);
+    expect(site.asked).toEqual(['scene.json', 'fsm.json', 'portraits.json'].map((f) => `http://site.test/replay-assets/b/scene/${f}`));
     site.asked.length = 0;
     for (const file of ['https://evil.test/x.json', '//evil.test/x.json', '/root.json', '%2e%2e/secret.json', '../secret.json']) {
       prefetchScene({ ...pack, manifest: { ...manifest, scene: { file } } }, site, page);
+      prefetchScene({ ...pack, manifest: { ...manifest, scene: { portraits: { file } } } }, site, page);
     }
     prefetchScene({ ...pack, manifest }, site, page);
     expect(site.asked).toEqual([]);
