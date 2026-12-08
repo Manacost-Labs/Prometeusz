@@ -19,7 +19,11 @@ import { SCREEN_MS } from './timings.ts';
 import { heroNameKey, TEXT } from './text.ts';
 
 /** Draw order: the table (up to ~4.2 M), the darkening behind a screen, the screen's glow, its parts, its words. */
-const ORDER = { dim: 9_000_000, glow: 9_500_000, parts: 10_000_000, gem: 15_000_000, text: 20_000_000, over: 30_000_000 } as const;
+const ORDER = {
+  dim: 9_000_000, glow: 9_500_000, parts: 10_000_000, gem: 15_000_000, text: 20_000_000, over: 30_000_000,
+  // Over the `over` parts, which add their render queue (x1000) to it: the price on Reroll's token.
+  overText: 40_000_000,
+} as const;
 
 /** Meshes of parts with the screens' materials, drawn after the table (`base`) in their materials' order. */
 function meshes(parts: readonly Part[], ctx: ActorContext, fx: ActorFx, mats: SceneMaterial[], portraits: SceneMaterial[], base: number): THREE.Mesh[] {
@@ -430,7 +434,7 @@ export class ScreenActor extends Actor {
     // client's outlined font in the buffed green; the price after a reroll, 1, is not in the file).
     const price = new Words(k.costText ? k.costText.clone().multiply(new THREE.Matrix4().makeScale(COST_SIZE, COST_SIZE, COST_SIZE)) : null,
       this.fx, null, TONES.buffed);
-    price.mesh.renderOrder = ORDER.over + 1;
+    price.mesh.renderOrder = ORDER.overText;
     reroll.add(price.mesh);
     const tokenBox = box(k.token, () => true);
     const armor = new THREE.Group();

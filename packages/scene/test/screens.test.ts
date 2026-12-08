@@ -757,6 +757,10 @@ describe('the screens\' actors', () => {
     };
     a.apply(obj(KEYS.hero(0), { armor: 12, tier: 0 }));
     expect(price()).toHaveLength(1);
+    // Drawn after the token, whose parts add their render queue to their order.
+    let token = 0;
+    a.root.traverse((ob) => { if (ob.name === 'BattlegroundsToken/Token') token = ob.renderOrder; });
+    expect(price()[0]?.renderOrder).toBeGreaterThan(token);
     expect(new THREE.Vector3().setFromMatrixPosition(price()[0]?.matrix ?? new THREE.Matrix4()).x).toBeCloseTo(-0.5);
     a.apply(obj(KEYS.hero(0), { armor: 12, tier: 1 }));
     expect(price()).toHaveLength(0);
