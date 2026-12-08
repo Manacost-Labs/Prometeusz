@@ -28,6 +28,8 @@ export interface Obj {
   id: number;
   side: Side | null;
   cardId: string;
+  /** The picture of words a screen shows beside its card (`text.strings` key): the hero choice banner's minion types. */
+  words?: string;
   x: number;
   y: number;
   z: number;

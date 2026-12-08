@@ -514,10 +514,13 @@ client's data:
   0 or unknown: no empty shield), Reroll with its token until the pick, the free reroll's green 0 on the token (its
   `CostText`, the armor's picture of 0 tinted; the price after a reroll is not in the file), its word kept right of the
   token ("Заменить" shrinks into the room; P4i), the banner with the lobby's minion types under its title (the
-  header's `summary.tribes` in the banner object's `cardId`; the picture `heroChoice.minionTypes.<KEYS,…>` at the
-  banner's `CaptionText`, none while the pack has no such picture: 37.2's has none, P2i),
+  header's `summary.tribes`; the banner is no card: its `words` hold the picture's key, `cardAt` finds nothing there),
   Confirm grey until the pick and blue after it, the table darkened; after the pick the others go and the picked hero
   comes down onto ours.
+- **The minion types' picture** (contract with the pipeline, review P4i m4): `heroChoice.minionTypes.<KEYS>`, `<KEYS>`
+  the file's keys upper-cased, once each, sorted ordinal (`ABERRATION,DEMON,ELEMENTAL,QUILBOAR,UNDEAD`), joined by
+  commas, whatever order the file has (`minionTypesKey`). Drawn at the banner's `CaptionText`; no keys, a key that is
+  not capitals and `_`, or a pack without the picture (37.2's has none; P2i): no line.
 - **Discover, trinket, quest** (`Choice` step): the card renders in a row with the green line of a card to pick, the
   banner "Choose One" (`choice.banner`, at the board's bone `ChoiceBanner`) and Hide (`choice.hide`); at the pick what
   it gives (hand card, trinket) arrives; in the next step the others, the banner and Hide vanish within a frame and the

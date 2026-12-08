@@ -232,6 +232,7 @@ describe('the header', () => {
     expect(replayOf(parseHpr(withTypes)).header.summary?.tribes).toEqual(types);
     expect(replayOf(parseHpr(battlegrounds)).header.summary?.tribes).toEqual([]);
     expect(replayOf(parseHpr(battlegrounds.replace('"tribes":[],', ''))).header.summary?.tribes).toBeUndefined();
+    expect(replayOf(parseHpr(battlegrounds.replace('"tribes":[]', '"tribes":null'))).header.summary?.tribes).toBeNull();
   });
 });
 

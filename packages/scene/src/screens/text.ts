@@ -7,11 +7,8 @@ import { inPack, type Lang } from '../pack.ts';
 /** Keys of the pack's `text.strings` the screens draw. */
 export const TEXT = {
   chooseHero: 'heroChoice.title',
-  /**
-   * The lobby's minion types under the hero choice's title, as the client writes them into the banner's `CaptionText`
-   * (0:02: "Aberrations, Demons, Elementals, Quilboar, Undead"), for the file's keys in its order.
-   */
-  minionTypes: (types: readonly string[]): string => `heroChoice.minionTypes.${types.join(',')}`,
+  /** The lobby's minion types under the hero choice's title (`minionTypesKey`). */
+  minionTypes: (types: readonly string[]): string => minionTypesKey(types),
   reroll: 'heroChoice.reroll',
   confirm: 'heroChoice.confirm',
   /** "1st Place!!!" ... "8th Place" by our final place. */
@@ -28,6 +25,17 @@ export const TEXT = {
   chooseOne: 'choice.title',
   hide: 'choice.hide',
 } as const;
+
+/**
+ * The picture of the lobby's minion types in the hero choice banner's `CaptionText` (0:02: "Aberrations, Demons, /
+ * Elementals, Quilboar, / Undead"): `heroChoice.minionTypes.` and the file's keys upper-cased, once each, in ordinal
+ * order, joined by commas, whatever the file's order (the pipeline writes the pictures so; review P4i m4). '' without
+ * keys or with a key that is not a word of capitals.
+ */
+export function minionTypesKey(types: readonly string[] | null | undefined): string {
+  const keys = [...new Set((types ?? []).map((t) => t.toUpperCase()))].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+  return keys.length > 0 && keys.every((k) => /^[A-Z_]+$/.test(k)) ? `heroChoice.minionTypes.${keys.join(',')}` : '';
+}
 
 /**
  * The key of the name on a hero's ribbon: its hero's, not its skin's (recording 0:02: "N'Zoth" over `…HERO_93_SKIN_D`),

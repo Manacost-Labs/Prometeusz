@@ -8,6 +8,7 @@ import { outline } from '../hit.ts';
 import type { Vec3 } from '../layout.ts';
 import type { Obj, ObjKind } from '../model.ts';
 import type { CardBook } from '../snapshot.ts';
+import { TEXT } from './text.ts';
 import type { Placement } from './kit.ts';
 import {
   bannerAt, BANNER, CARD, CHOICE_BANNER_AT, CONFIRM_AT, DISCOVER, discoverAt, END_TURN_AT, HERO_ROW, heroOptionAt, HIDE_AT,
@@ -115,8 +116,8 @@ export function screenObjects(
         tier: made,
       });
     });
-    // The banner writes the lobby's minion types under its title (0:02); its `cardId` carries them, joined by commas.
-    put({ ...blank(KEYS.banner, 'screen', bannerAt(), BANNER.scale), cardId: minionTypes.join(',') });
+    // The banner writes the lobby's minion types under its title (0:02): no card of the file (`cardAt` none, review P4i m3).
+    put({ ...blank(KEYS.banner, 'screen', bannerAt(), BANNER.scale), words: TEXT.minionTypes(minionTypes) });
     put({ ...blank(KEYS.confirm, 'screen', unproject(CONFIRM_AT.x, CONFIRM_AT.y, CONFIRM_AT.height), 1), used: choice.picked.length > 0 });
   } else if (choice) {
     choice.options.forEach((id, i) => {

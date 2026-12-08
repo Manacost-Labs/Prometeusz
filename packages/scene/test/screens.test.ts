@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { sceneAt } from '../src/choreo.ts';
+import { objectAt, outline } from '../src/hit.ts';
 import { leaderPlace, project } from '../src/layout.ts';
 import type { Obj } from '../src/model.ts';
 import type { CardInfo } from '../src/snapshot.ts';
@@ -17,7 +18,7 @@ import { eulerQuat, sample, type Clip, type ClipKey } from '../src/screens/clips
 import { cornerClipFiles, loadCornerClips, SCREEN_ACTORS, SCREEN_SPELLS, screenKit, type CornerRig, type ScreenKit } from '../src/screens/kit.ts';
 import { CONFIRM_AT, DISCOVER, HERO_ROW, PLACE_ROOT, PREVIEW, unproject, VIDEO_H, VIDEO_W } from '../src/screens/layout.ts';
 import { KEYS, placeOf, placementOf, previewObject, roleOf, screenProbes } from '../src/screens/objects.ts';
-import { textPicture, TEXT } from '../src/screens/text.ts';
+import { minionTypesKey, textPicture, TEXT } from '../src/screens/text.ts';
 import { SCREEN_MS } from '../src/screens/timings.ts';
 import { PAUSE, SPAWN_IN, VIDEO } from '../src/timings.ts';
 import { fixtureReplay, replayOf, synthetic } from './fixtures.ts';
@@ -105,13 +106,31 @@ describe('the hero choice (recording 0:01-0:09)', () => {
     expect(heroes.map((o) => [o.used, o.armor, o.tier])).toEqual([[false, 0, 0], [false, 0, 0]]);
   });
 
-  it("the banner carries the lobby's minion types (the header's `summary.tribes`); none, nothing (P4i)", () => {
+  it("the banner carries the lobby's minion types (the header's `summary.tribes`) as its words, no card (P4i, review m3)", () => {
     const lines = ['C HERO - BG22_HERO_305,TB_BaconShop_HERO_01', 'T 1 10'];
-    const replay = synthetic(lines);
-    const types = ['ABERRATION', 'DEMON', 'ELEMENTAL', 'QUILBOAR', 'UNDEAD'];
-    replay.header.summary = { ...replay.header.summary, tribes: types };
-    expect(new StepScenes(replay).snapshot(0).objects[KEYS.banner]?.cardId).toBe(types.join(','));
-    expect(new StepScenes(synthetic(lines)).snapshot(0).objects[KEYS.banner]?.cardId).toBe('');
+    const banner = (tribes?: string[] | null): Obj | undefined => {
+      const replay = synthetic(lines);
+      if (tribes !== undefined) replay.header.summary = { ...replay.header.summary, tribes };
+      return new StepScenes(replay).snapshot(0).objects[KEYS.banner];
+    };
+    const five = banner(['UNDEAD', 'ABERRATION', 'QUILBOAR', 'DEMON', 'ELEMENTAL']);
+    expect(five?.words).toBe('heroChoice.minionTypes.ABERRATION,DEMON,ELEMENTAL,QUILBOAR,UNDEAD');
+    // Nothing under the cursor there, however many types: the banner is no card (`cardAt` of the contract).
+    for (const o of [five, banner(['BEAST'])]) {
+      if (!o) throw new Error('no banner');
+      expect(o.cardId).toBe('');
+      const [l, t, r, b] = outline(o, VIDEO_W, VIDEO_H);
+      expect(objectAt([o], (l + r) / 2, (t + b) / 2, VIDEO_W, VIDEO_H)).toBeNull();
+    }
+    for (const none of [[], null, undefined]) expect(banner(none)?.words ?? '').toBe('');
+  });
+
+  it('the key of the minion types: upper case, once each, in ordinal order, whatever the file has (review P4i m4)', () => {
+    expect(minionTypesKey(['undead', 'Aberration', 'DEMON', 'DEMON'])).toBe('heroChoice.minionTypes.ABERRATION,DEMON,UNDEAD');
+    expect(minionTypesKey(['NAGA', 'MECHANICAL', 'MURLOC'])).toBe('heroChoice.minionTypes.MECHANICAL,MURLOC,NAGA');
+    // A key the scene does not know keeps its place: the pack has no picture of it, so no line.
+    expect(minionTypesKey(['ZEBRA', 'BEAST'])).toBe('heroChoice.minionTypes.BEAST,ZEBRA');
+    for (const none of [[], null, undefined, ['BEAST', ''], ['BEAST,DEMON'], ['BEAST ']]) expect(minionTypesKey(none)).toBe('');
   });
 
   it("every offered hero's armor from cards.json, the file's own for the hero it shows (P4i; recording 0:02: 12 20 15 18)", () => {
@@ -753,7 +772,7 @@ describe('the screens\' actors', () => {
   it("the banner's caption: the picture of the lobby's minion types at `CaptionText`, none without types or picture", () => {
     const k = kitOf();
     k.banner = { parts: [part('Mulligan_Banner_Choose/BannerBacon/Banner')], title: new THREE.Matrix4(), caption: new THREE.Matrix4().makeTranslation(0, 0, 0.3) };
-    const key = TEXT.minionTypes(['ABERRATION', 'DEMON', 'ELEMENTAL', 'QUILBOAR', 'UNDEAD']);
+    const key = TEXT.minionTypes(['UNDEAD', 'QUILBOAR', 'ELEMENTAL', 'DEMON', 'ABERRATION']);
     expect(key).toBe('heroChoice.minionTypes.ABERRATION,DEMON,ELEMENTAL,QUILBOAR,UNDEAD');
     const words = (a: ScreenActor): THREE.Object3D[] => {
       const out: THREE.Object3D[] = [];
@@ -765,15 +784,19 @@ describe('the screens\' actors', () => {
     const text = ctx.text;
     ctx.text = (q) => { asked.push(q); return text?.(q) ?? null; };
     const a = new ScreenActor(ctx);
-    a.apply(obj(KEYS.banner, { cardId: 'ABERRATION,DEMON,ELEMENTAL,QUILBOAR,UNDEAD' }));
+    a.apply(obj(KEYS.banner, { words: key }));
     expect(asked).toContain(key);
     expect(words(a)).toHaveLength(2);
     const none = new ScreenActor(actorContext(k, { 'heroChoice.title': true, [key]: true }));
-    none.apply(obj(KEYS.banner, { cardId: '' }));
+    none.apply(obj(KEYS.banner, { words: '' }));
     expect(words(none)).toHaveLength(1);
     // A pack without the picture: the title alone.
     const without = new ScreenActor(actorContext(k, { 'heroChoice.title': true }));
-    without.apply(obj(KEYS.banner, { cardId: 'ABERRATION,DEMON,ELEMENTAL,QUILBOAR,UNDEAD' }));
+    without.apply(obj(KEYS.banner, { words: key }));
+    // A key the pack has no picture of (an unknown type): no line, no word asked of the cards.
+    const unknown = new ScreenActor(actorContext(k, { 'heroChoice.title': true, [key]: true }));
+    unknown.apply(obj(KEYS.banner, { words: minionTypesKey(['BEAST', 'ZEBRA']) }));
+    expect(words(unknown)).toHaveLength(1);
     expect(words(without)).toHaveLength(1);
   });
 

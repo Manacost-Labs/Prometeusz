@@ -24,7 +24,8 @@ TASK-2026-12-05-web-replay-player. Reference: the owner's recording (`reference-
   `hero.choice` (`Bacon_Leaderboard_Hero`) with its frame, the purple name ribbon and the name, the armor shield, Reroll
   with its token and the free reroll's green 0 at its `CostText` (the armor's picture of 0 tinted; P4i); the banner `Mulligan_Banner_Choose` (`BannerBacon`, the Timewarp and
   Deity medallions of the recording) with "Choose a Hero" and, under it, the lobby's minion types (the header's
-  `summary.tribes`: the picture `heroChoice.minionTypes.<KEYS,…>` at `CaptionText`, none while the pack lacks it); Confirm grey (`ButtonFloaty_Desaturate`) until the pick, blue
+  `summary.tribes`: the picture `minionTypesKey`, its keys upper-cased and sorted ordinal, at `CaptionText`, none while
+  the pack lacks it); Confirm grey (`ButtonFloaty_Desaturate`) until the pick, blue
   after it. Places: heroes 966 ± 344 px at y 460, the banner's medallion at (710, 160), Confirm at (963, 852). The name
   on a skin's ribbon is its hero's (0:02: "N'Zoth"): the skin's `parent` in the pack's cards.json (P2f), else the id
   without `_SKIN_*` (wrong for 23 skins of 37.2); the word on Reroll fills its
