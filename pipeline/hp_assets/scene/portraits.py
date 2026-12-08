@@ -17,12 +17,13 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
+from hp_assets.art import art_webp, carddefs
+from hp_assets.manifest import webp_lossy
 from hp_assets.model import material_properties
 from hp_assets.scene.clips import number
 from hp_assets.scene.export import MissingObject
 from hp_assets.scene.verify import PORTRAITS_VERSION, SCENE_VERSION
 
-CARDDEF_BUNDLES = "carddef_*.unity3d"
 # CardDef fields of the tile's material, the first one a card fills is it
 TILE_FIELDS = (("leaderboard", "m_LeaderboardTileFullPortraitPath"), ("historyTile", "m_HistoryTileFullPortraitPath"))
 TILE_SHADER = "Custom/HistoryTilePortrait"
@@ -32,35 +33,22 @@ TILE_SHADER = "Custom/HistoryTilePortrait"
 FRAMES = {"EPIC": "epic", "LEGENDARY": "legendary"}
 
 
-def asset_name(path: str) -> str:
-    """`HS21-104A_Leaderboard_Portrait.mat:<guid>` -> `HS21-104A_Leaderboard_Portrait`."""
-    return path.split(":", 1)[0].rsplit(".", 1)[0]
-
-
 def read_json(file: Path) -> dict | None:
     return json.loads(file.read_text(encoding="utf-8")) if file.is_file() else None
 
 
-def carddef_tiles(client, heroes: set[str], guard) -> dict[str, dict]:
+def carddef_tiles(client, heroes: set[str], guard, cache: Path | None = None) -> dict[str, dict]:
     """Card id -> {portrait, field?, material?} for the heroes' CardDefs: the portrait's name, and the tile material
-    the first of `TILE_FIELDS` names."""
+    the first of `TILE_FIELDS` names. The CardDefs are the art step's (`art.carddefs`, one read per client build)."""
     found: dict[str, dict] = {}
-    for bundle in client.bundles(CARDDEF_BUNDLES):
-        guard()
-        objects = client.load(bundle).objects
-        names = {obj.path_id: obj.peek_name() for obj in objects if obj.type.name == "GameObject"}
-        for obj in objects:
-            if obj.type.name != "MonoBehaviour":
-                continue
-            tree = obj.read_typetree()
-            card = names.get(tree.get("m_GameObject", {}).get("m_PathID"))
-            if card not in heroes:
-                continue
-            entry = found.setdefault(card, {"portrait": asset_name(tree.get("m_PortraitTexturePath") or "")})
-            for field, name in TILE_FIELDS:
-                if tree.get(name):
-                    entry.update(field=field, material=asset_name(tree[name]))
-                    break
+    for card, fields in carddefs(client, cache, guard).items():
+        if card not in heroes:
+            continue
+        entry = found[card] = {"portrait": fields.get("m_PortraitTexturePath", "")}
+        for field, name in TILE_FIELDS:
+            if name in fields:
+                entry.update(field=field, material=fields[name])
+                break
     return found
 
 
@@ -82,13 +70,18 @@ class ArtFiles:
         return self.by_name.get(portrait)
 
     def same_pixels(self, card: str, texture) -> bool:
-        """Whether art/<card>.webp holds the texture's very pixels (the same texture in two bundles)."""
+        """Whether art/<card>.webp holds the texture's very pixels (the same texture in two bundles): the art step's
+        lossy file is the art encoding of them, byte for byte (the same pixels give the same bytes); a lossless file
+        (a pack built before P2h) holds them."""
         file = self.root / "art" / f"{card}.webp"
         if not file.is_file():
             return False
+        data, image = file.read_bytes(), texture.read().image
+        if webp_lossy(data):
+            return data == art_webp(image)
         with Image.open(file) as art:
             mine = np.asarray(art.convert("RGBA"))
-        theirs = np.asarray(texture.read().image.convert("RGBA"))
+        theirs = np.asarray(image.convert("RGBA"))
         return mine.shape == theirs.shape and bool(np.array_equal(mine, theirs))
 
 
@@ -153,10 +146,10 @@ def fallback(card: str, entry: dict, portraits: dict[str, dict], art: str | None
             "color": [1.0, 1.0, 1.0, 1.0]}
 
 
-def portraits_json(builder, client, root: Path) -> dict:
+def portraits_json(builder, client, root: Path, cache: Path | None = None) -> dict:
     """The `portraits.json` document: a tile portrait and a hero frame for every hero card of the pack's
     `cards.json` that has art. It reads `art-sources.json` of the pack: in the full build the scene step runs after
-    the art step."""
+    the art step; the CardDefs come from `cache` when the art step read them."""
     cards = read_json(root / "cards.json") or {}
     files = ArtFiles(root, read_json(root / "art-sources.json"))
     heroes = {card for card, entry in cards.items() if entry["type"] == "HERO"}
@@ -169,11 +162,20 @@ def portraits_json(builder, client, root: Path) -> dict:
     if files.sources is None:
         builder.log("  portraits: no art-sources.json: the art is matched to a tile's texture by its name only")
     started = time.monotonic()
-    defs = carddef_tiles(client, heroes, builder.guard) if heroes else {}
+    defs = carddef_tiles(client, heroes, builder.guard, cache) if heroes else {}
     scanned = time.monotonic() - started
     result = {card: tile_portrait(builder, card, defs[card], files)
               for card in sorted(defs) if "material" in defs[card]}
-    for card in sorted(heroes - set(result)):
+
+    def depth(card: str) -> int:
+        """How many heroes up a card's `parent` chain goes: a hero takes its fallback before its skins do, which may
+        take it from the hero (review P2g n6)."""
+        hops, parent = 0, cards[card].get("parent")
+        while parent in heroes and hops < len(heroes):
+            hops, parent = hops + 1, cards[parent].get("parent")
+        return hops
+
+    for card in sorted(heroes - set(result), key=lambda card: (depth(card), card)):
         art = files.of(card, defs.get(card, {}).get("portrait", ""))
         if (entry := fallback(card, cards[card], result, art)) is not None:
             result[card] = entry

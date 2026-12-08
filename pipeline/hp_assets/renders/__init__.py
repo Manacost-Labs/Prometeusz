@@ -48,8 +48,10 @@ CARD_ID = re.compile(r"[A-Za-z0-9_]{1,64}")  # fullmatch
 VERSION = re.compile(r"latest|[0-9]+")  # fullmatch
 BUILD = re.compile(r"[0-9A-Za-z][0-9A-Za-z._-]{0,63}")  # fullmatch, the player's rule for a pack folder
 HTTP_JOBS = 8  # at most this many requests at once
-# Lossy at q90 is 62 KB a card against 268 KB lossless, the text unchanged at 2x zoom (measured 06.12, handover-P2c).
-ENCODING = {"format": "webp", "quality": 90, "method": 4, "alphaQuality": 100}
+# Lossy at q90 is 62 KB a card against 268 KB lossless, the text unchanged at 2x zoom (measured 06.12, handover-P2c);
+# q85 takes 20 % less again (BGS_004 ru 68 -> 54 KB, the densest ru text 75 -> 60 KB), its text and gems not told
+# apart from the original at 2x and 4x (the pairs of P2h, R6 finding 1).
+ENCODING = {"format": "webp", "quality": 85, "method": 4, "alphaQuality": 100}
 RENDER_SIZE = (512, 776)
 SIZE_SLACK = 4  # HearthstoneJSON has a few 512x774
 MAX_RENDER_BYTES = 4 * 2**20  # a render is about 0.5 MB

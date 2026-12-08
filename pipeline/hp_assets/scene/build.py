@@ -22,12 +22,11 @@ from dataclasses import fields as dataclass_fields
 from pathlib import Path
 
 from hp_assets import client as hs
-from hp_assets.art import art_webp
 from hp_assets.census import ObjectIndex, load_index
 from hp_assets.manifest import remove_unlisted, sha256_hex, write_if_changed, write_manifest
 from hp_assets.scene import layout as layout_source
 from hp_assets.scene import mecanim
-from hp_assets.scene.export import Instance, MissingObject, Part, Pool, PrefabWalker
+from hp_assets.scene.export import Instance, MissingObject, Part, Pool, PrefabWalker, texture_webp
 from hp_assets.scene.fsm import EASE_TYPES, fsm_json
 from hp_assets.scene.particles import link_instances, particles_json
 from hp_assets.scene.portraits import portraits_json
@@ -94,7 +93,7 @@ class SceneBuilder:
 
     def __init__(self, unity, index: ObjectIndex, root: Path, spec: dict, log=print, guard=hs.no_guard) -> None:
         self.unity, self.index = unity, index
-        self.pool = Pool(unity, self.shader_name, root, art_webp, read_mesh=unity.read_mesh)
+        self.pool = Pool(unity, self.shader_name, root, texture_webp, read_mesh=unity.read_mesh)
         self.walker = PrefabWalker(unity, self.pool)
         self.spec, self.log, self.guard = spec, log, guard
         self.fsms: dict[str, dict] = {}
@@ -363,7 +362,7 @@ def build_scene(client, root: Path, cache: Path, jobs: int = 4, spec_file: Path 
     named = builder.named_clips()
     particles = particles_json(builder, named)  # after the named clips: an FSM step lasts as long as its clip
     link_instances([boards, actors, spells], particles["effects"])
-    portraits = portraits_json(builder, client, root)  # before the pool is written: a tile texture joins it
+    portraits = portraits_json(builder, client, root, cache)  # before the pool is written: a tile texture joins it
     scene = {
         "version": SCENE_VERSION,
         "space": "unity",

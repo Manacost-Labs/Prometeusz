@@ -308,8 +308,10 @@ def machine(monkeypatch, tmp_path):
 def test_the_scene_goes_into_the_manifest_after_models_and_the_rest_stays(machine):
     assert machine.run() == 0
     manifest = json.loads((machine.live / "manifest.json").read_text(encoding="utf-8"))
-    assert list(manifest) == ["schema", "client", "created", "images", "models", "scene", "flipbooks", "art"]
-    assert {k: v for k, v in manifest.items() if k != "scene"} == machine.manifest
+    assert list(manifest) == ["schema", "client", "created", "images", "models", "scene", "flipbooks", "art",
+                              "precompressed"]
+    assert {k: v for k, v in manifest.items() if k not in ("scene", "precompressed")} == machine.manifest
+    assert (machine.live / "manifest.json.br").is_file() and (machine.live / "scene" / "scene.json.gz").is_file()
     assert (machine.live / manifest["scene"]["file"]).is_file() and (machine.live / "keep.bin").is_file()
     assert not (machine.out / f".{BUILD}.staging").exists()
     before = {p: p.stat().st_mtime_ns for p in machine.live.rglob("*") if p.is_file()}

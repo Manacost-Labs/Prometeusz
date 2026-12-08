@@ -4,9 +4,10 @@ client-only sources, FSM parameters and textures that did not decode."""
 import json
 
 import pytest
+from PIL import Image
 from scene_fakes import CLIP, LAYOUT, scene_pack
 
-from hp_assets.manifest import sha256_hex
+from hp_assets.manifest import lossy_webp, sha256_hex
 from hp_assets.scene.build import clip_files, document
 from hp_assets.scene.verify import check_scene
 from hp_assets.verify import Check
@@ -106,6 +107,41 @@ def test_textures_that_did_not_decode_and_missing_slots_fail(tmp_path):
     problems = problems_of(tmp_path, section)[0]
     assert f"scene texture {texture['id']}: not decoded (NotImplementedError: format 99)" in problems
     assert f"scene material {scene['materials'][0]['id']}: textures of ['_MaskTex'] could not be read" in problems
+
+
+def make_lossy(root, texture: dict, quality: int | None = 90) -> None:
+    """The texture's file as lossy WebP; `quality` is what scene.json then says (None: nothing)."""
+    with Image.open(root / texture["file"]) as image:
+        data = lossy_webp(image.convert("RGBA"), 90)
+    (root / texture["file"]).write_bytes(data)
+    texture["sha256"] = sha256_hex(data)
+    if quality is not None:
+        texture["quality"] = quality
+
+
+def test_a_lossy_texture_says_its_quality_and_a_lossless_one_says_none(tmp_path):
+    section, scene = scene_pack(tmp_path)
+    lossy, claimed = scene["textures"][0], scene["textures"][1]
+    make_lossy(tmp_path, lossy, quality=None)
+    claimed["quality"] = 90
+    rewrite(tmp_path, section, scene)
+    problems = problems_of(tmp_path, section)[0]
+    assert f"scene texture {lossy['id']}: the file is lossy WebP, scene.json says lossless" in problems
+    assert f"scene texture {claimed['id']}: the file is lossless WebP, scene.json says quality 90" in problems
+
+
+def test_a_slot_a_shader_reads_as_data_takes_a_lossless_texture(tmp_path):
+    section, scene = scene_pack(tmp_path)
+    material = next(m for m in scene["materials"] if "_SecondTex" in m["tex"])
+    texture = next(t for t in scene["textures"] if t["id"] == material["tex"]["_SecondTex"]["tex"])
+    make_lossy(tmp_path, texture)
+    rewrite(tmp_path, section, scene)
+    assert problems_of(tmp_path, section)[0] == []  # a picture slot: lossy is the rule
+    material["tex"]["_MaskTex"] = material["tex"].pop("_SecondTex")
+    rewrite(tmp_path, section, scene)
+    assert problems_of(tmp_path, section)[0] == [
+        f"scene material {material['id']} _MaskTex: texture {texture['id']!r} is lossy (quality 90), a shader reads "
+        "this slot as data: it takes the texture lossless"]
 
 
 def test_an_fsm_parameter_that_did_not_decode_fails(tmp_path):

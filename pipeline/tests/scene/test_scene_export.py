@@ -3,9 +3,19 @@
 import numpy as np
 from scene_fakes import FakeUnity, clip_tree, minion, pptr
 
-from hp_assets.manifest import lossless_webp, sha256_hex
+from hp_assets.manifest import lossless_webp, sha256_hex, webp_lossy
 from hp_assets.model import MeshData
-from hp_assets.scene.export import FIELD_DEPTHS, Part, Pool, PrefabWalker, fields, mesh_arrays
+from hp_assets.scene.export import (
+    COLOR_SLOTS,
+    FIELD_DEPTHS,
+    TEXTURE_QUALITY,
+    Part,
+    Pool,
+    PrefabWalker,
+    fields,
+    mesh_arrays,
+    texture_webp,
+)
 
 
 def walk(part: Part, tmp_path):
@@ -189,3 +199,28 @@ def test_a_visual_controller_keeps_its_states_actions_and_targets():
     action = kept["m_stateCollection"]["m_states"][0]["m_actions"][0]
     assert action["m_override"]["m_valueAsset"] == "ButtonFloaty_Desaturate.mat:x"
     assert fields(unity, None, tree, {})["m_stateCollection"]["m_states"][0]["m_actions"] == ["…"]
+
+
+def test_colour_slots_are_lossy_and_data_slots_lossless(tmp_path):
+    """R6 finding 7: the pictures of colour slots as lossy WebP with their quality; a mask, a ramp, a flow or noise
+    texture stays exact, and a texture a material reads as data stays lossless whichever material came first."""
+    unity = FakeUnity()
+    shader = unity.add("Shader", {}, "Hero/Diffuse/Diffuse")
+    picture, mask, shared = unity.texture("Frame"), unity.texture("Frame_Mask"), unity.texture("Shared")
+    first = unity.material("Frame", shader, {"_MainTex": picture, "_MaskTex": mask, "_SecondTex": shared})
+    second = unity.material("Scroll", shader, {"_NoiseTex": shared})
+    pool = Pool(unity, lambda shader: None, tmp_path, texture_webp)
+    pool.material(unity.file.objects[first])
+    entry = pool.entry("texture", f"Shared.{shared:08x}")
+    assert entry["quality"] == TEXTURE_QUALITY and webp_lossy((tmp_path / entry["file"]).read_bytes())
+    pool.material(unity.file.objects[second])
+    textures = {t["name"]: t for t in pool.section()["textures"]}
+    assert textures["Frame"]["quality"] == TEXTURE_QUALITY
+    for name in ("Frame", "Frame_Mask", "Shared"):
+        data = (tmp_path / textures[name]["file"]).read_bytes()
+        assert webp_lossy(data) is ("quality" in textures[name]), name
+        assert textures[name]["sha256"] == sha256_hex(data)
+    assert "quality" not in textures["Frame_Mask"] and "quality" not in textures["Shared"]
+    swapped = pool.texture(unity.file.objects[unity.texture("Card_Inhand_Generic")])  # a texture the code swaps in
+    assert swapped["quality"] == TEXTURE_QUALITY
+    assert set(COLOR_SLOTS) >= {"_MainTex", "_BaseMap"}  # the particles' main texture slots

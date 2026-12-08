@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 
-from hp_assets.manifest import CLIENT_SOURCE
+from hp_assets.manifest import CLIENT_SOURCE, webp_lossy
 from hp_assets.text import LOCALES, PATTERN, wanted
 
 
@@ -61,6 +61,9 @@ def check_text(check, text: dict | None, cards: dict, scene: dict | None, curren
             if picture.get("file") != PATTERN.format(lang=lang, key=key):
                 check.fail(f"text {key} {lang}: file {picture.get('file')!r} does not follow the pattern")
             check.file(f"text {key} {lang}", picture)
+            listed = picture.get("file") in check.listed  # inside the pack and present (`check.file`)
+            if listed and webp_lossy((check.root / picture["file"]).read_bytes()):  # lossy is larger here (R6)
+                check.fail(f"text {key} {lang}: {picture['file']} is lossy WebP, the text pictures are lossless")
             counts[lang] = counts.get(lang, 0) + 1
             style = styles.get(entry.get("style"), {})
             block = picture.get("block") or [0, 0]

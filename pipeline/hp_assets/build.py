@@ -206,15 +206,27 @@ def write_fonts(root: Path, font: ImageFont.FreeTypeFont, spec: dict) -> dict:
     }
 
 
+def art_encoded_otherwise(root: Path) -> bool:
+    """Whether the art the folder holds (the live pack's, through the staging links) was written with another
+    encoding than `art.ENCODING`; a pack built before P2h names none (lossless). Without a manifest there is no art."""
+    path = root / "manifest.json"
+    if not path.is_file():
+        return False
+    previous = (json.loads(path.read_text(encoding="utf-8")).get("art") or {}).get("encoding")
+    return previous != art_source.ENCODING
+
+
 def build_art(root: Path, cache: Path, cards: dict, jobs: int, fetch, client: hs.Client | None = None,
               guard=hs.no_guard) -> dict:
-    """Client portraits first, HearthstoneJSON for the rest; writes art/ and art-sources.json, returns `art`."""
+    """Client portraits first, HearthstoneJSON for the rest; writes art/ and art-sources.json, returns `art`. Art of
+    another encoding is written again, every file."""
     art_dir = root / "art"
     excluded = sorted(card for card, data in cards.items() if data.get("type") in art_source.EXCLUDED_TYPES)
     card_ids = sorted(set(cards) - set(excluded))
-    art = art_source.client_art(client, set(card_ids), art_dir, cache, jobs, guard) if client else {}
+    again = art_encoded_otherwise(root)
+    art = art_source.client_art(client, set(card_ids), art_dir, cache, jobs, guard, again) if client else {}
     rest = [card for card in card_ids if card not in art]
-    art.update(art_source.hsjson_art(rest, art_dir, cache, jobs, fetch))
+    art.update(art_source.hsjson_art(rest, art_dir, cache, jobs, fetch, again))
     remove_unlisted(art_dir, {f"{entry.card}.webp" for entry in art.values()})
     section, per_file = art_source.art_section(card_ids, excluded, art)
     write_if_changed(root / section["sources"], (json.dumps(per_file, indent=0) + "\n").encode("utf-8"))

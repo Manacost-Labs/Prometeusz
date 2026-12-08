@@ -19,14 +19,15 @@ player's own OFL fonts in `packages/player/public/fonts/`: next to `OFL.txt` and
 | `<build>/materials/*.json` | Unity materials: shader name, textures per slot, floats, ints, colours, keywords |
 | `<build>/textures/*.webp` | the textures those materials use, lossless, alpha and hidden colour kept (`exact`) |
 | `<build>/ui/<key>.webp` | flat images: the 2D layers and the 3D fallbacks |
-| `<build>/art/<cardId>.webp` | card portraits, one file per distinct picture, lossless, at the source's size (512x512) |
+| `<build>/art/<cardId>.webp` | card portraits, one file per distinct picture, lossy WebP q85 (`art.encoding`), at the source's size (512x512) |
 | `<build>/art-sources.json` | art file -> where its picture came from |
 | `<build>/renders/<lang>/<cardId>.webp` | whole cards (frame, text, stats) for the hand, the choice, Bob's spells and the hover preview, `ru` and `en`, from HearthstoneJSON |
 | `<build>/text/<lang>/<key>.webp` | whole strings drawn with the client's font for the scene's text (hero names, hero choice and end screen texts, armor and health numbers), `ru` and `en` |
 | `<build>/cards.json` | Battlegrounds card data (HearthstoneJSON enUS + ruRU of the client's build) |
+| `<build>/**/*.json.br`, `*.json.gz` | every JSON of the pack again as Brotli (quality 11) and gzip (level 9), for a host's `brotli_static`/`gzip_static` (`precompressed`) |
 | `<build>/fonts/numbers.{png,fnt}` | the stat digits as a BMFont atlas |
 | `.<build>.staging/` | a build in progress; it replaces `<build>/` only after verify |
-| `.cache/` | the object index, HearthstoneJSON downloads (`renders/<version>/<kind>/<locale>/` the render originals with `stamps.json` and `missing.json`, `renders/<version>/cdn.json` the CDN's answers, `renders/probe.json` the version probe), portrait locations; never published |
+| `.cache/` | the object index, HearthstoneJSON downloads (`renders/<version>/<kind>/<locale>/` the render originals with `stamps.json` and `missing.json`, `renders/<version>/cdn.json` the CDN's answers, `renders/probe.json` the version probe), portrait locations, `carddefs-<build>.json` (the CardDef fields the art and the tile portraits read, once per client build); never published |
 
 `<build>` is the client build from `.product.db` (`37.2.0.258741` on 2026-12-05). The pack holds nothing else: verify
 fails on any file the manifest does not name and on any font file. A dev server that serves `HP_ASSETS_DIR` must not
@@ -49,12 +50,13 @@ serve the dot folders.
                                 "anchors": [ { "path": "Card_Play_Ally/RootObject/AttackObject/AttackUberText", "matrix": [16 numbers] } ],
                                 "skipped": [ { "path": "…", "mesh": "<path id>" } ] } },
   "flipbooks": {},
-  "art": { "pattern": "art/{cardId}.webp", "alias": { "BG19_010_G": "BG19_010" }, "size": 512, "sizes": { "…": [256, 256] },
+  "art": { "pattern": "art/{cardId}.webp", "encoding": { "format": "webp", "quality": 85, "method": 6, "alphaQuality": 100 },
+           "alias": { "BG19_010_G": "BG19_010" }, "size": 512, "sizes": { "…": [256, 256] },
            "count": 0, "cards": 0, "missing": [], "excludedTypes": ["ENCHANTMENT"], "excluded": 0,
            "sources": "art-sources.json", "fallback": [] },
   "renders": { "pattern": "renders/{lang}/{cardId}.webp", "locales": { "ru": "ruRU", "en": "enUS" }, "version": "latest",
                "source": "hsjson:{kind}/latest/{locale}/512x/{cardId}", "kinds": ["bgs", "render"], "types": ["MINION", "…"],
-               "encoding": { "format": "webp", "quality": 90, "method": 4, "alphaQuality": 100 }, "size": [512, 776],
+               "encoding": { "format": "webp", "quality": 85, "method": 4, "alphaQuality": 100 }, "size": [512, 776],
                "sizes": { "ru": { "…": [512, 774] } }, "count": { "ru": 0, "en": 0 }, "missing": { "ru": [], "en": [] },
                "cdnPlaceholder": ["BG24_Quest_Bob"],
                "composed": { "source": "composed:hand.minion.premium", "fit": { "ppu": 208.358, "x0": -1.22483,
@@ -83,7 +85,8 @@ serve the dot folders.
   "cardsSource": "hsjson:258741",
   "fonts": { "numbers": { "file": "fonts/numbers.fnt", "sha256": "…", "glyphs": "0123456789+-,./kMB", "lineHeight": 0,
                           "page": { "file": "fonts/numbers.png", "w": 512, "h": 128, "sha256": "…" },
-                          "source": "resources.assets:Belwe_Outline" } }
+                          "source": "resources.assets:Belwe_Outline" } },
+  "precompressed": { "files": "*.json", "suffixes": [".br", ".gz"] }
 }
 ```
 
@@ -106,7 +109,10 @@ serve the dot folders.
   of cards that have one; `size` is the common size and `sizes` lists files that differ. `fallback` lists files from
   HearthstoneJSON (`hsjson:art/512x/<id>` in `art-sources.json`), every other file comes from the client
   (`<cardtexture bundle>:<texture>`). `missing`: cards with no picture anywhere. Card types in `excludedTypes` get no
-  art: the replay recorder never writes enchantments.
+  art: the replay recorder never writes enchantments. `encoding` (P2h): lossy WebP q85, method 6, alpha lossless (an
+  opaque portrait has no alpha plane): 39 KB a portrait against 194 KB lossless, the size kept at 512x512 for 4K
+  (R6 finding 1, coordinator 07.12; the pairs in the task's `shots-P2h`). A build over a pack whose `art.encoding`
+  differs (a pack built before P2h names none) writes every file again; verify fails a file of the other kind.
 - `renders` (P2c): the whole card as the game shows it in the hand, so the player does not take the site's CDN, which
   answers some cards with their bare art. A card's render is `renders/<lang>/<cardId>.webp` (`lang` is the player's
   interface language, `locales` the HearthstoneJSON locale behind it), for the cards of `cards.json` whose type is in
@@ -123,8 +129,8 @@ serve the dot folders.
   the build reads the CDN's `thumb.webp` of each card without a render once a day (a GET, at most 2 MB), and a
   `X-Card-Image-Source: placeholder` header, a square picture (the bare art) or a white art window (a generated card
   without art) is not a card; its generated Battlegrounds hero frames (330x429) are. The player shows the stand-in
-  for those at once. Lossy WebP at quality 90, alpha lossless: 62 KB a card
-  against 268 KB lossless, the card text unchanged at 2x zoom (handover-P2c). Verify checks the pattern, the source
+  for those at once. Lossy WebP at quality 85, alpha lossless: 54 KB a card against 491 KB of the PNG original (q90:
+  68 KB), the card text and gems not told apart from the original at 2x and 4x (P2c chose q90, P2h's pairs q85). Verify checks the pattern, the source
   form, a file or a `missing` entry for every such card and nothing else, `cdnPlaceholder` among the missing ones, and
   each file's size (`size`, or `sizes` per language, within 4 px of 512x776).
   **Golden minions** (P2f) are not taken from HearthstoneJSON (its `bgs` has none; its `render` draws old ones as a
@@ -289,9 +295,10 @@ load is logged, and without `Assembly-CSharp.dll` or `PlayMaker.dll` the build s
 bundle names its CAB; `.cache/cabs-<build>.json` maps each CAB to its bundle (headers of `Data\Win`, seconds to a
 minute, written only after a last check that the game stayed closed). A reference that cannot be followed is listed
 in `scene.json` `unresolved` and fails `verify`: delete `cabs-<build>.json` and build again.
-A scene build reads about 60 bundles and every `carddef_*` bundle (the tile portraits) under the
-`Hearthpulse.LocalCheck` mutex: about 100 s for 37.2 (P2g, measured: 99 s, of which the CardDefs of the heroes 2 s
-right after the art step read the same bundles, about 40 s from a cold disk; review P2g m5).
+A scene build reads about 60 bundles under the `Hearthpulse.LocalCheck` mutex: about 100 s for 37.2 (P2g, measured:
+99 s). The tile portraits take the CardDefs the art step read (`.cache/carddefs-<build>.json`, review P2g m5): a full
+build reads the `carddef_*` bundles once; a scene step alone reads them only when the cache lacks them (2 s warm,
+about 40 s from a cold disk).
 
 | Path | What |
 |---|---|
@@ -302,7 +309,7 @@ right after the art step read the same bundles, about 40 s from a cold disk; rev
 | `<build>/scene/particles.json` | particle effects: systems, their materials' blend state, FSM timelines ("Particles" below) |
 | `<build>/scene/portraits.json` | how each hero's art sits in its leaderboard tile ("Leaderboard" below, P2g) |
 | `<build>/scene/mesh/<id>.bin` | one mesh: float32 vertex channels, then a uint32 index array per submesh |
-| `<build>/scene/tex/<id>.webp` | the textures of scene materials, lossless, as in `textures/`; particle textures lossy (q90) |
+| `<build>/scene/tex/<id>.webp` | the textures of scene materials: pictures lossy WebP q90 (`quality`), data slots lossless ("Texture" below) |
 
 Manifest entry (after `models`):
 
@@ -330,7 +337,7 @@ stored top-left, so textures load with `flipY = true`. The format is the one `vi
 | one file per scene, `nodes` in world space | `boards.tavern`/`boards.combat` keep world-space nodes; `actors`/`spells` are templates relative to the actor root |
 | ids `g0`, `m0`, `t0` | stable ids `<object name>.<path id low 32 bits, hex>` (`model.safe_name`); suffix `.1`… on a clash |
 | `mesh/<id>.bin` next to `scene.json` | the same layout, path in `mesh.file` (`scene/mesh/<id>.bin`) |
-| `tex/<id>.png` | `tex.file` (`scene/tex/<id>.webp`, lossless WebP) |
+| `tex/<id>.png` | `tex.file` (`scene/tex/<id>.webp`, WebP: lossy for pictures, lossless for data) |
 | render nodes only, prefab-default visibility applied by the exporter | every renderer with `visible`/`enabled`; `transforms` keep the hierarchy |
 | `camera` in the scene | `scene.camera` = `layout.camera` (same fields) |
 | `labels` with text | no text: `behaviours` of class `UberText` give box, font size, outline; digits come from `fonts.numbers` |
@@ -402,8 +409,15 @@ extended to place actors and spells (below).
   `art/<cardId>.webp` (see "Portrait" below).
 - **Texture**: `id`, `name`, `w`, `h`, `fmt` (client format), `wrap` `[u, v]` (0 repeat, 1 clamp), `filter`,
   `aniso`, `mipBias`, `mips`, `file`, `sha256`, `source`; `error` instead of `file` when the format cannot be decoded
-  (`verify` fails); `quality` (90) when the file is lossy WebP: the main texture of a particle material
-  ("Particles").
+  (`verify` fails); `quality` (90) when the file is lossy WebP. Lossy (P2h, R6 finding 7): a texture in a picture slot
+  of a material (`export.COLOR_SLOTS`: `_MainTex`, `_MainTex2`, `_SecondTex`, `_BaseMap`, `_BotTex`, `_TopTex`,
+  `_ReflTex`, `_Diffuse`, `_Layer1_Tex`), a texture the code swaps in (`retexture`) and a tile portrait's own texture;
+  alpha lossless. Lossless: every other slot, which a shader reads as numbers (`_MaskTex`, `_LookupTex`, `_NoiseTex`,
+  `_SpecTex`, `_FxTex`, `_AddTex`, `_Layer1_FlowTex`, …); a texture any material reads that way stays lossless
+  whichever material came first. 37.2: 18.0 of the 18.7 MB of lossless textures are pictures, 5.1 MB at q90 (4.0 MB
+  at q85). q90 rather than q85: the table's 1024 px texture spans the screen at 4K (about x3.75), and the particles'
+  main textures were q90 already, so one quality holds for the pool. The client's pictures are DXT1/DXT5: the WebP
+  is of the decoded picture, which is what the game shows.
 
 Actors in practice:
 
@@ -717,7 +731,8 @@ P2f m6, K3a m10); the summary adds `clipFiles`.
 ### verify
 
 `hp_assets.verify` checks the section with the rest of the pack: every scene file is listed (the pack's "unlisted file"
-rule covers `scene/`) and its sha256 matches; textures decode to their `w` x `h`; each mesh binary fits its layout and
+rule covers `scene/`) and its sha256 matches; textures decode to their `w` x `h`, are lossy WebP exactly when they
+carry `quality`, and a texture in a slot outside `COLOR_SLOTS` is lossless (P2h); each mesh binary fits its layout and
 its indices stay below `vcount`; every id a node, material, animation, FSM key or `attach` names exists; no reference
 was left unresolved; sources are client objects only (`<bundle>:<name>` or the engine's built-in resources, never
 `hsjson:`, `derived:`, `wiki:`, `mesh:`); a texture with `error`, a material with `missingTex`, an FSM parameter with

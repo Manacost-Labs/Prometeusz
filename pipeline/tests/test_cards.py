@@ -5,10 +5,12 @@ import json
 import os
 import time
 
+import numpy as np
 from PIL import Image
 
 from hp_assets import art, cards
 from hp_assets.build import build_art
+from hp_assets.manifest import lossless_webp, webp_lossy
 
 ENGLISH = [
     {"id": "BG19_010", "dbfId": 70790, "name": "Sewer Rat", "set": "BATTLEGROUNDS", "type": "MINION", "techLevel": 2,
@@ -207,12 +209,29 @@ def test_enchantments_get_no_art(tmp_path):
     assert (result["excludedTypes"], result["excluded"]) == (["ENCHANTMENT"], 1)
 
 
-def test_art_converts_without_loss(tmp_path):
-    build_art(tmp_path / "pack", tmp_path / "cache", subset("BG19_010"), 1, FakeArt({"BG19_010"}))
+def test_art_is_lossy_webp_close_to_the_original(tmp_path):
+    section = build_art(tmp_path / "pack", tmp_path / "cache", subset("BG19_010"), 1, FakeArt({"BG19_010"}))
+    assert section["encoding"] == art.ENCODING
+    packed_file = tmp_path / "pack" / "art" / "BG19_010.webp"
+    assert webp_lossy(packed_file.read_bytes()) is True
     with Image.open(tmp_path / "cache" / "art512" / "BG19_010.jpg") as original:
-        expected = original.convert("RGB").tobytes()
-    with Image.open(tmp_path / "pack" / "art" / "BG19_010.webp") as packed:
-        assert packed.convert("RGB").tobytes() == expected
+        expected = np.asarray(original.convert("RGB"), dtype=np.int16)
+    with Image.open(packed_file) as packed:
+        assert np.abs(np.asarray(packed.convert("RGB"), dtype=np.int16) - expected).max() <= 3
+
+
+def test_a_pack_of_another_art_encoding_gets_every_file_again(tmp_path):
+    """A pack built before P2h: its manifest names no art encoding and its art is lossless."""
+    pack = tmp_path / "pack"
+    build_art(pack, tmp_path / "cache", subset("BG19_010"), 1, FakeArt({"BG19_010"}))
+    target = pack / "art" / "BG19_010.webp"
+    target.write_bytes(lossless_webp(Image.new("RGB", (512, 512), "red")))  # newer than its original
+    (pack / "manifest.json").write_text(json.dumps({"art": {"encoding": art.ENCODING}}), encoding="utf-8")
+    build_art(pack, tmp_path / "cache", subset("BG19_010"), 1, FakeArt({"BG19_010"}))
+    assert webp_lossy(target.read_bytes()) is False  # the same encoding: the file stands
+    (pack / "manifest.json").write_text(json.dumps({"art": {"pattern": "art/{cardId}.webp"}}), encoding="utf-8")
+    build_art(pack, tmp_path / "cache", subset("BG19_010"), 1, FakeArt({"BG19_010"}))
+    assert webp_lossy(target.read_bytes()) is True
 
 
 def test_the_art_block_lists_odd_sizes_aliases_and_client_sources():
@@ -222,6 +241,7 @@ def test_the_art_block_lists_odd_sizes_aliases_and_client_sources():
         {"A": client_file, "A_G": client_file, "C": art.ArtFile("C", "hsjson:art/512x/C", 256, 256)},
     )
     assert (section["size"], section["count"], section["cards"], section["missing"]) == (512, 2, 3, ["D"])
+    assert section["encoding"] == {"format": "webp", "quality": 85, "method": 6, "alphaQuality": 100}
     assert section["alias"] == {"A_G": "A"}
     assert section["sizes"] == {"C": [256, 256]}
     assert section["fallback"] == ["C"]

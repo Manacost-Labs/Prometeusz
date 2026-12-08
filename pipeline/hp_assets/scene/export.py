@@ -18,12 +18,27 @@ from pathlib import Path
 
 import numpy as np
 
-from hp_assets.manifest import sha256_hex, write_if_changed
+from hp_assets.manifest import lossless_webp, lossy_webp, sha256_hex, write_if_changed
 from hp_assets.model import MeshData, material_properties, read_mesh, safe_name, trs_matrix
 from hp_assets.scene.clips import clip_json, number
 from hp_assets.scene.mecanim import mecanim_clip_json
 
 ROUND = 6
+# Material slots whose texture is a picture (lossy WebP, `Pool.encode`); any other slot is data a shader reads as
+# numbers (masks, ramps, flow, noise, specular, `_FxTex`, `_AddTex`) and stays lossless. 37.2: the colour slots hold
+# 18.0 of the 18.7 MB of the scene's lossless textures (R6 finding 7).
+COLOR_SLOTS = ("_MainTex", "_MainTex2", "_SecondTex", "_BaseMap", "_BotTex", "_TopTex", "_ReflTex", "_Diffuse",
+               "_Layer1_Tex")
+# The client's DXT1/DXT5 pictures as lossy WebP, alpha lossless: 18.0 -> 5.1 MB (q85: 4.0). q90 over q85, both unseen
+# in the pairs of P2h: the table's texture spans the screen at 4K (about x3.75), and the particles' are q90.
+TEXTURE_QUALITY = 90
+
+
+def texture_webp(image) -> bytes:
+    return lossy_webp(image, TEXTURE_QUALITY)
+
+
+texture_webp.quality = TEXTURE_QUALITY  # type: ignore[attr-defined]
 # MonoBehaviours whose fields the scene keeps, besides every Zone* and *SpellController class; others are listed by
 # class name only.
 READ_BEHAVIOURS = {
@@ -101,13 +116,16 @@ def unity_mesh(obj) -> MeshArrays:
 
 
 class Pool:
-    """Meshes, materials and textures of every board and actor, each client object written once per build."""
+    """Meshes, materials and textures of every board and actor, each client object written once per build. `encode`
+    writes a picture (a colour slot, a texture the code swaps in, a tile portrait), `lossless` the data slots; an
+    encoder with a `quality` is lossy and its textures say so."""
 
     def __init__(self, unity, shader_name: Callable[[object], str | None], root: Path,
                  encode: Callable[[object], bytes], write=write_if_changed,
-                 read_mesh: Callable[[object], MeshArrays] = unity_mesh) -> None:
+                 read_mesh: Callable[[object], MeshArrays] = unity_mesh,
+                 lossless: Callable[[object], bytes] = lossless_webp) -> None:
         self.unity, self.shader_name, self.root = unity, shader_name, root
-        self.encode, self.write, self.read_mesh = encode, write, read_mesh
+        self.encode, self.write, self.read_mesh, self.lossless = encode, write, read_mesh, lossless
         self.meshes: dict[tuple, dict] = {}
         self.materials: dict[tuple, dict] = {}
         self.textures: dict[tuple, dict] = {}
@@ -131,8 +149,16 @@ class Pool:
 
     def texture(self, obj, encode: Callable[[object], bytes] | None = None) -> dict:
         """A texture written once; `encode` replaces the pool's encoder for its first write (lossy particle
-        textures, `particles.particle_webp`), and the entry then says which `quality` it has."""
+        textures, `particles.particle_webp`; `lossless` for a data slot), and the entry says which `quality` a lossy
+        file has. A lossy texture asked for again without loss (a material reads it as data) is written again
+        without loss: whichever material comes first, a texture any material reads as data stays exact."""
         key = (obj.assets_file.name, obj.path_id)
+        encoder = encode or self.encode
+        quality = getattr(encoder, "quality", None)
+        known = self.textures.get(key)
+        if known is not None and "quality" in known and "file" in known and quality is None:
+            del known["quality"]
+            known.update(self.file_entry(known["file"], encoder(obj.read().image)))
         if key not in self.textures:
             data = obj.read()
             texture_id = self.unique("texture", data.m_Name, obj.path_id, key)
@@ -155,15 +181,15 @@ class Pool:
             except Exception as error:  # an undecodable format: kept with its error, verify fails on it
                 entry["error"] = f"{type(error).__name__}: {error}"
             else:
-                entry.update(self.file_entry(f"scene/tex/{texture_id}.webp", (encode or self.encode)(image)))
-                if encode is not None and getattr(encode, "quality", None):
-                    entry["quality"] = encode.quality
+                entry.update(self.file_entry(f"scene/tex/{texture_id}.webp", encoder(image)))
+                if quality:
+                    entry["quality"] = quality
             self.textures[key] = entry
         return self.textures[key]
 
     def material(self, obj, encode: Callable[[object], bytes] | None = None, encoded: tuple[str, ...] = ()) -> str:
         """A material written once; `encode` writes the textures of the `encoded` slots (the particles' main texture
-        as lossy WebP), the other slots as the pool does."""
+        as lossy WebP), the other slots as the pool does: `COLOR_SLOTS` with its encoder, the rest without loss."""
         key = (obj.assets_file.name, obj.path_id)
         if key not in self.materials:
             tree = self.unity.tree(obj)
@@ -174,7 +200,8 @@ class Pool:
                 if target is None:
                     (missing if env["m_Texture"].get("m_PathID") else empty).append(slot)
                     continue
-                texture = self.texture(target, encode if slot in encoded else None)
+                chosen = encode if slot in encoded else None if slot in COLOR_SLOTS else self.lossless
+                texture = self.texture(target, chosen)
                 if "file" not in texture:
                     missing.append(slot)
                     continue
