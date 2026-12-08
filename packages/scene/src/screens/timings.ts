@@ -13,8 +13,11 @@ export const SCREEN_MS = {
   /** ...and comes down to our hero's place (a pack without the hero's clip, below). */
   heroFly: 300,
   /**
-   * After the pick (recording 7.6-9.07): the picked card is our hero at 7.8 (`swap`), shown in the middle by 8.27
-   * (`show`) and 8.6 (`drift`), then down in its socket by `CLIENT.socketIn`; the table lights up at 8.9 (`light`, `fade`).
+   * After the pick (recording 7.6-8.9): the picked card is our hero at 7.8 (`swap`), shown in the middle by 8.27
+   * (`show`) and 8.6 (`drift`), held there in the dark to 8.9 (frames 516-534). The recording then dissolves (8.917-9.033,
+   * frames 535-541 a mix of 534 and 542: an edit, the wait for the others and the hero's fall are cut; QA P4h Q2), so
+   * from the light on the client's data lead: the table lights up at 8.9 (`light`; `fade` ours), the hero falls into its
+   * socket by `CLIENT.socketIn` from then, and the Recruit sign pops up from then (`sign`).
    */
   intro: { swap: 200, show: 470, drift: 330, light: 1300, fade: 100 },
   /** A Discover: the banner and the cards show within 2 frames and the cards grow to their size by 169.93 (169.80 ->). */
@@ -31,10 +34,10 @@ export const SCREEN_MS = {
   hideIn: 50,
   hideFade: 150,
   /**
-   * The Recruit sign at the first tavern turn: it pops up (its FSM's `Popup`: scale 0 -> 1 in 0.33 s, linear) to be
-   * whole as the table lights up (8.967), stays 0.3 s (-> 9.283) and shrinks away towards our row in 0.22 s: a fifth
-   * of its size and its words 12 px lower at 9.50, gone at 9.517 (QA P4e Q10; the FSM's `Hide` would take 0.33 s, the
-   * sign goes before it ends).
+   * The Recruit sign at the first tavern turn: it pops up as the table lights up (its FSM's `Popup`: scale 0 -> 1 in
+   * 0.33 s, linear; never over the dark, QA P4h Q2), stays 0.3 s and shrinks away towards our row in 0.22 s: a fifth of
+   * its size and its words 12 px lower (recording 9.283 -> 9.50, gone at 9.517, after the edit; QA P4e Q10; the FSM's
+   * `Hide` would take 0.33 s, the sign goes before it ends).
    */
   sign: { in: 330, hold: 300, out: 220, endScale: 0.2, dropPx: 12 },
   /** The end: the table goes grey within 0.13 s (883.67 -> 883.80)... */

@@ -18,7 +18,7 @@ import { CONFIRM_AT, DISCOVER, HERO_ROW, PLACE_ROOT, PREVIEW, unproject, VIDEO_H
 import { KEYS, placeOf, placementOf, previewObject, roleOf, screenProbes } from '../src/screens/objects.ts';
 import { textPicture, TEXT } from '../src/screens/text.ts';
 import { SCREEN_MS } from '../src/screens/timings.ts';
-import { VIDEO } from '../src/timings.ts';
+import { PAUSE, SPAWN_IN, VIDEO } from '../src/timings.ts';
 import { fixtureReplay, replayOf, synthetic } from './fixtures.ts';
 
 /** An object's pixel in the recording's 1920x1080 frame. */
@@ -115,7 +115,7 @@ describe('the hero choice (recording 0:01-0:09)', () => {
     expect(after.objects[KEYS.confirm]?.used).toBe(true);
   });
 
-  it('confirmed: the others go within 0.15 s, the picked card is our hero at 7.8 s, shown in the middle, then down into its socket (7.6-9.07)', () => {
+  it('confirmed: the others go within 0.15 s, the picked card is our hero at 7.8 s, held in the middle to 8.9, then down into its socket as the table lights up (QA P4h Q2)', () => {
     const tl = steps.timeline(1);
     const early = sceneAt(tl, SCREEN_MS.heroOut);
     expect(early.objects[KEYS.hero(0)]).toBeUndefined();
@@ -132,18 +132,27 @@ describe('the hero choice (recording 0:01-0:09)', () => {
     expect([falling.x, falling.z, falling.y + falling.lift].map((v) => +v.toFixed(4))).toEqual([card.x, card.z, card.y].map((v) => +v.toFixed(4)));
     // Bright in the dark once down (the dim leaves its socket clear), not before: the empty socket stays dark.
     expect(sceneAt(tl, swap).objects[KEYS.dim]?.used).toBe(false);
-    // In its socket by 0.467 s of the clip (8.27 s), upright; the table still dark until it lights up (8.9 s).
-    // Shown in the middle of the screen (8.27 s), then down in its socket as the clip falls (by 9.07 s), upright.
+    // Shown in the middle of the screen (8.27 s), a little further at 8.6 and held there in the dark to 8.9 (frames
+    // 516-534); the recording is cut after that: down in its socket from the light as the clip falls, upright.
     const { show, drift } = SCREEN_MS.intro;
     const middle = sceneAt(tl, swap + show).objects[hero.key] as Obj;
     const [mx] = project([middle.x, middle.y + middle.lift, middle.z], VIDEO_W, VIDEO_H);
     expect(mx).toBeCloseTo(860, 0);
-    const down = swap + show + drift;
+    const held = (t: number): number[] => {
+      const o = sceneAt(tl, t).objects[hero.key] as Obj;
+      return [o.x, o.z, o.lift, o.tilt, o.roll].map((v) => +v.toFixed(5));
+    };
+    expect(held(swap + show + drift)).toEqual(held(light));
+    expect(project([sceneAt(tl, light).objects[hero.key]?.x ?? 0, (middle.y + middle.lift), sceneAt(tl, light).objects[hero.key]?.z ?? 0], VIDEO_W, VIDEO_H)[0]).toBeCloseTo(943, 0);
+    const down = light;
+    expect(held(down + 100)).not.toEqual(held(light));
     const landed = sceneAt(tl, down + 467).objects[hero.key] as Obj;
     expect(Math.hypot(landed.x - hero.x, landed.z - hero.z)).toBeLessThan(0.05);
     expect(landed.tilt).toBe(0);
     expect([landed.x, landed.z, landed.lift]).toEqual([hero.x, hero.z, 0]);
-    expect(tl.duration).toBeLessThan(down + 467 + 600);
+    // The turn is over with Bob's row: its flags 0.8 s after it shows (QA P4h Q1), not long after the hero is down.
+    const offers = Object.values(sceneAt(tl, tl.duration).objects).filter((o) => o.side === 'B' && (o.kind === 'minion' || o.kind === 'spell')).length;
+    expect(tl.duration).toBe(light + VIDEO.boardTurn + VIDEO.rowAppear + (offers - 1) * VIDEO.rowStagger + SPAWN_IN.flag + PAUSE);
     expect(sceneAt(tl, light - 1).objects[KEYS.dim]?.alpha).toBe(1);
     expect(sceneAt(tl, light + SCREEN_MS.intro.fade).objects[KEYS.dim]).toBeUndefined();
     expect(Object.keys(sceneAt(tl, tl.duration).objects).some((k) => k.startsWith('screen:'))).toBe(false);
@@ -276,11 +285,11 @@ describe('the phase signs and a Discover\'s banner and Hide', () => {
     });
   });
 
-  it('the Recruit sign at the first tavern turn: whole as the table lights up after the hero choice, 0.3 s, gone (0:08.6-0:09.6)', () => {
+  it('the Recruit sign at the first tavern turn: popping up as the table lights up after the hero choice, never over the dark, 0.3 s, gone (QA P4h Q2)', () => {
     const tl = steps.timeline(first);
     const { in: grow, hold, out } = SCREEN_MS.sign;
-    // Whole 0.067 s after the table lights up (8.9 -> 8.967).
-    const whole = SCREEN_MS.intro.light + 67;
+    // From the light on (8.9; the recording's 8.917-9.033 is an edit), whole by its Popup's 0.33 s.
+    const whole = SCREEN_MS.intro.light + grow;
     const at = (t: number): Obj => sceneAt(tl, t).objects[KEYS.turnSign] as Obj;
     expect(at(whole - grow - 1).alpha).toBe(0);
     expect(at(whole - grow / 2).scale).toBeCloseTo(0.5, 5);

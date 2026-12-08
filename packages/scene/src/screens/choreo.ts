@@ -38,8 +38,9 @@ function heroIn(b: TrackSink, keys: readonly string[]): void {
 }
 
 /**
- * Confirmed: everything but the picked hero goes; the picked card turns into our hero, which falls into its socket by
- * `GameStart_HeroSocketIn_player` and waits in the dark until the table lights up (P4h, recording 7.6-9.0).
+ * Confirmed: everything but the picked hero goes; the picked card turns into our hero, shown in the middle of the dark
+ * table until it lights up, then falling into its socket by `GameStart_HeroSocketIn_player` (P4h, recording 7.6-8.9;
+ * QA P4h Q2: the recording is cut after 8.9).
  */
 function heroOut(b: TrackSink, keys: readonly string[]): void {
   const hero = Object.values(b.next.objects).find((o) => o.kind === 'hero' && o.side === 'L' && !(o.key in b.prev.objects));
@@ -66,7 +67,8 @@ function heroOut(b: TrackSink, keys: readonly string[]): void {
   b.add(hero.key, 'alpha', 0, 0, 0, 0, 'step', 'choice');
   b.add(hero.key, 'alpha', swap, 0, 0, 1, 'step', 'choice');
   // By the recording: from the picked card's place (7.8) to the middle of the screen (8.27), a little further (8.6),
-  // then down into its socket as `GameStart_HeroSocketIn_player` falls and turns (0.467 s, in by 9.07).
+  // held there to 8.9; then, as the table lights up (the recording is cut there), down into its socket as
+  // `GameStart_HeroSocketIn_player` falls and turns (0.467 s).
   const picked = keys.map((k) => b.prev.objects[k] as Obj).find((o) => roleOf(o.key) === 'hero' && o.used);
   const y = picked?.y ?? hero.y;
   const lift = y - hero.y;
@@ -82,15 +84,16 @@ function heroOut(b: TrackSink, keys: readonly string[]): void {
   const top = CLIENT.socketIn[0][2];
   // Down by 0.467 s; the clip's settle of the last 0.09 after it is left out (it would hold the turn 1 s longer).
   const along = CLIENT.socketIn.filter((row) => row[0] <= SOCKET_DOWN).map((row) => [row[0], row[0] === SOCKET_DOWN ? 1 : 1 - row[2] / top] as const);
-  const down = swap + show + drift;
+  const down = Math.max(swap + show + drift, light);
   keyed(b, hero.key, 'x', down, along, (u) => dx + (hero.x - dx) * u);
   keyed(b, hero.key, 'z', down, along, (u) => dz + (hero.z - dz) * u);
   keyed(b, hero.key, 'lift', down, along, (u) => lift * (1 - u));
   keyed(b, hero.key, 'tilt', down, CLIENT.socketInTurn.map((row) => [row[0], row[1]] as const), (v) => v);
   keyed(b, hero.key, 'roll', down, CLIENT.socketInTurn.map((row) => [row[0], row[2]] as const), (v) => v);
-  // The dark leaves our hero bright once it is down in its socket (recording 8.3-8.9).
-  // (Not before: the empty socket stays dark while the hero is shown in the middle.)
-  if (b.prev.objects[KEYS.dim]) b.add(KEYS.dim, 'used', down + SOCKET_UNDER, 0, false, true, 'step', 'choice');
+  // The dark leaves our hero bright once it is down under the dark's height (not before: the empty socket stays dark
+  // while the hero is shown in the middle); now it falls as the table lights up, the dark is gone by then.
+  const under = down + SOCKET_UNDER;
+  if (b.prev.objects[KEYS.dim] && under < light + fade) b.add(KEYS.dim, 'used', under, 0, false, true, 'step', 'choice');
 }
 
 /** `GameStart_HeroSocketIn_player`: the hero is down in its socket at 0.467 s, under the dark's height from 0.3 s. */
@@ -165,7 +168,7 @@ function choiceSigns(b: TrackSink, fresh: readonly string[], gone: readonly stri
 
 /**
  * The Recruit sign at the first tavern turn, the one the hero choice leaves into (the recording shows it there, 0:09,
- * and once more after the last combat, 14:41.3, which no step of the file stands for): whole as the table lights up,
+ * and once more after the last combat, 14:41.3, which no step of the file stands for): popping up as the table lights up,
  * then gone. Hidden (alpha 0) in every snapshot, from its first step on.
  */
 function turnSign(b: TrackSink, step: BgStep, afterChoice: boolean): void {
@@ -174,8 +177,8 @@ function turnSign(b: TrackSink, step: BgStep, afterChoice: boolean): void {
   if (!(KEYS.turnSign in b.prev.objects)) b.add(KEYS.turnSign, 'alpha', 0, 0, 0, z.alpha, 'step', 'choice');
   if (step.frame.kind !== 'TurnStart' || step.frame.turn !== 1 || !afterChoice) return;
   const { in: grow, hold, out, endScale, dropPx } = SCREEN_MS.sign;
-  // Whole as the table lights up (8.967): the game's start after the pick (`SCREEN_MS.intro`).
-  const start = Math.max(0, SCREEN_MS.intro.light + SIGN_AFTER_LIGHT - grow);
+  // It pops up as the table lights up, never over the dark (QA P4h Q2: 8.9-9.033 is an edit of the recording).
+  const start = SCREEN_MS.intro.light;
   const leave = start + grow + hold;
   const gone = leave + out;
   // Lower on the screen by `dropPx` at the sign's height: towards the camera's bottom edge, our row.
@@ -189,9 +192,6 @@ function turnSign(b: TrackSink, step: BgStep, afterChoice: boolean): void {
   b.add(KEYS.turnSign, 'scale', gone, 0, z.scale * endScale, z.scale, 'step', 'choice');
   b.add(KEYS.turnSign, 'z', gone, 0, z.z + dz, z.z, 'step', 'choice');
 }
-
-/** The sign is whole 0.067 s after the table lights up (8.9 -> 8.967). */
-const SIGN_AFTER_LIGHT = 67;
 
 /** Where the sign stands in the recording's frame (its prefab root, 969 x 518; `SIGN_AT`). */
 const VIDEO_CENTER_X = 969;
