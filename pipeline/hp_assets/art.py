@@ -198,8 +198,14 @@ def client_art(client, card_ids: set[str], art_dir: Path, cache: Path, jobs: int
     kept = json.loads(known_path.read_text(encoding="utf-8")) if known_path.is_file() else {}
     known: dict[str, list | None] = kept["textures"] if kept.get("version") == PORTRAITS_VERSION else {}
     files = shared_files(by_key, known)
-    todo = {key for key in by_key if known.get(key, []) is not None
-            and (again or key not in known or not (art_dir / f"{files[key]}.webp").is_file())}
+
+    def holds(key: str) -> bool:
+        """Whether the key's file holds what the list says: a build that failed after this step kept the list, not
+        the files it wrote (the staging went; the pack can hold another picture under that name)."""
+        file = art_dir / f"{files[key]}.webp"
+        return file.is_file() and hashlib.sha256(file.read_bytes()).hexdigest() == known[key][4]
+
+    todo = {key for key in by_key if known.get(key, []) is not None and (again or key not in known or not holds(key))}
     passes = [client.bundles(pattern) for pattern in PORTRAIT_BUNDLES]
     if todo and all(key in known for key in todo):
         places = {known[key][0] for key in todo}

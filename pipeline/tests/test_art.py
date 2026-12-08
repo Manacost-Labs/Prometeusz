@@ -155,6 +155,17 @@ def test_a_portrait_no_cardtexture_bundle_holds_is_found_among_the_premium_ones(
     assert premium not in found.opened
 
 
+def test_a_file_that_is_not_what_the_list_says_is_written_again(tmp_path):
+    """A build that failed after the art step keeps its list; its files went with the staging, and the pack may hold
+    another picture under the same name (P2h's by name): that file is looked for again, the others are not."""
+    art.client_art(client(), BG, tmp_path / "art", tmp_path / "cache", jobs=1)
+    (tmp_path / "art" / "BG19_010.webp").write_bytes(art.art_webp(Image.new("RGBA", (512, 512), "green")))
+    again = client()
+    art.client_art(again, BG, tmp_path / "art", tmp_path / "cache", jobs=1)
+    assert again.opened == [PORTRAITS_A]
+    assert near(colour_at(tmp_path / "art" / "BG19_010.webp"), (255, 0, 0))
+
+
 def test_a_kept_list_of_the_earlier_form_or_none_at_all_finds_every_portrait_again(tmp_path):
     """The list of P2h is keyed by name: the build of P2i reads every bundle once and writes the right texture over a
     file the name took (the staging's hard link breaks, the live pack keeps its file). A lost list does not hand the
@@ -245,9 +256,12 @@ def test_again_writes_every_portrait_anew_and_otherwise_none(tmp_path):
     art.client_art(first, BG, tmp_path / "art", tmp_path / "cache", jobs=1)
     old = tmp_path / "art" / "BG19_010.webp"
     old.write_bytes(lossless_webp(Image.new("RGBA", (512, 512), "red")))
-    kept = client()
+    kept = client()  # a file the list does not know is looked for again even without `again`
     art.client_art(kept, BG, tmp_path / "art", tmp_path / "cache", jobs=1)
-    assert kept.opened == [] and webp_lossy(old.read_bytes()) is False
+    assert kept.opened == [PORTRAITS_A] and webp_lossy(old.read_bytes()) is True
+    untouched = client()
+    art.client_art(untouched, BG, tmp_path / "art", tmp_path / "cache", jobs=1)
+    assert untouched.opened == []
     again = client()
     art.client_art(again, BG, tmp_path / "art", tmp_path / "cache", jobs=1, again=True)
     assert again.opened == [PORTRAITS_A, PORTRAITS_B]
