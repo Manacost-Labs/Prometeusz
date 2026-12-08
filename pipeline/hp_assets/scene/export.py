@@ -367,6 +367,7 @@ class Part:
     premium: bool = False  # swap materials through PremiumMaterialSwitcher (a golden actor)
     root_identity: bool = True  # an actor template: the root's own transform is replaced by the player's
     render: bool = True  # False: transforms and behaviours only (the layout prefabs), no mesh goes into the pool
+    animate: bool = True  # False: its Animators are left out (a controller made for another prefab's nodes)
     why: str = ""
 
 
@@ -512,7 +513,7 @@ class PrefabWalker:
                 "playAutomatically": bool(tree.get("m_PlayAutomatically", 0)),
                 "wrap": tree.get("m_WrapMode", 0),
             })
-        for animator in by_type.get("Animator", []):
+        for animator in by_type.get("Animator", []) if part.animate else []:
             tree = self.unity.tree(animator)
             controller = self.unity.deref(animator, tree.get("m_Controller"))
             instance.controllers.append((len(instance.animators), controller))

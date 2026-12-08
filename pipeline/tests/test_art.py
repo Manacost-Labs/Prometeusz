@@ -117,6 +117,15 @@ def test_two_textures_of_one_name_in_one_bundle_are_told_apart_by_the_carddefs_g
     assert near(colour_at(tmp_path / "art" / "BG19_010.webp"), (255, 0, 0))
 
 
+def test_the_file_is_labelled_by_the_texture_the_guid_names_not_by_the_carddefs_name(tmp_path):
+    """37.2: three hero CardDefs name `<name>_HP` while their GUID's texture is `<name>_H` (the tile material shows
+    that one): art-sources.json names the texture the file holds."""
+    fake = client()
+    fake.files[PORTRAITS_A] = bundle((11, "HS26-001_N", "aaaa", "red"), (12, "HS26-999_M", "cccc", "black"))
+    result = art.client_art(fake, BG, tmp_path / "art", tmp_path / "cache", jobs=1)
+    assert result["BG19_010"].source == f"{PORTRAITS_A}:HS26-001_N"
+
+
 def test_a_kept_list_of_the_earlier_form_or_none_at_all_finds_every_portrait_again(tmp_path):
     """The list of P2h is keyed by name: the build of P2i reads every bundle once and writes the right texture over a
     file the name took (the staging's hard link breaks, the live pack keeps its file). A lost list does not hand the

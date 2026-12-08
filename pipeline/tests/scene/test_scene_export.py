@@ -149,6 +149,18 @@ def test_the_outline_materials_of_a_highlight_state_go_into_the_pool(tmp_path):
     assert switcher["fields"]["m_PremiumMaterials"] == [{"ref": "fake_bundle.unity3d:HighlightYellow"}]
 
 
+def test_a_part_that_does_not_animate_leaves_its_animators_out(tmp_path):
+    """P2i: the deity sigil plays the hero trigger's controller, whose clips move nodes only that prefab has."""
+    unity = FakeUnity()
+    _, root = unity.node("Card_Play_Hero_Deity_Sigil", None)
+    holder, _ = unity.node("RootObject", root)
+    unity.component(holder, "Animator", {"m_Controller": pptr(0), "m_Enabled": 1})
+    pool = Pool(unity, lambda shader: None, tmp_path, lossless_webp, read_mesh=unity.read_mesh)
+    walker = PrefabWalker(unity, pool)
+    assert len(walker.walk(unity.file.objects[root], Part("Card_Play_Hero_Deity_Sigil")).animators) == 1
+    assert walker.walk(unity.file.objects[root], Part("Card_Play_Hero_Deity_Sigil", animate=False)).animators == []
+
+
 def test_clips_a_behaviour_refers_to_are_collected_by_id(tmp_path):
     """A SpellState names the actor clip it plays (AllyInPlay_ReadyAttack in BIRTH): exported and named by its id."""
     unity = FakeUnity()

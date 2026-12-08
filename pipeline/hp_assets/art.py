@@ -43,7 +43,7 @@ CARDDEF_FIELDS = ("m_PortraitTexturePath", "m_LeaderboardTileFullPortraitPath", 
 # The form of `carddefs-<build>.json`; raise it with CARDDEF_FIELDS or the form of a value (2: the reference with its
 # GUID, P2i), so an older cache is read again rather than silently lacking a field.
 CARDDEFS_VERSION = 2
-# The form of `portraits-<build>.json` (where each portrait was found); 2: keyed by GUID (P2i)
+# The form of `portraits-<build>.json` (where each portrait was found); 2: keyed by GUID, with the object's name (P2i)
 PORTRAITS_VERSION = 2
 
 
@@ -127,10 +127,10 @@ def carddef_portraits(client, card_ids: set[str], guard=no_guard, cache: Path | 
             if card in card_ids and "m_PortraitTexturePath" in fields}
 
 
-def scan_portraits(objects, bundle: str, wanted: set[str]) -> list[tuple[str, str, int, int, bytes]]:
-    """(key, bundle, w, h, WebP) of the wanted textures among one bundle's objects: `wanted` holds `portrait_key`s,
-    a texture is found by its container GUID (two textures of one name are told apart), or by its name for a
-    reference without a GUID."""
+def scan_portraits(objects, bundle: str, wanted: set[str]) -> list[tuple[str, str, str, int, int, bytes]]:
+    """(key, bundle, name, w, h, WebP) of the wanted textures among one bundle's objects: `wanted` holds
+    `portrait_key`s, a texture is found by its container GUID (two textures of one name are told apart; the object's
+    name can differ from the CardDef's), or by its name for a reference without a GUID."""
     found = []
     guids = container_guids(objects)
     for obj in objects:
@@ -141,11 +141,11 @@ def scan_portraits(objects, bundle: str, wanted: set[str]) -> list[tuple[str, st
             key = obj.peek_name()
         if key in wanted:
             image = obj.read().image
-            found.append((key, bundle, image.width, image.height, art_webp(image)))
+            found.append((key, bundle, obj.peek_name(), image.width, image.height, art_webp(image)))
     return found
 
 
-def export_bundle(path: str, unity: str, wanted: set[str]) -> list[tuple[str, str, int, int, bytes]]:
+def export_bundle(path: str, unity: str, wanted: set[str]) -> list[tuple[str, str, str, int, int, bytes]]:
     """Process worker: decodes and encodes; the main process writes, so two bundles never race for one file."""
     import UnityPy
 
@@ -178,11 +178,8 @@ def client_art(client, card_ids: set[str], art_dir: Path, cache: Path, jobs: int
     kept list does not name yet is looked for again, and `again` (the encoding changed) writes every file anew."""
     references = carddef_portraits(client, card_ids, guard, cache)
     by_key: dict[str, list[str]] = defaultdict(list)
-    names: dict[str, str] = {}
     for card in sorted(references):
-        key = portrait_key(references[card])
-        by_key[key].append(card)
-        names.setdefault(key, portrait_name(references[card]))
+        by_key[portrait_key(references[card])].append(card)
     known_path = cache / f"portraits-{client.build}.json"
     kept = json.loads(known_path.read_text(encoding="utf-8")) if known_path.is_file() else {}
     known: dict[str, list | None] = kept["textures"] if kept.get("version") == PORTRAITS_VERSION else {}
@@ -195,10 +192,10 @@ def client_art(client, card_ids: set[str], art_dir: Path, cache: Path, jobs: int
         art_dir.mkdir(parents=True, exist_ok=True)
         written: set[str] = set()
         for found in scanned(client, bundles, todo, jobs, guard):
-            for key, bundle, width, height, data in found:
+            for key, bundle, name, width, height, data in found:
                 if key not in written:  # the first bundle in name order wins, as the index does
                     write_if_changed(art_dir / f"{by_key[key][0]}.webp", data)
-                    known[key] = [bundle, width, height]
+                    known[key] = [bundle, name, width, height]
                     written.add(key)
         for key in todo - written:
             known.setdefault(key, None)
@@ -208,9 +205,9 @@ def client_art(client, card_ids: set[str], art_dir: Path, cache: Path, jobs: int
     result = {}
     for key, cards in by_key.items():
         if known.get(key) and (art_dir / f"{cards[0]}.webp").is_file():
-            bundle, width, height = known[key]
+            bundle, name, width, height = known[key]
             for card in cards:
-                result[card] = ArtFile(cards[0], f"{bundle}:{names[key]}", width, height)
+                result[card] = ArtFile(cards[0], f"{bundle}:{name}", width, height)
     return result
 
 
