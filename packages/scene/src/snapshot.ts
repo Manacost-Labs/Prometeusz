@@ -22,6 +22,11 @@ export interface FrameContext {
   heroPowerUsed: boolean;
   /** In the tavern: the hero of the coming combat, whose tile the game moves out there too (recording 9:23). */
   nextOpponent?: string | undefined;
+  /**
+   * In the tavern: the hero of the last combat, whose tile the game outlines red (recording 20.5, 32.5, 47.5, 9:08: the
+   * last opponent outlined, the next one moved out; QA P4h (a)).
+   */
+  lastOpponent?: string | undefined;
   /** A Duos game (the header's mode): the end screen's frames go by the team's place. */
   duos?: boolean | undefined;
   /**
@@ -74,13 +79,15 @@ export function frameContexts(steps: readonly BgStep[], cards?: CardBook, duos =
   let used = false;
   let glow = false;
   let knocked: number | undefined;
+  let last: string | undefined;
   return steps.map(({ frame }, i) => {
+    if (frame.phase === 'Combat') last = opponentOf(frame) ?? last;
     if (frame.kind === 'TurnStart' || frame.kind === 'Start' || frame.phase !== 'Shop') used = false;
     if (frame.kind === 'HeroPower') used = true;
     if (frame.kind === 'CombatStart') glow = true;
     if (frame.kind === 'TurnStart' || frame.kind === 'CombatStart') knocked = undefined;
     if (frame.kind === 'CombatEnd') knocked = knockedOutIn(steps, i) ?? knocked;
-    return { cards, heroPowerUsed: used, nextOpponent: coming[i], glow, duos, knockedOut: knocked };
+    return { cards, heroPowerUsed: used, nextOpponent: coming[i], lastOpponent: frame.phase === 'Shop' ? last : undefined, glow, duos, knockedOut: knocked };
   });
 }
 
@@ -233,15 +240,17 @@ export function snapshot(frame: BgFrame, ctx: FrameContext): SceneState {
   // The hero choice, the offered cards, the end screen, the combat table's corners (screens/).
   screenObjects(frame, blank, put, ctx.duos === true);
 
-  // Leaderboard tiles by place; the opponent's tile is marked in its combat and in the tavern before it. The first
-  // four places carry their icon (the crown, then 2-4), the two heroes of a combat their swords (recording 0:14).
-  const against = combat ? opponentOf(frame) : shop ? ctx.nextOpponent : undefined;
+  // Leaderboard tiles by place. In a combat its opponent's tile stands out to the right and is outlined red; in the
+  // tavern the next opponent's stands out and the last one's is outlined (recording 20.5, 32.5, 47.5, 9:08; QA P4h (a)).
+  // The first four places carry their icon (the crown, then 2-4), the two heroes of a combat their swords (0:14).
+  const next = combat ? opponentOf(frame) : shop ? ctx.nextOpponent : undefined;
+  const outlined = combat ? next : shop ? ctx.lastOpponent : undefined;
   [...(heroChoice ? [] : frame.leaderboard)].sort((a, b) => a.place - b.place || a.slot - b.slot).forEach((l, i) => {
-    const opponent = against !== undefined && !l.local && l.heroCardId === against;
+    const out = next !== undefined && !l.local && l.heroCardId === next;
+    const opponent = outlined !== undefined && !l.local && l.heroCardId === outlined;
     const [x, y, z] = leaderPlace(i);
     put({
-      // The opponent's tile stands out to the right, as in the game.
-      ...blank(`lead:${l.slot}`, 'leader', [opponent ? x + LEADERBOARD.opponent : x, y, z], LEADERBOARD.scale),
+      ...blank(`lead:${l.slot}`, 'leader', [out ? x + LEADERBOARD.opponent : x, y, z], LEADERBOARD.scale),
       cardId: l.heroCardId,
       health: l.health,
       armor: l.armor,
@@ -250,7 +259,7 @@ export function snapshot(frame: BgFrame, ctx: FrameContext): SceneState {
       opponent,
       rank: l.place >= 1 && l.place <= 4 ? l.place : 0,
       ours: l.local,
-      fighting: combat && (opponent || l.local),
+      fighting: combat && (out || l.local),
       maxHealth: Math.max(cards?.[l.heroCardId]?.health ?? 0, l.health, 1),
     });
   });

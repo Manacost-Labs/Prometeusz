@@ -1,3 +1,4 @@
+import type { BgStep } from '@hearthpulse/hpr';
 import { describe, expect, it } from 'vitest';
 import { sceneAt } from '../src/choreo.ts';
 import { FRIENDLY_PLAY, HAND, handPlace, LEADERBOARD, OPPOSING_PLAY, project, QUEST_REWARD, slotPosition, SLOT_W, TRINKET_ZONES } from '../src/layout.ts';
@@ -89,19 +90,27 @@ describe('the opponent in combat (QA Q4, review m10)', () => {
   const replay = fixtureReplay('battlegrounds-steps');
   const steps = new StepScenes(replay);
 
-  it('the opponent hero shows no tier (gaps.md B3); its tile is marked and stands out in its combat and the tavern before it', () => {
+  it('the opponent hero shows no tier (gaps.md B3); its tile outlined and out in its combat; in the tavern the last one outlined, the next one out (QA P4h (a))', () => {
     let seen = 0;
     let shop = 0;
+    const leaders = (i: number): Obj[] => Object.values(steps.snapshot(i).objects).filter((o) => o.kind === 'leader');
+    const outOf = (i: number): string[] => {
+      const all = leaders(i);
+      const left = Math.min(...all.map((o) => o.x));
+      return all.filter((o) => o.x - left > LEADERBOARD.opponent * 0.9).map((o) => o.cardId);
+    };
+    const heroOf = (st: BgStep | undefined): string | undefined => st?.frame.cards.find((c) => c.side === 'O' && c.type === 'HERO' && c.zone === 'PLAY')?.cardId;
     replay.steps.forEach(({ frame }, i) => {
       const s = steps.snapshot(i);
       const hero = Object.values(s.objects).find((o) => o.kind === 'hero' && o.side === 'O');
       const marked = Object.values(s.objects).filter((o) => o.kind === 'leader' && o.opponent);
       if (frame.phase === 'Shop') {
-        // The coming combat's opponent, as the game marks it in the tavern (recording 9:23).
-        const next = replay.steps.slice(i).find((st) => st.frame.phase === 'Combat')?.frame.cards
-          .find((c) => c.side === 'O' && c.type === 'HERO' && c.zone === 'PLAY')?.cardId;
-        expect(marked.map((o) => o.cardId), `step ${i}`).toEqual(next ? [next] : []);
-        if (next) shop++;
+        // The coming combat's opponent stands out (recording 9:23), the last one's tile is outlined (20.5, 9:08).
+        const next = heroOf(replay.steps.slice(i).find((st) => st.frame.phase === 'Combat'));
+        const last = [...replay.steps.slice(0, i)].reverse().find((st) => st.frame.phase === 'Combat' && heroOf(st) !== undefined);
+        expect(outOf(i), `step ${i}`).toEqual(next ? [next] : []);
+        expect(marked.map((o) => o.cardId), `step ${i}`).toEqual(last ? [heroOf(last)] : []);
+        if (next && last && heroOf(last) !== next) shop++;
         return;
       }
       if (frame.phase !== 'Combat' || !hero) {

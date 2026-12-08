@@ -59,7 +59,10 @@ export interface Obj {
   deathrattle: boolean;
   /** A Duos partner's card in our row (format 5). */
   partner: boolean;
-  /** Leaderboard tile of the hero we fight in this combat, or in the tavern the next one: the game marks it there too. */
+  /**
+   * Leaderboard tile outlined red: the hero we fight in this combat, or in the tavern the last one we fought (the next
+   * one's tile stands out to the right instead; recording 20.5, 9:08).
+   */
   opponent: boolean;
   /** Hero power used this turn; freeze button held; leaderboard: dead; choice: picked. */
   used: boolean;
