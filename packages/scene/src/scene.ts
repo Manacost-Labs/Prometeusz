@@ -140,7 +140,7 @@ export class StepScenes {
   constructor(replay: BgReplay, cards?: CardBook, stars = true) {
     this.replay = replay;
     this.stars = stars;
-    this.contexts = frameContexts(replay.steps, cards, replay.header.summary?.mode === 'Duos');
+    this.contexts = frameContexts(replay.steps, cards, replay.header.summary?.mode === 'Duos', replay.header.summary?.tribes ?? []);
     const normal = new Map<string, string>();
     for (const [id, info] of Object.entries(cards ?? {})) if (info?.golden) normal.set(info.golden, id);
     this.normalOf = (golden) => normal.get(golden) ?? null;

@@ -105,6 +105,15 @@ describe('the hero choice (recording 0:01-0:09)', () => {
     expect(heroes.map((o) => [o.used, o.armor, o.tier])).toEqual([[false, 0, 0], [false, 0, 0]]);
   });
 
+  it("the banner carries the lobby's minion types (the header's `summary.tribes`); none, nothing (P4i)", () => {
+    const lines = ['C HERO - BG22_HERO_305,TB_BaconShop_HERO_01', 'T 1 10'];
+    const replay = synthetic(lines);
+    const types = ['ABERRATION', 'DEMON', 'ELEMENTAL', 'QUILBOAR', 'UNDEAD'];
+    replay.header.summary = { ...replay.header.summary, tribes: types };
+    expect(new StepScenes(replay).snapshot(0).objects[KEYS.banner]?.cardId).toBe(types.join(','));
+    expect(new StepScenes(synthetic(lines)).snapshot(0).objects[KEYS.banner]?.cardId).toBe('');
+  });
+
   it("every offered hero's armor from cards.json, the file's own for the hero it shows (P4i; recording 0:02: 12 20 15 18)", () => {
     const info = (armor?: number): CardInfo => ({ attack: 0, health: 30, golden: null, mechanics: [], ...(armor === undefined ? {} : { armor }) });
     const cards = { BG22_HERO_305: info(18), TB_BaconShop_HERO_01: info(5), BG_NO_ARMOR: info(0), BG_UNKNOWN: info() };
@@ -739,6 +748,33 @@ describe('the screens\' actors', () => {
     expect(visibleMeshes(a)).toEqual(['Bacon_ButtonFrame', 'Bacon_HeroFrame_Default/Frame', 'Bacon_Leaderboard_Hero/RootObject/Mesh', 'BattlegroundsToken/Token', 'ButtonBack_Center_mesh', 'Hero_Armor/Armor/Armor_L_mesh']);
     a.apply(obj(KEYS.hero(0), { armor: 0, tier: 1 }));
     expect(visibleMeshes(a)).toEqual(['Bacon_ButtonFrame', 'Bacon_HeroFrame_Default/Frame', 'Bacon_Leaderboard_Hero/RootObject/Mesh']);
+  });
+
+  it("the banner's caption: the picture of the lobby's minion types at `CaptionText`, none without types or picture", () => {
+    const k = kitOf();
+    k.banner = { parts: [part('Mulligan_Banner_Choose/BannerBacon/Banner')], title: new THREE.Matrix4(), caption: new THREE.Matrix4().makeTranslation(0, 0, 0.3) };
+    const key = TEXT.minionTypes(['ABERRATION', 'DEMON', 'ELEMENTAL', 'QUILBOAR', 'UNDEAD']);
+    expect(key).toBe('heroChoice.minionTypes.ABERRATION,DEMON,ELEMENTAL,QUILBOAR,UNDEAD');
+    const words = (a: ScreenActor): THREE.Object3D[] => {
+      const out: THREE.Object3D[] = [];
+      a.root.traverseVisible((ob) => { if (ob instanceof THREE.Mesh && !ob.name && ob.geometry instanceof THREE.PlaneGeometry) out.push(ob); });
+      return out;
+    };
+    const asked: string[] = [];
+    const ctx = actorContext(k, { 'heroChoice.title': true, [key]: true });
+    const text = ctx.text;
+    ctx.text = (q) => { asked.push(q); return text?.(q) ?? null; };
+    const a = new ScreenActor(ctx);
+    a.apply(obj(KEYS.banner, { cardId: 'ABERRATION,DEMON,ELEMENTAL,QUILBOAR,UNDEAD' }));
+    expect(asked).toContain(key);
+    expect(words(a)).toHaveLength(2);
+    const none = new ScreenActor(actorContext(k, { 'heroChoice.title': true, [key]: true }));
+    none.apply(obj(KEYS.banner, { cardId: '' }));
+    expect(words(none)).toHaveLength(1);
+    // A pack without the picture: the title alone.
+    const without = new ScreenActor(actorContext(k, { 'heroChoice.title': true }));
+    without.apply(obj(KEYS.banner, { cardId: 'ABERRATION,DEMON,ELEMENTAL,QUILBOAR,UNDEAD' }));
+    expect(words(without)).toHaveLength(1);
   });
 
   it("Reroll's price: a green 0 in the client's font on the token while Reroll shows (P4i; recording 0:02)", () => {

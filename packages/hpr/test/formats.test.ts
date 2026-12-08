@@ -111,6 +111,8 @@ describe('files that do not', () => {
     ['a header of null', 'HPR4\nnull\nT 1 0\n'],
     ['an event count that is not a number', 'HPR4\n{"kind":"battlegrounds","events":"1"}\nT 1 0\n'],
     ['a summary of another shape', 'HPR4\n{"kind":"battlegrounds","events":1,"summary":{"placement":"5"}}\nT 1 0\n'],
+    ['minion types of another shape', 'HPR4\n{"kind":"battlegrounds","events":1,"summary":{"tribes":"BEAST"}}\nT 1 0\n'],
+    ['a minion type that is no string', 'HPR4\n{"kind":"battlegrounds","events":1,"summary":{"tribes":["BEAST",1]}}\nT 1 0\n'],
     ['plain text', 'hello\nworld\n'],
   ])('%s is not a replay', (_, text) => {
     expect(parseHpr(text)).toStrictEqual({ ok: false, error: 'NOT_A_REPLAY' });
@@ -222,6 +224,14 @@ describe('the header', () => {
 
     expect(Object.keys(header).sort()).toEqual(['events', 'kind', 'summary', 'truncated']);
     expect(header.summary).toMatchObject({ gameType: 'GT_BATTLEGROUNDS', finalHand: ['BGS_039'] });
+  });
+
+  it("gives the lobby's minion types (`summary.tribes`): as written, empty, or absent", () => {
+    const types = ['ABERRATION', 'DEMON', 'ELEMENTAL', 'QUILBOAR', 'UNDEAD'];
+    const withTypes = battlegrounds.replace('"tribes":[]', `"tribes":${JSON.stringify(types)}`);
+    expect(replayOf(parseHpr(withTypes)).header.summary?.tribes).toEqual(types);
+    expect(replayOf(parseHpr(battlegrounds)).header.summary?.tribes).toEqual([]);
+    expect(replayOf(parseHpr(battlegrounds.replace('"tribes":[],', ''))).header.summary?.tribes).toBeUndefined();
   });
 });
 

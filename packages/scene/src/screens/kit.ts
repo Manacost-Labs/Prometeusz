@@ -109,7 +109,7 @@ export interface SignKit {
 
 export interface ScreenKit {
   hero: HeroOptionKit | null;
-  banner: { parts: Part[]; title: THREE.Matrix4 | null } | null;
+  banner: { parts: Part[]; title: THREE.Matrix4 | null; caption: THREE.Matrix4 | null } | null;
   confirm: { active: Part[]; disabled: Part[]; text: THREE.Matrix4 | null } | null;
   place: Partial<Record<Placement, PlaceKit>>;
   /** Our hero in the end screen's frame: card without gems, relative to the hero bone... */
@@ -286,7 +286,7 @@ function banner(scene: SecScene, loaded: Loaded): ScreenKit['banner'] {
     take: (path, visible) => (visible && !path.includes('/BannerMulligan') && !path.includes('/BaconDarkGiftsMedalion/'))
       || shown.some((s) => path.endsWith(s)),
   });
-  return { parts, title: nodeAt(inst, '/BannerBacon/Banner/HeadlineText') };
+  return { parts, title: nodeAt(inst, '/BannerBacon/Banner/HeadlineText'), caption: nodeAt(inst, '/BannerBacon/Banner/CaptionText') };
 }
 
 /** MulliganManager's Confirm, relative to the button: blue and glowing, or grey (`ButtonFloaty_Desaturate`) before a pick. */

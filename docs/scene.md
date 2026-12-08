@@ -513,7 +513,9 @@ client's data:
   shield with its number from the start (the hero the file shows its own, the others cards.json's `armor`, P2h; none at
   0 or unknown: no empty shield), Reroll with its token until the pick, the free reroll's green 0 on the token (its
   `CostText`, the armor's picture of 0 tinted; the price after a reroll is not in the file), its word kept right of the
-  token ("Заменить" shrinks into the room; P4i), the banner,
+  token ("Заменить" shrinks into the room; P4i), the banner with the lobby's minion types under its title (the
+  header's `summary.tribes` in the banner object's `cardId`; the picture `heroChoice.minionTypes.<KEYS,…>` at the
+  banner's `CaptionText`, none while the pack has no such picture: 37.2's has none, P2i),
   Confirm grey until the pick and blue after it, the table darkened; after the pick the others go and the picked hero
   comes down onto ours.
 - **Discover, trinket, quest** (`Choice` step): the card renders in a row with the green line of a card to pick, the

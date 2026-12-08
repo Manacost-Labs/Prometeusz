@@ -130,7 +130,12 @@ export interface ReplayHeaderJson {
   kind: string;
   truncated?: boolean;
   events: number;
-  summary?: { mode?: string; heroCardId?: string; placement?: number; [key: string]: unknown };
+  summary?: {
+    mode?: string; heroCardId?: string; placement?: number;
+    /** The lobby's minion types (Battlegrounds): `BEAST`, `DEMON`, … as Hearthpulse writes them; empty when not read. */
+    tribes?: string[] | null;
+    [key: string]: unknown;
+  };
 }
 
 export interface BgReplay {

@@ -96,7 +96,9 @@ const CORNERS_AT: Vec3 = [-7.8, 0, -4.7];
  * The screens' objects of a frame, put with `put`. For an offered hero `used` is the pick (its glow), `armor` its
  * number (0: no shield) and `tier` 1 once the choice is made (Reroll empty); the corners' `used` is the combat face up.
  */
-export function screenObjects(frame: BgFrame, blank: Blank, put: (o: Obj) => void, duos = false, cards?: CardBook): void {
+export function screenObjects(
+  frame: BgFrame, blank: Blank, put: (o: Obj) => void, duos = false, cards?: CardBook, minionTypes: readonly string[] = [],
+): void {
   const choice = frame.choice;
   if (choice?.kind === 'HERO') {
     // Every offered hero shows its armor from the start (recording 0:02: 12, 20, 15, 18): the hero the file shows has
@@ -113,7 +115,8 @@ export function screenObjects(frame: BgFrame, blank: Blank, put: (o: Obj) => voi
         tier: made,
       });
     });
-    put({ ...blank(KEYS.banner, 'screen', bannerAt(), BANNER.scale) });
+    // The banner writes the lobby's minion types under its title (0:02); its `cardId` carries them, joined by commas.
+    put({ ...blank(KEYS.banner, 'screen', bannerAt(), BANNER.scale), cardId: minionTypes.join(',') });
     put({ ...blank(KEYS.confirm, 'screen', unproject(CONFIRM_AT.x, CONFIRM_AT.y, CONFIRM_AT.height), 1), used: choice.picked.length > 0 });
   } else if (choice) {
     choice.options.forEach((id, i) => {

@@ -86,9 +86,10 @@ function readHeader(line: string): ReplayHeaderJson | undefined {
 /** The summary's fields this package types; the rest passes through. */
 function isSummary(value: unknown): value is NonNullable<ReplayHeaderJson['summary']> {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
-  const { mode, heroCardId, placement } = value as Record<string, unknown>;
+  const { mode, heroCardId, placement, tribes } = value as Record<string, unknown>;
   return (mode === undefined || typeof mode === 'string') && (heroCardId === undefined || typeof heroCardId === 'string')
-    && (placement === undefined || Number.isInteger(placement));
+    && (placement === undefined || Number.isInteger(placement))
+    && (tribes === undefined || tribes === null || (Array.isArray(tribes) && tribes.every((t) => typeof t === 'string')));
 }
 
 /** Lines as the site counts them: trailing empty lines left out. */

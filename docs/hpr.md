@@ -39,7 +39,8 @@ if (result.ok) play(result.replay.steps); else show(result.error);
 
 The checks go in that order: size, format line, header, kind, steps; the text is split into lines only after them.
 `replay.header` holds the fields of its type only (`kind`, `events`, `truncated`, `summary`); the summary keeps all of
-its own.
+its own. Typed in it: `mode`, `heroCardId`, `placement` and `tribes`, the lobby's minion types of a Battlegrounds game
+(`BEAST`, `DEMON`, …, empty when the app did not read them); one of another shape makes the file no replay.
 
 ## Frames
 

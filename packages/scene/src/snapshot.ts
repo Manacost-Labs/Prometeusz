@@ -46,6 +46,8 @@ export interface FrameContext {
    * alive, until the combat end knocks it out.
    */
   held?: BgCard | undefined;
+  /** The lobby's minion types (the header's `summary.tribes`): the hero choice's banner writes them. */
+  minionTypes?: readonly string[] | undefined;
 }
 
 /** A knock-out of the combat end `i`: the hero and, when its death came before `f`, the steps that hold it alive. */
@@ -107,7 +109,7 @@ function opponentOf(frame: BgFrame): string | undefined {
 }
 
 /** Per step: the context its frame is drawn with. */
-export function frameContexts(steps: readonly BgStep[], cards?: CardBook, duos = false): FrameContext[] {
+export function frameContexts(steps: readonly BgStep[], cards?: CardBook, duos = false, minionTypes: readonly string[] = []): FrameContext[] {
   const coming: (string | undefined)[] = [];
   let next: string | undefined;
   for (let i = steps.length - 1; i >= 0; i--) {
@@ -137,7 +139,7 @@ export function frameContexts(steps: readonly BgStep[], cards?: CardBook, duos =
     if (frame.kind === 'CombatEnd') knocked = outs.get(i)?.id ?? knocked;
     return {
       cards, heroPowerUsed: used, nextOpponent: coming[i], lastOpponent: frame.phase === 'Shop' ? last : undefined, glow, duos,
-      knockedOut: knocked, held: held.get(i),
+      knockedOut: knocked, held: held.get(i), minionTypes,
     };
   });
 }
@@ -291,7 +293,7 @@ export function snapshot(frame: BgFrame, ctx: FrameContext): SceneState {
   }
 
   // The hero choice, the offered cards, the end screen, the combat table's corners (screens/).
-  screenObjects(frame, blank, put, ctx.duos === true, cards);
+  screenObjects(frame, blank, put, ctx.duos === true, cards, ctx.minionTypes);
 
   // Leaderboard tiles by place. In a combat its opponent's tile stands out to the right and is outlined red; in the
   // tavern the next opponent's stands out and the last one's is outlined (recording 20.5, 32.5, 47.5, 9:08; QA P4h (a)).

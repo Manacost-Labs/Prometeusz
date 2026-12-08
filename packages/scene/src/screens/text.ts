@@ -7,6 +7,11 @@ import { inPack, type Lang } from '../pack.ts';
 /** Keys of the pack's `text.strings` the screens draw. */
 export const TEXT = {
   chooseHero: 'heroChoice.title',
+  /**
+   * The lobby's minion types under the hero choice's title, as the client writes them into the banner's `CaptionText`
+   * (0:02: "Aberrations, Demons, Elementals, Quilboar, Undead"), for the file's keys in its order.
+   */
+  minionTypes: (types: readonly string[]): string => `heroChoice.minionTypes.${types.join(',')}`,
   reroll: 'heroChoice.reroll',
   confirm: 'heroChoice.confirm',
   /** "1st Place!!!" ... "8th Place" by our final place. */

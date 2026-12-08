@@ -554,11 +554,19 @@ export class ScreenActor extends Actor {
     return heroNameKey(cardId, this.ctx.heroOf, (key) => this.ctx.text?.(key) != null);
   }
 
+  /** The hero choice's banner: its title and, under it, the lobby's minion types (the object's `cardId`). */
   private banner(k: NonNullable<ScreenKit['banner']>): Role {
     this.addAll(meshes(k.parts, this.ctx, this.fx, this.mats, [], ORDER.parts));
     const title = new Words(k.title, this.fx);
-    this.body.add(title.mesh);
-    return { set: () => { title.set(this.ctx, TEXT.chooseHero, true); }, dispose: () => { title.dispose(); } };
+    const caption = new Words(k.caption, this.fx);
+    this.body.add(title.mesh, caption.mesh);
+    return {
+      set: (o) => {
+        title.set(this.ctx, TEXT.chooseHero, true);
+        if (o.cardId !== '') caption.set(this.ctx, TEXT.minionTypes(o.cardId.split(',')), true);
+      },
+      dispose: () => { title.dispose(); caption.dispose(); },
+    };
   }
 
   /** A prefab drawn whole with its word (`word` of the object; null shows none). */
