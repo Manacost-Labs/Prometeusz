@@ -1,0 +1,389 @@
+// The mesh renderers of an effect's prefab, posed by its FSM's ops and clips (P2g ops, docs/assets.md "Particles":
+// show, active, move, moveBy, position, scale, rotate, anim, float): the crater and the flying debris of a knocked-out
+// hero, the sold coin. A pose is a pure function of the effect's time: the frame of a step is a function of (step, t).
+import type { Clip, ClipKey } from '../screens/clips.ts';
+import { sample } from '../screens/clips.ts';
+import type { EffectData, OpData } from './types.ts';
+
+/** A node of the prefab with a renderer (particles.json `nodes`). */
+export interface NodeData {
+  readonly path: string;
+  /** Index of its transform. */
+  readonly t: number;
+  readonly mesh: string;
+  readonly mats: readonly (string | null)[];
+  /** Its renderer as the prefab has it. */
+  readonly visible: boolean;
+}
+
+/** A transform of the prefab as particles.json writes it (relative to its parent; `r` a quaternion x, y, z, w). */
+export interface NodeTransform {
+  readonly path: string;
+  readonly parent: number;
+  readonly p: readonly number[];
+  readonly r?: readonly number[];
+  readonly s: readonly number[];
+  readonly active?: boolean;
+}
+
+/** The FSM actions the nodes follow (the other fields of `OpData` as the file writes them). */
+export interface NodeOp extends OpData {
+  readonly var?: string;
+  readonly visible?: boolean;
+  readonly children?: boolean;
+  readonly actor?: boolean;
+  readonly value?: unknown;
+  readonly to?: unknown;
+  readonly from?: number;
+  readonly everyFrame?: boolean;
+  readonly space?: number;
+  readonly ease?: number;
+  readonly name?: string;
+  readonly clip?: string;
+  readonly keys?: readonly (readonly (number | string)[])[];
+  readonly speed?: number;
+}
+
+export interface NodeEffectData extends EffectData {
+  readonly nodes?: readonly NodeData[] | null;
+  readonly animations?: readonly { readonly path: string; readonly clips?: readonly string[] }[] | null;
+}
+
+/** iTween's ease types by the index fsm.json `easeTypes` gives them (37.2); the others are drawn linear. */
+export function easeOf(index: number | undefined, x: number): number {
+  const t = Math.min(Math.max(x, 0), 1);
+  switch (index) {
+    case 0: return t * t;
+    case 1: return t * (2 - t);
+    case 2: return t < 0.5 ? 2 * t * t : -1 + (4 - 2 * t) * t;
+    case 3: return t * t * t;
+    case 4: return (t - 1) ** 3 + 1;
+    case 12: return 1 - Math.cos((t * Math.PI) / 2);
+    case 13: return Math.sin((t * Math.PI) / 2);
+    case 14: return -(Math.cos(Math.PI * t) - 1) / 2;
+    case 15: return t === 0 ? 0 : 2 ** (10 * (t - 1));
+    case 16: return t >= 1 ? 1 : 1 - 2 ** (-10 * t);
+    case 26: return t * t * (2.70158 * t - 1.70158);
+    case 27: { const u = t - 1; return u * u * (2.70158 * u + 1.70158) + 1; }
+    default: return t;
+  }
+}
+
+/** A `float` op's curve as clip keys (an AnimateFloat), null for an EaseFloat. */
+function floatKeys(o: NodeOp): ClipKey[] | null {
+  if (!o.keys || o.keys.length === 0) return null;
+  return o.keys.map((k) => ({ t: Number(k[0]), v: [Number(k[1])], in: [k[2] ?? 0], out: [k[3] ?? 0] }));
+}
+
+const KEYS = new WeakMap<NodeOp, ClipKey[] | null>();
+const ONE: number[] = [0];
+
+/** The value of a variable at `t` from its `float` ops (an AnimateFloat curve, an EaseFloat), else its default. */
+export function floatAt(ops: readonly NodeOp[], name: string, fallback: number, t: number): number {
+  let v = fallback;
+  for (const o of ops) {
+    if (o.op !== 'float' || o.var !== name || o.t > t) continue;
+    const u = t - o.t;
+    let keys = KEYS.get(o);
+    if (keys === undefined) KEYS.set(o, (keys = floatKeys(o)));
+    if (keys) {
+      const end = keys[keys.length - 1]?.t ?? 0;
+      // AnimateFloatV2 stretches its curve over `time` and divides it by `speed`.
+      const stretch = o.time !== undefined && o.time > 0 && end > 0 ? end / o.time : 1;
+      v = sample(keys, u * stretch * (o.speed ?? 1), ONE)[0] ?? v;
+    } else if (typeof o.from === 'number' && typeof o.to === 'number') {
+      v = o.from + (o.to - o.from) * easeOf(o.ease, (o.time ?? 0) > 0 ? u / (o.time ?? 1) : 1);
+    }
+  }
+  return v;
+}
+
+/**
+ * The clip id of each `anim` op: its own (P2g), else the clip of that name among its node's `animations` (a pack before
+ * P2g names the clip only).
+ */
+export function withClipIds(ops: readonly NodeOp[], data: NodeEffectData): NodeOp[] {
+  return ops.map((o) => {
+    if (o.op !== 'anim' || o.clip || !o.name) return o;
+    const own = data.animations?.find((a) => a.path === o.node)?.clips?.find((id) => id.slice(0, id.lastIndexOf('.')) === o.name);
+    return own ? { ...o, clip: own } : o;
+  });
+}
+
+/** One node's local pose under construction: position, quaternion, scale. */
+interface Local { p: Float64Array; q: Float64Array; s: Float64Array }
+
+const vec3 = (v: unknown): (number | null)[] | null =>
+  Array.isArray(v) && v.length === 3 ? v.map((x) => (typeof x === 'number' && Number.isFinite(x) ? x : null)) : null;
+
+function quatEuler(e: readonly number[], out: Float64Array): void {
+  const d = Math.PI / 360;
+  const cx = Math.cos((e[0] ?? 0) * d), sx = Math.sin((e[0] ?? 0) * d);
+  const cy = Math.cos((e[1] ?? 0) * d), sy = Math.sin((e[1] ?? 0) * d);
+  const cz = Math.cos((e[2] ?? 0) * d), sz = Math.sin((e[2] ?? 0) * d);
+  // Unity applies Z, then X, then Y.
+  out[0] = sx * cy * cz + cx * sy * sz;
+  out[1] = cx * sy * cz - sx * cy * sz;
+  out[2] = cx * cy * sz - sx * sy * cz;
+  out[3] = cx * cy * cz + sx * sy * sz;
+}
+
+/** Column-major 4x4 of position, quaternion and scale into `m` at `o`. */
+function compose(p: Float64Array, q: Float64Array, s: Float64Array, m: Float64Array, o: number): void {
+  const [x, y, z, w] = [q[0] ?? 0, q[1] ?? 0, q[2] ?? 0, q[3] ?? 1];
+  const x2 = x + x, y2 = y + y, z2 = z + z;
+  const xx = x * x2, xy = x * y2, xz = x * z2, yy = y * y2, yz = y * z2, zz = z * z2, wx = w * x2, wy = w * y2, wz = w * z2;
+  const sx = s[0] ?? 1, sy = s[1] ?? 1, sz = s[2] ?? 1;
+  m[o] = (1 - (yy + zz)) * sx; m[o + 1] = (xy + wz) * sx; m[o + 2] = (xz - wy) * sx; m[o + 3] = 0;
+  m[o + 4] = (xy - wz) * sy; m[o + 5] = (1 - (xx + zz)) * sy; m[o + 6] = (yz + wx) * sy; m[o + 7] = 0;
+  m[o + 8] = (xz + wy) * sz; m[o + 9] = (yz - wx) * sz; m[o + 10] = (1 - (xx + yy)) * sz; m[o + 11] = 0;
+  m[o + 12] = p[0] ?? 0; m[o + 13] = p[1] ?? 0; m[o + 14] = p[2] ?? 0; m[o + 15] = 1;
+}
+
+/** `out` at `oo` = `a` at `ao` x `b` at `bo` (column-major 4x4). */
+function multiply(a: Float64Array, ao: number, b: Float64Array, bo: number, out: Float64Array, oo: number, tmp: Float64Array): void {
+  for (let c = 0; c < 4; c++) {
+    for (let r = 0; r < 4; r++) {
+      let v = 0;
+      for (let k = 0; k < 4; k++) v += (a[ao + k * 4 + r] ?? 0) * (b[bo + c * 4 + k] ?? 0);
+      tmp[c * 4 + r] = v;
+    }
+  }
+  for (let i = 0; i < 16; i++) out[oo + i] = tmp[i] ?? 0;
+}
+
+/** A clip playing on a node from a time. */
+interface Playing { node: number; clip: Clip; from: number }
+
+/**
+ * The nodes of one effect with renderers, posed at a time. Made once per effect; `pose` writes into `out` and allocates
+ * nothing.
+ */
+export class NodeRig {
+  readonly nodes: readonly NodeData[];
+  readonly transforms: readonly NodeTransform[];
+  private readonly ops: readonly NodeOp[];
+  private readonly clips: ReadonlyMap<string, Clip>;
+  private readonly byPath = new Map<string, number>();
+  private readonly local: Local[];
+  private readonly active: Uint8Array;
+  private readonly shown: Uint8Array;
+  private readonly enabled: Uint8Array;
+  private readonly tmp = new Float64Array(16);
+  private readonly q = new Float64Array(4);
+  private readonly v: number[] = [];
+  /** Clips playing in the pose being made (rows reused). */
+  private readonly playing: Playing[] = [];
+  private playingCount = 0;
+
+  constructor(data: NodeEffectData, clips: ReadonlyMap<string, Clip>, ops: readonly NodeOp[] = data.ops ?? []) {
+    this.transforms = data.transforms as unknown as readonly NodeTransform[];
+    this.nodes = (data.nodes ?? []).filter((n) => n.mesh && this.transforms[n.t]);
+    this.ops = withClipIds(ops, data).sort((a, b) => a.t - b.t);
+    this.clips = clips;
+    this.transforms.forEach((t, i) => this.byPath.set(t.path, i));
+    const n = this.transforms.length;
+    this.local = this.transforms.map(() => ({ p: new Float64Array(3), q: new Float64Array(4), s: new Float64Array(3) }));
+    this.active = new Uint8Array(n);
+    this.shown = new Uint8Array(n);
+    this.enabled = new Uint8Array(n);
+  }
+
+  /** The effect draws something of its own (a renderer an op or a clip shows). */
+  get drawn(): boolean {
+    return this.nodes.length > 0;
+  }
+
+  /** The transform of `path` relative to the prefab root's name, or -1. */
+  private index(path: string | undefined): number {
+    return path === undefined ? -1 : (this.byPath.get(path) ?? -1);
+  }
+
+  private under(i: number, root: number): boolean {
+    for (let k = i; k >= 0; k = this.transforms[k]?.parent ?? -1) if (k === root) return true;
+    return false;
+  }
+
+  /**
+   * The pose at `t` s of the effect: `world` gets 16 numbers per transform (relative to the effect's place, the prefab
+   * root's own transform included), `drawn` 1 for each node of `nodes` whose renderer shows.
+   */
+  pose(t: number, world: Float64Array, drawn: Uint8Array): void {
+    const n = this.transforms.length;
+    for (let i = 0; i < n; i++) {
+      const tr = this.transforms[i] as NodeTransform;
+      const l = this.local[i] as Local;
+      for (let k = 0; k < 3; k++) {
+        l.p[k] = tr.p[k] ?? 0;
+        l.s[k] = tr.s[k] ?? 1;
+      }
+      for (let k = 0; k < 4; k++) l.q[k] = tr.r?.[k] ?? (k === 3 ? 1 : 0);
+      this.active[i] = tr.active === false ? 0 : 1;
+      this.shown[i] = 1;
+      this.enabled[i] = 1;
+    }
+    // Renderers start as the prefab has them.
+    for (const nd of this.nodes) this.shown[nd.t] = nd.visible ? 1 : 0;
+    this.playingCount = 0;
+    for (const o of this.ops) {
+      if (o.t > t) break;
+      const i = this.index(o.node);
+      switch (o.op) {
+        case 'show':
+          if (i < 0) break;
+          for (let k = 0; k < n; k++) if (k === i || (o.children === true && this.under(k, i))) this.shown[k] = o.visible === false ? 0 : 1;
+          break;
+        case 'active':
+          if (i >= 0) this.active[i] = o.value === false ? 0 : 1;
+          break;
+        case 'anim': {
+          const clip = o.clip ? this.clips.get(o.clip) : undefined;
+          if (i >= 0 && clip) this.play(i, clip, o.t);
+          break;
+        }
+        case 'position':
+        case 'move':
+        case 'moveBy':
+          if (i >= 0) this.moveNode(o, i, t);
+          break;
+        case 'scale':
+          if (i >= 0) this.scaleNode(o, i, t);
+          break;
+        case 'rotate':
+          if (i >= 0) this.rotateNode(o, i, t);
+          break;
+        default:
+          break;
+      }
+    }
+    for (let k = 0; k < this.playingCount; k++) this.applyClip(this.playing[k] as Playing, t);
+    for (let i = 0; i < n; i++) {
+      const parent = this.transforms[i]?.parent ?? -1;
+      const l = this.local[i] as Local;
+      compose(l.p, l.q, l.s, world, i * 16);
+      if (parent >= 0 && parent < i) {
+        multiply(world, parent * 16, world, i * 16, world, i * 16, this.tmp);
+        if (this.active[parent] === 0) this.active[i] = 0;
+      }
+    }
+    this.nodes.forEach((nd, k) => { drawn[k] = this.active[nd.t] === 1 && this.shown[nd.t] === 1 && this.enabled[nd.t] === 1 ? 1 : 0; });
+  }
+
+  /** A clip starts on node `i` (one started again on the same node replaces it). */
+  private play(i: number, clip: Clip, from: number): void {
+    let k = 0;
+    while (k < this.playingCount && this.playing[k]?.node !== i) k++;
+    const row = this.playing[k];
+    if (row) {
+      row.node = i;
+      row.clip = clip;
+      row.from = from;
+    } else {
+      this.playing.push({ node: i, clip, from });
+    }
+    if (k === this.playingCount) this.playingCount++;
+  }
+
+  /** A tween's share at `t` of an op over its `time` with its ease. */
+  private share(o: NodeOp, t: number): number {
+    const time = o.time ?? 0;
+    return time > 0 ? easeOf(o.ease, (t - o.t) / time) : 1;
+  }
+
+  private moveNode(o: NodeOp, i: number, t: number): void {
+    const to = vec3(o.to);
+    if (!to) return;
+    const l = this.local[i] as Local;
+    const u = o.op === 'position' ? 1 : this.share(o, t);
+    for (let k = 0; k < 3; k++) {
+      const target = to[k];
+      if (target === null || target === undefined) continue;
+      const from = l.p[k] ?? 0;
+      // World space (0): the effect's place stands in for the world: the prefab root's parent.
+      const goal = o.op === 'moveBy' ? from + target : o.space === 0 ? this.toLocal(i, k, target) : target;
+      l.p[k] = from + (goal - from) * u;
+    }
+  }
+
+  /** A world coordinate (the place's space) as the node's local one along axis `k`, through its parents' scale. */
+  private toLocal(i: number, k: number, v: number): number {
+    let off = 0, scale = 1;
+    for (let p = this.transforms[i]?.parent ?? -1; p >= 0; p = this.transforms[p]?.parent ?? -1) {
+      const tr = this.transforms[p] as NodeTransform;
+      off = off * (tr.s[k] ?? 1) + (tr.p[k] ?? 0);
+      scale *= tr.s[k] ?? 1;
+    }
+    return scale !== 0 ? (v - off) / scale : v;
+  }
+
+  private scaleNode(o: NodeOp, i: number, t: number): void {
+    const l = this.local[i] as Local;
+    const to = o.to;
+    let goal: (number | null)[] | null = vec3(to);
+    if (!goal && typeof to === 'object' && to !== null && 'var' in to) {
+      // A scale whose x, y and z read one FSM variable (the sold coin's `CoinScale`), followed every frame.
+      const v = to as { var?: unknown; value?: unknown };
+      const value = floatAt(this.ops, String(v.var), typeof v.value === 'number' ? v.value : 1, t);
+      goal = [value, value, value];
+      if (o.everyFrame === true) {
+        for (let k = 0; k < 3; k++) l.s[k] = value;
+        return;
+      }
+    }
+    if (!goal) return;
+    const u = this.share(o, t);
+    for (let k = 0; k < 3; k++) {
+      const g = goal[k];
+      if (g === null || g === undefined) continue;
+      const from = l.s[k] ?? 1;
+      l.s[k] = from + (g - from) * u;
+    }
+  }
+
+  private rotateNode(o: NodeOp, i: number, t: number): void {
+    const to = vec3(o.to);
+    if (!to) return;
+    const l = this.local[i] as Local;
+    quatEuler([to[0] ?? 0, to[1] ?? 0, to[2] ?? 0], this.q);
+    const u = this.share(o, t);
+    // A slerp of the shorter way.
+    let dot = 0;
+    for (let k = 0; k < 4; k++) dot += (l.q[k] ?? 0) * (this.q[k] ?? 0);
+    const sign = dot < 0 ? -1 : 1;
+    let len = 0;
+    for (let k = 0; k < 4; k++) {
+      l.q[k] = (l.q[k] ?? 0) * (1 - u) + (this.q[k] ?? 0) * sign * u;
+      len += (l.q[k] ?? 0) ** 2;
+    }
+    len = Math.sqrt(len) || 1;
+    for (let k = 0; k < 4; k++) l.q[k] = (l.q[k] ?? 0) / len;
+  }
+
+  /** A clip's curves on its node and the nodes under it (held at its end: the effects' clips play once). */
+  private applyClip(pl: Playing, t: number): void {
+    const at = Math.min(Math.max(t - pl.from, 0), pl.clip.length);
+    const base = this.transforms[pl.node]?.path ?? '';
+    for (const c of pl.clip.curves) {
+      const i = c.path === '' ? pl.node : this.index(`${base}/${c.path}`);
+      if (i < 0) continue;
+      const l = this.local[i] as Local;
+      const v = sample(c.keys, at, this.v);
+      switch (c.prop) {
+        case 'position': for (let k = 0; k < 3; k++) l.p[k] = v[k] ?? 0; break;
+        case 'scale': for (let k = 0; k < 3; k++) l.s[k] = v[k] ?? 1; break;
+        case 'rotation': {
+          const len = Math.hypot(v[0] ?? 0, v[1] ?? 0, v[2] ?? 0, v[3] ?? 1) || 1;
+          for (let k = 0; k < 4; k++) l.q[k] = (v[k] ?? (k === 3 ? 1 : 0)) / len;
+          break;
+        }
+        case 'euler': quatEuler(v, l.q); break;
+        case 'float':
+          // A renderer switched by the clip (`m_Enabled`); other floats drive material values not drawn here.
+          if (c.attr === 'm_Enabled') this.enabled[i] = (v[0] ?? 1) >= 0.5 ? 1 : 0;
+          break;
+        default:
+          break;
+      }
+    }
+  }
+}

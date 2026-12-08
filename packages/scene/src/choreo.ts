@@ -13,7 +13,9 @@ import { CLIENT, endRoundLead, KIND_MS, PART, PAUSE, VIDEO } from './timings.ts'
 
 export type Lane =
   | 'flash' | 'windup' | 'lunge' | 'impact' | 'damage' | 'shield' | 'death' | 'summon' | 'shift' | 'pulse' | 'stat'
-  | 'main' | 'appear' | 'leave' | 'choice' | 'leaders' | 'board' | 'tail' | 'carry';
+  | 'main' | 'appear' | 'leave' | 'choice' | 'leaders' | 'board' | 'tail' | 'carry'
+  // A hero knocked out at the combat's end: hidden as its crater opens.
+  | 'crater';
 
 /** Lanes that do not lengthen their step; the lane `carry` holds what the step before handed over. */
 const LINGER: ReadonlySet<Lane> = new Set(['damage', 'shield', 'tail', 'carry']);
@@ -166,6 +168,8 @@ interface Times {
   enter: number;
   /** A combat end's wait for the stars before the hero rises. */
   lead: number;
+  /** A combat end knocked a hero out: the table stays while its debris fly (`VIDEO.heroKnockedOut`). */
+  knocked: boolean;
 }
 
 function center(o: Obj): Vec3 {
@@ -614,6 +618,16 @@ function choreoCombat(b: Builder, step: BgStep, kind: StepKind, t: Times, heroHi
       } else {
         t.impact = null;
       }
+      // A hero the hit knocks out (gone from the next snapshot): it stands until its crater opens, then the actor is
+      // hidden with its splat (`Card_Play_Hero_EndGame_Lose_Impact` State 3; video 879.733 -> 880.183); the table stays
+      // while the debris fly (`ownLength`).
+      const knocked = amount > 0 ? (won ? theirs : ours) : undefined;
+      if (knocked && !b.after(knocked.key)) {
+        const crack = Math.max((t.impact ?? HIT_BEFORE) + VIDEO.heroCrater, 0);
+        b.add(knocked.key, 'alpha', crack, VIDEO.vanish, 1, 0, 'linear', 'crater');
+        b.add(knocked.key, 'splat', crack, 0, 1, 0, 'step', 'crater');
+        t.knocked = true;
+      }
       break;
     }
     default:
@@ -625,14 +639,19 @@ function choreoCombat(b: Builder, step: BgStep, kind: StepKind, t: Times, heroHi
  * The step's own length: the hero's attack and a combat end right after it share `VIDEO.heroAfter`; the tie of
  * CombatEnd is shorter (design §П1).
  */
-function ownLength(step: BgStep, heroAttack: boolean, heroHitBefore: boolean, lead: number): number {
+function ownLength(step: BgStep, heroAttack: boolean, heroHitBefore: boolean, lead: number, knocked: boolean): number {
   const { frame } = step;
   if (frame.kind === 'Attack' && heroAttack) return PART.heroImpact + PART.heroAttackAfter;
   if (frame.kind !== 'CombatEnd') return KIND_MS[frame.kind];
   const amount = frame.result === 'WIN' ? frame.dealt : frame.result === 'LOSS' ? frame.taken : 0;
   if (amount <= 0) return PART.tie;
-  return heroHitBefore ? PART.afterHeroAttack : KIND_MS.CombatEnd + lead;
+  // A knocked-out hero's debris fly longer than the table stays after a hit (881.15 against 20.0 s).
+  const more = knocked ? VIDEO.heroKnockedOut - VIDEO.heroAfter : 0;
+  return (heroHitBefore ? PART.afterHeroAttack : KIND_MS.CombatEnd + lead) + more;
 }
+
+/** In a combat end after the hero's own Attack step: where its impact was, ms before the combat end. */
+const HIT_BEFORE = -(PART.heroAttackAfter + PAUSE);
 
 /** Steps of a combat after its start: they take over the splats and shields still running at the step before. */
 export function receives(step: BgStep): boolean {
@@ -712,7 +731,7 @@ export function choreograph(prev: SceneState, step: BgStep, next: SceneState, ct
       b.carried.add(tr);
     }
   }
-  const times: Times = { impact: null, shift: 0, enter: 0, lead: 0 };
+  const times: Times = { impact: null, shift: 0, enter: 0, lead: 0, knocked: false };
   const heroHitBefore = kind === 'CombatEnd' && heroAttacked(ctx.before, prev);
   const actorKey = keyOf(step.frame.actor?.id);
   const heroAttack = kind === 'Attack' && actorKey !== null && b.start(actorKey)?.kind === 'hero';
@@ -723,7 +742,7 @@ export function choreograph(prev: SceneState, step: BgStep, next: SceneState, ct
   choreoScreens(b, step);
 
   // Damage numbers and popped shields from the impact (or the action's end).
-  const own = ownLength(step, heroAttack, heroHitBefore, times.lead);
+  const own = ownLength(step, heroAttack, heroHitBefore, times.lead, times.knocked);
   // A new turn and the start of combat carry the clean-up of the step before (healed copies, the hero's damage
   // already shown at the combat's end): their numbers switch when the table changes, without splats or pulses.
   const quiet = kind === 'TurnStart' || kind === 'CombatStart';

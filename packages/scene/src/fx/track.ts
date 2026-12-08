@@ -36,6 +36,8 @@ export interface FxEvent {
    * burst at its gem, QA K3b m15).
    */
   readonly until?: number;
+  /** The card it plays on, whose art a portrait slot of its meshes shows (a knocked-out hero's debris). */
+  readonly cardId?: string;
 }
 
 /** Impact prefabs by the damage dealt (layout.json `m_ImpactDefHandles`, 37.2): a minion's attack and a hero's. */
@@ -60,8 +62,26 @@ const SHIELD_SHARDS = 600;
  * 1.37x that (QA K3a: 1.4x in R5's prototype too, the same data). Calibrated by the recording; the cause is not found.
  */
 const SHIELD_FIT = 0.73;
-/** A knocked-out hero cracks this long after the hit (video 879.75 -> 880.1). */
-const HERO_CRACKS = 350;
+/**
+ * What the steps' effects take from particles.json beyond the systems: when `hero.death` hides the hero (its State 3,
+ * ms after the effect's start; the explosion's systems play there too).
+ */
+export interface FxTimes {
+  readonly heroCrater: number;
+}
+
+/** No particles.json: the hero's crater opens as the effect starts. */
+export const NO_FX_TIMES: FxTimes = { heroCrater: 0 };
+
+/**
+ * The times of the effects as loaded: `hero.death` hides the actor (`show` of `Actor`, visible false) when its State 3
+ * starts: 0.5 s in the data of P2g, 0 before (review P2g M1).
+ */
+export function fxTimes(effects: { get(key: string): { data: { ops?: readonly { t: number; op: string; var?: string; visible?: boolean; actor?: boolean }[] } } | undefined }): FxTimes {
+  const ops = effects.get('hero.death')?.data.ops ?? [];
+  const hide = ops.find((o) => o.op === 'show' && o.visible === false && (o.actor === true || o.var === 'Actor' || o.var === 'RootObject'));
+  return { heroCrater: hide ? hide.t * 1000 : 0 };
+}
 /** The buff's looping motes stop when its birth ends (the enchantment's `Death` is the game's). */
 const BUFF_LENGTH = 1.2;
 /** `Bacon_Purchase_AE_CoinThrow`: the coins fly 0.35 s into `Coin Toss`. */
@@ -192,19 +212,19 @@ function popped(tl: Timeline): string[] {
 }
 
 /** The step's effects, worked out once per timeline. */
-export function fxEvents(tl: Timeline, step: BgStep, index: number): readonly FxEvent[] {
+export function fxEvents(tl: Timeline, step: BgStep, index: number, times: FxTimes = NO_FX_TIMES): readonly FxEvent[] {
   let list = memo.get(tl);
-  if (!list) memo.set(tl, (list = build(tl, step, index)));
+  if (!list) memo.set(tl, (list = build(tl, step, index, times)));
   return list;
 }
 
-function build(tl: Timeline, step: BgStep, index: number): FxEvent[] {
+function build(tl: Timeline, step: BgStep, index: number, times: FxTimes): FxEvent[] {
   const out: FxEvent[] = [];
   const { prev, next } = tl;
   const kind = step.frame.kind;
   const turn = boardTurnAt(tl);
   const sampler = new Sampler(tl);
-  const add = (effect: string, key: string, start: number, place: Place, extra: Partial<Pick<FxEvent, 'run' | 'stopAt' | 'motion' | 'warp' | 'until'>> = {}): void => {
+  const add = (effect: string, key: string, start: number, place: Place, extra: Partial<Pick<FxEvent, 'run' | 'stopAt' | 'motion' | 'warp' | 'until' | 'cardId'>> = {}): void => {
     const board = turn !== null && start >= turn ? next.board : prev.board;
     out.push({ effect, key, start, seed: hashOf(index, key, effect, Math.round(start)), place, board, ...extra });
   };
@@ -318,7 +338,7 @@ function build(tl: Timeline, step: BgStep, index: number): FxEvent[] {
   }
 
   // The combat's end: the hero's hit by the damage, and a hero knocked out by it.
-  if (kind === 'CombatEnd' && impact !== null) {
+  if (kind === 'CombatEnd') {
     const won = step.frame.result === 'WIN';
     const amount = won ? step.frame.dealt : step.frame.taken;
     const heroes = Object.values(prev.objects).filter((o) => o.kind === 'hero');
@@ -326,21 +346,26 @@ function build(tl: Timeline, step: BgStep, index: number): FxEvent[] {
     const theirs = heroes.find((o) => o.side === 'O');
     if (ours && theirs && amount > 0) {
       const [hitter, hit] = won ? [ours, theirs] : [theirs, ours];
-      add(impactOf(amount, true), hit.key, impact, placeOf(hit, facing(hit, hitter)));
-      // On each survivor of the winner its stars, as many as its tier (the opponent's run has one), one survivor after
-      // another; they fly to the winner's attack gem and burst there, and the hero rises once the last burst has faded
-      // (choreo `endRoundLead`, QA K3b Q9).
-      const survivors = Object.values(prev.objects).filter((o) => o.kind === 'minion' && o.side === hitter.side).sort((x, y) => x.x - y.x);
-      // The burst's last sparks do not fall on in the empty niche once the hero has left it (QA K3b m15).
-      const rise = Math.min(...tl.tracks.filter((tr) => tr.key === hitter.key && tr.lane === 'windup').map((tr) => tr.start));
-      const until = Number.isFinite(rise) ? { until: rise } : {};
-      survivors.forEach((m, k) => {
-        const run = hitter.side === 'O' ? 'opponent' : String(Math.min(Math.max(m.tier, 1), 7));
-        const hero: Vec3 = [hitter.x + HERO_GEM[0] - m.x, hitter.y + HERO_GEM[1] - m.y, hitter.z + HERO_GEM[2] - m.z];
-        add('end.round.hero', m.key, k * VIDEO.starsStagger, { at: [m.x, m.y, m.z], yaw: 0, scale: 1 },
-          { ...(run === '1' ? {} : { run }), motion: starMotion(hero), warp: hoverCut, ...until });
-      });
-      if (hit.health + hit.armor <= amount) add('hero.death', hit.key, impact + HERO_CRACKS, placeOf(hit));
+      if (impact !== null) {
+        add(impactOf(amount, true), hit.key, impact, placeOf(hit, facing(hit, hitter)));
+        // On each survivor of the winner its stars, as many as its tier (the opponent's run has one), one survivor
+        // after another; they fly to the winner's attack gem and burst there, and the hero rises once the last burst
+        // has faded (choreo `endRoundLead`, QA K3b Q9).
+        const survivors = Object.values(prev.objects).filter((o) => o.kind === 'minion' && o.side === hitter.side).sort((x, y) => x.x - y.x);
+        // The burst's last sparks do not fall on in the empty niche once the hero has left it (QA K3b m15).
+        const rise = Math.min(...tl.tracks.filter((tr) => tr.key === hitter.key && tr.lane === 'windup').map((tr) => tr.start));
+        const until = Number.isFinite(rise) ? { until: rise } : {};
+        survivors.forEach((m, k) => {
+          const run = hitter.side === 'O' ? 'opponent' : String(Math.min(Math.max(m.tier, 1), 7));
+          const hero: Vec3 = [hitter.x + HERO_GEM[0] - m.x, hitter.y + HERO_GEM[1] - m.y, hitter.z + HERO_GEM[2] - m.z];
+          add('end.round.hero', m.key, k * VIDEO.starsStagger, { at: [m.x, m.y, m.z], yaw: 0, scale: 1 },
+            { ...(run === '1' ? {} : { run }), motion: starMotion(hero), warp: hoverCut, ...until });
+        });
+      }
+      // A hero knocked out (gone from the next snapshot): its explosion's State 3 lands as the choreography hides it,
+      // `VIDEO.heroCrater` after the hit (video 879.733 -> 880.183), whenever the data put State 3 (review P2g M1).
+      const crater = tl.tracks.find((tr) => tr.key === hit.key && tr.prop === 'alpha' && tr.lane === 'crater');
+      if (!(hit.key in next.objects) && crater) add('hero.death', hit.key, crater.start - times.heroCrater, placeOf(hit), { cardId: hit.cardId });
     }
   }
   return out;

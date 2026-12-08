@@ -1,0 +1,123 @@
+// The meshes an effect shows besides its particles (fx/nodes.ts poses them): drawn with the scene's materials of the
+// client's shaders at the event's place; a card's portrait slot (`Hero_portrait_template` of a knocked-out hero's
+// debris) takes the card's art.
+import * as THREE from 'three';
+import { makeMaterial, setMainTexture, type MatDef, type SceneMaterial, type TexRef } from '../render/materials.ts';
+import type { NodeRig } from './nodes.ts';
+import type { Place } from './world.ts';
+
+/** A pool material as `scene.json` has it (the fields a mesh of an effect is drawn with). */
+export interface PoolMatDef {
+  readonly id: string;
+  readonly name?: string;
+  readonly shader: string;
+  readonly queue?: number;
+  readonly tex: Readonly<Record<string, { readonly tex: string; readonly scale?: readonly number[]; readonly offset?: readonly number[] } | undefined>>;
+  readonly floats: Readonly<Record<string, number>>;
+  readonly colors: Readonly<Record<string, readonly number[]>>;
+}
+
+/** What a mesh of an effect needs from the scene: geometry and textures of the pool, the card's art. */
+export interface MeshAssets {
+  geometry(id: string): THREE.BufferGeometry | null;
+  material(id: string): PoolMatDef | undefined;
+  /** A pool texture by id as a material slot; null when the pool has none. */
+  slot(id: string): Omit<TexRef, 'scale' | 'offset'> | null;
+  texture(ref: TexRef): THREE.Texture;
+}
+
+/** A material whose texture is the card's portrait (the code fills it in). */
+const PORTRAIT = /portrait_template/i;
+/** Over the table and its cards, under the particles (3 500 000). */
+const ORDER = 3_400_000;
+
+const toWorld = new THREE.Matrix4();
+const yaw = new THREE.Matrix4();
+const size = new THREE.Matrix4();
+
+/** The meshes of one playing event: built once, posed every frame it plays. */
+export class EffectMeshes {
+  readonly group = new THREE.Group();
+  private readonly meshes: (THREE.Mesh | null)[];
+  private readonly portraits: SceneMaterial[] = [];
+  private readonly mats: SceneMaterial[] = [];
+  private readonly world: Float64Array;
+  private readonly drawn: Uint8Array;
+  private readonly local = new THREE.Matrix4();
+  private art: THREE.Texture | null = null;
+  private readonly rig: NodeRig;
+
+  constructor(rig: NodeRig, assets: MeshAssets) {
+    this.rig = rig;
+    this.group.matrixAutoUpdate = false;
+    this.world = new Float64Array(rig.transforms.length * 16);
+    this.drawn = new Uint8Array(rig.nodes.length);
+    this.meshes = rig.nodes.map((n, k) => {
+      const geo = assets.geometry(n.mesh);
+      if (!geo) return null;
+      const mats = n.mats.map((id) => {
+        const def = id ? assets.material(id) : undefined;
+        const m = makeMaterial(def ? matDef(def, assets) : BLANK, (ref) => assets.texture(ref));
+        this.mats.push(m);
+        if (def && PORTRAIT.test(def.name ?? def.id)) this.portraits.push(m);
+        return m;
+      });
+      const mesh = new THREE.Mesh(geo, mats.length === 1 ? mats[0] : mats);
+      mesh.matrixAutoUpdate = false;
+      mesh.renderOrder = ORDER + k;
+      mesh.name = n.path;
+      mesh.visible = false;
+      this.group.add(mesh);
+      return mesh;
+    });
+  }
+
+  /** Poses the meshes at `t` s of the effect at `place`; `portrait` is the art of the card it plays on. */
+  frame(t: number, place: Place, portrait: THREE.Texture | null): void {
+    this.rig.pose(t, this.world, this.drawn);
+    const f = (place.fit ?? 1) * place.scale;
+    toWorld.makeTranslation(place.at[0], place.at[1], place.at[2])
+      .multiply(yaw.makeRotationY((place.yaw * Math.PI) / 180))
+      .multiply(size.makeScale(f, f, f));
+    this.group.matrix.copy(toWorld);
+    this.group.matrixWorldNeedsUpdate = true;
+    const nodes = this.rig.nodes;
+    for (let k = 0; k < nodes.length; k++) {
+      const mesh = this.meshes[k];
+      if (!mesh) continue;
+      mesh.visible = this.drawn[k] === 1;
+      if (!mesh.visible) continue;
+      this.local.fromArray(this.world, (nodes[k] as { t: number }).t * 16);
+      mesh.matrix.copy(this.local);
+      mesh.matrixWorldNeedsUpdate = true;
+    }
+    if (portrait !== this.art) {
+      this.art = portrait;
+      for (const m of this.portraits) setMainTexture(m, portrait);
+    }
+    this.group.visible = true;
+  }
+
+  /** Every mesh shown (the warm-up compiles their programs). */
+  showAll(): void {
+    for (const m of this.meshes) if (m) m.visible = true;
+    this.group.visible = true;
+  }
+
+  dispose(): void {
+    this.group.removeFromParent();
+    for (const m of this.mats) m.dispose();
+  }
+}
+
+const BLANK: MatDef = { name: 'blank', shader: 'Hero/Unlit/Unlit_Texture', queue: -1, tex: {}, floats: {}, colors: {} };
+
+function matDef(d: PoolMatDef, assets: MeshAssets): MatDef {
+  const tex: Record<string, TexRef | undefined> = {};
+  for (const [slot, ref] of Object.entries(d.tex)) {
+    const s = ref ? assets.slot(ref.tex) : null;
+    if (!ref || !s) continue;
+    tex[slot] = { ...s, scale: [ref.scale?.[0] ?? 1, ref.scale?.[1] ?? 1], offset: [ref.offset?.[0] ?? 0, ref.offset?.[1] ?? 0] };
+  }
+  return { name: d.name ?? d.id, shader: d.shader, queue: d.queue ?? -1, tex, floats: d.floats, colors: d.colors };
+}

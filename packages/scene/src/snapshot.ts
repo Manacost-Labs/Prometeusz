@@ -29,6 +29,22 @@ export interface FrameContext {
    * leaderboard, 9:08, which the file does not say).
    */
   glow?: boolean;
+  /**
+   * The id of a hero the combat's end knocked out (the damage reached its health and armor): its crater stands there,
+   * not the hero, until the table turns (video 880.183 -> 881.15); our own stays gone on the end screen.
+   */
+  knockedOut?: number | undefined;
+}
+
+/** The hero a combat end knocks out: the damage reaches its health and armor as the step before left them. */
+function knockedOutIn(frame: BgFrame, before: BgFrame | undefined): number | undefined {
+  const amount = frame.result === 'WIN' ? frame.dealt : frame.result === 'LOSS' ? frame.taken : 0;
+  if (amount <= 0) return undefined;
+  const side = frame.result === 'WIN' ? 'O' : 'L';
+  const hero = frame.cards.find((c) => c.side === side && c.zone === 'PLAY' && c.type === 'HERO');
+  if (!hero) return undefined;
+  const was = before?.cards.find((c) => c.id === hero.id) ?? hero;
+  return was.health + was.armor <= amount ? hero.id : undefined;
 }
 
 /** The opponent's hero in a frame of a combat. */
@@ -47,11 +63,14 @@ export function frameContexts(steps: readonly BgStep[], cards?: CardBook, duos =
   }
   let used = false;
   let glow = false;
+  let knocked: number | undefined;
   return steps.map(({ frame }, i) => {
     if (frame.kind === 'TurnStart' || frame.kind === 'Start' || frame.phase !== 'Shop') used = false;
     if (frame.kind === 'HeroPower') used = true;
     if (frame.kind === 'CombatStart') glow = true;
-    return { cards, heroPowerUsed: used, nextOpponent: coming[i], glow, duos };
+    if (frame.kind === 'TurnStart' || frame.kind === 'CombatStart') knocked = undefined;
+    if (frame.kind === 'CombatEnd') knocked = knockedOutIn(frame, steps[i - 1]?.frame) ?? knocked;
+    return { cards, heroPowerUsed: used, nextOpponent: coming[i], glow, duos, knockedOut: knocked };
   });
 }
 
@@ -137,6 +156,7 @@ export function snapshot(frame: BgFrame, ctx: FrameContext): SceneState {
   for (const c of live) {
     if (c.zone !== 'PLAY') continue;
     if (heroChoice && c.side === 'L') continue;
+    if (c.type === 'HERO' && c.id === ctx.knockedOut) continue;
     if (c.type === 'HERO') {
       if (c.side === 'L') put(cardObj(c, 'hero', FRIENDLY_HERO.center, FRIENDLY_HERO.scale, cards));
       // The game shows no tavern tier on the opponent's hero in combat (recording 0:14, 8:10.9, 14:39).

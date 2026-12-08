@@ -577,6 +577,7 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
     fx?.showAll(false);
     steps = new StepScenes(o.replay, cards, fx?.defs.has('end.round.hero') ?? false);
     fx?.bind(steps);
+    if (fx) fx.art = (cardId) => cardTextures.art(cardId);
   } catch (e) {
     giveUp();
     throw e;

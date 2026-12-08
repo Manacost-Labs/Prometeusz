@@ -282,6 +282,14 @@ function family(def: MatDef, get: TexGetter): Built {
           gl_FragColor = vec4(t.rgb * tint.rgb, dot(vec3(0.3, 0.59, 0.11), t.rgb) * alphaI) * inten * uFade; }`,
     };
   }
+  if (sh === 'Hero/Diffuse/Diffuse_Transparent') {
+    // A lit diffuse texture with its alpha (the crater of a knocked-out hero, P4h; допущение: not disassembled).
+    return {
+      family: 'alpha', uniforms: u,
+      frag: `uniform sampler2D map; uniform vec4 tint;
+        void main(){ vec4 t = texture2D(map, vUv) * tint; gl_FragColor = vec4(fx(t.rgb * lit(vN)), t.a * uFade); }`,
+    };
+  }
   // Hero/Diffuse/Diffuse, DiffuseColor, Custom/Card/Diffuse, DiffuseBlend2 (drawn as Diffuse: допущение) and the rest.
   const useTint = sh.includes('DiffuseColor');
   return {

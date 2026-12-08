@@ -113,6 +113,13 @@ export const VIDEO = {
   rowFrom: 0.08,
   /** The hero's hit: from its impact until the table turns to the tavern 0.8 s (19.233 -> 20.0-20.05 s). */
   heroAfter: 800,
+  /**
+   * A hero knocked out by the hit: its portrait is gone and its crater opens 0.45 s after the impact (879.733 ->
+   * 880.183: `Card_Play_Hero_EndGame_Lose_Impact` State 3 hides the actor), the debris fly from 880.233...
+   */
+  heroCrater: 450,
+  /** ...and the table stays 1.42 s after the impact while they fly and fall (879.733 -> 881.15, the turn at 881.167). */
+  heroKnockedOut: 1420,
   /** The hero's splat shows 0.05 s after its impact (frames 1154 -> 1157). */
   heroSplat: 50,
   /** The hero rises in 4 frames (1136 -> 1140)... */

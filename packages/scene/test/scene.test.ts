@@ -22,6 +22,8 @@ describe('what stands on the table (AC15)', () => {
           .filter((c) => c.side !== 'O' || frame.phase === 'Combat')
           // The hero choice shows neither our hero and its power nor the leaderboard (recording 0:02).
           .filter((c) => !(frame.choice?.kind === 'HERO' && c.side === 'L' && c.zone === 'PLAY'))
+          // A hero the combat's end knocked out: its crater, not the hero, until the table turns (P4h, video 880.183).
+          .filter((c) => c.id !== steps.contexts[i]?.knockedOut)
           .map((c) => `c${c.id}`)
           .sort();
         expect(cards.map((o) => o.key).sort(), `${name} step ${i}`).toEqual(expected);

@@ -9,13 +9,16 @@ import type { SceneState } from '../model.ts';
 import { inPack } from '../pack.ts';
 import { meshGeometry } from '../render/buffers.ts';
 import { emitterMesh, type EmitterMesh } from './emit.ts';
-import { fxEvents, impactOf, playingAt, type FxAt, type FxEvent, type FxSteps } from './track.ts';
+import { fxEvents, fxTimes, impactOf, playingAt, type FxAt, type FxEvent, type FxSteps, type FxTimes } from './track.ts';
 import { withStars, type PoolMaterial } from './stars.ts';
 import { readParticles, type ParticlesDoc, type PoolMesh, type PoolTexture } from './types.ts';
 import { EffectDef, EffectInstance, ParticleWorld, type FxAssets, type Playing } from './world.ts';
+import { NodeRig, withClipIds, type NodeEffectData, type NodeOp } from './nodes.ts';
+import { EffectMeshes, type MeshAssets, type PoolMatDef } from './meshes.ts';
+import type { Clip } from '../screens/clips.ts';
 
-export { fxEvents, playingAt, impactOf } from './track.ts';
-export type { FxAt, FxEvent, FxSteps } from './track.ts';
+export { fxEvents, fxTimes, playingAt, impactOf, NO_FX_TIMES } from './track.ts';
+export type { FxAt, FxEvent, FxSteps, FxTimes } from './track.ts';
 export { EffectDef, EffectInstance, ParticleWorld, PARTICLE_BUDGET, LOD_INSTANCES } from './world.ts';
 
 /** Where the effects play in a frame: the step, ms (x1) into it, the first step of the run played right on to it. */
@@ -87,6 +90,8 @@ export interface FxPools {
   readonly textures: readonly PoolTexture[];
   readonly meshes: readonly PoolMesh[];
   readonly materials: readonly PoolMaterial[];
+  /** `scene/clips/index.json` of the pack (the effects' clip files: `effects.<key>`); absent before it. */
+  readonly clipFiles?: string | null;
 }
 
 /** The steps as the effects need them: their events and lengths. */
@@ -111,11 +116,43 @@ export class SceneFx {
   private frameNo = 0;
   /** How far back (ms) the frame looks for tails: the longest life of the loaded effects. */
   private readonly carry: number;
+  /** What the steps' events take from the effects' FSMs (`hero.death`'s State 3). */
+  readonly times: FxTimes;
+  /** The effects that show meshes of their own, posed by their ops and clips (the crater, the debris, the coin). */
+  readonly rigs: ReadonlyMap<string, NodeRig>;
+  /** The clips of the effects (their files of `scene/clips/`), for their meshes and the actors they play on. */
+  readonly clips: ReadonlyMap<string, Clip>;
+  private readonly meshes = new Map<FxEvent, { m: EffectMeshes; used: number }>();
+  private readonly meshAssets: MeshAssets | null;
+  /** The art of a card (the portrait slot of a knocked-out hero's debris); the scene sets it. */
+  art: ((cardId: string) => THREE.Texture | null) | null = null;
 
-  constructor(defs: ReadonlyMap<string, EffectDef>, assets: FxAssets) {
+  constructor(defs: ReadonlyMap<string, EffectDef>, assets: FxAssets, nodes?: { rigs: ReadonlyMap<string, NodeRig>; clips: ReadonlyMap<string, Clip>; assets: MeshAssets }) {
     this.defs = defs;
     this.world = new ParticleWorld(assets);
     this.carry = Math.max(0, ...[...defs.values()].map((d) => d.horizon)) * 1000;
+    this.times = fxTimes(defs);
+    this.rigs = nodes?.rigs ?? new Map();
+    this.clips = nodes?.clips ?? new Map();
+    this.meshAssets = nodes?.assets ?? null;
+    this.world.group.add(this.nodeGroup);
+  }
+
+  /** The effects' meshes, under the particles' group. */
+  private readonly nodeGroup = new THREE.Group();
+
+  /** The meshes of an event, made the first time a frame draws it. */
+  private meshesOf(event: FxEvent): EffectMeshes | null {
+    const rig = this.rigs.get(event.effect);
+    if (!rig || !this.meshAssets) return null;
+    let e = this.meshes.get(event);
+    if (!e) {
+      e = { m: new EffectMeshes(rig, this.meshAssets), used: this.frameNo };
+      this.nodeGroup.add(e.m.group);
+      this.meshes.set(event, e);
+    }
+    e.used = this.frameNo;
+    return e.m;
   }
 
   get group(): THREE.Group {
@@ -128,7 +165,7 @@ export class SceneFx {
       count: src.count,
       events: (i) => {
         const step = src.replay.steps[i];
-        return step ? fxEvents(src.timeline(i), step, i) : [];
+        return step ? fxEvents(src.timeline(i), step, i, this.times) : [];
       },
       duration: (i) => src.duration(i),
       board: (i) => src.timeline(i).next.board,
@@ -140,10 +177,24 @@ export class SceneFx {
   warm(): void {
     this.world.warm(this.defs.values());
     this.world.showAll(true);
+    if (!this.meshAssets) return;
+    for (const rig of this.rigs.values()) {
+      const m = new EffectMeshes(rig, this.meshAssets);
+      m.showAll();
+      this.warming.push(m);
+      this.nodeGroup.add(m.group);
+    }
   }
+
+  /** The meshes made for the warm-up compile, freed once it is done. */
+  private warming: EffectMeshes[] = [];
 
   showAll(on: boolean): void {
     this.world.showAll(on);
+    if (!on) {
+      for (const m of this.warming) m.dispose();
+      this.warming = [];
+    }
   }
 
   /** The instance of an event, built the first time a frame draws it (null for an effect the pack lacks). */
@@ -163,8 +214,10 @@ export class SceneFx {
     const t0 = performance.now();
     this.frameNo++;
     let n = 0;
+    this.atCount = 0;
     if (clock && this.steps) {
       const m = playingAt(this.steps, clock.step, clock.t, clock.from, board, this.at, this.carry);
+      this.atCount = m;
       for (let i = 0; i < m; i++) {
         const a = this.at[i] as FxAt;
         const inst = this.instance(a.event);
@@ -180,10 +233,34 @@ export class SceneFx {
       }
     }
     this.world.frame(this.playing, n, lod);
+    this.drawMeshes(clock && this.steps ? this.at : null, clock ? this.atCount : 0);
     if (this.instances.size > 64 && this.frameNo % 30 === 0) {
       for (const [ev, e] of this.instances) if (this.frameNo - e.used > KEEP_FRAMES) this.instances.delete(ev);
     }
+    if (this.meshes.size > 0 && this.frameNo % 30 === 0) {
+      for (const [ev, e] of this.meshes) {
+        if (this.frameNo - e.used <= KEEP_FRAMES) continue;
+        e.m.dispose();
+        this.meshes.delete(ev);
+      }
+    }
     this.world.stats.cpu = performance.now() - t0;
+  }
+
+  /** How many rows of `at` the last frame filled. */
+  private atCount = 0;
+
+  /** The meshes of the effects playing in the frame (`rows`, `n` of them); the others hidden. */
+  private drawMeshes(rows: readonly FxAt[] | null, n: number): void {
+    for (const e of this.meshes.values()) e.m.group.visible = false;
+    if (!rows || this.rigs.size === 0) return;
+    for (let i = 0; i < n; i++) {
+      const a = rows[i] as FxAt;
+      const m = this.meshesOf(a.event);
+      if (!m) continue;
+      const card = a.event.cardId;
+      m.frame(a.t, a.event.place, card && this.art ? this.art(card) : null);
+    }
   }
 
   /**
@@ -196,12 +273,18 @@ export class SceneFx {
       for (const ev of this.steps.events(k)) {
         const e = this.instance(ev);
         if (e) this.world.reserve(e);
+        // The event's meshes too (their materials): no frame makes them.
+        const m = this.meshesOf(ev);
+        if (m) m.group.visible = false;
       }
     }
   }
 
   dispose(): void {
     this.instances.clear();
+    for (const e of this.meshes.values()) e.m.dispose();
+    this.meshes.clear();
+    for (const m of this.warming) m.dispose();
     this.world.dispose();
     this.release();
   }
@@ -273,7 +356,75 @@ export async function loadFx(
     defs.set(k, def);
     def.data.materials.forEach((m) => { if (m?.tex) assets.texture(m.tex); });
   }
-  const fx = new SceneFx(defs, assets);
-  fx.release = () => { for (const m of loaded.values()) m.geo.dispose(); };
+  const nodes = await loadNodes(doc, keys, pools, base, meshes, loaded, texture);
+  const fx = new SceneFx(defs, assets, nodes);
+  fx.release = () => {
+    for (const m of loaded.values()) m.geo.dispose();
+    for (const g of nodes.geometries) g.dispose();
+  };
   return fx;
+}
+
+/** Effects whose meshes the scene draws (the others' meshes are not drawn: their particles stand for them). */
+const MESH_EFFECTS: ReadonlySet<string> = new Set(['hero.death', 'coins.sell']);
+
+/**
+ * The meshes of the effects `MESH_EFFECTS` names among `keys`: their rigs, the clips their ops play (the effect's file
+ * of `scene/clips/`, through the clip index), the pool meshes they draw. An effect whose clips do not load keeps its
+ * meshes still where the clip would move them.
+ */
+async function loadNodes(
+  doc: ParticlesDoc, keys: readonly string[], pools: FxPools, base: string, meshes: ReadonlyMap<string, PoolMesh>,
+  particleMeshes: ReadonlyMap<string, { geo: THREE.BufferGeometry }>, texture: (url: string, clamp: readonly [boolean, boolean]) => THREE.Texture,
+): Promise<{ rigs: Map<string, NodeRig>; clips: Map<string, Clip>; assets: MeshAssets; geometries: THREE.BufferGeometry[] }> {
+  const datas = keys.filter((k) => MESH_EFFECTS.has(k)).map((k) => [k, doc.effects[k] as NodeEffectData] as const)
+    .filter(([, d]) => (d.nodes?.length ?? 0) > 0);
+  const clips = new Map<string, Clip>();
+  const wanted = new Set(datas.flatMap(([, d]) => withClipIds((d.ops ?? []) as readonly NodeOp[], d).map((o) => o.clip).filter((c): c is string => typeof c === 'string')));
+  if (wanted.size > 0 && pools.clipFiles) {
+    try {
+      const index = await fetchJson<unknown>(pools.clipFiles);
+      const instances = isObject(index) && isObject(index.instances) ? index.instances : {};
+      const files = new Set<string>();
+      for (const [k] of datas) {
+        const entry = instances[`effects.${k}`];
+        if (isObject(entry) && typeof entry.file === 'string') files.add(inPack(entry.file, base));
+      }
+      for (const file of await Promise.all([...files].map((f) => fetchJson<unknown>(f)))) {
+        const list = isObject(file) && isObject(file.clips) ? file.clips : {};
+        for (const id of wanted) {
+          const c = list[id];
+          if (isObject(c) && Array.isArray(c.curves)) clips.set(id, c as unknown as Clip);
+        }
+      }
+    } catch {
+      // Without its clips the meshes stand where the clip starts them.
+    }
+  }
+  const rigs = new Map<string, NodeRig>();
+  for (const [k, d] of datas) rigs.set(k, new NodeRig(d, clips));
+  const ids = new Set<string>();
+  for (const rig of rigs.values()) for (const n of rig.nodes) if (!particleMeshes.has(n.mesh)) ids.add(n.mesh);
+  const geos = new Map<string, THREE.BufferGeometry>();
+  await Promise.all([...ids].map(async (id) => {
+    const m = meshes.get(id);
+    if (!m) return;
+    try {
+      geos.set(id, meshGeometry(m, await fetchBuffer(inPack(m.file, base))));
+    } catch {
+      // A mesh that does not load is not drawn.
+    }
+  }));
+  const files = new Map(pools.textures.map((t) => [t.id, t] as const));
+  const mats = new Map((pools.materials as unknown as readonly PoolMatDef[]).map((m) => [m.id, m] as const));
+  const assets: MeshAssets = {
+    geometry: (id) => geos.get(id) ?? particleMeshes.get(id)?.geo ?? null,
+    material: (id) => mats.get(id),
+    slot: (id) => {
+      const t = files.get(id);
+      return t?.file ? { url: inPack(t.file, base), clamp: [t.wrap?.[0] === 1, t.wrap?.[1] === 1] } : null;
+    },
+    texture: (ref) => texture(ref.url, ref.clamp),
+  };
+  return { rigs, clips, assets, geometries: [...geos.values()] };
 }

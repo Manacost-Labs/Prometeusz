@@ -406,7 +406,7 @@ async function buildKit(
       src.portraits ? json<unknown>(src.portraits).then(readPortraits, () => null) : Promise.resolve(null),
     ]);
     kit = await sectionKit(scene, fsm, packBase, fetchBuffer, want);
-    kit.section = scene;
+    kit.section = src.clipFiles ? { ...scene, clipFiles: src.clipFiles } : scene;
     if (portraits) kit.portraits = portraits;
     kit.poolTexture = poolTextures(scene, packBase);
   } else {

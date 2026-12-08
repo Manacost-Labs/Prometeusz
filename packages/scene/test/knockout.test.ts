@@ -1,0 +1,128 @@
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import type { BgStep } from '@hearthpulse/hpr';
+import { describe, expect, it } from 'vitest';
+import { sceneAt } from '../src/choreo.ts';
+import { fxEvents, fxTimes, NO_FX_TIMES } from '../src/fx/index.ts';
+import { readParticles, type EffectData } from '../src/fx/types.ts';
+import { EffectDef, EffectInstance } from '../src/fx/world.ts';
+import { StepScenes } from '../src/scene.ts';
+import { PART, VIDEO } from '../src/timings.ts';
+import { synthetic } from './fixtures.ts';
+
+// P4h, item 1 (review P2g M1, QA P2g Q2): a hero knocked out at the combat's end. Video 879.733 the hit, 880.183 the
+// portrait gone and the crater open (State 3 of `Card_Play_Hero_EndGame_Lose_Impact`), 880.233 the debris, 881.15 the
+// table still there, 881.167 it turns.
+
+/** Our hero at 25 damage of 30 loses a combat that deals `taken`. */
+function lost(taken: number): { steps: StepScenes; i: number; step: BgStep } {
+  const replay = synthetic([
+    'E 1 L PLAY 0 TB_BaconShop_HERO_01 HERO HEALTH=30 DAMAGE=25', 'T 1 10', 'F 1 20',
+    'E 6 O PLAY 0 BG20_HERO_102 HERO HEALTH=30', 'E 7 O PLAY 1 BG26_146 MINION ATK=3 HEALTH=3 TECH_LEVEL=1',
+    `f LOSS ${String(taken)} 0`, `V 1 DAMAGE ${String(25 + taken)}`, 'X 7', 'X 6', 'T 2 60',
+  ]);
+  const steps = new StepScenes(replay, undefined, false);
+  const i = replay.steps.findIndex((s) => s.frame.kind === 'CombatEnd');
+  return { steps, i, step: replay.steps[i] as BgStep };
+}
+
+/** The data of `hero.death` as the pack holds it, with State 3 at `crater` s (P2g: 0.5; before it: 0). */
+function heroDeath(crater: number): EffectData {
+  return {
+    prefab: 'Card_Play_Hero_EndGame_Lose_Impact', play: 'State 2', states: [['State 2', 0], ['State 3', crater]],
+    ops: [
+      { t: 0, op: 'show', node: 'Card_Play_Hero_EndGame_Lose_Impact/FX_CrackQuad', visible: true, state: 'State 2' },
+      { t: crater, op: 'show', var: 'Actor', visible: false, children: true, actor: true, state: 'State 3' },
+      { t: crater, op: 'play', node: 'Card_Play_Hero_EndGame_Lose_Impact/FX_FlareBurst1', state: 'State 3' },
+    ],
+    systems: [], materials: [], transforms: [], length: 2, runLength: 2, span: 2,
+  } as unknown as EffectData;
+}
+
+describe('a hero knocked out at the combat\'s end', () => {
+  it('is gone from the snapshot of the combat end (its crater stands there), our own one also from the end step', () => {
+    const { steps, i } = lost(5);
+    expect(steps.contexts[i]?.knockedOut).toBe(1);
+    expect(steps.snapshot(i).objects.c1).toBeUndefined();
+    expect(steps.snapshot(i - 1).objects.c1).toBeDefined();
+    const survived = lost(4);
+    expect(survived.steps.snapshot(survived.i).objects.c1).toBeDefined();
+  });
+
+  it('stands until its crater opens 0.45 s after the hit, then vanishes within a frame with its splat', () => {
+    const { steps, i } = lost(5);
+    const tl = steps.timeline(i);
+    const impact = tl.impact ?? NaN;
+    const at = (t: number): { alpha: number; splat: number } | undefined => {
+      const o = sceneAt(tl, t).objects.c1;
+      return o ? { alpha: o.alpha, splat: o.splat } : undefined;
+    };
+    expect(at(impact + VIDEO.heroCrater - 1)?.alpha).toBe(1);
+    expect(at(impact + VIDEO.heroCrater - 1)?.splat).toBeGreaterThan(0);
+    expect(at(impact + VIDEO.heroCrater)?.splat).toBe(0);
+    const gone = at(impact + VIDEO.heroCrater + VIDEO.vanish);
+    expect(gone === undefined || gone.alpha === 0).toBe(true);
+  });
+
+  it('the table stays 1.42 s after the hit, 0.62 s longer than after a hit that does not knock out', () => {
+    const knocked = lost(5);
+    const survived = lost(4);
+    const a = knocked.steps.timeline(knocked.i);
+    const b = survived.steps.timeline(survived.i);
+    expect(a.duration - (a.impact ?? 0)).toBe(VIDEO.heroKnockedOut);
+    expect(b.duration - (b.impact ?? 0)).toBe(VIDEO.heroAfter);
+    expect(a.impact).toBe(PART.heroImpact);
+  });
+
+  it("hero.death plays from the crater back by its State 3: the old data at the crater, P2g's 0.5 s before it", () => {
+    const { steps, i, step } = lost(5);
+    const tl = steps.timeline(i);
+    const crater = (tl.impact ?? NaN) + VIDEO.heroCrater;
+    const start = (times = NO_FX_TIMES): number | undefined => fxEvents(steps.timeline(i), step, i, times).find((e) => e.effect === 'hero.death')?.start;
+    expect(start()).toBe(crater);
+    const defs = (c: number): Map<string, EffectDef> => new Map([['hero.death', new EffectDef('hero.death', heroDeath(c), () => null)]]);
+    expect(fxTimes(defs(0.5)).heroCrater).toBe(500);
+    expect(fxTimes(defs(0)).heroCrater).toBe(0);
+    // A new StepScenes: the events are made once per timeline.
+    const again = lost(5);
+    expect(fxEvents(again.steps.timeline(again.i), again.step, again.i, fxTimes(defs(0.5))).find((e) => e.effect === 'hero.death')?.start).toBe(crater - 500);
+    expect(fxEvents(steps.timeline(i), step, i).filter((e) => e.effect === 'hero.death')).toHaveLength(1);
+    const survived = lost(4);
+    expect(fxEvents(survived.steps.timeline(survived.i), survived.step, survived.i).some((e) => e.effect === 'hero.death')).toBe(false);
+  });
+});
+
+// With the pack's particles.json at hand (HP_ASSETS_DIR or the owner's machine; the P2g pack: HP_ASSETS_DIR=hs-assets-next).
+const PACK = process.env.HP_ASSETS_DIR ?? 'D:/HeartLens-main/hs-assets';
+function packParticles(): string | null {
+  try {
+    const current = JSON.parse(readFileSync(join(PACK, 'current.json'), 'utf8')) as { build: string };
+    const file = join(PACK, current.build, 'scene', 'particles.json');
+    return existsSync(file) ? file : null;
+  } catch {
+    return null;
+  }
+}
+const real = packParticles();
+
+describe.skipIf(real === null)('hero.death of the pack (review P2g M1)', () => {
+  it('placed by fxEvents, the explosion has particles before the combat end ends, none before its crater', () => {
+    const doc = readParticles(JSON.parse(readFileSync(real as string, 'utf8')));
+    const data = doc.effects['hero.death'];
+    if (!data) throw new Error('no hero.death in the pack');
+    const def = new EffectDef('hero.death', data, () => null);
+    const times = fxTimes(new Map([['hero.death', def]]));
+    const { steps, i, step } = lost(5);
+    const tl = steps.timeline(i);
+    const ev = fxEvents(tl, step, i, times).find((e) => e.effect === 'hero.death');
+    if (!ev) throw new Error('no event');
+    const inst = new EffectInstance(def, { seed: ev.seed, place: ev.place });
+    const into = (ms: number): number => (ms - ev.start) / 1000;
+    const crater = (tl.impact ?? NaN) + VIDEO.heroCrater;
+    // The step's last frame: the debris still fly (QA P2g Q2: 0 particles at the turn of the table with P2g's data).
+    expect(inst.count(into(tl.duration - 17))).toBeGreaterThan(0);
+    // Nothing of it shows before the hero is hidden: State 3 lands on the crater.
+    expect(inst.count(into(crater - 34))).toBe(0);
+    expect(inst.count(into(crater + 100))).toBeGreaterThan(0);
+  });
+});
