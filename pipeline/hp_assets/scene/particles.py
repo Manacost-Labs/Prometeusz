@@ -223,6 +223,8 @@ def particle_material(material: dict, state: dict | None, textures: dict[str, di
         "tex": main["tex"] if main and "file" in textures.get(main["tex"], {}) else None,
         "texST": [number(v) for v in (*main["scale"], *main["offset"])] if main else [1.0, 1.0, 0.0, 0.0],
     }
+    if not main and set(MAIN_TEXTURES) & set(material.get("emptyTex", [])):
+        result["white"] = True  # the client leaves the main slot empty: Unity samples its white texture (P2i)
     if state is None:
         result["state"] = None
         return result

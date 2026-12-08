@@ -668,8 +668,10 @@ Actors in practice:
   flat shards and cyan streaks where the three other cards stood, after they faded at 7.6-7.75). After Confirm the
   client's code starts the DEATH spell (type 5) of each hero choice actor it does not keep; `Bacon_Leaderboard_Hero`
   takes its spells from `Card_Play_Bacon_Hero_SpellTable`, whose DEATH is this prefab: the hero frame's debris
-  (`FX_SubFrameHeroDebris`), gold and red glass shards and the `HeroTrace` sparks, 6 systems, 4 s, none looping. Play
-  it at each card that leaves.
+  (`FX_SubFrameHeroDebris`: opaque mesh shards, its main texture slot empty in the client, so `white: true`), gold and
+  red glass shards and the `HeroTrace` sparks, 6 systems, 4 s, none looping. Play it at each card that leaves.
+- A particle material whose main texture slot the client leaves empty says `white: true` (`tex` null): Unity samples
+  its white texture, the colour is the tint alone; verify takes it as drawn.
 
 ### layout.json
 
