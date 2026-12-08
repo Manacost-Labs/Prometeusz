@@ -222,7 +222,8 @@ keyword spells' FSM), frames of the video, or the design's starting value where 
 | Bob hands out his row (refresh, after a combat) | 270 | video 39563 -> 39580 (0.28 s); after a combat 26566 -> 26578 |
 | The old row is gone | 0 | video 659.383 -> 659.400: gone from the step's first frame (QA P2g Q3; `refresh.out`'s 0.25 s lift is the client's data, not the recording's) |
 | The new row shows | at 50, 11 apart | video 39566 (3 frames after the refresh), seven offers within 4 frames |
-| A new offer at first | 0.08 of its size, at the row's height, in a line from under Bob to the right 0.77 apart | video 39566: ≈ 8 px of 95; 39568: x 960 / 1030 / 1100 / 1165 / 1230 of 1920 (67.5 px, QA P4c Q4), then spreading and growing past its size |
+| A new offer at first | 0.08 of its size, at the row's height, in a line from under Bob to the right 0.77 apart | video 39566: ≈ 8 px of 95; 39568: x 960 / 1030 / 1100 / 1165 / 1230 of 1920 (67.5 px, QA P4c Q4), then spreading |
+| ...its size and height by `refresh.in`'s clip; its tier flag when it is down | 1.2 at 133 (held to 167), 1.0 at 250; 2 up at 133, 0.4 at 250, down at 667; the flag at 800 (`SPAWN_IN`; the float and the flag run on past the step) | clip `Bacon_MinionSwap_SpawnIn` (P2g `scene/clips/`); video 659.583-659.62 the row ≈ 1.3 its size, its size by 659.68, the flags at 660.237 |
 | The refresh button pressed | 270 | ours: as long as the step |
 | A deathrattle's summon starts after its minion vanished | 217 | video: gone in 945, the summon lands in 987 as the clip ends (so it began in 958); the next attack still rises in 1022 (the summon's hold is that much shorter) |
 | Summon: at once 3.2 above the slot, hangs unseen | 250 | clip `AllyInPlaySpawn`: y 3.205 -> 3.057 (row units), z +0.50; video: nothing over the slot in 966-980 |
@@ -232,14 +233,14 @@ keyword spells' FSM), frames of the video, or the design's starting value where 
 | The summon holds its step | 1167 | clip `Actor_Summon_In`: `OnSpellStateFinished` at 1.167 s |
 | A bought card flies to the hand as its card | 250 | video 34.3 -> 34.6 s after the release (0.2-0.3 s); picked up it is its card render (34.4) |
 | Neighbours close up | 250 | design (не измерено) |
-| A sale: the minion hidden at once, its coin to our hero | 0, 300 | `supers.sell` (P2g): `sell` hides the actor at its start (no flight to Bob: the drag is the player's), `coins.sell`'s coin 0.3 s |
+| A sale: the minion hidden at once, the coins burst on our hero, Bob's coin down to it | 0, 300 | `supers.sell` (P2g): `sell` hides the actor at its start (no flight to Bob: the drag is the player's), `coins.sell`'s coin 0.3 s; video 189.6 the minion gone and the coin at Bob, 189.617 the burst on our hero, 189.87 the coin there |
 | A triple: the copies to `CenterPoint`, gone; the golden card from there to its slot | 300 (turned upright in 200), gone at 350; 350 | `triple.merge` / `triple.spawn` (P2g data, `TRIPLE`) |
 | After the hero choice: the others go, our hero at 7.8 s, into its socket, the table lights up | 150, 200, 1533 (down at 467), 1300 + 100 | video 7.6 / 7.8 / 8.27 / 8.9-9.0; clip `GameStart_HeroSocketIn_player` (`CLIENT.socketIn`); the Recruit sign whole at 8.967 |
 | An attacking minion's red outline | from 0 to the impact | video 841-880 |
 | Play, upgrade, freeze, move, power, trigger, choice | 300-700 | design §П1 (не измерено: the player's mouse leads them in the game) |
 
 So an `Attack` lasts 1136 ms (+ the pause), a `Deaths` 684 (+ summons), `CombatStart` 460, `TurnStart` and `Refresh`
-400 and 270, a hero's `Attack` 620 and the `CombatEnd` after it 150 (a `CombatEnd` that throws the hero itself: 920;
+with Bob's row 430 and 300 + 11 per offer past the first (its size back by the clip; its float and flags run on), a hero's `Attack` 620 and the `CombatEnd` after it 150 (a `CombatEnd` that throws the hero itself: 920;
 one that knocks a hero out 620 more; the first `TurnStart` after the hero choice 1300 more, the hero's way in).
 
 Effects that outlive their step: splats (until the next attack), breaking shields (1.28 s after the hit) and the
@@ -311,7 +312,7 @@ ported from R5's prototype (`research-particles.md` §3) with the format's types
 | `fx/stars.ts` | the stars of the end of round (mesh renderers of the prefab) as one-particle systems riding their path |
 | `fx/index.ts` | loading (only the effects the replay can play: `neededEffects`; their meshes before the first step, textures as they arrive), the instances of the events, `draw` |
 | `fx/nodes.ts` | the mesh renderers of an effect's prefab posed by its FSM's ops (P2g: show, active, move, moveBy, position, scale with `{var}` and the `float` curve driving it, rotate, anim with its clip from the effect's file of `scene/clips/`), a pure function of the effect's time |
-| `fx/meshes.ts` | those meshes of a playing event, with the scene's materials; a portrait slot shows the card's art (`hero.death`'s debris, `coins.sell`'s coin; `MESH_EFFECTS`) |
+| `fx/meshes.ts` | those meshes of a playing event, with the scene's materials; a portrait slot shows the card's art (`hero.death`'s debris, the coin of `coins.sell` and `coins.buy`; `MESH_EFFECTS`) |
 
 The lane `fx` (`fxEvents`, once per timeline) reads its times off the step's tracks, so effects keep time with the
 choreography: the impact by the attacker's attack before the step (`m_ImpactDefHandles` ranges of the attacker: a
@@ -323,7 +324,8 @@ it); a death's debris as the portrait goes (`Card_Play_Ally_Death` 0.5 s after i
 (never before it, and after a turn of the table over the new table); a minion played from the hand likewise; Bob's new
 row none (the recording shows neither motes nor dust around it, 659.3-660.5 s and 20.0-21.6 s; QA K3b m16); a buff's
 sparks with its pulse (looping motes stopped at 1.2 s);
-taunt and windfury gained; a trigger's star; a purchase's coins to Bob; a sale's coins off the minion; a freeze over
+taunt and windfury gained; a trigger's star; a purchase's coin from our hero to Bob and its burst there (`coins.buy`, its
+coin a mesh as the sale's); a sale's coins bursting on our hero (`sell`, video 189.617); a freeze over
 Bob's row and the mist of each frozen offer; a triple coming together in the hand; at a combat end with damage
 one end-of-round effect per survivor of the winner (its tier the run, the opponent's run has one; its hover cut by a
 warp of the effect's clock, a pure function), the burst at the winner's attack gem, the hero's hit once the last
@@ -331,7 +333,7 @@ burst has faded (the hero's impact table by the damage) and a knocked-out hero: 
 FSM's `show` hiding the actor: 0.5 s in the P2g data, 0 before; `fxTimes`) where the choreography hides the hero,
 0.45 s after the hit, with the debris of the hero's frame and portrait (meshes, `HeroExplode`; no crater, below) and
 the table held 1.42 s after the hit (review P2g M1, QA P2g Q2); a sale's coin from Bob to our hero (`coins.sell`, its
-moves in the world: the effect at the origin); a triple's copies flying together (`triple.merge`, riding each) and the
+moves in the world: the effect at the origin, the coin from where its container was put in its first frame); a triple's copies flying together (`triple.merge`, riding each) and the
 golden card coming out (`triple.spawn`). The event's seed is a hash of (step,
 object, effect). An event may end before its effect does (`until`, ms into its step): the end of round's effects as
 the winner's hero rises from its gem, so the burst's last sparks do not fall on in the empty niche (QA K3b m15).
@@ -382,8 +384,11 @@ Where the recording and the client's data part, the scene follows the recording 
   9.07): `GameStart_HeroSocketIn_player`'s offsets are of a parent the pack does not place; only its fall and turn are
   used.
 - Refresh: the old row is hidden at once (`refresh.out` lifts it 0.25 s); the new row comes from under Bob as measured
-  (`fromBob`), not by `refresh.in`'s clips (`Bacon_MinionSwap_SpawnIn*`, not compared with the recording yet), and
-  without its dust at 0.8 s (none in 659.3-660.5).
+  (`fromBob`: the client's missile from the button is not seen), its size and height by `refresh.in`'s clip
+  `Bacon_MinionSwap_SpawnIn` and its tier flags at the spell's `Action Impact` (0.8 s), as the recording has them (QA on
+  hs-assets-next); not the clip's wobble (three random variants), not the dust at 0.8 s (none in 659.3-660.5).
+- `hero.death`'s dust wave, rubble, glowing debris and the smoke left on the crater are not drawn (`NOT_SEEN`,
+  `fx/world.ts`): 880.25-881.15 shows the debris, the flare and a few sparks only.
 - The `material` op (the triple's glow `_Intensity`) is not drawn: its glow is the particles of `triple.merge/spawn`.
 - A triple's copies are matched by cards.json (the normal card whose `golden` the hand card is), else by `<id>_G`.
 - The attacker's outline is the card's oval, not the client's silhouette (code), in the recording's red.
@@ -587,12 +592,14 @@ of the x4 combat at an unlimited frame rate; the same combat is then measured ag
   (N'Zoth's u 0.207-0.885, v 0.003-0.745), the manifest's file, a tile framed by it or as before, the armor bar's share,
   the hero frames by rarity, the flame layer; `test/knockout.test.ts` — the knocked-out hero out of the snapshot, hidden
   at its crater, the table held 1.42 s, the three real orders of lines (review P4h M1), `hero.death` placed by State 3
-  of either data (with the pack's particles.json: particles before the step's end, none before the crater);
-  `test/effect-meshes.test.ts` — the clip index, the debris only with their clip, no crater, hidden in a still step,
-  freed; `test/nodes.test.ts` — the ops of the effect meshes (show
-  with children, a clip from its op's time, the sold coin's move and scale by `CoinScale`; the pack's crater and
-  debris); `test/actions.test.ts` — the attacker's outline, the sale, the triple; `test/screens.test.ts` — the hero's
-  entry by its clip and the dark until 8.9 s, the offered heroes' frames.
+  of either data (with the pack's particles.json: particles before the step's end, none before the crater; its dust,
+  rubble, glowing debris and smoke not drawn); `test/effect-meshes.test.ts` — the clip index, the debris only with
+  their clip, no crater, hidden in a still step, freed, the purchase's coin; `test/nodes.test.ts` — the ops of the
+  effect meshes (show with children, a clip from its op's time, the sold coin's move and scale by `CoinScale`, a coin
+  from where its container was put; the pack's crater and debris); `test/actions.test.ts` — the attacker's outline,
+  the sale (its burst on our hero), the triple; `test/choreo.test.ts` — Bob's new row by `refresh.in`'s clip, its
+  flags at 800 ms carried on; `test/screens.test.ts` — the hero's entry by its clip and the dark until 8.9 s, the
+  offered heroes' frames.
 - `test/kit.test.ts`: a pack model read back into Unity space (X, `v`, winding, node matrices); broken GLBs refused,
   negative offsets too.
 - `test/section.test.ts`: a synthetic `scene` section: files in the pack, roots, portrait slot, frame attach, spell
