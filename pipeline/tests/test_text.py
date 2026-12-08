@@ -447,6 +447,9 @@ def test_the_lobby_s_minion_types_are_one_picture_for_every_five_of_the_client_s
     order as the replay's summary.tribes names them; the text as the client builds it (video 0:02: Aberrations,
     Demons, / Elementals, Quilboar, / Undead)."""
     assert len(ALL_MINION_TYPE_TAGS) == 11 and len(text.MINION_TYPE_TAGS) == 6  # 6 here (conftest)
+    # the two the client's race map names otherwise (37.2): a build with a wrong tag stops at the text step
+    assert (ALL_MINION_TYPE_TAGS["BEAST"], ALL_MINION_TYPE_TAGS["QUILBOAR"]) == (
+        "GLOBAL_RACE_PET_BATTLEGROUNDS", "GLOBAL_RACE_QUILBOARS_BATTLEGROUNDS")
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(text, "MINION_TYPE_TAGS", ALL_MINION_TYPE_TAGS)
         assert sum(1 for key in text.wanted({}) if key.startswith("heroChoice.minionTypes.")) == 462 == math.comb(11, 5)
