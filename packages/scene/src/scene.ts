@@ -719,6 +719,13 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
   let preloadTimer: ReturnType<typeof setTimeout> | undefined;
   // A step whose textures have not arrived waits for them (the frame on screen stays); a command after it takes over.
   let waiting: (() => void) | null = null;
+  // Whether a step waits now, as the player heard it (`waiting` events).
+  let waitingNow = false;
+  const setWaiting = (on: boolean): void => {
+    if (on === waitingNow) return;
+    waitingNow = on;
+    emit('waiting', on ? 'start' : 'end');
+  };
   /** `loseContext`: dispose() of a working scene; a rejected createScene keeps the context (review M5). */
   const release = (loseContext: boolean): void => {
     cancelAnimationFrame(raf);
@@ -922,8 +929,12 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
       waiting = null;
       const at = Math.min(Math.max(Math.trunc(i), 0), steps.count - 1);
       const need = at < 0 ? [] : stepTextures(at, opts.animate && !playback.reducedMotion);
-      if (fixed.loaded(need)) return start(i, opts);
+      if (fixed.loaded(need)) {
+        setWaiting(false);
+        return start(i, opts);
+      }
       playback.finish();
+      setWaiting(true);
       return new Promise<void>((resolve) => {
         const done = (): void => { resolve(); };
         waiting = done;
@@ -934,6 +945,7 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
           clearTimeout(timer);
           if (waiting !== done || released) return;
           waiting = null;
+          setWaiting(false);
           void start(i, opts).then(resolve);
         });
       });

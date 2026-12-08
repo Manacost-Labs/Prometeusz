@@ -45,6 +45,8 @@ type State = 'empty' | 'loading' | 'ready' | 'error';
 
 /** Before this the loading card stays hidden, so a fast load does not flash it. */
 const LOADING_DELAY_MS = 160;
+/** A step that waits for its textures this long (ms) shows the loading card (QA P4g Q2, decision of the coordinator). */
+export const WAITING_CARD_MS = 300;
 
 export function createPlayer(element: HTMLElement, config: PlayerConfig): PlayerHandle {
   const player = new Player(element, config);
@@ -80,6 +82,7 @@ class Player {
   private cardsTask: Promise<CardsJson | undefined> | undefined;
   private loadRun = 0;
   private loadingTimer: ReturnType<typeof setTimeout> | undefined;
+  private waitingTimer: ReturnType<typeof setTimeout> | undefined;
   /** What the loading card says when it shows: the stage loading is at. */
   private loading: { key: TextKey; progress: number } = { key: 'Player.State.Loading', progress: 0.15 };
   private scene: ReplayScene | undefined;
@@ -304,6 +307,7 @@ class Player {
       }),
       // A lost context can come back (a driver reset, a phone in the background): Try again builds a new scene.
       scene.on('webgl-lost', () => { this.fail('webgl-lost'); }),
+      scene.on('waiting', detail => { this.onWaiting(detail === 'start'); }),
     );
     const renders = { baseUrl: pack.baseUrl, renders: packRenders(pack.manifest) };
     this.preview = new HoverPreview(this.doc, this.root, this.canvas, scene,
@@ -345,7 +349,26 @@ class Player {
     }
   }
 
+  /**
+   * The scene waits for a step's textures (a slow link right after the start): past `WAITING_CARD_MS` the loading card,
+   * small, over the frame on screen without dimming it and without catching the pointer; gone once the step goes on.
+   */
+  private onWaiting(on: boolean): void {
+    clearTimeout(this.waitingTimer);
+    this.cover.querySelector('.hp-card--waiting')?.remove();
+    if (!on) return;
+    this.waitingTimer = setTimeout(() => {
+      if (this.state !== 'ready' || this.cover.childElementCount > 0) return;
+      const card = stateCard(this.doc, { title: this.t.t('Player.State.LoadingAssets') });
+      card.classList.add('hp-card--loading', 'hp-card--waiting');
+      card.setAttribute('role', 'status');
+      this.cover.append(card);
+    }, WAITING_CARD_MS);
+  }
+
   private teardownScene(): void {
+    clearTimeout(this.waitingTimer);
+    this.cover.querySelector('.hp-card--waiting')?.remove();
     for (const off of this.unsubscribe) off();
     this.unsubscribe = [];
     this.playback?.dispose();

@@ -602,6 +602,61 @@ describe('frames, textures and the preload of createScene (P4g)', () => {
     scene.dispose();
     other.dispose();
   });
+
+  it('a step that waits for its textures says so (waiting start/end, QA P4g Q2); dispose() during a wait resolves the step', async () => {
+    display();
+    const COMBAT = `${BASE}scene/tex/combat.webp`;
+    const make = fakeView({ disposed: [], uploads: 0 });
+    const view: SceneDeps['view'] = (c, ctx) => {
+      ctx.lazy?.(boardGroup('combat')).tex({ url: COMBAT, scale: [1, 1], offset: [0, 0], clamp: [false, false] });
+      return make(c, ctx);
+    };
+    const o = options();
+    const steps = new StepScenes(o.replay);
+    const combat = o.replay.steps.findIndex((_, k) => steps.snapshot(k).board === 'combat');
+    const tavern = o.replay.steps.findIndex((_, k) => k > 0 && steps.snapshot(k).board === 'tavern');
+    const open = async () => {
+      const created = createSceneWith(canvas, o, { kit, view });
+      await vi.advanceTimersByTimeAsync(0);
+      images.fire(BOARD, 'load');
+      await vi.advanceTimersByTimeAsync(2500);
+      const scene = await created;
+      const heard: string[] = [];
+      scene.on('waiting', (detail) => { heard.push(detail); });
+      return { scene, heard };
+    };
+    const a = await open();
+    await a.scene.show(tavern, { animate: false, speed: 1 });
+    expect(a.heard).toEqual([]);
+    const showing = a.scene.show(combat, { animate: false, speed: 1 });
+    expect(a.heard).toEqual(['start']);
+    // A second command on a step that still waits: one wait, not two.
+    const again = a.scene.show(combat, { animate: false, speed: 1 });
+    expect(a.heard).toEqual(['start']);
+    await showing;
+    images.fire(COMBAT, 'load');
+    await again;
+    expect(a.heard).toEqual(['start', 'end']);
+    await a.scene.show(tavern, { animate: false, speed: 1 });
+    expect(a.heard).toEqual(['start', 'end']);
+    a.scene.dispose();
+    // A command whose textures are there takes over a wait: it ends at once.
+    const b = await open();
+    const waits = b.scene.show(combat, { animate: false, speed: 1 });
+    await b.scene.show(tavern, { animate: false, speed: 1 });
+    await waits;
+    expect(b.heard).toEqual(['start', 'end']);
+    // Disposed during a wait: the step resolves, nothing is drawn later.
+    let shown = false;
+    const pending = b.scene.show(combat, { animate: false, speed: 1 }).then(() => { shown = true; });
+    b.scene.dispose();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(shown).toBe(true);
+    await pending;
+    await vi.advanceTimersByTimeAsync(SHOW_WAIT_MS);
+    expect((b.scene as unknown as { debug: { state(): SceneState } }).debug.state()).toEqual(steps.snapshot(tavern));
+    expect(b.heard).toEqual(['start', 'end', 'start']);
+  });
 });
 
 describe('the frame loop off screen, in a hidden page, after a draw that throws, and the actors built ahead (P4g, review m3)', () => {

@@ -73,6 +73,9 @@ is fetched once; when it does not come the player passes `cards: null` and plays
 does not fetch it either). A part that failed forgets itself: one Try again asks again for every failed part and keeps what came. The
 loading card appears after 160 ms and names the stage loading is at (the replay, then the board and cards). Any
 exception while loading or a step the scene cannot show ends in the `unknown` card, never an endless loading card.
+A step that waits for its textures (the scene's `waiting` event, at most `SHOW_WAIT_MS` 2.5 s) gets a small loading
+card over the frame on screen past `WAITING_CARD_MS` (300 ms): the stage's title, no bar, no veil, `role="status"`; it
+goes as soon as the wait ends (QA P4g Q2).
 
 | State (`data-error`) | When | Action |
 |---|---|---|

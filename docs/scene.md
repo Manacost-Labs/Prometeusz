@@ -103,8 +103,10 @@ await scene.show(1, { animate: true, speed: 2 });   // resolves when the step's 
   frame.
 - A stat number wider than its gem shrinks to `GEM_FIT` 0.58, as UberText fits its box (`m_Width` 0.45, the atlas
   outline on top); set by the recording: "201" is 41 px of 1920x1080, three-digit neighbours do not run together.
-- `on('missing-art' | 'webgl-lost' | 'pack-error', cb)`: a card id without art (once per card), the lost context, a
-  required texture of the tables that failed. Returns the unsubscribe function.
+- `on('missing-art' | 'webgl-lost' | 'pack-error' | 'waiting', cb)`: a card id without art (once per card), the lost
+  context, a required texture of the tables that failed; `waiting` with `start` when a step begins to wait for its
+  textures and `end` when it stops (they came, `SHOW_WAIT_MS` passed or a command took over; a command on a step that
+  waits too gives no second `start`). Returns the unsubscribe function.
 - `dispose()` deletes every texture (cards, stand-ins, fixed, the digit atlas) and the kit's geometry one by one while
   the renderer still knows them, then the actors, the boards' materials and the renderer, and loses the WebGL
   context. Images arriving after it, or after a rejected `createScene`, are dropped: tables and cards alike never
@@ -261,8 +263,9 @@ warm-up compiles every program with the textures only named (`ActorContext.lazy`
 picture, three binds its 1x1 empty texture meanwhile). The first step waits for its own groups and the tavern table;
 everything else loads right after it, in the background. A step whose groups have not all arrived waits for them
 before it starts, at most `SHOW_WAIT_MS` (2.5 s, as the first step; the frame on screen stays, a later command takes
-over); past it the step goes on and a late picture is drawn when it comes, as before P4g. Textures the probes do not
-name (a variant only a real object shows) load when its actor is made, also as before. Every picture has a deadline
+over; the wait is the `waiting` event, the player's loading card past 300 ms); past it the step goes on and a late
+picture is drawn when it comes, as before P4g. Textures the probes do not name (a variant only a real object shows)
+load when its actor is made, also as before. Every picture has a deadline
 (`fetchBlob` in `src/fetch.ts`: `PICTURE_MS`, 30 s, to its headers and as long to its body, counted from the request:
 pictures are handed to the browser at once and may wait in its queue; a line of the scene's own put the steps'
 textures behind later requests); a fixed one past it is `missing-art`, not `pack-error`. `debug.load` waits for all

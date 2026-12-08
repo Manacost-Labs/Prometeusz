@@ -9,7 +9,7 @@ import type { Kit, Part } from '../src/render/kit.ts';
 import type { MatDef } from '../src/render/materials.ts';
 import { drawPartners, drawStepMarks } from '../src/render/marks-draw.ts';
 import { Digits, type BmFont } from '../src/render/numbers.ts';
-import { coinLevels, freeRenderer, msaaFor } from '../src/render/view.ts';
+import { coinLevels, Crossfade, freeRenderer, msaaFor } from '../src/render/view.ts';
 import { templatesOf } from '../src/render/needs.ts';
 import { crossfadeAlpha } from '../src/choreo.ts';
 import { VIDEO } from '../src/timings.ts';
@@ -580,5 +580,60 @@ describe('MSAA by the largest size the canvas can reach (P4g, review m5)', () =>
     expect(msaaFor(3840, 2160, 1)).toBe(false);
     expect(msaaFor(640, 360, 2)).toBe(false);
     expect(msaaFor(1920, 1080, 3)).toBe(false);
+  });
+
+  it('the bounds: DPR 2 is off, 4 Mp is on and one pixel more is off', () => {
+    expect(msaaFor(1527, 858, 1)).toBe(true);
+    expect(msaaFor(1527, 858, 2)).toBe(false);
+    expect(msaaFor(1280, 720, 1.99)).toBe(true);
+    expect(msaaFor(1280, 720, 2)).toBe(false);
+    expect(msaaFor(2000, 2000, 1)).toBe(true);
+    expect(msaaFor(2001, 2000, 1)).toBe(false);
+  });
+});
+
+describe('the board turn: the frame before it, copied (P4g 63e8476, QA P4g Q3)', () => {
+  function renderer() {
+    const log: string[] = [];
+    const r = {
+      copyFramebufferToTexture: (_t: unknown, at: THREE.Vector2) => { log.push(`copy ${String(at.x)},${String(at.y)}`); },
+      setRenderTarget: (t: unknown) => { log.push(t ? 'target' : 'screen'); },
+      clear: () => undefined,
+      render: () => { log.push('render'); },
+      compile: () => undefined,
+    };
+    return { r: r as unknown as THREE.WebGLRenderer, log };
+  }
+  const vp = { x: 8, y: 4, w: 1600, h: 900 };
+  const map = (c: Crossfade): unknown => (c as unknown as { material: { map: unknown } }).material.map;
+  const frame = (c: Crossfade): unknown => (c as unknown as { frame: unknown }).frame;
+
+  it('a kept frame is the picture of the turn: no second draw of the scene; the overlay draws it while it fades', () => {
+    const { r, log } = renderer();
+    const c = new Crossfade();
+    c.size(800, 450, vp);
+    c.keep(r);
+    expect(c.kept).toBe(true);
+    expect(log).toEqual(['copy 8,4']);
+    c.capture(r, new THREE.Scene(), new THREE.PerspectiveCamera());
+    expect(log).toEqual(['copy 8,4']);
+    expect(map(c)).toBe(frame(c));
+    c.overlay(r, 0.5);
+    expect(log).toEqual(['copy 8,4', 'render']);
+    c.overlay(r, 0);
+    c.overlay(r, 0.5);
+    expect(log).toEqual(['copy 8,4', 'render']);
+  });
+
+  it('a turn with no frame kept before it draws the scene into its texture (the fallback); a resize drops the kept frame', () => {
+    const { r, log } = renderer();
+    const c = new Crossfade();
+    c.size(800, 450, vp);
+    c.capture(r, new THREE.Scene(), new THREE.PerspectiveCamera());
+    expect(log).toEqual(['target', 'render', 'screen']);
+    expect(map(c)).not.toBe(frame(c));
+    c.keep(r);
+    c.size(960, 540, { x: 0, y: 0, w: 1920, h: 1080 });
+    expect(c.kept).toBe(false);
   });
 });

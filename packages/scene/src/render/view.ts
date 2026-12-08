@@ -144,7 +144,7 @@ class MarksLayer {
  * combat at CPU x4); without such a frame the scene as it stood is drawn once more into a texture made beforehand
  * (`resize`: the frame's size in CSS px).
  */
-class Crossfade {
+export class Crossfade {
   private target: THREE.WebGLRenderTarget | null = null;
   private frame: THREE.FramebufferTexture | null = null;
   private readonly at = new THREE.Vector2();
