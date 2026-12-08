@@ -115,9 +115,11 @@ await scene.show(1, { animate: true, speed: 2 });   // resolves when the step's 
   `_Layer1_Blend` where the mask's channel is, its UV moved by the flow map in two phases (`LAYER1_GLSL`; the vertex
   program is not read: speeds by the recording, 14:46).
 - An attacking minion is outlined in red from its rise to its impact (`Obj.outline`, recording 841-880, 1058-1061): a
-  band about 13 px of a 150 px minion around its card's oval, under the card. The client draws the card's silhouette
-  into `CardStateMgr/Highlight` (`HighlightState`, `Custom/Selection/Highlight`); the silhouette and the attack's red are
-  code, not in the pack: the band follows the oval of `Card_InPlay_Ally/Mesh` instead.
+  band about 13 px of a 150 px minion around its card's oval, under the card, its outer edge frayed into a dozen soft
+  glowing tongues that stream out (P4i): the client's highlight flare (`HighlightYellow`'s `_FlareTex`, GenFX_Lines),
+  stretched around the oval and moved by the idle clock (still under reduced motion). The client draws the card's
+  silhouette into `CardStateMgr/Highlight` (`HighlightState`, `Custom/Selection/Highlight`); the silhouette and the
+  attack's red are code, not in the pack: the band follows the oval of `Card_InPlay_Ally/Mesh` instead.
 - Gold: `n/m` in its plaque and the coins of `Resource_Coin` in the rack from the bone `ManaCrystalMgr`, ten at most,
   30 px apart: the spent ones dull (0.44 of a bright one, recording 0/6 and 16/19).
 - Trinkets stand in the client's zones (`Zone_Friendly_BG_Trinket1/2`, scale 0.7; the quest reward in its own zone) as
@@ -165,8 +167,11 @@ steps after it up to the next turn of the table (our own one: the end step): the
 until the table turns (video 880.183 -> 881.15). Knocked out is read off the fight's end in the log, not the damage
 (review P4h M1): the hero's health and armor are gone in the combat end's frame, or it dies right after `f` (`V
 DAMAGE`, `Y` before the next step line), and it was alive when the combat started (a knocked-out player's ghost, at
-0, still fights; a damage written before `f` that leaves health is no knock-out). A hero dying before `f` (`Y` then
-`f`, 7 of 13 knock-outs in the owner's games) leaves in the step before, as before P4h, without the explosion.
+0, still fights; a damage written before `f` that leaves health is no knock-out). A hero the fight kills before `f`
+(the hit's `V DAMAGE` and `Y` in `M DEATHS` steps before `f`: 7 of the 13 hero deaths in the owner's games, P4i) is
+knocked out by the combat end too: from the first frame that shows it dead to the combat end its snapshot holds it as
+it last was alive (`FrameContext.held`), so it takes the hit and explodes as when `f` comes first. A side that did not
+lose by `f`, a ghost dead at the combat's start and a hero that keeps health are never knocked out.
 
 Stat colours: attack above the card's base is green, damaged health red (over green), the rest white; the base is
 the golden card's when the card is golden (`cards.json` of the pack).
@@ -215,7 +220,8 @@ keyword spells' FSM), frames of the video, or the design's starting value where 
 | Hero's stop | 1.17 short of the other hero | video frame 1153 (QA P4c, 1:1 grid): the attacker's center at y ≈ 263 px, the arch at 190, the base at 337 |
 | Hero's height at the impact | 1.0 above the table (`HERO_HIT_LIFT`) | video frame 1153: its arch over the other hero's portrait; the clip's own height is 0 from 0.167 s |
 | Hero's impact to the turn to the tavern | 800 | video 1153 -> 1203 (0.82-0.85 s) |
-| ...a hero it knocks out: hidden with its splat at its State 3 | 450 | video 879.733 -> 880.183 (`Card_Play_Hero_EndGame_Lose_Impact` State 3 hides the actor) |
+| ...a hero it knocks out: hidden with its splat, the socket's orange plate and the cracks shown | 450 | video 879.733 -> 880.183 |
+| ...its debris together, `Card_Play_Hero_EndGame_Lose_Impact` State 3 | 500 | video 880.233 (P4i: three frames after the portrait went) |
 | ...and the table stays while the debris fly | 1420 | video 879.733 -> 881.15, the turn at 881.167 (P4h; review P2g M1) |
 | A combat end with damage: on each survivor of the winner its stars, they fly to the winner's attack gem and burst there, the hero rises once the last burst has faded | survivors 65 apart, stars grown at 600, hover 350, burst 500 later; the hero rises 300 after the last burst, which shows at its gem while it is in its place (878.5 -> 878.75; `endRoundLead(n)` = 1750 + 65 per survivor past the first), without particles.json it does not wait (920 as before) | `Bacon_EndRound_BuffHeroAttack_Impact_Variable` (leave 1.9-2.14 s, burst 2.4 s); video 876.27-876.53 (one survivor's six stars, one after another), combat 1 18.58 -> 18.93 (hover); 878.1 -> 878.5 -> 879.75 is longer (not fitted) |
 | ...of it the `CombatEnd` after the hero's own `Attack` step | 150 | our split of the 800 between the two steps |
@@ -361,14 +367,17 @@ it); a death's debris as the portrait goes (`Card_Play_Ally_Death` 0.5 s after i
 (never before it, and after a turn of the table over the new table); a minion played from the hand likewise; Bob's new
 row none (the recording shows neither motes nor dust around it, 659.3-660.5 s and 20.0-21.6 s; QA K3b m16); a buff's
 sparks with its pulse (looping motes stopped at 1.2 s);
-taunt and windfury gained; a trigger's star; a purchase's coin from our hero to Bob and its burst there (`coins.buy`, its
-coin a mesh as the sale's); a sale's coins bursting on our hero (`sell`, video 189.617); a freeze over
-Bob's row and the mist of each frozen offer; a triple coming together in the hand; at a combat end with damage
+taunt and windfury gained; a trigger's star; a purchase's coin from our hero to Bob and its burst there once the card
+is in the hand (`coins.buy`, its coin a mesh as the sale's; the burst 0.23 s after the card's flight, `PART.buyCoin`,
+QA P4h: 2098-2102 -> 2114); a sale's coins bursting on our hero (`sell`, video 189.617); a freeze over
+Bob's row with the frost nova's ring sweeping the table from the freeze button (`freeze`'s `ShockwaveRing_mesh` by its
+clip, its `_Intensity` fading; 60.97-61.4) and the mist of each frozen offer; a triple coming together in the hand; at a combat end with damage
 one end-of-round effect per survivor of the winner (its tier the run, the opponent's run has one; its hover cut by a
 warp of the effect's clock, a pure function), the burst at the winner's attack gem, the hero's hit once the last
-burst has faded (the hero's impact table by the damage) and a knocked-out hero: `hero.death` starts its State 3 (the
-FSM's `show` hiding the actor: 0.5 s in the P2g data, 0 before; `fxTimes`) where the choreography hides the hero,
-0.45 s after the hit, with the debris of the hero's frame and portrait (meshes, `HeroExplode`; no crater, below) and
+burst has faded (the hero's impact table by the damage) and a knocked-out hero: `hero.death`'s State 3 (the FSM's
+`show` hiding the actor: 0.5 s in the P2g data, 0 before; `fxTimes`) three frames after the choreography hides the
+hero, 0.5 s after the hit (its State 2's cracks over the plate until then), with the debris of the hero's frame and
+portrait (meshes, `HeroExplode`; no crater, below) and
 the table held 1.42 s after the hit (review P2g M1, QA P2g Q2); a sale's coin from Bob to our hero (`coins.sell`, its
 moves in the world: the effect at the origin, the coin from where its container was put in its first frame); a triple's copies flying together (`triple.merge`, riding each) and the
 golden card coming out (`triple.spawn`). The event's seed is a hash of (step,
@@ -406,14 +415,27 @@ fit to the shield's ring, not known of Unity; cones, circles and the donut stay 
 x1). The divine shield's break is drawn at 0.73 of its size (`SHIELD_FIT`): the client's
 data at the actor's scale give 1.37x the recording's broken ring (87 -> 100 -> 102 px over 15.833-15.900 s); QA K3a
 found the same 1.4x in R5's prototype on the same data. The cause is not found (the impact flare needs its size over
-lifetime multiplier as written; without it the flare is 17 px where the recording has 100-150).
+lifetime multiplier as written; without it the flare is 17 px where the recording has 100-150). Systems drawn otherwise
+than their data (`SEEN_AS`, `fx/world.ts`, P4i): a knocked-out hero's sparks a fifth as many and pale yellow (880.3-881.0:
+about a dozen pale dots against 50-100 orange `GenFX_ManaMotes1`); a hero's hit flash (`hero.impact`'s
+`FX_Flare1_new`) 2.3x as wide: the same prefab as a minion's, whose flash the recording matches (881-882: 160 px), is
+≈400 px wide at a hero (879.717-879.767). The cause is not found.
+
+**Meshes of the effects** (`MESH_EFFECTS`, `fx/nodes.ts`): the prefab root stands at the event's place with its own
+scale, as the particles' (the frost nova's root keeps the world position it was authored at); a node's clip
+`_Intensity` fades its materials (`uFade`, against the clip's first key). Not drawn: the crater, and what the client
+renders into a texture first (`freeze`'s `Root/Offscreen` wipe and its `PlaySurface_*`: the white band over Bob's row
+of 61.27-61.7 is not drawn). `Hero/Additive/AdditivePower` (the cracks, `_Diffuse`) and `Hero/AddMultiply` without an
+`_FxTex` (the frost ring) have materials of their own (допущение: the programs are not read).
 
 ### P4h: by the recording, not the data
 
 Where the recording and the client's data part, the scene follows the recording (the brief's rule):
 
 - `hero.death`'s crater (`EndGame_CraterPlayer`, a brown blast) is not drawn: the knocked-out opponent's socket shows
-  the board's own surface (880.2-881.15). Its debris are drawn with their clip; a mesh whose clip did not load is not
+  BaconBoard's orange back plate (`HeroBackPlate_opponent`, `HeroBackplateB`; 880.2-881.15). The combat table has it
+  switched off in its prefab (no renderer in the pack), so the combat draws the tavern's plates, as a decal: their top
+  stands above the hero zone's point where the cracks and debris start (P4i). Its debris are drawn with their clip; a mesh whose clip did not load is not
   drawn (its rest pose is the whole hero; review P4h M2).
 - `hero.spawn` / `hero.spawn.opponent` are not played: their data hide the actor 0.68 s behind a glow, the recording
   shows the hero card from 7.8 on. The white-blue sparks of 7.9-8.2 have no source in the pack.
@@ -424,7 +446,8 @@ Where the recording and the client's data part, the scene follows the recording 
 - Refresh: the old row is hidden at once (`refresh.out` lifts it 0.25 s); the new row comes from under Bob as measured
   (`fromBob`: the client's missile from the button is not seen), its size and height by `refresh.in`'s clip
   `Bacon_MinionSwap_SpawnIn` and its tier flags at the spell's `Action Impact` (0.8 s), as the recording has them (QA on
-  hs-assets-next); not the clip's wobble (three random variants), not the dust at 0.8 s (none in 659.3-660.5).
+  hs-assets-next), with the clip's wobble (`SPAWN_IN_TURN`: one of its three variants per offer by the card's id, where
+  the FSM draws at random; P4i); not the dust at 0.8 s (none in 659.3-660.5).
 - `hero.death`'s dust wave, rubble, glowing debris and the smoke left on the crater are not drawn (`NOT_SEEN`,
   `fx/world.ts`): 880.25-881.15 shows the debris, the flare and a few sparks only.
 - The `material` op (the triple's glow `_Intensity`) is not drawn: its glow is the particles of `triple.merge/spawn`.
@@ -487,7 +510,10 @@ is a dark disc with the number, Bob's minions carry no flag).
 client's data:
 
 - **Hero choice** (`Choice` step, `HERO`): the offered heroes (`hero.choice`) with their ribbons and names, the armor
-  shield (its number from the pick on, for the hero the file shows), Reroll with its token until the pick, the banner,
+  shield with its number from the start (the hero the file shows its own, the others cards.json's `armor`, P2h; none at
+  0 or unknown: no empty shield), Reroll with its token until the pick, the free reroll's green 0 on the token (its
+  `CostText`, the armor's picture of 0 tinted; the price after a reroll is not in the file), its word kept right of the
+  token ("Заменить" shrinks into the room; P4i), the banner,
   Confirm grey until the pick and blue after it, the table darkened; after the pick the others go and the picked hero
   comes down onto ours.
 - **Discover, trinket, quest** (`Choice` step): the card renders in a row with the green line of a card to pick, the
