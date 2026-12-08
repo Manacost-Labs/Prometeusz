@@ -70,11 +70,10 @@ why = "the Legendary hero frame (its own mesh Rarity_Hero_Frame_Legendary): a LE
 
 [actors."hero.deity"]
 prefab = "Card_Play_Hero_Deity_Sigil"
-root_identity = false
 include_inactive = ["Deity_Medallion"]
 exclude = ["Bones"]
 animate = false  # RootObject plays the hero trigger's controller (Card_Play_Hero_Trigger_Root): every curve of its Spawn and Shatter clips moves a node of Card_Play_Hero_Trigger (Card_InPlay_Trigger_Spawn/Mesh_Echo, ...) the sigil has not
-why = "P2i: the stone medallion over a hero (Sigil_Deity: the eye with tentacles; video 20.5 s and 34-190 s over ours, 858 s ours in combat, 880.6 s over the opponent's socket). The prefab is a BaconTriggerProgressSpell (quest progress tags, ProgressText 0/3 off) whose root stands in world space over Zone_Friendly_Hero (m_SetParentToLocation 0): the root is kept, not replaced; the opponent's sits at the same offset from Zone_Opposing_Hero. Deity_Medallion is off until its FSM's Spawn state; no CardDef, DBF row or Battlegrounds prefab names the prefab (by name or GUID 19d47bb9f2c408948b0d988a7c80b83c): the code spawns it, when is not read"
+why = "P2i: the stone medallion over a hero (Sigil_Deity: the eye with tentacles; video 20.5 s and 34-190 s over ours, 858 s in combat, 880.6 s over the opponent's). The actor of an entity with BACON_DEITY_SIGIL (4922), an objective in its player's secret zone (code: ActorNames picks this prefab, ZoneSecret gives it the slot of a secret: the zone's own place for the first card, plus the hero frame's secret zone offset). A BaconTriggerProgressSpell (quest progress tags, ProgressText 0/3 off); Deity_Medallion is off until its FSM's Spawn state"
 
 [actors.bob]
 prefab = "Card_Play_Guide"

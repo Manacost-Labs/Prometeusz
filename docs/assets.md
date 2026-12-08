@@ -399,7 +399,7 @@ extended to place actors and spells (below).
   - `transforms`: every GameObject in walk order: `path`, `parent` (index, -1 for a prefab root), local `p` (x, y, z),
     `r` (quaternion x, y, z, w), `s`, `active` (the GameObject's own flag in the prefab), `layer`. Clip curves and FSM
     node references resolve through `path`. Actors are templates: their root's own `p`/`r`/`s` are not applied (the
-    player puts the root in a slot), but for `hero.deity`, which stands in world space (below). Boards and spells keep it: a spell goes under the actor root with its prefab's
+    player puts the root in a slot). Boards and spells keep it: a spell goes under the actor root with its prefab's
     root transform (`Actor.LoadSpell`, code), so its `m` is relative to the actor root. A board of two prefabs (the
     combat board and BaconBoard's parts) has two roots.
   - `nodes`: renderers: `path`, `t` (transform index), `mesh` (id), `mats` (material id per submesh, null when the
@@ -646,16 +646,18 @@ Actors in practice:
   stands at `Highlight_Card_Plane` of the actor (`m_RenderQueueOffset` 3000 in the behaviour). Which state the code
   sets when is code: 47 for the attacker is the name's reading, not a read rule.
 - **Deity sigil** (`hero.deity`, `Card_Play_Hero_Deity_Sigil`, P2i): the stone medallion over a hero (`Sigil_Deity`:
-  an eye with tentacles; video 20.5 s and 34-190 s over ours, 858 s in combat, 880.6 s over the opponent's socket).
-  Its root keeps the prefab's own transform: world (-7.775, 0.472, -6.93), over `Zone_Friendly_Hero` (the prefab is a
-  `BaconTriggerProgressSpell` with `m_SetParentToLocation` 0); the opponent's stands at the same offset from
-  `Zone_Opposing_Hero`. `Deity_Medallion` (the disc: `Card_HeroPower_HeroClass` rim and `Card_InPlay_Sigil_Deity_mat`,
+  an eye with tentacles; video 20.5 s and 34-190 s over ours, 858 s in combat, 880.6 s over the opponent's). It is
+  the actor of an entity with `BACON_DEITY_SIGIL` (tag 4922), an objective in its player's secret zone: the client's
+  code picks this prefab for such an entity and lays it out as a secret, the first card at the zone's own place
+  (`layout.zones.Zone_Friendly_Secret` (-7.786, 0.528, -6.946), `Zone_Opposing_Secret` (-7.754, 0.528, -0.071)) plus
+  the hero frame's secret zone offset (`CustomHeroFrameBehaviour`, code, not read). An actor template: the scene puts
+  its root at that place. `Deity_Medallion` (the disc: `Card_HeroPower_HeroClass` rim and `Card_InPlay_Sigil_Deity_mat`,
   and its shadow) is exported visible, without its Animator (`animate = false`: it plays the hero trigger's
-  controller, whose clips move only nodes of `Card_Play_Hero_Trigger`); its FSM's `Spawn` state shows it, with the
-  `FX_StarBurst` and `RootShadowVFX` systems (listed in `particles`, not exported as an effect) and the progress text
-  `ProgressText` ("0/3", off). No CardDef, DBF row or Battlegrounds prefab names the prefab (searched by name and by
-  its GUID `19d47bb9f2c408948b0d988a7c80b83c`): the code spawns it, and when is not read; the video shows it on
-  both heroes from the first tavern turn of a game whose heroes are deities' (Battlegrounds 37.2's Deities).
+  controller, whose clips move only nodes of `Card_Play_Hero_Trigger`); its FSM's `Spawn` state shows it in the
+  client, with the `FX_StarBurst` and `RootShadowVFX` systems (listed in `particles`, not exported as an effect) and
+  the progress text `ProgressText` ("0/3", off). The picture is the prefab's own (no portrait slot): one sigil for
+  every deity; which Old God the lobby has is the game entity's `BACON_GLOBAL_OLD_GOD_DBID` (4902), the banner's
+  medallion. A replay needs the sigil entity (or that tag) to show it.
 - **Hero backplates in combat** (P2i): `boards.combat` carries `Bacon_Wrapper/Bacon/Board_BRM/HeroBackPlate_player`
   (`HeroBackplateA`, white marble) and `HeroBackPlate_opponent` (`HeroBackplateB`, orange marble), hidden
   (`visible: false`): the prefab keeps them off and nothing switches them on (no field of `BaconBoard` or the board
