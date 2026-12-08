@@ -52,6 +52,17 @@ export const CLIENT = {
   heroTilt: 32.9,
   /** ...and is upright again 0.083 s later (0.25 s). */
   heroTiltBack: 83,
+  /**
+   * `GameStart_HeroSocketIn_player` (clips.json `named`, 37.2, 1.53 s): our hero from high above its socket into it, as
+   * [ms, x, y, z] of the root's position keys (from the socket; still from 0.467 s but for a settle of 0.06)...
+   */
+  socketIn: [[0, -1.367, 9.967, 1.25], [100, -1.284, 9.967, 1.301], [133, -1.174, 9.682, 1.255], [167, -1.003, 8.905, 1.13],
+    [200, -0.794, 7.748, 0.952], [233, -0.57, 6.326, 0.742], [267, -0.356, 4.752, 0.526], [300, -0.174, 3.14, 0.325],
+    [333, -0.048, 1.604, 0.165], [367, 0, 0.483, 0.068], [400, 0, 0.373, 0.029], [467, 0, 0.09, 0], [833, 0, 0.086, 0],
+    [1333, 0, 0.038, 0], [1533, 0, 0, 0]],
+  /** ...and its rotation keys as Unity Euler angles [ms, about X, about Z]: leaning up to 30.6° as it falls, upright at 0.467 s. */
+  socketInTurn: [[0, 0, 0], [33, 6.1, -4.2], [67, 17.7, -12.1], [100, 24.7, -16.1], [133, 26.2, -15.4], [300, 30.4, -2.5],
+    [333, 30.6, -0.7], [367, 30.6, 0], [400, 22.7, 0], [433, 7.9, 0], [467, 0, 0]],
   /** `HeroAttack_Attack_Opponent`: the opponent's hero comes down from 4.92 (0 s)... */
   heroHighOpponent: 4.92,
   /** ...leaning the other way, to -45.7° about X (rotation x -0.388 at 0.15 s). */
@@ -206,11 +217,20 @@ export const KIND_MS: Readonly<Record<StepKind, number>> = {
   End: 1000,
 };
 
+/**
+ * A triple (`Bacon_TripleMerge_Impact_MergeMinion`, `Bacon_TripleMerge_CustomSpawn`, P2g): each copy flies to
+ * `CenterPoint` (world (-7.92, 4, -4.44)) in 0.3 s, turned upright in 0.2 s, hidden at 0.35 s (Goldenize); the golden
+ * card is set there, shown and moves to its slot in the hand in 0.35 s.
+ */
+export const TRIPLE = { center: [-7.92, 4, -4.44], fly: 300, turn: 200, gone: 350, spawn: 350 } as const;
+
 /** Parts of steps (design §П1 unless named as client data or video frames above). */
 export const PART = {
   /** A bought card on its way to the hand once released: recording 34.3 -> 34.6 s (0.2-0.3 s); the drag is the player's. */
   buyFlight: 250,
   sellFlight: 450,
+  /** A sale's coin (`coins.sell`: 0.3 s from Bob to our hero) lands: the gold changes then (P2g data). */
+  sellCoin: 300,
   playFlight: 350,
   playLand: 200,
   playImpact: 450,

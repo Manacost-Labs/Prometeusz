@@ -323,6 +323,8 @@ function build(tl: Timeline, step: BgStep, index: number, times: FxTimes): FxEve
   if (kind === 'Sell' && actor) {
     const o = prev.objects[actor];
     if (o) add('sell', actor, 0, placeOf(o));
+    // `supers.sell`'s friendly area: the coin from Bob to our hero, its moves in the world's space (P2g).
+    add('coins.sell', '', 0, { at: [0, 0, 0], yaw: 0, scale: 1 });
   }
   if (kind === 'Freeze') {
     const frozen = Object.values(next.objects).filter((o) => o.frozen && prev.objects[o.key]?.frozen === false && o.kind === 'minion');
@@ -331,10 +333,22 @@ function build(tl: Timeline, step: BgStep, index: number, times: FxTimes): FxEve
       frozen.sort((x, y) => x.x - y.x).forEach((o, i) => { add('frozen', o.key, KIND_MS.Freeze / 2 + i * 60, placeOf(o)); });
     }
   }
-  // A triple: the golden card comes together in the hand.
+  // A triple: each copy flies to CenterPoint with its glow (`triple.merge`, its run `hand` for a card in the hand), the
+  // golden card comes out of it (`triple.spawn`), as the choreography moves them (lane `triple`, P2g).
+  const merged = new Set<string>();
+  for (const tr of tl.tracks) {
+    if (tr.lane !== 'triple' || tr.prop !== 'x' || merged.has(tr.key)) continue;
+    merged.add(tr.key);
+    const o = prev.objects[tr.key] ?? next.objects[tr.key];
+    if (!o) continue;
+    const path = pathOf(tl, tr.key, tr.start);
+    if (tr.key in next.objects) add('triple.spawn', tr.key, tr.start, placeOf(sampler.at(tr.key, tr.start) ?? o), { motion: () => path });
+    else add('triple.merge', tr.key, tr.start, placeOf(o), { motion: () => path, ...(o.kind === 'hand' ? { run: 'hand' } : {}) });
+  }
+  // A golden card the choreography did not bring out of its copies comes together in the hand.
   for (const o of Object.values(next.objects)) {
     // After a turn of the table (a triple at the start of a turn): over the tavern (QA K3b Q11).
-    if (o.kind === 'hand' && o.golden && !(o.key in prev.objects)) add('triple.merge', o.key, turn ?? 0, placeOf(o), { run: 'hand' });
+    if (o.kind === 'hand' && o.golden && !(o.key in prev.objects) && !merged.has(o.key)) add('triple.merge', o.key, turn ?? 0, placeOf(o), { run: 'hand' });
   }
 
   // The combat's end: the hero's hit by the damage, and a hero knocked out by it.

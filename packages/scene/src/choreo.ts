@@ -3,7 +3,9 @@ import { ease, type Ease } from './easing.ts';
 import { FRIENDLY_PLAY, HERO_HIT_LIFT, HERO_STOP, MINION_STOP, OPPOSING_HERO, type Vec3 } from './layout.ts';
 import { NUM_PROPS, STEP_PROPS, type GlobalProp, type NumProp, type Obj, type SceneState, type StepProp } from './model.ts';
 import { choreoScreens } from './screens/choreo.ts';
-import { CLIENT, endRoundLead, KIND_MS, PART, PAUSE, VIDEO } from './timings.ts';
+import { roleOf } from './screens/objects.ts';
+import { SCREEN_MS } from './screens/timings.ts';
+import { CLIENT, endRoundLead, KIND_MS, PART, PAUSE, TRIPLE, VIDEO } from './timings.ts';
 
 // A step's animation is a set of tracks over the still scenes before and after it (design.md §П1, AC10, AC11):
 // every track names one field of one object, so the scene at any time is a pure function of the timeline and the
@@ -15,7 +17,9 @@ export type Lane =
   | 'flash' | 'windup' | 'lunge' | 'impact' | 'damage' | 'shield' | 'death' | 'summon' | 'shift' | 'pulse' | 'stat'
   | 'main' | 'appear' | 'leave' | 'choice' | 'leaders' | 'board' | 'tail' | 'carry'
   // A hero knocked out at the combat's end: hidden as its crater opens.
-  | 'crater';
+  | 'crater'
+  // The copies of a triple flying together and the golden card coming out of them.
+  | 'triple';
 
 /** Lanes that do not lengthen their step; the lane `carry` holds what the step before handed over. */
 const LINGER: ReadonlySet<Lane> = new Set(['damage', 'shield', 'tail', 'carry']);
@@ -443,16 +447,12 @@ function choreoTavern(b: Builder, step: BgStep, kind: StepKind, t: Times): void 
       break;
     }
     case 'Sell': {
-      if (actor && b.before(actor) && !b.after(actor)) {
-        const a = b.before(actor) as Obj;
-        b.add(actor, 'x', 0, PART.sellFlight, a.x, OPPOSING_HERO.center[0], 'inOutQuad', 'main');
-        b.add(actor, 'z', 0, PART.sellFlight, a.z, OPPOSING_HERO.center[2], 'inOutQuad', 'main');
-        b.add(actor, 'lift', 0, PART.sellFlight, 0, 0.8, 'outQuad', 'main');
-        b.add(actor, 'scale', 0, PART.sellFlight, a.scale, a.scale * 0.5, 'inQuad', 'main');
-        b.add(actor, 'alpha', PART.sellFlight - 150, 150, 1, 0, 'linear', 'main');
-      }
-      t.shift = 200;
-      b.global('gold', PART.sellFlight, 'main');
+      // `Bacon_Sell_Impact_MinionAnim` (`supers.sell`, P2g): the sold minion is hidden at once and its coins burst
+      // where it stood (fx `sell`); no flight to Bob (the drag is the player's hand). The coin of `coins.sell` flies to
+      // our hero in 0.3 s and the gold changes as it lands.
+      if (actor && b.before(actor) && !b.after(actor)) b.add(actor, 'alpha', 0, 0, 1, 0, 'step', 'main');
+      t.shift = 0;
+      b.global('gold', PART.sellCoin, 'main');
       break;
     }
     case 'Play': {
@@ -542,15 +542,17 @@ function choreoTavern(b: Builder, step: BgStep, kind: StepKind, t: Times): void 
       break;
     }
     case 'TurnStart': {
-      // The table turns over in 0.13 s, then Bob hands out his row.
-      const half = VIDEO.boardTurn / 2;
-      for (const key of goneKeys(b, (o) => o.side === 'O')) b.leave(key, 0, half, 0, 'leave');
+      // The table turns over in 0.13 s, then Bob hands out his row. After the hero choice the game first brings our
+      // hero into its socket in the dark: the table lights up 1.3 s after the pick (P4h, recording 7.6 -> 8.9).
+      const intro = Object.keys(b.prev.objects).some((k) => roleOf(k) === 'hero' && !(k in b.next.objects)) ? SCREEN_MS.intro.light : 0;
+      const half = intro + VIDEO.boardTurn / 2;
+      for (const key of goneKeys(b, (o) => o.side === 'O')) b.leave(key, intro, VIDEO.boardTurn / 2, 0, 'leave');
       b.global('board', half, 'board');
       b.global('phase', half, 'board');
       for (const key of ['bob', 'btn:upgrade', 'btn:refresh', 'btn:freeze']) {
-        if (b.after(key) && !b.before(key)) b.enter(key, half, half, 0, 'main');
+        if (b.after(key) && !b.before(key)) b.enter(key, half, VIDEO.boardTurn / 2, 0, 'main');
       }
-      fromBob(b, newKeys(b, ROW_KINDS, 'B'), VIDEO.boardTurn);
+      fromBob(b, newKeys(b, ROW_KINDS, 'B'), intro + VIDEO.boardTurn);
       b.global('gold', half, 'main');
       b.global('tier', half, 'main');
       t.enter = half;
@@ -638,6 +640,33 @@ function choreoCombat(b: Builder, step: BgStep, kind: StepKind, t: Times, heroHi
     }
     default:
       break;
+  }
+}
+
+/**
+ * A triple made in the step (copies of a card gone, its golden card new in our hand): each copy flies to
+ * `CenterPoint` and is hidden there, the golden card comes from there to its slot (`TRIPLE`, P2g data; lane `triple`).
+ * The golden card of a minion is its id with `_G` (the pool since 2022); another id is not matched.
+ */
+function triples(b: Builder): void {
+  for (const z of Object.values(b.next.objects)) {
+    if (z.kind !== 'hand' || !z.golden || z.key in b.prev.objects) continue;
+    const base = z.cardId.endsWith('_G') ? z.cardId.slice(0, -2) : null;
+    const copies = goneKeys(b, (o) => !o.golden && o.cardId === base && (o.side === 'L' || o.side === 'B') && !b.has(o.key, 'alpha'));
+    if (copies.length < 2) continue;
+    for (const key of copies) {
+      const a = b.before(key) as Obj;
+      b.add(key, 'x', 0, TRIPLE.fly, a.x, TRIPLE.center[0], 'linear', 'triple');
+      b.add(key, 'y', 0, TRIPLE.fly, a.y, TRIPLE.center[1], 'linear', 'triple');
+      b.add(key, 'z', 0, TRIPLE.fly, a.z, TRIPLE.center[2], 'linear', 'triple');
+      if (a.rot !== 0) b.add(key, 'rot', 0, TRIPLE.turn, a.rot, 0, 'linear', 'triple');
+      b.add(key, 'alpha', TRIPLE.gone, 0, 1, 0, 'step', 'triple');
+    }
+    b.add(z.key, 'alpha', 0, 0, 0, 0, 'step', 'triple');
+    b.add(z.key, 'alpha', TRIPLE.gone, 0, 0, 1, 'step', 'triple');
+    b.add(z.key, 'x', TRIPLE.gone, TRIPLE.spawn, TRIPLE.center[0], z.x, 'linear', 'triple');
+    b.add(z.key, 'y', TRIPLE.gone, TRIPLE.spawn, TRIPLE.center[1], z.y, 'linear', 'triple');
+    b.add(z.key, 'z', TRIPLE.gone, TRIPLE.spawn, TRIPLE.center[2], z.z, 'linear', 'triple');
   }
 }
 
@@ -746,6 +775,7 @@ export function choreograph(prev: SceneState, step: BgStep, next: SceneState, ct
   else choreoTavern(b, step, kind, times);
   // The hero choice, the offered cards, the end screen and the combat table's corners (screens/).
   choreoScreens(b, step);
+  if (step.frame.phase !== 'Combat') triples(b);
 
   // Damage numbers and popped shields from the impact (or the action's end).
   const own = ownLength(step, heroAttack, heroHitBefore, times.lead, times.knocked);

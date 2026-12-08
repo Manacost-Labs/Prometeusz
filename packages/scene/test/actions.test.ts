@@ -1,11 +1,13 @@
+import type { BgStep } from '@hearthpulse/hpr';
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { sceneAt } from '../src/choreo.ts';
+import { fxEvents } from '../src/fx/index.ts';
 import { createActor, type ActorContext } from '../src/render/actors.ts';
 import type { Kit } from '../src/render/kit.ts';
 import { Digits } from '../src/render/numbers.ts';
 import { StepScenes } from '../src/scene.ts';
-import { CLIENT } from '../src/timings.ts';
+import { CLIENT, TRIPLE } from '../src/timings.ts';
 import { synthetic } from './fixtures.ts';
 
 // P4h: the steps' own looks by the recording and the client's data (items 5-7, 9).
@@ -60,5 +62,46 @@ describe('the attacking minion\'s red outline (QA P4f: recording 841-880, 1058-1
     expect(band()?.position.y).toBeLessThan(0.011);
     a.apply({ ...o, outline: 0 });
     expect(band()?.visible).toBe(false);
+  });
+});
+
+describe('the tavern actions by the client\'s data (P2g supers)', () => {
+  const tavern = synthetic([
+    'E 1 L PLAY 0 TB_BaconShop_HERO_01 HERO HEALTH=30', 'T 1 10', 'V L RESOURCES 4',
+    'E 6 L PLAY 1 BG28_300 MINION ATK=1 HEALTH=1 TECH_LEVEL=1',
+    'E 20 L PLAY 2 BG31_330 MINION ATK=2 HEALTH=1 TECH_LEVEL=1', 'E 21 L PLAY 3 BG31_330 MINION ATK=2 HEALTH=1 TECH_LEVEL=1',
+    'E 22 B PLAY 1 BG31_330 MINION ATK=2 HEALTH=1 TECH_LEVEL=1',
+    'M SELL 6', 'X 6', 'V L RESOURCES_USED 0',
+    'M BUY 22', 'V L RESOURCES_USED 3', 'X 20', 'X 21', 'X 22', 'E 24 L HAND 0 BG31_330_G MINION ATK=4 HEALTH=2 TECH_LEVEL=1 PREMIUM=1',
+  ]);
+  const steps = new StepScenes(tavern, undefined, false);
+  const sell = tavern.steps.findIndex((s) => s.frame.kind === 'Sell');
+  const buy = tavern.steps.findIndex((s) => s.frame.kind === 'Buy');
+
+  it('a sale: the minion hidden at once (no flight to Bob), its coins where it stood, the coin to our hero', () => {
+    const tl = steps.timeline(sell);
+    expect(sceneAt(tl, 1).objects.c6).toBeUndefined();
+    const fx = fxEvents(tl, tavern.steps[sell] as BgStep, sell);
+    expect(fx.find((e) => e.effect === 'sell')?.place.at).toEqual([steps.snapshot(sell - 1).objects.c6?.x, steps.snapshot(sell - 1).objects.c6?.y, steps.snapshot(sell - 1).objects.c6?.z]);
+    expect(fx.find((e) => e.effect === 'coins.sell')).toMatchObject({ start: 0, place: { at: [0, 0, 0], yaw: 0, scale: 1 } });
+  });
+
+  it('a triple: the copies fly to CenterPoint and are gone at 0.35 s, the golden card comes out of it to its slot in 0.35 s', () => {
+    const tl = steps.timeline(buy);
+    const at = (t: number, key: string): { x: number; y: number; z: number; alpha: number } | undefined => {
+      const o = sceneAt(tl, t).objects[key];
+      return o ? { x: o.x, y: o.y, z: o.z, alpha: o.alpha } : undefined;
+    };
+    for (const key of ['c20', 'c21', 'c22']) {
+      expect(at(TRIPLE.fly, key)).toMatchObject({ x: TRIPLE.center[0], y: TRIPLE.center[1], z: TRIPLE.center[2], alpha: 1 });
+      expect(at(TRIPLE.gone, key)).toBeUndefined();
+    }
+    expect(at(TRIPLE.gone - 1, 'c24')?.alpha).toBe(0);
+    expect(at(TRIPLE.gone, 'c24')).toMatchObject({ x: TRIPLE.center[0], y: TRIPLE.center[1], z: TRIPLE.center[2], alpha: 1 });
+    const slot = steps.snapshot(buy).objects.c24;
+    expect(at(TRIPLE.gone + TRIPLE.spawn, 'c24')).toMatchObject({ x: slot?.x, z: slot?.z });
+    const fx = fxEvents(tl, tavern.steps[buy] as BgStep, buy);
+    expect(fx.filter((e) => e.effect === 'triple.merge').map((e) => [e.key, e.run ?? '']).sort()).toEqual([['c20', ''], ['c21', ''], ['c22', '']]);
+    expect(fx.find((e) => e.effect === 'triple.spawn')).toMatchObject({ key: 'c24', start: TRIPLE.gone });
   });
 });

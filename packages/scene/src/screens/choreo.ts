@@ -7,7 +7,7 @@ import type { Lane, Val } from '../choreo.ts';
 import type { Ease } from '../easing.ts';
 import { FRIENDLY_HERO } from '../layout.ts';
 import type { GlobalProp, NumProp, Obj, SceneState, StepProp } from '../model.ts';
-import { VIDEO } from '../timings.ts';
+import { CLIENT, VIDEO } from '../timings.ts';
 import { unproject } from './layout.ts';
 import { KEYS, PLACE_PIECES, placeOf, roleOf } from './objects.ts';
 import { SCREEN_MS } from './timings.ts';
@@ -37,26 +37,49 @@ function heroIn(b: TrackSink, keys: readonly string[]): void {
   }
 }
 
-/** Confirmed: everything but the picked hero goes, it comes down to our hero's place, the table lights up. */
+/**
+ * Confirmed: everything but the picked hero goes; the picked card turns into our hero, which falls into its socket by
+ * `GameStart_HeroSocketIn_player` and waits in the dark until the table lights up (P4h, recording 7.6-9.0).
+ */
 function heroOut(b: TrackSink, keys: readonly string[]): void {
-  const hero = Object.values(b.next.objects).find((o) => o.kind === 'hero' && o.side === 'L');
-  const [hx, hy, hz] = hero ? [hero.x, hero.y, hero.z] : FRIENDLY_HERO.center;
+  const hero = Object.values(b.next.objects).find((o) => o.kind === 'hero' && o.side === 'L' && !(o.key in b.prev.objects));
+  const { swap, light, fade } = SCREEN_MS.intro;
   for (const key of keys) {
     const a = b.prev.objects[key] as Obj;
     if (roleOf(key) === 'hero' && a.used) {
-      const at = SCREEN_MS.heroHold;
-      const fly = SCREEN_MS.heroFly;
-      b.add(key, 'x', at, fly, a.x, hx, 'inOutQuad', 'choice');
-      b.add(key, 'y', at, fly, a.y, hy, 'inOutQuad', 'choice');
-      b.add(key, 'z', at, fly, a.z, hz, 'inOutQuad', 'choice');
-      b.add(key, 'scale', at, fly, a.scale, FRIENDLY_HERO.scale * 0.9, 'inOutQuad', 'choice');
-      b.add(key, 'alpha', at + fly - 60, 60, 1, 0, 'linear', 'choice');
+      // The card of the choice is our hero from 7.8 on (the hero itself comes in below).
+      if (hero) b.add(key, 'alpha', swap, 0, 1, 0, 'step', 'choice');
+      else {
+        const [hx, hy, hz] = FRIENDLY_HERO.center;
+        b.add(key, 'x', SCREEN_MS.heroHold, SCREEN_MS.heroFly, a.x, hx, 'inOutQuad', 'choice');
+        b.add(key, 'y', SCREEN_MS.heroHold, SCREEN_MS.heroFly, a.y, hy, 'inOutQuad', 'choice');
+        b.add(key, 'z', SCREEN_MS.heroHold, SCREEN_MS.heroFly, a.z, hz, 'inOutQuad', 'choice');
+        b.add(key, 'alpha', SCREEN_MS.heroHold + SCREEN_MS.heroFly - 60, 60, 1, 0, 'linear', 'choice');
+      }
     } else if (roleOf(key) === 'dim') {
-      b.add(key, 'alpha', SCREEN_MS.heroOut, SCREEN_MS.heroHold + SCREEN_MS.heroFly - SCREEN_MS.heroOut, 1, 0, 'linear', 'choice');
+      b.add(key, 'alpha', light, fade, 1, 0, 'linear', 'choice');
     } else {
       b.add(key, 'alpha', 0, SCREEN_MS.heroOut, 1, 0, 'linear', 'choice');
     }
   }
+  if (!hero) return;
+  b.add(hero.key, 'alpha', 0, 0, 0, 0, 'step', 'choice');
+  b.add(hero.key, 'alpha', swap, 0, 0, 1, 'step', 'choice');
+  keyed(b, hero.key, 'x', swap, CLIENT.socketIn, 1, hero.x);
+  keyed(b, hero.key, 'lift', swap, CLIENT.socketIn, 2, 0);
+  keyed(b, hero.key, 'z', swap, CLIENT.socketIn, 3, hero.z);
+  keyed(b, hero.key, 'tilt', swap, CLIENT.socketInTurn, 1, 0);
+  keyed(b, hero.key, 'roll', swap, CLIENT.socketInTurn, 2, 0);
+}
+
+/** A clip's keys [ms, values...] of column `col` as linear tracks of `prop` from `start`, offset by `base`. */
+function keyed(b: TrackSink, key: string, prop: NumProp, start: number, keys: readonly (readonly number[])[], col: number, base: number): void {
+  keys.forEach((row, i) => {
+    const prev = keys[i - 1];
+    if (!prev) return;
+    const t0 = prev[0] ?? 0, t1 = row[0] ?? 0;
+    if (t1 > t0) b.add(key, prop, start + t0, t1 - t0, base + (prev[col] ?? 0), base + (row[col] ?? 0), 'linear', 'choice');
+  });
 }
 
 /**
@@ -123,7 +146,8 @@ function turnSign(b: TrackSink, step: BgStep, afterChoice: boolean): void {
   if (!(KEYS.turnSign in b.prev.objects)) b.add(KEYS.turnSign, 'alpha', 0, 0, 0, z.alpha, 'step', 'choice');
   if (step.frame.kind !== 'TurnStart' || step.frame.turn !== 1 || !afterChoice) return;
   const { in: grow, hold, out, endScale, dropPx } = SCREEN_MS.sign;
-  const start = Math.max(0, SCREEN_MS.heroHold + SCREEN_MS.heroFly - grow);
+  // Whole as the table lights up (8.967): the game's start after the pick (`SCREEN_MS.intro`).
+  const start = Math.max(0, SCREEN_MS.intro.light + SIGN_AFTER_LIGHT - grow);
   const leave = start + grow + hold;
   const gone = leave + out;
   // Lower on the screen by `dropPx` at the sign's height: towards the camera's bottom edge, our row.
@@ -137,6 +161,9 @@ function turnSign(b: TrackSink, step: BgStep, afterChoice: boolean): void {
   b.add(KEYS.turnSign, 'scale', gone, 0, z.scale * endScale, z.scale, 'step', 'choice');
   b.add(KEYS.turnSign, 'z', gone, 0, z.z + dz, z.z, 'step', 'choice');
 }
+
+/** The sign is whole 0.067 s after the table lights up (8.9 -> 8.967). */
+const SIGN_AFTER_LIGHT = 67;
 
 /** Where the sign stands in the recording's frame (its prefab root, 969 x 518; `SIGN_AT`). */
 const VIDEO_CENTER_X = 969;

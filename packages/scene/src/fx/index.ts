@@ -65,7 +65,7 @@ export function neededEffects(replay: BgReplay): Set<string> {
         break;
       }
       case 'Buy': want.add('coins.buy'); break;
-      case 'Sell': want.add('sell'); break;
+      case 'Sell': want.add('sell').add('coins.sell'); break;
       case 'Freeze': want.add('freeze').add('frozen'); break;
       case 'Trigger': want.add('trigger'); break;
       default: break;
@@ -78,7 +78,7 @@ export function neededEffects(replay: BgReplay): Set<string> {
       if (c.reborn) want.add('reborn');
       if (c.taunt) want.add('taunt');
       if (c.windfury) want.add('windfury.burst');
-      if (c.golden && c.zone === 'HAND') want.add('triple.merge');
+      if (c.golden && c.zone === 'HAND') want.add('triple.merge').add('triple.spawn');
     }
     for (const ch of step.changes) if (ch.kind === 'die') want.add('death').add('deathrattle');
   });

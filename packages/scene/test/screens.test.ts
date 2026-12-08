@@ -115,17 +115,26 @@ describe('the hero choice (recording 0:01-0:09)', () => {
     expect(after.objects[KEYS.confirm]?.used).toBe(true);
   });
 
-  it('confirmed: the others go within 0.15 s, the picked hero comes down onto our hero and the screen is gone', () => {
+  it('confirmed: the others go within 0.15 s, the picked card is our hero at 7.8 s, which falls into its socket by its clip', () => {
     const tl = steps.timeline(1);
     const early = sceneAt(tl, SCREEN_MS.heroOut);
     expect(early.objects[KEYS.hero(0)]).toBeUndefined();
     expect(early.objects[KEYS.banner]).toBeUndefined();
-    const flying = sceneAt(tl, SCREEN_MS.heroHold + SCREEN_MS.heroFly / 2).objects[KEYS.hero(1)] as Obj;
     const hero = Object.values(steps.snapshot(1).objects).find((o) => o.kind === 'hero' && o.side === 'L') as Obj;
-    const [fx, fy] = px(flying);
-    const [hx, hy] = px(hero);
-    const [sx, sy] = px(steps.snapshot(0).objects[KEYS.hero(1)] as Obj);
-    expect(Math.hypot(fx - hx, fy - hy)).toBeLessThan(Math.hypot(sx - hx, sy - hy));
+    const { swap, light } = SCREEN_MS.intro;
+    // The picked card until the swap, then our hero high above its socket (GameStart_HeroSocketIn_player at 0 s).
+    expect(sceneAt(tl, swap - 1).objects[KEYS.hero(1)]?.alpha).toBe(1);
+    expect(sceneAt(tl, swap - 1).objects[hero.key]?.alpha).toBe(0);
+    const falling = sceneAt(tl, swap).objects[hero.key] as Obj;
+    expect(falling.alpha).toBe(1);
+    expect(falling.lift).toBeCloseTo(9.967, 3);
+    expect(falling.x).toBeCloseTo(hero.x - 1.367, 3);
+    // In its socket by 0.467 s of the clip (8.27 s), upright; the table still dark until it lights up (8.9 s).
+    const landed = sceneAt(tl, swap + 467).objects[hero.key] as Obj;
+    expect([landed.x, landed.z, landed.tilt]).toEqual([hero.x, hero.z, 0]);
+    expect(landed.lift).toBeLessThan(0.1);
+    expect(sceneAt(tl, light - 1).objects[KEYS.dim]?.alpha).toBe(1);
+    expect(sceneAt(tl, light + SCREEN_MS.intro.fade).objects[KEYS.dim]).toBeUndefined();
     expect(Object.keys(sceneAt(tl, tl.duration).objects).some((k) => k.startsWith('screen:'))).toBe(false);
   });
 });
@@ -259,7 +268,8 @@ describe('the phase signs and a Discover\'s banner and Hide', () => {
   it('the Recruit sign at the first tavern turn: whole as the table lights up after the hero choice, 0.3 s, gone (0:08.6-0:09.6)', () => {
     const tl = steps.timeline(first);
     const { in: grow, hold, out } = SCREEN_MS.sign;
-    const whole = SCREEN_MS.heroHold + SCREEN_MS.heroFly;
+    // Whole 0.067 s after the table lights up (8.9 -> 8.967).
+    const whole = SCREEN_MS.intro.light + 67;
     const at = (t: number): Obj => sceneAt(tl, t).objects[KEYS.turnSign] as Obj;
     expect(at(whole - grow - 1).alpha).toBe(0);
     expect(at(whole - grow / 2).scale).toBeCloseTo(0.5, 5);
