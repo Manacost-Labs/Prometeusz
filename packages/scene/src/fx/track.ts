@@ -154,7 +154,8 @@ function hoverCut(t: number): number {
   return t + leave - grown - hover;
 }
 
-const memo = new WeakMap<Timeline, readonly FxEvent[]>();
+/** The events of a timeline by the effects' times they were made with (review P4h m1). */
+const memo = new WeakMap<Timeline, Map<FxTimes, readonly FxEvent[]>>();
 
 /** The object as it stands `ms` into the step (a fresh state per distinct time). */
 class Sampler {
@@ -213,8 +214,10 @@ function popped(tl: Timeline): string[] {
 
 /** The step's effects, worked out once per timeline. */
 export function fxEvents(tl: Timeline, step: BgStep, index: number, times: FxTimes = NO_FX_TIMES): readonly FxEvent[] {
-  let list = memo.get(tl);
-  if (!list) memo.set(tl, (list = build(tl, step, index, times)));
+  let byTimes = memo.get(tl);
+  if (!byTimes) memo.set(tl, (byTimes = new Map<FxTimes, readonly FxEvent[]>()));
+  let list = byTimes.get(times);
+  if (!list) byTimes.set(times, (list = build(tl, step, index, times)));
   return list;
 }
 

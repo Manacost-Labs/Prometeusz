@@ -90,8 +90,6 @@ export interface FxPools {
   readonly textures: readonly PoolTexture[];
   readonly meshes: readonly PoolMesh[];
   readonly materials: readonly PoolMaterial[];
-  /** `scene/clips/index.json` of the pack (the effects' clip files: `effects.<key>`); absent before it. */
-  readonly clipFiles?: string | null;
 }
 
 /** The steps as the effects need them: their events and lengths. */
@@ -311,6 +309,7 @@ export async function fetchParticles(url: string | null): Promise<ParticlesDoc |
 export async function loadFx(
   docLoad: Promise<ParticlesDoc | null>, pools: FxPools | null, base: string, want: ReadonlySet<string>,
   texture: (url: string, clamp: readonly [boolean, boolean]) => THREE.Texture,
+  clipIndex: string | null = null,
 ): Promise<SceneFx | null> {
   const doc = await docLoad;
   if (!doc || !pools) return null;
@@ -353,7 +352,7 @@ export async function loadFx(
     defs.set(k, def);
     def.data.materials.forEach((m) => { if (m?.tex) assets.texture(m.tex); });
   }
-  const nodes = await loadNodes(doc, keys, pools, base, meshes, loaded, texture);
+  const nodes = await loadNodes(doc, keys, pools, base, meshes, loaded, texture, clipIndex);
   const fx = new SceneFx(defs, assets, nodes);
   fx.release = () => {
     for (const m of loaded.values()) m.geo.dispose();
@@ -377,14 +376,15 @@ const NOT_DRAWN: readonly RegExp[] = [/\/EndGame_CraterPlayer$/];
 async function loadNodes(
   doc: ParticlesDoc, keys: readonly string[], pools: FxPools, base: string, meshes: ReadonlyMap<string, PoolMesh>,
   particleMeshes: ReadonlyMap<string, { geo: THREE.BufferGeometry }>, texture: (url: string, clamp: readonly [boolean, boolean]) => THREE.Texture,
+  clipIndex: string | null,
 ): Promise<{ rigs: Map<string, NodeRig>; assets: MeshAssets; geometries: THREE.BufferGeometry[] }> {
   const datas = keys.filter((k) => MESH_EFFECTS.has(k)).map((k) => [k, doc.effects[k] as NodeEffectData] as const)
     .filter(([, d]) => (d.nodes?.length ?? 0) > 0);
   const clips = new Map<string, Clip>();
   const wanted = new Set(datas.flatMap(([, d]) => withClipIds((d.ops ?? []) as readonly NodeOp[], d).map((o) => o.clip).filter((c): c is string => typeof c === 'string')));
-  if (wanted.size > 0 && pools.clipFiles) {
+  if (wanted.size > 0 && clipIndex) {
     try {
-      const index = await fetchJson<unknown>(pools.clipFiles);
+      const index = await fetchJson<unknown>(clipIndex);
       const instances = isObject(index) && isObject(index.instances) ? index.instances : {};
       const files = new Set<string>();
       for (const [k] of datas) {
@@ -399,11 +399,18 @@ async function loadNodes(
         }
       }
     } catch {
-      // Without its clips the meshes stand where the clip starts them.
+      // The meshes of a clip that did not load are left out below.
     }
   }
   const rigs = new Map<string, NodeRig>();
-  for (const [k, d] of datas) rigs.set(k, new NodeRig({ ...d, nodes: (d.nodes ?? []).filter((n) => !NOT_DRAWN.some((r) => r.test(n.path))) }, clips));
+  for (const [k, d] of datas) {
+    // A clip that did not load leaves its node in its rest pose: the debris of a knocked-out hero would stand there as
+    // the whole hero (review P4h M2). Its meshes are not drawn then.
+    const still = withClipIds((d.ops ?? []) as readonly NodeOp[], d)
+      .filter((o) => o.op === 'anim' && o.node && !(o.clip && clips.has(o.clip))).map((o) => o.node as string);
+    const nodes = (d.nodes ?? []).filter((n) => !NOT_DRAWN.some((r) => r.test(n.path)) && !still.some((s) => n.path === s || n.path.startsWith(`${s}/`)));
+    if (nodes.length > 0) rigs.set(k, new NodeRig({ ...d, nodes }, clips));
+  }
   const ids = new Set<string>();
   for (const rig of rigs.values()) for (const n of rig.nodes) if (!particleMeshes.has(n.mesh)) ids.add(n.mesh);
   const geos = new Map<string, THREE.BufferGeometry>();

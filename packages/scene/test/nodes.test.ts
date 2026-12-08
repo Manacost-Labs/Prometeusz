@@ -123,7 +123,7 @@ function packBuild(): string | null {
 const dir = packBuild();
 
 describe.skipIf(dir === null)('hero.death of the pack: crater and debris', () => {
-  it('hidden before State 3, then the crater stays and the debris rise by HeroExplode', () => {
+  it('hidden before State 3, then the crater shown by its op (the scene leaves it out by the recording) and the debris rise', () => {
     const doc = JSON.parse(readFileSync(join(dir as string, 'particles.json'), 'utf8')) as { effects: Record<string, NodeEffectData> };
     const clips = JSON.parse(readFileSync(join(dir as string, 'clips', 'effects.hero.death.json'), 'utf8')) as { clips: Record<string, Clip> };
     const data = doc.effects['hero.death'] as NodeEffectData;

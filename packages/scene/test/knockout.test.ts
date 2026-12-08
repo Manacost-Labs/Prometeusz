@@ -119,9 +119,9 @@ describe('a hero knocked out at the combat\'s end', () => {
     const defs = (c: number): Map<string, EffectDef> => new Map([['hero.death', new EffectDef('hero.death', heroDeath(c), () => null)]]);
     expect(fxTimes(defs(0.5)).heroCrater).toBe(500);
     expect(fxTimes(defs(0)).heroCrater).toBe(0);
-    // A new StepScenes: the events are made once per timeline.
-    const again = lost(5);
-    expect(fxEvents(again.steps.timeline(again.i), again.step, again.i, fxTimes(defs(0.5))).find((e) => e.effect === 'hero.death')?.start).toBe(crater - 500);
+    // The same timeline with the data of P2g: the events are kept by the times they were made with (review P4h m1).
+    expect(fxEvents(steps.timeline(i), step, i, fxTimes(defs(0.5))).find((e) => e.effect === 'hero.death')?.start).toBe(crater - 500);
+    expect(start()).toBe(crater);
     expect(fxEvents(steps.timeline(i), step, i).filter((e) => e.effect === 'hero.death')).toHaveLength(1);
     const survived = lost(4);
     expect(fxEvents(survived.steps.timeline(survived.i), survived.step, survived.i).some((e) => e.effect === 'hero.death')).toBe(false);

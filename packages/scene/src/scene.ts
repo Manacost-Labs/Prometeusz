@@ -430,7 +430,8 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
     fatal: (url) => { emit('pack-error', url); },
   });
   // The particle effects the replay can play (K3b): their meshes before the first step, their textures as they come.
-  const fxLoad = loadFx(particles, kit.section ?? null, pack.base, neededEffects(o.replay), (url, clamp) => fixed.get(url, clamp, false))
+  const clipIndex = pack.scene.kind === 'section' ? pack.scene.clipFiles ?? null : null;
+  const fxLoad = loadFx(particles, kit.section ?? null, pack.base, neededEffects(o.replay), (url, clamp) => fixed.get(url, clamp, false), clipIndex)
     .catch((e: unknown) => {
       emit('missing-art', `particles: ${e instanceof Error ? e.message : String(e)}`);
       return null;
@@ -769,7 +770,7 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
       fx: () => (fx ? { ...fx.world.stats } : null),
       // The x4 measure without particles, the baseline of what they cost.
       fxOff: (off: boolean) => { fxOff = off; },
-      fxEvents: (i: number) => fxEvents(steps.timeline(i), o.replay.steps[i] as BgStep, i)
+      fxEvents: (i: number) => fxEvents(steps.timeline(i), o.replay.steps[i] as BgStep, i, fx?.times)
         .map((e) => ({ effect: e.effect, key: e.key, start: Math.round(e.start), run: e.run ?? '', at: e.place.at, yaw: e.place.yaw })),
     },
   });

@@ -298,6 +298,39 @@ describe('pictures to the GPU and the particles in the frame loop (QA K3b, the l
     ready.dispose();
   });
 
+  it("the effects' loader gets the pack's clip index from the manifest, whatever the kit hands over (review P4h M2)", async () => {
+    const asked: string[] = [];
+    const debris = {
+      prefab: 'Card_Play_Hero_EndGame_Lose_Impact', length: 1, runLength: 1, span: 1, systems: [], materials: [],
+      transforms: [{ path: 'R', parent: -1, p: [0, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] }, { path: 'R/D', parent: 0, p: [0, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] }],
+      nodes: [{ path: 'R/D', t: 1, mesh: 'm', mats: [], visible: true }],
+      ops: [{ t: 0, op: 'anim', node: 'R/D', name: 'HeroExplode', clip: 'HeroExplode.1' }],
+    };
+    const body = (url: string): unknown => (url.endsWith('particles.json') ? { version: 1, effects: { 'hero.death': debris } }
+      : url.endsWith('index.json') ? { version: 1, instances: {} } : {});
+    vi.stubGlobal('fetch', (url: string) => {
+      asked.push(url);
+      return Promise.resolve(new Response(JSON.stringify(body(url)), { headers: { 'content-type': 'application/json' } }));
+    });
+    const replay = synthetic([
+      'E 1 L PLAY 0 TB_BaconShop_HERO_01 HERO HEALTH=30', 'T 1 10', 'F 1 20', 'E 6 O PLAY 0 BG20_HERO_102 HERO HEALTH=30',
+      'E 7 O PLAY 1 BG26_146 MINION ATK=3 HEALTH=3 TECH_LEVEL=1', 'f WIN 0 35', 'V 6 DAMAGE 35', 'Y 6', 'X 7', 'T 2 60',
+    ]);
+    const manifest = { scene: { file: 'scene/scene.json', particles: { file: 'scene/particles.json' }, clipFiles: { file: 'scene/clips/index.json' } } };
+    // A kit whose section carries nothing but its pools.
+    const sectionKit: SceneDeps['kit'] = () => Promise.resolve({
+      boards: { tavern: [], combat: [] }, templates: {}, ensure: () => Promise.resolve(),
+      section: { boards: { tavern: { transforms: [], nodes: [] }, combat: { transforms: [], nodes: [] } }, actors: {}, spells: {}, meshes: [], materials: [], textures: [] },
+    });
+    const created = createSceneWith(canvas, { ...options(), replay, pack: { baseUrl: BASE, manifest } }, { kit: sectionKit, view: fakeView({ disposed: [], uploads: 0 }) });
+    created.catch(() => undefined);
+    await vi.advanceTimersByTimeAsync(0);
+    images.fire(BOARD, 'load');
+    await vi.advanceTimersByTimeAsync(2500);
+    (await created).dispose();
+    expect(asked).toContain(`${BASE}scene/clips/index.json`);
+  });
+
   it('a particles.json that never comes holds the first step at most 1 s past the kit (m4, AC8)', async () => {
     vi.stubGlobal('fetch', () => new Promise<never>(() => undefined));
     let warmed = -1;

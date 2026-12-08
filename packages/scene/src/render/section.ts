@@ -40,8 +40,6 @@ interface SecMat {
 }
 interface SecTex { id: string; wrap?: [number, number]; file?: string }
 export interface SecScene {
-  /** Where the pack lists the clip files (`scene/clips/index.json`): the effects' clips (P2g); set by the kit. */
-  clipFiles?: string | null;
   boards: { tavern: SecInstance; combat: SecInstance };
   actors: Record<string, SecInstance | undefined>;
   spells: Record<string, SecInstance | undefined>;
