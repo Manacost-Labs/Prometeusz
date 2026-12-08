@@ -453,6 +453,10 @@ prefab = "Card_Play_Ally_Taunt"
 branch = { "Starship Check" = "IsNotLaunchpad" }
 stop = "Death"
 
+[effects."hero.choice.out"]
+prefab = "Card_Play_Hero_Death"
+why = "P2i: the heroes not chosen leave the hero choice after Confirm (video 7.85-8.2 s: white flat shards and cyan streaks where the other three cards stood). The client's code starts the DEATH spell of each hero choice actor it does not keep (MulliganManager, alternate mulligan actors); Bacon_Leaderboard_Hero's spell table (Card_Play_Bacon_Hero_SpellTable) gives DEATH (type 5) this prefab: the hero frame's debris (FX_SubFrameHeroDebris), glass shards and HeroTrace sparks"
+
 [effects."hero.death"]
 prefab = "Card_Play_Hero_EndGame_Lose_Impact"
 play = "Action"

@@ -664,14 +664,12 @@ Actors in practice:
   skin, no FSM or clip of the pack, no line of the client's code names them), and `Default_C_Board` has no plates of
   its own, so the client's default combat board shows none. The video's board skin shows the orange plate in a
   knocked-out opponent's socket (880.2-881.2 s): a scene that follows the video shows `HeroBackPlate_opponent` there.
-- **Not found: the white and cyan sparks of the hero choice** (video 7.85-8.2 s: three bursts where the three heroes
-  not chosen stood, white flat shards at the portrait, cyan streaks at the name banner, after the cards faded at
-  7.6-7.75). Searched without a match: the `hero.choice` actor's systems (`FX_Evaporate` of the floaty button's
-  `Death State` is slow blue motes, `GenFX_BlueMotes_Grave`; `FX_FloatyMotes1`, `FX_GasyMotes*`), the 41 rows of
-  `Card_Play_Bacon_Hero_SpellTable` (`Card_Play_Hero_SummonOut`, type 96: blue edge motes; `Card_Play_Hero_SpawnIn`,
-  134/135: a glow quad), the prefabs `MulliganManager` names (coin, `ReuseFX_HeroWeld`: the Constructed weld sparks,
-  banners, labels, timer; its tag VFX is Darkmoon's only) and the object index by name (dismiss, vanish, poof,
-  shatter, disintegrate, hero pick/select/choose).
+- **The heroes not chosen leave** (`effects.hero.choice.out`, `Card_Play_Hero_Death`, P2i; video 7.85-8.2 s: white
+  flat shards and cyan streaks where the three other cards stood, after they faded at 7.6-7.75). After Confirm the
+  client's code starts the DEATH spell (type 5) of each hero choice actor it does not keep; `Bacon_Leaderboard_Hero`
+  takes its spells from `Card_Play_Bacon_Hero_SpellTable`, whose DEATH is this prefab: the hero frame's debris
+  (`FX_SubFrameHeroDebris`), gold and red glass shards and the `HeroTrace` sparks, 6 systems, 4 s, none looping. Play
+  it at each card that leaves.
 
 ### layout.json
 
