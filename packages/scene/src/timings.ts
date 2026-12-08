@@ -235,9 +235,25 @@ export const TRIPLE = { center: [-7.92, 4, -4.44], fly: 300, turn: 200, gone: 35
  * held to 567, down at 667; its tier flag at the spell's `Action Impact` (800 ms). The recording agrees: 659.583-659.62
  * the row ≈ 1.3 its size (1.2 and 2 units nearer the camera at 19.6), its size by 659.68, the flags at 660.237 (+854 ms
  * after the click, +804 after the row shows); the row stands still from ≈ 659.85. The step lasts until the flags (QA
- * P4h Q1). The clip's wobble (three random variants, ±15-25°) is not drawn.
+ * P4h Q1). The clip's wobble: `SPAWN_IN_TURN`.
  */
 export const SPAWN_IN = { peak: 133, hold: 167, down: 250, hover: 567, land: 667, flag: 800, size: 1.2, height: 2, float: 0.4 } as const;
+
+/**
+ * The wobble of `Bacon_MinionSwap_SpawnIn`, `_01` and `_02` (its FSM's `Random Anim` picks one per offer): the
+ * rotation keys as Unity Euler angles [ms, about X, about Z], every second frame of the clip (Y stays within 10°; P4i).
+ */
+export const SPAWN_IN_TURN: readonly (readonly (readonly [number, number, number])[])[] = [
+  [[0, -11.8, 0], [33, -18.5, -3.5], [67, -20.5, -10.6], [100, -19.5, -16.1], [133, -17.1, -15], [167, -15, 1.1], [200, -14.1, 11.5],
+    [233, -13.4, 18.3], [267, -11.9, 18.5], [300, -9.1, 12.1], [333, -2.8, 6], [367, 3.9, 0], [400, 4.7, -3.3], [433, -0.2, -3.9],
+    [467, -4.5, -3.6], [500, -4.6, -2.5], [533, -3.1, -0.9], [567, -1.8, 0], [600, -1.1, 0], [633, -0.5, 0], [667, 0, 0]],
+  [[0, -60, 0], [33, -53.2, -2], [67, -46.9, -6.6], [100, -39.6, -11.6], [133, -30, -15], [167, -15, -15], [200, -15.5, -15.2],
+    [233, -18.7, -13.6], [267, -2, -1.3], [300, 25.3, 16.3], [333, 8.9, 5.6], [367, -12, -10], [400, -7.2, -15], [433, 6.9, -16.1],
+    [467, 15, -15], [500, 8.8, -10.4], [533, -3.3, -3.5], [567, -11.3, 0], [600, -10.3, 0], [633, -5.1, 0], [667, 0, 0]],
+  [[0, -29.7, 0], [33, -29.4, -2.7], [67, -28.9, -8.5], [100, -26.4, -13.7], [133, -19.9, -15], [167, -4, -7.4], [200, 8.7, -2.6],
+    [233, 18.8, 0.6], [267, 24.4, 2.2], [300, 22.6, 1.2], [333, 3.9, -5], [367, -12, -10], [400, -10.1, -7.1], [433, -3.1, -0.8],
+    [467, 1.9, 3.6], [500, 1.4, 3.4], [533, -1.2, 1.3], [567, -3, 0], [600, -2.5, 0], [633, -1.3, 0], [667, 0, 0]],
+];
 
 /** Parts of steps (design §П1 unless named as client data or video frames above). */
 export const PART = {
