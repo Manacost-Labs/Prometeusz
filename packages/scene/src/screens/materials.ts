@@ -2,7 +2,7 @@
 // name ribbon, the Reroll token, the banner), the desaturated Confirm before a pick and the end screen's frames. Not
 // disassembled: drawn as their names say (допущение); everything else goes to the scene's families.
 import * as THREE from 'three';
-import { makeMaterial, type ActorFx, type MatDef, type SceneMaterial, type TexGetter } from '../render/materials.ts';
+import { LAYER1_GLSL, layer1Uniforms, makeMaterial, shared, type ActorFx, type MatDef, type SceneMaterial, type TexGetter } from '../render/materials.ts';
 
 const VERT = /* glsl */ `
 uniform vec4 st0; varying vec2 vUv;
@@ -38,6 +38,12 @@ export function screenMaterial(def: MatDef, get: TexGetter, fx: ActorFx): SceneM
   const c = def.colors._Color ?? [1, 1, 1, 1];
   const f = (k: string, d: number): number => def.floats[k] ?? d;
   const transparent = look === 'alpha';
+  // The first place's frame: the flame of its wings (layer 1 of `Uber/UberCardBack`, P2g; `LAYER1_GLSL`).
+  const l1 = look === 'cutout' ? layer1Uniforms(def, get) : null;
+  const frag = l1
+    ? `uniform sampler2D map; uniform float uFade; uniform float time; varying vec2 vUv; ${LAYER1_GLSL}
+      void main(){ vec4 t = texture2D(map, vUv); if (t.a < 0.5) discard; gl_FragColor = vec4(layer1(t.rgb, vUv, time), uFade); }`
+    : FRAG[look];
   const mat = new THREE.ShaderMaterial({
     uniforms: {
       map: { value: slot ? get(slot) : null },
@@ -48,9 +54,10 @@ export function screenMaterial(def: MatDef, get: TexGetter, fx: ActorFx): SceneM
       contrast: { value: f('_Contrast', 0) },
       inten: { value: f('_Intensity', 1) },
       uFade: fx.fade,
+      ...(l1 ? { ...l1, time: shared.time } : {}),
     },
     vertexShader: VERT,
-    fragmentShader: FRAG[look],
+    fragmentShader: frag,
     transparent,
     depthWrite: !transparent,
     side: THREE.DoubleSide,

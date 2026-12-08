@@ -4,7 +4,7 @@ import type { Obj } from '../src/model.ts';
 import { readPack } from '../src/pack.ts';
 import { createActor, type ActorContext } from '../src/render/actors.ts';
 import type { Kit, Part, TemplateName } from '../src/render/kit.ts';
-import type { MatDef, TexRef } from '../src/render/materials.ts';
+import { layer1Uniforms, makeMaterial, type MatDef, type TexRef } from '../src/render/materials.ts';
 import { Digits, type BmFont } from '../src/render/numbers.ts';
 import { readPortraits, tileST } from '../src/render/portraits.ts';
 import { StepScenes } from '../src/scene.ts';
@@ -208,5 +208,28 @@ describe('the hero frame by the card\'s rarity (P2g; QA P2g Q1: video 0:02, 20.5
     const b = createActor('hero', context({ hero: heroTemplate('Bacon_HeroFrame_Default'), 'hero:epic': heroTemplate('Bacon_HeroFrame_Epic') }, false));
     b.apply({ ...hero, cardId: 'TB_BaconShop_HERO_93_SKIN_D' });
     expect(frames(b.root)).toEqual(['Bacon_HeroFrame_Default/Frame']);
+  });
+});
+
+describe("the first place's flame (layer 1 of Uber/UberCardBack, P2g)", () => {
+  const slot = (url: string): TexRef => ({ url, scale: [1, 1], offset: [0, 0], clamp: [true, true] });
+  const crown: MatDef = {
+    name: 'Bacon_VictoryFrame1', shader: 'Uber/UberCardBack', queue: -1,
+    tex: { _MainTex: slot('frame'), _MaskTex: slot('mask'), _Layer1_Tex: slot('flames'), _Layer1_FlowTex: slot('flow') },
+    floats: {}, colors: { _Layer1_Color: [1, 0.27, 0, 1], _Layer1_Blend: [0.41, 0.41, 0, 0], _Layer1_Mask: [1, 0, 0, 0] },
+  };
+  it('the crown and the end frame draw the flame where the mask\'s red is, tinted orange, blended by _Layer1_Blend', () => {
+    const asked: TexRef[] = [];
+    const u = layer1Uniforms(crown, (r) => { asked.push(r); return new THREE.Texture(); });
+    expect(u).not.toBeNull();
+    expect((u?.l1Blend?.value as THREE.Vector4).toArray()).toEqual([0.41, 0.41, 0, 0]);
+    expect((u?.l1Sel?.value as THREE.Vector4).toArray()).toEqual([1, 0, 0, 0]);
+    // The flame and its flow repeat as they scroll; the mask stays clamped.
+    expect(asked.filter((r) => r.url === 'flames' || r.url === 'flow').every((r) => !r.clamp[0])).toBe(true);
+    expect(asked.find((r) => r.url === 'mask')?.clamp).toEqual([true, true]);
+    expect(makeMaterial(crown, () => new THREE.Texture()).fragmentShader).toContain('layer1(t.rgb, vUv, time)');
+    const icon: MatDef = { ...crown, tex: { _MainTex: slot('icon') } };
+    expect(layer1Uniforms(icon, () => new THREE.Texture())).toBeNull();
+    expect(makeMaterial(icon, () => new THREE.Texture()).fragmentShader).not.toContain('layer1(');
   });
 });

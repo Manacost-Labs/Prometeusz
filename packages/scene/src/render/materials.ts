@@ -84,6 +84,48 @@ vec3 fx(vec3 c){
 
 type Family = 'opaque' | 'alpha' | 'additive' | 'premultiplied' | 'multiply';
 
+/**
+ * Layer 1 of `Uber/UberCardBack` with `_LAYER1_FLOWMAP` (the flame of the first place's crown and of its end frame's
+ * wings, P2g): `_Layer1_Tex` x `_Layer1_Color` x its alpha, blended by `_Layer1_Blend` (x: + c, y: + base x c) where
+ * `_MaskTex` has the channel `_Layer1_Mask`, as the pixel program does (docs/assets.md "Leaderboard"). Its UV moves by
+ * the flow map `_Layer1_FlowTex`: two phases of the flow, half a cycle apart, mixed (the usual flow-map scroll), the
+ * flame rising; the vertex program that does it is not read, so its speeds and strength are set by the recording
+ * (14:46, the wings' flames; 0:32.5 the crown): допущение.
+ */
+export const LAYER1_GLSL = /* glsl */ `
+uniform sampler2D l1Tex; uniform sampler2D l1Flow; uniform sampler2D l1Mask;
+uniform vec4 l1Color; uniform vec4 l1Blend; uniform vec4 l1Sel; uniform vec4 l1FlowScale; uniform vec4 l1FlowMove;
+vec3 layer1(vec3 base, vec2 uv, float t) {
+  float m = min(dot(texture2D(l1Mask, uv), l1Sel), 1.0);
+  if (m <= 0.0) return base;
+  vec2 flow = (texture2D(l1Flow, uv).rg - 0.5) * 2.0 * l1FlowScale.xy * 0.06;
+  float cycle = t * 0.25 * l1FlowMove.z;
+  float p0 = fract(cycle); float p1 = fract(cycle + 0.5);
+  vec2 luv = uv + vec2(0.0, -t * 0.35 * l1FlowMove.w * 4.0);
+  vec4 a = texture2D(l1Tex, luv - flow * p0); vec4 b = texture2D(l1Tex, luv - flow * p1);
+  vec4 f = mix(a, b, abs(p0 - 0.5) * 2.0);
+  vec3 c = f.rgb * l1Color.rgb * l1Color.a;
+  vec3 r = base + l1Blend.x * c + l1Blend.y * base * c;
+  return mix(base, r, clamp(m * f.a, 0.0, 1.0));
+}`;
+
+/** The uniforms of `LAYER1_GLSL` from the material, or null when it has no flow-mapped layer 1. */
+export function layer1Uniforms(def: MatDef, get: TexGetter): Record<string, THREE.IUniform> | null {
+  const tex = def.tex._Layer1_Tex, flow = def.tex._Layer1_FlowTex, mask = def.tex._MaskTex;
+  if (!tex || !flow || !mask) return null;
+  const v = (k: string, d: readonly number[]): THREE.Vector4 => {
+    const c = def.colors[k] ?? d;
+    return new THREE.Vector4(c[0] ?? 0, c[1] ?? 0, c[2] ?? 0, c[3] ?? 0);
+  };
+  const wrap = (ref: TexRef): THREE.Texture => get({ ...ref, clamp: [false, false] });
+  return {
+    l1Tex: { value: wrap(tex) }, l1Flow: { value: wrap(flow) }, l1Mask: { value: get(mask) },
+    l1Color: { value: v('_Layer1_Color', [1, 1, 1, 1]) }, l1Blend: { value: v('_Layer1_Blend', [0, 0, 0, 0]) },
+    l1Sel: { value: v('_Layer1_Mask', [1, 0, 0, 0]) }, l1FlowScale: { value: v('_Layer1_FlowScale', [1, 1, 0.5, 0.5]) },
+    l1FlowMove: { value: v('_Layer1_FlowTranslate', [0, 0, 0, 0]) },
+  };
+}
+
 interface Built {
   frag: string;
   family: Family;
@@ -141,12 +183,15 @@ function family(def: MatDef, get: TexGetter): Built {
     };
   }
   if (sh === 'Uber/UberCardBack' || sh === 'Obsolete/Pegasus/UnlitTransparent') {
-    // The crown of the first place (its flame layers are not drawn: допущение) and the atlas icons: the main texture
-    // with its alpha.
+    // The crown of the first place with the flame of its layer 1 (`LAYER1_GLSL`), and the atlas icons: the main
+    // texture with its alpha.
+    const l1 = sh === 'Uber/UberCardBack' ? layer1Uniforms(def, get) : null;
+    if (l1) Object.assign(u, l1);
     return {
       family: 'alpha', uniforms: u,
-      frag: `uniform sampler2D map; uniform vec4 tint;
-        void main(){ vec4 t = texture2D(map, vUv) * tint; gl_FragColor = vec4(fx(t.rgb), t.a * uFade); }`,
+      frag: `uniform sampler2D map; uniform vec4 tint; ${l1 ? LAYER1_GLSL : ''}
+        void main(){ vec4 t = texture2D(map, vUv) * tint; vec3 c = ${l1 ? 'layer1(t.rgb, vUv, time)' : 't.rgb'};
+          gl_FragColor = vec4(fx(c), t.a * uFade); }`,
     };
   }
   if (sh.startsWith('Hero/Multiply') || sh.endsWith('Particle Multiply')) {
