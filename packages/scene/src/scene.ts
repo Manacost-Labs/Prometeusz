@@ -21,7 +21,7 @@ import { TextureCache } from './textures.ts';
 import { CardTextures, FixedTextures, imageBitmapsWork, refusingBareArt, validCardId } from './assets.ts';
 import { SceneEvents, type SceneEvent } from './events.ts';
 import { Bitmaps, decodeWorker } from './bitmaps.ts';
-import { fetchJson, fetchText, HEADERS_MS, STALL_MS } from './fetch.ts';
+import { fetchJson, fetchText, HEADERS_MS, STALL_MS, Timeout } from './fetch.ts';
 import { PALETTE } from './palette.ts';
 import { fetchParticles, fxEvents, loadFx, neededEffects, particlesUrl, type SceneFx } from './fx/index.ts';
 import { heroNameKey, loadCornerClips, previewObject, screenActor, TEXT, textPicture } from './screens/index.ts';
@@ -77,6 +77,8 @@ export const FX_WAIT_MS = 1000;
 export const PRELOAD_STEPS = 3;
 /** The texture group of the particle effects (`textureGroup`): loaded after the first step, waited for by a played step. */
 const FX_GROUP = 'fx';
+/** A step waits this long at most (ms) for its tables', screens' and particles' textures, as the first step does. */
+export const SHOW_WAIT_MS = 2500;
 /** A drag along the timeline rests this long (ms) before the steps ahead of it are asked for (R6 finding 6). */
 export const SCRUB_REST_MS = 150;
 /** Card textures kept at most (AC14). */
@@ -419,12 +421,18 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
     },
     fill: (url, t, done) => {
       if (!bitmaps) {
+        // An <img> has no deadline of its own: past the scene's, the step goes on without it; it is used if it comes.
+        const late = setTimeout(() => { done(false, true); }, HEADERS_MS + STALL_MS);
         pictures.load(url, (image) => {
+          clearTimeout(late);
           t.image = image;
           t.needsUpdate = true;
           if (!released) upload(t);
           done(true);
-        }, undefined, () => { done(false); });
+        }, undefined, () => {
+          clearTimeout(late);
+          done(false);
+        });
         return;
       }
       bitmaps.load(url).then((image) => {
@@ -436,10 +444,11 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
         t.needsUpdate = true;
         upload(t);
         done(true);
-      }, () => { if (!released) done(false); });
+      }, (e: unknown) => { if (!released) done(false, e instanceof Timeout); });
     },
     arrived: () => { redraw(); },
     fatal: (url) => { emit('pack-error', url); },
+    late: (url) => { emit('missing-art', url); },
   });
   // Texture keys by group (`textureGroup`), as the warm-up and the particles named them; loaded when a step needs them.
   const groups = new Map<string, Set<string>>();
@@ -676,8 +685,8 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
   let marksOn = o.marks;
   let raf = 0;
   const pacer = new Pacer(performance.now());
-  // Nothing is drawn while the canvas is off screen (scrolled away on the site's page) or the page is hidden; a
-  // playing step still runs to its end on time.
+  // Nothing is drawn while the canvas is off screen (scrolled away on the site's page), where a playing step still ends
+  // on time, or while the page is hidden (no frames run there at all).
   let onScreen = true;
   let pageShown = true;
   // Set with the frame loop: asks for a frame when none is coming (the loop stops while nothing changes).
@@ -843,7 +852,7 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
   let wait: ReturnType<typeof setTimeout> | undefined;
   const settled = await Promise.race([
     Promise.all([...first.map((u) => cache.get(u)), fixed.load(firstFixed)]).then(() => fixed.settled()),
-    new Promise<null>((r) => { wait = setTimeout(() => { r(null); }, 2500); }),
+    new Promise<null>((r) => { wait = setTimeout(() => { r(null); }, SHOW_WAIT_MS); }),
   ]);
   clearTimeout(wait);
   // A required texture that failed while the first step's art was still loading counts too (review m14).
@@ -918,7 +927,11 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
       return new Promise<void>((resolve) => {
         const done = (): void => { resolve(); };
         waiting = done;
-        void fixed.load(need).then(() => {
+        // At most `SHOW_WAIT_MS`, as the first step: then the step goes on and a picture is drawn once it comes.
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        const due = new Promise<void>((r) => { timer = setTimeout(r, SHOW_WAIT_MS); });
+        void Promise.race([fixed.load(need), due]).then(() => {
+          clearTimeout(timer);
           if (waiting !== done || released) return;
           waiting = null;
           void start(i, opts).then(resolve);

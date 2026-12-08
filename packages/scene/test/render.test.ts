@@ -9,7 +9,7 @@ import type { Kit, Part } from '../src/render/kit.ts';
 import type { MatDef } from '../src/render/materials.ts';
 import { drawPartners, drawStepMarks } from '../src/render/marks-draw.ts';
 import { Digits, type BmFont } from '../src/render/numbers.ts';
-import { coinLevels, freeRenderer } from '../src/render/view.ts';
+import { coinLevels, freeRenderer, msaaFor } from '../src/render/view.ts';
 import { templatesOf } from '../src/render/needs.ts';
 import { crossfadeAlpha } from '../src/choreo.ts';
 import { VIDEO } from '../src/timings.ts';
@@ -568,5 +568,17 @@ describe('a hit minion: its health gem jumps, its splat grows whole (review P4f 
     expect(number.parent?.scale.x).toBeCloseTo(0.3, 6);
     a.apply({ ...o, splat: 1.1, splatValue: 2 });
     expect(number.parent?.scale.x).toBeCloseTo(1.1, 6);
+  });
+});
+
+describe('MSAA by the largest size the canvas can reach (P4g, review m5)', () => {
+  it('on at DPR 1 up to 4 Mp; off at DPR 2 and above 4 Mp', () => {
+    expect(msaaFor(1527, 858, 1)).toBe(true);
+    expect(msaaFor(1920, 1080, 1)).toBe(true);
+    expect(msaaFor(2560, 1440, 1)).toBe(true);
+    expect(msaaFor(1920, 1080, 1.5)).toBe(false);
+    expect(msaaFor(3840, 2160, 1)).toBe(false);
+    expect(msaaFor(640, 360, 2)).toBe(false);
+    expect(msaaFor(1920, 1080, 3)).toBe(false);
   });
 });

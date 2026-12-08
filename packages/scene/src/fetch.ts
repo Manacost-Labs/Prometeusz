@@ -28,6 +28,11 @@ async function place(): Promise<() => void> {
   };
 }
 
+/** A download that missed a deadline (`HEADERS_MS`, `STALL_MS`): slow, not broken. */
+export class Timeout extends Error {
+  override readonly name = 'Timeout';
+}
+
 /**
  * Settles as `p`, or rejects when `ms` pass first and aborts the download with the same error, so the message keeps
  * the address and what was missing whichever of the two the caller hears first (review N12).
@@ -36,7 +41,7 @@ export function within<T>(p: Promise<T>, ms: number, what: string, abort: AbortC
   let timer: ReturnType<typeof setTimeout> | undefined;
   const late = new Promise<never>((_, reject) => {
     timer = setTimeout(() => {
-      const e = new Error(`${what} in ${String(ms / 1000)} s`);
+      const e = new Timeout(`${what} in ${String(ms / 1000)} s`);
       reject(e);
       abort.abort(e);
     }, ms);
@@ -48,16 +53,37 @@ export function within<T>(p: Promise<T>, ms: number, what: string, abort: AbortC
 export async function fetchBytes(url: string, maxBytes = Infinity): Promise<Uint8Array> {
   const free = await place();
   try {
-    return await download(url, maxBytes);
+    const chunks = await download(url, maxBytes);
+    const bytes = new Uint8Array(chunks.reduce((n, c) => n + c.length, 0));
+    let at = 0;
+    for (const c of chunks) {
+      bytes.set(c, at);
+      at += c.length;
+    }
+    return bytes;
   } finally {
     free();
   }
 }
 
-async function download(url: string, maxBytes: number): Promise<Uint8Array> {
+/** A picture at `url` within the same deadlines and queue (P4g: a step waits for its pictures, so each has an end). */
+export async function fetchBlob(url: string): Promise<Blob> {
+  const free = await place();
+  try {
+    return new Blob(await download(url, Infinity));
+  } finally {
+    free();
+  }
+}
+
+async function download(url: string, maxBytes: number): Promise<Uint8Array<ArrayBuffer>[]> {
   const abort = new AbortController();
   const r = await within(fetch(url, { signal: abort.signal }), HEADERS_MS, `${url}: no response`, abort);
-  if (!r.ok) throw new Error(`${url}: HTTP ${String(r.status)}`);
+  if (!r.ok) {
+    // An unread body keeps its request open (and on HTTP/1.1 its connection) until the response is collected.
+    await r.body?.cancel().catch(() => undefined);
+    throw new Error(`${url}: HTTP ${String(r.status)}`);
+  }
   const declared = Number(r.headers.get('content-length') ?? NaN);
   if (declared > maxBytes) {
     abort.abort();
@@ -66,10 +92,10 @@ async function download(url: string, maxBytes: number): Promise<Uint8Array> {
   if (!r.body) {
     const all = new Uint8Array(await within(r.arrayBuffer(), STALL_MS, `${url}: no data`, abort));
     if (all.length > maxBytes) throw new Error(`${url}: more than ${String(maxBytes)} bytes`);
-    return all;
+    return [all];
   }
   const reader = r.body.getReader();
-  const chunks: Uint8Array[] = [];
+  const chunks: Uint8Array<ArrayBuffer>[] = [];
   let total = 0;
   try {
     for (;;) {
@@ -84,13 +110,7 @@ async function download(url: string, maxBytes: number): Promise<Uint8Array> {
     void reader.cancel().catch(() => undefined);
     throw e;
   }
-  const bytes = new Uint8Array(total);
-  let at = 0;
-  for (const c of chunks) {
-    bytes.set(c, at);
-    at += c.length;
-  }
-  return bytes;
+  return chunks;
 }
 
 export async function fetchText(url: string, maxBytes = Infinity): Promise<string> {

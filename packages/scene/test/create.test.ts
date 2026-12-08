@@ -11,7 +11,7 @@ import { TEXT } from '../src/screens/text.ts';
 import { CARD_IMAGE_BASE, PackError } from '../src/pack.ts';
 import type { ActorContext } from '../src/render/actors.ts';
 import { boardTurnAt, crossfadeAlpha } from '../src/choreo.ts';
-import { createSceneWith, FX_WAIT_MS, neededTemplates, SCRUB_REST_MS, StepScenes, type SceneDeps, type SceneViewPart } from '../src/scene.ts';
+import { createSceneWith, FX_WAIT_MS, neededTemplates, SCRUB_REST_MS, SHOW_WAIT_MS, StepScenes, type SceneDeps, type SceneViewPart } from '../src/scene.ts';
 import { CALM_MS } from '../src/pacer.ts';
 import { boardGroup } from '../src/render/needs.ts';
 import { KIND_MS, PAUSE, VIDEO } from '../src/timings.ts';
@@ -527,6 +527,35 @@ describe('frames, textures and the preload of createScene (P4g)', () => {
     scene.dispose();
   });
 
+  it('a picture that never comes holds a step at most SHOW_WAIT_MS (M1 of the P4g review): then it plays without it', async () => {
+    const d = display();
+    const NEVER = `${BASE}scene/tex/never.webp`;
+    const make = fakeView({ disposed: [], uploads: 0 });
+    const view: SceneDeps['view'] = (c, ctx) => {
+      ctx.lazy?.(boardGroup('combat')).tex({ url: NEVER, scale: [1, 1], offset: [0, 0], clamp: [false, false] });
+      return make(c, ctx);
+    };
+    const o = { ...options(), reducedMotion: false };
+    const created = createSceneWith(canvas, o, { kit, view });
+    await vi.advanceTimersByTimeAsync(0);
+    images.fire(BOARD, 'load');
+    await vi.advanceTimersByTimeAsync(2500);
+    const scene = await created;
+    const debug = (scene as unknown as { debug: { state(): SceneState } }).debug;
+    const steps = new StepScenes(o.replay);
+    const combat = o.replay.steps.findIndex((_, k) => steps.snapshot(k).board === 'combat');
+    let shown = false;
+    const showing = scene.show(combat, { animate: true, speed: 1 }).then(() => { shown = true; });
+    await vi.advanceTimersByTimeAsync(SHOW_WAIT_MS - 1);
+    expect(debug.state().board).toBe('tavern');
+    await vi.advanceTimersByTimeAsync(1);
+    d.runTo(d.clock.now + steps.duration(combat) + 100);
+    await showing;
+    expect(shown).toBe(true);
+    expect(debug.state().board).toBe('combat');
+    scene.dispose();
+  });
+
   it('the combat table loads after the first step; a step on it waits for its textures, a later command takes over', async () => {
     display();
     const COMBAT = `${BASE}scene/tex/combat.webp`;
@@ -572,5 +601,137 @@ describe('frames, textures and the preload of createScene (P4g)', () => {
     expect(otherDebug.state()).toEqual(steps.snapshot(tavern));
     scene.dispose();
     other.dispose();
+  });
+});
+
+describe('the frame loop off screen, in a hidden page, after a draw that throws, and the actors built ahead (P4g, review m3)', () => {
+  /** rAF callbacks run as a 60 Hz display would; a callback that throws is caught, as the browser would log it. */
+  function display(): { frames: ((now: number) => void)[]; clock: { now: number }; runTo(until: number): number } {
+    const frames: ((now: number) => void)[] = [];
+    const clock = { now: 0 };
+    vi.stubGlobal('requestAnimationFrame', (cb: (now: number) => void) => { frames.push(cb); return frames.length; });
+    vi.spyOn(performance, 'now').mockImplementation(() => clock.now);
+    return {
+      frames, clock,
+      runTo(until) {
+        let thrown = 0;
+        while (frames.length > 0 && clock.now < until) {
+          clock.now += 1000 / 60;
+          try {
+            frames.shift()?.(clock.now);
+          } catch {
+            thrown++;
+          }
+        }
+        return thrown;
+      },
+    };
+  }
+
+  async function ready(c: HTMLCanvasElement, view: SceneDeps['view'], reducedMotion = false): Promise<ReplayScene> {
+    const created = createSceneWith(c, { ...options(), reducedMotion }, { kit, view });
+    await vi.advanceTimersByTimeAsync(0);
+    images.fire(BOARD, 'load');
+    await vi.advanceTimersByTimeAsync(2500);
+    return created;
+  }
+
+  it('a draw that throws (e092e0a) does not stop a playing step; frames stop after CALM_MS as usual', async () => {
+    const d = display();
+    let broken = false;
+    const make = fakeView({ disposed: [], uploads: 0 });
+    const view: SceneDeps['view'] = (c, ctx) => ({ ...make(c, ctx), draw: () => { if (broken) throw new Error('scene broke'); } });
+    const scene = await ready(canvas, view);
+    const steps = new StepScenes(options().replay);
+    const i = options().replay.steps.findIndex((s, k) => k > 0 && s.frame.kind === 'Attack');
+    broken = true;
+    let shown = false;
+    const showing = scene.show(i, { animate: true, speed: 1 }).then(() => { shown = true; });
+    const thrown = d.runTo(d.clock.now + steps.duration(i) + 100);
+    await showing;
+    expect(shown).toBe(true);
+    expect(thrown).toBeGreaterThan(0);
+    d.runTo(d.clock.now + CALM_MS + 5000);
+    expect(d.frames).toHaveLength(0);
+    scene.dispose();
+  });
+
+  it('off screen nothing is drawn and a playing step ends on time; back on screen and back in a shown page it draws', async () => {
+    const d = display();
+    let observed: ((entries: { isIntersecting: boolean }[]) => void) | null = null;
+    vi.stubGlobal('IntersectionObserver', class {
+      constructor(cb: (entries: { isIntersecting: boolean }[]) => void) { observed = cb; }
+      observe(): void { /* the test says when */ }
+      disconnect(): void { observed = null; }
+    });
+    const listeners = new Map<string, () => void>();
+    const doc = {
+      visibilityState: 'visible',
+      addEventListener: (k: string, f: () => void) => { listeners.set(k, f); },
+      removeEventListener: (k: string) => { listeners.delete(k); },
+    };
+    const own = { addEventListener: () => undefined, removeEventListener: () => undefined, ownerDocument: doc } as unknown as HTMLCanvasElement;
+    let draws = 0;
+    const make = fakeView({ disposed: [], uploads: 0 });
+    const scene = await ready(own, (c, ctx) => ({ ...make(c, ctx), draw: () => { draws++; } }));
+    const steps = new StepScenes(options().replay);
+    const i = options().replay.steps.findIndex((s, k) => k > 0 && s.frame.kind === 'Attack');
+    (observed as ((entries: { isIntersecting: boolean }[]) => void) | null)?.([{ isIntersecting: false }]);
+    let shown = false;
+    const showing = scene.show(i, { animate: true, speed: 1 }).then(() => { shown = true; });
+    const before = draws;
+    d.runTo(d.clock.now + steps.duration(i) + 100);
+    await showing;
+    expect(shown).toBe(true);
+    expect(draws).toBe(before);
+    (observed as ((entries: { isIntersecting: boolean }[]) => void) | null)?.([{ isIntersecting: true }]);
+    d.runTo(d.clock.now + 100);
+    expect(draws).toBeGreaterThan(before);
+    // A hidden page: a resize draws nothing until the page shows again.
+    doc.visibilityState = 'hidden';
+    listeners.get('visibilitychange')?.();
+    const hidden = draws;
+    scene.resize(800, 450, 1);
+    d.runTo(d.clock.now + 500);
+    expect(draws).toBe(hidden);
+    doc.visibilityState = 'visible';
+    listeners.get('visibilitychange')?.();
+    d.runTo(d.clock.now + 100);
+    expect(draws).toBeGreaterThan(hidden);
+    scene.dispose();
+    expect(observed).toBeNull();
+    expect(listeners.size).toBe(0);
+  });
+
+  it('a played step keeps the actors built for it and for the next one, and builds the next one\'s in idle time', async () => {
+    display();
+    const prepared: string[] = [];
+    let keep: ((key: string) => boolean) | null = null;
+    const make = fakeView({ disposed: [], uploads: 0 });
+    const view: SceneDeps['view'] = (c, ctx) => ({
+      ...make(c, ctx),
+      prepare: (o: Obj) => { prepared.push(o.key); return true; },
+      dropAhead: (k: (key: string) => boolean) => { keep = k; },
+    });
+    const scene = await ready(canvas, view);
+    const steps = new StepScenes(options().replay);
+    const i = options().replay.steps.findIndex((s, k) => k > 0 && s.frame.kind === 'Attack');
+    prepared.length = 0;
+    void scene.show(i, { animate: true, speed: 1 });
+    const next = Object.keys(steps.snapshot(i + 1).objects);
+    const now = Object.keys(steps.snapshot(i).objects);
+    const keeps = keep as ((key: string) => boolean) | null;
+    expect(keeps).not.toBeNull();
+    expect([...now, ...next].every((k) => keeps?.(k))).toBe(true);
+    expect(keeps?.('no-such-object')).toBe(false);
+    // One actor an idle period (without requestIdleCallback, a timer each).
+    await vi.advanceTimersByTimeAsync(100);
+    expect(prepared.sort()).toEqual([...next].sort());
+    // Not while dragging along the timeline: a still step builds nothing ahead.
+    prepared.length = 0;
+    void scene.show(i + 2, { animate: false, speed: 1 });
+    await vi.advanceTimersByTimeAsync(10);
+    expect(prepared).toEqual([]);
+    scene.dispose();
   });
 });

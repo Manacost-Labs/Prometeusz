@@ -2,6 +2,7 @@
 // flip, un-premultiply and resize took 1.5-14 ms a picture at CPU x4, frames of 50-87 ms at step 374. The picture is
 // fetched here, on the page (its HTTP cache, the test routes and DevTools throttling see it), and only decoded there.
 // Without a worker, or once it fails (a policy refused it), the main thread decodes, as three's ImageBitmapLoader did.
+import { fetchBlob } from './fetch.ts';
 
 /** Rows bottom-up as three.js uploads a flipY image, alpha as stored, colours as stored (the client's gamma space). */
 export const BITMAP_OPTIONS: ImageBitmapOptions = { imageOrientation: 'flipY', premultiplyAlpha: 'none', colorSpaceConversion: 'none' };
@@ -37,6 +38,8 @@ export class Bitmaps {
       else job.reject(new Error(e.data.error ?? 'decode failed'));
     });
     worker?.addEventListener('error', () => { this.fallBack(); });
+    // A reply that cannot be read names no job: every waiting picture is decoded here instead.
+    worker?.addEventListener('messageerror', () => { this.fallBack(); });
   }
 
   /** Whether pictures are decoded off the main thread now. */
@@ -45,14 +48,9 @@ export class Bitmaps {
   }
 
   /** The picture at `url`; `width`: scaled to that width (the card renders, review P2c m8). */
+  /** The picture at `url` (the scene's deadlines and queue, `fetchBlob`); `width`: scaled to that width (review P2c m8). */
   async load(url: string, width?: number): Promise<ImageBitmap> {
-    const response = await fetch(url, { credentials: 'same-origin' });
-    if (!response.ok) {
-      // An unread body keeps its request open (and on HTTP/1.1 its connection) until the response is collected.
-      await response.body?.cancel().catch(() => undefined);
-      throw new Error(`${url}: HTTP ${response.status}`);
-    }
-    const blob = await response.blob();
+    const blob = await fetchBlob(url);
     return this.decode(blob, width ? { ...BITMAP_OPTIONS, resizeWidth: width, resizeQuality: 'high' } : BITMAP_OPTIONS);
   }
 

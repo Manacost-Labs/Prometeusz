@@ -126,7 +126,14 @@ in `renders.cdnPlaceholder`, which is not asked for. Its height follows the pict
 ## What leaves the browser and what stays
 
 Requests: this host (`/api`, `/replay-assets`, the player's own files) and `cdn.hearthpulse.net` (renders of cards the
-pack lacks).
+pack lacks). Once the replay is read and WebGL is there, the player fetches the scene's `scene.json` and `fsm.json`
+beside `cards.json` (`prefetchScene`, only files inside the pack): the scene reads them from the HTTP cache, so the
+pack's folder must be cacheable (`immutable`, contract «Адреса на сайте»). Nothing is added to the embedding page's
+`<head>`.
+
+The build has one more file, `assets/decode.worker-<hash>.js` (the scene decodes pictures in it, P4g); it follows
+Vite's `base` as the rest. Under a Content-Security-Policy it needs `worker-src 'self'` (or `script-src 'self'` when
+`worker-src` is absent); without it the scene decodes on the page, slower on weak CPUs, and nothing breaks.
 Nothing is sent. `localStorage` holds only `hp-replay:speed` and `hp-replay:lang` (the dev page), read and written in
 `try`/`catch`.
 

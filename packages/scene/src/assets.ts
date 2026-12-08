@@ -45,12 +45,17 @@ export function validCardId(cardId: string): boolean {
 export interface FixedHooks<T> {
   /** The texture of `url`, its picture not loaded yet. */
   make(url: string, clamp: readonly [boolean, boolean]): T;
-  /** Loads the picture into `texture`: `done(true)` when it arrived, `done(false)` when it failed. */
-  fill(url: string, texture: T, done: (ok: boolean) => void): void;
+  /**
+   * Loads the picture into `texture`: `done(true)` when it arrived, `done(false)` when it failed, `done(false, true)`
+   * when it missed its deadline (slow, not broken; it may still arrive and call `done(true)`).
+   */
+  fill(url: string, texture: T, done: (ok: boolean, late?: boolean) => void): void;
   /** A texture arrived: the scene has to be drawn again (it draws on demand under reduced motion). */
   arrived(): void;
   /** A required texture failed: the pack is unusable (contract: `pack-error`). */
   fatal(url: string): void;
+  /** A texture missed its deadline: drawn without it for now (contract: `missing-art`). */
+  late(url: string): void;
 }
 
 interface FixedItem<T> {
@@ -126,15 +131,17 @@ export class FixedTextures<T> {
     item.load = new Promise<string | null>((r) => { settle = r; });
     this.loads.push(item.load);
     const { url, required } = item;
-    this.hooks.fill(url, item.texture, (ok) => {
+    this.hooks.fill(url, item.texture, (ok, late = false) => {
       item.done = true;
       if (ok) {
         this.hooks.arrived();
+      } else if (late) {
+        this.hooks.late(url);
       } else if (required) {
         this.firstFailed ??= url;
         this.hooks.fatal(url);
       }
-      settle(ok || !required ? null : url);
+      settle(ok || late || !required ? null : url);
     });
     return item.load;
   }

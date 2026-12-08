@@ -1,5 +1,5 @@
 import type { Lang } from '../i18n/index.ts';
-import type { CardsJson, PackRef } from '../scene/index.ts';
+import { inPack, type CardsJson, type PackRef } from '../scene/index.ts';
 import { API_TIMEOUT_MS, fetchBody, type Fetch, type Loaded } from './source.ts';
 
 // The asset pack (contract «Пакет ассетов»): `<base>current.json` names the build, every other file is read under
@@ -38,23 +38,25 @@ export async function loadCards(pack: PackRef, fetchFn: Fetch, timeoutMs = API_T
 }
 
 /**
- * Asks the browser for the scene's first files (`scene.file`, `scene.fsm.file`) while cards.json downloads: the scene
- * reads them as soon as it is made, and on a slow link they came only after cards.json (P4g, AC8 at 50 Mbit/s).
+ * Starts the downloads of the scene's first files (`scene.file`, `scene.fsm.file`) while cards.json comes: the scene
+ * then reads them from the HTTP cache, and on a slow link they no longer come only after cards.json (P4g, AC8 at
+ * 50 Mbit/s). Only files inside the pack, by the scene's own rule (`inPack`). Called once the replay is read and WebGL is
+ * there, so a replay that does not open downloads nothing more (review P4g m2).
  */
-export function preloadScene(doc: Document, pack: PackRef): void {
+export function prefetchScene(pack: PackRef, fetchFn: Fetch, page: string): void {
   const scene = isRecord(pack.manifest) ? pack.manifest['scene'] : undefined;
   if (!isRecord(scene)) return;
-  const base = new URL(pack.baseUrl, doc.baseURI);
+  const base = new URL(pack.baseUrl, page).href;
   for (const file of [scene['file'], isRecord(scene['fsm']) ? scene['fsm']['file'] : undefined]) {
-    if (typeof file !== 'string' || file.includes('..')) continue;
-    const href = new URL(file, base).href;
-    if ([...doc.head.querySelectorAll('link[rel="preload"]')].some(l => (l as HTMLLinkElement).href === href)) continue;
-    const link = doc.createElement('link');
-    link.rel = 'preload';
-    link.as = 'fetch';
-    link.crossOrigin = 'anonymous';
-    link.href = href;
-    doc.head.append(link);
+    if (typeof file !== 'string') continue;
+    let url: string;
+    try {
+      url = inPack(file, base);
+    } catch {
+      continue;
+    }
+    // Read to the end, so the HTTP cache keeps it for the scene.
+    void fetchFn(url).then(async r => { await (r.ok ? r.arrayBuffer() : r.body?.cancel()); }).catch(() => undefined);
   }
 }
 

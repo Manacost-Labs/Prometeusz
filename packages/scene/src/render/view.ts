@@ -31,8 +31,9 @@ export interface Viewport { x: number; y: number; w: number; h: number }
 export const MSAA_MAX_PIXELS = 4_000_000;
 
 /**
- * Whether a canvas of `cssWidth` x `cssHeight` gets MSAA: not at a device pixel ratio of 2, where a pixel is too
- * small for the steps of an edge to show, and not above `MSAA_MAX_PIXELS`. Decided once: a WebGL context keeps it.
+ * Whether a canvas that may grow to `cssWidth` x `cssHeight` gets MSAA: not at a device pixel ratio of 2, where a pixel
+ * is too small for the steps of an edge to show, and not above `MSAA_MAX_PIXELS`. Decided once, for the largest size
+ * the canvas can reach: a WebGL context keeps its antialias, and a new one means every program and texture again.
  */
 export function msaaFor(cssWidth: number, cssHeight: number, dpr: number): boolean {
   const r = Math.min(Math.max(dpr, 1), 2);
@@ -266,11 +267,11 @@ export class SceneView {
 
   constructor(canvas: HTMLCanvasElement, ctx: ActorContext) {
     this.ctx = ctx;
-    // The player sizes the canvas before the scene is made; a canvas not laid out yet has its style size.
-    const cssWidth = canvas.clientWidth || Number.parseFloat(canvas.style.width) || 0;
-    const cssHeight = canvas.clientHeight || Number.parseFloat(canvas.style.height) || 0;
-    const dpr = canvas.ownerDocument.defaultView?.devicePixelRatio ?? 1;
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: msaaFor(cssWidth, cssHeight, dpr), alpha: false });
+    // The canvas can grow to the screen (a full window, full screen): the larger of the two decides (review P4g m5).
+    const win = canvas.ownerDocument.defaultView;
+    const cssWidth = Math.max(canvas.clientWidth || Number.parseFloat(canvas.style.width) || 0, win?.screen.width ?? 0);
+    const cssHeight = Math.max(canvas.clientHeight || Number.parseFloat(canvas.style.height) || 0, win?.screen.height ?? 0);
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: msaaFor(cssWidth, cssHeight, win?.devicePixelRatio ?? 1), alpha: false });
     // The client renders in gamma space: no colour conversions (research-3d.md section 6).
     this.renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
     this.renderer.setClearColor(STAGE, 1);

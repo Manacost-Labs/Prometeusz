@@ -260,23 +260,28 @@ a screen object's its role (`textureGroup` in `src/render/needs.ts`), plus the c
 warm-up compiles every program with the textures only named (`ActorContext.lazy`; a program does not depend on its
 picture, three binds its 1x1 empty texture meanwhile). The first step waits for its own groups and the tavern table;
 everything else loads right after it, in the background. A step whose groups have not all arrived waits for them
-before it starts (the frame on screen stays; a later command takes over), so no frame shows a table or a frame
-without its picture. `debug.load` waits for all of them (the shots).
+before it starts, at most `SHOW_WAIT_MS` (2.5 s, as the first step; the frame on screen stays, a later command takes
+over); past it the step goes on and a late picture is drawn when it comes, as before P4g. Textures the probes do not
+name (a variant only a real object shows) load when its actor is made, also as before. Every picture has the scene's
+deadlines (`HEADERS_MS` to the headers, `STALL_MS` without a byte, in the scene's download queue, `fetchBlob`); a
+fixed one past them is `missing-art`, not `pack-error`. `debug.load` waits for all of them (the shots).
 
 Frames (`src/pacer.ts`, P4g, R6 finding 3): a playing step draws every frame, and so does the second after it (the
 player's dwell between steps). A still table runs its idle effects (crown flames, glows) at 30 frames a second for
 `CALM_MS` (10 s) after the last step or command, then stands on its last frame and draws only what changes: the hero
 card under the cursor, a resize, marks, a texture that arrived. The effects' clock stands with them, so they go on
 from where they stopped. Nothing is drawn while the canvas is off screen (`IntersectionObserver`, the player on the
-site's page) or the page is hidden; a playing step still runs to its end on time. Reduced motion draws only changes,
-as before.
+site's page): a playing step still runs to its end on time. In a hidden page the browser runs no frames at all: a
+playing step ends when the page shows again, as before P4g. Reduced motion draws only changes, as before.
 
 A drag along the timeline shows a still step a frame: the pictures of the steps it passes and the next steps' textures
 are asked for once a still step has stood `SCRUB_REST_MS` (150 ms; until then an uncached card shows the dark slot,
 `CardTextures.hold`); a single click or a played step asks at once (R6 finding 6).
 
-MSAA: off at a device pixel ratio of 2 and on a canvas above 4 Mp when the scene is made (`msaaFor` in
-`src/render/view.ts`; R6 finding 9: 4K at DPR 2 is 8.3 Mp with 4 samples); a WebGL context keeps its choice.
+MSAA: off at a device pixel ratio of 2 and above 4 Mp (`msaaFor` in `src/render/view.ts`; R6 finding 9: 4K at DPR 2
+is 8.3 Mp with 4 samples). Decided once, when the scene is made, for the larger of the canvas and the screen (the
+size the canvas can reach): a WebGL context keeps its antialias, and a new context means every program and texture
+again.
 
 Every file the manifest, the `scene` section and the models name must resolve inside the pack's folder (no `..`,
 root paths, other hosts, backslashes or encoded separators; `inPack` in `src/pack.ts`). Mesh bytes are checked

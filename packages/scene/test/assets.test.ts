@@ -217,13 +217,14 @@ describe("the CDN's bare art in the scene's loader (QA P2c Q5)", () => {
 describe('fixed textures: required and optional (QA Q2)', () => {
   function fixed() {
     const done = new Map<string, (ok: boolean) => void>();
-    const log = { arrived: 0, fatal: [] as string[] };
+    const log = { arrived: 0, fatal: [] as string[], late: [] as string[] };
     const asked: string[] = [];
     const textures = new FixedTextures<string>({
       make: (url) => `t:${url}`,
       fill: (url, _t, cb) => { asked.push(url); done.set(url, cb); },
       arrived: () => { log.arrived++; },
       fatal: (url) => { log.fatal.push(url); },
+      late: (url) => { log.late.push(url); },
     });
     return { done, log, textures, asked };
   }
@@ -278,6 +279,7 @@ describe('fixed textures named before they load (P4g: the warm-up, the combat ta
       fill: (url, _t, cb) => { asked.push(url); done.set(url, cb); },
       arrived: () => undefined,
       fatal: () => undefined,
+      late: () => undefined,
     });
     return { done, asked, textures };
   }
@@ -316,6 +318,27 @@ describe('fixed textures named before they load (P4g: the warm-up, the combat ta
     expect(await loading).toBe('combat.png');
     expect(textures.loaded([key('combat.png'), key('fx.png')])).toBe(true);
     expect(textures.failed).toBe('combat.png');
+  });
+
+  it('a picture past its deadline is late, not broken: no pack error, the wait ends; if it still comes it is used', async () => {
+    const done = new Map<string, (ok: boolean, late?: boolean) => void>();
+    const log = { late: [] as string[], fatal: [] as string[], arrived: 0 };
+    const textures = new FixedTextures<string>({
+      make: (url) => `t:${url}`,
+      fill: (url, _t, cb) => { done.set(url, cb); },
+      arrived: () => { log.arrived++; },
+      fatal: (url) => { log.fatal.push(url); },
+      late: (url) => { log.late.push(url); },
+    });
+    textures.ref('combat.png', [false, false], true);
+    const loading = textures.load([key('combat.png')]);
+    done.get('combat.png')?.(false, true);
+    expect(await loading).toBeNull();
+    expect(textures.loaded([key('combat.png')])).toBe(true);
+    expect(log).toEqual({ late: ['combat.png'], fatal: [], arrived: 0 });
+    expect(textures.failed).toBeNull();
+    done.get('combat.png')?.(true);
+    expect(log.arrived).toBe(1);
   });
 
   it('a key never named counts as loaded', () => {
