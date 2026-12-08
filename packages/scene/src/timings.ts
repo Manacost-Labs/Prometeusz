@@ -224,6 +224,15 @@ export const KIND_MS: Readonly<Record<StepKind, number>> = {
  */
 export const TRIPLE = { center: [-7.92, 4, -4.44], fly: 300, turn: 200, gone: 350, spawn: 350 } as const;
 
+/**
+ * A new offer of Bob's comes in by `refresh.in`'s clip `Bacon_MinionSwap_SpawnIn` (P2g, `scene/clips/`), from when it
+ * shows: its size 0 -> 1.2 at 133 ms, held to 167, 1.0 at 250; its height 0 -> 2 at 133, held to 167, 0.4 at 250,
+ * held to 567, down at 667; its tier flag at the spell's `Action Impact` (800 ms). The recording agrees: 659.583-659.62
+ * the row ≈ 1.3 its size (1.2 and 2 units nearer the camera at 19.6), its size by 659.68, the flags at 660.237 (+854 ms
+ * after the click, +804 after the row shows). The clip's wobble (three random variants, ±15-25°) is not drawn.
+ */
+export const SPAWN_IN = { peak: 133, hold: 167, down: 250, hover: 567, land: 667, flag: 800, size: 1.2, height: 2, float: 0.4 } as const;
+
 /** Parts of steps (design §П1 unless named as client data or video frames above). */
 export const PART = {
   /** A bought card on its way to the hand once released: recording 34.3 -> 34.6 s (0.2-0.3 s); the drag is the player's. */

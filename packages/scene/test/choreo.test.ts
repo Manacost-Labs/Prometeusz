@@ -5,7 +5,7 @@ import { HERO_STOP, MINION_STOP, OPPOSING_HERO, project } from '../src/layout.ts
 import type { Obj, SceneState } from '../src/model.ts';
 import { StepScenes } from '../src/scene.ts';
 import { snapshot } from '../src/snapshot.ts';
-import { CLIENT, endRoundLead, KIND_MS, PART, PAUSE, VIDEO } from '../src/timings.ts';
+import { CLIENT, endRoundLead, KIND_MS, PART, PAUSE, SPAWN_IN, VIDEO } from '../src/timings.ts';
 import { fixtureReplay, games, synthetic } from './fixtures.ts';
 
 const KINDS: StepKind[] = [
@@ -506,11 +506,27 @@ describe('tavern rows from Bob (recording 10:59.38, 7:22.77)', () => {
     expect(fly[0]?.from).toBe(OPPOSING_HERO.center[0]);
     expect(fly[0]?.start).toBe(VIDEO.rowAppear);
     for (const t of fly) expect(t.start + t.dur).toBe(VIDEO.rowIn);
-    // At the height of the row from the start: it never covers Bob.
+    // On the row's line from the start (no z); size and height by `refresh.in`'s clip (QA on hs-assets-next).
     const keys = new Set(fly.map((t) => t.key));
-    expect(tl.tracks.some((t) => keys.has(t.key) && (t.prop === 'z' || t.prop === 'lift'))).toBe(false);
-    const grow = tl.tracks.filter((t) => keys.has(t.key) && t.prop === 'scale');
-    for (const t of grow) expect(t.from as number).toBeCloseTo((t.to as number) * VIDEO.rowFrom, 6);
+    expect(tl.tracks.some((t) => keys.has(t.key) && t.prop === 'z')).toBe(false);
+    const key = fly[0]?.key as string;
+    const z = tl.next.objects[key] as Obj;
+    const at = (t: number): Obj => sceneAt(tl, t).objects[key] as Obj;
+    const s = VIDEO.rowAppear;
+    expect(at(s).scale).toBeCloseTo(z.scale * VIDEO.rowFrom, 6);
+    expect(at(s + SPAWN_IN.peak).scale).toBeCloseTo(z.scale * SPAWN_IN.size, 6);
+    expect(at(s + SPAWN_IN.peak).lift).toBeCloseTo(z.lift + SPAWN_IN.height, 6);
+    expect(at(s + SPAWN_IN.down).scale).toBeCloseTo(z.scale, 6);
+    expect(at(s + SPAWN_IN.down).lift).toBeCloseTo(z.lift + SPAWN_IN.float, 6);
+    // The float and the tier flag outlast the step: its end is the snapshot (landed, flagged)...
+    expect(tl.duration).toBeLessThan(s + SPAWN_IN.flag);
+    expect(z.tier).toBeGreaterThan(0);
+    expect(at(s + SPAWN_IN.down).tier).toBe(0);
+    expect(at(tl.duration)).toMatchObject({ lift: z.lift, tier: z.tier, scale: z.scale });
+    // ...played on, they finish in the next step: down at 667 ms, the flag at 800 (recording 660.237).
+    const carry = tl.carry.filter((t) => t.key === key);
+    expect(carry.find((t) => t.prop === 'tier')?.start).toBe(s + SPAWN_IN.flag - tl.duration);
+    expect(Math.max(...carry.filter((t) => t.prop === 'lift').map((t) => t.start + t.dur))).toBe(s + SPAWN_IN.land - tl.duration);
   });
 
   it('a new turn after a combat: the table turns over in 0.13 s, then the row is in place 0.27 s later', () => {
