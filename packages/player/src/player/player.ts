@@ -1,6 +1,6 @@
 import type { BgFrame } from '@hearthpulse/hpr';
 import { texts, type Lang, type TextKey, type Texts } from '../i18n/index.ts';
-import { loadCards, loadPack, namesOf } from '../load/pack.ts';
+import { loadCards, loadPack, namesOf, preloadScene } from '../load/pack.ts';
 import { loadReplay, type ErrorKind, type Fetch, type Loaded, type LoadedReplay, type ReplaySource } from '../load/source.ts';
 import { packRenders, PackError, type CardsJson, type CreateScene, type PackRef, type ReplayScene } from '../scene/index.ts';
 import { readSpeed, writeSpeed } from '../storage.ts';
@@ -216,8 +216,12 @@ class Player {
       task => { if (this.replayTask === task) this.replayTask = undefined; });
     const packTask = this.packTask ??= forgetting(loadPack(this.config.assetsBase, fetch), r => !r.ok,
       task => { if (this.packTask === task) this.packTask = undefined; });
-    // cards.json follows the manifest at once, while the replay is still read.
-    const cardsTask = this.cardsTask ??= forgetting(packTask.then(pack => (pack.ok ? loadCards(pack.value, fetch) : undefined)),
+    // cards.json follows the manifest at once, while the replay is still read; the scene's first files beside it.
+    const cardsTask = this.cardsTask ??= forgetting(packTask.then(pack => {
+      if (!pack.ok) return undefined;
+      preloadScene(this.doc, pack.value);
+      return loadCards(pack.value, fetch);
+    }),
       cards => !cards, task => { if (this.cardsTask === task) this.cardsTask = undefined; });
 
     const replay = await replayTask;

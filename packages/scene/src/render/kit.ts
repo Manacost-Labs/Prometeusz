@@ -363,13 +363,14 @@ export function disposeKit(kit: Kit): void {
 
 /**
  * Loads the boards and the templates `want` names (every one when not given); rejects with `PackError` when the boards
- * or the minion cannot be built.
+ * or the minion cannot be built. `read`: the pack's scene section as soon as it is read, before its meshes.
  */
 export async function loadKit(
   src: SceneSource, models: Readonly<Record<string, PackModel | undefined>>, packBase: string, want?: Iterable<TemplateName>,
+  read?: (section: SecScene) => void,
 ): Promise<Kit> {
   try {
-    return await buildKit(src, models, packBase, want);
+    return await buildKit(src, models, packBase, want, read);
   } catch (e) {
     throw e instanceof PackError ? e : new PackError(`scene: ${e instanceof Error ? e.message : String(e)}`, { cause: e });
   }
@@ -377,6 +378,7 @@ export async function loadKit(
 
 async function buildKit(
   src: SceneSource, models: Readonly<Record<string, PackModel | undefined>>, packBase: string, want?: Iterable<TemplateName>,
+  read?: (section: SecScene) => void,
 ): Promise<Kit> {
   let kit: Kit;
   if (src.kind === 'section') {
@@ -385,6 +387,7 @@ async function buildKit(
       json<SecScene>(src.file),
       src.fsm ? json<FsmDoc>(src.fsm).catch(() => null) : Promise.resolve(null),
     ]);
+    read?.(scene);
     kit = await sectionKit(scene, fsm, packBase, fetchBuffer, want);
     kit.section = scene;
   } else {

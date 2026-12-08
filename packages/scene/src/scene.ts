@@ -9,6 +9,7 @@ import type { Obj, SceneState } from './model.ts';
 import { artUrl, CARD_IMAGE_BASE, isRenderUrl, PackError, readPack, RENDER_TEXTURE_WIDTH, renderUrls, type Lang, type PackInfo } from './pack.ts';
 import type { ActorContext } from './render/actors.ts';
 import { disposeKit, loadKit, type TemplateName } from './render/kit.ts';
+import type { SecScene } from './render/section.ts';
 import { stateGroups, templatesOf, textureGroup } from './render/needs.ts';
 import type { TexRef } from './render/materials.ts';
 import { canvasDigits, Digits, parseFnt } from './render/numbers.ts';
@@ -386,13 +387,6 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
   // The particles are optional: read beside the kit, waited for at most `FX_WAIT_MS` past it, a failure is an event.
   const particles = fetchParticles(particlesUrl(o.pack.manifest, pack.base));
   particles.catch(() => undefined);
-  const [cards, kit, digits] = await Promise.all([
-    resolveCards(o.cards, pack),
-    deps.kit(pack.scene, pack.models, pack.base, neededTemplates(o.replay)),
-    loadDigits(pack, loader),
-  ]);
-  const goldenOf = (id: string): string => cards[id]?.golden ?? id;
-  const nameOf = (id: string): string => cards[id]?.name?.[o.lang] ?? cards[id]?.name?.ru ?? '';
   // Set once the playback exists: an arrived texture redraws the scene (it draws on demand under reduced motion).
   let redraw = (): void => undefined;
   // Set with the upload queue: a texture freed before its turn leaves it.
@@ -444,7 +438,6 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
     arrived: () => { redraw(); },
     fatal: (url) => { emit('pack-error', url); },
   });
-  // The particle effects the replay can play (K3b): their meshes before the first step, their textures as they come.
   // Texture keys by group (`textureGroup`), as the warm-up and the particles named them; loaded when a step needs them.
   const groups = new Map<string, Set<string>>();
   let firstGroups = new Set<string>();
@@ -458,14 +451,32 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
     for (const n of names) for (const k of groups.get(n) ?? []) out.push(k);
     return out;
   };
-  const fxLoad = loadFx(particles, kit.section ?? null, pack.base, neededEffects(o.replay), (url, clamp) => {
+  // The particle effects the replay can play (K3b): their meshes before the first step, asked for beside the kit's as
+  // soon as the section is read (P4g), their textures with their group.
+  let sectionRead: (section: SecScene | null) => void = () => undefined;
+  const section = new Promise<SecScene | null>((r) => { sectionRead = r; });
+  const kitLoad = deps.kit(pack.scene, pack.models, pack.base, neededTemplates(o.replay), (sec) => { sectionRead(sec); });
+  kitLoad.then((k) => { sectionRead(k.section ?? null); }, () => { sectionRead(null); });
+  const fxLoad = section.then((sec) => loadFx(particles, sec, pack.base, neededEffects(o.replay), (url, clamp) => {
     name(FX_GROUP, url, clamp);
     return fixed.ref(url, clamp, false);
-  })
+  }))
     .catch((e: unknown) => {
       emit('missing-art', `particles: ${e instanceof Error ? e.message : String(e)}`);
       return null;
     });
+  let cards: CardsJson;
+  let kit: Awaited<ReturnType<SceneDeps['kit']>>;
+  let digits: Digits;
+  try {
+    [cards, kit, digits] = await Promise.all([resolveCards(o.cards, pack), kitLoad, loadDigits(pack, loader)]);
+  } catch (e) {
+    released = true;
+    bitmaps?.dispose();
+    throw e;
+  }
+  const goldenOf = (id: string): string => cards[id]?.golden ?? id;
+  const nameOf = (id: string): string => cards[id]?.name?.[o.lang] ?? cards[id]?.name?.ru ?? '';
   /**
    * A fixed texture for what is built: loaded at once, or for the warm-up's `group` only named (loaded at once when the
    * first step shows that group, while the warm-up compiles).

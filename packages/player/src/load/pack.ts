@@ -37,6 +37,27 @@ export async function loadCards(pack: PackRef, fetchFn: Fetch, timeoutMs = API_T
   return isRecord(cards) ? cards as CardsJson : undefined;
 }
 
+/**
+ * Asks the browser for the scene's first files (`scene.file`, `scene.fsm.file`) while cards.json downloads: the scene
+ * reads them as soon as it is made, and on a slow link they came only after cards.json (P4g, AC8 at 50 Mbit/s).
+ */
+export function preloadScene(doc: Document, pack: PackRef): void {
+  const scene = isRecord(pack.manifest) ? pack.manifest['scene'] : undefined;
+  if (!isRecord(scene)) return;
+  const base = new URL(pack.baseUrl, doc.baseURI);
+  for (const file of [scene['file'], isRecord(scene['fsm']) ? scene['fsm']['file'] : undefined]) {
+    if (typeof file !== 'string' || file.includes('..')) continue;
+    const href = new URL(file, base).href;
+    if ([...doc.head.querySelectorAll('link[rel="preload"]')].some(l => (l as HTMLLinkElement).href === href)) continue;
+    const link = doc.createElement('link');
+    link.rel = 'preload';
+    link.as = 'fetch';
+    link.crossOrigin = 'anonymous';
+    link.href = href;
+    doc.head.append(link);
+  }
+}
+
 /** Card names in the interface language. */
 export function namesOf(cards: CardsJson | undefined, lang: Lang): Record<string, string> {
   const names: Record<string, string> = {};
