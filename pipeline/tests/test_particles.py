@@ -415,6 +415,20 @@ def test_curves_and_gradients_keep_hermite_keys_and_normalized_times():
     assert particles.largest(particles.min_max_curve(mmc(2.0, 1, keys=[(0, 0.5, 0, 0), (1, 1.5, 0, 0)]))) == 3.0
 
 
+def test_a_material_whose_main_slot_the_client_leaves_empty_draws_white():
+    """P2i: hero.choice.out's frame debris (FX_SubFrameHeroDebris) has no texture in the client; Unity samples white.
+    A main texture that is there but could not be written is not that."""
+    unity = FakeUnity()
+    opaque = particles.shader_state(unity.trees[shader(unity, "Hero/Self-Illumin_Diffuse", ["_Color"], src=1.0,
+                                                       dst=0.0)])
+    entry = {"id": "m", "name": "FX_SubFrameHeroDebris", "shader": "s", "floats": {}, "colors": {"_Color": [1] * 4},
+             "tex": {}, "emptyTex": ["_MainTex"]}
+    white = particles.particle_material(entry, opaque, {})
+    assert (white["tex"], white["white"]) == (None, True)
+    lost = particles.particle_material({**entry, "emptyTex": [], "missingTex": ["_MainTex"]}, opaque, {})
+    assert lost["tex"] is None and "white" not in lost
+
+
 def test_blend_comes_from_the_shader_state_or_the_material_properties_it_names():
     unity = FakeUnity()
     by_props = shader(unity, "Hero/Particle/Particles_Transparent", ["_TintColor", "_Intensity"], src=0.0, dst=0.0,
@@ -739,6 +753,13 @@ def broken(root, section, change, key: str = "test.death") -> list[str]:
 def test_verify_fails_on_broken_effects(built, change, problem):
     root, section, _ = built
     assert any(problem in p for p in broken(root, section, change))
+
+
+def test_verify_takes_a_white_material_as_drawn(built):
+    """P2i: `white` stands for the texture the client leaves empty."""
+    root, section, _ = built
+    assert not any("has no texture" in p for p in broken(
+        root, section, lambda e: e["materials"][e["systems"][0]["render"]["mat"]].update(tex=None, white=True)))
 
 
 def test_the_span_holds_the_longest_trail_after_the_fsm(built):
