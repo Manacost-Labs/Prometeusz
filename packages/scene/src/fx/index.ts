@@ -437,5 +437,17 @@ async function loadNodes(
     },
     texture: (ref) => texture(ref.url, ref.clamp),
   };
+  // Their textures named now, as the particles' are: a played step waits for them with the effects' group (P4g,
+  // `waiting`), not only once a mesh is made.
+  for (const rig of rigs.values()) {
+    for (const n of rig.nodes) {
+      for (const id of n.mats) {
+        for (const ref of Object.values((id ? mats.get(id)?.tex : undefined) ?? {})) {
+          const s = ref ? assets.slot(ref.tex) : null;
+          if (s) texture(s.url, s.clamp);
+        }
+      }
+    }
+  }
   return { rigs, assets, geometries: [...geos.values()] };
 }

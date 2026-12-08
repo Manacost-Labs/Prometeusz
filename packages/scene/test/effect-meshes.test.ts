@@ -82,6 +82,17 @@ describe('the coin of a purchase (QA on hs-assets-next: recording 34.85 -> 35.2)
     });
     const fx = await loadFx(Promise.resolve({ version: 1, effects: { 'coins.buy': coin('Bacon_Purchase_AE_CoinThrow') } } as unknown as ParticlesDoc), POOLS, BASE, new Set(['coins.buy']), texture);
     expect(fx?.rigs.get('coins.buy')?.nodes.map((n) => n.mesh)).toEqual(['coin']);
+    // Its texture is named at load, with the particles' (P4g's `fx` group a played step waits for), not when drawn.
+    const asked: string[] = [];
+    const pools = {
+      textures: [{ id: 't', file: 'scene/textures/coin.png' }], meshes: [],
+      materials: [{ id: 'm', shader: 'Hero/Diffuse/Diffuse', tex: { _MainTex: { tex: 't' } }, floats: {}, colors: {} }],
+    } as unknown as FxPools;
+    await loadFx(Promise.resolve({ version: 1, effects: { 'coins.buy': coin('Bacon_Purchase_AE_CoinThrow') } } as unknown as ParticlesDoc), pools, BASE, new Set(['coins.buy']), (url) => {
+      asked.push(url);
+      return new THREE.Texture();
+    });
+    expect(asked).toEqual([`${BASE}scene/textures/coin.png`]);
   });
 });
 
