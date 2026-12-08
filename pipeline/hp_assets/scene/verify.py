@@ -599,10 +599,10 @@ def check_run(check, where: str, system: dict, effect: dict, ids: dict[str, set[
         if material is None:
             check.fail(f"{where}: drawn without a material")
         else:
-            if not material.get("tex") and not material.get("white"):
-                check.fail(f"{where}: material {material.get('name')} has no texture")
-            else:
+            if material.get("tex"):
                 used.add(material["tex"])
+            elif not material.get("white"):
+                check.fail(f"{where}: material {material.get('name')} has no texture")
             if not material.get("src") or not material.get("dst"):
                 check.fail(f"{where}: blend state of {material.get('shader')} is unknown")
         if render.get("mode") == 4 and render.get("mesh") not in ids["mesh"]:
