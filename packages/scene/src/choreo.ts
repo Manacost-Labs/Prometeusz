@@ -391,8 +391,9 @@ function goneKeys(b: Builder, test: (o: Obj) => boolean): string[] {
  * New offers show tiny at the height of the row in a compact line from under Bob to the right, each next one
  * `ROW_GAP` further, then spread into their slots (video 39566 -> 39580; after a combat 26566 -> 26578; at 39568 the
  * first five at x 960 / 1030 / 1100 / 1165 / 1230 of 1920). Their size and height follow `refresh.in`'s clip
- * (`SPAWN_IN`): past their size and up, back, a float and down; their tier flag once they are down. The float and the
- * flag run on past the step (`tail`): played on they finish in the next step, its end is the snapshot.
+ * (`SPAWN_IN`): past their size and up, back, a float and down; their tier flag once they are down. All of it within
+ * the step (QA P4h Q1: the tavern's steps carry nothing on, a float cut at the step's end dropped the row 5 px in a
+ * frame and showed the flags there): the row's step lasts until its flags.
  */
 function fromBob(b: Builder, keys: readonly string[], start: number): void {
   const bx = OPPOSING_HERO.center[0];
@@ -407,8 +408,8 @@ function fromBob(b: Builder, keys: readonly string[], start: number): void {
     b.add(key, 'scale', s + c.hold, c.down - c.hold, z.scale * c.size, z.scale, 'inOutQuad', 'main');
     b.add(key, 'lift', s, c.peak, z.lift, z.lift + c.height, 'outQuad', 'main');
     b.add(key, 'lift', s + c.hold, c.down - c.hold, z.lift + c.height, z.lift + c.float, 'inOutQuad', 'main');
-    b.add(key, 'lift', s + c.hover, c.land - c.hover, z.lift + c.float, z.lift, 'inOutQuad', 'tail');
-    if (z.tier > 0) b.add(key, 'tier', s + c.flag, 0, 0, z.tier, 'step', 'tail');
+    b.add(key, 'lift', s + c.hover, c.land - c.hover, z.lift + c.float, z.lift, 'inOutQuad', 'main');
+    if (z.tier > 0) b.add(key, 'tier', s + c.flag, 0, 0, z.tier, 'step', 'main');
   });
 }
 

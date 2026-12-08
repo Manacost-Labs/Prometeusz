@@ -518,15 +518,21 @@ describe('tavern rows from Bob (recording 10:59.38, 7:22.77)', () => {
     expect(at(s + SPAWN_IN.peak).lift).toBeCloseTo(z.lift + SPAWN_IN.height, 6);
     expect(at(s + SPAWN_IN.down).scale).toBeCloseTo(z.scale, 6);
     expect(at(s + SPAWN_IN.down).lift).toBeCloseTo(z.lift + SPAWN_IN.float, 6);
-    // The float and the tier flag outlast the step: its end is the snapshot (landed, flagged)...
-    expect(tl.duration).toBeLessThan(s + SPAWN_IN.flag);
+    // The float lands and the tier flags show within the step, as played (QA P4h Q1: +850 ms, recording 660.233)...
     expect(z.tier).toBeGreaterThan(0);
-    expect(at(s + SPAWN_IN.down).tier).toBe(0);
-    expect(at(tl.duration)).toMatchObject({ lift: z.lift, tier: z.tier, scale: z.scale });
-    // ...played on, they finish in the next step: down at 667 ms, the flag at 800 (recording 660.237).
-    const carry = tl.carry.filter((t) => t.key === key);
-    expect(carry.find((t) => t.prop === 'tier')?.start).toBe(s + SPAWN_IN.flag - tl.duration);
-    expect(Math.max(...carry.filter((t) => t.prop === 'lift').map((t) => t.start + t.dur))).toBe(s + SPAWN_IN.land - tl.duration);
+    expect(at(s + SPAWN_IN.flag - 1).tier).toBe(0);
+    expect(at(s + SPAWN_IN.flag).tier).toBe(z.tier);
+    expect(at(s + SPAWN_IN.hover).lift).toBeCloseTo(z.lift + SPAWN_IN.float, 6);
+    expect(at(s + (SPAWN_IN.hover + SPAWN_IN.land) / 2).lift).toBeLessThan(z.lift + SPAWN_IN.float);
+    expect(at(s + SPAWN_IN.land)).toMatchObject({ lift: z.lift, scale: z.scale });
+    const last = Math.max(...fly.map((t) => t.start));
+    expect(tl.duration).toBe(last + SPAWN_IN.flag + PAUSE);
+    // ...nothing carried on: the step's last frame is the snapshot, the next step starts from it without a jump.
+    expect(tl.carry.filter((t) => keys.has(t.key))).toEqual([]);
+    expect(at(tl.duration - 1)).toMatchObject({ lift: z.lift, tier: z.tier, scale: z.scale, x: z.x });
+    const i = steps.replay.steps.findIndex((st) => st.frame.kind === 'Refresh');
+    const next = steps.continued(i + 1, tl);
+    expect(sceneAt(next, 0).objects[key]).toMatchObject({ lift: z.lift, tier: z.tier, scale: z.scale, x: z.x });
   });
 
   it('a new turn after a combat: the table turns over in 0.13 s, then the row is in place 0.27 s later', () => {
