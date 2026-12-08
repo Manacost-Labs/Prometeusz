@@ -66,6 +66,21 @@ class Check:
                               f"{entry.get('w')}x{entry.get('h')}")
 
 
+def check_armor(check: Check, cards: dict) -> None:
+    """Every playable Battlegrounds hero (`battlegroundsHero`) and every skin of one carries its starting `armor`, a
+    whole number from 0 (P2h). A cards.json built before P2h has neither field and is not checked."""
+    if not any("armor" in card or "battlegroundsHero" in card for card in cards.values()):
+        return
+    playable = {card_id for card_id, card in cards.items() if card.get("battlegroundsHero")}
+    if not playable:
+        check.fail("cards.json has hero armor but marks no playable Battlegrounds hero (battlegroundsHero)")
+    wanted = sorted(card_id for card_id, card in cards.items()
+                    if card.get("type") == "HERO" and (card_id in playable or card.get("parent") in playable))
+    if bad := [card_id for card_id in wanted
+               if type(cards[card_id].get("armor")) is not int or cards[card_id]["armor"] < 0]:
+        check.fail(f"cards.json: {len(bad)} playable Battlegrounds heroes or skins without armor: {bad[:5]}")
+
+
 def check_art(check: Check, art: dict, cards: dict) -> None:
     size = art.get("size")
     if art.get("pattern") != ART_PATTERN or not size:
@@ -278,6 +293,7 @@ def verify(root: Path, build: str | None = None, current: bool = True) -> tuple[
         absent = [field for field in CARD_FIELDS if field not in card]
         if absent or set(card.get("name", {})) != {"ru", "en"}:
             check.fail(f"cards.json {card_id}: fields {absent or ['name.ru/en']} are missing")
+    check_armor(check, cards)
 
     check_art(check, manifest.get("art", {}), cards)
     renders = check_renders(check, manifest.get("renders"), cards)

@@ -171,6 +171,23 @@ def client_sources(client: hs.Client, cache: Path, guard):
     return text_client.client_sources(client, cache, guard)
 
 
+ARMOR_TAG = 292  # GameTag.ARMOR (python-hearthstone's enums)
+
+
+def client_card_tags(client: hs.Client, cache: Path, guard) -> dict[int, int]:
+    """dbfId -> ARMOR in the client's `CARD_TAG` table (`dbf.unity3d`, a ScriptableObject read through the typetree
+    generator, as the scene's behaviours): the stand-in for a hero armor HearthstoneJSON lacks."""
+    from hp_assets.scene.build import client_unity
+
+    unity = client_unity(client, cache, guard=guard)
+    guard()
+    for obj in client.load(client.bundles_dir / "dbf.unity3d").objects:
+        if obj.type.name == "MonoBehaviour" and obj.peek_name() == "CARD_TAG":
+            rows = unity.tree(obj)["Records"]
+            return {row["m_cardId"]: row["m_tagValue"] for row in rows if row["m_tagId"] == ARMOR_TAG}
+    raise BuildError("dbf.unity3d has no CARD_TAG table")
+
+
 def collect_text(root: Path, cards: dict, fonts, strings, guard) -> dict:
     """The text pictures (`text/`, P2f): the scene's strings drawn with the client's fonts."""
     return pack_text(root, cards, fonts, strings, guard)
@@ -263,7 +280,7 @@ def build_stage(client: hs.Client, stage: Path, keys_file: Path, cache: Path, jo
     models = collect_models(client, stage, raw_keys, cache, jobs, guard)
     version = client.build.rsplit(".", 1)[-1]
     english, russian, cards_version = card_source.load_cards(cache / "hsjson", version, fetch)
-    cards = card_source.build_cards(english, russian)
+    cards = card_source.build_cards(english, russian, client_card_tags(client, cache, guard))
     write_if_changed(stage / "cards.json", card_source.cards_json(cards))
     numbers = raw_keys["fonts"]["numbers"]
     fonts = write_fonts(stage, numbers_font(client, numbers), numbers)

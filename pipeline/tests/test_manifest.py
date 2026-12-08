@@ -114,6 +114,7 @@ def pack(tmp_path, monkeypatch):
 
     monkeypatch.setattr(build_module, "collect_scene", scene_step)
     monkeypatch.setattr(build_module, "client_sources", lambda client, cache, guard: (fonts, strings))
+    monkeypatch.setattr(build_module, "client_card_tags", lambda client, cache, guard: {})
     monkeypatch.setattr(build_module, "numbers_font", lambda client, spec: ImageFont.load_default(64))
     monkeypatch.setattr(renders, "cdn_draws", lambda card: False)  # the site's CDN, never the network
     keys = tmp_path / "keys.toml"
@@ -302,6 +303,18 @@ def test_a_pack_with_lossless_art_gets_it_lossy_on_the_next_build(pack):
     assert webp_lossy((root / "art" / "BG19_010.webp").read_bytes()) is True
     assert (root / "manifest.json.br").is_file()
     assert verify.verify(root)[0] == []
+
+
+def test_verify_wants_the_armor_of_a_playable_hero_in_cards_json(pack, capsys):
+    out, _ = pack
+    path = out / BUILD / "cards.json"
+    cards_data = json.loads(path.read_text(encoding="utf-8"))
+    hero = {**cards_data["BG19_010"], "type": "HERO", "battlegroundsHero": True, "golden": None, "normal": None}
+    cards_data["BG19_010"] = hero
+    path.write_text(json.dumps(cards_data), encoding="utf-8")
+    precompress(out / BUILD)
+    assert verify.main([str(out / BUILD)]) == 1
+    assert "cards.json: 1 playable Battlegrounds heroes or skins without armor: ['BG19_010']" in capsys.readouterr().out
 
 
 def test_verify_requires_current_json_to_point_at_the_pack(pack, capsys):

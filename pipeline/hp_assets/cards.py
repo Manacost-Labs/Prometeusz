@@ -82,10 +82,34 @@ def store(path: Path, data: bytes) -> None:
     temporary.replace(path)
 
 
-def build_cards(english: list[dict], russian: list[dict]) -> dict[str, dict]:
-    """`{cardId: entry}` for every Battlegrounds card HearthstoneJSON lists, keyed and ordered by card id."""
+def hero_armor(english: list[dict], client_armor: dict[int, int]) -> dict[int, int]:
+    """dbfId -> starting armor of each playable Battlegrounds hero (`battlegroundsHero`) and each skin of one: the
+    card's own HearthstoneJSON `armor`, else its own ARMOR tag in the client, else (a skin) its hero's, else 0
+    (HearthstoneJSON leaves a 0 out: Patchwerk). The hero choice shows it on the shield (video 0:02; P2h)."""
+    by_dbf = {card["dbfId"]: card for card in english if "dbfId" in card}
+
+    def own(card: dict) -> int | None:
+        return card["armor"] if "armor" in card else client_armor.get(card.get("dbfId"))
+
+    result = {}
+    for card in english:
+        parent = by_dbf.get(card.get("battlegroundsSkinParentId"), {})
+        if card.get("type") != "HERO" or not (card.get("battlegroundsHero") or parent.get("battlegroundsHero")):
+            continue
+        armor = own(card)
+        if armor is None and parent:
+            armor = own(parent)
+        result[card["dbfId"]] = armor or 0
+    return result
+
+
+def build_cards(english: list[dict], russian: list[dict],
+                client_armor: dict[int, int] | None = None) -> dict[str, dict]:
+    """`{cardId: entry}` for every Battlegrounds card HearthstoneJSON lists, keyed and ordered by card id.
+    `client_armor` (dbfId -> the client's ARMOR tag) stands in for HearthstoneJSON's `armor` it lacks."""
     russian_names = {card["id"]: card.get("name") for card in russian}
     id_by_dbf = {card["dbfId"]: card["id"] for card in english if "dbfId" in card}
+    armor = hero_armor(english, client_armor or {})
     result = {}
     for card in sorted(english, key=lambda c: c["id"]):
         if not is_battlegrounds(card):
@@ -106,6 +130,10 @@ def build_cards(english: list[dict], russian: list[dict]) -> dict[str, dict]:
             "parent": id_by_dbf.get(card.get("battlegroundsSkinParentId")),  # a hero skin's hero
             "rarity": card.get("rarity"),  # a hero skin's frame follows it (QA P2g Q1)
         }
+        if card.get("dbfId") in armor:
+            result[card["id"]]["armor"] = armor[card["dbfId"]]
+        if card.get("battlegroundsHero"):
+            result[card["id"]]["battlegroundsHero"] = True
     return result
 
 

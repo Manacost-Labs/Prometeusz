@@ -166,7 +166,15 @@ serve the dot folders.
   starting with `BG`, `BGS_`, `TB_Bacon`; `golden`/`normal` pair cards through `battlegroundsPremiumDbfId`; `parent`
   is a hero skin's hero (`battlegroundsSkinParentId`; null otherwise; a pack built before P2f has no field);
   `rarity` is HearthstoneJSON's (`FREE`, `COMMON`, `RARE`, `EPIC`, `LEGENDARY` or null; P2g: a hero skin's frame
-  follows it, `scene/portraits.json` `frame`; a pack built before P2g has no field). Both
+  follows it, `scene/portraits.json` `frame`; a pack built before P2g has no field). P2h, on hero cards only:
+  `battlegroundsHero` (true) marks a playable hero (HearthstoneJSON's field); `armor` is the starting armor of a
+  playable hero and of each skin of one, which the hero choice shows on the shield (video 0:02) and the replay does
+  not carry: the card's own HearthstoneJSON `armor`, else its ARMOR tag (292) in the client's `CARD_TAG` table
+  (`dbf.unity3d`), else (a skin) its hero's, else 0 (HearthstoneJSON leaves a 0 out: Patchwerk). 37.2: 734 of 817
+  hero cards (125 heroes, 609 skins); the client's tag agrees with HearthstoneJSON on all 124 heroes that have one.
+  Four skins carry an armor of their own that differs from their hero's (`BG30_HERO_304_SKIN_A/B/C` 10 against
+  Marin's 12, `BG31_HERO_003_SKIN_A` 10 against Nobundo's 15); which one the game shows is not checked. Verify
+  fails a playable hero or skin without a whole `armor` from 0. Both
   locales come
   from one HearthstoneJSON version, named by `cardsSource`: the client's build number once HearthstoneJSON has both
   locales of it, else `latest` for both (on a patch day; refetched when older than a day and replaced by the build's
