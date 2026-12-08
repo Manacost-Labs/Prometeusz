@@ -1,14 +1,17 @@
 """The text section: client strings drawn with the client's font for the scene's UberTexts (P2f)."""
 
 import json
+import math
 import shutil
 from types import SimpleNamespace
 
 import numpy as np
 import pytest
+from conftest import ALL_MINION_TYPE_TAGS
 from PIL import Image, ImageFont
 from text_fakes import CARDS, FONT, face, fonts, strings, text_scene, uber_fields
 
+from hp_assets import text
 from hp_assets.client import ClientRunning
 from hp_assets.manifest import lossy_webp, sha256_hex
 from hp_assets.text import (
@@ -437,3 +440,25 @@ def test_a_fitted_text_never_leaves_its_box(tmp_path):
             if style["fit"]:
                 box = style["box"][lang]
                 assert width <= box[0] + 1e-4 and height <= box[1] + 1e-4, key
+
+
+def test_the_lobby_s_minion_types_are_one_picture_for_every_five_of_the_client_s_types(tmp_path):
+    """P2i (handover P4i): the hero choice's caption, `heroChoice.minionTypes.<RACES>` with the races in alphabetical
+    order as the replay's summary.tribes names them; the text as the client builds it (video 0:02: Aberrations,
+    Demons, / Elementals, Quilboar, / Undead)."""
+    assert len(ALL_MINION_TYPE_TAGS) == 11 and len(text.MINION_TYPE_TAGS) == 6  # 6 here (conftest)
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(text, "MINION_TYPE_TAGS", ALL_MINION_TYPE_TAGS)
+        assert sum(1 for key in text.wanted({}) if key.startswith("heroChoice.minionTypes.")) == 462 == math.comb(11, 5)
+    section = text.build_text(tmp_path, text_scene(), CARDS, strings, fonts, log=lambda line: None)
+    assert sum(1 for key in section["strings"] if key.startswith("heroChoice.minionTypes.")) == 6
+    entry = section["strings"]["heroChoice.minionTypes.ABERRATION,BEAST,DEMON,DRAGON,ELEMENTAL"]
+    assert entry["style"] == "bannerCaption" and entry["source"] == "minionTypes"
+    assert entry["en"]["text"] == "Aberrations, Beasts, \nDemons, Dragons, Elementals"
+    caption = section["styles"]["bannerCaption"]["uberText"]["path"]
+    assert caption == "Mulligan_Banner_Choose/BannerBacon/Banner/CaptionText"
+    assert (tmp_path / "text" / "ru" / "heroChoice.minionTypes.ABERRATION,BEAST,DEMON,DRAGON,ELEMENTAL.webp").is_file()
+    video = ["Undead", "Quilboar", "Elementals", "Demons", "Aberrations"]  # 0:02, in the client's order below
+    assert text.minion_types_text(video) == "Aberrations, Demons, \nElementals, Quilboar, \nUndead"
+    six = ["Beasts", "Demons", "Dragons", "Mechs", "Murlocs", "Pirates"]  # more than five types: 40 characters a line
+    assert text.minion_types_text(six) == "Beasts, Demons, Dragons, Mechs, Murlocs, \nPirates"
