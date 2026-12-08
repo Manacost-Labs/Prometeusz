@@ -307,6 +307,7 @@ def build_stage(client: hs.Client, stage: Path, keys_file: Path, cache: Path, jo
         "text": text,
         "cards": "cards.json",
         "cardsSource": f"hsjson:{cards_version}",
+        "cardFields": list(card_source.HERO_FIELDS),
         "fonts": fonts,
     }
     manifest = write_manifest(stage, manifest)

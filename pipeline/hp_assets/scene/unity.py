@@ -20,6 +20,7 @@ import lz4.block
 import UnityPy
 from UnityPy.helpers.TypeTreeGenerator import TypeTreeGenerator
 
+from hp_assets.art import container_guids
 from hp_assets.client import ClientError, no_guard
 from hp_assets.manifest import write_if_changed
 from hp_assets.scene.export import MeshArrays, MissingObject, unity_mesh
@@ -169,6 +170,7 @@ class Unity:
         self.cab_bundles = cabs
         self._trees: dict[tuple[str, int], dict] = {}
         self._classes: dict[tuple[str, int], str] = {}
+        self._containers: dict[str, dict[int, str]] = {}
         self.unresolved: set[str] = set()  # "<file>:<path id>" references that could not be followed
 
     def files_of(self, bundle: str) -> list:
@@ -237,6 +239,14 @@ class Unity:
     def label(self, obj) -> str:
         """`<bundle>:<object name>`, the pack's `source` form."""
         return f"{self.bundle_of(obj)}:{self.name_of(obj)}"
+
+    def guid_of(self, obj) -> str | None:
+        """The key its bundle's container gives the object: the GUID a CardDef names a portrait by (two textures of
+        one name in one bundle have two); None outside a bundle's container."""
+        key = obj.assets_file.name
+        if key not in self._containers:
+            self._containers[key] = container_guids(obj.assets_file.objects.values())
+        return self._containers[key].get(obj.path_id)
 
     def script_class(self, behaviour) -> str:
         """Class name of a MonoBehaviour's script (read from the MonoScript, no typetree generator needed)."""

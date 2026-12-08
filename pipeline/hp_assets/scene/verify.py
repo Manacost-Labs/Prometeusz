@@ -16,8 +16,8 @@ import re
 import numpy as np
 from PIL import Image
 
-from hp_assets.manifest import CLIENT_SOURCE, sha256_hex, webp_lossy
-from hp_assets.scene.export import COLOR_SLOTS
+from hp_assets.manifest import CLIENT_SOURCE, QUALITY_FLOOR, sha256_hex, webp_lossy
+from hp_assets.scene.export import data_slot
 
 SCENE_VERSION = 1
 PARTICLES_VERSION = 1
@@ -74,6 +74,8 @@ def check_texture(check, texture: dict) -> None:
         kind = {True: "lossy WebP", False: "lossless WebP", None: "not WebP"}[lossy]
         check.fail(f"{label}: the file is {kind}, scene.json says "
                    f"{'quality ' + str(texture['quality']) if 'quality' in texture else 'lossless'}")
+    if "quality" in texture and not (type(texture["quality"]) is int and texture["quality"] >= QUALITY_FLOOR):
+        check.fail(f"{label}: quality {texture['quality']!r} is under the pack's floor {QUALITY_FLOOR}")
 
 
 def check_mesh(check, mesh: dict) -> None:
@@ -107,11 +109,22 @@ def check_material(check, material: dict, textures: dict[str, dict]) -> None:
         entry = textures.get(texture.get("tex"), {})
         if "file" not in entry:
             check.fail(f"{label} {slot}: texture {texture.get('tex')!r} has no file")
-        elif slot not in COLOR_SLOTS and "quality" in entry:
-            check.fail(f"{label} {slot}: texture {texture.get('tex')!r} is lossy (quality {entry['quality']}), a "
-                       "shader reads this slot as data: it takes the texture lossless")
+        elif data_slot(material.get("shader"), slot) and "quality" in entry:
+            check.fail(f"{label} {slot}: texture {texture.get('tex')!r} is lossy (quality {entry['quality']}), "
+                       f"{material.get('shader')} reads this slot as data: it takes the texture lossless")
     if material.get("missingTex"):
         check.fail(f"{label}: textures of {material['missingTex']} could not be read")
+
+
+def pooled_materials(value) -> list[str]:
+    """The material ids a behaviour's fields name (`{"material": id}`, `export.MATERIAL_REFERENCES`)."""
+    if isinstance(value, dict):
+        if set(value) == {"material"}:
+            return [value["material"]]
+        return [found for item in value.values() for found in pooled_materials(item)]
+    if isinstance(value, list):
+        return [found for item in value for found in pooled_materials(item)]
+    return []
 
 
 def check_instance(check, label: str, instance: dict, ids: dict[str, set[str]]) -> int:
@@ -144,6 +157,11 @@ def check_instance(check, label: str, instance: dict, ids: dict[str, set[str]]) 
     for key in instance.get("fsm", []):
         if key not in ids["fsm"]:
             check.fail(f"{label}: FSM {key!r} is not in fsm.json")
+    for behaviour in instance.get("behaviours", []):
+        for material in pooled_materials(behaviour.get("fields")):
+            if material not in ids["material"]:
+                check.fail(f"{label} {behaviour.get('path')} {behaviour.get('class')}: material {material!r} is not in "
+                           "scene.materials")
     check_animators(check, label, instance, ids)
     check_retexture(check, label, instance, ids)
     return short
@@ -186,6 +204,10 @@ def check_retexture(check, label: str, instance: dict, ids: dict[str, set[str]])
                 for t in ids["materialTextures"].get(m, ())}
         if swap.get("replaces") not in used:
             check.fail(f"{label}: retexture replaces {swap.get('replaces')!r}, which no material of it uses")
+        elif "quality" in ids["textures"].get(swap.get("tex"), {}) and "quality" not in ids["textures"].get(
+                swap["replaces"], {}):
+            check.fail(f"{label}: retexture {swap.get('tex')!r} is lossy in place of the lossless "
+                       f"{swap['replaces']!r}: it takes the coding of the texture it replaces")
 
 
 def check_attach(check, actors: dict) -> None:
@@ -368,6 +390,7 @@ def check_scene(check, section: dict | None, client_build: str | None = None) ->
         "clip": set(clips),
         "fsm": set(fsms),
         "texture": {t for t, entry in textures.items() if "file" in entry},
+        "textures": textures,
         "materialTextures": {m["id"]: {slot["tex"] for slot in m.get("tex", {}).values()}
                              for m in scene.get("materials", [])},
     }

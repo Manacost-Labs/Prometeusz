@@ -59,9 +59,13 @@ CLIENT_OBJECT = r"[\w.-]+\.(?:unity3d|assets):[^:]+"
 CLIENT_SOURCE = re.compile(rf"^{CLIENT_OBJECT}$")
 IMAGE_SOURCE = re.compile(rf"^(?:{CLIENT_OBJECT}|mesh:[\w.-]+\.unity3d:[^+]+\+.+|derived:[\w.]+|wiki:[\w.-]+)$")
 ART_SOURCE = re.compile(rf"^(?:{CLIENT_OBJECT}|hsjson:art/512x/[A-Za-z0-9_]+)$")
-# Every JSON of the pack also as Brotli (quality 11) and gzip (level 9) next to it, for a static host's
-# `brotli_static`/`gzip_static` (R6 finding 5: 5.5 MB of JSON at the start, 0.33 MB as Brotli).
-PRECOMPRESSED = {"files": "*.json", "suffixes": [".br", ".gz"]}
+# The lowest WebP quality a lossy file of the pack may say it has: the owner's condition is compression nobody sees,
+# and the pairs of P2h showed q85 portraits and renders and q90 scene pictures unseen (QA P2h Q3).
+QUALITY_FLOOR = 85
+# Every JSON and scene mesh also as Brotli 11 and gzip 9 beside it, for a host's `brotli_static`/`gzip_static` (R6
+# finding 5: JSON at the start 5.5 -> 0.33 MB; meshes 989 -> 356 KB, handover P2h). `files` are fnmatch patterns of a
+# path in the pack, where `*` crosses folders.
+PRECOMPRESSED = {"files": ["*.json", "scene/mesh/*.bin"], "suffixes": [".br", ".gz"]}
 
 
 def sha256_hex(data: bytes) -> str:
@@ -151,7 +155,7 @@ def manifest_bytes(manifest: dict) -> bytes:
 
 def write_manifest(root: Path, manifest: dict) -> dict:
     """Keeps the previous `created` when nothing else changed, so a rebuild rewrites nothing. The manifest is the
-    last file a step writes: the compressed copies of every JSON of the pack follow it (`precompress`)."""
+    last file a step writes: the compressed copies of every JSON and mesh of the pack follow it (`precompress`)."""
     manifest = {**manifest, "precompressed": PRECOMPRESSED}
     path = root / "manifest.json"
     if path.is_file():
@@ -163,10 +167,11 @@ def write_manifest(root: Path, manifest: dict) -> dict:
     return manifest
 
 
-def compressed(data: bytes, suffix: str) -> bytes:
-    """The bytes of `<file><suffix>`; the same input gives the same bytes (gzip without a time or a name)."""
+def compressed(data: bytes, suffix: str, text: bool = True) -> bytes:
+    """The bytes of `<file><suffix>`; the same input gives the same bytes (gzip without a time or a name). `text`
+    tunes Brotli for JSON, else for binary data (a mesh)."""
     if suffix == ".br":
-        return brotli.compress(data, quality=11, mode=brotli.MODE_TEXT)
+        return brotli.compress(data, quality=11, mode=brotli.MODE_TEXT if text else brotli.MODE_GENERIC)
     if suffix == ".gz":
         return gzip.compress(data, compresslevel=9, mtime=0)
     raise ValueError(f"no compression for {suffix}")
@@ -180,19 +185,26 @@ def unpacks_to(data: bytes, suffix: str, original: bytes) -> bool:
         return False
 
 
+def precompressed_files(root: Path, patterns: str | list[str]) -> list[Path]:
+    """The files of the pack the `precompressed` patterns name (a manifest before P2i names one string)."""
+    patterns = [patterns] if isinstance(patterns, str) else patterns
+    return sorted({path for pattern in patterns
+                   for path in (root.glob(pattern) if "/" in pattern else root.rglob(pattern)) if path.is_file()})
+
+
 def precompress(root: Path) -> int:
-    """Writes `<name>.json.br` and `<name>.json.gz` next to every JSON of the pack (a copy that already unpacks to
-    the JSON stays as it is: Brotli 11 takes seconds, unpacking milliseconds) and removes those whose JSON is gone;
-    returns the number of JSON files."""
-    files = sorted(root.rglob(PRECOMPRESSED["files"]))
+    """Writes `<file>.br` and `<file>.gz` next to every file of the pack `PRECOMPRESSED` names (a copy that already
+    unpacks to the file stays as it is: Brotli 11 takes seconds, unpacking milliseconds) and removes those whose file
+    is gone; returns the number of files."""
+    files = precompressed_files(root, PRECOMPRESSED["files"])
     for path in files:
         data = path.read_bytes()
         for suffix in PRECOMPRESSED["suffixes"]:
             copy = path.with_name(path.name + suffix)
             if not (copy.is_file() and unpacks_to(copy.read_bytes(), suffix, data)):
-                write_if_changed(copy, compressed(data, suffix))
+                write_if_changed(copy, compressed(data, suffix, path.suffix == ".json"))
     for suffix in PRECOMPRESSED["suffixes"]:
-        for copy in root.rglob(PRECOMPRESSED["files"] + suffix):
+        for copy in precompressed_files(root, [pattern + suffix for pattern in PRECOMPRESSED["files"]]):
             if not copy.with_name(copy.name.removesuffix(suffix)).is_file():
                 copy.unlink()
     return len(files)

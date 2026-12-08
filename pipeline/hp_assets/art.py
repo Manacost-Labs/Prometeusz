@@ -1,9 +1,10 @@
 """Card art for the pack: one lossy WebP per distinct portrait, at the source's own size.
 
 The client's portrait first: the card's CardDef (`carddef_*` bundles, GameObject named by card id) names the texture in
-`m_PortraitTexturePath`, the texture lives in `cardtexture_*` bundles. HearthstoneJSON `art/512x` only for cards the
-client has no portrait for. Cards that share a portrait (a golden minion and its normal one) share one file: the
-manifest's `art.alias` maps the others to it.
+`m_PortraitTexturePath` as `<name>.<ext>:<guid>`; the texture lives in a `cardtexture_*` bundle whose container keys
+its objects by that GUID (QA P2h Q1: 37.2 holds two textures under each of 14 portrait names). HearthstoneJSON
+`art/512x` only for cards the client has no portrait for. Cards that share a portrait (a golden minion and its normal
+one) share one file: the manifest's `art.alias` maps the others to it.
 """
 
 from __future__ import annotations
@@ -39,7 +40,11 @@ CARD_ID = re.compile(r"^[A-Za-z0-9_]{1,64}$")
 ENCODING = {"format": "webp", "quality": 85, "method": 6, "alphaQuality": 100, "exact": True}
 # CardDef fields the pack reads: the portrait (art) and the leaderboard tile's materials (scene/portraits.py)
 CARDDEF_FIELDS = ("m_PortraitTexturePath", "m_LeaderboardTileFullPortraitPath", "m_HistoryTileFullPortraitPath")
-CARDDEFS_VERSION = 1
+# The form of `carddefs-<build>.json`; raise it with CARDDEF_FIELDS or the form of a value (2: the reference with its
+# GUID, P2i), so an older cache is read again rather than silently lacking a field.
+CARDDEFS_VERSION = 2
+# The form of `portraits-<build>.json` (where each portrait was found); 2: keyed by GUID (P2i)
+PORTRAITS_VERSION = 2
 
 
 @dataclass(frozen=True)
@@ -61,9 +66,28 @@ def portrait_name(asset_path: str) -> str:
     return asset_path.split(":", 1)[0].rsplit(".", 1)[0]
 
 
+def asset_guid(asset_path: str) -> str:
+    """`HS26-058_M.tif:02537bd0...` -> `02537bd0...`: the key of the object in its bundle's container ("" without)."""
+    return asset_path.split(":", 1)[1] if ":" in asset_path else ""
+
+
+def portrait_key(asset_path: str) -> str:
+    """What tells one portrait from another: its GUID, else (a reference without one) its name."""
+    return asset_guid(asset_path) or portrait_name(asset_path)
+
+
+def container_guids(objects) -> dict[int, str]:
+    """Path id -> container key of a bundle's objects: the GUID a CardDef names them by (an empty map for a file
+    without an AssetBundle object)."""
+    for obj in objects:
+        if obj.type.name == "AssetBundle":
+            return {entry["asset"]["m_PathID"]: key for key, entry in obj.read_typetree().get("m_Container", [])}
+    return {}
+
+
 def read_carddefs(client, guard=no_guard) -> dict[str, dict[str, str]]:
-    """Card id -> {CardDef field: asset name} of the `CARDDEF_FIELDS` a card's CardDef fills, for every CardDef of the
-    client (a later behaviour of the same card overrides a field)."""
+    """Card id -> {CardDef field: asset reference `<name>.<ext>:<guid>`} of the `CARDDEF_FIELDS` a card's CardDef
+    fills, for every CardDef of the client (a later behaviour of the same card overrides a field)."""
     found: dict[str, dict[str, str]] = {}
     for bundle in client.bundles(CARDDEF_BUNDLES):
         guard()
@@ -74,7 +98,7 @@ def read_carddefs(client, guard=no_guard) -> dict[str, dict[str, str]]:
                 continue
             tree = obj.read_typetree()
             card = names.get(tree.get("m_GameObject", {}).get("m_PathID"))
-            fields = {field: portrait_name(tree[field]) for field in CARDDEF_FIELDS if tree.get(field)}
+            fields = {field: tree[field] for field in CARDDEF_FIELDS if tree.get(field)}
             if card is not None and fields:
                 found.setdefault(card, {}).update(fields)
     return found
@@ -97,18 +121,27 @@ def carddefs(client, cache: Path | None, guard=no_guard) -> dict[str, dict[str, 
 
 
 def carddef_portraits(client, card_ids: set[str], guard=no_guard, cache: Path | None = None) -> dict[str, str]:
-    """Card id -> portrait texture name, for the cards in `card_ids` whose CardDef names one."""
+    """Card id -> portrait texture reference (`<name>.<ext>:<guid>`), for the cards in `card_ids` whose CardDef names
+    one."""
     return {card: fields["m_PortraitTexturePath"] for card, fields in carddefs(client, cache, guard).items()
             if card in card_ids and "m_PortraitTexturePath" in fields}
 
 
 def scan_portraits(objects, bundle: str, wanted: set[str]) -> list[tuple[str, str, int, int, bytes]]:
-    """(name, bundle, w, h, WebP) of the wanted textures among one bundle's objects."""
+    """(key, bundle, w, h, WebP) of the wanted textures among one bundle's objects: `wanted` holds `portrait_key`s,
+    a texture is found by its container GUID (two textures of one name are told apart), or by its name for a
+    reference without a GUID."""
     found = []
+    guids = container_guids(objects)
     for obj in objects:
-        if obj.type.name == "Texture2D" and obj.peek_name() in wanted:
+        if obj.type.name != "Texture2D":
+            continue
+        key = guids.get(obj.path_id, "")
+        if key not in wanted:
+            key = obj.peek_name()
+        if key in wanted:
             image = obj.read().image
-            found.append((obj.peek_name(), bundle, image.width, image.height, art_webp(image)))
+            found.append((key, bundle, image.width, image.height, art_webp(image)))
     return found
 
 
@@ -141,38 +174,43 @@ def scanned(client, bundles: list[Path], wanted: set[str], jobs: int, guard) -> 
 def client_art(client, card_ids: set[str], art_dir: Path, cache: Path, jobs: int, guard=no_guard,
                again: bool = False) -> dict:
     """Card id -> ArtFile for the cards whose portrait the client has. Where each texture was found (or that it was
-    found nowhere) is kept per client build, so a rebuild opens only bundles whose files are missing; `again` (the
-    encoding changed) writes every file anew."""
-    portraits = carddef_portraits(client, card_ids, guard, cache)
-    by_name: dict[str, list[str]] = defaultdict(list)
-    for card in sorted(portraits):
-        by_name[portraits[card]].append(card)
+    found nowhere) is kept per client build, so a rebuild opens only bundles whose files are missing; a portrait the
+    kept list does not name yet is looked for again, and `again` (the encoding changed) writes every file anew."""
+    references = carddef_portraits(client, card_ids, guard, cache)
+    by_key: dict[str, list[str]] = defaultdict(list)
+    names: dict[str, str] = {}
+    for card in sorted(references):
+        key = portrait_key(references[card])
+        by_key[key].append(card)
+        names.setdefault(key, portrait_name(references[card]))
     known_path = cache / f"portraits-{client.build}.json"
-    known: dict[str, list | None] = json.loads(known_path.read_text(encoding="utf-8")) if known_path.is_file() else {}
-    todo = {name for name, cards in by_name.items()
-            if known.get(name, []) is not None and (again or not (art_dir / f"{cards[0]}.webp").is_file())}
+    kept = json.loads(known_path.read_text(encoding="utf-8")) if known_path.is_file() else {}
+    known: dict[str, list | None] = kept["textures"] if kept.get("version") == PORTRAITS_VERSION else {}
+    todo = {key for key, cards in by_key.items() if known.get(key, []) is not None
+            and (again or key not in known or not (art_dir / f"{cards[0]}.webp").is_file())}
     bundles = client.bundles(PORTRAIT_BUNDLES)
-    if todo and all(name in known for name in todo):
-        bundles = [b for b in bundles if b.name in {known[name][0] for name in todo}]
+    if todo and all(key in known for key in todo):
+        bundles = [b for b in bundles if b.name in {known[key][0] for key in todo}]
     if todo:
         art_dir.mkdir(parents=True, exist_ok=True)
         written: set[str] = set()
         for found in scanned(client, bundles, todo, jobs, guard):
-            for name, bundle, width, height, data in found:
-                if name not in written:  # the first bundle in name order wins, as the index does
-                    write_if_changed(art_dir / f"{by_name[name][0]}.webp", data)
-                    known[name] = [bundle, width, height]
-                    written.add(name)
-        for name in todo - written:
-            known.setdefault(name, None)
+            for key, bundle, width, height, data in found:
+                if key not in written:  # the first bundle in name order wins, as the index does
+                    write_if_changed(art_dir / f"{by_key[key][0]}.webp", data)
+                    known[key] = [bundle, width, height]
+                    written.add(key)
+        for key in todo - written:
+            known.setdefault(key, None)
         cache.mkdir(parents=True, exist_ok=True)
-        write_if_changed(known_path, json.dumps(known, sort_keys=True, indent=0).encode("utf-8"))
+        write_if_changed(known_path, json.dumps({"version": PORTRAITS_VERSION, "textures": known}, sort_keys=True,
+                                                indent=0).encode("utf-8"))
     result = {}
-    for name, cards in by_name.items():
-        if known.get(name) and (art_dir / f"{cards[0]}.webp").is_file():
-            bundle, width, height = known[name]
+    for key, cards in by_key.items():
+        if known.get(key) and (art_dir / f"{cards[0]}.webp").is_file():
+            bundle, width, height = known[key]
             for card in cards:
-                result[card] = ArtFile(cards[0], f"{bundle}:{name}", width, height)
+                result[card] = ArtFile(cards[0], f"{bundle}:{names[key]}", width, height)
     return result
 
 

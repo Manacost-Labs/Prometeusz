@@ -140,8 +140,31 @@ def test_a_slot_a_shader_reads_as_data_takes_a_lossless_texture(tmp_path):
     material["tex"]["_MaskTex"] = material["tex"].pop("_SecondTex")
     rewrite(tmp_path, section, scene)
     assert problems_of(tmp_path, section)[0] == [
-        f"scene material {material['id']} _MaskTex: texture {texture['id']!r} is lossy (quality 90), a shader reads "
-        "this slot as data: it takes the texture lossless"]
+        f"scene material {material['id']} _MaskTex: texture {texture['id']!r} is lossy (quality 90), "
+        f"{material['shader']} reads this slot as data: it takes the texture lossless"]
+
+
+def test_a_colour_slot_its_shader_reads_as_data_takes_a_lossless_texture(tmp_path):
+    """Review P2h m2: verify holds the pack to the same (shader, slot) exceptions as the pool."""
+    section, scene = scene_pack(tmp_path)
+    material = next(m for m in scene["materials"] if "_SecondTex" in m["tex"])
+    texture = next(t for t in scene["textures"] if t["id"] == material["tex"]["_SecondTex"]["tex"])
+    make_lossy(tmp_path, texture)
+    material["shader"] = "FX/CommonFX"
+    rewrite(tmp_path, section, scene)
+    assert problems_of(tmp_path, section)[0] == [
+        f"scene material {material['id']} _SecondTex: texture {texture['id']!r} is lossy (quality 90), FX/CommonFX "
+        "reads this slot as data: it takes the texture lossless"]
+
+
+def test_a_lossy_texture_says_a_quality_from_the_floor(tmp_path):
+    """QA P2h Q3: 90 -> 50 in the code passes the lossy/lossless rule; the floor of the pack does not let it."""
+    section, scene = scene_pack(tmp_path)
+    texture = scene["textures"][0]
+    make_lossy(tmp_path, texture, quality=50)
+    rewrite(tmp_path, section, scene)
+    assert problems_of(tmp_path, section)[0] == [
+        f"scene texture {texture['id']}: quality 50 is under the pack's floor 85"]
 
 
 def test_an_fsm_parameter_that_did_not_decode_fails(tmp_path):
@@ -283,6 +306,35 @@ def test_a_retexture_must_name_a_pool_texture_the_actor_uses(tmp_path):
     assert problems_of(tmp_path, section)[0] == [
         "scene.actors.minion: retexture 'Absent.1' is not in scene.textures",
         f"scene.actors.minion: retexture replaces {other!r}, which no material of it uses"]
+
+
+def test_a_material_a_behaviour_names_by_id_is_in_the_pool(tmp_path):
+    """P2i: HighlightState names its outline materials by pool id."""
+    section, scene = scene_pack(tmp_path)
+    actor = scene["actors"]["minion"]
+    known = scene["materials"][0]["id"]
+    actor["behaviours"] = [{"path": "Card_Play_Ally/Highlight", "class": "HighlightState", "fields": {
+        "m_HighlightStates": [{"m_StateType": 10, "m_Material": {"material": known}},
+                              {"m_StateType": 47, "m_Material": {"material": "Gone.1"}}]}}]
+    rewrite(tmp_path, section, scene)
+    assert problems_of(tmp_path, section)[0] == [
+        "scene.actors.minion Card_Play_Ally/Highlight HighlightState: material 'Gone.1' is not in scene.materials"]
+
+
+def test_a_retexture_in_place_of_a_lossless_texture_is_lossless(tmp_path):
+    """Review P2h m2: the texture the code swaps in takes the coding of the one it replaces."""
+    section, scene = scene_pack(tmp_path)
+    actor = scene["actors"]["minion"]
+    used = {t for n in actor["nodes"] for m in n["mats"] if m
+            for t in (slot["tex"] for x in scene["materials"] if x["id"] == m for slot in x["tex"].values())}
+    other = next(t for t in scene["textures"] if t["id"] not in used)
+    replaced = sorted(used)[0]
+    make_lossy(tmp_path, other)
+    actor["retexture"] = [{"tex": other["id"], "replaces": replaced, "from": "test"}]
+    rewrite(tmp_path, section, scene)
+    assert problems_of(tmp_path, section)[0] == [
+        f"scene.actors.minion: retexture {other['id']!r} is lossy in place of the lossless {replaced!r}: it takes "
+        "the coding of the texture it replaces"]
 
 
 def test_an_fsm_parameter_with_an_error_fails_and_a_label_of_another_object_does_not(tmp_path):

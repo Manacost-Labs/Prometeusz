@@ -17,7 +17,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
-from hp_assets.art import art_webp, carddefs
+from hp_assets.art import art_webp, asset_guid, carddefs, portrait_name
 from hp_assets.manifest import webp_lossy
 from hp_assets.model import material_properties
 from hp_assets.scene.clips import number
@@ -37,17 +37,17 @@ def read_json(file: Path) -> dict | None:
     return json.loads(file.read_text(encoding="utf-8")) if file.is_file() else None
 
 
-def carddef_tiles(client, heroes: set[str], guard, cache: Path | None = None) -> dict[str, dict]:
-    """Card id -> {portrait, field?, material?} for the heroes' CardDefs: the portrait's name, and the tile material
-    the first of `TILE_FIELDS` names. The CardDefs are the art step's (`art.carddefs`, one read per client build)."""
+def carddef_tiles(defs: dict[str, dict[str, str]], heroes: set[str]) -> dict[str, dict]:
+    """Card id -> {portrait, field?, material?} for the heroes' CardDefs (`art.carddefs`): the portrait's reference
+    (`<name>.<ext>:<guid>`), and the name of the tile material the first of `TILE_FIELDS` names."""
     found: dict[str, dict] = {}
-    for card, fields in carddefs(client, cache, guard).items():
+    for card, fields in defs.items():
         if card not in heroes:
             continue
         entry = found[card] = {"portrait": fields.get("m_PortraitTexturePath", "")}
         for field, name in TILE_FIELDS:
             if name in fields:
-                entry.update(field=field, material=fields[name])
+                entry.update(field=field, material=portrait_name(fields[name]))
                 break
     return found
 
@@ -55,19 +55,25 @@ def carddef_tiles(client, heroes: set[str], guard, cache: Path | None = None) ->
 class ArtFiles:
     """The pack's art as the art step wrote it: `art-sources.json` lists each file (`art/<card>.webp`) by the card
     that owns it and the texture it holds; a card sharing a portrait with another (a skin, the placeholder) draws
-    that card's file, as the art step aliases it by the portrait's name."""
+    that card's file, as the art step aliases it by the portrait's GUID. `references` (card -> its CardDef's portrait
+    reference) gives the GUID of each client file: the art step names a file after the first card of its GUID."""
 
-    def __init__(self, root: Path, sources: dict[str, str] | None) -> None:
+    def __init__(self, root: Path, sources: dict[str, str] | None, references: dict[str, str] | None = None) -> None:
         self.root, self.sources = root, sources
-        self.by_name = {}
+        self.by_name: dict[str, str] = {}
+        self.by_guid: dict[str, str] = {}
         for card, label in sorted((sources or {}).items()):
             self.by_name.setdefault(label.rsplit(":", 1)[-1], card)
+            if not label.startswith("hsjson:") and (guid := asset_guid((references or {}).get(card, ""))):
+                self.by_guid.setdefault(guid, card)
 
     def of(self, card: str, portrait: str) -> str | None:
-        """The card whose art file is `card`'s; None without one (no art-sources: the card itself)."""
+        """The card whose art file is `card`'s (`portrait`: its CardDef reference); None without one (no
+        art-sources: the card itself)."""
         if self.sources is None or card in self.sources:
             return card
-        return self.by_name.get(portrait)
+        guid = asset_guid(portrait)
+        return self.by_guid.get(guid) if guid else self.by_name.get(portrait_name(portrait))
 
     def same_pixels(self, card: str, texture) -> bool:
         """Whether art/<card>.webp holds the texture's very pixels (the same texture in two bundles): the art step's
@@ -117,14 +123,18 @@ def tile_portrait(builder, card: str, tile: dict, files: ArtFiles) -> dict:
     label, name = builder.unity.label(texture), builder.unity.name_of(texture)
     result.update(texture=name, textureSource=label)
     if files.sources is None:  # no art step to compare with: by the name, as the art step finds portraits
-        if name == tile["portrait"]:
+        if name == portrait_name(tile["portrait"]):
             result["art"] = own
             return result
     else:
-        holder = files.by_name.get(name)
-        if holder is not None and files.sources[holder] == label:
+        guid = builder.unity.guid_of(texture)
+        holder = files.by_guid.get(guid) if guid else None
+        if holder is None and not guid and files.sources.get(files.by_name.get(name, "")) == label:
+            holder = files.by_name[name]  # a texture its bundle names no GUID for: by its bundle and name
+        if holder is not None:
             result["art"] = holder
             return result
+        holder = files.by_name.get(name)  # one texture of this name in two bundles, or another of the same name
         if holder is not None and files.same_pixels(holder, texture):
             result.update(art=holder, textureSource=files.sources[holder], materialTexture=label)
             return result
@@ -151,7 +161,6 @@ def portraits_json(builder, client, root: Path, cache: Path | None = None) -> di
     `cards.json` that has art. It reads `art-sources.json` of the pack: in the full build the scene step runs after
     the art step; the CardDefs come from `cache` when the art step read them."""
     cards = read_json(root / "cards.json") or {}
-    files = ArtFiles(root, read_json(root / "art-sources.json"))
     heroes = {card for card, entry in cards.items() if entry["type"] == "HERO"}
     if heroes and not any("rarity" in cards[card] for card in heroes):  # review P2g m7: every frame would be default
         raise MissingObject(f"{root / 'cards.json'} has no rarity (built before P2g): the hero frames need it; build "
@@ -159,11 +168,15 @@ def portraits_json(builder, client, root: Path, cache: Path | None = None) -> di
     if not heroes:
         builder.log("  portraits: NO cards.json with heroes in the pack: no tile portraits (verify fails a pack "
                     "whose cards.json lists heroes and portraits.json does not)")
+    started = time.monotonic()
+    every = carddefs(client, cache, builder.guard) if heroes else {}  # the art step's: one read per client build
+    scanned = time.monotonic() - started
+    defs = carddef_tiles(every, heroes)
+    files = ArtFiles(root, read_json(root / "art-sources.json"),
+                     {card: fields["m_PortraitTexturePath"] for card, fields in every.items()
+                      if "m_PortraitTexturePath" in fields})
     if files.sources is None:
         builder.log("  portraits: no art-sources.json: the art is matched to a tile's texture by its name only")
-    started = time.monotonic()
-    defs = carddef_tiles(client, heroes, builder.guard, cache) if heroes else {}
-    scanned = time.monotonic() - started
     result = {card: tile_portrait(builder, card, defs[card], files)
               for card in sorted(defs) if "material" in defs[card]}
 

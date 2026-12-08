@@ -295,7 +295,8 @@ HEROES = [  # A with skins, B armoured only in the client, C (Patchwerk) with no
 
 def test_playable_heroes_and_their_skins_carry_their_starting_armor():
     """P2h: the hero choice shows each hero's armor on its shield (video 0:02: 12/20/15/18); the replay does not
-    carry it. HearthstoneJSON's `armor` first, then the client's ARMOR tag, then (a skin) its hero's, else 0."""
+    carry it. HearthstoneJSON's `armor` first, then the client's ARMOR tag, then (a skin) its hero's; 0 only for
+    `NO_ARMOR` (Patchwerk)."""
     built = cards.build_cards(HEROES, [], client_armor={4: 7, 3: 99})
     armor = {card: entry.get("armor") for card, entry in built.items()}
     assert armor == {"BG_HERO_A": 12, "BG_HERO_A_SKIN_1": 12, "BG_HERO_A_SKIN_2": 10, "BG_HERO_B": 7,
@@ -306,10 +307,21 @@ def test_playable_heroes_and_their_skins_carry_their_starting_armor():
     assert "armor" not in built["BG_MINION"] and "battlegroundsHero" not in built["BG_HERO_A_SKIN_1"]
 
 
+def test_a_playable_hero_with_armor_in_no_source_gets_none_and_fails_verify():
+    """Review P2h m1: a new hero before HearthstoneJSON has its armor, its client tag not found. It used to get a
+    silent 0; now cards.json has no armor for it or its skin, and verify names both."""
+    built = cards.build_cards(HEROES, [], client_armor={})  # B's tag is gone
+    assert "armor" not in built["BG_HERO_B"] and "armor" not in built["BG_HERO_B_SKIN_1"]
+    check = Check(Path())
+    check_armor(check, built, cards.HERO_FIELDS)
+    assert check.problems == ["cards.json: 2 playable Battlegrounds heroes or skins without armor: "
+                              "['BG_HERO_B', 'BG_HERO_B_SKIN_1']"]
+
+
 def test_verify_wants_armor_on_every_playable_hero_and_its_skins():
     built = cards.build_cards(HEROES, [], client_armor={4: 7})
     check = Check(Path())
-    check_armor(check, built)
+    assert check_armor(check, built, cards.HERO_FIELDS) == "2/3"  # Patchwerk has none
     assert check.problems == []
     del built["BG_HERO_B_SKIN_1"]["armor"]
     built["TB_BaconShop_HERO_34"]["armor"] = -1
@@ -319,8 +331,35 @@ def test_verify_wants_armor_on_every_playable_hero_and_its_skins():
     unmarked = Check(Path())
     check_armor(unmarked, {card: {k: v for k, v in entry.items() if k != "battlegroundsHero"}
                            for card, entry in built.items()})
-    assert unmarked.problems == [
-        "cards.json has hero armor but marks no playable Battlegrounds hero (battlegroundsHero)"]
+    assert unmarked.problems == ["cards.json marks no playable Battlegrounds hero (battlegroundsHero) among 7 hero "
+                                 "cards: their armor cannot be checked"]
     before_p2h = Check(Path())
     check_armor(before_p2h, cards.build_cards(ENGLISH, RUSSIAN))  # no hero of this list is playable: nothing to want
     assert before_p2h.problems == []
+
+
+def test_verify_takes_armor_0_only_from_no_armor_and_its_skins():
+    built = cards.build_cards(HEROES, [], client_armor={4: 7})
+    built["BG_HERO_PATCH_SKIN"] = {**built["BG_HERO_A_SKIN_1"], "parent": "TB_BaconShop_HERO_34", "armor": 0}
+    check = Check(Path())
+    check_armor(check, built, cards.HERO_FIELDS)
+    assert check.problems == []
+    built["BG_HERO_B"]["armor"] = 0  # `armor or 0` back in the build
+    check_armor(check, built, cards.HERO_FIELDS)
+    assert check.problems == ["cards.json: 1 playable Battlegrounds heroes or skins with armor 0 outside "
+                              "cards.NO_ARMOR: ['BG_HERO_B']"]
+
+
+def test_a_pack_that_lists_the_hero_fields_is_checked_when_the_source_renamed_them():
+    """Review P2h m1: HearthstoneJSON renames `battlegroundsHero`; no card has either field. A cards.json of a pack
+    without the marker is taken for one built before P2h; the marker of a pack built since P2i is not."""
+    renamed = [{("isBattlegroundsHero" if key == "battlegroundsHero" else key): value for key, value in card.items()
+                if key != "armor"} for card in HEROES]
+    built = cards.build_cards(renamed, [], client_armor={})
+    assert not any("armor" in entry or "battlegroundsHero" in entry for entry in built.values())
+    old = Check(Path())
+    assert check_armor(old, built) is None and old.problems == []
+    marked = Check(Path())
+    check_armor(marked, built, cards.HERO_FIELDS)
+    assert marked.problems == ["cards.json marks no playable Battlegrounds hero (battlegroundsHero) among 7 hero "
+                               "cards: their armor cannot be checked"]

@@ -63,14 +63,17 @@ SOURCES = {card: f"{BUNDLE}:{texture}" for card, texture in (
 SOURCES["TB_BaconShop_HERO_15"] = "cardtexture_other.unity3d:HS16-353"
 
 
-def built(tmp_path, cards=CARDS, sources=SOURCES, george_art=None, lossy=False):
+def built(tmp_path, cards=CARDS, sources=SOURCES, george_art=None, lossy=False, nzoth_guid=None):
     """N'Zoth's tile material frames its own portrait by the texture's scale/offset; George's by the shader's floats
     too, but the art step took a texture of the same name from another bundle; HERO_35's material shows another
     texture than its portrait (into the pool); Bob has only a history tile; HERO_17_SKIN_B's material names no
     texture; N'Zoth's skin and the placeholder have a CardDef with a portrait only (the skin falls back to its hero,
-    the placeholder to its own art); BG30_HERO_999 has no art and no CardDef; a minion is left out."""
+    the placeholder to its own art); BG30_HERO_999 has no art and no CardDef; a minion is left out. `nzoth_guid`: the
+    container key of the texture N'Zoth's tile material shows (None: its bundle names none)."""
     unity, rows = FakeUnity(), []
     nzoth, george, other = unity.texture("HS21-104A"), unity.texture("HS16-353"), unity.texture("HS7-053_D")
+    if nzoth_guid is not None:
+        unity.guids[nzoth] = nzoth_guid
     tile_material(unity, rows, "HS21-104A_Leaderboard_Portrait", nzoth, st=(1.648, 1.648, -0.26, -0.376))
     tile_material(unity, rows, "HS16-353_LeaderboardTileFull_Portrait", george, st=(1.0, 1.0, 0.1, 0.12),
                   floats=[("_Scale", 1.48), ("_OffsetX", -0.23), ("_OffsetY", -0.1)])
@@ -151,6 +154,20 @@ def test_each_hero_gets_its_tile_material_framing(tmp_path):
             frames["TB_BaconShop_HERO_35"], frames["TB_BaconShopBob"]) == (
         "epic", "legendary", "default", "default", "default")  # EPIC, LEGENDARY, FREE, RARE, none
     assert any("CardDefs read in" in line for line in lines)
+
+
+def test_the_tile_texture_is_the_art_when_its_guid_is_the_art_files(tmp_path):
+    """QA P2h Q1: a bundle of 37.2 can hold two textures of one name; the same bundle and name do not make them one.
+    The tile's texture is the art file when the bundle's container gives it the GUID of the card the file is named
+    after; another texture of that bundle and name goes into the pool."""
+    _, _, same, _ = built(tmp_path, nzoth_guid="1")  # the GUID of TB_BaconShop_HERO_93's portrait
+    nzoth = same["cards"]["TB_BaconShop_HERO_93"]
+    assert nzoth["art"] == "TB_BaconShop_HERO_93" and "tex" not in nzoth
+    (tmp_path / "twin").mkdir()
+    _, _, twin, _ = built(tmp_path / "twin", nzoth_guid="77")
+    nzoth = twin["cards"]["TB_BaconShop_HERO_93"]
+    assert "art" not in nzoth and nzoth["tex"].startswith("HS21-104A.")
+    assert nzoth["textureSource"] == f"{BUNDLE}:HS21-104A"
 
 
 def test_a_texture_of_the_same_name_in_another_bundle_is_the_art_when_its_pixels_are(tmp_path):

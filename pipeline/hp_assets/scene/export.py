@@ -29,6 +29,23 @@ ROUND = 6
 # 18.0 of the 18.7 MB of the scene's lossless textures (R6 finding 7).
 COLOR_SLOTS = ("_MainTex", "_MainTex2", "_SecondTex", "_BaseMap", "_BotTex", "_TopTex", "_ReflTex", "_Diffuse",
                "_Layer1_Tex")
+# Colour slots that a shader reads as data, by (shader, slot): their textures stay lossless like any data slot's
+# (review P2h m2). The scene draws all three as pictures today (render/materials.ts has no port of them); a port of a
+# shader that reads a colour slot as numbers adds its row here, and verify holds the pack to it.
+DATA_IN_COLOR_SLOTS = {
+    ("Custom/Selection/Highlight", "_MainTex"): "a mask the outline is cut by (EndTurnHighlightMask; the code puts "
+                                                "the card's silhouette there)",
+    ("Custom/BaconLeaderboardArmor", "_MainTex"): "the fill ramp of the leaderboard's armor bar "
+                                                  "(Bacon_ScoreboardArmorProgressBar)",
+    ("FX/CommonFX", "_SecondTex"): "the noise the effect scrolls (GenFX_Plasma2, GenFX_plasma_*)",
+}
+
+
+def data_slot(shader: str | None, slot: str) -> bool:
+    """Whether a shader reads the slot's texture as numbers (kept lossless) rather than as a picture."""
+    return slot not in COLOR_SLOTS or (shader, slot) in DATA_IN_COLOR_SLOTS
+
+
 # The client's DXT1/DXT5 pictures as lossy WebP, alpha and the colour under it kept: 18.0 -> 5.2 MB (q85: 4.0).
 # q90 over q85, both unseen in the pairs of P2h: the table's texture spans the screen at 4K (about x3.75), and the
 # particles' are q90.
@@ -57,7 +74,13 @@ READ_BEHAVIOURS = {
     "ParticlePlaybackSpeed", "SetRenderQue", "PlayNewParticles",
     # the spells the tavern actions' CardDefs name: which prefab each part spawns, and when (P2g)
     "SuperSpell", "OverrideCustomSpawnSpell",
+    # the outline of each actor state (P2i): state number -> material (`MATERIAL_REFERENCES`)
+    "HighlightState",
 }
+# Behaviours whose material references go into the pool (`{"material": id}`) instead of a label: the scene draws them.
+# HighlightState: the outline material of each actor state; the attacker in Battlegrounds combat wears state 47,
+# HighlightAutoAttackingInPlay (the red outline of video 842-880 s, P2i).
+MATERIAL_REFERENCES = {"HighlightState"}
 FIELD_DEPTH = 4
 FIELD_DEPTHS = {"VisualController": 8}  # behaviours whose nesting is the point (states -> actions -> targets)
 FIELD_ITEMS = 64
@@ -190,28 +213,30 @@ class Pool:
 
     def material(self, obj, encode: Callable[[object], bytes] | None = None, encoded: tuple[str, ...] = ()) -> str:
         """A material written once; `encode` writes the textures of the `encoded` slots (the particles' main texture
-        as lossy WebP), the other slots as the pool does: `COLOR_SLOTS` with its encoder, the rest without loss."""
+        as lossy WebP), the other slots as the pool does: a picture slot with its encoder, a data slot (`data_slot`)
+        without loss."""
         key = (obj.assets_file.name, obj.path_id)
         if key not in self.materials:
             tree = self.unity.tree(obj)
             props = material_properties(tree)
+            shader = self.unity.deref(obj, tree["m_Shader"])
+            shader_name = self.shader_name(shader) if shader is not None else None
             slots, empty, missing = {}, [], []
             for slot, env in tree["m_SavedProperties"].get("m_TexEnvs", []):
                 target = self.unity.deref(obj, env["m_Texture"])
                 if target is None:
                     (missing if env["m_Texture"].get("m_PathID") else empty).append(slot)
                     continue
-                chosen = encode if slot in encoded else None if slot in COLOR_SLOTS else self.lossless
+                chosen = self.lossless if data_slot(shader_name, slot) else encode if slot in encoded else None
                 texture = self.texture(target, chosen)
                 if "file" not in texture:
                     missing.append(slot)
                     continue
                 slots[slot] = {"tex": texture["id"], **{k: props["textures"][slot][k] for k in ("scale", "offset")}}
-            shader = self.unity.deref(obj, tree["m_Shader"])
             entry = {
                 "id": self.unique("material", tree["m_Name"], obj.path_id, key),
                 "name": tree["m_Name"],
-                "shader": self.shader_name(shader) if shader is not None else None,
+                "shader": shader_name,
                 "queue": props["renderQueue"],
                 "keywords": props["keywords"],
                 "tex": slots,
@@ -536,10 +561,13 @@ class PrefabWalker:
                 result[index] = self.unity.deref(behaviour, pointer)
         return result
 
-    def referenced(self, target) -> dict | None:
-        """A behaviour refers to an AnimationClip (a SpellState's clips on the actor): exported, named by its id."""
+    def referenced(self, target, kind: str = "") -> dict | None:
+        """A behaviour refers to an AnimationClip (a SpellState's clips on the actor), or one of `MATERIAL_REFERENCES`
+        to a material: exported, named by its id."""
         if target.type.name == "AnimationClip":
             return {"clip": self.pool.clip(target)}
+        if target.type.name == "Material" and kind in MATERIAL_REFERENCES:
+            return {"material": self.pool.material(target)}
         return None
 
     def read_behaviours(self, instance: Instance, components, path: str, paths: dict[int, str]) -> None:
@@ -557,5 +585,6 @@ class PrefabWalker:
                 tree = self.unity.tree(component)
                 entry["enabled"] = bool(tree.get("m_Enabled", 1))
                 entry["fields"] = fields(self.unity, component, tree, paths, items=LONG_LISTS.get(kind, FIELD_ITEMS),
-                                         refer=self.referenced, deepest=FIELD_DEPTHS.get(kind, FIELD_DEPTH))
+                                         refer=lambda target, kind=kind: self.referenced(target, kind),
+                                         deepest=FIELD_DEPTHS.get(kind, FIELD_DEPTH))
             instance.behaviours.append(entry)

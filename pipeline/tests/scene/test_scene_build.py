@@ -13,6 +13,7 @@ from scene_fakes import FakeUnity, activate, fake_client, scene_pack
 from hp_assets import client as hs
 from hp_assets import verify as pack_verify
 from hp_assets.census import ObjectIndex
+from hp_assets.manifest import webp_lossy
 from hp_assets.scene import build as scene_build
 from hp_assets.scene.export import MissingObject
 from hp_assets.scene.verify import check_scene
@@ -226,6 +227,26 @@ def test_a_card_frame_retexture_names_textures_of_the_pool(tmp_path):
     [swap] = scene["actors"]["minion"]["retexture"]
     assert textures[swap["tex"]]["name"] == "Card_Frame_Neutral" and "file" in textures[swap["tex"]]
     assert textures[swap["replaces"]]["name"] == "GenFX_Card_InPlay_AllyFrame" and swap["from"] == "test"
+
+
+def test_a_retexture_takes_the_coding_of_the_texture_it_replaces(tmp_path):
+    """Review P2h m2: a picture slot's frame is swapped for a lossy picture; a texture a shader reads as data
+    (here `_MaskTex`) is swapped for a lossless one."""
+    root, section = build(tmp_path)
+    textures = {t["id"]: t for t in read(root, section)["textures"]}
+    [swap] = read(root, section)["actors"]["minion"]["retexture"]
+    assert "quality" in textures[swap["tex"]] and "quality" in textures[swap["replaces"]]
+
+    def mask(unity):
+        material = next(tree for tree in unity.trees.values() if tree.get("m_Name") == "AllyFrame InPlay")
+        material["m_SavedProperties"]["m_TexEnvs"][0][0] = "_MaskTex"
+
+    (tmp_path / "mask").mkdir()
+    root, section = build_with(tmp_path / "mask", mask)
+    textures = {t["id"]: t for t in read(root, section)["textures"]}
+    [swap] = read(root, section)["actors"]["minion"]["retexture"]
+    assert "quality" not in textures[swap["replaces"]] and "quality" not in textures[swap["tex"]]
+    assert webp_lossy((root / textures[swap["tex"]]["file"]).read_bytes()) is False
 
 
 @pytest.mark.parametrize(("edit", "message"), [

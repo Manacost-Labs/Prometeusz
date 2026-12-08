@@ -31,10 +31,10 @@ parts = [
 ]
 
 [boards.combat]
-why = "DBF BATTLEGROUNDS_BOARD_SKIN 1 m_fullBoardPrefab. The combat skin has m_HasOwnTableTop = 0 and m_HasOwnLeaderboardFrame = 0, so the code switches on BaconBoard's own table top and leaderboard frame (off in the prefab: GameObject or renderer)"
+why = "DBF BATTLEGROUNDS_BOARD_SKIN 1 m_fullBoardPrefab. The combat skin has m_HasOwnTableTop = 0 and m_HasOwnLeaderboardFrame = 0, so the code switches on BaconBoard's own table top and leaderboard frame (off in the prefab: GameObject or renderer). The hero sockets' backplates under both heroes as the tavern board has them (P2i: HeroBackPlate_player HeroBackplateA, white marble; HeroBackPlate_opponent HeroBackplateB, orange): off in Bacon_Wrapper, and Default_C_Board has none of its own; the video shows HeroBackplateB in the socket of a knocked-out opponent in combat (880.2-881.2 s, on another board skin); which skins the code switches them on for is not read"
 parts = [
   { prefab = "Default_C_Board" },
-  { prefab = "Bacon_Wrapper", only = ["TableTop", "Bacon_Leaderboard_Frame"], include_inactive = ["TableTop", "Bacon_Leaderboard_Frame", "Bacon_Leaderboard_Frame_shadow"] },
+  { prefab = "Bacon_Wrapper", only = ["TableTop", "Bacon_Leaderboard_Frame", "HeroBackPlate_opponent", "HeroBackPlate_player"], include_inactive = ["TableTop", "Bacon_Leaderboard_Frame", "Bacon_Leaderboard_Frame_shadow", "HeroBackPlate_opponent", "HeroBackPlate_player"] },
 ]
 
 [actors.minion]
@@ -67,6 +67,13 @@ why = "the Epic hero frame: the Default frame's mesh with Rarity_Frames_epic (Ba
 prefab = "Bacon_HeroFrame_Legendary"
 attach = { actor = "hero", node = "*/Mesh", offset = [0.0, 0.1, 0.0], from = "code: CustomHeroFrameBehaviour (client 37.2)" }
 why = "the Legendary hero frame (its own mesh Rarity_Hero_Frame_Legendary): a LEGENDARY skin's by portraits.json `frame` (not seen in the video)"
+
+[actors."hero.deity"]
+prefab = "Card_Play_Hero_Deity_Sigil"
+root_identity = false
+include_inactive = ["Deity_Medallion"]
+exclude = ["Bones"]
+why = "P2i: the stone medallion over a hero (Sigil_Deity: the eye with tentacles; video 20.5 s and 34-190 s over ours, 858 s ours in combat, 880.6 s over the opponent's socket). The prefab is a BaconTriggerProgressSpell (quest progress tags, ProgressText 0/3 off) whose root stands in world space over Zone_Friendly_Hero (m_SetParentToLocation 0): the root is kept, not replaced; the opponent's sits at the same offset from Zone_Opposing_Hero. Deity_Medallion is off until its FSM's Spawn state; no CardDef, DBF row or Battlegrounds prefab names the prefab (by name or GUID 19d47bb9f2c408948b0d988a7c80b83c): the code spawns it, when is not read"
 
 [actors.bob]
 prefab = "Card_Play_Guide"
