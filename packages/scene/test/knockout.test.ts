@@ -147,6 +147,10 @@ describe.skipIf(real === null)('hero.death of the pack (review P2g M1)', () => {
     const data = doc.effects['hero.death'];
     if (!data) throw new Error('no hero.death in the pack');
     const def = new EffectDef('hero.death', data, () => null);
+    // By the recording (879.73-881.15): the flare and the sparks, no dust wave, rubble, glowing debris or smoke.
+    const drawn = (name: string): boolean | undefined => def.drawn[data.systems.findIndex((s) => s.path.endsWith(`/${name}`))];
+    for (const name of ['FX_DustWave1_new', 'FX_Rubble1', 'FX_GlowDebris', 'FX_SmokeStay']) expect(drawn(name), name).toBe(false);
+    expect(drawn('FX_FlareBurst1')).toBe(true);
     const times = fxTimes(new Map([['hero.death', def]]));
     const { steps, i, step } = lost(5);
     const tl = steps.timeline(i);

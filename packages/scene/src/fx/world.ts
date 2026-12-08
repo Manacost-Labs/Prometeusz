@@ -36,6 +36,14 @@ function lodSystem(key: string, sys: Sys): boolean {
   return key.includes('impact') && /Debris|Rock|Pebble|Dust|Dirt/i.test(name);
 }
 
+/**
+ * Systems the recording does not show: a knocked-out hero (879.73-881.15) has its flare, a few sparks and the debris
+ * of its frame and portrait, none of the dust wave, the rubble, the glowing debris or the smoke left on the crater.
+ */
+const NOT_SEEN: Readonly<Record<string, RegExp>> = {
+  'hero.death': /\/(FX_DustWave1_new|FX_Rubble1|FX_GlowDebris|FX_SmokeStay)$/,
+};
+
 /** An effect of particles.json prepared for play. */
 export class EffectDef {
   readonly key: string;
@@ -62,9 +70,10 @@ export class EffectDef {
     }
     this.runs = runs;
     this.lod = this.systems.map((s) => lodSystem(key, s));
+    const unseen = NOT_SEEN[key];
     this.drawn = data.systems.map((s) => {
       const mat = data.materials[s.render.mat];
-      return s.render.mode !== 5 && s.render.visible && mat !== undefined && mat !== null;
+      return s.render.mode !== 5 && s.render.visible && mat !== undefined && mat !== null && !(unseen?.test(s.path) ?? false);
     });
   }
 
