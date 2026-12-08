@@ -100,9 +100,10 @@ await scene.show(1, { animate: true, speed: 2 });   // resolves when the step's 
   `_Percent` of its plane with a dark seam) over the red health from the left: `_Percent` = armor / 21 (`ARMOR_FULL`,
   fitted to the recording, the code is not read: the grey ends 11 px from the bar's left end at 5 armor (9:08, at 30
   and 27 health alike), 36 of 63 px at 12 (0:14.5, 0:20.5, 1:00), 47 of 62 px at 15 (0:14.5)); none at 0 armor or
-  for a dead hero. The opponent's tile glows red and stands
-  30 px further right, in the combat and in the tavern before it (the file has no next opponent: it is the hero of the
-  coming combat, whom the game shows there). The column's frame glows (`Bacon_Leaderboard_Frame_glow`) from the first
+  for a dead hero. In a combat the opponent's tile glows red and stands
+  30 px further right; in the tavern the next opponent's tile stands out (the file has no next opponent: it is the hero
+  of the coming combat, whom the game shows there) and the last one's glows red (recording 20.5, 32.5, 47.5, 9:08: two
+  tiles; QA P4h (a)). The column's frame glows (`Bacon_Leaderboard_Frame_glow`) from the first
   combat on, as in the recording (0:13.5); there it goes out once the player points at the leaderboard (9:08), which
   the file does not say, so ours stays on.
 - The hero's frame follows its card's rarity (P4h; `portraits.json` `frame`: Default, Epic, Legendary; QA P2g Q1,
@@ -223,7 +224,7 @@ keyword spells' FSM), frames of the video, or the design's starting value where 
 | The old row is gone | 0 | video 659.383 -> 659.400: gone from the step's first frame (QA P2g Q3; `refresh.out`'s 0.25 s lift is the client's data, not the recording's) |
 | The new row shows | at 50, 11 apart | video 39566 (3 frames after the refresh), seven offers within 4 frames |
 | A new offer at first | 0.08 of its size, at the row's height, in a line from under Bob to the right 0.77 apart | video 39566: ≈ 8 px of 95; 39568: x 960 / 1030 / 1100 / 1165 / 1230 of 1920 (67.5 px, QA P4c Q4), then spreading |
-| ...its size and height by `refresh.in`'s clip; its tier flag when it is down | 1.2 at 133 (held to 167), 1.0 at 250; 2 up at 133, 0.4 at 250, down at 667; the flag at 800 (`SPAWN_IN`; the float and the flag run on past the step) | clip `Bacon_MinionSwap_SpawnIn` (P2g `scene/clips/`); video 659.583-659.62 the row ≈ 1.3 its size, its size by 659.68, the flags at 660.237 |
+| ...its size and height by `refresh.in`'s clip; its tier flag when it is down | 1.2 at 133 (held to 167), 1.0 at 250; 2 up at 133, 0.4 at 250, down at 667; the flag at 800 (`SPAWN_IN`; within the step, which lasts until the flags: QA P4h Q1) | clip `Bacon_MinionSwap_SpawnIn` (P2g `scene/clips/`); video 659.583-659.62 the row ≈ 1.3 its size, its size by 659.68, the flags at 660.237 |
 | The refresh button pressed | 270 | ours: as long as the step |
 | A deathrattle's summon starts after its minion vanished | 217 | video: gone in 945, the summon lands in 987 as the clip ends (so it began in 958); the next attack still rises in 1022 (the summon's hold is that much shorter) |
 | Summon: at once 3.2 above the slot, hangs unseen | 250 | clip `AllyInPlaySpawn`: y 3.205 -> 3.057 (row units), z +0.50; video: nothing over the slot in 966-980 |
@@ -235,12 +236,12 @@ keyword spells' FSM), frames of the video, or the design's starting value where 
 | Neighbours close up | 250 | design (не измерено) |
 | A sale: the minion hidden at once, the coins burst on our hero, Bob's coin down to it | 0, 300 | `supers.sell` (P2g): `sell` hides the actor at its start (no flight to Bob: the drag is the player's), `coins.sell`'s coin 0.3 s; video 189.6 the minion gone and the coin at Bob, 189.617 the burst on our hero, 189.87 the coin there |
 | A triple: the copies to `CenterPoint`, gone; the golden card from there to its slot | 300 (turned upright in 200), gone at 350; 350 | `triple.merge` / `triple.spawn` (P2g data, `TRIPLE`) |
-| After the hero choice: the others go, our hero at 7.8 s, into its socket, the table lights up | 150, 200, 1533 (down at 467), 1300 + 100 | video 7.6 / 7.8 / 8.27 / 8.9-9.0; clip `GameStart_HeroSocketIn_player` (`CLIENT.socketIn`); the Recruit sign whole at 8.967 |
+| After the hero choice: the others go, our hero at 7.8 s, in the middle until the table lights up, then into its socket | 150, 200, held to 1300, 1300 + 100 (the light), down 467 from the light | video 7.6 / 7.8 / 8.27 / 8.6-8.9 held (frames 516-534); 8.917-9.033 is an edit, a dissolve of 534 into 542 (QA P4h Q2): from the light the clip `GameStart_HeroSocketIn_player` (`CLIENT.socketIn`) and the Recruit sign's FSM |
 | An attacking minion's red outline | from 0 to the impact | video 841-880 |
 | Play, upgrade, freeze, move, power, trigger, choice | 300-700 | design §П1 (не измерено: the player's mouse leads them in the game) |
 
 So an `Attack` lasts 1136 ms (+ the pause), a `Deaths` 684 (+ summons), `CombatStart` 460, `TurnStart` and `Refresh`
-with Bob's row 430 and 300 + 11 per offer past the first (its size back by the clip; its float and flags run on), a hero's `Attack` 620 and the `CombatEnd` after it 150 (a `CombatEnd` that throws the hero itself: 920;
+with Bob's row 980 and 850 + 11 per offer past the first (until its flags), a hero's `Attack` 620 and the `CombatEnd` after it 150 (a `CombatEnd` that throws the hero itself: 920;
 one that knocks a hero out 620 more; the first `TurnStart` after the hero choice 1300 more, the hero's way in).
 
 Effects that outlive their step: splats (until the next attack), breaking shields (1.28 s after the hit) and the
@@ -380,9 +381,10 @@ Where the recording and the client's data part, the scene follows the recording 
   drawn (its rest pose is the whole hero; review P4h M2).
 - `hero.spawn` / `hero.spawn.opponent` are not played: their data hide the actor 0.68 s behind a glow, the recording
   shows the hero card from 7.8 on. The white-blue sparks of 7.9-8.2 have no source in the pack.
-- The hero's way in after the pick is the recording's (the picked card's place 7.8, the middle 8.27-8.6, the socket by
-  9.07): `GameStart_HeroSocketIn_player`'s offsets are of a parent the pack does not place; only its fall and turn are
-  used.
+- The hero's way in after the pick is the recording's up to the light (the picked card's place 7.8, the middle
+  8.27-8.6, held there to 8.9): `GameStart_HeroSocketIn_player`'s offsets are of a parent the pack does not place; only
+  its fall and turn are used, from the light on. The recording is cut there (8.917-9.033 dissolve frame 534 into 542;
+  QA P4h Q2), so the light, the fall and the Recruit sign follow the client's data, the sign never over the dark.
 - Refresh: the old row is hidden at once (`refresh.out` lifts it 0.25 s); the new row comes from under Bob as measured
   (`fromBob`: the client's missile from the button is not seen), its size and height by `refresh.in`'s clip
   `Bacon_MinionSwap_SpawnIn` and its tier flags at the spell's `Action Impact` (0.8 s), as the recording has them (QA on
@@ -457,7 +459,7 @@ client's data:
   it gives (hand card, trinket) arrives; in the next step the others, the banner and Hide vanish within a frame and the
   picked card stays 0.27 s, then goes into its hand card in 0.1 s.
 - **Recruit sign** (`phase.banner`, `BaconTurnIndicator`): at the first tavern turn, the one the hero choice leaves
-  into, it pops up as its FSM tweens it (0.33 s), stays 0.3 s and shrinks away towards our row in 0.22 s (a fifth of
+  into, it pops up from the light as its FSM tweens it (0.33 s), stays 0.3 s and shrinks away towards our row in 0.22 s (a fifth of
   its size, 12 px lower, then gone); hidden in every snapshot. The
   recording shows it there and after the last combat only (no step of the file stands for that one), never a Combat
   sign.
@@ -485,7 +487,7 @@ client's data:
 | Discover: the others vanish / the picked one stays, flies | 17 / 270, 100 | 175.50-175.9 s |
 | end: grey / frame / swords, wings, crown | 130 / 200 + 330 / 650, 900, 1050 (+200) | 883.67-884.87 s |
 | corners into a combat / back | 1000 / 1267 | clips `*_FlipToCombat` / `*_FlipToShop` (the bottom right one 1.267 s) |
-| Recruit sign: pops up / stays / goes | 330 / 300 / 220, whole at 400 | its FSM (`iTweenScaleTo` 0.33 s, linear); 8.967-9.283 s; 9.283-9.50 s, gone at 9.517 |
+| Recruit sign: pops up from the light / stays / goes | 330 / 300 / 220 | its FSM (`iTweenScaleTo` 0.33 s, linear); after the recording's edit 9.283-9.50 s, gone at 9.517 (QA P4h Q2: not over the dark) |
 | Discover: the banner / Hide | with the cards (70) / 50 + 150 | 169.80 / 169.85-170.0 s |
 
 ## Dev page and shots
@@ -598,8 +600,10 @@ of the x4 combat at an unlimited frame rate; the same combat is then measured ag
   effect meshes (show with children, a clip from its op's time, the sold coin's move and scale by `CoinScale`, a coin
   from where its container was put; the pack's crater and debris); `test/actions.test.ts` — the attacker's outline,
   the sale (its burst on our hero), the triple; `test/choreo.test.ts` — Bob's new row by `refresh.in`'s clip, its
-  flags at 800 ms carried on; `test/screens.test.ts` — the hero's entry by its clip and the dark until 8.9 s, the
-  offered heroes' frames.
+  flags at 800 ms within the step and the next step starting from its end; `test/screens.test.ts` — the hero held in
+  the middle until the light, down by its clip from it, the Recruit sign not before the light, the offered heroes'
+  frames; `test/scene.test.ts` — the leaderboard: in the tavern the last opponent outlined, the next one out; the
+  knock-out tests also: the opponent by `f WIN`, our hero at 0 in the combat end's own frame (QA P4h Q3).
 - `test/kit.test.ts`: a pack model read back into Unity space (X, `v`, winding, node matrices); broken GLBs refused,
   negative offsets too.
 - `test/section.test.ts`: a synthetic `scene` section: files in the pack, roots, portrait slot, frame attach, spell
