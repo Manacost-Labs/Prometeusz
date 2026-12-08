@@ -1,11 +1,13 @@
 // What the screens put into a step's still scene (`snapshot`): the hero choice of the first step, the offered cards of
 // a Discover with its banner and Hide, the end screen of the last step, and in every step the tables' corners, the end
-// turn plate and the Recruit sign (hidden: it only shows while the first tavern turn starts). Only what the file holds:
-// the options as offered and the pick, the armor of the hero the file shows, our place.
+// turn plate and the Recruit sign (hidden: it only shows while the first tavern turn starts). Only what the file and
+// the pack hold: the options as offered and the pick, the heroes' armor (cards.json, the shown hero's from the file),
+// our place.
 import type { BgFrame } from '@hearthpulse/hpr';
 import { outline } from '../hit.ts';
 import type { Vec3 } from '../layout.ts';
 import type { Obj, ObjKind } from '../model.ts';
+import type { CardBook } from '../snapshot.ts';
 import type { Placement } from './kit.ts';
 import {
   bannerAt, BANNER, CARD, CHOICE_BANNER_AT, CONFIRM_AT, DISCOVER, discoverAt, END_TURN_AT, HERO_ROW, heroOptionAt, HIDE_AT,
@@ -92,13 +94,13 @@ const CORNERS_AT: Vec3 = [-7.8, 0, -4.7];
 
 /**
  * The screens' objects of a frame, put with `put`. For an offered hero `used` is the pick (its glow), `armor` its
- * number (-1: not in the file) and `tier` 1 once the choice is made (Reroll empty); the corners' `used` is the combat
- * face up.
+ * number (0: no shield) and `tier` 1 once the choice is made (Reroll empty); the corners' `used` is the combat face up.
  */
-export function screenObjects(frame: BgFrame, blank: Blank, put: (o: Obj) => void, duos = false): void {
+export function screenObjects(frame: BgFrame, blank: Blank, put: (o: Obj) => void, duos = false, cards?: CardBook): void {
   const choice = frame.choice;
   if (choice?.kind === 'HERO') {
-    // The armor of the hero the file shows (the picked one); the other heroes' armor is not in the file.
+    // Every offered hero shows its armor from the start (recording 0:02: 12, 20, 15, 18): the hero the file shows has
+    // its own, the others theirs from the pack's cards.json (P2h `armor`); unknown, no shield, as at 0 in the game.
     const shown = frame.cards.find((c) => c.side === 'L' && c.zone === 'PLAY' && c.type === 'HERO');
     const made = choice.picked.length > 0 ? 1 : 0;
     put(blank(KEYS.dim, 'screen', DIM_AT, 1));
@@ -106,7 +108,7 @@ export function screenObjects(frame: BgFrame, blank: Blank, put: (o: Obj) => voi
       put({
         ...blank(KEYS.hero(i), 'screen', heroOptionAt(i, choice.options.length), HERO_ROW.scale),
         cardId: id,
-        armor: shown?.cardId === id ? shown.armor : -1,
+        armor: shown?.cardId === id ? shown.armor : cards?.[id]?.armor ?? 0,
         used: choice.picked.includes(id),
         tier: made,
       });

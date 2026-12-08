@@ -65,6 +65,8 @@ export interface HeroOptionKit {
   armorText: THREE.Matrix4 | null;
   nameText: THREE.Matrix4 | null;
   rerollText: THREE.Matrix4 | null;
+  /** Reroll's price on its token (`Button/CostText`). */
+  costText: THREE.Matrix4 | null;
   /** The portrait's center: the selection glow. */
   portrait: THREE.Matrix4;
 }
@@ -247,6 +249,7 @@ function heroOption(scene: SecScene, loaded: Loaded): HeroOptionKit | null {
   const reroll = scene.actors['hero.choice.reroll'];
   const rerollBase = attachBase(scene, 'hero.choice.reroll', root);
   const rerollText = reroll && rerollBase ? nodeAt(reroll, '/ButtonFramed/Button/ButtonText') : null;
+  const costText = reroll && rerollBase ? nodeAt(reroll, '/ButtonFramed/Button/CostText') : null;
   return {
     parts,
     frames,
@@ -259,6 +262,7 @@ function heroOption(scene: SecScene, loaded: Loaded): HeroOptionKit | null {
     armorText: spell ? nodeAt(spell, '/Armor/ArmorText', ARMOR_CLOSED, true) : null,
     nameText: nodeAt(card, '/RootObject/NameUberText'),
     rerollText: rerollText && rerollBase ? rerollBase.clone().multiply(rerollText) : null,
+    costText: costText && rerollBase ? rerollBase.clone().multiply(costText) : null,
     portrait: nodeAt(card, '/RootObject/Mesh') ?? new THREE.Matrix4(),
   };
 }

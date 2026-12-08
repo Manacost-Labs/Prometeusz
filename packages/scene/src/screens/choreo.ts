@@ -23,7 +23,7 @@ export interface TrackSink {
 const isScreen = (o: Obj): boolean => o.kind === 'screen' || o.kind === 'choice';
 
 /**
- * The hero choice comes in; the pick lights the hero, shows its armor's number, empties the Reroll plates and turns
+ * The hero choice comes in, every hero with its armor; the pick lights the hero, empties the Reroll plates and turns
  * Confirm blue: nothing of the pick shows before it.
  */
 function heroIn(b: TrackSink, keys: readonly string[]): void {
@@ -32,7 +32,6 @@ function heroIn(b: TrackSink, keys: readonly string[]): void {
     const z = b.next.objects[key] as Obj;
     b.add(key, 'alpha', 0, SCREEN_MS.heroIn, 0, 1, 'outQuad', 'choice');
     if (z.used) b.add(key, 'used', at, 0, false, true, 'step', 'choice');
-    if (z.armor !== -1 && roleOf(key) === 'hero') b.add(key, 'armor', at, 0, -1, z.armor, 'step', 'choice');
     if (z.tier !== 0) b.add(key, 'tier', at, 0, 0, z.tier, 'step', 'choice');
   }
 }

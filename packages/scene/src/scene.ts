@@ -86,6 +86,8 @@ export const TEXTURE_CAPACITY = 256;
 
 interface CardEntry {
   attack: number; health: number; golden: string | null; mechanics: string[]; name?: { ru?: string; en?: string };
+  /** A hero's starting armor (P2h). */
+  armor?: number;
   dbfId?: number;
   /** A hero skin's hero (P2f, HSJSON `battlegroundsSkinParentId`): its card id or dbfId. */
   parent?: string | number;

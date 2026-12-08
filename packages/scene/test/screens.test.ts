@@ -3,10 +3,11 @@ import { describe, expect, it } from 'vitest';
 import { sceneAt } from '../src/choreo.ts';
 import { leaderPlace, project } from '../src/layout.ts';
 import type { Obj } from '../src/model.ts';
+import type { CardInfo } from '../src/snapshot.ts';
 import type { ActorContext } from '../src/render/actors.ts';
 import type { Kit, Part } from '../src/render/kit.ts';
 import type { MatDef } from '../src/render/materials.ts';
-import { Digits } from '../src/render/numbers.ts';
+import { Digits, TONES } from '../src/render/numbers.ts';
 import { sectionKit, type SecInstance, type SecScene } from '../src/render/section.ts';
 import { templatesOf } from '../src/render/needs.ts';
 import { readPortraits } from '../src/render/portraits.ts';
@@ -88,11 +89,11 @@ describe('the hero choice (recording 0:01-0:09)', () => {
     expect(s.objects[KEYS.dim]).toBeDefined();
   });
 
-  it('only what the file holds: the picked hero has its armor, the others the shield without a number', () => {
+  it('the picked hero has the armor the file shows; without cards.json the others no shield, never an empty one', () => {
     const [a, b] = [s.objects[KEYS.hero(0)] as Obj, s.objects[KEYS.hero(1)] as Obj];
     expect([a.cardId, b.cardId]).toEqual(['BG22_HERO_305', 'TB_BaconShop_HERO_01']);
     expect([a.used, b.used]).toEqual([false, true]);
-    expect([a.armor, b.armor]).toEqual([-1, 10]);
+    expect([a.armor, b.armor]).toEqual([0, 10]);
     expect([a.tier, b.tier]).toEqual([1, 1]);
     expect(s.objects[KEYS.confirm]?.used).toBe(true);
   });
@@ -101,13 +102,25 @@ describe('the hero choice (recording 0:01-0:09)', () => {
     const first = new StepScenes(synthetic(['C HERO - BG22_HERO_305,TB_BaconShop_HERO_01', 'T 1 10'])).snapshot(0);
     expect(first.objects[KEYS.confirm]?.used).toBe(false);
     const heroes = Object.values(first.objects).filter((o) => roleOf(o.key) === 'hero');
-    expect(heroes.map((o) => [o.used, o.armor, o.tier])).toEqual([[false, -1, 0], [false, -1, 0]]);
+    expect(heroes.map((o) => [o.used, o.armor, o.tier])).toEqual([[false, 0, 0], [false, 0, 0]]);
   });
 
-  it('nothing of the pick shows before it: then the glow, the armor\'s number, empty Reroll plates and the blue Confirm', () => {
+  it("every offered hero's armor from cards.json, the file's own for the hero it shows (P4i; recording 0:02: 12 20 15 18)", () => {
+    const info = (armor?: number): CardInfo => ({ attack: 0, health: 30, golden: null, mechanics: [], ...(armor === undefined ? {} : { armor }) });
+    const cards = { BG22_HERO_305: info(18), TB_BaconShop_HERO_01: info(5), BG_NO_ARMOR: info(0), BG_UNKNOWN: info() };
+    const replay = synthetic(['C HERO - BG22_HERO_305,TB_BaconShop_HERO_01,BG_NO_ARMOR,BG_UNKNOWN', 'c TB_BaconShop_HERO_01',
+      'E 1 L PLAY 0 TB_BaconShop_HERO_01 HERO ARMOR=10 HEALTH=30', 'T 1 10']);
+    const first = new StepScenes(replay, cards).snapshot(0);
+    expect([0, 1, 2, 3].map((i) => first.objects[KEYS.hero(i)]?.armor)).toEqual([18, 10, 0, 0]);
+    // Shown from the start, before the pick (the game shows every hero's armor while choosing).
+    const tl = new StepScenes(replay, cards).timeline(0);
+    expect(sceneAt(tl, 1).objects[KEYS.hero(0)]?.armor).toBe(18);
+  });
+
+  it('nothing of the pick shows before it: then the glow, empty Reroll plates and the blue Confirm', () => {
     const tl = steps.timeline(0);
     const before = sceneAt(tl, SCREEN_MS.heroPick - 1);
-    for (const i of [0, 1]) expect([before.objects[KEYS.hero(i)]?.used, before.objects[KEYS.hero(i)]?.armor, before.objects[KEYS.hero(i)]?.tier]).toEqual([false, -1, 0]);
+    for (const i of [0, 1]) expect([before.objects[KEYS.hero(i)]?.used, before.objects[KEYS.hero(i)]?.tier]).toEqual([false, 0]);
     expect(before.objects[KEYS.confirm]?.used).toBe(false);
     expect(sceneAt(tl, SCREEN_MS.heroIn / 2).objects[KEYS.banner]?.alpha).toBeLessThan(1);
     const after = sceneAt(tl, SCREEN_MS.heroPick);
@@ -696,7 +709,7 @@ function kitOf(): ScreenKit {
       health: [part('Bacon_Leaderboard_Hero/RootObject/HealthObject/Gem_Health')], healthText: new THREE.Matrix4(),
       reroll: [part('ButtonBack_Center_mesh')],
       token: [part('BattlegroundsToken/Token')], armor: [part('Hero_Armor/Armor/Armor_L_mesh')],
-      armorText: new THREE.Matrix4(), nameText: new THREE.Matrix4().makeRotationX(Math.PI / 2), rerollText: new THREE.Matrix4(), portrait: new THREE.Matrix4(),
+      armorText: new THREE.Matrix4(), nameText: new THREE.Matrix4().makeRotationX(Math.PI / 2), rerollText: new THREE.Matrix4(), costText: new THREE.Matrix4(), portrait: new THREE.Matrix4(),
     },
     banner: null,
     confirm: { active: [part('ConfirmButton/Button_mesh')], disabled: [part('ConfirmButton/Button_mesh grey')], text: null },
@@ -720,12 +733,33 @@ const visibleMeshes = (a: ScreenActor): string[] => {
 };
 
 describe('the screens\' actors', () => {
-  it('an offered hero: the shield without a number when the armor is not in the file, none at 0; Reroll gone once picked', () => {
+  it('an offered hero: the shield with its armor, none at 0; Reroll gone once picked', () => {
     const a = new ScreenActor(actorContext(kitOf()));
-    a.apply(obj(KEYS.hero(0), { armor: -1, tier: 0 }));
+    a.apply(obj(KEYS.hero(0), { armor: 12, tier: 0 }));
     expect(visibleMeshes(a)).toEqual(['Bacon_ButtonFrame', 'Bacon_HeroFrame_Default/Frame', 'Bacon_Leaderboard_Hero/RootObject/Mesh', 'BattlegroundsToken/Token', 'ButtonBack_Center_mesh', 'Hero_Armor/Armor/Armor_L_mesh']);
     a.apply(obj(KEYS.hero(0), { armor: 0, tier: 1 }));
     expect(visibleMeshes(a)).toEqual(['Bacon_ButtonFrame', 'Bacon_HeroFrame_Default/Frame', 'Bacon_Leaderboard_Hero/RootObject/Mesh']);
+  });
+
+  it("Reroll's price: a green 0 in the client's font on the token while Reroll shows (P4i; recording 0:02)", () => {
+    const k = kitOf();
+    if (!k.hero) throw new Error('kit');
+    k.hero.costText = new THREE.Matrix4().makeTranslation(-0.5, 0.2, 0);
+    const a = new ScreenActor(actorContext(k, { 'armor.0': true }));
+    const price = (): THREE.Object3D[] => {
+      const out: THREE.Object3D[] = [];
+      a.root.traverseVisible((ob) => {
+        if (!(ob instanceof THREE.Mesh)) return;
+        const c = (ob.material as THREE.ShaderMaterial).uniforms.color?.value as THREE.Color | undefined;
+        if (c?.equals(TONES.buffed)) out.push(ob);
+      });
+      return out;
+    };
+    a.apply(obj(KEYS.hero(0), { armor: 12, tier: 0 }));
+    expect(price()).toHaveLength(1);
+    expect(new THREE.Vector3().setFromMatrixPosition(price()[0]?.matrix ?? new THREE.Matrix4()).x).toBeCloseTo(-0.5);
+    a.apply(obj(KEYS.hero(0), { armor: 12, tier: 1 }));
+    expect(price()).toHaveLength(0);
   });
 
   it('an offered hero wears the frame of its rarity (P2g; video 0:02: Epic gold for N\'Zoth\'s skin, Default for Blackthorn)', () => {

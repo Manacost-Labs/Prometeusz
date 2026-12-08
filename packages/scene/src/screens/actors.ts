@@ -86,10 +86,13 @@ class Words {
   private key = '';
   private pic: TextPic = null;
   private placed = false;
+  /** The picture's left edge stays right of this x of its actor's frame (`fitRight`). */
+  private readonly minX: number | null;
 
-  constructor(at: THREE.Matrix4 | null, fx: ActorFx) {
+  constructor(at: THREE.Matrix4 | null, fx: ActorFx, minX: number | null = null, tint = new THREE.Color(1, 1, 1)) {
     this.at = at;
-    this.mat = picture(new THREE.Color(1, 1, 1), fx.fade, false);
+    this.minX = minX;
+    this.mat = picture(tint, fx.fade, false);
     this.mesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), this.mat);
     this.mesh.matrixAutoUpdate = false;
     this.mesh.visible = false;
@@ -116,12 +119,28 @@ class Words {
     if (u) u.value = this.pic.texture;
     const [w, h] = this.pic.size;
     this.mesh.matrix.copy(textPlane(this.at)).multiply(new THREE.Matrix4().makeScale(w, h, 1));
+    if (this.minX !== null) fitRight(this.mesh.matrix, this.minX);
   }
 
   dispose(): void {
     this.mesh.geometry.dispose();
     this.mat.dispose();
   }
+}
+
+/**
+ * A word's quad `m` whose left edge would reach past `minX` (its actor's frame) shrinks about its right edge into the
+ * room left: "Заменить" fills Reroll's `UberText` box, which reaches under the token, where "Reroll" stays right of it
+ * (recording 0:02; P4i).
+ */
+function fitRight(m: THREE.Matrix4, minX: number): void {
+  const left = new THREE.Vector3(-0.5, 0, 0).applyMatrix4(m);
+  const right = new THREE.Vector3(0.5, 0, 0).applyMatrix4(m);
+  if (left.x >= minX || right.x <= minX) return;
+  const s = (right.x - minX) / (right.x - left.x);
+  const about = new THREE.Matrix4().makeTranslation(right.x, right.y, right.z)
+    .multiply(new THREE.Matrix4().makeScale(s, s, s)).multiply(new THREE.Matrix4().makeTranslation(-right.x, -right.y, -right.z));
+  m.premultiply(about);
 }
 
 /** A clear picture: what a word's quad shows until its own has loaded. */
@@ -228,6 +247,11 @@ class ArmorDigits {
     (this.mesh.material as THREE.Material).dispose();
   }
 }
+
+/** The price on Reroll's token: the armor's picture of 0 at `CostText`, this much of its size (recording: 31 px). */
+const COST_SIZE = 0.8;
+/** Room between the token and the word on Reroll (units of the hero card). */
+const WORD_GAP = 0.02;
 
 /** One role of a screen actor: built once, then set from the object every frame. */
 interface Role {
@@ -392,8 +416,8 @@ export class ScreenActor extends Actor {
   }
 
   /**
-   * An offered hero: card, ribbon with the hero's name, frame, Reroll with its token (no price: not in the file), armor,
-   * the pick's glow. Once the choice is made (`tier` 1) the Reroll plates are empty (recording 0:06.4).
+   * An offered hero: card, ribbon with the hero's name, frame, Reroll with its token and its price, armor, the pick's
+   * glow. Once the choice is made (`tier` 1) the Reroll plates are empty (recording 0:06.4).
    */
   private hero(k: NonNullable<ScreenKit['hero']>): Role {
     const portraits: SceneMaterial[] = [];
@@ -402,6 +426,13 @@ export class ScreenActor extends Actor {
     const reroll = new THREE.Group();
     for (const m of meshes(k.reroll, this.ctx, this.fx, this.mats, [], ORDER.parts)) reroll.add(m);
     for (const m of meshes(k.token, this.ctx, this.fx, this.mats, [], ORDER.over)) reroll.add(m);
+    // The first reroll of a hero is free: a green 0 on the token at its `CostText` (recording 0:02: 31 px of 1080, the
+    // client's outlined font in the buffed green; the price after a reroll, 1, is not in the file).
+    const price = new Words(k.costText ? k.costText.clone().multiply(new THREE.Matrix4().makeScale(COST_SIZE, COST_SIZE, COST_SIZE)) : null,
+      this.fx, null, TONES.buffed);
+    price.mesh.renderOrder = ORDER.over + 1;
+    reroll.add(price.mesh);
+    const tokenBox = box(k.token, () => true);
     const armor = new THREE.Group();
     for (const m of meshes(k.armor, this.ctx, this.fx, this.mats, [], ORDER.parts)) armor.add(m);
     this.body.add(reroll, armor);
@@ -418,7 +449,7 @@ export class ScreenActor extends Actor {
     glow.position.set(center.x, center.y - 0.02, center.z);
     this.body.add(glow);
     const name = new Words(k.nameText, this.fx);
-    const word = new Words(k.rerollText, this.fx);
+    const word = new Words(k.rerollText, this.fx, tokenBox.isEmpty() ? null : tokenBox.max.x + WORD_GAP);
     const armorWords = new Words(k.armorText, this.fx);
     this.body.add(name.mesh, word.mesh, armorWords.mesh);
     let named = '';
@@ -428,8 +459,8 @@ export class ScreenActor extends Actor {
         const art = this.ctx.art(o.cardId);
         for (const m of portraits) setMainTexture(m, art);
         frame(o.cardId);
-        // Armor: the shield with its number once the file shows it (the picked hero, from the pick), else the shield alone.
-        armor.visible = o.armor !== 0;
+        // Armor: the shield with its number; none at 0 (or not known), as the game draws no empty shield.
+        armor.visible = o.armor > 0;
         // The number as the client's font draws it (P2f), nothing while its picture loads; the pack's digits only for a
         // pack without the picture (review m13).
         armorWords.set(this.ctx, TEXT.armor(o.armor), o.armor > 0);
@@ -446,9 +477,10 @@ export class ScreenActor extends Actor {
         }
         name.set(this.ctx, nameKey, nameKey !== '');
         reroll.visible = o.tier === 0;
+        price.set(this.ctx, TEXT.armor(0), o.tier === 0);
         word.set(this.ctx, TEXT.reroll, o.tier === 0);
       },
-      dispose: () => { number?.dispose(); name.dispose(); word.dispose(); armorWords.dispose(); },
+      dispose: () => { number?.dispose(); price.dispose(); name.dispose(); word.dispose(); armorWords.dispose(); },
     };
   }
 

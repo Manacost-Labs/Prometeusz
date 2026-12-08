@@ -22,15 +22,15 @@ TASK-2026-12-05-web-replay-player. Reference: the owner's recording (`reference-
 
 - **Hero choice** (`Choice` step with a `HERO` choice): the table darkened (0:02); each offered hero is
   `hero.choice` (`Bacon_Leaderboard_Hero`) with its frame, the purple name ribbon and the name, the armor shield, Reroll
-  with its token (no price: the file has none); the banner `Mulligan_Banner_Choose` (`BannerBacon`, the Timewarp and
+  with its token and the free reroll's green 0 at its `CostText` (the armor's picture of 0 tinted; P4i); the banner `Mulligan_Banner_Choose` (`BannerBacon`, the Timewarp and
   Deity medallions of the recording) with "Choose a Hero"; Confirm grey (`ButtonFloaty_Desaturate`) until the pick, blue
   after it. Places: heroes 966 ± 344 px at y 460, the banner's medallion at (710, 160), Confirm at (963, 852). The name
   on a skin's ribbon is its hero's (0:02: "N'Zoth"): the skin's `parent` in the pack's cards.json (P2f), else the id
   without `_SKIN_*` (wrong for 23 skins of 37.2); the word on Reroll fills its
-  `UberText` box, which reaches under the token's coin: the token is drawn over it, as the client's depth does.
-  Only what the file holds, and nothing of the pick before it: the options; at the pick the glow, the armor's number of
-  the hero the file shows in the client's font (nothing while its picture loads; the pack's digits only for a pack
-  without it; the other heroes' armor is not in the file: `armor` -1, a shield without a number), the
+  `UberText` box, which reaches under the token's coin: a word that would reach under it shrinks into the room right of
+  it ("Заменить"; P4i). Every hero's armor from the start in the client's font (0:02: 12, 20, 15, 18; the hero the file
+  shows its own, the others cards.json's `armor`, P2h; nothing while its picture loads; the pack's digits only for a
+  pack without it; no shield at 0 or unknown). Nothing of the pick before it: at the pick the glow, the
   empty Reroll plates (0:06.4) and the blue Confirm. The stream's statistics overlay (tier, pick rate) is not the game's.
 - **After the pick** (the next step): the other heroes, the banner and Confirm go within 0.15 s (7.6-7.7 s), the
   picked hero comes down onto our hero's place while the table lights up.

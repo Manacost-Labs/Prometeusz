@@ -12,6 +12,8 @@ export interface CardInfo {
   health: number;
   golden: string | null;
   mechanics: readonly string[];
+  /** A hero's starting armor (P2h). */
+  armor?: number;
 }
 export type CardBook = Readonly<Record<string, CardInfo | undefined>>;
 
@@ -293,7 +295,7 @@ export function snapshot(frame: BgFrame, ctx: FrameContext): SceneState {
   }
 
   // The hero choice, the offered cards, the end screen, the combat table's corners (screens/).
-  screenObjects(frame, blank, put, ctx.duos === true);
+  screenObjects(frame, blank, put, ctx.duos === true, cards);
 
   // Leaderboard tiles by place. In a combat its opponent's tile stands out to the right and is outlined red; in the
   // tavern the next opponent's stands out and the last one's is outlined (recording 20.5, 32.5, 47.5, 9:08; QA P4h (a)).
