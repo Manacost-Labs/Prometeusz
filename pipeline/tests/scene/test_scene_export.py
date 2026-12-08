@@ -1,6 +1,7 @@
 """Prefabs walk into Unity-space nodes over one pool; premium materials come from PremiumMaterialSwitcher."""
 
 import numpy as np
+from PIL import Image
 from scene_fakes import FakeUnity, clip_tree, minion, pptr
 
 from hp_assets.manifest import lossless_webp, sha256_hex, webp_lossy
@@ -224,3 +225,18 @@ def test_colour_slots_are_lossy_and_data_slots_lossless(tmp_path):
     swapped = pool.texture(unity.file.objects[unity.texture("Card_Inhand_Generic")])  # a texture the code swaps in
     assert swapped["quality"] == TEXTURE_QUALITY
     assert set(COLOR_SLOTS) >= {"_MainTex", "_BaseMap"}  # the particles' main texture slots
+
+
+def test_a_lossy_picture_keeps_the_colour_under_its_transparent_pixels(tmp_path):
+    """P2h, found on the table: the anomaly frame (an opaque shader) and the golden cards' stat gems read the colour
+    where alpha is 0; without `exact` libwebp flattens it."""
+    unity = FakeUnity()
+    y, x = np.indices((64, 64))
+    rgb = np.stack([(x * 4) % 256, (y * 4) % 256, ((x // 8 + y // 8) % 2) * 200 + 30], axis=2).astype(np.uint8)
+    texture = unity.texture("Anomalies_Atlas", size=(64, 64))
+    unity.file.objects[texture].read().image = Image.fromarray(np.dstack([rgb, np.zeros((64, 64), np.uint8)]), "RGBA")
+    entry = Pool(unity, lambda shader: None, tmp_path, texture_webp).texture(unity.file.objects[texture])
+    with Image.open(tmp_path / entry["file"]) as image:
+        rgba = np.asarray(image.convert("RGBA")).astype(int)
+    assert entry["quality"] == TEXTURE_QUALITY and (rgba[..., 3] == 0).all()
+    assert np.abs(rgba[..., :3] - rgb.astype(int)).mean() < 15  # flattened without `exact`: about 60

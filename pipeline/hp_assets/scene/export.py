@@ -29,8 +29,9 @@ ROUND = 6
 # 18.0 of the 18.7 MB of the scene's lossless textures (R6 finding 7).
 COLOR_SLOTS = ("_MainTex", "_MainTex2", "_SecondTex", "_BaseMap", "_BotTex", "_TopTex", "_ReflTex", "_Diffuse",
                "_Layer1_Tex")
-# The client's DXT1/DXT5 pictures as lossy WebP, alpha lossless: 18.0 -> 5.1 MB (q85: 4.0). q90 over q85, both unseen
-# in the pairs of P2h: the table's texture spans the screen at 4K (about x3.75), and the particles' are q90.
+# The client's DXT1/DXT5 pictures as lossy WebP, alpha and the colour under it kept: 18.0 -> 5.2 MB (q85: 4.0).
+# q90 over q85, both unseen in the pairs of P2h: the table's texture spans the screen at 4K (about x3.75), and the
+# particles' are q90.
 TEXTURE_QUALITY = 90
 
 

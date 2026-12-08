@@ -50,7 +50,8 @@ serve the dot folders.
                                 "anchors": [ { "path": "Card_Play_Ally/RootObject/AttackObject/AttackUberText", "matrix": [16 numbers] } ],
                                 "skipped": [ { "path": "…", "mesh": "<path id>" } ] } },
   "flipbooks": {},
-  "art": { "pattern": "art/{cardId}.webp", "encoding": { "format": "webp", "quality": 85, "method": 6, "alphaQuality": 100 },
+  "art": { "pattern": "art/{cardId}.webp", "encoding": { "format": "webp", "quality": 85, "method": 6, "alphaQuality": 100,
+                                                    "exact": true },
            "alias": { "BG19_010_G": "BG19_010" }, "size": 512, "sizes": { "…": [256, 256] },
            "count": 0, "cards": 0, "missing": [], "excludedTypes": ["ENCHANTMENT"], "excluded": 0,
            "sources": "art-sources.json", "fallback": [] },
@@ -109,9 +110,10 @@ serve the dot folders.
   of cards that have one; `size` is the common size and `sizes` lists files that differ. `fallback` lists files from
   HearthstoneJSON (`hsjson:art/512x/<id>` in `art-sources.json`), every other file comes from the client
   (`<cardtexture bundle>:<texture>`). `missing`: cards with no picture anywhere. Card types in `excludedTypes` get no
-  art: the replay recorder never writes enchantments. `encoding` (P2h): lossy WebP q85, method 6, alpha lossless (an
-  opaque portrait has no alpha plane): 39 KB a portrait against 194 KB lossless, the size kept at 512x512 for 4K
-  (R6 finding 1, coordinator 07.12; the pairs in the task's `shots-P2h`). A build over a pack whose `art.encoding`
+  art: the replay recorder never writes enchantments. `encoding` (P2h): lossy WebP q85, method 6, alpha lossless and
+  the colour under transparent pixels kept (`exact`; an opaque portrait has no alpha plane): 39 KB a portrait against
+  194 KB lossless, the size kept at 512x512 for 4K (R6 finding 1, coordinator 07.12; the pairs in the task's
+  `shots-P2h`). A build over a pack whose `art.encoding`
   differs (a pack built before P2h names none) writes every file again; verify fails a file of the other kind.
 - `renders` (P2c): the whole card as the game shows it in the hand, so the player does not take the site's CDN, which
   answers some cards with their bare art. A card's render is `renders/<lang>/<cardId>.webp` (`lang` is the player's
@@ -412,10 +414,12 @@ extended to place actors and spells (below).
   (`verify` fails); `quality` (90) when the file is lossy WebP. Lossy (P2h, R6 finding 7): a texture in a picture slot
   of a material (`export.COLOR_SLOTS`: `_MainTex`, `_MainTex2`, `_SecondTex`, `_BaseMap`, `_BotTex`, `_TopTex`,
   `_ReflTex`, `_Diffuse`, `_Layer1_Tex`), a texture the code swaps in (`retexture`) and a tile portrait's own texture;
-  alpha lossless. Lossless: every other slot, which a shader reads as numbers (`_MaskTex`, `_LookupTex`, `_NoiseTex`,
-  `_SpecTex`, `_FxTex`, `_AddTex`, `_Layer1_FlowTex`, …); a texture any material reads that way stays lossless
-  whichever material came first. 37.2: 18.0 of the 18.7 MB of lossless textures are pictures, 5.1 MB at q90 (4.0 MB
-  at q85). q90 rather than q85: the table's 1024 px texture spans the screen at 4K (about x3.75), and the particles'
+  alpha lossless, the colour under transparent pixels kept (`exact`): where alpha is a mask, not transparency, the
+  shader and the golden cards show that colour (without it P2h's first build drew the anomaly frame flat grey and the
+  golden cards' stat gems washed out: 26 textures of 37.2; `exact` costs 2 %). Lossless: every other slot, which a
+  shader reads as numbers (`_MaskTex`, `_LookupTex`, `_NoiseTex`, `_SpecTex`, `_FxTex`, `_AddTex`,
+  `_Layer1_FlowTex`, …); a texture any material reads that way stays lossless whichever material came first. 37.2:
+  18.0 of the 18.7 MB of lossless textures are pictures, 5.2 MB at q90 (4.0 MB at q85). q90 rather than q85: the table's 1024 px texture spans the screen at 4K (about x3.75), and the particles'
   main textures were q90 already, so one quality holds for the pool. The client's pictures are DXT1/DXT5: the WebP
   is of the decoded picture, which is what the game shows.
 

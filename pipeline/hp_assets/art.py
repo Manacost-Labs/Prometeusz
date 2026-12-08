@@ -35,8 +35,8 @@ MISSING_DAYS = 7
 CARD_ID = re.compile(r"^[A-Za-z0-9_]{1,64}$")
 # Lossy q85 at the source's 512x512 (the size stays for 4K, coordinator 07.12): 39 KB a portrait against 194 KB
 # lossless, PSNR 34.6 dB median (120 portraits of 37.2, method 6 in 134 ms against 99 ms and 4 % more for method 4;
-# R6 finding 1; the pairs of P2h). Alpha stays lossless; an opaque portrait has none.
-ENCODING = {"format": "webp", "quality": 85, "method": 6, "alphaQuality": 100}
+# R6 finding 1; the pairs of P2h). Alpha and the colour under it stay as they are; an opaque portrait has no alpha.
+ENCODING = {"format": "webp", "quality": 85, "method": 6, "alphaQuality": 100, "exact": True}
 # CardDef fields the pack reads: the portrait (art) and the leaderboard tile's materials (scene/portraits.py)
 CARDDEF_FIELDS = ("m_PortraitTexturePath", "m_LeaderboardTileFullPortraitPath", "m_HistoryTileFullPortraitPath")
 CARDDEFS_VERSION = 1

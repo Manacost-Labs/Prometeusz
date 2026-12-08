@@ -137,20 +137,30 @@ def detailed(size: int = 64) -> Image.Image:
     return Image.fromarray(rng.integers(0, 256, (size, size, 3), dtype=np.uint8), "RGB")
 
 
+def hidden_pattern(size: int = 64) -> tuple[Image.Image, np.ndarray]:
+    """Gradients and a checker, the left half fully transparent: (RGBA picture, its RGB as int)."""
+    y, x = np.indices((size, size))
+    rgb = np.stack([(x * 4) % 256, (y * 4) % 256, ((x // 8 + y // 8) % 2) * 200 + 30], axis=2).astype(np.uint8)
+    alpha = np.full((size, size), 255, np.uint8)
+    alpha[:, : size // 2] = 0
+    return Image.fromarray(np.dstack([rgb, alpha]), "RGBA"), rgb.astype(int)
+
+
 def test_a_portrait_is_lossy_q85_and_an_opaque_one_carries_no_alpha():
     data = art.art_webp(detailed().convert("RGBA"))
     assert webp_lossy(data) is True
     assert b"ALPH" not in data  # libwebp leaves the plane out of an opaque picture: RGBA and RGB give one file
     assert data == art.art_webp(detailed())
-    assert art.ENCODING == {"format": "webp", "quality": 85, "method": 6, "alphaQuality": 100}
+    assert art.ENCODING == {"format": "webp", "quality": 85, "method": 6, "alphaQuality": 100, "exact": True}
 
 
-def test_a_portrait_with_transparency_keeps_its_alpha_exact():
-    image = detailed().convert("RGBA")
-    alpha = np.tile(np.arange(64, dtype=np.uint8) * 4, (64, 1))
-    image.putalpha(Image.fromarray(alpha, "L"))
+def test_a_portrait_with_transparency_keeps_its_alpha_exact_and_the_colour_under_it():
+    """A slot of an opaque material shows the colour where alpha is 0 (P2h: the stat gems lost theirs)."""
+    image, colour = hidden_pattern()
     with Image.open(io.BytesIO(art.art_webp(image))) as back:
-        assert np.array_equal(np.asarray(back.convert("RGBA"))[..., 3], alpha)
+        rgba = np.asarray(back.convert("RGBA")).astype(int)
+    assert np.array_equal(rgba[..., 3], np.asarray(image)[..., 3])
+    assert np.abs(rgba[:, :32, :3] - colour[:, :32]).mean() < 15  # flattened without `exact`: 57
 
 
 def test_again_writes_every_portrait_anew_and_otherwise_none(tmp_path):

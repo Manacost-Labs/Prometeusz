@@ -88,9 +88,11 @@ def lossless_webp(image: Image.Image) -> bytes:
 
 def lossy_webp(image: Image.Image, quality: int, method: int = 6) -> bytes:
     """Lossy colour, alpha without loss (`alpha_quality` 100); libwebp leaves the alpha plane out of an opaque
-    picture. The same pixels give the same bytes."""
+    picture. The colour under transparent pixels is kept (`exact`): shaders and the golden cards read it where alpha
+    is a mask, not transparency (the anomaly frame, the stat gems: 26 textures of 37.2, P2h). The same pixels give
+    the same bytes."""
     buffer = io.BytesIO()
-    image.save(buffer, "WEBP", quality=quality, alpha_quality=100, method=method)
+    image.save(buffer, "WEBP", quality=quality, alpha_quality=100, method=method, exact=True)
     return buffer.getvalue()
 
 

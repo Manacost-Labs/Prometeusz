@@ -241,7 +241,7 @@ def test_the_art_block_lists_odd_sizes_aliases_and_client_sources():
         {"A": client_file, "A_G": client_file, "C": art.ArtFile("C", "hsjson:art/512x/C", 256, 256)},
     )
     assert (section["size"], section["count"], section["cards"], section["missing"]) == (512, 2, 3, ["D"])
-    assert section["encoding"] == {"format": "webp", "quality": 85, "method": 6, "alphaQuality": 100}
+    assert section["encoding"] == {"format": "webp", "quality": 85, "method": 6, "alphaQuality": 100, "exact": True}
     assert section["alias"] == {"A_G": "A"}
     assert section["sizes"] == {"C": [256, 256]}
     assert section["fallback"] == ["C"]
