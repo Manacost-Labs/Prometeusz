@@ -6,7 +6,7 @@ import * as THREE from 'three';
 import { BOB_TIER, SPELL_TOKEN } from '../layout.ts';
 import type { Obj, ObjKind } from '../model.ts';
 import type { Kit, Part, Template, TemplateName } from './kit.ts';
-import { actorFx, makeMaterial, setMainTexture, type ActorFx, type SceneMaterial, type TexGetter } from './materials.ts';
+import { actorFx, makeMaterial, setMainTexture, shared, type ActorFx, type SceneMaterial, type TexGetter } from './materials.ts';
 import { PALETTE } from '../palette.ts';
 import { formatStat, TONES, type Digits } from './numbers.ts';
 import { tileST, type HeroFrame, type TilePortrait } from './portraits.ts';
@@ -463,7 +463,7 @@ class MinionActor extends Actor {
       this.owned.push(this.splat);
     }
     this.splat?.set(o.splat, o.splatValue);
-    if (o.outline > 0 && !this.outline) this.outline = outlineRing(this.body, this.fx, this.owned);
+    if (o.outline > 0 && !this.outline) this.outline = outlineRing(this.body, this.fx, this.owned, flareTexture(this.ctx));
     if (this.outline) {
       this.outline.mesh.visible = o.outline > 0.001;
       this.outline.strength.value = o.outline;
@@ -479,29 +479,52 @@ class MinionActor extends Actor {
 
 /**
  * The oval of `Card_InPlay_Ally/Mesh` (37.2, actor space) and the red band around it while the minion attacks: about
- * 13 px of a 150 px minion (recording 842, 858, 878). The client's silhouette (`HighlightState`) and red are code (допущение).
+ * 13 px of a 150 px minion (recording 842, 858, 878), its outer edge frayed into glowing flames up to `tip` further
+ * (842-880: a ragged edge that moves). The client's silhouette (`HighlightState`) and red are code (допущение); the
+ * flames are its highlight's flare (`HighlightYellow` `_FlareTex`, GenFX_Lines) streaming outwards (P4i).
  */
-const OVAL = { x: 0.018, z: 0.022, a: 0.735, b: 0.975, band: 0.22 } as const;
+const OVAL = { x: 0.018, z: 0.022, a: 0.735, b: 0.975, band: 0.18, tip: 0.13 } as const;
+/**
+ * The flare's texture widths around the oval (its streaks become a dozen broad tongues, 842-880), across the band, and
+ * how fast they stream out (its UV per second).
+ */
+const FLARE = { around: 0.3, across: 0.35, speed: 0.6 } as const;
 
 const OUTLINE_FRAG = /* glsl */ `
-uniform float uFade; uniform float strength; varying vec2 vUv;
+uniform float uFade; uniform float strength; uniform sampler2D flare; uniform float hasFlare; uniform float time; varying vec2 vUv;
 void main(){
-  vec2 p = (vUv - 0.5) * vec2(${(2 * (OVAL.a + OVAL.band)).toFixed(4)}, ${(2 * (OVAL.b + OVAL.band)).toFixed(4)});
-  float inner = length(p / vec2(${OVAL.a.toFixed(4)}, ${OVAL.b.toFixed(4)}));
+  vec2 p = (vUv - 0.5) * vec2(${(2 * (OVAL.a + OVAL.band + OVAL.tip)).toFixed(4)}, ${(2 * (OVAL.b + OVAL.band + OVAL.tip)).toFixed(4)});
+  vec2 q = p / vec2(${OVAL.a.toFixed(4)}, ${OVAL.b.toFixed(4)});
+  if (length(q) < 1.0) discard;
+  // 1 at the band's solid edge; the flames reach up to the quad's.
   float outer = length(p / vec2(${(OVAL.a + OVAL.band).toFixed(4)}, ${(OVAL.b + OVAL.band).toFixed(4)}));
-  if (inner < 1.0 || outer > 1.0) discard;
-  // Solid red, its outer edge soft (recording 858).
-  float a = 1.0 - smoothstep(0.86, 1.0, outer);
-  gl_FragColor = vec4(0.93, 0.03, 0.02, a * strength * uFade);
+  float reach = ${(OVAL.tip / (OVAL.a + OVAL.band)).toFixed(4)};
+  float around = atan(q.y, q.x) / 6.2832 + 0.5;
+  vec2 f = vec2(around * ${FLARE.around.toFixed(3)}, outer * ${FLARE.across.toFixed(3)} - time * ${FLARE.speed.toFixed(3)});
+  // Three samples side by side: the streaks blur into soft tongues.
+  float l = hasFlare > 0.5 ? (texture2D(flare, f - vec2(0.004, 0.0)).r + texture2D(flare, f).r + texture2D(flare, f + vec2(0.004, 0.0)).r) / 3.0 : 0.0;
+  float edge = 0.92 + l * (reach + 0.08);
+  float body = 1.0 - smoothstep(edge - 0.1, edge + 0.04, outer);
+  // A soft glow past the flames.
+  float glow = 0.4 * (1.0 - smoothstep(edge - 0.02, edge + 0.14, outer));
+  vec3 c = mix(vec3(0.93, 0.03, 0.02), vec3(1.0, 0.3, 0.22), l * smoothstep(0.85, 1.05, outer) * 0.7);
+  gl_FragColor = vec4(c, max(body, glow) * strength * uFade);
 }`;
 
-function outlineRing(body: THREE.Group, fx: ActorFx, owned: { dispose(): void }[]): { mesh: THREE.Mesh; strength: { value: number } } {
+/** The client's highlight flare (`HighlightYellow`'s `_FlareTex`), repeating; null without the pack's section. */
+function flareTexture(ctx: ActorContext): THREE.Texture | null {
+  const id = ctx.kit.section?.materials.find((m) => m.name === 'HighlightYellow')?.tex._FlareTex?.tex;
+  const ref = id ? ctx.kit.poolTexture?.(id) ?? null : null;
+  return ref ? ctx.tex({ ...ref, clamp: [false, false] }) : null;
+}
+
+function outlineRing(body: THREE.Group, fx: ActorFx, owned: { dispose(): void }[], flare: THREE.Texture | null): { mesh: THREE.Mesh; strength: { value: number } } {
   const strength = { value: 0 };
   const mat = new THREE.ShaderMaterial({
-    uniforms: { uFade: fx.fade, strength },
+    uniforms: { uFade: fx.fade, strength, flare: { value: flare }, hasFlare: { value: flare ? 1 : 0 }, time: shared.time },
     vertexShader: FLAT_VERT, fragmentShader: OUTLINE_FRAG, transparent: true, depthWrite: false, side: THREE.DoubleSide,
   });
-  const geo = flatQuad(2 * (OVAL.a + OVAL.band), 2 * (OVAL.b + OVAL.band));
+  const geo = flatQuad(2 * (OVAL.a + OVAL.band + OVAL.tip), 2 * (OVAL.b + OVAL.band + OVAL.tip));
   const mesh = new THREE.Mesh(geo, mat);
   // Under the card (its lowest point is at y 0.011): the card covers the band's inner part.
   mesh.position.set(OVAL.x, 0.004, OVAL.z);
