@@ -364,6 +364,11 @@ export async function loadFx(
 
 /** Effects whose meshes the scene draws (the others' meshes are not drawn: their particles stand for them). */
 const MESH_EFFECTS: ReadonlySet<string> = new Set(['hero.death', 'coins.sell']);
+/**
+ * Meshes left out by the recording: a knocked-out opponent's socket shows the board's own orange, no brown crater
+ * (880.2-881.15; the prefab's `EndGame_CraterPlayer` is the player's).
+ */
+const NOT_DRAWN: readonly RegExp[] = [/\/EndGame_CraterPlayer$/];
 
 /**
  * The meshes of the effects of `MESH_EFFECTS` among `keys`: their rigs, the clips their ops play (the effect's file of
@@ -398,7 +403,7 @@ async function loadNodes(
     }
   }
   const rigs = new Map<string, NodeRig>();
-  for (const [k, d] of datas) rigs.set(k, new NodeRig(d, clips));
+  for (const [k, d] of datas) rigs.set(k, new NodeRig({ ...d, nodes: (d.nodes ?? []).filter((n) => !NOT_DRAWN.some((r) => r.test(n.path))) }, clips));
   const ids = new Set<string>();
   for (const rig of rigs.values()) for (const n of rig.nodes) if (!particleMeshes.has(n.mesh)) ids.add(n.mesh);
   const geos = new Map<string, THREE.BufferGeometry>();

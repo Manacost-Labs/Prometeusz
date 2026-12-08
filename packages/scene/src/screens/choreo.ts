@@ -65,20 +65,28 @@ function heroOut(b: TrackSink, keys: readonly string[]): void {
   if (!hero) return;
   b.add(hero.key, 'alpha', 0, 0, 0, 0, 'step', 'choice');
   b.add(hero.key, 'alpha', swap, 0, 0, 1, 'step', 'choice');
-  keyed(b, hero.key, 'x', swap, CLIENT.socketIn, 1, hero.x);
-  keyed(b, hero.key, 'lift', swap, CLIENT.socketIn, 2, 0);
-  keyed(b, hero.key, 'z', swap, CLIENT.socketIn, 3, hero.z);
-  keyed(b, hero.key, 'tilt', swap, CLIENT.socketInTurn, 1, 0);
-  keyed(b, hero.key, 'roll', swap, CLIENT.socketInTurn, 2, 0);
+  // From where the picked card stands to the socket, as far along as the clip's fall (`CLIENT.socketIn`'s height): the
+  // clip's own offsets are of a parent the pack does not place (the recording: 7.8 at the card, 8.27 in the socket).
+  const picked = keys.map((k) => b.prev.objects[k] as Obj).find((o) => roleOf(o.key) === 'hero' && o.used);
+  const from = picked ? [picked.x, picked.y - hero.y, picked.z] : [hero.x, 0, hero.z];
+  const top = CLIENT.socketIn[0][2];
+  const along = CLIENT.socketIn.map((row) => [row[0], 1 - row[2] / top] as const);
+  const [fx, fy, fz] = from as [number, number, number];
+  keyed(b, hero.key, 'x', swap, along, (u) => fx + (hero.x - fx) * u);
+  keyed(b, hero.key, 'lift', swap, along, (u) => fy * (1 - u));
+  keyed(b, hero.key, 'z', swap, along, (u) => fz + (hero.z - fz) * u);
+  keyed(b, hero.key, 'tilt', swap, CLIENT.socketInTurn.map((row) => [row[0], row[1]] as const), (v) => v);
+  keyed(b, hero.key, 'roll', swap, CLIENT.socketInTurn.map((row) => [row[0], row[2]] as const), (v) => v);
+  // The dark leaves our hero bright once it is down in its socket (recording 8.3-8.9).
+  if (b.prev.objects[KEYS.dim]) b.add(KEYS.dim, 'used', swap, 0, false, true, 'step', 'choice');
 }
 
-/** A clip's keys [ms, values...] of column `col` as linear tracks of `prop` from `start`, offset by `base`. */
-function keyed(b: TrackSink, key: string, prop: NumProp, start: number, keys: readonly (readonly number[])[], col: number, base: number): void {
+/** Keys [ms, value] as linear tracks of `prop` from `start`, each value through `map`. */
+function keyed(b: TrackSink, key: string, prop: NumProp, start: number, keys: readonly (readonly [number, number])[], map: (v: number) => number): void {
   keys.forEach((row, i) => {
     const prev = keys[i - 1];
     if (!prev) return;
-    const t0 = prev[0] ?? 0, t1 = row[0] ?? 0;
-    if (t1 > t0) b.add(key, prop, start + t0, t1 - t0, base + (prev[col] ?? 0), base + (row[col] ?? 0), 'linear', 'choice');
+    if (row[0] > prev[0]) b.add(key, prop, start + prev[0], row[0] - prev[0], map(prev[1]), map(row[1]), 'linear', 'choice');
   });
 }
 

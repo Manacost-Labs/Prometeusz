@@ -13,6 +13,7 @@ import { eulerQuat, sample } from './clips.ts';
 import type { CornerPose, CornerRig, Face, PlaceKit, ScreenKit, SignKit } from './kit.ts';
 import { screenMaterial } from './materials.ts';
 import { CARD, PLACE_ROOT } from './layout.ts';
+import { FRIENDLY_HERO } from '../layout.ts';
 import { placeOf, roleOf } from './objects.ts';
 import { SCREEN_MS } from './timings.ts';
 import { heroNameKey, TEXT } from './text.ts';
@@ -234,6 +235,16 @@ interface Role {
   dispose(): void;
 }
 
+/** The dark of the screens, with our hero's socket left clear while `hole` is on (an ellipse in the table's x, z). */
+const DIM_VERT = /* glsl */ `
+varying vec2 vW; void main(){ vW = (modelMatrix * vec4(position, 1.0)).xz; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`;
+const DIM_FRAG = /* glsl */ `
+uniform float opacity; uniform float hole; uniform vec3 color; varying vec2 vW;
+void main(){
+  float r = length((vW - vec2(${FRIENDLY_HERO.center[0].toFixed(4)}, ${FRIENDLY_HERO.center[2].toFixed(4)})) / vec2(1.05, 1.25));
+  float clear = hole * (1.0 - smoothstep(0.85, 1.0, r));
+  gl_FragColor = vec4(color, opacity * (1.0 - clear)); }`;
+
 /** Screens and the corners of the combat table (`ObjKind` `screen`). */
 export class ScreenActor extends Actor {
   private role: Role | null | undefined;
@@ -334,10 +345,15 @@ export class ScreenActor extends Actor {
 
   /** The table darkened behind the hero choice (recording 0:02), greyed behind the end screen (14:43.8). */
   private backdrop(grey: boolean): Role {
-    const mat = new THREE.MeshBasicMaterial({
+    const opacity = { value: 0 };
+    const hole = { value: 0 };
+    const c = grey ? 0x5a / 255 : 0;
+    const mat = new THREE.ShaderMaterial({
+      uniforms: { opacity, hole, color: { value: new THREE.Vector3(c, c, c) } },
+      vertexShader: DIM_VERT, fragmentShader: DIM_FRAG,
       // Depth-tested at its height: the table under it darkens, the screen's own parts above it (opaque ones are drawn
       // before any transparent object) stay as they are.
-      color: grey ? 0x5a5a5a : 0x000000, transparent: true, depthWrite: false, side: THREE.DoubleSide,
+      transparent: true, depthWrite: false, side: THREE.DoubleSide,
       blending: THREE.CustomBlending, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
       blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor,
     });
@@ -346,7 +362,11 @@ export class ScreenActor extends Actor {
     mesh.renderOrder = ORDER.dim;
     this.body.add(mesh);
     const strength = grey ? 0.75 : 0.74;
-    return { set: (o) => { mat.opacity = strength * o.alpha; }, dispose: () => { mat.dispose(); geo.dispose(); } };
+    return {
+      // `used`: our hero is down in its socket after the pick and stays bright in the dark (recording 8.3-8.9).
+      set: (o) => { opacity.value = strength * o.alpha; hole.value = o.used ? 1 : 0; },
+      dispose: () => { mat.dispose(); geo.dispose(); },
+    };
   }
 
   /** An offered hero as its card render (a pack without the hero choice's actors). */

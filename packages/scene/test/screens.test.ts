@@ -115,24 +115,30 @@ describe('the hero choice (recording 0:01-0:09)', () => {
     expect(after.objects[KEYS.confirm]?.used).toBe(true);
   });
 
-  it('confirmed: the others go within 0.15 s, the picked card is our hero at 7.8 s, which falls into its socket by its clip', () => {
+  it('confirmed: the others go within 0.15 s, the picked card is our hero at 7.8 s, which falls into its socket as its clip falls', () => {
     const tl = steps.timeline(1);
     const early = sceneAt(tl, SCREEN_MS.heroOut);
     expect(early.objects[KEYS.hero(0)]).toBeUndefined();
     expect(early.objects[KEYS.banner]).toBeUndefined();
     const hero = Object.values(steps.snapshot(1).objects).find((o) => o.kind === 'hero' && o.side === 'L') as Obj;
     const { swap, light } = SCREEN_MS.intro;
-    // The picked card until the swap, then our hero high above its socket (GameStart_HeroSocketIn_player at 0 s).
+    // The picked card until the swap, then our hero.
     expect(sceneAt(tl, swap - 1).objects[KEYS.hero(1)]?.alpha).toBe(1);
     expect(sceneAt(tl, swap - 1).objects[hero.key]?.alpha).toBe(0);
+    // It starts where the picked card stands (7.8 s) and is down as the clip's fall is (8.27 s).
+    const card = steps.snapshot(0).objects[KEYS.hero(1)] as Obj;
     const falling = sceneAt(tl, swap).objects[hero.key] as Obj;
     expect(falling.alpha).toBe(1);
-    expect(falling.lift).toBeCloseTo(9.967, 3);
-    expect(falling.x).toBeCloseTo(hero.x - 1.367, 3);
+    expect([falling.x, falling.z, falling.y + falling.lift].map((v) => +v.toFixed(4))).toEqual([card.x, card.z, card.y].map((v) => +v.toFixed(4)));
+    // Bright in the dark once down: the dim leaves its socket clear.
+    expect(sceneAt(tl, swap).objects[KEYS.dim]?.used).toBe(true);
     // In its socket by 0.467 s of the clip (8.27 s), upright; the table still dark until it lights up (8.9 s).
     const landed = sceneAt(tl, swap + 467).objects[hero.key] as Obj;
-    expect([landed.x, landed.z, landed.tilt]).toEqual([hero.x, hero.z, 0]);
+    expect(Math.hypot(landed.x - hero.x, landed.z - hero.z)).toBeLessThan(0.05);
+    expect(landed.tilt).toBe(0);
     expect(landed.lift).toBeLessThan(0.1);
+    const settled = sceneAt(tl, swap + 1533).objects[hero.key] as Obj;
+    expect([settled.x, settled.z, settled.lift]).toEqual([hero.x, hero.z, 0]);
     expect(sceneAt(tl, light - 1).objects[KEYS.dim]?.alpha).toBe(1);
     expect(sceneAt(tl, light + SCREEN_MS.intro.fade).objects[KEYS.dim]).toBeUndefined();
     expect(Object.keys(sceneAt(tl, tl.duration).objects).some((k) => k.startsWith('screen:'))).toBe(false);

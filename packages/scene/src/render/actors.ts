@@ -485,9 +485,9 @@ void main(){
   float inner = length(p / vec2(${OVAL.a.toFixed(4)}, ${OVAL.b.toFixed(4)}));
   float outer = length(p / vec2(${(OVAL.a + OVAL.band).toFixed(4)}, ${(OVAL.b + OVAL.band).toFixed(4)}));
   if (inner < 1.0 || outer > 1.0) discard;
-  float edge = smoothstep(1.0, 0.72, outer);
-  vec3 c = mix(vec3(0.62, 0.02, 0.02), vec3(0.95, 0.08, 0.05), edge);
-  gl_FragColor = vec4(c, (0.35 + 0.65 * edge) * strength * uFade);
+  // Solid red, its outer edge soft (recording 858).
+  float a = 1.0 - smoothstep(0.9, 1.0, outer);
+  gl_FragColor = vec4(0.93, 0.03, 0.02, a * strength * uFade);
 }`;
 
 function outlineRing(body: THREE.Group, fx: ActorFx, owned: { dispose(): void }[]): { mesh: THREE.Mesh; strength: { value: number } } {
