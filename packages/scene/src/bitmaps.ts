@@ -47,7 +47,11 @@ export class Bitmaps {
   /** The picture at `url`; `width`: scaled to that width (the card renders, review P2c m8). */
   async load(url: string, width?: number): Promise<ImageBitmap> {
     const response = await fetch(url, { credentials: 'same-origin' });
-    if (!response.ok) throw new Error(`${url}: HTTP ${response.status}`);
+    if (!response.ok) {
+      // An unread body keeps its request open (and on HTTP/1.1 its connection) until the response is collected.
+      await response.body?.cancel().catch(() => undefined);
+      throw new Error(`${url}: HTTP ${response.status}`);
+    }
     const blob = await response.blob();
     return this.decode(blob, width ? { ...BITMAP_OPTIONS, resizeWidth: width, resizeQuality: 'high' } : BITMAP_OPTIONS);
   }

@@ -50,11 +50,13 @@ describe('pictures decoded off the main thread (P4g)', () => {
     expect(local).not.toHaveBeenCalled();
   });
 
-  it('an HTTP error fails the load without decoding', async () => {
-    vi.stubGlobal('fetch', () => Promise.resolve(new Response('', { status: 404 })));
+  it('an HTTP error fails the load without decoding, and its body is let go (the request ends)', async () => {
+    const response = new Response('not here', { status: 404 });
+    vi.stubGlobal('fetch', () => Promise.resolve(response));
     const worker = new FakeWorker();
     await expect(new Bitmaps(worker as unknown as Worker).load('art/x.webp')).rejects.toThrow('HTTP 404');
     expect(worker.posted).toHaveLength(0);
+    expect(response.bodyUsed).toBe(true);
   });
 
   it('a worker that fails (a policy refused it): what it held and every later picture are decoded on the page', async () => {
