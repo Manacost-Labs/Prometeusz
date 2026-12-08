@@ -159,6 +159,16 @@ interface PlaceOptions {
   portrait?: { node: string; index: number };
 }
 
+/**
+ * The heroes' back plates under their sockets: BaconBoard's own (`Board_BRM/HeroBackPlate_opponent`, the orange plate
+ * with its cracks `HeroBackplateB`; `_player`, the grey one), at the same place under both tables. The combat table
+ * has them switched off in its prefab (`Bacon_Wrapper/Bacon/Board_BRM`, inactive: no renderer in the pack), yet the
+ * recording shows the orange plate in a knocked-out opponent's socket (880.2-881.15, P4i): the combat draws the
+ * tavern's, as a decal drawn after the table's other parts: its top (y 0.13) stands above the hero zone's point (0.04)
+ * where the knock-out's cracks and debris start, which the recording shows over it (880.183-880.233).
+ */
+const BACK_PLATES = ['HeroBackPlate_opponent', 'HeroBackPlate_player'];
+
 function parts(inst: SecInstance, loaded: Loaded, o: PlaceOptions = {}): Part[] {
   const mats = hierarchy(inst, o.keepRoot ?? false, o.poses);
   const portrait = o.portrait ?? portraitOf(inst);
@@ -404,7 +414,10 @@ export async function sectionKit(
   const corners = cornerPaths(scene);
   const boards = (l: Loaded): Kit['boards'] => ({
     tavern: parts(scene.boards.tavern, l, { keepRoot: true, skip: [GLOW, ...corners.tavern] }),
-    combat: parts(combat, l, { keepRoot: true, poses: combatPose(combat), skip: corners.combat }),
+    combat: [
+      ...parts(combat, l, { keepRoot: true, poses: combatPose(combat), skip: corners.combat }),
+      ...parts(scene.boards.tavern, l, { keepRoot: true, only: BACK_PLATES }).map((p) => ({ ...p, decal: true, order: 999 })),
+    ],
   });
   const glow = (l: Loaded): Part[] => parts(scene.boards.tavern, l, { keepRoot: true, all: true, only: [GLOW] });
 

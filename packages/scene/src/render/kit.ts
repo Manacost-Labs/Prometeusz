@@ -22,6 +22,8 @@ export interface Part {
   /** Index of the material whose `_MainTex` is the card's portrait. */
   portrait: number | null;
   order: number;
+  /** Drawn without writing depth, as a decal on what is under it (the back plates the combat table borrows). */
+  decal?: boolean;
 }
 
 export interface Template {

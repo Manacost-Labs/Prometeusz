@@ -3,14 +3,14 @@
 // births are worked out once, each particle's motion from its birth (simulate.ts). The frame writes the attributes of
 // every live particle into preallocated arrays (no allocation per particle or per frame), within the particle budget.
 import * as THREE from 'three';
-import { maxOf, mmc, mmg } from './curves.ts';
+import { maxOf, mmc, mmg, num } from './curves.ts';
 import {
   births, prepareSystem, spawnTimes, startState, STEP, timingOf, type Births, type EmitterMesh, type Motion, type Sys,
   type Timing, type Vec3,
 } from './emit.ts';
 import { particleMaterial } from './materials.ts';
 import { advance, cache, ROW, sample, type Cache } from './simulate.ts';
-import type { EffectData, MaterialData, OpData, SystemData } from './types.ts';
+import type { CurveData, EffectData, MaterialData, OpData, SystemData } from './types.ts';
 
 /** At most this many particles are drawn in a frame (K3b budget). */
 export const PARTICLE_BUDGET = 3000;
@@ -44,6 +44,55 @@ const NOT_SEEN: Readonly<Record<string, RegExp>> = {
   'hero.death': /\/(FX_DustWave1_new|FX_Rubble1|FX_GlowDebris|FX_SmokeStay)$/,
 };
 
+/** A system drawn as the recording shows it rather than as its data: its bursts' count, its size, its colour. */
+interface Seen {
+  readonly count?: number;
+  readonly size?: number;
+  readonly tint?: readonly [number, number, number, number];
+}
+
+/**
+ * Systems the recording shows otherwise than their data (P4i; calibrated by the video, the cause is not found): a
+ * knocked-out hero's sparks are a few pale yellow dots (880.3-881.0: about a dozen; the data burst 50-100 in orange
+ * `GenFX_ManaMotes1`); the white flash of a hero's hit is twice as wide as the minions' of the same prefab, which the
+ * recording matches (879.717-879.767: ≈400 px of 1080 against 170; a minion's 881-882: 160 px, as drawn).
+ */
+const SEEN_AS: Readonly<Record<string, Readonly<Record<string, Seen>>>> = {
+  'hero.death': { FX_Sparks2_new: { count: 0.2, tint: [1, 0.93, 0.72, 1] } },
+  'hero.impact': { FX_Flare1_new: { size: 2.3 } },
+};
+
+function scaled(c: CurveData, k: number): CurveData {
+  return { ...c, s: num(c.s) * k, n: num(c.n) * k };
+}
+
+/** `data` with the systems of `SEEN_AS[key]` changed (a copy; the document is shared). */
+export function seenAs(key: string, data: EffectData): EffectData {
+  const seen = SEEN_AS[key];
+  if (!seen) return data;
+  const materials = [...data.materials];
+  const systems = data.systems.map((s) => {
+    const k = seen[s.path.slice(s.path.lastIndexOf('/') + 1)];
+    if (!k) return s;
+    let out: SystemData = s;
+    if (k.count !== undefined && s.emission) {
+      const share = k.count;
+      out = { ...out, emission: { ...s.emission, bursts: s.emission.bursts.map((b) => ({ ...b, count: scaled(b.count, share) })) } };
+    }
+    if (k.size !== undefined) {
+      const size = k.size;
+      out = { ...out, main: { ...out.main, size: out.main.size.map((c) => scaled(c, size)) } };
+    }
+    const mat = materials[s.render.mat];
+    if (k.tint && mat) {
+      materials.push({ ...mat, tint: k.tint });
+      out = { ...out, render: { ...out.render, mat: materials.length - 1 } };
+    }
+    return out;
+  });
+  return { ...data, systems, materials };
+}
+
 /** An effect of particles.json prepared for play. */
 export class EffectDef {
   readonly key: string;
@@ -56,8 +105,9 @@ export class EffectDef {
   /** Systems that are only born of other particles (sub-emitters). */
   readonly subOnly: readonly boolean[];
 
-  constructor(key: string, data: EffectData, mesh: (id: string) => EmitterMesh | null) {
+  constructor(key: string, source: EffectData, mesh: (id: string) => EmitterMesh | null) {
     this.key = key;
+    const data = seenAs(key, source);
     this.data = data;
     this.systems = data.systems.map((s, i) => prepareSystem(s, i, mesh, data.transforms[s.t ?? -1]?.s[0] ?? 1));
     const subOnly = data.systems.map((s) => s.subOnly === true);

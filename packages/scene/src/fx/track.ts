@@ -380,10 +380,11 @@ function build(tl: Timeline, step: BgStep, index: number, times: FxTimes): FxEve
             { ...(run === '1' ? {} : { run }), motion: starMotion(hero), warp: hoverCut, ...until });
         });
       }
-      // A hero knocked out (gone from the next snapshot): its explosion's State 3 lands as the choreography hides it,
-      // `VIDEO.heroCrater` after the hit (video 879.733 -> 880.183), whenever the data put State 3 (review P2g M1).
+      // A hero knocked out (gone from the next snapshot): its explosion's State 3, the debris, lands three frames after
+      // the choreography hides it (video 880.183 -> 880.233; P4i), whenever the data put State 3 (review P2g M1).
       const crater = tl.tracks.find((tr) => tr.key === hit.key && tr.prop === 'alpha' && tr.lane === 'crater');
-      if (!(hit.key in next.objects) && crater) add('hero.death', hit.key, crater.start - times.heroCrater, placeOf(hit), { cardId: hit.cardId });
+      const debris = VIDEO.heroDebris - VIDEO.heroCrater;
+      if (!(hit.key in next.objects) && crater) add('hero.death', hit.key, crater.start + debris - times.heroCrater, placeOf(hit), { cardId: hit.cardId });
     }
   }
   return out;

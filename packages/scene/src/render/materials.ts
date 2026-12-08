@@ -299,6 +299,23 @@ function family(def: MatDef, get: TexGetter): Built {
           vec4 r = vec4(b.rgb * tint.rgb, b.a * max(tint.a - b.a, 0.0)) * fxc; gl_FragColor = clamp(r * inten, 0.0, 1.0) * uFade; }`,
     };
   }
+  if (sh === 'Hero/Additive/AdditivePower') {
+    // A knocked-out hero's cracks (`FX_HeroCracks`, допущение: the program is not read): the crack map of `_Diffuse`,
+    // its cores white by `_power` and `_Brightness`, its glow in `_Color` by `_Intensity` (recording 880.183-880.217:
+    // white veins in a blue-violet glow over the socket; P4i).
+    u.map = { value: T('_Diffuse') ?? T('_MainTex') };
+    u.st0 = { value: st(def.tex._Diffuse ? '_Diffuse' : '_MainTex') };
+    u.pw = { value: f('_power', 1) };
+    u.bright = { value: f('_Brightness', 1) };
+    u.inten = { value: f('_Intensity', 1) };
+    return {
+      family: 'additive', uniforms: u,
+      frag: `uniform sampler2D map; uniform vec4 tint; uniform float pw; uniform float bright; uniform float inten;
+        void main(){ vec3 t = texture2D(map, vUv).rgb; float g = max(t.r, max(t.g, t.b));
+          vec3 c = vec3(pow(g, pw) * bright) + t * tint.rgb * inten * 2.0;
+          gl_FragColor = vec4(c * uFade, 1.0); }`,
+    };
+  }
   if (sh.startsWith('Hero/Additive/')) {
     // Additive (assumed tex * _TintColor * 2) and the fresnel-scroll variants of wind and reborn (допущение).
     const fresnel = sh.includes('Fresnel');

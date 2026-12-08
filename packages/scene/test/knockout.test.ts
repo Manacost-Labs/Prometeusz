@@ -183,10 +183,10 @@ describe('a hero knocked out at the combat\'s end', () => {
     expect(a.impact).toBe(PART.heroImpact);
   });
 
-  it("hero.death plays from the crater back by its State 3: the old data at the crater, P2g's 0.5 s before it", () => {
+  it("hero.death's State 3 (the debris) three frames after the crater: the old data there, P2g's 0.5 s before it (P4i)", () => {
     const { steps, i, step } = lost(5);
     const tl = steps.timeline(i);
-    const crater = (tl.impact ?? NaN) + VIDEO.heroCrater;
+    const crater = (tl.impact ?? NaN) + VIDEO.heroDebris;
     const start = (times = NO_FX_TIMES): number | undefined => fxEvents(steps.timeline(i), step, i, times).find((e) => e.effect === 'hero.death')?.start;
     expect(start()).toBe(crater);
     const defs = (c: number): Map<string, EffectDef> => new Map([['hero.death', new EffectDef('hero.death', heroDeath(c), () => null)]]);
@@ -234,8 +234,9 @@ describe.skipIf(real === null)('hero.death of the pack (review P2g M1)', () => {
     const crater = (tl.impact ?? NaN) + VIDEO.heroCrater;
     // The step's last frame: the debris still fly (QA P2g Q2: 0 particles at the turn of the table with P2g's data).
     expect(inst.count(into(tl.duration - 17))).toBeGreaterThan(0);
-    // Nothing of it shows before the hero is hidden: State 3 lands on the crater.
+    // Nothing of it shows before the hero is hidden: State 3 lands three frames after the crater (P4i).
     expect(inst.count(into(crater - 34))).toBe(0);
+    expect(ev.start + times.heroCrater).toBe((tl.impact ?? NaN) + VIDEO.heroDebris);
     expect(inst.count(into(crater + 100))).toBeGreaterThan(0);
   });
 });

@@ -55,6 +55,7 @@ function boardGroup(parts: readonly Part[], ctx: ActorContext, fx = actorFx()): 
     mesh.matrixAutoUpdate = false;
     mesh.matrix.copy(p.matrix);
     mesh.renderOrder = (ms[0]?.userData.queue ?? 2000) * 1000 + p.order;
+    if (p.decal) for (const m of ms) m.depthWrite = false;
     mesh.name = p.name;
     g.add(mesh);
   }
