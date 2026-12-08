@@ -39,27 +39,68 @@ export interface FrameContext {
    * -> 881.15); our own stays gone on the end screen.
    */
   knockedOut?: number | undefined;
+  /**
+   * A hero the fight killed before its end in the log (`knockedOutBefore`): drawn as it was before the deadly damage,
+   * alive, until the combat end knocks it out.
+   */
+  held?: BgCard | undefined;
+}
+
+/** A knock-out of the combat end `i`: the hero and, when its death came before `f`, the steps that hold it alive. */
+interface KnockOut {
+  id: number;
+  held?: { card: BgCard; from: number } | undefined;
 }
 
 /**
  * The hero a combat end (step `i`) knocks out, by what the log says of the fight's end, not by the damage (review P4h
  * M1): its health and armor are gone in that frame, or it dies right after `f` (`V DAMAGE`, `Y` before the next step
- * line); and it was alive when the combat started (a knocked-out player's ghost has 0 health and still fights).
+ * line), or it died in the fight before `f` (`knockedOutBefore`); and it was alive when the combat started (a
+ * knocked-out player's ghost has 0 health and still fights).
  */
-function knockedOutIn(steps: readonly BgStep[], i: number): number | undefined {
+function knockedOutIn(steps: readonly BgStep[], i: number): KnockOut | undefined {
   const frame = (steps[i] as BgStep).frame;
   const amount = frame.result === 'WIN' ? frame.dealt : frame.result === 'LOSS' ? frame.taken : 0;
   if (amount <= 0) return undefined;
   const side = frame.result === 'WIN' ? 'O' : 'L';
-  const hero = frame.cards.find((c) => c.side === side && c.zone === 'PLAY' && c.type === 'HERO');
-  if (!hero) return undefined;
   let start = i;
   while (start > 0 && (steps[start] as BgStep).frame.kind !== 'CombatStart') start--;
+  const hero = frame.cards.find((c) => c.side === side && c.zone === 'PLAY' && c.type === 'HERO');
+  if (!hero) return knockedOutBefore(steps, start, i, side);
   const before = (steps[start] as BgStep).frame.cards.find((c) => c.id === hero.id) ?? hero;
   if (before.health + before.armor <= 0) return undefined;
   const after = hero.health + hero.armor <= 0 || hero.dying;
   const diesNext = steps[i + 1]?.changes.some((c) => c.kind === 'die' && c.id === hero.id) ?? false;
-  return after || diesNext ? hero.id : undefined;
+  return after || diesNext ? { id: hero.id } : undefined;
+}
+
+const alive = (c: BgCard): boolean => c.health + c.armor > 0 && !c.dying;
+
+/**
+ * The losing hero that died in the fight itself, before `f` (7 of the 13 hero deaths in the owner's games: the hit's
+ * `V n DAMAGE` and `Y n` come in `M DEATHS` steps before `f`, so the combat end's frame has no hero left). It was alive
+ * when the combat started and a step of the combat has its `die`; it is held, alive as it last was, from the first
+ * frame that shows it dead until the combat end, which knocks it out as when `f` comes first.
+ */
+function knockedOutBefore(steps: readonly BgStep[], start: number, i: number, side: string): KnockOut | undefined {
+  for (let j = start + 1; j < i; j++) {
+    const step = steps[j] as BgStep;
+    const dead = step.frame.cards.find((c) => c.side === side && c.zone === 'PLAY' && c.type === 'HERO' && c.dying
+      && step.changes.some((ch) => ch.kind === 'die' && ch.id === c.id));
+    if (!dead) continue;
+    const first = (steps[start] as BgStep).frame.cards.find((c) => c.id === dead.id);
+    if (!first || !alive(first)) return undefined;
+    let card = first;
+    let from = start + 1;
+    for (let k = start + 1; k <= j; k++) {
+      const c = (steps[k] as BgStep).frame.cards.find((x) => x.id === dead.id);
+      if (!c || !alive(c)) break;
+      card = c;
+      from = k + 1;
+    }
+    return { id: dead.id, held: { card, from } };
+  }
+  return undefined;
 }
 
 /** The opponent's hero in a frame of a combat. */
@@ -80,14 +121,26 @@ export function frameContexts(steps: readonly BgStep[], cards?: CardBook, duos =
   let glow = false;
   let knocked: number | undefined;
   let last: string | undefined;
+  const outs = new Map<number, KnockOut>();
+  const held = new Map<number, BgCard>();
+  steps.forEach(({ frame }, i) => {
+    if (frame.kind !== 'CombatEnd') return;
+    const ko = knockedOutIn(steps, i);
+    if (!ko) return;
+    outs.set(i, ko);
+    if (ko.held) for (let k = ko.held.from; k < i; k++) held.set(k, ko.held.card);
+  });
   return steps.map(({ frame }, i) => {
     if (frame.phase === 'Combat') last = opponentOf(frame) ?? last;
     if (frame.kind === 'TurnStart' || frame.kind === 'Start' || frame.phase !== 'Shop') used = false;
     if (frame.kind === 'HeroPower') used = true;
     if (frame.kind === 'CombatStart') glow = true;
     if (frame.kind === 'TurnStart' || frame.kind === 'CombatStart') knocked = undefined;
-    if (frame.kind === 'CombatEnd') knocked = knockedOutIn(steps, i) ?? knocked;
-    return { cards, heroPowerUsed: used, nextOpponent: coming[i], lastOpponent: frame.phase === 'Shop' ? last : undefined, glow, duos, knockedOut: knocked };
+    if (frame.kind === 'CombatEnd') knocked = outs.get(i)?.id ?? knocked;
+    return {
+      cards, heroPowerUsed: used, nextOpponent: coming[i], lastOpponent: frame.phase === 'Shop' ? last : undefined, glow, duos,
+      knockedOut: knocked, held: held.get(i),
+    };
   });
 }
 
@@ -162,7 +215,9 @@ export function snapshot(frame: BgFrame, ctx: FrameContext): SceneState {
   const put = (o: Obj): void => {
     objects[o.key] = o;
   };
-  const live = frame.cards.filter((c) => !c.dying);
+  // A hero the fight killed before `f` stands as it last was until the combat end knocks it out (`held`).
+  const held = ctx.held;
+  const live = frame.cards.flatMap((c) => (held && c.id === held.id ? [held] : c.dying ? [] : [c]));
   const inPlay = (side: string): BgCard[] => live.filter((c) => c.side === side && c.zone === 'PLAY');
 
   // On the hero choice the game shows neither our hero and its power nor the leaderboard (recording 0:02): the

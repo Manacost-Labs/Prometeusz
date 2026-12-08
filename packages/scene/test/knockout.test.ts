@@ -88,10 +88,53 @@ describe('which hero a combat end knocks out: by the fight\'s end in the log (re
     // Lines with no step line before `f` belong to the combat's start: a hero dead there is a ghost (M1).
     const ghost = combat([...head.filter((l) => !l.startsWith('M ')), 'Y 1', 'f LOSS 5 0', 'X 7', 'X 6', 'R 8']);
     expect(ghost.steps.contexts[ghost.i]?.knockedOut).toBeUndefined();
-    // A `Y` before `f` takes the hero out of the combat end's frame: not a knock-out here, it leaves a step earlier
-    // without the explosion (7 of the owner's 13; QA P4h, next package item 11).
+    // A `Y` before `f` takes the hero out of the combat end's frame: still knocked out there (P4i, below).
     const early = combat([...head, 'M DEATHS -', 'Y 1', 'f LOSS 5 0', 'X 7', 'X 6', 'R 8']);
-    expect(early.steps.contexts[early.i]?.knockedOut).toBeUndefined();
+    expect(early.steps.contexts[early.i]?.knockedOut).toBe(1);
+  });
+
+  // P4i item 3: 7 of the owner's 13 hero deaths have the hit's damage and `Y` in `M DEATHS` steps before `f`
+  // (89f72b92d567 lines 3010-3019: `M DEATHS -`, `Y 414`, `V 1 ATK 0`, `V 397 DAMAGE 37`, `M DEATHS -`, `Y 397`, `L ...`,
+  // `f WIN 0 10`). The scene shows them as the other order: alive until the combat end, then the hit and the explosion.
+  const diesBeforeF = [
+    'E 1 L PLAY 0 TB_BaconShop_HERO_01 HERO HEALTH=30', 'T 1 10', 'F 1 20', 'E 6 O PLAY 0 BG20_HERO_102 HERO HEALTH=30 DAMAGE=27',
+    'E 7 L PLAY 1 BG26_146 MINION ATK=3 HEALTH=3 TECH_LEVEL=1', 'E 8 O PLAY 1 BG26_146 MINION ATK=3 HEALTH=3 TECH_LEVEL=1',
+    'M ATTACK 7 8', 'V 8 DAMAGE 3', 'M DEATHS -', 'Y 8', 'V 1 ATK 0', 'V 6 DAMAGE 37', 'M DEATHS -', 'Y 6',
+    'L 1 - BG20_HERO_102 8 0 0 3', 'f WIN 0 10', 'X 7', 'T 2 60',
+  ];
+
+  it('the opponent killed before `f`: knocked out by the combat end, alive and whole in the steps before it', () => {
+    const { steps, i } = combat(diesBeforeF);
+    expect(steps.contexts[i]?.knockedOut).toBe(6);
+    expect(steps.snapshot(i).objects.c6).toBeUndefined();
+    // The steps of its damage and its `Y`: the hero as it was before (3 health), not dying, no splat or vanishing.
+    for (const k of [i - 2, i - 1]) {
+      expect(steps.snapshot(k).objects.c6?.health, `step ${String(k)}`).toBe(3);
+      const tl = steps.timeline(k);
+      expect(tl.tracks.some((t) => t.key === 'c6' && (t.prop === 'alpha' || t.prop === 'splat' || t.prop === 'health'))).toBe(false);
+    }
+    const tl = steps.timeline(i);
+    expect(tl.impact).not.toBeNull();
+    expect(tl.tracks.some((t) => t.key === 'c6' && t.lane === 'crater')).toBe(true);
+    expect(tl.duration - (tl.impact ?? 0)).toBe(VIDEO.heroKnockedOut);
+    expect(fxEvents(tl, steps.replay.steps[i] as BgStep, i).some((e) => e.effect === 'hero.death' && e.key === 'c6')).toBe(true);
+    // The table after it: no hero, as when `f` comes first.
+    expect(steps.snapshot(i + 1).objects.c6).toBeUndefined();
+  });
+
+  it('no false explosion: a hero that dies before `f` of a tie or of a combat its side won, a ghost, a living hero', () => {
+    // The fight's end does not say this side lost (a tie; the other result).
+    for (const end of ['f TIE 0 0', 'f LOSS 4 0']) {
+      const { steps, i } = combat(diesBeforeF.map((l) => (l.startsWith('f ') ? end : l)));
+      expect(steps.contexts[i]?.knockedOut, end).toBeUndefined();
+    }
+    // Dead when the combat started (a ghost): its `Y` belongs to the combat's start.
+    const ghost = combat(diesBeforeF.map((l) => (l === 'E 6 O PLAY 0 BG20_HERO_102 HERO HEALTH=30 DAMAGE=27' ? l.replace('DAMAGE=27', 'DAMAGE=30') : l)));
+    expect(ghost.steps.contexts[ghost.i]?.knockedOut).toBeUndefined();
+    // Damaged in the fight, never dead: no knock-out, the hero stays.
+    const living = combat(diesBeforeF.filter((l) => l !== 'Y 6').map((l) => (l === 'V 6 DAMAGE 37' ? 'V 6 DAMAGE 28' : l)));
+    expect(living.steps.contexts[living.i]?.knockedOut).toBeUndefined();
+    expect(living.steps.snapshot(living.i).objects.c6).toBeDefined();
   });
 
   it('`f`, then the damage and `Y` of our hero: knocked out', () => {
