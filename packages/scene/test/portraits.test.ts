@@ -23,7 +23,7 @@ const part = (name: string, mats: MatDef[], portrait: number | null = null): Par
 const TILE = 'PlayerLeaderboardTeamSolo/HistoryTile_Player/PlayerCard 1/RootObject';
 
 /** N'Zoth's tile material (docs/assets.md "Leaderboard"): st (1.648, 1.648, -0.260, -0.376). */
-const NZOTH = { from: 'leaderboard', art: 'HS21-104A', st: [1.648, 1.648, -0.26, -0.376], scale: 1, offset: [0, 0], color: [1, 1, 1, 1], frame: 'epic' };
+const NZOTH = { from: 'leaderboard', art: 'HS21-104A', st: [1.648, 1.648, -0.26, -0.376], scale: 1, offset: [0, 0], color: [0.5, 0.75, 1, 1], frame: 'epic' };
 const PORTRAITS = {
   version: 1, sceneVersion: 1, shader: 'Custom/HistoryTilePortrait',
   cards: {
@@ -31,6 +31,7 @@ const PORTRAITS = {
     TB_BaconShop_HERO_35: { from: 'leaderboard', tex: 'HS7-053_D.abc', st: [1, 1, 0, 0], scale: 1.5, offset: [-0.1, 0.2], color: [1, 1, 1, 1], frame: 'default' },
     BG_LEGEND: { from: 'historyTile', art: 'BG_LEGEND', st: [1, 1, 0, 0], scale: 1, offset: [0, 0], color: [1, 1, 1, 1], frame: 'legendary' },
     BROKEN: { from: 'leaderboard', art: 'A', tex: 'B', st: [1, 1, 0, 0] },
+    BG_DEFAULT: { from: 'default', art: 'BG_DEFAULT_ART', st: [1, 1, 0, 0], scale: 1, offset: [0, 0], color: [1, 1, 1, 1], frame: 'default' },
     SKIN_OLD: { from: 'parent', parent: 'TB_BaconShop_HERO_93_SKIN_D', frame: 'default' },
   },
 };
@@ -127,14 +128,28 @@ describe('portraits.json (P2g): the tiles\' framing and the heroes\' frames', ()
 describe('a leaderboard tile with portraits.json (P2g; QA P2g: video 9:08, 9:23, 20.5 s)', () => {
   const leader = firstOf('leader');
 
-  it("the hero's own framing, unlit: N'Zoth's art by its alias at the material's UVs", () => {
+  it("the hero's own framing, unlit with its colour (Custom/HistoryTilePortrait): N'Zoth's art by its alias at the material's UVs", () => {
     const ctx = context({ leaderTile: leaderTemplate() });
     const a = createActor('leader', ctx);
     a.apply({ ...leader, cardId: 'TB_BaconShop_HERO_93_SKIN_D' });
-    const u = uniforms(meshNamed(a.root, `${TILE}/Mesh`), 1);
+    const mesh = meshNamed(a.root, `${TILE}/Mesh`);
+    const u = uniforms(mesh, 1);
     expect((u.st0?.value as THREE.Vector4).toArray().map((x) => +x.toFixed(3))).toEqual([1.648, 1.648, -0.26, -0.376]);
-    expect(u.lightBlend?.value).toBe(0);
+    expect((u.tint?.value as THREE.Vector4).toArray()).toEqual([0.5, 0.75, 1, 1]);
+    const shader = ((mesh.material as THREE.Material[])[1] as unknown as { fragmentShader: string }).fragmentShader;
+    expect(shader).toContain('texture2D(map, vUv) * vCol * tint');
+    expect(shader).not.toContain('* cardL()');
     expect(ctx.asked).toContain('HS21-104A');
+  });
+
+  it('a `default` entry (its own art, no framing) keeps the UVs and light, as before (review P4h m5)', () => {
+    const ctx = context({ leaderTile: leaderTemplate() });
+    const a = createActor('leader', ctx);
+    a.apply({ ...leader, cardId: 'BG_DEFAULT' });
+    const u = uniforms(meshNamed(a.root, `${TILE}/Mesh`), 1);
+    expect((u.st0?.value as THREE.Vector4).toArray()).toEqual([1, 1, 0.25, 0]);
+    expect(u.lightBlend?.value).toBe(1);
+    expect(ctx.asked).toContain('BG_DEFAULT_ART');
   });
 
   it('a tile texture of its own comes from the scene pool; a hero without an entry keeps the prefab\'s UVs and light', () => {

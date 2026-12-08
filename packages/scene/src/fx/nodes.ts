@@ -152,8 +152,11 @@ function multiply(a: Float64Array, ao: number, b: Float64Array, bo: number, out:
   for (let i = 0; i < 16; i++) out[oo + i] = tmp[i] ?? 0;
 }
 
-/** A clip playing on a node from a time. */
-interface Playing { node: number; clip: Clip; from: number }
+/** A clip playing on a node from a time; `targets` the transform of each of its curves (-1: none). */
+interface Playing { node: number; clip: Clip; from: number; targets: Int32Array }
+
+/** An op's `to` read once: a vector with null = keep, or a variable all three axes follow. */
+interface Goal { vec: (number | null)[] | null; euler: Float64Array | null; variable: { name: string; value: number } | null }
 
 /**
  * The nodes of one effect with renderers, posed at a time. Made once per effect; `pose` writes into `out` and allocates
@@ -170,11 +173,13 @@ export class NodeRig {
   private readonly shown: Uint8Array;
   private readonly enabled: Uint8Array;
   private readonly tmp = new Float64Array(16);
-  private readonly q = new Float64Array(4);
   private readonly v: number[] = [];
   /** Clips playing in the pose being made (rows reused). */
   private readonly playing: Playing[] = [];
   private playingCount = 0;
+  /** Each op's `to` and each anim op's curve targets, read once (review P4h m4: a pose allocates nothing). */
+  private readonly goals = new Map<NodeOp, Goal>();
+  private readonly targets = new Map<NodeOp, Int32Array>();
 
   constructor(data: NodeEffectData, clips: ReadonlyMap<string, Clip>, ops: readonly NodeOp[] = data.ops ?? []) {
     this.transforms = data.transforms as unknown as readonly NodeTransform[];
@@ -187,6 +192,19 @@ export class NodeRig {
     this.active = new Uint8Array(n);
     this.shown = new Uint8Array(n);
     this.enabled = new Uint8Array(n);
+    for (const o of this.ops) {
+      const vec = vec3(o.to);
+      const v = typeof o.to === 'object' && o.to !== null && !Array.isArray(o.to) && 'var' in o.to ? o.to as { var?: unknown; value?: unknown } : null;
+      const euler = vec && o.op === 'rotate' ? new Float64Array(4) : null;
+      if (euler && vec) quatEuler([vec[0] ?? 0, vec[1] ?? 0, vec[2] ?? 0], euler);
+      this.goals.set(o, { vec, euler, variable: v ? { name: String(v.var), value: typeof v.value === 'number' ? v.value : 1 } : null });
+      const clip = o.op === 'anim' && o.clip ? clips.get(o.clip) : undefined;
+      const node = this.index(o.node);
+      if (clip && node >= 0) {
+        const base = this.transforms[node]?.path ?? '';
+        this.targets.set(o, Int32Array.from(clip.curves, (c) => (c.path === '' ? node : this.index(`${base}/${c.path}`))));
+      }
+    }
   }
 
   /** The transform of `path` relative to the prefab root's name, or -1. */
@@ -233,7 +251,8 @@ export class NodeRig {
           break;
         case 'anim': {
           const clip = o.clip ? this.clips.get(o.clip) : undefined;
-          if (i >= 0 && clip) this.play(i, clip, o.t);
+          const targets = this.targets.get(o);
+          if (i >= 0 && clip && targets) this.play(i, clip, o.t, targets);
           break;
         }
         case 'position':
@@ -261,11 +280,14 @@ export class NodeRig {
         if (this.active[parent] === 0) this.active[i] = 0;
       }
     }
-    this.nodes.forEach((nd, k) => { drawn[k] = this.active[nd.t] === 1 && this.shown[nd.t] === 1 && this.enabled[nd.t] === 1 ? 1 : 0; });
+    for (let k = 0; k < this.nodes.length; k++) {
+      const nd = this.nodes[k] as NodeData;
+      drawn[k] = this.active[nd.t] === 1 && this.shown[nd.t] === 1 && this.enabled[nd.t] === 1 ? 1 : 0;
+    }
   }
 
   /** A clip starts on node `i` (one started again on the same node replaces it). */
-  private play(i: number, clip: Clip, from: number): void {
+  private play(i: number, clip: Clip, from: number, targets: Int32Array): void {
     let k = 0;
     while (k < this.playingCount && this.playing[k]?.node !== i) k++;
     const row = this.playing[k];
@@ -273,8 +295,9 @@ export class NodeRig {
       row.node = i;
       row.clip = clip;
       row.from = from;
+      row.targets = targets;
     } else {
-      this.playing.push({ node: i, clip, from });
+      this.playing.push({ node: i, clip, from, targets });
     }
     if (k === this.playingCount) this.playingCount++;
   }
@@ -286,7 +309,7 @@ export class NodeRig {
   }
 
   private moveNode(o: NodeOp, i: number, t: number): void {
-    const to = vec3(o.to);
+    const to = this.goals.get(o)?.vec;
     if (!to) return;
     const l = this.local[i] as Local;
     const u = o.op === 'position' ? 1 : this.share(o, t);
@@ -313,22 +336,18 @@ export class NodeRig {
 
   private scaleNode(o: NodeOp, i: number, t: number): void {
     const l = this.local[i] as Local;
-    const to = o.to;
-    let goal: (number | null)[] | null = vec3(to);
-    if (!goal && typeof to === 'object' && to !== null && 'var' in to) {
-      // A scale whose x, y and z read one FSM variable (the sold coin's `CoinScale`), followed every frame.
-      const v = to as { var?: unknown; value?: unknown };
-      const value = floatAt(this.ops, String(v.var), typeof v.value === 'number' ? v.value : 1, t);
-      goal = [value, value, value];
-      if (o.everyFrame === true) {
-        for (let k = 0; k < 3; k++) l.s[k] = value;
-        return;
-      }
-    }
+    const goal = this.goals.get(o);
     if (!goal) return;
     const u = this.share(o, t);
+    if (goal.variable) {
+      // A scale whose x, y and z read one FSM variable (the sold coin's `CoinScale`), followed every frame.
+      const value = floatAt(this.ops, goal.variable.name, goal.variable.value, t);
+      for (let k = 0; k < 3; k++) l.s[k] = o.everyFrame === true ? value : (l.s[k] ?? 1) + (value - (l.s[k] ?? 1)) * u;
+      return;
+    }
+    if (!goal.vec) return;
     for (let k = 0; k < 3; k++) {
-      const g = goal[k];
+      const g = goal.vec[k];
       if (g === null || g === undefined) continue;
       const from = l.s[k] ?? 1;
       l.s[k] = from + (g - from) * u;
@@ -336,18 +355,17 @@ export class NodeRig {
   }
 
   private rotateNode(o: NodeOp, i: number, t: number): void {
-    const to = vec3(o.to);
-    if (!to) return;
+    const q = this.goals.get(o)?.euler;
+    if (!q) return;
     const l = this.local[i] as Local;
-    quatEuler([to[0] ?? 0, to[1] ?? 0, to[2] ?? 0], this.q);
     const u = this.share(o, t);
     // A slerp of the shorter way.
     let dot = 0;
-    for (let k = 0; k < 4; k++) dot += (l.q[k] ?? 0) * (this.q[k] ?? 0);
+    for (let k = 0; k < 4; k++) dot += (l.q[k] ?? 0) * (q[k] ?? 0);
     const sign = dot < 0 ? -1 : 1;
     let len = 0;
     for (let k = 0; k < 4; k++) {
-      l.q[k] = (l.q[k] ?? 0) * (1 - u) + (this.q[k] ?? 0) * sign * u;
+      l.q[k] = (l.q[k] ?? 0) * (1 - u) + (q[k] ?? 0) * sign * u;
       len += (l.q[k] ?? 0) ** 2;
     }
     len = Math.sqrt(len) || 1;
@@ -357,9 +375,10 @@ export class NodeRig {
   /** A clip's curves on its node and the nodes under it (held at its end: the effects' clips play once). */
   private applyClip(pl: Playing, t: number): void {
     const at = Math.min(Math.max(t - pl.from, 0), pl.clip.length);
-    const base = this.transforms[pl.node]?.path ?? '';
-    for (const c of pl.clip.curves) {
-      const i = c.path === '' ? pl.node : this.index(`${base}/${c.path}`);
+    const curves = pl.clip.curves;
+    for (let ci = 0; ci < curves.length; ci++) {
+      const c = curves[ci] as Clip['curves'][number];
+      const i = pl.targets[ci] ?? -1;
       if (i < 0) continue;
       const l = this.local[i] as Local;
       const v = sample(c.keys, at, this.v);

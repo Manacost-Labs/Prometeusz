@@ -754,8 +754,11 @@ class LeaderActor extends Actor {
   private readonly icons = new Map<string, THREE.Object3D[]>();
   private readonly ranks: [number, Num][] = [];
   private readonly glow: THREE.Mesh;
-  /** The portrait's own scale and offset in the prefab (a hero without `portraits.json` framing keeps them). */
-  private readonly prefabST: THREE.Vector4[] = [];
+  /**
+   * Each portrait slot with the prefab's material and the hero's framing (`Custom/HistoryTilePortrait`, P2g): the slot
+   * shows one of the two.
+   */
+  private readonly slots: { mesh: THREE.Mesh; index: number; prefab: SceneMaterial; tile: SceneMaterial }[] = [];
 
   constructor(ctx: ActorContext) {
     super('leader', ctx);
@@ -783,7 +786,15 @@ class LeaderActor extends Actor {
       }
       this.body.add(mesh);
     });
-    for (const m of this.portraits) this.prefabST.push((m.uniforms.st0?.value as THREE.Vector4 | undefined)?.clone() ?? new THREE.Vector4(1, 1, 0, 0));
+    this.body.traverse((ob) => {
+      if (!(ob instanceof THREE.Mesh) || !Array.isArray(ob.material)) return;
+      (ob.material as SceneMaterial[]).forEach((m, index) => {
+        if (!this.portraits.includes(m)) return;
+        const tile = makeMaterial({ ...m.userData.def, shader: 'Custom/HistoryTilePortrait' }, ctx.tex, this.fx);
+        this.mats.push(tile);
+        this.slots.push({ mesh: ob as THREE.Mesh, index, prefab: m, tile });
+      });
+    });
     for (const n of [2, 3, 4]) {
       // The place number fills about 70 % of its circle (recording 9:23).
       const num = new Num(ctx.digits, this.fx.fade, DIGIT_EM, t?.anchors[`Rank${String(n)}Text`] ?? null, { onTop: true });
@@ -818,12 +829,13 @@ class LeaderActor extends Actor {
     const d = (this.drawn ??= { ours: o.ours, health: o.health, maxHealth: o.maxHealth, armor: o.armor, used: o.used, fighting: o.fighting, rank: o.rank, opponent: o.opponent, cardId: o.cardId });
     if (first || o.cardId !== d.cardId) {
       d.cardId = o.cardId;
-      this.frameTile(o.cardId);
+      // The warm-up's tile shows the framing's material, so that its program links before the first step.
+      this.frameTile(o.cardId, o.key.startsWith('probe:'));
     }
     // The portrait is asked every frame: it may still be loading (a lookup, nothing allocated).
-    const tile = this.tile;
-    const art = tile?.tex ? this.poolTex(tile.tex) : this.ctx.art(tile?.art ?? o.cardId);
+    const art = this.tileTexture ?? this.ctx.art(this.tile?.art ?? o.cardId);
     for (const m of this.portraits) setMainTexture(m, art);
+    for (const sl of this.slots) setMainTexture(sl.tile, art);
     if (first || o.ours !== d.ours) {
       d.ours = o.ours;
       const [r, g, b] = o.ours ? BORDER.self : BORDER.enemy;
@@ -860,27 +872,28 @@ class LeaderActor extends Actor {
     }
   }
 
-  /**
-   * The hero's framing in the tile (P2g): the picture and the UVs of `portraits.json`, unlit, as the client's
-   * `Custom/HistoryTilePortrait` draws it; without an entry the hero's art at the prefab's UVs, as before.
-   */
-  private frameTile(cardId: string): void {
-    const tile = this.ctx.kit.portraits?.tile(cardId) ?? null;
-    this.tile = tile && (tile.art !== null || (tile.tex !== null && this.ctx.kit.poolTexture?.(tile.tex))) ? tile : null;
-    this.portraits.forEach((m, i) => {
-      const st = m.uniforms.st0?.value as THREE.Vector4 | undefined;
-      if (!st) return;
-      if (this.tile) tileST(this.tile, st);
-      else st.copy(this.prefabST[i] ?? st);
-      if (m.uniforms.lightBlend) m.uniforms.lightBlend.value = this.tile ? 0 : (m.userData.def.floats._LightingBlend ?? 0);
-      const c = this.tile?.color ?? [1, 1, 1, 1];
-      (m.uniforms.tint?.value as THREE.Vector4 | undefined)?.set(c[0], c[1], c[2], c[3]);
-    });
-  }
+  /** A tile texture of its own (`tex`), looked up once when the hero changes. */
+  private tileTexture: THREE.Texture | null = null;
 
-  private poolTex(id: string): THREE.Texture | null {
-    const ref = this.ctx.kit.poolTexture?.(id);
-    return ref ? this.ctx.tex(ref) : null;
+  /**
+   * The hero's framing in the tile (P2g): the picture, the UVs and the colour of `portraits.json`, unlit, as the client's
+   * `Custom/HistoryTilePortrait` draws it. A hero without an entry, or with a `default` one (its own art without
+   * framing), keeps the prefab's material: its UVs and light, as before (review P4h m5).
+   */
+  private frameTile(cardId: string, probe = false): void {
+    const entry = this.ctx.kit.portraits?.tile(cardId) ?? null;
+    const ref = entry?.tex ? this.ctx.kit.poolTexture?.(entry.tex) ?? null : null;
+    this.tile = entry && (entry.art !== null || ref) ? entry : null;
+    this.tileTexture = ref ? this.ctx.tex(ref) : null;
+    const framed = (this.tile !== null && this.tile.from !== 'default') || probe;
+    for (const sl of this.slots) {
+      (sl.mesh.material as THREE.Material[])[sl.index] = framed ? sl.tile : sl.prefab;
+      if (!framed || !this.tile) continue;
+      const st = sl.tile.uniforms.st0?.value as THREE.Vector4 | undefined;
+      if (st) tileST(this.tile, st);
+      const c = this.tile.color;
+      (sl.tile.uniforms.tint?.value as THREE.Vector4 | undefined)?.set(c[0], c[1], c[2], c[3]);
+    }
   }
 }
 

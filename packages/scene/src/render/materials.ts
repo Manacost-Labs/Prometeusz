@@ -166,6 +166,15 @@ function family(def: MatDef, get: TexGetter): Built {
           vec3 c = mix(darkC.rgb * 0.35, tint.rgb, on) * (0.45 + 0.9 * glass); gl_FragColor = vec4(fx(c), uFade); }`,
     };
   }
+  if (sh === 'Custom/HistoryTilePortrait') {
+    // A hero's portrait in its leaderboard tile (P2g, DXBC): texture x vertex colour x `_Color`, unlit; its UVs are set by
+    // the tile (`tileST`).
+    return {
+      family: 'opaque', uniforms: u,
+      frag: `uniform sampler2D map; uniform vec4 tint;
+        void main(){ vec4 t = texture2D(map, vUv) * vCol * tint; gl_FragColor = vec4(fx(t.rgb), uFade); }`,
+    };
+  }
   if (sh === 'Custom/BaconLeaderboardArmor') {
     // The leaderboard tile's armor over its health bar (допущение: the shader is not disassembled): the stone bar of its
     // texture (the material's row of it) from the bar's left end to `_Percent`, the code's armor share, with a dark
