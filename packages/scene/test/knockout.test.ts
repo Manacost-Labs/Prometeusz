@@ -14,13 +14,17 @@ import { synthetic } from './fixtures.ts';
 // portrait gone and the crater open (State 3 of `Card_Play_Hero_EndGame_Lose_Impact`), 880.233 the debris, 881.15 the
 // table still there, 881.167 it turns.
 
-/** Our hero at 25 damage of 30 loses a combat that deals `taken`. */
+/** Our hero at 25 damage of 30 loses a combat that deals `taken`: the real order, `f`, then `V DAMAGE` and `Y` if it dies. */
 function lost(taken: number): { steps: StepScenes; i: number; step: BgStep } {
-  const replay = synthetic([
+  return combat([
     'E 1 L PLAY 0 TB_BaconShop_HERO_01 HERO HEALTH=30 DAMAGE=25', 'T 1 10', 'F 1 20',
     'E 6 O PLAY 0 BG20_HERO_102 HERO HEALTH=30', 'E 7 O PLAY 1 BG26_146 MINION ATK=3 HEALTH=3 TECH_LEVEL=1',
-    `f LOSS ${String(taken)} 0`, `V 1 DAMAGE ${String(25 + taken)}`, 'X 7', 'X 6', 'T 2 60',
+    `f LOSS ${String(taken)} 0`, `V 1 DAMAGE ${String(25 + taken)}`, ...(taken >= 5 ? ['Y 1'] : []), 'X 7', 'X 6', 'T 2 60',
   ]);
+}
+
+function combat(lines: string[]): { steps: StepScenes; i: number; step: BgStep } {
+  const replay = synthetic(lines);
   const steps = new StepScenes(replay, undefined, false);
   const i = replay.steps.findIndex((s) => s.frame.kind === 'CombatEnd');
   return { steps, i, step: replay.steps[i] as BgStep };
@@ -38,6 +42,38 @@ function heroDeath(crater: number): EffectData {
     systems: [], materials: [], transforms: [], length: 2, runLength: 2, span: 2,
   } as unknown as EffectData;
 }
+
+describe('which hero a combat end knocks out: by the fight\'s end in the log (review P4h M1, real orders of lines)', () => {
+  it('our damage written before `f` that leaves us 8: not knocked out (86b48710b2d7, step 187)', () => {
+    const { steps, i } = combat([
+      'E 1 L PLAY 0 TB_BaconShop_HERO_01 HERO HEALTH=30', 'T 1 10', 'F 1 20',
+      'E 6 O PLAY 0 BG20_HERO_102 HERO HEALTH=30', 'E 7 O PLAY 1 BG26_146 MINION ATK=3 HEALTH=3 TECH_LEVEL=1',
+      'V 1 DAMAGE 22', 'f LOSS 13 0', 'X 7', 'X 6', 'T 2 60',
+    ]);
+    expect(steps.contexts[i]?.knockedOut).toBeUndefined();
+    expect(steps.snapshot(i).objects.c1).toBeDefined();
+  });
+
+  it("a knocked-out player's ghost (Kel'Thuzad at 0) beaten again: not knocked out", () => {
+    const { steps, i } = combat([
+      'E 1 L PLAY 0 TB_BaconShop_HERO_01 HERO HEALTH=30', 'T 1 10', 'F 1 20',
+      'E 6 O PLAY 0 TB_BaconShop_HERO_KelThuzad HERO HEALTH=30 DAMAGE=30', 'E 7 O PLAY 1 BG26_146 MINION ATK=3 HEALTH=3 TECH_LEVEL=1',
+      'f WIN 0 15', 'X 7', 'X 6', 'T 2 60',
+    ]);
+    expect(steps.contexts[i]?.knockedOut).toBeUndefined();
+    expect(steps.snapshot(i).objects.c6).toBeDefined();
+  });
+
+  it('`f`, then the damage and `Y` of our hero: knocked out', () => {
+    const { steps, i } = combat([
+      'E 1 L PLAY 0 TB_BaconShop_HERO_01 HERO HEALTH=30 DAMAGE=27', 'T 1 10', 'F 1 20',
+      'E 6 O PLAY 0 BG20_HERO_102 HERO HEALTH=30', 'E 7 O PLAY 1 BG26_146 MINION ATK=3 HEALTH=3 TECH_LEVEL=1',
+      'f LOSS 15 0', 'V 1 DAMAGE 42', 'Y 1', 'X 7', 'X 6', 'R 8',
+    ]);
+    expect(steps.contexts[i]?.knockedOut).toBe(1);
+    expect(steps.snapshot(i).objects.c1).toBeUndefined();
+  });
+});
 
 describe('a hero knocked out at the combat\'s end', () => {
   it('is gone from the snapshot of the combat end (its crater stands there), our own one also from the end step', () => {

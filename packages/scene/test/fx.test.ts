@@ -662,12 +662,12 @@ describe('the lane: combat end, the second queue, what is loaded', () => {
     expect(stars.map((e) => [e.key, e.run])).toEqual([['c7', '3']]);
   });
 
-  it('a knocked-out hero cracks only when the damage reaches its health and armor', () => {
+  it('a knocked-out hero cracks only when it dies at the end of the fight (`f`, then `V DAMAGE`, `Y`; review P4h M1)', () => {
     const fight = (taken: number): FxEvent[] => {
       const replay = synthetic([
         'E 1 L PLAY 0 TB_BaconShop_HERO_01 HERO HEALTH=30 DAMAGE=25', 'T 1 10', 'F 1 20',
         'E 6 O PLAY 0 BG20_HERO_102 HERO HEALTH=30', 'E 7 O PLAY 1 BG26_146 MINION ATK=3 HEALTH=3 TECH_LEVEL=1',
-        `f LOSS ${String(taken)} 0`, `V 1 DAMAGE ${String(25 + taken)}`, 'X 7', 'X 6', 'T 2 60',
+        `f LOSS ${String(taken)} 0`, `V 1 DAMAGE ${String(25 + taken)}`, ...(taken >= 5 ? ['Y 1'] : []), 'X 7', 'X 6', 'T 2 60',
       ]);
       const steps = new StepScenes(replay);
       const i = replay.steps.findIndex((st) => st.frame.kind === 'CombatEnd');
