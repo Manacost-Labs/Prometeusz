@@ -130,8 +130,8 @@ describe('the hero choice (recording 0:01-0:09)', () => {
     const falling = sceneAt(tl, swap).objects[hero.key] as Obj;
     expect(falling.alpha).toBe(1);
     expect([falling.x, falling.z, falling.y + falling.lift].map((v) => +v.toFixed(4))).toEqual([card.x, card.z, card.y].map((v) => +v.toFixed(4)));
-    // Bright in the dark once down: the dim leaves its socket clear.
-    expect(sceneAt(tl, swap).objects[KEYS.dim]?.used).toBe(true);
+    // Bright in the dark once down (the dim leaves its socket clear), not before: the empty socket stays dark.
+    expect(sceneAt(tl, swap).objects[KEYS.dim]?.used).toBe(false);
     // In its socket by 0.467 s of the clip (8.27 s), upright; the table still dark until it lights up (8.9 s).
     // Shown in the middle of the screen (8.27 s), then down in its socket as the clip falls (by 9.07 s), upright.
     const { show, drift } = SCREEN_MS.intro;

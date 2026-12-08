@@ -89,11 +89,13 @@ function heroOut(b: TrackSink, keys: readonly string[]): void {
   keyed(b, hero.key, 'tilt', down, CLIENT.socketInTurn.map((row) => [row[0], row[1]] as const), (v) => v);
   keyed(b, hero.key, 'roll', down, CLIENT.socketInTurn.map((row) => [row[0], row[2]] as const), (v) => v);
   // The dark leaves our hero bright once it is down in its socket (recording 8.3-8.9).
-  if (b.prev.objects[KEYS.dim]) b.add(KEYS.dim, 'used', swap, 0, false, true, 'step', 'choice');
+  // (Not before: the empty socket stays dark while the hero is shown in the middle.)
+  if (b.prev.objects[KEYS.dim]) b.add(KEYS.dim, 'used', down + SOCKET_UNDER, 0, false, true, 'step', 'choice');
 }
 
-/** `GameStart_HeroSocketIn_player`: the hero is down in its socket at 0.467 s. */
+/** `GameStart_HeroSocketIn_player`: the hero is down in its socket at 0.467 s, under the dark's height from 0.3 s. */
 const SOCKET_DOWN = 467;
+const SOCKET_UNDER = 300;
 
 /** Where our hero is shown in the dark after the pick, px of 1920 x 1080 (recording 8.27 and 8.6). */
 const INTRO_MIDDLE = [860, 503] as const;
