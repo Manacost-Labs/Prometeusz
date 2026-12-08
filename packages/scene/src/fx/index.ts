@@ -363,14 +363,16 @@ export async function loadFx(
 
 /**
  * Effects whose meshes the scene draws (the others' meshes are not drawn: their particles stand for them); the coin of
- * a purchase flies as the recording shows (34.85 -> 35.2), the same mesh as a sale's.
+ * a purchase flies as the recording shows (34.85 -> 35.2), the same mesh as a sale's; a freeze's frost nova sweeps the
+ * table in a great blue ring (60.97-61.4, P4i).
  */
-const MESH_EFFECTS: ReadonlySet<string> = new Set(['hero.death', 'coins.sell', 'coins.buy']);
+const MESH_EFFECTS: ReadonlySet<string> = new Set(['hero.death', 'coins.sell', 'coins.buy', 'freeze']);
 /**
- * Meshes left out by the recording: a knocked-out opponent's socket shows the board's own orange, no brown crater
- * (880.2-881.15; the prefab's `EndGame_CraterPlayer` is the player's).
+ * Meshes left out: a knocked-out opponent's socket shows the board's own orange plate, no brown crater (880.2-881.15;
+ * the prefab's `EndGame_CraterPlayer` is the player's); the frost nova's wipe and frost are drawn into a render texture
+ * the play surface shows (`Root/Offscreen`, `PlaySurface_*`: the scene has no such pass), its ring is drawn.
  */
-const NOT_DRAWN: readonly RegExp[] = [/\/EndGame_CraterPlayer$/];
+const NOT_DRAWN: readonly RegExp[] = [/\/EndGame_CraterPlayer$/, /\/Root\/Offscreen\//, /\/PlaySurface_FullUV_Alpha_\w+$/];
 
 /**
  * The meshes of the effects of `MESH_EFFECTS` among `keys`: their rigs, the clips their ops play (the effect's file of

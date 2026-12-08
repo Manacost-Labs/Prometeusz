@@ -288,14 +288,16 @@ function family(def: MatDef, get: TexGetter): Built {
   }
   if (sh.startsWith('Hero/AddMultiply/')) {
     // AddMultiplyFXScrolling (DXBC; the alpha constant is an assumption); FXRotation and FXScrollingManual: допущение.
+    // Without an `_FxTex` (the frost nova's ring, P4i) the main texture alone.
     u.map2 = { value: T('_FxTex') };
+    u.hasFx = { value: u.map2.value ? 1 : 0 };
     u.st1 = { value: st('_FxTex') };
     u.inten = { value: Math.max(f('_Intensity', 1), f('_FxIntensity', 0)) };
     u.scroll = { value: new THREE.Vector2(f('_ScrollX', f('_FxScrollX', 0)), f('_ScrollY', f('_FxScrollY', 0))) };
     return {
       family: 'premultiplied', uniforms: u,
-      frag: `uniform sampler2D map; uniform sampler2D map2; uniform vec4 tint; uniform float inten; uniform vec2 scroll;
-        void main(){ vec4 b = texture2D(map, vUv); vec4 fxc = texture2D(map2, vUv1 + time * scroll * 0.1);
+      frag: `uniform sampler2D map; uniform sampler2D map2; uniform vec4 tint; uniform float inten; uniform vec2 scroll; uniform float hasFx;
+        void main(){ vec4 b = texture2D(map, vUv); vec4 fxc = hasFx > 0.5 ? texture2D(map2, vUv1 + time * scroll * 0.1) : vec4(1.0);
           vec4 r = vec4(b.rgb * tint.rgb, b.a * max(tint.a - b.a, 0.0)) * fxc; gl_FragColor = clamp(r * inten, 0.0, 1.0) * uFade; }`,
     };
   }

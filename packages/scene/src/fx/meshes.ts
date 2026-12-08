@@ -43,6 +43,9 @@ export class EffectMeshes {
   private readonly mats: SceneMaterial[] = [];
   private readonly world: Float64Array;
   private readonly drawn: Uint8Array;
+  private readonly level: Float32Array;
+  /** Each node's materials, whose `uFade` its clip's `_Intensity` sets. */
+  private readonly nodeMats: SceneMaterial[][];
   private readonly local = new THREE.Matrix4();
   private art: THREE.Texture | null = null;
   private readonly rig: NodeRig;
@@ -52,6 +55,8 @@ export class EffectMeshes {
     this.group.matrixAutoUpdate = false;
     this.world = new Float64Array(rig.transforms.length * 16);
     this.drawn = new Uint8Array(rig.nodes.length);
+    this.level = new Float32Array(rig.nodes.length).fill(1);
+    this.nodeMats = rig.nodes.map(() => []);
     this.meshes = rig.nodes.map((n, k) => {
       const geo = assets.geometry(n.mesh);
       if (!geo) return null;
@@ -59,6 +64,7 @@ export class EffectMeshes {
         const def = id ? assets.material(id) : undefined;
         const m = makeMaterial(def ? matDef(def, assets) : BLANK, (ref) => assets.texture(ref));
         this.mats.push(m);
+        this.nodeMats[k]?.push(m);
         if (def && PORTRAIT.test(def.name ?? def.id)) this.portraits.push(m);
         return m;
       });
@@ -74,7 +80,7 @@ export class EffectMeshes {
 
   /** Poses the meshes at `t` s of the effect at `place`; `portrait` is the art of the card it plays on. */
   frame(t: number, place: Place, portrait: THREE.Texture | null): void {
-    this.rig.pose(t, this.world, this.drawn);
+    this.rig.pose(t, this.world, this.drawn, this.level);
     const f = (place.fit ?? 1) * place.scale;
     toWorld.makeTranslation(place.at[0], place.at[1], place.at[2])
       .multiply(yaw.makeRotationY((place.yaw * Math.PI) / 180))
@@ -90,6 +96,7 @@ export class EffectMeshes {
       this.local.fromArray(this.world, (nodes[k] as { t: number }).t * 16);
       mesh.matrix.copy(this.local);
       mesh.matrixWorldNeedsUpdate = true;
+      for (const m of this.nodeMats[k] ?? []) (m.uniforms.uFade as { value: number }).value = this.level[k] ?? 1;
     }
     if (portrait !== this.art) {
       this.art = portrait;
