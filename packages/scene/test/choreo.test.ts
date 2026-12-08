@@ -495,10 +495,12 @@ describe('tavern rows from Bob (recording 10:59.38, 7:22.77)', () => {
   const steps = new StepScenes(fixtureReplay('battlegrounds-steps'));
   const find = (kind: StepKind): Timeline => steps.timeline(steps.replay.steps.findIndex((s) => s.frame.kind === kind));
 
-  it('refresh: the old row is gone within two frames; the new one shows tiny on the row under Bob and spreads, in place at 0.27 s', () => {
+  it('refresh: the old row is gone from the first frame (659.383 -> 659.400); the new one shows tiny on the row under Bob and spreads, in place at 0.27 s', () => {
     const tl = find('Refresh');
     const out = tl.tracks.filter((t) => t.lane === 'leave' && t.prop === 'alpha');
-    expect(Math.max(...out.map((t) => t.start + t.dur))).toBe(VIDEO.rowOut);
+    expect(out.length).toBeGreaterThan(0);
+    expect(Math.max(...out.map((t) => t.start + t.dur))).toBe(0);
+    for (const t of out) expect(sceneAt(tl, 1).objects[t.key]).toBeUndefined();
     const fly = tl.tracks.filter((t) => t.lane === 'main' && t.prop === 'x').sort((a, b) => a.start - b.start);
     expect(fly.length).toBeGreaterThan(1);
     expect(fly[0]?.from).toBe(OPPOSING_HERO.center[0]);

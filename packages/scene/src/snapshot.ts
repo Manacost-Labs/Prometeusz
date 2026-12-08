@@ -80,7 +80,7 @@ function blank(key: string, kind: ObjKind, at: Vec3, scale: number): Obj {
     attack: 0, health: 0, armor: 0, attackTone: 'plain', healthTone: 'plain', tier: 0, golden: false, taunt: false,
     shield: 0, reborn: false, poisonous: false, venomous: false, windfury: false, stealth: false, frozen: false,
     deathrattle: false, partner: false, opponent: false, used: false, rank: 0, ours: false, fighting: false, maxHealth: 0,
-    lift: 0, pop: 0, flash: 0, dissolve: 0, summon: 0, hurt: 0, splat: 0, splatValue: 0,
+    lift: 0, pop: 0, flash: 0, dissolve: 0, summon: 0, hurt: 0, outline: 0, splat: 0, splatValue: 0,
   };
 }
 
@@ -267,6 +267,7 @@ export function probes(): Obj[] {
   const minion = (key: string, golden: boolean): Obj => ({
     ...blank(key, 'minion', at, 1), side: 'B', tier: 1, cardId: '', golden, taunt: true, shield: 1, reborn: true, poisonous: !golden,
     venomous: golden, windfury: true, stealth: true, frozen: true, deathrattle: true, splat: 1, splatValue: 1, summon: 1,
+    outline: 1,
   });
   return [
     minion('probe:minion', false),
@@ -278,8 +279,9 @@ export function probes(): Obj[] {
     { ...blank('btn:upgrade', 'button', at, 1), cardId: '' },
     { ...blank('btn:refresh', 'button', at, 1), cardId: '' },
     { ...blank('btn:freeze', 'button', at, 1), cardId: '' },
+    // The live tile with armor: its armor bar compiles too (P4h).
     ...(['spell', 'hand', 'choice', 'trinket', 'leader'] as const).map((k) => ({
-      ...blank(`probe:${k}`, k, at, 1), cardId: '', side: 'B' as const, tier: 1, frozen: true, rank: 1, fighting: true, opponent: true,
+      ...blank(`probe:${k}`, k, at, 1), cardId: '', side: 'B' as const, tier: 1, frozen: true, rank: 1, fighting: true, opponent: true, armor: 1,
     })),
     // A dead hero's tile: the skull (the live one above shows the bar, the crown, the swords and the glow).
     { ...blank('probe:leaderDead', 'leader', at, 1), cardId: '', used: true, rank: 2 },

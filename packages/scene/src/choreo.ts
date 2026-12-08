@@ -208,6 +208,12 @@ function attack(b: Builder, attacker: string, defender: string, hero: boolean): 
   const grow = hero ? 1 : VIDEO.attackGrow;
   b.add(attacker, 'lift', 0, ready, 0, hero ? high : lift, 'outQuad', 'windup');
   b.add(attacker, 'pop', 0, ready, 0, 1, 'outQuad', 'windup');
+  // An attacking minion is outlined in red from its rise to its impact (recording 841-880, second attack 1058-1061; the
+  // client's `HighlightState` silhouette: its colour and shape are code, not in the pack).
+  if (!hero) {
+    b.add(attacker, 'outline', 0, 0, 0, 1, 'step', 'windup');
+    b.add(attacker, 'outline', impact, 0, 1, 0, 'step', 'main');
+  }
   if (hero) b.add(attacker, 'lift', throwAt, CLIENT.moveToTarget, high, lift, 'linear', 'lunge');
   else b.add(attacker, 'pop', throwAt, CLIENT.moveToTarget, 1, grow, 'linear', 'lunge');
   // To the target, stopping short of its center (`MINION_STOP`, `HERO_STOP`: frames 881 and 1153). It returns to its

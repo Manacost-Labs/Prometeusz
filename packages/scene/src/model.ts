@@ -83,6 +83,8 @@ export interface Obj {
   summon: number;
   /** The health gem's jump as damage changes its number, 0..1 (recording 881-887, 1060-1068). */
   hurt: number;
+  /** The red outline of an attacking minion, 0..1: from its rise to its impact (recording 841-880, 1058-1061). */
+  outline: number;
   /** Damage splat opacity and its number. */
   splat: number;
   splatValue: number;
@@ -104,7 +106,7 @@ export interface SceneState {
 /** The fields of `Obj` a track may change. */
 export type NumProp =
   | 'x' | 'y' | 'z' | 'scale' | 'rot' | 'tilt' | 'roll' | 'alpha' | 'lift' | 'pop' | 'flash' | 'dissolve' | 'shield'
-  | 'splat' | 'summon' | 'hurt';
+  | 'splat' | 'summon' | 'hurt' | 'outline';
 export type StepProp =
   | 'kind' | 'attack' | 'health' | 'armor' | 'attackTone' | 'healthTone' | 'golden' | 'taunt' | 'reborn'
   | 'poisonous' | 'venomous' | 'windfury' | 'stealth' | 'frozen' | 'deathrattle' | 'used' | 'splatValue' | 'tier'
@@ -113,7 +115,7 @@ export type GlobalProp = 'board' | 'gold' | 'maxGold' | 'tier' | 'place' | 'phas
 
 export const NUM_PROPS: readonly NumProp[] = [
   'x', 'y', 'z', 'scale', 'rot', 'tilt', 'roll', 'alpha', 'lift', 'pop', 'flash', 'dissolve', 'shield', 'splat',
-  'summon', 'hurt',
+  'summon', 'hurt', 'outline',
 ];
 export const STEP_PROPS: readonly StepProp[] = [
   'kind', 'attack', 'health', 'armor', 'attackTone', 'healthTone', 'golden', 'taunt', 'reborn', 'poisonous',

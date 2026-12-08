@@ -363,6 +363,8 @@ class MinionActor extends Actor {
   /** The glow of a summon (`Card_Play_Ally_Spawn_Minion`), fading on its own. */
   private glow: THREE.Group | null = null;
   private readonly glowFx = actorFx();
+  /** The red outline while it attacks (built when first needed). */
+  private outline: { mesh: THREE.Mesh; strength: { value: number } } | null = null;
 
   constructor(ctx: ActorContext) {
     super('minion', ctx);
@@ -456,6 +458,11 @@ class MinionActor extends Actor {
       this.owned.push(this.splat);
     }
     this.splat?.set(o.splat, o.splatValue);
+    if (o.outline > 0 && !this.outline) this.outline = outlineRing(this.body, this.fx, this.owned);
+    if (this.outline) {
+      this.outline.mesh.visible = o.outline > 0.001;
+      this.outline.strength.value = o.outline;
+    }
   }
 
   override dispose(): void {
@@ -463,6 +470,43 @@ class MinionActor extends Actor {
     this.health?.dispose();
     super.dispose();
   }
+}
+
+/**
+ * The oval of `Card_Play_Ally`'s card (`RootObject/Card_InPlay_Ally/Mesh`, 37.2: x -0.735..0.771, z -0.973..1.017 in
+ * the actor's space) and the red band around it while the minion attacks: about 12 px of a 150 px wide minion
+ * (recording 841-880), a solid red fading at its outer edge. The client draws the card's silhouette into its
+ * `HighlightState` plane with `Custom/Selection/Highlight`; the silhouette and the attack's red are code, not in the
+ * pack: the band follows the card's oval instead (допущение).
+ */
+const OVAL = { x: 0.018, z: 0.022, a: 0.735, b: 0.975, band: 0.13 } as const;
+
+const OUTLINE_FRAG = /* glsl */ `
+uniform float uFade; uniform float strength; varying vec2 vUv;
+void main(){
+  vec2 p = (vUv - 0.5) * vec2(${(2 * (OVAL.a + OVAL.band)).toFixed(4)}, ${(2 * (OVAL.b + OVAL.band)).toFixed(4)});
+  float inner = length(p / vec2(${OVAL.a.toFixed(4)}, ${OVAL.b.toFixed(4)}));
+  float outer = length(p / vec2(${(OVAL.a + OVAL.band).toFixed(4)}, ${(OVAL.b + OVAL.band).toFixed(4)}));
+  if (inner < 1.0 || outer > 1.0) discard;
+  float edge = smoothstep(1.0, 0.72, outer);
+  vec3 c = mix(vec3(0.62, 0.02, 0.02), vec3(0.95, 0.08, 0.05), edge);
+  gl_FragColor = vec4(c, (0.35 + 0.65 * edge) * strength * uFade);
+}`;
+
+function outlineRing(body: THREE.Group, fx: ActorFx, owned: { dispose(): void }[]): { mesh: THREE.Mesh; strength: { value: number } } {
+  const strength = { value: 0 };
+  const mat = new THREE.ShaderMaterial({
+    uniforms: { uFade: fx.fade, strength },
+    vertexShader: FLAT_VERT, fragmentShader: OUTLINE_FRAG, transparent: true, depthWrite: false, side: THREE.DoubleSide,
+  });
+  const geo = flatQuad(2 * (OVAL.a + OVAL.band), 2 * (OVAL.b + OVAL.band));
+  const mesh = new THREE.Mesh(geo, mat);
+  // Under the card (its lowest point is at y 0.011): the card covers the band's inner part.
+  mesh.position.set(OVAL.x, 0.004, OVAL.z);
+  mesh.renderOrder = 2_999_000;
+  body.add(mesh);
+  owned.push(mat, geo);
+  return { mesh, strength };
 }
 
 /** A dark disc with a number lying on the table: Bob's tier when the pack has no tier shield (no `scene` section). */

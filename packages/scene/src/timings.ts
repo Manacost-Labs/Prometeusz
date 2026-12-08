@@ -103,8 +103,11 @@ export const VIDEO = {
   combatHold: 480,
   /** Bob hands out his row: every offer in its slot 0.27 s after it starts (refresh 39563 -> 39580, after a combat 0.27 s). */
   rowIn: 270,
-  /** The old row is gone in 1-2 frames (39563 -> 39564). */
-  rowOut: 33,
+  /**
+   * The old row is gone at once: in the frame after the click, without the lift of `refresh.out`'s clip (659.383 ->
+   * 659.400; QA P2g Q3, the coordinator's decision: the client's data lift it for 0.25 s).
+   */
+  rowOut: 0,
   /** New offers show 3 frames after the refresh (39563 -> 39566)... */
   rowAppear: 50,
   /** ...one after another, seven in 4 frames (39566 -> 39570)... */
