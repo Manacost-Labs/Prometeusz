@@ -818,12 +818,14 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
     const reduced = playback.reducedMotion;
     // Marks fading in and the hero card coming or going draw every frame.
     const moving = cardFading || (marksOn && !playback.animating && playback.marksAlpha(marksOn) < 1);
-    if (shown && pacer.frame(now, { animating: playback.animating, dirty: changed || moving, reduced })) {
+    const drawn = shown && pacer.frame(now, { animating: playback.animating, dirty: changed || moving, reduced });
+    // The next frame is asked for first: a draw that throws does not stop a playing step.
+    if (playback.animating || uploads.length > 0 || (shown && (moving || pacer.live(now, reduced)))) wake();
+    if (drawn) {
       playback.dirty = false;
       draw(now);
     }
     uploadOne();
-    if (playback.animating || uploads.length > 0 || (shown && (moving || pacer.live(now, reduced)))) wake();
   };
   wake = () => {
     if (raf === 0 && !released) raf = requestAnimationFrame(frame);
