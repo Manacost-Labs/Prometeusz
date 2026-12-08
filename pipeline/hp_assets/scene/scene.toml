@@ -31,10 +31,10 @@ parts = [
 ]
 
 [boards.combat]
-why = "DBF BATTLEGROUNDS_BOARD_SKIN 1 m_fullBoardPrefab. The combat skin has m_HasOwnTableTop = 0 and m_HasOwnLeaderboardFrame = 0, so the code switches on BaconBoard's own table top and leaderboard frame (off in the prefab: GameObject or renderer). The hero sockets' backplates under both heroes as the tavern board has them (P2i: HeroBackPlate_player HeroBackplateA, white marble; HeroBackPlate_opponent HeroBackplateB, orange): off in Bacon_Wrapper, and Default_C_Board has none of its own; the video shows HeroBackplateB in the socket of a knocked-out opponent in combat (880.2-881.2 s, on another board skin); which skins the code switches them on for is not read"
+why = "DBF BATTLEGROUNDS_BOARD_SKIN 1 m_fullBoardPrefab. The combat skin has m_HasOwnTableTop = 0 and m_HasOwnLeaderboardFrame = 0, so the code switches on BaconBoard's own table top and leaderboard frame (off in the prefab: GameObject or renderer). The hero sockets' backplates (P2i: HeroBackPlate_player HeroBackplateA, white marble; HeroBackPlate_opponent HeroBackplateB, orange) are exported hidden: off in Bacon_Wrapper, and nothing switches them on (no field of BaconBoard or the skin, no FSM or clip of the pack, no line of the client's code names them), so the client's default combat board shows none; the video's board skin shows HeroBackplateB in a knocked-out opponent's socket (880.2-881.2 s)"
 parts = [
   { prefab = "Default_C_Board" },
-  { prefab = "Bacon_Wrapper", only = ["TableTop", "Bacon_Leaderboard_Frame", "HeroBackPlate_opponent", "HeroBackPlate_player"], include_inactive = ["TableTop", "Bacon_Leaderboard_Frame", "Bacon_Leaderboard_Frame_shadow", "HeroBackPlate_opponent", "HeroBackPlate_player"] },
+  { prefab = "Bacon_Wrapper", only = ["TableTop", "Bacon_Leaderboard_Frame", "HeroBackPlate_opponent", "HeroBackPlate_player"], include_inactive = ["TableTop", "Bacon_Leaderboard_Frame", "Bacon_Leaderboard_Frame_shadow", "HeroBackPlate_opponent", "HeroBackPlate_player"], hidden = ["HeroBackPlate_opponent", "HeroBackPlate_player"] },
 ]
 
 [actors.minion]

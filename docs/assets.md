@@ -657,10 +657,11 @@ Actors in practice:
   its GUID `19d47bb9f2c408948b0d988a7c80b83c`): the code spawns it, and when is not read; the video shows it on
   both heroes from the first tavern turn of a game whose heroes are deities' (Battlegrounds 37.2's Deities).
 - **Hero backplates in combat** (P2i): `boards.combat` carries `Bacon_Wrapper/Bacon/Board_BRM/HeroBackPlate_player`
-  (`HeroBackplateA`, white marble) and `HeroBackPlate_opponent` (`HeroBackplateB`, orange marble) in each hero's
-  socket, visible, as the tavern board has its own. A knocked-out opponent's socket shows the orange plate (video
-  880.2-881.2 s on another board skin); `Default_C_Board` has no plates of its own and the prefab keeps these off,
-  so which skins the code shows them on is not read.
+  (`HeroBackplateA`, white marble) and `HeroBackPlate_opponent` (`HeroBackplateB`, orange marble), hidden
+  (`visible: false`): the prefab keeps them off and nothing switches them on (no field of `BaconBoard` or the board
+  skin, no FSM or clip of the pack, no line of the client's code names them), and `Default_C_Board` has no plates of
+  its own, so the client's default combat board shows none. The video's board skin shows the orange plate in a
+  knocked-out opponent's socket (880.2-881.2 s): a scene that follows the video shows `HeroBackPlate_opponent` there.
 - **Not found: the white and cyan sparks of the hero choice** (video 7.85-8.2 s: three bursts where the three heroes
   not chosen stood, white flat shards at the portrait, cyan streaks at the name banner, after the cards faded at
   7.6-7.75). Searched without a match: the `hero.choice` actor's systems (`FX_Evaporate` of the floaty button's
