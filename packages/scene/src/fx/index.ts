@@ -368,9 +368,8 @@ export async function loadFx(
  */
 const MESH_EFFECTS: ReadonlySet<string> = new Set(['hero.death', 'coins.sell', 'coins.buy', 'freeze']);
 /**
- * Meshes left out: a knocked-out opponent's socket shows the board's own orange plate, no brown crater (880.2-881.15;
- * the prefab's `EndGame_CraterPlayer` is the player's); the frost nova's wipe and frost are drawn into a render texture
- * the play surface shows (`Root/Offscreen`, `PlaySurface_*`: the scene has no such pass), its ring is drawn.
+ * Meshes left out: the brown crater (the recording shows the socket's orange plate, 880.2-881.15); the frost nova's
+ * wipe, which the client renders into a texture for the play surface (`Root/Offscreen`, `PlaySurface_*`).
  */
 const NOT_DRAWN: readonly RegExp[] = [/\/EndGame_CraterPlayer$/, /\/Root\/Offscreen\//, /\/PlaySurface_FullUV_Alpha_\w+$/];
 

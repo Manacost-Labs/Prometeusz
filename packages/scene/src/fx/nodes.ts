@@ -222,18 +222,16 @@ export class NodeRig {
   }
 
   /**
-   * The pose at `t` s of the effect: `world` gets 16 numbers per transform (relative to the effect's place, the prefab
-   * root's own scale included), `drawn` 1 for each node of `nodes` whose renderer shows, `level` (when given) each
-   * node's `_Intensity` as its clip has it now against the clip's first key (1 without one: the frost nova's ring fades
-   * as it spreads).
+   * The pose at `t` s of the effect: `world` gets 16 numbers per transform (from the effect's place, the root's scale
+   * included), `drawn` 1 per node whose renderer shows, `level` each node's clip `_Intensity` against its first key.
    */
   pose(t: number, world: Float64Array, drawn: Uint8Array, level: Float32Array | null = null): void {
     const n = this.transforms.length;
     for (let i = 0; i < n; i++) {
       const tr = this.transforms[i] as NodeTransform;
       const l = this.local[i] as Local;
-      // The prefab root stands at the effect's place with its own scale, as the particles' (the frost nova's root has
-      // the world position it was authored at, -8, 0.05, -4.47: its spell is put on the opponent's play zone).
+      // The root stands at the effect's place with its own scale, as the particles' (the frost nova's root keeps the
+      // world position it was authored at; its spell is put on the opponent's play zone).
       const root = tr.parent < 0;
       for (let k = 0; k < 3; k++) {
         l.p[k] = root ? 0 : tr.p[k] ?? 0;

@@ -55,10 +55,8 @@ interface KnockOut {
 }
 
 /**
- * The hero a combat end (step `i`) knocks out, by what the log says of the fight's end, not by the damage (review P4h
- * M1): its health and armor are gone in that frame, or it dies right after `f` (`V DAMAGE`, `Y` before the next step
- * line), or it died in the fight before `f` (`knockedOutBefore`); and it was alive when the combat started (a
- * knocked-out player's ghost has 0 health and still fights).
+ * The hero a combat end (step `i`) knocks out, by the fight's end in the log (review P4h M1): dead in its frame, right
+ * after `f` or before it (`knockedOutBefore`), and alive when the combat started (a ghost at 0 still fights).
  */
 function knockedOutIn(steps: readonly BgStep[], i: number): KnockOut | undefined {
   const frame = (steps[i] as BgStep).frame;
@@ -79,10 +77,8 @@ function knockedOutIn(steps: readonly BgStep[], i: number): KnockOut | undefined
 const alive = (c: BgCard): boolean => c.health + c.armor > 0 && !c.dying;
 
 /**
- * The losing hero that died in the fight itself, before `f` (7 of the 13 hero deaths in the owner's games: the hit's
- * `V n DAMAGE` and `Y n` come in `M DEATHS` steps before `f`, so the combat end's frame has no hero left). It was alive
- * when the combat started and a step of the combat has its `die`; it is held, alive as it last was, from the first
- * frame that shows it dead until the combat end, which knocks it out as when `f` comes first.
+ * The losing hero whose `V DAMAGE` and `Y` came in `M DEATHS` steps before `f` (7 of the owner's 13 hero deaths, P4i):
+ * held as it last was alive from the first frame that shows it dead until the combat end, which knocks it out.
  */
 function knockedOutBefore(steps: readonly BgStep[], start: number, i: number, side: string): KnockOut | undefined {
   for (let j = start + 1; j < i; j++) {

@@ -160,12 +160,9 @@ interface PlaceOptions {
 }
 
 /**
- * The heroes' back plates under their sockets: BaconBoard's own (`Board_BRM/HeroBackPlate_opponent`, the orange plate
- * with its cracks `HeroBackplateB`; `_player`, the grey one), at the same place under both tables. The combat table
- * has them switched off in its prefab (`Bacon_Wrapper/Bacon/Board_BRM`, inactive: no renderer in the pack), yet the
- * recording shows the orange plate in a knocked-out opponent's socket (880.2-881.15, P4i): the combat draws the
- * tavern's, as a decal drawn after the table's other parts: its top (y 0.13) stands above the hero zone's point (0.04)
- * where the knock-out's cracks and debris start, which the recording shows over it (880.183-880.233).
+ * BaconBoard's back plates under the sockets (`HeroBackplateB`, orange): off in the combat prefab, yet in a knocked-out
+ * opponent's socket in the recording (880.2-881.15, P4i). The combat draws the tavern's as decals after the table: their
+ * top (y 0.13) is above the hero zone's point (0.04) where the cracks and debris start.
  */
 const BACK_PLATES = ['HeroBackPlate_opponent', 'HeroBackPlate_player'];
 

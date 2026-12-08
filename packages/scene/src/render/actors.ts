@@ -478,10 +478,9 @@ class MinionActor extends Actor {
 }
 
 /**
- * The oval of `Card_InPlay_Ally/Mesh` (37.2, actor space) and the red band around it while the minion attacks: about
- * 13 px of a 150 px minion (recording 842, 858, 878), its outer edge frayed into glowing flames up to `tip` further
- * (842-880: a ragged edge that moves). The client's silhouette (`HighlightState`) and red are code (допущение); the
- * flames are its highlight's flare (`HighlightYellow` `_FlareTex`, GenFX_Lines) streaming outwards (P4i).
+ * The oval of `Card_InPlay_Ally/Mesh` (37.2) and the attacker's red band, about 13 px of a 150 px minion (842-878), its
+ * edge frayed up to `tip` by the client's highlight flare (`HighlightYellow` `_FlareTex`; P4i). The silhouette and the
+ * red are code (допущение).
  */
 const OVAL = { x: 0.018, z: 0.022, a: 0.735, b: 0.975, band: 0.18, tip: 0.13 } as const;
 /**
