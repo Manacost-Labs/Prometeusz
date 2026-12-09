@@ -42,9 +42,35 @@ export function servedPath(root: string, pathname: string): { file: string; rela
   return file.startsWith(base + sep) ? { file, relative: parts.join('/') } : undefined;
 }
 
+// The pack keeps `<file>.br` and `<file>.gz` beside its JSON and meshes (docs/assets.md, `precompressed`), as a
+// static host serves them with brotli_static / gzip_static: Brotli first, then gzip.
+const encodings = [{ token: 'br', suffix: '.br' }, { token: 'gzip', suffix: '.gz' }] as const;
+
+/** The content codings an Accept-Encoding header takes: each token without `;q=0`, lower case. */
+export function acceptedEncodings(header: string | string[] | undefined): Set<string> {
+  const accepted = new Set<string>();
+  for (const item of (Array.isArray(header) ? header.join(',') : header ?? '').split(',')) {
+    const [token = '', ...params] = item.split(';').map(part => part.trim().toLowerCase());
+    const q = params.find(param => param.startsWith('q='));
+    if (token && !(q && Number(q.slice(2)) === 0)) accepted.add(token);
+  }
+  return accepted;
+}
+
+async function fileSize(file: string): Promise<number | undefined> {
+  try {
+    const info = await stat(file);
+    return info.isFile() ? info.size : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /**
- * GET and HEAD of the files under `root`; anything else under the prefix is a 404. A read error ends the response
- * instead of the dev server, and a request the browser drops closes its file (`open` is for tests).
+ * GET and HEAD of the files under `root`; anything else under the prefix is a 404. A file with a compressed copy
+ * beside it goes as that copy when the request accepts its coding (`Content-Encoding`, `Vary: Accept-Encoding`), so
+ * the first view on the dev server costs what it costs on the host. A read error ends the response instead of the
+ * dev server, and a request the browser drops closes its file (`open` is for tests).
  */
 export function folderHandler(root: string, cache: (relative: string) => string,
   open: (file: string) => Readable = createReadStream) {
@@ -57,17 +83,28 @@ export function folderHandler(root: string, cache: (relative: string) => string,
     const served = servedPath(root, new URL(req.url ?? '/', 'http://localhost').pathname);
     try {
       if (!served) throw new Error('not served');
-      const info = await stat(served.file);
-      if (!info.isFile()) throw new Error('not a file');
+      const size = await fileSize(served.file);
+      if (size === undefined) throw new Error('not a file');
+      const copies: { file: string; size: number; coding: string }[] = [];
+      for (const { token, suffix } of encodings) {
+        const copySize = await fileSize(served.file + suffix);
+        if (copySize !== undefined) copies.push({ file: served.file + suffix, size: copySize, coding: token });
+      }
+      const accepted = acceptedEncodings(req.headers['accept-encoding']);
+      const chosen = copies.find(copy => accepted.has(copy.coding));
       res.setHeader('Content-Type', types[extname(served.file).toLowerCase()] ?? 'application/octet-stream');
-      res.setHeader('Content-Length', info.size);
+      res.setHeader('Content-Length', chosen?.size ?? size);
       res.setHeader('Cache-Control', cache(served.relative));
+      if (chosen) res.setHeader('Content-Encoding', chosen.coding);
+      // Vite's CORS middleware may have said Vary: Origin already.
+      const vary = res.getHeader('Vary');
+      if (copies.length > 0) res.setHeader('Vary', vary === undefined ? 'Accept-Encoding' : `${String(vary)}, Accept-Encoding`);
       if (req.method === 'HEAD') {
         res.end();
         return;
       }
 
-      pipeline(open(served.file), res, () => undefined);
+      pipeline(open(chosen?.file ?? served.file), res, () => undefined);
     } catch {
       res.statusCode = 404;
       res.end();

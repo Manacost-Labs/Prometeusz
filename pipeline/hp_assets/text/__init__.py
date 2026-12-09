@@ -14,6 +14,7 @@ outline width in em per unit of `m_OutlineSize`); `OUTLINE_FIT` corrects it for 
 from __future__ import annotations
 
 import io
+import itertools
 import math
 import struct
 from collections.abc import Callable, Iterable
@@ -46,6 +47,7 @@ FIT_STEPS = 40  # bisection steps of the scale a block is fitted into its box wi
 STYLES = {
     "heroName": ("actors", "hero.choice", "Bacon_Leaderboard_Hero/RootObject/NameUberText", 64),
     "bannerHeadline": ("actors", "hero.choice.banner", "Mulligan_Banner_Choose/BannerBacon/Banner/HeadlineText", 96),
+    "bannerCaption": ("actors", "hero.choice.banner", "Mulligan_Banner_Choose/BannerBacon/Banner/CaptionText", 64),
     "rerollButton": ("actors", "hero.choice.reroll", "Button_Framed_Bacon_Reroll/ButtonFramed/Button/ButtonText", 64),
     "confirmButton": ("actors", "hero.choice.confirm",
                       "MulliganManager/ConfirmButton/BlueButtonContainer/Button_text", 64),
@@ -84,6 +86,20 @@ CLIENT_STRINGS = {
     "endTurn.combat": ("endTurnButton", "GAMEPLAY_BACON_COMBAT_END_TURN_BUTTON_TEXT"),
 }
 NUMBERS = {"armor": range(100), "health": range(100)}
+# The lobby's minion types under the hero choice's headline (the owner: minion types, not tribes; P2i): a picture for
+# every LOBBY_TYPES of the Battlegrounds types, keyed by their race names in alphabetical order, as the replay's
+# summary.tribes names them. MINION_TYPE_TAGS: each type's plural name (the client's GameStrings race map, 37.2).
+MINION_TYPES_KEY = "heroChoice.minionTypes"
+MINION_TYPES_STYLE = "bannerCaption"
+LOBBY_TYPES = 5
+MINION_TYPE_TAGS = {
+    "ABERRATION": "GLOBAL_RACE_ABERRATION_BATTLEGROUNDS", "BEAST": "GLOBAL_RACE_PET_BATTLEGROUNDS",
+    "DEMON": "GLOBAL_RACE_DEMON_BATTLEGROUNDS", "DRAGON": "GLOBAL_RACE_DRAGON_BATTLEGROUNDS",
+    "ELEMENTAL": "GLOBAL_RACE_ELEMENTAL_BATTLEGROUNDS", "MECHANICAL": "GLOBAL_RACE_MECHANICAL_BATTLEGROUNDS",
+    "MURLOC": "GLOBAL_RACE_MURLOC_BATTLEGROUNDS", "NAGA": "GLOBAL_RACE_NAGA_BATTLEGROUNDS",
+    "PIRATE": "GLOBAL_RACE_PIRATE_BATTLEGROUNDS", "QUILBOAR": "GLOBAL_RACE_QUILBOARS_BATTLEGROUNDS",
+    "UNDEAD": "GLOBAL_RACE_UNDEAD_BATTLEGROUNDS",
+}
 HERO_STYLE = "heroName"
 # Lossless; method 2 writes a string in 10 ms against 0.8 s for method 6, 2 % larger (measured 06.12).
 ENCODING = {"format": "webp", "lossless": True, "quality": 80, "method": 2}
@@ -412,6 +428,20 @@ def read_strings(folder: Path, tags: set[str]) -> dict[str, str]:
     return found
 
 
+def minion_types_text(names: list[str]) -> str:
+    """The caption of a lobby's minion types as the client builds it (the Battlegrounds game entity's mulligan detail
+    text, 37.2): the names in ordinal order, joined by ", "; a line breaks before a name once it holds more than 20
+    characters (40 for more than five types), the ", " before the break kept."""
+    limit = 40 if len(names) > 5 else 20
+    text, length = "", 0
+    for number, name in enumerate(sorted(names)):
+        if length > limit:
+            text, length = text + "\n", 0
+        part = name if number == len(names) - 1 else name + ", "
+        text, length = text + part, length + len(part)
+    return text
+
+
 def wanted(cards: dict[str, dict]) -> dict[str, tuple[str, str]]:
     """key -> (style, source) of every string the section holds for `cards.json`. A hero skin (`parent` set) has no
     name of its own: the choice's ribbon shows its hero's (review P2f m1)."""
@@ -419,6 +449,8 @@ def wanted(cards: dict[str, dict]) -> dict[str, tuple[str, str]]:
             for card, data in sorted(cards.items()) if data.get("type") == "HERO" and not data.get("parent")}
     keys.update({key: (style, f"strings:{tag}") for key, (style, tag) in CLIENT_STRINGS.items()})
     keys.update({f"{style}.{n}": (style, "number") for style, numbers in NUMBERS.items() for n in numbers})
+    keys.update({f"{MINION_TYPES_KEY}.{','.join(types)}": (MINION_TYPES_STYLE, "minionTypes")
+                 for types in itertools.combinations(sorted(MINION_TYPE_TAGS), LOBBY_TYPES)})
     return keys
 
 
@@ -464,7 +496,7 @@ def build_text(root: Path, scene: dict, cards: dict[str, dict], strings: Callabl
     counts, missing_out = {}, {}
     for lang, locale in LOCALES.items():
         guard()
-        tags = {tag for _, tag in CLIENT_STRINGS.values()}
+        tags = {tag for _, tag in CLIENT_STRINGS.values()} | set(MINION_TYPE_TAGS.values())
         texts = strings(locale, tags)
         if absent := sorted(tags - set(texts)):
             raise TextError(f"the client's {locale} strings lack {absent}")
@@ -503,6 +535,9 @@ def build_text(root: Path, scene: dict, cards: dict[str, dict], strings: Callabl
                     text = cards[source.split(":", 1)[1]]["name"][lang]
                 elif source.startswith("strings:"):
                     text = texts[source.split(":", 1)[1]]
+                elif source == "minionTypes":
+                    types = string_key.removeprefix(MINION_TYPES_KEY + ".").split(",")
+                    text = minion_types_text([texts[MINION_TYPE_TAGS[race]] for race in types])
                 else:
                     text = string_key.rsplit(".", 1)[1]
                 missing: set[str] = set()

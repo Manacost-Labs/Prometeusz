@@ -1,9 +1,11 @@
 """AC5 on a synthetic client: the pack, its manifest, current.json, a rebuild that rewrites nothing, and verify."""
 
+import gzip
 import io
 import json
 import sys
 
+import brotli
 import numpy as np
 import pytest
 from PIL import Image, ImageDraw, ImageFont
@@ -243,25 +245,52 @@ def test_verify_reports_a_changed_file_and_a_wrong_art_size(pack, capsys):
     assert "Frame_InPlay.00000002.json _MainTex: sha256" in printed
 
 
-def test_every_json_of_the_pack_has_its_brotli_and_gzip_copy(pack):
+def test_every_json_and_mesh_of_the_pack_has_its_brotli_and_gzip_copy(pack):
     out, _ = pack
     files = sorted((out / BUILD).rglob("*.json"))
+    meshes = sorted((out / BUILD / "scene" / "mesh").glob("*.bin"))
     assert {"manifest.json", "cards.json", "art-sources.json", "scene.json", "index.json"} <= {f.name for f in files}
-    for file in files:
+    assert meshes and PRECOMPRESSED["files"] == ["*.json", "scene/mesh/*.bin"]
+    for file in [*files, *meshes]:
         for suffix in (".br", ".gz"):
             copy = file.with_name(file.name + suffix)
             assert unpacks_to(copy.read_bytes(), suffix, file.read_bytes()), copy
-    assert compressed(b"{}", ".gz") == compressed(b"{}", ".gz")  # no time in the gzip header: a rebuild keeps it
 
 
-def test_a_compressed_copy_without_its_json_goes_and_a_stale_one_is_written_again(tmp_path):
-    (tmp_path / "scene").mkdir()
+def test_a_gzip_copy_holds_no_time_so_two_clean_builds_write_the_same_bytes(monkeypatch):
+    """Review P2h m4: two calls within one second are equal without `mtime=0` too; the header's time field is not."""
+    assert compressed(b"{}", ".gz")[4:8] == bytes(4)
+    first = compressed(b'{"a": 1}', ".gz")
+    monkeypatch.setattr("time.time", lambda: 1_796_744_591.0)
+    assert compressed(b'{"a": 1}', ".gz") == first
+
+
+def test_a_compressed_copy_without_its_file_goes_and_a_stale_one_is_written_again(tmp_path):
+    (tmp_path / "scene" / "mesh").mkdir(parents=True)
     (tmp_path / "scene" / "a.json").write_text('{"a": 1}', encoding="utf-8")
     (tmp_path / "scene" / "gone.json.br").write_bytes(compressed(b"{}", ".br"))
     (tmp_path / "scene" / "a.json.gz").write_bytes(compressed(b'{"a": 0}', ".gz"))
-    assert precompress(tmp_path) == 1
-    assert sorted(p.name for p in (tmp_path / "scene").iterdir()) == ["a.json", "a.json.br", "a.json.gz"]
-    assert unpacks_to((tmp_path / "scene" / "a.json.gz").read_bytes(), ".gz", b'{"a": 1}')
+    (tmp_path / "scene" / "mesh" / "m.bin").write_bytes(bytes(range(64)) * 4)
+    (tmp_path / "scene" / "mesh" / "m.bin.br").write_bytes(compressed(b"old", ".br", text=False))
+    (tmp_path / "scene" / "mesh" / "gone.bin.gz").write_bytes(compressed(b"old", ".gz"))
+    assert precompress(tmp_path) == 2
+    assert sorted(p.name for p in (tmp_path / "scene").iterdir()) == ["a.json", "a.json.br", "a.json.gz", "mesh"]
+    assert sorted(p.name for p in (tmp_path / "scene" / "mesh").iterdir()) == ["m.bin", "m.bin.br", "m.bin.gz"]
+    assert gzip.decompress((tmp_path / "scene" / "a.json.gz").read_bytes()) == b'{"a": 1}'  # QA P2h Q2: not through
+    assert brotli.decompress((tmp_path / "scene" / "mesh" / "m.bin.br").read_bytes()) == bytes(range(64)) * 4
+
+
+def test_a_pack_of_p2h_needs_no_mesh_copies_and_its_old_pattern_still_names_every_json(pack):
+    out, _ = pack
+    root = out / BUILD
+    for copy in [*(root / "scene" / "mesh").glob("*.bin.br"), *(root / "scene" / "mesh").glob("*.bin.gz")]:
+        copy.unlink()
+    edit_manifest(out, lambda m: m.update(precompressed={"files": "*.json", "suffixes": [".br", ".gz"]}))
+    for suffix in (".br", ".gz"):
+        (root / f"manifest.json{suffix}").write_bytes(compressed((root / "manifest.json").read_bytes(), suffix))
+    assert verify.verify(root)[0] == []
+    (root / "cards.json.gz").unlink()
+    assert verify.verify(root)[0] == ["cards.json.gz is missing (manifest.precompressed)"]
 
 
 @pytest.mark.parametrize(
@@ -274,6 +303,13 @@ def test_a_compressed_copy_without_its_json_goes_and_a_stale_one_is_written_agai
          "art-sources.json.br does not unpack to art-sources.json"),
         (lambda root: (root / "scene" / "old.json.br").write_bytes(compressed(b"{}", ".br")),
          "unlisted file in the pack: scene/old.json.br"),
+        (lambda root: (root / "cards.json.gz").write_bytes(compressed(b"{}", ".gz")),  # QA P2h Q2: a stale gzip copy
+         "cards.json.gz does not unpack to cards.json"),
+        (lambda root: next((root / "scene" / "mesh").glob("*.bin.br")).write_bytes(compressed(b"", ".br", text=False)),
+         ".bin.br does not unpack to scene/mesh/"),
+        (lambda root: next((root / "scene" / "mesh").glob("*.bin.gz")).unlink(), ".bin.gz is missing"),
+        (lambda root: (root / "scene" / "mesh" / "old.bin.gz").write_bytes(compressed(b"", ".gz")),
+         "unlisted file in the pack: scene/mesh/old.bin.gz"),
     ],
 )
 def test_verify_reports_a_compressed_copy_that_is_not_its_json(pack, capsys, damage, message):
@@ -281,6 +317,15 @@ def test_verify_reports_a_compressed_copy_that_is_not_its_json(pack, capsys, dam
     damage(out / BUILD)
     assert verify.main([str(out / BUILD)]) == 1
     assert message in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(("section", "quality"), [("art", 50), ("renders", 60), ("art", 85.5)])
+def test_verify_takes_a_lossy_quality_only_from_the_floor(pack, capsys, section, quality):
+    """QA P2h Q3: the owner's condition (compression nobody sees) as a floor the pack's own numbers must keep."""
+    out, _ = pack
+    edit_manifest(out, lambda m: m[section]["encoding"].update(quality=quality))
+    assert verify.main([str(out / BUILD)]) == 1
+    assert f"{section}.encoding quality {quality!r} is under the pack's floor 85" in capsys.readouterr().out
 
 
 def test_verify_reports_lossless_art_in_a_lossy_pack(pack, capsys):

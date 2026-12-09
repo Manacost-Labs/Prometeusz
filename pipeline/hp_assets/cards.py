@@ -82,10 +82,19 @@ def store(path: Path, data: bytes) -> None:
     temporary.replace(path)
 
 
+# Playable heroes that start without armor. HearthstoneJSON leaves a 0 out and the client has no ARMOR tag for them,
+# so their 0 is said here by id (and holds for their skins); any other playable hero or skin without armor in either
+# source gets none in cards.json, and verify fails the pack (review P2h m1: a silent 0 hid the shield).
+NO_ARMOR = frozenset({"TB_BaconShop_HERO_34"})  # Patchwerk
+# Fields of a hero card that a pack built since P2i always carries where they apply: the manifest lists them
+# (`cardFields`), and verify wants them there even when the data source renamed them.
+HERO_FIELDS = ("armor", "battlegroundsHero")
+
+
 def hero_armor(english: list[dict], client_armor: dict[int, int]) -> dict[int, int]:
     """dbfId -> starting armor of each playable Battlegrounds hero (`battlegroundsHero`) and each skin of one: the
-    card's own HearthstoneJSON `armor`, else its own ARMOR tag in the client, else (a skin) its hero's, else 0
-    (HearthstoneJSON leaves a 0 out: Patchwerk). The hero choice shows it on the shield (video 0:02; P2h)."""
+    card's own HearthstoneJSON `armor`, else its own ARMOR tag in the client, else (a skin) its hero's, else 0 for
+    `NO_ARMOR`. A card with none of these is left out. The hero choice shows it on the shield (video 0:02; P2h)."""
     by_dbf = {card["dbfId"]: card for card in english if "dbfId" in card}
 
     def own(card: dict) -> int | None:
@@ -99,7 +108,10 @@ def hero_armor(english: list[dict], client_armor: dict[int, int]) -> dict[int, i
         armor = own(card)
         if armor is None and parent:
             armor = own(parent)
-        result[card["dbfId"]] = armor or 0
+        if armor is None and NO_ARMOR & {card["id"], parent.get("id")}:
+            armor = 0
+        if armor is not None:
+            result[card["dbfId"]] = armor
     return result
 
 

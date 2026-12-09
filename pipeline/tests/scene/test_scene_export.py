@@ -1,13 +1,17 @@
 """Prefabs walk into Unity-space nodes over one pool; premium materials come from PremiumMaterialSwitcher."""
 
+import io
+
 import numpy as np
 from PIL import Image
 from scene_fakes import FakeUnity, clip_tree, minion, pptr
 
-from hp_assets.manifest import lossless_webp, sha256_hex, webp_lossy
+from hp_assets.manifest import lossless_webp, lossy_webp, sha256_hex, webp_lossy
 from hp_assets.model import MeshData
+from hp_assets.scene import particles
 from hp_assets.scene.export import (
     COLOR_SLOTS,
+    DATA_IN_COLOR_SLOTS,
     FIELD_DEPTHS,
     TEXTURE_QUALITY,
     Part,
@@ -114,6 +118,47 @@ def test_a_field_naming_a_component_names_its_node(tmp_path):
     instance = PrefabWalker(unity, pool).walk(unity.file.objects[root], Part("Tile"))
     card = next(b for b in instance.behaviours if b["class"] == "PlayerLeaderboardCard")
     assert card["fields"]["m_portraitMesh"] == {"node": "Tile/Mesh"}
+
+
+def test_the_outline_materials_of_a_highlight_state_go_into_the_pool(tmp_path):
+    """P2i: the attacker's outline in Battlegrounds combat is the material of state 47 (HighlightAutoAttackingInPlay,
+    video 842-880 s); the scene draws it, so HighlightState names its materials by pool id. Another behaviour's
+    material stays a label."""
+    unity = FakeUnity()
+    shader = unity.add("Shader", {}, "Custom/Selection/Highlight")
+    mask, lines = unity.texture("GenFX_Black32x32"), unity.texture("GenFX_Lines")
+    red = unity.material("HighlightAutoAttackingInPlay", shader, {"_MainTex": mask, "_FlareTex": lines})
+    yellow = unity.material("HighlightYellow", shader, {"_MainTex": mask, "_FlareTex": lines})
+    root_go, root = unity.node("Card_Play_Ally", None)
+    highlight_go, _ = unity.node("Highlight", root)
+    unity.component(highlight_go, "MonoBehaviour", {"m_Enabled": 1, "m_HighlightStates": [
+        {"m_StateType": 1, "m_Material": pptr(0)}, {"m_StateType": 10, "m_Material": pptr(yellow)},
+        {"m_StateType": 47, "m_Material": pptr(red)}]}, script="HighlightState")
+    unity.component(root_go, "MonoBehaviour", {"m_Enabled": 1, "m_PremiumMaterials": [pptr(yellow)]},
+                    script="PremiumMaterialSwitcher")
+    pool = Pool(unity, lambda obj: unity.name_of(obj), tmp_path, texture_webp, read_mesh=unity.read_mesh)
+    instance = PrefabWalker(unity, pool).walk(unity.file.objects[root], Part("Card_Play_Ally"))
+    states = next(b for b in instance.behaviours if b["class"] == "HighlightState")["fields"]["m_HighlightStates"]
+    by_state = {state["m_StateType"]: state["m_Material"] for state in states}
+    assert by_state == {1: None, 10: {"material": f"HighlightYellow.{yellow:08x}"},
+                        47: {"material": f"HighlightAutoAttackingInPlay.{red:08x}"}}
+    attacking = pool.entry("material", by_state[47]["material"])
+    assert attacking["shader"] == "Custom/Selection/Highlight" and set(attacking["tex"]) == {"_MainTex", "_FlareTex"}
+    assert "quality" not in pool.entry("texture", attacking["tex"]["_MainTex"]["tex"])  # the outline's mask (m2)
+    switcher = next(b for b in instance.behaviours if b["class"] == "PremiumMaterialSwitcher")
+    assert switcher["fields"]["m_PremiumMaterials"] == [{"ref": "fake_bundle.unity3d:HighlightYellow"}]
+
+
+def test_a_part_that_does_not_animate_leaves_its_animators_out(tmp_path):
+    """P2i: the deity sigil plays the hero trigger's controller, whose clips move nodes only that prefab has."""
+    unity = FakeUnity()
+    _, root = unity.node("Card_Play_Hero_Deity_Sigil", None)
+    holder, _ = unity.node("RootObject", root)
+    unity.component(holder, "Animator", {"m_Controller": pptr(0), "m_Enabled": 1})
+    pool = Pool(unity, lambda shader: None, tmp_path, lossless_webp, read_mesh=unity.read_mesh)
+    walker = PrefabWalker(unity, pool)
+    assert len(walker.walk(unity.file.objects[root], Part("Card_Play_Hero_Deity_Sigil")).animators) == 1
+    assert walker.walk(unity.file.objects[root], Part("Card_Play_Hero_Deity_Sigil", animate=False)).animators == []
 
 
 def test_clips_a_behaviour_refers_to_are_collected_by_id(tmp_path):
@@ -240,3 +285,52 @@ def test_a_lossy_picture_keeps_the_colour_under_its_transparent_pixels(tmp_path)
         rgba = np.asarray(image.convert("RGBA")).astype(int)
     assert entry["quality"] == TEXTURE_QUALITY and (rgba[..., 3] == 0).all()
     assert np.abs(rgba[..., :3] - rgb.astype(int)).mean() < 15  # flattened without `exact`: about 60
+
+
+def test_a_colour_slot_a_shader_reads_as_data_keeps_its_texture_lossless(tmp_path):
+    """Review P2h m2: the highlight's mask, the armor bar's ramp and CommonFX's noise sit in colour slots of their
+    shaders; the same slot of another shader is a picture, and the texture both read stays lossless."""
+    unity = FakeUnity()
+    names = {}
+
+    def shader(name):
+        names[(shader_id := unity.add("Shader", {}, name))] = name
+        return shader_id
+
+    mask, noise, picture = unity.texture("EndTurnHighlightMask"), unity.texture("GenFX_Plasma2"), unity.texture("Glow")
+    highlight = unity.material("HighlightGreenForEndTurnButton", shader("Custom/Selection/Highlight"),
+                               {"_MainTex": mask})
+    common = unity.material("Glow", shader("FX/CommonFX"), {"_MainTex": picture, "_SecondTex": noise})
+    diffuse = unity.material("Plain", shader("Hero/Diffuse/Diffuse"), {"_MainTex": noise, "_SecondTex": mask})
+    pool = Pool(unity, lambda obj: names[obj.path_id], tmp_path, texture_webp)
+    for material in (diffuse, highlight, common):  # the picture reading comes first
+        pool.material(unity.file.objects[material])
+    textures = {t["name"]: t for t in pool.section()["textures"]}
+    assert "quality" not in textures["EndTurnHighlightMask"] and "quality" not in textures["GenFX_Plasma2"]
+    assert textures["Glow"]["quality"] == TEXTURE_QUALITY
+    assert webp_lossy((tmp_path / textures["GenFX_Plasma2"]["file"]).read_bytes()) is False
+    assert set(DATA_IN_COLOR_SLOTS) == {("Custom/Selection/Highlight", "_MainTex"),
+                                        ("Custom/BaconLeaderboardArmor", "_MainTex"), ("FX/CommonFX", "_SecondTex")}
+
+
+def test_the_pictures_of_the_scene_are_q90_and_the_particles_code_them_alike():
+    """QA P2h Q3: q90 is what the pairs of P2h showed unseen (the table spans a 4K screen about x3.75); 50 would pass
+    every other test. The particles' textures take the same coding, so a texture a particle shares with a mesh is
+    one file whichever is walked first (review P2h m3)."""
+    image = Image.fromarray(np.random.default_rng(3).integers(0, 256, (32, 32, 4), dtype=np.uint8), "RGBA")
+    assert TEXTURE_QUALITY == 90 and particles.QUALITY == 90
+    assert texture_webp(image) == lossy_webp(image, 90) == particles.particle_webp(image)
+    assert texture_webp.quality == particles.particle_webp.quality == 90
+
+
+def test_a_particle_texture_keeps_the_colour_under_its_transparent_pixels():
+    """Review P2h m3: the particle shader multiplies the colour without the alpha (`One One`), so the colour where
+    alpha is 0 reaches the screen; without `exact` libwebp flattens it (about 80 levels off)."""
+    y, x = np.indices((64, 64))
+    rgb = np.stack([(x * 4) % 256, (y * 4) % 256, ((x // 8 + y // 8) % 2) * 200 + 30], axis=2).astype(np.uint8)
+    alpha = np.full((64, 64), 255, np.uint8)
+    alpha[:, :32] = 0
+    with Image.open(io.BytesIO(particles.particle_webp(Image.fromarray(np.dstack([rgb, alpha]), "RGBA")))) as image:
+        rgba = np.asarray(image.convert("RGBA")).astype(int)
+    assert np.array_equal(rgba[..., 3], alpha)
+    assert np.abs(rgba[:, :32, :3] - rgb[:, :32].astype(int)).mean() < 15

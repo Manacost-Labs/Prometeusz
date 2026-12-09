@@ -11,7 +11,6 @@ places the root), like actors in `scene.json`.
 
 from __future__ import annotations
 
-import io
 import math
 from collections.abc import Callable
 from dataclasses import fields as dataclass_fields
@@ -19,6 +18,7 @@ from dataclasses import fields as dataclass_fields
 import numpy as np
 from PIL import Image
 
+from hp_assets.manifest import lossy_webp
 from hp_assets.scene import fsm as fsm_source
 from hp_assets.scene.clips import number
 from hp_assets.scene.export import MissingObject, Part, matches
@@ -51,10 +51,10 @@ SCRIPTS = ("ParticlePlaybackSpeed", "PlayNewParticles", "SetRenderQue")
 
 
 def particle_webp(image: Image.Image) -> bytes:
-    """Particle textures as lossy WebP: additive sprites and sheets, where q90 is not told apart on the board."""
-    buffer = io.BytesIO()
-    image.save(buffer, "WEBP", quality=QUALITY, alpha_quality=100, method=6)
-    return buffer.getvalue()
+    """Particle textures as lossy WebP q90, the colour under transparent pixels kept (review P2h m3: with `One One`
+    the shader adds it to the screen). The coding of the pool's pictures (`export.texture_webp`): a texture a particle
+    shares with a mesh is one file whichever is walked first."""
+    return lossy_webp(image, QUALITY)
 
 
 particle_webp.quality = QUALITY  # type: ignore[attr-defined]
@@ -223,6 +223,8 @@ def particle_material(material: dict, state: dict | None, textures: dict[str, di
         "tex": main["tex"] if main and "file" in textures.get(main["tex"], {}) else None,
         "texST": [number(v) for v in (*main["scale"], *main["offset"])] if main else [1.0, 1.0, 0.0, 0.0],
     }
+    if not main and set(MAIN_TEXTURES) & set(material.get("emptyTex", [])):
+        result["white"] = True  # the client leaves the main slot empty: Unity samples its white texture (P2i)
     if state is None:
         result["state"] = None
         return result

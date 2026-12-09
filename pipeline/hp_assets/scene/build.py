@@ -168,7 +168,8 @@ class SceneBuilder:
 
     def retexture(self, entry: dict, instance: Instance) -> list[dict]:
         """Textures the game's code puts in place of a prefab texture (CardColorSwitcher: the frame of a card by its
-        class): `{tex, replaces, from}` with pool ids; the replaced texture must be on one of the actor's materials."""
+        class): `{tex, replaces, from}` with pool ids; the replaced texture must be on one of the actor's materials.
+        The new texture takes the coding of the one it replaces: lossless in place of data (review P2h m2)."""
         used = {texture["tex"] for node in instance.nodes for material_id in node["mats"] if material_id
                 for texture in self.pool.entry("material", material_id)["tex"].values()}
         result = []
@@ -176,13 +177,15 @@ class SceneBuilder:
             row = self.index.by_name.get(("Texture2D", swap["texture"]))
             if not row:
                 raise MissingObject(f"texture {swap['texture']} of {entry['prefab']} is not in the object index")
-            texture = self.pool.texture(self.unity.get(row[0].bundle, row[0].path_id))
             replaced = sorted(t for t in used if self.pool.entry("texture", t)["name"] == swap["replaces"])
             if not replaced:
                 raise MissingObject(f"{entry['prefab']} has no material with the texture {swap['replaces']}")
             if len(replaced) > 1:
                 raise MissingObject(f"{entry['prefab']}: textures {replaced} are all named {swap['replaces']}; "
                                     "retexture names one")
+            lossy = "quality" in self.pool.entry("texture", replaced[0])
+            texture = self.pool.texture(self.unity.get(row[0].bundle, row[0].path_id),
+                                        None if lossy else self.pool.lossless)
             result.append({"tex": texture["id"], "replaces": replaced[0], "from": swap.get("from", "")})
         return result
 

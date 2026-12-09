@@ -1,13 +1,14 @@
 // The dev server serves the pack's files and nothing else: not its service folders (`.cache`, `.staging`, any name
 // starting with a dot, docs/assets.md), not a path out of the folder.
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { createServer, type Server } from 'node:http';
+import { createServer, request, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { Readable } from 'node:stream';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { brotliCompressSync, gzipSync } from 'node:zlib';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { folderHandler, servedPath } from '../dev/serve-folder.ts';
+import { acceptedEncodings, folderHandler, servedPath } from '../dev/serve-folder.ts';
 
 describe('which paths are served', () => {
   const root = join(tmpdir(), 'hp-pack');
@@ -81,6 +82,108 @@ describe('the dev server on a pack with service folders', () => {
   it('only GET and HEAD', async () => {
     expect((await fetch(`${base}/current.json`, { method: 'HEAD' })).status).toBe(200);
     expect((await fetch(`${base}/current.json`, { method: 'POST' })).status).toBe(405);
+  });
+});
+
+describe('the pack\'s compressed copies', () => {
+  // As a host with brotli_static / gzip_static serves the `.br` and `.gz` the pipeline writes beside each JSON and
+  // mesh (docs/assets.md, `precompressed`): the first view on the dev server costs what it costs there.
+  const json = JSON.stringify({ cards: Array.from({ length: 50 }, (_, i) => `BG${i}`) });
+  const mesh = Buffer.alloc(4096, 7);
+  let dir = '';
+  let server: Server;
+  let port = 0;
+
+  beforeAll(async () => {
+    dir = mkdtempSync(join(tmpdir(), 'hp-coded-'));
+    mkdirSync(join(dir, 'scene', 'mesh'), { recursive: true });
+    writeFileSync(join(dir, 'cards.json'), json);
+    writeFileSync(join(dir, 'cards.json.br'), brotliCompressSync(json));
+    writeFileSync(join(dir, 'cards.json.gz'), gzipSync(json));
+    writeFileSync(join(dir, 'scene', 'mesh', 'a.bin'), mesh);
+    writeFileSync(join(dir, 'scene', 'mesh', 'a.bin.gz'), gzipSync(mesh));
+    writeFileSync(join(dir, 'plain.json'), '{}');
+    const handle = folderHandler(dir, () => 'public, max-age=3600');
+    server = createServer((req, res) => {
+      if (req.url?.startsWith('/scene/')) res.setHeader('Vary', 'Origin'); // as Vite's CORS middleware does
+      void handle(req, res, () => undefined);
+    });
+    await new Promise<void>(done => server.listen(0, '127.0.0.1', done));
+    port = (server.address() as AddressInfo).port;
+  });
+
+  afterAll(async () => {
+    await new Promise(done => server.close(done));
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  /** The raw answer, not decoded (fetch would undo the coding). */
+  function get(path: string, acceptEncoding?: string, method = 'GET') {
+    return new Promise<{ headers: Record<string, string | string[] | undefined>; body: Buffer }>((done, fail) => {
+      const headers = acceptEncoding === undefined ? {} : { 'Accept-Encoding': acceptEncoding };
+      request({ host: '127.0.0.1', port, path, method, headers }, response => {
+        const chunks: Buffer[] = [];
+        response.on('data', (chunk: Buffer) => chunks.push(chunk));
+        response.on('end', () => { done({ headers: response.headers, body: Buffer.concat(chunks) }); });
+      }).on('error', fail).end();
+    });
+  }
+
+  it.each([
+    ['gzip, deflate, br, zstd', 'br'],
+    ['gzip', 'gzip'],
+    ['br;q=0, gzip;q=0.5', 'gzip'],
+    ['BR', 'br'],
+  ])('Accept-Encoding: %s → %s', async (accept, coding) => {
+    const { headers, body } = await get('/cards.json', accept);
+
+    expect(headers['content-encoding']).toBe(coding);
+    expect(headers['vary']).toBe('Accept-Encoding');
+    expect(headers['content-type']).toContain('application/json');
+    expect(headers['cache-control']).toBe('public, max-age=3600');
+    expect(Number(headers['content-length'])).toBe(body.length);
+    expect(body.equals(Buffer.from(coding === 'br' ? brotliCompressSync(json) : gzipSync(json)))).toBe(true);
+  });
+
+  it.each([undefined, 'identity', 'br;q=0, gzip;q=0'])('Accept-Encoding: %s → the file as it is', async accept => {
+    const { headers, body } = await get('/cards.json', accept);
+
+    expect(headers['content-encoding']).toBeUndefined();
+    expect(headers['vary']).toBe('Accept-Encoding');
+    expect(body.toString()).toBe(json);
+  });
+
+  it('a mesh with only a gzip copy goes as gzip to a client of br and gzip; a file without copies has no Vary',
+    async () => {
+      const coded = await get('/scene/mesh/a.bin', 'br, gzip');
+      const plain = await get('/plain.json', 'br, gzip');
+
+      expect(coded.headers['content-encoding']).toBe('gzip');
+      expect(coded.headers['vary']).toBe('Origin, Accept-Encoding');
+      expect(coded.headers['content-type']).toBe('application/octet-stream');
+      expect(coded.body.equals(gzipSync(mesh))).toBe(true);
+      expect(plain.headers['content-encoding']).toBeUndefined();
+      expect(plain.headers['vary']).toBeUndefined();
+    });
+
+  it('HEAD says the coded length and coding without a body', async () => {
+    const { headers, body } = await get('/cards.json', 'br', 'HEAD');
+
+    expect(headers['content-encoding']).toBe('br');
+    expect(Number(headers['content-length'])).toBe(brotliCompressSync(json).length);
+    expect(body.length).toBe(0);
+  });
+
+  it('the browser reads the JSON itself', async () => {
+    const response = await fetch(`http://127.0.0.1:${port}/cards.json`);
+
+    expect(response.headers.get('content-encoding')).not.toBeNull();
+    expect(await response.json()).toEqual(JSON.parse(json));
+  });
+
+  it('a q of 0 refuses a coding', () => {
+    expect([...acceptedEncodings('gzip;q=0, br; q=0.8, deflate')]).toEqual(['br', 'deflate']);
+    expect([...acceptedEncodings(undefined)]).toEqual([]);
   });
 });
 

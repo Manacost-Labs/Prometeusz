@@ -24,10 +24,10 @@ player's own OFL fonts in `packages/player/public/fonts/`: next to `OFL.txt` and
 | `<build>/renders/<lang>/<cardId>.webp` | whole cards (frame, text, stats) for the hand, the choice, Bob's spells and the hover preview, `ru` and `en`, from HearthstoneJSON |
 | `<build>/text/<lang>/<key>.webp` | whole strings drawn with the client's font for the scene's text (hero names, hero choice and end screen texts, armor and health numbers), `ru` and `en` |
 | `<build>/cards.json` | Battlegrounds card data (HearthstoneJSON enUS + ruRU of the client's build) |
-| `<build>/**/*.json.br`, `*.json.gz` | every JSON of the pack again as Brotli (quality 11) and gzip (level 9), for a host's `brotli_static`/`gzip_static` (`precompressed`) |
+| `<build>/**/*.json.br`, `*.json.gz`, `<build>/scene/mesh/*.bin.br`, `*.bin.gz` | every JSON and scene mesh of the pack again as Brotli (quality 11) and gzip (level 9), for a host's `brotli_static`/`gzip_static` (`precompressed`); the player's dev server serves them as such too |
 | `<build>/fonts/numbers.{png,fnt}` | the stat digits as a BMFont atlas |
 | `.<build>.staging/` | a build in progress; it replaces `<build>/` only after verify |
-| `.cache/` | the object index, HearthstoneJSON downloads (`renders/<version>/<kind>/<locale>/` the render originals with `stamps.json` and `missing.json`, `renders/<version>/cdn.json` the CDN's answers, `renders/probe.json` the version probe), portrait locations, `carddefs-<build>.json` (the CardDef fields the art and the tile portraits read, once per client build); never published |
+| `.cache/` | the object index, HearthstoneJSON downloads (`renders/<version>/<kind>/<locale>/` the render originals with `stamps.json` and `missing.json`, `renders/<version>/cdn.json` the CDN's answers, `renders/probe.json` the version probe), portrait locations by GUID (`portraits-<build>.json`), `carddefs-<build>.json` (the CardDef fields the art and the tile portraits read, with their GUIDs, once per client build); never published |
 
 `<build>` is the client build from `.product.db` (`37.2.0.258741` on 2026-12-05). The pack holds nothing else: verify
 fails on any file the manifest does not name and on any font file. A dev server that serves `HP_ASSETS_DIR` must not
@@ -84,10 +84,11 @@ serve the dot folders.
             "count": { "ru": 0, "en": 0 }, "missingGlyphs": { "ru": {}, "en": {} } },
   "cards": "cards.json",
   "cardsSource": "hsjson:258741",
+  "cardFields": ["armor", "battlegroundsHero"],
   "fonts": { "numbers": { "file": "fonts/numbers.fnt", "sha256": "…", "glyphs": "0123456789+-,./kMB", "lineHeight": 0,
                           "page": { "file": "fonts/numbers.png", "w": 512, "h": 128, "sha256": "…" },
                           "source": "resources.assets:Belwe_Outline" } },
-  "precompressed": { "files": "*.json", "suffixes": [".br", ".gz"] }
+  "precompressed": { "files": ["*.json", "scene/mesh/*.bin"], "suffixes": [".br", ".gz"] }
 }
 ```
 
@@ -109,7 +110,13 @@ serve the dot folders.
 - `art`: a card's picture is `art/<alias[cardId] ?? cardId>.webp`. `count` is the number of files, `cards` the number
   of cards that have one; `size` is the common size and `sizes` lists files that differ. `fallback` lists files from
   HearthstoneJSON (`hsjson:art/512x/<id>` in `art-sources.json`), every other file comes from the client
-  (`<cardtexture bundle>:<texture>`). `missing`: cards with no picture anywhere. Card types in `excludedTypes` get no
+  (`<cardtexture bundle>:<texture>`): the texture the card's CardDef names in `m_PortraitTexturePath`
+  (`<name>.<ext>:<guid>`), found by that GUID in the bundle's container (`AssetBundle.m_Container`), not by its name:
+  37.2 holds two textures under each of 14 portrait names, 11 of them in one bundle (QA P2h Q1). The label names the
+  object found, which can differ from the CardDef's name (37.2: three hero CardDefs name `<name>_HP`, their GUID's
+  texture is `<name>_H`, the one their tile material shows). A GUID no `cardtexture_*` bundle holds is looked for in
+  the `portpremium_*` bundles (37.2: one hero skin). Files of the same bytes are one file, named after the first of
+  their cards (37.2: 47 golden cards name a texture of their own with their normal card's pixels). `missing`: cards with no picture anywhere. Card types in `excludedTypes` get no
   art: the replay recorder never writes enchantments. `encoding` (P2h): lossy WebP q85, method 6, alpha lossless and
   the colour under transparent pixels kept (`exact`; an opaque portrait has no alpha plane): 39 KB a portrait against
   194 KB lossless, the size kept at 512x512 for 4K (R6 finding 1, coordinator 07.12; the pairs in the task's
@@ -170,15 +177,26 @@ serve the dot folders.
   `battlegroundsHero` (true) marks a playable hero (HearthstoneJSON's field); `armor` is the starting armor of a
   playable hero and of each skin of one, which the hero choice shows on the shield (video 0:02) and the replay does
   not carry: the card's own HearthstoneJSON `armor`, else its ARMOR tag (292) in the client's `CARD_TAG` table
-  (`dbf.unity3d`), else (a skin) its hero's, else 0 (HearthstoneJSON leaves a 0 out: Patchwerk). 37.2: 734 of 817
+  (`dbf.unity3d`), else (a skin) its hero's, else 0 for `cards.NO_ARMOR` (HearthstoneJSON leaves a 0 out and the
+  client has no tag: Patchwerk) and its skins; any other card gets no `armor` and fails verify. 37.2: 734 of 817
   hero cards (125 heroes, 609 skins); the client's tag agrees with HearthstoneJSON on all 124 heroes that have one.
   Four skins carry an armor of their own that differs from their hero's (`BG30_HERO_304_SKIN_A/B/C` 10 against
   Marin's 12, `BG31_HERO_003_SKIN_A` 10 against Nobundo's 15); which one the game shows is not checked. Verify
-  fails a playable hero or skin without a whole `armor` from 0. Both
+  fails a playable hero or skin without a whole `armor` from 0, and an `armor` of 0 outside `NO_ARMOR` (review P2h
+  m1). The manifest's `cardFields` (P2i) says the pack carries both fields: verify then wants playable heroes among
+  the hero cards, also when HearthstoneJSON renamed `battlegroundsHero`; a cards.json without the marker and either
+  field is taken as built before P2h. The verify summary says `heroArmor` (playable heroes with armor / all). Both
   locales come
   from one HearthstoneJSON version, named by `cardsSource`: the client's build number once HearthstoneJSON has both
   locales of it, else `latest` for both (on a patch day; refetched when older than a day and replaced by the build's
   data as soon as HearthstoneJSON publishes it).
+- `precompressed` (P2h; P2i adds the meshes): fnmatch patterns of the files that have a `.br` and a `.gz` beside them
+  (`*` crosses folders). Every step writes them after its manifest; a copy that already unpacks to its file is kept,
+  one without its file goes. Verify unpacks every copy to its file's very bytes and wants both copies of each file the
+  manifest's own patterns name (a pack of P2h names `"*.json"` only). A JSON edited by hand needs the step again.
+  The player's dev server (`packages/player/dev/serve-folder.ts`) sends a copy the request accepts with
+  `Content-Encoding` and `Vary: Accept-Encoding`, as nginx with `brotli_static on; gzip_static on;` does.
+- `cardFields` (P2i): the optional hero fields cards.json carries (`armor`, `battlegroundsHero`), "cards.json" below.
 - `text` (P2f): pictures of whole strings for the scene's `UberText` nodes, below.
 
 ### Text pictures (`text`)
@@ -195,6 +213,7 @@ and there is no atlas of the font's glyphs, only the strings below.
 | `heroChoice.title` | client string `GAMEPLAY_BACON_MULLIGAN_CHOOSE_HERO_BANNER` ("Choose a Hero", «Выберите героя») | `bannerHeadline`: `hero.choice.banner` `…/BannerBacon/Banner/HeadlineText` |
 | `heroChoice.reroll` | `GLUE_BACON_REROLL` ("Reroll", «Заменить») | `rerollButton`: `hero.choice.reroll` `…/ButtonFramed/Button/ButtonText` |
 | `heroChoice.confirm` | `GLOBAL_CONFIRM` ("Confirm", «ОК») | `confirmButton`: `hero.choice.confirm` `MulliganManager/ConfirmButton/BlueButtonContainer/Button_text` |
+| `heroChoice.minionTypes.<RACES>` | the lobby's minion types (owner: minion types, not tribes; P2i): `<RACES>` is 5 of the 11 Battlegrounds types by their race names (`ABERRATION`, `BEAST`, `DEMON`, `DRAGON`, `ELEMENTAL`, `MECHANICAL`, `MURLOC`, `NAGA`, `PIRATE`, `QUILBOAR`, `UNDEAD`) in alphabetical order, as the replay's `summary.tribes` names them, joined by commas; 462 a language. The text as the client builds its mulligan detail text: each type's plural name (GameStrings `GLOBAL_RACE_<RACE>_BATTLEGROUNDS`; `BEAST` is `GLOBAL_RACE_PET_…`, `QUILBOAR` `GLOBAL_RACE_QUILBOARS_…`), the names in ordinal order of the language, joined by ", ", a line break before a name once the line holds more than 20 characters (40 for more than five types): "Aberrations, Demons, / Elementals, Quilboar, / Undead" (0:02) | `bannerCaption`: `hero.choice.banner` `…/BannerBacon/Banner/CaptionText` |
 | `place.1` … `place.8` | `GAMEPLAY_END_OF_GAME_PLACE_<n>` ("1st Place!!!" … "8th Place", «1-е место!!!» …) | `placeBanner`: `place.screen` `…/TwoScoop/Root/VictoryBanner/VictoryText` |
 | `armor.0` … `armor.99` | the number | `armor`: `spells.hero.armor` `Hero_Armor/Armor/ArmorText` |
 | `health.0` … `health.99` | the number | `health`: `hero` `Card_Play_Bacon_Hero/RootObject/HealthObject/HealthUberText` |
@@ -361,7 +380,7 @@ extended to place actors and spells (below).
 ```json
 { "version": 1, "space": "unity", "camera": { … },
   "boards": { "tavern", "combat": Instance + { "fsm": [keys of fsm.json] } },
-  "actors": { "minion", "minion.premium", "hero", "hero.frame", "hero.frame.epic", "hero.frame.legendary", "bob",
+  "actors": { "minion", "minion.premium", "hero", "hero.frame", "hero.frame.epic", "hero.frame.legendary", "hero.deity", "bob",
               "bob.frame", "button", "hero.power",
               "hand.minion", "hand.minion.premium", "hand.spell", "hand.hero", "bob.spell", "leaderboard.tile",
               "leaderboard.icon", "tier.badge", "gold.coin", "hero.choice", "hero.choice.frame",
@@ -393,7 +412,8 @@ extended to place actors and spells (below).
   - `behaviours`: `{path, class}` of every MonoBehaviour; `fields` for the classes the player needs (`Actor`,
     `UberText`, `PremiumMaterialSwitcher`, `Spell`, `SpellState`, every `Zone*`, `TransformOverride`, skins,
     `*SpellController`, `VisualController`, `MulliganButton`, `NormalButton`, `EndTurnButton`, `ActorState`): numbers
-    rounded, references to nodes as `{node: path}`, to clips as `{clip: id}`, to other objects as
+    rounded, references to nodes as `{node: path}`, to clips as `{clip: id}`, a `HighlightState`'s materials as
+    `{material: id}` (pool materials, verify checks them; `export.MATERIAL_REFERENCES`), to other objects as
     `{ref: "<bundle>:<name>"}`; a reference to a component of the prefab (a MeshRenderer, an Actor) is the node of its
     GameObject; lists cut at 64 items and nesting at depth 4 (`VisualController` 8: states, actions, targets) (`"…"`).
   - `animations` (legacy `Animation` components: `path`, `clips` and `default` as clip ids, `playAutomatically`,
@@ -421,12 +441,18 @@ extended to place actors and spells (below).
   `aniso`, `mipBias`, `mips`, `file`, `sha256`, `source`; `error` instead of `file` when the format cannot be decoded
   (`verify` fails); `quality` (90) when the file is lossy WebP. Lossy (P2h, R6 finding 7): a texture in a picture slot
   of a material (`export.COLOR_SLOTS`: `_MainTex`, `_MainTex2`, `_SecondTex`, `_BaseMap`, `_BotTex`, `_TopTex`,
-  `_ReflTex`, `_Diffuse`, `_Layer1_Tex`), a texture the code swaps in (`retexture`) and a tile portrait's own texture;
+  `_ReflTex`, `_Diffuse`, `_Layer1_Tex`), a texture the code swaps in (`retexture`) in place of a lossy one and a
+  tile portrait's own texture; particle textures the same way (`particles.particle_webp`, review P2h m3);
   alpha lossless, the colour under transparent pixels kept (`exact`): where alpha is a mask, not transparency, the
   shader and the golden cards show that colour (without it P2h's first build drew the anomaly frame flat grey and the
   golden cards' stat gems washed out: 26 textures of 37.2; `exact` costs 2 %). Lossless: every other slot, which a
   shader reads as numbers (`_MaskTex`, `_LookupTex`, `_NoiseTex`, `_SpecTex`, `_FxTex`, `_AddTex`,
-  `_Layer1_FlowTex`, …); a texture any material reads that way stays lossless whichever material came first. 37.2:
+  `_Layer1_FlowTex`, …), and the colour slots a shader reads as data (`export.DATA_IN_COLOR_SLOTS`, review P2h m2:
+  `Custom/Selection/Highlight` `_MainTex`, the outline's mask; `Custom/BaconLeaderboardArmor` `_MainTex`, the armor
+  bar's ramp; `FX/CommonFX` `_SecondTex`, noise); a port of a shader that reads a colour slot as numbers adds its row
+  there. A `retexture` in place of a lossless texture is lossless; a texture any material reads as data stays lossless
+  whichever material came first. Verify holds the same rules and a `quality` from 85 (`manifest.QUALITY_FLOOR`: the
+  portraits', the renders' and the scene's numbers, QA P2h Q3). 37.2:
   18.0 of the 18.7 MB of lossless textures are pictures, 5.2 MB at q90 (4.0 MB at q85). q90 rather than q85: the table's 1024 px texture spans the screen at 4K (about x3.75), and the particles'
   main textures were q90 already, so one quality holds for the pool. The client's pictures are DXT1/DXT5: the WebP
   is of the decoded picture, which is what the game shows.
@@ -609,6 +635,51 @@ Actors in practice:
   state (`Bacon_Single_Victory1_Intro`...) ends in the pose of the frame, swords, wings and crown; the idle state
   loops. The hero goes to `TwoScoop/Root/HeroBone` (`BaconTwoScoop.m_heroBone`); `VictoryBanner` ("1st Place") and the
   rating texts are UberText switched on by the code.
+- **Outline of a state** (P2i, handover P4h): an actor's `HighlightState` behaviour (`*/CardStateMgr/Highlight`)
+  lists `m_HighlightStates` = `[{m_StateType, m_Material: {material: id} | null, m_Offset}]`, the client's actor
+  states (`ActorStateType`, a code enum whose names are not read). The minion on the board: 2 and 28
+  `GenFX_HighlightWhite`, 3 `GenFX_HighlightRed`, 4-6 and 50 `HighlightGreenInPlay`, 7 its mouse-over, 10
+  `HighlightYellow`, 26/27 orange, 38/39 purple, 43/44 rush green, 45/46 movable, 51/52 Titan blue, and **47
+  `HighlightAutoAttackingInPlay`**: by its name the auto-attacking minion of Battlegrounds combat, the red ragged
+  glow of the video (842-880 s). All are `Custom/Selection/Highlight`: `_MainTex` the mask the outline is cut by
+  (the code renders the card's silhouette there, `HighlightRender` on `Highlight_Card_Plane`; the shader is not
+  read), `_FlareTex` the lines that make the edge ragged, the colour and intensity in `colors`/`floats`. The plane
+  stands at `Highlight_Card_Plane` of the actor (`m_RenderQueueOffset` 3000 in the behaviour). Which state the code
+  sets when is code: 47 for the attacker is the name's reading, not a read rule. The silhouette in `_MainTex` (the
+  client's `HighlightRender`, read for its numbers): the actor's renderers (with `HighlightSilhouetteInclude`, without
+  `HighlightExclude`) drawn flat grey by an orthographic camera into a one-channel texture of 256 px at render size 1,
+  in four passes at 0.3, 0.3, 0.5 and 1 of that size, the camera's half height shrunk by 0.2, 0.25 and 0.01 and grown
+  by 0.05 (times the plane's world scale), each blended into the last with a multi-sample blur (1.25, 1.25, 1, then a
+  blur of offsets 1.5); the result, mask-blended at 0.8, is the soft mask the outline is cut by. The programs of
+  `Custom/Selection/Highlight`, `Hero/AddMultiply/AddMultiply` and `Hero/Additive/AdditivePower` are not read (P2i:
+  the next pipeline package).
+- **Deity sigil** (`hero.deity`, `Card_Play_Hero_Deity_Sigil`, P2i): the stone medallion over a hero (`Sigil_Deity`:
+  an eye with tentacles; video 20.5 s and 34-190 s over ours, 858 s in combat, 880.6 s over the opponent's). It is
+  the actor of an entity with `BACON_DEITY_SIGIL` (tag 4922), an objective in its player's secret zone: the client's
+  code picks this prefab for such an entity and lays it out as a secret, the first card at the zone's own place
+  (`layout.zones.Zone_Friendly_Secret` (-7.786, 0.528, -6.946), `Zone_Opposing_Secret` (-7.754, 0.528, -0.071)) plus
+  the hero frame's secret zone offset (`CustomHeroFrameBehaviour`, code, not read). An actor template: the scene puts
+  its root at that place. `Deity_Medallion` (the disc: `Card_HeroPower_HeroClass` rim and `Card_InPlay_Sigil_Deity_mat`,
+  and its shadow) is exported visible, without its Animator (`animate = false`: it plays the hero trigger's
+  controller, whose clips move only nodes of `Card_Play_Hero_Trigger`); its FSM's `Spawn` state shows it in the
+  client, with the `FX_StarBurst` and `RootShadowVFX` systems (listed in `particles`, not exported as an effect) and
+  the progress text `ProgressText` ("0/3", off). The picture is the prefab's own (no portrait slot): one sigil for
+  every deity; which Old God the lobby has is the game entity's `BACON_GLOBAL_OLD_GOD_DBID` (4902), the banner's
+  medallion. A replay needs the sigil entity (or that tag) to show it.
+- **Hero backplates in combat** (P2i): `boards.combat` carries `Bacon_Wrapper/Bacon/Board_BRM/HeroBackPlate_player`
+  (`HeroBackplateA`, white marble) and `HeroBackPlate_opponent` (`HeroBackplateB`, orange marble), hidden
+  (`visible: false`): the prefab keeps them off and nothing switches them on (no field of `BaconBoard` or the board
+  skin, no FSM or clip of the pack, no line of the client's code names them), and `Default_C_Board` has no plates of
+  its own, so the client's default combat board shows none. The video's board skin shows the orange plate in a
+  knocked-out opponent's socket (880.2-881.2 s): a scene that follows the video shows `HeroBackPlate_opponent` there.
+- **The heroes not chosen leave** (`effects.hero.choice.out`, `Card_Play_Hero_Death`, P2i; video 7.85-8.2 s: white
+  flat shards and cyan streaks where the three other cards stood, after they faded at 7.6-7.75). After Confirm the
+  client's code starts the DEATH spell (type 5) of each hero choice actor it does not keep; `Bacon_Leaderboard_Hero`
+  takes its spells from `Card_Play_Bacon_Hero_SpellTable`, whose DEATH is this prefab: the hero frame's debris
+  (`FX_SubFrameHeroDebris`: opaque mesh shards, its main texture slot empty in the client, so `white: true`), gold and
+  red glass shards and the `HeroTrace` sparks, 6 systems, 4 s, none looping. Play it at each card that leaves.
+- A particle material whose main texture slot the client leaves empty says `white: true` (`tex` null): Unity samples
+  its white texture, the colour is the tint alone; verify takes it as drawn.
 
 ### layout.json
 
@@ -744,8 +815,10 @@ P2f m6, K3a m10); the summary adds `clipFiles`.
 
 `hp_assets.verify` checks the section with the rest of the pack: every scene file is listed (the pack's "unlisted file"
 rule covers `scene/`) and its sha256 matches; textures decode to their `w` x `h`, are lossy WebP exactly when they
-carry `quality`, and a texture in a slot outside `COLOR_SLOTS` is lossless (P2h); each mesh binary fits its layout and
-its indices stay below `vcount`; every id a node, material, animation, FSM key or `attach` names exists; no reference
+carry `quality`, that `quality` is from 85, and a texture in a data slot (`export.data_slot`: outside `COLOR_SLOTS`, or
+a (shader, slot) of `DATA_IN_COLOR_SLOTS`) is lossless (P2h, P2i); a `retexture` in place of a lossless texture is
+lossless; each mesh binary fits its layout and its indices stay below `vcount` (its `.br`/`.gz` with the pack's
+copies); every id a node, material, animation, FSM key, `attach` or a behaviour's `{material}` names exists; no reference
 was left unresolved; sources are client objects only (`<bundle>:<name>` or the engine's built-in resources, never
 `hsjson:`, `derived:`, `wiki:`, `mesh:`); a texture with `error`, a material with `missingTex`, an FSM parameter with
 `error` or an `unsupported` clip fail. Animators: a controller that did not decode, a state's clip missing from

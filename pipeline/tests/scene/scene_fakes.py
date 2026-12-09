@@ -44,6 +44,7 @@ class FakeUnity:
         self.classes: dict[int, str] = {}
         self.reads: dict[int, object] = {}
         self.meshes: dict[int, MeshArrays] = {}
+        self.guids: dict[int, str] = {}  # path id -> the bundle container's key (a portrait's GUID)
         self.unresolved: set[str] = set()
         self.next_id = 1000
 
@@ -76,6 +77,9 @@ class FakeUnity:
 
     def label(self, obj) -> str:
         return f"{self.file.name}:{self.name_of(obj)}"
+
+    def guid_of(self, obj) -> str | None:
+        return self.guids.get(obj.path_id)
 
     def script_class(self, obj) -> str:
         return self.classes.get(obj.path_id, "?")
