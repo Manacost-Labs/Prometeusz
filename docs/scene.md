@@ -598,8 +598,10 @@ client's data:
   with sigil lines draws the medallions only where they are: ours from its `E` line (turn 1) on, the opponent's in the
   combat it is revealed in (an opponent without one has none: P1c found sigils in 10 of 15 lobbies with a Deity, and the
   header's Deity alone would draw them all); it goes with its `X` (with the opponent's table, as its hero: review P4k m2,
-  never over Bob as the table turns back). Our sigil is a secret of ours: no trinket. A file without sigil lines (before
-  P1c) draws by `deityDbfId` as above, always light, with no number.
+  never over Bob as the table turns back). Our sigil is a secret of ours: no trinket. A file whose header says it writes
+  the sigil (`deitySigils`, P4m; review P4l m1) goes by its sigil lines even when it has none: no medallion then (a
+  lobby whose Deity shows none). An older file without sigil lines (before P1c, no `deitySigils`) draws by
+  `deityDbfId` as above, always light, with no number.
   - **Dark** (`used`): the Deity awoke in this combat (`exhausted`: `EXHAUSTED` 1 in a combat step; the tavern's 1 -> 0
     of every turn is left out, docs/hpr.md). The medallion turns over to its dark face by the root's clip
     `HeroPower_Used` and back by `HeroPower_Restore` as the sigil resets (`DEITY_FLIP`, clips.json: rotation and height;

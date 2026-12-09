@@ -519,6 +519,19 @@ describe("the Deity's medallion by the file's sigil (P1c; recording 156-166, 198
     expect(at(steps, 5)).toEqual([true, false]);
   });
 
+  it("a file that says it writes the sigil (header deitySigils) draws none without one, the header's Deity notwithstanding (review P4l m1)", () => {
+    const plain = lines().filter((l) => !l.includes('BG_OldGod') && !/^V (3|12) /.test(l) && l !== 'X 12');
+    const file = (summary: object): StepScenes => new StepScenes(replayOf(['HPR4', JSON.stringify({ kind: 'battlegrounds', summary: { mode: 'Battlegrounds', deityDbfId: 132532, ...summary }, events: plain.length }), ...plain].join('\n') + '\n'));
+    const written = file({ deitySigils: true });
+    for (let i = 0; i < written.count; i++) expect(at(written, i), `step ${String(i)}`).toEqual([false, false]);
+    // An older file (no field, or false) keeps the header's Deity.
+    for (const old of [file({}), file({ deitySigils: false })]) expect([at(old, 1), at(old, 2)]).toEqual([[true, false], [true, true]]);
+    // With its sigils it goes by them, as without the field.
+    const events = lines();
+    const sigils = new StepScenes(replayOf(['HPR4', JSON.stringify({ kind: 'battlegrounds', summary: { mode: 'Battlegrounds', deityDbfId: 132532, deitySigils: true }, events: events.length }), ...events].join('\n') + '\n'));
+    expect(kinds(sigils).map((_, i) => at(sigils, i))).toEqual(kinds(game()).map((_, i) => at(game(), i)));
+  });
+
   it("the tavern's EXHAUSTED 1 -> 0 (with a Discover between) never turns it over", () => {
     const events = lines([], false);
     events.splice(events.indexOf('V 3 EXHAUSTED 0'), 1, 'V 3 EXHAUSTED 1', 'C DISCOVER BG34_BlackMarket BGS_004,BGS_039', 'c BGS_004',

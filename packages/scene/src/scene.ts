@@ -141,7 +141,10 @@ export class StepScenes {
     this.replay = replay;
     this.stars = stars;
     const summary = replay.header.summary;
-    this.contexts = frameContexts(replay.steps, cards, summary?.mode === 'Duos', summary?.tribes ?? [], summary?.deityDbfId !== undefined, sigilsOf(replay.steps));
+    this.contexts = frameContexts(
+      replay.steps, cards, summary?.mode === 'Duos', summary?.tribes ?? [], summary?.deityDbfId !== undefined, sigilsOf(replay.steps),
+      summary?.deitySigils === true,
+    );
     const normal = new Map<string, string>();
     for (const [id, info] of Object.entries(cards ?? {})) if (info?.golden) normal.set(info.golden, id);
     this.normalOf = (golden) => normal.get(golden) ?? null;
