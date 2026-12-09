@@ -6,7 +6,7 @@ import type { BgStep } from '@hearthpulse/hpr';
 import type { Lane, Val } from '../choreo.ts';
 import type { Ease } from '../easing.ts';
 import { FRIENDLY_HERO } from '../layout.ts';
-import type { GlobalProp, NumProp, Obj, SceneState, StepProp } from '../model.ts';
+import type { GlobalProp, HeroLook, NumProp, Obj, SceneState, StepProp } from '../model.ts';
 import { CLIENT, VIDEO } from '../timings.ts';
 import { unproject } from './layout.ts';
 import { KEYS, PLACE_PIECES, placeOf, roleOf } from './objects.ts';
@@ -22,15 +22,55 @@ export interface TrackSink {
 
 const isScreen = (o: Obj): boolean => o.kind === 'screen' || o.kind === 'choice';
 
+/** When the k-th reroll of the hero choice is pressed (ms into its step). */
+export function rerollAt(k: number): number {
+  return SCREEN_MS.reroll.first + k * SCREEN_MS.reroll.each;
+}
+
+/** When the hero is picked: after the rerolls of the file's `H` lines, if any. */
+export function heroPickAt(rerolls: number): number {
+  return rerolls === 0 ? SCREEN_MS.heroPick : Math.max(SCREEN_MS.heroPick, rerollAt(rerolls - 1) + SCREEN_MS.reroll.swap + SCREEN_MS.reroll.pick);
+}
+
+/** An offered hero's look by the fields of its object (`screenObjects`). */
+function lookOf(o: Obj): HeroLook {
+  return { cardId: o.cardId, armor: o.armor, price: o.attack, left: o.health, locked: o.rank === 1 };
+}
+
 /**
- * The hero choice comes in, every hero with its armor; the pick lights the hero, empties the Reroll plates and turns
- * Confirm blue: nothing of the pick shows before it.
+ * The rerolls of an offered hero (its `history`): its slot as offered from the start, then at each reroll's swap every
+ * slot's token shows the new number and the rerolled slot its new hero, armor and plate (empty once its rerolls are
+ * used: a moment before the swap, 3.600 against 3.750).
+ */
+function rerolls(b: TrackSink, key: string, z: Obj): void {
+  const looks = [...(z.history ?? []), lookOf(z)];
+  const { swap, plate } = SCREEN_MS.reroll;
+  const props = [['cardId', 'cardId'], ['armor', 'armor'], ['attack', 'price'], ['rank', 'locked']] as const;
+  for (let k = 1; k < looks.length; k++) {
+    const a = looks[k - 1] as HeroLook;
+    const c = looks[k] as HeroLook;
+    const at = rerollAt(k - 1) + swap;
+    for (const [prop, field] of props) {
+      const from = prop === 'rank' ? (a.locked ? 1 : 0) : a[field];
+      const to = prop === 'rank' ? (c.locked ? 1 : 0) : c[field];
+      if (from !== to) b.add(key, prop, at, 0, from, to, 'step', 'choice');
+    }
+    if (a.left !== c.left) b.add(key, 'health', c.left === 0 && a.cardId !== c.cardId ? at - swap + plate : at, 0, a.left, c.left, 'step', 'choice');
+  }
+}
+
+/**
+ * The hero choice comes in, every hero with its armor; its rerolls (the file's `H` lines) turn slots into other heroes
+ * one after another; the pick lights the hero, empties the Reroll plates and turns Confirm blue: nothing of the pick
+ * shows before it.
  */
 function heroIn(b: TrackSink, keys: readonly string[]): void {
-  const at = SCREEN_MS.heroPick;
+  const count = Math.max(0, ...keys.map((k) => b.next.objects[k]?.history?.length ?? 0));
+  const at = heroPickAt(count);
   for (const key of keys) {
     const z = b.next.objects[key] as Obj;
     b.add(key, 'alpha', 0, SCREEN_MS.heroIn, 0, 1, 'outQuad', 'choice');
+    if (z.history) rerolls(b, key, z);
     if (z.used) b.add(key, 'used', at, 0, false, true, 'step', 'choice');
     if (z.tier !== 0) b.add(key, 'tier', at, 0, 0, z.tier, 'step', 'choice');
   }
@@ -250,6 +290,11 @@ export function choreoScreens(b: TrackSink, step: BgStep): void {
   const left = gone.filter(heroScreen);
   heroOut(b, left);
   turnSign(b, step, left.length > 0);
+  // The Deity's medallion comes over our hero as the table lights up after the hero choice.
+  const deity = KEYS.deity('L');
+  if (left.length > 0 && b.next.objects[deity] && !(deity in b.prev.objects)) {
+    b.add(deity, 'alpha', SCREEN_MS.intro.light + SCREEN_MS.deityIn.after, SCREEN_MS.deityIn.fade, 0, 1, 'linear', 'choice');
+  }
   choiceSigns(b, fresh, gone);
   const cards = (keys: string[]): string[] => keys.filter((k) => b.next.objects[k]?.kind === 'choice' || b.prev.objects[k]?.kind === 'choice');
   discoverIn(b, cards(fresh), choice?.picked ?? []);

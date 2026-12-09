@@ -9,6 +9,8 @@ import { boardTurnAt, sceneAt, type Timeline } from '../choreo.ts';
 import { OPPOSING_PLAY } from '../layout.ts';
 import type { Obj, SceneState } from '../model.ts';
 import { CLIENT, KIND_MS, PART, STARS_FSM, VIDEO } from '../timings.ts';
+import { roleOf } from '../screens/objects.ts';
+import { SCREEN_MS } from '../screens/timings.ts';
 import { hashOf, STEP, type Motion, type Vec3 } from './emit.ts';
 import type { MotionOf, Place } from './world.ts';
 
@@ -361,6 +363,13 @@ function build(tl: Timeline, step: BgStep, index: number, times: FxTimes): FxEve
   for (const o of Object.values(next.objects)) {
     // After a turn of the table (a triple at the start of a turn): over the tavern (QA K3b Q11).
     if (o.kind === 'hand' && o.golden && !(o.key in prev.objects) && !merged.has(o.key)) add('triple.merge', o.key, turn ?? 0, placeOf(o), { run: 'hand' });
+  }
+
+  // Confirmed: the heroes not picked break up where they stood (`hero.choice.out`, the DEATH spell of the hero choice's
+  // actors, P2i): white flakes and cyan sparks from 7.85 s, as the cards are gone (7.6-7.7).
+  for (const [key, a] of Object.entries(prev.objects)) {
+    if (roleOf(key) !== 'hero' || a.used || key in next.objects) continue;
+    add('hero.choice.out', key, SCREEN_MS.choiceOut, placeOf(a));
   }
 
   // The combat's end: the hero's hit by the damage, and a hero knocked out by it.

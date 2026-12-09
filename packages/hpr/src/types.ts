@@ -115,9 +115,19 @@ export type BgChange =
   /** `L`: a leaderboard row. */
   | { kind: 'leader'; slot: number; heroCardId: string; place: number; health: number; armor: number; tier: number;
       local: boolean }
+  /**
+   * `H slot card left price lock` (Hearthpulse P1b, a lobby with hero rerolls or a locked hero): slot `slot` (1-16, the
+   * option's place in the `C HERO` that follows) of our hero choice shows `cardId`; `left` rerolls the slot still has,
+   * `price` the number on the reroll tokens, `locked` a hero offered locked. Every slot when the choice is offered, then
+   * each slot that changed at a reroll and at the pick, all before the `C HERO`: the changes of the hero choice's step.
+   */
+  | { kind: 'heroSlot'; slot: number; cardId: string; left: number; price: number; locked: boolean }
   /** `b` (format 6): a beat inside a combat step; 0 stands for `-`. Not produced before format 6 is read. */
   | { kind: 'beat'; beat: 'ATTACK' | 'TRIGGER' | 'POWER' | 'DEATHS'; source: number; target: number;
       keyword: string | null };
+
+/** An `H` line: a slot of our hero choice. */
+export type BgHeroSlot = Extract<BgChange, { kind: 'heroSlot' }>;
 
 /** A frame and the lines applied after the frame before it and up to it, in file order. */
 export interface BgStep {
@@ -134,6 +144,13 @@ export interface ReplayHeaderJson {
     mode?: string; heroCardId?: string; placement?: number;
     /** The lobby's minion types (Battlegrounds): `BEAST`, `DEMON`, … as Hearthpulse writes them; empty when not read. */
     tribes?: string[] | null;
+    /**
+     * The lobby's Deity (Hearthpulse P1b): the game entity's `BACON_GLOBAL_OLD_GOD_DBID` and its card id when the app's
+     * card data knows it; absent when the lobby has none or the app did not write them. A value of another form is left
+     * out (the file still reads).
+     */
+    deityDbfId?: number;
+    deityCardId?: string;
     [key: string]: unknown;
   };
 }

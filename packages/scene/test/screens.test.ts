@@ -12,12 +12,13 @@ import { Digits, TONES } from '../src/render/numbers.ts';
 import { sectionKit, type SecInstance, type SecScene } from '../src/render/section.ts';
 import { templatesOf } from '../src/render/needs.ts';
 import { readPortraits } from '../src/render/portraits.ts';
-import { neededTemplates, skinHero, StepScenes } from '../src/scene.ts';
+import { neededTemplates, skinHero, StepScenes, textureUrls } from '../src/scene.ts';
 import { cornerPoseInto, newCornerPose, ScreenActor } from '../src/screens/actors.ts';
 import { eulerQuat, sample, type Clip, type ClipKey } from '../src/screens/clips.ts';
 import { cornerClipFiles, loadCornerClips, SCREEN_ACTORS, SCREEN_SPELLS, screenKit, type CornerRig, type ScreenKit } from '../src/screens/kit.ts';
 import { CONFIRM_AT, DISCOVER, HERO_ROW, PLACE_ROOT, PREVIEW, unproject, VIDEO_H, VIDEO_W } from '../src/screens/layout.ts';
-import { KEYS, placeOf, placementOf, previewObject, roleOf, screenProbes } from '../src/screens/objects.ts';
+import { heroRerolls, KEYS, placeOf, placementOf, previewObject, roleOf, screenProbes } from '../src/screens/objects.ts';
+import { heroPickAt, rerollAt } from '../src/screens/choreo.ts';
 import { minionTypesKey, textPicture, TEXT } from '../src/screens/text.ts';
 import { SCREEN_MS } from '../src/screens/timings.ts';
 import { PAUSE, SPAWN_IN, VIDEO } from '../src/timings.ts';
@@ -197,6 +198,151 @@ describe('the hero choice (recording 0:01-0:09)', () => {
     expect(sceneAt(tl, light - 1).objects[KEYS.dim]?.alpha).toBe(1);
     expect(sceneAt(tl, light + SCREEN_MS.intro.fade).objects[KEYS.dim]).toBeUndefined();
     expect(Object.keys(sceneAt(tl, tl.duration).objects).some((k) => k.startsWith('screen:'))).toBe(false);
+  });
+});
+
+/** The example of Hearthpulse's docs/match-replay.md (2026-12-08 game 1): slot 2 rerolled, slot 3 picked; 1 and 4 locked. */
+const REROLL_LINES = [
+  'H 1 BG36_HERO_105 1 0 1', 'H 2 TB_BaconShop_HERO_39_SKIN_F 1 0 0', 'H 3 BG20_HERO_201_SKIN_B 1 0 0', 'H 4 BG31_HERO_802 1 0 1',
+  'H 1 BG36_HERO_105 1 1 1', 'H 2 TB_BaconShop_HERO_55_SKIN_E 0 1 0', 'H 3 BG20_HERO_201_SKIN_B 1 1 0', 'H 4 BG31_HERO_802 1 1 1',
+  'C HERO - BG36_HERO_105,TB_BaconShop_HERO_55_SKIN_E,BG20_HERO_201_SKIN_B,BG31_HERO_802', 'c BG20_HERO_201_SKIN_B',
+  'E 1 L PLAY 0 BG20_HERO_201_SKIN_B HERO HEALTH=30', 'T 1 10',
+];
+const NO_H = REROLL_LINES.filter((l) => !l.startsWith('H '));
+
+describe('the hero choice\'s reroll tokens by the file\'s H lines (P1b; recording 3.27-3.75)', () => {
+  const info = (armor: number): CardInfo => ({ attack: 0, health: 30, golden: null, mechanics: [], armor });
+  const cards = { BG36_HERO_105: info(12), TB_BaconShop_HERO_39_SKIN_F: info(18), TB_BaconShop_HERO_55_SKIN_E: info(10), BG20_HERO_201_SKIN_B: info(15), BG31_HERO_802: info(20) };
+  const steps = new StepScenes(synthetic(REROLL_LINES), cards);
+  const s = steps.snapshot(0);
+  const hero = (st: { objects: Record<string, Obj> }, i: number): Obj => st.objects[KEYS.hero(i)] as Obj;
+
+  it('the plan of the lines: the offer before the reroll, the pick\'s options last; null when they do not describe the choice', () => {
+    const replay = synthetic(REROLL_LINES);
+    const lines = replay.steps[0]?.changes.filter((c) => c.kind === 'heroSlot') ?? [];
+    const options = replay.steps[0]?.frame.choice?.options ?? [];
+    const plan = heroRerolls(options, lines);
+    expect(plan?.before.map((b) => b.map((l) => [l.cardId, l.price, l.left, l.locked]))).toEqual([
+      [['BG36_HERO_105', 0, 1, true]], [['TB_BaconShop_HERO_39_SKIN_F', 0, 1, false]], [['BG20_HERO_201_SKIN_B', 0, 1, false]], [['BG31_HERO_802', 0, 1, true]],
+    ]);
+    expect(plan?.last.map((l) => [l.cardId, l.price, l.left, l.locked])).toEqual([
+      ['BG36_HERO_105', 1, 1, true], ['TB_BaconShop_HERO_55_SKIN_E', 1, 0, false], ['BG20_HERO_201_SKIN_B', 1, 1, false], ['BG31_HERO_802', 1, 1, true],
+    ]);
+    // Only the offer: no reroll, the slots as offered.
+    expect(heroRerolls(options.map((o, i) => (i === 1 ? 'TB_BaconShop_HERO_39_SKIN_F' : o)), lines.slice(0, 4))?.before.every((b) => b.length === 0)).toBe(true);
+    // Two rerolls of one slot whose price stays (a slot written again closes a reroll), and one of another slot.
+    const two = heroRerolls(['A2', 'B1'], [
+      { kind: 'heroSlot', slot: 1, cardId: 'A0', left: 2, price: 0, locked: false }, { kind: 'heroSlot', slot: 2, cardId: 'B0', left: 2, price: 0, locked: false },
+      { kind: 'heroSlot', slot: 1, cardId: 'A1', left: 1, price: 0, locked: false }, { kind: 'heroSlot', slot: 2, cardId: 'B1', left: 1, price: 0, locked: false },
+      { kind: 'heroSlot', slot: 1, cardId: 'A2', left: 0, price: 0, locked: false },
+    ]);
+    expect(two?.before.map((b) => b.map((l) => l.cardId))).toEqual([['A0', 'A1', 'A1'], ['B0', 'B0', 'B1']]);
+    expect(heroRerolls(options, [])).toBeNull();
+    expect(heroRerolls(options, lines.slice(0, 3))).toBeNull();
+    expect(heroRerolls(options, lines.slice(0, 4))).toBeNull();
+  });
+
+  it('the snapshot at the pick: the number 1 on every token, the rerolled slot\'s plate empty, two heroes locked, the slots before as history', () => {
+    expect([0, 1, 2, 3].map((i) => [hero(s, i).cardId, hero(s, i).armor, hero(s, i).attack, hero(s, i).health, hero(s, i).rank])).toEqual([
+      ['BG36_HERO_105', 12, 1, 1, 1], ['TB_BaconShop_HERO_55_SKIN_E', 10, 1, 0, 0], ['BG20_HERO_201_SKIN_B', 30, 1, 1, 0], ['BG31_HERO_802', 20, 1, 1, 1],
+    ].map(([id, armor, ...rest]) => [id, id === 'BG20_HERO_201_SKIN_B' ? 0 : armor, ...rest]));
+    expect(hero(s, 1).history).toEqual([{ cardId: 'TB_BaconShop_HERO_39_SKIN_F', armor: 18, price: 0, left: 1, locked: false }]);
+    expect(hero(s, 0).history).toEqual([{ cardId: 'BG36_HERO_105', armor: 12, price: 0, left: 1, locked: true }]);
+  });
+
+  it('without H lines, as before: the free reroll\'s 0 on every token, no lock, no history', () => {
+    const plain = new StepScenes(synthetic(NO_H), cards).snapshot(0);
+    for (const i of [0, 1, 2, 3]) expect([hero(plain, i).attack, hero(plain, i).health, hero(plain, i).rank, hero(plain, i).history]).toEqual([0, 1, 0, undefined]);
+    // H lines that end on other heroes than the options are left out the same way.
+    const wrong = REROLL_LINES.map((l) => (l === 'H 2 TB_BaconShop_HERO_55_SKIN_E 0 1 0' ? 'H 2 TB_BaconShop_HERO_99 0 1 0' : l));
+    const off = new StepScenes(synthetic(wrong), cards).snapshot(0);
+    for (const i of [0, 1, 2, 3]) expect([hero(off, i).attack, hero(off, i).health, hero(off, i).rank, hero(off, i).history]).toEqual([0, 1, 0, undefined]);
+  });
+
+  it('the step: the offer, then at the swap the new hero and every token\'s 1; the plate empty a moment before; the pick after it', () => {
+    const tl = steps.timeline(0);
+    const swap = rerollAt(0) + SCREEN_MS.reroll.swap;
+    const before = sceneAt(tl, swap - 1);
+    expect([hero(before, 1).cardId, hero(before, 1).armor]).toEqual(['TB_BaconShop_HERO_39_SKIN_F', 18]);
+    expect([0, 1, 2, 3].map((i) => hero(before, i).attack)).toEqual([0, 0, 0, 0]);
+    expect(hero(sceneAt(tl, rerollAt(0) + SCREEN_MS.reroll.plate - 1), 1).health).toBe(1);
+    expect(hero(sceneAt(tl, rerollAt(0) + SCREEN_MS.reroll.plate), 1).health).toBe(0);
+    const after = sceneAt(tl, swap);
+    expect([hero(after, 1).cardId, hero(after, 1).armor]).toEqual(['TB_BaconShop_HERO_55_SKIN_E', 10]);
+    expect([0, 1, 2, 3].map((i) => hero(after, i).attack)).toEqual([1, 1, 1, 1]);
+    expect([0, 1, 2, 3].map((i) => hero(after, i).health)).toEqual([1, 0, 1, 1]);
+    // Locked from the start (the offer's lock).
+    expect([0, 1, 2, 3].map((i) => hero(sceneAt(tl, 0), i).rank)).toEqual([1, 0, 0, 1]);
+    // Nothing of the pick before it; the pick waits for the reroll.
+    const pick = heroPickAt(1);
+    expect(pick).toBeGreaterThan(swap);
+    expect(hero(sceneAt(tl, pick - 1), 2).used).toBe(false);
+    expect(hero(sceneAt(tl, pick), 2).used).toBe(true);
+    expect(sceneAt(tl, pick - 1).objects[KEYS.confirm]?.used).toBe(false);
+    expect(sceneAt(tl, pick).objects[KEYS.confirm]?.used).toBe(true);
+    // The step ends on its snapshot; without H lines it is as long as before.
+    const end = sceneAt(tl, tl.duration);
+    for (const i of [0, 1, 2, 3]) expect(end.objects[KEYS.hero(i)]).toEqual(s.objects[KEYS.hero(i)]);
+    expect(new StepScenes(synthetic(NO_H), cards).timeline(0).duration).toBe(new StepScenes(synthetic(['C HERO - BG36_HERO_105,TB_BaconShop_HERO_55_SKIN_E,BG20_HERO_201_SKIN_B,BG31_HERO_802', 'c BG20_HERO_201_SKIN_B', 'E 1 L PLAY 0 BG20_HERO_201_SKIN_B HERO HEALTH=30', 'T 1 10']), cards).timeline(0).duration);
+    expect(heroPickAt(0)).toBe(SCREEN_MS.heroPick);
+  });
+
+  it('the hero a reroll turned away is preloaded with the step\'s textures', () => {
+    const pack = { base: 'http://localhost/a/', artPattern: 'art/{cardId}.webp', artAlias: {}, artMissing: new Set<string>(), renders: null };
+    const urls = textureUrls(s, pack, (id) => id, 'ru');
+    expect(urls.some((u) => u.includes('TB_BaconShop_HERO_39_SKIN_F'))).toBe(true);
+    expect(urls.some((u) => u.includes('TB_BaconShop_HERO_55_SKIN_E'))).toBe(true);
+  });
+});
+
+describe("the Deity's medallion over the heroes (header deityDbfId, P1b; recording 9.3-900 s, 858, 880.6)", () => {
+  const lines = [
+    'C HERO - BG22_HERO_305,TB_BaconShop_HERO_01', 'c TB_BaconShop_HERO_01', 'E 1 L PLAY 0 TB_BaconShop_HERO_01 HERO HEALTH=30', 'T 1 10',
+    'E 3 B PLAY 1 BGS_004 MINION ATK=1 HEALTH=1 TECH_LEVEL=1', 'F 1 40', 'E 9 O PLAY 0 BG20_HERO_102 HERO HEALTH=30',
+    'E 10 O PLAY 1 BGS_004 MINION ATK=1 HEALTH=1', 'f WIN 0 0', 'T 2 70',
+  ];
+  const game = (deity: number | null): StepScenes => {
+    const header = { kind: 'battlegrounds', summary: { mode: 'Battlegrounds', ...(deity === null ? {} : { deityDbfId: deity }) }, truncated: false, events: lines.length };
+    return new StepScenes(replayOf(['HPR4', JSON.stringify(header), ...lines].join('\n') + '\n'));
+  };
+  const L = KEYS.deity('L');
+  const O = KEYS.deity('O');
+  const at = (steps: StepScenes, i: number): [boolean, boolean] => [L in steps.snapshot(i).objects, O in steps.snapshot(i).objects];
+
+  it("over our hero from the first turn on, over the opponent's in a combat only, never on the hero choice or over Bob", () => {
+    const steps = game(132532);
+    const kinds = steps.replay.steps.map((s) => s.frame.kind);
+    expect(kinds).toEqual(['Choice', 'TurnStart', 'CombatStart', 'CombatEnd', 'TurnStart']);
+    expect(kinds.map((_, i) => at(steps, i))).toEqual([[false, false], [true, false], [true, true], [true, true], [true, false]]);
+    // At the client's secret zones (P2i): within 5 px of the recording's medallions.
+    const [lx, ly] = px(steps.snapshot(2).objects[L] as Obj);
+    const [ox, oy] = px(steps.snapshot(2).objects[O] as Obj);
+    expect([Math.abs(lx - 958), Math.abs(ly - 720), Math.abs(ox - 960), Math.abs(oy - 118)].every((d) => d < 6)).toBe(true);
+    // No card under the cursor there.
+    expect(objectAt([steps.snapshot(2).objects[L] as Obj], lx, ly, VIDEO_W, VIDEO_H)).toBeNull();
+  });
+
+  it("without the header's Deity (an older file, a lobby without one) none, as before", () => {
+    const steps = game(null);
+    for (let i = 0; i < steps.count; i++) expect(at(steps, i)).toEqual([false, false]);
+  });
+
+  it("ours comes as the table lights up after the hero choice: faint at +300, whole at +400 (9.2 -> 9.3)", () => {
+    const tl = game(130610).timeline(1);
+    const { light } = SCREEN_MS.intro;
+    expect(sceneAt(tl, light + SCREEN_MS.deityIn.after - 1).objects[L]?.alpha).toBe(0);
+    expect(sceneAt(tl, light + SCREEN_MS.deityIn.after + SCREEN_MS.deityIn.fade).objects[L]?.alpha).toBe(1);
+  });
+
+  it("drawn by the pack's actor, nothing without it", () => {
+    const a = new ScreenActor(actorContext(kitOf()));
+    a.apply(obj(L));
+    expect(visibleMeshes(a)).toEqual(['Card_Play_Hero_Deity_Sigil/RootObject/Card_InPlay_Trigger/Deity_Medallion/Deity_Medallion_Mesh']);
+    const k = kitOf();
+    k.deity = null;
+    const none = new ScreenActor(actorContext(k));
+    none.apply(obj(L));
+    expect(visibleMeshes(none)).toEqual([]);
   });
 });
 
@@ -733,6 +879,7 @@ function kitOf(): ScreenKit {
   return {
     hero: {
       parts: [part('Bacon_Leaderboard_Hero/RootObject/Mesh')], frames: { default: [part('Bacon_HeroFrame_Default/Frame')] },
+      ribbon: [], locked: [part('Bacon_Leaderboard_Hero/RootObject/Mesh/Locked hero bg new')],
       plate: [part('Bacon_ButtonFrame')],
       health: [part('Bacon_Leaderboard_Hero/RootObject/HealthObject/Gem_Health')], healthText: new THREE.Matrix4(),
       reroll: [part('ButtonBack_Center_mesh')],
@@ -747,6 +894,7 @@ function kitOf(): ScreenKit {
     choiceBanner: { parts: [part('Mulligan_Banner_Choose/BannerMulligan')], text: new THREE.Matrix4() },
     choiceHide: { parts: [part('MulliganButton/Button_FloatyButton/GameObjectContainer/ButtonFloaty2_mesh')], text: new THREE.Matrix4() },
     cornerPaths: { tavern: [], combat: [] }, clips: new Map(),
+    deity: { parts: [part('Card_Play_Hero_Deity_Sigil/RootObject/Card_InPlay_Trigger/Deity_Medallion/Deity_Medallion_Mesh')], text: null },
   };
 }
 
@@ -823,6 +971,37 @@ describe('the screens\' actors', () => {
     expect(new THREE.Vector3().setFromMatrixPosition(price()[0]?.matrix ?? new THREE.Matrix4()).x).toBeCloseTo(-0.5);
     a.apply(obj(KEYS.hero(0), { armor: 12, tier: 1 }));
     expect(price()).toHaveLength(0);
+  });
+
+  it('the token\'s number by the file: 0 green, a price after a reroll white; a slot without rerolls left an empty plate; a locked hero the grey plate (P4k)', () => {
+    const k = kitOf();
+    if (!k.hero) throw new Error('kit');
+    k.hero.costText = new THREE.Matrix4().makeTranslation(-0.5, 0.2, 0);
+    const asked: string[] = [];
+    const ctx = actorContext(k, { 'armor.0': true, 'armor.1': true });
+    const text = ctx.text;
+    ctx.text = (q) => { asked.push(q); return text?.(q) ?? null; };
+    const a = new ScreenActor(ctx);
+    const tinted = (c: THREE.Color): number => {
+      let n = 0;
+      a.root.traverseVisible((ob) => {
+        if (ob instanceof THREE.Mesh && ((ob.material as THREE.ShaderMaterial).uniforms.color?.value as THREE.Color | undefined)?.equals(c)) n++;
+      });
+      return n;
+    };
+    a.apply(obj(KEYS.hero(0), { armor: 12, tier: 0, attack: 0, health: 1 }));
+    // (the armor's digits are white too: the price is the one more)
+    const white = tinted(TONES.plain);
+    expect(tinted(TONES.buffed)).toBe(1);
+    a.apply(obj(KEYS.hero(0), { armor: 12, tier: 0, attack: 1, health: 1 }));
+    expect(asked).toContain('armor.1');
+    expect([tinted(TONES.buffed), tinted(TONES.plain)]).toEqual([0, white + 1]);
+    expect(visibleMeshes(a)).toContain('BattlegroundsToken/Token');
+    a.apply(obj(KEYS.hero(0), { armor: 12, tier: 0, attack: 1, health: 0 }));
+    expect(visibleMeshes(a)).toEqual(['Bacon_ButtonFrame', 'Bacon_HeroFrame_Default/Frame', 'Bacon_Leaderboard_Hero/RootObject/Mesh', 'Hero_Armor/Armor/Armor_L_mesh']);
+    expect(visibleMeshes(a)).not.toContain('Bacon_Leaderboard_Hero/RootObject/Mesh/Locked hero bg new');
+    a.apply(obj(KEYS.hero(0), { armor: 12, tier: 0, attack: 1, health: 1, rank: 1 }));
+    expect(visibleMeshes(a)).toContain('Bacon_Leaderboard_Hero/RootObject/Mesh/Locked hero bg new');
   });
 
   it('an offered hero wears the frame of its rarity (P2g; video 0:02: Epic gold for N\'Zoth\'s skin, Default for Blackthorn)', () => {

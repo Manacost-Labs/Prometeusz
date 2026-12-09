@@ -116,10 +116,17 @@ await scene.show(1, { animate: true, speed: 2 });   // resolves when the step's 
   program is not read: speeds by the recording, 14:46).
 - An attacking minion is outlined in red from its rise to its impact (`Obj.outline`, recording 841-880, 1058-1061): a
   band about 13 px of a 150 px minion around its card's oval, under the card, its outer edge frayed into a dozen soft
-  glowing tongues that stream out (P4i): the client's highlight flare (`HighlightYellow`'s `_FlareTex`, GenFX_Lines),
-  stretched around the oval and moved by the idle clock (still under reduced motion). The client draws the card's
-  silhouette into `CardStateMgr/Highlight` (`HighlightState`, `Custom/Selection/Highlight`); the silhouette and the
-  attack's red are code, not in the pack: the band follows the oval of `Card_InPlay_Ally/Mesh` instead.
+  glowing tongues that stream out (P4i), stretched around the oval and moved by the idle clock (still under reduced
+  motion). Its look is the minion's highlight state 47, `HighlightAutoAttackingInPlay` (`Card_Play_Ally`'s
+  `HighlightState` table, P2i; P4k, `attackMaterial`): the flare is its `_FlareTex` (GenFX_Lines) at `_VflareSpeed` x
+  0.15 UV/s (P4i's speed), its widths P4i's (the state's `_UflareScale` / `_VflareScale` are the silhouette's: with them
+  the band's red was 17 % less than the video's at 858, with P4i's 3.5 % more); the band is `_HiColor`
+  x `_ColorIntensity` x `_Intensity` + `_Colorize` x 0.3, the tongues add `_Colorize` x `_FlareIntensity` (the program
+  is not read: допущение; 0.3 калибровка по видео: the band's core at 858 and 870 is R 221-230 with G and B 0-28, this
+  gives (222, 21, 25)). A pack
+  without the table draws P4i's reds with `HighlightYellow`'s flare. The silhouette the client draws into
+  `CardStateMgr/Highlight` (`Custom/Selection/Highlight`) is not read either (P2j): the band follows the oval of
+  `Card_InPlay_Ally/Mesh`.
 - Gold: `n/m` in its plaque and the coins of `Resource_Coin` in the rack from the bone `ManaCrystalMgr`, ten at most,
   30 px apart: the spent ones dull (0.44 of a bright one, recording 0/6 and 16/19).
 - Trinkets stand in the client's zones (`Zone_Friendly_BG_Trinket1/2`, scale 0.7; the quest reward in its own zone) as
@@ -452,7 +459,11 @@ Where the recording and the client's data part, the scene follows the recording 
   hs-assets-next), with the clip's wobble (`SPAWN_IN_TURN`: one of its three variants per offer by the card's id, where
   the FSM draws at random; P4i); not the dust at 0.8 s (none in 659.3-660.5).
 - `hero.death`'s dust wave, rubble, glowing debris and the smoke left on the crater are not drawn (`NOT_SEEN`,
-  `fx/world.ts`): 880.25-881.15 shows the debris, the flare and a few sparks only.
+  `fx/world.ts`): 880.25-881.15 shows the debris, the flare and a few sparks only. A hero's hit of 5-14 draws no big
+  soft orange motes falling under the socket (`hero.impact`'s `FX_Sparks2_new`, 2 s): the table is clean there from
+  +300 in the recording (231.95, 545.57, 879.75); they were QA P4i's "yellow haze" (+100..+765; P4k).
+- A purchase's coin bursts at Bob 0.2 s after the card is in the hand (`PART.buyCoin` 197: калибровка по видео, 2100
+  -> 2112; P4i's 230 was 33 ms late, QA P4i; P4k).
 - The `material` op (the triple's glow `_Intensity`) is not drawn: its glow is the particles of `triple.merge/spawn`.
 - A triple's copies are matched by cards.json (the normal card whose `golden` the hand card is), else by `<id>_G`.
 - The attacker's outline is the card's oval, not the client's silhouette (code), in the recording's red.
@@ -514,12 +525,40 @@ client's data:
 
 - **Hero choice** (`Choice` step, `HERO`): the offered heroes (`hero.choice`) with their ribbons and names, the armor
   shield with its number from the start (the hero the file shows its own, the others cards.json's `armor`, P2h; none at
-  0 or unknown: no empty shield), Reroll with its token until the pick, the free reroll's green 0 on the token (its
-  `CostText`, the armor's picture of 0 tinted; the price after a reroll is not in the file), its word kept right of the
-  token ("Заменить" shrinks into the room; P4i), the banner with the lobby's minion types under its title (the
+  0 or unknown: no empty shield), Reroll with its token until the pick, the number on the token at its `CostText` (the
+  armor's picture of it: the free reroll's 0 green, a price after a reroll white, recording 0:02 and 3.75), its word
+  kept right of the token ("Заменить" shrinks into the room; P4i), the banner with the lobby's minion types under its title (the
   header's `summary.tribes`; the banner is no card: its `words` hold the picture's key, `cardAt` finds nothing there),
   Confirm grey until the pick and blue after it, the table darkened; after the pick the others go and the picked hero
-  comes down onto ours.
+  comes down onto ours. The heroes not picked break up where they stood (`hero.choice.out`, P2i: the DEATH spell of the
+  choice's actors, the frame's debris, glass shards and sparks) 0.25 s into the step after the choice, as the
+  recording's flakes and sparks show from 7.85 s (калибровка по видео); drawn over the dark (`ORDER_OVER_DIM`), as
+  they are bright over the dark table there.
+- **Rerolls and locked heroes** (the file's `H` lines, Hearthpulse P1b; P4k): `heroRerolls` reads the step's lines
+  into the slots as offered, before each reroll and at the pick (the `C HERO`'s options; lines that end on other heroes,
+  or miss a slot of the offer, are left out: the step is drawn as without them). Each offered hero's object carries its
+  token's number (`attack`), its rerolls left (`health`: 0, the plate empty), its lock (`rank` 1) and its slot before
+  each reroll (`history`, whose heroes load with the step's textures). In the step the heroes show as offered; the
+  k-th reroll is pressed at `rerollAt(k)` (0.5 s, then every 0.9 s: ours), the rerolled slot's plate empties 0.333 s
+  later when its rerolls are used and at 0.483 s it turns into the new hero with its armor while every token shows
+  the new number (калибровка по видео: press 3.267, plate 3.600, swap 3.750); the pick comes 0.6 s after the last swap
+  (`heroPickAt`), at 1 s as before without rerolls. The blue-white glow over the rerolled portrait (3.383-4.6) is a
+  spell the pack does not hold: not drawn. A hero offered locked shows the grey plate with the padlock in its ribbon's
+  place (`Locked hero bg new`: the ribbon's mesh, place and shader; which node the client switches on is not read, and
+  no recording shows a locked choice: не сверено); its token follows its line as any other's (the log keeps `left` for
+  locked slots too). Without `H` lines: every token's green 0, no lock, as before.
+- **The Deity's medallion** (P4k; the header's `deityDbfId`, Hearthpulse P1b): `hero.deity` (`Card_Play_Hero_Deity_Sigil`,
+  P2i; `Deity_Medallion` on, as its FSM's `Spawn` switches it) at the client's secret zones (`SECRET_ZONE`), over our
+  hero from the first turn on and over the combat opponent's in a combat, never over Bob and not on the hero choice
+  (the banner draws its own, as before). The recording shows it there the whole game (scanned every 6 s: ours from 9.3 s,
+  the opponent's in every combat, 858 s, still at 880.6 s over the exploded hero's socket); the zones project within 5
+  px of it (961, 725 / 964, 112 against 958, 720 / 960, 118: the hero frame's own offset of the zone is not read). One
+  sigil for every Deity: the prefab's own texture (`Sigil_Deity`), no portrait slot (P2i), so the Deity's id only says
+  there is one. Ours fades in 300-400 ms after the table lights up (9.2 -> 9.3; калибровка по видео). Not drawn, for
+  want of data: its spawn (cut out of the recording), its dark "used" state and its progress (`ProgressText`, "1/3"),
+  which the recording shows at times (156, 300, 516, 852 s): they are the state of the sigil's entity
+  (`BACON_DEITY_SIGIL`, its player's secret zone), which the file does not hold (handover P4k: what P1c should write).
+  A file without `deityDbfId` (before P1b, or a lobby without a Deity) draws none.
 - **The minion types' picture** (contract with the pipeline, review P4i m4): `heroChoice.minionTypes.<KEYS>`, `<KEYS>`
   the file's keys upper-cased, once each, sorted ordinal (`ABERRATION,DEMON,ELEMENTAL,QUILBOAR,UNDEAD`), joined by
   commas, whatever order the file has (`minionTypesKey`). Drawn at the banner's `CaptionText`; no keys, a key that is

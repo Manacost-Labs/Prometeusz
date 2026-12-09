@@ -18,6 +18,7 @@ export const SCREEN_ACTORS = [
   'hero.choice', 'hero.choice.frame', 'hero.choice.frame.epic', 'hero.choice.frame.legendary', 'hero.choice.reroll',
   'hero.choice.reroll.token', 'hero.choice.confirm', 'hero.choice.banner', 'place.screen', 'hero', 'hero.frame',
   'hero.frame.epic', 'hero.frame.legendary', 'phase.banner', 'end.turn.button', 'choice.banner', 'choice.hide',
+  'hero.deity',
 ] as const;
 
 /** The hero frames of the choice's card and of the board's hero by the card's rarity (P2g); Default the fallback. */
@@ -42,6 +43,14 @@ const CORNER = /\/Corners\/(BL|BR|TL|TR)_Corner$/;
 export interface HeroOptionKit {
   /** The card with its portrait slot and the purple name ribbon. */
   parts: Part[];
+  /** The purple name ribbon (`mulligan hero banner`, among `parts`): a locked hero shows `locked` in its place. */
+  ribbon: Part[];
+  /**
+   * A hero offered locked (`H ... lock` 1, P1b): the grey plate with the padlock at the ribbon's place (`Locked hero bg
+   * new`, `Leaderboard_Hero_Partially_Locked`: the ribbon's mesh, place and material family). Which node the client
+   * switches on is not read (не сверено: no recording of a locked choice).
+   */
+  locked: Part[];
   /** Its frame by the card's rarity (`portraits.json` `frame`, P2g): the frames the pack has (Default always). */
   frames: Partial<Record<HeroFrame, Part[]>>;
   /** Reroll's empty plate under the card: it stays after the pick (recording 0:06.4). */
@@ -132,6 +141,11 @@ export interface ScreenKit {
   choiceBanner: SignKit | null;
   /** A Discover's Hide (`choice.hide`: `MulliganButton`, its blue `GameObjectContainer`). */
   choiceHide: SignKit | null;
+  /**
+   * The Deity's medallion over a hero (`hero.deity`, `Card_Play_Hero_Deity_Sigil`, P2i): the stone disc with the sigil
+   * and its shadow (`Deity_Medallion`, which its FSM's Spawn switches on), at its prefab root's turn and scale.
+   */
+  deity: SignKit | null;
 }
 
 function name(path: string): string {
@@ -226,6 +240,7 @@ function heroOption(scene: SecScene, loaded: Loaded): HeroOptionKit | null {
     poses: enable(card, ['mulligan hero banner']),
     take: (path, visible) => (visible || path.endsWith('/mulligan hero banner')) && !hidden.some((h) => path.includes(h)),
   });
+  const locked = partsOf(card, loaded, { poses: enable(card, ['Locked hero bg new']), take: (path) => path.endsWith('/Locked hero bg new') });
   const attached = (key: string): Part[] => {
     const inst = scene.actors[key];
     const base = attachBase(scene, key, root);
@@ -252,6 +267,8 @@ function heroOption(scene: SecScene, loaded: Loaded): HeroOptionKit | null {
   const costText = reroll && rerollBase ? nodeAt(reroll, '/ButtonFramed/Button/CostText') : null;
   return {
     parts,
+    ribbon: parts.filter((p) => p.name.endsWith('/mulligan hero banner')),
+    locked,
     frames,
     plate,
     health,
@@ -481,6 +498,9 @@ export function screenKit(scene: SecScene, loaded: Loaded): ScreenKit {
     endTurn: sign(scene, 'end.turn.button', loaded, (_path, visible) => visible, '/ButtonMesh/WaitingText', PLATE_WAITING),
     choiceBanner: sign(scene, 'choice.banner', loaded, (path, visible) => visible && path.includes('/BannerMulligan'), '/BannerMulligan/HeadlineText'),
     choiceHide: sign(scene, 'choice.hide', loaded, (path, visible) => visible && path.includes('/GameObjectContainer/'), '/Button_FloatyButton/UberText'),
+    deity: scene.actors['hero.deity']
+      ? sign(scene, 'hero.deity', loaded, (path) => path.includes('/Deity_Medallion/'), null, enable(scene.actors['hero.deity'], ['Deity_Medallion']))
+      : null,
   };
 }
 
@@ -529,7 +549,7 @@ function isObject(v: unknown): v is Record<string, unknown> {
 export function screenParts(kit: ScreenKit | null | undefined): Part[] {
   if (!kit) return [];
   return [
-    ...(kit.hero ? [...kit.hero.parts, ...Object.values(kit.hero.frames).flat(), ...kit.hero.plate, ...kit.hero.health, ...kit.hero.reroll, ...kit.hero.token, ...kit.hero.armor] : []),
+    ...(kit.hero ? [...kit.hero.parts, ...kit.hero.locked, ...Object.values(kit.hero.frames).flat(), ...kit.hero.plate, ...kit.hero.health, ...kit.hero.reroll, ...kit.hero.token, ...kit.hero.armor] : []),
     ...(kit.banner?.parts ?? []),
     ...(kit.confirm ? [...kit.confirm.active, ...kit.confirm.disabled] : []),
     ...Object.values(kit.place).flatMap((p) => Object.values(p.groups).flat()),
@@ -537,6 +557,6 @@ export function screenParts(kit: ScreenKit | null | undefined): Part[] {
     ...Object.values(kit.placeHeroFrames).flat(),
     ...kit.corners.flatMap((c) => c.nodes.map((n) => n.part)),
     ...(kit.turnSign ? [...kit.turnSign.parts, ...(kit.turnSign.strip ? [kit.turnSign.strip] : [])] : []),
-    ...[kit.endTurn, kit.choiceBanner, kit.choiceHide].flatMap((k) => k?.parts ?? []),
+    ...[kit.endTurn, kit.choiceBanner, kit.choiceHide, kit.deity].flatMap((k) => k?.parts ?? []),
   ];
 }

@@ -38,10 +38,14 @@ function lodSystem(key: string, sys: Sys): boolean {
 
 /**
  * Systems the recording does not show: a knocked-out hero (879.73-881.15) has its flare, a few sparks and the debris
- * of its frame and portrait, none of the dust wave, the rubble, the glowing debris or the smoke left on the crater.
+ * of its frame and portrait, none of the dust wave, the rubble, the glowing debris or the smoke left on the crater. A
+ * hero's hit of 5-14 has its flare, spike and streaks, but none of the big soft orange motes that fall under the socket
+ * for 2 s (`FX_Sparks2_new`: the table is clean from +300 at 231.95, 545.57 and 879.75; ours showed them +100..+765, QA
+ * P4i "yellow haze"; P4k).
  */
 const NOT_SEEN: Readonly<Record<string, RegExp>> = {
   'hero.death': /\/(FX_DustWave1_new|FX_Rubble1|FX_GlowDebris|FX_SmokeStay)$/,
+  'hero.impact': /\/FX_Sparks2_new$/,
 };
 
 /** A system drawn as the recording shows it rather than as its data: its bursts' count, its size, its colour. */
@@ -425,6 +429,12 @@ const ORDER = 3_500_000;
 /** Effects drawn over the hand (3 600 000): a triple coming together on a hand card, the burst at the hero's gem. */
 const OVER_HAND: ReadonlySet<string> = new Set(['triple.merge', 'end.round.hero']);
 const ORDER_OVER_HAND = 3_650_000;
+/**
+ * Effects drawn over the dark of the hero choice (9 000 000) and under its cards: the heroes not picked breaking up
+ * (`hero.choice.out`; recording 7.85-8.2: bright over the dark table).
+ */
+const OVER_DIM: ReadonlySet<string> = new Set(['hero.choice.out']);
+const ORDER_OVER_DIM = 9_600_000;
 
 export interface FrameStats {
   particles: number;
@@ -482,7 +492,7 @@ export class ParticleWorld {
       const mesh = new THREE.Mesh(geo, material);
       mesh.frustumCulled = false;
       mesh.matrixAutoUpdate = false;
-      mesh.renderOrder = (OVER_HAND.has(def.key) ? ORDER_OVER_HAND : ORDER) + r.order * 100 + si - r.fudge * 0.01;
+      mesh.renderOrder = (OVER_DIM.has(def.key) ? ORDER_OVER_DIM : OVER_HAND.has(def.key) ? ORDER_OVER_HAND : ORDER) + r.order * 100 + si - r.fudge * 0.01;
       mesh.name = `${def.key}#${String(si)}`;
       mesh.visible = false;
       this.group.add(mesh);

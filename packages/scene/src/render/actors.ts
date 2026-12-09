@@ -11,6 +11,7 @@ import { PALETTE } from '../palette.ts';
 import { formatStat, TONES, type Digits } from './numbers.ts';
 import { tileST, type HeroFrame, type TilePortrait } from './portraits.ts';
 import { VIDEO } from '../timings.ts';
+import type { SecScene } from './section.ts';
 
 export interface ActorContext {
   kit: Kit;
@@ -463,7 +464,7 @@ class MinionActor extends Actor {
       this.owned.push(this.splat);
     }
     this.splat?.set(o.splat, o.splatValue);
-    if (o.outline > 0 && !this.outline) this.outline = outlineRing(this.body, this.fx, this.owned, flareTexture(this.ctx));
+    if (o.outline > 0 && !this.outline) this.outline = outlineRing(this.body, this.fx, this.owned, attackHighlight(this.ctx));
     if (this.outline) {
       this.outline.mesh.visible = o.outline > 0.001;
       this.outline.strength.value = o.outline;
@@ -479,18 +480,87 @@ class MinionActor extends Actor {
 
 /**
  * The oval of `Card_InPlay_Ally/Mesh` (37.2) and the attacker's red band, about 13 px of a 150 px minion (842-878), its
- * edge frayed up to `tip` by the client's highlight flare (`HighlightYellow` `_FlareTex`; P4i). The silhouette and the
- * red are code (допущение).
+ * edge frayed up to `tip` by the flare of the client's highlight. The band's colours and the flare are those of the
+ * minion's highlight state 47, `HighlightAutoAttackingInPlay` (`HighlightState`, P2i; `attackHighlight`); the silhouette
+ * is code until the program `Custom/Selection/Highlight` is read (допущение; P2j).
  */
 const OVAL = { x: 0.018, z: 0.022, a: 0.735, b: 0.975, band: 0.18, tip: 0.13 } as const;
 /**
- * The flare's texture widths around the oval (its streaks become a dozen broad tongues, 842-880), across the band, and
- * how fast they stream out (its UV per second).
+ * The flare's texture widths around the oval (its streaks become a dozen broad tongues, 842-880) and across the band
+ * (калибровка по видео, P4i; the state's `_UflareScale` 0.35 and `_VflareScale` 0.2 are widths in the client's
+ * silhouette, not in this oval: with them the band's red was 17 % less than the video's at 858, with these 3.5 % more,
+ * P4k), and, without the pack's highlight table, how fast they stream out (its UV per second).
  */
 const FLARE = { around: 0.3, across: 0.35, speed: 0.6 } as const;
 
+/**
+ * How the state's material is drawn (its program is not read; допущение): the band `_HiColor` x `_ColorIntensity` x
+ * `_Intensity` + `_Colorize` x `BAND_COLORIZE`, the tongues adding `_Colorize` x `_FlareIntensity` by the flare
+ * (`_FlareTex`, at `FLARE`'s widths), its speed `_VflareSpeed` x `FLARE_SPEED`.
+ * `BAND_COLORIZE` 0.3: калибровка по видео (858 and 870: the band's core, its upper quartile, R 221-230 with G and B
+ * near 0-28 of 1080p; the state's numbers give (222, 21, 25)). `FLARE_SPEED` 0.15 keeps P4i's speed matched by the video
+ * (0.6 UV/s at `_VflareSpeed` 4).
+ */
+const BAND_COLORIZE = 0.3;
+const FLARE_SPEED = 0.15;
+
+/** The attacker's highlight: the flare texture and the shader's numbers. */
+export interface AttackHighlight {
+  flare: THREE.Texture | null;
+  body: THREE.Color;
+  tongue: THREE.Color;
+  around: number;
+  across: number;
+  speed: number;
+}
+
+/** The highlight state of an attacking minion: `HighlightAutoAttackingInPlay` (P2i). */
+export const ATTACK_STATE = 47;
+
+/**
+ * The material of `Card_Play_Ally`'s highlight state 47 (the pack's `HighlightState` table, P2i), else null (a pack
+ * before it).
+ */
+export function attackMaterial(section: SecScene | null | undefined): SecScene['materials'][number] | null {
+  const table = section?.actors.minion?.behaviours?.find((b) => b.class === 'HighlightState')?.fields?.m_HighlightStates;
+  if (!Array.isArray(table)) return null;
+  const state = (table as { m_StateType?: unknown; m_Material?: { material?: unknown } | null }[]).find((s) => s.m_StateType === ATTACK_STATE);
+  const id = state?.m_Material?.material;
+  return typeof id === 'string' ? section?.materials.find((m) => m.id === id) ?? null : null;
+}
+
+/** The attacker's highlight by the pack's state 47; without the table P4i's reds with `HighlightYellow`'s flare. */
+function attackHighlight(ctx: ActorContext): AttackHighlight {
+  const mat = attackMaterial(ctx.kit.section);
+  const tex = (id: string | undefined): THREE.Texture | null => {
+    const ref = id ? ctx.kit.poolTexture?.(id) ?? null : null;
+    return ref ? ctx.tex({ ...ref, clamp: [false, false] }) : null;
+  };
+  if (!mat) {
+    return {
+      flare: tex(ctx.kit.section?.materials.find((m) => m.name === 'HighlightYellow')?.tex._FlareTex?.tex),
+      body: new THREE.Color(0.93, 0.03, 0.02), tongue: new THREE.Color(0.049, 0.189, 0.14), ...FLARE,
+    };
+  }
+  const c = (k: string): number[] => mat.colors[k] ?? [0, 0, 0, 1];
+  const f = (k: string, d: number): number => mat.floats[k] ?? d;
+  const [hr = 0, hg = 0, hb = 0] = c('_HiColor');
+  const [cr = 0, cg = 0, cb = 0] = c('_Colorize');
+  const ci = f('_ColorIntensity', 1) * f('_Intensity', 1);
+  const fi = f('_FlareIntensity', 1);
+  return {
+    flare: tex(mat.tex._FlareTex?.tex),
+    body: new THREE.Color(hr * ci + cr * BAND_COLORIZE, hg * ci + cg * BAND_COLORIZE, hb * ci + cb * BAND_COLORIZE),
+    tongue: new THREE.Color(cr * fi, cg * fi, cb * fi),
+    around: FLARE.around,
+    across: FLARE.across,
+    speed: f('_VflareSpeed', FLARE.speed / FLARE_SPEED) * FLARE_SPEED,
+  };
+}
+
 const OUTLINE_FRAG = /* glsl */ `
 uniform float uFade; uniform float strength; uniform sampler2D flare; uniform float hasFlare; uniform float time; varying vec2 vUv;
+uniform vec3 band; uniform vec3 tongue; uniform vec3 flareUv;
 void main(){
   vec2 p = (vUv - 0.5) * vec2(${(2 * (OVAL.a + OVAL.band + OVAL.tip)).toFixed(4)}, ${(2 * (OVAL.b + OVAL.band + OVAL.tip)).toFixed(4)});
   vec2 q = p / vec2(${OVAL.a.toFixed(4)}, ${OVAL.b.toFixed(4)});
@@ -499,28 +569,24 @@ void main(){
   float outer = length(p / vec2(${(OVAL.a + OVAL.band).toFixed(4)}, ${(OVAL.b + OVAL.band).toFixed(4)}));
   float reach = ${(OVAL.tip / (OVAL.a + OVAL.band)).toFixed(4)};
   float around = atan(q.y, q.x) / 6.2832 + 0.5;
-  vec2 f = vec2(around * ${FLARE.around.toFixed(3)}, outer * ${FLARE.across.toFixed(3)} - time * ${FLARE.speed.toFixed(3)});
+  vec2 f = vec2(around * flareUv.x, outer * flareUv.y - time * flareUv.z);
   // Three samples side by side: the streaks blur into soft tongues.
   float l = hasFlare > 0.5 ? (texture2D(flare, f - vec2(0.004, 0.0)).r + texture2D(flare, f).r + texture2D(flare, f + vec2(0.004, 0.0)).r) / 3.0 : 0.0;
   float edge = 0.92 + l * (reach + 0.08);
   float body = 1.0 - smoothstep(edge - 0.1, edge + 0.04, outer);
   // A soft glow past the flames.
   float glow = 0.4 * (1.0 - smoothstep(edge - 0.02, edge + 0.14, outer));
-  vec3 c = mix(vec3(0.93, 0.03, 0.02), vec3(1.0, 0.3, 0.22), l * smoothstep(0.85, 1.05, outer) * 0.7);
+  vec3 c = min(band + tongue * l * smoothstep(0.85, 1.05, outer), vec3(1.0));
   gl_FragColor = vec4(c, max(body, glow) * strength * uFade);
 }`;
 
-/** The client's highlight flare (`HighlightYellow`'s `_FlareTex`), repeating; null without the pack's section. */
-function flareTexture(ctx: ActorContext): THREE.Texture | null {
-  const id = ctx.kit.section?.materials.find((m) => m.name === 'HighlightYellow')?.tex._FlareTex?.tex;
-  const ref = id ? ctx.kit.poolTexture?.(id) ?? null : null;
-  return ref ? ctx.tex({ ...ref, clamp: [false, false] }) : null;
-}
-
-function outlineRing(body: THREE.Group, fx: ActorFx, owned: { dispose(): void }[], flare: THREE.Texture | null): { mesh: THREE.Mesh; strength: { value: number } } {
+function outlineRing(body: THREE.Group, fx: ActorFx, owned: { dispose(): void }[], h: AttackHighlight): { mesh: THREE.Mesh; strength: { value: number } } {
   const strength = { value: 0 };
   const mat = new THREE.ShaderMaterial({
-    uniforms: { uFade: fx.fade, strength, flare: { value: flare }, hasFlare: { value: flare ? 1 : 0 }, time: shared.time },
+    uniforms: {
+      uFade: fx.fade, strength, flare: { value: h.flare }, hasFlare: { value: h.flare ? 1 : 0 }, time: shared.time,
+      band: { value: h.body }, tongue: { value: h.tongue }, flareUv: { value: new THREE.Vector3(h.around, h.across, h.speed) },
+    },
     vertexShader: FLAT_VERT, fragmentShader: OUTLINE_FRAG, transparent: true, depthWrite: false, side: THREE.DoubleSide,
   });
   const geo = flatQuad(2 * (OVAL.a + OVAL.band + OVAL.tip), 2 * (OVAL.b + OVAL.band + OVAL.tip));

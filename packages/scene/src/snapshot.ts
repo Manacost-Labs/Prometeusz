@@ -1,4 +1,4 @@
-import type { BgCard, BgFrame, BgStep } from '@hearthpulse/hpr';
+import type { BgCard, BgFrame, BgHeroSlot, BgStep } from '@hearthpulse/hpr';
 import {
   BUTTONS, FRIENDLY_HERO, FRIENDLY_HERO_POWER, FRIENDLY_PLAY, HAND, LEADERBOARD, OPPOSING_HERO, OPPOSING_HERO_POWER,
   OPPOSING_PLAY, QUEST_REWARD, TRINKET_ZONES, handPlace, leaderPlace, slotPosition, type Vec3, type Zone,
@@ -50,6 +50,15 @@ export interface FrameContext {
   held?: BgCard | undefined;
   /** The lobby's minion types (the header's `summary.tribes`): the hero choice's banner writes them. */
   minionTypes?: readonly string[] | undefined;
+  /** The hero choice's slots (the step's `H` lines, P1b): its reroll tokens, rerolls and locked heroes. */
+  heroSlots?: readonly BgHeroSlot[] | undefined;
+  /** The lobby has a Deity (the header's `deityDbfId`, P1b): its medallion over the heroes. */
+  deity?: boolean | undefined;
+}
+
+/** The `H` lines of a step of the hero choice. */
+export function heroSlotsOf(step: BgStep): BgHeroSlot[] {
+  return step.frame.choice?.kind === 'HERO' ? step.changes.filter((c): c is BgHeroSlot => c.kind === 'heroSlot') : [];
 }
 
 /** A knock-out of the combat end `i`: the hero and, when its death came before `f`, the steps that hold it alive. */
@@ -112,7 +121,9 @@ function opponentOf(frame: BgFrame): string | undefined {
 }
 
 /** Per step: the context its frame is drawn with. */
-export function frameContexts(steps: readonly BgStep[], cards?: CardBook, duos = false, minionTypes: readonly string[] = []): FrameContext[] {
+export function frameContexts(
+  steps: readonly BgStep[], cards?: CardBook, duos = false, minionTypes: readonly string[] = [], deity = false,
+): FrameContext[] {
   const coming: (string | undefined)[] = [];
   let next: string | undefined;
   for (let i = steps.length - 1; i >= 0; i--) {
@@ -133,7 +144,8 @@ export function frameContexts(steps: readonly BgStep[], cards?: CardBook, duos =
     outs.set(i, ko);
     if (ko.held) for (let k = ko.held.from; k < i; k++) held.set(k, ko.held.card);
   });
-  return steps.map(({ frame }, i) => {
+  return steps.map((step, i) => {
+    const frame = step.frame;
     if (frame.phase === 'Combat') last = opponentOf(frame) ?? last;
     if (frame.kind === 'TurnStart' || frame.kind === 'Start' || frame.phase !== 'Shop') used = false;
     if (frame.kind === 'HeroPower') used = true;
@@ -143,6 +155,8 @@ export function frameContexts(steps: readonly BgStep[], cards?: CardBook, duos =
     return {
       cards, heroPowerUsed: used, nextOpponent: coming[i], lastOpponent: frame.phase === 'Shop' ? last : undefined, glow, duos,
       knockedOut: knocked?.id, knockedSide: knocked?.side, held: held.get(i), minionTypes,
+      ...(frame.choice?.kind === 'HERO' && { heroSlots: heroSlotsOf(step) }),
+      ...(deity && { deity }),
     };
   });
 }
@@ -298,7 +312,7 @@ export function snapshot(frame: BgFrame, ctx: FrameContext): SceneState {
   }
 
   // The hero choice, the offered cards, the end screen, the combat table's corners (screens/).
-  screenObjects(frame, blank, put, ctx.duos === true, cards, ctx.minionTypes);
+  screenObjects(frame, blank, put, ctx.duos === true, cards, ctx.minionTypes, ctx.heroSlots, ctx.deity === true);
 
   // Leaderboard tiles by place. In a combat its opponent's tile stands out to the right and is outlined red; in the
   // tavern the next opponent's stands out and the last one's is outlined (recording 20.5, 32.5, 47.5, 9:08; QA P4h (a)).

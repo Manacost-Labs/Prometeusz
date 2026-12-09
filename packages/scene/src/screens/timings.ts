@@ -6,6 +6,18 @@ export const SCREEN_MS = {
   heroIn: 400,
   /** A hero is picked: its glow and the blue Confirm (the recording's pick, 5.0 -> 5.5 s; the moment is ours). */
   heroPick: 1000,
+  /**
+   * A reroll (the file's `H` lines; калибровка по видео, frames of 60 fps): the token is pressed at 3.267 (196), the
+   * rerolled slot's plate is empty from 3.600 (216, its last reroll used), its hero turns into the new one and every
+   * token's number changes at 3.750 (225: `swap`). When the presses come is the player's: the first after the heroes
+   * are in (`first`), the next `each` later, the pick `pick` after the last swap (ours).
+   */
+  reroll: { first: 500, plate: 333, swap: 483, each: 900, pick: 600 },
+  /**
+   * Confirmed: the heroes not picked break up (`hero.choice.out`) 0.25 s after the step starts: the cards go from 7.6,
+   * the flakes and sparks show from 7.85 (frame 471; калибровка по видео).
+   */
+  choiceOut: 250,
   /** Confirmed: the other heroes, the banner and Confirm go within 0.1-0.15 s (7.6 -> 7.7 s)... */
   heroOut: 150,
   /** ...the picked hero waits... */
@@ -40,6 +52,12 @@ export const SCREEN_MS = {
    * `Hide` would take 0.33 s, the sign goes before it ends).
    */
   sign: { in: 330, hold: 300, out: 220, endScale: 0.2, dropPx: 12 },
+  /**
+   * The Deity's medallion over our hero, as the hero choice leaves into the first turn: faint at 9.2, whole at 9.3 s
+   * (the light at 8.9; калибровка по видео, the recording's dissolve ends at 9.033). Its spawn (the FSM's `Spawn`,
+   * `FX_StarBurst`) is cut out of the recording: not drawn.
+   */
+  deityIn: { after: 300, fade: 100 },
   /** The end: the table goes grey within 0.13 s (883.67 -> 883.80)... */
   greyIn: 130,
   /** ...the frame shows small 0.26 s in and is at its size at 0.53 s (883.93, 884.20; frames 7.5 per second, ±70 ms)... */

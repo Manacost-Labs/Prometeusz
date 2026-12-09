@@ -22,7 +22,10 @@ TASK-2026-12-05-web-replay-player. Reference: the owner's recording (`reference-
 
 - **Hero choice** (`Choice` step with a `HERO` choice): the table darkened (0:02); each offered hero is
   `hero.choice` (`Bacon_Leaderboard_Hero`) with its frame, the purple name ribbon and the name, the armor shield, Reroll
-  with its token and the free reroll's green 0 at its `CostText` (the armor's picture of 0 tinted; P4i); the banner `Mulligan_Banner_Choose` (`BannerBacon`, the Timewarp and
+  with its token and the number at its `CostText` (the armor's picture of it: the free reroll's green 0, P4i; with the
+  file's `H` lines the price, white after a reroll, a slot without rerolls left with an empty plate, a reroll turning
+  the slot into another hero and a locked hero's grey plate with the padlock in its ribbon's place: P4k, docs/scene.md
+  "Rerolls and locked heroes"); the banner `Mulligan_Banner_Choose` (`BannerBacon`, the Timewarp and
   Deity medallions of the recording) with "Choose a Hero" and, under it, the lobby's minion types (the header's
   `summary.tribes`: the picture `minionTypesKey`, its keys upper-cased and sorted ordinal, at `CaptionText`, none while
   the pack lacks it); Confirm grey (`ButtonFloaty_Desaturate`) until the pick, blue
@@ -34,7 +37,9 @@ TASK-2026-12-05-web-replay-player. Reference: the owner's recording (`reference-
   shows its own, the others cards.json's `armor`, P2h; nothing while its picture loads; the pack's digits only for a
   pack without it; no shield at 0 or unknown). Nothing of the pick before it: at the pick the glow, the
   empty Reroll plates (0:06.4) and the blue Confirm. The stream's statistics overlay (tier, pick rate) is not the game's.
-- **After the pick** (the next step): the other heroes, the banner and Confirm go within 0.15 s (7.6-7.7 s), the
+- **The Deity's medallion** (`screen:deity:L|O`, P4k): `hero.deity` at the secret zones, over our hero from the first
+  turn and over the combat opponent's in a combat, when the header has the lobby's Deity (`deityDbfId`; docs/scene.md).
+- **After the pick** (the next step): the other heroes break up (`hero.choice.out` from 0.25 s: 7.85 s, P4k), the other heroes, the banner and Confirm go within 0.15 s (7.6-7.7 s), the
   picked hero comes down onto our hero's place while the table lights up.
 - **Discover** (`Choice` step with `DISCOVER`, `TRINKET`, `QUEST`): the card renders in a row, centres 565 / 955 /
   1345 at y 512, each card 285 px wide (2:50.6), all with the green line of a card to pick; they show within 2 frames

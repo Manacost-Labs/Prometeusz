@@ -4,7 +4,7 @@ import { outline } from '../src/hit.ts';
 import type { Mark } from '../src/marks.ts';
 import type { Obj } from '../src/model.ts';
 import { ICONS, PALETTE } from '../src/palette.ts';
-import { createActor, GEM_FIT, type ActorContext } from '../src/render/actors.ts';
+import { attackMaterial, createActor, GEM_FIT, type ActorContext } from '../src/render/actors.ts';
 import type { Kit, Part } from '../src/render/kit.ts';
 import type { MatDef } from '../src/render/materials.ts';
 import { drawPartners, drawStepMarks } from '../src/render/marks-draw.ts';
@@ -586,7 +586,7 @@ describe("the attacker's outline frayed by the client's highlight flare (P4i ite
     const flare = new THREE.Texture();
     const asked: unknown[] = [];
     const ctx = context();
-    ctx.kit.section = { materials: [{ id: 'hy', name: 'HighlightYellow', shader: 'Custom/Selection/Highlight', queue: -1, tex: { _FlareTex: { tex: 'lines', scale: [1, 1], offset: [0, 0] } }, floats: {}, colors: {} }] } as unknown as NonNullable<Kit['section']>;
+    ctx.kit.section = { actors: {}, materials: [{ id: 'hy', name: 'HighlightYellow', shader: 'Custom/Selection/Highlight', queue: -1, tex: { _FlareTex: { tex: 'lines', scale: [1, 1], offset: [0, 0] } }, floats: {}, colors: {} }] } as unknown as NonNullable<Kit['section']>;
     ctx.kit.poolTexture = (id) => (id === 'lines' ? { url: 'GenFX_Lines', scale: [1, 1], offset: [0, 0], clamp: [true, true] } : null);
     ctx.tex = (ref) => { asked.push(ref); return flare; };
     const a = createActor('minion', ctx);
@@ -600,6 +600,71 @@ describe("the attacker's outline frayed by the client's highlight flare (P4i ite
     plain.apply(minion());
     expect(ring(plain.root)?.uniforms.hasFlare?.value).toBe(0);
     plain.dispose();
+  });
+});
+
+describe("the attacker's outline by the pack's highlight state 47, HighlightAutoAttackingInPlay (P2i; P4k item 5)", () => {
+  const minion = (): Obj => ({ ...(all('minion')[0] as Obj), outline: 1 });
+  const ring = (root: THREE.Object3D): THREE.ShaderMaterial | null => {
+    let found: THREE.ShaderMaterial | null = null;
+    root.traverse((ob) => {
+      const m: unknown = ob instanceof THREE.Mesh ? ob.material : null;
+      if (m instanceof THREE.ShaderMaterial && 'hasFlare' in m.uniforms) found = m;
+    });
+    return found;
+  };
+  const STATE47 = {
+    id: 'auto', name: 'HighlightAutoAttackingInPlay', shader: 'Custom/Selection/Highlight', queue: -1,
+    tex: { _FlareTex: { tex: 'lines47', scale: [1, 1], offset: [0, 0] } },
+    floats: { _ColorIntensity: 1.6, _Intensity: 1.4, _FlareIntensity: 0.6, _UflareScale: 0.35, _VflareScale: 0.2, _VflareSpeed: 4 },
+    colors: { _Colorize: [1, 0.2783, 0.2783, 1], _HiColor: [0.2547, 0, 0.0067, 1] },
+  };
+  const section = (states: unknown[]): NonNullable<Kit['section']> => ({
+    actors: { minion: { behaviours: [{ class: 'HighlightState', path: 'Card_Play_Ally/CardStateMgr/Highlight', fields: { m_HighlightStates: states } }] } },
+    materials: [STATE47, { id: 'hy', name: 'HighlightYellow', shader: 'Custom/Selection/Highlight', queue: -1, tex: { _FlareTex: { tex: 'lines', scale: [1, 1], offset: [0, 0] } }, floats: {}, colors: {} }],
+  }) as unknown as NonNullable<Kit['section']>;
+
+  it("state 47's material: its flare texture, the band from _HiColor and _Colorize, the tongues, the flare's widths and speed", () => {
+    const asked: string[] = [];
+    const ctx = context();
+    ctx.kit.section = section([{ m_StateType: 3, m_Material: { material: 'hy' } }, { m_StateType: 47, m_Material: { material: 'auto' } }]);
+    ctx.kit.poolTexture = (id) => ({ url: id, scale: [1, 1], offset: [0, 0], clamp: [true, true] });
+    ctx.tex = (ref) => { asked.push(ref.url); return new THREE.Texture(); };
+    expect(attackMaterial(ctx.kit.section)?.name).toBe('HighlightAutoAttackingInPlay');
+    const a = createActor('minion', ctx);
+    a.apply(minion());
+    const u = ring(a.root)?.uniforms;
+    expect(asked).toEqual(['lines47']);
+    const body = u?.band?.value as THREE.Color;
+    // (222, 21, 25) of 255: the core of the recording's band at 858 (R 221-230, G and B 0-28).
+    expect([body.r, body.g, body.b].map((v) => Math.round(v * 255))).toEqual([222, 21, 25]);
+    const tongue = u?.tongue?.value as THREE.Color;
+    expect([tongue.r, tongue.g, tongue.b].map((v) => +v.toFixed(3))).toEqual([0.6, 0.167, 0.167]);
+    const uv = u?.flareUv?.value as THREE.Vector3;
+    // P4i's widths (the state's are the silhouette's), its speed by _VflareSpeed (4 x 0.15).
+    expect([uv.x, uv.y, +uv.z.toFixed(3)]).toEqual([0.3, 0.35, 0.6]);
+    // The shader reads these uniforms: none is hidden by a local of its name (a local `body` drew the band white).
+    const frag = ring(a.root)?.fragmentShader ?? '';
+    for (const name of ['band', 'tongue', 'flareUv', 'strength']) {
+      expect(frag).toMatch(new RegExp(String.raw`uniform \w+ ${name};`));
+      expect(frag, name).not.toMatch(new RegExp(String.raw`(float|vec[234]) ${name}\s*=`));
+    }
+    a.dispose();
+  });
+
+  it("a pack without the table (before P2i): HighlightYellow's flare and the reds of P4i", () => {
+    const asked: string[] = [];
+    const ctx = context();
+    ctx.kit.section = section([{ m_StateType: 3, m_Material: { material: 'hy' } }]);
+    ctx.kit.poolTexture = (id) => ({ url: id, scale: [1, 1], offset: [0, 0], clamp: [true, true] });
+    ctx.tex = (ref) => { asked.push(ref.url); return new THREE.Texture(); };
+    expect(attackMaterial(ctx.kit.section)).toBeNull();
+    const a = createActor('minion', ctx);
+    a.apply(minion());
+    expect(asked).toEqual(['lines']);
+    const body = ring(a.root)?.uniforms.band?.value as THREE.Color;
+    expect([body.r, body.g, body.b]).toEqual([0.93, 0.03, 0.02]);
+    a.dispose();
   });
 });
 
