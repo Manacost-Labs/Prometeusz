@@ -32,8 +32,10 @@ export interface Template {
   parts: Part[];
   /** Stat text anchors (`AttackUberText`, `HealthUberText`, `CostUberText`) relative to the root. */
   anchors: Record<string, THREE.Matrix4 | undefined>;
-  /** The outline's silhouette mask of a `highlight` template, made the first time a minion attacks (render/silhouette.ts). */
+  /** The outline's silhouette mask of a `highlight` template (render/silhouette.ts, `outlineMask`). */
   mask?: THREE.Texture;
+  /** Makes `mask`'s silhouette when the warm-up left it empty (`fillMasks`); undefined once made. */
+  fill?: (() => void) | undefined;
 }
 
 export type TemplateName =

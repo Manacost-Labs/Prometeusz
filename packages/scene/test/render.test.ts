@@ -1,11 +1,11 @@
 import * as THREE from 'three';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { outline } from '../src/hit.ts';
 import type { Mark } from '../src/marks.ts';
 import type { Obj } from '../src/model.ts';
 import { ICONS, PALETTE } from '../src/palette.ts';
-import { attackMaterial, createActor, GEM_FIT, HIGHLIGHT_FRAG, HIGHLIGHT_VERT, OUTLINE_FRAG, type ActorContext } from '../src/render/actors.ts';
-import type { Kit, Part } from '../src/render/kit.ts';
+import { attackMaterial, createActor, fillMasks, GEM_FIT, HIGHLIGHT_FRAG, HIGHLIGHT_VERT, OUTLINE_FRAG, type ActorContext } from '../src/render/actors.ts';
+import { disposeKit, type Kit, type Part } from '../src/render/kit.ts';
 import type { MatDef } from '../src/render/materials.ts';
 import { drawPartners, drawStepMarks } from '../src/render/marks-draw.ts';
 import { Digits, type BmFont } from '../src/render/numbers.ts';
@@ -751,6 +751,41 @@ describe("the attacker's outline as the client draws it: Custom/Selection/Highli
     expect(HIGHLIGHT_VERT).toMatch(/vU = mix\(uv\.x, uv1x\.x, uvTwo\); vW = color4\.r;/);
   });
 
+  it("the warm-up's probe leaves the silhouette for idle time; fillMasks or the first attacker makes it (review P4l m3)", () => {
+    const sum = (t: THREE.Texture | undefined): number => ((t as THREE.DataTexture | undefined)?.image.data as Uint8Array | undefined)?.reduce((s, v) => s + v, 0) ?? -1;
+    // A probe: the texture is there (the program links), empty, its silhouette pending.
+    const ctx = kitWith(false);
+    const probe = createActor('minion', { ...ctx, probe: true });
+    probe.apply(minion());
+    const hl = ctx.kit.templates.highlight;
+    expect(sum(hl?.mask)).toBe(0);
+    expect(hl?.fill).toBeTypeOf('function');
+    const version = hl?.mask?.version ?? 0;
+    fillMasks(ctx.kit);
+    expect(sum(hl?.mask)).toBeGreaterThan(0);
+    expect(hl?.mask?.version).toBeGreaterThan(version);
+    expect(hl?.fill).toBeUndefined();
+    // The probe's material shares that very texture: filled in place, no new program or texture.
+    expect((planeOf(probe.root)?.material as THREE.ShaderMaterial).uniforms.mask?.value).toBe(hl?.mask);
+    // An attacker before the idle time makes it at once.
+    const early = kitWith(false);
+    createActor('minion', { ...early, probe: true }).apply(minion());
+    createActor('minion', early).apply(minion());
+    expect(sum(early.kit.templates.highlight?.mask)).toBe(sum(hl?.mask));
+    expect(early.kit.templates.highlight?.fill).toBeUndefined();
+    probe.dispose();
+  });
+
+  it('the minion asks for the plane (review P4l m4: without it the outline falls back to the oval), disposeKit frees the mask', () => {
+    expect(templatesOf(minion())).toContain('highlight');
+    expect(templatesOf(minion(true))).toContain('highlightGolden');
+    const ctx = kitWith(false);
+    createActor('minion', ctx).apply(minion());
+    const freed = vi.spyOn(ctx.kit.templates.highlight?.mask as THREE.Texture, 'dispose');
+    disposeKit(ctx.kit);
+    expect(freed).toHaveBeenCalled();
+  });
+
   it('a pack without the plane (before P2j) keeps the oval of P4k', () => {
     const ctx = kitWith(false);
     delete ctx.kit.templates.highlight;
@@ -764,12 +799,17 @@ describe("the attacker's outline as the client draws it: Custom/Selection/Highli
   });
 });
 
+/** A GLSL source without its comments (`// …` to the line's end, `/* … *\/`): a word in a comment is no use (review P4l m5). */
+function code(src: string): string {
+  return src.replace(/\/\*[\s\S]*?\*\//g, ' ').replace(/\/\/[^\n]*/g, ' ');
+}
+
 describe("the outlines' programs read every uniform they declare, none hidden by a local (review P4k m3)", () => {
   const shaders = { HIGHLIGHT_FRAG, HIGHLIGHT_VERT, OUTLINE_FRAG };
   for (const [name, src] of Object.entries(shaders)) {
     it(name, () => {
       const uniforms = [...src.matchAll(/uniform \w+ (\w+);/g)].map((m) => m[1] as string);
-      const body = src.slice(src.indexOf('void main'));
+      const body = code(src.slice(src.indexOf('void main')));
       expect(uniforms.length).toBeGreaterThan(0);
       for (const u of uniforms) {
         expect(body, `${u} declared in main`).not.toMatch(new RegExp(String.raw`\b(float|int|bool|vec[234]|mat[234]|sampler2D)\s+${u}\b`));
@@ -777,6 +817,13 @@ describe("the outlines' programs read every uniform they declare, none hidden by
       }
     });
   }
+
+  it("a uniform named only in a comment counts as unused (review P4l m5: the band's solid edge)", () => {
+    const src = "uniform float band; void main(){ float a = 1.0; // 1 at the band's solid edge\n /* band */ gl_FragColor = vec4(a); }";
+    expect(code(src.slice(src.indexOf('void main')))).not.toMatch(/\bband\b/);
+    // The oval's program reads `band` itself, not only in its comment.
+    expect(code(OUTLINE_FRAG.slice(OUTLINE_FRAG.indexOf('void main')))).toMatch(/\bband\b/);
+  });
 });
 
 describe("the sockets' back plates on the combat table (QA P4i Q1, review P4i m1)", () => {

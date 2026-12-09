@@ -404,7 +404,7 @@ export class SceneView {
    */
   probe(probes: readonly Obj[]): void {
     for (const o of probes) {
-      const a = createActor(o.kind, this.ctx.lazy?.(textureGroup(o)) ?? this.ctx);
+      const a = createActor(o.kind, { ...(this.ctx.lazy?.(textureGroup(o)) ?? this.ctx), probe: true });
       a.apply(o);
       this.probes.add(a.root);
       this.warm.push(a);

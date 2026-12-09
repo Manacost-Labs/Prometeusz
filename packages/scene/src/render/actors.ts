@@ -12,7 +12,7 @@ import { formatStat, TONES, type Digits } from './numbers.ts';
 import { tileST, type HeroFrame, type TilePortrait } from './portraits.ts';
 import { VIDEO } from '../timings.ts';
 import type { SecScene } from './section.ts';
-import { maskTexture, projected, silhouetteMask } from './silhouette.ts';
+import { maskBytes, maskTexture, projected, silhouetteMask, SILHOUETTE_SIZE } from './silhouette.ts';
 
 export interface ActorContext {
   kit: Kit;
@@ -43,6 +43,11 @@ export interface ActorContext {
    * loads a group before a step shows it (P4g). Absent: `tex` loads at once.
    */
   lazy?: (group: string) => ActorContext;
+  /**
+   * A warm-up probe's actor (`View.probe`): only its programs matter, so what costs main-thread time to make and no
+   * program (the outline's silhouette, review P4l m3) is left for idle time (`fillMasks`).
+   */
+  probe?: boolean;
 }
 
 const DIGIT_EM = 0.5;
@@ -563,7 +568,9 @@ export function highlightPlane(body: THREE.Group, fx: ActorFx, owned: { dispose(
 
 /**
  * The plane of a minion's outline and its silhouette mask: the card (`minion` / `minionGolden`) seen from the plane,
- * made once per template the first time a minion attacks (or the warm-up's probe), kept on the template.
+ * made once per template and kept on it. The warm-up's probe (`ctx.probe`) gets the texture empty, its silhouette left
+ * for idle time after the first frame (`fillMasks`; 20-60 ms of main thread per template, review P4l m3); the first
+ * minion that attacks before then makes it at once.
  */
 export function outlineMask(ctx: ActorContext, golden: boolean): { plane: Part; mask: THREE.Texture } | null {
   const t = ctx.kit.templates;
@@ -576,9 +583,22 @@ export function outlineMask(ctx: ActorContext, golden: boolean): { plane: Part; 
       ?.find((b) => b.class === 'HighlightRender')?.fields;
     const num = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) ? v : 1);
     const half = new THREE.Vector3().setFromMatrixScale(plane.matrix).x / 2;
-    hl.mask = maskTexture(silhouetteMask(projected(card.parts, plane.matrix), half, num(render?.m_SilouetteRenderSize), num(render?.m_SilouetteClipSize)));
+    const tex = maskTexture(new Float32Array(SILHOUETTE_SIZE * SILHOUETTE_SIZE));
+    hl.mask = tex;
+    hl.fill = () => {
+      hl.fill = undefined;
+      const v = silhouetteMask(projected(card.parts, plane.matrix), half, num(render?.m_SilouetteRenderSize), num(render?.m_SilouetteClipSize));
+      (tex.image.data as Uint8Array).set(maskBytes(v));
+      tex.needsUpdate = true;
+    };
   }
+  if (!ctx.probe) hl.fill?.();
   return { plane, mask: hl.mask };
+}
+
+/** The silhouettes the warm-up left (`outlineMask`), made now: the scene calls it in idle time after its first frame. */
+export function fillMasks(kit: Kit): void {
+  for (const t of [kit.templates.highlight, kit.templates.highlightGolden]) t?.fill?.();
 }
 
 /**

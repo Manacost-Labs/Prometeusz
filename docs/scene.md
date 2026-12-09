@@ -119,7 +119,8 @@ await scene.show(1, { animate: true, speed: 2 });   // resolves when the step's 
   (`HighlightAutoAttackingInPlay`, the `HighlightState` table of `Card_Play_Ally`, P2i; `attackMaterial`) on the actor's
   own plane (`CardStateMgr/Highlight/Highlight_Card_Plane`, 3.007 wide, its centre 0.164 above the card's; template
   `highlight` / `highlightGolden`). Its `_MainTex` is the card's silhouette made by the client's ten steps once per
-  template (`render/silhouette.ts`, on the CPU at the warm-up): the submeshes whose shader has the `Highlight` tag
+  template (`render/silhouette.ts`, on the CPU: the warm-up's probe gets the texture empty and the scene fills it in idle
+  time after its first frame, `fillMasks`, or the first attacker before then; review P4l m3): the submeshes whose shader has the `Highlight` tag
   (`Card_InPlay_Ally/Mesh`) seen down the plane's normal, drawn in greys at 0.3, 0.5 and 1 of 256 px with the half
   height grown (-0.2, -0.25, -0.01, +0.05), blurred and merged by max, the white card at 0.92 shrunk by +0.1 cut out
   (`HighlightMaskBlend`), every target 8-bit. So the halo is wider below the card, away from the plane's centre. The

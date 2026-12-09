@@ -7,7 +7,7 @@ import { boardTurnAt, choreograph, crossfadeAlpha, receives, type Timeline } fro
 import { cardAt, hasHeroCard, pointedAt, type CardSpot } from './hit.ts';
 import type { Obj, SceneState } from './model.ts';
 import { artUrl, CARD_IMAGE_BASE, isRenderUrl, PackError, readPack, RENDER_TEXTURE_WIDTH, renderUrls, type Lang, type PackInfo } from './pack.ts';
-import type { ActorContext } from './render/actors.ts';
+import { fillMasks, type ActorContext } from './render/actors.ts';
 import { disposeKit, loadKit, type TemplateName } from './render/kit.ts';
 import type { SecScene } from './render/section.ts';
 import { stateGroups, templatesOf, textureGroup } from './render/needs.ts';
@@ -890,6 +890,8 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
   }
   preload(0);
   idle(() => { void fixed.load(keysOf(groups.keys())); });
+  // The outline's silhouettes the warm-up left empty (review P4l m3): after the first frame, not before it.
+  idle(() => { fillMasks(kit); });
 
   const start = (i: number, opts: { animate: boolean; speed: 1 | 2 | 4 }): Promise<void> => {
     const shown = playback.show(i, opts.animate, opts.speed);
