@@ -93,6 +93,30 @@ each frame, gives every frame's cards (every field), gold, tier and leaderboard.
 every fixture, a long generated game and both heroes killed after the fight; it held on all seven real games of the
 owner (copies, not in git).
 
+## The Deity's sigil
+
+Hearthpulse writes the Deity's sigil from P1c on (docs/match-replay.md "The Deity's sigil"): `E n L|O SECRET 0
+BG_OldGod SPELL BACON_DEITY_SIGIL=1 …`, its tags as `V n TAG v`, `X n` when it goes. The fold keeps it a card of the
+frames, as the C# folder does (side, `SECRET`, card id, type; `BgCard` has no field for its tags). `sigilsOf(steps)`
+reads its state per step from the changes:
+
+```ts
+import { sigilsOf, type BgSigil } from '@hearthpulse/hpr';
+const sigils: BgSigil[][] = sigilsOf(replay.steps); // [i]: the sigils shown after step i, ours first
+```
+
+- **Which card.** A `show` of side `L` or `O`, zone `SECRET`, with `BACON_DEITY_SIGIL` 1. The same id shown again as
+  anything else is no sigil any more; `leave` and `die` take it away.
+- **Fields.** `deityDbfId` (`BACON_EVOLUTION_CARD_ID`), `progress` / `total` (`QUEST_PROGRESS` /
+  `QUEST_PROGRESS_TOTAL`), `attack` / `health` (`TAG_SCRIPT_DATA_NUM_2` / `_3`), 0 when not written. They are the raw
+  tag values, as any tag (a value that does not read is 0).
+- **`exhausted`** (the medallion dark: the Deity awoke). It turns on when `EXHAUSTED` becomes 1 in a step of a combat
+  (its frame's phase `Combat`; the opponent's `E` line in a combat counts too) and off when it becomes 0. A 1 in a
+  tavern step is the game's flip at every tavern's `MAIN_READY`, undone at `MAIN_START_TRIGGERS` (the file shows a
+  `V n EXHAUSTED 0` every turn, or 1 then 0 with a Discover between): it is left out.
+- A step that changes no sigil shares the list of the step before it (no copy per step). A file without sigil lines
+  (an app before P1c, a lobby whose Deity has none: 5 of 15 games in P1c's logs) gives empty lists.
+
 ## Damaged lines
 
 A line that does not read is skipped whole, and the rest of the file still reads, as in Hearthpulse. Numbers read as
