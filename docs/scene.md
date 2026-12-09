@@ -514,12 +514,25 @@ client's data:
 
 - **Hero choice** (`Choice` step, `HERO`): the offered heroes (`hero.choice`) with their ribbons and names, the armor
   shield with its number from the start (the hero the file shows its own, the others cards.json's `armor`, P2h; none at
-  0 or unknown: no empty shield), Reroll with its token until the pick, the free reroll's green 0 on the token (its
-  `CostText`, the armor's picture of 0 tinted; the price after a reroll is not in the file), its word kept right of the
-  token ("Заменить" shrinks into the room; P4i), the banner with the lobby's minion types under its title (the
+  0 or unknown: no empty shield), Reroll with its token until the pick, the number on the token at its `CostText` (the
+  armor's picture of it: the free reroll's 0 green, a price after a reroll white, recording 0:02 and 3.75), its word
+  kept right of the token ("Заменить" shrinks into the room; P4i), the banner with the lobby's minion types under its title (the
   header's `summary.tribes`; the banner is no card: its `words` hold the picture's key, `cardAt` finds nothing there),
   Confirm grey until the pick and blue after it, the table darkened; after the pick the others go and the picked hero
   comes down onto ours.
+- **Rerolls and locked heroes** (the file's `H` lines, Hearthpulse P1b; P4k): `heroRerolls` reads the step's lines
+  into the slots as offered, before each reroll and at the pick (the `C HERO`'s options; lines that end on other heroes,
+  or miss a slot of the offer, are left out: the step is drawn as without them). Each offered hero's object carries its
+  token's number (`attack`), its rerolls left (`health`: 0, the plate empty), its lock (`rank` 1) and its slot before
+  each reroll (`history`, whose heroes load with the step's textures). In the step the heroes show as offered; the
+  k-th reroll is pressed at `rerollAt(k)` (0.5 s, then every 0.9 s: ours), the rerolled slot's plate empties 0.333 s
+  later when its rerolls are used and at 0.483 s it turns into the new hero with its armor while every token shows
+  the new number (калибровка по видео: press 3.267, plate 3.600, swap 3.750); the pick comes 0.6 s after the last swap
+  (`heroPickAt`), at 1 s as before without rerolls. The blue-white glow over the rerolled portrait (3.383-4.6) is a
+  spell the pack does not hold: not drawn. A hero offered locked shows the grey plate with the padlock in its ribbon's
+  place (`Locked hero bg new`: the ribbon's mesh, place and shader; which node the client switches on is not read, and
+  no recording shows a locked choice: не сверено); its token follows its line as any other's (the log keeps `left` for
+  locked slots too). Without `H` lines: every token's green 0, no lock, as before.
 - **The minion types' picture** (contract with the pipeline, review P4i m4): `heroChoice.minionTypes.<KEYS>`, `<KEYS>`
   the file's keys upper-cased, once each, sorted ordinal (`ABERRATION,DEMON,ELEMENTAL,QUILBOAR,UNDEAD`), joined by
   commas, whatever order the file has (`minionTypesKey`). Drawn at the banner's `CaptionText`; no keys, a key that is

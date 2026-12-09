@@ -6,6 +6,13 @@ export const SCREEN_MS = {
   heroIn: 400,
   /** A hero is picked: its glow and the blue Confirm (the recording's pick, 5.0 -> 5.5 s; the moment is ours). */
   heroPick: 1000,
+  /**
+   * A reroll (the file's `H` lines; калибровка по видео, frames of 60 fps): the token is pressed at 3.267 (196), the
+   * rerolled slot's plate is empty from 3.600 (216, its last reroll used), its hero turns into the new one and every
+   * token's number changes at 3.750 (225: `swap`). When the presses come is the player's: the first after the heroes
+   * are in (`first`), the next `each` later, the pick `pick` after the last swap (ours).
+   */
+  reroll: { first: 500, plate: 333, swap: 483, each: 900, pick: 600 },
   /** Confirmed: the other heroes, the banner and Confirm go within 0.1-0.15 s (7.6 -> 7.7 s)... */
   heroOut: 150,
   /** ...the picked hero waits... */

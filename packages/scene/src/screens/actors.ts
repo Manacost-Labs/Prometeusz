@@ -425,15 +425,23 @@ export class ScreenActor extends Actor {
    */
   private hero(k: NonNullable<ScreenKit['hero']>): Role {
     const portraits: SceneMaterial[] = [];
-    this.addAll(meshes([...k.parts, ...k.plate], this.ctx, this.fx, this.mats, portraits, ORDER.parts));
+    this.addAll(meshes([...k.parts.filter((p) => !k.ribbon.includes(p)), ...k.plate], this.ctx, this.fx, this.mats, portraits, ORDER.parts));
+    // The name ribbon, or for a hero offered locked the grey plate with the padlock in its place (не сверено).
+    const ribbon = new THREE.Group();
+    for (const m of meshes(k.ribbon, this.ctx, this.fx, this.mats, [], ORDER.parts)) ribbon.add(m);
+    const locked = new THREE.Group();
+    for (const m of meshes(k.locked, this.ctx, this.fx, this.mats, [], ORDER.parts)) locked.add(m);
+    locked.visible = false;
+    this.body.add(ribbon, locked);
     const frame = this.framesOf(k.frames, null, ORDER.parts);
     const reroll = new THREE.Group();
     for (const m of meshes(k.reroll, this.ctx, this.fx, this.mats, [], ORDER.parts)) reroll.add(m);
     for (const m of meshes(k.token, this.ctx, this.fx, this.mats, [], ORDER.over)) reroll.add(m);
-    // The first reroll of a hero is free: a green 0 on the token at its `CostText` (recording 0:02: 31 px of 1080, the
-    // client's outlined font in the buffed green; the price after a reroll, 1, is not in the file).
+    // The number on the token at its `CostText` (recording 0:02: 31 px of 1080, the client's outlined font): the free
+    // reroll's 0 in the buffed green, a price after a reroll in white (3.75: "1"; the file's `H` lines, P1b).
+    const tint = new THREE.Color().copy(TONES.buffed);
     const price = new Words(k.costText ? k.costText.clone().multiply(new THREE.Matrix4().makeScale(COST_SIZE, COST_SIZE, COST_SIZE)) : null,
-      this.fx, null, TONES.buffed);
+      this.fx, null, tint);
     price.mesh.renderOrder = ORDER.overText;
     reroll.add(price.mesh);
     const tokenBox = box(k.token, () => true);
@@ -480,9 +488,14 @@ export class ScreenActor extends Actor {
           nameKey = this.nameKey(o.cardId);
         }
         name.set(this.ctx, nameKey, nameKey !== '');
-        reroll.visible = o.tier === 0;
-        price.set(this.ctx, TEXT.armor(0), o.tier === 0);
-        word.set(this.ctx, TEXT.reroll, o.tier === 0);
+        ribbon.visible = o.rank !== 1;
+        locked.visible = o.rank === 1;
+        // Reroll with its token while the slot has rerolls left, until the pick; then the plate is empty (3.600, 6.4).
+        const button = o.tier === 0 && o.health > 0;
+        reroll.visible = button;
+        tint.copy(o.attack > 0 ? TONES.plain : TONES.buffed);
+        price.set(this.ctx, TEXT.armor(o.attack), button);
+        word.set(this.ctx, TEXT.reroll, button);
       },
       dispose: () => { number?.dispose(); price.dispose(); name.dispose(); word.dispose(); armorWords.dispose(); },
     };

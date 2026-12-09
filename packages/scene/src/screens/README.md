@@ -22,7 +22,10 @@ TASK-2026-12-05-web-replay-player. Reference: the owner's recording (`reference-
 
 - **Hero choice** (`Choice` step with a `HERO` choice): the table darkened (0:02); each offered hero is
   `hero.choice` (`Bacon_Leaderboard_Hero`) with its frame, the purple name ribbon and the name, the armor shield, Reroll
-  with its token and the free reroll's green 0 at its `CostText` (the armor's picture of 0 tinted; P4i); the banner `Mulligan_Banner_Choose` (`BannerBacon`, the Timewarp and
+  with its token and the number at its `CostText` (the armor's picture of it: the free reroll's green 0, P4i; with the
+  file's `H` lines the price, white after a reroll, a slot without rerolls left with an empty plate, a reroll turning
+  the slot into another hero and a locked hero's grey plate with the padlock in its ribbon's place: P4k, docs/scene.md
+  "Rerolls and locked heroes"); the banner `Mulligan_Banner_Choose` (`BannerBacon`, the Timewarp and
   Deity medallions of the recording) with "Choose a Hero" and, under it, the lobby's minion types (the header's
   `summary.tribes`: the picture `minionTypesKey`, its keys upper-cased and sorted ordinal, at `CaptionText`, none while
   the pack lacks it); Confirm grey (`ButtonFloaty_Desaturate`) until the pick, blue

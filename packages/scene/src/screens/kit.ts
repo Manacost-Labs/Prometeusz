@@ -42,6 +42,14 @@ const CORNER = /\/Corners\/(BL|BR|TL|TR)_Corner$/;
 export interface HeroOptionKit {
   /** The card with its portrait slot and the purple name ribbon. */
   parts: Part[];
+  /** The purple name ribbon (`mulligan hero banner`, among `parts`): a locked hero shows `locked` in its place. */
+  ribbon: Part[];
+  /**
+   * A hero offered locked (`H ... lock` 1, P1b): the grey plate with the padlock at the ribbon's place (`Locked hero bg
+   * new`, `Leaderboard_Hero_Partially_Locked`: the ribbon's mesh, place and material family). Which node the client
+   * switches on is not read (не сверено: no recording of a locked choice).
+   */
+  locked: Part[];
   /** Its frame by the card's rarity (`portraits.json` `frame`, P2g): the frames the pack has (Default always). */
   frames: Partial<Record<HeroFrame, Part[]>>;
   /** Reroll's empty plate under the card: it stays after the pick (recording 0:06.4). */
@@ -226,6 +234,7 @@ function heroOption(scene: SecScene, loaded: Loaded): HeroOptionKit | null {
     poses: enable(card, ['mulligan hero banner']),
     take: (path, visible) => (visible || path.endsWith('/mulligan hero banner')) && !hidden.some((h) => path.includes(h)),
   });
+  const locked = partsOf(card, loaded, { poses: enable(card, ['Locked hero bg new']), take: (path) => path.endsWith('/Locked hero bg new') });
   const attached = (key: string): Part[] => {
     const inst = scene.actors[key];
     const base = attachBase(scene, key, root);
@@ -252,6 +261,8 @@ function heroOption(scene: SecScene, loaded: Loaded): HeroOptionKit | null {
   const costText = reroll && rerollBase ? nodeAt(reroll, '/ButtonFramed/Button/CostText') : null;
   return {
     parts,
+    ribbon: parts.filter((p) => p.name.endsWith('/mulligan hero banner')),
+    locked,
     frames,
     plate,
     health,
@@ -529,7 +540,7 @@ function isObject(v: unknown): v is Record<string, unknown> {
 export function screenParts(kit: ScreenKit | null | undefined): Part[] {
   if (!kit) return [];
   return [
-    ...(kit.hero ? [...kit.hero.parts, ...Object.values(kit.hero.frames).flat(), ...kit.hero.plate, ...kit.hero.health, ...kit.hero.reroll, ...kit.hero.token, ...kit.hero.armor] : []),
+    ...(kit.hero ? [...kit.hero.parts, ...kit.hero.locked, ...Object.values(kit.hero.frames).flat(), ...kit.hero.plate, ...kit.hero.health, ...kit.hero.reroll, ...kit.hero.token, ...kit.hero.armor] : []),
     ...(kit.banner?.parts ?? []),
     ...(kit.confirm ? [...kit.confirm.active, ...kit.confirm.disabled] : []),
     ...Object.values(kit.place).flatMap((p) => Object.values(p.groups).flat()),

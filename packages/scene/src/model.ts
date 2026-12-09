@@ -93,6 +93,22 @@ export interface Obj {
   /** Damage splat opacity and its number. */
   splat: number;
   splatValue: number;
+  /**
+   * An offered hero of a hero choice whose slots were rerolled (the file's `H` lines, P1b): how the slot looked before
+   * each reroll of the choice, in order (the object itself is how it looks at the pick). Absent without rerolls.
+   */
+  history?: readonly HeroLook[];
+}
+
+/** An offered hero's slot at one moment of the choice: the hero, its armor and its Reroll (`H slot card left price lock`). */
+export interface HeroLook {
+  cardId: string;
+  armor: number;
+  /** The number on the reroll token. */
+  price: number;
+  /** Rerolls the slot still has: none, its Reroll plate is empty. */
+  left: number;
+  locked: boolean;
 }
 
 export interface SceneState {
