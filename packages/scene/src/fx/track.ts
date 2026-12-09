@@ -44,6 +44,12 @@ export interface FxEvent {
 const MINION_IMPACTS: readonly (readonly [number, string])[] = [[30, 'impact.mega'], [20, 'impact.large'], [5, 'impact'], [0, 'impact.small']];
 const HERO_IMPACTS: readonly (readonly [number, string])[] = [[25, 'hero.impact.mega'], [15, 'hero.impact.large'], [5, 'hero.impact'], [0, 'hero.impact.small']];
 
+/**
+ * A hero's hit of 5-14 shows its flash in the frame of the impact, as the video does (13916, 32734, 52784): the flash
+ * grows from size 0 over its life, so the effect starts a frame before it (calibrated by the video, P4j; QA P4i Q2).
+ */
+const FLASH_LEAD: Readonly<Record<string, number>> = { 'hero.impact': 1000 / 60 };
+
 export function impactOf(damage: number, hero: boolean): string {
   const table = hero ? HERO_IMPACTS : MINION_IMPACTS;
   for (const [from, key] of table) if (damage >= from) return key;
@@ -242,7 +248,8 @@ function build(tl: Timeline, step: BgStep, index: number, times: FxTimes): FxEve
     const a = prev.objects[actor] ?? next.objects[actor];
     const d = prev.objects[target] ?? next.objects[target];
     if (a && d) {
-      add(impactOf(a.attack, a.kind === 'hero'), target, impact, placeOf(d, facing(d, a)));
+      const hit = impactOf(a.attack, a.kind === 'hero');
+      add(hit, target, impact - (FLASH_LEAD[hit] ?? 0), placeOf(d, facing(d, a)));
       const at = sampler.at(actor, impact) ?? a;
       if (a.poisonous && d.kind === 'minion') add('poisonous', actor, impact, placeOf(at));
       else if (a.venomous && next.objects[actor]?.venomous === false) add('poison.bottle', actor, impact, placeOf(at));
@@ -366,7 +373,8 @@ function build(tl: Timeline, step: BgStep, index: number, times: FxTimes): FxEve
     if (ours && theirs && amount > 0) {
       const [hitter, hit] = won ? [ours, theirs] : [theirs, ours];
       if (impact !== null) {
-        add(impactOf(amount, true), hit.key, impact, placeOf(hit, facing(hit, hitter)));
+        const flash = impactOf(amount, true);
+        add(flash, hit.key, impact - (FLASH_LEAD[flash] ?? 0), placeOf(hit, facing(hit, hitter)));
         // On each survivor of the winner its stars, as many as its tier (the opponent's run has one), one survivor
         // after another; they fly to the winner's attack gem and burst there, and the hero rises once the last burst
         // has faded (choreo `endRoundLead`, QA K3b Q9).

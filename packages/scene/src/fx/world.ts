@@ -52,12 +52,15 @@ interface Seen {
 }
 
 /**
- * Systems the recording shows otherwise than their data (P4i, cause not found): a knock-out's sparks are about a dozen
- * pale dots (880.3-881.0); a hero's hit flash is ≈400 px wide (879.72-879.77), the same prefab's at a minion 160 px.
+ * Systems the recording shows otherwise than their data (calibrated by the video; the cause is not found): a
+ * knock-out's sparks are about a dozen pale dots (880.3-881.0, P4i). A hero's hit of 5-14, deadly or not, shows a
+ * white core of ≈250-400 x 270-400 px of 1080p for three frames, 16-26 thousand white px at its peak (231.95, 545.57,
+ * 879.75; P4j). 1.3 gives 17 and 31 thousand on hits of 10 and 13 (1.2: 15 / 26, 1.4: 20 / 35); P4i's 2.3 (by the
+ * width alone) gave 100-118 thousand, the flash over our hero too (QA P4i Q2).
  */
 const SEEN_AS: Readonly<Record<string, Readonly<Record<string, Seen>>>> = {
   'hero.death': { FX_Sparks2_new: { count: 0.2, tint: [1, 0.93, 0.72, 1] } },
-  'hero.impact': { FX_Flare1_new: { size: 2.3 } },
+  'hero.impact': { FX_Flare1_new: { size: 1.3 } },
 };
 
 function scaled(c: CurveData, k: number): CurveData {

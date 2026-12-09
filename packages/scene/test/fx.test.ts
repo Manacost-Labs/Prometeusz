@@ -545,6 +545,44 @@ describe('the rules of the runtime (review K3b M1)', () => {
   });
 });
 
+describe('systems drawn as the recording shows them (SEEN_AS; P4i, review P4i m1)', () => {
+  it("a hero's hit of 5-14: its flash ×FLASH_SIZE of the data, the hit's other systems as they are (QA P4i Q2)", () => {
+    // Calibrated by the video (P4j): the white core of 231.95 / 545.57 / 879.75 at its peak; P4i's 2.3 was ≈5× it.
+    const FLASH_SIZE = 1.3;
+    const flash = system({ path: 'Card_Play_Hero_Impact_Default/FX_Flare1_new' });
+    const debris = system({ path: 'Card_Play_Hero_Impact_Default/FX_Debris1_new' });
+    const def = new EffectDef('hero.impact', effect([flash, debris]), () => null);
+    const sizes = (s: SystemData | undefined): number[] => (s?.main.size ?? []).flatMap((c) => [num(c.s), num(c.n)]);
+    expect(sizes(def.data.systems[0])).toEqual(sizes(flash).map((v) => v * FLASH_SIZE));
+    expect(def.data.systems[1]).toBe(debris);
+    // The other tiers of a hero's hit keep their data.
+    expect(new EffectDef('hero.impact.small', effect([flash]), () => null).data.systems[0]).toBe(flash);
+  });
+
+  it('a hero\'s hit of 5-14, deadly or not, starts a frame before its impact: the flash shows in the frame of the hit (QA P4i Q2)', () => {
+    const fight = (hero: string, end: string[]): { effect: string; start: number; impact: number } => {
+      const replay = synthetic([hero, 'T 1 10', 'F 1 20', 'E 6 O PLAY 0 BG20_HERO_102 HERO HEALTH=30',
+        'E 7 O PLAY 1 BG26_146 MINION ATK=3 HEALTH=3 TECH_LEVEL=1', ...end, 'X 7', 'X 6', 'T 2 60']);
+      const steps = new StepScenes(replay);
+      const i = replay.steps.findIndex((s) => s.frame.kind === 'CombatEnd');
+      const tl = steps.timeline(i);
+      const hit = fxEvents(tl, replay.steps[i] as BgStep, i).find((e) => e.effect.startsWith('hero.impact'));
+      return { effect: hit?.effect ?? '', start: hit?.start ?? NaN, impact: tl.impact ?? NaN };
+    };
+    const ours = 'E 1 L PLAY 0 TB_BaconShop_HERO_01 HERO HEALTH=30';
+    const living = fight(ours, ['f LOSS 8 0', 'V 1 DAMAGE 8']);
+    const deadly = fight(`${ours} DAMAGE=25`, ['f LOSS 8 0', 'V 1 DAMAGE 33', 'Y 1']);
+    for (const hit of [living, deadly]) {
+      expect(hit.effect).toBe('hero.impact');
+      expect(hit.start).toBeCloseTo(hit.impact - 1000 / 60, 6);
+    }
+    // A hit of 1-4 keeps its time (not measured against the video).
+    const small = fight(ours, ['f LOSS 3 0', 'V 1 DAMAGE 3']);
+    expect(small.effect).toBe('hero.impact.small');
+    expect(small.start).toBe(small.impact);
+  });
+});
+
 describe('the frame: budget and LOD (review K3b M1)', () => {
   const assets = { texture: () => null, geometry: () => null };
   const rows = (world: ParticleWorld, name: string): number => {

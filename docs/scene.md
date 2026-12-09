@@ -417,9 +417,10 @@ data at the actor's scale give 1.37x the recording's broken ring (87 -> 100 -> 1
 found the same 1.4x in R5's prototype on the same data. The cause is not found (the impact flare needs its size over
 lifetime multiplier as written; without it the flare is 17 px where the recording has 100-150). Systems drawn otherwise
 than their data (`SEEN_AS`, `fx/world.ts`, P4i): a knocked-out hero's sparks a fifth as many and pale yellow (880.3-881.0:
-about a dozen pale dots against 50-100 orange `GenFX_ManaMotes1`); a hero's hit flash (`hero.impact`'s
-`FX_Flare1_new`) 2.3x as wide: the same prefab as a minion's, whose flash the recording matches (881-882: 160 px), is
-≈400 px wide at a hero (879.717-879.767). The cause is not found.
+about a dozen pale dots against 50-100 orange `GenFX_ManaMotes1`); a hero's hit flash of 5-14, deadly or not
+(`hero.impact`'s `FX_Flare1_new`), 1.3x its size and a frame early (`FLASH_LEAD`, `fx/track.ts`): the recording's
+white core is ≈250-400 x 270-400 px for three frames from the hit's (231.95, 545.57, 879.75: 16-26 thousand white px
+at its peak; P4j, QA P4i Q2). The cause is not found.
 
 **Meshes of the effects** (`MESH_EFFECTS`, `fx/nodes.ts`): the prefab root stands at the event's place with its own
 scale, as the particles' (the frost nova's root keeps the world position it was authored at); a node's clip
