@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import { makeMaterial, setMainTexture, type MatDef, type SceneMaterial, type TexRef } from '../render/materials.ts';
 import { CLIP_FLOATS, type NodeRig } from './nodes.ts';
+import { Offscreen } from './offscreen.ts';
 import type { Place } from './world.ts';
 
 /** A pool material as `scene.json` has it (the fields a mesh of an effect is drawn with). */
@@ -53,6 +54,12 @@ export class EffectMeshes {
   private readonly local = new THREE.Matrix4();
   private art: THREE.Texture | null = null;
   private readonly rig: NodeRig;
+  /** The effect's render to texture (the frost nova's wipe), null for most. */
+  readonly off: Offscreen | null;
+  /** Its surface's node (index of `rig.nodes`) and the camera's transform, -1 when none. */
+  private readonly surface: number = -1;
+  private readonly camAt: number = -1;
+  private readonly camMatrix = new THREE.Matrix4();
 
   constructor(rig: NodeRig, assets: MeshAssets) {
     this.rig = rig;
@@ -62,6 +69,13 @@ export class EffectMeshes {
     this.level = new Float32Array(rig.nodes.length).fill(1);
     this.floats = new Float32Array(rig.nodes.length * CLIP_FLOATS.length);
     this.nodeMats = rig.nodes.map(() => []);
+    const rtt = rig.rtt;
+    this.off = rtt ? new Offscreen(rtt) : null;
+    if (rtt) {
+      this.surface = rig.nodes.findIndex((n) => n.path === rtt.surface);
+      this.camAt = rig.transforms.findIndex((t) => t.path === rtt.node);
+    }
+    const offscreen = (path: string): boolean => rtt !== null && path.startsWith(`${rtt.object}/`);
     this.meshes = rig.nodes.map((n, k) => {
       const geo = assets.geometry(n.mesh);
       if (!geo) return null;
@@ -78,7 +92,9 @@ export class EffectMeshes {
       mesh.renderOrder = ORDER + k;
       mesh.name = n.path;
       mesh.visible = false;
-      this.group.add(mesh);
+      if (offscreen(n.path) && this.off) this.off.group.add(mesh);
+      else this.group.add(mesh);
+      if (k === this.surface && this.off) for (const m of mats) setMainTexture(m, this.off.target.texture);
       return mesh;
     });
   }
@@ -92,11 +108,16 @@ export class EffectMeshes {
       .multiply(size.makeScale(f, f, f));
     this.group.matrix.copy(toWorld);
     this.group.matrixWorldNeedsUpdate = true;
+    if (this.off) {
+      this.off.group.matrix.copy(toWorld);
+      this.off.group.matrixWorldNeedsUpdate = true;
+      if (this.camAt >= 0) this.off.aim(this.camMatrix.fromArray(this.world, this.camAt * 16).premultiply(toWorld));
+    }
     const nodes = this.rig.nodes;
     for (let k = 0; k < nodes.length; k++) {
       const mesh = this.meshes[k];
       if (!mesh) continue;
-      mesh.visible = this.drawn[k] === 1;
+      mesh.visible = this.drawn[k] === 1 && (k !== this.surface || t < (this.rig.rtt?.until ?? Infinity));
       if (!mesh.visible) continue;
       this.local.fromArray(this.world, (nodes[k] as { t: number }).t * 16);
       mesh.matrix.copy(this.local);
@@ -108,17 +129,22 @@ export class EffectMeshes {
       for (const m of this.portraits) setMainTexture(m, portrait);
     }
     this.group.visible = true;
+    // The target is drawn only while its surface shows (`SceneFx.prerender`).
+    if (this.off) this.off.active = this.surface >= 0 && this.meshes[this.surface]?.visible === true;
   }
 
   /** Every mesh shown (the warm-up compiles their programs). */
   showAll(): void {
     for (const m of this.meshes) if (m) m.visible = true;
+    // The warm-up's instance: its offscreen meshes in the main group, so the compile links their programs too.
+    if (this.off) for (const m of [...this.off.group.children]) this.group.add(m);
     this.group.visible = true;
   }
 
   dispose(): void {
     this.group.removeFromParent();
     for (const m of this.mats) m.dispose();
+    this.off?.dispose();
   }
 }
 

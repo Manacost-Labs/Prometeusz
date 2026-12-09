@@ -378,7 +378,7 @@ export function createScene(canvas: HTMLCanvasElement, o: SceneOptions): Promise
 
 /** What `createSceneWith` needs of the view: the parts of `SceneView` the scene calls. */
 export type SceneViewPart = Pick<SceneView, 'warmUp' | 'resize' | 'draw' | 'frameBox' | 'screenOf' | 'dispose'>
-  & Partial<Pick<SceneView, 'add' | 'prepare' | 'dropAhead' | 'probe'>> & {
+  & Partial<Pick<SceneView, 'add' | 'prepare' | 'dropAhead' | 'probe' | 'before'>> & {
   renderer: Pick<SceneView['renderer'], 'initTexture'> & { info: { programs?: unknown[] | null } };
 };
 
@@ -678,6 +678,9 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
       // Their batches are in the graph for the compile below: no program links while a step plays.
       view.add(fx.group);
       fx.warm();
+      // The effects' render textures (the frost nova's wipe) before each frame.
+      const effects = fx;
+      if ('before' in view) view.before = (r) => { effects.prerender(r); };
     }
     steps.stars = fx?.defs.has('end.round.hero') ?? false;
     view.warmUp(warmProbes);

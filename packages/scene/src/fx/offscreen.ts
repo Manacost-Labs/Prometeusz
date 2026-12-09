@@ -1,0 +1,132 @@
+// What an effect renders into a texture first (P2j, docs/assets.md "Freeze's wipe"): the client's `RenderToTexture`
+// draws its object (`m_ObjectToRender`, the frost nova's `Root/Offscreen`: the ring, the frost ground, the black disc
+// that grows with the ring) with its own orthographic camera looking down into an 8-bit target cleared every frame,
+// and the play surface it names (`m_RenderToObject`, `PlaySurface_*`) shows that texture with its own material (Particle
+// Additive + 1): the white band over Bob's row (61.27-61.7 s).
+import * as THREE from 'three';
+
+/** The `RenderToTexture` of an effect, as the scene needs it (node paths are the effect's transform paths). */
+export interface RenderToTextureDef {
+  /** The behaviour's node: the camera's centre. */
+  node: string;
+  /** `m_ObjectToRender`: what the camera draws (its nodes are drawn only there). */
+  object: string;
+  /** `m_RenderToObject`: the surface whose material takes the texture. */
+  surface: string;
+  /** World units across and along the texture (`m_Width`, `m_Height`), near and far of the camera (`m_NearClip`/`m_FarClip`). */
+  width: number;
+  height: number;
+  near: number;
+  far: number;
+  /** `m_Resolution`: pixels on the longer side. */
+  resolution: number;
+  /** `m_CameraOffset` (Unity world). */
+  offset: readonly [number, number, number];
+  /** `m_ClearColor`. */
+  clear: readonly [number, number, number, number];
+  /**
+   * The surface is drawn until then (s; the frost nova: while its ring and disc are on, `FX_FrostNovaWipeRoot` to
+   * 0.683 s). After it the FSM sets the surface's `_Color` every frame from a variable (`RenderPlaneAlpha`) the export
+   * holds only as a constant, and the target shows the frost ground alone: the recording shows no frost on the table
+   * after 61.7 s (калибровка по видео).
+   */
+  until: number;
+}
+
+const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+const num = (v: unknown, d: number): number => (typeof v === 'number' && Number.isFinite(v) ? v : d);
+const nodeOf = (v: unknown): string | null => (isObject(v) && typeof v.node === 'string' ? v.node : null);
+
+/**
+ * The effect's `RenderToTexture` (particles.json `effects.<key>.behaviours`, exported since P2j), null without one or
+ * when it names no object or surface; `until` from the clip that ends its object (`ends`, s).
+ */
+export function renderToTexture(behaviours: unknown, ends: number): RenderToTextureDef | null {
+  if (!Array.isArray(behaviours)) return null;
+  const b = (behaviours as unknown[]).find((x) => isObject(x) && x.class === 'RenderToTexture');
+  if (!isObject(b) || typeof b.path !== 'string' || !isObject(b.fields)) return null;
+  const f = b.fields;
+  const object = nodeOf(f.m_ObjectToRender);
+  const surface = nodeOf(f.m_RenderToObject);
+  if (!object || !surface) return null;
+  const v3 = (v: unknown): [number, number, number] => (isObject(v) ? [num(v.x, 0), num(v.y, 0), num(v.z, 0)] : [0, 0, 0]);
+  const c = isObject(f.m_ClearColor) ? f.m_ClearColor : {};
+  return {
+    node: b.path, object, surface, width: num(f.m_Width, 1), height: num(f.m_Height, 1), near: num(f.m_NearClip, -1),
+    far: num(f.m_FarClip, 1), resolution: Math.max(1, Math.round(num(f.m_Resolution, 256))), offset: v3(f.m_CameraOffset),
+    clear: [num(c.r, 0), num(c.g, 0), num(c.b, 0), num(c.a, 1)], until: ends,
+  };
+}
+
+/** The target's size: `resolution` on the longer side, the other its share (13.96 x 7.33 at 350: 350 x 183). */
+export function targetSize(d: RenderToTextureDef): [number, number] {
+  const wide = d.width >= d.height;
+  const long = d.resolution;
+  const short = Math.max(1, Math.floor((long * (wide ? d.height : d.width)) / (wide ? d.width : d.height)));
+  return wide ? [long, short] : [short, long];
+}
+
+/** The offscreen pass of one playing event: its scene (Unity's z turned as the main scene's root), camera and target. */
+export class Offscreen {
+  readonly scene = new THREE.Scene();
+  /** The effect's place in Unity world (the main group's matrix): the offscreen meshes go under it. */
+  readonly group = new THREE.Group();
+  readonly camera: THREE.OrthographicCamera;
+  readonly target: THREE.WebGLRenderTarget;
+  readonly def: RenderToTextureDef;
+  /** Drawn in this frame (the event plays and its surface shows). */
+  active = false;
+  private readonly at = new THREE.Vector3();
+
+  constructor(def: RenderToTextureDef) {
+    this.def = def;
+    const root = new THREE.Group();
+    root.scale.set(1, 1, -1);
+    root.add(this.group);
+    this.group.matrixAutoUpdate = false;
+    this.scene.add(root);
+    this.camera = new THREE.OrthographicCamera(-def.width / 2, def.width / 2, def.height / 2, -def.height / 2, def.near, def.far);
+    const [w, h] = targetSize(def);
+    // 8-bit, no HDR (`m_RenderTextureFormat` 0, ARGB32), with depth: the black disc writes depth over the ground.
+    this.target = new THREE.WebGLRenderTarget(w, h, { depthBuffer: true, type: THREE.UnsignedByteType, format: THREE.RGBAFormat });
+    this.target.texture.minFilter = THREE.LinearFilter;
+    this.target.texture.magFilter = THREE.LinearFilter;
+  }
+
+  /**
+   * The camera at the behaviour's node (`node`, Unity world from the effect's place) plus its offset, looking down, the
+   * texture's top towards +z (in three's turned world -z).
+   */
+  aim(node: THREE.Matrix4): void {
+    this.at.setFromMatrixPosition(node);
+    const [ox, oy, oz] = this.def.offset;
+    const x = this.at.x + ox;
+    const y = this.at.y + oy;
+    const z = -(this.at.z + oz);
+    this.camera.position.set(x, y, z);
+    this.camera.up.set(0, 0, -1);
+    this.camera.lookAt(x, y - 1, z);
+    this.camera.updateMatrixWorld();
+  }
+
+  /** Draws the object into the target; the renderer's target and clear colour as they were. */
+  render(renderer: THREE.WebGLRenderer): void {
+    const before = renderer.getRenderTarget();
+    const colour = renderer.getClearColor(SCRATCH);
+    const alpha = renderer.getClearAlpha();
+    const [r, g, b, a] = this.def.clear;
+    renderer.setRenderTarget(this.target);
+    renderer.setClearColor(CLEAR.setRGB(r, g, b), a);
+    renderer.clear(true, true, false);
+    renderer.render(this.scene, this.camera);
+    renderer.setClearColor(colour, alpha);
+    renderer.setRenderTarget(before);
+  }
+
+  dispose(): void {
+    this.target.dispose();
+  }
+}
+
+const SCRATCH = new THREE.Color();
+const CLEAR = new THREE.Color();

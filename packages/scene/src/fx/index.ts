@@ -15,6 +15,7 @@ import { readParticles, type ParticlesDoc, type PoolMesh, type PoolTexture } fro
 import { EffectDef, EffectInstance, ParticleWorld, type FxAssets, type Playing } from './world.ts';
 import { NodeRig, withClipIds, type NodeEffectData, type NodeOp } from './nodes.ts';
 import { EffectMeshes, type MeshAssets, type PoolMatDef } from './meshes.ts';
+import { renderToTexture } from './offscreen.ts';
 import type { Clip } from '../screens/clips.ts';
 
 export { fxEvents, fxTimes, playingAt, impactOf, NO_FX_TIMES } from './track.ts';
@@ -261,6 +262,14 @@ export class SceneFx {
   }
 
   /**
+   * Before the scene is drawn: the render textures of the effects playing in this frame (the frost nova's wipe), each
+   * drawn by its own camera into its own target.
+   */
+  prerender(renderer: THREE.WebGLRenderer): void {
+    for (const e of this.meshes.values()) if (e.m.group.visible && e.m.off?.active === true) e.m.off.render(renderer);
+  }
+
+  /**
    * Outside the frames (the scene calls it when a step starts, in idle time): the events and instances of step `i` and
    * the next one, so no frame builds them (review m5).
    */
@@ -370,10 +379,12 @@ export async function loadFx(
  */
 const MESH_EFFECTS: ReadonlySet<string> = new Set(['hero.death', 'coins.sell', 'coins.buy', 'freeze']);
 /**
- * Meshes left out: the brown crater (the recording shows the socket's orange plate, 880.2-881.15); the frost nova's
- * wipe, which the client renders into a texture for the play surface (`Root/Offscreen`, `PlaySurface_*`).
+ * Meshes left out: the brown crater (the recording shows the socket's orange plate, 880.2-881.15). What an effect
+ * renders into a texture (the frost nova's `Root/Offscreen` and its `PlaySurface_*`, P2j) is drawn through it
+ * (`fx/offscreen.ts`), and left out without its `RenderToTexture` (a pack before P2j).
  */
-const NOT_DRAWN: readonly RegExp[] = [/\/EndGame_CraterPlayer$/, /\/Root\/Offscreen\//, /\/PlaySurface_FullUV_Alpha_\w+$/];
+const NOT_DRAWN: readonly RegExp[] = [/\/EndGame_CraterPlayer$/];
+const RENDERED: readonly RegExp[] = [/\/Root\/Offscreen\//, /\/PlaySurface_FullUV_Alpha_\w+$/];
 
 /**
  * The meshes of the effects of `MESH_EFFECTS` among `keys`: their rigs, the clips their ops play (the effect's file of
@@ -414,8 +425,20 @@ async function loadNodes(
     // the whole hero (review P4h M2). Its meshes are not drawn then.
     const still = withClipIds((d.ops ?? []) as readonly NodeOp[], d)
       .filter((o) => o.op === 'anim' && o.node && !(o.clip && clips.has(o.clip))).map((o) => o.node as string);
-    const nodes = (d.nodes ?? []).filter((n) => !NOT_DRAWN.some((r) => r.test(n.path)) && !still.some((s) => n.path === s || n.path.startsWith(`${s}/`)));
-    if (nodes.length > 0) rigs.set(k, new NodeRig({ ...d, nodes }, clips));
+    const ops = withClipIds((d.ops ?? []), d);
+    // The end of the clips on what it renders into a texture: its surface shows until then.
+    const ends = (object: string): number => Math.max(0, ...ops.filter((o) => o.op === 'anim' && o.node?.startsWith(object) && o.clip && clips.has(o.clip))
+      .map((o) => o.t + (clips.get(o.clip as string)?.length ?? 0)));
+    const behaviours = (d as { behaviours?: unknown }).behaviours;
+    const probe = renderToTexture(behaviours, 0);
+    const rtt = probe ? renderToTexture(behaviours, ends(probe.object)) : null;
+    const nodes = (d.nodes ?? []).filter((n) => !NOT_DRAWN.some((r) => r.test(n.path)) && (rtt !== null || !RENDERED.some((r) => r.test(n.path)))
+      && !still.some((s) => n.path === s || n.path.startsWith(`${s}/`)));
+    if (nodes.length > 0) {
+      const rig = new NodeRig({ ...d, nodes }, clips);
+      rig.rtt = rtt;
+      rigs.set(k, rig);
+    }
   }
   const ids = new Set<string>();
   for (const rig of rigs.values()) for (const n of rig.nodes) if (!particleMeshes.has(n.mesh)) ids.add(n.mesh);

@@ -129,6 +129,8 @@ interface Built {
   uniforms: Record<string, THREE.IUniform>;
   /** Clip floats the program takes as they are: Unity property -> uniform (`fx/meshes.ts` `clipFloats`). */
   clip?: Readonly<Record<string, string>>;
+  /** ZTest Always (the frost nova's black disc, `Custom/UnlitColor`). */
+  depthAlways?: boolean;
 }
 
 export type TexGetter = (ref: TexRef) => THREE.Texture;
@@ -317,6 +319,28 @@ function family(def: MatDef, get: TexGetter): Built {
           vec4 r = vec4(b.rgb * tint.rgb, b.a * max(tint.a - b.a, 0.0)) * fxc; gl_FragColor = clamp(r * inten, 0.0, 1.0) * uFade; }`,
     };
   }
+  if (sh === 'Hero/Particle/Particle Additive + 1' || sh === 'Hero/Particle/Particle Additive') {
+    // The programs (P2j): `+ 1` out = tex(uv0) * vc * _Color * _ColorMul (the main texture's scale and offset not
+    // applied), the other out = tex(_ST) * vc * 2 * _Color; colour lit by _LightingBlend (ambient); Blend SrcAlpha, One;
+    // their second (glow) pass is not drawn by URP. The frost nova's wipe: its ring and frost ground in the render
+    // texture, the play surface that shows it (`fx/offscreen.ts`).
+    const plus = sh.endsWith('+ 1');
+    if (plus) u.st0 = { value: new THREE.Vector4(1, 1, 0, 0) };
+    u.mul = { value: plus ? f('_ColorMul', 2) : 2 };
+    return {
+      family: 'additive', uniforms: u,
+      frag: `uniform sampler2D map; uniform vec4 tint; uniform float mul;
+        void main(){ vec4 k = vCol * tint * mul; k.rgb *= vec3(1.0) + lightBlend * (ambient - vec3(1.0));
+          vec4 o = clamp(texture2D(map, vUv) * k, 0.0, 1.0); gl_FragColor = vec4(o.rgb, o.a * uFade); }`,
+    };
+  }
+  if (sh === 'Custom/UnlitColor') {
+    // P2j: out = _Color; Blend One, Zero; ZTest Always, ZWrite On (the frost nova's black disc over the ground).
+    return {
+      family: 'opaque', uniforms: u, depthAlways: true,
+      frag: `uniform vec4 tint; void main(){ gl_FragColor = vec4(tint.rgb, uFade); }`,
+    };
+  }
   if (sh === 'Hero/Additive/AdditivePower') {
     // A knocked-out hero's cracks (`FX_HeroCracks`). The program (P2j): out = (t * _power * _Intensity - _Strength) *
     // 2 * _Color, its colour lit by _LightingBlend (ambient only), no vertex colour, no saturate: the 8-bit frame clamps
@@ -425,6 +449,7 @@ export function makeMaterial(def: MatDef, get: TexGetter, fxu: ActorFx = actorFx
     uniforms, vertexShader: VERT, fragmentShader: COMMON + b.frag, transparent, depthWrite,
     side: THREE.DoubleSide, ...blend,
   }) as SceneMaterial;
+  if (b.depthAlways) mat.depthFunc = THREE.AlwaysDepth;
   mat.userData = { def, family: b.family, queue: def.queue > 0 ? def.queue : transparent ? 3000 : 2000, ...(b.clip && { clip: b.clip }) };
   return mat;
 }

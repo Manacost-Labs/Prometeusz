@@ -164,6 +164,8 @@ interface Playing { node: number; clip: Clip; from: number; targets: Int32Array 
 export const CLIP_FLOATS = ['_Intensity', '_Strength'] as const;
 export type ClipFloat = (typeof CLIP_FLOATS)[number];
 
+import type { RenderToTextureDef } from './offscreen.ts';
+
 /** An op's `to` read once: a vector with null = keep, or a variable all three axes follow. */
 interface Goal { vec: (number | null)[] | null; euler: Float64Array | null; variable: { name: string; value: number } | null }
 
@@ -172,6 +174,8 @@ interface Goal { vec: (number | null)[] | null; euler: Float64Array | null; vari
  * nothing.
  */
 export class NodeRig {
+  /** What the effect renders into a texture first (`fx/offscreen.ts`), null for most. */
+  rtt: RenderToTextureDef | null = null;
   readonly nodes: readonly NodeData[];
   readonly transforms: readonly NodeTransform[];
   private readonly ops: readonly NodeOp[];

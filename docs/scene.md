@@ -451,6 +451,18 @@ itself (below). Not drawn: the crater.
   2 · `_Color`, clamped by the 8-bit frame, Blend SrcAlpha, One. The clip `HeroCrackQuad_FadeIn` lowers `_Strength`
   from 15.88 to 0 in 0.483 s: only texels with t · 17.18 above it show, so the cracks grow from their brightest lines,
   which clamp to white (the white core of 880.183-880.217) in a blue glow.
+- **The frost nova's wipe** (`fx/offscreen.ts`; `freeze`'s `RenderToTexture`, exported since P2j). Each frame the
+  effect plays, before the scene (`View.before`, `SceneFx.prerender`), its `Root/Offscreen` (the ring `Ring_mesh` in
+  Particle Additive + 1 at `_ColorMul` 2, the frost ground, the black disc `WipeMask_mesh` in `Custom/UnlitColor`, ZTest
+  Always and ZWrite On, growing with the ring by `FX_FrostNovaWipeRoot`) is drawn by its own orthographic camera (13.96
+  x 7.33 around `Root/RenderTexture`, near/far -0.54/1.84, looking down, the texture's top +z) into an 8-bit 350 x 183
+  target with depth, cleared black. The play surface (`PlaySurface_FullUV_Alpha_FriendlySide`, its own material
+  `GenFX_FrostAE_FrostNovaRender`, Particle Additive + 1) shows it: the white band that sweeps Bob's row (recording
+  60.9 + 0.3-0.6 s, 61.27-61.7). The surface is drawn while the wipe's clip runs (to 0.683 s, when the ring and the disc
+  switch off): after it the FSM sets the surface's `_Color` every frame from `RenderPlaneAlpha`, which the export holds
+  only as a constant, and the target would show the frost ground alone; the recording shows no frost on the table after
+  61.7 s (калибровка по видео). The particles of `Root/Offscreen/ParticleFinalWipe` are drawn as before (on the scene,
+  not into the target).
 
 ### P4h: by the recording, not the data
 

@@ -388,6 +388,12 @@ export class SceneView {
   }
 
   /** An object drawn with the table in its space (Unity, Z mirrored at the root): the particle effects (K3b). */
+  /**
+   * Drawn before the scene in every frame, into targets of its own (the effects' render textures: the frost nova's wipe,
+   * `SceneFx.prerender`); the frame's target and clear colour stay as they were.
+   */
+  before: ((renderer: THREE.WebGLRenderer) => void) | null = null;
+
   add(object: THREE.Object3D): void {
     this.root.add(object);
   }
@@ -488,6 +494,7 @@ export class SceneView {
     const pr = renderer.getPixelRatio();
     renderer.getDrawingBufferSize(this.size);
     renderer.setScissorTest(false);
+    this.before?.(renderer);
     renderer.setViewport(0, 0, this.size.x / pr, this.size.y / pr);
     renderer.clear();
     const vp = this.viewport;
