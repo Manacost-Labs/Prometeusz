@@ -486,15 +486,17 @@ class MinionActor extends Actor {
  */
 const OVAL = { x: 0.018, z: 0.022, a: 0.735, b: 0.975, band: 0.18, tip: 0.13 } as const;
 /**
- * Without the pack's highlight table (a pack before P2i): the flare's texture widths around the oval (its streaks become
- * a dozen broad tongues, 842-880), across the band, how fast they stream out (its UV per second), and the reds of P4i.
+ * The flare's texture widths around the oval (its streaks become a dozen broad tongues, 842-880) and across the band
+ * (калибровка по видео, P4i; the state's `_UflareScale` 0.35 and `_VflareScale` 0.2 are widths in the client's
+ * silhouette, not in this oval: with them the band's red was 17 % less than the video's at 858, with these 7 % more,
+ * P4k), and, without the pack's highlight table, how fast they stream out (its UV per second).
  */
 const FLARE = { around: 0.3, across: 0.35, speed: 0.6 } as const;
 
 /**
  * How the state's material is drawn (its program is not read; допущение): the band `_HiColor` x `_ColorIntensity` x
- * `_Intensity` + `_Colorize` x `BAND_COLORIZE`, the tongues adding `_Colorize` x `_FlareIntensity` by the flare; the
- * flare's widths `_UflareScale` around and `_VflareScale` across, its speed `_VflareSpeed` x `FLARE_SPEED`.
+ * `_Intensity` + `_Colorize` x `BAND_COLORIZE`, the tongues adding `_Colorize` x `_FlareIntensity` by the flare
+ * (`_FlareTex`, at `FLARE`'s widths), its speed `_VflareSpeed` x `FLARE_SPEED`.
  * `BAND_COLORIZE` 0.3: калибровка по видео (858 and 870: the band's core, its upper quartile, R 221-230 with G and B
  * near 0-28 of 1080p; the state's numbers give (222, 21, 25)). `FLARE_SPEED` 0.15 keeps P4i's speed matched by the video
  * (0.6 UV/s at `_VflareSpeed` 4).
@@ -550,8 +552,8 @@ function attackHighlight(ctx: ActorContext): AttackHighlight {
     flare: tex(mat.tex._FlareTex?.tex),
     body: new THREE.Color(hr * ci + cr * BAND_COLORIZE, hg * ci + cg * BAND_COLORIZE, hb * ci + cb * BAND_COLORIZE),
     tongue: new THREE.Color(cr * fi, cg * fi, cb * fi),
-    around: f('_UflareScale', FLARE.around),
-    across: f('_VflareScale', FLARE.across),
+    around: FLARE.around,
+    across: FLARE.across,
     speed: f('_VflareSpeed', FLARE.speed / FLARE_SPEED) * FLARE_SPEED,
   };
 }

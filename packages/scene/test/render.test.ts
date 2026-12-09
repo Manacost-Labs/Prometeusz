@@ -641,7 +641,8 @@ describe("the attacker's outline by the pack's highlight state 47, HighlightAuto
     const tongue = u?.tongue?.value as THREE.Color;
     expect([tongue.r, tongue.g, tongue.b].map((v) => +v.toFixed(3))).toEqual([0.6, 0.167, 0.167]);
     const uv = u?.flareUv?.value as THREE.Vector3;
-    expect([uv.x, uv.y, +uv.z.toFixed(3)]).toEqual([0.35, 0.2, 0.6]);
+    // P4i's widths (the state's are the silhouette's), its speed by _VflareSpeed (4 x 0.15).
+    expect([uv.x, uv.y, +uv.z.toFixed(3)]).toEqual([0.3, 0.35, 0.6]);
     // The shader reads these uniforms: none is hidden by a local of its name (a local `body` drew the band white).
     const frag = ring(a.root)?.fragmentShader ?? '';
     for (const name of ['band', 'tongue', 'flareUv', 'strength']) {
