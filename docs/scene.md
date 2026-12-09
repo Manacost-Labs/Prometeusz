@@ -464,9 +464,20 @@ itself (below). Not drawn: the crater.
   stars, the triple's arrow, the taunt's sparks: rule 7 of `fx/materials.ts`) keep their reading; the formula would
   double them (the 2 · `_Intensity`). P4m compared the doubling with the recording (QA P4l Q3): a minion's impact
   (`Particle Additive + 1` at `_ColorMul` 2) is already brighter and wider than 14.7 s shows at 1, so only the hero
-  choice's sparks take it (`SEEN_AS`). The cracks fit the recording read in linear space (below): the client likely
-  draws in linear space, where a 2 adds far less to a soft edge than here; a general reading of the additive programs
-  in linear space is the next step, not a 2 for all.
+  choice's sparks take it (`SEEN_AS`). The cracks fit the recording read in linear space (below), but one linear rule
+  for every effect does not (P4n, measured against the recording, the patches kept out of the tree):
+  - every additive program (particles with dst One, `Particle Additive (+ 1)`, `Hero/Additive/*`, the cracks) reading
+    its texture as sRGB (t^2.2), `+ 1` at its `_ColorMul` 2 from the section: the heroes not picked lose sparks and
+    stars (blue / white px in x 900-1640, y 260-740 at +200…+350: game 1 807-1 067 / 2 676-1 991, ours now 2 201-478 /
+    2 147-1 106, with the rule 1 587-394 / 1 591-1 065), a hero's flash and a minion's hit stay as they are (white px at
+    the peak 33.0 / 33.4 thousand), the tables' glows as they are (≤ 0.3 % of px change);
+  - the outline's program with its colours read in linear space and its result encoded (the reading that gives the
+    recording's R ≈ 205 on paper): red px 3 100-3 560, R p50 149-154 against the game's 4 470-4 590 and 194-195 (858-870),
+    ours now 5 000-5 090 and 226-255; the truth lies between the two readings;
+  - the cracks' `_Color` (0.03, 0.08, 0.63) read in linear space would leave no white core: at the brightest texel
+    (t · 17.18 − 0.42 = 16.8, x 2) R reaches 0.08 and G 0.25 while B clamps, blue lines; the recording's white lines say
+    the client takes that colour as it is.
+  So `CRACK_DECODE` stays the cracks' own calibration and the sparks keep their x2 (`SEEN_AS`).
 - **The cracks** (`Hero/Additive/AdditivePower`, `FX_HeroCracks`): out = (t · `_power` · `_Intensity` − `_Strength`) ·
   2 · `_Color`, clamped by the 8-bit frame, Blend SrcAlpha, One. The clip `HeroCrackQuad_FadeIn` lowers `_Strength`
   from 15.88 to 0 in 0.483 s: only texels with t · 17.18 above it show, so the cracks grow from their brightest lines,
