@@ -1,0 +1,179 @@
+# What the client's shader programs compute, for the scene to repeat them in WebGL (P2j, read in the 37.2 client).
+#
+# Written in the pipeline's own notation (docs/assets.md, "Shader programs"); no program text of the game is kept.
+# `programs` are the SHA-256 of the DX11 programs (the DXBC container) of the pass the PC client draws with, for the
+# variant of `keywords`, that each formula was read from: a client whose programs differ keeps the formula out of
+# the pack (`stale` in shaders.json) until it is read again.
+#
+# Notation: tex(S, uv) samples slot S (its wrap and filter; the client adds `_GlobalMipBias`); S_ST is the slot's
+# (scale.x, scale.y, offset.x, offset.y); uv0, uv1 and vc are the mesh's UV channels and vertex colour (white
+# without colours); ambient is the scene's ambient (the SH L0 colour of the light probe, linear -> sRGB: x^(1/2.4) *
+# 1.055 - 0.055, saturated); light is the main light's colour (URP `_MainLightColor`); time is the client's shader
+# clock `_ShaderTime` (`clock` in shaders.json); out is the fragment's colour, blended by the pass's state; mix,
+# max, saturate and pow as in GLSL.
+
+[shaders."Hero/AddMultiply/AddMultiply"]
+used = "the frost nova's ring (GenFX_ShockwaveFrostNova on freeze's ShockwaveRing_mesh) and the add-multiply glows"
+keywords = []
+programs = { vertex = "80937620da9baba0852e0554e60400fa83ac7469486d8189ac1cc12780cc9c34", fragment = "582dcadf84514a5c6df9239d952871ceaf2586189848ece655790ef2f4230268" }
+vertex = [
+    "uv = uv0 * _MainTex_ST.xy + _MainTex_ST.zw",
+    "k = vc * 2 * _Intensity",
+    "k.rgb *= 1 + _LightingBlend * (ambient + light - 1)",
+]
+fragment = [
+    "t = tex(_MainTex, uv)",
+    "out.rgb = saturate(t.rgb * _Color.rgb * k.rgb)",
+    "out.a = saturate(t.a * (_Color.a - t.a) * k.a)",
+]
+notes = [
+    "Blend One, OneMinusSrcAlpha: the colour adds, the alpha darkens what is under it.",
+    "_Intensity counts twice (k = 2 * _Intensity): a clip that animates _Intensity (the frost ring's FX_FrostNovaShockwave1, 1 -> 0 in 0.5 s) sets this very number; the material's own value (1.04) is not a ceiling and the result is not faded afterwards.",
+    "The texture's colour is multiplied before the saturate: the ring's bright texels stay at full blue while _Intensity falls, and fade only when t * _Color * 2 * _Intensity drops below 1.",
+]
+
+[shaders."Hero/Additive/AdditivePower"]
+used = "the cracks of a knocked-out hero (FX_HeroCracks on hero.death's crack quad)"
+keywords = []
+programs = { vertex = "6a93acf3287fc088c5771d6b14ed08db18f8c34562c049170c1889c539afcad6", fragment = "906593b1e27a69e30f0a23d55250c7e88d738a2801c741374663fae9eebe2c55" }
+vertex = [
+    "uv = uv0 * _Diffuse_ST.xy + _Diffuse_ST.zw",
+    "k = _power * _Intensity",
+    "c = 2 * _Color",
+    "c.rgb *= 1 + _LightingBlend * (ambient - 1)",
+]
+fragment = [
+    "t = tex(_Diffuse, uv)",
+    "out = (t * k - _Strength) * c",
+]
+notes = [
+    "No vertex colour and no main light; the program does not saturate: blend SrcAlpha, One adds out.rgb * out.a after the 8-bit frame clamps both to [0, 1] (the recording shows no glow where t * k < _Strength, so the target is not a float one).",
+    "_Strength is a threshold: the clip HeroCrackQuad_FadeIn lowers it from 15.88 to 0 in 0.483 s (clips.json), so only texels with t * k > _Strength show and the cracks grow from their brightest lines.",
+    "FX_HeroCracks: k = 8.59 * 2 = 17.18 and c = (0.059, 0.166, 1.255, 2): where t is near 1, out.rgb is about (1, 2.8, 21) before the clamp, a white core; where t is lower the red and green fall below 1 first, a blue glow.",
+]
+
+[shaders."Custom/Selection/Highlight"]
+used = "the outline of an actor's state (HighlightState materials; the attacker's HighlightAutoAttackingInPlay); _MainTex is the silhouette mask the client renders at run time (`silhouette`)"
+keywords = []
+programs = { vertex = "87325c99f5d6bfb512c39de31b85199cadf65d8a7ee84f4e6fb572f86834865a", fragment = "7b9f3c4a7fe697948f9f1cd7e275e45b375af96c9ca2a3d2a2ffb7880d85542c" }
+vertex = [
+    "uv = uv0 * _MainTex_ST.xy + _MainTex_ST.zw",
+    "u = mix(uv, uv1 * _MainTex_ST.xy + _MainTex_ST.zw, _TexCoordTwoWeight).x",
+    "w = vc.r",
+    "T = time + _Seed",
+]
+fragment = [
+    "m = 1.2 * _Intensity * tex(_MainTex, uv).r",
+    "f = tex(_FlareTex, (u * _UflareScale + 0.05 * T, m * _VflareScale + _VflareSpeed * T)).r",
+    "x = _FlareIntensity * 2 * m * (m + f * w)",
+    "out.rgb = _ColorIntensity * (_HiColor.rgb * x * x + _Color.rgb * (1 - x))",
+    "out.a = x * (1 + _ColorAlphaWeight * (w - 1))",
+    "out *= _Colorize",
+]
+notes = [
+    "Blend SrcAlpha, OneMinusSrcAlpha, no saturate in the program (the 8-bit frame clamps).",
+    "The flare's V coordinate is the mask's value: its lines run across the mask's gradient, outward from the card, and scroll with time; with the clock in seconds / 20, _VflareSpeed 4 moves them 0.2 a second.",
+    "Where x passes 1 the colour leaves _Color for _HiColor (x * x against 1 - x): the bright core of the glow takes the highlight colour.",
+]
+
+[shaders."Hero/Particle/Particle Additive + 1"]
+used = "freeze's wipe: the bright ring drawn into the render texture (GenFX_ShockwaveFrostNovaRing1) and the play surface that shows it (GenFX_FrostAE_FrostNovaRender)"
+keywords = []
+programs = { vertex = "b6bd6c5d7662e7fb356a18e62d9a394a61b5aa7ffb8fd44db57f2eddd56c0aa8", fragment = "7ab4ee2f668aadc37876d817a20e16097b7d697e22d149fae5c0a547e9e7eec5" }
+vertex = [
+    "uv = uv0",
+    "k = vc * _Color * _ColorMul",
+    "k.rgb *= 1 + _LightingBlend * (ambient - 1)",
+]
+fragment = [
+    "out = tex(_MainTex, uv) * k",
+]
+notes = [
+    "Blend SrcAlpha, One. The main texture's scale and offset are not applied in the pass drawn.",
+    "The second pass (a glow by _GlowColor) is not drawn by the PC client: URP draws the first pass of a shader whose passes carry no LightMode.",
+]
+
+[shaders."Hero/Particle/Particle Additive"]
+used = "freeze's frost ground in the render texture (GenFX_Frost_Ground)"
+keywords = []
+programs = { vertex = "e6ee9fdc104918d102cef000c3bdac1b07581fa77193c2166bab19b7118af537", fragment = "7ab4ee2f668aadc37876d817a20e16097b7d697e22d149fae5c0a547e9e7eec5" }
+vertex = [
+    "uv = uv0 * _MainTex_ST.xy + _MainTex_ST.zw",
+    "k = vc * 2 * _Color",
+    "k.rgb *= 1 + _LightingBlend * (ambient - 1)",
+]
+fragment = [
+    "out = tex(_MainTex, uv) * k",
+]
+notes = ["Blend SrcAlpha, One; the second pass is not drawn, as for Particle Additive + 1."]
+
+[shaders."Custom/UnlitColor"]
+used = "freeze's wipe mask (GenFX_Frost_NovaMask1: the black disc that grows inside the ring in the render texture)"
+keywords = []
+programs = { vertex = "c95709c5103624ee32aaaed87948eff1cb0fe9ff6a980355fda2138f7a73529c", fragment = "f77a50785ed42d7ffa1962db07646b75914adf2b3debf1766b3277c595bddebc" }
+vertex = []
+fragment = ["out = _Color"]
+notes = ["Blend One, Zero; ZTest Always and ZWrite On: the disc overwrites whatever the render texture holds under it."]
+
+[shaders."Custom/Selection/HighlightMultiSample"]
+code = "the silhouette's blur (`silhouette`): HighlightRender blits with it"
+keywords = []
+programs = { vertex = "220ae6c1c4ea8b3acb01e7fc13a6b5eabc223443c3462d7d915fe68d02fd8038", fragment = "07c896a3a21400334fb1b603a00019214cf700e9f80e95626e5004b2eee07bcc" }
+vertex = [
+    "uv = uv0",
+    "o = _MainTex_TexelSize.xy * _BlurOffsets.xy",
+    "taps = (uv + o, uv - o, uv + (o.x, -o.y), uv - (o.x, -o.y))",
+]
+fragment = ["out = (tex(_MainTex, taps[0]).r + tex(_MainTex, taps[1]).r + tex(_MainTex, taps[2]).r + tex(_MainTex, taps[3]).r) / 4"]
+notes = ["_BlurOffsets is a global the code sets to -blur on every axis (`silhouette` steps); four diagonal taps."]
+
+[shaders."Custom/Selection/HighlightMultiSampleBlend"]
+code = "the silhouette's blur that keeps the brighter of two layers (`silhouette`)"
+keywords = []
+programs = { vertex = "220ae6c1c4ea8b3acb01e7fc13a6b5eabc223443c3462d7d915fe68d02fd8038", fragment = "f8c96abac27768aac45b644fd6a5627197c23d4e151562c09c9529ea69b35984" }
+vertex = [
+    "uv = uv0",
+    "o = _MainTex_TexelSize.xy * _BlurOffsets.xy",
+    "taps = (uv + o, uv - o, uv + (o.x, -o.y), uv - (o.x, -o.y))",
+]
+fragment = ["out = max((tex(_MainTex, taps[0]).r + tex(_MainTex, taps[1]).r + tex(_MainTex, taps[2]).r + tex(_MainTex, taps[3]).r) / 4, tex(_BlendTex, uv).r)"]
+
+[shaders."Custom/Selection/HighlightMaskBlend"]
+code = "the silhouette's last step: the blurred glow less the blurred card (`silhouette`)"
+keywords = []
+programs = { vertex = "220ae6c1c4ea8b3acb01e7fc13a6b5eabc223443c3462d7d915fe68d02fd8038", fragment = "ca15fb88524ddccf919af9a45adbeb353049e89aac6cd554b8e0811470b60107" }
+vertex = [
+    "uv = uv0",
+    "o = _MainTex_TexelSize.xy * _BlurOffsets.xy",
+    "taps = (uv + o, uv - o, uv + (o.x, -o.y), uv - (o.x, -o.y))",
+]
+fragment = ["out = saturate(0.3 * (sum of tex(_MainTex, taps[i]).r) - 0.3 * (sum of tex(_BlendTex, taps[i]).r))"]
+notes = ["0.3 over four taps: 1.2 times the difference of the two blurred layers; the card's own area (the white layer) is cut out of the glow."]
+
+[shaders."Custom/Unlit/Color/DarkGrey"]
+code = "the silhouette's first layer (`silhouette`)"
+keywords = []
+programs = { vertex = "7684d1d908973b680c50dfacd435fd9f36227dbffae6fe7dae7aecf0d23aef17", fragment = "89237b6e83b3859f330a14c30f0a2848228df815446449d8b7e47bcfc0e063f1" }
+vertex = []
+fragment = ["out = (0.25, 0.25, 0.25, 1)"]
+
+[shaders."Custom/Unlit/Color/Grey"]
+code = "the silhouette's second layer (`silhouette`)"
+keywords = []
+programs = { vertex = "7684d1d908973b680c50dfacd435fd9f36227dbffae6fe7dae7aecf0d23aef17", fragment = "ef34efcdacd4d80ef820b143dfb4d937217ab6215f5794e2a699f7cfcf3185fe" }
+vertex = []
+fragment = ["out = (0.5, 0.5, 0.5, 1)"]
+
+[shaders."Custom/Unlit/Color/LightGrey"]
+code = "the silhouette's third and fourth layers (`silhouette`)"
+keywords = []
+programs = { vertex = "7684d1d908973b680c50dfacd435fd9f36227dbffae6fe7dae7aecf0d23aef17", fragment = "5d6ebc1e496532e5a2dd794461f44cac71fe093f79f5c4906e4c5eedfc031dfa" }
+vertex = []
+fragment = ["out = (0.75, 0.75, 0.75, 1)"]
+
+[shaders."Custom/Unlit/Color/White"]
+code = "the card's own area cut out of the glow (`silhouette`)"
+keywords = []
+programs = { vertex = "7684d1d908973b680c50dfacd435fd9f36227dbffae6fe7dae7aecf0d23aef17", fragment = "885a638d6ad49f34ab736eb4d2193bf983a56760a583ddab4d0817bc652211fe" }
+vertex = []
+fragment = ["out = (1, 1, 1, 1)"]

@@ -2,7 +2,7 @@
 
     python -m hp_assets.scene.build --game D:\\Hearthstone --out D:\\HeartLens-main\\hs-assets
 
-Writes `scene/{scene,layout,clips,fsm,particles,portraits}.json`, `scene/mesh/*.bin`, `scene/tex/*.webp` and the
+Writes `scene/{scene,layout,clips,fsm,particles,portraits,shaders}.json`, `scene/mesh/*.bin`, `scene/tex/*.webp` and the
 manifest's `scene` section of an existing pack, the way the full build (`python -m hp_assets.build`, which calls
 `build_scene`) does: into `<out>/.<build>.staging/` (hard links of the live pack), verified, then swapped in. Exit 2
 while the game or Battle.net runs, also when one starts during the build; exit 1 without a pack or when a
@@ -30,6 +30,7 @@ from hp_assets.scene.export import Instance, MissingObject, Part, Pool, PrefabWa
 from hp_assets.scene.fsm import EASE_TYPES, fsm_json
 from hp_assets.scene.particles import link_instances, particles_json
 from hp_assets.scene.portraits import portraits_json
+from hp_assets.scene.shaders import shaders_json
 from hp_assets.scene.unity import Unity, load_cab_index, typetree_generator
 from hp_assets.scene.verify import SCENE_VERSION, clip_split
 
@@ -97,12 +98,26 @@ class SceneBuilder:
         self.walker = PrefabWalker(unity, self.pool)
         self.spec, self.log, self.guard = spec, log, guard
         self.fsms: dict[str, dict] = {}
+        self.shaders: dict[str, object] = {}  # name -> the shader object the first material of that shader names
 
     def shader_name(self, shader) -> str | None:
         row = self.index.get("Shader", shader.path_id)
-        if row is not None:
-            return row.name
-        return self.unity.tree(shader).get("m_ParsedForm", {}).get("m_Name")
+        name = row.name if row is not None else self.unity.tree(shader).get("m_ParsedForm", {}).get("m_Name")
+        if name:
+            self.shaders.setdefault(name, shader)
+        return name
+
+    def find_shader(self, name: str):
+        """A shader by name from the object index, for the ones only the client's code uses: a shader bundle first,
+        then any bundle, then `resources.assets`."""
+        rows = sorted(self.index.by_name.get(("Shader", name)) or [],
+                      key=lambda r: ("-shader-" not in r.bundle, r.bundle.endswith(".assets"), r.bundle))
+        for row in rows:
+            try:
+                return self.unity.get(row.bundle, row.path_id)
+            except (MissingObject, FileNotFoundError):
+                continue
+        return None
 
     def walk(self, entry: dict, board: bool = False) -> Instance:
         self.guard()
@@ -366,6 +381,7 @@ def build_scene(client, root: Path, cache: Path, jobs: int = 4, spec_file: Path 
     particles = particles_json(builder, named)  # after the named clips: an FSM step lasts as long as its clip
     link_instances([boards, actors, spells], particles["effects"])
     portraits = portraits_json(builder, client, root, cache)  # before the pool is written: a tile texture joins it
+    shaders = {"version": SCENE_VERSION, **shaders_json(unity, builder.shaders, builder.find_shader, log=log)}
     scene = {
         "version": SCENE_VERSION,
         "space": "unity",
@@ -385,11 +401,12 @@ def build_scene(client, root: Path, cache: Path, jobs: int = 4, spec_file: Path 
     section["fsm"] = document(root, "fsm", fsm)
     section["particles"] = document(root, "particles", particles, indent=None)  # compact: about half the size
     section["portraits"] = document(root, "portraits", portraits, indent=None)
+    section["shaders"] = document(root, "shaders", shaders)
     section["clipFiles"] = clip_files(root, scene, clips["clips"], fsm["fsms"], particles["effects"])
     remove_unlisted(root / "scene" / "mesh", {Path(m["file"]).name for m in scene["meshes"]})
     remove_unlisted(root / "scene" / "tex", {Path(t["file"]).name for t in scene["textures"] if "file" in t})
     remove_unlisted(root / "scene", {"scene.json", "layout.json", "clips.json", "fsm.json", "particles.json",
-                                     "portraits.json"})
+                                     "portraits.json", "shaders.json"})
     section["counts"] = {
         "nodes": sum(len(i["nodes"]) for group in (boards, actors, spells) for i in group.values()),
         "meshes": len(scene["meshes"]),
@@ -400,6 +417,8 @@ def build_scene(client, root: Path, cache: Path, jobs: int = 4, spec_file: Path 
         "effects": len(particles["effects"]),
         "particleSystems": sum(len(e["systems"]) for e in particles["effects"].values()),
         "portraits": len(portraits["cards"]),
+        "shaders": len(shaders["shaders"]),
+        "shaderFormulas": len(shaders["read"]),
     }
     return section
 

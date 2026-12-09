@@ -76,6 +76,9 @@ READ_BEHAVIOURS = {
     "SuperSpell", "OverrideCustomSpawnSpell",
     # the outline of each actor state (P2i): state number -> material (`MATERIAL_REFERENCES`)
     "HighlightState",
+    # P2j: the silhouette an outline is cut by (its root, render and clip sizes; shaders.json `silhouette`), and a
+    # part drawn into a texture first (freeze's wipe: `Root/Offscreen` seen from above, shown on `PlaySurface_*`)
+    "HighlightRender", "RenderToTexture",
 }
 # Behaviours whose material references go into the pool (`{"material": id}`) instead of a label: the scene draws them.
 # HighlightState: the outline material of each actor state; the attacker in Battlegrounds combat wears state 47,

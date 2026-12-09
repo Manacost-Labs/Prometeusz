@@ -77,6 +77,21 @@ def test_the_scene_passes_verify_and_clips_are_told_apart(tmp_path):
     assert layout["camera"]["fov"] == 34.87045 and layout["light"]["intensity"] == 0.3
 
 
+def test_the_scene_lists_the_shader_of_every_material_in_shaders_json(tmp_path):
+    """P2j: shaders.json beside scene.json; the fake client's shaders have no programs, and the code's shaders of
+    shaders.toml are not in its index: listed as missing, nothing read, verify passes."""
+    lines = []
+    root, section = build(tmp_path, log=lines.append)
+    document = read(root, section, "shaders")
+    materials = read(root, section)["materials"]
+    assert {m["shader"] for m in materials} - {None} == set(document["shaders"]) == {"Hero/Diffuse/Diffuse"}
+    assert document["read"] == [] and "Custom/Selection/HighlightMaskBlend" in document["missing"]
+    assert section["counts"]["shaders"] == len(document["shaders"]) and section["counts"]["shaderFormulas"] == 0
+    check = Check(root)
+    summary = check_scene(check, section, BUILD)
+    assert check.problems == [] and summary["shaders"] == len(document["shaders"])
+
+
 def quaternion_product(a, b):
     ax, ay, az, aw = a
     bx, by, bz, bw = b

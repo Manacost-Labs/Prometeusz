@@ -213,7 +213,7 @@ and there is no atlas of the font's glyphs, only the strings below.
 | `heroChoice.title` | client string `GAMEPLAY_BACON_MULLIGAN_CHOOSE_HERO_BANNER` ("Choose a Hero", «Выберите героя») | `bannerHeadline`: `hero.choice.banner` `…/BannerBacon/Banner/HeadlineText` |
 | `heroChoice.reroll` | `GLUE_BACON_REROLL` ("Reroll", «Заменить») | `rerollButton`: `hero.choice.reroll` `…/ButtonFramed/Button/ButtonText` |
 | `heroChoice.confirm` | `GLOBAL_CONFIRM` ("Confirm", «ОК») | `confirmButton`: `hero.choice.confirm` `MulliganManager/ConfirmButton/BlueButtonContainer/Button_text` |
-| `heroChoice.minionTypes.<RACES>` | the lobby's minion types (owner: minion types, not tribes; P2i): `<RACES>` is 5 of the 11 Battlegrounds types by their race names (`ABERRATION`, `BEAST`, `DEMON`, `DRAGON`, `ELEMENTAL`, `MECHANICAL`, `MURLOC`, `NAGA`, `PIRATE`, `QUILBOAR`, `UNDEAD`) in alphabetical order, as the replay's `summary.tribes` names them, joined by commas; 462 a language. The text as the client builds its mulligan detail text: each type's plural name (GameStrings `GLOBAL_RACE_<RACE>_BATTLEGROUNDS`; `BEAST` is `GLOBAL_RACE_PET_…`, `QUILBOAR` `GLOBAL_RACE_QUILBOARS_…`), the names in ordinal order of the language, joined by ", ", a line break before a name once the line holds more than 20 characters (40 for more than five types): "Aberrations, Demons, / Elementals, Quilboar, / Undead" (0:02) | `bannerCaption`: `hero.choice.banner` `…/BannerBacon/Banner/CaptionText` |
+| `heroChoice.minionTypes.<RACES>` | the lobby's minion types (owner: minion types, not tribes; P2i): `<RACES>` is 5 of the 11 Battlegrounds types by their race names (`ABERRATION`, `BEAST`, `DEMON`, `DRAGON`, `ELEMENTAL`, `MECHANICAL`, `MURLOC`, `NAGA`, `PIRATE`, `QUILBOAR`, `UNDEAD`) in ordinal order (the scene's `minionTypesKey` sorts the same way), as the replay's `summary.tribes` names them, joined by commas; 462 a language. The text as the client builds its mulligan detail text: each type's plural name (GameStrings `GLOBAL_RACE_<RACE>_BATTLEGROUNDS`; `BEAST` is `GLOBAL_RACE_PET_…`, `QUILBOAR` `GLOBAL_RACE_QUILBOARS_…`), the names in ordinal order of the language, joined by ", ", a line break before a name once the line holds more than 20 characters (40 for more than five types; a line of exactly 20 does not break: the client tests `> 20`, read again in P2j): "Aberrations, Demons, / Elementals, Quilboar, / Undead" (0:02) | `bannerCaption`: `hero.choice.banner` `…/BannerBacon/Banner/CaptionText` |
 | `place.1` … `place.8` | `GAMEPLAY_END_OF_GAME_PLACE_<n>` ("1st Place!!!" … "8th Place", «1-е место!!!» …) | `placeBanner`: `place.screen` `…/TwoScoop/Root/VictoryBanner/VictoryText` |
 | `armor.0` … `armor.99` | the number | `armor`: `spells.hero.armor` `Hero_Armor/Armor/ArmorText` |
 | `health.0` … `health.99` | the number | `health`: `hero` `Card_Play_Bacon_Hero/RootObject/HealthObject/HealthUberText` |
@@ -337,6 +337,7 @@ about 40 s from a cold disk).
 | `<build>/scene/fsm.json` | PlayMaker FSMs of boards, actors, spells and effects: states, transitions, decoded action parameters |
 | `<build>/scene/particles.json` | particle effects: systems, their materials' blend state, FSM timelines ("Particles" below) |
 | `<build>/scene/portraits.json` | how each hero's art sits in its leaderboard tile ("Leaderboard" below, P2g) |
+| `<build>/scene/shaders.json` | the shaders of the pool's materials: properties, tags, pass state; formulas of the programs read ("Shader programs" below, P2j) |
 | `<build>/scene/mesh/<id>.bin` | one mesh: float32 vertex channels, then a uint32 index array per submesh |
 | `<build>/scene/tex/<id>.webp` | the textures of scene materials: pictures lossy WebP q90 (`quality`), data slots lossless ("Texture" below) |
 
@@ -349,9 +350,10 @@ Manifest entry (after `models`):
            "fsm": { "file": "scene/fsm.json", "sha256": "…" },
            "particles": { "file": "scene/particles.json", "sha256": "…" },
            "portraits": { "file": "scene/portraits.json", "sha256": "…" },
+           "shaders": { "file": "scene/shaders.json", "sha256": "…" },
            "clipFiles": { "file": "scene/clips/index.json", "sha256": "…" },
            "counts": { "nodes": 0, "meshes": 0, "materials": 0, "textures": 0, "clips": 0, "fsms": 0, "effects": 0,
-                       "particleSystems": 0, "portraits": 0 } }
+                       "particleSystems": 0, "portraits": 0, "shaders": 0, "shaderFormulas": 0 } }
 ```
 
 ### Space and the prototype viewer
@@ -642,17 +644,11 @@ Actors in practice:
   `HighlightYellow`, 26/27 orange, 38/39 purple, 43/44 rush green, 45/46 movable, 51/52 Titan blue, and **47
   `HighlightAutoAttackingInPlay`**: by its name the auto-attacking minion of Battlegrounds combat, the red ragged
   glow of the video (842-880 s). All are `Custom/Selection/Highlight`: `_MainTex` the mask the outline is cut by
-  (the code renders the card's silhouette there, `HighlightRender` on `Highlight_Card_Plane`; the shader is not
-  read), `_FlareTex` the lines that make the edge ragged, the colour and intensity in `colors`/`floats`. The plane
-  stands at `Highlight_Card_Plane` of the actor (`m_RenderQueueOffset` 3000 in the behaviour). Which state the code
-  sets when is code: 47 for the attacker is the name's reading, not a read rule. The silhouette in `_MainTex` (the
-  client's `HighlightRender`, read for its numbers): the actor's renderers (with `HighlightSilhouetteInclude`, without
-  `HighlightExclude`) drawn flat grey by an orthographic camera into a one-channel texture of 256 px at render size 1,
-  in four passes at 0.3, 0.3, 0.5 and 1 of that size, the camera's half height shrunk by 0.2, 0.25 and 0.01 and grown
-  by 0.05 (times the plane's world scale), each blended into the last with a multi-sample blur (1.25, 1.25, 1, then a
-  blur of offsets 1.5); the result, mask-blended at 0.8, is the soft mask the outline is cut by. The programs of
-  `Custom/Selection/Highlight`, `Hero/AddMultiply/AddMultiply` and `Hero/Additive/AdditivePower` are not read (P2i:
-  the next pipeline package).
+  (the code renders the card's silhouette there, `HighlightRender` on `Highlight_Card_Plane`), `_FlareTex` the lines
+  that make the edge ragged, the colour and intensity in `colors`/`floats`. The plane stands at
+  `Highlight_Card_Plane` of the actor (`m_RenderQueueOffset` 3000 in the behaviour). Which state the code sets when
+  is code: 47 for the attacker is the name's reading, not a read rule. The program and the silhouette, step by step
+  (P2j; P2i's summary here left out the last two steps, the card cut out of the glow): "Shader programs" below.
 - **Deity sigil** (`hero.deity`, `Card_Play_Hero_Deity_Sigil`, P2i): the stone medallion over a hero (`Sigil_Deity`:
   an eye with tentacles; video 20.5 s and 34-190 s over ours, 858 s in combat, 880.6 s over the opponent's). It is
   the actor of an entity with `BACON_DEITY_SIGIL` (tag 4922), an objective in its player's secret zone: the client's
@@ -700,6 +696,143 @@ Actors in practice:
   `easeOutExpo` zone transition, the hand fan, leaderboard tiles, the hero frame offset, attack constants. They are
   restated from R3D. A pack of another client build gets `code.recheck` = that build, the build log warns and
   `verify` reports `layoutCodeRecheck True`: recheck the rules against the patched client and update `layout.py`.
+
+### Shader programs (P2j)
+
+`scene/shaders.json` gives the scene what it needs to repeat the client's shaders in WebGL. The shader of every pool
+material has an entry built from `Shader.m_ParsedForm` (asset data). The shaders that `pipeline/hp_assets/scene/shaders.toml`
+lists also carry a **formula**: what their DX11 programs compute, read once from the 37.2 programs and written in our
+notation.
+
+Sources and rules:
+
+- The programs were disassembled in a temporary folder (system `d3dcompiler_47`), then deleted. Neither they nor any
+  game code is in the repository or the pack.
+- A formula is published only next to the SHA-256 of the DXBC programs it was read from.
+- If a client ships other programs, the entry gets `stale` instead of `formula`, the build logs it, and the scene
+  keeps its own reading until someone reads the programs again.
+
+```json
+shaders.json = { version: 1,
+  clock: { name: "_ShaderTime", perSecond: 0.05, wrap: 65535, off: 1 },
+  silhouette: { size: 256, plane, camera, sizes, steps: [ Step ] },
+  read: [ "<name>" ], stale: [ "<name>" ], unused: [ "<name>" ], missing: [ "<name>" ],
+  shaders: { "<name>": {
+    source: "<bundle>:<name>",
+    properties: [ { name, type: color|vector|float|range|texture|int, default, range?, dim? } ],
+    tags: { "QUEUE": "Transparent", "Highlight": "true", … },      // the first subshader's
+    passes: [ { name, lightMode, blend: { src, dst, srcA, dstA, op, opA }, colorMask, zWrite, zTest, cull } ],
+    drawn: 0,                                // the pass URP draws: the first that draws colour
+    code?: "why the client's code uses it",  // shaders no material names (the silhouette's)
+    programs?: { vertex: "<sha256>", fragment: "<sha256>" },
+    formula?: { used, keywords, vertex: [ "<line>" ], fragment: [ "<line>" ], notes: [ "<line>" ] },
+    stale?: { why, read: { vertex, fragment } } } } }
+```
+
+Fields:
+
+- **Blend.** Factors are Unity's names (`One`, `OneMinusSrcAlpha`, …). A state that reads a material property is
+  `{prop, else}`; `colorMask` is the RGBA bits (15 = all).
+- **`read`, `stale`.** The shaders with and without a current formula.
+- **`unused`.** Formulas whose shader no material and no code step names.
+- **`missing`.** Code shaders the object index lacks.
+
+The notation is the one in `shaders.toml`:
+
+| Term | Meaning |
+|---|---|
+| `tex(S, uv)` | samples slot S; the client adds `_GlobalMipBias` |
+| `S_ST` | the slot's `scale.xy`, `offset.xy` |
+| `uv0`, `uv1`, `vc` | mesh UV channels and vertex colour |
+| `ambient` | the light probe's SH L0 colour, linear→sRGB |
+| `light` | the main light's colour |
+| `time` | `clock`: the client's ShaderTime service gives seconds / 20 |
+| `out` | the fragment colour, before the pass's blend |
+
+**Read in 37.2:**
+
+- **`Hero/AddMultiply/AddMultiply`** — the frost ring, `GenFX_ShockwaveFrostNova`.
+  - Formula: k = vc · 2·`_Intensity`, rgb lit by `_LightingBlend`.
+    - out.rgb = saturate(t.rgb · `_Color`.rgb · k.rgb);
+    - out.a = saturate(t.a · (`_Color`.a − t.a) · k.a).
+  - Blend: One, OneMinusSrcAlpha.
+  - Why the ring was paler and shorter than the game:
+    - `_Intensity` counts twice;
+    - the clip's `_Intensity` (1 → 0 in 0.5 s) is this very number, not a fade of the result;
+    - the saturate keeps the bright texels at full blue while it falls.
+- **`Hero/Additive/AdditivePower`** — a knocked-out hero's cracks, `FX_HeroCracks`.
+  - Formula: out = (t · `_power`·`_Intensity` − `_Strength`) · 2·`_Color`.
+    - No vertex colour, no saturate.
+    - The 8-bit frame clamps out to [0, 1] before the blend SrcAlpha, One.
+  - `_Strength` is a threshold. The clip `HeroCrackQuad_FadeIn` lowers it from 15.88 to 0 in 0.483 s, so the cracks
+    grow from their brightest lines.
+  - With k = 17.18 and 2·`_Color` = (0.059, 0.166, 1.255), the brightest texels clamp to white (the white core). The
+    rest stays blue.
+- **`Custom/Selection/Highlight`** — an outline. Let m = 1.2·`_Intensity`·mask.
+  - Flare: f = `_FlareTex`.r at
+    - u: `_TexCoordTwoWeight`'s mix of uv0 and uv1, × `_UflareScale`, + 0.05·T;
+    - v: m·`_VflareScale` + `_VflareSpeed`·T, where T = time + `_Seed`.
+  - Strength: x = `_FlareIntensity` · 2m(m + f·vc.r).
+  - Colour: out.rgb = `_ColorIntensity` · (`_HiColor` · x² + `_Color` · (1 − x)).
+  - Alpha: out.a = x · (1 + `_ColorAlphaWeight` · (vc.r − 1)).
+  - Then out ·= `_Colorize`; blend SrcAlpha, OneMinusSrcAlpha.
+  - The flare's v is the mask's own value, so its lines run outward from the card.
+  - With time in seconds / 20, `_VflareSpeed` 4 moves them 0.2 a second.
+- **Freeze's wipe**:
+  - `Hero/Particle/Particle Additive + 1`: out = tex · vc · `_Color` · `_ColorMul`; the main texture's `_ST` is not
+    applied.
+  - `Hero/Particle/Particle Additive`: out = tex(`_ST`) · vc · 2·`_Color`.
+  - Both blend SrcAlpha, One. Their second, glow pass is not drawn: URP draws the first of untagged passes.
+  - `Custom/UnlitColor`: out = `_Color`; ZTest Always, ZWrite On.
+- **The silhouette's shaders** (`code`):
+  - `Custom/Unlit/Color/DarkGrey|Grey|LightGrey|White`: 0.25 / 0.5 / 0.75 / 1, ZTest Always.
+  - `HighlightMultiSample`: four diagonal taps at ±`_MainTex_TexelSize` · `_BlurOffsets`, averaged.
+  - `HighlightMultiSampleBlend`: that average, max with `_BlendTex`.
+  - `HighlightMaskBlend`: saturate(1.2 · (blur(`_MainTex`) − blur(`_BlendTex`))).
+
+**The silhouette** (`silhouette`, from HighlightRender's numbers). The outline's `_MainTex` is an R8 texture:
+
+- **Size.** 256 px on the plane's longer side. The plane's bounds are taken with the actor's root at identity
+  rotation and unit scale.
+- **Camera.** The view is the inverse of TRS(plane position, plane rotation · Euler(90, 180, 0), (1, 1, −1)). Every
+  step uses the same square orthographic projection, whatever the target's aspect.
+- **Steps.** Ten steps, each into a cleared target at a share of the size:
+  1. The enabled renderers of the actor's root whose shader has the `Highlight` tag (the `tags` above) are drawn
+     dark grey, then grey (0.3 size; half height −0.2 and −0.25 × render size).
+  2. Blurred together by max (blur 1.25).
+  3. Light grey at 0.5 (−0.01), blurred in.
+  4. Light grey at full size (+0.05), blurred in (blur 1).
+  5. Blurred again (1.5).
+  6. The white card at 0.92 size (half height +0.1 × clip size).
+  7. Mask-blended (0.8): the white card is subtracted from the glow, so the mask holds the halo outside the card
+     only.
+- **Sizes.** Render and clip sizes are the HighlightRender's `m_SilouetteRenderSize` and `m_SilouetteClipSize`. The
+  behaviour is exported since P2j; its `m_RootTransform` is a node path.
+
+**Freeze's wipe** (`effects.freeze`, a `RenderToTexture` behaviour on `Root/RenderTexture`, exported since P2j):
+
+- The client draws `m_ObjectToRender` (`Root/Offscreen`) offscreen with its own orthographic camera:
+  - centred on the behaviour's node plus `m_CameraOffset`, looking down;
+  - the texture's top is +Z;
+  - `m_Width` × `m_Height` = 13.96 × 7.33 world units;
+  - near/far = `m_NearClip`/`m_FarClip` = −0.54 / 1.84;
+  - the objects keep their offsets from the node.
+- The target is 8-bit (`m_RenderTextureFormat` 0 = ARGB32, no HDR):
+  - `m_Resolution` (350) on the longer side, 350 × 183 here;
+  - cleared to `m_ClearColor` (0, 0, 0, 1) every frame.
+- With `m_RenderMaterial` 0 (Custom), `m_RenderToObject` (`PlaySurface_FullUV_Alpha_FriendlySide`) keeps its own
+  material (`GenFX_FrostAE_FrostNovaRender`):
+  - its `_MainTex` becomes the texture (`m_ShaderTextureName` empty);
+  - its render queue becomes 3000 + `m_RenderQueue`;
+  - `m_Material` is not used.
+- In the texture:
+  - the ring (`Ring_mesh`, Particle Additive + 1 at `_ColorMul` 2) saturates to white;
+  - the frost ground (`FrostGround_mesh`, shown at 0 s) covers the view;
+  - the black disc (`WipeMask_mesh`) grows with the ring by `FX_FrostNovaWipeRoot`. It is opaque (drawn before the
+    transparent queue), ZTest Always, ZWrite On, and stands 0.06 above the ground. By that data (not compared with
+    the recording) it hides the frost inside it.
+- The play surface adds the texture (Particle Additive + 1, `_Color` × 2). From 0.68 s the FSM sets its `_Color`
+  every frame from `RenderPlaneAlpha`. The ring through it is the white band over Bob's row (61.27–61.7 s).
 
 ### Animators (Mecanim)
 

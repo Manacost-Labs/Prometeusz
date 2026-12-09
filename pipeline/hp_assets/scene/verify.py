@@ -411,6 +411,7 @@ def check_scene(check, section: dict | None, client_build: str | None = None) ->
     recheck = check_layout(check, documents["layout"], client_build)
     check_tile(check, documents["layout"], scene.get("actors", {}))
     portraits = check_portraits(check, section.get("portraits"), ids)
+    shaders = check_shaders(check, section.get("shaders"), scene.get("materials", []))
     animators = [a for g in ("boards", "actors", "spells") for i in scene.get(g, {}).values()
                  for a in i.get("animators", [])]
     states = [s for a in animators for layer in a.get("layers", []) for s in layer["states"]]
@@ -432,8 +433,45 @@ def check_scene(check, section: dict | None, client_build: str | None = None) ->
         "nodesWithFewerMaterials": short,
         "layoutCodeRecheck": recheck,
         "portraits": portraits,
+        **shaders,
         **particles,
     }
+
+
+def check_shaders(check, entry: dict | None, materials: list[dict]) -> dict:
+    """shaders.json (P2j): an entry for the shader of every pool material, a known pass the client draws, and a
+    formula only beside the digests of the programs it was read from (`read`, `stale` and the entries agree). A
+    stale formula or a code shader the index lacks is counted, not failed: the scene keeps its own reading. A pack
+    built before P2j has no file."""
+    if entry is None:
+        return {}
+    data = read_file(check, "scene.shaders", entry)
+    document = json.loads(data) if data else {}
+    if data is not None and document.get("version") != SCENE_VERSION:
+        check.fail(f"shaders version is {document.get('version')!r}, expected {SCENE_VERSION}")
+    shaders = document.get("shaders", {})
+    named = {m.get("shader") for m in materials if m.get("shader")}
+    if absent := sorted(named - set(shaders)):
+        check.fail(f"scene.shaders: {len(absent)} shaders of pool materials have no entry: {absent[:5]}")
+    for name, item in shaders.items():
+        label = f"scene.shaders {name}"
+        passes, drawn = item.get("passes"), item.get("drawn")
+        known = (drawn is None and not passes) or (isinstance(drawn, int) and 0 <= drawn < len(passes or []))
+        if not isinstance(passes, list) or not known:
+            check.fail(f"{label}: the pass drawn ({drawn!r}) is not one of its {len(passes or [])} passes")
+        if "formula" in item:
+            programs = item.get("programs") or {}
+            formula = item["formula"]
+            if not (programs.get("vertex") and programs.get("fragment")):
+                check.fail(f"{label}: a formula without the digests of the programs it was read from")
+            if not formula.get("fragment") or "stale" in item:
+                check.fail(f"{label}: a formula without its fragment, or both a formula and a stale one")
+    for listed, key in (("read", "formula"), ("stale", "stale")):
+        if sorted(document.get(listed, [])) != sorted(n for n, item in shaders.items() if key in item):
+            check.fail(f"scene.shaders: `{listed}` does not list the shaders with a {key}")
+    return {"shaders": len(shaders), "shaderFormulas": len(document.get("read", [])),
+            "staleShaderFormulas": len(document.get("stale", [])),
+            "missingCodeShaders": len(document.get("missing", []))}
 
 
 def check_portraits(check, entry: dict | None, ids: dict[str, set[str]]) -> int:

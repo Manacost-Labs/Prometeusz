@@ -149,6 +149,36 @@ def test_the_outline_materials_of_a_highlight_state_go_into_the_pool(tmp_path):
     assert switcher["fields"]["m_PremiumMaterials"] == [{"ref": "fake_bundle.unity3d:HighlightYellow"}]
 
 
+def test_a_render_to_texture_and_a_highlight_render_keep_their_fields_with_node_paths(tmp_path):
+    """P2j: freeze's wipe is `Root/Offscreen` drawn from above into a texture that `PlaySurface_*` shows
+    (RenderToTexture: its sizes, clip planes and clear colour, the nodes by path); an outline's silhouette takes its
+    root and sizes from HighlightRender."""
+    unity = FakeUnity()
+    _, root = unity.node("Bacon_FreezeMinions_AE_OpponentSide", None)
+    rtt_go, _ = unity.node("RenderTexture", root)
+    offscreen_go, _ = unity.node("Offscreen", root)
+    surface_go, _ = unity.node("PlaySurface_FullUV_Alpha_FriendlySide", root)
+    unity.component(rtt_go, "MonoBehaviour", {
+        "m_Enabled": 1, "m_ObjectToRender": pptr(offscreen_go), "m_RenderToObject": pptr(surface_go),
+        "m_RenderMaterial": 0, "m_Resolution": 350, "m_Width": 13.96, "m_Height": 7.33, "m_NearClip": -0.54,
+        "m_FarClip": 1.84, "m_ClearColor": {"r": 0.0, "g": 0.0, "b": 0.0, "a": 1.0}}, script="RenderToTexture")
+    plane_go, _ = unity.node("Highlight_Card_Plane", root)
+    unity.component(plane_go, "MonoBehaviour", {"m_Enabled": 1, "m_RootTransform": pptr(root),
+                                                "m_SilouetteRenderSize": 1.0, "m_SilouetteClipSize": 1.0},
+                    script="HighlightRender")
+    pool = Pool(unity, lambda obj: unity.name_of(obj), tmp_path, texture_webp, read_mesh=unity.read_mesh)
+    instance = PrefabWalker(unity, pool).walk(unity.file.objects[root], Part("Bacon_FreezeMinions_AE_OpponentSide"))
+    rtt = next(b for b in instance.behaviours if b["class"] == "RenderToTexture")
+    assert rtt["path"] == "Bacon_FreezeMinions_AE_OpponentSide/RenderTexture"
+    assert rtt["fields"]["m_ObjectToRender"] == {"node": "Bacon_FreezeMinions_AE_OpponentSide/Offscreen"}
+    assert rtt["fields"]["m_RenderToObject"] == {
+        "node": "Bacon_FreezeMinions_AE_OpponentSide/PlaySurface_FullUV_Alpha_FriendlySide"}
+    assert (rtt["fields"]["m_Resolution"], rtt["fields"]["m_Width"], rtt["fields"]["m_Height"]) == (350, 13.96, 7.33)
+    silhouette = next(b for b in instance.behaviours if b["class"] == "HighlightRender")
+    assert silhouette["fields"]["m_RootTransform"] == {"node": "Bacon_FreezeMinions_AE_OpponentSide"}
+    assert silhouette["fields"]["m_SilouetteRenderSize"] == 1.0
+
+
 def test_a_part_that_does_not_animate_leaves_its_animators_out(tmp_path):
     """P2i: the deity sigil plays the hero trigger's controller, whose clips move nodes only that prefab has."""
     unity = FakeUnity()
