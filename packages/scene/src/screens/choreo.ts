@@ -172,18 +172,20 @@ function deityTracks(b: TrackSink): void {
       const base = z.used ? z.y - DEITY_FLIP.lift : z.y;
       b.add(key, 'used', 0, 0, a.used, z.used, 'step', 'tail');
       const axis = (k: 1 | 2 | 3 | 4): (readonly [number, number])[] => rows.map((r) => [r[0], r[k]] as const);
-      keyed(b, key, 'tilt', 0, axis(1), (v) => v, 'tail');
-      keyed(b, key, 'rot', 0, axis(2), (v) => v, 'tail');
-      keyed(b, key, 'roll', 0, axis(3), (v) => v, 'tail');
-      keyed(b, key, 'y', 0, axis(4), (v) => base + v, 'tail');
+      const lead = -DEITY_FLIP.lead;
+      keyed(b, key, 'tilt', lead, axis(1), (v) => v, 'tail');
+      keyed(b, key, 'rot', lead, axis(2), (v) => v, 'tail');
+      keyed(b, key, 'roll', lead, axis(3), (v) => v, 'tail');
+      keyed(b, key, 'y', lead, axis(4), (v) => base + v, 'tail');
     }
     if (z.attack > a.attack) {
-      const { show, grow } = SCREEN_MS.deityProgress;
+      const { show, pop } = SCREEN_MS.deityProgress;
       b.add(key, 'attack', 0, 0, a.attack, z.attack, 'step', 'tail');
       if (a.health !== z.health) b.add(key, 'health', 0, 0, a.health, z.health, 'step', 'tail');
       b.add(key, 'splat', 0, 0, 0, 1, 'step', 'tail');
       b.add(key, 'splat', show, 0, 1, 0, 'step', 'tail');
-      b.add(key, 'hurt', 0, grow, 1, 0, 'linear', 'tail');
+      // `hurt`: the number's size less 1 (`ProgressText`).
+      keyed(b, key, 'hurt', 0, pop, (v) => v - 1, 'tail');
     }
   }
 }

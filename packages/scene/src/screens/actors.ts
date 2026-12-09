@@ -293,7 +293,8 @@ class ProgressDigits {
       this.ctx.digits.layout(text, pxWidth(SECRET_ZONE.L, PROGRESS_PX), this.geo);
     }
     this.fade.value = o.alpha * o.splat;
-    const k = 1 + (SCREEN_MS.deityProgress.from - 1) * o.hurt;
+    // Its size as it pops up (`SCREEN_MS.deityProgress.pop`): `hurt` is the size less 1, 0 at rest.
+    const k = Math.max(0, 1 + o.hurt);
     this.mesh.matrix.copy(this.at).multiply(this.size.makeScale(k, k, k));
   }
 

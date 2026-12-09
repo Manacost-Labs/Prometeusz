@@ -626,11 +626,13 @@ client's data:
     865.5, 869.0). The flip starts with the step that brings the change (the sigil's own block is no step) and runs on
     into the next one (lane `tail`).
   - **Progress** (`attack` / `health`: `QUEST_PROGRESS` / `QUEST_PROGRESS_TOTAL`, 0-99): as it rises the medallion shows
-    "2/3" at `ProgressText` in the pack's digits (Belwe with its black outline, the client's `Belwe_Outline`), 1.35 times
-    its size for 100 ms, then at its size, gone after 1.1 s (`SCREEN_MS.deityProgress`; калибровка по видео: 198.9 ->
-    200.0 s, "2/3" 42 x 27 px; 858.5, 866.0 and 867.5-868.0 shorter, a new number taking over). In the object's `splat` (shown)
-    and `hurt` (its grow), 0 in every snapshot; on into the next step (lane `tail`); not faded by the next attack as a
-    damage splat is. Hidden while the medallion faces down.
+    "2/3" at `ProgressText` in the pack's digits (Belwe with its black outline, the client's `Belwe_Outline`), small as it
+    shows (0.48 of its size, 0.87 at +17), 1.35 times at +33..+50, at its size from +67, gone after 1.2 s
+    (`SCREEN_MS.deityProgress`; калибровка по видео: 198.87-198.98 f11932-11937, shown at +1134 and gone at +1234; "2/3"
+    42 x 27 px; 858.5, 866.0 and 867.5-868.0 shorter, a new number taking over; P4m, QA P4l Q4). In the object's `splat`
+    (shown) and `hurt` (its size less 1), 0 in every snapshot; on into the next step (lane `tail`); not faded by the next
+    attack as a damage splat is. Hidden while the medallion faces down. The flip's clips run 33 ms ahead of the step's
+    start (`DEITY_FLIP.lead`: on its edge at +100..+133, dark at +167 as 156.6-157.9; P4m).
   - Not drawn, for want of data: the yellow burst as it awakes (`FX_StarBurst`, 156.9-157.7, 869.0), the red ring and
     pink shards as it turns back (164.2-165.6, 858.0, 865.5) and the yellow glow under the number (199.3-199.9): the
     actor's particle systems are not exported as effects (`particles.json` has no `hero.deity`; handover P4l).
