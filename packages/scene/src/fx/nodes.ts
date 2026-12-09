@@ -157,6 +157,13 @@ function multiply(a: Float64Array, ao: number, b: Float64Array, bo: number, out:
 /** A clip playing on a node from a time; `targets` the transform of each of its curves (-1: none). */
 interface Playing { node: number; clip: Clip; from: number; targets: Int32Array }
 
+/**
+ * Material floats a clip sets that some programs take as they are (P2j, docs/assets.md "Shader programs"): the frost
+ * ring's `_Intensity` (`Hero/AddMultiply/AddMultiply`), the cracks' `_Strength` (`Hero/Additive/AdditivePower`).
+ */
+export const CLIP_FLOATS = ['_Intensity', '_Strength'] as const;
+export type ClipFloat = (typeof CLIP_FLOATS)[number];
+
 /** An op's `to` read once: a vector with null = keep, or a variable all three axes follow. */
 interface Goal { vec: (number | null)[] | null; euler: Float64Array | null; variable: { name: string; value: number } | null }
 
@@ -175,6 +182,8 @@ export class NodeRig {
   private readonly shown: Uint8Array;
   private readonly enabled: Uint8Array;
   private readonly level: Float32Array;
+  /** Per transform, `CLIP_FLOATS` as its clips set them now (NaN: no clip sets it). */
+  private readonly floats: Float32Array;
   private readonly tmp = new Float64Array(16);
   private readonly v: number[] = [];
   /** Clips playing in the pose being made (rows reused). */
@@ -196,6 +205,7 @@ export class NodeRig {
     this.shown = new Uint8Array(n);
     this.enabled = new Uint8Array(n);
     this.level = new Float32Array(n).fill(1);
+    this.floats = new Float32Array(n * CLIP_FLOATS.length).fill(Number.NaN);
     for (const o of this.ops) {
       const vec = vec3(o.to);
       const v = typeof o.to === 'object' && o.to !== null && !Array.isArray(o.to) && 'var' in o.to ? o.to as { var?: unknown; value?: unknown } : null;
@@ -223,9 +233,10 @@ export class NodeRig {
 
   /**
    * The pose at `t` s of the effect: `world` gets 16 numbers per transform (from the effect's place, the root's scale
-   * included), `drawn` 1 per node whose renderer shows, `level` each node's clip `_Intensity` against its first key.
+   * included), `drawn` 1 per node whose renderer shows, `level` each node's clip `_Intensity` against its first key,
+   * `floats` each node's `CLIP_FLOATS` as its clips set them (NaN where none does).
    */
-  pose(t: number, world: Float64Array, drawn: Uint8Array, level: Float32Array | null = null): void {
+  pose(t: number, world: Float64Array, drawn: Uint8Array, level: Float32Array | null = null, floats: Float32Array | null = null): void {
     const n = this.transforms.length;
     for (let i = 0; i < n; i++) {
       const tr = this.transforms[i] as NodeTransform;
@@ -243,6 +254,7 @@ export class NodeRig {
       this.enabled[i] = 1;
       this.level[i] = 1;
     }
+    this.floats.fill(Number.NaN);
     // Renderers start as the prefab has them.
     for (const nd of this.nodes) this.shown[nd.t] = nd.visible ? 1 : 0;
     this.playingCount = 0;
@@ -292,6 +304,7 @@ export class NodeRig {
       const nd = this.nodes[k] as NodeData;
       drawn[k] = this.active[nd.t] === 1 && this.shown[nd.t] === 1 && this.enabled[nd.t] === 1 ? 1 : 0;
       if (level) level[k] = this.level[nd.t] ?? 1;
+      if (floats) for (let f = 0; f < CLIP_FLOATS.length; f++) floats[k * CLIP_FLOATS.length + f] = this.floats[nd.t * CLIP_FLOATS.length + f] ?? Number.NaN;
     }
   }
 
@@ -410,9 +423,13 @@ export class NodeRig {
           // A renderer switched by the clip (`m_Enabled`); its material's `_Intensity` as a share of the clip's first
           // key; other floats drive material values not drawn here.
           if (c.attr === 'm_Enabled') this.enabled[i] = (v[0] ?? 1) >= 0.5 ? 1 : 0;
-          else if (c.attr === '_Intensity') {
-            const first = c.keys[0]?.v[0] ?? 1;
-            this.level[i] = first !== 0 ? Math.max((v[0] ?? first) / first, 0) : 1;
+          else {
+            if (c.attr === '_Intensity') {
+              const first = c.keys[0]?.v[0] ?? 1;
+              this.level[i] = first !== 0 ? Math.max((v[0] ?? first) / first, 0) : 1;
+            }
+            const f = CLIP_FLOATS.indexOf(c.attr as ClipFloat);
+            if (f >= 0) this.floats[i * CLIP_FLOATS.length + f] = v[0] ?? Number.NaN;
           }
           break;
         default:

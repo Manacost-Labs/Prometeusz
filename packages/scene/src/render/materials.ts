@@ -127,6 +127,8 @@ interface Built {
   frag: string;
   family: Family;
   uniforms: Record<string, THREE.IUniform>;
+  /** Clip floats the program takes as they are: Unity property -> uniform (`fx/meshes.ts` `clipFloats`). */
+  clip?: Readonly<Record<string, string>>;
 }
 
 export type TexGetter = (ref: TexRef) => THREE.Texture;
@@ -286,6 +288,20 @@ function family(def: MatDef, get: TexGetter): Built {
         void main(){ vec4 c = texture2D(map, vUv) * tint; gl_FragColor = vec4(c.rgb, c.a * uFade); }`,
     };
   }
+  if (sh === 'Hero/AddMultiply/AddMultiply') {
+    // The program (P2j, shaders.json `formula`): k = vc * 2 * _Intensity, its colour lit by _LightingBlend;
+    // rgb = saturate(t.rgb * _Color.rgb * k.rgb), a = saturate(t.a * (_Color.a - t.a) * k.a); Blend One,
+    // OneMinusSrcAlpha. A clip's `_Intensity` (the frost ring's 1 -> 0) is this very number: the bright texels stay at
+    // full blue while it falls.
+    u.inten = { value: f('_Intensity', 1) };
+    return {
+      family: 'premultiplied', uniforms: u, clip: { _Intensity: 'inten' },
+      frag: `uniform sampler2D map; uniform vec4 tint; uniform float inten;
+        void main(){ vec4 t = texture2D(map, vUv); vec4 k = vCol * 2.0 * inten; k.rgb *= lightBlendL();
+          vec4 r = vec4(clamp(t.rgb * tint.rgb * k.rgb, 0.0, 1.0), clamp(t.a * (tint.a - t.a) * k.a, 0.0, 1.0));
+          gl_FragColor = r * uFade; }`,
+    };
+  }
   if (sh.startsWith('Hero/AddMultiply/')) {
     // AddMultiplyFXScrolling (DXBC; the alpha constant is an assumption); FXRotation and FXScrollingManual: допущение.
     // Without an `_FxTex` (the frost nova's ring, P4i) the main texture alone.
@@ -302,20 +318,22 @@ function family(def: MatDef, get: TexGetter): Built {
     };
   }
   if (sh === 'Hero/Additive/AdditivePower') {
-    // A knocked-out hero's cracks (`FX_HeroCracks`, допущение: the program is not read): the crack map of `_Diffuse`,
-    // its cores white by `_power` and `_Brightness`, its glow in `_Color` by `_Intensity` (recording 880.183-880.217:
-    // white veins in a blue-violet glow over the socket; P4i).
+    // A knocked-out hero's cracks (`FX_HeroCracks`). The program (P2j): out = (t * _power * _Intensity - _Strength) *
+    // 2 * _Color, its colour lit by _LightingBlend (ambient only), no vertex colour, no saturate: the 8-bit frame clamps
+    // it, then Blend SrcAlpha, One. `_Strength` is a threshold the clip `HeroCrackQuad_FadeIn` lowers from 15.88 to 0:
+    // the cracks grow from their brightest lines, which clamp to white (the white core, 880.183-880.217); the rest is
+    // blue.
     u.map = { value: T('_Diffuse') ?? T('_MainTex') };
     u.st0 = { value: st(def.tex._Diffuse ? '_Diffuse' : '_MainTex') };
     u.pw = { value: f('_power', 1) };
-    u.bright = { value: f('_Brightness', 1) };
     u.inten = { value: f('_Intensity', 1) };
+    u.strength = { value: f('_Strength', 0) };
     return {
-      family: 'additive', uniforms: u,
-      frag: `uniform sampler2D map; uniform vec4 tint; uniform float pw; uniform float bright; uniform float inten;
-        void main(){ vec3 t = texture2D(map, vUv).rgb; float g = max(t.r, max(t.g, t.b));
-          vec3 c = vec3(pow(g, pw) * bright) + t * tint.rgb * inten * 2.0;
-          gl_FragColor = vec4(c * uFade, 1.0); }`,
+      family: 'additive', uniforms: u, clip: { _Strength: 'strength' },
+      frag: `uniform sampler2D map; uniform vec4 tint; uniform float pw; uniform float inten; uniform float strength;
+        void main(){ vec4 c = 2.0 * tint; c.rgb *= vec3(1.0) + lightBlend * (ambient - vec3(1.0));
+          vec4 o = clamp((texture2D(map, vUv) * pw * inten - strength) * c, 0.0, 1.0);
+          gl_FragColor = vec4(o.rgb, o.a * uFade); }`,
     };
   }
   if (sh.startsWith('Hero/Additive/')) {
@@ -370,7 +388,7 @@ function family(def: MatDef, get: TexGetter): Built {
 }
 
 export interface SceneMaterial extends THREE.ShaderMaterial {
-  userData: { def: MatDef; family: Family; queue: number };
+  userData: { def: MatDef; family: Family; queue: number; clip?: Readonly<Record<string, string>> };
 }
 
 /** A three.js material for a Unity material, with the actor's effect uniforms when given. */
@@ -407,7 +425,7 @@ export function makeMaterial(def: MatDef, get: TexGetter, fxu: ActorFx = actorFx
     uniforms, vertexShader: VERT, fragmentShader: COMMON + b.frag, transparent, depthWrite,
     side: THREE.DoubleSide, ...blend,
   }) as SceneMaterial;
-  mat.userData = { def, family: b.family, queue: def.queue > 0 ? def.queue : transparent ? 3000 : 2000 };
+  mat.userData = { def, family: b.family, queue: def.queue > 0 ? def.queue : transparent ? 3000 : 2000, ...(b.clip && { clip: b.clip }) };
   return mat;
 }
 

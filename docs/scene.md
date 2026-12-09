@@ -431,10 +431,23 @@ at its peak; P4j, QA P4i Q2). The cause is not found.
 
 **Meshes of the effects** (`MESH_EFFECTS`, `fx/nodes.ts`): the prefab root stands at the event's place with its own
 scale, as the particles' (the frost nova's root keeps the world position it was authored at); a node's clip
-`_Intensity` fades its materials (`uFade`, against the clip's first key). Not drawn: the crater, and what the client
-renders into a texture first (`freeze`'s `Root/Offscreen` wipe and its `PlaySurface_*`: the white band over Bob's row
-of 61.27-61.7 is not drawn). `Hero/Additive/AdditivePower` (the cracks, `_Diffuse`) and `Hero/AddMultiply` without an
-`_FxTex` (the frost ring) have materials of their own (допущение: the programs are not read).
+`_Intensity` fades its materials (`uFade`, against the clip's first key), except a program that takes the clip's float
+itself (below). Not drawn: the crater.
+
+**The programs of P2j** (P4l; `scene/shaders.json` `formula`, docs/assets.md "Shader programs"), drawn as read:
+
+- **The frost ring** (`Hero/AddMultiply/AddMultiply`, `GenFX_ShockwaveFrostNova`): k = vc · 2 · `_Intensity` (its colour
+  lit by `_LightingBlend`), rgb = saturate(t.rgb · `_Color`.rgb · k.rgb), a = saturate(t.a · (`_Color`.a − t.a) · k.a),
+  Blend One, OneMinusSrcAlpha. The clip `FX_FrostNovaShockwave1` sets `_Intensity` 1 → 0 in 0.5 s: that is the number
+  of the formula (`userData.clip`, `fx/meshes.ts` `clipFloats`), not a fade of the result, so the ring is twice as
+  bright and its bright texels stay full blue while it falls (QA P4i: ours half as bright, gone 70-100 ms early). The
+  other add-multiply programs (`FXScrolling`, `FXRotation`...) and the particles with `AddMultiply` (the end of round's
+  stars, the triple's arrow, the taunt's sparks: rule 7 of `fx/materials.ts`) keep their reading; the formula would
+  double them (the 2 · `_Intensity`): to be compared with the recording first.
+- **The cracks** (`Hero/Additive/AdditivePower`, `FX_HeroCracks`): out = (t · `_power` · `_Intensity` − `_Strength`) ·
+  2 · `_Color`, clamped by the 8-bit frame, Blend SrcAlpha, One. The clip `HeroCrackQuad_FadeIn` lowers `_Strength`
+  from 15.88 to 0 in 0.483 s: only texels with t · 17.18 above it show, so the cracks grow from their brightest lines,
+  which clamp to white (the white core of 880.183-880.217) in a blue glow.
 
 ### P4h: by the recording, not the data
 

@@ -3,7 +3,7 @@
 // debris) takes the card's art.
 import * as THREE from 'three';
 import { makeMaterial, setMainTexture, type MatDef, type SceneMaterial, type TexRef } from '../render/materials.ts';
-import type { NodeRig } from './nodes.ts';
+import { CLIP_FLOATS, type NodeRig } from './nodes.ts';
 import type { Place } from './world.ts';
 
 /** A pool material as `scene.json` has it (the fields a mesh of an effect is drawn with). */
@@ -44,7 +44,11 @@ export class EffectMeshes {
   private readonly world: Float64Array;
   private readonly drawn: Uint8Array;
   private readonly level: Float32Array;
-  /** Each node's materials, whose `uFade` its clip's `_Intensity` sets. */
+  private readonly floats: Float32Array;
+  /**
+   * Each node's materials: a program that takes a clip's float itself (`userData.clip`, P2j) gets the clip's number;
+   * any other has its `uFade` set by its clip's `_Intensity` as a share of the first key.
+   */
   private readonly nodeMats: SceneMaterial[][];
   private readonly local = new THREE.Matrix4();
   private art: THREE.Texture | null = null;
@@ -56,6 +60,7 @@ export class EffectMeshes {
     this.world = new Float64Array(rig.transforms.length * 16);
     this.drawn = new Uint8Array(rig.nodes.length);
     this.level = new Float32Array(rig.nodes.length).fill(1);
+    this.floats = new Float32Array(rig.nodes.length * CLIP_FLOATS.length);
     this.nodeMats = rig.nodes.map(() => []);
     this.meshes = rig.nodes.map((n, k) => {
       const geo = assets.geometry(n.mesh);
@@ -80,7 +85,7 @@ export class EffectMeshes {
 
   /** Poses the meshes at `t` s of the effect at `place`; `portrait` is the art of the card it plays on. */
   frame(t: number, place: Place, portrait: THREE.Texture | null): void {
-    this.rig.pose(t, this.world, this.drawn, this.level);
+    this.rig.pose(t, this.world, this.drawn, this.level, this.floats);
     const f = (place.fit ?? 1) * place.scale;
     toWorld.makeTranslation(place.at[0], place.at[1], place.at[2])
       .multiply(yaw.makeRotationY((place.yaw * Math.PI) / 180))
@@ -96,7 +101,7 @@ export class EffectMeshes {
       this.local.fromArray(this.world, (nodes[k] as { t: number }).t * 16);
       mesh.matrix.copy(this.local);
       mesh.matrixWorldNeedsUpdate = true;
-      for (const m of this.nodeMats[k] ?? []) (m.uniforms.uFade as { value: number }).value = this.level[k] ?? 1;
+      for (const m of this.nodeMats[k] ?? []) clipFloats(m, this.floats, k, this.level[k] ?? 1);
     }
     if (portrait !== this.art) {
       this.art = portrait;
@@ -115,6 +120,22 @@ export class EffectMeshes {
     this.group.removeFromParent();
     for (const m of this.mats) m.dispose();
   }
+}
+
+/**
+ * A node's clip floats into its material: the clip's own number where the program takes it (`userData.clip`), else the
+ * material's; `uFade` 1 for a program that takes `_Intensity` itself (the frost ring's), else the clip's share.
+ */
+export function clipFloats(m: SceneMaterial, floats: Float32Array, k: number, level: number): void {
+  const own = m.userData.clip;
+  for (let f = 0; f < CLIP_FLOATS.length; f++) {
+    const attr = CLIP_FLOATS[f] as string;
+    const name = own?.[attr];
+    if (!name) continue;
+    const v = floats[k * CLIP_FLOATS.length + f] ?? Number.NaN;
+    (m.uniforms[name] as { value: number }).value = Number.isNaN(v) ? (m.userData.def.floats[attr] ?? 0) : v;
+  }
+  (m.uniforms.uFade as { value: number }).value = own?._Intensity ? 1 : level;
 }
 
 const BLANK: MatDef = { name: 'blank', shader: 'Hero/Unlit/Unlit_Texture', queue: -1, tex: {}, floats: {}, colors: {} };

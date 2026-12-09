@@ -2,9 +2,10 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import { EffectMeshes, type MeshAssets } from '../src/fx/meshes.ts';
-import { floatAt, NodeRig, type NodeEffectData, type NodeOp } from '../src/fx/nodes.ts';
-import type { Clip } from '../src/screens/clips.ts';
+import { clipFloats, EffectMeshes, type MeshAssets } from '../src/fx/meshes.ts';
+import { CLIP_FLOATS, floatAt, NodeRig, type NodeEffectData, type NodeOp } from '../src/fx/nodes.ts';
+import { makeMaterial, type SceneMaterial } from '../src/render/materials.ts';
+import type { Clip, ClipKey } from '../src/screens/clips.ts';
 
 // P4h, item 8: the meshes of an effect posed by its FSM's ops (show, active, move, scale {var} with a float curve,
 // anim with its clip), the crater and debris of a knocked-out hero, the sold coin.
@@ -205,5 +206,68 @@ describe.skipIf(dir === null)('hero.death of the pack: crater and debris', () =>
     const first = debris[0] as number;
     const t = rig.nodes[first]?.t ?? 0;
     expect(pos(at(rig, state3 + 1).world, t)[1] ?? 0).toBeGreaterThan(pos(at(rig, state3 + 0.05).world, t)[1] ?? 0);
+  });
+});
+
+// P4l: the programs that take a clip's float as it is (P2j, docs/assets.md "Shader programs"): the frost ring's
+// `_Intensity` (`Hero/AddMultiply/AddMultiply`), the cracks' `_Strength` (`Hero/Additive/AdditivePower`).
+describe('clip floats of the P2j programs', () => {
+  const line = (a: number, b: number, len: number): ClipKey[] => {
+    const slope = (b - a) / len;
+    return [{ t: 0, v: [a], in: [slope], out: [slope] }, { t: len, v: [b], in: [slope], out: [slope] }];
+  };
+  const SHOCKWAVE: Clip = { name: 'FX_FrostNovaShockwave1', length: 0.5, curves: [{ path: '', prop: 'float', attr: '_Intensity', keys: line(1, 0, 0.5) }] };
+  const CRACKS: Clip = { name: 'HeroCrackQuad_FadeIn', length: 0.5, curves: [{ path: '', prop: 'float', attr: '_Strength', keys: line(15.88, 0, 0.483) }] };
+  const floats = (rig: NodeRig, t: number): number[] => {
+    const out = new Float32Array(rig.nodes.length * CLIP_FLOATS.length);
+    rig.pose(t, new Float64Array(rig.transforms.length * 16), new Uint8Array(rig.nodes.length), null, out);
+    return [...out].map((v) => (Number.isNaN(v) ? v : +v.toFixed(3)));
+  };
+
+  it('the clip\'s _Intensity and _Strength per node as numbers, NaN where no clip sets them', () => {
+    const rig = new NodeRig(effect([
+      { t: 0.5, op: 'anim', node: 'Fx/Crater', clip: 'Shock.1' },
+      { t: 0.5, op: 'anim', node: 'Fx/Debris/A', clip: 'Cracks.1' },
+    ]), new Map([['Shock.1', SHOCKWAVE], ['Cracks.1', CRACKS]]));
+    expect(floats(rig, 0.4)).toEqual([NaN, NaN, NaN, NaN, NaN, NaN]);
+    expect(floats(rig, 0.75)).toEqual([0.5, NaN, NaN, 7.661, NaN, NaN]);
+    // Held at the clip's end.
+    expect(floats(rig, 2)).toEqual([0, NaN, NaN, 0, NaN, NaN]);
+  });
+
+  const mat = (shader: string, floats: Record<string, number>, colors: Record<string, number[]> = {}): SceneMaterial =>
+    makeMaterial({ name: 'M', shader, queue: -1, tex: {}, floats, colors }, () => new THREE.Texture());
+
+  it('the frost ring: its program takes _Intensity (k = vc * 2 * _Intensity, saturate), not faded by the clip', () => {
+    const ring = mat('Hero/AddMultiply/AddMultiply', { _Intensity: 1.04 }, { _Color: [0.1486, 0.2646, 0.549, 1] });
+    expect(ring.userData.clip).toEqual({ _Intensity: 'inten' });
+    expect(ring.userData.family).toBe('premultiplied');
+    expect(ring.fragmentShader).toMatch(/vec4 k = vCol \* 2\.0 \* inten;/);
+    expect(ring.fragmentShader).toMatch(/clamp\(t\.rgb \* tint\.rgb \* k\.rgb, 0\.0, 1\.0\)/);
+    expect(ring.fragmentShader).toMatch(/clamp\(t\.a \* \(tint\.a - t\.a\) \* k\.a, 0\.0, 1\.0\)/);
+    const k = new Float32Array([0.25, NaN]);
+    clipFloats(ring, k, 0, 0.25);
+    expect([ring.uniforms.inten?.value, ring.uniforms.uFade?.value]).toEqual([0.25, 1]);
+    // No clip on it: the material's own 1.04.
+    clipFloats(ring, new Float32Array([NaN, NaN]), 0, 1);
+    expect(ring.uniforms.inten?.value).toBeCloseTo(1.04, 6);
+    // Other add-multiply programs (FXScrolling...) keep their reading and the clip's share as their fade.
+    const other = mat('Hero/AddMultiply/AddMultiplyFXScrolling', { _Intensity: 1 });
+    expect(other.userData.clip).toBeUndefined();
+    clipFloats(other, k, 0, 0.25);
+    expect(other.uniforms.uFade?.value).toBe(0.25);
+  });
+
+  it('the cracks: _Strength is a threshold the clip lowers, (t * _power * _Intensity - _Strength) * 2 * _Color clamped', () => {
+    const cracks = mat('Hero/Additive/AdditivePower', { _power: 8.59, _Intensity: 2, _Strength: 0.42, _Brightness: 4.9 }, { _Color: [0.0295, 0.0828, 0.6275, 1] });
+    expect(cracks.userData.clip).toEqual({ _Strength: 'strength' });
+    expect(cracks.userData.family).toBe('additive');
+    expect(cracks.fragmentShader).toMatch(/clamp\(\(texture2D\(map, vUv\) \* pw \* inten - strength\) \* c, 0\.0, 1\.0\)/);
+    expect(cracks.fragmentShader).toMatch(/vec4 c = 2\.0 \* tint;/);
+    expect(cracks.fragmentShader).not.toMatch(/bright|pow\(/);
+    clipFloats(cracks, new Float32Array([NaN, 7.5]), 0, 1);
+    expect([cracks.uniforms.strength?.value, cracks.uniforms.inten?.value, cracks.uniforms.uFade?.value]).toEqual([7.5, 2, 1]);
+    clipFloats(cracks, new Float32Array([NaN, NaN]), 0, 1);
+    expect(cracks.uniforms.strength?.value).toBeCloseTo(0.42, 6);
   });
 });
