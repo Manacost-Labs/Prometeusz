@@ -658,10 +658,43 @@ Actors in practice:
   its root at that place. `Deity_Medallion` (the disc: `Card_HeroPower_HeroClass` rim and `Card_InPlay_Sigil_Deity_mat`,
   and its shadow) is exported visible, without its Animator (`animate = false`: it plays the hero trigger's
   controller, whose clips move only nodes of `Card_Play_Hero_Trigger`); its FSM's `Spawn` state shows it in the
-  client, with the `FX_StarBurst` and `RootShadowVFX` systems (listed in `particles`, not exported as an effect) and
-  the progress text `ProgressText` ("0/3", off). The picture is the prefab's own (no portrait slot): one sigil for
-  every deity; which Old God the lobby has is the game entity's `BACON_GLOBAL_OLD_GOD_DBID` (4902), the banner's
-  medallion. A replay needs the sigil entity (or that tag) to show it.
+  client, with the `FX_StarBurst` and `RootShadowVFX` systems (since P2k the effects `hero.deity.action` and
+  `hero.deity.birth`, below) and the progress text `ProgressText` ("0/3", off). The picture is the prefab's own (no
+  portrait slot): one sigil for every deity; which Old God the lobby has is the game entity's
+  `BACON_GLOBAL_OLD_GOD_DBID` (4902), the banner's medallion. A replay needs the sigil entity (or that tag) to show it.
+- **The medallion's systems** (P2k; the client's code 37.2 read for the rules, the owner's `Power.log` of a C'Thun
+  lobby for which blocks come when). The actor's root is a `BaconTriggerProgressSpell` (a Spell; its fields are in
+  `behaviours` since P2k) and the game drives its FSM by spell states:
+  - **ACTION** — `effects."hero.deity.action"` (`play` `Action`, `only` `FX_StarBurst`): the yellow flash. Every
+    trigger block of the sigil with keyword OBJECTIVE (the one that raises `QUEST_PROGRESS`; the last also sets
+    `EXHAUSTED` 1: the awakening) goes to the client's objective spell controller, which sends ACTION at the start of
+    the block. `Starburst` plays `FX_StarBurst` (a horizontal billboard, `Hero/Additive/Additive`, tint (0.83, 0.73,
+    0.11): 0.5 s of emission, lifetime 0.8 s, `end` 1.3 s); `ShowText` scales `ProgressText` 0 → 1 in 0.4 s
+    (easeType 30); `HideText` is a **sequence** state (`fsm.json` `sequence`): it holds the text 0.75 s, shrinks it to
+    0 in 0.2 s (easeType 1), waits 0.2 s and switches it off at 1.55 s. So the client holds "2/3" 1.35 s (P4l's open
+    question). Both the flash of the awakening (video 156.9-157.7, 869.0) and the glow under "2/3" (199.3-199.9) are
+    this one system: each is an OBJECTIVE trigger. The text: with `m_UseQuestProgressTags` the code writes
+    `QUEST_PROGRESS + 1` / `QUEST_PROGRESS_TOTAL` as the block starts, before the block raises the tag: the new value.
+  - **BIRTH** — `effects."hero.deity.birth"` (`play` `Birth`, `only` `RootShadowVFX`): the medallion appearing. The
+    code sends BIRTH when the sigil comes into the secret zone (the opponent's in each combat). `Spawn` switches
+    `Card_InPlay_Trigger` off for 0.5 s, `Activate` switches it and `Deity_Medallion` on and plays `RootShadowVFX`
+    with its children, one burst each: `FX_Glow` (violet soft glow), `FX_Minion_Glow`, `FX_Fel_Mote` (violet motes on
+    a circle), `FX_Nightmare_Motes` (dark violet to red-orange, `AddMultiplyDistortion`); `FX_Token_Glow` does not play
+    (no op reaches it). Nothing loops; the last ends at 2.6 s.
+  - **DEATH** (`Shatter`): the root Animator's `Shatter` state (not exported: `animate = false`, above), the trigger
+    node off at 0.5 s; no system.
+  - **EXHAUSTED** 1 / 0 (the dark side and back, P4l): the code only plays the actor's `HeroPower_Used` /
+    `HeroPower_Restore` clip (as for a hero power); no spell state, no system, no clip event.
+  - **Not found: the red ring with pink shards when the medallion turns back** (video 164.2-165.6 in combat, 858.0,
+    865.5). Looked for in: the sigil prefab (its systems are the two effects above; `RootShadowVFX` is the nearest
+    in colour, red-orange motes, but it plays on BIRTH, not on the restore), the restore's code path (clip only), the
+    clips' events (none), the secret spell table `Card_Play_Secret_SpellTable` (Haunted, Locked, Timewarp only), the
+    sub-spells the server sends at the sigil in the owner's log (only `BaconFX_ReuseFX_Shadow_BuffImpact_SigilSize_Super`
+    → `BaconFX_Warlock_Shadow_Buff_Impact_SigilSize`, violet-black rays and purple flames when a minion buffs the
+    deity) and the deity prefabs by name (`BaconFX_<God>_OverrrideSpawn`: the deity minion coming in). The video's
+    deity is N'Zoth ("Deathrattle: Return to sleep"): the ring most likely comes with the deity minion's deathrattle
+    as a server sub-spell (a prefab named in the power log, not in a .hpr file); the owner's log is a C'Thun lobby
+    without one.
 - **Hero backplates in combat** (P2i): `boards.combat` carries `Bacon_Wrapper/Bacon/Board_BRM/HeroBackPlate_player`
   (`HeroBackplateA`, white marble) and `HeroBackPlate_opponent` (`HeroBackplateB`, orange marble), hidden
   (`visible: false`): the prefab keeps them off and nothing switches them on (no field of `BaconBoard` or the board
@@ -674,6 +707,26 @@ Actors in practice:
   takes its spells from `Card_Play_Bacon_Hero_SpellTable`, whose DEATH is this prefab: the hero frame's debris
   (`FX_SubFrameHeroDebris`: opaque mesh shards, its main texture slot empty in the client, so `white: true`), gold and
   red glass shards and the `HeroTrace` sparks, 6 systems, 4 s, none looping. Play it at each card that leaves.
+- **The banner's violet haze** (`effects."hero.choice.banner.motes"`, P2k; video 0:02-7.8): `Banner.SetBaconBannerText`
+  (the client's code, called by the mulligan for Battlegrounds) switches the banner's `m_bannerBaconAnomaly`
+  (`BannerBacon`) on and `m_bannerDefault` (`BannerMulligan`) off. Under `BannerBacon/Banner` the systems
+  `FX_Anomaly_FloatyMotes` (light motes, `Particle Additive + 1`, violet to blue) with its children
+  `FX_Anomaly_GasyMotes1` (additive smoke, violet) and `FX_Anomaly_GasyMotes2` (blended smoke, violet, alpha 0.6)
+  play on awake and loop (5 s cycles, 40/50/60 a second): they start when the banner shows, nothing in an FSM plays
+  them. The effect has no FSM: `include_inactive` `BannerBacon` gives its `setup` the code's `active` op, all three
+  play at 0, and `hold`: the scene stops them when the banner goes (Confirm). Place it like `hero.choice.banner`.
+- **Not found: the portrait's white-blue glow when a hero is rerolled** (video 3.37-4.6: the fourth portrait turns
+  to light and the new hero comes out of it). Looked for in the client's code: the Reroll button
+  (`BaconRerollButton`, `PlayerLeaderboardMainCardActor`: the release asks the server for a new hero, no spell), the
+  mulligan (`MulliganManager`: `RequestHeroReroll`, `ReplaceMulliganHero` only for a Duos teammate's board; its
+  spells are the socket-in and the DEATH of the heroes not kept; `tagConditionalVFXPrefabs` only swap the banner),
+  the tag changes (`BACON_NUM_MULLIGAN_REFRESH_USED`, `BACON_LOCKED_MULLIGAN_HERO`: the button only), the change of
+  an entity's card (`Entity` reloads the CardDef, updates the actor and restarts its state spells; a spell only for a
+  minion in play or a tier gem), the hero's spawn spells (`FRIENDLY_SPAWN_HERO` only for a hero entering the hero
+  zone), `Card_Play_Bacon_Hero_SpellTable` (no reroll row) and the hero choice FSMs. In the data: no prefab named for
+  a reroll or a hero swap in Battlegrounds (only `BaconFX_HeroSwap_DemonHunter`/`_QueenAzshara`, two heroes' powers).
+  The glow most likely comes from the server with the new hero (a sub-spell or a spell of the new entity); no log
+  with a reroll was at hand (the owner's log of 09.12 has none).
 - A particle material whose main texture slot the client leaves empty says `white: true` (`tex` null): Unity samples
   its white texture, the colour is the tint alone; verify takes it as drawn.
 
@@ -835,6 +888,13 @@ The notation is the one in `shaders.toml`:
     the recording) it hides the frost inside it.
 - The play surface adds the texture (Particle Additive + 1, `_Color` × 2). From 0.68 s the FSM sets its `_Color`
   every frame from `RenderPlaneAlpha`. The ring through it is the white band over Bob's row (61.27–61.7 s).
+- What `RenderPlaneAlpha` does after 0.683 s (P2k; `particles.json` `effects.freeze`, all FSM data): `Action 3`
+  holds the variable at its default (0.396, 0.561, 0.882, 0.502) for 2 s, then an `EaseColor` takes it to
+  (0, 0, 0, 0.502) in 1 s (easeType 4, easeOutCubic): the op `{t: 2.683, op: "color", var: "RenderPlaneAlpha",
+  from, to, time: 1, ease: 4}` (no curve: the ease formula). Alpha stays 0.502; with the additive blend black is
+  nothing, so the surface fades out over 2.68–3.68 s. `State 2` waits 1.7 s and `DeathState` hides the surface at
+  5.383 s. Between 0.683 and 2.683 s the surface shows the texture × that blue: the wipe's black disc has covered the
+  frost in it by then (by the data; the video has no frost on the table after 61.7 s).
 
 ### Animators (Mecanim)
 
@@ -937,7 +997,7 @@ P2f m6, K3a m10); the summary adds `clipFiles`.
   gives no value, the player skips it; `verify` counts them (`curvesWithoutKeys`).
 - `fsms`: `{"<owner>|<node path>": FSM}`, owner `board:<name>`, `actor:<key>` or `spell:<key>`. FSM: `name`, `start`, `events`, `global`
   (event → state), `states` (`name`, `transitions`, `actions`: `action` (PlayMaker type, short name), `enabled`,
-  `params`), `variables` (defaults). Parameters are decoded by PlayMaker type, from the byte blob or the typed lists
+  `params`; `sequence: true` when PlayMaker runs the state's actions one after another, P2k), `variables` (defaults). Parameters are decoded by PlayMaker type, from the byte blob or the typed lists
   (`fsmBoolParams`, `fsmFloatParams`...): numbers, booleans as `true`/`false`, vectors, colours, events, enums
   (`easeType` indexes `easeTypes`, the iTween order), owner (`"owner"`), references to the owner's own nodes
   (`{node: path}`; for a board of several prefabs each part's FSMs resolve in that part), other objects
@@ -989,11 +1049,12 @@ uv run --project pipeline python pipeline/tests/scene/smoke/synthetic_pack.py <e
 
 ### Particles (particles.json)
 
-The particle effects of `[effects]` in `scene.toml` (42 in 37.2): attack impacts on minions and heroes by damage,
+The particle effects of `[effects]` in `scene.toml` (46 in 37.2): attack impacts on minions and heroes by damage,
 death, deathrattle, the divine shield breaking, the end-of-round stars to the hero, the attack lunge, summons, trigger,
 buff, freeze, frozen, coins, triples, reborn, poison, windfury, taunt, a hero knocked out; and the tavern's own
 animations (P2g): a minion leaving the board, the refresh's old and new row, a card coming into and leaving the hand,
-the hero spawning in, with the spells the tavern actions cast (`supers`, "Tavern actions" below). Built by
+the hero spawning in, with the spells the tavern actions cast (`supers`, "Tavern actions" below); the Deity
+medallion's flash and appearance and the hero choice banner's haze (P2k, "scene.json" above). Built by
 `hp_assets/scene/particles.py` with the rest of the scene; the numbers and choices are R5 (`research-particles.md` of
 the task) and the prototype runtime that reads this form is `particles/proto/ps.js` there. Only asset data is read:
 the typetrees of `ParticleSystem`, `ParticleSystemRenderer` and `TrailRenderer`, material properties, and the
@@ -1016,7 +1077,8 @@ Run    = { playAt, end, stopAt?, hideAt?, playOn?, stopOn?, stopFrom?, visible, 
            run (no stopAt: nothing stops it in this run); only xf and planes are kept when the pose is the same:
            missing = the system's)
 Op     = { t, op: play | stop | show | active | move | moveBy | scale | position | rotate | anim | addClip |
-           material | float, node | var, state, children? (play, stop, show, active), visible? (show),
+           material | float | color, node | var, state, children? (play, stop, show, active), visible? (show),
+           by? ("code": a setup op the game's code does, not the FSM: an effect's include_inactive node),
            actor? (show: the client's ActorSetVisibility*, the card with what is on it), value? (active: on or off;
            material: a number, a colour [r, g, b, a] or {var, value}), to? ([x, y, z] with null = keep, {node} or
            {var, value}: a scale whose x, y and z read one FSM variable is {var, value}, uniform), everyFrame? (the
@@ -1030,7 +1092,8 @@ Op     = { t, op: play | stop | show | active | move | moveBy | scale | position
            ignoreCurveOffset? (float, AnimateFloatV2: the curve stretched over `time` seconds, ÷ `speed`; how its
            value meets the variable's, PlayMaker's Calculation enum by number; its delay is in the op's t),
            from?, to?, time?, ease? (float, EaseFloat: from -> to over time with an iTween ease; its delay is in
-           the op's t) }
+           the op's t; color, EaseColor (P2k): the same for a colour variable, [r, g, b, a] each, `reverse` when
+           set) }
 System = { path, t (transform index), xf: {p, q, s} (relative to the effect root), space (0 local | 1 world | 2 custom),
            customSpace?, scaling (0 hierarchy | 1 local | 2 shape), seed (null = random per play),
            playAt, stopAt, hideAt?, playOn?, stopOn?, stopFrom?, subOnly?, inheritColor?, end, ignored?, scripts?,
@@ -1082,7 +1145,15 @@ MinMaxGradient = { m: 0 color | 1 gradient | 2 two colors | 3 two gradients | 4 
   FINISHED, or the event `branch` in `scene.toml` names for a state that tests the card; it stops at a state that waits
   for the game (`waits`), at one without transitions, or back at a state it ran (an idle loop). `setup` lists the ops of states that ran before t = 0 (no time: they
   ran to their end); their end values are in `transforms`, the pose at t = 0 (the divine shield: root scale 0 in the
-  prefab, 1 after its birth states; container 0.92).
+  prefab, 1 after its birth states; container 0.92). An effect's `include_inactive` (P2k) names nodes off in the
+  prefab that the game's code switches on before t = 0: each gives `setup` a first op `{op: "active", node, value:
+  true, children: false, by: "code"}` (the hero choice banner's `BannerBacon`), so they are on in `transforms` and
+  their systems play on awake.
+- **Sequence states** (P2k): a state with `sequence` in fsm.json (PlayMaker's `isSequence`) runs its enabled actions
+  one after another: each op's `t` adds the lengths of the actions before it (a Wait its time, a tween or ease its
+  delay + time, a float curve or clip as above, anything else 0) and the state lasts their sum; a `Wait` with a
+  `finishEvent` leaves the state where it ends. 37.2's one in an exported FSM is the Deity sigil's `HideText`. Other
+  states run their actions at once, as above.
 - **Pose.** A system's `xf` and its collision planes are its pose at its `playAt`: `transforms` plus the run's
   `scale` and local `move`/`position` ops that ended by then, at their end values (the shield's `Death` tweens the
   container back to 1 over 0.6 s, so the shards play at 1, as R5 drew them). A tween still running when a system starts
@@ -1141,6 +1212,15 @@ MinMaxGradient = { m: 0 color | 1 gradient | 2 two colors | 3 two gradients | 4 
   `{var}` with `everyFrame` when a `float` op drives that variable: `{var, keys}` is an AnimateFloat curve from the op's
   `t`, `{var, from, to, time, ease}` an EaseFloat). The sold coin's scale is such a variable (`scale` `to` `{var:
   "CoinScale"}`, `everyFrame`): 0.4 → 1 → 0.4 over 0.29 s while it flies, not the variable's default 0.
+- **What turns a node every frame** (P2k). Not the FSM: a `RotateOverTime` behaviour (in the effect's `behaviours`,
+  fields kept). The bought and the sold coin (`coins.buy`, `coins.sell`): `Coin_mesh` rests at 102° about Z (the
+  flat `BeardoCoin_mesh` on its edge) and carries `RotateOverTime` {`RotateSpeedX` 600, `RotateSpeedY` 100,
+  `RotateSpeedZ` 100, `RandomStartX/Y/Z` 1}. The client's rule (code 37.2, in our words): when the node starts, for
+  each axis whose `RandomStart*` is set, turn it once by a whole random number of degrees from 0 to 359, about its
+  own −X, then +Y, then +Z, in that order; then every frame turn it, in its own axes, about −X by `RotateSpeedX`·dt,
+  about +Y by `RotateSpeedY`·dt and about +Z by `RotateSpeedZ`·dt (degrees, in that order). So the coin tumbles
+  fast about its own X (600°/s: 210° in its 0.35 s flight) and shows its face part of the time: round in the video.
+  The random start differs per coin. Since P2k every exported `RotateOverTime` keeps its fields (scene.json too).
 
 #### Tavern actions (P2g)
 
@@ -1164,8 +1244,8 @@ an exported effect. What each step of the replay plays, by the client's data (37
 
 | Step (HPR) | Super / spell | Effects (particles.json) | On the actor | Video |
 |---|---|---|---|---|
-| `Sell` | `supers.sell` (`TB_BaconShop_DragSell`) | `sell` on the minion (Death: the actor hidden at once, the coin burst `fx_coins` at its place, 1 s); `coins.sell` (Action: a coin mesh from world (−7.8, 0.5, −0.9) to (−7.8, 0.5, −8.1) in 0.3 s, linear, scale 0.4 → 1 → 0.4; no particle system plays: the FSM starts none) | hidden at t 0 (no flight to Bob: the drag is the player's hand, not an animation) | 34.9-35.4 (coins) |
-| `Buy` | `supers.buy` (`TB_BaconShop_DragBuy`, `_Spell`) | `coins.buy` (the coin to (−7.8, 0.5, −0.9), burst at 0.35 s); impact 0.25 s later without a prefab; the card leaving Bob's row: `summon.out` (spell table type 96, not confirmed for the buy), coming into the hand: `hand.summon.tier` | `summon.out`: clip `AllyInPlaySpawnReverse` at 0.4 s, hidden at 1.9 s; `hand.summon.tier`: shown, moved to its slot in 0.05 s | 34.06-34.4 (blue swirl on the minion, the card to the hand) |
+| `Sell` | `supers.sell` (`TB_BaconShop_DragSell`) | `sell` on the minion (Death: the actor hidden at once, the coin burst `fx_coins` at its place, 1 s); `coins.sell` (Action: a coin mesh from world (−7.8, 0.5, −0.9) to (−7.8, 0.5, −8.1) in 0.3 s, linear, scale 0.4 → 1 → 0.4, tumbling by its `RotateOverTime` (P2k, above); no particle system plays: the FSM starts none) | hidden at t 0 (no flight to Bob: the drag is the player's hand, not an animation) | 34.9-35.4 (coins) |
+| `Buy` | `supers.buy` (`TB_BaconShop_DragBuy`, `_Spell`) | `coins.buy` (the coin to (−7.8, 0.5, −0.9), tumbling by `RotateOverTime`, burst at 0.35 s); impact 0.25 s later without a prefab; the card leaving Bob's row: `summon.out` (spell table type 96, not confirmed for the buy), coming into the hand: `hand.summon.tier` | `summon.out`: clip `AllyInPlaySpawnReverse` at 0.4 s, hidden at 1.9 s; `hand.summon.tier`: shown, moved to its slot in 0.05 s | 34.06-34.4 (blue swirl on the minion, the card to the hand) |
 | `Freeze` | `supers.freeze` (`TB_BaconShopLockAll_Button`) | `freeze` on both sides (area), impact game delay 0.5 s; each minion: `frozen` (the FROZEN tag's spell: mist) and Bob's tavern spell `spells.bob.spell.frozen` | the ice is the spell's mesh (`spells.frozen`), not a clip: `AllyInPlay_Frozen` is empty in 37.2 | 60.9-61.5 |
 | `Refresh` | `supers.refresh.out`, `supers.refresh.in` (`TB_BaconShop_8p_Reroll_Button`) | `refresh.out` on each old minion (Death); `refresh.in` on each new one (Action, variants `2`, `3`: one of three clips at random, the default run is `1`; dust at 0.8 s) | old: clip `Bacon_MinionSwap_SpawnOut` (0.25 s: up 2.0 by 0.167 s, a turn about z) with a 0.3 s blend, hidden at 0.25 s (PlayAnimation holds the state until its clip ends); new: hidden, clip `Bacon_MinionSwap_SpawnIn` / `_01` / `_02`, shown | 659.383 -> 659.400 (10:59.4): the old row is gone in one frame, no lift (QA P2g Q3): the scene hides it at t 0 by the video, the data are the client's; the new grow from 659.43 |
 | triple (`Buy` / `Play` that makes one) | `supers.triple.merge`, `supers.triple.spawn` | `triple.merge` (Death, variant `hand` for cards in the hand) on each copy; `triple.spawn` (Birth) on the golden card | each copy: moved to `CenterPoint` (world (−7.92, 4, −4.44)) in 0.3 s, turned to 0 in 0.2 s, glow `_Intensity` curves, hidden at 0.35 s (Goldenize); the golden card: hidden, set at `CenterPoint`, shown and moved to its slot in 0.35 s with the ScryLines | 168.7-169.5 (the golden card played, the Triple Reward) |
