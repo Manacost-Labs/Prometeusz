@@ -232,7 +232,7 @@ export function neededTemplates(replay: BgReplay): Set<TemplateName> {
       const o = snap.objects[key] as Obj;
       for (const n of templatesOf(o)) want.add(n);
       if (o.kind === 'minion') want.add('summonGlow').add('deathrattle').add('splat');
-      if (o.kind === 'hero') want.add('splat');
+      if (o.kind === 'hero') want.add('heroSplat').add('splat');
     }
     if (frame.maxGold > 0) want.add('coin');
   });

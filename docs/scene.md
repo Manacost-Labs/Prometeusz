@@ -139,6 +139,19 @@ await scene.show(1, { animate: true, speed: 2 });   // resolves when the step's 
   frame.
 - A stat number wider than its gem shrinks to `GEM_FIT` 0.58, as UberText fits its box (`m_Width` 0.45, the atlas
   outline on top); set by the recording: "201" is 41 px of 1920x1080, three-digit neighbours do not run together.
+- Damage splats are the client's prefabs from the section, no size or place of ours (P4n; owner on P4m's
+  `2-cracks.png`): a minion's `Card_Play_Ally_DamageSplat`, a hero's `Card_Play_BG_Hero_DamageSplat` (template
+  `heroSplat`; a pack without it draws the minion's). The star (`BloodSplat_mesh`) is relative to the prefab root, and the
+  root stands where it was saved in the actor (the minion's at (−0.077, 0.36, 0.26), the hero's at (−0.112, 0.272,
+  0.05) scaled 0.877), so the star lies at the actor's centre and the splat grows about the root (recording 19.5 s: the
+  small star up and left of the whole one). The number is the prefab's `UberText` (`DamageText` / `SplatText`): drawn in
+  its own plane, turn and scale (stood flat and turned 14.67° in its plane, so it leans up to the right), one em of the
+  font = `m_FontSize` 70 × `m_CharacterSize` 7.79 × 0.001 (the pipeline's `text.emScale`) in the node's units, centred on
+  the node 0.096 above the star's centre, shrunk into `m_Width` 1 by its advance (`m_ResizeToFit`). Against the
+  recording (`shots-P4n/1-damage-*.png`): the hero's star 104 × 120 px at (961, 196) against the game's 108 × 120 at
+  (961, 197) (19.9 s), its number's centre 2 px off. The digits are the atlas's Belwe, the font of the node in English;
+  the Russian client draws Benguiat (`FontDefinition`), and both a thinner outline than the atlas's 5 px a 64 px em:
+  the pack has no damage strings to draw them with (a pipeline item).
 - `on('missing-art' | 'webgl-lost' | 'pack-error' | 'waiting', cb)`: a card id without art (once per card), the lost
   context, a required texture of the tables that failed; `waiting` with `start` when a step begins to wait for its
   textures and `end` when it stops (they came, `SHOW_WAIT_MS` passed or a command took over; a command on a step that

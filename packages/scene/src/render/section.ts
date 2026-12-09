@@ -4,7 +4,7 @@
 // their prefab root, frames attach under the actor's node with an offset, a spell takes the idle pose its FSM's birth
 // state tweens to.
 import * as THREE from 'three';
-import type { Kit, Part, Template, TemplateName } from './kit.ts';
+import type { Kit, Part, Template, TemplateName, UberLabel } from './kit.ts';
 import { inPack } from '../pack.ts';
 import { meshGeometry } from './buffers.ts';
 import type { MatDef, TexRef } from './materials.ts';
@@ -244,7 +244,6 @@ const SPELLS: { name: TemplateName; key: string; skip?: string[]; only?: string[
   { name: 'stealth', key: 'stealth' },
   { name: 'frozen', key: 'frozen' },
   { name: 'deathrattle', key: 'deathrattle' },
-  { name: 'splat', key: 'damage', only: ['BloodSplat_mesh'] },
   // The ice of a frozen tavern spell (`Card_Play_Bacon_Ability_Frozen`: its FSM shows the three renderers).
   { name: 'spellFrozen', key: 'bob.spell.frozen' },
   // The glow quad a summoned minion shows (its FSM fades it in and out: the actor drives it).
@@ -264,6 +263,44 @@ function spellTemplate(spec: (typeof SPELLS)[number], spell: SecInstance, fsm: F
   // every renderer of the spell is its idle look.
   if (list.length === 0) list = parts(spell, loaded, { ...opts, show: new Set(spell.nodes.map((n) => name(n.path))) });
   return { parts: list, anchors: {} };
+}
+
+/**
+ * One em of an `UberText` per unit of `m_FontSize` x `m_CharacterSize`: the pipeline's `text.emScale` (docs/assets.md
+ * "Text pictures"; measured there on the recording's hero names, 24 px an em at 1080p).
+ */
+export const UBER_EM = 0.001;
+
+/** The `UberText` under a spell (its first one) as a label relative to the spell's root; null without one. */
+function uberLabel(inst: SecInstance): UberLabel | null {
+  const b = inst.behaviours?.find((x) => x.class === 'UberText' && x.fields);
+  const f = b?.fields;
+  const i = b ? inst.transforms.findIndex((t) => t.path === b.path) : -1;
+  const at = hierarchy(inst, false)[i];
+  const num = (k: string, d: number): number => {
+    const v = f?.[k];
+    return typeof v === 'number' ? v : d;
+  };
+  if (!f || !at) return null;
+  return {
+    at, em: num('m_FontSize', 0) * num('m_CharacterSize', 0) * UBER_EM,
+    box: [num('m_Width', Infinity), num('m_Height', Infinity)], fit: num('m_ResizeToFit', 0) === 1,
+  };
+}
+
+/**
+ * A damage splat (`Card_Play_Ally_DamageSplat` of a minion, `Card_Play_BG_Hero_DamageSplat` of a hero): its star
+ * (`BloodSplat_mesh`, the one `DamageSplatSpell` shows for damage) and its number's `UberText`, relative to the prefab
+ * root, and that root's transform as saved: the actor holds the spell there, the star at its centre (recording 19.9 s,
+ * 880.1 s), and the splat grows about it (19.5 s: the small star up and left of the whole one).
+ */
+function splatTemplate(spell: SecInstance | undefined, loaded: Loaded): Template | null {
+  const root = spell?.transforms[0];
+  if (!spell || !root) return null;
+  const only = ['BloodSplat_mesh'];
+  const list = parts(spell, loaded, { keepRoot: false, only, show: new Set(only) });
+  const label = uberLabel(spell);
+  return list.length > 0 ? { parts: list, anchors: {}, root: trs(root), ...(label ? { label } : {}) } : null;
 }
 
 /** Parts moved so that the center of the part named `center` is their origin; `at` is where that center was. */
@@ -287,6 +324,8 @@ const RECIPES: Record<Exclude<TemplateName, 'screens'>, (s: SecScene, loaded: Lo
     const spell = s.spells[spec.key];
     return spell ? spellTemplate(spec, spell, fsm, l) : null;
   }])) as Record<(typeof SPELLS)[number]['name'], (s: SecScene, l: Loaded, fsm: FsmDoc | null) => Template | null>,
+  splat: (s, l) => splatTemplate(s.spells.damage, l),
+  heroSplat: (s, l) => splatTemplate(s.spells['hero.damage'], l),
   minion: (s, l) => (s.actors.minion ? { parts: parts(s.actors.minion, l), anchors: anchors(s.actors.minion) } : null),
   // The plane the client draws a minion's outline on (its HighlightRender's renderer, hidden until a state shows it).
   highlight: (s, l) => (s.actors.minion ? planeOf(parts(s.actors.minion, l, { under: '/CardStateMgr/Highlight/' })) : null),

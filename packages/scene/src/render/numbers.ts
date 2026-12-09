@@ -11,17 +11,21 @@ export interface BmFont {
   base: number;
   scaleW: number;
   scaleH: number;
+  /** Pixels per em the font was rasterised at (`info size`); 0 or absent when the descriptor does not say. */
+  size?: number;
   glyphs: Map<string, Glyph>;
 }
 
 /** Parses the text form of a BMFont descriptor (`info`, `common`, `char` lines). */
 export function parseFnt(text: string): BmFont {
-  const font: BmFont = { lineHeight: 0, base: 0, scaleW: 1, scaleH: 1, glyphs: new Map() };
+  const font: BmFont = { lineHeight: 0, base: 0, scaleW: 1, scaleH: 1, size: 0, glyphs: new Map() };
   for (const line of text.split(/\r?\n/)) {
     const tag = line.split(' ', 1)[0];
     const kv = new Map<string, number>();
     for (const m of line.matchAll(/(\w+)=(-?\d+)/g)) kv.set(m[1] as string, Number(m[2]));
     const n = (k: string): number => kv.get(k) ?? 0;
+    // A negative size asks for the cell height instead of the em; its magnitude is the em all the same.
+    if (tag === 'info') font.size = Math.abs(n('size'));
     if (tag === 'common') {
       font.lineHeight = n('lineHeight');
       font.base = n('base');
@@ -87,6 +91,23 @@ export class Digits {
    * its geometry.
    */
   layout(text: string, em: number, geo: THREE.BufferGeometry, maxWidth = Infinity): void {
+    this.write(text, geo, (ink) => Math.min(em / this.font.lineHeight, ink > 0 ? maxWidth / ink : Infinity));
+  }
+
+  /**
+   * The same quads with an `UberText`'s size (docs/assets.md "Text pictures"): one em of the font (`info size` pixels)
+   * is `em` units, and with `fit` (`m_ResizeToFit`) a number whose advance is wider than `box` shrinks to it.
+   */
+  layoutEm(text: string, em: number, geo: THREE.BufferGeometry, box = Infinity): void {
+    const { font } = this;
+    const px = font.size !== undefined && font.size > 0 ? font.size : font.lineHeight;
+    let advance = 0;
+    for (const ch of text) advance += font.glyphs.get(ch)?.adv ?? 0;
+    this.write(text, geo, () => Math.min(em / px, advance > 0 ? box / advance : Infinity));
+  }
+
+  /** Writes the quads of `text` centred on the origin at `scale(ink width)` units per atlas pixel. */
+  private write(text: string, geo: THREE.BufferGeometry, scale: (ink: number) => number): void {
     const { font } = this;
     // Digits and ASCII signs only: one UTF-16 unit per glyph.
     const glyphs = text.split('').map((ch) => font.glyphs.get(ch)).filter((g): g is Glyph => g !== undefined);
@@ -103,7 +124,7 @@ export class Digits {
       bottom = Math.max(bottom, g.yo + g.h);
     }
     const ink = glyphs.length ? right - left : 0;
-    const k = Math.min(em / font.lineHeight, ink > 0 ? maxWidth / ink : Infinity);
+    const k = scale(ink);
     const midY = glyphs.length ? (top + bottom) / 2 : 0;
     const pos = new Float32Array(glyphs.length * 12);
     const uv = new Float32Array(glyphs.length * 8);
@@ -139,7 +160,7 @@ export function canvasDigits(): Digits {
   canvas.width = cell * chars.length;
   canvas.height = cell + 16;
   const g = canvas.getContext('2d');
-  const font: BmFont = { lineHeight: cell, base: size, scaleW: canvas.width, scaleH: canvas.height, glyphs: new Map() };
+  const font: BmFont = { lineHeight: cell, base: size, scaleW: canvas.width, scaleH: canvas.height, size, glyphs: new Map() };
   if (g) {
     g.font = `900 ${size}px "HP Numbers", Georgia, serif`;
     g.textBaseline = 'alphabetic';

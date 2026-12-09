@@ -11,7 +11,8 @@ const BUTTONS: Readonly<Record<string, TemplateName>> = {
 /** The templates the actor of `o` asks for as `o` stands (its effects included: a splat, a summon's glow). */
 export function templatesOf(o: Obj): TemplateName[] {
   const out: TemplateName[] = [];
-  if (o.splat > 0) out.push('splat');
+  // A hero's splat is its own prefab; a pack without it draws the minion's.
+  if (o.splat > 0) out.push(...(o.kind === 'hero' ? ['heroSplat', 'splat'] as const : ['splat'] as const));
   switch (o.kind) {
     case 'minion':
       out.push(o.golden ? 'minionGolden' : 'minion');

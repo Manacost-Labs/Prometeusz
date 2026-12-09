@@ -17,6 +17,22 @@ const node = (path: string, t: number, mats: (string | null)[], visible = true):
   path, t, mesh: 'tri', mats, m: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1], visible,
 });
 
+function splatSpell(prefab: string, text: string, scale: number): SecInstance {
+  return {
+    transforms: [
+      { path: prefab, parent: -1, p: [-0.076654, 0.36, 0.26], r: [0, 0, 0, 1], s: [scale, scale, scale] },
+      { path: `${prefab}/BloodSplat_mesh`, parent: 0, p: [0.063, 0, -0.277], r: [0, 1, 0, 0], s: [14.487, 14.487, 14.487] },
+      { path: `${prefab}/HealSplat_mesh`, parent: 0, ...I },
+      { path: `${prefab}/${text}`, parent: 0, p: [0.065086, 0.015753, -0.181393], r: [0.701323, -0.090252, 0.090252, 0.701323], s: [1.027027, 1.027027, 1.027027] },
+    ],
+    nodes: [node(`${prefab}/BloodSplat_mesh`, 1, ['frame'], false), node(`${prefab}/HealSplat_mesh`, 2, ['frame'], false)],
+    behaviours: [
+      { path: prefab, class: 'DamageSplatSpell' },
+      { path: `${prefab}/${text}`, class: 'UberText', fields: { m_FontSize: 70, m_CharacterSize: 7.79, m_Width: 1, m_Height: 1, m_ResizeToFit: 1 } },
+    ],
+  };
+}
+
 const SCENE: SecScene = {
   boards: {
     tavern: { transforms: [{ path: 'Board', parent: -1, ...I, p: [-8, 0, -5] }], nodes: [node('Board', 0, ['frame'])] },
@@ -52,6 +68,10 @@ const SCENE: SecScene = {
       nodes: [node('Card_Play_Ally_Taunt/GameObjectContainer/Taunt_Shield_mesh', 1, ['frame'], false)],
       fsm: ['taunt'],
     },
+    // `Card_Play_Ally_DamageSplat` as 37.2 has it: the root off the actor's origin, the star (hidden: the code shows it)
+    // and the number's UberText tilted 14.67° in its plane and stood flat.
+    damage: splatSpell('Card_Play_Ally_DamageSplat', 'DamageText', 1),
+    'hero.damage': splatSpell('Card_Play_BG_Hero_DamageSplat', 'SplatText', 0.877193),
   },
   meshes: [{ id: 'tri', vcount: 3, sub: [[36, 3]], pos: [0, 3], file: 'scene/mesh/tri.bin' }],
   materials: [
@@ -107,6 +127,22 @@ describe('the pack scene section (P2b)', async () => {
   it('a frame hangs under its actor node with the offset of attach', () => {
     const frame = kit.templates.hero?.parts.find((p) => p.name.endsWith('GenFX_Portrait_Hero'));
     expect(position(frame?.matrix ?? new THREE.Matrix4())).toEqual([0, 0.3, 0]);
+  });
+
+  it("a damage splat: its star relative to the prefab root, the root as saved, the number's UberText by its fields", () => {
+    for (const [name, s] of [['splat', 1], ['heroSplat', 0.877193]] as const) {
+      const t = kit.templates[name];
+      expect(t?.parts.map((p) => p.name.split('/').pop())).toEqual(['BloodSplat_mesh']);
+      expect(position(t?.parts[0]?.matrix ?? new THREE.Matrix4())).toEqual([0.063, 0, -0.277]);
+      expect(position(t?.root ?? new THREE.Matrix4())).toEqual([-0.0767, 0.36, 0.26]);
+      expect(scale(t?.root ?? new THREE.Matrix4())).toBeCloseTo(s, 3);
+      // One em: m_FontSize 70 x m_CharacterSize 7.79 x the pipeline's emScale 0.001.
+      expect(t?.label?.em).toBeCloseTo(0.5453, 6);
+      expect([t?.label?.box, t?.label?.fit]).toEqual([[1, 1], true]);
+      const at = t?.label?.at ?? new THREE.Matrix4();
+      expect(position(at)).toEqual([0.0651, 0.0158, -0.1814]);
+      expect(scale(at)).toBe(1.027);
+    }
   });
 
   it('a spell keeps its prefab root and takes the idle pose of its FSM birth state', () => {

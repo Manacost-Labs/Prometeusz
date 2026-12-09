@@ -244,6 +244,78 @@ describe('damage splats (gaps.md G12, G11)', () => {
   });
 });
 
+describe("a splat of the scene section: its prefab root and its number's UberText (owner, P4m's 2-cracks.png)", () => {
+  // As the section kit cuts `Card_Play_Ally_DamageSplat` / `Card_Play_BG_Hero_DamageSplat`: the star relative to the
+  // prefab root, the root where the actor holds it, the text node tilted 14.67° in its plane and stood flat.
+  const star: Part = { name: 'Card_Play_Ally_DamageSplat/BloodSplat_mesh', geometry: new THREE.BufferGeometry(),
+    matrix: new THREE.Matrix4().makeTranslation(0.063, 0, -0.277), mats: [BANNER], portrait: null, order: 0 };
+  const text = new THREE.Matrix4().compose(new THREE.Vector3(0.065, 0.016, -0.181),
+    new THREE.Quaternion(0.701323, -0.090252, 0.090252, 0.701323), new THREE.Vector3(1.027, 1.027, 1.027));
+  const root = (s: number): THREE.Matrix4 => new THREE.Matrix4().compose(new THREE.Vector3(-0.077, 0.36, 0.26), new THREE.Quaternion(), new THREE.Vector3(s, s, s));
+  const label = { at: text, em: 70 * 7.79 * 0.001, box: [1, 1] as const, fit: true };
+  const withSplats = (hero: boolean): ActorContext => {
+    const ctx = context();
+    ctx.kit.templates.splat = { parts: [star], anchors: {}, root: root(1), label };
+    if (hero) ctx.kit.templates.heroSplat = { parts: [star], anchors: {}, root: root(0.877), label };
+    return ctx;
+  };
+  const sized = new Digits({ ...font(), size: 64 }, new THREE.Texture());
+  const numberOf = (a: { root: THREE.Object3D }): THREE.Object3D => {
+    const out: THREE.Object3D[] = [];
+    a.root.traverse((ob) => {
+      const m = (ob as Partial<THREE.Mesh>).material;
+      if (m instanceof THREE.ShaderMaterial && m.uniforms.map?.value === sized.texture && !m.depthTest) out.push(ob);
+    });
+    const n = out[0];
+    if (!n) throw new Error('no splat number');
+    return n;
+  };
+
+  it("the number lies in its UberText's plane, turned and scaled as the node; one em of the font is the label's em", () => {
+    const a = createActor('minion', { ...withSplats(false), digits: sized });
+    a.apply({ ...(all('minion')[0] as Obj), golden: false, splat: 1, splatValue: 7 });
+    const n = numberOf(a);
+    expect(n.matrix.equals(text)).toBe(true);
+    // Tilted counter-clockwise on the screen: the text's +X leans up towards Unity +Z (the client's 14.67°).
+    const right = new THREE.Vector3(1, 0, 0).transformDirection(n.matrix);
+    expect(THREE.MathUtils.radToDeg(Math.atan2(right.z, right.x))).toBeCloseTo(14.67, 1);
+    const geo = (n as Partial<THREE.Mesh>).geometry as THREE.BufferGeometry;
+    geo.computeBoundingBox();
+    const box = geo.boundingBox as THREE.Box3;
+    // "-7": the glyphs are 70 px high on a 64 px em.
+    expect(box.max.y - box.min.y).toBeCloseTo((70 * label.em) / 64, 6);
+    // The splat stands at its prefab root, without a lift or a size of ours, and grows about it.
+    const grow = n.parent as THREE.Object3D;
+    expect(grow.parent?.matrix.equals(root(1))).toBe(true);
+    a.apply({ ...(all('minion')[0] as Obj), golden: false, splat: 0.4, splatValue: 7 });
+    expect(grow.scale.x).toBeCloseTo(0.4, 6);
+  });
+
+  it('a number wider than the box shrinks into it by its advance (m_ResizeToFit)', () => {
+    const geo = new THREE.BufferGeometry();
+    // "-1000": 5 x 40 px of advance at 0.5453 / 64 an em is 1.70 units wide: fitted to 1.
+    sized.layoutEm('-1000', label.em, geo, 1);
+    geo.computeBoundingBox();
+    const ink = (geo.boundingBox as THREE.Box3).max.x - (geo.boundingBox as THREE.Box3).min.x;
+    // The ink of 5 glyphs (44 px wide, the last ends 4 px past its advance) at 1 / 200 units a pixel.
+    expect(ink).toBeCloseTo((4 * 40 + 44) / 200, 6);
+    sized.layoutEm('-7', label.em, geo, 1);
+    geo.computeBoundingBox();
+    expect((geo.boundingBox as THREE.Box3).max.y - (geo.boundingBox as THREE.Box3).min.y).toBeCloseTo((70 * label.em) / 64, 6);
+  });
+
+  it("a hero draws its own prefab's splat (root scale 0.877), and the minion's in a pack without it", () => {
+    const own = createActor('hero', { ...withSplats(true), digits: sized });
+    const hero = all('hero')[0] as Obj;
+    own.apply({ ...hero, splat: 1, splatValue: 12 });
+    expect((numberOf(own).parent?.parent as THREE.Object3D).matrix.equals(root(0.877))).toBe(true);
+    const borrowed = createActor('hero', { ...withSplats(false), digits: sized });
+    borrowed.apply({ ...hero, splat: 1, splatValue: 12 });
+    expect((numberOf(borrowed).parent?.parent as THREE.Object3D).matrix.equals(root(1))).toBe(true);
+    expect(templatesOf({ ...hero, splat: 1 })).toEqual(expect.arrayContaining(['heroSplat', 'splat']));
+  });
+});
+
 describe("the opponent's leaderboard tile in combat (QA Q4)", () => {
   it("the opponent's leaderboard tile has the target ring", () => {
     const tile = all('leader')[0] as Obj;

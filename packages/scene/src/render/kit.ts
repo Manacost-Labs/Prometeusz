@@ -36,12 +36,33 @@ export interface Template {
   mask?: THREE.Texture;
   /** Makes `mask`'s silhouette when the warm-up left it empty (`fillMasks`); undefined once made. */
   fill?: (() => void) | undefined;
+  /**
+   * A spell's root transform where the actor holds it (its prefab root as saved), when `parts` are relative to that root
+   * rather than to the actor: the damage splats, which grow about it.
+   */
+  root?: THREE.Matrix4;
+  /** The `UberText` a spell writes its number with (the damage splat's), relative to the spell's root. */
+  label?: UberLabel;
+}
+
+/**
+ * An `UberText` node by the pack's data (docs/assets.md "Text pictures"): its matrix (the text's XY plane, its rotation
+ * and scale), one em in its local units (`m_FontSize` x `m_CharacterSize` x `UBER_EM`), its box (`m_Width` x
+ * `m_Height`) and whether the text shrinks into it (`m_ResizeToFit`).
+ */
+export interface UberLabel {
+  at: THREE.Matrix4;
+  em: number;
+  box: readonly [number, number];
+  fit: boolean;
 }
 
 export type TemplateName =
   | 'minion' | 'minionGolden' | 'taunt' | 'tauntGolden' | 'shield' | 'hero' | 'bob' | 'heroPower'
   | 'button:upgrade' | 'button:refresh' | 'button:freeze'
   | 'poison' | 'venom' | 'windfury' | 'stealth' | 'reborn' | 'deathrattle' | 'frozen' | 'splat' | 'tierShield'
+  // A Battlegrounds hero's damage splat (`Card_Play_BG_Hero_DamageSplat`); a pack without it draws `splat`.
+  | 'heroSplat'
   // P2d actors: Bob's tavern spell with its tier stars and ice, the leaderboard tile, the tier badge, a gold coin, the
   // in-play trinket's medallion.
   | 'bobSpell' | 'bobSpellTier' | 'spellFrozen' | 'leaderTile' | 'tierBadge' | 'coin' | 'trinket'

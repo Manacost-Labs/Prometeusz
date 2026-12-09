@@ -87,18 +87,28 @@ class Num {
   private readonly digits: Digits;
   private readonly em: number;
   private readonly fit: number;
+  private readonly pose: boolean;
 
-  /** `onTop`: over everything (damage numbers); `fit`: the widest the number may be. */
-  constructor(digits: Digits, fade: { value: number }, em: number, at: THREE.Matrix4 | null, opts: { onTop?: boolean; fit?: number } = {}) {
+  /**
+   * `onTop`: over everything (damage numbers); `fit`: the widest the number may be. `pose`: drawn in the `UberText`'s
+   * own plane, turn and scale (`at` whole), `em` one em of the font in its units (`Digits.layoutEm`); otherwise lying
+   * on the table at `at`'s place, `em` a line of the atlas.
+   */
+  constructor(
+    digits: Digits, fade: { value: number }, em: number, at: THREE.Matrix4 | null,
+    opts: { onTop?: boolean; fit?: number; pose?: boolean } = {},
+  ) {
     this.digits = digits;
     this.em = em;
     this.fit = opts.fit ?? Infinity;
+    this.pose = opts.pose === true && at !== null;
     this.mesh = new THREE.Mesh(this.geo, digits.material(this.color, fade, opts.onTop === true));
     this.mesh.matrixAutoUpdate = false;
     // UberText anchors stand the text plane up; ours lies on the table facing the camera (text +y to Unity +z, the
     // top of the screen), slightly above the gem.
     const m = new THREE.Matrix4().makeRotationX(Math.PI / 2);
-    if (at) {
+    if (at && this.pose) m.copy(at);
+    else if (at) {
       const p = new THREE.Vector3().setFromMatrixPosition(at);
       m.setPosition(p.x, p.y + 0.2, p.z);
     }
@@ -110,7 +120,8 @@ class Num {
     this.mesh.visible = visible && text !== '';
     if (text !== this.text) {
       this.text = text;
-      this.digits.layout(text, this.em, this.geo, this.fit);
+      if (this.pose) this.digits.layoutEm(text, this.em, this.geo, this.fit);
+      else this.digits.layout(text, this.em, this.geo, this.fit);
     }
     this.color.value.copy(tone);
   }
@@ -262,19 +273,25 @@ export abstract class Actor {
   }
 }
 
-/** Damage splat with its number (Card_Play_Ally_DamageSplat). Its materials go into the actor's `mats`; the rest
- * it frees itself. */
+/**
+ * Damage splat with its number (`Card_Play_Ally_DamageSplat` of a minion, `Card_Play_BG_Hero_DamageSplat` of a hero).
+ * Its materials go into the actor's `mats`; the rest it frees itself. From the pack's scene section the splat stands
+ * where its prefab root does and its number is its `UberText` (size, turn, place: the recording's "-12" at 880.1 s and
+ * "-3" at 19.9 s, tilted 14.7° and centred on the star; QA owner P4m); a pack without them (its `models` only) keeps
+ * the older placing, `size` times the minion's.
+ */
 class Splat {
   readonly group = new THREE.Group();
   private readonly num: Num;
   private readonly scale = new THREE.Group();
   private readonly owned: { dispose(): void }[] = [];
 
-  constructor(owner: Actor, ctx: ActorContext, mats: SceneMaterial[], size: number) {
+  constructor(owner: Actor, ctx: ActorContext, mats: SceneMaterial[], name: 'splat' | 'heroSplat', size: number) {
     const owned = this.owned;
     const fade = { value: 1 };
     const fx = { ...actorFx(), fade };
-    const t = ctx.kit.templates.splat;
+    const t = ctx.kit.templates[name] ?? ctx.kit.templates.splat;
+    const label = t?.root && t.label ? t.label : null;
     if (t) {
       for (const ob of partMeshes(t.parts, ctx, fx, mats, [])) {
         ob.renderOrder = 3_900_000;
@@ -288,7 +305,9 @@ class Splat {
       owned.push(mat);
       this.scale.add(quad);
     }
-    this.num = new Num(ctx.digits, fade, DIGIT_EM * 1.4, null, { onTop: true });
+    this.num = label
+      ? new Num(ctx.digits, fade, label.em, label.at, { onTop: true, pose: true, ...(label.fit ? { fit: label.box[0] } : {}) })
+      : new Num(ctx.digits, fade, DIGIT_EM * 1.4, null, { onTop: true });
     this.scale.traverse((ob) => {
       if (ob instanceof THREE.Mesh) {
         const list: THREE.Material[] = Array.isArray(ob.material) ? (ob.material as THREE.Material[]) : [ob.material as THREE.Material];
@@ -298,9 +317,15 @@ class Splat {
     owned.push(this.num);
     this.scale.add(this.num.mesh);
     this.group.add(this.scale);
-    this.group.scale.setScalar(size);
-    // Over the portrait and the gems.
-    this.group.position.y = 0.5;
+    if (label && t?.root) {
+      // Drawn over everything without depth (its materials), so it needs no lift over the portrait and the gems.
+      this.group.matrixAutoUpdate = false;
+      this.group.matrix.copy(t.root);
+    } else {
+      this.group.scale.setScalar(size);
+      // Over the portrait and the gems.
+      this.group.position.y = 0.5;
+    }
     this.fade = fade;
     owner.root.add(this.group);
   }
@@ -466,7 +491,7 @@ class MinionActor extends Actor {
       this.glowFx.fade.value = o.summon * o.alpha;
     }
     if (o.splat > 0 && !this.splat) {
-      this.splat = new Splat(this, this.ctx, this.mats, 1);
+      this.splat = new Splat(this, this.ctx, this.mats, 'splat', 1);
       this.owned.push(this.splat);
     }
     this.splat?.set(o.splat, o.splatValue);
@@ -827,7 +852,7 @@ class HeroActor extends Actor {
       this.attack.num.set(formatStat(o.attack, this.ctx.lang), TONES[o.attackTone], o.attack > 0);
     }
     if (o.splat > 0 && !this.splat) {
-      this.splat = new Splat(this, this.ctx, this.mats, 1.2);
+      this.splat = new Splat(this, this.ctx, this.mats, 'heroSplat', 1.2);
       this.owned.push(this.splat);
     }
     this.splat?.set(o.splat, o.splatValue);
