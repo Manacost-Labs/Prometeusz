@@ -46,6 +46,12 @@ function lodSystem(key: string, sys: Sys): boolean {
 const NOT_SEEN: Readonly<Record<string, RegExp>> = {
   'hero.death': /\/(FX_DustWave1_new|FX_Rubble1|FX_GlowDebris|FX_SmokeStay)$/,
   'hero.impact': /\/FX_Sparks2_new$/,
+  // The heroes not picked break up in white flakes, white stars and blue sparks: no gold or red glass (7.85-8.0: 0
+  // yellow and 0 orange px; QA P4k Q5).
+  'hero.choice.out': /\/(FX_Debris_Glass1|FX_Debris_Glass2)$/,
+  // A deathrattle's death is a pink-red cloud of smoke: no skull (15.6-16.8: none in any frame; QA P4k: ours a big
+  // white skull for about 1.6 s).
+  deathrattle: /\/FX_Skull$/,
 };
 
 /** A system drawn as the recording shows it rather than as its data: its bursts' count, its size, its colour. */
@@ -60,11 +66,14 @@ interface Seen {
  * knock-out's sparks are about a dozen pale dots (880.3-881.0, P4i). A hero's hit of 5-14, deadly or not, shows a
  * white core of ≈250-400 x 270-400 px of 1080p for three frames, 16-26 thousand white px at its peak (231.95, 545.57,
  * 879.75; P4j). 1.3 gives 17 and 31 thousand on hits of 10 and 13 (1.2: 15 / 26, 1.4: 20 / 35); P4i's 2.3 (by the
- * width alone) gave 100-118 thousand, the flash over our hero too (QA P4i Q2).
+ * width alone) gave 100-118 thousand, the flash over our hero too (QA P4i Q2). The heroes not picked: white stars
+ * (калибровка по видео, QA P4k Q5).
  */
 const SEEN_AS: Readonly<Record<string, Readonly<Record<string, Seen>>>> = {
   'hero.death': { FX_Sparks2_new: { count: 0.2, tint: [1, 0.93, 0.72, 1] } },
   'hero.impact': { FX_Flare1_new: { size: 1.3 } },
+  // The stars of the heroes not picked are white (7.85-8.0), not the yellow of their material's `_Color` (QA P4k Q5).
+  'hero.choice.out': { FX_Sparks1: { tint: [1, 1, 1, 1] } },
 };
 
 function scaled(c: CurveData, k: number): CurveData {

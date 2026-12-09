@@ -566,8 +566,10 @@ function choreoTavern(b: Builder, step: BgStep, kind: StepKind, t: Times): void 
       for (const key of goneKeys(b, (o) => o.side === 'O' || o.key === KEYS.deity('O'))) b.leave(key, intro, VIDEO.boardTurn / 2, 0, 'leave');
       b.global('board', half, 'board');
       b.global('phase', half, 'board');
+      // Bob stands whole as the table turns: a fade would show his socket's orange back plate through him (QA P4k:
+      // +65..+100 at every return to the tavern); the old table's crossfade brings him in.
       for (const key of ['bob', 'btn:upgrade', 'btn:refresh', 'btn:freeze']) {
-        if (b.after(key) && !b.before(key)) b.enter(key, half, VIDEO.boardTurn / 2, 0, 'main');
+        if (b.after(key) && !b.before(key)) b.enter(key, half, key === 'bob' ? 0 : VIDEO.boardTurn / 2, 0, 'main');
       }
       fromBob(b, newKeys(b, ROW_KINDS, 'B'), intro + VIDEO.boardTurn);
       b.global('gold', half, 'main');

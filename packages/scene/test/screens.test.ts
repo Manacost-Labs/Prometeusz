@@ -503,6 +503,15 @@ describe("the Deity's medallion by the file's sigil (P1c; recording 156-166, 198
     expect(sceneAt(back, back.duration).objects[L]?.y).toBeCloseTo(rest.y, 6);
   });
 
+  it("Bob stands whole as the table turns back to the tavern: no fade over his socket's plate (QA P4k)", () => {
+    const back = game().timeline(5);
+    const half = VIDEO.boardTurn / 2;
+    expect(sceneAt(back, half - 1).objects.bob?.alpha).toBe(0);
+    expect(sceneAt(back, half).objects.bob?.alpha).toBe(1);
+    // The buttons still fade in.
+    expect(sceneAt(back, half + 10).objects['btn:refresh']?.alpha).toBeLessThan(1);
+  });
+
   it("the opponent's never stands over Bob: a sigil of theirs the file leaves in the tavern (no X) draws none", () => {
     const events = lines([], false).filter((l) => l !== 'X 12');
     const steps = new StepScenes(replayOf(['HPR4', JSON.stringify({ kind: 'battlegrounds', summary: { mode: 'Battlegrounds' }, events: events.length }), ...events].join('\n') + '\n'));

@@ -565,6 +565,14 @@ describe('systems drawn as the recording shows them (SEEN_AS; P4i, review P4i m1
     expect(new EffectDef('impact', effect([sparks]), () => null).data.systems[0]).toBe(sparks);
   });
 
+  it("the stars of the heroes not picked white, not their material's yellow (QA P4k Q5)", () => {
+    const stars = system({ path: 'Card_Play_Hero_Death/FX_Debris_frame1/FX_Sparks1' });
+    const blue = system({ path: 'Card_Play_Hero_Death/FX_Debris_frame1/FX_Sparks2' });
+    const def = new EffectDef('hero.choice.out', effect([stars, blue]), () => null);
+    expect(def.data.materials[def.data.systems[0]?.render.mat ?? -1]?.tint).toEqual([1, 1, 1, 1]);
+    expect(def.data.systems[1]).toBe(blue);
+  });
+
   it("a hero's hit of 5-14: its flash ×FLASH_SIZE of the data, the hit's other systems as they are (QA P4i Q2)", () => {
     // Calibrated by the video (P4j): the white core of 231.95 / 545.57 / 879.75 at its peak; P4i's 2.3 was ≈5× it.
     const FLASH_SIZE = 1.3;
@@ -929,5 +937,16 @@ describe('systems the recording does not show (NOT_SEEN; QA P4i "yellow haze", P
     expect(def.drawn).toEqual([true, false, true, true]);
     // A minion's impact keeps them (its motes are not the hero's socket).
     expect(new EffectDef('impact', effect(paths.map((path) => system({ path }))), () => null).drawn).toEqual([true, true, true, true]);
+  });
+
+  it('the heroes not picked break up without the gold and red glass of their data (QA P4k Q5)', () => {
+    const paths = ['Card_Play_Hero_Death/FX_Debris_frame1', 'Card_Play_Hero_Death/FX_Debris_frame1/FX_Debris_Glass1',
+      'Card_Play_Hero_Death/FX_Debris_frame1/FX_Debris_Glass2', 'Card_Play_Hero_Death/FX_Debris_frame1/FX_Sparks1'];
+    expect(new EffectDef('hero.choice.out', effect(paths.map((path) => system({ path }))), () => null).drawn).toEqual([true, false, false, true]);
+  });
+
+  it("a deathrattle's smoke without its skull (recording 15.6-16.8; QA P4k)", () => {
+    const paths = ['Card_Play_Ally_DeathRattle_Death/GameObjectContainer/FX_Smoke', 'GameObjectContainer/FX_Smoke/FX_Skull', 'GameObjectContainer/FX_Smoke/FX_Smoke2'];
+    expect(new EffectDef('deathrattle', effect(paths.map((path) => system({ path }))), () => null).drawn).toEqual([true, false, true]);
   });
 });

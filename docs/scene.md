@@ -490,6 +490,11 @@ Where the recording and the client's data part, the scene follows the recording 
   `fx/world.ts`): 880.25-881.15 shows the debris, the flare and a few sparks only. A hero's hit of 5-14 draws no big
   soft orange motes falling under the socket (`hero.impact`'s `FX_Sparks2_new`, 2 s): the table is clean there from
   +300 in the recording (231.95, 545.57, 879.75); they were QA P4i's "yellow haze" (+100..+765; P4k).
+- A deathrattle's death draws its pink-red smoke without the skull of its data (`deathrattle`'s `FX_Skull`, `NOT_SEEN`;
+  recording 15.6-16.8 shows none, QA P4k: ours a big white skull for 1.6 s; калибровка по видео).
+- Bob stands whole as the table turns back to the tavern (`TurnStart`; the buttons still fade in 65 ms): a fade showed
+  his socket's orange back plate through him at +65..+100 of every return (QA P4k); the old table's crossfade brings
+  him in.
 - A purchase's coin bursts at Bob 0.2 s after the card is in the hand (`PART.buyCoin` 197: калибровка по видео, 2100
   -> 2112; P4i's 230 was 33 ms late, QA P4i; P4k).
 - The `material` op (the triple's glow `_Intensity`) is not drawn: its glow is the particles of `triple.merge/spawn`.
@@ -560,7 +565,11 @@ client's data:
   comes down onto ours. The heroes not picked break up where they stood (`hero.choice.out`, P2i: the DEATH spell of the
   choice's actors, the frame's debris, glass shards and sparks) 0.25 s into the step after the choice, as the
   recording's flakes and sparks show from 7.85 s (калибровка по видео); drawn over the dark (`ORDER_OVER_DIM`), as
-  they are bright over the dark table there.
+  they are bright over the dark table there. The recording shows white flakes, white stars and blue sparks, no gold or red glass (7.85-8.0: 0 yellow
+  and 0 orange px; QA P4k Q5): the glass shards (`FX_Debris_Glass1/2`) are not drawn (`NOT_SEEN`) and the stars
+  (`FX_Sparks1`) are white (`SEEN_AS`, not their material's yellow `_Color`; калибровка по видео). Fewer white flakes
+  than the recording's and their full strength ≈100 ms later stay (the program of `Particle Additive + 1` multiplies by
+  `_ColorMul` 2, P2j, which the particles do not: a change for every effect, to be compared first).
 - **Rerolls and locked heroes** (the file's `H` lines, Hearthpulse P1b; P4k): `heroRerolls` reads the step's lines
   into the slots as offered, before each reroll and at the pick (the `C HERO`'s options; lines that end on other heroes,
   or miss a slot of the offer, are left out: the step is drawn as without them). Each offered hero's object carries its
