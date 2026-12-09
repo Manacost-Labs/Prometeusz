@@ -145,6 +145,22 @@ describe('the Deity’s sigil', () => {
     expect(all[2]).toStrictEqual([]);
   });
 
+  it('the opponent’s sigil the file never removes (no X) is gone at the next turn, not the next opponent’s (review P4l m2)', () => {
+    // Combat 1: sigil 12 goes dark with 3/4 and has no X; combat 2: a new opponent with sigil 22, light, 0/4.
+    const lines = [...GAME.filter((l) => l !== 'X 12')];
+    lines.splice(lines.indexOf('V 4 DAMAGE 2') + 1, 0, 'V 12 QUEST_PROGRESS 3', 'V 12 EXHAUSTED 1');
+    lines.push('F 2 120', 'E 20 O PLAY 0 BG20_HERO_102 HERO HEALTH=30', THEIRS.replace('E 12 ', 'E 22 '), 'f TIE 0 0', 'X 22', 'X 20', 'T 3 150');
+    const replay = replayOf(parseHpr(file(lines)));
+    const all = sigilsOf(replay.steps);
+    const kinds = replay.steps.map((s) => s.frame.kind);
+
+    expect(kinds).toStrictEqual(['Choice', 'TurnStart', 'Buy', 'CombatStart', 'Attack', 'CombatEnd', 'TurnStart', 'Refresh', 'CombatStart', 'CombatEnd', 'TurnStart']);
+    expect(all[5]?.find((s) => s.side === 'O')).toMatchObject({ id: 12, progress: 3, exhausted: true });
+    expect(all[6]).toStrictEqual([sigil({})]);
+    expect(all[8]).toStrictEqual([sigil({}), sigil({ id: 22, side: 'O' })]);
+    expect(all[10]).toStrictEqual([sigil({})]);
+  });
+
   it('files without sigil lines (every fixture of Hearthpulse, an older app) give no sigil', () => {
     for (const name of games) {
       const replay = replayOf(parseHpr(fixture(`${name}.web.hpr`)));

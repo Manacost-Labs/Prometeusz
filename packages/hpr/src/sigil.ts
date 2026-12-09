@@ -50,7 +50,8 @@ function sigilOf(id: number, s: State): BgSigil {
 
 /**
  * Per step, the sigils shown after it (ours first, then by id): a `SECRET` card of `L` or `O` shown with
- * `BACON_DEITY_SIGIL=1`, its tags from its `E` and `V` lines, gone with its `X` (or `Y`). A step that changes no sigil
+ * `BACON_DEITY_SIGIL=1`, its tags from its `E` and `V` lines, gone with its `X` (or `Y`; the opponent's at the latest
+ * with the next `TurnStart`). A step that changes no sigil
  * shares the list of the step before it. A file without sigil lines (before Hearthpulse P1c, or a lobby whose Deity
  * has none) gives an empty list for every step.
  */
@@ -61,6 +62,11 @@ export function sigilsOf(steps: readonly BgStep[]): BgSigil[][] {
   for (const step of steps) {
     const phase: Phase = step.frame.phase;
     let changed = false;
+    // The opponent's sigil leaves with their table, at the next turn (the format's `O` cards; review P4l m2): one the
+    // file never removes (`X`) does not stay on into the next combat as the next opponent's.
+    if (step.frame.kind === 'TurnStart') {
+      for (const [id, s] of states) if (s.side === 'O' && states.delete(id)) changed = true;
+    }
     for (const c of step.changes) {
       switch (c.kind) {
         case 'show': {

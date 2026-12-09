@@ -108,7 +108,9 @@ const sigils: BgSigil[][] = sigilsOf(replay.steps); // [i]: the sigils shown aft
 ```
 
 - **Which card.** A `show` of side `L` or `O`, zone `SECRET`, with `BACON_DEITY_SIGIL` 1. The same id shown again as
-  anything else is no sigil any more; `leave` and `die` take it away.
+  anything else is no sigil any more; `leave` and `die` take it away. The opponent's goes at the latest with the
+  next `TurnStart` (their table's cards leave by then): one the file never removes does not stay on as the next
+  opponent's.
 - **Fields.** `deityDbfId` (`BACON_EVOLUTION_CARD_ID`), `progress` / `total` (`QUEST_PROGRESS` /
   `QUEST_PROGRESS_TOTAL`), `attack` / `health` (`TAG_SCRIPT_DATA_NUM_2` / `_3`), 0 when not written. They are the raw
   tag values, as any tag (a value that does not read is 0).

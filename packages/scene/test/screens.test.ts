@@ -515,8 +515,21 @@ describe("the Deity's medallion by the file's sigil (P1c; recording 156-166, 198
   it("the opponent's never stands over Bob: a sigil of theirs the file leaves in the tavern (no X) draws none", () => {
     const events = lines([], false).filter((l) => l !== 'X 12');
     const steps = new StepScenes(replayOf(['HPR4', JSON.stringify({ kind: 'battlegrounds', summary: { mode: 'Battlegrounds' }, events: events.length }), ...events].join('\n') + '\n'));
-    expect(steps.contexts[5]?.sigils?.map((s) => s.side)).toEqual(['L', 'O']);
+    expect(steps.contexts[4]?.sigils?.map((s) => s.side)).toEqual(['L', 'O']);
+    // Gone with the table at the next turn (review P4l m2).
+    expect(steps.contexts[5]?.sigils?.map((s) => s.side)).toEqual(['L']);
     expect(at(steps, 5)).toEqual([true, false]);
+  });
+
+  it("a sigil of theirs without X does not stand over the next opponent with its state (review P4l m2)", () => {
+    // Combat 1: their sigil 12 goes dark at 3/4 and is never removed; combat 2: sigil 22 of the next, light at 0/4.
+    const events = lines(['V 12 QUEST_PROGRESS 3', 'V 12 EXHAUSTED 1']).filter((l) => l !== 'X 12');
+    events.splice(events.indexOf('E 21 O PLAY 1 BGS_004 MINION ATK=1 HEALTH=1'), 0, THEIRS.replace('E 12 ', 'E 22 '));
+    events.splice(events.indexOf('X 20'), 0, 'X 22');
+    const steps = new StepScenes(replayOf(['HPR4', JSON.stringify({ kind: 'battlegrounds', summary: { mode: 'Battlegrounds' }, events: events.length }), ...events].join('\n') + '\n'));
+    expect(kinds(steps)[6]).toBe('CombatStart');
+    const o = steps.snapshot(6).objects[O] as Obj;
+    expect([o.used, o.roll, o.attack, o.health]).toEqual([false, 0, 0, 4]);
   });
 
   it("a file that says it writes the sigil (header deitySigils) draws none without one, the header's Deity notwithstanding (review P4l m1)", () => {
