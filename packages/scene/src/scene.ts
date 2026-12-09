@@ -3,7 +3,7 @@
 // `sceneAt(timeline(step), t)`; without animation it is `snapshot(step)`.
 import * as THREE from 'three';
 import { sigilsOf, type BgReplay, type BgStep } from '@hearthpulse/hpr';
-import { boardTurnAt, choreograph, crossfadeAlpha, receives, type Timeline } from './choreo.ts';
+import { boardTurnAt, choreograph, crossfadeAlpha, receives, sceneAt, type Timeline } from './choreo.ts';
 import { cardAt, hasHeroCard, pointedAt, type CardSpot } from './hit.ts';
 import type { Obj, SceneState } from './model.ts';
 import { artUrl, CARD_IMAGE_BASE, isRenderUrl, PackError, readPack, RENDER_TEXTURE_WIDTH, renderUrls, type Lang, type PackInfo } from './pack.ts';
@@ -779,6 +779,11 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
   // The dev page and the shots draw a still step's effects at a chosen moment (`debug.seek` with `fx`).
   let fxAt: { step: number; t: number; from: number } | null = null;
   let fxOff = false;
+  /**
+   * A seek into a playing turn of the table (`debug.seek` played, the shots' pairs): the table as it stood before the
+   * swap, drawn and kept first, and the opacity it fades over the frame with (`crossfadeAlpha`), as a playing step has it.
+   */
+  let seekTurn: { before: SceneState; alpha: number } | null = null;
   // The hero whose card is drawn under the cursor (`previewHero`) since `shownAt`, its card as last placed, and the card
   // drawn this frame: it comes and goes as the other previews do (120 ms, from x0.9; at once under reduced motion).
   let pointed: string | null = null;
@@ -839,8 +844,9 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
     fx?.draw(reduced || fxOff ? null : playback.fxClock ?? fxAt, playback.state.board, playback.speed >= 4);
     const playing = reduced ? null : playback.playing;
     const turn = playing ? boardTurnAt(playing.tl) : null;
-    view.draw(playback.state, reduced ? 0 : pacer.time, playback.marks, playback.marksAlpha(marksOn), fadeOf(playing), heroCard(now),
-      playing !== null && turn !== null && playing.t < turn);
+    if (seekTurn && !playing) view.draw(seekTurn.before, pacer.time, [], 0, 0, null, true);
+    view.draw(playback.state, reduced ? 0 : pacer.time, playback.marks, playback.marksAlpha(marksOn), playing ? fadeOf(playing) : seekTurn?.alpha ?? 0,
+      heroCard(now), playing !== null && turn !== null && playing.t < turn);
   };
   const frame = (now: number): void => {
     raf = 0;
@@ -947,6 +953,7 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
     },
     show(i, opts) {
       fxAt = null;
+      seekTurn = null;
       waiting?.();
       waiting = null;
       const at = Math.min(Math.max(Math.trunc(i), 0), steps.count - 1);
@@ -1000,6 +1007,11 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
       screenOf: (ob: Obj) => view.screenOf(ob),
       // `fx`: with the particles as if the steps from `fx` (true: the start of its combat when `played`) played on to it.
       seek: (i: number, t: number, played = false, fxFrom: boolean | number = false) => {
+        // Played into a turn of the table: the table before it fades over this frame as when the step plays.
+        const tl = played ? steps.chained(i) : null;
+        const turn = tl ? boardTurnAt(tl) : null;
+        seekTurn = tl && turn !== null && t >= turn && crossfadeAlpha(t - turn) > 0
+          ? { before: sceneAt(tl, Math.max(0, turn - 1)), alpha: crossfadeAlpha(t - turn) } : null;
         playback.seek(i, t, played);
         let from = typeof fxFrom === 'number' ? fxFrom : i;
         if (fxFrom === true && played) while (from > 0 && receives(o.replay.steps[from] as BgStep)) from--;

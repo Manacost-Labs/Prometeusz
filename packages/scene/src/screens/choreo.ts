@@ -293,10 +293,10 @@ function endIn(b: TrackSink, keys: readonly string[]): void {
   }
 }
 
-/** When the table turns over in this step: at the middle of the turn (`TurnStart`, `CombatStart`), else at once. */
+/** When the table turns over in this step: at the swap of the turn (`TurnStart`, `CombatStart`), else at once. */
 function turnAt(step: BgStep): number {
   const k = step.frame.kind;
-  return k === 'TurnStart' || k === 'CombatStart' ? VIDEO.boardTurn / 2 : 0;
+  return k === 'TurnStart' || k === 'CombatStart' ? VIDEO.boardSwap : 0;
 }
 
 /**

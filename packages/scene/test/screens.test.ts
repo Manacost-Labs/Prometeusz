@@ -548,13 +548,19 @@ describe("the Deity's medallion by the file's sigil (P1c; recording 156-166, 198
     expect(sceneAt(back, back.duration).objects[L]?.y).toBeCloseTo(rest.y, 6);
   });
 
-  it("Bob stands whole as the table turns back to the tavern: no fade over his socket's plate (QA P4k)", () => {
+  it("the whole table turns: the combat's objects whole until the swap, Bob and the buttons whole from it (QA P4k, QA P4l Q6)", () => {
     const back = game().timeline(5);
-    const half = VIDEO.boardTurn / 2;
-    expect(sceneAt(back, half - 1).objects.bob?.alpha).toBe(0);
-    expect(sceneAt(back, half).objects.bob?.alpha).toBe(1);
-    // The buttons still fade in.
-    expect(sceneAt(back, half + 10).objects['btn:refresh']?.alpha).toBeLessThan(1);
+    const swap = VIDEO.boardSwap;
+    expect(sceneAt(back, swap - 1).objects.bob?.alpha).toBe(0);
+    expect(sceneAt(back, swap).objects.bob?.alpha).toBe(1);
+    expect(sceneAt(back, swap).objects['btn:refresh']?.alpha).toBe(1);
+    // The opponent and its medallion stand whole until the swap: the frame the cross-fade keeps shows them.
+    expect([sceneAt(back, swap - 1).objects.c8?.alpha, sceneAt(back, swap - 1).objects[O]?.alpha]).toEqual([1, 1]);
+    expect(sceneAt(back, swap).objects.c8?.alpha ?? 0).toBe(0);
+    // Into a combat likewise: Bob whole until the swap, the opponent whole from it.
+    const into = game().timeline(2);
+    expect([sceneAt(into, swap - 1).objects.bob?.alpha, sceneAt(into, swap - 1).objects.c8?.alpha ?? 0]).toEqual([1, 0]);
+    expect([sceneAt(into, swap).objects.bob?.alpha ?? 0, sceneAt(into, swap).objects.c8?.alpha]).toEqual([0, 1]);
   });
 
   it("the opponent's never stands over Bob: a sigil of theirs the file leaves in the tavern (no X) draws none", () => {
@@ -610,12 +616,12 @@ describe("the Deity's medallion by the file's sigil (P1c; recording 156-166, 198
       expect(sceneAt(into, t).objects[O]?.alpha, `combat start +${String(t)}`).toBeCloseTo(sceneAt(into, t).objects[hero]?.alpha ?? -1, 6);
     }
     const back = steps.timeline(5);
-    for (const t of [VIDEO.boardTurn / 2, 80, 100, 148, 200]) expect(sceneAt(back, t).objects[O]?.alpha ?? 0, `turn start +${String(t)}`).toBe(0);
+    for (const t of [VIDEO.boardSwap, 80, 100, 148, 200]) expect(sceneAt(back, t).objects[O]?.alpha ?? 0, `turn start +${String(t)}`).toBe(0);
     // And with the header's Deity alone (a file before P1c).
     const plain = lines([], false).filter((l) => !l.includes('BG_OldGod'));
     const old = new StepScenes(replayOf(['HPR4', JSON.stringify({ kind: 'battlegrounds', summary: { mode: 'Battlegrounds', deityDbfId: 1 }, events: plain.length }), ...plain].join('\n') + '\n'));
     const tl = old.timeline(5);
-    expect(sceneAt(tl, VIDEO.boardTurn / 2).objects[O]?.alpha ?? 0).toBe(0);
+    expect(sceneAt(tl, VIDEO.boardSwap).objects[O]?.alpha ?? 0).toBe(0);
     for (const t of [80, 130]) expect(sceneAt(old.timeline(2), t).objects[O]?.alpha).toBeCloseTo(sceneAt(old.timeline(2), t).objects[hero]?.alpha ?? -1, 6);
   });
 
@@ -796,8 +802,8 @@ describe('the phase signs and a Discover\'s banner and Hide', () => {
 
   it('the plate\'s word turns to Combat with the table, at the middle of its turn', () => {
     const tl = steps.timeline(start);
-    expect(sceneAt(tl, VIDEO.boardTurn / 2 - 1).objects[KEYS.endTurn]?.used).toBe(false);
-    expect(sceneAt(tl, VIDEO.boardTurn / 2).objects[KEYS.endTurn]?.used).toBe(true);
+    expect(sceneAt(tl, VIDEO.boardSwap - 1).objects[KEYS.endTurn]?.used).toBe(false);
+    expect(sceneAt(tl, VIDEO.boardSwap).objects[KEYS.endTurn]?.used).toBe(true);
   });
 
   it('a Discover\'s banner (bone ChoiceBanner) shows with its cards, Hide a moment later; both go with the pick', () => {
@@ -835,32 +841,32 @@ describe('the tables\' corners turn over with the table', () => {
     for (const i of [start, back]) {
       const tl = steps.timeline(i);
       const before = steps.snapshot(i - 1).objects[KEYS.corners] as Obj;
-      for (const t of [0, 33, VIDEO.boardTurn / 2 - 1]) {
+      for (const t of [0, VIDEO.boardSwap - 1]) {
         const o = sceneAt(tl, t).objects[KEYS.corners] as Obj;
         expect([o.used, o.pop], `step ${i} at ${t} ms`).toEqual([before.used, 0]);
       }
     }
     // The actor shows the old face in its end pose then: the tavern face before a combat.
     const a = new ScreenActor(actorContext(kitOf()));
-    a.apply(sceneAt(steps.timeline(start), VIDEO.boardTurn / 2 - 1).objects[KEYS.corners] as Obj);
+    a.apply(sceneAt(steps.timeline(start), VIDEO.boardSwap - 1).objects[KEYS.corners] as Obj);
     expect(visibleMeshes(a)).toEqual(['shop']);
   });
 
   it('into a combat: turned with the table at the middle of its turn, the 1 s clip plays on into the next step', () => {
     const tl = steps.timeline(start);
-    expect(sceneAt(tl, VIDEO.boardTurn / 2 - 1).objects[KEYS.corners]?.used).toBe(false);
-    expect(sceneAt(tl, VIDEO.boardTurn / 2 + 100).objects[KEYS.corners]?.pop).toBeCloseTo(0.9, 5);
+    expect(sceneAt(tl, VIDEO.boardSwap - 1).objects[KEYS.corners]?.used).toBe(false);
+    expect(sceneAt(tl, VIDEO.boardSwap + 100).objects[KEYS.corners]?.pop).toBeCloseTo(0.9, 5);
     expect(sceneAt(tl, tl.duration).objects[KEYS.corners]?.pop).toBe(0);
-    const left = 1 - (tl.duration - VIDEO.boardTurn / 2) / SCREEN_MS.cornerFlip.combat;
+    const left = 1 - (tl.duration - VIDEO.boardSwap) / SCREEN_MS.cornerFlip.combat;
     expect(sceneAt(steps.chained(start + 1), 0).objects[KEYS.corners]?.pop).toBeCloseTo(left, 5);
   });
 
   it('back to the tavern: still the combat face until the table turns, then FlipToShop to its end within the step', () => {
     const tl = steps.timeline(back);
-    expect(sceneAt(tl, VIDEO.boardTurn / 2 - 1).objects[KEYS.corners]?.used).toBe(true);
-    expect(sceneAt(tl, VIDEO.boardTurn / 2).objects[KEYS.corners]?.used).toBe(false);
-    expect(tl.duration).toBeGreaterThanOrEqual(VIDEO.boardTurn / 2 + SCREEN_MS.cornerFlip.shop);
-    expect(sceneAt(tl, VIDEO.boardTurn / 2 + SCREEN_MS.cornerFlip.shop).objects[KEYS.corners]?.pop).toBe(0);
+    expect(sceneAt(tl, VIDEO.boardSwap - 1).objects[KEYS.corners]?.used).toBe(true);
+    expect(sceneAt(tl, VIDEO.boardSwap).objects[KEYS.corners]?.used).toBe(false);
+    expect(tl.duration).toBeGreaterThanOrEqual(VIDEO.boardSwap + SCREEN_MS.cornerFlip.shop);
+    expect(sceneAt(tl, VIDEO.boardSwap + SCREEN_MS.cornerFlip.shop).objects[KEYS.corners]?.pop).toBe(0);
   });
 });
 

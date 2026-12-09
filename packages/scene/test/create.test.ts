@@ -257,6 +257,41 @@ describe('the board turn cross-fades only while a step plays (review P4d m1, m3)
     expect(tick(5001 + turn + 20)).toBe(0);
     scene.dispose();
   });
+
+  it('a played seek into a turn draws the table before the swap first (kept), then the frame with its cross-fade (the shots, P4n)', async () => {
+    const frames: ((now: number) => void)[] = [];
+    vi.stubGlobal('requestAnimationFrame', (cb: (now: number) => void) => { frames.push(cb); return frames.length; });
+    const draws: { board: string; fade: number; turning: boolean }[] = [];
+    const make = fakeView({ disposed: [], uploads: 0 });
+    const view: SceneDeps['view'] = (c, ctx) => ({ ...make(c, ctx), draw: (...a: unknown[]) => {
+      draws.push({ board: (a[0] as { board: string }).board, fade: a[4] as number, turning: a[6] === true });
+    } });
+    const o = { ...options(), reducedMotion: false };
+    const created = createSceneWith(canvas, o, { kit, view });
+    await vi.advanceTimersByTimeAsync(0);
+    images.fire(BOARD, 'load');
+    await vi.advanceTimersByTimeAsync(2500);
+    const scene = await created;
+    const steps = new StepScenes(o.replay);
+    const i = o.replay.steps.findIndex((s) => s.frame.kind === 'CombatStart');
+    const turn = boardTurnAt(steps.chained(i)) as number;
+    const debug = (scene as unknown as { debug: { seek(i: number, t: number, played: boolean): void; draw(): void } }).debug;
+    draws.length = 0;
+    debug.seek(i, turn + 30, true);
+    debug.draw();
+    expect(draws).toEqual([
+      { board: 'tavern', fade: 0, turning: true },
+      { board: 'combat', fade: crossfadeAlpha(30), turning: false },
+    ]);
+    // Past the fade, or not played: one frame without it.
+    draws.length = 0;
+    debug.seek(i, turn + VIDEO.boardFade + 1, true);
+    debug.draw();
+    debug.seek(i, turn + 30, false);
+    debug.draw();
+    expect(draws.map((d) => d.fade)).toEqual([0, 0]);
+    scene.dispose();
+  });
 });
 
 describe('pictures to the GPU and the particles in the frame loop (QA K3b, the last round)', () => {

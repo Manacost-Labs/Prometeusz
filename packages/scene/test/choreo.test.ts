@@ -455,7 +455,7 @@ describe('timings of the recording (gaps.md §3, AC25)', () => {
 
   it('combat start: the table turns over in 0.13 s, the first attack begins 0.48 s later', () => {
     const tl = at('CombatStart');
-    expect(tl.tracks.find((t) => t.prop === 'board')?.start).toBe(VIDEO.boardTurn / 2);
+    expect(tl.tracks.find((t) => t.prop === 'board')?.start).toBe(VIDEO.boardSwap);
     expect(tl.duration).toBe(VIDEO.boardTurn + VIDEO.combatHold);
   });
 
@@ -559,7 +559,7 @@ describe('tavern rows from Bob (recording 10:59.38, 7:22.77)', () => {
   it('a new turn after a combat: the table turns over in 0.13 s, then the row is in place 0.27 s later', () => {
     const i = steps.replay.steps.findIndex((st, k) => st.frame.kind === 'TurnStart' && steps.snapshot(k - 1).board === 'combat');
     const tl = steps.timeline(i);
-    expect(tl.tracks.find((t) => t.prop === 'board')?.start).toBe(VIDEO.boardTurn / 2);
+    expect(tl.tracks.find((t) => t.prop === 'board')?.start).toBe(VIDEO.boardSwap);
     const fly = tl.tracks.filter((t) => t.lane === 'main' && t.prop === 'x');
     for (const t of fly) expect(t.start + t.dur).toBe(VIDEO.boardTurn + VIDEO.rowIn);
   });

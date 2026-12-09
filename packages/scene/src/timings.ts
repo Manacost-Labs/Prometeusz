@@ -108,8 +108,15 @@ export const VIDEO = {
   vanish: 17,
   /** Tavern <-> combat: the table turns over in 0.13 s (804 -> 812, 26560 -> 26566). */
   boardTurn: 130,
-  /** ...the table before it fading out under the next one: 5 frames (3:14.45, 7:22.68; QA P4d; coordinator 06.12). */
-  boardFade: 83,
+  /**
+   * The table turns as a whole (P4n; QA P4l Q6): the next table with all of its objects comes in under the one before,
+   * which fades out over it with its objects whole, Bob over the leaving opponent. The swap `boardSwap` ms into the turn,
+   * the one before gone `boardFade` ms later, linearly: the recording's share of the next table in a patch of the board
+   * 0.07 at +17, 0.19 +33, 0.48 +67, 0.77 +100, 0.96 +133 (13.4 s, 804 -> 813), the same slope back to the tavern (20.03 s,
+   * 1202 -> 1210). Калибровка по видео (P4d's 83 ms after the middle of the turn faded a table without its objects).
+   */
+  boardSwap: 17,
+  boardFade: 117,
   /** Combat start: the first attack begins 0.48 s after the turn (812 -> 841). */
   combatHold: 480,
   /** Bob hands out his row: every offer in its slot 0.27 s after it starts (refresh 39563 -> 39580, after a combat 0.27 s). */

@@ -515,12 +515,14 @@ describe('P4d: coins, the cross-fade, one table of templates', () => {
     expect(coinLevels(0, 0)).toEqual([]);
   });
 
-  it('the cross-fade by the step\'s time: whole at the turn, gone after 83 ms at x1 (a quarter of it at x4 on screen)', () => {
+  it('the cross-fade by the step\'s time: whole at the swap, gone 117 ms later at x1, linearly (13.4 s, 20.03 s; P4n)', () => {
     expect(crossfadeAlpha(-1)).toBe(0);
     expect(crossfadeAlpha(0)).toBe(1);
     expect(crossfadeAlpha(VIDEO.boardFade / 2)).toBeCloseTo(0.5, 6);
     expect(crossfadeAlpha(VIDEO.boardFade)).toBe(0);
-    expect(VIDEO.boardFade).toBe(83);
+    expect([VIDEO.boardSwap, VIDEO.boardFade]).toEqual([17, 117]);
+    // The recording's share of the table before: 0.81 at +33, 0.52 at +67, 0.23 at +100 (804 -> 813).
+    expect([33, 67, 100].map((t) => +crossfadeAlpha(t - VIDEO.boardSwap).toFixed(2))).toEqual([0.86, 0.57, 0.29]);
   });
 
   it('every actor asks only for the templates templatesOf names (the set the scene downloads)', () => {

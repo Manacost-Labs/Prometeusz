@@ -563,20 +563,21 @@ function choreoTavern(b: Builder, step: BgStep, kind: StepKind, t: Times): void 
       // The table turns over in 0.13 s, then Bob hands out his row. After the hero choice the game first brings our
       // hero into its socket in the dark: the table lights up 1.3 s after the pick (P4h, recording 7.6 -> 8.9).
       const intro = Object.keys(b.prev.objects).some((k) => roleOf(k) === 'hero' && !(k in b.next.objects)) ? SCREEN_MS.intro.light : 0;
-      const half = intro + VIDEO.boardTurn / 2;
-      // The opponent's Deity's medallion goes with its table, never over Bob (review P4k m2).
-      for (const key of goneKeys(b, (o) => o.side === 'O' || o.key === KEYS.deity('O'))) b.leave(key, intro, VIDEO.boardTurn / 2, 0, 'leave');
-      b.global('board', half, 'board');
-      b.global('phase', half, 'board');
-      // Bob stands whole as the table turns: a fade would show his socket's orange back plate through him (QA P4k:
-      // +65..+100 at every return to the tavern); the old table's crossfade brings him in.
+      // The whole table turns (`VIDEO.boardSwap`, `boardFade`): the combat's objects stand whole until the swap and fade
+      // with it over the tavern, whose Bob and buttons stand whole under it (QA P4l Q6: Bob over the leaving opponent;
+      // a fade of Bob would show his socket's orange plate, QA P4k). The opponent's medallion goes with its table, never
+      // over Bob (review P4k m2).
+      const swap = intro + VIDEO.boardSwap;
+      for (const key of goneKeys(b, (o) => o.side === 'O' || o.key === KEYS.deity('O'))) b.leave(key, swap, 0, 0, 'leave');
+      b.global('board', swap, 'board');
+      b.global('phase', swap, 'board');
       for (const key of ['bob', 'btn:upgrade', 'btn:refresh', 'btn:freeze']) {
-        if (b.after(key) && !b.before(key)) b.enter(key, half, key === 'bob' ? 0 : VIDEO.boardTurn / 2, 0, 'main');
+        if (b.after(key) && !b.before(key)) b.enter(key, swap, 0, 0, 'main');
       }
       fromBob(b, newKeys(b, ROW_KINDS, 'B'), intro + VIDEO.boardTurn);
-      b.global('gold', half, 'main');
-      b.global('tier', half, 'main');
-      t.enter = half;
+      b.global('gold', swap, 'main');
+      b.global('tier', swap, 'main');
+      t.enter = swap;
       break;
     }
     default:
@@ -590,21 +591,22 @@ function choreoCombat(b: Builder, step: BgStep, kind: StepKind, t: Times, heroHi
   const target = keyOf(frame.target?.id);
   switch (kind) {
     case 'CombatStart': {
-      // The table turns over in 0.13 s with the opponent already on it; the first attack waits 0.48 s.
-      const half = VIDEO.boardTurn / 2;
+      // The table turns over in 0.13 s with the opponent already on it, as a whole (`VIDEO.boardSwap`, `boardFade`):
+      // Bob's row and the buttons stand whole until the swap and fade with the tavern over the combat, whose opponent
+      // and its medallion (review P4k m2) stand whole under it. The first attack waits 0.48 s.
+      const swap = VIDEO.boardSwap;
       for (const key of goneKeys(b, (o) => o.side === 'B' || o.kind === 'bob' || o.kind === 'button')) {
-        b.leave(key, 0, half, 0, 'leave');
+        b.leave(key, swap, 0, 0, 'leave');
       }
-      b.global('board', half, 'board');
-      b.global('phase', half, 'board');
-      b.global('glow', half, 'board');
-      // The opponent's Deity's medallion comes with its hero (review P4k m2).
+      b.global('board', swap, 'board');
+      b.global('phase', swap, 'board');
+      b.global('glow', swap, 'board');
       for (const o of Object.values(b.next.objects)) {
         if (o.key in b.prev.objects) continue;
         const theirs = o.side === 'O' && (o.kind === 'hero' || o.kind === 'heroPower' || ROW_KINDS.has(o.kind));
-        if (theirs || o.key === KEYS.deity('O')) b.enter(o.key, half, half, 0, 'main');
+        if (theirs || o.key === KEYS.deity('O')) b.enter(o.key, swap, 0, 0, 'main');
       }
-      t.enter = half;
+      t.enter = swap;
       break;
     }
     case 'Attack': {
@@ -907,8 +909,9 @@ export function choreograph(prev: SceneState, step: BgStep, next: SceneState, ct
 }
 
 /**
- * The table before a turn tavern <-> combat over the one after: its opacity `ms` (at x1) after the board changed in
- * the step, 1 at the change and 0 from `VIDEO.boardFade` on; the speed divides it as it divides the step.
+ * The table before a turn tavern <-> combat over the one after, its objects whole: its opacity `ms` (at x1) after the
+ * board changed in the step (`VIDEO.boardSwap`), 1 at the change and 0 from `VIDEO.boardFade` on; the speed divides it
+ * as it divides the step.
  */
 export function crossfadeAlpha(ms: number): number {
   return ms < 0 ? 0 : Math.max(0, 1 - ms / VIDEO.boardFade);
