@@ -20,7 +20,7 @@ import { CONFIRM_AT, DISCOVER, HERO_ROW, PLACE_ROOT, PREVIEW, unproject, VIDEO_H
 import { heroRerolls, KEYS, placeOf, placementOf, previewObject, roleOf, screenProbes } from '../src/screens/objects.ts';
 import { heroPickAt, rerollAt } from '../src/screens/choreo.ts';
 import { minionTypesKey, textPicture, TEXT } from '../src/screens/text.ts';
-import { SCREEN_MS } from '../src/screens/timings.ts';
+import { DEITY_FLIP, SCREEN_MS } from '../src/screens/timings.ts';
 import { PAUSE, SPAWN_IN, VIDEO } from '../src/timings.ts';
 import { fixtureReplay, replayOf, synthetic } from './fixtures.ts';
 
@@ -343,6 +343,162 @@ describe("the Deity's medallion over the heroes (header deityDbfId, P1b; recordi
     const none = new ScreenActor(actorContext(k));
     none.apply(obj(L));
     expect(visibleMeshes(none)).toEqual([]);
+  });
+});
+
+describe("the Deity's medallion by the file's sigil (P1c; recording 156-166, 198.9-200, 852-872)", () => {
+  const OURS = 'E 3 L SECRET 0 BG_OldGod SPELL BACON_DEITY_SIGIL=1 BACON_EVOLUTION_CARD_ID=132532 TAG_SCRIPT_DATA_NUM_2=1 TAG_SCRIPT_DATA_NUM_3=1';
+  const THEIRS = 'E 12 O SECRET 0 BG_OldGod SPELL BACON_DEITY_SIGIL=1 BACON_EVOLUTION_CARD_ID=132532 QUEST_PROGRESS_TOTAL=4 TAG_SCRIPT_DATA_NUM_2=1 TAG_SCRIPT_DATA_NUM_3=1';
+  // The lines of the owner's game of 2026-12-08 (4dd2ae820403, written by the app with P1c): turn 1 with our sigil, a
+  // combat with the opponent's, the next turn; `extra` goes into the combat after its attack.
+  const lines = (extra: readonly string[] = [], combat2 = true): string[] => [
+    'C HERO - BG22_HERO_305,TB_BaconShop_HERO_01', 'c TB_BaconShop_HERO_01', 'E 1 L PLAY 0 TB_BaconShop_HERO_01 HERO HEALTH=30',
+    'T 1 34', OURS, 'V 3 QUEST_PROGRESS_TOTAL 4', 'E 4 B PLAY 1 BGS_004 MINION ATK=1 HEALTH=1 TECH_LEVEL=1',
+    'F 1 82', 'X 4', 'E 8 O PLAY 0 BG32_HERO_002 HERO ARMOR=16 HEALTH=30', 'E 9 O PLAY 0 BG32_HERO_002p HERO_POWER', THEIRS,
+    'V 12 QUEST_PROGRESS 0', 'E 11 O PLAY 1 BG33_886 MINION ATK=2 HEALTH=3 TECH_LEVEL=1', 'M ATTACK 11 -', 'V 11 DAMAGE 1',
+    ...extra, 'f WIN 0 2', 'X 12', 'X 11', 'X 9', 'X 8', 'T 2 82', 'V 3 EXHAUSTED 0',
+    'E 13 B PLAY 1 BGS_004 MINION ATK=1 HEALTH=1 TECH_LEVEL=1',
+    // The next combat's opponent has no sigil (P1c: not every lobby, and here not every player).
+    ...(combat2 ? ['F 2 120', 'X 13', 'E 20 O PLAY 0 BG20_HERO_102 HERO HEALTH=30', 'E 21 O PLAY 1 BGS_004 MINION ATK=1 HEALTH=1', 'f TIE 0 0', 'X 21', 'X 20', 'T 3 150'] : []),
+  ];
+  const game = (extra: readonly string[] = [], deity: number | null = 132532): StepScenes => {
+    const events = lines(extra);
+    const header = { kind: 'battlegrounds', summary: { mode: 'Battlegrounds', ...(deity === null ? {} : { deityDbfId: deity }) }, truncated: false, events: events.length };
+    return new StepScenes(replayOf(['HPR4', JSON.stringify(header), ...events].join('\n') + '\n'));
+  };
+  const L = KEYS.deity('L');
+  const O = KEYS.deity('O');
+  const kinds = (steps: StepScenes): string[] => steps.replay.steps.map((s) => s.frame.kind);
+  const at = (steps: StepScenes, i: number): [boolean, boolean] => [L in steps.snapshot(i).objects, O in steps.snapshot(i).objects];
+
+  it('only where the file has a sigil: ours from its E line, the opponent’s in its combat, none for an opponent without one', () => {
+    const steps = game();
+    expect(kinds(steps)).toEqual(['Choice', 'TurnStart', 'CombatStart', 'Attack', 'CombatEnd', 'TurnStart', 'CombatStart', 'CombatEnd', 'TurnStart']);
+    expect(kinds(steps).map((_, i) => at(steps, i))).toEqual([
+      [false, false], [true, false], [true, true], [true, true], [true, true], [true, false], [true, false], [true, false], [true, false],
+    ]);
+    // A file without sigil lines keeps the header's Deity: the second opponent gets one then (an older file).
+    const plain = lines().filter((l) => !l.includes('BG_OldGod') && !/^V (3|12) /.test(l) && l !== 'X 12');
+    const old = new StepScenes(replayOf(['HPR4', JSON.stringify({ kind: 'battlegrounds', summary: { mode: 'Battlegrounds', deityDbfId: 132532 }, events: plain.length }), ...plain].join('\n') + '\n'));
+    expect(at(old, 6)).toEqual([true, true]);
+  });
+
+  it('the sigil without the header’s Deity is drawn, and our sigil is no trinket (no card of it on the table)', () => {
+    const steps = game([], null);
+    expect(at(steps, 2)).toEqual([true, true]);
+    for (let i = 0; i < steps.count; i++) {
+      const cards = Object.values(steps.snapshot(i).objects).filter((o) => o.cardId === 'BG_OldGod' || o.id === 3 || o.id === 12);
+      expect(cards).toEqual([]);
+    }
+  });
+
+  it('light with no number at rest; its progress and total in `attack` / `health`', () => {
+    const steps = game(['V 12 QUEST_PROGRESS 1']);
+    const o = steps.snapshot(3).objects[O] as Obj;
+    expect([o.used, o.roll, o.attack, o.health, o.splat]).toEqual([false, 0, 1, 4, 0]);
+    const ours = steps.snapshot(1).objects[L] as Obj;
+    expect([ours.used, ours.roll, ours.attack, ours.health]).toEqual([false, 0, 0, 4]);
+  });
+
+  it('the progress pops up as it rises: big for a frame, shown 1.1 s on into the next step, gone in every snapshot', () => {
+    // As in the owner's game (step 28): the sigil's own block comes with a trigger's step.
+    const steps = game(['M TRIGGER 11', 'V 12 QUEST_PROGRESS 1']);
+    expect(kinds(steps)[4]).toBe('Trigger');
+    const tl = steps.timeline(4);
+    const { show, grow, from } = SCREEN_MS.deityProgress;
+    expect(sceneAt(tl, 0).objects[O]?.splat).toBe(1);
+    expect(sceneAt(tl, 0).objects[O]?.hurt).toBe(1);
+    expect(sceneAt(tl, grow).objects[O]?.hurt).toBe(0);
+    expect(sceneAt(tl, 10).objects[O]?.attack).toBe(1);
+    expect(from).toBeGreaterThan(1);
+    // The step does not wait for it (lane tail): its end is its snapshot, the next step plays the rest on.
+    expect(tl.duration).toBeLessThan(show);
+    expect(sceneAt(tl, tl.duration).objects[O]?.splat).toBe(0);
+    expect(tl.duration).toBe(game(['M TRIGGER 11']).timeline(4).duration);
+    const on = steps.chained(5);
+    expect(sceneAt(on, show - tl.duration - 10).objects[O]?.splat).toBe(1);
+    expect(sceneAt(on, show - tl.duration + 10).objects[O]?.splat).toBe(0);
+    expect(sceneAt(on, on.duration).objects[O]?.splat).toBe(0);
+    // No pop where it does not rise (the reveal at 0, the reset).
+    expect(steps.timeline(2).tracks.some((t) => t.key === O && t.prop === 'splat')).toBe(false);
+  });
+
+  it('dark once the Deity awoke in the combat: turned over by HeroPower_Used, back by HeroPower_Restore at the reset', () => {
+    const steps = game(['V 3 QUEST_PROGRESS 4', 'V 3 EXHAUSTED 1']);
+    const rest = steps.snapshot(2).objects[L] as Obj;
+    const dark = steps.snapshot(3).objects[L] as Obj;
+    expect([dark.used, dark.roll]).toEqual([true, 180]);
+    expect(dark.y - rest.y).toBeCloseTo(DEITY_FLIP.lift, 6);
+    expect([(steps.snapshot(4).objects[L] as Obj).used, (steps.snapshot(5).objects[L] as Obj).used]).toEqual([true, false]);
+    const over = steps.timeline(3);
+    const mid = sceneAt(over, 233).objects[L] as Obj;
+    expect(mid.roll).toBeCloseTo(211.1, 1);
+    expect(mid.y - rest.y).toBeCloseTo(1.334, 3);
+    expect(sceneAt(over, 0).objects[L]?.used).toBe(true);
+    // The number shows as it turns over, then lies under it.
+    expect(sceneAt(over, 10).objects[L]?.splat).toBe(1);
+    const back = steps.timeline(5);
+    expect(sceneAt(back, 150).objects[L]?.roll).toBeCloseTo(-25.8, 1);
+    expect(sceneAt(back, back.duration).objects[L]?.roll).toBe(0);
+    expect(sceneAt(back, back.duration).objects[L]?.y).toBeCloseTo(rest.y, 6);
+  });
+
+  it("the opponent's never stands over Bob: a sigil of theirs the file leaves in the tavern (no X) draws none", () => {
+    const events = lines([], false).filter((l) => l !== 'X 12');
+    const steps = new StepScenes(replayOf(['HPR4', JSON.stringify({ kind: 'battlegrounds', summary: { mode: 'Battlegrounds' }, events: events.length }), ...events].join('\n') + '\n'));
+    expect(steps.contexts[5]?.sigils?.map((s) => s.side)).toEqual(['L', 'O']);
+    expect(at(steps, 5)).toEqual([true, false]);
+  });
+
+  it("the tavern's EXHAUSTED 1 -> 0 (with a Discover between) never turns it over", () => {
+    const events = lines([], false);
+    events.splice(events.indexOf('V 3 EXHAUSTED 0'), 1, 'V 3 EXHAUSTED 1', 'C DISCOVER BG34_BlackMarket BGS_004,BGS_039', 'c BGS_004',
+      'E 30 L HAND 0 BGS_004 MINION ATK=1 HEALTH=1', 'V 3 EXHAUSTED 0', 'M REFRESH -');
+    const steps = new StepScenes(replayOf(['HPR4', JSON.stringify({ kind: 'battlegrounds', summary: { mode: 'Battlegrounds' }, events: events.length }), ...events].join('\n') + '\n'));
+    expect(kinds(steps).slice(5)).toEqual(['TurnStart', 'Choice', 'Refresh']);
+    for (let i = 1; i < steps.count; i++) {
+      expect(steps.snapshot(i).objects[L]?.used).toBe(false);
+      expect(steps.timeline(i).tracks.some((t) => t.key === L && t.prop === 'roll')).toBe(false);
+    }
+  });
+
+  it("the opponent's comes and goes with its hero, never over Bob as the table turns back (review P4k m2)", () => {
+    const steps = game();
+    const into = steps.timeline(2);
+    const hero = 'c8';
+    for (const t of [0, 40, 80, 100, 130, 200, 400]) {
+      expect(sceneAt(into, t).objects[O]?.alpha, `combat start +${String(t)}`).toBeCloseTo(sceneAt(into, t).objects[hero]?.alpha ?? -1, 6);
+    }
+    const back = steps.timeline(5);
+    for (const t of [VIDEO.boardTurn / 2, 80, 100, 148, 200]) expect(sceneAt(back, t).objects[O]?.alpha ?? 0, `turn start +${String(t)}`).toBe(0);
+    // And with the header's Deity alone (a file before P1c).
+    const plain = lines([], false).filter((l) => !l.includes('BG_OldGod'));
+    const old = new StepScenes(replayOf(['HPR4', JSON.stringify({ kind: 'battlegrounds', summary: { mode: 'Battlegrounds', deityDbfId: 1 }, events: plain.length }), ...plain].join('\n') + '\n'));
+    const tl = old.timeline(5);
+    expect(sceneAt(tl, VIDEO.boardTurn / 2).objects[O]?.alpha ?? 0).toBe(0);
+    for (const t of [80, 130]) expect(sceneAt(old.timeline(2), t).objects[O]?.alpha).toBeCloseTo(sceneAt(old.timeline(2), t).objects[hero]?.alpha ?? -1, 6);
+  });
+
+  it("the actor: its progress over it while it pops up and faces up, at ProgressText; none at rest", () => {
+    const k = kitOf();
+    k.deity = { parts: [part('Card_Play_Hero_Deity_Sigil/RootObject/Card_InPlay_Trigger/Deity_Medallion/Deity_Medallion_Mesh')], text: new THREE.Matrix4().makeTranslation(0.002, 0.1058, -0.01) };
+    const a = new ScreenActor(actorContext(k));
+    const digits = (): THREE.Object3D[] => {
+      const out: THREE.Object3D[] = [];
+      a.root.traverseVisible((ob) => { if (ob instanceof THREE.Mesh && !ob.name) out.push(ob); });
+      return out;
+    };
+    a.apply(obj(L, { attack: 2, health: 3, splat: 0 }));
+    expect(digits()).toEqual([]);
+    a.apply(obj(L, { attack: 2, health: 3, splat: 1, hurt: 1 }));
+    expect(digits()).toHaveLength(1);
+    const big = new THREE.Vector3().setFromMatrixScale((digits()[0] as THREE.Object3D).matrix).x;
+    a.apply(obj(L, { attack: 2, health: 3, splat: 1, hurt: 0 }));
+    const p = new THREE.Vector3().setFromMatrixPosition((digits()[0] as THREE.Object3D).matrix);
+    expect([p.x, p.z]).toEqual([0.002, -0.01]);
+    expect(big / new THREE.Vector3().setFromMatrixScale((digits()[0] as THREE.Object3D).matrix).x).toBeCloseTo(SCREEN_MS.deityProgress.from, 6);
+    a.apply(obj(L, { attack: 2, health: 3, splat: 1, roll: 180, used: true }));
+    expect(digits()).toEqual([]);
   });
 });
 
@@ -740,6 +896,18 @@ function section(animated = true): SecScene {
       nodes: [tri('EndTurnButton/ButtonContainer/ButtonMesh', 1)],
     },
     'choice.banner': one('Mulligan_Banner_Choose', 'BannerMulligan'),
+    // As 37.2's (scene.json): the trigger turned about Y, the medallion off until its Spawn, ProgressText off at scale 0.
+    'hero.deity': {
+      transforms: [
+        { path: 'Card_Play_Hero_Deity_Sigil', parent: -1, ...I, p: [-7.775, 0.472, -6.93] },
+        { path: 'Card_Play_Hero_Deity_Sigil/RootObject', parent: 0, ...I },
+        { path: 'Card_Play_Hero_Deity_Sigil/RootObject/Card_InPlay_Trigger', parent: 1, ...I, r: [0, 1, 0, 0] },
+        { path: 'Card_Play_Hero_Deity_Sigil/RootObject/Card_InPlay_Trigger/Deity_Medallion', parent: 2, ...I, s: [1.665579, 1.665579, 1.665579] },
+        { path: 'Card_Play_Hero_Deity_Sigil/RootObject/Card_InPlay_Trigger/Deity_Medallion/Deity_Medallion_Mesh', parent: 3, ...I },
+        { path: 'Card_Play_Hero_Deity_Sigil/RootObject/Card_InPlay_Trigger/ProgressText', parent: 2, p: [0.002, 0.1058, -0.01], r: [0, 0.707107, -0.707107, 0], s: [0, 0, 0] },
+      ],
+      nodes: [tri('Card_Play_Hero_Deity_Sigil/RootObject/Card_InPlay_Trigger/Deity_Medallion/Deity_Medallion_Mesh', 4)],
+    },
     'choice.hide': {
       transforms: [
         { path: 'MulliganButton', parent: -1, ...I, p: [-7.79, 1.9, 1.6] },
@@ -815,6 +983,13 @@ describe('the screens\' kit from the section', () => {
     // Its grey face up (ENDTURN_WAITING's end: over about X, down 0.33): the word on WaitingText, now above the mesh.
     const word = new THREE.Vector3().setFromMatrixPosition(kit.endTurn?.text ?? new THREE.Matrix4());
     expect(word.y / 0.93).toBeCloseTo(-0.33 + 0.15, 4);
+  });
+
+  it("the Deity's medallion: its disc switched on, its progress at ProgressText (P1c), turned as the trigger is", () => {
+    const kit = screenKit(section(), { geometry: () => new THREE.BufferGeometry(), material: () => ({ name: 'M', shader: 'Custom/Card/UnlitTexture', queue: -1, tex: {}, floats: {}, colors: {} }) });
+    expect(kit.deity?.parts.map((p) => p.name)).toEqual(['Card_Play_Hero_Deity_Sigil/RootObject/Card_InPlay_Trigger/Deity_Medallion/Deity_Medallion_Mesh']);
+    const at = new THREE.Vector3().setFromMatrixPosition(kit.deity?.text ?? new THREE.Matrix4());
+    expect(at.toArray().map((v) => +v.toFixed(4) + 0)).toEqual([-0.002, 0.1058, 0.01]);
   });
 
   it('the corner rig draws both faces of both tables: the still tables leave them out', async () => {

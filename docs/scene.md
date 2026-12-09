@@ -554,11 +554,30 @@ client's data:
   the opponent's in every combat, 858 s, still at 880.6 s over the exploded hero's socket); the zones project within 5
   px of it (961, 725 / 964, 112 against 958, 720 / 960, 118: the hero frame's own offset of the zone is not read). One
   sigil for every Deity: the prefab's own texture (`Sigil_Deity`), no portrait slot (P2i), so the Deity's id only says
-  there is one. Ours fades in 300-400 ms after the table lights up (9.2 -> 9.3; калибровка по видео). Not drawn, for
-  want of data: its spawn (cut out of the recording), its dark "used" state and its progress (`ProgressText`, "1/3"),
-  which the recording shows at times (156, 300, 516, 852 s): they are the state of the sigil's entity
-  (`BACON_DEITY_SIGIL`, its player's secret zone), which the file does not hold (handover P4k: what P1c should write).
-  A file without `deityDbfId` (before P1b, or a lobby without a Deity) draws none.
+  there is one. Ours fades in 300-400 ms after the table lights up (9.2 -> 9.3; калибровка по видео). Its spawn (cut
+  out of the recording) is not drawn.
+- **The medallion by the Deity's sigil** (P4l; Hearthpulse P1c, `sigilsOf` of `@hearthpulse/hpr`, docs/hpr.md). A file
+  with sigil lines draws the medallions only where they are: ours from its `E` line (turn 1) on, the opponent's in the
+  combat it is revealed in (an opponent without one has none: P1c found sigils in 10 of 15 lobbies with a Deity, and the
+  header's Deity alone would draw them all); it goes with its `X` (with the opponent's table, as its hero: review P4k m2,
+  never over Bob as the table turns back). Our sigil is a secret of ours: no trinket. A file without sigil lines (before
+  P1c) draws by `deityDbfId` as above, always light, with no number.
+  - **Dark** (`used`): the Deity awoke in this combat (`exhausted`: `EXHAUSTED` 1 in a combat step; the tavern's 1 -> 0
+    of every turn is left out, docs/hpr.md). The medallion turns over to its dark face by the root's clip
+    `HeroPower_Used` and back by `HeroPower_Restore` as the sigil resets (`DEITY_FLIP`, clips.json: rotation and height;
+    dark it lies turned over about Z and 0.145 higher). The recording: "3/3", over at 156.7, dark 157.8-164.3 and back
+    as the combat ends (164.3; the tavern's reset); in the last combat over and back three times (853.5, 858.0, 862.5,
+    865.5, 869.0). The flip starts with the step that brings the change (the sigil's own block is no step) and runs on
+    into the next one (lane `tail`).
+  - **Progress** (`attack` / `health`: `QUEST_PROGRESS` / `QUEST_PROGRESS_TOTAL`, 0-99): as it rises the medallion shows
+    "2/3" at `ProgressText` in the pack's digits (Belwe with its black outline, the client's `Belwe_Outline`), 1.35 times
+    its size for 100 ms, then at its size, gone after 1.1 s (`SCREEN_MS.deityProgress`; калибровка по видео: 198.9 ->
+    200.0 s, 33 px high; 858.5, 866.0 and 867.5-868.0 shorter, a new number taking over). In the object's `splat` (shown)
+    and `hurt` (its grow), 0 in every snapshot; on into the next step (lane `tail`); not faded by the next attack as a
+    damage splat is. Hidden while the medallion faces down.
+  - Not drawn, for want of data: the yellow burst as it awakes (`FX_StarBurst`, 156.9-157.7, 869.0), the red ring and
+    pink shards as it turns back (164.2-165.6, 858.0, 865.5) and the yellow glow under the number (199.3-199.9): the
+    actor's particle systems are not exported as effects (`particles.json` has no `hero.deity`; handover P4l).
 - **The minion types' picture** (contract with the pipeline, review P4i m4): `heroChoice.minionTypes.<KEYS>`, `<KEYS>`
   the file's keys upper-cased, once each, sorted ordinal (`ABERRATION,DEMON,ELEMENTAL,QUILBOAR,UNDEAD`), joined by
   commas, whatever order the file has (`minionTypesKey`). Drawn at the banner's `CaptionText`; no keys, a key that is

@@ -143,7 +143,8 @@ export interface ScreenKit {
   choiceHide: SignKit | null;
   /**
    * The Deity's medallion over a hero (`hero.deity`, `Card_Play_Hero_Deity_Sigil`, P2i): the stone disc with the sigil
-   * and its shadow (`Deity_Medallion`, which its FSM's Spawn switches on), at its prefab root's turn and scale.
+   * and its shadow (`Deity_Medallion`, which its FSM's Spawn switches on), at its prefab root's turn and scale; `text`
+   * its `ProgressText` (the sigil's progress, P1c).
    */
   deity: SignKit | null;
 }
@@ -499,7 +500,7 @@ export function screenKit(scene: SecScene, loaded: Loaded): ScreenKit {
     choiceBanner: sign(scene, 'choice.banner', loaded, (path, visible) => visible && path.includes('/BannerMulligan'), '/BannerMulligan/HeadlineText'),
     choiceHide: sign(scene, 'choice.hide', loaded, (path, visible) => visible && path.includes('/GameObjectContainer/'), '/Button_FloatyButton/UberText'),
     deity: scene.actors['hero.deity']
-      ? sign(scene, 'hero.deity', loaded, (path) => path.includes('/Deity_Medallion/'), null, enable(scene.actors['hero.deity'], ['Deity_Medallion']))
+      ? sign(scene, 'hero.deity', loaded, (path) => path.includes('/Deity_Medallion/'), '/Card_InPlay_Trigger/ProgressText', enable(scene.actors['hero.deity'], ['Deity_Medallion']))
       : null,
   };
 }

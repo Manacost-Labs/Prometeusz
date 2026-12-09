@@ -58,6 +58,12 @@ export const SCREEN_MS = {
    * `FX_StarBurst`) is cut out of the recording: not drawn.
    */
   deityIn: { after: 300, fade: 100 },
+  /**
+   * The Deity's sigil (P1c): as its progress rises the medallion shows it ("2/3", white with a black outline) big for a
+   * frame (`from` its size), then at its size, gone after `show` (калибровка по видео: 198.9 -> 200.0; 858.5, 866.0
+   * and 867.5-868.0 are shorter, a new number replaces the old one). It runs on into the next step (lane `tail`).
+   */
+  deityProgress: { show: 1100, grow: 100, from: 1.35 },
   /** The end: the table goes grey within 0.13 s (883.67 -> 883.80)... */
   greyIn: 130,
   /** ...the frame shows small 0.26 s in and is at its size at 0.53 s (883.93, 884.20; frames 7.5 per second, ±70 ms)... */
@@ -71,4 +77,31 @@ export const SCREEN_MS = {
    * the bottom right one's 1.267 s.
    */
   cornerFlip: { combat: 1000, shop: 1267 },
+} as const;
+
+/**
+ * The medallion turns over to its dark face as the Deity awakes and back as the sigil resets: the root's clips
+ * `HeroPower_Used` (0.533 s) and `HeroPower_Restore` (0.433 s) of `Card_Play_Hero_Deity_Sigil` (clips.json; the
+ * recording: 156.7-157.8 over, 164.3, 858.0 and 865.5 back). Rows [ms, about X, about Y, about Z, height over the
+ * rest]: the clips' quaternions as Unity Euler angles (Y, X, Z), their positions less the rest height 0.055. Dark, the
+ * medallion lies turned over about Z and `lift` higher (0.2 against 0.055); Restore's Z runs on from 180 to 360, here
+ * -180 to 0 (the same turns).
+ */
+export const DEITY_FLIP = {
+  lift: 0.145,
+  used: [
+    [0, 0, 0, 0, 0], [17, -2.5, 3.7, 10.3, 0.098], [83, -14.4, 23.2, 43.7, 0.491], [133, -22.2, 34.8, 73.7, 0.786],
+    [167, -25.4, 36.9, 102.9, 0.983], [183, -26, 35.3, 121.7, 1.081], [200, -25.1, 28.8, 150.7, 1.166],
+    [217, -22.9, 18.4, 186, 1.25], [233, -20.4, 10.4, 211.1, 1.334], [250, -17.9, 6.4, 222.6, 1.206],
+    [283, -12.2, 2, 230.6, 0.95], [350, -1.6, 0.4, 212, 0.438], [367, 0, 0, 205.6, 0.31], [383, 0.6, -0.3, 195.3, 0.285],
+    [400, 0.3, -0.1, 181.4, 0.26], [417, 0, 0, 171.9, 0.234], [450, 0, 0, 171, 0.132], [500, 0, 0, 180, 0.127],
+    [533, 0, 0, 180, 0.145],
+  ],
+  restore: [
+    [0, 0, 0, -180, 0.145], [17, 0.5, 2.7, -162.9, 0.284], [83, 2.5, 14.4, -94, 0.839], [150, 4.1, 24.1, -25.8, 1.393],
+    [183, 4.6, 26.9, 10.4, 1.345], [200, 4.8, 27.8, 32.6, 1.158], [217, 4.8, 28.2, 53.1, 0.971], [233, 4.7, 27.6, 67.8, 0.784],
+    [250, 4.4, 25.6, 72.2, 0.597], [267, 3.6, 21.3, 59.6, 0.531], [283, 2.3, 15, 34.1, 0.392], [300, 1.2, 8.5, 7, 0.253],
+    [317, 1, 3.6, -10.1, 0.114], [333, 2.2, 0.9, -12.2, 0.113], [350, 4.5, -0.6, -6.2, 0.111], [383, 7.3, -1.8, 6.9, 0.108],
+    [417, 2.9, -0.8, 3, 0.033], [433, 0, 0, 0, 0],
+  ],
 } as const;

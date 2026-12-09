@@ -12,7 +12,7 @@ import { TONES } from '../render/numbers.ts';
 import { eulerQuat, sample } from './clips.ts';
 import type { CornerPose, CornerRig, Face, PlaceKit, ScreenKit, SignKit } from './kit.ts';
 import { screenMaterial } from './materials.ts';
-import { CARD, PLACE_ROOT } from './layout.ts';
+import { CARD, PLACE_ROOT, pxWidth, SECRET_ZONE } from './layout.ts';
 import { FRIENDLY_HERO } from '../layout.ts';
 import { placeOf, roleOf } from './objects.ts';
 import { SCREEN_MS } from './timings.ts';
@@ -252,6 +252,57 @@ class ArmorDigits {
   }
 }
 
+/**
+ * The Deity's progress over its medallion (P1c), "2/3" in the pack's digits (the client's Belwe with its black outline,
+ * as `ProgressText`'s `Belwe_Outline`) at `ProgressText`: shown by `splat`, `hurt` its grow; only while the medallion
+ * faces up (turned over, the number would show through it). One em is `PROGRESS_PX` of the recording at the secret
+ * zone (калибровка по видео: the number 33 px high, 198.9-200.0).
+ */
+const PROGRESS_PX = 46;
+
+class ProgressDigits {
+  readonly mesh: THREE.Mesh;
+  private readonly geo = new THREE.BufferGeometry();
+  private readonly color = { value: new THREE.Color(1, 1, 1) };
+  private readonly fade = { value: 0 };
+  private readonly at: THREE.Matrix4;
+  private readonly size = new THREE.Matrix4();
+  private text = '';
+  private readonly ctx: ActorContext;
+
+  constructor(ctx: ActorContext, at: THREE.Matrix4 | null) {
+    this.ctx = ctx;
+    this.mesh = new THREE.Mesh(this.geo, ctx.digits.material(this.color, this.fade, true));
+    this.mesh.matrixAutoUpdate = false;
+    this.at = new THREE.Matrix4().makeRotationX(Math.PI / 2);
+    if (at) {
+      const p = new THREE.Vector3().setFromMatrixPosition(at);
+      this.at.setPosition(p.x, p.y + 0.1, p.z);
+    }
+    this.mesh.matrix.copy(this.at);
+    this.mesh.renderOrder = ORDER.text;
+  }
+
+  set(o: Obj): void {
+    const up = Math.cos((o.roll * Math.PI) / 180) * Math.cos((o.tilt * Math.PI) / 180) > 0;
+    this.mesh.visible = o.splat > 0.001 && up;
+    if (!this.mesh.visible) return;
+    const text = `${String(o.attack)}/${String(o.health)}`;
+    if (text !== this.text) {
+      this.text = text;
+      this.ctx.digits.layout(text, pxWidth(SECRET_ZONE.L, PROGRESS_PX), this.geo);
+    }
+    this.fade.value = o.alpha * o.splat;
+    const k = 1 + (SCREEN_MS.deityProgress.from - 1) * o.hurt;
+    this.mesh.matrix.copy(this.at).multiply(this.size.makeScale(k, k, k));
+  }
+
+  dispose(): void {
+    this.geo.dispose();
+    (this.mesh.material as THREE.Material).dispose();
+  }
+}
+
 /** The price on Reroll's token: the armor's picture of 0 at `CostText`, this much of its size (recording: 31 px). */
 const COST_SIZE = 0.8;
 /** Room between the token and the word on Reroll (units of the hero card). */
@@ -339,7 +390,7 @@ export class ScreenActor extends Actor {
       case 'sign':
         return kit?.turnSign ? this.turnSign(kit.turnSign) : null;
       case 'deity':
-        return kit?.deity ? this.sign(kit.deity, () => null) : null;
+        return kit?.deity ? this.deity(kit.deity) : null;
       case null:
         return null;
     }
@@ -582,6 +633,17 @@ export class ScreenActor extends Actor {
       },
       dispose: () => { title.dispose(); caption.dispose(); },
     };
+  }
+
+  /**
+   * The Deity's medallion: the prefab's disc and shadow; dark, the object turns it over (`roll`, `HeroPower_Used`); its
+   * progress pops up over it (`ProgressDigits`).
+   */
+  private deity(k: SignKit): Role {
+    this.addAll(meshes(k.parts, this.ctx, this.fx, this.mats, [], ORDER.parts));
+    const digits = new ProgressDigits(this.ctx, k.text);
+    this.body.add(digits.mesh);
+    return { set: (o) => { digits.set(o); }, dispose: () => { digits.dispose(); } };
   }
 
   /** A prefab drawn whole with its word (`word` of the object; null shows none). */

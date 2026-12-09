@@ -3,12 +3,13 @@
 // turn plate and the Recruit sign (hidden: it only shows while the first tavern turn starts). Only what the file and
 // the pack hold: the options as offered and the pick, the heroes' armor (cards.json, the shown hero's from the file),
 // our place.
-import type { BgFrame, BgHeroSlot } from '@hearthpulse/hpr';
+import type { BgFrame, BgHeroSlot, BgSigil } from '@hearthpulse/hpr';
 import { outline } from '../hit.ts';
 import type { Vec3 } from '../layout.ts';
 import type { HeroLook, Obj, ObjKind } from '../model.ts';
 import type { CardBook } from '../snapshot.ts';
 import { TEXT } from './text.ts';
+import { DEITY_FLIP } from './timings.ts';
 import type { Placement } from './kit.ts';
 import {
   bannerAt, BANNER, CARD, CHOICE_BANNER_AT, CONFIRM_AT, DISCOVER, discoverAt, END_TURN_AT, HERO_ROW, heroOptionAt, HIDE_AT,
@@ -153,21 +154,45 @@ export function heroRerolls(options: readonly string[], lines: readonly BgHeroSl
   return { before, last: now };
 }
 
+/** What the sigil's medallion shows of a number (its progress and total): the file's value within 0-99. */
+const shown = (n: number): number => Math.min(Math.max(n, 0), 99);
+
+/**
+ * The Deity's medallion of a sigil (P1c) at its side's secret zone: `used` dark (the Deity awoke), then turned over
+ * about Z and `DEITY_FLIP.lift` higher, as `HeroPower_Used` leaves it; `attack` / `health` its progress and total (the
+ * number it pops up as the progress rises).
+ */
+function medallion(blank: Blank, side: 'L' | 'O', s: BgSigil): Obj {
+  const [x, y, z] = SECRET_ZONE[side];
+  const dark = s.exhausted;
+  return {
+    ...blank(KEYS.deity(side), 'screen', [x, dark ? y + DEITY_FLIP.lift : y, z], 1),
+    used: dark, roll: dark ? 180 : 0, attack: shown(s.progress), health: shown(s.total),
+  };
+}
+
 /**
  * The screens' objects of a frame, put with `put`. For an offered hero `used` is the pick (its glow), `armor` its
  * number (0: no shield), `tier` 1 once the choice is made (Reroll empty), `attack` the number on its reroll token,
  * `health` the rerolls its slot has left (0: the plate empty), `rank` 1 for a hero offered locked, `history` its slot
  * before each reroll (the file's `H` lines; without them the free reroll's 0 on every token and no lock, as before);
- * the corners' `used` is the combat face up.
+ * the corners' `used` is the combat face up. The Deity's medallions go by the step's sigils (`sigils`, P1c) when the
+ * file has them, else by the header's Deity (`deity`, a file before P1c): always light, with no number.
  */
 export function screenObjects(
   frame: BgFrame, blank: Blank, put: (o: Obj) => void, duos = false, cards?: CardBook, minionTypes: readonly string[] = [],
-  heroSlots: readonly BgHeroSlot[] = [], deity = false,
+  heroSlots: readonly BgHeroSlot[] = [], deity = false, sigils?: readonly BgSigil[],
 ): void {
   const choice = frame.choice;
-  // The lobby's Deity (the header's `deityDbfId`, P1b): its medallion over our hero from the first turn on, over the
-  // opponent's in a combat, never over Bob (recording 9.3-900 s, 858 s, 880.6 s; one sigil for every Deity: P2i).
-  if (deity && choice?.kind !== 'HERO') {
+  // The Deity's medallion over our hero from the first turn on, over the opponent's in a combat, never over Bob
+  // (recording 9.3-900 s, 858 s, 880.6 s; one sigil for every Deity: P2i). With the file's sigils only where it has one
+  // (P1c: 5 of 15 lobbies with a Deity have none); the first of each side.
+  if (sigils) {
+    const ours = sigils.find((s) => s.side === 'L');
+    const theirs = sigils.find((s) => s.side === 'O');
+    if (ours && choice?.kind !== 'HERO') put(medallion(blank, 'L', ours));
+    if (theirs && frame.phase === 'Combat') put(medallion(blank, 'O', theirs));
+  } else if (deity && choice?.kind !== 'HERO') {
     put(blank(KEYS.deity('L'), 'screen', SECRET_ZONE.L, 1));
     if (frame.phase === 'Combat') put(blank(KEYS.deity('O'), 'screen', SECRET_ZONE.O, 1));
   }
@@ -244,7 +269,8 @@ export function screenProbes(blank: Blank, at: Vec3): Obj[] {
     // With its token and price (a 1: the white number) and locked: every part of an offered hero compiles.
     probe(KEYS.hero(0), { armor: 12, used: true, attack: 1, health: 1, rank: 1 }),
     probe(KEYS.preview, { armor: 12, health: 30 }),
-    probe(KEYS.deity('L')),
+    // Dark, with its number shown: the progress's digits compile too.
+    probe(KEYS.deity('L'), { used: true, attack: 2, health: 3, splat: 1 }),
     probe(KEYS.banner),
     probe(`${KEYS.confirm}:on`, { used: true }),
     probe(`${KEYS.confirm}:off`),

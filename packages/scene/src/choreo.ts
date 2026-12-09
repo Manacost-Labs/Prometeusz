@@ -3,7 +3,7 @@ import { ease, type Ease } from './easing.ts';
 import { FRIENDLY_PLAY, HERO_HIT_LIFT, HERO_STOP, MINION_STOP, OPPOSING_HERO, type Vec3 } from './layout.ts';
 import { NUM_PROPS, STEP_PROPS, type GlobalProp, type NumProp, type Obj, type SceneState, type StepProp } from './model.ts';
 import { choreoScreens } from './screens/choreo.ts';
-import { roleOf } from './screens/objects.ts';
+import { KEYS, roleOf } from './screens/objects.ts';
 import { SCREEN_MS } from './screens/timings.ts';
 import { CLIENT, endRoundLead, KIND_MS, PART, PAUSE, SPAWN_IN, SPAWN_IN_TURN, TRIPLE, VIDEO } from './timings.ts';
 
@@ -312,7 +312,8 @@ function shields(b: Builder, at: number): void {
 function fadeCarried(b: Builder): void {
   const byKey = new Map<string, { alpha: Track[]; value: Track[] }>();
   for (const tr of b.carried) {
-    if (tr.prop !== 'splat' && tr.prop !== 'splatValue') continue;
+    // The Deity's progress (its `splat`, P1c) is no splat: it stays its own time.
+    if ((tr.prop !== 'splat' && tr.prop !== 'splatValue') || roleOf(tr.key) === 'deity') continue;
     let g = byKey.get(tr.key);
     if (!g) byKey.set(tr.key, (g = { alpha: [], value: [] }));
     (tr.prop === 'splat' ? g.alpha : g.value).push(tr);
@@ -561,7 +562,8 @@ function choreoTavern(b: Builder, step: BgStep, kind: StepKind, t: Times): void 
       // hero into its socket in the dark: the table lights up 1.3 s after the pick (P4h, recording 7.6 -> 8.9).
       const intro = Object.keys(b.prev.objects).some((k) => roleOf(k) === 'hero' && !(k in b.next.objects)) ? SCREEN_MS.intro.light : 0;
       const half = intro + VIDEO.boardTurn / 2;
-      for (const key of goneKeys(b, (o) => o.side === 'O')) b.leave(key, intro, VIDEO.boardTurn / 2, 0, 'leave');
+      // The opponent's Deity's medallion goes with its table, never over Bob (review P4k m2).
+      for (const key of goneKeys(b, (o) => o.side === 'O' || o.key === KEYS.deity('O'))) b.leave(key, intro, VIDEO.boardTurn / 2, 0, 'leave');
       b.global('board', half, 'board');
       b.global('phase', half, 'board');
       for (const key of ['bob', 'btn:upgrade', 'btn:refresh', 'btn:freeze']) {
@@ -592,9 +594,11 @@ function choreoCombat(b: Builder, step: BgStep, kind: StepKind, t: Times, heroHi
       b.global('board', half, 'board');
       b.global('phase', half, 'board');
       b.global('glow', half, 'board');
+      // The opponent's Deity's medallion comes with its hero (review P4k m2).
       for (const o of Object.values(b.next.objects)) {
-        if (o.key in b.prev.objects || o.side !== 'O') continue;
-        if (o.kind === 'hero' || o.kind === 'heroPower' || ROW_KINDS.has(o.kind)) b.enter(o.key, half, half, 0, 'main');
+        if (o.key in b.prev.objects) continue;
+        const theirs = o.side === 'O' && (o.kind === 'hero' || o.kind === 'heroPower' || ROW_KINDS.has(o.kind));
+        if (theirs || o.key === KEYS.deity('O')) b.enter(o.key, half, half, 0, 'main');
       }
       t.enter = half;
       break;

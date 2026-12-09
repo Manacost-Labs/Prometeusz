@@ -1,4 +1,4 @@
-import type { BgCard, BgFrame, BgHeroSlot, BgStep } from '@hearthpulse/hpr';
+import type { BgCard, BgFrame, BgHeroSlot, BgSigil, BgStep } from '@hearthpulse/hpr';
 import {
   BUTTONS, FRIENDLY_HERO, FRIENDLY_HERO_POWER, FRIENDLY_PLAY, HAND, LEADERBOARD, OPPOSING_HERO, OPPOSING_HERO_POWER,
   OPPOSING_PLAY, QUEST_REWARD, TRINKET_ZONES, handPlace, leaderPlace, slotPosition, type Vec3, type Zone,
@@ -52,8 +52,13 @@ export interface FrameContext {
   minionTypes?: readonly string[] | undefined;
   /** The hero choice's slots (the step's `H` lines, P1b): its reroll tokens, rerolls and locked heroes. */
   heroSlots?: readonly BgHeroSlot[] | undefined;
-  /** The lobby has a Deity (the header's `deityDbfId`, P1b): its medallion over the heroes. */
+  /** The lobby has a Deity (the header's `deityDbfId`, P1b): its medallion over the heroes (a file without sigils). */
   deity?: boolean | undefined;
+  /**
+   * The Deity's sigils shown after the step (`sigilsOf`, P1c), in a file that has any: the medallions go by them (and
+   * not by `deity`), and their cards are no trinkets.
+   */
+  sigils?: readonly BgSigil[] | undefined;
 }
 
 /** The `H` lines of a step of the hero choice. */
@@ -123,7 +128,11 @@ function opponentOf(frame: BgFrame): string | undefined {
 /** Per step: the context its frame is drawn with. */
 export function frameContexts(
   steps: readonly BgStep[], cards?: CardBook, duos = false, minionTypes: readonly string[] = [], deity = false,
+  sigils: readonly (readonly BgSigil[])[] = [],
 ): FrameContext[] {
+  // A file with the Deity's sigil (P1c) draws the medallions by it; one without (older, or a lobby whose Deity has
+  // none) by the header's Deity, as before.
+  const bySigil = sigils.some((list) => list.length > 0);
   const coming: (string | undefined)[] = [];
   let next: string | undefined;
   for (let i = steps.length - 1; i >= 0; i--) {
@@ -156,7 +165,7 @@ export function frameContexts(
       cards, heroPowerUsed: used, nextOpponent: coming[i], lastOpponent: frame.phase === 'Shop' ? last : undefined, glow, duos,
       knockedOut: knocked?.id, knockedSide: knocked?.side, held: held.get(i), minionTypes,
       ...(frame.choice?.kind === 'HERO' && { heroSlots: heroSlotsOf(step) }),
-      ...(deity && { deity }),
+      ...(bySigil ? { sigils: sigils[i] ?? [] } : deity && { deity }),
     };
   });
 }
@@ -281,9 +290,10 @@ export function snapshot(frame: BgFrame, ctx: FrameContext): SceneState {
   }
 
   // Our trinkets in the zones of the client, in the order they came (the first is the lesser one), then the quest
-  // reward and what else stands beside the hero.
+  // reward and what else stands beside the hero. The Deity's sigil (a secret of ours too) is its medallion, no trinket.
+  const sigil = new Set(ctx.sigils?.map((s) => s.id));
   const extras = live.filter(
-    (c) => c.side === 'L' && (c.zone === 'SECRET' || (c.zone === 'PLAY' && c.type !== 'MINION'
+    (c) => c.side === 'L' && !sigil.has(c.id) && (c.zone === 'SECRET' || (c.zone === 'PLAY' && c.type !== 'MINION'
       && c.type !== 'HERO' && c.type !== 'HERO_POWER')),
   ).sort((a, b) => a.position - b.position || a.id - b.id);
   const trinkets = extras.filter((c) => c.type === 'BATTLEGROUND_TRINKET');
@@ -312,7 +322,7 @@ export function snapshot(frame: BgFrame, ctx: FrameContext): SceneState {
   }
 
   // The hero choice, the offered cards, the end screen, the combat table's corners (screens/).
-  screenObjects(frame, blank, put, ctx.duos === true, cards, ctx.minionTypes, ctx.heroSlots, ctx.deity === true);
+  screenObjects(frame, blank, put, ctx.duos === true, cards, ctx.minionTypes, ctx.heroSlots, ctx.deity === true, ctx.sigils);
 
   // Leaderboard tiles by place. In a combat its opponent's tile stands out to the right and is outlined red; in the
   // tavern the next opponent's stands out and the last one's is outlined (recording 20.5, 32.5, 47.5, 9:08; QA P4h (a)).

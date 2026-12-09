@@ -10,7 +10,7 @@ import type { GlobalProp, HeroLook, NumProp, Obj, SceneState, StepProp } from '.
 import { CLIENT, VIDEO } from '../timings.ts';
 import { unproject } from './layout.ts';
 import { KEYS, PLACE_PIECES, placeOf, roleOf } from './objects.ts';
-import { SCREEN_MS } from './timings.ts';
+import { DEITY_FLIP, SCREEN_MS } from './timings.ts';
 
 /** The part of `choreo.ts`'s step builder the screens use. */
 export interface TrackSink {
@@ -144,12 +144,48 @@ const INTRO_MIDDLE = [860, 503] as const;
 const INTRO_DRIFT = [943, 507] as const;
 
 /** Keys [ms, value] as linear tracks of `prop` from `start`, each value through `map`. */
-function keyed(b: TrackSink, key: string, prop: NumProp, start: number, keys: readonly (readonly [number, number])[], map: (v: number) => number): void {
+function keyed(
+  b: TrackSink, key: string, prop: NumProp, start: number, keys: readonly (readonly [number, number])[], map: (v: number) => number,
+  lane: Lane = 'choice',
+): void {
   keys.forEach((row, i) => {
     const prev = keys[i - 1];
     if (!prev) return;
-    if (row[0] > prev[0]) b.add(key, prop, start + prev[0], row[0] - prev[0], map(prev[1]), map(row[1]), 'linear', 'choice');
+    if (row[0] > prev[0]) b.add(key, prop, start + prev[0], row[0] - prev[0], map(prev[1]), map(row[1]), 'linear', lane);
   });
+}
+
+/**
+ * The Deity's medallions of the file's sigils (P1c), from the step's start: the sigil's own block is no step, what it
+ * changes comes with the next one. The medallion turns over to its dark face as the Deity awakes and back as the
+ * sigil resets (`DEITY_FLIP`, the client's clips); its progress pops up as it rises. Both run on into the next step
+ * (lane `tail`): they never hold a combat up.
+ */
+function deityTracks(b: TrackSink): void {
+  for (const side of ['L', 'O'] as const) {
+    const key = KEYS.deity(side);
+    const a = b.prev.objects[key];
+    const z = b.next.objects[key];
+    if (!a || !z) continue;
+    if (a.used !== z.used) {
+      const rows = z.used ? DEITY_FLIP.used : DEITY_FLIP.restore;
+      const base = z.used ? z.y - DEITY_FLIP.lift : z.y;
+      b.add(key, 'used', 0, 0, a.used, z.used, 'step', 'tail');
+      const axis = (k: 1 | 2 | 3 | 4): (readonly [number, number])[] => rows.map((r) => [r[0], r[k]] as const);
+      keyed(b, key, 'tilt', 0, axis(1), (v) => v, 'tail');
+      keyed(b, key, 'rot', 0, axis(2), (v) => v, 'tail');
+      keyed(b, key, 'roll', 0, axis(3), (v) => v, 'tail');
+      keyed(b, key, 'y', 0, axis(4), (v) => base + v, 'tail');
+    }
+    if (z.attack > a.attack) {
+      const { show, grow } = SCREEN_MS.deityProgress;
+      b.add(key, 'attack', 0, 0, a.attack, z.attack, 'step', 'tail');
+      if (a.health !== z.health) b.add(key, 'health', 0, 0, a.health, z.health, 'step', 'tail');
+      b.add(key, 'splat', 0, 0, 0, 1, 'step', 'tail');
+      b.add(key, 'splat', show, 0, 1, 0, 'step', 'tail');
+      b.add(key, 'hurt', 0, grow, 1, 0, 'linear', 'tail');
+    }
+  }
 }
 
 /**
@@ -295,6 +331,7 @@ export function choreoScreens(b: TrackSink, step: BgStep): void {
   if (left.length > 0 && b.next.objects[deity] && !(deity in b.prev.objects)) {
     b.add(deity, 'alpha', SCREEN_MS.intro.light + SCREEN_MS.deityIn.after, SCREEN_MS.deityIn.fade, 0, 1, 'linear', 'choice');
   }
+  deityTracks(b);
   choiceSigns(b, fresh, gone);
   const cards = (keys: string[]): string[] => keys.filter((k) => b.next.objects[k]?.kind === 'choice' || b.prev.objects[k]?.kind === 'choice');
   discoverIn(b, cards(fresh), choice?.picked ?? []);
