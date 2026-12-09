@@ -807,7 +807,9 @@ The notation is the one in `shaders.toml`:
   7. Mask-blended (0.8): the white card is subtracted from the glow, so the mask holds the halo outside the card
      only.
 - **Sizes.** Render and clip sizes are the HighlightRender's `m_SilouetteRenderSize` and `m_SilouetteClipSize`. The
-  behaviour is exported since P2j; its `m_RootTransform` is a node path.
+  behaviour is exported since P2j; its `m_RootTransform` is a node path. When it is null (37.2: the golden minion),
+  the client takes the plane's grandparent (`CardStateMgr`), or that node's parent when it has an `ActorStateMgr`:
+  the actor's root.
 
 **Freeze's wipe** (`effects.freeze`, a `RenderToTexture` behaviour on `Root/RenderTexture`, exported since P2j):
 

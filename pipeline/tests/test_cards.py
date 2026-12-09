@@ -245,14 +245,17 @@ def test_art_is_lossy_webp_close_to_the_original(tmp_path):
 
 
 def test_a_pack_of_another_art_encoding_gets_every_file_again(tmp_path):
-    """A pack built before P2h: its manifest names no art encoding and its art is lossless."""
+    """A pack built before P2h: its manifest names no art encoding and its art is lossless. A HearthstoneJSON file is
+    the encoding of its original whatever the manifest says: the same bytes stand untouched, other bytes (P2h's
+    lossless file, the client's picture of review P2i m1) are written again."""
     pack = tmp_path / "pack"
     build_art(pack, tmp_path / "cache", subset("BG19_010"), 1, FakeArt({"BG19_010"}))
     target = pack / "art" / "BG19_010.webp"
-    target.write_bytes(lossless_webp(Image.new("RGB", (512, 512), "red")))  # newer than its original
     (pack / "manifest.json").write_text(json.dumps({"art": {"encoding": art.ENCODING}}), encoding="utf-8")
+    written = target.stat().st_mtime_ns
     build_art(pack, tmp_path / "cache", subset("BG19_010"), 1, FakeArt({"BG19_010"}))
-    assert webp_lossy(target.read_bytes()) is False  # the same encoding: the file stands
+    assert target.stat().st_mtime_ns == written  # the same bytes: nothing rewritten
+    target.write_bytes(lossless_webp(Image.new("RGB", (512, 512), "red")))  # newer than its original
     (pack / "manifest.json").write_text(json.dumps({"art": {"pattern": "art/{cardId}.webp"}}), encoding="utf-8")
     build_art(pack, tmp_path / "cache", subset("BG19_010"), 1, FakeArt({"BG19_010"}))
     assert webp_lossy(target.read_bytes()) is True
