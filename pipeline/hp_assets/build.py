@@ -243,7 +243,7 @@ def build_art(root: Path, cache: Path, cards: dict, jobs: int, fetch, client: hs
     again = art_encoded_otherwise(root)
     art = art_source.client_art(client, set(card_ids), art_dir, cache, jobs, guard, again) if client else {}
     rest = [card for card in card_ids if card not in art]
-    art.update(art_source.hsjson_art(rest, art_dir, cache, jobs, fetch, again))
+    art.update(art_source.hsjson_art(rest, art_dir, cache, jobs, fetch))
     remove_unlisted(art_dir, {f"{entry.card}.webp" for entry in art.values()})
     section, per_file = art_source.art_section(card_ids, excluded, art)
     write_if_changed(root / section["sources"], (json.dumps(per_file, indent=0) + "\n").encode("utf-8"))
@@ -374,6 +374,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--wiki-dir", type=Path, default=os.environ.get("HP_WIKI_DIR"),
                         help="Hearthpulse's Assets/BgKeywords for the wiki fallbacks (default: HP_WIKI_DIR)")
     parser.add_argument("--jobs", type=int, default=4)
+    hs.add_lock_timeout(parser)
     args = parser.parse_args(argv)
 
     wiki_dir = Path(args.wiki_dir) if args.wiki_dir else None
@@ -383,13 +384,16 @@ def main(argv: list[str] | None = None) -> int:
         check_wiki(load_keys(args.keys), wiki_dir)
         guard(force=True)
         client = hs.open_client(args.game)
-        with hs.machine_lock():
+        with hs.step_lock(args.lock_timeout):
             guard(force=True)
             manifest = build(client, args.out, args.keys, args.cache or args.out / ".cache", args.jobs,
                              wiki_dir=wiki_dir, guard=guard)
     except hs.ClientRunning as error:
         print(error, file=sys.stderr)
         return hs.EXIT_CLIENT_RUNNING
+    except hs.LockNotTaken as error:
+        print(error, file=sys.stderr)
+        return hs.EXIT_LOCK
     except (hs.ClientError, BuildError, MissingObject, RenderError, TextError, ComposeError) as error:
         print(error, file=sys.stderr)
         return 1

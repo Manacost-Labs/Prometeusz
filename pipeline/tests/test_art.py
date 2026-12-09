@@ -182,6 +182,21 @@ def test_a_kept_list_of_the_earlier_form_or_none_at_all_finds_every_portrait_aga
     assert art.client_art(client(), BG, tmp_path / "art", tmp_path / "cache", jobs=1) == result
 
 
+def test_a_card_that_leaves_hearthstonejson_for_the_client_s_portrait_gets_the_client_s_picture(tmp_path):
+    """Review P2i m1, the other way: BGS_004 was found nowhere and took HearthstoneJSON's picture under its name; once
+    the client's portrait is found (a pipeline that looks for it otherwise drops the kept list), its file is the
+    texture, whatever file the name holds."""
+    art.client_art(client(), BG, tmp_path / "art", tmp_path / "cache", jobs=1)
+    fallback = tmp_path / "art" / "BGS_004.webp"
+    fallback.write_bytes(art.art_webp(Image.new("RGB", (512, 512), "blue")))  # what hsjson_art wrote
+    known = tmp_path / "cache" / "portraits-37.2.0.1.json"
+    known.write_text(json.dumps({"version": 1, "textures": {"bbbb": None}}), encoding="utf-8")
+    found = client(extra_textures=((14, "HS26-404_M", "bbbb", "yellow"),))
+    result = art.client_art(found, BG, tmp_path / "art", tmp_path / "cache", jobs=1)
+    assert result["BGS_004"].source == f"{PORTRAITS_B}:HS26-404_M"
+    assert near(colour_at(fallback), (255, 255, 0))
+
+
 def test_the_guard_runs_before_each_carddef_and_portrait_bundle(tmp_path):
     calls = []
     fake = client()

@@ -279,9 +279,10 @@ def fetch_art(
     return found
 
 
-def hsjson_art(card_ids: list[str], art_dir: Path, cache: Path, jobs: int, fetch,
-               again: bool = False) -> dict[str, ArtFile]:
-    """Card id -> ArtFile from HearthstoneJSON; identical originals share one file; `again` writes every file anew."""
+def hsjson_art(card_ids: list[str], art_dir: Path, cache: Path, jobs: int, fetch) -> dict[str, ArtFile]:
+    """Card id -> ArtFile from HearthstoneJSON; identical originals share one file. Each file is encoded again and
+    kept only if its bytes are the same (the codec is deterministic, `write_if_changed`): a file of the card under
+    that name from another source (the client's portrait of an earlier build, review P2i m1) never stays."""
     originals = {card: path for card, path in fetch_art(card_ids, cache, jobs, fetch).items() if path is not None}
     first_by_digest: dict[str, str] = {}
     for card in sorted(originals):
@@ -291,9 +292,7 @@ def hsjson_art(card_ids: list[str], art_dir: Path, cache: Path, jobs: int, fetch
     def convert(card: str) -> tuple[str, int, int]:
         with Image.open(originals[card]) as image:
             rgb = image.convert("RGB")
-        target = art_dir / f"{card}.webp"
-        if again or not target.is_file() or target.stat().st_mtime < originals[card].stat().st_mtime:
-            write_if_changed(target, art_webp(rgb))
+        write_if_changed(art_dir / f"{card}.webp", art_webp(rgb))
         return card, rgb.width, rgb.height
 
     with ThreadPoolExecutor(jobs) as pool:

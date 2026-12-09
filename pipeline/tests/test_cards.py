@@ -201,6 +201,28 @@ def test_cards_with_the_same_picture_share_one_file(tmp_path):
     assert sorted(p.name for p in (tmp_path / "pack" / "art").iterdir()) == ["BG19_010.webp"]
 
 
+def test_a_card_that_leaves_the_client_s_portrait_for_hearthstonejson_gets_the_hearthstonejson_picture(tmp_path):
+    """Review P2i m1: the build runs on hard links of the live pack, so `art/<card>.webp` of the last build (the
+    client's portrait, newer than the cached jpg) is there; the fallback must not keep it under its new source."""
+    pack, cache = tmp_path / "pack", tmp_path / "cache"
+    (pack / "art").mkdir(parents=True)
+    client_file = pack / "art" / "BG19_010.webp"
+    client_file.write_bytes(art.art_webp(Image.new("RGB", (512, 512), "red")))
+    (cache / "art512").mkdir(parents=True)
+    original = cache / "art512" / "BG19_010.jpg"
+    original.write_bytes(jpeg("blue"))
+    day_ago = time.time() - 86400
+    os.utime(original, (day_ago, day_ago))  # the jpg of earlier builds, older than the client's file
+
+    section = build_art(pack, cache, subset("BG19_010"), 1, FakeArt(set()))
+    assert section["fallback"] == ["BG19_010"]
+    sources = json.loads((pack / "art-sources.json").read_text(encoding="utf-8"))
+    assert sources == {"BG19_010": "hsjson:art/512x/BG19_010"}
+    with Image.open(client_file) as image:
+        r, g, b = image.convert("RGB").getpixel((5, 5))
+    assert b > 200 and r < 40, (r, g, b)
+
+
 def test_enchantments_get_no_art(tmp_path):
     enchantment = {"id": "BG19_010e", "dbfId": 9, "name": "Rat buff", "set": "BATTLEGROUNDS", "type": "ENCHANTMENT"}
     built = cards.build_cards([*ENGLISH, enchantment], RUSSIAN)
