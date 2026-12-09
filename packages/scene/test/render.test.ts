@@ -635,13 +635,19 @@ describe("the attacker's outline by the pack's highlight state 47, HighlightAuto
     a.apply(minion());
     const u = ring(a.root)?.uniforms;
     expect(asked).toEqual(['lines47']);
-    const body = u?.body?.value as THREE.Color;
+    const body = u?.band?.value as THREE.Color;
     // (180, 21, 24) of 255: the recording's band (185, 21, 28) at 858.
     expect([body.r, body.g, body.b].map((v) => Math.round(v * 255))).toEqual([180, 21, 24]);
     const tongue = u?.tongue?.value as THREE.Color;
     expect([tongue.r, tongue.g, tongue.b].map((v) => +v.toFixed(3))).toEqual([0.6, 0.167, 0.167]);
     const uv = u?.flareUv?.value as THREE.Vector3;
     expect([uv.x, uv.y, +uv.z.toFixed(3)]).toEqual([0.35, 0.2, 0.6]);
+    // The shader reads these uniforms: none is hidden by a local of its name (a local `body` drew the band white).
+    const frag = ring(a.root)?.fragmentShader ?? '';
+    for (const name of ['band', 'tongue', 'flareUv', 'strength']) {
+      expect(frag).toMatch(new RegExp(String.raw`uniform \w+ ${name};`));
+      expect(frag, name).not.toMatch(new RegExp(String.raw`(float|vec[234]) ${name}\s*=`));
+    }
     a.dispose();
   });
 
@@ -655,7 +661,7 @@ describe("the attacker's outline by the pack's highlight state 47, HighlightAuto
     const a = createActor('minion', ctx);
     a.apply(minion());
     expect(asked).toEqual(['lines']);
-    const body = ring(a.root)?.uniforms.body?.value as THREE.Color;
+    const body = ring(a.root)?.uniforms.band?.value as THREE.Color;
     expect([body.r, body.g, body.b]).toEqual([0.93, 0.03, 0.02]);
     a.dispose();
   });

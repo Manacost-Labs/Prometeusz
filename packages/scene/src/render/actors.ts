@@ -557,7 +557,7 @@ function attackHighlight(ctx: ActorContext): AttackHighlight {
 
 const OUTLINE_FRAG = /* glsl */ `
 uniform float uFade; uniform float strength; uniform sampler2D flare; uniform float hasFlare; uniform float time; varying vec2 vUv;
-uniform vec3 body; uniform vec3 tongue; uniform vec3 flareUv;
+uniform vec3 band; uniform vec3 tongue; uniform vec3 flareUv;
 void main(){
   vec2 p = (vUv - 0.5) * vec2(${(2 * (OVAL.a + OVAL.band + OVAL.tip)).toFixed(4)}, ${(2 * (OVAL.b + OVAL.band + OVAL.tip)).toFixed(4)});
   vec2 q = p / vec2(${OVAL.a.toFixed(4)}, ${OVAL.b.toFixed(4)});
@@ -573,7 +573,7 @@ void main(){
   float body = 1.0 - smoothstep(edge - 0.1, edge + 0.04, outer);
   // A soft glow past the flames.
   float glow = 0.4 * (1.0 - smoothstep(edge - 0.02, edge + 0.14, outer));
-  vec3 c = min(body + tongue * l * smoothstep(0.85, 1.05, outer), vec3(1.0));
+  vec3 c = min(band + tongue * l * smoothstep(0.85, 1.05, outer), vec3(1.0));
   gl_FragColor = vec4(c, max(body, glow) * strength * uFade);
 }`;
 
@@ -582,7 +582,7 @@ function outlineRing(body: THREE.Group, fx: ActorFx, owned: { dispose(): void }[
   const mat = new THREE.ShaderMaterial({
     uniforms: {
       uFade: fx.fade, strength, flare: { value: h.flare }, hasFlare: { value: h.flare ? 1 : 0 }, time: shared.time,
-      body: { value: h.body }, tongue: { value: h.tongue }, flareUv: { value: new THREE.Vector3(h.around, h.across, h.speed) },
+      band: { value: h.body }, tongue: { value: h.tongue }, flareUv: { value: new THREE.Vector3(h.around, h.across, h.speed) },
     },
     vertexShader: FLAT_VERT, fragmentShader: OUTLINE_FRAG, transparent: true, depthWrite: false, side: THREE.DoubleSide,
   });
