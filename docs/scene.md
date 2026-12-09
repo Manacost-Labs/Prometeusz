@@ -119,7 +119,8 @@ await scene.show(1, { animate: true, speed: 2 });   // resolves when the step's 
   (`HighlightAutoAttackingInPlay`, the `HighlightState` table of `Card_Play_Ally`, P2i; `attackMaterial`) on the actor's
   own plane (`CardStateMgr/Highlight/Highlight_Card_Plane`, 3.007 wide, its centre 0.164 above the card's; template
   `highlight` / `highlightGolden`). Its `_MainTex` is the card's silhouette made by the client's ten steps once per
-  template (`render/silhouette.ts`, on the CPU at the warm-up): the submeshes whose shader has the `Highlight` tag
+  template (`render/silhouette.ts`, on the CPU: the warm-up's probe gets the texture empty and the scene fills it in idle
+  time after its first frame, `fillMasks`, or the first attacker before then; review P4l m3): the submeshes whose shader has the `Highlight` tag
   (`Card_InPlay_Ally/Mesh`) seen down the plane's normal, drawn in greys at 0.3, 0.5 and 1 of 256 px with the half
   height grown (-0.2, -0.25, -0.01, +0.05), blurred and merged by max, the white card at 0.92 shrunk by +0.1 cut out
   (`HighlightMaskBlend`), every target 8-bit. So the halo is wider below the card, away from the plane's centre. The
@@ -387,7 +388,9 @@ warp of the effect's clock, a pure function), the burst at the winner's attack g
 burst has faded (the hero's impact table by the damage) and a knocked-out hero: `hero.death`'s State 3 (the FSM's
 `show` hiding the actor: 0.5 s in the P2g data, 0 before; `fxTimes`) three frames after the choreography hides the
 hero, 0.5 s after the hit (its State 2's cracks over the plate until then), with the debris of the hero's frame and
-portrait (meshes, `HeroExplode`; no crater, below) and
+portrait (meshes, `HeroExplode`, its clip 33 ms ahead of their show so they have broken apart in their first frame;
+the cracks held two frames over them, `HELD`; their lit materials add the effect's `Point light` by `LightBurst`,
+`POINT_SHARE` 0.64; no crater, below; P4m, калибровка по видео 880.233-880.35) and
 the table held 1.42 s after the hit (review P2g M1, QA P2g Q2); a sale's coin from Bob to our hero (`coins.sell`, its
 moves in the world: the effect at the origin, the coin from where its container was put in its first frame); a triple's copies flying together (`triple.merge`, riding each) and the
 golden card coming out (`triple.spawn`). The event's seed is a hash of (step,
@@ -446,11 +449,20 @@ itself (below). Not drawn: the crater.
   bright and its bright texels stay full blue while it falls (QA P4i: ours half as bright, gone 70-100 ms early). The
   other add-multiply programs (`FXScrolling`, `FXRotation`...) and the particles with `AddMultiply` (the end of round's
   stars, the triple's arrow, the taunt's sparks: rule 7 of `fx/materials.ts`) keep their reading; the formula would
-  double them (the 2 · `_Intensity`): to be compared with the recording first.
+  double them (the 2 · `_Intensity`). P4m compared the doubling with the recording (QA P4l Q3): a minion's impact
+  (`Particle Additive + 1` at `_ColorMul` 2) is already brighter and wider than 14.7 s shows at 1, so only the hero
+  choice's sparks take it (`SEEN_AS`). The cracks fit the recording read in linear space (below): the client likely
+  draws in linear space, where a 2 adds far less to a soft edge than here; a general reading of the additive programs
+  in linear space is the next step, not a 2 for all.
 - **The cracks** (`Hero/Additive/AdditivePower`, `FX_HeroCracks`): out = (t · `_power` · `_Intensity` − `_Strength`) ·
   2 · `_Color`, clamped by the 8-bit frame, Blend SrcAlpha, One. The clip `HeroCrackQuad_FadeIn` lowers `_Strength`
   from 15.88 to 0 in 0.483 s: only texels with t · 17.18 above it show, so the cracks grow from their brightest lines,
-  which clamp to white (the white core of 880.183-880.217) in a blue glow.
+  which clamp to white (the white core of 880.183-880.217). The texture is read as linear first (t^2.2, `CRACK_DECODE`:
+  the client's sRGB texture in linear space; P4m, калибровка по видео): its haze around the lines (0.1-0.3) stays a thin
+  lilac over the plate and the arch's rim a thin line, as the recording shows; read as it is it saturated into a wide
+  blue glow with a blue rim (QA P4l: 5-20x the recording's blue px). The timing is the recording's from the hit's flash
+  (f52783 -> cracks f52811 -> debris f52814, ours 2133 -> 2600 -> 2650 ms of 32892's step 359): QA P4l's 33 ms came
+  from taking the flash's peak (f52785) for its start.
 - **The frost nova's wipe** (`fx/offscreen.ts`; `freeze`'s `RenderToTexture`, exported since P2j). Each frame the
   effect plays, before the scene (`View.before`, `SceneFx.prerender`), its `Root/Offscreen` (the ring `Ring_mesh` in
   Particle Additive + 1 at `_ColorMul` 2, the frost ground, the black disc `WipeMask_mesh` in `Custom/UnlitColor`, ZTest
@@ -458,11 +470,14 @@ itself (below). Not drawn: the crater.
   x 7.33 around `Root/RenderTexture`, near/far -0.54/1.84, looking down, the texture's top +z) into an 8-bit 350 x 183
   target with depth, cleared black. The play surface (`PlaySurface_FullUV_Alpha_FriendlySide`, its own material
   `GenFX_FrostAE_FrostNovaRender`, Particle Additive + 1) shows it: the white band that sweeps Bob's row (recording
-  60.9 + 0.3-0.6 s, 61.27-61.7). The surface is drawn while the wipe's clip runs (to 0.683 s, when the ring and the disc
-  switch off): after it the FSM sets the surface's `_Color` every frame from `RenderPlaneAlpha`, which the export holds
-  only as a constant, and the target would show the frost ground alone; the recording shows no frost on the table after
-  61.7 s (калибровка по видео). The particles of `Root/Offscreen/ParticleFinalWipe` are drawn as before (on the scene,
-  not into the target).
+  60.9 + 0.3-0.95 s). The surface is drawn while the wipe's clip runs (to 0.683 s, when the ring and the disc switch
+  off) and after it, where the FSM sets the surface's `_Color` every frame from `RenderPlaneAlpha` (the export holds it
+  only as a constant): held 0.25 s more, then faded out over 67 ms (`SURFACE_AFTER`; the recording: light px of Bob's row
+  18 600 at the peak +583, 9 600 held +717 to +933; P4m, калибровка по видео, QA P4l "3-wipe-tail"; the recording's
+  table turns to the combat at +980, so its own end is not seen). A freeze the table turns right after (the last step
+  of the tavern) lasts to the wipe's end, `VIDEO.freezeWipe` 1 s (the turn cut it at +549); before more of the tavern the
+  tail plays on in the next steps. The particles of `Root/Offscreen/ParticleFinalWipe` (`Particle Multiply`: they eat
+  the frost ground in the target) are not drawn (`NOT_SEEN`): on the table they were dark blots over Bob's row.
 
 ### P4h: by the recording, not the data
 
@@ -567,9 +582,11 @@ client's data:
   recording's flakes and sparks show from 7.85 s (калибровка по видео); drawn over the dark (`ORDER_OVER_DIM`), as
   they are bright over the dark table there. The recording shows white flakes, white stars and blue sparks, no gold or red glass (7.85-8.0: 0 yellow
   and 0 orange px; QA P4k Q5): the glass shards (`FX_Debris_Glass1/2`) are not drawn (`NOT_SEEN`) and the stars
-  (`FX_Sparks1`) are white (`SEEN_AS`, not their material's yellow `_Color`; калибровка по видео). Fewer white flakes
-  than the recording's and their full strength ≈100 ms later stay (the program of `Particle Additive + 1` multiplies by
-  `_ColorMul` 2, P2j, which the particles do not: a change for every effect, to be compared first).
+  (`FX_Sparks1`) are white (`SEEN_AS`, not their material's yellow `_Color`; калибровка по видео). Both sparks at their
+  program's `_ColorMul` 2 (`SEEN_AS` `mul`; P4m): the blue sparks show as 7.9-8.2 has them. Not for every system of
+  `Particle Additive + 1`: a minion's impact is already brighter and wider than the recording's at 1 (14.7: 882-889),
+  2 only widens it (P4m, the general check of QA P4l Q3). Fewer white flakes than the recording's stay: the frame's
+  debris (`FX_Debris_frame1/2`, `Hero/Self-Illumin_Diffuse`), not a program of the formula.
 - **Rerolls and locked heroes** (the file's `H` lines, Hearthpulse P1b; P4k): `heroRerolls` reads the step's lines
   into the slots as offered, before each reroll and at the pick (the `C HERO`'s options; lines that end on other heroes,
   or miss a slot of the offer, are left out: the step is drawn as without them). Each offered hero's object carries its
@@ -598,8 +615,10 @@ client's data:
   with sigil lines draws the medallions only where they are: ours from its `E` line (turn 1) on, the opponent's in the
   combat it is revealed in (an opponent without one has none: P1c found sigils in 10 of 15 lobbies with a Deity, and the
   header's Deity alone would draw them all); it goes with its `X` (with the opponent's table, as its hero: review P4k m2,
-  never over Bob as the table turns back). Our sigil is a secret of ours: no trinket. A file without sigil lines (before
-  P1c) draws by `deityDbfId` as above, always light, with no number.
+  never over Bob as the table turns back). Our sigil is a secret of ours: no trinket. A file whose header says it writes
+  the sigil (`deitySigils`, P4m; review P4l m1) goes by its sigil lines even when it has none: no medallion then (a
+  lobby whose Deity shows none). An older file without sigil lines (before P1c, no `deitySigils`) draws by
+  `deityDbfId` as above, always light, with no number.
   - **Dark** (`used`): the Deity awoke in this combat (`exhausted`: `EXHAUSTED` 1 in a combat step; the tavern's 1 -> 0
     of every turn is left out, docs/hpr.md). The medallion turns over to its dark face by the root's clip
     `HeroPower_Used` and back by `HeroPower_Restore` as the sigil resets (`DEITY_FLIP`, clips.json: rotation and height;
@@ -608,11 +627,13 @@ client's data:
     865.5, 869.0). The flip starts with the step that brings the change (the sigil's own block is no step) and runs on
     into the next one (lane `tail`).
   - **Progress** (`attack` / `health`: `QUEST_PROGRESS` / `QUEST_PROGRESS_TOTAL`, 0-99): as it rises the medallion shows
-    "2/3" at `ProgressText` in the pack's digits (Belwe with its black outline, the client's `Belwe_Outline`), 1.35 times
-    its size for 100 ms, then at its size, gone after 1.1 s (`SCREEN_MS.deityProgress`; калибровка по видео: 198.9 ->
-    200.0 s, "2/3" 42 x 27 px; 858.5, 866.0 and 867.5-868.0 shorter, a new number taking over). In the object's `splat` (shown)
-    and `hurt` (its grow), 0 in every snapshot; on into the next step (lane `tail`); not faded by the next attack as a
-    damage splat is. Hidden while the medallion faces down.
+    "2/3" at `ProgressText` in the pack's digits (Belwe with its black outline, the client's `Belwe_Outline`), small as it
+    shows (0.48 of its size, 0.87 at +17), 1.35 times at +33..+50, at its size from +67, gone after 1.2 s
+    (`SCREEN_MS.deityProgress`; калибровка по видео: 198.87-198.98 f11932-11937, shown at +1134 and gone at +1234; "2/3"
+    42 x 27 px; 858.5, 866.0 and 867.5-868.0 shorter, a new number taking over; P4m, QA P4l Q4). In the object's `splat`
+    (shown) and `hurt` (its size less 1), 0 in every snapshot; on into the next step (lane `tail`); not faded by the next
+    attack as a damage splat is. Hidden while the medallion faces down. The flip's clips run 33 ms ahead of the step's
+    start (`DEITY_FLIP.lead`: on its edge at +100..+133, dark at +167 as 156.6-157.9; P4m).
   - Not drawn, for want of data: the yellow burst as it awakes (`FX_StarBurst`, 156.9-157.7, 869.0), the red ring and
     pink shards as it turns back (164.2-165.6, 858.0, 865.5) and the yellow glow under the number (199.3-199.9): the
     actor's particle systems are not exported as effects (`particles.json` has no `hero.deity`; handover P4l).

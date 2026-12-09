@@ -52,11 +52,15 @@ export interface FrameContext {
   minionTypes?: readonly string[] | undefined;
   /** The hero choice's slots (the step's `H` lines, P1b): its reroll tokens, rerolls and locked heroes. */
   heroSlots?: readonly BgHeroSlot[] | undefined;
-  /** The lobby has a Deity (the header's `deityDbfId`, P1b): its medallion over the heroes (a file without sigils). */
+  /**
+   * The lobby has a Deity (the header's `deityDbfId`, P1b): its medallion over the heroes, in an older file without
+   * sigils (no `deitySigils` in its header).
+   */
   deity?: boolean | undefined;
   /**
-   * The Deity's sigils shown after the step (`sigilsOf`, P1c), in a file that has any: the medallions go by them (and
-   * not by `deity`), and their cards are no trinkets.
+   * The Deity's sigils shown after the step (`sigilsOf`, P1c), in a file that has any or whose header says it writes
+   * them (`deitySigils`): the medallions go by them, none without one (and not by `deity`), and their cards are no
+   * trinkets.
    */
   sigils?: readonly BgSigil[] | undefined;
 }
@@ -128,11 +132,12 @@ function opponentOf(frame: BgFrame): string | undefined {
 /** Per step: the context its frame is drawn with. */
 export function frameContexts(
   steps: readonly BgStep[], cards?: CardBook, duos = false, minionTypes: readonly string[] = [], deity = false,
-  sigils: readonly (readonly BgSigil[])[] = [],
+  sigils: readonly (readonly BgSigil[])[] = [], sigilsWritten = false,
 ): FrameContext[] {
-  // A file with the Deity's sigil (P1c) draws the medallions by it; one without (older, or a lobby whose Deity has
-  // none) by the header's Deity, as before.
-  const bySigil = sigils.some((list) => list.length > 0);
+  // A file with the Deity's sigil (P1c) draws the medallions by it, and so does a file that says it writes them (the
+  // header's `deitySigils`, review P4l m1): there a lobby whose Deity has no sigil shows no medallion. An older file
+  // without sigil lines cannot tell and goes by the header's Deity, as before.
+  const bySigil = sigilsWritten || sigils.some((list) => list.length > 0);
   const coming: (string | undefined)[] = [];
   let next: string | undefined;
   for (let i = steps.length - 1; i >= 0; i--) {

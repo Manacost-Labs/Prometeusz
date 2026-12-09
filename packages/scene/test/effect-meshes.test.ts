@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { loadFx, SceneFx, type FxPools } from '../src/fx/index.ts';
-import type { MeshAssets } from '../src/fx/meshes.ts';
+import { EffectMeshes, POINT_SHARE, type MeshAssets } from '../src/fx/meshes.ts';
+import { CRACK_DECODE, makeMaterial } from '../src/render/materials.ts';
 import { NodeRig, type NodeEffectData } from '../src/fx/nodes.ts';
 import type { ParticlesDoc } from '../src/fx/types.ts';
 import { StepScenes } from '../src/scene.ts';
@@ -169,5 +170,124 @@ describe('the meshes of the effects in the frames (review P4h m6)', () => {
     expect(kept).not.toHaveBeenCalled();
     fx.dispose();
     expect(kept).toHaveBeenCalled();
+  });
+});
+
+describe("a knocked-out hero's cracks, debris and light as the recording shows them (P4m; QA P4l Q1)", () => {
+  const LIGHT = `${ROOT}/Point light`;
+  const data = {
+    ...HERO_DEATH,
+    transforms: [...(HERO_DEATH.transforms as unknown[]), T(`${ROOT}/FX_CrackQuad`, 0), T(LIGHT, 0)],
+    nodes: [...(HERO_DEATH.nodes ?? []), { path: `${ROOT}/FX_CrackQuad`, t: 4, mesh: 'quad', mats: [], visible: false }],
+    ops: [
+      { t: 0, op: 'show', node: `${ROOT}/FX_CrackQuad`, visible: true },
+      ...(HERO_DEATH.ops as unknown[]),
+      { t: 0.5, op: 'show', node: `${ROOT}/FX_CrackQuad`, visible: false },
+      { t: 0.5, op: 'anim', node: LIGHT, name: 'LightBurst', clip: 'LightBurst.1' },
+    ],
+    lights: [{ path: LIGHT, type: 2, color: [0.622716, 0.544268, 0.984314, 1], intensity: 0, enabled: true }],
+  } as unknown as NodeEffectData;
+  const BURST = { name: 'LightBurst', length: 0.833333, curves: [{ path: '', prop: 'float', attr: 'm_Intensity', keys: [{ t: 0, v: [0] }, { t: 0.166667, v: [1.62] }, { t: 0.833333, v: [0] }] }] };
+  const load = async (): Promise<NodeRig> => {
+    vi.stubGlobal('fetch', (url: string) => {
+      const body = url.endsWith('index.json') ? { version: 1, instances: { 'effects.hero.death': { file: 'scene/clips/effects.hero.death.json' } } }
+        : { version: 1, clips: { 'HeroExplode.1': EXPLODE, 'LightBurst.1': BURST } };
+      return Promise.resolve(new Response(JSON.stringify(body), { headers: { 'content-type': 'application/json' } }));
+    });
+    const fx = await loadFx(Promise.resolve({ version: 1, effects: { 'hero.death': data } } as unknown as ParticlesDoc), POOLS, BASE, new Set(['hero.death']), texture, `${BASE}scene/clips/index.json`);
+    return fx?.rigs.get('hero.death') as NodeRig;
+  };
+  const drawnAt = (rig: NodeRig, t: number): string[] => {
+    const world = new Float64Array(rig.transforms.length * 16);
+    const drawn = new Uint8Array(rig.nodes.length);
+    rig.pose(t, world, drawn);
+    return rig.nodes.filter((_, k) => drawn[k] === 1).map((n) => n.path.split('/').pop() ?? '');
+  };
+
+  it('the cracks still lie over the portrait in pieces for two frames past State 3 (880.233-880.25), gone after', async () => {
+    const rig = await load();
+    expect(drawnAt(rig, 0.49)).toEqual(['FX_CrackQuad']);
+    expect(drawnAt(rig, 0.52)).toEqual(['piece', 'FX_CrackQuad']);
+    expect(drawnAt(rig, 0.54)).toEqual(['piece']);
+  });
+
+  it('the debris have broken apart in their first frame: HeroExplode 33 ms ahead of their show', async () => {
+    const rig = await load();
+    const world = new Float64Array(rig.transforms.length * 16);
+    rig.pose(0.5, world, new Uint8Array(rig.nodes.length));
+    const piece = rig.transforms.findIndex((t) => t.path.endsWith('/piece'));
+    // The clip moves the piece 10 up in 1 s (flat keys): at State 3's start it is 0.033 s in.
+    const s = 0.033;
+    expect(world[piece * 16 + 13]).toBeCloseTo(10 * (3 * s * s - 2 * s * s * s), 6);
+  });
+
+  it("its point light's colour times LightBurst's intensity: none before State 3, 1.62 at +0.167", async () => {
+    const rig = await load();
+    const light = (t: number): number[] => {
+      rig.pose(t, new Float64Array(rig.transforms.length * 16), new Uint8Array(rig.nodes.length));
+      return [...rig.light].map((v) => +v.toFixed(3));
+    };
+    expect(light(0.4)).toEqual([0, 0, 0]);
+    expect(light(0.5 + 0.166667)).toEqual([+(0.622716 * 1.62).toFixed(3), +(0.544268 * 1.62).toFixed(3), +(0.984314 * 1.62).toFixed(3)]);
+    expect(light(2)).toEqual([0, 0, 0]);
+  });
+});
+
+describe("the frost nova's wipe as loaded (review P4l m4)", () => {
+  it('its RenderToTexture: the surface until the end of its object\'s clips (0.683 s), then held and faded (P4m)', async () => {
+    const R = 'Bacon_FreezeMinions_AE_OpponentSide';
+    const freeze = {
+      prefab: R, length: 3.4, runLength: 3.4, span: 5.38, systems: [], materials: [],
+      transforms: [T(R, -1), T(`${R}/Root`, 0), T(`${R}/Root/RenderTexture`, 1), T(`${R}/Root/Offscreen`, 1), T(`${R}/Root/Offscreen/RingRoot`, 3),
+        T(`${R}/Root/Offscreen/RingRoot/Ring_mesh`, 4), T(`${R}/Root/PlaySurface_FullUV_Alpha_FriendlySide`, 1)],
+      nodes: [
+        { path: `${R}/Root/Offscreen/RingRoot/Ring_mesh`, t: 5, mesh: 'ring', mats: [], visible: true },
+        { path: `${R}/Root/PlaySurface_FullUV_Alpha_FriendlySide`, t: 6, mesh: 'surface', mats: [], visible: true },
+      ],
+      ops: [{ t: 0, op: 'anim', node: `${R}/Root/Offscreen/RingRoot`, name: 'Wipe', clip: 'Wipe.1' }],
+      behaviours: [{
+        path: `${R}/Root/RenderTexture`, class: 'RenderToTexture', enabled: true,
+        fields: { m_ObjectToRender: { node: `${R}/Root/Offscreen` }, m_RenderToObject: { node: `${R}/Root/PlaySurface_FullUV_Alpha_FriendlySide` }, m_Resolution: 350, m_Width: 13.96, m_Height: 7.33 },
+      }],
+    };
+    const wipe = { name: 'Wipe', length: 0.683333, curves: [{ path: 'Ring_mesh', prop: 'scale', keys: [{ t: 0, v: [0, 0, 0] }, { t: 0.683333, v: [1, 1, 1] }] }] };
+    vi.stubGlobal('fetch', (url: string) => {
+      const body = url.endsWith('index.json') ? { version: 1, instances: { 'effects.freeze': { file: 'scene/clips/effects.freeze.json' } } }
+        : { version: 1, clips: { 'Wipe.1': wipe } };
+      return Promise.resolve(new Response(JSON.stringify(body), { headers: { 'content-type': 'application/json' } }));
+    });
+    const fx = await loadFx(Promise.resolve({ version: 1, effects: { freeze } } as unknown as ParticlesDoc), POOLS, BASE, new Set(['freeze']), texture, `${BASE}scene/clips/index.json`);
+    const rtt = fx?.rigs.get('freeze')?.rtt;
+    expect(rtt?.until).toBeCloseTo(0.683, 3);
+    expect([rtt?.hold, rtt?.fade]).toEqual([0.25, 0.067]);
+    expect(fx?.rigs.get('freeze')?.nodes.map((n) => n.mesh)).toEqual(['ring', 'surface']);
+  });
+});
+
+describe("the programs of a knock-out's cracks and debris (P4m)", () => {
+  const mat = (shader: string): THREE.ShaderMaterial =>
+    makeMaterial({ name: 'M', shader, queue: -1, tex: {}, floats: { _power: 8.59, _Intensity: 2 }, colors: { _Color: [0.0295, 0.0828, 0.6275, 1] } }, () => new THREE.Texture());
+
+  it("the cracks' texture read as linear (t^2.2: the haze a thin lilac, as 880.183-880.217), the threshold after it", () => {
+    const m = mat('Hero/Additive/AdditivePower');
+    expect(CRACK_DECODE).toBe(2.2);
+    expect(m.fragmentShader).toMatch(/t\.rgb = pow\(t\.rgb, vec3\(2\.2\)\);\s*vec4 o = clamp\(\(t \* pw \* inten - strength\) \* c, 0\.0, 1\.0\);/);
+  });
+
+  it("a lit diffuse mesh adds the effect's point light (0 unless an effect sets it); EffectMeshes sets it from its rig", () => {
+    const m = mat('Hero/Diffuse/Diffuse');
+    expect(m.fragmentShader).toMatch(/t\.rgb \* \(lit\(vN\) \+ pointL\)/);
+    expect((m.uniforms.pointL?.value as THREE.Vector3).toArray()).toEqual([0, 0, 0]);
+    expect(POINT_SHARE).toBe(0.64);
+    const rig = new NodeRig({ ...HERO_DEATH, nodes: [HERO_DEATH.nodes?.[1] as never], lights: [{ path: `${ROOT}/HeroBombDebris`, color: [1, 0.5, 0.25, 1], intensity: 1 }] } as unknown as NodeEffectData, new Map([['HeroExplode.1', EXPLODE as never]]));
+    const assets: MeshAssets = {
+      geometry: () => new THREE.BufferGeometry(), slot: () => null, texture: () => new THREE.Texture(),
+      material: () => ({ id: 'm', shader: 'Hero/Diffuse/Diffuse', tex: {}, floats: {}, colors: {} }),
+    };
+    const meshes = new EffectMeshes(rig, assets);
+    meshes.frame(0.6, { at: [0, 0, 0], yaw: 0, scale: 1 }, null);
+    const piece = meshes.group.children[0] as THREE.Mesh;
+    expect((((piece.material as THREE.ShaderMaterial).uniforms.pointL?.value) as THREE.Vector3).toArray().map((v) => +v.toFixed(3))).toEqual([0.64, 0.32, 0.16]);
+    meshes.dispose();
   });
 });

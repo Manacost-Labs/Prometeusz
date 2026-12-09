@@ -1,10 +1,10 @@
 // The frost nova's wipe (P4l; P2j's RenderToTexture, docs/assets.md "Freeze's wipe"): the offscreen camera, its 8-bit
 // target, the play surface that shows it, the programs of its meshes.
 import * as THREE from 'three';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { EffectMeshes, type MeshAssets, type PoolMatDef } from '../src/fx/meshes.ts';
 import { NodeRig, type NodeEffectData } from '../src/fx/nodes.ts';
-import { Offscreen, renderToTexture, targetSize, type RenderToTextureDef } from '../src/fx/offscreen.ts';
+import { Offscreen, renderToTexture, SURFACE_AFTER, surfaceShare, targetSize, type RenderToTextureDef } from '../src/fx/offscreen.ts';
 import { makeMaterial } from '../src/render/materials.ts';
 import type { Clip } from '../src/screens/clips.ts';
 
@@ -27,7 +27,13 @@ describe('the RenderToTexture of an effect', () => {
       node: `${ROOT}/Root/RenderTexture`, object: `${ROOT}/Root/Offscreen`,
       surface: `${ROOT}/Root/PlayArea_Mesh_FullUV_AlphaEdges/PlaySurface_FullUV_Alpha_FriendlySide`,
       width: 13.96, height: 7.33, near: -0.54, far: 1.84, resolution: 350, offset: [0, 0, 0], clear: [0, 0, 0, 1], until: 0.683,
+      hold: SURFACE_AFTER.hold, fade: SURFACE_AFTER.fade,
     });
+    // The band held 0.25 s past the clips, gone 67 ms later (61.583 -> 61.9; QA P4l "3-wipe-tail"; P4m).
+    expect([SURFACE_AFTER.hold, SURFACE_AFTER.fade]).toEqual([0.25, 0.067]);
+    expect([0.5, 0.9, 0.933 + 0.0335, 1.0, 2].map((t) => +surfaceShare(d, t).toFixed(3))).toEqual([1, 1, 0.5, 0, 0]);
+    // No clips, no surface.
+    expect(surfaceShare({ ...d, until: 0 }, 0.1)).toBe(0);
     // 350 on the longer side: 350 x 183.
     expect(targetSize(d)).toEqual([350, 183]);
     expect(targetSize({ ...d, width: 2, height: 4 })).toEqual([175, 350]);
@@ -116,19 +122,33 @@ describe('the wipe\'s meshes: offscreen under the camera, the surface showing th
     m.dispose();
   });
 
-  it('the surface shows while the wipe runs (its ring and disc, to 0.683 s), the pass drawn only then', () => {
+  it('the surface shows while the wipe runs and 0.25 s past its clips, then fades out by 1 s; the pass drawn only then', () => {
     const m = make();
     m.frame(0.3, place, null);
     const surface = m.group.children[0] as THREE.Mesh;
+    const fade = (): number => ((surface.material as THREE.ShaderMaterial).uniforms.uFade as { value: number }).value;
     expect(surface.visible).toBe(true);
     expect(m.off?.active).toBe(true);
+    expect(fade()).toBe(1);
     // The camera at the RenderTexture node, from the effect's place.
     expect(m.off?.camera.position.toArray().map((v) => +v.toFixed(3))).toEqual([-7.768, 0.271, 5.887]);
     expect(m.off?.group.matrix.equals(m.group.matrix)).toBe(true);
-    m.frame(0.7, place, null);
+    // Held past the clips (0.683) to 0.933 (61.583-61.833: the band over Bob's row), then fading (P4m).
+    m.frame(0.9, place, null);
+    expect([surface.visible, m.off?.active, fade()]).toEqual([true, true, 1]);
+    m.frame(0.933 + 0.0335, place, null);
+    expect(fade()).toBeCloseTo(0.5, 2);
+    m.frame(1.0, place, null);
     expect(surface.visible).toBe(false);
     expect(m.off?.active).toBe(false);
     m.dispose();
+  });
+
+  it('frees its target with its meshes (review P4l m4: no GPU memory left as the seek runs through freezes)', () => {
+    const m = make();
+    const freed = vi.spyOn(m.off?.target as THREE.WebGLRenderTarget, 'dispose');
+    m.dispose();
+    expect(freed).toHaveBeenCalled();
   });
 
   it('the warm-up instance takes its offscreen meshes into the scene, so the compile links their programs', () => {

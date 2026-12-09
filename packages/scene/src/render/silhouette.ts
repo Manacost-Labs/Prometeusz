@@ -180,10 +180,14 @@ export function silhouetteMask(
   return slots.mask?.v ?? new Float32Array(size * size);
 }
 
+/** The mask's values as the texture's bytes. */
+export function maskBytes(mask: Float32Array): Uint8Array<ArrayBuffer> {
+  return Uint8Array.from(mask, (v) => Math.round(v * 255));
+}
+
 /** The mask as the outline's `_MainTex`: an R8 texture, filtered, clamped. */
 export function maskTexture(mask: Float32Array, size = SILHOUETTE_SIZE): THREE.DataTexture {
-  const bytes = Uint8Array.from(mask, (v) => Math.round(v * 255));
-  const tex = new THREE.DataTexture(bytes, size, size, THREE.RedFormat, THREE.UnsignedByteType);
+  const tex = new THREE.DataTexture(maskBytes(mask), size, size, THREE.RedFormat, THREE.UnsignedByteType);
   tex.magFilter = THREE.LinearFilter;
   tex.minFilter = THREE.LinearFilter;
   tex.wrapS = THREE.ClampToEdgeWrapping;

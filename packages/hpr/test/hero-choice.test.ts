@@ -115,7 +115,7 @@ describe('the lobby’s Deity in the summary', () => {
   it.each([
     [{ deityDbfId: '130610' }], [{ deityDbfId: 0 }], [{ deityDbfId: -5 }], [{ deityDbfId: 1.5 }], [{ deityDbfId: 2 ** 31 }],
     [{ deityDbfId: null }], [{ deityDbfId: [130610] }], [{ deityCardId: 7 }], [{ deityCardId: 'BG FYM' }], [{ deityCardId: '' }],
-    [{ deityCardId: null }], [{ deityCardId: { id: 'BGFYM_000' } }],
+    [{ deityCardId: null }], [{ deityCardId: { id: 'BGFYM_000' } }], [{ deitySigils: 1 }], [{ deitySigils: 'true' }], [{ deitySigils: null }],
   ])('a field of another form (%j) is left out; the file reads and keeps the rest of the summary', (garbage) => {
     const result = parseHpr(file(CHOICE, { mode: 'Battlegrounds', placement: 3, ...garbage }));
     const summary = replayOf(result).header.summary;
@@ -129,5 +129,15 @@ describe('the lobby’s Deity in the summary', () => {
 
     expect(summary?.deityDbfId).toBe(130610);
     expect(summary && 'deityCardId' in summary).toBe(false);
+  });
+
+  it('deitySigils (the app writes the sigil, 2026-12-09): true or false as written, absent in an older file', () => {
+    const of = (extra: object) => replayOf(parseHpr(file(CHOICE, { mode: 'Battlegrounds', deityDbfId: 130610, ...extra }))).header.summary;
+
+    expect(of({ deitySigils: true })?.deitySigils).toBe(true);
+    expect(of({ deitySigils: false })?.deitySigils).toBe(false);
+    expect(of({})?.deitySigils).toBeUndefined();
+    // Garbage beside it leaves it be.
+    expect(of({ deitySigils: true, deityCardId: 7 })).toMatchObject({ deityDbfId: 130610, deitySigils: true });
   });
 });

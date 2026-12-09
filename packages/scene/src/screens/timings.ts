@@ -59,11 +59,13 @@ export const SCREEN_MS = {
    */
   deityIn: { after: 300, fade: 100 },
   /**
-   * The Deity's sigil (P1c): as its progress rises the medallion shows it ("2/3", white with a black outline) big for a
-   * frame (`from` its size), then at its size, gone after `show` (калибровка по видео: 198.9 -> 200.0; 858.5, 866.0
-   * and 867.5-868.0 are shorter, a new number replaces the old one). It runs on into the next step (lane `tail`).
+   * The Deity's sigil (P1c): as its progress rises the medallion shows it ("2/3", white with a black outline), gone
+   * after `show`; it runs on into the next step (lane `tail`). `pop`: [ms, its size against its rest size] as it pops up,
+   * small as it shows, big at +33..+50, at its size from +67 (198.87-198.98, f11932-11937; P4m, QA P4l Q4: ours was
+   * 1.35x from +0). Shown at +1134, gone at +1234 (QA P4l Q4: ours 100 ms shorter; 858.5, 866.0 and 867.5-868.0 are
+   * shorter, a new number replaces the old one). Калибровка по видео.
    */
-  deityProgress: { show: 1100, grow: 100, from: 1.35 },
+  deityProgress: { show: 1200, pop: [[0, 0.48], [17, 0.87], [33, 1.35], [50, 1.35], [67, 1]] },
   /** The end: the table goes grey within 0.13 s (883.67 -> 883.80)... */
   greyIn: 130,
   /** ...the frame shows small 0.26 s in and is at its size at 0.53 s (883.93, 884.20; frames 7.5 per second, ±70 ms)... */
@@ -89,6 +91,11 @@ export const SCREEN_MS = {
  */
 export const DEITY_FLIP = {
   lift: 0.145,
+  /**
+   * The clips run this far ahead of the step's start (and of the number's pop): on its edge at +100..+133, dark face up
+   * at +167 (156.6-157.9; QA P4l Q4: ours 33 ms later; калибровка по видео, P4m).
+   */
+  lead: 33,
   used: [
     [0, 0, 0, 0, 0], [17, -2.5, 3.7, 10.3, 0.098], [83, -14.4, 23.2, 43.7, 0.491], [133, -22.2, 34.8, 73.7, 0.786],
     [167, -25.4, 36.9, 102.9, 0.983], [183, -26, 35.3, 121.7, 1.081], [200, -25.1, 28.8, 150.7, 1.166],

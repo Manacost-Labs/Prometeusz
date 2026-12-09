@@ -52,6 +52,10 @@ const NOT_SEEN: Readonly<Record<string, RegExp>> = {
   // A deathrattle's death is a pink-red cloud of smoke: no skull (15.6-16.8: none in any frame; QA P4k: ours a big
   // white skull for about 1.6 s).
   deathrattle: /\/FX_Skull$/,
+  // The frost nova's final wipe multiplies the wipe's render texture (it eats the frost ground there), not the table:
+  // drawn on the table it left dark blots over Bob's row from +850 (61.75-61.85 show none; P4m, the freeze now holds
+  // its wipe to 1 s). The surface's fade stands for it (`fx/offscreen.ts` `SURFACE_AFTER`).
+  freeze: /\/Root\/Offscreen\/ParticleFinalWipe$/,
 };
 
 /** A system drawn as the recording shows it rather than as its data: its bursts' count, its size, its colour. */
@@ -59,6 +63,8 @@ interface Seen {
   readonly count?: number;
   readonly size?: number;
   readonly tint?: readonly [number, number, number, number];
+  /** Its colour multiplier times this (the program's own, which the data leaves out). */
+  readonly mul?: number;
 }
 
 /**
@@ -73,7 +79,10 @@ const SEEN_AS: Readonly<Record<string, Readonly<Record<string, Seen>>>> = {
   'hero.death': { FX_Sparks2_new: { count: 0.2, tint: [1, 0.93, 0.72, 1] } },
   'hero.impact': { FX_Flare1_new: { size: 1.3 } },
   // The stars of the heroes not picked are white (7.85-8.0), not the yellow of their material's `_Color` (QA P4k Q5).
-  'hero.choice.out': { FX_Sparks1: { tint: [1, 1, 1, 1] } },
+  // Both sparks at their program's `_ColorMul` 2 (`Particle Additive + 1`, P2j; particles.json writes 1): the blue
+  // sparks under the white stars show as 7.9-8.2 has them (P4m, QA P4l Q3). Not for every system of that program: a
+  // minion's impact is already brighter and wider than the game's at 1 (14.7: 882-889), 2 only widens it (P4m).
+  'hero.choice.out': { FX_Sparks1: { tint: [1, 1, 1, 1], mul: 2 }, FX_Sparks2: { mul: 2 } },
 };
 
 function scaled(c: CurveData, k: number): CurveData {
@@ -98,8 +107,8 @@ function seenAs(key: string, data: EffectData): EffectData {
       out = { ...out, main: { ...out.main, size: out.main.size.map((c) => scaled(c, size)) } };
     }
     const mat = materials[s.render.mat];
-    if (k.tint && mat) {
-      materials.push({ ...mat, tint: k.tint });
+    if ((k.tint || k.mul !== undefined) && mat) {
+      materials.push({ ...mat, ...(k.tint && { tint: k.tint }), ...(k.mul !== undefined && { mul: num(mat.mul) * k.mul }) });
       out = { ...out, render: { ...out.render, mat: materials.length - 1 } };
     }
     return out;

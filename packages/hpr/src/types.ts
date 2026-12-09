@@ -151,6 +151,12 @@ export interface ReplayHeaderJson {
      */
     deityDbfId?: number;
     deityCardId?: string;
+    /**
+     * The file's events carry the Deity's sigil when the game shows one (Hearthpulse, written since 2026-12-09 with the
+     * Battlegrounds events): no sigil line then means no medallion. Absent in an older file, which cannot tell (a
+     * reader may fall back to `deityDbfId`). A value of another form is left out.
+     */
+    deitySigils?: boolean;
     [key: string]: unknown;
   };
 }

@@ -7,7 +7,7 @@ import { boardTurnAt, choreograph, crossfadeAlpha, receives, type Timeline } fro
 import { cardAt, hasHeroCard, pointedAt, type CardSpot } from './hit.ts';
 import type { Obj, SceneState } from './model.ts';
 import { artUrl, CARD_IMAGE_BASE, isRenderUrl, PackError, readPack, RENDER_TEXTURE_WIDTH, renderUrls, type Lang, type PackInfo } from './pack.ts';
-import type { ActorContext } from './render/actors.ts';
+import { fillMasks, type ActorContext } from './render/actors.ts';
 import { disposeKit, loadKit, type TemplateName } from './render/kit.ts';
 import type { SecScene } from './render/section.ts';
 import { stateGroups, templatesOf, textureGroup } from './render/needs.ts';
@@ -141,7 +141,10 @@ export class StepScenes {
     this.replay = replay;
     this.stars = stars;
     const summary = replay.header.summary;
-    this.contexts = frameContexts(replay.steps, cards, summary?.mode === 'Duos', summary?.tribes ?? [], summary?.deityDbfId !== undefined, sigilsOf(replay.steps));
+    this.contexts = frameContexts(
+      replay.steps, cards, summary?.mode === 'Duos', summary?.tribes ?? [], summary?.deityDbfId !== undefined, sigilsOf(replay.steps),
+      summary?.deitySigils === true,
+    );
     const normal = new Map<string, string>();
     for (const [id, info] of Object.entries(cards ?? {})) if (info?.golden) normal.set(info.golden, id);
     this.normalOf = (golden) => normal.get(golden) ?? null;
@@ -169,7 +172,8 @@ export class StepScenes {
     if (!tl) {
       const step = this.replay.steps[i];
       if (!step) throw new RangeError(`step ${i}`);
-      tl = choreograph(this.snapshot(i - 1), step, this.snapshot(i), { before: this.replay.steps[i - 1], stars: this.stars, normalOf: this.normalOf });
+      const turnsNext = i + 1 < this.count && this.snapshot(i + 1).board !== this.snapshot(i).board;
+      tl = choreograph(this.snapshot(i - 1), step, this.snapshot(i), { before: this.replay.steps[i - 1], stars: this.stars, normalOf: this.normalOf, turnsNext });
       this.timelines.set(i, tl);
       if (this.timelines.size > 64) this.timelines.delete(this.timelines.keys().next().value as number);
       this.durations.set(i, tl.duration);
@@ -886,6 +890,8 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
   }
   preload(0);
   idle(() => { void fixed.load(keysOf(groups.keys())); });
+  // The outline's silhouettes the warm-up left empty (review P4l m3): after the first frame, not before it.
+  idle(() => { fillMasks(kit); });
 
   const start = (i: number, opts: { animate: boolean; speed: 1 | 2 | 4 }): Promise<void> => {
     const shown = playback.show(i, opts.animate, opts.speed);

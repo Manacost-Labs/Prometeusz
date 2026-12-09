@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 import { makeMaterial, setMainTexture, type MatDef, type SceneMaterial, type TexRef } from '../render/materials.ts';
 import { CLIP_FLOATS, type NodeRig } from './nodes.ts';
-import { Offscreen } from './offscreen.ts';
+import { Offscreen, surfaceShare } from './offscreen.ts';
 import type { Place } from './world.ts';
 
 /** A pool material as `scene.json` has it (the fields a mesh of an effect is drawn with). */
@@ -31,6 +31,13 @@ export interface MeshAssets {
 const PORTRAIT = /portrait_template/i;
 /** Over the table and its cards, under the particles (3 500 000). */
 const ORDER = 3_400_000;
+
+/**
+ * The share of an effect's point light its lit meshes get (URP's 1 / d^2 at the knocked-out hero's `Point light`, 1.25
+ * over the debris; the program's additional lights are not read: допущение). With `LightBurst` (to 1.62 at 0.167 s) the
+ * portrait in pieces turns violet, as 880.25-880.35 show it (QA P4l: violet px 8 600-9 970 there).
+ */
+export const POINT_SHARE = 0.64;
 
 const toWorld = new THREE.Matrix4();
 const yaw = new THREE.Matrix4();
@@ -114,15 +121,26 @@ export class EffectMeshes {
       if (this.camAt >= 0) this.off.aim(this.camMatrix.fromArray(this.world, this.camAt * 16).premultiply(toWorld));
     }
     const nodes = this.rig.nodes;
+    const share = this.rig.rtt ? surfaceShare(this.rig.rtt, t) : 1;
     for (let k = 0; k < nodes.length; k++) {
       const mesh = this.meshes[k];
       if (!mesh) continue;
-      mesh.visible = this.drawn[k] === 1 && (k !== this.surface || t < (this.rig.rtt?.until ?? Infinity));
+      mesh.visible = this.drawn[k] === 1 && (k !== this.surface || share > 0);
       if (!mesh.visible) continue;
       this.local.fromArray(this.world, (nodes[k] as { t: number }).t * 16);
       mesh.matrix.copy(this.local);
       mesh.matrixWorldNeedsUpdate = true;
-      for (const m of this.nodeMats[k] ?? []) clipFloats(m, this.floats, k, this.level[k] ?? 1);
+      for (const m of this.nodeMats[k] ?? []) {
+        clipFloats(m, this.floats, k, this.level[k] ?? 1);
+        // The surface fades out past its clips (`SURFACE_AFTER`).
+        if (k === this.surface) (m.uniforms.uFade as { value: number }).value *= share;
+      }
+    }
+    // The effect's light on its lit meshes (0 without one).
+    const L = this.rig.light;
+    for (const m of this.mats) {
+      const p = m.uniforms.pointL?.value as THREE.Vector3 | undefined;
+      p?.set((L[0] ?? 0) * POINT_SHARE, (L[1] ?? 0) * POINT_SHARE, (L[2] ?? 0) * POINT_SHARE);
     }
     if (portrait !== this.art) {
       this.art = portrait;

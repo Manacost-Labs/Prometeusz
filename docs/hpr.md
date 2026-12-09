@@ -46,7 +46,9 @@ Also typed: the lobby's Deity, `deityDbfId` (the game entity's `BACON_GLOBAL_OLD
 card id when the app's card data knew it), written by Hearthpulse from P1b on and absent in older files and in a lobby
 without a Deity. Unlike the fields above, a Deity field of another form (a dbf id that is no integer of 1 to
 2^31 - 1, a card id outside `[A-Za-z0-9_]{1,64}`) is left out and the file reads: the app added them without a new
-format version.
+format version. So is `deitySigils` (a boolean, else left out): `true` in a file whose events carry the Deity's sigil
+when the game shows one (Hearthpulse since 2026-12-09, with the Battlegrounds events), so that no sigil line there
+means no medallion; absent in an older file, which cannot tell.
 
 ## Frames
 
@@ -106,7 +108,9 @@ const sigils: BgSigil[][] = sigilsOf(replay.steps); // [i]: the sigils shown aft
 ```
 
 - **Which card.** A `show` of side `L` or `O`, zone `SECRET`, with `BACON_DEITY_SIGIL` 1. The same id shown again as
-  anything else is no sigil any more; `leave` and `die` take it away.
+  anything else is no sigil any more; `leave` and `die` take it away. The opponent's goes at the latest with the
+  next `TurnStart` (their table's cards leave by then): one the file never removes does not stay on as the next
+  opponent's.
 - **Fields.** `deityDbfId` (`BACON_EVOLUTION_CARD_ID`), `progress` / `total` (`QUEST_PROGRESS` /
   `QUEST_PROGRESS_TOTAL`), `attack` / `health` (`TAG_SCRIPT_DATA_NUM_2` / `_3`), 0 when not written. They are the raw
   tag values, as any tag (a value that does not read is 0).

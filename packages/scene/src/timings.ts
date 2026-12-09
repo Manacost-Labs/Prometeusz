@@ -167,6 +167,12 @@ export const VIDEO = {
   starsGrown: 600,
   /** ...and their burst at the gem fades before the hero rises (878.5 -> 878.75). */
   burstFade: 300,
+  /**
+   * A freeze's white wipe over Bob's row is gone 1 s after the freeze (60.9 -> 61.9 s: light px of the row 18 600 at its
+   * peak +583, 9 600 held +717 to +933, 720 at +1000; QA P4l): a freeze the table turns after waits for it (калибровка по
+   * видео, P4m).
+   */
+  freezeWipe: 1000,
 } as const;
 
 const HERO_IMPACT = VIDEO.heroThrow + CLIENT.moveToTarget;

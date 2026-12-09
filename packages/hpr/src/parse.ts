@@ -87,18 +87,21 @@ function readHeader(line: string): ReplayHeaderJson | undefined {
 const CARD_ID = /^[A-Za-z0-9_]{1,64}$/;
 
 /**
- * The summary with the Deity's fields kept only in their form (a dbf id 1 to 2^31 - 1, a card id of the format): a
- * field of another form is left out, not the file (P1b wrote them after the format's version, so no reader refuses).
+ * The summary with the Deity's fields kept only in their form (a dbf id 1 to 2^31 - 1, a card id of the format,
+ * `deitySigils` a boolean): a field of another form is left out, not the file (P1b and P1c wrote them after the
+ * format's version, so no reader refuses).
  */
 function withDeity(summary: NonNullable<ReplayHeaderJson['summary']>): NonNullable<ReplayHeaderJson['summary']> {
-  const { deityDbfId, deityCardId } = summary as Record<string, unknown>;
+  const { deityDbfId, deityCardId, deitySigils } = summary as Record<string, unknown>;
   const dbfOk = deityDbfId === undefined
     || (typeof deityDbfId === 'number' && Number.isInteger(deityDbfId) && deityDbfId > 0 && deityDbfId <= 0x7fffffff);
   const cardOk = deityCardId === undefined || (typeof deityCardId === 'string' && CARD_ID.test(deityCardId));
-  if (dbfOk && cardOk) return summary;
+  const sigilsOk = deitySigils === undefined || typeof deitySigils === 'boolean';
+  if (dbfOk && cardOk && sigilsOk) return summary;
   const copy = { ...summary };
   if (!dbfOk) delete copy.deityDbfId;
   if (!cardOk) delete copy.deityCardId;
+  if (!sigilsOk) delete copy.deitySigils;
   return copy;
 }
 

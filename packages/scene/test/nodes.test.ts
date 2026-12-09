@@ -262,9 +262,11 @@ describe('clip floats of the P2j programs', () => {
     const cracks = mat('Hero/Additive/AdditivePower', { _power: 8.59, _Intensity: 2, _Strength: 0.42, _Brightness: 4.9 }, { _Color: [0.0295, 0.0828, 0.6275, 1] });
     expect(cracks.userData.clip).toEqual({ _Strength: 'strength' });
     expect(cracks.userData.family).toBe('additive');
-    expect(cracks.fragmentShader).toMatch(/clamp\(\(texture2D\(map, vUv\) \* pw \* inten - strength\) \* c, 0\.0, 1\.0\)/);
+    // The texture read as linear first (t^2.2, P4m: калибровка по видео 880.183-880.25), then the program's formula.
+    expect(cracks.fragmentShader).toMatch(/vec4 t = texture2D\(map, vUv\); t\.rgb = pow\(t\.rgb, vec3\(2\.2\)\);/);
+    expect(cracks.fragmentShader).toMatch(/clamp\(\(t \* pw \* inten - strength\) \* c, 0\.0, 1\.0\)/);
     expect(cracks.fragmentShader).toMatch(/vec4 c = 2\.0 \* tint;/);
-    expect(cracks.fragmentShader).not.toMatch(/bright|pow\(/);
+    expect(cracks.fragmentShader).not.toMatch(/bright/);
     clipFloats(cracks, new Float32Array([NaN, 7.5]), 0, 1);
     expect([cracks.uniforms.strength?.value, cracks.uniforms.inten?.value, cracks.uniforms.uFade?.value]).toEqual([7.5, 2, 1]);
     clipFloats(cracks, new Float32Array([NaN, NaN]), 0, 1);

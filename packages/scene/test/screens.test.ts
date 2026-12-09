@@ -460,17 +460,20 @@ describe("the Deity's medallion by the file's sigil (P1c; recording 156-166, 198
     expect([ours.used, ours.roll, ours.attack, ours.health]).toEqual([false, 0, 0, 4]);
   });
 
-  it('the progress pops up as it rises: big for a frame, shown 1.1 s on into the next step, gone in every snapshot', () => {
+  it('the progress pops up as it rises: small, big, its size; shown 1.2 s on into the next step, gone in every snapshot', () => {
     // As in the owner's game (step 28): the sigil's own block comes with a trigger's step.
     const steps = game(['M TRIGGER 11', 'V 12 QUEST_PROGRESS 1']);
     expect(kinds(steps)[4]).toBe('Trigger');
     const tl = steps.timeline(4);
-    const { show, grow, from } = SCREEN_MS.deityProgress;
+    const { show } = SCREEN_MS.deityProgress;
     expect(sceneAt(tl, 0).objects[O]?.splat).toBe(1);
-    expect(sceneAt(tl, 0).objects[O]?.hurt).toBe(1);
-    expect(sceneAt(tl, grow).objects[O]?.hurt).toBe(0);
+    // Its size (1 + hurt) as 198.87-198.98 show it (P4m, QA P4l Q4): 0.48x as it shows, 1.35x at +33..+50, 1 from +67.
+    const size = (t: number): number => +(1 + (sceneAt(tl, t).objects[O]?.hurt ?? 0)).toFixed(3);
+    expect([0, 17, 33, 50, 67, 200].map(size)).toEqual([0.48, 0.87, 1.35, 1.35, 1, 1]);
     expect(sceneAt(tl, 10).objects[O]?.attack).toBe(1);
-    expect(from).toBeGreaterThan(1);
+    // Shown at +1134 and gone at +1234 of the recording.
+    expect(show).toBeGreaterThan(1134);
+    expect(show).toBeLessThan(1234);
     // The step does not wait for it (lane tail): its end is its snapshot, the next step plays the rest on.
     expect(tl.duration).toBeLessThan(show);
     expect(sceneAt(tl, tl.duration).objects[O]?.splat).toBe(0);
@@ -491,14 +494,17 @@ describe("the Deity's medallion by the file's sigil (P1c; recording 156-166, 198
     expect(dark.y - rest.y).toBeCloseTo(DEITY_FLIP.lift, 6);
     expect([(steps.snapshot(4).objects[L] as Obj).used, (steps.snapshot(5).objects[L] as Obj).used]).toEqual([true, false]);
     const over = steps.timeline(3);
-    const mid = sceneAt(over, 233).objects[L] as Obj;
+    // The clips run DEITY_FLIP.lead ahead of the step (156.6-157.9: on its edge at +100..+133; QA P4l Q4).
+    expect(DEITY_FLIP.lead).toBe(33);
+    expect(sceneAt(over, 0).objects[L]?.roll).toBeGreaterThan(10);
+    const mid = sceneAt(over, 233 - DEITY_FLIP.lead).objects[L] as Obj;
     expect(mid.roll).toBeCloseTo(211.1, 1);
     expect(mid.y - rest.y).toBeCloseTo(1.334, 3);
     expect(sceneAt(over, 0).objects[L]?.used).toBe(true);
     // The number shows as it turns over, then lies under it.
     expect(sceneAt(over, 10).objects[L]?.splat).toBe(1);
     const back = steps.timeline(5);
-    expect(sceneAt(back, 150).objects[L]?.roll).toBeCloseTo(-25.8, 1);
+    expect(sceneAt(back, 150 - DEITY_FLIP.lead).objects[L]?.roll).toBeCloseTo(-25.8, 1);
     expect(sceneAt(back, back.duration).objects[L]?.roll).toBe(0);
     expect(sceneAt(back, back.duration).objects[L]?.y).toBeCloseTo(rest.y, 6);
   });
@@ -515,8 +521,34 @@ describe("the Deity's medallion by the file's sigil (P1c; recording 156-166, 198
   it("the opponent's never stands over Bob: a sigil of theirs the file leaves in the tavern (no X) draws none", () => {
     const events = lines([], false).filter((l) => l !== 'X 12');
     const steps = new StepScenes(replayOf(['HPR4', JSON.stringify({ kind: 'battlegrounds', summary: { mode: 'Battlegrounds' }, events: events.length }), ...events].join('\n') + '\n'));
-    expect(steps.contexts[5]?.sigils?.map((s) => s.side)).toEqual(['L', 'O']);
+    expect(steps.contexts[4]?.sigils?.map((s) => s.side)).toEqual(['L', 'O']);
+    // Gone with the table at the next turn (review P4l m2).
+    expect(steps.contexts[5]?.sigils?.map((s) => s.side)).toEqual(['L']);
     expect(at(steps, 5)).toEqual([true, false]);
+  });
+
+  it("a sigil of theirs without X does not stand over the next opponent with its state (review P4l m2)", () => {
+    // Combat 1: their sigil 12 goes dark at 3/4 and is never removed; combat 2: sigil 22 of the next, light at 0/4.
+    const events = lines(['V 12 QUEST_PROGRESS 3', 'V 12 EXHAUSTED 1']).filter((l) => l !== 'X 12');
+    events.splice(events.indexOf('E 21 O PLAY 1 BGS_004 MINION ATK=1 HEALTH=1'), 0, THEIRS.replace('E 12 ', 'E 22 '));
+    events.splice(events.indexOf('X 20'), 0, 'X 22');
+    const steps = new StepScenes(replayOf(['HPR4', JSON.stringify({ kind: 'battlegrounds', summary: { mode: 'Battlegrounds' }, events: events.length }), ...events].join('\n') + '\n'));
+    expect(kinds(steps)[6]).toBe('CombatStart');
+    const o = steps.snapshot(6).objects[O] as Obj;
+    expect([o.used, o.roll, o.attack, o.health]).toEqual([false, 0, 0, 4]);
+  });
+
+  it("a file that says it writes the sigil (header deitySigils) draws none without one, the header's Deity notwithstanding (review P4l m1)", () => {
+    const plain = lines().filter((l) => !l.includes('BG_OldGod') && !/^V (3|12) /.test(l) && l !== 'X 12');
+    const file = (summary: object): StepScenes => new StepScenes(replayOf(['HPR4', JSON.stringify({ kind: 'battlegrounds', summary: { mode: 'Battlegrounds', deityDbfId: 132532, ...summary }, events: plain.length }), ...plain].join('\n') + '\n'));
+    const written = file({ deitySigils: true });
+    for (let i = 0; i < written.count; i++) expect(at(written, i), `step ${String(i)}`).toEqual([false, false]);
+    // An older file (no field, or false) keeps the header's Deity.
+    for (const old of [file({}), file({ deitySigils: false })]) expect([at(old, 1), at(old, 2)]).toEqual([[true, false], [true, true]]);
+    // With its sigils it goes by them, as without the field.
+    const events = lines();
+    const sigils = new StepScenes(replayOf(['HPR4', JSON.stringify({ kind: 'battlegrounds', summary: { mode: 'Battlegrounds', deityDbfId: 132532, deitySigils: true }, events: events.length }), ...events].join('\n') + '\n'));
+    expect(kinds(sigils).map((_, i) => at(sigils, i))).toEqual(kinds(game()).map((_, i) => at(game(), i)));
   });
 
   it("the tavern's EXHAUSTED 1 -> 0 (with a Discover between) never turns it over", () => {
@@ -559,13 +591,17 @@ describe("the Deity's medallion by the file's sigil (P1c; recording 156-166, 198
     };
     a.apply(obj(L, { attack: 2, health: 3, splat: 0 }));
     expect(digits()).toEqual([]);
-    a.apply(obj(L, { attack: 2, health: 3, splat: 1, hurt: 1 }));
+    // `hurt` is its size less 1 as it pops up (SCREEN_MS.deityProgress.pop).
+    a.apply(obj(L, { attack: 2, health: 3, splat: 1, hurt: 0.35 }));
     expect(digits()).toHaveLength(1);
     const big = new THREE.Vector3().setFromMatrixScale((digits()[0] as THREE.Object3D).matrix).x;
+    a.apply(obj(L, { attack: 2, health: 3, splat: 1, hurt: -0.52 }));
+    const small = new THREE.Vector3().setFromMatrixScale((digits()[0] as THREE.Object3D).matrix).x;
     a.apply(obj(L, { attack: 2, health: 3, splat: 1, hurt: 0 }));
     const p = new THREE.Vector3().setFromMatrixPosition((digits()[0] as THREE.Object3D).matrix);
     expect([p.x, p.z]).toEqual([0.002, -0.01]);
-    expect(big / new THREE.Vector3().setFromMatrixScale((digits()[0] as THREE.Object3D).matrix).x).toBeCloseTo(SCREEN_MS.deityProgress.from, 6);
+    const rest = new THREE.Vector3().setFromMatrixScale((digits()[0] as THREE.Object3D).matrix).x;
+    expect([big / rest, small / rest].map((v) => +v.toFixed(6))).toEqual([1.35, 0.48]);
     a.apply(obj(L, { attack: 2, health: 3, splat: 1, roll: 180, used: true }));
     expect(digits()).toEqual([]);
   });
