@@ -453,6 +453,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--out", type=Path, required=True, help="hs-assets folder")
     parser.add_argument("--cache", type=Path, default=None, help="index and downloads (default: <out>/.cache)")
     parser.add_argument("--jobs", type=int, default=4)
+    hs.add_lock_timeout(parser)
     args = parser.parse_args(argv)
 
     from hp_assets.build import BuildError
@@ -462,12 +463,15 @@ def main(argv: list[str] | None = None) -> int:
     try:
         guard(force=True)
         client = hs.open_client(args.game)
-        with hs.machine_lock():
+        with hs.step_lock(args.lock_timeout):
             guard(force=True)
             section = scene_into_pack(client, args.out, args.cache or args.out / ".cache", args.jobs, guard)
     except hs.ClientRunning as error:
         print(error, file=sys.stderr)
         return hs.EXIT_CLIENT_RUNNING
+    except hs.LockNotTaken as error:
+        print(error, file=sys.stderr)
+        return hs.EXIT_LOCK
     except (hs.ClientError, SceneError, MissingObject, BuildError) as error:
         print(error, file=sys.stderr)
         return 1

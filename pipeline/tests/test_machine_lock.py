@@ -157,6 +157,91 @@ def test_a_nested_lock_on_the_holding_thread_does_not_wait_for_itself():
         pass  # free again after the outer lock
 
 
+HOLD_IN_CHILD = """
+import ctypes, os, sys
+kernel32 = ctypes.WinDLL("kernel32")
+kernel32.CreateMutexW.restype = ctypes.c_void_p
+handle = kernel32.CreateMutexW(None, True, sys.argv[1])
+print(os.getpid(), flush=True)
+sys.stdin.read()
+"""
+
+LOCK_IN_CHILD = """
+import sys
+from hp_assets import client as hs
+try:
+    with hs.machine_lock(log=print, mutex=sys.argv[1]):
+        print("taken", flush=True)
+except hs.LockNotTaken as error:
+    print("refused:", error, flush=True)
+    sys.exit(hs.EXIT_LOCK)
+"""
+
+
+def test_a_long_wait_names_its_holder_is_told_again_and_gives_up_at_its_timeout():
+    """Review P2i m3: a child process holds the mutex; the wait says who holds it, says it again, and stops at
+    --lock-timeout instead of waiting for ever."""
+    import subprocess
+
+    mutex = name()
+    child = subprocess.Popen([sys.executable, "-c", HOLD_IN_CHILD, mutex], stdin=subprocess.PIPE,
+                             stdout=subprocess.PIPE, text=True)
+    try:
+        holder_pid = int(child.stdout.readline())
+        lines: list[str] = []
+        started = time.monotonic()
+        with pytest.raises(hs.LockNotTaken, match="--lock-timeout") as refused, \
+                hs.machine_lock(log=lines.append, mutex=mutex, timeout=2.5, repeat=1.0):
+            pytest.fail("the lock was taken while the child held it")
+        assert 2.4 < time.monotonic() - started < 10
+        assert len(lines) >= 2 and lines[0].startswith(f"Waiting for {mutex}")
+        assert lines[1].startswith(f"Still waiting for {mutex}")
+        assert all(f"process {holder_pid} (python" in line for line in lines), lines
+        assert "run-locked.ps1" in lines[0]
+        assert f"process {holder_pid}" in str(refused.value)
+    finally:
+        child.stdin.close()
+        child.wait(10)
+    with hs.machine_lock(log=lambda line: pytest.fail("the mutex was kept"), mutex=mutex):
+        pass  # the refused wait took nothing, and the child's ended hold left it free
+
+
+def test_a_step_whose_parent_holds_the_mutex_is_refused_at_once():
+    """Review P2i m3: the step run from a script that holds the mutex (the coordinator's wrapper, 2 h of waiting)
+    stops at once with exit code 3 and names the parent."""
+    import os
+    import subprocess
+
+    mutex = name()
+    holder = RawMutex(mutex)
+    holder.run()
+    assert holder.taken.wait(5)
+    try:
+        started = time.monotonic()
+        done = subprocess.run([sys.executable, "-c", LOCK_IN_CHILD, mutex], capture_output=True, text=True,
+                              timeout=120)
+        assert done.returncode == hs.EXIT_LOCK, done.stdout + done.stderr
+        assert "taken" not in done.stdout
+        assert f"held by process {os.getpid()}" in done.stdout and "a parent of this process" in done.stdout
+        assert time.monotonic() - started < 60
+    finally:
+        holder.let_go.set()
+
+
+def test_the_steps_say_in_help_that_they_take_the_mutex_and_offer_a_timeout(capsys):
+    from hp_assets import build, census
+    from hp_assets.renders import build as renders_build
+    from hp_assets.scene import build as scene_build
+    from hp_assets.text import build as text_build
+
+    for module in (build, census, renders_build, scene_build, text_build):
+        with pytest.raises(SystemExit):
+            module.main(["--help"])
+        shown = " ".join(capsys.readouterr().out.split())
+        assert "--lock-timeout" in shown and "Hearthpulse.LocalCheck" in shown, module.__name__
+        assert "would wait for itself" in shown, module.__name__
+
+
 def test_the_mutex_is_free_after_an_error_inside():
     mutex = name()
     with pytest.raises(RuntimeError), hs.machine_lock(log=lambda line: None, mutex=mutex):

@@ -272,18 +272,22 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--keys", type=Path, default=Path(__file__).resolve().parents[1] / "keys.toml")
     parser.add_argument("--only", default="", help="comma-separated keys for the sheets")
     parser.add_argument("--jobs", type=int, default=4)
+    hs.add_lock_timeout(parser)
     args = parser.parse_args(argv)
 
     guard = hs.ClosedGuard()
     try:
         guard(force=True)
         client = hs.open_client(args.game)
-        with hs.machine_lock():
+        with hs.step_lock(args.lock_timeout):
             guard(force=True)
             census(client, args, guard)
     except hs.ClientRunning as error:
         print(error, file=sys.stderr)
         return hs.EXIT_CLIENT_RUNNING
+    except hs.LockNotTaken as error:
+        print(error, file=sys.stderr)
+        return hs.EXIT_LOCK
     except hs.ClientError as error:
         print(error, file=sys.stderr)
         return 1

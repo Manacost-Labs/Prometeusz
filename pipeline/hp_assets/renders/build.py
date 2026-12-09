@@ -108,6 +108,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--jobs", type=int, default=4, help="encoding threads")
     parser.add_argument("--game", type=Path, default=None,
                         help="game folder for the golden cards' fonts and strings (default: from the registry)")
+    hs.add_lock_timeout(parser)
     args = parser.parse_args(argv)
 
     from hp_assets.build import BuildError
@@ -117,7 +118,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         build = live_pack(args.out, args.build)
         guard(force=True)
-        with hs.machine_lock():
+        with hs.step_lock(args.lock_timeout):
             guard(force=True)
             cache = args.cache or args.out / ".cache"
 
@@ -130,6 +131,9 @@ def main(argv: list[str] | None = None) -> int:
     except hs.ClientRunning as error:
         print(error, file=sys.stderr)
         return hs.EXIT_CLIENT_RUNNING
+    except hs.LockNotTaken as error:
+        print(error, file=sys.stderr)
+        return hs.EXIT_LOCK
     except (NoPack, RenderError, BuildError, ComposeError, TextError, hs.ClientError, OSError) as error:
         print(error, file=sys.stderr)
         return 1

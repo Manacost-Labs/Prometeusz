@@ -19,8 +19,12 @@ python -I pipeline/check_no_assets.py
 - `build` writes `<out>/.<build>.staging`, verifies it, swaps it in and only then updates `current.json`.
 - `--wiki-dir` (or `HP_WIKI_DIR`) points at Hearthpulse's `Assets/BgKeywords` for the two wiki fallbacks; `keys.toml`
   pins their sha256.
-- `build` and `census` hold the `Hearthpulse.LocalCheck` mutex (the one Hearthpulse's `tools/dev/check.ps1` uses), so
-  they wait for another heavy job on the same PC.
+- `build`, `census` and the `*.build` steps (`text`, `renders`, `scene`) take the `Hearthpulse.LocalCheck` mutex
+  themselves (the one Hearthpulse's `tools/dev/check.ps1` uses), so they wait for another heavy job on the same PC.
+  **Run them without a wrapper:** from a script that holds the mutex (`run-locked.ps1`, a wrapper of your own) the
+  step would wait for itself. A step whose parent process holds the mutex stops at once with exit code 3 and says
+  so; a wait names the holder (process id and name) and is told again every 5 minutes; `--lock-timeout <minutes>`
+  gives up after that long (exit code 3). `pytest` takes no mutex.
 - Client files are opened read-only, and only in the families the pipeline names.
 - `keys.toml` maps each pack key to client objects: `[keys.*]` flat images, `[models.*]` prefab nodes. `census` lists
   candidates with contact sheets and writes the object index that resolves references between bundles.

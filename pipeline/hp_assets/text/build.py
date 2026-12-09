@@ -84,6 +84,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--game", type=Path, default=None, help="game folder (default: from the registry)")
     parser.add_argument("--out", type=Path, required=True, help="hs-assets folder")
     parser.add_argument("--cache", type=Path, default=None, help="index (default: <out>/.cache)")
+    hs.add_lock_timeout(parser)
     args = parser.parse_args(argv)
 
     from hp_assets.build import BuildError
@@ -95,12 +96,15 @@ def main(argv: list[str] | None = None) -> int:
         client = hs.open_client(args.game)
         if not (args.out / client.build / "manifest.json").is_file():
             raise TextError(f"{args.out / client.build / 'manifest.json'} is missing: build the pack first")
-        with hs.machine_lock():
+        with hs.step_lock(args.lock_timeout):
             guard(force=True)
             section = text_into_pack(client, args.out, args.cache or args.out / ".cache", guard)
     except hs.ClientRunning as error:
         print(error, file=sys.stderr)
         return hs.EXIT_CLIENT_RUNNING
+    except hs.LockNotTaken as error:
+        print(error, file=sys.stderr)
+        return hs.EXIT_LOCK
     except (hs.ClientError, TextError, BuildError, OSError) as error:
         print(error, file=sys.stderr)
         return 1

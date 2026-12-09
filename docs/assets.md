@@ -1071,7 +1071,13 @@ particle systems outside `[effects]` (Mecanim curves on particles are listed in 
    folder and the pinned files are checked first, before the mutex wait). It waits for the `Hearthpulse.LocalCheck`
    mutex if another heavy job runs: a thread of its own waits without a timeout (since P2g; a wait cut into
    one-second slices lost its turn to whole waiters, QA P2g: 19 and 43 minutes), Ctrl+C still stops it; nested on
-   the thread that holds it, it does not wait again (review P2g m6). The first build of a client build indexes about 2.8 GB of bundles and reads
+   the thread that holds it, it does not wait again (review P2g m6). **`build`, `census` and every `*.build` step
+   take the mutex themselves: run them without a wrapper.** A script that holds it (`run-locked.ps1`, a wrapper of
+   your own) is another process, so the step would wait for itself (the coordinator's P2i build waited 2 h). Since
+   P2j (review P2i m3) a step whose parent process holds the mutex stops at once with exit code 3 and names it (the
+   owner from `NtQueryMutant`, the parents from a process snapshot); a wait names its holder (process id and name)
+   and is told again every 5 minutes; `--lock-timeout <minutes>` gives up after that long (exit code 3). `pytest`
+   takes no mutex. The first build of a client build indexes about 2.8 GB of bundles and reads
    2.4 GB of portrait bundles; a second run of the same build rewrites nothing.
 3. The build verifies the new pack before it replaces the live one; `python -m hp_assets.verify
    D:\HeartLens-main\hs-assets\<build>` checks it again. Windows cannot move a folder while a file in it is open: if a
