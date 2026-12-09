@@ -488,7 +488,7 @@ const OVAL = { x: 0.018, z: 0.022, a: 0.735, b: 0.975, band: 0.18, tip: 0.13 } a
 /**
  * The flare's texture widths around the oval (its streaks become a dozen broad tongues, 842-880) and across the band
  * (калибровка по видео, P4i; the state's `_UflareScale` 0.35 and `_VflareScale` 0.2 are widths in the client's
- * silhouette, not in this oval: with them the band's red was 17 % less than the video's at 858, with these 7 % more,
+ * silhouette, not in this oval: with them the band's red was 17 % less than the video's at 858, with these 3.5 % more,
  * P4k), and, without the pack's highlight table, how fast they stream out (its UV per second).
  */
 const FLARE = { around: 0.3, across: 0.35, speed: 0.6 } as const;

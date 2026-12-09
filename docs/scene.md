@@ -120,7 +120,7 @@ await scene.show(1, { animate: true, speed: 2 });   // resolves when the step's 
   motion). Its look is the minion's highlight state 47, `HighlightAutoAttackingInPlay` (`Card_Play_Ally`'s
   `HighlightState` table, P2i; P4k, `attackMaterial`): the flare is its `_FlareTex` (GenFX_Lines) at `_VflareSpeed` x
   0.15 UV/s (P4i's speed), its widths P4i's (the state's `_UflareScale` / `_VflareScale` are the silhouette's: with them
-  the band's red was 17 % less than the video's at 858, with P4i's 7 % more); the band is `_HiColor`
+  the band's red was 17 % less than the video's at 858, with P4i's 3.5 % more); the band is `_HiColor`
   x `_ColorIntensity` x `_Intensity` + `_Colorize` x 0.3, the tongues add `_Colorize` x `_FlareIntensity` (the program
   is not read: допущение; 0.3 калибровка по видео: the band's core at 858 and 870 is R 221-230 with G and B 0-28, this
   gives (222, 21, 25)). A pack
