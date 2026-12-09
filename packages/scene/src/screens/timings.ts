@@ -13,6 +13,11 @@ export const SCREEN_MS = {
    * are in (`first`), the next `each` later, the pick `pick` after the last swap (ours).
    */
   reroll: { first: 500, plate: 333, swap: 483, each: 900, pick: 600 },
+  /**
+   * Confirmed: the heroes not picked break up (`hero.choice.out`) 0.25 s after the step starts: the cards go from 7.6,
+   * the flakes and sparks show from 7.85 (frame 471; калибровка по видео).
+   */
+  choiceOut: 250,
   /** Confirmed: the other heroes, the banner and Confirm go within 0.1-0.15 s (7.6 -> 7.7 s)... */
   heroOut: 150,
   /** ...the picked hero waits... */

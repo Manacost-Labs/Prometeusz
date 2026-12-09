@@ -888,3 +888,35 @@ describe('the last round of QA K3b (Q9-Q11, m10-m13)', () => {
     expect(order('death#0')).toBeLessThan(3_600_000);
   });
 });
+
+describe('the heroes not picked break up after Confirm (`hero.choice.out`, P2i; recording 7.85-8.2; P4k)', () => {
+  const lines = ['C HERO - BG22_HERO_305,TB_BaconShop_HERO_01,BG20_HERO_102', 'c TB_BaconShop_HERO_01',
+    'E 1 L PLAY 0 TB_BaconShop_HERO_01 HERO HEALTH=30', 'T 1 10'];
+
+  it('one on each hero not picked, where it stood, 0.25 s into the step after the choice; none on the picked one', () => {
+    const replay = synthetic(lines);
+    const steps = new StepScenes(replay);
+    const out = fxEvents(steps.timeline(1), replay.steps[1] as BgStep, 1).filter((e) => e.effect === 'hero.choice.out');
+    expect(out.map((e) => e.key).sort()).toEqual(['screen:hero:0', 'screen:hero:2']);
+    for (const e of out) {
+      const o = steps.snapshot(0).objects[e.key] as Obj;
+      expect(e.start).toBe(250);
+      expect(e.place.at).toEqual([o.x, o.y, o.z]);
+    }
+    expect(fxEvents(steps.timeline(0), replay.steps[0] as BgStep, 0).some((e) => e.effect === 'hero.choice.out')).toBe(false);
+  });
+
+  it('loaded for a hero choice of several heroes only', () => {
+    expect(neededEffects(synthetic(lines)).has('hero.choice.out')).toBe(true);
+    expect(neededEffects(synthetic(['C HERO - TB_BaconShop_HERO_01', 'c TB_BaconShop_HERO_01', 'T 1 10'])).has('hero.choice.out')).toBe(false);
+    expect(neededEffects(fixtureReplay('battlegrounds-5th')).has('hero.choice.out')).toBe(false);
+  });
+
+  it('drawn over the dark of the hero choice (9 000 000), under its cards (10 000 000)', () => {
+    const world = new ParticleWorld({ texture: () => null, geometry: () => null });
+    world.warm([new EffectDef('hero.choice.out', effect([system()]), () => null)]);
+    const order = world.group.children.find((m) => m.name === 'hero.choice.out#0')?.renderOrder ?? 0;
+    expect(order).toBeGreaterThan(9_000_000);
+    expect(order).toBeLessThan(10_000_000);
+  });
+});

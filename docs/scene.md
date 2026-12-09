@@ -519,7 +519,10 @@ client's data:
   kept right of the token ("Заменить" shrinks into the room; P4i), the banner with the lobby's minion types under its title (the
   header's `summary.tribes`; the banner is no card: its `words` hold the picture's key, `cardAt` finds nothing there),
   Confirm grey until the pick and blue after it, the table darkened; after the pick the others go and the picked hero
-  comes down onto ours.
+  comes down onto ours. The heroes not picked break up where they stood (`hero.choice.out`, P2i: the DEATH spell of the
+  choice's actors, the frame's debris, glass shards and sparks) 0.25 s into the step after the choice, as the
+  recording's flakes and sparks show from 7.85 s (калибровка по видео); drawn over the dark (`ORDER_OVER_DIM`), as
+  they are bright over the dark table there.
 - **Rerolls and locked heroes** (the file's `H` lines, Hearthpulse P1b; P4k): `heroRerolls` reads the step's lines
   into the slots as offered, before each reroll and at the pick (the `C HERO`'s options; lines that end on other heroes,
   or miss a slot of the offer, are left out: the step is drawn as without them). Each offered hero's object carries its

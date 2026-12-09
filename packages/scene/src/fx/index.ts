@@ -70,6 +70,8 @@ export function neededEffects(replay: BgReplay): Set<string> {
       case 'Trigger': want.add('trigger'); break;
       default: break;
     }
+    // The hero choice: the heroes not picked break up after Confirm.
+    if (f.choice?.kind === 'HERO' && f.choice.options.length > 1) want.add('hero.choice.out');
     for (const c of f.cards) {
       if (c.type !== 'MINION') continue;
       want.add(c.golden ? 'summon.premium' : c.side === 'L' ? 'summon' : 'summon.opponent').add('buff');
