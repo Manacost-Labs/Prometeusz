@@ -465,3 +465,45 @@ def test_the_lobby_s_minion_types_are_one_picture_for_every_five_of_the_client_s
     assert text.minion_types_text(video) == "Aberrations, Demons, \nElementals, Quilboar, \nUndead"
     six = ["Beasts", "Demons", "Dragons", "Mechs", "Murlocs", "Pirates"]  # more than five types: 40 characters a line
     assert text.minion_types_text(six) == "Beasts, Demons, Dragons, Mechs, Murlocs, \nPirates"
+
+
+def test_a_caption_line_of_exactly_twenty_characters_does_not_break():
+    """Review P2i m2: the client breaks before a name once the line holds MORE than 20 characters (its loop tests
+    `length > 20`, read again in the 37.2 client for P2j); 154 of the 924 pictures of 37.2 depend on it."""
+    assert len("Beasts, Elementals, ") == 20
+    assert text.minion_types_text(["Beasts", "Elementals", "Mechs"]) == "Beasts, Elementals, Mechs"
+    assert len("Beasts, Elementalss, ") == 21
+    assert text.minion_types_text(["Beasts", "Elementalss", "Mechs"]) == "Beasts, Elementalss, \nMechs"
+    # the review's two captions of the client's strings (at >= 20 they would break one name earlier)
+    en = ["Aberrations", "Beasts", "Demons", "Elementals", "Mechs"]
+    assert text.minion_types_text(en) == "Aberrations, Beasts, \nDemons, Elementals, Mechs"
+    ru = ["Аберрации", "Драконы", "Звери", "Механизмы", "Элементали"]
+    assert text.minion_types_text(ru) == "Аберрации, Драконы, Звери, \nМеханизмы, Элементали"  # noqa: RUF001
+
+
+def test_each_minion_type_takes_the_client_s_string_of_its_race():
+    """Review P2i n2: all eleven tags of the client's race map (37.2), not only the two named otherwise."""
+    assert ALL_MINION_TYPE_TAGS == {
+        "ABERRATION": "GLOBAL_RACE_ABERRATION_BATTLEGROUNDS", "BEAST": "GLOBAL_RACE_PET_BATTLEGROUNDS",
+        "DEMON": "GLOBAL_RACE_DEMON_BATTLEGROUNDS", "DRAGON": "GLOBAL_RACE_DRAGON_BATTLEGROUNDS",
+        "ELEMENTAL": "GLOBAL_RACE_ELEMENTAL_BATTLEGROUNDS", "MECHANICAL": "GLOBAL_RACE_MECHANICAL_BATTLEGROUNDS",
+        "MURLOC": "GLOBAL_RACE_MURLOC_BATTLEGROUNDS", "NAGA": "GLOBAL_RACE_NAGA_BATTLEGROUNDS",
+        "PIRATE": "GLOBAL_RACE_PIRATE_BATTLEGROUNDS", "QUILBOAR": "GLOBAL_RACE_QUILBOARS_BATTLEGROUNDS",
+        "UNDEAD": "GLOBAL_RACE_UNDEAD_BATTLEGROUNDS",
+    }
+
+
+def test_the_key_names_the_types_in_ordinal_order_whatever_the_order_of_the_map():
+    """Review P2i n3: the scene's key (`minionTypesKey`) sorts the replay's types; the pipeline's must not lean on the
+    map being written in order."""
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(text, "MINION_TYPE_TAGS", dict(reversed(list(ALL_MINION_TYPE_TAGS.items()))))
+        reversed_keys = {key for key in text.wanted({}) if key.startswith("heroChoice.minionTypes.")}
+        shuffled = list(ALL_MINION_TYPE_TAGS.items())
+        shuffled = shuffled[5:] + shuffled[:5]
+        patch.setattr(text, "MINION_TYPE_TAGS", dict(shuffled))
+        shuffled_keys = {key for key in text.wanted({}) if key.startswith("heroChoice.minionTypes.")}
+    assert reversed_keys == shuffled_keys and len(shuffled_keys) == 462
+    for key in shuffled_keys:
+        races = key.removeprefix("heroChoice.minionTypes.").split(",")
+        assert races == sorted(races), key
