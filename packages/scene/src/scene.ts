@@ -70,6 +70,9 @@ export function fadeOf(playing: { tl: Timeline; t: number } | null): number {
   return playing && turn !== null ? crossfadeAlpha(playing.t - turn) : 0;
 }
 
+/** The time at the end of a step before a turn of the table whose frames are kept for its cross-fade (ms, x1 of the frames). */
+const KEEP_AHEAD = 50;
+
 /** How long past the kit the scene waits for the particles before its first step (AC8: on screen within 3 s). */
 export const FX_WAIT_MS = 1000;
 
@@ -839,6 +842,17 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
     }
     return fading(c.at, fade(shownAt));
   };
+  /**
+   * The last frames of a step whose next step turns the table at once (`VIDEO.boardSwap` is within a frame at x4), or the
+   * still frame before it: they are kept for its cross-fade, so the turn's frame draws the scene once (P4g), not again
+   * into a texture.
+   */
+  const turnsNext = (playing: { tl: Timeline; t: number } | null): boolean => {
+    const step = playback.step;
+    if (step + 1 >= steps.count) return false;
+    if (playing && playing.t < playing.tl.duration - KEEP_AHEAD * playback.speed) return false;
+    return boardTurnAt(steps.timeline(step + 1)) !== null;
+  };
   const draw = (now: number): void => {
     const reduced = playback.reducedMotion;
     fx?.draw(reduced || fxOff ? null : playback.fxClock ?? fxAt, playback.state.board, playback.speed >= 4);
@@ -846,7 +860,7 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
     const turn = playing ? boardTurnAt(playing.tl) : null;
     if (seekTurn && !playing) view.draw(seekTurn.before, pacer.time, [], 0, 0, null, true);
     view.draw(playback.state, reduced ? 0 : pacer.time, playback.marks, playback.marksAlpha(marksOn), playing ? fadeOf(playing) : seekTurn?.alpha ?? 0,
-      heroCard(now), playing !== null && turn !== null && playing.t < turn);
+      heroCard(now), playing !== null && turn !== null ? playing.t < turn : !reduced && turnsNext(playing));
   };
   const frame = (now: number): void => {
     raf = 0;

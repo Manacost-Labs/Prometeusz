@@ -258,6 +258,36 @@ describe('the board turn cross-fades only while a step plays (review P4d m1, m3)
     scene.dispose();
   });
 
+  it("the last frames of the step before a turn are kept for its cross-fade: at x4 the swap comes before the turn's first frame (P4n)", async () => {
+    const frames: ((now: number) => void)[] = [];
+    vi.stubGlobal('requestAnimationFrame', (cb: (now: number) => void) => { frames.push(cb); return frames.length; });
+    let now = 0;
+    vi.spyOn(performance, 'now').mockImplementation(() => now);
+    const kept: boolean[] = [];
+    const make = fakeView({ disposed: [], uploads: 0 });
+    const view: SceneDeps['view'] = (c, ctx) => ({ ...make(c, ctx), draw: (...a: unknown[]) => { kept.push(a[6] === true); } });
+    const o = { ...options(), reducedMotion: false };
+    const created = createSceneWith(canvas, o, { kit, view });
+    await vi.advanceTimersByTimeAsync(0);
+    images.fire(BOARD, 'load');
+    await vi.advanceTimersByTimeAsync(2500);
+    const scene = await created;
+    const steps = new StepScenes(o.replay);
+    const i = o.replay.steps.findIndex((s) => s.frame.kind === 'CombatStart');
+    const d = steps.duration(i - 1);
+    const tick = (at: number): boolean => { now = at; frames.at(-1)?.(at); return kept.at(-1) ?? false; };
+    void scene.show(i - 1, { animate: true, speed: 4 });
+    tick(1);
+    // Speed 4: the step's last 50 ms of the screen are kept, not before.
+    expect(tick(1 + (d - 4 * 80) / 4)).toBe(false);
+    expect(tick(1 + (d - 4 * 30) / 4)).toBe(true);
+    // A still step before the turn (a run that starts on it): its frame is kept too; one before another step is not.
+    void scene.show(i - 1, { animate: false, speed: 4 });
+    expect(tick(5000)).toBe(true);
+    void scene.show(i, { animate: false, speed: 4 });
+    expect(tick(5100)).toBe(boardTurnAt(steps.timeline(i + 1)) !== null);
+    scene.dispose();
+  });
   it('a played seek into a turn draws the table before the swap first (kept), then the frame with its cross-fade (the shots, P4n)', async () => {
     const frames: ((now: number) => void)[] = [];
     vi.stubGlobal('requestAnimationFrame', (cb: (now: number) => void) => { frames.push(cb); return frames.length; });

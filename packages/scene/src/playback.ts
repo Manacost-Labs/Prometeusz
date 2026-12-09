@@ -39,6 +39,13 @@ export class Playback {
     return this.anim !== null;
   }
 
+  /** The step on screen: the one animating, else the last one shown. */
+  get step(): number {
+    return this.anim?.step ?? this.current;
+  }
+
+  private current = 0;
+
   get reducedMotion(): boolean {
     return this.reduced;
   }
@@ -55,6 +62,7 @@ export class Playback {
     this.ended = null;
     const step = Math.min(Math.max(Math.trunc(i), 0), this.steps.count - 1);
     if (step < 0) return Promise.resolve();
+    this.current = step;
     this.marks = this.marksFor(step);
     if (!animate || this.reduced) {
       this.state = this.steps.snapshot(step);
