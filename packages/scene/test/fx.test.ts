@@ -760,7 +760,7 @@ describe('the lane: combat end, the second queue, what is loaded', () => {
     const coin = fxEvents(steps.timeline(i), replay.steps[i] as BgStep, i).find((e) => e.effect === 'coins.buy');
     // `Bacon_Purchase_AE_CoinThrow` throws its coin 0.35 s into `Coin Toss`; the recording's card is in the hand in
     // 2098-2102, the burst at Bob in 2114 (QA P4h).
-    expect(PART.buyCoin).toBe(230);
+    expect(PART.buyCoin).toBe(197);
     expect(coin?.start).toBe(PART.buyFlight + PART.buyCoin - 350);
   });
 
@@ -918,5 +918,16 @@ describe('the heroes not picked break up after Confirm (`hero.choice.out`, P2i; 
     const order = world.group.children.find((m) => m.name === 'hero.choice.out#0')?.renderOrder ?? 0;
     expect(order).toBeGreaterThan(9_000_000);
     expect(order).toBeLessThan(10_000_000);
+  });
+});
+
+describe('systems the recording does not show (NOT_SEEN; QA P4i "yellow haze", P4k)', () => {
+  it("a hero's hit of 5-14 without its big soft orange motes: the flare, spike, streaks and debris stay", () => {
+    const paths = ['FX_Ally_Attack_Impact_PREFAB/FX_Debris1_new', 'FX_Ally_Attack_Impact_PREFAB/FX_Debris1_new/FX_Sparks2_new',
+      'FX_Ally_Attack_Impact_PREFAB/FX_Debris1_new/FX_Sparks1_new', 'FX_Ally_Attack_Impact_PREFAB/FX_Debris1_new/FX_Flare1_new'];
+    const def = new EffectDef('hero.impact', effect(paths.map((path) => system({ path }))), () => null);
+    expect(def.drawn).toEqual([true, false, true, true]);
+    // A minion's impact keeps them (its motes are not the hero's socket).
+    expect(new EffectDef('impact', effect(paths.map((path) => system({ path }))), () => null).drawn).toEqual([true, true, true, true]);
   });
 });

@@ -457,7 +457,11 @@ Where the recording and the client's data part, the scene follows the recording 
   hs-assets-next), with the clip's wobble (`SPAWN_IN_TURN`: one of its three variants per offer by the card's id, where
   the FSM draws at random; P4i); not the dust at 0.8 s (none in 659.3-660.5).
 - `hero.death`'s dust wave, rubble, glowing debris and the smoke left on the crater are not drawn (`NOT_SEEN`,
-  `fx/world.ts`): 880.25-881.15 shows the debris, the flare and a few sparks only.
+  `fx/world.ts`): 880.25-881.15 shows the debris, the flare and a few sparks only. A hero's hit of 5-14 draws no big
+  soft orange motes falling under the socket (`hero.impact`'s `FX_Sparks2_new`, 2 s): the table is clean there from
+  +300 in the recording (231.95, 545.57, 879.75); they were QA P4i's "yellow haze" (+100..+765; P4k).
+- A purchase's coin bursts at Bob 0.2 s after the card is in the hand (`PART.buyCoin` 197: калибровка по видео, 2100
+  -> 2112; P4i's 230 was 33 ms late, QA P4i; P4k).
 - The `material` op (the triple's glow `_Intensity`) is not drawn: its glow is the particles of `triple.merge/spawn`.
 - A triple's copies are matched by cards.json (the normal card whose `golden` the hand card is), else by `<id>_G`.
 - The attacker's outline is the card's oval, not the client's silhouette (code), in the recording's red.

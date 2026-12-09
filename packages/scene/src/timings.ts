@@ -261,9 +261,10 @@ export const PART = {
   buyFlight: 250,
   /**
    * A purchase's coin (`coins.buy`) leaves our hero this long after the bought card's flight is over: it bursts at Bob
-   * 0.23 s after the card is in the hand (QA P4h: the card in 2098-2102, the burst 2114; P4i).
+   * 0.2 s after the card is in the hand (QA P4h: the card in 2098-2102, the burst 2112-2114; P4i had 230, the burst 33 ms
+   * late by QA P4i: калибровка по видео, P4k).
    */
-  buyCoin: 230,
+  buyCoin: 197,
   /** A sale's coin (`coins.sell`: 0.3 s from Bob to our hero) lands: the gold changes then (P2g data). */
   sellCoin: 300,
   playFlight: 350,

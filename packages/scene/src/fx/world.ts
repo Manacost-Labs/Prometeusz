@@ -38,10 +38,14 @@ function lodSystem(key: string, sys: Sys): boolean {
 
 /**
  * Systems the recording does not show: a knocked-out hero (879.73-881.15) has its flare, a few sparks and the debris
- * of its frame and portrait, none of the dust wave, the rubble, the glowing debris or the smoke left on the crater.
+ * of its frame and portrait, none of the dust wave, the rubble, the glowing debris or the smoke left on the crater. A
+ * hero's hit of 5-14 has its flare, spike and streaks, but none of the big soft orange motes that fall under the socket
+ * for 2 s (`FX_Sparks2_new`: the table is clean from +300 at 231.95, 545.57 and 879.75; ours showed them +100..+765, QA
+ * P4i "yellow haze"; P4k).
  */
 const NOT_SEEN: Readonly<Record<string, RegExp>> = {
   'hero.death': /\/(FX_DustWave1_new|FX_Rubble1|FX_GlowDebris|FX_SmokeStay)$/,
+  'hero.impact': /\/FX_Sparks2_new$/,
 };
 
 /** A system drawn as the recording shows it rather than as its data: its bursts' count, its size, its colour. */
