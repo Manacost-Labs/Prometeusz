@@ -572,7 +572,7 @@ client's data:
   - **Progress** (`attack` / `health`: `QUEST_PROGRESS` / `QUEST_PROGRESS_TOTAL`, 0-99): as it rises the medallion shows
     "2/3" at `ProgressText` in the pack's digits (Belwe with its black outline, the client's `Belwe_Outline`), 1.35 times
     its size for 100 ms, then at its size, gone after 1.1 s (`SCREEN_MS.deityProgress`; калибровка по видео: 198.9 ->
-    200.0 s, 33 px high; 858.5, 866.0 and 867.5-868.0 shorter, a new number taking over). In the object's `splat` (shown)
+    200.0 s, "2/3" 42 x 27 px; 858.5, 866.0 and 867.5-868.0 shorter, a new number taking over). In the object's `splat` (shown)
     and `hurt` (its grow), 0 in every snapshot; on into the next step (lane `tail`); not faded by the next attack as a
     damage splat is. Hidden while the medallion faces down.
   - Not drawn, for want of data: the yellow burst as it awakes (`FX_StarBurst`, 156.9-157.7, 869.0), the red ring and

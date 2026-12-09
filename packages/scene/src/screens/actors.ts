@@ -255,10 +255,10 @@ class ArmorDigits {
 /**
  * The Deity's progress over its medallion (P1c), "2/3" in the pack's digits (the client's Belwe with its black outline,
  * as `ProgressText`'s `Belwe_Outline`) at `ProgressText`: shown by `splat`, `hurt` its grow; only while the medallion
- * faces up (turned over, the number would show through it). One em is `PROGRESS_PX` of the recording at the secret
- * zone (калибровка по видео: the number 33 px high, 198.9-200.0).
+ * faces up (turned over, the number would show through it), centred on the medallion. One em is `PROGRESS_PX` of the
+ * recording at the secret zone (калибровка по видео: "2/3" 42 x 27 px over the 64-px medallion, 199.0).
  */
-const PROGRESS_PX = 46;
+const PROGRESS_PX = 38;
 
 class ProgressDigits {
   readonly mesh: THREE.Mesh;
@@ -277,7 +277,7 @@ class ProgressDigits {
     this.at = new THREE.Matrix4().makeRotationX(Math.PI / 2);
     if (at) {
       const p = new THREE.Vector3().setFromMatrixPosition(at);
-      this.at.setPosition(p.x, p.y + 0.1, p.z);
+      this.at.setPosition(p.x, p.y, p.z);
     }
     this.mesh.matrix.copy(this.at);
     this.mesh.renderOrder = ORDER.text;
