@@ -187,6 +187,18 @@ class Folder {
       case 'V':
         this.tag(t);
         return;
+      case 'H': {
+        // `H slot card left price lock` (P1b): no step, a change of the hero choice's step. The C# folder skips it.
+        const slot = int(t[1]);
+        const cardId = t[2];
+        const left = small(t[3]);
+        const price = small(t[4]);
+        const lock = t[5];
+        if (slot === undefined || slot < 1 || slot > limits.options || cardId === undefined || !CARD_ID.test(cardId)
+          || left === undefined || price === undefined || (lock !== '0' && lock !== '1')) return;
+        this.changes.push({ kind: 'heroSlot', slot, cardId, left, price, locked: lock === '1' });
+        return;
+      }
       case 'L': {
         const slot = int(t[1]);
         const heroCardId = t[3];
@@ -440,6 +452,15 @@ function isChoiceKind(s: string | undefined): s is BgChoice['kind'] {
 /** A replay id or `-` (0); a missing token is 0 as well. */
 function optionalId(s: string | undefined): number | undefined {
   return s === undefined || s === '-' ? 0 : int(s);
+}
+
+/** A card id as the format writes it. */
+const CARD_ID = /^[A-Za-z0-9_]{1,64}$/;
+
+/** A small number of the grammar (`left`, `price`): 0 to 99. */
+function small(s: string | undefined): number | undefined {
+  const n = int(s);
+  return n !== undefined && n >= 0 && n <= 99 ? n : undefined;
 }
 
 /** A tag value: what does not read as a number is 0 (`int.TryParse` in C#). */

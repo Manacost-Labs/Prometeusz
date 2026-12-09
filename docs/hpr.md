@@ -42,6 +42,11 @@ The checks go in that order: size, format line, header, kind, steps; the text is
 its own. Typed in it: `mode`, `heroCardId`, `placement` and `tribes`, the lobby's minion types of a Battlegrounds game
 (`BEAST`, `DEMON`, …, empty when the app did not read them; null as no types), in the file's order: a reader that
 needs one (the scene's picture key) sorts them itself (ordinal). One of another shape makes the file no replay.
+Also typed: the lobby's Deity, `deityDbfId` (the game entity's `BACON_GLOBAL_OLD_GOD_DBID`) and `deityCardId` (its
+card id when the app's card data knew it), written by Hearthpulse from P1b on and absent in older files and in a lobby
+without a Deity. Unlike the fields above, a Deity field of another form (a dbf id that is no integer of 1 to
+2^31 - 1, a card id outside `[A-Za-z0-9_]{1,64}`) is left out and the file reads: the app added them without a new
+format version.
 
 ## Frames
 
@@ -73,6 +78,7 @@ order. So the clean-up after `f` (hero damage, the opponent's cards leaving) ope
 | `V n TAG v` | `tag` |
 | `V L TAG v` | `player` (gold: `RESOURCES`, `RESOURCES_USED`, `TEMP_RESOURCES`; `PLAYER_TECH_LEVEL`) |
 | `L slot side hero place health armor tier` | `leader` |
+| `H slot card left price lock` | `heroSlot` (`slot` 1-16, `left` and `price` 0-99, `locked` for `lock` 1): a slot of our hero choice (P1b; only in a lobby with hero rerolls or a locked hero). All of them come before the `C HERO`, so they are changes of the hero choice's step: every slot as offered, then the slots a reroll changed (the token's number is global, so a reroll rewrites every slot), then the ones at the pick. No frame changes: the frames stay those of Hearthpulse's folder, which skips the line |
 
 Step lines and `c` are no changes. A line about a card that is not shown (`X`, `Y`, `Z`, `V n`) changes nothing and
 is no change.
@@ -122,6 +128,8 @@ options is a damaged line, and a choice keeps at most 16 picks. The owner's real
 - `formats.test.ts` (AC3): every row of the table above, gzip, CRLF, the event count, damaged lines, the limits and
   files built to break them (a gzip bomb, too many cards, rows, picks).
 - `changes.test.ts` (AC4): the changes of the fixture's steps and the rebuild of every frame from them.
+- `hero-choice.test.ts`: `H` lines (the example of Hearthpulse's docs, damaged ones, none) and the Deity's fields
+  (as written, absent, of another form).
 - `parse.bench.ts` (AC14): `npm run -w @hearthpulse/hpr bench` parses a generated game of 3000+ steps and prints the
   median; the test fails above 150 ms. Not part of `check`.
 
