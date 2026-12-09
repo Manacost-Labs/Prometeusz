@@ -457,6 +457,28 @@ stop = "Death"
 prefab = "Card_Play_Hero_Death"
 why = "P2i: the heroes not chosen leave the hero choice after Confirm (video 7.85-8.2 s: white flat shards and cyan streaks where the other three cards stood). The client's code starts the DEATH spell of each hero choice actor it does not keep (MulliganManager, alternate mulligan actors); Bacon_Leaderboard_Hero's spell table (Card_Play_Bacon_Hero_SpellTable) gives DEATH (type 5) this prefab: the hero frame's debris (FX_SubFrameHeroDebris), glass shards and HeroTrace sparks"
 
+# P2k: the Deity's medallion (actors.hero.deity) plays its own systems: the actor's root is a BaconTriggerProgressSpell
+# whose FSM the game drives. The scene places these effects at the medallion like the actor.
+[effects."hero.deity.action"]
+prefab = "Card_Play_Hero_Deity_Sigil"
+play = "Action"
+only = ["FX_StarBurst"]
+why = "P2k: the yellow flash on the medallion (video 156.9-157.7 when it awakes, 199.3-199.9 under 2/3, 869.0). Every OBJECTIVE trigger of the sigil (Power.log: TriggerKeyword=OBJECTIVE, the block that raises QUEST_PROGRESS and on the last one sets EXHAUSTED) makes ObjectiveSpellController send ACTION: Starburst plays FX_StarBurst, ShowText scales ProgressText up in 0.4 s, HideText (a sequence state) holds it 0.75 s, shrinks it in 0.2 s, waits 0.2 s and switches it off"
+
+[effects."hero.deity.birth"]
+prefab = "Card_Play_Hero_Deity_Sigil"
+play = "Birth"
+only = ["RootShadowVFX"]
+why = "P2k: the medallion appearing. The code sends BIRTH when the sigil comes into the secret zone (Card.ShowSecretQuestBirth): Spawn hides Card_InPlay_Trigger for 0.5 s, Activate shows it with Deity_Medallion and plays RootShadowVFX with its children (a violet glow, dark violet to red-orange nightmare motes, fel motes); one burst each, nothing loops"
+
+[effects."hero.choice.banner.motes"]
+prefab = "Mulligan_Banner_Choose"
+include_inactive = ["BannerBacon"]
+exclude = ["BannerMulligan", "BannerBaconMagicItems", "AlgalonsVisionContent", "BannerMurlocHolmes", "BannerSuspicious", "BannerHearthstoneAnomaly", "Card_Banner_BG_Anomaly", "*Medalion", "DeityMedallion"]
+only = ["FX_Anomaly_FloatyMotes"]
+hold = true
+why = "P2k: the violet haze over the hero choice's banner (video 0:02-7.8). Banner.SetBaconBannerText (MulliganManager, Battlegrounds) switches BannerBacon on (m_bannerBaconAnomaly) and the default banner off; FX_Anomaly_FloatyMotes and its two GasyMotes play on awake and loop while the banner shows: the scene stops them when it goes"
+
 [effects."hero.death"]
 prefab = "Card_Play_Hero_EndGame_Lose_Impact"
 play = "Action"

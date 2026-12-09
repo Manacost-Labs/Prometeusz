@@ -179,6 +179,35 @@ def test_a_render_to_texture_and_a_highlight_render_keep_their_fields_with_node_
     assert silhouette["fields"]["m_SilouetteRenderSize"] == 1.0
 
 
+def test_a_rotate_over_time_and_the_sigil_progress_spell_keep_their_fields(tmp_path):
+    """P2k: the bought coin (37.2 `Bacon_Purchase_AE_CoinThrow/GameObjectContainer/Coin_mesh`) is turned every frame
+    by RotateOverTime, which is not in its FSM; the Deity sigil's BaconTriggerProgressSpell says how its text reads."""
+    unity = FakeUnity()
+    _, root = unity.node("Bacon_Purchase_AE_CoinThrow", None)
+    coin_go, _ = unity.node("Coin_mesh", root, rotation=(0.0, 0.0, 0.778645, 0.627464))
+    unity.component(coin_go, "MonoBehaviour", {
+        "m_Enabled": 1, "RotateSpeedX": 600.0, "RotateSpeedY": 100.0, "RotateSpeedZ": 100.0, "RandomStartX": 1,
+        "RandomStartY": 1, "RandomStartZ": 0}, script="RotateOverTime")
+    unity.component(coin_go, "MonoBehaviour", {"m_Enabled": 1, "Speed": 1.0}, script="SomethingElse")
+    sigil_go, sigil = unity.node("Card_Play_Hero_Deity_Sigil", None)
+    text_go, _ = unity.node("ProgressText", sigil)
+    unity.component(sigil_go, "MonoBehaviour", {"m_Enabled": 1, "m_ProgressText": pptr(text_go), "m_StayUp": 0,
+                                                "m_UseQuestProgressTags": 1}, script="BaconTriggerProgressSpell")
+    pool = Pool(unity, lambda obj: unity.name_of(obj), tmp_path, texture_webp, read_mesh=unity.read_mesh)
+    walker = PrefabWalker(unity, pool)
+    coin = walker.walk(unity.file.objects[root], Part("Bacon_Purchase_AE_CoinThrow"))
+    rotate = next(b for b in coin.behaviours if b["class"] == "RotateOverTime")
+    assert rotate["path"] == "Bacon_Purchase_AE_CoinThrow/Coin_mesh" and rotate["enabled"]
+    assert {k: v for k, v in rotate["fields"].items() if k != "m_Enabled"} == {
+        "RotateSpeedX": 600.0, "RotateSpeedY": 100.0, "RotateSpeedZ": 100.0, "RandomStartX": 1, "RandomStartY": 1,
+        "RandomStartZ": 0}
+    assert "fields" not in next(b for b in coin.behaviours if b["class"] == "SomethingElse")
+    spell = next(b for b in walker.walk(unity.file.objects[sigil], Part("Card_Play_Hero_Deity_Sigil")).behaviours
+                 if b["class"] == "BaconTriggerProgressSpell")
+    assert spell["fields"]["m_UseQuestProgressTags"] == 1 and spell["fields"]["m_StayUp"] == 0
+    assert spell["fields"]["m_ProgressText"] == {"node": "Card_Play_Hero_Deity_Sigil/ProgressText"}
+
+
 def test_a_part_that_does_not_animate_leaves_its_animators_out(tmp_path):
     """P2i: the deity sigil plays the hero trigger's controller, whose clips move nodes only that prefab has."""
     unity = FakeUnity()

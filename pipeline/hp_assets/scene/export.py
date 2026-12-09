@@ -79,6 +79,9 @@ READ_BEHAVIOURS = {
     # P2j: the silhouette an outline is cut by (its root, render and clip sizes; shaders.json `silhouette`), and a
     # part drawn into a texture first (freeze's wipe: `Root/Offscreen` seen from above, shown on `PlaySurface_*`)
     "HighlightRender", "RenderToTexture",
+    # P2k: what turns a node every frame (the bought and sold coin tumbles in flight), and the Deity sigil's progress
+    # spell (whether its text reads QUEST_PROGRESS + 1 / QUEST_PROGRESS_TOTAL)
+    "RotateOverTime", "BaconTriggerProgressSpell",
 }
 # Behaviours whose material references go into the pool (`{"material": id}`) instead of a label: the scene draws them.
 # HighlightState: the outline material of each actor state; the attacker in Battlegrounds combat wears state 47,

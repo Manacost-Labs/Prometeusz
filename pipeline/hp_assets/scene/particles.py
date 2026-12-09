@@ -911,6 +911,11 @@ class EffectBuilder:
             # no FSM: the Spell plays every system when the game starts it (impacts: R5, all at the hit)
             runs[None] = ({"ops": [{"t": 0.0, "op": "play", "node": root, "children": True, "state": None}],
                            "states": [], "end": 0.0, "waits": None, "until": "none"}, None)
+        # include_inactive: nodes off in the prefab that the game's code switches on before the effect starts (P2k: the
+        # hero choice's Battlegrounds banner, Banner.m_bannerBaconAnomaly): an `active` op each, first in `setup`
+        setup_ops = [{"op": "active", "node": t["path"], "value": True, "children": False, "by": "code"}
+                     for t in instance.transforms
+                     if not t["active"] and matches(t["path"].rsplit("/", 1)[-1], part.include_inactive)] + setup_ops
         transforms = apply_ops(instance.transforms, setup_ops)  # the pose at t = 0
         world = matrices(transforms)
         reader = EffectReader(self.unity, self.pool, instance, self.shader_state)

@@ -152,3 +152,14 @@ def test_a_variable_flag_without_a_name_is_none_not_a_value():
     tree = {"fsm": {"states": [{"name": "S", "transitions": [], "actionData": data}]}}
     action = fsm_json(tree, names)["states"][0]["actions"][0]
     assert action["params"] == {"speed": {"none": True}, "id": {"none": True}, "delay": {"none": True}}
+
+
+def test_a_sequence_state_says_so_and_the_others_carry_no_flag():
+    """P2k: PlayMaker's `isSequence` (37.2: the Deity sigil's HideText) runs a state's actions one after another; only
+    such a state gets `sequence`, the others stay as they were (fsm.json does not grow)."""
+    tree = taunt_birth()
+    tree["fsm"]["states"][1]["isSequence"] = 1
+    tree["fsm"]["states"][0]["isSequence"] = 0
+    idle, birth = fsm_json(tree, names)["states"]
+    assert birth["sequence"] is True and "sequence" not in idle
+    assert "sequence" not in fsm_json(taunt_birth(), names)["states"][1]

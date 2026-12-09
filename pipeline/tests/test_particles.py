@@ -4,6 +4,7 @@ properties; an FSM that plays, shows, moves and stops systems. No client is read
 
 import json
 import struct
+import tomllib
 from types import SimpleNamespace
 
 import pytest
@@ -1055,3 +1056,153 @@ def test_verify_reports_a_wrong_version(built):
     check = Check(root)
     check_scene(check, {**section, "particles": {**section["particles"], "sha256": sha256_hex(data)}}, BUILD)
     assert check.problems == ["particles version is 2, expected 1"]
+
+
+def hide_text(sequence: bool) -> dict:
+    """Shaped like 37.2 `Card_Play_Hero_Deity_Sigil` ShowText -> HideText: HideText waits 0.75 s (no event), shrinks
+    the progress text in 0.2 s, waits 0.2 s and switches it off, one after another (`sequence`)."""
+    text = {"node": "S/RootObject/ProgressText"}
+    hide = {"name": "HideText", "transitions": [{"event": "FINISHED", "to": "Idle"}], "actions": [
+        {"action": "Wait", "enabled": True, "params": {"time": 0.75, "finishEvent": None}},
+        {"action": "iTweenScaleTo", "enabled": True,
+         "params": {"gameObject": text, "vectorScale": [0.0, 0.0, 0.0], "time": 0.2, "delay": 0.0, "easeType": 1}},
+        {"action": "Wait", "enabled": False, "params": {"time": 5.0, "finishEvent": None}},  # off: no time
+        {"action": "Wait", "enabled": True, "params": {"time": 0.2, "finishEvent": None}},
+        {"action": "ActivateGameObject", "enabled": True,
+         "params": {"gameObject": text, "activate": False, "recursive": True}}]}
+    if sequence:
+        hide["sequence"] = True
+    return {"name": "Sigil", "start": "Idle", "global": [{"event": "Action", "to": "ShowText"}], "states": [
+        {"name": "Idle", "transitions": [], "actions": []},
+        {"name": "ShowText", "transitions": [{"event": "FINISHED", "to": "HideText"}], "actions": [
+            {"action": "iTweenScaleTo", "enabled": True,
+             "params": {"gameObject": text, "vectorScale": [1.0, 1.0, 1.0], "time": 0.4, "delay": 0.0,
+                        "easeType": 30}}]},
+        hide]}
+
+
+def test_a_sequence_state_runs_its_actions_one_after_another():
+    """P2k: the sigil's progress shows 0.4 s up + 0.75 s + 0.2 s down, off at 1.55 s; run all at once (PlayMaker's
+    default) the same actions would switch it off as HideText starts and end at its longest Wait."""
+    result = fsm_source.timeline(hide_text(True), "Action", "S")
+    assert result["states"] == [["ShowText", 0.0], ["HideText", 0.4], ["Idle", 1.55]]
+    assert [(op["t"], op["op"]) for op in result["ops"]] == [(0.0, "scale"), (1.15, "scale"), (1.55, "active")]
+    assert "delay" not in result["ops"][1] and result["ops"][1]["time"] == 0.2
+    flat = fsm_source.timeline(hide_text(False), "Action", "S")
+    assert flat["states"] == [["ShowText", 0.0], ["HideText", 0.4], ["Idle", 1.15]]
+    assert [(op["t"], op["op"]) for op in flat["ops"]] == [(0.0, "scale"), (0.4, "scale"), (0.4, "active")]
+    state = hide_text(True)["states"][2]
+    assert fsm_source.state_length(state) == pytest.approx(1.15)
+    assert [start for _, start in fsm_source.sequence(state)[0]] == pytest.approx([0.0, 0.75, 0.95, 1.15])
+    state["actions"][0]["params"]["finishEvent"] = "FINISHED"  # a Wait that sends its event leaves the state
+    assert fsm_source.sequence(state)[1] == 0.75 and fsm_source.state_ops(state, "S") == []
+    tween = {**state["actions"][1], "params": {**state["actions"][1]["params"], "delay": 0.1}}
+    state["actions"] = [{"action": "Wait", "enabled": True, "params": {"time": 0.5}}, tween]
+    assert fsm_source.state_ops(state, "S")[0]["delay"] == 0.6  # its own delay after the actions before it
+    assert fsm_source.state_length(state) == pytest.approx(0.8)
+    clip = {"action": "AnimationPlaythroughAction", "enabled": True,
+            "params": {"m_GameObject": {"node": "S/RootObject"}, "m_AnimName": "Flip"}}
+    play = {"action": "ParticlePlayAction", "enabled": True,
+            "params": {"m_GameObject": {"node": "S/RootObject/FX"}, "m_IncludeChildren": False}}
+    fsm = {"name": "Q", "start": "I", "global": [{"event": "Action", "to": "Q"}], "states": [
+        {"name": "I", "transitions": [], "actions": []},
+        {"name": "Q", "transitions": [], "actions": [clip, play], "sequence": True}]}
+    timed = fsm_source.timeline(fsm, "Action", "S", clip_length=lambda name, target: {"Flip": 0.5}.get(name))
+    assert [(op["t"], op["op"]) for op in timed["ops"]] == [(0.0, "anim"), (0.5, "play")]  # after its clip
+    assert timed["end"] == 0.5
+
+
+def test_the_p2k_effects_are_the_medallion_s_and_the_banner_s_systems():
+    """P2k: the data choices of scene.toml (docs/assets.md "The medallion's systems", "The banner's violet haze"):
+    the flash on the sigil's ACTION, its appearance on BIRTH, the banner's motes switched on by the code and held."""
+    spec = tomllib.loads(scene_build.SPEC_FILE.read_text(encoding="utf-8"))["effects"]
+    action, birth, motes = (spec[k] for k in ("hero.deity.action", "hero.deity.birth", "hero.choice.banner.motes"))
+    assert (action["prefab"], action["play"], action["only"]) == ("Card_Play_Hero_Deity_Sigil", "Action",
+                                                                  ["FX_StarBurst"])
+    assert (birth["prefab"], birth["play"], birth["only"]) == ("Card_Play_Hero_Deity_Sigil", "Birth",
+                                                               ["RootShadowVFX"])
+    assert (motes["prefab"], motes["include_inactive"], motes["only"], motes.get("hold")) == (
+        "Mulligan_Banner_Choose", ["BannerBacon"], ["FX_Anomaly_FloatyMotes"], True)
+    assert "BannerBacon" not in motes["exclude"] and "BannerMulligan" in motes["exclude"]
+    for entry in (action, birth, motes):
+        particles.effect_spec("p2k", entry)  # no unknown field
+
+
+def test_an_ease_color_eases_its_colour_variable_after_its_delay():
+    """P2k, shaped like 37.2 freeze (`Bacon_FreezeMinions_AE_OpponentSide` Action 3): after 2 s RenderPlaneAlpha
+    eases from (0.396, 0.561, 0.882, 0.502) to (0, 0, 0, 0.502) in 1 s (easeOutCubic) while SetMaterialColor puts
+    it on the wipe's surface every frame; the state lasts the ease."""
+    alpha = {"var": "RenderPlaneAlpha", "value": [0.396078, 0.560784, 0.882353, 0.501961]}
+    fsm = {"name": "Freeze", "start": "S", "global": [{"event": "Birth", "to": "A"}], "states": [
+        {"name": "S", "transitions": [], "actions": []},
+        {"name": "A", "transitions": [{"event": "FINISHED", "to": "B"}], "actions": [
+            {"action": "Wait", "enabled": True, "params": {"time": 0.683333}}]},
+        {"name": "B", "transitions": [{"event": "FINISHED", "to": "S"}], "actions": [
+            {"action": "EaseColor", "enabled": True,
+             "params": {"fromValue": alpha["value"], "toValue": [0.0, 0.0, 0.0, 0.501961], "colorVariable": alpha,
+                        "time": 1.0, "speed": {"none": True}, "delay": 2.0, "easeType": 4, "reverse": False,
+                        "finishEvent": "FINISHED"}},
+            {"action": "SetMaterialColor", "enabled": True,
+             "params": {"gameObject": {"node": "F/Surface"}, "materialIndex": 0, "namedColor": "_Color",
+                        "color": alpha, "everyFrame": True}},
+            {"action": "EaseColor", "enabled": False,
+             "params": {"fromValue": [1, 1, 1, 1], "toValue": [0, 0, 0, 0], "colorVariable": alpha, "time": 9.0}}]}]}
+    result = fsm_source.timeline(fsm, "Birth", "F")
+    ease, surface = sorted(result["ops"], key=lambda op: op["op"])
+    assert ease == {"t": 2.683333, "op": "color", "var": "RenderPlaneAlpha", "from": alpha["value"],
+                    "to": [0.0, 0.0, 0.0, 0.501961], "time": 1.0, "ease": 4, "state": "B"}
+    assert (surface["t"], surface["prop"], surface["value"], surface["everyFrame"]) == (
+        0.683333, "_Color", alpha, True)
+    assert result["states"] == [["A", 0.0], ["B", 0.683333], ["S", 3.683333]]  # B lasts its ease: 2 s + 1 s
+    reverse = {"action": "EaseColor", "params": {"colorVariable": alpha, "reverse": True, "time": 1.0}}
+    assert fsm_source.node_op(reverse, "F")["reverse"] is True
+    assert fsm_source.node_op({"action": "EaseColor", "params": {"colorVariable": [1, 1, 1, 1]}}, "F") is None
+
+
+def banner_prefab(unity: FakeUnity, rows: list, ids: dict) -> None:
+    """`FX_Test_Banner`, shaped like 37.2 `Mulligan_Banner_Choose`: the Battlegrounds banner `BannerBacon` ships
+    inactive (the code switches it on), its motes play on awake and loop; another banner's motes stay out."""
+    texture = unity.texture("GenFX_LightMotes1", size=(4, 4))
+    additive = shader(unity, "Hero/Additive/Additive", ["_TintColor", "_MainTex"])
+    motes = material(unity, "Motes_mat", additive, texture, colors={"_TintColor": (0.7, 0.1, 1.0, 1.0)})
+    _, root = unity.node("FX_Test_Banner", None)
+    _, bacon = unity.node("BannerBacon", root, active=False)
+    _, banner = unity.node("Banner", bacon)
+    _, other = unity.node("BannerMulligan", root)
+    for parent in (banner, other):
+        go, _ = unity.node("FX_Motes", parent)
+        unity.component(go, "ParticleSystem", particle_system(
+            looping=True, playOnAwake=True, EmissionModule={"rateOverTime": mmc(40.0), "m_BurstCount": 0,
+                                                            "m_Bursts": []}))
+        unity.component(go, "ParticleSystemRenderer", renderer(motes, mode=2))
+    rows.append(Row(BUNDLE, "Prefab", "FX_Test_Banner", root, 0, 0, ""))
+
+
+def test_an_effect_s_include_inactive_nodes_start_on_by_the_code(tmp_path):
+    """P2k: the hero choice's violet haze plays because Banner.SetBaconBannerText switches BannerBacon on; the effect
+    gets an `active` op per such node in `setup` (by the code), the pose has it on and its looping motes play at
+    0 until the scene stops them (`hold`). Without include_inactive they never play."""
+    effects = """
+[effects.motes]
+prefab = "FX_Test_Banner"
+include_inactive = ["BannerBacon"]
+exclude = ["BannerMulligan"]
+only = ["FX_Motes"]
+hold = true
+"""
+    root, section = build(tmp_path, effects, extra=banner_prefab)
+    effect = read(root, section, "particles")["effects"]["motes"]
+    assert effect["setup"] == [{"op": "active", "node": "FX_Test_Banner/BannerBacon", "value": True,
+                                "children": False, "by": "code"}]
+    assert next(t for t in effect["transforms"] if t["path"] == "FX_Test_Banner/BannerBacon")["active"] is True
+    assert [(s["path"], s["playAt"], s["end"]) for s in effect["systems"]] == [
+        ("FX_Test_Banner/BannerBacon/Banner/FX_Motes", 0.0, None)]
+    assert effect["hold"] is True
+    check = Check(root)
+    check_scene(check, section, BUILD)
+    assert check.problems == []
+    (tmp_path / "plain").mkdir()
+    plain, plain_section = build(tmp_path / "plain", effects.replace('include_inactive = ["BannerBacon"]\n', ""),
+                                 extra=banner_prefab)
+    off = read(plain, plain_section, "particles")["effects"]["motes"]
+    assert "setup" not in off and off["systems"][0]["playAt"] is None

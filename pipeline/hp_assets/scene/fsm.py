@@ -174,7 +174,9 @@ def actions(data: dict, ref: Ref) -> list[dict]:
 
 
 def fsm_json(tree: dict, ref: Ref) -> dict:
-    """A PlayMakerFSM MonoBehaviour -> {name, start, events, states: [{name, transitions, actions}], global}."""
+    """A PlayMakerFSM MonoBehaviour -> {name, start, events, states: [{name, transitions, actions, sequence?}],
+    global}. `sequence` (PlayMaker's `isSequence`, P2k): the state runs its actions one after another, each when the
+    one before it finished, instead of all at once."""
     fsm = tree["fsm"]
     return {
         "name": fsm.get("name", ""),
@@ -186,6 +188,7 @@ def fsm_json(tree: dict, ref: Ref) -> dict:
                 "name": state["name"],
                 "transitions": [{"event": t["fsmEvent"]["name"], "to": t["toState"]} for t in state["transitions"]],
                 "actions": actions(state["actionData"], ref),
+                **({"sequence": True} if state.get("isSequence") else {}),
             }
             for state in fsm.get("states", [])
         ],
@@ -225,6 +228,9 @@ NODE_OPS = {
 # CoinScale -> SetScale, P2g): op `float` with the variable and the curve's keys.
 FLOAT_CURVES = ("AnimateFloat", "AnimateFloatV2")
 FLOAT_EASES = ("EaseFloat",)  # from -> to over time with an iTween ease: op `float` with from, to, time, ease
+# The same for a colour variable (P2k: freeze's RenderPlaneAlpha, which SetMaterialColor puts on the wipe's surface
+# every frame): op `color` with from, to (RGBA), time, ease.
+COLOR_EASES = ("EaseColor",)
 # Actions whose own length keeps their state from finishing (PlayMaker sends FINISHED once every action is done).
 TIMED_ACTIONS = ("iTween", "Ease")
 STEP_LIMIT = 64  # states followed from one entry; FSMs loop back (an idle state), a chain never needs more
@@ -299,6 +305,21 @@ def float_op(action: dict) -> dict | None:
     return op
 
 
+def color_op(action: dict) -> dict | None:
+    """An EaseColor as `{op: color, var, from, to, time, ease}` (RGBA, an iTween ease index), its `delay` folded into
+    the op's time; `reverse` only when set (PlayMaker then eases from `to` back to `from`)."""
+    params = action["params"]
+    target = params.get("colorVariable")
+    if not (isinstance(target, dict) and target.get("var")):
+        return None
+    op = {"op": "color", "var": target["var"], "from": _value(params.get("fromValue")),
+          "to": _value(params.get("toValue")), "time": _seconds(params.get("time")),
+          "ease": _value(params.get("easeType")), "delay": _seconds(params.get("delay"))}
+    if _value(params.get("reverse")):
+        op["reverse"] = True
+    return op
+
+
 def curve_length(action: dict) -> float:
     """How long an AnimateFloat runs: its curve's last key; an AnimateFloatV2 its delay plus its `time` (else the
     curve's) divided by its `speed`."""
@@ -315,6 +336,8 @@ def node_op(action: dict, owner: str) -> dict | None:
     """One action as an op `{op, node|var, delay, ...}`, or None for actions particles do not need."""
     if action["action"] in (*FLOAT_CURVES, *FLOAT_EASES):
         return float_op(action) if action.get("enabled", True) else None
+    if action["action"] in COLOR_EASES:
+        return color_op(action) if action.get("enabled", True) else None
     kind = NODE_OPS.get(action["action"])
     if kind is None or not action.get("enabled", True):
         return None
@@ -384,34 +407,67 @@ def node_op(action: dict, owner: str) -> dict | None:
     return op
 
 
-def state_ops(state: dict, owner: str) -> list[dict]:
-    return [op for op in (node_op(action, owner) for action in state["actions"]) if op is not None]
-
-
 ClipLength = Callable[[str, dict | None], float | None]  # (clip name, the action's target) -> seconds
+
+
+def action_length(action: dict, clip_length: ClipLength = lambda name, target: None, owner: str = "") -> float:
+    """How long one action runs before it finishes: a Wait its time (a RandomWaitAction its longest), a tween or ease
+    its delay plus its time, a float curve its `curve_length`, a played clip its length; any other action at once."""
+    params = action["params"]
+    if action["action"] == "Wait":
+        return _seconds(params.get("time"))
+    if action["action"] == "RandomWaitAction":
+        return max(_seconds(params.get("m_MinTime")), _seconds(params.get("m_MaxTime")))
+    if action["action"].startswith(TIMED_ACTIONS) and "time" in params:
+        return _seconds(params.get("delay")) + _seconds(params.get("time"))
+    if action["action"] in FLOAT_CURVES:
+        return curve_length(action)
+    if action["action"] in ("AnimationPlaythroughAction", "PlayAnimation"):
+        name = _value(params.get("m_AnimName", params.get("animName"))) or ""
+        return clip_length(name, _target(action, owner)) or 0.0
+    return 0.0
+
+
+def sequence(state: dict, clip_length: ClipLength = lambda name, target: None, owner: str = "") -> tuple[list, float]:
+    """A sequence state (`sequence`, P2k): each enabled action starts when the one before it finished. Returns
+    `([(action, start)], length)`; a Wait that sends its event leaves the state there, the actions after it never
+    run (37.2: the Deity sigil's HideText holds the progress 0.75 s, shrinks it in 0.2 s, waits 0.2 s, hides it)."""
+    steps, t = [], 0.0
+    for action in state["actions"]:
+        if not action.get("enabled", True):
+            continue
+        steps.append((action, t))
+        t += action_length(action, clip_length, owner)
+        if action["action"] == "Wait" and action["params"].get("finishEvent"):
+            break
+    return steps, t
+
+
+def state_ops(state: dict, owner: str, clip_length: ClipLength = lambda name, target: None) -> list[dict]:
+    """The ops of a state's actions; in a sequence state each op's `delay` adds the time its action starts at."""
+    if not state.get("sequence"):
+        return [op for op in (node_op(action, owner) for action in state["actions"]) if op is not None]
+    ops = []
+    for action, start in sequence(state, clip_length, owner)[0]:
+        op = node_op(action, owner)
+        if op is not None:
+            op["delay"] = round(start + op.get("delay", 0.0), 6)
+            ops.append(op)
+    return ops
 
 
 def state_length(state: dict, clip_length: ClipLength = lambda name, target: None, owner: str = "") -> float:
     """How long a state runs before FINISHED: its Wait (a RandomWaitAction at its longest), else the longest tween or
     ease, else a played clip's length (AnimationPlaythroughAction and PlayAnimation wait for their clip, looked up on
-    the node it plays on). Sounds are not timed: their length is not in the FSM."""
+    the node it plays on). Sounds are not timed: their length is not in the FSM. A sequence state lasts as long as
+    its actions one after another."""
+    if state.get("sequence"):
+        return sequence(state, clip_length, owner)[1]
     actions = [a for a in state["actions"] if a.get("enabled", True)]
-    waits = [_seconds(a["params"].get("time")) for a in actions if a["action"] == "Wait"]
-    waits += [max(_seconds(a["params"].get("m_MinTime")), _seconds(a["params"].get("m_MaxTime"))) for a in actions
-              if a["action"] == "RandomWaitAction"]
+    waits = [action_length(a) for a in actions if a["action"] in ("Wait", "RandomWaitAction")]
     if waits:
         return max(waits)
-    longest = 0.0
-    for action in actions:
-        params = action["params"]
-        if action["action"].startswith(TIMED_ACTIONS) and "time" in params:
-            longest = max(longest, _seconds(params.get("delay")) + _seconds(params.get("time")))
-        elif action["action"] in FLOAT_CURVES:
-            longest = max(longest, curve_length(action))
-        elif action["action"] in ("AnimationPlaythroughAction", "PlayAnimation"):
-            name = _value(params.get("m_AnimName", params.get("animName"))) or ""
-            longest = max(longest, clip_length(name, _target(action, owner)) or 0.0)
-    return longest
+    return max([action_length(a, clip_length, owner) for a in actions], default=0.0)
 
 
 def entry_state(fsm: dict, entry: str | None) -> str:
@@ -452,7 +508,7 @@ def timeline(fsm: dict, entry: str | None, owner: str, branch: dict[str, str] | 
     while name is not None and name not in {v[0] for v in visited} and len(visited) < STEP_LIMIT:
         state = states[name]
         visited.append([name, round(t, 6)])
-        for op in state_ops(state, owner):
+        for op in state_ops(state, owner, length_of):
             delay = op.pop("delay", 0.0)
             ops.append({"t": round(t + delay, 6), **op, "state": name})
         for op in state_ops(state, owner):
