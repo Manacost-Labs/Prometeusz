@@ -2,7 +2,7 @@
 // keeps an instance per playing event and draws the frame of the playing step (track.ts) through the particle world.
 // The scene connects it in one place each: loading (`loadFx`), the view's graph and warm-up, the frame (`draw`).
 import * as THREE from 'three';
-import type { BgReplay, BgStep } from '@hearthpulse/hpr';
+import { sigilsOf, type BgReplay, type BgStep } from '@hearthpulse/hpr';
 import type { Timeline } from '../choreo.ts';
 import { fetchBuffer, fetchJson } from '../fetch.ts';
 import type { SceneState } from '../model.ts';
@@ -15,7 +15,7 @@ import { readParticles, type ParticlesDoc, type PoolMesh, type PoolTexture } fro
 import { EffectDef, EffectInstance, ParticleWorld, type FxAssets, type Playing } from './world.ts';
 import { NodeRig, withClipIds, type NodeEffectData, type NodeOp } from './nodes.ts';
 import { EffectMeshes, type MeshAssets, type PoolMatDef } from './meshes.ts';
-import { renderToTexture } from './offscreen.ts';
+import { renderToTexture, surfaceColor } from './offscreen.ts';
 import type { Clip } from '../screens/clips.ts';
 
 export { fxEvents, fxTimes, playingAt, impactOf, NO_FX_TIMES } from './track.ts';
@@ -84,7 +84,11 @@ export function neededEffects(replay: BgReplay): Set<string> {
       if (c.golden && c.zone === 'HAND') want.add('triple.merge').add('triple.spawn');
     }
     for (const ch of step.changes) if (ch.kind === 'die') want.add('death').add('deathrattle');
+    // The hero choice's banner and its haze.
+    if (f.choice?.kind === 'HERO') want.add('hero.choice.banner.motes');
   });
+  // The Deity's sigil: a flash at each of its triggers (P1c, P2k).
+  if (sigilsOf(replay.steps).some((list) => list.length > 0)) want.add('hero.deity.action');
   return want;
 }
 
@@ -257,7 +261,7 @@ export class SceneFx {
       const m = this.meshesOf(a.event);
       if (!m) continue;
       const card = a.event.cardId;
-      m.frame(a.t, a.event.place, card && this.art ? this.art(card) : null);
+      m.frame(a.t, a.event.place, card && this.art ? this.art(card) : null, a.event.seed);
     }
   }
 
@@ -454,7 +458,7 @@ async function loadNodes(
       .map((o) => o.t + (clips.get(o.clip as string)?.length ?? 0)));
     const behaviours = (d as { behaviours?: unknown }).behaviours;
     const probe = renderToTexture(behaviours, 0);
-    const rtt = probe ? renderToTexture(behaviours, ends(probe.object)) : null;
+    const rtt = probe ? renderToTexture(behaviours, ends(probe.object), surfaceColor(ops)) : null;
     const nodes = (d.nodes ?? []).filter((n) => !NOT_DRAWN.some((r) => r.test(n.path)) && (rtt !== null || !RENDERED.some((r) => r.test(n.path)))
       && !still.some((s) => n.path === s || n.path.startsWith(`${s}/`)));
     if (nodes.length > 0) {

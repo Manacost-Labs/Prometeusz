@@ -106,9 +106,12 @@ export class EffectMeshes {
     });
   }
 
-  /** Poses the meshes at `t` s of the effect at `place`; `portrait` is the art of the card it plays on. */
-  frame(t: number, place: Place, portrait: THREE.Texture | null): void {
-    this.rig.pose(t, this.world, this.drawn, this.level, this.floats);
+  /**
+   * Poses the meshes at `t` s of the effect at `place`; `portrait` is the art of the card it plays on, `seed` the
+   * event's (a spinning coin's random start).
+   */
+  frame(t: number, place: Place, portrait: THREE.Texture | null, seed = 0): void {
+    this.rig.pose(t, this.world, this.drawn, this.level, this.floats, seed);
     const f = (place.fit ?? 1) * place.scale;
     toWorld.makeTranslation(place.at[0], place.at[1], place.at[2])
       .multiply(yaw.makeRotationY((place.yaw * Math.PI) / 180))
@@ -132,7 +135,7 @@ export class EffectMeshes {
       mesh.matrixWorldNeedsUpdate = true;
       for (const m of this.nodeMats[k] ?? []) {
         clipFloats(m, this.floats, k, this.level[k] ?? 1);
-        // The surface fades out past its clips (`SURFACE_AFTER`).
+        // The surface's colour after its clips (`RenderPlaneAlpha`; `SURFACE_AFTER` in an older pack).
         if (k === this.surface) (m.uniforms.uFade as { value: number }).value *= share;
       }
     }

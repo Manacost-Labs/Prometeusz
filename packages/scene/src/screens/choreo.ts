@@ -179,13 +179,15 @@ function deityTracks(b: TrackSink): void {
       keyed(b, key, 'y', lead, axis(4), (v) => base + v, 'tail');
     }
     if (z.attack > a.attack) {
-      const { show, pop } = SCREEN_MS.deityProgress;
+      const { grow, hideAt, hide, off, lead } = SCREEN_MS.deityProgress;
       b.add(key, 'attack', 0, 0, a.attack, z.attack, 'step', 'tail');
       if (a.health !== z.health) b.add(key, 'health', 0, 0, a.health, z.health, 'step', 'tail');
       b.add(key, 'splat', 0, 0, 0, 1, 'step', 'tail');
-      b.add(key, 'splat', show, 0, 1, 0, 'step', 'tail');
-      // `hurt`: the number's size less 1 (`ProgressText`).
-      keyed(b, key, 'hurt', 0, pop, (v) => v - 1, 'tail');
+      b.add(key, 'splat', off - lead, 0, 1, 0, 'step', 'tail');
+      // `hurt`: the number's size less 1 (`ProgressText`): grown by `ShowText`, shrunk by `HideText`, at rest once off.
+      b.add(key, 'hurt', -lead, grow, -1, 0, 'outElastic', 'tail');
+      b.add(key, 'hurt', hideAt - lead, hide, 0, -1, 'outQuad', 'tail');
+      b.add(key, 'hurt', off - lead, 0, -1, 0, 'step', 'tail');
     }
   }
 }

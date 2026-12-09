@@ -54,7 +54,7 @@ const NOT_SEEN: Readonly<Record<string, RegExp>> = {
   deathrattle: /\/FX_Skull$/,
   // The frost nova's final wipe multiplies the wipe's render texture (it eats the frost ground there), not the table:
   // drawn on the table it left dark blots over Bob's row from +850 (61.75-61.85 show none; P4m, the freeze now holds
-  // its wipe to 1 s). The surface's fade stands for it (`fx/offscreen.ts` `SURFACE_AFTER`).
+  // its wipe to 1 s). The surface's colour stands for it (`fx/offscreen.ts`, `RenderPlaneAlpha`).
   freeze: /\/Root\/Offscreen\/ParticleFinalWipe$/,
 };
 
@@ -278,7 +278,9 @@ export class EffectInstance {
     const seed = this.seedOf(sys);
     const playAt = tm.playAt ?? 0;
     const delay = mmc(sys.delay, 0, 0.5);
-    const start = playAt + delay / sys.speed;
+    // A prewarmed loop has played one loop before it starts (Unity's `prewarm`): its particles are there at once.
+    const warm = sys.loop && sys.data.main.prewarm === true ? sys.duration / sys.speed : 0;
+    const start = playAt + delay / sys.speed - warm;
     // The clock of the system: emission until its stop, a looping one at most to the hold horizon.
     const stop = tm.stopAt ?? tm.hideAt ?? (sys.loop ? this.stopAt ?? playAt + Math.max(this.run.length, HOLD_HORIZON) : null);
     const until = stop === null ? sys.duration : Math.max(0, (stop - start) * sys.speed);
@@ -449,9 +451,9 @@ const OVER_HAND: ReadonlySet<string> = new Set(['triple.merge', 'end.round.hero'
 const ORDER_OVER_HAND = 3_650_000;
 /**
  * Effects drawn over the dark of the hero choice (9 000 000) and under its cards: the heroes not picked breaking up
- * (`hero.choice.out`; recording 7.85-8.2: bright over the dark table).
+ * (`hero.choice.out`; recording 7.85-8.2: bright over the dark table), the banner's purple haze (0:02-7.6).
  */
-const OVER_DIM: ReadonlySet<string> = new Set(['hero.choice.out']);
+const OVER_DIM: ReadonlySet<string> = new Set(['hero.choice.out', 'hero.choice.banner.motes']);
 const ORDER_OVER_DIM = 9_600_000;
 
 export interface FrameStats {

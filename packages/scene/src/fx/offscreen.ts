@@ -4,6 +4,7 @@
 // and the play surface it names (`m_RenderToObject`, `PlaySurface_*`) shows that texture with its own material (Particle
 // Additive + 1): the white band over Bob's row (61.27-61.9 s).
 import * as THREE from 'three';
+import { easeOf } from './nodes.ts';
 
 /** The `RenderToTexture` of an effect, as the scene needs it (node paths are the effect's transform paths). */
 export interface RenderToTextureDef {
@@ -26,29 +27,64 @@ export interface RenderToTextureDef {
   clear: readonly [number, number, number, number];
   /**
    * The end of the clips of its object (s; the frost nova: its ring and disc, `FX_FrostNovaWipeRoot` to 0.683 s), 0 when
-   * none loaded (the surface is not drawn then). After it the FSM sets the surface's `_Color` every frame from a
-   * variable (`RenderPlaneAlpha`) the export holds only as a constant: the surface holds `hold` s more, then fades out
-   * over `fade` s (`SURFACE_AFTER`).
+   * none loaded (the surface is not drawn then).
    */
   until: number;
+  /**
+   * The surface's colour after the clips (P2k): the FSM sets its `_Color` every frame from `RenderPlaneAlpha`, which an
+   * `EaseColor` (the effect's op `color`) takes from its default to `to` from `at` s over `time` s by iTween ease
+   * `ease`: the frost nova's holds 2 s past the clips, then goes black in 1 s (easeOutCubic), at 2.683-3.683 s. Null in a
+   * pack before P2k: then `hold` / `fade` (`SURFACE_AFTER`).
+   */
+  color: SurfaceColor | null;
   hold: number;
   fade: number;
 }
 
+/** An `EaseColor` of the surface's colour: its share of the default's light from `at` s, down to `to`'s. */
+export interface SurfaceColor {
+  at: number;
+  time: number;
+  ease: number;
+  /** The share of the default colour's light the colour ends at (0: black). */
+  to: number;
+}
+
 /**
- * The surface past its clips (`RenderPlaneAlpha`'s curve is not exported, P2k may give it): the recording holds the
- * band over Bob's row 0.25 s past the clips' end (+683 -> +933: 9 600 light px of the row, the frost ground alone) and
- * it is gone 67 ms later (61.9 s; QA P4l "3-wipe-tail"; калибровка по видео, P4m).
+ * The surface past its clips in a pack without the curve (before P2k): the recording holds the band over Bob's row
+ * 0.25 s past the clips' end (+683 -> +933) and it is gone 67 ms later (61.9 s; калибровка по видео, P4m).
  */
 export const SURFACE_AFTER = { hold: 0.25, fade: 0.067 } as const;
 
-/** The surface's share at `t` s of its effect: 1 to `until + hold`, down to 0 over `fade`, 0 without clips. */
-export function surfaceShare(d: Pick<RenderToTextureDef, 'until' | 'hold' | 'fade'>, t: number): number {
+/**
+ * The surface's share at `t` s of its effect, 0 without clips: by its colour's ease (`color`: 1 until it starts, then
+ * down to its `to`), else 1 to `until + hold` and down to 0 over `fade`.
+ */
+export function surfaceShare(d: Pick<RenderToTextureDef, 'until' | 'hold' | 'fade'> & { color?: SurfaceColor | null }, t: number): number {
   if (d.until <= 0) return 0;
+  const c = d.color;
+  if (c) {
+    if (t < c.at) return 1;
+    const share = 1 + (c.to - 1) * easeOf(c.ease, c.time > 0 ? (t - c.at) / c.time : 1);
+    return share > 1e-6 ? share : 0;
+  }
   const end = d.until + d.hold;
   if (t < end) return 1;
   const share = d.fade > 0 ? 1 - (t - end) / d.fade : 0;
   return share > 1e-6 ? share : 0;
+}
+
+/**
+ * The `EaseColor` of the surface's colour among the effect's ops (`op` `color` of `RenderPlaneAlpha`, P2k), null
+ * without one: its start, length, ease and the share of its `from`'s light it ends at.
+ */
+export function surfaceColor(ops: readonly { t: number; op: string; var?: string; from?: unknown; to?: unknown; time?: number; ease?: number }[]): SurfaceColor | null {
+  const o = ops.find((x) => x.op === 'color' && x.var === 'RenderPlaneAlpha');
+  if (!o) return null;
+  const light = (v: unknown): number => (Array.isArray(v) ? (v as unknown[]).slice(0, 3).reduce<number>((s, x) => s + num(x, 0), 0) : Number.NaN);
+  const from = light(o.from);
+  const to = light(o.to);
+  return { at: o.t, time: num(o.time, 0), ease: num(o.ease, 21), to: from > 0 && Number.isFinite(to) ? to / from : 0 };
 }
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -59,7 +95,7 @@ const nodeOf = (v: unknown): string | null => (isObject(v) && typeof v.node === 
  * The effect's `RenderToTexture` (particles.json `effects.<key>.behaviours`, exported since P2j), null without one or
  * when it names no object or surface; `until` from the clip that ends its object (`ends`, s).
  */
-export function renderToTexture(behaviours: unknown, ends: number): RenderToTextureDef | null {
+export function renderToTexture(behaviours: unknown, ends: number, color: SurfaceColor | null = null): RenderToTextureDef | null {
   if (!Array.isArray(behaviours)) return null;
   const b = (behaviours as unknown[]).find((x) => isObject(x) && x.class === 'RenderToTexture');
   if (!isObject(b) || typeof b.path !== 'string' || !isObject(b.fields)) return null;
@@ -72,7 +108,7 @@ export function renderToTexture(behaviours: unknown, ends: number): RenderToText
   return {
     node: b.path, object, surface, width: num(f.m_Width, 1), height: num(f.m_Height, 1), near: num(f.m_NearClip, -1),
     far: num(f.m_FarClip, 1), resolution: Math.max(1, Math.round(num(f.m_Resolution, 256))), offset: v3(f.m_CameraOffset),
-    clear: [num(c.r, 0), num(c.g, 0), num(c.b, 0), num(c.a, 1)], until: ends, hold: SURFACE_AFTER.hold,
+    clear: [num(c.r, 0), num(c.g, 0), num(c.b, 0), num(c.a, 1)], until: ends, color, hold: SURFACE_AFTER.hold,
     fade: SURFACE_AFTER.fade,
   };
 }

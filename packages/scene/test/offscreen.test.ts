@@ -4,7 +4,8 @@ import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import { EffectMeshes, type MeshAssets, type PoolMatDef } from '../src/fx/meshes.ts';
 import { NodeRig, type NodeEffectData } from '../src/fx/nodes.ts';
-import { Offscreen, renderToTexture, SURFACE_AFTER, surfaceShare, targetSize, type RenderToTextureDef } from '../src/fx/offscreen.ts';
+import { Offscreen, renderToTexture, SURFACE_AFTER, surfaceColor, surfaceShare, targetSize, type RenderToTextureDef } from '../src/fx/offscreen.ts';
+import { easeOf } from '../src/fx/nodes.ts';
 import { makeMaterial } from '../src/render/materials.ts';
 import type { Clip } from '../src/screens/clips.ts';
 
@@ -27,9 +28,9 @@ describe('the RenderToTexture of an effect', () => {
       node: `${ROOT}/Root/RenderTexture`, object: `${ROOT}/Root/Offscreen`,
       surface: `${ROOT}/Root/PlayArea_Mesh_FullUV_AlphaEdges/PlaySurface_FullUV_Alpha_FriendlySide`,
       width: 13.96, height: 7.33, near: -0.54, far: 1.84, resolution: 350, offset: [0, 0, 0], clear: [0, 0, 0, 1], until: 0.683,
-      hold: SURFACE_AFTER.hold, fade: SURFACE_AFTER.fade,
+      color: null, hold: SURFACE_AFTER.hold, fade: SURFACE_AFTER.fade,
     });
-    // The band held 0.25 s past the clips, gone 67 ms later (61.583 -> 61.9; QA P4l "3-wipe-tail"; P4m).
+    // A pack without the colour's curve (before P2k): the band held 0.25 s past the clips, gone 67 ms later (P4m).
     expect([SURFACE_AFTER.hold, SURFACE_AFTER.fade]).toEqual([0.25, 0.067]);
     expect([0.5, 0.9, 0.933 + 0.0335, 1.0, 2].map((t) => +surfaceShare(d, t).toFixed(3))).toEqual([1, 1, 0.5, 0, 0]);
     // No clips, no surface.
@@ -42,6 +43,23 @@ describe('the RenderToTexture of an effect', () => {
     expect(renderToTexture([{ ...BEHAVIOUR, fields: { ...BEHAVIOUR.fields, m_RenderToObject: null } }], 1)).toBeNull();
   });
 
+  it("past its clips the surface goes as its colour does: RenderPlaneAlpha's EaseColor to black (P2k), none in an older pack", () => {
+    // effects.freeze.ops of 37.2: Action 3 holds the default 2 s past the clips, then 1 s to black, easeOutCubic.
+    const ops = [
+      { t: 0.683333, op: 'anim', node: `${ROOT}/Root/Offscreen` },
+      { t: 2.683333, op: 'color', var: 'RenderPlaneAlpha', from: [0.396078, 0.560784, 0.882353, 0.501961], to: [0, 0, 0, 0.501961], time: 1, ease: 4, state: 'Action 3' },
+    ];
+    const color = surfaceColor(ops);
+    expect(color).toEqual({ at: 2.683333, time: 1, ease: 4, to: 0 });
+    const d = renderToTexture([BEHAVIOUR], 0.683, color) as RenderToTextureDef;
+    expect([0.5, 1.0, 2.6].map((t) => surfaceShare(d, t))).toEqual([1, 1, 1]);
+    expect(surfaceShare(d, 3.183333)).toBeCloseTo(1 - easeOf(4, 0.5), 6);
+    expect(surfaceShare(d, 3.7)).toBe(0);
+    // Its colour to a half: half of the light left.
+    expect(surfaceColor([{ ...ops[1] as (typeof ops)[1], to: [0.198, 0.28, 0.441, 0.5] }])?.to).toBeCloseTo(0.5, 2);
+    expect(surfaceColor([ops[0] as (typeof ops)[0]])).toBeNull();
+    expect(surfaceShare({ ...d, until: 0 }, 3)).toBe(0);
+  });
   it('its camera at the node plus offset, looking down, the texture\'s top towards +z (three\'s -z); an 8-bit target', () => {
     const d = renderToTexture([BEHAVIOUR], 0.683) as RenderToTextureDef;
     const off = new Offscreen({ ...d, offset: [0, 0.5, 0] });

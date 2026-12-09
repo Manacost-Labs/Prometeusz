@@ -67,6 +67,8 @@ export interface ShapeData {
 export interface MainData {
   readonly duration: number;
   readonly loop: boolean;
+  /** A looping system starts as if one loop had played (`prewarm`: the hero choice banner's smoke). */
+  readonly prewarm?: boolean;
   readonly simSpeed: number;
   readonly delay: CurveData;
   readonly lifetime: CurveData;

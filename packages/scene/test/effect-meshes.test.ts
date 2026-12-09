@@ -244,7 +244,8 @@ describe("the frost nova's wipe as loaded (review P4l m4)", () => {
         { path: `${R}/Root/Offscreen/RingRoot/Ring_mesh`, t: 5, mesh: 'ring', mats: [], visible: true },
         { path: `${R}/Root/PlaySurface_FullUV_Alpha_FriendlySide`, t: 6, mesh: 'surface', mats: [], visible: true },
       ],
-      ops: [{ t: 0, op: 'anim', node: `${R}/Root/Offscreen/RingRoot`, name: 'Wipe', clip: 'Wipe.1' }],
+      ops: [{ t: 0, op: 'anim', node: `${R}/Root/Offscreen/RingRoot`, name: 'Wipe', clip: 'Wipe.1' },
+        { t: 2.683333, op: 'color', var: 'RenderPlaneAlpha', from: [0.4, 0.56, 0.88, 0.5], to: [0, 0, 0, 0.5], time: 1, ease: 4 }],
       behaviours: [{
         path: `${R}/Root/RenderTexture`, class: 'RenderToTexture', enabled: true,
         fields: { m_ObjectToRender: { node: `${R}/Root/Offscreen` }, m_RenderToObject: { node: `${R}/Root/PlaySurface_FullUV_Alpha_FriendlySide` }, m_Resolution: 350, m_Width: 13.96, m_Height: 7.33 },
@@ -259,7 +260,8 @@ describe("the frost nova's wipe as loaded (review P4l m4)", () => {
     const fx = await loadFx(Promise.resolve({ version: 1, effects: { freeze } } as unknown as ParticlesDoc), POOLS, BASE, new Set(['freeze']), texture, `${BASE}scene/clips/index.json`);
     const rtt = fx?.rigs.get('freeze')?.rtt;
     expect(rtt?.until).toBeCloseTo(0.683, 3);
-    expect([rtt?.hold, rtt?.fade]).toEqual([0.25, 0.067]);
+    // The surface's colour by the effect's EaseColor (P2k), not P4m's hold and fade.
+    expect(rtt?.color).toEqual({ at: 2.683333, time: 1, ease: 4, to: 0 });
     expect(fx?.rigs.get('freeze')?.nodes.map((n) => n.mesh)).toEqual(['ring', 'surface']);
   });
 });

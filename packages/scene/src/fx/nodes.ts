@@ -130,8 +130,69 @@ function quatEuler(e: readonly number[], out: Float64Array): void {
   out[3] = cx * cy * cz + sx * sy * sz;
 }
 
-/** Column-major 4x4 of position, quaternion and scale into `m` at `o`. */
-function compose(p: Float64Array, q: Float64Array, s: Float64Array, m: Float64Array, o: number): void {
+/** `out` = `a` x `b` (quaternions x, y, z, w; `out` may be `a`). */
+function quatMul(a: Float64Array, b: Float64Array, out: Float64Array): void {
+  const ax = a[0] ?? 0, ay = a[1] ?? 0, az = a[2] ?? 0, aw = a[3] ?? 1;
+  const bx = b[0] ?? 0, by = b[1] ?? 0, bz = b[2] ?? 0, bw = b[3] ?? 1;
+  out[0] = aw * bx + ax * bw + ay * bz - az * by;
+  out[1] = aw * by - ax * bz + ay * bw + az * bx;
+  out[2] = aw * bz + ax * by - ay * bx + az * bw;
+  out[3] = aw * bw - ax * bx - ay * by - az * bz;
+}
+
+/** A turn of `deg` degrees about the unit axis `(x, y, z)` into `out`. */
+function quatAxis(x: number, y: number, z: number, deg: number, out: Float64Array): void {
+  const h = (deg * Math.PI) / 360;
+  const s = Math.sin(h);
+  out[0] = x * s; out[1] = y * s; out[2] = z * s; out[3] = Math.cos(h);
+}
+
+/**
+ * `RotateOverTime` (P2k, the purchase's and the sale's coin): on start a turn of a whole random number of degrees
+ * 0-359 about the node's own -X, then +Y, then +Z (each axis with its `RandomStart*`), then every frame about its own -X
+ * by `RotateSpeedX` x dt, +Y by `RotateSpeedY` x dt and +Z by `RotateSpeedZ` x dt, in that order. At 60 frames a
+ * second the three make one turn per frame: `axis` by `perSecond` degrees a second.
+ */
+interface Spin { t: number; axis: readonly [number, number, number]; perSecond: number; random: readonly [boolean, boolean, boolean] }
+
+/** The spins of an effect's `behaviours` by their node's transform index (`index`). */
+function spinsOf(behaviours: unknown, index: (path: string) => number): Spin[] {
+  const out: Spin[] = [];
+  for (const b of Array.isArray(behaviours) ? (behaviours as unknown[]) : []) {
+    const d = b as { class?: unknown; path?: unknown; enabled?: unknown; fields?: Record<string, unknown> };
+    if (d.class !== 'RotateOverTime' || d.enabled === false || typeof d.path !== 'string') continue;
+    const t = index(d.path);
+    if (t < 0) continue;
+    const f = d.fields ?? {};
+    const n = (k: string): number => {
+      const v = f[k];
+      return typeof v === 'number' && Number.isFinite(v) ? v : 0;
+    };
+    const frame = new Float64Array([0, 0, 0, 1]);
+    const q = new Float64Array(4);
+    quatAxis(-1, 0, 0, n('RotateSpeedX') / 60, q);
+    quatMul(frame, q, frame);
+    quatAxis(0, 1, 0, n('RotateSpeedY') / 60, q);
+    quatMul(frame, q, frame);
+    quatAxis(0, 0, 1, n('RotateSpeedZ') / 60, q);
+    quatMul(frame, q, frame);
+    const half = Math.acos(Math.min(1, Math.abs(frame[3] ?? 1)));
+    const s = Math.sin(half);
+    const sign = (frame[3] ?? 1) < 0 ? -1 : 1;
+    const axis: [number, number, number] = s > 1e-9 ? [sign * (frame[0] ?? 0) / s, sign * (frame[1] ?? 0) / s, sign * (frame[2] ?? 0) / s] : [1, 0, 0];
+    out.push({ t, axis, perSecond: ((2 * half * 180) / Math.PI) * 60, random: [n('RandomStartX') === 1, n('RandomStartY') === 1, n('RandomStartZ') === 1] });
+  }
+  return out;
+}
+
+/** A whole number of degrees 0-359 for a spin's random start: the event's seed and the axis, always the same. */
+function startDegrees(seed: number, axis: number): number {
+  let h = Math.imul(seed ^ Math.imul(axis + 1, 0x9e3779b1), 0x85ebca6b);
+  h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35);
+  return ((h ^ (h >>> 16)) >>> 0) % 360;
+}
+
+/** Column-major 4x4 of position, quaternion and scale into `m` at `o`. */function compose(p: Float64Array, q: Float64Array, s: Float64Array, m: Float64Array, o: number): void {
   const [x, y, z, w] = [q[0] ?? 0, q[1] ?? 0, q[2] ?? 0, q[3] ?? 1];
   const x2 = x + x, y2 = y + y, z2 = z + z;
   const xx = x * x2, xy = x * y2, xz = x * z2, yy = y * y2, yz = y * z2, zz = z * z2, wx = w * x2, wy = w * y2, wz = w * z2;
@@ -218,6 +279,7 @@ export class NodeRig {
       const c = Array.isArray(d.color) ? (d.color as unknown[]).map((v) => (typeof v === 'number' ? v : 0)) : [];
       if (t >= 0 && d.enabled !== false) this.lights.push({ t, color: [c[0] ?? 0, c[1] ?? 0, c[2] ?? 0], base: typeof d.intensity === 'number' ? d.intensity : 0 });
     }
+    this.spins = spinsOf((data as { behaviours?: unknown }).behaviours, (p) => this.index(p));
     for (const o of this.ops) {
       const vec = vec3(o.to);
       const v = typeof o.to === 'object' && o.to !== null && !Array.isArray(o.to) && 'var' in o.to ? o.to as { var?: unknown; value?: unknown } : null;
@@ -246,9 +308,10 @@ export class NodeRig {
   /**
    * The pose at `t` s of the effect: `world` gets 16 numbers per transform (from the effect's place, the root's scale
    * included), `drawn` 1 per node whose renderer shows, `level` each node's clip `_Intensity` against its first key,
-   * `floats` each node's `CLIP_FLOATS` as its clips set them (NaN where none does).
+   * `floats` each node's `CLIP_FLOATS` as its clips set them (NaN where none does). `seed`: the event's, for the
+   * random start of a `RotateOverTime`.
    */
-  pose(t: number, world: Float64Array, drawn: Uint8Array, level: Float32Array | null = null, floats: Float32Array | null = null): void {
+  pose(t: number, world: Float64Array, drawn: Uint8Array, level: Float32Array | null = null, floats: Float32Array | null = null, seed = 0): void {
     const n = this.transforms.length;
     for (let i = 0; i < n; i++) {
       const tr = this.transforms[i] as NodeTransform;
@@ -304,6 +367,7 @@ export class NodeRig {
       }
     }
     for (let k = 0; k < this.playingCount; k++) this.applyClip(this.playing[k] as Playing, t);
+    for (const s of this.spins) this.spin(s, t, seed);
     this.light.fill(0);
     for (const l of this.lights) {
       const v = this.lightI[l.t] ?? 0;
@@ -337,6 +401,24 @@ export class NodeRig {
    * effect's lit meshes add (`EffectMeshes`).
    */
   readonly light = new Float32Array(3);
+
+  /** The effect's `RotateOverTime` nodes (`spinsOf`). */
+  private readonly spins: readonly Spin[];
+  private readonly turn = new Float64Array(4);
+
+  /** Node `s.t` turned by its spin at `t` s: its random start (`seed`), then `t` s of its turn, in its own axes. */
+  private spin(s: Spin, t: number, seed: number): void {
+    const q = (this.local[s.t] as Local).q;
+    const axes = [[-1, 0, 0], [0, 1, 0], [0, 0, 1]] as const;
+    for (let k = 0; k < 3; k++) {
+      if (!s.random[k]) continue;
+      const a = axes[k] as readonly [number, number, number];
+      quatAxis(a[0], a[1], a[2], startDegrees(seed, k), this.turn);
+      quatMul(q, this.turn, q);
+    }
+    quatAxis(s.axis[0], s.axis[1], s.axis[2], s.perSecond * Math.max(t, 0), this.turn);
+    quatMul(q, this.turn, q);
+  }
 
   /** Nodes shown on past their hiding (`hold`): node index -> [from, until) s. */
   private readonly held = new Map<number, readonly [number, number]>();

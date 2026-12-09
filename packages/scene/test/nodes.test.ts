@@ -38,6 +38,43 @@ const EXPLODE: Clip = {
   curves: [{ path: 'A', prop: 'position', keys: [{ t: 0, v: [1, 0, 0], in: [0, 0, 0], out: [0, 0, 0] }, { t: 1, v: [1, 10, 0], in: [0, 0, 0], out: [0, 0, 0] }] }],
 };
 
+describe("the coin's RotateOverTime (P2k: the purchase's and the sale's coin seen round, then edge on, in its flight)", () => {
+  const spin = { path: 'Fx/Coin', class: 'RotateOverTime', enabled: true, fields: { RotateSpeedX: 600, RotateSpeedY: 100, RotateSpeedZ: 100, RandomStartX: 1, RandomStartY: 1, RandomStartZ: 1 } };
+  /** The coin's rotation (its world matrix less the root's scale 2) as a quaternion. */
+  const turn = (rig: NodeRig, t: number, seed: number): THREE.Quaternion => {
+    const world = new Float64Array(rig.transforms.length * 16);
+    rig.pose(t, world, new Uint8Array(rig.nodes.length), null, null, seed);
+    const m = new THREE.Matrix4().fromArray(world, 4 * 16);
+    const q = new THREE.Quaternion();
+    m.decompose(new THREE.Vector3(), q, new THREE.Vector3());
+    return q;
+  };
+  const frame = (dx: number, dy: number, dz: number): THREE.Quaternion => {
+    const r = (x: number, y: number, z: number, deg: number): THREE.Quaternion => new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(x, y, z), THREE.MathUtils.degToRad(deg));
+    return r(-1, 0, 0, dx).multiply(r(0, 1, 0, dy)).multiply(r(0, 0, 1, dz));
+  };
+
+  it("turns in its own axes as the client's frames do: about -X 600°/s, +Y 100°/s, +Z 100°/s, after a random start by the seed", () => {
+    const rig = new NodeRig(effect([], { behaviours: [spin] } as never), new Map());
+    const start = turn(rig, 0, 7);
+    // Every frame of 60 fps: one turn about -X by 10°, then +Y by 1.667°, then +Z by 1.667° (local axes).
+    let expected = start.clone();
+    for (let k = 0; k < 21; k++) expected = expected.multiply(frame(10, 100 / 60, 100 / 60));
+    expect(turn(rig, 21 / 60, 7).angleTo(expected)).toBeLessThan(1e-6);
+    // The flight of 0.35 s turns it 216° (616°/s, mostly about its X; 144° the short way): its face, then its edge.
+    expect(THREE.MathUtils.radToDeg(turn(rig, 0, 7).angleTo(turn(rig, 0.35, 7)))).toBeCloseTo(360 - 0.35 * Math.hypot(600, 100, 100), -1);
+    // The start: whole degrees by the seed, the same every time, another for another seed.
+    expect(turn(rig, 0, 7).angleTo(start)).toBe(0);
+    expect(turn(rig, 0, 8).angleTo(start)).toBeGreaterThan(0.01);
+  });
+
+  it('a node without the behaviour, or with it switched off, keeps its rotation', () => {
+    const still = new NodeRig(effect([], { behaviours: [{ ...spin, enabled: false }] } as never), new Map());
+    expect(turn(still, 0.2, 7).angleTo(new THREE.Quaternion())).toBeLessThan(1e-9);
+    const none = new NodeRig(effect([]), new Map());
+    expect(turn(none, 0.2, 7).angleTo(new THREE.Quaternion())).toBeLessThan(1e-9);
+  });
+});
 describe('the meshes of an effect posed by its ops', () => {
   it('show ops switch a renderer and, with children, those under it; the prefab root\'s scale is in the pose', () => {
     const rig = new NodeRig(effect([

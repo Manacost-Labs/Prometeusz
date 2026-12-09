@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import type { BgHeroSlot } from '@hearthpulse/hpr';
+import type { BgHeroSlot, BgStep } from '@hearthpulse/hpr';
+import { fxEvents, neededEffects } from '../src/fx/index.ts';
 import { sceneAt } from '../src/choreo.ts';
 import { objectAt, outline } from '../src/hit.ts';
 import { leaderPlace, project } from '../src/layout.ts';
@@ -22,6 +23,7 @@ import { heroRerolls, KEYS, placeOf, placementOf, previewObject, roleOf, screenP
 import { heroPickAt, rerollAt } from '../src/screens/choreo.ts';
 import { minionTypesKey, textPicture, TEXT } from '../src/screens/text.ts';
 import { DEITY_FLIP, SCREEN_MS } from '../src/screens/timings.ts';
+import { ease } from '../src/easing.ts';
 import { PAUSE, SPAWN_IN, VIDEO } from '../src/timings.ts';
 import { fixtureReplay, replayOf, synthetic } from './fixtures.ts';
 
@@ -101,6 +103,18 @@ describe('the hero choice (recording 0:01-0:09)', () => {
     expect(s.objects[KEYS.confirm]?.used).toBe(true);
   });
 
+  it("the banner's purple haze from its coming in until it is gone after Confirm (P2k hero.choice.banner.motes; 0:02-7.7)", () => {
+    const motes = (i: number) => fxEvents(steps.timeline(i), steps.replay.steps[i] as BgStep, i).filter((e) => e.effect === 'hero.choice.banner.motes');
+    const [m] = motes(0);
+    const banner = s.objects[KEYS.banner] as Obj;
+    const d = steps.timeline(0).duration;
+    expect([m?.key, m?.start, m?.until, m?.stopAt]).toEqual([KEYS.banner, 0, d + SCREEN_MS.heroOut, (d + SCREEN_MS.heroOut) / 1000]);
+    // At the banner's place and size: its root's own 1.75 is the effect's.
+    expect(m?.place.at).toEqual([banner.x, banner.y, banner.z]);
+    expect(m?.place.scale).toBeCloseTo(banner.scale / 1.75, 9);
+    for (let i = 1; i < steps.count; i++) expect(motes(i)).toEqual([]);
+    expect(neededEffects(steps.replay).has('hero.choice.banner.motes')).toBe(true);
+  });
   it('without a pick in the file Confirm stays grey, no hero glows, Reroll stays', () => {
     const first = new StepScenes(synthetic(['C HERO - BG22_HERO_305,TB_BaconShop_HERO_01', 'T 1 10'])).snapshot(0);
     expect(first.objects[KEYS.confirm]?.used).toBe(false);
@@ -460,32 +474,57 @@ describe("the Deity's medallion by the file's sigil (P1c; recording 156-166, 198
     expect([ours.used, ours.roll, ours.attack, ours.health]).toEqual([false, 0, 0, 4]);
   });
 
-  it('the progress pops up as it rises: small, big, its size; shown 1.2 s on into the next step, gone in every snapshot', () => {
+  it('the progress pops up as the FSM grows it and goes as its HideText shrinks it, on into the next step, gone in every snapshot', () => {
     // As in the owner's game (step 28): the sigil's own block comes with a trigger's step.
     const steps = game(['M TRIGGER 11', 'V 12 QUEST_PROGRESS 1']);
     expect(kinds(steps)[4]).toBe('Trigger');
     const tl = steps.timeline(4);
-    const { show } = SCREEN_MS.deityProgress;
+    const { grow, hideAt, hide, off, lead } = SCREEN_MS.deityProgress;
+    const show = off - lead;
     expect(sceneAt(tl, 0).objects[O]?.splat).toBe(1);
-    // Its size (1 + hurt) as 198.87-198.98 show it (P4m, QA P4l Q4): 0.48x as it shows, 1.35x at +33..+50, 1 from +67.
+    // Its size (1 + hurt): ShowText's easeOutElastic over 0.4 s from lead ms before the step (P2k), against
+    // 198.87-198.98 (P4m, QA P4l Q4): 0.48x as it shows, 1.35x at +33..+50, about 1 from +67.
     const size = (t: number): number => +(1 + (sceneAt(tl, t).objects[O]?.hurt ?? 0)).toFixed(3);
-    expect([0, 17, 33, 50, 67, 200].map(size)).toEqual([0.48, 0.87, 1.35, 1.35, 1, 1]);
+    expect([0, 33, 50, 67, 200].map(size)).toEqual([0, 33, 50, 67, 200].map((t) => +ease('outElastic', (t + lead) / grow).toFixed(3)));
+    expect(size(0)).toBeCloseTo(0.53, 2);
+    expect(size(33)).toBeCloseTo(1.36, 2);
+    expect(size(tl.duration)).toBe(1);
+    // HideText, played on in the next step: whole to 1.15 s of the FSM, half way down at 1.25 s, nothing at 1.35 s.
+    const next = steps.chained(5);
+    const later = (t: number): number => +(1 + (sceneAt(next, t - tl.duration).objects[O]?.hurt ?? 0)).toFixed(3);
+    expect(later(hideAt - lead - 1)).toBe(1);
+    expect(later(hideAt - lead + hide / 2)).toBeCloseTo(1 - ease('outQuad', 0.5), 3);
+    expect(later(hideAt - lead + hide + 1)).toBe(0);
     expect(sceneAt(tl, 10).objects[O]?.attack).toBe(1);
-    // Shown at +1134 and gone at +1234 of the recording.
-    expect(show).toBeGreaterThan(1134);
-    expect(show).toBeLessThan(1234);
-    // The step does not wait for it (lane tail): its end is its snapshot, the next step plays the rest on.
+    // The step does not wait for it (lane tail): its end is its snapshot, the next step plays the rest on, at most to
+    // its own end (switched off at 1.55 s of the FSM, or there).
     expect(tl.duration).toBeLessThan(show);
     expect(sceneAt(tl, tl.duration).objects[O]?.splat).toBe(0);
     expect(tl.duration).toBe(game(['M TRIGGER 11']).timeline(4).duration);
-    const on = steps.chained(5);
-    expect(sceneAt(on, show - tl.duration - 10).objects[O]?.splat).toBe(1);
-    expect(sceneAt(on, show - tl.duration + 10).objects[O]?.splat).toBe(0);
-    expect(sceneAt(on, on.duration).objects[O]?.splat).toBe(0);
+    expect(sceneAt(next, hideAt - lead + hide - tl.duration).objects[O]?.splat).toBe(1);
+    const off0 = Math.min(show - tl.duration, next.duration);
+    expect(sceneAt(next, off0 - 1).objects[O]?.splat).toBe(1);
+    expect(sceneAt(next, next.duration).objects[O]?.splat).toBe(0);
     // No pop where it does not rise (the reveal at 0, the reset).
     expect(steps.timeline(2).tracks.some((t) => t.key === O && t.prop === 'splat')).toBe(false);
   });
 
+  it("each trigger of the sigil flashes FX_StarBurst under its number from the FSM's start (P2k hero.deity.action)", () => {
+    const steps = game(['M TRIGGER 11', 'V 12 QUEST_PROGRESS 1']);
+    const flashes = (s: StepScenes, i: number): [string, number][] =>
+      fxEvents(s.timeline(i), s.replay.steps[i] as BgStep, i).filter((e) => e.effect === 'hero.deity.action').map((e) => [e.key, e.start]);
+    expect(flashes(steps, 4)).toEqual([[O, -SCREEN_MS.deityProgress.lead]]);
+    for (let i = 0; i < steps.count; i++) if (i !== 4) expect(flashes(steps, i), String(i)).toEqual([]);
+    expect(neededEffects(steps.replay).has('hero.deity.action')).toBe(true);
+    // The Deity waking (the last trigger) flashes it too.
+    const woke = game(['V 3 QUEST_PROGRESS 4', 'V 3 EXHAUSTED 1']);
+    const all = Array.from({ length: woke.count }, (_, i) => flashes(woke, i)).flat();
+    expect(all.filter(([k]) => k === L)).toHaveLength(1);
+    // A lobby without the sigil needs none.
+    const plain = lines().filter((l) => !l.includes('BG_OldGod') && !/^V (3|12) /.test(l) && l !== 'X 12');
+    const old = replayOf(['HPR4', JSON.stringify({ kind: 'battlegrounds', summary: { mode: 'Battlegrounds', deityDbfId: 132532 }, events: plain.length }), ...plain].join('\n') + '\n');
+    expect(neededEffects(old).has('hero.deity.action')).toBe(false);
+  });
   it('dark once the Deity awoke in the combat: turned over by HeroPower_Used, back by HeroPower_Restore at the reset', () => {
     const steps = game(['V 3 QUEST_PROGRESS 4', 'V 3 EXHAUSTED 1']);
     const rest = steps.snapshot(2).objects[L] as Obj;
@@ -591,7 +630,7 @@ describe("the Deity's medallion by the file's sigil (P1c; recording 156-166, 198
     };
     a.apply(obj(L, { attack: 2, health: 3, splat: 0 }));
     expect(digits()).toEqual([]);
-    // `hurt` is its size less 1 as it pops up (SCREEN_MS.deityProgress.pop).
+    // `hurt` is its size less 1 as it pops up (SCREEN_MS.deityProgress).
     a.apply(obj(L, { attack: 2, health: 3, splat: 1, hurt: 0.35 }));
     expect(digits()).toHaveLength(1);
     const big = new THREE.Vector3().setFromMatrixScale((digits()[0] as THREE.Object3D).matrix).x;

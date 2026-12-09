@@ -14,6 +14,7 @@ import type { BgStep } from '@hearthpulse/hpr';
 import { StepScenes } from '../src/scene.ts';
 import { CLIENT, KIND_MS, PART, PAUSE, STARS_FSM, starsBurstAt, VIDEO } from '../src/timings.ts';
 import { SceneEvents } from '../src/events.ts';
+import { SCREEN_MS } from '../src/screens/timings.ts';
 import type { Obj } from '../src/model.ts';
 import { fixtureReplay, games, synthetic } from './fixtures.ts';
 
@@ -460,11 +461,25 @@ describe.skipIf(real === null)('particles.json of the pack', () => {
         const inst = new EffectInstance(def, { run, seed: 11, place: { at: [0, 0, 0], yaw: 0, scale: 1 } });
         const end = held ? def.horizon : data.length;
         expect(inst.count(end + STEP), `${key} ${run}`).toBe(0);
-        expect(inst.until, `${key} ${run}`).toBeLessThanOrEqual(def.horizon + 1e-9);
+        // Within a float32's rounding of the times (hero.deity.action ends at 1.3 s: 1.3000000119).
+        expect(inst.until, `${key} ${run}`).toBeLessThanOrEqual(def.horizon + 1e-6);
       }
     }
   });
 
+  it("the Deity's progress and FX_StarBurst at the FSM's times (hero.deity.action; SCREEN_MS.deityProgress, P2k)", () => {
+    const data = doc?.effects['hero.deity.action'];
+    if (!data) return;
+    type Op = { t: number; op: string; node?: string; time?: number; ease?: number; value?: unknown };
+    const text = ((data.ops ?? []) as readonly Op[]).filter((o) => o.node?.endsWith('/ProgressText'));
+    const grow = text.find((o) => o.op === 'scale' && o.time !== undefined && o.t === 0);
+    const shrink = text.find((o) => o.op === 'scale' && o.time !== undefined && o.t > 0);
+    const off = text.find((o) => o.op === 'active' && o.value === false);
+    const { grow: g, hideAt, hide, off: o } = SCREEN_MS.deityProgress;
+    // ShowText: 0.4 s easeOutElastic (30); HideText: 0.2 s easeOutQuad (1) from 1.15 s; switched off at 1.55 s.
+    expect([grow?.time, grow?.ease, shrink?.t, shrink?.time, shrink?.ease, off?.t]).toEqual([g / 1000, 30, hideAt / 1000, hide / 1000, 1, o / 1000]);
+    expect(data.systems.map((s) => s.path.split('/').pop())).toEqual(['FX_StarBurst']);
+  });
   it('impact, shield, death and deathrattle: direct = frame by frame', () => {
     for (const key of ['impact', 'divine.shield.pop', 'death', 'deathrattle']) {
       const data = doc?.effects[key];
@@ -477,6 +492,22 @@ describe.skipIf(real === null)('particles.json of the pack', () => {
   });
 });
 
+describe("a prewarmed loop (Unity's prewarm: the hero choice banner's smoke, P2k hero.choice.banner.motes)", () => {
+  const place = { at: [0, 0, 0] as [number, number, number], yaw: 0, scale: 1 };
+  const looping = (prewarm: boolean): SystemData => {
+    const s = system({ count: 0 });
+    return { ...s, main: { ...s.main, loop: true, duration: 2, lifetime: C(1.5), prewarm }, emission: { rate: C(20), bursts: [] } };
+  };
+  const alive = (prewarm: boolean, t: number): number =>
+    new EffectInstance(new EffectDef('t', effect([looping(prewarm)]), () => null), { seed: 3, place, stopAt: 4 }).count(t);
+
+  it('has its particles at once, as many as a loop that has played a loop already; one without it starts empty', () => {
+    expect(alive(false, 0.01)).toBeLessThanOrEqual(1);
+    // 20 a second living 1.5 s: about 30 alive in the steady state.
+    expect(alive(true, 0.01)).toBeGreaterThan(20);
+    expect(Math.abs(alive(true, 0.01) - alive(false, 2.5))).toBeLessThanOrEqual(6);
+  });
+});
 describe('the rules of the runtime (review K3b M1)', () => {
   const place = { at: [0, 0, 0] as [number, number, number], yaw: 0, scale: 1 };
   const make = (data: EffectData, o: Partial<{ run: string; seed: number; scale: number; fit: number }> = {}): EffectInstance =>

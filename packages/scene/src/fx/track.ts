@@ -9,7 +9,7 @@ import { boardTurnAt, sceneAt, type Timeline } from '../choreo.ts';
 import { OPPOSING_PLAY } from '../layout.ts';
 import type { Obj, SceneState } from '../model.ts';
 import { CLIENT, KIND_MS, PART, STARS_FSM, VIDEO } from '../timings.ts';
-import { roleOf } from '../screens/objects.ts';
+import { KEYS, roleOf } from '../screens/objects.ts';
 import { SCREEN_MS } from '../screens/timings.ts';
 import { hashOf, STEP, type Motion, type Vec3 } from './emit.ts';
 import type { MotionOf, Place } from './world.ts';
@@ -94,6 +94,8 @@ export function fxTimes(effects: { get(key: string): { data: { ops?: readonly { 
 const BUFF_LENGTH = 1.2;
 /** `Bacon_Purchase_AE_CoinThrow`: the coins fly 0.35 s into `Coin Toss`. */
 const COINS_AT = 350;
+/** The scale of `Mulligan_Banner_Choose`'s root in the prefab, which the banner's effect applies itself. */
+const BANNER_ROOT = 1.75;
 
 /**
  * `Bacon_BuffHeroAttack_Star0N` (clips.json, 37.2): where each of N stars stands at the end of its clip, in the space of
@@ -370,6 +372,25 @@ function build(tl: Timeline, step: BgStep, index: number, times: FxTimes): FxEve
   for (const [key, a] of Object.entries(prev.objects)) {
     if (roleOf(key) !== 'hero' || a.used || key in next.objects) continue;
     add('hero.choice.out', key, SCREEN_MS.choiceOut, placeOf(a));
+  }
+
+  // The Deity's sigil triggers (its progress rises; the last trigger wakes the Deity): its FSM's `Starburst` flashes
+  // `FX_StarBurst` under the number (P2k `hero.deity.action`; recording 156.9-157.7 waking, 199.3-199.9 under "2/3"),
+  // from the FSM's start, ahead of the step as the number's pop (`SCREEN_MS.deityProgress.lead`).
+  for (const side of ['L', 'O'] as const) {
+    const key = KEYS.deity(side);
+    const a = prev.objects[key];
+    const z = next.objects[key];
+    if (a && z && (z.attack > a.attack || (z.used && !a.used))) add('hero.deity.action', key, -SCREEN_MS.deityProgress.lead, placeOf(a));
+  }
+
+  // The hero choice's banner: its purple motes and smoke (`BannerBacon`'s `FX_Anomaly_*`, P2k
+  // `hero.choice.banner.motes`; recording 0:02-7.6) loop from its coming in until it is gone after Confirm (7.6-7.7:
+  // the haze goes with it), at the banner's place and size (the effect's root has the prefab's 1.75 of its own).
+  const banner = next.objects[KEYS.banner];
+  if (banner && !(KEYS.banner in prev.objects)) {
+    add('hero.choice.banner.motes', KEYS.banner, 0, { at: [banner.x, banner.y, banner.z], yaw: 0, scale: banner.scale / BANNER_ROOT },
+      { until: tl.duration + SCREEN_MS.heroOut, stopAt: (tl.duration + SCREEN_MS.heroOut) / 1000 });
   }
 
   // The combat's end: the hero's hit by the damage, and a hero knocked out by it.

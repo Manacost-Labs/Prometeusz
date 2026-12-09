@@ -59,13 +59,15 @@ export const SCREEN_MS = {
    */
   deityIn: { after: 300, fade: 100 },
   /**
-   * The Deity's sigil (P1c): as its progress rises the medallion shows it ("2/3", white with a black outline), gone
-   * after `show`; it runs on into the next step (lane `tail`). `pop`: [ms, its size against its rest size] as it pops up,
-   * small as it shows, big at +33..+50, at its size from +67 (198.87-198.98, f11932-11937; P4m, QA P4l Q4: ours was
-   * 1.35x from +0). Shown at +1134, gone at +1234 (QA P4l Q4: ours 100 ms shorter; 858.5, 866.0 and 867.5-868.0 are
-   * shorter, a new number replaces the old one). Калибровка по видео.
+   * The Deity's sigil (P1c, P2k): each trigger of the sigil (its progress rising; the last one wakes the Deity) runs its
+   * FSM (particles.json `effects."hero.deity.action"`): `ShowText` grows the progress ("2/3", white with a black
+   * outline) from nothing to its size in `grow` ms by easeOutElastic (1.36x at 50 ms), `HideText` (a sequence, P2k's
+   * `sequence`) holds it to `hideAt`, shrinks it to nothing in `hide` ms (easeOutQuad) and switches it off at `off`;
+   * `FX_StarBurst` flashes under it from the start (`Starburst`). It runs on into the next step (lane `tail`). The
+   * FSM starts `lead` ms ahead of the step that shows the new progress (калибровка по видео: the recording's first
+   * frame shows it at 0.48 of its size, 198.87, the FSM 17 ms in is at 0.53; 1.35x at +33..+50, at its size from +67).
    */
-  deityProgress: { show: 1200, pop: [[0, 0.48], [17, 0.87], [33, 1.35], [50, 1.35], [67, 1]] },
+  deityProgress: { grow: 400, hideAt: 1150, hide: 200, off: 1550, lead: 17 },
   /** The end: the table goes grey within 0.13 s (883.67 -> 883.80)... */
   greyIn: 130,
   /** ...the frame shows small 0.26 s in and is at its size at 0.53 s (883.93, 884.20; frames 7.5 per second, ±70 ms)... */

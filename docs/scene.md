@@ -373,12 +373,12 @@ ported from R5's prototype (`research-particles.md` §3) with the format's types
 | `fx/curves.ts` | MinMaxCurve / MinMaxGradient as Unity evaluates them (Hermite keys, stepped keys as `"Infinity"`), prepared into typed arrays |
 | `fx/emit.ts` | births: bursts and rate on the 1/60 s grid, rate over distance along a moving emitter, the emitter shapes (a mesh emitter's triangles by area), start values; scaling modes (hierarchy, the node's own scale for `local`, the shape only for `shape`); randoms from a hash of (seed, system, particle, channel) |
 | `fx/simulate.ts` | motion of one particle from its birth on the grid: gravity, force, velocity over lifetime (orbit too), the speed limit (dampen per 1/30 s), drag, noise (a smooth hash noise, not Unity's curl), rotation, collisions with planes that move; a cache per particle (forward continues it, a jump back restarts it) |
-| `fx/world.ts` | an effect prepared (`EffectDef`: its runs, the systems drawn, the LOD ones), an instance (`EffectInstance`: every birth of a run, sub-emitters at their parents' death or along their way), the instanced batches (one per effect and system) and the frame's attribute writing |
+| `fx/world.ts` | an effect prepared (`EffectDef`: its runs, the systems drawn, the LOD ones), an instance (`EffectInstance`: every birth of a run, sub-emitters at their parents' death or along their way; a looping system with `prewarm` born one loop early, P4n), the instanced batches (one per effect and system) and the frame's attribute writing |
 | `fx/materials.ts` | one shader program for all systems (render mode, blending rule and colour rule are uniforms and blend state); colour = texture x tint x `mul` x vertex colour, the material's Unity blend factors, premultiplied and multiply shaders, add-multiply (the alpha darkens only as much as the colour is bright: допущение), card debris lit |
 | `fx/track.ts` | the lane `fx` of a step and the frame's effects (`playingAt`) |
 | `fx/stars.ts` | the stars of the end of round (mesh renderers of the prefab) as one-particle systems riding their path |
 | `fx/index.ts` | loading (only the effects the replay can play: `neededEffects`; their meshes before the first step, textures as they arrive), the instances of the events, `draw` |
-| `fx/nodes.ts` | the mesh renderers of an effect's prefab posed by its FSM's ops (P2g: show, active, move, moveBy, position, scale with `{var}` and the `float` curve driving it, rotate, anim with its clip from the effect's file of `scene/clips/`), a pure function of the effect's time |
+| `fx/nodes.ts` | the mesh renderers of an effect's prefab posed by its FSM's ops (P2g: show, active, move, moveBy, position, scale with `{var}` and the `float` curve driving it, rotate, anim with its clip from the effect's file of `scene/clips/`) and its `RotateOverTime` (P2k, the coins), a pure function of the effect's time and its event's seed |
 | `fx/meshes.ts` | those meshes of a playing event, with the scene's materials; a portrait slot shows the card's art (`hero.death`'s debris, the coin of `coins.sell` and `coins.buy`; `MESH_EFFECTS`) |
 
 The lane `fx` (`fxEvents`, once per timeline) reads its times off the step's tracks, so effects keep time with the
@@ -392,7 +392,9 @@ it); a death's debris as the portrait goes (`Card_Play_Ally_Death` 0.5 s after i
 row none (the recording shows neither motes nor dust around it, 659.3-660.5 s and 20.0-21.6 s; QA K3b m16); a buff's
 sparks with its pulse (looping motes stopped at 1.2 s);
 taunt and windfury gained; a trigger's star; a purchase's coin from our hero to Bob and its burst there once the card
-is in the hand (`coins.buy`, its coin a mesh as the sale's; the burst 0.23 s after the card's flight, `PART.buyCoin`,
+is in the hand (`coins.buy`, its coin a mesh as the sale's, turned by its `RotateOverTime` as it flies: a random start of
+whole degrees by the event's seed, then 600°/s about its own -X, 100°/s about +Y and +Z, so it shows its face and its
+edge by turns as 34.95-35.15 s; P2k; the burst 0.23 s after the card's flight, `PART.buyCoin`,
 QA P4h: 2098-2102 -> 2114); a sale's coins bursting on our hero (`sell`, video 189.617); a freeze over
 Bob's row with the frost nova's ring sweeping the table from the freeze button (`freeze`'s `ShockwaveRing_mesh` by its
 clip, its `_Intensity` fading; 60.97-61.4) and the mist of each frozen offer; a triple coming together in the hand; at a combat end with damage
@@ -495,10 +497,12 @@ itself (below). Not drawn: the crater.
   target with depth, cleared black. The play surface (`PlaySurface_FullUV_Alpha_FriendlySide`, its own material
   `GenFX_FrostAE_FrostNovaRender`, Particle Additive + 1) shows it: the white band that sweeps Bob's row (recording
   60.9 + 0.3-0.95 s). The surface is drawn while the wipe's clip runs (to 0.683 s, when the ring and the disc switch
-  off) and after it, where the FSM sets the surface's `_Color` every frame from `RenderPlaneAlpha` (the export holds it
-  only as a constant): held 0.25 s more, then faded out over 67 ms (`SURFACE_AFTER`; the recording: light px of Bob's row
-  18 600 at the peak +583, 9 600 held +717 to +933; P4m, калибровка по видео, QA P4l "3-wipe-tail"; the recording's
-  table turns to the combat at +980, so its own end is not seen). A freeze the table turns right after (the last step
+  off) and after it, where the FSM sets the surface's `_Color` every frame from `RenderPlaneAlpha`: its `EaseColor`
+  (the effect's op `color`, P2k) holds the default 2 s past the clips and takes it to black in 1 s (easeOutCubic), so
+  the surface goes at 2.683-3.683 s (`surfaceShare`; P4m's hold of 0.25 s and fade of 67 ms, `SURFACE_AFTER`, stays for
+  a pack without the op). The recording agrees up to its turn: light px of Bob's row 18 600 at the peak +583, 9 600 held
+  +717 to +933, ours 7 500-8 300 (P4m's 2 200-2 400 from +700), gone with the table's turn (+980; QA P4l "3-wipe-tail").
+  A freeze the table turns right after (the last step
   of the tavern) lasts to the wipe's end, `VIDEO.freezeWipe` 1 s (the turn cut it at +549); before more of the tavern the
   tail plays on in the next steps. The particles of `Root/Offscreen/ParticleFinalWipe` (`Particle Multiply`: they eat
   the frost ground in the target) are not drawn (`NOT_SEEN`): on the table they were dark blots over Bob's row.
@@ -611,6 +615,11 @@ client's data:
   `Particle Additive + 1`: a minion's impact is already brighter and wider than the recording's at 1 (14.7: 882-889),
   2 only widens it (P4m, the general check of QA P4l Q3). Fewer white flakes than the recording's stay: the frame's
   debris (`FX_Debris_frame1/2`, `Hero/Self-Illumin_Diffuse`), not a program of the formula.
+- **The banner's purple haze** (P2k `hero.choice.banner.motes`: `BannerBacon`'s `FX_Anomaly_FloatyMotes` and its smoke,
+  looping, the smoke prewarmed): from the banner's coming in, at its place and size (the root's own 1.75 in the effect),
+  over the dark (`ORDER_OVER_DIM`), stopped and gone with the banner after Confirm (`until`: the choice's step plus
+  `SCREEN_MS.heroOut`; the recording 0:02-7.6, gone at 7.7 with the banner). Ours is fainter round the banner's top than
+  the recording's.
 - **Rerolls and locked heroes** (the file's `H` lines, Hearthpulse P1b; P4k): `heroRerolls` reads the step's lines
   into the slots as offered, before each reroll and at the pick (the `C HERO`'s options; lines that end on other heroes,
   or miss a slot of the offer, are left out: the step is drawn as without them). Each offered hero's object carries its
@@ -651,16 +660,27 @@ client's data:
     865.5, 869.0). The flip starts with the step that brings the change (the sigil's own block is no step) and runs on
     into the next one (lane `tail`).
   - **Progress** (`attack` / `health`: `QUEST_PROGRESS` / `QUEST_PROGRESS_TOTAL`, 0-99): as it rises the medallion shows
-    "2/3" at `ProgressText` in the pack's digits (Belwe with its black outline, the client's `Belwe_Outline`), small as it
-    shows (0.48 of its size, 0.87 at +17), 1.35 times at +33..+50, at its size from +67, gone after 1.2 s
-    (`SCREEN_MS.deityProgress`; калибровка по видео: 198.87-198.98 f11932-11937, shown at +1134 and gone at +1234; "2/3"
-    42 x 27 px; 858.5, 866.0 and 867.5-868.0 shorter, a new number taking over; P4m, QA P4l Q4). In the object's `splat`
+    "2/3" at `ProgressText` in the pack's digits (Belwe with its black outline, the client's `Belwe_Outline`) as the
+    sigil's FSM does it at each trigger (P2k, particles.json `effects."hero.deity.action"`, `SCREEN_MS.deityProgress`):
+    `ShowText` grows it from nothing in 0.4 s by easeOutElastic (1.36x at 50 ms), `HideText` (a sequence, fsm.json
+    `sequence`) holds it to 1.15 s, shrinks it to nothing by 1.35 s (easeOutQuad) and switches it off at 1.55 s. The FSM
+    starts 17 ms ahead of the step that shows the change (калибровка по видео: the recording's first frame has it at 0.48,
+    198.87, the FSM at 17 ms 0.53; 1.35x at +33..+50 against the FSM's 1.36 and 1.29; at +1234 the recording shows none,
+    the FSM a quarter of its size; "2/3" 42 x 27 px). In the object's `splat`
     (shown) and `hurt` (its size less 1), 0 in every snapshot; on into the next step (lane `tail`); not faded by the next
     attack as a damage splat is. Hidden while the medallion faces down. The flip's clips run 33 ms ahead of the step's
     start (`DEITY_FLIP.lead`: on its edge at +100..+133, dark at +167 as 156.6-157.9; P4m).
-  - Not drawn, for want of data: the yellow burst as it awakes (`FX_StarBurst`, 156.9-157.7, 869.0), the red ring and
-    pink shards as it turns back (164.2-165.6, 858.0, 865.5) and the yellow glow under the number (199.3-199.9): the
-    actor's particle systems are not exported as effects (`particles.json` has no `hero.deity`; handover P4l).
+  - **Its triggers' flash** (P2k `hero.deity.action`): each trigger (the progress rising; the last one, as the Deity
+    wakes) plays the FSM's `Starburst`, `FX_StarBurst` under the number from the FSM's start, at the medallion: 0.5 s of
+    emission, each flash at its brightest half way through its 0.8 s, gone by 1.3 s. The recording: the yellow burst as it
+    wakes (156.9-157.7, 869.0) and the corona round "2/3" from +433, brightest +733..+833, gone by +1033 (199.3-199.9).
+    Ours keeps those times; its corona reaches farther past the medallion than the recording's (about 35 px against 15;
+    not resolved).
+  - **Its spawn** (P2k `hero.deity.birth`: `RootShadowVFX`, the purple glow and motes of `Spawn` -> `Activate`) is not
+    played: the recording shows nothing of it where the medallion comes (ours as the table lights up, 8.9-9.3 s; the
+    opponent's with its hero as each combat starts, 13.45-14.3 s): the client plays it before, in the dark or the shop.
+  - Not drawn, for want of data: the red ring and pink shards as it turns back (164.2-165.6, 858.0, 865.5): a spell of
+    the server's (P2k: in no prefab of the sigil; `Power.log` of a game with N'Zoth dying in a combat would name it).
 - **The minion types' picture** (contract with the pipeline, review P4i m4): `heroChoice.minionTypes.<KEYS>`, `<KEYS>`
   the file's keys upper-cased, once each, sorted ordinal (`ABERRATION,DEMON,ELEMENTAL,QUILBOAR,UNDEAD`), joined by
   commas, whatever order the file has (`minionTypesKey`). Drawn at the banner's `CaptionText`; no keys, a key that is
