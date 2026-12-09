@@ -64,7 +64,9 @@ ART_SOURCE = re.compile(rf"^(?:{CLIENT_OBJECT}|hsjson:art/512x/[A-Za-z0-9_]+)$")
 QUALITY_FLOOR = 85
 # Every JSON and scene mesh also as Brotli 11 and gzip 9 beside it, for a host's `brotli_static`/`gzip_static` (R6
 # finding 5: JSON at the start 5.5 -> 0.33 MB; meshes 989 -> 356 KB, handover P2h). `files` are fnmatch patterns of a
-# path in the pack, where `*` crosses folders.
+# path in the pack. The build writes copies for a pattern without `/` in every folder (`rglob`) and for one with `/`
+# in that folder only (`glob`); verify's `fnmatchcase` lets `*` cross folders, so a file the build skips (a mesh in a
+# subfolder of scene/mesh) fails verify loudly (review P2i n6).
 PRECOMPRESSED = {"files": ["*.json", "scene/mesh/*.bin"], "suffixes": [".br", ".gz"]}
 
 
