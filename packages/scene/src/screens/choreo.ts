@@ -290,6 +290,11 @@ export function choreoScreens(b: TrackSink, step: BgStep): void {
   const left = gone.filter(heroScreen);
   heroOut(b, left);
   turnSign(b, step, left.length > 0);
+  // The Deity's medallion comes over our hero as the table lights up after the hero choice.
+  const deity = KEYS.deity('L');
+  if (left.length > 0 && b.next.objects[deity] && !(deity in b.prev.objects)) {
+    b.add(deity, 'alpha', SCREEN_MS.intro.light + SCREEN_MS.deityIn.after, SCREEN_MS.deityIn.fade, 0, 1, 'linear', 'choice');
+  }
   choiceSigns(b, fresh, gone);
   const cards = (keys: string[]): string[] => keys.filter((k) => b.next.objects[k]?.kind === 'choice' || b.prev.objects[k]?.kind === 'choice');
   discoverIn(b, cards(fresh), choice?.picked ?? []);

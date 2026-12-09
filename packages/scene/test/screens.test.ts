@@ -295,6 +295,57 @@ describe('the hero choice\'s reroll tokens by the file\'s H lines (P1b; recordin
   });
 });
 
+describe("the Deity's medallion over the heroes (header deityDbfId, P1b; recording 9.3-900 s, 858, 880.6)", () => {
+  const lines = [
+    'C HERO - BG22_HERO_305,TB_BaconShop_HERO_01', 'c TB_BaconShop_HERO_01', 'E 1 L PLAY 0 TB_BaconShop_HERO_01 HERO HEALTH=30', 'T 1 10',
+    'E 3 B PLAY 1 BGS_004 MINION ATK=1 HEALTH=1 TECH_LEVEL=1', 'F 1 40', 'E 9 O PLAY 0 BG20_HERO_102 HERO HEALTH=30',
+    'E 10 O PLAY 1 BGS_004 MINION ATK=1 HEALTH=1', 'f WIN 0 0', 'T 2 70',
+  ];
+  const game = (deity: number | null): StepScenes => {
+    const header = { kind: 'battlegrounds', summary: { mode: 'Battlegrounds', ...(deity === null ? {} : { deityDbfId: deity }) }, truncated: false, events: lines.length };
+    return new StepScenes(replayOf(['HPR4', JSON.stringify(header), ...lines].join('\n') + '\n'));
+  };
+  const L = KEYS.deity('L');
+  const O = KEYS.deity('O');
+  const at = (steps: StepScenes, i: number): [boolean, boolean] => [L in steps.snapshot(i).objects, O in steps.snapshot(i).objects];
+
+  it("over our hero from the first turn on, over the opponent's in a combat only, never on the hero choice or over Bob", () => {
+    const steps = game(132532);
+    const kinds = steps.replay.steps.map((s) => s.frame.kind);
+    expect(kinds).toEqual(['Choice', 'TurnStart', 'CombatStart', 'CombatEnd', 'TurnStart']);
+    expect(kinds.map((_, i) => at(steps, i))).toEqual([[false, false], [true, false], [true, true], [true, true], [true, false]]);
+    // At the client's secret zones (P2i): within 5 px of the recording's medallions.
+    const [lx, ly] = px(steps.snapshot(2).objects[L] as Obj);
+    const [ox, oy] = px(steps.snapshot(2).objects[O] as Obj);
+    expect([Math.abs(lx - 958), Math.abs(ly - 720), Math.abs(ox - 960), Math.abs(oy - 118)].every((d) => d < 6)).toBe(true);
+    // No card under the cursor there.
+    expect(objectAt([steps.snapshot(2).objects[L] as Obj], lx, ly, VIDEO_W, VIDEO_H)).toBeNull();
+  });
+
+  it("without the header's Deity (an older file, a lobby without one) none, as before", () => {
+    const steps = game(null);
+    for (let i = 0; i < steps.count; i++) expect(at(steps, i)).toEqual([false, false]);
+  });
+
+  it("ours comes as the table lights up after the hero choice: faint at +300, whole at +400 (9.2 -> 9.3)", () => {
+    const tl = game(130610).timeline(1);
+    const { light } = SCREEN_MS.intro;
+    expect(sceneAt(tl, light + SCREEN_MS.deityIn.after - 1).objects[L]?.alpha).toBe(0);
+    expect(sceneAt(tl, light + SCREEN_MS.deityIn.after + SCREEN_MS.deityIn.fade).objects[L]?.alpha).toBe(1);
+  });
+
+  it("drawn by the pack's actor, nothing without it", () => {
+    const a = new ScreenActor(actorContext(kitOf()));
+    a.apply(obj(L));
+    expect(visibleMeshes(a)).toEqual(['Card_Play_Hero_Deity_Sigil/RootObject/Card_InPlay_Trigger/Deity_Medallion/Deity_Medallion_Mesh']);
+    const k = kitOf();
+    k.deity = null;
+    const none = new ScreenActor(actorContext(k));
+    none.apply(obj(L));
+    expect(visibleMeshes(none)).toEqual([]);
+  });
+});
+
 describe('a Discover (recording 2:49.8-2:55.5)', () => {
   const replay = fixtureReplay('battlegrounds-steps');
   const steps = new StepScenes(replay);
@@ -843,6 +894,7 @@ function kitOf(): ScreenKit {
     choiceBanner: { parts: [part('Mulligan_Banner_Choose/BannerMulligan')], text: new THREE.Matrix4() },
     choiceHide: { parts: [part('MulliganButton/Button_FloatyButton/GameObjectContainer/ButtonFloaty2_mesh')], text: new THREE.Matrix4() },
     cornerPaths: { tavern: [], combat: [] }, clips: new Map(),
+    deity: { parts: [part('Card_Play_Hero_Deity_Sigil/RootObject/Card_InPlay_Trigger/Deity_Medallion/Deity_Medallion_Mesh')], text: null },
   };
 }
 

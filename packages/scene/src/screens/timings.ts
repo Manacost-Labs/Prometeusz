@@ -47,6 +47,12 @@ export const SCREEN_MS = {
    * `Hide` would take 0.33 s, the sign goes before it ends).
    */
   sign: { in: 330, hold: 300, out: 220, endScale: 0.2, dropPx: 12 },
+  /**
+   * The Deity's medallion over our hero, as the hero choice leaves into the first turn: faint at 9.2, whole at 9.3 s
+   * (the light at 8.9; калибровка по видео, the recording's dissolve ends at 9.033). Its spawn (the FSM's `Spawn`,
+   * `FX_StarBurst`) is cut out of the recording: not drawn.
+   */
+  deityIn: { after: 300, fade: 100 },
   /** The end: the table goes grey within 0.13 s (883.67 -> 883.80)... */
   greyIn: 130,
   /** ...the frame shows small 0.26 s in and is at its size at 0.53 s (883.93, 884.20; frames 7.5 per second, ±70 ms)... */

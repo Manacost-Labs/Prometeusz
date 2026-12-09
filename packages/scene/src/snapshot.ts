@@ -52,6 +52,8 @@ export interface FrameContext {
   minionTypes?: readonly string[] | undefined;
   /** The hero choice's slots (the step's `H` lines, P1b): its reroll tokens, rerolls and locked heroes. */
   heroSlots?: readonly BgHeroSlot[] | undefined;
+  /** The lobby has a Deity (the header's `deityDbfId`, P1b): its medallion over the heroes. */
+  deity?: boolean | undefined;
 }
 
 /** The `H` lines of a step of the hero choice. */
@@ -119,7 +121,9 @@ function opponentOf(frame: BgFrame): string | undefined {
 }
 
 /** Per step: the context its frame is drawn with. */
-export function frameContexts(steps: readonly BgStep[], cards?: CardBook, duos = false, minionTypes: readonly string[] = []): FrameContext[] {
+export function frameContexts(
+  steps: readonly BgStep[], cards?: CardBook, duos = false, minionTypes: readonly string[] = [], deity = false,
+): FrameContext[] {
   const coming: (string | undefined)[] = [];
   let next: string | undefined;
   for (let i = steps.length - 1; i >= 0; i--) {
@@ -152,6 +156,7 @@ export function frameContexts(steps: readonly BgStep[], cards?: CardBook, duos =
       cards, heroPowerUsed: used, nextOpponent: coming[i], lastOpponent: frame.phase === 'Shop' ? last : undefined, glow, duos,
       knockedOut: knocked?.id, knockedSide: knocked?.side, held: held.get(i), minionTypes,
       ...(frame.choice?.kind === 'HERO' && { heroSlots: heroSlotsOf(step) }),
+      ...(deity && { deity }),
     };
   });
 }
@@ -307,7 +312,7 @@ export function snapshot(frame: BgFrame, ctx: FrameContext): SceneState {
   }
 
   // The hero choice, the offered cards, the end screen, the combat table's corners (screens/).
-  screenObjects(frame, blank, put, ctx.duos === true, cards, ctx.minionTypes, ctx.heroSlots);
+  screenObjects(frame, blank, put, ctx.duos === true, cards, ctx.minionTypes, ctx.heroSlots, ctx.deity === true);
 
   // Leaderboard tiles by place. In a combat its opponent's tile stands out to the right and is outlined red; in the
   // tavern the next opponent's stands out and the last one's is outlined (recording 20.5, 32.5, 47.5, 9:08; QA P4h (a)).

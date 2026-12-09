@@ -61,6 +61,12 @@ export const HIDE_AT = { x: 565, y: 812, height: 3.65 } as const;
  * (980, 150), 2:54). layout.json `bones`, scene.json `actors`.
  */
 export const SIGN_AT: Vec3 = [-7.72, 4.58, -4.93];
+/**
+ * The secret zones (`Zone_Friendly_Secret`, `Zone_Opposing_Secret`; P2i, docs/assets.md "Deity sigil"), where the Deity's
+ * medallion stands over each hero: (961, 725) and (964, 112) of the recording's frame, where it shows at (958, 720) and
+ * (960, 118) (156 s, 858 s): the hero frame's own offset of the zone (`CustomHeroFrameBehaviour`) is not read.
+ */
+export const SECRET_ZONE: Readonly<Record<'L' | 'O', Vec3>> = { L: [-7.786, 0.528, -6.946], O: [-7.754, 0.528, -0.071] };
 export const END_TURN_AT: Vec3 = [-1.053632, 0.240152, -4.359367];
 export const CHOICE_BANNER_AT: Vec3 = [-7.755752, 4.371788, -1.8];
 

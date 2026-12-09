@@ -338,6 +338,8 @@ export class ScreenActor extends Actor {
         return kit?.choiceHide ? this.sign(kit.choiceHide, () => TEXT.hide) : null;
       case 'sign':
         return kit?.turnSign ? this.turnSign(kit.turnSign) : null;
+      case 'deity':
+        return kit?.deity ? this.sign(kit.deity, () => null) : null;
       case null:
         return null;
     }

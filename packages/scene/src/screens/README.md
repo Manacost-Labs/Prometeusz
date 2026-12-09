@@ -37,6 +37,8 @@ TASK-2026-12-05-web-replay-player. Reference: the owner's recording (`reference-
   shows its own, the others cards.json's `armor`, P2h; nothing while its picture loads; the pack's digits only for a
   pack without it; no shield at 0 or unknown). Nothing of the pick before it: at the pick the glow, the
   empty Reroll plates (0:06.4) and the blue Confirm. The stream's statistics overlay (tier, pick rate) is not the game's.
+- **The Deity's medallion** (`screen:deity:L|O`, P4k): `hero.deity` at the secret zones, over our hero from the first
+  turn and over the combat opponent's in a combat, when the header has the lobby's Deity (`deityDbfId`; docs/scene.md).
 - **After the pick** (the next step): the other heroes, the banner and Confirm go within 0.15 s (7.6-7.7 s), the
   picked hero comes down onto our hero's place while the table lights up.
 - **Discover** (`Choice` step with `DISCOVER`, `TRINKET`, `QUEST`): the card renders in a row, centres 565 / 955 /

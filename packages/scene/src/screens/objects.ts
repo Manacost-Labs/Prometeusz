@@ -12,7 +12,7 @@ import { TEXT } from './text.ts';
 import type { Placement } from './kit.ts';
 import {
   bannerAt, BANNER, CARD, CHOICE_BANNER_AT, CONFIRM_AT, DISCOVER, discoverAt, END_TURN_AT, HERO_ROW, heroOptionAt, HIDE_AT,
-  PLACE_ROOT, PREVIEW, pxWidth, SIGN_AT, unproject, VIDEO_H, VIDEO_W,
+  PLACE_ROOT, PREVIEW, pxWidth, SECRET_ZONE, SIGN_AT, unproject, VIDEO_H, VIDEO_W,
 } from './layout.ts';
 
 /** A blank object of the scene (`snapshot.ts`), passed in so its fields stay defined in one place. */
@@ -38,9 +38,11 @@ export const KEYS = {
   choiceHide: (step: number): string => `screen:chide:${step}`,
   /** The hero card under the cursor (`previewObject`): drawn over the table, never part of a step's scene. */
   preview: 'screen:preview',
+  /** The lobby's Deity's medallion over our hero (`L`) or the combat opponent's (`O`). */
+  deity: (side: 'L' | 'O'): string => `screen:deity:${side}`,
 } as const;
 
-export type Role = 'dim' | 'grey' | 'hero' | 'banner' | 'confirm' | 'place' | 'corners' | 'endturn' | 'sign' | 'cbanner' | 'chide' | 'preview';
+export type Role = 'dim' | 'grey' | 'hero' | 'banner' | 'confirm' | 'place' | 'corners' | 'endturn' | 'sign' | 'cbanner' | 'chide' | 'preview' | 'deity';
 
 const own = (key: string): string => (key.startsWith('probe:') ? key.slice(6) : key);
 
@@ -50,7 +52,7 @@ export function roleOf(key: string): Role | null {
   if (k === KEYS.corners) return 'corners';
   if (k === KEYS.endTurn) return 'endturn';
   if (k === KEYS.turnSign) return 'sign';
-  const m = /^screen:(dim|grey|hero|banner|confirm|place|cbanner|chide|preview)\b/.exec(k);
+  const m = /^screen:(dim|grey|hero|banner|confirm|place|cbanner|chide|preview|deity)\b/.exec(k);
   return m ? (m[1] as Role) : null;
 }
 
@@ -160,9 +162,15 @@ export function heroRerolls(options: readonly string[], lines: readonly BgHeroSl
  */
 export function screenObjects(
   frame: BgFrame, blank: Blank, put: (o: Obj) => void, duos = false, cards?: CardBook, minionTypes: readonly string[] = [],
-  heroSlots: readonly BgHeroSlot[] = [],
+  heroSlots: readonly BgHeroSlot[] = [], deity = false,
 ): void {
   const choice = frame.choice;
+  // The lobby's Deity (the header's `deityDbfId`, P1b): its medallion over our hero from the first turn on, over the
+  // opponent's in a combat, never over Bob (recording 9.3-900 s, 858 s, 880.6 s; one sigil for every Deity: P2i).
+  if (deity && choice?.kind !== 'HERO') {
+    put(blank(KEYS.deity('L'), 'screen', SECRET_ZONE.L, 1));
+    if (frame.phase === 'Combat') put(blank(KEYS.deity('O'), 'screen', SECRET_ZONE.O, 1));
+  }
   if (choice?.kind === 'HERO') {
     // Every offered hero shows its armor from the start (recording 0:02: 12, 20, 15, 18): the hero the file shows has
     // its own, the others theirs from the pack's cards.json (P2h `armor`); unknown, no shield, as at 0 in the game.
@@ -236,6 +244,7 @@ export function screenProbes(blank: Blank, at: Vec3): Obj[] {
     // With its token and price (a 1: the white number) and locked: every part of an offered hero compiles.
     probe(KEYS.hero(0), { armor: 12, used: true, attack: 1, health: 1, rank: 1 }),
     probe(KEYS.preview, { armor: 12, health: 30 }),
+    probe(KEYS.deity('L')),
     probe(KEYS.banner),
     probe(`${KEYS.confirm}:on`, { used: true }),
     probe(`${KEYS.confirm}:off`),

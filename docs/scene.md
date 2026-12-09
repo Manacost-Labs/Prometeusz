@@ -533,6 +533,18 @@ client's data:
   place (`Locked hero bg new`: the ribbon's mesh, place and shader; which node the client switches on is not read, and
   no recording shows a locked choice: не сверено); its token follows its line as any other's (the log keeps `left` for
   locked slots too). Without `H` lines: every token's green 0, no lock, as before.
+- **The Deity's medallion** (P4k; the header's `deityDbfId`, Hearthpulse P1b): `hero.deity` (`Card_Play_Hero_Deity_Sigil`,
+  P2i; `Deity_Medallion` on, as its FSM's `Spawn` switches it) at the client's secret zones (`SECRET_ZONE`), over our
+  hero from the first turn on and over the combat opponent's in a combat, never over Bob and not on the hero choice
+  (the banner draws its own, as before). The recording shows it there the whole game (scanned every 6 s: ours from 9.3 s,
+  the opponent's in every combat, 858 s, still at 880.6 s over the exploded hero's socket); the zones project within 5
+  px of it (961, 725 / 964, 112 against 958, 720 / 960, 118: the hero frame's own offset of the zone is not read). One
+  sigil for every Deity: the prefab's own texture (`Sigil_Deity`), no portrait slot (P2i), so the Deity's id only says
+  there is one. Ours fades in 300-400 ms after the table lights up (9.2 -> 9.3; калибровка по видео). Not drawn, for
+  want of data: its spawn (cut out of the recording), its dark "used" state and its progress (`ProgressText`, "1/3"),
+  which the recording shows at times (156, 300, 516, 852 s): they are the state of the sigil's entity
+  (`BACON_DEITY_SIGIL`, its player's secret zone), which the file does not hold (handover P4k: what P1c should write).
+  A file without `deityDbfId` (before P1b, or a lobby without a Deity) draws none.
 - **The minion types' picture** (contract with the pipeline, review P4i m4): `heroChoice.minionTypes.<KEYS>`, `<KEYS>`
   the file's keys upper-cased, once each, sorted ordinal (`ABERRATION,DEMON,ELEMENTAL,QUILBOAR,UNDEAD`), joined by
   commas, whatever order the file has (`minionTypesKey`). Drawn at the banner's `CaptionText`; no keys, a key that is

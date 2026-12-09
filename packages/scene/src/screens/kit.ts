@@ -18,6 +18,7 @@ export const SCREEN_ACTORS = [
   'hero.choice', 'hero.choice.frame', 'hero.choice.frame.epic', 'hero.choice.frame.legendary', 'hero.choice.reroll',
   'hero.choice.reroll.token', 'hero.choice.confirm', 'hero.choice.banner', 'place.screen', 'hero', 'hero.frame',
   'hero.frame.epic', 'hero.frame.legendary', 'phase.banner', 'end.turn.button', 'choice.banner', 'choice.hide',
+  'hero.deity',
 ] as const;
 
 /** The hero frames of the choice's card and of the board's hero by the card's rarity (P2g); Default the fallback. */
@@ -140,6 +141,11 @@ export interface ScreenKit {
   choiceBanner: SignKit | null;
   /** A Discover's Hide (`choice.hide`: `MulliganButton`, its blue `GameObjectContainer`). */
   choiceHide: SignKit | null;
+  /**
+   * The Deity's medallion over a hero (`hero.deity`, `Card_Play_Hero_Deity_Sigil`, P2i): the stone disc with the sigil
+   * and its shadow (`Deity_Medallion`, which its FSM's Spawn switches on), at its prefab root's turn and scale.
+   */
+  deity: SignKit | null;
 }
 
 function name(path: string): string {
@@ -492,6 +498,9 @@ export function screenKit(scene: SecScene, loaded: Loaded): ScreenKit {
     endTurn: sign(scene, 'end.turn.button', loaded, (_path, visible) => visible, '/ButtonMesh/WaitingText', PLATE_WAITING),
     choiceBanner: sign(scene, 'choice.banner', loaded, (path, visible) => visible && path.includes('/BannerMulligan'), '/BannerMulligan/HeadlineText'),
     choiceHide: sign(scene, 'choice.hide', loaded, (path, visible) => visible && path.includes('/GameObjectContainer/'), '/Button_FloatyButton/UberText'),
+    deity: scene.actors['hero.deity']
+      ? sign(scene, 'hero.deity', loaded, (path) => path.includes('/Deity_Medallion/'), null, enable(scene.actors['hero.deity'], ['Deity_Medallion']))
+      : null,
   };
 }
 
@@ -548,6 +557,6 @@ export function screenParts(kit: ScreenKit | null | undefined): Part[] {
     ...Object.values(kit.placeHeroFrames).flat(),
     ...kit.corners.flatMap((c) => c.nodes.map((n) => n.part)),
     ...(kit.turnSign ? [...kit.turnSign.parts, ...(kit.turnSign.strip ? [kit.turnSign.strip] : [])] : []),
-    ...[kit.endTurn, kit.choiceBanner, kit.choiceHide].flatMap((k) => k?.parts ?? []),
+    ...[kit.endTurn, kit.choiceBanner, kit.choiceHide, kit.deity].flatMap((k) => k?.parts ?? []),
   ];
 }
