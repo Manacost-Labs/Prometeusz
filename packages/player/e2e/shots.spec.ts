@@ -284,19 +284,60 @@ test('AC12: on any step of a combat the timeline names the combat\'s result', as
   expect(value).toMatch(/победа|поражение|ничья/);
 });
 
+/** What the page saw of one switch to reduced motion: page clock (ms) and its animation frames. */
+interface MotionLog { flags: [string, number][]; change: number[]; frames: number[] }
+
 test('AC12: reduced motion switched on mid-step reaches the scene: the step ends on its snapshot, marks turn on', async ({ page }) => {
+  // On the page's own clock and in its frames, not the runner's wall clock (QA P4i Q10: a 600 ms limit failed under the
+  // load of other builds, the runner's round trips in it). The step plays on the page's clock: ended before its own end
+  // would come, it was cut; within a few frames of the media's change event, the switch did it.
+  const steps = fixtureSteps();
+  // The game's end animates for a second at ×1.
+  const length = steps.timeline(steps.count - 1).duration;
   await page.goto(`/?src=${fixture}`);
   await page.locator(`${ready}[data-step="0"]`).waitFor();
   const player = page.locator('.hp-player');
-  // The game's end animates for a second at ×1.
+  await page.evaluate(() => {
+    const log: MotionLog = { flags: [], change: [], frames: [] };
+    (window as unknown as { motion: MotionLog }).motion = log;
+    const root = document.querySelector('.hp-player');
+    if (root) {
+      new MutationObserver(() => { log.flags.push([root.getAttribute('data-animating') ?? '', performance.now()]); })
+        .observe(root, { attributes: true, attributeFilter: ['data-animating'] });
+    }
+    matchMedia('(prefers-reduced-motion: reduce)').addEventListener('change', (e) => { if (e.matches) log.change.push(performance.now()); });
+    const tick = (t: number): void => { log.frames.push(t); requestAnimationFrame(tick); };
+    requestAnimationFrame(tick);
+  });
   await page.keyboard.press('End');
   await page.keyboard.press('ArrowLeft');
-  await page.keyboard.press('ArrowRight');
-  await expect(player).toHaveAttribute('data-animating', 'true');
-  const switched = Date.now();
-  await page.emulateMedia({ reducedMotion: 'reduce' });
-  await expect(player).toHaveAttribute('data-animating', 'false', { timeout: 600 });
-  expect(Date.now() - switched).toBeLessThan(700);
+  await expect(player).toHaveAttribute('data-animating', 'false');
+  // A switch that reached the page only after the step's own end says nothing (a loaded machine): such a run is played
+  // again, at most three times; a conclusive one decides.
+  let seen: { start: number; change: number; end: number; frames: number } | null = null;
+  for (let attempt = 0; attempt < 3 && !seen; attempt++) {
+    await page.evaluate(() => { const m = (window as unknown as { motion: MotionLog }).motion; m.flags.length = 0; m.change.length = 0; });
+    await page.keyboard.press('ArrowRight');
+    await expect(player).toHaveAttribute('data-animating', 'true');
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await expect(player).toHaveAttribute('data-animating', 'false', { timeout: length + 10_000 });
+    const m = await page.evaluate(() => (window as unknown as { motion: MotionLog }).motion);
+    const start = m.flags.find(([v]) => v === 'true')?.[1] ?? NaN;
+    const end = m.flags.find(([v, t]) => v === 'false' && t > start)?.[1] ?? NaN;
+    const change = m.change[0] ?? NaN;
+    if (change < start + length) seen = { start, change, end, frames: m.frames.filter((t) => t > change && t <= end).length };
+    else {
+      await page.emulateMedia({ reducedMotion: 'no-preference' });
+      await page.keyboard.press('ArrowLeft');
+      await expect(player).toHaveAttribute('data-animating', 'false');
+    }
+  }
+  if (!seen) throw new Error('reduced motion never reached the page while the step played (3 runs)');
+  expect(seen.change).toBeGreaterThan(seen.start);
+  // Cut: the end came before the step's own end, on the clock the step plays on.
+  expect(seen.end - seen.start).toBeLessThan(length);
+  // Promptly: at most three animation frames after the change.
+  expect(seen.frames).toBeLessThanOrEqual(3);
   await expect(page.getByRole('button', { name: 'Отметки шага' })).toHaveAttribute('aria-pressed', 'true');
 });
 
