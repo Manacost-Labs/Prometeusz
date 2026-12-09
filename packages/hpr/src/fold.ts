@@ -52,6 +52,11 @@ export const limits = {
   snapshots: 500_000,
   /** Options of one choice and picks of it (the grammar's 1 to 16 options). */
   options: 16,
+  /**
+   * `H` lines of one step (review P4k m1): every slot offered, then at most 16 rerolls of every slot, then the pick:
+   * 16 x 18. P1b writes at most 24 (4 slots, a reroll each). Past it the line is skipped as damaged.
+   */
+  heroSlots: 16 * 18,
 } as const;
 
 /** Folds the event lines of a format 4–5 Battlegrounds file into steps; `cut` when a ceiling stopped it. */
@@ -71,6 +76,8 @@ class Folder {
   private snapshots = 0;
   private cut = false;
   private changes: BgChange[] = [];
+  /** `H` lines among `changes`. */
+  private heroSlots = 0;
   private action: StepInfo | null = info('Start', 'Start', 0, 0);
   private started = false;
   private phase: Phase = 'Start';
@@ -195,7 +202,8 @@ class Folder {
         const price = small(t[4]);
         const lock = t[5];
         if (slot === undefined || slot < 1 || slot > limits.options || cardId === undefined || !CARD_ID.test(cardId)
-          || left === undefined || price === undefined || (lock !== '0' && lock !== '1')) return;
+          || left === undefined || price === undefined || (lock !== '0' && lock !== '1') || this.heroSlots >= limits.heroSlots) return;
+        this.heroSlots++;
         this.changes.push({ kind: 'heroSlot', slot, cardId, left, price, locked: lock === '1' });
         return;
       }
@@ -315,6 +323,7 @@ class Folder {
       if (frame.choice !== undefined) this.lastChoice = this.steps.length;
       this.steps.push({ frame, changes: this.changes });
       this.changes = [];
+      this.heroSlots = 0;
     }
 
     // What died in the step is gone from the next one. Without a frame here (a hero killed after `f`) no frame showed

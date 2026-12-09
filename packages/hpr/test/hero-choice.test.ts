@@ -32,6 +32,14 @@ const slots = (replay: BgReplay, step = 0): BgHeroSlot[] =>
   (replay.steps[step]?.changes ?? []).filter((c): c is BgHeroSlot => c.kind === 'heroSlot');
 
 describe('H lines: the slots of our hero choice', () => {
+  it('at most 16 x 18 of a step (review P4k m1): the rest skipped as damaged, the next step counts anew', () => {
+    const stream = Array.from({ length: 1000 }, (_, k) => `H 1 ${k % 2 === 0 ? 'BG36_HERO_105' : 'BG31_HERO_802'} 1 0 0`);
+    const replay = replayOf(parseHpr(file([...stream, ...CHOICE, ...stream.slice(0, 10), 'M REFRESH -'])));
+    expect(slots(replay)).toHaveLength(16 * 18);
+    expect(slots(replay, 1)).toHaveLength(10);
+    expect(replay.truncated).toBe(false);
+  });
+
   it('are changes of the hero choice’s step, in file order', () => {
     const replay = replayOf(parseHpr(file([...OFFERED, ...CHOICE])));
 

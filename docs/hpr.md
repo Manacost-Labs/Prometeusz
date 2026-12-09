@@ -140,7 +140,8 @@ skipped as damaged); a header line over 64 KiB is no replay, as Hearthpulse's `R
 every frame copies them; so the fold stops, and the replay is `truncated`, at more than 128 cards shown at once, 16
 leaderboard rows or 500 000 cards and rows over all frames together (`limits` in `fold.ts`); met before the first
 frame, that is `TOO_LARGE`. A choice of more than 16
-options is a damaged line, and a choice keeps at most 16 picks. The owner's real games show at most 33 cards at once,
+options is a damaged line, and a choice keeps at most 16 picks. A step keeps at most 16 x 18 `H` lines (the offer, 16
+rewrites of every slot, the pick; review P4k m1): the rest are skipped as damaged (P1b writes at most 24). The owner's real games show at most 33 cards at once,
 8 rows and under 20 000 cards and rows over a game.
 
 ## Tests and checks

@@ -108,16 +108,24 @@ export interface HeroRerolls {
 }
 
 /**
+ * Rerolls of one hero choice at most (review P4k m1): each lowers its slot's rerolls left (a lobby has one a hero,
+ * `BACON_NUM_MAX_REROLL_PER_HERO` 1), and the step waits for each (`heroPickAt`).
+ */
+export const MAX_REROLLS = 16;
+
+/**
  * The hero choice's slots of `lines` (`H`, in file order) for the options of its `C HERO`, null when the lines do not
- * describe them (none, a slot missing from the offer, or ending on other heroes than the options: the step is drawn as
- * without them). The first line of each slot is the offer; after it, a line that turns a slot into another hero is a
- * reroll, and the lines that change only the number or the rerolls left (every slot's token shows the same number, so
- * a reroll rewrites them all) go with the reroll they come with.
+ * describe them (none, a slot missing from the offer, ending on other heroes than the options, a reroll that does not
+ * lower its slot's rerolls left, more than `MAX_REROLLS`: the step is drawn as without them). The first line of each
+ * slot is the offer; after it, a line that turns a slot into another hero is a reroll, and the lines that change only
+ * the number or the rerolls left (every slot's token shows the same number, so a reroll rewrites them all) go with the
+ * reroll they come with.
  */
 export function heroRerolls(options: readonly string[], lines: readonly BgHeroSlot[]): HeroRerolls | null {
   const n = options.length;
   const own = lines.filter((l) => l.slot <= n);
-  if (own.length === 0) return null;
+  // The offer, every reroll rewriting every slot and the pick: more lines than that describe no choice of the game.
+  if (own.length === 0 || own.length > n * (MAX_REROLLS + 2)) return null;
   const look = (l: BgHeroSlot): SlotLook => ({ cardId: l.cardId, price: l.price, left: l.left, locked: l.locked });
   const state: (SlotLook | undefined)[] = new Array<SlotLook | undefined>(n).fill(undefined);
   let at = 0;
@@ -133,6 +141,7 @@ export function heroRerolls(options: readonly string[], lines: readonly BgHeroSl
   // second time, starts the next group.
   let seen = new Set<number>();
   let rerolled = false;
+  let rerolls = 0;
   let snapshot = now.map((s) => ({ ...s }));
   const close = (): void => {
     if (rerolled) snapshot.forEach((s, i) => before[i]?.push(s));
@@ -143,7 +152,9 @@ export function heroRerolls(options: readonly string[], lines: readonly BgHeroSl
   for (; at < own.length; at++) {
     const l = own[at] as BgHeroSlot;
     const i = l.slot - 1;
-    const turns = (now[i] as SlotLook).cardId !== l.cardId;
+    const was = now[i] as SlotLook;
+    const turns = was.cardId !== l.cardId;
+    if (turns && (l.left >= was.left || ++rerolls > MAX_REROLLS)) return null;
     if (seen.has(i) || (turns && rerolled)) close();
     seen.add(i);
     if (turns) rerolled = true;

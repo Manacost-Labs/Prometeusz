@@ -140,8 +140,9 @@ describe('the wipe\'s meshes: offscreen under the camera, the surface showing th
 });
 
 describe('the wipe\'s programs (P2j)', () => {
+  const tex = { _MainTex: { url: 'x', scale: [2, 3] as const, offset: [0.25, 0.5] as const, clamp: [false, false] as const } };
   const mat = (shader: string, floats: Record<string, number> = {}): THREE.ShaderMaterial =>
-    makeMaterial({ name: 'M', shader, queue: -1, tex: {}, floats, colors: { _Color: [0.5, 0.5, 0.5, 0.5] } }, () => new THREE.Texture());
+    makeMaterial({ name: 'M', shader, queue: -1, tex, floats, colors: { _Color: [0.5, 0.5, 0.5, 0.5] } }, () => new THREE.Texture());
 
   it('Particle Additive + 1: tex(uv0) * vc * _Color * _ColorMul, no scale and offset; Particle Additive: x 2; both added', () => {
     const plus = mat('Hero/Particle/Particle Additive + 1', { _ColorMul: 2 });
@@ -152,6 +153,7 @@ describe('the wipe\'s programs (P2j)', () => {
     expect([plus.blendSrc, plus.blendDst]).toEqual([THREE.SrcAlphaFactor, THREE.OneFactor]);
     const plain = mat('Hero/Particle/Particle Additive');
     expect(plain.uniforms.mul?.value).toBe(2);
+    expect((plain.uniforms.st0?.value as THREE.Vector4).toArray()).toEqual([2, 3, 0.25, 0.5]);
   });
 
   it('Custom/UnlitColor: its colour, opaque, ZTest Always and ZWrite On (the black disc over the ground)', () => {

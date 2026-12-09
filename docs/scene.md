@@ -573,7 +573,9 @@ client's data:
   spell the pack does not hold: not drawn. A hero offered locked shows the grey plate with the padlock in its ribbon's
   place (`Locked hero bg new`: the ribbon's mesh, place and shader; which node the client switches on is not read, and
   no recording shows a locked choice: не сверено); its token follows its line as any other's (the log keeps `left` for
-  locked slots too). Without `H` lines: every token's green 0, no lock, as before.
+  locked slots too). Without `H` lines: every token's green 0, no lock, as before. Lines that describe no choice of the game draw it
+  as without them too (`heroRerolls`, review P4k m1): a reroll that does not lower its slot's rerolls left, more than 16
+  rerolls (`MAX_REROLLS`), more lines than the offer, 16 rewrites of every slot and the pick.
 - **The Deity's medallion** (P4k; the header's `deityDbfId`, Hearthpulse P1b): `hero.deity` (`Card_Play_Hero_Deity_Sigil`,
   P2i; `Deity_Medallion` on, as its FSM's `Spawn` switches it) at the client's secret zones (`SECRET_ZONE`), over our
   hero from the first turn on and over the combat opponent's in a combat, never over Bob and not on the hero choice

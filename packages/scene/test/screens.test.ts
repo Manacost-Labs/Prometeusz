@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
+import type { BgHeroSlot } from '@hearthpulse/hpr';
 import { sceneAt } from '../src/choreo.ts';
 import { objectAt, outline } from '../src/hit.ts';
 import { leaderPlace, project } from '../src/layout.ts';
@@ -287,6 +288,59 @@ describe('the hero choice\'s reroll tokens by the file\'s H lines (P1b; recordin
     expect(heroPickAt(0)).toBe(SCREEN_MS.heroPick);
   });
 
+  it('review P4k m3: a slot past the heroes leaves the plan as it is; an offer of 3 of 4 slots is no plan, no exception', () => {
+    const replay = synthetic(REROLL_LINES);
+    const lines = (replay.steps[0]?.changes.filter((c) => c.kind === 'heroSlot') ?? []);
+    const options = replay.steps[0]?.frame.choice?.options ?? [];
+    const plan = heroRerolls(options, lines);
+    expect(heroRerolls(options, [...lines.slice(0, 4), { kind: 'heroSlot', slot: 5, cardId: 'X', left: 1, price: 0, locked: false }, ...lines.slice(4)])).toEqual(plan);
+    // Three slots offered whose heroes are the options': the fourth is missing.
+    const three = lines.slice(0, 3).map((l, i) => ({ ...l, cardId: options[i] as string }));
+    expect(() => heroRerolls(options, three)).not.toThrow();
+    expect(heroRerolls(options, three)).toBeNull();
+  });
+
+  it('review P4k m3: the pick waits for the second reroll of a step with two', () => {
+    const two = [
+      'H 1 A0 2 0 0', 'H 2 B0 2 0 0', 'H 1 A1 1 1 0', 'H 2 B0 2 1 0', 'H 1 A2 0 2 0', 'H 2 B0 2 2 0',
+      'C HERO - A2,B0', 'c B0', 'E 1 L PLAY 0 B0 HERO HEALTH=30', 'T 1 10',
+    ];
+    const tl = new StepScenes(synthetic(two)).timeline(0);
+    const second = rerollAt(1) + SCREEN_MS.reroll.swap;
+    expect(heroPickAt(2)).toBeGreaterThan(second);
+    expect(hero(sceneAt(tl, second - 1), 0).cardId).toBe('A1');
+    expect(hero(sceneAt(tl, second), 0).cardId).toBe('A2');
+    expect(hero(sceneAt(tl, heroPickAt(2) - 1), 1).used).toBe(false);
+    expect(hero(sceneAt(tl, heroPickAt(2)), 1).used).toBe(true);
+  });
+
+  it('review P4k m1: a stream of rerolls past the ceiling or not lowering the rerolls left is no plan: the step as without H', () => {
+    const offer = Array.from({ length: 16 }, (_, i) => `H ${String(i + 1)} S${String(i)} 1 0 0`);
+    const options = Array.from({ length: 16 }, (_, i) => `S${String(i)}`);
+    const choice = [`C HERO - ${options.join(',')}`, 'c S0', 'E 1 L PLAY 0 S0 HERO HEALTH=30', 'T 1 10'];
+    // Slot 1 turned back and forth 1000 times (each line a "reroll" of the other hero), as review m1's hostile file.
+    const stream = Array.from({ length: 1000 }, (_, k) => `H 1 ${k % 2 === 0 ? 'X' : 'S0'} 1 0 0`);
+    const hostile = new StepScenes(synthetic([...offer, ...stream, ...choice]));
+    const plain = new StepScenes(synthetic(choice));
+    expect(hostile.timeline(0).duration).toBe(plain.timeline(0).duration);
+    expect(hostile.snapshot(0).objects[KEYS.hero(0)]?.history).toBeUndefined();
+    // The fold keeps 16 x 18 H lines of a step at most.
+    expect(hostile.replay.steps[0]?.changes.filter((c) => c.kind === 'heroSlot')).toHaveLength(16 * 18);
+    // A reroll that does not lower its slot's rerolls left, and 17 rerolls of 17 left: no plan either.
+    const lines = (l: readonly string[]): BgHeroSlot[] => (synthetic([...l, ...choice]).steps[0]?.changes.filter((c) => c.kind === 'heroSlot') ?? []);
+    expect(heroRerolls(options, lines([...offer, 'H 1 X 1 1 0', 'H 1 S0 0 1 0']))).toBeNull();
+    expect(heroRerolls(options, lines([...offer, 'H 1 X 0 1 0', 'H 1 S0 0 1 0']))).toBeNull();
+    // 18 rerolls of slot 1 (99 left), ending on its offered hero: past the 16; 16 of them are a plan.
+    const many = [...offer.map((l) => l.replace(/ 1 0 0$/, ' 99 0 0')), ...Array.from({ length: 18 }, (_, k) => `H 1 ${k % 2 === 0 ? 'X' : 'S0'} ${String(98 - k)} 1 0`)];
+    expect(heroRerolls(options, lines(many))).toBeNull();
+    expect(heroRerolls(options, lines(many.slice(0, -2)))?.before[0]).toHaveLength(16);
+    // More lines than the offer, 16 rewrites of every slot and the pick, even without a reroll: no plan.
+    const four = options.slice(0, 4);
+    const prices = Array.from({ length: 4 * 18 }, (_, k) => `H ${String((k % 4) + 1)} S${String(k % 4)} 1 ${String(k % 3)} 0`);
+    expect(heroRerolls(four, lines([...offer.slice(0, 4), ...prices.slice(0, -4)]))).not.toBeNull();
+    expect(heroRerolls(four, lines([...offer.slice(0, 4), ...prices]))).toBeNull();
+  });
+
   it('the hero a reroll turned away is preloaded with the step\'s textures', () => {
     const pack = { base: 'http://localhost/a/', artPattern: 'art/{cardId}.webp', artAlias: {}, artMissing: new Set<string>(), renders: null };
     const urls = textureUrls(s, pack, (id) => id, 'ru');
@@ -332,6 +386,12 @@ describe("the Deity's medallion over the heroes (header deityDbfId, P1b; recordi
     const { light } = SCREEN_MS.intro;
     expect(sceneAt(tl, light + SCREEN_MS.deityIn.after - 1).objects[L]?.alpha).toBe(0);
     expect(sceneAt(tl, light + SCREEN_MS.deityIn.after + SCREEN_MS.deityIn.fade).objects[L]?.alpha).toBe(1);
+  });
+
+  it("its probe warms its parts and its digits up (review P4k m3)", () => {
+    const blank = (key: string, kind: Obj['kind'], at: readonly number[], scale: number): Obj => ({ ...obj(key), kind, x: at[0] ?? 0, y: at[1] ?? 0, z: at[2] ?? 0, scale });
+    const probe = screenProbes(blank, [0, 0, 0]).find((p) => roleOf(p.key) === 'deity');
+    expect(probe).toMatchObject({ used: true, splat: 1, attack: 2, health: 3 });
   });
 
   it("drawn by the pack's actor, nothing without it", () => {
@@ -1084,6 +1144,20 @@ const visibleMeshes = (a: ScreenActor): string[] => {
 };
 
 describe('the screens\' actors', () => {
+  it('a hero offered locked: the grey plate with the padlock instead of its ribbon (review P4k m3)', () => {
+    const k = kitOf();
+    if (!k.hero) throw new Error('no hero kit');
+    k.hero.ribbon = [part('Bacon_Leaderboard_Hero/RootObject/Mesh/mulligan hero banner')];
+    k.hero.parts = [...k.hero.parts, ...k.hero.ribbon];
+    const a = new ScreenActor(actorContext(k));
+    a.apply(obj(KEYS.hero(0), { rank: 0 }));
+    expect(visibleMeshes(a)).toContain('Bacon_Leaderboard_Hero/RootObject/Mesh/mulligan hero banner');
+    expect(visibleMeshes(a)).not.toContain('Bacon_Leaderboard_Hero/RootObject/Mesh/Locked hero bg new');
+    a.apply(obj(KEYS.hero(0), { rank: 1 }));
+    expect(visibleMeshes(a)).not.toContain('Bacon_Leaderboard_Hero/RootObject/Mesh/mulligan hero banner');
+    expect(visibleMeshes(a)).toContain('Bacon_Leaderboard_Hero/RootObject/Mesh/Locked hero bg new');
+  });
+
   it('an offered hero: the shield with its armor, none at 0; Reroll gone once picked', () => {
     const a = new ScreenActor(actorContext(kitOf()));
     a.apply(obj(KEYS.hero(0), { armor: 12, tier: 0 }));

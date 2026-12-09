@@ -602,11 +602,11 @@ const FLARE = { around: 0.3, across: 0.35, speed: 0.6 } as const;
  * `_Intensity` + `_Colorize` x `BAND_COLORIZE`, the tongues adding `_Colorize` x `_FlareIntensity` by the flare
  * (`_FlareTex`, at `FLARE`'s widths), its speed `_VflareSpeed` x `FLARE_SPEED`.
  * `BAND_COLORIZE` 0.3: калибровка по видео (858 and 870: the band's core, its upper quartile, R 221-230 with G and B
- * near 0-28 of 1080p; the state's numbers give (222, 21, 25)). `FLARE_SPEED` 0.15 keeps P4i's speed matched by the video
- * (0.6 UV/s at `_VflareSpeed` 4).
+ * near 0-28 of 1080p; the state's numbers give (222, 21, 25)). `FLARE_SPEED` 0.05: the client's shader time is seconds / 20 (P2j
+ * `clock`; QA P4k Q3: P4i's 0.15 ran the tongues three times too fast), 0.2 UV/s at `_VflareSpeed` 4.
  */
 const BAND_COLORIZE = 0.3;
-const FLARE_SPEED = 0.15;
+const FLARE_SPEED = 0.05;
 
 /** The attacker's highlight: the flare texture and the shader's numbers. */
 export interface AttackHighlight {
