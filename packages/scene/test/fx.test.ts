@@ -949,4 +949,10 @@ describe('systems the recording does not show (NOT_SEEN; QA P4i "yellow haze", P
     const paths = ['Card_Play_Ally_DeathRattle_Death/GameObjectContainer/FX_Smoke', 'GameObjectContainer/FX_Smoke/FX_Skull', 'GameObjectContainer/FX_Smoke/FX_Smoke2'];
     expect(new EffectDef('deathrattle', effect(paths.map((path) => system({ path }))), () => null).drawn).toEqual([true, false, true]);
   });
+
+  it("the frost nova's final wipe is not drawn on the table: it multiplies the wipe's render texture (P4m)", () => {
+    const paths = ['Bacon_FreezeMinions_AE_OpponentSide/Root/ParticleRing', 'Bacon_FreezeMinions_AE_OpponentSide/Root/ParticleRing/SubEmitter',
+      'Bacon_FreezeMinions_AE_OpponentSide/Root/Offscreen/ParticleFinalWipe'];
+    expect(new EffectDef('freeze', effect(paths.map((path) => system({ path }))), () => null).drawn).toEqual([true, true, false]);
+  });
 });

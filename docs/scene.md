@@ -465,11 +465,14 @@ itself (below). Not drawn: the crater.
   x 7.33 around `Root/RenderTexture`, near/far -0.54/1.84, looking down, the texture's top +z) into an 8-bit 350 x 183
   target with depth, cleared black. The play surface (`PlaySurface_FullUV_Alpha_FriendlySide`, its own material
   `GenFX_FrostAE_FrostNovaRender`, Particle Additive + 1) shows it: the white band that sweeps Bob's row (recording
-  60.9 + 0.3-0.6 s, 61.27-61.7). The surface is drawn while the wipe's clip runs (to 0.683 s, when the ring and the disc
-  switch off): after it the FSM sets the surface's `_Color` every frame from `RenderPlaneAlpha`, which the export holds
-  only as a constant, and the target would show the frost ground alone; the recording shows no frost on the table after
-  61.7 s (калибровка по видео). The particles of `Root/Offscreen/ParticleFinalWipe` are drawn as before (on the scene,
-  not into the target).
+  60.9 + 0.3-0.95 s). The surface is drawn while the wipe's clip runs (to 0.683 s, when the ring and the disc switch
+  off) and after it, where the FSM sets the surface's `_Color` every frame from `RenderPlaneAlpha` (the export holds it
+  only as a constant): held 0.25 s more, then faded out over 67 ms (`SURFACE_AFTER`; the recording: light px of Bob's row
+  18 600 at the peak +583, 9 600 held +717 to +933; P4m, калибровка по видео, QA P4l "3-wipe-tail"; the recording's
+  table turns to the combat at +980, so its own end is not seen). A freeze the table turns right after (the last step
+  of the tavern) lasts to the wipe's end, `VIDEO.freezeWipe` 1 s (the turn cut it at +549); before more of the tavern the
+  tail plays on in the next steps. The particles of `Root/Offscreen/ParticleFinalWipe` (`Particle Multiply`: they eat
+  the frost ground in the target) are not drawn (`NOT_SEEN`): on the table they were dark blots over Bob's row.
 
 ### P4h: by the recording, not the data
 

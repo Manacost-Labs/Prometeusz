@@ -2,7 +2,7 @@
 // draws its object (`m_ObjectToRender`, the frost nova's `Root/Offscreen`: the ring, the frost ground, the black disc
 // that grows with the ring) with its own orthographic camera looking down into an 8-bit target cleared every frame,
 // and the play surface it names (`m_RenderToObject`, `PlaySurface_*`) shows that texture with its own material (Particle
-// Additive + 1): the white band over Bob's row (61.27-61.7 s).
+// Additive + 1): the white band over Bob's row (61.27-61.9 s).
 import * as THREE from 'three';
 
 /** The `RenderToTexture` of an effect, as the scene needs it (node paths are the effect's transform paths). */
@@ -25,12 +25,30 @@ export interface RenderToTextureDef {
   /** `m_ClearColor`. */
   clear: readonly [number, number, number, number];
   /**
-   * The surface is drawn until then (s; the frost nova: while its ring and disc are on, `FX_FrostNovaWipeRoot` to
-   * 0.683 s). After it the FSM sets the surface's `_Color` every frame from a variable (`RenderPlaneAlpha`) the export
-   * holds only as a constant, and the target shows the frost ground alone: the recording shows no frost on the table
-   * after 61.7 s (калибровка по видео).
+   * The end of the clips of its object (s; the frost nova: its ring and disc, `FX_FrostNovaWipeRoot` to 0.683 s), 0 when
+   * none loaded (the surface is not drawn then). After it the FSM sets the surface's `_Color` every frame from a
+   * variable (`RenderPlaneAlpha`) the export holds only as a constant: the surface holds `hold` s more, then fades out
+   * over `fade` s (`SURFACE_AFTER`).
    */
   until: number;
+  hold: number;
+  fade: number;
+}
+
+/**
+ * The surface past its clips (`RenderPlaneAlpha`'s curve is not exported, P2k may give it): the recording holds the
+ * band over Bob's row 0.25 s past the clips' end (+683 -> +933: 9 600 light px of the row, the frost ground alone) and
+ * it is gone 67 ms later (61.9 s; QA P4l "3-wipe-tail"; калибровка по видео, P4m).
+ */
+export const SURFACE_AFTER = { hold: 0.25, fade: 0.067 } as const;
+
+/** The surface's share at `t` s of its effect: 1 to `until + hold`, down to 0 over `fade`, 0 without clips. */
+export function surfaceShare(d: Pick<RenderToTextureDef, 'until' | 'hold' | 'fade'>, t: number): number {
+  if (d.until <= 0) return 0;
+  const end = d.until + d.hold;
+  if (t < end) return 1;
+  const share = d.fade > 0 ? 1 - (t - end) / d.fade : 0;
+  return share > 1e-6 ? share : 0;
 }
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -54,7 +72,8 @@ export function renderToTexture(behaviours: unknown, ends: number): RenderToText
   return {
     node: b.path, object, surface, width: num(f.m_Width, 1), height: num(f.m_Height, 1), near: num(f.m_NearClip, -1),
     far: num(f.m_FarClip, 1), resolution: Math.max(1, Math.round(num(f.m_Resolution, 256))), offset: v3(f.m_CameraOffset),
-    clear: [num(c.r, 0), num(c.g, 0), num(c.b, 0), num(c.a, 1)], until: ends,
+    clear: [num(c.r, 0), num(c.g, 0), num(c.b, 0), num(c.a, 1)], until: ends, hold: SURFACE_AFTER.hold,
+    fade: SURFACE_AFTER.fade,
   };
 }
 

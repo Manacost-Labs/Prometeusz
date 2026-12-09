@@ -233,6 +233,37 @@ describe("a knocked-out hero's cracks, debris and light as the recording shows t
   });
 });
 
+describe("the frost nova's wipe as loaded (review P4l m4)", () => {
+  it('its RenderToTexture: the surface until the end of its object\'s clips (0.683 s), then held and faded (P4m)', async () => {
+    const R = 'Bacon_FreezeMinions_AE_OpponentSide';
+    const freeze = {
+      prefab: R, length: 3.4, runLength: 3.4, span: 5.38, systems: [], materials: [],
+      transforms: [T(R, -1), T(`${R}/Root`, 0), T(`${R}/Root/RenderTexture`, 1), T(`${R}/Root/Offscreen`, 1), T(`${R}/Root/Offscreen/RingRoot`, 3),
+        T(`${R}/Root/Offscreen/RingRoot/Ring_mesh`, 4), T(`${R}/Root/PlaySurface_FullUV_Alpha_FriendlySide`, 1)],
+      nodes: [
+        { path: `${R}/Root/Offscreen/RingRoot/Ring_mesh`, t: 5, mesh: 'ring', mats: [], visible: true },
+        { path: `${R}/Root/PlaySurface_FullUV_Alpha_FriendlySide`, t: 6, mesh: 'surface', mats: [], visible: true },
+      ],
+      ops: [{ t: 0, op: 'anim', node: `${R}/Root/Offscreen/RingRoot`, name: 'Wipe', clip: 'Wipe.1' }],
+      behaviours: [{
+        path: `${R}/Root/RenderTexture`, class: 'RenderToTexture', enabled: true,
+        fields: { m_ObjectToRender: { node: `${R}/Root/Offscreen` }, m_RenderToObject: { node: `${R}/Root/PlaySurface_FullUV_Alpha_FriendlySide` }, m_Resolution: 350, m_Width: 13.96, m_Height: 7.33 },
+      }],
+    };
+    const wipe = { name: 'Wipe', length: 0.683333, curves: [{ path: 'Ring_mesh', prop: 'scale', keys: [{ t: 0, v: [0, 0, 0] }, { t: 0.683333, v: [1, 1, 1] }] }] };
+    vi.stubGlobal('fetch', (url: string) => {
+      const body = url.endsWith('index.json') ? { version: 1, instances: { 'effects.freeze': { file: 'scene/clips/effects.freeze.json' } } }
+        : { version: 1, clips: { 'Wipe.1': wipe } };
+      return Promise.resolve(new Response(JSON.stringify(body), { headers: { 'content-type': 'application/json' } }));
+    });
+    const fx = await loadFx(Promise.resolve({ version: 1, effects: { freeze } } as unknown as ParticlesDoc), POOLS, BASE, new Set(['freeze']), texture, `${BASE}scene/clips/index.json`);
+    const rtt = fx?.rigs.get('freeze')?.rtt;
+    expect(rtt?.until).toBeCloseTo(0.683, 3);
+    expect([rtt?.hold, rtt?.fade]).toEqual([0.25, 0.067]);
+    expect(fx?.rigs.get('freeze')?.nodes.map((n) => n.mesh)).toEqual(['ring', 'surface']);
+  });
+});
+
 describe("the programs of a knock-out's cracks and debris (P4m)", () => {
   const mat = (shader: string): THREE.ShaderMaterial =>
     makeMaterial({ name: 'M', shader, queue: -1, tex: {}, floats: { _power: 8.59, _Intensity: 2 }, colors: { _Color: [0.0295, 0.0828, 0.6275, 1] } }, () => new THREE.Texture());

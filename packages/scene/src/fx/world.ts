@@ -52,6 +52,10 @@ const NOT_SEEN: Readonly<Record<string, RegExp>> = {
   // A deathrattle's death is a pink-red cloud of smoke: no skull (15.6-16.8: none in any frame; QA P4k: ours a big
   // white skull for about 1.6 s).
   deathrattle: /\/FX_Skull$/,
+  // The frost nova's final wipe multiplies the wipe's render texture (it eats the frost ground there), not the table:
+  // drawn on the table it left dark blots over Bob's row from +850 (61.75-61.85 show none; P4m, the freeze now holds
+  // its wipe to 1 s). The surface's fade stands for it (`fx/offscreen.ts` `SURFACE_AFTER`).
+  freeze: /\/Root\/Offscreen\/ParticleFinalWipe$/,
 };
 
 /** A system drawn as the recording shows it rather than as its data: its bursts' count, its size, its colour. */

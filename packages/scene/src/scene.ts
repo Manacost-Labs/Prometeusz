@@ -172,7 +172,8 @@ export class StepScenes {
     if (!tl) {
       const step = this.replay.steps[i];
       if (!step) throw new RangeError(`step ${i}`);
-      tl = choreograph(this.snapshot(i - 1), step, this.snapshot(i), { before: this.replay.steps[i - 1], stars: this.stars, normalOf: this.normalOf });
+      const turnsNext = i + 1 < this.count && this.snapshot(i + 1).board !== this.snapshot(i).board;
+      tl = choreograph(this.snapshot(i - 1), step, this.snapshot(i), { before: this.replay.steps[i - 1], stars: this.stars, normalOf: this.normalOf, turnsNext });
       this.timelines.set(i, tl);
       if (this.timelines.size > 64) this.timelines.delete(this.timelines.keys().next().value as number);
       this.durations.set(i, tl.duration);

@@ -61,6 +61,8 @@ export interface StepContext {
   stars?: boolean | undefined;
   /** The normal card of a golden one (the pack's cards.json); null when it does not say. */
   normalOf?: ((golden: string) => string | null) | undefined;
+  /** The step after this one turns the table (its snapshot's board differs): a freeze's wipe plays out before it. */
+  turnsNext?: boolean | undefined;
 }
 
 type Num = Extract<keyof Obj, NumProp>;
@@ -709,6 +711,11 @@ function ownLength(step: BgStep, heroAttack: boolean, heroHitBefore: boolean, le
   return (heroHitBefore ? PART.afterHeroAttack : KIND_MS.CombatEnd + lead) + more;
 }
 
+/** The step freezes a minion (the frost nova plays: `fx/track.ts`), not only thaws. */
+function freezes(b: Builder): boolean {
+  return Object.values(b.next.objects).some((o) => o.kind === 'minion' && o.frozen && b.prev.objects[o.key]?.frozen === false);
+}
+
 /** In a combat end after the hero's own Attack step: where its impact was, ms before the combat end. */
 const HIT_BEFORE = -(PART.heroAttackAfter + PAUSE);
 
@@ -801,8 +808,10 @@ export function choreograph(prev: SceneState, step: BgStep, next: SceneState, ct
   choreoScreens(b, step);
   if (step.frame.phase !== 'Combat') triples(b, ctx.normalOf);
 
-  // Damage numbers and popped shields from the impact (or the action's end).
-  const own = ownLength(step, heroAttack, heroHitBefore, times.lead, times.knocked);
+  // Damage numbers and popped shields from the impact (or the action's end). A freeze the table turns after holds its
+  // wipe to its end (the turn would cut it at +549: QA P4l; the tail plays on in a later tavern step anyway).
+  const wipe = kind === 'Freeze' && ctx.turnsNext === true && freezes(b) ? VIDEO.freezeWipe - PAUSE : 0;
+  const own = Math.max(ownLength(step, heroAttack, heroHitBefore, times.lead, times.knocked), wipe);
   // A new turn and the start of combat carry the clean-up of the step before (healed copies, the hero's damage
   // already shown at the combat's end): their numbers switch when the table changes, without splats or pulses.
   const quiet = kind === 'TurnStart' || kind === 'CombatStart';

@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 import { makeMaterial, setMainTexture, type MatDef, type SceneMaterial, type TexRef } from '../render/materials.ts';
 import { CLIP_FLOATS, type NodeRig } from './nodes.ts';
-import { Offscreen } from './offscreen.ts';
+import { Offscreen, surfaceShare } from './offscreen.ts';
 import type { Place } from './world.ts';
 
 /** A pool material as `scene.json` has it (the fields a mesh of an effect is drawn with). */
@@ -121,15 +121,20 @@ export class EffectMeshes {
       if (this.camAt >= 0) this.off.aim(this.camMatrix.fromArray(this.world, this.camAt * 16).premultiply(toWorld));
     }
     const nodes = this.rig.nodes;
+    const share = this.rig.rtt ? surfaceShare(this.rig.rtt, t) : 1;
     for (let k = 0; k < nodes.length; k++) {
       const mesh = this.meshes[k];
       if (!mesh) continue;
-      mesh.visible = this.drawn[k] === 1 && (k !== this.surface || t < (this.rig.rtt?.until ?? Infinity));
+      mesh.visible = this.drawn[k] === 1 && (k !== this.surface || share > 0);
       if (!mesh.visible) continue;
       this.local.fromArray(this.world, (nodes[k] as { t: number }).t * 16);
       mesh.matrix.copy(this.local);
       mesh.matrixWorldNeedsUpdate = true;
-      for (const m of this.nodeMats[k] ?? []) clipFloats(m, this.floats, k, this.level[k] ?? 1);
+      for (const m of this.nodeMats[k] ?? []) {
+        clipFloats(m, this.floats, k, this.level[k] ?? 1);
+        // The surface fades out past its clips (`SURFACE_AFTER`).
+        if (k === this.surface) (m.uniforms.uFade as { value: number }).value *= share;
+      }
     }
     // The effect's light on its lit meshes (0 without one).
     const L = this.rig.light;
