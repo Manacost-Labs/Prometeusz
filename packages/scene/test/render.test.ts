@@ -616,7 +616,7 @@ describe("the attacker's outline by the pack's highlight state 47, HighlightAuto
   const STATE47 = {
     id: 'auto', name: 'HighlightAutoAttackingInPlay', shader: 'Custom/Selection/Highlight', queue: -1,
     tex: { _FlareTex: { tex: 'lines47', scale: [1, 1], offset: [0, 0] } },
-    floats: { _ColorIntensity: 1.6, _FlareIntensity: 0.6, _UflareScale: 0.35, _VflareScale: 0.2, _VflareSpeed: 4 },
+    floats: { _ColorIntensity: 1.6, _Intensity: 1.4, _FlareIntensity: 0.6, _UflareScale: 0.35, _VflareScale: 0.2, _VflareSpeed: 4 },
     colors: { _Colorize: [1, 0.2783, 0.2783, 1], _HiColor: [0.2547, 0, 0.0067, 1] },
   };
   const section = (states: unknown[]): NonNullable<Kit['section']> => ({
@@ -636,8 +636,8 @@ describe("the attacker's outline by the pack's highlight state 47, HighlightAuto
     const u = ring(a.root)?.uniforms;
     expect(asked).toEqual(['lines47']);
     const body = u?.band?.value as THREE.Color;
-    // (180, 21, 24) of 255: the recording's band (185, 21, 28) at 858.
-    expect([body.r, body.g, body.b].map((v) => Math.round(v * 255))).toEqual([180, 21, 24]);
+    // (222, 21, 25) of 255: the core of the recording's band at 858 (R 221-230, G and B 0-28).
+    expect([body.r, body.g, body.b].map((v) => Math.round(v * 255))).toEqual([222, 21, 25]);
     const tongue = u?.tongue?.value as THREE.Color;
     expect([tongue.r, tongue.g, tongue.b].map((v) => +v.toFixed(3))).toEqual([0.6, 0.167, 0.167]);
     const uv = u?.flareUv?.value as THREE.Vector3;

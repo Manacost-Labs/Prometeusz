@@ -120,8 +120,9 @@ await scene.show(1, { animate: true, speed: 2 });   // resolves when the step's 
   motion). Its look is the minion's highlight state 47, `HighlightAutoAttackingInPlay` (`Card_Play_Ally`'s
   `HighlightState` table, P2i; P4k, `attackMaterial`): the flare is its `_FlareTex` (GenFX_Lines) at its
   `_UflareScale` around and `_VflareScale` across, at `_VflareSpeed` x 0.15 UV/s (P4i's speed); the band is `_HiColor`
-  x `_ColorIntensity` + `_Colorize` x 0.3, the tongues add `_Colorize` x `_FlareIntensity` (the program is not read:
-  допущение; 0.3 калибровка по видео: the band's median at 858 is (185, 21, 28), this gives (180, 21, 24)). A pack
+  x `_ColorIntensity` x `_Intensity` + `_Colorize` x 0.3, the tongues add `_Colorize` x `_FlareIntensity` (the program
+  is not read: допущение; 0.3 калибровка по видео: the band's core at 858 and 870 is R 221-230 with G and B 0-28, this
+  gives (222, 21, 25)). A pack
   without the table draws P4i's reds with `HighlightYellow`'s flare. The silhouette the client draws into
   `CardStateMgr/Highlight` (`Custom/Selection/Highlight`) is not read either (P2j): the band follows the oval of
   `Card_InPlay_Ally/Mesh`.

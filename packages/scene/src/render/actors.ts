@@ -492,11 +492,12 @@ const OVAL = { x: 0.018, z: 0.022, a: 0.735, b: 0.975, band: 0.18, tip: 0.13 } a
 const FLARE = { around: 0.3, across: 0.35, speed: 0.6 } as const;
 
 /**
- * How the state's material is drawn (its program is not read; допущение): the band `_HiColor` x `_ColorIntensity` +
- * `_Colorize` x `BAND_COLORIZE`, the tongues adding `_Colorize` x `_FlareIntensity` by the flare; the flare's widths
- * `_UflareScale` around and `_VflareScale` across, its speed `_VflareSpeed` x `FLARE_SPEED`. `BAND_COLORIZE` 0.3:
- * калибровка по видео (858: the band's median (185, 21, 28) of 1080p; the state's colours give (180, 21, 24)).
- * `FLARE_SPEED` 0.15 keeps P4i's speed matched by the video (0.6 UV/s at `_VflareSpeed` 4).
+ * How the state's material is drawn (its program is not read; допущение): the band `_HiColor` x `_ColorIntensity` x
+ * `_Intensity` + `_Colorize` x `BAND_COLORIZE`, the tongues adding `_Colorize` x `_FlareIntensity` by the flare; the
+ * flare's widths `_UflareScale` around and `_VflareScale` across, its speed `_VflareSpeed` x `FLARE_SPEED`.
+ * `BAND_COLORIZE` 0.3: калибровка по видео (858 and 870: the band's core, its upper quartile, R 221-230 with G and B
+ * near 0-28 of 1080p; the state's numbers give (222, 21, 25)). `FLARE_SPEED` 0.15 keeps P4i's speed matched by the video
+ * (0.6 UV/s at `_VflareSpeed` 4).
  */
 const BAND_COLORIZE = 0.3;
 const FLARE_SPEED = 0.15;
@@ -543,7 +544,7 @@ function attackHighlight(ctx: ActorContext): AttackHighlight {
   const f = (k: string, d: number): number => mat.floats[k] ?? d;
   const [hr = 0, hg = 0, hb = 0] = c('_HiColor');
   const [cr = 0, cg = 0, cb = 0] = c('_Colorize');
-  const ci = f('_ColorIntensity', 1);
+  const ci = f('_ColorIntensity', 1) * f('_Intensity', 1);
   const fi = f('_FlareIntensity', 1);
   return {
     flare: tex(mat.tex._FlareTex?.tex),
