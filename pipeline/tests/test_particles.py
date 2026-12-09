@@ -838,6 +838,9 @@ def test_random_wait_lasts_its_longest_time():
     state = {"actions": [{"action": "RandomWaitAction", "enabled": True,
                           "params": {"m_MinTime": 2.0, "m_MaxTime": 3.0, "realTime": False}}]}
     assert fsm_source.state_length(state) == 3.0  # reborn's Birth Anim (37.2: 2-3 s)
+    state["actions"].append({"action": "iTweenScaleTo", "enabled": True,
+                             "params": {"gameObject": {"node": "R"}, "vectorScale": [1, 1, 1], "time": 5.0}})
+    assert fsm_source.state_length(state) == 3.0  # a wait leads the state, not a longer tween (P2k kept the rule)
 
 
 @pytest.fixture
