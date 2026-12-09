@@ -210,6 +210,14 @@ export class NodeRig {
     this.enabled = new Uint8Array(n);
     this.level = new Float32Array(n).fill(1);
     this.floats = new Float32Array(n * CLIP_FLOATS.length).fill(Number.NaN);
+    this.lightI = new Float32Array(n);
+    const lights = (data as { lights?: unknown }).lights;
+    for (const l of Array.isArray(lights) ? (lights as unknown[]) : []) {
+      const d = l as { path?: unknown; color?: unknown; intensity?: unknown; enabled?: unknown };
+      const t = typeof d.path === 'string' ? this.index(d.path) : -1;
+      const c = Array.isArray(d.color) ? (d.color as unknown[]).map((v) => (typeof v === 'number' ? v : 0)) : [];
+      if (t >= 0 && d.enabled !== false) this.lights.push({ t, color: [c[0] ?? 0, c[1] ?? 0, c[2] ?? 0], base: typeof d.intensity === 'number' ? d.intensity : 0 });
+    }
     for (const o of this.ops) {
       const vec = vec3(o.to);
       const v = typeof o.to === 'object' && o.to !== null && !Array.isArray(o.to) && 'var' in o.to ? o.to as { var?: unknown; value?: unknown } : null;
@@ -259,6 +267,7 @@ export class NodeRig {
       this.level[i] = 1;
     }
     this.floats.fill(Number.NaN);
+    for (const l of this.lights) this.lightI[l.t] = l.base;
     // Renderers start as the prefab has them.
     for (const nd of this.nodes) this.shown[nd.t] = nd.visible ? 1 : 0;
     this.playingCount = 0;
@@ -295,6 +304,11 @@ export class NodeRig {
       }
     }
     for (let k = 0; k < this.playingCount; k++) this.applyClip(this.playing[k] as Playing, t);
+    this.light.fill(0);
+    for (const l of this.lights) {
+      const v = this.lightI[l.t] ?? 0;
+      for (let c = 0; c < 3; c++) this.light[c] = (this.light[c] ?? 0) + (l.color[c] ?? 0) * v;
+    }
     for (let i = 0; i < n; i++) {
       const parent = this.transforms[i]?.parent ?? -1;
       const l = this.local[i] as Local;
@@ -307,9 +321,37 @@ export class NodeRig {
     for (let k = 0; k < this.nodes.length; k++) {
       const nd = this.nodes[k] as NodeData;
       drawn[k] = this.active[nd.t] === 1 && this.shown[nd.t] === 1 && this.enabled[nd.t] === 1 ? 1 : 0;
+      const held = this.held.get(k);
+      if (held && t >= held[0] && t < held[1]) drawn[k] = 1;
       if (level) level[k] = this.level[nd.t] ?? 1;
       if (floats) for (let f = 0; f < CLIP_FLOATS.length; f++) floats[k * CLIP_FLOATS.length + f] = this.floats[nd.t * CLIP_FLOATS.length + f] ?? Number.NaN;
     }
+  }
+
+  /** The effect's lights (particles.json `lights`): transform, colour, intensity as the prefab has it. */
+  private readonly lights: { t: number; color: readonly [number, number, number]; base: number }[] = [];
+  /** Per transform, a light's intensity as its clip sets it now. */
+  private lightI: Float32Array = new Float32Array(0);
+  /**
+   * The colour times the intensity of the effect's lights summed after the last `pose` (0 without lights): what the
+   * effect's lit meshes add (`EffectMeshes`).
+   */
+  readonly light = new Float32Array(3);
+
+  /** Nodes shown on past their hiding (`hold`): node index -> [from, until) s. */
+  private readonly held = new Map<number, readonly [number, number]>();
+
+  /**
+   * The node whose path ends with `/name` stays drawn `seconds` past the first op that hides it (a calibration by the
+   * recording, `fx/index.ts` `HELD`); nothing when no op hides it.
+   */
+  hold(name: string, seconds: number): void {
+    const k = this.nodes.findIndex((n) => n.path.endsWith(`/${name}`));
+    const node = this.nodes[k];
+    if (!node) return;
+    const path = this.transforms[node.t]?.path;
+    const hide = this.ops.find((o) => o.op === 'show' && o.visible === false && o.node === path);
+    if (hide) this.held.set(k, [hide.t, hide.t + seconds]);
   }
 
   /** A clip starts on node `i` (one started again on the same node replaces it). */
@@ -432,6 +474,8 @@ export class NodeRig {
               const first = c.keys[0]?.v[0] ?? 1;
               this.level[i] = first !== 0 ? Math.max((v[0] ?? first) / first, 0) : 1;
             }
+            // A light's intensity (`LightBurst` of a knocked-out hero's explosion).
+            if (c.attr === 'm_Intensity') this.lightI[i] = v[0] ?? 0;
             const f = CLIP_FLOATS.indexOf(c.attr as ClipFloat);
             if (f >= 0) this.floats[i * CLIP_FLOATS.length + f] = v[0] ?? Number.NaN;
           }

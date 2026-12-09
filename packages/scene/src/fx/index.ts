@@ -384,6 +384,29 @@ const MESH_EFFECTS: ReadonlySet<string> = new Set(['hero.death', 'coins.sell', '
  * (`fx/offscreen.ts`), and left out without its `RenderToTexture` (a pack before P2j).
  */
 const NOT_DRAWN: readonly RegExp[] = [/\/EndGame_CraterPlayer$/];
+/**
+ * Nodes the recording shows past their data's hiding (s): a knocked-out hero's cracks still lie over its portrait's
+ * first two frames in pieces (880.233-880.25: the white lines over the breaking portrait, gone in 880.267; QA P4l
+ * "4-cracks-fine": one frame of the whole portrait between the cracks and the debris without them; калибровка по видео,
+ * P4m).
+ */
+const HELD: Readonly<Record<string, Readonly<Record<string, number>>>> = { 'hero.death': { FX_CrackQuad: 0.034 } };
+/**
+ * Clips the recording shows ahead of their op (s): the debris of a knocked-out hero have broken apart along the cracks
+ * in their first frame (880.233: gaps of the plate between them; 880.283 as our 0.083 s of `HeroExplode`; калибровка
+ * по видео, P4m).
+ */
+const LEAD: Readonly<Record<string, Readonly<Record<string, number>>>> = { 'hero.death': { HeroBombDebris: 0.033 } };
+
+/** `ops` with the anim ops of `LEAD[key]`'s nodes started that much earlier (their show ops stay). */
+function leadOps(ops: readonly NodeOp[], lead: Readonly<Record<string, number>> | undefined): readonly NodeOp[] {
+  if (!lead) return ops;
+  return ops.map((o) => {
+    const name = o.node?.split('/').pop() ?? '';
+    const s = o.op === 'anim' ? lead[name] : undefined;
+    return s ? { ...o, t: o.t - s } : o;
+  });
+}
 const RENDERED: readonly RegExp[] = [/\/Root\/Offscreen\//, /\/PlaySurface_FullUV_Alpha_\w+$/];
 
 /**
@@ -435,8 +458,9 @@ async function loadNodes(
     const nodes = (d.nodes ?? []).filter((n) => !NOT_DRAWN.some((r) => r.test(n.path)) && (rtt !== null || !RENDERED.some((r) => r.test(n.path)))
       && !still.some((s) => n.path === s || n.path.startsWith(`${s}/`)));
     if (nodes.length > 0) {
-      const rig = new NodeRig({ ...d, nodes }, clips);
+      const rig = new NodeRig({ ...d, nodes }, clips, leadOps(ops, LEAD[k]));
       rig.rtt = rtt;
+      for (const [name, s] of Object.entries(HELD[k] ?? {})) rig.hold(name, s);
       rigs.set(k, rig);
     }
   }

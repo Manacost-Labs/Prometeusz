@@ -32,6 +32,13 @@ const PORTRAIT = /portrait_template/i;
 /** Over the table and its cards, under the particles (3 500 000). */
 const ORDER = 3_400_000;
 
+/**
+ * The share of an effect's point light its lit meshes get (URP's 1 / d^2 at the knocked-out hero's `Point light`, 1.25
+ * over the debris; the program's additional lights are not read: допущение). With `LightBurst` (to 1.62 at 0.167 s) the
+ * portrait in pieces turns violet, as 880.25-880.35 show it (QA P4l: violet px 8 600-9 970 there).
+ */
+export const POINT_SHARE = 0.64;
+
 const toWorld = new THREE.Matrix4();
 const yaw = new THREE.Matrix4();
 const size = new THREE.Matrix4();
@@ -123,6 +130,12 @@ export class EffectMeshes {
       mesh.matrix.copy(this.local);
       mesh.matrixWorldNeedsUpdate = true;
       for (const m of this.nodeMats[k] ?? []) clipFloats(m, this.floats, k, this.level[k] ?? 1);
+    }
+    // The effect's light on its lit meshes (0 without one).
+    const L = this.rig.light;
+    for (const m of this.mats) {
+      const p = m.uniforms.pointL?.value as THREE.Vector3 | undefined;
+      p?.set((L[0] ?? 0) * POINT_SHARE, (L[1] ?? 0) * POINT_SHARE, (L[2] ?? 0) * POINT_SHARE);
     }
     if (portrait !== this.art) {
       this.art = portrait;

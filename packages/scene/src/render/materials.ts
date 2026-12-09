@@ -27,6 +27,11 @@ export interface MatDef {
 /** `BaconBoard`: directional light (48.25, -120.3, 15.9) at 0.3, white; ambient = the skin's `m_AmbientColor`. */
 const LIGHT_INTENSITY = 0.3;
 const AMBIENT_TAVERN: readonly [number, number, number] = [0.8015, 0.6781, 0.607];
+/**
+ * The power the cracks' texture is read with (`Hero/Additive/AdditivePower`): an sRGB texture in a linear-space client
+ * (калибровка по видео 880.183-880.25, P4m; the other programs stay as the frame reads them).
+ */
+export const CRACK_DECODE = 2.2;
 
 function eulerToQuat(ex: number, ey: number, ez: number): [number, number, number, number] {
   const d = Math.PI / 180;
@@ -345,8 +350,10 @@ function family(def: MatDef, get: TexGetter): Built {
     // A knocked-out hero's cracks (`FX_HeroCracks`). The program (P2j): out = (t * _power * _Intensity - _Strength) *
     // 2 * _Color, its colour lit by _LightingBlend (ambient only), no vertex colour, no saturate: the 8-bit frame clamps
     // it, then Blend SrcAlpha, One. `_Strength` is a threshold the clip `HeroCrackQuad_FadeIn` lowers from 15.88 to 0:
-    // the cracks grow from their brightest lines, which clamp to white (the white core, 880.183-880.217); the rest is
-    // blue.
+    // the cracks grow from their brightest lines, which clamp to white (the white core, 880.183-880.217). The texture's
+    // colour is read as the client reads an sRGB texture in linear space (t^2.2): its faint haze around the lines (0.1-0.3)
+    // stays a thin lilac over the plate and the arch's rim a thin line, as 880.183-880.217 show them; read as it is, k =
+    // 17 saturates the haze into a wide blue glow (QA P4l: 5-20x the recording's blue px; калибровка по видео, P4m).
     u.map = { value: T('_Diffuse') ?? T('_MainTex') };
     u.st0 = { value: st(def.tex._Diffuse ? '_Diffuse' : '_MainTex') };
     u.pw = { value: f('_power', 1) };
@@ -356,7 +363,8 @@ function family(def: MatDef, get: TexGetter): Built {
       family: 'additive', uniforms: u, clip: { _Strength: 'strength' },
       frag: `uniform sampler2D map; uniform vec4 tint; uniform float pw; uniform float inten; uniform float strength;
         void main(){ vec4 c = 2.0 * tint; c.rgb *= vec3(1.0) + lightBlend * (ambient - vec3(1.0));
-          vec4 o = clamp((texture2D(map, vUv) * pw * inten - strength) * c, 0.0, 1.0);
+          vec4 t = texture2D(map, vUv); t.rgb = pow(t.rgb, vec3(${CRACK_DECODE.toFixed(1)}));
+          vec4 o = clamp((t * pw * inten - strength) * c, 0.0, 1.0);
           gl_FragColor = vec4(o.rgb, o.a * uFade); }`,
     };
   }
@@ -403,11 +411,13 @@ function family(def: MatDef, get: TexGetter): Built {
     };
   }
   // Hero/Diffuse/Diffuse, DiffuseColor, Custom/Card/Diffuse, DiffuseBlend2 (drawn as Diffuse: допущение) and the rest.
+  // `pointL`: an effect's own point light on its lit meshes (a knocked-out hero's `LightBurst`, `fx/meshes.ts`), 0 else.
   const useTint = sh.includes('DiffuseColor');
+  u.pointL = { value: new THREE.Vector3(0, 0, 0) };
   return {
     family: 'opaque', uniforms: u,
-    frag: `uniform sampler2D map; uniform vec4 tint;
-      void main(){ vec4 t = texture2D(map, vUv)${useTint ? ' * tint' : ''}; gl_FragColor = vec4(fx(t.rgb * lit(vN)), uFade); }`,
+    frag: `uniform sampler2D map; uniform vec4 tint; uniform vec3 pointL;
+      void main(){ vec4 t = texture2D(map, vUv)${useTint ? ' * tint' : ''}; gl_FragColor = vec4(fx(t.rgb * (lit(vN) + pointL)), uFade); }`,
   };
 }
 
