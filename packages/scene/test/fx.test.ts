@@ -565,12 +565,17 @@ describe('systems drawn as the recording shows them (SEEN_AS; P4i, review P4i m1
     expect(new EffectDef('impact', effect([sparks]), () => null).data.systems[0]).toBe(sparks);
   });
 
-  it("the stars of the heroes not picked white, not their material's yellow (QA P4k Q5)", () => {
+  it("the stars of the heroes not picked white, not their material's yellow (QA P4k Q5); both sparks at _ColorMul 2 (P4m)", () => {
     const stars = system({ path: 'Card_Play_Hero_Death/FX_Debris_frame1/FX_Sparks1' });
     const blue = system({ path: 'Card_Play_Hero_Death/FX_Debris_frame1/FX_Sparks2' });
-    const def = new EffectDef('hero.choice.out', effect([stars, blue]), () => null);
-    expect(def.data.materials[def.data.systems[0]?.render.mat ?? -1]?.tint).toEqual([1, 1, 1, 1]);
-    expect(def.data.systems[1]).toBe(blue);
+    const frame = system({ path: 'Card_Play_Hero_Death/FX_Debris_frame1' });
+    const def = new EffectDef('hero.choice.out', effect([stars, blue, frame]), () => null);
+    const mat = (k: number): MaterialData | null => def.data.materials[def.data.systems[k]?.render.mat ?? -1] ?? null;
+    expect(mat(0)?.tint).toEqual([1, 1, 1, 1]);
+    expect([mulOf(mat(0)), mulOf(mat(1))]).toEqual([2 * mulOf(MATERIAL), 2 * mulOf(MATERIAL)]);
+    expect(mat(1)?.tint).toEqual(MATERIAL.tint);
+    // The frame's debris as their data.
+    expect(def.data.systems[2]).toBe(frame);
   });
 
   it("a hero's hit of 5-14: its flash ×FLASH_SIZE of the data, the hit's other systems as they are (QA P4i Q2)", () => {

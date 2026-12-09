@@ -448,7 +448,11 @@ itself (below). Not drawn: the crater.
   bright and its bright texels stay full blue while it falls (QA P4i: ours half as bright, gone 70-100 ms early). The
   other add-multiply programs (`FXScrolling`, `FXRotation`...) and the particles with `AddMultiply` (the end of round's
   stars, the triple's arrow, the taunt's sparks: rule 7 of `fx/materials.ts`) keep their reading; the formula would
-  double them (the 2 · `_Intensity`): to be compared with the recording first.
+  double them (the 2 · `_Intensity`). P4m compared the doubling with the recording (QA P4l Q3): a minion's impact
+  (`Particle Additive + 1` at `_ColorMul` 2) is already brighter and wider than 14.7 s shows at 1, so only the hero
+  choice's sparks take it (`SEEN_AS`). The cracks fit the recording read in linear space (below): the client likely
+  draws in linear space, where a 2 adds far less to a soft edge than here; a general reading of the additive programs
+  in linear space is the next step, not a 2 for all.
 - **The cracks** (`Hero/Additive/AdditivePower`, `FX_HeroCracks`): out = (t · `_power` · `_Intensity` − `_Strength`) ·
   2 · `_Color`, clamped by the 8-bit frame, Blend SrcAlpha, One. The clip `HeroCrackQuad_FadeIn` lowers `_Strength`
   from 15.88 to 0 in 0.483 s: only texels with t · 17.18 above it show, so the cracks grow from their brightest lines,
@@ -577,9 +581,11 @@ client's data:
   recording's flakes and sparks show from 7.85 s (калибровка по видео); drawn over the dark (`ORDER_OVER_DIM`), as
   they are bright over the dark table there. The recording shows white flakes, white stars and blue sparks, no gold or red glass (7.85-8.0: 0 yellow
   and 0 orange px; QA P4k Q5): the glass shards (`FX_Debris_Glass1/2`) are not drawn (`NOT_SEEN`) and the stars
-  (`FX_Sparks1`) are white (`SEEN_AS`, not their material's yellow `_Color`; калибровка по видео). Fewer white flakes
-  than the recording's and their full strength ≈100 ms later stay (the program of `Particle Additive + 1` multiplies by
-  `_ColorMul` 2, P2j, which the particles do not: a change for every effect, to be compared first).
+  (`FX_Sparks1`) are white (`SEEN_AS`, not their material's yellow `_Color`; калибровка по видео). Both sparks at their
+  program's `_ColorMul` 2 (`SEEN_AS` `mul`; P4m): the blue sparks show as 7.9-8.2 has them. Not for every system of
+  `Particle Additive + 1`: a minion's impact is already brighter and wider than the recording's at 1 (14.7: 882-889),
+  2 only widens it (P4m, the general check of QA P4l Q3). Fewer white flakes than the recording's stay: the frame's
+  debris (`FX_Debris_frame1/2`, `Hero/Self-Illumin_Diffuse`), not a program of the formula.
 - **Rerolls and locked heroes** (the file's `H` lines, Hearthpulse P1b; P4k): `heroRerolls` reads the step's lines
   into the slots as offered, before each reroll and at the pick (the `C HERO`'s options; lines that end on other heroes,
   or miss a slot of the offer, are left out: the step is drawn as without them). Each offered hero's object carries its
