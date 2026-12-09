@@ -32,6 +32,8 @@ export interface Template {
   parts: Part[];
   /** Stat text anchors (`AttackUberText`, `HealthUberText`, `CostUberText`) relative to the root. */
   anchors: Record<string, THREE.Matrix4 | undefined>;
+  /** The outline's silhouette mask of a `highlight` template, made the first time a minion attacks (render/silhouette.ts). */
+  mask?: THREE.Texture;
 }
 
 export type TemplateName =
@@ -47,6 +49,8 @@ export type TemplateName =
   | 'armor' | 'heroAttack'
   // The hero with the Epic or the Legendary frame (P2g: `portraits.json` `frame` by the card's rarity).
   | 'hero:epic' | 'hero:legendary'
+  // The plane of a minion's outline (`CardStateMgr/Highlight/Highlight_Card_Plane`, hidden in the prefab), normal and golden.
+  | 'highlight' | 'highlightGolden'
   // The screens and the tables' corner rigs (screens/: `SCREEN_ACTORS`, `SCREEN_SPELLS`, the corners of both tables):
   // built into `Kit.screens`, not `templates`.
   | 'screens';
@@ -378,7 +382,10 @@ function poolTextures(scene: SecScene, packBase: string): (id: string) => TexRef
 export function disposeKit(kit: Kit): void {
   const geos = new Set<THREE.BufferGeometry>();
   for (const p of [...kit.boards.tavern, ...kit.boards.combat, ...(kit.glow ?? [])]) geos.add(p.geometry);
-  for (const t of Object.values(kit.templates)) for (const p of t.parts) geos.add(p.geometry);
+  for (const t of Object.values(kit.templates)) {
+    for (const p of t.parts) geos.add(p.geometry);
+    t.mask?.dispose();
+  }
   for (const p of screenParts(kit.screens)) geos.add(p.geometry);
   for (const g of geos) g.dispose();
 }

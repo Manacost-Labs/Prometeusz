@@ -4,7 +4,7 @@ import { outline } from '../src/hit.ts';
 import type { Mark } from '../src/marks.ts';
 import type { Obj } from '../src/model.ts';
 import { ICONS, PALETTE } from '../src/palette.ts';
-import { attackMaterial, createActor, GEM_FIT, type ActorContext } from '../src/render/actors.ts';
+import { attackMaterial, createActor, GEM_FIT, HIGHLIGHT_FRAG, HIGHLIGHT_VERT, OUTLINE_FRAG, type ActorContext } from '../src/render/actors.ts';
 import type { Kit, Part } from '../src/render/kit.ts';
 import type { MatDef } from '../src/render/materials.ts';
 import { drawPartners, drawStepMarks } from '../src/render/marks-draw.ts';
@@ -666,6 +666,117 @@ describe("the attacker's outline by the pack's highlight state 47, HighlightAuto
     expect([body.r, body.g, body.b]).toEqual([0.93, 0.03, 0.02]);
     a.dispose();
   });
+});
+
+describe("the attacker's outline as the client draws it: Custom/Selection/Highlight on Highlight_Card_Plane (P2j; P4l)", () => {
+  const minion = (golden = false): Obj => ({ ...(all('minion')[0] as Obj), outline: 1, golden });
+  const STATE47 = {
+    id: 'auto', name: 'HighlightAutoAttackingInPlay', shader: 'Custom/Selection/Highlight', queue: -1,
+    tex: { _FlareTex: { tex: 'lines47', scale: [1, 1], offset: [0, 0] } },
+    floats: { _ColorIntensity: 1.6, _Intensity: 1.4, _FlareIntensity: 0.6, _UflareScale: 0.35, _VflareScale: 0.2, _VflareSpeed: 4, _Seed: 0.0755, _ColorAlphaWeight: 1, _TexCoordTwoWeight: 1 },
+    colors: { _Color: [0, 0, 0, 1], _Colorize: [1, 0.2783, 0.2783, 1], _HiColor: [0.2547, 0, 0.0067, 1] },
+  };
+  const tagged: MatDef = { name: 'card', shader: 'Custom/Card/UnlitTexture', queue: -1, tex: {}, floats: {}, colors: {} };
+  const plane = new THREE.Matrix4().compose(new THREE.Vector3(0, 0.17, 0.164), new THREE.Quaternion(0, 1, 0, 0), new THREE.Vector3(3.007, 3.007, 3.007));
+  const kitWith = (golden: boolean): ActorContext => {
+    const ctx = context();
+    ctx.kit.section = { actors: { minion: { behaviours: [{ class: 'HighlightState', path: 'x', fields: { m_HighlightStates: [{ m_StateType: 47, m_Material: { material: 'auto' } }] } }] } }, materials: [STATE47] } as unknown as NonNullable<Kit['section']>;
+    ctx.kit.poolTexture = (id) => ({ url: id, scale: [1, 1], offset: [0, 0], clamp: [true, true] });
+    const cardPart = (name: string, w: number): Part => ({ name, geometry: new THREE.PlaneGeometry(w, 1.9).rotateX(-Math.PI / 2), matrix: new THREE.Matrix4(), mats: [tagged], portrait: null, order: 1 });
+    const planePart = (name: string): Part => ({ name, geometry: new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), matrix: plane, mats: [tagged], portrait: null, order: 7 });
+    ctx.kit.templates.minion = { parts: [cardPart('Card_Play_Ally/RootObject/Card_InPlay_Ally/Mesh', 1.4)], anchors: {} };
+    ctx.kit.templates.highlight = { parts: [planePart('Card_Play_Ally/CardStateMgr/Highlight/Highlight_Card_Plane')], anchors: {} };
+    if (golden) {
+      ctx.kit.templates.minionGolden = { parts: [cardPart('Card_Play_Ally_Premium/RootObject/Card_InPlay_Ally/Mesh', 1.6)], anchors: {} };
+      ctx.kit.templates.highlightGolden = { parts: [planePart('Card_Play_Ally_Premium/CardStateMgr/Highlight/Highlight_Card_Plane')], anchors: {} };
+    }
+    return ctx;
+  };
+  const planeOf = (root: THREE.Object3D): THREE.Mesh | null => {
+    let found: THREE.Mesh | null = null;
+    root.traverse((ob) => { if (ob instanceof THREE.Mesh && ob.name.endsWith('Highlight_Card_Plane')) found = ob; });
+    return found;
+  };
+
+  it("state 47's numbers into the program, on the plane's mesh and matrix, its mask the card's silhouette", () => {
+    const ctx = kitWith(false);
+    const a = createActor('minion', ctx);
+    a.apply(minion());
+    const mesh = planeOf(a.root);
+    if (!mesh) throw new Error('no plane');
+    const m = mesh.material as THREE.ShaderMaterial;
+    expect(m.fragmentShader).toBe(HIGHLIGHT_FRAG);
+    expect(m.vertexShader).toBe(HIGHLIGHT_VERT);
+    expect(mesh.geometry).toBe(ctx.kit.templates.highlight?.parts[0]?.geometry);
+    expect(mesh.matrix.equals(plane)).toBe(true);
+    const u = m.uniforms;
+    expect([u.inten?.value, u.flareI?.value, u.uScale?.value, u.vScale?.value, u.vSpeed?.value, u.seed?.value, u.colorI?.value, u.caw?.value, u.uvTwo?.value])
+      .toEqual([1.4, 0.6, 0.35, 0.2, 4, 0.0755, 1.6, 1, 1]);
+    expect((u.hi?.value as THREE.Vector3).toArray()).toEqual([0.2547, 0, 0.0067]);
+    expect((u.col?.value as THREE.Vector3).toArray()).toEqual([0, 0, 0]);
+    expect((u.colorize?.value as THREE.Vector4).toArray()).toEqual([1, 0.2783, 0.2783, 1]);
+    expect(m.blendSrc).toBe(THREE.SrcAlphaFactor);
+    expect(m.blendDst).toBe(THREE.OneMinusSrcAlphaFactor);
+    // The mask is made once per template: a second minion shares it.
+    const mask = u.mask?.value as THREE.DataTexture;
+    expect(mask).toBe(ctx.kit.templates.highlight?.mask);
+    expect([mask.image.width, mask.image.height, mask.format]).toEqual([256, 256, THREE.RedFormat]);
+    const b = createActor('minion', ctx);
+    b.apply(minion());
+    expect((planeOf(b.root)?.material as THREE.ShaderMaterial).uniforms.mask?.value).toBe(mask);
+    // The track's strength.
+    a.apply({ ...minion(), outline: 0.4 });
+    expect(u.strength?.value).toBe(0.4);
+    a.dispose();
+    b.dispose();
+  });
+
+  it('a golden minion: the premium actor\'s plane and its own card', () => {
+    const ctx = kitWith(true);
+    const a = createActor('minion', ctx);
+    a.apply(minion(true));
+    expect(planeOf(a.root)?.name).toBe('Card_Play_Ally_Premium/CardStateMgr/Highlight/Highlight_Card_Plane');
+    expect(ctx.kit.templates.highlightGolden?.mask).toBeDefined();
+    expect(ctx.kit.templates.highlight?.mask).toBeUndefined();
+    a.dispose();
+  });
+
+  it('the formula as P2j read it: m, the flare at (u, m), x, colour and alpha, clamped before our fade', () => {
+    expect(HIGHLIGHT_FRAG).toMatch(/float T = time \* 0\.05 \+ seed;/);
+    expect(HIGHLIGHT_FRAG).toMatch(/float m = 1\.2 \* inten \* texture2D\(mask, vUv\)\.r;/);
+    expect(HIGHLIGHT_FRAG).toMatch(/texture2D\(flare, vec2\(vU \* uScale \+ 0\.05 \* T, m \* vScale \+ vSpeed \* T\)\)\.r/);
+    expect(HIGHLIGHT_FRAG).toMatch(/float x = flareI \* 2\.0 \* m \* \(m \+ f \* vW\);/);
+    expect(HIGHLIGHT_FRAG).toMatch(/clamp\(vec4\(colorI \* \(hi \* x \* x \+ col \* \(1\.0 - x\)\), x \* \(1\.0 \+ caw \* \(vW - 1\.0\)\)\) \* colorize, 0\.0, 1\.0\)/);
+    expect(HIGHLIGHT_FRAG).toMatch(/gl_FragColor = vec4\(o\.rgb, o\.a \* strength \* uFade\);/);
+    expect(HIGHLIGHT_VERT).toMatch(/vU = mix\(uv\.x, uv1x\.x, uvTwo\); vW = color4\.r;/);
+  });
+
+  it('a pack without the plane (before P2j) keeps the oval of P4k', () => {
+    const ctx = kitWith(false);
+    delete ctx.kit.templates.highlight;
+    const a = createActor('minion', ctx);
+    a.apply(minion());
+    expect(planeOf(a.root)).toBeNull();
+    let oval = false;
+    a.root.traverse((ob) => { if (ob instanceof THREE.Mesh && ob.material instanceof THREE.ShaderMaterial && 'band' in ob.material.uniforms) oval = true; });
+    expect(oval).toBe(true);
+    a.dispose();
+  });
+});
+
+describe("the outlines' programs read every uniform they declare, none hidden by a local (review P4k m3)", () => {
+  const shaders = { HIGHLIGHT_FRAG, HIGHLIGHT_VERT, OUTLINE_FRAG };
+  for (const [name, src] of Object.entries(shaders)) {
+    it(name, () => {
+      const uniforms = [...src.matchAll(/uniform \w+ (\w+);/g)].map((m) => m[1] as string);
+      const body = src.slice(src.indexOf('void main'));
+      expect(uniforms.length).toBeGreaterThan(0);
+      for (const u of uniforms) {
+        expect(body, `${u} declared in main`).not.toMatch(new RegExp(String.raw`\b(float|int|bool|vec[234]|mat[234]|sampler2D)\s+${u}\b`));
+        expect(body, `${u} not used`).toMatch(new RegExp(String.raw`\b${u}\b`));
+      }
+    });
+  }
 });
 
 describe("the sockets' back plates on the combat table (QA P4i Q1, review P4i m1)", () => {

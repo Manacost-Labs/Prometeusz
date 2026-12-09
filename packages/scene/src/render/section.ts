@@ -195,6 +195,12 @@ function parts(inst: SecInstance, loaded: Loaded, o: PlaceOptions = {}): Part[] 
 }
 
 
+/** The outline's plane alone (`Highlight_Card_Plane`), null without it. */
+function planeOf(list: Part[]): Template | null {
+  const plane = list.filter((p) => p.name.endsWith('/Highlight_Card_Plane'));
+  return plane.length > 0 ? { parts: plane, anchors: {} } : null;
+}
+
 /** Matrices of transforms by the name their path ends with, relative to the instance root, under `names` keys. */
 function anchors(inst: SecInstance, names: Readonly<Record<string, string>> = STAT_TEXTS): Record<string, THREE.Matrix4> {
   const mats = hierarchy(inst, false);
@@ -282,6 +288,9 @@ const RECIPES: Record<Exclude<TemplateName, 'screens'>, (s: SecScene, loaded: Lo
     return spell ? spellTemplate(spec, spell, fsm, l) : null;
   }])) as Record<(typeof SPELLS)[number]['name'], (s: SecScene, l: Loaded, fsm: FsmDoc | null) => Template | null>,
   minion: (s, l) => (s.actors.minion ? { parts: parts(s.actors.minion, l), anchors: anchors(s.actors.minion) } : null),
+  // The plane the client draws a minion's outline on (its HighlightRender's renderer, hidden until a state shows it).
+  highlight: (s, l) => (s.actors.minion ? planeOf(parts(s.actors.minion, l, { under: '/CardStateMgr/Highlight/' })) : null),
+  highlightGolden: (s, l) => (s.actors['minion.premium'] ? planeOf(parts(s.actors['minion.premium'], l, { under: '/CardStateMgr/Highlight/' })) : null),
   minionGolden: (s, l) => {
     const premium = s.actors['minion.premium'];
     return premium ? { parts: parts(premium, l, { golden: true }), anchors: anchors(premium) } : null;

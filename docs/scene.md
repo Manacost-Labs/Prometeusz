@@ -114,19 +114,22 @@ await scene.show(1, { animate: true, speed: 2 });   // resolves when the step's 
   the end screen's first-place frame (its wings): the flame texture tinted `_Layer1_Color` and blended by
   `_Layer1_Blend` where the mask's channel is, its UV moved by the flow map in two phases (`LAYER1_GLSL`; the vertex
   program is not read: speeds by the recording, 14:46).
-- An attacking minion is outlined in red from its rise to its impact (`Obj.outline`, recording 841-880, 1058-1061): a
-  band about 13 px of a 150 px minion around its card's oval, under the card, its outer edge frayed into a dozen soft
-  glowing tongues that stream out (P4i), stretched around the oval and moved by the idle clock (still under reduced
-  motion). Its look is the minion's highlight state 47, `HighlightAutoAttackingInPlay` (`Card_Play_Ally`'s
-  `HighlightState` table, P2i; P4k, `attackMaterial`): the flare is its `_FlareTex` (GenFX_Lines) at `_VflareSpeed` x
-  0.15 UV/s (P4i's speed), its widths P4i's (the state's `_UflareScale` / `_VflareScale` are the silhouette's: with them
-  the band's red was 17 % less than the video's at 858, with P4i's 3.5 % more); the band is `_HiColor`
-  x `_ColorIntensity` x `_Intensity` + `_Colorize` x 0.3, the tongues add `_Colorize` x `_FlareIntensity` (the program
-  is not read: допущение; 0.3 калибровка по видео: the band's core at 858 and 870 is R 221-230 with G and B 0-28, this
-  gives (222, 21, 25)). A pack
-  without the table draws P4i's reds with `HighlightYellow`'s flare. The silhouette the client draws into
-  `CardStateMgr/Highlight` (`Custom/Selection/Highlight`) is not read either (P2j): the band follows the oval of
-  `Card_InPlay_Ally/Mesh`.
+- An attacking minion is outlined in red from its rise to its impact (`Obj.outline`, recording 841-880, 1058-1061), as
+  the client draws it (P4l; P2j's `Custom/Selection/Highlight` and silhouette): the material of its highlight state 47
+  (`HighlightAutoAttackingInPlay`, the `HighlightState` table of `Card_Play_Ally`, P2i; `attackMaterial`) on the actor's
+  own plane (`CardStateMgr/Highlight/Highlight_Card_Plane`, 3.007 wide, its centre 0.164 above the card's; template
+  `highlight` / `highlightGolden`). Its `_MainTex` is the card's silhouette made by the client's ten steps once per
+  template (`render/silhouette.ts`, on the CPU at the warm-up): the submeshes whose shader has the `Highlight` tag
+  (`Card_InPlay_Ally/Mesh`) seen down the plane's normal, drawn in greys at 0.3, 0.5 and 1 of 256 px with the half
+  height grown (-0.2, -0.25, -0.01, +0.05), blurred and merged by max, the white card at 0.92 shrunk by +0.1 cut out
+  (`HighlightMaskBlend`), every target 8-bit. So the halo is wider below the card, away from the plane's centre. The
+  program: m = 1.2 · `_Intensity` · mask, the flare `_FlareTex` at (u · `_UflareScale` + 0.05 T, m · `_VflareScale` +
+  `_VflareSpeed` · T) with u the plane's uv1 (`_TexCoordTwoWeight` 1) and T = seconds / 20 + `_Seed`, x =
+  `_FlareIntensity` · 2m(m + f · w) with w the plane's vertex colour, rgb = `_ColorIntensity` · (`_HiColor` · x² +
+  `_Color` · (1 − x)), a = x · (1 + `_ColorAlphaWeight` (w − 1)), all · `_Colorize`, clamped by the 8-bit frame, Blend
+  SrcAlpha, OneMinusSrcAlpha; then the track's strength. No constant of ours. A pack without the plane (before P2i)
+  draws P4k's band around the card's oval (`outlineRing`: `_HiColor` x `_ColorIntensity` x `_Intensity` + `_Colorize`
+  x 0.3, P4i's flare widths; калибровка по видео).
 - Gold: `n/m` in its plaque and the coins of `Resource_Coin` in the rack from the bone `ManaCrystalMgr`, ten at most,
   30 px apart: the spent ones dull (0.44 of a bright one, recording 0/6 and 16/19).
 - Trinkets stand in the client's zones (`Zone_Friendly_BG_Trinket1/2`, scale 0.7; the quest reward in its own zone) as
@@ -479,7 +482,6 @@ Where the recording and the client's data part, the scene follows the recording 
   -> 2112; P4i's 230 was 33 ms late, QA P4i; P4k).
 - The `material` op (the triple's glow `_Intensity`) is not drawn: its glow is the particles of `triple.merge/spawn`.
 - A triple's copies are matched by cards.json (the normal card whose `golden` the hand card is), else by `<id>_G`.
-- The attacker's outline is the card's oval, not the client's silhouette (code), in the recording's red.
 
 ### Where the tables come from
 

@@ -15,6 +15,8 @@ export function templatesOf(o: Obj): TemplateName[] {
   switch (o.kind) {
     case 'minion':
       out.push(o.golden ? 'minionGolden' : 'minion');
+      // The plane of its outline as it attacks (any minion of a combat may).
+      out.push(o.golden ? 'highlightGolden' : 'highlight');
       // A golden taunt falls back to the plain one in a pack without its own.
       if (o.taunt) out.push(...(o.golden ? ['tauntGolden', 'taunt'] as const : ['taunt'] as const));
       if (o.shield > 0) out.push('shield');

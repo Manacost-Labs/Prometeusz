@@ -12,6 +12,7 @@ import { formatStat, TONES, type Digits } from './numbers.ts';
 import { tileST, type HeroFrame, type TilePortrait } from './portraits.ts';
 import { VIDEO } from '../timings.ts';
 import type { SecScene } from './section.ts';
+import { maskTexture, projected, silhouetteMask } from './silhouette.ts';
 
 export interface ActorContext {
   kit: Kit;
@@ -369,8 +370,8 @@ class MinionActor extends Actor {
   /** The glow of a summon (`Card_Play_Ally_Spawn_Minion`), fading on its own. */
   private glow: THREE.Group | null = null;
   private readonly glowFx = actorFx();
-  /** The red outline while it attacks (built when first needed). */
-  private outline: { mesh: THREE.Mesh; strength: { value: number } } | null = null;
+  /** The red outline while it attacks (built when first needed, again for the other frame). */
+  private outline: (Outline & { golden: boolean }) | null = null;
 
   constructor(ctx: ActorContext) {
     super('minion', ctx);
@@ -464,7 +465,12 @@ class MinionActor extends Actor {
       this.owned.push(this.splat);
     }
     this.splat?.set(o.splat, o.splatValue);
-    if (o.outline > 0 && !this.outline) this.outline = outlineRing(this.body, this.fx, this.owned, attackHighlight(this.ctx));
+    if (o.outline > 0 && (!this.outline || this.outline.golden !== o.golden)) {
+      this.outline?.mesh.removeFromParent();
+      const made = highlightPlane(this.body, this.fx, this.owned, this.ctx, o.golden)
+        ?? outlineRing(this.body, this.fx, this.owned, attackHighlight(this.ctx));
+      this.outline = { ...made, golden: o.golden };
+    }
     if (this.outline) {
       this.outline.mesh.visible = o.outline > 0.001;
       this.outline.strength.value = o.outline;
@@ -478,8 +484,106 @@ class MinionActor extends Actor {
   }
 }
 
+/** The client's shader time: seconds / 20 (`ShaderTime`, scene/shaders.json `clock`). */
+const CLOCK_PER_SECOND = 0.05;
+
+/** A minion's outline: its mesh and the strength its track sets (0..1). */
+export interface Outline { mesh: THREE.Mesh; strength: { value: number } }
+
 /**
- * The oval of `Card_InPlay_Ally/Mesh` (37.2) and the attacker's red band, about 13 px of a 150 px minion (842-878), its
+ * `Custom/Selection/Highlight` as P2j read it (scene/shaders.json `formula`): m = 1.2 x `_Intensity` x the silhouette
+ * mask; the flare `_FlareTex` at (u x `_UflareScale` + 0.05 T, m x `_VflareScale` + `_VflareSpeed` x T), u the mix of
+ * uv0 and uv1 by `_TexCoordTwoWeight`, T the client's shader time (seconds / 20) + `_Seed`; x = `_FlareIntensity` x 2m(m
+ * + f x w), w the plane's vertex colour (1 by the card, 0 at the plane's edge); rgb = `_ColorIntensity` x (`_HiColor` x
+ * x^2 + `_Color` x (1 - x)), a = x (1 + `_ColorAlphaWeight` (w - 1)), all x `_Colorize`; the 8-bit frame clamps it;
+ * Blend SrcAlpha, OneMinusSrcAlpha. Then our fade and the track's strength.
+ */
+export const HIGHLIGHT_VERT = /* glsl */ `
+attribute vec2 uv1x; attribute vec4 color4; uniform float uvTwo;
+varying vec2 vUv; varying float vU; varying float vW;
+void main(){ vUv = uv; vU = mix(uv.x, uv1x.x, uvTwo); vW = color4.r;
+  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`;
+export const HIGHLIGHT_FRAG = /* glsl */ `
+uniform sampler2D mask; uniform sampler2D flare; uniform float hasFlare; uniform float time; uniform float seed;
+uniform float inten; uniform float flareI; uniform float uScale; uniform float vScale; uniform float vSpeed;
+uniform float colorI; uniform float caw; uniform vec3 hi; uniform vec3 col; uniform vec4 colorize;
+uniform float strength; uniform float uFade;
+varying vec2 vUv; varying float vU; varying float vW;
+void main(){
+  float T = time * ${CLOCK_PER_SECOND.toFixed(2)} + seed;
+  float m = 1.2 * inten * texture2D(mask, vUv).r;
+  float f = hasFlare > 0.5 ? texture2D(flare, vec2(vU * uScale + 0.05 * T, m * vScale + vSpeed * T)).r : 0.0;
+  float x = flareI * 2.0 * m * (m + f * vW);
+  vec4 o = clamp(vec4(colorI * (hi * x * x + col * (1.0 - x)), x * (1.0 + caw * (vW - 1.0))) * colorize, 0.0, 1.0);
+  gl_FragColor = vec4(o.rgb, o.a * strength * uFade);
+}`;
+
+
+/**
+ * The attacker's outline as the client draws it (P2j): the state 47 material (`HighlightAutoAttackingInPlay`) on the
+ * actor's `Highlight_Card_Plane` (the `highlight` template), its `_MainTex` the silhouette of the card made by the
+ * client's ten steps (`render/silhouette.ts`). Null without the plane, the state or the card (a pack before P2i/P2j).
+ */
+export function highlightPlane(body: THREE.Group, fx: ActorFx, owned: { dispose(): void }[], ctx: ActorContext, golden: boolean): Outline | null {
+  const mat = attackMaterial(ctx.kit.section);
+  const k = outlineMask(ctx, golden);
+  if (!mat || !k) return null;
+  const f = (name: string, d: number): number => mat.floats[name] ?? d;
+  const c = (name: string, d: readonly number[]): number[] => mat.colors[name] ?? [...d];
+  const vec3 = (v: readonly number[]): THREE.Vector3 => new THREE.Vector3(v[0] ?? 0, v[1] ?? 0, v[2] ?? 0);
+  const flareId = mat.tex._FlareTex?.tex;
+  const ref = flareId ? ctx.kit.poolTexture?.(flareId) ?? null : null;
+  const flare = ref ? ctx.tex({ ...ref, clamp: [false, false] }) : null;
+  const strength = { value: 0 };
+  const z = c('_Colorize', [1, 1, 1, 1]);
+  // Defaults: the program's properties (shaders.json).
+  const material = new THREE.ShaderMaterial({
+    uniforms: {
+      mask: { value: k.mask }, flare: { value: flare }, hasFlare: { value: flare ? 1 : 0 }, time: shared.time,
+      seed: { value: f('_Seed', 0) }, inten: { value: f('_Intensity', 1) }, flareI: { value: f('_FlareIntensity', 1) },
+      uScale: { value: f('_UflareScale', 1) }, vScale: { value: f('_VflareScale', 1) }, vSpeed: { value: f('_VflareSpeed', 1) },
+      colorI: { value: f('_ColorIntensity', 1) }, caw: { value: f('_ColorAlphaWeight', 1) }, uvTwo: { value: f('_TexCoordTwoWeight', 1) },
+      hi: { value: vec3(c('_HiColor', [0.5, 0.5, 0.5, 1])) }, col: { value: vec3(c('_Color', [0.5, 0.5, 0.5, 1])) },
+      colorize: { value: new THREE.Vector4(z[0] ?? 1, z[1] ?? 1, z[2] ?? 1, z[3] ?? 1) }, strength, uFade: fx.fade,
+    },
+    vertexShader: HIGHLIGHT_VERT, fragmentShader: HIGHLIGHT_FRAG, transparent: true, depthWrite: false, side: THREE.DoubleSide,
+    blending: THREE.CustomBlending, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
+    blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor,
+  });
+  const mesh = new THREE.Mesh(k.plane.geometry, material);
+  mesh.matrixAutoUpdate = false;
+  mesh.matrix.copy(k.plane.matrix);
+  // The shader's queue (Transparent), as the actor's own parts.
+  mesh.renderOrder = 3000 * 1000 + k.plane.order;
+  mesh.name = k.plane.name;
+  body.add(mesh);
+  owned.push(material);
+  return { mesh, strength };
+}
+
+/**
+ * The plane of a minion's outline and its silhouette mask: the card (`minion` / `minionGolden`) seen from the plane,
+ * made once per template the first time a minion attacks (or the warm-up's probe), kept on the template.
+ */
+export function outlineMask(ctx: ActorContext, golden: boolean): { plane: Part; mask: THREE.Texture } | null {
+  const t = ctx.kit.templates;
+  const card = (golden ? t.minionGolden : undefined) ?? t.minion;
+  const hl = (golden ? t.highlightGolden : undefined) ?? t.highlight;
+  const plane = hl?.parts[0];
+  if (!card || !hl || !plane) return null;
+  if (!hl.mask) {
+    const render = ctx.kit.section?.actors[golden ? 'minion.premium' : 'minion']?.behaviours
+      ?.find((b) => b.class === 'HighlightRender')?.fields;
+    const num = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) ? v : 1);
+    const half = new THREE.Vector3().setFromMatrixScale(plane.matrix).x / 2;
+    hl.mask = maskTexture(silhouetteMask(projected(card.parts, plane.matrix), half, num(render?.m_SilouetteRenderSize), num(render?.m_SilouetteClipSize)));
+  }
+  return { plane, mask: hl.mask };
+}
+
+/**
+ * Packs before P2j's plane (no `highlight` template): the oval of `Card_InPlay_Ally/Mesh` (37.2) and the attacker's red
+ * band, about 13 px of a 150 px minion (842-878), its
  * edge frayed up to `tip` by the flare of the client's highlight. The band's colours and the flare are those of the
  * minion's highlight state 47, `HighlightAutoAttackingInPlay` (`HighlightState`, P2i; `attackHighlight`); the silhouette
  * is code until the program `Custom/Selection/Highlight` is read (допущение; P2j).
@@ -558,7 +662,7 @@ function attackHighlight(ctx: ActorContext): AttackHighlight {
   };
 }
 
-const OUTLINE_FRAG = /* glsl */ `
+export const OUTLINE_FRAG = /* glsl */ `
 uniform float uFade; uniform float strength; uniform sampler2D flare; uniform float hasFlare; uniform float time; varying vec2 vUv;
 uniform vec3 band; uniform vec3 tongue; uniform vec3 flareUv;
 void main(){
@@ -580,7 +684,7 @@ void main(){
   gl_FragColor = vec4(c, max(body, glow) * strength * uFade);
 }`;
 
-function outlineRing(body: THREE.Group, fx: ActorFx, owned: { dispose(): void }[], h: AttackHighlight): { mesh: THREE.Mesh; strength: { value: number } } {
+function outlineRing(body: THREE.Group, fx: ActorFx, owned: { dispose(): void }[], h: AttackHighlight): Outline {
   const strength = { value: 0 };
   const mat = new THREE.ShaderMaterial({
     uniforms: {
