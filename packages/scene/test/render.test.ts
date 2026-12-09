@@ -571,6 +571,38 @@ describe('a hit minion: its health gem jumps, its splat grows whole (review P4f 
   });
 });
 
+describe("the attacker's outline frayed by the client's highlight flare (P4i item 6; review P4i m1)", () => {
+  const minion = (): Obj => ({ ...(all('minion')[0] as Obj), outline: 1 });
+  const ring = (root: THREE.Object3D): THREE.ShaderMaterial | null => {
+    let found: THREE.ShaderMaterial | null = null;
+    root.traverse((ob) => {
+      const m: unknown = ob instanceof THREE.Mesh ? ob.material : null;
+      if (m instanceof THREE.ShaderMaterial && 'hasFlare' in m.uniforms) found = m;
+    });
+    return found;
+  };
+
+  it("with the pack's section: HighlightYellow's _FlareTex, repeating; without it a plain band", () => {
+    const flare = new THREE.Texture();
+    const asked: unknown[] = [];
+    const ctx = context();
+    ctx.kit.section = { materials: [{ id: 'hy', name: 'HighlightYellow', shader: 'Custom/Selection/Highlight', queue: -1, tex: { _FlareTex: { tex: 'lines', scale: [1, 1], offset: [0, 0] } }, floats: {}, colors: {} }] } as unknown as NonNullable<Kit['section']>;
+    ctx.kit.poolTexture = (id) => (id === 'lines' ? { url: 'GenFX_Lines', scale: [1, 1], offset: [0, 0], clamp: [true, true] } : null);
+    ctx.tex = (ref) => { asked.push(ref); return flare; };
+    const a = createActor('minion', ctx);
+    a.apply(minion());
+    const mat = ring(a.root);
+    expect(mat?.uniforms.hasFlare?.value).toBe(1);
+    expect(mat?.uniforms.flare?.value).toBe(flare);
+    expect(asked).toContainEqual({ url: 'GenFX_Lines', scale: [1, 1], offset: [0, 0], clamp: [false, false] });
+    a.dispose();
+    const plain = createActor('minion', context());
+    plain.apply(minion());
+    expect(ring(plain.root)?.uniforms.hasFlare?.value).toBe(0);
+    plain.dispose();
+  });
+});
+
 describe("the sockets' back plates on the combat table (QA P4i Q1, review P4i m1)", () => {
   const plate = (name: string, socket?: 'L' | 'O'): Part => ({
     name, geometry: new THREE.BufferGeometry(), matrix: new THREE.Matrix4(), mats: [BANNER], portrait: null, order: 999,

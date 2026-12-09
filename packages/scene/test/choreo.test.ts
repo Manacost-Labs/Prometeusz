@@ -5,7 +5,7 @@ import { HERO_STOP, MINION_STOP, OPPOSING_HERO, project } from '../src/layout.ts
 import type { Obj, SceneState } from '../src/model.ts';
 import { StepScenes } from '../src/scene.ts';
 import { snapshot } from '../src/snapshot.ts';
-import { CLIENT, endRoundLead, KIND_MS, PART, PAUSE, SPAWN_IN, VIDEO } from '../src/timings.ts';
+import { CLIENT, endRoundLead, KIND_MS, PART, PAUSE, SPAWN_IN, SPAWN_IN_TURN, VIDEO } from '../src/timings.ts';
 import { fixtureReplay, games, synthetic } from './fixtures.ts';
 
 const KINDS: StepKind[] = [
@@ -533,6 +533,27 @@ describe('tavern rows from Bob (recording 10:59.38, 7:22.77)', () => {
     const i = steps.replay.steps.findIndex((st) => st.frame.kind === 'Refresh');
     const next = steps.continued(i + 1, tl);
     expect(sceneAt(next, 0).objects[key]).toMatchObject({ lift: z.lift, tier: z.tier, scale: z.scale, x: z.x });
+  });
+
+  it("refresh: each new offer wobbles by one of SpawnIn's three clips, picked by its card's id, upright as it lands (P4i; review P4i m1)", () => {
+    const tl = find('Refresh');
+    const fly = tl.tracks.filter((t) => t.lane === 'main' && t.prop === 'x');
+    const variants = new Set<number>();
+    for (const f of fly) {
+      const z = tl.next.objects[f.key] as Obj;
+      const turn = SPAWN_IN_TURN[z.id % SPAWN_IN_TURN.length] ?? [];
+      variants.add(z.id % SPAWN_IN_TURN.length);
+      const at = (t: number): Obj => sceneAt(tl, t).objects[f.key] as Obj;
+      // Every key of the clip: its lean about X (`tilt`) and its turn about Z (`roll`), from the offer's first frame.
+      for (const [ms, x, zz] of turn) {
+        expect(at(f.start + ms).tilt, `${f.key} ${String(ms)}`).toBeCloseTo(x, 6);
+        expect(at(f.start + ms).roll, `${f.key} ${String(ms)}`).toBeCloseTo(zz, 6);
+      }
+      expect(Math.max(...turn.map(([, x]) => Math.abs(x)))).toBeGreaterThan(10);
+      expect(at(tl.duration)).toMatchObject({ tilt: 0, roll: 0 });
+    }
+    // The fixture's row has offers of more than one clip: the pick is by the id, not one clip for all.
+    expect(variants.size).toBeGreaterThan(1);
   });
 
   it('a new turn after a combat: the table turns over in 0.13 s, then the row is in place 0.27 s later', () => {

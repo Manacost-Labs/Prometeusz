@@ -546,6 +546,25 @@ describe('the rules of the runtime (review K3b M1)', () => {
 });
 
 describe('systems drawn as the recording shows them (SEEN_AS; P4i, review P4i m1)', () => {
+  const sparks = system({ path: 'Card_Play_Hero_EndGame_Lose_Impact/FX_Sparks2_new', count: 50 });
+  const flare = system({ path: 'Card_Play_Hero_EndGame_Lose_Impact/FX_FlareBurst1', count: 3 });
+
+  it("a knock-out's sparks: a fifth of the bursts, pale yellow in a material of their own; the shared document unchanged", () => {
+    const source = effect([sparks, flare]);
+    const copy = JSON.stringify(source);
+    const def = new EffectDef('hero.death', source, () => null);
+    const [s, f] = def.data.systems;
+    expect(num(s?.emission?.bursts[0]?.count.s ?? NaN)).toBeCloseTo(50 * 0.2, 6);
+    expect(f?.emission?.bursts[0]?.count.s).toBe(3);
+    const mat = def.data.materials[s?.render.mat ?? -1];
+    expect(s?.render.mat).not.toBe(0);
+    expect(mat?.tint).toEqual([1, 0.93, 0.72, 1]);
+    expect(def.data.materials[f?.render.mat ?? -1]).toBe(MATERIAL);
+    expect(JSON.stringify(source)).toBe(copy);
+    // Another effect's system of the same name is its data.
+    expect(new EffectDef('impact', effect([sparks]), () => null).data.systems[0]).toBe(sparks);
+  });
+
   it("a hero's hit of 5-14: its flash ×FLASH_SIZE of the data, the hit's other systems as they are (QA P4i Q2)", () => {
     // Calibrated by the video (P4j): the white core of 231.95 / 545.57 / 879.75 at its peak; P4i's 2.3 was ≈5× it.
     const FLASH_SIZE = 1.3;
@@ -732,6 +751,17 @@ describe('the lane: combat end, the second queue, what is loaded', () => {
       });
     }
     expect([...seen].sort()).toEqual(['Buy', 'Sell', 'Trigger']);
+  });
+
+  it("a purchase's coin leaves our hero once the card is in the hand, its burst at Bob 0.23 s later (P4i; review P4i m1)", () => {
+    const replay = fixtureReplay('battlegrounds-steps');
+    const steps = new StepScenes(replay);
+    const i = replay.steps.findIndex((s) => s.frame.kind === 'Buy');
+    const coin = fxEvents(steps.timeline(i), replay.steps[i] as BgStep, i).find((e) => e.effect === 'coins.buy');
+    // `Bacon_Purchase_AE_CoinThrow` throws its coin 0.35 s into `Coin Toss`; the recording's card is in the hand in
+    // 2098-2102, the burst at Bob in 2114 (QA P4h).
+    expect(PART.buyCoin).toBe(230);
+    expect(coin?.start).toBe(PART.buyFlight + PART.buyCoin - 350);
   });
 
   it('a venom used up in the attack still loads its bottle (QA K3b Q1)', () => {

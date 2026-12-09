@@ -96,6 +96,25 @@ describe('the coin of a purchase (QA on hs-assets-next: recording 34.85 -> 35.2)
   });
 });
 
+describe("a freeze's frost nova ring (P4i item 5; review P4i m1)", () => {
+  it('its ring mesh is drawn; the wipe the client renders into a texture first is not', async () => {
+    const R = 'FX_FrostNova';
+    const freeze = {
+      prefab: R, length: 0.5, runLength: 0.5, span: 0.5, systems: [], materials: [],
+      transforms: [T(R, -1), T(`${R}/Root`, 0), T(`${R}/Root/ShockwaveRing_mesh`, 1), T(`${R}/Root/Offscreen`, 1),
+        T(`${R}/Root/Offscreen/Wipe_mesh`, 3), T(`${R}/PlaySurface_FullUV_Alpha_01`, 0)],
+      nodes: [
+        { path: `${R}/Root/ShockwaveRing_mesh`, t: 2, mesh: 'ring', mats: ['m'], visible: true },
+        { path: `${R}/Root/Offscreen/Wipe_mesh`, t: 4, mesh: 'wipe', mats: ['m'], visible: true },
+        { path: `${R}/PlaySurface_FullUV_Alpha_01`, t: 5, mesh: 'surface', mats: ['m'], visible: true },
+      ],
+      ops: [],
+    };
+    const fx = await loadFx(Promise.resolve({ version: 1, effects: { freeze } } as unknown as ParticlesDoc), POOLS, BASE, new Set(['freeze']), texture);
+    expect(fx?.rigs.get('freeze')?.nodes.map((n) => n.mesh)).toEqual(['ring']);
+  });
+});
+
 describe('the meshes of the effects in the frames (review P4h m6)', () => {
   const replay = synthetic([
     'E 1 L PLAY 0 TB_BaconShop_HERO_01 HERO HEALTH=30', 'T 1 10', 'F 1 20', 'E 6 O PLAY 0 BG20_HERO_102 HERO HEALTH=30 DAMAGE=20',

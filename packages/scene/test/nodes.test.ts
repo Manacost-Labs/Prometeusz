@@ -102,6 +102,49 @@ describe('the meshes of an effect posed by its ops', () => {
     for (const t of [0.05, 0.1, 0.15, 0.2, 0.25]) expect(pos(at(rig, t).world, 2)[0]).toBe(-7.8);
   });
 
+  it("the prefab root stands at the effect's place, turned as the place, with its own scale (P4i; review P4i m1)", () => {
+    // The frost nova's root keeps the world position and turn it was authored at: they are not the scene's.
+    const turned = Math.SQRT1_2;
+    const rig = new NodeRig(effect([], {
+      transforms: [{ path: 'Fx', parent: -1, p: [5, 1, -3], r: [0, turned, 0, turned], s: [2, 2, 2] }, T('Fx/Crater', 0, [1, 0.1, 0])] as never,
+      nodes: [{ path: 'Fx/Crater', t: 1, mesh: 'crater', mats: ['m'], visible: true }],
+    }), new Map());
+    const { world } = at(rig, 0);
+    expect(pos(world, 0)).toEqual([0, 0, 0]);
+    expect(pos(world, 1)).toEqual([2, 0.2, 0]);
+  });
+
+  it("a clip's `_Intensity` fades its node's materials against the clip's first key (the frost ring 1 -> 0; P4i; review P4i m1)", () => {
+    const fade: Clip = {
+      name: 'Fade', length: 0.5,
+      curves: [{ path: '', prop: 'float', attr: '_Intensity', keys: [{ t: 0, v: [2], in: [0], out: [0] }, { t: 0.5, v: [0], in: [0], out: [0] }] }],
+    };
+    const rig = new NodeRig(effect([{ t: 0, op: 'anim', node: 'Fx/Crater', clip: 'Fade.1' }], {
+      nodes: [{ path: 'Fx/Crater', t: 1, mesh: 'crater', mats: ['m'], visible: true }, { path: 'Fx/Coin', t: 4, mesh: 'coin', mats: ['m'], visible: true }],
+    }), new Map([['Fade.1', fade]]));
+    const level = (t: number): number[] => {
+      const out = new Float32Array(rig.nodes.length);
+      rig.pose(t, new Float64Array(rig.transforms.length * 16), new Uint8Array(rig.nodes.length), out);
+      return [...out].map((v) => +v.toFixed(3));
+    };
+    expect(level(0)).toEqual([1, 1]);
+    expect(level(0.25)[0]).toBeGreaterThan(0.05);
+    expect(level(0.25)[0]).toBeLessThan(0.95);
+    expect(level(0.5)).toEqual([0, 1]);
+    // In the frame: the node's materials fade with it.
+    const assets: MeshAssets = {
+      geometry: () => new THREE.BufferGeometry(),
+      material: (id) => ({ id, name: id, shader: 'Hero/Diffuse/Diffuse', tex: {}, floats: {}, colors: {} }),
+      slot: () => null,
+      texture: () => new THREE.Texture(),
+    };
+    const meshes = new EffectMeshes(rig, assets);
+    const fadeOf = (k: number): unknown => ((meshes.group.children[k] as THREE.Mesh).material as THREE.ShaderMaterial).uniforms.uFade?.value;
+    meshes.frame(0.5, { at: [0, 0, 0], yaw: 0, scale: 1 }, null);
+    expect([fadeOf(0), fadeOf(1)]).toEqual([0, 1]);
+    meshes.dispose();
+  });
+
   it('the meshes of a playing event: shown as posed, the portrait slot taking the card\'s art', () => {
     const geo = new THREE.BufferGeometry();
     const tex = new THREE.Texture();
