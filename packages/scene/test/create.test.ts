@@ -8,8 +8,9 @@ import { project } from '../src/layout.ts';
 import type { ScreenKit } from '../src/screens/kit.ts';
 import { previewObject } from '../src/screens/objects.ts';
 import { TEXT } from '../src/screens/text.ts';
-import { CARD_IMAGE_BASE, PackError } from '../src/pack.ts';
+import { CARD_IMAGE_BASE, cdnRenderUrl, PackError } from '../src/pack.ts';
 import type { ActorContext } from '../src/render/actors.ts';
+import { readPortraits } from '../src/render/portraits.ts';
 import { boardTurnAt, crossfadeAlpha } from '../src/choreo.ts';
 import { createSceneWith, FX_WAIT_MS, neededTemplates, SCRUB_REST_MS, SHOW_WAIT_MS, StepScenes, type SceneDeps, type SceneViewPart } from '../src/scene.ts';
 import { CALM_MS } from '../src/pacer.ts';
@@ -928,3 +929,35 @@ describe('the frame loop off screen, in a hidden page, after a draw that throws,
   });
 });
 
+describe("the pictures asked for ahead are the ones the kit's actors draw (P4s)", () => {
+  it("a tavern spell's art on Card_Play_Bacon_Spell, a tile's art by portraits.json, none for a tile's pool texture", async () => {
+    const view = fakeView({ disposed: [], uploads: 0 });
+    const art = (id: string): string => `${BASE}art/${id}.webp`;
+    const urls = async (deps: SceneDeps): Promise<string[]> => {
+      const scene = await start(deps, 'load');
+      const list = (scene as unknown as { debug: { textureUrls(i: number): string[] } }).debug.textureUrls(1);
+      scene.dispose();
+      return list;
+    };
+    // Step 1 of the fixture: the tavern spell BG28_897 in Bob's row, the tiles of BG20_HERO_102 and TB_BaconShop_HERO_50.
+    const flat = await urls({ kit, view });
+    expect(flat).toContain(cdnRenderUrl('BG28_897'));
+    expect(flat).toEqual(expect.arrayContaining([art('BG20_HERO_102'), art('TB_BaconShop_HERO_50')]));
+    const portraits = readPortraits({ version: 1, cards: {
+      BG20_HERO_102: { from: 'leaderboard', art: 'BG_TILE_ART', st: [1, 1, 0, 0] },
+      TB_BaconShop_HERO_50: { from: 'historyTile', tex: 'pool', st: [1, 1, 0, 0] },
+    } });
+    if (!portraits) throw new Error('portraits.json not read');
+    const template = { parts: [], anchors: {} };
+    const pool = { url: `${BASE}scene/tex/pool.webp`, scale: [1, 1], offset: [0, 0], clamp: [true, true] } as const;
+    const actors: SceneDeps['kit'] = (...a) => kit(...a).then((k) => ({
+      ...k, templates: { bobSpell: template, leaderTile: template }, portraits, poolTexture: (id: string) => (id === 'pool' ? pool : null),
+    }));
+    const drawn = await urls({ kit: actors, view });
+    expect(drawn).toContain(art('BG28_897'));
+    expect(drawn).toContain(art('BG_TILE_ART'));
+    expect(drawn.some((u) => u.startsWith(CARD_IMAGE_BASE))).toBe(false);
+    expect(drawn).not.toContain(art('BG20_HERO_102'));
+    expect(drawn).not.toContain(art('TB_BaconShop_HERO_50'));
+  });
+});
