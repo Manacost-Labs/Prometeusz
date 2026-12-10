@@ -281,8 +281,11 @@ hero's way back (0.88 s) run past the end of the step that starts them, while th
 s after the hit. Their lanes (`damage`, `shield`, `tail`) do not lengthen the step: at its end they switch to the
 snapshot (AC10 holds) and what is left goes to `Timeline.carry`. Only a step **played right on** from the one before
 takes it over: `Playback` keeps the timeline that just ran to its end and builds the next step with its carry
-(`StepScenes.continued`); the frame loop holds the finished step's snapshot one frame (`Playback.holdFrame`), so that
-it does not blink between the steps. A step started from a still table (a step key, a pause, a jump, Play after a
+(`StepScenes.continued`). The frame a step reaches its end in draws the last moment of its timeline (`LAST_MS` =
+0.01 ms before its end, where the carried lanes still run) and resolves its `show`, so a step played right on starts
+before the next frame and nothing blinks between the steps; only a frame after it with no new step draws the snapshot.
+Until P4o that frame drew nothing (`holdFrame`): the picture stood two frames at every step's boundary, a visible hitch
+once a step at x1 and every 150-700 ms at x4 (QA P4n). A step started from a still table (a step key, a pause, a jump, Play after a
 jump) starts from the snapshot on screen (`StepScenes.timeline`), without what the step before left running. In a step
 played on: the next attack takes the carried splats off as it starts, fading each from where it is (one already fading
 never brightens; one whose number the steps before already took is gone at once: no "−0", review P4c m7); a field the
@@ -329,7 +332,9 @@ count the shader programs linked while the x4 combat plays (none expected after 
 Fixed textures (tables, actors, screens, particles) load by group (P4g, R6 finding 4): an object's group is its kind,
 a screen object's its role (`textureGroup` in `src/render/needs.ts`), plus the combat table and the particles. The
 warm-up compiles every program with the textures only named (`ActorContext.lazy`; a program does not depend on its
-picture, three binds its 1x1 empty texture meanwhile). The first step waits for its own groups and the tavern table;
+picture, three binds its 1x1 empty texture meanwhile) and draws them once off screen, the table turn's overlay too
+(P4o): three checks a program's link at its first draw, a round trip to the GPU process that waits for the frame's
+work, and the first turn's frame had it (32 ms of 71 at CPU x4). The first step waits for its own groups and the tavern table;
 everything else loads right after it, in the background. A step whose groups have not all arrived waits for them
 before it starts, at most `SHOW_WAIT_MS` (2.5 s, as the first step; the frame on screen stays, a later command takes
 over; the wait is the `waiting` event, the player's loading card past 300 ms); past it the step goes on and a late
@@ -433,7 +438,10 @@ the screens' dim (P4e, 9 000 000): every effect of particles.json is a table eff
 
 **Loading.** particles.json is read beside the kit; the scene waits for the effects at most `FX_WAIT_MS` (1 s) past the
 kit, then plays without them; a failure or a late arrival is a `missing-art` event (`particles: …`). A step's events
-and instances are made in idle time when it starts (`SceneFx.prepare`), the batches with them. Card and table
+and instances are made in idle time when it starts (`SceneFx.prepare`, its own and the next step's), the batches with
+them; the next step's actors too (`SceneView.prepare`, P4g). A still step (a seek, a step key) does the same since P4o,
+for the step Play plays next: from a seek, that step's first frame built its actors and their programs' parameters
+(47 ms at CPU x4, QA P4n). Dragged along the timeline, only once it rests (`SCRUB_REST_MS`). Card and table
 pictures go to the GPU one a frame after its draw (three at once made a 70 ms frame at CPU x4; idle callbacks measured
 worse).
 
@@ -483,8 +491,9 @@ itself (below). Not drawn: the crater.
 - **The cracks** (`Hero/Additive/AdditivePower`, `FX_HeroCracks`): out = (t · `_power` · `_Intensity` − `_Strength`) ·
   2 · `_Color`, clamped by the 8-bit frame, Blend SrcAlpha, One. The clip `HeroCrackQuad_FadeIn` lowers `_Strength`
   from 15.88 to 0 in 0.483 s: only texels with t · 17.18 above it show, so the cracks grow from their brightest lines,
-  which clamp to white (the white core of 880.183-880.217). The texture is read as linear first (t^2.2, `CRACK_DECODE`:
-  the client's sRGB texture in linear space; P4m, калибровка по видео): its haze around the lines (0.1-0.3) stays a thin
+  which clamp to white (the white core of 880.183-880.217). The texture is read to the power 2.2 first (t^2.2,
+  `CRACK_DECODE`): a curve fitted to the recording (P4m, калибровка по видео), not a linear-space client, whose
+  hypothesis did not hold (P4n, "The programs of P2j" above). So read, its haze around the lines (0.1-0.3) stays a thin
   lilac over the plate and the arch's rim a thin line, as the recording shows; read as it is it saturated into a wide
   blue glow with a blue rim (QA P4l: 5-20x the recording's blue px). The timing is the recording's from the hit's flash
   (f52783 -> cracks f52811 -> debris f52814, ours 2133 -> 2600 -> 2650 ms of 32892's step 359): QA P4l's 33 ms came

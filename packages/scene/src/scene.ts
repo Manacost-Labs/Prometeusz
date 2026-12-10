@@ -866,11 +866,6 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
     raf = 0;
     const shown = onScreen && pageShown;
     const changed = playback.tick(now, shown);
-    // A step that just ended: its snapshot waits a frame for a step played right after it.
-    if (playback.holdFrame()) {
-      wake();
-      return;
-    }
     const reduced = playback.reducedMotion;
     // Marks fading in and the hero card coming or going draw every frame.
     const moving = cardFading || (marksOn && !playback.animating && playback.marksAlpha(marksOn) < 1);
@@ -913,30 +908,40 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
   // The outline's silhouettes the warm-up left empty (review P4l m3): after the first frame, not before it.
   idle(() => { fillMasks(kit); });
 
+  /**
+   * The next step's actors and the effects of this step and the next, built in idle time: a played step's (P4g), and a
+   * still one's too, whose next step Play plays (P4o: from a seek, the first frame of that step built its actors).
+   */
+  const prepareNext = (at: number): void => {
+    // Under reduced motion no step animates and no particles draw.
+    if (playback.reducedMotion) return;
+    const effects = fx;
+    if (effects) idle(() => { effects.prepare(at); });
+    if (!view.prepare) return;
+    const current = steps.snapshot(at).objects;
+    const next = at + 1 < steps.count ? steps.snapshot(at + 1).objects : {};
+    view.dropAhead?.((key) => key in current || key in next);
+    ahead = Object.values(next);
+    buildAhead();
+  };
   const start = (i: number, opts: { animate: boolean; speed: 1 | 2 | 4 }): Promise<void> => {
     const shown = playback.show(i, opts.animate, opts.speed);
     stir();
-    const effects = fx;
-    if (opts.animate && effects) idle(() => { effects.prepare(Math.trunc(i)); });
     const at = Math.min(Math.max(Math.trunc(i), 0), steps.count - 1);
-    if (opts.animate && !playback.reducedMotion && view.prepare) {
-      const current = steps.snapshot(at).objects;
-      const next = at + 1 < steps.count ? steps.snapshot(at + 1).objects : {};
-      view.dropAhead?.((key) => key in current || key in next);
-      ahead = Object.values(next);
-      buildAhead();
-    }
     const now = performance.now();
     clearTimeout(preloadTimer);
-    // Dragged along the timeline, a step a frame: its pictures and the steps ahead are asked for once it rests (R6
-    // finding 6).
+    // Dragged along the timeline, a step a frame: its pictures, the steps ahead and the next step's actors are asked
+    // for once it rests (R6 finding 6).
     const dragged = !opts.animate && now - stillAt < SCRUB_REST_MS;
     cardTextures.hold(dragged);
-    if (!dragged) preload(at);
-    else {
+    if (!dragged) {
+      preload(at);
+      prepareNext(at);
+    } else {
       preloadTimer = setTimeout(() => {
         cardTextures.hold(false);
         preload(at);
+        prepareNext(at);
       }, SCRUB_REST_MS);
     }
     if (!opts.animate) stillAt = now;

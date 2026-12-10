@@ -129,6 +129,8 @@ describe('setReducedMotion: a change of prefers-reduced-motion while playing', (
     now = steps.timeline(attack).duration / 2 + 1;
     p.tick(now);
     expect(p.animating).toBe(false);
+    // The frame it ends in draws its last moment; the frame after it, its snapshot (P4o).
+    p.tick(now + 16);
     expect(p.state).toBe(steps.snapshot(attack));
   });
 });

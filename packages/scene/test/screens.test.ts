@@ -525,6 +525,17 @@ describe("the Deity's medallion by the file's sigil (P1c; recording 156-166, 198
     const old = replayOf(['HPR4', JSON.stringify({ kind: 'battlegrounds', summary: { mode: 'Battlegrounds', deityDbfId: 132532 }, events: plain.length }), ...plain].join('\n') + '\n');
     expect(neededEffects(old).has('hero.deity.action')).toBe(false);
   });
+
+  it('a drop of the progress flashes nothing: only a rise or the waking does (review P4m+P4n m2)', () => {
+    // In the owner's files the progress of our sigil falls 17 times (TurnStart, Choice), the medallion on before and after.
+    const steps = game(['M TRIGGER 11', 'V 12 QUEST_PROGRESS 2', 'M TRIGGER 11', 'V 12 QUEST_PROGRESS 1']);
+    const flashes = (i: number): [string, number][] =>
+      fxEvents(steps.timeline(i), steps.replay.steps[i] as BgStep, i).filter((e) => e.effect === 'hero.deity.action').map((e) => [e.key, e.start]);
+    expect(kinds(steps).slice(4, 6)).toEqual(['Trigger', 'Trigger']);
+    expect([(steps.snapshot(4).objects[O] as Obj).attack, (steps.snapshot(5).objects[O] as Obj).attack]).toEqual([2, 1]);
+    expect(flashes(4)).toEqual([[O, -SCREEN_MS.deityProgress.lead]]);
+    expect(flashes(5)).toEqual([]);
+  });
   it('dark once the Deity awoke in the combat: turned over by HeroPower_Used, back by HeroPower_Restore at the reset', () => {
     const steps = game(['V 3 QUEST_PROGRESS 4', 'V 3 EXHAUSTED 1']);
     const rest = steps.snapshot(2).objects[L] as Obj;

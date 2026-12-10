@@ -28,8 +28,9 @@ export interface MatDef {
 const LIGHT_INTENSITY = 0.3;
 const AMBIENT_TAVERN: readonly [number, number, number] = [0.8015, 0.6781, 0.607];
 /**
- * The power the cracks' texture is read with (`Hero/Additive/AdditivePower`): an sRGB texture in a linear-space client
- * (калибровка по видео 880.183-880.25, P4m; the other programs stay as the frame reads them).
+ * The power the cracks' texture is read with (`Hero/Additive/AdditivePower`): 2.2, fitted to the recording
+ * (калибровка по видео 880.183-880.25, P4m). Not a linear-space client: that hypothesis did not hold (P4n, docs/scene.md
+ * "The programs of P2j"); the other programs read their textures as they are.
  */
 export const CRACK_DECODE = 2.2;
 

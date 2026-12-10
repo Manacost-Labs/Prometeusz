@@ -991,4 +991,23 @@ describe('the board turn: the frame before it, copied (P4g 63e8476, QA P4g Q3)',
     c.size(960, 540, { x: 0, y: 0, w: 1920, h: 1080 });
     expect(c.kept).toBe(false);
   });
+
+  it('the warm-up draws the overlay once off screen, its texture made first, and puts the target back (P4o)', () => {
+    const { r, log } = renderer();
+    const off = new THREE.WebGLRenderTarget(16, 16);
+    let current: unknown = null;
+    Object.assign(r, {
+      getRenderTarget: () => current,
+      setRenderTarget: (t: unknown) => { current = t; log.push(t === off ? 'off' : t ? 'target' : 'screen'); },
+    });
+    const c = new Crossfade();
+    c.size(800, 450, vp);
+    c.warm(r, off);
+    expect(log).toEqual(['target', 'off', 'render', 'screen']);
+    expect(current).toBeNull();
+    // Without a target to draw into: compiled only, as before.
+    log.length = 0;
+    new Crossfade().warm(r);
+    expect(log).toEqual([]);
+  });
 });

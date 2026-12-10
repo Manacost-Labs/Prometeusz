@@ -152,8 +152,8 @@ describe('a required texture that fails before anyone listens (review m14)', () 
   });
 });
 
-describe('the frame loop of createScene (QA P4c risk 2: the held frame is wired)', () => {
-  it('the frame a step ends on draws nothing; the next draws the snapshot, and a step after a pause starts from it', async () => {
+describe('the frame loop of createScene (QA P4c risk 2, P4o: the frame a step ends in is drawn)', () => {
+  it('the frame a step ends on draws its last moment; the next draws the snapshot, and a step after a pause starts from it', async () => {
     const frames: ((now: number) => void)[] = [];
     vi.stubGlobal('requestAnimationFrame', (cb: (now: number) => void) => { frames.push(cb); return frames.length; });
     let now = 0;
@@ -178,10 +178,10 @@ describe('the frame loop of createScene (QA P4c risk 2: the held frame is wired)
     tick(1);
     const before = drawn.length;
     tick(steps.duration(i - 1) + 2);
-    // The step just ended: its snapshot waits a frame (playback.holdFrame), nothing is drawn.
-    expect(drawn.length).toBe(before);
-    tick(steps.duration(i - 1) + 20);
+    // The step just ended: the frame draws its last moment, with what it hands on (no frame stands still, P4o).
     expect(drawn.length).toBe(before + 1);
+    tick(steps.duration(i - 1) + 20);
+    expect(drawn.length).toBe(before + 2);
     const still = (s: SceneState): unknown => Object.values(s.objects).map((ob) => [ob.key, ob.splat, ob.shield]);
     expect(still(debug.state())).toEqual(still(steps.snapshot(i - 1)));
     // After that frame the next step starts from the table on screen, without the carry.
@@ -857,7 +857,7 @@ describe('the frame loop off screen, in a hidden page, after a draw that throws,
   });
 
   it('a played step keeps the actors built for it and for the next one, and builds the next one\'s in idle time', async () => {
-    display();
+    const d = display();
     const prepared: string[] = [];
     let keep: ((key: string) => boolean) | null = null;
     const make = fakeView({ disposed: [], uploads: 0 });
@@ -880,11 +880,23 @@ describe('the frame loop off screen, in a hidden page, after a draw that throws,
     // One actor an idle period (without requestIdleCallback, a timer each).
     await vi.advanceTimersByTimeAsync(100);
     expect(prepared.sort()).toEqual([...next].sort());
-    // Not while dragging along the timeline: a still step builds nothing ahead.
+    // A still step (a seek, a step key): the next one's too, which Play plays (P4o).
+    const keys = (k: number): string[] => Object.keys(steps.snapshot(k).objects).sort();
     prepared.length = 0;
+    d.clock.now = 10_000;
     void scene.show(i + 2, { animate: false, speed: 1 });
+    await vi.advanceTimersByTimeAsync(100);
+    expect(prepared.sort()).toEqual(keys(i + 3));
+    // Not while dragging along the timeline (still steps less than SCRUB_REST_MS apart): once it rests.
+    prepared.length = 0;
+    d.clock.now += 16;
+    void scene.show(i + 3, { animate: false, speed: 1 });
+    d.clock.now += 16;
+    void scene.show(i + 4, { animate: false, speed: 1 });
     await vi.advanceTimersByTimeAsync(10);
     expect(prepared).toEqual([]);
+    await vi.advanceTimersByTimeAsync(SCRUB_REST_MS + 100);
+    expect(prepared.sort()).toEqual(keys(i + 5));
     scene.dispose();
   });
 });
