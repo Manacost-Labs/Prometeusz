@@ -24,6 +24,7 @@ player's own OFL fonts in `packages/player/public/fonts/`: next to `OFL.txt` and
 | `<build>/renders/<lang>/<cardId>.webp` | whole cards (frame, text, stats) for the hand, the choice, Bob's spells and the hover preview, `ru` and `en`, from HearthstoneJSON |
 | `<build>/text/<lang>/<key>.webp` | whole strings drawn with the client's font for the scene's text (hero names, hero choice and end screen texts, armor and health numbers), `ru` and `en` |
 | `<build>/cards.json` | Battlegrounds card data (HearthstoneJSON enUS + ruRU of the client's build) |
+| `<build>/standard/cards.json`, `standard/text.<lang>.json` | the standard game's cards (Standard, Wild, Arena) and their text (P2l, "The standard game" below); their art is in `art/` |
 | `<build>/**/*.json.br`, `*.json.gz`, `<build>/scene/mesh/*.bin.br`, `*.bin.gz` | every JSON and scene mesh of the pack again as Brotli (quality 11) and gzip (level 9), for a host's `brotli_static`/`gzip_static` (`precompressed`); the player's dev server serves them as such too |
 | `<build>/fonts/numbers.{png,fnt}` | the stat digits as a BMFont atlas |
 | `.<build>.staging/` | a build in progress; it replaces `<build>/` only after verify |
@@ -198,6 +199,8 @@ serve the dot folders.
   `Content-Encoding` and `Vary: Accept-Encoding`, as nginx with `brotli_static on; gzip_static on;` does.
 - `cardFields` (P2i): the optional hero fields cards.json carries (`armor`, `battlegroundsHero`), "cards.json" below.
 - `text` (P2f): pictures of whole strings for the scene's `UberText` nodes, below.
+- `standard` (P2l): the standard game's cards, their text and what of the art is theirs ("The standard game" below).
+  `art` covers the cards of both modes.
 
 ### Text pictures (`text`)
 
@@ -221,6 +224,7 @@ and there is no atlas of the font's glyphs, only the strings below.
 | `choice.title` | `GAMEPLAY_CHOOSE_ONE` ("Choose One", «Выберите одно») | `choiceHeadline`: `choice.banner` `Mulligan_Banner_Choose/BannerMulligan/HeadlineText` |
 | `choice.hide`, `choice.show` | `GLOBAL_HIDE`, `GLOBAL_SHOW` ("Hide" / «Скрыть», "Show" / «Показать») | `hideButton`: `choice.hide` `MulliganButton/Button_FloatyButton/UberText` |
 | `endTurn.recruit`, `endTurn.combat` | `GAMEPLAY_BACON_SHOP_END_TURN_BUTTON_TEXT`, `GAMEPLAY_BACON_COMBAT_END_TURN_BUTTON_TEXT` | `endTurnButton`: `end.turn.button` `…/ButtonMesh/MyTurnText` |
+| `endTurn.end`, `endTurn.enemy`, `turn.yours.*`, `victory`, `defeat`, `fatigue.*`, `mulligan.*` | the standard game's (P2l): `GAMEPLAY_END_TURN`, `GAMEPLAY_ENEMY_TURN`, `GAMEPLAY_YOUR_TURN`, `GAMEPLAY_END_OF_GAME_VICTORY` / `_DEFEAT`, `GAMEPLAY_FATIGUE_TITLE`, `GAMEPLAY_FATIGUE_TEXT` (1-30), `GAMEPLAY_MULLIGAN_STARTING_HAND` / `_SUBTITLE` | "The standard game" below |
 
 Client strings come from `Strings/<locale>/*.txt` of the installed client (tab-separated `TAG`, `TEXT`); `source` is
 `strings:<TAG>`, `cards.json:<cardId>` or `number`.
@@ -397,6 +401,9 @@ extended to place actors and spells (below).
   "spellTable": [ { "type": 0, "prefab": "Card_Play_Ally_Taunt" } ],
   "meshes": [ Mesh ], "materials": [ Material ], "textures": [ Texture ] }
 ```
+
+P2l adds the standard game: `boards.standard`, actors and spells `std.*`, and `spellTables`, `cardFrames`,
+`rarityGems`, `cardBack` ("The standard game" below).
 
 - **Instance**: `prefab`, `source` (`<bundle>:<root>`), `why`, and
   - `transforms`: every GameObject in walk order: `path`, `parent` (index, -1 for a prefab root), local `p` (x, y, z),
@@ -1275,6 +1282,119 @@ before drawing them lit; `ExternalForces`, `Trigger`, `Lights`, `CustomData` mod
 
 Timeline, shaders (the player recreates them by name, R3D section 6), UberText meshes, projected shadows, sound, and
 particle systems outside `[effects]` (Mecanim curves on particles are listed in `particleCurves`).
+
+## The standard game (P2l)
+
+The standard game (Standard, Wild, Arena: one table, one set of actors) shares the pack with Battlegrounds: the same
+manifest, `art/`, scene pools and `text/`. What it adds, and where the player (P4r) finds it:
+
+| Where | What |
+|---|---|
+| `manifest.standard` | the section below: the standard cards' files, counts and source |
+| `standard/cards.json` | data of every card a standard game can show (names ru/en, type, class, cost, stats, rarity, set, art file) |
+| `standard/text.<lang>.json` | their card text, `ru` and `en`, HearthstoneJSON's markup kept |
+| `art/<file>.webp` | their portraits, in the common folder: `art.alias` and `art.missing` cover both modes |
+| `scene/scene.json` | `boards.standard`; actors and spells `std.*`; `spellTables`, `cardFrames`, `rarityGems`, `cardBack` |
+| `scene/layout.json` | bones of the standard table (big card, mulligan, fatigue card, weapon sockets, opponent's mana) |
+| `scene/particles.json` | effects `std.*` |
+| `text/<lang>/` | the standard UI's strings (end turn, Your Turn, mulligan, victory, defeat, Fatigue) |
+
+Everything a Battlegrounds game uses stays as it was; the standard keys are new ones (`std.*`) or shared ones
+(minions, hero power, keyword spells, damage, death, summon, attack, impacts, the end turn button, the choice
+banner, Confirm, armor and health numbers).
+
+### manifest.standard and standard/
+
+```json
+"standard": { "cards": { "file": "standard/cards.json", "sha256": "…", "count": 16757 },
+              "text": { "ru": { "file": "standard/text.ru.json", "sha256": "…", "count": 15000 },
+                        "en": { "file": "standard/text.en.json", "sha256": "…", "count": 15000 } },
+              "source": "hsjson:258741", "types": ["MINION", "SPELL", "WEAPON", "HERO", "HERO_POWER", "LOCATION"],
+              "excludedSets": ["LETTUCE", "BATTLEGROUNDS", "TB", "MISSIONS", "TUTORIAL", "CREDITS",
+                               "TAVERNS_OF_TIME", "PET"],
+              "sets": ["ALTERAC_VALLEY", "…"], "art": { "cards": 16000, "missing": 700 }, "board": "standard" }
+```
+
+- **Which cards.** Every HearthstoneJSON card (the version `cardsSource` names) of a type in `types` whose set is
+  not in `excludedSets` and that is not a Battlegrounds card (`cards.is_battlegrounds`): every collectible card of
+  every set (Wild and Arena reach back to the first) and every card those create (tokens, generated spells, hero
+  powers, heroes a card turns the player into, hero skins). Enchantments never: the replay recorder does not write
+  them.
+- **`standard/cards.json`**: `{ "<cardId>": { "dbfId", "name": {"ru", "en"}, "type", "cost"?, "attack"?,
+  "health"?, "durability"? (weapons; a location's is `health`), "armor"?, "rarity"? (`FREE`, `COMMON`, `RARE`,
+  `EPIC`, `LEGENDARY`), "set"?, "cardClass"?, "classes"? (a multi-class card's, two or more), "mechanics"?,
+  "races"?, "spellSchool"?, "collectible"?, "elite"? (legendary minion: the dragon), "techLevel"?, "art" } }`. A
+  field is left out when HearthstoneJSON has none (0 stays: a 0-cost card has `"cost": 0`). `art` is the file in
+  `art/` without `.webp` (`art.alias` already applied), `null` for a card without a picture.
+- **`standard/text.<lang>.json`**: `{ "<cardId>": "<text>" }` for the cards with text, as HearthstoneJSON has it:
+  `<b>`, `<i>`, `[x]`, `$N` (spell damage), `#N` (healing), `@` (the game's variants), `\n`. The player renders it as
+  the golden cards' composer does (above, `renders.composed`).
+- **Art.** The art step takes the Battlegrounds cards and these together: client portraits through CardDef,
+  HearthstoneJSON for the cards the client has none for. A file shared by a Battlegrounds card and a standard card
+  keeps the Battlegrounds card's name (`art.client_art(first=…)`), so the Battlegrounds files did not move. The
+  player loads a card's portrait when the replay shows the card.
+- **Whole-card renders** of standard cards are not in the pack: the hand and the big card are drawn from the
+  scene's hand card actors with the portrait, the data and the text above, or taken from the site's CDN
+  (`cdn.hearthpulse.net/api/card-image/<id>/{thumb,full}.webp`, ru; the decision of the card for the hand cards).
+- verify: the files and their sha256, each card's type, names and `dbfId`, its `art` against `art.alias` /
+  `art.missing` and the file; the text files name only cards of `standard/cards.json`. The art check covers the
+  cards of both modes. The summary adds `standardCards` and `standardArt`.
+
+### The standard table in scene.json
+
+| Key | Client | Use |
+|---|---|---|
+| `boards.standard` | `STW` (`initial_base_qualityhigh_global-4059ef3d-prefab-0`) + `BoardStandardGame` (`DeckStates`, `WeaponSocketMgr`, `ManaCrystalMgr`, the mana counters, the DK's corpse counters, `Fatigue_DeckGlow`) | the table. The replay does not say which board a game had (Power.log neither: the server's `GameSetup` board is not logged), so `BOARD` 1, Stormwind; the census of P2l lists the other 35. The decks: `DeckStates/Deck_Full/75/50/25/Friendly_Deck_1` (`ZoneDeck.m_Thickness*`, the code shows one by the count) wear the card back's material (`CardBackDeckDisplay`, code). `ManaCrystalMgr`'s fields name the crystal of each mode (`m_ManaCrystalAssetTable`), the temporary crystal's material and the overloaded one's red texture (pool ids) |
+| `actors."std.hero"` | `Card_Play_Hero` | the hero in play: portrait `Actor.m_portraitMesh`, attack gem (shown while it has attack), health gem; armor `spells.hero.armor`; damage `spells."std.hero.damage"`; frozen `spells."std.hero.frozen"` |
+| `actors."hero.power"` | `Card_Play_HeroPower` | shared with Battlegrounds |
+| `actors."std.weapon"`, `."std.weapon.premium"` | `Card_Play_Weapon(_Premium)` | `Zone_*_Weapon`: attack `Wep_Swords`, durability `Wep_SheildBroken`; sheath doors (`spells."std.weapon.sheathe"` / `unsheathe`) |
+| `actors."std.location"`, `."std.location.premium"` | `Card_Play_Location(_Premium)` | a location in a `Zone_*_Play` slot; its doors open/closed by cooldown (code) |
+| `actors."std.secret.<class>"` | `Card_Play_Secret_Mage/Hunter/Paladin/Rogue/Wanderer` | a secret round the portrait (`Zone_*_Secret`): mesh off until its FSM's Birth; Wanderer for every other class |
+| `actors."std.quest"`, `."std.questline"`, `."std.sigil"` | `Card_Play_Quest`, `Card_Play_Questline`, `Card_Play_Sigil_DemonHunter` | quest (progress `x/y` on its UberText), questline, Demon Hunter sigil |
+| `actors."std.mana"`, `."std.mana.lock"` | `Resource`, `Resource_Lock` | one mana crystal (row from `bones.ManaCrystalMgr`, at most `maxManaCrystalToDisplay` 10; the step is code); spent: dimmed (code); temporary: `ManaCrystalMgr` `m_tempManaCrystalMaterial`; overloaded: `redCrystalTexture` under a lock |
+| `actors."std.card.hidden"` | `Card_Hidden` | a card back in the opponent's hand: `Actor.m_cardMesh` takes `cardBack`'s material |
+| `actors."std.hand.minion|spell|weapon|location|hero"` (+ `.premium`) | `Card_Hand_Ally/Ability/Weapon/Location/Hero(_Premium)` | hand cards with the mana gem; frame by class (`cardFrame`, below), rarity gem (`rarityGems`), the legendary dragon (`m_eliteObject`, code), race plate, DK rune banner and the highlight (`CardStateMgr`) hidden until the code shows them |
+| `actors."std.fatigue"` | `Card_Hand_Fatigue` | the Fatigue card at `bones.FatigueCardBone` (texts `fatigue.title`, `fatigue.text.<n>`) |
+| `actors."std.turn"` | `TurnIndicator` | "Your Turn" (texts `turn.yours.bottom/middle/top`, three layers, the TurnStartManager prefab) |
+| `actors."std.mulligan.x"` | `Mulligan_X_Mark` | the X over a card sent back |
+| `actors."choice.banner"`, `."hero.choice.confirm"` | `Mulligan_Banner_Choose` (`BannerMulligan`), `MulliganManager/ConfirmButton` | the mulligan's banner (texts `mulligan.title`, `mulligan.subtitle`) and Confirm (`heroChoice.confirm`); the cards stand at `bones.StartingHandZone`, the Coin at `MulliganCoinPosition` (code) |
+| `actors."std.victory"`, `."std.defeat"` | `VictoryTwoScoop`, `DefeatTwoScoop` | the end screens (texts `victory`, `defeat`); the hero goes to the screen's `HeroBone` |
+| `actors."end.turn.button"` | `EndTurnButton` | shared: `MyTurnText` (`endTurn.end`, the prefab's black END TURN) and `WaitingText` (`endTurn.enemy`) |
+| `spells."std.*"` | `Card_Play_Ally_SpellPower/Immune/Silence/Enrage/Dormant/Zzz/Lifesteal_Quick/Frenzy/Spellburst/Untargetable/BattleCry` | keyword spells of standard minions (`tag`), as the Battlegrounds ones |
+
+- **`cardFrames`**: `{source, field: {kind: CardColorSwitcher list}, kinds: {minion|spell|hero|weapon|location:
+  {classes: {NEUTRAL, DEATHKNIGHT, DEMONHUNTER, DRUID, HUNTER, MAGE, PALADIN, PRIEST, ROGUE, SHAMAN, WARLOCK,
+  WARRIOR: texture id}, dualClass: {…}}}}`: the frame texture `CardColorSwitcher` gives a hand card by its type and
+  HearthstoneJSON `cardClass`. A hand card actor's `cardFrame` = `{kind, replaces}`: `replaces` is the texture its
+  prefab carries (one class's, Warlock in 37.2); swap it in every material of the actor for the card's class
+  texture, as `retexture` does. The lists hold the textures by reference (`<name>.tif:<guid>`): each is found by
+  its bundle container's GUID, as a portrait is (37.2: `Card_Inhand_Minion_DK.tif` is the object
+  `Card_Inhand_Minion_DeathKnight`). Which dual-class frame (`dualClass`) a two-class card wears is code, not read.
+- **`rarityGems`**: `{COMMON, RARE, EPIC, LEGENDARY: material id}` for the rarity gem (`Actor.m_rarityGemMesh`); a
+  `FREE` card shows none (the code hides `m_rarityFrameMesh`, a location shows `m_rarityNoGemMesh`).
+- **`cardBack`**: `{prefab, source, why, fields}` of the default card back (`Card_Back_Default`, CARD_BACK 0: the
+  replay does not record which back a player used): `fields.m_CardBackMaterial` = `{material: id}`,
+  `m_CardBackTexture` = `{texture: id}` (pool ids: `export.MATERIAL_REFERENCES`, `TEXTURE_REFERENCES`). The hand
+  card meshes carry the card back as their second material (`Actor.m_cardBackMatIdx` 1).
+- **`spellTables`**: `{key: [{type, prefab}]}` of the standard actors' spell tables (`hand.minion`, `hand.spell`,
+  `hand.weapon`, `hand.location`, `hand.hero`, `hidden`, `fatigue`, `hero`, `hero.power`, `weapon`, `location`,
+  `secret`), as `spellTable` is for the minion: which prefab plays a spell type (summon in/out, death, damage) on
+  that actor; the SpellType names are code.
+- **Effects** (`particles.json`): `std.hand.summon[.spell|.weapon|.location|.hero]`, `std.hidden.summon` (a card
+  into the hand), `std.hand.out[.weapon|.location|.hero]`, `std.hidden.out[.weapon|.hero]` (a card played from the
+  hand), `std.weapon.summon[.opponent]`, `std.weapon.death` (variant `legendary`), `std.location.summon[.opponent]`,
+  `std.location.death`, `std.secret.banner.<class>` (a secret revealed: `SecretSpellController.m_BannerDefs` by the
+  hero's class), `std.hero.win` (the loser's is `hero.death`), `std.fatigue.death`, `std.hero.fatigue`,
+  `std.mana.spawn`. Damage, healing (`spells.damage` holds `HealSplat_mesh`), death, summon, attack and impacts are
+  the shared ones. A card's own play effect (its CardDef's spells) is per card and not exported; the big card of a
+  play is code (`bones.BigCardPosition`).
+- **Text** (`text/<lang>/`): `endTurn.end`, `endTurn.enemy`, `turn.yours.bottom|middle|top`, `victory`, `defeat`,
+  `fatigue.title`, `fatigue.text.1` … `fatigue.text.30` (`GAMEPLAY_FATIGUE_TEXT` with its `{0}`: `source`
+  `strings:<TAG>|<value>`), `mulligan.title`, `mulligan.subtitle`; the hero's health and armor are the shared
+  `health.<n>` / `armor.<n>`, minion stats and costs the digits atlas.
+- **The smoke render** draws the standard table (`standard`), the hand cards close up (`stdcards`) and the end
+  screens (`stdvictory`, `stddefeat`): `node pipeline/tests/scene/smoke/shot.mjs <pack> <node_modules> standard
+  <out.png>`.
 
 ## Building and rebuilding after a patch
 
