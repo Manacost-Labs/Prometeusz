@@ -526,6 +526,28 @@ describe("the Deity's medallion by the file's sigil (P1c; recording 156-166, 198
     expect(neededEffects(old).has('hero.deity.action')).toBe(false);
   });
 
+  it("waking, FX_StarBurst goes over with the medallion: to its side, then over the dark face (HeroPower_Used, P4q)", () => {
+    const woke = game(['V 3 QUEST_PROGRESS 4', 'V 3 EXHAUSTED 1']);
+    const events = Array.from({ length: woke.count }, (_, i) => fxEvents(woke.timeline(i), woke.replay.steps[i] as BgStep, i))
+      .flat().filter((e) => e.effect === 'hero.deity.action' && e.key === L);
+    expect(events).toHaveLength(1);
+    const e = events[0] as (typeof events)[number];
+    expect(e.place.fit).toBeLessThan(1);
+    const motion = e.motion?.(0, {} as never, []);
+    expect(motion).toBeTruthy();
+    const at = (s: number): number[] => { const out = new Float64Array(3); motion?.(s, out); return [...out]; };
+    // Before the clip starts (16 ms before the effect's start): where it stood.
+    expect(Math.hypot(...at(-0.016))).toBeLessThan(1e-9);
+    // Mid-turn (the clip at +167): out to the side; turned over: 0.44 up in the root's space, the lift on top.
+    expect(Math.abs(at(0.15)[0] as number)).toBeGreaterThan(0.15);
+    const end = at(0.6);
+    expect(end[0]).toBeCloseTo(0, 6);
+    expect(end[1]).toBeCloseTo(0.44 + DEITY_FLIP.lift / (e.place.fit ?? 1), 6);
+    // A rise of the progress does not move it.
+    const rise = game(['M TRIGGER 11', 'V 12 QUEST_PROGRESS 1']);
+    expect(fxEvents(rise.timeline(4), rise.replay.steps[4] as BgStep, 4).find((x) => x.effect === 'hero.deity.action')?.motion).toBeUndefined();
+  });
+
   it('a drop of the progress flashes nothing: only a rise or the waking does (review P4m+P4n m2)', () => {
     // In the owner's files the progress of our sigil falls 17 times (TurnStart, Choice), the medallion on before and after.
     const steps = game(['M TRIGGER 11', 'V 12 QUEST_PROGRESS 2', 'M TRIGGER 11', 'V 12 QUEST_PROGRESS 1']);

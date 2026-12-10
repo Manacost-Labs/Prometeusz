@@ -10,7 +10,7 @@ import { OPPOSING_PLAY } from '../layout.ts';
 import type { Obj, SceneState } from '../model.ts';
 import { CLIENT, KIND_MS, PART, STARS_FSM, VIDEO } from '../timings.ts';
 import { KEYS, roleOf } from '../screens/objects.ts';
-import { SCREEN_MS } from '../screens/timings.ts';
+import { DEITY_FLIP, SCREEN_MS } from '../screens/timings.ts';
 import { hashOf, STEP, type Motion, type Vec3 } from './emit.ts';
 import type { MotionOf, Place } from './world.ts';
 
@@ -70,6 +70,44 @@ const SHIELD_SHARDS = 600;
  * 1.37x that (QA K3a: 1.4x in R5's prototype too, the same data). Calibrated by the recording; the cause is not found.
  */
 const SHIELD_FIT = 0.73;
+/**
+ * The Deity's `FX_StarBurst` drawn at this share of its size (калибровка по видео, P4q): the recording's glow past the
+ * medallion's rim ends ≈20 px out (r 26 -> 46 px, +75..+79 brightness at the rim), the client's data give ≈40 px and
+ * +125 (QA P4n §3.1, `3-progress-flash.png`). The cause is not found (as `SHIELD_FIT`).
+ */
+const STARBURST_FIT = 0.7;
+/** `FX_StarBurst` under its `RootObject`: 0.22 under the medallion (particles.json `hero.deity.action`). */
+const STARBURST_Y = -0.22;
+
+/**
+ * As the Deity wakes, the clip `HeroPower_Used` turns the sigil's root over about Z and lifts it (`DEITY_FLIP`, the
+ * clip's rows): `FX_StarBurst`, a child of the root 0.22 under the medallion, goes round with it to the side and comes
+ * up over the dark face (P4q, by the data; the recording 156.9-157.7: a spark at the medallion's right at +167, the
+ * star over the whole dark face +433..+933, QA P4n §3.2). The emitter's offset from its place in the effect root's
+ * space (`fit` scales that space, not the lift); the clip starts `lead` ms before the effect.
+ */
+function flipMotion(fit: number): MotionOf {
+  const rows = DEITY_FLIP.used;
+  const lead = DEITY_FLIP.lead - SCREEN_MS.deityProgress.lead;
+  const d = -STARBURST_Y;
+  const rad = Math.PI / 180;
+  return () => (t, out) => {
+    const ms = t * 1000 + lead;
+    let i = 0;
+    while (i < rows.length - 2 && ms > (rows[i + 1] as readonly number[])[0]!) i++;
+    const r0 = rows[i] as readonly number[], r1 = rows[i + 1] as readonly number[];
+    const u = Math.min(1, Math.max(0, (ms - r0[0]!) / (r1[0]! - r0[0]!)));
+    const at = (k: number): number => r0[k]! + (r1[k]! - r0[k]!) * u;
+    // Unity's Euler order: Z, then X, then Y, on the emitter (0, -d, 0).
+    const x0 = d * Math.sin(at(3) * rad), y0 = -d * Math.cos(at(3) * rad);
+    const y1 = y0 * Math.cos(at(1) * rad), z1 = y0 * Math.sin(at(1) * rad);
+    const ry = at(2) * rad;
+    out[0] = x0 * Math.cos(ry) + z1 * Math.sin(ry);
+    out[1] = y1 + d + at(4) / fit;
+    out[2] = -x0 * Math.sin(ry) + z1 * Math.cos(ry);
+    return true;
+  };
+}
 /**
  * What the steps' effects take from particles.json beyond the systems: when `hero.death` hides the hero (its State 3,
  * ms after the effect's start; the explosion's systems play there too).
@@ -376,12 +414,18 @@ function build(tl: Timeline, step: BgStep, index: number, times: FxTimes): FxEve
 
   // The Deity's sigil triggers (its progress rises; the last trigger wakes the Deity): its FSM's `Starburst` flashes
   // `FX_StarBurst` under the number (P2k `hero.deity.action`; recording 156.9-157.7 waking, 199.3-199.9 under "2/3"),
-  // from the FSM's start, ahead of the step as the number's pop (`SCREEN_MS.deityProgress.lead`).
+  // from the FSM's start, ahead of the step as the number's pop (`SCREEN_MS.deityProgress.lead`). Waking, it goes
+  // over with the medallion and flashes over its dark face (`flipMotion`).
   for (const side of ['L', 'O'] as const) {
     const key = KEYS.deity(side);
     const a = prev.objects[key];
     const z = next.objects[key];
-    if (a && z && (z.attack > a.attack || (z.used && !a.used))) add('hero.deity.action', key, -SCREEN_MS.deityProgress.lead, placeOf(a));
+    if (!a || !z) continue;
+    const wakes = z.used && !a.used;
+    if (z.attack > a.attack || wakes) {
+      add('hero.deity.action', key, -SCREEN_MS.deityProgress.lead, { ...placeOf(a), fit: STARBURST_FIT },
+        wakes ? { motion: flipMotion(STARBURST_FIT) } : {});
+    }
   }
 
   // The hero choice's banner: its purple motes and smoke (`BannerBacon`'s `FX_Anomaly_*`, P2k
