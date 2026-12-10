@@ -1,4 +1,3 @@
-import type { BgStep } from '@hearthpulse/hpr';
 import type { Timeline } from './choreo.ts';
 
 // Our step marks (design.md §П3): not the game's, drawn over the scene on pause and under reduced motion, off by
@@ -10,7 +9,12 @@ export type Mark =
   | { kind: 'arrow'; from: string; to: string; attack: boolean }
   | { kind: 'damage'; key: string; value: number };
 
-export function marks(step: BgStep, tl: Timeline): Mark[] {
+/** A step of either kind: its kind, actor and target. */
+export interface MarkedStep {
+  frame: { kind: string; actor?: { id: number }; target?: { id: number } };
+}
+
+export function marks(step: MarkedStep, tl: Timeline): Mark[] {
   const out: Mark[] = [];
   const exists = (key: string): boolean => key in tl.next.objects || key in tl.prev.objects;
   const { frame } = step;

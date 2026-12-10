@@ -25,6 +25,11 @@ export interface ActorContext {
   art(cardId: string): THREE.Texture;
   /** Card render (hand, choice, tavern spell) or the stand-in. */
   render(cardId: string): THREE.Texture;
+  /**
+   * A card back (the opponent's hand, the decks of a Constructed table, P4r): the pack's `card.back` image once P2l has
+   * one, else the scene's own; absent: the dark stand-in of a card without a picture.
+   */
+  back?: () => THREE.Texture;
   /** Flat images of the pack (`images` keys), null when absent. */
   image(key: string): THREE.Texture | null;
   /** Golden card id of a normal card (for renders). */
@@ -1165,19 +1170,25 @@ class TrinketActor extends Actor {
   }
 }
 
-/** A flat card: hand, choice, tavern spell (card render), trinket (round portrait), leaderboard tile. */
+/**
+ * A flat card: hand, choice, tavern spell (card render), trinket (round portrait), leaderboard tile; and the stand-ins of
+ * a Constructed table until P2l's actors (P4r): a weapon (round portrait, attack and durability) and a counter (a number
+ * on a dark disc).
+ */
 class FlatActor extends Actor {
   private readonly mat: THREE.ShaderMaterial;
   private readonly mesh: THREE.Mesh;
   private readonly num: Num | null;
+  /** A weapon's durability (its attack is `num`). */
+  private readonly num2: Num | null;
   /** The leaderboard tile of the current opponent: a ring in the target colour (design.md §П3). */
   private readonly rim: THREE.Mesh | null;
 
   constructor(kind: ObjKind, ctx: ActorContext) {
     super(kind, ctx);
-    const round = kind === 'trinket';
+    const round = kind === 'trinket' || kind === 'weapon' || kind === 'counter';
     this.mat = flatMaterial(this.fx, round);
-    const square = kind === 'trinket' || kind === 'leader';
+    const square = kind === 'trinket' || kind === 'leader' || kind === 'weapon' || kind === 'counter';
     // A tavern spell: the top of its render in the size of the game's token until the token itself (P2d).
     const geo = square ? flatQuad(0.95, 0.95) : kind === 'spell' ? flatQuad(SPELL_TOKEN.w, SPELL_TOKEN.h, SPELL_TOKEN.cut) : flatQuad(CARD_W, CARD_H);
     this.mesh = new THREE.Mesh(geo, this.mat);
@@ -1199,15 +1210,36 @@ class FlatActor extends Actor {
       this.rim.renderOrder = 3_090_000;
       this.body.add(this.rim);
       this.owned.push(this.num, rimGeo, rimMat);
+      this.num2 = null;
+    } else if (kind === 'weapon' || kind === 'counter') {
+      // Over the disc, as the gems of a minion are over its portrait.
+      const weapon = kind === 'weapon';
+      this.num = new Num(ctx.digits, this.fx.fade, DIGIT_EM * (weapon ? 0.9 : 0.75),
+        new THREE.Matrix4().makeTranslation(weapon ? -0.42 : 0, 0.05, weapon ? -0.4 : 0), { onTop: true });
+      this.body.add(this.num.mesh);
+      this.owned.push(this.num);
+      if (weapon) {
+        this.num2 = new Num(ctx.digits, this.fx.fade, DIGIT_EM * 0.9, new THREE.Matrix4().makeTranslation(0.42, 0.05, -0.4), { onTop: true });
+        this.body.add(this.num2.mesh);
+        this.owned.push(this.num2);
+      } else {
+        this.num2 = null;
+      }
+      this.rim = null;
     } else {
       this.num = null;
+      this.num2 = null;
       this.rim = null;
     }
   }
 
   protected update(o: Obj): void {
     let tex: THREE.Texture;
-    if (this.kind === 'trinket' || this.kind === 'leader') tex = this.ctx.art(o.cardId);
+    if (this.kind === 'trinket' || this.kind === 'leader' || this.kind === 'weapon') tex = this.ctx.art(o.cardId);
+    // A counter's disc: the dark slot of a card without a picture.
+    else if (this.kind === 'counter') tex = this.ctx.art('');
+    // A card of a Constructed table without its face: a card back (P4r).
+    else if (this.kind === 'hand' && o.cardId === '' && o.side !== null && this.ctx.back) tex = this.ctx.back();
     else tex = this.ctx.render(o.golden ? this.ctx.goldenOf(o.cardId) : o.cardId);
     const u = this.mat.uniforms.map;
     if (u) u.value = tex;
@@ -1216,6 +1248,12 @@ class FlatActor extends Actor {
       this.num?.set(String(o.health), TONES.plain, !o.used);
       if (this.rim) this.rim.visible = o.opponent;
     }
+    if (this.kind === 'weapon') {
+      this.num?.set(formatStat(o.attack, this.ctx.lang), TONES[o.attackTone], true);
+      this.num2?.set(formatStat(o.health, this.ctx.lang), TONES[o.healthTone], true);
+    }
+    // A counter: `attack` alone (`tier` 1, a deck), else `attack/health` (mana).
+    if (this.kind === 'counter') this.num?.set(o.tier === 1 ? String(o.attack) : `${String(o.attack)}/${String(o.health)}`, TONES.plain, true);
     // The picked option glows (the game's glow is a particle effect; калибровать).
     if (this.kind === 'choice' && o.used) this.fx.flash.value = Math.max(this.fx.flash.value, 0.3);
   }
@@ -1245,6 +1283,8 @@ export function createActor(kind: ObjKind, ctx: ActorContext): Actor {
     case 'hand':
     case 'choice':
     case 'screen':
+    case 'weapon':
+    case 'counter':
       return new FlatActor(kind, ctx);
   }
 }

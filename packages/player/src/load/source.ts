@@ -1,5 +1,5 @@
-import { decodeHpr, parseHpr } from '@hearthpulse/hpr';
-import type { BgReplay, ParseError } from '@hearthpulse/hpr';
+import { decodeHpr, parseReplay } from '@hearthpulse/hpr';
+import type { AnyReplay, ParseError } from '@hearthpulse/hpr';
 
 /** Where the replay comes from (contract «mountReplayPlayer»). */
 export type Source = { kind: 'text'; text: string } | { kind: 'url'; url: string } | { kind: 'site'; id: string };
@@ -14,7 +14,8 @@ export type ErrorKind = 'not-replay' | 'unsupported' | 'constructed' | 'no-steps
 export type Loaded<T> = { ok: true; value: T } | { ok: false; error: ErrorKind };
 
 export interface LoadedReplay {
-  replay: BgReplay;
+  /** Battlegrounds or, since P4r, Constructed (`parseReplay`). */
+  replay: AnyReplay;
   /** The site's Russian card names (`cardNames` of `/api/v1/replays/<id>`), for captions without the pack's names. */
   siteNames: Record<string, string>;
 }
@@ -105,7 +106,7 @@ async function decode(bytes: Uint8Array): Promise<Loaded<LoadedReplay>> {
 }
 
 function read(text: string, siteNames: Record<string, string>): Loaded<LoadedReplay> {
-  const parsed = parseHpr(text);
+  const parsed = parseReplay(text);
   return parsed.ok ? { ok: true, value: { replay: parsed.replay, siteNames } } : { ok: false, error: errorOfParse(parsed.error) };
 }
 

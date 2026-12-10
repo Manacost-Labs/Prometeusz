@@ -175,7 +175,7 @@ export function frameContexts(
   });
 }
 
-function blank(key: string, kind: ObjKind, at: Vec3, scale: number): Obj {
+export function blank(key: string, kind: ObjKind, at: Vec3, scale: number): Obj {
   return {
     key, kind, id: 0, side: null, cardId: '', x: at[0], y: at[1], z: at[2], scale, rot: 0, tilt: 0, roll: 0, alpha: 1,
     attack: 0, health: 0, armor: 0, attackTone: 'plain', healthTone: 'plain', tier: 0, golden: false, taunt: false,
@@ -393,6 +393,9 @@ export function probes(): Obj[] {
     ...(['spell', 'hand', 'choice', 'trinket', 'leader'] as const).map((k) => ({
       ...blank(`probe:${k}`, k, at, 1), cardId: '', side: 'B' as const, tier: 1, frozen: true, rank: 1, fighting: true, opponent: true, armor: 1,
     })),
+    // The Constructed stand-ins (P4r): a weapon with its numbers, a counter.
+    { ...blank('probe:weapon', 'weapon', at, 1), cardId: '', attack: 1, health: 1 },
+    { ...blank('probe:counter', 'counter', at, 1), cardId: '', attack: 1, health: 1 },
     // A dead hero's tile: the skull (the live one above shows the bar, the crown, the swords and the glow).
     { ...blank('probe:leaderDead', 'leader', at, 1), cardId: '', used: true, rank: 2 },
     ...screenProbes(blank, at),

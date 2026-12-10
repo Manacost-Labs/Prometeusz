@@ -1,6 +1,7 @@
+import { foldConstructed } from './constructed.ts';
 import { maxTextLength } from './decode.ts';
 import { fold } from './fold.ts';
-import type { BgReplay, ParseError, ParseResult, ReplayHeaderJson } from './types.ts';
+import type { BgReplay, CnReplay, ParseError, ParseResult, ReplayHeaderJson, ReplayResult } from './types.ts';
 
 /** Event lines at most, as the site's `REPLAY_MAX_LINES` (the format line, the header and the G line come on top). */
 export const maxLines = 100_000;
@@ -16,6 +17,48 @@ export const maxHeaderLength = 64 * 1024;
  * give an error instead (`ReplayFile.Read` and `BattlegroundsMatchReplay.From` in Hearthpulse).
  */
 export function parseHpr(text: string): ParseResult {
+  const file = readFile(text);
+  if (!file.ok) return file;
+  if (file.header.kind !== 'battlegrounds') return fail('NOT_BATTLEGROUNDS');
+  return readBattlegrounds(text, file);
+}
+
+/**
+ * Reads a replay of either kind (P4r): a Battlegrounds file as `parseHpr` reads it (`kind: 'battlegrounds'`), a
+ * Constructed one of format 2-4 into its steps as the player saw them (`kind: 'constructed'`; the post-game part is
+ * left out). A Constructed file without a step gives `NO_STEPS`.
+ */
+export function parseReplay(text: string): ReplayResult {
+  const file = readFile(text);
+  if (!file.ok) return file;
+  if (file.header.kind === 'battlegrounds') {
+    const bg = readBattlegrounds(text, file);
+    return bg.ok ? { ok: true, replay: { kind: 'battlegrounds', ...bg.replay } } : bg;
+  }
+
+  if (file.header.kind !== 'constructed') return fail('NOT_A_REPLAY');
+  if (file.version > 4) return fail('UNSUPPORTED_FORMAT');
+  // Events only: the post-game part (`N`, `K`) is what the log revealed after the game.
+  const events = eventLines(text, file.headerEnd, file.header.events > 0 ? file.header.events : maxLines)
+    .filter(line => !isPostGame(line));
+  const { steps, cut } = foldConstructed(events);
+  if (steps.length === 0 || !steps.some(s => s.frame.cards.length > 0)) return fail(cut ? 'TOO_LARGE' : 'NO_STEPS');
+  const version = file.version === 2 ? 2 : file.version === 3 ? 3 : 4;
+  const replay: CnReplay = { kind: 'constructed', version, header: file.header, truncated: file.header.truncated === true || cut, steps };
+  return { ok: true, replay };
+}
+
+interface FileHead {
+  ok: true;
+  version: number;
+  header: ReplayHeaderJson;
+  /** Where the header line ends (its `
+`). */
+  headerEnd: number;
+}
+
+/** The format line and the header, with the ceilings of the text. */
+function readFile(text: string): FileHead | { ok: false; error: ParseError } {
   if (text.length > maxTextLength || lineCount(text) > maxLines + 3) return fail('TOO_LARGE');
   const magicEnd = lineEnd(text, 0);
   const magic = trimCr(text.slice(0, magicEnd));
@@ -26,13 +69,27 @@ export function parseHpr(text: string): ParseResult {
   if (headerEnd - (magicEnd + 1) > maxHeaderLength) return fail('NOT_A_REPLAY');
   const header = readHeader(text.slice(magicEnd + 1, headerEnd));
   if (header === undefined) return fail('NOT_A_REPLAY');
-  if (header.kind !== 'battlegrounds') return fail('NOT_BATTLEGROUNDS');
-  if (version < 4 || header.events <= 0) return fail('NO_STEPS');
+  return { ok: true, version, header, headerEnd };
+}
 
+function readBattlegrounds(text: string, file: FileHead): ParseResult {
+  const { version, header } = file;
+  if (version < 4 || header.events <= 0) return fail('NO_STEPS');
   // The event lines; after them comes the G line of rounds and lobby.
+  const { steps, cut } = fold(eventLines(text, file.headerEnd, header.events));
+  // A ceiling met before the first frame: the file is too large, not empty.
+  if (steps.length === 0) return fail(cut ? 'TOO_LARGE' : 'NO_STEPS');
+  const replay: BgReplay = {
+    version: version === 5 ? 5 : 4, header, truncated: header.truncated === true || cut, steps,
+  };
+  return { ok: true, replay };
+}
+
+/** At most `count` non-empty lines after the header; a line past `maxLineLength` counts but is skipped as damaged. */
+function eventLines(text: string, headerEnd: number, count: number): string[] {
   const events: string[] = [];
   let read = 0;
-  for (let start = headerEnd + 1; start <= text.length && read < header.events;) {
+  for (let start = headerEnd + 1; start <= text.length && read < count;) {
     const end = lineEnd(text, start);
     const line = trimCr(text.slice(start, end));
     start = end + 1;
@@ -41,13 +98,12 @@ export function parseHpr(text: string): ParseResult {
     if (line.length <= maxLineLength) events.push(line);
   }
 
-  const { steps, cut } = fold(events);
-  // A ceiling met before the first frame: the file is too large, not empty.
-  if (steps.length === 0) return fail(cut ? 'TOO_LARGE' : 'NO_STEPS');
-  const replay: BgReplay = {
-    version: version === 5 ? 5 : 4, header, truncated: header.truncated === true || cut, steps,
-  };
-  return { ok: true, replay };
+  return events;
+}
+
+/** A line of the post-game part (`N n entity`, `K entity …`), never shown (`MatchReplay.IsPostGame`). */
+function isPostGame(line: string): boolean {
+  return line.length > 2 && (line[0] === 'N' || line[0] === 'K') && line[1] === ' ';
 }
 
 /** The formats read: 4 and 5 step by step, 2 and 3 only to say they have no steps. */
@@ -136,6 +192,6 @@ function trimCr(line: string): string {
   return end === line.length ? line : line.slice(0, end);
 }
 
-function fail(error: ParseError): ParseResult {
+function fail(error: ParseError): { ok: false; error: ParseError } {
   return { ok: false, error };
 }

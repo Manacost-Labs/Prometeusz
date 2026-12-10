@@ -735,6 +735,47 @@ client's data:
 | Recruit sign: pops up from the light / stays / goes | 330 / 300 / 220 | its FSM (`iTweenScaleTo` 0.33 s, linear); after the recording's edit 9.283-9.50 s, gone at 9.517 (QA P4h Q2: not over the dark) |
 | Discover: the banner / Hide | with the cards (70) / 50 + 150 | 169.80 / 169.85-170.0 s |
 
+## The Constructed table (P4r)
+
+`createScene` takes a replay of either kind (`SceneOptions.replay: AnyReplay`, `parseReplay` of `@hearthpulse/hpr`).
+A Constructed one is drawn by `src/constructed/` on the same renderer, actors and tracks; the Battlegrounds code paths
+are untouched (`sceneSteps(replay)` picks `StepScenes` or `ConstructedScenes`, both `SceneSteps` for `Playback`).
+
+| Piece | File | What it is |
+|---|---|---|
+| Layout | `constructed/layout.ts` | what only Constructed has: the opponent's hand along the top, the decks at the right edge, weapons left of the heroes, secrets in the client's `ZoneSecret`, the card being played large left of the middle, the mulligan's row, the opponent's mana; set in pixels of 1920 x 1080 and put on the table by `unproject` (калибровать until a recording of the Constructed client) |
+| Snapshot | `constructed/snapshot.ts` | `snapshotConstructed(frame, ctx)`: both heroes, hero powers (used since their side's turn started), weapons, rows (minions and locations), secrets (ours face up, theirs card backs), our hand (the mulligan's row while the frame is the mulligan; the Coin joins after it), the opponent's card backs, the decks with their number, our mana on the table's counter (`gold/maxGold`: available / RESOURCES + TEMP_RESOURCES), theirs at the top right, a Discover's cards with banner and Hide (the Battlegrounds Discover screen), the card being played (alpha 0 at rest), the combat table's corners and end turn plate. On the end the losing hero's socket shows its back plate (`crater`) |
+| Choreography | `constructed/choreo.ts` | `choreographConstructed(prev, step, next)`: our card from the hand to its place (a minion, weapon, location, secret, hero) or, for a spell and any opponent's card face up, the card shown large (in 180 ms, held 650, out 200) while the effect lands; hero power and location flash; the minion's and the hero's attack of Battlegrounds (`attack()`); damage numbers at the impact (the hit's own splat, gone within the step), popped shields, deaths dissolving (no particles yet), summons dropping in (`summons()`), drawn cards from the deck to the hand, the mulligan's marks and new cards, the row to the hand after it. Every track ends on the next snapshot; nothing is carried to the next step (`Timeline.carry` empty) |
+| Steps | `constructed/steps.ts` | `ConstructedScenes`: contexts, snapshots, timelines and durations of the steps, cached as `StepScenes` |
+| Pack | `constructed/looks.ts` | the one place a Constructed replay meets the pack (below) |
+
+What stands on the table is exactly the frame's cards (a card dying in the step only during its animation); the
+opponent's hand and secrets have no card id (AC15's rule for the opponent's hidden cards). The table is the
+Battlegrounds **combat** table (`board: 'combat'`), its corners turned to combat, the end turn plate without a word:
+until P2l brings the Constructed board, end turn button, mana crystals, deck, card backs, weapon, secret and end screen,
+the existing actors stand in — heroes (`hero`), hero powers, minions (a location as a minion), the Discover screen,
+splats — and two flat stand-ins of `FlatActor`: `weapon` (round portrait, attack and durability) and `counter` (a
+number on a dark disc: a deck, the opponent's mana). No particles for Constructed yet (`fetchParticles` is not called).
+
+**The pack and the CDN (`constructed/looks.ts`).** The pack of P2k has no Constructed card. A card its `cards.json`
+does not know is never asked of the pack (no 404 in the console): its render (hand, mulligan, Discover, the card being
+played) comes from the CDN as for any card the pack lacks; its portrait (a minion, a hero, a weapon, a hero power, a
+secret) is cut out of the CDN's render (`#art:<type>` on the URL: the square around the portrait by the card's frame,
+measured on renders of 360 x 497; a square CDN picture is the bare art, taken whole), 256 px. A card back is the pack's
+`card.back` image once it has one, else the scene's own (purple, gold rim). When P2l's pack knows a card (art and text
+on request), its art comes from the pack. P2l's contract (docs/assets.md "The standard game" on its branch):
+`manifest.standard.cards.file` = `standard/cards.json`, each card's `art` the file of its portrait in the common `art/`;
+the player loads it and passes it as `SceneOptions.standardCards`: a card with `art` is drawn with the pack's portrait,
+its stats colour the numbers (`standardBook`); renders stay the CDN's (P2l: not in the pack). Without the section (P2k)
+nothing changes. A pack without it plays as above.
+
+The cards under the cursor: a Constructed hero is a card like any other (`cardAt` gives `hero: false`;
+`previewHero` draws nothing), the player shows its render.
+
+Tests: `test/constructed.test.ts` (the table, hidden information, the mulligan, plays, Discover, deaths, the end, and
+`sceneAt(timeline, duration)` = `snapshot` on every step of the synthetic game and, with `HP_OWNER_REPLAYS`, of the
+owner's games: 31 games, 0 differences on 10.12).
+
 ## Dev page and shots
 
 ```

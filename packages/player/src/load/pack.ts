@@ -1,5 +1,5 @@
 import type { Lang } from '../i18n/index.ts';
-import { inPack, type CardsJson, type PackRef } from '../scene/index.ts';
+import { inPack, standardCardsFile, type CardsJson, type PackRef, type StandardCards } from '../scene/index.ts';
 import { API_TIMEOUT_MS, fetchBody, type Fetch, type Loaded } from './source.ts';
 
 // The asset pack (contract «Пакет ассетов»): `<base>current.json` names the build, every other file is read under
@@ -12,6 +12,8 @@ const BUILD = /^[0-9A-Za-z][0-9A-Za-z._-]{0,63}$/;
 const MAX_CURRENT_BYTES = 4 * 1024;
 const MAX_MANIFEST_BYTES = 4 * 1024 * 1024;
 const MAX_CARDS_BYTES = 16 * 1024 * 1024;
+/** P2l's standard/cards.json: every card of the standard game (16 757 on 37.2), names, stats and art file. */
+const MAX_STANDARD_BYTES = 32 * 1024 * 1024;
 
 /** current.json, then the build's manifest.json; any failure is the "board and cards" error with Try again. */
 export async function loadPack(assetsBase: string, fetchFn: Fetch, timeoutMs = API_TIMEOUT_MS): Promise<Loaded<PackRef>> {
@@ -35,6 +37,18 @@ export async function loadCards(pack: PackRef, fetchFn: Fetch, timeoutMs = API_T
   const cards = await json(`${pack.baseUrl}${file}`, fetchFn, timeoutMs, MAX_CARDS_BYTES);
   // Its entries are read defensively (namesOf, the scene): the file is only checked to be an object here.
   return isRecord(cards) ? cards as CardsJson : undefined;
+}
+
+/**
+ * P2l's `standard/cards.json` (`manifest.standard.cards.file`, docs/assets.md "The standard game"), for a Constructed
+ * replay: its names for captions, its portraits and stats for the scene (P4r). Undefined for a pack without it (P2k)
+ * or when it does not come: captions keep «Неизвестная карта», the scene the CDN's pictures.
+ */
+export async function loadStandardCards(pack: PackRef, fetchFn: Fetch, timeoutMs = API_TIMEOUT_MS): Promise<StandardCards | undefined> {
+  const file = standardCardsFile(pack.manifest);
+  if (file === null || file.includes('..') || file.startsWith('/') || /^[a-z]+:/i.test(file)) return undefined;
+  const cards = await json(`${pack.baseUrl}${file}`, fetchFn, timeoutMs, MAX_STANDARD_BYTES);
+  return isRecord(cards) ? cards as StandardCards : undefined;
 }
 
 /**
@@ -63,9 +77,9 @@ export function prefetchScene(pack: PackRef, fetchFn: Fetch, page: string): void
 }
 
 /** Card names in the interface language. */
-export function namesOf(cards: CardsJson | undefined, lang: Lang): Record<string, string> {
+export function namesOf(cards: Readonly<Record<string, unknown>> | undefined, lang: Lang): Record<string, string> {
   const names: Record<string, string> = {};
-  for (const [cardId, card] of Object.entries(cards ?? {}) as [string, unknown][]) {
+  for (const [cardId, card] of Object.entries<unknown>(cards ?? {})) {
     const name = isRecord(card) && isRecord(card['name']) ? card['name'][lang] : undefined;
     if (typeof name === 'string' && name.length > 0) names[cardId] = name;
   }

@@ -37,6 +37,22 @@ export interface PanelSetup {
   count: number;
   /** The page lets the player go full screen (an iframe needs `allow="fullscreen"`). */
   canFullscreen: boolean;
+  /** A Constructed game (P4r): the help and the tips speak of turns, not taverns and combats. */
+  constructed?: boolean;
+}
+
+/** The texts of the panel that name taverns and combats, and their Constructed words (P4r). */
+const CONSTRUCTED_KEYS: Partial<Record<TextKey, TextKey>> = {
+  'Player.Help.Segment': 'Player.Help.SegmentCn',
+  'Player.Help.Timeline': 'Player.Help.TimelineCn',
+  'Player.Control.SegmentBackTip': 'Player.Control.SegmentBackTipCn',
+  'Player.Control.SegmentForwardTip': 'Player.Control.SegmentForwardTipCn',
+  'Player.Control.TurnsTip': 'Player.Control.TurnsTipCn',
+};
+
+/** The panel's texts: a Constructed game's own words where it has them. */
+function panelTexts(base: Texts, constructed: boolean): Texts {
+  return constructed ? { ...base, t: (key, ...args) => base.t(CONSTRUCTED_KEYS[key] ?? key, ...args) } : base;
 }
 
 export interface PanelView {
@@ -95,7 +111,8 @@ export class Panel {
   private readonly doc: Document;
   private readonly t: Texts;
 
-  constructor(doc: Document, setup: PanelSetup, t: Texts, actions: PanelActions) {
+  constructor(doc: Document, setup: PanelSetup, base: Texts, actions: PanelActions) {
+    const t = panelTexts(base, setup.constructed === true);
     this.doc = doc;
     this.t = t;
     const panel = doc.createElement('div');

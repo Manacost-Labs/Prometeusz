@@ -2,6 +2,7 @@
 // through a stand-in <img> the test answers. What a rejected createScene does to the canvas (review M5), late pictures
 // after it (m15, QA Q9), a pack-error before anyone listened (m14).
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { BgReplay } from '@hearthpulse/hpr';
 import type { ReplayScene, SceneOptions } from '../src/index.ts';
 import type { Obj, SceneState } from '../src/model.ts';
 import { project } from '../src/layout.ts';
@@ -67,7 +68,7 @@ function fakeView(log: { disposed: boolean[]; uploads: number }, extra: string[]
 
 const kit: SceneDeps['kit'] = () => Promise.resolve({ boards: { tavern: [], combat: [] }, templates: {}, ensure: () => Promise.resolve() });
 const canvas = { addEventListener: () => undefined, removeEventListener: () => undefined } as unknown as HTMLCanvasElement;
-const options = (): SceneOptions => ({
+const options = (): SceneOptions & { replay: BgReplay } => ({
   pack: { baseUrl: BASE, manifest: {} }, replay: fixtureReplay('battlegrounds-steps'), lang: 'ru',
   reducedMotion: true, marks: false, cards: null,
 });

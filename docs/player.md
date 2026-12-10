@@ -81,8 +81,8 @@ goes as soon as the wait ends (QA P4g Q2).
 |---|---|---|
 | `not-replay` | not an `.hpr` | dev: Choose another file |
 | `unsupported` | `HPR1`, `HPR6` (until format 6 is read), `HPR7`+ | dev: Choose another file |
-| `constructed` | not Battlegrounds | dev: Choose another file |
-| `no-steps` | Battlegrounds `HPR2`/`HPR3`, or a file without steps | dev: Choose another file |
+| `constructed` | not produced since P4r (a Constructed game plays); kept for an embedding that wants it | dev: Choose another file |
+| `no-steps` | Battlegrounds `HPR2`/`HPR3`, or a file without steps (a Constructed one without a card too) | dev: Choose another file |
 | `too-large` | a gzip file or answer over 512 KiB, a text one over 8 MiB, a site answer over 16 MiB (all before they are read); text over 100 003 lines, or a ceiling of `@hearthpulse/hpr` met before the first step | dev: Choose another file |
 | `not-found` | 404 from the site or `?src` | — |
 | `network` | site unreachable, 5xx, timeout, not JSON | Try again |
@@ -94,6 +94,31 @@ goes as soon as the wait ends (QA P4g Q2).
 
 A cut-off recording (`truncated`) plays with a dismissable banner. The error card sits in a `role="alert"` container
 that is in the page from the start; the panel hides while it shows.
+
+## A Constructed game (P4r)
+
+The player reads either kind (`parseReplay`): a Standard, Wild or Arena game plays on the Constructed table of the
+scene (`docs/scene.md`, "The Constructed table") with the same panel, keys, full screen and list of turns
+(`src/player/view.ts`: `ReplayView` gives each kind's spans, turns and captions; `src/ui/constructed.ts`).
+
+- **Timeline.** The mulligan (with the game's start), then each side's turn from its `TurnStart`, numbered by the
+  players' turn (game turns 2N − 1 and 2N are turn N): ours light, the opponent's dark; the end with the flag.
+  Ctrl+←/→ go span by span, Shift+←/→ turn by turn (a turn is both sides' turns of a number).
+- **Turn line.** «Ход 4 · Ваш ход» / «Ход 4 · Ход соперника», «Муллиган», «Конец игры · Победа». The list of turns
+  has per number our turn and the opponent's, each with what was played (a card back: «карта»).
+- **Captions.** The mulligan («Оставлены: … · заменены: …», then «Новые карты: …»), «Вы сыграли: X → Y», «Соперник
+  сыграл: X» (a card back: «Соперник сыграл карту» / «…секрет»), hero powers, attacks, Discover picks, the end.
+  Names: the pack's `cards.json`, P2l's `standard/cards.json` (`manifest.standard.cards.file`, loaded for a
+  Constructed replay and passed to the scene as `standardCards`), the site's `cardNames`, else «Неизвестная карта»: with
+  the pack of P2k a Constructed card has no name on the dev page (its render, from the CDN, shows it).
+- **Over the board.** The mode and the format where the player picked one, top left (`.hp-match`): «Рейтинговая ·
+  Стандарт», «Рейтинговая · Вольный», «Арена», «Подземная арена» (the app's rule; from the header's summary). On the
+  last step, once it stands, the result over the middle (`.hp-end`: «Победа», «Поражение», «Ничья») until P2l's end
+  screen is in the scene.
+- **Help and tips** speak of turns, not taverns and combats (`PanelSetup.constructed`, `*Cn` keys).
+- **Hover.** A Constructed card the pack does not know (until P2l) is asked of the CDN at once (`full.webp`), never of
+  the pack (no 404); a hero is a card too (no Battlegrounds hero card).
+- `data-kind` on the player root: `constructed` or `battlegrounds`.
 
 ## Controls
 
@@ -185,4 +210,7 @@ running test stops within 5 s (the page closes) once `Hearthstone.exe` starts. `
 `packages/player/shots/` (ignored by git). No test reaches the site: `/api` and the CDN are answered by the test.
 
 `e2e/owner.spec.ts` plays a real replay: set `HP_OWNER_REPLAY` to a copy of an `.hpr` in a temp folder (never in
-git); without it the test is skipped.
+git); without it the test is skipped. `e2e/constructed.spec.ts` (P4r) plays the synthetic Constructed game of
+`@hearthpulse/hpr` and, with `HP_OWNER_CONSTRUCTED` naming a copy of an owner's Constructed game, that game to its
+end and the key moments on it (`cn-mulligan.png`, `cn-play-theirs.png`, `cn-play-ours.png`, `cn-attack.png`,
+`cn-end.png`, `cn-turns.png`).

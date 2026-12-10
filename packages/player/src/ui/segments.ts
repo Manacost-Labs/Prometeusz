@@ -5,11 +5,18 @@ import { of, type NameOf } from './caption.ts';
 // The timeline's spans, as on the app's match page (MatchPage.BuildBattlegroundsSpans): the hero choice, each tavern
 // by turn, each combat with its result, the end. Over them: the turns (a tavern and its combat) and the eliminations.
 
+/** A Battlegrounds phase, or a stretch of a Constructed game (P4r): the mulligan, a side's turn, the end. */
+export type SegmentPhase = Phase | 'Mulligan' | 'Turn';
+
 export interface Segment {
   first: number;
   last: number;
-  phase: Phase;
+  phase: SegmentPhase;
   turn: number;
+  /** Constructed: whose turn (`L` ours). */
+  side?: 'L' | 'O';
+  /** Constructed: the cards the side played in its turn, by name (a card back: «карта»). */
+  played?: string[];
   /** A combat's result; none when the combat has no end (a cut-off recording). */
   result?: 'WIN' | 'LOSS' | 'TIE';
   /** The tavern's turn number; empty for the others. */
@@ -71,8 +78,10 @@ export function segmentsOf(frames: readonly BgFrame[], t: Texts, name: NameOf): 
   return segments;
 }
 
-/** The look of a span or a list item: a phase, or a combat by its result ('open' without one). */
+/** The look of a span or a list item: a phase, a combat by its result ('open' without one), a Constructed turn by side. */
 export function kindOf(segment: Segment): string {
+  if (segment.phase === 'Mulligan') return 'start';
+  if (segment.phase === 'Turn') return segment.side === 'O' ? 'theirs' : 'ours';
   if (segment.phase !== 'Combat') return segment.phase.toLowerCase();
   const result: Record<string, string> = { WIN: 'won', LOSS: 'lost', TIE: 'tie' };
   return segment.result ? result[segment.result] ?? 'open' : 'open';
@@ -132,7 +141,7 @@ export interface Turn {
 export function turnsOf(segments: readonly Segment[]): Turn[] {
   const turns: Turn[] = [];
   for (const segment of segments) {
-    const kind = segment.phase === 'Start' ? 'start' : segment.phase === 'End' ? 'end' : 'turn';
+    const kind = segment.phase === 'Start' || segment.phase === 'Mulligan' ? 'start' : segment.phase === 'End' ? 'end' : 'turn';
     const open = turns.at(-1);
     if (open && open.kind === kind && open.turn === segment.turn) {
       open.last = segment.last;
@@ -170,7 +179,11 @@ export function whereOf(segment: Segment | undefined, t: Texts, short: boolean):
   if (!segment) return '';
   switch (segment.phase) {
     case 'Start': return t.t('Player.Phase.Start');
-    case 'End': return t.t('Player.Where.End', t.place(segment.place ?? 0));
+    case 'Mulligan': return t.t('Player.Phase.Mulligan');
+    case 'Turn': return t.t('Player.Where.Turn', segment.turn, t.t(segment.side === 'O' ? 'Player.Cn.Theirs' : 'Player.Cn.Yours'));
+    case 'End':
+      if (segment.place === undefined) return t.t('Player.Where.CnEnd', t.t(resultKey(segment.result)));
+      return t.t('Player.Where.End', t.place(segment.place));
     case 'Shop':
     case 'Combat': {
       const phase = t.t(segment.phase === 'Shop' ? 'Player.Phase.Shop' : 'Player.Phase.Combat');
@@ -179,6 +192,11 @@ export function whereOf(segment: Segment | undefined, t: Texts, short: boolean):
         : t.t('Player.Where.Turn', segment.turn, phase);
     }
   }
+}
+
+/** The word of a result: a combat's, or a Constructed game's at its end. */
+export function resultKey(result: Segment['result']): 'Match.Action.Won' | 'Match.Action.Lost' | 'Match.Action.Tied' {
+  return result === 'WIN' ? 'Match.Action.Won' : result === 'LOSS' ? 'Match.Action.Lost' : 'Match.Action.Tied';
 }
 
 /** Heroes the leaderboard shows dead from this step on (an elimination, as the game shows it). */

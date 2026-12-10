@@ -386,16 +386,13 @@ test.describe('AC13: states', () => {
     await shot(page, 'error-not-hpr.png');
   });
 
-  test('Constructed, and ?lang=en', async ({ page }) => {
-    await serve(page, '/e2e/ranked.hpr', 'HPR4\n{"kind":"constructed","events":1}\nT 1 0\n');
+  // P4r: a Constructed game plays (e2e/constructed.spec.ts); one without a card is a file without steps.
+  test('Constructed without a step: no step-by-step record, and ?lang=en', async ({ page }) => {
+    await serve(page, '/e2e/ranked.hpr', 'HPR4\n{"kind":"constructed","events":1}\nT 1 L 0\n');
     await page.goto('/?src=/e2e/ranked.hpr');
-    await errorCard(page, 'constructed');
-    await expect(page.getByRole('heading', { name: 'Пока только Поля сражений' })).toBeVisible();
-    await shot(page, 'error-constructed.png');
+    await errorCard(page, 'no-steps');
     await page.goto('/?src=/e2e/ranked.hpr&lang=en');
-    await errorCard(page, 'constructed');
-    await expect(page.getByRole('heading', { name: 'Battlegrounds only for now' })).toBeVisible();
-    await shot(page, 'error-constructed-en.png');
+    await errorCard(page, 'no-steps');
   });
 
   test('HPR3: no step-by-step record', async ({ page }) => {

@@ -1,7 +1,7 @@
 import { sceneAt, type Timeline } from './choreo.ts';
-import { marks as marksOf, type Mark } from './marks.ts';
+import type { Mark } from './marks.ts';
 import type { SceneState } from './model.ts';
-import type { StepScenes } from './scene.ts';
+import type { SceneSteps } from './scene.ts';
 import { emptyState } from './snapshot.ts';
 import { PART } from './timings.ts';
 
@@ -30,10 +30,10 @@ export class Playback {
   private closing = false;
   private marksSince = 0;
   private reduced: boolean;
-  private readonly steps: StepScenes;
+  private readonly steps: SceneSteps;
   private readonly now: () => number;
 
-  constructor(steps: StepScenes, reduced: boolean, now: () => number) {
+  constructor(steps: SceneSteps, reduced: boolean, now: () => number) {
     this.steps = steps;
     this.reduced = reduced;
     this.now = now;
@@ -201,7 +201,6 @@ export class Playback {
   }
 
   private marksFor(i: number): Mark[] {
-    const step = this.steps.replay.steps[i];
-    return step ? marksOf(step, this.steps.timeline(i)) : [];
+    return this.steps.marks(i);
   }
 }

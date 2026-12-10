@@ -19,3 +19,7 @@ git -C <Hearthpulse> show <sha>:tests/Hearthpulse.Tests/Fixtures/Replay/Golden/<
 ```
 
 then put the new SHA here. `parity.test.ts` fails when the frames of this package and of Hearthpulse part.
+
+Constructed (P4r): `constructed-win.web.hpr` is the golden `constructed-win.hpr` of Hearthpulse commit `c90b0d73` with
+`@STARTED@` replaced as above. Hearthpulse writes no frames JSON for Constructed games: `constructed.test.ts` checks
+the fold by its own cases (the rules of `MatchReplay.ParseSeen`).
