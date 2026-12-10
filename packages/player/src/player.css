@@ -570,6 +570,7 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* Its own compositor layer (P4q): a step moves it without repainting the timeline under it. */
 .hp-timeline__position {
   position: absolute;
   top: 2px;
@@ -578,6 +579,7 @@
   margin-left: -1px;
   background: var(--hp-accent-light);
   pointer-events: none;
+  will-change: transform;
 }
 
 .hp-timeline__position::before {
@@ -612,9 +614,18 @@
   position: absolute;
   bottom: -9px;
   margin-left: -6px;
+  overflow: visible;
   color: var(--hp-text);
-  filter: drop-shadow(0 0 1px var(--hp-stage)) drop-shadow(0 0 1px var(--hp-stage));
   pointer-events: none;
+}
+
+/* The dark rim is a stroke under the fill, not a filter: the first repaint of a filter here held one frame 50-70 ms
+   in the GPU process (P4q, a step that moves the position line over the skull). */
+.hp-timeline__out path {
+  stroke: var(--hp-stage);
+  stroke-width: 4px;
+  stroke-linejoin: round;
+  paint-order: stroke;
 }
 
 .hp-tip {
