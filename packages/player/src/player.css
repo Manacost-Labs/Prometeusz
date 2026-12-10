@@ -765,6 +765,11 @@
   border-top: 1px solid var(--hp-line);
 }
 
+/* A Constructed turn: the two sides' turns side by side, as wide (P4r). */
+.hp-player[data-kind="constructed"] .hp-turns__row {
+  grid-template-columns: 56px minmax(0, 1fr) minmax(0, 1fr);
+}
+
 .hp-turns__row:first-child {
   border-top: 0;
 }
