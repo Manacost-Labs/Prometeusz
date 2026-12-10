@@ -33,7 +33,7 @@ if (result.ok) play(result.replay.steps); else show(result.error);
 | a text over 8 MiB, or over 100 003 lines (trailing empty lines left out), or a ceiling of "Limits" met before the first step | `TOO_LARGE` |
 | `HPR4` or `HPR5` Battlegrounds file with steps | `ok`; `replay.version` 4 or 5; `truncated` from the header or a ceiling ("Limits") |
 | `HPR2`/`HPR3` Battlegrounds file, or one whose events give no step | `NO_STEPS` |
-| a file of another kind (`"kind":"constructed"`, or none: Hearthpulse reads that as Constructed) | `NOT_BATTLEGROUNDS` |
+| a file of another kind (`"kind":"constructed"`, or none: Hearthpulse reads that as Constructed) | `NOT_BATTLEGROUNDS` (`parseReplay` reads it: "Constructed" below) |
 | `HPR1`, `HPR6` and any other `HPR<n>` | `UNSUPPORTED_FORMAT` (`HPR6` is read from P6 on) |
 | anything else: no `HPR` line, a header that is not a JSON object or is over 64 KiB, an empty text | `NOT_A_REPLAY` |
 
@@ -49,6 +49,55 @@ without a Deity. Unlike the fields above, a Deity field of another form (a dbf i
 format version. So is `deitySigils` (a boolean, else left out): `true` in a file whose events carry the Deity's sigil
 when the game shows one (Hearthpulse since 2026-12-09, with the Battlegrounds events), so that no sigil line there
 means no medallion; absent in an older file, which cannot tell.
+
+## Constructed (P4r)
+
+```ts
+import { parseReplay } from '@hearthpulse/hpr';
+
+const result = parseReplay(text);   // either kind
+if (result.ok && result.replay.kind === 'constructed') playConstructed(result.replay.steps);
+```
+
+`parseReplay(text)` reads a replay of either kind: a Battlegrounds file exactly as `parseHpr` (with `kind:
+'battlegrounds'` added), a Constructed one (`"kind":"constructed"`, or none) of format 2, 3 or 4 into `CnReplay`
+(`kind: 'constructed'`, its `steps` of `CnFrame` and `CnChange`). `parseHpr` is unchanged: it still refuses Constructed
+(`NOT_BATTLEGROUNDS`, AC3). A Constructed file whose events give no card is `NO_STEPS`; `HPR5` Constructed is
+`UNSUPPORTED_FORMAT` (format 5 is Duos only).
+
+The fold (`src/constructed.ts`) follows Hearthpulse's `MatchReplay.ParseSeen` (`src/Hearthpulse.Core/Replay/
+MatchReplay.cs`): **only what the player saw during the game.** Only the header's number of event lines is read and
+every `N`/`K` line is dropped: the post-game part (what the log revealed after the game) never reaches a frame. The
+opponent's hand and secrets are card backs (`cardId` and `type` ''); a deck is a number.
+
+| Line | Step |
+|---|---|
+| `T turn side secs` | `TurnStart` of `side` (the pre-mulligan `T 1` only sets the turn: the first turn starts at `MAIN_READY`) |
+| `S BEGIN_MULLIGAN` | `Mulligan` (stage `choose`): our offer as we chose it |
+| `V L MULLIGAN_STATE DEALING` | `Mulligan` (stage `deal`): the new cards come in |
+| `S MAIN_READY` (before the mulligan is done) | `TurnStart` of the side to act |
+| `B`, then `P`/`U` | `Play`, `HeroPower` (a `HERO_POWER` card used), `Use` (a location) |
+| `P`/`U` without `B` | the same, a step of its own |
+| `A a d` | `Attack` |
+| `C kind source opts` (not `MULLIGAN`) | `Choice` (ours only); `c card` adds the pick |
+| `R result` | `End` (`WON`, `LOST`, `TIED`, `CONCEDED`) |
+
+Frames (`CnFrame`): `turn` (the game's TURN), `playerTurn` ((turn + 1) / 2, 0 in the mulligan), `active`, `mulligan`,
+`by` (who acted), `seconds` (of the `T` line), `actor` / `target`, `cards` (both sides' heroes, hero powers, weapons,
+minions, locations, hands and secrets), `players.L/O` (`deck`, `mana` = RESOURCES + TEMP_RESOURCES, `used`, `locked`,
+`owed`), `choice`, `offer` (the mulligan: our offered, replaced and received replay ids; the Coin left out) and
+`result`. A card that goes from play to the graveyard in a step (a minion, weapon, location or hero) **stays in that
+frame** with `dying: true`, its zone `PLAY` and the tags it died with (the game resets them in the graveyard), and is
+gone from the next one: the scene shows the hit before the death. `CnCard` is a `BgCard` (its keywords and stats) with
+`cost`, `lifesteal`, `dormant`, `immune`, `silenced`, `deathrattle`, `origin` (a card back's way into the hand) and
+`entered` (its player turn). A weapon's `health` is its durability left.
+
+Changes (`CnChange`) follow the rule of the Battlegrounds ones: the lines applied after frame `i − 1` and up to frame
+`i`, in file order: `show`, `leave` (`X`), `die`, `gone` (a spell resolved, a card burned), `move`, `tag`, `player`
+(`V L`/`V O`) and `deck` (`D`). The invariant `constructed.test.ts` checks on every step of every file (the synthetic
+game and the owner's 31 games with `HP_OWNER_REPLAYS`): the frame before plus the step's changes is the frame.
+
+`fixtures/synthetic-constructed.hpr` is ours (`test/constructed-game.ts`): no game of a player, no file of the client.
 
 ## Frames
 
