@@ -102,16 +102,32 @@ that is in the page from the start; the panel hides while it shows.
 | Space | play / pause; at the last step, watch from the start |
 | ← / → | step back (snapshot) / forward (animated, a held key is not) |
 | Ctrl+← / Ctrl+→, PageUp / PageDown | start of the previous / next segment (tavern or combat) |
+| Shift+← / Shift+→ | start of the turn (again: the previous turn) / start of the next turn (P4p) |
 | Home / End | first / last step |
 | + (`=`, Num+) / − (`_`, Num−) | speed ×1 ↔ ×2 ↔ ×4 |
-| Esc | close the shortcuts list |
+| 1 / 2 / 4 | speed ×1 / ×2 / ×4 (P4p) |
+| F (А on the Russian layout) | full screen on / off (P4p) |
+| ? (Shift with the key of /) | the shortcuts list (P4p) |
+| Esc | close the shortcuts list or the list of turns |
 
 Keys are caught on the document before the focused control, except in text fields, with Alt or Meta, with Ctrl and
 anything but ←/→, and Space on a button outside the player. A click on the board moves focus to the player root.
 Buttons are never `disabled` at the ends (`aria-disabled`), so focus stays on them.
 
 The timeline: spans by step count; combats by result (won green, lost red with stripes, tie outlined, no result
-dashed); click goes to a step, a drag over 4 px scrubs (playback held, resumed on release).
+dashed); click goes to a step, a drag over 4 px scrubs (playback held, resumed on release). A skull under the spans
+marks the step where the leaderboard first shows a hero dead (by hero, not slot); the hover tip names them.
+
+The turn navigator (P4p) sits beside the speed: ‹ previous turn, the line «Ход 4 · Бой · соперник: …» (a tavern names
+the opponent of its turn's combat, design.md «Скрытая информация», 06.12), › next turn; the step's action follows it,
+the position on the right is the step alone. The line is a button: it opens the list of turns (`role="dialog"`): per
+turn its tavern (tier) and combat (result, opponent, our health and armor on the leaderboard after it), the heroes out
+that turn; a pick goes to the segment's first step and closes the list. ↑/↓ walk it, Esc or a click outside closes it,
+focus returns to the line. In the narrow layout the line is short («Ход 4 · Бой»), ‹ › hide, and full screen takes the
+shortcuts button's place (when the page allows full screen; an iframe needs `allow="fullscreen"`).
+
+Full screen (button or F) puts the player root alone on the screen; the panel stays under the board (an overlay would
+cover the hand and the gold at the table's bottom). While playing, a pointer still for 2.5 s over the board hides.
 
 Step marks (who acts, on whom) are a toggle in the panel: off by default, on under `prefers-reduced-motion`. The
 player turns them off on the scene while playing, except under reduced motion. Under reduced motion nothing animates and playing
