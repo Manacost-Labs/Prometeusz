@@ -160,8 +160,8 @@ def check_standard(check, scene: dict, ids: dict) -> None:
         if frame.get("replaces") not in used:
             check.fail(f"scene.actors.{name}.cardFrame replaces {frame.get('replaces')!r}, which no material of it "
                        "uses")
-    back = scene.get("cardBack")
-    if back is not None:
+    back = scene.get("cardBack")  # {} when scene.toml names none (a synthetic scene)
+    if back:
         fields = back.get("fields", {})
         if not pooled_materials(fields):
             check.fail("scene.cardBack names no pool material (CardBack.m_CardBackMaterial)")
