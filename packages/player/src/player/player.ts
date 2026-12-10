@@ -311,6 +311,15 @@ class Player {
     this.root.dataset['kind'] = view.constructed ? 'constructed' : 'battlegrounds';
     this.matchBadge.textContent = view.match;
     this.matchBadge.hidden = view.match === '';
+    // The end's result is laid out and painted now, unseen, on a layer of its own: showing it at the end only changes
+    // its opacity (its first paint there was a 50 ms frame, P4r).
+    const result = view.end(view.count - 1);
+    this.endCard.hidden = result === null;
+    this.endCard.dataset['shown'] = 'false';
+    if (result) {
+      this.endCard.textContent = result.text;
+      this.endCard.dataset['won'] = String(result.won);
+    }
     const setup = {
       segments: this.segments, turns: this.turns, eliminations: view.eliminations,
       count: view.count, canFullscreen: this.canFullscreen, constructed: view.constructed,
@@ -571,12 +580,8 @@ class Player {
     if (!view || !caption) return;
     const segment = this.segments[segmentAt(this.segments, state.step)];
     // A Constructed game's end shows its result once the step is on the table (not while it plays in).
-    const end = state.animating ? null : view.end(state.step);
-    this.endCard.hidden = end === null;
-    if (end) {
-      this.endCard.textContent = end.text;
-      this.endCard.dataset['won'] = String(end.won);
-    }
+    const shown = String(!state.animating && view.end(state.step) !== null);
+    if (this.endCard.dataset['shown'] !== shown) this.endCard.dataset['shown'] = shown;
 
     panel.update({
       step: state.step, count: view.count, playing: state.playing, atEnd: playback.atEnd, speed: state.speed,

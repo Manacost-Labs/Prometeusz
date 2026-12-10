@@ -64,12 +64,13 @@ test('P4r: a Constructed replay opens within 3 s and plays to the end at ×1, no
   await expect(player).toHaveAttribute('data-kind', 'constructed');
   await expect(page.locator('.hp-match')).toHaveText('Рейтинговая · Стандарт');
   await expect(page.locator('.hp-where__text')).toHaveText('Муллиган');
+  await expect(page.locator('.hp-end')).toHaveAttribute('data-shown', 'false');
 
   const count = await stepCount(page);
   expect(count).toBe(frames.length);
   await page.getByRole('button', { name: 'Воспроизвести' }).click();
   await page.locator(`${ready}[data-playing="false"][data-step="${String(count - 1)}"]`).waitFor({ timeout: 150_000 });
-  await expect(page.locator('.hp-end')).toBeVisible();
+  await expect(page.locator('.hp-end')).toHaveAttribute('data-shown', 'true');
   await expect(page.locator('.hp-end')).toHaveText('Победа');
   await expect(page.locator('.hp-where__text')).toHaveText('Конец игры · Победа');
   expect(consoleErrors).toEqual([]);
@@ -184,7 +185,7 @@ test('P4r: the key moments — mulligan, a play, an attack, the end', async ({ p
   await seek(steps.length - 1);
   await page.waitForTimeout(800);
   await shot(page, 'cn-end.png');
-  await expect(page.locator('.hp-end')).toBeVisible();
+  await expect(page.locator('.hp-end')).toHaveAttribute('data-shown', 'true');
   expect(consoleErrors).toEqual([]);
 });
 

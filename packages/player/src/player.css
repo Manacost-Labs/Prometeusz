@@ -921,6 +921,12 @@
   letter-spacing: 0.02em;
   text-shadow: 0 2px 6px rgba(0, 0, 0, 0.6);
   pointer-events: none;
+  opacity: 0;
+  will-change: opacity;
+}
+
+.hp-end[data-shown="true"] {
+  opacity: 1;
 }
 
 .hp-end[data-won="false"] {
