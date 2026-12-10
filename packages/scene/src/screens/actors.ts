@@ -19,14 +19,14 @@ import { SCREEN_MS } from './timings.ts';
 import { heroNameKey, TEXT } from './text.ts';
 
 /** Draw order: the table (up to ~4.2 M), the darkening behind a screen, the screen's glow, its parts, its words. */
-const ORDER = {
+export const ORDER = {
   dim: 9_000_000, glow: 9_500_000, parts: 10_000_000, gem: 15_000_000, text: 20_000_000, over: 30_000_000,
   // Over the `over` parts, which add their render queue (x1000) to it: the price on Reroll's token.
   overText: 40_000_000,
 } as const;
 
 /** Meshes of parts with the screens' materials, drawn after the table (`base`) in their materials' order. */
-function meshes(parts: readonly Part[], ctx: ActorContext, fx: ActorFx, mats: SceneMaterial[], portraits: SceneMaterial[], base: number): THREE.Mesh[] {
+export function meshes(parts: readonly Part[], ctx: ActorContext, fx: ActorFx, mats: SceneMaterial[], portraits: SceneMaterial[], base: number): THREE.Mesh[] {
   return parts.map((p) => {
     const ms = p.mats.map((def, i) => {
       const m = screenMaterial(def, ctx.tex, fx);
@@ -83,7 +83,7 @@ type TextPic = ReturnType<NonNullable<ActorContext['text']>>;
  * A picture of a string (P2f) at its `UberText` node: a quad of the picture's `size` centred on the node, facing the
  * camera (`textPlane`; docs/assets.md "Text pictures"); nothing while the pack has no picture of it.
  */
-class Words {
+export class Words {
   readonly mesh: THREE.Mesh;
   private readonly mat: THREE.ShaderMaterial;
   private readonly at: THREE.Matrix4 | null;

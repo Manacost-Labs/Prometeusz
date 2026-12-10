@@ -1,0 +1,275 @@
+// The still scene of a Constructed step on P2l's table (P4t): the standard game's board and actors `std.*` where the
+// client's data put them (`STD` of `layout.ts`). Only what the frame holds, as P4r's snapshot: the opponent's hand and
+// secrets have no card id (their looks come from the opponent's hero: a secret's class), a deck is its count.
+import { isCoin, type CnCard, type CnFrame, type CnSide } from '@hearthpulse/hpr';
+import {
+  FRIENDLY_HERO, FRIENDLY_HERO_POWER, FRIENDLY_PLAY, OPPOSING_HERO, OPPOSING_HERO_POWER, OPPOSING_PLAY,
+  slotPosition, type Vec3,
+} from '../layout.ts';
+import type { Obj, SceneState } from '../model.ts';
+import { DISCOVER, discoverAt, HIDE_AT, unproject } from '../screens/layout.ts';
+import { KEYS } from '../screens/objects.ts';
+import { blank, cardObj } from '../snapshot.ts';
+import { cardScale, STD, STD_CARD_W, STD_MULLIGAN_SCALE, STD_TURN_SCALE, stdHandPlace, stdMulligan, stdOppHand, stdSecret } from './layout.ts';
+import { handTemplate, secretTemplate } from './recipes.ts';
+import type { CnContext, StdCardInfo, StdLook } from './snapshot.ts';
+import type { StdTemplate, TemplateName } from '../render/kit.ts';
+import type { StandardCards } from './looks.ts';
+import { templatesOf } from '../render/needs.ts';
+
+/** Keys of the standard table's objects that are no card of the file. */
+export const STD_KEYS = {
+  mana: (side: CnSide): string => `cn:mana:${side}`,
+  endTurn: 'cn:endturn',
+  yourTurn: 'cn:yourturn',
+  banner: 'cn:banner',
+  mark: (id: number): string => `cn:mx:${String(id)}`,
+  fatigue: 'cn:fatigue',
+  end: 'cn:end',
+} as const;
+
+const ZONES: Readonly<Record<CnSide, { hero: Vec3; heroScale: number; power: Vec3; row: typeof FRIENDLY_PLAY }>> = {
+  L: { hero: FRIENDLY_HERO.center, heroScale: FRIENDLY_HERO.scale, power: FRIENDLY_HERO_POWER.center, row: FRIENDLY_PLAY },
+  O: { hero: OPPOSING_HERO.center, heroScale: OPPOSING_HERO.scale, power: OPPOSING_HERO_POWER.center, row: OPPOSING_PLAY },
+};
+
+const byPosition = (a: CnCard, b: CnCard): number => a.position - b.position || a.id - b.id;
+
+/**
+ * A card's look on P2l's table (`Obj.look`): `type|class|rarity|cost|elite` from the frame and `standard/cards.json`
+ * (the frame's own cost: what the card costs now). Read back by `readLook`.
+ */
+export function cardLook(card: Pick<CnCard, 'cardId' | 'type' | 'cost'>, info: StdCardInfo | undefined): string {
+  return [card.type || info?.type || '', info?.cardClass ?? '', info?.rarity ?? '', String(card.cost), info?.elite === true ? '1' : ''].join('|');
+}
+
+export interface CardLook { type: string; cardClass: string; rarity: string; cost: number; elite: boolean }
+
+export function readLook(look: string | undefined): CardLook {
+  const [type = '', cardClass = '', rarity = '', cost = '0', elite = ''] = (look ?? '').split('|');
+  return { type, cardClass, rarity, cost: Number(cost) || 0, elite: elite === '1' };
+}
+
+/** The look of a secret, quest or sigil: its template (`std:secret:<class>`, `std:quest`, `std:sigil`). */
+function secretLook(card: CnCard, std: StdLook, heroClass: string): string {
+  const m = card.cardId ? std.card(card.cardId)?.mechanics ?? [] : [];
+  if (m.includes('QUEST') || m.includes('QUESTLINE_PART') || m.includes('QUESTLINE')) return 'std:quest';
+  if (m.includes('SIGIL')) return 'std:sigil';
+  const cls = card.cardId ? std.card(card.cardId)?.cardClass : undefined;
+  return secretTemplate(cls && cls !== 'NEUTRAL' ? cls : heroClass);
+}
+
+export function snapshotStandard(frame: CnFrame, ctx: CnContext, std: StdLook): SceneState {
+  const { cards } = ctx;
+  const objects: Record<string, Obj> = {};
+  const put = (o: Obj): void => {
+    objects[o.key] = o;
+  };
+  const live = frame.cards.filter(c => !c.dying);
+  const of = (side: CnSide, zone: string): CnCard[] => live.filter(c => c.side === side && c.zone === zone).sort(byPosition);
+  const looked = (c: CnCard): string => cardLook(c, c.cardId ? std.card(c.cardId) : undefined);
+  const heroClass: Record<CnSide, string> = { L: '', O: '' };
+
+  for (const side of ['L', 'O'] as const) {
+    const z = ZONES[side];
+    const play = of(side, 'PLAY');
+    const hero = play.filter(c => c.type === 'HERO').at(-1);
+    if (hero) {
+      put({ ...cardObj(hero, 'hero', z.hero, z.heroScale, cards), tier: 0 });
+      heroClass[side] = std.card(hero.cardId)?.cardClass ?? '';
+    }
+    // A used hero power lies turned over until its side's next turn (the client's flip); its cost on its gem.
+    const power = play.filter(c => c.type === 'HERO_POWER').at(-1);
+    if (power) {
+      const used = ctx.powerUsed[side];
+      put({ ...cardObj(power, 'heroPower', z.power, 1, cards), used, roll: used ? 180 : 0, look: looked(power) });
+    }
+    // The weapon in its socket, sheathed outside its side's turn (the client's doors).
+    const weapon = play.filter(c => c.type === 'WEAPON').at(-1);
+    if (weapon) put({ ...cardObj(weapon, 'weapon', STD.weapon[side], 1, cards), used: frame.active !== side, look: looked(weapon) });
+    const row = play.filter(c => c.type === 'MINION' || c.type === 'LOCATION');
+    row.forEach((c, i) => {
+      put({ ...cardObj(c, c.type === 'LOCATION' ? 'location' : 'minion', slotPosition(z.row, i, row.length), z.row.scale, cards), look: looked(c) });
+    });
+    const deck = frame.players[side].deck;
+    put({ ...blank(`cn:deck:${side}`, 'deck', STD.deck[side], 1), side, attack: deck });
+  }
+  // Secrets round the portrait: ours face up, the opponent's by their hero's class (no card id).
+  for (const side of ['L', 'O'] as const) {
+    const secrets = of(side, 'SECRET');
+    secrets.forEach((c, i) => {
+      put({ ...cardObj(c, 'secret', stdSecret(side, i, secrets.length), 1, cards), look: secretLook(c, std, heroClass[side]) });
+    });
+  }
+
+  // Our hand; in the mulligan its offer stands large in a row, the cards sent back crossed out.
+  const hand = of('L', 'HAND');
+  const us = frame.players.L;
+  const available = Math.max(0, us.mana - us.used - us.locked);
+  if (frame.mulligan && frame.kind === 'Mulligan') {
+    const row = hand.filter(c => !isCoin(c.cardId));
+    const offer = frame.offer;
+    const replaced = new Set(offer?.stage === 'choose' ? offer.replaced : []);
+    const received = new Set(offer?.stage === 'deal' ? offer.received : []);
+    row.forEach((c, i) => {
+      const at = stdMulligan(i, row.length);
+      put({ ...cardObj(c, 'choice', at, STD_MULLIGAN_SCALE, cards), used: received.has(c.id), look: looked(c) });
+      if (replaced.has(c.id)) put({ ...blank(STD_KEYS.mark(c.id), 'cnScreen', [at[0], at[1] + 0.3, at[2]], STD_MULLIGAN_SCALE), side: 'L' });
+    });
+    put({ ...blank(STD_KEYS.banner, 'cnScreen', STD.banner, 1), side: 'L' });
+  } else {
+    // A card we can pay for glows in our turn (the client's green outline).
+    const ours = frame.active === 'L' && !frame.mulligan && frame.kind !== 'End';
+    hand.forEach((c, i) => {
+      const { pos, rot } = stdHandPlace(i, hand.length);
+      put({ ...cardObj(c, 'hand', pos, STD.handScale, cards), rot, used: ours && c.cost <= available, look: looked(c) });
+    });
+  }
+
+  // The opponent's hand: card backs (`std.card.hidden`).
+  const theirs = of('O', 'HAND');
+  theirs.forEach((c, i) => {
+    const { pos, rot } = stdOppHand(i, theirs.length);
+    put({ ...cardObj(c, 'hand', pos, STD.oppHand.scale, cards), cardId: '', rot });
+  });
+
+  // Our choice (Discover): the cards as hand cards, the banner and Hide of the screens.
+  const choice = frame.choice;
+  if (choice && frame.kind === 'Choice') {
+    choice.options.forEach((id, i) => {
+      const at = discoverAt(i, choice.options.length);
+      const info = std.card(id);
+      put({
+        ...blank(KEYS.choice(frame.index, i), 'choice', at, cardScale(at, DISCOVER.cardPx) * 2 / STD_CARD_W), side: 'L', cardId: id,
+        used: choice.picked.includes(id), look: cardLook({ cardId: id, type: info?.type ?? '', cost: 0 }, info),
+      });
+    });
+    put(blank(KEYS.choiceBanner(frame.index), 'screen', [-7.755752, 4.371788, -1.8], 1));
+    put(blank(KEYS.choiceHide(frame.index), 'screen', unproject(HIDE_AT.x, HIDE_AT.y, HIDE_AT.height), 1));
+  }
+
+  // The card being played, large at `BigCardPosition`: unseen at rest, shown while its step plays.
+  const actor = frame.actor;
+  if (frame.kind === 'Play' && actor && actor.cardId !== '' && actor.type !== 'HERO_POWER' && (frame.by === 'O' || actor.type === 'SPELL')) {
+    put({ ...cardObj(actor, 'choice', STD.big.at, STD.big.scale, cards), key: 'cn:played', alpha: 0, look: looked(actor) });
+  }
+
+  // Mana: our crystals and counter, the opponent's counter.
+  for (const side of ['L', 'O'] as const) {
+    const p = frame.players[side];
+    if (p.mana <= 0 && p.locked <= 0 && p.owed <= 0) continue;
+    put({
+      ...blank(STD_KEYS.mana(side), 'mana', side === 'L' ? STD.mana.first : STD.manaCounter.O, side === 'L' ? STD.mana.scale : 1),
+      side, attack: Math.max(0, p.mana - p.used - p.locked), health: p.mana, armor: p.locked, tier: p.owed,
+      look: String(Math.min(ctx.temp?.[side] ?? 0, p.mana)),
+    });
+  }
+
+  // The end turn button: END TURN in our turn, the other face in the opponent's and before the first turn.
+  put({ ...blank(STD_KEYS.endTurn, 'cnScreen', STD.endTurn, 1), used: frame.active !== 'L' || frame.mulligan });
+  // Your Turn as our turn starts (unseen at rest: the step shows it).
+  if (frame.kind === 'TurnStart' && frame.active === 'L') put({ ...blank(STD_KEYS.yourTurn, 'cnScreen', STD.turn, STD_TURN_SCALE), alpha: 0 });
+  // Fatigue: the card of the damage taken, as the turn starts (unseen at rest).
+  if (ctx.fatigue) put({ ...blank(STD_KEYS.fatigue, 'cnScreen', STD.fatigue, 1), side: ctx.fatigue.side, alpha: 0, tier: ctx.fatigue.n });
+
+  // The end: victory or defeat with our hero (the player's own card stays for a tie).
+  if (frame.kind === 'End' && frame.result !== undefined && frame.result !== 'TIED') {
+    const won = frame.result === 'WON';
+    put({ ...blank(STD_KEYS.end, 'cnScreen', [0, 0, 0], 1), side: 'L', cardId: ctx.ourHero ?? '', look: won ? 'victory' : 'defeat' });
+  }
+
+  return {
+    phase: frame.kind === 'End' ? 'End' : frame.mulligan ? 'Start' : 'Combat',
+    board: 'standard',
+    gold: 0,
+    maxGold: 0,
+    tier: 0,
+    place: 0,
+    glow: 0,
+    crater: '',
+    objects,
+  };
+}
+
+/** What P2l's table reads of `standard/cards.json` (P4t). */
+export function stdLook(cards: StandardCards): StdLook {
+  return {
+    card: (id) => {
+      const c = cards[id];
+      if (!c) return undefined;
+      return {
+        ...(typeof c.type === 'string' && { type: c.type }),
+        ...(typeof c.cardClass === 'string' && { cardClass: c.cardClass }),
+        ...(typeof c.rarity === 'string' && { rarity: c.rarity }),
+        ...(Array.isArray(c.mechanics) && { mechanics: c.mechanics }),
+        ...(c.elite === true && { elite: true }),
+      };
+    },
+  };
+}
+
+/** The templates an object of P2l's table is drawn with (the download set, as `templatesOf` for the others). */
+export function stdTemplatesOf(o: Obj): TemplateName[] {
+  const out: TemplateName[] = [];
+  if (o.splat > 0) out.push(...(o.kind === 'hero' ? ['heroSplat', 'splat'] as const : ['splat'] as const));
+  switch (o.kind) {
+    case 'hero': out.push('std:hero', 'std:heroAttack', 'armor', 'heroSplat', 'splat'); break;
+    case 'heroPower': out.push('std:heroPower'); break;
+    case 'weapon': out.push(o.golden ? 'std:weapon:premium' : 'std:weapon', 'std:weapon'); break;
+    case 'location': out.push(o.golden ? 'std:location:premium' : 'std:location', 'std:location'); break;
+    case 'secret': out.push((o.look ?? 'std:secret:wanderer') as StdTemplate, 'std:secret:wanderer'); break;
+    case 'deck': out.push(o.side === 'O' ? 'std:deck:O' : 'std:deck:L'); break;
+    case 'mana': out.push('std:mana', 'std:manaLock'); break;
+    case 'hand':
+    case 'choice': {
+      if (o.cardId === '') {
+        out.push('std:hidden');
+        break;
+      }
+      const type = readLook(o.look).type;
+      for (const t of [handTemplate(type, o.golden), handTemplate(type, false)]) if (t) out.push(t);
+      break;
+    }
+    case 'cnScreen': {
+      const k = o.key;
+      if (k === STD_KEYS.endTurn) out.push('std:endTurn');
+      else if (k === STD_KEYS.yourTurn) out.push('std:turn');
+      else if (k === STD_KEYS.banner) out.push('std:banner');
+      else if (k.startsWith('cn:mx:')) out.push('std:mulliganX');
+      else if (k === STD_KEYS.fatigue) out.push('std:fatigue');
+      else if (k.startsWith(STD_KEYS.end)) out.push(o.look === 'victory' ? 'std:victory' : 'std:defeat', 'std:hero');
+      break;
+    }
+    // Minions and the screens of a Discover: the Battlegrounds templates.
+    default: out.push(...templatesOf(o)); break;
+  }
+  return out;
+}
+
+/** One of each standard object and look, for the shader warm-up (as `probes()` of the Battlegrounds table). */
+export function stdProbes(): Obj[] {
+  const at: Vec3 = [-7.8, -20, -5];
+  const card = (key: string, kind: 'hand' | 'choice', type: string, golden: boolean): Obj => ({
+    ...blank(key, kind, at, 1), side: 'L', golden, used: true, attack: 1, health: 1, look: `${type}|MAGE|LEGENDARY|1|1`,
+  });
+  return [
+    { ...blank('probe:std:hero', 'hero', at, 1), attack: 1, armor: 1, splat: 1, splatValue: 1 },
+    { ...blank('probe:std:power', 'heroPower', at, 1), look: 'HERO_POWER||||' },
+    { ...blank('probe:std:weapon', 'weapon', at, 1), attack: 1, health: 1, used: true },
+    { ...blank('probe:std:weaponGolden', 'weapon', at, 1), attack: 1, health: 1, golden: true },
+    { ...blank('probe:std:location', 'location', at, 1), health: 1 },
+    { ...blank('probe:std:secret', 'secret', at, 1), look: 'std:secret:mage' },
+    { ...blank('probe:std:quest', 'secret', at, 1), look: 'std:quest' },
+    { ...blank('probe:std:deck', 'deck', at, 1), side: 'L', attack: 30 },
+    { ...blank('probe:std:mana', 'mana', at, 1), side: 'L', attack: 1, health: 4, armor: 1, tier: 1, look: '1' },
+    ...(['MINION', 'SPELL', 'WEAPON', 'LOCATION', 'HERO'] as const).flatMap((t) => [card(`probe:std:${t}`, 'hand', t, false), card(`probe:std:${t}:g`, 'choice', t, true)]),
+    { ...blank('probe:std:back', 'hand', at, 1), side: 'O' },
+    { ...blank(STD_KEYS.endTurn, 'cnScreen', at, 1), used: true },
+    { ...blank(STD_KEYS.yourTurn, 'cnScreen', at, 1) },
+    { ...blank(STD_KEYS.banner, 'cnScreen', at, 1) },
+    { ...blank(STD_KEYS.mark(0), 'cnScreen', at, 1) },
+    { ...blank(STD_KEYS.fatigue, 'cnScreen', at, 1), tier: 1 },
+    { ...blank(STD_KEYS.end, 'cnScreen', at, 1), look: 'victory' },
+    { ...blank(`${STD_KEYS.end}:defeat`, 'cnScreen', at, 1), look: 'defeat' },
+  ];
+}

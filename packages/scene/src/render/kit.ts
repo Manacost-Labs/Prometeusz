@@ -76,7 +76,20 @@ export type TemplateName =
   | 'highlight' | 'highlightGolden'
   // The screens and the tables' corner rigs (screens/: `SCREEN_ACTORS`, `SCREEN_SPELLS`, the corners of both tables):
   // built into `Kit.screens`, not `templates`.
-  | 'screens';
+  | 'screens'
+  // The standard game (P2l, P4t: `constructed/recipes.ts`): its table and actors `std.*`.
+  | StdTemplate;
+
+/** The standard game's templates (P4t): built only for a Constructed replay of a pack with P2l's table. */
+export type StdTemplate =
+  | 'std:board' | 'std:sockets' | 'std:deck:L' | 'std:deck:O' | 'std:hero' | 'std:heroAttack' | 'std:heroPower'
+  | 'std:weapon' | 'std:weapon:premium' | 'std:location' | 'std:location:premium'
+  | 'std:secret:mage' | 'std:secret:hunter' | 'std:secret:paladin' | 'std:secret:rogue' | 'std:secret:wanderer'
+  | 'std:quest' | 'std:sigil' | 'std:mana' | 'std:manaLock' | 'std:hidden'
+  | 'std:hand:minion' | 'std:hand:spell' | 'std:hand:weapon' | 'std:hand:location' | 'std:hand:hero'
+  | 'std:hand:minion:premium' | 'std:hand:spell:premium' | 'std:hand:weapon:premium' | 'std:hand:location:premium'
+  | 'std:hand:hero:premium'
+  | 'std:fatigue' | 'std:turn' | 'std:mulliganX' | 'std:victory' | 'std:defeat' | 'std:endTurn' | 'std:banner';
 
 export interface Kit {
   boards: { tavern: Part[]; combat: Part[] };
@@ -96,6 +109,8 @@ export interface Kit {
   portraits?: PortraitBook;
   /** A texture of the section's pool by id (a tile's own picture, P2g); null when the pool has none. */
   poolTexture?: (id: string) => TexRef | null;
+  /** A material of the section's pool by id (P4t: the card back, a rarity gem, the temporary crystal); null without it. */
+  poolMaterial?: (id: string) => MatDef | null;
 }
 
 interface R3DTex { id: string; wrap: [number, number] }
@@ -451,6 +466,7 @@ async function buildKit(
     // The R3D export is read whole: there is nothing to build later.
     kit = { boards: r3d.boards, templates: { ...r3d.templates, ...pack }, ensure: () => Promise.resolve() };
   }
-  if (!kit.templates.minion || kit.boards.tavern.length === 0) throw new PackError('scene: no minion template or tavern board');
+  // A Constructed replay on P2l's table needs neither Battlegrounds table (P4t).
+  if (!kit.templates.minion || (kit.boards.tavern.length === 0 && !kit.templates['std:board'])) throw new PackError('scene: no minion template or tavern board');
   return kit;
 }

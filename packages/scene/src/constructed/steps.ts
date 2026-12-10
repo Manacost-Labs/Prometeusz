@@ -6,15 +6,32 @@ import { marks, type Mark } from '../marks.ts';
 import type { SceneState } from '../model.ts';
 import { emptyState, type CardBook } from '../snapshot.ts';
 import { choreographConstructed } from './choreo.ts';
-import { snapshotConstructed, type CnContext } from './snapshot.ts';
+import { snapshotConstructed, type CnContext, type StdLook } from './snapshot.ts';
 
-/** Per step: the hero power used by each side since its turn started (the client shows it turned over). */
-export function constructedContexts(steps: readonly CnStep[], cards?: CardBook): CnContext[] {
+/**
+ * Per step: the hero power used by each side since its turn started (the client shows it turned over); on P2l's table
+ * (`std`, P4t) also each side's temporary crystals (TEMP_RESOURCES of the steps' player tags) and the step's Fatigue: a
+ * side's turn starting with its deck empty (the count of them is the damage; a draw from an empty deck in the middle of
+ * a turn is not seen: калибровка).
+ */
+export function constructedContexts(steps: readonly CnStep[], cards?: CardBook, std?: StdLook): CnContext[] {
   const used: Record<CnSide, boolean> = { L: false, O: false };
-  return steps.map(({ frame }) => {
+  const temp: Record<CnSide, number> = { L: 0, O: 0 };
+  const tired: Record<CnSide, number> = { L: 0, O: 0 };
+  let ourHero = '';
+  return steps.map(({ frame, changes }, i) => {
     if (frame.kind === 'TurnStart' && frame.active) used[frame.active] = false;
     if (frame.kind === 'HeroPower' && frame.by) used[frame.by] = true;
-    return { cards, powerUsed: { ...used } };
+    if (!std) return { cards, powerUsed: { ...used } };
+    for (const ch of changes) if (ch.kind === 'player' && ch.tag === 'TEMP_RESOURCES') temp[ch.side] = Math.max(0, ch.value);
+    let fatigue: CnContext['fatigue'];
+    const before = steps[i - 1]?.frame;
+    if (frame.kind === 'TurnStart' && frame.active && before && before.players[frame.active].deck === 0 && frame.playerTurn > 1) {
+      tired[frame.active] += 1;
+      fatigue = { side: frame.active, n: tired[frame.active] };
+    }
+    ourHero = frame.cards.filter((c) => c.side === 'L' && c.type === 'HERO' && c.cardId !== '').at(-1)?.cardId ?? ourHero;
+    return { cards, powerUsed: { ...used }, std, temp: { ...temp }, fatigue, ourHero };
   });
 }
 
@@ -27,9 +44,9 @@ export class ConstructedScenes {
   private readonly timelines = new Map<number, Timeline>();
   private readonly durations = new Map<number, number>();
 
-  constructor(replay: CnReplay, cards?: CardBook) {
+  constructor(replay: CnReplay, cards?: CardBook, std?: StdLook) {
     this.replay = replay;
-    this.contexts = constructedContexts(replay.steps, cards);
+    this.contexts = constructedContexts(replay.steps, cards, std);
   }
 
   get count(): number {

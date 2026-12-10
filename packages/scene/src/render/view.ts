@@ -260,7 +260,9 @@ export class SceneView {
   private readonly scene = new THREE.Scene();
   private readonly root = new THREE.Group();
   private readonly camera: THREE.PerspectiveCamera;
-  private readonly boards: { tavern: THREE.Group; combat: THREE.Group };
+  private readonly boards: { tavern: THREE.Group; combat: THREE.Group; standard: THREE.Group };
+  /** P2l's table (P4t): `WeaponSocketMgr`'s decorations, none or both sockets by the weapons in play. */
+  private readonly sockets: { none: THREE.Object3D[]; both: THREE.Object3D[] };
   /** The combat table's back plates of the sockets (`plateShown`). */
   private readonly plates: THREE.Object3D[];
   /** The leaderboard frame's glow (`Bacon_Leaderboard_Frame_glow`), over either board; its fade is the state's glow. */
@@ -310,11 +312,20 @@ export class SceneView {
     this.camera.lookAt(cam.pos[0] + f[0], cam.pos[1] + f[1], -(cam.pos[2] + f[2]));
 
     // The combat table's textures are loaded once a step shows it (P4g); the tavern's with the first step.
+    const standardCtx = ctx.lazy?.(boardTextures('standard')) ?? ctx;
     this.boards = {
       tavern: boardGroup(ctx.kit.boards.tavern, ctx),
       combat: boardGroup(ctx.kit.boards.combat, ctx.lazy?.(boardTextures('combat')) ?? ctx),
+      standard: boardGroup(ctx.kit.templates['std:board']?.parts ?? [], standardCtx),
     };
-    this.root.add(this.boards.tavern, this.boards.combat);
+    const sockets = boardGroup(ctx.kit.templates['std:sockets']?.parts ?? [], standardCtx);
+    this.sockets = {
+      none: sockets.children.filter((m) => m.name.endsWith('PlaySurface_WepNone')),
+      both: sockets.children.filter((m) => !m.name.endsWith('PlaySurface_WepNone')),
+    };
+    this.boards.standard.add(sockets);
+    this.boards.standard.visible = false;
+    this.root.add(this.boards.tavern, this.boards.combat, this.boards.standard);
     this.plates = this.boards.combat.children.filter((m) => m.userData.socket !== undefined);
     this.glow =boardGroup(ctx.kit.glow ?? [], ctx, this.glowFx);
     this.glow.visible = false;
@@ -434,6 +445,7 @@ export class SceneView {
     // compile() skips hidden objects: both boards, the glow and a coin are shown for it.
     this.boards.tavern.visible = true;
     this.boards.combat.visible = true;
+    this.boards.standard.visible = true;
     for (const m of this.plates) m.visible = true;
     this.glow.visible = true;
     this.setCoins(1, 1);
@@ -456,6 +468,7 @@ export class SceneView {
     off.dispose();
     this.probes.visible = false;
     this.boards.combat.visible = false;
+    this.boards.standard.visible = false;
     this.glow.visible = false;
     this.setCoins(0, 0);
   }
@@ -483,12 +496,21 @@ export class SceneView {
     }
     this.boards.tavern.visible = state.board === 'tavern';
     this.boards.combat.visible = state.board === 'combat';
+    this.boards.standard.visible = state.board === 'standard';
     for (const m of this.plates) m.visible = plateShown(m.userData.socket, state);
     this.glow.visible = state.glow > 0.001;
     this.glowFx.fade.value = state.glow * GLOW_LEVEL;
     const seen = this.seen;
     seen.clear();
-    for (const key in state.objects) this.put(state.objects[key] as Obj);
+    let weapons = false;
+    for (const key in state.objects) {
+      const o = state.objects[key] as Obj;
+      if (o.kind === 'weapon' && o.alpha > 0.001) weapons = true;
+      this.put(o);
+    }
+    // A weapon in play opens its socket in the table (the client's `WeaponSocketMgr`: both shown, калибровка).
+    for (const m of this.sockets.none) m.visible = !weapons;
+    for (const m of this.sockets.both) m.visible = weapons;
     if (over) this.put(over);
     for (const [key, a] of this.actors) {
       if (!seen.has(key)) {

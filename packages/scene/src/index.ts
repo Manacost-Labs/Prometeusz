@@ -6,8 +6,8 @@ export type { CardsJson, PackRef, ReplayScene, SceneEvent, SceneOptions, SceneSt
 export { ConstructedScenes } from './constructed/steps.ts';
 export { snapshotConstructed } from './constructed/snapshot.ts';
 export { choreographConstructed } from './constructed/choreo.ts';
-export { standardCardsFile } from './constructed/looks.ts';
-export type { StandardCard, StandardCards } from './constructed/looks.ts';
+export { standardCardsFile, standardTextFile } from './constructed/looks.ts';
+export type { StandardCard, StandardCards, StandardText } from './constructed/looks.ts';
 /** The type of `createScene`, for the player's point of attachment (contract "Сцена"). */
 export type CreateScene = typeof createScene;
 export { snapshot, frameContexts, emptyState } from './snapshot.ts';

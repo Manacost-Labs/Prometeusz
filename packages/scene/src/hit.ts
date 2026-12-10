@@ -22,6 +22,12 @@ const FOOTPRINT: Readonly<Record<ObjKind, readonly [number, number, number?]>> =
   counter: [0.8, 0.8],
   // An offered hero's portrait (screens without a card id are never under the cursor).
   screen: [1.38, 1.51],
+  // P2l's table (P4t): a location as a minion, a secret's gem; decks, mana and screens are no card under the cursor.
+  location: [1.5, 2.0],
+  secret: [0.9, 0.9],
+  deck: [0, 0],
+  mana: [0, 0],
+  cnScreen: [0, 0],
 };
 
 /** The outline of an object in a `width` x `height` frame: left, top, right, bottom (px). */
