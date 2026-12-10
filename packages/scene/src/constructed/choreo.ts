@@ -1,0 +1,312 @@
+// A Constructed step's animation (P4r), on the tracks of the Battlegrounds choreography (`../choreo.ts`: the same
+// `Builder`, the minion's and the hero's attack, summons, `settle`): every track ends on the value of the snapshot after
+// the step, so the scene at its end is that snapshot. The order inside a step is fixed, as in Battlegrounds: the action
+// (a card from the hand to its place or shown large, a hero power's flash, an attack's lunge) -> the impact (damage
+// numbers, health, popped shields) -> deaths -> summons and neighbours closing up -> grown numbers pulsing. Timings
+// are design values until a recording of the Constructed client (калибровать, handover-P4r); nothing is carried on to
+// the next step (`Timeline.carry` is empty): a step's effects end within it.
+import type { CnStep, CnSide } from '@hearthpulse/hpr';
+import { attack, Builder, keyOf, popped, settle, summons, type Lane, type Timeline } from '../choreo.ts';
+import { NUM_PROPS, STEP_PROPS, type Obj, type SceneState } from '../model.ts';
+import { CLIENT, PART, VIDEO } from '../timings.ts';
+import { DECK, DECK_SCALE, PLAYED, PLAYED_SCALE } from './layout.ts';
+import { CN_KEYS } from './snapshot.ts';
+
+/** The Constructed steps' own times (ms at x1; калибровать by a recording of the client). */
+export const CN_MS = {
+  start: 600,
+  /** A mulligan step: the cards to their row, the chosen marks; the replacements dealt. */
+  mulligan: 700,
+  turnStart: 650,
+  /** A drawn card from the deck to the hand. */
+  draw: 450,
+  /** Our card from the hand to its place on the table. */
+  flight: 420,
+  /** The card shown large: in, held, out. */
+  shownIn: 180,
+  shownHold: 650,
+  shownOut: 200,
+  /** A hero power or a location: its flash, then its impact. */
+  power: 350,
+  /** How long a damage number stays (in the game until the next action; here within the step). */
+  splat: 900,
+  /** From the impact to a dying card's dissolve, and the dissolve itself. */
+  deathAfter: 450,
+  dissolve: 400,
+  /** A hero's death at the end. */
+  heroDissolve: 900,
+  choice: 700,
+  end: 1200,
+} as const;
+
+/** Of a Constructed step, which card is which side's (for a drawn card's deck). */
+const sideOf = (o: Obj | undefined): CnSide | null => (o?.side === 'L' || o?.side === 'O' ? o.side : null);
+
+/** Cards whose health (and a hero's armor) went down in the step, with the number shown: the frame's dying ones too. */
+function hits(b: Builder, step: CnStep): Map<string, number> {
+  const out = new Map<string, number>();
+  for (const c of step.frame.cards) {
+    const key = `c${String(c.id)}`;
+    const a = b.before(key);
+    if (!a || (a.kind !== 'minion' && a.kind !== 'hero')) continue;
+    const lost = a.health - c.health + Math.max(a.armor - c.armor, 0);
+    if (lost > 0) out.set(key, lost);
+  }
+  return out;
+}
+
+/** A damage number: in at `at` as the game's splat grows, gone before the step ends. */
+function splat(b: Builder, key: string, at: number, value: number): void {
+  b.add(key, 'splatValue', at, 0, 0, value, 'step', 'impact');
+  b.add(key, 'splat', at, VIDEO.splatGrow, 0, 1, 'splatPop', 'impact');
+  b.add(key, 'splat', at + CN_MS.splat - VIDEO.splatFade, VIDEO.splatFade, 1, 0, 'linear', 'impact');
+  b.add(key, 'splatValue', at + CN_MS.splat, 0, value, 0, 'step', 'impact');
+}
+
+/** An object that comes: from unseen to its own opacity (a dimmed mulligan card, the large card at rest: 0). */
+function enter(b: Builder, key: string, at: number, dur: number, lift: number, lane: Lane): void {
+  const z = b.after(key) as Obj;
+  b.add(key, 'alpha', at, dur, 0, z.alpha, 'linear', lane);
+  if (lift !== 0) b.add(key, 'lift', at, dur, lift, z.lift, 'outQuad', lane);
+}
+
+/** An object that goes: from its own opacity to none. */
+function leave(b: Builder, key: string, at: number, dur: number, lift: number, lane: Lane): void {
+  const a = b.before(key) as Obj;
+  b.add(key, 'alpha', at, dur, a.alpha, 0, 'linear', lane);
+  if (lift !== 0) b.add(key, 'lift', at, dur, a.lift, a.lift + lift, 'inQuad', lane);
+}
+
+/** From where `from` is to where the object ends, over `dur` (position, size, turn), with an arc of `arc` up. */
+function fly(b: Builder, key: string, from: Obj, at: number, dur: number, arc: number, lane: Lane): void {
+  const z = b.after(key);
+  const to = z ?? from;
+  for (const p of ['x', 'y', 'z', 'scale', 'rot'] as const) {
+    if (from[p] !== to[p] || p === 'x' || p === 'z') b.add(key, p, at, dur, from[p], to[p], 'inOutQuad', lane);
+  }
+  if (arc !== 0) {
+    b.add(key, 'lift', at, dur / 2, from.lift, from.lift + arc, 'outQuad', lane);
+    b.add(key, 'lift', at + dur / 2, dur / 2, from.lift + arc, to.lift, 'inQuad', lane);
+  }
+}
+
+/** The large card of a play: in, held, out; its card set at once. Returns when it starts going out. */
+function shown(b: Builder, at: number): number {
+  const key = CN_KEYS.played;
+  const z = b.after(key);
+  if (!z) return at;
+  const a = b.before(key);
+  if (a && a.cardId !== z.cardId) b.add(key, 'cardId', 0, 0, a.cardId, z.cardId, 'step', 'main');
+  b.add(key, 'alpha', at, CN_MS.shownIn, 0, 1, 'linear', 'main');
+  b.add(key, 'scale', at, CN_MS.shownIn, z.scale * 0.75, z.scale, 'outQuad', 'main');
+  const out = at + CN_MS.shownIn + CN_MS.shownHold;
+  b.add(key, 'alpha', out, CN_MS.shownOut, 1, 0, 'linear', 'main');
+  return out;
+}
+
+/**
+ * A play: our card flies from the hand to its place, or (a spell, the opponent's card back) to where the large card
+ * shows; the large card holds while the effect lands. Returns the impact.
+ */
+function play(b: Builder, step: CnStep): number {
+  const { frame } = step;
+  const actor = keyOf(frame.actor?.id);
+  const from = actor ? b.before(actor) : undefined;
+  const to = actor ? b.after(actor) : undefined;
+  const large = b.after(CN_KEYS.played) !== undefined;
+  if (from && from.kind === 'hand' && to && to.kind !== 'hand') {
+    // Ours to the table (a minion, weapon, location, secret, hero): its card in flight, the actor as it lands.
+    fly(b, actor as string, from, 0, CN_MS.flight, 1.2, 'main');
+    b.add(actor as string, 'kind', CN_MS.flight, 0, from.kind, to.kind, 'step', 'main');
+    if (to.kind === 'minion') b.bump(actor as string, 'summon', CN_MS.flight, 500, 1, 'main');
+    if (!large) return CN_MS.flight;
+  }
+  // The card that left a hand for it: ours (a spell) or the opponent's card back.
+  const side = frame.by;
+  const gone = from && !to && from.kind === 'hand' ? actor : side === 'O' ? goneBack(b) : null;
+  if (gone) {
+    const a = b.before(gone) as Obj;
+    const target: Obj = { ...a, x: PLAYED[0], y: PLAYED[1], z: PLAYED[2], scale: large ? PLAYED_SCALE * 0.75 : a.scale, rot: 0 };
+    for (const p of ['x', 'y', 'z', 'scale', 'rot'] as const) b.add(gone, p, 0, CN_MS.shownIn + 60, a[p], target[p], 'outQuad', 'main');
+    b.add(gone, 'alpha', CN_MS.shownIn, 60, a.alpha, 0, 'linear', 'main');
+  }
+  if (!large) return CN_MS.shownIn + CN_MS.power;
+  const out = shown(b, gone ? CN_MS.shownIn : 0);
+  // A card that stays on the table comes as the large card goes; a spell's effect lands while it is held.
+  return to && to.kind !== 'hand' ? out : out - CN_MS.shownHold / 3;
+}
+
+/** The opponent's card back that left their hand in the step (the card played from it). */
+function goneBack(b: Builder): string | null {
+  for (const [key, o] of Object.entries(b.prev.objects)) {
+    if (o.kind === 'hand' && o.side === 'O' && o.cardId === '' && !(key in b.next.objects)) return key;
+  }
+  return null;
+}
+
+/** New hand cards: from their side's deck when the deck went down in the step, else they come in place. */
+function draws(b: Builder, at: number): number {
+  let end = at;
+  const fell: Record<CnSide, boolean> = { L: false, O: false };
+  for (const side of ['L', 'O'] as const) {
+    const before = b.before(CN_KEYS.deckCount(side))?.attack ?? 0;
+    const after = b.after(CN_KEYS.deckCount(side))?.attack ?? 0;
+    fell[side] = after < before;
+  }
+  for (const o of Object.values(b.next.objects)) {
+    if (o.kind !== 'hand' || o.key in b.prev.objects || b.has(o.key, 'alpha') || o.key.startsWith('cn:')) continue;
+    const side = sideOf(o);
+    if (side && fell[side]) {
+      const [x, y, z] = DECK[side];
+      fly(b, o.key, { ...o, x, y, z, scale: DECK_SCALE, rot: 90, lift: 0 }, at, CN_MS.draw, 0.8, 'appear');
+      b.add(o.key, 'alpha', at, 80, 0, o.alpha, 'linear', 'appear');
+    } else {
+      enter(b, o.key, at, PART.appear, 0.6, 'appear');
+    }
+    end = Math.max(end, at + CN_MS.draw);
+  }
+  return end;
+}
+
+/** The step's own length by its kind (the rest comes from its tracks). */
+function ownLength(step: CnStep): number {
+  switch (step.frame.kind) {
+    case 'Start': return CN_MS.start;
+    case 'Mulligan': return CN_MS.mulligan;
+    case 'TurnStart': return CN_MS.turnStart;
+    case 'Play': return CN_MS.shownIn + CN_MS.power;
+    case 'HeroPower':
+    case 'Use': return CN_MS.power * 2;
+    case 'Attack': return PART.attackImpact;
+    case 'Choice': return CN_MS.choice;
+    case 'End': return CN_MS.end;
+  }
+}
+
+export function choreographConstructed(prev: SceneState, step: CnStep, next: SceneState): Timeline {
+  const { frame } = step;
+  const kind = frame.kind;
+  const b = new Builder(prev, next);
+  const actor = keyOf(frame.actor?.id);
+  const target = keyOf(frame.target?.id);
+  let impact: number | null = null;
+  let tail = 0;
+
+  switch (kind) {
+    case 'Play':
+      impact = play(b, step);
+      break;
+    case 'HeroPower':
+    case 'Use':
+      if (actor && b.start(actor)) {
+        b.bump(actor, 'pop', 0, CN_MS.power, 0.8, 'flash');
+        b.bump(actor, 'flash', 0, CN_MS.power, 1, 'flash');
+      }
+      if (target && target !== actor && b.start(target)) b.bump(target, 'flash', CN_MS.power, CN_MS.power, 0.8, 'impact');
+      impact = CN_MS.power;
+      break;
+    case 'Attack':
+      if (actor && target && b.start(actor) && b.start(target)) {
+        const hero = b.start(actor)?.kind === 'hero';
+        impact = attack(b, actor, target, hero);
+        tail = hero ? CLIENT.heroMoveBack : CLIENT.finishAttack;
+      }
+      break;
+    case 'Choice':
+      for (const o of Object.values(next.objects)) {
+        if (o.key in prev.objects || !(o.key.startsWith('choice:') || o.key.startsWith('screen:c'))) continue;
+        enter(b, o.key, 0, PART.choiceIn, 0.8, 'choice');
+        if (o.used) b.bump(o.key, 'flash', PART.choiceIn + 150, 400, 1, 'choice');
+      }
+      break;
+    case 'Start':
+    case 'Mulligan':
+    case 'TurnStart':
+    case 'End':
+      break;
+  }
+
+  // Damage numbers, health and popped shields at the impact; a turn's start shows its triggers' as its cards come.
+  const own = Math.max(ownLength(step), impact !== null ? impact + tail : 0);
+  const at = impact ?? (kind === 'TurnStart' ? CN_MS.turnStart / 2 : 0);
+  const hit = hits(b, step);
+  const quiet = kind === 'Start' || kind === 'Mulligan';
+  if (!quiet) {
+    for (const [key, value] of hit) splat(b, key, b.before(key)?.kind === 'hero' ? at + VIDEO.heroSplat : at, value);
+    for (const key of popped(b)) {
+      if (!hit.has(key)) splat(b, key, at, 0);
+      b.add(key, 'shield', at, 150, 1, 0, 'inQuad', 'impact');
+    }
+    for (const key of hit.keys()) if (b.before(key)?.kind === 'minion') b.bump(key, 'hurt', at, VIDEO.hurt, 1, 'impact');
+  }
+
+  // Deaths: what died in the step dissolves after the impact (no particles yet), a hero slower.
+  const dying = new Set(frame.cards.filter(c => c.dying).map(c => `c${String(c.id)}`));
+  let afterDeath = at;
+  for (const key of dying) {
+    const a = b.before(key);
+    if (!a || key in next.objects || b.has(key, 'alpha')) continue;
+    const start = quiet ? 0 : at + CN_MS.deathAfter;
+    const dur = a.kind === 'hero' ? CN_MS.heroDissolve : CN_MS.dissolve;
+    b.add(key, 'dissolve', start, dur, 0, 1, 'linear', 'death');
+    b.add(key, 'alpha', start + dur * 0.6, dur * 0.4, a.alpha, 0, 'linear', 'death');
+    afterDeath = Math.max(afterDeath, start + dur);
+  }
+
+  // Summons: new minions of a row that no animation of the step took, after the deaths.
+  const summoned = Object.values(next.objects)
+    .filter(o => o.kind === 'minion' && !(o.key in prev.objects) && !b.has(o.key, 'alpha'))
+    .map(o => o.key);
+  const summonAt = kind === 'Play' ? Math.max(at, afterDeath > at ? afterDeath : at) : afterDeath;
+  const afterSummon = summons(b, summonAt, summoned, CLIENT.spawn);
+
+  // Drawn cards, then neighbours closing up and moving to their places.
+  const drawAt = kind === 'TurnStart' ? 0 : at;
+  const afterDraw = draws(b, drawAt);
+  const shiftAt = afterDeath > at ? afterDeath : summoned.length > 0 ? summonAt : kind === 'Play' || kind === 'Attack' ? at : 0;
+  // A step whose impact comes after its own length lasts until its numbers are back (a hit's splat, a death).
+  for (const [key, a] of Object.entries(prev.objects)) {
+    const z = next.objects[key];
+    if (!z) continue;
+    if (a.kind !== z.kind && !b.has(key, 'kind')) b.add(key, 'kind', 0, 0, a.kind, z.kind, 'step', 'main');
+    const slow = a.kind === 'choice' && z.kind === 'hand';
+    for (const p of ['x', 'y', 'z', 'scale', 'rot'] as const) {
+      if (a[p] !== z[p] && !b.has(key, p)) b.add(key, p, slow ? 0 : shiftAt, slow ? CN_MS.draw : PART.shift, a[p], z[p], slow ? 'inOutQuad' : 'outExpo', 'shift');
+    }
+  }
+
+  // Numbers: a hit card's health at the impact; the rest after the summons, grown ones pulsing.
+  const pulseAt = Math.max(afterSummon, afterDeath, at);
+  for (const [key, z] of Object.entries(next.objects)) {
+    const a = prev.objects[key];
+    if (!a) continue;
+    let grew = false;
+    for (const p of STEP_PROPS) {
+      if (a[p] === z[p] || b.has(key, p)) continue;
+      const damage = hit.has(key) && (p === 'health' || p === 'healthTone' || p === 'armor');
+      b.add(key, p, damage ? at : quiet ? 0 : pulseAt, 0, a[p], z[p], 'step', damage ? 'impact' : 'stat');
+      if ((p === 'attack' || p === 'health') && z[p] > a[p] && (z.kind === 'minion' || z.kind === 'hero')) grew = true;
+    }
+    for (const p of NUM_PROPS) {
+      if (a[p] !== z[p] && !b.has(key, p)) b.add(key, p, quiet ? 0 : pulseAt, PART.shift, a[p], z[p], 'outQuad', 'stat');
+    }
+    if (grew && !quiet) {
+      b.bump(key, 'pop', pulseAt, PART.pulse, 0.6, 'pulse');
+      b.bump(key, 'flash', pulseAt, PART.pulse, 0.7, 'pulse');
+    }
+  }
+
+  // Whatever is left comes in or goes without an animation of its own.
+  for (const [key, a] of Object.entries(prev.objects)) {
+    if (key in next.objects || b.has(key, 'alpha')) continue;
+    leave(b, key, 0, a.kind === 'choice' ? PART.choiceLeave : PART.fade, a.kind === 'choice' ? 0.6 : 0, 'leave');
+  }
+  for (const o of Object.values(next.objects)) {
+    if (!(o.key in prev.objects) && !b.has(o.key, 'alpha')) enter(b, o.key, quiet ? 0 : at, kind === 'Start' ? CN_MS.start : PART.appear, 0, 'appear');
+  }
+  for (const p of ['board', 'phase', 'crater'] as const) if (prev[p] !== next[p]) b.add('', p, 0, 0, prev[p], next[p], 'step', 'board');
+  for (const p of ['gold', 'maxGold'] as const) if (prev[p] !== next[p]) b.add('', p, quiet ? 0 : at, 0, prev[p], next[p], 'step', 'stat');
+
+  const settled = settle(b, Math.max(own, afterDraw));
+  return { kind, prev, next, tracks: settled.tracks, impact, duration: settled.duration, carry: [] };
+}

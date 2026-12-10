@@ -12,6 +12,8 @@ export type ObjKind =
   | 'choice' // an offered card (card render)
   | 'trinket' // a trinket or quest reward (portrait)
   | 'leader' // a leaderboard tile
+  | 'weapon' // a Constructed weapon: its round portrait, attack and durability (P4r stand-in until P2l)
+  | 'counter' // a number on a dark disc: a deck's cards, the opponent's mana (P4r stand-in until P2l)
   | 'screen'; // the hero choice, the end screen, the combat table's corners (screens/)
 
 /** Stat colour: white, buffed above the card (green), damaged health (red). */

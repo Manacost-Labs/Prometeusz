@@ -61,6 +61,8 @@ export function templatesOf(o: Obj): TemplateName[] {
       break;
     case 'hand':
     case 'choice':
+    case 'weapon':
+    case 'counter':
       break;
   }
   return out;

@@ -1,4 +1,4 @@
-import type { BgChange, BgStep, StepKind } from '@hearthpulse/hpr';
+import type { BgChange, BgStep, CnStepKind, StepKind } from '@hearthpulse/hpr';
 import { ease, type Ease } from './easing.ts';
 import { FRIENDLY_PLAY, HERO_HIT_LIFT, HERO_STOP, MINION_STOP, OPPOSING_HERO, type Vec3 } from './layout.ts';
 import { NUM_PROPS, STEP_PROPS, type GlobalProp, type NumProp, type Obj, type SceneState, type StepProp } from './model.ts';
@@ -39,7 +39,8 @@ export interface Track {
 }
 
 export interface Timeline {
-  kind: StepKind;
+  /** The step's kind: a Battlegrounds one, or a Constructed one (`constructed/choreo.ts`). */
+  kind: StepKind | CnStepKind;
   prev: SceneState;
   next: SceneState;
   tracks: readonly Track[];
@@ -67,8 +68,8 @@ export interface StepContext {
 
 type Num = Extract<keyof Obj, NumProp>;
 
-/** Tracks of one step under construction. */
-class Builder {
+/** Tracks of one step under construction (the Constructed choreography builds with it too). */
+export class Builder {
   readonly tracks: Track[] = [];
   readonly touched = new Set<string>();
   /** Tracks handed over by the step before (not counted as this step's own, `has` does not see them). */
@@ -163,7 +164,7 @@ function hits(b: Builder, changes: readonly BgChange[]): Map<string, number> {
 }
 
 /** A tavern step's actor or the attacker's key. */
-function keyOf(id: number | undefined): string | null {
+export function keyOf(id: number | undefined): string | null {
   return id === undefined ? null : `c${id}`;
 }
 
@@ -185,7 +186,7 @@ function center(o: Obj): Vec3 {
 }
 
 /** A clip's keys [ms, value...] as linear tracks of `prop` from `start` (column `col` of the keys, scaled by `k`). */
-function keyed(b: Builder, key: string, prop: Num, start: number, keys: readonly (readonly number[])[], col: number, lane: Lane, k = 1): void {
+export function keyed(b: Builder, key: string, prop: Num, start: number, keys: readonly (readonly number[])[], col: number, lane: Lane, k = 1): void {
   keys.forEach((row, i) => {
     const prev = keys[i - 1];
     if (!prev) return;
@@ -198,7 +199,7 @@ function keyed(b: Builder, key: string, prop: Num, start: number, keys: readonly
  * The attack: a minion waits for its birth state after the rise, is back in its slot 40 ms after the impact and
  * settles there; the hero leans back as it hits and comes back over `CLIENT.heroMoveBack` (lane `tail`).
  */
-function attack(b: Builder, attacker: string, defender: string, hero: boolean): number {
+export function attack(b: Builder, attacker: string, defender: string, hero: boolean): number {
   const a = b.before(attacker) ?? b.after(attacker);
   const d = b.before(defender) ?? b.after(defender);
   const ready = hero ? VIDEO.heroRise : VIDEO.readyAttack;
@@ -298,7 +299,7 @@ function splats(b: Builder, at: number, changes: readonly BgChange[]): void {
 }
 
 /** Divine shields lost in the step. */
-function popped(b: Builder): string[] {
+export function popped(b: Builder): string[] {
   return Object.entries(b.prev.objects).filter(([key, a]) => a.shield === 1 && b.after(key)?.shield === 0).map(([key]) => key);
 }
 
@@ -353,7 +354,7 @@ const SPAWN_FROM = { lift: 3.205, hang: 3.057, low: 0.702, z: 0.502 } as const;
  * late in their drop (`VIDEO.summonShows`; whole as they land in 987), with the glow of
  * `Card_Play_Ally_Spawn_Minion`. The summon spell (`Actor_Summon_In`) holds the step `hold` ms.
  */
-function summons(b: Builder, start: number, keys: readonly string[], hold: number): number {
+export function summons(b: Builder, start: number, keys: readonly string[], hold: number): number {
   if (keys.length === 0) return start;
   const fall = start + CLIENT.spawnHang;
   const low = fall + CLIENT.spawnDrop;
@@ -739,7 +740,7 @@ function heroAttacked(before: BgStep | undefined, prev: SceneState): boolean {
  * what is left of them goes to `carry`, timed from this step's end. A field the step moves itself (any lane) drops
  * what was carried into it from that moment, holds the carried value until then and hands nothing carried on.
  */
-function settle(b: Builder, own: number): { tracks: Track[]; duration: number; carry: Track[] } {
+export function settle(b: Builder, own: number): { tracks: Track[]; duration: number; carry: Track[] } {
   const end = b.tracks.reduce((m, tr) => (LINGER.has(tr.lane) ? m : Math.max(m, tr.start + tr.dur)), own);
   const duration = end + PAUSE;
   const ownStart = new Map<string, number>();

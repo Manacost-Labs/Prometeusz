@@ -1,8 +1,11 @@
 // @hearthpulse/scene: the Battlegrounds table of a replay in 3D (contract "Сцена" of TASK-2026-12-05-web-replay-player).
 import type { createScene } from './scene.ts';
 
-export { aheadUrls, createScene, resolveCards, StepScenes, textureUrls, CARDS_HEADERS_MS, CARDS_STALL_MS, PRELOAD_STEPS, TEXTURE_CAPACITY } from './scene.ts';
-export type { CardsJson, PackRef, ReplayScene, SceneEvent, SceneOptions } from './scene.ts';
+export { aheadUrls, createScene, resolveCards, sceneSteps, StepScenes, textureUrls, CARDS_HEADERS_MS, CARDS_STALL_MS, PRELOAD_STEPS, TEXTURE_CAPACITY } from './scene.ts';
+export type { CardsJson, PackRef, ReplayScene, SceneEvent, SceneOptions, SceneSteps } from './scene.ts';
+export { ConstructedScenes } from './constructed/steps.ts';
+export { snapshotConstructed } from './constructed/snapshot.ts';
+export { choreographConstructed } from './constructed/choreo.ts';
 /** The type of `createScene`, for the player's point of attachment (contract "Сцена"). */
 export type CreateScene = typeof createScene;
 export { snapshot, frameContexts, emptyState } from './snapshot.ts';

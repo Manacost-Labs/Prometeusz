@@ -5,6 +5,7 @@ import { gunzipSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 import { parseHpr, parseReplay } from '../src/index.ts';
 import type { AnyReplay, CnCard, CnFrame, CnReplay, CnStep, ReplayResult } from '../src/index.ts';
+import { file, game, post } from './constructed-game.ts';
 import { fixture } from './fixtures.ts';
 
 function constructed(result: ReplayResult): CnReplay {
@@ -12,116 +13,6 @@ function constructed(result: ReplayResult): CnReplay {
   if (result.replay.kind !== 'constructed') throw new Error('not constructed');
   return result.replay;
 }
-
-const header = (events: number, more = ''): string =>
-  `{"kind":"constructed","summary":{"mode":"Ranked","format":"FT_STANDARD"${more}},"truncated":false,"events":${String(events)}}`;
-
-/** A file of these event lines (and the post-game lines after them). */
-function file(events: readonly string[], post: readonly string[] = [], magic = 'HPR4'): string {
-  return [magic, header(events.length), ...events, ...post, ''].join('\n');
-}
-
-/**
- * A short game: we go second; the mulligan sends one card back; the opponent draws, plays a card back secret and
- * passes; we play a minion, our Coin, a spell at their hero, use our hero power; then they attack with a weapon, our
- * minion dies to a spell, we Discover a card and win.
- */
-const game = [
-  'T 1 O 0',
-  'E 1 L HAND 1 CS2_189 MINION ATK=1 COST=1 HEALTH=1',
-  'E 2 L HAND 2 CS2_029 SPELL COST=4',
-  'E 3 L HAND 3 CS2_024 SPELL COST=2',
-  'E 4 O HAND 1 - - ORIGIN=start',
-  'E 5 O HAND 2 - - ORIGIN=start',
-  'E 6 O HAND 3 - - ORIGIN=start',
-  'E 7 L PLAY 0 HERO_08 HERO HEALTH=30',
-  'E 8 L PLAY 0 HERO_08bp HERO_POWER COST=2',
-  'E 9 O PLAY 0 HERO_01 HERO HEALTH=30',
-  'E 10 O PLAY 0 HERO_01bp HERO_POWER COST=2',
-  'E 11 L HAND 4 GAME_005 SPELL COST=0',
-  'D L 26',
-  'D O 27',
-  'S BEGIN_MULLIGAN',
-  'V L MULLIGAN_STATE INPUT',
-  'C MULLIGAN - CS2_189,CS2_029,CS2_024,GAME_005',
-  'c CS2_189',
-  'c CS2_024',
-  'V L MULLIGAN_STATE DEALING',
-  'D L 25',
-  'E 12 L HAND 0 CS2_122 MINION ATK=2 COST=3 HEALTH=2',
-  'Z 12 2',
-  'X 2',
-  'D L 26',
-  'V L MULLIGAN_STATE DONE',
-  'S MAIN_READY',
-  'V O RESOURCES 1',
-  'D O 26',
-  'E 13 O HAND 4 - - ORIGIN=drawn',
-  'B',
-  'V O RESOURCES_USED 1',
-  'X 4',
-  'E 14 O SECRET 0 - -',
-  'P 14 -',
-  'T 2 L 30',
-  'S MAIN_READY',
-  'V L RESOURCES 1',
-  'D L 25',
-  'E 15 L HAND 5 EX1_066 WEAPON ATK=3 COST=2 HEALTH=2',
-  'B',
-  'V L RESOURCES_USED 1',
-  'E 1 L PLAY 1 CS2_189 MINION ATK=1 COST=1 HEALTH=1',
-  'P 1 -',
-  'B',
-  'E 11 L PLAY 0 GAME_005 SPELL COST=0',
-  'P 11 -',
-  'V L TEMP_RESOURCES 1',
-  'E 11 L GRAVEYARD 0 GAME_005 SPELL COST=0',
-  'B',
-  'V L RESOURCES_USED 2',
-  'V L TEMP_RESOURCES 0',
-  'E 3 L PLAY 0 CS2_024 SPELL COST=2',
-  'P 3 9',
-  'V 9 DAMAGE 3',
-  'E 3 L GRAVEYARD 0 CS2_024 SPELL COST=2',
-  'C GENERAL CS2_024 CS2_172,CS2_120,CS2_182',
-  'c CS2_120',
-  'E 16 L HAND 5 CS2_120 MINION ATK=2 COST=2 HEALTH=3',
-  'T 3 O 60',
-  'S MAIN_READY',
-  'V O RESOURCES 2',
-  'V O RESOURCES_USED 0',
-  'B',
-  'U 10 -',
-  'V O RESOURCES_USED 2',
-  'V 9 ARMOR 2',
-  'B',
-  'X 5',
-  'E 17 O PLAY 0 CS2_106 WEAPON ATK=3 COST=2 HEALTH=2',
-  'P 17 -',
-  'V 9 ATK 3',
-  'A 9 1',
-  'V 1 DAMAGE 3',
-  'V 9 DAMAGE 4',
-  'V 17 DAMAGE 1',
-  'E 1 L GRAVEYARD 0 CS2_189 MINION ATK=1 COST=1 DAMAGE=3 HEALTH=1',
-  'V 1 DAMAGE 0',
-  'T 4 L 90',
-  'S MAIN_READY',
-  'V L RESOURCES 2',
-  'V L RESOURCES_USED 0',
-  'B',
-  'U 8 9',
-  'V L RESOURCES_USED 2',
-  'V 9 ARMOR 0',
-  'V 9 DAMAGE 30',
-  'E 9 O GRAVEYARD 0 HERO_01 HERO DAMAGE=30 HEALTH=30',
-  'V L PLAYSTATE WON',
-  'S FINAL_GAMEOVER',
-  'R WON',
-];
-
-/** What the log revealed after the game: never shown. */
-const post = ['N 4 48', 'N 14 57', 'K 48 CS2_106 3 played 0', 'K 57 EX1_610 3 shown 0'];
 
 const cardsOf = (f: CnFrame, side: string, zone: string): CnCard[] => f.cards.filter(c => c.side === side && c.zone === zone);
 
@@ -228,6 +119,10 @@ describe('parseReplay and parseHpr', () => {
     const old = parseHpr(bg);
     if (!both.ok || !old.ok) throw new Error('not read');
     expect(both.replay).toStrictEqual({ kind: 'battlegrounds', ...old.replay });
+  });
+
+  it('fixtures/synthetic-constructed.hpr is the synthetic game of these tests', () => {
+    expect(fixture('synthetic-constructed.hpr')).toBe(file(game, post));
   });
 
   it('the golden constructed-win of Hearthpulse', () => {

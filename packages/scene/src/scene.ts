@@ -2,9 +2,11 @@
 // steps' snapshots and timelines, and plays a step on the animation clock. The scene at any moment is
 // `sceneAt(timeline(step), t)`; without animation it is `snapshot(step)`.
 import * as THREE from 'three';
-import { sigilsOf, type BgReplay, type BgStep } from '@hearthpulse/hpr';
+import { isConstructed, sigilsOf, type AnyReplay, type BgReplay, type BgStep } from '@hearthpulse/hpr';
 import { boardTurnAt, choreograph, crossfadeAlpha, receives, sceneAt, type Timeline } from './choreo.ts';
 import { cardAt, hasHeroCard, pointedAt, type CardSpot } from './hit.ts';
+import { marks as marksOf, type Mark } from './marks.ts';
+import { ConstructedScenes } from './constructed/steps.ts';
 import type { Obj, SceneState } from './model.ts';
 import { artUrl, CARD_IMAGE_BASE, isRenderUrl, PackError, readPack, RENDER_TEXTURE_WIDTH, renderUrls, type Lang, type PackInfo } from './pack.ts';
 import { fillMasks, type ActorContext } from './render/actors.ts';
@@ -31,7 +33,8 @@ import { KEYS } from './screens/objects.ts';
 export interface PackRef { baseUrl: string; manifest: unknown }
 export interface SceneOptions {
   pack: PackRef;
-  replay: BgReplay;
+  /** A Battlegrounds replay, or a Constructed one (`parseReplay`, P4r): its table is drawn by `constructed/`. */
+  replay: AnyReplay;
   lang: 'ru' | 'en';
   reducedMotion: boolean;
   marks: boolean;
@@ -123,8 +126,21 @@ export function partnerWord(strings: SceneOptions['strings'], lang: 'ru' | 'en')
   return strings?.partner ?? (lang === 'en' ? 'Partner' : 'Напарник');
 }
 
+/** What the playback and the frame loop need of a replay's steps, of either kind. */
+export interface SceneSteps {
+  readonly count: number;
+  /** The end of round's stars are drawn (Battlegrounds with particles). */
+  stars: boolean;
+  snapshot(i: number): SceneState;
+  timeline(i: number): Timeline;
+  continued(i: number, prev: Timeline): Timeline;
+  chained(i: number): Timeline;
+  duration(i: number): number;
+  marks(i: number): Mark[];
+}
+
 /** The steps of a replay as scenes: contexts, snapshots and timelines, built once per step and kept. */
-export class StepScenes {
+export class StepScenes implements SceneSteps {
   readonly contexts: FrameContext[];
   private readonly snaps = new Map<number, SceneState>();
   private readonly timelines = new Map<number, Timeline>();
@@ -216,6 +232,16 @@ export class StepScenes {
   duration(i: number): number {
     return this.durations.get(i) ?? this.timeline(i).duration;
   }
+
+  marks(i: number): Mark[] {
+    const step = this.replay.steps[i];
+    return step ? marksOf(step, this.timeline(i)) : [];
+  }
+}
+
+/** The steps of either kind of replay. */
+export function sceneSteps(replay: AnyReplay, cards?: CardBook): SceneSteps {
+  return isConstructed(replay) ? new ConstructedScenes(replay, cards) : new StepScenes(replay, cards);
 }
 
 type TexturePack = Pick<PackInfo, 'base' | 'artPattern' | 'artAlias' | 'artMissing' | 'renders'>;
@@ -226,8 +252,20 @@ type TexturePack = Pick<PackInfo, 'base' | 'artPattern' | 'artAlias' | 'artMissi
  * summon's glow with any minion or hero, deathrattle with any minion (a mechanic of the card data, which loads beside
  * the meshes), the coins with any gold.
  */
-export function neededTemplates(replay: BgReplay): Set<TemplateName> {
+export function neededTemplates(replay: AnyReplay): Set<TemplateName> {
   const want = new Set<TemplateName>();
+  if (isConstructed(replay)) {
+    const steps = new ConstructedScenes(replay);
+    for (let i = 0; i < steps.count; i++) {
+      for (const o of Object.values(steps.snapshot(i).objects)) {
+        for (const n of templatesOf(o)) want.add(n);
+        if (o.kind === 'minion') want.add('summonGlow').add('deathrattle').add('splat');
+        if (o.kind === 'hero') want.add('heroSplat').add('splat');
+      }
+      if (steps.snapshot(i).maxGold > 0) want.add('coin');
+    }
+    return want;
+  }
   const contexts = frameContexts(replay.steps);
   replay.steps.forEach(({ frame }, i) => {
     const snap = snapshot(frame, contexts[i] as FrameContext);
@@ -258,7 +296,7 @@ export function textureUrls(state: SceneState, pack: TexturePack, goldenOf: (id:
 }
 
 /** Textures of the steps after `i` (at most `PRELOAD_STEPS`), asked for while step `i` is shown (AC14). */
-export function aheadUrls(steps: StepScenes, i: number, pack: TexturePack, goldenOf: (id: string) => string, lang: Lang): string[] {
+export function aheadUrls(steps: Pick<SceneSteps, 'count' | 'snapshot'>, i: number, pack: TexturePack, goldenOf: (id: string) => string, lang: Lang): string[] {
   const out = new Set<string>();
   for (let k = i + 1; k <= Math.min(i + PRELOAD_STEPS, steps.count - 1); k++) {
     for (const url of textureUrls(steps.snapshot(k), pack, goldenOf, lang)) out.add(url);
@@ -406,9 +444,11 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
   loader.setCrossOrigin('anonymous');
   const pictures = new THREE.ImageLoader();
   pictures.setCrossOrigin('anonymous');
+  // A Constructed replay plays without particles until its effects are mapped (P4r).
+  const constructed = isConstructed(o.replay);
   // The particles are optional: read beside the kit, waited for at most `FX_WAIT_MS` past it, a failure is an event.
-  const particles = fetchParticles(particlesUrl(o.pack.manifest, pack.base));
-  particles.catch(() => undefined);
+  const particles = constructed ? null : fetchParticles(particlesUrl(o.pack.manifest, pack.base));
+  particles?.catch(() => undefined);
   // Set once the playback exists: an arrived texture redraws the scene (it draws on demand under reduced motion).
   let redraw = (): void => undefined;
   // Set with the upload queue: a texture freed before its turn leaves it.
@@ -488,7 +528,8 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
   kitLoad.then((k) => { sectionRead(k.section ?? null); }, () => { sectionRead(null); });
   // The clip index from the manifest, whatever the kit hands over (review P4h M2).
   const clipIndex = pack.scene.kind === 'section' ? pack.scene.clipFiles ?? null : null;
-  const fxLoad = section.then((sec) => loadFx(particles, sec, pack.base, neededEffects(o.replay), (url, clamp) => {
+  const bgReplay: BgReplay | null = isConstructed(o.replay) ? null : o.replay;
+  const fxLoad = particles === null || bgReplay === null ? Promise.resolve(null) : section.then((sec) => loadFx(particles, sec, pack.base, neededEffects(bgReplay), (url, clamp) => {
     name(FX_GROUP, url, clamp);
     return fixed.ref(url, clamp, false);
   }, clipIndex))
@@ -661,10 +702,10 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
     const k = uploads.indexOf(t);
     if (k >= 0) uploads.splice(k, 1);
   };
-  let steps: StepScenes;
+  let steps: SceneSteps;
   try {
     // The probes first: they name the textures, and the first step's start loading while the particles come.
-    steps = new StepScenes(o.replay, cards);
+    steps = sceneSteps(o.replay, cards);
     if (steps.count > 0) firstGroups = stateGroups(steps.snapshot(0), new Set<string>());
     const warmProbes = probes();
     view.probe?.(warmProbes);
@@ -692,7 +733,7 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
     steps.stars = fx?.defs.has('end.round.hero') ?? false;
     view.warmUp(warmProbes);
     fx?.showAll(false);
-    fx?.bind(steps);
+    if (steps instanceof StepScenes) fx?.bind(steps);
     if (fx) fx.art = (cardId) => cardTextures.art(cardId);
   } catch (e) {
     giveUp();
@@ -951,9 +992,13 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
   const scene: ReplayScene = {
     stepCount: steps.count,
     durationOf: (i) => (i >= 0 && i < steps.count ? steps.duration(i) : 0),
-    cardAt: (cssX, cssY) => cardAt(Object.values(playback.state.objects), cssX, cssY, view.frameBox(), goldenOf),
+    cardAt: (cssX, cssY) => {
+      const spot = cardAt(Object.values(playback.state.objects), cssX, cssY, view.frameBox(), goldenOf);
+      // A Constructed hero is no Battlegrounds hero card: the player shows its card render.
+      return spot && constructed ? { ...spot, hero: false } : spot;
+    },
     previewHero(at) {
-      const o = at && kit.screens?.hero ? pointedAt(Object.values(playback.state.objects), at.x, at.y, view.frameBox()) : null;
+      const o = at && kit.screens?.hero && !constructed ? pointedAt(Object.values(playback.state.objects), at.x, at.y, view.frameBox()) : null;
       const key = o && hasHeroCard(o) ? o.key : null;
       if (key !== pointed) {
         // The card on screen goes out where it stands; a new one comes in.
@@ -1033,7 +1078,7 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
           ? { before: sceneAt(tl, Math.max(0, turn - 1)), alpha: crossfadeAlpha(t - turn) } : null;
         playback.seek(i, t, played);
         let from = typeof fxFrom === 'number' ? fxFrom : i;
-        if (fxFrom === true && played) while (from > 0 && receives(o.replay.steps[from] as BgStep)) from--;
+        if (fxFrom === true && played && bgReplay) while (from > 0 && receives(bgReplay.steps[from] as BgStep)) from--;
         fxAt = fxFrom === false ? null : { step: i, t, from };
         stir();
       },
@@ -1053,7 +1098,7 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
       fx: () => (fx ? { ...fx.world.stats } : null),
       // The x4 measure without particles, the baseline of what they cost.
       fxOff: (off: boolean) => { fxOff = off; },
-      fxEvents: (i: number) => fxEvents(steps.timeline(i), o.replay.steps[i] as BgStep, i, fx?.times)
+      fxEvents: (i: number) => (bgReplay ? fxEvents(steps.timeline(i), bgReplay.steps[i] as BgStep, i, fx?.times) : [])
         .map((e) => ({ effect: e.effect, key: e.key, start: Math.round(e.start), run: e.run ?? '', at: e.place.at, yaw: e.place.yaw })),
     },
   });
