@@ -2,6 +2,8 @@
 import { parseReplay, type CnReplay } from '@hearthpulse/hpr';
 import { describe, expect, it } from 'vitest';
 import { texts } from '../src/i18n/index.ts';
+import { loadStandardCards, namesOf } from '../src/load/pack.ts';
+import type { Fetch } from '../src/load/source.ts';
 import { replayView } from '../src/player/view.ts';
 import { matchLine, segmentsOfConstructed } from '../src/ui/constructed.ts';
 import { turnsOf, turnTarget, whereOf } from '../src/ui/segments.ts';
@@ -76,5 +78,25 @@ describe('a Constructed game in the player', () => {
     expect(matchLine(arena, ru)).toBe('Подземная арена');
     const wild = { ...game, header: { ...game.header, summary: { mode: 'Ranked', gameType: 'GT_RANKED', format: 'FT_WILD' } } };
     expect(matchLine(wild, ru)).toBe('Рейтинговая · Вольный');
+  });
+});
+
+describe('P2l\'s standard/cards.json', () => {
+  const body = '{"CS2_189":{"name":{"ru":"Эльфийская лучница","en":"Elven Archer"},"art":"CS2_189"}}';
+  const fetchFn: Fetch = url => Promise.resolve(url.endsWith('/b/standard/cards.json')
+    ? new Response(body, { headers: { 'content-type': 'application/json' } })
+    : new Response('{}', { status: 404 }));
+  const pack = { baseUrl: '/replay-assets/b/', manifest: { schema: 1, images: {}, standard: { cards: { file: 'standard/cards.json' } } } };
+
+  it('is read from the file the manifest names; its names name the cards', async () => {
+    const cards = await loadStandardCards(pack, fetchFn);
+    expect(cards?.['CS2_189']?.art).toBe('CS2_189');
+    expect(namesOf(cards, 'en')).toEqual({ CS2_189: 'Elven Archer' });
+  });
+
+  it('a pack without it (P2k), or a file outside the pack: none', async () => {
+    expect(await loadStandardCards({ ...pack, manifest: { schema: 1, images: {} } }, fetchFn)).toBeUndefined();
+    expect(await loadStandardCards({ ...pack, manifest: { standard: { cards: { file: '../x.json' } } } }, fetchFn)).toBeUndefined();
+    expect(await loadStandardCards({ ...pack, manifest: { standard: { cards: { file: 'https://evil/x.json' } } } }, fetchFn)).toBeUndefined();
   });
 });

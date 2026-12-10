@@ -1,10 +1,56 @@
-// What a Constructed replay takes from the asset pack, in one place (P4r). Until P2l's pack the Battlegrounds pack has
-// none of the Constructed cards: a card its `cards.json` does not know is never asked of the pack (no 404). Its render
-// (hand, mulligan, Discover, the card being played) comes from the site's CDN as a card the pack lacks always has; its
-// portrait (a minion, a hero, a weapon, a hero power, a secret) is cut out of that CDN render by the card's type. Once
-// the pack knows a card (P2l: art and text on request), its art and render come from the pack as Battlegrounds cards do.
+// What a Constructed replay takes from the asset pack, in one place (P4r). The pack of P2k has none of the Constructed
+// cards; P2l's adds `standard/cards.json` (`manifest.standard`, docs/assets.md "The standard game"): each card's names,
+// stats and its portrait's file in the common `art/` (`art`, null without a picture). A card with a portrait there is
+// drawn with it; any other is never asked of the pack (no 404): its portrait (a minion, a hero, a weapon, a hero power,
+// a secret) is cut out of the site's CDN render of it by the card's type. Whole-card renders (hand, mulligan, Discover,
+// the card being played) are the CDN's in both packs (P2l: "not in the pack").
 import type { CnReplay } from '@hearthpulse/hpr';
-import { artUrl, cdnRenderUrl, type PackInfo } from '../pack.ts';
+import { cdnRenderUrl, type PackInfo } from '../pack.ts';
+import type { CardBook } from '../snapshot.ts';
+
+/** A card of P2l's `standard/cards.json`: what the scene and the player read of it. */
+export interface StandardCard {
+  name?: { ru?: string; en?: string };
+  type?: string;
+  cost?: number;
+  attack?: number;
+  health?: number;
+  /** A weapon's. */
+  durability?: number;
+  mechanics?: string[];
+  /** Its portrait's file in `art/`, without `.webp` (`art.alias` applied); null without a picture. */
+  art?: string | null;
+}
+
+/** P2l's `standard/cards.json` by card id. */
+export type StandardCards = Readonly<Record<string, StandardCard | undefined>>;
+
+/** The file of `standard/cards.json` the manifest names (`standard.cards.file`), or null for a pack without it. */
+export function standardCardsFile(manifest: unknown): string | null {
+  const rec = (v: unknown): Record<string, unknown> | null => (typeof v === 'object' && v !== null && !Array.isArray(v) ? v as Record<string, unknown> : null);
+  const file = rec(rec(rec(manifest)?.standard)?.cards)?.file;
+  return typeof file === 'string' && file.length > 0 ? file : null;
+}
+
+/** A card's portrait file of `standard/cards.json`, when it has one of the format's card ids' shape. */
+export function standardArt(cards: StandardCards, cardId: string): string | null {
+  const art = cards[cardId]?.art;
+  return typeof art === 'string' && /^[A-Za-z0-9_]{1,64}$/.test(art) ? art : null;
+}
+
+/** What the scene compares a card's stats with (the stat colours), from `standard/cards.json`. */
+export function standardBook(cards: StandardCards): CardBook {
+  const book: Record<string, { attack: number; health: number; golden: null; mechanics: readonly string[] }> = {};
+  for (const [id, c] of Object.entries(cards)) {
+    if (!c) continue;
+    const num = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
+    book[id] = {
+      attack: num(c.attack), health: num(c.health ?? c.durability), golden: null,
+      mechanics: Array.isArray(c.mechanics) ? c.mechanics.filter((m): m is string => typeof m === 'string') : [],
+    };
+  }
+  return book;
+}
 
 /** The pack's fields the card textures read, and where a card's portrait comes from when not from `artPattern`. */
 export type TexturePack = Pick<PackInfo, 'base' | 'artPattern' | 'artAlias' | 'artMissing' | 'renders'> & {
@@ -70,19 +116,30 @@ export function cardTypes(replay: CnReplay): Map<string, string> {
 }
 
 /**
- * The pack as a Constructed replay reads it: `known` (the pack's cards.json has the card) decides what the pack holds;
- * the rest goes to the CDN (renders) or is cut out of it (portraits).
+ * The pack as a Constructed replay reads it: `rendered` (the pack has the card's render: a Battlegrounds card of its
+ * cards.json) and `artFile` (its portrait's file in `art/`, P2l) decide what comes from the pack; the rest goes to the
+ * CDN (renders) or is cut out of it (portraits).
  */
-export function constructedPack(pack: TexturePack, known: (cardId: string) => boolean, typeOf: (cardId: string) => string): TexturePack {
+export function constructedPack(
+  pack: TexturePack, rendered: (cardId: string) => boolean, artFile: (cardId: string) => string | null,
+  typeOf: (cardId: string) => string,
+): TexturePack {
   const renders = pack.renders;
   const placeholder = (id: string): boolean => renders?.cdnPlaceholder.has(id) ?? false;
+  const own = (id: string): string | null => artFile(id) ?? (rendered(id) ? id : null);
   return {
     ...pack,
-    artMissing: new MoreMissing(pack.artMissing, (id) => !known(id) && placeholder(id)),
+    artMissing: new MoreMissing(pack.artMissing, (id) => own(id) === null && placeholder(id)),
     renders: renders && {
       ...renders,
-      missing: { ru: new MoreMissing(renders.missing.ru, (id) => !known(id)), en: new MoreMissing(renders.missing.en, (id) => !known(id)) },
+      missing: { ru: new MoreMissing(renders.missing.ru, (id) => !rendered(id)), en: new MoreMissing(renders.missing.en, (id) => !rendered(id)) },
     },
-    artOf: (id) => (known(id) ? artUrl(pack, id) : cdnArtUrl(id, typeOf(id))),
+    artOf: (id) => {
+      const file = own(id);
+      if (file === null) return cdnArtUrl(id, typeOf(id));
+      // The pack's file: `art.alias` names another card's file for some ids (the Battlegrounds cards).
+      const name = pack.artAlias[file] ?? file;
+      return new URL(pack.artPattern.replace('{cardId}', encodeURIComponent(name)), pack.base).href;
+    },
   };
 }

@@ -1,5 +1,5 @@
 import { texts, type Lang, type TextKey, type Texts } from '../i18n/index.ts';
-import { loadCards, loadPack, namesOf, prefetchScene } from '../load/pack.ts';
+import { loadCards, loadPack, loadStandardCards, namesOf, prefetchScene } from '../load/pack.ts';
 import { loadReplay, type ErrorKind, type Fetch, type Loaded, type LoadedReplay, type ReplaySource } from '../load/source.ts';
 import { packRenders, PackError, type CardsJson, type CreateScene, type PackRef, type ReplayScene } from '../scene/index.ts';
 import { readSpeed, writeSpeed } from '../storage.ts';
@@ -272,12 +272,16 @@ class Player {
 
     const cards = await cardsTask;
     if (run !== this.loadRun) return;
+    // A Constructed game's cards: P2l's standard/cards.json when the pack has it (names, portraits, stats; P4r).
+    const standard = replay.value.replay.kind === 'constructed' ? await loadStandardCards(pack.value, fetch) : undefined;
+    if (run !== this.loadRun) return;
     this.setLoading('Player.State.LoadingAssets', 0.7);
     let scene: ReplayScene;
     try {
       scene = await this.config.createScene(this.canvas, {
         pack: pack.value, replay: replay.value.replay, lang: this.config.lang, reducedMotion: this.reduced,
         marks: this.effectiveMarks(false), cards: cards ?? null, strings: { partner: this.t.t('Player.Scene.Partner') },
+        ...(standard && { standardCards: standard }),
       });
     } catch (error) {
       if (run !== this.loadRun) return;
@@ -297,10 +301,14 @@ class Player {
       return;
     }
 
-    this.ready(scene, replay.value, namesOf(cards, this.config.lang), pack.value);
+    // Renders: only the Battlegrounds cards are in the pack (P2l: a standard card's render is the CDN's).
+    const rendered = cards ?? {};
+    this.ready(scene, replay.value, { ...namesOf(cards, this.config.lang), ...namesOf(standard, this.config.lang) }, pack.value,
+      cardId => Object.hasOwn(rendered, cardId));
   }
 
-  private ready(scene: ReplayScene, loaded: LoadedReplay, packNames: Record<string, string>, pack: PackRef): void {
+  private ready(scene: ReplayScene, loaded: LoadedReplay, packNames: Record<string, string>, pack: PackRef,
+    rendered: (cardId: string) => boolean): void {
     clearTimeout(this.loadingTimer);
     this.scene = scene;
     this.names = nameResolver(this.t, packNames, loaded.siteNames);
@@ -358,7 +366,7 @@ class Player {
     const renders = { baseUrl: pack.baseUrl, renders: packRenders(pack.manifest) };
     // A Constructed card the pack does not know (until P2l) is not asked of it: the CDN's card at once (P4r).
     const unknown = { baseUrl: pack.baseUrl, renders: null };
-    const known = (cardId: string): boolean => !view.constructed || Object.hasOwn(packNames, cardId);
+    const known = (cardId: string): boolean => !view.constructed || rendered(cardId);
     this.preview = new HoverPreview(this.doc, this.root, this.canvas, scene,
       cardId => previewSources(cardId, known(cardId) ? renders : unknown, this.config.lang, this.config.cardImageBase),
       this.config.cardImageBase);

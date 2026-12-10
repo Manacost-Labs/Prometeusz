@@ -7,7 +7,7 @@ import { boardTurnAt, choreograph, crossfadeAlpha, receives, sceneAt, type Timel
 import { cardAt, hasHeroCard, pointedAt, type CardSpot } from './hit.ts';
 import { marks as marksOf, type Mark } from './marks.ts';
 import { ConstructedScenes } from './constructed/steps.ts';
-import { ART_MARK, artBox, cardTypes, constructedPack, type TexturePack } from './constructed/looks.ts';
+import { ART_MARK, artBox, cardTypes, constructedPack, standardArt, standardBook, type StandardCards, type TexturePack } from './constructed/looks.ts';
 import type { Obj, SceneState } from './model.ts';
 import { artUrl, CARD_IMAGE_BASE, isRenderUrl, PackError, readPack, RENDER_TEXTURE_WIDTH, renderUrls, type Lang, type PackInfo } from './pack.ts';
 import { fillMasks, type ActorContext } from './render/actors.ts';
@@ -47,6 +47,11 @@ export interface SceneOptions {
   cards?: CardsJson | null;
   /** Words the scene draws, from the player's i18n (`Player.Scene.*`); defaults by `lang`. */
   strings?: { partner?: string };
+  /**
+   * P2l's `standard/cards.json` as the player loaded it, for a Constructed replay (P4r): its cards' portraits come from
+   * the pack's `art/` and their stats colour the numbers. Absent or null: none (portraits from the CDN, all stats white).
+   */
+  standardCards?: StandardCards | null;
 }
 export type { SceneEvent };
 export interface ReplayScene {
@@ -621,7 +626,10 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
   const goldenOf = (id: string): string => cards[id]?.golden ?? id;
   // The pack as the replay's cards read it: a Constructed card the pack does not know is not asked of it (P4r).
   const types = isConstructed(o.replay) ? cardTypes(o.replay) : new Map<string, string>();
-  const texPack: TexturePack = constructed ? constructedPack(pack, (id) => cards[id] !== undefined, (id) => types.get(id) ?? '') : pack;
+  const standard: StandardCards = constructed && typeof o.standardCards === 'object' && o.standardCards !== null && !Array.isArray(o.standardCards)
+    ? o.standardCards : {};
+  const texPack: TexturePack = constructed
+    ? constructedPack(pack, (id) => cards[id] !== undefined, (id) => standardArt(standard, id), (id) => types.get(id) ?? '') : pack;
   const nameOf = (id: string): string => cards[id]?.name?.[o.lang] ?? cards[id]?.name?.ru ?? '';
   /**
    * A fixed texture for what is built: loaded at once, or for the warm-up's `group` only named (loaded at once when the
@@ -786,7 +794,8 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
   let steps: SceneSteps;
   try {
     // The probes first: they name the textures, and the first step's start loading while the particles come.
-    steps = sceneSteps(o.replay, cards);
+    // A Constructed game's stats are compared with P2l's card data (the Battlegrounds cards.json knows none of them).
+    steps = sceneSteps(o.replay, constructed && Object.keys(standard).length > 0 ? standardBook(standard) : cards);
     if (steps.count > 0) firstGroups = stateGroups(steps.snapshot(0), new Set<string>());
     const warmProbes = probes();
     view.probe?.(warmProbes);
