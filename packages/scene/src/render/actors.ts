@@ -25,6 +25,11 @@ export interface ActorContext {
   art(cardId: string): THREE.Texture;
   /** Card render (hand, choice, tavern spell) or the stand-in. */
   render(cardId: string): THREE.Texture;
+  /**
+   * A card back (the opponent's hand, the decks of a Constructed table, P4r): the pack's `card.back` image once P2l has
+   * one, else the scene's own; absent: the dark stand-in of a card without a picture.
+   */
+  back?: () => THREE.Texture;
   /** Flat images of the pack (`images` keys), null when absent. */
   image(key: string): THREE.Texture | null;
   /** Golden card id of a normal card (for renders). */
@@ -1233,6 +1238,8 @@ class FlatActor extends Actor {
     if (this.kind === 'trinket' || this.kind === 'leader' || this.kind === 'weapon') tex = this.ctx.art(o.cardId);
     // A counter's disc: the dark slot of a card without a picture.
     else if (this.kind === 'counter') tex = this.ctx.art('');
+    // A card of a Constructed table without its face: a card back (P4r).
+    else if (this.kind === 'hand' && o.cardId === '' && o.side !== null && this.ctx.back) tex = this.ctx.back();
     else tex = this.ctx.render(o.golden ? this.ctx.goldenOf(o.cardId) : o.cardId);
     const u = this.mat.uniforms.map;
     if (u) u.value = tex;

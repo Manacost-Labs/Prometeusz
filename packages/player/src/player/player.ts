@@ -347,8 +347,12 @@ class Player {
       scene.on('waiting', detail => { this.onWaiting(detail === 'start'); }),
     );
     const renders = { baseUrl: pack.baseUrl, renders: packRenders(pack.manifest) };
+    // A Constructed card the pack does not know (until P2l) is not asked of it: the CDN's card at once (P4r).
+    const unknown = { baseUrl: pack.baseUrl, renders: null };
+    const known = (cardId: string): boolean => !view.constructed || Object.hasOwn(packNames, cardId);
     this.preview = new HoverPreview(this.doc, this.root, this.canvas, scene,
-      cardId => previewSources(cardId, renders, this.config.lang, this.config.cardImageBase), this.config.cardImageBase);
+      cardId => previewSources(cardId, known(cardId) ? renders : unknown, this.config.lang, this.config.cardImageBase),
+      this.config.cardImageBase);
     if (loaded.replay.truncated) this.showBanner();
 
     this.cover.replaceChildren();

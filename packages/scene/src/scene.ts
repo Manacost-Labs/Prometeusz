@@ -7,6 +7,7 @@ import { boardTurnAt, choreograph, crossfadeAlpha, receives, sceneAt, type Timel
 import { cardAt, hasHeroCard, pointedAt, type CardSpot } from './hit.ts';
 import { marks as marksOf, type Mark } from './marks.ts';
 import { ConstructedScenes } from './constructed/steps.ts';
+import { ART_MARK, artBox, cardTypes, constructedPack, type TexturePack } from './constructed/looks.ts';
 import type { Obj, SceneState } from './model.ts';
 import { artUrl, CARD_IMAGE_BASE, isRenderUrl, PackError, readPack, RENDER_TEXTURE_WIDTH, renderUrls, type Lang, type PackInfo } from './pack.ts';
 import { fillMasks, type ActorContext } from './render/actors.ts';
@@ -244,7 +245,6 @@ export function sceneSteps(replay: AnyReplay, cards?: CardBook): SceneSteps {
   return isConstructed(replay) ? new ConstructedScenes(replay, cards) : new StepScenes(replay, cards);
 }
 
-type TexturePack = Pick<PackInfo, 'base' | 'artPattern' | 'artAlias' | 'artMissing' | 'renders'>;
 
 /**
  * The actor templates the replay's frames draw (review P2d m6): the scene downloads only their meshes. Each frame's
@@ -285,12 +285,12 @@ export function textureUrls(state: SceneState, pack: TexturePack, goldenOf: (id:
   const out = new Set<string>();
   for (const o of Object.values(state.objects)) {
     // The heroes a reroll of the hero choice turned into others show in its step too.
-    for (const h of o.history ?? []) if (validCardId(h.cardId) && !pack.artMissing.has(h.cardId)) out.add(artUrl(pack, h.cardId));
+    for (const h of o.history ?? []) if (validCardId(h.cardId) && !pack.artMissing.has(h.cardId)) out.add(pack.artOf?.(h.cardId) ?? artUrl(pack, h.cardId));
     if (!o.cardId || !validCardId(o.cardId)) continue;
     if (o.kind === 'hand' || o.kind === 'choice' || o.kind === 'spell') {
       const first = renderUrls(pack, o.golden ? goldenOf(o.cardId) : o.cardId, lang)[0];
       if (first) out.add(first);
-    } else if (!pack.artMissing.has(o.cardId)) out.add(artUrl(pack, o.cardId));
+    } else if (!pack.artMissing.has(o.cardId)) out.add(pack.artOf?.(o.cardId) ?? artUrl(pack, o.cardId));
   }
   return [...out];
 }
@@ -310,6 +310,77 @@ function prepare(t: THREE.Texture, clamp: readonly [boolean, boolean] = [false, 
   t.wrapT = clamp[1] ? THREE.ClampToEdgeWrapping : THREE.RepeatWrapping;
   t.anisotropy = 4;
   return t;
+}
+
+/** The portrait cut out of a CDN render (`constructed/looks.ts`), 256 px square; the bitmap is flipped (`BITMAP_OPTIONS`). */
+async function cutBitmap(image: ImageBitmap, url: string): Promise<ImageBitmap> {
+  const box = artBox(url, image.width, image.height);
+  if (!box) return image;
+  const y = image.height - box.y - box.side;
+  const out = await createImageBitmap(image, Math.round(box.x), Math.round(Math.max(0, y)), Math.round(box.side), Math.round(box.side),
+    { resizeWidth: 256, resizeHeight: 256, resizeQuality: 'high' });
+  image.close();
+  return out;
+}
+
+/** The same without ImageBitmaps: the picture drawn into a canvas. */
+function cutImage(t: THREE.Texture, url: string): THREE.Texture {
+  const image = t.image as (CanvasImageSource & { width: number; height: number }) | null;
+  const box = image ? artBox(url, image.width, image.height) : null;
+  if (!image || !box) return t;
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 256;
+  c.getContext('2d')?.drawImage(image, box.x, box.y, box.side, box.side, 0, 0, 256, 256);
+  t.dispose();
+  return new THREE.CanvasTexture(c);
+}
+
+/**
+ * The scene's own card back until the pack has one (P4r, `card.back`): a purple card with a gold rim and a round emblem,
+ * in a card render's footprint (pack renders: x 4-91 %, y 8-89 %) so it sits as the cards beside it.
+ */
+function cardBack(): THREE.Texture {
+  const w = 360;
+  const h = 546;
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  const g = c.getContext('2d');
+  if (g) {
+    const [x0, y0, x1, y1] = [0.05 * w, 0.09 * h, 0.9 * w, 0.88 * h];
+    const r = 22;
+    const round = (inset: number): void => {
+      g.beginPath();
+      g.roundRect(x0 + inset, y0 + inset, x1 - x0 - 2 * inset, y1 - y0 - 2 * inset, Math.max(4, r - inset));
+    };
+    const fill = g.createRadialGradient(w / 2, h / 2, 10, w / 2, h / 2, h / 2);
+    fill.addColorStop(0, '#5a3d8f');
+    fill.addColorStop(1, '#22163f');
+    round(0);
+    g.fillStyle = fill;
+    g.fill();
+    g.lineWidth = 12;
+    g.strokeStyle = '#c99a3e';
+    round(6);
+    g.stroke();
+    g.lineWidth = 3;
+    g.strokeStyle = '#f1d27e';
+    round(20);
+    g.stroke();
+    g.beginPath();
+    g.arc(w / 2, h / 2, 62, 0, Math.PI * 2);
+    g.fillStyle = '#2d1f52';
+    g.fill();
+    g.lineWidth = 8;
+    g.strokeStyle = '#d9ab49';
+    g.stroke();
+    g.beginPath();
+    g.arc(w / 2, h / 2, 28, 0, Math.PI * 2);
+    g.fillStyle = '#d9ab49';
+    g.fill();
+  }
+  return prepare(new THREE.CanvasTexture(c), [true, true]);
 }
 
 /** The dark slot of a card: with the card's name when it has no art (design.md §Э1), without while its art loads. */
@@ -548,6 +619,9 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
     throw e;
   }
   const goldenOf = (id: string): string => cards[id]?.golden ?? id;
+  // The pack as the replay's cards read it: a Constructed card the pack does not know is not asked of it (P4r).
+  const types = isConstructed(o.replay) ? cardTypes(o.replay) : new Map<string, string>();
+  const texPack: TexturePack = constructed ? constructedPack(pack, (id) => cards[id] !== undefined, (id) => types.get(id) ?? '') : pack;
   const nameOf = (id: string): string => cards[id]?.name?.[o.lang] ?? cards[id]?.name?.ru ?? '';
   /**
    * A fixed texture for what is built: loaded at once, or for the warm-up's `group` only named (loaded at once when the
@@ -568,11 +642,13 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
     let t: THREE.Texture;
     if (bitmaps) {
       // Card renders at about the width they are seen at, not the pack's 512: half the GPU memory (review P2c m8).
-      t = new THREE.Texture(await bitmaps.load(url, isRenderUrl(pack, url) ? RENDER_TEXTURE_WIDTH : undefined));
+      const image = await bitmaps.load(url, isRenderUrl(pack, url) ? RENDER_TEXTURE_WIDTH : undefined);
+      t = new THREE.Texture(url.includes(ART_MARK) ? await cutBitmap(image, url) : image);
       t.flipY = false;
       t.needsUpdate = true;
     } else {
       t = await loader.loadAsync(url);
+      if (url.includes(ART_MARK)) t = cutImage(t, url);
     }
     // A picture of a scene that let go (dispose, or a rejected createScene whose canvas another scene now uses) never
     // reaches the GPU (review m15, QA Q9).
@@ -584,7 +660,8 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
   };
   const cardPictures = refusingBareArt({ load: decodeCard, dispose: freeTexture }, (t) => t.image as { width: number; height: number }, CARD_IMAGE_BASE);
   const loadCard = async (url: string): Promise<THREE.Texture> => {
-    const t = await cardPictures.load(url);
+    // A portrait cut out of a CDN render takes the bare art whole: no refusal (P4r).
+    const t = url.includes(ART_MARK) ? await decodeCard(url) : await cardPictures.load(url);
     prepare(t, [true, true]);
     upload(t);
     return t;
@@ -592,9 +669,9 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
   const cache = new TextureCache<THREE.Texture>({ load: loadCard, dispose: freeTexture }, TEXTURE_CAPACITY);
   const cardTextures = new CardTextures<THREE.Texture>({
     cache,
-    artUrl: (id) => artUrl(pack, id),
-    renderUrls: (id) => renderUrls(pack, id, o.lang),
-    artMissing: pack.artMissing,
+    artUrl: (id) => texPack.artOf?.(id) ?? artUrl(texPack, id),
+    renderUrls: (id) => renderUrls(texPack, id, o.lang),
+    artMissing: texPack.artMissing,
     standIn: (name, render) => (render ? standIn(name, 360, 546, true) : standIn(name, 256, 256, false)),
     nameOf,
     arrived: () => { redraw(); },
@@ -602,6 +679,8 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
     dispose: freeTexture,
   });
 
+  // The card back, made once (the pack's `card.back` image when P2l has it).
+  let back: THREE.Texture | null = null;
   const texts = new Map<string, (NonNullable<ReturnType<NonNullable<ActorContext['text']>>> & { url: string }) | null>();
   const text = (key: string, group: string | null): ReturnType<NonNullable<ActorContext['text']>> => {
     let entry = texts.get(key);
@@ -622,6 +701,7 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
     partnerWord: partnerWord(o.strings, o.lang),
     art: (cardId) => cardTextures.art(cardId),
     render: (cardId) => cardTextures.render(cardId),
+    back: () => (back ??= image('card.back') ?? cardBack()),
     image,
     goldenOf,
     heroOf: skinHero(cards),
@@ -653,6 +733,7 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
     cache.clear();
     cardTextures.dispose();
     for (const t of fixed.all()) freeTexture(t);
+    back?.dispose();
     digits.texture.dispose();
     disposeKit(kit);
   };
@@ -816,7 +897,7 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
     return keysOf(names);
   };
   const preload = (i: number): void => {
-    cache.preload(aheadUrls(steps, i, pack, goldenOf, o.lang));
+    cache.preload(aheadUrls(steps, i, texPack, goldenOf, o.lang));
   };
   // When the last step without animation was shown (ms): another one soon after it is a drag along the timeline.
   let stillAt = -Infinity;
@@ -930,7 +1011,7 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
 
   // The first step's textures before the scene is shown (AC8: on screen within 3 s; then what has loaded). The other
   // tables, screens and the particles load after it (P4g).
-  const first = steps.count > 0 ? textureUrls(steps.snapshot(0), pack, goldenOf, o.lang) : [];
+  const first = steps.count > 0 ? textureUrls(steps.snapshot(0), texPack, goldenOf, o.lang) : [];
   const firstFixed = steps.count > 0 ? stepTextures(0, false) : [];
   let wait: ReturnType<typeof setTimeout> | undefined;
   const settled = await Promise.race([
@@ -1084,7 +1165,7 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
       },
       // With every table, screen and particle texture (they load after the first step, P4g).
       load: (urls: string[]) => Promise.all([...urls.map((u) => cache.get(u)), fixed.load(keysOf(groups.keys()))]).then(() => undefined),
-      textureUrls: (i: number) => textureUrls(steps.snapshot(i), pack, goldenOf, o.lang),
+      textureUrls: (i: number) => textureUrls(steps.snapshot(i), texPack, goldenOf, o.lang),
       cachedUrls: () => cache.keys(),
       // GPU bytes of the cached card textures, mipmaps counted (review P2c m8).
       cardTextureBytes: () => cache.keys().reduce((sum, u) => {
