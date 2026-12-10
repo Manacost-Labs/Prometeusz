@@ -1,21 +1,19 @@
-import type { BgFrame } from '@hearthpulse/hpr';
 import { texts, type Lang, type TextKey, type Texts } from '../i18n/index.ts';
 import { loadCards, loadPack, namesOf, prefetchScene } from '../load/pack.ts';
 import { loadReplay, type ErrorKind, type Fetch, type Loaded, type LoadedReplay, type ReplaySource } from '../load/source.ts';
 import { packRenders, PackError, type CardsJson, type CreateScene, type PackRef, type ReplayScene } from '../scene/index.ts';
 import { readSpeed, writeSpeed } from '../storage.ts';
-import { captionOf, nameResolver, type Caption, type NameOf } from '../ui/caption.ts';
+import { nameResolver, type NameOf } from '../ui/caption.ts';
 import { Panel, type LayoutMode } from '../ui/controls.ts';
 import { icon, mdiAlertOutline, mdiClose, mdiFileUploadOutline } from '../ui/icons.ts';
 import { commandOf, isTextField, type Command } from '../ui/keys.ts';
 import { HoverPreview, previewSources } from '../ui/preview.ts';
-import {
-  eliminationsOf, segmentAt, segmentsOf, segmentTarget, timelineValueText, turnsOf, turnTarget, whereOf, type Segment, type Turn,
-} from '../ui/segments.ts';
+import { segmentAt, segmentTarget, timelineValueText, turnTarget, whereOf, type Segment, type Turn } from '../ui/segments.ts';
 import { errorCard, errorView, stateCard, type ErrorAction } from '../ui/states.ts';
 import { PreviewFollow } from '../ui/preview-follow.ts';
 import { Playback, realClock, type PlaybackState } from './playback.ts';
 import { faster, slower, type Speed } from './speed.ts';
+import { replayView, type ReplayView } from './view.ts';
 
 // One player in one element: loads the replay and the pack, shows the loading, error and empty states (AC13), and
 // once the scene is up drives it with the panel, the timeline and the keyboard (AC12).
@@ -72,6 +70,10 @@ class Player {
   private readonly frameBox: HTMLElement;
   private canvas: HTMLCanvasElement;
   private readonly banner: HTMLElement;
+  /** A Constructed game's mode and format over the board's corner (P4r). */
+  private readonly matchBadge: HTMLElement;
+  /** A Constructed game's end: "Победа" / "Поражение" over the board until P2l's end screen (P4r). */
+  private readonly endCard: HTMLElement;
   private readonly cover: HTMLElement;
   private readonly alert: HTMLElement;
   private readonly panelHost: HTMLElement;
@@ -93,7 +95,7 @@ class Player {
   private panel: Panel | undefined;
   private preview: HoverPreview | undefined;
   private unsubscribe: (() => void)[] = [];
-  private frames: BgFrame[] = [];
+  private view: ReplayView | undefined;
   private segments: Segment[] = [];
   private turns: Turn[] = [];
   private readonly canFullscreen: boolean;
@@ -140,12 +142,19 @@ class Player {
     this.banner.className = 'hp-banner';
     this.banner.hidden = true;
     this.banner.setAttribute('role', 'status');
+    this.matchBadge = doc.createElement('div');
+    this.matchBadge.className = 'hp-match';
+    this.matchBadge.hidden = true;
+    this.endCard = doc.createElement('div');
+    this.endCard.className = 'hp-end';
+    this.endCard.hidden = true;
+    this.endCard.setAttribute('aria-hidden', 'true');
     this.cover = doc.createElement('div');
     this.cover.className = 'hp-cover';
     this.alert = doc.createElement('div');
     this.alert.className = 'hp-alert';
     this.alert.setAttribute('role', 'alert');
-    this.frameBox.append(this.canvas, this.banner);
+    this.frameBox.append(this.canvas, this.matchBadge, this.endCard, this.banner);
     this.stage.append(this.frameBox, this.cover, this.alert);
 
     this.panelHost = doc.createElement('div');
@@ -294,13 +303,17 @@ class Player {
   private ready(scene: ReplayScene, loaded: LoadedReplay, packNames: Record<string, string>, pack: PackRef): void {
     clearTimeout(this.loadingTimer);
     this.scene = scene;
-    this.frames = loaded.replay.steps.map(s => s.frame);
     this.names = nameResolver(this.t, packNames, loaded.siteNames);
-    this.segments = segmentsOf(this.frames, this.t, this.names);
-    this.turns = turnsOf(this.segments);
+    const view = replayView(loaded.replay, this.t, this.names);
+    this.view = view;
+    this.segments = view.segments;
+    this.turns = view.turns;
+    this.root.dataset['kind'] = view.constructed ? 'constructed' : 'battlegrounds';
+    this.matchBadge.textContent = view.match;
+    this.matchBadge.hidden = view.match === '';
     const setup = {
-      segments: this.segments, turns: this.turns, eliminations: eliminationsOf(this.frames, this.names, this.t),
-      count: this.frames.length, canFullscreen: this.canFullscreen,
+      segments: this.segments, turns: this.turns, eliminations: view.eliminations,
+      count: view.count, canFullscreen: this.canFullscreen, constructed: view.constructed,
     };
     this.panel = new Panel(this.doc, setup, this.t, {
       toggle: () => { this.run('toggle', false); },
@@ -420,6 +433,10 @@ class Player {
     }
 
     this.banner.hidden = true;
+    this.matchBadge.hidden = true;
+    this.endCard.hidden = true;
+    delete this.root.dataset['kind'];
+    this.view = undefined;
   }
 
   /** A call into the scene outside `show`: a scene that throws there gives the unforeseen card, not a page error. */
@@ -545,12 +562,20 @@ class Player {
     const panel = this.panel;
     if (!playback || !panel) return;
     const state = playback.state;
-    const frame = this.frames[state.step];
-    if (!frame) return;
-    const caption: Caption = captionOf(frame, this.frames.length, this.t, this.names);
+    const view = this.view;
+    const caption = view?.caption(state.step);
+    if (!view || !caption) return;
     const segment = this.segments[segmentAt(this.segments, state.step)];
+    // A Constructed game's end shows its result once the step is on the table (not while it plays in).
+    const end = state.animating ? null : view.end(state.step);
+    this.endCard.hidden = end === null;
+    if (end) {
+      this.endCard.textContent = end.text;
+      this.endCard.dataset['won'] = String(end.won);
+    }
+
     panel.update({
-      step: state.step, count: this.frames.length, playing: state.playing, atEnd: playback.atEnd, speed: state.speed,
+      step: state.step, count: view.count, playing: state.playing, atEnd: playback.atEnd, speed: state.speed,
       marks: this.marks, caption, valueText: timelineValueText(caption.spoken, this.segments, state.step), mode: this.mode,
       where: whereOf(segment, this.t, false), whereShort: whereOf(segment, this.t, true), fullscreen: this.isFullscreen(),
     });

@@ -56,7 +56,7 @@ export class TimelineBar {
       span.style.left = `${(segment.first / count) * 100}%`;
       span.style.width = `${((segment.last - segment.first + 1) / count) * 100}%`;
       const entry: (typeof this.spans)[number] = { segment, element: span };
-      if (segment.phase === 'Shop') {
+      if (segment.phase === 'Shop' || segment.phase === 'Turn') {
         const label = doc.createElement('span');
         label.className = 'hp-seg__label';
         label.textContent = segment.label;

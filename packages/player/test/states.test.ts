@@ -41,7 +41,9 @@ describe('the replay', () => {
     ['a Duos replay (format 5)', fixture('duos-partner.web.hpr'), 'ok'],
     ['not an .hpr', 'Just some text\nthat is not a replay\n', 'not-replay'],
     ['an empty file', '', 'not-replay'],
-    ['Constructed', 'HPR4\n{"kind":"constructed","events":1}\nT 1 0\n', 'constructed'],
+    // P4r: a Constructed game plays; one without a card is a file without steps.
+    ['a Constructed replay', fixture('synthetic-constructed.hpr'), 'ok'],
+    ['Constructed without a step', 'HPR4\n{"kind":"constructed","events":1}\nT 1 0\n', 'no-steps'],
     ['HPR3 Battlegrounds (no steps)', `HPR3\n${bg}\nT 1 0\n`, 'no-steps'],
     ['HPR1', `HPR1\n${bg}\n`, 'unsupported'],
     ['HPR7', `HPR7\n${bg}\n`, 'unsupported'],
@@ -219,7 +221,7 @@ describe('a replay of the site (?id=)', () => {
     ['503 from the proxy', () => new Response('<html>busy</html>', { status: 503 }), 'network'],
     ['200 that is not JSON', () => new Response('<html></html>'), 'network'],
     ['200 without the text', () => json({ id }), 'network'],
-    ['Constructed', () => json({ ...answer, kind: 'constructed', text: 'HPR4\n{"kind":"constructed","events":1}\n' }), 'constructed'],
+    ['Constructed without a step', () => json({ ...answer, kind: 'constructed', text: 'HPR4\n{"kind":"constructed","events":1}\n' }), 'no-steps'],
   ])('%s → %s', async (_, respond, expected) => {
     expect(errorOf(await loadReplay({ kind: 'site', id }, server({ [url]: respond })))).toBe(expected);
   });

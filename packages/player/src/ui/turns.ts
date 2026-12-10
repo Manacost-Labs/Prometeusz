@@ -1,6 +1,6 @@
 import type { Texts } from '../i18n/index.ts';
 import { icon, mdiHeart, mdiSwordCross } from './icons.ts';
-import { kindOf, type Elimination, type Segment, type Turn } from './segments.ts';
+import { kindOf, resultKey, type Elimination, type Segment, type Turn } from './segments.ts';
 
 // The list of turns (P4p): each turn's tavern and combat as buttons, the combat's result, opponent and our health after
 // it, the heroes out that turn; a pick goes to the segment's first step. Like the chapters of a video player.
@@ -99,8 +99,21 @@ export class TurnList {
       case 'Start':
         b.append(text('hp-turns__name', t.t('Player.Phase.Start')));
         break;
+      case 'Mulligan':
+        b.append(text('hp-turns__name', t.t('Player.Phase.Mulligan')));
+        break;
+      case 'Turn': {
+        // Constructed (P4r): whose turn and what was played in it.
+        const who = t.t(segment.side === 'O' ? 'Player.Cn.Theirs' : 'Player.Cn.Yours');
+        const played = segment.played ?? [];
+        b.append(text('hp-turns__result', who),
+          text('hp-turns__opponent', played.length > 0 ? played.join(', ') : t.t('Player.Cn.NothingPlayed')));
+        b.setAttribute('aria-label', segment.tooltip);
+        break;
+      }
       case 'End':
-        b.append(text('hp-turns__name', t.t('Player.Where.End', t.place(segment.place ?? 0))));
+        b.append(text('hp-turns__name', segment.place === undefined
+          ? t.t('Player.Where.CnEnd', t.t(resultKey(segment.result))) : t.t('Player.Where.End', t.place(segment.place))));
         break;
       case 'Shop':
         b.append(text('hp-turns__name', t.t('Player.Turns.Shop', segment.tier ?? 1)));
