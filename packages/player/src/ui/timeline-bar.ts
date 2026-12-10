@@ -1,12 +1,15 @@
 import type { Texts } from '../i18n/index.ts';
-import { icon, mdiFlagCheckered, mdiSwordCross } from './icons.ts';
-import type { Segment } from './segments.ts';
+import { icon, mdiFlagCheckered, mdiSkull, mdiSwordCross } from './icons.ts';
+import { kindOf, type Elimination, type Segment } from './segments.ts';
 
 // The timeline (design.md §П2): spans by step count, combats by result, a position line; click or drag to go to a
-// step. A `role="slider"` row, so the keyboard reaches it too.
+// step. A `role="slider"` row, so the keyboard reaches it too. Under the spans a skull at each step where the
+// leaderboard shows a hero out (P4p); the hover tip names them.
 
 /** A press that moves farther than this is a drag (scrubbing), not a click. */
 const DRAG_PX = 4;
+/** The pointer this close to a skull names its heroes. */
+const OUT_PX = 8;
 
 export interface TimelineEvents {
   /** Dragging: show this step as it stands, playback held. */
@@ -24,11 +27,16 @@ export class TimelineBar {
   private current = -1;
   private press: { x: number; dragging: boolean; step: number } | undefined;
   private readonly segments: readonly Segment[];
+  private readonly eliminations: readonly Elimination[];
   private readonly count: number;
   private readonly events: TimelineEvents;
+  private readonly t: Texts;
 
-  constructor(doc: Document, segments: readonly Segment[], count: number, t: Texts, events: TimelineEvents) {
+  constructor(doc: Document, segments: readonly Segment[], eliminations: readonly Elimination[], count: number, t: Texts,
+    events: TimelineEvents) {
     this.segments = segments;
+    this.eliminations = eliminations;
+    this.t = t;
     this.count = count;
     this.events = events;
     const root = doc.createElement('div');
@@ -62,6 +70,12 @@ export class TimelineBar {
 
       track.append(span);
       this.spans.push(entry);
+    }
+
+    for (const out of eliminations) {
+      const mark = icon(doc, mdiSkull, 12, 'hp-timeline__out');
+      mark.style.left = `${((out.step + 0.5) / count) * 100}%`;
+      track.append(mark);
     }
 
     this.hover = doc.createElement('div');
@@ -157,7 +171,13 @@ export class TimelineBar {
     this.hover.style.left = `${x}px`;
     const segment = this.segments.find(s => step >= s.first && step <= s.last);
     if (!segment) return;
-    this.tip.textContent = segment.tooltip;
+    // A skull within a few pixels of the pointer adds who went out there.
+    const out = this.eliminations
+      .filter(e => Math.abs(((e.step + 0.5) / this.count) * box.width - x) <= OUT_PX)
+      .flatMap(e => e.heroes);
+    this.tip.textContent = out.length > 0
+      ? `${segment.tooltip} · ${this.t.t('Player.Timeline.Eliminated', out.join(', '))}`
+      : segment.tooltip;
     this.tip.hidden = false;
     const half = this.tip.offsetWidth / 2;
     this.tip.style.left = `${Math.min(Math.max(x, half), Math.max(half, box.width - half))}px`;
@@ -167,10 +187,4 @@ export class TimelineBar {
     this.hover.hidden = true;
     this.tip.hidden = true;
   };
-}
-
-function kindOf(segment: Segment): string {
-  if (segment.phase !== 'Combat') return segment.phase.toLowerCase();
-  const result: Record<string, string> = { WIN: 'won', LOSS: 'lost', TIE: 'tie' };
-  return segment.result ? result[segment.result] ?? 'open' : 'open';
 }

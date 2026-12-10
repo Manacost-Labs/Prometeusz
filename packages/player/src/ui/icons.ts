@@ -1,10 +1,10 @@
 // Material Design Icons (@mdi/js, Apache-2.0): only the paths in use, as inline SVG (no icon font).
 export {
-  mdiAlertCircleOutline, mdiAlertOutline, mdiCardsOutline, mdiClose, mdiCrosshairs, mdiFileAlertOutline,
-  mdiFileCancelOutline, mdiFileDownloadOutline, mdiFileQuestionOutline, mdiFileUploadOutline, mdiFlagCheckered,
-  mdiFolderOpenOutline, mdiFolderZipOutline, mdiHistory, mdiImageOffOutline, mdiKeyboardOutline, mdiLinkVariantOff,
-  mdiMonitorOff, mdiPause, mdiPlay, mdiReplay, mdiSkipNext, mdiSkipPrevious, mdiStepBackward, mdiStepForward,
-  mdiSwordCross, mdiWifiOff,
+  mdiAlertCircleOutline, mdiAlertOutline, mdiCardsOutline, mdiChevronDown, mdiChevronLeft, mdiChevronRight, mdiClose,
+  mdiCrosshairs, mdiFileAlertOutline, mdiFileCancelOutline, mdiFileDownloadOutline, mdiFileQuestionOutline,
+  mdiFileUploadOutline, mdiFlagCheckered, mdiFolderOpenOutline, mdiFolderZipOutline, mdiFullscreen, mdiFullscreenExit,
+  mdiHeart, mdiHistory, mdiImageOffOutline, mdiKeyboardOutline, mdiLinkVariantOff, mdiMonitorOff, mdiPause, mdiPlay,
+  mdiReplay, mdiSkipNext, mdiSkipPrevious, mdiSkull, mdiStepBackward, mdiStepForward, mdiSwordCross, mdiWifiOff,
 } from '@mdi/js';
 
 const SVG = 'http://www.w3.org/2000/svg';

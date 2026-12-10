@@ -9,7 +9,9 @@ import { Panel, type LayoutMode } from '../ui/controls.ts';
 import { icon, mdiAlertOutline, mdiClose, mdiFileUploadOutline } from '../ui/icons.ts';
 import { commandOf, isTextField, type Command } from '../ui/keys.ts';
 import { HoverPreview, previewSources } from '../ui/preview.ts';
-import { segmentsOf, segmentTarget, timelineValueText, type Segment } from '../ui/segments.ts';
+import {
+  eliminationsOf, segmentAt, segmentsOf, segmentTarget, timelineValueText, turnsOf, turnTarget, whereOf, type Segment, type Turn,
+} from '../ui/segments.ts';
 import { errorCard, errorView, stateCard, type ErrorAction } from '../ui/states.ts';
 import { PreviewFollow } from '../ui/preview-follow.ts';
 import { Playback, realClock, type PlaybackState } from './playback.ts';
@@ -47,6 +49,8 @@ type State = 'empty' | 'loading' | 'ready' | 'error';
 const LOADING_DELAY_MS = 160;
 /** A step that waits for its textures this long (ms) shows the loading card (QA P4g Q2, decision of the coordinator). */
 export const WAITING_CARD_MS = 300;
+/** In full screen, while playing, the pointer over the board hides after this long without moving (ms). */
+const IDLE_MS = 2500;
 
 export function createPlayer(element: HTMLElement, config: PlayerConfig): PlayerHandle {
   const player = new Player(element, config);
@@ -91,6 +95,10 @@ class Player {
   private unsubscribe: (() => void)[] = [];
   private frames: BgFrame[] = [];
   private segments: Segment[] = [];
+  private turns: Turn[] = [];
+  private readonly canFullscreen: boolean;
+  private idleTimer: ReturnType<typeof setTimeout> | undefined;
+  private lastMove = 0;
   private names: NameOf;
   private reduced: boolean;
   private marks: boolean;
@@ -121,6 +129,7 @@ class Player {
     this.root.setAttribute('role', 'region');
     this.root.setAttribute('aria-label', this.t.t('Player.Name'));
     this.root.dataset['flow'] = String(this.flow);
+    this.canFullscreen = doc.fullscreenEnabled && typeof this.root.requestFullscreen === 'function';
 
     this.stage = doc.createElement('div');
     this.stage.className = 'hp-stage';
@@ -154,6 +163,8 @@ class Player {
     this.stage.addEventListener('pointerdown', this.onStagePointer);
     doc.addEventListener('keydown', this.onKeyDown, true);
     doc.addEventListener('keyup', this.onKeyUp, true);
+    doc.addEventListener('fullscreenchange', this.onFullscreen);
+    this.root.addEventListener('pointermove', this.onPointerMove);
     this.motion?.addEventListener('change', this.onMotion);
     this.observer = new ResizeObserver(() => { this.layout(); });
     this.observer.observe(this.root);
@@ -167,11 +178,15 @@ class Player {
   destroy(): void {
     this.loadRun++;
     clearTimeout(this.loadingTimer);
+    clearTimeout(this.idleTimer);
+    if (this.isFullscreen()) void this.doc.exitFullscreen().catch(() => undefined);
     this.teardownScene();
     this.observer.disconnect();
     this.stage.removeEventListener('pointerdown', this.onStagePointer);
     this.doc.removeEventListener('keydown', this.onKeyDown, true);
     this.doc.removeEventListener('keyup', this.onKeyUp, true);
+    this.doc.removeEventListener('fullscreenchange', this.onFullscreen);
+    this.root.removeEventListener('pointermove', this.onPointerMove);
     this.motion?.removeEventListener('change', this.onMotion);
     this.root.remove();
   }
@@ -282,13 +297,22 @@ class Player {
     this.frames = loaded.replay.steps.map(s => s.frame);
     this.names = nameResolver(this.t, packNames, loaded.siteNames);
     this.segments = segmentsOf(this.frames, this.t, this.names);
-    this.panel = new Panel(this.doc, this.segments, this.frames.length, this.t, {
+    this.turns = turnsOf(this.segments);
+    const setup = {
+      segments: this.segments, turns: this.turns, eliminations: eliminationsOf(this.frames, this.names),
+      count: this.frames.length, canFullscreen: this.canFullscreen,
+    };
+    this.panel = new Panel(this.doc, setup, this.t, {
       toggle: () => { this.run('toggle', false); },
       back: () => { this.run('back', false); },
       forward: () => { this.run('forward', false); },
       segmentBack: () => { this.run('segment-back', false); },
       segmentForward: () => { this.run('segment-forward', false); },
+      turnBack: () => { this.run('turn-back', false); },
+      turnForward: () => { this.run('turn-forward', false); },
       speed: speed => { this.playback?.setSpeed(speed); },
+      fullscreen: () => { this.toggleFullscreen(); },
+      seek: step => { this.playback?.seek(step); },
       marks: on => {
         this.marks = on;
         this.marksChosen = true;
@@ -469,9 +493,13 @@ class Player {
       this.render();
     }
 
+    // In full screen the root has the screen's height, a flowing one too.
+    const flow = this.flow && !this.isFullscreen();
     const stageWidth = this.stage.clientWidth;
-    if (this.flow) this.stage.style.height = `${Math.round((stageWidth * 9) / 16)}px`;
-    const stageHeight = this.flow ? Math.round((stageWidth * 9) / 16) : this.stage.clientHeight;
+    if (this.flow) this.stage.style.height = flow ? `${Math.round((stageWidth * 9) / 16)}px` : '';
+    const stageHeight = flow ? Math.round((stageWidth * 9) / 16) : this.stage.clientHeight;
+    // The lists of the panel open over the board and scroll within its height.
+    this.root.style.setProperty('--hp-room', `${stageHeight}px`);
     const w = Math.floor(Math.min(stageWidth, (stageHeight * 16) / 9));
     const h = Math.floor((w * 9) / 16);
     this.frameBox.style.width = `${w}px`;
@@ -490,6 +518,7 @@ class Player {
     root['step'] = String(state.step);
     root['playing'] = String(state.playing);
     root['animating'] = String(state.animating);
+    if (!state.playing) delete root['idle'];
     if (root['speed'] !== String(state.speed)) {
       root['speed'] = String(state.speed);
       writeSpeed(state.speed);
@@ -519,9 +548,11 @@ class Player {
     const frame = this.frames[state.step];
     if (!frame) return;
     const caption: Caption = captionOf(frame, this.frames.length, this.t, this.names);
+    const segment = this.segments[segmentAt(this.segments, state.step)];
     panel.update({
       step: state.step, count: this.frames.length, playing: state.playing, atEnd: playback.atEnd, speed: state.speed,
       marks: this.marks, caption, valueText: timelineValueText(caption.spoken, this.segments, state.step), mode: this.mode,
+      where: whereOf(segment, this.t, false), whereShort: whereOf(segment, this.t, true), fullscreen: this.isFullscreen(),
     });
     this.canvas.setAttribute('aria-label', this.t.t('Player.Scene.Name', caption.line));
 
@@ -544,11 +575,18 @@ class Player {
       case 'forward': playback.forward(!repeat); break;
       case 'segment-back': playback.seek(segmentTarget(this.segments, step, -1, playback.lastStep)); break;
       case 'segment-forward': playback.seek(segmentTarget(this.segments, step, 1, playback.lastStep)); break;
+      case 'turn-back': playback.seek(turnTarget(this.turns, step, -1, playback.lastStep)); break;
+      case 'turn-forward': playback.seek(turnTarget(this.turns, step, 1, playback.lastStep)); break;
       case 'first': playback.seek(0); break;
       case 'last': playback.seek(playback.lastStep); break;
       case 'faster': playback.setSpeed(faster(playback.state.speed)); break;
       case 'slower': playback.setSpeed(slower(playback.state.speed)); break;
-      case 'close-help': this.panel?.closeHelp(); break;
+      case 'speed-1': playback.setSpeed(1); break;
+      case 'speed-2': playback.setSpeed(2); break;
+      case 'speed-4': playback.setSpeed(4); break;
+      case 'fullscreen': this.toggleFullscreen(); break;
+      case 'help': this.panel?.toggleHelp(); break;
+      case 'close-help': this.panel?.closePopover(); break;
     }
   }
 
@@ -586,15 +624,16 @@ class Player {
     const command = commandOf(e);
     if (!command) return;
     if (command === 'close-help') {
-      if (this.panel?.helpOpen) {
+      if (this.panel?.popoverOpen) {
         e.preventDefault();
-        this.panel.closeHelp();
+        this.panel.closePopover();
       }
 
       return;
     }
 
     if (this.state !== 'ready') return;
+    this.wake();
     // Space stays with a button of the page around the player (the dev page's header), the shortcuts list and the
     // banner; on the player's own controls it is play/pause.
     if (command === 'toggle' && e.target instanceof Element && e.target.closest('button, a, [role="button"]')
@@ -615,6 +654,55 @@ class Player {
       e.preventDefault();
     }
   };
+
+  private isFullscreen(): boolean {
+    return this.doc.fullscreenElement === this.root;
+  }
+
+  /** F and the button: the player alone on the screen, the panel under the board as on the page. */
+  private toggleFullscreen(): void {
+    if (!this.canFullscreen) return;
+    if (this.isFullscreen()) void this.doc.exitFullscreen().catch(() => undefined);
+    else void this.root.requestFullscreen({ navigationUI: 'hide' }).catch(() => undefined);
+  }
+
+  private readonly onFullscreen = (): void => {
+    const on = this.isFullscreen();
+    this.root.dataset['fullscreen'] = String(on);
+    if (!on) {
+      clearTimeout(this.idleTimer);
+      this.idleTimer = undefined;
+      delete this.root.dataset['idle'];
+    }
+
+    this.layout();
+    this.render();
+    this.wake();
+  };
+
+  /**
+   * The pointer moved or a key went down: the pointer shows; in full screen, while playing, it hides again after
+   * `IDLE_MS` still. One timer, re-armed on expiry rather than on every move.
+   */
+  private wake(): void {
+    if (this.root.dataset['idle'] === 'true') delete this.root.dataset['idle'];
+    this.lastMove = performance.now();
+    if (this.idleTimer === undefined && this.isFullscreen()) this.idleTimer = setTimeout(this.checkIdle, IDLE_MS);
+  }
+
+  private readonly checkIdle = (): void => {
+    this.idleTimer = undefined;
+    if (!this.isFullscreen()) return;
+    const left = IDLE_MS - (performance.now() - this.lastMove);
+    if (left > 0) {
+      this.idleTimer = setTimeout(this.checkIdle, left);
+      return;
+    }
+
+    if (this.playback?.state.playing && !this.panel?.popoverOpen) this.root.dataset['idle'] = 'true';
+  };
+
+  private readonly onPointerMove = (): void => { this.wake(); };
 
   private readonly onStagePointer = (e: PointerEvent): void => {
     if (e.target === this.canvas) this.root.focus({ preventScroll: true });

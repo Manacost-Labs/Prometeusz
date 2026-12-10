@@ -22,8 +22,12 @@ export interface Caption {
   line: string;
   /** "Ход 7 · таверна · Вы купили: …" — the narrow line, which carries the turn instead of the position. */
   narrowLine: string;
+  /** "Вы купили: Мурлок-налётчик" — the action and its detail, beside the turn navigator that names turn and phase. */
+  action: string;
   /** "Шаг 34 / 368 · ход 7". */
   position: string;
+  /** "Шаг 34 / 368": the position beside the turn navigator, which carries the turn. */
+  stepPosition: string;
   /** "34 / 368". */
   positionShort: string;
   /** "Шаг 34 из 368, ход 7. Таверна · …" — the screen reader's sentence and the timeline's value text. */
@@ -40,6 +44,8 @@ export function captionOf(frame: BgFrame, count: number, t: Texts, name: NameOf)
   return {
     line,
     narrowLine: join(titleOf(frame, t), action, detail),
+    action: join(action, detail),
+    stepPosition: t.t('Player.PositionNoTurn', n, count),
     position: withTurn ? t.t('Player.Position', n, count, frame.turn) : t.t('Player.PositionNoTurn', n, count),
     positionShort: t.t('Player.PositionShort', n, count),
     spoken: withTurn ? t.t('Player.PositionSpoken', n, count, frame.turn, line) : t.t('Player.PositionSpokenNoTurn', n, count, line),

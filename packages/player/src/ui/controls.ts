@@ -2,14 +2,16 @@ import type { TextKey, Texts } from '../i18n/index.ts';
 import { cycle, SPEEDS, type Speed } from '../player/speed.ts';
 import type { Caption } from './caption.ts';
 import {
-  icon, mdiCrosshairs, mdiKeyboardOutline, mdiPause, mdiPlay, mdiReplay, mdiSkipNext, mdiSkipPrevious, mdiStepBackward,
-  mdiStepForward,
+  icon, mdiChevronDown, mdiChevronLeft, mdiChevronRight, mdiCrosshairs, mdiFullscreen, mdiFullscreenExit,
+  mdiKeyboardOutline, mdiPause, mdiPlay, mdiReplay, mdiSkipNext, mdiSkipPrevious, mdiStepBackward, mdiStepForward,
 } from './icons.ts';
-import type { Segment } from './segments.ts';
+import type { Elimination, Segment, Turn } from './segments.ts';
 import { TimelineBar, type TimelineEvents } from './timeline-bar.ts';
+import { TurnList } from './turns.ts';
 
-// The panel under the board (design.md §Р3, §Э2, §П2): timeline, transport, speed, caption, position, step marks,
-// keyboard shortcuts. Tab order is the order on screen; the grid places the pieces per layout mode.
+// The panel under the board (design.md §Р3, §Э2, §П2; P4p): timeline, transport, speed, the turn navigator
+// (‹ «Ход 4 · Бой · соперник: …» › — the middle opens the list of turns), the step's action, position, step marks,
+// keyboard shortcuts, full screen. Tab order is the order on screen; the grid places the pieces per layout mode.
 
 export type LayoutMode = 'wide' | 'compact' | 'narrow';
 
@@ -19,8 +21,22 @@ export interface PanelActions extends TimelineEvents {
   forward(): void;
   segmentBack(): void;
   segmentForward(): void;
+  turnBack(): void;
+  turnForward(): void;
   speed(speed: Speed): void;
   marks(on: boolean): void;
+  fullscreen(): void;
+  /** A pick of the list of turns: the first step of that tavern or combat. */
+  seek(step: number): void;
+}
+
+export interface PanelSetup {
+  segments: readonly Segment[];
+  turns: readonly Turn[];
+  eliminations: readonly Elimination[];
+  count: number;
+  /** The page lets the player go full screen (an iframe needs `allow="fullscreen"`). */
+  canFullscreen: boolean;
 }
 
 export interface PanelView {
@@ -34,7 +50,25 @@ export interface PanelView {
   /** The timeline's `aria-valuetext`. */
   valueText: string;
   mode: LayoutMode;
+  /** "Ход 4 · Бой · соперник: …" and, for the narrow layout, "Ход 4 · Бой". */
+  where: string;
+  whereShort: string;
+  fullscreen: boolean;
 }
+
+/** The shortcuts list: chords (keys joined by +) and what they do. `Space` is the one key name translated. */
+const HELP: readonly [chords: readonly (readonly string[])[], text: TextKey][] = [
+  [[['Space']], 'Player.Help.Toggle'],
+  [[['←'], ['→']], 'Player.Help.Step'],
+  [[['Shift', '←'], ['Shift', '→']], 'Player.Help.Turn'],
+  [[['Ctrl', '←'], ['Ctrl', '→'], ['PgUp'], ['PgDn']], 'Player.Help.Segment'],
+  [[['Home'], ['End']], 'Player.Help.Ends'],
+  [[['1'], ['2'], ['4']], 'Player.Help.SpeedSet'],
+  [[['+'], ['−']], 'Player.Help.Speed'],
+  [[['F']], 'Player.Help.Fullscreen'],
+  [[['?']], 'Player.Help.Help'],
+  [[['Esc']], 'Player.Help.Esc'],
+];
 
 export class Panel {
   readonly element: HTMLElement;
@@ -46,22 +80,28 @@ export class Panel {
   private readonly forwards: HTMLButtonElement[];
   private readonly speeds: HTMLButtonElement[];
   private readonly speedCycle: HTMLButtonElement;
+  private readonly where: HTMLButtonElement;
+  private readonly whereText: HTMLElement;
   private readonly marksButton: HTMLButtonElement;
   private readonly helpButton: HTMLButtonElement;
+  private readonly fullscreenButton: HTMLButtonElement;
+  private fullscreenOn = false;
   private readonly help: HTMLElement;
   private readonly helpTitle: HTMLElement;
+  private readonly turns: TurnList;
   private readonly caption: HTMLElement;
   private readonly position: HTMLElement;
   private view: PanelView | undefined;
   private readonly doc: Document;
   private readonly t: Texts;
 
-  constructor(doc: Document, segments: readonly Segment[], count: number, t: Texts, actions: PanelActions) {
+  constructor(doc: Document, setup: PanelSetup, t: Texts, actions: PanelActions) {
     this.doc = doc;
     this.t = t;
     const panel = doc.createElement('div');
     panel.className = 'hp-panel';
-    this.timeline = new TimelineBar(doc, segments, count, t, actions);
+    panel.dataset['fullscreen'] = setup.canFullscreen ? 'able' : 'none';
+    this.timeline = new TimelineBar(doc, setup.segments, setup.eliminations, setup.count, t, actions);
 
     const transport = doc.createElement('div');
     transport.className = 'hp-transport';
@@ -78,8 +118,6 @@ export class Panel {
     const segmentForward = this.button('hp-round', mdiSkipNext, 24, 'Player.Control.SegmentForward',
       'Player.Control.SegmentForwardTip', 'Control+ArrowRight PageDown', () => { actions.segmentForward(); });
     transport.append(segmentBack, stepBack, this.play, stepForward, segmentForward);
-    this.backs = [segmentBack, stepBack];
-    this.forwards = [stepForward, segmentForward];
 
     const speed = doc.createElement('div');
     speed.className = 'hp-speed';
@@ -88,7 +126,7 @@ export class Panel {
     speed.title = t.t('Player.Control.SpeedTip');
     this.speeds = SPEEDS.map(s => {
       const b = this.textButton('hp-round hp-speed__option', t.t('Player.Control.SpeedValue', s), () => { actions.speed(s); });
-      b.setAttribute('aria-keyshortcuts', '+ -');
+      b.setAttribute('aria-keyshortcuts', `${s} + -`);
       speed.append(b);
       return b;
     });
@@ -97,22 +135,54 @@ export class Panel {
     });
     this.speedCycle.title = t.t('Player.Control.SpeedTip');
 
+    // The turn navigator — ‹ previous turn, the line of where the step is (opens the list), › next turn — and the
+    // step's action after it, one row that shrinks the action first.
+    const info = doc.createElement('div');
+    info.className = 'hp-info';
+    const turnBack = this.button('hp-round hp-turn-back', mdiChevronLeft, 24, 'Player.Control.TurnBack',
+      'Player.Control.TurnBackTip', 'Shift+ArrowLeft', () => { actions.turnBack(); });
+    const turnForward = this.button('hp-round hp-turn-forward', mdiChevronRight, 24, 'Player.Control.TurnForward',
+      'Player.Control.TurnForwardTip', 'Shift+ArrowRight', () => { actions.turnForward(); });
+    this.where = doc.createElement('button');
+    this.where.type = 'button';
+    this.where.className = 'hp-where';
+    this.where.title = t.t('Player.Control.TurnsTip');
+    this.where.setAttribute('aria-haspopup', 'dialog');
+    this.where.setAttribute('aria-expanded', 'false');
+    this.whereText = doc.createElement('span');
+    this.whereText.className = 'hp-where__text';
+    const whereHint = doc.createElement('span');
+    whereHint.className = 'hp-sr';
+    whereHint.textContent = ` — ${t.t('Player.Control.Turns')}`;
+    this.where.append(this.whereText, whereHint, icon(doc, mdiChevronDown, 18, 'hp-where__caret'));
+    this.where.addEventListener('click', () => { if (this.turnsOpen) this.closePopover(); else this.openTurns(); });
+    this.backs = [segmentBack, stepBack, turnBack];
+    this.forwards = [stepForward, segmentForward, turnForward];
+
     this.caption = doc.createElement('p');
     this.caption.className = 'hp-caption';
+    info.append(turnBack, this.where, turnForward, this.caption);
     this.position = doc.createElement('span');
     this.position.className = 'hp-position';
 
+    const tools = doc.createElement('div');
+    tools.className = 'hp-tools';
     this.marksButton = this.button('hp-round hp-marks', mdiCrosshairs, 24, 'Player.Control.Marks', 'Player.Control.MarksTip', '',
       () => { if (this.view) actions.marks(!this.view.marks); });
-    this.helpButton = this.button('hp-round hp-help-button', mdiKeyboardOutline, 24, 'Player.Control.Help', 'Player.Control.Help', '',
-      () => { if (this.helpOpen) this.closeHelp(); else this.openHelp(); });
+    this.helpButton = this.button('hp-round hp-help-button', mdiKeyboardOutline, 24, 'Player.Control.Help', 'Player.Control.HelpTip',
+      '?', () => { this.toggleHelp(); });
     this.helpButton.setAttribute('aria-expanded', 'false');
+    this.fullscreenButton = this.button('hp-round hp-fullscreen', mdiFullscreen, 24, 'Player.Control.Fullscreen',
+      'Player.Control.FullscreenTip', 'F', () => { actions.fullscreen(); });
+    this.fullscreenButton.hidden = !setup.canFullscreen;
+    tools.append(this.marksButton, this.helpButton, this.fullscreenButton);
 
+    const id = `hp-${Math.random().toString(36).slice(2)}`;
     this.help = doc.createElement('div');
-    this.help.className = 'hp-popover';
+    this.help.className = 'hp-popover hp-help';
     this.help.hidden = true;
     this.help.setAttribute('role', 'dialog');
-    this.help.id = `hp-help-${Math.random().toString(36).slice(2)}`;
+    this.help.id = `${id}-help`;
     this.helpButton.setAttribute('aria-controls', this.help.id);
     this.helpTitle = doc.createElement('h2');
     this.helpTitle.className = 'hp-popover__title';
@@ -120,54 +190,82 @@ export class Panel {
     this.helpTitle.id = `${this.help.id}-title`;
     this.helpTitle.textContent = t.t('Player.Help.Title');
     this.help.setAttribute('aria-labelledby', this.helpTitle.id);
-    const list = doc.createElement('ul');
-    list.className = 'hp-popover__keys';
-    for (const key of ['Player.Help.Space', 'Player.Help.Step', 'Player.Help.Segment', 'Player.Help.Ends', 'Player.Help.Speed',
-      'Player.Help.Esc'] as const) {
-      const item = doc.createElement('li');
-      item.textContent = t.t(key);
-      list.append(item);
-    }
-
     const legend = doc.createElement('p');
     legend.className = 'hp-popover__text';
     legend.textContent = t.t('Player.Help.Timeline');
     const preview = doc.createElement('p');
     preview.className = 'hp-popover__text';
     preview.textContent = t.t('Player.Help.Preview');
-    const close = this.textButton('hp-button', t.t('Player.Help.Close'), () => { this.closeHelp(); });
-    this.help.append(this.helpTitle, list, legend, preview, close);
+    const close = this.textButton('hp-button', t.t('Player.Help.Close'), () => { this.closePopover(); });
+    this.help.append(this.helpTitle, this.keysList(), legend, preview, close);
 
-    panel.append(this.timeline.element, transport, speed, this.speedCycle, this.caption, this.position, this.marksButton,
-      this.helpButton, this.help);
+    this.turns = new TurnList(doc, setup.turns, setup.eliminations, t, `${id}-turns`, step => {
+      this.closePopover();
+      actions.seek(step);
+    });
+    this.where.setAttribute('aria-controls', this.turns.element.id);
+
+    panel.append(this.timeline.element, transport, speed, this.speedCycle, info, this.position, tools,
+      this.help, this.turns.element);
     this.element = panel;
     doc.addEventListener('pointerdown', this.onOutside, true);
   }
 
-  get helpOpen(): boolean {
-    return !this.help.hidden;
+  get popoverOpen(): boolean {
+    return !this.help.hidden || this.turnsOpen;
   }
 
-  openHelp(): void {
+  private get turnsOpen(): boolean {
+    return !this.turns.element.hidden;
+  }
+
+  toggleHelp(): void {
+    if (!this.help.hidden) {
+      this.closePopover();
+      return;
+    }
+
+    this.hidePopovers();
     this.help.hidden = false;
     this.helpButton.setAttribute('aria-expanded', 'true');
     this.helpTitle.focus();
   }
 
-  closeHelp(): void {
-    if (this.help.hidden) return;
-    this.help.hidden = true;
-    this.helpButton.setAttribute('aria-expanded', 'false');
-    this.helpButton.focus();
+  openTurns(): void {
+    this.hidePopovers();
+    // Over the navigator, inside the panel.
+    const panel = this.element.getBoundingClientRect();
+    const where = this.where.getBoundingClientRect();
+    const width = Math.min(460, panel.width - 16);
+    const list = this.turns.element;
+    list.style.width = `${width}px`;
+    list.style.left = `${Math.max(8, Math.min(where.left - panel.left, panel.width - width - 8))}px`;
+    list.hidden = false;
+    this.where.setAttribute('aria-expanded', 'true');
+    this.turns.focusCurrent();
+  }
+
+  /** Esc, Close, a pick: the open list goes, focus back on its button. */
+  closePopover(): void {
+    if (!this.help.hidden) {
+      this.hidePopovers();
+      this.helpButton.focus();
+    } else if (this.turnsOpen) {
+      this.hidePopovers();
+      this.where.focus();
+    }
   }
 
   update(view: PanelView): void {
     this.view = view;
     this.timeline.setStep(view.step, view.valueText);
+    this.turns.setStep(view.step);
     const narrow = view.mode === 'narrow';
-    this.caption.textContent = narrow ? view.caption.narrowLine : view.caption.line;
+    const where = narrow ? view.whereShort : view.where;
+    if (this.whereText.textContent !== where) this.whereText.textContent = where;
+    this.caption.textContent = view.caption.action;
     this.caption.title = view.caption.line;
-    this.position.textContent = narrow ? view.caption.positionShort : view.caption.position;
+    this.position.textContent = narrow ? view.caption.positionShort : view.caption.stepPosition;
 
     const [playKey, tipKey, path]: [TextKey, TextKey, string] = view.playing
       ? ['Player.Control.Pause', 'Player.Control.PauseTip', mdiPause]
@@ -190,19 +288,65 @@ export class Panel {
     this.speedCycle.textContent = this.t.t('Player.Control.SpeedValue', view.speed);
     this.speedCycle.setAttribute('aria-label', this.t.t('Player.Control.SpeedCycle', view.speed));
     this.marksButton.setAttribute('aria-pressed', String(view.marks));
+    if (view.fullscreen !== this.fullscreenOn) {
+      this.fullscreenOn = view.fullscreen;
+      const [name, tip, glyph]: [TextKey, TextKey, string] = view.fullscreen
+        ? ['Player.Control.FullscreenExit', 'Player.Control.FullscreenExitTip', mdiFullscreenExit]
+        : ['Player.Control.Fullscreen', 'Player.Control.FullscreenTip', mdiFullscreen];
+      this.fullscreenButton.setAttribute('aria-label', this.t.t(name));
+      this.fullscreenButton.title = this.t.t(tip);
+      this.fullscreenButton.querySelector('path')?.setAttribute('d', glyph);
+    }
   }
 
   dispose(): void {
     this.doc.removeEventListener('pointerdown', this.onOutside, true);
   }
 
+  private hidePopovers(): void {
+    this.help.hidden = true;
+    this.helpButton.setAttribute('aria-expanded', 'false');
+    this.turns.element.hidden = true;
+    this.where.setAttribute('aria-expanded', 'false');
+  }
+
   private readonly onOutside = (e: PointerEvent): void => {
     const target = e.target as Node | null;
-    if (this.helpOpen && target && !this.help.contains(target) && !this.helpButton.contains(target)) {
-      this.help.hidden = true;
-      this.helpButton.setAttribute('aria-expanded', 'false');
-    }
+    if (!target) return;
+    const inside = (popover: HTMLElement, opener: HTMLElement): boolean => popover.contains(target) || opener.contains(target);
+    if ((!this.help.hidden && !inside(this.help, this.helpButton))
+      || (this.turnsOpen && !inside(this.turns.element, this.where))) this.hidePopovers();
   };
+
+  /** The shortcuts as a list of keys: `<kbd>` caps, what each does. */
+  private keysList(): HTMLElement {
+    const list = this.doc.createElement('dl');
+    list.className = 'hp-keys';
+    for (const [chords, text] of HELP) {
+      const row = this.doc.createElement('div');
+      row.className = 'hp-keys__row';
+      const keys = this.doc.createElement('dt');
+      chords.forEach((chord, i) => {
+        if (i > 0) keys.append(' ');
+        // A chord never breaks across lines.
+        const together = this.doc.createElement('span');
+        together.className = 'hp-chord';
+        chord.forEach((key, j) => {
+          if (j > 0) together.append('+');
+          const cap = this.doc.createElement('kbd');
+          cap.textContent = key === 'Space' ? this.t.t('Player.Key.Space') : key;
+          together.append(cap);
+        });
+        keys.append(together);
+      });
+      const what = this.doc.createElement('dd');
+      what.textContent = this.t.t(text);
+      row.append(keys, what);
+      list.append(row);
+    }
+
+    return list;
+  }
 
   private button(className: string, path: string, size: number, name: TextKey, tip: TextKey, keys: string,
     run: () => void): HTMLButtonElement {

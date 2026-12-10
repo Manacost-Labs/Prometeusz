@@ -1,7 +1,7 @@
 // The keyboard of the player (AC12, design.md §П2): one key, one command, the same as the buttons.
 
-export type Command = 'toggle' | 'back' | 'forward' | 'segment-back' | 'segment-forward' | 'first' | 'last' | 'faster'
-  | 'slower' | 'close-help';
+export type Command = 'toggle' | 'back' | 'forward' | 'segment-back' | 'segment-forward' | 'turn-back' | 'turn-forward'
+  | 'first' | 'last' | 'faster' | 'slower' | 'speed-1' | 'speed-2' | 'speed-4' | 'fullscreen' | 'help' | 'close-help';
 
 export interface KeyInput {
   key: string;
@@ -9,6 +9,7 @@ export interface KeyInput {
   ctrlKey: boolean;
   altKey: boolean;
   metaKey: boolean;
+  shiftKey?: boolean;
 }
 
 /**
@@ -23,9 +24,16 @@ export function commandOf(e: KeyInput): Command | null {
     return null;
   }
 
+  if (e.shiftKey === true) {
+    if (e.key === 'ArrowLeft') return 'turn-back';
+    if (e.key === 'ArrowRight') return 'turn-forward';
+  }
+
   // Numpad + and − give key '+' and '-' with NumLock on; their codes keep them when it is off.
   if (e.code === 'NumpadAdd') return 'faster';
   if (e.code === 'NumpadSubtract') return 'slower';
+  // ? on the US layout is Shift with the key of '/', which the Russian layout gives as ','.
+  if (e.shiftKey === true && e.code === 'Slash') return 'help';
   switch (e.key) {
     case ' ':
     case 'Spacebar': return 'toggle';
@@ -39,6 +47,15 @@ export function commandOf(e: KeyInput): Command | null {
     case '=': return 'faster';
     case '-':
     case '_': return 'slower';
+    case '1': return 'speed-1';
+    case '2': return 'speed-2';
+    case '4': return 'speed-4';
+    // F on the Russian layout is А.
+    case 'f':
+    case 'F':
+    case 'а':
+    case 'А': return 'fullscreen';
+    case '?': return 'help';
     case 'Escape': return 'close-help';
     default: return null;
   }

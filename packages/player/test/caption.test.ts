@@ -6,7 +6,9 @@ import ru from '../src/i18n/ru.json';
 import { texts } from '../src/i18n/index.ts';
 import { faster, slower, cycle } from '../src/player/speed.ts';
 import { captionOf, nameResolver } from '../src/ui/caption.ts';
-import { segmentsOf, segmentTarget, timelineValueText } from '../src/ui/segments.ts';
+import {
+  eliminationsOf, segmentsOf, segmentTarget, timelineValueText, turnsOf, turnTarget, whereOf,
+} from '../src/ui/segments.ts';
 import { replayOf } from './fixtures.ts';
 
 const steps = replayOf('battlegrounds-steps.web.hpr').steps.map(s => s.frame);
@@ -46,6 +48,9 @@ describe('the caption of a step', () => {
     expect(caption.position).toBe(`Шаг ${buy.index + 1} / ${steps.length} · ход ${buy.turn}`);
     expect(caption.positionShort).toBe(`${buy.index + 1} / ${steps.length}`);
     expect(caption.spoken).toBe(`Шаг ${buy.index + 1} из ${steps.length}, ход ${buy.turn}. Таверна · Вы купили: Котик`);
+    // Beside the turn navigator: the action alone and the step without the turn.
+    expect(caption.action).toBe('Вы купили: Котик');
+    expect(caption.stepPosition).toBe(`Шаг ${buy.index + 1} / ${steps.length}`);
   });
 
   it('the hero choice has no turn', () => {
@@ -159,6 +164,74 @@ describe('the timeline\'s spans', () => {
     expect(segmentTarget(segments, inside, -1, last)).toBe(segments[1]?.first);
     expect(segmentTarget(segments, 0, -1, last)).toBe(0);
     expect(segmentTarget(segments, last, 1, last)).toBe(last);
+  });
+});
+
+describe('turns (P4p)', () => {
+  const segments = segmentsOf(fifth, ruT, nameRu);
+  const turns = turnsOf(segments);
+  const last = fifth.length - 1;
+
+  it('the hero choice, each turn with its tavern and combat, the end; turns cover every step once', () => {
+    expect(turns.map(t => t.kind)).toEqual(['start', 'turn', 'turn', 'end']);
+    expect(turns.map(t => t.segments.map(s => s.phase))).toEqual([['Start'], ['Shop', 'Combat'], ['Shop', 'Combat'], ['End']]);
+    expect(turns[0]?.first).toBe(0);
+    expect(turns.at(-1)?.last).toBe(last);
+    for (let i = 1; i < turns.length; i++) expect(turns[i]?.first).toBe((turns[i - 1]?.last ?? 0) + 1);
+  });
+
+  it('Shift+←: the start of the turn, from there the turn before; Shift+→: the next turn, past the last the last step', () => {
+    const second = turns[2];
+    if (!second) throw new Error('no second turn');
+    const inside = second.last;
+
+    expect(turnTarget(turns, inside, -1, last)).toBe(second.first);
+    expect(turnTarget(turns, second.first, -1, last)).toBe(turns[1]?.first);
+    expect(turnTarget(turns, 0, -1, last)).toBe(0);
+    expect(turnTarget(turns, inside, 1, last)).toBe(turns[3]?.first);
+    expect(turnTarget(turns, last, 1, last)).toBe(last);
+  });
+
+  it('a tavern names the opponent of its turn\'s combat; a combat its result and our health after it', () => {
+    for (const turn of turns.filter(t => t.kind === 'turn')) {
+      const [shop, combat] = turn.segments;
+      expect(combat?.opponent, `turn ${turn.turn}`).toBeTruthy();
+      expect(shop?.opponent).toBe(combat?.opponent);
+      const me = fifth[combat?.last ?? 0]?.leaderboard.find(l => l.local);
+      expect(combat?.health).toEqual({ health: me?.health, armor: me?.armor });
+      expect(shop?.tier).toBe(fifth[shop?.last ?? 0]?.tier);
+    }
+  });
+
+  it('the line of where the step is: turn, phase and opponent; short without the opponent', () => {
+    const [, shop, combat] = segments;
+    if (!shop || !combat) throw new Error('no turn');
+    expect(whereOf(shop, ruT, false)).toBe(`Ход ${shop.turn} · Таверна · соперник: ${shop.opponent ?? ''}`);
+    expect(whereOf(combat, enT, false)).toBe(`Turn ${combat.turn} · Combat · vs ${combat.opponent ?? ''}`);
+    expect(whereOf(combat, ruT, true)).toBe(`Ход ${combat.turn} · Бой`);
+    expect(whereOf(segments[0], ruT, false)).toBe('Выбор героя');
+    expect(whereOf(segments.at(-1), ruT, false)).toBe(`Конец игры · ${ruT.place(fifth[last]?.place ?? 0)} место`);
+  });
+
+  it('an elimination is the step where the leaderboard first shows a hero dead, once', () => {
+    const real = eliminationsOf(fifth, nameRu);
+    expect(real.length).toBeGreaterThan(0);
+    const frames = fifth.map(f => ({ ...f, leaderboard: f.leaderboard.map(l => ({ ...l })) }));
+    const at = frames.findIndex(f => f.phase === 'Combat');
+    const neverOut = (hero: string): boolean => fifth.every(f => f.leaderboard.every(l => l.heroCardId !== hero || !l.dead));
+    const victim = frames[at]?.leaderboard.find(l => !l.local && neverOut(l.heroCardId));
+    if (!victim) throw new Error('no opponent on the leaderboard');
+    for (const f of frames.slice(at)) {
+      const row = f.leaderboard.find(l => l.heroCardId === victim.heroCardId);
+      if (row) row.dead = true;
+    }
+
+    // A step without a leaderboard says nothing.
+    const gap = frames[at + 1];
+    if (gap) gap.leaderboard = [];
+    expect(eliminationsOf(frames, nameRu))
+      .toEqual([{ step: at, heroes: [nameRu(victim.heroCardId)] }, ...real].sort((x, y) => x.step - y.step));
+    expect(eliminationsOf(fifth.filter(f => f.leaderboard.every(l => !l.dead)), nameRu)).toEqual([]);
   });
 });
 

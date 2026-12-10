@@ -20,6 +20,13 @@ describe('each key gives one command', () => {
     ['-', 'slower'],
     ['_', 'slower'],
     ['Escape', 'close-help'],
+    ['1', 'speed-1'],
+    ['2', 'speed-2'],
+    ['4', 'speed-4'],
+    ['f', 'fullscreen'],
+    ['F', 'fullscreen'],
+    ['а', 'fullscreen'],
+    ['?', 'help'],
   ])('%j → %s', (k, command) => {
     expect(commandOf(key(k))).toBe(command);
   });
@@ -27,6 +34,23 @@ describe('each key gives one command', () => {
   it('Ctrl+← and Ctrl+→ move by segment', () => {
     expect(commandOf(key('ArrowLeft', { ctrlKey: true }))).toBe('segment-back');
     expect(commandOf(key('ArrowRight', { ctrlKey: true }))).toBe('segment-forward');
+  });
+
+  it('Shift+← and Shift+→ move by turn; Shift leaves the other keys as they are', () => {
+    expect(commandOf(key('ArrowLeft', { shiftKey: true }))).toBe('turn-back');
+    expect(commandOf(key('ArrowRight', { shiftKey: true }))).toBe('turn-forward');
+    expect(commandOf(key('+', { shiftKey: true }))).toBe('faster');
+    expect(commandOf(key('F', { shiftKey: true }))).toBe('fullscreen');
+    expect(commandOf(key('End', { shiftKey: true }))).toBe('last');
+  });
+
+  it('? by its key on any layout: Shift with the key of / (the Russian layout gives ",")', () => {
+    expect(commandOf(key(',', { shiftKey: true, code: 'Slash' }))).toBe('help');
+    expect(commandOf(key('.', { code: 'Slash' }))).toBeNull();
+  });
+
+  it('3 and the digits after 4 are no speed', () => {
+    for (const k of ['3', '5', '0']) expect(commandOf(key(k)), k).toBeNull();
   });
 
   it('numpad + and − change the speed with NumLock off too', () => {
@@ -44,7 +68,7 @@ describe('keys the player leaves to the browser and the system', () => {
   });
 
   it('Ctrl with anything but ←/→', () => {
-    for (const k of [' ', 'Home', 'End', '+', '-', '=', 'PageUp', 'r']) {
+    for (const k of [' ', 'Home', 'End', '+', '-', '=', 'PageUp', 'r', 'f', '1', '?']) {
       expect(commandOf(key(k, { ctrlKey: true })), k).toBeNull();
     }
   });

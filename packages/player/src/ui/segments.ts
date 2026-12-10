@@ -3,7 +3,7 @@ import type { Texts } from '../i18n/index.ts';
 import { of, type NameOf } from './caption.ts';
 
 // The timeline's spans, as on the app's match page (MatchPage.BuildBattlegroundsSpans): the hero choice, each tavern
-// by turn, each combat with its result, the end.
+// by turn, each combat with its result, the end. Over them: the turns (a tavern and its combat) and the eliminations.
 
 export interface Segment {
   first: number;
@@ -16,6 +16,17 @@ export interface Segment {
   label: string;
   /** The span's tooltip, the app's `Match.Bg.Span.*`. */
   tooltip: string;
+  /**
+   * The opponent's hero of the turn's combat; a tavern takes it from its turn's combat, as the game shows the next
+   * opponent in the tavern (design.md, «Скрытая информация», decision of 06.12).
+   */
+  opponent?: string;
+  /** Our health and armor on the leaderboard at the combat's last step. */
+  health?: { health: number; armor: number };
+  /** A tavern's tier at its last step. */
+  tier?: number;
+  /** The end's place. */
+  place?: number;
 }
 
 export function segmentsOf(frames: readonly BgFrame[], t: Texts, name: NameOf): Segment[] {
@@ -32,6 +43,7 @@ export function segmentsOf(frames: readonly BgFrame[], t: Texts, name: NameOf): 
     const opponent = span.flatMap(f => of(f, 'O', 'PLAY', 'HERO')).at(0);
     const hero = opponent ? name(opponent.cardId) : t.t('Match.Opponent');
     const result = head.phase === 'Combat' && last.kind === 'CombatEnd' ? last.result ?? 'TIE' : undefined;
+    const me = last.leaderboard.find(l => l.local);
     segments.push({
       first: head.index,
       last: last.index,
@@ -40,11 +52,30 @@ export function segmentsOf(frames: readonly BgFrame[], t: Texts, name: NameOf): 
       ...(result && { result }),
       label: head.phase === 'Shop' ? String(head.turn) : '',
       tooltip: tooltipOf(head, last, result, hero, t),
+      ...(head.phase === 'Combat' && opponent && { opponent: hero }),
+      ...(head.phase === 'Combat' && result && me && { health: { health: me.health, armor: me.armor } }),
+      ...(head.phase === 'Shop' && { tier: last.tier }),
+      ...(head.phase === 'End' && { place: last.place }),
     });
     first = i;
   }
 
+  // A tavern's opponent is the one of its turn's combat (the segment right after it).
+  for (const [i, s] of segments.entries()) {
+    const combat = segments[i + 1];
+    if (s.phase === 'Shop' && combat?.phase === 'Combat' && combat.turn === s.turn && combat.opponent) {
+      s.opponent = combat.opponent;
+    }
+  }
+
   return segments;
+}
+
+/** The look of a span or a list item: a phase, or a combat by its result ('open' without one). */
+export function kindOf(segment: Segment): string {
+  if (segment.phase !== 'Combat') return segment.phase.toLowerCase();
+  const result: Record<string, string> = { WIN: 'won', LOSS: 'lost', TIE: 'tie' };
+  return segment.result ? result[segment.result] ?? 'open' : 'open';
 }
 
 function tooltipOf(head: BgFrame, last: BgFrame, result: Segment['result'], hero: string, t: Texts): string {
@@ -87,4 +118,87 @@ export function segmentTarget(segments: readonly Segment[], step: number, direct
   const at = segmentAt(segments, step) + direction;
   if (at < 0) return 0;
   return segments[at]?.first ?? lastStep;
+}
+
+/** A turn: its tavern and its combat; the hero choice and the end are turns of their own. */
+export interface Turn {
+  kind: 'start' | 'turn' | 'end';
+  turn: number;
+  first: number;
+  last: number;
+  segments: Segment[];
+}
+
+export function turnsOf(segments: readonly Segment[]): Turn[] {
+  const turns: Turn[] = [];
+  for (const segment of segments) {
+    const kind = segment.phase === 'Start' ? 'start' : segment.phase === 'End' ? 'end' : 'turn';
+    const open = turns.at(-1);
+    if (open && open.kind === kind && open.turn === segment.turn) {
+      open.last = segment.last;
+      open.segments.push(segment);
+    } else {
+      turns.push({ kind, turn: segment.turn, first: segment.first, last: segment.last, segments: [segment] });
+    }
+  }
+
+  return turns;
+}
+
+export function turnAt(turns: readonly Turn[], step: number): number {
+  const i = turns.findIndex(s => step >= s.first && step <= s.last);
+  return i < 0 ? 0 : i;
+}
+
+/**
+ * Shift+←/→ (the ‹ › of the turn): back goes to the start of the current turn, or from there to the turn before, as a
+ * player's "previous chapter"; forward goes to the next turn's start, past the last one the last step.
+ */
+export function turnTarget(turns: readonly Turn[], step: number, direction: -1 | 1, lastStep: number): number {
+  const at = turnAt(turns, step);
+  const turn = turns[at];
+  if (direction < 0) {
+    if (turn && step > turn.first) return turn.first;
+    return turns[at - 1]?.first ?? 0;
+  }
+
+  return turns[at + 1]?.first ?? lastStep;
+}
+
+/** "Ход 4 · Бой · соперник: …": where the step is, the line of the turn navigator. */
+export function whereOf(segment: Segment | undefined, t: Texts, short: boolean): string {
+  if (!segment) return '';
+  switch (segment.phase) {
+    case 'Start': return t.t('Player.Phase.Start');
+    case 'End': return t.t('Player.Where.End', t.place(segment.place ?? 0));
+    case 'Shop':
+    case 'Combat': {
+      const phase = t.t(segment.phase === 'Shop' ? 'Player.Phase.Shop' : 'Player.Phase.Combat');
+      return !short && segment.opponent
+        ? t.t('Player.Where.Against', segment.turn, phase, segment.opponent)
+        : t.t('Player.Where.Turn', segment.turn, phase);
+    }
+  }
+}
+
+/** Heroes the leaderboard shows dead from this step on (an elimination, as the game shows it). */
+export interface Elimination {
+  step: number;
+  heroes: string[];
+}
+
+export function eliminationsOf(frames: readonly BgFrame[], name: NameOf): Elimination[] {
+  const out: Elimination[] = [];
+  // By hero: a row's slot follows the places and changes during the game.
+  let dead = new Set<string>();
+  for (const f of frames) {
+    // A step before the leaderboard is known says nothing about who is out.
+    if (f.leaderboard.length === 0) continue;
+    const now = new Set(f.leaderboard.filter(l => l.dead).map(l => l.heroCardId));
+    const heroes = f.leaderboard.filter(l => l.dead && !dead.has(l.heroCardId)).map(l => name(l.heroCardId));
+    if (heroes.length > 0) out.push({ step: f.index, heroes });
+    dead = now;
+  }
+
+  return out;
 }
