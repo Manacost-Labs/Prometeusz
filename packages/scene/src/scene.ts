@@ -747,6 +747,7 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
     ...(std && {
       cardName: (id: string) => standard[id]?.name?.[o.lang] ?? standard[id]?.name?.ru ?? '',
       cardText: (id: string) => stdText[id] ?? null,
+      upload: (t: THREE.Texture) => { if (!released) upload(t); },
     }),
     text: (key) => text(key, null),
     lazy: (group) => ({

@@ -57,6 +57,11 @@ export interface ActorContext {
   cardName?: (cardId: string) => string;
   /** The standard game (P4t): a card's text as HearthstoneJSON has it (`standard/text.<lang>.json`), null without. */
   cardText?: (cardId: string) => string | null;
+  /**
+   * A texture an actor made itself (P4t: a card's name and text drawn on a canvas) goes to the GPU with the scene's
+   * pictures, one a frame after its draw, not in the frame that first shows it (a 50 ms frame at the mulligan).
+   */
+  upload?: (t: THREE.Texture) => void;
 }
 
 export const DIGIT_EM = 0.5;

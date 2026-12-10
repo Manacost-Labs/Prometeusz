@@ -366,6 +366,12 @@ export function cardTextRuns(raw: string): { text: string; bold: boolean; italic
 const NAME_FONT = '"Belwe Bd BT", "Belwe", Georgia, "Times New Roman", serif';
 const TEXT_FONT = '"Franklin Gothic Medium", "Franklin Gothic", "Arial Narrow", Arial, sans-serif';
 
+type Context2d = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
+
+function context2d(c: HTMLCanvasElement | OffscreenCanvas): Context2d | null {
+  return typeof HTMLCanvasElement !== 'undefined' && c instanceof HTMLCanvasElement ? c.getContext('2d') : (c as OffscreenCanvas).getContext('2d');
+}
+
 function canvas(w: number, h: number): HTMLCanvasElement | OffscreenCanvas | null {
   if (typeof document !== 'undefined') {
     const c = document.createElement('canvas');
@@ -380,7 +386,7 @@ function canvas(w: number, h: number): HTMLCanvasElement | OffscreenCanvas | nul
 function nameTexture(name: string): THREE.Texture | null {
   const W = 512, H = 82;
   const c = canvas(W, H);
-  const g = c?.getContext('2d');
+  const g = c ? context2d(c) : null;
   if (!c || !g) return null;
   let size = 56;
   g.font = `bold ${String(size)}px ${NAME_FONT}`;
@@ -406,7 +412,7 @@ function nameTexture(name: string): THREE.Texture | null {
 function textTexture(raw: string): THREE.Texture | null {
   const W = 512, H = Math.round((512 * TEXT_BOX.h) / TEXT_BOX.w);
   const c = canvas(W, H);
-  const g = c?.getContext('2d');
+  const g = c ? context2d(c) : null;
   if (!c || !g) return null;
   const lines = cardTextRuns(raw);
   const font = (size: number, r: { bold: boolean; italic: boolean }): string => `${r.italic ? 'italic ' : ''}${r.bold ? 'bold ' : ''}${String(size)}px ${TEXT_FONT}`;
@@ -474,7 +480,7 @@ function glowTexture(ctx: ActorContext): THREE.Texture | null {
   if (t) return t;
   const W = 128, H = 176;
   const c = canvas(W, H);
-  const g = c?.getContext('2d');
+  const g = c ? context2d(c) : null;
   if (!c || !g) return null;
   for (let k = 0; k < 10; k++) {
     g.strokeStyle = `rgba(60,255,90,${String(0.11 + k * 0.025)})`;
@@ -486,6 +492,7 @@ function glowTexture(ctx: ActorContext): THREE.Texture | null {
   t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.NoColorSpace;
   glows.set(ctx.kit, t);
+  ctx.upload?.(t);
   return t;
 }
 
@@ -620,9 +627,11 @@ class StdCardActor extends Actor {
     if (look.type !== 'SPELL') this.nums.health = num(a.HealthUberText, DIGIT_EM);
     const name = this.ctx.cardName?.(f.cardId) ?? '';
     const nameTex = name ? nameTexture(name) : null;
+    if (nameTex) this.ctx.upload?.(nameTex);
     if (nameTex) g.add(wordQuad(nameTex, NAME_BOX.w * 1.06, NAME_BOX.w * 1.06 * (82 / 512), a.NameUberText ?? a.NameBanner, this.fx.fade, this.extra));
     const text = this.ctx.cardText?.(f.cardId) ?? null;
     const textTex = text ? textTexture(text) : null;
+    if (textTex) this.ctx.upload?.(textTex);
     if (textTex) g.add(wordQuad(textTex, TEXT_BOX.w, TEXT_BOX.h, a.PowersUberText ?? a.Description, this.fx.fade, this.extra));
   }
 
