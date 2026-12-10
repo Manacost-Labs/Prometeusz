@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import shutil
 import sys
 import time
@@ -49,10 +50,31 @@ HIERARCHY_COMPONENTS = {"Transform", "RectTransform", "MonoBehaviour", "MeshRend
 
 def part_of(entry: dict) -> Part:
     known = {f.name for f in dataclass_fields(Part)}
-    unknown = set(entry) - known - {"attach", "tag", "retexture"}
+    unknown = set(entry) - known - {"attach", "tag", "retexture", "frame"}
     if unknown:
         raise ValueError(f"scene.toml: unknown fields {sorted(unknown)} in {entry.get('prefab')}")
     return Part(**{k: tuple(v) if isinstance(v, list) else v for k, v in entry.items() if k in known})
+
+
+# P2l: CardColorSwitcher's list of each hand card kind (scene.json `cardFrames.kinds`).
+FRAME_LISTS = {"minion": "minionCardTextures", "spell": "spellCardTextures", "hero": "heroCardTextures",
+               "weapon": "weaponCardTextures", "location": "locationCardTextures"}
+# A frame texture's class by its name (37.2: `Card_Inhand_Minion_DK`, `GenFX_Card_Inhand_Warlock`,
+# `Card_Inhand_Generic` the neutral minion, `..._DualClass` the dual-class frames); DemonHunter before Hunter.
+FRAME_CLASSES = (("demonhunter", "DEMONHUNTER"), ("deathknight", "DEATHKNIGHT"), ("_dk", "DEATHKNIGHT"),
+                 ("druid", "DRUID"), ("hunter", "HUNTER"), ("mage", "MAGE"), ("paladin", "PALADIN"),
+                 ("priest", "PRIEST"), ("rogue", "ROGUE"), ("shaman", "SHAMAN"), ("warlock", "WARLOCK"),
+                 ("warrior", "WARRIOR"), ("neutral", "NEUTRAL"), ("generic", "NEUTRAL"))
+NOT_A_CLASS_FRAME = ("merc", "bacon", "anomaly", "lettuce", "trinket")
+FRAME_NAME = re.compile(r"card_in_?hand_", re.IGNORECASE)
+
+
+def frame_class(name: str) -> str | None:
+    """The class (HearthstoneJSON's `cardClass`) a CardColorSwitcher frame texture is for, None for another mode's."""
+    lower = name.lower()
+    if any(word in lower for word in NOT_A_CLASS_FRAME):
+        return None
+    return next((hero_class for token, hero_class in FRAME_CLASSES if token in lower), None)
 
 
 def find_root(unity: Unity, index: ObjectIndex, part: Part):
@@ -98,6 +120,8 @@ class SceneBuilder:
         self.walker = PrefabWalker(unity, self.pool)
         self.spec, self.log, self.guard = spec, log, guard
         self.fsms: dict[str, dict] = {}
+        self._frames: dict | None = None  # CardColorSwitcher's textures, read once (P2l)
+        self._frame_bundles: list[str] | None = None
         self.shaders: dict[str, object] = {}  # name -> the shader object the first material of that shader names
 
     def shader_name(self, shader) -> str | None:
@@ -271,6 +295,8 @@ class SceneBuilder:
                 data["attach"] = entry["attach"]
             if "retexture" in entry:
                 data["retexture"] = self.retexture(entry, instance)
+            if "frame" in entry:
+                data["cardFrame"] = self.card_frame(entry, instance)
             data["fsm"] = self.add_fsms(f"actor:{name}", instance)
             data["why"] = entry.get("why", "")
             result[name] = data
@@ -293,8 +319,9 @@ class SceneBuilder:
     def spell_table(self) -> list[dict]:
         """Card_Play_Ally_SpellTable: spell type -> spell prefab for every keyword the client knows."""
         entry = self.spec.get("spell_table")
-        if not entry:
-            return []
+        return self.table_rows(entry) if entry else []
+
+    def table_rows(self, entry: dict) -> list[dict]:
         instance = self.walk({**entry, "render": False})
         table = next((b for b in instance.behaviours if b["class"] == "SpellTable"), None)
         if table is None:
@@ -302,6 +329,103 @@ class SceneBuilder:
         # "Card_Play_Ally_Taunt.prefab:<guid>" -> the prefab's root name; the SpellType enum names are code
         return [{"type": row["m_Type"], "prefab": row["m_SpellPrefabName"].split(":", 1)[0].removesuffix(".prefab")}
                 for row in table["fields"].get("m_Table", []) if row.get("m_SpellPrefabName")]
+
+    def spell_tables(self) -> dict[str, list[dict]]:
+        """P2l: the spell tables `[spell_tables]` names (the standard game's hand cards, hero, weapon, location,
+        secret, deck): key -> rows {type, prefab}."""
+        return {key: self.table_rows(entry) for key, entry in self.spec.get("spell_tables", {}).items()}
+
+    def frame_textures(self) -> dict:
+        """P2l: CardColorSwitcher's lists (`[card_frames]`): kind -> {"classes": {CLASS: texture id},
+        "dualClass": {CLASS: texture id}}, the frame textures the code puts on a hand card by its type and class.
+        A list holds the single classes first (neutral, then the classes in its own order), then their dual-class
+        frames; each texture's class is read from its name, not from its place."""
+        entry = self.spec.get("card_frames")
+        if not entry:
+            return {}
+        if self._frames is None:
+            instance = self.walk({**entry, "render": False})
+            switcher = next((b for b in instance.behaviours if b["class"] == "CardColorSwitcher"), None)
+            if switcher is None or not switcher.get("fields"):
+                raise MissingObject(f"{entry['prefab']}: no CardColorSwitcher fields")
+            kinds = {}
+            for kind, field in FRAME_LISTS.items():
+                classes: dict[str, str] = {}
+                dual: dict[str, str] = {}
+                for reference in switcher["fields"].get(field, []):
+                    if not isinstance(reference, str) or not reference:
+                        continue
+                    name = reference.split(":", 1)[0].rsplit(".", 1)[0]
+                    hero_class = frame_class(name)
+                    if hero_class is None:  # Mercenaries' and Battlegrounds' entries of the same lists
+                        continue
+                    target = dual if "dualclass" in name.lower() else classes
+                    target.setdefault(hero_class, self.pool.texture(self.frame_texture(reference))["id"])
+                kinds[kind] = {"classes": classes, "dualClass": dual}
+            self._frames = {"source": instance.source, "field": dict(FRAME_LISTS), "kinds": kinds}
+        return self._frames
+
+    def frame_texture(self, reference: str):
+        """The Texture2D a CardColorSwitcher reference (`<name>.<ext>:<guid>`) names: by its bundle container's GUID,
+        as the art step finds portraits; the object's name can differ from the reference's (37.2:
+        `Card_Inhand_Minion_DK.tif` is `Card_Inhand_Minion_DeathKnight`, `GenFX_Card_Inhand_Warlock.tif` is
+        `Card_Inhand_Minion_Warlock`). The texture of that name is tried first, then every indexed bundle holding a
+        hand card frame (`Card_In[Hh]and_*`)."""
+        name = reference.split(":", 1)[0].rsplit(".", 1)[0]
+        guid = reference.split(":", 1)[1] if ":" in reference else ""
+        for row in self.index.by_name.get(("Texture2D", name), []):
+            obj = self.unity.get(row.bundle, row.path_id)
+            if not guid or self.unity.guid_of(obj) == guid:
+                return obj
+        if self._frame_bundles is None:
+            self._frame_bundles = sorted({row.bundle for (kind, texture), rows in self.index.by_name.items()
+                                          if kind == "Texture2D" and FRAME_NAME.search(texture) for row in rows})
+        for bundle in self._frame_bundles:
+            for obj in self.unity.objects(bundle).values():
+                if obj.type.name == "Texture2D" and guid and self.unity.guid_of(obj) == guid:
+                    return obj
+        raise MissingObject(f"texture {reference} (CardColorSwitcher) is in no indexed bundle")
+
+    def card_frame(self, entry: dict, instance: Instance) -> dict:
+        """P2l: `{kind, replaces}` of a hand card actor whose frame the code sets by class: `replaces` is the pool
+        texture of the prefab's own frame (one class's texture of that kind's list), which the player swaps in every
+        material of the actor for the card's class texture (`cardFrames.kinds[kind]`)."""
+        kind = entry["frame"]
+        frames = self.frame_textures()
+        if kind not in frames.get("kinds", {}):
+            raise MissingObject(f"{entry['prefab']}: frame {kind!r} is not a CardColorSwitcher list "
+                                f"({list(FRAME_LISTS)})")
+        names = {self.pool.entry("texture", t)["name"] for group in frames["kinds"][kind].values()
+                 for t in group.values()}
+        used = {texture["tex"] for node in instance.nodes for material_id in node["mats"] if material_id
+                for texture in self.pool.entry("material", material_id)["tex"].values()}
+        replaced = sorted(t for t in used if self.pool.entry("texture", t)["name"] in names)
+        if len(replaced) != 1:
+            raise MissingObject(f"{entry['prefab']}: {len(replaced)} textures of its materials are {kind} frames "
+                                f"({replaced}); the frame swap needs one")
+        return {"kind": kind, "replaces": replaced[0]}
+
+    def rarity_gems(self) -> dict[str, str]:
+        """P2l: rarity -> pool material of the rarity gem (`[rarity_gems]`, by material name)."""
+        result = {}
+        for rarity, name in self.spec.get("rarity_gems", {}).get("materials", {}).items():
+            rows = self.index.by_name.get(("Material", name))
+            if not rows:
+                raise MissingObject(f"material {name} (rarity gem {rarity}) is not in the object index")
+            result[rarity] = self.pool.material(self.unity.get(rows[0].bundle, rows[0].path_id))
+        return result
+
+    def card_back(self) -> dict:
+        """P2l: the default card back (`[card_back]`): CardBack's material and textures as pool ids."""
+        entry = self.spec.get("card_back")
+        if not entry:
+            return {}
+        instance = self.walk({**entry, "render": False})
+        back = next((b for b in instance.behaviours if b["class"] == "CardBack"), None)
+        if back is None or not back.get("fields"):
+            raise MissingObject(f"{entry['prefab']}: no CardBack fields")
+        return {"prefab": entry["prefab"], "source": instance.source, "why": entry.get("why", ""),
+                "fields": back["fields"]}
 
     def named_clips(self) -> dict[str, str]:
         """Clips `scene.toml` names that the player needs whether or not an exported component lists them (hero
@@ -377,6 +501,8 @@ def build_scene(client, root: Path, cache: Path, jobs: int = 4, spec_file: Path 
     builder.pose_states([boards, actors, spells])
     layout = layout_source.layout_json(builder, spec["layout"], client.build, log)
     spell_table = builder.spell_table()
+    spell_tables, card_frames, card_back = builder.spell_tables(), builder.frame_textures(), builder.card_back()
+    rarity_gems = builder.rarity_gems()
     named = builder.named_clips()
     particles = particles_json(builder, named)  # after the named clips: an FSM step lasts as long as its clip
     link_instances([boards, actors, spells], particles["effects"])
@@ -390,6 +516,10 @@ def build_scene(client, root: Path, cache: Path, jobs: int = 4, spec_file: Path 
         "actors": actors,
         "spells": spells,
         "spellTable": spell_table,
+        "spellTables": spell_tables,  # P2l
+        "cardFrames": card_frames,  # P2l
+        "cardBack": card_back,  # P2l
+        "rarityGems": rarity_gems,  # P2l
         "unresolved": sorted(unity.unresolved),
         **builder.pool.section(),
     }

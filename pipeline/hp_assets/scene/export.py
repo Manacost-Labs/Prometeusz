@@ -82,11 +82,20 @@ READ_BEHAVIOURS = {
     # P2k: what turns a node every frame (the bought and sold coin tumbles in flight), and the Deity sigil's progress
     # spell (whether its text reads QUEST_PROGRESS + 1 / QUEST_PROGRESS_TOTAL)
     "RotateOverTime", "BaconTriggerProgressSpell",
+    # P2l, the standard game: the mana crystals' manager (crystal prefab per mode, temporary and overloaded looks),
+    # the mana counters, the deck display, the weapon sockets, the card back, the board's own component, the quest's
+    # progress, the secret banner and the hero's damage splat
+    "ManaCrystalMgr", "ManaCounter", "CardBackDeckDisplay", "WeaponSocketMgr", "CardBack", "Board",
+    "QuestController", "Secret", "DamageSplatSpell", "TurnStartIndicator", "CardColorSwitcher",
 }
 # Behaviours whose material references go into the pool (`{"material": id}`) instead of a label: the scene draws them.
 # HighlightState: the outline material of each actor state; the attacker in Battlegrounds combat wears state 47,
-# HighlightAutoAttackingInPlay (the red outline of video 842-880 s, P2i).
-MATERIAL_REFERENCES = {"HighlightState"}
+# HighlightAutoAttackingInPlay (the red outline of video 842-880 s, P2i). P2l: the card back's material (the deck, the
+# hidden cards) and the temporary mana crystal's.
+MATERIAL_REFERENCES = {"HighlightState", "CardBack", "ManaCrystalMgr"}
+# P2l: behaviours whose texture references go into the pool (`{"texture": id}`): the card back's texture, the
+# overloaded crystal's red texture.
+TEXTURE_REFERENCES = {"CardBack", "ManaCrystalMgr"}
 FIELD_DEPTH = 4
 FIELD_DEPTHS = {"VisualController": 8}  # behaviours whose nesting is the point (states -> actions -> targets)
 FIELD_ITEMS = 64
@@ -575,6 +584,8 @@ class PrefabWalker:
             return {"clip": self.pool.clip(target)}
         if target.type.name == "Material" and kind in MATERIAL_REFERENCES:
             return {"material": self.pool.material(target)}
+        if target.type.name == "Texture2D" and kind in TEXTURE_REFERENCES:
+            return {"texture": self.pool.texture(target)["id"]}
         return None
 
     def read_behaviours(self, instance: Instance, components, path: str, paths: dict[int, str]) -> None:

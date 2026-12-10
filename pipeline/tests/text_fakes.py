@@ -50,6 +50,10 @@ STRINGS = {"GAMEPLAY_BACON_MULLIGAN_CHOOSE_HERO_BANNER": "Choose a Hero", "GLUE_
            "GAMEPLAY_CHOOSE_ONE": "Choose One", "GLOBAL_HIDE": "Hide", "GLOBAL_SHOW": "Show",
            "GAMEPLAY_BACON_SHOP_END_TURN_BUTTON_TEXT": "Recruit",
            "GAMEPLAY_BACON_COMBAT_END_TURN_BUTTON_TEXT": "Combat",
+           "GAMEPLAY_END_TURN": "END TURN", "GAMEPLAY_ENEMY_TURN": "ENEMY TURN", "GAMEPLAY_YOUR_TURN": "Your Turn",
+           "GAMEPLAY_END_OF_GAME_VICTORY": "Victory!", "GAMEPLAY_END_OF_GAME_DEFEAT": "Defeat!",
+           "GAMEPLAY_FATIGUE_TITLE": "Fatigue", "GAMEPLAY_FATIGUE_TEXT": "Out of cards! Take {0} damage.",
+           "GAMEPLAY_MULLIGAN_STARTING_HAND": "Starting Hand", "GAMEPLAY_MULLIGAN_SUBTITLE": "Keep or Replace Cards",
            **{tag: race.title() + "s" for race, tag in MINION_TYPE_TAGS.items()}}
 
 

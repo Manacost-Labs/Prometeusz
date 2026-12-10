@@ -393,3 +393,24 @@ def test_a_particle_texture_keeps_the_colour_under_its_transparent_pixels():
         rgba = np.asarray(image.convert("RGBA")).astype(int)
     assert np.array_equal(rgba[..., 3], alpha)
     assert np.abs(rgba[:, :32, :3] - rgb[:, :32].astype(int)).mean() < 15
+
+
+def test_the_card_back_names_its_material_and_texture_by_pool_id(tmp_path):
+    """P2l: CardBack's material goes on every card back mesh (the deck, the opponent's hand) and its texture is the
+    picture: both join the pool; a texture of a behaviour not listed stays a label."""
+    unity = FakeUnity()
+    shader = unity.add("Shader", {}, "Uber/UberCardBack")
+    picture = unity.texture("GenFX_Card_Back_Default_D")
+    back = unity.material("Card_Back_Default", shader, {"_MainTex": picture})
+    root_go, root = unity.node("Card_Back_Default", None)
+    unity.component(root_go, "MonoBehaviour", {"m_Enabled": 1, "m_CardBackMaterial": pptr(back),
+                                               "m_CardBackTexture": pptr(picture)}, script="CardBack")
+    unity.component(root_go, "MonoBehaviour", {"m_Enabled": 1, "m_Texture": pptr(picture)}, script="Banner")
+    pool = Pool(unity, lambda obj: unity.name_of(obj), tmp_path, texture_webp, read_mesh=unity.read_mesh)
+    instance = PrefabWalker(unity, pool).walk(unity.file.objects[root], Part("Card_Back_Default"))
+    fields_ = next(b for b in instance.behaviours if b["class"] == "CardBack")["fields"]
+    assert fields_["m_CardBackMaterial"] == {"material": f"Card_Back_Default.{back:08x}"}
+    texture_id = fields_["m_CardBackTexture"]["texture"]
+    assert pool.entry("texture", texture_id)["name"] == "GenFX_Card_Back_Default_D"
+    banner = next(b for b in instance.behaviours if b["class"] == "Banner")["fields"]
+    assert banner["m_Texture"] == {"ref": "fake_bundle.unity3d:GenFX_Card_Back_Default_D"}

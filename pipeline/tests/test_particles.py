@@ -1209,3 +1209,14 @@ hold = true
                                  extra=banner_prefab)
     off = read(plain, plain_section, "particles")["effects"]["motes"]
     assert "setup" not in off and off["systems"][0]["playAt"] is None
+
+
+def test_a_transition_without_a_target_state_ends_the_timeline():
+    """P2l: PlayMaker stores a FINISHED that leads nowhere as "" (37.2: Card_Hand_Ally_SummonOut's NONE)."""
+    fsm = {"name": "F", "start": "Idle", "global": [{"event": "Birth", "to": "BIRTH"}], "states": [
+        {"name": "Idle", "transitions": [], "actions": []},
+        {"name": "BIRTH", "transitions": [{"event": "FINISHED", "to": "NONE"}], "actions": []},
+        {"name": "NONE", "transitions": [{"event": "FINISHED", "to": ""}], "actions": []}]}
+    result = fsm_source.timeline(fsm, None, "R")
+    assert result["states"] == [["BIRTH", 0.0], ["NONE", 0.0]]
+    assert result["until"] == "event" and result["waits"] is None

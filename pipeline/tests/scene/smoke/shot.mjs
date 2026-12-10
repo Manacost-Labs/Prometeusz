@@ -1,6 +1,6 @@
 // Smoke render of a pack's `scene` section with three.js in headless Chromium.
 //
-//   node shot.mjs <pack folder> <node_modules with three + playwright-core> <tavern|combat|herochoice|place> <out.png> [w h]
+//   node shot.mjs <pack folder> <node_modules with three + playwright-core> <tavern|combat|herochoice|place|standard|stdcards|stdvictory|stddefeat> <out.png> [w h]
 //
 // Serves /pack (the pack), /smoke (this folder) and /node_modules over http. Exit 0 only when the scene loaded with no
 // page error, no failed request, no console error and no matrix or texture error of view.js; otherwise 1 with the
@@ -13,7 +13,7 @@ import { createRequire } from 'node:module';
 
 const [, , pack, modules, board, out, w = '1600', h = '900'] = process.argv;
 if (!pack || !modules || !board || !out) {
-  console.error('usage: node shot.mjs <pack> <node_modules> <tavern|combat|herochoice|place> <out.png> [w h]');
+  console.error('usage: node shot.mjs <pack> <node_modules> <tavern|combat|herochoice|place|standard|stdcards|stdvictory|stddefeat> <out.png> [w h]');
   process.exit(2);
 }
 const roots = { '/pack/': resolve(pack), '/smoke/': resolve(import.meta.dirname), '/node_modules/': resolve(modules) };

@@ -507,3 +507,20 @@ def test_the_key_names_the_types_in_ordinal_order_whatever_the_order_of_the_map(
     for key in shuffled_keys:
         races = key.removeprefix("heroChoice.minionTypes.").split(",")
         assert races == sorted(races), key
+
+
+def test_the_standard_game_s_strings_are_drawn_and_the_fatigue_damage_fills_its_number(tmp_path):
+    """P2l: END TURN / ENEMY TURN, Your Turn in three layers, the end screens, the mulligan banner and the Fatigue
+    card; GAMEPLAY_FATIGUE_TEXT once per damage 1-30 with `{0}` replaced."""
+    section = build(tmp_path)
+    strings_ = section["strings"]
+    assert {"endTurn.end", "endTurn.enemy", "turn.yours.bottom", "turn.yours.middle", "turn.yours.top", "victory",
+            "defeat", "fatigue.title", "mulligan.title", "mulligan.subtitle"} <= set(strings_)
+    assert strings_["endTurn.end"]["style"] == "endTurnStandard" and strings_["endTurn.end"]["en"]["text"] == "END TURN"
+    assert section["styles"]["endTurnStandard"].get("overrides") is None  # the prefab's own look, not Battlegrounds'
+    assert section["styles"]["endTurnButton"]["overrides"]["fields"]["m_Outline"] == 1
+    fatigue = [key for key in strings_ if key.startswith("fatigue.text.")]
+    assert len(fatigue) == 30
+    assert strings_["fatigue.text.7"]["source"] == "strings:GAMEPLAY_FATIGUE_TEXT|7"
+    assert strings_["fatigue.text.7"]["en"]["text"] == "Out of cards! Take 7 damage."
+    assert section["styles"]["fatigueText"]["uberText"]["key"] == "std.fatigue"

@@ -2,7 +2,9 @@
 // from /pack/scene, puts the tavern or combat board, Bob or the opposing hero, our hero, tavern buttons, the hero power
 // and a few minions with keyword spells into the zones of layout.json, and draws them with the game camera.
 // Also the hand, Bob's spell, leaderboard, tier badge and gold, the corners in their FlipToCombat pose, and the hero
-// choice and end screen (board=herochoice|place); places only the game's code knows are smoke guesses.
+// choice and end screen (board=herochoice|place); places only the game's code knows are smoke guesses. P2l: the
+// standard game (board=standard: its table, heroes, weapon, location, secret, mana, hand by class, card backs;
+// stdcards: hand cards of every kind close up; stdvictory, stddefeat: the end screens).
 // Shaders: the families of research-3d/render/view.js (R3D section 6), unchanged. Not the player: no animation, no
 // numbers; spells stand in the pose their FSM's birth state ends in.
 import * as THREE from 'three';
@@ -276,7 +278,9 @@ async function place(instance, base, o = {}) {
   const mats = matrices(instance, o.poses || {}, !(o.board || o.keepRoot));
   const act = activity(instance, o.poses || {});
   const shown = new Set(o.show || []);
-  const swaps = Object.fromEntries((instance.retexture || []).map((r) => [r.replaces, r.tex]));
+  const swaps = { ...Object.fromEntries((instance.retexture || []).map((r) => [r.replaces, r.tex])),
+    ...frameSwaps(instance, o.frameClass) };
+  const back = o.cardBack && scene.cardBack && scene.cardBack.fields.m_CardBackMaterial;
   for (const n of instance.nodes) {
     const name = n.path.split('/').pop();
     const visible = act.touched[n.t] ? act.active[n.t] && n.enabled : n.visible;
@@ -286,7 +290,8 @@ async function place(instance, base, o = {}) {
       const diff = mats[n.t].elements.reduce((d, v, k) => Math.max(d, Math.abs(v - n.m[k])), 0);
       if (diff > 1e-3) stats.errors.push(`matrix ${n.path} differs by ${diff}`);
     }
-    const ids = (o.golden && n.premium) ? n.mats.map((m, i) => n.premium[i] || m) : n.mats;
+    let ids = (o.golden && n.premium) ? n.mats.map((m, i) => n.premium[i] || m) : n.mats;
+    if (back && back.material && n.path === o.cardBack) ids = ids.map((m) => (m ? back.material : m));
     const list = ids.map((id, i) => (id ? material(id, o.portrait && n.path === o.portrait.node && i === o.portrait.index
       ? o.portrait.file : null, swaps) : new THREE.MeshBasicMaterial({ visible: false })));
     const mesh = new THREE.Mesh(await geometry(n.mesh), list.length === 1 ? list[0] : list);
@@ -299,6 +304,14 @@ async function place(instance, base, o = {}) {
     stats.nodes += 1;
   }
   return mats;
+}
+
+// P2l: a standard hand card's frame by its class (scene.json cardFrames; cardFrame.replaces is the prefab's own).
+function frameSwaps(instance, cls) {
+  const frame = instance.cardFrame; const kinds = (scene.cardFrames || {}).kinds || {};
+  if (!frame || !cls || !kinds[frame.kind]) return {};
+  const tex = kinds[frame.kind].classes[cls];
+  return tex ? { [frame.replaces]: tex } : {};
 }
 
 // The actor's portrait slot: Actor.m_portraitMesh / m_portraitMatIdx from the exported behaviour fields.
@@ -361,7 +374,7 @@ async function hero(zone, actorKey, frameKey, cardId, baseOverride) {
   const base = baseOverride || zoneMatrix(zone);
   // the attack gem shows only while the hero has attack (code)
   await place(actor, base, { portrait: portraitOf(actor, cardId), skip: ['AttackObject'] });
-  const frame = A[frameKey];
+  const frame = frameKey && A[frameKey];
   if (!frame) return;
   const mats = matrices(actor);
   const att = frame.attach;
@@ -408,7 +421,7 @@ async function hand(cards) {
   const z = layout.zones.Zone_Friendly_Hand;
   if (!z) return;
   const n = cards.length;
-  for (const [i, [key, cardId, spell, golden]] of cards.entries()) {
+  for (const [i, [key, cardId, spell, golden, cls]] of cards.entries()) {
     const actor = A[key];
     if (!actor) continue;
     const offset = i - (n - 1) / 2;
@@ -416,7 +429,7 @@ async function hand(cards) {
     const p = [z.world.p[0] + offset * 1.35, z.world.p[1] + i * 0.02, z.world.p[2] - Math.abs(offset) * 0.12];
     const r = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), angle).toArray();
     const base = trs(p, r, [0.62, 0.62, 0.62]);
-    await place(actor, base, { portrait: portraitOf(actor, cardId), golden });
+    await place(actor, base, { portrait: portraitOf(actor, cardId), golden, frameClass: cls });
     if (spell && S[spell]) {
       const poses = enable(S[spell], ['Lv3']); // the tier flag of a tier-3 card (code switches the level on)
       await place(S[spell], base, { keepRoot: true, poses });
@@ -449,10 +462,13 @@ async function gold(count) {
   }
 }
 
+const STANDARD = ['standard', 'stdcards', 'stdvictory', 'stddefeat'].includes(BOARD);
 if (BOARD === 'combat') {
   // corners: where FlipToCombat leaves them (Animator states of the combat board, scene.json)
   await place(scene.boards.combat, new THREE.Matrix4(), { board: true,
     poses: animatorPose(scene.boards.combat, /FlipToCombat$/) });
+} else if (STANDARD) {
+  if (scene.boards.standard) await place(scene.boards.standard, new THREE.Matrix4(), { board: true });
 } else {
   await place(scene.boards.tavern, new THREE.Matrix4(), { board: true });
 }
@@ -522,6 +538,60 @@ if (BOARD === 'tavern') {
     const at = trs(screenToPlane(0.5, 0.79, height), [0, 0, 0, 1], [1, 1, 1]);
     await place(confirm, at.multiply(local.invert()), {});
   }
+} else if (BOARD === 'standard') {
+  await hero('Zone_Opposing_Hero', 'std.hero', null, 'HERO_01');
+  await hero('Zone_Friendly_Hero', 'std.hero', null, 'HERO_08');
+  for (const [zone, card] of [['Zone_Friendly_HeroPower', 'HERO_08bp'], ['Zone_Opposing_HeroPower', 'HERO_01bp']]) {
+    if (A['hero.power'] && layout.zones[zone]) await place(A['hero.power'], zoneMatrix(zone), { portrait: portraitOf(A['hero.power'], card) });
+  }
+  if (A['std.weapon']) await place(A['std.weapon'], zoneMatrix('Zone_Opposing_Weapon'), { portrait: portraitOf(A['std.weapon'], 'CS2_106') });
+  await minion('Zone_Opposing_Play', 0, 2, 'CS2_124');
+  await minion('Zone_Opposing_Play', 1, 2, 'EX1_116', false, ['taunt']);
+  await minion('Zone_Friendly_Play', 0, 3, 'CS2_033', false, ['frozen']);
+  await minion('Zone_Friendly_Play', 1, 3, 'EX1_284', true);
+  if (A['std.location']) await place(A['std.location'], slot('Zone_Friendly_Play', 2, 3), { portrait: portraitOf(A['std.location'], 'BE_251') });
+  if (A['std.secret.mage']) {
+    // the secret's FSM shows its mesh at Birth (code places it round the portrait: a smoke guess at the zone's origin)
+    await place(A['std.secret.mage'], zoneMatrix('Zone_Friendly_Secret'), { show: ['Mesh', 'Card_InPlay_Secret_Sheath'] });
+  }
+  const mana = A['std.mana'];
+  if (mana && bone('ManaCrystalMgr')) {
+    const b = bone('ManaCrystalMgr').world;
+    for (let i = 0; i < 7; i += 1) await place(mana, trs([b.p[0] + i * 0.38, b.p[1], b.p[2]], b.r, [1, 1, 1])); // step: smoke guess
+  }
+  await hand([['std.hand.minion', 'EX1_116', null, false, 'NEUTRAL'], ['std.hand.spell', 'CORE_CS2_029', null, false, 'MAGE'],
+    ['std.hand.weapon', 'CS2_106', null, false, 'WARRIOR'], ['std.hand.location', 'BE_251', null, false, 'MAGE'],
+    ['std.hand.minion', 'CS2_033', null, false, 'MAGE']]);
+  const hidden = A['std.card.hidden']; const opp = layout.zones.Zone_Opposing_Hand;
+  if (hidden && opp) {
+    const mesh = (hidden.behaviours.find((x) => x.class === 'Actor').fields.m_cardMesh || {}).node;
+    for (let i = 0; i < 4; i += 1) {
+      const p = [opp.world.p[0] + (i - 1.5) * 0.9, opp.world.p[1], opp.world.p[2]]; // the fan is code: a smoke guess
+      await place(hidden, trs(p, [0, 0, 0, 1], [0.682, 0.682, 0.682]), { cardBack: mesh });
+    }
+  }
+  if (A['end.turn.button'] && bone('EndTurnButton')) await place(A['end.turn.button'], boneMatrix('EndTurnButton'));
+} else if (BOARD === 'stdcards') {
+  // every standard hand card kind close up, on a plane under the camera (frames by class, gems, rarity)
+  const cards = [['std.hand.minion', 'EX1_116', 'NEUTRAL'], ['std.hand.minion', 'CS2_033', 'MAGE'],
+    ['std.hand.spell', 'CORE_CS2_029', 'MAGE'], ['std.hand.spell', 'EX1_287', 'PRIEST'], ['std.hand.weapon', 'CS2_106', 'WARRIOR'],
+    ['std.hand.location', 'BE_251', 'MAGE'], ['std.hand.hero', 'AV_200', 'MAGE'], ['std.hand.minion.premium', 'EX1_284'],
+    ['std.card.hidden', null], ['std.fatigue', null]];
+  for (const [i, [key, cardId, cls]] of cards.entries()) {
+    const actor = A[key];
+    if (!actor) continue;
+    const base = trs(screenToPlane(0.1 + (i % 5) * 0.2, i < 5 ? 0.3 : 0.72, 2.5), [0, 0, 0, 1], [1.05, 1.05, 1.05]);
+    const mesh = key === 'std.card.hidden' ? (actor.behaviours.find((x) => x.class === 'Actor').fields.m_cardMesh || {}).node : null;
+    await place(actor, base, { portrait: cardId && portraitOf(actor, cardId), frameClass: cls, golden: key.endsWith('premium'), cardBack: mesh });
+  }
+} else if (BOARD === 'stdvictory' || BOARD === 'stddefeat') {
+  const screen = A[BOARD === 'stdvictory' ? 'std.victory' : 'std.defeat'];
+  if (screen) {
+    const base = ownRoot(screen);
+    const mats = await place(screen, base, {});
+    const heroBone = screen.transforms.findIndex((t) => /HeroBone$/.test(t.path));
+    if (heroBone >= 0) await hero(null, 'std.hero', null, 'HERO_08', base.clone().multiply(mats[heroBone]));
+  }
 } else if (BOARD === 'place') {
   const screen = A['place.screen'];
   if (screen) {
@@ -534,7 +604,7 @@ if (BOARD === 'tavern') {
     if (heroBone >= 0) await hero(null, 'hero', 'hero.frame', 'TB_BaconShop_HERO_01', base.clone().multiply(mats[heroBone]));
   }
 }
-if (BOARD !== 'herochoice' && BOARD !== 'place') {
+if (BOARD !== 'herochoice' && BOARD !== 'place' && !STANDARD) {
   await hero('Zone_Friendly_Hero', 'hero', 'hero.frame', 'TB_BaconShop_HERO_02');
   if (A['hero.power'] && layout.zones.Zone_Friendly_HeroPower) {
     await place(A['hero.power'], zoneMatrix('Zone_Friendly_HeroPower'),

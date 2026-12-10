@@ -18,7 +18,14 @@ zones = "ZoneMgr"
 # choice bones). Matched by name anywhere under the root.
 bones = ["PlayerLeaderboardManager", "EndTurnButton", "ManaCounter_Friendly", "ManaCounter_FriendlyGoldSack",
          "ManaCrystalMgr", "AnomalyMedallion", "FriendlyChoice", "BGTrinketFriendlyChoice", "ChoiceBanner",
-         "CenterPointBone", "MyManaRack"]  # MyManaRack: the box of our gold coins (TooltipZones)
+         "CenterPointBone", "MyManaRack",  # MyManaRack: the box of our gold coins (TooltipZones)
+         # P2l, the standard game: the opponent's mana counter, the weapon sockets, the big card of a play and of a
+         # deathrattle, the fatigue card, the mulligan's places, the turn timer, the Death Knight's corpse counters
+         "ManaCounter_Opposing", "WeaponSocket_Friendly", "WeaponSocket_Opposing", "BigCardPosition",
+         "BigCardPathPoint", "PlayerDeathrattleBigCard", "OpposingDeathrattleBigCard", "FatigueCardBone",
+         "StartingHandZone", "MulliganCoinPosition", "MulliganCoinCardSpawnPosition", "MulliganDeckPosition",
+         "MulliganedCardsPosition", "MulliganDetail", "MulliganHelperTextPosition", "TurnTimerBone",
+         "CorpseCounter_Friendly", "CorpseCounter_Opposing"]
 attack = [
   { prefab = "AttackSpellController_Battlegrounds_Minion" },
   { prefab = "AttackSpellController_Battlegrounds_Hero" },
@@ -35,6 +42,13 @@ why = "DBF BATTLEGROUNDS_BOARD_SKIN 1 m_fullBoardPrefab. The combat skin has m_H
 parts = [
   { prefab = "Default_C_Board" },
   { prefab = "Bacon_Wrapper", only = ["TableTop", "Bacon_Leaderboard_Frame", "HeroBackPlate_opponent", "HeroBackPlate_player"], include_inactive = ["TableTop", "Bacon_Leaderboard_Frame", "Bacon_Leaderboard_Frame_shadow", "HeroBackPlate_opponent", "HeroBackPlate_player"], hidden = ["HeroBackPlate_opponent", "HeroBackPlate_player"] },
+]
+
+[boards.standard]
+why = "P2l: the standard game's table (Standard, Wild, Arena). The replay does not say which board a game had (Power.log neither: the server's GameSetup board is not logged), so the default one: BOARD 1 Stormwind (STW, the DBF's first real board; 35 more in the census of P2l). BoardStandardGame gives the decks (DeckStates: Deck_Full/75/50/25/1, the card back's material by the code, CardBackDeckDisplay; ZoneDeck picks the thickness by the count), the weapon sockets (WeaponSocketMgr: the code shows one of PlaySurface_Wep*) and the Death Knight's corpse counters (shown by the code for a DK); the mana counters' UberText (x/y)"
+parts = [
+  { prefab = "STW", bundle = "initial_base_qualityhigh_global-4059ef3d-prefab-0.unity3d" },
+  { prefab = "BoardStandardGame", only = ["DeckStates", "WeaponSocketMgr", "ManaCrystalMgr", "ManaCounter_Friendly", "ManaCounter_Opposing", "CorpseCounter_Friendly", "CorpseCounter_Opposing", "Fatigue_DeckGlow"], hidden = ["CorpseCounter_Friendly", "CorpseCounter_Opposing", "Fatigue_DeckGlow"] },
 ]
 
 [actors.minion]
@@ -205,6 +219,223 @@ why = "the button right of the board; in combat it reads Combat (video 0:14); it
 prefab = "BaconTwoScoop"
 why = "end of game: BaconTwoScoop with Placement_1st / _Win (2-4) / _Lost (5-8), each Singles/Duos with its Animator intro and idle; the hero goes to TwoScoop/Root/HeroBone; rating texts are UberText"
 
+# P2l: the standard game (Standard, Wild, Arena). Keys `std.*` are its own; the shared ones (minion, minion.premium,
+# hero.power, end.turn.button, choice.banner, hero.choice.confirm, the keyword spells, damage, death, summon, attack
+# and the impacts) serve both modes. `frame` names the CardColorSwitcher list (scene.json `cardFrames`) the code takes
+# the actor's frame texture from by the card's class: the prefab carries one class's texture (`cardFrame.replaces`).
+
+[actors."std.hero"]
+prefab = "Card_Play_Hero"
+hidden = ["CardStateMgr"]
+why = "P2l: the hero in play (Zone_*_Hero): portrait Actor.m_portraitMesh (RootObject/Mesh), attack gem (GemObject, grows from 0 while the hero has attack) and health gem, the armor is spells.hero.armor at Actor.m_armorSpellBone; the DK's deck runes (DeckRunesContainer) are off until the code shows them; secrets and quests sit round the portrait in Zone_*_Secret (ZoneSecret, code)"
+
+[actors."std.weapon"]
+prefab = "Card_Play_Weapon"
+why = "P2l: the weapon in play (Zone_*_Weapon, left of the hero): attack Wep_Swords, durability Wep_SheildBroken (UberText digits), the sheath doors (Sheathe_meshes: spells std.weapon.sheathe / unsheathe close them on the turn's end and open them on ours, code), the legendary dragon (m_eliteObject, code)"
+
+[actors."std.weapon.premium"]
+prefab = "Card_Play_Weapon_Premium"
+premium = true
+why = "P2l: a golden weapon in play"
+
+[actors."std.location"]
+prefab = "Card_Play_Location"
+hidden = ["CardStateMgr"]
+why = "P2l: a location in play (a slot of Zone_*_Play like a minion): its doors (SL/SR_DoorClosed/Open: closed while it cools down, the code), health (durability) Wep_SheildBroken"
+
+[actors."std.location.premium"]
+prefab = "Card_Play_Location_Premium"
+premium = true
+hidden = ["CardStateMgr"]
+why = "P2l: a golden location in play"
+
+[actors."std.secret.mage"]
+prefab = "Card_Play_Secret_Mage"
+why = "P2l: a secret round the hero portrait (Zone_*_Secret); the actor by the secret's class (ActorNames, code): Mage, Hunter, Paladin, Rogue, any other class Wanderer. The mesh is off in the prefab: the secret's FSM (Birth) shows it, the shatter shards and quads are its reveal"
+
+[actors."std.secret.hunter"]
+prefab = "Card_Play_Secret_Hunter"
+why = "P2l: a Hunter secret"
+
+[actors."std.secret.paladin"]
+prefab = "Card_Play_Secret_Paladin"
+why = "P2l: a Paladin secret"
+
+[actors."std.secret.rogue"]
+prefab = "Card_Play_Secret_Rogue"
+why = "P2l: a Rogue secret"
+
+[actors."std.secret.wanderer"]
+prefab = "Card_Play_Secret_Wanderer"
+why = "P2l: a secret of any other class (Wanderer)"
+
+[actors."std.quest"]
+prefab = "Card_Play_Quest"
+why = "P2l: a quest round the portrait (QUEST): the progress text x/y is UberText (QuestController, code)"
+
+[actors."std.questline"]
+prefab = "Card_Play_Questline"
+why = "P2l: a questline (QUESTLINE) round the portrait"
+
+[actors."std.sigil"]
+prefab = "Card_Play_Sigil_DemonHunter"
+why = "P2l: a Demon Hunter sigil (SIGIL) round the portrait"
+
+[actors."std.mana"]
+prefab = "Resource"
+why = "P2l: one mana crystal: ManaCrystalMgr.m_ManaCrystalAssetTable[0] (the standard game; [1] is gold.coin). Spent: the code dims it (ManaCrystal state); temporary mana: material Gem_Mana_Purple (m_tempManaCrystalMaterial); overloaded: texture Gem_Mana_Red (redCrystalTexture) under a std.mana.lock; ManaSpawnEffects is the gain burst (FSM). The row starts at bones.ManaCrystalMgr, ten at most (maxManaCrystalToDisplay); the step between crystals is code"
+
+[actors."std.mana.lock"]
+prefab = "Resource_Lock"
+bundle = "initial_base_qualityhigh_global-7d7ed54d-prefab-0.unity3d"  # not in the object index
+why = "P2l: the lock over an overloaded crystal (ManaCrystalMgr.manaLockPrefab, PC)"
+
+[actors."std.card.hidden"]
+prefab = "Card_Hidden"
+why = "P2l: a card back in the opponent's hand (and a card shown face down): Actor.m_cardMesh RootObject/Mesh wears the card back's material (std.card.back, CardBack.m_CardBackMaterial), the code swaps it in"
+
+[actors."std.hand.minion"]
+prefab = "Card_Hand_Ally"
+hidden = ["CardStateMgr", "RuneBanner", "RacePlate_mesh", "Multi_RacePlate_mesh"]
+frame = "minion"
+why = "P2l: a minion card in the hand, the mulligan and the big card of a play. Frame by class (cardFrames.minion); mana gem CostObject/Gem_Mana with CostUberText; rarity gem RarityGemFrame/RarityGem (the code hides it for FREE and sets its look by rarity); the legendary dragon Unique_Ally_Dragon (m_eliteObject: the code shows it for LEGENDARY); the race plate (one tribe) or the multi race plate (two), the DK rune banner and the highlight (CardStateMgr: the playable card's outline, HighlightState materials) are the code's"
+
+[actors."std.hand.minion.premium"]
+prefab = "Card_Hand_Ally_Premium"
+premium = true
+hidden = ["CardStateMgr", "RuneBanner", "RacePlate_mesh", "Multi_RacePlate_mesh"]
+why = "P2l: a golden minion card in the hand"
+
+[actors."std.hand.spell"]
+prefab = "Card_Hand_Ability"
+hidden = ["CardStateMgr", "RuneBanner", "InHand_Ability_Unique_Dragon"]
+frame = "spell"
+why = "P2l: a spell card in the hand; frame by class (cardFrames.spell), rarity gem under the description (RarityFrame_mesh/RarityGem), legendary dragon InHand_Ability_Unique_Dragon (code); the BG trinket and quest tray parts stay off"
+
+[actors."std.hand.spell.premium"]
+prefab = "Card_Hand_Ability_Premium"
+premium = true
+hidden = ["CardStateMgr", "RuneBanner", "InHand_Ability_Unique_Dragon"]
+why = "P2l: a golden spell card in the hand"
+
+[actors."std.hand.weapon"]
+prefab = "Card_Hand_Weapon"
+hidden = ["CardStateMgr", "RuneBanner"]
+frame = "weapon"
+why = "P2l: a weapon card in the hand: attack Wep_Swords, durability Wep_SheildBroken; frame by class (cardFrames.weapon)"
+
+[actors."std.hand.weapon.premium"]
+prefab = "Card_Hand_Weapon_Premium"
+premium = true
+hidden = ["CardStateMgr", "RuneBanner"]
+why = "P2l: a golden weapon card in the hand"
+
+[actors."std.hand.location"]
+prefab = "Card_Hand_Location"
+hidden = ["CardStateMgr", "RuneBanner", "RacePlate_mesh", "Unique_Ally_Dragon"]
+frame = "location"
+why = "P2l: a location card in the hand: durability Wep_SheildBroken; frame by class (cardFrames.location); No_Gem_Mesh in place of the rarity gem for FREE (code)"
+
+[actors."std.hand.location.premium"]
+prefab = "Card_Hand_Location_Premium"
+premium = true
+hidden = ["CardStateMgr", "RuneBanner", "RacePlate_mesh", "Unique_Ally_Dragon"]
+why = "P2l: a golden location card in the hand"
+
+[actors."std.hand.hero"]
+prefab = "Card_Hand_Hero"
+hidden = ["CardStateMgr", "HeroCard_InHand_EliteDragon"]
+frame = "hero"
+why = "P2l: a hero card in the hand (a hero played as a card); frame by class (cardFrames.hero)"
+
+[actors."std.hand.hero.premium"]
+prefab = "Card_Hand_Hero_Premium"
+premium = true
+hidden = ["CardStateMgr", "HeroCard_InHand_EliteDragon"]
+why = "P2l: a golden hero card in the hand"
+
+[actors."std.fatigue"]
+prefab = "Card_Hand_Fatigue"
+why = "P2l: the Fatigue card a draw from an empty deck shows (at bones.FatigueCardBone): GAMEPLAY_FATIGUE_TITLE on NameUberText, the damage on PowersUberText (text fatigue.*)"
+
+[actors."std.turn"]
+prefab = "TurnIndicator"
+why = "P2l: \"Your Turn\" at the start of our turn (TurnStartManager.m_turnStartPrefab): three UberText layers rendered to a texture (Bottom: white with a black outline and shadow, Middle: a white outline, Top: white; text turn.yours.*) on the TurnIndicator mesh, the rays YourTurnIndicatorRays; its motion is code (TurnStartIndicator)"
+
+[actors."std.mulligan.x"]
+prefab = "Mulligan_X_Mark"
+why = "P2l: the red X over a card the player sends back at the mulligan (MulliganManager, code)"
+
+[actors."std.victory"]
+prefab = "VictoryTwoScoop"
+why = "P2l: the end screen of a won game: the hero goes to its hero bone, the banner reads GAMEPLAY_END_OF_GAME_VICTORY (text victory, VictoryText); the games-won and no-gold texts are the ranked screen's, not drawn"
+
+[actors."std.defeat"]
+prefab = "DefeatTwoScoop"
+why = "P2l: the end screen of a lost game: the wooden banner reads GAMEPLAY_END_OF_GAME_DEFEAT (text defeat, DefeatText)"
+
+[spells."std.hero.damage"]
+prefab = "Card_Play_Hero_DamageSplat"
+why = "P2l: damage and healing splat on a standard hero (the minions' is spells.damage, which holds HealSplat_mesh too)"
+
+[spells."std.hero.frozen"]
+prefab = "Card_Play_Hero_Frozen"
+tag = "FROZEN"
+why = "P2l: ice on a frozen hero"
+
+[spells."std.weapon.sheathe"]
+prefab = "Card_Play_Weapon_Sheathe"
+why = "P2l: the weapon's sheath closing (not our turn, code)"
+
+[spells."std.weapon.unsheathe"]
+prefab = "Card_Play_Weapon_Unsheathe"
+why = "P2l: the weapon's sheath opening (our turn, code)"
+
+[spells."std.spellpower"]
+prefab = "Card_Play_Ally_SpellPower"
+tag = "SPELLPOWER"
+
+[spells."std.immune"]
+prefab = "Card_Play_Ally_Immune"
+tag = "IMMUNE"
+
+[spells."std.silence"]
+prefab = "Card_Play_Ally_Silence"
+tag = "SILENCED"
+
+[spells."std.enrage"]
+prefab = "Card_Play_Ally_Enrage"
+tag = "ENRAGED"
+
+[spells."std.dormant"]
+prefab = "Card_Play_Ally_Dormant"
+tag = "DORMANT"
+
+[spells."std.zzz"]
+prefab = "Card_Play_Ally_Zzz"
+tag = "EXHAUSTED"
+why = "P2l: the Zzz of a minion that cannot attack yet (spell table type 52; when the code shows it is not read)"
+
+[spells."std.lifesteal"]
+prefab = "Card_Play_Ally_Lifesteal_Quick"
+tag = "LIFESTEAL"
+
+[spells."std.frenzy"]
+prefab = "Card_Play_Ally_Frenzy"
+tag = "FRENZY"
+
+[spells."std.spellburst"]
+prefab = "Card_Play_Ally_Spellburst"
+tag = "SPELLBURST"
+
+[spells."std.elusive"]
+prefab = "Card_Play_Ally_Untargetable"
+tag = "CANT_BE_TARGETED_BY_SPELLS"
+
+[spells."std.battlecry"]
+prefab = "Card_Play_Ally_BattleCry"
+tag = "BATTLECRY"
+
 [spells."hand.coin"]
 prefab = "Card_Hand_Ability_CoinManaGem_BaconSpell"
 why = "the coin cost of a tavern spell card in the hand (replaces the mana gem)"
@@ -228,6 +459,40 @@ why = "damage splat on a Battlegrounds hero"
 
 [spell_table]
 prefab = "Card_Play_Ally_SpellTable"
+
+# P2l: the other actors' spell tables (scene.json `spellTables`: key -> [{type, prefab}]); the SpellType numbers are
+# the client's enum (code), the prefab names say what each is (SummonIn, SummonOut, Death, ...).
+[spell_tables]
+"hand.minion" = { prefab = "Card_Hand_Ally_SpellTable" }
+"hand.spell" = { prefab = "Card_Hand_Ability_SpellTable" }
+"hand.weapon" = { prefab = "Card_Hand_Weapon_SpellTable" }
+"hand.location" = { prefab = "Card_Hand_Location_SpellTable" }
+"hand.hero" = { prefab = "Card_Hand_Hero_SpellTable" }
+"hidden" = { prefab = "Card_Hidden_SpellTable" }
+"fatigue" = { prefab = "Card_Hand_Fatigue_SpellTable" }
+"hero" = { prefab = "Card_Play_Hero_SpellTable" }
+"hero.power" = { prefab = "Card_Play_HeroPower_SpellTable" }
+"weapon" = { prefab = "Card_Play_Weapon_SpellTable" }
+"location" = { prefab = "Card_Play_Location_SpellTable" }
+"secret" = { prefab = "Card_Play_Secret_SpellTable" }
+
+# P2l: CardColorSwitcher, the frame texture of a hand card by its type and class (scene.json `cardFrames`).
+[card_frames]
+prefab = "CardColorSwitcher"
+
+# P2l: the rarity gem of a standard hand card (Actor.m_rarityGemMesh): the prefabs carry the legendary one, the code
+# puts the material of the card's rarity on it (scene.json `rarityGems`; FREE cards show no gem: the code hides
+# m_rarityFrameMesh / shows m_rarityNoGemMesh).
+[rarity_gems]
+materials = { COMMON = "Card_Inhand_RarityGem_Common", RARE = "Card_Inhand_RarityGem_Rare", EPIC = "Card_Inhand_RarityGem_Epic", LEGENDARY = "Card_Inhand_RarityGem_Legendary" }
+
+# P2l: the default card back (scene.json `cardBack`; CARD_BACK 0 Classic: the replay does not say which back a player
+# had). The prefab has no meshes: its CardBack fields name the material (m_CardBackMaterial, a pool material) and the
+# texture the code puts on the deck (DeckStates), the hidden cards and the mulligan's backs; 397 more backs in the
+# census of P2l.
+[card_back]
+prefab = "Card_Back_Default"
+why = "CardBack of the default card back: m_CardBackMaterial on every card back mesh (std.card.hidden RootObject/Mesh, boards.standard DeckStates), m_CardBackTexture its picture"
 
 # Keyword spells of Card_Play_Ally_SpellTable; the game attaches them to the actor root keeping their local transform
 # (SpellTable/Actor.LoadSpell, code). `tag` is the entity tag that switches the spell on.
@@ -566,3 +831,121 @@ why = "a game mode button coming in (spell table types 2, 30): the next tier's u
 [effects."button.death"]
 prefab = "Card_Play_HeroPower_Death"
 why = "a game mode button going (spell table type 5): the old upgrade button (video 21.6-21.8: it turns edge-on and goes; not confirmed as this spell)"
+
+# P2l: the standard game's effects. A card's own play effect (its CardDef's spells: a fireball, a summon of its own)
+# is per card and not exported; these are the generic ones every card of a kind plays.
+
+[effects."std.hand.summon"]
+prefab = "Card_Hand_Ally_SummonIn"
+why = "P2l: a minion card coming into the hand (drawn, created): spell table hand.minion"
+
+[effects."std.hand.summon.spell"]
+prefab = "Card_Hand_Ability_SummonIn"
+why = "P2l: a spell card coming into the hand"
+
+[effects."std.hand.summon.weapon"]
+prefab = "Card_Hand_Weapon_SummonIn"
+why = "P2l: a weapon card coming into the hand"
+
+[effects."std.hand.summon.location"]
+prefab = "Card_Hand_Location_SummonIn"
+why = "P2l: a location card coming into the hand"
+
+[effects."std.hand.summon.hero"]
+prefab = "Card_Hand_Hero_SummonIn"
+why = "P2l: a hero card coming into the hand"
+
+[effects."std.hidden.summon"]
+prefab = "Card_Hidden_SummonIn"
+why = "P2l: a card back coming into the opponent's hand"
+
+[effects."std.hand.out"]
+prefab = "Card_Hand_Ally_SummonOut"
+why = "P2l: a minion card leaving the hand when played (then summon / summon.opponent on the board)"
+
+[effects."std.hand.out.weapon"]
+prefab = "Card_Hand_Weapon_SummonOut"
+branch = { "State 3" = "NotLegendary" }
+variants = { "legendary" = { "State 3" = "Legendary" } }
+why = "P2l: a weapon card leaving the hand when played (State 3 asks the actor whether it is legendary: ActorEliteEventAction)"
+
+[effects."std.hand.out.location"]
+prefab = "Card_Hand_Location_SummonOut"
+why = "P2l: a location card leaving the hand when played"
+
+[effects."std.hand.out.hero"]
+prefab = "Card_Hand_Hero_SummonOut"
+why = "P2l: a hero card leaving the hand when played"
+
+[effects."std.hidden.out"]
+prefab = "Card_Hidden_SummonOut"
+why = "P2l: an opponent's card back leaving the hand when played (the card then shows big at bones.BigCardPosition, code)"
+
+[effects."std.hidden.out.weapon"]
+prefab = "Card_Hidden_SummonOut_Weapon"
+why = "P2l: the same for an opponent's weapon"
+
+[effects."std.hidden.out.hero"]
+prefab = "Card_Hidden_SummonOut_Hero"
+why = "P2l: the same for an opponent's hero card"
+
+[effects."std.weapon.summon"]
+prefab = "Card_Play_Weapon_SummonIn_Friendly"
+why = "P2l: our weapon equipped"
+
+[effects."std.weapon.summon.opponent"]
+prefab = "Card_Play_Weapon_SummonIn_Opponent"
+why = "P2l: the opponent's weapon equipped"
+
+[effects."std.weapon.death"]
+prefab = "Card_Play_Weapon_Death"
+branch = { "State 3" = "NotLegendary" }
+variants = { "legendary" = { "State 3" = "Legendary" } }
+why = "P2l: a weapon destroyed (durability 0 or replaced): it shakes, its pieces fall, it fades; the legendary weapon's own run is the variant"
+
+[effects."std.location.summon"]
+prefab = "Card_Play_Location_SummonIn"
+why = "P2l: our location played"
+
+[effects."std.location.summon.opponent"]
+prefab = "Card_Play_Location_SummonIn_Opponent"
+why = "P2l: the opponent's location played"
+
+[effects."std.location.death"]
+prefab = "Card_Play_Location_Death"
+why = "P2l: a location destroyed"
+
+[effects."std.secret.banner.mage"]
+prefab = "Secret_Banner_Mage"
+why = "P2l: a secret revealed (SecretSpellController.m_BannerDefs by the hero's class: Mage 4, Hunter 3, Paladin 5, Rogue 7, any other Wanderer): the banner with the secret's name (UberText) and its rings"
+
+[effects."std.secret.banner.hunter"]
+prefab = "Secret_Banner_Hunter"
+
+[effects."std.secret.banner.paladin"]
+prefab = "Secret_Banner_Paladin"
+
+[effects."std.secret.banner.rogue"]
+prefab = "Secret_Banner_Rogue"
+
+[effects."std.secret.banner.wanderer"]
+prefab = "Secret_Banner_Wanderer"
+
+[effects."std.hero.win"]
+prefab = "Card_Play_Hero_EndGame_Win"
+play = "Action"
+branch = { "CheckSide" = "isRegular" }
+why = "P2l: the winner's hero at the end of the game (Action; the loser's is hero.death): fireworks round the hero"
+
+[effects."std.fatigue.death"]
+prefab = "Card_Hand_Fatigue_Death"
+play = "Death"
+why = "P2l: the Fatigue card going after it dealt its damage (Death)"
+
+[effects."std.hero.fatigue"]
+prefab = "Card_Play_Hero_Fatigue_Death"
+why = "P2l: the fatigue hit on the hero"
+
+[effects."std.mana.spawn"]
+prefab = "Resource"
+why = "P2l: a mana crystal gained (the crystal's own FSM: ManaSpawnEffects, shards and comets)"

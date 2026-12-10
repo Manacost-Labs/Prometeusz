@@ -60,6 +60,19 @@ STYLES = {
     "choiceHeadline": ("actors", "choice.banner", "Mulligan_Banner_Choose/BannerMulligan/HeadlineText", 96),
     "hideButton": ("actors", "choice.hide", "MulliganButton/Button_FloatyButton/UberText", 64),
     "endTurnButton": ("actors", "end.turn.button", "EndTurnButton/ButtonContainer/ButtonMesh/MyTurnText", 64),
+    # P2l, the standard game: the end turn button as the prefab draws it (END TURN in black, no outline) and its
+    # waiting side (ENEMY TURN), "Your Turn" (three layers rendered into the indicator's texture), the end screens'
+    # banners, the Fatigue card, the mulligan banner's caption
+    "endTurnStandard": ("actors", "end.turn.button", "EndTurnButton/ButtonContainer/ButtonMesh/MyTurnText", 64),
+    "endTurnWaiting": ("actors", "end.turn.button", "EndTurnButton/ButtonContainer/ButtonMesh/WaitingText", 64),
+    "yourTurnBottom": ("actors", "std.turn", "TurnIndicator/Bottom", 96),
+    "yourTurnMiddle": ("actors", "std.turn", "TurnIndicator/Middle", 96),
+    "yourTurnTop": ("actors", "std.turn", "TurnIndicator/Top", 96),
+    "victoryBanner": ("actors", "std.victory", "VictoryTwoScoop/TwoScoop/VictoryBanner/VictoryText", 96),
+    "defeatBanner": ("actors", "std.defeat", "DefeatTwoScoop/TwoScoop/DefeatWoodBanner/DefeatText", 96),
+    "fatigueName": ("actors", "std.fatigue", "Card_Hand_Fatigue/RootObject/NameUberText", 64),
+    "fatigueText": ("actors", "std.fatigue", "Card_Hand_Fatigue/RootObject/PowersUberText", 64),
+    "choiceCaption": ("actors", "choice.banner", "Mulligan_Banner_Choose/BannerMulligan/CaptionText", 64),
 }
 # UberText fields the code sets at run time, taken from the video where the prefab says otherwise.
 WHITE, BLACK = {"r": 1.0, "g": 1.0, "b": 1.0, "a": 1.0}, {"r": 0.0, "g": 0.0, "b": 0.0, "a": 1.0}
@@ -84,7 +97,21 @@ CLIENT_STRINGS = {
     "choice.show": ("hideButton", "GLOBAL_SHOW"),
     "endTurn.recruit": ("endTurnButton", "GAMEPLAY_BACON_SHOP_END_TURN_BUTTON_TEXT"),
     "endTurn.combat": ("endTurnButton", "GAMEPLAY_BACON_COMBAT_END_TURN_BUTTON_TEXT"),
+    # P2l, the standard game
+    "endTurn.end": ("endTurnStandard", "GAMEPLAY_END_TURN"),
+    "endTurn.enemy": ("endTurnWaiting", "GAMEPLAY_ENEMY_TURN"),
+    "turn.yours.bottom": ("yourTurnBottom", "GAMEPLAY_YOUR_TURN"),
+    "turn.yours.middle": ("yourTurnMiddle", "GAMEPLAY_YOUR_TURN"),
+    "turn.yours.top": ("yourTurnTop", "GAMEPLAY_YOUR_TURN"),
+    "victory": ("victoryBanner", "GAMEPLAY_END_OF_GAME_VICTORY"),
+    "defeat": ("defeatBanner", "GAMEPLAY_END_OF_GAME_DEFEAT"),
+    "fatigue.title": ("fatigueName", "GAMEPLAY_FATIGUE_TITLE"),
+    "mulligan.title": ("choiceHeadline", "GAMEPLAY_MULLIGAN_STARTING_HAND"),
+    "mulligan.subtitle": ("choiceCaption", "GAMEPLAY_MULLIGAN_SUBTITLE"),
 }
+# P2l: key prefix -> (style, client string tag, values): one picture per value, the string's `{0}` replaced by it
+# (the Fatigue card's damage: GAMEPLAY_FATIGUE_TEXT "Out of cards! Take {0} damage.").
+FORMATTED = {"fatigue.text": ("fatigueText", "GAMEPLAY_FATIGUE_TEXT", range(1, 31))}
 NUMBERS = {"armor": range(100), "health": range(100)}
 # The lobby's minion types under the hero choice's headline (the owner: minion types, not tribes; P2i): a picture for
 # every LOBBY_TYPES of the Battlegrounds types, keyed by their race names in alphabetical order, as the replay's
@@ -448,6 +475,8 @@ def wanted(cards: dict[str, dict]) -> dict[str, tuple[str, str]]:
     keys = {f"heroName.{card}": (HERO_STYLE, f"cards.json:{card}")
             for card, data in sorted(cards.items()) if data.get("type") == "HERO" and not data.get("parent")}
     keys.update({key: (style, f"strings:{tag}") for key, (style, tag) in CLIENT_STRINGS.items()})
+    keys.update({f"{prefix}.{value}": (style, f"strings:{tag}|{value}")
+                 for prefix, (style, tag, values) in FORMATTED.items() for value in values})
     keys.update({f"{style}.{n}": (style, "number") for style, numbers in NUMBERS.items() for n in numbers})
     keys.update({f"{MINION_TYPES_KEY}.{','.join(types)}": (MINION_TYPES_STYLE, "minionTypes")
                  for types in itertools.combinations(sorted(MINION_TYPE_TAGS), LOBBY_TYPES)})
@@ -496,7 +525,8 @@ def build_text(root: Path, scene: dict, cards: dict[str, dict], strings: Callabl
     counts, missing_out = {}, {}
     for lang, locale in LOCALES.items():
         guard()
-        tags = {tag for _, tag in CLIENT_STRINGS.values()} | set(MINION_TYPE_TAGS.values())
+        tags = ({tag for _, tag in CLIENT_STRINGS.values()} | set(MINION_TYPE_TAGS.values())
+                | {tag for _, tag, _ in FORMATTED.values()})
         texts = strings(locale, tags)
         if absent := sorted(tags - set(texts)):
             raise TextError(f"the client's {locale} strings lack {absent}")
@@ -534,7 +564,8 @@ def build_text(root: Path, scene: dict, cards: dict[str, dict], strings: Callabl
                 if source.startswith("cards.json:"):
                     text = cards[source.split(":", 1)[1]]["name"][lang]
                 elif source.startswith("strings:"):
-                    text = texts[source.split(":", 1)[1]]
+                    tag, _, value = source.split(":", 1)[1].partition("|")
+                    text = texts[tag].replace("{0}", value) if value else texts[tag]
                 elif source == "minionTypes":
                     types = string_key.removeprefix(MINION_TYPES_KEY + ".").split(",")
                     text = minion_types_text([texts[MINION_TYPE_TAGS[race]] for race in types])

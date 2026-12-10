@@ -127,6 +127,58 @@ def pooled_materials(value) -> list[str]:
     return []
 
 
+def pooled_textures(value) -> list[str]:
+    """The texture ids a behaviour's fields name (`{"texture": id}`, `export.TEXTURE_REFERENCES`, P2l)."""
+    if isinstance(value, dict):
+        if set(value) == {"texture"}:
+            return [value["texture"]]
+        return [found for item in value.values() for found in pooled_textures(item)]
+    if isinstance(value, list):
+        return [found for item in value for found in pooled_textures(item)]
+    return []
+
+
+def check_standard(check, scene: dict, ids: dict) -> None:
+    """P2l: the frame textures by class (`cardFrames`) and each hand card's `cardFrame` (the texture it replaces is
+    one of its materials'), the card back's material and textures, the spell tables' rows."""
+    frames = scene.get("cardFrames") or {}
+    for kind, groups in frames.get("kinds", {}).items():
+        if not groups.get("classes", {}).get("NEUTRAL"):
+            check.fail(f"scene.cardFrames.{kind}: no NEUTRAL frame")
+        for group, textures in groups.items():
+            for hero_class, texture in textures.items():
+                if texture not in ids["texture"]:
+                    check.fail(f"scene.cardFrames.{kind}.{group}.{hero_class}: texture {texture!r} has no file")
+    for name, actor in scene.get("actors", {}).items():
+        frame = actor.get("cardFrame")
+        if frame is None:
+            continue
+        if frame.get("kind") not in frames.get("kinds", {}):
+            check.fail(f"scene.actors.{name}.cardFrame: kind {frame.get('kind')!r} is not in cardFrames")
+        used = {t for node in actor.get("nodes", []) for m in node.get("mats", []) if m
+                for t in ids["materialTextures"].get(m, ())}
+        if frame.get("replaces") not in used:
+            check.fail(f"scene.actors.{name}.cardFrame replaces {frame.get('replaces')!r}, which no material of it "
+                       "uses")
+    back = scene.get("cardBack")
+    if back is not None:
+        fields = back.get("fields", {})
+        if not pooled_materials(fields):
+            check.fail("scene.cardBack names no pool material (CardBack.m_CardBackMaterial)")
+        for material in pooled_materials(fields):
+            if material not in ids["material"]:
+                check.fail(f"scene.cardBack: material {material!r} is not in scene.materials")
+        for texture in pooled_textures(fields):
+            if texture not in ids["texture"]:
+                check.fail(f"scene.cardBack: texture {texture!r} has no file")
+    for rarity, material in (scene.get("rarityGems") or {}).items():
+        if material not in ids["material"]:
+            check.fail(f"scene.rarityGems.{rarity}: material {material!r} is not in scene.materials")
+    for key, rows in (scene.get("spellTables") or {}).items():
+        if not rows or not all(isinstance(r.get("type"), int) and r.get("prefab") for r in rows):
+            check.fail(f"scene.spellTables.{key}: empty or a row without type and prefab")
+
+
 def check_instance(check, label: str, instance: dict, ids: dict[str, set[str]]) -> int:
     """Problems of one board, actor or spell; returns how many nodes have fewer materials than submeshes."""
     check_source(check, label, {"source": instance.get("source", "").split(", ")[0]})
@@ -162,6 +214,9 @@ def check_instance(check, label: str, instance: dict, ids: dict[str, set[str]]) 
             if material not in ids["material"]:
                 check.fail(f"{label} {behaviour.get('path')} {behaviour.get('class')}: material {material!r} is not in "
                            "scene.materials")
+        for texture in pooled_textures(behaviour.get("fields")):
+            if texture not in ids["texture"]:
+                check.fail(f"{label} {behaviour.get('path')} {behaviour.get('class')}: texture {texture!r} has no file")
     check_animators(check, label, instance, ids)
     check_retexture(check, label, instance, ids)
     return short
@@ -404,6 +459,7 @@ def check_scene(check, section: dict | None, client_build: str | None = None) ->
         if name not in scene.get("boards", {}):
             check.fail(f"scene has no {name} board")
     check_attach(check, scene.get("actors", {}))
+    check_standard(check, scene, ids)
     empty, keyless = check_clips(check, clips)
     particles, effects = check_particles(check, section.get("particles"), ids, textures)
     clip_files = check_clip_files(check, section.get("clipFiles"), clips, scene, fsms, effects)

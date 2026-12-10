@@ -517,7 +517,8 @@ def timeline(fsm: dict, entry: str | None, owner: str, branch: dict[str, str] | 
                 added[(tuple(sorted(target.items())), op["name"])] = op["clip"]
         length = state_length(state, length_of, owner)
         event = branch.get(name, "FINISHED")
-        following = next((tr["to"] for tr in state["transitions"] if tr["event"] == event), None)
+        # a transition without a target state (PlayMaker stores "": 37.2 Card_Hand_Ally_SummonOut NONE) goes nowhere
+        following = next((tr["to"] for tr in state["transitions"] if tr["event"] == event), None) or None
         last = state
         t += length
         name = following
