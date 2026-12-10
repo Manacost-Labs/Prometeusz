@@ -87,17 +87,17 @@ const STARBURST_Y = -0.22;
  * space (`fit` scales that space, not the lift); the clip starts `lead` ms before the effect.
  */
 function flipMotion(fit: number): MotionOf {
-  const rows = DEITY_FLIP.used;
+  const rows = DEITY_FLIP.used as readonly (readonly [number, number, number, number, number])[];
   const lead = DEITY_FLIP.lead - SCREEN_MS.deityProgress.lead;
   const d = -STARBURST_Y;
   const rad = Math.PI / 180;
   return () => (t, out) => {
     const ms = t * 1000 + lead;
     let i = 0;
-    while (i < rows.length - 2 && ms > (rows[i + 1] as readonly number[])[0]!) i++;
-    const r0 = rows[i] as readonly number[], r1 = rows[i + 1] as readonly number[];
-    const u = Math.min(1, Math.max(0, (ms - r0[0]!) / (r1[0]! - r0[0]!)));
-    const at = (k: number): number => r0[k]! + (r1[k]! - r0[k]!) * u;
+    while (i < rows.length - 2 && ms > (rows[i + 1] as (typeof rows)[number])[0]) i++;
+    const r0 = rows[i] as (typeof rows)[number], r1 = rows[i + 1] as (typeof rows)[number];
+    const u = Math.min(1, Math.max(0, (ms - r0[0]) / (r1[0] - r0[0])));
+    const at = (k: 1 | 2 | 3 | 4): number => r0[k] + (r1[k] - r0[k]) * u;
     // Unity's Euler order: Z, then X, then Y, on the emitter (0, -d, 0).
     const x0 = d * Math.sin(at(3) * rad), y0 = -d * Math.cos(at(3) * rad);
     const y1 = y0 * Math.cos(at(1) * rad), z1 = y0 * Math.sin(at(1) * rad);
