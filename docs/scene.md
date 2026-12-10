@@ -483,8 +483,9 @@ itself (below). Not drawn: the crater.
 - **The cracks** (`Hero/Additive/AdditivePower`, `FX_HeroCracks`): out = (t · `_power` · `_Intensity` − `_Strength`) ·
   2 · `_Color`, clamped by the 8-bit frame, Blend SrcAlpha, One. The clip `HeroCrackQuad_FadeIn` lowers `_Strength`
   from 15.88 to 0 in 0.483 s: only texels with t · 17.18 above it show, so the cracks grow from their brightest lines,
-  which clamp to white (the white core of 880.183-880.217). The texture is read as linear first (t^2.2, `CRACK_DECODE`:
-  the client's sRGB texture in linear space; P4m, калибровка по видео): its haze around the lines (0.1-0.3) stays a thin
+  which clamp to white (the white core of 880.183-880.217). The texture is read to the power 2.2 first (t^2.2,
+  `CRACK_DECODE`): a curve fitted to the recording (P4m, калибровка по видео), not a linear-space client, whose
+  hypothesis did not hold (P4n, "The programs of P2j" above). So read, its haze around the lines (0.1-0.3) stays a thin
   lilac over the plate and the arch's rim a thin line, as the recording shows; read as it is it saturated into a wide
   blue glow with a blue rim (QA P4l: 5-20x the recording's blue px). The timing is the recording's from the hit's flash
   (f52783 -> cracks f52811 -> debris f52814, ours 2133 -> 2600 -> 2650 ms of 32892's step 359): QA P4l's 33 ms came
