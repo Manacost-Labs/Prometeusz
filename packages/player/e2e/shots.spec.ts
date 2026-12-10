@@ -228,9 +228,13 @@ test.describe('AC12: 360×640', () => {
       expect(canvas.width / canvas.height).toBeCloseTo(16 / 9, 1);
     }
 
+    // Five transport buttons, the speed, marks, full screen (the shortcuts' place: a phone has no keys) and the line of
+    // the turn, which opens the list of turns (P4p).
     const sizes = await page.locator('.hp-panel button:visible').evaluateAll(buttons =>
       buttons.map(b => { const r = b.getBoundingClientRect(); return [r.width, r.height, r.right]; }));
-    expect(sizes.length).toBe(8);
+    expect(sizes.length).toBe(9);
+    await expect(page.getByRole('button', { name: 'Полный экран' })).toBeVisible();
+    await expect(page.locator('.hp-where')).toBeVisible();
     for (const [w, h, right] of sizes) {
       expect(w).toBeGreaterThanOrEqual(40);
       expect(h).toBeGreaterThanOrEqual(40);
@@ -349,7 +353,7 @@ test.describe('AC12: 320×640', () => {
     await page.locator(`${ready}[data-step="0"]`).waitFor();
     const boxes = await page.locator('.hp-panel button:visible').evaluateAll(buttons =>
       buttons.map(b => b.getBoundingClientRect()).map(r => ({ left: r.left, right: r.right, top: r.top, bottom: r.bottom })));
-    expect(boxes.length).toBe(8);
+    expect(boxes.length).toBe(9);
     for (const [i, a] of boxes.entries()) {
       expect(a.right).toBeLessThanOrEqual(320);
       for (const b of boxes.slice(i + 1)) {
@@ -791,10 +795,204 @@ test('the preview follows the table while a step plays: a card that vanishes mid
 });
 
 
+test.describe('P4p: easier to use', () => {
+  /** The fixture's spans in order, from the timeline: [phase class, first step]. */
+  async function spans(page: Page): Promise<{ kind: string; first: number }[]> {
+    const count = await stepCount(page);
+    return page.locator('.hp-seg').evaluateAll((list, n) => list.map(el => ({
+      kind: [...el.classList].find(c => c.startsWith('hp-seg--') && c !== 'hp-seg--current')?.slice(8) ?? '',
+      first: Math.round((parseFloat((el as HTMLElement).style.left) / 100) * n),
+    })), count);
+  }
+
+  test('turns: Shift+←/→ and ‹ ›, the line of where the step is', async ({ page }) => {
+    await page.goto(`/?src=${fixture}`);
+    await page.locator(`${ready}[data-step="0"]`).waitFor();
+    const player = page.locator('.hp-player');
+    const where = page.locator('.hp-where__text');
+    const list = await spans(page);
+    const taverns = list.filter(s => s.kind === 'shop').map(s => s.first);
+    const combats = list.filter(s => !['shop', 'start', 'end'].includes(s.kind)).map(s => s.first);
+    expect(taverns.length).toBeGreaterThanOrEqual(2);
+
+    await expect(where).toHaveText('Выбор героя');
+    await page.keyboard.press('Shift+ArrowRight');
+    await expect(player).toHaveAttribute('data-step', String(taverns[0]));
+    await expect(where).toHaveText(/^Ход 1 · Таверна · соперник: .+/);
+    await page.keyboard.press('Shift+ArrowRight');
+    await expect(player).toHaveAttribute('data-step', String(taverns[1]));
+    // Inside a turn ‹ goes to its start, from there to the turn before.
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('Shift+ArrowLeft');
+    await expect(player).toHaveAttribute('data-step', String(taverns[1]));
+    await page.keyboard.press('Shift+ArrowLeft');
+    await expect(player).toHaveAttribute('data-step', String(taverns[0]));
+    // The buttons do the same.
+    await page.getByRole('button', { name: 'Следующий ход' }).click();
+    await expect(player).toHaveAttribute('data-step', String(taverns[1]));
+    await page.getByRole('button', { name: 'Предыдущий ход' }).click();
+    await expect(player).toHaveAttribute('data-step', String(taverns[0]));
+    // A combat: its phase and opponent; the action beside it, the step without the turn on the right.
+    await page.keyboard.press('Control+ArrowRight');
+    await expect(player).toHaveAttribute('data-step', String(combats[0]));
+    await expect(where).toHaveText(/^Ход 1 · Бой · соперник: .+/);
+    await expect(page.locator('.hp-position')).toHaveText(`Шаг ${String((combats[0] ?? 0) + 1)} / ${String(await stepCount(page))}`);
+    await page.keyboard.press('End');
+    await expect(where).toHaveText(/^Конец игры · \d-е место$/);
+    await expect(page.getByRole('button', { name: 'Следующий ход' })).toHaveAttribute('aria-disabled', 'true');
+    expect(consoleErrors).toEqual([]);
+  });
+
+  test('the list of turns: opens on the line of the turn, a pick goes there, ↑/↓ walk it, Esc closes', async ({ page }) => {
+    await page.goto(`/?src=${fixture}`);
+    await page.locator(`${ready}[data-step="0"]`).waitFor();
+    const player = page.locator('.hp-player');
+    const list = await spans(page);
+    const secondCombat = list.filter(s => !['shop', 'start', 'end'].includes(s.kind))[1];
+    if (!secondCombat) throw new Error('no second combat');
+
+    const opener = page.locator('.hp-where');
+    await opener.click();
+    const dialog = page.getByRole('dialog', { name: 'Ходы' });
+    await expect(dialog).toBeVisible();
+    await expect(opener).toHaveAttribute('aria-expanded', 'true');
+    // Focus on the current item: the hero choice.
+    await expect(page.locator('.hp-turns__item[aria-current]')).toBeFocused();
+    await expect(page.locator('.hp-turns__item[aria-current]')).toHaveText('Выбор героя');
+    // Each turn: tavern with its tier, combat with result, opponent and health.
+    await expect(dialog.locator('.hp-turns__row--turn').first()).toContainText('Ход 1');
+    await expect(dialog.locator('.hp-turns__item--won, .hp-turns__item--lost, .hp-turns__item--tie').first())
+      .toHaveAttribute('aria-label', /^Ход 1 · бой против: .+ · (победа|поражение|ничья).*здоровье после боя \d+/);
+    await shot(page, 'p4p-turns.png');
+    await page.keyboard.press('ArrowDown');
+    await expect(dialog.locator('.hp-turns__item').nth(1)).toBeFocused();
+    await page.keyboard.press('ArrowUp');
+    await expect(dialog.locator('.hp-turns__item').nth(0)).toBeFocused();
+
+    // A pick: that combat's first step, the list closed, focus back on its opener.
+    await dialog.locator('.hp-turns__row--turn').nth(1).locator('.hp-turns__item').nth(1).click();
+    await expect(player).toHaveAttribute('data-step', String(secondCombat.first));
+    await expect(dialog).toBeHidden();
+    await expect(opener).toBeFocused();
+    await expect(page.locator('.hp-where__text')).toHaveText(/^Ход 2 · Бой/);
+
+    // Open again: the current item is the combat; Esc closes, a click outside too.
+    await opener.click();
+    await expect(page.locator('.hp-turns__item[aria-current]')).toHaveClass(/hp-turns__item--(won|lost|tie)/);
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
+    await opener.click();
+    await page.locator('canvas').click({ position: { x: 20, y: 20 } });
+    await expect(dialog).toBeHidden();
+    expect(consoleErrors).toEqual([]);
+  });
+
+  test('keys: 1/2/4 set the speed, ? the shortcuts, F full screen', async ({ page }) => {
+    await page.goto(`/?src=${fixture}`);
+    await page.locator(`${ready}[data-step="0"]`).waitFor();
+    const player = page.locator('.hp-player');
+    await page.keyboard.press('4');
+    await expect(player).toHaveAttribute('data-speed', '4');
+    await expect(page.getByRole('button', { name: '×4' })).toHaveAttribute('aria-pressed', 'true');
+    await page.keyboard.press('2');
+    await expect(player).toHaveAttribute('data-speed', '2');
+    await page.keyboard.press('1');
+    await expect(player).toHaveAttribute('data-speed', '1');
+
+    await page.keyboard.press('?');
+    const help = page.getByRole('dialog', { name: 'Горячие клавиши' });
+    await expect(help).toBeVisible();
+    await expect(help.locator('kbd', { hasText: 'Shift' }).first()).toBeVisible();
+    await shot(page, 'p4p-help.png');
+    await page.keyboard.press('?');
+    await expect(help).toBeHidden();
+
+    // F: the player alone on the screen, its board as large as fits above the panel; F again comes back.
+    const before = await page.locator('canvas').boundingBox();
+    await page.keyboard.press('f');
+    await expect(player).toHaveAttribute('data-fullscreen', 'true');
+    expect(await page.evaluate(() => document.fullscreenElement?.className)).toBe('hp-player');
+    await expect(page.getByRole('button', { name: 'Выйти из полного экрана' })).toBeVisible();
+    const full = await page.locator('canvas').boundingBox();
+    expect(full?.width ?? 0).toBeGreaterThan(before?.width ?? 0);
+    await shot(page, 'p4p-fullscreen.png');
+    await page.keyboard.press('f');
+    await expect(player).toHaveAttribute('data-fullscreen', 'false');
+    expect(await page.evaluate(() => document.fullscreenElement)).toBeNull();
+    // The button does the same.
+    await page.getByRole('button', { name: 'Полный экран' }).click();
+    await expect(player).toHaveAttribute('data-fullscreen', 'true');
+    await page.getByRole('button', { name: 'Выйти из полного экрана' }).click();
+    await expect(player).toHaveAttribute('data-fullscreen', 'false');
+    expect(consoleErrors).toEqual([]);
+  });
+
+  test('a hero out: a skull on the timeline, named on hover and in the list of turns', async ({ page }) => {
+    await page.goto('/?src=/fixtures/battlegrounds-5th.web.hpr');
+    await page.locator(`${ready}[data-step="0"]`).waitFor();
+    const skull = page.locator('.hp-timeline__out').first();
+    await expect(skull).toBeAttached();
+    const box = await skull.boundingBox();
+    const bar = await page.getByRole('slider').boundingBox();
+    if (!box || !bar) throw new Error('no skull');
+    await page.mouse.move(box.x + box.width / 2, bar.y + bar.height / 2);
+    await expect(page.locator('.hp-tip')).toContainText('выбыл: ');
+    await shot(page, 'p4p-out.png');
+    await page.locator('.hp-where').click();
+    await expect(page.locator('.hp-turns__out').first()).toContainText('Выбыл: ');
+    expect(consoleErrors).toEqual([]);
+  });
+
+  test('en: the line of the turn and the list in English', async ({ page }) => {
+    await page.goto(`/?src=${fixture}&lang=en`);
+    await page.locator(`${ready}[data-step="0"]`).waitFor();
+    await page.keyboard.press('Shift+ArrowRight');
+    await expect(page.locator('.hp-where__text')).toHaveText(/^Turn 1 · Tavern · vs .+/);
+    await page.locator('.hp-where').click();
+    await expect(page.getByRole('dialog', { name: 'Turns' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Next turn' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Full screen' })).toBeVisible();
+    await shot(page, 'p4p-turns-en.png');
+  });
+
+  test('the panel changes when the step does, not every frame', async ({ page }) => {
+    await page.goto(`/?src=${fixture}`);
+    await page.locator(`${ready}[data-step="0"]`).waitFor();
+    await page.keyboard.press('4');
+    await page.evaluate(() => {
+      const w = window as unknown as { batches: number; steps: Set<string> };
+      w.batches = 0;
+      w.steps = new Set();
+      const root = document.querySelector('.hp-player');
+      const host = document.querySelector('.hp-panel-host');
+      if (!root || !host) return;
+      new MutationObserver(() => { w.batches++; w.steps.add(root.getAttribute('data-step') ?? ''); })
+        .observe(host, { subtree: true, childList: true, attributes: true, characterData: true });
+    });
+    await page.keyboard.press(' ');
+    await page.waitForTimeout(3000);
+    await page.keyboard.press(' ');
+    const { batches, steps } = await page.evaluate(() => {
+      const w = window as unknown as { batches: number; steps: Set<string> };
+      return { batches: w.batches, steps: w.steps.size };
+    });
+    expect(steps).toBeGreaterThan(2);
+    // A step's start and its end (and play, pause): a handful per step, never one a frame (3 s ≈ 180 frames).
+    expect(batches).toBeLessThanOrEqual(steps * 3 + 4);
+  });
+});
+
 test('AC15: the browser keeps only the speed and the language', async ({ page }) => {
   await page.goto(`/?src=${fixture}`);
   await page.locator(`${ready}[data-step="0"]`).waitFor();
   await page.keyboard.press('+');
+  // The controls of P4p keep nothing either: turns, the list, the speed keys, the shortcuts.
+  await page.keyboard.press('Shift+ArrowRight');
+  await page.keyboard.press('4');
+  await page.locator('.hp-where').click();
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('?');
+  await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'EN' }).click();
   await page.locator(ready).waitFor();
   const keys = await page.evaluate(() => Object.keys(localStorage).sort());
