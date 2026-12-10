@@ -1,5 +1,5 @@
 import type { Lang } from '../i18n/index.ts';
-import { inPack, standardCardsFile, type CardsJson, type PackRef, type StandardCards } from '../scene/index.ts';
+import { inPack, standardCardsFile, standardTextFile, type CardsJson, type PackRef, type StandardCards, type StandardText } from '../scene/index.ts';
 import { API_TIMEOUT_MS, fetchBody, type Fetch, type Loaded } from './source.ts';
 
 // The asset pack (contract «Пакет ассетов»): `<base>current.json` names the build, every other file is read under
@@ -14,6 +14,8 @@ const MAX_MANIFEST_BYTES = 4 * 1024 * 1024;
 const MAX_CARDS_BYTES = 16 * 1024 * 1024;
 /** P2l's standard/cards.json: every card of the standard game (16 757 on 37.2), names, stats and art file. */
 const MAX_STANDARD_BYTES = 32 * 1024 * 1024;
+/** P2l's standard/text.<lang>.json: the cards' text (≈ 1.7 MB on 37.2). */
+const MAX_TEXT_BYTES = 16 * 1024 * 1024;
 
 /** current.json, then the build's manifest.json; any failure is the "board and cards" error with Try again. */
 export async function loadPack(assetsBase: string, fetchFn: Fetch, timeoutMs = API_TIMEOUT_MS): Promise<Loaded<PackRef>> {
@@ -49,6 +51,17 @@ export async function loadStandardCards(pack: PackRef, fetchFn: Fetch, timeoutMs
   if (file === null || file.includes('..') || file.startsWith('/') || /^[a-z]+:/i.test(file)) return undefined;
   const cards = await json(`${pack.baseUrl}${file}`, fetchFn, timeoutMs, MAX_STANDARD_BYTES);
   return isRecord(cards) ? cards as StandardCards : undefined;
+}
+
+/**
+ * P2l's `standard/text.<lang>.json` (`manifest.standard.text.<lang>.file`) for a Constructed replay on its table (P4t):
+ * the hand cards' text. Undefined for a pack without it or when it does not come: the cards show no text.
+ */
+export async function loadStandardText(pack: PackRef, lang: Lang, fetchFn: Fetch, timeoutMs = API_TIMEOUT_MS): Promise<StandardText | undefined> {
+  const file = standardTextFile(pack.manifest, lang);
+  if (file === null || file.includes('..') || file.startsWith('/') || /^[a-z]+:/i.test(file)) return undefined;
+  const text = await json(`${pack.baseUrl}${file}`, fetchFn, timeoutMs, MAX_TEXT_BYTES);
+  return isRecord(text) ? text as StandardText : undefined;
 }
 
 /**
