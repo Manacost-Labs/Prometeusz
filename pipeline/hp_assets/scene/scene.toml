@@ -45,9 +45,9 @@ parts = [
 ]
 
 [boards.standard]
-why = "P2l: the standard game's table (Standard, Wild, Arena). The replay does not say which board a game had (Power.log neither: the server's GameSetup board is not logged), so the default one: BOARD 1 Stormwind (STW, the DBF's first real board; 35 more in the census of P2l). BoardStandardGame gives the decks (DeckStates: Deck_Full/75/50/25/1, the card back's material by the code, CardBackDeckDisplay; ZoneDeck picks the thickness by the count), the weapon sockets (WeaponSocketMgr: the code shows one of PlaySurface_Wep*) and the Death Knight's corpse counters (shown by the code for a DK); the mana counters' UberText (x/y). STW's own Animators (the gryphon, the clock) are left out: a clip of the gryphon's controller (Screech 1) binds curves to bones the prefab does not hold"
+why = "P2l: the standard game's table (Standard, Wild, Arena). The replay does not say which board a game had (Power.log neither: the server's GameSetup board is not logged), so the default one: BOARD 1 Stormwind (STW, the DBF's first real board; 35 more in the census of P2l). BoardStandardGame gives the decks (DeckStates: Deck_Full/75/50/25/1, the card back's material by the code, CardBackDeckDisplay; ZoneDeck picks the thickness by the count), the weapon sockets (WeaponSocketMgr: the code shows one of PlaySurface_Wep*) and the Death Knight's corpse counters (shown by the code for a DK); the mana counters' UberText (x/y). STW's own Animators (the gryphon, the clock) are left out: a clip of the gryphon's controller (Screech 1) binds curves to bones the prefab does not hold), so the gryphon, whose prefab pose is in flight over the camera, is hidden (its Animator sits it in the nest)"
 parts = [
-  { prefab = "STW", bundle = "initial_base_qualityhigh_global-4059ef3d-prefab-0.unity3d", animate = false },
+  { prefab = "STW", bundle = "initial_base_qualityhigh_global-4059ef3d-prefab-0.unity3d", animate = false, hidden = ["STW_Gryphon_Animated"] },
   { prefab = "BoardStandardGame", only = ["DeckStates", "WeaponSocketMgr", "ManaCrystalMgr", "ManaCounter_Friendly", "ManaCounter_Opposing", "CorpseCounter_Friendly", "CorpseCounter_Opposing", "Fatigue_DeckGlow"], hidden = ["CorpseCounter_Friendly", "CorpseCounter_Opposing", "Fatigue_DeckGlow"] },
 ]
 

@@ -1306,20 +1306,22 @@ banner, Confirm, armor and health numbers).
 ### manifest.standard and standard/
 
 ```json
-"standard": { "cards": { "file": "standard/cards.json", "sha256": "…", "count": 16757 },
-              "text": { "ru": { "file": "standard/text.ru.json", "sha256": "…", "count": 15000 },
-                        "en": { "file": "standard/text.en.json", "sha256": "…", "count": 15000 } },
+"standard": { "cards": { "file": "standard/cards.json", "sha256": "…", "count": 16753 },
+              "text": { "ru": { "file": "standard/text.ru.json", "sha256": "…", "count": 14344 },
+                        "en": { "file": "standard/text.en.json", "sha256": "…", "count": 14344 } },
               "source": "hsjson:258741", "types": ["MINION", "SPELL", "WEAPON", "HERO", "HERO_POWER", "LOCATION"],
               "excludedSets": ["LETTUCE", "BATTLEGROUNDS", "TB", "MISSIONS", "TUTORIAL", "CREDITS",
                                "TAVERNS_OF_TIME", "PET"],
-              "sets": ["ALTERAC_VALLEY", "…"], "art": { "cards": 16000, "missing": 700 }, "board": "standard" }
+              "sets": ["ALTERAC_VALLEY", "…"], "art": { "cards": 15908, "missing": 845 }, "board": "standard" }
 ```
 
 - **Which cards.** Every HearthstoneJSON card (the version `cardsSource` names) of a type in `types` whose set is
   not in `excludedSets` and that is not a Battlegrounds card (`cards.is_battlegrounds`): every collectible card of
   every set (Wild and Arena reach back to the first) and every card those create (tokens, generated spells, hero
   powers, heroes a card turns the player into, hero skins). Enchantments never: the replay recorder does not write
-  them.
+  them. 37.2: 16 753 cards (7 463 minions, 5 087 spells, 1 880 heroes, 1 776 hero powers, 446 weapons, 101 locations;
+  8 341 collectible) of 50 sets; 15 908 with art (11 052 files beside Battlegrounds' 3 162: 437 MB, 39.5 KB a file;
+  82 from HearthstoneJSON), 845 without; text for 14 344.
 - **`standard/cards.json`**: `{ "<cardId>": { "dbfId", "name": {"ru", "en"}, "type", "cost"?, "attack"?,
   "health"?, "durability"? (weapons; a location's is `health`), "armor"?, "rarity"? (`FREE`, `COMMON`, `RARE`,
   `EPIC`, `LEGENDARY`), "set"?, "cardClass"?, "classes"? (a multi-class card's, two or more), "mechanics"?,
@@ -1370,7 +1372,9 @@ banner, Confirm, armor and health numbers).
   texture, as `retexture` does. The lists hold the textures by reference (`<name>.tif:<guid>`): each is found by
   its bundle container's GUID, as a portrait is (37.2: `Card_Inhand_Minion_DK.tif` is the object
   `Card_Inhand_Minion_DeathKnight`). Which dual-class frame (`dualClass`) a two-class card wears is code, not read.
-- **`rarityGems`**: `{COMMON, RARE, EPIC, LEGENDARY: material id}` for the rarity gem (`Actor.m_rarityGemMesh`); a
+- **`rarityGems`**: `{COMMON, RARE, EPIC, LEGENDARY: material id}` for the rarity gem (`Actor.m_rarityGemMesh`):
+  the four share the atlas `GenFX_RarityGems` and pick its cell by their `_MainTex` offset (0,0 / 0.5,0 / 0,0.5 /
+  0.5,0.5; shader `Hero/Diffuse/DiffuseAlphaMaskScroller`); a
   `FREE` card shows none (the code hides `m_rarityFrameMesh`, a location shows `m_rarityNoGemMesh`).
 - **`cardBack`**: `{prefab, source, why, fields}` of the default card back (`Card_Back_Default`, CARD_BACK 0: the
   replay does not record which back a player used): `fields.m_CardBackMaterial` = `{material: id}`,
