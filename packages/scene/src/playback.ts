@@ -6,6 +6,12 @@ import { emptyState } from './snapshot.ts';
 import { PART } from './timings.ts';
 
 /**
+ * How long before its end the last frame of a step is drawn (ms): at `duration` its lingering lanes (splats, shields)
+ * switch to the snapshot, and what is carried on to the next step would blink for a frame.
+ */
+export const LAST_MS = 0.01;
+
+/**
  * Which step is on the table and how far its animation is, on an injected clock (ms). A new command first brings
  * a running animation to its snapshot (design.md §П1); under reduced motion every step shows its snapshot at once.
  */
@@ -18,10 +24,10 @@ export class Playback {
   private anim: { step: number; tl: Timeline; start: number; speed: number; done: () => void; frame?: SceneState } | null = null;
   /** The first step of the run of steps played right on, one after another, up to the animating one (its effects carry). */
   private runFrom = 0;
-  /** The step whose animation ran to its end, and its timeline, while its snapshot is not on screen yet. */
-  private ended: { step: number; tl: Timeline } | null = null;
-  /** A frame was held for `ended`. */
-  private held = false;
+  /** The step whose animation ran to its end, its timeline and speed, while its snapshot is not on screen yet. */
+  private ended: { step: number; tl: Timeline; speed: number } | null = null;
+  /** The last tick drew `ended` at its timeline's end (its last frame), not its snapshot. */
+  private closing = false;
   private marksSince = 0;
   private reduced: boolean;
   private readonly steps: StepScenes;
@@ -60,6 +66,7 @@ export class Playback {
     const before = this.ended;
     this.finish();
     this.ended = null;
+    this.closing = false;
     const step = Math.min(Math.max(Math.trunc(i), 0), this.steps.count - 1);
     if (step < 0) return Promise.resolve();
     this.current = step;
@@ -75,6 +82,7 @@ export class Playback {
     const on = before?.step === step - 1;
     const tl = on ? this.steps.continued(step, (before as { tl: Timeline }).tl) : this.steps.timeline(step);
     if (!on) this.runFrom = step;
+    this.at = 0;
     return new Promise<void>((resolve) => {
       this.anim = { step, tl, start: this.now(), speed, done: resolve };
     });
@@ -97,6 +105,7 @@ export class Playback {
     if (on) {
       this.finish();
       this.ended = null;
+      this.closing = false;
     }
     this.dirty = true;
   }
@@ -104,19 +113,32 @@ export class Playback {
   /** Time into the animating step at the last tick (ms at x1). */
   private at = 0;
 
-  /** The timeline that animates and the time into it at the last tick (ms at x1); null when no step animates. */
+  /**
+   * The timeline that animates and the time into it at the last tick (ms at x1), in the frame a step ends its last
+   * moment; null when no step animates.
+   */
   get playing(): { tl: Timeline; t: number } | null {
-    return this.anim ? { tl: this.anim.tl, t: this.at } : null;
+    const tl = this.anim?.tl ?? (this.closing ? this.ended?.tl : undefined);
+    if (!tl) return null;
+    const r = (this.row ??= { tl, t: 0 });
+    r.tl = tl;
+    r.t = this.at;
+    return r;
   }
+
+  /** The row `playing` hands out, rewritten every frame. */
+  private row: { tl: Timeline; t: number } | undefined;
 
   /**
    * Where the particle effects of the frame are (K3b): the animating step, the time into it (ms at x1) and the first
-   * step of the run played right on to it; null for a still step (its snapshot has no particles).
+   * step of the run played right on to it (in the frame a step ends, its last moment); null for a still step (its
+   * snapshot has no particles).
    */
   get fxClock(): { step: number; t: number; from: number } | null {
-    if (!this.anim) return null;
+    const step = this.anim?.step ?? (this.closing ? this.ended?.step : undefined);
+    if (step === undefined) return null;
     const c = this.clock;
-    c.step = this.anim.step;
+    c.step = step;
     c.t = this.at;
     c.from = this.runFrom;
     return c;
@@ -127,49 +149,51 @@ export class Playback {
 
   /** The speed of the animating step, 1 when none animates. */
   get speed(): number {
-    return this.anim?.speed ?? 1;
+    return this.anim?.speed ?? (this.closing ? this.ended?.speed : undefined) ?? 1;
   }
 
   /**
    * Advances the animation to `now`; true when the scene changed. `build` false (the frame is not drawn: the canvas is
    * off screen): the step still ends on time, its state is not built.
+   *
+   * The frame a step reaches its end in draws the last moment of its timeline (`LAST_MS` before its end): the
+   * snapshot's table with what the step hands on still running (splats, a breaking shield, particles). Its `show`
+   * resolves in that frame, so a step played right on starts before the next frame and takes them over. A frame after
+   * it without a new step draws the snapshot. Until P4o that frame drew nothing (the snapshot waited a frame), and one
+   * picture stood two frames at every step's boundary (QA P4n).
    */
   tick(now: number, build = true): boolean {
+    this.closing = false;
     if (this.anim) {
       const t = (now - this.anim.start) * this.anim.speed;
-      this.at = t;
       if (t >= this.anim.tl.duration) {
-        const { step, tl } = this.anim;
+        const { step, tl, speed, frame } = this.anim;
         this.finish();
-        this.ended = { step, tl };
-        this.held = false;
-      } else if (build) {
-        this.state = this.anim.frame = sceneAt(this.anim.tl, t, this.anim.frame);
+        this.ended = { step, tl, speed };
+        this.at = tl.duration > LAST_MS ? tl.duration - LAST_MS : tl.duration;
+        if (build) {
+          this.state = sceneAt(tl, this.at, frame);
+          this.closing = true;
+        }
+      } else {
+        this.at = t;
+        if (build) this.state = this.anim.frame = sceneAt(this.anim.tl, t, this.anim.frame);
       }
+      this.dirty = true;
+    } else if (this.ended) {
+      // No step was played right on: the snapshot, and a step after it starts from the table on screen.
+      this.state = this.steps.snapshot(this.ended.step);
+      this.ended = null;
       this.dirty = true;
     }
     return this.dirty;
-  }
-
-  /**
-   * Whether the frame loop skips this frame: a step just ran to its end and the next one may follow at once, so its
-   * snapshot waits one frame (a carried splat would blink); the frame after draws it and ends the continuation.
-   */
-  holdFrame(): boolean {
-    if (!this.ended) return false;
-    if (this.held) {
-      this.ended = null;
-      this.held = false;
-      return false;
-    }
-    this.held = true;
-    return true;
   }
 
   /** The dev page and the shots: the scene `t` ms into step `i`; `played`: as playing on from its combat's start. */
   seek(i: number, t: number, played = false): void {
     this.finish();
     this.ended = null;
+    this.closing = false;
     const tl = played ? this.steps.chained(i) : this.steps.timeline(i);
     this.state = t >= tl.duration ? this.steps.snapshot(i) : sceneAt(tl, t);
     this.marks = this.marksFor(i);

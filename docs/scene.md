@@ -281,8 +281,11 @@ hero's way back (0.88 s) run past the end of the step that starts them, while th
 s after the hit. Their lanes (`damage`, `shield`, `tail`) do not lengthen the step: at its end they switch to the
 snapshot (AC10 holds) and what is left goes to `Timeline.carry`. Only a step **played right on** from the one before
 takes it over: `Playback` keeps the timeline that just ran to its end and builds the next step with its carry
-(`StepScenes.continued`); the frame loop holds the finished step's snapshot one frame (`Playback.holdFrame`), so that
-it does not blink between the steps. A step started from a still table (a step key, a pause, a jump, Play after a
+(`StepScenes.continued`). The frame a step reaches its end in draws the last moment of its timeline (`LAST_MS` =
+0.01 ms before its end, where the carried lanes still run) and resolves its `show`, so a step played right on starts
+before the next frame and nothing blinks between the steps; only a frame after it with no new step draws the snapshot.
+Until P4o that frame drew nothing (`holdFrame`): the picture stood two frames at every step's boundary, a visible hitch
+once a step at x1 and every 150-700 ms at x4 (QA P4n). A step started from a still table (a step key, a pause, a jump, Play after a
 jump) starts from the snapshot on screen (`StepScenes.timeline`), without what the step before left running. In a step
 played on: the next attack takes the carried splats off as it starts, fading each from where it is (one already fading
 never brightens; one whose number the steps before already took is gone at once: no "−0", review P4c m7); a field the

@@ -152,8 +152,8 @@ describe('a required texture that fails before anyone listens (review m14)', () 
   });
 });
 
-describe('the frame loop of createScene (QA P4c risk 2: the held frame is wired)', () => {
-  it('the frame a step ends on draws nothing; the next draws the snapshot, and a step after a pause starts from it', async () => {
+describe('the frame loop of createScene (QA P4c risk 2, P4o: the frame a step ends in is drawn)', () => {
+  it('the frame a step ends on draws its last moment; the next draws the snapshot, and a step after a pause starts from it', async () => {
     const frames: ((now: number) => void)[] = [];
     vi.stubGlobal('requestAnimationFrame', (cb: (now: number) => void) => { frames.push(cb); return frames.length; });
     let now = 0;
@@ -178,10 +178,10 @@ describe('the frame loop of createScene (QA P4c risk 2: the held frame is wired)
     tick(1);
     const before = drawn.length;
     tick(steps.duration(i - 1) + 2);
-    // The step just ended: its snapshot waits a frame (playback.holdFrame), nothing is drawn.
-    expect(drawn.length).toBe(before);
-    tick(steps.duration(i - 1) + 20);
+    // The step just ended: the frame draws its last moment, with what it hands on (no frame stands still, P4o).
     expect(drawn.length).toBe(before + 1);
+    tick(steps.duration(i - 1) + 20);
+    expect(drawn.length).toBe(before + 2);
     const still = (s: SceneState): unknown => Object.values(s.objects).map((ob) => [ob.key, ob.splat, ob.shield]);
     expect(still(debug.state())).toEqual(still(steps.snapshot(i - 1)));
     // After that frame the next step starts from the table on screen, without the carry.

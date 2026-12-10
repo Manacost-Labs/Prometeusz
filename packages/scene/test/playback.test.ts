@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { SceneState } from '../src/model.ts';
-import { Playback } from '../src/playback.ts';
+import { LAST_MS, Playback } from '../src/playback.ts';
 import { StepScenes } from '../src/scene.ts';
 import { synthetic } from './fixtures.ts';
 
@@ -56,25 +56,50 @@ describe('a step starts from the table on screen (review M2, QA Q1)', () => {
     void p.show(first, true, 1);
     c.at = steps.duration(first);
     p.tick(c.at);
-    // The snapshot waits a frame for the next step (QA Q3).
-    expect(p.holdFrame()).toBe(true);
-    void p.show(second, true, 1);
-    p.tick(c.at);
+    // The frame it ends in draws its last moment: what it hands on is still there (QA Q3), no frame is skipped (P4o).
     expect(p.state.objects.c7?.shield).toBe(1);
     expect(p.state.objects.c7?.splat).toBe(1);
+    const last = effects(p.state);
+    void p.show(second, true, 1);
+    p.tick(c.at);
+    expect(effects(p.state)).toEqual(last);
     expect(steps.snapshot(first).objects.c7?.shield).toBe(0);
   });
 
-  it('after a pause at the end of the step before: the frame after the held one shows the snapshot, the next step starts from it', () => {
+  it('the frame a step ends in is its last moment, with its fx clock and timeline; the objects of its snapshot otherwise', () => {
+    const c = clock();
+    const p = new Playback(steps, false, c.now);
+    void p.show(first, true, 4);
+    c.at = steps.duration(first) / 4 + 7;
+    p.tick(c.at);
+    const end = steps.duration(first) - LAST_MS;
+    expect(p.animating).toBe(false);
+    expect(p.playing?.t).toBe(end);
+    expect(p.playing?.tl).toBe(steps.timeline(first));
+    expect(p.fxClock).toEqual({ step: first, t: end, from: first });
+    expect(p.speed).toBe(4);
+    const snap = steps.snapshot(first);
+    for (const [key, o] of Object.entries(snap.objects)) {
+      expect({ ...p.state.objects[key], splat: 0, splatValue: 0, shield: 0 }).toEqual({ ...o, splat: 0, splatValue: 0, shield: 0 });
+    }
+    expect(Object.keys(p.state.objects).sort()).toEqual(Object.keys(snap.objects).sort());
+    // The frame after it, with no step played on: the snapshot, no clock.
+    c.at += 16;
+    expect(p.tick(c.at)).toBe(true);
+    expect(p.state).toBe(snap);
+    expect(p.playing).toBeNull();
+    expect(p.fxClock).toBeNull();
+    expect(p.speed).toBe(1);
+  });
+
+  it('after a pause at the end of the step before: the frame after its last one shows the snapshot, the next step starts from it', () => {
     const c = clock();
     const p = new Playback(steps, false, c.now);
     void p.show(first, true, 1);
     c.at = steps.duration(first);
     p.tick(c.at);
-    expect(p.holdFrame()).toBe(true);
     c.at += 16;
     p.tick(c.at);
-    expect(p.holdFrame()).toBe(false);
     expect(effects(p.state)).toEqual(effects(steps.snapshot(first)));
     c.at += 2000;
     void p.show(second, true, 1);
@@ -89,7 +114,6 @@ describe('a step starts from the table on screen (review M2, QA Q1)', () => {
     c.at = 100;
     p.tick(c.at);
     void p.show(second, true, 1);
-    expect(p.holdFrame()).toBe(false);
     p.tick(c.at);
     expect(effects(p.state)).toEqual(effects(steps.snapshot(first)));
   });

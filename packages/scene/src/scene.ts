@@ -866,11 +866,6 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
     raf = 0;
     const shown = onScreen && pageShown;
     const changed = playback.tick(now, shown);
-    // A step that just ended: its snapshot waits a frame for a step played right after it.
-    if (playback.holdFrame()) {
-      wake();
-      return;
-    }
     const reduced = playback.reducedMotion;
     // Marks fading in and the hero card coming or going draw every frame.
     const moving = cardFading || (marksOn && !playback.animating && playback.marksAlpha(marksOn) < 1);

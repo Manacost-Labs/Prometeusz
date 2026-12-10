@@ -7,7 +7,7 @@ import { fxEvents, impactOf, neededEffects, playingAt, type FxAt, type FxEvent, 
 import { readParticles, type CurveData, type EffectData, type MaterialData, type SystemData } from '../src/fx/types.ts';
 import { EffectDef, EffectInstance, LOD_INSTANCES, PARTICLE_BUDGET, ParticleWorld } from '../src/fx/world.ts';
 import { blendOf, mulOf } from '../src/fx/materials.ts';
-import { Playback } from '../src/playback.ts';
+import { LAST_MS, Playback } from '../src/playback.ts';
 import { boardTurnAt } from '../src/choreo.ts';
 import * as THREE from 'three';
 import type { BgStep } from '@hearthpulse/hpr';
@@ -711,7 +711,8 @@ describe('the snapshot rule in the playback (fxClock, runFrom)', () => {
     p.tick((now += 10));
     expect(p.fxClock).toMatchObject({ step: i, from: i });
     p.tick((now += steps.duration(i)));
-    expect(p.fxClock).toBeNull();
+    // The frame it ends in: its last moment (P4o), the next step played right on from it.
+    expect(p.fxClock).toMatchObject({ step: i, t: steps.duration(i) - LAST_MS, from: i });
     void p.show(i + 1, true, 1);
     p.tick((now += 10));
     expect(p.fxClock).toMatchObject({ step: i + 1, from: i });
