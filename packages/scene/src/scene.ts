@@ -285,26 +285,46 @@ export function neededTemplates(replay: AnyReplay): Set<TemplateName> {
   return want;
 }
 
+/**
+ * Which picture the actors of the scene's kit draw where the flat stand-ins drew a card render, so that the pictures
+ * asked for ahead are the ones drawn (P4s: a tavern spell's art and a framed tile's art were first asked for in the
+ * frame that showed them, a dark slot until they came). Without it, the flat actors' pictures.
+ */
+export interface TextureLook {
+  /** A tavern spell is `Card_Play_Bacon_Spell` with the card's art (P2d), not its render. */
+  spellArt: boolean;
+  /** The art a leaderboard tile draws for a hero (`portraits.json`: maybe another card's), null for a pool texture. */
+  tileArt?: (cardId: string) => string | null;
+}
+
 /** Texture URLs the objects of a scene need: portraits and renders from the pack (renders it lacks from the CDN). */
-export function textureUrls(state: SceneState, pack: TexturePack, goldenOf: (id: string) => string, lang: Lang): string[] {
+export function textureUrls(state: SceneState, pack: TexturePack, goldenOf: (id: string) => string, lang: Lang,
+  look?: TextureLook): string[] {
   const out = new Set<string>();
+  const art = (cardId: string): void => {
+    if (validCardId(cardId) && !pack.artMissing.has(cardId)) out.add(pack.artOf?.(cardId) ?? artUrl(pack, cardId));
+  };
   for (const o of Object.values(state.objects)) {
     // The heroes a reroll of the hero choice turned into others show in its step too.
-    for (const h of o.history ?? []) if (validCardId(h.cardId) && !pack.artMissing.has(h.cardId)) out.add(pack.artOf?.(h.cardId) ?? artUrl(pack, h.cardId));
+    for (const h of o.history ?? []) art(h.cardId);
     if (!o.cardId || !validCardId(o.cardId)) continue;
-    if (o.kind === 'hand' || o.kind === 'choice' || o.kind === 'spell') {
+    if (o.kind === 'hand' || o.kind === 'choice' || (o.kind === 'spell' && look?.spellArt !== true)) {
       const first = renderUrls(pack, o.golden ? goldenOf(o.cardId) : o.cardId, lang)[0];
       if (first) out.add(first);
-    } else if (!pack.artMissing.has(o.cardId)) out.add(pack.artOf?.(o.cardId) ?? artUrl(pack, o.cardId));
+    } else if (o.kind === 'leader' && look?.tileArt) {
+      const id = look.tileArt(o.cardId);
+      if (id !== null) art(id);
+    } else art(o.cardId);
   }
   return [...out];
 }
 
 /** Textures of the steps after `i` (at most `PRELOAD_STEPS`), asked for while step `i` is shown (AC14). */
-export function aheadUrls(steps: Pick<SceneSteps, 'count' | 'snapshot'>, i: number, pack: TexturePack, goldenOf: (id: string) => string, lang: Lang): string[] {
+export function aheadUrls(steps: Pick<SceneSteps, 'count' | 'snapshot'>, i: number, pack: TexturePack, goldenOf: (id: string) => string, lang: Lang,
+  look?: TextureLook): string[] {
   const out = new Set<string>();
   for (let k = i + 1; k <= Math.min(i + PRELOAD_STEPS, steps.count - 1); k++) {
-    for (const url of textureUrls(steps.snapshot(k), pack, goldenOf, lang)) out.add(url);
+    for (const url of textureUrls(steps.snapshot(k), pack, goldenOf, lang, look)) out.add(url);
   }
   return [...out];
 }
@@ -631,6 +651,14 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
   const texPack: TexturePack = constructed
     ? constructedPack(pack, (id) => cards[id] !== undefined, (id) => standardArt(standard, id), (id) => types.get(id) ?? '') : pack;
   const nameOf = (id: string): string => cards[id]?.name?.[o.lang] ?? cards[id]?.name?.ru ?? '';
+  // The pictures the kit's actors draw (`SpellTokenActor`, `LeaderActor.frameTile`): those are asked for ahead (P4s).
+  const look: TextureLook = { spellArt: kit.templates.bobSpell !== undefined };
+  if (kit.templates.leaderTile) {
+    look.tileArt = (id) => {
+      const tile = kit.portraits?.tile(id) ?? null;
+      return tile?.tex && kit.poolTexture?.(tile.tex) ? null : tile?.art ?? id;
+    };
+  }
   /**
    * A fixed texture for what is built: loaded at once, or for the warm-up's `group` only named (loaded at once when the
    * first step shows that group, while the warm-up compiles).
@@ -906,7 +934,7 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
     return keysOf(names);
   };
   const preload = (i: number): void => {
-    cache.preload(aheadUrls(steps, i, texPack, goldenOf, o.lang));
+    cache.preload(aheadUrls(steps, i, texPack, goldenOf, o.lang, look));
   };
   // When the last step without animation was shown (ms): another one soon after it is a drag along the timeline.
   let stillAt = -Infinity;
@@ -1020,7 +1048,7 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
 
   // The first step's textures before the scene is shown (AC8: on screen within 3 s; then what has loaded). The other
   // tables, screens and the particles load after it (P4g).
-  const first = steps.count > 0 ? textureUrls(steps.snapshot(0), texPack, goldenOf, o.lang) : [];
+  const first = steps.count > 0 ? textureUrls(steps.snapshot(0), texPack, goldenOf, o.lang, look) : [];
   const firstFixed = steps.count > 0 ? stepTextures(0, false) : [];
   let wait: ReturnType<typeof setTimeout> | undefined;
   const settled = await Promise.race([
@@ -1174,7 +1202,7 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
       },
       // With every table, screen and particle texture (they load after the first step, P4g).
       load: (urls: string[]) => Promise.all([...urls.map((u) => cache.get(u)), fixed.load(keysOf(groups.keys()))]).then(() => undefined),
-      textureUrls: (i: number) => textureUrls(steps.snapshot(i), texPack, goldenOf, o.lang),
+      textureUrls: (i: number) => textureUrls(steps.snapshot(i), texPack, goldenOf, o.lang, look),
       cachedUrls: () => cache.keys(),
       // GPU bytes of the cached card textures, mipmaps counted (review P2c m8).
       cardTextureBytes: () => cache.keys().reduce((sum, u) => {
