@@ -285,7 +285,7 @@ function heroGem(b: Builder, key: string, tier: number, damage: number, burst: n
 /** One splat: in at `at` with its number; the next attack takes it off (`fadeCarried`), else it goes `VIDEO.splat` later. */
 function splat(b: Builder, key: string, at: number, value: number): void {
   b.add(key, 'splatValue', at, 0, 0, value, 'step', 'damage');
-  b.add(key, 'splat', at, VIDEO.splatGrow, 0, 1, 'outBack', 'damage');
+  b.add(key, 'splat', at, VIDEO.splatGrow, 0, 1, 'splatPop', 'damage');
   b.add(key, 'splat', at + VIDEO.splat - VIDEO.splatFade, VIDEO.splatFade, 1, 0, 'linear', 'damage');
   b.add(key, 'splatValue', at + VIDEO.splat, 0, value, 0, 'step', 'damage');
 }

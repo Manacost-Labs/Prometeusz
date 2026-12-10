@@ -90,10 +90,13 @@ export const VIDEO = {
   /** ...and fades over 5 frames as the next attack starts (1136 -> 1141). */
   splatFade: 90,
   /**
-   * A splat comes small the frame after the impact and grows past its size, whole from the start: x0.2 in 882, x0.65
-   * in 884, full in 887, the largest in 888-889, settled by 893 (the hero's 1156 -> 1160 -> 1166).
+   * A splat comes small the frame after the impact and swells past its size, whole from the start, then dips under it
+   * and settles (калибровка по видео, P4q; the pack has no curve of `DamageSplat`'s scale): x0.2 in 882, x0.65 in 884,
+   * x0.95 in 885, the largest x1.32 in 888, the smallest x0.82 in 897, at its size from 906 (QA P4n §1.2: star boxes
+   * 108x128 -> 149x178 -> 91x113 -> 107-113x127-134). Rows [ms after the impact, size]; `splatGrow` is the last.
    */
-  splatGrow: 200,
+  splatPop: [[0, 0], [17, 0.2], [33, 0.65], [50, 0.95], [100, 1.32], [250, 0.82], [400, 1]] as readonly (readonly [number, number])[],
+  splatGrow: 400,
   /**
    * The health gem of a damaged card jumps as its number changes: x1.7 two to three frames after the impact, back by
    * the eighth (881 -> 883 -> 887, 1060 -> 1062 -> 1068).

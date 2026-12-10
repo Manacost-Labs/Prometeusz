@@ -339,7 +339,7 @@ class Splat {
 
   /**
    * `splat` is its size (past 1 as it grows, `VIDEO.splatGrow`): whole from its first frame, it shows small and grows
-   * (recording 882 -> 887), and shrinks as it goes. A splat of 0 is the "−0" of a divine shield that took the hit.
+   * past its size and dips under it (`VIDEO.splatPop`, recording 882 -> 888 -> 897 -> 906), and shrinks as it goes. A splat of 0 is the "−0" of a divine shield that took the hit.
    */
   set(splat: number, value: number): void {
     this.group.visible = splat > 0.001;

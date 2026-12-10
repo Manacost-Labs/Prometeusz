@@ -226,7 +226,7 @@ keyword spells' FSM), frames of the video, or the design's starting value where 
 | Attacker settles onto the table | 300 | clip `AllyInPlay_FinishAttack` |
 | A hit minion's recoil: bounces to y 0.36 and 0.318, grows x1.152, rocks -22.4° / -14.4° about X / Z and back | 483 | clip `AllyAttack_IMPACT_Hit` (its keys; in `Card_Play_Ally`'s animations only: none for a hero, video 1153-1172; none under a divine shield, 881-893; none for a minion the hit kills, 1061-1092, QA P4f Q1) |
 | A hit minion's health gem jumps with its new number | x1.7, 133 | video 881 -> 883 -> 887, 1060 -> 1062 -> 1068 (a hero's does not, 1154) |
-| Damage splat: small and whole the frame after the hit, grows past its size and settles (outBack) | 200 | video x0.2 in 882, x0.65 in 884, whole in 887, settled by 893; the hero's 1156 -> 1160 -> 1166 |
+| Damage splat: small and whole the frame after the hit, swells to 1.32x, dips to 0.82x and settles (`VIDEO.splatPop`, калибровка по видео, P4q: the pack has no curve of its scale) | 400 | video x0.2 in 882, x0.65 in 884, x0.95 in 885, x1.32 in 888, x0.82 in 897, at its size from 906 (QA P4n §1.2) |
 | ...until the next attacker rises, then shrinks away | fade 90 | video 1061 -> 1136 (1.33 s), 882 -> 1035 (2.55 s, a death and a summon between); fade 1136 -> 1141 |
 | ...at most, with no attack after it | 2550 | the longest in the video (882 -> 1035) |
 | "−0" on a divine shield that took the hit | at the impact | video 14.733 s |
@@ -684,8 +684,12 @@ client's data:
     wakes) plays the FSM's `Starburst`, `FX_StarBurst` under the number from the FSM's start, at the medallion: 0.5 s of
     emission, each flash at its brightest half way through its 0.8 s, gone by 1.3 s. The recording: the yellow burst as it
     wakes (156.9-157.7, 869.0) and the corona round "2/3" from +433, brightest +733..+833, gone by +1033 (199.3-199.9).
-    Ours keeps those times; its corona reaches farther past the medallion than the recording's (about 35 px against 15;
-    not resolved).
+    Ours keeps those times. It is drawn at 0.7 of its size (`STARBURST_FIT`, калибровка по видео, P4q): the client's
+    data gave a corona ≈40 px past the rim and +125 brightness at it, the recording ≈20 px and +77 (QA P4n §3.1); the
+    cause is not found (as `SHIELD_FIT`). As the Deity wakes the emitter goes over with the medallion (`flipMotion`, by
+    the data): `FX_StarBurst` is a child of the sigil's root 0.22 under the medallion, and `HeroPower_Used` turns that
+    root over about Z and lifts it, so the flash swings out to the side (+167) and burns over the dark face (+433..+933),
+    as the recording shows (QA P4n §3.2); a rise of the progress keeps it under the medallion.
   - **Its spawn** (P2k `hero.deity.birth`: `RootShadowVFX`, the purple glow and motes of `Spawn` -> `Activate`) is not
     played: the recording shows nothing of it where the medallion comes (ours as the table lights up, 8.9-9.3 s; the
     opponent's with its hero as each combat starts, 13.45-14.3 s): the client plays it before, in the dark or the shop.

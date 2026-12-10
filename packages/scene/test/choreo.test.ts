@@ -589,7 +589,7 @@ describe('carried effects give way to the step\'s own (review M1, m1)', () => {
     expect(early?.splat).toBeGreaterThan(0);
     expect(early?.splatValue).toBe(2);
     expect(sceneAt(tl, VIDEO.splatFade + 1).objects.c5?.splat).toBe(0);
-    const hit = sceneAt(tl, (tl.impact as number) + 200).objects.c5;
+    const hit = sceneAt(tl, (tl.impact as number) + VIDEO.splatGrow).objects.c5;
     expect([hit?.splat, hit?.splatValue]).toEqual([1, 3]);
   });
 
@@ -825,13 +825,17 @@ describe('P4f: a hit as the recording and the client play it (AllyAttack_IMPACT_
     expect(hero).toEqual([]);
   });
 
-  it('a splat shows small, whole, and grows past its size (882 -> 887 -> 893)', () => {
+  it('a splat shows small, swells to 1.32x, dips to 0.82x and settles (882 -> 888 -> 897 -> 906; P4q)', () => {
     const i = attacks[0] as number;
     const impact = steps.timeline(i).impact as number;
     const first = at(i, impact + 17, 'c4').splat;
     expect(first).toBeGreaterThan(0);
     expect(first).toBeLessThan(0.5);
-    expect(at(i, impact + 117, 'c4').splat).toBeGreaterThan(1);
+    expect(at(i, impact + 50, 'c4').splat).toBeCloseTo(0.95, 2);
+    expect(at(i, impact + 100, 'c4').splat).toBeCloseTo(1.32, 2);
+    expect(at(i, impact + 75, 'c4').splat).toBeLessThan(1.32);
+    expect(at(i, impact + 250, 'c4').splat).toBeCloseTo(0.82, 2);
+    expect(at(i, impact + 175, 'c4').splat).toBeGreaterThan(0.82);
     expect(at(i, impact + VIDEO.splatGrow, 'c4').splat).toBeCloseTo(1, 6);
   });
 
