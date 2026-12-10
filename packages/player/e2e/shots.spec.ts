@@ -939,7 +939,8 @@ test.describe('P4p: easier to use', () => {
     await expect(page.locator('.hp-tip')).toContainText('выбыл: ');
     await shot(page, 'p4p-out.png');
     await page.locator('.hp-where').click();
-    await expect(page.locator('.hp-turns__out').first()).toContainText('Выбыл: ');
+    // This game ended 5th: the hero out is ours, named as ours.
+    await expect(page.locator('.hp-turns__out').first()).toContainText(/^Выбыл: .+ \(вы\)$/);
     expect(consoleErrors).toEqual([]);
   });
 

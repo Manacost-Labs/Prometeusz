@@ -214,7 +214,7 @@ describe('turns (P4p)', () => {
   });
 
   it('an elimination is the step where the leaderboard first shows a hero dead, once', () => {
-    const real = eliminationsOf(fifth, nameRu);
+    const real = eliminationsOf(fifth, nameRu, ruT);
     expect(real.length).toBeGreaterThan(0);
     const frames = fifth.map(f => ({ ...f, leaderboard: f.leaderboard.map(l => ({ ...l })) }));
     const at = frames.findIndex(f => f.phase === 'Combat');
@@ -229,9 +229,13 @@ describe('turns (P4p)', () => {
     // A step without a leaderboard says nothing.
     const gap = frames[at + 1];
     if (gap) gap.leaderboard = [];
-    expect(eliminationsOf(frames, nameRu))
+    expect(eliminationsOf(frames, nameRu, ruT))
       .toEqual([{ step: at, heroes: [nameRu(victim.heroCardId)] }, ...real].sort((x, y) => x.step - y.step));
-    expect(eliminationsOf(fifth.filter(f => f.leaderboard.every(l => !l.dead)), nameRu)).toEqual([]);
+    expect(eliminationsOf(fifth.filter(f => f.leaderboard.every(l => !l.dead)), nameRu, ruT)).toEqual([]);
+    // Our own hero out (this game ended 5th) is named as ours.
+    const me = fifth.at(-1)?.leaderboard.find(l => l.local);
+    expect(me?.dead).toBe(true);
+    expect(real.flatMap(e => e.heroes)).toContain(`${nameRu(me?.heroCardId ?? '')} (вы)`);
   });
 });
 

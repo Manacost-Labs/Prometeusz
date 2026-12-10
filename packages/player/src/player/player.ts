@@ -299,7 +299,7 @@ class Player {
     this.segments = segmentsOf(this.frames, this.t, this.names);
     this.turns = turnsOf(this.segments);
     const setup = {
-      segments: this.segments, turns: this.turns, eliminations: eliminationsOf(this.frames, this.names),
+      segments: this.segments, turns: this.turns, eliminations: eliminationsOf(this.frames, this.names, this.t),
       count: this.frames.length, canFullscreen: this.canFullscreen,
     };
     this.panel = new Panel(this.doc, setup, this.t, {

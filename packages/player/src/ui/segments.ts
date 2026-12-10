@@ -187,7 +187,8 @@ export interface Elimination {
   heroes: string[];
 }
 
-export function eliminationsOf(frames: readonly BgFrame[], name: NameOf): Elimination[] {
+/** Our own hero is named as ours: «Гафф из оазиса (вы)». */
+export function eliminationsOf(frames: readonly BgFrame[], name: NameOf, t: Texts): Elimination[] {
   const out: Elimination[] = [];
   // By hero: a row's slot follows the places and changes during the game.
   let dead = new Set<string>();
@@ -195,7 +196,8 @@ export function eliminationsOf(frames: readonly BgFrame[], name: NameOf): Elimin
     // A step before the leaderboard is known says nothing about who is out.
     if (f.leaderboard.length === 0) continue;
     const now = new Set(f.leaderboard.filter(l => l.dead).map(l => l.heroCardId));
-    const heroes = f.leaderboard.filter(l => l.dead && !dead.has(l.heroCardId)).map(l => name(l.heroCardId));
+    const heroes = f.leaderboard.filter(l => l.dead && !dead.has(l.heroCardId))
+      .map(l => (l.local ? t.t('Player.Turns.You', name(l.heroCardId)) : name(l.heroCardId)));
     if (heroes.length > 0) out.push({ step: f.index, heroes });
     dead = now;
   }

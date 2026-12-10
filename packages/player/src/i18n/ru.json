@@ -106,6 +106,7 @@
   "Player.Turns.Health": "здоровье после боя {0}",
   "Player.Turns.HealthArmor": "здоровье после боя {0}, броня {1}",
   "Player.Turns.Eliminated": "Выбыл: {0}",
+  "Player.Turns.You": "{0} (вы)",
   "Player.Timeline.Eliminated": "выбыл: {0}",
   "Player.Key.Space": "Пробел",
   "Player.Help.Title": "Горячие клавиши",
