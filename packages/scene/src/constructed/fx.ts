@@ -1,0 +1,177 @@
+// The particle effects of a Constructed step on P2l's table (P4t): the standard game's own (`std.*` of particles.json,
+// docs/assets.md "The standard game (P2l)": a card into and out of the hand, a weapon's and a location's coming and
+// going, a secret revealed, a new crystal) and the shared ones (an attack's impact, a divine shield, a death, a summon),
+// read off the step's timeline as the Battlegrounds lane does (`fx/track.ts`): an event starts where the choreography
+// shows what it is about. The client's spells of each card (a fireball's own) are not in the pack.
+import type { CnReplay, CnStep } from '@hearthpulse/hpr';
+import { sceneAt, type Timeline } from '../choreo.ts';
+import { hashOf } from '../fx/emit.ts';
+import { impactOf, type FxEvent } from '../fx/track.ts';
+import type { Place } from '../fx/world.ts';
+import type { Obj, SceneState } from '../model.ts';
+import { CLIENT, VIDEO } from '../timings.ts';
+import { CN_MS } from './choreo.ts';
+import { STD } from './layout.ts';
+import { readLook, STD_KEYS } from './standard.ts';
+
+/** `Card_Play_Ally_Death`: the debris 0.5 s after its birth, as the portrait goes (as `fx/track.ts`). */
+const DEATH_DEBRIS = 500;
+/** The divine shield's shards 0.6 s into its death, drawn at 0.73 of their size (`fx/track.ts`, the recording). */
+const SHIELD_SHARDS = 600;
+const SHIELD_FIT = 0.73;
+/** `Card_Play_Ally_SummonIn` lands its dust at 0.983 s (`fx/track.ts`). */
+const SUMMON_DUST = 0.983;
+
+function landing(ms: number): (t: number) => number {
+  const land = ms / 1000;
+  return (t) => (t < land ? (t * SUMMON_DUST) / land : t + SUMMON_DUST - land);
+}
+
+function placeOf(o: Pick<Obj, 'x' | 'y' | 'z' | 'lift' | 'scale'>, yaw = 0): Place {
+  return { at: [o.x, o.y + o.lift, o.z], yaw, scale: o.scale };
+}
+
+function facing(to: Obj, from: Obj): number {
+  const dx = from.x - to.x, dz = from.z - to.z;
+  return dx === 0 && dz === 0 ? 0 : (Math.atan2(-dx, -dz) * 180) / Math.PI;
+}
+
+/** The hand card's own variant of an effect by the card's type (`std.hand.summon.spell`, …; a minion's is the plain one). */
+function byType(base: string, type: string, own: readonly string[]): string {
+  const t = type.toLowerCase();
+  return own.includes(t) ? `${base}.${t}` : base;
+}
+
+/** The effects a Constructed replay on P2l's table can play, from its steps (the downloads follow it). */
+export function cnNeededEffects(replay: CnReplay): Set<string> {
+  const want = new Set<string>([
+    'std.hand.summon', 'std.hand.summon.spell', 'std.hand.summon.weapon', 'std.hand.summon.location', 'std.hand.summon.hero',
+    'std.hidden.summon', 'std.hand.out', 'std.hand.out.weapon', 'std.hand.out.location', 'std.hand.out.hero',
+    'std.hidden.out', 'std.hidden.out.weapon', 'std.hidden.out.hero', 'std.mana.spawn', 'summon', 'summon.opponent',
+    'summon.premium', 'death', 'deathrattle', 'hero.death',
+  ]);
+  for (const { frame } of replay.steps) {
+    if (frame.kind === 'Attack' && frame.actor) want.add(impactOf(frame.actor.attack, frame.actor.type === 'HERO'));
+    for (const c of frame.cards) {
+      if (c.divineShield) want.add('divine.shield.pop');
+      if (c.type === 'WEAPON') want.add('std.weapon.death');
+      if (c.type === 'LOCATION') want.add('std.location.summon').add('std.location.summon.opponent').add('std.location.death');
+      if (c.zone === 'SECRET') for (const k of ['mage', 'hunter', 'paladin', 'rogue', 'wanderer']) want.add(`std.secret.banner.${k}`);
+    }
+  }
+  return want;
+}
+
+/** The step's effects, worked out once per timeline. */
+const memo = new WeakMap<Timeline, readonly FxEvent[]>();
+
+export function cnFxEvents(tl: Timeline, step: CnStep, index: number): readonly FxEvent[] {
+  let list = memo.get(tl);
+  if (!list) memo.set(tl, (list = build(tl, step, index)));
+  return list;
+}
+
+function build(tl: Timeline, step: CnStep, index: number): FxEvent[] {
+  const out: FxEvent[] = [];
+  const { prev, next } = tl;
+  const board = next.board;
+  const add = (effect: string, key: string, start: number, place: Place, extra: Partial<Pick<FxEvent, 'warp' | 'stopAt'>> = {}): void => {
+    out.push({ effect, key, start, seed: hashOf(index, key, effect, Math.round(start)), place, board, ...extra });
+  };
+  const at = (key: string, ms: number): Obj | undefined => {
+    const s: SceneState = ms >= tl.duration ? next : sceneAt(tl, ms);
+    return s.objects[key] ?? prev.objects[key] ?? next.objects[key];
+  };
+  const firstTrack = (key: string, lane: string, prop?: string): number | null => {
+    let t: number | null = null;
+    for (const tr of tl.tracks) if (tr.key === key && tr.lane === lane && (prop === undefined || tr.prop === prop)) t = Math.min(t ?? Infinity, tr.start);
+    return t;
+  };
+  const frame = step.frame;
+  const actor = frame.actor ? `c${String(frame.actor.id)}` : null;
+  const target = frame.target ? `c${String(frame.target.id)}` : null;
+  const impact = tl.impact;
+
+  // An attack's impact at the defender, by the damage, facing the attacker.
+  if (frame.kind === 'Attack' && actor && target && impact !== null) {
+    const a = prev.objects[actor], d = prev.objects[target];
+    if (a && d) add(impactOf(a.attack, a.kind === 'hero'), target, impact, placeOf(d, facing(d, a)));
+  }
+  // Divine shields lost.
+  if (impact !== null) {
+    for (const [key, a] of Object.entries(prev.objects)) {
+      if (a.shield === 1 && next.objects[key]?.shield === 0) add('divine.shield.pop', key, impact + VIDEO.shieldHold - SHIELD_SHARDS, { ...placeOf(a), fit: SHIELD_FIT });
+    }
+  }
+  // Deaths: a minion's debris, a weapon's and a location's own, a hero's explosion.
+  const dead = new Set<string>();
+  for (const tr of tl.tracks) {
+    if (tr.lane !== 'death' || tr.prop !== 'dissolve' || dead.has(tr.key)) continue;
+    dead.add(tr.key);
+    const o = prev.objects[tr.key];
+    if (!o) continue;
+    const place = placeOf(at(tr.key, tr.start) ?? o);
+    if (o.kind === 'minion') {
+      add('death', tr.key, tr.start + CN_MS.dissolve * 0.6 - DEATH_DEBRIS, place);
+      if (o.deathrattle) add('deathrattle', tr.key, tr.start, place);
+    } else if (o.kind === 'weapon') add('std.weapon.death', tr.key, tr.start, place);
+    else if (o.kind === 'location') add('std.location.death', tr.key, tr.start, place);
+    else if (o.kind === 'hero') add('hero.death', tr.key, tr.start, place);
+  }
+  // Summons dropping in, and our minion landing from the hand.
+  for (const tr of tl.tracks) {
+    if (tr.lane !== 'summon' || tr.prop !== 'alpha') continue;
+    const o = next.objects[tr.key];
+    if (!o || out.some((e) => e.key === tr.key && e.effect.startsWith('summon'))) continue;
+    add(o.golden ? 'summon.premium' : o.side === 'O' ? 'summon.opponent' : 'summon', tr.key, tr.start, placeOf(o), { warp: landing(CLIENT.spawn) });
+  }
+  if (frame.kind === 'Play' && actor) {
+    const z = next.objects[actor], a = prev.objects[actor];
+    if (z && a?.kind === 'hand') {
+      if (z.kind === 'minion') add(z.golden ? 'summon.premium' : 'summon', actor, CN_MS.flight, placeOf(z), { warp: landing(500) });
+      if (z.kind === 'location') add(z.side === 'O' ? 'std.location.summon.opponent' : 'std.location.summon', actor, CN_MS.flight, placeOf(z));
+    }
+  }
+  // A weapon or location of the opponent's, shown large first, comes as the large card goes.
+  for (const o of Object.values(next.objects)) {
+    if (o.key in prev.objects || o.side !== 'O' || (o.kind !== 'location')) continue;
+    add('std.location.summon.opponent', o.key, firstTrack(o.key, 'appear') ?? 0, placeOf(o));
+  }
+
+  // Cards out of a hand as they are played: ours by their type, the opponent's card back.
+  if (frame.kind === 'Play') {
+    for (const [key, a] of Object.entries(prev.objects)) {
+      if (a.kind !== 'hand') continue;
+      const z = next.objects[key];
+      if (z?.kind === 'hand') continue;
+      const type = a.cardId === '' ? (frame.actor?.type ?? '') : readLook(a.look).type;
+      const effect = a.cardId === '' ? byType('std.hidden.out', type, ['weapon', 'hero']) : byType('std.hand.out', type, ['weapon', 'location', 'hero']);
+      // A spell's own out is the Coin's (P2l): our spell goes large without it.
+      if (a.cardId !== '' && type === 'SPELL') continue;
+      add(effect, key, 0, placeOf(a));
+    }
+  }
+  // Cards into a hand: drawn, created, given back, as they arrive.
+  for (const o of Object.values(next.objects)) {
+    if (o.kind !== 'hand' || o.key in prev.objects || o.key.startsWith('cn:')) continue;
+    const end = tl.tracks.filter((tr) => tr.key === o.key && tr.lane === 'appear').reduce((m, tr) => Math.max(m, tr.start + tr.dur), 0);
+    const effect = o.cardId === '' ? 'std.hidden.summon' : byType('std.hand.summon', readLook(o.look).type, ['spell', 'weapon', 'location', 'hero']);
+    add(effect, o.key, Math.max(0, end - 120), placeOf(o));
+  }
+  // A secret revealed (gone from its zone outside a play of it): the banner of its class.
+  if (frame.kind !== 'Play' || frame.by !== null) {
+    for (const [key, a] of Object.entries(prev.objects)) {
+      if (a.kind !== 'secret' || key in next.objects) continue;
+      const cls = (a.look ?? '').startsWith('std:secret:') ? (a.look ?? '').slice('std:secret:'.length) : null;
+      if (cls) add(`std.secret.banner.${cls}`, key, 0, placeOf(a));
+    }
+  }
+  // A new crystal of ours.
+  const before = prev.objects[STD_KEYS.mana('L')]?.health ?? 0;
+  const after = next.objects[STD_KEYS.mana('L')]?.health ?? 0;
+  for (let i = before; i < Math.min(after, 10); i++) {
+    const [x, y, z] = STD.mana.first;
+    add('std.mana.spawn', STD_KEYS.mana('L'), frame.kind === 'TurnStart' ? CN_MS.turnStart / 2 : 0, { at: [x + i * STD.mana.step, y, z], yaw: 0, scale: STD.mana.scale });
+  }
+  return out;
+}

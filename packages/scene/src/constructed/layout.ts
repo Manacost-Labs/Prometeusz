@@ -62,3 +62,98 @@ export const OPP_MANA: Vec3 = unproject(1330, 48, 0.3);
 
 /** Ours and the opponent's hero, for what goes towards them. */
 export const HERO: Readonly<Record<CnSide, Vec3>> = { L: FRIENDLY_HERO.center, O: OPPOSING_HERO.center };
+
+/**
+ * P2l's table (P4t): where the standard game's things stand by the client's data — the zones and bones of
+ * `BoardStandardGame` in the pack's `scene/layout.json` (37.2.0.258741, PC overrides applied there) and the hand rules of
+ * its `code` (`hand.scale` 0.62, `hand.opponentScale` 0.682). What the client's code places (the opponent's fan, the
+ * secrets round the portrait, the crystals' step, the mulligan's row) is marked калибровка.
+ */
+export const STD = {
+  /** `Zone_Friendly_Weapon`, `Zone_Opposing_Weapon` (scale 1). */
+  weapon: { L: [-9.965751, 0.120605, -8.11207], O: [-9.79, 0.070786, -1.39] } as Readonly<Record<CnSide, Vec3>>,
+  /** `Zone_Friendly_Deck`, `Zone_Opposing_Deck`: the deck's thickness parts are placed relative to these points. */
+  deck: { L: [-0.391496, -0.553904, -6.036421], O: [-0.391496, -0.553904, -2.700118] } as Readonly<Record<CnSide, Vec3>>,
+  /** The deck's count over its top (the client shows it only as a tooltip: ours by the task). калибровка */
+  deckCount: { L: [-0.6, 0.6, -6.05], O: [-0.6, 0.6, -2.72] } as Readonly<Record<CnSide, Vec3>>,
+  /** `Zone_Opposing_Hand` (x scale 0.713) and the card backs' scale (`code.hand.opponentScale`). */
+  oppHand: { center: [-7.753502, 0.604956, 1.261893] as Vec3, width: 12 * 0.712826, scale: 0.682 },
+  /** Our hand's cards (`code.hand.scale`) on the Battlegrounds fan of the recording (`handPlace`, the same `ZoneHand`). */
+  handScale: 0.62,
+  /** `BigCardPosition`: the card the opponent plays, and a spell of ours, shown large. */
+  big: { at: [-10.933346, 7.340513, -4.651274] as Vec3, scale: 1.174142 },
+  /** `ManaCrystalMgr`: our first crystal; the step (калибровка: the recording's coins of the same rack, 30 px) and scale. */
+  mana: { first: [-3.674102, 0.067664, -10.03144] as Vec3, step: 0.33, scale: 0.815272 },
+  /** `ManaCounter_Friendly`, `ManaCounter_Opposing`: "x/y". */
+  manaCounter: { L: [-4.459967, 0.325595, -9.972935], O: [-4.745553, 0.313952, 0.526957] } as Readonly<Record<CnSide, Vec3>>,
+  /** `EndTurnButton`. */
+  endTurn: [-1.053632, 0.240152, -4.359367] as Vec3,
+  /** `FatigueCardBone`. */
+  fatigue: [-7.76, 9.2, -5.27] as Vec3,
+  /** `ChoiceBanner`: the mulligan's banner (the Discover's own place, `screens/layout.ts`). */
+  banner: [-7.755752, 4.371788, -1.8] as Vec3,
+  /** The Your Turn indicator in the middle of the frame (the Recruit sign's place of the recording, P4e). калибровка */
+  turn: [-7.72, 4.58, -4.93] as Vec3,
+  /**
+   * The mulligan's cards: a row over `StartingHandZone` (10 wide) at the hero choice's height, 3 or 4 of them, as the
+   * client's `MulliganManager` lays them (калибровка: by the P4r row, 300 px apart, 250 px wide).
+   */
+  mulligan: { x: 960, y: 540, height: 3.1, px: 250, step: 335 },
+} as const;
+
+/**
+ * The world width of a hand card actor at scale 1 (`Card_Hand_Ally`'s frame): 1.92, measured on its render (a card
+ * scaled to 250 px drew 204 px at 2.35). калибровка
+ */
+export const STD_CARD_W = 1.92;
+
+/**
+ * Our hand on P2l's table: `Zone_Friendly_Hand` (-8.149, 2.872, -9.714), the cards at `code.hand.scale`, their centres
+ * spread over at most `width` (the client fans 10 cards over ≈ 700 px of 1920: калибровка), a step of a card's width
+ * while they fit, tilted up to `angleOfCards` (40°) over the whole fan, the outer ones lower by the square of their
+ * distance from the middle over 6 n (`code.hand.arc`).
+ */
+const STD_HAND = { center: [-8.149088, 2.871613, -9.713717] as Vec3, width: 5.8, step: 1.1, angle: 40 } as const;
+
+export function stdHandPlace(i: number, n: number): { pos: Vec3; rot: number } {
+  const [cx, cy, cz] = STD_HAND.center;
+  const mid = (n - 1) / 2;
+  const off = i - mid;
+  const step = n > 1 ? Math.min(STD_HAND.step, STD_HAND.width / (n - 1)) : 0;
+  const u = mid > 0 ? off / mid : 0;
+  const spread = (STD_HAND.angle * Math.min(n - 1, 9)) / 9 / 2;
+  const dz = n > 1 ? -(off * off) / (6 * n) * 0.6 : 0;
+  return { pos: [cx + off * step, cy + i * 0.01, cz + dz], rot: u * spread };
+}
+
+/** Card `i` of `n` of the opponent's hand on P2l's table: backs along `Zone_Opposing_Hand`, a fan opening downwards. */
+export function stdOppHand(i: number, n: number): { pos: Vec3; rot: number } {
+  const [cx, cy, cz] = STD.oppHand.center;
+  const mid = (n - 1) / 2;
+  const off = i - mid;
+  const step = n > 1 ? Math.min(1.05, STD.oppHand.width / n) : 0;
+  const u = mid > 0 ? off / mid : 0;
+  // The outer cards a little higher on screen (+z) and turned, as the client's fan (калибровка).
+  return { pos: [cx - off * step, cy + i * 0.01, cz + 0.15 * u * u], rot: 180 + off * (n > 6 ? 3 : 5) };
+}
+
+/** Secret `i` of `n` round the top of the side's hero portrait (the client's `ZoneSecret`: калибровка). */
+export function stdSecret(side: CnSide, i: number, n: number): Vec3 {
+  const [x, y, z] = SECRET_ZONE[side];
+  const hero = side === 'L' ? FRIENDLY_HERO.center : OPPOSING_HERO.center;
+  const r = z - hero[2];
+  const a = ((i - (n - 1) / 2) * 32 * Math.PI) / 180;
+  return [x + Math.sin(a) * r * 1.05, y, hero[2] + Math.cos(a) * r];
+}
+
+/** Card `i` of `n` of the mulligan's row on P2l's table. */
+export function stdMulligan(i: number, n: number): Vec3 {
+  const m = STD.mulligan;
+  return unproject(m.x + (i - (n - 1) / 2) * m.step, m.y, m.height);
+}
+/**
+ * Your Turn's scale: the client's `TurnStartManager` grows the indicator (its words are 0.17 wide in the prefab) to
+ * ≈ 430 px of 1920 for its words (калибровка: no recording of the standard game).
+ */
+export const STD_TURN_SCALE = pxWidth(STD.turn, 430) / 0.17084;
+export const STD_MULLIGAN_SCALE = pxWidth(unproject(STD.mulligan.x, STD.mulligan.y, STD.mulligan.height), STD.mulligan.px) / STD_CARD_W;

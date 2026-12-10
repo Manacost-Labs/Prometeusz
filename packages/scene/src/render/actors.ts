@@ -53,19 +53,28 @@ export interface ActorContext {
    * program (the outline's silhouette, review P4l m3) is left for idle time (`fillMasks`).
    */
   probe?: boolean;
+  /** The standard game (P4t): a card's name in the scene's language (`standard/cards.json`), '' when unknown. */
+  cardName?: (cardId: string) => string;
+  /** The standard game (P4t): a card's text as HearthstoneJSON has it (`standard/text.<lang>.json`), null without. */
+  cardText?: (cardId: string) => string | null;
+  /**
+   * A texture an actor made itself (P4t: a card's name and text drawn on a canvas) goes to the GPU with the scene's
+   * pictures, one a frame after its draw, not in the frame that first shows it (a 50 ms frame at the mulligan).
+   */
+  upload?: (t: THREE.Texture) => void;
 }
 
-const DIGIT_EM = 0.5;
+export const DIGIT_EM = 0.5;
 /**
  * Widest a stat number may be on its gem (world units at scale 1), as UberText fits its box (`m_Width` 0.45, plus
  * our atlas's outline). Set by the recording (8:10.9): "201" is 41 px of 1920x1080 on the opponent's row.
  */
 export const GEM_FIT = 0.58;
 /** Card render size in world units at scale 1 (360x546 renders). Калибровать. */
-const CARD_W = 2.0;
-const CARD_H = (CARD_W * 546) / 360;
+export const CARD_W = 2.0;
+export const CARD_H = (CARD_W * 546) / 360;
 
-function partMeshes(parts: readonly Part[], ctx: ActorContext, fx: ActorFx, mats: SceneMaterial[], portraits: SceneMaterial[]): THREE.Object3D[] {
+export function partMeshes(parts: readonly Part[], ctx: ActorContext, fx: ActorFx, mats: SceneMaterial[], portraits: SceneMaterial[]): THREE.Object3D[] {
   return parts.map((p) => {
     const ms = p.mats.map((def, i) => {
       const m = makeMaterial(def, ctx.tex, fx);
@@ -84,7 +93,7 @@ function partMeshes(parts: readonly Part[], ctx: ActorContext, fx: ActorFx, mats
 }
 
 /** A number on a stat gem (or anywhere): atlas glyph quads lying on the table, tinted. */
-class Num {
+export class Num {
   readonly mesh: THREE.Mesh;
   private readonly geo = new THREE.BufferGeometry();
   private readonly color = { value: new THREE.Color(1, 1, 1) };
@@ -142,7 +151,7 @@ class Num {
  * The health gem and its number jumping as damage changes the number (`Obj.hurt`): their meshes scaled about the
  * number's place.
  */
-class GemJump {
+export class GemJump {
   private readonly parts: { mesh: THREE.Object3D; base: THREE.Matrix4 }[] = [];
   private readonly at = new THREE.Vector3();
   private shown = 0;
@@ -168,13 +177,13 @@ const SCALE = new THREE.Matrix4();
 const BACK = new THREE.Matrix4();
 
 /** The meshes of a group whose part lies under `HealthObject`. */
-function healthGem(group: THREE.Object3D): THREE.Object3D[] {
+export function healthGem(group: THREE.Object3D): THREE.Object3D[] {
   return group.children.filter((m) => m.name.includes('/HealthObject/'));
 }
 
 /** A flat textured quad lying on the table (Unity XZ plane), top of the image towards +z; its faces point down, so
  * its materials are double-sided. `cut`: the share of the image's height left out at its bottom. */
-function flatQuad(w: number, h: number, cut = 0): THREE.BufferGeometry {
+export function flatQuad(w: number, h: number, cut = 0): THREE.BufferGeometry {
   const g = new THREE.PlaneGeometry(w, h);
   g.rotateX(-Math.PI / 2);
   // PlaneGeometry's +y (image top) went to -z; Unity's screen-up is +z.
@@ -197,7 +206,7 @@ void main(){ vec4 t = texture2D(map, vUv); if (t.a < 0.5 || (round > 0.5 && dist
   vec3 c = mix(t.rgb, vec3(dot(vec3(0.3, 0.59, 0.11), t.rgb) * 0.35), uDeath) + uFlash * vec3(0.55, 0.45, 0.22);
   gl_FragColor = vec4(c, t.a * uFade); }`;
 
-function flatMaterial(fx: ActorFx, round = false): THREE.ShaderMaterial {
+export function flatMaterial(fx: ActorFx, round = false): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
     uniforms: { map: { value: null }, uFade: fx.fade, uFlash: fx.flash, uDeath: fx.death, round: { value: round ? 1 : 0 } },
     // Depth written (the image's transparent margin is discarded), so numbers under a flying card stay hidden.
@@ -285,7 +294,7 @@ export abstract class Actor {
  * "-3" at 19.9 s, tilted 14.7° and centred on the star; QA owner P4m); a pack without them (its `models` only) keeps
  * the older placing, `size` times the minion's.
  */
-class Splat {
+export class Splat {
   readonly group = new THREE.Group();
   private readonly num: Num;
   private readonly scale = new THREE.Group();
@@ -865,7 +874,7 @@ class HeroActor extends Actor {
 }
 
 /** Disposes the materials of an actor's mesh that leaves it and takes them out of `mats`. */
-function disposeMaterials(ob: THREE.Object3D, mats: SceneMaterial[]): void {
+export function disposeMaterials(ob: THREE.Object3D, mats: SceneMaterial[]): void {
   for (let k = mats.length - 1; k >= 0; k--) {
     const m = mats[k] as SceneMaterial;
     const mine = (ob as Partial<THREE.Mesh>).material;
@@ -1235,7 +1244,10 @@ class FlatActor extends Actor {
 
   protected update(o: Obj): void {
     let tex: THREE.Texture;
-    if (this.kind === 'trinket' || this.kind === 'leader' || this.kind === 'weapon') tex = this.ctx.art(o.cardId);
+    // The standard game's kinds without their actors (P4t): a portrait, a card back, nothing.
+    if (this.kind === 'mana' || this.kind === 'cnScreen') this.mesh.visible = false;
+    if (this.kind === 'trinket' || this.kind === 'leader' || this.kind === 'weapon' || this.kind === 'location' || this.kind === 'secret') tex = this.ctx.art(o.cardId);
+    else if (this.kind === 'deck' && this.ctx.back) tex = this.ctx.back();
     // A counter's disc: the dark slot of a card without a picture.
     else if (this.kind === 'counter') tex = this.ctx.art('');
     // A card of a Constructed table without its face: a card back (P4r).
@@ -1280,11 +1292,18 @@ export function createActor(kind: ObjKind, ctx: ActorContext): Actor {
       return ctx.kit.templates.trinket ? new TrinketActor(ctx) : new FlatActor(kind, ctx);
     case 'leader':
       return ctx.kit.templates.leaderTile ? new LeaderActor(ctx) : new FlatActor(kind, ctx);
+    // The standard game's kinds (location to cnScreen) have their actors in `constructed/actors.ts` (through `ctx.actor`);
+    // without them, flat.
     case 'hand':
     case 'choice':
     case 'screen':
     case 'weapon':
     case 'counter':
+    case 'location':
+    case 'secret':
+    case 'deck':
+    case 'mana':
+    case 'cnScreen':
       return new FlatActor(kind, ctx);
   }
 }

@@ -9,13 +9,14 @@ import { inPack } from '../pack.ts';
 import { meshGeometry } from './buffers.ts';
 import type { MatDef, TexRef } from './materials.ts';
 import { ARMOR_CLOSED, cornerPaths, screenKit, type ScreenKit } from '../screens/kit.ts';
+import { stdRecipes } from '../constructed/recipes.ts';
 
 interface SecTransform { path: string; parent: number; p: number[]; r: number[]; s: number[] }
 interface SecNode {
   path: string; t: number; mesh: string; mats: (string | null)[]; m: number[]; visible: boolean;
   premium?: (string | null)[] | null;
 }
-interface SecBehaviour { path: string; class: string; fields?: Record<string, unknown> }
+export interface SecBehaviour { path: string; class: string; fields?: Record<string, unknown> }
 /** Mecanim state machines of an instance with the pose each state ends in (P2d, docs/assets.md "Animators"). */
 interface SecAnimator {
   path: string;
@@ -28,6 +29,8 @@ export interface SecInstance {
   attach?: { actor: string; node: string; offset: number[] };
   fsm?: string[];
   animators?: SecAnimator[];
+  /** A standard hand card's frame (P2l): the frame kind and the class texture its prefab carries. */
+  cardFrame?: { kind: string; replaces: string };
 }
 interface SecMesh {
   id: string; vcount: number; sub: [number, number][]; file: string;
@@ -40,12 +43,19 @@ interface SecMat {
 }
 interface SecTex { id: string; wrap?: [number, number]; file?: string }
 export interface SecScene {
-  boards: { tavern: SecInstance; combat: SecInstance };
+  /** `standard`: the standard game's table (P2l). */
+  boards: { tavern: SecInstance; combat: SecInstance; standard?: SecInstance };
   actors: Record<string, SecInstance | undefined>;
   spells: Record<string, SecInstance | undefined>;
   meshes: SecMesh[];
   materials: SecMat[];
   textures: SecTex[];
+  /** The standard hand cards' frame textures by kind and class (P2l, docs/assets.md "The standard table"). */
+  cardFrames?: { kinds?: Record<string, { classes?: Record<string, string>; dualClass?: Record<string, string> } | undefined> };
+  /** The rarity gems' materials (P2l). */
+  rarityGems?: Record<string, string | undefined>;
+  /** The default card back (P2l): `fields.m_CardBackMaterial.material`, `fields.m_CardBackTexture.texture`. */
+  cardBack?: { fields?: Record<string, unknown> };
 }
 interface FsmAction { action: string; enabled: boolean; params: Record<string, unknown> }
 export interface FsmDoc { fsms: Record<string, { states: { name: string; actions: FsmAction[] }[] } | undefined> }
@@ -137,12 +147,12 @@ function portraitOf(inst: SecInstance): { node: string; index: number } | null {
   return mesh?.node && typeof index === 'number' ? { node: mesh.node, index } : null;
 }
 
-interface Loaded {
+export interface Loaded {
   geometry(id: string): THREE.BufferGeometry | undefined;
   material(id: string): MatDef | undefined;
 }
 
-interface PlaceOptions {
+export interface PlaceOptions {
   keepRoot?: boolean;
   poses?: Readonly<Record<string, Pose>>;
   /** Only nodes under this path, hidden ones too (a part of the prefab the code shows). */
@@ -167,7 +177,7 @@ interface PlaceOptions {
  */
 const BACK_PLATES: Readonly<Record<string, 'L' | 'O'>> = { HeroBackPlate_opponent: 'O', HeroBackPlate_player: 'L' };
 
-function parts(inst: SecInstance, loaded: Loaded, o: PlaceOptions = {}): Part[] {
+export function parts(inst: SecInstance, loaded: Loaded, o: PlaceOptions = {}): Part[] {
   const mats = hierarchy(inst, o.keepRoot ?? false, o.poses);
   const portrait = o.portrait ?? portraitOf(inst);
   const off = Object.entries(o.poses ?? {}).filter(([, pose]) => pose.active === false).map(([path]) => path);
@@ -202,7 +212,7 @@ function planeOf(list: Part[]): Template | null {
 }
 
 /** Matrices of transforms by the name their path ends with, relative to the instance root, under `names` keys. */
-function anchors(inst: SecInstance, names: Readonly<Record<string, string>> = STAT_TEXTS): Record<string, THREE.Matrix4> {
+export function anchors(inst: SecInstance, names: Readonly<Record<string, string>> = STAT_TEXTS): Record<string, THREE.Matrix4> {
   const mats = hierarchy(inst, false);
   const out: Record<string, THREE.Matrix4> = {};
   inst.transforms.forEach((t, i) => {
@@ -404,6 +414,8 @@ const RECIPES: Record<Exclude<TemplateName, 'screens'>, (s: SecScene, loaded: Lo
       });
     return list.length > 0 ? { parts: list, anchors: {} } : null;
   },
+  // The standard game (P4t): only a Constructed replay of a pack with P2l's table asks for these.
+  ...stdRecipes({ parts, anchors, hierarchy, spellPose }),
 };
 
 function button(s: SecScene, l: Loaded): Template | null {
@@ -458,7 +470,10 @@ export async function sectionKit(
   const combat = scene.boards.combat;
   // The tables' corners turn over by their clips: the rigs of the screens draw them, not the still tables (screens/).
   const corners = cornerPaths(scene);
-  const boards = (l: Loaded): Kit['boards'] => ({
+  // A Constructed replay on P2l's table draws neither Battlegrounds table (P4t): their meshes are not fetched.
+  const wanted = [...want];
+  const standard = wanted.includes('std:board') && scene.boards.standard !== undefined;
+  const boards = (l: Loaded): Kit['boards'] => (standard ? { tavern: [], combat: [] } : {
     tavern: parts(scene.boards.tavern, l, { keepRoot: true, skip: [GLOW, ...corners.tavern] }),
     combat: [
       ...parts(combat, l, { keepRoot: true, poses: combatPose(combat), skip: corners.combat }),
@@ -466,7 +481,7 @@ export async function sectionKit(
         .map((p) => ({ ...p, decal: true, order: 999, socket: BACK_PLATES[name(p.name)] })),
     ],
   });
-  const glow = (l: Loaded): Part[] => parts(scene.boards.tavern, l, { keepRoot: true, all: true, only: [GLOW] });
+  const glow = (l: Loaded): Part[] => (standard ? [] : parts(scene.boards.tavern, l, { keepRoot: true, all: true, only: [GLOW] }));
 
   const templates: Partial<Record<TemplateName, Template>> = {};
   const tried = new Set<TemplateName>();
@@ -488,9 +503,9 @@ export async function sectionKit(
       }
     }
   };
-  const kit: Kit = { boards: { tavern: [], combat: [] }, templates, ensure };
+  const kit: Kit = { boards: { tavern: [], combat: [] }, templates, ensure, poolMaterial: (id) => defs.get(id) ?? null };
   // The tables' meshes with the templates' in one round of requests: on a slow link each round is a wait (P4g).
-  await ensure(want, meshesOf((l) => [boards(l), glow(l)]));
+  await ensure(wanted, meshesOf((l) => [boards(l), glow(l)]));
   kit.boards = boards(loaded);
   kit.glow = glow(loaded);
   return kit;

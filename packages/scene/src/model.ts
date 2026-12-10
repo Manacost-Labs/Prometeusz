@@ -14,7 +14,13 @@ export type ObjKind =
   | 'leader' // a leaderboard tile
   | 'weapon' // a Constructed weapon: its round portrait, attack and durability (P4r stand-in until P2l)
   | 'counter' // a number on a dark disc: a deck's cards, the opponent's mana (P4r stand-in until P2l)
-  | 'screen'; // the hero choice, the end screen, the combat table's corners (screens/)
+  | 'screen' // the hero choice, the end screen, the combat table's corners (screens/)
+  // The standard game on P2l's table (P4t, `constructed/actors.ts`):
+  | 'location' // Card_Play_Location in a row
+  | 'secret' // a secret, quest or sigil round the hero's portrait (Card_Play_Secret_<class>, Card_Play_Quest)
+  | 'deck' // a deck by its thickness (BoardStandardGame's DeckStates) and its count
+  | 'mana' // a side's mana: our crystals (Resource) and counter, the opponent's counter
+  | 'cnScreen'; // the end turn button, Your Turn, the mulligan's banner and X marks, Fatigue, victory and defeat
 
 /** Stat colour: white, buffed above the card (green), damaged health (red). */
 export type Tone = 'plain' | 'buffed' | 'damaged';
@@ -100,6 +106,11 @@ export interface Obj {
    * each reroll of the choice, in order (the object itself is how it looks at the pick). Absent without rerolls.
    */
   history?: readonly HeroLook[];
+  /**
+   * The standard game (P4t): what the frame says of the object's look beyond its card. A secret's class (the hero's,
+   * for a card back), a card's type and class in the hand; a side's mana: `temp` crystals of the turn. Absent elsewhere.
+   */
+  look?: string;
 }
 
 /** An offered hero's slot at one moment of the choice: the hero, its armor and its Reroll (`H slot card left price lock`). */
@@ -115,7 +126,8 @@ export interface HeroLook {
 
 export interface SceneState {
   phase: Phase;
-  board: 'tavern' | 'combat';
+  /** `standard`: P2l's table of the standard game (P4t). */
+  board: 'tavern' | 'combat' | 'standard';
   gold: number;
   maxGold: number;
   tier: number;

@@ -15,12 +15,35 @@ import {
   cardScale, DECK, DECK_COUNT, DECK_SCALE, MULLIGAN_SCALE, mulliganPlace, OPP_MANA, oppHandPlace, PLAYED, PLAYED_SCALE,
   SECRET_SCALE, secretPlace, WEAPON, WEAPON_SCALE,
 } from './layout.ts';
+import { snapshotStandard } from './standard.ts';
+
+/** What the standard game's table reads of a card (P2l's `standard/cards.json`, P4t). */
+export interface StdCardInfo {
+  type?: string;
+  cardClass?: string;
+  rarity?: string;
+  mechanics?: readonly string[];
+  elite?: boolean;
+}
+
+/** P2l's table and actors are drawn (P4t): the cards' data the looks come from. */
+export interface StdLook {
+  card(cardId: string): StdCardInfo | undefined;
+}
 
 /** What a Constructed frame alone does not say and the steps before it do. */
 export interface CnContext {
   cards?: CardBook | undefined;
   /** The side's hero power was used since its turn started. */
   powerUsed: Readonly<Record<CnSide, boolean>>;
+  /** P2l's table (P4t): set, the step is drawn by `snapshotStandard`; absent, by the stand-ins of P4r. */
+  std?: StdLook | undefined;
+  /** The temporary crystals of each side this turn (TEMP_RESOURCES, from the steps' player tags). */
+  temp?: Readonly<Record<CnSide, number>> | undefined;
+  /** The step's Fatigue: the side that drew from an empty deck and the damage (its count of them). */
+  fatigue?: { side: CnSide; n: number } | undefined;
+  /** Our hero as last seen (the end screen's, after it died). */
+  ourHero?: string | undefined;
 }
 
 /** Keys of the objects that are no card of the file. */
@@ -48,6 +71,7 @@ function inMulligan(frame: CnFrame): boolean {
 }
 
 export function snapshotConstructed(frame: CnFrame, ctx: CnContext): SceneState {
+  if (ctx.std) return snapshotStandard(frame, ctx, ctx.std);
   const { cards } = ctx;
   const objects: Record<string, Obj> = {};
   const put = (o: Obj): void => {

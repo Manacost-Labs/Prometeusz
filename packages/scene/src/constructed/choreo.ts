@@ -11,6 +11,7 @@ import { NUM_PROPS, STEP_PROPS, type Obj, type SceneState } from '../model.ts';
 import { CLIENT, PART, VIDEO } from '../timings.ts';
 import { DECK, DECK_SCALE, PLAYED, PLAYED_SCALE } from './layout.ts';
 import { CN_KEYS } from './snapshot.ts';
+import { STD_KEYS } from './standard.ts';
 
 /** The Constructed steps' own times (ms at x1; калибровать by a recording of the client). */
 export const CN_MS = {
@@ -37,6 +38,14 @@ export const CN_MS = {
   heroDissolve: 900,
   choice: 700,
   end: 1200,
+  /** P2l's table (P4t): Your Turn in, held, out (калибровка: the client's TurnStartIndicator plays ≈ 1.5 s). */
+  yourTurnIn: 220,
+  yourTurnHold: 900,
+  yourTurnOut: 260,
+  /** The Fatigue card: in, held, out. */
+  fatigueIn: 250,
+  fatigueHold: 1000,
+  fatigueOut: 250,
 } as const;
 
 /** Of a Constructed step, which card is which side's (for a drawn card's deck). */
@@ -144,21 +153,25 @@ function goneBack(b: Builder): string | null {
   return null;
 }
 
+/** A side's deck count in a state: the counter of P4r, or P2l's deck itself (P4t). */
+function deckCount(s: SceneState, side: CnSide): number {
+  const deck = s.objects[CN_KEYS.deck(side)];
+  return (s.objects[CN_KEYS.deckCount(side)] ?? (deck?.kind === 'deck' ? deck : undefined))?.attack ?? 0;
+}
+
 /** New hand cards: from their side's deck when the deck went down in the step, else they come in place. */
 function draws(b: Builder, at: number): number {
   let end = at;
   const fell: Record<CnSide, boolean> = { L: false, O: false };
-  for (const side of ['L', 'O'] as const) {
-    const before = b.before(CN_KEYS.deckCount(side))?.attack ?? 0;
-    const after = b.after(CN_KEYS.deckCount(side))?.attack ?? 0;
-    fell[side] = after < before;
-  }
+  for (const side of ['L', 'O'] as const) fell[side] = deckCount(b.next, side) < deckCount(b.prev, side);
   for (const o of Object.values(b.next.objects)) {
     if (o.kind !== 'hand' || o.key in b.prev.objects || b.has(o.key, 'alpha') || o.key.startsWith('cn:')) continue;
     const side = sideOf(o);
     if (side && fell[side]) {
-      const [x, y, z] = DECK[side];
-      fly(b, o.key, { ...o, x, y, z, scale: DECK_SCALE, rot: 90, lift: 0 }, at, CN_MS.draw, 0.8, 'appear');
+      // From the deck as it stands (P2l's at its zone, P4r's stand-in at the table's edge).
+      const deck = b.before(CN_KEYS.deck(side)) ?? b.after(CN_KEYS.deck(side));
+      const [x, y, z] = deck ? [deck.x, deck.y, deck.z] : DECK[side];
+      fly(b, o.key, { ...o, x, y, z, scale: deck?.kind === 'deck' ? o.scale * 0.8 : DECK_SCALE, rot: 90, lift: 0 }, at, CN_MS.draw, 0.8, 'appear');
       b.add(o.key, 'alpha', at, 80, 0, o.alpha, 'linear', 'appear');
     } else {
       enter(b, o.key, at, PART.appear, 0.6, 'appear');
@@ -166,6 +179,15 @@ function draws(b: Builder, at: number): number {
     end = Math.max(end, at + CN_MS.draw);
   }
   return end;
+}
+
+/** An object unseen at rest that the step shows: in, held, out (Your Turn, Fatigue on P2l's table). Returns its end. */
+function flashIn(b: Builder, key: string, at: number, ms: { in: number; hold: number; out: number }): number {
+  if (!b.after(key)) return at;
+  b.add(key, 'alpha', at, ms.in, 0, 1, 'linear', 'main');
+  b.add(key, 'scale', at, ms.in, (b.after(key) as Obj).scale * 0.8, (b.after(key) as Obj).scale, 'outQuad', 'main');
+  b.add(key, 'alpha', at + ms.in + ms.hold, ms.out, 1, 0, 'linear', 'main');
+  return at + ms.in + ms.hold + ms.out;
 }
 
 /** The step's own length by its kind (the rest comes from its tracks). */
@@ -219,15 +241,21 @@ export function choreographConstructed(prev: SceneState, step: CnStep, next: Sce
         if (o.used) b.bump(o.key, 'flash', PART.choiceIn + 150, 400, 1, 'choice');
       }
       break;
+    case 'TurnStart':
+      // P2l's table: Your Turn as our turn starts, the Fatigue card as a side draws from an empty deck.
+      tail = Math.max(
+        flashIn(b, STD_KEYS.yourTurn, 0, { in: CN_MS.yourTurnIn, hold: CN_MS.yourTurnHold, out: CN_MS.yourTurnOut }),
+        flashIn(b, STD_KEYS.fatigue, 0, { in: CN_MS.fatigueIn, hold: CN_MS.fatigueHold, out: CN_MS.fatigueOut }),
+      );
+      break;
     case 'Start':
     case 'Mulligan':
-    case 'TurnStart':
     case 'End':
       break;
   }
 
   // Damage numbers, health and popped shields at the impact; a turn's start shows its triggers' as its cards come.
-  const own = Math.max(ownLength(step), impact !== null ? impact + tail : 0);
+  const own = Math.max(ownLength(step), impact !== null ? impact + tail : kind === 'TurnStart' ? tail : 0);
   const at = impact ?? (kind === 'TurnStart' ? CN_MS.turnStart / 2 : 0);
   const hit = hits(b, step);
   const quiet = kind === 'Start' || kind === 'Mulligan';

@@ -175,6 +175,20 @@ export class SceneFx {
     };
   }
 
+  /**
+   * Steps whose events come from `events` (a Constructed game on P2l's table, P4t: `constructed/fx.ts`), with their
+   * timelines and lengths.
+   */
+  bindEvents(src: Pick<FxStepSource, 'count' | 'timeline' | 'duration'>, events: (i: number) => readonly FxEvent[]): void {
+    this.steps = {
+      count: src.count,
+      events,
+      duration: (i) => src.duration(i),
+      board: (i) => src.timeline(i).next.board,
+      object: (i, key) => src.timeline(i).next.objects[key],
+    };
+  }
+
   /** Every batch of the loaded effects made and shown for the renderer's compile (`showAll(false)` after it). */
   warm(): void {
     this.world.warm(this.defs.values());

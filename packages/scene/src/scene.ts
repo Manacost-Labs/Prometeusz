@@ -7,7 +7,11 @@ import { boardTurnAt, choreograph, crossfadeAlpha, receives, sceneAt, type Timel
 import { cardAt, hasHeroCard, pointedAt, type CardSpot } from './hit.ts';
 import { marks as marksOf, type Mark } from './marks.ts';
 import { ConstructedScenes } from './constructed/steps.ts';
-import { ART_MARK, artBox, cardTypes, constructedPack, standardArt, standardBook, type StandardCards, type TexturePack } from './constructed/looks.ts';
+import { ART_MARK, artBox, cardTypes, constructedPack, hasStandardBoard, standardArt, standardBook, type StandardCards, type StandardText, type TexturePack } from './constructed/looks.ts';
+import { readLook, stdLook, stdProbes, stdTemplatesOf } from './constructed/standard.ts';
+import type { StdLook } from './constructed/snapshot.ts';
+import { stdActor } from './constructed/actors.ts';
+import { cnFxEvents, cnNeededEffects } from './constructed/fx.ts';
 import type { Obj, SceneState } from './model.ts';
 import { artUrl, CARD_IMAGE_BASE, isRenderUrl, PackError, readPack, RENDER_TEXTURE_WIDTH, renderUrls, type Lang, type PackInfo } from './pack.ts';
 import { fillMasks, type ActorContext } from './render/actors.ts';
@@ -52,6 +56,11 @@ export interface SceneOptions {
    * the pack's `art/` and their stats colour the numbers. Absent or null: none (portraits from the CDN, all stats white).
    */
   standardCards?: StandardCards | null;
+  /**
+   * P2l's `standard/text.<lang>.json` of the scene's language (P4t): the hand cards' text. Absent or null: none (the
+   * cards keep their name, cost and stats).
+   */
+  standardText?: StandardText | null;
 }
 export type { SceneEvent };
 export interface ReplayScene {
@@ -68,6 +77,11 @@ export interface ReplayScene {
   setReducedMotion(on: boolean): void;
   show(step: number, o: { animate: boolean; speed: 1 | 2 | 4 }): Promise<void>;
   setMarks(on: boolean): void;
+  /**
+   * The scene draws the game's end itself (P4t: P2l's victory and defeat screens): the player leaves its own result
+   * card out. Absent: false.
+   */
+  readonly endScreen?: boolean;
   resize(cssWidth: number, cssHeight: number, dpr: number): void;
   on(event: SceneEvent, cb: (detail: string) => void): () => void;
   dispose(): void;
@@ -245,9 +259,9 @@ export class StepScenes implements SceneSteps {
   }
 }
 
-/** The steps of either kind of replay. */
-export function sceneSteps(replay: AnyReplay, cards?: CardBook): SceneSteps {
-  return isConstructed(replay) ? new ConstructedScenes(replay, cards) : new StepScenes(replay, cards);
+/** The steps of either kind of replay; `std`: a Constructed one is drawn on P2l's table (P4t). */
+export function sceneSteps(replay: AnyReplay, cards?: CardBook, std?: StdLook): SceneSteps {
+  return isConstructed(replay) ? new ConstructedScenes(replay, cards, std) : new StepScenes(replay, cards);
 }
 
 
@@ -257,13 +271,18 @@ export function sceneSteps(replay: AnyReplay, cards?: CardBook): SceneSteps {
  * summon's glow with any minion or hero, deathrattle with any minion (a mechanic of the card data, which loads beside
  * the meshes), the coins with any gold.
  */
-export function neededTemplates(replay: AnyReplay): Set<TemplateName> {
+export function neededTemplates(replay: AnyReplay, std?: StdLook): Set<TemplateName> {
   const want = new Set<TemplateName>();
   if (isConstructed(replay)) {
-    const steps = new ConstructedScenes(replay);
+    const steps = new ConstructedScenes(replay, undefined, std);
+    // P2l's table: the board, its weapon sockets, the end turn button and the warm-up's probes (P4t).
+    if (std) {
+      want.add('std:board').add('std:sockets').add('std:endTurn').add('minion');
+      for (const o of stdProbes()) for (const n of stdTemplatesOf(o)) want.add(n);
+    }
     for (let i = 0; i < steps.count; i++) {
       for (const o of Object.values(steps.snapshot(i).objects)) {
-        for (const n of templatesOf(o)) want.add(n);
+        for (const n of std ? stdTemplatesOf(o) : templatesOf(o)) want.add(n);
         if (o.kind === 'minion') want.add('summonGlow').add('deathrattle').add('splat');
         if (o.kind === 'hero') want.add('heroSplat').add('splat');
       }
@@ -295,6 +314,8 @@ export interface TextureLook {
   spellArt: boolean;
   /** The art a leaderboard tile draws for a hero (`portraits.json`: maybe another card's), null for a pool texture. */
   tileArt?: (cardId: string) => string | null;
+  /** A card drawn by its hand card actor with its portrait, not by a render (P2l's table, P4t). */
+  asArt?: (o: Obj) => boolean;
 }
 
 /** Texture URLs the objects of a scene need: portraits and renders from the pack (renders it lacks from the CDN). */
@@ -307,8 +328,8 @@ export function textureUrls(state: SceneState, pack: TexturePack, goldenOf: (id:
   for (const o of Object.values(state.objects)) {
     // The heroes a reroll of the hero choice turned into others show in its step too.
     for (const h of o.history ?? []) art(h.cardId);
-    if (!o.cardId || !validCardId(o.cardId)) continue;
-    if (o.kind === 'hand' || o.kind === 'choice' || (o.kind === 'spell' && look?.spellArt !== true)) {
+    if (!o.cardId || !validCardId(o.cardId) || o.kind === 'secret') continue;
+    if ((o.kind === 'hand' || o.kind === 'choice' || (o.kind === 'spell' && look?.spellArt !== true)) && look?.asArt?.(o) !== true) {
       const first = renderUrls(pack, o.golden ? goldenOf(o.cardId) : o.cardId, lang)[0];
       if (first) out.add(first);
     } else if (o.kind === 'leader' && look?.tileArt) {
@@ -540,10 +561,14 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
   loader.setCrossOrigin('anonymous');
   const pictures = new THREE.ImageLoader();
   pictures.setCrossOrigin('anonymous');
-  // A Constructed replay plays without particles until its effects are mapped (P4r).
+  // A Constructed replay plays with particles on P2l's table (P4t), without them on P4r's stand-ins.
   const constructed = isConstructed(o.replay);
+  // P2l's standard/cards.json for a Constructed replay; with the pack's standard table, the game is drawn on it (P4t).
+  const standard: StandardCards = constructed && typeof o.standardCards === 'object' && o.standardCards !== null && !Array.isArray(o.standardCards)
+    ? o.standardCards : {};
+  const stdWanted = constructed && hasStandardBoard(o.pack.manifest) && Object.keys(standard).length > 0 ? stdLook(standard) : undefined;
   // The particles are optional: read beside the kit, waited for at most `FX_WAIT_MS` past it, a failure is an event.
-  const particles = constructed ? null : fetchParticles(particlesUrl(o.pack.manifest, pack.base));
+  const particles = constructed && !stdWanted ? null : fetchParticles(particlesUrl(o.pack.manifest, pack.base));
   particles?.catch(() => undefined);
   // Set once the playback exists: an arrived texture redraws the scene (it draws on demand under reduced motion).
   let redraw = (): void => undefined;
@@ -620,12 +645,13 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
   // soon as the section is read (P4g), their textures with their group.
   let sectionRead: (section: SecScene | null) => void = () => undefined;
   const section = new Promise<SecScene | null>((r) => { sectionRead = r; });
-  const kitLoad = deps.kit(pack.scene, pack.models, pack.base, neededTemplates(o.replay), (sec) => { sectionRead(sec); });
+  const kitLoad = deps.kit(pack.scene, pack.models, pack.base, neededTemplates(o.replay, stdWanted), (sec) => { sectionRead(sec); });
   kitLoad.then((k) => { sectionRead(k.section ?? null); }, () => { sectionRead(null); });
   // The clip index from the manifest, whatever the kit hands over (review P4h M2).
   const clipIndex = pack.scene.kind === 'section' ? pack.scene.clipFiles ?? null : null;
   const bgReplay: BgReplay | null = isConstructed(o.replay) ? null : o.replay;
-  const fxLoad = particles === null || bgReplay === null ? Promise.resolve(null) : section.then((sec) => loadFx(particles, sec, pack.base, neededEffects(bgReplay), (url, clamp) => {
+  const wantedFx = isConstructed(o.replay) ? cnNeededEffects(o.replay) : neededEffects(o.replay);
+  const fxLoad = particles === null ? Promise.resolve(null) : section.then((sec) => loadFx(particles, sec, pack.base, wantedFx, (url, clamp) => {
     name(FX_GROUP, url, clamp);
     return fixed.ref(url, clamp, false);
   }, clipIndex))
@@ -646,13 +672,17 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
   const goldenOf = (id: string): string => cards[id]?.golden ?? id;
   // The pack as the replay's cards read it: a Constructed card the pack does not know is not asked of it (P4r).
   const types = isConstructed(o.replay) ? cardTypes(o.replay) : new Map<string, string>();
-  const standard: StandardCards = constructed && typeof o.standardCards === 'object' && o.standardCards !== null && !Array.isArray(o.standardCards)
-    ? o.standardCards : {};
+  // Drawn on P2l's table when the kit has it (a scene section without it keeps P4r's stand-ins).
+  const std = stdWanted && kit.templates['std:board'] ? stdWanted : undefined;
+  const stdText: StandardText = std && typeof o.standardText === 'object' && o.standardText !== null ? o.standardText : {};
+  // A card a hand card actor draws (its portrait, not a render).
+  const asArt = std ? (ob: Obj): boolean => (ob.kind === 'hand' || ob.kind === 'choice') && readLook(ob.look).cardClass !== '' : undefined;
   const texPack: TexturePack = constructed
     ? constructedPack(pack, (id) => cards[id] !== undefined, (id) => standardArt(standard, id), (id) => types.get(id) ?? '') : pack;
   const nameOf = (id: string): string => cards[id]?.name?.[o.lang] ?? cards[id]?.name?.ru ?? '';
   // The pictures the kit's actors draw (`SpellTokenActor`, `LeaderActor.frameTile`): those are asked for ahead (P4s).
   const look: TextureLook = { spellArt: kit.templates.bobSpell !== undefined };
+  if (asArt) look.asArt = asArt;
   if (kit.templates.leaderTile) {
     look.tileArt = (id) => {
       const tile = kit.portraits?.tile(id) ?? null;
@@ -741,7 +771,12 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
     image,
     goldenOf,
     heroOf: skinHero(cards),
-    actor: screenActor,
+    actor: std ? (kind, c) => stdActor(kind, c) ?? screenActor(kind, c) : screenActor,
+    ...(std && {
+      cardName: (id: string) => standard[id]?.name?.[o.lang] ?? standard[id]?.name?.ru ?? '',
+      cardText: (id: string) => stdText[id] ?? null,
+      upload: (t: THREE.Texture) => { if (!released) upload(t); },
+    }),
     text: (key) => text(key, null),
     lazy: (group) => ({
       ...ctx,
@@ -823,9 +858,10 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
   try {
     // The probes first: they name the textures, and the first step's start loading while the particles come.
     // A Constructed game's stats are compared with P2l's card data (the Battlegrounds cards.json knows none of them).
-    steps = sceneSteps(o.replay, constructed && Object.keys(standard).length > 0 ? standardBook(standard) : cards);
+    steps = sceneSteps(o.replay, constructed && Object.keys(standard).length > 0 ? standardBook(standard) : cards, std);
     if (steps.count > 0) firstGroups = stateGroups(steps.snapshot(0), new Set<string>());
-    const warmProbes = probes();
+    // On P2l's table its own actors are warmed up, with the minions and the screens of a Discover.
+    const warmProbes = std ? [...probes().filter((p) => p.kind === 'minion' || p.kind === 'screen'), ...stdProbes()] : probes();
     view.probe?.(warmProbes);
     // The first step's own actors too: its card art and word pictures are asked for now, not in its first frame.
     if (steps.count > 0) for (const ob of Object.values(steps.snapshot(0).objects)) view.prepare?.(ob);
@@ -852,6 +888,13 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
     view.warmUp(warmProbes);
     fx?.showAll(false);
     if (steps instanceof StepScenes) fx?.bind(steps);
+    else if (std && steps instanceof ConstructedScenes) {
+      const cn = steps;
+      fx?.bindEvents(cn, (i) => {
+        const step = cn.replay.steps[i];
+        return step ? cnFxEvents(cn.timeline(i), step, i) : [];
+      });
+    }
     if (fx) fx.art = (cardId) => cardTextures.art(cardId);
   } catch (e) {
     giveUp();
@@ -1109,6 +1152,8 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
 
   const scene: ReplayScene = {
     stepCount: steps.count,
+    endScreen: std !== undefined && steps.count > 0 && 'cn:end' in steps.snapshot(steps.count - 1).objects
+      && (kit.templates['std:victory'] !== undefined || kit.templates['std:defeat'] !== undefined),
     durationOf: (i) => (i >= 0 && i < steps.count ? steps.duration(i) : 0),
     cardAt: (cssX, cssY) => {
       const spot = cardAt(Object.values(playback.state.objects), cssX, cssY, view.frameBox(), goldenOf);

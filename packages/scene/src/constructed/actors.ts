@@ -1,0 +1,786 @@
+// The standard game's actors on P2l's table (P4t): the client's prefabs `std.*` of the pack (docs/assets.md "The
+// standard game (P2l)") built from the templates of `recipes.ts`, each drawing one `Obj` of `snapshotStandard`. What
+// the client's code switches (the deck's thickness, the crystals' states, a frame's class, the rarity gem, the
+// legendary dragon, the sheath doors, a used hero power turned over) is switched here from the object; what the data
+// do not say is marked калибровка. A card the pack does not know is drawn as before (the CDN's render, P4r).
+import * as THREE from 'three';
+import type { Obj, ObjKind } from '../model.ts';
+import {
+  Actor, CARD_H, CARD_W, DIGIT_EM, flatMaterial, flatQuad, GEM_FIT, GemJump, healthGem, Num, partMeshes, Splat,
+  type ActorContext,
+} from '../render/actors.ts';
+import type { Part, StdTemplate, Template } from '../render/kit.ts';
+import { actorFx, setMainTexture, type ActorFx, type MatDef, type SceneMaterial } from '../render/materials.ts';
+import { formatStat, TONES } from '../render/numbers.ts';
+import { meshes, ORDER, Words } from '../screens/actors.ts';
+import { STD } from './layout.ts';
+import { handTemplate } from './recipes.ts';
+import { readLook, STD_KEYS, type CardLook } from './standard.ts';
+
+/** The hero in play (`Card_Play_Hero`): portrait, health, armor, the attack gem while it has attack, damage splat. */
+class StdHeroActor extends Actor {
+  private readonly portraits: SceneMaterial[] = [];
+  private readonly health: Num;
+  private readonly armor: Num;
+  private readonly armorIcon: THREE.Group | null;
+  private readonly attack: { gem: THREE.Group; num: Num } | null;
+  private readonly jump: GemJump;
+  private splat: Splat | null = null;
+
+  constructor(ctx: ActorContext) {
+    super('hero', ctx);
+    const card = this.build('std:hero', this.portraits);
+    const anchors = this.template('std:hero')?.anchors ?? {};
+    const at = anchors.HealthUberText ?? null;
+    this.health = new Num(ctx.digits, this.fx.fade, DIGIT_EM, at, { fit: GEM_FIT });
+    this.jump = new GemJump([...healthGem(card), this.health.mesh], at);
+    const shield = this.template('armor');
+    this.armorIcon = shield ? this.build('armor') : null;
+    this.armor = new Num(ctx.digits, this.fx.fade, DIGIT_EM * 0.9, shield?.anchors.ArmorText ?? null, { fit: GEM_FIT });
+    this.body.add(this.health.mesh, this.armor.mesh);
+    this.owned.push(this.health, this.armor);
+    if (this.template('std:heroAttack')) {
+      const gem = this.build('std:heroAttack');
+      const num = new Num(ctx.digits, this.fx.fade, DIGIT_EM, anchors.AttackUberText ?? null, { fit: GEM_FIT });
+      this.body.add(num.mesh);
+      this.owned.push(num);
+      this.attack = { gem, num };
+    } else {
+      this.attack = null;
+    }
+  }
+
+  protected update(o: Obj): void {
+    const art = this.ctx.art(o.cardId);
+    for (const m of this.portraits) setMainTexture(m, art);
+    this.health.set(formatStat(o.health, this.ctx.lang), TONES[o.healthTone], true);
+    this.jump.set(o.hurt);
+    this.armor.set(String(o.armor), TONES.plain, o.armor > 0);
+    if (this.armorIcon) this.armorIcon.visible = o.armor > 0;
+    if (this.attack) {
+      this.attack.gem.visible = o.attack > 0;
+      this.attack.num.set(formatStat(o.attack, this.ctx.lang), TONES[o.attackTone], o.attack > 0);
+    }
+    if (o.splat > 0 && !this.splat) {
+      this.splat = new Splat(this, this.ctx, this.mats, 'heroSplat', 1.2);
+      this.owned.push(this.splat);
+    }
+    this.splat?.set(o.splat, o.splatValue);
+  }
+}
+
+/** The hero power with its cost; a used one lies turned over (`Obj.roll`, the snapshot's). */
+class StdPowerActor extends Actor {
+  private readonly portraits: SceneMaterial[] = [];
+  private readonly cost: Num;
+
+  constructor(ctx: ActorContext) {
+    super('heroPower', ctx);
+    this.build('std:heroPower', this.portraits);
+    this.cost = new Num(ctx.digits, this.fx.fade, DIGIT_EM, this.template('std:heroPower')?.anchors.CostUberText ?? null, { fit: GEM_FIT });
+    this.body.add(this.cost.mesh);
+    this.owned.push(this.cost);
+  }
+
+  protected update(o: Obj): void {
+    const art = this.ctx.art(o.cardId);
+    for (const m of this.portraits) setMainTexture(m, art);
+    // The cost lies on the gem of the face up: none while turned over.
+    this.cost.set(String(readLook(o.look).cost), TONES.plain, Math.abs(o.roll) < 90);
+  }
+}
+
+/** A weapon in its socket (`Card_Play_Weapon`): attack and durability; the sheath doors outside its side's turn. */
+class StdWeaponActor extends Actor {
+  private portraits: SceneMaterial[] = [];
+  private group: THREE.Group | null = null;
+  private golden: boolean | null = null;
+  private attack: Num | null = null;
+  private health: Num | null = null;
+  private doors: THREE.Object3D[] = [];
+
+  constructor(ctx: ActorContext) {
+    super('weapon', ctx);
+  }
+
+  private make(golden: boolean): void {
+    this.group?.removeFromParent();
+    this.attack?.dispose();
+    this.health?.dispose();
+    for (const m of this.mats.splice(0)) m.dispose();
+    const name: StdTemplate = golden && this.template('std:weapon:premium') ? 'std:weapon:premium' : 'std:weapon';
+    this.portraits = [];
+    this.group = this.build(name, this.portraits);
+    const anchors = this.template(name)?.anchors ?? {};
+    this.attack = new Num(this.ctx.digits, this.fx.fade, DIGIT_EM, anchors.AttackUberText ?? null, { fit: GEM_FIT });
+    this.health = new Num(this.ctx.digits, this.fx.fade, DIGIT_EM, anchors.HealthUberText ?? null, { fit: GEM_FIT });
+    this.body.add(this.attack.mesh, this.health.mesh);
+    this.doors = this.group.children.filter((m) => m.name.includes('/Sheathe_meshes/'));
+    this.golden = golden;
+  }
+
+  protected update(o: Obj): void {
+    if (this.golden !== o.golden) this.make(o.golden);
+    const art = this.ctx.art(o.cardId);
+    for (const m of this.portraits) setMainTexture(m, art);
+    this.attack?.set(formatStat(o.attack, this.ctx.lang), TONES[o.attackTone], true);
+    this.health?.set(formatStat(o.health, this.ctx.lang), TONES[o.healthTone], true);
+    for (const d of this.doors) d.visible = o.used;
+  }
+
+  override dispose(): void {
+    this.attack?.dispose();
+    this.health?.dispose();
+    super.dispose();
+  }
+}
+
+/** A location in a row (`Card_Play_Location`): portrait and durability. */
+class StdLocationActor extends Actor {
+  private readonly portraits: SceneMaterial[] = [];
+  private readonly health: Num;
+
+  constructor(ctx: ActorContext) {
+    super('location', ctx);
+    this.build('std:location', this.portraits);
+    this.health = new Num(ctx.digits, this.fx.fade, DIGIT_EM, this.template('std:location')?.anchors.HealthUberText ?? null, { fit: GEM_FIT });
+    this.body.add(this.health.mesh);
+    this.owned.push(this.health);
+  }
+
+  protected update(o: Obj): void {
+    const art = this.ctx.art(o.cardId);
+    for (const m of this.portraits) setMainTexture(m, art);
+    this.health.set(formatStat(o.health, this.ctx.lang), TONES[o.healthTone], true);
+  }
+}
+
+/** A secret by its class, a quest or a sigil (`Obj.look`: its template). */
+class StdSecretActor extends Actor {
+  private built = '';
+  private group: THREE.Group | null = null;
+
+  constructor(ctx: ActorContext) {
+    super('secret', ctx);
+  }
+
+  protected update(o: Obj): void {
+    const want = (o.look ?? 'std:secret:wanderer') as StdTemplate;
+    if (want === this.built) return;
+    this.group?.removeFromParent();
+    for (const m of this.mats.splice(0)) m.dispose();
+    this.group = this.build(this.template(want) ? want : 'std:secret:wanderer');
+    this.built = want;
+  }
+}
+
+/** The thickness a deck of `n` cards shows (`ZoneDeck`'s states; the thresholds are the client's code: калибровка). */
+export function deckState(n: number): string | null {
+  if (n <= 0) return null;
+  if (n === 1) return '_Deck_1/';
+  if (n < 10) return '/Deck_25/';
+  if (n < 19) return '/Deck_50/';
+  if (n < 26) return '/Deck_75/';
+  return '/Deck_Full/';
+}
+
+/** A deck (`DeckStates` of its zone) by its count, with the count over it. */
+class StdDeckActor extends Actor {
+  private group: THREE.Group | null = null;
+  private readonly count: Num;
+  private shown: string | null | undefined;
+
+  constructor(ctx: ActorContext) {
+    super('deck', ctx);
+    this.count = new Num(ctx.digits, this.fx.fade, 0.5, new THREE.Matrix4(), { onTop: true });
+    this.body.add(this.count.mesh);
+    this.owned.push(this.count);
+  }
+
+  protected update(o: Obj): void {
+    if (!this.group) {
+      const side = o.side === 'O' ? 'O' : 'L';
+      this.group = this.build(`std:deck:${side}`);
+      const d = STD.deck[side], c = STD.deckCount[side];
+      this.count.mesh.matrix.makeRotationX(Math.PI / 2).setPosition(c[0] - d[0], c[1] - d[1] + 0.2, c[2] - d[2]);
+    }
+    const state = deckState(o.attack);
+    if (state !== this.shown) {
+      this.shown = state;
+      for (const m of this.group.children) m.visible = state !== null && m.name.includes(state);
+    }
+    this.count.set(String(o.attack), TONES.plain, true);
+  }
+}
+
+/** `ManaCrystalMgr`'s looks (P2l): the temporary crystal's material, the overloaded crystal's red texture. */
+function crystalLooks(ctx: ActorContext): { temp: MatDef | null; red: string | null } {
+  const mgr = ctx.kit.section?.boards.standard?.behaviours?.find((b) => b.class === 'ManaCrystalMgr')?.fields;
+  const table = mgr?.m_ManaCrystalAssetTable;
+  const first = Array.isArray(table) ? (table[0] as Record<string, unknown> | undefined) : undefined;
+  const tempId = (first?.m_tempManaCrystalMaterial as { material?: string } | undefined)?.material;
+  const redId = (mgr?.redCrystalTexture as { texture?: string } | undefined)?.texture;
+  return {
+    temp: tempId ? ctx.kit.poolMaterial?.(tempId) ?? null : null,
+    red: redId ? ctx.kit.poolTexture?.(redId)?.url ?? null : null,
+  };
+}
+
+type CrystalKind = 'blue' | 'temp' | 'red';
+
+/** One crystal of our row: its meshes by kind, its own fade (spent: dark), its lock. */
+interface Crystal { group: THREE.Group; fx: ActorFx; kind: CrystalKind | null; lock: THREE.Group | null }
+
+/**
+ * A side's mana: ours the row of crystals from `ManaCrystalMgr` (bright, spent, temporary purple, locked red under the
+ * lock, owed with the lock) and the counter "x/y" at `ManaCounter_Friendly`; the opponent's counter alone.
+ */
+class StdManaActor extends Actor {
+  private readonly counter: Num;
+  private readonly crystals: Crystal[] = [];
+  private placed = false;
+  private looks: ReturnType<typeof crystalLooks> | null = null;
+
+  constructor(ctx: ActorContext) {
+    super('mana', ctx);
+    this.counter = new Num(ctx.digits, this.fx.fade, 0.55, new THREE.Matrix4(), { onTop: true });
+    this.body.add(this.counter.mesh);
+    this.owned.push(this.counter);
+  }
+
+  private crystal(i: number, kind: CrystalKind): Crystal | null {
+    const t = this.template('std:mana');
+    if (!t) return null;
+    let c = this.crystals[i];
+    if (!c) {
+      const group = new THREE.Group();
+      group.position.x = (i * STD.mana.step) / STD.mana.scale;
+      this.body.add(group);
+      c = { group, fx: { ...actorFx(), fade: this.fx.fade }, kind: null, lock: null };
+      this.crystals[i] = c;
+    }
+    if (c.kind !== kind) {
+      for (const m of [...c.group.children]) if (m !== c.lock) m.removeFromParent();
+      this.looks ??= crystalLooks(this.ctx);
+      const looks = this.looks;
+      const parts: Part[] = t.parts.map((p) => (p.name.endsWith('/Gem_Mana') ? { ...p, mats: p.mats.map((d) => gemLook(d, kind, looks)) } : p));
+      for (const m of partMeshes(parts, this.ctx, c.fx, this.mats, [])) c.group.add(m);
+      c.kind = kind;
+    }
+    return c;
+  }
+
+  protected update(o: Obj): void {
+    const ours = o.side === 'L';
+    if (!this.placed) {
+      this.placed = true;
+      const at = ours ? STD.manaCounter.L : STD.manaCounter.O;
+      const s = ours ? STD.mana.scale : 1;
+      const [fx, fy, fz] = ours ? STD.mana.first : STD.manaCounter.O;
+      this.counter.mesh.matrix.makeRotationX(Math.PI / 2).setPosition((at[0] - fx) / s, (at[1] - fy) / s + 0.25, (at[2] - fz) / s);
+    }
+    // available / this turn's crystals (RESOURCES + TEMP_RESOURCES).
+    this.counter.set(`${String(o.attack)}/${String(o.health)}`, TONES.plain, true);
+    if (!ours) return;
+    const total = Math.min(10, Math.max(o.health, 0));
+    const locked = Math.min(o.armor, total);
+    const temp = Number(o.look ?? 0) || 0;
+    const spentEnd = total - locked;
+    for (let i = 0; i < 10; i++) {
+      if (i >= total && !this.crystals[i]) continue;
+      const on = i < total;
+      const kind: CrystalKind = i >= spentEnd ? 'red' : i >= total - temp ? 'temp' : 'blue';
+      const c = on ? this.crystal(i, kind) : this.crystals[i] ?? null;
+      if (!c) continue;
+      c.group.visible = on;
+      c.fx.death.value = i < o.attack ? 0 : 0.85;
+      // The lock over a crystal locked this turn, and over the last ones owed for the next.
+      const lockOn = on && (i >= spentEnd || i >= total - Math.min(o.tier, total));
+      if (lockOn && !c.lock) {
+        const lt = this.template('std:manaLock');
+        if (lt) {
+          c.lock = new THREE.Group();
+          for (const m of partMeshes(lt.parts, this.ctx, c.fx, this.mats, [])) c.lock.add(m);
+          c.lock.scale.setScalar(1 / STD.mana.scale);
+          // Over the gem: the lock's halves centred on the crystal's gem (the code places the lock prefab there).
+          const gem = centerOf(this.template('std:mana')?.parts.filter((p) => p.name.endsWith('/Gem_Mana')) ?? []);
+          const lock = centerOf(lt.parts.filter((p) => /ManaLock_[LR]_mesh$/.test(p.name)));
+          if (gem && lock) c.lock.position.set(gem.x - lock.x / STD.mana.scale, 0, gem.z - lock.z / STD.mana.scale);
+          c.group.add(c.lock);
+        }
+      }
+      if (c.lock) c.lock.visible = lockOn;
+    }
+  }
+}
+
+/** The middle of parts' origins (their matrices' places), null for none. */
+function centerOf(parts: readonly Part[]): THREE.Vector3 | null {
+  if (parts.length === 0) return null;
+  const sum = new THREE.Vector3();
+  for (const p of parts) sum.add(new THREE.Vector3().setFromMatrixPosition(p.matrix));
+  return sum.divideScalar(parts.length);
+}
+
+/** A crystal's gem material by its kind: the prefab's blue, `ManaCrystalMgr`'s purple, or the blue with the red picture. */
+function gemLook(def: MatDef, kind: CrystalKind, looks: ReturnType<typeof crystalLooks>): MatDef {
+  if (kind === 'temp' && looks.temp) return looks.temp;
+  const main = def.tex._MainTex;
+  if (kind === 'red' && looks.red && main) return { ...def, tex: { ...def.tex, _MainTex: { ...main, url: looks.red } } };
+  return def;
+}
+
+// ---- Hand cards ------------------------------------------------------------------------------------------------
+
+/** The width and height (actor units) of a hand card's name banner and text box (UberText boxes, 37.2). калибровка */
+const NAME_BOX = { w: 1.9, h: 0.3 } as const;
+const TEXT_BOX = { w: 1.62, h: 0.86 } as const;
+/** The playable card's green outline: a glow quad behind the card (the client's `CardStateMgr` highlight). калибровка */
+const GLOW_BOX = { w: 2.3, h: 3.15, z: 0 } as const;
+
+/**
+ * HearthstoneJSON's card text as the client shows it: the text before its progress variants (`@`), `$N`/`#N` as N, no
+ * `[x]`, `{0}` or the layout marks `&` (37.2: 316 texts, "…хрип:</b>& призывает…").
+ */
+export function cardTextRuns(raw: string): { text: string; bold: boolean; italic: boolean }[][] {
+  let t = raw.replace(/^\[x\]/, '');
+  const at = t.indexOf('@');
+  if (at >= 0) t = t.slice(0, at) || t.slice(at + 1);
+  t = t.replace(/[$#](\d+)/g, '$1').replace(/\{\d+\}/g, '').replace(/&/g, '').replace(/_/g, ' ');
+  const lines: { text: string; bold: boolean; italic: boolean }[][] = [];
+  let bold = false, italic = false;
+  for (const line of t.split(/\n|<br\s*\/?>/)) {
+    const runs: { text: string; bold: boolean; italic: boolean }[] = [];
+    for (const part of line.split(/(<\/?[bi]>)/)) {
+      if (part === '<b>') bold = true;
+      else if (part === '</b>') bold = false;
+      else if (part === '<i>') italic = true;
+      else if (part === '</i>') italic = false;
+      else if (part !== '') runs.push({ text: part.replace(/<[^>]+>/g, ''), bold, italic });
+    }
+    lines.push(runs);
+  }
+  return lines;
+}
+
+const NAME_FONT = '"Belwe Bd BT", "Belwe", Georgia, "Times New Roman", serif';
+const TEXT_FONT = '"Franklin Gothic Medium", "Franklin Gothic", "Arial Narrow", Arial, sans-serif';
+
+type Context2d = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
+
+function context2d(c: HTMLCanvasElement | OffscreenCanvas): Context2d | null {
+  return typeof HTMLCanvasElement !== 'undefined' && c instanceof HTMLCanvasElement ? c.getContext('2d') : (c as OffscreenCanvas).getContext('2d');
+}
+
+function canvas(w: number, h: number): HTMLCanvasElement | OffscreenCanvas | null {
+  if (typeof document !== 'undefined') {
+    const c = document.createElement('canvas');
+    c.width = w;
+    c.height = h;
+    return c;
+  }
+  return typeof OffscreenCanvas === 'function' ? new OffscreenCanvas(w, h) : null;
+}
+
+/** The card's name, white with a dark outline, shrunk into the banner. */
+function nameTexture(name: string): THREE.Texture | null {
+  const W = 512, H = 82;
+  const c = canvas(W, H);
+  const g = c ? context2d(c) : null;
+  if (!c || !g) return null;
+  let size = 56;
+  g.font = `bold ${String(size)}px ${NAME_FONT}`;
+  while (size > 18 && g.measureText(name).width > W - 40) {
+    size -= 2;
+    g.font = `bold ${String(size)}px ${NAME_FONT}`;
+  }
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.lineJoin = 'round';
+  g.lineWidth = Math.max(4, size * 0.16);
+  g.strokeStyle = 'rgba(0,0,0,0.95)';
+  g.strokeText(name, W / 2, H / 2 + 2);
+  g.fillStyle = '#ffffff';
+  g.fillText(name, W / 2, H / 2 + 2);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.NoColorSpace;
+  t.anisotropy = 4;
+  return t;
+}
+
+/** The card's text, dark on its parchment, wrapped and shrunk into the box (the client's `PowersUberText`). */
+function textTexture(raw: string): THREE.Texture | null {
+  const W = 512, H = Math.round((512 * TEXT_BOX.h) / TEXT_BOX.w);
+  const c = canvas(W, H);
+  const g = c ? context2d(c) : null;
+  if (!c || !g) return null;
+  const lines = cardTextRuns(raw);
+  const font = (size: number, r: { bold: boolean; italic: boolean }): string => `${r.italic ? 'italic ' : ''}${r.bold ? 'bold ' : ''}${String(size)}px ${TEXT_FONT}`;
+  type Word = { text: string; bold: boolean; italic: boolean; w: number; space: boolean };
+  const layout = (size: number): Word[][] | null => {
+    const out: Word[][] = [];
+    for (const line of lines) {
+      let row: Word[] = [];
+      let width = 0;
+      const words: Word[] = [];
+      for (const r of line) {
+        for (const piece of r.text.split(/(\s+)/)) {
+          if (piece === '') continue;
+          g.font = font(size, r);
+          words.push({ text: piece, bold: r.bold, italic: r.italic, w: g.measureText(piece).width, space: /^\s+$/.test(piece) });
+        }
+      }
+      for (const w of words) {
+        if (w.space && row.length === 0) continue;
+        if (!w.space && width + w.w > W - 24 && row.length > 0) {
+          while (row.at(-1)?.space) row.pop();
+          out.push(row);
+          row = [];
+          width = 0;
+        }
+        row.push(w);
+        width += w.w;
+      }
+      while (row.at(-1)?.space) row.pop();
+      out.push(row);
+    }
+    return out.length * size * 1.08 <= H - 8 ? out : null;
+  };
+  let size = 40;
+  let rows = layout(size);
+  while (!rows && size > 14) {
+    size -= 2;
+    rows = layout(size);
+  }
+  rows ??= layout(14) ?? [];
+  const lh = size * 1.08;
+  let y = H / 2 - (rows.length * lh) / 2 + lh / 2;
+  g.textBaseline = 'middle';
+  g.fillStyle = 'rgb(30,23,16)';
+  for (const row of rows) {
+    const width = row.reduce((s, w) => s + w.w, 0);
+    let x = W / 2 - width / 2;
+    for (const w of row) {
+      g.font = font(size, w);
+      g.fillText(w.text, x, y);
+      x += w.w;
+    }
+    y += lh;
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.NoColorSpace;
+  t.anisotropy = 4;
+  return t;
+}
+
+/** The green glow of a playable card (drawn once per scene). */
+const glows = new WeakMap<object, THREE.Texture>();
+function glowTexture(ctx: ActorContext): THREE.Texture | null {
+  let t = glows.get(ctx.kit);
+  if (t) return t;
+  const W = 128, H = 176;
+  const c = canvas(W, H);
+  const g = c ? context2d(c) : null;
+  if (!c || !g) return null;
+  for (let k = 0; k < 10; k++) {
+    g.strokeStyle = `rgba(60,255,90,${String(0.11 + k * 0.025)})`;
+    g.lineWidth = 16 - k * 1.4;
+    g.beginPath();
+    g.roundRect(12, 12, W - 24, H - 24, 14);
+    g.stroke();
+  }
+  t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.NoColorSpace;
+  glows.set(ctx.kit, t);
+  ctx.upload?.(t);
+  return t;
+}
+
+function wordQuad(tex: THREE.Texture, w: number, h: number, at: THREE.Matrix4 | undefined, fade: { value: number }, owned: { dispose(): void }[]): THREE.Mesh {
+  const mat = new THREE.ShaderMaterial({
+    uniforms: { map: { value: tex }, uFade: fade },
+    vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: 'uniform sampler2D map; uniform float uFade; varying vec2 vUv; void main(){ vec4 t = texture2D(map, vUv); if (t.a < 0.02) discard; gl_FragColor = vec4(t.rgb, t.a * uFade); }',
+    transparent: true, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4,
+  });
+  const geo = flatQuad(w, h);
+  const mesh = new THREE.Mesh(geo, mat);
+  const p = at ? new THREE.Vector3().setFromMatrixPosition(at) : new THREE.Vector3();
+  mesh.position.set(p.x, p.y + 0.004, p.z);
+  mesh.renderOrder = 3_700_000;
+  owned.push(mat, geo, tex);
+  return mesh;
+}
+
+/** The frame textures of a hand card's class (`cardFrames`): what replaces the prefab's own in every material. */
+function frameSwap(ctx: ActorContext, key: string, cardClass: string): ((def: MatDef) => MatDef) | null {
+  const sec = ctx.kit.section;
+  const inst = sec?.actors[key];
+  const frame = inst?.cardFrame;
+  const kinds = sec?.cardFrames?.kinds;
+  if (!frame || !kinds) return null;
+  const classes = kinds[frame.kind]?.classes ?? {};
+  const want = classes[cardClass] ?? classes.NEUTRAL;
+  if (!want || want === frame.replaces) return null;
+  const from = ctx.kit.poolTexture?.(frame.replaces)?.url;
+  const to = ctx.kit.poolTexture?.(want)?.url;
+  if (!from || !to) return null;
+  return (def) => {
+    let changed = false;
+    const tex: Record<string, MatDef['tex'][string]> = {};
+    for (const [slot, ref] of Object.entries(def.tex)) {
+      if (ref && ref.url === from) {
+        tex[slot] = { ...ref, url: to };
+        changed = true;
+      } else {
+        tex[slot] = ref;
+      }
+    }
+    return changed ? { ...def, tex } : def;
+  };
+}
+
+/** Which of a card actor's things it shows. */
+type CardForm = { kind: 'std'; template: StdTemplate; look: string; cardId: string } | { kind: 'back' } | { kind: 'flat' };
+
+/**
+ * A card in a hand, the mulligan, a Discover or shown large: the hand card actor of its type (`std.hand.<type>`) with
+ * the frame of its class, its rarity gem, the legendary dragon, its portrait, cost and stats, name and text; the card
+ * back of `std.card.hidden` for the opponent's; the CDN's render (P4r) for a card `standard/cards.json` does not know.
+ * `used`: the green outline (playable, picked, a new card of the mulligan).
+ */
+class StdCardActor extends Actor {
+  private form = '';
+  private group: THREE.Group | null = null;
+  private portraits: SceneMaterial[] = [];
+  private nums: { cost: Num | null; attack: Num | null; health: Num | null } = { cost: null, attack: null, health: null };
+  private extra: { dispose(): void }[] = [];
+  private flat: { mesh: THREE.Mesh; mat: THREE.ShaderMaterial } | null = null;
+  private glow: THREE.Mesh | null = null;
+  private look: CardLook = readLook('');
+
+  private clear(): void {
+    this.group?.removeFromParent();
+    this.group = null;
+    for (const m of this.mats.splice(0)) m.dispose();
+    for (const n of Object.values(this.nums)) n?.dispose();
+    this.nums = { cost: null, attack: null, health: null };
+    for (const d of this.extra.splice(0)) d.dispose();
+    this.portraits = [];
+    if (this.flat) this.flat.mesh.visible = false;
+  }
+
+  private formOf(o: Obj): CardForm {
+    // A warm-up probe (no card id) draws the hand card of its look.
+    if (o.cardId === '' && !(this.ctx.probe === true && o.look)) return this.template('std:hidden') ? { kind: 'back' } : { kind: 'flat' };
+    const look = readLook(o.look);
+    const name = handTemplate(look.type, o.golden);
+    const t = name && this.template(name) ? name : handTemplate(look.type, false);
+    return t && this.template(t) && look.cardClass !== '' ? { kind: 'std', template: t, look: o.look ?? '', cardId: o.cardId } : { kind: 'flat' };
+  }
+
+  private make(f: CardForm): void {
+    this.clear();
+    if (f.kind === 'flat') {
+      if (!this.flat) {
+        const mat = flatMaterial(this.fx);
+        const geo = flatQuad(CARD_W, CARD_H);
+        const mesh = new THREE.Mesh(geo, mat);
+        mesh.renderOrder = this.kind === 'choice' ? 4_200_000 : 3_600_000;
+        this.body.add(mesh);
+        this.owned.push(mat, geo);
+        this.flat = { mesh, mat };
+      }
+      this.flat.mesh.visible = true;
+      return;
+    }
+    if (f.kind === 'back') {
+      this.group = this.build('std:hidden');
+      return;
+    }
+    const t = this.template(f.template) as Template;
+    const look = readLook(f.look);
+    this.look = look;
+    const key = `std.hand.${f.template.split(':')[2] ?? 'minion'}${f.template.endsWith(':premium') ? '.premium' : ''}`;
+    const swap = frameSwap(this.ctx, key, look.cardClass);
+    const gemId = look.rarity && look.rarity !== 'FREE' ? this.ctx.kit.section?.rarityGems?.[look.rarity] : undefined;
+    const gem = gemId ? this.ctx.kit.poolMaterial?.(gemId) ?? null : null;
+    const dragon = look.elite || look.rarity === 'LEGENDARY';
+    const parts = t.parts.flatMap((p): Part[] => {
+      if (p.name.endsWith('/Unique_Ally_Dragon') && !dragon) return [];
+      if ((p.name.endsWith('/RarityGem') || p.name.endsWith('/RarityGemFrame')) && !gem) return [];
+      const mats = p.name.endsWith('/RarityGem') && gem ? p.mats.map(() => gem) : swap ? p.mats.map(swap) : p.mats;
+      return [{ ...p, mats }];
+    });
+    const g = new THREE.Group();
+    for (const m of partMeshes(parts, this.ctx, this.fx, this.mats, this.portraits)) g.add(m);
+    this.body.add(g);
+    this.group = g;
+    const a = t.anchors;
+    const num = (at: THREE.Matrix4 | undefined, em: number): Num => {
+      const n = new Num(this.ctx.digits, this.fx.fade, em, at ?? null, { fit: GEM_FIT * 1.2 });
+      g.add(n.mesh);
+      return n;
+    };
+    this.nums.cost = num(a.CostUberText, DIGIT_EM * 1.2);
+    if (look.type === 'MINION' || look.type === 'WEAPON') this.nums.attack = num(a.AttackUberText, DIGIT_EM);
+    if (look.type !== 'SPELL') this.nums.health = num(a.HealthUberText, DIGIT_EM);
+    const name = this.ctx.cardName?.(f.cardId) ?? '';
+    const nameTex = name ? nameTexture(name) : null;
+    if (nameTex) this.ctx.upload?.(nameTex);
+    if (nameTex) g.add(wordQuad(nameTex, NAME_BOX.w * 1.06, NAME_BOX.w * 1.06 * (82 / 512), a.NameUberText ?? a.NameBanner, this.fx.fade, this.extra));
+    const text = this.ctx.cardText?.(f.cardId) ?? null;
+    const textTex = text ? textTexture(text) : null;
+    if (textTex) this.ctx.upload?.(textTex);
+    if (textTex) g.add(wordQuad(textTex, TEXT_BOX.w, TEXT_BOX.h, a.PowersUberText ?? a.Description, this.fx.fade, this.extra));
+  }
+
+  protected update(o: Obj): void {
+    const f = this.formOf(o);
+    const id = f.kind === 'std' ? `std|${f.template}|${f.look}|${f.cardId}` : f.kind;
+    if (id !== this.form) {
+      this.form = id;
+      this.make(f);
+    }
+    if (f.kind === 'flat' && this.flat) {
+      const u = this.flat.mat.uniforms.map;
+      if (u) u.value = o.cardId === '' && this.ctx.back ? this.ctx.back() : this.ctx.render(o.golden ? this.ctx.goldenOf(o.cardId) : o.cardId);
+    }
+    if (f.kind === 'std') {
+      const art = this.ctx.art(o.cardId);
+      for (const m of this.portraits) setMainTexture(m, art);
+      this.nums.cost?.set(String(this.look.cost), TONES.plain, true);
+      this.nums.attack?.set(formatStat(o.attack, this.ctx.lang), TONES[o.attackTone], true);
+      const health = this.look.type === 'HERO' ? o.armor : o.health;
+      this.nums.health?.set(formatStat(health, this.ctx.lang), this.look.type === 'HERO' ? TONES.plain : TONES[o.healthTone], this.look.type !== 'HERO' || health > 0);
+    }
+    const glowOn = o.used && f.kind !== 'back';
+    if (glowOn && !this.glow) {
+      const tex = glowTexture(this.ctx);
+      if (tex) {
+        const mat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide });
+        const geo = flatQuad(GLOW_BOX.w, GLOW_BOX.h);
+        this.glow = new THREE.Mesh(geo, mat);
+        this.glow.position.set(0, -0.02, GLOW_BOX.z);
+        this.glow.renderOrder = 2_900_000;
+        this.body.add(this.glow);
+        this.owned.push(mat, geo);
+      }
+    }
+    if (this.glow) this.glow.visible = glowOn;
+  }
+
+  override dispose(): void {
+    this.clear();
+    super.dispose();
+  }
+}
+
+// ---- Screens ---------------------------------------------------------------------------------------------------
+
+/**
+ * The standard game's screens and buttons (`cnScreen`), by the object's key: the end turn button (END TURN in our
+ * turn, ENEMY TURN on its other face), Your Turn, the mulligan's banner and X marks, the Fatigue card, the victory and
+ * defeat screens with our hero. Their words are the pack's pictures (`text`).
+ */
+class StdScreenActor extends Actor {
+  private role = '';
+  private readonly words: { w: Words; key: (o: Obj) => string; on: (o: Obj) => boolean }[] = [];
+  private faces: { mine: THREE.Group; theirs: THREE.Group } | null = null;
+  private readonly portraits: SceneMaterial[] = [];
+
+  constructor(ctx: ActorContext) {
+    super('cnScreen', ctx);
+  }
+
+  private word(at: THREE.Matrix4 | undefined, key: (o: Obj) => string, order = 0, on: (o: Obj) => boolean = () => true): void {
+    if (!at) return;
+    const w = new Words(at, this.fx);
+    w.mesh.renderOrder += order;
+    this.body.add(w.mesh);
+    this.owned.push(w);
+    this.words.push({ w, key, on });
+  }
+
+  private screenParts(name: StdTemplate, filter: (p: Part) => boolean = () => true, base?: THREE.Matrix4): Template | null {
+    const t = this.template(name);
+    if (!t) return null;
+    const list = t.parts.filter(filter).map((p) => (base ? { ...p, matrix: base.clone().multiply(p.matrix) } : p));
+    for (const m of meshes(list, this.ctx, this.fx, this.mats, this.portraits, ORDER.parts)) this.body.add(m);
+    return t;
+  }
+
+  private make(o: Obj): void {
+    const k = o.key;
+    if (k === STD_KEYS.endTurn) {
+      const t = this.template('std:endTurn');
+      if (!t) return;
+      const mine = new THREE.Group(), theirs = new THREE.Group();
+      for (const m of partMeshes(t.parts.filter((p) => !p.name.startsWith('waiting|')), this.ctx, this.fx, this.mats, [])) mine.add(m);
+      for (const m of partMeshes(t.parts.filter((p) => p.name.startsWith('waiting|')), this.ctx, this.fx, this.mats, [])) theirs.add(m);
+      this.body.add(mine, theirs);
+      this.faces = { mine, theirs };
+      this.word(t.anchors.Mine, () => 'endTurn.end', 0, (x) => !x.used);
+      this.word(t.anchors.Theirs, () => 'endTurn.enemy', 0, (x) => x.used);
+    } else if (k === STD_KEYS.yourTurn) {
+      const t = this.screenParts('std:turn');
+      this.word(t?.anchors.Bottom, () => 'turn.yours.bottom', 1);
+      this.word(t?.anchors.Middle, () => 'turn.yours.middle', 2);
+      this.word(t?.anchors.Top, () => 'turn.yours.top', 3);
+    } else if (k === STD_KEYS.banner) {
+      const t = this.screenParts('std:banner');
+      this.word(t?.anchors.Title, () => 'mulligan.title');
+      this.word(t?.anchors.Caption, () => 'mulligan.subtitle');
+    } else if (k.startsWith('cn:mx:')) {
+      this.screenParts('std:mulliganX');
+    } else if (k === STD_KEYS.fatigue) {
+      const t = this.screenParts('std:fatigue');
+      this.word(t?.anchors.NameUberText, () => 'fatigue.title');
+      this.word(t?.anchors.PowersUberText, (x) => `fatigue.text.${String(Math.min(Math.max(x.tier, 1), 30))}`);
+    } else if (k === STD_KEYS.end || k.startsWith(`${STD_KEYS.end}:`)) {
+      const won = o.look === 'victory';
+      const t = this.screenParts(won ? 'std:victory' : 'std:defeat');
+      const bone = t?.anchors.HeroBone;
+      // Our hero in the frame: the hero card without its gems and shadow.
+      if (bone) this.screenParts('std:hero', (p) => !p.name.includes('/HealthObject/') && !p.name.includes('/Shadow'), bone);
+      this.word(t?.anchors.Text, () => (won ? 'victory' : 'defeat'));
+    }
+  }
+
+  protected update(o: Obj): void {
+    if (this.role !== o.key) {
+      this.role = o.key;
+      this.make(o);
+    }
+    if (this.faces) {
+      this.faces.mine.visible = !o.used;
+      this.faces.theirs.visible = o.used;
+    }
+    if (this.portraits.length > 0) {
+      const art = this.ctx.art(o.cardId);
+      for (const m of this.portraits) setMainTexture(m, art);
+    }
+    for (const { w, key, on } of this.words) w.set(this.ctx, key(o), on(o));
+  }
+}
+
+/**
+ * The standard game's actor of a kind on P2l's table, null where the kind keeps its own (minions, the screens of a
+ * Discover). Asked by `createActor` through `ActorContext.actor`.
+ */
+export function stdActor(kind: ObjKind, ctx: ActorContext): Actor | null {
+  const t = ctx.kit.templates;
+  switch (kind) {
+    case 'hero': return t['std:hero'] ? new StdHeroActor(ctx) : null;
+    case 'heroPower': return t['std:heroPower'] ? new StdPowerActor(ctx) : null;
+    case 'weapon': return t['std:weapon'] ? new StdWeaponActor(ctx) : null;
+    case 'location': return t['std:location'] ? new StdLocationActor(ctx) : null;
+    case 'secret': return new StdSecretActor(ctx);
+    case 'deck': return new StdDeckActor(ctx);
+    case 'mana': return new StdManaActor(ctx);
+    case 'hand':
+    case 'choice': return new StdCardActor(kind, ctx);
+    case 'cnScreen': return new StdScreenActor(ctx);
+    default: return null;
+  }
+}

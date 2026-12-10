@@ -752,8 +752,8 @@ are untouched (`sceneSteps(replay)` picks `StepScenes` or `ConstructedScenes`, b
 
 What stands on the table is exactly the frame's cards (a card dying in the step only during its animation); the
 opponent's hand and secrets have no card id (AC15's rule for the opponent's hidden cards). The table is the
-Battlegrounds **combat** table (`board: 'combat'`), its corners turned to combat, the end turn plate without a word:
-until P2l brings the Constructed board, end turn button, mana crystals, deck, card backs, weapon, secret and end screen,
+Battlegrounds **combat** table (`board: 'combat'`), its corners turned to combat, the end turn plate without a word
+(with P2l's pack the standard table of P4t below draws all of it): until P2l brings the Constructed board, end turn button, mana crystals, deck, card backs, weapon, secret and end screen,
 the existing actors stand in — heroes (`hero`), hero powers, minions (a location as a minion), the Discover screen,
 splats — and two flat stand-ins of `FlatActor`: `weapon` (round portrait, attack and durability) and `counter` (a
 number on a dark disc: a deck, the opponent's mana). No particles for Constructed yet (`fetchParticles` is not called).
@@ -776,6 +776,38 @@ The cards under the cursor: a Constructed hero is a card like any other (`cardAt
 Tests: `test/constructed.test.ts` (the table, hidden information, the mulligan, plays, Discover, deaths, the end, and
 `sceneAt(timeline, duration)` = `snapshot` on every step of the synthetic game and, with `HP_OWNER_REPLAYS`, of the
 owner's games: 31 games, 0 differences on 10.12).
+
+## The standard table (P4t)
+
+With P2l's pack (`manifest.standard.board`, docs/assets.md "The standard game (P2l)") and its `standard/cards.json`
+passed as `SceneOptions.standardCards`, a Constructed replay is drawn on the standard game's own table and actors; a
+pack without them (P2k) keeps everything of P4r above. The switch is one value: `stdLook(standard)` when the manifest
+names the board and the cards came, and the kit then has `std:board` (a scene section without the board falls back);
+`ConstructedScenes(replay, cards, std)` gives every step's context `std`, and `snapshotConstructed` hands it to
+`snapshotStandard` (`constructed/standard.ts`).
+
+| Piece | File | What it is |
+|---|---|---|
+| Templates | `constructed/recipes.ts` | `std:*` (`render/kit.ts` `StdTemplate`) cut out of the scene section as the Battlegrounds ones: `boards.standard` without what the code switches (decks, weapon sockets, corpse counters, the gryphon), the sockets, each deck's `DeckStates` relative to its zone wearing the card back, the hero and its attack gem, the hero power with its cost, weapon, location, secrets by class, quest, sigil, crystal and lock, the hidden card with the card back, the hand cards of every type (+ golden), Fatigue, Your Turn and the mulligan's banner laid on the table as their words are, the X, the victory and defeat screens where their prefab stands, the end turn button's two faces. Only a Constructed replay on the standard table asks for them (`neededTemplates(replay, std)`, `stdTemplatesOf`); neither Battlegrounds table is fetched then |
+| Places | `constructed/layout.ts` `STD` | the zones and bones of `BoardStandardGame` in the pack's `layout.json`: weapons `Zone_*_Weapon`, decks `Zone_*_Deck`, the opponent's hand `Zone_Opposing_Hand` with `code.hand.opponentScale`, our hand `Zone_Friendly_Hand` with `code.hand.scale` (the fan by `angleOfCards` and `arc`), the big card `BigCardPosition`, the crystals `ManaCrystalMgr`, the counters `ManaCounter_*`, the end turn button `EndTurnButton`, Fatigue `FatigueCardBone`, the banner `ChoiceBanner`; the camera is the client's as for Battlegrounds (`BoardCameras`). Marked калибровка (the client's code, no recording of the standard game): the fans' widths, the secrets' arc round the portrait (32° apart on the circle through the zone), the crystals' step (the recording's coins of the same rack, 0.33), the mulligan's row (335 px apart, 250 px wide, the hand card 1.92 wide at scale 1 by its render), Your Turn's size (its words ≈ 430 px), the deck's thickness thresholds (26 / 19 / 10 / 2 / 1) and the place of its count |
+| Snapshot | `constructed/standard.ts` | `snapshotStandard`: board `standard`, no gold. Heroes, hero powers (a used one `roll` 180: the client turns it over; its cost in `look`), weapons (`used`: sheathed outside its side's turn), minions and locations (`location`), secrets (`secret`, `look` its template: the card's class, the hero's for a card back; `QUEST`/`SIGIL` mechanics their own), decks (`deck`, its count in `attack`), our hand (`look` = `type|class|rarity|cost|elite`, `used` = playable in our turn), the mulligan's row with the banner and an X over each card sent back, the opponent's card backs, a Discover as hand cards, the card shown large at `BigCardPosition`, each side's mana (`mana`: available, this turn's crystals, locked, owed, `look` the temporary ones), the end turn button (`used`: their turn), Your Turn on our turn's start and the Fatigue card (unseen at rest), the end screen with our hero as last seen (no screen for a tie) |
+| Actors | `constructed/actors.ts` | `stdActor` (through `ActorContext.actor`, before the screens'): the hero, hero power, weapon (golden), location, secret, deck (one thickness by the count, the count over it), mana (our row: bright, spent dark, temporary purple, locked red with the lock, the lock over the owed ones; the counters "x/y"), cards (`hand`/`choice`: the hand card of the card's type with its class frame swapped in every material as `cardFrames` says, the rarity gem's material (none for `FREE`), the dragon for a legendary, the portrait from `art/`, cost and stats in the digits atlas, name and text drawn on a canvas — the fonts are the system's Belwe / Franklin Gothic stand-ins, the text HearthstoneJSON's without `[x]`, `&`, `{0}`, the progress after `@`; the card back for a card without id; the CDN's render for a card `standard/cards.json` does not know; a green glow while `used`), the screens (`cnScreen`) with the pack's word pictures |
+| Animation | `constructed/choreo.ts` | the P4r choreography as it is; on the standard table also Your Turn and the Fatigue card in, held, out within their `TurnStart` (220 / 900 / 260 ms and 250 / 1000 / 250 ms: калибровка), a drawn card from the deck object where it stands, the used hero power turning over (its `roll` tracked) |
+| Effects | `constructed/fx.ts` | `cnFxEvents` bound with `SceneFx.bindEvents`: an attack's impact by damage, divine shields, a minion's death and deathrattle, a weapon's, location's and hero's death, summons and our minion landing, a location coming, our cards out of the hand by type and the opponent's card back (`std.hand.out*`, `std.hidden.out*`), cards into a hand as they arrive (`std.hand.summon*`, `std.hidden.summon`), a secret revealed (`std.secret.banner.<class>`), each new crystal (`std.mana.spawn`); `cnNeededEffects` the download set. A card's own play effect is not in the pack |
+
+The player passes `standard/text.<lang>.json` as `SceneOptions.standardText`; `ReplayScene.endScreen` says that the
+last step draws the victory or defeat screen (the player then leaves its result card out).
+
+Not done (P4t): the client's own curved name banner (the name lies flat on it), the race plate, the DK runes, the dual
+class frames (one class's), golden hero powers, the quest's progress,
+the location's doors by its cooldown, the hand cards' hover lift, the weapon's sheath animation (doors shown or not),
+the secret's birth and the card's own spells.
+
+Tests: `test/standard.test.ts` — the board, heroes, hero powers, decks, mana, the end turn button; card backs without
+ids and a secret's class; the mulligan's banner and X; Your Turn on our turn only; a hand card's look and glow; a used
+hero power turned over; the end screen; `sceneAt(timeline, duration)` = snapshot on every step of the synthetic game
+and, with `HP_OWNER_REPLAYS` (and `HP_ASSETS_DIR` for P2l's cards), of the owner's games with their effects; the
+templates asked for; the deck's thickness; the card text's runs; the effects of the synthetic game.
 
 ## Dev page and shots
 

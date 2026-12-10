@@ -20,6 +20,28 @@ export interface StandardCard {
   mechanics?: string[];
   /** Its portrait's file in `art/`, without `.webp` (`art.alias` applied); null without a picture. */
   art?: string | null;
+  /** HearthstoneJSON's class (`NEUTRAL`, `MAGE`, …): a hand card's frame (P4t). */
+  cardClass?: string;
+  /** `FREE`, `COMMON`, `RARE`, `EPIC`, `LEGENDARY`: the rarity gem (P4t). */
+  rarity?: string;
+  /** A legendary minion's dragon (P4t). */
+  elite?: boolean;
+}
+
+/** P2l's `standard/text.<lang>.json`: a card's text by card id (HearthstoneJSON's markup kept). */
+export type StandardText = Readonly<Record<string, string | undefined>>;
+
+/** The file of `standard/text.<lang>.json` the manifest names (`standard.text.<lang>.file`), null without it. */
+export function standardTextFile(manifest: unknown, lang: string): string | null {
+  const rec = (v: unknown): Record<string, unknown> | null => (typeof v === 'object' && v !== null && !Array.isArray(v) ? v as Record<string, unknown> : null);
+  const file = rec(rec(rec(rec(manifest)?.standard)?.text)?.[lang])?.file;
+  return typeof file === 'string' && file.length > 0 ? file : null;
+}
+
+/** The pack has P2l's table of the standard game (`manifest.standard.board`, P4t). */
+export function hasStandardBoard(manifest: unknown): boolean {
+  const rec = (v: unknown): Record<string, unknown> | null => (typeof v === 'object' && v !== null && !Array.isArray(v) ? v as Record<string, unknown> : null);
+  return typeof rec(rec(manifest)?.standard)?.board === 'string';
 }
 
 /** P2l's `standard/cards.json` by card id. */

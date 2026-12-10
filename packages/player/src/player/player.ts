@@ -1,5 +1,5 @@
 import { texts, type Lang, type TextKey, type Texts } from '../i18n/index.ts';
-import { loadCards, loadPack, loadStandardCards, namesOf, prefetchScene } from '../load/pack.ts';
+import { loadCards, loadPack, loadStandardCards, loadStandardText, namesOf, prefetchScene } from '../load/pack.ts';
 import { loadReplay, type ErrorKind, type Fetch, type Loaded, type LoadedReplay, type ReplaySource } from '../load/source.ts';
 import { packRenders, PackError, type CardsJson, type CreateScene, type PackRef, type ReplayScene } from '../scene/index.ts';
 import { readSpeed, writeSpeed } from '../storage.ts';
@@ -272,8 +272,12 @@ class Player {
 
     const cards = await cardsTask;
     if (run !== this.loadRun) return;
-    // A Constructed game's cards: P2l's standard/cards.json when the pack has it (names, portraits, stats; P4r).
-    const standard = replay.value.replay.kind === 'constructed' ? await loadStandardCards(pack.value, fetch) : undefined;
+    // A Constructed game's cards: P2l's standard/cards.json when the pack has it (names, portraits, stats; P4r), and the
+    // cards' text in the player's language (the hand cards on P2l's table, P4t), side by side.
+    const constructed = replay.value.replay.kind === 'constructed';
+    const [standard, standardText] = constructed
+      ? await Promise.all([loadStandardCards(pack.value, fetch), loadStandardText(pack.value, this.config.lang, fetch)])
+      : [undefined, undefined];
     if (run !== this.loadRun) return;
     this.setLoading('Player.State.LoadingAssets', 0.7);
     let scene: ReplayScene;
@@ -282,6 +286,7 @@ class Player {
         pack: pack.value, replay: replay.value.replay, lang: this.config.lang, reducedMotion: this.reduced,
         marks: this.effectiveMarks(false), cards: cards ?? null, strings: { partner: this.t.t('Player.Scene.Partner') },
         ...(standard && { standardCards: standard }),
+        ...(standard && standardText && { standardText }),
       });
     } catch (error) {
       if (run !== this.loadRun) return;
@@ -322,7 +327,8 @@ class Player {
     // The end's result is laid out and painted now, unseen, on a layer of its own: showing it at the end only changes
     // its opacity (its first paint there was a 50 ms frame, P4r).
     const result = view.end(view.count - 1);
-    this.endCard.hidden = result === null;
+    // The scene's own end screen (P2l's victory and defeat, P4t) stands for the result card.
+    this.endCard.hidden = result === null || scene.endScreen === true;
     this.endCard.dataset['shown'] = 'false';
     if (result) {
       this.endCard.textContent = result.text;
