@@ -27,6 +27,7 @@ from PIL import Image, ImageFont
 from hp_assets import art as art_source
 from hp_assets import cards as card_source
 from hp_assets import client as hs
+from hp_assets import standard as standard_source
 from hp_assets.census import load_index
 from hp_assets.extract import KeySpec, crop_image, find_object, load_keys, object_image
 from hp_assets.fonts import GLYPHS, render_numbers
@@ -234,14 +235,16 @@ def art_encoded_otherwise(root: Path) -> bool:
 
 
 def build_art(root: Path, cache: Path, cards: dict, jobs: int, fetch, client: hs.Client | None = None,
-              guard=hs.no_guard) -> dict:
+              guard=hs.no_guard, standard_ids: list[str] | tuple = ()) -> dict:
     """Client portraits first, HearthstoneJSON for the rest; writes art/ and art-sources.json, returns `art`. Art of
-    another encoding is written again, every file."""
+    another encoding is written again, every file. `standard_ids` (P2l) are the standard game's cards: their art joins
+    the same folder, a file shared with a Battlegrounds card keeps the Battlegrounds card's name."""
     art_dir = root / "art"
     excluded = sorted(card for card, data in cards.items() if data.get("type") in art_source.EXCLUDED_TYPES)
-    card_ids = sorted(set(cards) - set(excluded))
+    card_ids = sorted((set(cards) - set(excluded)) | set(standard_ids))
     again = art_encoded_otherwise(root)
-    art = art_source.client_art(client, set(card_ids), art_dir, cache, jobs, guard, again) if client else {}
+    first = set(cards) - set(excluded)
+    art = art_source.client_art(client, set(card_ids), art_dir, cache, jobs, guard, again, first) if client else {}
     rest = [card for card in card_ids if card not in art]
     art.update(art_source.hsjson_art(rest, art_dir, cache, jobs, fetch))
     remove_unlisted(art_dir, {f"{entry.card}.webp" for entry in art.values()})
@@ -285,7 +288,9 @@ def build_stage(client: hs.Client, stage: Path, keys_file: Path, cache: Path, jo
     numbers = raw_keys["fonts"]["numbers"]
     fonts = write_fonts(stage, numbers_font(client, numbers), numbers)
     guard()
-    art = build_art(stage, cache, cards, jobs, fetch, client if client_art else None, guard)
+    standard_ids = [card["id"] for card in standard_source.select(english)]  # P2l
+    art = build_art(stage, cache, cards, jobs, fetch, client if client_art else None, guard, standard_ids)
+    standard = standard_source.write(stage, english, russian, art, f"hsjson:{cards_version}")
     # after cards.json and art-sources.json: the tile portraits read the heroes and the art's textures
     scene = collect_scene(client, stage, cache, jobs, guard)
     faces, strings = client_sources(client, cache, guard)
@@ -309,6 +314,7 @@ def build_stage(client: hs.Client, stage: Path, keys_file: Path, cache: Path, jo
         "cardsSource": f"hsjson:{cards_version}",
         "cardFields": list(card_source.HERO_FIELDS),
         "fonts": fonts,
+        "standard": standard,
     }
     manifest = write_manifest(stage, manifest)
     problems, _ = verify(stage, client.build, current=False)

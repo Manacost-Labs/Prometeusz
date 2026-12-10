@@ -17,6 +17,7 @@ from pathlib import Path
 
 from PIL import Image
 
+from hp_assets import standard as standard_source
 from hp_assets.cards import NO_ARMOR
 from hp_assets.manifest import (
     ART_SOURCE,
@@ -323,7 +324,10 @@ def verify(root: Path, build: str | None = None, current: bool = True) -> tuple[
             check.fail(f"cards.json {card_id}: fields {absent or ['name.ru/en']} are missing")
     hero_armor = check_armor(check, cards, manifest.get("cardFields", []))
 
-    check_art(check, manifest.get("art", {}), cards)
+    standard_section = manifest.get("standard")
+    # the art covers both modes' cards (P2l): a standard card's art is checked as a Battlegrounds card's is
+    check_art(check, manifest.get("art", {}), {**standard_source.card_types(root, standard_section), **cards})
+    standard = standard_source.check(check, standard_section, manifest.get("art", {}))
     renders = check_renders(check, manifest.get("renders"), cards)
     text = check_text(check, manifest.get("text"), cards, manifest.get("scene"), current)
     check_models(check, manifest.get("models", {}))
@@ -343,7 +347,7 @@ def verify(root: Path, build: str | None = None, current: bool = True) -> tuple[
     summary = {"images": len(images), "models": len(manifest.get("models", {})), "artFiles": art.get("count"),
                "artCards": art.get("cards"), "artFallback": len(art.get("fallback", [])),
                "artMissing": len(art.get("missing", [])), **renders, **text, "cards": len(cards),
-               **({"heroArmor": hero_armor} if hero_armor else {}),
+               **({"heroArmor": hero_armor} if hero_armor else {}), **standard,
                "fonts": len(manifest.get("fonts", {})), **scene}
     return check.problems, summary
 

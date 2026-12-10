@@ -174,30 +174,39 @@ def scanned(client, bundles: list[Path], wanted: set[str], jobs: int, guard) -> 
         pool.shutdown(cancel_futures=True)
 
 
-def shared_files(by_key: dict[str, list[str]], known: dict[str, list | None]) -> dict[str, str]:
+def shared_files(by_key: dict[str, list[str]], known: dict[str, list | None], rank=None) -> dict[str, str]:
     """Key -> the card its file is named after: the first card of all keys found whose files hold the same bytes (37.2:
-    a golden card and its normal one name two textures of the same pixels under two GUIDs), else its own first card."""
+    a golden card and its normal one name two textures of the same pixels under two GUIDs), else its own first card.
+    `rank` orders the cards (default: by id); `by_key` lists each key's cards in that order."""
+    rank = rank or (lambda card: card)
     first: dict[str, str] = {}
     for key, cards in by_key.items():
         if known.get(key):
             digest = known[key][4]
-            first[digest] = min(first.get(digest, cards[0]), cards[0])
+            first[digest] = min(first.get(digest, cards[0]), cards[0], key=rank)
     return {key: first[known[key][4]] if known.get(key) else cards[0] for key, cards in by_key.items()}
 
 
 def client_art(client, card_ids: set[str], art_dir: Path, cache: Path, jobs: int, guard=no_guard,
-               again: bool = False) -> dict:
+               again: bool = False, first: set[str] | None = None) -> dict:
     """Card id -> ArtFile for the cards whose portrait the client has. Where each texture was found (or that it was
     found nowhere) is kept per client build, so a rebuild opens only bundles whose files are missing; a portrait the
-    kept list does not name yet is looked for again, and `again` (the encoding changed) writes every file anew."""
+    kept list does not name yet is looked for again, and `again` (the encoding changed) writes every file anew. A file
+    is named after the cards of `first` before the others (P2l: a Battlegrounds card keeps its file's name when a
+    standard card shares the picture), then by id."""
+    first = first or set()
+
+    def rank(card: str) -> tuple[bool, str]:
+        return card not in first, card
+
     references = carddef_portraits(client, card_ids, guard, cache)
     by_key: dict[str, list[str]] = defaultdict(list)
-    for card in sorted(references):
+    for card in sorted(references, key=rank):
         by_key[portrait_key(references[card])].append(card)
     known_path = cache / f"portraits-{client.build}.json"
     kept = json.loads(known_path.read_text(encoding="utf-8")) if known_path.is_file() else {}
     known: dict[str, list | None] = kept["textures"] if kept.get("version") == PORTRAITS_VERSION else {}
-    files = shared_files(by_key, known)
+    files = shared_files(by_key, known, rank)
 
     def holds(key: str) -> bool:
         """Whether the key's file holds what the list says: a build that failed after this step kept the list, not
@@ -225,7 +234,7 @@ def client_art(client, card_ids: set[str], art_dir: Path, cache: Path, jobs: int
         cache.mkdir(parents=True, exist_ok=True)
         write_if_changed(known_path, json.dumps({"version": PORTRAITS_VERSION, "textures": known}, sort_keys=True,
                                                 indent=0).encode("utf-8"))
-    files = shared_files(by_key, known)
+    files = shared_files(by_key, known, rank)
     owner = {cards[0]: key for key, cards in by_key.items()}
     result = {}
     for key, cards in by_key.items():
