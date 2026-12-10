@@ -162,6 +162,8 @@ export interface ReplayHeaderJson {
 }
 
 export interface BgReplay {
+  /** Set by `parseReplay` (absent from `parseHpr`): tells the two kinds of `AnyReplay` apart. */
+  kind?: 'battlegrounds';
   version: 4 | 5 | 6;
   header: ReplayHeaderJson;
   /** The game hit the event cap, a combat the step cap, or the file a ceiling of this package; it stops there. */
@@ -172,3 +174,139 @@ export interface BgReplay {
 export type ParseError = 'NOT_A_REPLAY' | 'UNSUPPORTED_FORMAT' | 'NOT_BATTLEGROUNDS' | 'NO_STEPS' | 'TOO_LARGE';
 
 export type ParseResult = { ok: true; replay: BgReplay } | { ok: false; error: ParseError };
+
+// Constructed (Standard, Wild, Arena; P4r): the events of format 2-4 folded as Hearthpulse's `MatchReplay.ParseSeen`
+// folds them (`src/Hearthpulse.Core/Replay/MatchReplay.cs`): what the player saw during the game, the post-game part
+// (`N`, `K` lines) left out (docs/match-replay.md, "The rule").
+
+/** Ours (`L`) and the opponent's (`O`). */
+export type CnSide = 'L' | 'O';
+
+/** The steps of a Constructed game (`ReplayActionKind`); the mulligan has two: the offer as chosen, the new cards. */
+export type CnStepKind = 'Start' | 'Mulligan' | 'TurnStart' | 'Play' | 'HeroPower' | 'Use' | 'Attack' | 'Choice' | 'End';
+
+/** Our PLAYSTATE at the end. */
+export type CnResult = 'WON' | 'LOST' | 'TIED' | 'CONCEDED';
+
+/**
+ * A card shown after a step: a `BgCard` (its keywords, stats; `tier` 0) and what Constructed adds. A card back (the
+ * opponent's hand and secrets) has `cardId` '' and `type` '', no stats.
+ */
+export interface CnCard extends BgCard {
+  side: CnSide;
+  /** `PLAY`, `HAND` or `SECRET`; a card dying in the step keeps `PLAY` (and `dying`). */
+  zone: string;
+  cost: number;
+  /** A weapon's durability left (HEALTH or DURABILITY minus DAMAGE) is `health`, as Hearthpulse reads it. */
+  lifesteal: boolean;
+  dormant: boolean;
+  immune: boolean;
+  silenced: boolean;
+  /** The DEATHRATTLE tag. */
+  deathrattle: boolean;
+  /** A card back in the opponent's hand: how it got there as the player saw it (`start`, `drawn`, `created`, …); else ''. */
+  origin: string;
+  /** The player turn it entered its zone (0: the opening hand and the mulligan). */
+  entered: number;
+}
+
+/** A player's counters after a step. */
+export interface CnPlayer {
+  /** Cards in the deck (`D` lines). */
+  deck: number;
+  /** Mana crystals this turn: RESOURCES + TEMP_RESOURCES. */
+  mana: number;
+  /** RESOURCES_USED. */
+  used: number;
+  /** OVERLOAD_LOCKED: crystals locked this turn. */
+  locked: number;
+  /** OVERLOAD_OWED: crystals to lock next turn. */
+  owed: number;
+}
+
+/** Our mulligan, by replay ids of our hand: the offer (the Coin left out), what went back and what came instead. */
+export interface CnMulligan {
+  /** `choose`: the offer as we chose it; `deal`: the new cards are in. */
+  stage: 'choose' | 'deal';
+  offered: number[];
+  replaced: number[];
+  received: number[];
+}
+
+/** Our choice (Discover and the like): the options as card ids and what was picked. */
+export interface CnChoice {
+  /** The file's word: `GENERAL`, `TARGET`, … */
+  kind: string;
+  sourceCardId?: string;
+  options: string[];
+  picked: string[];
+}
+
+/** One step of a Constructed game: what happened and the table after it. */
+export interface CnFrame {
+  index: number;
+  /** The game's TURN (game turns 2N - 1 and 2N are both players' turn N); 0 before the first. */
+  turn: number;
+  /** The players' own turn number, (turn + 1) / 2; 0 during the mulligan. */
+  playerTurn: number;
+  /** Whose turn it is; null before it is known. */
+  active: CnSide | null;
+  /** The step belongs to the mulligan (before MAIN_READY). */
+  mulligan: boolean;
+  kind: CnStepKind;
+  /** Who acted: the card's side, else the side to act. */
+  by: CnSide | null;
+  /** Seconds since the game started: those of the `T` line the step follows (0 before the first). */
+  seconds: number;
+  /** The card played or used, the attacker. */
+  actor?: CnCard;
+  /** The play's target, the attack's defender. */
+  target?: CnCard;
+  /** Both sides' heroes, hero powers, weapons, minions, locations, hands and secrets; ordered by side, zone, position, id. */
+  cards: CnCard[];
+  players: { L: CnPlayer; O: CnPlayer };
+  choice?: CnChoice;
+  /** The mulligan's two steps: our offer and what became of it. */
+  offer?: CnMulligan;
+  /** The end: our PLAYSTATE. */
+  result?: CnResult;
+}
+
+/** One event line applied between two frames (the rule of the BG changes). */
+export type CnChange =
+  /** `E`: the card is shown (or moved to another zone); its tags replace the ones it had. */
+  | { kind: 'show'; id: number; side: CnSide; zone: string; position: number; cardId: string; type: string;
+      tags: Record<string, number> }
+  /** `X`: the card left view (into a deck, a hidden zone, set aside). */
+  | { kind: 'leave'; id: number }
+  /** `E` into the graveyard of a minion, weapon, location or hero in play: it died. */
+  | { kind: 'die'; id: number }
+  /** `E` into the graveyard of anything else (a spell that resolved), or from the hand: gone. */
+  | { kind: 'gone'; id: number }
+  /** `Z`: the card moved within its zone. */
+  | { kind: 'move'; id: number; position: number }
+  /** `V n`: a tag of a card. */
+  | { kind: 'tag'; id: number; tag: string; value: number }
+  /** `V L` / `V O`: a tag of a player (mana, the mulligan's state, PLAYSTATE as a number of its own: 0). */
+  | { kind: 'player'; side: CnSide; tag: string; value: number }
+  /** `D`: the side's deck holds `count` cards. */
+  | { kind: 'deck'; side: CnSide; count: number };
+
+export interface CnStep {
+  frame: CnFrame;
+  changes: CnChange[];
+}
+
+export interface CnReplay {
+  kind: 'constructed';
+  version: 2 | 3 | 4;
+  header: ReplayHeaderJson;
+  /** The game hit the event cap or a ceiling of this package; it stops there. */
+  truncated: boolean;
+  steps: CnStep[];
+}
+
+/** A replay of either kind (`parseReplay`). */
+export type AnyReplay = BgReplay | CnReplay;
+
+export type ReplayResult = { ok: true; replay: AnyReplay } | { ok: false; error: ParseError };

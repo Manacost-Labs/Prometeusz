@@ -1,8 +1,11 @@
 export type {
-  BgCard, BgChange, BgChoice, BgFrame, BgHeroSlot, BgLeader, BgReplay, BgStep, ParseError, ParseResult, Phase,
-  ReplayHeaderJson, Side, StepKind,
+  AnyReplay, BgCard, BgChange, BgChoice, BgFrame, BgHeroSlot, BgLeader, BgReplay, BgStep, CnCard, CnChange, CnChoice,
+  CnFrame, CnMulligan, CnPlayer, CnReplay, CnResult, CnSide, CnStep, CnStepKind, ParseError, ParseResult, Phase,
+  ReplayHeaderJson, ReplayResult, Side, StepKind,
 } from './types.ts';
 export type { BgSigil } from './sigil.ts';
 export { decodeHpr } from './decode.ts';
-export { parseHpr } from './parse.ts';
+export { parseHpr, parseReplay } from './parse.ts';
+export { foldConstructed, isCoin } from './constructed.ts';
+export { isConstructed } from './kind.ts';
 export { SIGIL_TAG, sigilsOf } from './sigil.ts';
