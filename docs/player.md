@@ -108,8 +108,9 @@ scene (`docs/scene.md`, "The Constructed table") with the same panel, keys, full
   has per number our turn and the opponent's, each with what was played (a card back: «карта»).
 - **Captions.** The mulligan («Оставлены: … · заменены: …», then «Новые карты: …»), «Вы сыграли: X → Y», «Соперник
   сыграл: X» (a card back: «Соперник сыграл карту» / «…секрет»), hero powers, attacks, Discover picks, the end.
-  Names: the pack's `cards.json` (Battlegrounds cards only until P2l), the site's `cardNames`, else «Неизвестная
-  карта»: on the dev page a Constructed card has no name until P2l (its render, from the CDN, shows it).
+  Names: the pack's `cards.json`, P2l's `standard/cards.json` (`manifest.standard.cards.file`, loaded for a
+  Constructed replay and passed to the scene as `standardCards`), the site's `cardNames`, else «Неизвестная карта»: with
+  the pack of P2k a Constructed card has no name on the dev page (its render, from the CDN, shows it).
 - **Over the board.** The mode and the format where the player picked one, top left (`.hp-match`): «Рейтинговая ·
   Стандарт», «Рейтинговая · Вольный», «Арена», «Подземная арена» (the app's rule; from the header's summary). On the
   last step, once it stands, the result over the middle (`.hp-end`: «Победа», «Поражение», «Ничья») until P2l's end

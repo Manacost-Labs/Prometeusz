@@ -763,7 +763,11 @@ played) comes from the CDN as for any card the pack lacks; its portrait (a minio
 secret) is cut out of the CDN's render (`#art:<type>` on the URL: the square around the portrait by the card's frame,
 measured on renders of 360 x 497; a square CDN picture is the bare art, taken whole), 256 px. A card back is the pack's
 `card.back` image once it has one, else the scene's own (purple, gold rim). When P2l's pack knows a card (art and text
-on request), its art and render come from the pack as Battlegrounds cards do, with no change here.
+on request), its art comes from the pack. P2l's contract (docs/assets.md "The standard game" on its branch):
+`manifest.standard.cards.file` = `standard/cards.json`, each card's `art` the file of its portrait in the common `art/`;
+the player loads it and passes it as `SceneOptions.standardCards`: a card with `art` is drawn with the pack's portrait,
+its stats colour the numbers (`standardBook`); renders stay the CDN's (P2l: not in the pack). Without the section (P2k)
+nothing changes. A pack without it plays as above.
 
 The cards under the cursor: a Constructed hero is a card like any other (`cardAt` gives `hero: false`;
 `previewHero` draws nothing), the player shows its render.
