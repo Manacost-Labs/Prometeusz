@@ -95,6 +95,30 @@ describe('cardAt: the card and its outline in CSS px of the canvas', () => {
     expect(cardAt([button], bx, by, frame, golden)).toBeNull();
     expect(cardAt(objects, 10, 10, frame, golden)).toBeNull();
   });
+
+  it('a hero card is `hero`, never a render: the offered heroes, Bob, our hero, the tiles; not a minion or a spell (P4f, P4s)', () => {
+    // The pack has no render of a hero card; the CDN's is the Constructed card (a mana gem, no text): the owner's bug
+    // P4f, still under the cursor on the hero choice and on Bob until P4s.
+    const offered = Object.values(steps.snapshot(0).objects).filter((o) => o.cardId !== '');
+    expect(offered.map((o) => `${o.kind}:${o.cardId}`)).toEqual(['screen:BG22_HERO_305', 'screen:TB_BaconShop_HERO_01']);
+    const shop = Object.values(steps.snapshot(1).objects);
+    const pick = (kind: Obj['kind']): Obj => {
+      const o = shop.find((ob) => ob.kind === kind && ob.cardId !== '');
+      if (!o) throw new Error(`no ${kind}`);
+      return o;
+    };
+    const cases: [Obj, boolean][] = [
+      ...offered.map((o): [Obj, boolean] => [o, true]),
+      [pick('bob'), true], [pick('hero'), true], [pick('leader'), true],
+      [pick('minion'), false], [pick('spell'), false], [pick('heroPower'), false],
+    ];
+    for (const [o, hero] of cases) {
+      const [x, y] = css(o);
+      const spot = cardAt([o], x, y, frame, golden);
+      expect(spot?.cardId, o.key).toBe(o.golden ? golden(o.cardId) : o.cardId);
+      expect(spot?.hero, o.key).toBe(hero);
+    }
+  });
 });
 
 describe('setReducedMotion: a change of prefers-reduced-motion while playing', () => {

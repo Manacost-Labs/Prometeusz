@@ -457,6 +457,33 @@ describe('the hero card under the cursor (P4f)', () => {
     }
   });
 
+  it('an offered hero of the hero choice and Bob are hero cards: no render for the player, no card drawn (P4s)', async () => {
+    // Before P4s the player showed the CDN's Constructed card for them (owner's bug P4f: a mana gem, no text).
+    const overs: (Obj | null)[] = [];
+    const make = fakeView({ disposed: [], uploads: 0 });
+    const view: SceneDeps['view'] = (c, ctx) => ({ ...make(c, ctx), draw: (...a: unknown[]) => { overs.push(a[5] as Obj | null); } });
+    const screens = {
+      hero: { parts: [], ribbon: [], locked: [], frames: {}, plate: [], health: [], reroll: [], token: [], armor: [] }, banner: null, confirm: null, place: {},
+      placeHero: [], placeHeroFrames: {}, corners: [], cornerPaths: { tavern: [], combat: [] }, clips: new Map(), turnSign: null, endTurn: null,
+      choiceBanner: null, choiceHide: null,
+    } as unknown as ScreenKit;
+    const withCard: SceneDeps['kit'] = (...a) => kit(...a).then((k) => ({ ...k, screens }));
+    const scene = await start({ kit: withCard, view }, 'load');
+    const debug = (scene as unknown as { debug: { state(): SceneState; draw(): void } }).debug;
+    const cases: [number, (ob: Obj) => boolean][] = [[0, (ob) => ob.kind === 'screen' && ob.cardId !== ''], [1, (ob) => ob.kind === 'bob']];
+    for (const [i, test] of cases) {
+      await scene.show(i, { animate: false, speed: 1 });
+      const ob = Object.values(debug.state().objects).find(test);
+      if (!ob) throw new Error(`nothing to point at in step ${String(i)}`);
+      const [x, y] = project([ob.x, ob.y + ob.lift, ob.z], 1600, 900);
+      expect(scene.cardAt(x, y)).toMatchObject({ cardId: ob.cardId, hero: true });
+      expect(scene.previewHero({ x, y })).toBe(false);
+      debug.draw();
+      expect(overs.at(-1) ?? null).toBeNull();
+    }
+    scene.dispose();
+  });
+
   it('comes in and goes out over 120 ms from x0.9 as the other previews, at once under reduced motion (review P4f m8)', async () => {
     let now = 0;
     vi.spyOn(performance, 'now').mockImplementation(() => now);
@@ -900,3 +927,4 @@ describe('the frame loop off screen, in a hidden page, after a draw that throws,
     scene.dispose();
   });
 });
+
