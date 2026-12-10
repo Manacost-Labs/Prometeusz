@@ -378,6 +378,7 @@ def test_verify_requires_current_json_to_point_at_the_pack(pack, capsys):
         ("minion.taunt", "wiki:Taunt.png", True),
         ("board.tavern", "wiki:Board.png", False),
         ("fx.damage", "resources.assets:Splat", True),
+        ("fx.damage", "initial_base_global-1-mesh-0.unity3d:ribbon:pPlane2", True),  # a name with a colon (P2l)
         ("fx.damage", "joust:inplay_minion", False),
     ],
 )

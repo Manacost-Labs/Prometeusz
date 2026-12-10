@@ -55,7 +55,8 @@ WIKI_KEYS = frozenset(
     {"minion.frame", "minion.frame.golden", "minion.attack", "minion.health", "minion.taunt", "minion.taunt.golden",
      "minion.shield"}
 )
-CLIENT_OBJECT = r"[\w.-]+\.(?:unity3d|assets):[^:]+"
+# an object's name may hold a colon (37.2: the mesh `ribbon:pPlane2` of a standard board, P2l)
+CLIENT_OBJECT = r"[\w.-]+\.(?:unity3d|assets):.+"
 CLIENT_SOURCE = re.compile(rf"^{CLIENT_OBJECT}$")
 IMAGE_SOURCE = re.compile(rf"^(?:{CLIENT_OBJECT}|mesh:[\w.-]+\.unity3d:[^+]+\+.+|derived:[\w.]+|wiki:[\w.-]+)$")
 ART_SOURCE = re.compile(rf"^(?:{CLIENT_OBJECT}|hsjson:art/512x/[A-Za-z0-9_]+)$")

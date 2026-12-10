@@ -45,9 +45,9 @@ parts = [
 ]
 
 [boards.standard]
-why = "P2l: the standard game's table (Standard, Wild, Arena). The replay does not say which board a game had (Power.log neither: the server's GameSetup board is not logged), so the default one: BOARD 1 Stormwind (STW, the DBF's first real board; 35 more in the census of P2l). BoardStandardGame gives the decks (DeckStates: Deck_Full/75/50/25/1, the card back's material by the code, CardBackDeckDisplay; ZoneDeck picks the thickness by the count), the weapon sockets (WeaponSocketMgr: the code shows one of PlaySurface_Wep*) and the Death Knight's corpse counters (shown by the code for a DK); the mana counters' UberText (x/y)"
+why = "P2l: the standard game's table (Standard, Wild, Arena). The replay does not say which board a game had (Power.log neither: the server's GameSetup board is not logged), so the default one: BOARD 1 Stormwind (STW, the DBF's first real board; 35 more in the census of P2l). BoardStandardGame gives the decks (DeckStates: Deck_Full/75/50/25/1, the card back's material by the code, CardBackDeckDisplay; ZoneDeck picks the thickness by the count), the weapon sockets (WeaponSocketMgr: the code shows one of PlaySurface_Wep*) and the Death Knight's corpse counters (shown by the code for a DK); the mana counters' UberText (x/y). STW's own Animators (the gryphon, the clock) are left out: a clip of the gryphon's controller (Screech 1) binds curves to bones the prefab does not hold"
 parts = [
-  { prefab = "STW", bundle = "initial_base_qualityhigh_global-4059ef3d-prefab-0.unity3d" },
+  { prefab = "STW", bundle = "initial_base_qualityhigh_global-4059ef3d-prefab-0.unity3d", animate = false },
   { prefab = "BoardStandardGame", only = ["DeckStates", "WeaponSocketMgr", "ManaCrystalMgr", "ManaCounter_Friendly", "ManaCounter_Opposing", "CorpseCounter_Friendly", "CorpseCounter_Opposing", "Fatigue_DeckGlow"], hidden = ["CorpseCounter_Friendly", "CorpseCounter_Opposing", "Fatigue_DeckGlow"] },
 ]
 
@@ -927,6 +927,8 @@ prefab = "Secret_Banner_Paladin"
 
 [effects."std.secret.banner.rogue"]
 prefab = "Secret_Banner_Rogue"
+hold = true
+why = "P2l: the Rogue's banner; its smoke (FX_Secret_Smoke) loops: the scene stops it when the banner goes (the FSM run's length)"
 
 [effects."std.secret.banner.wanderer"]
 prefab = "Secret_Banner_Wanderer"
@@ -935,7 +937,8 @@ prefab = "Secret_Banner_Wanderer"
 prefab = "Card_Play_Hero_EndGame_Win"
 play = "Action"
 branch = { "CheckSide" = "isRegular" }
-why = "P2l: the winner's hero at the end of the game (Action; the loser's is hero.death): fireworks round the hero"
+hold = true
+why = "P2l: the winner's hero at the end of the game (Action; the loser's is hero.death): fireworks round the hero, looping until the end screen goes (the scene stops them; the FSM's Death stops them in the client)"
 
 [effects."std.fatigue.death"]
 prefab = "Card_Hand_Fatigue_Death"
@@ -948,4 +951,5 @@ why = "P2l: the fatigue hit on the hero"
 
 [effects."std.mana.spawn"]
 prefab = "Resource"
-why = "P2l: a mana crystal gained (the crystal's own FSM: ManaSpawnEffects, shards and comets)"
+hold = true
+why = "P2l: a mana crystal gained (the crystal's own FSM: ManaSpawnEffects, shards and comets); the full crystal's motes and wisps (Gem_Mana/FX_Mini*, FX_ManaSpent1 and the temporary crystal's) loop while it stands: the scene stops them when the crystal is spent or goes"
