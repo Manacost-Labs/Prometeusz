@@ -53,6 +53,19 @@ describe('the caption of a step', () => {
     expect(caption.stepPosition).toBe(`Шаг ${buy.index + 1} / ${steps.length}`);
   });
 
+  it('a combat\'s start does not name the opponent beside the line that names it; narrow, it does (P4q)', () => {
+    const start = first(fifth, 'CombatStart');
+    const ru = captionOf(start, fifth.length, ruT, nameRu);
+    const en = captionOf(start, fifth.length, enT, nameResolver(enT, {}, {}));
+
+    expect(ru.action).toBe('Начало боя');
+    expect(en.action).toBe('Combat begins');
+    expect(ru.actionNarrow.startsWith('Бой против: ')).toBe(true);
+    expect(en.actionNarrow.startsWith('Combat against ')).toBe(true);
+    // The tooltip line and the spoken sentence keep the opponent.
+    expect(ru.line).toBe(`Бой · ${ru.actionNarrow}`);
+  });
+
   it('the hero choice has no turn', () => {
     const choice = steps[0];
     if (!choice) throw new Error('no steps');

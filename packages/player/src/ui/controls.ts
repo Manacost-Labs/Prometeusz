@@ -263,7 +263,7 @@ export class Panel {
     const narrow = view.mode === 'narrow';
     const where = narrow ? view.whereShort : view.where;
     if (this.whereText.textContent !== where) this.whereText.textContent = where;
-    this.caption.textContent = view.caption.action;
+    this.caption.textContent = narrow ? view.caption.actionNarrow : view.caption.action;
     this.caption.title = view.caption.line;
     this.position.textContent = narrow ? view.caption.positionShort : view.caption.stepPosition;
 

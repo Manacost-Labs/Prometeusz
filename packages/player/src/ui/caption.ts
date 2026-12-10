@@ -22,8 +22,13 @@ export interface Caption {
   line: string;
   /** "Ход 7 · таверна · Вы купили: …" — the narrow line, which carries the turn instead of the position. */
   narrowLine: string;
-  /** "Вы купили: Мурлок-налётчик" — the action and its detail, beside the turn navigator that names turn and phase. */
+  /**
+   * "Вы купили: Мурлок-налётчик" — the action and its detail, beside the turn navigator that names turn, phase and the
+   * combat's opponent: a combat's start says only "Начало боя", not the opponent again (P4q).
+   */
   action: string;
+  /** The same beside the narrow navigator ("Ход 4 · Бой", no opponent): a combat's start names the opponent. */
+  actionNarrow: string;
   /** "Шаг 34 / 368 · ход 7". */
   position: string;
   /** "Шаг 34 / 368": the position beside the turn navigator, which carries the turn. */
@@ -44,7 +49,8 @@ export function captionOf(frame: BgFrame, count: number, t: Texts, name: NameOf)
   return {
     line,
     narrowLine: join(titleOf(frame, t), action, detail),
-    action: join(action, detail),
+    action: join(frame.kind === 'CombatStart' ? t.t('Player.Caption.CombatStart') : action, detail),
+    actionNarrow: join(action, detail),
     stepPosition: t.t('Player.PositionNoTurn', n, count),
     position: withTurn ? t.t('Player.Position', n, count, frame.turn) : t.t('Player.PositionNoTurn', n, count),
     positionShort: t.t('Player.PositionShort', n, count),

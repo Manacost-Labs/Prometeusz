@@ -100,6 +100,7 @@
   "Player.Where.Turn": "Turn {0} · {1}",
   "Player.Where.Against": "Turn {0} · {1} · vs {2}",
   "Player.Where.End": "Game over · {0} place",
+  "Player.Caption.CombatStart": "Combat begins",
   "Player.Turns.Title": "Turns",
   "Player.Turns.Turn": "Turn {0}",
   "Player.Turns.Shop": "Tavern · tier {0}",
