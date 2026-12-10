@@ -192,10 +192,23 @@ export class Crossfade {
     this.kept = true;
   }
 
-  /** Its program linked before the first step (with a texture: the variant every fade uses). */
-  warm(renderer: THREE.WebGLRenderer): void {
+  /**
+   * Its program linked and drawn once before the first step (with a texture: the variant every fade uses), into `off`:
+   * three.js checks a program's link at its first draw, a round trip to the GPU process that waited for the frame's
+   * work in the first turn's frame (P4o: 32 ms of its 71 at CPU x4, QA P4n's CombatStart over 50 ms).
+   */
+  warm(renderer: THREE.WebGLRenderer, off?: THREE.WebGLRenderTarget): void {
     if (!this.target) this.size(1, 1, { x: 0, y: 0, w: 1, h: 1 });
     renderer.compile(this.scene, this.camera);
+    if (!off || !this.target) return;
+    const before = renderer.getRenderTarget();
+    // The texture it shows is made first (a target's texture is made by its first use as a target).
+    renderer.setRenderTarget(this.target);
+    renderer.clear();
+    renderer.setRenderTarget(off);
+    this.material.opacity = 0.5;
+    renderer.render(this.scene, this.camera);
+    renderer.setRenderTarget(before);
   }
 
   /** The table before the turn: the frame kept, else the scene as it stands drawn into the texture. */
@@ -438,7 +451,7 @@ export class SceneView {
     // A fading actor's opaque materials turn transparent, another program variant in three.js: compile those too.
     for (const [i, a] of this.warm.entries()) a.apply({ ...(this.probed[i] as Obj), alpha: 0.5 });
     this.renderer.compile(this.scene, this.camera);
-    this.crossfade.warm(this.renderer);
+    this.crossfade.warm(this.renderer, off);
     drawOff();
     off.dispose();
     this.probes.visible = false;

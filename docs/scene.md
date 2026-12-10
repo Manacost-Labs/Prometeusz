@@ -332,7 +332,9 @@ count the shader programs linked while the x4 combat plays (none expected after 
 Fixed textures (tables, actors, screens, particles) load by group (P4g, R6 finding 4): an object's group is its kind,
 a screen object's its role (`textureGroup` in `src/render/needs.ts`), plus the combat table and the particles. The
 warm-up compiles every program with the textures only named (`ActorContext.lazy`; a program does not depend on its
-picture, three binds its 1x1 empty texture meanwhile). The first step waits for its own groups and the tavern table;
+picture, three binds its 1x1 empty texture meanwhile) and draws them once off screen, the table turn's overlay too
+(P4o): three checks a program's link at its first draw, a round trip to the GPU process that waits for the frame's
+work, and the first turn's frame had it (32 ms of 71 at CPU x4). The first step waits for its own groups and the tavern table;
 everything else loads right after it, in the background. A step whose groups have not all arrived waits for them
 before it starts, at most `SHOW_WAIT_MS` (2.5 s, as the first step; the frame on screen stays, a later command takes
 over; the wait is the `waiting` event, the player's loading card past 300 ms); past it the step goes on and a late
@@ -436,7 +438,10 @@ the screens' dim (P4e, 9 000 000): every effect of particles.json is a table eff
 
 **Loading.** particles.json is read beside the kit; the scene waits for the effects at most `FX_WAIT_MS` (1 s) past the
 kit, then plays without them; a failure or a late arrival is a `missing-art` event (`particles: …`). A step's events
-and instances are made in idle time when it starts (`SceneFx.prepare`), the batches with them. Card and table
+and instances are made in idle time when it starts (`SceneFx.prepare`, its own and the next step's), the batches with
+them; the next step's actors too (`SceneView.prepare`, P4g). A still step (a seek, a step key) does the same since P4o,
+for the step Play plays next: from a seek, that step's first frame built its actors and their programs' parameters
+(47 ms at CPU x4, QA P4n). Dragged along the timeline, only once it rests (`SCRUB_REST_MS`). Card and table
 pictures go to the GPU one a frame after its draw (three at once made a 70 ms frame at CPU x4; idle callbacks measured
 worse).
 
