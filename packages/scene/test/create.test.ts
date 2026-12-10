@@ -857,7 +857,7 @@ describe('the frame loop off screen, in a hidden page, after a draw that throws,
   });
 
   it('a played step keeps the actors built for it and for the next one, and builds the next one\'s in idle time', async () => {
-    display();
+    const d = display();
     const prepared: string[] = [];
     let keep: ((key: string) => boolean) | null = null;
     const make = fakeView({ disposed: [], uploads: 0 });
@@ -880,11 +880,23 @@ describe('the frame loop off screen, in a hidden page, after a draw that throws,
     // One actor an idle period (without requestIdleCallback, a timer each).
     await vi.advanceTimersByTimeAsync(100);
     expect(prepared.sort()).toEqual([...next].sort());
-    // Not while dragging along the timeline: a still step builds nothing ahead.
+    // A still step (a seek, a step key): the next one's too, which Play plays (P4o).
+    const keys = (k: number): string[] => Object.keys(steps.snapshot(k).objects).sort();
     prepared.length = 0;
+    d.clock.now = 10_000;
     void scene.show(i + 2, { animate: false, speed: 1 });
+    await vi.advanceTimersByTimeAsync(100);
+    expect(prepared.sort()).toEqual(keys(i + 3));
+    // Not while dragging along the timeline (still steps less than SCRUB_REST_MS apart): once it rests.
+    prepared.length = 0;
+    d.clock.now += 16;
+    void scene.show(i + 3, { animate: false, speed: 1 });
+    d.clock.now += 16;
+    void scene.show(i + 4, { animate: false, speed: 1 });
     await vi.advanceTimersByTimeAsync(10);
     expect(prepared).toEqual([]);
+    await vi.advanceTimersByTimeAsync(SCRUB_REST_MS + 100);
+    expect(prepared.sort()).toEqual(keys(i + 5));
     scene.dispose();
   });
 });
