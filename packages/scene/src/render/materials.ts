@@ -433,6 +433,18 @@ function family(def: MatDef, get: TexGetter): Built {
           gl_FragColor = vec4(fx(t.rgb), m * uFade); }`,
     };
   }
+  if (sh === 'Hero/Particle/Particles_Transparent') {
+    // A mesh with the particles' alpha-blended shader (the dormant minion's glass, `GenFX_Dormant_Glass`): the legacy
+    // particle rule, texture x `_TintColor` x 2 x `_Intensity` in colour and alpha (as `fx/materials.ts` `mulOf`), unlit.
+    // Drawn as the default it was an opaque black disc over the portrait (owner QA, a dormant Imprisoned minion).
+    u.tint2 = { value: col('_TintColor', [0.5, 0.5, 0.5, 0.5]) };
+    u.inten = { value: 2 * f('_Intensity', 1) };
+    return {
+      family: 'alpha', uniforms: u,
+      frag: `uniform sampler2D map; uniform vec4 tint2; uniform float inten;
+        void main(){ vec4 t = texture2D(map, vUv) * tint2 * inten; gl_FragColor = vec4(fx(t.rgb), clamp(t.a, 0.0, 1.0) * uFade); }`,
+    };
+  }
   if (sh === 'Hero/Diffuse/Diffuse_Transparent') {
     // A lit diffuse texture with its alpha (the crater of a knocked-out hero, P4h; допущение: not disassembled).
     return {
