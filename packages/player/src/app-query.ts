@@ -22,7 +22,7 @@ export function readAppQuery(href: string): AppQuery {
   const params = page.searchParams;
   const asked = params.get('lang');
   return {
-    source: sourceOf(page, params.get('src')),
+    source: sourceOf(page, params.get('src')) ?? siteOf(params.get('id')),
     assetsBase: folderOf(page, params.get('assets')) ?? new URL('replay-assets/', page).pathname,
     cardImageBase: folderOf(page, params.get('cdn')),
     lang: isLang(asked) ? asked : 'ru',
@@ -52,6 +52,40 @@ function folderOf(page: URL, value: string | null): string | null {
   const url = sameOrigin(page, value);
   if (!url) return null;
   return url.pathname.endsWith('/') ? url.pathname : `${url.pathname}/`;
+}
+
+/** The message app.html posts to the page that frames it on every state change. */
+export interface FrameMessage {
+  type: 'hearthpulse-replay:state';
+  state: string;
+  error: string | null;
+}
+
+/** The window app.html runs in, as far as telling its frame needs it. */
+export interface FramedWindow {
+  readonly parent: { postMessage(message: unknown, targetOrigin: string): void } | null;
+  readonly location: { readonly origin: string };
+}
+
+/**
+ * Tells the page that frames app.html (the site's `/replay/<id>`) what the player shows, so it can fall back to its
+ * own view on an error card. Only a frame of this page's own origin hears it (`targetOrigin`); a top-level window (the
+ * Hearthpulse app's web view, a browser tab) is its own parent and sends nothing.
+ */
+export function tellFrame(win: FramedWindow, state: string, error?: string): void {
+  const parent = win.parent;
+  if (!parent || (parent as unknown) === win) return;
+  const message: FrameMessage = { type: 'hearthpulse-replay:state', state, error: error ?? null };
+  try {
+    parent.postMessage(message, win.location.origin);
+  } catch {
+    // A detached frame: nobody to tell.
+  }
+}
+
+/** `?id=`: a replay shared on the site (10 base62 characters), read from `/api/v1/replays/<id>` of this host. */
+function siteOf(value: string | null): ReplaySource | null {
+  return value && /^[0-9A-Za-z]{10}$/.test(value) ? { kind: 'site', id: value } : null;
 }
 
 function stepOf(value: string | null): number {

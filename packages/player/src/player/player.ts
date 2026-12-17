@@ -31,7 +31,11 @@ export interface PlayerConfig {
   pickFile?: () => void;
   createScene: CreateScene;
   fetch: Fetch;
+  /** Every state change, with the error card's kind (`data-error`) in the error state; app.html tells its frame. */
+  onState?: (state: PlayerState, error?: ErrorKind) => void;
 }
+
+export type PlayerState = 'empty' | 'loading' | 'ready' | 'error';
 
 export interface PlayerHandle {
   play(): void;
@@ -41,7 +45,7 @@ export interface PlayerHandle {
   destroy(): void;
 }
 
-type State = 'empty' | 'loading' | 'ready' | 'error';
+type State = PlayerState;
 
 /** Before this the loading card stays hidden, so a fast load does not flash it. */
 const LOADING_DELAY_MS = 160;
@@ -205,6 +209,11 @@ class Player {
     this.root.dataset['state'] = state;
     if (error) this.root.dataset['error'] = error;
     else delete this.root.dataset['error'];
+    try {
+      this.config.onState?.(state, error);
+    } catch {
+      // The embedder's listener must not break the player.
+    }
   }
 
   private showEmpty(): void {
