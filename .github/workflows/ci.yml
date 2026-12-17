@@ -1,0 +1,36 @@
+name: ci
+
+# Checks every push and pull request without the asset pack: types, lint and tests of all packages (the tests that
+# need the pack or the owner's replays skip themselves), and the guard that no client asset type is in git.
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: No client assets in git
+        run: python -I pipeline/check_no_assets.py
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Check (types, lint, tests)
+        run: npm run check
+      - name: Build the player
+        run: npm run build -w @hearthpulse/player
