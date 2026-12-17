@@ -9,7 +9,10 @@ export class PackError extends Error {
 
 /** The tables: the pack's `scene` section (P2b), or the R3D export until the pack has it. */
 export type SceneSource =
-  | { kind: 'section'; file: string; fsm: string | null; portraits?: string | null; clipFiles?: string | null }
+  | {
+    kind: 'section'; file: string; fsm: string | null; portraits?: string | null; clipFiles?: string | null;
+    meshPack?: MeshPack | null;
+  }
   | { kind: 'r3d'; src: R3DSource };
 
 /**
@@ -23,6 +26,30 @@ export interface PackRenders {
 }
 
 export type Lang = 'ru' | 'en';
+
+/**
+ * The scene's meshes as one file (`scene.meshPack`, docs/assets.md): its URL and, per mesh URL, where its bytes are in
+ * it (offset, length). A pack built before it has none: every mesh is its own request.
+ */
+export interface MeshPack {
+  url: string;
+  places: ReadonlyMap<string, readonly [number, number]>;
+}
+
+/** `scene.meshPack` of the manifest, or null when it is missing or not well formed (the meshes then load one by one). */
+export function readMeshPack(entry: unknown, base: string): MeshPack | null {
+  if (!isObject(entry) || !isObject(entry.index)) return null;
+  const file = str(entry.file);
+  if (!file) return null;
+  const places = new Map<string, readonly [number, number]>();
+  for (const [mesh, place] of Object.entries(entry.index)) {
+    if (!Array.isArray(place) || place.length !== 2) return null;
+    const [at, length] = place as unknown[];
+    if (!Number.isSafeInteger(at) || !Number.isSafeInteger(length) || (at as number) < 0 || (length as number) < 0) return null;
+    places.set(inPack(mesh, base), [at as number, length as number]);
+  }
+  return { url: inPack(file, base), places };
+}
 
 export interface PackInfo {
   base: string;
@@ -103,6 +130,7 @@ export function readPack(baseUrl: string, manifest: unknown, page: string): Pack
       kind: 'section', file: inPack(sectionFile, base), fsm: fsmFile ? inPack(fsmFile, base) : null,
       portraits: portraitsFile ? inPack(portraitsFile, base) : null,
       clipFiles: clipIndex ? inPack(clipIndex, base) : null,
+      meshPack: readMeshPack(sc.meshPack, base),
     }
     : {
       kind: 'r3d',

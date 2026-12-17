@@ -25,7 +25,7 @@ player's own OFL fonts in `packages/player/public/fonts/`: next to `OFL.txt` and
 | `<build>/text/<lang>/<key>.webp` | whole strings drawn with the client's font for the scene's text (hero names, hero choice and end screen texts, armor and health numbers), `ru` and `en` |
 | `<build>/cards.json` | Battlegrounds card data (HearthstoneJSON enUS + ruRU of the client's build) |
 | `<build>/standard/cards.json`, `standard/text.<lang>.json` | the standard game's cards (Standard, Wild, Arena) and their text (P2l, "The standard game" below); their art is in `art/` |
-| `<build>/**/*.json.br`, `*.json.gz`, `<build>/scene/mesh/*.bin.br`, `*.bin.gz` | every JSON and scene mesh of the pack again as Brotli (quality 11) and gzip (level 9), for a host's `brotli_static`/`gzip_static` (`precompressed`); the player's dev server serves them as such too |
+| `<build>/**/*.json.br`, `*.json.gz`, `<build>/scene/mesh/*.bin.br`, `*.bin.gz`, `<build>/scene/meshes.*.bin.br`, `.gz` | every JSON and scene mesh (and the meshes file) of the pack again as Brotli (quality 11) and gzip (level 9), for a host's `brotli_static`/`gzip_static` (`precompressed`); the player's dev server serves them as such too |
 | `<build>/fonts/numbers.{png,fnt}` | the stat digits as a BMFont atlas |
 | `.<build>.staging/` | a build in progress; it replaces `<build>/` only after verify |
 | `.cache/` | the object index, HearthstoneJSON downloads (`renders/<version>/<kind>/<locale>/` the render originals with `stamps.json` and `missing.json`, `renders/<version>/cdn.json` the CDN's answers, `renders/probe.json` the version probe), portrait locations by GUID (`portraits-<build>.json`), `carddefs-<build>.json` (the CardDef fields the art and the tile portraits read, with their GUIDs, once per client build); never published |
@@ -89,7 +89,7 @@ serve the dot folders.
   "fonts": { "numbers": { "file": "fonts/numbers.fnt", "sha256": "…", "glyphs": "0123456789+-,./kMB", "lineHeight": 0,
                           "page": { "file": "fonts/numbers.png", "w": 512, "h": 128, "sha256": "…" },
                           "source": "resources.assets:Belwe_Outline" } },
-  "precompressed": { "files": ["*.json", "scene/mesh/*.bin"], "suffixes": [".br", ".gz"] }
+  "precompressed": { "files": ["*.json", "scene/mesh/*.bin", "scene/meshes.*.bin"], "suffixes": [".br", ".gz"] }
 }
 ```
 
@@ -343,7 +343,11 @@ about 40 s from a cold disk).
 | `<build>/scene/portraits.json` | how each hero's art sits in its leaderboard tile ("Leaderboard" below, P2g) |
 | `<build>/scene/shaders.json` | the shaders of the pool's materials: properties, tags, pass state; formulas of the programs read ("Shader programs" below, P2j) |
 | `<build>/scene/mesh/<id>.bin` | one mesh: float32 vertex channels, then a uint32 index array per submesh |
+| `<build>/scene/meshes.<sha8>.bin` | every mesh of `scene.json` back to back, `scene.meshPack` (P5: one request instead of about 200 on a replay's first step; 3.6 MB, 1.2 MB as Brotli). The single files stay for a player without it. `python -I -m hp_assets.scene.meshpack <pack>/<build>` adds it to a built pack |
 | `<build>/scene/tex/<id>.webp` | the textures of scene materials: pictures lossy WebP q90 (`quality`), data slots lossless ("Texture" below) |
+
+`scene.meshPack`: `{ "file": "scene/meshes.<sha8>.bin", "sha256", "index": { "<mesh file>": [offset, length] } }`.
+Verify wants every mesh file of `scene.json` in the index, at its place, byte for byte.
 
 Manifest entry (after `models`):
 

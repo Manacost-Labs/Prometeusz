@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { fetchBytes, HEADERS_MS, MAX_PARALLEL, STALL_MS } from '../src/fetch.ts';
-import { PackError, readPack } from '../src/pack.ts';
+import { clearMeshPacks, fetchBuffer, fetchBytes, HEADERS_MS, MAX_PARALLEL, STALL_MS, useMeshPack } from '../src/fetch.ts';
+import { PackError, readMeshPack, readPack } from '../src/pack.ts';
 import { loadKit } from '../src/render/kit.ts';
 
 const tick = (): Promise<void> => new Promise((r) => setTimeout(r, 0));
@@ -115,5 +115,65 @@ describe("the scene's own downloads have the player's deadlines (review m13)", (
     vi.stubGlobal('fetch', () => Promise.resolve(new Response('ok')));
     expect(new TextDecoder().decode(await fetchBytes('http://localhost/cards.json', 10))).toBe('ok');
     await tick();
+  });
+});
+
+describe('the meshes as one file (scene.meshPack)', () => {
+  const base = 'http://localhost/replay-assets/b/';
+  const entry = { file: 'scene/meshes.abc.bin', index: { 'scene/mesh/a.bin': [0, 3], 'scene/mesh/b.bin': [3, 2] } };
+
+  afterEach(() => {
+    clearMeshPacks();
+    vi.unstubAllGlobals();
+  });
+
+  it('readPack reads the index as mesh URLs; a broken entry is no pack (the meshes load one by one)', () => {
+    const pack = readPack(base, { scene: { file: 'scene/scene.json', meshPack: entry } }, 'http://localhost/');
+    const meshPack = pack.scene.kind === 'section' ? pack.scene.meshPack : undefined;
+    expect(meshPack?.url).toBe(`${base}scene/meshes.abc.bin`);
+    expect(meshPack?.places.get(`${base}scene/mesh/b.bin`)).toEqual([3, 2]);
+    expect(readMeshPack({ file: 'x.bin', index: { 'a.bin': [0, -1] } }, base)).toBeNull();
+    expect(readMeshPack({ index: {} }, base)).toBeNull();
+    expect(() => readMeshPack({ file: '../x.bin', index: {} }, base)).toThrow(PackError);
+  });
+
+  it('every mesh is a slice of one request, of its own buffer', async () => {
+    const asked: string[] = [];
+    vi.stubGlobal('fetch', (url: string) => {
+      asked.push(url);
+      return Promise.resolve(new Response(new Uint8Array([1, 2, 3, 4, 5])));
+    });
+    const meshPack = readMeshPack(entry, base);
+    if (!meshPack) throw new Error('no pack');
+    useMeshPack(meshPack.url, meshPack.places);
+    const [a, b] = await Promise.all([fetchBuffer(`${base}scene/mesh/a.bin`), fetchBuffer(`${base}scene/mesh/b.bin`)]);
+    expect([...new Uint8Array(a)]).toEqual([1, 2, 3]);
+    expect([...new Uint8Array(b)]).toEqual([4, 5]);
+    expect(b.byteLength).toBe(2);
+    expect(asked).toEqual([`${base}scene/meshes.abc.bin`]);
+  });
+
+  it('a meshes file that fails, or is too short, sends each mesh to its own file', async () => {
+    const asked: string[] = [];
+    vi.stubGlobal('fetch', (url: string) => {
+      asked.push(url);
+      if (url.includes('meshes.')) return Promise.resolve(new Response('', { status: 404 }));
+      return Promise.resolve(new Response(new Uint8Array([9])));
+    });
+    const meshPack = readMeshPack(entry, base);
+    if (!meshPack) throw new Error('no pack');
+    useMeshPack(meshPack.url, meshPack.places);
+    expect([...new Uint8Array(await fetchBuffer(`${base}scene/mesh/a.bin`))]).toEqual([9]);
+    expect([...new Uint8Array(await fetchBuffer(`${base}scene/mesh/b.bin`))]).toEqual([9]);
+    expect(asked.filter(u => u.includes('meshes.'))).toHaveLength(1);
+
+    clearMeshPacks();
+    asked.length = 0;
+    vi.stubGlobal('fetch', (url: string) => {
+      asked.push(url);
+      return Promise.resolve(new Response(new Uint8Array(url.includes('meshes.') ? [1, 2] : [7])));
+    });
+    useMeshPack(meshPack.url, meshPack.places);
+    expect([...new Uint8Array(await fetchBuffer(`${base}scene/mesh/a.bin`))]).toEqual([7]);
   });
 });

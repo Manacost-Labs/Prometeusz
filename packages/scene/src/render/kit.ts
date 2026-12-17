@@ -6,7 +6,7 @@
 //   from the pack's `models` (glTF binaries converted back to Unity space, docs/assets.md "Model conventions").
 import * as THREE from 'three';
 import type { MatDef, TexRef } from './materials.ts';
-import { fetchBuffer, fetchJson } from '../fetch.ts';
+import { fetchBuffer, fetchJson, useMeshPack } from '../fetch.ts';
 import { indicesWithin, meshGeometry, type RawMesh } from './buffers.ts';
 import { sectionKit, type FsmDoc, type SecScene } from './section.ts';
 import { inPack, PackError, type SceneSource } from '../pack.ts';
@@ -452,6 +452,7 @@ async function buildKit(
 ): Promise<Kit> {
   let kit: Kit;
   if (src.kind === 'section') {
+    if (src.meshPack) useMeshPack(src.meshPack.url, src.meshPack.places);
     // The section is the only source of actors and boards when the pack has it (P2b).
     const [scene, fsm, portraits] = await Promise.all([
       json<SecScene>(src.file),

@@ -32,6 +32,7 @@ from hp_assets.scene.fsm import EASE_TYPES, fsm_json
 from hp_assets.scene.particles import link_instances, particles_json
 from hp_assets.scene.portraits import portraits_json
 from hp_assets.scene.shaders import shaders_json
+from hp_assets.scene.meshpack import mesh_pack
 from hp_assets.scene.unity import Unity, load_cab_index, typetree_generator
 from hp_assets.scene.verify import SCENE_VERSION, clip_split
 
@@ -534,9 +535,10 @@ def build_scene(client, root: Path, cache: Path, jobs: int = 4, spec_file: Path 
     section["shaders"] = document(root, "shaders", shaders)
     section["clipFiles"] = clip_files(root, scene, clips["clips"], fsm["fsms"], particles["effects"])
     remove_unlisted(root / "scene" / "mesh", {Path(m["file"]).name for m in scene["meshes"]})
+    section["meshPack"] = mesh_pack(root, scene["meshes"])
     remove_unlisted(root / "scene" / "tex", {Path(t["file"]).name for t in scene["textures"] if "file" in t})
     remove_unlisted(root / "scene", {"scene.json", "layout.json", "clips.json", "fsm.json", "particles.json",
-                                     "portraits.json", "shaders.json"})
+                                     "portraits.json", "shaders.json", Path(section["meshPack"]["file"]).name})
     section["counts"] = {
         "nodes": sum(len(i["nodes"]) for group in (boards, actors, spells) for i in group.values()),
         "meshes": len(scene["meshes"]),

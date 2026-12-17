@@ -467,6 +467,7 @@ def check_scene(check, section: dict | None, client_build: str | None = None) ->
     recheck = check_layout(check, documents["layout"], client_build)
     check_tile(check, documents["layout"], scene.get("actors", {}))
     portraits = check_portraits(check, section.get("portraits"), ids)
+    mesh_pack = check_mesh_pack(check, section.get("meshPack"), scene.get("meshes", []))
     shaders = check_shaders(check, section.get("shaders"), scene.get("materials", []))
     animators = [a for g in ("boards", "actors", "spells") for i in scene.get(g, {}).values()
                  for a in i.get("animators", [])]
@@ -489,6 +490,7 @@ def check_scene(check, section: dict | None, client_build: str | None = None) ->
         "nodesWithFewerMaterials": short,
         "layoutCodeRecheck": recheck,
         "portraits": portraits,
+        "meshPack": mesh_pack,
         **shaders,
         **particles,
     }
@@ -528,6 +530,29 @@ def check_shaders(check, entry: dict | None, materials: list[dict]) -> dict:
     return {"shaders": len(shaders), "shaderFormulas": len(document.get("read", [])),
             "staleShaderFormulas": len(document.get("stale", [])),
             "missingCodeShaders": len(document.get("missing", []))}
+
+
+def check_mesh_pack(check, entry: dict | None, meshes: list[dict]) -> int:
+    """The meshes as one file (`scene.meshPack`, optional): every mesh file of the scene at its place in it, byte for
+    byte, so the player reads the same mesh from either. Returns the meshes in it."""
+    if entry is None:
+        return 0
+    data = read_file(check, "scene.meshPack", entry)
+    if data is None:
+        return 0
+    index = entry.get("index", {})
+    files = {m["file"] for m in meshes if isinstance(m.get("file"), str)}
+    if set(index) != files:
+        check.fail(f"scene.meshPack: index has {len(index)} files, the scene {len(files)}")
+    for file, place in index.items():
+        if not (isinstance(place, list) and len(place) == 2 and all(isinstance(x, int) and x >= 0 for x in place)):
+            check.fail(f"scene.meshPack: bad place of {file}: {place!r}")
+            continue
+        at, length = place
+        path = check.root / file
+        if at + length > len(data) or not path.is_file() or data[at:at + length] != path.read_bytes():
+            check.fail(f"scene.meshPack: {file} differs from its place in {entry.get('file')}")
+    return len(index)
 
 
 def check_portraits(check, entry: dict | None, ids: dict[str, set[str]]) -> int:

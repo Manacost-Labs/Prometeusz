@@ -128,8 +128,45 @@ export async function fetchJson<T>(url: string): Promise<T> {
   return JSON.parse(await fetchText(url)) as T;
 }
 
+/** The largest meshes file read whole (`scene.meshPack`, 3.6 MB in build 37.2). */
+export const MESH_PACK_MAX = 64 * 1024 * 1024;
+
+interface Packed {
+  url: string;
+  at: number;
+  length: number;
+  bytes: () => Promise<Uint8Array | null>;
+}
+
+/** Mesh URL -> its place in a meshes file (`useMeshPack`). */
+const packed = new Map<string, Packed>();
+
+/**
+ * Lets `fetchBuffer` read the meshes `places` names from the one file at `url` (docs/scene.md "Loading"): the file is
+ * asked once, on the first mesh, and every later mesh is a slice of it. A file that does not arrive, or is shorter
+ * than a place, sends its meshes back to their own requests. Registering the same file again keeps the first.
+ */
+export function useMeshPack(url: string, places: ReadonlyMap<string, readonly [number, number]>): void {
+  let bytes: Promise<Uint8Array | null> | undefined;
+  const read = () => (bytes ??= fetchBytes(url, MESH_PACK_MAX).catch(() => null));
+  for (const [mesh, [at, length]] of places) {
+    if (packed.get(mesh)?.url === url) continue;
+    packed.set(mesh, { url, at, length, bytes: read });
+  }
+}
+
+/** Forgets every meshes file (tests). */
+export function clearMeshPacks(): void {
+  packed.clear();
+}
+
 /** The bytes as an ArrayBuffer of their own (typed views of meshes need one that starts at 0). */
 export async function fetchBuffer(url: string): Promise<ArrayBuffer> {
+  const place = packed.get(url);
+  if (place) {
+    const all = await place.bytes();
+    if (all && place.at + place.length <= all.length) return all.slice(place.at, place.at + place.length).buffer;
+  }
   const b = await fetchBytes(url);
   return b.byteOffset === 0 && b.byteLength === b.buffer.byteLength ? (b.buffer as ArrayBuffer) : b.slice().buffer;
 }

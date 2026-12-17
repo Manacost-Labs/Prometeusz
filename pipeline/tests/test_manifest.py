@@ -249,8 +249,11 @@ def test_every_json_and_mesh_of_the_pack_has_its_brotli_and_gzip_copy(pack):
     out, _ = pack
     files = sorted((out / BUILD).rglob("*.json"))
     meshes = sorted((out / BUILD / "scene" / "mesh").glob("*.bin"))
+    packed = sorted((out / BUILD / "scene").glob("meshes.*.bin"))
     assert {"manifest.json", "cards.json", "art-sources.json", "scene.json", "index.json"} <= {f.name for f in files}
-    assert meshes and PRECOMPRESSED["files"] == ["*.json", "scene/mesh/*.bin"]
+    assert meshes  # the fake scene step writes no meshes file (scene/build.py does; test_scene_verify)
+    assert PRECOMPRESSED["files"] == ["*.json", "scene/mesh/*.bin", "scene/meshes.*.bin"]
+    meshes = [*meshes, *packed]
     for file in [*files, *meshes]:
         for suffix in (".br", ".gz"):
             copy = file.with_name(file.name + suffix)

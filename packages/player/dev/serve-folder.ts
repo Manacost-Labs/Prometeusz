@@ -122,5 +122,11 @@ export function serveFolder(prefix: string, root: string, cache: (relative: stri
         void handle(req, res, next);
       });
     },
+    // `vite preview` (the built page) gets the same folders, so the build can be timed as it ships.
+    configurePreviewServer(server) {
+      server.middlewares.use(prefix, (req, res, next) => {
+        void handle(req, res, next);
+      });
+    },
   };
 }

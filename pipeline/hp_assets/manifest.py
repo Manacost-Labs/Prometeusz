@@ -68,7 +68,7 @@ QUALITY_FLOOR = 85
 # path in the pack. The build writes copies for a pattern without `/` in every folder (`rglob`) and for one with `/`
 # in that folder only (`glob`); verify's `fnmatchcase` lets `*` cross folders, so a file the build skips (a mesh in a
 # subfolder of scene/mesh) fails verify loudly (review P2i n6).
-PRECOMPRESSED = {"files": ["*.json", "scene/mesh/*.bin"], "suffixes": [".br", ".gz"]}
+PRECOMPRESSED = {"files": ["*.json", "scene/mesh/*.bin", "scene/meshes.*.bin"], "suffixes": [".br", ".gz"]}
 
 
 def sha256_hex(data: bytes) -> str:

@@ -9,6 +9,7 @@ from scene_fakes import CLIP, LAYOUT, scene_pack
 
 from hp_assets.manifest import lossy_webp, sha256_hex
 from hp_assets.scene.build import clip_files, document
+from hp_assets.scene.meshpack import mesh_pack
 from hp_assets.scene.verify import check_scene
 from hp_assets.verify import Check
 
@@ -41,7 +42,7 @@ def test_a_consistent_scene_passes_and_lists_every_file(tmp_path):
     assert summary == {"sceneNodes": 12, "sceneMeshes": 3, "sceneMaterials": 3, "sceneTextures": 3, "clips": 1,
                        "emptyClips": [], "curvesWithoutKeys": 0, "clipFiles": 2, "fsms": 1, "animators": 0,
                        "animatorStates": 0, "statePoses": 0, "mecanimClips": 0, "nodesWithFewerMaterials": 0,
-                       "layoutCodeRecheck": False, "portraits": 0, "effects": 0, "supers": 0, "particleSystems": 0,
+                       "layoutCodeRecheck": False, "portraits": 0, "meshPack": 0, "effects": 0, "supers": 0, "particleSystems": 0,
                        "particleTextures": 0, "particleTextureBytes": 0, "particleMeshes": 0, "particlesBytes": 34}
     files = {path.relative_to(tmp_path).as_posix() for path in tmp_path.rglob("*") if path.is_file()}
     assert check.listed == files  # the pack's "unlisted file" rule then covers scene/
@@ -397,3 +398,24 @@ def test_an_instance_or_animator_without_its_clip_file_fails(tmp_path):
     assert "scene.clipFiles: no instance entry for ['spells.taunt']" in problems
     assert "scene.clipFiles: animators entries no instance plays: ['boards.combat|Nowhere']" in problems
     assert "scene.clipFiles actors.minion: the index lists 0 clips, it plays 1" in problems
+
+
+def test_the_meshes_file_holds_every_mesh_at_its_place_and_is_listed(tmp_path):
+    section, scene = scene_pack(tmp_path)
+    (tmp_path / "scene" / "meshes.00000000.bin").write_bytes(b"old")
+    section["meshPack"] = mesh_pack(tmp_path, scene["meshes"])
+    assert not (tmp_path / "scene" / "meshes.00000000.bin").exists()
+    pack = (tmp_path / section["meshPack"]["file"]).read_bytes()
+    for mesh in scene["meshes"]:
+        at, length = section["meshPack"]["index"][mesh["file"]]
+        assert pack[at:at + length] == (tmp_path / mesh["file"]).read_bytes()
+    check = Check(tmp_path)
+    summary = check_scene(check, section)
+    assert check.problems == [] and summary["meshPack"] == 3
+    assert section["meshPack"]["file"] in check.listed
+
+    first = scene["meshes"][0]["file"]
+    section["meshPack"]["index"][first] = [1, section["meshPack"]["index"][first][1]]
+    assert f"scene.meshPack: {first} differs from its place in {section['meshPack']['file']}" in problems_of(tmp_path, section)[0]
+    del section["meshPack"]["index"][first]
+    assert "scene.meshPack: index has 2 files, the scene 3" in problems_of(tmp_path, section)[0]
