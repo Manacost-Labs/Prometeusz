@@ -46,6 +46,10 @@ export const CN_MS = {
   fatigueIn: 250,
   fatigueHold: 1000,
   fatigueOut: 250,
+  /** A weapon's sheath doors closing and opening: the lengths of the client's `HeroWeapon_Sheathe` (0.7 s) and
+   * `HeroWeapon_UnSheathe` (0.333 s) clips (clips.json), which the doors play in their own time. */
+  sheathe: 700,
+  unsheathe: 333,
 } as const;
 
 /** Of a Constructed step, which card is which side's (for a drawn card's deck). */
@@ -252,6 +256,16 @@ export function choreographConstructed(prev: SceneState, step: CnStep, next: Sce
     case 'Mulligan':
     case 'End':
       break;
+  }
+
+  // A weapon's doors as its side's turn ends or starts: closing (`used` from the start) or opening (`used` off at once,
+  // so the opening clip plays), linear in the clip's time.
+  for (const [key, z] of Object.entries(next.objects)) {
+    const a = prev.objects[key];
+    if (!a || z.kind !== 'weapon' || a.sheath === z.sheath) continue;
+    const closing = z.sheath > a.sheath;
+    b.add(key, 'used', 0, 0, a.used, z.used, 'step', 'main');
+    b.add(key, 'sheath', 0, closing ? CN_MS.sheathe : CN_MS.unsheathe, a.sheath, z.sheath, 'linear', 'main');
   }
 
   // Damage numbers, health and popped shields at the impact; a turn's start shows its triggers' as its cards come.

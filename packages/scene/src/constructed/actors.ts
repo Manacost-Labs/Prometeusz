@@ -13,6 +13,7 @@ import type { Part, StdTemplate, Template } from '../render/kit.ts';
 import { actorFx, setMainTexture, type ActorFx, type MatDef, type SceneMaterial } from '../render/materials.ts';
 import { formatStat, TONES } from '../render/numbers.ts';
 import { meshes, ORDER, Words } from '../screens/actors.ts';
+import { eulerQuat, sample, type Clip } from '../screens/clips.ts';
 import { STD } from './layout.ts';
 import { handTemplate } from './recipes.ts';
 import { readLook, STD_KEYS, type CardLook } from './standard.ts';
@@ -114,6 +115,43 @@ class StdPowerActor extends Actor {
   }
 }
 
+/** The prefab instances whose clips the standard actors play (`loadInstanceClips`): the weapon's sheath doors. */
+export const STD_CLIP_INSTANCES = ['actors.std.weapon'] as const;
+
+/** The weapon's doors closing (`used`) and opening: the client's clips on `Sheathe_meshes` (clips.json). */
+export const SHEATH_CLIPS = { close: 'HeroWeapon_Sheathe', open: 'HeroWeapon_UnSheathe' } as const;
+
+/** A sheath door's pose: its turn (quaternion, Unity space) and whether it is drawn. */
+export interface DoorPose {
+  r: number[];
+  on: boolean;
+}
+
+const DOOR_ANGLES = [0, 0, 0];
+const DOOR_FLAG = [0];
+
+/**
+ * A sheath door (`door`, its node's name) of a weapon at `sheath` (0 open, 1 closed), closing while `used` else
+ * opening, written into `out`: the clip's curves in its own time (later curves over earlier, as the client's euler
+ * angles over their baked quaternion; `m_Enabled` switches it), else the pose it ends in (closed and drawn, open and
+ * hidden). The door's saved turn is none (scene.json `Sheathe_meshes/WeaponSheatheDoor*_mesh`).
+ */
+export function doorPoseInto(clip: Clip | undefined, door: string, used: boolean, sheath: number, out: DoorPose): DoorPose {
+  out.r[0] = 0; out.r[1] = 0; out.r[2] = 0; out.r[3] = 1;
+  const s = Math.min(Math.max(sheath, 0), 1);
+  const share = used ? s : 1 - s;
+  out.on = used || s > 0;
+  if (!clip || share >= 1) return out;
+  const t = share * clip.length;
+  for (const c of clip.curves) {
+    if (c.path !== door) continue;
+    if (c.prop === 'rotation') sample(c.keys, t, out.r);
+    else if (c.prop === 'euler') eulerQuat(sample(c.keys, t, DOOR_ANGLES), out.r);
+    else if (c.prop === 'float' && c.attr === 'm_Enabled') out.on = (sample(c.keys, t, DOOR_FLAG)[0] ?? 1) >= 0.5;
+  }
+  return out;
+}
+
 /** A weapon in its socket (`Card_Play_Weapon`): attack and durability; the sheath doors outside its side's turn. */
 class StdWeaponActor extends Actor {
   private portraits: SceneMaterial[] = [];
@@ -121,7 +159,10 @@ class StdWeaponActor extends Actor {
   private golden: boolean | null = null;
   private attack: Num | null = null;
   private health: Num | null = null;
-  private doors: THREE.Object3D[] = [];
+  private doors: { mesh: THREE.Object3D; rest: THREE.Matrix4; name: string }[] = [];
+  private readonly pose: DoorPose = { r: [0, 0, 0, 1], on: false };
+  private readonly turn = new THREE.Matrix4();
+  private readonly q = new THREE.Quaternion();
 
   constructor(ctx: ActorContext) {
     super('weapon', ctx);
@@ -139,7 +180,9 @@ class StdWeaponActor extends Actor {
     this.attack = new Num(this.ctx.digits, this.fx.fade, DIGIT_EM, anchors.AttackUberText ?? null, { fit: GEM_FIT });
     this.health = new Num(this.ctx.digits, this.fx.fade, DIGIT_EM, anchors.HealthUberText ?? null, { fit: GEM_FIT });
     this.body.add(this.attack.mesh, this.health.mesh);
-    this.doors = this.group.children.filter((m) => m.name.includes('/Sheathe_meshes/'));
+    this.doors = this.group.children
+      .filter((m) => m.name.includes('/Sheathe_meshes/'))
+      .map((mesh) => ({ mesh, rest: mesh.matrix.clone(), name: mesh.name.slice(mesh.name.lastIndexOf('/') + 1) }));
     this.golden = golden;
   }
 
@@ -149,7 +192,14 @@ class StdWeaponActor extends Actor {
     for (const m of this.portraits) setMainTexture(m, art);
     this.attack?.set(formatStat(o.attack, this.ctx.lang), TONES[o.attackTone], true);
     this.health?.set(formatStat(o.health, this.ctx.lang), TONES[o.healthTone], true);
-    for (const d of this.doors) d.visible = o.used;
+    const clip = this.ctx.clip?.(o.used ? SHEATH_CLIPS.close : SHEATH_CLIPS.open);
+    for (const d of this.doors) {
+      const pose = doorPoseInto(clip, d.name, o.used, o.sheath, this.pose);
+      d.mesh.visible = pose.on;
+      // The door turns about its own pivot: its saved matrix, then the clip's turn.
+      this.turn.makeRotationFromQuaternion(this.q.fromArray(pose.r));
+      d.mesh.matrix.copy(d.rest).multiply(this.turn);
+    }
   }
 
   override dispose(): void {

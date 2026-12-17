@@ -542,6 +542,29 @@ export async function loadCornerClips(kit: ScreenKit, manifest: unknown, base: s
   }
 }
 
+/**
+ * The clips of prefab instances (`scene.clipFiles` → `scene/clips/index.json`, `instances["actors.std.weapon"].file`)
+ * by clip name without its hash (`HeroWeapon_Sheathe`), into `into`. An instance the index does not list is skipped;
+ * rejects when a file cannot be read.
+ */
+export async function loadInstanceClips(
+  manifest: unknown, base: string, instances: readonly string[], into: Map<string, Clip>, fetch: (url: string) => Promise<unknown>,
+): Promise<void> {
+  const scene = isObject(manifest) && isObject(manifest.scene) ? manifest.scene : null;
+  if (!scene || !isObject(scene.clipFiles) || typeof scene.clipFiles.file !== 'string') return;
+  const index = await fetch(inPack(scene.clipFiles.file, base));
+  const listed = isObject(index) && isObject(index.instances) ? index.instances : {};
+  const files = new Set<string>();
+  for (const name of instances) {
+    const entry = listed[name];
+    if (isObject(entry) && typeof entry.file === 'string') files.add(inPack(entry.file, base));
+  }
+  for (const doc of await Promise.all([...files].map(fetch))) {
+    const clips = isObject(doc) && isObject(doc.clips) ? (doc.clips as ClipsDoc['clips']) : {};
+    for (const clip of Object.values(clips)) if (clip) into.set(clip.name, clip);
+  }
+}
+
 function isObject(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null && !Array.isArray(v);
 }

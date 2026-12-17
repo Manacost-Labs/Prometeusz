@@ -86,7 +86,10 @@ export function snapshotStandard(frame: CnFrame, ctx: CnContext, std: StdLook): 
     }
     // The weapon in its socket, sheathed outside its side's turn (the client's doors).
     const weapon = play.filter(c => c.type === 'WEAPON').at(-1);
-    if (weapon) put({ ...cardObj(weapon, 'weapon', STD.weapon[side], 1, cards), used: frame.active !== side, look: looked(weapon) });
+    if (weapon) {
+      const used = frame.active !== side;
+      put({ ...cardObj(weapon, 'weapon', STD.weapon[side], 1, cards), used, sheath: used ? 1 : 0, look: looked(weapon) });
+    }
     // A location used this turn of its side cools down behind its closed doors (`used`, `CnContext.cooling`).
     const row = play.filter(c => c.type === 'MINION' || c.type === 'LOCATION');
     row.forEach((c, i) => {
@@ -263,7 +266,7 @@ export function stdProbes(): Obj[] {
   return [
     { ...blank('probe:std:hero', 'hero', at, 1), attack: 1, armor: 1, splat: 1, splatValue: 1 },
     { ...blank('probe:std:power', 'heroPower', at, 1), look: 'HERO_POWER||||' },
-    { ...blank('probe:std:weapon', 'weapon', at, 1), attack: 1, health: 1, used: true },
+    { ...blank('probe:std:weapon', 'weapon', at, 1), attack: 1, health: 1, used: true, sheath: 1 },
     { ...blank('probe:std:weaponGolden', 'weapon', at, 1), attack: 1, health: 1, golden: true },
     { ...blank('probe:std:location', 'location', at, 1), health: 1 },
     { ...blank('probe:std:secret', 'secret', at, 1), look: 'std:secret:mage' },

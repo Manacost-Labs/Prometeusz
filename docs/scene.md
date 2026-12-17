@@ -807,13 +807,12 @@ Done since (P4t fidelity):
 | Location doors by cooldown | `constructedContexts` `cooling`: a location `Use`d is cooling until its side's next `TurnStart` (the replay has no cooldown or EXHAUSTED tag; the rule is the game's); `Obj.used`; `locationDoor` shows the `DoorClosed*` meshes while cooling, the `DoorOpen*` ones otherwise | the client's prefab meshes (names to check against `scene.json` once the pack has it) | stepped (no door clip in the pack yet) |
 | DK rune costs | pipeline `standard.py` `runeCost` (empty runes dropped) in `standard/cards.json` | HearthstoneJSON | not drawn yet (see below) |
 | CN-3 weapon summon | `fx.ts`: `std.weapon.summon` / `.opponent` as a weapon first shows | the pack's particles | at the weapon's first track (0 without one) |
+| Weapon sheath doors | `Obj.sheath` (0 open, 1 closed; the snapshot's by `used`), its track in `constructed/choreo.ts` with `used` switched at once; `doorPoseInto` in `StdWeaponActor` turns each `Sheathe_meshes/WeaponSheatheDoor*_mesh` about its pivot (its saved matrix, then the clip's turn: euler over the baked quaternion, `m_Enabled` hides it); the clips arrive by `loadInstanceClips` (`clips/index.json` `instances["actors.std.weapon"]`, `ActorContext.clip`), until then the doors stand in their end poses | the client's `HeroWeapon_Sheathe` / `HeroWeapon_UnSheathe` clips on `Sheathe_meshes` | closing 700 ms, opening 333 ms (the clips' lengths), linear in clip time from the step's start |
 
 Not done (P4t), and the data each needs:
 
 - The secret's birth: the `Birth` state of the secret actors' FSM (`fsm.json` `actor:std.secret.*`) with its clips; the
   pack being built has no `scene.json`/`fsm.json` yet.
-- The weapon's sheath animation: the door motion of `std.weapon`'s `Sheathe_meshes` (the sheathe/unsheathe spell's FSM
-  and clips). Until then the doors are stepped by `used` as before; no motion is invented.
 - The quest's progress: the replay has no QUEST_PROGRESS / QUEST_PROGRESS_TOTAL; the recorder would need to keep them.
 - The race plate and the DK runes on hand cards: the hand prefab hides `RacePlate_mesh`, `Multi_RacePlate_mesh` and
   `RuneBanner`; drawing them needs the race UberText node path of the hand prefab (a text style in the pipeline) and the

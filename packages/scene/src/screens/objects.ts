@@ -267,7 +267,7 @@ export function previewObject(o: Obj, into?: Obj): Obj {
   const [x, h, z] = unproject(right, y, PREVIEW.height);
   return Object.assign(into ?? { ...o }, o, {
     key: KEYS.preview, kind: 'screen', x, y: h, z, scale: PREVIEW.scale, rot: 0, tilt: 0, roll: 0, alpha: 1, lift: 0, pop: 0,
-    flash: 0, dissolve: 0, summon: 0, hurt: 0, outline: 0, splat: 0, splatValue: 0,
+    flash: 0, dissolve: 0, summon: 0, hurt: 0, outline: 0, sheath: 0, splat: 0, splatValue: 0,
   } satisfies Partial<Obj>);
 }
 

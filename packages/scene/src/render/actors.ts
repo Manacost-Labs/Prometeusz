@@ -11,6 +11,7 @@ import { PALETTE } from '../palette.ts';
 import { formatStat, TONES, type Digits } from './numbers.ts';
 import { tileST, type HeroFrame, type TilePortrait } from './portraits.ts';
 import { VIDEO } from '../timings.ts';
+import type { Clip } from '../screens/clips.ts';
 import type { SecScene } from './section.ts';
 import { maskBytes, maskTexture, projected, silhouetteMask, SILHOUETTE_SIZE } from './silhouette.ts';
 
@@ -53,6 +54,11 @@ export interface ActorContext {
    * program (the outline's silhouette, review P4l m3) is left for idle time (`fillMasks`).
    */
   probe?: boolean;
+  /**
+   * The standard game (P4t): a prefab's clip by name without its hash (`HeroWeapon_Sheathe`, `loadInstanceClips`),
+   * undefined until it has arrived (the actor then stands in the clip's end pose).
+   */
+  clip?: (name: string) => Clip | undefined;
   /** The standard game (P4t): a card's name in the scene's language (`standard/cards.json`), '' when unknown. */
   cardName?: (cardId: string) => string;
   /** The standard game (P4t): a card's text as HearthstoneJSON has it (`standard/text.<lang>.json`), null without. */

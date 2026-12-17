@@ -10,7 +10,8 @@ import { ConstructedScenes } from './constructed/steps.ts';
 import { ART_MARK, artBox, cardTypes, constructedPack, hasStandardBoard, standardArt, standardBook, type StandardCards, type StandardText, type TexturePack } from './constructed/looks.ts';
 import { readLook, stdLook, stdProbes, stdTemplatesOf } from './constructed/standard.ts';
 import type { StdLook } from './constructed/snapshot.ts';
-import { stdActor } from './constructed/actors.ts';
+import { STD_CLIP_INSTANCES, stdActor } from './constructed/actors.ts';
+import type { Clip } from './screens/clips.ts';
 import { cnFxEvents, cnNeededEffects } from './constructed/fx.ts';
 import type { Obj, SceneState } from './model.ts';
 import { artUrl, CARD_IMAGE_BASE, isRenderUrl, PackError, readPack, RENDER_TEXTURE_WIDTH, renderUrls, type Lang, type PackInfo } from './pack.ts';
@@ -31,7 +32,7 @@ import { Bitmaps, decodeWorker } from './bitmaps.ts';
 import { fetchJson, fetchText, HEADERS_MS, STALL_MS, Timeout } from './fetch.ts';
 import { PALETTE } from './palette.ts';
 import { fetchParticles, fxEvents, loadFx, neededEffects, particlesUrl, type SceneFx } from './fx/index.ts';
-import { heroNameKey, loadCornerClips, previewObject, screenActor, TEXT, textPicture } from './screens/index.ts';
+import { heroNameKey, loadCornerClips, loadInstanceClips, previewObject, screenActor, TEXT, textPicture } from './screens/index.ts';
 import { PREVIEW } from './screens/layout.ts';
 import { KEYS } from './screens/objects.ts';
 
@@ -759,6 +760,8 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
     }
     return entry;
   };
+  // The standard game's prefab clips (the weapon's sheath doors), by name once they have arrived.
+  const stdClips = new Map<string, Clip>();
   const ctx: ActorContext = {
     kit,
     tex: (ref: TexRef) => fixed.get(ref.url, ref.clamp, true),
@@ -773,6 +776,7 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
     heroOf: skinHero(cards),
     actor: std ? (kind, c) => stdActor(kind, c) ?? screenActor(kind, c) : screenActor,
     ...(std && {
+      clip: (name: string) => stdClips.get(name),
       cardName: (id: string) => standard[id]?.name?.[o.lang] ?? standard[id]?.name?.ru ?? '',
       cardText: (id: string) => stdText[id] ?? null,
       upload: (t: THREE.Texture) => { if (!released) upload(t); },
@@ -790,6 +794,12 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
   if (screens) {
     Promise.resolve()
       .then(() => loadCornerClips(screens, o.pack.manifest, pack.base, (url) => fetchJson<unknown>(url)))
+      .catch((e: unknown) => { if (!released) emit('missing-art', `clips: ${e instanceof Error ? e.message : String(e)}`); });
+  }
+
+  if (std) {
+    Promise.resolve()
+      .then(() => loadInstanceClips(o.pack.manifest, pack.base, STD_CLIP_INSTANCES, stdClips, (url) => fetchJson<unknown>(url)))
       .catch((e: unknown) => { if (!released) emit('missing-art', `clips: ${e instanceof Error ? e.message : String(e)}`); });
   }
 

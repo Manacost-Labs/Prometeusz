@@ -98,6 +98,11 @@ export interface Obj {
   hurt: number;
   /** The red outline of an attacking minion, 0..1: from its rise to its impact (recording 841-880, 1058-1061). */
   outline: number;
+  /**
+   * A weapon's sheath doors (`Sheathe_meshes`, P4t): 0 open, 1 closed. Between, the doors play the client's clips:
+   * `HeroWeapon_Sheathe` while the weapon is `used` (closing), `HeroWeapon_UnSheathe` while not (opening).
+   */
+  sheath: number;
   /** Damage splat opacity and its number. */
   splat: number;
   splatValue: number;
@@ -146,7 +151,7 @@ export interface SceneState {
 /** The fields of `Obj` a track may change. */
 export type NumProp =
   | 'x' | 'y' | 'z' | 'scale' | 'rot' | 'tilt' | 'roll' | 'alpha' | 'lift' | 'pop' | 'flash' | 'dissolve' | 'shield'
-  | 'splat' | 'summon' | 'hurt' | 'outline';
+  | 'splat' | 'summon' | 'hurt' | 'outline' | 'sheath';
 export type StepProp =
   | 'kind' | 'attack' | 'health' | 'armor' | 'attackTone' | 'healthTone' | 'golden' | 'taunt' | 'reborn'
   | 'poisonous' | 'venomous' | 'windfury' | 'stealth' | 'frozen' | 'deathrattle' | 'used' | 'splatValue' | 'tier'
@@ -155,7 +160,7 @@ export type GlobalProp = 'board' | 'gold' | 'maxGold' | 'tier' | 'place' | 'phas
 
 export const NUM_PROPS: readonly NumProp[] = [
   'x', 'y', 'z', 'scale', 'rot', 'tilt', 'roll', 'alpha', 'lift', 'pop', 'flash', 'dissolve', 'shield', 'splat',
-  'summon', 'hurt', 'outline',
+  'summon', 'hurt', 'outline', 'sheath',
 ];
 export const STEP_PROPS: readonly StepProp[] = [
   'kind', 'attack', 'health', 'armor', 'attackTone', 'healthTone', 'golden', 'taunt', 'reborn', 'poisonous',

@@ -7,7 +7,10 @@ import { gunzipSync } from 'node:zlib';
 import { parseReplay, type CnReplay, type CnStep } from '@hearthpulse/hpr';
 import { describe, expect, it } from 'vitest';
 import { sceneAt, type Timeline } from '../src/choreo.ts';
-import { deckState, cardTextRuns, locationDoor, premiumOr } from '../src/constructed/actors.ts';
+import { deckState, cardTextRuns, doorPoseInto, locationDoor, premiumOr, SHEATH_CLIPS, STD_CLIP_INSTANCES, type DoorPose } from '../src/constructed/actors.ts';
+import { choreographConstructed, CN_MS } from '../src/constructed/choreo.ts';
+import type { Clip } from '../src/screens/clips.ts';
+import { blank } from '../src/snapshot.ts';
 import { cnFxEvents, cnNeededEffects } from '../src/constructed/fx.ts';
 import { hasStandardBoard, standardTextFile, type StandardCards } from '../src/constructed/looks.ts';
 import { handTemplate, secretTemplate } from '../src/constructed/recipes.ts';
@@ -15,7 +18,7 @@ import { cardLook, readLook, STD_KEYS, stdLook, stdProbes, stdTemplatesOf } from
 import { STD } from '../src/constructed/layout.ts';
 import { ConstructedScenes, constructedContexts } from '../src/constructed/steps.ts';
 import type { StdLook } from '../src/constructed/snapshot.ts';
-import type { Obj } from '../src/model.ts';
+import type { Obj, SceneState } from '../src/model.ts';
 import { LAST_MS } from '../src/playback.ts';
 import { neededTemplates } from '../src/scene.ts';
 import { PAUSE } from '../src/timings.ts';
@@ -263,5 +266,91 @@ describe('the standard game\'s pieces', () => {
     expect(all.some(e => e.startsWith('std.hand.out') || e.startsWith('std.hidden.out'))).toBe(true);
     const want = cnNeededEffects(game);
     for (const e of all) expect(want.has(e), e).toBe(true);
+  });
+});
+
+describe('the weapon\'s sheath doors', () => {
+  // The client's clips in short (clips.json 37.2: `HeroWeapon_Sheathe` 0.7 s, `HeroWeapon_UnSheathe` 0.333 s).
+  const close: Clip = {
+    name: SHEATH_CLIPS.close, length: 0.7, curves: [
+      { path: 'WeaponSheatheDoor1_mesh', prop: 'rotation', keys: [{ t: 0, v: [0, 0.7071, 0, 0.7071] }, { t: 0.25, v: [0, 0, 0, 1] }] },
+      { path: 'WeaponSheatheDoor1_mesh', prop: 'euler', keys: [{ t: 0, v: [0, 90, 0] }, { t: 0.5, v: [0, 0, 0] }, { t: 0.7, v: [0, 0, 0] }] },
+      { path: 'WeaponSheatheDoor1_mesh', prop: 'float', attr: 'm_Enabled', keys: [{ t: 0, v: [1] }, { t: 0.7, v: [1] }] },
+    ],
+  };
+  const open: Clip = {
+    name: SHEATH_CLIPS.open, length: 0.333, curves: [
+      { path: 'WeaponSheatheDoor1_mesh', prop: 'euler', keys: [{ t: 0, v: [0, 0, 0] }, { t: 0.333, v: [0, 90, 0] }] },
+      { path: 'WeaponSheatheDoor1_mesh', prop: 'float', attr: 'm_Enabled', keys: [{ t: 0, v: [1] }, { t: 0.333, v: [0] }] },
+    ],
+  };
+  const pose = (): DoorPose => ({ r: [0, 0, 0, 1], on: false });
+  const yaw = (p: DoorPose): number => (2 * Math.atan2(p.r[1] ?? 0, p.r[3] ?? 1) * 180) / Math.PI;
+
+  it('closing plays the client\'s clip from open to shut, its euler angles over the baked turn', () => {
+    expect(yaw(doorPoseInto(close, 'WeaponSheatheDoor1_mesh', true, 0, pose()))).toBeCloseTo(90, 3);
+    const mid = doorPoseInto(close, 'WeaponSheatheDoor1_mesh', true, 0.25 / 0.7, pose());
+    expect(yaw(mid)).toBeGreaterThan(1);
+    expect(mid.on).toBe(true);
+    expect(doorPoseInto(close, 'WeaponSheatheDoor1_mesh', true, 1, pose())).toEqual({ r: [0, 0, 0, 1], on: true });
+  });
+
+  it('opening swings the doors aside and hides them at its end; another door is left shut', () => {
+    expect(yaw(doorPoseInto(open, 'WeaponSheatheDoor1_mesh', false, 0.5, pose()))).toBeGreaterThan(30);
+    expect(doorPoseInto(open, 'WeaponSheatheDoor1_mesh', false, 0.5, pose()).on).toBe(true);
+    expect(doorPoseInto(open, 'WeaponSheatheDoor1_mesh', false, 0, pose()).on).toBe(false);
+    expect(doorPoseInto(open, 'Other', false, 0.5, pose()).r).toEqual([0, 0, 0, 1]);
+  });
+
+  it('without the clips the doors stand in their end poses', () => {
+    expect(doorPoseInto(undefined, 'WeaponSheatheDoor1_mesh', true, 0.3, pose())).toEqual({ r: [0, 0, 0, 1], on: true });
+    expect(doorPoseInto(undefined, 'WeaponSheatheDoor1_mesh', false, 0, pose()).on).toBe(false);
+  });
+
+  it('the step closes them as the turn passes, in the clip\'s length, and ends on the snapshot', () => {
+    const game0 = constructed(readFileSync(new URL('../../hpr/test/fixtures/synthetic-constructed.hpr', import.meta.url), 'utf8'));
+    const steps = new ConstructedScenes(game0, undefined, look);
+    const at = game0.steps.findIndex(s => s.frame.kind === 'TurnStart');
+    const step = game0.steps[at] as CnStep;
+    const w: Obj = { ...blank('w', 'weapon', [0, 0, 0], 1), side: 'L' };
+    const with_ = (s: SceneState, o: Obj): SceneState => ({ ...s, objects: { ...s.objects, w: o } });
+    for (const [a, z, ms] of [
+      [{ ...w, used: false, sheath: 0 }, { ...w, used: true, sheath: 1 }, CN_MS.sheathe],
+      [{ ...w, used: true, sheath: 1 }, { ...w, used: false, sheath: 0 }, CN_MS.unsheathe],
+    ] as const) {
+      const tl = choreographConstructed(with_(steps.snapshot(at - 1), a), step, with_(steps.snapshot(at), z));
+      const track = tl.tracks.find(t => t.key === 'w' && t.prop === 'sheath');
+      expect(track).toMatchObject({ start: 0, dur: ms, from: a.sheath, to: z.sheath, ease: 'linear' });
+      const mid = sceneAt(tl, ms / 2).objects.w as Obj;
+      expect(mid.used).toBe(z.used);
+      expect(mid.sheath).toBeCloseTo(0.5, 2);
+      expect(sceneAt(tl, tl.duration).objects.w).toMatchObject({ used: z.used, sheath: z.sheath });
+    }
+  });
+
+  it('the snapshot: shut outside its side\'s turn, open in it', () => {
+    const probe = stdProbes().find(p => p.kind === 'weapon' && p.used);
+    expect(probe).toMatchObject({ sheath: 1 });
+  });
+});
+
+const PACK = process.env.HP_ASSETS_DIR;
+describe.skipIf(PACK === undefined)('the pack\'s weapon clips', () => {
+  it('the weapon\'s instance lists both clips, on the doors scene.json names', () => {
+    const root = PACK ?? '.';
+    const build = (JSON.parse(readFileSync(join(root, 'current.json'), 'utf8')) as { build: string }).build;
+    const index = JSON.parse(readFileSync(join(root, build, 'scene', 'clips', 'index.json'), 'utf8')) as { instances: Record<string, { file: string }> };
+    for (const instance of STD_CLIP_INSTANCES) {
+      const file = index.instances[instance]?.file;
+      expect(file, instance).toBeDefined();
+      const doc = JSON.parse(readFileSync(join(root, build, file ?? ''), 'utf8')) as { clips: Record<string, Clip> };
+      const byName = new Map(Object.values(doc.clips).map(c => [c.name, c]));
+      for (const name of Object.values(SHEATH_CLIPS)) {
+        const clip = byName.get(name);
+        expect(clip, name).toBeDefined();
+        const doors = new Set(clip?.curves.map(c => c.path));
+        expect([...doors].sort()).toEqual(['WeaponSheatheDoor1_mesh', 'WeaponSheatheDoor2_mesh']);
+      }
+    }
   });
 });
