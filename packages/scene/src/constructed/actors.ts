@@ -72,9 +72,13 @@ class StdHeroActor extends Actor {
     // Frozen: the client's ice shell and frost over the portrait (`Card_Play_Hero_Frozen`), built when first needed.
     if (o.frozen && !this.ice && this.template('heroFrozen')) this.ice = this.build('heroFrozen');
     if (this.ice) this.ice.visible = o.frozen;
+    // Immune: the hero's own bubble (`Card_Play_Hero_Immune`, the hero's spell table type 13), at its size.
+    if (o.immune && !this.bubble && this.template('heroImmune')) this.bubble = this.build('heroImmune');
+    if (this.bubble) this.bubble.visible = o.immune;
   }
 
   private ice: THREE.Group | null = null;
+  private bubble: THREE.Group | null = null;
 }
 
 /**

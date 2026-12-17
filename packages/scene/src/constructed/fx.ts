@@ -10,7 +10,7 @@ import { impactOf, type FxEvent } from '../fx/track.ts';
 import type { Place } from '../fx/world.ts';
 import type { Obj, SceneState } from '../model.ts';
 import { CLIENT, VIDEO } from '../timings.ts';
-import { CN_MS } from './choreo.ts';
+import { CN_MS, FATIGUE_HIT } from './choreo.ts';
 import { STD } from './layout.ts';
 import { readLook, STD_KEYS } from './standard.ts';
 
@@ -48,9 +48,12 @@ export function cnNeededEffects(replay: CnReplay): Set<string> {
     'std.hand.summon', 'std.hand.summon.spell', 'std.hand.summon.weapon', 'std.hand.summon.location', 'std.hand.summon.hero',
     'std.hidden.summon', 'std.hand.out', 'std.hand.out.weapon', 'std.hand.out.location', 'std.hand.out.hero',
     'std.hidden.out', 'std.hidden.out.weapon', 'std.hidden.out.hero', 'std.mana.spawn', 'summon', 'summon.opponent',
-    'summon.premium', 'death', 'deathrattle', 'hero.death',
+    'summon.premium', 'death', 'deathrattle', 'hero.death', 'std.hero.win',
   ]);
-  for (const { frame } of replay.steps) {
+  for (const [i, { frame }] of replay.steps.entries()) {
+    // A turn started with an empty deck: the Fatigue card and its strike (`constructedContexts`).
+    const before = replay.steps[i - 1]?.frame;
+    if (frame.kind === 'TurnStart' && frame.active && before && before.players[frame.active].deck === 0 && frame.playerTurn > 1) want.add('std.fatigue.death').add('std.hero.fatigue');
     if (frame.kind === 'Attack' && frame.actor) want.add(impactOf(frame.actor.attack, frame.actor.type === 'HERO'));
     for (const c of frame.cards) {
       if (c.divineShield) want.add('divine.shield.pop');
@@ -58,6 +61,7 @@ export function cnNeededEffects(replay: CnReplay): Set<string> {
       if (c.type === 'LOCATION') want.add('std.location.summon').add('std.location.summon.opponent').add('std.location.death');
       if (c.asleep) want.add('std.zzz');
       if (c.zone === 'SECRET') for (const k of ['mage', 'hunter', 'paladin', 'rogue', 'wanderer']) want.add(`std.secret.banner.${k}`);
+      if (c.zone === 'SECRET' && c.questTotal > 0) want.add('std.quest.trigger').add('std.quest.complete');
     }
   }
   return want;
@@ -76,7 +80,7 @@ function build(tl: Timeline, step: CnStep, index: number): FxEvent[] {
   const out: FxEvent[] = [];
   const { prev, next } = tl;
   const board = next.board;
-  const add = (effect: string, key: string, start: number, place: Place, extra: Partial<Pick<FxEvent, 'warp' | 'stopAt'>> = {}): void => {
+  const add = (effect: string, key: string, start: number, place: Place, extra: Partial<Pick<FxEvent, 'warp' | 'stopAt' | 'cardId'>> = {}): void => {
     out.push({ effect, key, start, seed: hashOf(index, key, effect, Math.round(start)), place, board, ...extra });
   };
   const at = (key: string, ms: number): Obj | undefined => {
@@ -111,7 +115,33 @@ function build(tl: Timeline, step: CnStep, index: number): FxEvent[] {
       if (a.shield === 1 && next.objects[key]?.shield === 0) add('divine.shield.pop', key, impact + VIDEO.shieldHold - SHIELD_SHARDS, { ...placeOf(a), fit: SHIELD_FIT });
     }
   }
-  // Deaths: a minion's debris, a weapon's and a location's own, a hero's explosion.
+  // A hero knocked out: its explosion starts its State 3 (the hiding) before; ours is the client's Lose_Impact
+  // (`hero.death`), the opponent's when we win the Win spell (`std.hero.win`: its crater, fireworks); in a tie both are
+  // the Lose_Impact (the draw's own spell is not in the pack). The debris carry the hero's portrait.
+  const knocked = tl.tracks.filter((tr) => tr.lane === 'crater' && tr.prop === 'alpha' && prev.objects[tr.key]?.kind === 'hero');
+  const ours = knocked.some((tr) => prev.objects[tr.key]?.side === 'L');
+  for (const tr of knocked) {
+    const o = prev.objects[tr.key] as Obj;
+    const effect = o.side === 'O' && !ours ? 'std.hero.win' : 'hero.death';
+    add(effect, tr.key, tr.start - CN_MS.heroExplode, placeOf(o), { cardId: o.cardId });
+  }
+  // The Fatigue card going in smoke as its damage lands, and the hero's strike (it waits 1 s; CN_MS).
+  const tired = next.objects[STD_KEYS.fatigue];
+  if (frame.kind === 'TurnStart' && tired && !(STD_KEYS.fatigue in prev.objects)) {
+    add('std.fatigue.death', STD_KEYS.fatigue, FATIGUE_HIT, placeOf(tired));
+    const hero = Object.values(prev.objects).find((o) => o.kind === 'hero' && o.side === tired.side);
+    if (hero) add('std.hero.fatigue', hero.key, FATIGUE_HIT - CN_MS.fatigueStrike, placeOf(hero));
+  }
+  // A quest's progress rising (QuestController: FX_Quest_Trigger as the x/y grows) and a quest completed (its Death:
+  // FX_Quest_Complete) as its trigger lands, or as it leaves its zone done.
+  for (const [key, a] of Object.entries(prev.objects)) {
+    if (a.kind !== 'secret' || a.look !== 'std:quest' || a.health <= 0) continue;
+    const z = next.objects[key];
+    const when = impact ?? (frame.kind === 'TurnStart' ? CN_MS.turnStart / 2 : 0);
+    if (z?.kind === 'secret' && z.attack > a.attack) add('std.quest.trigger', key, when, placeOf(z));
+    if (z ? z.attack >= z.health && a.attack < a.health : a.attack < a.health) add('std.quest.complete', key, when, placeOf(z ?? a));
+  }
+  // Deaths: a minion's debris, a weapon's and a location's own.
   const dead = new Set<string>();
   for (const tr of tl.tracks) {
     if (tr.lane !== 'death' || tr.prop !== 'dissolve' || dead.has(tr.key)) continue;
@@ -124,7 +154,6 @@ function build(tl: Timeline, step: CnStep, index: number): FxEvent[] {
       if (o.deathrattle) add('deathrattle', tr.key, tr.start, place);
     } else if (o.kind === 'weapon') add('std.weapon.death', tr.key, tr.start, place);
     else if (o.kind === 'location') add('std.location.death', tr.key, tr.start, place);
-    else if (o.kind === 'hero') add('hero.death', tr.key, tr.start, place);
   }
   // Summons dropping in, and our minion landing from the hand.
   for (const tr of tl.tracks) {

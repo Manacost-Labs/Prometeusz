@@ -405,6 +405,11 @@ tag = "SPELLPOWER"
 prefab = "Card_Play_Ally_Immune"
 tag = "IMMUNE"
 
+[spells."std.hero.immune"]
+prefab = "Card_Play_Hero_Immune"
+tag = "IMMUNE"
+why = "the bubble over an immune hero (the hero's spell table type 13; the minions' is spells.std.immune)"
+
 [spells."std.silence"]
 prefab = "Card_Play_Ally_Silence"
 tag = "SILENCED"
@@ -944,7 +949,7 @@ prefab = "Card_Play_Hero_EndGame_Win"
 play = "Action"
 branch = { "CheckSide" = "isRegular" }
 hold = true
-why = "P2l: the winner's hero at the end of the game (Action; the loser's is hero.death): fireworks round the hero, looping until the end screen goes (the scene stops them; the FSM's Death stops them in the client)"
+why = "P2l: the opponent's hero knocked out when we win (Action: its cracks, at 0.5 s RootObject hidden, the debris, the opponent's crater, fireworks; ours is hero.death, the Lose_Impact with the player's crater)"
 
 [effects."std.fatigue.death"]
 prefab = "Card_Hand_Fatigue_Death"
@@ -954,6 +959,18 @@ why = "P2l: the Fatigue card going after it dealt its damage (Death)"
 [effects."std.hero.fatigue"]
 prefab = "Card_Play_Hero_Fatigue_Death"
 why = "P2l: the fatigue hit on the hero"
+
+[effects."std.quest.trigger"]
+prefab = "Card_Play_Quest"
+play = "ScaleUp"
+only = ["FX_Quest_Trigger"]
+why = "a quest's progress rising: QuestController plays FX_Quest_Trigger (FX_Burst, FX_Quest_flare, FX_stream) by code as it sends Action (ScaleUp: the progress sound, the x/y text grows; the scene draws the text)"
+
+[effects."std.quest.complete"]
+prefab = "Card_Play_Quest"
+play = "Death"
+only = ["FX_Quest_Complete"]
+why = "a quest completed: Death plays FX_Quest_Complete with the complete jingle and pop-up sounds"
 
 [effects."std.mana.spawn"]
 prefab = "Resource"
