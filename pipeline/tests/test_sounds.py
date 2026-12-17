@@ -154,3 +154,15 @@ def test_source_sounds_chain_effects_cards_and_prefabs():
     assert via_prefab[0].clips == hit.clips
     with pytest.raises(sound_source.SoundSpecError, match="no prefab"):
         sound_build.source_sounds(reader, sound_source.Source(bundle="b", prefab="Gone"), effects, {})
+
+
+def test_a_rebuild_keeps_the_sounds_of_the_live_pack(tmp_path):
+    from hp_assets.build import kept_sounds
+
+    assert kept_sounds(tmp_path) is None
+    section = {"file": "sounds.json", "count": 2}
+    (tmp_path / "manifest.json").write_text(json.dumps({"sounds": section}), encoding="utf-8")
+    # The index is gone: the section is not carried over.
+    assert kept_sounds(tmp_path) is None
+    (tmp_path / "sounds.json").write_text("{}", encoding="utf-8")
+    assert kept_sounds(tmp_path) == section

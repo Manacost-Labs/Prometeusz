@@ -61,6 +61,7 @@ serve the dot folders.
                "encoding": { "format": "webp", "quality": 85, "method": 4, "alphaQuality": 100 }, "size": [512, 776],
                "sizes": { "ru": { "…": [512, 774] } }, "count": { "ru": 0, "en": 0 }, "missing": { "ru": [], "en": [] },
                "cdnPlaceholder": ["BG24_Quest_Bob"],
+               "api": { "base": "https://api.hs-manacost.ru/v1/renders/", "size": 512, "cards": ["BG24_Quest_Bob"] },
                "composed": { "source": "composed:hand.minion.premium", "fit": { "ppu": 208.358, "x0": -1.22483,
                                                                               "top": 1.85869 },
                              "cards": ["TB_BaconUps_079"] } },
@@ -85,6 +86,8 @@ serve the dot folders.
             "count": { "ru": 0, "en": 0 }, "missingGlyphs": { "ru": {}, "en": {} } },
   "cards": "cards.json",
   "cardsSource": "hsjson:258741",
+  "cardsData": { "source": "manacost", "api": "https://api.hs-manacost.ru/v1", "cards": 12788, "unknown": 349,
+                 "changed": 0 },
   "cardFields": ["armor", "battlegroundsHero"],
   "fonts": { "numbers": { "file": "fonts/numbers.fnt", "sha256": "…", "glyphs": "0123456789+-,./kMB", "lineHeight": 0,
                           "page": { "file": "fonts/numbers.png", "w": 512, "h": 128, "sha256": "…" },
@@ -142,7 +145,7 @@ serve the dot folders.
   for those at once. Lossy WebP at quality 85, alpha lossless: 54 KB a card against 491 KB of the PNG original (q90:
   68 KB), the card text and gems not told apart from the original at 2x and 4x (P2c chose q90, P2h's pairs q85). Verify checks the pattern, the source
   form, a file or a `missing` entry for every such card and nothing else, `cdnPlaceholder` among the missing ones, and
-  each file's size (`size`, or `sizes` per language, within 4 px of 512x776).
+  each file's size (and `api`, below) (`size`, or `sizes` per language, within 4 px of 512x776).
   **Golden minions** (P2f) are not taken from HearthstoneJSON (its `bgs` has none; its `render` draws old ones as a
   Constructed card, often with old text): they are composed, `composed` = `{source, fit, cards}`. Each is drawn from
   the pack's own scene as the game's camera sees the golden hand card `actors["hand.minion.premium"]` (frame, portrait
@@ -191,6 +194,19 @@ serve the dot folders.
   from one HearthstoneJSON version, named by `cardsSource`: the client's build number once HearthstoneJSON has both
   locales of it, else `latest` for both (on a patch day; refetched when older than a day and replaced by the build's
   data as soon as HearthstoneJSON publishes it).
+- `cardsData`: where the names, texts and stats of `cards.json` and `standard/` come from. The build reads the
+  Manacost API (`https://api.hs-manacost.ru/v1/cards`, every page of 200 cards with `include=sources`, kept a day in
+  `.cache/manacost/catalog.json`) and lays it over HearthstoneJSON's lists of the client's build
+  (`hp_assets.manacost.overlay`): the name (a leading `[x]` and spaces cut), the text with its markup (`$6`, `#3`,
+  `{0}`, taken from the API's HearthstoneJSON source record, never from its display text, which has `$6` as `6`), the
+  cost, attack, health, armor and durability (a spell gets no stat it had none of: the API gives Spellstones armor and
+  health), the tavern tier and the golden/normal pair. Cards of the API the build's lists lack are left out
+  (`unknown`: cards of old builds the API keeps); cards and fields the API has not (enchantments, the skin parent)
+  stay HearthstoneJSON's. `changed` counts the cards whose values the API changed. When the API cannot be read the
+  build goes on with HearthstoneJSON's data and says so: `{"source": "hsjson", "error": "…"}`.
+  `renders.api` lists the cards of `renders.missing` the API has a 512 px render of (`/renders/<id>/normal_512.webp`,
+  a golden card's `golden_512.webp`); the player asks the API for those before the CDN and never for another card
+  (no request for a 404). The API's renders are in Russian. Verify checks `base` and that every card is missing.
 - `precompressed` (P2h; P2i adds the meshes): fnmatch patterns of the files that have a `.br` and a `.gz` beside them
   (`*` crosses folders). Every step writes them after its manifest; a copy that already unpacks to its file is kept,
   one without its file goes. Verify unpacks every copy to its file's very bytes and wants both copies of each file the
@@ -1407,7 +1423,8 @@ banner, Confirm, armor and health numbers).
 
 ## Sounds
 
-An optional section: a pack without it plays silently, and `hp_assets.build` does not make it. A separate step adds it
+An optional section: a pack without it plays silently, and `hp_assets.build` does not make it (a rebuild keeps
+the live pack's section while its `sounds.json` is there). A separate step adds it
 to a built pack (the scene must be in it, `scene/particles.json`):
 
 ```

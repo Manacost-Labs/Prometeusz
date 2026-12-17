@@ -116,3 +116,10 @@ def test_a_shared_picture_keeps_the_name_of_the_card_ranked_first():
     assert art.shared_files(by_key, known, lambda card: (card not in first, card)) == {"guid-a": "BGS_004",
                                                                                          "guid-b": "BGS_004"}
     assert art.shared_files(by_key, known) == {"guid-a": "AT_002", "guid-b": "AT_002"}
+
+
+def test_a_minion_keeps_its_spell_damage():
+    kobold = {"id": "CS2_142", "dbfId": 672, "name": "Kobold Geomancer", "type": "MINION", "cost": 2, "set": "CORE",
+              "spellDamage": 1, "mechanics": ["SPELLPOWER"]}
+    cards = standard.build_cards([kobold, {**kobold, "id": "CS2_189", "spellDamage": 0}], [], lambda _: None)
+    assert cards["CS2_142"]["spellDamage"] == 1 and "spellDamage" not in cards["CS2_189"]

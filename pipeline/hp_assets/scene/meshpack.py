@@ -1,7 +1,8 @@
-"""The scene's meshes as one file (`scene.meshPack`): a replay's first step reads about 200 of the 478 `scene/mesh/*.bin`,
-one request each; on a link with 40 ms of latency that was 2.3 s of the 5.6 s to the first picture. The pack file is
-every mesh of `scene.json` back to back (4.4 MB, about 1.5 MB as Brotli), one request, cached for every replay. The
-single files stay: a player older than the pack file and the effects that read one mesh late still use them.
+"""The scene's meshes as one file (`scene.meshPack`): a replay's first step reads about 200 of the 478
+`scene/mesh/*.bin`, one request each; on a link with 40 ms of latency that was 2.3 s of the 5.6 s to the first
+picture. The pack file is every mesh of `scene.json` back to back (4.4 MB, about 1.5 MB as Brotli), one request,
+cached for every replay. The single files stay: a player older than the pack file and the effects that read one
+mesh late still use them.
 
     python -I -m hp_assets.scene.meshpack <pack>/<build>
 

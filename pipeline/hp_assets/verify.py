@@ -17,6 +17,7 @@ from pathlib import Path
 
 from PIL import Image
 
+from hp_assets import manacost
 from hp_assets import sounds as sound_source
 from hp_assets import standard as standard_source
 from hp_assets.cards import NO_ARMOR
@@ -217,6 +218,14 @@ def check_renders(check: Check, renders: dict | None, cards: dict) -> dict:
     if (not isinstance(placeholders, list) or not all(isinstance(card, str) for card in placeholders)
             or not set(placeholders) <= all_missing):
         check.fail("renders.cdnPlaceholder names a card that is not missing a render")
+    api = renders.get("api")
+    if api is not None:
+        api_cards = api.get("cards") if isinstance(api, dict) else None
+        named = isinstance(api_cards, list) and all(isinstance(c, str) and CARD_ID.fullmatch(c) for c in api_cards)
+        if not named or not set(api_cards) <= all_missing:
+            check.fail("renders.api names a card that is not missing a render")
+        if not isinstance(api, dict) or api.get("base") != manacost.RENDER_BASE:
+            check.fail(f"renders.api base is not {manacost.RENDER_BASE}")
     return {"renders": ", ".join(f"{lang} {n}" for lang, n in counts.items()),
             "rendersComposed": len((composed or {}).get("cards", [])),
             "rendersMissing": ", ".join(f"{lang} {n}" for lang, n in missing_counts.items()),

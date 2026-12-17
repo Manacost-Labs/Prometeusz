@@ -29,10 +29,10 @@ from hp_assets.scene import layout as layout_source
 from hp_assets.scene import mecanim
 from hp_assets.scene.export import Instance, MissingObject, Part, Pool, PrefabWalker, texture_webp
 from hp_assets.scene.fsm import EASE_TYPES, fsm_json
+from hp_assets.scene.meshpack import mesh_pack
 from hp_assets.scene.particles import link_instances, particles_json
 from hp_assets.scene.portraits import portraits_json
 from hp_assets.scene.shaders import shaders_json
-from hp_assets.scene.meshpack import mesh_pack
 from hp_assets.scene.unity import Unity, load_cab_index, typetree_generator
 from hp_assets.scene.verify import SCENE_VERSION, clip_split
 

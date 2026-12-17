@@ -25,9 +25,10 @@ EXCLUDED_SETS = ("LETTUCE", "BATTLEGROUNDS", "TB", "MISSIONS", "TUTORIAL", "CRED
 TYPES = ("MINION", "SPELL", "WEAPON", "HERO", "HERO_POWER", "LOCATION")
 # HearthstoneJSON fields kept per card (when set): the hand card's gems and banners, the board's stats, the frame by
 # class, the rarity gem, the legendary dragon, the race plate, the Death Knight's rune banner (`runeCost`: {blood,
-# frost, unholy}, the runes set). `art` (the pack's file) is added by `build_cards`.
+# frost, unholy}, the runes set), a minion's Spell Damage (`spellDamage`: what the player adds to a spell's `$N` in a
+# replay that does not record the player's spell power). `art` (the pack's file) is added by `build_cards`.
 FIELDS = ("cost", "attack", "health", "durability", "armor", "rarity", "set", "cardClass", "classes", "mechanics",
-          "races", "spellSchool", "collectible", "elite", "techLevel", "runeCost")
+          "races", "spellSchool", "collectible", "elite", "techLevel", "runeCost", "spellDamage")
 
 
 def is_standard(card: dict) -> bool:

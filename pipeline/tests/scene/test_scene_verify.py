@@ -42,7 +42,8 @@ def test_a_consistent_scene_passes_and_lists_every_file(tmp_path):
     assert summary == {"sceneNodes": 12, "sceneMeshes": 3, "sceneMaterials": 3, "sceneTextures": 3, "clips": 1,
                        "emptyClips": [], "curvesWithoutKeys": 0, "clipFiles": 2, "fsms": 1, "animators": 0,
                        "animatorStates": 0, "statePoses": 0, "mecanimClips": 0, "nodesWithFewerMaterials": 0,
-                       "layoutCodeRecheck": False, "portraits": 0, "meshPack": 0, "effects": 0, "supers": 0, "particleSystems": 0,
+                       "layoutCodeRecheck": False, "portraits": 0, "meshPack": 0, "effects": 0, "supers": 0,
+                       "particleSystems": 0,
                        "particleTextures": 0, "particleTextureBytes": 0, "particleMeshes": 0, "particlesBytes": 34}
     files = {path.relative_to(tmp_path).as_posix() for path in tmp_path.rglob("*") if path.is_file()}
     assert check.listed == files  # the pack's "unlisted file" rule then covers scene/
@@ -416,6 +417,7 @@ def test_the_meshes_file_holds_every_mesh_at_its_place_and_is_listed(tmp_path):
 
     first = scene["meshes"][0]["file"]
     section["meshPack"]["index"][first] = [1, section["meshPack"]["index"][first][1]]
-    assert f"scene.meshPack: {first} differs from its place in {section['meshPack']['file']}" in problems_of(tmp_path, section)[0]
+    place = f"scene.meshPack: {first} differs from its place in {section['meshPack']['file']}"
+    assert place in problems_of(tmp_path, section)[0]
     del section["meshPack"]["index"][first]
     assert "scene.meshPack: index has 2 files, the scene 3" in problems_of(tmp_path, section)[0]

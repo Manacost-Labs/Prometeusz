@@ -27,6 +27,7 @@ from PIL import Image, ImageFont
 from hp_assets import art as art_source
 from hp_assets import cards as card_source
 from hp_assets import client as hs
+from hp_assets import manacost
 from hp_assets import standard as standard_source
 from hp_assets.census import load_index
 from hp_assets.extract import KeySpec, crop_image, find_object, load_keys, object_image
@@ -275,14 +276,28 @@ def build(client: hs.Client, out: Path, keys_file: Path, cache: Path, jobs: int,
     return manifest
 
 
+def kept_sounds(stage: Path) -> dict | None:
+    """The live pack's `sounds` section (`hp_assets.sounds.build`, a separate step) when its index is in the staged
+    copy: a rebuild keeps the sounds instead of leaving their files unlisted. Verify checks them as before."""
+    try:
+        section = json.loads((stage / "manifest.json").read_text(encoding="utf-8")).get("sounds")
+    except (OSError, ValueError):
+        return None
+    if not isinstance(section, dict) or not isinstance(section.get("file"), str):
+        return None
+    return section if (stage / section["file"]).is_file() else None
+
+
 def build_stage(client: hs.Client, stage: Path, keys_file: Path, cache: Path, jobs: int, fetch, client_art: bool,
                 wiki_dir: Path | None, guard) -> dict:
     raw_keys = tomllib.loads(keys_file.read_text(encoding="utf-8"))
+    sounds = kept_sounds(stage)
     entries = image_entries(stage, collect_images(client, load_keys(keys_file), wiki_dir, guard))
     remove_unlisted(stage / "ui", {Path(e["file"]).name for e in entries.values()})
     models = collect_models(client, stage, raw_keys, cache, jobs, guard)
     version = client.build.rsplit(".", 1)[-1]
     english, russian, cards_version = card_source.load_cards(cache / "hsjson", version, fetch)
+    english, russian, cards_data, catalog = manacost.with_catalog(english, russian, cache / "manacost", fetch)
     cards = card_source.build_cards(english, russian, client_card_tags(client, cache, guard))
     write_if_changed(stage / "cards.json", card_source.cards_json(cards))
     numbers = raw_keys["fonts"]["numbers"]
@@ -297,6 +312,9 @@ def build_stage(client: hs.Client, stage: Path, keys_file: Path, cache: Path, jo
     golden = GoldenRenders(stage, cards, art, card_texts({"enUS": english, "ruRU": russian}, cards), faces, strings)
     renders = build_renders(stage, cache, cards, cards_version, client.build, jobs, fetch, english=english, guard=guard,
                             golden=golden)
+    if renders is not None and catalog:
+        missing = set(renders.get("missing", {}).get("ru", [])) | set(renders.get("missing", {}).get("en", []))
+        renders["api"] = manacost.api_renders(catalog, missing)
     text = collect_text(stage, cards, faces, strings, guard)
 
     manifest = {
@@ -306,12 +324,14 @@ def build_stage(client: hs.Client, stage: Path, keys_file: Path, cache: Path, jo
         "images": entries,
         "models": models,
         "scene": scene,
+        **({"sounds": sounds} if sounds else {}),
         "flipbooks": {},
         "art": art,
         "renders": renders,
         "text": text,
         "cards": "cards.json",
         "cardsSource": f"hsjson:{cards_version}",
+        "cardsData": cards_data,
         "cardFields": list(card_source.HERO_FIELDS),
         "fonts": fonts,
         "standard": standard,
