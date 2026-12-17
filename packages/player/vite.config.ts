@@ -13,6 +13,19 @@ const sceneDir = resolve(process.env['HP_SCENE_DIR']
 const fixturesDir = resolve(fileURLToPath(new URL('../hpr/test/fixtures/', import.meta.url)));
 
 export default defineConfig({
+  // The build is app.html (the Hearthpulse app's page, docs/player.md "In the Hearthpulse app"): relative addresses,
+  // so it works under any path the app's local server or a site gives it.
+  base: './',
+  build: {
+    outDir: 'dist',
+    emptyOutDir: true,
+    sourcemap: false,
+    // One page; the scene is most of it and is needed at once.
+    chunkSizeWarningLimit: 1500,
+    rolldownOptions: {
+      input: { app: fileURLToPath(new URL('./app.html', import.meta.url)) },
+    },
+  },
   server: {
     port: 5173,
     proxy: {

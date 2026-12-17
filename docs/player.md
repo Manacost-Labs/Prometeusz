@@ -62,6 +62,25 @@ an element without a height gets a 16:9 board at its width. The layout follows t
 cardNames }`). Card names for captions: the pack's `cards.json` in the interface language, then the site's
 `cardNames` (Russian), then «Неизвестная карта».
 
+## In the Hearthpulse app: `app.html`
+
+`npm run build -w @hearthpulse/player` builds one page, `packages/player/dist/app.html`, with relative addresses
+(`base: './'`), so it works under any path a server gives it. The Hearthpulse app copies `dist/` next to itself,
+serves it on 127.0.0.1 together with the pack and the replay, and opens the page in its own window (WebView2 in WPF,
+`NativeWebView` in Avalonia) or in the system browser. The whole window is the player.
+
+| Query | Meaning | Default |
+|---|---|---|
+| `src` | the replay (`.hpr`, text or gzip) | none: the "no replay" state |
+| `assets` | the pack's folder (with `current.json`) | `replay-assets/` beside the page |
+| `lang` | `ru` / `en` | `ru` |
+| `step` | the step to open on, from 0 | 0 |
+| `autoplay` | `1` plays at once | off |
+| `cdn` | a folder that serves the card pictures | the CDN |
+
+Every address must be of the page's own host; an address of another origin, or a folder with `..`, is ignored
+(`src/app-query.ts`), so a link cannot make the page load from elsewhere.
+
 ## Loading and states
 
 Sizes come first: a picked file by its size, an answer by its `Content-Length` and then by the bytes read so far (the

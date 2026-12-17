@@ -1153,3 +1153,16 @@
     transform: none;
   }
 }
+
+/* The page of the Hearthpulse app (app.html): the whole window is the player. */
+.hp-app {
+  margin: 0;
+  height: 100vh;
+  overflow: hidden;
+  background: var(--hp-stage, #140d08);
+}
+
+.hp-app__player {
+  width: 100vw;
+  height: 100vh;
+}

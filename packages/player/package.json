@@ -12,7 +12,8 @@
     "dev": "vite",
     "check": "tsc -p tsconfig.json && eslint . --max-warnings 0 && vitest run",
     "test": "vitest run",
-    "shots": "playwright test"
+    "shots": "playwright test",
+    "build": "vite build"
   },
   "dependencies": {
     "@hearthpulse/hpr": "*",
