@@ -798,16 +798,40 @@ names the board and the cards came, and the kit then has `std:board` (a scene se
 The player passes `standard/text.<lang>.json` as `SceneOptions.standardText`; `ReplayScene.endScreen` says that the
 last step draws the victory or defeat screen (the player then leaves its result card out).
 
-Not done (P4t): the client's own curved name banner (the name lies flat on it), the race plate, the DK runes, the dual
-class frames (one class's), golden hero powers, the quest's progress,
-the location's doors by its cooldown, the hand cards' hover lift, the weapon's sheath animation (doors shown or not),
-the secret's birth and the card's own spells.
+Done since (P4t fidelity):
+
+| Item | Where | Source | Timing |
+|---|---|---|---|
+| Golden hero power | pipeline `scene.toml` `std.hero.power.premium` (prefab `Card_Play_HeroPower_Premium`), `std:heroPower:premium`, `premiumOr` in `StdPowerActor` | the client's prefab, PREMIUM of the replay | none: stepped with the snapshot; the plain actor while the pack has no premium one (needs a pack rebuild) |
+| Golden location | `std:location:premium`, `StdLocationActor` | the client's prefab, PREMIUM | stepped |
+| Location doors by cooldown | `constructedContexts` `cooling`: a location `Use`d is cooling until its side's next `TurnStart` (the replay has no cooldown or EXHAUSTED tag; the rule is the game's); `Obj.used`; `locationDoor` shows the `DoorClosed*` meshes while cooling, the `DoorOpen*` ones otherwise | the client's prefab meshes (names to check against `scene.json` once the pack has it) | stepped (no door clip in the pack yet) |
+| DK rune costs | pipeline `standard.py` `runeCost` (empty runes dropped) in `standard/cards.json` | HearthstoneJSON | not drawn yet (see below) |
+| CN-3 weapon summon | `fx.ts`: `std.weapon.summon` / `.opponent` as a weapon first shows | the pack's particles | at the weapon's first track (0 without one) |
+
+Not done (P4t), and the data each needs:
+
+- The secret's birth: the `Birth` state of the secret actors' FSM (`fsm.json` `actor:std.secret.*`) with its clips; the
+  pack being built has no `scene.json`/`fsm.json` yet.
+- The weapon's sheath animation: the door motion of `std.weapon`'s `Sheathe_meshes` (the sheathe/unsheathe spell's FSM
+  and clips). Until then the doors are stepped by `used` as before; no motion is invented.
+- The quest's progress: the replay has no QUEST_PROGRESS / QUEST_PROGRESS_TOTAL; the recorder would need to keep them.
+- The race plate and the DK runes on hand cards: the hand prefab hides `RacePlate_mesh`, `Multi_RacePlate_mesh` and
+  `RuneBanner`; drawing them needs the race UberText node path of the hand prefab (a text style in the pipeline) and the
+  GLOBAL_RACE_* client strings, and the rune icons' meshes in `scene.json`.
+- Dual class frames: `cardFrames.kinds[kind].dualClass` is keyed by one class (`Card_InHand_<Kind>_<Class>_DualClass`);
+  how the two classes combine is in the shaders `UnlitTextureDualClass` / `UnlitDualClassTextureTint`, whose second
+  class's parameters are not exported.
+- The curved name banner: the name UberText's `renderOn` curve mesh of the hand prefab (not exported; the name still lies
+  flat).
+- CN-3 others: `std.hero.win`, `std.fatigue.death`, `std.hero.fatigue` are in the pack but not bound.
+- The hand cards' hover lift (left out by choice) and the card's own spells.
 
 Tests: `test/standard.test.ts` — the board, heroes, hero powers, decks, mana, the end turn button; card backs without
 ids and a secret's class; the mulligan's banner and X; Your Turn on our turn only; a hand card's look and glow; a used
 hero power turned over; the end screen; `sceneAt(timeline, duration)` = snapshot on every step of the synthetic game
 and, with `HP_OWNER_REPLAYS` (and `HP_ASSETS_DIR` for P2l's cards), of the owner's games with their effects; the
-templates asked for; the deck's thickness; the card text's runs; the effects of the synthetic game.
+templates asked for; the deck's thickness; the card text's runs; the effects of the synthetic game; the premium or plain
+template of a golden piece; a location's doors and its cooldown; the weapon summon effect.
 
 ## Dev page and shots
 
