@@ -7,7 +7,7 @@ import { gunzipSync } from 'node:zlib';
 import { parseReplay, type CnReplay, type CnStep } from '@hearthpulse/hpr';
 import { describe, expect, it } from 'vitest';
 import { sceneAt, type Timeline } from '../src/choreo.ts';
-import { deckState, cardTextRuns, doorPoseInto, locationDoor, planarUv, premiumOr, SECRET_BIRTH_CLIP, secretBirthInto, SHEATH_CLIPS, STD_CLIP_INSTANCES, type DoorPose } from '../src/constructed/actors.ts';
+import { deckState, cardTextRuns, doorPoseInto, locationDoor, planarUv, premiumOr, SECRET_BIRTH_CLIP, SECRET_SHEATH_CLIPS, secretBirthInto, secretSheathInto, SHEATH_CLIPS, STD_CLIP_INSTANCES, type DoorPose } from '../src/constructed/actors.ts';
 import { choreographConstructed, CN_MS } from '../src/constructed/choreo.ts';
 import type { Clip } from '../src/screens/clips.ts';
 import { makeMaterial, MASK_UV2_WORLD, type MatDef, type TexRef } from '../src/render/materials.ts';
@@ -390,6 +390,35 @@ describe('the weapon\'s sheath doors', () => {
     // One already by the hero is not born again.
     const again = choreographConstructed(next, step, next);
     expect(again.tracks.some(t => t.key === 'sx' && t.prop === 'summon')).toBe(false);
+  });
+
+  it('a secret\'s sheath: drawn by the clip\'s switch, the node hops between, at rest without the clip', () => {
+    const on: Clip = {
+      name: SECRET_SHEATH_CLIPS.on, length: 0.5, curves: [
+        { path: '', prop: 'scale', keys: [{ t: 0, v: [1, 1, 1] }, { t: 0.25, v: [2, 2, 2] }, { t: 0.5, v: [1, 1, 1] }] },
+        { path: 'Card_InPlay_Secret_Sheath', prop: 'float', attr: 'm_IsActive', keys: [{ t: 0, v: [0] }, { t: 0.25, v: [1] }] },
+      ],
+    };
+    const m = new THREE.Matrix4(), sc = new THREE.Vector3();
+    expect(secretSheathInto(on, true, 0.2, m)).toBe(false);
+    expect(secretSheathInto(on, true, 0.5, m)).toBe(true);
+    m.decompose(new THREE.Vector3(), new THREE.Quaternion(), sc);
+    expect(sc.x).toBeCloseTo(2, 5);
+    expect(secretSheathInto(on, true, 1, m)).toBe(true);
+    expect(m.equals(new THREE.Matrix4())).toBe(true);
+    expect(secretSheathInto(undefined, false, 0, m)).toBe(false);
+    expect(secretSheathInto(undefined, true, 1, m)).toBe(true);
+  });
+
+  it('a secret sheathed in its side\'s turn, its sheath going on as the turn starts', () => {
+    const game0 = constructed(readFileSync(new URL('../../hpr/test/fixtures/synthetic-constructed.hpr', import.meta.url), 'utf8'));
+    const steps = new ConstructedScenes(game0, undefined, look);
+    const at = game0.steps.findIndex(s => s.frame.kind === 'TurnStart' && s.frame.active === 'O');
+    expect(at).toBeGreaterThan(0);
+    const sec = (sheath: number): Obj => ({ ...blank('sx', 'secret', [0, 0, 0], 1), side: 'O', look: 'std:secret:mage', used: sheath === 1, sheath });
+    const withSec = (i: number, sheath: number): SceneState => ({ ...steps.snapshot(i), objects: { ...steps.snapshot(i).objects, sx: sec(sheath) } });
+    const tl = choreographConstructed(withSec(at - 1, 0), game0.steps[at] as CnStep, withSec(at, 1));
+    expect(tl.tracks.find(t => t.key === 'sx' && t.prop === 'sheath')).toMatchObject({ dur: CN_MS.secretSheathOn, from: 0, to: 1 });
   });
 
   it('the snapshot: shut outside its side\'s turn, open in it', () => {

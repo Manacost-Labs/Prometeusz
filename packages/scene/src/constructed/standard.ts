@@ -100,11 +100,16 @@ export function snapshotStandard(frame: CnFrame, ctx: CnContext, std: StdLook): 
     const deck = frame.players[side].deck;
     put({ ...blank(`cn:deck:${side}`, 'deck', STD.deck[side], 1), side, attack: deck });
   }
-  // Secrets round the portrait: ours face up, the opponent's by their hero's class (no card id).
+  // Secrets round the portrait: ours face up, the opponent's by their hero's class (no card id). Sheathed in their
+  // side's turn, when they cannot go off (the client's Idle and Death states, `used` the way it goes).
   for (const side of ['L', 'O'] as const) {
     const secrets = of(side, 'SECRET');
+    const sheathed = frame.active === side;
     secrets.forEach((c, i) => {
-      put({ ...cardObj(c, 'secret', stdSecret(side, i, secrets.length), 1, cards), look: secretLook(c, std, heroClass[side]) });
+      put({
+        ...cardObj(c, 'secret', stdSecret(side, i, secrets.length), 1, cards), look: secretLook(c, std, heroClass[side]),
+        used: sheathed, sheath: sheathed ? 1 : 0,
+      });
     });
   }
 

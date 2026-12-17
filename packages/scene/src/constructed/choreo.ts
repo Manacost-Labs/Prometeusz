@@ -52,6 +52,9 @@ export const CN_MS = {
   unsheathe: 333,
   /** A secret's birth: the length of the client's `Secret_SpawnIn` clip (0.55 s) on its node. */
   secretBirth: 550,
+  /** A secret's sheath going on and off: the client's `Secret_SheathOn` (0.5 s) and `Secret_SheathOff` (0.333 s). */
+  secretSheathOn: 500,
+  secretSheathOff: 333,
 } as const;
 
 /** Of a Constructed step, which card is which side's (for a drawn card's deck). */
@@ -260,14 +263,15 @@ export function choreographConstructed(prev: SceneState, step: CnStep, next: Sce
       break;
   }
 
-  // A weapon's doors as its side's turn ends or starts: closing (`used` from the start) or opening (`used` off at once,
-  // so the opening clip plays), linear in the clip's time.
+  // A weapon's doors and a secret's sheath as its side's turn ends or starts: closing (`used` from the start) or
+  // opening (`used` off at once, so the opening clip plays), linear in the clip's time.
   for (const [key, z] of Object.entries(next.objects)) {
     const a = prev.objects[key];
-    if (!a || z.kind !== 'weapon' || a.sheath === z.sheath) continue;
+    if (!a || (z.kind !== 'weapon' && z.kind !== 'secret') || a.kind !== z.kind || a.sheath === z.sheath) continue;
     const closing = z.sheath > a.sheath;
+    const ms = z.kind === 'weapon' ? (closing ? CN_MS.sheathe : CN_MS.unsheathe) : (closing ? CN_MS.secretSheathOn : CN_MS.secretSheathOff);
     b.add(key, 'used', 0, 0, a.used, z.used, 'step', 'main');
-    b.add(key, 'sheath', 0, closing ? CN_MS.sheathe : CN_MS.unsheathe, a.sheath, z.sheath, 'linear', 'main');
+    b.add(key, 'sheath', 0, ms, a.sheath, z.sheath, 'linear', 'main');
   }
 
   // A secret's birth as it comes to the hero (ours as its card lands, the opponent's at the play): its clip from the

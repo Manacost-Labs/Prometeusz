@@ -122,12 +122,19 @@ class StdPowerActor extends Actor {
 
 /**
  * The prefab instances whose clips the standard actors play (`loadInstanceClips`): the weapon's sheath doors, a
- * secret's birth (`Secret_SpawnIn` is one clip for every class; the wanderer's instance is the smallest with it).
+ * secret's birth and sheath (`Secret_SpawnIn`, `Secret_SheathOn`/`Off` are one clip each for every class with them;
+ * the mage's instance has all three, the wanderer has no sheath).
  */
-export const STD_CLIP_INSTANCES = ['actors.std.weapon', 'actors.std.secret.wanderer'] as const;
+export const STD_CLIP_INSTANCES = ['actors.std.weapon', 'actors.std.secret.mage'] as const;
 
 /** A secret's birth: the client's clip on its `Card_InPlay_Secret` node (the FSM's Birth plays it), 0.55 s. */
 export const SECRET_BIRTH_CLIP = 'Secret_SpawnIn';
+
+/**
+ * A secret's sheath going on and off: the client's clips on its node (the FSM's Idle and Death states play them):
+ * a hop of the node, and `Card_InPlay_Secret_Sheath` switched on (at 0.25 of 0.5 s) or off (at 0.167 of 0.333 s).
+ */
+export const SECRET_SHEATH_CLIPS = { on: 'Secret_SheathOn', off: 'Secret_SheathOff' } as const;
 
 const BIRTH_P = [0, 0, 0];
 const BIRTH_R = [0, 0, 0, 1];
@@ -159,6 +166,25 @@ export function secretBirthInto(clip: Clip | undefined, left: number, out: THREE
   if (!clip || l <= 0) return out;
   rootPoseAt(clip, clip.length, birthEnd).invert();
   return rootPoseAt(clip, (1 - l) * clip.length, out).multiply(birthEnd);
+}
+
+const SHEATH_FLAG = [1];
+
+/**
+ * A secret's sheath at `sheath` (0 off, 1 on), going on while `used` else off, by `clip` (the one going that way):
+ * the clip's change to its node into `out` (none at rest or without the clip), and whether the sheath is drawn (the
+ * clip's `m_IsActive` on `Card_InPlay_Secret_Sheath`; without the clip, on from half way).
+ */
+export function secretSheathInto(clip: Clip | undefined, used: boolean, sheath: number, out: THREE.Matrix4): boolean {
+  out.identity();
+  const s = Math.min(Math.max(sheath, 0), 1);
+  const done = used ? s : 1 - s;
+  if (!clip || done >= 1) return s >= 0.5;
+  const t = done * clip.length;
+  rootPoseAt(clip, clip.length, birthEnd).invert();
+  rootPoseAt(clip, t, out).multiply(birthEnd);
+  const flag = clip.curves.find((c) => c.prop === 'float' && c.attr === 'm_IsActive' && c.path.endsWith('Card_InPlay_Secret_Sheath'));
+  return flag ? (sample(flag.keys, t, SHEATH_FLAG)[0] ?? 0) >= 0.5 : s >= 0.5;
 }
 
 /** The weapon's doors closing (`used`) and opening: the client's clips on `Sheathe_meshes` (clips.json). */
@@ -347,7 +373,8 @@ class StdLocationActor extends Actor {
 
 /**
  * A secret by its class, a quest or a sigil (`Obj.look`: its template). A secret is born by its clip (`Obj.summon`: the
- * share of the birth left): its `Card_InPlay_Secret` node's meshes move by the clip's change about that node.
+ * share of the birth left): its `Card_InPlay_Secret` node's meshes move by the clip's change about that node. Its
+ * sheath (`Obj.sheath`) is on in its side's turn, when it cannot go off, and hops on and off by the client's clips.
  */
 class StdSecretActor extends Actor {
   private built = '';
@@ -356,6 +383,8 @@ class StdSecretActor extends Actor {
   private node: THREE.Matrix4 | null = null;
   private readonly nodeInv = new THREE.Matrix4();
   private readonly turn = new THREE.Matrix4();
+  private readonly hop = new THREE.Matrix4();
+  private sheaths: THREE.Object3D[] = [];
 
   constructor(ctx: ActorContext) {
     super('secret', ctx);
@@ -374,11 +403,14 @@ class StdSecretActor extends Actor {
       this.born = this.group.children
         .filter((m) => m.name.includes('/Card_InPlay_Secret/'))
         .map((mesh) => ({ mesh, rest: mesh.matrix.clone() }));
+      this.sheaths = this.group.children.filter((m) => m.name.includes('/Card_InPlay_Secret_Sheath'));
     }
+    const shown = secretSheathInto(this.ctx.clip?.(o.used ? SECRET_SHEATH_CLIPS.on : SECRET_SHEATH_CLIPS.off), o.used, o.sheath, this.hop);
+    for (const m of this.sheaths) m.visible = shown;
     if (!this.node) return;
-    // The node's change in the actor's space: N · Δ · N⁻¹, before each mesh's place at rest.
+    // The node's change in the actor's space: N · Δ · N⁻¹, before each mesh's place at rest (the birth, then the hop).
     secretBirthInto(this.ctx.clip?.(SECRET_BIRTH_CLIP), o.summon, this.turn);
-    this.turn.premultiply(this.node).multiply(this.nodeInv);
+    this.turn.multiply(this.hop).premultiply(this.node).multiply(this.nodeInv);
     for (const b of this.born) b.mesh.matrix.multiplyMatrices(this.turn, b.rest);
   }
 }
