@@ -346,7 +346,7 @@ def build_stage(client: hs.Client, stage: Path, keys_file: Path, cache: Path, jo
         missing = set(renders.get("missing", {}).get("ru", [])) | set(renders.get("missing", {}).get("en", []))
         renders["api"] = manacost.api_renders(catalog, missing)
     text = collect_text(stage, cards, faces, strings, guard)
-    words = standard_words.write(stage, faces, cache, jobs, guard)  # P2w
+    words = standard_words.write(stage, faces, cache, jobs, guard, strings=strings)  # P2w
     if words:
         standard = {**standard, "words": words}
 

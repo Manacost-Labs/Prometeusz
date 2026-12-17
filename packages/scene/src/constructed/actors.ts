@@ -897,14 +897,26 @@ function wordsColour(c: readonly number[]): THREE.Color {
   return new THREE.Color(c[0] ?? 1, c[1] ?? 1, c[2] ?? 1);
 }
 
+/**
+ * The share of the text's box a minion with a race writes in (`WordsKind.text.raced`, from its top: the race plate
+ * takes the rest, the UberText's underwear); 1 without a race or for a pack without it.
+ */
+export function textShare(w: Pick<CardWords['layout'], 'text'>, races: number): number {
+  const r = w.text.raced;
+  return races > 0 && typeof r === 'number' && r > 0 && r < 1 ? r : 1;
+}
+
 /** A mesh showing one part of a words picture: on the name's strip, or on a plane of its `UberText`'s box. */
-function wordsMesh(geo: THREE.BufferGeometry, at: THREE.Matrix4, w: CardWords, part: 'name' | 'text', fade: { value: number }): THREE.Mesh {
-  const l = w.layout[part];
-  const fill = part === 'name' ? wordsRect(w.layout.name.fill, w.layout.size) : new THREE.Vector4(0, 0, 0, 0);
+function wordsMesh(geo: THREE.BufferGeometry, at: THREE.Matrix4, w: CardWords, part: 'name' | 'text' | 'race' | 'multiRace', fade: { value: number }, share = 1): THREE.Mesh {
+  const l = part === 'race' || part === 'multiRace' ? w.layout[part] ?? w.layout.name : w.layout[part];
+  const outlined = 'fill' in l ? l : null;
+  const fill = outlined ? wordsRect(outlined.fill, w.layout.size) : new THREE.Vector4(0, 0, 0, 0);
+  const shape = wordsRect(l.shape, w.layout.size);
+  shape.w *= share;
   const mat = new THREE.ShaderMaterial({
     uniforms: {
-      map: { value: w.texture }, uFade: fade, uShape: { value: wordsRect(l.shape, w.layout.size) }, uFill: { value: fill },
-      uColour: { value: wordsColour(l.colour) }, uOutline: { value: wordsColour(part === 'name' ? w.layout.name.outline : l.colour) },
+      map: { value: w.texture }, uFade: fade, uShape: { value: shape }, uFill: { value: fill },
+      uColour: { value: wordsColour(l.colour) }, uOutline: { value: wordsColour(outlined ? outlined.outline : l.colour) },
     },
     vertexShader: WORDS_VERT, fragmentShader: WORDS_FRAG,
     transparent: true, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4,
@@ -914,6 +926,33 @@ function wordsMesh(geo: THREE.BufferGeometry, at: THREE.Matrix4, w: CardWords, p
   mesh.matrix.copy(at);
   mesh.renderOrder = 3_700_000;
   return mesh;
+}
+
+/** A card's race plates and runes (`ActorContext.cardMarks`). */
+export interface CardMarks { races: number; runes: readonly number[] }
+
+/**
+ * Whether a hand card shows a part of its race plates or rune banner (the prefab hides them, the client's `Actor`
+ * shows them by the card): `RacePlate_mesh` for one race, `Multi_RacePlate_mesh` for two; the rune banner for a card
+ * with runes, with the one slot set (`CardRuneBanner.m_runeSlotVisuals`) that holds as many runes as the card has.
+ * Other parts: true.
+ */
+export function handMark(path: string, marks: CardMarks, runes: Template['runes']): boolean {
+  if (path.endsWith('/RacePlate_mesh')) return marks.races === 1;
+  if (path.endsWith('/Multi_RacePlate_mesh')) return marks.races >= 2;
+  if (!path.includes('/RuneBanner/')) return true;
+  if (marks.runes.length === 0) return false;
+  if (!path.includes('/RuneLayouts/')) return true;
+  const slot = runes?.[path];
+  return slot !== undefined && slot.count === marks.runes.length;
+}
+
+/** The material of a shown rune slot: its rune's type (`runeList` order: blood, frost, unholy); null for other parts. */
+export function runeMat(path: string, list: readonly number[], runes: Template['runes']): MatDef | null {
+  const slot = runes?.[path];
+  if (!slot || slot.count !== list.length) return null;
+  const type = list[slot.index];
+  return type === undefined ? null : slot.mats[type] ?? null;
 }
 
 /** The frame textures of a hand card's class (`cardFrames`): what replaces the prefab's own in every material. */
@@ -968,8 +1007,16 @@ class StdCardActor extends Actor {
   private name: { mesh: THREE.Mesh; owned: { dispose(): void }[] } | null = null;
   /** The card's words picture in the client's fonts (P2w), null until it has arrived or without one. */
   private words: CardWords | null = null;
+  /** The race plate's words, from the words picture. */
+  private race: { mesh: THREE.Mesh; owned: { dispose(): void }[] } | null = null;
+  /** The card's races and runes (`cardMarks`): its plates, and the text's share of its box. */
+  private marks: CardMarks = { races: 0, runes: [] };
 
   private clear(): void {
+    this.race?.mesh.removeFromParent();
+    for (const d of this.race?.owned ?? []) d.dispose();
+    this.race = null;
+    this.marks = { races: 0, runes: [] };
     this.group?.removeFromParent();
     this.group = null;
     for (const m of this.mats.splice(0)) m.dispose();
@@ -1032,7 +1079,29 @@ class StdCardActor extends Actor {
     if (!w || w.texture === this.words?.texture) return;
     this.words = w;
     this.setName(cardId);
+    this.setRace();
     this.dropText();
+  }
+
+  /**
+   * The race plate's words (P2w: the client's race names in the card's picture) on the plate's `UberText` plane:
+   * `RaceUberText` for one race, `Multi_RaceUberText` for two (a line each). None until the picture has arrived.
+   */
+  private setRace(): void {
+    this.race?.mesh.removeFromParent();
+    for (const d of this.race?.owned ?? []) d.dispose();
+    this.race = null;
+    const g = this.group;
+    const w = this.words;
+    if (!g || !w || this.marks.races === 0) return;
+    const part = this.marks.races > 1 ? 'multiRace' : 'race';
+    const l = w.layout[part];
+    const at = this.template(this.formTemplate)?.anchors[part === 'race' ? 'RaceUberText' : 'MultiRaceUberText'];
+    if (!l || !at) return;
+    const geo = new THREE.PlaneGeometry(l.box[0], l.box[1]);
+    const mesh = wordsMesh(geo, at, w, part, this.fx.fade);
+    g.add(mesh);
+    this.race = { mesh, owned: [mesh.material as THREE.Material, geo] };
   }
 
   /**
@@ -1050,8 +1119,11 @@ class StdCardActor extends Actor {
     if (!g || key === (this.text?.shown ?? '')) return;
     this.dropText();
     if (printed && this.words) {
-      const geo = new THREE.PlaneGeometry(this.words.layout.text.box[0], this.words.layout.text.box[1]);
-      const mesh = wordsMesh(geo, at, this.words, 'text', this.fx.fade);
+      // A minion with a race writes in the top of the box (the plate's underwear): a plane of that share, at the top.
+      const share = textShare(this.words.layout, this.marks.races);
+      const [bw, bh] = this.words.layout.text.box;
+      const geo = new THREE.PlaneGeometry(bw, bh * share).translate(0, (bh * (1 - share)) / 2, 0);
+      const mesh = wordsMesh(geo, at, this.words, 'text', this.fx.fade, share);
       g.add(mesh);
       this.text = { mesh, shown: key, owned: [mesh.material as THREE.Material, geo] };
       return;
@@ -1110,10 +1182,15 @@ class StdCardActor extends Actor {
     const gemId = look.rarity && look.rarity !== 'FREE' ? this.ctx.kit.section?.rarityGems?.[look.rarity] : undefined;
     const gem = gemId ? this.ctx.kit.poolMaterial?.(gemId) ?? null : null;
     const dragon = look.elite || look.rarity === 'LEGENDARY';
+    const marks = this.ctx.cardMarks?.(f.cardId) ?? { races: 0, runes: [] };
+    // Only a minion's prefab has the race plates: another type's races (none in 37.2) have no plate nor words.
+    this.marks = look.type === 'MINION' ? marks : { races: 0, runes: marks.runes };
     const parts = t.parts.flatMap((p): Part[] => {
       if (p.name.endsWith('/Unique_Ally_Dragon') && !dragon) return [];
       if ((p.name.endsWith('/RarityGem') || p.name.endsWith('/RarityGemFrame')) && !gem) return [];
-      const mats = p.name.endsWith('/RarityGem') && gem ? p.mats.map(() => gem) : swap ? p.mats.map(swap) : p.mats;
+      if (!handMark(p.name, this.marks, t.runes)) return [];
+      const rune = runeMat(p.name, this.marks.runes, t.runes);
+      const mats = rune ? p.mats.map(() => rune) : p.name.endsWith('/RarityGem') && gem ? p.mats.map(() => gem) : swap ? p.mats.map(swap) : p.mats;
       return [{ ...p, mats }];
     });
     const g = new THREE.Group();
@@ -1132,6 +1209,7 @@ class StdCardActor extends Actor {
     this.formTemplate = f.template;
     this.words = this.ctx.words?.(f.cardId, look.type) ?? null;
     this.setName(f.cardId);
+    this.setRace();
     this.setText(f.cardId, look.live);
   }
 

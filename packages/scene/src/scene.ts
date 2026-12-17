@@ -7,7 +7,7 @@ import { boardTurnAt, choreograph, crossfadeAlpha, receives, sceneAt, type Timel
 import { cardAt, hasHeroCard, pointedAt, type CardSpot } from './hit.ts';
 import { marks as marksOf, type Mark } from './marks.ts';
 import { ConstructedScenes } from './constructed/steps.ts';
-import { ART_MARK, artBox, cardTypes, constructedPack, hasStandardBoard, retiredOut, standardArt, standardBook, type StandardCards, type StandardText, type TexturePack } from './constructed/looks.ts';
+import { ART_MARK, artBox, cardTypes, constructedPack, hasStandardBoard, retiredOut, runeList, standardArt, standardBook, type StandardCards, type StandardText, type TexturePack } from './constructed/looks.ts';
 import { readLook, stdLook, stdProbes, stdTemplatesOf } from './constructed/standard.ts';
 import type { StdLook } from './constructed/snapshot.ts';
 import { STD_CLIP_INSTANCES, stdActor } from './constructed/actors.ts';
@@ -829,6 +829,7 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
       clip: (name: string) => stdClips.get(name),
       cardName: (id: string) => standard[id]?.name?.[o.lang] ?? standard[id]?.name?.ru ?? '',
       cardText: (id: string) => stdText[id] ?? null,
+      cardMarks: (id: string) => ({ races: standard[id]?.races?.length ?? 0, runes: runeList(standard[id]?.runeCost) }),
       upload: (t: THREE.Texture) => { if (!released) upload(t); },
       words: (id: string, type: string) => {
         const layout = pack.words?.layout[o.lang]?.[type];

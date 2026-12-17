@@ -28,6 +28,49 @@ def test_sheet_stacks_the_name_twice_then_the_text():
     assert layout["name"]["outline"] == [0.0, 0.0, 0.0, 1.0]
 
 
+def minion() -> words.Kind:
+    k = kind()
+    plate = lambda h: SimpleNamespace(box=(0.85, h), fill=(1.0, 1.0, 1.0, 1.0), outline=(0.08, 0.06, 0.04, 1.0))  # noqa: E731
+    k.race, k.multi, k.underwear = plate(0.17), plate(0.27), 0.17
+    return k
+
+
+def test_a_minion_s_sheet_adds_the_race_strip_under_the_text():
+    k = minion()
+    (nw, nh), (tw, th) = k.size("name"), k.size("text")
+    rh, mh = k.size("race")[1], k.size("multi")[1]
+    assert k.strip() == max(rh, mh) == mh
+    assert k.sheet() == (max(nw, tw), 2 * nh + th + 2 * mh)
+    layout = words.section_layout(k)
+    top = 2 * nh + th
+    assert layout["race"]["shape"] == [0, top, k.size("race")[0], rh]
+    assert layout["race"]["fill"] == [0, top + mh, k.size("race")[0], rh]
+    assert layout["multiRace"]["fill"] == [0, top + mh, k.size("multi")[0], mh]
+    assert layout["multiRace"]["box"] == [0.85, 0.27]
+    assert layout["text"]["raced"] == 0.83
+    assert "race" not in words.section_layout(kind()) and "raced" not in words.section_layout(kind())["text"]
+
+
+def test_the_text_box_keeps_its_bottom_for_the_race_plate():
+    k = minion()
+    assert words.text_box(k, []) == (1.95, 0.87)
+    assert words.text_box(k, ["Beast"]) == (1.95, 0.87 * 0.83)
+    assert words.text_box(kind(), ["Beast"]) == (1.95, 0.87)
+
+
+def test_race_names_come_from_the_client_strings_a_line_each():
+    strings = {"GLOBAL_RACE_PET": "P", "GLOBAL_RACE_UNDEAD": "U"}
+    assert words.race_tags({"A": {"races": ["BEAST"]}, "B": {"races": ["UNDEAD", "DRAGON"]}, "C": {}}) == {
+        "GLOBAL_RACE_PET", "GLOBAL_RACE_UNDEAD", "GLOBAL_RACE_DRAGON"}
+    assert words.race_names(["BEAST", "UNDEAD", "DRAGON"], strings) == ["P", "U", "Dragon"]
+    assert words.race_text(["U", "D"]) == "U\nD"
+
+
+def test_the_stamp_changes_with_the_races_and_keeps_older_stamps():
+    assert words.stamp("k", "n", "t") == words.stamp("k", "n", "t", [])
+    assert words.stamp("k", "n", "t", ["U"]) != words.stamp("k", "n", "t")
+
+
 def test_boxed_centres_and_cuts_what_overflows():
     picture = Image.new("RGBA", (10, 4), (255, 255, 255, 255))
     small = words.boxed(picture, 1 / words.UNIT, (20, 10))

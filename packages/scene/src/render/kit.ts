@@ -48,7 +48,14 @@ export interface Template {
    * its UVs span the name's box. None for a card whose name lies flat (the weapon).
    */
   strip?: { geometry: THREE.BufferGeometry; matrix: THREE.Matrix4 };
+  /**
+   * A hand card's rune slots (`CardRuneBanner`), by the rune's node path: how many runes its slot set holds, its place
+   * in the set, its material by rune type (`Rune.m_runeAssetTable`: 1 blood, 2 frost, 3 unholy).
+   */
+  runes?: Readonly<Record<string, RuneSlot>>;
 }
+
+export interface RuneSlot { count: number; index: number; mats: Readonly<Record<number, MatDef>> }
 
 /**
  * An `UberText` node by the pack's data (docs/assets.md "Text pictures"): its matrix (the text's XY plane, its rotation

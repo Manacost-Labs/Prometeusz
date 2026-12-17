@@ -87,12 +87,15 @@ READ_BEHAVIOURS = {
     # progress, the secret banner and the hero's damage splat
     "ManaCrystalMgr", "ManaCounter", "CardBackDeckDisplay", "WeaponSocketMgr", "CardBack", "Board",
     "QuestController", "Secret", "DamageSplatSpell", "TurnStartIndicator", "CardColorSwitcher",
+    # the Death Knight's rune banner on the hand card: its slot sets (one, two, three runes), each slot's runes and
+    # each rune's material per rune type (`m_runeAssetTable`, `MATERIAL_REFERENCES`)
+    "CardRuneBanner", "RuneSlotVisual", "Rune",
 }
 # Behaviours whose material references go into the pool (`{"material": id}`) instead of a label: the scene draws them.
 # HighlightState: the outline material of each actor state; the attacker in Battlegrounds combat wears state 47,
 # HighlightAutoAttackingInPlay (the red outline of video 842-880 s, P2i). P2l: the card back's material (the deck, the
 # hidden cards) and the temporary mana crystal's.
-MATERIAL_REFERENCES = {"HighlightState", "CardBack", "ManaCrystalMgr"}
+MATERIAL_REFERENCES = {"HighlightState", "CardBack", "ManaCrystalMgr", "Rune"}
 # P2l: behaviours whose texture references go into the pool (`{"texture": id}`): the card back's texture, the
 # overloaded crystal's red texture.
 TEXTURE_REFERENCES = {"CardBack", "ManaCrystalMgr"}
