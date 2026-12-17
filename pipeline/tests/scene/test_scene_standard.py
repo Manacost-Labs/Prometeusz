@@ -1,8 +1,10 @@
 """P2l: the standard game's additions to the scene: frame textures by class and their check."""
 
+import tomllib
+
 import pytest
 
-from hp_assets.scene.build import frame_class
+from hp_assets.scene.build import SPEC_FILE, frame_class, part_of
 from hp_assets.scene.verify import check_standard
 
 
@@ -24,6 +26,15 @@ class Check:
 ])
 def test_a_frame_texture_s_class_comes_from_its_name(name, hero_class):
     assert frame_class(name) == hero_class
+
+
+def test_the_golden_hero_power_is_an_actor_of_its_own_with_premium_materials():
+    """P4t: a premium hero power wears Card_Play_HeroPower_Premium (the plain one, hero.power, is shared with BG)."""
+    spec = tomllib.loads(SPEC_FILE.read_text(encoding="utf-8"))
+    entry = spec["actors"]["std.hero.power.premium"]
+    part = part_of(entry)
+    assert part.prefab == "Card_Play_HeroPower_Premium" and part.premium is True
+    assert spec["actors"]["hero.power"]["prefab"] == "Card_Play_HeroPower"
 
 
 def scene_and_ids():

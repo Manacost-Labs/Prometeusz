@@ -44,6 +44,12 @@ export interface CnContext {
   fatigue?: { side: CnSide; n: number } | undefined;
   /** Our hero as last seen (the end screen's, after it died). */
   ourHero?: string | undefined;
+  /**
+   * The locations cooling down (replay ids): used (a `Use` step) since their side's turn started. The game's rule: a
+   * location used goes on cooldown until its side's next turn (LOCATION_ACTION_COOLDOWN, which the file does not
+   * write: the steps say it).
+   */
+  cooling?: ReadonlySet<number> | undefined;
 }
 
 /** Keys of the objects that are no card of the file. */

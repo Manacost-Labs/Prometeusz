@@ -229,6 +229,12 @@ prefab = "Card_Play_Hero"
 hidden = ["CardStateMgr"]
 why = "P2l: the hero in play (Zone_*_Hero): portrait Actor.m_portraitMesh (RootObject/Mesh), attack gem (GemObject, grows from 0 while the hero has attack) and health gem, the armor is spells.hero.armor at Actor.m_armorSpellBone; the DK's deck runes (DeckRunesContainer) are off until the code shows them; secrets and quests sit round the portrait in Zone_*_Secret (ZoneSecret, code)"
 
+[actors."std.hero.power.premium"]
+prefab = "Card_Play_HeroPower_Premium"
+bundle = "initial_base_global-2ebe64b8-prefab-2.unity3d"
+premium = true
+why = "P4t: a golden hero power (PREMIUM, a golden hero's own power: the replay writes it) in Zone_*_HeroPower: the client picks the premium prefab for a premium card (ActorNames), its gold frame material; its PremiumMaterialSwitcher materials are applied. The plain one is actors.hero.power, shared with Battlegrounds"
+
 [actors."std.weapon"]
 prefab = "Card_Play_Weapon"
 why = "P2l: the weapon in play (Zone_*_Weapon, left of the hero): attack Wep_Swords, durability Wep_SheildBroken (UberText digits), the sheath doors (Sheathe_meshes: spells std.weapon.sheathe / unsheathe close them on the turn's end and open them on ours, code), the legendary dragon (m_eliteObject, code)"

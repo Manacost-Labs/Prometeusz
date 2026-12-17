@@ -54,7 +54,7 @@ export function cnNeededEffects(replay: CnReplay): Set<string> {
     if (frame.kind === 'Attack' && frame.actor) want.add(impactOf(frame.actor.attack, frame.actor.type === 'HERO'));
     for (const c of frame.cards) {
       if (c.divineShield) want.add('divine.shield.pop');
-      if (c.type === 'WEAPON') want.add('std.weapon.death');
+      if (c.type === 'WEAPON') want.add('std.weapon.death').add('std.weapon.summon').add('std.weapon.summon.opponent');
       if (c.type === 'LOCATION') want.add('std.location.summon').add('std.location.summon.opponent').add('std.location.death');
       if (c.zone === 'SECRET') for (const k of ['mage', 'hunter', 'paladin', 'rogue', 'wanderer']) want.add(`std.secret.banner.${k}`);
     }
@@ -136,6 +136,12 @@ function build(tl: Timeline, step: CnStep, index: number): FxEvent[] {
   for (const o of Object.values(next.objects)) {
     if (o.key in prev.objects || o.side !== 'O' || (o.kind !== 'location')) continue;
     add('std.location.summon.opponent', o.key, firstTrack(o.key, 'appear') ?? 0, placeOf(o));
+  }
+  // A weapon equipped (CN-3): the client's own weapon summon by its side, as it shows (the step's first track of it).
+  for (const o of Object.values(next.objects)) {
+    if (o.key in prev.objects || o.kind !== 'weapon') continue;
+    const first = tl.tracks.filter((tr) => tr.key === o.key).reduce((m, tr) => Math.min(m, tr.start), Infinity);
+    add(o.side === 'O' ? 'std.weapon.summon.opponent' : 'std.weapon.summon', o.key, Number.isFinite(first) ? first : 0, placeOf(o));
   }
 
   // Cards out of a hand as they are played: ours by their type, the opponent's card back.
