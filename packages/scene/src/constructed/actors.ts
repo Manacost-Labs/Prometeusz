@@ -399,9 +399,11 @@ const GLOW_BOX = { w: 2.3, h: 3.15, z: 0 } as const;
  * `[x]`, `{0}` or the layout marks `&` (37.2: 316 texts, "…хрип:</b>& призывает…").
  */
 export function cardTextRuns(raw: string): { text: string; bold: boolean; italic: boolean }[][] {
-  let t = raw.replace(/^\[x\]/, '');
+  let t = raw;
   const at = t.indexOf('@');
   if (at >= 0) t = t.slice(0, at) || t.slice(at + 1);
+  // `[x]` also starts the text after `@` and stands mid-text in some cards ("…заклинание [x]любого класса…").
+  t = t.replace(/\[x\]/gi, '');
   t = t.replace(/[$#](\d+)/g, '$1').replace(/\{\d+\}/g, '').replace(/&/g, '').replace(/_/g, ' ');
   const lines: { text: string; bold: boolean; italic: boolean }[][] = [];
   let bold = false, italic = false;
@@ -776,8 +778,11 @@ class StdScreenActor extends Actor {
       for (const m of partMeshes(t.parts.filter((p) => p.name.startsWith('waiting|')), this.ctx, this.fx, this.mats, [])) theirs.add(m);
       this.body.add(mine, theirs);
       this.faces = { mine, theirs };
-      this.word(t.anchors.Mine, () => 'endTurn.end', 0, (x) => !x.used);
-      this.word(t.anchors.Theirs, () => 'endTurn.enemy', 0, (x) => x.used);
+      // The words are drawn over everything (the screens' order, no depth test): under the mulligan's row (its fourth
+      // card) or the end screen they would show through, so the button has no word then (`look` 'covered').
+      const word = (x: Obj): boolean => x.look !== 'covered';
+      this.word(t.anchors.Mine, () => 'endTurn.end', 0, (x) => !x.used && word(x));
+      this.word(t.anchors.Theirs, () => 'endTurn.enemy', 0, (x) => x.used && word(x));
     } else if (k === STD_KEYS.yourTurn) {
       const t = this.screenParts('std:turn');
       this.word(t?.anchors.Bottom, () => 'turn.yours.bottom', 1);
