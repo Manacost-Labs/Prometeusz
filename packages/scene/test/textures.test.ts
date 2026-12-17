@@ -3,6 +3,7 @@ import { artUrl, cdnRenderUrl, isCardPicture, isRenderUrl, manacostRenderUrl, re
 import { aheadUrls, PRELOAD_STEPS, StepScenes, TEXTURE_CAPACITY, textureUrls } from '../src/scene.ts';
 import { TextureCache, type TextureSource } from '../src/textures.ts';
 import { fixtureReplay } from './fixtures.ts';
+import { retiredOut } from '../src/constructed/looks.ts';
 
 /** A loader stub: records requests and disposals; `fail` URLs reject. */
 class Stub implements TextureSource<string> {
@@ -168,5 +169,32 @@ describe('preloading the next steps (AC14)', () => {
     if (!first) throw new Error('no minion');
     const withMissing = { ...s, objects: { ...s.objects, [first.key]: { ...first, cardId: 'BG_MISSING' } } };
     expect(textureUrls(withMissing, pack, golden, 'ru').some((u) => u.includes('BG_MISSING'))).toBe(false);
+  });
+});
+
+describe('a Battlegrounds card gone from the game since the replay (no 404, review 17.12)', () => {
+  const pack: Pick<PackInfo, 'base' | 'artPattern' | 'artAlias' | 'artMissing' | 'renders'> = {
+    base: 'http://localhost/replay-assets/build/',
+    artPattern: 'art/{cardId}.webp',
+    artAlias: { BG_ALIAS: 'BG_KNOWN' },
+    artMissing: new Set(),
+    renders: { pattern: 'renders/{lang}/{cardId}.webp', missing: { ru: new Set(), en: new Set() }, cdnPlaceholder: new Set() },
+  };
+  const known = new Set(['BG_KNOWN', 'TB_BaconUps_001']);
+  const read = retiredOut(pack, (id) => known.has(id));
+
+  it('its render and a Battlegrounds-only portrait come from the CDN; a collectible card keeps its portrait', () => {
+    expect(renderUrls(read, 'BGS_019', 'ru')).toEqual([cdnRenderUrl('BGS_019')]);
+    expect(renderUrls(read, 'AT_121', 'ru')).toEqual([cdnRenderUrl('AT_121')]);
+    expect(read.artMissing.has('BGS_019')).toBe(true);
+    expect(read.artMissing.has('TB_BaconShop_HP_039')).toBe(true);
+    expect(read.artMissing.has('AT_121')).toBe(false);
+  });
+
+  it('a card the pack knows (or names by an alias) is asked of the pack as before', () => {
+    expect(renderUrls(read, 'BG_KNOWN', 'ru')[0]).toBe('http://localhost/replay-assets/build/renders/ru/BG_KNOWN.webp');
+    expect(read.artMissing.has('TB_BaconUps_001') || read.artMissing.has('BG_ALIAS')).toBe(false);
+    // An alias is a portrait's file: the card still has no render in the pack.
+    expect(renderUrls(read, 'BG_ALIAS', 'ru')).toEqual([cdnRenderUrl('BG_ALIAS')]);
   });
 });

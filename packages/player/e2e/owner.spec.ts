@@ -26,7 +26,7 @@ test('AC8: the owner\'s replay opens within 3 s and plays to the end at ×1 with
   await (await chooser).setFiles({ name: basename(file), mimeType: 'application/octet-stream', buffer: readFileSync(file) });
   await page.locator('.hp-player[data-state="ready"][data-step="0"]').waitFor();
   const firstStepMs = Date.now() - started;
-  const steps = Number(await page.getByRole('slider').getAttribute('aria-valuemax'));
+  const steps = Number(await page.locator('.hp-timeline').getAttribute('aria-valuemax'));
   await page.screenshot({ path: resolve(shots, 'owner-first.png'), animations: 'disabled' });
 
   const playStarted = Date.now();

@@ -139,6 +139,29 @@ export function cardTypes(replay: CnReplay): Map<string, string> {
   return types;
 }
 
+/** A card of Battlegrounds alone (never collectible): the pack's art has it only when its cards.json does. */
+export const BG_ONLY_ID = /^(?:BGS_|BG\d|TB_Bacon)/;
+
+/**
+ * The pack as a Battlegrounds replay reads it: a card its cards.json does not know (one gone from the game since the
+ * replay, as BGS_019 or AT_121 in a game of 2024) is not asked of the pack for its render (the pack renders its
+ * cards.json alone), nor for its portrait when it is a Battlegrounds card alone (a collectible one has its portrait
+ * among the standard game's, P2l). The CDN draws those; no 404 in the console.
+ */
+export function retiredOut(pack: TexturePack, known: (cardId: string) => boolean): TexturePack {
+  const renders = pack.renders;
+  // An alias names a portrait file of the pack, never a render.
+  const gone = (id: string): boolean => !known(id);
+  return {
+    ...pack,
+    artMissing: new MoreMissing(pack.artMissing, (id) => gone(id) && pack.artAlias[id] === undefined && BG_ONLY_ID.test(id)),
+    renders: renders && {
+      ...renders,
+      missing: { ru: new MoreMissing(renders.missing.ru, gone), en: new MoreMissing(renders.missing.en, gone) },
+    },
+  };
+}
+
 /**
  * The pack as a Constructed replay reads it: `rendered` (the pack has the card's render: a Battlegrounds card of its
  * cards.json) and `artFile` (its portrait's file in `art/`, P2l) decide what comes from the pack; the rest goes to the

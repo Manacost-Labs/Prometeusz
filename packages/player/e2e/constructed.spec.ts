@@ -30,6 +30,8 @@ test.beforeEach(async ({ page }) => {
   page.on('request', request => { hosts.add(new URL(request.url()).host); });
   page.on('console', message => { if (message.type() === 'error') consoleErrors.push(message.text()); });
   page.on('pageerror', error => { consoleErrors.push(String(error)); });
+  // The console says only "404"; the URL says which file.
+  page.on('response', response => { if (response.status() >= 400) consoleErrors.push(`${String(response.status())} ${response.url()}`); });
   await page.route('https://cdn.hearthpulse.net/**', route => route.fulfill({ body: upright, contentType: 'image/png' }));
   await page.route(url => url.host === host && url.pathname.startsWith('/api/'), route => route.fulfill({ status: 404, body: '{}' }));
 });
@@ -45,7 +47,7 @@ async function shot(page: Page, name: string): Promise<void> {
 }
 
 async function stepCount(page: Page): Promise<number> {
-  return Number(await page.getByRole('slider').getAttribute('aria-valuemax'));
+  return Number(await page.locator('.hp-timeline').getAttribute('aria-valuemax'));
 }
 
 const frames = ((): CnFrame[] => {
@@ -153,7 +155,7 @@ test('P4r: the key moments — mulligan, a play, an attack, the end', async ({ p
   }
 
   await page.locator(`${ready}[data-step="0"]`).waitFor();
-  const slider = page.getByRole('slider');
+  const slider = page.locator('.hp-timeline');
   const seek = async (step: number): Promise<void> => {
     const box = await slider.boundingBox();
     if (!box) throw new Error('no timeline');

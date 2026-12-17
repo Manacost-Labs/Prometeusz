@@ -326,7 +326,10 @@ load counts as failed (`isCardPicture`, `refusingBareArt` in `src/assets.ts`) an
 `renders.cdnPlaceholder` (the CDN draws it only as a placeholder) gets the stand-in at once, without a request. A
 missing card the pack lists in `renders.api` is asked of the Manacost API first
 (`https://api.hs-manacost.ru/v1/renders/<id>/normal_512.webp`, a golden card's `golden_512.webp`;
-`manacostRenderUrl` in `src/pack.ts`), then the CDN; no other card is asked of the API. Renders
+`manacostRenderUrl` in `src/pack.ts`), then the CDN; no other card is asked of the API. A Battlegrounds card the
+pack's `cards.json` does not know (gone from the game since the replay: BGS_019, AT_121 in a game of 2024) counts as
+missing for its render, and for its portrait when it is a Battlegrounds card alone (`retiredOut`,
+`constructed/looks.ts`): the CDN, no 404. Renders
 are decoded at 360 px wide (`RENDER_TEXTURE_WIDTH`, `createImageBitmap` `resizeWidth`; full size where three.js decodes
 without `ImageBitmap`), portraits at their own size. All through one cache of at most 256 textures that disposes the least recently used
 (AC14). While step `i` is shown the textures of steps `i+1..i+3` are requested. While a card's picture loads it

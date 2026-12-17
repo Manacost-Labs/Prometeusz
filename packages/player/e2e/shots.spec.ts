@@ -74,7 +74,7 @@ async function step(page: Page): Promise<number> {
 }
 
 async function stepCount(page: Page): Promise<number> {
-  return Number(await page.getByRole('slider').getAttribute('aria-valuemax'));
+  return Number(await page.locator('.hp-timeline').getAttribute('aria-valuemax'));
 }
 
 test('AC8: the first step shows within 3 s and Play goes through every step at ×1, no console errors', async ({ page }) => {
@@ -283,7 +283,7 @@ test('AC12: on any step of a combat the timeline names the combat\'s result', as
   await page.keyboard.press('Control+ArrowRight');
   await page.keyboard.press('Control+ArrowRight');
   await page.keyboard.press('ArrowRight');
-  const value = await page.getByRole('slider').getAttribute('aria-valuetext');
+  const value = await page.locator('.hp-timeline').getAttribute('aria-valuetext');
   expect(value).toContain('бой против');
   expect(value).toMatch(/победа|поражение|ничья/);
 });
@@ -930,7 +930,7 @@ test.describe('P4p: easier to use', () => {
     const skull = page.locator('.hp-timeline__out').first();
     await expect(skull).toBeAttached();
     const box = await skull.boundingBox();
-    const bar = await page.getByRole('slider').boundingBox();
+    const bar = await page.locator('.hp-timeline').boundingBox();
     if (!box || !bar) throw new Error('no skull');
     await page.mouse.move(box.x + box.width / 2, bar.y + bar.height / 2);
     await expect(page.locator('.hp-tip')).toContainText('выбыл: ');
@@ -1018,7 +1018,7 @@ test('AC9: the real scene at the moments of design.md §П1, no console errors',
   await page.unroute('https://cdn.hearthpulse.net/**');
   await page.goto(`/?src=${fixture}`);
   await page.locator(`${ready}[data-step="0"]`).waitFor();
-  const slider = page.getByRole('slider');
+  const slider = page.locator('.hp-timeline');
   const seek = async (step: number): Promise<void> => {
     const box = await slider.boundingBox();
     if (!box) throw new Error('no timeline');

@@ -7,7 +7,7 @@ import { boardTurnAt, choreograph, crossfadeAlpha, receives, sceneAt, type Timel
 import { cardAt, hasHeroCard, pointedAt, type CardSpot } from './hit.ts';
 import { marks as marksOf, type Mark } from './marks.ts';
 import { ConstructedScenes } from './constructed/steps.ts';
-import { ART_MARK, artBox, cardTypes, constructedPack, hasStandardBoard, standardArt, standardBook, type StandardCards, type StandardText, type TexturePack } from './constructed/looks.ts';
+import { ART_MARK, artBox, cardTypes, constructedPack, hasStandardBoard, retiredOut, standardArt, standardBook, type StandardCards, type StandardText, type TexturePack } from './constructed/looks.ts';
 import { readLook, stdLook, stdProbes, stdTemplatesOf } from './constructed/standard.ts';
 import type { StdLook } from './constructed/snapshot.ts';
 import { STD_CLIP_INSTANCES, stdActor } from './constructed/actors.ts';
@@ -691,7 +691,8 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
   // A card a hand card actor draws (its portrait, not a render).
   const asArt = std ? (ob: Obj): boolean => (ob.kind === 'hand' || ob.kind === 'choice') && readLook(ob.look).cardClass !== '' : undefined;
   const texPack: TexturePack = constructed
-    ? constructedPack(pack, (id) => cards[id] !== undefined, (id) => standardArt(standard, id), (id) => types.get(id) ?? '') : pack;
+    ? constructedPack(pack, (id) => cards[id] !== undefined, (id) => standardArt(standard, id), (id) => types.get(id) ?? '')
+    : Object.keys(cards).length > 0 ? retiredOut(pack, (id) => cards[id] !== undefined) : pack;
   const nameOf = (id: string): string => cards[id]?.name?.[o.lang] ?? cards[id]?.name?.ru ?? '';
   // The pictures the kit's actors draw (`SpellTokenActor`, `LeaderActor.frameTile`): those are asked for ahead (P4s).
   const look: TextureLook = { spellArt: kit.templates.bobSpell !== undefined };
