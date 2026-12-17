@@ -24,9 +24,10 @@ LANGS = {"ru": "ruRU", "en": "enUS"}
 EXCLUDED_SETS = ("LETTUCE", "BATTLEGROUNDS", "TB", "MISSIONS", "TUTORIAL", "CREDITS", "TAVERNS_OF_TIME", "PET")
 TYPES = ("MINION", "SPELL", "WEAPON", "HERO", "HERO_POWER", "LOCATION")
 # HearthstoneJSON fields kept per card (when set): the hand card's gems and banners, the board's stats, the frame by
-# class, the rarity gem, the legendary dragon, the race plate. `art` (the pack's file) is added by `build_cards`.
+# class, the rarity gem, the legendary dragon, the race plate, the Death Knight's rune banner (`runeCost`: {blood,
+# frost, unholy}, the runes set). `art` (the pack's file) is added by `build_cards`.
 FIELDS = ("cost", "attack", "health", "durability", "armor", "rarity", "set", "cardClass", "classes", "mechanics",
-          "races", "spellSchool", "collectible", "elite", "techLevel")
+          "races", "spellSchool", "collectible", "elite", "techLevel", "runeCost")
 
 
 def is_standard(card: dict) -> bool:
@@ -46,6 +47,8 @@ def entry(card: dict, russian_name: str | None, art: str | None) -> dict:
     races = card.get("races") or ([card["race"]] if card.get("race") else [])
     for field in FIELDS:
         value = races if field == "races" else card.get(field)
+        if field == "runeCost" and isinstance(value, dict):
+            value = {rune: count for rune, count in sorted(value.items()) if count} or None
         if value not in (None, [], "", False) and not (field == "classes" and len(value) < 2):
             result[field] = value
     result["art"] = art

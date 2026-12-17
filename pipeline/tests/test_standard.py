@@ -51,6 +51,15 @@ def test_an_entry_keeps_the_fields_a_card_shows_and_its_art_file():
     assert "classes" not in cards["CORE_CS2_029"] and "text" not in cards["CORE_CS2_029"]
 
 
+def test_a_death_knight_card_keeps_its_runes_without_the_empty_ones():
+    knight = {"id": "RLK_025", "dbfId": 90000, "name": "Frost Strike", "set": "RETURN_OF_THE_LICH_KING",
+              "type": "SPELL", "cost": 2, "cardClass": "DEATHKNIGHT", "runeCost": {"blood": 0, "frost": 1, "unholy": 2}}
+    none = {**knight, "id": "RLK_026", "runeCost": {"blood": 0, "frost": 0, "unholy": 0}}
+    cards = standard.build_cards([*ENGLISH, knight, none], RUSSIAN, lambda card: card)
+    assert cards["RLK_025"]["runeCost"] == {"frost": 1, "unholy": 2}
+    assert "runeCost" not in cards["RLK_026"] and "runeCost" not in cards["CORE_CS2_029"]
+
+
 def test_the_section_writes_the_data_and_the_text_per_language(tmp_path):
     section = standard.write(tmp_path, ENGLISH, RUSSIAN, ART, "hsjson:258741")
     cards = json.loads((tmp_path / "standard/cards.json").read_text(encoding="utf-8"))
