@@ -1,5 +1,6 @@
 {
   "name": "@hearthpulse/player",
+  "license": "CC-BY-NC-SA-4.0",
   "version": "0.1.0",
   "private": true,
   "description": "The Hearthpulse replay player: loads a replay and the asset pack, plays it on the scene with controls.",

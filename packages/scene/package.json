@@ -1,5 +1,6 @@
 {
   "name": "@hearthpulse/scene",
+  "license": "CC-BY-NC-SA-4.0",
   "version": "0.1.0",
   "private": true,
   "description": "The Battlegrounds table of a replay in 3D (three.js): the client's meshes, materials and textures, steps animated on a deterministic timeline.",

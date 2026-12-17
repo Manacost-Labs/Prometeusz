@@ -43,4 +43,17 @@ test fixtures; `pipeline/check_no_assets.py` guards the index.
 Coliseum (Zero-to-Heroes) and Joust (HearthSim) were looked at as ideas only; none of their code, sprites or constants
 was read or copied.
 
+## License
+
+The code of this repository is under [CC BY-NC-SA 4.0](LICENSE) (Creative Commons Attribution-NonCommercial-ShareAlike
+4.0 International):
+
+- **Allowed:** to copy, change and share the code, crediting Manacost-Labs / Hearthpulse and linking the license.
+- **Not allowed:** any commercial use (selling it, a paid product or service, ads or paid features built on it).
+- **Share alike:** a changed version may be shared only under this same license, so it cannot become closed code.
+
+For a commercial license, ask Manacost-Labs. Bundled third-party parts keep their own licenses (see each
+`THIRD-PARTY-NOTICES.md`: three.js is MIT, the fonts are OFL). No Hearthstone file is part of this repository or
+licensed by it.
+
 Hearthstone (c) Blizzard Entertainment, Inc. This project is not affiliated with or endorsed by Blizzard.

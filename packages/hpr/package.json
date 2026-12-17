@@ -1,5 +1,6 @@
 {
   "name": "@hearthpulse/hpr",
+  "license": "CC-BY-NC-SA-4.0",
   "version": "0.1.0",
   "private": true,
   "description": "Reads Hearthpulse replay files (.hpr, text or gzip) into Battlegrounds frames and changes.",
