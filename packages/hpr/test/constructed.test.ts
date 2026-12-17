@@ -111,6 +111,57 @@ describe('a Constructed game', () => {
   });
 });
 
+describe('a minion\'s sleep and a quest\'s progress', () => {
+  const sleepy = ',"minionSleep":true';
+  /** The synthetic game with `extra` after its line `after`. */
+  const withLines = (after: string, ...extra: string[]): string[] => {
+    const at = game.indexOf(after);
+    if (at < 0) throw new Error(after);
+    return [...game.slice(0, at + 1), ...extra, ...game.slice(at + 1)];
+  };
+  const minion = (text: string, frame: number): CnCard | undefined =>
+    constructed(parseReplay(text)).steps[frame]?.frame.cards.find(c => c.id === 1);
+
+  it('a minion played this turn sleeps until a turn start in play, only when the file says it writes the tags', () => {
+    const events = withLines('T 3 O 60', 'V 1 NUM_TURNS_IN_PLAY 1');
+    const replay = constructed(parseReplay(file(events, post, 'HPR4', sleepy)));
+    expect(replay.header.summary?.minionSleep).toBe(true);
+    const frames = replay.steps.map(s => s.frame);
+    expect(frames[6]?.cards.find(c => c.id === 1)).toMatchObject({ zone: 'PLAY', asleep: true });
+    expect(frames[11]?.cards.find(c => c.id === 1)).toMatchObject({ zone: 'PLAY', asleep: false });
+    // Cards in the hand, heroes, a dying minion: never asleep.
+    expect(frames[6]?.cards.filter(c => c.id !== 1).some(c => c.asleep)).toBe(false);
+    expect(frames[13]?.cards.find(c => c.id === 1)).toMatchObject({ dying: true, asleep: false });
+    // An older file: the same events, no Zzz.
+    for (const f of constructed(parseReplay(file(events, post))).steps) expect(f.frame.cards.some(c => c.asleep)).toBe(false);
+  });
+
+  it('Charge, Rush, dormant, an attack made, the override', () => {
+    const played = 'E 1 L PLAY 1 CS2_189 MINION ATK=1 COST=1 HEALTH=1';
+    for (const tag of ['CHARGE', 'NON_KEYWORD_CHARGE', 'RUSH', 'UNTOUCHABLE', 'ACTIVATABLE_MINION', 'NUM_ATTACKS_THIS_TURN']) {
+      expect(minion(file(withLines(played, `V 1 ${tag} 1`), post, 'HPR4', sleepy), 6), tag).toMatchObject({ asleep: false });
+    }
+    const both = withLines(played, 'V 1 RUSH 1', 'V 1 SHOW_SLEEP_ZZZ_OVERRIDE 1');
+    expect(minion(file(both, post, 'HPR4', sleepy), 6)).toMatchObject({ asleep: true });
+  });
+
+  it('a quest\'s progress and total', () => {
+    // The opponent's quest is face up in the secret zone (docs/match-replay.md).
+    const events = withLines('T 3 O 60', 'V 14 QUEST_PROGRESS 2')
+      .map(l => l === 'E 14 O SECRET 0 - -' ? 'E 14 O SECRET 0 ULD_326 SPELL COST=1 QUEST_PROGRESS_TOTAL=4' : l);
+    const frames = constructed(parseReplay(file(events))).steps.map(s => s.frame);
+    expect(frames[4]?.cards.find(c => c.id === 14)).toMatchObject({ cardId: 'ULD_326', questProgress: 0, questTotal: 4 });
+    expect(frames[11]?.cards.find(c => c.id === 14)).toMatchObject({ questProgress: 2, questTotal: 4 });
+    expect(frames[6]?.cards.find(c => c.id === 1)).toMatchObject({ questProgress: 0, questTotal: 0 });
+  });
+
+  it('a minionSleep of another form is left out, not the file', () => {
+    const replay = constructed(parseReplay(file(game, post, 'HPR4', ',"minionSleep":"yes"')));
+    expect(replay.header.summary).not.toHaveProperty('minionSleep');
+    expect(replay.steps.some(s => s.frame.cards.some(c => c.asleep))).toBe(false);
+  });
+});
+
 describe('parseReplay and parseHpr', () => {
   it('parseHpr still refuses Constructed (AC3); parseReplay reads Battlegrounds as parseHpr does', () => {
     expect(parseHpr(file(game))).toStrictEqual({ ok: false, error: 'NOT_BATTLEGROUNDS' });

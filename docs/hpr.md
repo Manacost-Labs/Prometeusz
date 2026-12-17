@@ -48,7 +48,8 @@ without a Deity. Unlike the fields above, a Deity field of another form (a dbf i
 2^31 - 1, a card id outside `[A-Za-z0-9_]{1,64}`) is left out and the file reads: the app added them without a new
 format version. So is `deitySigils` (a boolean, else left out): `true` in a file whose events carry the Deity's sigil
 when the game shows one (Hearthpulse since 2026-12-09, with the Battlegrounds events), so that no sigil line there
-means no medallion; absent in an older file, which cannot tell.
+means no medallion; absent in an older file, which cannot tell. `minionSleep` (a boolean, else left out) is the same
+for a Constructed file: `true` when its events carry the tags of a minion's sleep (`CnCard.asleep` below).
 
 ## Constructed (P4r)
 
@@ -91,6 +92,18 @@ frame** with `dying: true`, its zone `PLAY` and the tags it died with (the game 
 gone from the next one: the scene shows the hit before the death. `CnCard` is a `BgCard` (its keywords and stats) with
 `cost`, `lifesteal`, `dormant`, `immune`, `silenced`, `deathrattle`, `origin` (a card back's way into the hand) and
 `entered` (its player turn). A weapon's `health` is its durability left.
+
+`asleep` is a minion in play that cannot attack yet, with the client's Zzz over it: the rule of the client's
+`EntityBase.IsAsleep` (37.2), from the tags the app writes for a minion in play since 2026-12-17 (`NUM_TURNS_IN_PLAY`,
+`NUM_ATTACKS_THIS_TURN`, `CHARGE`, `NON_KEYWORD_CHARGE`, `RUSH`, `UNTOUCHABLE`, `ACTIVATABLE_MINION`,
+`SHOW_SLEEP_ZZZ_OVERRIDE`). `SHOW_SLEEP_ZZZ_OVERRIDE` makes it asleep; else it is asleep only in its
+first turn in play (`NUM_TURNS_IN_PLAY` 0: the game adds 1 to it at every turn's start, and sets it to 0 for a minion
+that comes back into play), without an attack this turn, without `CHARGE`, `NON_KEYWORD_CHARGE` or `RUSH`, not dormant
+(`UNTOUCHABLE`) and not a minion one activates (`ACTIVATABLE_MINION`). The client's `AUTO_ATTACK` is card data no line
+carries: such a minion counts as asleep. A dying minion is never asleep. The fold reads it only from a file whose
+summary says `minionSleep: true` (the app writes it with those tags; a value of another form is left out, as a Deity
+field): an older file has none of the tags, so nothing in it is asleep. `questProgress` / `questTotal`
+(`QUEST_PROGRESS` / `QUEST_PROGRESS_TOTAL`, 0 when not written) are a quest's progress, as the game counts it.
 
 Changes (`CnChange`) follow the rule of the Battlegrounds ones: the lines applied after frame `i − 1` and up to frame
 `i`, in file order: `show`, `leave` (`X`), `die`, `gone` (a spell resolved, a card burned), `move`, `tag`, `player`

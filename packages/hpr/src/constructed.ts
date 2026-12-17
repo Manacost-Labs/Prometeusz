@@ -44,12 +44,38 @@ export function isCoin(cardId: string): boolean {
   return cardId === 'GAME_005' || cardId.includes('_COIN');
 }
 
+/** How to read a file: `sleep` when its summary has `minionSleep` (its events carry a minion's sleep tags). */
+export interface FoldOptions {
+  sleep?: boolean;
+}
+
 /** Folds the event lines of a Constructed file into steps; `cut` when a ceiling stopped it. */
-export function foldConstructed(lines: readonly string[]): { steps: CnStep[]; cut: boolean } {
-  return new ConstructedFolder().run(lines);
+export function foldConstructed(lines: readonly string[], options: FoldOptions = {}): { steps: CnStep[]; cut: boolean } {
+  return new ConstructedFolder(options.sleep === true).run(lines);
+}
+
+/**
+ * A minion in play asleep, the client's `EntityBase.IsAsleep` (37.2.2): SHOW_SLEEP_ZZZ_OVERRIDE, else no turn start in
+ * play yet (NUM_TURNS_IN_PLAY 0), no attack this turn, no Charge or Rush, not dormant (UNTOUCHABLE) and not an
+ * activatable minion. EXHAUSTED and FROZEN play no part. A card referring to AUTO_ATTACK (card data, not in the file)
+ * is the one case left out.
+ */
+function asleep(card: CardState): boolean {
+  if (card.zone !== 'PLAY' || card.type !== 'MINION' || card.dying) return false;
+  const tag = (name: string): number => card.tags.get(name) ?? 0;
+  if (tag('SHOW_SLEEP_ZZZ_OVERRIDE') > 0) return true;
+  return tag('NUM_TURNS_IN_PLAY') === 0 && tag('NUM_ATTACKS_THIS_TURN') === 0 && tag('CHARGE') === 0
+    && tag('NON_KEYWORD_CHARGE') === 0 && tag('RUSH') === 0 && tag('UNTOUCHABLE') === 0 && tag('ACTIVATABLE_MINION') === 0;
 }
 
 class ConstructedFolder {
+  /** The file writes a minion's sleep tags (`FoldOptions.sleep`). */
+  private readonly sleep: boolean;
+
+  constructor(sleep: boolean) {
+    this.sleep = sleep;
+  }
+
   /** Every card met, the graveyard's too (a play's actor is there by the end of its step). */
   private readonly known = new Map<number, CardState>();
   /** The cards a frame shows (play, hands, secrets, and the ones dying in the step). */
@@ -403,7 +429,7 @@ class ConstructedFolder {
 
   private frame(action: StepInfo): CnFrame {
     const cards: CnCard[] = [];
-    for (const card of this.shown.values()) cards.push(toCard(card));
+    for (const card of this.shown.values()) cards.push(toCard(card, this.sleep));
     cards.sort(byPlace);
     const actor = this.find(action.actorId);
     const target = this.find(action.targetId);
@@ -445,11 +471,11 @@ class ConstructedFolder {
   private find(id: number): CnCard | undefined {
     if (id <= 0) return undefined;
     const card = this.known.get(id);
-    return card && toCard(card);
+    return card && toCard(card, this.sleep);
   }
 }
 
-function toCard(card: CardState): CnCard {
+function toCard(card: CardState, sleep: boolean): CnCard {
   const tags = card.tags;
   const tag = (name: string): number => tags.get(name) ?? 0;
   const damage = tag('DAMAGE');
@@ -486,6 +512,9 @@ function toCard(card: CardState): CnCard {
     immune: tag('IMMUNE') > 0,
     silenced: tag('SILENCED') > 0,
     deathrattle: tag('DEATHRATTLE') > 0,
+    asleep: sleep && asleep(card),
+    questProgress: tag('QUEST_PROGRESS'),
+    questTotal: tag('QUEST_PROGRESS_TOTAL'),
     origin: card.origin,
     entered: Math.max(0, card.entered),
   };

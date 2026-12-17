@@ -1,7 +1,7 @@
 // Easing curves by the names the client uses (iTween easeType; research-3d.md section 4) plus the step.
 import { VIDEO } from './timings.ts';
 
-export type Ease = 'linear' | 'step' | 'inQuad' | 'outQuad' | 'inOutQuad' | 'outExpo' | 'outBack' | 'outElastic' | 'splatPop';
+export type Ease = 'linear' | 'step' | 'inQuad' | 'outQuad' | 'inOutQuad' | 'inCubic' | 'outExpo' | 'outBack' | 'outElastic' | 'splatPop';
 
 export function ease(kind: Ease, x: number): number {
   const t = Math.min(Math.max(x, 0), 1);
@@ -16,6 +16,9 @@ export function ease(kind: Ease, x: number): number {
       return t * (2 - t);
     case 'inOutQuad':
       return t < 0.5 ? 2 * t * t : 1 - (2 - 2 * t) ** 2 / 2;
+    case 'inCubic':
+      // iTween easeInCubic: a quest's progress shrinking away (`Card_Play_Quest`'s ScaleDown).
+      return t * t * t;
     case 'outExpo':
       // iTween's default easeType (a zone move takes 1 s with it in the client).
       return t >= 1 ? 1 : 1 - 2 ** (-10 * t);

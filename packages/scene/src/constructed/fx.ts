@@ -56,6 +56,7 @@ export function cnNeededEffects(replay: CnReplay): Set<string> {
       if (c.divineShield) want.add('divine.shield.pop');
       if (c.type === 'WEAPON') want.add('std.weapon.death').add('std.weapon.summon').add('std.weapon.summon.opponent');
       if (c.type === 'LOCATION') want.add('std.location.summon').add('std.location.summon.opponent').add('std.location.death');
+      if (c.asleep) want.add('std.zzz');
       if (c.zone === 'SECRET') for (const k of ['mage', 'hunter', 'paladin', 'rogue', 'wanderer']) want.add(`std.secret.banner.${k}`);
     }
   }
@@ -91,6 +92,13 @@ function build(tl: Timeline, step: CnStep, index: number): FxEvent[] {
   const actor = frame.actor ? `c${String(frame.actor.id)}` : null;
   const target = frame.target ? `c${String(frame.target.id)}` : null;
   const impact = tl.impact;
+  /** When a minion that fell asleep in this step is down: ours landing from the hand, a summon's drop, else its last move. */
+  const zzzStart = (key: string): number => {
+    if (frame.kind === 'Play' && key === actor && prev.objects[key]?.kind === 'hand') return CN_MS.flight;
+    const summon = firstTrack(key, 'summon');
+    if (summon !== null) return summon;
+    return tl.tracks.filter((tr) => tr.key === key).reduce((m, tr) => Math.max(m, tr.start + tr.dur), 0);
+  };
 
   // An attack's impact at the defender, by the damage, facing the attacker.
   if (frame.kind === 'Attack' && actor && target && impact !== null) {
@@ -171,6 +179,16 @@ function build(tl: Timeline, step: CnStep, index: number): FxEvent[] {
       const cls = (a.look ?? '').startsWith('std:secret:') ? (a.look ?? '').slice('std:secret:'.length) : null;
       if (cls) add(`std.secret.banner.${cls}`, key, 0, placeOf(a));
     }
+  }
+  // A minion asleep (`Obj.asleep`, the client's `EntityBase.IsAsleep`): its Zzz (`Card_Play_Ally_Zzz`, FX_Zzz looping)
+  // from when it lands to the step's end, then again in the next step while it still sleeps; the step it wakes in
+  // (the turn's change, where `Player.OnTurnChanged` wipes the Zzz) has none, and what was emitted lives out.
+  for (const [key, z] of Object.entries(next.objects)) {
+    if (z.kind !== 'minion' || !z.asleep) continue;
+    const a = prev.objects[key];
+    const start = a?.kind === 'minion' && a.asleep ? 0 : zzzStart(key);
+    if (start >= tl.duration) continue;
+    add('std.zzz', key, start, placeOf(z), { stopAt: (tl.duration - start) / 1000 });
   }
   // A new crystal of ours.
   const before = prev.objects[STD_KEYS.mana('L')]?.health ?? 0;

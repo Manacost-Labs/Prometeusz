@@ -261,6 +261,57 @@ describe('the standard game\'s pieces', () => {
     expect(fx).toEqual(expect.arrayContaining(['std.weapon.summon@w1', 'std.weapon.summon.opponent@w2']));
   });
 
+  it('a minion asleep shows the Zzz from its landing until the turn changes; an older file has none', () => {
+    const text = readFileSync(new URL('../../hpr/test/fixtures/synthetic-constructed.hpr', import.meta.url), 'utf8')
+      .replace('"format":"FT_STANDARD"', '"format":"FT_STANDARD","minionSleep":true')
+      .replace('T 3 O 60\n', 'T 3 O 60\nV 1 NUM_TURNS_IN_PLAY 1\n');
+    const sleepy = constructed(text);
+    const steps = new ConstructedScenes(sleepy, undefined, look);
+    const zzz = sleepy.steps.map((s, i) => cnFxEvents(steps.timeline(i), s, i).filter(e => e.effect === 'std.zzz'));
+    const played = sleepy.steps.findIndex(s => s.frame.kind === 'Play' && s.frame.actor?.id === 1);
+    expect(played).toBeGreaterThan(0);
+    expect(steps.snapshot(played).objects.c1).toMatchObject({ kind: 'minion', asleep: true });
+    // It lands from the hand, then sleeps on through our turn's steps, each to its end.
+    expect(zzz[played]?.map(e => [e.key, e.start])).toEqual([['c1', CN_MS.flight]]);
+    expect(zzz[played]?.[0]?.stopAt).toBeCloseTo((steps.timeline(played).duration - CN_MS.flight) / 1000, 9);
+    expect(zzz[played + 1]?.map(e => [e.key, e.start])).toEqual([['c1', 0]]);
+    // The opponent's turn wakes it: no Zzz from then on.
+    const theirs = sleepy.steps.findIndex((s, i) => i > played && s.frame.kind === 'TurnStart' && s.frame.active === 'O');
+    expect(theirs).toBeGreaterThan(played + 1);
+    expect(zzz.slice(played, theirs).every(list => list.some(e => e.key === 'c1'))).toBe(true);
+    expect(steps.snapshot(theirs).objects.c1?.asleep).toBe(false);
+    expect(zzz.slice(theirs).flat().filter(e => e.key === 'c1')).toEqual([]);
+    expect(cnNeededEffects(sleepy).has('std.zzz')).toBe(true);
+    // Without the header's flag nothing sleeps.
+    const old = new ConstructedScenes(game, undefined, look);
+    expect(game.steps.flatMap((s, i) => cnFxEvents(old.timeline(i), s, i)).some(e => e.effect === 'std.zzz')).toBe(false);
+    expect(cnNeededEffects(game).has('std.zzz')).toBe(false);
+  });
+
+  it('a quest\'s progress pops up as it grows: shown, up to its size, held, down, gone', () => {
+    const text = readFileSync(new URL('../../hpr/test/fixtures/synthetic-constructed.hpr', import.meta.url), 'utf8')
+      .replace('E 14 O SECRET 0 - -', 'E 14 O SECRET 0 ULD_326 SPELL COST=1 QUEST_PROGRESS_TOTAL=4')
+      .replace('T 3 O 60\n', 'T 3 O 60\nV 14 QUEST_PROGRESS 2\n');
+    const quest = constructed(text);
+    const std = stdLook({ ...CARDS, ULD_326: { type: 'SPELL', cardClass: 'PALADIN', rarity: 'LEGENDARY', mechanics: ['QUEST'], name: { ru: 'Квест', en: 'Quest' } } });
+    const steps = new ConstructedScenes(quest, undefined, std);
+    const first = steps.snapshot(4).objects.c14;
+    expect(first).toMatchObject({ kind: 'secret', look: 'std:quest', attack: 0, health: 4, splat: 0 });
+    const at = quest.steps.findIndex((_, i) => steps.snapshot(i).objects.c14?.attack === 2);
+    expect(at).toBeGreaterThan(4);
+    const tl = steps.timeline(at);
+    const { grow, hold, shrink } = CN_MS.questProgress;
+    const start = tl.tracks.find(t => t.key === 'c14' && t.prop === 'splat')?.start ?? -1;
+    expect(start).toBeGreaterThanOrEqual(0);
+    expect(sceneAt(tl, start + grow).objects.c14).toMatchObject({ attack: 2, health: 4, splat: 1 });
+    expect(sceneAt(tl, start + grow).objects.c14?.hurt).toBeCloseTo(0, 9);
+    expect(sceneAt(tl, start + grow + hold + shrink / 2).objects.c14?.hurt).toBeCloseTo(-(0.5 ** 3), 9);
+    expect(tl.duration).toBeGreaterThanOrEqual(start + grow + hold + shrink);
+    // The step ends on its snapshot: the number gone again.
+    expect(sceneAt(tl, tl.duration).objects.c14).toMatchObject({ splat: 0, hurt: 0 });
+    expect(steps.snapshot(at).objects.c14).toMatchObject({ splat: 0, hurt: 0 });
+  });
+
   it('the effects: cards into and out of the hand, a new crystal, a secret revealed, deaths', () => {
     const steps = new ConstructedScenes(game, undefined, look);
     const all = game.steps.flatMap((s, i) => cnFxEvents(steps.timeline(i), s, i).map(e => e.effect));

@@ -4,9 +4,9 @@
 const header = (events: number, more = ''): string =>
   `{"kind":"constructed","summary":{"mode":"Ranked","format":"FT_STANDARD"${more}},"truncated":false,"events":${String(events)}}`;
 
-/** A file of these event lines (and the post-game lines after them). */
-export function file(events: readonly string[], post: readonly string[] = [], magic = 'HPR4'): string {
-  return [magic, header(events.length), ...events, ...post, ''].join('\n');
+/** A file of these event lines (and the post-game lines after them); `more` goes at the end of the summary. */
+export function file(events: readonly string[], post: readonly string[] = [], magic = 'HPR4', more = ''): string {
+  return [magic, header(events.length, more), ...events, ...post, ''].join('\n');
 }
 
 /**
