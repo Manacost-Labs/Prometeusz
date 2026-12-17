@@ -41,7 +41,8 @@ export function parseReplay(text: string): ReplayResult {
   // Events only: the post-game part (`N`, `K`) is what the log revealed after the game.
   const events = eventLines(text, file.headerEnd, file.header.events > 0 ? file.header.events : maxLines)
     .filter(line => !isPostGame(line));
-  const { steps, cut } = foldConstructed(events);
+  // A file that says it writes a minion's sleep tags: in an older one every count reads 0 and every minion would sleep.
+  const { steps, cut } = foldConstructed(events, { sleep: file.header.summary?.minionSleep === true });
   if (steps.length === 0 || !steps.some(s => s.frame.cards.length > 0)) return fail(cut ? 'TOO_LARGE' : 'NO_STEPS');
   const version = file.version === 2 ? 2 : file.version === 3 ? 3 : 4;
   const replay: CnReplay = { kind: 'constructed', version, header: file.header, truncated: file.header.truncated === true || cut, steps };
@@ -148,16 +149,18 @@ const CARD_ID = /^[A-Za-z0-9_]{1,64}$/;
  * format's version, so no reader refuses).
  */
 function withDeity(summary: NonNullable<ReplayHeaderJson['summary']>): NonNullable<ReplayHeaderJson['summary']> {
-  const { deityDbfId, deityCardId, deitySigils } = summary as Record<string, unknown>;
+  const { deityDbfId, deityCardId, deitySigils, minionSleep } = summary as Record<string, unknown>;
   const dbfOk = deityDbfId === undefined
     || (typeof deityDbfId === 'number' && Number.isInteger(deityDbfId) && deityDbfId > 0 && deityDbfId <= 0x7fffffff);
   const cardOk = deityCardId === undefined || (typeof deityCardId === 'string' && CARD_ID.test(deityCardId));
   const sigilsOk = deitySigils === undefined || typeof deitySigils === 'boolean';
-  if (dbfOk && cardOk && sigilsOk) return summary;
+  const sleepOk = minionSleep === undefined || typeof minionSleep === 'boolean';
+  if (dbfOk && cardOk && sigilsOk && sleepOk) return summary;
   const copy = { ...summary };
   if (!dbfOk) delete copy.deityDbfId;
   if (!cardOk) delete copy.deityCardId;
   if (!sigilsOk) delete copy.deitySigils;
+  if (!sleepOk) delete copy.minionSleep;
   return copy;
 }
 

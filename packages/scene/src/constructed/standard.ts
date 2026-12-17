@@ -110,7 +110,7 @@ export function snapshotStandard(frame: CnFrame, ctx: CnContext, std: StdLook): 
         const m = c.silenced ? [] : std.card(c.cardId)?.mechanics ?? [];
         put({
           ...cardObj(c, 'minion', at, z.row.scale, cards), immune: c.immune, silenced: c.silenced, dormant: c.dormant, lifesteal: c.lifesteal,
-          elusive: m.includes('ELUSIVE'), enraged: c.damaged && m.includes('ENRAGED'), look: looked(c),
+          elusive: m.includes('ELUSIVE'), enraged: c.damaged && m.includes('ENRAGED'), asleep: c.asleep, look: looked(c),
         });
       }
     });
@@ -123,9 +123,12 @@ export function snapshotStandard(frame: CnFrame, ctx: CnContext, std: StdLook): 
     const secrets = of(side, 'SECRET');
     const sheathed = frame.active === side;
     secrets.forEach((c, i) => {
+      const look = secretLook(c, std, heroClass[side]);
+      // A quest's progress "x/y" (QUEST_PROGRESS / QUEST_PROGRESS_TOTAL): `attack` / `health`, as the Deity's sigil.
+      const quest = look === 'std:quest' && c.questTotal > 0;
       put({
-        ...cardObj(c, 'secret', stdSecret(side, i, secrets.length), 1, cards), look: secretLook(c, std, heroClass[side]),
-        used: sheathed, sheath: sheathed ? 1 : 0,
+        ...cardObj(c, 'secret', stdSecret(side, i, secrets.length), 1, cards), look,
+        attack: quest ? c.questProgress : 0, health: quest ? c.questTotal : 0, used: sheathed, sheath: sheathed ? 1 : 0,
       });
     });
   }
@@ -295,7 +298,7 @@ export function stdProbes(): Obj[] {
     { ...blank('probe:std:weaponGolden', 'weapon', at, 1), attack: 1, health: 1, golden: true },
     { ...blank('probe:std:location', 'location', at, 1), health: 1 },
     { ...blank('probe:std:secret', 'secret', at, 1), look: 'std:secret:mage' },
-    { ...blank('probe:std:quest', 'secret', at, 1), look: 'std:quest' },
+    { ...blank('probe:std:quest', 'secret', at, 1), look: 'std:quest', attack: 1, health: 4, splat: 1 },
     { ...blank('probe:std:deck', 'deck', at, 1), side: 'L', attack: 30 },
     { ...blank('probe:std:mana', 'mana', at, 1), side: 'L', attack: 1, health: 4, armor: 1, tier: 1, look: '1' },
     ...(['MINION', 'SPELL', 'WEAPON', 'LOCATION', 'HERO'] as const).flatMap((t) => [card(`probe:std:${t}`, 'hand', t, false), card(`probe:std:${t}:g`, 'choice', t, true)]),

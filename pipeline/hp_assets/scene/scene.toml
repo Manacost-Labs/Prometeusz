@@ -959,3 +959,8 @@ why = "P2l: the fatigue hit on the hero"
 prefab = "Resource"
 hold = true
 why = "P2l: a mana crystal gained (the crystal's own FSM: ManaSpawnEffects, shards and comets); the full crystal's motes and wisps (Gem_Mana/FX_Mini*, FX_ManaSpent1 and the temporary crystal's) loop while it stands: the scene stops them when the crystal is spent or goes"
+
+[effects."std.zzz"]
+prefab = "Card_Play_Ally_Zzz"
+hold = true
+why = "a minion asleep (EntityBase.IsAsleep, hpr minionSleep): Birth plays FX_Zzz, which loops while the minion sleeps; the scene stops it at the turn change (Player.OnTurnChanged wipes the Zzz) or when the minion goes. No meshes: spells.std.zzz draws nothing"

@@ -41,6 +41,8 @@ const TEXTS = {
   AttackUberText: '/AttackUberText', HealthUberText: '/HealthUberText', CostUberText: '/CostUberText',
   NameUberText: '/NameUberText', PowersUberText: '/PowersUberText', NameBanner: '/NameBanner_mesh',
   Description: '/Description_mesh', SecretText: '/SecretText', QuestText: '/Quest_Text',
+  // A quest's "x/y" as its progress rises (`QuestController.m_ProgressText`, under `FX_Quest_Trigger`).
+  QuestProgress: '/Quest_Progress_Text',
 } as const;
 
 /** The board's parts the code shows by state: the decks by their count, the weapon sockets, the DK's corpse counters. */

@@ -407,13 +407,90 @@ class StdSecretActor extends Actor {
     }
     const shown = secretSheathInto(this.ctx.clip?.(o.used ? SECRET_SHEATH_CLIPS.on : SECRET_SHEATH_CLIPS.off), o.used, o.sheath, this.hop);
     for (const m of this.sheaths) m.visible = shown;
+    this.showProgress(o, want);
     if (!this.node) return;
     // The node's change in the actor's space: N · Δ · N⁻¹, before each mesh's place at rest (the birth, then the hop).
     secretBirthInto(this.ctx.clip?.(SECRET_BIRTH_CLIP), o.summon, this.turn);
     this.turn.multiply(this.hop).premultiply(this.node).multiply(this.nodeInv);
     for (const b of this.born) b.mesh.matrix.multiplyMatrices(this.turn, b.rest);
   }
+
+  /** A quest's progress as it pops up (built with the first quest look; its place is the quest template's text). */
+  private showProgress(o: Obj, want: StdTemplate): void {
+    const quest = want === 'std:quest' && this.template('std:quest') !== undefined;
+    if (quest && !this.progress) {
+      this.progress = new QuestProgress(this.ctx, this.template('std:quest')?.anchors.QuestProgress ?? null);
+      this.body.add(this.progress.mesh);
+      this.owned.push(this.progress);
+    }
+    this.progress?.set(o, quest);
+  }
+
+  private progress: QuestProgress | null = null;
 }
+
+/**
+ * A quest's progress, "2/4" (`Card_Play_Quest`'s `Quest_Progress_Text`, an `UberText` in `Belwe_Outline`): shown by
+ * `splat` and sized by `hurt` (the size less 1) as `choreo.ts` pops it (`CN_MS.questProgress`: the FSM's ScaleUp to
+ * 1.2 then, a second later, ScaleDown to 0). It lies on the table at the text's place, facing the camera; one line is
+ * the text's `m_FontSize` x `m_CharacterSize` x `UBER_EM` at its scaled-up size of 1.2 under its parent.
+ */
+class QuestProgress {
+  readonly mesh: THREE.Mesh;
+  private readonly geo = new THREE.BufferGeometry();
+  private readonly color = { value: new THREE.Color(1, 1, 1) };
+  private readonly fade = { value: 0 };
+  private readonly at = new THREE.Matrix4().makeRotationX(Math.PI / 2);
+  private readonly size = new THREE.Matrix4();
+  private readonly em: number;
+  private text = '';
+  private readonly ctx: ActorContext;
+
+  constructor(ctx: ActorContext, at: THREE.Matrix4 | null) {
+    this.ctx = ctx;
+    this.mesh = new THREE.Mesh(this.geo, ctx.digits.material(this.color, this.fade, true));
+    this.mesh.matrixAutoUpdate = false;
+    // The text's own scale in the prefab is `QUEST_TEXT_REST` of its parent's: what is left is the parent's.
+    let parent = 1;
+    if (at) {
+      const p = new THREE.Vector3();
+      const q = new THREE.Quaternion();
+      const s = new THREE.Vector3();
+      at.decompose(p, q, s);
+      this.at.setPosition(p.x, p.y, p.z);
+      parent = s.x / QUEST_TEXT_REST;
+    }
+    this.em = QUEST_TEXT_EM * QUEST_TEXT_UP * parent;
+    this.mesh.matrix.copy(this.at);
+    this.mesh.renderOrder = ORDER.text;
+  }
+
+  set(o: Obj, quest: boolean): void {
+    this.mesh.visible = quest && o.splat > 0.001 && o.health > 0;
+    if (!this.mesh.visible) return;
+    const text = `${String(o.attack)}/${String(o.health)}`;
+    if (text !== this.text) {
+      this.text = text;
+      this.ctx.digits.layout(text, this.em, this.geo);
+    }
+    this.fade.value = o.alpha * o.splat;
+    const k = Math.max(0, 1 + o.hurt);
+    this.mesh.matrix.copy(this.at).multiply(this.size.makeScale(k, k, k));
+  }
+
+  dispose(): void {
+    this.mesh.removeFromParent();
+    this.geo.dispose();
+    (this.mesh.material as THREE.Material).dispose();
+  }
+}
+
+/** `Quest_Progress_Text`'s scale at rest in the prefab (it is hidden there). */
+const QUEST_TEXT_REST = 0.01;
+/** Its scale when shown (the FSM's ScaleUp: `iTweenScaleTo` 1.2). */
+const QUEST_TEXT_UP = 1.2;
+/** One em of it in its own units: `m_FontSize` 40 x `m_CharacterSize` 9.15 x `UBER_EM` (0.001). */
+const QUEST_TEXT_EM = 40 * 9.15 * 0.001;
 
 /** The thickness a deck of `n` cards shows (`ZoneDeck`'s states; the thresholds are the client's code: калибровка). */
 export function deckState(n: number): string | null {

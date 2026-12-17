@@ -157,6 +157,11 @@ export interface ReplayHeaderJson {
      * reader may fall back to `deityDbfId`). A value of another form is left out.
      */
     deitySigils?: boolean;
+    /**
+     * Constructed: the events carry the tags of a minion's sleep (Hearthpulse, written since 2026-12-17), so `asleep`
+     * can be read; absent in an older file, whose minions never sleep. A value of another form is left out.
+     */
+    minionSleep?: boolean;
     [key: string]: unknown;
   };
 }
@@ -204,6 +209,14 @@ export interface CnCard extends BgCard {
   silenced: boolean;
   /** The DEATHRATTLE tag. */
   deathrattle: boolean;
+  /**
+   * A minion in play that cannot attack yet, as the client draws its "Zzz" (`EntityBase.IsAsleep`): only in a file whose
+   * summary has `minionSleep` (Hearthpulse, since 2026-12-17); false in older files, a card back, a dying card.
+   */
+  asleep: boolean;
+  /** A quest's or questline's QUEST_PROGRESS and QUEST_PROGRESS_TOTAL (0 when the file does not have them). */
+  questProgress: number;
+  questTotal: number;
   /** A card back in the opponent's hand: how it got there as the player saw it (`start`, `drawn`, `created`, …); else ''. */
   origin: string;
   /** The player turn it entered its zone (0: the opening hand and the mulligan). */

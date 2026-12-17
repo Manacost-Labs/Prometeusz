@@ -1393,7 +1393,8 @@ banner, Confirm, armor and health numbers).
   hand), `std.weapon.summon[.opponent]`, `std.weapon.death` (variant `legendary`), `std.location.summon[.opponent]`,
   `std.location.death`, `std.secret.banner.<class>` (a secret revealed: `SecretSpellController.m_BannerDefs` by the
   hero's class), `std.hero.win` (the loser's is `hero.death`), `std.fatigue.death`, `std.hero.fatigue`,
-  `std.mana.spawn`. Damage, healing (`spells.damage` holds `HealSplat_mesh`), death, summon, attack and impacts are
+  `std.mana.spawn`, `std.zzz` (`Card_Play_Ally_Zzz`: a minion asleep, `FX_Zzz` looping, `hold`: the scene stops it;
+  since 2026-12-17, a pack built before has none). Damage, healing (`spells.damage` holds `HealSplat_mesh`), death, summon, attack and impacts are
   the shared ones. A card's own play effect (its CardDef's spells) is per card and not exported; the big card of a
   play is code (`bones.BigCardPosition`).
 - **Text** (`text/<lang>/`): `endTurn.end`, `endTurn.enemy`, `turn.yours.bottom|middle|top`, `victory`, `defeat`,

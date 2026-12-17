@@ -78,6 +78,11 @@ export interface Obj {
   elusive: boolean;
   /** Constructed (P2l): an enrage minion damaged, its rage on (`Card_Play_Ally_Enrage`). */
   enraged: boolean;
+  /**
+   * Constructed: a minion that cannot attack yet (hpr `CnCard.asleep`, the client's `EntityBase.IsAsleep`). Its Zzz is
+   * the particles of `Card_Play_Ally_Zzz` (particles.json `std.zzz`, `constructed/fx.ts`): no mesh of its own.
+   */
+  asleep: boolean;
   /** A Duos partner's card in our row (format 5). */
   partner: boolean;
   /**
@@ -166,7 +171,7 @@ export type NumProp =
 export type StepProp =
   | 'kind' | 'attack' | 'health' | 'armor' | 'attackTone' | 'healthTone' | 'golden' | 'taunt' | 'reborn'
   | 'poisonous' | 'venomous' | 'windfury' | 'stealth' | 'frozen' | 'deathrattle' | 'used' | 'splatValue' | 'tier'
-  | 'cardId' | 'opponent' | 'rank' | 'ours' | 'fighting' | 'maxHealth' | 'immune' | 'silenced' | 'dormant' | 'lifesteal' | 'elusive' | 'enraged';
+  | 'cardId' | 'opponent' | 'rank' | 'ours' | 'fighting' | 'maxHealth' | 'immune' | 'silenced' | 'dormant' | 'lifesteal' | 'elusive' | 'enraged' | 'asleep';
 export type GlobalProp = 'board' | 'gold' | 'maxGold' | 'tier' | 'place' | 'phase' | 'glow' | 'crater';
 
 export const NUM_PROPS: readonly NumProp[] = [
@@ -176,5 +181,5 @@ export const NUM_PROPS: readonly NumProp[] = [
 export const STEP_PROPS: readonly StepProp[] = [
   'kind', 'attack', 'health', 'armor', 'attackTone', 'healthTone', 'golden', 'taunt', 'reborn', 'poisonous',
   'venomous', 'windfury', 'stealth', 'frozen', 'deathrattle', 'used', 'splatValue', 'tier', 'cardId', 'opponent',
-  'rank', 'ours', 'fighting', 'maxHealth', 'immune', 'silenced', 'dormant', 'lifesteal', 'elusive', 'enraged',
+  'rank', 'ours', 'fighting', 'maxHealth', 'immune', 'silenced', 'dormant', 'lifesteal', 'elusive', 'enraged', 'asleep',
 ];

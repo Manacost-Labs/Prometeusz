@@ -7,5 +7,6 @@ export type { BgSigil } from './sigil.ts';
 export { decodeHpr } from './decode.ts';
 export { parseHpr, parseReplay } from './parse.ts';
 export { foldConstructed, isCoin } from './constructed.ts';
+export type { FoldOptions } from './constructed.ts';
 export { isConstructed } from './kind.ts';
 export { SIGIL_TAG, sigilsOf } from './sigil.ts';

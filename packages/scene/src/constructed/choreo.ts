@@ -55,6 +55,12 @@ export const CN_MS = {
   /** A secret's sheath going on and off: the client's `Secret_SheathOn` (0.5 s) and `Secret_SheathOff` (0.333 s). */
   secretSheathOn: 500,
   secretSheathOff: 333,
+  /**
+   * A quest's progress rising (`QuestController`, fsm.json `actor:std.quest`): the Action state `ScaleUp` switches
+   * `Quest_Progress_Text` on with the new "x/y" and grows it to 1.2 in 0.25 s (iTween easeOutQuad); `ScaledUp` waits
+   * `m_ProgressUpdateDelay` (1 s), then `ScaleDown` (State 2) shrinks it to 0 in 0.5 s (easeInCubic) and switches it off.
+   */
+  questProgress: { grow: 250, hold: 1000, shrink: 500 },
 } as const;
 
 /** Of a Constructed step, which card is which side's (for a drawn card's deck). */
@@ -297,6 +303,20 @@ export function choreographConstructed(prev: SceneState, step: CnStep, next: Sce
       b.add(key, 'shield', at, 150, 1, 0, 'inQuad', 'impact');
     }
     for (const key of hit.keys()) if (b.before(key)?.kind === 'minion') b.bump(key, 'hurt', at, VIDEO.hurt, 1, 'impact');
+  }
+
+  // A quest's progress rising: its "x/y" pops up over it as the trigger lands (`splat` shown, `hurt` its size less 1).
+  for (const [key, z] of Object.entries(next.objects)) {
+    const a = prev.objects[key];
+    if (quiet || z.kind !== 'secret' || a?.kind !== 'secret' || z.health <= 0 || z.attack <= a.attack) continue;
+    const { grow, hold, shrink } = CN_MS.questProgress;
+    b.add(key, 'attack', at, 0, a.attack, z.attack, 'step', 'main');
+    if (a.health !== z.health) b.add(key, 'health', at, 0, a.health, z.health, 'step', 'main');
+    b.add(key, 'splat', at, 0, 0, 1, 'step', 'main');
+    b.add(key, 'hurt', at, grow, -1, 0, 'outQuad', 'main');
+    b.add(key, 'hurt', at + grow + hold, shrink, 0, -1, 'inCubic', 'main');
+    b.add(key, 'splat', at + grow + hold + shrink, 0, 1, 0, 'step', 'main');
+    b.add(key, 'hurt', at + grow + hold + shrink, 0, -1, 0, 'step', 'main');
   }
 
   // Deaths: what died in the step dissolves after the impact (no particles yet), a hero slower.
