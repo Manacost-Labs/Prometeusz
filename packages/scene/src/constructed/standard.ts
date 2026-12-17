@@ -105,7 +105,7 @@ export function snapshotStandard(frame: CnFrame, ctx: CnContext, std: StdLook): 
     row.forEach((c, i) => {
       const at = slotPosition(z.row, i, row.length);
       if (c.type === 'LOCATION') put({ ...cardObj(c, 'location', at, z.row.scale, cards), used: ctx.cooling?.has(c.id) ?? false, look: looked(c) });
-      else put({ ...cardObj(c, 'minion', at, z.row.scale, cards), immune: c.immune, silenced: c.silenced, dormant: c.dormant, look: looked(c) });
+      else put({ ...cardObj(c, 'minion', at, z.row.scale, cards), immune: c.immune, silenced: c.silenced, dormant: c.dormant, lifesteal: c.lifesteal, look: looked(c) });
     });
     const deck = frame.players[side].deck;
     put({ ...blank(`cn:deck:${side}`, 'deck', STD.deck[side], 1), side, attack: deck });
@@ -281,6 +281,7 @@ export function stdProbes(): Obj[] {
   return [
     { ...blank('probe:std:hero', 'hero', at, 1), attack: 1, armor: 1, splat: 1, splatValue: 1, frozen: true },
     { ...blank('probe:std:status', 'minion', at, 1), immune: true, silenced: true, dormant: true },
+    { ...blank('probe:std:lifesteal', 'minion', at, 1), lifesteal: true },
     { ...blank('probe:std:power', 'heroPower', at, 1), look: 'HERO_POWER||||' },
     { ...blank('probe:std:weapon', 'weapon', at, 1), attack: 1, health: 1, used: true, sheath: 1 },
     { ...blank('probe:std:weaponGolden', 'weapon', at, 1), attack: 1, health: 1, golden: true },

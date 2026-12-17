@@ -498,6 +498,7 @@ class MinionActor extends Actor {
     if (shield) shield.scale.setScalar(1 + 0.35 * (1 - o.shield));
     this.spell('poison', o.poisonous);
     this.spell('venom', o.venomous && !o.poisonous);
+    this.spell('lifesteal', o.lifesteal && !o.poisonous && !o.venomous);
     this.spell('windfury', o.windfury);
     this.spell('stealth', o.stealth);
     this.spell('reborn', o.reborn);

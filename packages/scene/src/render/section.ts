@@ -260,6 +260,8 @@ const SPELLS: { name: TemplateName; key: string; skip?: string[]; only?: string[
   { name: 'silence', key: 'std.silence' },
   { name: 'dormant', key: 'std.dormant', skip: ['Gleam', 'Cracks', 'MinionGlow', 'fx_shatter'] },
   { name: 'heroFrozen', key: 'std.hero.frozen', skip: ['FX_', 'SFX_'] },
+  // Lifesteal's heart under the minion (the poison drip's place: the drip wins, as venom gives way to it).
+  { name: 'lifesteal', key: 'std.lifesteal' },
   // The ice of a frozen tavern spell (`Card_Play_Bacon_Ability_Frozen`: its FSM shows the three renderers).
   { name: 'spellFrozen', key: 'bob.spell.frozen' },
   // The glow quad a summoned minion shows (its FSM fades it in and out: the actor drives it).

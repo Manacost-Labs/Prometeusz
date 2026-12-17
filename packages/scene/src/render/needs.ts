@@ -23,6 +23,7 @@ export function templatesOf(o: Obj): TemplateName[] {
       if (o.shield > 0) out.push('shield');
       if (o.poisonous) out.push('poison');
       else if (o.venomous) out.push('venom');
+      else if (o.lifesteal) out.push('lifesteal');
       if (o.windfury) out.push('windfury');
       if (o.stealth) out.push('stealth');
       if (o.reborn) out.push('reborn');
