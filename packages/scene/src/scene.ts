@@ -24,6 +24,7 @@ import { canvasDigits, Digits, parseFnt, type BmFont } from './render/numbers.ts
 import { Playback } from './playback.ts';
 import { Pacer } from './pacer.ts';
 import { SceneView } from './render/view.ts';
+import { anisotropy } from './render/quality.ts';
 import { emptyState, frameContexts, probes, snapshot, type CardBook, type FrameContext } from './snapshot.ts';
 import { TextureCache } from './textures.ts';
 import { CardTextures, FixedTextures, imageBitmapsWork, refusingBareArt, validCardId } from './assets.ts';
@@ -385,7 +386,7 @@ function prepare(t: THREE.Texture, clamp: readonly [boolean, boolean] = [false, 
   t.colorSpace = THREE.NoColorSpace;
   t.wrapS = clamp[0] ? THREE.ClampToEdgeWrapping : THREE.RepeatWrapping;
   t.wrapT = clamp[1] ? THREE.ClampToEdgeWrapping : THREE.RepeatWrapping;
-  t.anisotropy = 4;
+  t.anisotropy = anisotropy();
   return t;
 }
 

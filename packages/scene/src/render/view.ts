@@ -11,6 +11,7 @@ import { boardGroup as boardTextures, textureGroup } from './needs.ts';
 import type { Part } from './kit.ts';
 import { drawPartners, drawStepMarks } from './marks-draw.ts';
 import { actorFx, makeMaterial, shared, type SceneMaterial } from './materials.ts';
+import { renderRatio, setAnisotropy } from './quality.ts';
 
 /** Stage colour around the 16:9 frame (design.md `--hp-stage`). */
 const STAGE = 0x140d08;
@@ -300,6 +301,7 @@ export class SceneView {
     this.renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
     this.renderer.setClearColor(STAGE, 1);
     this.renderer.autoClear = false;
+    setAnisotropy(this.renderer.capabilities.getMaxAnisotropy());
     this.root.scale.set(1, 1, -1);
     this.scene.add(this.root);
 
@@ -478,7 +480,7 @@ export class SceneView {
   }
 
   resize(cssWidth: number, cssHeight: number, dpr: number): void {
-    const r = Math.min(Math.max(dpr, 1), 2);
+    const r = renderRatio(cssWidth, cssHeight, dpr);
     this.renderer.setPixelRatio(r);
     this.renderer.setSize(Math.max(1, Math.round(cssWidth)), Math.max(1, Math.round(cssHeight)), false);
     this.renderer.getDrawingBufferSize(this.size);

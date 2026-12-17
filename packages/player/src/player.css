@@ -347,20 +347,20 @@
     "b1 b2 b3 b4 b5 sc mk fs";
 }
 
-/* Narrow with sound: the sound's toggle takes a column of its own after the marks; the volume stays with the toggle. */
+/* Narrow with sound: the sound's toggle goes up beside the step count, so the eight buttons below keep 40 px at 360
+   (a ninth there would need 368 of the 344 px); the volume is hidden. */
 .hp-player[data-mode="narrow"] .hp-panel[data-sound="on"] {
-  grid-template-columns: repeat(2, minmax(32px, 40px)) minmax(40px, 48px) repeat(6, minmax(32px, 40px));
   grid-template-areas:
-    "tl tl tl tl tl tl tl tl tl"
-    "in in in in in in in pos pos"
-    "b1 b2 b3 b4 b5 sc mk so hl";
+    "tl tl tl tl tl tl tl tl"
+    "in in in in in so pos pos"
+    "b1 b2 b3 b4 b5 sc mk hl";
 }
 
 .hp-player[data-mode="narrow"] .hp-panel[data-sound="on"][data-fullscreen="able"] {
   grid-template-areas:
-    "tl tl tl tl tl tl tl tl tl"
-    "in in in in in in in pos pos"
-    "b1 b2 b3 b4 b5 sc mk so fs";
+    "tl tl tl tl tl tl tl tl"
+    "in in in in in so pos pos"
+    "b1 b2 b3 b4 b5 sc mk fs";
 }
 
 .hp-player[data-mode="narrow"] .hp-sound { grid-area: so; }

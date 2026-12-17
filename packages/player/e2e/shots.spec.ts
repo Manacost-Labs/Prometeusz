@@ -1,7 +1,7 @@
 // The player in a real browser on the fixtures: AC8 (first step, play to the end), AC12 (keys, buttons, reduced motion,
 // 360 px), AC13 (states), AC15 (network and storage). PNGs and network.json go to SHOTS_DIR.
 import { once } from 'node:events';
-import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { createGzip } from 'node:zlib';
 import { parseHpr } from '@hearthpulse/hpr';
@@ -228,11 +228,11 @@ test.describe('AC12: 360×640', () => {
       expect(canvas.width / canvas.height).toBeCloseTo(16 / 9, 1);
     }
 
-    // Five transport buttons, the speed, marks, full screen (the shortcuts' place: a phone has no keys) and the line of
-    // the turn, which opens the list of turns (P4p).
+    // Five transport buttons, the speed, marks, sound, full screen (the shortcuts' place: a phone has no keys) and the line
+    // of the turn, which opens the list of turns (P4p).
     const sizes = await page.locator('.hp-panel button:visible').evaluateAll(buttons =>
       buttons.map(b => { const r = b.getBoundingClientRect(); return [r.width, r.height, r.right]; }));
-    expect(sizes.length).toBe(9);
+    expect(sizes.length).toBe(10);
     await expect(page.getByRole('button', { name: 'Полный экран' })).toBeVisible();
     await expect(page.locator('.hp-where')).toBeVisible();
     for (const [w, h, right] of sizes) {
@@ -353,7 +353,7 @@ test.describe('AC12: 320×640', () => {
     await page.locator(`${ready}[data-step="0"]`).waitFor();
     const boxes = await page.locator('.hp-panel button:visible').evaluateAll(buttons =>
       buttons.map(b => b.getBoundingClientRect()).map(r => ({ left: r.left, right: r.right, top: r.top, bottom: r.bottom })));
-    expect(boxes.length).toBe(9);
+    expect(boxes.length).toBe(10);
     for (const [i, a] of boxes.entries()) {
       expect(a.right).toBeLessThanOrEqual(320);
       for (const b of boxes.slice(i + 1)) {
@@ -1000,6 +1000,8 @@ test('AC15: the browser keeps only the speed and the language', async ({ page })
 });
 
 test('the dev server serves the scene export at /scene-data/, without dot folders', async ({ page }) => {
+  // The R3D export is a research folder (HP_SCENE_DIR, vite.config.ts): not on every machine.
+  test.skip(!existsSync(resolve(process.env['HP_SCENE_DIR'] ?? 'D:\\HeartLens-main\\reference\\tasks\\TASK-2026-12-05-web-replay-player\\research-3d\\out\\scenes', 'minion_spec.json')), 'no R3D scene export here');
   expect((await page.request.get('/scene-data/minion_spec.json')).status()).toBe(200);
   expect((await page.request.get('/scene-data/.cache/x.json')).status()).toBe(404);
 });

@@ -1051,3 +1051,25 @@ describe('the board turn: the frame before it, copied (P4g 63e8476, QA P4g Q3)',
     expect(log).toEqual([]);
   });
 });
+
+describe('Sharpness: anisotropy from the GPU and 1.5x for a small canvas', () => {
+  it('anisotropy is the GPU most, capped at 8, at least 1', async () => {
+    const q = await import('../src/render/quality.ts');
+    q.setAnisotropy(16);
+    expect(q.anisotropy()).toBe(q.ANISOTROPY_WANTED);
+    q.setAnisotropy(2);
+    expect(q.anisotropy()).toBe(2);
+    q.setAnisotropy(0);
+    expect(q.anisotropy()).toBe(1);
+  });
+
+  it('the inline page at 1x is drawn at 1.5x; a full window at 1x stays 1x; 1.5 and 2 keep theirs', async () => {
+    const { renderRatio } = await import('../src/render/quality.ts');
+    expect(renderRatio(1200, 675, 1)).toBe(1.5);
+    expect(renderRatio(1920, 1080, 1)).toBe(1);
+    expect(renderRatio(1200, 675, 1.25)).toBe(1.5);
+    expect(renderRatio(1920, 1080, 1.5)).toBe(1.5);
+    expect(renderRatio(1920, 1080, 3)).toBe(2);
+    expect(renderRatio(800, 450, 0)).toBe(1.5);
+  });
+});

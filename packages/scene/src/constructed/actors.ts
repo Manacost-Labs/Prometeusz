@@ -12,6 +12,7 @@ import {
 import type { Part, StdTemplate, Template } from '../render/kit.ts';
 import { actorFx, setMainTexture, type ActorFx, type MatDef, type SceneMaterial } from '../render/materials.ts';
 import { formatStat, TONES } from '../render/numbers.ts';
+import { anisotropy } from '../render/quality.ts';
 import { meshes, ORDER, Words } from '../screens/actors.ts';
 import { eulerQuat, sample, type Clip } from '../screens/clips.ts';
 import type { WordsRect } from '../pack.ts';
@@ -757,7 +758,7 @@ function nameTexture(name: string): THREE.Texture | null {
   g.fillText(name, W / 2, H / 2 + 2);
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.NoColorSpace;
-  t.anisotropy = 4;
+  t.anisotropy = anisotropy();
   return t;
 }
 
@@ -822,7 +823,7 @@ function textTexture(raw: string): THREE.Texture | null {
   }
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.NoColorSpace;
-  t.anisotropy = 4;
+  t.anisotropy = anisotropy();
   return t;
 }
 
