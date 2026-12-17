@@ -24,7 +24,8 @@ BANNED = frozenset(
         # models and scenes (the pack's own glTF), bitmap font descriptors
         ".glb", ".gltf", ".bin", ".obj", ".fbx", ".fnt",
         # sound
-        ".wav", ".ogg", ".mp3", ".bnk", ".wem", ".fsb",
+        ".wav", ".ogg", ".mp3", ".bnk", ".wem", ".fsb", ".fsb5", ".opus", ".oga", ".webm", ".weba", ".m4a",
+        ".aac", ".flac", ".aif", ".aiff",
         # fonts
         ".ttf", ".otf", ".ttc", ".woff", ".woff2",
         # Unity files and archives of a pack

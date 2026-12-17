@@ -83,6 +83,10 @@ await scene.show(1, { animate: true, speed: 2 });   // resolves when the step's 
   player's i18n. Today one: `partner`, the Duos partner mark, by the player's key `Player.Scene.Partner`. Without it
   the scene uses "Напарник" / "Partner" by `lang` (`partnerWord`).
 - `PackError` (`readonly name = 'PackError'`) is exported for `instanceof`.
+- `show(step, { animate, speed, played? })`: `played` says the player moved on to the step by Play or the next step's
+  key (true also under reduced motion, where `animate` is false); it defaults to `animate`. Only such a step plays its
+  sounds (see "Sound").
+- `setSound?(volume)`: the sound's volume, 0..1, 0 muted (the default: a scene starts silent). See "Sound".
 - `setMarks(on)`: our step marks (design.md §П3), drawn only while no animation runs; they fade in over 120 ms. Rings
   follow each object's outline on screen (the footprint `cardAt` uses): the actor's in `acting`, the target's in
   `target` (dashed `acting` for a non-attack target; colours of design.md §Э4 in `src/palette.ts`); in an attack a
@@ -848,6 +852,46 @@ hero power turned over; the end screen; `sceneAt(timeline, duration)` = snapshot
 and, with `HP_OWNER_REPLAYS` (and `HP_ASSETS_DIR` for P2l's cards), of the owner's games with their effects; the
 templates asked for; the deck's thickness; the card text's runs; the effects of the synthetic game; the premium or plain
 template of a golden piece; a location's doors and its cooldown; the weapon summon effect.
+
+## Sound
+
+The scene plays the game's sounds (docs/assets.md "Sounds") on the same events and timeline as the visuals, through
+WebAudio, when the pack has a `sounds` section and the player turns the volume up (`setSound`). A pack without the
+section, a browser without WebAudio, a clip that does not load or decode: silence, nothing else changes. The code is
+`src/sound/`: `cues.ts` (which sounds a step plays, pure), `plan.ts` (sounds.json, the clip picked, times at the
+speed, pure), `mixer.ts` (`SceneSound`: the gate, scheduling, the cache; `webAudioOut`: the AudioContext).
+
+**What plays** (`stepCues`), each at its time in the step (ms at ×1, the same `start` the particles use):
+
+- every effect of the step (`fxEvents` for Battlegrounds, `cnFxEvents` for Constructed) plays its event's sounds at its
+  start: summons, deaths, impacts and hero impacts, divine shield pops, reborn, freeze, taunt, windfury, poisonous,
+  triggers, the tavern's buy, sell and triple, the hero's death, the standard table's hand, weapon, location, secret
+  and fatigue effects;
+- a death (`death`, `std.weapon.death`, `std.location.death`) also plays the card's own death sound;
+- a `Play` plays the card's play sound (its voice) as it lands (its first summon effect), else at the step's start;
+- an `Attack` plays the lunge (`attack`, `attack.opponent` for the opponent's or Bob's, `hero.attack` for a hero) and
+  the card's attack sound at the step's start; the impact comes with its effect;
+- by the step's kind: Battlegrounds `TurnStart` → `turn.start` (the recruit banner), `CombatStart` → `combat.start`,
+  `Refresh` → `refresh`, `HeroPower` → `hero.power`; Constructed `HeroPower` → `hero.power`, `End` → `std.turn.end`,
+  our `TurnStart` → `std.turn.start` and `std.mana` (the opponent's turn is silent, as in the game);
+- the same sound twice within 40 ms plays once (a row of frozen minions).
+
+A card's sound is looked up in the player's language, then `en`. An event without sounds in the pack (`damage`,
+`upgrade` and the buff today) is skipped.
+
+**When it plays** (`SoundGate`, `SceneSound.shown`): only a step played right on from the step shown before it
+(`played` and step = previous + 1). A seek, a jump (turn, segment, the list of turns, Home/End), a drag on the timeline
+or a step back plays nothing and fades out what still sounds (60 ms): no burst of sounds. A step played on drops the
+previous step's clips not yet started, lets the started ones ring. Times are divided by the speed and each clip's
+playback rate is its pitch (the speed does not change the pitch). Reduced motion does not mute: its steps are
+`played`, only not animated.
+
+**Loading**: nothing of the sound is fetched until the volume first goes above 0; then `sounds.json` once, and a
+clip when a step first needs it, the next step's clips ahead of it. Decoded clips are kept (the last 256 used). A
+clip that arrives more than 150 ms after its time is dropped (it would sound out of step); at most 16 sound at once.
+Nothing waits for sound: `show` resolves as before and the first paint never waits on it. The AudioContext is made at
+the first `setSound` above 0 (the player calls it from a click or a key: a page's audio needs a gesture) and resumed
+on later calls; while it is suspended no cue is scheduled.
 
 ## Dev page and shots
 

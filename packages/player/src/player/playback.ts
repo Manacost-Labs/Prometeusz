@@ -8,7 +8,8 @@ import type { Speed } from './speed.ts';
 export interface Stage {
   readonly stepCount: number;
   durationOf(step: number): number;
-  show(step: number, o: { animate: boolean; speed: Speed }): Promise<void>;
+  /** `played`: moved on to by Play or the next step's key, also under reduced motion (the scene's sounds play). */
+  show(step: number, o: { animate: boolean; speed: Speed; played: boolean }): Promise<void>;
 }
 
 export interface Clock {
@@ -160,7 +161,7 @@ export class Playback {
     this.animating = animate && !this.reducedMotion;
     this.emit();
     try {
-      await this.stage.show(step, { animate: this.animating, speed: this.speed });
+      await this.stage.show(step, { animate: this.animating, speed: this.speed, played: animate });
     } catch (error) {
       if (shown !== this.shown) return false;
       this.playing = false;

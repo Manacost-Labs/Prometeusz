@@ -4,6 +4,7 @@ import type { Caption } from './caption.ts';
 import {
   icon, mdiChevronDown, mdiChevronLeft, mdiChevronRight, mdiCrosshairs, mdiFullscreen, mdiFullscreenExit,
   mdiKeyboardOutline, mdiPause, mdiPlay, mdiReplay, mdiSkipNext, mdiSkipPrevious, mdiStepBackward, mdiStepForward,
+  mdiVolumeHigh, mdiVolumeOff,
 } from './icons.ts';
 import type { Elimination, Segment, Turn } from './segments.ts';
 import { TimelineBar, type TimelineEvents } from './timeline-bar.ts';
@@ -11,7 +12,7 @@ import { TurnList } from './turns.ts';
 
 // The panel under the board (design.md §Р3, §Э2, §П2; P4p): timeline, transport, speed, the turn navigator
 // (‹ «Ход 4 · Бой · соперник: …» › — the middle opens the list of turns), the step's action, position, step marks,
-// keyboard shortcuts, full screen. Tab order is the order on screen; the grid places the pieces per layout mode.
+// the sound (when the pack has it), keyboard shortcuts, full screen. Tab order is the order on screen; the grid places the pieces per layout mode.
 
 export type LayoutMode = 'wide' | 'compact' | 'narrow';
 
@@ -25,6 +26,8 @@ export interface PanelActions extends TimelineEvents {
   turnForward(): void;
   speed(speed: Speed): void;
   marks(on: boolean): void;
+  /** The sound's toggle or volume (0..1) changed; muted, the volume is kept for later. */
+  sound(muted: boolean, volume: number): void;
   fullscreen(): void;
   /** A pick of the list of turns: the first step of that tavern or combat. */
   seek(step: number): void;
@@ -39,6 +42,8 @@ export interface PanelSetup {
   canFullscreen: boolean;
   /** A Constructed game (P4r): the help and the tips speak of turns, not taverns and combats. */
   constructed?: boolean;
+  /** The pack has sounds: the panel shows the sound's toggle and volume. */
+  sound?: boolean;
 }
 
 /** The texts of the panel that name taverns and combats, and their Constructed words (P4r). */
@@ -62,6 +67,9 @@ export interface PanelView {
   atEnd: boolean;
   speed: Speed;
   marks: boolean;
+  /** The sound: muted (off on the first visit) and its volume 0..1. */
+  muted: boolean;
+  volume: number;
   caption: Caption;
   /** The timeline's `aria-valuetext`. */
   valueText: string;
@@ -99,6 +107,9 @@ export class Panel {
   private readonly where: HTMLButtonElement;
   private readonly whereText: HTMLElement;
   private readonly marksButton: HTMLButtonElement;
+  private readonly soundButton: HTMLButtonElement;
+  private readonly volume: HTMLInputElement;
+  private soundIcon = '';
   private readonly helpButton: HTMLButtonElement;
   private readonly fullscreenButton: HTMLButtonElement;
   private fullscreenOn = false;
@@ -192,7 +203,28 @@ export class Panel {
     this.fullscreenButton = this.button('hp-round hp-fullscreen', mdiFullscreen, 24, 'Player.Control.Fullscreen',
       'Player.Control.FullscreenTip', 'F', () => { actions.fullscreen(); });
     this.fullscreenButton.hidden = !setup.canFullscreen;
-    tools.append(this.marksButton, this.helpButton, this.fullscreenButton);
+    // The sound: a toggle (muted on the first visit) and its volume; only with a pack that has sounds.
+    this.soundButton = this.button('hp-round hp-sound', mdiVolumeOff, 24, 'Player.Control.Sound', 'Player.Control.SoundTip', '',
+      () => { if (this.view) actions.sound(!this.view.muted, this.view.volume); });
+    this.soundIcon = mdiVolumeOff;
+    this.volume = doc.createElement('input');
+    this.volume.type = 'range';
+    this.volume.className = 'hp-volume';
+    this.volume.min = '0';
+    this.volume.max = '1';
+    this.volume.step = '0.05';
+    this.volume.setAttribute('aria-label', t.t('Player.Control.Volume'));
+    this.volume.title = t.t('Player.Control.Volume');
+    this.volume.addEventListener('input', () => {
+      const v = Number(this.volume.value);
+      // The volume at 0 mutes; moved up from there, the sound comes on at it.
+      if (v <= 0) actions.sound(true, this.view?.volume ?? 0);
+      else actions.sound(false, v);
+    });
+    this.soundButton.hidden = setup.sound !== true;
+    this.volume.hidden = setup.sound !== true;
+    panel.dataset['sound'] = setup.sound === true ? 'on' : 'none';
+    tools.append(this.marksButton, this.soundButton, this.volume, this.helpButton, this.fullscreenButton);
 
     const id = `hp-${Math.random().toString(36).slice(2)}`;
     this.help = doc.createElement('div');
@@ -305,6 +337,18 @@ export class Panel {
     this.speedCycle.textContent = this.t.t('Player.Control.SpeedValue', view.speed);
     this.speedCycle.setAttribute('aria-label', this.t.t('Player.Control.SpeedCycle', view.speed));
     this.marksButton.setAttribute('aria-pressed', String(view.marks));
+    const [soundName, soundTip, soundGlyph]: [TextKey, TextKey, string] = view.muted
+      ? ['Player.Control.Sound', 'Player.Control.SoundTip', mdiVolumeOff]
+      : ['Player.Control.Mute', 'Player.Control.MuteTip', mdiVolumeHigh];
+    this.soundButton.setAttribute('aria-label', this.t.t(soundName));
+    this.soundButton.title = this.t.t(soundTip);
+    if (soundGlyph !== this.soundIcon) {
+      this.soundIcon = soundGlyph;
+      this.soundButton.querySelector('path')?.setAttribute('d', soundGlyph);
+    }
+    const level = String(view.muted ? 0 : view.volume);
+    if (this.volume.value !== level) this.volume.value = level;
+    this.volume.setAttribute('aria-valuetext', `${Math.round((view.muted ? 0 : view.volume) * 100)}%`);
     if (view.fullscreen !== this.fullscreenOn) {
       this.fullscreenOn = view.fullscreen;
       const [name, tip, glyph]: [TextKey, TextKey, string] = view.fullscreen

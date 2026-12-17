@@ -1284,7 +1284,7 @@ before drawing them lit; `ExternalForces`, `Trigger`, `Lights`, `CustomData` mod
 
 ### Not exported
 
-Timeline, shaders (the player recreates them by name, R3D section 6), UberText meshes, projected shadows, sound, and
+Timeline, shaders (the player recreates them by name, R3D section 6), UberText meshes, projected shadows, and
 particle systems outside `[effects]` (Mecanim curves on particles are listed in `particleCurves`).
 
 ## The standard game (P2l)
@@ -1404,6 +1404,78 @@ banner, Confirm, armor and health numbers).
 - **The smoke render** draws the standard table (`standard`), the hand cards close up (`stdcards`) and the end
   screens (`stdvictory`, `stddefeat`): `node pipeline/tests/scene/smoke/shot.mjs <pack> <node_modules> standard
   <out.png>`.
+
+## Sounds
+
+An optional section: a pack without it plays silently, and `hp_assets.build` does not make it. A separate step adds it
+to a built pack (the scene must be in it, `scene/particles.json`):
+
+```
+uv run --project pipeline python -m hp_assets.sounds.build --out D:\HeartLens-main\hs-assets [--build 37.2.2.260747]
+    [--cards bg|all|none] [--cache <dir>] [--game D:\Hearthstone]
+```
+
+Like every step it runs with Hearthstone and Battle.net closed (exit 2), takes the `Hearthpulse.LocalCheck` mutex
+(exit 3), works in `<out>/.<build>.staging/` (hard links of the live pack), runs verify and swaps in; exit 1 without a
+pack or when verify fails. `--cards`: `bg` (default) the voices of the pack's `cards.json`, `all` also the standard
+cards, `none` only the board's sounds. `--cache` defaults to `<out>/.cache` (`cardsounds-<build>.json`: the CardDefs'
+sound paths, about 1 min to read once). A full run takes about 4 min.
+
+### What the client has and what is read
+
+The client's audio is about 1170 bundles (about 6 GB): AudioClips (FSB5 Vorbis inside, UnityPy decodes them to WAV),
+the `SoundDef` behaviours that name them (by catalog GUID, with weights, volume and pitch), and the voice lines of
+`enus` and `ruru` (the `ruru` catalog maps the same GUIDs, `baseGuid`, to its own clips). The step reads
+(`hp_assets/sounds/reader.py`):
+
+- **effects**: every effect of `scene/particles.json` whose source is a prefab: the PlayMaker actions of its FSMs that
+  play audio (`AudioPlayAction`, `AudioPlayClipAction`, `AudioPlayRandomClipAction`, `AudioPlaythroughAction`,
+  `AudioLoadAndPlayAction`: the clip, the asset path or the SoundDef they name), each at the
+  time of its state on the effect's timeline (the driving FSM's states as particles.json has them, another FSM's
+  from its start);
+- **`pipeline/hp_assets/sounds/sounds.toml`**: sources for events whose sound the game plays from code or no effect's FSM
+  names (the attack's lunge and impacts, the divine shield's break, a sale's coins, the recruit and combat banners,
+  the refresh, Your Turn, the end-turn flip, the mana crystals, the hero power). A source is `{bundle, prefab, node?}`
+  (the SoundDefs of a prefab's hierarchy), `{effect}` (another event's sounds as resolved so far) or `{card, kind?}`,
+  with `delay` (s) and `volume` (times the sound's own); a name the client lacks fails the step;
+- **cards**: each CardDef's `m_PlayEffectDef`, `m_AttackEffectDef` and `m_DeathEffectDef` `m_SoundSpellPaths` (the
+  voice and its underlay), per language (`en` the base catalog, `ru` the `ruru` one).
+
+Each clip becomes one file, Ogg Opus, mono (the channels' mean), 48 kHz (resampled linearly if the clip is not),
+libsndfile's compression level 0.85 (VBR, about 30 to 45 kbps). Opus decodes in Chrome, Edge and Firefox; a browser
+that cannot decode it (older Safari) skips the clips in silence.
+
+### Files
+
+| Where | What |
+|---|---|
+| `sounds/<name>.<hash8>.ogg` | one clip; `<hash8>` of its bundle and path id (two clips of one name stay two files) |
+| `sounds.json` | which sound plays for what (below) |
+| `manifest.sounds` | `{file, sha256, encoding, count, bytes, events, cards: {lang: count}}` |
+
+`sounds.json`:
+
+```
+{"version": 1, "encoding": {"codec": "opus", "container": "ogg", "channels": 1, "rate": 48000, "level": 0.85},
+ "clips":  {"<id>": {"file": "sounds/<id>.ogg", "sha256": "…", "bytes": 5123, "seconds": 0.84,
+                     "source": "<bundle>:<clip name>"}},
+ "events": {"<event>": [<sound>, …]},
+ "cards":  {"en": {"<cardId>": {"play": [<sound>, …], "attack": […], "death": […]}}, "ru": {…}}}
+```
+
+A sound is `{clips, weights?, volume, pitch?, delay?}`: one clip picked by `weights` (equal without them), at
+`volume`, a playback rate picked in `pitch` [low, high], `delay` s after the event. Every sound of an event plays
+(the impact and its debris, the banner and its flip). An event is an effect key of `particles.json` (`death`,
+`summon`, `impact.large`, `std.weapon.summon`, …) or a board event of sounds.toml (`attack`, `attack.opponent`,
+`hero.attack`, `turn.start`, `combat.start`, `refresh`, `hero.power`, `std.turn.start`, `std.turn.end`, `std.mana`).
+Every clip's `source` names the client bundle and clip it came from.
+
+verify checks the section when it is there: sounds.json's sha256, every clip inside `sounds/` as `.ogg` with its
+sha256 and a source, every clip a sound names listed, and `count`. A clip UnityPy cannot decode is left out (its
+sound keeps its other clips or goes).
+
+Build 37.2.2.260747 (`--cards bg`): 6044 clips, 78.7 MB (about 3.9 h of audio), 66 events, the voices of 2799 of the
+6214 cards of cards.json in each of `en` and `ru` (the others have no CardDef sounds: tokens, heroes, spells, skins).
 
 ## Building and rebuilding after a patch
 

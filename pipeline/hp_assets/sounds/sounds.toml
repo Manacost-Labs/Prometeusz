@@ -1,0 +1,108 @@
+# Sounds the board plays that no effect's FSM names, or that the game plays from code (docs/assets.md "Sounds").
+#
+# `skip`: effects of scene/particles.json whose FSM sounds stay out (the scene does not play them).
+# `events.<key>`: sources added to the event `key` (an effect key adds to the effect's own sounds):
+#   {bundle, prefab, node?}  the SoundDefs of a prefab (of its GameObject `node`), as the hierarchy holds them;
+#   {effect}                 the sounds of another effect;
+#   {card, kind?}            a card's play/attack/death sounds;
+#   delay (s), volume (times the sound's own).
+
+skip = []
+
+# The attack: the attacker lifts and launches (the game plays these from Card_Play_Ally_*_Attack).
+[[events.attack]]
+bundle = "essential_base_global-prefab-0.unity3d"
+prefab = "Card_Play_Ally_Friendly_Attack"
+
+[[events."attack.opponent"]]
+bundle = "essential_base_global-prefab-0.unity3d"
+prefab = "Card_Play_Ally_Opponent_Attack"
+
+[[events."hero.attack"]]
+bundle = "essential_base_global-prefab-0.unity3d"
+prefab = "Hero_Attack_Generic_Start_01"
+
+# The impact of an attack: the client's impact prefabs hold the hit.
+[[events."impact.small"]]
+bundle = "essential_base_global-prefab-0.unity3d"
+prefab = "ReuseFX_Ally_Attack_Impact_Small_PREFAB"
+
+[[events.impact]]
+bundle = "essential_base_global-prefab-0.unity3d"
+prefab = "FX_Ally_Attack_Impact_PREFAB"
+
+[[events."impact.large"]]
+bundle = "initial_base_global-64194cb9-prefab-1.unity3d"
+prefab = "FX_Ally_Attack_Impact_Large_PREFAB"
+
+[[events."impact.mega"]]
+bundle = "essential_base_global-prefab-0.unity3d"
+prefab = "FX_Ally_Attack_Impact_Mega_PREFAB"
+
+[[events."hero.impact.small"]]
+effect = "impact.small"
+
+[[events."hero.impact"]]
+effect = "impact"
+
+[[events."hero.impact.large"]]
+effect = "impact.large"
+
+[[events."hero.impact.mega"]]
+effect = "impact.mega"
+
+# A divine shield breaks: its FSM's Death state plays no sound (the game's own break is not in the prefab); the
+# shield's destroy sound of the client stands for it.
+[[events."divine.shield.pop"]]
+bundle = "initial_base_global-ffbd77eb-prefab-25.unity3d"
+prefab = "DivineShield_Upgrade_Destroy_Sound"
+
+# A sale's coins: the FSM plays the prefab's own coin sound through an owner the reader does not follow.
+[[events."coins.sell"]]
+bundle = "initial_base_global-64194cb9-prefab-0.unity3d"
+prefab = "Bacon_Sell_AE_CoinThrow"
+
+# Battlegrounds: the recruit phase opens (the corner flips, the banner pops), combat starts.
+[[events."turn.start"]]
+bundle = "initial_base_global-e70f171c-prefab-0.unity3d"
+prefab = "CornerFlipTo_Recruit"
+
+[[events."turn.start"]]
+bundle = "initial_base_global-e70f171c-prefab-0.unity3d"
+prefab = "Recruit_Popup"
+delay = 0.7
+
+[[events."combat.start"]]
+bundle = "initial_base_global-e70f171c-prefab-0.unity3d"
+prefab = "CornerFlipTo_Combat"
+
+[[events."combat.start"]]
+bundle = "initial_base_global-e70f171c-prefab-0.unity3d"
+prefab = "Combat_Popup"
+delay = 0.85
+
+# The tavern's refresh: the minions swap out and in.
+[[events.refresh]]
+effect = "refresh.out"
+
+[[events.refresh]]
+effect = "refresh.in"
+delay = 0.3
+
+# Constructed: your turn, the end-turn flip, the mana crystals.
+[[events."std.turn.start"]]
+bundle = "essential_base_global-prefab-0.unity3d"
+prefab = "ALERT_YourTurn_0v2"
+
+[[events."std.turn.end"]]
+bundle = "essential_base_global-prefab-0.unity3d"
+prefab = "FX_EndTurnFlip"
+
+[[events."std.mana"]]
+bundle = "essential_base_global-prefab-0.unity3d"
+prefab = "mana_crystal_refresh"
+
+# The hero power's button flips when used.
+[[events."hero.power"]]
+bundle = "essential_base_global-prefab-0.unity3d"
+prefab = "hero_power_icon_flip_off"

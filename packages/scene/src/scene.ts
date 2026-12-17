@@ -2,7 +2,7 @@
 // steps' snapshots and timelines, and plays a step on the animation clock. The scene at any moment is
 // `sceneAt(timeline(step), t)`; without animation it is `snapshot(step)`.
 import * as THREE from 'three';
-import { isConstructed, sigilsOf, type AnyReplay, type BgReplay, type BgStep } from '@hearthpulse/hpr';
+import { isConstructed, sigilsOf, type AnyReplay, type BgReplay, type BgStep, type CnStep } from '@hearthpulse/hpr';
 import { boardTurnAt, choreograph, crossfadeAlpha, receives, sceneAt, type Timeline } from './choreo.ts';
 import { cardAt, hasHeroCard, pointedAt, type CardSpot } from './hit.ts';
 import { marks as marksOf, type Mark } from './marks.ts';
@@ -14,7 +14,7 @@ import { STD_CLIP_INSTANCES, stdActor } from './constructed/actors.ts';
 import type { Clip } from './screens/clips.ts';
 import { cnFxEvents, cnNeededEffects } from './constructed/fx.ts';
 import type { Obj, SceneState } from './model.ts';
-import { artUrl, CARD_IMAGE_BASE, isRenderUrl, PackError, readPack, RENDER_TEXTURE_WIDTH, renderUrls, type Lang, type PackInfo } from './pack.ts';
+import { artUrl, CARD_IMAGE_BASE, inPack, isRenderUrl, PackError, readPack, RENDER_TEXTURE_WIDTH, renderUrls, type Lang, type PackInfo } from './pack.ts';
 import { fillMasks, type ActorContext } from './render/actors.ts';
 import { disposeKit, loadKit, type TemplateName } from './render/kit.ts';
 import type { SecScene } from './render/section.ts';
@@ -29,7 +29,10 @@ import { TextureCache } from './textures.ts';
 import { CardTextures, FixedTextures, imageBitmapsWork, refusingBareArt, validCardId } from './assets.ts';
 import { SceneEvents, type SceneEvent } from './events.ts';
 import { Bitmaps, decodeWorker } from './bitmaps.ts';
-import { fetchJson, fetchText, HEADERS_MS, STALL_MS, Timeout } from './fetch.ts';
+import { fetchBuffer, fetchJson, fetchText, HEADERS_MS, STALL_MS, Timeout } from './fetch.ts';
+import { stepCues, type Cue } from './sound/cues.ts';
+import { SceneSound, webAudioOut } from './sound/mixer.ts';
+import { readSoundIndex, soundsFile } from './sound/plan.ts';
 import { PALETTE } from './palette.ts';
 import { fetchParticles, fxEvents, loadFx, neededEffects, particlesUrl, type SceneFx } from './fx/index.ts';
 import { heroNameKey, loadCornerClips, loadInstanceClips, previewObject, screenActor, TEXT, textPicture } from './screens/index.ts';
@@ -76,7 +79,16 @@ export interface ReplayScene {
   previewHero(at: { x: number; y: number } | null): boolean;
   /** prefers-reduced-motion changed while the player runs. */
   setReducedMotion(on: boolean): void;
-  show(step: number, o: { animate: boolean; speed: 1 | 2 | 4 }): Promise<void>;
+  /**
+   * `played`: the step comes on from the one before by Play or the next step's key (its sounds play; docs/scene.md
+   * "Sound"); absent: as `animate`. Under reduced motion the player shows a played step without animation.
+   */
+  show(step: number, o: { animate: boolean; speed: 1 | 2 | 4; played?: boolean }): Promise<void>;
+  /**
+   * The sound's volume, 0 for muted (the scene starts muted). Turned up, the pack's sounds load in the background; a
+   * pack without them stays silent. Absent on a scene without sound.
+   */
+  setSound?(volume: number): void;
   setMarks(on: boolean): void;
   /**
    * The scene draws the game's end itself (P4t: P2l's victory and defeat screens): the player leaves its own result
@@ -917,6 +929,35 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
   canvas.addEventListener('webglcontextlost', onLost);
 
   const playback = new Playback(steps, o.reducedMotion, () => performance.now());
+  const sound = new SceneSound({
+    cuesOf: (i) => cuesOf(i),
+    stepCount: steps.count,
+    lang: o.lang,
+    loadIndex: async () => {
+      const file = soundsFile(o.pack.manifest);
+      return file ? readSoundIndex(await fetchJson<unknown>(inPack(file, pack.base))) : null;
+    },
+    makeOut: () => webAudioOut((file) => { try { return inPack(file, pack.base); } catch { return null; } }, fetchBuffer),
+  });
+  /** The sounds of step `i`: its particle effects', its card's voice, its kind's (`stepCues`). */
+  const cuesOf = (i: number): readonly Cue[] => {
+    const step = o.replay.steps[i];
+    if (!step) return [];
+    const tl = steps.timeline(i);
+    const list = steps instanceof StepScenes ? fxEvents(tl, step as BgStep, i, fx?.times)
+      : steps instanceof ConstructedScenes ? cnFxEvents(tl, step as CnStep, i) : [];
+    const cardOf = (key: string): string | undefined => (tl.prev.objects[key] ?? tl.next.objects[key])?.cardId || undefined;
+    const frame = step.frame;
+    const actor = frame.actor;
+    const by = 'by' in frame ? frame.by : actor?.side ?? null;
+    return stepCues({
+      mode: constructed ? 'cn' : 'bg',
+      kind: frame.kind,
+      side: by,
+      ...(actor?.cardId ? { actor: { cardId: actor.cardId, key: `c${String(actor.id)}`, hero: actor.type === 'HERO' } } : {}),
+      fx: list.map((e) => ({ effect: e.effect, start: e.start, key: e.key, cardId: e.cardId ?? cardOf(e.key) })),
+    });
+  };
   let marksOn = o.marks;
   let raf = 0;
   const pacer = new Pacer(performance.now());
@@ -971,6 +1012,7 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
     seen?.disconnect();
     doc?.removeEventListener('visibilitychange', onVisibility);
     playback.finish();
+    sound.dispose();
     canvas.removeEventListener('webglcontextlost', onLost);
     releaseAssets();
     view.dispose(loseContext);
@@ -1136,10 +1178,12 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
     ahead = Object.values(next);
     buildAhead();
   };
-  const start = (i: number, opts: { animate: boolean; speed: 1 | 2 | 4 }): Promise<void> => {
+  const start = (i: number, opts: { animate: boolean; speed: 1 | 2 | 4; played?: boolean }): Promise<void> => {
     const shown = playback.show(i, opts.animate, opts.speed);
     stir();
     const at = Math.min(Math.max(Math.trunc(i), 0), steps.count - 1);
+    // The step's sounds start with it (after its textures came); a step not played right on silences them.
+    if (at >= 0) sound.shown(at, opts.played ?? opts.animate, opts.speed);
     const now = performance.now();
     clearTimeout(preloadTimer);
     // Dragged along the timeline, a step a frame: its pictures, the steps ahead and the next step's actors are asked
@@ -1215,6 +1259,9 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
           void start(i, opts).then(resolve);
         });
       });
+    },
+    setSound(volume) {
+      sound.setVolume(volume);
     },
     setMarks(on) {
       marksOn = on;

@@ -188,6 +188,15 @@ shortcuts button's place (when the page allows full screen; an iframe needs `all
 Full screen (button or F) puts the player root alone on the screen; the panel stays under the board (an overlay would
 cover the hand and the gold at the table's bottom). While playing, a pointer still for 2.5 s over the board hides.
 
+Sound (when the pack has a `sounds` section, docs/assets.md "Sounds"; otherwise the panel has no sound controls): a
+toggle (`hp-sound`, volume icon) and a volume slider (`hp-volume`, 0..1 by 0.05) beside the step marks. **Muted on the
+first visit**; the toggle and the volume are kept in `localStorage` (`hp-replay:muted`, `hp-replay:volume`, default
+0.6). The slider at 0 mutes; moved up, the sound comes on at it. The slider's arrows, Home, End and pages move the
+volume, not the replay. The AudioContext is made only from a gesture (the toggle, the slider, a panel button or a key):
+a kept "on" from an earlier visit starts at the first one, autoplay alone plays silently. Sounds play only on steps
+played on (Play, →); a seek, a jump, a drag or ← is silent (docs/scene.md "Sound"). Reduced motion does not mute. In the
+narrow layout the toggle takes a column of its own and the slider is hidden.
+
 Step marks (who acts, on whom) are a toggle in the panel: off by default, on under `prefers-reduced-motion`. The
 player turns them off on the scene while playing, except under reduced motion. Under reduced motion nothing animates and playing
 shows a step a second ÷ speed.
@@ -212,8 +221,9 @@ pack's folder must be cacheable (`immutable`, contract «Адреса на са�
 The build has one more file, `assets/decode.worker-<hash>.js` (the scene decodes pictures in it, P4g); it follows
 Vite's `base` as the rest. Under a Content-Security-Policy it needs `worker-src 'self'` (or `script-src 'self'` when
 `worker-src` is absent); without it the scene decodes on the page, slower on weak CPUs, and nothing breaks.
-Nothing is sent. `localStorage` holds only `hp-replay:speed` and `hp-replay:lang` (the dev page), read and written in
-`try`/`catch`.
+Nothing is sent. `localStorage` holds only `hp-replay:speed`, `hp-replay:muted`, `hp-replay:volume` and
+`hp-replay:lang` (the dev page), read and written in `try`/`catch`. With the sound on, the clips are fetched from the
+pack (`sounds/`, `sounds.json`), like its other files.
 
 ## The scene
 
