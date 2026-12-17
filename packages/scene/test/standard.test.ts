@@ -16,10 +16,10 @@ import { blank } from '../src/snapshot.ts';
 import { cnFxEvents, cnNeededEffects } from '../src/constructed/fx.ts';
 import { hasStandardBoard, standardTextFile, type StandardCards } from '../src/constructed/looks.ts';
 import { handTemplate, secretTemplate } from '../src/constructed/recipes.ts';
-import { cardLook, readLook, STD_KEYS, stdLook, stdProbes, stdTemplatesOf } from '../src/constructed/standard.ts';
+import { cardLook, readLook, secretLook, STD_KEYS, stdLook, stdProbes, stdTemplatesOf } from '../src/constructed/standard.ts';
 import { STD } from '../src/constructed/layout.ts';
 import { ConstructedScenes, constructedContexts } from '../src/constructed/steps.ts';
-import type { StdLook } from '../src/constructed/snapshot.ts';
+import type { StdCardInfo, StdLook } from '../src/constructed/snapshot.ts';
 import type { Obj, SceneState } from '../src/model.ts';
 import { LAST_MS } from '../src/playback.ts';
 import { neededTemplates } from '../src/scene.ts';
@@ -419,6 +419,22 @@ describe('the weapon\'s sheath doors', () => {
     const withSec = (i: number, sheath: number): SceneState => ({ ...steps.snapshot(i), objects: { ...steps.snapshot(i).objects, sx: sec(sheath) } });
     const tl = choreographConstructed(withSec(at - 1, 0), game0.steps[at] as CnStep, withSec(at, 1));
     expect(tl.tracks.find(t => t.key === 'sx' && t.prop === 'sheath')).toMatchObject({ dur: CN_MS.secretSheathOn, from: 0, to: 1 });
+  });
+
+  it('a secret\'s look: secrets by class, quests and questline parts, sigils, the opponent\'s by their hero', () => {
+    const db: Record<string, StdCardInfo> = {
+      EX1_295: { cardClass: 'MAGE', rarity: 'EPIC', mechanics: ['SECRET'] },
+      UNG_940: { cardClass: 'PRIEST', rarity: 'LEGENDARY', mechanics: ['QUEST'] },
+      SW_039t3: { cardClass: 'DEMONHUNTER', rarity: 'LEGENDARY', elite: true },
+      BAR_306: { cardClass: 'DEMONHUNTER', rarity: 'EPIC' },
+    };
+    const lk: StdLook = { card: id => db[id] };
+    expect(secretLook({ cardId: 'EX1_295' }, lk, 'ROGUE')).toBe('std:secret:mage');
+    expect(secretLook({ cardId: 'UNG_940' }, lk, 'PRIEST')).toBe('std:quest');
+    expect(secretLook({ cardId: 'SW_039t3' }, lk, 'DEMONHUNTER')).toBe('std:quest');
+    expect(secretLook({ cardId: 'BAR_306' }, lk, 'DEMONHUNTER')).toBe('std:sigil');
+    expect(secretLook({ cardId: '' }, lk, 'HUNTER')).toBe('std:secret:hunter');
+    expect(secretLook({ cardId: '' }, lk, 'WARLOCK')).toBe('std:secret:wanderer');
   });
 
   it('the snapshot: shut outside its side\'s turn, open in it', () => {

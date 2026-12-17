@@ -50,12 +50,22 @@ export function readLook(look: string | undefined): CardLook {
   return { type, cardClass, rarity, cost: Number(cost) || 0, elite: elite === '1' };
 }
 
-/** The look of a secret, quest or sigil: its template (`std:secret:<class>`, `std:quest`, `std:sigil`). */
-function secretLook(card: CnCard, std: StdLook, heroClass: string): string {
-  const m = card.cardId ? std.card(card.cardId)?.mechanics ?? [] : [];
+/**
+ * The look of a secret, quest or sigil: its template (`std:secret:<class>`, `std:quest`, `std:sigil`). The card data
+ * marks secrets (SECRET) and quests (QUEST) but not a questline's parts nor sigils: a known card that is no secret is a
+ * quest when legendary (every quest and questline part is), a sigil when a Demon Hunter's (that class has no secrets).
+ * The opponent's hidden ones are secrets of their hero's class.
+ */
+export function secretLook(card: Pick<CnCard, 'cardId'>, std: StdLook, heroClass: string): string {
+  const info = card.cardId ? std.card(card.cardId) : undefined;
+  const m = info?.mechanics ?? [];
   if (m.includes('QUEST') || m.includes('QUESTLINE_PART') || m.includes('QUESTLINE')) return 'std:quest';
   if (m.includes('SIGIL')) return 'std:sigil';
-  const cls = card.cardId ? std.card(card.cardId)?.cardClass : undefined;
+  if (info && !m.includes('SECRET')) {
+    if (info.rarity === 'LEGENDARY') return 'std:quest';
+    if (info.cardClass === 'DEMONHUNTER') return 'std:sigil';
+  }
+  const cls = info?.cardClass;
   return secretTemplate(cls && cls !== 'NEUTRAL' ? cls : heroClass);
 }
 
