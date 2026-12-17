@@ -499,6 +499,8 @@ class MinionActor extends Actor {
     this.spell('poison', o.poisonous);
     this.spell('venom', o.venomous && !o.poisonous);
     this.spell('lifesteal', o.lifesteal && !o.poisonous && !o.venomous);
+    this.spell('elusive', o.elusive);
+    this.spell('enrage', o.enraged);
     this.spell('windfury', o.windfury);
     this.spell('stealth', o.stealth);
     this.spell('reborn', o.reborn);

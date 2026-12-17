@@ -262,6 +262,9 @@ const SPELLS: { name: TemplateName; key: string; skip?: string[]; only?: string[
   { name: 'heroFrozen', key: 'std.hero.frozen', skip: ['FX_', 'SFX_'] },
   // Lifesteal's heart under the minion (the poison drip's place: the drip wins, as venom gives way to it).
   { name: 'lifesteal', key: 'std.lifesteal' },
+  // Elusive's shimmer and a damaged enrage minion's rage (no data in the replay: the card's mechanic, see standard.ts).
+  { name: 'elusive', key: 'std.elusive' },
+  { name: 'enrage', key: 'std.enrage' },
   // The ice of a frozen tavern spell (`Card_Play_Bacon_Ability_Frozen`: its FSM shows the three renderers).
   { name: 'spellFrozen', key: 'bob.spell.frozen' },
   // The glow quad a summoned minion shows (its FSM fades it in and out: the actor drives it).

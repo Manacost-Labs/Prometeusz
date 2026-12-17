@@ -61,8 +61,9 @@ export type TemplateName =
   | 'minion' | 'minionGolden' | 'taunt' | 'tauntGolden' | 'shield' | 'hero' | 'bob' | 'heroPower'
   | 'button:upgrade' | 'button:refresh' | 'button:freeze'
   | 'poison' | 'venom' | 'windfury' | 'stealth' | 'reborn' | 'deathrattle' | 'frozen' | 'splat' | 'tierShield'
-  // P2l's statuses: a minion immune, silenced, dormant or with lifesteal, a hero frozen (the standard game's spells).
-  | 'immune' | 'silence' | 'dormant' | 'heroFrozen' | 'lifesteal'
+  // P2l's statuses: a minion immune, silenced, dormant, with lifesteal, elusive or enraged, a hero frozen (the standard
+  // game's spells).
+  | 'immune' | 'silence' | 'dormant' | 'heroFrozen' | 'lifesteal' | 'elusive' | 'enrage'
   // A Battlegrounds hero's damage splat (`Card_Play_BG_Hero_DamageSplat`); a pack without it draws `splat`.
   | 'heroSplat'
   // P2d actors: Bob's tavern spell with its tier stars and ice, the leaderboard tile, the tier badge, a gold coin, the
