@@ -17,20 +17,28 @@ def pack(tmp_path):
     (root / "manifest.json.br").write_bytes(b"br")
     (root / "scene" / "board.json").write_text("{}", encoding="utf-8")
     (root / "art" / "CARD_01.webp").write_bytes(b"\x00" * 10)
+    (root / "art" / "a_lower.webp").write_bytes(b"a")
     return root
+
+
+def test_the_order_is_of_the_paths_characters_on_every_system(tmp_path):
+    paths = [f["path"] for f in files.index(pack(tmp_path))["files"]]
+    assert paths == sorted(paths)
+    assert paths.index("art/CARD_01.webp") < paths.index("art/a_lower.webp")
 
 
 def test_every_file_with_its_size_and_hash_the_copies_aside(tmp_path):
     root = pack(tmp_path)
     data = files.write_index(root)
     assert data["schema"] == 1 and data["build"] == "37.2.2.1"
-    assert [f["path"] for f in data["files"]] == ["art/CARD_01.webp", "manifest.json", "scene/board.json"]
+    paths = ["art/CARD_01.webp", "art/a_lower.webp", "manifest.json", "scene/board.json"]
+    assert [f["path"] for f in data["files"]] == paths
     art = data["files"][0]
     zeros = hashlib.sha256(b"\x00" * 10).hexdigest()
     assert art == {"path": "art/CARD_01.webp", "size": 10, "sha256": zeros, "group": "cards"}
-    assert [f["group"] for f in data["files"][1:]] == ["core", "core"]
+    assert [f["group"] for f in data["files"]] == ["cards", "cards", "core", "core"]
     assert [c["path"] for c in data["compressed"]] == ["manifest.json.br"]
-    assert data["count"] == 3 and data["bytes"] == 10 + 13 + 2
+    assert data["count"] == 4 and data["bytes"] == 10 + 1 + 13 + 2
     assert data["manifestSha256"] == hashlib.sha256(b'{"schema":1}\n').hexdigest()
     raw = (root / "files.json").read_bytes()
     assert json.loads(raw) == data
@@ -50,4 +58,4 @@ def test_the_index_never_lists_itself_and_a_rebuild_rewrites_nothing(tmp_path):
 def test_main_needs_a_build_folder(tmp_path, capsys):
     assert files.main([str(tmp_path)]) == 1
     assert files.main([str(pack(tmp_path))]) == 0
-    assert "3 files" in capsys.readouterr().out
+    assert "4 files" in capsys.readouterr().out

@@ -38,8 +38,9 @@ def index(root: Path, build: str | None = None) -> dict:
     build = build or root.name
     files: list[dict] = []
     copies: list[dict] = []
-    for path in sorted(p for p in root.rglob("*") if p.is_file()):
-        relative = path.relative_to(root).as_posix()
+    # By the path's own characters: the same order on every system (a Windows Path sorts without case).
+    for relative in sorted(p.relative_to(root).as_posix() for p in root.rglob("*") if p.is_file()):
+        path = root / relative
         if relative in (INDEX, *(INDEX + s for s in PRECOMPRESSED["suffixes"])):
             continue
         entry = {"path": relative, "size": path.stat().st_size, "sha256": _sha256(path)}
