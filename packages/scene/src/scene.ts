@@ -14,7 +14,7 @@ import { STD_CLIP_INSTANCES, stdActor } from './constructed/actors.ts';
 import type { Clip } from './screens/clips.ts';
 import { cnFxEvents, cnNeededEffects } from './constructed/fx.ts';
 import type { Obj, SceneState } from './model.ts';
-import { artUrl, CARD_IMAGE_BASE, inPack, isRenderUrl, PackError, readPack, RENDER_TEXTURE_WIDTH, renderUrls, type Lang, type PackInfo } from './pack.ts';
+import { artUrl, CARD_IMAGE_BASE, inPack, isRenderUrl, PackError, readPack, RENDER_TEXTURE_WIDTH, renderUrls, wordsUrl, type Lang, type PackInfo } from './pack.ts';
 import { fillMasks, type ActorContext } from './render/actors.ts';
 import { disposeKit, loadKit, type TemplateName } from './render/kit.ts';
 import type { SecScene } from './render/section.ts';
@@ -341,6 +341,8 @@ export interface TextureLook {
   tileArt?: (cardId: string) => string | null;
   /** A card drawn by its hand card actor with its portrait, not by a render (P2l's table, P4t). */
   asArt?: (o: Obj) => boolean;
+  /** The words picture such a card shows its name and text with (P2w), null without one. */
+  words?: (o: Obj) => string | null;
 }
 
 /** Texture URLs the objects of a scene need: portraits and renders from the pack (renders it lacks from the CDN). */
@@ -360,7 +362,11 @@ export function textureUrls(state: SceneState, pack: TexturePack, goldenOf: (id:
     } else if (o.kind === 'leader' && look?.tileArt) {
       const id = look.tileArt(o.cardId);
       if (id !== null) art(id);
-    } else art(o.cardId);
+    } else {
+      art(o.cardId);
+      const words = look?.words?.(o);
+      if (words) out.add(words);
+    }
   }
   return [...out];
 }
@@ -522,15 +528,19 @@ async function loadCards(pack: Pick<PackInfo, 'base' | 'cardsFile'>): Promise<Ca
   return resolveCards(data, pack);
 }
 
-/** The pack's number atlas within the download deadlines (review m13); without it, the canvas atlas. */
-async function loadDigits(pack: PackInfo, loader: THREE.TextureLoader): Promise<Digits> {
-  if (!pack.numbers) return canvasDigits();
-  const png = pack.numbers.png;
+/**
+ * The pack's number atlas of the language (`numbersByLang`, else `numbers`) within the download deadlines (review
+ * m13); without it, the canvas atlas.
+ */
+async function loadDigits(pack: PackInfo, loader: THREE.TextureLoader, lang: Lang): Promise<Digits> {
+  const numbers = pack.numbersByLang[lang] ?? pack.numbers;
+  if (!numbers) return canvasDigits();
+  const png = numbers.png;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const picture = loader.loadAsync(png);
   try {
     const [fnt, tex] = await Promise.all([
-      fetchText(pack.numbers.fnt),
+      fetchText(numbers.fnt),
       Promise.race([picture, new Promise<never>((_, reject) => {
         timer = setTimeout(() => { reject(new Error(`${png}: not loaded`)); }, HEADERS_MS + STALL_MS);
       })]),
@@ -688,7 +698,7 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
   let kit: Awaited<ReturnType<SceneDeps['kit']>>;
   let digits: Digits;
   try {
-    [cards, kit, digits] = await Promise.all([resolveCards(o.cards, pack), kitLoad, loadDigits(pack, loader)]);
+    [cards, kit, digits] = await Promise.all([resolveCards(o.cards, pack), kitLoad, loadDigits(pack, loader, o.lang)]);
   } catch (e) {
     released = true;
     bitmaps?.dispose();
@@ -785,6 +795,20 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
     }
     return entry;
   };
+  // The hand cards' words pictures (P2w): URLs made once per card, loads the actors wait for.
+  const wordsUrls = new Map<string, string | null>();
+  const cardWordsOf = (id: string): string | null => {
+    let u = wordsUrls.get(id);
+    if (u === undefined) wordsUrls.set(id, (u = pack.words ? wordsUrl(pack.words, pack.base, id, o.lang) : null));
+    return u;
+  };
+  const wordsAsked = new Set<string>();
+  if (asArt && pack.words) {
+    look.words = (ob) => {
+      if (!asArt(ob)) return null;
+      return pack.words?.layout[o.lang]?.[readLook(ob.look).type] ? cardWordsOf(ob.cardId) : null;
+    };
+  }
   // The standard game's prefab clips (the weapon's sheath doors), by name once they have arrived.
   const stdClips = new Map<string, Clip>();
   const ctx: ActorContext = {
@@ -805,6 +829,18 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
       cardName: (id: string) => standard[id]?.name?.[o.lang] ?? standard[id]?.name?.ru ?? '',
       cardText: (id: string) => stdText[id] ?? null,
       upload: (t: THREE.Texture) => { if (!released) upload(t); },
+      words: (id: string, type: string) => {
+        const layout = pack.words?.layout[o.lang]?.[type];
+        const url = layout ? cardWordsOf(id) : null;
+        if (!layout || !url || cache.hasFailed(url)) return undefined;
+        const t = cache.peek(url);
+        if (t) return { texture: t, layout };
+        if (!wordsAsked.has(url)) {
+          wordsAsked.add(url);
+          void cache.get(url).then(() => { wordsAsked.delete(url); if (!released) redraw(); });
+        }
+        return null;
+      },
     }),
     text: (key) => text(key, null),
     lazy: (group) => ({

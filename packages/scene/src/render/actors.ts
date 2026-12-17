@@ -13,6 +13,7 @@ import { tileST, type HeroFrame, type TilePortrait } from './portraits.ts';
 import { VIDEO } from '../timings.ts';
 import type { Clip } from '../screens/clips.ts';
 import type { SecScene } from './section.ts';
+import type { WordsKind } from '../pack.ts';
 import { maskBytes, maskTexture, projected, silhouetteMask, SILHOUETTE_SIZE } from './silhouette.ts';
 
 export interface ActorContext {
@@ -68,6 +69,11 @@ export interface ActorContext {
    * pictures, one a frame after its draw, not in the frame that first shows it (a 50 ms frame at the mulligan).
    */
   upload?: (t: THREE.Texture) => void;
+  /**
+   * The standard game (P2w): a hand card's name and text drawn in the client's fonts (`standard.words`) with where they
+   * lie in the picture by the card's type; null while it loads, undefined when the pack has none for it.
+   */
+  words?: (cardId: string, type: string) => { texture: THREE.Texture; layout: WordsKind } | null | undefined;
 }
 
 export const DIGIT_EM = 0.5;

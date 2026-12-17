@@ -43,6 +43,11 @@ export interface Template {
   root?: THREE.Matrix4;
   /** The `UberText` a spell writes its number with (the damage splat's), relative to the spell's root. */
   label?: UberLabel;
+  /**
+   * A hand card's curved strip the name is rendered onto (`NameUberText`'s `RenderToTexture` mesh, off in the prefab):
+   * its UVs span the name's box. None for a card whose name lies flat (the weapon).
+   */
+  strip?: { geometry: THREE.BufferGeometry; matrix: THREE.Matrix4 };
 }
 
 /**

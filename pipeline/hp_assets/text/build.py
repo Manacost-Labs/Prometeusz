@@ -37,6 +37,22 @@ def with_text(manifest: dict, section: dict) -> dict:
     return result
 
 
+def with_language_numbers(root: Path, fonts: dict, faces) -> dict:
+    """The manifest's `fonts` with the languages' digits atlases renewed (`build.language_numbers`); the files of a
+    language that no longer has one go."""
+    from hp_assets.build import language_numbers
+    from hp_assets.manifest import remove_unlisted
+
+    numbers = fonts.get("numbers")
+    if not isinstance(numbers, dict):
+        return fonts
+    base = {name: entry for name, entry in fonts.items() if not name.startswith("numbers.")}
+    result = {**base, **language_numbers(root, faces, str(numbers.get("source", "")).split(":")[-1])}
+    remove_unlisted(root / "fonts", {Path(f["file"]).name for f in result.values()}
+                    | {Path(f["page"]["file"]).name for f in result.values()})
+    return result
+
+
 def pack_text(root: Path, cards: dict, fonts, strings, guard=hs.no_guard, log=print, strict: bool = True) -> dict:
     """The text section of the pack in `root` (its scene already written) from the client's `fonts` and `strings`
     (`text.client.client_sources`)."""
@@ -66,7 +82,9 @@ def text_into_pack(client, out: Path, cache: Path, guard, log=print) -> dict:
         cards = json.loads((stage / manifest.get("cards", "cards.json")).read_text(encoding="utf-8"))
         fonts, strings = client_sources(client, cache, guard, log)
         section = pack_text(stage, cards, fonts, strings, guard, log, strict=False)
-        write_manifest(stage, with_text(manifest, section))
+        manifest = with_text(manifest, section)
+        manifest["fonts"] = with_language_numbers(stage, manifest.get("fonts", {}), fonts)
+        write_manifest(stage, manifest)
         problems, _ = verify(stage, client.build, current=False)
         if problems:
             raise BuildError("the new pack fails verify, the live one is kept:\n  " + "\n  ".join(problems[:20]))

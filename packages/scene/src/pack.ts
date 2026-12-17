@@ -61,11 +61,39 @@ export interface PackInfo {
   artMissing: ReadonlySet<string>;
   cardsFile: string | null;
   numbers: { fnt: string; png: string } | null;
+  /**
+   * A language's own digits (`fonts."numbers.<lang>"`): the font its client draws the stats with (ruRU: Benguiat,
+   * `BNT85_Outline`); a language without one uses `numbers`.
+   */
+  numbersByLang: Partial<Record<Lang, { fnt: string; png: string }>>;
   images: Readonly<Record<string, string>>;
   models: Readonly<Record<string, PackModel | undefined>>;
   scene: SceneSource;
   /** Null for a pack built before the renders: they all come from the site's CDN. */
   renders: PackRenders | null;
+  /** The hand cards' words drawn in the client's fonts (P2w); null in a pack built before them. */
+  words: PackWords | null;
+}
+
+/** A rectangle of a words picture in texels from its top left: x, y, width, height. */
+export type WordsRect = readonly [number, number, number, number];
+
+/**
+ * Where a card type's words lie in its pictures (`standard.words.layout`): the name's glyphs with their outline
+ * (`shape`) and its fill (`fill`) for the banner, the text's glyphs; each with the size of its `UberText` box (local
+ * units) and the colours the scene paints the grey masks with.
+ */
+export interface WordsKind {
+  name: { shape: WordsRect; fill: WordsRect; box: readonly [number, number]; colour: readonly number[]; outline: readonly number[] };
+  text: { shape: WordsRect; box: readonly [number, number]; colour: readonly number[] };
+  size: readonly [number, number];
+}
+
+export interface PackWords {
+  /** With `{lang}` and `{cardId}`, relative to the pack. */
+  pattern: string;
+  /** By language, then card type (`MINION`, `SPELL`, …). */
+  layout: Partial<Record<Lang, Readonly<Record<string, WordsKind>>>>;
 }
 
 function isObject(v: unknown): v is Record<string, unknown> {
@@ -112,6 +140,13 @@ export function readPack(baseUrl: string, manifest: unknown, page: string): Pack
   const numbers = isObject(fonts.numbers) ? fonts.numbers : null;
   const page0 = numbers && isObject(numbers.page) ? str(numbers.page.file) : null;
   const fnt = numbers ? str(numbers.file) : null;
+  const numbersByLang: Partial<Record<Lang, { fnt: string; png: string }>> = {};
+  for (const lang of ['ru', 'en'] as const) {
+    const own = fonts[`numbers.${lang}`];
+    const ownFnt = isObject(own) ? str(own.file) : null;
+    const ownPng = isObject(own) && isObject(own.page) ? str(own.page.file) : null;
+    if (ownFnt && ownPng) numbersByLang[lang] = { fnt: inPack(ownFnt, base), png: inPack(ownPng, base) };
+  }
   const images: Record<string, string> = {};
   if (isObject(manifest.images)) {
     for (const [k, v] of Object.entries(manifest.images)) {
@@ -156,11 +191,64 @@ export function readPack(baseUrl: string, manifest: unknown, page: string): Pack
     artMissing: new Set(missing),
     cardsFile,
     numbers: fnt && page0 ? { fnt: inPack(fnt, base), png: inPack(page0, base) } : null,
+    numbersByLang,
     images,
     models,
     scene,
     renders,
+    words: readWords(isObject(manifest.standard) ? manifest.standard.words : undefined, base),
   };
+}
+
+function numbers(v: unknown, n: number): number[] | null {
+  return Array.isArray(v) && v.length === n && v.every((x) => typeof x === 'number' && Number.isFinite(x)) ? (v as number[]) : null;
+}
+
+/** One type's layout, null when a part is missing or a rectangle leaves its picture. */
+function wordsKind(v: unknown): WordsKind | null {
+  if (!isObject(v) || !isObject(v.name) || !isObject(v.text)) return null;
+  const size = numbers(v.size, 2);
+  const nShape = numbers(v.name.shape, 4), nFill = numbers(v.name.fill, 4), tShape = numbers(v.text.shape, 4);
+  const nBox = numbers(v.name.box, 2), tBox = numbers(v.text.box, 2);
+  const nColour = numbers(v.name.colour, 4) ?? numbers(v.name.colour, 3);
+  const nOutline = numbers(v.name.outline, 4) ?? numbers(v.name.outline, 3) ?? nColour;
+  const tColour = numbers(v.text.colour, 4) ?? numbers(v.text.colour, 3);
+  if (!size || !nShape || !nFill || !tShape || !nBox || !tBox || !nColour || !nOutline || !tColour) return null;
+  const [w, h] = size as [number, number];
+  const inside = (r: number[]): boolean => r.every((x) => x >= 0) && (r[0] as number) + (r[2] as number) <= w && (r[1] as number) + (r[3] as number) <= h;
+  if (w <= 0 || h <= 0 || ![nShape, nFill, tShape].every(inside)) return null;
+  return {
+    name: { shape: nShape as unknown as WordsRect, fill: nFill as unknown as WordsRect, box: nBox as [number, number], colour: nColour, outline: nOutline },
+    text: { shape: tShape as unknown as WordsRect, box: tBox as [number, number], colour: tColour },
+    size: [w, h],
+  };
+}
+
+function readWords(v: unknown, base: string): PackWords | null {
+  if (!isObject(v)) return null;
+  const pattern = str(v.pattern);
+  if (!pattern) return null;
+  if (!pattern.includes('{lang}') || !pattern.includes('{cardId}')) throw new PackError(`pack: words pattern ${pattern} needs {lang} and {cardId}`);
+  inPack(pattern.replace('{lang}', 'ru').replace('{cardId}', 'x'), base);
+  const layout: PackWords['layout'] = {};
+  const byLang = isObject(v.layout) ? v.layout : {};
+  for (const lang of ['ru', 'en'] as const) {
+    const types = byLang[lang];
+    if (!isObject(types)) continue;
+    const out: Record<string, WordsKind> = {};
+    for (const [type, kind] of Object.entries(types)) {
+      const k = wordsKind(kind);
+      if (k) out[type] = k;
+    }
+    layout[lang] = out;
+  }
+  return { pattern, layout };
+}
+
+/** The URL of a card's words picture, null for an id the scene does not put into a URL. */
+export function wordsUrl(words: PackWords, base: string, cardId: string, lang: Lang): string | null {
+  if (!/^[A-Za-z0-9_]+$/.test(cardId)) return null;
+  return inPack(words.pattern.replace('{lang}', lang).replace('{cardId}', cardId), base);
 }
 
 /** A base the render pattern is checked against when no pack folder is at hand (the player's hover preview). */

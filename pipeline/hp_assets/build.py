@@ -29,6 +29,7 @@ from hp_assets import cards as card_source
 from hp_assets import client as hs
 from hp_assets import manacost
 from hp_assets import standard as standard_source
+from hp_assets import words as standard_words
 from hp_assets.census import load_index
 from hp_assets.extract import KeySpec, crop_image, find_object, load_keys, object_image
 from hp_assets.fonts import GLYPHS, render_numbers
@@ -203,26 +204,54 @@ def numbers_font(client: hs.Client, font: dict) -> ImageFont.FreeTypeFont:
     raise BuildError(f"no Font {font['object']} in {font['assets']}")
 
 
-def write_fonts(root: Path, font: ImageFont.FreeTypeFont, spec: dict) -> dict:
-    atlas = render_numbers(font, spec["object"])
+def numbers_entry(root: Path, font: ImageFont.FreeTypeFont, face: str, stem: str, source: str) -> dict:
+    """`fonts/<stem>.png` + `.fnt`: the digits atlas of `font`, and its manifest entry."""
+    atlas = render_numbers(font, face, f"{stem}.png")
     buffer = io.BytesIO()
     atlas.page.save(buffer, "PNG", optimize=True)
     page = buffer.getvalue()
     fnt = atlas.fnt.encode("utf-8")
-    write_if_changed(root / "fonts" / "numbers.png", page)
-    write_if_changed(root / "fonts" / "numbers.fnt", fnt)
-    remove_unlisted(root / "fonts", {"numbers.png", "numbers.fnt"})
+    write_if_changed(root / "fonts" / f"{stem}.png", page)
+    write_if_changed(root / "fonts" / f"{stem}.fnt", fnt)
     return {
-        "numbers": {
-            "file": "fonts/numbers.fnt",
-            "sha256": sha256_hex(fnt),
-            "page": {"file": "fonts/numbers.png", "w": atlas.page.width, "h": atlas.page.height,
-                     "sha256": sha256_hex(page)},
-            "glyphs": GLYPHS,
-            "lineHeight": atlas.line_height,
-            "source": f"{spec['assets']}:{spec['object']}",
-        }
+        "file": f"fonts/{stem}.fnt",
+        "sha256": sha256_hex(fnt),
+        "page": {"file": f"fonts/{stem}.png", "w": atlas.page.width, "h": atlas.page.height, "sha256": sha256_hex(page)},
+        "glyphs": GLYPHS,
+        "lineHeight": atlas.line_height,
+        "source": source,
     }
+
+
+# The stat digits are an `UberText` in `Belwe_Outline` (`HealthUberText`, `AttackUberText`, `CostUberText`).
+STAT_FONT = "essential_base_global-content-0.unity3d:Belwe_Outline"
+
+
+def language_numbers(root: Path, faces, global_object: str) -> dict:
+    """`numbers.<lang>` for each language whose client draws the stat font with another font (a `FontDefinition`:
+    ruRU's `BNT85_Outline`, Benguiat, docs/assets.md "Text pictures"): the same atlas in that font, read into memory
+    only. A language drawing Belwe itself has none (the scene uses `numbers`)."""
+    from hp_assets.text import LOCALES
+
+    out = {}
+    for lang, locale in LOCALES.items():
+        chain = faces(STAT_FONT, locale)
+        face = chain.faces[0]
+        name = face.source.split(":", 1)[1]
+        if name == global_object:
+            continue
+        font = ImageFont.truetype(io.BytesIO(face.data), max(8, round(FONT_SIZE * chain.size)))
+        out[f"numbers.{lang}"] = {**numbers_entry(root, font, name, f"numbers.{lang}", face.source), "lang": lang}
+    return out
+
+
+def write_fonts(root: Path, font: ImageFont.FreeTypeFont, spec: dict, languages: dict | None = None) -> dict:
+    """The digits atlas (`numbers`) and the languages' own (`language_numbers`); other files of `fonts/` go."""
+    fonts = {"numbers": numbers_entry(root, font, spec["object"], "numbers", f"{spec['assets']}:{spec['object']}"),
+             **(languages or {})}
+    remove_unlisted(root / "fonts", {Path(f["file"]).name for f in fonts.values()}
+                    | {Path(f["page"]["file"]).name for f in fonts.values()})
+    return fonts
 
 
 def art_encoded_otherwise(root: Path) -> bool:
@@ -301,7 +330,7 @@ def build_stage(client: hs.Client, stage: Path, keys_file: Path, cache: Path, jo
     cards = card_source.build_cards(english, russian, client_card_tags(client, cache, guard))
     write_if_changed(stage / "cards.json", card_source.cards_json(cards))
     numbers = raw_keys["fonts"]["numbers"]
-    fonts = write_fonts(stage, numbers_font(client, numbers), numbers)
+    numbers_face = numbers_font(client, numbers)
     guard()
     standard_ids = [card["id"] for card in standard_source.select(english)]  # P2l
     art = build_art(stage, cache, cards, jobs, fetch, client if client_art else None, guard, standard_ids)
@@ -309,6 +338,7 @@ def build_stage(client: hs.Client, stage: Path, keys_file: Path, cache: Path, jo
     # after cards.json and art-sources.json: the tile portraits read the heroes and the art's textures
     scene = collect_scene(client, stage, cache, jobs, guard)
     faces, strings = client_sources(client, cache, guard)
+    fonts = write_fonts(stage, numbers_face, numbers, language_numbers(stage, faces, numbers["object"]))
     golden = GoldenRenders(stage, cards, art, card_texts({"enUS": english, "ruRU": russian}, cards), faces, strings)
     renders = build_renders(stage, cache, cards, cards_version, client.build, jobs, fetch, english=english, guard=guard,
                             golden=golden)
@@ -316,6 +346,9 @@ def build_stage(client: hs.Client, stage: Path, keys_file: Path, cache: Path, jo
         missing = set(renders.get("missing", {}).get("ru", [])) | set(renders.get("missing", {}).get("en", []))
         renders["api"] = manacost.api_renders(catalog, missing)
     text = collect_text(stage, cards, faces, strings, guard)
+    words = standard_words.write(stage, faces, cache, jobs, guard)  # P2w
+    if words:
+        standard = {**standard, "words": words}
 
     manifest = {
         "schema": SCHEMA,

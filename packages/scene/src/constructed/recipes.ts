@@ -123,11 +123,18 @@ export function stdRecipes(h: Helpers): Record<StdTemplate, Recipe> {
     // `SecretNode`: the node its birth clip moves (`StdSecretActor`).
     return list.length > 0 ? { parts: list, anchors: h.anchors(a, { ...TEXTS, SecretNode: '/RootObject/Card_InPlay_Secret' }) } : null;
   });
-  const hand = (kind: (typeof HANDS)[number], premium: boolean): Recipe => actor(`std.hand.${kind}${premium ? '.premium' : ''}`, (a, _s, l) => ({
-    // The legendary dragon and the race plate are off until the code shows them: the dragon comes in the template.
-    parts: h.parts(a, l, { skip: ['/CardStateMgr/', '/GhostCard/', 'VFX/', 'Shadow'], show: new Set(['Unique_Ally_Dragon']), golden: premium }),
-    anchors: h.anchors(a, TEXTS),
-  }));
+  const hand = (kind: (typeof HANDS)[number], premium: boolean): Recipe => actor(`std.hand.${kind}${premium ? '.premium' : ''}`, (a, _s, l) => {
+    // The name's curved strip: a mesh without a material under the banner (`…_CurvedText`).
+    const node = a.nodes.find((n) => n.path.includes('/NameBanner_mesh/') && /_CurvedText$/.test(n.path));
+    const geometry = node ? l.geometry(node.mesh) : undefined;
+    const matrix = node ? h.hierarchy(a, false)[node.t] : undefined;
+    return {
+      // The legendary dragon and the race plate are off until the code shows them: the dragon comes in the template.
+      parts: h.parts(a, l, { skip: ['/CardStateMgr/', '/GhostCard/', 'VFX/', 'Shadow'], show: new Set(['Unique_Ally_Dragon']), golden: premium }),
+      anchors: h.anchors(a, TEXTS),
+      ...(geometry && matrix && { strip: { geometry, matrix } }),
+    };
+  });
   const screen = (key: string, o: PlaceOptions, names: Readonly<Record<string, string>>, lay = false): Recipe => actor(key, (a, _s, l) => {
     // A prefab standing up to face the client's camera is laid on the table, as the words are (`screens/actors.ts`).
     const up = lay ? new THREE.Matrix4().makeRotationX(Math.PI / 2) : null;

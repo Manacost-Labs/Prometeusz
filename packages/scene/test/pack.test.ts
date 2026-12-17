@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { inPack, PackError, readPack } from '../src/pack.ts';
+import { inPack, PackError, readPack, wordsUrl } from '../src/pack.ts';
 import { meshGeometry } from '../src/render/buffers.ts';
 import { sectionKit, type SecScene } from '../src/render/section.ts';
 
@@ -36,6 +36,37 @@ describe('every file of the manifest lies inside the pack (review m2)', () => {
     ];
     for (const manifest of bad) expect(() => readPack(BASE, manifest, PAGE), JSON.stringify(manifest)).toThrow(PackError);
     expect(() => readPack(BASE, { images: { 'gold.coin': { file: 'ui/gold.png' } }, cards: 'cards.json' }, PAGE)).not.toThrow();
+  });
+
+  it('readPack reads a language\'s own digits atlas (the ruRU client draws stats in another font)', () => {
+    const fonts = {
+      numbers: { file: 'fonts/numbers.fnt', page: { file: 'fonts/numbers.png' } },
+      'numbers.ru': { file: 'fonts/numbers.ru.fnt', page: { file: 'fonts/numbers.ru.png' }, lang: 'ru' },
+    };
+    const pack = readPack(BASE, { fonts }, PAGE);
+    expect(pack.numbers?.fnt).toBe(`${BASE}fonts/numbers.fnt`);
+    expect(pack.numbersByLang.ru?.png).toBe(`${BASE}fonts/numbers.ru.png`);
+    expect(pack.numbersByLang.en).toBeUndefined();
+    expect(() => readPack(BASE, { fonts: { 'numbers.ru': { file: '../n.fnt', page: { file: 'n.png' } } } }, PAGE)).toThrow(PackError);
+  });
+
+  it('readPack reads the hand cards\' words (P2w): pattern and each type\'s layout, a broken one left out', () => {
+    const kind = {
+      name: { shape: [0, 0, 400, 60], fill: [0, 60, 400, 60], box: [1.9, 0.3], colour: [1, 1, 1, 1], outline: [0, 0, 0, 1] },
+      text: { shape: [0, 120, 380, 190], box: [1.95, 0.87], colour: [0.12, 0.09, 0.06, 1] },
+      size: [400, 310],
+    };
+    const words = { pattern: 'standard/words/{lang}/{cardId}.webp', layout: { ru: { MINION: kind, SPELL: { ...kind, size: [100, 100] } } } };
+    const pack = readPack(BASE, { standard: { words } }, PAGE);
+    expect(pack.words?.layout.ru?.MINION?.text.shape).toEqual([0, 120, 380, 190]);
+    expect(pack.words?.layout.ru?.SPELL).toBeUndefined();
+    expect(pack.words?.layout.en).toBeUndefined();
+    const w = pack.words ?? { pattern: '', layout: {} };
+    expect(wordsUrl(w, pack.base, 'CS2_029', 'ru')).toBe(`${BASE}standard/words/ru/CS2_029.webp`);
+    expect(wordsUrl(w, pack.base, '../x', 'ru')).toBeNull();
+    expect(readPack(BASE, {}, PAGE).words).toBeNull();
+    expect(() => readPack(BASE, { standard: { words: { pattern: '../w/{lang}/{cardId}.webp' } } }, PAGE)).toThrow(PackError);
+    expect(() => readPack(BASE, { standard: { words: { pattern: 'w/{cardId}.webp' } } }, PAGE)).toThrow(PackError);
   });
 
   it('readPack reads the renders section: pattern and the cards each language lacks (P2c)', () => {

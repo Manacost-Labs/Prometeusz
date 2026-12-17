@@ -20,6 +20,7 @@ from PIL import Image
 from hp_assets import manacost
 from hp_assets import sounds as sound_source
 from hp_assets import standard as standard_source
+from hp_assets import words as standard_words
 from hp_assets.cards import NO_ARMOR
 from hp_assets.manifest import (
     ART_SOURCE,
@@ -338,6 +339,7 @@ def verify(root: Path, build: str | None = None, current: bool = True) -> tuple[
     # the art covers both modes' cards (P2l): a standard card's art is checked as a Battlegrounds card's is
     check_art(check, manifest.get("art", {}), {**standard_source.card_types(root, standard_section), **cards})
     standard = standard_source.check(check, standard_section, manifest.get("art", {}))
+    standard_words.check(check, (standard_section or {}).get("words"))
     renders = check_renders(check, manifest.get("renders"), cards)
     text = check_text(check, manifest.get("text"), cards, manifest.get("scene"), current)
     check_models(check, manifest.get("models", {}))

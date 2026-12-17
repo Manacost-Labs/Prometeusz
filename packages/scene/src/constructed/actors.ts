@@ -14,6 +14,7 @@ import { actorFx, setMainTexture, type ActorFx, type MatDef, type SceneMaterial 
 import { formatStat, TONES } from '../render/numbers.ts';
 import { meshes, ORDER, Words } from '../screens/actors.ts';
 import { eulerQuat, sample, type Clip } from '../screens/clips.ts';
+import type { WordsRect } from '../pack.ts';
 import { STD } from './layout.ts';
 import { handTemplate } from './recipes.ts';
 import { readLook, STD_KEYS, type CardLook, type LiveText } from './standard.ts';
@@ -864,6 +865,56 @@ function wordQuad(tex: THREE.Texture, w: number, h: number, at: THREE.Matrix4 | 
   return mesh;
 }
 
+/**
+ * A words picture's grey masks painted with the style's colours (P2w): `uShape` the glyphs with their outline, `uFill`
+ * (width 0: none) the fill, whose share of the coverage mixes the outline's colour into the fill's. Rectangles are the
+ * picture's share from its top left; the picture's rows are flipped on upload, so its top is v 1. A slight LOD bias
+ * keeps the small glyphs sharp where the card is seen at a slant.
+ */
+const WORDS_VERT = 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }';
+const WORDS_FRAG = `uniform sampler2D map; uniform float uFade; uniform vec4 uShape; uniform vec4 uFill; uniform vec3 uColour; uniform vec3 uOutline;
+varying vec2 vUv;
+vec2 at(vec4 r){ vec2 p = clamp(vUv, 0.0, 1.0); return vec2(r.x + p.x * r.z, 1.0 - r.y - (1.0 - p.y) * r.w); }
+void main(){
+  float a = texture2D(map, at(uShape), -0.6).r;
+  if (a < 0.01) discard;
+  vec3 c = uColour;
+  if (uFill.z > 0.0) c = mix(uOutline, uColour, clamp(texture2D(map, at(uFill), -0.6).r / a, 0.0, 1.0));
+  gl_FragColor = vec4(c, a * uFade);
+}`;
+
+/** The text as printed: no spell damage, doubling or counter (what the words picture shows). */
+const PRINTED: LiveText = { power: 0, double: 0, heal: 0, script: 0 };
+
+type CardWords = NonNullable<ReturnType<NonNullable<ActorContext['words']>>>;
+
+function wordsRect(r: WordsRect, size: readonly [number, number]): THREE.Vector4 {
+  return new THREE.Vector4(r[0] / size[0], r[1] / size[1], r[2] / size[0], r[3] / size[1]);
+}
+
+function wordsColour(c: readonly number[]): THREE.Color {
+  return new THREE.Color(c[0] ?? 1, c[1] ?? 1, c[2] ?? 1);
+}
+
+/** A mesh showing one part of a words picture: on the name's strip, or on a plane of its `UberText`'s box. */
+function wordsMesh(geo: THREE.BufferGeometry, at: THREE.Matrix4, w: CardWords, part: 'name' | 'text', fade: { value: number }): THREE.Mesh {
+  const l = w.layout[part];
+  const fill = part === 'name' ? wordsRect(w.layout.name.fill, w.layout.size) : new THREE.Vector4(0, 0, 0, 0);
+  const mat = new THREE.ShaderMaterial({
+    uniforms: {
+      map: { value: w.texture }, uFade: fade, uShape: { value: wordsRect(l.shape, w.layout.size) }, uFill: { value: fill },
+      uColour: { value: wordsColour(l.colour) }, uOutline: { value: wordsColour(part === 'name' ? w.layout.name.outline : l.colour) },
+    },
+    vertexShader: WORDS_VERT, fragmentShader: WORDS_FRAG,
+    transparent: true, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4,
+  });
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.matrixAutoUpdate = false;
+  mesh.matrix.copy(at);
+  mesh.renderOrder = 3_700_000;
+  return mesh;
+}
+
 /** The frame textures of a hand card's class (`cardFrames`): what replaces the prefab's own in every material. */
 function frameSwap(ctx: ActorContext, key: string, cardClass: string): ((def: MatDef) => MatDef) | null {
   const sec = ctx.kit.section;
@@ -912,6 +963,10 @@ class StdCardActor extends Actor {
   private look: CardLook = readLook('');
   /** The text quad and what it shows: redrawn alone when the text's numbers change (spell damage, a counter). */
   private text: { mesh: THREE.Mesh; shown: string; owned: { dispose(): void }[] } | null = null;
+  /** The name on its banner, from the words picture or drawn on a canvas until (or unless) the picture comes. */
+  private name: { mesh: THREE.Mesh; owned: { dispose(): void }[] } | null = null;
+  /** The card's words picture in the client's fonts (P2w), null until it has arrived or without one. */
+  private words: CardWords | null = null;
 
   private clear(): void {
     this.group?.removeFromParent();
@@ -921,6 +976,8 @@ class StdCardActor extends Actor {
     this.nums = { cost: null, attack: null, health: null };
     for (const d of this.extra.splice(0)) d.dispose();
     this.dropText();
+    this.dropName();
+    this.words = null;
     this.portraits = [];
     if (this.flat) this.flat.mesh.visible = false;
   }
@@ -932,19 +989,77 @@ class StdCardActor extends Actor {
     this.text = null;
   }
 
-  /** The card's text as the game shows it now; a new texture only when it reads otherwise. */
+  private dropName(): void {
+    if (!this.name) return;
+    this.name.mesh.removeFromParent();
+    for (const d of this.name.owned) d.dispose();
+    this.name = null;
+  }
+
+  /**
+   * The name as the game writes it: the words picture on the banner's curved strip (on its `UberText`'s plane for a
+   * card without one, the weapon); the canvas's until the picture has arrived.
+   */
+  private setName(cardId: string): void {
+    const g = this.group;
+    if (!g) return;
+    this.dropName();
+    const t = this.template(this.formTemplate);
+    const a = t?.anchors;
+    const w = this.words;
+    const flatAt = a?.NameUberText;
+    if (w && (t?.strip || flatAt)) {
+      const own = t?.strip ? null : new THREE.PlaneGeometry(w.layout.name.box[0], w.layout.name.box[1]);
+      const mesh = wordsMesh(own ?? (t?.strip as NonNullable<Template['strip']>).geometry, own ? (flatAt as THREE.Matrix4) : (t?.strip as NonNullable<Template['strip']>).matrix, w, 'name', this.fx.fade);
+      g.add(mesh);
+      this.name = { mesh, owned: own ? [mesh.material as THREE.Material, own] : [mesh.material as THREE.Material] };
+      return;
+    }
+    const name = this.ctx.cardName?.(cardId) ?? '';
+    const tex = name ? nameTexture(name) : null;
+    if (!tex) return;
+    this.ctx.upload?.(tex);
+    const owned: { dispose(): void }[] = [];
+    const mesh = wordQuad(tex, NAME_BOX.w * 1.06, NAME_BOX.w * 1.06 * (82 / 512), a?.NameUberText ?? a?.NameBanner, this.fx.fade, owned);
+    g.add(mesh);
+    this.name = { mesh, owned };
+  }
+
+  /** Takes the words picture once it has arrived (or another copy of it after the cache let it go). */
+  private pollWords(cardId: string): void {
+    const w = this.ctx.words?.(cardId, this.look.type);
+    if (!w || w.texture === this.words?.texture) return;
+    this.words = w;
+    this.setName(cardId);
+    this.dropText();
+  }
+
+  /**
+   * The card's text as the game shows it now: the words picture while it reads as printed, else drawn on a canvas (a
+   * number spell damage changed, a counter); a new texture only when it reads otherwise.
+   */
   private setText(cardId: string, live: LiveText): void {
     const g = this.group;
     const raw = this.ctx.cardText?.(cardId) ?? null;
     const shown = raw ? liveCardText(raw, live) : '';
-    if (!g || shown === (this.text?.shown ?? '')) return;
+    const a = this.template(this.formTemplate)?.anchors;
+    const at = a?.PowersUberText;
+    const printed = this.words !== null && at !== undefined && raw !== null && shown === liveCardText(raw, PRINTED);
+    const key = printed ? `\u0000${shown}` : shown;
+    if (!g || key === (this.text?.shown ?? '')) return;
     this.dropText();
+    if (printed && this.words) {
+      const geo = new THREE.PlaneGeometry(this.words.layout.text.box[0], this.words.layout.text.box[1]);
+      const mesh = wordsMesh(geo, at, this.words, 'text', this.fx.fade);
+      g.add(mesh);
+      this.text = { mesh, shown: key, owned: [mesh.material as THREE.Material, geo] };
+      return;
+    }
     const tex = shown ? textTexture(shown) : null;
     if (!tex) return;
     this.ctx.upload?.(tex);
     const owned: { dispose(): void }[] = [];
-    const a = this.template(this.formTemplate)?.anchors;
-    const mesh = wordQuad(tex, TEXT_BOX.w, TEXT_BOX.h, a?.PowersUberText ?? a?.Description, this.fx.fade, owned);
+    const mesh = wordQuad(tex, TEXT_BOX.w, TEXT_BOX.h, at ?? a?.Description, this.fx.fade, owned);
     g.add(mesh);
     this.text = { mesh, shown, owned };
   }
@@ -1013,11 +1128,9 @@ class StdCardActor extends Actor {
     this.nums.cost = num(a.CostUberText, DIGIT_EM * 1.2);
     if (look.type === 'MINION' || look.type === 'WEAPON') this.nums.attack = num(a.AttackUberText, DIGIT_EM);
     if (look.type !== 'SPELL') this.nums.health = num(a.HealthUberText, DIGIT_EM);
-    const name = this.ctx.cardName?.(f.cardId) ?? '';
-    const nameTex = name ? nameTexture(name) : null;
-    if (nameTex) this.ctx.upload?.(nameTex);
-    if (nameTex) g.add(wordQuad(nameTex, NAME_BOX.w * 1.06, NAME_BOX.w * 1.06 * (82 / 512), a.NameUberText ?? a.NameBanner, this.fx.fade, this.extra));
     this.formTemplate = f.template;
+    this.words = this.ctx.words?.(f.cardId, look.type) ?? null;
+    this.setName(f.cardId);
     this.setText(f.cardId, look.live);
   }
 
@@ -1037,6 +1150,7 @@ class StdCardActor extends Actor {
       for (const m of this.portraits) setMainTexture(m, art);
       this.look = readLook(f.look);
       this.nums.cost?.set(String(this.look.cost), TONES[costTone(this.look)], true);
+      this.pollWords(f.cardId);
       this.setText(f.cardId, this.look.live);
       this.nums.attack?.set(formatStat(o.attack, this.ctx.lang), TONES[o.attackTone], true);
       const health = this.look.type === 'HERO' ? o.armor : o.health;

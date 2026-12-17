@@ -26,7 +26,8 @@ player's own OFL fonts in `packages/player/public/fonts/`: next to `OFL.txt` and
 | `<build>/cards.json` | Battlegrounds card data (HearthstoneJSON enUS + ruRU of the client's build) |
 | `<build>/standard/cards.json`, `standard/text.<lang>.json` | the standard game's cards (Standard, Wild, Arena) and their text (P2l, "The standard game" below); their art is in `art/` |
 | `<build>/**/*.json.br`, `*.json.gz`, `<build>/scene/mesh/*.bin.br`, `*.bin.gz`, `<build>/scene/meshes.*.bin.br`, `.gz` | every JSON and scene mesh (and the meshes file) of the pack again as Brotli (quality 11) and gzip (level 9), for a host's `brotli_static`/`gzip_static` (`precompressed`); the player's dev server serves them as such too |
-| `<build>/fonts/numbers.{png,fnt}` | the stat digits as a BMFont atlas |
+| `<build>/fonts/numbers.{png,fnt}`, `numbers.<lang>.{png,fnt}` | the stat digits as a BMFont atlas; a language whose client draws them in another font has its own (ruRU: Benguiat) |
+| `<build>/standard/words/<lang>/<cardId>.webp` | each standard hand card's name and text drawn whole in the client's fonts, as grey masks (P2w, "Card words" below) |
 | `.<build>.staging/` | a build in progress; it replaces `<build>/` only after verify |
 | `.cache/` | the object index, HearthstoneJSON downloads (`renders/<version>/<kind>/<locale>/` the render originals with `stamps.json` and `missing.json`, `renders/<version>/cdn.json` the CDN's answers, `renders/probe.json` the version probe), portrait locations by GUID (`portraits-<build>.json`), `carddefs-<build>.json` (the CardDef fields the art and the tile portraits read, with their GUIDs, once per client build); never published |
 
@@ -320,6 +321,8 @@ bundle families. Shader defaults are not in the JSON (only what the material sav
 
 The glyphs `0123456789+-,./kMB` are rasterised from the client's Belwe in memory: white with a dark outline, as on
 the crystals; the player tints buffed and damaged values. The font file is never written to disk, the pack or git.
+A language whose client draws the stats in another font gets its own atlas, `fonts."numbers.<lang>"` with `"lang"`
+(ruRU: Benguiat, `BNT85_Outline`); the player takes it for that language and `numbers` for the others.
 
 ## scene (the 3D scene)
 
@@ -1361,6 +1364,32 @@ banner, Confirm, armor and health numbers).
 - verify: the files and their sha256, each card's type, names and `dbfId`, its `art` against `art.alias` /
   `art.missing` and the file; the text files name only cards of `standard/cards.json`. The art check covers the
   cards of both modes. The summary adds `standardCards` and `standardArt`.
+
+### Card words (`standard.words`, P2w)
+
+```json
+"words": { "pattern": "standard/words/{lang}/{cardId}.webp", "unit": 220, "version": 1, "count": { "ru": 14977, "en": 14977 },
+           "layout": { "ru": { "MINION": { "name": { "shape": [0, 0, 418, 66], "fill": [0, 66, 418, 66], "box": [1.9, 0.3],
+                                                    "colour": [1, 1, 1, 1], "outline": [0.0392, 0.0304, 0.0215, 1] },
+                                           "text": { "shape": [0, 132, 429, 191], "box": [1.95, 0.87], "colour": [0.1176, 0.0912, 0.0646, 1] },
+                                           "size": [429, 323] }, "…": {} }, "en": {} } }
+```
+
+- **What.** For each card of a hand type (minion, spell, weapon, location, hero) and language, its name and text as
+  the client writes them on the hand card (`std.hand.<type>`'s `NameUberText` and `PowersUberText`: font, size,
+  outline, box), laid out as the golden cards' composer does, at `unit` texels a local unit of the `UberText`. Only
+  whole words are written (L-B2): no font, no glyph atlas.
+- **Masks, not colours.** A picture is three grey masks stacked (lossy WebP keeps grey at full resolution, colour at
+  half): the name's glyphs with their outline (`name.shape`), the share of them that is fill (`name.fill`), the text
+  (`text.shape`); rectangles in texels from the top left. The player paints them with `colour` and `outline`.
+- **Where.** The name goes on the banner's curved strip (`…/NameBanner_mesh/…_CurvedText`, the mesh the client
+  renders the name onto; its UVs span the name's box), flat on its `UberText` for the weapon, which has none; the
+  text on a plane of its box at `PowersUberText`. A text the game changes (spell damage, a counter) is drawn by the
+  player as before.
+- **Build.** `python -m hp_assets.words --out …` (game closed, staging, verify, swap) or a step of the full build;
+  pictures whose fonts, style, name and text are unchanged are not drawn again (`.cache/words/<lang>.json`). 37.2:
+  29 954 pictures, 441 MB (~15 KB each), ~9 minutes on 32 cores.
+- verify: the pattern, each language's layout, and as many pictures as `count` says.
 
 ### The standard table in scene.json
 
