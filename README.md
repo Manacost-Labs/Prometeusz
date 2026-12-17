@@ -1,15 +1,36 @@
 # Hearthpulse Replay
 
-Web player for Hearthpulse replays (`.hpr`): a Battlegrounds game played back in the browser on the game's own
-textures, with recruit and combat animations. It is the player behind `hearthpulse.net/replay/<id>`; the Hearthpulse
-desktop app keeps its step-by-step match page.
+Web player for Hearthpulse replays (`.hpr`): Battlegrounds (with Duos), Standard, Wild and Arena games played back in
+the browser as a 3D board built from the game's own textures and models, with recruit, combat and play animations.
+The same page runs in the browser and inside the Hearthpulse desktop app (its "3D replay" window, served by the app's
+local server).
 
 | Folder | What |
 |---|---|
 | `packages/hpr` | `@hearthpulse/hpr`: reads `.hpr` files (text or gzip) into frames and changes, TypeScript, no runtime dependencies |
+| `packages/scene` | `@hearthpulse/scene`: the three.js board, cards, heroes, effects and animations |
 | `packages/player` | `@hearthpulse/player`: the player around the board: loading, states, controls, keyboard and the dev page |
 | `pipeline` | Python asset pipeline: reads the installed Hearthstone client and builds the asset pack |
-| `docs` | formats, asset pack, player |
+| `docs` | formats (`hpr.md`), asset pack (`assets.md`), scene (`scene.md`), player (`player.md`) |
+
+## Quick start
+
+Node 22 and an asset pack (below) are needed.
+
+```
+npm ci
+npm run dev        # the dev page; open a .hpr file in it
+npm run check      # types, lint and tests of every package
+npm run build -w @hearthpulse/player   # packages/player/dist: the page the app ships
+```
+
+The pack is built from your own installed Hearthstone client (Hearthstone and Battle.net closed):
+
+```
+uv run --project pipeline python -m hp_assets.build --game "<Hearthstone folder>" --out "<pack folder>" [--wiki-dir <folder>]
+```
+
+`HP_ASSETS_DIR` points the dev page and the tests at the pack.
 
 ## Client assets are never committed
 
