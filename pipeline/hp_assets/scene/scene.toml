@@ -964,6 +964,7 @@ why = "P2l: the fatigue hit on the hero"
 prefab = "Card_Play_Quest"
 play = "ScaleUp"
 only = ["FX_Quest_Trigger"]
+code = ["FX_Quest_Trigger"]
 why = "a quest's progress rising: QuestController plays FX_Quest_Trigger (FX_Burst, FX_Quest_flare, FX_stream) by code as it sends Action (ScaleUp: the progress sound, the x/y text grows; the scene draws the text)"
 
 [effects."std.quest.complete"]

@@ -26,7 +26,7 @@ from hp_assets.scene.verify import PARTICLES_VERSION, SCENE_VERSION
 
 QUALITY = 90  # lossy WebP of particle textures (R5: 59 textures 4.4 MB in the client, 0.74 MB at q90)
 PART_FIELDS = {f.name for f in dataclass_fields(Part)}
-EFFECT_FIELDS = PART_FIELDS | {"play", "stop", "setup", "branch", "variants", "fsm", "hold", "finish"}
+EFFECT_FIELDS = PART_FIELDS | {"play", "stop", "setup", "branch", "variants", "fsm", "hold", "finish", "code"}
 POSE_OPS = ("scale", "position", "move")
 
 BLEND_FACTORS = ("Zero", "One", "DstColor", "SrcColor", "OneMinusDstColor", "SrcAlpha", "OneMinusSrcColor", "DstAlpha",
@@ -771,6 +771,17 @@ def with_clip_ids(ops: list[dict], find: Callable[[str, dict | None], str | None
     return ops
 
 
+def code_plays(key: str, names: list[str], transforms: list[dict]) -> list[dict]:
+    """A play op at t = 0 (`by: code`) on each node named in an effect's `code`, with its children."""
+    ops = []
+    for name in names:
+        paths = [t["path"] for t in transforms if t["path"].rsplit("/", 1)[-1] == name]
+        if not paths:
+            raise MissingObject(f"effects.{key}: no node {name!r} to play by code")
+        ops += [{"t": 0.0, "op": "play", "node": path, "children": True, "state": None, "by": "code"} for path in paths]
+    return ops
+
+
 def effect_spec(key: str, entry: dict) -> dict:
     if unknown := set(entry) - EFFECT_FIELDS - {"why"}:
         raise ValueError(f"scene.toml: unknown fields {sorted(unknown)} in effects.{key}")
@@ -911,6 +922,11 @@ class EffectBuilder:
             # no FSM: the Spell plays every system when the game starts it (impacts: R5, all at the hit)
             runs[None] = ({"ops": [{"t": 0.0, "op": "play", "node": root, "children": True, "state": None}],
                            "states": [], "end": 0.0, "waits": None, "until": "none"}, None)
+        # `code`: nodes the game's code plays as the effect starts, not its FSM (QuestController plays FX_Quest_Trigger
+        # with each progress): a play op at 0 with their children, in every run
+        code_ops = code_plays(key, entry.get("code", []), instance.transforms)
+        if code_ops:
+            runs = {name: ({**run, "ops": code_ops + run["ops"]}, run_stop) for name, (run, run_stop) in runs.items()}
         # include_inactive: nodes off in the prefab that the game's code switches on before the effect starts (P2k: the
         # hero choice's Battlegrounds banner, Banner.m_bannerBaconAnomaly): an `active` op each, first in `setup`
         setup_ops = [{"op": "active", "node": t["path"], "value": True, "children": False, "by": "code"}

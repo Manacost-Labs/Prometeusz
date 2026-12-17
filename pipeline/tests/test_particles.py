@@ -808,6 +808,19 @@ def test_an_effect_without_an_fsm_plays_every_system_at_once(tmp_path):
         particles.effect_spec("x", {"prefab": "P", "plya": "Birth"})
 
 
+def test_code_plays_a_node_at_the_start_with_its_children():
+    """`code`: what the game's code plays, not the FSM (QuestController's FX_Quest_Trigger)."""
+    transforms = [{"path": "Card_Play_Quest"}, {"path": "Card_Play_Quest/FX_Quest_Trigger"},
+                  {"path": "Card_Play_Quest/FX_Quest_Trigger/FX_Burst"}]
+    assert particles.code_plays("q", ["FX_Quest_Trigger"], transforms) == [
+        {"t": 0.0, "op": "play", "node": "Card_Play_Quest/FX_Quest_Trigger", "children": True, "state": None,
+         "by": "code"}]
+    assert particles.code_plays("q", [], transforms) == []
+    with pytest.raises(scene_build.MissingObject, match="no node 'FX_Nope' to play by code"):
+        particles.code_plays("q", ["FX_Nope"], transforms)
+    particles.effect_spec("q", {"prefab": "P", "code": ["FX_Quest_Trigger"]})  # a known field
+
+
 def test_instances_of_the_same_prefab_link_their_systems_to_the_effect(tmp_path):
     def spell(text: str) -> str:
         return text + '\n[spells."test.death"]\nprefab = "FX_Test_Death"\n'
