@@ -1,5 +1,6 @@
 import { texts, type Lang, type TextKey, type Texts } from '../i18n/index.ts';
-import { loadCards, loadPack, loadStandardCards, loadStandardText, namesOf, prefetchScene } from '../load/pack.ts';
+import { sideOf, zoneOf, type ReadyTurn } from '../app-query.ts';
+import { loadCards, loadPack, loadStandardCards, loadStandardText, namesOf, prefetchScene, type PackIssue, type PackLoaded } from '../load/pack.ts';
 import { loadReplay, type ErrorKind, type Fetch, type Loaded, type LoadedReplay, type ReplaySource } from '../load/source.ts';
 import { packRenders, PackError, soundsFile, type CardsJson, type CreateScene, type PackRef, type ReplayScene } from '../scene/index.ts';
 import { readSound, readSpeed, writeSound, writeSpeed, type SoundSetting } from '../storage.ts';
@@ -8,7 +9,8 @@ import { Panel, type LayoutMode } from '../ui/controls.ts';
 import { icon, mdiAlertOutline, mdiClose, mdiFileUploadOutline } from '../ui/icons.ts';
 import { commandOf, isTextField, type Command } from '../ui/keys.ts';
 import { HoverPreview, previewSources } from '../ui/preview.ts';
-import { segmentAt, segmentTarget, timelineValueText, turnTarget, whereOf, type Segment, type Turn } from '../ui/segments.ts';
+import { CardTeller, type HostCard } from '../ui/host-card.ts';
+import { readyTurnsOf, segmentAt, segmentTarget, timelineValueText, turnTarget, whereOf, type Segment, type Turn } from '../ui/segments.ts';
 import { errorCard, errorView, stateCard, type ErrorAction } from '../ui/states.ts';
 import { PreviewFollow } from '../ui/preview-follow.ts';
 import { Playback, realClock, type PlaybackState } from './playback.ts';
@@ -37,7 +39,24 @@ export interface PlayerConfig {
   onState?: (state: PlayerState, error?: ErrorKind) => void;
   /** Each new step shown (from 0), with the game's turn (0 before turn 1); app.html tells the app's web view. */
   onStep?: (step: number, turn: number) => void;
+  /** The stop of the error state: its kind and, for the pack, why (app.html tells the host `hp-replay-error`). */
+  onError?: (error: ErrorKind, pack?: PackFailure) => void;
+  /** The loading: `loaded` of `total` parts done (`hp-replay-progress`). */
+  onProgress?: (loaded: number, total: number) => void;
+  /** The replay is on screen: its steps and turns (`hp-replay-ready`). */
+  onReady?: (ready: { mode: 'battlegrounds' | 'constructed'; steps: number; turns: ReadyTurn[] }) => void;
+  /** The card under the pointer or tapped, null when it leaves (`hp-replay-card`); settled, at most 4 a second. */
+  onCard?: (card: HostCard | null) => void;
 }
+
+/** Why the pack did not load, and which file or error said so. */
+export interface PackFailure {
+  issue: PackIssue;
+  detail: string;
+}
+
+/** The parts of loading `onProgress` counts: the replay, the pack's manifest, cards.json, the cards' text, the table. */
+export const LOAD_PARTS = 5;
 
 export type PlayerState = 'empty' | 'loading' | 'ready' | 'error';
 
@@ -93,7 +112,7 @@ class Player {
   private state: State = 'loading';
   private mode: LayoutMode = 'wide';
   private replayTask: Promise<Loaded<LoadedReplay>> | undefined;
-  private packTask: Promise<Loaded<PackRef>> | undefined;
+  private packTask: Promise<PackLoaded> | undefined;
   private cardsTask: Promise<CardsJson | undefined> | undefined;
   private loadRun = 0;
   private loadingTimer: ReturnType<typeof setTimeout> | undefined;
@@ -122,6 +141,9 @@ class Player {
   private announced = '';
   /** The step `onStep` last told (-1: none yet; a new replay tells its first step again). */
   private toldStep = -1;
+  /** The card under the pointer for the host (`onCard`); the pointer's last place over the canvas. */
+  private readonly cards: CardTeller | undefined;
+  private cardPointer: { x: number; y: number } | undefined;
   private scrub: { resume: boolean; step: number; frame: number } | undefined;
   private spaceDown = false;
   private readonly config: PlayerConfig;
@@ -129,6 +151,8 @@ class Player {
   constructor(element: HTMLElement, config: PlayerConfig) {
     this.config = config;
     this.doc = element.ownerDocument;
+    const onCard = config.onCard;
+    if (onCard) this.cards = new CardTeller(card => { onCard(card); });
     this.t = texts(config.lang);
     this.names = nameResolver(this.t, {}, {});
     this.motion = this.doc.defaultView?.matchMedia('(prefers-reduced-motion: reduce)');
@@ -191,6 +215,11 @@ class Player {
     doc.addEventListener('keyup', this.onKeyUp, true);
     doc.addEventListener('fullscreenchange', this.onFullscreen);
     this.root.addEventListener('pointermove', this.onPointerMove);
+    if (this.cards) {
+      this.frameBox.addEventListener('pointermove', this.onCardPointer);
+      this.frameBox.addEventListener('pointerdown', this.onCardPointer);
+      this.frameBox.addEventListener('pointerleave', this.onCardLeave);
+    }
     this.motion?.addEventListener('change', this.onMotion);
     this.observer = new ResizeObserver(() => { this.layout(); });
     this.observer.observe(this.root);
@@ -218,6 +247,10 @@ class Player {
     this.doc.removeEventListener('keyup', this.onKeyUp, true);
     this.doc.removeEventListener('fullscreenchange', this.onFullscreen);
     this.root.removeEventListener('pointermove', this.onPointerMove);
+    this.frameBox.removeEventListener('pointermove', this.onCardPointer);
+    this.frameBox.removeEventListener('pointerdown', this.onCardPointer);
+    this.frameBox.removeEventListener('pointerleave', this.onCardLeave);
+    this.cards?.dispose();
     this.motion?.removeEventListener('change', this.onMotion);
     this.root.remove();
   }
@@ -266,6 +299,13 @@ class Player {
     clearTimeout(this.loadingTimer);
     this.loadingTimer = setTimeout(() => { this.showLoading(); }, LOADING_DELAY_MS);
     const { fetch } = this.config;
+    let loaded = 0;
+    const tick = (): void => {
+      if (run !== this.loadRun || this.state !== 'loading') return;
+      loaded = Math.min(LOAD_PARTS, loaded + 1);
+      this.tellProgress(loaded);
+    };
+    this.tellProgress(0);
     // Each task is held here: a failed one empties its field before this awaits it.
     const replayTask = this.replayTask ??= forgetting(loadReplay(source, fetch), r => !r.ok,
       task => { if (this.replayTask === task) this.replayTask = undefined; });
@@ -274,6 +314,9 @@ class Player {
     // cards.json follows the manifest at once, while the replay is still read.
     const cardsTask = this.cardsTask ??= forgetting(packTask.then(pack => (pack.ok ? loadCards(pack.value, fetch) : undefined)),
       cards => !cards, task => { if (this.cardsTask === task) this.cardsTask = undefined; });
+    void replayTask.then(tick);
+    void packTask.then(tick);
+    void cardsTask.then(tick);
 
     const replay = await replayTask;
     if (run !== this.loadRun) return;
@@ -286,7 +329,7 @@ class Player {
     const pack = await packTask;
     if (run !== this.loadRun) return;
     if (!pack.ok) {
-      this.fail('assets');
+      this.fail('assets', { issue: pack.issue, detail: pack.detail });
       return;
     }
 
@@ -305,6 +348,7 @@ class Player {
     const standardTask = constructed
       ? Promise.all([loadStandardCards(pack.value, fetch), loadStandardText(pack.value, this.config.lang, fetch)])
       : Promise.resolve([undefined, undefined] as const);
+    void standardTask.then(tick);
     const [cards, [standard, standardText]] = await Promise.all([cardsTask, standardTask]);
     if (run !== this.loadRun) return;
     this.setLoading('Player.State.LoadingAssets', 0.7);
@@ -325,7 +369,8 @@ class Player {
 
       // The scene says Error('webgl-unavailable') when it cannot make a renderer (docs/scene.md).
       const noWebGl = error instanceof Error && error.message === 'webgl-unavailable';
-      this.fail(error instanceof PackError ? 'assets' : noWebGl ? 'webgl' : 'unknown');
+      if (error instanceof PackError) this.fail('assets', SCENE_FILE);
+      else this.fail(noWebGl ? 'webgl' : 'unknown');
       return;
     }
 
@@ -333,6 +378,8 @@ class Player {
       scene.dispose();
       return;
     }
+
+    tick();
 
     // Renders: only the Battlegrounds cards are in the pack (P2l: a standard card's render is the CDN's).
     const rendered = cards ?? {};
@@ -399,7 +446,7 @@ class Player {
       scene.on('pack-error', () => {
         this.packTask = undefined;
         this.cardsTask = undefined;
-        this.fail('assets');
+        this.fail('assets', SCENE_FILE);
       }),
       // A lost context can come back (a driver reset, a phone in the background): Try again builds a new scene.
       scene.on('webgl-lost', () => { this.fail('webgl-lost'); }),
@@ -416,6 +463,15 @@ class Player {
 
     this.cover.replaceChildren();
     this.setState('ready');
+    // Before the first step: the host has the turns when it hears where the replay is.
+    try {
+      this.config.onReady?.({
+        mode: view.constructed ? 'constructed' : 'battlegrounds', steps: view.count,
+        turns: readyTurnsOf(this.turns, view.constructed),
+      });
+    } catch {
+      // The host's trouble, not the board's.
+    }
     const speed = readSpeed();
     this.root.dataset['speed'] = String(speed);
     this.playback = new Playback(scene, realClock, speed, this.reduced, state => { this.onPlayback(state); },
@@ -427,14 +483,32 @@ class Player {
     if (this.config.autoplay) this.playback.play();
   }
 
-  private fail(error: ErrorKind): void {
+  private tellProgress(loaded: number): void {
+    try {
+      this.config.onProgress?.(loaded, LOAD_PARTS);
+    } catch {
+      // The host's trouble, not the board's.
+    }
+  }
+
+  private fail(error: ErrorKind, pack?: PackFailure): void {
     clearTimeout(this.loadingTimer);
     this.teardownScene();
     this.setState('error', error);
     this.cover.replaceChildren();
-    this.alert.replaceChildren(errorCard(this.doc, errorView(error, this.config.pickFile !== undefined), this.t,
+    // A scene file that fails is a broken pack in the app (its pack is on the computer); on the site it may be the link.
+    const local = this.config.embed === true;
+    const issue = pack && (pack.detail !== SCENE_FILE.detail || local) ? pack.issue : undefined;
+    this.alert.replaceChildren(errorCard(this.doc, errorView(error, this.config.pickFile !== undefined, issue, local), this.t,
       action => { this.onErrorAction(action); }));
+    if (pack) this.root.dataset['pack'] = pack.issue;
+    else delete this.root.dataset['pack'];
     this.layout();
+    try {
+      this.config.onError?.(error, pack);
+    } catch {
+      // The host's trouble, not the board's.
+    }
   }
 
   private onErrorAction(action: ErrorAction): void {
@@ -470,6 +544,8 @@ class Player {
 
   private teardownScene(): void {
     clearTimeout(this.waitingTimer);
+    // The card the host shows goes with the board.
+    this.cards?.set(null);
     this.cover.querySelector('.hp-card--waiting')?.remove();
     for (const off of this.unsubscribe) off();
     this.unsubscribe = [];
@@ -608,6 +684,7 @@ class Player {
 
     this.applyMarks();
     this.follow.update(state.step, state.animating);
+    if (this.cardPointer) this.tellCard(this.cardPointer);
 
     this.render();
   }
@@ -814,6 +891,30 @@ class Player {
 
   private readonly onPointerMove = (): void => { this.wake(); };
 
+  /** The card under a point of the canvas (CSS px) for the host, or none. */
+  private tellCard(point: { x: number; y: number }): void {
+    const scene = this.scene;
+    if (!this.cards || !scene || this.state !== 'ready') return;
+    let spot: ReturnType<ReplayScene['cardAt']>;
+    try {
+      spot = scene.cardAt(point.x, point.y);
+    } catch {
+      spot = null;
+    }
+    this.cards.set(spot && spot.cardId !== '' ? { cardId: spot.cardId, zone: zoneOf(spot.kind, spot.side), side: sideOf(spot.side) } : null);
+  }
+
+  private readonly onCardPointer = (e: PointerEvent): void => {
+    const box = this.canvas.getBoundingClientRect();
+    this.cardPointer = { x: e.clientX - box.left, y: e.clientY - box.top };
+    this.tellCard(this.cardPointer);
+  };
+
+  private readonly onCardLeave = (): void => {
+    this.cardPointer = undefined;
+    this.cards?.set(null);
+  };
+
   private readonly onStagePointer = (e: PointerEvent): void => {
     if (e.target === this.canvas) this.root.focus({ preventScroll: true });
   };
@@ -828,6 +929,9 @@ class Player {
     this.render();
   };
 }
+
+/** A file of the scene that did not come or does not read (`PackError`, the scene's `pack-error`). */
+const SCENE_FILE: PackFailure = { issue: 'broken', detail: 'scene' };
 
 /** The task of `work`; a result that `failed` calls `forget`, so Try again asks for it again. */
 function forgetting<T>(work: Promise<T>, failed: (result: T) => boolean, forget: (task: Promise<T>) => void): Promise<T> {

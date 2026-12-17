@@ -127,7 +127,9 @@ test('app.html tells the app\'s web view each step and its turn (hp-replay-step)
   });
   await page.goto(`/app.html?src=${fixture}&step=2`);
   await page.locator(`${ready}[data-step="2"]`).waitFor();
-  const told = (): Promise<unknown[]> => page.evaluate(() => (window as unknown as { told: unknown[] }).told);
+  // The other messages (progress, ready, card) are of their own tests.
+  const told = async (): Promise<unknown[]> => (await page.evaluate(() => (window as unknown as { told: { type: string }[] }).told))
+    .filter(m => m.type === 'hp-replay-step');
   await expect.poll(told).toEqual([expect.objectContaining({ type: 'hp-replay-step', step: 2 })]);
   const next = frames.findIndex(f => !f.mulligan && f.playerTurn === 1);
   await page.keyboard.press('Shift+ArrowRight');
@@ -141,6 +143,127 @@ test('app.html tells the app\'s web view each step and its turn (hp-replay-step)
 /** Graphite, the app's theme, as the app passes it. */
 const graphite = 'bg=%230d0f12&surface=%2315181d&border=%232b313b&text=%23e7e9ec&muted=%239aa2ad&accent=%234c8dff'
   + '&accentText=%230b1730&radius=0';
+
+/** WebView2's bridge that keeps what the player tells, as the WPF app's web view has it. */
+async function listen(page: Page): Promise<() => Promise<{ type: string; [key: string]: unknown }[]>> {
+  await page.addInitScript(() => {
+    const told: unknown[] = [];
+    Object.assign(window, { told, chrome: { webview: { postMessage: (m: unknown) => { told.push(m); } } } });
+  });
+  return () => page.evaluate(() => (window as unknown as { told: { type: string }[] }).told);
+}
+
+test('app.html tells the host its progress while it loads, then ready with the turns', async ({ page }) => {
+  const told = await listen(page);
+  await page.goto(`/app.html?src=${fixture}&embed=app`);
+  await page.locator(`${ready}[data-step="0"]`).waitFor();
+  await expect.poll(async () => (await told()).some(m => m.type === 'hp-replay-ready')).toBe(true);
+  const all = await told();
+  const progress = all.filter(m => m.type === 'hp-replay-progress');
+  expect(progress[0]).toEqual({ type: 'hp-replay-progress', loaded: 0, total: 5 });
+  expect(progress.at(-1)).toEqual({ type: 'hp-replay-progress', loaded: 5, total: 5 });
+  const loaded = progress.map(m => m['loaded'] as number);
+  expect(loaded).toEqual([...loaded].sort((a, b) => a - b));
+  // Ready after the last progress and before the first step.
+  const types = all.map(m => m.type);
+  expect(types.indexOf('hp-replay-ready')).toBeGreaterThan(types.lastIndexOf('hp-replay-progress'));
+  expect(types.indexOf('hp-replay-ready')).toBeLessThan(types.indexOf('hp-replay-step'));
+  const ready_ = all.find(m => m.type === 'hp-replay-ready') as unknown as {
+    mode: string; steps: number; turns: { turn: number; firstStep: number; lastStep: number; kind: string; side: string | null }[];
+  };
+  expect(ready_.mode).toBe('constructed');
+  expect(ready_.steps).toBe(frames.length);
+  expect(ready_.turns.map(t => [t.kind, t.side])).toEqual([
+    ['start', null], ['turn', 'opposing'], ['turn', 'friendly'], ['turn', 'opposing'], ['turn', 'friendly'], ['end', null],
+  ]);
+  // The turns cover every step once, in order.
+  expect(ready_.turns[0]?.firstStep).toBe(0);
+  expect(ready_.turns.at(-1)?.lastStep).toBe(frames.length - 1);
+  for (let i = 1; i < ready_.turns.length; i++) expect(ready_.turns[i]?.firstStep).toBe((ready_.turns[i - 1]?.lastStep ?? 0) + 1);
+  for (const t of ready_.turns.filter(x => x.kind === 'turn')) {
+    expect(frames[t.firstStep]?.active).toBe(t.side === 'friendly' ? 'L' : 'O');
+    expect(frames[t.firstStep]?.playerTurn).toBe(t.turn);
+  }
+  expect(all.some(m => m.type === 'hp-replay-error')).toBe(false);
+  expect(consoleErrors).toEqual([]);
+});
+
+const embedShots = process.env['EMBED_SHOTS_DIR'];
+
+test('app.html?embed=app: a broken pack is pack-broken, its own compact card, never "check the connection"', async ({ page }) => {
+  await page.setViewportSize({ width: 1000, height: 700 });
+  const told = await listen(page);
+  await page.route('**/manifest.json', route => route.fulfill({ status: 200, body: '{"schema":1, "images":', contentType: 'application/json' }));
+  await page.goto(`/app.html?src=${fixture}&embed=app&${graphite}`);
+  const player = page.locator('.hp-player[data-state="error"]');
+  await player.waitFor();
+  await expect(player).toHaveAttribute('data-pack', 'broken');
+  await expect(page.locator('.hp-card__title')).toHaveText('Пакет графики повреждён');
+  await expect(page.locator('.hp-card')).not.toContainText('соединен');
+  await expect.poll(async () => (await told()).filter(m => m.type === 'hp-replay-error'))
+    .toEqual([{ type: 'hp-replay-error', code: 'pack-broken', detail: expect.stringMatching(/^assets:manifest\.json/) as unknown }]);
+  // Compact: no wider than 360 px, in the host's surface colour.
+  const card = await page.locator('.hp-card').boundingBox();
+  expect(card?.width).toBeLessThanOrEqual(360);
+  expect(await page.locator('.hp-card').evaluate(el => getComputedStyle(el).backgroundColor)).toBe('rgb(21, 24, 29)');
+  expect((await told()).some(m => m.type === 'hp-replay-ready')).toBe(false);
+  await shot(page, 'embed-error-1000.png');
+  if (embedShots) await page.screenshot({ path: resolve(embedShots, 'embed-error-pack-broken-1000.png'), animations: 'disabled' });
+});
+
+test('app.html?embed=app: no pack is pack-missing; a pack of another schema is pack-version', async ({ page }) => {
+  const told = await listen(page);
+  await page.route('**/replay-assets/current.json', route => route.fulfill({ status: 404, body: 'no' }));
+  await page.goto(`/app.html?src=${fixture}&embed=app`);
+  await page.locator('.hp-player[data-state="error"][data-pack="missing"]').waitFor();
+  await expect(page.locator('.hp-card')).not.toContainText('соединен');
+  await expect.poll(async () => (await told()).find(m => m.type === 'hp-replay-error')?.['code']).toBe('pack-missing');
+  if (embedShots) {
+    await page.setViewportSize({ width: 1000, height: 700 });
+    await page.screenshot({ path: resolve(embedShots, 'embed-error-pack-missing-1000.png'), animations: 'disabled' });
+  }
+
+  await page.unroute('**/replay-assets/current.json');
+  await page.route('**/manifest.json', async route => {
+    const manifest = await (await route.fetch()).json() as Record<string, unknown>;
+    await route.fulfill({ json: { ...manifest, schema: 2 } });
+  });
+  await page.goto(`/app.html?src=${fixture}&embed=app`);
+  await page.locator('.hp-player[data-state="error"][data-pack="version"]').waitFor();
+  await expect.poll(async () => (await told()).find(m => m.type === 'hp-replay-error')?.['code']).toBe('pack-version');
+  await expect(page.locator('.hp-card__title')).toHaveText('Пакет графики другой версии');
+});
+
+test('app.html: a file that is no replay is replay-unsupported', async ({ page }) => {
+  const told = await listen(page);
+  await page.route('**/not-a-replay.hpr', route => route.fulfill({ status: 200, body: 'hello, not a replay' }));
+  await page.goto('/app.html?src=/not-a-replay.hpr&embed=app');
+  await page.locator('.hp-player[data-state="error"]').waitFor();
+  await expect.poll(async () => (await told()).find(m => m.type === 'hp-replay-error')?.['code']).toBe('replay-unsupported');
+});
+
+test('app.html?embed=app while it loads: the compact loading card at 1000 px', async ({ page }) => {
+  await page.setViewportSize({ width: 1000, height: 700 });
+  const told = await listen(page);
+  // The pack's manifest held back: the player waits on it.
+  let release = (): void => undefined;
+  const held = new Promise<void>(r => { release = r; });
+  await page.route('**/manifest.json', async route => {
+    await held;
+    await route.continue();
+  });
+  await page.goto(`/app.html?src=${fixture}&embed=app&${graphite}`);
+  await page.locator('.hp-player[data-state="loading"] .hp-card--loading').waitFor();
+  await page.waitForTimeout(700);
+  const progress = (await told()).filter(m => m.type === 'hp-replay-progress');
+  expect(progress.length).toBeGreaterThan(0);
+  expect(progress.at(-1)?.['loaded']).toBeLessThan(5);
+  await shot(page, 'embed-loading-1000.png');
+  if (embedShots) await page.screenshot({ path: resolve(embedShots, 'embed-loading-1000.png'), animations: 'disabled' });
+  release();
+  await page.locator(`${ready}[data-step="0"]`).waitFor();
+  await expect.poll(async () => (await told()).filter(m => m.type === 'hp-replay-progress').at(-1)?.['loaded']).toBe(5);
+});
 
 test('app.html?embed=app: one compact bar in the host\'s theme, turn·step·play·step·turn, hp-replay-goto and -theme', async ({ page }) => {
   await page.setViewportSize({ width: 1400, height: 860 });

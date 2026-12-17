@@ -304,6 +304,8 @@ def verify(root: Path, build: str | None = None, current: bool = True) -> tuple[
     if not path.is_file():
         return [f"{path} is missing"], {}
     check.listed.add("manifest.json")
+    # The host's download index (hp_assets.files), written last of a build.
+    check.listed.add("files.json")
     manifest = json.loads(path.read_text(encoding="utf-8"))
     if manifest.get("schema") != SCHEMA:
         check.fail(f"schema is {manifest.get('schema')!r}, expected {SCHEMA}")

@@ -1,6 +1,6 @@
 import './player.css';
 import {
-  readAppQuery, readHostMessage, tellFrame, tellHost, themeVariables, type HostWindow, type ThemeTokens,
+  hostErrorOf, readAppQuery, readHostMessage, sendHost, tellFrame, tellHost, themeVariables, type CardSide, type CardZone, type HostWindow, type ThemeTokens,
 } from './app-query.ts';
 import { DEFAULT_CARD_IMAGE_BASE } from './mount.ts';
 import { createPlayer } from './player/player.ts';
@@ -24,7 +24,12 @@ import { createScene } from './scene/index.ts';
 // `window.hpReplay.message(...)` from a script):
 //   {type:'hp-replay-theme', tokens:{bg, surface, border, text, muted, accent, accentText, radius}}
 //   {type:'hp-replay-goto', step}
-// and hears {type:'hp-replay-step', step, turn} on every step shown.
+// and hears (docs/player.md "Embed and the host's theme"):
+//   {type:'hp-replay-progress', loaded, total}       while loading, parts done of `total`
+//   {type:'hp-replay-ready', mode, steps, turns:[{turn, firstStep, lastStep, kind, side, result?}]}
+//   {type:'hp-replay-step', step, turn}               every step shown
+//   {type:'hp-replay-card', cardId, zone, side}       the card under the pointer or tapped; {cardId:null} as it leaves
+//   {type:'hp-replay-error', code, detail}            code: pack-missing|pack-broken|pack-version|replay-unsupported|webgl|other
 
 const query = readAppQuery(location.href);
 const html = document.documentElement;
@@ -45,6 +50,7 @@ const applyTheme = (theme: ThemeTokens): void => {
 };
 applyTheme(query.theme);
 
+const hostWindow = window as unknown as HostWindow;
 const host = document.getElementById('app');
 if (!host) throw new Error('#app is missing');
 
@@ -59,7 +65,17 @@ const player = createPlayer(host, {
   createScene,
   fetch: (url, init) => fetch(url, init),
   onState: (state, error) => { tellFrame(window, state, error); },
-  onStep: (step, turn) => { tellHost(window as unknown as HostWindow, step, turn); },
+  onStep: (step, turn) => { tellHost(hostWindow, step, turn); },
+  onProgress: (loaded, total) => { sendHost(hostWindow, { type: 'hp-replay-progress', loaded, total }); },
+  onReady: ({ mode, steps, turns }) => { sendHost(hostWindow, { type: 'hp-replay-ready', mode, steps, turns }); },
+  onError: (kind, pack) => {
+    const detail = pack ? `${kind}:${pack.detail}` : kind;
+    sendHost(hostWindow, { type: 'hp-replay-error', code: hostErrorOf(kind, pack?.issue), detail });
+  },
+  onCard: card => {
+    sendHost(hostWindow, card ? { type: 'hp-replay-card', cardId: card.cardId, zone: card.zone as CardZone, side: card.side as CardSide | null }
+      : { type: 'hp-replay-card', cardId: null });
+  },
 });
 host.focus();
 

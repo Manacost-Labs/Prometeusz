@@ -1,5 +1,6 @@
 import type { BgFrame, Phase } from '@hearthpulse/hpr';
 import type { Texts } from '../i18n/index.ts';
+import type { ReadyTurn } from '../app-query.ts';
 import { of, type NameOf } from './caption.ts';
 
 // The timeline's spans, as on the app's match page (MatchPage.BuildBattlegroundsSpans): the hero choice, each tavern
@@ -221,4 +222,21 @@ export function eliminationsOf(frames: readonly BgFrame[], name: NameOf, t: Text
   }
 
   return out;
+}
+
+/**
+ * The turns as the host's own turn scale needs them (`hp-replay-ready`). Battlegrounds: a tavern and its combat, with
+ * the combat's result. Constructed: each side's turn on its own, with whose it is.
+ */
+export function readyTurnsOf(turns: readonly Turn[], constructed: boolean): ReadyTurn[] {
+  if (constructed) {
+    return turns.flatMap(t => t.segments.map(s => ({
+      turn: t.turn, firstStep: s.first, lastStep: s.last, kind: t.kind,
+      side: t.kind === 'turn' && s.side ? (s.side === 'O' ? 'opposing' as const : 'friendly' as const) : null,
+    })));
+  }
+  return turns.map(t => {
+    const result = t.segments.find(s => s.phase === 'Combat')?.result;
+    return { turn: t.turn, firstStep: t.first, lastStep: t.last, kind: t.kind, side: null, ...(result && { result }) };
+  });
 }

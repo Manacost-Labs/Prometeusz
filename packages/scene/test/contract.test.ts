@@ -72,6 +72,7 @@ describe('cardAt: the card and its outline in CSS px of the canvas', () => {
     const [x, y] = css(minion);
     const spot = cardAt(objects, x, y, frame, golden);
     expect(spot?.cardId).toBe(minion.cardId);
+    expect(spot).toMatchObject({ kind: 'minion', side: minion.side });
     if (!spot) return;
     expect(x).toBeGreaterThan(spot.left);
     expect(x).toBeLessThan(spot.left + spot.width);

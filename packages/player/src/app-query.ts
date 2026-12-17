@@ -1,5 +1,6 @@
 import { isLang, type Lang } from './i18n/index.ts';
-import type { ReplaySource } from './load/source.ts';
+import type { PackIssue } from './load/pack.ts';
+import type { ErrorKind, ReplaySource } from './load/source.ts';
 
 /** What app.html reads from its address (docs/player.md "In the Hearthpulse app"). */
 export interface AppQuery {
@@ -169,6 +170,68 @@ export interface StepMessage {
   turn: number;
 }
 
+/** What stopped the player, for the host's own error view (docs/player.md "Embed and the host's theme"). */
+export type HostErrorCode = 'pack-missing' | 'pack-broken' | 'pack-version' | 'replay-unsupported' | 'webgl' | 'other';
+
+export interface ErrorMessage {
+  type: 'hp-replay-error';
+  code: HostErrorCode;
+  /** The player's own kind of the stop (`data-error`): `not-found`, `network`, `no-steps`, `webgl-lost`… */
+  detail?: string;
+}
+
+/** The host's code of a stop: the pack's by its issue (a scene file that fails: broken), the replay's, WebGL's. */
+export function hostErrorOf(kind: ErrorKind, pack?: PackIssue): HostErrorCode {
+  switch (kind) {
+    case 'assets': return pack === 'missing' ? 'pack-missing' : pack === 'version' ? 'pack-version' : 'pack-broken';
+    case 'not-replay': case 'unsupported': case 'constructed': case 'no-steps': case 'too-large': case 'no-gzip':
+      return 'replay-unsupported';
+    case 'webgl': case 'webgl-lost': return 'webgl';
+    case 'not-found': case 'network': case 'unknown': return 'other';
+  }
+}
+
+/** A turn of the replay as the host's own turn scale needs it. */
+export interface ReadyTurn {
+  turn: number;
+  firstStep: number;
+  lastStep: number;
+  /** `start`: the mulligan or the hero choice; `end`: the game's end. */
+  kind: 'start' | 'turn' | 'end';
+  /** Constructed: whose turn; Battlegrounds turns are the player's own tavern and combat: null. */
+  side: 'friendly' | 'opposing' | null;
+  /** Battlegrounds: the turn's combat result. */
+  result?: 'WIN' | 'LOSS' | 'TIE';
+}
+
+export interface ReadyMessage {
+  type: 'hp-replay-ready';
+  mode: 'battlegrounds' | 'constructed';
+  steps: number;
+  turns: ReadyTurn[];
+}
+
+/** The loading: `loaded` of `total` parts (the replay, the pack's manifest, its cards, the cards' text, the table). */
+export interface ProgressMessage {
+  type: 'hp-replay-progress';
+  loaded: number;
+  total: number;
+}
+
+/** The zone of a card under the pointer. */
+export type CardZone = 'hand' | 'play' | 'hero' | 'hero-power' | 'weapon' | 'secret' | 'tavern' | 'choice'
+  | 'leaderboard' | 'trinket' | 'other';
+
+/** The side of a card under the pointer: ours, the opponent's, Bob's (the tavern), our Duos partner's. */
+export type CardSide = 'friendly' | 'opposing' | 'bob' | 'partner';
+
+export type CardMessage =
+  | { type: 'hp-replay-card'; cardId: string; zone: CardZone; side: CardSide | null }
+  | { type: 'hp-replay-card'; cardId: null };
+
+/** Everything app.html tells its host. */
+export type ToHost = StepMessage | ErrorMessage | ReadyMessage | ProgressMessage | CardMessage;
+
 /** The window app.html runs in, as far as telling the app's web view needs it. */
 export interface HostWindow extends FramedWindow {
   /** WebView2 (the WPF app; the Avalonia app on Windows): `CoreWebView2.WebMessageReceived`, the object as JSON. */
@@ -178,12 +241,10 @@ export interface HostWindow extends FramedWindow {
 }
 
 /**
- * Tells the page's host the step on screen (docs/player.md "In the Hearthpulse app"), so the app's Replay tab can follow
- * the board. Avalonia's bridge first (it is there only in its web view), then WebView2's, else a frame of this page's own
- * origin. A browser tab has none of them and sends nothing.
+ * Tells the page's host (docs/player.md "In the Hearthpulse app"): Avalonia's bridge first (it is there only in its web
+ * view), then WebView2's, else a frame of this page's own origin. A browser tab has none of them and sends nothing.
  */
-export function tellHost(win: HostWindow, step: number, turn: number): void {
-  const message: StepMessage = { type: 'hp-replay-step', step, turn };
+export function sendHost(win: HostWindow, message: ToHost): void {
   try {
     const avalonia = win.external?.invokeCSharpAction;
     if (typeof avalonia === 'function') {
@@ -199,6 +260,40 @@ export function tellHost(win: HostWindow, step: number, turn: number): void {
     if (parent && (parent as unknown) !== win) parent.postMessage(message, win.location.origin);
   } catch {
     // A host going away: nobody to tell.
+  }
+}
+
+/** The step on screen, so the app's Replay tab can follow the board. */
+export function tellHost(win: HostWindow, step: number, turn: number): void {
+  sendHost(win, { type: 'hp-replay-step', step, turn });
+}
+
+/** The zone of an object of the scene (`CardSpot.kind`; Bob's offer is the tavern). */
+export function zoneOf(kind: string | undefined, side: string | null | undefined): CardZone {
+  if (side === 'B') return 'tavern';
+  switch (kind) {
+    case 'hand': return 'hand';
+    case 'minion': case 'location': return 'play';
+    case 'hero': case 'bob': return 'hero';
+    case 'heroPower': return 'hero-power';
+    case 'weapon': return 'weapon';
+    case 'secret': return 'secret';
+    case 'spell': return 'tavern';
+    case 'choice': case 'screen': return 'choice';
+    case 'leader': return 'leaderboard';
+    case 'trinket': return 'trinket';
+    default: return 'other';
+  }
+}
+
+/** The side of an object of the scene (`L` ours, `O` the opponent's, `B` Bob's, `P` our partner's). */
+export function sideOf(side: string | null | undefined): CardSide | null {
+  switch (side) {
+    case 'L': return 'friendly';
+    case 'O': return 'opposing';
+    case 'B': return 'bob';
+    case 'P': return 'partner';
+    default: return null;
   }
 }
 

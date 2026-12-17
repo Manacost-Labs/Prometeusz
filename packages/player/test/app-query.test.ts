@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { readAppQuery, readHostMessage, tellFrame, themeVariables, tellHost, type FramedWindow, type HostWindow } from '../src/app-query.ts';
+import {
+  hostErrorOf, readAppQuery, readHostMessage, sendHost, sideOf, tellFrame, themeVariables, tellHost, zoneOf, type FramedWindow,
+  type HostWindow,
+} from '../src/app-query.ts';
 
 const page = 'http://127.0.0.1:5000/tok/app.html';
 
@@ -157,5 +160,51 @@ describe('embed and theme', () => {
       .toEqual({ type: 'hp-replay-theme', tokens: { accent: '#ff8800', radius: 4 } });
     expect(readHostMessage('nope')).toBeNull();
     expect(readHostMessage({ type: 'other' })).toBeNull();
+  });
+});
+
+describe('what the player tells its host beside the step', () => {
+  it('every message goes the way of the step: a JSON string to Avalonia, else an object to WebView2', () => {
+    const avalonia: string[] = [];
+    const win: HostWindow = { parent: null, location: { origin: 'x' }, external: { invokeCSharpAction: (m) => { avalonia.push(m); } } };
+    sendHost(win, { type: 'hp-replay-progress', loaded: 2, total: 5 });
+    sendHost(win, { type: 'hp-replay-error', code: 'pack-broken', detail: 'assets:manifest.json' });
+    sendHost(win, { type: 'hp-replay-card', cardId: null });
+    expect(avalonia.map(m => JSON.parse(m) as unknown)).toEqual([
+      { type: 'hp-replay-progress', loaded: 2, total: 5 },
+      { type: 'hp-replay-error', code: 'pack-broken', detail: 'assets:manifest.json' },
+      { type: 'hp-replay-card', cardId: null },
+    ]);
+  });
+
+  it('the error code the host hears for each stop', () => {
+    expect(hostErrorOf('assets', 'missing')).toBe('pack-missing');
+    expect(hostErrorOf('assets', 'broken')).toBe('pack-broken');
+    expect(hostErrorOf('assets', 'version')).toBe('pack-version');
+    // A scene file that fails, without an issue: the pack is broken.
+    expect(hostErrorOf('assets')).toBe('pack-broken');
+    for (const kind of ['not-replay', 'unsupported', 'constructed', 'no-steps', 'too-large', 'no-gzip'] as const) {
+      expect(hostErrorOf(kind), kind).toBe('replay-unsupported');
+    }
+    expect(hostErrorOf('webgl')).toBe('webgl');
+    expect(hostErrorOf('webgl-lost')).toBe('webgl');
+    for (const kind of ['not-found', 'network', 'unknown'] as const) expect(hostErrorOf(kind), kind).toBe('other');
+  });
+
+  it('the zone and side of a card by the object in the scene', () => {
+    expect([zoneOf('hand', 'L'), sideOf('L')]).toEqual(['hand', 'friendly']);
+    expect([zoneOf('minion', 'O'), sideOf('O')]).toEqual(['play', 'opposing']);
+    expect([zoneOf('minion', 'B'), sideOf('B')]).toEqual(['tavern', 'bob']);
+    expect([zoneOf('minion', 'P'), sideOf('P')]).toEqual(['play', 'partner']);
+    expect(zoneOf('location', 'L')).toBe('play');
+    expect(zoneOf('heroPower', 'L')).toBe('hero-power');
+    expect(zoneOf('secret', 'O')).toBe('secret');
+    expect(zoneOf('weapon', 'L')).toBe('weapon');
+    expect(zoneOf('leader', null)).toBe('leaderboard');
+    expect(zoneOf('choice', null)).toBe('choice');
+    expect(zoneOf('screen', null)).toBe('choice');
+    expect(zoneOf('trinket', 'L')).toBe('trinket');
+    expect(zoneOf(undefined, null)).toBe('other');
+    expect(sideOf(null)).toBeNull();
   });
 });

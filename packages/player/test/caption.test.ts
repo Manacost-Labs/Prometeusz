@@ -7,7 +7,7 @@ import { texts } from '../src/i18n/index.ts';
 import { faster, slower, cycle } from '../src/player/speed.ts';
 import { captionOf, nameResolver } from '../src/ui/caption.ts';
 import {
-  eliminationsOf, segmentsOf, segmentTarget, timelineValueText, turnsOf, turnTarget, whereOf,
+  eliminationsOf, readyTurnsOf, segmentsOf, segmentTarget, timelineValueText, turnsOf, turnTarget, whereOf, type Segment,
 } from '../src/ui/segments.ts';
 import { replayOf } from './fixtures.ts';
 
@@ -257,5 +257,33 @@ describe('speed', () => {
     expect([faster(1), faster(2), faster(4)]).toEqual([2, 4, 4]);
     expect([slower(4), slower(2), slower(1)]).toEqual([2, 1, 1]);
     expect([cycle(1), cycle(2), cycle(4)]).toEqual([2, 4, 1]);
+  });
+});
+
+describe('readyTurnsOf: the turns the host hears in hp-replay-ready', () => {
+  const seg = (first: number, last: number, phase: Segment['phase'], turn: number, extra: Partial<Segment> = {}): Segment =>
+    ({ first, last, phase, turn, label: '', tooltip: '', ...extra });
+
+  it('Battlegrounds: a tavern and its combat are one turn, with the result of the combat; no side', () => {
+    const turns = turnsOf([seg(0, 2, 'Start', 0), seg(3, 9, 'Shop', 1), seg(10, 14, 'Combat', 1, { result: 'WIN' }), seg(15, 20, 'Shop', 2),
+      seg(21, 25, 'Combat', 2), seg(26, 26, 'End', 2)]);
+    expect(readyTurnsOf(turns, false)).toEqual([
+      { turn: 0, firstStep: 0, lastStep: 2, kind: 'start', side: null },
+      { turn: 1, firstStep: 3, lastStep: 14, kind: 'turn', side: null, result: 'WIN' },
+      { turn: 2, firstStep: 15, lastStep: 25, kind: 'turn', side: null },
+      { turn: 2, firstStep: 26, lastStep: 26, kind: 'end', side: null },
+    ]);
+  });
+
+  it('Constructed: the turn of each side on its own, whose it is', () => {
+    const turns = turnsOf([seg(0, 3, 'Mulligan', 0), seg(4, 8, 'Turn', 1, { side: 'O' }), seg(9, 12, 'Turn', 1, { side: 'L' }),
+      seg(13, 15, 'Turn', 2, { side: 'O' }), seg(16, 16, 'End', 2, { result: 'WIN' })]);
+    expect(readyTurnsOf(turns, true)).toEqual([
+      { turn: 0, firstStep: 0, lastStep: 3, kind: 'start', side: null },
+      { turn: 1, firstStep: 4, lastStep: 8, kind: 'turn', side: 'opposing' },
+      { turn: 1, firstStep: 9, lastStep: 12, kind: 'turn', side: 'friendly' },
+      { turn: 2, firstStep: 13, lastStep: 15, kind: 'turn', side: 'opposing' },
+      { turn: 2, firstStep: 16, lastStep: 16, kind: 'end', side: null },
+    ]);
   });
 });

@@ -125,6 +125,92 @@ origin (`postMessage`), or a script it runs (`window.hpReplay.message(objectOrJs
   new theme (send it again on every theme switch; a token left out goes back to Graphite);
 - `{ type: 'hp-replay-goto', step }`: show that step (from 0); sent before the replay is up, it is the step to open on.
 
+### What the host hears
+
+Every message goes by the same bridge as `hp-replay-step` (the table above): Avalonia gets a JSON string, WebView2
+and a parent frame an object. A message the host does not know it may ignore; a host that throws does not stop the
+player. In order:
+
+| Message | When | Fields |
+|---|---|---|
+| `{type:'hp-replay-progress', loaded, total}` | as the load starts (`loaded: 0`) and as each part is done | `total` is 5: the replay, the pack's manifest, the card names, the Constructed texts, the scene; `loaded` only grows |
+| `{type:'hp-replay-ready', mode, steps, turns}` | once the board is up, before the first `hp-replay-step` | below |
+| `{type:'hp-replay-step', step, turn}` | every new step shown | as above, unchanged |
+| `{type:'hp-replay-card', cardId, zone, side}` | the pointer rests on a card, or a tap on it | below |
+| `{type:'hp-replay-card', cardId:null}` | the pointer leaves the card or the board, or the board goes | |
+| `{type:'hp-replay-error', code, detail}` | the player stops on an error card | below |
+
+`hp-replay-ready`:
+
+- `mode`: `'battlegrounds'` or `'constructed'` (Standard, Wild, Arena);
+- `steps`: the number of steps (`step` runs 0..steps−1);
+- `turns`: `[{turn, firstStep, lastStep, kind, side, result?}]`, in order, covering every step once. `kind`: `'start'`
+  (the hero choice, the mulligan), `'turn'`, `'end'`. Battlegrounds: one entry per tavern with its combat, `side`
+  null, `result` the combat's `'WIN'`/`'LOSS'`/`'TIE'` (none for a combat cut off). Constructed: one entry per side's
+  turn, `side` `'friendly'` or `'opposing'` (so turn 1 has two entries), null for start and end.
+
+```json
+{"type":"hp-replay-ready","mode":"battlegrounds","steps":412,"turns":[
+  {"turn":0,"firstStep":0,"lastStep":2,"kind":"start","side":null},
+  {"turn":1,"firstStep":3,"lastStep":21,"kind":"turn","side":null,"result":"WIN"}]}
+```
+
+`hp-replay-card`, for the app's own card tooltip: told once the pointer has rested 150 ms, at most four times a
+second, and only when the card changes. `cardId`: the game's card id (`BG_FLOOD_123`). `zone`: `hand`, `play` (a minion
+or a location on the board), `hero`, `hero-power`, `weapon`, `secret`, `tavern` (Bob's offer and a tavern spell),
+`choice` (a discover, the hero choice), `leaderboard`, `trinket`, `other`. `side`: `friendly`, `opposing`, `bob`,
+`partner` (Duos), or null (a choice, the leaderboard).
+
+```json
+{"type":"hp-replay-card","cardId":"BG_FLOOD_123","zone":"play","side":"friendly"}
+```
+
+`hp-replay-error`: `code` is one of
+
+| `code` | When | The card the player shows |
+|---|---|---|
+| `pack-missing` | `current.json` or the manifest cannot be fetched (404, no file) | «Нет пакета графики» (app: no word of the connection) |
+| `pack-broken` | a pack file that is not what it should be: bad JSON, a bad build name, a manifest without images, a scene file that does not load | «Пакет графики повреждён» |
+| `pack-version` | the manifest's `schema` is a number other than this player's (1) | «Пакет графики другой версии» |
+| `replay-unsupported` | the file is no replay, a replay of a kind or version this player does not read, no steps, too large | the replay's own card |
+| `webgl` | no WebGL, or its context lost | WebGL card |
+| `other` | not found, the network, anything else | its card |
+
+`detail` is for the log, not for the user: `assets:<what>` for the pack (`assets:manifest.json: <reason>`,
+`assets:schema 2`, `assets:scene`), else the error card's kind (`not-replay`, `network`, …). In `?embed=app` the error
+card is compact (at most 360 px wide) in the host's theme, so the host may keep it or lay its own over it.
+
+```json
+{"type":"hp-replay-error","code":"pack-broken","detail":"assets:manifest.json: not JSON"}
+```
+
+Battlegrounds is the player's first mode: hero choice, taverns, every combat (attacks, deaths, triggers, the damage)
+and the end are played from the `.hpr` frames (`e2e/shots.spec.ts`); there is no `replay-unsupported` for a
+Battlegrounds game the app records.
+
+### Preload: `files.json`
+
+The app may download the pack ahead, so that a replay opens without waiting and without the network. The contract
+(the pipeline writes it, `python -m hp_assets.files <assets>/<build>`; the app does the download):
+
+1. `GET <assets>/current.json` → `{"build": "37.2.2.260747"}`. The build name matches `^[0-9A-Za-z][0-9A-Za-z._-]{0,63}$`; anything else is a
+   broken pack.
+2. `GET <assets>/<build>/files.json` →
+   `{schema: 1, build, manifestSha256, count, bytes, files: [{path, size, sha256, group}], compressed: [{path, size, sha256}]}`.
+   `path` is relative to `<build>/`, with `/`, never `..` (reject one that is not). `group`: `core` (what the board
+   needs to open: the root JSONs, `scene/`, `text/`, `fonts/`, `materials/`, `models/`, `textures/`, `ui/`, about
+   75 MB) or `cards` (card art, renders, sounds, Constructed cards, fetched as a card comes). `compressed` lists the
+   `.br`/`.gz` copies beside some files: the player never needs them; the app's server may serve them.
+3. For each file the local copy lacks or whose SHA-256 differs: `GET <assets>/<build>/<path>`, check `size` and
+   `sha256`, write to a temporary name, then rename. `core` first lets the app open a replay sooner, but the player
+   expects the whole `files` list: switch only when every file is checked.
+4. Check `manifest.json` against `manifestSha256`, then write the local `current.json` last: that is the switch to
+   the new build. Keep the old build until the switch; remove it after.
+
+A new game client is a new `<build>` folder; a rebuild of the same build may change some of its files, and
+`files.json` is written again with them, so compare by `sha256`, not by name or date. The built pack of 37.2.2.260747 is 61,428 files, 1.6 GB; `files.json` itself is 9 MB, with `files.json.br` (2.3 MB)
+and `files.json.gz` beside it as for every JSON of the pack.
+
 ## On the site: `/replay/<id>`
 
 hearthpulse.net serves the same `dist/` at `/replay-player/` and the pack at `/replay-assets/` (both folders on the

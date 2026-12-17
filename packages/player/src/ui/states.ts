@@ -1,4 +1,5 @@
 import type { TextKey, Texts } from '../i18n/index.ts';
+import type { PackIssue } from '../load/pack.ts';
 import type { ErrorKind } from '../load/source.ts';
 import {
   icon, mdiAlertCircleOutline, mdiCardsOutline, mdiFileAlertOutline, mdiFileCancelOutline, mdiFileQuestionOutline,
@@ -18,8 +19,11 @@ export interface ErrorView {
   actions: ErrorAction[];
 }
 
-/** `dev`: the local page with a file picker, where a wrong file is replaced by another. */
-export function errorView(kind: ErrorKind, dev: boolean): ErrorView {
+/**
+ * `dev`: the local page with a file picker, where a wrong file is replaced by another. `pack`: why the pack did not
+ * load; `local`: the app's own page (`?embed=app`), whose pack is on the computer, so no "check the connection".
+ */
+export function errorView(kind: ErrorKind, dev: boolean, pack?: PackIssue, local = false): ErrorView {
   const pick: ErrorAction[] = dev ? ['pick-other'] : [];
   switch (kind) {
     case 'not-replay':
@@ -39,6 +43,9 @@ export function errorView(kind: ErrorKind, dev: boolean): ErrorView {
     case 'network':
       return { icon: mdiWifiOff, title: 'Player.Error.Network.Title', body: 'Player.Error.Network.Body', actions: ['retry'] };
     case 'assets':
+      if (pack === 'broken') return { icon: mdiImageOffOutline, title: 'Player.Error.PackBroken.Title', body: 'Player.Error.PackBroken.Body', actions: ['retry'] };
+      if (pack === 'version') return { icon: mdiImageOffOutline, title: 'Player.Error.PackVersion.Title', body: 'Player.Error.PackVersion.Body', actions: ['retry'] };
+      if (pack === 'missing' && local) return { icon: mdiImageOffOutline, title: 'Player.Error.PackMissing.Title', body: 'Player.Error.PackMissing.Body', actions: ['retry'] };
       return {
         icon: mdiImageOffOutline, title: 'Player.Error.Assets.Title', body: 'Player.Error.Assets.Body',
         ...(dev && { devLine: 'Player.Error.AssetsDev' as const }), actions: ['retry'],

@@ -68,6 +68,9 @@ export interface FrameBox { x: number; y: number; w: number; h: number; ratio: n
  */
 export interface CardSpot {
   cardId: string; left: number; top: number; width: number; height: number; hero: boolean;
+  /** What the card is on the table and whose (the player tells the app's page: `hp-replay-card`). */
+  kind?: ObjKind;
+  side?: Obj['side'];
   /**
    * A Battlegrounds minion's live stats when one differs from the render's printed ones (buffed or damaged): the
    * preview lays them over the render (`RENDER_GEMS`).
@@ -123,6 +126,8 @@ export function cardAt(
   return {
     hero: isHeroCard(o),
     cardId: o.golden ? goldenOf(o.cardId) : o.cardId,
+    kind: o.kind,
+    side: o.side,
     ...(stats && { stats }),
     left: (frame.x + l) / frame.ratio,
     top: (frame.y + t) / frame.ratio,

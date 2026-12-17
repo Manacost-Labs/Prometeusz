@@ -1,7 +1,7 @@
 // AC13: every way loading can go, and the card each one gets (design.md, «Состояния»).
 import { describe, expect, it } from 'vitest';
 import { texts } from '../src/i18n/index.ts';
-import { loadCards, loadPack, namesOf, prefetchScene } from '../src/load/pack.ts';
+import { loadCards, loadPack, namesOf, prefetchScene, type PackIssue } from '../src/load/pack.ts';
 import {
   loadReplay, MAX_GZIP_BYTES, MAX_TEXT_BYTES, type ErrorKind, type Fetch, type Loaded, type LoadedReplay,
 } from '../src/load/source.ts';
@@ -24,7 +24,7 @@ const json = (body: unknown, status = 200): Response => new Response(JSON.string
 const stalled = (): Response => new Response(new ReadableStream<Uint8Array>({ pull: () => new Promise<void>(() => undefined) }));
 const offline: Fetch = () => Promise.reject(new TypeError('Failed to fetch'));
 
-function errorOf(result: Loaded<unknown>): ErrorKind | 'ok' {
+function errorOf(result: { ok: true } | { ok: false; error: ErrorKind }): ErrorKind | 'ok' {
   return result.ok ? 'ok' : result.error;
 }
 
@@ -261,26 +261,38 @@ describe('the asset pack', () => {
     expect(site.asked).toEqual(['/replay-assets/current.json', '/replay-assets/37.2.0.258741/manifest.json']);
   });
 
-  it.each<[string, Record<string, () => Response>]>([
-    ['no current.json', {}],
-    ['current.json 500', { '/replay-assets/current.json': () => json({}, 500) }],
-    ['current.json not JSON', { '/replay-assets/current.json': () => new Response('<html>') }],
-    ['no build in it', { '/replay-assets/current.json': () => json({}) }],
-    ['a build that leaves the folder', { '/replay-assets/current.json': () => json({ build: '../secret' }) }],
-    ['no manifest', { '/replay-assets/current.json': () => json({ build: '1.0' }) }],
+  it.each<[string, Record<string, () => Response>, PackIssue]>([
+    ['no current.json', {}, 'missing'],
+    ['current.json 500', { '/replay-assets/current.json': () => json({}, 500) }, 'missing'],
+    ['current.json not JSON', { '/replay-assets/current.json': () => new Response('<html>') }, 'broken'],
+    ['no build in it', { '/replay-assets/current.json': () => json({}) }, 'broken'],
+    ['a build that leaves the folder', { '/replay-assets/current.json': () => json({ build: '../secret' }) }, 'broken'],
+    ['no manifest', { '/replay-assets/current.json': () => json({ build: '1.0' }) }, 'missing'],
+    ['a manifest not JSON', {
+      '/replay-assets/current.json': () => json({ build: '1.0' }),
+      '/replay-assets/1.0/manifest.json': () => new Response('{"schema":1,'),
+    }, 'broken'],
+    ['a manifest without its images', {
+      '/replay-assets/current.json': () => json({ build: '1.0' }),
+      '/replay-assets/1.0/manifest.json': () => json({ schema: 1 }),
+    }, 'broken'],
     ['a manifest of another schema', {
       '/replay-assets/current.json': () => json({ build: '1.0' }),
       '/replay-assets/1.0/manifest.json': () => json({ ...manifest, schema: 2 }),
-    }],
-  ])('%s → assets', async (_, routes) => {
+    }, 'version'],
+  ])('%s → assets, %s', async (_, routes, issue) => {
     const site = server(routes);
+    const pack = await loadPack('/replay-assets/', site);
 
-    expect(errorOf(await loadPack('/replay-assets/', site))).toBe('assets');
+    expect(errorOf(pack)).toBe('assets');
+    expect(pack.ok ? null : pack.issue).toBe(issue);
     expect(site.asked.every(u => u.startsWith('/replay-assets/') && !u.includes('..'))).toBe(true);
   });
 
-  it('offline → assets', async () => {
-    expect(errorOf(await loadPack('/replay-assets/', offline))).toBe('assets');
+  it('offline → assets, missing (the host not reached), with the error', async () => {
+    const pack = await loadPack('/replay-assets/', offline);
+    expect(errorOf(pack)).toBe('assets');
+    expect(pack.ok ? null : [pack.issue, pack.detail]).toEqual(['missing', 'current.json: network']);
   });
 
   it('cards.json: names in the interface language; nothing when it fails or stalls', async () => {
@@ -373,5 +385,20 @@ describe('the card of each stop', () => {
     expect(errorView('assets', true).devLine).toBe('Player.Error.AssetsDev');
     expect(errorView('assets', false).devLine).toBeUndefined();
     expect(texts('ru').t('Player.Error.AssetsDev')).toContain('HP_ASSETS_DIR');
+  });
+
+  it(`the pack's stop by its issue: a broken or other-version pack never says "check the connection"`, () => {
+    expect(errorView('assets', false, 'broken').title).toBe('Player.Error.PackBroken.Title');
+    expect(errorView('assets', false, 'version').title).toBe('Player.Error.PackVersion.Title');
+    // A missing pack: the app's own (on the computer) is no link; the site's may be.
+    expect(errorView('assets', false, 'missing', true).title).toBe('Player.Error.PackMissing.Title');
+    expect(errorView('assets', false, 'missing', false).title).toBe('Player.Error.Assets.Title');
+    for (const lang of ['ru', 'en'] as const) {
+      const t = texts(lang);
+      for (const issue of ['broken', 'version', 'missing'] as const) {
+        const body = t.t(errorView('assets', false, issue, true).body);
+        expect(body, `${lang} ${issue}`).not.toMatch(/подключени|соединени|connection/i);
+      }
+    }
   });
 });

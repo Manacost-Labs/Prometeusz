@@ -680,6 +680,44 @@ test('hover over a card: the full card of that card from the pack (else the CDN)
   await expect(preview).toHaveCount(0);
 });
 
+test('app.html: a Battlegrounds game is played, ready names its turns with the combat results; the card under the pointer goes to the host', async ({ page }) => {
+  await page.addInitScript(() => {
+    const told: unknown[] = [];
+    Object.assign(window, { told, chrome: { webview: { postMessage: (m: unknown) => { told.push(m); } } } });
+  });
+  const told = (type: string): Promise<Record<string, unknown>[]> => page.evaluate(t =>
+    (window as unknown as { told: { type: string }[] }).told.filter(m => m.type === t), type);
+  await page.goto(`/app.html?src=${fixture}&embed=app`);
+  await page.locator(`${ready}[data-step="0"]`).waitFor();
+  await expect.poll(async () => (await told('hp-replay-ready')).length).toBe(1);
+  const [message] = await told('hp-replay-ready');
+  const turns = message?.['turns'] as { kind: string; side: string | null; result?: string }[];
+  expect(message?.['mode']).toBe('battlegrounds');
+  expect(message?.['steps']).toBe(await stepCount(page));
+  expect(turns[0]?.kind).toBe('start');
+  expect(turns.filter(t => t.kind === 'turn').length).toBeGreaterThan(1);
+  expect(turns.some(t => t.result !== undefined && ['WIN', 'LOSS', 'TIE'].includes(t.result))).toBe(true);
+  expect(turns.every(t => t.side === null)).toBe(true);
+  expect(await told('hp-replay-error')).toEqual([]);
+
+  // A card of ours under the pointer: told once it settles; none as the pointer leaves.
+  const card = await ourCard(page);
+  await page.mouse.move(card.x, card.y);
+  await expect.poll(async () => (await told('hp-replay-card')).at(-1)).toEqual({
+    type: 'hp-replay-card', cardId: card.cardId, zone: expect.stringMatching(/^(play|hand)$/) as unknown, side: 'friendly',
+  });
+  // Resting on it tells nothing more.
+  const count = (await told('hp-replay-card')).length;
+  await page.mouse.move(card.x + 1, card.y + 1);
+  await page.waitForTimeout(600);
+  expect((await told('hp-replay-card')).length).toBe(count);
+  // Off the board, onto the bar under it.
+  const bar = await page.locator('.hp-panel-host').boundingBox();
+  if (!bar) throw new Error('no bar');
+  await page.mouse.move(bar.x + bar.width / 2, bar.y + bar.height / 2, { steps: 4 });
+  await expect.poll(async () => (await told('hp-replay-card')).at(-1)).toEqual({ type: 'hp-replay-card', cardId: null });
+});
+
 test('hover over a hero: no picture, the scene pops out its card (Bacon_Leaderboard_Hero, P4f)', async ({ page }) => {
   await page.goto(`/?src=${fixture}`);
   await page.locator(`${ready}[data-step="0"]`).waitFor();

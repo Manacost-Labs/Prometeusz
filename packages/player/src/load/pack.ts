@@ -1,6 +1,6 @@
 import type { Lang } from '../i18n/index.ts';
 import { inPack, standardCardsFile, standardTextFile, type CardsJson, type PackRef, type StandardCards, type StandardText } from '../scene/index.ts';
-import { API_TIMEOUT_MS, fetchBody, type Fetch, type Loaded } from './source.ts';
+import { API_TIMEOUT_MS, fetchBody, type Fetch } from './source.ts';
 
 // The asset pack (contract «Пакет ассетов»): `<base>current.json` names the build, every other file is read under
 // `<base><build>/`, so a new current.json never mixes two builds.
@@ -17,16 +17,34 @@ const MAX_STANDARD_BYTES = 32 * 1024 * 1024;
 /** P2l's standard/text.<lang>.json: the cards' text (≈ 1.7 MB on 37.2). */
 const MAX_TEXT_BYTES = 16 * 1024 * 1024;
 
+/**
+ * Why the pack did not load: `missing` (current.json or the build's manifest.json not there, or the host not reached),
+ * `broken` (a file there but not what the player reads: bad JSON, a bad build name, a manifest without its parts, a
+ * scene file that fails), `version` (a manifest of another schema than this player's).
+ */
+export type PackIssue = 'missing' | 'broken' | 'version';
+
+/** The manifest schema this player reads. */
+export const PACK_SCHEMA = 1;
+
+export type PackLoaded = { ok: true; value: PackRef } | { ok: false; error: 'assets'; issue: PackIssue; detail: string };
+
 /** current.json, then the build's manifest.json; any failure is the "board and cards" error with Try again. */
-export async function loadPack(assetsBase: string, fetchFn: Fetch, timeoutMs = API_TIMEOUT_MS): Promise<Loaded<PackRef>> {
-  const current = await json(`${assetsBase}current.json`, fetchFn, timeoutMs, MAX_CURRENT_BYTES);
-  const build = isRecord(current) ? current['build'] : undefined;
-  if (typeof build !== 'string' || !BUILD.test(build)) return { ok: false, error: 'assets' };
+export async function loadPack(assetsBase: string, fetchFn: Fetch, timeoutMs = API_TIMEOUT_MS): Promise<PackLoaded> {
+  const fail = (issue: PackIssue, detail: string): PackLoaded => ({ ok: false, error: 'assets', issue, detail });
+  const current = await jsonOf(`${assetsBase}current.json`, fetchFn, timeoutMs, MAX_CURRENT_BYTES);
+  if (!current.ok) return current.issue === 'missing' ? fail('missing', `current.json: ${current.detail}`) : fail('broken', 'current.json');
+  const build = isRecord(current.value) ? current.value['build'] : undefined;
+  if (typeof build !== 'string' || !BUILD.test(build)) return fail('broken', 'current.json');
 
   const baseUrl = `${assetsBase}${build}/`;
-  const manifest = await json(`${baseUrl}manifest.json`, fetchFn, timeoutMs, MAX_MANIFEST_BYTES);
-  if (!isRecord(manifest) || manifest['schema'] !== 1 || !isRecord(manifest['images'])) return { ok: false, error: 'assets' };
-  return { ok: true, value: { baseUrl, manifest } };
+  const manifest = await jsonOf(`${baseUrl}manifest.json`, fetchFn, timeoutMs, MAX_MANIFEST_BYTES);
+  if (!manifest.ok) return manifest.issue === 'missing' ? fail('missing', `manifest.json: ${manifest.detail}`) : fail('broken', 'manifest.json');
+  const value = manifest.value;
+  if (!isRecord(value)) return fail('broken', 'manifest.json');
+  if (value['schema'] !== PACK_SCHEMA) return fail(typeof value['schema'] === 'number' ? 'version' : 'broken', `schema ${String(value['schema'])}`);
+  if (!isRecord(value['images'])) return fail('broken', 'manifest.json');
+  return { ok: true, value: { baseUrl, manifest: value } };
 }
 
 /**
@@ -101,12 +119,19 @@ export function namesOf(cards: Readonly<Record<string, unknown>> | undefined, la
 }
 
 async function json(url: string, fetchFn: Fetch, timeoutMs: number, maxBytes: number): Promise<unknown> {
+  const read = await jsonOf(url, fetchFn, timeoutMs, maxBytes);
+  return read.ok ? read.value : undefined;
+}
+
+/** A JSON file: not there (404, no answer: `missing`, with the error) or there but no JSON or too large (`broken`). */
+async function jsonOf(url: string, fetchFn: Fetch, timeoutMs: number, maxBytes: number):
+  Promise<{ ok: true; value: unknown } | { ok: false; issue: 'missing' | 'broken'; detail: string }> {
   const body = await fetchBody(url, fetchFn, timeoutMs, () => maxBytes);
-  if (!body.ok) return undefined;
+  if (!body.ok) return body.error === 'too-large' ? { ok: false, issue: 'broken', detail: 'too-large' } : { ok: false, issue: 'missing', detail: body.error };
   try {
-    return JSON.parse(new TextDecoder().decode(body.value));
+    return { ok: true, value: JSON.parse(new TextDecoder().decode(body.value)) as unknown };
   } catch {
-    return undefined;
+    return { ok: false, issue: 'broken', detail: 'json' };
   }
 }
 
