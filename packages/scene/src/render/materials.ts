@@ -137,7 +137,19 @@ interface Built {
   clip?: Readonly<Record<string, string>>;
   /** ZTest Always (the frost nova's black disc, `Custom/UnlitColor`). */
   depthAlways?: boolean;
+  /** A vertex program of its own (else `VERT`). */
+  vert?: string;
 }
+
+/**
+ * `Obsolete/Pegasus/DiffuseMaskUV2World`'s vertex program (the weapon's sheath doors): as `VERT`, its mask's UV either
+ * the mesh's second set or, once the actor sets `maskOwn`, `maskM` applied to the vertex (`MASK_UV2_WORLD`).
+ */
+const VERT_MASK_WORLD = VERT.replace('uniform vec4 st0; uniform vec4 st1;', 'uniform vec4 st0; uniform vec4 st1; uniform mat4 maskM; uniform float maskOwn;')
+  .replace('vUv1 = uv1x * st1.xy + st1.zw;', 'vUv1 = maskOwn > 0.5 ? (maskM * vec4(position, 1.0)).xy : uv1x * st1.xy + st1.zw;');
+
+/** The shader whose mask stands still in the world while its mesh moves (`StdWeaponActor` sets `maskM`). */
+export const MASK_UV2_WORLD = 'Obsolete/Pegasus/DiffuseMaskUV2World';
 
 export type TexGetter = (ref: TexRef) => THREE.Texture;
 
@@ -403,6 +415,24 @@ function family(def: MatDef, get: TexGetter): Built {
           gl_FragColor = vec4(t.rgb * tint.rgb, dot(vec3(0.3, 0.59, 0.11), t.rgb) * alphaI) * inten * uFade; }`,
     };
   }
+  if (sh === MASK_UV2_WORLD) {
+    // The weapon's sheath doors (`Card_Inplay_Weapon_SheatheDome`): `_Diffuse` by the mesh's UV, its opacity the round
+    // `_Mask` fixed in the world (the client's `WeaponUVWorldspace` keeps `_OffsetX/Y` and `_Scale` on the socket), so
+    // the doors swinging aside are cut by the socket's round hole. The mesh's second UV set is that mask at rest (an
+    // exact planar map of the closed doors). Unlit, no colour: the shader has none (shaders.json); Blend SrcAlpha,
+    // OneMinusSrcAlpha. Not disassembled: допущение from its properties and the meshes.
+    u.map = { value: T('_Diffuse') };
+    u.st0 = { value: st('_Diffuse') };
+    u.map2 = { value: T('_Mask') };
+    u.maskM = { value: new THREE.Matrix4() };
+    u.maskOwn = { value: 0 };
+    return {
+      family: 'alpha', uniforms: u, vert: VERT_MASK_WORLD,
+      frag: `uniform sampler2D map; uniform sampler2D map2;
+        void main(){ vec4 t = texture2D(map, vUv); float m = texture2D(map2, vUv1).r;
+          gl_FragColor = vec4(fx(t.rgb), m * uFade); }`,
+    };
+  }
   if (sh === 'Hero/Diffuse/Diffuse_Transparent') {
     // A lit diffuse texture with its alpha (the crater of a knocked-out hero, P4h; допущение: not disassembled).
     return {
@@ -457,7 +487,7 @@ export function makeMaterial(def: MatDef, get: TexGetter, fxu: ActorFx = actorFx
       break;
   }
   const mat = new THREE.ShaderMaterial({
-    uniforms, vertexShader: VERT, fragmentShader: COMMON + b.frag, transparent, depthWrite,
+    uniforms, vertexShader: b.vert ?? VERT, fragmentShader: COMMON + b.frag, transparent, depthWrite,
     side: THREE.DoubleSide, ...blend,
   }) as SceneMaterial;
   if (b.depthAlways) mat.depthFunc = THREE.AlwaysDepth;

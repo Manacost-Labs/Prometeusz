@@ -7,9 +7,11 @@ import { gunzipSync } from 'node:zlib';
 import { parseReplay, type CnReplay, type CnStep } from '@hearthpulse/hpr';
 import { describe, expect, it } from 'vitest';
 import { sceneAt, type Timeline } from '../src/choreo.ts';
-import { deckState, cardTextRuns, doorPoseInto, locationDoor, premiumOr, SHEATH_CLIPS, STD_CLIP_INSTANCES, type DoorPose } from '../src/constructed/actors.ts';
+import { deckState, cardTextRuns, doorPoseInto, locationDoor, planarUv, premiumOr, SHEATH_CLIPS, STD_CLIP_INSTANCES, type DoorPose } from '../src/constructed/actors.ts';
 import { choreographConstructed, CN_MS } from '../src/constructed/choreo.ts';
 import type { Clip } from '../src/screens/clips.ts';
+import { makeMaterial, MASK_UV2_WORLD, type MatDef, type TexRef } from '../src/render/materials.ts';
+import * as THREE from 'three';
 import { blank } from '../src/snapshot.ts';
 import { cnFxEvents, cnNeededEffects } from '../src/constructed/fx.ts';
 import { hasStandardBoard, standardTextFile, type StandardCards } from '../src/constructed/looks.ts';
@@ -326,6 +328,33 @@ describe('the weapon\'s sheath doors', () => {
       expect(mid.sheath).toBeCloseTo(0.5, 2);
       expect(sceneAt(tl, tl.duration).objects.w).toMatchObject({ used: z.used, sheath: z.sheath });
     }
+  });
+
+  it('the round mask\'s map at rest: the mesh\'s second UV set when planar, else none', () => {
+    const geo = new THREE.BufferGeometry();
+    const pos = [0, 0, 0, 1, 0, 0, 0, 0.5, 1, 1, 0, 1];
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    // The doors' own (37.2): u, v = 0.5 - 0.7378 x, 0.5 - 0.7378 z.
+    const uv = [0, 1, 2, 3].flatMap(i => [0.5 - 0.7378 * (pos[i * 3] ?? 0), 0.5 - 0.7378 * (pos[i * 3 + 2] ?? 0)]);
+    geo.setAttribute('uv1x', new THREE.Float32BufferAttribute(uv, 2));
+    const m = planarUv(geo);
+    expect(m).not.toBeNull();
+    const p = new THREE.Vector3(0.3, 0, -0.2).applyMatrix4(m ?? new THREE.Matrix4());
+    expect(p.x).toBeCloseTo(0.5 - 0.7378 * 0.3, 5);
+    expect(p.y).toBeCloseTo(0.5 + 0.7378 * 0.2, 5);
+    geo.setAttribute('uv1x', new THREE.Float32BufferAttribute(uv.map((v, i) => (i === 3 ? v + 0.2 : v)), 2));
+    expect(planarUv(geo)).toBeNull();
+  });
+
+  it('the dome\'s material: its picture by the mesh, its mask by the actor\'s map once set', () => {
+    const ref = (url: string): TexRef => ({ url, scale: [1, 1], offset: [0, 0], clamp: [true, true] });
+    const def: MatDef = { name: 'Card_Inplay_Weapon_SheatheDome', shader: MASK_UV2_WORLD, queue: -1, floats: {}, colors: {}, tex: { _Diffuse: ref('d'), _Mask: ref('m') } };
+    const got: string[] = [];
+    const mat = makeMaterial(def, (r) => { got.push(r.url); return new THREE.Texture(); });
+    expect(got.sort()).toEqual(['d', 'm']);
+    expect(mat.userData.family).toBe('alpha');
+    expect(mat.vertexShader).toContain('maskOwn');
+    expect(mat.uniforms.maskOwn?.value).toBe(0);
   });
 
   it('the snapshot: shut outside its side\'s turn, open in it', () => {

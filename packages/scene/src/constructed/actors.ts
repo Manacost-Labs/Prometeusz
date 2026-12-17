@@ -152,6 +152,37 @@ export function doorPoseInto(clip: Clip | undefined, door: string, used: boolean
   return out;
 }
 
+/**
+ * The planar map of a mesh's second UV set over its vertices' x and z (least squares): u, v = a·x + b·z + c, as a
+ * matrix taking a vertex to (u, v). Null when the set is not planar there (an error over 1e-3) or the mesh too small.
+ */
+export function planarUv(geo: THREE.BufferGeometry): THREE.Matrix4 | null {
+  const pos = geo.getAttribute('position');
+  const uv = geo.getAttribute('uv1x');
+  if (pos.count < 3 || uv.count !== pos.count) return null;
+  // Normal equations of [x z 1] · k = u (and v).
+  const m = new THREE.Matrix3();
+  const e = m.elements;
+  e.fill(0);
+  const bu = new THREE.Vector3();
+  const bv = new THREE.Vector3();
+  for (let i = 0; i < pos.count; i++) {
+    const r = [pos.getX(i), pos.getZ(i), 1];
+    for (let a = 0; a < 3; a++) for (let b = 0; b < 3; b++) e[b * 3 + a] = (e[b * 3 + a] ?? 0) + (r[a] ?? 0) * (r[b] ?? 0);
+    bu.addScaledVector(new THREE.Vector3(...r), uv.getX(i));
+    bv.addScaledVector(new THREE.Vector3(...r), uv.getY(i));
+  }
+  if (Math.abs(m.determinant()) < 1e-12) return null;
+  const inv = m.clone().invert();
+  const ku = bu.applyMatrix3(inv);
+  const kv = bv.applyMatrix3(inv);
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i), z = pos.getZ(i);
+    if (Math.abs(ku.x * x + ku.y * z + ku.z - uv.getX(i)) > 1e-3 || Math.abs(kv.x * x + kv.y * z + kv.z - uv.getY(i)) > 1e-3) return null;
+  }
+  return new THREE.Matrix4().set(ku.x, 0, ku.y, ku.z, kv.x, 0, kv.y, kv.z, 0, 0, 0, 0, 0, 0, 0, 1);
+}
+
 /** A weapon in its socket (`Card_Play_Weapon`): attack and durability; the sheath doors outside its side's turn. */
 class StdWeaponActor extends Actor {
   private portraits: SceneMaterial[] = [];
@@ -159,7 +190,7 @@ class StdWeaponActor extends Actor {
   private golden: boolean | null = null;
   private attack: Num | null = null;
   private health: Num | null = null;
-  private doors: { mesh: THREE.Object3D; rest: THREE.Matrix4; name: string }[] = [];
+  private doors: { mesh: THREE.Object3D; rest: THREE.Matrix4; name: string; mask: THREE.Matrix4 | null }[] = [];
   private readonly pose: DoorPose = { r: [0, 0, 0, 1], on: false };
   private readonly turn = new THREE.Matrix4();
   private readonly q = new THREE.Quaternion();
@@ -182,7 +213,10 @@ class StdWeaponActor extends Actor {
     this.body.add(this.attack.mesh, this.health.mesh);
     this.doors = this.group.children
       .filter((m) => m.name.includes('/Sheathe_meshes/'))
-      .map((mesh) => ({ mesh, rest: mesh.matrix.clone(), name: mesh.name.slice(mesh.name.lastIndexOf('/') + 1) }));
+      .map((mesh) => ({
+        mesh, rest: mesh.matrix.clone(), name: mesh.name.slice(mesh.name.lastIndexOf('/') + 1),
+        mask: mesh instanceof THREE.Mesh ? planarUv(mesh.geometry as THREE.BufferGeometry) : null,
+      }));
     this.golden = golden;
   }
 
@@ -199,6 +233,13 @@ class StdWeaponActor extends Actor {
       // The door turns about its own pivot: its saved matrix, then the clip's turn.
       this.turn.makeRotationFromQuaternion(this.q.fromArray(pose.r));
       d.mesh.matrix.copy(d.rest).multiply(this.turn);
+      // The round mask stays where the closed door's is: its map at rest, through the door's turn.
+      const mat = d.mesh instanceof THREE.Mesh ? (d.mesh.material as THREE.ShaderMaterial) : null;
+      const u = mat?.uniforms;
+      if (d.mask && u?.maskM && u.maskOwn) {
+        (u.maskM.value as THREE.Matrix4).copy(d.mask).multiply(this.turn);
+        u.maskOwn.value = 1;
+      }
     }
   }
 
