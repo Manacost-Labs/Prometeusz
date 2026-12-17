@@ -72,6 +72,7 @@ serves it on 127.0.0.1 together with the pack and the replay, and opens the page
 | Query | Meaning | Default |
 |---|---|---|
 | `src` | the replay (`.hpr`, text or gzip) | none: the "no replay" state |
+| `id` | a replay shared on the site (10 base62 characters): `/api/v1/replays/<id>` of this host; `src` wins | none |
 | `assets` | the pack's folder (with `current.json`) | `replay-assets/` beside the page |
 | `lang` | `ru` / `en` | `ru` |
 | `step` | the step to open on, from 0 | 0 |
@@ -80,6 +81,18 @@ serves it on 127.0.0.1 together with the pack and the replay, and opens the page
 
 Every address must be of the page's own host; an address of another origin, or a folder with `..`, is ignored
 (`src/app-query.ts`), so a link cannot make the page load from elsewhere.
+
+## On the site: `/replay/<id>`
+
+hearthpulse.net serves the same `dist/` at `/replay-player/` and the pack at `/replay-assets/` (both folders on the
+site's server, never in a repository; the site's `docs/specs/web-replays.md`, "3D player"). Its page `/replay/<id>`
+frames `/replay-player/app.html?id=<id>&assets=/replay-assets/&lang=ru`.
+
+In a frame of its own origin, app.html posts `{ type: 'hearthpulse-replay:state', state, error }` to the parent on
+every state change (`state`: `loading`, `ready`, `error`; `error`: the `data-error` kind of the table below, else
+`null`), with the page's own origin as `targetOrigin` (`tellFrame`, `src/app-query.ts`). The site hides the frame on
+every error card except `network` and `webgl-lost` (they offer Try again) and keeps its 2D timeline. A top-level page (the app's window, a browser
+tab) sends nothing.
 
 ## Loading and states
 

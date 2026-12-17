@@ -1,5 +1,5 @@
 import './player.css';
-import { readAppQuery } from './app-query.ts';
+import { readAppQuery, tellFrame } from './app-query.ts';
 import { DEFAULT_CARD_IMAGE_BASE } from './mount.ts';
 import { createPlayer } from './player/player.ts';
 import { createScene } from './scene/index.ts';
@@ -7,7 +7,8 @@ import { createScene } from './scene/index.ts';
 // The page the Hearthpulse app opens (its own window with a web view, or the system browser), served by the app's
 // local server next to the pack and the replay (docs/player.md "In the Hearthpulse app"). The whole window is the
 // player. Every address is of this host and relative to the page, so the same build works under any path prefix:
-//   ?src=<path>      the replay (.hpr, text or gzip), required
+//   ?src=<path>      the replay (.hpr, text or gzip)
+//   ?id=<10 base62>  or a replay shared on the site (/api/v1/replays/<id> of this host); src wins
 //   ?assets=<path/>  the pack's folder (current.json), default `replay-assets/` beside the page
 //   ?lang=ru|en      default ru
 //   ?step=<n>        the step to open on, from 0
@@ -30,5 +31,6 @@ createPlayer(host, {
   startStep: query.startStep,
   createScene,
   fetch: (url, init) => fetch(url, init),
+  onState: (state, error) => { tellFrame(window, state, error); },
 });
 host.focus();
