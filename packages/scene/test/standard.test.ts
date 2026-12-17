@@ -4,16 +4,16 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { gunzipSync } from 'node:zlib';
-import { parseReplay, type CnReplay } from '@hearthpulse/hpr';
+import { parseReplay, type CnReplay, type CnStep } from '@hearthpulse/hpr';
 import { describe, expect, it } from 'vitest';
 import { sceneAt } from '../src/choreo.ts';
-import { deckState, cardTextRuns } from '../src/constructed/actors.ts';
+import { deckState, cardTextRuns, locationDoor, premiumOr } from '../src/constructed/actors.ts';
 import { cnFxEvents, cnNeededEffects } from '../src/constructed/fx.ts';
 import { hasStandardBoard, standardTextFile, type StandardCards } from '../src/constructed/looks.ts';
 import { handTemplate, secretTemplate } from '../src/constructed/recipes.ts';
 import { cardLook, readLook, STD_KEYS, stdLook, stdProbes, stdTemplatesOf } from '../src/constructed/standard.ts';
 import { STD } from '../src/constructed/layout.ts';
-import { ConstructedScenes } from '../src/constructed/steps.ts';
+import { ConstructedScenes, constructedContexts } from '../src/constructed/steps.ts';
 import type { StdLook } from '../src/constructed/snapshot.ts';
 import type { Obj } from '../src/model.ts';
 import { LAST_MS } from '../src/playback.ts';
@@ -201,6 +201,39 @@ describe('the standard game\'s pieces', () => {
     ]);
     expect(cardTextRuns('<i>Flavor</i>')[0]?.[0]).toEqual({ text: 'Flavor', bold: false, italic: true });
     expect(cardTextRuns('<b>Deathrattle:</b>& Summon two.')[0]?.map(r => r.text)).toEqual(['Deathrattle:', ' Summon two.']);
+  });
+
+  it('a golden hero power, weapon or location takes the premium actor when the pack has it, else the plain one', () => {
+    const has = (t: string): boolean => t !== 'std:location:premium';
+    expect(premiumOr('std:heroPower', 'std:heroPower:premium', true, has)).toBe('std:heroPower:premium');
+    expect(premiumOr('std:heroPower', 'std:heroPower:premium', false, has)).toBe('std:heroPower');
+    expect(premiumOr('std:location', 'std:location:premium', true, has)).toBe('std:location');
+    const power = stdProbes().find(o => o.kind === 'heroPower');
+    expect(power).toBeDefined();
+    if (!power) return;
+    expect(stdTemplatesOf({ ...power, golden: true })).toEqual(['std:heroPower:premium', 'std:heroPower']);
+    expect(stdTemplatesOf({ ...power, golden: false })).toEqual(['std:heroPower', 'std:heroPower']);
+  });
+
+  it('a location\'s doors: the closed ones while it cools down, the open ones while it is ready', () => {
+    expect(locationDoor('Location_DoorClosed_mesh')).toBe('closed');
+    expect(locationDoor('doorOpen_L')).toBe('open');
+    expect(locationDoor('Portrait_mesh')).toBeNull();
+  });
+
+  it('a used location cools down until its side\'s next turn', () => {
+    const players = { L: { deck: 20 }, O: { deck: 20 } };
+    const step = (kind: string, extra: object): CnStep => ({ frame: { kind, players, cards: [], playerTurn: 3, ...extra }, changes: [] }) as unknown as CnStep;
+    const steps = [
+      step('TurnStart', { active: 'L' }),
+      step('Use', { by: 'L', actor: { id: 40, side: 'L', type: 'LOCATION' } }),
+      step('Use', { by: 'L', actor: { id: 41, side: 'L', type: 'MINION' } }),
+      step('TurnStart', { active: 'O' }),
+      step('TurnStart', { active: 'L' }),
+    ];
+    const cooling = constructedContexts(steps, undefined, look).map(c => [...(c.cooling ?? [])]);
+    expect(cooling).toEqual([[], [40], [40], [40], []]);
+    expect(constructedContexts(steps).every(c => c.cooling === undefined)).toBe(true);
   });
 
   it('the effects: cards into and out of the hand, a new crystal, a secret revealed, deaths', () => {

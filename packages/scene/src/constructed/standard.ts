@@ -87,9 +87,12 @@ export function snapshotStandard(frame: CnFrame, ctx: CnContext, std: StdLook): 
     // The weapon in its socket, sheathed outside its side's turn (the client's doors).
     const weapon = play.filter(c => c.type === 'WEAPON').at(-1);
     if (weapon) put({ ...cardObj(weapon, 'weapon', STD.weapon[side], 1, cards), used: frame.active !== side, look: looked(weapon) });
+    // A location used this turn of its side cools down behind its closed doors (`used`, `CnContext.cooling`).
     const row = play.filter(c => c.type === 'MINION' || c.type === 'LOCATION');
     row.forEach((c, i) => {
-      put({ ...cardObj(c, c.type === 'LOCATION' ? 'location' : 'minion', slotPosition(z.row, i, row.length), z.row.scale, cards), look: looked(c) });
+      const at = slotPosition(z.row, i, row.length);
+      if (c.type === 'LOCATION') put({ ...cardObj(c, 'location', at, z.row.scale, cards), used: ctx.cooling?.has(c.id) ?? false, look: looked(c) });
+      else put({ ...cardObj(c, 'minion', at, z.row.scale, cards), look: looked(c) });
     });
     const deck = frame.players[side].deck;
     put({ ...blank(`cn:deck:${side}`, 'deck', STD.deck[side], 1), side, attack: deck });
@@ -214,7 +217,7 @@ export function stdTemplatesOf(o: Obj): TemplateName[] {
   if (o.splat > 0) out.push(...(o.kind === 'hero' ? ['heroSplat', 'splat'] as const : ['splat'] as const));
   switch (o.kind) {
     case 'hero': out.push('std:hero', 'std:heroAttack', 'armor', 'heroSplat', 'splat'); break;
-    case 'heroPower': out.push('std:heroPower'); break;
+    case 'heroPower': out.push(o.golden ? 'std:heroPower:premium' : 'std:heroPower', 'std:heroPower'); break;
     case 'weapon': out.push(o.golden ? 'std:weapon:premium' : 'std:weapon', 'std:weapon'); break;
     case 'location': out.push(o.golden ? 'std:location:premium' : 'std:location', 'std:location'); break;
     case 'secret': out.push((o.look ?? 'std:secret:wanderer') as StdTemplate, 'std:secret:wanderer'); break;

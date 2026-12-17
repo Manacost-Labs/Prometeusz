@@ -69,24 +69,48 @@ class StdHeroActor extends Actor {
   }
 }
 
-/** The hero power with its cost; a used one lies turned over (`Obj.roll`, the snapshot's). */
+/**
+ * The template of a kind with a golden prefab of its own (`std:<kind>:premium`, P2l/P4t): the golden one for a golden
+ * object when the pack has it, else the plain one.
+ */
+export function premiumOr(plain: StdTemplate, premium: StdTemplate, golden: boolean, has: (t: StdTemplate) => boolean): StdTemplate {
+  return golden && has(premium) ? premium : plain;
+}
+
+/** The hero power with its cost; a used one lies turned over (`Obj.roll`, the snapshot's); a golden one gold-framed. */
 class StdPowerActor extends Actor {
-  private readonly portraits: SceneMaterial[] = [];
-  private readonly cost: Num;
+  private portraits: SceneMaterial[] = [];
+  private group: THREE.Group | null = null;
+  private golden: boolean | null = null;
+  private cost: Num | null = null;
 
   constructor(ctx: ActorContext) {
     super('heroPower', ctx);
-    this.build('std:heroPower', this.portraits);
-    this.cost = new Num(ctx.digits, this.fx.fade, DIGIT_EM, this.template('std:heroPower')?.anchors.CostUberText ?? null, { fit: GEM_FIT });
+  }
+
+  private make(golden: boolean): void {
+    this.group?.removeFromParent();
+    this.cost?.dispose();
+    for (const m of this.mats.splice(0)) m.dispose();
+    const name = premiumOr('std:heroPower', 'std:heroPower:premium', golden, (t) => this.template(t) !== undefined);
+    this.portraits = [];
+    this.group = this.build(name, this.portraits);
+    this.cost = new Num(this.ctx.digits, this.fx.fade, DIGIT_EM, this.template(name)?.anchors.CostUberText ?? null, { fit: GEM_FIT });
     this.body.add(this.cost.mesh);
-    this.owned.push(this.cost);
+    this.golden = golden;
   }
 
   protected update(o: Obj): void {
+    if (this.golden !== o.golden) this.make(o.golden);
     const art = this.ctx.art(o.cardId);
     for (const m of this.portraits) setMainTexture(m, art);
     // The cost lies on the gem of the face up: none while turned over.
-    this.cost.set(String(readLook(o.look).cost), TONES.plain, Math.abs(o.roll) < 90);
+    this.cost?.set(String(readLook(o.look).cost), TONES.plain, Math.abs(o.roll) < 90);
+  }
+
+  override dispose(): void {
+    this.cost?.dispose();
+    super.dispose();
   }
 }
 
@@ -108,7 +132,7 @@ class StdWeaponActor extends Actor {
     this.attack?.dispose();
     this.health?.dispose();
     for (const m of this.mats.splice(0)) m.dispose();
-    const name: StdTemplate = golden && this.template('std:weapon:premium') ? 'std:weapon:premium' : 'std:weapon';
+    const name = premiumOr('std:weapon', 'std:weapon:premium', golden, (t) => this.template(t) !== undefined);
     this.portraits = [];
     this.group = this.build(name, this.portraits);
     const anchors = this.template(name)?.anchors ?? {};
@@ -135,23 +159,55 @@ class StdWeaponActor extends Actor {
   }
 }
 
-/** A location in a row (`Card_Play_Location`): portrait and durability. */
+/**
+ * A location's doors by its state: the closed ones while it cools down, the open ones while it is ready (the code's
+ * switch of `SL/SR_DoorClosed` and `SL/SR_DoorOpen`, P2l). A part of neither stays as it is.
+ */
+export function locationDoor(name: string): 'closed' | 'open' | null {
+  if (/DoorClosed/i.test(name)) return 'closed';
+  if (/DoorOpen/i.test(name)) return 'open';
+  return null;
+}
+
+/** A location in a row (`Card_Play_Location`, golden `_Premium`): portrait, durability and its doors by cooldown. */
 class StdLocationActor extends Actor {
-  private readonly portraits: SceneMaterial[] = [];
-  private readonly health: Num;
+  private portraits: SceneMaterial[] = [];
+  private group: THREE.Group | null = null;
+  private golden: boolean | null = null;
+  private health: Num | null = null;
+  private doors: { mesh: THREE.Object3D; door: 'closed' | 'open' }[] = [];
 
   constructor(ctx: ActorContext) {
     super('location', ctx);
-    this.build('std:location', this.portraits);
-    this.health = new Num(ctx.digits, this.fx.fade, DIGIT_EM, this.template('std:location')?.anchors.HealthUberText ?? null, { fit: GEM_FIT });
+  }
+
+  private make(golden: boolean): void {
+    this.group?.removeFromParent();
+    this.health?.dispose();
+    for (const m of this.mats.splice(0)) m.dispose();
+    const name = premiumOr('std:location', 'std:location:premium', golden, (t) => this.template(t) !== undefined);
+    this.portraits = [];
+    this.group = this.build(name, this.portraits);
+    this.health = new Num(this.ctx.digits, this.fx.fade, DIGIT_EM, this.template(name)?.anchors.HealthUberText ?? null, { fit: GEM_FIT });
     this.body.add(this.health.mesh);
-    this.owned.push(this.health);
+    this.doors = this.group.children.flatMap((mesh) => {
+      const door = locationDoor(mesh.name);
+      return door ? [{ mesh, door }] : [];
+    });
+    this.golden = golden;
   }
 
   protected update(o: Obj): void {
+    if (this.golden !== o.golden) this.make(o.golden);
     const art = this.ctx.art(o.cardId);
     for (const m of this.portraits) setMainTexture(m, art);
-    this.health.set(formatStat(o.health, this.ctx.lang), TONES[o.healthTone], true);
+    this.health?.set(formatStat(o.health, this.ctx.lang), TONES[o.healthTone], true);
+    for (const d of this.doors) d.mesh.visible = (d.door === 'closed') === o.used;
+  }
+
+  override dispose(): void {
+    this.health?.dispose();
+    super.dispose();
   }
 }
 

@@ -146,6 +146,8 @@ export function stdRecipes(h: Helpers): Record<StdTemplate, Recipe> {
     'std:heroAttack': plain('std.hero', { under: '/AttackObject/' }),
     // The hero power with its cost; a used one turns over (`Obj.roll`), its back face up.
     'std:heroPower': plain('hero.power'),
+    // A golden hero power (PREMIUM): the premium prefab with its gold frame (P4t; a pack before it draws the plain one).
+    'std:heroPower:premium': plain('std.hero.power.premium', { golden: true }),
     'std:weapon': plain('std.weapon'),
     'std:weapon:premium': plain('std.weapon.premium', { golden: true }),
     'std:location': plain('std.location'),
