@@ -290,7 +290,7 @@ def _draw(task: tuple) -> tuple[str, str, int]:
     target.parent.mkdir(parents=True, exist_ok=True)
     temp = target.with_suffix(".tmp")
     temp.write_bytes(data)
-    os.replace(temp, target)
+    temp.replace(target)
     return lang, card, len(data)
 
 

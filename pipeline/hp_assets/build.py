@@ -216,7 +216,9 @@ def numbers_entry(root: Path, font: ImageFont.FreeTypeFont, face: str, stem: str
     return {
         "file": f"fonts/{stem}.fnt",
         "sha256": sha256_hex(fnt),
-        "page": {"file": f"fonts/{stem}.png", "w": atlas.page.width, "h": atlas.page.height, "sha256": sha256_hex(page)},
+        "page": {
+            "file": f"fonts/{stem}.png", "w": atlas.page.width, "h": atlas.page.height, "sha256": sha256_hex(page),
+        },
         "glyphs": GLYPHS,
         "lineHeight": atlas.line_height,
         "source": source,
