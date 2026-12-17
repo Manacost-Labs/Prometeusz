@@ -3,9 +3,9 @@
 // Constructed replay of a pack with `boards.standard` asks for them (`neededTemplates`); a pack without them (P2k)
 // draws the stand-ins of P4r.
 import * as THREE from 'three';
-import type { Part, StdTemplate, Template } from '../render/kit.ts';
+import type { Part, RuneSlot, StdTemplate, Template } from '../render/kit.ts';
 import type { MatDef } from '../render/materials.ts';
-import type { FsmDoc, Pose, SecInstance, SecScene } from '../render/section.ts';
+import type { FsmDoc, Pose, SecBehaviour, SecInstance, SecScene } from '../render/section.ts';
 
 /** Meshes and materials of the section as `sectionKit` loaded them. */
 export interface Loaded {
@@ -44,6 +44,61 @@ const TEXTS = {
   // A quest's "x/y" as its progress rises (`QuestController.m_ProgressText`, under `FX_Quest_Trigger`).
   QuestProgress: '/Quest_Progress_Text',
 } as const;
+
+/** A hand card's race plates' words (`RacePlate_mesh/RaceUberText`, `Multi_RacePlate_mesh/Multi_RaceUberText`). */
+export const HAND_MARKS = { RaceUberText: '/RacePlate_mesh/RaceUberText', MultiRaceUberText: '/Multi_RaceUberText' } as const;
+/** What the hand prefab hides and the code shows by the card: the legendary dragon, the race plates. */
+const HAND_SHOWN: ReadonlySet<string> = new Set(['Unique_Ally_Dragon', 'RacePlate_mesh', 'Multi_RacePlate_mesh']);
+/**
+ * The rune banner's nodes the hand card never shows: the tutorial's glow (`CardRuneBanner.m_highlight`) and each rune's
+ * hover highlight. The banner, its shadow and every slot's rune stay (`CardRuneBanner.m_runeSlotVisuals`).
+ */
+const RUNE_SKIP = ['/HolderGlow_Tutorial', '/Hover_Highlight'] as const;
+
+const isRec = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+const nodeRef = (v: unknown): string | null => (isRec(v) && typeof v.node === 'string' ? v.node : null);
+const materialRef = (v: unknown): string | null => (isRec(v) && typeof v.material === 'string' ? v.material : null);
+
+/**
+ * The rune a `Rune` entry of `m_runeAssetTable` shows by default: its own material (`m_runeMaterial`), not the
+ * empty, highlighted, ghosted or tinted ones the game switches to by state.
+ */
+function runeMaterial(entry: Record<string, unknown>): string | null {
+  const own = materialRef(entry.m_runeMaterial);
+  if (own) return own;
+  for (const [k, v] of Object.entries(entry)) {
+    if (/material/i.test(k) && !/empty|highlight|ghost|desat|red|blue/i.test(k) && materialRef(v)) return materialRef(v);
+  }
+  return null;
+}
+
+/**
+ * The rune banner's slots (`CardRuneBanner.m_runeSlotVisuals`: the slot sets of one, two and three runes, each a
+ * `RuneSlotVisual` listing its runes in order) with each rune node's materials by rune type (`Rune.m_runeAssetTable`).
+ * A rune's node is the mesh under its `Rune` (`Resource_Rune/Rune`). Empty for a pack exported before these fields.
+ */
+export function runeSlots(a: SecInstance, l: Pick<Loaded, 'material'>): Record<string, RuneSlot> {
+  const out: Record<string, RuneSlot> = {};
+  const by = (cls: string): SecBehaviour[] => (a.behaviours ?? []).filter((b) => b.class === cls && isRec(b.fields));
+  const runes = new Map(by('Rune').map((b) => [b.path, b.fields as Record<string, unknown>]));
+  for (const visual of by('RuneSlotVisual')) {
+    const list = Object.values(visual.fields ?? {}).find((v): v is unknown[] => Array.isArray(v) && v.some((x) => nodeRef(x) !== null)) ?? [];
+    const slots = list.map(nodeRef).filter((p): p is string => p !== null);
+    slots.forEach((slot, index) => {
+      const f = runes.get(slot);
+      const table = Array.isArray(f?.m_runeAssetTable) ? f.m_runeAssetTable : [];
+      const mats: Record<number, MatDef> = {};
+      for (const entry of table) {
+        if (!isRec(entry) || typeof entry.m_assetRuneType !== 'number') continue;
+        const id = runeMaterial(entry);
+        const def = id ? l.material(id) : undefined;
+        if (def) mats[entry.m_assetRuneType] = def;
+      }
+      if (Object.keys(mats).length > 0) out[`${slot}/Rune`] = { count: slots.length, index, mats };
+    });
+  }
+  return out;
+}
 
 /** The board's parts the code shows by state: the decks by their count, the weapon sockets, the DK's corpse counters. */
 const BOARD_CODE = ['/DeckStates/', '/WeaponSocketMgr/', '/CorpseCounter_', '/Fatigue_DeckGlow/', 'STW_Gryphon_Animated'];
@@ -129,9 +184,14 @@ export function stdRecipes(h: Helpers): Record<StdTemplate, Recipe> {
     const geometry = node ? l.geometry(node.mesh) : undefined;
     const matrix = node ? h.hierarchy(a, false)[node.t] : undefined;
     return {
-      // The legendary dragon and the race plate are off until the code shows them: the dragon comes in the template.
-      parts: h.parts(a, l, { skip: ['/CardStateMgr/', '/GhostCard/', 'VFX/', 'Shadow'], show: new Set(['Unique_Ally_Dragon']), golden: premium }),
-      anchors: h.anchors(a, TEXTS),
+      // The legendary dragon, the race plates and the Death Knight's rune banner are off until the code shows them:
+      // they come in the template and `StdCardActor` keeps what the card has (`HAND_MARKS`).
+      parts: [
+        ...h.parts(a, l, { skip: ['/CardStateMgr/', '/GhostCard/', 'VFX/', 'Shadow', '/RuneBanner/'], show: HAND_SHOWN, golden: premium }),
+        ...h.parts(a, l, { under: '/RuneBanner/', skip: RUNE_SKIP, golden: premium }),
+      ],
+      anchors: h.anchors(a, { ...TEXTS, ...HAND_MARKS }),
+      runes: runeSlots(a, l),
       ...(geometry && matrix && { strip: { geometry, matrix } }),
     };
   });

@@ -8,7 +8,9 @@ The hand card actor of the card's type (`std.hand.<type>` of the pack's scene) g
 (`Description_mesh/PowersUberText`). Each is laid out in its box the way the golden cards' are (`renders.golden`:
 the name with `text.layout`/`text.draw`, the text with `<b>`/`<i>` by `rich_picture`), then put in its box at `UNIT`
 texels a local unit. A picture is grey masks stacked, not colours (lossy WebP keeps grey at full resolution,
-colour at half): the name's glyphs with their outline, the name's fill, then the text; the scene colours them with
+colour at half): the name's glyphs with their outline, the name's fill, then the text, then a minion's race plate
+(`RacePlate_mesh/RaceUberText`, or `Multi_RacePlate_mesh/Multi_RaceUberText` for two races, a line each: the client's
+`GLOBAL_RACE_*` strings) glyphs and fill; the scene colours them with
 the styles' fill and outline (`layout` in the section: rectangles in texels). Only whole words are written, no font
 or glyph atlas (L-B2). The full build (`python -m hp_assets.build`) runs this as one of its steps; this command adds
 them to an existing pack the way `hp_assets.text.build` does (game closed, mutex, staging, verify, swap).
@@ -36,13 +38,18 @@ DIR = "standard/words"
 PATTERN = "standard/words/{lang}/{cardId}.webp"
 UNIT = 220  # texels per local unit of the UberText (the hand card is ~2.4 units wide: ~530 px)
 QUALITY = 88
-VERSION = 1  # raise when the drawing changes: every picture is drawn again
+VERSION = 2  # raise when the drawing changes: every picture is drawn again (2: the race plate's words)
 STYLE_PX = 160  # pixels per em the words are drawn at before they are put in their box
 LANGS = {"ru": "ruRU", "en": "enUS"}
 ACTORS = {"MINION": "std.hand.minion", "SPELL": "std.hand.spell", "WEAPON": "std.hand.weapon",
           "LOCATION": "std.hand.location", "HERO": "std.hand.hero"}
 NAME = "/Mesh/NameBanner_mesh/NameUberText"
 TEXT = "/Mesh/Description_mesh/PowersUberText"
+# The race plates' UberTexts (a minion's): one race on `RacePlate_mesh`, two or more on `Multi_RacePlate_mesh`, a line
+# each (as the golden cards', `renders.golden`).
+RACE = "/RacePlate_mesh/RaceUberText"
+MULTI_RACE = "/Multi_RacePlate_mesh/Multi_RaceUberText"
+RACE_STRINGS = {"BEAST": "GLOBAL_RACE_PET"}  # HearthstoneJSON race -> client string, else GLOBAL_RACE_<race>
 
 
 class WordsError(Exception):
@@ -57,14 +64,26 @@ class Kind:
     name_chain: object  # text.Chain
     text: object
     text_chain: object
+    race: object = None  # the race plates' (a minion's): one race, two or more; None for the other types
+    race_chain: object = None
+    multi: object = None
+    multi_chain: object = None
+    underwear: float = 0.0  # the text's `m_UnderwearHeight` (a share of its box the race plate takes) when set
 
     def size(self, which: str) -> tuple[int, int]:
         box = getattr(self, which).box
         return max(1, round(box[0] * UNIT)), max(1, round(box[1] * UNIT))
 
+    def strip(self) -> int:
+        """The height of the race strip: a plate's words with their outline, then their fill (one plate a card)."""
+        if self.race is None or self.multi is None:
+            return 0
+        return max(self.size("race")[1], self.size("multi")[1])
+
     def sheet(self) -> tuple[int, int]:
         (nw, nh), (tw, th) = self.size("name"), self.size("text")
-        return max(nw, tw), 2 * nh + th
+        width = max(nw, tw, *(self.size(w)[0] for w in ("race", "multi") if self.strip()))
+        return width, 2 * nh + th + 2 * self.strip()
 
 
 def uber(scene: dict, key: str, suffix: str) -> dict:
@@ -72,6 +91,20 @@ def uber(scene: dict, key: str, suffix: str) -> dict:
         if behaviour.get("class") == "UberText" and behaviour.get("path", "").endswith(suffix):
             return behaviour
     raise WordsError(f"no UberText {suffix} in actors.{key}")
+
+
+def race_text(races: list[str]) -> str:
+    """The plate's words: the client's race names, a line each (the multi-race plate holds two)."""
+    return "\n".join(races)
+
+
+def race_names(races: list[str], strings: dict[str, str]) -> list[str]:
+    """The client's names (`GLOBAL_RACE_*` of `Strings/<locale>`) of HearthstoneJSON's races."""
+    return [strings.get(RACE_STRINGS.get(race, f"GLOBAL_RACE_{race}"), race.title()) for race in races]
+
+
+def race_tags(cards: dict[str, dict]) -> set[str]:
+    return {RACE_STRINGS.get(race, f"GLOBAL_RACE_{race}") for data in cards.values() for race in data.get("races", [])}
 
 
 def fresh(chain):
@@ -90,11 +123,20 @@ def kinds(scene: dict, fonts: Callable, locale: str) -> dict[str, Kind]:
         if key not in scene.get("actors", {}):
             continue
         name, text = uber(scene, key, NAME), uber(scene, key, TEXT)
+        plates = {}
+        if card_type == "MINION":
+            for which, suffix in (("race", RACE), ("multi", MULTI_RACE)):
+                plate = uber(scene, key, suffix)
+                plates[which] = style_of(suffix.rsplit("/", 1)[1], plate["fields"], locale,
+                                         ("actors", key, plate["path"]), STYLE_PX)
+                plates[f"{which}_chain"] = fresh(fonts(plate["fields"]["m_Font"]["ref"], locale))
+            if text["fields"].get("m_Underwear"):
+                plates["underwear"] = float(text["fields"].get("m_UnderwearHeight") or 0.0)
         result[card_type] = Kind(
             style_of("NameUberText", name["fields"], locale, ("actors", key, name["path"]), STYLE_PX),
             fresh(fonts(name["fields"]["m_Font"]["ref"], locale)),
             style_of("PowersUberText", text["fields"], locale, ("actors", key, text["path"]), STYLE_PX),
-            fresh(fonts(text["fields"]["m_Font"]["ref"], locale)))
+            fresh(fonts(text["fields"]["m_Font"]["ref"], locale)), **plates)
     return result
 
 
@@ -132,29 +174,54 @@ def masks(image: Image.Image, fill, outline) -> tuple[Image.Image, Image.Image]:
     return Image.fromarray(red), alpha
 
 
-def picture(kind: Kind, name: str, raw: str, locale: str) -> Image.Image:
-    """The card's words, grey masks stacked: the name's glyphs with their outline, the name's fill, the text."""
-    from hp_assets.renders.golden import card_text, rich_picture
+def outlined(words: str, style, chain, size: tuple[int, int]) -> tuple[Image.Image, Image.Image]:
+    """(fill, glyphs with their outline) of one-style words in a box of `size` texels."""
     from hp_assets.text import draw, layout
 
+    missing: set[str] = set()
+    block = layout(words, style, chain, missing)
+    drawn = draw(block, style, chain, missing).image
+    return masks(boxed(drawn, style.em * chain.size * block.scale / style.px, size), style.fill, style.outline)
+
+
+def text_box(kind: Kind, races: list[str]) -> tuple[float, float]:
+    """The text's box: a minion with a race keeps the bottom of it for the plate (the UberText's underwear; the
+    game narrows the lines it reaches, here the box is cut by its height, as the golden cards')."""
+    box = kind.text.box
+    if races and kind.underwear:
+        return box[0], box[1] * (1 - kind.underwear)
+    return box[0], box[1]
+
+
+def picture(kind: Kind, name: str, raw: str, locale: str, races: list[str] | None = None) -> Image.Image:
+    """The card's words, grey masks stacked: the name's glyphs with their outline, the name's fill, the text, then (a
+    minion's) the race plate's glyphs with their outline and its fill. `races`: the client's race names."""
+    from hp_assets.renders.golden import card_text, rich_picture
+
+    races = races or []
     width, height = kind.sheet()
     nw, nh = kind.size("name")
+    tw, th = kind.size("text")
     sheet = Image.new("L", (width, height))
     if name:
-        style, chain = kind.name, kind.name_chain
-        missing: set[str] = set()
-        block = layout(name, style, chain, missing)
-        drawn = draw(block, style, chain, missing).image
-        box = boxed(drawn, style.em * chain.size * block.scale / style.px, (nw, nh))
-        fill, shape = masks(box, style.fill, style.outline)
+        fill, shape = outlined(name, kind.name, kind.name_chain, (nw, nh))
         sheet.paste(shape, (0, 0))
         sheet.paste(fill, (0, nh))
     if raw:
         style, chain = kind.text, kind.text_chain
         text, manual = card_text(raw, locale)
         if text:
-            drawn, unit = rich_picture(text, manual, style, chain, style.box)
-            sheet.paste(boxed(drawn, unit, kind.size("text")).getchannel("A"), (0, 2 * nh))
+            box = text_box(kind, races)
+            drawn, unit = rich_picture(text, manual, style, chain, box)
+            # the cut box is the top of the text's: the block stays above the race plate
+            sheet.paste(boxed(drawn, unit, (tw, max(1, round(box[1] * UNIT)))).getchannel("A"), (0, 2 * nh))
+    if races and kind.strip():
+        which = "multi" if len(races) > 1 else "race"
+        style, chain = getattr(kind, which), getattr(kind, f"{which}_chain")
+        fill, shape = outlined(race_text(races), style, chain, kind.size(which))
+        top = 2 * nh + th
+        sheet.paste(shape, (0, top))
+        sheet.paste(fill, (0, top + kind.strip()))
     return sheet
 
 
@@ -170,27 +237,42 @@ def font_digest(chain) -> list:
 
 def kind_digest(kind: Kind) -> str:
     styles = [asdict(kind.name), asdict(kind.text), font_digest(kind.name_chain), font_digest(kind.text_chain)]
+    if kind.strip():
+        styles += [asdict(kind.race), asdict(kind.multi), font_digest(kind.race_chain), font_digest(kind.multi_chain),
+                   kind.underwear]
     return sha256_hex(json.dumps([VERSION, UNIT, QUALITY, STYLE_PX, styles], sort_keys=True,
                                  default=str).encode("utf-8"))[:16]
 
 
-def stamp(kind_sha: str, name: str, raw: str) -> str:
-    return sha256_hex(json.dumps([kind_sha, name, raw], ensure_ascii=False).encode("utf-8"))[:16]
+def stamp(kind_sha: str, name: str, raw: str, races: list[str] | None = None) -> str:
+    inputs = [kind_sha, name, raw] + ([races] if races else [])
+    return sha256_hex(json.dumps(inputs, ensure_ascii=False).encode("utf-8"))[:16]
+
+
+def colour(value) -> list[float] | None:
+    return [round(float(c), 4) for c in value] if value is not None else None
 
 
 def section_layout(kind: Kind) -> dict:
     (nw, nh), (tw, th) = kind.size("name"), kind.size("text")
-
-    def colour(value) -> list[float] | None:
-        return [round(float(c), 4) for c in value] if value is not None else None
-
-    return {
+    result = {
         "name": {"shape": [0, 0, nw, nh], "fill": [0, nh, nw, nh], "box": [round(v, 4) for v in kind.name.box],
                  "colour": colour(kind.name.fill), "outline": colour(kind.name.outline or kind.name.fill)},
         "text": {"shape": [0, 2 * nh, tw, th], "box": [round(v, 4) for v in kind.text.box],
                  "colour": colour(kind.text.fill)},
         "size": list(kind.sheet()),
     }
+    if kind.strip():
+        top = 2 * nh + th
+        for key, which in (("race", "race"), ("multiRace", "multi")):
+            style = getattr(kind, which)
+            w, h = kind.size(which)
+            result[key] = {"shape": [0, top, w, h], "fill": [0, top + kind.strip(), w, h],
+                           "box": [round(v, 4) for v in style.box], "colour": colour(style.fill),
+                           "outline": colour(style.outline or style.fill)}
+        # the text's box a minion with a race draws in (from the top of the text's): the scene places it there
+        result["text"]["raced"] = round(1 - kind.underwear, 4)
+    return result
 
 
 _KINDS: dict[str, dict[str, Kind]] = {}
@@ -201,9 +283,9 @@ def _init(all_kinds: dict[str, dict[str, Kind]]) -> None:
     _KINDS.update(all_kinds)
 
 
-def _draw(task: tuple[str, str, str, str, str, str]) -> tuple[str, str, int]:
-    lang, card, card_type, name, raw, path = task
-    data = encode(picture(_KINDS[lang][card_type], name, raw, LANGS[lang]))
+def _draw(task: tuple) -> tuple[str, str, int]:
+    lang, card, card_type, name, raw, races, path = task
+    data = encode(picture(_KINDS[lang][card_type], name, raw, LANGS[lang], races))
     target = Path(path)
     target.parent.mkdir(parents=True, exist_ok=True)
     temp = target.with_suffix(".tmp")
@@ -213,10 +295,12 @@ def _draw(task: tuple[str, str, str, str, str, str]) -> tuple[str, str, int]:
 
 
 def write(root: Path, fonts: Callable, cache: Path, jobs: int = 4, guard=lambda force=False: None,
-          log=print) -> dict | None:
+          log=print, strings: Callable | None = None) -> dict | None:
     """Writes `standard/words/` for the pack in `root` (its scene and `standard/` written) and returns the section
-    (`standard.words`); None for a scene without the hand card actors (no pictures, the old ones go). A card whose picture is drawn from the same inputs as before (`<cache>/words/<lang>.json`)
-    is not drawn again; files of cards no longer listed go."""
+    (`standard.words`); None for a scene without the hand card actors (no pictures, the old ones go). A card whose
+    picture is drawn from the same inputs as before (`<cache>/words/<lang>.json`) is not drawn again; files of cards
+    no longer listed go. `strings(locale, tags)`: the client's strings (the race names); without them a minion's
+    race plate has no words."""
     scene_file = root / "scene" / "scene.json"
     cards_file = root / "standard" / "cards.json"
     if not scene_file.is_file() or not cards_file.is_file():
@@ -231,8 +315,10 @@ def write(root: Path, fonts: Callable, cache: Path, jobs: int = 4, guard=lambda 
     tasks: list[tuple] = []
     stamps_new: dict[str, dict[str, str]] = {}
     kept: dict[str, set[str]] = {}
+    tags = race_tags(cards)
     for lang, by_type in all_kinds.items():
         texts = json.loads((root / "standard" / f"text.{lang}.json").read_text(encoding="utf-8"))
+        names = strings(LANGS[lang], tags) if strings is not None and tags else {}
         section["layout"][lang] = {t: section_layout(k) for t, k in by_type.items()}
         shas = {t: kind_digest(k) for t, k in by_type.items()}
         stamps_file = cache / "words" / f"{lang}.json"
@@ -244,12 +330,13 @@ def write(root: Path, fonts: Callable, cache: Path, jobs: int = 4, guard=lambda 
             if card_type not in by_type:
                 continue
             name, raw = (data.get("name") or {}).get(lang, ""), texts.get(card, "")
-            digest = stamp(shas[card_type], name, raw)
+            races = race_names(data.get("races", []), names) if names and by_type[card_type].strip() else []
+            digest = stamp(shas[card_type], name, raw, races)
             stamps_new[lang][card] = digest
             kept[lang].add(f"{card}.webp")
             path = root / PATTERN.format(lang=lang, cardId=card)
             if old.get(card) != digest or not path.is_file():
-                tasks.append((lang, card, card_type, name, raw, str(path)))
+                tasks.append((lang, card, card_type, name, raw, races, str(path)))
         section["count"][lang] = len(kept[lang])
     for lang in LANGS:
         folder = root / DIR / lang
@@ -314,8 +401,8 @@ def words_into_pack(client, out: Path, cache: Path, jobs: int, guard, log=print)
         manifest = json.loads((stage / "manifest.json").read_text(encoding="utf-8"))
         if not manifest.get("standard"):
             raise WordsError("the pack has no standard section")
-        fonts, _ = client_sources(client, cache, guard, log)
-        section = write(stage, fonts, cache, jobs, guard, log)
+        fonts, strings = client_sources(client, cache, guard, log)
+        section = write(stage, fonts, cache, jobs, guard, log, strings)
         if section is None:
             raise WordsError("the pack's scene has no hand card actors (std.hand.*)")
         manifest["standard"] = {**manifest["standard"], "words": section}

@@ -28,6 +28,26 @@ export interface StandardCard {
   elite?: boolean;
   /** A minion's Spell Damage (packs built since 2026-12-17). */
   spellDamage?: number;
+  /** HearthstoneJSON's races (`BEAST`, `UNDEAD`, …): a minion's race plate, the multi-race plate for two (P4t). */
+  races?: string[];
+  /** The Death Knight's runes (`{ blood, frost, unholy }`, none 0): the hand card's rune banner (P4t). */
+  runeCost?: Readonly<Record<string, number>>;
+}
+
+/** The rune types in the order the banner shows them, with their number in the client's `Rune.m_runeAssetTable`. */
+export const RUNE_TYPES = [['blood', 1], ['frost', 2], ['unholy', 3]] as const;
+
+/**
+ * A card's runes as the banner lists them: one rune type a rune (`runeCost` `{ blood: 1, frost: 2 }` → blood, frost,
+ * frost), at most three (the banner's widest slot set); empty without runes.
+ */
+export function runeList(runeCost: StandardCard['runeCost']): number[] {
+  const out: number[] = [];
+  for (const [rune, type] of RUNE_TYPES) {
+    const n = Math.max(0, Math.floor(Number(runeCost?.[rune]) || 0));
+    for (let i = 0; i < n && out.length < 3; i++) out.push(type);
+  }
+  return out;
 }
 
 /** P2l's `standard/text.<lang>.json`: a card's text by card id (HearthstoneJSON's markup kept). */

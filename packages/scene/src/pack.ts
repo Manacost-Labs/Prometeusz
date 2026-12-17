@@ -84,10 +84,17 @@ export type WordsRect = readonly [number, number, number, number];
  * units) and the colours the scene paints the grey masks with.
  */
 export interface WordsKind {
-  name: { shape: WordsRect; fill: WordsRect; box: readonly [number, number]; colour: readonly number[]; outline: readonly number[] };
-  text: { shape: WordsRect; box: readonly [number, number]; colour: readonly number[] };
+  name: WordsPlate;
+  /** `raced`: the share of the box (from its top) the text keeps on a minion with a race (the plate's underwear). */
+  text: { shape: WordsRect; box: readonly [number, number]; colour: readonly number[]; raced?: number };
+  /** A minion's race plate (one race) and multi-race plate (two), where the pack has them. */
+  race?: WordsPlate;
+  multiRace?: WordsPlate;
   size: readonly [number, number];
 }
+
+/** Outlined words: their glyphs with the outline (`shape`) and their fill, painted in `colour` over `outline`. */
+export interface WordsPlate { shape: WordsRect; fill: WordsRect; box: readonly [number, number]; colour: readonly number[]; outline: readonly number[] }
 
 export interface PackWords {
   /** With `{lang}` and `{cardId}`, relative to the pack. */
@@ -204,22 +211,34 @@ function numbers(v: unknown, n: number): number[] | null {
   return Array.isArray(v) && v.length === n && v.every((x) => typeof x === 'number' && Number.isFinite(x)) ? (v as number[]) : null;
 }
 
-/** One type's layout, null when a part is missing or a rectangle leaves its picture. */
-function wordsKind(v: unknown): WordsKind | null {
-  if (!isObject(v) || !isObject(v.name) || !isObject(v.text)) return null;
+/** Outlined words of a layout, null when a part is missing or a rectangle leaves the picture (`inside`). */
+function wordsPlate(v: unknown, inside: (r: number[]) => boolean): WordsPlate | null {
+  if (!isObject(v)) return null;
+  const shape = numbers(v.shape, 4), fill = numbers(v.fill, 4), box = numbers(v.box, 2);
+  const colour = numbers(v.colour, 4) ?? numbers(v.colour, 3);
+  const outline = numbers(v.outline, 4) ?? numbers(v.outline, 3) ?? colour;
+  if (!shape || !fill || !box || !colour || !outline || !inside(shape) || !inside(fill)) return null;
+  return { shape: shape as unknown as WordsRect, fill: fill as unknown as WordsRect, box: box as [number, number], colour, outline };
+}
+
+/** One type's layout, null when a part is missing or a rectangle leaves its picture (a bad race plate is left out). */
+export function wordsKind(v: unknown): WordsKind | null {
+  if (!isObject(v) || !isObject(v.text)) return null;
   const size = numbers(v.size, 2);
-  const nShape = numbers(v.name.shape, 4), nFill = numbers(v.name.fill, 4), tShape = numbers(v.text.shape, 4);
-  const nBox = numbers(v.name.box, 2), tBox = numbers(v.text.box, 2);
-  const nColour = numbers(v.name.colour, 4) ?? numbers(v.name.colour, 3);
-  const nOutline = numbers(v.name.outline, 4) ?? numbers(v.name.outline, 3) ?? nColour;
+  const tShape = numbers(v.text.shape, 4), tBox = numbers(v.text.box, 2);
   const tColour = numbers(v.text.colour, 4) ?? numbers(v.text.colour, 3);
-  if (!size || !nShape || !nFill || !tShape || !nBox || !tBox || !nColour || !nOutline || !tColour) return null;
+  if (!size || !tShape || !tBox || !tColour) return null;
   const [w, h] = size as [number, number];
   const inside = (r: number[]): boolean => r.every((x) => x >= 0) && (r[0] as number) + (r[2] as number) <= w && (r[1] as number) + (r[3] as number) <= h;
-  if (w <= 0 || h <= 0 || ![nShape, nFill, tShape].every(inside)) return null;
+  const name = wordsPlate(v.name, inside);
+  if (w <= 0 || h <= 0 || !name || !inside(tShape)) return null;
+  const raced = typeof v.text.raced === 'number' && v.text.raced > 0 && v.text.raced <= 1 ? v.text.raced : undefined;
+  const race = wordsPlate(v.race, inside), multiRace = wordsPlate(v.multiRace, inside);
   return {
-    name: { shape: nShape as unknown as WordsRect, fill: nFill as unknown as WordsRect, box: nBox as [number, number], colour: nColour, outline: nOutline },
-    text: { shape: tShape as unknown as WordsRect, box: tBox as [number, number], colour: tColour },
+    name,
+    text: { shape: tShape as unknown as WordsRect, box: tBox as [number, number], colour: tColour, ...(raced !== undefined && { raced }) },
+    ...(race && { race }),
+    ...(multiRace && { multiRace }),
     size: [w, h],
   };
 }
