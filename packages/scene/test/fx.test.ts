@@ -688,6 +688,23 @@ describe('blending of the client’s particle shaders (37.2)', () => {
     expect(blendOf(mat('Legacy Shaders/Particles/Alpha Blended Premultiply', 'One', 'OneMinusSrcAlpha')).rule).toBe(6);
     // ae366fa: the burst at the hero's gem, black squares without it.
     expect(blendOf(mat('Hero/AddMultiply/AddMultiply', 'One', 'OneMinusSrcAlpha')).rule).toBe(7);
+    // The Fatigue card's smoke, whatever factors its puffs' own material had.
+    expect(blendOf(mat('Custom/FX/FX_SneakySmoke', 'SrcAlpha', 'One'))).toMatchObject({ rule: 8, opaque: false, dst: THREE.OneMinusSrcAlphaFactor });
+  });
+
+  it('Fatigue\'s death smoke is drawn dark as the client\'s window, not as its white puffs', () => {
+    const puff = (name: string): SystemData => system({ path: `Root/${name}` });
+    const def = new EffectDef('std.fatigue.death', effect([puff('SneakySmokeStart'), puff('SneakySmokeBurst'), puff('Other')]), () => null);
+    const [start, burst, other] = def.data.systems.map((s) => def.data.materials[s.render.mat]);
+    for (const m of [start, burst]) {
+      expect(m?.shader).toBe('Custom/FX/FX_SneakySmoke');
+      expect(m?.tint).toEqual([0.176, 0.157, 0.176, 1]);
+      expect(blendOf(m ?? null).rule).toBe(8);
+    }
+    expect(other).toBe(MATERIAL);
+    // Another effect's systems of the same names keep their own material.
+    const elsewhere = new EffectDef('std.hero.fatigue', effect([puff('SneakySmokeStart')]), () => null);
+    expect(elsewhere.data.materials[elsewhere.data.systems[0]?.render.mat ?? -1]).toBe(MATERIAL);
   });
 
   it('a legacy _TintColor of Particles_Transparent counts twice (the purchase’s coins, QA K3b Q4)', () => {

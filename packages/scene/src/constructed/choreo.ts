@@ -34,18 +34,28 @@ export const CN_MS = {
   /** From the impact to a dying card's dissolve, and the dissolve itself. */
   deathAfter: 450,
   dissolve: 400,
-  /** A hero's death at the end. */
-  heroDissolve: 900,
+  /**
+   * A hero knocked out (`Card_Play_Hero_EndGame_Lose_Impact`, `hero.death`, on ours; `Card_Play_Hero_EndGame_Win`,
+   * `std.hero.win`, on the opponent's when we win; particles.json): its cracks fade in, at 0.5 s (State 3) RootObject
+   * is hidden as its debris fly; the spell is done at 3.467 s (its None state), and the end screen comes after it.
+   */
+  heroExplode: 500,
+  heroExploded: 3467,
   choice: 700,
   end: 1200,
   /** P2l's table (P4t): Your Turn in, held, out (калибровка: the client's TurnStartIndicator plays ≈ 1.5 s). */
   yourTurnIn: 220,
   yourTurnHold: 900,
   yourTurnOut: 260,
-  /** The Fatigue card: in, held, out. */
+  /**
+   * The Fatigue card: in, held (калибровка), then gone at once: its Death (`Card_Hand_Fatigue_Death`, `std.fatigue.death`)
+   * hides the actor at 0 as its smoke bursts. The hero's `Card_Play_Hero_Fatigue_Death` (`std.hero.fatigue`) waits
+   * 1.0 s, then strikes (smoke, the reaper's sounds): it starts 1 s before the card goes, so the strike, the card's
+   * smoke and the damage land together (an assumption: the client's order of the two spells is code).
+   */
   fatigueIn: 250,
   fatigueHold: 1000,
-  fatigueOut: 250,
+  fatigueStrike: 1000,
   /** A weapon's sheath doors closing and opening: the lengths of the client's `HeroWeapon_Sheathe` (0.7 s) and
    * `HeroWeapon_UnSheathe` (0.333 s) clips (clips.json), which the doors play in their own time. */
   sheathe: 700,
@@ -201,8 +211,24 @@ function flashIn(b: Builder, key: string, at: number, ms: { in: number; hold: nu
   if (!b.after(key)) return at;
   b.add(key, 'alpha', at, ms.in, 0, 1, 'linear', 'main');
   b.add(key, 'scale', at, ms.in, (b.after(key) as Obj).scale * 0.8, (b.after(key) as Obj).scale, 'outQuad', 'main');
-  b.add(key, 'alpha', at + ms.in + ms.hold, ms.out, 1, 0, 'linear', 'main');
+  b.add(key, 'alpha', at + ms.in + ms.hold, ms.out, 1, 0, ms.out > 0 ? 'linear' : 'step', 'main');
   return at + ms.in + ms.hold + ms.out;
+}
+
+/** When the Fatigue card goes and its damage lands (its in and hold). */
+export const FATIGUE_HIT = CN_MS.fatigueIn + CN_MS.fatigueHold;
+
+/** The hero of the side the step's Fatigue card hits (P2l's table), if any. */
+function fatigued(b: Builder): string | null {
+  const side = b.after(STD_KEYS.fatigue)?.side;
+  if (side !== 'L' && side !== 'O') return null;
+  return Object.values(b.prev.objects).find((o) => o.kind === 'hero' && o.side === side)?.key ?? null;
+}
+
+/** A hero knocked out from `start`: hidden as its explosion's debris fly. Returns when its spell is done. */
+function knockOut(b: Builder, key: string, a: Obj, start: number): number {
+  b.add(key, 'alpha', start + CN_MS.heroExplode, 0, a.alpha, 0, 'step', 'crater');
+  return start + CN_MS.heroExploded;
 }
 
 /** The step's own length by its kind (the rest comes from its tracks). */
@@ -228,6 +254,8 @@ export function choreographConstructed(prev: SceneState, step: CnStep, next: Sce
   const target = keyOf(frame.target?.id);
   let impact: number | null = null;
   let tail = 0;
+  /** When the spells of the heroes knocked out in the step are done. */
+  let knocked = 0;
 
   switch (kind) {
     case 'Play':
@@ -260,12 +288,19 @@ export function choreographConstructed(prev: SceneState, step: CnStep, next: Sce
       // P2l's table: Your Turn as our turn starts, the Fatigue card as a side draws from an empty deck.
       tail = Math.max(
         flashIn(b, STD_KEYS.yourTurn, 0, { in: CN_MS.yourTurnIn, hold: CN_MS.yourTurnHold, out: CN_MS.yourTurnOut }),
-        flashIn(b, STD_KEYS.fatigue, 0, { in: CN_MS.fatigueIn, hold: CN_MS.fatigueHold, out: CN_MS.fatigueOut }),
+        flashIn(b, STD_KEYS.fatigue, 0, { in: CN_MS.fatigueIn, hold: CN_MS.fatigueHold, out: 0 }),
       );
+      break;
+    case 'End':
+      // A hero still standing as the game ends (a concession, a timeout: P2l's snapshot drops the loser's) is knocked
+      // out now, the end screen after its spell.
+      for (const [key, a] of Object.entries(prev.objects)) {
+        if (a.kind === 'hero' && !(key in next.objects)) knocked = Math.max(knocked, knockOut(b, key, a, 0));
+      }
+      if (knocked > 0 && b.after(STD_KEYS.end) && !(STD_KEYS.end in prev.objects)) enter(b, STD_KEYS.end, knocked, PART.appear, 0, 'appear');
       break;
     case 'Start':
     case 'Mulligan':
-    case 'End':
       break;
   }
 
@@ -296,8 +331,11 @@ export function choreographConstructed(prev: SceneState, step: CnStep, next: Sce
   const at = impact ?? (kind === 'TurnStart' ? CN_MS.turnStart / 2 : 0);
   const hit = hits(b, step);
   const quiet = kind === 'Start' || kind === 'Mulligan';
+  // The hero the Fatigue card hits takes its damage as the card goes.
+  const tired = kind === 'TurnStart' ? fatigued(b) : null;
+  const hitAt = (key: string): number => (key === tired ? FATIGUE_HIT : at);
   if (!quiet) {
-    for (const [key, value] of hit) splat(b, key, b.before(key)?.kind === 'hero' ? at + VIDEO.heroSplat : at, value);
+    for (const [key, value] of hit) splat(b, key, key === tired ? FATIGUE_HIT : b.before(key)?.kind === 'hero' ? at + VIDEO.heroSplat : at, value);
     for (const key of popped(b)) {
       if (!hit.has(key)) splat(b, key, at, 0);
       b.add(key, 'shield', at, 150, 1, 0, 'inQuad', 'impact');
@@ -319,14 +357,20 @@ export function choreographConstructed(prev: SceneState, step: CnStep, next: Sce
     b.add(key, 'hurt', at + grow + hold + shrink, 0, -1, 0, 'step', 'main');
   }
 
-  // Deaths: what died in the step dissolves after the impact (no particles yet), a hero slower.
+  // Deaths: what died in the step dissolves after the impact; a hero is knocked out (its explosion, the step lasting
+  // until its spell is done).
   const dying = new Set(frame.cards.filter(c => c.dying).map(c => `c${String(c.id)}`));
   let afterDeath = at;
   for (const key of dying) {
     const a = b.before(key);
     if (!a || key in next.objects || b.has(key, 'alpha')) continue;
-    const start = quiet ? 0 : at + CN_MS.deathAfter;
-    const dur = a.kind === 'hero' ? CN_MS.heroDissolve : CN_MS.dissolve;
+    const start = quiet ? 0 : hitAt(key) + CN_MS.deathAfter;
+    if (a.kind === 'hero') {
+      knocked = Math.max(knocked, knockOut(b, key, a, start));
+      afterDeath = Math.max(afterDeath, start + CN_MS.heroExplode);
+      continue;
+    }
+    const dur = CN_MS.dissolve;
     b.add(key, 'dissolve', start, dur, 0, 1, 'linear', 'death');
     b.add(key, 'alpha', start + dur * 0.6, dur * 0.4, a.alpha, 0, 'linear', 'death');
     afterDeath = Math.max(afterDeath, start + dur);
@@ -363,7 +407,7 @@ export function choreographConstructed(prev: SceneState, step: CnStep, next: Sce
     for (const p of STEP_PROPS) {
       if (a[p] === z[p] || b.has(key, p)) continue;
       const damage = hit.has(key) && (p === 'health' || p === 'healthTone' || p === 'armor');
-      b.add(key, p, damage ? at : quiet ? 0 : pulseAt, 0, a[p], z[p], 'step', damage ? 'impact' : 'stat');
+      b.add(key, p, damage ? hitAt(key) : quiet ? 0 : pulseAt, 0, a[p], z[p], 'step', damage ? 'impact' : 'stat');
       if ((p === 'attack' || p === 'health') && z[p] > a[p] && (z.kind === 'minion' || z.kind === 'hero')) grew = true;
     }
     for (const p of NUM_PROPS) {
@@ -386,6 +430,6 @@ export function choreographConstructed(prev: SceneState, step: CnStep, next: Sce
   for (const p of ['board', 'phase', 'crater'] as const) if (prev[p] !== next[p]) b.add('', p, 0, 0, prev[p], next[p], 'step', 'board');
   for (const p of ['gold', 'maxGold'] as const) if (prev[p] !== next[p]) b.add('', p, quiet ? 0 : at, 0, prev[p], next[p], 'step', 'stat');
 
-  const settled = settle(b, Math.max(own, afterDraw));
+  const settled = settle(b, Math.max(own, afterDraw, knocked));
   return { kind, prev, next, tracks: settled.tracks, impact, duration: settled.duration, carry: [] };
 }

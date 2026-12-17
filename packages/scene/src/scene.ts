@@ -1378,7 +1378,8 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
       fx: () => (fx ? { ...fx.world.stats } : null),
       // The x4 measure without particles, the baseline of what they cost.
       fxOff: (off: boolean) => { fxOff = off; },
-      fxEvents: (i: number) => (bgReplay ? fxEvents(steps.timeline(i), bgReplay.steps[i] as BgStep, i, fx?.times) : [])
+      fxEvents: (i: number) => (bgReplay ? fxEvents(steps.timeline(i), bgReplay.steps[i] as BgStep, i, fx?.times)
+        : steps instanceof ConstructedScenes && o.replay.steps[i] ? cnFxEvents(steps.timeline(i), o.replay.steps[i] as CnStep, i) : [])
         .map((e) => ({ effect: e.effect, key: e.key, start: Math.round(e.start), run: e.run ?? '', at: e.place.at, yaw: e.place.yaw })),
     },
   });

@@ -260,6 +260,8 @@ const SPELLS: { name: TemplateName; key: string; skip?: string[]; only?: string[
   { name: 'silence', key: 'std.silence' },
   { name: 'dormant', key: 'std.dormant', skip: ['Gleam', 'Cracks', 'MinionGlow', 'fx_shatter'] },
   { name: 'heroFrozen', key: 'std.hero.frozen', skip: ['FX_', 'SFX_'] },
+  // The bubble over an immune hero, at the hero's size (its own spell; a pack before it has none).
+  { name: 'heroImmune', key: 'std.hero.immune' },
   // Lifesteal's heart under the minion (the poison drip's place: the drip wins, as venom gives way to it).
   { name: 'lifesteal', key: 'std.lifesteal' },
   // Elusive's shimmer and a damaged enrage minion's rage (no data in the replay: the card's mechanic, see standard.ts).

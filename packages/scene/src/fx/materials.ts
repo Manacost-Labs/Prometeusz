@@ -72,7 +72,7 @@ uniform vec4 uTint;
 uniform float uMul;
 uniform float uVC;
 uniform vec3 uLight;
-uniform int uBlend;    // 0 as the blend state says, 2 multiply (towards white by alpha), 5 opaque, 6 premultiplied, 7 add-multiply
+uniform int uBlend;    // 0 as the blend state says, 2 multiply (towards white by alpha), 5 opaque, 6 premultiplied, 7 add-multiply, 8 sneaky smoke
 varying vec2 vUv;
 varying vec4 vColor;
 void main() {
@@ -86,6 +86,12 @@ void main() {
   // Add-multiply: the colour adds, the alpha darkens under it only as much as the colour is bright (a black start
   // of the gradient draws nothing; допущение, the program is not read).
   if (uBlend == 7) c.a *= max(c.r, max(c.g, c.b));
+  // Sneaky smoke (the Fatigue card's): the light the additive puff would add is how much its tint covers.
+  if (uBlend == 8) {
+    vec4 l = uMul * vc * t;
+    gl_FragColor = vec4(uTint.rgb, clamp(max(l.r, max(l.g, l.b)) * l.a, 0.0, 1.0) * uTint.a);
+    return;
+  }
   gl_FragColor = c;
 }`;
 
@@ -121,6 +127,8 @@ export function blendOf(mat: MaterialData | null): { src: THREE.BlendingSrcFacto
   const f = (k: string, d: THREE.BlendingSrcFactor): THREE.BlendingSrcFactor => FACTOR[k] ?? d;
   if (src === 'One' && dst === 'Zero') return { src: THREE.OneFactor, dst: THREE.ZeroFactor, rule: 5, opaque: true };
   const shader = mat?.shader ?? '';
+  // `Custom/FX/FX_SneakySmoke` (fx/world.ts SEEN_AS): its dark colour blended over by the puff's light.
+  if (/SneakySmoke/.test(shader)) return { src: THREE.SrcAlphaFactor, dst: THREE.OneMinusSrcAlphaFactor, rule: 8, opaque: false };
   const rule = src === 'Zero' && dst === 'SrcColor' ? 2 : /Premultiply/.test(shader) ? 6 : /AddMultiply/.test(shader) ? 7 : 0;
   return { src: f(src, THREE.SrcAlphaFactor), dst: f(dst, THREE.OneMinusSrcAlphaFactor) as THREE.BlendingDstFactor, rule, opaque: false };
 }

@@ -65,7 +65,20 @@ interface Seen {
   readonly tint?: readonly [number, number, number, number];
   /** Its colour multiplier times this (the program's own, which the data leaves out). */
   readonly mul?: number;
+  /** Drawn by this shader instead of its own (`fx/materials.ts` `blendOf`). */
+  readonly shader?: string;
 }
+
+/**
+ * The Fatigue card's smoke (`Card_Hand_Fatigue_Death`): the client draws its systems only into a texture
+ * (`Render2Texture`: `m_ObjectToRender` SmokeParticles, `m_HideRenderObject`, a 6.58 x 5.96 window) that the plane
+ * `SmokeRenderPlane` shows through `Custom/FX/FX_SneakySmoke` in its dark `_Color` (0.18, 0.16, 0.18, `_Intensity` 1).
+ * The scene's particles are not rendered into a texture (the frost nova's offscreen pass draws meshes), so the two
+ * additive puffs are drawn straight as that shader's dark smoke: the light they would add is how much of the colour
+ * covers the table (`blendOf`'s rule 8; допущение: the shader's program is not read). The soul spiral multiplies as its
+ * own material does. Drawn as their data, additive white, they filled the board.
+ */
+const SNEAKY_SMOKE: Seen = { tint: [0.176, 0.157, 0.176, 1], shader: 'Custom/FX/FX_SneakySmoke' };
 
 /**
  * Systems the recording shows otherwise than their data (calibrated by the video; the cause is not found): a
@@ -83,6 +96,7 @@ const SEEN_AS: Readonly<Record<string, Readonly<Record<string, Seen>>>> = {
   // sparks under the white stars show as 7.9-8.2 has them (P4m, QA P4l Q3). Not for every system of that program: a
   // minion's impact is already brighter and wider than the game's at 1 (14.7: 882-889), 2 only widens it (P4m).
   'hero.choice.out': { FX_Sparks1: { tint: [1, 1, 1, 1], mul: 2 }, FX_Sparks2: { mul: 2 } },
+  'std.fatigue.death': { SneakySmokeStart: SNEAKY_SMOKE, SneakySmokeBurst: SNEAKY_SMOKE },
 };
 
 function scaled(c: CurveData, k: number): CurveData {
@@ -107,8 +121,11 @@ function seenAs(key: string, data: EffectData): EffectData {
       out = { ...out, main: { ...out.main, size: out.main.size.map((c) => scaled(c, size)) } };
     }
     const mat = materials[s.render.mat];
-    if ((k.tint || k.mul !== undefined) && mat) {
-      materials.push({ ...mat, ...(k.tint && { tint: k.tint }), ...(k.mul !== undefined && { mul: num(mat.mul) * k.mul }) });
+    if ((k.tint || k.mul !== undefined || k.shader) && mat) {
+      materials.push({
+        ...mat, ...(k.tint && { tint: k.tint }), ...(k.mul !== undefined && { mul: num(mat.mul) * k.mul }),
+        ...(k.shader && { shader: k.shader }),
+      });
       out = { ...out, render: { ...out.render, mat: materials.length - 1 } };
     }
     return out;

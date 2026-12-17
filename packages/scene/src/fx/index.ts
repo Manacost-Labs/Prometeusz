@@ -393,9 +393,10 @@ export async function loadFx(
 /**
  * Effects whose meshes the scene draws (the others' meshes are not drawn: their particles stand for them); the coin of
  * a purchase flies as the recording shows (34.85 -> 35.2), the same mesh as a sale's; a freeze's frost nova sweeps the
- * table in a great blue ring (60.97-61.4, P4i).
+ * table in a great blue ring (60.97-61.4, P4i). The opponent's hero knocked out on P2l's table (`std.hero.win`) breaks
+ * into the same debris as `hero.death`, on its own crater; its cracks and debris take `hero.death`'s calibrations.
  */
-const MESH_EFFECTS: ReadonlySet<string> = new Set(['hero.death', 'coins.sell', 'coins.buy', 'freeze']);
+const MESH_EFFECTS: ReadonlySet<string> = new Set(['hero.death', 'std.hero.win', 'coins.sell', 'coins.buy', 'freeze']);
 /**
  * Meshes left out: the brown crater (the recording shows the socket's orange plate, 880.2-881.15). What an effect
  * renders into a texture (the frost nova's `Root/Offscreen` and its `PlaySurface_*`, P2j) is drawn through it
@@ -408,13 +409,13 @@ const NOT_DRAWN: readonly RegExp[] = [/\/EndGame_CraterPlayer$/];
  * "4-cracks-fine": one frame of the whole portrait between the cracks and the debris without them; калибровка по видео,
  * P4m).
  */
-const HELD: Readonly<Record<string, Readonly<Record<string, number>>>> = { 'hero.death': { FX_CrackQuad: 0.034 } };
+const HELD: Readonly<Record<string, Readonly<Record<string, number>>>> = { 'hero.death': { FX_CrackQuad: 0.034 }, 'std.hero.win': { FX_CrackQuad: 0.034 } };
 /**
  * Clips the recording shows ahead of their op (s): the debris of a knocked-out hero have broken apart along the cracks
  * in their first frame (880.233: gaps of the plate between them; 880.283 as our 0.083 s of `HeroExplode`; калибровка
  * по видео, P4m).
  */
-const LEAD: Readonly<Record<string, Readonly<Record<string, number>>>> = { 'hero.death': { HeroBombDebris: 0.033 } };
+const LEAD: Readonly<Record<string, Readonly<Record<string, number>>>> = { 'hero.death': { HeroBombDebris: 0.033 }, 'std.hero.win': { HeroBombDebris: 0.033 } };
 
 /** `ops` with the anim ops of `LEAD[key]`'s nodes started that much earlier (their show ops stay). */
 function leadOps(ops: readonly NodeOp[], lead: Readonly<Record<string, number>> | undefined): readonly NodeOp[] {

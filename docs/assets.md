@@ -1178,7 +1178,9 @@ MinMaxGradient = { m: 0 color | 1 gradient | 2 two colors | 3 two gradients | 4 
   prefab, 1 after its birth states; container 0.92). An effect's `include_inactive` (P2k) names nodes off in the
   prefab that the game's code switches on before t = 0: each gives `setup` a first op `{op: "active", node, value:
   true, children: false, by: "code"}` (the hero choice banner's `BannerBacon`), so they are on in `transforms` and
-  their systems play on awake.
+  their systems play on awake. An effect's `code` names nodes the game's code plays as the effect starts, not its FSM:
+  each gives every run a first op `{t: 0, op: "play", node, children: true, by: "code"}` (`std.quest.trigger`:
+  `QuestController` plays `FX_Quest_Trigger` with each progress; its systems are not on awake).
 - **Sequence states** (P2k): a state with `sequence` in fsm.json (PlayMaker's `isSequence`) runs its enabled actions
   one after another: each op's `t` adds the lengths of the actions before it (a Wait its time, a tween or ease its
   delay + time, a float curve or clip as above, anything else 0) and the state lasts their sum; a `Wait` with a
