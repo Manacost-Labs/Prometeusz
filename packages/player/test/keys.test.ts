@@ -44,6 +44,11 @@ describe('each key gives one command', () => {
     expect(commandOf(key('End', { shiftKey: true }))).toBe('last');
   });
 
+  it('↑ and ↓ move by turn too', () => {
+    expect(commandOf(key('ArrowUp'))).toBe('turn-back');
+    expect(commandOf(key('ArrowDown'))).toBe('turn-forward');
+  });
+
   it('? by its key on any layout: Shift with the key of / (the Russian layout gives ",")', () => {
     expect(commandOf(key(',', { shiftKey: true, code: 'Slash' }))).toBe('help');
     expect(commandOf(key('.', { code: 'Slash' }))).toBeNull();
@@ -74,7 +79,7 @@ describe('keys the player leaves to the browser and the system', () => {
   });
 
   it('keys without a command', () => {
-    for (const k of ['Enter', 'Backspace', 'Tab', 'a', 'ArrowUp', 'ArrowDown', 'F5']) {
+    for (const k of ['Enter', 'Backspace', 'Tab', 'a', 'F5']) {
       expect(commandOf(key(k)), k).toBeNull();
     }
   });

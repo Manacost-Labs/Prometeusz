@@ -1,5 +1,7 @@
 import './player.css';
-import { readAppQuery, tellFrame, tellHost, type HostWindow } from './app-query.ts';
+import {
+  readAppQuery, readHostMessage, tellFrame, tellHost, themeVariables, type HostWindow, type ThemeTokens,
+} from './app-query.ts';
 import { DEFAULT_CARD_IMAGE_BASE } from './mount.ts';
 import { createPlayer } from './player/player.ts';
 import { createScene } from './scene/index.ts';
@@ -15,23 +17,64 @@ import { createScene } from './scene/index.ts';
 //   ?autoplay=1      play at once
 //   ?cdn=<path/>     a host path that serves the card pictures itself (else the CDN)
 
+//   ?embed=app       inside the app's page: compact controls in the host's theme (Graphite by default)
+//   ?bg= &surface= &border= &text= &muted= &accent= &accentText= &radius=
+//                    the host's theme: colours (#hex or rgb()), radius in px 0..16; everything but the board
+// The host may send (WebView2 `PostWebMessageAsJson`/`AsString`, a same-origin parent's postMessage, or
+// `window.hpReplay.message(...)` from a script):
+//   {type:'hp-replay-theme', tokens:{bg, surface, border, text, muted, accent, accentText, radius}}
+//   {type:'hp-replay-goto', step}
+// and hears {type:'hp-replay-step', step, turn} on every step shown.
+
 const query = readAppQuery(location.href);
-document.documentElement.lang = query.lang;
+const html = document.documentElement;
+html.lang = query.lang;
 document.title = query.lang === 'en' ? 'Hearthpulse — replay' : 'Hearthpulse — повтор';
+if (query.embed) html.dataset['hpEmbed'] = 'app';
+const applied = new Set<string>();
+const applyTheme = (theme: ThemeTokens): void => {
+  const vars = themeVariables(theme);
+  // A new theme replaces the old one whole: a token it leaves out goes back to the default.
+  for (const name of applied) if (!(name in vars)) html.style.removeProperty(name);
+  applied.clear();
+  for (const [name, value] of Object.entries(vars)) {
+    html.style.setProperty(name, value);
+    applied.add(name);
+  }
+  if (query.embed || applied.size > 0) html.dataset['hpThemed'] = 'true';
+};
+applyTheme(query.theme);
 
 const host = document.getElementById('app');
 if (!host) throw new Error('#app is missing');
 
-createPlayer(host, {
+const player = createPlayer(host, {
   source: query.source,
   assetsBase: query.assetsBase,
   cardImageBase: query.cardImageBase ?? DEFAULT_CARD_IMAGE_BASE,
   lang: query.lang,
   autoplay: query.autoplay,
   startStep: query.startStep,
+  embed: query.embed,
   createScene,
   fetch: (url, init) => fetch(url, init),
   onState: (state, error) => { tellFrame(window, state, error); },
   onStep: (step, turn) => { tellHost(window as unknown as HostWindow, step, turn); },
 });
 host.focus();
+
+const onHost = (data: unknown): void => {
+  const message = readHostMessage(data);
+  if (message?.type === 'hp-replay-theme') applyTheme(message.tokens);
+  else if (message?.type === 'hp-replay-goto') player.seek(message.step);
+};
+// A frame's parent of this page's own origin (the site); another origin is not heard.
+window.addEventListener('message', e => {
+  if (e.source === window.parent && e.source !== window && e.origin === location.origin) onHost(e.data);
+});
+// The app's web view: WebView2 (WPF; Avalonia on Windows) and, for any host that runs a script, a global.
+const webview = (window as unknown as { chrome?: { webview?: Partial<EventTarget> } }).chrome?.webview;
+if (typeof webview?.addEventListener === 'function') {
+  webview.addEventListener('message', e => { onHost((e as MessageEvent).data); });
+}
+(window as unknown as { hpReplay: { message(data: unknown): void } }).hpReplay = { message: onHost };

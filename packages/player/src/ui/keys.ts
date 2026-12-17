@@ -39,6 +39,8 @@ export function commandOf(e: KeyInput): Command | null {
     case 'Spacebar': return 'toggle';
     case 'ArrowLeft': return 'back';
     case 'ArrowRight': return 'forward';
+    case 'ArrowUp': return 'turn-back';
+    case 'ArrowDown': return 'turn-forward';
     case 'PageUp': return 'segment-back';
     case 'PageDown': return 'segment-forward';
     case 'Home': return 'first';

@@ -44,6 +44,11 @@ export interface PanelSetup {
   constructed?: boolean;
   /** The pack has sounds: the panel shows the sound's toggle and volume. */
   sound?: boolean;
+  /**
+   * The app's embed: the transport is turn, step, play, step, turn (the turn's arrows leave the navigator); the
+   * tavern/combat jumps stay on Ctrl+←/→ and PgUp/PgDn.
+   */
+  embed?: boolean;
 }
 
 /** The texts of the panel that name taverns and combats, and their Constructed words (P4r). */
@@ -84,7 +89,7 @@ export interface PanelView {
 const HELP: readonly [chords: readonly (readonly string[])[], text: TextKey][] = [
   [[['Space']], 'Player.Help.Toggle'],
   [[['←'], ['→']], 'Player.Help.Step'],
-  [[['Shift', '←'], ['Shift', '→']], 'Player.Help.Turn'],
+  [[['Shift', '←'], ['Shift', '→'], ['↑'], ['↓']], 'Player.Help.Turn'],
   [[['Ctrl', '←'], ['Ctrl', '→'], ['PgUp'], ['PgDn']], 'Player.Help.Segment'],
   [[['Home'], ['End']], 'Player.Help.Ends'],
   [[['1'], ['2'], ['4']], 'Player.Help.SpeedSet'],
@@ -145,7 +150,7 @@ export class Panel {
       'ArrowRight', () => { actions.forward(); });
     const segmentForward = this.button('hp-round', mdiSkipNext, 24, 'Player.Control.SegmentForward',
       'Player.Control.SegmentForwardTip', 'Control+ArrowRight PageDown', () => { actions.segmentForward(); });
-    transport.append(segmentBack, stepBack, this.play, stepForward, segmentForward);
+    const embed = setup.embed === true;
 
     const speed = doc.createElement('div');
     speed.className = 'hp-speed';
@@ -167,10 +172,14 @@ export class Panel {
     // step's action after it, one row that shrinks the action first.
     const info = doc.createElement('div');
     info.className = 'hp-info';
-    const turnBack = this.button('hp-round hp-turn-back', mdiChevronLeft, 24, 'Player.Control.TurnBack',
-      'Player.Control.TurnBackTip', 'Shift+ArrowLeft', () => { actions.turnBack(); });
-    const turnForward = this.button('hp-round hp-turn-forward', mdiChevronRight, 24, 'Player.Control.TurnForward',
-      'Player.Control.TurnForwardTip', 'Shift+ArrowRight', () => { actions.turnForward(); });
+    const turnBack = this.button(embed ? 'hp-round hp-turn-jump' : 'hp-round hp-turn-back',
+      embed ? mdiSkipPrevious : mdiChevronLeft, 24, 'Player.Control.TurnBack',
+      'Player.Control.TurnBackTip', 'Shift+ArrowLeft ArrowUp', () => { actions.turnBack(); });
+    const turnForward = this.button(embed ? 'hp-round hp-turn-jump' : 'hp-round hp-turn-forward',
+      embed ? mdiSkipNext : mdiChevronRight, 24, 'Player.Control.TurnForward',
+      'Player.Control.TurnForwardTip', 'Shift+ArrowRight ArrowDown', () => { actions.turnForward(); });
+    if (embed) transport.append(turnBack, stepBack, this.play, stepForward, turnForward);
+    else transport.append(segmentBack, stepBack, this.play, stepForward, segmentForward);
     this.where = doc.createElement('button');
     this.where.type = 'button';
     this.where.className = 'hp-where';
@@ -189,7 +198,8 @@ export class Panel {
 
     this.caption = doc.createElement('p');
     this.caption.className = 'hp-caption';
-    info.append(turnBack, this.where, turnForward, this.caption);
+    if (embed) info.append(this.where, this.caption);
+    else info.append(turnBack, this.where, turnForward, this.caption);
     this.position = doc.createElement('span');
     this.position.className = 'hp-position';
 

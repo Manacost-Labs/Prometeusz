@@ -27,6 +27,8 @@ export interface PlayerConfig {
   autoplay: boolean;
   /** The step to open on (the dev page keeps it across a language switch); 0 by default. */
   startStep?: number;
+  /** The app's embed (app.html `?embed=app`): the compact transport, turn by turn. */
+  embed?: boolean;
   /** The dev page's file picker: file errors offer another file, the empty state picks one. */
   pickFile?: () => void;
   createScene: CreateScene;
@@ -61,7 +63,8 @@ export function createPlayer(element: HTMLElement, config: PlayerConfig): Player
   return {
     play: () => { player.playback?.play(); },
     pause: () => { player.playback?.pause(); },
-    seek: step => { player.playback?.seek(step); },
+    // Before the replay is shown, a step asked for (the host's hp-replay-goto) becomes the one to open on.
+    seek: step => { if (player.playback) player.playback.seek(step); else player.openOn(step); },
     setSpeed: speed => { player.playback?.setSpeed(speed); },
     destroy: () => { player.destroy(); },
   };
@@ -174,6 +177,8 @@ class Player {
     const footer = doc.createElement('footer');
     footer.className = 'hp-footer';
     footer.textContent = this.t.t('Player.Attribution');
+    // One line where the page is short (the app's embed): the whole notice stays a hover away.
+    footer.title = footer.textContent;
     this.live = doc.createElement('p');
     this.live.className = 'hp-live';
     this.live.setAttribute('aria-live', 'polite');
@@ -194,6 +199,11 @@ class Player {
 
     if (config.source) this.load(config.source);
     else this.showEmpty();
+  }
+
+  /** The step to open on when the replay is shown (a seek asked before it is). */
+  openOn(step: number): void {
+    this.config.startStep = step;
   }
 
   destroy(): void {
@@ -356,6 +366,7 @@ class Player {
       segments: this.segments, turns: this.turns, eliminations: view.eliminations,
       count: view.count, canFullscreen: this.canFullscreen, constructed: view.constructed,
       sound: soundsFile(pack.manifest) !== null && typeof scene.setSound === 'function',
+      embed: this.config.embed === true,
     };
     this.panel = new Panel(this.doc, setup, this.t, {
       toggle: () => { this.run('toggle', false); },
@@ -720,6 +731,8 @@ class Player {
     if (!command) return;
     // The volume's arrows, Home, End and pages move the volume, not the replay.
     if (e.target instanceof Element && e.target.closest('.hp-volume') && /^(Arrow|Home|End|Page)/.test(e.key)) return;
+    // ↑/↓ in an open list (the turns) move in the list.
+    if (e.target instanceof Element && e.target.closest('.hp-popover') && /^Arrow(Up|Down)$/.test(e.key)) return;
     if (command === 'close-help') {
       if (this.panel?.popoverOpen) {
         e.preventDefault();

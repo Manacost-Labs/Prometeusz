@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { readAppQuery, tellFrame, tellHost, type FramedWindow, type HostWindow } from '../src/app-query.ts';
+import { readAppQuery, readHostMessage, tellFrame, themeVariables, tellHost, type FramedWindow, type HostWindow } from '../src/app-query.ts';
 
 const page = 'http://127.0.0.1:5000/tok/app.html';
 
@@ -13,6 +13,8 @@ describe('readAppQuery', () => {
       lang: 'ru',
       autoplay: false,
       startStep: 0,
+      embed: false,
+      theme: {},
     });
   });
 
@@ -126,5 +128,34 @@ describe('tellHost (the app\'s Replay tab follows the board)', () => {
   it('survives a host that throws', () => {
     const win: HostWindow = { parent: null, location: { origin }, chrome: { webview: { postMessage: () => { throw new Error('gone'); } } } };
     expect(() => { tellHost(win, 1, 1); }).not.toThrow();
+  });
+});
+
+describe('embed and theme', () => {
+  it('reads ?embed=app and the host theme', () => {
+    const q = readAppQuery(`${page}?embed=app&bg=%230d0f12&surface=15181d&border=%232b313b&text=%23e7e9ec`
+      + '&muted=%239aa2ad&accent=%234c8dff&accentText=%230b1730&radius=0');
+    expect(q.embed).toBe(true);
+    expect(q.theme).toEqual({
+      bg: '#0d0f12', surface: '#15181d', border: '#2b313b', text: '#e7e9ec', muted: '#9aa2ad', accent: '#4c8dff',
+      accentText: '#0b1730', radius: 0,
+    });
+    expect(themeVariables(q.theme)).toMatchObject({ '--hpt-bg': '#0d0f12', '--hpt-accent-text': '#0b1730', '--hpt-radius': '0px' });
+  });
+
+  it('drops anything that is not a colour or a sane radius', () => {
+    const q = readAppQuery(`${page}?embed=1&bg=red;background:url(x)&accent=rgb(76,141,255)&text=url(x)&radius=99`);
+    expect(q.embed).toBe(false);
+    expect(q.theme).toEqual({ accent: 'rgb(76,141,255)' });
+  });
+
+  it('reads the host messages, as objects or JSON', () => {
+    expect(readHostMessage({ type: 'hp-replay-goto', step: 41 })).toEqual({ type: 'hp-replay-goto', step: 41 });
+    expect(readHostMessage('{"type":"hp-replay-goto","step":3}')).toEqual({ type: 'hp-replay-goto', step: 3 });
+    expect(readHostMessage({ type: 'hp-replay-goto', step: -1 })).toBeNull();
+    expect(readHostMessage({ type: 'hp-replay-theme', tokens: { accent: '#ff8800', bg: 'javascript:1', radius: 4 } }))
+      .toEqual({ type: 'hp-replay-theme', tokens: { accent: '#ff8800', radius: 4 } });
+    expect(readHostMessage('nope')).toBeNull();
+    expect(readHostMessage({ type: 'other' })).toBeNull();
   });
 });

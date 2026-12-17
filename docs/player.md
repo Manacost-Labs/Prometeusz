@@ -95,6 +95,36 @@ there is used:
 
 A browser tab has none of them and sends nothing. A host that throws does not stop the player.
 
+### Embed and the host's theme
+
+`?embed=app` is the player inside the app's own page (its Replay tab): one compact bar under the board, 32 px square
+controls in the order previous turn, step back, play/pause, step forward, next turn, then ×1/×2/×4, sound and volume,
+shortcuts, full screen; a thin timeline (hover names the turn, a click goes there); the step's action on one line (the
+whole line in its tooltip); the rights line in one small line (its whole text in its tooltip). Sizes are fixed, so
+nothing moves while it plays. Keys: ←/→ a step, Shift+←/→ or ↑/↓ a turn, Space, Home/End, 1/2/4, F, ?.
+
+The host's theme colours everything outside the board (the board stays the game's art); a token not given is
+Graphite, the app's own. In the address (`#` as `%23`, or a bare hex):
+
+| Query | CSS | Graphite |
+|---|---|---|
+| `bg` | the stage around the board | `#0d0f12` |
+| `surface` | the bar, popovers | `#15181d` |
+| `border` | lines, outlines | `#2b313b` |
+| `text` | text, icons | `#e7e9ec` |
+| `muted` | secondary text | `#9aa2ad` |
+| `accent` | play, position, focus, the current turn | `#4c8dff` |
+| `accentText` | text and icons on the accent | `#0b1730` |
+| `radius` | corner radius in px, 0..16 | `0` |
+
+A colour is `#rgb`, `#rgba`, `#rrggbb`, `#rrggbbaa` or `rgb()`/`rgba()` of numbers; anything else is dropped. The host
+may send, through WebView2 (`PostWebMessageAsJson` or `PostWebMessageAsString`), a parent frame of the page's own
+origin (`postMessage`), or a script it runs (`window.hpReplay.message(objectOrJson)`, for Avalonia's `NativeWebView`):
+
+- `{ type: 'hp-replay-theme', tokens: { bg, surface, border, text, muted, accent, accentText, radius } }`: the whole
+  new theme (send it again on every theme switch; a token left out goes back to Graphite);
+- `{ type: 'hp-replay-goto', step }`: show that step (from 0); sent before the replay is up, it is the step to open on.
+
 ## On the site: `/replay/<id>`
 
 hearthpulse.net serves the same `dist/` at `/replay-player/` and the pack at `/replay-assets/` (both folders on the

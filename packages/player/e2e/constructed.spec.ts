@@ -138,6 +138,136 @@ test('app.html tells the app\'s web view each step and its turn (hp-replay-step)
   expect(consoleErrors).toEqual([]);
 });
 
+/** Graphite, the app's theme, as the app passes it. */
+const graphite = 'bg=%230d0f12&surface=%2315181d&border=%232b313b&text=%23e7e9ec&muted=%239aa2ad&accent=%234c8dff'
+  + '&accentText=%230b1730&radius=0';
+
+test('app.html?embed=app: one compact bar in the host\'s theme, turn·step·play·step·turn, hp-replay-goto and -theme', async ({ page }) => {
+  await page.setViewportSize({ width: 1400, height: 860 });
+  await page.goto(`/app.html?src=${fixture}&embed=app&${graphite}`);
+  await page.locator(`${ready}[data-step="0"]`).waitFor();
+  const player = page.locator('.hp-player');
+  // No page chrome: the player is the page.
+  await expect(page.locator('.hp-dev__header')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /Открыть файл/ })).toHaveCount(0);
+
+  // The tokens drive the panel; radius 0; buttons 32 px squares; the play button in the accent.
+  const style = (selector: string, prop: string): Promise<string> =>
+    page.locator(selector).first().evaluate((el, p) => getComputedStyle(el).getPropertyValue(p), prop);
+  expect(await style('.hp-panel-host', 'background-color')).toBe('rgb(21, 24, 29)');
+  expect(await style('.hp-play', 'background-color')).toBe('rgb(76, 141, 255)');
+  expect(await style('.hp-play', 'color')).toBe('rgb(11, 23, 48)');
+  expect(await style('.hp-play', 'border-radius')).toBe('0px');
+  expect(await style('.hp-stage', 'background-color')).toBe('rgb(13, 15, 18)');
+  for (const box of await page.locator('.hp-transport > button').evaluateAll(list =>
+    list.map(b => { const r = b.getBoundingClientRect(); return [r.width, r.height]; }))) expect(box).toEqual([32, 32]);
+  const names = await page.locator('.hp-transport > button').evaluateAll(list => list.map(b => b.getAttribute('aria-label')));
+  expect(names).toEqual(['Предыдущий ход', 'Шаг назад', 'Воспроизвести', 'Шаг вперёд', 'Следующий ход']);
+  // One bar: the transport, the step line and the tools on one row under the timeline.
+  const rows = await page.locator('.hp-transport, .hp-info, .hp-tools').evaluateAll(list =>
+    list.map(el => Math.round(el.getBoundingClientRect().top + el.getBoundingClientRect().height / 2)));
+  expect(new Set(rows).size).toBe(1);
+  // The rights line: one small line, its whole text a hover away.
+  const footer = page.locator('.hp-footer');
+  expect((await footer.boundingBox())?.height).toBeLessThanOrEqual(20);
+  expect(await footer.getAttribute('title')).toContain('Blizzard');
+  await shot(page, 'embed-graphite-1400.png');
+
+  // ↓ and ↑ go by turn; the caption stays one line.
+  await page.keyboard.press('ArrowDown');
+  await expect(player).not.toHaveAttribute('data-step', '0');
+  const caption = await page.locator('.hp-caption').boundingBox();
+  expect(caption?.height).toBeLessThanOrEqual(22);
+  await page.keyboard.press('ArrowUp');
+  await expect(player).toHaveAttribute('data-step', '0');
+
+  // The host: a step to show, then a new theme (a token left out is Graphite again).
+  // The page's own postMessage is no host's: only a parent frame of this origin or the web view is heard.
+  await page.evaluate(() => { window.postMessage({ type: 'hp-replay-goto', step: 3 }, location.origin); });
+  await page.evaluate(() => {
+    (window as unknown as { hpReplay: { message(d: unknown): void } }).hpReplay.message({ type: 'hp-replay-goto', step: 5 });
+  });
+  await expect(player).toHaveAttribute('data-step', '5');
+  await page.evaluate(() => {
+    (window as unknown as { hpReplay: { message(d: unknown): void } }).hpReplay
+      .message('{"type":"hp-replay-theme","tokens":{"surface":"#f4f5f7","text":"#15181d","accent":"#e0592a","radius":6}}');
+  });
+  await expect.poll(() => style('.hp-panel-host', 'background-color')).toBe('rgb(244, 245, 247)');
+  expect(await style('.hp-play', 'background-color')).toBe('rgb(224, 89, 42)');
+  expect(await style('.hp-play', 'border-radius')).toBe('6px');
+  expect(await style('.hp-stage', 'background-color')).toBe('rgb(13, 15, 18)');
+  // A bad token is dropped, not applied.
+  await page.evaluate(() => {
+    (window as unknown as { hpReplay: { message(d: unknown): void } }).hpReplay
+      .message({ type: 'hp-replay-theme', tokens: { accent: 'red;x:url(//evil)' } });
+  });
+  await expect.poll(() => style('.hp-play', 'background-color')).toBe('rgb(76, 141, 255)');
+  expect(consoleErrors).toEqual([]);
+});
+
+test('app.html hears the host through WebView2 and a same-origin parent frame', async ({ page }) => {
+  // WebView2's `chrome.webview`: an event target whose `message` events carry the host's JSON.
+  await page.addInitScript(() => {
+    const target = new EventTarget();
+    Object.assign(target, { postMessage: () => undefined });
+    Object.assign(window, { chrome: { webview: target } });
+  });
+  await page.goto(`/app.html?src=${fixture}&embed=app`);
+  await page.locator(`${ready}[data-step="0"]`).waitFor();
+  await page.evaluate(() => {
+    const target = (window as unknown as { chrome: { webview: EventTarget } }).chrome.webview;
+    target.dispatchEvent(new MessageEvent('message', { data: { type: 'hp-replay-goto', step: 4 } }));
+  });
+  await expect(page.locator('.hp-player')).toHaveAttribute('data-step', '4');
+
+  // The site: app.html in an iframe of the same origin.
+  await page.goto('/app.html');
+  await page.evaluate(src => {
+    document.body.innerHTML = '';
+    const frame = document.createElement('iframe');
+    frame.id = 'replay';
+    frame.style.cssText = 'width:1000px;height:600px';
+    frame.src = src;
+    document.body.append(frame);
+  }, `/app.html?src=${fixture}&embed=app`);
+  const inner = page.frameLocator('#replay');
+  await inner.locator(`${ready}[data-step="0"]`).waitFor();
+  await page.evaluate(() => {
+    const frame = document.getElementById('replay') as HTMLIFrameElement;
+    frame.contentWindow?.postMessage({ type: 'hp-replay-goto', step: 7 }, location.origin);
+    frame.contentWindow?.postMessage({ type: 'hp-replay-theme', tokens: { accent: '#22aa55' } }, location.origin);
+  });
+  await expect(inner.locator('.hp-player')).toHaveAttribute('data-step', '7');
+  await expect.poll(() => inner.locator('.hp-play').evaluate(el => getComputedStyle(el).backgroundColor)).toBe('rgb(34, 170, 85)');
+  expect(consoleErrors).toEqual([]);
+});
+
+test('app.html?embed=app at 1000 and 900 wide and in a short window: nothing overflows, nothing moves while it plays', async ({ page }) => {
+  for (const [width, height, name] of [[1000, 700, 'embed-graphite-1000.png'], [900, 420, 'embed-graphite-900-short.png']] as const) {
+    await page.setViewportSize({ width, height });
+    await page.goto(`/app.html?src=${fixture}&embed=app&${graphite}&step=6`);
+    await page.locator(`${ready}[data-step="6"]`).waitFor();
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+    expect(overflow).toBe(0);
+    const panel = page.locator('.hp-panel-host');
+    const before = await panel.boundingBox();
+    const bar = await page.locator('.hp-transport, .hp-info, .hp-tools').evaluateAll(list =>
+      list.map(el => Math.round(el.getBoundingClientRect().top)));
+    expect(new Set(bar).size, `${String(width)}: one row`).toBe(1);
+    for (let i = 0; i < 6; i++) {
+      await page.keyboard.press('ArrowRight');
+      expect(await panel.boundingBox(), `${String(width)}: step ${String(i)}`).toEqual(before);
+    }
+    // Hover on the timeline names the turn.
+    const box = await page.locator('.hp-timeline').boundingBox();
+    if (box) await page.mouse.move(box.x + box.width * 0.6, box.y + box.height / 2);
+    await expect(page.locator('.hp-tip')).toBeVisible();
+    await expect(page.locator('.hp-tip')).toContainText('Ход');
+    await shot(page, name);
+  }
+  expect(consoleErrors).toEqual([]);
+});
+
 test('P4r: English', async ({ page }) => {
   await page.goto(`/?src=${fixture}&lang=en`);
   await page.locator(`${ready}[data-step="0"]`).waitFor();

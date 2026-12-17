@@ -1197,3 +1197,147 @@
   width: 100vw;
   height: 100vh;
 }
+
+/* The host's theme (app.html `?bg=…`, `hp-replay-theme`): its tokens (--hpt-*, set on <html>) drive everything outside
+   the board; a token not given is Graphite, the app's own. The board stays the game's art. */
+html[data-hp-themed] .hp-app,
+html[data-hp-themed] .hp-player {
+  --hp-stage: var(--hpt-bg, #0d0f12);
+  --hp-panel: var(--hpt-surface, #15181d);
+  --hp-panel-raised: color-mix(in srgb, var(--hp-panel) 88%, var(--hp-text));
+  --hp-hover: color-mix(in srgb, var(--hp-text) 10%, transparent);
+  --hp-pressed: color-mix(in srgb, var(--hp-text) 16%, transparent);
+  --hp-line: var(--hpt-border, #2b313b);
+  --hp-text: var(--hpt-text, #e7e9ec);
+  --hp-muted: var(--hpt-muted, #9aa2ad);
+  --hp-accent: var(--hpt-accent, #4c8dff);
+  --hp-accent-light: color-mix(in srgb, var(--hp-accent) 78%, #fff);
+  --hp-on-accent: var(--hpt-accent-text, #0b1730);
+  --hp-focus: var(--hp-accent);
+  --hp-span: color-mix(in srgb, var(--hp-text) 12%, transparent);
+  --hp-span-faint: color-mix(in srgb, var(--hp-text) 6%, transparent);
+  --hp-scrim: color-mix(in srgb, var(--hp-stage) 72%, transparent);
+  --hp-r: var(--hpt-radius, 0px);
+  --hp-font-ui: Manrope, "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --hp-font-num: Rubik, var(--hp-font-ui);
+  scrollbar-color: var(--hp-line) transparent;
+}
+
+html[data-hp-themed] .hp-player :is(.hp-round, .hp-button, .hp-where, .hp-popover, .hp-tip, .hp-card, .hp-match,
+  .hp-banner, .hp-banner__close, .hp-turns__item, .hp-timeline, .hp-speed__option, kbd) {
+  border-radius: var(--hp-r);
+}
+
+html[data-hp-themed] .hp-player .hp-seg { border-radius: min(var(--hp-r), 3px); }
+html[data-hp-themed] .hp-player :is(.hp-seg--start, .hp-seg--end, .hp-seg--theirs) { background: var(--hp-span-faint); }
+html[data-hp-themed] .hp-player .hp-seg--ours { background: color-mix(in srgb, var(--hp-accent) 30%, transparent); }
+html[data-hp-themed] .hp-player .hp-seg--current { box-shadow: inset 0 0 0 2px var(--hp-accent); }
+html[data-hp-themed] .hp-player .hp-timeline__hover { background: color-mix(in srgb, var(--hp-text) 50%, transparent); }
+html[data-hp-themed] .hp-player :is(.hp-timeline__position, .hp-timeline__position::before) { background: var(--hp-accent); }
+html[data-hp-themed] .hp-player .hp-volume { accent-color: var(--hp-accent); }
+html[data-hp-themed] .hp-player :is(.hp-position, .hp-seg__label, .hp-speed__option, .hp-speed-cycle) { font-family: var(--hp-font-num); }
+html[data-hp-themed] .hp-player .hp-speed__option[aria-pressed="true"] { box-shadow: inset 0 -2px 0 var(--hp-accent); }
+html[data-hp-themed] .hp-player :is(.hp-marks, .hp-turns__item)[aria-pressed="true"] { color: var(--hp-accent); }
+
+/* Embed (app.html `?embed=app`, the app's Replay tab): one compact bar under a board as wide as the page; 32 px square
+   controls; a thin timeline; the step's action on one line; the rights line small. Every size is fixed, so nothing
+   moves while it plays. */
+html[data-hp-embed="app"] .hp-panel-host {
+  border-top: 1px solid var(--hp-line);
+}
+
+html[data-hp-embed="app"] .hp-player:not([data-mode="narrow"]) .hp-panel {
+  grid-template-columns: auto auto minmax(0, 1fr) auto auto;
+  grid-template-areas:
+    "tl tl tl tl tl"
+    "tr sp in pos to";
+}
+
+html[data-hp-embed="app"] .hp-panel {
+  column-gap: 12px;
+  row-gap: 2px;
+  padding: 4px 12px 6px;
+}
+
+html[data-hp-embed="app"] .hp-player .hp-round,
+html[data-hp-embed="app"] .hp-player .hp-play {
+  width: 32px;
+  height: 32px;
+}
+
+html[data-hp-embed="app"] .hp-player .hp-round svg {
+  width: 20px;
+  height: 20px;
+}
+
+html[data-hp-embed="app"] .hp-player .hp-speed__option,
+html[data-hp-embed="app"] .hp-player .hp-speed-cycle {
+  width: 36px;
+  font-size: 13px;
+}
+
+html[data-hp-embed="app"] .hp-transport,
+html[data-hp-embed="app"] .hp-tools {
+  gap: 2px;
+}
+
+html[data-hp-embed="app"] .hp-player[data-mode="narrow"] .hp-panel .hp-round,
+html[data-hp-embed="app"] .hp-player[data-mode="narrow"] .hp-panel .hp-play {
+  max-width: 32px;
+}
+
+html[data-hp-embed="app"] .hp-player[data-mode="narrow"] .hp-panel {
+  grid-template-columns: repeat(8, minmax(28px, 32px));
+}
+
+html[data-hp-embed="app"] .hp-where {
+  flex: 0 0 auto;
+  width: min(240px, 45%);
+  max-width: none;
+  height: 32px;
+  font-size: 13px;
+}
+
+html[data-hp-embed="app"] .hp-where__text {
+  flex: 1 1 auto;
+  text-align: left;
+}
+
+html[data-hp-embed="app"] .hp-caption {
+  font-size: 13px;
+}
+
+html[data-hp-embed="app"] .hp-position {
+  min-width: 12ch;
+  font-size: 12px;
+}
+
+html[data-hp-embed="app"] .hp-timeline {
+  height: 22px;
+}
+
+html[data-hp-embed="app"] .hp-timeline__track {
+  inset: 5px 0;
+}
+
+html[data-hp-embed="app"] .hp-seg__label {
+  font-size: 10px;
+  line-height: 10px;
+}
+
+html[data-hp-embed="app"] .hp-timeline__position::before {
+  top: -2px;
+  left: -3px;
+  width: 8px;
+  height: 8px;
+}
+
+html[data-hp-embed="app"] .hp-footer {
+  padding: 2px 12px 3px;
+  border-top: 1px solid var(--hp-line);
+  font-size: 11px;
+  line-height: 14px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}

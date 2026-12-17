@@ -11,6 +11,83 @@ export interface AppQuery {
   lang: Lang;
   autoplay: boolean;
   startStep: number;
+  /** `?embed=app`: the player inside the Hearthpulse app's page, its controls in the host's theme. */
+  embed: boolean;
+  /** The host's theme from the address (`?bg=…&accent=…`); only the valid tokens. */
+  theme: ThemeTokens;
+}
+
+/** The host's theme: colours of everything outside the board, and the corner radius in px. */
+export interface ThemeTokens {
+  bg?: string;
+  surface?: string;
+  border?: string;
+  text?: string;
+  muted?: string;
+  accent?: string;
+  accentText?: string;
+  radius?: number;
+}
+
+const COLOR_TOKENS = ['bg', 'surface', 'border', 'text', 'muted', 'accent', 'accentText'] as const;
+
+/** `#rgb`, `#rgba`, `#rrggbb`, `#rrggbbaa`, `rgb()`/`rgba()` of numbers: nothing that could close a CSS value. */
+const COLOR = /^(#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})|rgba?\(\s*\d{1,3}(?:\.\d+)?%?\s*(?:[,\s]\s*\d{1,3}(?:\.\d+)?%?\s*){2}(?:[,/]\s*(?:0|1|0?\.\d+|\d{1,3}%)\s*)?\))$/i;
+
+/** The valid tokens of a theme from the address or a message; the rest are dropped. */
+export function themeOf(read: (name: string) => unknown): ThemeTokens {
+  const theme: ThemeTokens = {};
+  for (const name of COLOR_TOKENS) {
+    const value = read(name);
+    if (typeof value !== 'string') continue;
+    const color = value.trim();
+    // `#` in an address is `%23`, already decoded; a bare hex is taken too (`?accent=4c8dff`).
+    const full = /^[0-9a-f]{3,8}$/i.test(color) ? `#${color}` : color;
+    if (COLOR.test(full)) theme[name] = full;
+  }
+  const raw = read('radius');
+  const radius = typeof raw === 'number' || (typeof raw === 'string' && raw.trim() !== '') ? Number(raw) : NaN;
+  if (Number.isFinite(radius) && radius >= 0 && radius <= 16) theme.radius = Math.round(radius);
+  return theme;
+}
+
+/** The CSS variables of a theme (`--hpt-*`), which player.css maps onto the player's own in the embed. */
+export function themeVariables(theme: ThemeTokens): Record<string, string> {
+  const vars: Record<string, string> = {};
+  for (const name of COLOR_TOKENS) {
+    const value = theme[name];
+    if (value) vars[`--hpt-${name === 'accentText' ? 'accent-text' : name}`] = value;
+  }
+  if (theme.radius !== undefined) vars['--hpt-radius'] = `${theme.radius}px`;
+  return vars;
+}
+
+/** A message from the host: a new theme (the app switched its own) or a step to show. */
+export type HostMessage =
+  | { type: 'hp-replay-theme'; tokens: ThemeTokens }
+  | { type: 'hp-replay-goto'; step: number };
+
+/** Reads a host message: an object or its JSON (WebView2's `PostWebMessageAsString`); anything else is null. */
+export function readHostMessage(data: unknown): HostMessage | null {
+  let value = data;
+  if (typeof value === 'string') {
+    try {
+      value = JSON.parse(value);
+    } catch {
+      return null;
+    }
+  }
+  if (typeof value !== 'object' || value === null) return null;
+  const message = value as { type?: unknown; tokens?: unknown; step?: unknown };
+  if (message.type === 'hp-replay-goto') {
+    const step = Number(message.step);
+    return Number.isInteger(step) && step >= 0 ? { type: 'hp-replay-goto', step } : null;
+  }
+  if (message.type === 'hp-replay-theme' && typeof message.tokens === 'object' && message.tokens !== null) {
+    const tokens = message.tokens as Record<string, unknown>;
+    return { type: 'hp-replay-theme', tokens: themeOf(name => tokens[name]) };
+  }
+  return null;
 }
 
 /**
@@ -28,6 +105,8 @@ export function readAppQuery(href: string): AppQuery {
     lang: isLang(asked) ? asked : 'ru',
     autoplay: params.get('autoplay') === '1',
     startStep: stepOf(params.get('step')),
+    embed: params.get('embed') === 'app',
+    theme: themeOf(name => params.get(name)),
   };
 }
 
