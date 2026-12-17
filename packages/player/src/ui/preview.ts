@@ -1,5 +1,5 @@
 import type { Lang } from '../i18n/index.ts';
-import { CARD_IMAGE_BASE, isCardPicture, renderFile, type CardSpot, type PackRenders, type ReplayScene } from '../scene/index.ts';
+import { CARD_IMAGE_BASE, isCardPicture, manacostRenderUrl, renderFile, type CardSpot, type PackRenders, type ReplayScene } from '../scene/index.ts';
 
 // The full card on hover (design.md §П5): a DOM <img> of the card's render next to the object, mouse only. The render
 // comes from the asset pack (P2c), else from cdn.hearthpulse.net; a picture that does not decode within 1 s, or the
@@ -16,14 +16,16 @@ const RATIO = 558 / 404;
 const CARD_ID = /^[A-Za-z0-9_]{1,64}$/;
 
 /**
- * Where the preview's picture comes from, in order: the pack's render in the interface language, then the CDN; not the
- * CDN for a card it has only a placeholder for (`renders.cdnPlaceholder`).
+ * Where the preview's picture comes from, in order: the pack's render in the interface language, the Manacost API's
+ * for a card the pack lists it has (`renders.api`), then the CDN; not the CDN for a card it has only a placeholder for
+ * (`renders.cdnPlaceholder`).
  */
 export function previewSources(cardId: string, pack: { baseUrl: string; renders: PackRenders | null }, lang: Lang,
   cardImageBase: string): string[] {
   const file = pack.renders ? renderFile(pack.renders, cardId, lang) : null;
   const cdn = pack.renders?.cdnPlaceholder.has(cardId) ? [] : [`${cardImageBase}${cardId}/full.webp`];
-  return file ? [`${pack.baseUrl}${file}`, ...cdn] : cdn;
+  const api = !file && pack.renders?.api?.has(cardId) ? [manacostRenderUrl(cardId)] : [];
+  return file ? [`${pack.baseUrl}${file}`, ...cdn] : [...api, ...cdn];
 }
 
 /** What the preview needs of an `<img>`. */

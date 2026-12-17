@@ -42,7 +42,10 @@ export function parseReplay(text: string): ReplayResult {
   const events = eventLines(text, file.headerEnd, file.header.events > 0 ? file.header.events : maxLines)
     .filter(line => !isPostGame(line));
   // A file that says it writes a minion's sleep tags: in an older one every count reads 0 and every minion would sleep.
-  const { steps, cut } = foldConstructed(events, { sleep: file.header.summary?.minionSleep === true });
+  const { steps, cut } = foldConstructed(events, {
+    sleep: file.header.summary?.minionSleep === true,
+    live: file.header.summary?.liveText === true,
+  });
   if (steps.length === 0 || !steps.some(s => s.frame.cards.length > 0)) return fail(cut ? 'TOO_LARGE' : 'NO_STEPS');
   const version = file.version === 2 ? 2 : file.version === 3 ? 3 : 4;
   const replay: CnReplay = { kind: 'constructed', version, header: file.header, truncated: file.header.truncated === true || cut, steps };
@@ -149,18 +152,20 @@ const CARD_ID = /^[A-Za-z0-9_]{1,64}$/;
  * format's version, so no reader refuses).
  */
 function withDeity(summary: NonNullable<ReplayHeaderJson['summary']>): NonNullable<ReplayHeaderJson['summary']> {
-  const { deityDbfId, deityCardId, deitySigils, minionSleep } = summary as Record<string, unknown>;
+  const { deityDbfId, deityCardId, deitySigils, minionSleep, liveText } = summary as Record<string, unknown>;
   const dbfOk = deityDbfId === undefined
     || (typeof deityDbfId === 'number' && Number.isInteger(deityDbfId) && deityDbfId > 0 && deityDbfId <= 0x7fffffff);
   const cardOk = deityCardId === undefined || (typeof deityCardId === 'string' && CARD_ID.test(deityCardId));
   const sigilsOk = deitySigils === undefined || typeof deitySigils === 'boolean';
   const sleepOk = minionSleep === undefined || typeof minionSleep === 'boolean';
-  if (dbfOk && cardOk && sigilsOk && sleepOk) return summary;
+  const liveOk = liveText === undefined || typeof liveText === 'boolean';
+  if (dbfOk && cardOk && sigilsOk && sleepOk && liveOk) return summary;
   const copy = { ...summary };
   if (!dbfOk) delete copy.deityDbfId;
   if (!cardOk) delete copy.deityCardId;
   if (!sigilsOk) delete copy.deitySigils;
   if (!sleepOk) delete copy.minionSleep;
+  if (!liveOk) delete copy.liveText;
   return copy;
 }
 

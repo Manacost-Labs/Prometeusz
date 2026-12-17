@@ -16,7 +16,7 @@ import { meshes, ORDER, Words } from '../screens/actors.ts';
 import { eulerQuat, sample, type Clip } from '../screens/clips.ts';
 import { STD } from './layout.ts';
 import { handTemplate } from './recipes.ts';
-import { readLook, STD_KEYS, type CardLook } from './standard.ts';
+import { readLook, STD_KEYS, type CardLook, type LiveText } from './standard.ts';
 
 /** The hero in play (`Card_Play_Hero`): portrait, health, armor, the attack gem while it has attack, damage splat. */
 class StdHeroActor extends Actor {
@@ -683,6 +683,38 @@ export function cardTextRuns(raw: string): { text: string; bold: boolean; italic
   return lines;
 }
 
+/**
+ * A card's text with what the game changes on it (`LiveText`): `$N` plus the spell damage, doubled as often as
+ * SPELLPOWER_DOUBLE says, `#N` doubled as often as the healing doubling; a changed number between asterisks, as the
+ * client writes it (`*7*`). The progress part of "…@ <i>({0} left!)</i>@ <i>(Ready!)</i>" follows the text with its
+ * number while it counts (TAG_SCRIPT_DATA_NUM_1 above 0), else the text stands alone. Other `@` texts are left to
+ * `cardTextRuns`.
+ */
+export function liveCardText(raw: string, live: LiveText): string {
+  let t = raw;
+  const parts = t.split('@');
+  const [base = '', progress = ''] = parts;
+  if (parts.length >= 2 && base.trim() !== '' && progress.includes('{0}')) {
+    t = live.script > 0 ? base + progress.replace(/\{0\}/g, String(live.script)) : base;
+  }
+  const double = 2 ** Math.min(Math.max(live.double, 0), 4);
+  const heal = 2 ** Math.min(Math.max(live.heal, 0), 4);
+  if (live.power !== 0 || double !== 1) {
+    t = t.replace(/\$(\d+)/g, (m, n: string) => {
+      const v = Math.max(0, (Number(n) + live.power) * double);
+      return v === Number(n) ? m : `*${String(v)}*`;
+    });
+  }
+  if (heal !== 1) t = t.replace(/#(\d+)/g, (_m, n: string) => `*${String(Number(n) * heal)}*`);
+  return t;
+}
+
+/** The gem's colour of a hand card's cost: green below the card's own cost, red above (the client's). */
+export function costTone(look: CardLook): keyof typeof TONES {
+  if (look.baseCost === null || look.cost === look.baseCost) return 'plain';
+  return look.cost < look.baseCost ? 'buffed' : 'damaged';
+}
+
 const NAME_FONT = '"Belwe Bd BT", "Belwe", Georgia, "Times New Roman", serif';
 const TEXT_FONT = '"Franklin Gothic Medium", "Franklin Gothic", "Arial Narrow", Arial, sans-serif';
 
@@ -878,6 +910,8 @@ class StdCardActor extends Actor {
   private flat: { mesh: THREE.Mesh; mat: THREE.ShaderMaterial } | null = null;
   private glow: THREE.Mesh | null = null;
   private look: CardLook = readLook('');
+  /** The text quad and what it shows: redrawn alone when the text's numbers change (spell damage, a counter). */
+  private text: { mesh: THREE.Mesh; shown: string; owned: { dispose(): void }[] } | null = null;
 
   private clear(): void {
     this.group?.removeFromParent();
@@ -886,9 +920,36 @@ class StdCardActor extends Actor {
     for (const n of Object.values(this.nums)) n?.dispose();
     this.nums = { cost: null, attack: null, health: null };
     for (const d of this.extra.splice(0)) d.dispose();
+    this.dropText();
     this.portraits = [];
     if (this.flat) this.flat.mesh.visible = false;
   }
+
+  private dropText(): void {
+    if (!this.text) return;
+    this.text.mesh.removeFromParent();
+    for (const d of this.text.owned) d.dispose();
+    this.text = null;
+  }
+
+  /** The card's text as the game shows it now; a new texture only when it reads otherwise. */
+  private setText(cardId: string, live: LiveText): void {
+    const g = this.group;
+    const raw = this.ctx.cardText?.(cardId) ?? null;
+    const shown = raw ? liveCardText(raw, live) : '';
+    if (!g || shown === (this.text?.shown ?? '')) return;
+    this.dropText();
+    const tex = shown ? textTexture(shown) : null;
+    if (!tex) return;
+    this.ctx.upload?.(tex);
+    const owned: { dispose(): void }[] = [];
+    const a = this.template(this.formTemplate)?.anchors;
+    const mesh = wordQuad(tex, TEXT_BOX.w, TEXT_BOX.h, a?.PowersUberText ?? a?.Description, this.fx.fade, owned);
+    g.add(mesh);
+    this.text = { mesh, shown, owned };
+  }
+
+  private formTemplate: StdTemplate = 'std:hidden';
 
   private formOf(o: Obj): CardForm {
     // A warm-up probe (no card id) draws the hand card of its look.
@@ -897,6 +958,13 @@ class StdCardActor extends Actor {
     const name = handTemplate(look.type, o.golden);
     const t = name && this.template(name) ? name : handTemplate(look.type, false);
     return t && this.template(t) && look.cardClass !== '' ? { kind: 'std', template: t, look: o.look ?? '', cardId: o.cardId } : { kind: 'flat' };
+  }
+
+  /** What builds the card: its template, card and look without the numbers that change in play (cost, text). */
+  private static formId(f: CardForm): string {
+    if (f.kind !== 'std') return f.kind;
+    const [type = '', cardClass = '', rarity = '', , elite = ''] = f.look.split('|');
+    return `std|${f.template}|${type}|${cardClass}|${rarity}|${elite}|${f.cardId}`;
   }
 
   private make(f: CardForm): void {
@@ -949,15 +1017,13 @@ class StdCardActor extends Actor {
     const nameTex = name ? nameTexture(name) : null;
     if (nameTex) this.ctx.upload?.(nameTex);
     if (nameTex) g.add(wordQuad(nameTex, NAME_BOX.w * 1.06, NAME_BOX.w * 1.06 * (82 / 512), a.NameUberText ?? a.NameBanner, this.fx.fade, this.extra));
-    const text = this.ctx.cardText?.(f.cardId) ?? null;
-    const textTex = text ? textTexture(text) : null;
-    if (textTex) this.ctx.upload?.(textTex);
-    if (textTex) g.add(wordQuad(textTex, TEXT_BOX.w, TEXT_BOX.h, a.PowersUberText ?? a.Description, this.fx.fade, this.extra));
+    this.formTemplate = f.template;
+    this.setText(f.cardId, look.live);
   }
 
   protected update(o: Obj): void {
     const f = this.formOf(o);
-    const id = f.kind === 'std' ? `std|${f.template}|${f.look}|${f.cardId}` : f.kind;
+    const id = StdCardActor.formId(f);
     if (id !== this.form) {
       this.form = id;
       this.make(f);
@@ -969,7 +1035,9 @@ class StdCardActor extends Actor {
     if (f.kind === 'std') {
       const art = this.ctx.art(o.cardId);
       for (const m of this.portraits) setMainTexture(m, art);
-      this.nums.cost?.set(String(this.look.cost), TONES.plain, true);
+      this.look = readLook(f.look);
+      this.nums.cost?.set(String(this.look.cost), TONES[costTone(this.look)], true);
+      this.setText(f.cardId, this.look.live);
       this.nums.attack?.set(formatStat(o.attack, this.ctx.lang), TONES[o.attackTone], true);
       const health = this.look.type === 'HERO' ? o.armor : o.health;
       this.nums.health?.set(formatStat(health, this.ctx.lang), this.look.type === 'HERO' ? TONES.plain : TONES[o.healthTone], this.look.type !== 'HERO' || health > 0);

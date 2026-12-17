@@ -16,13 +16,15 @@ export type SceneSource =
   | { kind: 'r3d'; src: R3DSource };
 
 /**
- * Card renders of the pack (P2c): `pattern` with `{lang}` and `{cardId}`, the cards without one per language, and those
- * of them the site's CDN does not draw as a card (`cdnPlaceholder`: the stand-in, no request).
+ * Card renders of the pack (P2c): `pattern` with `{lang}` and `{cardId}`, the cards without one per language, those
+ * of them the site's CDN does not draw as a card (`cdnPlaceholder`: no request there) and those the Manacost API has.
  */
 export interface PackRenders {
   pattern: string;
   missing: Readonly<Record<Lang, ReadonlySet<string>>>;
   cdnPlaceholder: ReadonlySet<string>;
+  /** Of the missing cards, those the Manacost API has a render of (`renders.api.cards`); none in an older pack. */
+  api?: ReadonlySet<string>;
 }
 
 export type Lang = 'ru' | 'en';
@@ -186,7 +188,8 @@ function readRenders(section: unknown, base: string): PackRenders | null {
   if (!pattern?.includes('{lang}') || !pattern.includes('{cardId}')) throw new PackError(`pack: renders pattern ${pattern ?? ''} needs {lang} and {cardId}`);
   inPack(pattern.replace('{lang}', 'ru').replace('{cardId}', 'x'), base);
   const lists = isObject(section.missing) ? section.missing : {};
-  return { pattern, missing: { ru: idSet(lists.ru), en: idSet(lists.en) }, cdnPlaceholder: idSet(section.cdnPlaceholder) };
+  const api = isObject(section.api) ? idSet(section.api.cards) : new Set<string>();
+  return { pattern, missing: { ru: idSet(lists.ru), en: idSet(lists.en) }, cdnPlaceholder: idSet(section.cdnPlaceholder), api };
 }
 
 function idSet(list: unknown): ReadonlySet<string> {
@@ -215,7 +218,7 @@ export function isCardPicture(url: string, width: number, height: number, cdnBas
 
 /** A card render's URL, of the pack or of the CDN: decoded to `RENDER_TEXTURE_WIDTH`. */
 export function isRenderUrl(pack: Pick<PackInfo, 'base' | 'renders'>, url: string): boolean {
-  if (url.startsWith(CARD_IMAGE_BASE)) return true;
+  if (url.startsWith(CARD_IMAGE_BASE) || url.startsWith(MANACOST_RENDER_BASE)) return true;
   const prefix = pack.renders?.pattern.split('{lang}')[0];
   return prefix !== undefined && url.startsWith(new URL(prefix, pack.base).href);
 }
@@ -224,13 +227,28 @@ export function cdnRenderUrl(cardId: string): string {
   return `${CARD_IMAGE_BASE}${encodeURIComponent(cardId)}/thumb.webp`;
 }
 
+/** The Manacost API's card renders (https://api.hs-manacost.ru/docs, section 09): Russian, any host may load them. The
+ * pipeline's `RENDER_BASE` (hp_assets/manacost.py). */
+export const MANACOST_RENDER_BASE = 'https://api.hs-manacost.ru/v1/renders/';
+
+/**
+ * A card's render of the Manacost API, 512 px wide (the scene decodes it to `RENDER_TEXTURE_WIDTH`): the golden one for
+ * a golden Battlegrounds card (`…_G`, `TB_BaconUps_…`; the API keeps it under the golden card's id), else the normal one.
+ */
+export function manacostRenderUrl(cardId: string, size: '512' | 'full' = '512'): string {
+  const kind = /_G$|^TB_BaconUps_/.test(cardId) ? 'golden' : 'normal';
+  return `${MANACOST_RENDER_BASE}${encodeURIComponent(cardId)}/${kind}${size === 'full' ? '' : `_${size}`}.webp`;
+}
+
 /**
  * Where the whole card of the hand, the choice and tavern spells comes from, in order: the pack's render in the
- * interface language (P2c), then the site's CDN. A card the pack lists as missing goes straight to the CDN; one the CDN
- * has only a placeholder for gets no source (the stand-in at once).
+ * interface language (P2c), the Manacost API's for a card the pack lists the API has (`renders.api`; Russian, as the
+ * CDN's), then the site's CDN. A card the pack lists as missing skips the first; one the CDN has only a placeholder for
+ * skips the last; none of them: no source, the stand-in at once.
  */
 export function renderUrls(pack: Pick<PackInfo, 'base' | 'renders'>, cardId: string, lang: Lang): string[] {
   const cdn = pack.renders?.cdnPlaceholder.has(cardId) ? [] : [cdnRenderUrl(cardId)];
   const file = pack.renders ? renderFile(pack.renders, cardId, lang) : null;
-  return file ? [new URL(file, pack.base).href, ...cdn] : cdn;
+  const api = !file && pack.renders?.api?.has(cardId) ? [manacostRenderUrl(cardId)] : [];
+  return file ? [new URL(file, pack.base).href, ...cdn] : [...api, ...cdn];
 }

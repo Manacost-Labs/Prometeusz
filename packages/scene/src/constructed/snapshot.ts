@@ -20,6 +20,10 @@ import { snapshotStandard } from './standard.ts';
 /** What the standard game's table reads of a card (P2l's `standard/cards.json`, P4t). */
 export interface StdCardInfo {
   type?: string;
+  /** The card's own cost (the hand card's cost turns green below it, red above). */
+  cost?: number;
+  /** A minion's Spell Damage: added to a spell's `$N` in a file without the players' spell tags. */
+  spellDamage?: number;
   cardClass?: string;
   rarity?: string;
   mechanics?: readonly string[];

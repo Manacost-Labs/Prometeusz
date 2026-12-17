@@ -323,7 +323,10 @@ of the pack in the interface language (`renders` section, P2c), `https://cdn.hea
 for a card the pack lists as missing, for a pack without the section, or when the pack's file fails to load (the next
 frame asks the CDN; a failed CDN gives the stand-in). A square picture from the CDN is its bare art, not a card: the
 load counts as failed (`isCardPicture`, `refusingBareArt` in `src/assets.ts`) and the stand-in follows. A card in
-`renders.cdnPlaceholder` (the CDN draws it only as a placeholder) gets the stand-in at once, without a request. Renders
+`renders.cdnPlaceholder` (the CDN draws it only as a placeholder) gets the stand-in at once, without a request. A
+missing card the pack lists in `renders.api` is asked of the Manacost API first
+(`https://api.hs-manacost.ru/v1/renders/<id>/normal_512.webp`, a golden card's `golden_512.webp`;
+`manacostRenderUrl` in `src/pack.ts`), then the CDN; no other card is asked of the API. Renders
 are decoded at 360 px wide (`RENDER_TEXTURE_WIDTH`, `createImageBitmap` `resizeWidth`; full size where three.js decodes
 without `ImageBitmap`), portraits at their own size. All through one cache of at most 256 textures that disposes the least recently used
 (AC14). While step `i` is shown the textures of steps `i+1..i+3` are requested. While a card's picture loads it
@@ -598,7 +601,10 @@ the shield's center, over Bob's minions; Bob's own tier is `tierBadge` (`BaconTe
 around its shield), the flag standing in for it in a pack without it.
 
 The hand stays the pack's card renders (P2c: name, text and tier mark are in the render; the client's hand card has
-them as UberText, not as data), in the fan of the recording: four cards at x 710-1127 px, 120 px wide, the inner tops
+them as UberText, not as data). A minion in the hand whose attack or health is above its base (`attackTone` /
+`healthTone` not `plain`: a buff before it is played) gets the pack's gem (`ui/minion.attack`, `ui/minion.health`)
+with the live number over the render's printed one (`HAND_GEMS`: gem centres at 75 and 435 px of 512, 640 px of 776;
+калибровать); a stat as printed keeps the render's. The cards lie in the fan of the recording: four cards at x 710-1127 px, 120 px wide, the inner tops
 at 935 px and the outer ones 17 px lower, tilted ±12° (outer) and ±4°; up to seven cards that fan's width and tilt.
 From eight cards on the recording's fan is wider and rounder (6:04, 8:36, 13:56): centers over ≈ 455 px, the outer
 cards tilted ±27° and ≈ 44 px lower, up to the gold plaque (the cards' tier marks within 8 px of 13:56's). In every

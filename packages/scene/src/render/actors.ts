@@ -4,7 +4,7 @@
 // state; it holds no timing of its own.
 import * as THREE from 'three';
 import { BOB_TIER, SPELL_TOKEN } from '../layout.ts';
-import type { Obj, ObjKind } from '../model.ts';
+import type { Obj, ObjKind, Tone } from '../model.ts';
 import type { Kit, Part, Template, TemplateName } from './kit.ts';
 import { actorFx, makeMaterial, setMainTexture, shared, type ActorFx, type SceneMaterial, type TexGetter } from './materials.ts';
 import { PALETTE } from '../palette.ts';
@@ -1192,6 +1192,22 @@ class TrinketActor extends Actor {
 }
 
 /**
+ * Where a Battlegrounds card render (512 x 776) prints a minion's attack and health, in the hand card's units
+ * (`CARD_W` x `CARD_H`, top at +z): gem centres at (75, 640) and (435, 640) px, about 110 px across. калибровать:
+ * measured on one render; the gem images' own frames are wider than the printed gems.
+ */
+export const HAND_GEMS = {
+  z: -0.985,
+  attack: { x: -0.705, w: 0.6, h: 0.64 },
+  health: { x: 0.70, w: 0.44, h: 0.66 },
+} as const;
+
+/** A hand card's gem shows the live stat when it differs from the render's printed one (a face-up card only). */
+export function handGemShown(o: Pick<Obj, 'cardId'>, tone: Tone): boolean {
+  return o.cardId !== '' && tone !== 'plain';
+}
+
+/**
  * A flat card: hand, choice, tavern spell (card render), trinket (round portrait), leaderboard tile; and the stand-ins of
  * a Constructed table until P2l's actors (P4r): a weapon (round portrait, attack and durability) and a counter (a number
  * on a dark disc).
@@ -1204,6 +1220,8 @@ class FlatActor extends Actor {
   private readonly num2: Num | null;
   /** The leaderboard tile of the current opponent: a ring in the target colour (design.md §П3). */
   private readonly rim: THREE.Mesh | null;
+  /** A Battlegrounds hand card's live attack and health over its render (`HAND_GEMS`). */
+  private gems: readonly { mesh: THREE.Mesh | null; num: Num }[] = [];
 
   constructor(kind: ObjKind, ctx: ActorContext) {
     super(kind, ctx);
@@ -1252,6 +1270,35 @@ class FlatActor extends Actor {
       this.num2 = null;
       this.rim = null;
     }
+    if (kind === 'hand') {
+      this.gems = [this.gem('minion.attack', HAND_GEMS.attack), this.gem('minion.health', HAND_GEMS.health)];
+    }
+  }
+
+  /**
+   * A hand card's live stat: the pack's gem with the number over the render's printed one. Hidden until the card's
+   * stat is buffed or damaged (the render prints the base stats). Depth-tested, so a card above in the fan hides it.
+   */
+  private gem(image: string, at: { x: number; w: number; h: number }): { mesh: THREE.Mesh | null; num: Num } {
+    const tex = this.ctx.image(image);
+    let mesh: THREE.Mesh | null = null;
+    if (tex) {
+      const mat = flatMaterial(this.fx);
+      const u = mat.uniforms.map;
+      if (u) u.value = tex;
+      const geo = flatQuad(at.w, at.h);
+      mesh = new THREE.Mesh(geo, mat);
+      mesh.position.set(at.x, 0.03, HAND_GEMS.z);
+      mesh.renderOrder = 3_600_001;
+      mesh.visible = false;
+      this.body.add(mesh);
+      this.owned.push(mat, geo);
+    }
+    const num = new Num(this.ctx.digits, this.fx.fade, DIGIT_EM, new THREE.Matrix4().makeTranslation(at.x, 0.05, HAND_GEMS.z), { fit: GEM_FIT });
+    num.mesh.renderOrder = 3_600_002;
+    this.body.add(num.mesh);
+    this.owned.push(num);
+    return { mesh, num };
   }
 
   protected update(o: Obj): void {
@@ -1278,6 +1325,15 @@ class FlatActor extends Actor {
     }
     // A counter: `attack` alone (`tier` 1, a deck), else `attack/health` (mana).
     if (this.kind === 'counter') this.num?.set(o.tier === 1 ? String(o.attack) : `${String(o.attack)}/${String(o.health)}`, TONES.plain, true);
+    if (this.gems.length === 2) {
+      const stats = [[o.attack, o.attackTone], [o.health, o.healthTone]] as const;
+      this.gems.forEach((g, i) => {
+        const [value, tone] = stats[i] ?? [0, 'plain'];
+        const show = handGemShown(o, tone);
+        if (g.mesh) g.mesh.visible = show;
+        g.num.set(formatStat(value, this.ctx.lang), TONES[tone], show);
+      });
+    }
     // The picked option glows (the game's glow is a particle effect; калибровать).
     if (this.kind === 'choice' && o.used) this.fx.flash.value = Math.max(this.fx.flash.value, 0.3);
   }

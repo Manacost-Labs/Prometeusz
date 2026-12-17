@@ -1,13 +1,14 @@
 // P4t: a Constructed game on P2l's table — the standard board and actors `std.*` where the client's data put them, the
 // hidden information kept, the step's animation ending on its snapshot (AC10's invariant) on the synthetic game and the
 // owner's games (HP_OWNER_REPLAYS), the effects of the standard game, the templates and their pieces.
+import type { CnFrame } from '@hearthpulse/hpr';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { gunzipSync } from 'node:zlib';
 import { parseReplay, type CnReplay, type CnStep } from '@hearthpulse/hpr';
 import { describe, expect, it } from 'vitest';
 import { sceneAt, type Timeline } from '../src/choreo.ts';
-import { deckState, cardTextRuns, doorPoseInto, locationDoor, planarUv, premiumOr, SECRET_BIRTH_CLIP, SECRET_SHEATH_CLIPS, secretBirthInto, secretSheathInto, SHEATH_CLIPS, STD_CLIP_INSTANCES, type DoorPose } from '../src/constructed/actors.ts';
+import { deckState, cardTextRuns, costTone, liveCardText, doorPoseInto, locationDoor, planarUv, premiumOr, SECRET_BIRTH_CLIP, SECRET_SHEATH_CLIPS, secretBirthInto, secretSheathInto, SHEATH_CLIPS, STD_CLIP_INSTANCES, type DoorPose } from '../src/constructed/actors.ts';
 import { choreographConstructed, CN_MS } from '../src/constructed/choreo.ts';
 import type { Clip } from '../src/screens/clips.ts';
 import { makeMaterial, MASK_UV2_WORLD, type MatDef, type TexRef } from '../src/render/materials.ts';
@@ -16,7 +17,7 @@ import { blank } from '../src/snapshot.ts';
 import { cnFxEvents, cnNeededEffects } from '../src/constructed/fx.ts';
 import { hasStandardBoard, standardTextFile, type StandardCards } from '../src/constructed/looks.ts';
 import { handTemplate, secretTemplate } from '../src/constructed/recipes.ts';
-import { cardLook, readLook, secretLook, STD_KEYS, stdLook, stdProbes, stdTemplatesOf } from '../src/constructed/standard.ts';
+import { cardLook, readLook, secretLook, sideSpell, STD_KEYS, stdLook, stdProbes, stdTemplatesOf } from '../src/constructed/standard.ts';
 import { STD } from '../src/constructed/layout.ts';
 import { ConstructedScenes, constructedContexts } from '../src/constructed/steps.ts';
 import type { StdCardInfo, StdLook } from '../src/constructed/snapshot.ts';
@@ -139,7 +140,7 @@ describe('a Constructed game on P2l\'s table', () => {
     expect(hand.length).toBeGreaterThan(0);
     for (const o of hand) expect(readLook(o.look).type).not.toBe('');
     expect(cardLook({ cardId: 'EX1_116', type: 'MINION', cost: 2 }, look.card('EX1_116'))).toBe('MINION|NEUTRAL|LEGENDARY|2|1');
-    expect(readLook('MINION|NEUTRAL|LEGENDARY|2|1')).toEqual({ type: 'MINION', cardClass: 'NEUTRAL', rarity: 'LEGENDARY', cost: 2, elite: true });
+    expect(readLook('MINION|NEUTRAL|LEGENDARY|2|1')).toEqual({ type: 'MINION', cardClass: 'NEUTRAL', rarity: 'LEGENDARY', cost: 2, elite: true, baseCost: null, live: { power: 0, double: 0, heal: 0, script: 0 } });
     expect(handTemplate('LOCATION', true)).toBe('std:hand:location:premium');
     expect(handTemplate('HERO_POWER', false)).toBeNull();
   });
@@ -521,5 +522,42 @@ describe.skipIf(PACK === undefined)('the pack\'s weapon clips', () => {
     secretBirthInto(birth, 1, new THREE.Matrix4()).decompose(new THREE.Vector3(), new THREE.Quaternion(), s3);
     expect(s3.y).toBeLessThan(0.05);
     expect(secretBirthInto(birth, 0.001, new THREE.Matrix4()).equals(new THREE.Matrix4())).toBe(false);
+  });
+});
+
+describe('live card numbers (spell damage, cost, progress)', () => {
+  const none = { power: 0, double: 0, heal: 0, script: 0 };
+  it('adds spell damage to $N and doubles it, between asterisks as the client writes it', () => {
+    expect(liveCardText('Deal $6 damage.', none)).toBe('Deal $6 damage.');
+    expect(liveCardText('Deal $6 damage.', { ...none, power: 2 })).toBe('Deal *8* damage.');
+    expect(liveCardText('Deal $6 damage.', { ...none, power: 1, double: 1 })).toBe('Deal *14* damage.');
+    expect(liveCardText('Restore #4 Health.', { ...none, power: 3 })).toBe('Restore #4 Health.');
+    expect(liveCardText('Restore #4 Health.', { ...none, heal: 1 })).toBe('Restore *8* Health.');
+    expect(cardTextRuns(liveCardText('Deal $6 damage.', { ...none, power: 2 }))[0]?.map(r => r.text)).toEqual(['Deal *8* damage.']);
+  });
+  it('shows a counting card its progress, and nothing once it is not counting', () => {
+    const raw = "If you've cast three spells while holding this, draw 3 cards.@\n<i>({0} left!)</i>@\n<i>(Ready!)</i>";
+    expect(liveCardText(raw, { ...none, script: 2 })).toBe("If you've cast three spells while holding this, draw 3 cards.\n<i>(2 left!)</i>");
+    expect(liveCardText(raw, none)).toBe("If you've cast three spells while holding this, draw 3 cards.");
+    expect(liveCardText('<b>Hero Power</b> Deal $2 damage to the enemy hero.@Deal $2 damage.', none)).toContain('@');
+  });
+  it('colours the cost against the card\'s own', () => {
+    const info = { type: 'SPELL', cardClass: 'MAGE', cost: 4 };
+    const look = (cost: number): string => cardLook({ cardId: 'CS2_029', type: 'SPELL', cost }, info, { ...none, power: 1 });
+    expect(readLook(look(4))).toMatchObject({ cost: 4, baseCost: 4, live: { power: 1, double: 0, heal: 0, script: 0 } });
+    expect([costTone(readLook(look(2))), costTone(readLook(look(4))), costTone(readLook(look(6)))]).toEqual(['buffed', 'plain', 'damaged']);
+    // A look without the live fields (a card in play, an older look) keeps a white gem.
+    expect(costTone(readLook(cardLook({ cardId: 'X', type: 'SPELL', cost: 1 }, info)))).toBe('plain');
+  });
+  it('takes the file spell damage, else adds up the minions spell damage from the card data', () => {
+    const std = stdLook({ CS2_142: { type: 'MINION', spellDamage: 1 }, CS2_029: { type: 'SPELL', cost: 4 } });
+    const minion = (id: number, extra: object = {}): unknown => ({ id, side: 'L', zone: 'PLAY', type: 'MINION', cardId: 'CS2_142', dying: false, silenced: false, ...extra });
+    const player = { deck: 0, mana: 0, used: 0, locked: 0, owed: 0, spell: null };
+    const frame = (spell: unknown): CnFrame => ({
+      cards: [minion(1), minion(2), minion(3, { silenced: true }), minion(4, { side: 'O' })],
+      players: { L: { ...player, spell }, O: player },
+    }) as unknown as CnFrame;
+    expect(sideSpell(frame(null), 'L', std)).toEqual({ power: 2, double: 0, heal: 0 });
+    expect(sideSpell(frame({ power: 5, double: 1, healDouble: 1 }), 'L', std)).toEqual({ power: 5, double: 1, heal: 1 });
   });
 });

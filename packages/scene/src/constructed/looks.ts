@@ -26,6 +26,8 @@ export interface StandardCard {
   rarity?: string;
   /** A legendary minion's dragon (P4t). */
   elite?: boolean;
+  /** A minion's Spell Damage (packs built since 2026-12-17). */
+  spellDamage?: number;
 }
 
 /** P2l's `standard/text.<lang>.json`: a card's text by card id (HearthstoneJSON's markup kept). */

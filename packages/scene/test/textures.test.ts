@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { artUrl, cdnRenderUrl, isCardPicture, isRenderUrl, renderUrls, type PackInfo } from '../src/pack.ts';
+import { artUrl, cdnRenderUrl, isCardPicture, isRenderUrl, manacostRenderUrl, readPack, renderUrls, type PackInfo, type PackRenders } from '../src/pack.ts';
 import { aheadUrls, PRELOAD_STEPS, StepScenes, TEXTURE_CAPACITY, textureUrls } from '../src/scene.ts';
 import { TextureCache, type TextureSource } from '../src/textures.ts';
 import { fixtureReplay } from './fixtures.ts';
@@ -113,6 +113,20 @@ describe('preloading the next steps (AC14)', () => {
     expect(renderUrls(pack, 'BG_NO_RENDER', 'en')[0]).toBe('http://localhost/replay-assets/build/renders/en/BG_NO_RENDER.webp');
     expect(renderUrls({ ...pack, renders: null }, 'BG_OTHER', 'ru')).toEqual([cdnRenderUrl('BG_OTHER')]);
     expect(cdnRenderUrl('BG_OTHER')).toBe('https://cdn.hearthpulse.net/api/card-image/BG_OTHER/thumb.webp');
+  });
+
+  it('the Manacost API draws the missing cards the pack lists it has, before the CDN; none in an older pack', () => {
+    const withApi = { ...pack, renders: { ...(pack.renders as PackRenders), api: new Set(['BG_NO_RENDER', 'BG_PLACEHOLDER', 'TB_BaconUps_080', 'BG_OTHER']) } };
+    expect(renderUrls(withApi, 'BG_NO_RENDER', 'ru')).toEqual([manacostRenderUrl('BG_NO_RENDER'), cdnRenderUrl('BG_NO_RENDER')]);
+    expect(renderUrls(withApi, 'BG_PLACEHOLDER', 'ru')).toEqual([manacostRenderUrl('BG_PLACEHOLDER')]);
+    // The pack's own render comes first and alone with the CDN: the API is not asked for a card the pack has.
+    expect(renderUrls(withApi, 'BG_OTHER', 'ru')).toEqual(['http://localhost/replay-assets/build/renders/ru/BG_OTHER.webp', cdnRenderUrl('BG_OTHER')]);
+    expect(manacostRenderUrl('BG_NO_RENDER')).toBe('https://api.hs-manacost.ru/v1/renders/BG_NO_RENDER/normal_512.webp');
+    expect(manacostRenderUrl('TB_BaconUps_080')).toBe('https://api.hs-manacost.ru/v1/renders/TB_BaconUps_080/golden_512.webp');
+    expect(manacostRenderUrl('BG19_010_G')).toBe('https://api.hs-manacost.ru/v1/renders/BG19_010_G/golden_512.webp');
+    expect(isRenderUrl(pack, manacostRenderUrl('BG_A'))).toBe(true);
+    expect(readPack('http://localhost/b/', { renders: { pattern: 'renders/{lang}/{cardId}.webp', api: { cards: ['BG_A', 7] } } }, 'http://localhost/').renders?.api)
+      .toEqual(new Set(['BG_A']));
   });
 
   it('a card the CDN has only a placeholder for gets no CDN address: the stand-in at once (QA P2c Q3)', () => {

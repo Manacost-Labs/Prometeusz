@@ -39,15 +39,49 @@ const byPosition = (a: CnCard, b: CnCard): number => a.position - b.position || 
  * A card's look on P2l's table (`Obj.look`): `type|class|rarity|cost|elite` from the frame and `standard/cards.json`
  * (the frame's own cost: what the card costs now). Read back by `readLook`.
  */
-export function cardLook(card: Pick<CnCard, 'cardId' | 'type' | 'cost'>, info: StdCardInfo | undefined): string {
-  return [card.type || info?.type || '', info?.cardClass ?? '', info?.rarity ?? '', String(card.cost), info?.elite === true ? '1' : ''].join('|');
+export function cardLook(card: Pick<CnCard, 'cardId' | 'type' | 'cost'>, info: StdCardInfo | undefined, live?: LiveText): string {
+  const look = [card.type || info?.type || '', info?.cardClass ?? '', info?.rarity ?? '', String(card.cost), info?.elite === true ? '1' : ''];
+  // A card in our hand or offered: what its text and cost gem show changes with the game (P4: live numbers).
+  if (live) look.push(typeof info?.cost === 'number' ? String(info.cost) : '', String(live.power), String(live.double), String(live.heal), String(live.script));
+  return look.join('|');
 }
 
-export interface CardLook { type: string; cardClass: string; rarity: string; cost: number; elite: boolean }
+/**
+ * What changes a face-up card's text as the client shows it: the spell damage its `$N` gets (`power`, doubled
+ * `double` times), how often its healing `#N` is doubled (`heal`) and the progress number (`script`) of its
+ * "@ <i>({0} left!)</i>" part (TAG_SCRIPT_DATA_NUM_1; 0 hides the part).
+ */
+export interface LiveText { power: number; double: number; heal: number; script: number }
+
+export interface CardLook {
+  type: string; cardClass: string; rarity: string; cost: number; elite: boolean;
+  /** The card's own cost, null when not known (the gem stays white). */
+  baseCost: number | null;
+  live: LiveText;
+}
 
 export function readLook(look: string | undefined): CardLook {
-  const [type = '', cardClass = '', rarity = '', cost = '0', elite = ''] = (look ?? '').split('|');
-  return { type, cardClass, rarity, cost: Number(cost) || 0, elite: elite === '1' };
+  const [type = '', cardClass = '', rarity = '', cost = '0', elite = '', base = '', power = '0', double = '0', heal = '0', script = '0'] = (look ?? '').split('|');
+  const int = (v: string): number => Number(v) || 0;
+  return {
+    type, cardClass, rarity, cost: int(cost), elite: elite === '1', baseCost: base === '' ? null : int(base),
+    live: { power: int(power), double: int(double), heal: int(heal), script: int(script) },
+  };
+}
+
+/**
+ * A side's spell damage tags: the file's (`CnPlayer.spell`, a file with `liveText`), else the Spell Damage of its
+ * minions in play that are not silenced, from the card data (no doubling: older files do not say).
+ */
+export function sideSpell(frame: CnFrame, side: CnSide, std: StdLook): Omit<LiveText, 'script'> {
+  const tags = frame.players[side].spell;
+  if (tags) return { power: tags.power, double: tags.double, heal: tags.healDouble };
+  let power = 0;
+  for (const c of frame.cards) {
+    if (c.side !== side || c.zone !== 'PLAY' || c.dying || c.silenced || c.type !== 'MINION') continue;
+    power += std.card(c.cardId)?.spellDamage ?? 0;
+  }
+  return { power, double: 0, heal: 0 };
 }
 
 /**
@@ -136,6 +170,8 @@ export function snapshotStandard(frame: CnFrame, ctx: CnContext, std: StdLook): 
   // Our hand; in the mulligan its offer stands large in a row, the cards sent back crossed out.
   const hand = of('L', 'HAND');
   const us = frame.players.L;
+  const spell = sideSpell(frame, 'L', std);
+  const handLook = (c: CnCard): string => cardLook(c, c.cardId ? std.card(c.cardId) : undefined, { ...spell, script: c.script1 });
   const available = Math.max(0, us.mana - us.used - us.locked);
   if (frame.mulligan && frame.kind === 'Mulligan') {
     const row = hand.filter(c => !isCoin(c.cardId));
@@ -144,7 +180,7 @@ export function snapshotStandard(frame: CnFrame, ctx: CnContext, std: StdLook): 
     const received = new Set(offer?.stage === 'deal' ? offer.received : []);
     row.forEach((c, i) => {
       const at = stdMulligan(i, row.length);
-      put({ ...cardObj(c, 'choice', at, STD_MULLIGAN_SCALE, cards), used: received.has(c.id), look: looked(c) });
+      put({ ...cardObj(c, 'choice', at, STD_MULLIGAN_SCALE, cards), used: received.has(c.id), look: handLook(c) });
       if (replaced.has(c.id)) put({ ...blank(STD_KEYS.mark(c.id), 'cnScreen', [at[0], at[1] + 0.3, at[2]], STD_MULLIGAN_SCALE), side: 'L' });
     });
     put({ ...blank(STD_KEYS.banner, 'cnScreen', STD.banner, 1), side: 'L' });
@@ -153,7 +189,7 @@ export function snapshotStandard(frame: CnFrame, ctx: CnContext, std: StdLook): 
     const ours = frame.active === 'L' && !frame.mulligan && frame.kind !== 'End';
     hand.forEach((c, i) => {
       const { pos, rot } = stdHandPlace(i, hand.length);
-      put({ ...cardObj(c, 'hand', pos, STD.handScale, cards), rot, used: ours && c.cost <= available, look: looked(c) });
+      put({ ...cardObj(c, 'hand', pos, STD.handScale, cards), rot, used: ours && c.cost <= available, look: handLook(c) });
     });
   }
 
@@ -172,7 +208,8 @@ export function snapshotStandard(frame: CnFrame, ctx: CnContext, std: StdLook): 
       const info = std.card(id);
       put({
         ...blank(KEYS.choice(frame.index, i), 'choice', at, cardScale(at, DISCOVER.cardPx) * 2 / STD_CARD_W), side: 'L', cardId: id,
-        used: choice.picked.includes(id), look: cardLook({ cardId: id, type: info?.type ?? '', cost: 0 }, info),
+        // An offered card is not in the file: its own cost, our spell damage.
+        used: choice.picked.includes(id), look: cardLook({ cardId: id, type: info?.type ?? '', cost: info?.cost ?? 0 }, info, { ...spell, script: 0 }),
       });
     });
     put(blank(KEYS.choiceBanner(frame.index), 'screen', [-7.755752, 4.371788, -1.8], 1));
@@ -235,6 +272,8 @@ export function stdLook(cards: StandardCards): StdLook {
       if (!c) return undefined;
       return {
         ...(typeof c.type === 'string' && { type: c.type }),
+        ...(typeof c.cost === 'number' && { cost: c.cost }),
+        ...(typeof c.spellDamage === 'number' && c.spellDamage > 0 && { spellDamage: c.spellDamage }),
         ...(typeof c.cardClass === 'string' && { cardClass: c.cardClass }),
         ...(typeof c.rarity === 'string' && { rarity: c.rarity }),
         ...(Array.isArray(c.mechanics) && { mechanics: c.mechanics }),

@@ -162,6 +162,12 @@ export interface ReplayHeaderJson {
      * can be read; absent in an older file, whose minions never sleep. A value of another form is left out.
      */
     minionSleep?: boolean;
+    /**
+     * Constructed: the events carry a player's spell damage and doubling tags and a hand card's script data
+     * (Hearthpulse, written since 2026-12-17), read as `CnPlayer.spell` and `CnCard.script1`/`script2`; absent in an
+     * older file. A value of another form is left out.
+     */
+    liveText?: boolean;
     [key: string]: unknown;
   };
 }
@@ -217,6 +223,12 @@ export interface CnCard extends BgCard {
   /** A quest's or questline's QUEST_PROGRESS and QUEST_PROGRESS_TOTAL (0 when the file does not have them). */
   questProgress: number;
   questTotal: number;
+  /**
+   * A face-up card in our hand: its TAG_SCRIPT_DATA_NUM_1 and _2, the numbers the game puts in its text's `{0}` and
+   * `{1}` (a counter, a growing damage). 0 in a file without `liveText`, and in any other zone.
+   */
+  script1: number;
+  script2: number;
   /** A card back in the opponent's hand: how it got there as the player saw it (`start`, `drawn`, `created`, …); else ''. */
   origin: string;
   /** The player turn it entered its zone (0: the opening hand and the mulligan). */
@@ -235,6 +247,12 @@ export interface CnPlayer {
   locked: number;
   /** OVERLOAD_OWED: crystals to lock next turn. */
   owed: number;
+  /**
+   * The spell damage a spell's `$N` gets (CURRENT_SPELLPOWER), how often it is doubled (SPELLPOWER_DOUBLE) and how
+   * often a spell's healing `#N` is (HEALING_DOUBLE + SPELL_HEALING_DOUBLE). Null in a file without `liveText`: a
+   * reader may add up its minions' spell damage from the card data.
+   */
+  spell: { power: number; double: number; healDouble: number } | null;
 }
 
 /** Our mulligan, by replay ids of our hand: the offer (the Coin left out), what went back and what came instead. */

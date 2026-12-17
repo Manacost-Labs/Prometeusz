@@ -50,6 +50,10 @@ format version. So is `deitySigils` (a boolean, else left out): `true` in a file
 when the game shows one (Hearthpulse since 2026-12-09, with the Battlegrounds events), so that no sigil line there
 means no medallion; absent in an older file, which cannot tell. `minionSleep` (a boolean, else left out) is the same
 for a Constructed file: `true` when its events carry the tags of a minion's sleep (`CnCard.asleep` below).
+`liveText` (a boolean, else left out) likewise: `true` when the events carry the player's `CURRENT_SPELLPOWER`,
+`SPELLPOWER_DOUBLE`, `HEALING_DOUBLE`, `SPELL_HEALING_DOUBLE` and a hand card's `TAG_SCRIPT_DATA_NUM_1` / `_2`. Only
+then does `CnPlayer.spell` hold `{ power, double, healDouble }` (else null: the scene sums the Spell Damage of the
+side's minions from card data) and a hand card `script1` / `script2` (a card's progress, the `{0}` of its text).
 
 ## Constructed (P4r)
 

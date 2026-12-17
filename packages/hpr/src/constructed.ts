@@ -47,11 +47,13 @@ export function isCoin(cardId: string): boolean {
 /** How to read a file: `sleep` when its summary has `minionSleep` (its events carry a minion's sleep tags). */
 export interface FoldOptions {
   sleep?: boolean;
+  /** The summary has `liveText`: the players' spell damage tags are read (else `CnPlayer.spell` is null). */
+  live?: boolean;
 }
 
 /** Folds the event lines of a Constructed file into steps; `cut` when a ceiling stopped it. */
 export function foldConstructed(lines: readonly string[], options: FoldOptions = {}): { steps: CnStep[]; cut: boolean } {
-  return new ConstructedFolder(options.sleep === true).run(lines);
+  return new ConstructedFolder(options.sleep === true, options.live === true).run(lines);
 }
 
 /**
@@ -71,9 +73,12 @@ function asleep(card: CardState): boolean {
 class ConstructedFolder {
   /** The file writes a minion's sleep tags (`FoldOptions.sleep`). */
   private readonly sleep: boolean;
+  /** The file writes the players' spell damage tags (`FoldOptions.live`). */
+  private readonly live: boolean;
 
-  constructor(sleep: boolean) {
+  constructor(sleep: boolean, live: boolean) {
     this.sleep = sleep;
+    this.live = live;
   }
 
   /** Every card met, the graveyard's too (a play's actor is there by the end of its step). */
@@ -465,6 +470,9 @@ class ConstructedFolder {
       used: tag('RESOURCES_USED'),
       locked: tag('OVERLOAD_LOCKED'),
       owed: tag('OVERLOAD_OWED'),
+      spell: this.live
+        ? { power: tag('CURRENT_SPELLPOWER'), double: tag('SPELLPOWER_DOUBLE'), healDouble: tag('HEALING_DOUBLE') + tag('SPELL_HEALING_DOUBLE') }
+        : null,
     };
   }
 
@@ -515,6 +523,8 @@ function toCard(card: CardState, sleep: boolean): CnCard {
     asleep: sleep && asleep(card),
     questProgress: tag('QUEST_PROGRESS'),
     questTotal: tag('QUEST_PROGRESS_TOTAL'),
+    script1: card.zone === 'HAND' ? tag('TAG_SCRIPT_DATA_NUM_1') : 0,
+    script2: card.zone === 'HAND' ? tag('TAG_SCRIPT_DATA_NUM_2') : 0,
     origin: card.origin,
     entered: Math.max(0, card.entered),
   };

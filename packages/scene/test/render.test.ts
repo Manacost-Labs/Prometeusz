@@ -142,6 +142,40 @@ describe('the actors fit their stat numbers to the gem (QA Q3, repeat check)', (
   });
 });
 
+describe('a hand card shows its live stats over the render (owner 17.12)', () => {
+  const gem = new THREE.Texture();
+  const ctx = (): ActorContext => ({ ...context(), image: (key) => (key.startsWith('minion.') ? gem : null) });
+  const shown = (root: THREE.Object3D): { digits: number; gems: number } => {
+    let gems = 0;
+    root.traverse((ob) => {
+      const m = (ob as Partial<THREE.Mesh>).material;
+      if (ob.visible && m instanceof THREE.ShaderMaterial && m.uniforms.map?.value === gem) gems++;
+    });
+    return { digits: digitMeshes(root).filter((m) => m.visible).length, gems };
+  };
+  const card = { ...(all('hand')[0] as Obj), cardId: 'BG_TEST', attack: 3, health: 2 };
+
+  it('as printed: no gems over the render', () => {
+    const a = createActor('hand', ctx());
+    a.apply({ ...card, attackTone: 'plain', healthTone: 'plain' });
+    expect(shown(a.root)).toEqual({ digits: 0, gems: 0 });
+  });
+
+  it('a buffed attack: its gem and number; the health stays the render\'s', () => {
+    const a = createActor('hand', ctx());
+    a.apply({ ...card, attack: 7, attackTone: 'buffed', healthTone: 'plain' });
+    expect(shown(a.root)).toEqual({ digits: 1, gems: 1 });
+    a.apply({ ...card, attack: 7, health: 9, attackTone: 'buffed', healthTone: 'buffed' });
+    expect(shown(a.root)).toEqual({ digits: 2, gems: 2 });
+  });
+
+  it('a card back gets none', () => {
+    const a = createActor('hand', ctx());
+    a.apply({ ...card, cardId: '', attack: 7, attackTone: 'buffed' });
+    expect(shown(a.root).gems).toBe(0);
+  });
+});
+
 describe('the word of the partner mark (review m9, QA)', () => {
   it("the player's string when given, else ours by lang", () => {
     expect(partnerWord({ partner: 'Teammate' }, 'ru')).toBe('Teammate');
