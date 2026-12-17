@@ -6,7 +6,7 @@ import { loadStandardCards, namesOf } from '../src/load/pack.ts';
 import type { Fetch } from '../src/load/source.ts';
 import { replayView } from '../src/player/view.ts';
 import { matchLine, segmentsOfConstructed } from '../src/ui/constructed.ts';
-import { turnsOf, turnTarget, whereOf } from '../src/ui/segments.ts';
+import { turnsOf, turnTarget, whereOf, whereTinyOf } from '../src/ui/segments.ts';
 import { fixture } from './fixtures.ts';
 
 function constructed(text: string): CnReplay {
@@ -54,6 +54,9 @@ describe('a Constructed game in the player', () => {
       'Муллиган', 'Ход 1 · Ход соперника', 'Ход 1 · Ваш ход', 'Ход 2 · Ход соперника', 'Ход 2 · Ваш ход', 'Конец игры · Победа',
     ]);
     expect(whereOf(segmentsOfConstructed(frames, en, name)[2], en, false)).toBe('Turn 1 · Your turn');
+    // The app's narrow bar: the turn's number alone, or the phase's word.
+    expect(segments.map(s => whereTinyOf(s, ru))).toEqual(['Муллиган', 'Ход 1', 'Ход 1', 'Ход 2', 'Ход 2', 'Конец игры']);
+    expect(whereTinyOf(undefined, ru)).toBe('');
   });
 
   it('captions: the mulligan, plays of both sides, an attack, the end', () => {

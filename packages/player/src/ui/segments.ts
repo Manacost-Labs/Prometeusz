@@ -195,6 +195,19 @@ export function whereOf(segment: Segment | undefined, t: Texts, short: boolean):
   }
 }
 
+/** The shortest line of where the step is, for a panel with almost no room: "Ход 5", or the phase's one word. */
+export function whereTinyOf(segment: Segment | undefined, t: Texts): string {
+  if (!segment) return '';
+  switch (segment.phase) {
+    case 'Start': return t.t('Player.Phase.Start');
+    case 'Mulligan': return t.t('Player.Phase.Mulligan');
+    case 'End': return t.t('Player.Phase.End');
+    case 'Turn':
+    case 'Shop':
+    case 'Combat': return t.t('Player.Turns.Turn', segment.turn);
+  }
+}
+
 /** The word of a result: a combat's, or a Constructed game's at its end. */
 export function resultKey(result: Segment['result']): 'Match.Action.Won' | 'Match.Action.Lost' | 'Match.Action.Tied' {
   return result === 'WIN' ? 'Match.Action.Won' : result === 'LOSS' ? 'Match.Action.Lost' : 'Match.Action.Tied';

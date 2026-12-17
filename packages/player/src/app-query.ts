@@ -14,6 +14,8 @@ export interface AppQuery {
   startStep: number;
   /** `?embed=app`: the player inside the Hearthpulse app's page, its controls in the host's theme. */
   embed: boolean;
+  /** `?turnlist=0`: the host shows its own list of turns, so the panel hides its line of the turn and the list. */
+  turnList: boolean;
   /** The host's theme from the address (`?bg=…&accent=…`); only the valid tokens. */
   theme: ThemeTokens;
 }
@@ -107,6 +109,7 @@ export function readAppQuery(href: string): AppQuery {
     autoplay: params.get('autoplay') === '1',
     startStep: stepOf(params.get('step')),
     embed: params.get('embed') === 'app',
+    turnList: params.get('turnlist') !== '0',
     theme: themeOf(name => params.get(name)),
   };
 }

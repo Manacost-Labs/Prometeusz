@@ -82,6 +82,8 @@ export interface PanelView {
   /** "Ход 4 · Бой · соперник: …" and, for the narrow layout, "Ход 4 · Бой". */
   where: string;
   whereShort: string;
+  /** "Ход 4": what the app's embed shows when its line has almost no room (`.hp-where__tiny`). */
+  whereTiny?: string;
   fullscreen: boolean;
 }
 
@@ -111,6 +113,7 @@ export class Panel {
   private readonly speedCycle: HTMLButtonElement;
   private readonly where: HTMLButtonElement;
   private readonly whereText: HTMLElement;
+  private readonly whereTiny: HTMLElement;
   private readonly marksButton: HTMLButtonElement;
   private readonly soundButton: HTMLButtonElement;
   private readonly volume: HTMLInputElement;
@@ -188,10 +191,15 @@ export class Panel {
     this.where.setAttribute('aria-expanded', 'false');
     this.whereText = doc.createElement('span');
     this.whereText.className = 'hp-where__text';
+    // The embed's narrow line shows this instead (a container query of `.hp-info`); hidden from a reader, who
+    // hears the full line.
+    this.whereTiny = doc.createElement('span');
+    this.whereTiny.className = 'hp-where__tiny';
+    this.whereTiny.setAttribute('aria-hidden', 'true');
     const whereHint = doc.createElement('span');
     whereHint.className = 'hp-sr';
     whereHint.textContent = ` — ${t.t('Player.Control.Turns')}`;
-    this.where.append(this.whereText, whereHint, icon(doc, mdiChevronDown, 18, 'hp-where__caret'));
+    this.where.append(this.whereText, this.whereTiny, whereHint, icon(doc, mdiChevronDown, 18, 'hp-where__caret'));
     this.where.addEventListener('click', () => { if (this.turnsOpen) this.closePopover(); else this.openTurns(); });
     this.backs = [segmentBack, stepBack, turnBack];
     this.forwards = [stepForward, segmentForward, turnForward];
@@ -322,6 +330,8 @@ export class Panel {
     const narrow = view.mode === 'narrow';
     const where = narrow ? view.whereShort : view.where;
     if (this.whereText.textContent !== where) this.whereText.textContent = where;
+    const tiny = view.whereTiny ?? view.whereShort;
+    if (this.whereTiny.textContent !== tiny) this.whereTiny.textContent = tiny;
     this.caption.textContent = narrow ? view.caption.actionNarrow : view.caption.action;
     this.caption.title = view.caption.line;
     this.position.textContent = narrow ? view.caption.positionShort : view.caption.stepPosition;

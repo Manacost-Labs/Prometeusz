@@ -7,7 +7,7 @@ import { texts } from '../src/i18n/index.ts';
 import { faster, slower, cycle } from '../src/player/speed.ts';
 import { captionOf, nameResolver } from '../src/ui/caption.ts';
 import {
-  eliminationsOf, readyTurnsOf, segmentsOf, segmentTarget, timelineValueText, turnsOf, turnTarget, whereOf, type Segment,
+  eliminationsOf, readyTurnsOf, segmentsOf, segmentTarget, timelineValueText, turnsOf, turnTarget, whereOf, whereTinyOf, type Segment,
 } from '../src/ui/segments.ts';
 import { replayOf } from './fixtures.ts';
 
@@ -222,6 +222,8 @@ describe('turns (P4p)', () => {
     expect(whereOf(shop, ruT, false)).toBe(`Ход ${shop.turn} · Таверна · соперник: ${shop.opponent ?? ''}`);
     expect(whereOf(combat, enT, false)).toBe(`Turn ${combat.turn} · Combat · vs ${combat.opponent ?? ''}`);
     expect(whereOf(combat, ruT, true)).toBe(`Ход ${combat.turn} · Бой`);
+    expect(whereTinyOf(combat, ruT)).toBe(`Ход ${combat.turn}`);
+    expect(whereTinyOf(segments[0], ruT)).toBe('Выбор героя');
     expect(whereOf(segments[0], ruT, false)).toBe('Выбор героя');
     expect(whereOf(segments.at(-1), ruT, false)).toBe(`Конец игры · ${ruT.place(fifth[last]?.place ?? 0)} место`);
   });

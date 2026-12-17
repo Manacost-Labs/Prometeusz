@@ -17,8 +17,15 @@ describe('readAppQuery', () => {
       autoplay: false,
       startStep: 0,
       embed: false,
+      turnList: true,
       theme: {},
     });
+  });
+
+  it('turnlist=0 hides the panel\'s list of turns; any other value keeps it', () => {
+    expect(readAppQuery(`${page}?embed=app&turnlist=0`).turnList).toBe(false);
+    expect(readAppQuery(`${page}?turnlist=1`).turnList).toBe(true);
+    expect(readAppQuery(`${page}?turnlist=no`).turnList).toBe(true);
   });
 
   it('reads every parameter', () => {

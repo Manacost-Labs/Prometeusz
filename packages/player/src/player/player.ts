@@ -10,7 +10,7 @@ import { icon, mdiAlertOutline, mdiClose, mdiFileUploadOutline } from '../ui/ico
 import { commandOf, isTextField, type Command } from '../ui/keys.ts';
 import { HoverPreview, previewSources } from '../ui/preview.ts';
 import { CardTeller, type HostCard } from '../ui/host-card.ts';
-import { readyTurnsOf, segmentAt, segmentTarget, timelineValueText, turnTarget, whereOf, type Segment, type Turn } from '../ui/segments.ts';
+import { readyTurnsOf, segmentAt, segmentTarget, timelineValueText, turnTarget, whereOf, whereTinyOf, type Segment, type Turn } from '../ui/segments.ts';
 import { errorCard, errorView, stateCard, type ErrorAction } from '../ui/states.ts';
 import { PreviewFollow } from '../ui/preview-follow.ts';
 import { Playback, realClock, type PlaybackState } from './playback.ts';
@@ -724,7 +724,8 @@ class Player {
     panel.update({
       step: state.step, count: view.count, playing: state.playing, atEnd: playback.atEnd, speed: state.speed,
       marks: this.marks, muted: this.sound.muted, volume: this.sound.volume, caption, valueText: timelineValueText(caption.spoken, this.segments, state.step), mode: this.mode,
-      where: whereOf(segment, this.t, false), whereShort: whereOf(segment, this.t, true), fullscreen: this.isFullscreen(),
+      where: whereOf(segment, this.t, false), whereShort: whereOf(segment, this.t, true),
+      whereTiny: whereTinyOf(segment, this.t), fullscreen: this.isFullscreen(),
     });
     this.canvas.setAttribute('aria-label', this.t.t('Player.Scene.Name', caption.line));
     if (state.step !== this.toldStep) {

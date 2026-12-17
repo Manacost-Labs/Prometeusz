@@ -391,6 +391,88 @@ test('app.html?embed=app at 1000 and 900 wide and in a short window: nothing ove
   expect(consoleErrors).toEqual([]);
 });
 
+/** What the line of the turn shows: hidden, or its one visible text, whole (not cut), and the box's width. */
+async function whereShown(page: Page): Promise<{ shown: boolean; text: string; whole: boolean; width: number }> {
+  return page.evaluate(() => {
+    const where = document.querySelector<HTMLElement>('.hp-where');
+    const box = where?.getBoundingClientRect();
+    if (!where || !box || box.width === 0 || getComputedStyle(where).display === 'none') {
+      return { shown: false, text: '', whole: true, width: 0 };
+    }
+    const span = [...where.querySelectorAll<HTMLElement>('.hp-where__text, .hp-where__tiny')]
+      .find(el => getComputedStyle(el).display !== 'none' && el.getBoundingClientRect().width > 0);
+    return {
+      shown: true,
+      text: span?.textContent ?? '',
+      whole: span !== undefined && span.scrollWidth <= span.clientWidth + 1,
+      width: Math.round(box.width),
+    };
+  });
+}
+
+test('app.html?embed=app: the line of the turn is whole or «Ход N» by the room, never an empty box', async ({ page }) => {
+  // 670: the board in the app's 1000 px window; 1000 and 1400: the board alone.
+  for (const [width, short] of [[670, true], [1000, false], [1400, false]] as const) {
+    await page.setViewportSize({ width, height: 700 });
+    await page.goto(`/app.html?src=${fixture}&embed=app&${graphite}&step=8`);
+    await page.locator(`${ready}[data-step="8"]`).waitFor();
+    const where = await whereShown(page);
+    expect(where.shown, `${String(width)}: shown`).toBe(true);
+    expect(where.whole, `${String(width)}: whole`).toBe(true);
+    if (short) expect(where.text).toMatch(/^Ход \d+$/);
+    else expect(where.text).toMatch(/^Ход \d+ · (Ваш ход|Ход соперника)$/);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
+    if (embedShots && width === 1000) await page.screenshot({ path: resolve(embedShots, 'embed-turn-1000.png'), animations: 'disabled' });
+    if (embedShots && width === 670) await page.screenshot({ path: resolve(embedShots, 'embed-turn-670.png'), animations: 'disabled' });
+    // The list still opens from it.
+    await page.locator('.hp-where').click();
+    await expect(page.getByRole('dialog', { name: 'Ходы' })).toBeVisible();
+    await page.keyboard.press('Escape');
+  }
+  // Every width between: a text, or no box at all.
+  for (let width = 520; width <= 1400; width += 20) {
+    await page.setViewportSize({ width, height: 700 });
+    await page.waitForTimeout(30);
+    const where = await whereShown(page);
+    if (where.shown) {
+      expect(where.text, `${String(width)}: text`).not.toBe('');
+      expect(where.whole || where.width > 120, `${String(width)}: readable`).toBe(true);
+    }
+  }
+  // No room at all (a host squeezing the line): the box goes, with its caret.
+  await page.setViewportSize({ width: 670, height: 700 });
+  await page.locator('.hp-info').evaluate(el => { el.style.maxWidth = '60px'; });
+  expect((await whereShown(page)).shown).toBe(false);
+  expect(consoleErrors).toEqual([]);
+});
+
+test('app.html?embed=app&turnlist=0: no line of the turn and no list; the turn\'s arrows and keys stay', async ({ page }) => {
+  for (const width of [1000, 1400]) {
+    await page.setViewportSize({ width, height: 700 });
+    await page.goto(`/app.html?src=${fixture}&embed=app&${graphite}&turnlist=0`);
+    await page.locator(`${ready}[data-step="0"]`).waitFor();
+    await expect(page.locator('.hp-where')).toBeHidden();
+    await expect(page.getByRole('dialog', { name: 'Ходы' })).toBeHidden();
+    // The bar is still one row (one middle line) and nothing overflows.
+    const rows = await page.locator('.hp-transport, .hp-info, .hp-tools').evaluateAll(list =>
+      list.map(el => Math.round(el.getBoundingClientRect().top + el.getBoundingClientRect().height / 2)));
+    expect(new Set(rows).size, `${String(width)}: one row`).toBe(1);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
+    const player = page.locator('.hp-player');
+    await page.keyboard.press('ArrowDown');
+    await expect(player).not.toHaveAttribute('data-step', '0');
+    await page.getByRole('button', { name: 'Предыдущий ход' }).click();
+    await expect(player).toHaveAttribute('data-step', '0');
+    await expect(page.locator('.hp-caption')).not.toBeEmpty();
+    if (embedShots && width === 1000) await page.screenshot({ path: resolve(embedShots, 'embed-turnlist-0-1000.png'), animations: 'disabled' });
+  }
+  // By default the line and its list are there.
+  await page.goto(`/app.html?src=${fixture}&embed=app&${graphite}`);
+  await page.locator(`${ready}[data-step="0"]`).waitFor();
+  await expect(page.locator('.hp-where')).toBeVisible();
+  expect(consoleErrors).toEqual([]);
+});
+
 test('P4r: English', async ({ page }) => {
   await page.goto(`/?src=${fixture}&lang=en`);
   await page.locator(`${ready}[data-step="0"]`).waitFor();

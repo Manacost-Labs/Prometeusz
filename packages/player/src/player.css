@@ -1292,7 +1292,7 @@ html[data-hp-embed="app"] .hp-player[data-mode="narrow"] .hp-panel {
 
 html[data-hp-embed="app"] .hp-where {
   flex: 0 0 auto;
-  width: min(240px, 45%);
+  width: min(240px, 55%);
   max-width: none;
   height: 32px;
   font-size: 13px;
@@ -1301,6 +1301,65 @@ html[data-hp-embed="app"] .hp-where {
 html[data-hp-embed="app"] .hp-where__text {
   flex: 1 1 auto;
   text-align: left;
+}
+
+/* The line of the turn by the room the app's bar leaves it: the full line; «Ход 5» on its own; nothing at all (never an
+   empty box with a caret). `.hp-info` is a container, so the board's width, not the window's, decides. */
+html[data-hp-embed="app"] .hp-info {
+  container: hp-info / inline-size;
+}
+
+.hp-where__tiny {
+  display: none;
+}
+
+@container hp-info (max-width: 300px) {
+  html[data-hp-embed="app"] .hp-where {
+    flex: 0 1 auto;
+    width: auto;
+    max-width: 100%;
+    padding: 0 4px 0 8px;
+  }
+
+  html[data-hp-embed="app"] .hp-where__text {
+    display: none;
+  }
+
+  html[data-hp-embed="app"] .hp-where__tiny {
+    display: block;
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+}
+
+@container hp-info (max-width: 76px) {
+  html[data-hp-embed="app"] .hp-where {
+    display: none;
+  }
+}
+
+/* A narrow bar (the board under about 760 px): the speed is one button that cycles and the volume goes (its toggle
+   stays), so the line of the turn keeps room for «Ход 5». */
+@media (max-width: 760px) {
+  html[data-hp-embed="app"] .hp-player:not([data-mode="narrow"]) .hp-speed {
+    display: none;
+  }
+
+  html[data-hp-embed="app"] .hp-player:not([data-mode="narrow"]) .hp-speed-cycle {
+    display: inline-flex;
+    grid-area: sp;
+  }
+
+  html[data-hp-embed="app"] .hp-player:not([data-mode="narrow"]) .hp-volume {
+    display: none;
+  }
+}
+
+/* `?turnlist=0`: the host has its own list of turns; the panel keeps only its arrows. */
+html[data-hp-turnlist="off"] .hp-where {
+  display: none;
 }
 
 html[data-hp-embed="app"] .hp-caption {

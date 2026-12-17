@@ -18,6 +18,8 @@ import { createScene } from './scene/index.ts';
 //   ?cdn=<path/>     a host path that serves the card pictures itself (else the CDN)
 
 //   ?embed=app       inside the app's page: compact controls in the host's theme (Graphite by default)
+//   ?turnlist=0      the host lists the turns itself: no line of the turn and no list of turns in the panel
+//                    (the turn's arrows and keys stay); default 1
 //   ?bg= &surface= &border= &text= &muted= &accent= &accentText= &radius=
 //                    the host's theme: colours (#hex or rgb()), radius in px 0..16; everything but the board
 // The host may send (WebView2 `PostWebMessageAsJson`/`AsString`, a same-origin parent's postMessage, or
@@ -36,6 +38,7 @@ const html = document.documentElement;
 html.lang = query.lang;
 document.title = query.lang === 'en' ? 'Hearthpulse — replay' : 'Hearthpulse — повтор';
 if (query.embed) html.dataset['hpEmbed'] = 'app';
+if (!query.turnList) html.dataset['hpTurnlist'] = 'off';
 const applied = new Set<string>();
 const applyTheme = (theme: ThemeTokens): void => {
   const vars = themeVariables(theme);

@@ -78,6 +78,7 @@ serves it on 127.0.0.1 together with the pack and the replay, and opens the page
 | `step` | the step to open on, from 0 | 0 |
 | `autoplay` | `1` plays at once | off |
 | `cdn` | a folder that serves the card pictures | the CDN |
+| `turnlist` | `0` hides the panel's line of the turn and its list of turns (a host that lists the turns itself); the turn's arrows and keys stay | `1`: shown |
 
 Every address must be of the page's own host; an address of another origin, or a folder with `..`, is ignored
 (`src/app-query.ts`), so a link cannot make the page load from elsewhere.
@@ -102,6 +103,11 @@ controls in the order previous turn, step back, play/pause, step forward, next t
 shortcuts, full screen; a thin timeline (hover names the turn, a click goes there); the step's action on one line (the
 whole line in its tooltip); the rights line in one small line (its whole text in its tooltip). Sizes are fixed, so
 nothing moves while it plays. Keys: ←/→ a step, Shift+←/→ or ↑/↓ a turn, Space, Home/End, 1/2/4, F, ?.
+
+The line of the turn (it opens the list of turns) fits the room the bar leaves it: the whole line («Ход 5 · Ход
+соперника»), with less room the turn alone («Ход 5», or «Муллиган», «Конец игры»), with almost none no box at all.
+Under 760 px wide the speed is one button that cycles ×1 → ×2 → ×4 and the volume slider goes (the sound's toggle
+stays), so a 670 px board (the app's 1000 px window) still shows «Ход 5». `?turnlist=0` hides the line and the list.
 
 The host's theme colours everything outside the board (the board stays the game's art); a token not given is
 Graphite, the app's own. In the address (`#` as `%23`, or a bare hex):
