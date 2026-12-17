@@ -438,8 +438,12 @@ export class SceneView {
     this.root.add(this.probes);
   }
 
-  /** Compiles every shader program now (the probes' too, built here unless `probe` did); the probes stay hidden. */
-  warmUp(probes: readonly Obj[]): void {
+  /**
+   * Compiles every shader program now (the probes' too, built here unless `probe` did); the probes stay hidden. The
+   * programs compile side by side (`compileAsync`, KHR_parallel_shader_compile): the page no longer waits for the driver
+   * one program after another (≈ 0.1 s of a replay's open on a GPU).
+   */
+  async warmUp(probes: readonly Obj[]): Promise<void> {
     if (this.probed !== probes) this.probe(probes);
     this.probes.visible = true;
     // compile() skips hidden objects: both boards, the glow and a coin are shown for it.
@@ -458,11 +462,11 @@ export class SceneView {
       this.renderer.render(this.scene, this.camera);
       this.renderer.setRenderTarget(null);
     };
-    this.renderer.compile(this.scene, this.camera);
+    await this.renderer.compileAsync(this.scene, this.camera);
     drawOff();
     // A fading actor's opaque materials turn transparent, another program variant in three.js: compile those too.
     for (const [i, a] of this.warm.entries()) a.apply({ ...(this.probed[i] as Obj), alpha: 0.5 });
-    this.renderer.compile(this.scene, this.camera);
+    await this.renderer.compileAsync(this.scene, this.camera);
     this.crossfade.warm(this.renderer, off);
     drawOff();
     off.dispose();

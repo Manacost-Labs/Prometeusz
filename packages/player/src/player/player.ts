@@ -270,14 +270,14 @@ class Player {
     // The scene's first files beside cards.json, now that the scene will be made.
     prefetchScene(pack.value, fetch, this.doc.baseURI);
 
-    const cards = await cardsTask;
-    if (run !== this.loadRun) return;
     // A Constructed game's cards: P2l's standard/cards.json when the pack has it (names, portraits, stats; P4r), and the
-    // cards' text in the player's language (the hand cards on P2l's table, P4t), side by side.
+    // cards' text in the player's language (the hand cards on P2l's table, P4t), side by side and beside cards.json (they
+    // waited for it before: a round trip more on the site's CDN).
     const constructed = replay.value.replay.kind === 'constructed';
-    const [standard, standardText] = constructed
-      ? await Promise.all([loadStandardCards(pack.value, fetch), loadStandardText(pack.value, this.config.lang, fetch)])
-      : [undefined, undefined];
+    const standardTask = constructed
+      ? Promise.all([loadStandardCards(pack.value, fetch), loadStandardText(pack.value, this.config.lang, fetch)])
+      : Promise.resolve([undefined, undefined] as const);
+    const [cards, [standard, standardText]] = await Promise.all([cardsTask, standardTask]);
     if (run !== this.loadRun) return;
     this.setLoading('Player.State.LoadingAssets', 0.7);
     let scene: ReplayScene;

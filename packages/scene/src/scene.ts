@@ -895,7 +895,7 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
       if ('before' in view) view.before = (r) => { effects.prerender(r); };
     }
     steps.stars = fx?.defs.has('end.round.hero') ?? false;
-    view.warmUp(warmProbes);
+    await view.warmUp(warmProbes);
     fx?.showAll(false);
     if (steps instanceof StepScenes) fx?.bind(steps);
     else if (std && steps instanceof ConstructedScenes) {

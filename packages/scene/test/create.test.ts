@@ -57,7 +57,7 @@ function fakeView(log: { disposed: boolean[]; uploads: number }, extra: string[]
     for (const url of [BOARD, ...extra]) ctx.tex({ url, scale: [1, 1], offset: [0, 0], clamp: [false, false] });
     return {
       renderer: { initTexture: () => { log.uploads++; }, info: { programs: [] } },
-      warmUp: () => undefined,
+      warmUp: () => Promise.resolve(),
       resize: () => undefined,
       draw: () => undefined,
       frameBox: () => ({ x: 0, y: 0, w: 1600, h: 900, ratio: 1 }),
@@ -120,7 +120,7 @@ describe('a rejected createScene keeps the canvas; dispose() loses it (review M5
   it('the warm-up fails after the renderer was made: the same error, the view freed without losing the context', async () => {
     const log = { disposed: [] as boolean[], uploads: 0 };
     const make = fakeView(log);
-    const view: SceneDeps['view'] = (c, ctx) => ({ ...make(c, ctx), warmUp: () => { throw new Error('shader'); } });
+    const view: SceneDeps['view'] = (c, ctx) => ({ ...make(c, ctx), warmUp: () => Promise.reject(new Error('shader')) });
     await expect(createSceneWith(canvas, options(), { kit, view })).rejects.toThrow('shader');
     expect(log.disposed).toEqual([false]);
   });
@@ -404,7 +404,7 @@ describe('pictures to the GPU and the particles in the frame loop (QA K3b, the l
     vi.stubGlobal('fetch', () => new Promise<never>(() => undefined));
     let warmed = -1;
     const make = fakeView({ disposed: [], uploads: 0 });
-    const view: SceneDeps['view'] = (c, ctx) => ({ ...make(c, ctx), warmUp: () => { warmed = Date.now(); } });
+    const view: SceneDeps['view'] = (c, ctx) => ({ ...make(c, ctx), warmUp: () => { warmed = Date.now(); return Promise.resolve(); } });
     const o = { ...options(), pack: { baseUrl: BASE, manifest: { scene: { particles: { file: 'scene/particles.json' } } } } };
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
     const t0 = Date.now();
