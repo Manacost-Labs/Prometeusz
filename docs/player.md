@@ -82,6 +82,19 @@ serves it on 127.0.0.1 together with the pack and the replay, and opens the page
 Every address must be of the page's own host; an address of another origin, or a folder with `..`, is ignored
 (`src/app-query.ts`), so a link cannot make the page load from elsewhere.
 
+On every new step shown (once per step, and the first one after a load), app.html tells its host
+`{ type: 'hp-replay-step', step, turn }`: `step` from 0, `turn` the game's turn of that step's segment (0 for the
+start and the mulligan). So the app's Replay tab follows the board (`tellHost`, `src/app-query.ts`). The first bridge
+there is used:
+
+| Host | Bridge | The app reads |
+|---|---|---|
+| Avalonia `NativeWebView` (every system) | `window.external.invokeCSharpAction(json)` | `WebMessageReceived`: a JSON string |
+| WebView2 (WPF) | `window.chrome.webview.postMessage(object)` | `CoreWebView2.WebMessageReceived`: `WebMessageAsJson` |
+| A frame of the page's own origin (the site) | `parent.postMessage(object, origin)` | `message` event |
+
+A browser tab has none of them and sends nothing. A host that throws does not stop the player.
+
 ## On the site: `/replay/<id>`
 
 hearthpulse.net serves the same `dist/` at `/replay-player/` and the pack at `/replay-assets/` (both folders on the

@@ -33,6 +33,8 @@ export interface PlayerConfig {
   fetch: Fetch;
   /** Every state change, with the error card's kind (`data-error`) in the error state; app.html tells its frame. */
   onState?: (state: PlayerState, error?: ErrorKind) => void;
+  /** Each new step shown (from 0), with the game's turn (0 before turn 1); app.html tells the app's web view. */
+  onStep?: (step: number, turn: number) => void;
 }
 
 export type PlayerState = 'empty' | 'loading' | 'ready' | 'error';
@@ -115,6 +117,8 @@ class Player {
   private soundGesture = false;
   private readonly follow = new PreviewFollow(() => { this.preview?.refresh(); });
   private announced = '';
+  /** The step `onStep` last told (-1: none yet; a new replay tells its first step again). */
+  private toldStep = -1;
   private scrub: { resume: boolean; step: number; frame: number } | undefined;
   private spaceDown = false;
   private readonly config: PlayerConfig;
@@ -234,6 +238,7 @@ class Player {
   /** Any exception of loading or of the scene is the unforeseen error, never an endless loading card. */
   private load(source: ReplaySource): void {
     const run = ++this.loadRun;
+    this.toldStep = -1;
     this.loadSteps(source, run).catch(() => {
       if (run === this.loadRun) this.fail('unknown');
     });
@@ -634,6 +639,15 @@ class Player {
       where: whereOf(segment, this.t, false), whereShort: whereOf(segment, this.t, true), fullscreen: this.isFullscreen(),
     });
     this.canvas.setAttribute('aria-label', this.t.t('Player.Scene.Name', caption.line));
+    if (state.step !== this.toldStep) {
+      this.toldStep = state.step;
+      const turn = segment?.turn ?? 0;
+      try {
+        this.config.onStep?.(state.step, turn);
+      } catch {
+        // The host's trouble, not the board's: the player plays on.
+      }
+    }
 
     // The screen reader hears each step on pause, not one a second while playing.
     this.live.setAttribute('aria-live', state.playing ? 'off' : 'polite');

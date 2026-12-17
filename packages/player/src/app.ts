@@ -1,5 +1,5 @@
 import './player.css';
-import { readAppQuery, tellFrame } from './app-query.ts';
+import { readAppQuery, tellFrame, tellHost, type HostWindow } from './app-query.ts';
 import { DEFAULT_CARD_IMAGE_BASE } from './mount.ts';
 import { createPlayer } from './player/player.ts';
 import { createScene } from './scene/index.ts';
@@ -32,5 +32,6 @@ createPlayer(host, {
   createScene,
   fetch: (url, init) => fetch(url, init),
   onState: (state, error) => { tellFrame(window, state, error); },
+  onStep: (step, turn) => { tellHost(window as unknown as HostWindow, step, turn); },
 });
 host.focus();

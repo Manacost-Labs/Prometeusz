@@ -83,6 +83,46 @@ export function tellFrame(win: FramedWindow, state: string, error?: string): voi
   }
 }
 
+/** The message app.html sends its host on every step shown: the step (from 0) and the game's turn (0 before turn 1). */
+export interface StepMessage {
+  type: 'hp-replay-step';
+  step: number;
+  turn: number;
+}
+
+/** The window app.html runs in, as far as telling the app's web view needs it. */
+export interface HostWindow extends FramedWindow {
+  /** WebView2 (the WPF app; the Avalonia app on Windows): `CoreWebView2.WebMessageReceived`, the object as JSON. */
+  readonly chrome?: { readonly webview?: { postMessage(message: unknown): void } };
+  /** Avalonia's `NativeWebView` bridge on every system (WebKit on macOS and Linux): `WebMessageReceived`, a JSON string. */
+  readonly external?: { readonly invokeCSharpAction?: (message: string) => void };
+}
+
+/**
+ * Tells the page's host the step on screen (docs/player.md "In the Hearthpulse app"), so the app's Replay tab can follow
+ * the board. Avalonia's bridge first (it is there only in its web view), then WebView2's, else a frame of this page's own
+ * origin. A browser tab has none of them and sends nothing.
+ */
+export function tellHost(win: HostWindow, step: number, turn: number): void {
+  const message: StepMessage = { type: 'hp-replay-step', step, turn };
+  try {
+    const avalonia = win.external?.invokeCSharpAction;
+    if (typeof avalonia === 'function') {
+      avalonia.call(win.external, JSON.stringify(message));
+      return;
+    }
+    const webview = win.chrome?.webview;
+    if (webview && typeof webview.postMessage === 'function') {
+      webview.postMessage(message);
+      return;
+    }
+    const parent = win.parent;
+    if (parent && (parent as unknown) !== win) parent.postMessage(message, win.location.origin);
+  } catch {
+    // A host going away: nobody to tell.
+  }
+}
+
 /** `?id=`: a replay shared on the site (10 base62 characters), read from `/api/v1/replays/<id>` of this host. */
 function siteOf(value: string | null): ReplaySource | null {
   return value && /^[0-9A-Za-z]{10}$/.test(value) ? { kind: 'site', id: value } : null;

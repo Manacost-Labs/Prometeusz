@@ -119,6 +119,25 @@ test('P4r: the turn line, Shift+←/→ and Ctrl+←/→ by turns, the list of t
   expect(consoleErrors).toEqual([]);
 });
 
+test('app.html tells the app\'s web view each step and its turn (hp-replay-step)', async ({ page }) => {
+  // WebView2's bridge, as the WPF app's web view has it.
+  await page.addInitScript(() => {
+    const told: unknown[] = [];
+    Object.assign(window, { told, chrome: { webview: { postMessage: (m: unknown) => { told.push(m); } } } });
+  });
+  await page.goto(`/app.html?src=${fixture}&step=2`);
+  await page.locator(`${ready}[data-step="2"]`).waitFor();
+  const told = (): Promise<unknown[]> => page.evaluate(() => (window as unknown as { told: unknown[] }).told);
+  await expect.poll(told).toEqual([expect.objectContaining({ type: 'hp-replay-step', step: 2 })]);
+  const next = frames.findIndex(f => !f.mulligan && f.playerTurn === 1);
+  await page.keyboard.press('Shift+ArrowRight');
+  await page.locator(`${ready}[data-step="${String(next)}"]`).waitFor();
+  await expect.poll(async () => (await told()).at(-1)).toEqual({ type: 'hp-replay-step', step: next, turn: 1 });
+  // Once per step: a redraw of the same step tells nothing new.
+  expect((await told()).length).toBe(2);
+  expect(consoleErrors).toEqual([]);
+});
+
 test('P4r: English', async ({ page }) => {
   await page.goto(`/?src=${fixture}&lang=en`);
   await page.locator(`${ready}[data-step="0"]`).waitFor();

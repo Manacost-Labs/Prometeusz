@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { readAppQuery, tellFrame, type FramedWindow } from '../src/app-query.ts';
+import { readAppQuery, tellFrame, tellHost, type FramedWindow, type HostWindow } from '../src/app-query.ts';
 
 const page = 'http://127.0.0.1:5000/tok/app.html';
 
@@ -88,5 +88,43 @@ describe('tellFrame', () => {
   it('survives a parent that throws', () => {
     const win: FramedWindow = { parent: { postMessage: () => { throw new Error('detached'); } }, location: { origin: 'x' } };
     expect(() => { tellFrame(win, 'ready'); }).not.toThrow();
+  });
+});
+
+describe('tellHost (the app\'s Replay tab follows the board)', () => {
+  const origin = 'http://127.0.0.1:5000';
+
+  it('Avalonia\'s web view: a JSON string through its bridge, before WebView2\'s', () => {
+    const avalonia: string[] = [];
+    const webview: unknown[] = [];
+    const win: HostWindow = {
+      parent: null, location: { origin },
+      external: { invokeCSharpAction: (m) => { avalonia.push(m); } },
+      chrome: { webview: { postMessage: (m) => { webview.push(m); } } },
+    };
+    tellHost(win, 12, 3);
+    expect(avalonia.map(m => JSON.parse(m) as unknown)).toEqual([{ type: 'hp-replay-step', step: 12, turn: 3 }]);
+    expect(webview).toEqual([]);
+  });
+
+  it('WebView2 (the WPF app): the object itself', () => {
+    const sent: unknown[] = [];
+    const win: HostWindow = { parent: null, location: { origin }, external: {}, chrome: { webview: { postMessage: (m) => { sent.push(m); } } } };
+    tellHost(win, 0, 0);
+    expect(sent).toEqual([{ type: 'hp-replay-step', step: 0, turn: 0 }]);
+  });
+
+  it('a frame of the same origin (the site), and nothing from a browser tab', () => {
+    const sent: { message: unknown; target: string }[] = [];
+    tellHost({ parent: { postMessage: (message, target) => { sent.push({ message, target }); } }, location: { origin } }, 5, 2);
+    expect(sent).toEqual([{ message: { type: 'hp-replay-step', step: 5, turn: 2 }, target: origin }]);
+    const top = { location: { origin }, postMessage: () => { sent.push({ message: 'top', target: '' }); }, get parent() { return top; } };
+    tellHost(top, 6, 2);
+    expect(sent).toHaveLength(1);
+  });
+
+  it('survives a host that throws', () => {
+    const win: HostWindow = { parent: null, location: { origin }, chrome: { webview: { postMessage: () => { throw new Error('gone'); } } } };
+    expect(() => { tellHost(win, 1, 1); }).not.toThrow();
   });
 });
