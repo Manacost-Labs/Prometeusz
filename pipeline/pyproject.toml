@@ -10,6 +10,7 @@ dependencies = [
     "typetreegeneratorapi==0.0.10",
     "lz4>=4.4",
     "brotli>=1.1",
+    "soundfile>=0.13",
 ]
 
 [dependency-groups]

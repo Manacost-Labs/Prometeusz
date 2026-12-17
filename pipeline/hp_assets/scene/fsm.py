@@ -137,40 +137,46 @@ def list_value(kind: str, item, ref: Ref) -> object:
     return {"type": kind}
 
 
+def param_items(data: dict, ref: Ref, index: int) -> list[tuple[str, str, object]]:
+    """The parameters of action `index` of a state's `actionData` in their order: (name, type, value). The items of
+    an array parameter follow it as parameters of their own, often without a name (AudioPlayRandomClipAction's
+    `m_Sounds` and `m_Weights`): this list keeps them, `actions` keeps the last of a name."""
+    starts = [*data.get("actionStartIndex", []), len(data.get("paramName", []))]
+    blob = bytes(data.get("byteData", b""))
+    items: list[tuple[str, str, object]] = []
+    for p in range(starts[index], starts[index + 1]):
+        name = data["paramName"][p]
+        kind = type_name(data["paramDataType"][p])
+        position = data["paramDataPos"][p]
+        size = data["paramByteDataSize"][p]
+        try:
+            if kind in TYPED_LISTS and size == 0:
+                value = typed_value(kind, data[TYPED_LISTS[kind]][position])
+            elif kind in BYTE_VALUES or kind == "FsmEvent":
+                value = byte_value(kind, blob[position : position + size])
+            elif kind in LISTS:
+                value = list_value(kind, data.get(LISTS[kind], [])[position], ref)
+            elif kind == "Array":  # its items follow as the next parameters, kept as they decode
+                value = {"array": data["arrayParamTypes"][position], "size": data["arrayParamSizes"][position]}
+            else:
+                value = {"type": kind, "raw": blob[position : position + size].hex()}
+        except (IndexError, KeyError, struct.error) as error:
+            value = {"type": kind, "error": str(error)}
+        items.append((name, kind, value))
+    return items
+
+
 def actions(data: dict, ref: Ref) -> list[dict]:
     """Decoded actions of one state's `actionData`."""
-    names = data.get("actionNames", [])
-    starts = [*data.get("actionStartIndex", []), len(data.get("paramName", []))]
     enabled = data.get("actionEnabled", [])
-    blob = bytes(data.get("byteData", b""))
-    result = []
-    for index, full_name in enumerate(names):
-        params: dict[str, object] = {}
-        for p in range(starts[index], starts[index + 1]):
-            name = data["paramName"][p]
-            kind = type_name(data["paramDataType"][p])
-            position = data["paramDataPos"][p]
-            size = data["paramByteDataSize"][p]
-            try:
-                if kind in TYPED_LISTS and size == 0:
-                    params[name] = typed_value(kind, data[TYPED_LISTS[kind]][position])
-                elif kind in BYTE_VALUES or kind == "FsmEvent":
-                    params[name] = byte_value(kind, blob[position : position + size])
-                elif kind in LISTS:
-                    params[name] = list_value(kind, data.get(LISTS[kind], [])[position], ref)
-                elif kind == "Array":  # its items follow as the next parameters, kept as they decode
-                    params[name] = {"array": data["arrayParamTypes"][position],
-                                    "size": data["arrayParamSizes"][position]}
-                else:
-                    params[name] = {"type": kind, "raw": blob[position : position + size].hex()}
-            except (IndexError, KeyError, struct.error) as error:
-                params[name] = {"type": kind, "error": str(error)}
-        result.append({
+    return [
+        {
             "action": full_name.rsplit(".", 1)[-1],
             "enabled": bool(enabled[index]) if index < len(enabled) else True,
-            "params": params,
-        })
-    return result
+            "params": {name: value for name, _, value in param_items(data, ref, index)},
+        }
+        for index, full_name in enumerate(data.get("actionNames", []))
+    ]
 
 
 def fsm_json(tree: dict, ref: Ref) -> dict:

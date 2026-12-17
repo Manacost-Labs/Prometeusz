@@ -17,6 +17,7 @@ from pathlib import Path
 
 from PIL import Image
 
+from hp_assets import sounds as sound_source
 from hp_assets import standard as standard_source
 from hp_assets.cards import NO_ARMOR
 from hp_assets.manifest import (
@@ -332,6 +333,7 @@ def verify(root: Path, build: str | None = None, current: bool = True) -> tuple[
     text = check_text(check, manifest.get("text"), cards, manifest.get("scene"), current)
     check_models(check, manifest.get("models", {}))
     scene = check_scene(check, manifest.get("scene"), build)
+    sounds = sound_source.check(check, manifest.get("sounds"))
     for name, font in manifest.get("fonts", {}).items():
         check.file(f"fonts.{name}", font, CLIENT_SOURCE)
         if "page" in font:
@@ -348,7 +350,7 @@ def verify(root: Path, build: str | None = None, current: bool = True) -> tuple[
                "artCards": art.get("cards"), "artFallback": len(art.get("fallback", [])),
                "artMissing": len(art.get("missing", [])), **renders, **text, "cards": len(cards),
                **({"heroArmor": hero_armor} if hero_armor else {}), **standard,
-               "fonts": len(manifest.get("fonts", {})), **scene}
+               "fonts": len(manifest.get("fonts", {})), **scene, **sounds}
     return check.problems, summary
 
 
