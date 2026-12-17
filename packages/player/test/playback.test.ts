@@ -8,6 +8,8 @@ interface Shown { step: number; animate: boolean; speed: Speed }
 /** A scene whose animations end when the test says so (`hold`) or at once. */
 class FakeStage implements Stage {
   readonly shown: Shown[] = [];
+  /** Whether each shown step was played on (its sounds play), in order. */
+  readonly played: boolean[] = [];
   private held: (() => void)[] = [];
   readonly stepCount: number;
   private readonly hold: boolean;
@@ -20,8 +22,9 @@ class FakeStage implements Stage {
     return 400;
   }
 
-  show(step: number, o: { animate: boolean; speed: Speed }): Promise<void> {
-    this.shown.push({ step, ...o });
+  show(step: number, o: { animate: boolean; speed: Speed; played?: boolean }): Promise<void> {
+    this.shown.push({ step, animate: o.animate, speed: o.speed });
+    this.played.push(o.played === true);
     if (!this.hold) return Promise.resolve();
     // The scene finishes a running step as its snapshot when asked for another.
     this.release();
@@ -108,6 +111,8 @@ describe('playing', () => {
     for (let i = 0; i < 20; i++) await settle();
 
     expect(stage.shown.every(s => !s.animate)).toBe(true);
+    // Still played on: the scene plays the steps' sounds (reduced motion does not mute).
+    expect(stage.played).toEqual([true, true, true]);
     expect(clock.delays).toEqual([REDUCED_STEP_MS / 4, REDUCED_STEP_MS / 4, REDUCED_STEP_MS / 4]);
   });
 
@@ -129,7 +134,7 @@ describe('a scene that fails', () => {
     const { stage, playback, errors } = make(10);
     let calls = 0;
     stage.show = (step, o) => {
-      stage.shown.push({ step, ...o });
+      stage.shown.push({ step, animate: o.animate, speed: o.speed });
       return ++calls === 2 ? Promise.reject(new Error('lost')) : Promise.resolve();
     };
     playback.play();
@@ -181,6 +186,8 @@ describe('commands', () => {
       { step: 1, animate: false, speed: 1 },
       { step: 7, animate: false, speed: 1 },
     ]);
+    // Only → plays a step on (its sounds); a held →, ← and a jump do not.
+    expect(stage.played).toEqual([true, false, false, false]);
   });
 
   it('nothing before the first step or past the last', async () => {

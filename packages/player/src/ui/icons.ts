@@ -4,7 +4,8 @@ export {
   mdiCrosshairs, mdiFileAlertOutline, mdiFileCancelOutline, mdiFileDownloadOutline, mdiFileQuestionOutline,
   mdiFileUploadOutline, mdiFlagCheckered, mdiFolderOpenOutline, mdiFolderZipOutline, mdiFullscreen, mdiFullscreenExit,
   mdiHeart, mdiHistory, mdiImageOffOutline, mdiKeyboardOutline, mdiLinkVariantOff, mdiMonitorOff, mdiPause, mdiPlay,
-  mdiReplay, mdiSkipNext, mdiSkipPrevious, mdiSkull, mdiStepBackward, mdiStepForward, mdiSwordCross, mdiWifiOff,
+  mdiReplay, mdiSkipNext, mdiSkipPrevious, mdiSkull, mdiStepBackward, mdiStepForward, mdiSwordCross, mdiVolumeHigh, mdiVolumeOff,
+  mdiWifiOff,
 } from '@mdi/js';
 
 const SVG = 'http://www.w3.org/2000/svg';

@@ -1,8 +1,8 @@
 import { texts, type Lang, type TextKey, type Texts } from '../i18n/index.ts';
 import { loadCards, loadPack, loadStandardCards, loadStandardText, namesOf, prefetchScene } from '../load/pack.ts';
 import { loadReplay, type ErrorKind, type Fetch, type Loaded, type LoadedReplay, type ReplaySource } from '../load/source.ts';
-import { packRenders, PackError, type CardsJson, type CreateScene, type PackRef, type ReplayScene } from '../scene/index.ts';
-import { readSpeed, writeSpeed } from '../storage.ts';
+import { packRenders, PackError, soundsFile, type CardsJson, type CreateScene, type PackRef, type ReplayScene } from '../scene/index.ts';
+import { readSound, readSpeed, writeSound, writeSpeed, type SoundSetting } from '../storage.ts';
 import { nameResolver, type NameOf } from '../ui/caption.ts';
 import { Panel, type LayoutMode } from '../ui/controls.ts';
 import { icon, mdiAlertOutline, mdiClose, mdiFileUploadOutline } from '../ui/icons.ts';
@@ -105,6 +105,10 @@ class Player {
   private reduced: boolean;
   private marks: boolean;
   private marksChosen = false;
+  /** The sound as the browser keeps it: muted on the first visit. */
+  private sound: SoundSetting = readSound();
+  /** The scene's sound is turned on only from a gesture (Play, a key, the toggle): a page's audio wants one. */
+  private soundGesture = false;
   private readonly follow = new PreviewFollow(() => { this.preview?.refresh(); });
   private announced = '';
   private scrub: { resume: boolean; step: number; frame: number } | undefined;
@@ -337,6 +341,7 @@ class Player {
     const setup = {
       segments: this.segments, turns: this.turns, eliminations: view.eliminations,
       count: view.count, canFullscreen: this.canFullscreen, constructed: view.constructed,
+      sound: soundsFile(pack.manifest) !== null && typeof scene.setSound === 'function',
     };
     this.panel = new Panel(this.doc, setup, this.t, {
       toggle: () => { this.run('toggle', false); },
@@ -353,6 +358,12 @@ class Player {
         this.marks = on;
         this.marksChosen = true;
         this.applyMarks();
+        this.render();
+      },
+      sound: (muted, volume) => {
+        this.sound = { muted, volume };
+        writeSound(this.sound);
+        this.applySound(true);
         this.render();
       },
       scrub: step => { this.onScrub(step); },
@@ -384,6 +395,8 @@ class Player {
     this.root.dataset['speed'] = String(speed);
     this.playback = new Playback(scene, realClock, speed, this.reduced, state => { this.onPlayback(state); },
       () => { this.fail('unknown'); });
+    // A scene made again (Try again) after a gesture has its sound at once.
+    this.applySound(false);
     this.layout();
     this.playback.seek(this.config.startStep ?? 0);
     if (this.config.autoplay) this.playback.play();
@@ -579,6 +592,15 @@ class Player {
     return this.marks && (!playing || this.reduced);
   }
 
+  /** The scene's volume (0: muted); before the first gesture nothing is made (no AudioContext without one). */
+  private applySound(gesture: boolean): void {
+    if (gesture) this.soundGesture = true;
+    const scene = this.scene;
+    if (!scene?.setSound || !this.soundGesture || (this.sound.muted && !gesture)) return;
+    const volume = this.sound.muted ? 0 : this.sound.volume;
+    this.safely(() => { scene.setSound?.(volume); });
+  }
+
   private applyMarks(): void {
     const scene = this.scene;
     if (scene) this.safely(() => { scene.setMarks(this.effectiveMarks(this.playback?.state.playing ?? false)); });
@@ -599,7 +621,7 @@ class Player {
 
     panel.update({
       step: state.step, count: view.count, playing: state.playing, atEnd: playback.atEnd, speed: state.speed,
-      marks: this.marks, caption, valueText: timelineValueText(caption.spoken, this.segments, state.step), mode: this.mode,
+      marks: this.marks, muted: this.sound.muted, volume: this.sound.volume, caption, valueText: timelineValueText(caption.spoken, this.segments, state.step), mode: this.mode,
       where: whereOf(segment, this.t, false), whereShort: whereOf(segment, this.t, true), fullscreen: this.isFullscreen(),
     });
     this.canvas.setAttribute('aria-label', this.t.t('Player.Scene.Name', caption.line));
@@ -616,6 +638,8 @@ class Player {
   private run(command: Command, repeat: boolean): void {
     const playback = this.playback;
     if (!playback) return;
+    // A command is the page's gesture: the sound, if on, starts (or resumes) under it, before the step it plays.
+    if (!this.sound.muted) this.applySound(true);
     const step = playback.state.step;
     switch (command) {
       case 'toggle': playback.toggle(); break;
@@ -671,6 +695,8 @@ class Player {
     if (e.defaultPrevented || isTextField(e.target)) return;
     const command = commandOf(e);
     if (!command) return;
+    // The volume's arrows, Home, End and pages move the volume, not the replay.
+    if (e.target instanceof Element && e.target.closest('.hp-volume') && /^(Arrow|Home|End|Page)/.test(e.key)) return;
     if (command === 'close-help') {
       if (this.panel?.popoverOpen) {
         e.preventDefault();
