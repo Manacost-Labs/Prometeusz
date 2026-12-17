@@ -433,6 +433,28 @@ function family(def: MatDef, get: TexGetter): Built {
           gl_FragColor = vec4(fx(t.rgb), m * uFade); }`,
     };
   }
+  if (sh === 'Obsolete/Pegasus/DiffuseMaskUVPanUnlit_LowPrecision') {
+    // The comets that run round an immune minion's or hero's edge (`Immune-mat_ImmuneComet*`): Blend SrcAlpha,
+    // OneMinusSrcAlpha (shaders.json); the comet texture `_Diffuse` panned along the edge by `_XSpeedDiffuse` /
+    // `_YSpeedDiffuse`, under the `_Mask` noise panned by `_XSpeed` / `_YSpeed` at `_ErodeTile`, in `_Color` times
+    // `_Brightness`. Not disassembled: допущение from its properties (the speeds at the stealth dome's 0.05 per s).
+    // Drawn as the default it was an opaque black arch round the hero's portrait.
+    u.map = { value: T('_Diffuse') };
+    u.st0 = { value: st('_Diffuse') };
+    u.map2 = { value: T('_Mask') };
+    u.pan = { value: new THREE.Vector4(f('_XSpeedDiffuse', 0), f('_YSpeedDiffuse', 0), f('_XSpeed', 0), f('_YSpeed', 0)) };
+    u.erode = { value: f('_ErodeTile', 1) };
+    u.bright = { value: f('_Brightness', 1) };
+    return {
+      family: 'alpha', uniforms: u,
+      frag: `uniform sampler2D map; uniform sampler2D map2; uniform vec4 tint; uniform vec4 pan; uniform float erode;
+        uniform float bright;
+        void main(){ vec4 t = texture2D(map, vUv + time * 0.05 * pan.xy);
+          float m = texture2D(map2, vUv * erode + time * 0.05 * pan.zw).r;
+          float a = clamp(max(t.r, max(t.g, t.b)) * t.a * m * tint.a, 0.0, 1.0);
+          gl_FragColor = vec4(fx(min(t.rgb * tint.rgb * bright, vec3(1.0))), a * uFade); }`,
+    };
+  }
   if (sh === 'Hero/Particle/Particles_Transparent') {
     // A mesh with the particles' alpha-blended shader (the dormant minion's glass, `GenFX_Dormant_Glass`): the legacy
     // particle rule, texture x `_TintColor` x 2 x `_Intensity` in colour and alpha (as `fx/materials.ts` `mulOf`), unlit.
