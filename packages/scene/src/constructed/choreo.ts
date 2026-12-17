@@ -50,6 +50,8 @@ export const CN_MS = {
    * `HeroWeapon_UnSheathe` (0.333 s) clips (clips.json), which the doors play in their own time. */
   sheathe: 700,
   unsheathe: 333,
+  /** A secret's birth: the length of the client's `Secret_SpawnIn` clip (0.55 s) on its node. */
+  secretBirth: 550,
 } as const;
 
 /** Of a Constructed step, which card is which side's (for a drawn card's deck). */
@@ -266,6 +268,17 @@ export function choreographConstructed(prev: SceneState, step: CnStep, next: Sce
     const closing = z.sheath > a.sheath;
     b.add(key, 'used', 0, 0, a.used, z.used, 'step', 'main');
     b.add(key, 'sheath', 0, closing ? CN_MS.sheathe : CN_MS.unsheathe, a.sheath, z.sheath, 'linear', 'main');
+  }
+
+  // A secret's birth as it comes to the hero (ours as its card lands, the opponent's at the play): its clip from the
+  // start (`summon` the share left), seen at once.
+  for (const [key, z] of Object.entries(next.objects)) {
+    const a = prev.objects[key];
+    if (z.kind !== 'secret' || a?.kind === 'secret' || !z.look?.startsWith('std:secret:')) continue;
+    const land = a?.kind === 'hand' ? CN_MS.flight : impact ?? 0;
+    b.add(key, 'summon', 0, 0, 1, 1, 'step', 'main');
+    b.add(key, 'summon', land, CN_MS.secretBirth, 1, 0, 'linear', 'main');
+    if (!a) b.add(key, 'alpha', land, 0, 0, z.alpha, 'step', 'appear');
   }
 
   // Damage numbers, health and popped shields at the impact; a turn's start shows its triggers' as its cards come.

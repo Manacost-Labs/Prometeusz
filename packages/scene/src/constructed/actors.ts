@@ -115,8 +115,46 @@ class StdPowerActor extends Actor {
   }
 }
 
-/** The prefab instances whose clips the standard actors play (`loadInstanceClips`): the weapon's sheath doors. */
-export const STD_CLIP_INSTANCES = ['actors.std.weapon'] as const;
+/**
+ * The prefab instances whose clips the standard actors play (`loadInstanceClips`): the weapon's sheath doors, a
+ * secret's birth (`Secret_SpawnIn` is one clip for every class; the wanderer's instance is the smallest with it).
+ */
+export const STD_CLIP_INSTANCES = ['actors.std.weapon', 'actors.std.secret.wanderer'] as const;
+
+/** A secret's birth: the client's clip on its `Card_InPlay_Secret` node (the FSM's Birth plays it), 0.55 s. */
+export const SECRET_BIRTH_CLIP = 'Secret_SpawnIn';
+
+const BIRTH_P = [0, 0, 0];
+const BIRTH_R = [0, 0, 0, 1];
+const BIRTH_S = [1, 1, 1];
+const birthV = new THREE.Vector3();
+const birthQ = new THREE.Quaternion();
+const birthS = new THREE.Vector3();
+const birthEnd = new THREE.Matrix4();
+
+/** The node's local transform by the clip's root curves at `t` s (Unity space), into `out`. */
+function rootPoseAt(clip: Clip, t: number, out: THREE.Matrix4): THREE.Matrix4 {
+  BIRTH_P.fill(0); BIRTH_R.fill(0); BIRTH_R[3] = 1; BIRTH_S.fill(1);
+  for (const c of clip.curves) {
+    if (c.path !== '') continue;
+    if (c.prop === 'position') sample(c.keys, t, BIRTH_P);
+    else if (c.prop === 'rotation') sample(c.keys, t, BIRTH_R);
+    else if (c.prop === 'scale') sample(c.keys, t, BIRTH_S);
+  }
+  return out.compose(birthV.fromArray(BIRTH_P), birthQ.fromArray(BIRTH_R).normalize(), birthS.fromArray(BIRTH_S));
+}
+
+/**
+ * A secret `left` of its birth to play (1 at its start, 0 born), written into `out`: the change the clip makes to its
+ * node's local transform, the clip's pose at that time over its last (the node at rest). None born or without the clip.
+ */
+export function secretBirthInto(clip: Clip | undefined, left: number, out: THREE.Matrix4): THREE.Matrix4 {
+  out.identity();
+  const l = Math.min(Math.max(left, 0), 1);
+  if (!clip || l <= 0) return out;
+  rootPoseAt(clip, clip.length, birthEnd).invert();
+  return rootPoseAt(clip, (1 - l) * clip.length, out).multiply(birthEnd);
+}
 
 /** The weapon's doors closing (`used`) and opening: the client's clips on `Sheathe_meshes` (clips.json). */
 export const SHEATH_CLIPS = { close: 'HeroWeapon_Sheathe', open: 'HeroWeapon_UnSheathe' } as const;
@@ -302,10 +340,17 @@ class StdLocationActor extends Actor {
   }
 }
 
-/** A secret by its class, a quest or a sigil (`Obj.look`: its template). */
+/**
+ * A secret by its class, a quest or a sigil (`Obj.look`: its template). A secret is born by its clip (`Obj.summon`: the
+ * share of the birth left): its `Card_InPlay_Secret` node's meshes move by the clip's change about that node.
+ */
 class StdSecretActor extends Actor {
   private built = '';
   private group: THREE.Group | null = null;
+  private born: { mesh: THREE.Object3D; rest: THREE.Matrix4 }[] = [];
+  private node: THREE.Matrix4 | null = null;
+  private readonly nodeInv = new THREE.Matrix4();
+  private readonly turn = new THREE.Matrix4();
 
   constructor(ctx: ActorContext) {
     super('secret', ctx);
@@ -313,11 +358,23 @@ class StdSecretActor extends Actor {
 
   protected update(o: Obj): void {
     const want = (o.look ?? 'std:secret:wanderer') as StdTemplate;
-    if (want === this.built) return;
-    this.group?.removeFromParent();
-    for (const m of this.mats.splice(0)) m.dispose();
-    this.group = this.build(this.template(want) ? want : 'std:secret:wanderer');
-    this.built = want;
+    if (want !== this.built) {
+      this.group?.removeFromParent();
+      for (const m of this.mats.splice(0)) m.dispose();
+      const name = this.template(want) ? want : 'std:secret:wanderer';
+      this.group = this.build(name);
+      this.built = want;
+      this.node = this.template(name)?.anchors.SecretNode ?? null;
+      if (this.node) this.nodeInv.copy(this.node).invert();
+      this.born = this.group.children
+        .filter((m) => m.name.includes('/Card_InPlay_Secret/'))
+        .map((mesh) => ({ mesh, rest: mesh.matrix.clone() }));
+    }
+    if (!this.node) return;
+    // The node's change in the actor's space: N · Δ · N⁻¹, before each mesh's place at rest.
+    secretBirthInto(this.ctx.clip?.(SECRET_BIRTH_CLIP), o.summon, this.turn);
+    this.turn.premultiply(this.node).multiply(this.nodeInv);
+    for (const b of this.born) b.mesh.matrix.multiplyMatrices(this.turn, b.rest);
   }
 }
 

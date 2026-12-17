@@ -7,7 +7,7 @@ import { gunzipSync } from 'node:zlib';
 import { parseReplay, type CnReplay, type CnStep } from '@hearthpulse/hpr';
 import { describe, expect, it } from 'vitest';
 import { sceneAt, type Timeline } from '../src/choreo.ts';
-import { deckState, cardTextRuns, doorPoseInto, locationDoor, planarUv, premiumOr, SHEATH_CLIPS, STD_CLIP_INSTANCES, type DoorPose } from '../src/constructed/actors.ts';
+import { deckState, cardTextRuns, doorPoseInto, locationDoor, planarUv, premiumOr, SECRET_BIRTH_CLIP, secretBirthInto, SHEATH_CLIPS, STD_CLIP_INSTANCES, type DoorPose } from '../src/constructed/actors.ts';
 import { choreographConstructed, CN_MS } from '../src/constructed/choreo.ts';
 import type { Clip } from '../src/screens/clips.ts';
 import { makeMaterial, MASK_UV2_WORLD, type MatDef, type TexRef } from '../src/render/materials.ts';
@@ -357,6 +357,41 @@ describe('the weapon\'s sheath doors', () => {
     expect(mat.uniforms.maskOwn?.value).toBe(0);
   });
 
+  it('a secret\'s birth: the clip\'s change about its node, none once born or without the clip', () => {
+    const clip: Clip = {
+      name: SECRET_BIRTH_CLIP, length: 0.5, curves: [
+        { path: '', prop: 'position', keys: [{ t: 0, v: [0, 1, 0] }, { t: 0.5, v: [0, 0, 0] }] },
+        { path: '', prop: 'scale', keys: [{ t: 0, v: [2, 0.01, 2] }, { t: 0.5, v: [2, 2, 2] }] },
+      ],
+    };
+    const p = new THREE.Vector3(), q = new THREE.Quaternion(), sc = new THREE.Vector3();
+    secretBirthInto(clip, 1, new THREE.Matrix4()).decompose(p, q, sc);
+    expect(p.y).toBeCloseTo(1, 5);
+    expect(sc.y).toBeCloseTo(0.005, 5);
+    expect(sc.x).toBeCloseTo(1, 5);
+    expect(secretBirthInto(clip, 0, new THREE.Matrix4()).equals(new THREE.Matrix4())).toBe(true);
+    expect(secretBirthInto(undefined, 0.5, new THREE.Matrix4()).equals(new THREE.Matrix4())).toBe(true);
+  });
+
+  it('a secret is born by its clip as it comes: the opponent\'s at the play, seen at once', () => {
+    const game0 = constructed(readFileSync(new URL('../../hpr/test/fixtures/synthetic-constructed.hpr', import.meta.url), 'utf8'));
+    const steps = new ConstructedScenes(game0, undefined, look);
+    const at = game0.steps.findIndex(s => s.frame.kind === 'Play');
+    const step = game0.steps[at] as CnStep;
+    const sec: Obj = { ...blank('sx', 'secret', [0, 0, 0], 1), side: 'O', look: 'std:secret:mage' };
+    const next = { ...steps.snapshot(at), objects: { ...steps.snapshot(at).objects, sx: sec } };
+    const tl = choreographConstructed(steps.snapshot(at - 1), step, next);
+    const birth = tl.tracks.find(t => t.key === 'sx' && t.prop === 'summon' && t.dur > 0);
+    expect(birth).toMatchObject({ dur: CN_MS.secretBirth, from: 1, to: 0, ease: 'linear' });
+    const start = birth?.start ?? 0;
+    expect((sceneAt(tl, start + 1).objects.sx as Obj).alpha).toBe(1);
+    expect((sceneAt(tl, start + CN_MS.secretBirth / 2).objects.sx as Obj).summon).toBeCloseTo(0.5, 2);
+    expect(sceneAt(tl, tl.duration).objects.sx).toMatchObject({ summon: 0, alpha: 1 });
+    // One already by the hero is not born again.
+    const again = choreographConstructed(next, step, next);
+    expect(again.tracks.some(t => t.key === 'sx' && t.prop === 'summon')).toBe(false);
+  });
+
   it('the snapshot: shut outside its side\'s turn, open in it', () => {
     const probe = stdProbes().find(p => p.kind === 'weapon' && p.used);
     expect(probe).toMatchObject({ sheath: 1 });
@@ -369,17 +404,26 @@ describe.skipIf(PACK === undefined)('the pack\'s weapon clips', () => {
     const root = PACK ?? '.';
     const build = (JSON.parse(readFileSync(join(root, 'current.json'), 'utf8')) as { build: string }).build;
     const index = JSON.parse(readFileSync(join(root, build, 'scene', 'clips', 'index.json'), 'utf8')) as { instances: Record<string, { file: string }> };
-    for (const instance of STD_CLIP_INSTANCES) {
+    const clipsOf = (instance: string): Map<string, Clip> => {
       const file = index.instances[instance]?.file;
       expect(file, instance).toBeDefined();
       const doc = JSON.parse(readFileSync(join(root, build, file ?? ''), 'utf8')) as { clips: Record<string, Clip> };
-      const byName = new Map(Object.values(doc.clips).map(c => [c.name, c]));
-      for (const name of Object.values(SHEATH_CLIPS)) {
-        const clip = byName.get(name);
-        expect(clip, name).toBeDefined();
-        const doors = new Set(clip?.curves.map(c => c.path));
-        expect([...doors].sort()).toEqual(['WeaponSheatheDoor1_mesh', 'WeaponSheatheDoor2_mesh']);
-      }
+      return new Map(Object.values(doc.clips).map(c => [c.name, c]));
+    };
+    for (const instance of STD_CLIP_INSTANCES) clipsOf(instance);
+    const weapon = clipsOf('actors.std.weapon');
+    for (const name of Object.values(SHEATH_CLIPS)) {
+      const clip = weapon.get(name);
+      expect(clip, name).toBeDefined();
+      const doors = new Set(clip?.curves.map(c => c.path));
+      expect([...doors].sort()).toEqual(['WeaponSheatheDoor1_mesh', 'WeaponSheatheDoor2_mesh']);
     }
+    // The secret's birth: its node from flat to its pose at rest, in the length the choreography gives it.
+    const birth = clipsOf('actors.std.secret.wanderer').get(SECRET_BIRTH_CLIP);
+    expect(birth?.length).toBeCloseTo(CN_MS.secretBirth / 1000, 3);
+    const s3 = new THREE.Vector3();
+    secretBirthInto(birth, 1, new THREE.Matrix4()).decompose(new THREE.Vector3(), new THREE.Quaternion(), s3);
+    expect(s3.y).toBeLessThan(0.05);
+    expect(secretBirthInto(birth, 0.001, new THREE.Matrix4()).equals(new THREE.Matrix4())).toBe(false);
   });
 });

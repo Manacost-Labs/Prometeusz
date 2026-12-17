@@ -118,7 +118,8 @@ export function stdRecipes(h: Helpers): Record<StdTemplate, Recipe> {
   const secret = (cls: (typeof SECRETS)[number]): Recipe => actor(`std.secret.${cls}`, (a, _s, l) => {
     // Its mesh is off in the prefab; its FSM's Birth shows it with the sheath (P2l smoke).
     const list = h.parts(a, l, { show: new Set(['Mesh', 'Card_InPlay_Secret_Sheath']), skip: ['_Shatter/', '/FX_'] });
-    return list.length > 0 ? { parts: list, anchors: h.anchors(a, TEXTS) } : null;
+    // `SecretNode`: the node its birth clip moves (`StdSecretActor`).
+    return list.length > 0 ? { parts: list, anchors: h.anchors(a, { ...TEXTS, SecretNode: '/RootObject/Card_InPlay_Secret' }) } : null;
   });
   const hand = (kind: (typeof HANDS)[number], premium: boolean): Recipe => actor(`std.hand.${kind}${premium ? '.premium' : ''}`, (a, _s, l) => ({
     // The legendary dragon and the race plate are off until the code shows them: the dragon comes in the template.
