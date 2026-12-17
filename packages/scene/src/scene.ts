@@ -20,7 +20,7 @@ import { disposeKit, loadKit, type TemplateName } from './render/kit.ts';
 import type { SecScene } from './render/section.ts';
 import { stateGroups, templatesOf, textureGroup } from './render/needs.ts';
 import type { TexRef } from './render/materials.ts';
-import { canvasDigits, Digits, parseFnt } from './render/numbers.ts';
+import { canvasDigits, Digits, parseFnt, type BmFont } from './render/numbers.ts';
 import { Playback } from './playback.ts';
 import { Pacer } from './pacer.ts';
 import { SceneView } from './render/view.ts';
@@ -77,6 +77,11 @@ export interface ReplayScene {
    * null or no hero there takes it away. True while drawn; false in a pack without the actor (no CDN card for a hero).
    */
   previewHero(at: { x: number; y: number } | null): boolean;
+  /**
+   * What the preview lays a minion's live stats with (`CardSpot.stats`): the pack's gem pictures and the stat digits'
+   * atlas, upright. Null without the gems in the pack. Absent on a scene without previews of stats.
+   */
+  statArt?(): StatArt | null;
   /** prefers-reduced-motion changed while the player runs. */
   setReducedMotion(on: boolean): void;
   /**
@@ -98,6 +103,13 @@ export interface ReplayScene {
   resize(cssWidth: number, cssHeight: number, dpr: number): void;
   on(event: SceneEvent, cb: (detail: string) => void): () => void;
   dispose(): void;
+}
+
+/** The pictures of a stat over a card render in the preview. */
+export interface StatArt {
+  attack: string;
+  health: string;
+  digits: { image: CanvasImageSource; font: BmFont };
 }
 
 /** The opacity of the table before a board turn over the frame of a playing step (`crossfadeAlpha`), else 0. */
@@ -1212,8 +1224,17 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
     durationOf: (i) => (i >= 0 && i < steps.count ? steps.duration(i) : 0),
     cardAt: (cssX, cssY) => {
       const spot = cardAt(Object.values(playback.state.objects), cssX, cssY, view.frameBox(), goldenOf);
-      // A Constructed hero is no Battlegrounds hero card: the player shows its card render.
-      return spot && constructed ? { ...spot, hero: false } : spot;
+      if (!spot || !constructed) return spot;
+      // A Constructed hero is no Battlegrounds hero card: the player shows its card render; the CDN's renders have
+      // no gems of `RENDER_GEMS`' places.
+      const { stats: _, ...rest } = spot;
+      return { ...rest, hero: false };
+    },
+    statArt: () => {
+      const attack = pack.images['minion.attack'];
+      const health = pack.images['minion.health'];
+      const image = digits.texture.image as CanvasImageSource | null;
+      return attack && health && image ? { attack, health, digits: { image, font: digits.font } } : null;
     },
     previewHero(at) {
       const o = at && kit.screens?.hero && !constructed ? pointedAt(Object.values(playback.state.objects), at.x, at.y, view.frameBox()) : null;

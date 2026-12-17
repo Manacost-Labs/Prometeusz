@@ -169,6 +169,12 @@ describe('a hand card shows its live stats over the render (owner 17.12)', () =>
     expect(shown(a.root)).toEqual({ digits: 2, gems: 2 });
   });
 
+  it('a golden card: the golden frame gems alone', () => {
+    const a = createActor('hand', ctx());
+    a.apply({ ...card, golden: true, attack: 7, health: 9, attackTone: 'buffed', healthTone: 'buffed' });
+    expect(shown(a.root)).toEqual({ digits: 2, gems: 2 });
+  });
+
   it('a card back gets none', () => {
     const a = createActor('hand', ctx());
     a.apply({ ...card, cardId: '', attack: 7, attackTone: 'buffed' });

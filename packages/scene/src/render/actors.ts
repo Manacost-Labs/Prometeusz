@@ -1191,16 +1191,40 @@ class TrinketActor extends Actor {
   }
 }
 
+/** A gem printed on a card render: the pack's gem image's box (centre, size) and the number's centre, px of the render. */
+export interface RenderGem { x: number; y: number; w: number; h: number; nx: number; ny: number }
+
 /**
- * Where a Battlegrounds card render (512 x 776) prints a minion's attack and health, in the hand card's units
- * (`CARD_W` x `CARD_H`, top at +z): gem centres at (75, 640) and (435, 640) px, about 110 px across. калибровать:
- * measured on one render; the gem images' own frames are wider than the printed gems.
+ * Where a Battlegrounds card render (512 x 776, HearthstoneJSON's `bgs`) prints a minion's attack and health, in px of
+ * the render: the pack's `minion.attack` and `minion.health` laid there cover the printed gems, sword and spike
+ * included, and the number goes on the printed number's place. A golden card's frame has them smaller and further in.
+ * `digit`: the printed digit's height. Fitted by eye on BG32_820, BG24_018, BG19_010_G and BG24_018_G (17.12).
  */
-export const HAND_GEMS = {
-  z: -0.985,
-  attack: { x: -0.705, w: 0.6, h: 0.64 },
-  health: { x: 0.70, w: 0.44, h: 0.66 },
+export const RENDER_GEMS = {
+  size: [512, 776],
+  plain: {
+    attack: { x: 85, y: 630, w: 112, h: 119, nx: 88, ny: 642 },
+    health: { x: 427, y: 628, w: 82, h: 123, nx: 428, ny: 645 },
+    digit: 47,
+  },
+  golden: {
+    attack: { x: 72, y: 627, w: 97, h: 104, nx: 77, ny: 637 },
+    health: { x: 416, y: 625, w: 74, h: 110, nx: 418, ny: 640 },
+    digit: 42,
+  },
 } as const;
+
+/** A render's gem in a hand card's units (`CARD_W` x `CARD_H`, the centre at 0, top at +z). */
+function handGem(g: RenderGem): { x: number; z: number; w: number; h: number; nx: number; nz: number } {
+  const [w, h] = RENDER_GEMS.size;
+  const k = CARD_W / w;
+  return { x: (g.x - w / 2) * k, z: (h / 2 - g.y) * k, w: g.w * k, h: g.h * k, nx: (g.nx - w / 2) * k, nz: (h / 2 - g.ny) * k };
+}
+
+/** The em of a hand card's stat number: a digit as tall as the printed one (the atlas's "5" is 51 px of a 64 px em). */
+const HAND_DIGIT_EM = (RENDER_GEMS.plain.digit * 64 / 51) * (CARD_W / RENDER_GEMS.size[0]);
+/** Widest a hand card's number may be: about two printed digits. */
+const HAND_GEM_FIT = 0.32;
 
 /** A hand card's gem shows the live stat when it differs from the render's printed one (a face-up card only). */
 export function handGemShown(o: Pick<Obj, 'cardId'>, tone: Tone): boolean {
@@ -1220,8 +1244,8 @@ class FlatActor extends Actor {
   private readonly num2: Num | null;
   /** The leaderboard tile of the current opponent: a ring in the target colour (design.md §П3). */
   private readonly rim: THREE.Mesh | null;
-  /** A Battlegrounds hand card's live attack and health over its render (`HAND_GEMS`). */
-  private gems: readonly { mesh: THREE.Mesh | null; num: Num }[] = [];
+  /** A Battlegrounds hand card's live attack and health over its render (`RENDER_GEMS`), plain and golden frames. */
+  private gems: readonly { mesh: THREE.Mesh | null; num: Num; golden: boolean }[] = [];
 
   constructor(kind: ObjKind, ctx: ActorContext) {
     super(kind, ctx);
@@ -1271,7 +1295,12 @@ class FlatActor extends Actor {
       this.rim = null;
     }
     if (kind === 'hand') {
-      this.gems = [this.gem('minion.attack', HAND_GEMS.attack), this.gem('minion.health', HAND_GEMS.health)];
+      // Attack then health, for the plain frame and the golden one.
+      this.gems = [false, true].flatMap((golden) => {
+        const at = golden ? RENDER_GEMS.golden : RENDER_GEMS.plain;
+        const em = HAND_DIGIT_EM * at.digit / RENDER_GEMS.plain.digit;
+        return [this.gem('minion.attack', handGem(at.attack), em, golden), this.gem('minion.health', handGem(at.health), em, golden)];
+      });
     }
   }
 
@@ -1279,7 +1308,7 @@ class FlatActor extends Actor {
    * A hand card's live stat: the pack's gem with the number over the render's printed one. Hidden until the card's
    * stat is buffed or damaged (the render prints the base stats). Depth-tested, so a card above in the fan hides it.
    */
-  private gem(image: string, at: { x: number; w: number; h: number }): { mesh: THREE.Mesh | null; num: Num } {
+  private gem(image: string, at: ReturnType<typeof handGem>, em: number, golden: boolean): { mesh: THREE.Mesh | null; num: Num; golden: boolean } {
     const tex = this.ctx.image(image);
     let mesh: THREE.Mesh | null = null;
     if (tex) {
@@ -1288,17 +1317,17 @@ class FlatActor extends Actor {
       if (u) u.value = tex;
       const geo = flatQuad(at.w, at.h);
       mesh = new THREE.Mesh(geo, mat);
-      mesh.position.set(at.x, 0.03, HAND_GEMS.z);
+      mesh.position.set(at.x, 0.03, at.z);
       mesh.renderOrder = 3_600_001;
       mesh.visible = false;
       this.body.add(mesh);
       this.owned.push(mat, geo);
     }
-    const num = new Num(this.ctx.digits, this.fx.fade, DIGIT_EM, new THREE.Matrix4().makeTranslation(at.x, 0.05, HAND_GEMS.z), { fit: GEM_FIT });
+    const num = new Num(this.ctx.digits, this.fx.fade, em, new THREE.Matrix4().makeTranslation(at.nx, 0.05, at.nz), { fit: HAND_GEM_FIT });
     num.mesh.renderOrder = 3_600_002;
     this.body.add(num.mesh);
     this.owned.push(num);
-    return { mesh, num };
+    return { mesh, num, golden };
   }
 
   protected update(o: Obj): void {
@@ -1325,11 +1354,11 @@ class FlatActor extends Actor {
     }
     // A counter: `attack` alone (`tier` 1, a deck), else `attack/health` (mana).
     if (this.kind === 'counter') this.num?.set(o.tier === 1 ? String(o.attack) : `${String(o.attack)}/${String(o.health)}`, TONES.plain, true);
-    if (this.gems.length === 2) {
+    if (this.gems.length > 0) {
       const stats = [[o.attack, o.attackTone], [o.health, o.healthTone]] as const;
       this.gems.forEach((g, i) => {
-        const [value, tone] = stats[i] ?? [0, 'plain'];
-        const show = handGemShown(o, tone);
+        const [value, tone] = stats[i % 2] ?? [0, 'plain'];
+        const show = g.golden === o.golden && handGemShown(o, tone);
         if (g.mesh) g.mesh.visible = show;
         g.num.set(formatStat(value, this.ctx.lang), TONES[tone], show);
       });

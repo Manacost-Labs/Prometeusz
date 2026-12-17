@@ -1,5 +1,6 @@
 import type { Lang } from '../i18n/index.ts';
 import { CARD_IMAGE_BASE, isCardPicture, manacostRenderUrl, renderFile, type CardSpot, type PackRenders, type ReplayScene } from '../scene/index.ts';
+import { hasRenderGems, paintStats, statMarks } from './preview-stats.ts';
 
 // The full card on hover (design.md §П5): a DOM <img> of the card's render next to the object, mouse only. The render
 // comes from the asset pack (P2c), else from cdn.hearthpulse.net; a picture that does not decode within 1 s, or the
@@ -69,6 +70,12 @@ export function validSpot(spot: unknown): CardSpot | null {
   return spot as CardSpot;
 }
 
+/** What a preview shows: the card, and its live stats when they are not as printed (two copies differ by them). */
+export function previewKey(spot: CardSpot): string {
+  const s = spot.stats;
+  return s ? `${spot.cardId}|${String(s.attack)}:${s.attackTone}|${String(s.health)}:${s.healthTone}` : spot.cardId;
+}
+
 /**
  * Where the preview goes, in px of the layer (design.md §П5): right of the object with a gap of 12, left of it at the
  * right edge; centred on its height, kept 8 px inside the layer; 20 % of the board's width, 180 to 300 px.
@@ -87,7 +94,11 @@ export function previewBox(spot: CardSpot, canvas: { left: number; top: number; 
 
 export class HoverPreview {
   private pointer: { x: number; y: number } | undefined;
-  private current: { cardId: string; img: HTMLImageElement } | undefined;
+  private current: { cardId: string; img: HTMLImageElement; stats: HTMLCanvasElement | null } | undefined;
+  /** The pack's gem pictures by URL, loaded on the first preview with live stats. */
+  private readonly gems = new Map<string, Promise<HTMLImageElement | null>>();
+  /** The interface language: how a number of thousands is written. */
+  private readonly lang: 'ru' | 'en';
   /** The hero whose card the scene draws (`ReplayScene.previewHero`), '' for none. */
   private hero = '';
   private pending: ReturnType<typeof setTimeout> | undefined;
@@ -103,8 +114,9 @@ export class HoverPreview {
   private readonly cardImageBase: string;
 
   constructor(doc: Document, layer: HTMLElement, canvas: HTMLCanvasElement, scene: ReplayScene,
-    sources: (cardId: string) => string[], cardImageBase: string = CARD_IMAGE_BASE) {
+    sources: (cardId: string) => string[], cardImageBase: string = CARD_IMAGE_BASE, lang: 'ru' | 'en' = 'ru') {
     this.doc = doc;
+    this.lang = lang;
     this.layer = layer;
     this.canvas = canvas;
     this.scene = scene;
@@ -127,8 +139,8 @@ export class HoverPreview {
       return;
     }
     if (!this.current) return;
-    if (spot?.cardId !== this.current.cardId) this.hide();
-    else this.place(this.current.img, spot);
+    if (!spot || previewKey(spot) !== this.current.cardId) this.hide();
+    else this.place(this.current, spot);
   }
 
   dispose(): void {
@@ -154,7 +166,7 @@ export class HoverPreview {
       this.showHero(pick);
       return;
     }
-    const wanted = pick.hero ? `hero:${pick.cardId}` : pick.cardId;
+    const wanted = pick.hero ? `hero:${pick.cardId}` : previewKey(pick);
     if (wanted === this.wanted) return;
     this.wanted = wanted;
     clearTimeout(this.pending);
@@ -174,18 +186,48 @@ export class HoverPreview {
   }
 
   private async show(pick: CardSpot): Promise<void> {
+    const key = previewKey(pick);
     const img = await firstPicture(this.sources(pick.cardId), src => this.image(src),
       (src, picture) => isCardPicture(src, picture.naturalWidth, picture.naturalHeight, this.cardImageBase),
-      DECODE_MS, () => this.wanted === pick.cardId);
-    if (this.wanted !== pick.cardId) return;
+      DECODE_MS, () => this.wanted === key);
+    const stats = img ? await this.stats(pick, img) : null;
+    if (this.wanted !== key) return;
     // A card without a picture still takes a hero's card away (review P4f m5).
     this.hideHero();
     if (!img) return;
 
     this.fadeOut();
-    this.place(img, pick);
+    const current = { cardId: key, img, stats };
+    this.place(current, pick);
     this.layer.append(img);
-    this.current = { cardId: pick.cardId, img };
+    if (stats) this.layer.append(stats);
+    this.current = current;
+  }
+
+  /** The live stats over the render (`paintStats`), or null: as printed, another render's shape, no gems in the pack. */
+  private async stats(pick: CardSpot, img: HTMLImageElement): Promise<HTMLCanvasElement | null> {
+    const art = pick.stats && hasRenderGems(img.naturalWidth, img.naturalHeight) ? this.scene.statArt?.() ?? null : null;
+    if (!pick.stats || !art) return null;
+    const marks = statMarks(pick.stats, this.lang);
+    if (marks.length === 0) return null;
+    const [attack, health] = await Promise.all([this.gem(art.attack), this.gem(art.health)]);
+    const canvas = this.doc.createElement('canvas');
+    canvas.className = 'hp-preview hp-preview__stats';
+    canvas.setAttribute('aria-hidden', 'true');
+    paintStats(canvas, marks, art, { attack, health });
+    return canvas;
+  }
+
+  private gem(url: string): Promise<HTMLImageElement | null> {
+    let entry = this.gems.get(url);
+    if (!entry) {
+      const img = this.doc.createElement('img');
+      img.decoding = 'async';
+      img.src = url;
+      entry = img.decode().then(() => img, () => null);
+      this.gems.set(url, entry);
+    }
+    return entry;
   }
 
   private image(src: string): HTMLImageElement {
@@ -198,12 +240,15 @@ export class HoverPreview {
     return img;
   }
 
-  private place(img: HTMLImageElement, pick: CardSpot): void {
+  private place(at: { img: HTMLImageElement; stats: HTMLCanvasElement | null }, pick: CardSpot): void {
+    const { img } = at;
     const ratio = img.naturalWidth > 0 && img.naturalHeight > 0 ? img.naturalHeight / img.naturalWidth : RATIO;
     const box = previewBox(pick, this.canvas.getBoundingClientRect(), this.layer.getBoundingClientRect(), ratio);
-    img.style.width = `${box.width}px`;
-    img.style.left = `${box.left}px`;
-    img.style.top = `${box.top}px`;
+    for (const el of at.stats ? [img, at.stats] : [img]) {
+      el.style.width = `${box.width}px`;
+      el.style.left = `${box.left}px`;
+      el.style.top = `${box.top}px`;
+    }
   }
 
   private fadeOut(): void {
@@ -211,7 +256,8 @@ export class HoverPreview {
     this.current = undefined;
     if (!old) return;
     old.img.classList.add('hp-preview--out');
-    setTimeout(() => { old.img.remove(); }, FADE_MS);
+    old.stats?.classList.add('hp-preview--out');
+    setTimeout(() => { old.img.remove(); old.stats?.remove(); }, FADE_MS);
   }
 
   private hideHero(): void {

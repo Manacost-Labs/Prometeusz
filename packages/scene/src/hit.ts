@@ -1,5 +1,5 @@
 import { project, type Vec3 } from './layout.ts';
-import type { Obj, ObjKind } from './model.ts';
+import type { Obj, ObjKind, Tone } from './model.ts';
 
 // Which card is under a point of the frame: for the player's full-card preview (design.md §П5, contract «Сцена»
 // `cardAt`). Each object's outline is its footprint on the table (world units at scale 1, measured on the client's
@@ -66,7 +66,26 @@ export interface FrameBox { x: number; y: number; w: number; h: number; ratio: n
  * leaderboard tile, ours, the opponent's, an offered hero, Bob), never a render: the scene draws the card itself or
  * none (`previewHero`).
  */
-export interface CardSpot { cardId: string; left: number; top: number; width: number; height: number; hero: boolean }
+export interface CardSpot {
+  cardId: string; left: number; top: number; width: number; height: number; hero: boolean;
+  /**
+   * A Battlegrounds minion's live stats when one differs from the render's printed ones (buffed or damaged): the
+   * preview lays them over the render (`RENDER_GEMS`).
+   */
+  stats?: CardStats;
+}
+
+/** A minion's live attack and health and how they compare with the printed ones; `golden`: a golden card's render. */
+export interface CardStats { attack: number; health: number; attackTone: Tone; healthTone: Tone; golden: boolean }
+
+/** The minions of a Battlegrounds table whose preview is their card render with live stats. */
+const STAT_KINDS: ReadonlySet<ObjKind> = new Set(['minion', 'hand', 'choice']);
+
+/** A minion's stats for its preview, or none when both are as printed (or it has no face). */
+export function cardStats(o: Obj): CardStats | undefined {
+  if (!STAT_KINDS.has(o.kind) || o.cardId === '' || (o.attackTone === 'plain' && o.healthTone === 'plain')) return undefined;
+  return { attack: o.attack, health: o.health, attackTone: o.attackTone, healthTone: o.healthTone, golden: o.golden };
+}
 
 /** Objects whose card pops out under the cursor as the hero card the scene draws (P4f): the heroes and their tiles. */
 export function hasHeroCard(o: Pick<Obj, 'kind'>): boolean {
@@ -100,9 +119,11 @@ export function cardAt(
   const o = pointedAt(objects, cssX, cssY, frame);
   if (!o) return null;
   const [l, t, r, b] = outline(o, frame.w, frame.h);
+  const stats = cardStats(o);
   return {
     hero: isHeroCard(o),
     cardId: o.golden ? goldenOf(o.cardId) : o.cardId,
+    ...(stats && { stats }),
     left: (frame.x + l) / frame.ratio,
     top: (frame.y + t) / frame.ratio,
     width: (r - l) / frame.ratio,

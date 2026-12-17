@@ -606,8 +606,12 @@ around its shield), the flag standing in for it in a pack without it.
 The hand stays the pack's card renders (P2c: name, text and tier mark are in the render; the client's hand card has
 them as UberText, not as data). A minion in the hand whose attack or health is above its base (`attackTone` /
 `healthTone` not `plain`: a buff before it is played) gets the pack's gem (`ui/minion.attack`, `ui/minion.health`)
-with the live number over the render's printed one (`HAND_GEMS`: gem centres at 75 and 435 px of 512, 640 px of 776;
-калибровать); a stat as printed keeps the render's. The cards lie in the fan of the recording: four cards at x 710-1127 px, 120 px wide, the inner tops
+with the live number over the render's printed one (`RENDER_GEMS`, px of the 512 x 776 render: the gem pictures cover
+the printed gems, sword and spike included, the number on the printed number's place and as tall; a golden card's
+frame has its own, smaller and further in; fitted by eye on four renders, 17.12); a stat as printed keeps the
+render's. The full-card preview of a minion on the table, in the hand or offered (`CardSpot.stats`, `statArt`) gets the
+same over its render, on a canvas laid on the `<img>`: only a render of that shape (the pack's; the CDN's and the
+Manacost API's have their gems elsewhere), and never in a Constructed game. The cards lie in the fan of the recording: four cards at x 710-1127 px, 120 px wide, the inner tops
 at 935 px and the outer ones 17 px lower, tilted ±12° (outer) and ±4°; up to seven cards that fan's width and tilt.
 From eight cards on the recording's fan is wider and rounder (6:04, 8:36, 13:56): centers over ≈ 455 px, the outer
 cards tilted ±27° and ≈ 44 px lower, up to the gold plaque (the cards' tier marks within 8 px of 13:56's). In every

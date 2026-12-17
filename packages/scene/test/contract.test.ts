@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cardAt, objectAt, outline } from '../src/hit.ts';
+import { cardAt, cardStats, objectAt, outline } from '../src/hit.ts';
 import { project } from '../src/layout.ts';
 import type { Obj } from '../src/model.ts';
 import { PackError, readPack } from '../src/pack.ts';
@@ -94,6 +94,18 @@ describe('cardAt: the card and its outline in CSS px of the canvas', () => {
     const [bx, by] = css(button);
     expect(cardAt([button], bx, by, frame, golden)).toBeNull();
     expect(cardAt(objects, 10, 10, frame, golden)).toBeNull();
+  });
+
+  it('a buffed or damaged minion brings its live stats for the preview; one as printed, none (owner 17.12)', () => {
+    const minion = objects.find((o) => o.kind === 'minion');
+    if (!minion) throw new Error('no minion');
+    const [x, y] = css(minion);
+    const plain: Obj = { ...minion, attackTone: 'plain', healthTone: 'plain' };
+    expect(cardAt([plain], x, y, frame, golden)?.stats).toBeUndefined();
+    const buffed: Obj = { ...minion, attack: 24, health: 3, attackTone: 'buffed', healthTone: 'damaged', golden: true };
+    expect(cardAt([buffed], x, y, frame, golden)?.stats).toEqual({ attack: 24, health: 3, attackTone: 'buffed', healthTone: 'damaged', golden: true });
+    expect(cardStats({ ...buffed, kind: 'spell' })).toBeUndefined();
+    expect(cardStats({ ...buffed, kind: 'hand', cardId: '' })).toBeUndefined();
   });
 
   it('a hero card is `hero`, never a render: the offered heroes, Bob, our hero, the tiles; not a minion or a spell (P4f, P4s)', () => {

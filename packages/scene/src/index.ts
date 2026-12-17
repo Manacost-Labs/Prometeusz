@@ -2,7 +2,7 @@
 import type { createScene } from './scene.ts';
 
 export { aheadUrls, createScene, resolveCards, sceneSteps, StepScenes, textureUrls, CARDS_HEADERS_MS, CARDS_STALL_MS, PRELOAD_STEPS, TEXTURE_CAPACITY } from './scene.ts';
-export type { CardsJson, PackRef, ReplayScene, SceneEvent, SceneOptions, SceneSteps } from './scene.ts';
+export type { CardsJson, PackRef, ReplayScene, SceneEvent, SceneOptions, SceneSteps, StatArt } from './scene.ts';
 export { ConstructedScenes } from './constructed/steps.ts';
 export { snapshotConstructed } from './constructed/snapshot.ts';
 export { choreographConstructed } from './constructed/choreo.ts';
@@ -22,8 +22,12 @@ export { project } from './layout.ts';
 export { TextureCache } from './textures.ts';
 export { CARD_IMAGE_BASE, inPack, isCardPicture, manacostRenderUrl, MANACOST_RENDER_BASE, packRenders, PackError, renderFile } from './pack.ts';
 export type { PackRenders } from './pack.ts';
-export { cardAt, objectAt } from './hit.ts';
-export type { CardSpot, FrameBox } from './hit.ts';
+export { cardAt, cardStats, objectAt } from './hit.ts';
+export type { CardSpot, CardStats, FrameBox } from './hit.ts';
+export { RENDER_GEMS } from './render/actors.ts';
+export type { RenderGem } from './render/actors.ts';
+export { formatStat, parseFnt } from './render/numbers.ts';
+export type { BmFont } from './render/numbers.ts';
 export { Playback } from './playback.ts';
 export type { TextureSource } from './textures.ts';
 export { SoundGate, stepCues } from './sound/cues.ts';

@@ -395,7 +395,7 @@ class Player {
     const known = (cardId: string): boolean => !view.constructed || rendered(cardId);
     this.preview = new HoverPreview(this.doc, this.root, this.canvas, scene,
       cardId => previewSources(cardId, known(cardId) ? renders : unknown, this.config.lang, this.config.cardImageBase),
-      this.config.cardImageBase);
+      this.config.cardImageBase, this.config.lang);
     if (loaded.replay.truncated) this.showBanner();
 
     this.cover.replaceChildren();
