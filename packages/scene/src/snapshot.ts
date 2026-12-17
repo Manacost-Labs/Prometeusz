@@ -179,7 +179,7 @@ export function blank(key: string, kind: ObjKind, at: Vec3, scale: number): Obj 
   return {
     key, kind, id: 0, side: null, cardId: '', x: at[0], y: at[1], z: at[2], scale, rot: 0, tilt: 0, roll: 0, alpha: 1,
     attack: 0, health: 0, armor: 0, attackTone: 'plain', healthTone: 'plain', tier: 0, golden: false, taunt: false,
-    shield: 0, reborn: false, poisonous: false, venomous: false, windfury: false, stealth: false, frozen: false,
+    shield: 0, reborn: false, poisonous: false, venomous: false, windfury: false, stealth: false, frozen: false, immune: false, silenced: false, dormant: false,
     deathrattle: false, partner: false, opponent: false, used: false, rank: 0, ours: false, fighting: false, maxHealth: 0,
     lift: 0, pop: 0, flash: 0, dissolve: 0, summon: 0, hurt: 0, outline: 0, sheath: 0, splat: 0, splatValue: 0,
   };

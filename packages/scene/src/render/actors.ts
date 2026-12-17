@@ -502,6 +502,9 @@ class MinionActor extends Actor {
     this.spell('stealth', o.stealth);
     this.spell('reborn', o.reborn);
     this.spell('deathrattle', o.deathrattle);
+    this.spell('immune', o.immune);
+    this.spell('silence', o.silenced);
+    this.spell('dormant', o.dormant);
     // Frost: the client's frozen spell when the kit has it, else our tint of the portrait.
     if (this.spell('frozen', o.frozen)) this.fx.frost.value = 0;
     this.tierFlag(o.side === 'B' ? o.tier : 0);

@@ -254,6 +254,12 @@ const SPELLS: { name: TemplateName; key: string; skip?: string[]; only?: string[
   { name: 'stealth', key: 'stealth' },
   { name: 'frozen', key: 'frozen' },
   { name: 'deathrattle', key: 'deathrattle' },
+  // P2l's statuses: the immune bubble and its comets, the silence's rings, the dormant glass (its gleams, cracks and
+  // shatter are its birth and death), the frozen hero's shell and frost.
+  { name: 'immune', key: 'std.immune' },
+  { name: 'silence', key: 'std.silence' },
+  { name: 'dormant', key: 'std.dormant', skip: ['Gleam', 'Cracks', 'MinionGlow', 'fx_shatter'] },
+  { name: 'heroFrozen', key: 'std.hero.frozen', skip: ['FX_', 'SFX_'] },
   // The ice of a frozen tavern spell (`Card_Play_Bacon_Ability_Frozen`: its FSM shows the three renderers).
   { name: 'spellFrozen', key: 'bob.spell.frozen' },
   // The glow quad a summoned minion shows (its FSM fades it in and out: the actor drives it).

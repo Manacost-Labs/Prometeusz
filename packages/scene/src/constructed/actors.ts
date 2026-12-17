@@ -67,7 +67,12 @@ class StdHeroActor extends Actor {
       this.owned.push(this.splat);
     }
     this.splat?.set(o.splat, o.splatValue);
+    // Frozen: the client's ice shell and frost over the portrait (`Card_Play_Hero_Frozen`), built when first needed.
+    if (o.frozen && !this.ice && this.template('heroFrozen')) this.ice = this.build('heroFrozen');
+    if (this.ice) this.ice.visible = o.frozen;
   }
+
+  private ice: THREE.Group | null = null;
 }
 
 /**

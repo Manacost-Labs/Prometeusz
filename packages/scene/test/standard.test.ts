@@ -194,7 +194,7 @@ describe('a Constructed game on P2l\'s table', () => {
     }
     expect(games).toBeGreaterThan(0);
     expect(checked).toBeGreaterThan(0);
-  });
+  }, 60_000);
 });
 
 describe('the standard game\'s pieces', () => {

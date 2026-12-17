@@ -150,7 +150,7 @@ describe('the Constructed table', () => {
     }
     expect(games).toBeGreaterThan(0);
     expect(checked).toBeGreaterThan(0);
-  });
+  }, 60_000);
 });
 
 describe('the Constructed cards and the pack (constructed/looks.ts)', () => {

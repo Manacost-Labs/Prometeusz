@@ -75,7 +75,7 @@ export function snapshotStandard(frame: CnFrame, ctx: CnContext, std: StdLook): 
     const play = of(side, 'PLAY');
     const hero = play.filter(c => c.type === 'HERO').at(-1);
     if (hero) {
-      put({ ...cardObj(hero, 'hero', z.hero, z.heroScale, cards), tier: 0 });
+      put({ ...cardObj(hero, 'hero', z.hero, z.heroScale, cards), tier: 0, immune: hero.immune });
       heroClass[side] = std.card(hero.cardId)?.cardClass ?? '';
     }
     // A used hero power lies turned over until its side's next turn (the client's flip); its cost on its gem.
@@ -95,7 +95,7 @@ export function snapshotStandard(frame: CnFrame, ctx: CnContext, std: StdLook): 
     row.forEach((c, i) => {
       const at = slotPosition(z.row, i, row.length);
       if (c.type === 'LOCATION') put({ ...cardObj(c, 'location', at, z.row.scale, cards), used: ctx.cooling?.has(c.id) ?? false, look: looked(c) });
-      else put({ ...cardObj(c, 'minion', at, z.row.scale, cards), look: looked(c) });
+      else put({ ...cardObj(c, 'minion', at, z.row.scale, cards), immune: c.immune, silenced: c.silenced, dormant: c.dormant, look: looked(c) });
     });
     const deck = frame.players[side].deck;
     put({ ...blank(`cn:deck:${side}`, 'deck', STD.deck[side], 1), side, attack: deck });
@@ -224,7 +224,7 @@ export function stdTemplatesOf(o: Obj): TemplateName[] {
   const out: TemplateName[] = [];
   if (o.splat > 0) out.push(...(o.kind === 'hero' ? ['heroSplat', 'splat'] as const : ['splat'] as const));
   switch (o.kind) {
-    case 'hero': out.push('std:hero', 'std:heroAttack', 'armor', 'heroSplat', 'splat'); break;
+    case 'hero': out.push('std:hero', 'std:heroAttack', 'armor', 'heroSplat', 'splat', ...(o.frozen ? ['heroFrozen'] as const : [])); break;
     case 'heroPower': out.push(o.golden ? 'std:heroPower:premium' : 'std:heroPower', 'std:heroPower'); break;
     case 'weapon': out.push(o.golden ? 'std:weapon:premium' : 'std:weapon', 'std:weapon'); break;
     case 'location': out.push(o.golden ? 'std:location:premium' : 'std:location', 'std:location'); break;
@@ -264,7 +264,8 @@ export function stdProbes(): Obj[] {
     ...blank(key, kind, at, 1), side: 'L', golden, used: true, attack: 1, health: 1, look: `${type}|MAGE|LEGENDARY|1|1`,
   });
   return [
-    { ...blank('probe:std:hero', 'hero', at, 1), attack: 1, armor: 1, splat: 1, splatValue: 1 },
+    { ...blank('probe:std:hero', 'hero', at, 1), attack: 1, armor: 1, splat: 1, splatValue: 1, frozen: true },
+    { ...blank('probe:std:status', 'minion', at, 1), immune: true, silenced: true, dormant: true },
     { ...blank('probe:std:power', 'heroPower', at, 1), look: 'HERO_POWER||||' },
     { ...blank('probe:std:weapon', 'weapon', at, 1), attack: 1, health: 1, used: true, sheath: 1 },
     { ...blank('probe:std:weaponGolden', 'weapon', at, 1), attack: 1, health: 1, golden: true },

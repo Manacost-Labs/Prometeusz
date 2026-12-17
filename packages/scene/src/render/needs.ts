@@ -28,6 +28,9 @@ export function templatesOf(o: Obj): TemplateName[] {
       if (o.reborn) out.push('reborn');
       if (o.deathrattle) out.push('deathrattle');
       if (o.frozen) out.push('frozen');
+      if (o.immune) out.push('immune');
+      if (o.silenced) out.push('silence');
+      if (o.dormant) out.push('dormant');
       if (o.side === 'B' && o.tier > 0) out.push('tierShield');
       if (o.summon > 0) out.push('summonGlow');
       break;

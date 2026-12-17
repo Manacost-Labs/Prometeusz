@@ -67,6 +67,11 @@ export interface Obj {
   stealth: boolean;
   frozen: boolean;
   deathrattle: boolean;
+  /** Constructed (P2l): immune (`Card_Play_Ally_Immune` on a minion), silenced (`Card_Play_Ally_Silence`), dormant
+   * (`Card_Play_Ally_Dormant`'s glass). */
+  immune: boolean;
+  silenced: boolean;
+  dormant: boolean;
   /** A Duos partner's card in our row (format 5). */
   partner: boolean;
   /**
@@ -155,7 +160,7 @@ export type NumProp =
 export type StepProp =
   | 'kind' | 'attack' | 'health' | 'armor' | 'attackTone' | 'healthTone' | 'golden' | 'taunt' | 'reborn'
   | 'poisonous' | 'venomous' | 'windfury' | 'stealth' | 'frozen' | 'deathrattle' | 'used' | 'splatValue' | 'tier'
-  | 'cardId' | 'opponent' | 'rank' | 'ours' | 'fighting' | 'maxHealth';
+  | 'cardId' | 'opponent' | 'rank' | 'ours' | 'fighting' | 'maxHealth' | 'immune' | 'silenced' | 'dormant';
 export type GlobalProp = 'board' | 'gold' | 'maxGold' | 'tier' | 'place' | 'phase' | 'glow' | 'crater';
 
 export const NUM_PROPS: readonly NumProp[] = [
@@ -165,5 +170,5 @@ export const NUM_PROPS: readonly NumProp[] = [
 export const STEP_PROPS: readonly StepProp[] = [
   'kind', 'attack', 'health', 'armor', 'attackTone', 'healthTone', 'golden', 'taunt', 'reborn', 'poisonous',
   'venomous', 'windfury', 'stealth', 'frozen', 'deathrattle', 'used', 'splatValue', 'tier', 'cardId', 'opponent',
-  'rank', 'ours', 'fighting', 'maxHealth',
+  'rank', 'ours', 'fighting', 'maxHealth', 'immune', 'silenced', 'dormant',
 ];
