@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { gunzipSync } from 'node:zlib';
 import { parseReplay, type CnReplay, type CnStep } from '@hearthpulse/hpr';
 import { describe, expect, it } from 'vitest';
-import { sceneAt } from '../src/choreo.ts';
+import { sceneAt, type Timeline } from '../src/choreo.ts';
 import { deckState, cardTextRuns, locationDoor, premiumOr } from '../src/constructed/actors.ts';
 import { cnFxEvents, cnNeededEffects } from '../src/constructed/fx.ts';
 import { hasStandardBoard, standardTextFile, type StandardCards } from '../src/constructed/looks.ts';
@@ -186,6 +186,7 @@ describe('a Constructed game on P2l\'s table', () => {
 });
 
 describe('the standard game\'s pieces', () => {
+  const steps0 = new ConstructedScenes(game, undefined, look);
   it('a deck shows its thickness by its count', () => {
     expect([30, 26, 25, 19, 18, 10, 9, 2, 1, 0].map(deckState)).toEqual([
       '/Deck_Full/', '/Deck_Full/', '/Deck_75/', '/Deck_75/', '/Deck_50/', '/Deck_50/', '/Deck_25/', '/Deck_25/', '_Deck_1/', null,
@@ -234,6 +235,16 @@ describe('the standard game\'s pieces', () => {
     const cooling = constructedContexts(steps, undefined, look).map(c => [...(c.cooling ?? [])]);
     expect(cooling).toEqual([[], [40], [40], [40], []]);
     expect(constructedContexts(steps).every(c => c.cooling === undefined)).toBe(true);
+  });
+
+  it('a weapon equipped plays the pack\'s weapon summon by its side', () => {
+    const s = steps0.snapshot(0);
+    const weapon = (key: string, side: 'L' | 'O'): Obj => ({ ...(Object.values(s.objects)[0] as Obj), key, kind: 'weapon', side });
+    const next = { ...s, objects: { ...s.objects, w1: weapon('w1', 'L'), w2: weapon('w2', 'O') } };
+    const tl = { kind: 'Play', prev: s, next, tracks: [], impact: null, duration: 1000, carry: [] } as unknown as Timeline;
+    const step = { frame: { kind: 'Play', actor: null, target: null, by: 'L', cards: [] }, changes: [] } as unknown as CnStep;
+    const fx = cnFxEvents(tl, step, 0).map(e => `${e.effect}@${e.key}`);
+    expect(fx).toEqual(expect.arrayContaining(['std.weapon.summon@w1', 'std.weapon.summon.opponent@w2']));
   });
 
   it('the effects: cards into and out of the hand, a new crystal, a secret revealed, deaths', () => {
