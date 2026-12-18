@@ -567,7 +567,8 @@ class StdManaActor extends Actor {
 
   constructor(ctx: ActorContext) {
     super('mana', ctx);
-    this.counter = new Num(ctx.digits, this.fx.fade, 0.55, new THREE.Matrix4(), { onTop: true });
+    // Depth-tested: it lies on the table, so a hand card over it hides it, as in the client.
+    this.counter = new Num(ctx.digits, this.fx.fade, 0.55, new THREE.Matrix4());
     this.body.add(this.counter.mesh);
     this.owned.push(this.counter);
   }
@@ -1218,6 +1219,7 @@ class StdCardActor extends Actor {
   }
 
   protected update(o: Obj): void {
+    this.body.scale.y = this.kind === 'hand' ? STD.handScaleY / STD.handScale : 1;
     const f = this.formOf(o);
     const id = StdCardActor.formId(f);
     if (id !== this.form) {

@@ -80,6 +80,11 @@ export const STD = {
   oppHand: { center: [-7.753502, 0.604956, 1.261893] as Vec3, width: 12 * 0.712826, scale: 0.682 },
   /** Our hand's cards (`code.hand.scale`) on the Battlegrounds fan of the recording (`handPlace`, the same `ZoneHand`). */
   handScale: 0.62,
+  /**
+   * The hand card's height scale (`code.hand.scaleY`): the client squashes a card in the hand to 0.125 of its depth, so
+   * its raised banner and gems stay under the next card of the fan.
+   */
+  handScaleY: 0.125,
   /** `BigCardPosition`: the card the opponent plays, and a spell of ours, shown large. */
   big: { at: [-10.933346, 7.340513, -4.651274] as Vec3, scale: 1.174142 },
   /** `ManaCrystalMgr`: our first crystal; the step (калибровка: the recording's coins of the same rack, 30 px) and scale. */
@@ -109,21 +114,25 @@ export const STD_CARD_W = 1.92;
 
 /**
  * Our hand on P2l's table: `Zone_Friendly_Hand` (-8.149, 2.872, -9.714), the cards at `code.hand.scale`, their centres
- * spread over at most `width` (the client fans 10 cards over ≈ 700 px of 1920: калибровка), a step of a card's width
- * while they fit, tilted up to `angleOfCards` (40°) over the whole fan, the outer ones lower by the square of their
- * distance from the middle over 6 n (`code.hand.arc`).
+ * spread over at most `width`, tilted up to `angleOfCards` (40°) over the whole fan, the outer ones lower by the square
+ * of their distance from the middle over 6 n (`code.hand.arc`) times `arc`.
  */
-const STD_HAND = { center: [-8.149088, 2.871613, -9.713717] as Vec3, width: 5.8, step: 1.1, angle: 40 } as const;
+const STD_HAND = { center: [-8.149088, 2.871613, -9.713717] as Vec3, width: 4.8, step: 0.78, angle: 40, perCard: 8, arc: 2 } as const;
 
+/**
+ * Card `i` of `n` of our hand. Measured on a 1920×1080 frame of the client with six cards (the cards overlap by a
+ * third: centres 98 px apart, 0.78 here; each turned 8° from the next, the whole fan `angleOfCards`; the outer ones
+ * ≈ 45 px lower, twice `code.hand.arc`): калибровка. More cards keep the fan within the zone's collider (4.8 wide) and
+ * its 40°; fewer keep the step and the 8°.
+ */
 export function stdHandPlace(i: number, n: number): { pos: Vec3; rot: number } {
   const [cx, cy, cz] = STD_HAND.center;
   const mid = (n - 1) / 2;
   const off = i - mid;
   const step = n > 1 ? Math.min(STD_HAND.step, STD_HAND.width / (n - 1)) : 0;
-  const u = mid > 0 ? off / mid : 0;
-  const spread = (STD_HAND.angle * Math.min(n - 1, 9)) / 9 / 2;
-  const dz = n > 1 ? -(off * off) / (6 * n) * 0.6 : 0;
-  return { pos: [cx + off * step, cy + i * 0.01, cz + dz], rot: u * spread };
+  const per = n > 1 ? Math.min(STD_HAND.perCard, STD_HAND.angle / (n - 1)) : 0;
+  const dz = n > 1 ? (-(off * off) / (6 * n)) * STD_HAND.arc : 0;
+  return { pos: [cx + off * step, cy + i * 0.01, cz + dz], rot: off * per };
 }
 
 /** Card `i` of `n` of the opponent's hand on P2l's table: backs along `Zone_Opposing_Hand`, a fan opening downwards. */
