@@ -158,6 +158,8 @@ export function matchLine(replay: CnReplay, t: Texts): string {
   const format = str(summary['format']);
   const modeKey: TextKey | null = gameType === 'GT_UNDERGROUND_ARENA' ? 'Player.Mode.UndergroundArena'
     : gameType === 'GT_ARENA' || mode === 'Arena' ? 'Player.Mode.Arena'
+      // The app's "Brawl": the Tavern Brawl and the fireside ones (Tracking/GameRecords.cs).
+      : gameType === 'GT_TAVERNBRAWL' || gameType.startsWith('GT_FSG_BRAWL') || mode === 'Brawl' ? 'Player.Mode.Brawl'
       : gameType === 'GT_RANKED' || mode === 'Ranked' ? 'Player.Mode.Ranked'
         : gameType === 'GT_CASUAL' || mode === 'Casual' ? 'Player.Mode.Casual'
           : gameType === 'GT_VS_FRIEND' || mode === 'Friendly' ? 'Player.Mode.Friendly' : null;
