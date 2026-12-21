@@ -292,10 +292,10 @@ export abstract class Actor {
   private liveStats?: Map<GemLayout, { mesh: THREE.Mesh | null; num: Num }[]>;
 
   /** Hand actors are reused when seeking. A different finish or a fallback can move both printed numbers. */
-  protected renderStats(o: Obj, tex: THREE.Texture | null): void {
+  protected renderStats(o: Obj, tex: THREE.Texture | null, constructed = false): void {
     const size = tex?.image as { width: number; height: number } | undefined;
     const layout = size && o.cardId && (o.attackTone !== 'plain' || o.healthTone !== 'plain')
-      ? renderGems(size.width, size.height, o.golden) : null;
+      ? renderGems(size.width, size.height, o.golden, constructed) : null;
     if (layout && !this.liveStats?.has(layout)) {
       const em = HAND_DIGIT_EM * layout.digit / RENDER_GEMS.plain.digit;
       (this.liveStats ??= new Map()).set(layout, [
@@ -1292,6 +1292,22 @@ export const RENDER_GEMS = {
     health: { x: 416, y: 625, w: 74, h: 110, nx: 418, ny: 640 },
     digit: 42, height: 776,
   },
+  // Constructed cards have a larger top margin and lower stat gems (BE_017, EX1_116).
+  constructed: {
+    attack: { x: 90, y: 662, w: 138, h: 154, nx: 95, ny: 674 },
+    health: { x: 430, y: 664, w: 98, h: 146, nx: 430, ny: 676 },
+    digit: 64, height: 776,
+  },
+  legendary: {
+    attack: { x: 75, y: 640, w: 132, h: 150, nx: 79, ny: 653 },
+    health: { x: 426, y: 641, w: 94, h: 142, nx: 426, ny: 654 },
+    digit: 62, height: 715,
+  },
+  signature: {
+    attack: { x: 79, y: 627, w: 144, h: 156, nx: 85, ny: 640 },
+    health: { x: 451, y: 628, w: 96, h: 146, nx: 453, ny: 641 },
+    digit: 65, height: 710,
+  },
   // Manacost Battlegrounds frames, measured on BG26_146, BG26_146_G and BG32_873.
   normalApi: {
     attack: { x: 81, y: 622, w: 145, h: 153, nx: 85, ny: 634 },
@@ -1308,8 +1324,13 @@ export const RENDER_GEMS = {
 type GemLayout = typeof RENDER_GEMS[Exclude<keyof typeof RENDER_GEMS, 'size'>];
 
 /** The bitmap decoder can round a rescaled height to either neighbouring pixel. */
-export function renderGems(width: number, height: number, golden: boolean): GemLayout | null {
+export function renderGems(width: number, height: number, golden: boolean, constructed = false): GemLayout | null {
   if (!width || !height) return null;
+  if (constructed) {
+    for (const frame of [RENDER_GEMS.constructed, RENDER_GEMS.legendary, RENDER_GEMS.signature]) {
+      if (Math.abs(height - frame.height * width / 512) < 1) return frame;
+    }
+  }
   for (const frame of [RENDER_GEMS.normalApi, RENDER_GEMS.goldenApi]) {
     if (Math.abs(height - frame.height * width / 512) < 1) return frame;
   }

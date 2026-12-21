@@ -12,6 +12,14 @@ describe('a buffed minion\'s preview shows its live stats over the render (owner
     expect(statMarks(stats, 'ru', 404, 558)).toEqual([]);
   });
 
+  it('keeps Constructed stats on the printed gem even at the same size as a tavern card', () => {
+    const card = { ...stats, constructed: true };
+    expect(statMarks(card, 'ru', 360, 546)[0]?.at).toEqual(RENDER_GEMS.constructed.attack);
+    expect(statMarks(card, 'ru', 512, 715)[0]?.at).toEqual(RENDER_GEMS.legendary.attack);
+    expect(statMarks(card, 'ru', 512, 710)[0]?.at).toEqual(RENDER_GEMS.signature.attack);
+    expect(hasRenderGems(512, 710, false)).toBe(false);
+  });
+
   it('also recognizes the pack shape (512 x 776): the CDN\'s 404 x 558 has its gems elsewhere', () => {
     expect(hasRenderGems(512, 776)).toBe(true);
     expect(hasRenderGems(256, 388)).toBe(true);

@@ -1433,10 +1433,10 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
     cardAt: (cssX, cssY) => {
       const spot = cardAt(Object.values(playback.state.objects), cssX, cssY, view.frameBox(), goldenOf);
       if (!spot || !constructed) return spot;
-      // A Constructed hero is no Battlegrounds hero card: the player shows its card render; the CDN's renders have
-      // no gems of `RENDER_GEMS`' places.
-      const { stats: _, ...rest } = spot;
-      return { ...rest, hero: false };
+      // A Constructed hero uses its card render. Only minions have attack and health in these positions.
+      const { stats, ...rest } = spot;
+      return { ...rest, hero: false, ...(stats && standard[spot.cardId]?.type === 'MINION'
+        && { stats: { ...stats, constructed: true } }) };
     },
     statArt: () => {
       const attack = pack.images['minion.attack'];

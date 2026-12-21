@@ -10,13 +10,13 @@ const TINT: Readonly<Record<CardStats['attackTone'], string | null>> = { plain: 
 const FIT = 82;
 
 /** Known pack or Manacost proportions. */
-export function hasRenderGems(width: number, height: number): boolean {
-  return renderGems(width, height, false) !== null;
+export function hasRenderGems(width: number, height: number, constructed = false): boolean {
+  return renderGems(width, height, false, constructed) !== null;
 }
 
 /** What is laid over the render: a gem and its number for each stat not as printed. */
 export function statMarks(stats: CardStats, lang: 'ru' | 'en', width = 512, height = 776): { gem: 'attack' | 'health'; at: RenderGem; text: string; tint: string; digit: number }[] {
-  const look = renderGems(width, height, stats.golden);
+  const look = renderGems(width, height, stats.golden, stats.constructed);
   if (!look) return [];
   const marks: { gem: 'attack' | 'health'; at: RenderGem; text: string; tint: string; digit: number }[] = [];
   const attack = TINT[stats.attackTone];

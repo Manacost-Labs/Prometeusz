@@ -1251,7 +1251,7 @@ class StdCardActor extends Actor {
       const size = tex.image as { width: number; height: number } | undefined;
       this.flat.mesh.scale.z = size?.width && size.height ? CARD_W * size.height / (CARD_H * size.width) : 1;
       const look = readLook(o.look);
-      this.renderStats(o, o.kind === 'hand' && look.type === 'MINION' ? tex : null);
+      this.renderStats(o, o.kind === 'hand' && look.type === 'MINION' ? tex : null, true);
       const tone = costTone(look);
       if (o.cardId && o.kind === 'hand' && tone !== 'plain') {
         // Full renders carry the printed cost. Keep changes in the replay visible over that gem.

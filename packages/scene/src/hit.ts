@@ -80,7 +80,7 @@ export interface CardSpot {
 }
 
 /** A minion's live attack and health and how they compare with the printed ones; `golden`: a golden card's render. */
-export interface CardStats { attack: number; health: number; attackTone: Tone; healthTone: Tone; golden: boolean }
+export interface CardStats { attack: number; health: number; attackTone: Tone; healthTone: Tone; golden: boolean; constructed?: boolean }
 
 /** The minions of a Battlegrounds table whose preview is their card render with live stats. */
 const STAT_KINDS: ReadonlySet<ObjKind> = new Set(['minion', 'hand', 'choice']);
