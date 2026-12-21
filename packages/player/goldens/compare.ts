@@ -2,7 +2,7 @@ import { decodePng, encodePng, type Picture } from './png.ts';
 
 /**
  * A pixel has changed when one of its channels moved by more than this (of 255). Two runs on one machine give the same
- * bytes (docs/goldens.md, "Порог"), so the tolerance hides no noise of ours: it is the rounding of one blend, which a
+ * bytes (docs/goldens.md, "The threshold"), so the tolerance hides no noise of ours: it is the rounding of one blend, which a
  * change of the order of equal layers may give and no eye sees.
  */
 export const TOLERANCE = 2;

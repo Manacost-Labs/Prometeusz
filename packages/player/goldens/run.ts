@@ -11,7 +11,7 @@ import { createServer } from 'vite';
 import noGame from '../e2e/no-game.ts';
 import { difference } from './compare.ts';
 import { replayText } from './replays.ts';
-import { summary, writeReport, type Finding } from './report.ts';
+import { errors, outcome, summary, writeReport, type Finding } from './report.ts';
 import { SCENES, type GoldenScene } from './scenes.ts';
 import { shoot } from './shoot.ts';
 import { mismatch, readGolden, readGoldens, writeGoldens, type Goldens, type Machine } from './store.ts';
@@ -78,7 +78,7 @@ async function run(): Promise<number> {
   const server = await createServer({
     root: ROOT, configFile: join(ROOT, 'vite.config.ts'), logLevel: 'error',
     // Other sessions edit files beside this run: a scene must not reload in the middle.
-    server: { port: 0, host: '127.0.0.1', hmr: false, watch: null },
+    server: { port: 0, host: '127.0.0.1', hmr: false, watch: null, forwardConsole: false },
   });
   await server.listen();
   const browser = await chromium.launch({
@@ -102,10 +102,14 @@ async function run(): Promise<number> {
       const finding: Finding = { scene, problems: shot.problems, now: shot.png };
       if (command === 'check' && goldens) compare(finding, goldens, dir);
       const said = [
-        ...shot.problems, ...(finding.missing ? [finding.missing] : []), ...(finding.difference ? [`изменилась: ${summary(finding.difference)}`] : []),
+        ...(shot.problems.length > 0 ? ['ошибки, см. ниже'] : []), ...(finding.missing ? [finding.missing] : []),
+        ...(finding.difference ? [`изменилась: ${summary(finding.difference)}`] : []),
       ];
       if (said.length > 0) findings.push(finding);
-      console.log(`${said.length > 0 ? '✗' : '✓'} ${scene.name}${said.map(s => `\n    ${s.split('\n').slice(0, 6).join('\n    ')}`).join('')}`);
+      console.log(`${said.length > 0 ? '✗' : '✓'} ${scene.name}${said.length > 0 ? `: ${said.join('; ')}` : ''}`);
+    }
+    for (const [problem, where] of errors(findings)) {
+      console.error(`\n${problem.split('\n').slice(0, 8).join('\n')}\n  сцен: ${where.length} (${where.slice(0, 4).join(', ')}${where.length > 4 ? ', …' : ''})`);
     }
     const took = `${Math.round((Date.now() - started) / 1000)} с`;
 
@@ -126,7 +130,7 @@ async function run(): Promise<number> {
       console.log(`\nИзменений нет: ${scenes.length} сцен за ${took}, эталон ${goldens?.commit ?? ''}.`);
       return 0;
     }
-    console.error(`\nИзменилось сцен: ${findings.length} из ${scenes.length} (${took}), эталон ${goldens.commit}.\n${writeReport(REPORT, findings, goldens, scenes.length)}`);
+    console.error(`\n${outcome(findings, scenes.length)} (${took}), эталон ${goldens.commit}.\n${writeReport(REPORT, findings, goldens, scenes.length)}`);
     return 1;
   } finally {
     await browser.close();
