@@ -271,8 +271,8 @@ describe('readyTurnsOf: the turns the host hears in hp-replay-ready', () => {
       seg(21, 25, 'Combat', 2), seg(26, 26, 'End', 2)]);
     expect(readyTurnsOf(turns, false)).toEqual([
       { turn: 0, firstStep: 0, lastStep: 2, kind: 'start', side: null },
-      { turn: 1, firstStep: 3, lastStep: 14, kind: 'turn', side: null, result: 'WIN' },
-      { turn: 2, firstStep: 15, lastStep: 25, kind: 'turn', side: null },
+      { turn: 1, firstStep: 3, lastStep: 14, kind: 'turn', side: null, combatStep: 10, result: 'WIN' },
+      { turn: 2, firstStep: 15, lastStep: 25, kind: 'turn', side: null, combatStep: 21 },
       { turn: 2, firstStep: 26, lastStep: 26, kind: 'end', side: null },
     ]);
   });

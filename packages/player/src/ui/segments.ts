@@ -249,7 +249,10 @@ export function readyTurnsOf(turns: readonly Turn[], constructed: boolean): Read
     })));
   }
   return turns.map(t => {
-    const result = t.segments.find(s => s.phase === 'Combat')?.result;
-    return { turn: t.turn, firstStep: t.first, lastStep: t.last, kind: t.kind, side: null, ...(result && { result }) };
+    const combat = t.segments.find(s => s.phase === 'Combat');
+    return {
+      turn: t.turn, firstStep: t.first, lastStep: t.last, kind: t.kind, side: null,
+      ...(combat && { combatStep: combat.first }), ...(combat?.result && { result: combat.result }),
+    };
   });
 }

@@ -203,6 +203,8 @@ export interface ReadyTurn {
   kind: 'start' | 'turn' | 'end';
   /** Constructed: whose turn; Battlegrounds turns are the player's own tavern and combat: null. */
   side: 'friendly' | 'opposing' | null;
+  /** First combat step, also for incomplete fights. Absent for turns without a recorded combat. */
+  combatStep?: number;
   /** Battlegrounds: the turn's combat result. */
   result?: 'WIN' | 'LOSS' | 'TIE';
 }

@@ -150,15 +150,15 @@ player. In order:
 
 - `mode`: `'battlegrounds'` or `'constructed'` (Standard, Wild, Arena);
 - `steps`: the number of steps (`step` runs 0..steps−1);
-- `turns`: `[{turn, firstStep, lastStep, kind, side, result?}]`, in order, covering every step once. `kind`: `'start'`
+- `turns`: `[{turn, firstStep, lastStep, kind, side, combatStep?, result?}]`, in order, covering every step once. `kind`: `'start'`
   (the hero choice, the mulligan), `'turn'`, `'end'`. Battlegrounds: one entry per tavern with its combat, `side`
-  null, `result` the combat's `'WIN'`/`'LOSS'`/`'TIE'` (none for a combat cut off). Constructed: one entry per side's
+  null, `combatStep` the first recorded combat step when present, `result` the combat's `'WIN'`/`'LOSS'`/`'TIE'` (none for a combat cut off). Constructed: one entry per side's
   turn, `side` `'friendly'` or `'opposing'` (so turn 1 has two entries), null for start and end.
 
 ```json
 {"type":"hp-replay-ready","mode":"battlegrounds","steps":412,"turns":[
   {"turn":0,"firstStep":0,"lastStep":2,"kind":"start","side":null},
-  {"turn":1,"firstStep":3,"lastStep":21,"kind":"turn","side":null,"result":"WIN"}]}
+  {"turn":1,"firstStep":3,"lastStep":21,"combatStep":14,"kind":"turn","side":null,"result":"WIN"}]}
 ```
 
 `hp-replay-card`, for the app's own card tooltip: told once the pointer has rested 150 ms, at most four times a
