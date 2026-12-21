@@ -9,7 +9,7 @@ import { project } from '../src/layout.ts';
 import type { ScreenKit } from '../src/screens/kit.ts';
 import { previewObject } from '../src/screens/objects.ts';
 import { TEXT } from '../src/screens/text.ts';
-import { CARD_IMAGE_BASE, cdnRenderUrl, PackError } from '../src/pack.ts';
+import { CARD_IMAGE_BASE, MANACOST_RENDER_BASE, manacostRenderUrl, PackError } from '../src/pack.ts';
 import type { ActorContext } from '../src/render/actors.ts';
 import { readPortraits } from '../src/render/portraits.ts';
 import { boardTurnAt, crossfadeAlpha } from '../src/choreo.ts';
@@ -75,9 +75,15 @@ const options = (): SceneOptions & { replay: BgReplay } => ({
 });
 
 let images: Images;
+const metadata = new Set<string>();
 
 beforeEach(() => {
   images = new Images();
+  metadata.clear();
+  vi.stubGlobal('fetch', (url: string) => {
+    metadata.add(url);
+    return Promise.resolve(new Response('{}'));
+  });
   const element = (name: string): unknown => (name === 'img'
     ? images.element()
     : { getContext: (kind: string) => (kind.startsWith('webgl') ? { getExtension: () => null } : null), width: 0, height: 0 });
@@ -205,6 +211,13 @@ describe('a square picture from the CDN is bare art, not a card (QA P2c R2)', ()
     const scene = await start({ kit, view: (c, x) => { ctx = x; return make(c, x); } }, 'load');
     const missing: string[] = [];
     scene.on('missing-art', (id) => { missing.push(id); });
+    // Simulate unavailable Manacost renders. The actors then ask the CDN for those cards.
+    for (const url of [...images.byUrl.keys()]) {
+      if (!url.startsWith(MANACOST_RENDER_BASE)) continue;
+      images.fire(url, 'error');
+      await vi.advanceTimersByTimeAsync(0);
+      (ctx as ActorContext | null)?.render(url.slice(MANACOST_RENDER_BASE.length).split('/')[0] as string);
+    }
     const cdn = [...images.byUrl.keys()].filter((u) => u.startsWith(CARD_IMAGE_BASE));
     expect(cdn.length).toBeGreaterThan(0);
     const url = cdn[0] as string;
@@ -341,7 +354,7 @@ describe('pictures to the GPU and the particles in the frame loop (QA K3b, the l
     const base = log.uploads;
     const cards = [...images.byUrl.keys()].filter((u) => u !== BOARD && !u.startsWith(CARD_IMAGE_BASE)).slice(0, 3);
     expect(cards.length).toBe(3);
-    for (const url of cards) images.fire(url, 'load', { width: 256, height: 256 });
+    for (const url of cards) images.fire(url, 'load', { width: 256, height: url.startsWith(MANACOST_RENDER_BASE) ? 380 : 256 });
     await vi.advanceTimersByTimeAsync(0);
     expect(log.uploads).toBe(base);
     frame();
@@ -668,7 +681,7 @@ describe('frames, textures and the preload of createScene (P4g)', () => {
     const scene = await created;
     const debug = (scene as unknown as { debug: { textureUrls(i: number): string[] } }).debug;
     const ahead = (i: number): Set<string> => new Set([1, 2, 3].flatMap((k) => (i + k < scene.stepCount ? debug.textureUrls(i + k) : [])));
-    const asked = (): Set<string> => new Set(images.byUrl.keys());
+    const asked = (): Set<string> => new Set([...images.byUrl.keys(), ...metadata]);
     // A drag passes `mid` on its way from `first` to `last`; only `mid`'s steps ahead tell whether it preloaded.
     const n = scene.stepCount;
     const [first, mid, last] = [1, Math.floor(n / 2), n - 5];
@@ -968,7 +981,7 @@ describe('the frame loop off screen, in a hidden page, after a draw that throws,
 describe("the pictures asked for ahead are the ones the kit's actors draw (P4s)", () => {
   it("a tavern spell's art on Card_Play_Bacon_Spell, a tile's art by portraits.json, none for a tile's pool texture", async () => {
     const view = fakeView({ disposed: [], uploads: 0 });
-    const art = (id: string): string => `${BASE}art/${id}.webp`;
+    const art = (id: string): string => `https://api.hs-manacost.ru/v1/cards/${id}`;
     const urls = async (deps: SceneDeps): Promise<string[]> => {
       const scene = await start(deps, 'load');
       const list = (scene as unknown as { debug: { textureUrls(i: number): string[] } }).debug.textureUrls(1);
@@ -977,7 +990,7 @@ describe("the pictures asked for ahead are the ones the kit's actors draw (P4s)"
     };
     // Step 1 of the fixture: the tavern spell BG28_897 in Bob's row, the tiles of BG20_HERO_102 and TB_BaconShop_HERO_50.
     const flat = await urls({ kit, view });
-    expect(flat).toContain(cdnRenderUrl('BG28_897'));
+    expect(flat).toContain(manacostRenderUrl('BG28_897'));
     expect(flat).toEqual(expect.arrayContaining([art('BG20_HERO_102'), art('TB_BaconShop_HERO_50')]));
     const portraits = readPortraits({ version: 1, cards: {
       BG20_HERO_102: { from: 'leaderboard', art: 'BG_TILE_ART', st: [1, 1, 0, 0] },

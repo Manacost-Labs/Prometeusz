@@ -22,6 +22,10 @@ test.beforeEach(async ({ page }) => {
   errors = [];
   page.on('pageerror', e => { errors.push(e.message); });
   await page.route(url => url.host !== 'localhost:5183', async route => {
+    if (new URL(route.request().url()).origin === 'https://api.hs-manacost.ru') {
+      await route.fulfill({ json: {}, headers: { 'Access-Control-Allow-Origin': '*' } });
+      return;
+    }
     errors.push(route.request().url());
     await route.abort();
   });

@@ -102,14 +102,21 @@ export class DuosStrip {
     if (image === current) return image;
     image.dataset['id'] = card.cardId;
     image.setAttribute('aria-hidden', 'true');
-    const src = team.portrait(card.cardId);
-    if (src) {
+    const show = (urls: string[]): void => {
+      const [src, ...fallback] = urls;
+      if (!src) return;
       const img = this.doc.createElement('img');
       img.alt = '';
-      img.addEventListener('error', () => { img.remove(); }, { once: true });
+      img.addEventListener('error', () => {
+        const next = fallback.shift();
+        if (next) img.src = next;
+        else img.remove();
+      });
       img.src = src;
       image.append(img);
-    }
+    };
+    if (team.portraits) void team.portraits(card.cardId).then(show);
+    else show([team.portrait(card.cardId) ?? '']);
     return image;
   }
 
@@ -169,11 +176,14 @@ export class DuosStrip {
     const picture = this.picture;
     const img = this.doc.createElement('img');
     img.alt = this.transfer.title;
+    const fallback = [...(picture.fallback ?? [])];
     img.addEventListener('error', () => {
       if (!this.zoom.contains(img)) return;
+      const next = fallback.shift();
+      if (next) { img.src = next; return; }
       this.closeCard();
       this.transfer.disabled = true;
-    }, { once: true });
+    });
     img.addEventListener('load', () => {
       if (!picture.stats || !this.zoom.contains(img)) return;
       void this.options.preview.stats(picture, img).then(stats => {

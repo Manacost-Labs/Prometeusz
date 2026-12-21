@@ -10,13 +10,14 @@ import { cardAt, cardStats, hasHeroCard, pointedAt, type CardSpot, type CardStat
 import { marks as marksOf, type Mark } from './marks.ts';
 import { ConstructedScenes } from './constructed/steps.ts';
 import { ART_MARK, artBox, cardTypes, constructedPack, hasStandardBoard, retiredOut, runeList, standardArt, standardBook, type StandardCards, type StandardText, type TexturePack } from './constructed/looks.ts';
-import { readLook, stdLook, stdProbes, stdTemplatesOf } from './constructed/standard.ts';
+import { CARD_DATA, Portraits } from './manacost.ts';
+import { stdLook, stdProbes, stdTemplatesOf } from './constructed/standard.ts';
 import type { StdLook } from './constructed/snapshot.ts';
 import { STD_CLIP_INSTANCES, stdActor } from './constructed/actors.ts';
 import type { Clip } from './screens/clips.ts';
 import { cnFxEvents, cnNeededEffects } from './constructed/fx.ts';
 import type { Obj, SceneState } from './model.ts';
-import { artUrl, CARD_IMAGE_BASE, inPack, isRenderUrl, PackError, readPack, RENDER_TEXTURE_WIDTH, renderFile, renderUrls, wordsUrl, type Lang, type PackInfo } from './pack.ts';
+import { artUrl, CARD_IMAGE_BASE, inPack, isRenderUrl, PackError, readPack, RENDER_TEXTURE_WIDTH, renderUrls, wordsUrl, type Lang, type PackInfo } from './pack.ts';
 import { fillMasks, type ActorContext } from './render/actors.ts';
 import { disposeKit, loadKit, type SectionReads, type TemplateName } from './render/kit.ts';
 import type { SecScene } from './render/section.ts';
@@ -82,7 +83,8 @@ export interface ReplayScene {
   readonly duos?: {
     boards: readonly (DuosBoards | null)[];
     portrait(cardId: string): string | null;
-    transfer(step: number): { src: string; stats?: CardStats } | null;
+    portraits?(cardId: string): Promise<string[]>;
+    transfer(step: number): { src: string; fallback?: string[]; stats?: CardStats } | null;
   };
   durationOf(step: number): number;
   /** The card under a point of the canvas (CSS px) and its outline there, for the full-card preview; else null. */
@@ -409,7 +411,7 @@ export function textureUrls(state: SceneState, pack: TexturePack, goldenOf: (id:
     for (const h of o.history ?? []) art(h.cardId);
     if (!o.cardId || !validCardId(o.cardId) || o.kind === 'secret') continue;
     if ((o.kind === 'hand' || o.kind === 'choice' || (o.kind === 'spell' && look?.spellArt !== true)) && look?.asArt?.(o) !== true) {
-      const first = renderUrls(pack, o.golden ? goldenOf(o.cardId) : o.cardId, lang)[0];
+      const first = renderUrls(pack, o.golden ? goldenOf(o.cardId) : o.cardId, lang, o.premium)[0];
       if (first) out.add(first);
     } else if (o.kind === 'leader' && look?.tileArt) {
       const id = look.tileArt(o.cardId);
@@ -776,24 +778,27 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
     bitmaps?.dispose();
     throw e;
   }
-  const goldenOf = (id: string): string => cards[id]?.golden ?? id;
+  const goldenOf = (id: string): string => constructed ? id : cards[id]?.golden ?? id;
   // The pack as the replay's cards read it: a Constructed card the pack does not know is not asked of it (P4r).
   let types: Map<string, string> | undefined;
   const typeOf = (id: string): string => (types ??= cardTypes(o.replay)).get(id) ?? '';
   // Drawn on P2l's table when the kit has it (a scene section without it keeps P4r's stand-ins).
   const std = stdWanted && kit.templates['std:board'] ? stdWanted : undefined;
   const stdText: StandardText = std && typeof o.standardText === 'object' && o.standardText !== null ? o.standardText : {};
-  // A card a hand card actor draws (its portrait, not a render).
-  const asArt = std ? (ob: Obj): boolean => (ob.kind === 'hand' || ob.kind === 'choice') && readLook(ob.look).cardClass !== '' : undefined;
   const cardImageBase = o.cardImageBase ?? CARD_IMAGE_BASE;
   const imagePack = { ...pack, cardImageBase };
-  const texPack: TexturePack = constructed
+  const local: TexturePack = constructed
     ? constructedPack(imagePack, (id) => cards[id] !== undefined, (id) => standardArt(standard, id), typeOf)
     : Object.keys(cards).length > 0 ? retiredOut(imagePack, (id) => cards[id] !== undefined, typeOf) : imagePack;
-  const nameOf = (id: string): string => cards[id]?.name?.[o.lang] ?? cards[id]?.name?.ru ?? '';
+  const portraits = new Portraits();
+  const remote = cardImageBase === CARD_IMAGE_BASE;
+  const texPack: TexturePack = remote
+    ? { ...local, artMissing: new Set(), artOf: id => CARD_DATA + id } : local;
+  const fallbackArt = (id: string): string | null => local.artMissing.has(id) ? null : local.artOf?.(id) ?? artUrl(local, id);
+  const nameOf = (id: string): string => standard[id]?.name?.[o.lang] ?? cards[id]?.name?.[o.lang] ?? cards[id]?.name?.ru ?? '';
   // The pictures the kit's actors draw (`SpellTokenActor`, `LeaderActor.frameTile`): those are asked for ahead (P4s).
   const look: TextureLook = { spellArt: kit.templates.bobSpell !== undefined };
-  if (asArt) look.asArt = asArt;
+
   if (kit.templates.leaderTile) {
     look.tileArt = (id) => {
       const tile = kit.portraits?.tile(id) ?? null;
@@ -815,11 +820,11 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
   };
 
   // Card textures: at most 256, the least recently used one disposed (AC14).
-  const decodeCard = async (url: string): Promise<THREE.Texture> => {
+  const decodeCard = async (url: string, portrait = false): Promise<THREE.Texture> => {
     let t: THREE.Texture;
     if (bitmaps) {
       // Card renders at about the width they are seen at, not the pack's 512: half the GPU memory (review P2c m8).
-      const image = await bitmaps.load(url, isRenderUrl(texPack, url) ? RENDER_TEXTURE_WIDTH : undefined);
+      const image = await bitmaps.load(url, portrait ? 256 : isRenderUrl(texPack, url) ? RENDER_TEXTURE_WIDTH : undefined);
       t = new THREE.Texture(url.includes(ART_MARK) ? await cutBitmap(image, url) : image);
       t.flipY = false;
       t.needsUpdate = true;
@@ -835,10 +840,20 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
     }
     return t;
   };
+  const loadPortrait = async (id: string): Promise<THREE.Texture> => {
+    for (const src of await portraits.get(id)) {
+      if (released) throw new Error('disposed');
+      try { return await decodeCard(src, true); } catch { /* another crop, then local art */ }
+    }
+    const fallback = fallbackArt(id);
+    if (released || !fallback) throw new Error('missing portrait');
+    return decodeCard(fallback);
+  };
   const cardPictures = refusingBareArt({ load: decodeCard, dispose: freeTexture }, (t) => t.image as { width: number; height: number }, cardImageBase);
   const loadCard = async (url: string): Promise<THREE.Texture> => {
     // A portrait cut out of a CDN render takes the bare art whole: no refusal (P4r).
-    const t = url.includes(ART_MARK) ? await decodeCard(url) : await cardPictures.load(url);
+    const t = url.startsWith(CARD_DATA) ? await loadPortrait(url.slice(CARD_DATA.length))
+      : url.includes(ART_MARK) ? await decodeCard(url) : await cardPictures.load(url);
     prepare(t, [true, true]);
     upload(t);
     return t;
@@ -847,7 +862,7 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
   const cardTextures = new CardTextures<THREE.Texture>({
     cache,
     artUrl: (id) => texPack.artOf?.(id) ?? artUrl(texPack, id),
-    renderUrls: (id) => renderUrls(texPack, id, o.lang),
+    renderUrls: (id, premium) => renderUrls(texPack, id, o.lang, premium),
     artMissing: texPack.artMissing,
     hasLocalArt: (id) => Object.hasOwn(cards, id)
       || (constructed ? standardArt(standard, id) !== null : Object.hasOwn(pack.artAlias, id)),
@@ -880,12 +895,6 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
     return u;
   };
   const wordsAsked = new Set<string>();
-  if (asArt && pack.words) {
-    look.words = (ob) => {
-      if (!asArt(ob)) return null;
-      return pack.words?.layout[o.lang]?.[readLook(ob.look).type] ? cardWordsOf(ob.cardId) : null;
-    };
-  }
   // The standard game's prefab clips (the weapon's sheath doors), by name once they have arrived.
   const stdClips = new Map<string, Clip>();
   const ctx: ActorContext = {
@@ -896,7 +905,8 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
     lang: o.lang,
     partnerWord: partnerWord(o.strings, o.lang),
     art: (cardId) => cardTextures.art(cardId),
-    render: (cardId) => cardTextures.render(cardId),
+    render: (cardId, premium) => cardTextures.render(cardId, premium),
+    renderFailed: (id, premium) => cardTextures.renderFailed(id, premium),
     back: () => (back ??= image('card.back') ?? cardBack()),
     image,
     goldenOf,
@@ -949,6 +959,7 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
   // three no longer deletes them on the GPU).
   const releaseAssets = (): void => {
     released = true;
+    portraits.dispose();
     appearance?.dispose();
     bitmaps?.dispose();
     fx?.dispose();
@@ -1299,7 +1310,7 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
         },
       }),
       warmBoard: async (phase) => (await fixed.load(keysOf([boardGroup(phase), textureGroup({ kind: 'screen', key: KEYS.corners })]))) === null,
-      loadPortrait: async (id) => !pack.artMissing.has(id) && !!await cache.get(artUrl(pack, id)),
+      loadPortrait: async (id) => !texPack.artMissing.has(id) && !!await cache.get(texPack.artOf?.(id) ?? artUrl(texPack, id)),
       redraw: () => {
         if (released || !appearance) return;
         if (steps instanceof StepScenes) steps.setBartender(appearance.bartenderId);
@@ -1387,18 +1398,23 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
     ...(steps instanceof StepScenes && steps.duos && { duos: {
       boards: steps.duos,
       portrait: (id: string) => validCardId(id) && Object.hasOwn(cards, id) && !pack.artMissing.has(id) ? artUrl(pack, id) : null,
+      ...(remote && { portraits: async (id: string) => {
+        if (!validCardId(id)) return [];
+        const fallback = fallbackArt(id);
+        return [...await portraits.get(id), ...(fallback ? [fallback] : [])];
+      } }),
       transfer: (i: number) => {
         const frame = steps.replay.steps[i]?.frame;
-        if (!pack.renders || !frame?.actor || (frame.kind !== 'Pass' && frame.kind !== 'Receive')) return null;
+        if (!frame?.actor || (frame.kind !== 'Pass' && frame.kind !== 'Receive')) return null;
         const card = frame.actor;
         const id = card.golden ? goldenOf(card.cardId) : card.cardId;
-        if (!validCardId(id) || !Object.hasOwn(cards, card.cardId)) return null;
-        const file = renderFile(pack.renders, id, o.lang);
-        if (!file) return null;
+        if (!validCardId(id)) return null;
+        const [src, ...fallback] = renderUrls(texPack, id, o.lang, 0, true);
+        if (!src) return null;
         // The hand's actual stats on the side of the transfer where the card is visible.
         const hand = steps.snapshot(frame.kind === 'Pass' ? i - 1 : i).objects[`c${card.id}`];
         const stats = hand?.kind === 'hand' && hand.cardId === card.cardId ? cardStats(hand) : undefined;
-        return { src: inPack(file, pack.base), ...(stats && { stats }) };
+        return { src, fallback, ...(stats && { stats }) };
       },
     } }),
     endScreen: std !== undefined && steps.count > 0 && 'cn:end' in steps.snapshot(steps.count - 1).objects

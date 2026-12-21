@@ -17,7 +17,7 @@ const ready = '.hp-player[data-state="ready"]';
 /** Every request of every page in this file, for network.json. */
 const requests: string[] = [];
 const host = 'localhost:5183';
-const allowedHosts = new Set([host, 'cdn.hearthpulse.net']);
+const allowedHosts = new Set([host, 'cdn.hearthpulse.net', 'api.hs-manacost.ru']);
 /**
  * The CDN's card renders are answered here, the test leaves the machine for nothing: an upright 2×3 PNG is a card; the
  * 3×3 square is the bare art the CDN sends for some cards, which the player refuses (QA P2c Q5).
@@ -35,6 +35,7 @@ test.beforeEach(async ({ page }) => {
   page.on('request', request => { requests.push(request.url()); });
   page.on('console', message => { if (message.type() === 'error') consoleErrors.push(message.text()); });
   page.on('pageerror', error => { consoleErrors.push(String(error)); });
+  await page.route('https://api.hs-manacost.ru/**', route => route.fulfill({ json: {}, headers: { 'Access-Control-Allow-Origin': '*' } }));
   await page.route('https://cdn.hearthpulse.net/**', route => route.fulfill({ body: upright, contentType: 'image/png' }));
   // No test reaches the real site: ?id= answers come from the test.
   await page.route(url => url.host === host && url.pathname.startsWith('/api/'), route => route.fulfill({ status: 404, body: '{}' }));

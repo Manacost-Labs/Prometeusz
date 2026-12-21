@@ -32,6 +32,7 @@ test.beforeEach(async ({ page }) => {
   page.on('pageerror', error => { consoleErrors.push(String(error)); });
   // The console says only "404"; the URL says which file.
   page.on('response', response => { if (response.status() >= 400) consoleErrors.push(`${String(response.status())} ${response.url()}`); });
+  await page.route('https://api.hs-manacost.ru/**', route => route.fulfill({ json: {}, headers: { 'Access-Control-Allow-Origin': '*' } }));
   await page.route('https://cdn.hearthpulse.net/**', route => route.fulfill({ body: upright, contentType: 'image/png' }));
   await page.route(url => url.host === host && url.pathname.startsWith('/api/'), route => route.fulfill({ status: 404, body: '{}' }));
 });
@@ -39,7 +40,7 @@ test.beforeEach(async ({ page }) => {
 test.afterEach(() => { stopWatch(); });
 
 test.afterAll(() => {
-  for (const one of hosts) expect([host, 'cdn.hearthpulse.net'], one).toContain(one);
+  for (const one of hosts) expect([host, 'cdn.hearthpulse.net', 'api.hs-manacost.ru'], one).toContain(one);
 });
 
 async function shot(page: Page, name: string): Promise<void> {
