@@ -210,6 +210,10 @@ test('the hosts\' pages keep theirs: no start screen, no address of the step, no
   await expect(page.locator('.hp-settings select[name="lang"]')).toHaveCount(0);
   await expect(page.locator('.hp-settings__actions')).toHaveCount(0);
   await expect(page.locator('.hp-start')).toHaveCount(0);
+  // A constructed game in the app's bar: no gear (no palette was there), the line of the turn keeps its room.
+  await page.goto('/app.html?src=/fixtures/synthetic-constructed.hpr&embed=app&step=2');
+  await page.locator(`${ready}[data-step="2"]`).waitFor();
+  await expect(page.locator('.hp-settings-button')).toHaveCount(0);
 
   // The site: app.html in a frame of the same origin, moved by the page around it.
   await page.route(`http://${host}/frame-host.html`, route => route.fulfill({

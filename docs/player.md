@@ -371,7 +371,9 @@ small canvas at 1.5, `renderRatio`), animation (as the system, less, full; the v
 `prefers-reduced-motion` for the board and the panel's own animations, `data-hp-motion` on the page), the language
 where the page lets the viewer choose it, the table's look for Battlegrounds (board, bartender, lighting;
 docs/board-appearance.md), the link to the moment and another replay (a page of its own). Quality and animation are
-kept (`hp-replay:quality`, `hp-replay:motion`); Esc or × closes it, focus returns to the gear.
+kept (`hp-replay:quality`, `hp-replay:motion`); Esc or × closes it, focus returns to the gear. The app's embed
+(`embed=app`) keeps the buttons its bar had: the gear only where the palette was (Battlegrounds), so a constructed
+game's line of the turn keeps its room.
 
 The timeline's tip previews the step under the pointer, and under the finger while a drag scrubs: the span (with the
 heroes out) and «Шаг N / M · <the step's action>».

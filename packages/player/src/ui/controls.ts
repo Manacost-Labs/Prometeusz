@@ -53,7 +53,10 @@ export interface PanelSetup {
    * tavern/combat jumps stay on Ctrl+←/→ and PgUp/PgDn.
    */
   embed?: boolean;
-  /** The viewer's settings and what the page allows (the gear); absent: the gear holds only the table's look. */
+  /**
+   * The viewer's settings and what the page allows (the gear); absent: the gear holds only the table's look. In the
+   * app's embed the gear shows only with a table's look, as the palette it replaced did.
+   */
   settings?: PanelSettings;
   /** A step's caption, for the timeline's preview of the step under the pointer or the finger. */
   caption?: (step: number) => Caption | undefined;
@@ -255,7 +258,9 @@ export class Panel {
     tools.append(this.marksButton, this.soundButton, this.volume, this.helpButton, this.fullscreenButton);
 
     const id = `hp-${Math.random().toString(36).slice(2)}`;
-    if (setup.appearance || setup.settings) {
+    // The app's bar keeps the buttons it had: the gear stands where the palette did (a table with looks), never
+    // beside a constructed game's line of the turn, which needs that room.
+    if (setup.appearance || (setup.settings && setup.embed !== true)) {
       const picker = new SettingsMenu(doc, id + '-appearance', t, setup.appearance, setup.settings, () => {
         if (picker.open) this.closePopover();
         else {
