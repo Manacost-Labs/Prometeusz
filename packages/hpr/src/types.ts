@@ -7,7 +7,8 @@ export type Side = 'L' | 'B' | 'O' | 'P';
 export type Phase = 'Start' | 'Shop' | 'Combat' | 'End';
 
 export type StepKind = 'Start' | 'TurnStart' | 'Play' | 'HeroPower' | 'Use' | 'Attack' | 'Choice' | 'End' | 'Buy'
-  | 'Sell' | 'Upgrade' | 'Refresh' | 'Freeze' | 'Move' | 'CombatStart' | 'Deaths' | 'Trigger' | 'CombatEnd';
+  | 'Sell' | 'Upgrade' | 'Refresh' | 'Freeze' | 'Move' | 'CombatStart' | 'Deaths' | 'Trigger' | 'CombatEnd'
+  | 'Pass' | 'Receive';
 
 /** A card shown after a step. */
 export interface BgCard {

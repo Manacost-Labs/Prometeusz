@@ -1,0 +1,243 @@
+/* Keep the table, timeline and transport still while the contents change. */
+.hp-duos {
+  container-type: inline-size;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 46px;
+  padding: 3px 8px;
+  border-bottom: 1px solid var(--hp-line);
+  color: var(--hp-text);
+  background: var(--hp-panel);
+  font: 600 13px/18px var(--hp-font-ui);
+  white-space: nowrap;
+}
+
+.hp-duos [hidden],
+.hp-duos__portal[hidden],
+.hp-duos__back[hidden],
+.hp-duos__zoom[hidden] {
+  display: none;
+}
+
+.hp-duos__name,
+.hp-duos__board,
+.hp-duos__row,
+.hp-duos__transfer {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
+.hp-duos__name {
+  flex: none;
+  color: var(--hp-accent-light);
+  padding-right: 10px;
+  border-right: 1px solid var(--hp-line);
+}
+
+.hp-duos__note,
+.hp-duos__card {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.hp-duos__note {
+  font-weight: 400;
+  color: var(--hp-muted);
+}
+
+.hp-duos__board,
+.hp-duos__transfer {
+  min-width: 0;
+  height: 100%;
+  padding: 0 12px;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  color: inherit;
+  cursor: pointer;
+  font: inherit;
+}
+
+.hp-duos__board {
+  flex: 0 1 338px;
+}
+
+.hp-duos__transfer:disabled {
+  cursor: default;
+}
+
+.hp-duos__board:disabled {
+  color: var(--hp-muted);
+  cursor: default;
+}
+
+.hp-duos__board:enabled:hover,
+.hp-duos__transfer:enabled:hover {
+  background: var(--hp-hover);
+}
+
+.hp-duos__board[aria-pressed="true"] {
+  border-color: var(--hp-accent);
+  background: var(--hp-pressed);
+}
+
+.hp-duos svg {
+  flex: none;
+  color: var(--hp-accent-light);
+}
+
+.hp-duos__board[data-active="false"] svg {
+  visibility: hidden;
+}
+
+.hp-duos__count {
+  font-variant-numeric: tabular-nums;
+  color: var(--hp-muted);
+}
+
+.hp-duos__row {
+  gap: 3px;
+  margin-left: 4px;
+}
+
+.hp-duos__portrait {
+  position: relative;
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 25px;
+  height: 27px;
+  border-radius: 50%;
+  border: 1px solid var(--hp-muted);
+  background: var(--hp-panel-raised);
+  overflow: hidden;
+  font-size: 11px;
+}
+
+.hp-duos__portrait[data-golden="true"] {
+  border: 2px solid #ffcf52;
+}
+
+.hp-duos__portrait img {
+  position: absolute;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.hp-duos__from,
+.hp-duos__to {
+  color: var(--hp-muted);
+}
+
+/* Destination of the flight in the scene. The full card opens only on request, including with reduced motion. */
+.hp-duos__portal {
+  position: absolute;
+  left: 93%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: 7%;
+  max-width: 74px;
+  aspect-ratio: 1;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  color: #e6f7ff;
+  background: radial-gradient(circle, #315c99, #162346 72%);
+  border: 2px solid #8ad2ff;
+  box-shadow: 0 0 10px #3884ee, inset 0 0 8px #3884ee;
+  pointer-events: none;
+}
+
+.hp-duos__portal svg {
+  width: 60%;
+  height: 60%;
+}
+
+.hp-duos__back {
+  position: absolute;
+  right: 3%;
+  top: 4%;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 10px;
+  border: 1px solid var(--hp-accent);
+  border-radius: 8px;
+  background: var(--hp-panel);
+  color: var(--hp-text);
+  font: 600 12px/18px var(--hp-font-ui);
+  cursor: pointer;
+}
+
+.hp-duos__back:hover {
+  background: var(--hp-panel-raised);
+}
+
+.hp-duos__zoom {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  background: var(--hp-scrim);
+  cursor: zoom-out;
+}
+
+.hp-duos__zoom img,
+.hp-duos__stats {
+  position: absolute;
+  height: min(100%, 620px);
+  width: 100%;
+  object-fit: contain;
+}
+
+.hp-duos__zoom svg {
+  position: absolute;
+  right: 12px;
+  top: 12px;
+  color: var(--hp-text);
+}
+
+html[data-hp-embed="app"] .hp-duos {
+  height: 38px;
+  padding-block: 2px;
+}
+
+@container (max-width: 745px) {
+  .hp-duos__board {
+    flex-basis: 210px;
+  }
+
+  .hp-duos__row {
+    display: none;
+  }
+}
+
+@container (max-width: 440px) {
+  .hp-duos__board,
+  .hp-duos__transfer,
+  .hp-duos__name {
+    gap: 3px;
+    padding-inline: 3px;
+    font-size: 12px;
+  }
+
+  .hp-duos__name svg,
+  .hp-duos__transfer .hp-duos__portrait {
+    display: none;
+  }
+
+  .hp-duos__note {
+    font-size: 12px;
+    white-space: normal;
+    line-height: 15px;
+  }
+}

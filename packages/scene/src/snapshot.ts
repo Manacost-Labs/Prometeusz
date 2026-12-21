@@ -1,4 +1,4 @@
-import type { BgCard, BgFrame, BgHeroSlot, BgSigil, BgStep } from '@hearthpulse/hpr';
+import type { BgCard, BgFrame, BgHeroSlot, BgSigil, BgStep, DuosSide } from '@hearthpulse/hpr';
 import {
   BUTTONS, FRIENDLY_HERO, FRIENDLY_HERO_POWER, FRIENDLY_PLAY, HAND, LEADERBOARD, OPPOSING_HERO, OPPOSING_HERO_POWER,
   OPPOSING_PLAY, QUEST_REWARD, TRINKET_ZONES, handPlace, leaderPlace, slotPosition, type Vec3, type Zone,
@@ -31,6 +31,8 @@ export interface FrameContext {
   lastOpponent?: string | undefined;
   /** A Duos game (the header's mode): the end screen's frames go by the team's place. */
   duos?: boolean | undefined;
+  /** Which team's minions occupy the friendly slots. Our hero, hand and trinkets always remain ours. */
+  focus?: DuosSide | undefined;
   /**
    * The leaderboard frame glows: from the first combat on (recording 0:13.5; it stays until the player points at the
    * leaderboard, 9:08, which the file does not say).
@@ -236,7 +238,7 @@ function row(cards: readonly BgCard[]): BgCard[] {
 
 /**
  * The still scene of a frame: exactly its cards (dying ones left out: they are only seen in their animation),
- * Bob's side only in the tavern, the opponent's only in combat, our partner's in our row (AC15).
+ * Bob's side only in the tavern, the opponent's only in combat, one friendly board at a time (AC15).
  */
 export function snapshot(frame: BgFrame, ctx: FrameContext): SceneState {
   const { cards } = ctx;
@@ -275,8 +277,9 @@ export function snapshot(frame: BgFrame, ctx: FrameContext): SceneState {
     }
   }
 
-  // Our row (with the partner's cards in Duos), Bob's offer, the opponent's row.
-  const ours = row([...inPlay('L'), ...inPlay('P')].filter((c) => c.type === 'MINION'));
+  // P and L both number slots from one. Concatenating the two would put up to fourteen minions on one board.
+  const partner = combat && frame.cards.some(c => c.side === 'P' && c.type === 'MINION' && c.zone === 'PLAY');
+  const ours = row(inPlay(partner && ctx.focus !== 'L' ? 'P' : 'L').filter((c) => c.type === 'MINION'));
   ours.forEach((c, i) => {
     put(cardObj(c, 'minion', slotPosition(FRIENDLY_PLAY, i, ours.length), FRIENDLY_PLAY.scale, cards));
   });

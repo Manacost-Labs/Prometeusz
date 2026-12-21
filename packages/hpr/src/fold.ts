@@ -23,6 +23,8 @@ interface StepInfo {
   turn: number;
   seconds: number;
   actorId: number;
+  /** A pass takes the card from the visible hand before its X. Never recover one from an earlier step's discard. */
+  passed?: BgCard;
   targetId: number;
   movedFrom: number;
   choice: BgChoice | undefined;
@@ -60,12 +62,18 @@ export const limits = {
 } as const;
 
 /** Folds the event lines of a format 4–5 Battlegrounds file into steps; `cut` when a ceiling stopped it. */
-export function fold(lines: readonly string[]): { steps: BgStep[]; cut: boolean } {
-  return new Folder().run(lines);
+export function fold(lines: readonly string[], partner = false): { steps: BgStep[]; cut: boolean } {
+  return new Folder(partner).run(lines);
 }
 
 /** A step line closes the step before it with the table as it is then. A line that does not read is skipped whole. */
 class Folder {
+  private readonly partner: boolean;
+
+  constructor(partner: boolean) {
+    this.partner = partner;
+  }
+
   private readonly cards = new Map<number, CardState>();
   private readonly last = new Map<number, BgCard>();
   private readonly player = new Map<string, number>();
@@ -126,6 +134,16 @@ class Folder {
         const targetId = optionalId(t[3]);
         if (word === undefined || actorId === undefined || targetId === undefined) return;
         const kind = kindOf(word);
+        if (kind === 'Pass' || kind === 'Receive') {
+          if (!this.partner || this.phase !== 'Shop' || t.length !== 3 || !/^(?:[1-9][0-9]{0,6}|-)$/.test(t[2] ?? '')) return;
+          const move = { ...info(this.phase, kind, this.turn, this.seconds), actorId };
+          const card = this.cards.get(actorId);
+          if (kind === 'Pass' && actorId > 0 && card?.side === 'L' && card.zone === 'HAND' && CARD_ID.test(card.cardId)) {
+            move.passed = toCard(card);
+          }
+          this.step(move);
+          return;
+        }
         const movedFrom = kind === 'Move' ? this.cards.get(actorId)?.position ?? 0 : 0;
         this.step({ ...info(this.phase, kind, this.turn, this.seconds), actorId, targetId, movedFrom });
         return;
@@ -240,6 +258,9 @@ class Folder {
     const type = t[6];
     if (id === undefined || !isSide(side) || zone === undefined || position === undefined || cardId === undefined
       || type === undefined) return;
+    // HPR5 records the teammate's fighting minions only, never their shop, hand or hero.
+    if (side === 'P' && (!this.partner || this.action?.phase !== 'Combat' || t[2] !== 'P' || zone !== 'PLAY'
+      || type !== 'MINION' || !CARD_ID.test(cardId))) return;
     const tags = new Map<string, number>();
     const shown: Record<string, number> = {};
     for (const pair of t.slice(7)) {
@@ -333,6 +354,10 @@ class Folder {
         this.cards.delete(card.id);
         this.last.set(card.id, { ...toCard(card), dying: false });
         if (!framed) this.changes.push({ kind: 'leave', id: card.id });
+      } else if (card.side === 'P' && (next?.kind === 'TurnStart' || next?.kind === 'End' || next?.kind === 'CombatStart')) {
+        // A missing cleanup X must not carry a teammate into another fight or into the tavern.
+        this.cards.delete(card.id);
+        this.changes.push({ kind: 'leave', id: card.id });
       }
     }
 
@@ -346,7 +371,7 @@ class Folder {
     }
 
     cards.sort(byPlace);
-    const actor = this.find(action.actorId);
+    const actor = this.actor(action);
     const target = this.find(action.targetId);
     const resources = this.playerTag('RESOURCES');
     // Key order as the C# serializer writes it, so a JSON dump of the frames diffs cleanly against the fixtures.
@@ -370,6 +395,16 @@ class Folder {
       place: action.place,
       movedFrom: action.movedFrom,
     };
+  }
+
+  private actor(action: StepInfo): BgCard | undefined {
+    if (action.kind === 'Pass') return action.passed;
+    if (action.kind !== 'Receive') return this.find(action.actorId);
+    const id = action.actorId;
+    // Only the card shown to us in this step. A stale id is no evidence about the partner's hand.
+    if (!this.changes.some(c => c.kind === 'show' && c.id === id && c.side === 'L' && c.zone === 'HAND')) return undefined;
+    const card = this.find(id);
+    return card?.side === 'L' && card.zone === 'HAND' && CARD_ID.test(card.cardId) ? card : undefined;
   }
 
   private leaderboard(): BgLeader[] {
@@ -432,6 +467,8 @@ function byPlace(a: BgCard, b: BgCard): number {
 function kindOf(word: string): StepKind {
   switch (word) {
     case 'BUY': return 'Buy';
+    case 'PASS': return 'Pass';
+    case 'RECEIVE': return 'Receive';
     case 'SELL': return 'Sell';
     case 'PLAY': return 'Play';
     case 'POWER': return 'HeroPower';

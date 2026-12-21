@@ -6,6 +6,7 @@ import { packRenders, PackError, soundsFile, type CardsJson, type CreateScene, t
 import { readSound, readSpeed, writeSound, writeSpeed, type SoundSetting } from '../storage.ts';
 import { nameResolver, type NameOf } from '../ui/caption.ts';
 import { Panel, type LayoutMode } from '../ui/controls.ts';
+import { DuosStrip } from '../ui/duos.ts';
 import { icon, mdiAlertOutline, mdiClose, mdiFileUploadOutline } from '../ui/icons.ts';
 import { commandOf, isTextField, type Command } from '../ui/keys.ts';
 import { HoverPreview, previewSources } from '../ui/preview.ts';
@@ -83,7 +84,7 @@ export function createPlayer(element: HTMLElement, config: PlayerConfig): Player
     play: () => { player.playback?.play(); },
     pause: () => { player.playback?.pause(); },
     // Before the replay is shown, a step asked for (the host's hp-replay-goto) becomes the one to open on.
-    seek: step => { if (player.playback) player.playback.seek(step); else player.openOn(step); },
+    seek: step => { player.openOn(step); },
     setSpeed: speed => { player.playback?.setSpeed(speed); },
     destroy: () => { player.destroy(); },
   };
@@ -121,6 +122,7 @@ class Player {
   private loading: { key: TextKey; progress: number } = { key: 'Player.State.Loading', progress: 0.15 };
   private scene: ReplayScene | undefined;
   private panel: Panel | undefined;
+  private duos: DuosStrip | undefined;
   private preview: HoverPreview | undefined;
   private unsubscribe: (() => void)[] = [];
   private view: ReplayView | undefined;
@@ -232,7 +234,10 @@ class Player {
 
   /** The step to open on when the replay is shown (a seek asked before it is). */
   openOn(step: number): void {
-    this.config.startStep = step;
+    if (this.playback) {
+      this.duos?.closeCard();
+      this.playback.seek(step);
+    } else this.config.startStep = step;
   }
 
   destroy(): void {
@@ -459,6 +464,13 @@ class Player {
     this.preview = new HoverPreview(this.doc, this.root, this.canvas, scene,
       cardId => previewSources(cardId, known(cardId) ? renders : unknown, this.config.lang, this.config.cardImageBase),
       this.config.cardImageBase, this.config.lang);
+    if (loaded.replay.kind !== 'constructed' && scene.duos) {
+      this.duos = new DuosStrip(this.frameBox, this.root, {
+        replay: loaded.replay, team: scene.duos, t: this.t, name: this.names, preview: this.preview,
+        inspect: side => { this.playback?.inspect(side); },
+      });
+      this.panelHost.prepend(this.duos.element);
+    }
     if (loaded.replay.truncated) this.showBanner();
 
     this.cover.replaceChildren();
@@ -554,6 +566,8 @@ class Player {
     this.preview?.dispose();
     this.preview = undefined;
     this.follow.reset();
+    this.duos?.dispose();
+    this.duos = undefined;
     this.panel?.dispose();
     this.panel = undefined;
     this.panelHost.replaceChildren();
@@ -716,6 +730,10 @@ class Player {
     const view = this.view;
     const caption = view?.caption(state.step);
     if (!view || !caption) return;
+    const board = this.duos?.update(state);
+    // The paused inspection can even be an earlier tavern. Don't attribute the ongoing fight to that table.
+    const inspection = state.focus && board;
+    const spoken = inspection ? inspection + ' · ' + caption.position : board ? board + ' · ' + caption.spoken : caption.spoken;
     const segment = this.segments[segmentAt(this.segments, state.step)];
     // A Constructed game's end shows its result once the step is on the table (not while it plays in).
     const shown = String(!state.animating && view.end(state.step) !== null);
@@ -723,11 +741,14 @@ class Player {
 
     panel.update({
       step: state.step, count: view.count, playing: state.playing, atEnd: playback.atEnd, speed: state.speed,
-      marks: this.marks, muted: this.sound.muted, volume: this.sound.volume, caption, valueText: timelineValueText(caption.spoken, this.segments, state.step), mode: this.mode,
+      marks: this.marks, muted: this.sound.muted, volume: this.sound.volume,
+      caption: inspection ? { ...caption, action: inspection, actionNarrow: inspection, line: inspection } : caption,
+      valueText: timelineValueText(spoken, this.segments, state.step), mode: this.mode,
       where: whereOf(segment, this.t, false), whereShort: whereOf(segment, this.t, true),
       whereTiny: whereTinyOf(segment, this.t), fullscreen: this.isFullscreen(),
     });
-    this.canvas.setAttribute('aria-label', this.t.t('Player.Scene.Name', caption.line));
+    const line = inspection || (board ? board + ' · ' + caption.line : caption.line);
+    this.canvas.setAttribute('aria-label', this.t.t('Player.Scene.Name', line));
     if (state.step !== this.toldStep) {
       this.toldStep = state.step;
       const turn = segment?.turn ?? 0;
@@ -740,7 +761,7 @@ class Player {
 
     // The screen reader hears each step on pause, not one a second while playing.
     this.live.setAttribute('aria-live', state.playing ? 'off' : 'polite');
-    const announce = state.playing ? '' : caption.spoken;
+    const announce = state.playing ? '' : spoken;
     if (announce !== this.announced) {
       this.announced = announce;
       this.live.textContent = announce;
@@ -815,7 +836,7 @@ class Player {
       if (this.panel?.popoverOpen) {
         e.preventDefault();
         this.panel.closePopover();
-      }
+      } else if (this.duos?.closeCard() || this.duos?.returnToFight()) e.preventDefault();
 
       return;
     }
@@ -825,7 +846,7 @@ class Player {
     // Space stays with a button of the page around the player (the dev page's header), the shortcuts list and the
     // banner; on the player's own controls it is play/pause.
     if (command === 'toggle' && e.target instanceof Element && e.target.closest('button, a, [role="button"]')
-      && (!this.root.contains(e.target) || e.target.closest('.hp-popover, .hp-banner'))) return;
+      && (!this.root.contains(e.target) || e.target.closest('.hp-popover, .hp-banner, .hp-duos, .hp-duos__zoom, .hp-duos__back'))) return;
     e.preventDefault();
     if (command === 'toggle') {
       this.spaceDown = true;
@@ -906,6 +927,10 @@ class Player {
   }
 
   private readonly onCardPointer = (e: PointerEvent): void => {
+    if (e.target instanceof Element && e.target.closest('.hp-duos__back')) {
+      this.onCardLeave();
+      return;
+    }
     const box = this.canvas.getBoundingClientRect();
     this.cardPointer = { x: e.clientX - box.left, y: e.clientY - box.top };
     this.tellCard(this.cardPointer);

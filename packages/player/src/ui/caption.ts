@@ -82,6 +82,8 @@ export function actionOf(f: BgFrame, t: Texts, name: NameOf): string {
         : t.t('Match.Action.Offered');
     case 'TurnStart': return t.t('Match.Bg.Action.TavernOpens');
     case 'Buy': return t.t('Match.Bg.Action.Buy', actor);
+    case 'Pass': return f.actor ? t.t('Player.Duos.Pass', actor) : t.t('Player.Duos.PassUnknown');
+    case 'Receive': return f.actor ? t.t('Player.Duos.Receive', actor) : t.t('Player.Duos.ReceiveUnknown');
     case 'Sell': return t.t('Match.Bg.Action.Sell', actor);
     case 'Play': return t.t('Match.Action.YouPlayed', aimed);
     case 'HeroPower':

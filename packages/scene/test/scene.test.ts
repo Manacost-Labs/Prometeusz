@@ -16,7 +16,10 @@ describe('what stands on the table (AC15)', () => {
       const steps = new StepScenes(replay);
       replay.steps.forEach(({ frame }, i) => {
         const s = steps.snapshot(i);
-        const cards = Object.values(s.objects).filter((o) => o.id > 0);
+        // Both views together must still account for every recorded card. The two friendly rows never mix.
+        const both = frame.cards.some(c => c.side === 'P')
+          ? { ...steps.snapshot(i, 'L').objects, ...steps.snapshot(i, 'P').objects } : s.objects;
+        const cards = Object.values(both).filter((o) => o.id > 0);
         const expected = frame.cards
           .filter((c) => !c.dying)
           .filter((c) => c.side !== 'B' || frame.phase === 'Shop')
@@ -62,16 +65,22 @@ describe('what stands on the table (AC15)', () => {
     }
   });
 
-  it("Duos: the partner's cards stand in our row with the partner mark", () => {
+  it("Duos: each side owns all its slots, with the mark only on the partner's cards", () => {
     const replay = fixtureReplay('duos-partner');
     const steps = new StepScenes(replay);
     let seen = 0;
     replay.steps.forEach(({ frame }, i) => {
-      for (const c of frame.cards.filter((x) => x.side === 'P' && !x.dying)) {
-        const o = steps.snapshot(i).objects[`c${c.id}`];
-        expect(o?.partner).toBe(true);
-        expect(o?.z).toBeCloseTo(FRIENDLY_PLAY.center[2]);
-        seen++;
+      if (!frame.cards.some(c => c.side === 'P')) return;
+      for (const side of ['P', 'L'] as const) {
+        const expected = frame.cards.filter(c => c.side === side && c.zone === 'PLAY' && c.type === 'MINION' && !c.dying);
+        const row = Object.values(steps.snapshot(i, side).objects)
+          .filter(o => o.kind === 'minion' && (o.side === 'L' || o.side === 'P'));
+        expect(row.map(o => o.id)).toEqual(expected.map(c => c.id));
+        for (const o of row) {
+          expect(o.partner).toBe(side === 'P');
+          expect(o.z).toBeCloseTo(FRIENDLY_PLAY.center[2]);
+          seen++;
+        }
       }
     });
     expect(seen).toBeGreaterThan(0);

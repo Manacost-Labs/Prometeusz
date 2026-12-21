@@ -205,7 +205,7 @@ export class HoverPreview {
   }
 
   /** The live stats over the render (`paintStats`), or null: as printed, another render's shape, no gems in the pack. */
-  private async stats(pick: CardSpot, img: HTMLImageElement): Promise<HTMLCanvasElement | null> {
+  async stats(pick: Pick<CardSpot, 'stats'>, img: HTMLImageElement): Promise<HTMLCanvasElement | null> {
     const art = pick.stats && hasRenderGems(img.naturalWidth, img.naturalHeight) ? this.scene.statArt?.() ?? null : null;
     if (!pick.stats || !art) return null;
     const marks = statMarks(pick.stats, this.lang);

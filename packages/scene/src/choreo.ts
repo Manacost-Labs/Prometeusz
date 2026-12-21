@@ -1,5 +1,6 @@
 import type { BgChange, BgStep, CnStepKind, StepKind } from '@hearthpulse/hpr';
 import { ease, type Ease } from './easing.ts';
+import { swapRows, transfer } from './duos.ts';
 import { FRIENDLY_PLAY, HERO_HIT_LIFT, HERO_STOP, MINION_STOP, OPPOSING_HERO, type Vec3 } from './layout.ts';
 import { NUM_PROPS, STEP_PROPS, type GlobalProp, type NumProp, type Obj, type SceneState, type StepProp } from './model.ts';
 import { choreoScreens } from './screens/choreo.ts';
@@ -451,6 +452,10 @@ function choreoTavern(b: Builder, step: BgStep, kind: StepKind, t: Times): void 
   const actor = keyOf(frame.actor?.id);
   const target = keyOf(frame.target?.id);
   switch (kind) {
+    case 'Pass':
+    case 'Receive':
+      transfer(b, actor, kind);
+      break;
     case 'Buy': {
       if (actor && b.before(actor) && b.after(actor)) {
         b.travel(actor, 0, PART.buyFlight, 'inOutQuad', 'main', ['x', 'y', 'z', 'scale', 'rot']);
@@ -801,6 +806,9 @@ export function choreograph(prev: SceneState, step: BgStep, next: SceneState, ct
     }
   }
   const times: Times = { impact: null, shift: 0, enter: 0, lead: 0, knocked: false };
+  if (step.frame.cards.some(c => c.side === 'P') || ctx.before?.frame.cards.some(c => c.side === 'P')) {
+    swapRows(b);
+  }
   const heroHitBefore = kind === 'CombatEnd' && heroAttacked(ctx.before, prev);
   const actorKey = keyOf(step.frame.actor?.id);
   const heroAttack = kind === 'Attack' && actorKey !== null && b.start(actorKey)?.kind === 'hero';
