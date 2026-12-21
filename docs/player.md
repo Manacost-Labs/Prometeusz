@@ -268,8 +268,11 @@ tab) sends nothing.
 
 Sizes come first: a picked file by its size, an answer by its `Content-Length` and then by the bytes read so far (the
 rest is not read). Every request has 10 s until its headers and then 10 s without a byte of the body: a slow body
-that keeps coming is not cut. The replay and the pack (`current.json`, then `<build>/manifest.json`; every other pack
-file only under `<build>/`) load side by side, and `cards.json` follows the manifest at once, while the replay is
+that keeps coming is not cut. On the built `app.html`, a small entry module (`src/load/boot.ts`) checks for a source and WebGL 2
+before the rest of the player finishes downloading. The first mount takes its pending requests and byte counter.
+A retry, a language switch or another file cannot reuse this handoff. The replay and the pack (`current.json`,
+then `<build>/manifest.json`, every other pack file only under `<build>/`) load side by side. The player
+requests `cards.json` as soon as it has the manifest, while the replay is
 still read (`src/load/source.ts`, `src/load/pack.ts`). `cards.json` goes to the scene in `SceneOptions.cards`, so it
 is fetched once; when it does not come the player passes `cards: null` and plays without the pack's names (the scene
 does not fetch it either). A part that failed forgets itself: one Try again asks again for every failed part and keeps what came. The
@@ -411,10 +414,18 @@ uses one decode budget across sources and ignores square art and known CDN place
 The default player requests its own files, the replay and asset pack from the host, card data and renders
 from `api.hs-manacost.ru`, and the HTTPS crop or art URL in the card response. The allowed image hosts are
 listed in `scene/src/manacost.ts`. The legacy image fallback uses `cdn.hearthpulse.net`. Only card IDs are
-used in card lookups. Once the replay is read and WebGL is there, the player fetches the scene's `scene.json` and `fsm.json`
-beside `cards.json` (`prefetchScene`, only files inside the pack): the scene reads them from the HTTP cache, so the
-pack's folder must be cacheable (`immutable`, contract «Адреса на сайте»). Nothing is added to the embedding page's
-`<head>`.
+used in card lookups. Once the replay and manifest are available and WebGL works, the player requests the scene,
+FSM and portrait documents alongside the card data (`prefetchScene`, only files inside the pack). On HTTPS
+it can also request the advertised gzip mesh copy, checking the size and SHA-256 before use. The kit consumes
+the pending reads directly, including in browsers without an HTTP cache. Keep the build folder cacheable
+(`immutable`, contract «Адреса на сайте») for future opens and always revalidate `current.json`.
+Nothing is added to the embedding page's `<head>`.
+
+The mesh discovery pass also starts the opening board's pictures. The opening actors request their own
+textures, so the turn button does not pull victory and defeat into the first frame. With reduced motion,
+hidden actors are prepared during idle time or at the first seek or preview, whichever comes first.
+The viewer skips the offscreen shader passes for animations and particles in this mode. A later seek
+can incur the first compilation of another material. Full motion keeps the shader warm-up.
 
 The build has one more file, `assets/decode.worker-<hash>.js` (the scene decodes pictures in it, P4g); it follows
 Vite's `base` as the rest. Under a Content-Security-Policy it needs `worker-src 'self'` (or `script-src 'self'` when
