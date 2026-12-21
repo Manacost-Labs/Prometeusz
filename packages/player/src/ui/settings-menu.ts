@@ -32,7 +32,7 @@ export class SettingsMenu {
   private step = 0;
 
   constructor(doc: Document, id: string, t: Texts, look: ReplayAppearance | undefined, settings: PanelSettings | undefined,
-    toggle: () => void) {
+    toggle: () => void, autoLow?: () => boolean) {
     this.doc = doc;
     this.t = t;
     const title = t.t('Player.Settings.Title');
@@ -72,9 +72,10 @@ export class SettingsMenu {
 
     if (settings) {
       const viewer = settings.viewer;
+      const qualityHint = (): string => (viewer.quality === 'auto' && autoLow?.() ? t.t('Player.Settings.QualityAutoLow') : '');
       dialog.append(this.field('quality', t.t('Player.Settings.Quality'),
         QUALITIES.map(q => ({ id: q, name: t.t(`Player.Settings.Quality.${q}`) })), () => viewer.quality,
-        v => { const q = QUALITIES.find(x => x === v); if (q) viewer.setQuality(q); return !!q; }));
+        v => { const q = QUALITIES.find(x => x === v); if (q) viewer.setQuality(q); return !!q; }, qualityHint));
       dialog.append(this.field('motion', t.t('Player.Settings.Motion'),
         MOTIONS.map(m => ({ id: m, name: t.t(`Player.Settings.Motion.${m}`) })), () => viewer.motion,
         v => { const m = MOTIONS.find(x => x === v); if (m) viewer.setMotion(m); return !!m; }));
@@ -192,7 +193,7 @@ export class SettingsMenu {
    * is busy, after it shows what is in use, and a failure says so.
    */
   private field(key: string, label: string, list: readonly (Choice | AppearanceOption)[], value: () => string,
-    change: (id: string) => Promise<boolean> | boolean): HTMLElement {
+    change: (id: string) => Promise<boolean> | boolean, hint?: () => string): HTMLElement {
     const doc = this.doc;
     const row = doc.createElement('label');
     row.className = 'hp-field';
@@ -208,17 +209,25 @@ export class SettingsMenu {
       select.append(option);
     }
     select.value = value();
-    this.refresh.push(() => { if (!select.hasAttribute('aria-busy')) select.value = value(); });
     const status = doc.createElement('span');
     status.className = 'hp-field__status';
     status.setAttribute('role', 'status');
     status.setAttribute('aria-live', 'polite');
+    const syncHint = (): void => { if (hint) status.textContent = hint(); };
+    syncHint();
+    this.refresh.push(() => {
+      if (!select.hasAttribute('aria-busy')) {
+        select.value = value();
+        syncHint();
+      }
+    });
     let revision = 0;
     select.addEventListener('change', () => {
       const current = ++revision;
       const answer = change(select.value);
       if (typeof answer === 'boolean') {
         select.value = value();
+        syncHint();
         return;
       }
       status.textContent = this.t.t('Player.Appearance.Loading');

@@ -58,6 +58,8 @@ export interface PanelSetup {
    * app's embed the gear shows only with a table's look, as the palette it replaced did.
    */
   settings?: PanelSettings;
+  /** True when `auto` quality automatically enabled low-quality rendering (e.g. SwiftShader). */
+  autoLowQuality?: () => boolean;
   /** A step's caption, for the timeline's preview of the step under the pointer or the finger. */
   caption?: (step: number) => Caption | undefined;
 }
@@ -267,7 +269,7 @@ export class Panel {
           this.hidePopovers();
           picker.show(true);
         }
-      });
+      }, setup.autoLowQuality);
       this.appearance = picker;
       panel.dataset['appearance'] = 'on';
       tools.insertBefore(picker.button, this.helpButton);
