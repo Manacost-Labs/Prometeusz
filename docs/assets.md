@@ -358,6 +358,7 @@ about 40 s from a cold disk).
 | `<build>/scene/layout.json` | camera, light, zones, bones, attack timings and the layout rules of the client's code |
 | `<build>/scene/clips.json` | AnimationClips with Hermite keys: legacy ones and decoded Mecanim ones |
 | `<build>/scene/fsm.json` | PlayMaker FSMs of boards, actors, spells and effects: states, transitions, decoded action parameters |
+| `<build>/scene/finishers/` | the finishers: `index.json` and one file per effect (docs/finishers.md) |
 | `<build>/scene/particles.json` | particle effects: systems, their materials' blend state, FSM timelines ("Particles" below) |
 | `<build>/scene/portraits.json` | how each hero's art sits in its leaderboard tile ("Leaderboard" below, P2g) |
 | `<build>/scene/shaders.json` | the shaders of the pool's materials: properties, tags, pass state; formulas of the programs read ("Shader programs" below, P2j) |
@@ -1296,7 +1297,7 @@ summon-in spell, which card's CardDef names the triple's supers (none of those r
   `supers`, `particleSystems`, `particleTextures`, `particleTextureBytes`,
   `particleMeshes` (meshes of particles and emitters), `particlesBytes`.
 
-Not exported or not confirmed: Toreth's shield, finishers, the gods' and other cards' effects, the hero powers'
+Not exported or not confirmed: Toreth's shield, most finishers (docs/finishers.md), the gods' and other cards' effects, the hero powers'
 own spells (one per hero power); noise is the data of Unity's own noise, which is not reproduced exactly (R5); the URP lit
 `Particles/Simple Lit` rays of the impacts (`FX_wavedirectoinal1_new`, `_BaseMap` `GenFX_RaysDirectional_1`) are in
 the data, R5 did not draw them (it found no texture then) and the video shows no dark rays: check against the video
