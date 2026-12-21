@@ -7,13 +7,15 @@ import type { CnReplay } from '@hearthpulse/hpr';
 import * as THREE from 'three';
 import type { Obj, ObjKind } from '../model.ts';
 import {
-  Actor, CARD_H, CARD_W, DIGIT_EM, flatMaterial, flatQuad, GEM_FIT, GemJump, healthGem, Num, partMeshes, Splat,
-  type ActorContext,
+  Actor, CARD_H, CARD_W, DIGIT_EM, flatMaterial, flatQuad, GEM_FIT, GemJump, handOutline, healthGem, Num, partMeshes, placeArmor, Splat,
+  type ActorContext, type Outline,
 } from '../render/actors.ts';
 import type { Part, StdTemplate, Template } from '../render/kit.ts';
 import { actorFx, setMainTexture, type ActorFx, type MatDef, type SceneMaterial } from '../render/materials.ts';
 import { formatStat, TONES } from '../render/numbers.ts';
 import { anisotropy } from '../render/quality.ts';
+import { armorShift } from '../render/section.ts';
+import { projected, type Picture } from '../render/silhouette.ts';
 import { meshes, ORDER, Veil, Words } from '../screens/actors.ts';
 import { eulerQuat, sample, type Clip } from '../screens/clips.ts';
 import type { WordsRect } from '../pack.ts';
@@ -42,7 +44,8 @@ class StdHeroActor extends Actor {
     this.jump = new GemJump([...healthGem(card), this.health.mesh], at);
     const shield = this.template('armor');
     this.armorIcon = shield ? this.build('armor') : null;
-    this.armor = new Num(ctx.digits, this.fx.fade, DIGIT_EM * 0.9, shield?.anchors.ArmorText ?? null, { fit: GEM_FIT });
+    const text = this.armorIcon && placeArmor(this.armorIcon, shield?.anchors.ArmorText, armorShift(ctx.kit.section, 'std.hero', ctx.phone === true));
+    this.armor = new Num(ctx.digits, this.fx.fade, DIGIT_EM * 0.9, text, { fit: GEM_FIT });
     this.body.add(this.health.mesh, this.armor.mesh);
     this.owned.push(this.health, this.armor);
     if (this.template('std:heroAttack')) {
@@ -707,7 +710,7 @@ class StdDeckActor extends Actor {
       const side = o.side === 'O' ? 'O' : 'L';
       this.group = this.build(`std:deck:${side}`);
       const d = STD.deck[side], c = STD.deckCount[side];
-      this.count.mesh.matrix.makeRotationX(Math.PI / 2).setPosition(c[0] - d[0], c[1] - d[1] + 0.2, c[2] - d[2]);
+      this.count.mesh.matrix.makeRotationX(Math.PI / 2).setPosition(c[0] - d[0], c[1] - d[1], c[2] - d[2]);
     }
     const state = deckState(o.attack);
     if (state !== this.shown) {
@@ -779,7 +782,7 @@ class StdManaActor extends Actor {
   protected update(o: Obj): void {
     const ours = o.side === 'L';
     const [x, y, z] = ours ? STD.manaCounter.L : STD.manaCounter.O;
-    this.counter.mesh.matrix.setPosition((x - o.x) / o.scale, (y - o.y) / o.scale + 0.2, (z - o.z) / o.scale);
+    this.counter.mesh.matrix.setPosition((x - o.x) / o.scale, (y - o.y) / o.scale, (z - o.z) / o.scale);
     this.counter.mesh.matrixWorldNeedsUpdate = true;
     // available / this turn's crystals (RESOURCES + TEMP_RESOURCES).
     this.counter.set(`${String(o.attack)}/${String(o.health)}`, TONES.plain, true);
@@ -845,7 +848,7 @@ function gemLook(def: MatDef, kind: CrystalKind, looks: ReturnType<typeof crysta
 /** The width and height (actor units) of a hand card's name banner and text box (UberText boxes, 37.2). калибровка */
 const NAME_BOX = { w: 1.9, h: 0.3 } as const;
 const TEXT_BOX = { w: 1.62, h: 0.86 } as const;
-/** The playable card's green outline: a glow quad behind the card (the client's `CardStateMgr` highlight). калибровка */
+/** The green glow behind a playable card without the client's outline (`handOutline`): a card drawn as a render. калибровка */
 const GLOW_BOX = { w: 2.3, h: 3.15, z: 0 } as const;
 
 /**
@@ -1030,6 +1033,37 @@ function textTexture(raw: string): THREE.Texture | null {
   return t;
 }
 
+/** The pack's actor of a hand card's template (`std:hand:<type>`). */
+const stdActorKey = (t: StdTemplate): string => `std.hand.${t.split(':')[2] ?? 'minion'}${t.endsWith(':premium') ? '.premium' : ''}`;
+
+/** The width of the gem laid over a render's printed cost: it covers the printed one. */
+const COST_GEM = 0.49;
+const NO_MARKS: CardMarks = { races: 0, runes: [] };
+/** How far under its render a playable card's outline lies (the fan's cards are 0.01 of the table apart). */
+const FLAT_OUTLINE_Y = -0.01;
+/** The width a card's render is read at for its silhouette: the mask has 64 px across the card. */
+const PICTURE_W = 128;
+
+/** A card's render, `width` x `height` on the table, as a silhouette on the outline's plane; null when it cannot be read. */
+function cardPicture(tex: THREE.Texture, width: number, height: number, plane: Part): Picture | null {
+  const w = PICTURE_W;
+  const h = Math.round((w * height) / width);
+  const c = canvas(w, h);
+  const g = c?.getContext('2d', { willReadFrequently: true });
+  if (!g) return null;
+  try {
+    g.drawImage(tex.image as CanvasImageSource, 0, 0, w, h);
+    const { data } = g.getImageData(0, 0, w, h);
+    // An `ImageBitmap` comes turned over already, an `<img>` is turned on its upload (`flipY`).
+    const up = tex.flipY;
+    const at = new THREE.Vector3().setFromMatrixPosition(plane.matrix);
+    // The render's shader drops what is less than half opaque.
+    return { w, h, opaque: (i, j) => (data[((up ? j : h - 1 - j) * w + i) * 4 + 3] ?? 0) >= 128, x: -at.x, z: -at.z, width, height };
+  } catch {
+    return null;
+  }
+}
+
 /** The green glow of a playable card (drawn once per scene). */
 const glows = new WeakMap<object, THREE.Texture>();
 function glowTexture(ctx: ActorContext): THREE.Texture | null {
@@ -1203,7 +1237,13 @@ class StdCardActor extends Actor {
   private extra: { dispose(): void }[] = [];
   private flat: { mesh: THREE.Mesh; mat: THREE.ShaderMaterial } | null = null;
   private discount: { gem: THREE.Mesh; num: Num } | null = null;
+  /** The green glow of a card drawn as a render (`flat`), or in a pack without the outline's plane. */
   private glow: THREE.Mesh | null = null;
+  /** The client's green outline of a built card, made when it is first playable. */
+  private outline: (Outline & { key: string }) | null = null;
+  private outlineOwned: { dispose(): void }[] = [];
+  /** The parts of the built card. */
+  private shape: Part[] | null = null;
   private look: CardLook = readLook('');
   /** The text quad and what it shows: redrawn alone when the text's numbers change (spell damage, a counter). */
   private text: { mesh: THREE.Mesh; shown: string; owned: { dispose(): void }[] } | null = null;
@@ -1231,6 +1271,8 @@ class StdCardActor extends Actor {
     this.dropName();
     this.words = null;
     this.portraits = [];
+    this.dropOutline();
+    this.shape = null;
     if (this.flat) this.flat.mesh.visible = false;
   }
 
@@ -1343,6 +1385,31 @@ class StdCardActor extends Actor {
 
   private formTemplate: StdTemplate = 'std:hidden';
 
+  /** The gem over a render's printed cost: the client's `Gem_Mana` of the card's prefab, flat on the render; a plain one without it. */
+  private costGem(type: string): THREE.Mesh {
+    const name = handTemplate(type, false);
+    const part = name ? this.template(name)?.parts.find((p) => p.name.endsWith('/CostObject/Gem_Mana')) : undefined;
+    if (part) {
+      const made = partMeshes([part], this.ctx, this.fx, this.mats, [])[0];
+      if (made instanceof THREE.Mesh) {
+        const box = new THREE.Box3().setFromBufferAttribute(part.geometry.getAttribute('position') as THREE.BufferAttribute).applyMatrix4(part.matrix);
+        const at = box.getCenter(new THREE.Vector3());
+        const size = COST_GEM / Math.max(box.max.x - box.min.x, 1e-6);
+        const geo = part.geometry.clone().applyMatrix4(part.matrix).translate(-at.x, -at.y, -at.z).scale(size, size * 0.05, size);
+        const gem = new THREE.Mesh(geo, made.material as THREE.Material);
+        gem.renderOrder = 3_600_001;
+        this.owned.push(geo);
+        return gem;
+      }
+    }
+    const geo = new THREE.CircleGeometry(COST_GEM / 2, 6).rotateX(-Math.PI / 2);
+    const mat = new THREE.MeshBasicMaterial({ color: 0x16458b, transparent: true, side: THREE.DoubleSide });
+    const gem = new THREE.Mesh(geo, mat);
+    gem.renderOrder = 3_600_001;
+    this.owned.push(geo, mat);
+    return gem;
+  }
+
   private formOf(o: Obj): CardForm {
     // A warm-up probe (no card id) draws the hand card of its look.
     if (o.cardId === '' && !(this.ctx.probe === true && o.look)) return this.template('std:hidden') ? { kind: 'back' } : { kind: 'flat' };
@@ -1382,7 +1449,7 @@ class StdCardActor extends Actor {
     const t = this.template(f.template) as Template;
     const look = readLook(f.look);
     this.look = look;
-    const key = `std.hand.${f.template.split(':')[2] ?? 'minion'}${f.template.endsWith(':premium') ? '.premium' : ''}`;
+    const key = stdActorKey(f.template);
     const swap = frameSwap(this.ctx, key, look.cardClass);
     const gemId = look.rarity && look.rarity !== 'FREE' ? this.ctx.kit.section?.rarityGems?.[look.rarity] : undefined;
     const gem = gemId ? this.ctx.kit.poolMaterial?.(gemId) ?? null : null;
@@ -1412,6 +1479,7 @@ class StdCardActor extends Actor {
     if (look.type === 'MINION' || look.type === 'WEAPON') this.nums.attack = num(a.AttackUberText, DIGIT_EM);
     if (look.type !== 'SPELL') this.nums.health = num(a.HealthUberText, DIGIT_EM);
     this.formTemplate = f.template;
+    this.shape = parts;
     this.words = this.ctx.words?.(f.cardId, look.type) ?? null;
     this.setName(f.cardId);
     this.setRace();
@@ -1440,22 +1508,19 @@ class StdCardActor extends Actor {
       if (o.cardId && o.kind === 'hand' && tone !== 'plain') {
         // Full renders carry the printed cost. Keep changes in the replay visible over that gem.
         if (!this.discount) {
-          const geo = new THREE.CircleGeometry(0.245, 6).rotateX(-Math.PI / 2);
-          const mat = new THREE.MeshBasicMaterial({ color: 0x16458b, transparent: true, side: THREE.DoubleSide });
-          const gem = new THREE.Mesh(geo, mat);
-          gem.renderOrder = 3_600_001;
+          const gem = this.costGem(look.type);
           const num = new Num(this.ctx.digits, this.fx.fade, 0.47, new THREE.Matrix4(), { fit: 0.4 });
           num.mesh.renderOrder = 3_600_002;
           gem.add(num.mesh);
           this.body.add(gem);
-          this.owned.push(geo, mat, num);
+          this.owned.push(num);
           this.discount = { gem, num };
         }
         const { gem, num } = this.discount;
         gem.visible = true;
         const [x, z] = costGemPosition(size?.width ?? 0, size?.height ?? 0);
         gem.position.set(x, 0.03, z);
-        (gem.material as THREE.Material).opacity = this.fx.fade.value;
+        if (gem.material instanceof THREE.MeshBasicMaterial) gem.material.opacity = this.fx.fade.value;
         num.set(String(look.cost), TONES[tone], true);
       }
     }
@@ -1471,7 +1536,9 @@ class StdCardActor extends Actor {
       this.nums.health?.set(formatStat(health, this.ctx.lang), this.look.type === 'HERO' ? TONES.plain : TONES[o.healthTone], this.look.type !== 'HERO' || health > 0);
     }
     const glowOn = o.used && f.kind !== 'back';
-    if (glowOn && !this.glow) {
+    if (glowOn) this.setOutline(o);
+    if (this.outline) this.outline.mesh.visible = glowOn;
+    if (glowOn && !this.outline && !this.glow) {
       const tex = glowTexture(this.ctx);
       if (tex) {
         const mat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide });
@@ -1484,7 +1551,47 @@ class StdCardActor extends Actor {
         this.owned.push(mat, geo);
       }
     }
-    if (this.glow) this.glow.visible = glowOn;
+    if (this.glow) this.glow.visible = glowOn && !this.outline;
+  }
+
+  /**
+   * The client's green outline of the card shown now (`handOutline`): a render's by its own picture, a built card's by
+   * its parts. None while the picture loads or in a pack without the plane: the glow stands in.
+   */
+  private setOutline(o: Obj): void {
+    const look = readLook(o.look);
+    const flat = this.flat?.mesh.visible ? this.flat : null;
+    const name = flat ? handTemplate(look.type, false) : this.formTemplate;
+    const t = name ? this.template(name) : undefined;
+    const tex = flat ? (flat.mat.uniforms.map?.value as THREE.Texture | null) : null;
+    const size = tex && !(tex instanceof THREE.CanvasTexture) ? (tex.image as { width: number; height: number } | null) : null;
+    const elite = look.elite || look.rarity === 'LEGENDARY';
+    // The race plate, the runes and the gem lie inside the frame: one silhouette for a type's cards, two with the dragon.
+    const key = `${elite ? 'dragon' : ''}|${flat ? `${String(o.golden)}|${size ? `${String(size.width)}x${String(size.height)}` : ''}` : ''}`;
+    if (this.outline?.key === `${name ?? ''}|${key}`) return;
+    this.dropOutline();
+    const body = flat ? this.body : this.group;
+    if (!t || !name || !body || (flat && !size)) return;
+    const parts = this.shape;
+    const made = handOutline(body, this.fx, this.outlineOwned, this.ctx, t, stdActorKey(name), key, (plane) => {
+      if (flat && tex) return cardPicture(tex, CARD_W, CARD_H * flat.mesh.scale.z, plane);
+      return parts && projected(parts.filter((p) => handMark(p.name, NO_MARKS, t.runes) && !/\/RarityGem(Frame)?$/.test(p.name)), plane.matrix);
+    });
+    if (!made) return;
+    if (flat) {
+      // Just under its own render and over the card below in the fan, whose render has written its depth.
+      made.mesh.matrix.elements[13] = FLAT_OUTLINE_Y;
+      made.mesh.renderOrder = flat.mesh.renderOrder + 3;
+    }
+    // A new card of the mulligan: over the veil, still behind the card by its depth.
+    if (this.kind === 'choice') made.mesh.renderOrder += ORDER.dim;
+    this.outline = { ...made, key: `${name}|${key}` };
+  }
+
+  private dropOutline(): void {
+    this.outline?.mesh.removeFromParent();
+    this.outline = null;
+    for (const d of this.outlineOwned.splice(0)) d.dispose();
   }
 
   override dispose(): void {

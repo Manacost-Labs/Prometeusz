@@ -370,7 +370,7 @@ move or a key; a pointer over them or a keyboard focus in them keeps them. A tou
 land on a control it cannot see).
 
 The gear (`.hp-appearance-button`, «Настройки»; `src/ui/settings-menu.ts`) opens a dialog: picture quality (`auto`: the
-device's pixel ratio up to 2, switching to low quality automatically on software renderers such as SwiftShader; `high`:
+device's pixel ratio up to 2, on a phone up to 3, switching to low quality automatically on software renderers such as SwiftShader; `high`:
 at least 1.5, sharper names and stats; `low`: capped pixel budget with no 1.5× supersampling while keeping a minimum
 horizontal resolution on phones so card text and numbers stay legible, anisotropy 1, no MSAA, no projected shadows, no
 leaderboard/summon glow or board crossfade copy, no particle effects and simplified multi-texture shaders), animation

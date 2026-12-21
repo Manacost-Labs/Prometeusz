@@ -222,6 +222,14 @@ function box(parts: readonly Part[], take: (name: string) => boolean): THREE.Box
   return b;
 }
 
+/**
+ * The place of the armor's number: the middle of its shield, at the shield's own height (the words are drawn over it
+ * all the same). Above it the number slides off in perspective, one way on the left of the table, the other on the right.
+ */
+function onShield(text: THREE.Matrix4 | null, shield: THREE.Box3): THREE.Matrix4 | null {
+  return !text || shield.isEmpty() ? text : text.clone().setPosition(shield.getCenter(new THREE.Vector3()));
+}
+
 /** The armor's number in the pack's digits, on the shield: while the pack has no picture of it (P2f `armor.<n>`, 0-99). */
 class ArmorDigits {
   readonly mesh: THREE.Mesh;
@@ -238,8 +246,7 @@ class ArmorDigits {
     this.mesh.matrixAutoUpdate = false;
     const m = new THREE.Matrix4().makeRotationX(Math.PI / 2);
     if (at) {
-      const p = new THREE.Vector3().setFromMatrixPosition(at);
-      m.setPosition(p.x, p.y + 0.1, p.z);
+      m.setPosition(new THREE.Vector3().setFromMatrixPosition(at));
     }
     this.mesh.matrix.copy(m);
     this.mesh.renderOrder = ORDER.text;
@@ -568,7 +575,7 @@ export class ScreenActor extends Actor {
     this.body.add(glow);
     const name = new Words(k.nameText, this.fx);
     const word = new Words(k.rerollText, this.fx, tokenBox.isEmpty() ? null : tokenBox.max.x + WORD_GAP);
-    const armorWords = new Words(k.armorText, this.fx);
+    const armorWords = new Words(onShield(k.armorText, shield), this.fx);
     this.body.add(name.mesh, word.mesh, armorWords.mesh);
     let named = '';
     let nameKey = '';
@@ -626,7 +633,7 @@ export class ScreenActor extends Actor {
     const shield = box(k.armor, () => true);
     const middle = shield.isEmpty() ? k.armorText : new THREE.Matrix4().makeTranslation(shield.getCenter(new THREE.Vector3()));
     const name = new Words(k.nameText, this.fx);
-    const armorWords = new Words(k.armorText, this.fx);
+    const armorWords = new Words(onShield(k.armorText, shield), this.fx);
     const healthWords = new Words(k.healthText, this.fx);
     this.body.add(name.mesh, armorWords.mesh, healthWords.mesh);
     let armorDigits: ArmorDigits | null = null;

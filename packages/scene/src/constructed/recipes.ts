@@ -240,6 +240,7 @@ export function stdRecipes(h: Helpers): Record<StdTemplate, Recipe> {
     const node = a.nodes.find((n) => n.path.includes('/NameBanner_mesh/') && /_CurvedText$/.test(n.path));
     const geometry = node ? l.geometry(node.mesh) : undefined;
     const matrix = node ? h.hierarchy(a, false)[node.t] : undefined;
+    const plane = h.parts(a, l, { under: '/CardStateMgr/Highlight/' }).find((q) => q.name.endsWith('/Highlight_Card_Plane'));
     const own = h.parts(a, l, { skip: ['/CardStateMgr/', '/GhostCard/', 'VFX/', 'Shadow', '/RuneBanner/'], show: HAND_SHOWN, golden: premium });
     return {
       // The legendary dragon, the race plates and the Death Knight's rune banner are off until the code shows them:
@@ -248,6 +249,7 @@ export function stdRecipes(h: Helpers): Record<StdTemplate, Recipe> {
       anchors: h.anchors(a, { ...TEXTS, ...HAND_MARKS }),
       runes: runeSlots(a, l),
       ...(geometry && matrix && { strip: { geometry, matrix } }),
+      ...(plane && { outline: { plane, masks: new Map<string, THREE.Texture>() } }),
     };
   });
   const screen = (key: string, o: PlaceOptions, names: Readonly<Record<string, string>>, lay = false): Recipe => actor(key, (a, _s, l) => {

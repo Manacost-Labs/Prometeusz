@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
-import { sectionKit, type FsmDoc, type SecInstance, type SecScene } from '../src/render/section.ts';
+import { armorShift, sectionKit, type FsmDoc, type SecInstance, type SecScene } from '../src/render/section.ts';
 
 // A synthetic `scene` section in P2b's format (docs/assets.md "scene"): one triangle mesh, two materials.
 const TRIANGLE = (() => {
@@ -312,5 +312,38 @@ describe('only the meshes of what is built are downloaded (review P2d m6)', asyn
     await kit.ensure(['hero']);
     expect(asked).toEqual(['http://localhost/replay-assets/b/scene/mesh/tri.bin', 'http://localhost/replay-assets/b/scene/mesh/tri2.bin']);
     expect(kit.templates.hero?.parts).toHaveLength(2);
+  });
+});
+
+describe("the armor shield's place by the client's bone (`TransformOverride`)", () => {
+  const xyz = (x: number, y: number, z: number) => ({ x, y, z });
+  const bone = 'Hero/RootObject/ArmorSpellBone';
+  const hero = (category: number[]): SecInstance => ({
+    transforms: [{ path: 'Hero', parent: -1, ...I, s: [1.11, 1.11, 1.11] }, { path: 'Hero/RootObject', parent: 0, ...I }, { path: bone, parent: 1, ...I }],
+    nodes: [],
+    behaviours: [{
+      path: bone, class: 'TransformOverride',
+      fields: { m_screenCategory: category, m_localPosition: [xyz(0.7, 0.37, -0.2), xyz(0.77, 0.5, 0.1)], m_localScale: [xyz(0.9, 0.9, 0.9), xyz(1, 1, 1)] },
+    }],
+  });
+  const scene = (h: SecInstance): SecScene => ({
+    ...SCENE, actors: { ...SCENE.actors, 'std.hero': h },
+    spells: { ...SCENE.spells, 'hero.armor': { transforms: [{ path: 'Hero_Armor', parent: -1, r: [0, 0, 0, 1], p: [0.8, 0.4, -0.25], s: [0.97, 0.97, 0.97] }], nodes: [] } },
+  });
+
+  it("puts the shield's root on the PC's bone or the phone's, in the units of the hero's parts", () => {
+    const at = (phone: boolean) => {
+      const root = new THREE.Matrix4().compose(new THREE.Vector3(0.8, 0.4, -0.25), new THREE.Quaternion(), new THREE.Vector3(0.97, 0.97, 0.97));
+      const m = armorShift(scene(hero([4, 1])), 'std.hero', phone)?.multiply(root) ?? new THREE.Matrix4();
+      return [...new THREE.Vector3().setFromMatrixPosition(m).toArray(), new THREE.Vector3().setFromMatrixScale(m).x].map((v) => Math.round(v * 1e6) / 1e6);
+    };
+    expect(at(false)).toEqual([0.7, 0.37, -0.2, 0.9]);
+    expect(at(true)).toEqual([0.77, 0.5, 0.1, 1]);
+  });
+
+  it('leaves the shield without the data', () => {
+    expect(armorShift(SCENE, 'std.hero', true)).toBeNull();
+    expect(armorShift(scene(hero([4])), 'std.hero', true)).toBeNull();
+    expect(armorShift(null, 'std.hero', false)).toBeNull();
   });
 });
