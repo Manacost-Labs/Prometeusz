@@ -110,7 +110,7 @@ class MarksLayer {
     // A number standing for the picture: positions of the marked objects, alpha and the frame size.
     let hash = vp.w * 7 + vp.h * 13 + Math.round(alpha * 100);
     for (const key in state.objects) {
-      const o = state.objects[key] as Obj;
+      const o = over?.key === key ? over : state.objects[key] as Obj;
       if (o.partner && o.kind === 'minion' && o.alpha > 0.01) {
         this.partners.push(o);
         hash = (hash * 31 + Math.round((o.x + o.lift) * 40) * 17 + Math.round(o.z * 40)) % 1_000_000_007;
@@ -569,7 +569,7 @@ export class SceneView {
     // A weapon in play opens its socket in the table (the client's `WeaponSocketMgr`: both shown, калибровка).
     for (const m of this.sockets.none) m.visible = !weapons;
     for (const m of this.sockets.both) m.visible = weapons;
-    if (over) this.put(over);
+    if (over && !seen.has(over.key)) this.put(over);
     for (const [key, a] of this.actors) {
       if (!seen.has(key)) {
         a.dispose();

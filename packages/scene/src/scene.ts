@@ -16,6 +16,7 @@ import type { StdLook } from './constructed/snapshot.ts';
 import { STD_CLIP_INSTANCES, stdActor } from './constructed/actors.ts';
 import type { Clip } from './screens/clips.ts';
 import { cnFxEvents, cnNeededEffects } from './constructed/fx.ts';
+import { HandHover } from './constructed/hover.ts';
 import type { Obj, SceneState } from './model.ts';
 import { artUrl, CARD_IMAGE_BASE, inPack, isRenderUrl, PackError, readPack, RENDER_TEXTURE_WIDTH, renderUrls, wordsUrl, type Lang, type PackInfo } from './pack.ts';
 import { fillMasks, type ActorContext } from './render/actors.ts';
@@ -1134,6 +1135,23 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
     if (!was && screen && page) redraw();
   };
   const doc = canvas.ownerDocument;
+  const handHover = std ? new HandHover() : null;
+  const stopHover = (): void => {
+    if (!handHover?.pointer) return;
+    handHover.pointer = null;
+    redraw();
+  };
+  const moveHover = (event: PointerEvent): void => {
+    if (!handHover || event.pointerType !== 'mouse') return;
+    const rect = canvas.getBoundingClientRect();
+    handHover.pointer = { x: event.clientX - rect.left, y: event.clientY - rect.top };
+    redraw();
+  };
+  if (handHover) {
+    canvas.addEventListener('pointermove', moveHover);
+    canvas.addEventListener('pointerleave', stopHover);
+    doc.defaultView?.addEventListener('blur', stopHover);
+  }
   const onVisibility = (): void => { setShown(onScreen, doc.visibilityState !== 'hidden'); };
   doc.addEventListener('visibilitychange', onVisibility);
   const seen = typeof IntersectionObserver === 'function'
@@ -1159,6 +1177,9 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
     waiting = null;
     seen?.disconnect();
     doc.removeEventListener('visibilitychange', onVisibility);
+    canvas.removeEventListener('pointermove', moveHover);
+    canvas.removeEventListener('pointerleave', stopHover);
+    doc.defaultView?.removeEventListener('blur', stopHover);
     playback.finish();
     sound.dispose();
     canvas.removeEventListener('webglcontextlost', onLost);
@@ -1274,7 +1295,7 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
     const turn = playing ? boardTurnAt(playing.tl) : null;
     if (seekTurn && !playing) view.draw(seekTurn.before, pacer.time, [], 0, 0, null, true);
     view.draw(playback.state, reduced ? 0 : pacer.time, playback.marks, playback.marksAlpha(marksOn), playing ? fadeOf(playing) : seekTurn?.alpha ?? 0,
-      heroCard(now), playing !== null && turn !== null ? playing.t < turn : !reduced && turnsNext(playing));
+      handHover?.pose ?? heroCard(now), playing !== null && turn !== null ? playing.t < turn : !reduced && turnsNext(playing));
   };
   const frame = (now: number): void => {
     raf = 0;
@@ -1282,7 +1303,10 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
     const changed = playback.tick(now, shown);
     const reduced = playback.reducedMotion;
     // Marks fading in and the hero card coming or going draw every frame.
-    const moving = cardFading || (marksOn && !playback.animating && playback.marksAlpha(marksOn) < 1);
+    if (handHover && (handHover.pointer || handHover.pose)) {
+      handHover.update(playback.state, view.frameBox(), now, reduced, !playback.animating);
+    }
+    const moving = cardFading || handHover?.moving === true || (marksOn && !playback.animating && playback.marksAlpha(marksOn) < 1);
     const drawn = shown && pacer.frame(now, { animating: playback.animating, dirty: changed || moving, reduced });
     // The next frame is asked for first: a draw that throws does not stop a playing step.
     if (playback.animating || uploads.length > 0 || (shown && (moving || pacer.live(now, reduced)))) wake();
