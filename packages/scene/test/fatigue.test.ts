@@ -53,6 +53,8 @@ describe('Fatigue by its tag', () => {
     const strikes = events.filter(e => e.effect === 'std.hero.fatigue');
     // The smoke only after the last card: it would hide the next one's number.
     expect(events.filter(e => e.effect === 'std.fatigue.death').map(e => e.start)).toEqual([(at[2] as number) + FATIGUE_HIT]);
+    // Hidden with the client's plane 3 s after it bursts, not when its last particle dies (4.6 s).
+    expect(events.filter(e => e.effect === 'std.fatigue.death').map(e => (e.until ?? 0) - e.start)).toEqual([3000]);
     expect(strikes.map(e => [e.key, e.start])).toEqual(at.map(t => ['c7', t + FATIGUE_HIT - CN_MS.fatigueStrike]));
   });
 

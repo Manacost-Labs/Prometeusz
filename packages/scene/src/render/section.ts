@@ -59,7 +59,9 @@ export interface SecScene {
   cardBack?: { fields?: Record<string, unknown> };
 }
 interface FsmAction { action: string; enabled: boolean; params: Record<string, unknown> }
-export interface FsmDoc { fsms: Record<string, { states: { name: string; actions: FsmAction[] }[] } | undefined> }
+export interface FsmDoc {
+  fsms: Record<string, { states: { name: string; actions: FsmAction[] }[]; global?: { event: string; to: string }[] } | undefined>;
+}
 
 /**
  * A node's pose in place of its prefab one, in its parent's space; a field left out keeps the prefab's. The form of an
@@ -89,10 +91,15 @@ export function hierarchy(inst: SecInstance, keepRoot: boolean, poses: Readonly<
   return out;
 }
 
-/** A spell's idle pose from its FSM: the scale its birth state tweens each node to and the nodes it shows. */
-export function spellPose(spell: SecInstance, fsm: FsmDoc | null): { poses: Record<string, Pose>; show: Set<string> } {
+/**
+ * A spell's idle pose from its FSM: the scale its birth state tweens each node to and the nodes it shows; `alpha`, the
+ * opacity the state its `Birth` event leads to fades a node to (`iTweenFadeTo`: the material's `_Color` alpha, 0 in the
+ * silence's own material).
+ */
+export function spellPose(spell: SecInstance, fsm: FsmDoc | null): { poses: Record<string, Pose>; show: Set<string>; alpha: Record<string, number> } {
   const poses: Record<string, Pose> = {};
   const show = new Set<string>();
+  const alpha: Record<string, number> = {};
   const doc = spell.fsm?.[0] !== undefined ? fsm?.fsms[spell.fsm[0]] : undefined;
   const birth = doc?.states.find((s) => s.actions.some((a) => a.action === 'iTweenScaleTo' && a.enabled));
   for (const a of birth?.actions ?? []) {
@@ -105,7 +112,12 @@ export function spellPose(spell: SecInstance, fsm: FsmDoc | null): { poses: Reco
     if ((a.action === 'SetVisibility' || a.action === 'ActivateGameObject')
       && (a.params.visible === true || a.params.activate === true)) show.add(node.slice(node.lastIndexOf('/') + 1));
   }
-  return { poses, show };
+  const born = doc?.global?.find((g) => g.event === 'Birth')?.to;
+  for (const a of doc?.states.find((s) => s.name === born)?.actions ?? []) {
+    const node = (a.params.gameObject as { node?: string } | undefined)?.node;
+    if (a.enabled && a.action === 'iTweenFadeToAction' && node && typeof a.params.m_Alpha === 'number') alpha[node] = a.params.m_Alpha;
+  }
+  return { poses, show, alpha };
 }
 
 function name(path: string): string {
@@ -161,6 +173,8 @@ export interface PlaceOptions {
   /** Hidden nodes too: the actor switches them itself (the leaderboard tile's icons, the badge's stars). */
   all?: boolean;
   show?: ReadonlySet<string>;
+  /** The `_Color` alpha of the materials of a node (its path), in place of the prefab's (`spellPose`). */
+  alpha?: Readonly<Record<string, number>>;
   skip?: readonly string[];
   only?: readonly string[];
   golden?: boolean;
@@ -179,7 +193,7 @@ export interface PlaceOptions {
 const BACK_PLATES: Readonly<Record<string, 'L' | 'O'>> = { HeroBackPlate_opponent: 'O', HeroBackPlate_player: 'L' };
 
 export function parts(inst: SecInstance, loaded: Loaded, o: PlaceOptions = {}): Part[] {
-  const mats = hierarchy(inst, o.keepRoot ?? false, o.poses);
+  const placed = hierarchy(inst, o.keepRoot ?? false, o.poses);
   const portrait = o.portrait ?? portraitOf(inst);
   const off = Object.entries(o.poses ?? {}).filter(([, pose]) => pose.active === false).map(([path]) => path);
   const out: Part[] = [];
@@ -191,14 +205,19 @@ export function parts(inst: SecInstance, loaded: Loaded, o: PlaceOptions = {}): 
     if (o.skip?.some((s) => n.path.includes(s))) return;
     if (o.only && !o.only.includes(short)) return;
     const geometry = loaded.geometry(n.mesh);
-    const at = mats[n.t];
+    const at = placed[n.t];
     if (!geometry || !at) return;
     const ids = o.golden && n.premium ? n.mats.map((m, k) => n.premium?.[k] ?? m) : n.mats;
     const defs = ids.map((id) => (id ? loaded.material(id) : undefined));
     if (defs.some((d) => d === undefined)) return;
+    const alpha = o.alpha?.[n.path];
+    const mats = alpha === undefined ? defs as MatDef[] : (defs as MatDef[]).map((d) => {
+      const [r = 1, g = 1, b = 1] = d.colors._Color ?? [];
+      return { ...d, colors: { ...d.colors, _Color: [r, g, b, alpha] } };
+    });
     const matrix = o.base ? o.base.clone().multiply(at) : at;
     out.push({
-      name: n.path, geometry, matrix, mats: defs as MatDef[],
+      name: n.path, geometry, matrix, mats,
       portrait: portrait && portrait.node === n.path ? portrait.index : null, order: i,
     });
   });
@@ -277,7 +296,7 @@ const SPELLS: { name: TemplateName; key: string; skip?: string[]; only?: string[
 
 function spellTemplate(spec: (typeof SPELLS)[number], spell: SecInstance, fsm: FsmDoc | null, loaded: Loaded): Template {
   const pose = spellPose(spell, fsm);
-  const opts: PlaceOptions = { keepRoot: true, poses: pose.poses, show: pose.show };
+  const opts: PlaceOptions = { keepRoot: true, poses: pose.poses, show: pose.show, alpha: pose.alpha };
   if (spec.skip) opts.skip = spec.skip;
   if (spec.only) {
     opts.only = spec.only;
