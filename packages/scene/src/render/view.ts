@@ -318,7 +318,7 @@ export class SceneView {
     this.compactGpu = economical(win?.navigator ?? {}, this.renderer.capabilities.maxTextureSize);
     const tables = ctx.kit.section?.boards;
     this.ambient = { tavern: boardAmbient(tables?.tavern), combat: boardAmbient(tables?.combat) };
-    this.tableLight = ctx.kit.templates['std:board'] ? null : new TableLight(this.compactGpu, ctx.lightSource);
+    this.tableLight = ctx.kit.templates['std:board'] ? null : new TableLight(this.compactGpu, ctx.lightSource, ctx.kit);
     if (this.tableLight) {
       ctx.lighting = this.tableLight;
       this.root.add(this.tableLight.mesh);
