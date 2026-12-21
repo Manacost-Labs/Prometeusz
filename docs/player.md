@@ -348,17 +348,18 @@ shows a step a second ÷ speed.
 The screen reader hears «Шаг 34 из 368, ход 7. …» on every step change while paused and on Pause; the live region is
 off while playing.
 
-Hover (mouse only): the full card next to the object after 150 ms, if it decodes within 1 s: the pack's render
-`<pack>/renders/<lang>/<cardId>.webp` (P2c), else `<cardImageBase><cardId>/full.webp` (a card the pack lists as
-missing, a pack without renders, or the pack's file failing; one 1 s budget for both, `firstPicture`). A square from
-the CDN (`cardImageBase`, also when the host sets its own) is the bare art and is not shown; nor is anything for a card
-in `renders.cdnPlaceholder`, which is not asked for. A missing card the pack lists in `renders.api` is asked of the
-Manacost API's 512 px render before the CDN (`manacostRenderUrl`). Its height follows the picture's own proportions.
+Hovering for 150 ms opens a full card alongside the object. The scene, hover and Duos transfers share
+`renderUrls`. Manacost supplies the recorded finish at 512 px, then the normal version when a premium
+variant is unavailable. The language-specific pack render and the configured CDN are fallbacks. The preview
+uses one decode budget across sources and ignores square art and known CDN placeholders. A custom
+`cardImageBase` keeps the pack and custom server as the only sources.
 
 ## What leaves the browser and what stays
 
-Requests: this host (`/api`, `/replay-assets`, the player's own files) and `cdn.hearthpulse.net` (renders of cards the
-pack lacks). Once the replay is read and WebGL is there, the player fetches the scene's `scene.json` and `fsm.json`
+The default player requests its own files, the replay and asset pack from the host, card data and renders
+from `api.hs-manacost.ru`, and the HTTPS crop or art URL in the card response. The allowed image hosts are
+listed in `scene/src/manacost.ts`. The legacy image fallback uses `cdn.hearthpulse.net`. Only card IDs are
+used in card lookups. Once the replay is read and WebGL is there, the player fetches the scene's `scene.json` and `fsm.json`
 beside `cards.json` (`prefetchScene`, only files inside the pack): the scene reads them from the HTTP cache, so the
 pack's folder must be cacheable (`immutable`, contract «Адреса на сайте»). Nothing is added to the embedding page's
 `<head>`.
