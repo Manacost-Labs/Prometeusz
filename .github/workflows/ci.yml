@@ -36,6 +36,8 @@ jobs:
         run: npm run build -w @hearthpulse/player
       - name: Install browsers for the synthetic replay checks
         run: npx playwright install --with-deps chromium firefox webkit
+      - name: Start the built player and decode an image with its worker
+        run: npm run -w @hearthpulse/player shots -- --browser chromium dist.spec.ts
       - name: Check the controls and rendered viewport in the browser
         run: npm run -w @hearthpulse/player shots -- --browser all controls.spec.ts
       - name: Keep visual evidence of failed synthetic checks
