@@ -337,7 +337,7 @@ test.describe('iPhone 15 portrait and landscape', () => {
       // Open Help from Settings (available even when fullscreen replaces the keyboard icon on phones).
       await page.locator('.hp-settings-button').tap();
       await expect(page.locator('.hp-settings')).toBeVisible();
-      await page.getByRole('button', { name: 'Справка и клавиши' }).tap();
+      await page.getByRole('button', { name: 'Справка', exact: true }).tap();
       const help = page.locator('.hp-help');
       await expect(help).toBeVisible();
       const helpBox = await help.boundingBox();

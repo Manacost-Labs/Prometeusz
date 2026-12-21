@@ -17,6 +17,8 @@ async function onPhone(browser: Browser, viewport: { width: number; height: numb
   const errors: string[] = [];
   page.on('pageerror', e => { errors.push(String(e)); });
   await page.route(u => u.origin !== base, route => route.abort());
+  // An iPhone lets no element go full screen.
+  await page.addInitScript(() => { Object.defineProperty(document, 'fullscreenEnabled', { value: false }); });
   try {
     await page.goto(url);
     await check(page);
@@ -172,4 +174,64 @@ test('the app\'s embed keeps its list of turns: 460 px, one line a turn', async 
   await page.locator('.hp-where').click();
   expect((await page.locator('.hp-turns').boundingBox())?.width).toBe(460);
   await expect(page.locator('.hp-turns__opponent').first()).toHaveCSS('white-space', 'nowrap');
+});
+
+const DESKTOP = /клавиш|наведите|клик|мыш|компьютер|shortcut|keyboard|click|point at|computer|mouse/i;
+
+for (const [lang, help, words] of [['', 'Справка', /Коснитесь/], ['&en', 'Help', /Tap/]] as const) {
+  test(`a phone's help speaks of taps and buttons (${help})`, async ({ browser }) => {
+    for (const game of ['constructed', 'duos']) {
+      // On its side the help is behind the gear, which a constructed game of controls.html has no settings for.
+      for (const size of game === 'duos' ? [...portrait, { width: 734, height: 343 }] : portrait) {
+        await onPhone(browser, size, `/e2e/controls.html?${game}${lang}`, async page => {
+          await ready(page);
+          // The help's own button, or the gear's line.
+          const own = page.locator('.hp-help-button');
+          if (await own.isVisible()) await expect(own).toHaveAccessibleName(help);
+          else await page.locator('.hp-settings-button').tap();
+          await page.getByRole('button', { name: help, exact: true }).tap();
+          const dialog = page.getByRole('dialog', { name: help, exact: true });
+          await expect(dialog).toBeVisible();
+          const text = await dialog.innerText();
+          expect(text).toMatch(words);
+          expect(text).not.toMatch(DESKTOP);
+          expect(await dialog.locator('kbd').count()).toBe(0);
+          expect(await dialog.getByRole('img').count()).toBeGreaterThanOrEqual(7);
+          const box = await dialog.boundingBox();
+          expect(box && box.x >= 0 && box.y >= 0 && box.x + box.width <= size.width).toBe(true);
+          const targets = await dialog.locator('button').evaluateAll(list => list.map(b => (b as HTMLElement).offsetHeight));
+          expect(Math.min(...targets)).toBeGreaterThanOrEqual(44);
+          await page.keyboard.press('Escape');
+          await expect(dialog).toBeHidden();
+          // The ? of a keyboard beside the phone still lists the keys.
+          await page.keyboard.press('Shift+Slash');
+          await expect(page.locator('.hp-help kbd').first()).toBeVisible();
+        });
+      }
+    }
+  });
+
+  test(`a phone's start screen asks for no mouse and no computer (${help})`, async ({ browser }) => {
+    for (const size of portrait) {
+      await onPhone(browser, size, `/app.html?lang=${lang ? 'en' : 'ru'}`, async page => {
+        const start = page.locator('.hp-start');
+        await expect(start).toBeVisible();
+        const text = await start.innerText();
+        expect(text).toContain(lang ? 'on this device' : 'на этом устройстве');
+        expect(text).not.toMatch(DESKTOP);
+        expect(text).not.toMatch(/перетащите|drop an/i);
+      });
+    }
+  });
+}
+
+test('a computer keeps the shortcuts and the drop', async ({ page }) => {
+  await page.goto('/e2e/controls.html?constructed');
+  await ready(page);
+  await page.getByRole('button', { name: 'Горячие клавиши' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Горячие клавиши' });
+  await expect(dialog.locator('kbd').first()).toBeVisible();
+  await expect(dialog).toContainText('Наведите указатель на карту');
+  await page.goto('/app.html?lang=ru');
+  await expect(page.locator('.hp-start')).toContainText('Перетащите файл .hpr');
 });

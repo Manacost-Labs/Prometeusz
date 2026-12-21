@@ -115,7 +115,7 @@
   color: var(--hp-text);
 }
 
-/* Help dialog: flex column so touch devices can surface the timeline legend before desktop hotkeys. */
+/* Help dialog: flex column so the timeline's legend can come before the shortcuts (below). */
 .hp-help {
   display: flex;
   flex-direction: column;
@@ -123,6 +123,34 @@
 
 .hp-help[hidden] {
   display: none;
+}
+
+/* On a touch screen the help lists the panel's buttons: two glyphs wide, the text beside them. */
+.hp-player .hp-keys--buttons {
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 8px 14px;
+}
+
+.hp-player .hp-keys--buttons dt {
+  display: flex;
+  gap: 8px;
+  color: var(--hp-text);
+}
+
+.hp-player .hp-keys--buttons dd {
+  margin: 0;
+  padding: 0;
+}
+
+.hp-keys__glyph {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 24px;
+  height: 24px;
+  font-size: 14px;
+  font-weight: 600;
 }
 
 .hp-help__close {
@@ -309,12 +337,12 @@ html:not([data-hp-embed="app"]) .hp-turns__glyph {
     padding: 0 12px;
   }
 
-  /* Surface the timeline legend first on touch screens where keyboard shortcuts are secondary. */
-  .hp-help .hp-popover__head { order: 0; }
-  .hp-help__legend { order: 1; }
-  .hp-help__preview { order: 2; }
-  .hp-help .hp-keys { order: 3; }
-  .hp-help__close { order: 4; }
+  /* The shortcuts opened by a key on a touch screen: the timeline's legend first. */
+  .hp-help:not(.hp-help--touch) .hp-popover__head { order: 0; }
+  .hp-help:not(.hp-help--touch) .hp-help__legend { order: 1; }
+  .hp-help:not(.hp-help--touch) .hp-help__preview { order: 2; }
+  .hp-help:not(.hp-help--touch) .hp-keys { order: 3; }
+  .hp-help:not(.hp-help--touch) .hp-help__close { order: 4; }
 }
 
 @media (pointer: coarse) and (min-height: 441px) {

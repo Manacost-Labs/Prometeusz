@@ -5,9 +5,10 @@ import type { PanelSettings } from '../shell/settings.ts';
 import type { Caption } from './caption.ts';
 import {
   icon, mdiChevronDown, mdiChevronLeft, mdiChevronRight, mdiClose, mdiCrosshairs, mdiFullscreen, mdiFullscreenExit,
-  mdiKeyboardOutline, mdiPause, mdiPlay, mdiReplay, mdiSkipNext, mdiSkipPrevious, mdiStepBackward, mdiStepForward,
+  mdiHelpCircleOutline, mdiKeyboardOutline, mdiPause, mdiPlay, mdiReplay, mdiSkipNext, mdiSkipPrevious, mdiStepBackward, mdiStepForward,
   mdiVolumeHigh, mdiVolumeOff,
 } from './icons.ts';
+import { isTouch } from './pointer.ts';
 import type { Elimination, Segment, Turn } from './segments.ts';
 import { SettingsMenu } from './settings-menu.ts';
 import { TimelineBar, type TimelineEvents } from './timeline-bar.ts';
@@ -68,6 +69,7 @@ export interface PanelSetup {
 const CONSTRUCTED_KEYS: Partial<Record<TextKey, TextKey>> = {
   'Player.Help.Segment': 'Player.Help.SegmentCn',
   'Player.Help.Timeline': 'Player.Help.TimelineCn',
+  'Player.Help.TimelineTouch': 'Player.Help.TimelineTouchCn',
   'Player.Control.SegmentBackTip': 'Player.Control.SegmentBackTipCn',
   'Player.Control.SegmentForwardTip': 'Player.Control.SegmentForwardTipCn',
   'Player.Control.TurnsTip': 'Player.Control.TurnsTipCn',
@@ -114,6 +116,16 @@ const HELP: readonly [chords: readonly (readonly string[])[], text: TextKey][] =
   [[['Esc']], 'Player.Help.Esc'],
 ];
 
+/** The help of a touch screen: the panel's buttons (glyph and name, or the speed's text), which have no tooltip there. */
+const TOUCH_HELP: readonly [buttons: readonly (readonly [glyph: string, name: TextKey])[], text: TextKey][] = [
+  [[[mdiPlay, 'Player.Control.Play']], 'Player.Help.Toggle'],
+  [[[mdiStepBackward, 'Player.Control.StepBack'], [mdiStepForward, 'Player.Control.StepForward']], 'Player.Help.Step'],
+  [[[mdiSkipPrevious, 'Player.Control.SegmentBack'], [mdiSkipNext, 'Player.Control.SegmentForward']], 'Player.Help.Segment'],
+  [[['', 'Player.Control.Speed']], 'Player.Help.SpeedSet'],
+  [[[mdiCrosshairs, 'Player.Control.Marks']], 'Player.Help.Marks'],
+  [[[mdiFullscreen, 'Player.Control.Fullscreen']], 'Player.Help.Fullscreen'],
+];
+
 export class Panel {
   readonly element: HTMLElement;
   readonly timeline: TimelineBar;
@@ -145,6 +157,9 @@ export class Panel {
   private readonly doc: Document;
   private readonly t: Texts;
   private readonly embed: boolean;
+  /** A finger is the main pointer: the help names the buttons, not the keys and the mouse. The app's embed is a desktop. */
+  private readonly touch: boolean;
+  private readonly canFullscreen: boolean;
 
   constructor(doc: Document, setup: PanelSetup, base: Texts, actions: PanelActions) {
     const t = panelTexts(base, setup.constructed === true);
@@ -152,6 +167,8 @@ export class Panel {
     this.t = t;
     const embed = setup.embed === true;
     this.embed = embed;
+    this.touch = !embed && isTouch(doc);
+    this.canFullscreen = setup.canFullscreen;
     const panel = doc.createElement('div');
     panel.className = 'hp-panel';
     panel.dataset['fullscreen'] = setup.canFullscreen ? 'able' : 'none';
@@ -233,7 +250,12 @@ export class Panel {
     this.marksButton = this.button('hp-round hp-marks', mdiCrosshairs, 24, 'Player.Control.Marks', 'Player.Control.MarksTip', '',
       () => { if (this.view) actions.marks(!this.view.marks); });
     this.helpButton = this.button('hp-round hp-help-button', mdiKeyboardOutline, 24, 'Player.Control.Help', 'Player.Control.HelpTip',
-      '?', () => { this.toggleHelp(); });
+      '?', () => { this.toggleHelp(this.touch); });
+    if (this.touch) {
+      this.helpButton.replaceChildren(icon(doc, mdiHelpCircleOutline, 24));
+      this.helpButton.setAttribute('aria-label', t.t('Player.Help.TitleTouch'));
+      this.helpButton.title = t.t('Player.Help.TitleTouch');
+    }
     this.helpButton.setAttribute('aria-expanded', 'false');
     this.fullscreenButton = this.button('hp-round hp-fullscreen', mdiFullscreen, 24, 'Player.Control.Fullscreen',
       'Player.Control.FullscreenTip', 'F', () => { actions.fullscreen(); });
@@ -271,7 +293,7 @@ export class Panel {
           this.hidePopovers();
           picker.show(true);
         }
-      }, setup.autoLowQuality, setup.embed === true ? undefined : () => { this.toggleHelp(); });
+      }, setup.autoLowQuality, setup.embed === true ? undefined : () => { this.toggleHelp(this.touch); });
       this.appearance = picker;
       panel.dataset['appearance'] = 'on';
       tools.insertBefore(picker.button, this.helpButton);
@@ -289,7 +311,6 @@ export class Panel {
     this.helpTitle.className = 'hp-popover__title';
     this.helpTitle.tabIndex = -1;
     this.helpTitle.id = `${this.help.id}-title`;
-    this.helpTitle.textContent = t.t('Player.Help.Title');
     this.help.setAttribute('aria-labelledby', this.helpTitle.id);
     const helpCloseX = doc.createElement('button');
     helpCloseX.type = 'button';
@@ -299,14 +320,8 @@ export class Panel {
     helpCloseX.append(icon(doc, mdiClose, 18));
     helpCloseX.addEventListener('click', () => { this.closePopover(); });
     helpHead.append(this.helpTitle, helpCloseX);
-    const legend = doc.createElement('p');
-    legend.className = 'hp-popover__text hp-help__legend';
-    legend.textContent = t.t('Player.Help.Timeline');
-    const preview = doc.createElement('p');
-    preview.className = 'hp-popover__text hp-help__preview';
-    preview.textContent = t.t('Player.Help.Preview');
-    const close = this.textButton('hp-button hp-help__close', t.t('Player.Help.Close'), () => { this.closePopover(); });
-    this.help.append(helpHead, this.keysList(), legend, preview, close);
+    this.help.append(helpHead);
+    this.fillHelp(this.touch);
 
     this.turns = new TurnList(doc, setup.turns, setup.eliminations, t, `${id}-turns`, step => {
       this.closePopover();
@@ -328,13 +343,15 @@ export class Panel {
     return !this.turns.element.hidden;
   }
 
-  toggleHelp(): void {
+  /** The help opens or closes: by the `?` key with the shortcuts (there is a keyboard), by a tap with the buttons. */
+  toggleHelp(touch = false): void {
     if (!this.help.hidden) {
       this.closePopover();
       return;
     }
 
     this.hidePopovers();
+    this.fillHelp(touch);
     this.help.hidden = false;
     this.helpButton.setAttribute('aria-expanded', 'true');
     this.helpTitle.focus();
@@ -457,6 +474,49 @@ export class Panel {
       || (!this.help.hidden && !inside(this.help, this.helpButton))
       || (this.turnsOpen && !inside(this.turns.element, this.where))) this.hidePopovers();
   };
+
+  /** The help under its head: the panel's buttons for a finger, the keys and the mouse otherwise; the timeline's legend. */
+  private fillHelp(touch: boolean): void {
+    const t = this.t;
+    const line = (className: string, text: TextKey): HTMLElement => {
+      const p = this.doc.createElement('p');
+      p.className = `hp-popover__text ${className}`;
+      p.textContent = t.t(text);
+      return p;
+    };
+    this.helpTitle.textContent = t.t(touch ? 'Player.Help.TitleTouch' : 'Player.Help.Title');
+    this.help.classList.toggle('hp-help--touch', touch);
+    const close = this.textButton('hp-button hp-help__close', t.t('Player.Help.Close'), () => { this.closePopover(); });
+    while (this.help.childElementCount > 1) this.help.lastElementChild?.remove();
+    if (touch) this.help.append(this.buttonsList(), line('hp-help__legend', 'Player.Help.TimelineTouch'), close);
+    else this.help.append(this.keysList(), line('hp-help__legend', 'Player.Help.Timeline'), line('hp-help__preview', 'Player.Help.Preview'), close);
+  }
+
+  /** The panel's buttons as a list: the glyphs as they are on the panel, what they do. */
+  private buttonsList(): HTMLElement {
+    const list = this.doc.createElement('dl');
+    list.className = 'hp-keys hp-keys--buttons';
+    for (const [buttons, text] of TOUCH_HELP) {
+      if (text === 'Player.Help.Fullscreen' && !this.canFullscreen) continue;
+      const row = this.doc.createElement('div');
+      row.className = 'hp-keys__row';
+      const glyphs = this.doc.createElement('dt');
+      for (const [glyph, name] of buttons) {
+        const one = this.doc.createElement('span');
+        one.className = 'hp-keys__glyph';
+        one.setAttribute('role', 'img');
+        one.setAttribute('aria-label', this.t.t(name));
+        one.append(glyph === '' ? this.t.t('Player.Control.SpeedValue', 1) : icon(this.doc, glyph, 22));
+        glyphs.append(one);
+      }
+      const what = this.doc.createElement('dd');
+      what.textContent = this.t.t(text);
+      row.append(glyphs, what);
+      list.append(row);
+    }
+
+    return list;
+  }
 
   /** The shortcuts as a list of keys: `<kbd>` caps, what each does. */
   private keysList(): HTMLElement {

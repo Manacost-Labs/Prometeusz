@@ -397,8 +397,10 @@ short landscape; the narrow row's columns shrink together below 390 px; the port
 popovers and start screen with `env(safe-area-inset-*)` so notches, Dynamic Islands and home indicators never cover the
 board or controls (`src/ui/mobile.css`). In portrait narrow mode without sound, the gear moves to column 6 beside the
 step count so the turn plaque gets columns 1–5 and grows for wrapped two-line labels; the turn list stacks tavern and
-combat on narrow screens, and help surfaces the timeline legend first on touch screens with sticky close headers across
-popovers. A short landscape window (≤ 440 px high, ≥ 640 px wide — including iPhone 15 landscape 734×343 and Pixel 8
+combat on narrow screens, with sticky close headers across popovers. A finger as the main pointer (`isTouch`,
+`src/ui/pointer.ts`: `(pointer: coarse)`, never in `embed=app`) has its own texts (`*Touch` keys): the help is «Справка»
+with the panel's buttons and what they do, no keys, no hover, taps on the timeline; its button is a question mark; the
+start screen asks for a file on this device or a link. The `?` of a keyboard beside a tablet still opens the shortcuts. A short landscape window (≤ 440 px high, ≥ 640 px wide — including iPhone 15 landscape 734×343 and Pixel 8
 landscape 863×360) gives the board the height: the rights line is set smaller and tighter (whole, never cut), the start
 screen lays out drop zone and link form side by side, and the controls, turn plaque and step count share one row under
 the timeline (the speed is one button, the turn's arrows and volume slider hide; on a touch screen the shortcuts button
@@ -494,7 +496,8 @@ touch targets and step changes at 11 widths in Chromium, Firefox and WebKit. A f
 screenshots for seven days. The pack-backed tests below cover 3D rendering separately.
 `e2e/panel-controls.spec.ts` (the same run, no pack either) holds the panel on a phone and a computer: the action whole on
 every step and the panel in its place at 393 and 360 px, the mode and format off the board and whole,
-the list of turns without a cut row at seven sizes and no focused turn under its head.
+the list of turns without a cut row at seven sizes and no focused turn under its head,
+the phone's help and start screen without a word of a mouse, keys or a computer.
 
 Playwright runs its own dev server on port 5183 with the pack of `HP_ASSETS_DIR`. Run it under the machine's
 `Hearthpulse.LocalCheck` mutex. It never runs beside the game: `e2e/no-game.ts` does not start the run or a test, and a
