@@ -161,7 +161,7 @@ def test_the_pack_holds_every_required_key_with_a_matching_file(pack):
     assert list(manifest).index("renders") == list(manifest).index("art") + 1
     assert manifest["cardsSource"] == "hsjson:1"
     assert manifest["models"]["minion.frame"]["nodes"][0]["mesh"]["submeshes"] == 1
-    assert manifest["fonts"]["numbers"]["glyphs"] == "0123456789+-,./kMB"
+    assert manifest["fonts"]["numbers"]["glyphs"] == "0123456789+-,./kMB?"
     assert json.loads((out / "current.json").read_text(encoding="utf-8")) == {"build": BUILD}
 
 

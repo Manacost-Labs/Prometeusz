@@ -160,7 +160,7 @@ export class Digits {
 
 /** The fallback atlas: white digits with a dark outline drawn by the browser (no file of the client). */
 export function canvasDigits(): Digits {
-  const chars = '0123456789+-,./kMB';
+  const chars = '0123456789+-,./kMB?';
   const size = 64;
   const cell = 80;
   const canvas = document.createElement('canvas');

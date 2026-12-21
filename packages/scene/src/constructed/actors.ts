@@ -495,6 +495,9 @@ class StdLocationActor extends Actor {
   }
 }
 
+/** A secret token's mark: `SecretText`'s `m_Text`. */
+const SECRET_MARK = '?';
+
 /**
  * A secret by its class, a quest or a sigil (`Obj.look`: its template). A secret is born by its clip (`Obj.summon`: the
  * share of the birth left): its `Card_InPlay_Secret` node's meshes move by the clip's change about that node. Its
@@ -530,6 +533,13 @@ class StdSecretActor extends Actor {
         .filter((m) => m.name.includes('/Card_InPlay_Secret/'))
         .map((mesh) => ({ mesh, rest: mesh.matrix.clone() }));
       this.sheaths = this.group.children.filter((m) => m.name.includes('/Card_InPlay_Secret_Sheath'));
+      this.mark?.dispose();
+      const label = this.template(name)?.label;
+      this.mark = label && this.ctx.digits.font.glyphs.has(SECRET_MARK) ? new Num(this.ctx.digits, this.fx.fade, label.em, label.at, { pose: true }) : null;
+      if (this.mark) {
+        this.body.add(this.mark.mesh);
+        this.born.push({ mesh: this.mark.mesh, rest: this.mark.mesh.matrix.clone() });
+      }
       const quad = (end: string): ClipNode | null => {
         const mesh = this.group?.children.find((m) => m.name.endsWith(`/${end}`));
         const root = this.template(name)?.anchors.Root, at = this.template(name)?.anchors[end];
@@ -541,6 +551,8 @@ class StdSecretActor extends Actor {
     }
     const shown = secretSheathInto(this.ctx.clip?.(o.used ? SECRET_SHEATH_CLIPS.on : SECRET_SHEATH_CLIPS.off), o.used, o.sheath, this.hop);
     for (const m of this.sheaths) m.visible = shown;
+    // The FSM's Birth shows it as the birth clip ends (State 2); it stands just above the sheath's lid too.
+    this.mark?.set(SECRET_MARK, TONES.plain, o.summon <= 0);
     this.showProgress(o, want);
     this.showBirth(want, want.startsWith('std:secret:') ? o : null);
     if (!this.node) return;
@@ -550,6 +562,8 @@ class StdSecretActor extends Actor {
     for (const b of this.born) b.mesh.matrix.multiplyMatrices(this.turn, b.rest);
   }
 
+  /** The "?" on the token (`SecretText`), with the client's glyph; none while the pack's atlas has not got it. */
+  private mark: Num | null = null;
   private flashQuad: ClipNode | null = null;
   private runeQuad: ClipNode | null = null;
 
@@ -598,6 +612,11 @@ class StdSecretActor extends Actor {
   }
 
   private progress: QuestProgress | null = null;
+
+  override dispose(): void {
+    this.mark?.dispose();
+    super.dispose();
+  }
 }
 
 /**
