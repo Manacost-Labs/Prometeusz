@@ -52,6 +52,8 @@ export interface PanelSetup {
    * tavern/combat jumps stay on Ctrl+←/→ and PgUp/PgDn.
    */
   embed?: boolean;
+  /** A step's caption, for the timeline's preview of the step under the pointer or the finger. */
+  caption?: (step: number) => Caption | undefined;
 }
 
 /** The texts of the panel that name taverns and combats, and their Constructed words (P4r). */
@@ -142,7 +144,7 @@ export class Panel {
     const panel = doc.createElement('div');
     panel.className = 'hp-panel';
     panel.dataset['fullscreen'] = setup.canFullscreen ? 'able' : 'none';
-    this.timeline = new TimelineBar(doc, setup.segments, setup.eliminations, setup.count, t, actions);
+    this.timeline = new TimelineBar(doc, setup.segments, setup.eliminations, setup.count, t, actions, setup.caption);
 
     const transport = doc.createElement('div');
     transport.className = 'hp-transport';

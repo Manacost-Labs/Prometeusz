@@ -713,19 +713,39 @@
   position: absolute;
   bottom: calc(100% + 6px);
   transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
   max-width: min(560px, 100%);
-  padding: 4px 8px;
+  padding: 4px 10px 5px;
   border: 1px solid var(--hp-line);
   border-radius: 8px;
   background: var(--hp-panel-raised);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
   color: var(--hp-text);
   font-size: 12px;
   line-height: 16px;
   white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
   pointer-events: none;
   z-index: 2;
+}
+
+/* The span under the pointer, then the step: its number and its action. */
+.hp-tip__title,
+.hp-tip__text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.hp-tip__title {
+  font-weight: 600;
+}
+
+.hp-tip__text {
+  color: var(--hp-muted);
+}
+
+.hp-tip__text:empty {
+  display: none;
 }
 
 /* Keyboard shortcuts popover, over its button. */

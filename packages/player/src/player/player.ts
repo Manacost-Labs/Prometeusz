@@ -428,6 +428,7 @@ class Player {
       count: view.count, canFullscreen: this.canFullscreen, constructed: view.constructed,
       sound: soundsFile(pack.manifest) !== null && typeof scene.setSound === 'function',
       embed: this.config.embed === true,
+      caption: (step: number) => view.caption(step),
     };
     this.panel = new Panel(this.doc, setup, this.t, {
       toggle: () => { this.run('toggle', false); },
