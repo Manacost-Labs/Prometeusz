@@ -62,6 +62,8 @@ an element without a height gets a 16:9 board at its width. The panel's gear hol
 animation (see "Controls"). The layout follows the player's own width: `wide`
 (≥ 1280 on the web, ≥ 1024 in the app), `compact` (640 up to that breakpoint), `narrow` (< 640).
 The web player keeps the caption on a separate row until the full toolbar and action fit.
+In the narrow layout that row always has room for three lines (54 px): the action is whole («Вы выбрали: … · вместо: …»)
+and a step with a shorter one moves neither the panel nor the board. The app's embed keeps one line.
 Short labels keep the current turn visible, with the full description on hover and for screen readers.
 
 `{ kind: 'site', id }` reads `GET /api/v1/replays/<id>` on the same host (`{ id, kind, createdAt, header, text,
@@ -487,6 +489,8 @@ CI runs the real controls and replay logic on synthetic Duos and Constructed fix
 test canvas. It samples the four corners and centre of the composited PNG, checks text clipping, occlusion,
 touch targets and step changes at 11 widths in Chromium, Firefox and WebKit. A failing run retains synthetic
 screenshots for seven days. The pack-backed tests below cover 3D rendering separately.
+`e2e/panel-controls.spec.ts` (the same run, no pack either) holds the panel on a phone and a computer: the action whole on
+every step and the panel in its place at 393 and 360 px.
 
 Playwright runs its own dev server on port 5183 with the pack of `HP_ASSETS_DIR`. Run it under the machine's
 `Hearthpulse.LocalCheck` mutex. It never runs beside the game: `e2e/no-game.ts` does not start the run or a test, and a

@@ -149,6 +149,24 @@ html .hp-player[data-mode="narrow"] .hp-panel[data-appearance][data-sound="none"
   }
 }
 
+/* The step's action on a phone held upright: up to three lines, so a choice names what was passed over. Its row always
+   has the three lines, one or none in it: a step never moves the panel or the board. The app's embed keeps one line. */
+@media (min-height: 410px) {
+  html:not([data-hp-embed="app"]) .hp-player[data-mode="narrow"] .hp-panel {
+    grid-template-rows: auto auto 54px auto;
+  }
+
+  html:not([data-hp-embed="app"]) .hp-player[data-mode="narrow"] .hp-panel .hp-caption {
+    display: -webkit-box;
+    height: auto;
+    white-space: normal;
+    overflow-wrap: break-word;
+    text-wrap: balance;
+    -webkit-line-clamp: 3;
+    -webkit-box-orient: vertical;
+  }
+}
+
 /* Narrow screens: responsive help key table and stacked turn-list rows so nothing truncates. */
 @media (max-width: 520px) {
   .hp-keys {
