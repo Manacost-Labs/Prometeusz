@@ -121,7 +121,11 @@ export function cardAt(
   objects: Iterable<Obj>, cssX: number, cssY: number, frame: FrameBox, goldenOf: (id: string) => string,
 ): CardSpot | null {
   const o = pointedAt(objects, cssX, cssY, frame);
-  if (!o) return null;
+  return o ? spotOf(o, frame, goldenOf) : null;
+}
+
+/** An already picked object's bounds and card data in canvas CSS coordinates. */
+export function spotOf(o: Obj, frame: FrameBox, goldenOf: (id: string) => string): CardSpot {
   const [l, t, r, b] = outline(o, frame.w, frame.h);
   const stats = cardStats(o);
   return {

@@ -6,7 +6,7 @@ import { duosBoards, isConstructed, isDuos, sigilsOf, type AnyReplay, type BgRep
 import { Appearance, bartenderOptions, boardOptions, BOB, combatBoards, recordedBartender, recordedBoard, type ReplayAppearance } from './appearance.ts';
 import { loadBoard } from './render/board-skins.ts';
 import { boardTurnAt, choreograph, crossfadeAlpha, receives, sceneAt, type Timeline } from './choreo.ts';
-import { cardAt, cardStats, hasHeroCard, pointedAt, type CardSpot, type CardStats } from './hit.ts';
+import { cardAt, cardStats, hasHeroCard, pointedAt, spotOf, type CardSpot, type CardStats } from './hit.ts';
 import { marks as marksOf, type Mark } from './marks.ts';
 import { ConstructedScenes } from './constructed/steps.ts';
 import { ART_MARK, artBox, cardTypes, constructedPack, hasStandardBoard, retiredOut, runeList, standardArt, standardBook, type StandardCards, type StandardText, type TexturePack } from './constructed/looks.ts';
@@ -1455,7 +1455,11 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
       && (kit.templates['std:victory'] !== undefined || kit.templates['std:defeat'] !== undefined),
     durationOf: (i) => (i >= 0 && i < steps.count ? steps.duration(i) : 0),
     cardAt: (cssX, cssY) => {
-      const spot = cardAt(Object.values(playback.state.objects), cssX, cssY, view.frameBox(), goldenOf);
+      const box = view.frameBox(), objects = Object.values(playback.state.objects);
+      const pose = handHover?.pose;
+      const picked = pose ? pointedAt(objects, cssX, cssY, box) : null;
+      const overPose = pose && (picked?.key === pose.key || (picked?.kind !== 'hand' && pointedAt([pose], cssX, cssY, box)));
+      const spot = pose && overPose ? spotOf(pose, box, goldenOf) : cardAt(objects, cssX, cssY, box, goldenOf);
       if (!spot || !constructed) return spot;
       // A Constructed hero uses its card render. Only minions have attack and health in these positions.
       const { stats, ...rest } = spot;

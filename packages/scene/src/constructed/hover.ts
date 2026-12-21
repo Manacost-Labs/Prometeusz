@@ -48,7 +48,7 @@ export class HandHover {
       return;
     }
     const f = this.amount * this.amount * (3 - 2 * this.amount);
-    this.pose = { ...card, z: card.z + 0.84 * f, lift: card.lift + 1.0 * f, rot: card.rot * (1 - f), scale: card.scale * (1 + 0.45 * f) };
+    this.pose = { ...card, z: card.z + 1.93 * f, lift: card.lift + f, rot: card.rot * (1 - f), scale: card.scale * (1 + 0.45 * f) };
     this.moving = this.amount !== Number(wanted !== null);
   }
 }

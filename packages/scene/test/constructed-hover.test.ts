@@ -35,4 +35,15 @@ describe('Constructed hand hover', () => {
     hover.update({ ...state, objects: { c10: { ...original, side: 'O', cardId: '' } } }, box, 16, true, true);
     expect(hover.pose).toBeNull();
   });
+
+  it('raises the last card of a full hand above the lower edge', () => {
+    const hover = new HandHover();
+    const { pos, rot } = stdHandPlace(9, 10);
+    const card = { ...original, x: pos[0], y: pos[1], z: pos[2], rot };
+    const [l, t, r] = outline(card, box.w, box.h);
+    hover.pointer = { x: (l + r) / 2, y: t + 5 };
+    hover.update({ ...state, objects: { c10: card } }, box, 0, true, true);
+    if (!hover.pose) throw new Error('test point missed the hand');
+    expect(outline(hover.pose, box.w, box.h)[3]).toBeLessThan(box.h);
+  });
 });
