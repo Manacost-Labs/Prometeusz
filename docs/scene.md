@@ -85,6 +85,8 @@ await scene.show(1, { animate: true, speed: 2 });   // resolves when the step's 
   other previews (120 ms, from x0.9; at once under reduced motion), once the pictures of its words have loaded (300 ms
   at most), so name and numbers come with it. Null or a point over no hero takes it away.
   True while drawn; false in a pack without the actor: a hero gets no card render from the CDN (owner's bug, P4f).
+  In a Constructed game it draws the card of a minion, weapon, location or played hero that has no render in the
+  interface's language (English, `constructed/preview.ts`), with its live numbers; `cardAt` then answers `hero: true`.
 - `setReducedMotion(on)`: prefers-reduced-motion changed while playing. On, a running animation ends at its snapshot
   and every later step shows at once, idle effects stand still and marks appear without fading; off, steps animate
   again (`src/playback.ts`).
@@ -334,9 +336,18 @@ card is gone, as in the game. A combat end right after the hero's own `Attack` s
 | `src/render/view.ts` | camera (Unity quaternion, Z mirrored at the root), boards, the leaderboard frame's glow, the gold coins, actor reconciliation, 16:9 letterbox, marks layer |
 | `src/scene.ts` | `createScene`, the clock, the texture cache and preloading |
 
-Full faces use `https://api.hs-manacost.ru/v1/renders/<id>/normal_512.webp` or the recorded golden,
-diamond or signature variant. A missing variant falls back to normal, then the localized pack and finally
-a CDN render where one exists. `isCardPicture` rejects square remote images presented as full cards, and a CDN render
+Full faces (`renderUrls`) depend on the interface's language, so that one screen never mixes two:
+
+- Russian: `https://api.hs-manacost.ru/v1/renders/<id>/normal_512.webp` or the recorded golden, diamond or signature
+  variant. A missing variant falls back to normal, then the pack's `renders/ru` and finally a CDN render where one exists.
+- English: the pack's `renders/en` alone. The public renders are Russian only (`PUBLIC_RENDER_LANG`; checked 2026-12-22,
+  a `lang` or `locale` in the query changes nothing). The pack has them for Battlegrounds. A Constructed card is drawn by
+  `StdCardActor`: the client's frame, the pack's art and `standard/words/en`, which come ahead as a render does
+  (`look.asArt`, `look.words`). The card under the cursor is drawn the same way (`constructed/preview.ts`). A card with
+  neither gets the named stand-in, with its English name.
+- A host's own `cardImageBase` is asked in either language.
+
+`isCardPicture` rejects square remote images presented as full cards, and a CDN render
 with a blank portrait is refused too (`blankPixels`: the CDN draws a card it has no art of with a white oval).
 
 A portrait comes from the first source that gives one (`firstPortrait` in `src/manacost.ts`):
@@ -819,7 +830,8 @@ its stats colour the numbers (`standardBook`); renders stay the CDN's (P2l: not 
 nothing changes. A pack without it plays as above.
 
 The cards under the cursor: a Constructed hero is a card like any other (`cardAt` gives `hero: false`;
-`previewHero` draws nothing), the player shows its render.
+`previewHero` draws nothing), the player shows its render. In English there is no render, and the scene draws the card
+itself; a hero power and a starting hero have no hand card in the client's data, so they get none.
 
 Tests: `test/constructed.test.ts` (the table, hidden information, the mulligan, plays, Discover, deaths, the end, and
 `sceneAt(timeline, duration)` = `snapshot` on every step of the synthetic game and, with `HP_OWNER_REPLAYS`, of the

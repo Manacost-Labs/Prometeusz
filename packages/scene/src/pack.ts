@@ -386,18 +386,27 @@ export function manacostRenderUrl(cardId: string, size: '512' | 'full' = '512', 
   return `${MANACOST_RENDER_BASE}${encodeURIComponent(cardId)}/${kind}${size === 'full' ? '' : `_${size}`}.webp`;
 }
 
-/** The same sources for the table, zoom and Duos transfers. Explicit private hosts stay private. */
+/** The language of the words on the public card renders, the Manacost API's and the site CDN's: neither takes another. */
+export const PUBLIC_RENDER_LANG: Lang = 'ru';
+
+/**
+ * A card's renders in the interface's language, in the order to try them: the same sources for the table, zoom and
+ * Duos transfers. The public renders are Russian, so another language has the pack's alone and none is a valid answer:
+ * the scene then draws the card itself (the client's frame with the pack's words) or its named stand-in, never a card
+ * in another language. Explicit private hosts stay private; what language they draw is theirs to choose.
+ */
 export function renderUrls(pack: RenderPack, cardId: string, lang: Lang, premium = 0, zoom = false): string[] {
   const custom = pack.cardImageBase && pack.cardImageBase !== CARD_IMAGE_BASE;
   const file = pack.renders ? renderFile(pack.renders, cardId, lang) : null;
   const urls = new Set<string>();
-  if (!custom) {
+  const words = lang === PUBLIC_RENDER_LANG;
+  if (!custom && words) {
     urls.add(manacostRenderUrl(cardId, '512', premium));
     // Some Battlegrounds IDs imply golden even without PREMIUM. Fall back within the same card.
     urls.add(`${MANACOST_RENDER_BASE}${encodeURIComponent(cardId)}/normal_512.webp`);
   }
   if (file) urls.add(zoom ? pack.base + file : new URL(file, pack.base).href);
-  if (custom || !pack.renders?.cdnPlaceholder.has(cardId)) {
+  if (custom || (words && !pack.renders?.cdnPlaceholder.has(cardId))) {
     const cdn = cdnRenderUrl(cardId, pack.cardImageBase);
     urls.add(zoom ? cdn.replace(/thumb\.webp$/, 'full.webp') : cdn);
   }

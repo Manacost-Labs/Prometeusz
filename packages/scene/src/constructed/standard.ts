@@ -284,7 +284,8 @@ export function stdLook(cards: StandardCards): StdLook {
         ...(typeof c.type === 'string' && { type: c.type }),
         ...(typeof c.cost === 'number' && { cost: c.cost }),
         ...(typeof c.spellDamage === 'number' && c.spellDamage > 0 && { spellDamage: c.spellDamage }),
-        ...(typeof c.cardClass === 'string' && { cardClass: c.cardClass }),
+        // A card of several classes (`classes`) names none: it wears the neutral frame rather than go undrawn.
+        cardClass: typeof c.cardClass === 'string' ? c.cardClass : 'NEUTRAL',
         ...(typeof c.rarity === 'string' && { rarity: c.rarity }),
         ...(Array.isArray(c.mechanics) && { mechanics: c.mechanics }),
         ...(c.elite === true && { elite: true }),

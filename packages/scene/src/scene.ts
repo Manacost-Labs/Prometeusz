@@ -12,12 +12,13 @@ import { marks as marksOf, type Mark } from './marks.ts';
 import { ConstructedScenes } from './constructed/steps.ts';
 import { ART_MARK, artBox, cardTypes, constructedPack, hasStandardBoard, retiredOut, runeList, standardArt, standardBook, type StandardCards, type StandardText, type TexturePack } from './constructed/looks.ts';
 import { blankPixels, CARD_DATA, firstPortrait, portraitBox, Portraits } from './manacost.ts';
-import { stdLook, stdProbes, stdTemplatesOf } from './constructed/standard.ts';
+import { readLook, stdLook, stdProbes, stdTemplatesOf } from './constructed/standard.ts';
 import type { StdLook } from './constructed/snapshot.ts';
 import { stdActor, stdClipInstances } from './constructed/actors.ts';
 import type { Clip } from './screens/clips.ts';
 import { cnFxEvents, cnNeededEffects } from './constructed/fx.ts';
 import { HandHover, handPose, hoverableHand } from './constructed/hover.ts';
+import { cardPreview, drawnPreview } from './constructed/preview.ts';
 import type { Obj, SceneState } from './model.ts';
 import { artUrl, CARD_IMAGE_BASE, inPack, isRenderUrl, PackError, readPack, RENDER_TEXTURE_WIDTH, renderUrls, reprints, wordsUrl, type Lang, type PackInfo } from './pack.ts';
 import { fillMasks, type ActorContext } from './render/actors.ts';
@@ -997,6 +998,14 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
     dispose: freeTexture,
   });
 
+  /** No render of the card in this language: the scene draws it itself (`StdCardActor`), if it can. */
+  const faceless = (id: string, premium?: number): boolean => renderUrls(texPack, id, o.lang, premium).length === 0;
+  if (std) {
+    // Such a card's art and words come ahead, instead of its render.
+    look.asArt = (ob) => (ob.kind === 'hand' || ob.kind === 'choice') && readLook(ob.look).cardClass !== '' && faceless(ob.cardId, ob.premium);
+    look.words = (ob) => (look.asArt?.(ob) === true && pack.words?.layout[o.lang]?.[readLook(ob.look).type] ? cardWordsOf(ob.cardId) : null);
+  }
+
   // The card back, made once (the pack's `card.back` image when P2l has it).
   let back: THREE.Texture | null = null;
   const texts = new Map<string, (NonNullable<ReturnType<NonNullable<ActorContext['text']>>> & { url: string }) | null>();
@@ -1420,13 +1429,19 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
     cardFading = alpha < 1;
     return drawn;
   };
+  /** The object's card is one the scene draws under the cursor: a hero's, or on P2l's table one without a render. */
+  const drawsCard = (ob: Pick<Obj, 'kind' | 'cardId' | 'premium'>): boolean => (constructed
+    ? std !== undefined && drawnPreview(ob, std.card(ob.cardId)) && faceless(ob.cardId, ob.premium)
+    : !!kit.screens?.hero && hasHeroCard(ob));
+  const placeCard = (ob: Obj, into?: Obj): Obj => (std ? cardPreview(ob, std.card(ob.cardId), into) : previewObject(ob, into));
   const heroCard = (now: number): Obj | null => {
     cardFading = false;
     const o = pointed === null ? undefined : playback.state.objects[pointed];
     const fade = (since: number): number => (playback.reducedMotion ? 1 : Math.min(Math.max((now - since) / PREVIEW.fade, 0), 1));
     if (!o && !card && !leaving) return null;
     probe();
-    previewTextures ??= keysOf([textureGroup({ kind: 'screen', key: KEYS.preview })]);
+    // A hand card's frame is in use since the first hand; a hero card's comes with the first preview.
+    previewTextures ??= std ? [] : keysOf([textureGroup({ kind: 'screen', key: KEYS.preview })]);
     const framed = fixed.loaded(previewTextures);
     if (!framed) void fixed.load(previewTextures);
     if (o && wordsDue && (now - wordsDue.since >= PREVIEW.wait || wordsDue.keys.every(loaded))) {
@@ -1442,11 +1457,11 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
     }
     // Placed again, into the same objects, only when the hero moved or changed.
     let c = card;
-    if (!c) card = c = { of: { ...o }, at: previewObject(o) };
+    if (!c) card = c = { of: { ...o }, at: placeCard(o) };
     else if (c.of.x !== o.x || c.of.z !== o.z || c.of.lift !== o.lift || c.of.scale !== o.scale || c.of.pop !== o.pop
-      || c.of.health !== o.health || c.of.armor !== o.armor || c.of.cardId !== o.cardId) {
+      || c.of.health !== o.health || c.of.attack !== o.attack || c.of.armor !== o.armor || c.of.cardId !== o.cardId) {
       Object.assign(c.of, o);
-      previewObject(o, c.at);
+      placeCard(o, c.at);
     }
     return fading(c.at, fade(shownAt));
   };
@@ -1662,9 +1677,10 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
         spot = cardAt(objects, cssX, cssY, box, goldenOf);
       }
       if (!spot || !constructed) return spot;
-      // A Constructed hero uses its card render. Only minions have attack and health in these positions.
+      // A Constructed hero uses its card render, as the rest; the card the scene draws itself (`previewHero`) is told as
+      // a Battlegrounds hero's is. Only minions have attack and health in these positions.
       const { stats, ...rest } = spot;
-      return { ...rest, hero: false, ...(stats && standard[spot.cardId]?.type === 'MINION'
+      return { ...rest, hero: spot.kind !== undefined && drawsCard({ kind: spot.kind, cardId: spot.cardId, premium: spot.premium ?? 0 }), ...(stats && standard[spot.cardId]?.type === 'MINION'
         && { stats: { ...stats, constructed: true } }) };
     },
     statArt: () => {
@@ -1674,14 +1690,16 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
       return attack && health && image ? { attack, health, digits: { image, font: digits.font } } : null;
     },
     previewHero(at) {
-      const o = at && kit.screens?.hero && !constructed ? pointedAt(Object.values(playback.state.objects), at.x, at.y, view.frameBox()) : null;
-      const key = o && hasHeroCard(o) ? o.key : null;
+      const o = at ? pointedAt(Object.values(playback.state.objects), at.x, at.y, view.frameBox()) : null;
+      const key = o && drawsCard(o) ? o.key : null;
       if (key !== pointed) {
         // The card on screen goes out where it stands; a new one comes in.
         if (card && key === null) leaving = { at: { ...card.at }, since: performance.now() };
         pointed = key;
         card = null;
-        wordsDue = o && key !== null ? { keys: wordsOf(o), since: performance.now() } : null;
+        shownAt = performance.now();
+        // A card with the pack's words writes them on a canvas until their picture comes: nothing to wait for.
+        wordsDue = o && key !== null && !std ? { keys: wordsOf(o), since: performance.now() } : null;
         // Asked for, its pictures load now; a still table draws again when they arrive, or once the wait is over.
         if (wordsDue) {
           for (const word of wordsDue.keys) ctx.text?.(word);

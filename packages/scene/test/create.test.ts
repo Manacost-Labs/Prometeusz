@@ -2,9 +2,11 @@
 // through a stand-in <img> the test answers. What a rejected createScene does to the canvas (review M5), late pictures
 // after it (m15, QA Q9), a pack-error before anyone listened (m14).
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { BgReplay } from '@hearthpulse/hpr';
+import { readFileSync } from 'node:fs';
+import { parseReplay, type BgReplay } from '@hearthpulse/hpr';
 import type { ReplayScene, SceneOptions } from '../src/index.ts';
 import type { Obj, SceneState } from '../src/model.ts';
+import { PREVIEW_KEY } from '../src/constructed/preview.ts';
 import { project } from '../src/layout.ts';
 import type { ScreenKit } from '../src/screens/kit.ts';
 import { previewObject } from '../src/screens/objects.ts';
@@ -466,6 +468,47 @@ describe('pictures to the GPU and the particles in the frame loop (QA K3b, the l
     images.fire(BOARD, 'load');
     await vi.advanceTimersByTimeAsync(2500);
     (await created).dispose();
+  });
+});
+
+describe('the card under the cursor of a Constructed game', () => {
+  it('English: drawn by the scene, no public render asked for; Russian: left to the render', async () => {
+    const parsed = parseReplay(readFileSync(new URL('../../hpr/test/fixtures/synthetic-constructed.hpr', import.meta.url), 'utf8'));
+    if (!parsed.ok || parsed.replay.kind !== 'constructed') throw new Error('not a Constructed replay');
+    const { replay } = parsed;
+    const i = replay.steps.findIndex((s) => s.frame.cards.some((c) => c.zone === 'PLAY' && c.type === 'MINION'));
+    const card = (type: string): object => ({ type, cardClass: 'NEUTRAL', cost: 2, name: { ru: 'Карта', en: 'Card' } });
+    const standardCards = Object.fromEntries(replay.steps.flatMap((s) => s.frame.cards).filter((c) => c.cardId).map((c) => [c.cardId, card(c.type)]));
+    const std: SceneDeps['kit'] = (...a) => kit(...a).then((k) => ({ ...k, templates: { 'std:board': { parts: [], anchors: {} } } }));
+    for (const lang of ['en', 'ru'] as const) {
+      images = new Images();
+      const overs: (Obj | null)[] = [];
+      const make = fakeView({ disposed: [], uploads: 0 });
+      const view: SceneDeps['view'] = (c, ctx) => ({ ...make(c, ctx), draw: (...a: unknown[]) => { overs.push(a[5] as Obj | null); } });
+      const o: SceneOptions = { ...options(), replay, lang, pack: { baseUrl: BASE, manifest: { standard: { board: 'standard' } } }, standardCards };
+      const created = createSceneWith(canvas, o, { kit: std, view });
+      await vi.advanceTimersByTimeAsync(0);
+      images.fire(BOARD, 'load');
+      await vi.advanceTimersByTimeAsync(2500);
+      const scene = await created;
+      void scene.show(i, { animate: false, speed: 1 });
+      await vi.advanceTimersByTimeAsync(SHOW_WAIT_MS);
+      const debug = (scene as unknown as { debug: { state(): SceneState; draw(): void } }).debug;
+      const minion = Object.values(debug.state().objects).find((ob) => ob.kind === 'minion') as Obj;
+      const [x, y] = project([minion.x, minion.y, minion.z], 1600, 900);
+      const drawn = lang === 'en';
+      expect(scene.cardAt(x, y)).toMatchObject({ cardId: minion.cardId, hero: drawn });
+      expect(scene.previewHero({ x, y })).toBe(drawn);
+      debug.draw();
+      expect(overs.at(-1)?.key ?? null).toBe(drawn ? PREVIEW_KEY : null);
+      scene.previewHero(null);
+      debug.draw();
+      expect(overs.at(-1) ?? null).toBeNull();
+      const publicRenders = [...images.byUrl.keys()].filter((u) => u.startsWith(MANACOST_RENDER_BASE) || (u.startsWith(CARD_IMAGE_BASE) && !u.includes('#')));
+      if (drawn) expect(publicRenders).toEqual([]);
+      else expect(publicRenders.length).toBeGreaterThan(0);
+      scene.dispose();
+    }
   });
 });
 
