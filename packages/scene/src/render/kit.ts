@@ -113,6 +113,8 @@ export interface Kit {
   screens?: ScreenKit;
   /** The leaderboard frame's glow (a part of the tavern board, off in the prefab); drawn over either board. */
   glow?: Part[];
+  /** Selection glow textures shared by this scene's hero and card actors. */
+  glows?: Map<number, THREE.CanvasTexture>;
   /**
    * Builds the named templates not built yet, downloading only their meshes (review P2d m6). A template the pack
    * lacks stays absent. The scene builds what the replay's frames need before its first step.
@@ -433,6 +435,8 @@ function poolTextures(scene: SecScene, packBase: string): (id: string) => TexRef
 
 /** Frees the GPU buffers of every mesh of the boards and templates. */
 export function disposeKit(kit: Kit): void {
+  kit.glows?.forEach(texture => { texture.dispose(); });
+  kit.glows?.clear();
   const geos = new Set<THREE.BufferGeometry>();
   for (const p of [...kit.boards.tavern, ...kit.boards.combat, ...(kit.glow ?? [])]) geos.add(p.geometry);
   for (const t of Object.values(kit.templates)) {

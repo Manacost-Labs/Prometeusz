@@ -108,14 +108,36 @@ try {
     await page.goto(origin + '/app.html?lang=ru&cdn=/local/');
     for (let i = 1; i <= 60; i++) {
       const mode = modes[i % 2];
-      await page.setInputFiles('input[type=file]', 'packages/hpr/test/fixtures/synthetic-' + mode + '.hpr');
-      await page.waitForSelector('.hp-player[data-state=ready]');
+      await page.evaluate(async mode => {
+        const name = 'synthetic-' + mode + '.hpr';
+        const file = new File([await (await fetch('/' + name)).blob()], name);
+        const dataTransfer = new DataTransfer();
+        dataTransfer.items.add(file);
+        window.dispatchEvent(new DragEvent('drop', { dataTransfer }));
+        const deadline = performance.now() + 15000;
+        const root = document.querySelector('.hp-player');
+        while (root.dataset.state !== 'ready') {
+          if (root.dataset.state === 'error' || performance.now() > deadline) throw Error(root.dataset.error || 'timeout');
+          await new Promise(requestAnimationFrame);
+        }
+        await new Promise(requestAnimationFrame);
+        await new Promise(requestAnimationFrame);
+      }, mode);
       if (i % 10 === 0) {
-        await page.waitForLoadState('networkidle');
+        // The load event belongs to the shell. Let pending idle callbacks and uploads settle.
+        await page.waitForTimeout(1000);
         await cdp.send('HeapProfiler.collectGarbage');
         console.log('soak', i, Math.round((await cdp.send('Runtime.getHeapUsage')).usedSize / 1e6), 'MB',
-          await cdp.send('Memory.getDOMCounters'), 'canvases', await page.locator('canvas').count(), 'workers', page.workers().length);
+          await cdp.send('Memory.getDOMCounters'), 'canvases', await page.evaluate(() => document.getElementsByTagName('canvas').length), 'workers', page.workers().length);
       }
+    }
+    // Query once, at the end: inspecting detached nodes can itself keep their subtrees alive.
+    await cdp.send('DOM.enable');
+    const { detachedNodes } = await cdp.send('DOM.getDetachedDomNodes');
+    const stale = detachedNodes.filter(({ treeNode }) => treeNode.attributes?.includes('hp-canvas'));
+    console.log('soak detached player canvases', stale.length);
+    if (stale.length || page.workers().length > 1 || await page.evaluate(() => document.querySelectorAll('.hp-canvas').length !== 1)) {
+      throw Error('Player resources retained after repeated opens');
     }
   }
 } finally {

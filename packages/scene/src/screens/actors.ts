@@ -148,16 +148,13 @@ function fitRight(m: THREE.Matrix4, minX: number): void {
   m.premultiply(about);
 }
 
-/** A clear picture: what a word's quad shows until its own has loaded. */
-const CLEAR = new THREE.DataTexture(new Uint8Array([0, 0, 0, 0]), 1, 1);
-CLEAR.needsUpdate = true;
-
 /** Glow pictures by the roundness of their top: drawn once per page (heroes 1, cards 0.15). */
-const GLOWS = new Map<number, THREE.CanvasTexture | null>();
+const GLOWS = new Map<number, HTMLCanvasElement>();
 
 /** A soft ring of light: the selection glow (the client's is a silhouette effect; допущение). */
-function glowTexture(round: number): THREE.CanvasTexture | null {
-  if (GLOWS.has(round)) return GLOWS.get(round) ?? null;
+function glowPicture(round: number): HTMLCanvasElement | null {
+  const cached = GLOWS.get(round);
+  if (cached) return cached;
   if (typeof document === 'undefined') return null;
   const c = document.createElement('canvas');
   c.width = 256;
@@ -182,10 +179,8 @@ function glowTexture(round: number): THREE.CanvasTexture | null {
     g.arcTo(l, b, l, b - 20, 20);
     g.stroke();
   }
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.NoColorSpace;
-  GLOWS.set(round, tex);
-  return tex;
+  GLOWS.set(round, c);
+  return c;
 }
 
 /** `GenFX_HighlightGreen` `_Color` and `_HiColor`: the green of a hero or card that can be picked. */
@@ -193,10 +188,22 @@ const GLOW = new THREE.Color(0.1, 1.0, 0.05);
 const REROLL_GLOW = new THREE.Color(0.53, 0.84, 1);
 
 /** A glow quad; its picture is shared (not freed with the actor). */
-function glowMesh(w: number, h: number, round: number, fade: ActorFx['fade'], owned: { dispose(): void }[], tint = GLOW): THREE.Mesh {
+function glowMesh(ctx: ActorContext, w: number, h: number, round: number, fade: ActorFx['fade'], owned: { dispose(): void }[], tint = GLOW): THREE.Mesh {
   const mat = picture(tint, fade, true);
   const u = mat.uniforms.map;
-  if (u) u.value = glowTexture(round);
+  // The image can live for the page. A texture has renderer-specific dispose listeners
+  // which would otherwise keep every past WebGL context (and its canvas) alive.
+  const image = glowPicture(round);
+  if (u && image) {
+    const glows = ctx.kit.glows ??= new Map<number, THREE.CanvasTexture>();
+    let texture = glows.get(round);
+    if (!texture) {
+      texture = new THREE.CanvasTexture(image);
+      texture.colorSpace = THREE.NoColorSpace;
+      glows.set(round, texture);
+    }
+    u.value = texture;
+  }
   const geo = flat(w, h);
   owned.push(mat, geo);
   const mesh = new THREE.Mesh(geo, mat);
@@ -535,7 +542,7 @@ export class ScreenActor extends Actor {
     const center = arch.isEmpty() ? new THREE.Vector3().setFromMatrixPosition(k.portrait) : arch.getCenter(new THREE.Vector3());
     const glowTint = new THREE.Color();
     const glowFade = { value: 0 };
-    const glow = glowMesh(size.x * 1.42, size.z * 1.36, 1, glowFade, this.owned, glowTint);
+    const glow = glowMesh(this.ctx, size.x * 1.42, size.z * 1.36, 1, glowFade, this.owned, glowTint);
     glow.position.set(center.x, center.y - 0.02, center.z);
     this.body.add(glow);
     const name = new Words(k.nameText, this.fx);
@@ -714,7 +721,11 @@ export class ScreenActor extends Actor {
     // Drawn from the role's first frame, clear until its picture has loaded: the shader warm-up links its program then,
     // not the first tavern turn (review m12).
     const map = mat.uniforms.map as { value: THREE.Texture | null };
-    map.value = CLEAR;
+    // A clear picture: what a word's quad shows until its own has loaded.
+    const clear = new THREE.DataTexture(new Uint8Array([0, 0, 0, 0]), 1, 1);
+    clear.needsUpdate = true;
+    this.owned.push(clear);
+    map.value = clear;
     this.body.add(mesh);
     this.owned.push(mat);
     const pic = this.ctx.text?.(TEXT.recruit) ?? null;
@@ -898,7 +909,7 @@ export class ChoiceActor extends Actor {
     this.body.add(mesh);
     this.owned.push(this.mat, geo);
     // Around the card of the render (its share of the picture: x 20-469 of 512, y 65-693 of 776).
-    this.glow = glowMesh(CARD.w * 0.877 * 1.18, CARD.h * 0.81 * 1.12, 0.15, this.fx.fade, this.owned);
+    this.glow = glowMesh(ctx, CARD.w * 0.877 * 1.18, CARD.h * 0.81 * 1.12, 0.15, this.fx.fade, this.owned);
     this.glow.position.set(CARD.w * (244.5 / 512 - 0.5), 0.01, -CARD.h * (379 / 776 - 0.5));
     this.glow.renderOrder = 4_190_000;
     this.body.add(this.glow);
