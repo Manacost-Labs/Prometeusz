@@ -32,7 +32,8 @@ test.beforeEach(async ({ page }) => {
   noGame();
   stopWatch = watchNoGame(page);
   consoleErrors = [];
-  page.on('request', request => { requests.push(request.url()); });
+  // WebKit names the page's own `blob:` pictures too: they leave for no host.
+  page.on('request', request => { if (!request.url().startsWith('blob:')) requests.push(request.url()); });
   page.on('console', message => { if (message.type() === 'error') consoleErrors.push(message.text()); });
   page.on('pageerror', error => { consoleErrors.push(String(error)); });
   await page.route('https://api.hs-manacost.ru/**', route => route.fulfill({ json: {}, headers: { 'Access-Control-Allow-Origin': '*' } }));
