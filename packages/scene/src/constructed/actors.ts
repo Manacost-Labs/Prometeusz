@@ -723,6 +723,15 @@ export function costTone(look: CardLook): keyof typeof TONES {
   return look.cost < look.baseCost ? 'buffed' : 'damaged';
 }
 
+// Centres of the printed mana gems, in pixels of the 512-wide Manacost frames.
+// Ordinary cards include a transparent margin above the illustration.
+export function costGemPosition(width: number, height: number): [number, number] {
+  const h = width && height ? 512 * height / width : 776;
+  const [x, y] = Math.abs(h - 776) < 2 ? [91, 174] : Math.abs(h - 715) < 2 ? [74, 134]
+    : Math.abs(h - 710) < 2 ? [78, 90] : [79, 104];
+  return [(x - 256) * CARD_W / 512, (h / 2 - y) * CARD_W / 512];
+}
+
 const NAME_FONT = '"Belwe Bd BT", "Belwe", Georgia, "Times New Roman", serif';
 const TEXT_FONT = '"Franklin Gothic Medium", "Franklin Gothic", "Arial Narrow", Arial, sans-serif';
 
@@ -1260,7 +1269,8 @@ class StdCardActor extends Actor {
         }
         const { gem, num } = this.discount;
         gem.visible = true;
-        gem.position.set(-0.74, 0.03, 1.03 * this.flat.mesh.scale.z);
+        const [x, z] = costGemPosition(size?.width ?? 0, size?.height ?? 0);
+        gem.position.set(x, 0.03, z);
         (gem.material as THREE.Material).opacity = this.fx.fade.value;
         num.set(String(look.cost), TONES[tone], true);
       }

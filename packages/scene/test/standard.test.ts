@@ -8,7 +8,7 @@ import { gunzipSync } from 'node:zlib';
 import { parseReplay, type CnReplay, type CnStep } from '@hearthpulse/hpr';
 import { describe, expect, it } from 'vitest';
 import { sceneAt, type Timeline } from '../src/choreo.ts';
-import { deckState, cardTextRuns, costTone, liveCardText, doorPoseInto, locationDoor, planarUv, premiumOr, SECRET_BIRTH_CLIP, SECRET_SHEATH_CLIPS, secretBirthInto, secretSheathInto, SHEATH_CLIPS, STD_CLIP_INSTANCES, type DoorPose } from '../src/constructed/actors.ts';
+import { deckState, cardTextRuns, costGemPosition, costTone, liveCardText, doorPoseInto, locationDoor, planarUv, premiumOr, SECRET_BIRTH_CLIP, SECRET_SHEATH_CLIPS, secretBirthInto, secretSheathInto, SHEATH_CLIPS, STD_CLIP_INSTANCES, type DoorPose } from '../src/constructed/actors.ts';
 import { choreographConstructed, CN_MS } from '../src/constructed/choreo.ts';
 import type { Clip } from '../src/screens/clips.ts';
 import { makeMaterial, MASK_UV2_WORLD, type MatDef, type TexRef } from '../src/render/materials.ts';
@@ -83,6 +83,14 @@ function invariant(replay: CnReplay, name: string, std: StdLook): number {
 describe('a Constructed game on P2l\'s table', () => {
   const steps = new ConstructedScenes(game, undefined, look);
   const kinds = game.steps.map(s => s.frame.kind);
+
+  it('covers the printed cost on a discounted BE_017 and on shorter premium renders', () => {
+    const [x, z] = costGemPosition(360, 546);
+    expect(x).toBeCloseTo(-0.645);
+    expect(z).toBeCloseTo(0.836);
+    expect(costGemPosition(512, 725)[1]).toBeCloseTo(1.01);
+    expect(costGemPosition(512, 715)[1]).toBeCloseTo(0.873);
+  });
 
   it('separates temporary, spent, locked and next-turn crystals on both sides after rewind', () => {
     const player = { deck: 0, mana: 0, used: 0, locked: 0, owed: 0, spell: null };
