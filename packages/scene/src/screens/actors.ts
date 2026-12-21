@@ -339,8 +339,9 @@ function teammatePortrait(): THREE.CanvasTexture | null {
   bg.addColorStop(1, '#09192b');
   g.fillStyle = bg;
   g.fillRect(0, 0, 256, 256);
-  g.translate(56, 56);
-  g.scale(6, 6);
+  // The foreground portrait overlaps the inner edge of the rear arch.
+  g.translate(45, 70);
+  g.scale(5, 5);
   g.fillStyle = PALETTE.partner;
   g.fill(new Path2D(ICONS.accountMultiple));
   return new THREE.CanvasTexture(c);
