@@ -459,13 +459,14 @@ async function sectionJson<T>(url: string, reads?: SectionReads): Promise<T> {
 /**
  * Loads the boards and the templates `want` names (every one when not given); rejects with `PackError` when the boards
  * or the minion cannot be built. `read`: the pack's scene section as soon as it is read, before its meshes.
+ * `onBoard` gets the opening board's texture references as its mesh dependencies are discovered.
  */
 export async function loadKit(
   src: SceneSource, models: Readonly<Record<string, PackModel | undefined>>, packBase: string, want?: Iterable<TemplateName>,
-  read?: (section: SecScene) => void, sectionReads?: SectionReads,
+  read?: (section: SecScene) => void, sectionReads?: SectionReads, onBoard?: (ref: TexRef) => void,
 ): Promise<Kit> {
   try {
-    return await buildKit(src, models, packBase, want, read, sectionReads);
+    return await buildKit(src, models, packBase, want, read, sectionReads, onBoard);
   } catch (e) {
     throw e instanceof PackError ? e : new PackError(`scene: ${e instanceof Error ? e.message : String(e)}`, { cause: e });
   }
@@ -473,7 +474,7 @@ export async function loadKit(
 
 async function buildKit(
   src: SceneSource, models: Readonly<Record<string, PackModel | undefined>>, packBase: string, want?: Iterable<TemplateName>,
-  read?: (section: SecScene) => void, sectionReads?: SectionReads,
+  read?: (section: SecScene) => void, sectionReads?: SectionReads, onBoard?: (ref: TexRef) => void,
 ): Promise<Kit> {
   let kit: Kit;
   if (src.kind === 'section') {
@@ -486,7 +487,7 @@ async function buildKit(
       src.portraits ? sectionJson<unknown>(src.portraits, sectionReads).then(readPortraits, () => null) : Promise.resolve(null),
     ]);
     read?.(scene);
-    kit = await sectionKit(scene, fsm, packBase, fetchBuffer, want);
+    kit = await sectionKit(scene, fsm, packBase, fetchBuffer, want, onBoard);
     kit.section = scene;
     if (portraits) kit.portraits = portraits;
     kit.poolTexture = poolTextures(scene, packBase);

@@ -8,7 +8,7 @@ import type { Kit, Part, Template, TemplateName, UberLabel } from './kit.ts';
 import { inPack } from '../pack.ts';
 import { meshGeometry } from './buffers.ts';
 import type { MatDef, TexRef } from './materials.ts';
-import { ARMOR_CLOSED, cornerPaths, screenKit, type ScreenKit } from '../screens/kit.ts';
+import { ARMOR_CLOSED, cornerPaths, screenKit } from '../screens/kit.ts';
 import { stdRecipes } from '../constructed/recipes.ts';
 
 interface SecTransform { path: string; parent: number; p: number[]; r: number[]; s: number[] }
@@ -451,7 +451,7 @@ const GLOW = 'Bacon_Leaderboard_Frame_glow';
  */
 export async function sectionKit(
   scene: SecScene, fsm: FsmDoc | null, packBase: string, bin: (url: string) => Promise<ArrayBuffer>,
-  want: Iterable<TemplateName> = ALL_TEMPLATES,
+  want: Iterable<TemplateName> = ALL_TEMPLATES, onBoard?: (ref: TexRef) => void,
 ): Promise<Kit> {
   const defs = sectionMaterials(scene, packBase);
   const meshes = new Map(scene.meshes.map((g) => [g.id, g] as const));
@@ -492,12 +492,28 @@ export async function sectionKit(
   const templates: Partial<Record<TemplateName, Template>> = {};
   const tried = new Set<TemplateName>();
   // `screens` (the screens' actors and the corner rigs) is built into `kit.screens`, the rest into `templates`.
-  const build = (n: TemplateName, l: Loaded): Template | ScreenKit | null => (n === 'screens' ? screenKit(scene, l) : RECIPES[n](scene, l, fsm));
+  // The mesh discovery pass knows the opening board's materials. Start their main
+  // pictures while the geometry is in flight, reusing the normal texture cache.
+  const boardPictures = (parts: Part[]): void => {
+    if (!onBoard) return;
+    for (const part of parts) for (const mat of part.mats) {
+      const ref = mat.tex._MainTex;
+      if (ref) onBoard(ref);
+    }
+  };
   /** `also`: more meshes to fetch in the same round of requests. */
   const ensure = async (names: Iterable<TemplateName>, also: Iterable<string> = []): Promise<void> => {
     const todo = [...new Set(names)].filter((n) => !tried.has(n) && (n === 'screens' || n in RECIPES));
     const ids = new Set<string>(also);
-    for (const n of todo) for (const id of meshesOf((l) => build(n, l))) ids.add(id);
+    for (const n of todo) {
+      const needed = meshesOf((l) => {
+        if (n === 'screens') return screenKit(scene, l);
+        const t = RECIPES[n](scene, l, fsm);
+        if (n === 'std:board' || n === 'std:sockets') boardPictures(t?.parts ?? []);
+        return t;
+      });
+      for (const id of needed) ids.add(id);
+    }
     if (todo.length === 0 && ids.size === 0) return;
     await fetchMeshes(ids);
     for (const n of todo) {
@@ -511,7 +527,10 @@ export async function sectionKit(
   };
   const kit: Kit = { boards: { tavern: [], combat: [] }, templates, ensure, poolMaterial: (id) => defs.get(id) ?? null };
   // The tables' meshes with the templates' in one round of requests: on a slow link each round is a wait (P4g).
-  await ensure(wanted, meshesOf((l) => [boards(l), glow(l)]));
+  await ensure(wanted, meshesOf((l) => {
+    boardPictures(boards(l).tavern);
+    glow(l);
+  }));
   kit.boards = boards(loaded);
   kit.glow = glow(loaded);
   return kit;

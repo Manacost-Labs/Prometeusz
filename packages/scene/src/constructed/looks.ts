@@ -83,9 +83,10 @@ export function standardArt(cards: StandardCards, cardId: string): string | null
 }
 
 /** What the scene compares a card's stats with (the stat colours), from `standard/cards.json`. */
-export function standardBook(cards: StandardCards): CardBook {
+export function standardBook(cards: StandardCards, ids: Iterable<string> = Object.keys(cards)): CardBook {
   const book: Record<string, { attack: number; health: number; golden: null; mechanics: readonly string[] }> = {};
-  for (const [id, c] of Object.entries(cards)) {
+  for (const id of ids) {
+    const c = Object.hasOwn(cards, id) ? cards[id] : undefined;
     if (!c) continue;
     const num = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
     book[id] = {
