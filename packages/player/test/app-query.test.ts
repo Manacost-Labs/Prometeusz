@@ -276,6 +276,10 @@ describe('a page of its own: the moment\'s link, a pasted link, the language', (
     expect(linkSource('https://other.example/replay-player/app.html?id=Ab3dE6gH9k&step=4', at)).toEqual({ kind: 'site', id: 'Ab3dE6gH9k' });
     expect(linkSource('/files/game.hpr', at)).toEqual({ kind: 'url', url: '/files/game.hpr' });
     expect(linkSource('https://hearthpulse.example/files/game.HPR?v=2', at)).toEqual({ kind: 'url', url: '/files/game.HPR?v=2' });
+    expect(linkSource('https://hearthpulse.example/replay-player/app.html?src=replays%2Fa.hpr&step=9', at))
+      .toEqual({ kind: 'url', url: '/replay-player/replays/a.hpr' });
+    expect(linkSource('https://other.example/replay-player/app.html?src=replays%2Fa.hpr', at)).toBeNull();
+    expect(linkSource('https://hearthpulse.example/app.html?src=https%3A%2F%2Fother.example%2Fa.hpr', at)).toBeNull();
     for (const bad of ['', 'hello', 'https://other.example/game.hpr', 'javascript:alert(1)', 'https://hearthpulse.example/replay/short',
       'https://hearthpulse.example/x?id=../../etc', 'ftp://hearthpulse.example/a.hpr']) {
       expect(linkSource(bad, at)).toBeNull();

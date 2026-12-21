@@ -378,8 +378,9 @@ export function isLoopback(hostname: string): boolean {
 
 /**
  * The replay a pasted link or code names, for a page of its own: a site code (10 base62 characters), a site page
- * (`…/replay/<code>`) or any address with `?id=<code>` (read from this page's host, as `?id` is), or an `.hpr` on this
- * page's own host. Anything else (another host's file, a bare word) is null.
+ * (`…/replay/<code>`) or any address with `?id=<code>` (read from this page's host, as `?id` is), a player's address
+ * with `?src=` of this page's own host (a moment's link), or an `.hpr` on this page's own host. Anything else (another
+ * host's file, a bare word) is null.
  */
 export function linkSource(text: string, page: string): ReplaySource | null {
   const value = text.trim();
@@ -394,7 +395,10 @@ export function linkSource(text: string, page: string): ReplaySource | null {
   const id = url.searchParams.get('id') ?? /\/replays?\/([0-9A-Za-z]{10})\/?$/.exec(url.pathname)?.[1] ?? null;
   if (id && SITE_ID.test(id)) return { kind: 'site', id };
   const own = new URL(page);
-  return url.origin === own.origin && /\.hpr$/i.test(url.pathname) ? { kind: 'url', url: url.pathname + url.search } : null;
+  if (url.origin !== own.origin) return null;
+  const src = url.searchParams.get('src');
+  if (src) return sourceOf(url, src);
+  return /\.hpr$/i.test(url.pathname) ? { kind: 'url', url: url.pathname + url.search } : null;
 }
 
 /** The interface language from the browser's (`navigator.languages`): Russian for ru and its neighbours, else English. */
