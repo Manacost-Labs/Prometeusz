@@ -982,3 +982,9 @@ why = "P2l: a mana crystal gained (the crystal's own FSM: ManaSpawnEffects, shar
 prefab = "Card_Play_Ally_Zzz"
 hold = true
 why = "a minion asleep (EntityBase.IsAsleep, hpr minionSleep): Birth plays FX_Zzz, which loops while the minion sleeps; the scene stops it at the turn change (Player.OnTurnChanged wipes the Zzz) or when the minion goes. No meshes: spells.std.zzz draws nothing"
+
+# Battlegrounds finishers (docs/finishers.md, `finishers`): ids of the client's BATTLEGROUNDS_FINISHER table exported to
+# scene/finishers/. Their small and large prefabs of both sides; the KO and first-place ones are left out.
+[finishers]
+ids = [98, 99, 100, 105, 106, 107, 35, 36]
+why = "about 60 % of the hero strikes in the owner's Power.log files: Cataclysm (98-100), Violet Hold (105-107), Rising Phoenix (35, 36)"

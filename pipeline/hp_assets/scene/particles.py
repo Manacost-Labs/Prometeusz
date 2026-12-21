@@ -872,6 +872,10 @@ class EffectBuilder:
             return None, ""
         return self.builder.fsms[chosen], chosen.split("|", 1)[1]
 
+    def extend(self, key: str, entry: dict, instance, owner: str, fsm: dict, run: dict) -> dict:
+        """A run with what the FSM starts besides its own actions (the finishers' Timelines, `finishers`)."""
+        return run
+
     def effect(self, key: str, entry: dict) -> dict:
         from hp_assets.scene.build import find_root, part_of  # build imports this module
 
@@ -913,6 +917,7 @@ class EffectBuilder:
                             if "stop" in entry else None)
                     for run in (play, stop):
                         with_clip_ids(run["ops"] if run else [], exact_clip)
+                    play = self.extend(key, entry, instance, owner, fsm, play)
                     runs[name] = (play, stop)
             except KeyError as error:
                 raise MissingObject(f"effects.{key}: {error.args[0]}") from error
