@@ -8,7 +8,7 @@ import {
   births, prepareSystem, spawnTimes, startState, STEP, timingOf, type Births, type EmitterMesh, type Motion, type Sys,
   type Timing, type Vec3,
 } from './emit.ts';
-import { particleMaterial } from './materials.ts';
+import { commonParticles, particleMaterial } from './materials.ts';
 import { advance, cache, ROW, sample, type Cache } from './simulate.ts';
 import type { CurveData, EffectData, MaterialData, OpData, SystemData } from './types.ts';
 
@@ -152,6 +152,8 @@ export class EffectDef {
   readonly drawn: readonly boolean[];
   /** Systems that are only born of other particles (sub-emitters). */
   readonly subOnly: readonly boolean[];
+  /** Where each system is drawn among the effect's meshes (`fx/index.ts` `drawOrder`), null by the systems' own order. */
+  order: readonly number[] | null = null;
 
   constructor(key: string, source: EffectData, mesh: (id: string) => EmitterMesh | null, battlegrounds = false) {
     this.key = key;
@@ -534,12 +536,13 @@ export class ParticleWorld {
         shape = g;
       }
       const tex = mat?.tex ? this.assets.texture(mat.tex) : null;
-      const material = particleMaterial(mat, tex, { mode: r.mode, align: r.align, maxSize: r.maxSize });
+      const look = { mode: r.mode, align: r.align, maxSize: r.maxSize };
+      const material = mat?.common ? commonParticles(mat, mat.common, (id) => this.assets.texture(id), look) : particleMaterial(mat, tex, look);
       const geo = new THREE.InstancedBufferGeometry();
       const mesh = new THREE.Mesh(geo, material);
       mesh.frustumCulled = false;
       mesh.matrixAutoUpdate = false;
-      mesh.renderOrder = (OVER_DIM.has(def.key) ? ORDER_OVER_DIM : OVER_HAND.has(def.key) ? ORDER_OVER_HAND : ORDER) + r.order * 100 + si - r.fudge * 0.01;
+      mesh.renderOrder = (OVER_DIM.has(def.key) ? ORDER_OVER_DIM : OVER_HAND.has(def.key) ? ORDER_OVER_HAND : ORDER) + (def.order ? def.order[si] ?? 0 : r.order * 100 + si - r.fudge * 0.01);
       mesh.name = `${def.key}#${String(si)}`;
       mesh.visible = false;
       this.group.add(mesh);
@@ -626,6 +629,8 @@ export class ParticleWorld {
         if (part.tm.hideAt !== null && t >= part.tm.hideAt) continue;
         const b = this.slots(def)[si];
         if (!b || (b.tex !== null && b.tex.version === 0)) continue;
+        const clock = (b.mesh.material as THREE.ShaderMaterial).uniforms.cTime;
+        if (clock) clock.value = t;
         const sys = part.sys;
         const data = sys.data;
         const r = data.render;

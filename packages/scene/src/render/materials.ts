@@ -507,6 +507,15 @@ function family(def: MatDef, get: TexGetter): Built {
         void main(){ vec4 t = texture2D(map, vUv) * tint; gl_FragColor = vec4(fx(t.rgb * lit(vN)), t.a * uFade); }`,
     };
   }
+  if (sh === 'Unlit/Transparent Cutout') {
+    // Unity's built-in one: the texture as it is where its alpha passes `_Cutoff`.
+    u.cutoff = { value: f('_Cutoff', 0.5) };
+    return {
+      family: 'opaque', uniforms: u,
+      frag: `uniform sampler2D map; uniform float cutoff;
+        void main(){ vec4 t = texture2D(map, vUv); if (t.a < cutoff) discard; gl_FragColor = vec4(fx(t.rgb), uFade); }`,
+    };
+  }
   // Hero/Diffuse/Diffuse, DiffuseColor, Custom/Card/Diffuse, DiffuseBlend2 (drawn as Diffuse: допущение) and the rest.
   // `pointL`: an effect's own point light on its lit meshes (a knocked-out hero's `LightBurst`, `fx/meshes.ts`), 0 else.
   const useTint = sh.includes('DiffuseColor');

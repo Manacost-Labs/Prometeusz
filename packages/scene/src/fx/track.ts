@@ -466,13 +466,15 @@ function build(tl: Timeline, step: BgStep, index: number, times: FxTimes): FxEve
       const [hitter, hit] = won ? [ours, theirs] : [theirs, ours];
       if (impact !== null) {
         const flash = impactOf(amount, true);
-        add(flash, hit.key, impact - (FLASH_LEAD[flash] ?? 0), placeOf(hit, facing(hit, hitter)));
+        if (tl.strike?.impact !== false) add(flash, hit.key, impact - (FLASH_LEAD[flash] ?? 0), placeOf(hit, facing(hit, hitter)));
+        // The hero's finisher flies from its place (`Spell`, m_Location 2: the source), turned as its prefab stands.
+        if (tl.strike) add(tl.strike.effect, hitter.key, tl.strike.start, { at: [hitter.x, hitter.y, hitter.z], yaw: tl.strike.yaw, scale: 1 });
         // On each survivor of the winner its stars, as many as its tier (the opponent's run has one), one survivor
         // after another; they fly to the winner's attack gem and burst there, and the hero rises once the last burst
         // has faded (choreo `endRoundLead`, QA K3b Q9).
         const survivors = roundSurvivors(prev, won).sort((x, y) => x.x - y.x);
         // The burst's last sparks do not fall on in the empty niche once the hero has left it (QA K3b m15).
-        const rise = Math.min(...tl.tracks.filter((tr) => tr.key === hitter.key && tr.lane === 'windup').map((tr) => tr.start));
+        const rise = tl.strike?.start ?? Math.min(...tl.tracks.filter((tr) => tr.key === hitter.key && tr.lane === 'windup').map((tr) => tr.start));
         const until = Number.isFinite(rise) ? { until: rise } : {};
         survivors.forEach((m, k) => {
           const run = hitter.side === 'O' ? 'opponent' : String(Math.min(Math.max(m.tier, 1), 7));

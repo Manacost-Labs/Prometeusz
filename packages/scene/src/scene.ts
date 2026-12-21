@@ -6,7 +6,7 @@ import { supportsWebGL2 } from './webgl.ts';
 import { duosBoards, isConstructed, isDuos, sigilsOf, type AnyReplay, type BgReplay, type BgStep, type CnStep, type DuosBoards, type DuosSide } from '@hearthpulse/hpr';
 import { Appearance, bartenderOptions, boardOptions, BOB, combatBoards, recordedBartender, recordedBoard, type ReplayAppearance } from './appearance.ts';
 import { loadBoard } from './render/board-skins.ts';
-import { boardTurnAt, choreograph, crossfadeAlpha, receives, sceneAt, type Timeline } from './choreo.ts';
+import { boardTurnAt, choreograph, crossfadeAlpha, receives, sceneAt, type Strike, type Timeline } from './choreo.ts';
 import { cardAt, cardStats, hasHeroCard, pointedAt, spotOf, type CardSpot, type CardStats } from './hit.ts';
 import { marks as marksOf, type Mark } from './marks.ts';
 import { ConstructedScenes } from './constructed/steps.ts';
@@ -40,6 +40,7 @@ import { stepCues, type Cue } from './sound/cues.ts';
 import { SceneSound, webAudioOut } from './sound/mixer.ts';
 import { readSoundIndex, soundsFile } from './sound/plan.ts';
 import { PALETTE } from './palette.ts';
+import { finishersUrl, loadFinishers } from './fx/finishers.ts';
 import { fetchParticles, fxEvents, loadFx, neededEffects, particlesUrl, type SceneFx } from './fx/index.ts';
 import { heroNameKey, loadCornerClips, loadInstanceClips, previewObject, screenActor, TEXT, textPicture } from './screens/index.ts';
 import { ASPECT } from './layout.ts';
@@ -238,6 +239,8 @@ export class StepScenes implements SceneSteps {
    * once the particles are; set before the first timeline is built.
    */
   stars: boolean;
+  /** The finisher of each step that ends a combat with one (`fx/finishers.ts`); set with `stars`. */
+  strikes: ReadonlyMap<number, Strike> = new Map();
   /** The normal card of a golden one, by the pack's cards.json (a triple's copies). */
   private readonly normalOf: (golden: string) => string | null;
 
@@ -316,7 +319,7 @@ export class StepScenes implements SceneSteps {
       const sameRow = previous && step.frame.phase === 'Combat' && step.frame.kind !== 'CombatStart'
         && (focus === 'P' || previous.localKnown);
       tl = choreograph(this.snapshot(i - 1, sameRow ? focus : undefined), step, this.snapshot(i),
-        { before: this.replay.steps[i - 1], stars: this.stars, normalOf: this.normalOf, turnsNext, visible: this.visible });
+        { before: this.replay.steps[i - 1], stars: this.stars, strike: this.strikes.get(i), normalOf: this.normalOf, turnsNext, visible: this.visible });
       this.timelines.set(i, tl);
       if (this.timelines.size > 64) this.timelines.delete(this.timelines.keys().next().value as number);
       this.durations.set(i, tl.duration);
@@ -336,7 +339,7 @@ export class StepScenes implements SceneSteps {
     if (!byStep) this.continuations.set(prev, (byStep = new Map<number, Timeline>()));
     let tl = byStep.get(i);
     if (!tl) {
-      tl = choreograph(base.prev, step, base.next, { carry: prev.carry, before: this.replay.steps[i - 1], stars: this.stars, normalOf: this.normalOf });
+      tl = choreograph(base.prev, step, base.next, { carry: prev.carry, before: this.replay.steps[i - 1], stars: this.stars, strike: this.strikes.get(i), normalOf: this.normalOf });
       byStep.set(i, tl);
     }
     return tl;
@@ -782,10 +785,13 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
   const clipIndex = pack.scene.kind === 'section' ? pack.scene.clipFiles ?? null : null;
   const bgReplay: BgReplay | null = isConstructed(o.replay) ? null : o.replay;
   const wantedFx = isConstructed(o.replay) ? cnNeededEffects(o.replay) : neededEffects(o.replay);
+  // The finishers the replay's combats end with (docs/finishers.md): none without the field or in an older pack.
+  const finisherLoad = bgReplay && particles ? loadFinishers(finishersUrl(o.pack.manifest, pack.base), pack.base, bgReplay) : null;
+  finisherLoad?.catch(() => undefined);
   const fxLoad = particles === null ? Promise.resolve(null) : section.then((sec) => loadFx(particles, sec, pack.base, wantedFx, (url, clamp) => {
     name(FX_GROUP, url, clamp);
     return fixed.ref(url, clamp, false);
-  }, clipIndex, bgReplay !== null))
+  }, clipIndex, bgReplay !== null, finisherLoad))
     .catch((e: unknown) => {
       emit('missing-art', `particles: ${e instanceof Error ? e.message : String(e)}`);
       return null;
@@ -1132,6 +1138,7 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
         if ('before' in view) view.before = (r) => { effects.prerender(r); };
       }
       steps.stars = fx?.defs.has('end.round.hero') ?? false;
+      if (fx && steps instanceof StepScenes) steps.strikes = fx.strikes;
       await view.warmUp(warmProbes, o.reducedMotion);
       fx?.showAll(false);
       if (steps instanceof StepScenes) fx?.bind(steps);
