@@ -132,7 +132,7 @@ export class TableLight {
     const parts = this.kit?.templates[kind]?.parts;
     if (!parts) return -1;
     const slot = kind === 'minion' ? 0 : kind === 'hero' ? 1 : 2;
-    if (this.kit?.section?.actors[kind]?.behaviours?.some(b => b.class === 'ProjectedShadow')
+    if (this.kit.section?.actors[kind]?.behaviours?.some(b => b.class === 'ProjectedShadow')
         && shadowChannel(parts, this.pixels, slot, MASK_SIZE, MASK_HALF)) {
       this.masks.needsUpdate = true;
       this.channels[kind] = slot;
