@@ -3,14 +3,17 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseReplay, type CnReplay } from '@hearthpulse/hpr';
+import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { sceneAt } from '../src/choreo.ts';
-import { clipFloat, LOCATION_CLIPS, locationClipAt, SECRET_FLASH_CLIP, STD_CLIP_INSTANCES, stdClipInstances } from '../src/constructed/actors.ts';
+import { clipFloat, LOCATION_CLIPS, locationClipAt, SECRET_FLASH_CLIP, STD_CLIP_INSTANCES, stdActor, stdClipInstances } from '../src/constructed/actors.ts';
 import { CN_MS } from '../src/constructed/choreo.ts';
 import { LockFold } from '../src/constructed/locks.ts';
 import { stdLook } from '../src/constructed/standard.ts';
 import { ConstructedScenes } from '../src/constructed/steps.ts';
 import type { Obj } from '../src/model.ts';
+import type { ActorContext } from '../src/render/actors.ts';
+import { Digits, type BmFont } from '../src/render/numbers.ts';
 import type { Clip } from '../src/screens/clips.ts';
 import { IDS, locksFile } from './locks-game.ts';
 
@@ -103,6 +106,37 @@ describe('the clips at the change', () => {
     const birth = s.timeline(2).tracks.find((t) => t.key === `c${String(IDS.secret)}` && t.prop === 'summon' && t.dur > 0);
     expect(tracks).toHaveLength(1);
     expect(tracks[0]).toMatchObject({ start: (birth?.start ?? 0) + CN_MS.secretBirth, dur: CN_MS.secretRune, from: 1, to: 0 });
+  });
+
+  it('the "?" on a secret: at its text once born, none on a template without the text or an atlas without the glyph', () => {
+    const tex = new THREE.Texture();
+    const at = new THREE.Matrix4().makeTranslation(0.002, 0.1058, -0.01);
+    const label = { at, em: 0.3705, box: [0.5, 0.35] as const, fit: false };
+    const draw = (chars: string, look: 'mage' | 'wanderer', o: Partial<Obj> = {}): THREE.Mesh | undefined => {
+      const glyphs: BmFont['glyphs'] = new Map(Array.from(chars, (c) => [c, { x: 0, y: 0, w: 32, h: 48, xo: 0, yo: 0, adv: 32 }]));
+      const ctx: ActorContext = {
+        kit: {
+          boards: { tavern: [], combat: [] }, ensure: () => Promise.resolve(),
+          templates: { 'std:secret:mage': { parts: [], anchors: {}, label }, 'std:secret:wanderer': { parts: [], anchors: {} } },
+        },
+        tex: () => tex, digits: new Digits({ lineHeight: 80, base: 64, scaleW: 64, scaleH: 64, size: 64, glyphs }, tex),
+        lang: 'en', partnerWord: '', art: () => tex, render: () => tex, image: () => null, goldenOf: (id) => id,
+      };
+      const a = stdActor('secret', ctx), secret = obj(s, 3, IDS.secret);
+      if (!a || !secret) throw new Error('no secret');
+      a.apply({ ...secret, look: `std:secret:${look}`, ...o });
+      const found: THREE.Mesh[] = [];
+      a.root.traverse((m) => { if (m instanceof THREE.Mesh && m.renderOrder === 4_000_000) found.push(m as THREE.Mesh); });
+      return found[0];
+    };
+    const mark = draw('0?', 'mage');
+    expect(mark?.visible).toBe(true);
+    expect(mark?.matrix.toArray()).toEqual(at.toArray());
+    mark?.geometry.computeBoundingBox();
+    expect(mark?.geometry.boundingBox?.max.y).toBeCloseTo(0.3705 * 48 / 64 / 2, 5);
+    expect(draw('0?', 'mage', { summon: 0.4 })?.visible).toBe(false);
+    expect(draw('0', 'mage')).toBeUndefined();
+    expect(draw('0?', 'wanderer')).toBeUndefined();
   });
 });
 
