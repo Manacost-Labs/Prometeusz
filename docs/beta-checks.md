@@ -92,6 +92,8 @@ node scripts/startup.mjs
 
 Set `PLAYER_DIST` to compare a previous build with the same script. `COLD` and `WARM` default to four opens
 per fixture. `TRACE=1` prints request timings and `SHOTS_DIR` saves the first sample of each pair as PNG.
+For a separate low-quality check set `PLAYER_QUALITY=low`. The script verifies the active tier after
+each navigation. Add `FULL_MOTION=1` for the animated path.
 Set `SOAK=1` to also alternate 60 file drops in one standalone document. Set both counts to zero to run
 only that check. The first pair primes the cache, leaving 29 timed drops per fixture. Each timer starts
 at drop and ends two animation frames after the player becomes ready. Every tenth drop, the script collects

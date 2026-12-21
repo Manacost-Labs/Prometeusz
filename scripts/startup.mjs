@@ -46,7 +46,10 @@ const browser = await chromium.launch({ channel: 'chromium', args: ['--enable-gp
 try {
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   const origin = 'https://127.0.0.1:' + server.address().port;
-  const page = await browser.newPage({ viewport: { width: 390, height: 844 }, reducedMotion: 'reduce', ignoreHTTPSErrors: true });
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 }, reducedMotion: process.env.FULL_MOTION ? 'no-preference' : 'reduce', ignoreHTTPSErrors: true });
+  // Exercise an explicit quality tier separately from the default GPU timings.
+  const quality = process.env.PLAYER_QUALITY;
+  if (quality) await page.addInitScript(value => localStorage.setItem('hp-replay:quality', value), quality);
   const stop = watchNoGame(page);
   page.once('close', stop);
   page.on('pageerror', e => console.error(e));
@@ -82,9 +85,10 @@ try {
         if (window.failure) throw Error(JSON.stringify(window.failure));
         const gl = document.querySelector('canvas').getContext('webgl2');
         const renderer = gl.getParameter(gl.getExtension('WEBGL_debug_renderer_info').UNMASKED_RENDERER_WEBGL);
-        return { renderer, first: window.first, progress: window.progress };
+        return { renderer, first: window.first, progress: window.progress, quality: document.querySelector('.hp-player').dataset.quality };
       });
-      if (i === 0 && mode === 'duos') console.log(browser.version(), result.renderer);
+      if (quality && result.quality !== quality) throw Error('Unexpected quality: ' + result.quality);
+      if (i === 0 && mode === 'duos') console.log(browser.version(), result.renderer, result.quality);
       if (process.env.SHOTS_DIR && i === 0) await page.screenshot({ path: join(process.env.SHOTS_DIR, phase + '-' + mode + '.png') });
       await page.evaluate(() => window.hpReplay.message({ type: 'hp-replay-goto', step: window.target }));
       await page.waitForFunction(() => window.step === window.target);
