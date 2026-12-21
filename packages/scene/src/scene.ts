@@ -2,6 +2,7 @@
 // steps' snapshots and timelines, and plays a step on the animation clock. The scene at any moment is
 // `sceneAt(timeline(step), t)`; without animation it is `snapshot(step)`.
 import * as THREE from 'three';
+import { supportsWebGL2 } from './webgl.ts';
 import { duosBoards, isConstructed, isDuos, sigilsOf, type AnyReplay, type BgReplay, type BgStep, type CnStep, type DuosBoards, type DuosSide } from '@hearthpulse/hpr';
 import { Appearance, bartenderOptions, boardOptions, BOB, combatBoards, recordedBartender, recordedBoard, type ReplayAppearance } from './appearance.ts';
 import { loadBoard } from './render/board-skins.ts';
@@ -627,22 +628,7 @@ async function loadDigits(pack: PackInfo, loader: THREE.TextureLoader, lang: Lan
   }
 }
 
-// The player and the scene share a preflight. The real canvas needs its own alpha and antialias settings.
-const webGl2Documents = new WeakSet<Document>();
-
-/** Three requires WebGL 2. A failed probe is retried if the device later releases a context. */
-export function supportsWebGL2(doc: Document): boolean {
-  if (webGl2Documents.has(doc)) return true;
-  try {
-    const gl = doc.createElement('canvas').getContext('webgl2');
-    if (!gl) return false;
-    gl.getExtension('WEBGL_lose_context')?.loseContext();
-    webGl2Documents.add(doc);
-    return true;
-  } catch {
-    return false;
-  }
-}
+export { supportsWebGL2 } from './webgl.ts';
 
 export function createScene(canvas: HTMLCanvasElement, o: SceneOptions): Promise<ReplayScene> {
   return createSceneWith(canvas, o, { kit: loadKit, view: (c, ctx) => new SceneView(c, ctx) });

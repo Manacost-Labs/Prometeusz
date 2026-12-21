@@ -9,8 +9,8 @@ import type { ReplaySource } from './load/source.ts';
 import { DEFAULT_CARD_IMAGE_BASE } from './mount.ts';
 import { createPlayer, type PlayerHandle } from './player/player.ts';
 import { createScene } from './scene/index.ts';
+import { meter, takeInitialLoads } from './load/boot.ts';
 import { filePicker, watchFileDrops } from './shell/files.ts';
-import { DownloadMeter } from './shell/meter.ts';
 import { ViewerSettings, type PanelSettings } from './shell/settings.ts';
 import { StartScreen } from './shell/start.ts';
 import { readLang, writeLang } from './storage.ts';
@@ -76,7 +76,6 @@ const host: HTMLElement = app;
 
 const viewer = new ViewerSettings(window);
 viewer.mark(html);
-const meter = new DownloadMeter();
 let source: ReplaySource | null = query.source;
 /** The replay is the address's own (`?src`, `?id`): the address keeps it as it was written. */
 let sourceFromAddress = true;
@@ -143,6 +142,8 @@ function mount(startStep: number): void {
     ...(standalone && { open: () => { showStart(true); } }),
   };
   const t = texts(lang);
+  const initialLoads = takeInitialLoads();
+  let started = !!initialLoads;
   handle = createPlayer(host, {
     source,
     assetsBase: query.assetsBase,
@@ -153,9 +154,13 @@ function mount(startStep: number): void {
     embed: query.embed,
     ...(picker && { pickFile: () => { picker.click(); } }),
     createScene,
+    initialLoads,
     fetch: meter.wrap((url, init) => fetch(url, init)),
     onState: (state, error) => {
-      if (state === 'loading') meter.reset();
+      if (state === 'loading') {
+        if (!started) meter.reset();
+        started = false;
+      }
       tellFrame(window, state, error);
     },
     onPanelHeight: height => { if (!query.embed) tellFrameLayout(window, height); },

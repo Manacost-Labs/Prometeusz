@@ -157,12 +157,18 @@ async function readCopy(file: { url: string; size?: number; sha256: string }, fe
   return hash === file.sha256 ? bytes : null;
 }
 
+export function cardName(cards: Readonly<Record<string, unknown>> | undefined, id: string, lang: Lang): string | undefined {
+  const card = cards && Object.hasOwn(cards, id) ? cards[id] : undefined;
+  const name = isRecord(card) && isRecord(card['name']) ? card['name'][lang] : undefined;
+  return typeof name === 'string' && name.length > 0 ? name : undefined;
+}
+
 /** Card names in the interface language. */
 export function namesOf(cards: Readonly<Record<string, unknown>> | undefined, lang: Lang): Record<string, string> {
   const names: Record<string, string> = {};
-  for (const [cardId, card] of Object.entries<unknown>(cards ?? {})) {
-    const name = isRecord(card) && isRecord(card['name']) ? card['name'][lang] : undefined;
-    if (typeof name === 'string' && name.length > 0) names[cardId] = name;
+  for (const cardId of Object.keys(cards ?? {})) {
+    const name = cardName(cards, cardId, lang);
+    if (name) names[cardId] = name;
   }
 
   return names;
