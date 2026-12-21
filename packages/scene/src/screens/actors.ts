@@ -6,6 +6,7 @@ import * as THREE from 'three';
 import type { Obj } from '../model.ts';
 import { ICONS, PALETTE } from '../palette.ts';
 import { Actor, type ActorContext } from '../render/actors.ts';
+import { haloTexture } from '../render/halo.ts';
 import type { Part } from '../render/kit.ts';
 import { setMainTexture, type ActorFx, type SceneMaterial } from '../render/materials.ts';
 import type { HeroFrame } from '../render/portraits.ts';
@@ -148,7 +149,7 @@ function fitRight(m: THREE.Matrix4, minX: number): void {
   m.premultiply(about);
 }
 
-/** Glow pictures by the roundness of their top: drawn once per page (heroes 1, cards 0.15). */
+/** Glow pictures by the roundness of their top: drawn once per page (heroes 1). */
 const GLOWS = new Map<number, HTMLCanvasElement>();
 
 /** A soft ring of light: the selection glow (the client's is a silhouette effect; допущение). */
@@ -346,6 +347,44 @@ void main(){
   float clear = hole * (1.0 - smoothstep(0.85, 1.0, r));
   gl_FragColor = vec4(color, opacity * (1.0 - clear)); }`;
 
+/** The table darkened behind the hero choice (recording 0:02), greyed behind the end screen (14:43.8). */
+export class Veil {
+  readonly mesh: THREE.Mesh;
+  private readonly opacity = { value: 0 };
+  private readonly hole = { value: 0 };
+  /** The plane's Unity x, z (its root's place; the view mirrors z above it). */
+  private readonly origin = { value: new THREE.Vector2() };
+  private readonly strength: number;
+
+  constructor(grey: boolean) {
+    this.strength = grey ? 0.75 : 0.74;
+    const c = grey ? 0x5a / 255 : 0;
+    const mat = new THREE.ShaderMaterial({
+      uniforms: { opacity: this.opacity, hole: this.hole, origin: this.origin, color: { value: new THREE.Vector3(c, c, c) } },
+      vertexShader: DIM_VERT, fragmentShader: DIM_FRAG,
+      // Depth-tested at its height: the table under it darkens, the screen's own parts above it (opaque ones are drawn
+      // before any transparent object) stay as they are.
+      transparent: true, depthWrite: false, side: THREE.DoubleSide,
+      blending: THREE.CustomBlending, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
+      blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor,
+    });
+    this.mesh = new THREE.Mesh(new THREE.PlaneGeometry(60, 40).rotateX(-Math.PI / 2), mat);
+    this.mesh.name = grey ? 'veil:grey' : 'veil:dim';
+    this.mesh.renderOrder = ORDER.dim;
+  }
+
+  set(alpha: number, hole: boolean, x: number, z: number): void {
+    this.opacity.value = this.strength * alpha;
+    this.hole.value = hole ? 1 : 0;
+    this.origin.value.set(x, z);
+  }
+
+  dispose(): void {
+    (this.mesh.material as THREE.Material).dispose();
+    this.mesh.geometry.dispose();
+  }
+}
+
 /** The partner's place in a file that does not name its hero: the same partner glyph as on the board. */
 function teammatePortrait(): THREE.CanvasTexture | null {
   if (typeof document === 'undefined') return null;
@@ -466,31 +505,14 @@ export class ScreenActor extends Actor {
     };
   }
 
-  /** The table darkened behind the hero choice (recording 0:02), greyed behind the end screen (14:43.8). */
+  /** The veil behind the hero choice (`dim`) or the end screen (`grey`), at the object's place. */
   private backdrop(grey: boolean): Role {
-    const opacity = { value: 0 };
-    const hole = { value: 0 };
-    // The plane's Unity x, z (its root's place; the view mirrors z above it).
-    const origin = { value: new THREE.Vector2() };
-    const c = grey ? 0x5a / 255 : 0;
-    const mat = new THREE.ShaderMaterial({
-      uniforms: { opacity, hole, origin, color: { value: new THREE.Vector3(c, c, c) } },
-      vertexShader: DIM_VERT, fragmentShader: DIM_FRAG,
-      // Depth-tested at its height: the table under it darkens, the screen's own parts above it (opaque ones are drawn
-      // before any transparent object) stay as they are.
-      transparent: true, depthWrite: false, side: THREE.DoubleSide,
-      blending: THREE.CustomBlending, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
-      blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor,
-    });
-    const geo = new THREE.PlaneGeometry(60, 40).rotateX(-Math.PI / 2);
-    const mesh = new THREE.Mesh(geo, mat);
-    mesh.renderOrder = ORDER.dim;
-    this.body.add(mesh);
-    const strength = grey ? 0.75 : 0.74;
+    const veil = new Veil(grey);
+    this.body.add(veil.mesh);
     return {
       // `used`: our hero is down in its socket after the pick and stays bright in the dark (recording 8.3-8.9).
-      set: (o) => { opacity.value = strength * o.alpha; hole.value = o.used ? 1 : 0; origin.value.set(o.x, o.z); },
-      dispose: () => { mat.dispose(); geo.dispose(); },
+      set: (o) => { veil.set(o.alpha, o.used, o.x, o.z); },
+      dispose: () => { veil.dispose(); },
     };
   }
 
@@ -907,10 +929,18 @@ export function cornerPoseInto(rig: CornerRig, kit: Pick<ScreenKit, 'clips'>, fa
 const CARD_VERT = 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }';
 const CARD_FRAG = 'uniform sampler2D map; uniform float uFade; varying vec2 vUv; void main(){ vec4 t = texture2D(map, vUv); if (t.a < 0.5) discard; gl_FragColor = vec4(t.rgb, t.a * uFade); }';
 
-/** An offered card of a Discover, a trinket or a quest: the card's render with the green glow of a card to pick. */
+/**
+ * An offered card of a Discover, a trinket or a quest: the card's render in its own proportions, with the green glow of a
+ * card to pick round the outline of what the render shows (`haloTexture`).
+ */
 export class ChoiceActor extends Actor {
   private readonly mat: THREE.ShaderMaterial;
+  private readonly card: THREE.Mesh;
   private readonly glow: THREE.Mesh;
+  private readonly light: THREE.ShaderMaterial;
+  /** The picture the glow was made of, and the glow's own. */
+  private lit: THREE.Texture | null = null;
+  private halo: THREE.Texture | null = null;
 
   constructor(ctx: ActorContext) {
     super('choice', ctx);
@@ -918,21 +948,39 @@ export class ChoiceActor extends Actor {
       uniforms: { map: { value: null }, uFade: this.fx.fade },
       vertexShader: CARD_VERT, fragmentShader: CARD_FRAG, transparent: true, depthWrite: true, side: THREE.DoubleSide,
     });
-    const geo = flat(CARD.w, CARD.h);
-    const mesh = new THREE.Mesh(geo, this.mat);
-    mesh.renderOrder = 4_200_000;
-    this.body.add(mesh);
-    this.owned.push(this.mat, geo);
-    // Around the card of the render (its share of the picture: x 20-469 of 512, y 65-693 of 776).
-    this.glow = glowMesh(ctx, CARD.w * 0.877 * 1.18, CARD.h * 0.81 * 1.12, 0.15, this.fx.fade, this.owned);
-    this.glow.position.set(CARD.w * (244.5 / 512 - 0.5), 0.01, -CARD.h * (379 / 776 - 0.5));
+    const geo = flat(CARD.w, CARD.w);
+    this.card = new THREE.Mesh(geo, this.mat);
+    this.card.renderOrder = 4_200_000;
+    this.light = picture(GLOW, this.fx.fade, true);
+    this.glow = new THREE.Mesh(geo, this.light);
+    this.glow.position.y = 0.01;
     this.glow.renderOrder = 4_190_000;
-    this.body.add(this.glow);
+    this.body.add(this.card, this.glow);
+    this.owned.push(this.mat, this.light, geo);
   }
 
   protected update(o: Obj): void {
+    const tex = this.ctx.render(o.golden ? this.ctx.goldenOf(o.cardId) : o.cardId);
     const u = this.mat.uniforms.map;
-    if (u) u.value = this.ctx.render(o.golden ? this.ctx.goldenOf(o.cardId) : o.cardId);
-    this.glow.visible = o.used;
+    if (u) u.value = tex;
+    const size = tex.image as { width: number; height: number } | undefined;
+    this.card.scale.z = size?.width && size.height ? size.height / size.width : CARD.h / CARD.w;
+    if (o.used && this.lit !== tex) this.relight(tex);
+    this.glow.visible = o.used && this.halo !== null;
+  }
+
+  private relight(tex: THREE.Texture): void {
+    this.lit = tex;
+    this.halo?.dispose();
+    const halo = haloTexture(tex);
+    this.halo = halo?.texture ?? null;
+    const u = this.light.uniforms.map;
+    if (u) u.value = this.halo;
+    if (halo) this.glow.scale.set(halo.w, 1, halo.h * this.card.scale.z);
+  }
+
+  override dispose(): void {
+    this.halo?.dispose();
+    super.dispose();
   }
 }

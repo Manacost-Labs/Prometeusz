@@ -16,9 +16,10 @@ import { formatStat, TONES } from '../render/numbers.ts';
 import { anisotropy } from '../render/quality.ts';
 import { armorShift } from '../render/section.ts';
 import { projected, type Picture } from '../render/silhouette.ts';
-import { meshes, ORDER, Words } from '../screens/actors.ts';
+import { meshes, ORDER, Veil, Words } from '../screens/actors.ts';
 import { eulerQuat, sample, type Clip } from '../screens/clips.ts';
 import type { WordsRect } from '../pack.ts';
+import { CostGem, costTone, gemOf, isManaGem } from './cost-gem.ts';
 import { crystalAt } from './mana.ts';
 import { STD } from './layout.ts';
 import { effectVisual, PlayEffect } from './play-effects.ts';
@@ -101,6 +102,7 @@ class StdPowerActor extends Actor {
   private group: THREE.Group | null = null;
   private golden: boolean | null = null;
   private cost: Num | null = null;
+  private gems: THREE.Object3D[] = [];
 
   constructor(ctx: ActorContext) {
     super('heroPower', ctx);
@@ -113,6 +115,7 @@ class StdPowerActor extends Actor {
     const name = premiumOr('std:heroPower', 'std:heroPower:premium', golden, (t) => this.template(t) !== undefined);
     this.portraits = [];
     this.group = this.build(name, this.portraits);
+    this.gems = this.group.children.filter((m) => isManaGem(m.name));
     this.cost = new Num(this.ctx.digits, this.fx.fade, DIGIT_EM, this.template(name)?.anchors.CostUberText ?? null, { fit: GEM_FIT });
     this.body.add(this.cost.mesh);
     this.golden = golden;
@@ -122,8 +125,10 @@ class StdPowerActor extends Actor {
     if (this.golden !== o.golden) this.make(o.golden);
     const art = this.ctx.art(o.cardId);
     for (const m of this.portraits) setMainTexture(m, art);
-    // The cost lies on the gem of the face up: none while turned over.
-    this.cost?.set(String(readLook(o.look).cost), TONES.plain, Math.abs(o.roll) < 90);
+    // The gem and its cost belong to the face up. Taller than the token's rim, the gem would stick out behind the back.
+    const faceUp = Math.abs(o.roll) < 90;
+    for (const gem of this.gems) gem.visible = faceUp;
+    this.cost?.set(String(readLook(o.look).cost), TONES.plain, faceUp);
   }
 
   override dispose(): void {
@@ -740,7 +745,7 @@ type CrystalKind = 'blue' | 'temp' | 'red';
 interface Crystal { group: THREE.Group; fx: ActorFx; gems: Partial<Record<CrystalKind, THREE.Group>>; lock: THREE.Group | null; debt: THREE.Group | null }
 
 /**
- * Both mana racks: spent gems dim, temporary ones purple, locked ones red. Show next turn's debt
+ * A side's counter, and our rack under it: spent gems dim, temporary ones purple, locked ones red. Show next turn's debt
  * separately towards the board, since it can coexist with a lock on the same crystal.
  */
 class StdManaActor extends Actor {
@@ -786,6 +791,8 @@ class StdManaActor extends Actor {
     this.counter.mesh.matrixWorldNeedsUpdate = true;
     // available / this turn's crystals (RESOURCES + TEMP_RESOURCES).
     this.counter.set(`${String(o.attack)}/${String(o.health)}`, TONES.plain, true);
+    // The client shows the opponent's mana as the number only: `ManaCrystalMgr` is one row, on our side of the table.
+    if (!ours) return;
     const total = Math.min(10, Math.max(o.health, 0));
     const locked = Math.min(o.armor, total);
     const temp = Number(o.look ?? 0) || 0;
@@ -814,7 +821,7 @@ class StdManaActor extends Actor {
       }
       if (owed && c.lock && !c.debt) {
         c.debt = c.lock.clone();
-        c.debt.position.z += ours ? 0.52 : -0.52;
+        c.debt.position.z += 0.52;
         c.group.add(c.debt);
       }
       if (c.lock) c.lock.visible = lockOn;
@@ -900,21 +907,6 @@ export function liveCardText(raw: string, live: LiveText): string {
   }
   if (heal !== 1) t = t.replace(/#(\d+)/g, (_m, n: string) => `*${String(Number(n) * heal)}*`);
   return t;
-}
-
-/** The gem's colour of a hand card's cost: green below the card's own cost, red above (the client's). */
-export function costTone(look: CardLook): keyof typeof TONES {
-  if (look.baseCost === null || look.cost === look.baseCost) return 'plain';
-  return look.cost < look.baseCost ? 'buffed' : 'damaged';
-}
-
-// Centres of the printed mana gems, in pixels of the 512-wide Manacost frames.
-// Ordinary cards include a transparent margin above the illustration.
-export function costGemPosition(width: number, height: number): [number, number] {
-  const h = width && height ? 512 * height / width : 776;
-  const [x, y] = Math.abs(h - 776) < 2 ? [91, 174] : Math.abs(h - 715) < 2 ? [74, 134]
-    : Math.abs(h - 710) < 2 ? [78, 90] : [79, 104];
-  return [(x - 256) * CARD_W / 512, (h / 2 - y) * CARD_W / 512];
 }
 
 const NAME_FONT = '"Belwe Bd BT", "Belwe", Georgia, "Times New Roman", serif';
@@ -1034,8 +1026,6 @@ function textTexture(raw: string): THREE.Texture | null {
 /** The pack's actor of a hand card's template (`std:hand:<type>`). */
 const stdActorKey = (t: StdTemplate): string => `std.hand.${t.split(':')[2] ?? 'minion'}${t.endsWith(':premium') ? '.premium' : ''}`;
 
-/** The width of the gem laid over a render's printed cost: it covers the printed one. */
-const COST_GEM = 0.49;
 const NO_MARKS: CardMarks = { races: 0, runes: [] };
 /** How far under its render a playable card's outline lies (the fan's cards are 0.01 of the table apart). */
 const FLAT_OUTLINE_Y = -0.01;
@@ -1234,7 +1224,8 @@ class StdCardActor extends Actor {
   private nums: { cost: Num | null; attack: Num | null; health: Num | null } = { cost: null, attack: null, health: null };
   private extra: { dispose(): void }[] = [];
   private flat: { mesh: THREE.Mesh; mat: THREE.ShaderMaterial } | null = null;
-  private discount: { gem: THREE.Mesh; num: Num } | null = null;
+  /** The live cost over a render's printed one, made when a card's cost first differs. */
+  private costGem: CostGem | null = null;
   /** The green glow of a card drawn as a render (`flat`), or in a pack without the outline's plane. */
   private glow: THREE.Mesh | null = null;
   /** The client's green outline of a built card, made when it is first playable. */
@@ -1383,31 +1374,6 @@ class StdCardActor extends Actor {
 
   private formTemplate: StdTemplate = 'std:hidden';
 
-  /** The gem over a render's printed cost: the client's `Gem_Mana` of the card's prefab, flat on the render; a plain one without it. */
-  private costGem(type: string): THREE.Mesh {
-    const name = handTemplate(type, false);
-    const part = name ? this.template(name)?.parts.find((p) => p.name.endsWith('/CostObject/Gem_Mana')) : undefined;
-    if (part) {
-      const made = partMeshes([part], this.ctx, this.fx, this.mats, [])[0];
-      if (made instanceof THREE.Mesh) {
-        const box = new THREE.Box3().setFromBufferAttribute(part.geometry.getAttribute('position') as THREE.BufferAttribute).applyMatrix4(part.matrix);
-        const at = box.getCenter(new THREE.Vector3());
-        const size = COST_GEM / Math.max(box.max.x - box.min.x, 1e-6);
-        const geo = part.geometry.clone().applyMatrix4(part.matrix).translate(-at.x, -at.y, -at.z).scale(size, size * 0.05, size);
-        const gem = new THREE.Mesh(geo, made.material as THREE.Material);
-        gem.renderOrder = 3_600_001;
-        this.owned.push(geo);
-        return gem;
-      }
-    }
-    const geo = new THREE.CircleGeometry(COST_GEM / 2, 6).rotateX(-Math.PI / 2);
-    const mat = new THREE.MeshBasicMaterial({ color: 0x16458b, transparent: true, side: THREE.DoubleSide });
-    const gem = new THREE.Mesh(geo, mat);
-    gem.renderOrder = 3_600_001;
-    this.owned.push(geo, mat);
-    return gem;
-  }
-
   private formOf(o: Obj): CardForm {
     // A warm-up probe (no card id) draws the hand card of its look.
     if (o.cardId === '' && !(this.ctx.probe === true && o.look)) return this.template('std:hidden') ? { kind: 'back' } : { kind: 'flat' };
@@ -1492,7 +1458,7 @@ class StdCardActor extends Actor {
       this.form = id;
       this.make(f);
     }
-    if (this.discount) this.discount.gem.visible = false;
+    if (this.costGem) this.costGem.group.visible = false;
     if (f.kind !== 'flat') this.renderStats(o, null);
     if (f.kind === 'flat' && this.flat) {
       const u = this.flat.mat.uniforms.map;
@@ -1505,21 +1471,11 @@ class StdCardActor extends Actor {
       const tone = costTone(look);
       if (o.cardId && o.kind === 'hand' && tone !== 'plain') {
         // Full renders carry the printed cost. Keep changes in the replay visible over that gem.
-        if (!this.discount) {
-          const gem = this.costGem(look.type);
-          const num = new Num(this.ctx.digits, this.fx.fade, 0.47, new THREE.Matrix4(), { fit: 0.4 });
-          num.mesh.renderOrder = 3_600_002;
-          gem.add(num.mesh);
-          this.body.add(gem);
-          this.owned.push(num);
-          this.discount = { gem, num };
+        const gem = this.costGem ??= this.makeCostGem(look.type);
+        if (gem) {
+          gem.group.visible = true;
+          gem.set(look.cost, TONES[tone], size, { type: look.type, premium: o.premium });
         }
-        const { gem, num } = this.discount;
-        gem.visible = true;
-        const [x, z] = costGemPosition(size?.width ?? 0, size?.height ?? 0);
-        gem.position.set(x, 0.03, z);
-        if (gem.material instanceof THREE.MeshBasicMaterial) gem.material.opacity = this.fx.fade.value;
-        num.set(String(look.cost), TONES[tone], true);
       }
     }
     if (f.kind === 'std') {
@@ -1543,7 +1499,8 @@ class StdCardActor extends Actor {
         const geo = flatQuad(GLOW_BOX.w, GLOW_BOX.h);
         this.glow = new THREE.Mesh(geo, mat);
         this.glow.position.set(0, -0.02, GLOW_BOX.z);
-        this.glow.renderOrder = 2_900_000;
+        // Over the mulligan's veil, still behind the card by its depth.
+        this.glow.renderOrder = this.kind === 'choice' ? ORDER.dim + 1 : 2_900_000;
         this.body.add(this.glow);
         this.owned.push(mat, geo);
       }
@@ -1580,6 +1537,8 @@ class StdCardActor extends Actor {
       made.mesh.matrix.elements[13] = FLAT_OUTLINE_Y;
       made.mesh.renderOrder = flat.mesh.renderOrder + 3;
     }
+    // A new card of the mulligan: over the veil, still behind the card by its depth.
+    if (this.kind === 'choice') made.mesh.renderOrder += ORDER.dim;
     this.outline = { ...made, key: `${name}|${key}` };
   }
 
@@ -1589,6 +1548,16 @@ class StdCardActor extends Actor {
     for (const d of this.outlineOwned.splice(0)) d.dispose();
   }
 
+  private makeCostGem(type: string): CostGem | null {
+    const name = handTemplate(type, false);
+    const part = gemOf(name ? this.template(name) : undefined);
+    if (!part) return null;
+    const gem = new CostGem(part, this.ctx, this.fx);
+    this.body.add(gem.group);
+    this.owned.push(gem);
+    return gem;
+  }
+
   override dispose(): void {
     this.clear();
     super.dispose();
@@ -1596,6 +1565,31 @@ class StdCardActor extends Actor {
 }
 
 // ---- Screens ---------------------------------------------------------------------------------------------------
+
+/** The end turn button's words: over every part of the table, under the veil. */
+const BUTTON_WORD_ORDER = 4_400_000;
+
+/**
+ * The two faces of the end turn button from its root (`ButtonMesh`, the grey one turned over and sunk by 0.33): the
+ * height of the top, where its middle is seen (the camera stands to the left: the coloured dome shows its left bevel and
+ * hides its right one) and the word's `m_Width`. `HALF`: half the width of either face.
+ */
+const BUTTON_FACE = { Mine: { y: 0.119, x: -0.008, width: 1 }, Theirs: { y: -0.176, x: 0, width: 1.06 } } as const;
+const BUTTON_HALF = 0.651;
+/** The share of the face a word may fill. The client's box is 0.91 of it (0.97 for ENEMY TURN) and the words fill the
+ *  box, so they ran into the bevel (калибровка). */
+const BUTTON_FILL = 0.84;
+
+/**
+ * A word's node laid on its face of the button, in the middle of what is seen of it, no wider than `BUTTON_FILL` of it.
+ * The prefab's node hangs over the face, which moves the word right in our view.
+ */
+export function buttonWord(at: THREE.Matrix4 | undefined, side: keyof typeof BUTTON_FACE): THREE.Matrix4 | undefined {
+  if (!at) return undefined;
+  const face = BUTTON_FACE[side];
+  const k = Math.min(1, (2 * BUTTON_HALF * BUTTON_FILL) / (face.width * new THREE.Vector3().setFromMatrixScale(at).x));
+  return at.clone().scale(new THREE.Vector3(k, k, k)).setPosition(face.x, face.y, at.elements[14]);
+}
 
 /**
  * The standard game's screens and buttons (`cnScreen`), by the object's key: the end turn button (END TURN in our
@@ -1608,6 +1602,7 @@ class StdScreenActor extends Actor {
   private faces: { mine: THREE.Group; theirs: THREE.Group } | null = null;
   private readonly portraits: SceneMaterial[] = [];
   private effect: PlayEffect | null = null;
+  private veil: Veil | null = null;
 
   constructor(ctx: ActorContext) {
     super('cnScreen', ctx);
@@ -1620,6 +1615,15 @@ class StdScreenActor extends Actor {
     this.body.add(w.mesh);
     this.owned.push(w);
     this.words.push({ w, key, on });
+  }
+
+  /** The table goes dark behind this screen, as behind the Battlegrounds one; it comes and goes with the screen. */
+  private darken(grey: boolean): void {
+    const veil = new Veil(grey);
+    veil.mesh.matrixAutoUpdate = false;
+    this.root.add(veil.mesh);
+    this.owned.push(veil);
+    this.veil = veil;
   }
 
   private screenParts(name: StdTemplate, filter: (p: Part) => boolean = () => true, base?: THREE.Matrix4): Template | null {
@@ -1645,17 +1649,17 @@ class StdScreenActor extends Actor {
       for (const m of partMeshes(t.parts.filter((p) => p.name.startsWith('waiting|')), this.ctx, this.fx, this.mats, [])) theirs.add(m);
       this.body.add(mine, theirs);
       this.faces = { mine, theirs };
-      // The words are drawn over everything (the screens' order, no depth test): under the mulligan's row (its fourth
-      // card) or the end screen they would show through, so the button has no word then (`look` 'covered').
-      const word = (x: Obj): boolean => x.look !== 'covered';
-      this.word(t.anchors.Mine, () => 'endTurn.end', 0, (x) => !x.used && word(x));
-      this.word(t.anchors.Theirs, () => 'endTurn.enemy', 0, (x) => x.used && word(x));
+      // The words are the table's: a screen's veil darkens them with the button.
+      const order = BUTTON_WORD_ORDER - ORDER.text;
+      this.word(buttonWord(t.anchors.Mine, 'Mine'), () => 'endTurn.end', order, (x) => !x.used);
+      this.word(buttonWord(t.anchors.Theirs, 'Theirs'), () => 'endTurn.enemy', order, (x) => x.used);
     } else if (k === STD_KEYS.yourTurn) {
       const t = this.screenParts('std:turn');
       this.word(t?.anchors.Bottom, () => 'turn.yours.bottom', 1);
       this.word(t?.anchors.Middle, () => 'turn.yours.middle', 2);
       this.word(t?.anchors.Top, () => 'turn.yours.top', 3);
     } else if (k === STD_KEYS.banner) {
+      this.darken(false);
       const t = this.screenParts('std:banner');
       this.word(t?.anchors.Title, () => 'mulligan.title');
       this.word(t?.anchors.Caption, () => 'mulligan.subtitle');
@@ -1667,6 +1671,7 @@ class StdScreenActor extends Actor {
       this.word(t?.anchors.PowersUberText, (x) => `fatigue.text.${String(Math.min(Math.max(x.tier, 1), 30))}`);
     } else if (k === STD_KEYS.end || k.startsWith(`${STD_KEYS.end}:`)) {
       const won = o.look === 'victory';
+      this.darken(true);
       const t = this.screenParts(won ? 'std:victory' : 'std:defeat');
       const bone = t?.anchors.HeroBone;
       // Our hero in the frame: the hero card without its gems and shadow.
@@ -1689,6 +1694,12 @@ class StdScreenActor extends Actor {
       for (const m of this.portraits) setMainTexture(m, art);
     }
     this.effect?.set(o.alpha);
+    if (this.veil) {
+      // It lies at its own height over the table, wherever the screen stands and however it pops up.
+      const [x, y, z] = STD.veil;
+      this.veil.mesh.matrix.copy(this.root.matrix).invert().multiply(new THREE.Matrix4().makeTranslation(x, y, z));
+      this.veil.set(o.alpha, false, x, z);
+    }
     for (const { w, key, on } of this.words) w.set(this.ctx, key(o), on(o));
   }
 }

@@ -407,11 +407,11 @@ export function snapshot(frame: BgFrame, ctx: FrameContext): SceneState {
  */
 export function probes(): Obj[] {
   const at: Vec3 = [-7.8, -20, -5];
-  // Bob's offers (side B) with a tier: their tier flags compile too.
+  // Bob's offers (side B) with a tier: their tier flags compile too. A long attack: the pill under it.
   const minion = (key: string, golden: boolean): Obj => ({
     ...blank(key, 'minion', at, 1), side: 'B', tier: 1, cardId: '', golden, taunt: true, shield: 1, reborn: true, poisonous: !golden,
     venomous: golden, windfury: true, stealth: true, frozen: true, deathrattle: true, splat: 1, splatValue: 1, summon: 1,
-    outline: 1,
+    outline: 1, attack: 100,
   });
   return [
     minion('probe:minion', false),

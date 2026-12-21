@@ -112,7 +112,7 @@ describe('preloading the next steps (AC14)', () => {
     expect(new Set(stub.requested)).toEqual(expected);
   });
 
-  it('hand cards preload the Manacost render in either interface language', () => {
+  it('hand cards preload the Manacost render in Russian, the pack\'s own in English', () => {
     const i = replay.steps.findIndex((s) => s.frame.cards.some((c) => c.zone === 'HAND'));
     const hand = replay.steps[i]?.frame.cards.find((c) => c.zone === 'HAND');
     const id = hand?.golden ? golden(hand.cardId) : hand?.cardId ?? '';
@@ -120,15 +120,28 @@ describe('preloading the next steps (AC14)', () => {
     expect(urls).toContain(manacostRenderUrl(id));
     expect(urls).toContain(artUrl(pack, 'TB_BaconShopBob'));
     expect(urls.every((u) => ['localhost', 'api.hs-manacost.ru'].includes(new URL(u).host))).toBe(true);
-    expect(textureUrls(steps.snapshot(i), pack, golden, 'en')).toContain(manacostRenderUrl(id));
+    const en = textureUrls(steps.snapshot(i), pack, golden, 'en');
+    expect(en).toContain(`http://localhost/replay-assets/build/renders/en/${id}.webp`);
+    expect(en.every((u) => new URL(u).host === 'localhost')).toBe(true);
   });
 
   it('the CDN is the fallback: a render the pack lists as missing, a pack built without renders', () => {
     expect(renderUrls(pack, 'BG_OTHER', 'ru')).toEqual([manacostRenderUrl('BG_OTHER'), 'http://localhost/replay-assets/build/renders/ru/BG_OTHER.webp', cdnRenderUrl('BG_OTHER')]);
     expect(renderUrls(pack, 'BG_NO_RENDER', 'ru')).toEqual([manacostRenderUrl('BG_NO_RENDER'), cdnRenderUrl('BG_NO_RENDER')]);
-    expect(renderUrls(pack, 'BG_NO_RENDER', 'en')[1]).toBe('http://localhost/replay-assets/build/renders/en/BG_NO_RENDER.webp');
     expect(renderUrls({ ...pack, renders: null }, 'BG_OTHER', 'ru')).toEqual([manacostRenderUrl('BG_OTHER'), cdnRenderUrl('BG_OTHER')]);
     expect(cdnRenderUrl('BG_OTHER')).toBe('https://cdn.hearthpulse.net/api/card-image/BG_OTHER/thumb.webp');
+  });
+
+  it('asks no public source for an English face: their renders are Russian', () => {
+    const file = 'http://localhost/replay-assets/build/renders/en/BG_OTHER.webp';
+    for (const premium of [0, 1, 2, 3]) expect(renderUrls(pack, 'BG_OTHER', 'en', premium)).toEqual([file]);
+    expect(renderUrls(pack, 'BG_OTHER', 'en', 0, true)).toEqual([file]);
+    // Not in the pack: no face rather than one in another language.
+    expect(renderUrls(pack, 'BG_PLACEHOLDER', 'en')).toEqual([]);
+    expect(renderUrls({ ...pack, renders: null }, 'BG_OTHER', 'en')).toEqual([]);
+    // The host's own server draws what it likes.
+    const cardImageBase = 'http://localhost/private/cards/';
+    expect(renderUrls({ ...pack, renders: null, cardImageBase }, 'BG_OTHER', 'en')).toEqual([`${cardImageBase}BG_OTHER/thumb.webp`]);
   });
 
   it('the API is first even with a pack manifest that lists only some renders', () => {

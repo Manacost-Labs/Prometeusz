@@ -76,6 +76,9 @@ await scene.show(1, { animate: true, speed: 2 });   // resolves when the step's 
   (`src/hit.ts`, sizes from the client meshes) through the game camera; the object nearest the camera wins. `hero`: a
   hero card (a hero, a leaderboard tile, an offered hero of the hero choice, Bob), never a render: the pack has none
   and the CDN's is the Constructed card (P4s); the scene draws the card of a hero or a tile itself (next), of the others none.
+  A Constructed hand card whose cost differs from the printed one also answers `cost` (`value`, `tone`, `type`,
+  `premium`), and `statArt` a picture of the client's mana gem (`gemPicture`: the hand's mesh drawn once off the screen): the preview
+  lays it with the live number over the render's gem.
 - `previewHero({ x, y } | null)`: the hero card of the hero under a point of the canvas (a leaderboard tile, our hero,
   the opponent's), drawn by the scene as the game pops it out under the cursor (recording 9:54): `Bacon_Leaderboard_Hero`
   with its frame, the name ribbon (the hero's name: the game writes the player's, which the file does not hold), the
@@ -85,6 +88,8 @@ await scene.show(1, { animate: true, speed: 2 });   // resolves when the step's 
   other previews (120 ms, from x0.9; at once under reduced motion), once the pictures of its words have loaded (300 ms
   at most), so name and numbers come with it. Null or a point over no hero takes it away.
   True while drawn; false in a pack without the actor: a hero gets no card render from the CDN (owner's bug, P4f).
+  In a Constructed game it draws the card of a minion, weapon, location or played hero that has no render in the
+  interface's language (English, `constructed/preview.ts`), with its live numbers; `cardAt` then answers `hero: true`.
 - `setReducedMotion(on)`: prefers-reduced-motion changed while playing. On, a running animation ends at its snapshot
   and every later step shows at once, idle effects stand still and marks appear without fading; off, steps animate
   again (`src/playback.ts`).
@@ -164,8 +169,11 @@ await scene.show(1, { animate: true, speed: 2 });   // resolves when the step's 
   the trinket medallion of the client (`Battlegrounds_InPlay_Trinket` ring, hero-power size) with the card's portrait.
   The recording has no trinket: the look is the client's medallion of the hero choice banner, not checked against a
   frame.
-- A stat number wider than its gem shrinks to `GEM_FIT` 0.58, as UberText fits its box (`m_Width` 0.45, the atlas
-  outline on top); set by the recording: "201" is 41 px of 1920x1080, three-digit neighbours do not run together.
+- A stat number wider than `GEM_FIT` (0.72) is set narrower, down to `GEM_CONDENSE` (0.85) of its width at full height,
+  and only then shrinks: "145" and "1,2k" stand as tall as "12". The client's box is narrower (0.58 with our atlas's
+  outline; "201" is 41 px of 1920x1080 in the recording), but there the late numbers were too small to read on a phone
+  (the audit's 15). A soft dark pill (`plateMaterial`) lies under a number of three signs and more, which reaches past its
+  gem over the art. Three-digit neighbours do not run together.
 - Damage splats are the client's prefabs from the section, no size or place of ours (P4n; owner on P4m's
   `2-cracks.png`): a minion's `Card_Play_Ally_DamageSplat`, a hero's `Card_Play_BG_Hero_DamageSplat` (template
   `heroSplat`; a pack without it draws the minion's). The star (`BloodSplat_mesh`) is relative to the prefab root, and the
@@ -335,14 +343,36 @@ card is gone, as in the game. A combat end right after the hero's own `Attack` s
 | `src/render/view.ts` | camera (Unity quaternion, Z mirrored at the root), boards, the leaderboard frame's glow, the gold coins, actor reconciliation, 16:9 letterbox, marks layer |
 | `src/scene.ts` | `createScene`, the clock, the texture cache and preloading |
 
-Full faces use `https://api.hs-manacost.ru/v1/renders/<id>/normal_512.webp` or the recorded golden,
-diamond or signature variant. A missing variant falls back to normal, then the localized pack and finally
-a CDN render where one exists. Portraits use the versioned crop or art URL from `/v1/cards/<id>`,
-then the pack's art or the existing type-specific crop for a retired card. A private image host opts out of
-public API requests. `isCardPicture` rejects square remote images presented as full cards. The bitmap decoder
-limits render width to 360 px and remote portrait width to 256 px. The shared cache holds up to 256 textures
-(AC14). While step `i` is shown the textures of steps `i+1..i+3` are requested. While a card's picture loads it
-shows the dark slot (one texture shared by all loading cards); when it arrives the scene is drawn again, also under
+Full faces (`renderUrls`) depend on the interface's language, so that one screen never mixes two:
+
+- Russian: `https://api.hs-manacost.ru/v1/renders/<id>/normal_512.webp` or the recorded golden, diamond or signature
+  variant. A missing variant falls back to normal, then the pack's `renders/ru` and finally a CDN render where one exists.
+- English: the pack's `renders/en` alone. The public renders are Russian only (`PUBLIC_RENDER_LANG`; checked 2026-12-22,
+  a `lang` or `locale` in the query changes nothing). The pack has them for Battlegrounds. A Constructed card is drawn by
+  `StdCardActor`: the client's frame, the pack's art and `standard/words/en`, which come ahead as a render does
+  (`look.asArt`, `look.words`). The card under the cursor is drawn the same way (`constructed/preview.ts`). A card with
+  neither gets the named stand-in, with its English name.
+- A host's own `cardImageBase` is asked in either language.
+
+`isCardPicture` rejects square remote images presented as full cards, and a CDN render
+with a blank portrait is refused too (`blankPixels`: the CDN draws a card it has no art of with a white oval).
+
+A portrait comes from the first source that gives one (`firstPortrait` in `src/manacost.ts`):
+
+1. the pack's `art/`, the client's own texture. A reprint without a picture of its own (`CORE_RLK_506`; 11 cards of
+   build 37.2) takes the art of the card it reprints (`constructedArt`, the names must match);
+2. for a card the pack does not know, the portrait cut out of the CDN's render by type (`artBox`);
+3. `images.art` of the card API (`/v1/cards/<id>`), looked up only now. It is a full art of any shape, up to 6 MB, so it is
+   put in the square the meshes expect (`portraitBox`, 512 px);
+4. the named stand-in: a bronze plate with the card's name. The same plate without a name is the slot while it loads.
+
+WebGL needs `Access-Control-Allow-Origin`. On 2026-12-22 `api.hs-manacost.ru`, `api.kolodahearthstone.com` and
+`cdn.hearthpulse.net` answered `*`; `d15f34w2p8l1cc.cloudfront.net` sent no such header, so it is not on the list of
+hosts. Its pictures (`images.crop`) were a deck list's strips of 243x64 anyway, not portraits.
+A private image host opts out of public API requests.
+
+The bitmap decoder limits render width to 360 px. The shared cache holds up to 256 textures (AC14). While step `i` is shown the textures of steps `i+1..i+3` are requested. While a card's picture loads it
+shows an empty slot (one texture shared by all loading cards); when it arrives the scene is drawn again, also under
 reduced motion. When a hand render fails, the scene copies a local portrait into the substitute card if one
 is available. A missing image otherwise shows the name or a question mark. Cards without a visible ID never
 trigger a lookup. The scene sends one `missing-art` event per card ID. Generated cards and portraits are
@@ -762,7 +792,10 @@ client's data:
 - **Discover, trinket, quest** (`Choice` step): the card renders in a row with the green line of a card to pick, the
   banner "Choose One" (`choice.banner`, at the board's bone `ChoiceBanner`) and Hide (`choice.hide`); at the pick what
   it gives (hand card, trinket) arrives; in the next step the others, the banner and Hide vanish within a frame and the
-  picked card stays 0.27 s, then goes into its hand card in 0.1 s.
+  picked card stays 0.27 s, then goes into its hand card in 0.1 s. Each card keeps its picture's proportions (Manacost's
+  renders are 512 x 691 and 512 x 705, the pack's 512 x 776). The green line is made of the picked picture's own alpha
+  (`render/halo.ts`): its outline grown by 0.17 of a unit, so it goes round the card evenly whatever its size and place in
+  the picture. It is made once, when the card is picked.
 - **Recruit sign** (`phase.banner`, `BaconTurnIndicator`): at the first tavern turn, the one the hero choice leaves
   into, it pops up from the light as its FSM tweens it (0.33 s), stays 0.3 s and shrinks away towards our row in 0.22 s (a fifth of
   its size, 12 px lower, then gone); hidden in every snapshot. The
@@ -845,7 +878,8 @@ target stood at the impact; without a target in the middle of the board. The cap
 at when the step turned it into another. Not done: a second target of one card, the arrow's growth from its source.
 
 The cards under the cursor: a Constructed hero is a card like any other (`cardAt` gives `hero: false`;
-`previewHero` draws nothing), the player shows its render.
+`previewHero` draws nothing), the player shows its render. In English there is no render, and the scene draws the card
+itself; a hero power and a starting hero have no hand card in the client's data, so they get none.
 
 Tests: `test/constructed.test.ts` (the table, hidden information, the mulligan, plays, Discover, deaths, the end, and
 `sceneAt(timeline, duration)` = `snapshot` on every step of the synthetic game and, with `HP_OWNER_REPLAYS`, of the
@@ -862,12 +896,38 @@ names the board and the cards came, and the kit then has `std:board` (a scene se
 
 | Piece | File | What it is |
 |---|---|---|
-| Templates | `constructed/recipes.ts` | `std:*` (`render/kit.ts` `StdTemplate`) cut out of the scene section as the Battlegrounds ones: `boards.standard` without what the code switches (decks, weapon sockets, corpse counters, the gryphon), the sockets, each deck's `DeckStates` relative to its zone wearing the card back, the hero and its attack gem, the hero power with its cost, weapon, location, secrets by class, quest, sigil, crystal and lock, the hidden card with the card back, the hand cards of every type (+ golden), Fatigue, Your Turn and the mulligan's banner laid on the table as their words are, the X, the victory and defeat screens where their prefab stands, the end turn button's two faces. Only a Constructed replay on the standard table asks for them (`neededTemplates(replay, std)`, `stdTemplatesOf`); neither Battlegrounds table is fetched then |
-| Places | `constructed/layout.ts` `STD` | the zones and bones of `BoardStandardGame` in the pack's `layout.json`: weapons `Zone_*_Weapon`, decks `Zone_*_Deck`, the opponent's hand `Zone_Opposing_Hand` with `code.hand.opponentScale`, our hand `Zone_Friendly_Hand` with `code.hand.scale` (the fan by `angleOfCards` and `arc`), the big card `BigCardPosition`, the crystals `ManaCrystalMgr`, the counters `ManaCounter_*`, the end turn button `EndTurnButton`, Fatigue `FatigueCardBone`, the banner `ChoiceBanner`; the camera is the client's as for Battlegrounds (`BoardCameras`). Marked калибровка (the client's code, no recording of the standard game): the fans' widths, the secrets' arc round the portrait (32° apart on the circle through the zone), the crystals' step (the recording's coins of the same rack, 0.33), the mulligan's row (335 px apart, 250 px wide, the hand card 1.92 wide at scale 1 by its render), Your Turn's size (its words ≈ 430 px), the deck's thickness thresholds (26 / 19 / 10 / 2 / 1) and the place of its count |
-| Snapshot | `constructed/standard.ts` | `snapshotStandard`: board `standard`, no gold. Heroes, hero powers (a used one `roll` 180: the client turns it over; its cost in `look`), weapons (`used`: sheathed outside its side's turn), minions and locations (`location`), secrets (`secret`, `look` its template: the card's class, the hero's for a card back; `QUEST`/`SIGIL` mechanics their own; a quest's progress in `attack` / `health`), decks (`deck`, its count in `attack`), our hand (`look` = `type|class|rarity|cost|elite`, `used` = playable in our turn), the mulligan's row with the banner and an X over each card sent back, the opponent's card backs, a Discover as hand cards, the card shown large at `BigCardPosition`, each side's mana (`mana`: available, this turn's crystals, locked, owed, `look` the temporary ones), the end turn button (`used`: their turn), Your Turn on our turn's start and the Fatigue card (unseen at rest), the end screen with our hero as last seen (no screen for a tie) |
-| Actors | `constructed/actors.ts` | `stdActor` (through `ActorContext.actor`, before the screens'): the hero, hero power, weapon (golden), location, secret, deck (one thickness by the count, the count over it), mana (both racks show up to ten crystals, spent ones dim, temporary ones purple, locked ones red and next turn's locks beside the row), full rendered hand and choice cards with live cost and stat overlays, a card back for hidden cards, the local class frame and text as a fallback, the screens (`cnScreen`) with the pack's word pictures |
+| Templates | `constructed/recipes.ts` | `std:*` (`render/kit.ts` `StdTemplate`) cut out of the scene section as the Battlegrounds ones: `boards.standard` without what the code switches (decks, corpse counters), the gryphon and `WeaponSocketMgr` (both below), each deck's `DeckStates` relative to its zone wearing the card back, the hero and its attack gem, the hero power with its cost, weapon, location, secrets by class, quest, sigil, crystal and lock, the hidden card with the card back, the hand cards of every type (+ golden), Fatigue, Your Turn and the mulligan's banner laid on the table as their words are, the X, the victory and defeat screens where their prefab stands, the end turn button's two faces. Only a Constructed replay on the standard table asks for them (`neededTemplates(replay, std)`, `stdTemplatesOf`); neither Battlegrounds table is fetched then |
+| Places | `constructed/layout.ts` `STD` | the zones and bones of `BoardStandardGame` in the pack's `layout.json`: weapons `Zone_*_Weapon`, decks `Zone_*_Deck`, the opponent's hand `Zone_Opposing_Hand` with `code.hand.opponentScale`, our hand `Zone_Friendly_Hand` with `code.hand.scale` (the fan by `angleOfCards` and `arc`), the big card `BigCardPosition`, the crystals `ManaCrystalMgr`, the counters `ManaCounter_*`, the end turn button `EndTurnButton`, Fatigue `FatigueCardBone`, the banner `ChoiceBanner`; the camera is the client's as for Battlegrounds (`BoardCameras`). Marked калибровка (the client's code, no recording of the standard game): the fans' widths, the secrets' arc round the portrait (32° apart on the circle through the zone), the crystals' step (the recording's coins of the same rack, 0.33), the size of the mulligan's cards (236 px, the hand card 1.92 wide at scale 1 by its render; they stand in equal shares of `StartingHandZone`), Your Turn's size (its words ≈ 430 px), the deck's thickness thresholds (26 / 19 / 10 / 2 / 1) and the place of its count |
+| Snapshot | `constructed/standard.ts` | `snapshotStandard`: board `standard`, no gold. Heroes, hero powers (a used one `roll` 180: the client turns it over; its cost in `look`), weapons (`used`: sheathed outside its side's turn), minions and locations (`location`), secrets (`secret`, `look` its template: the card's class, the hero's for a card back; `QUEST`/`SIGIL` mechanics their own; a quest's progress in `attack` / `health`), decks (`deck`, its count in `attack`), our hand (`look` = `type|class|rarity|cost|elite`, `used` = playable in our turn), the mulligan's row with the banner and an X over each card sent back, the opponent's card backs, a Discover as hand cards, the card shown large at `BigCardPosition`, each side's mana (`mana`, ours at the first crystal, the opponent's at `ManaCounter_Opposing`: available, this turn's crystals, locked, owed, `look` the temporary ones), the end turn button (`used`: their turn), Your Turn on our turn's start and the Fatigue card (unseen at rest), the end screen with our hero as last seen (no screen for a tie) |
+| Actors | `constructed/actors.ts` | `stdActor` (through `ActorContext.actor`, before the screens'): the hero, hero power (its mana gem and cost only on the face up), weapon (golden), location, secret, deck (one thickness by the count, the count over it), mana (our rack shows up to ten crystals, spent ones dim, temporary ones purple, locked ones red and next turn's locks beside the row; the opponent has the number alone: the client's `ManaCrystalMgr` is one row on our side, the board has no other rack, and `TooltipZones/EnemyManaRack` is as wide as the counter), full rendered hand and choice cards with live stat overlays and, for a changed cost, the client's `ManaGem` of the hand template with the live number, green below the card's own cost and red above (`constructed/cost-gem.ts`: the printed gem's place by the render's height, the card's type and finish), a card back for hidden cards, the local class frame and text as a fallback, the screens (`cnScreen`) with the pack's word pictures |
 | Animation | `constructed/choreo.ts` | the P4r choreography as it is; on the standard table also Your Turn and the Fatigue card in, held, out within their `TurnStart` (220 / 900 / 260 ms and 250 / 1000 ms, then gone in its smoke: калибровка), a drawn card from the deck object where it stands, the used hero power turning over (its `roll` tracked) |
 | Effects | `constructed/fx.ts` | `cnFxEvents` bound with `SceneFx.bindEvents`: an attack's impact by damage, divine shields, a minion's death and deathrattle, a weapon's, location's and hero's death, summons and our minion landing, a location coming, our cards out of the hand by type and the opponent's card back (`std.hand.out*`, `std.hidden.out*`), cards into a hand as they arrive (`std.hand.summon*`, `std.hidden.summon`), a secret revealed (`std.secret.banner.<class>`), each new crystal (`std.mana.spawn`), a minion's Zzz while it sleeps (`std.zzz`); `cnNeededEffects` the download set. A card's own play effect is not in the pack |
+
+**The table's own parts** (audit 7, 2026-12-22):
+
+- `WeaponSocketMgr` is not drawn. Its `PlaySurface_WepNone` / `WepBoth` are whole play surfaces with the same picture as
+  the board's own `STW_PlaySurfaceProjected` (which is on in the prefab), laid over it. All of its renderers are off in the
+  prefab, its sockets have no material and `WepFriendly` / `WepOpposing` no mesh, so the client cannot show them on this
+  board: a leftover of the first boards. Until then the scene drew one of the two by the weapons in play: dark slits
+  where the two surfaces cross round the end turn button, and a broken arc by a hero without a weapon.
+- The hay round the tower (`Hay_Mesh`, `Hero/Diffuse/Diffuse_Cutout`) is cut by its alpha at the material's `_Cutoff`
+  (0.634), blended One / OneMinusSrcAlpha with depth written (`shaders.json`; the program is not in the pack: допущение).
+  Drawn opaque it was the "black holes" of the nest; the tower under it is whole.
+- The gryphon stays out. Its prefab pose is in flight over the camera; the client's Animator seats it in the nest. For it
+  the pipeline must export, for `STW/Board_STW/STW_Gryphon_Animated`, the controller's idle clip without the curves whose
+  bones the prefab lacks (`scene.toml` has `animate = false` because `Screech 1` binds such), and `gryphon_mesh` baked in
+  that clip's first frame: the pack's mesh has no bone weights nor bind poses, so the scene cannot pose it itself.
+- The mulligan and the end screens stand over a veil (`screens/actors.ts` `Veil`, the Battlegrounds one: black 0.74 behind
+  the hero choice, grey 0.75 behind the end screen), part of the banner's or the end screen's actor, so it comes and goes
+  with it. The pack holds no value for either darkening of this table (the client's code does it): допущение by the
+  Battlegrounds recording. The veil lies at `STD.veil`, 4.7: over the board's tallest part (`Church_mesh`, 4.5), under
+  the end screens' lowest one (5.6). So the mulligan's cards stand at 5.0, and its banner too, moved along the camera's
+  ray through its bone `ChoiceBanner` (`raised`), which leaves its picture where it was.
+- The mulligan's row keeps to `StartingHandZone` (10 wide on the table, 530-1405 px): 3 or 4 equal shares. Before, the
+  cards were 335 px apart, wider than the zone: the last X lay on the deck and the last card on the end turn button.
+- The end turn button's words (`buttonWord`) lie on their face, in the middle of what the camera sees of it, at most 0.84
+  of its width. The prefab's node hangs over the face, which our view from the left moves right, and its box is 0.91 of
+  the face (0.97 for ENEMY TURN), which every word fills. They are drawn with the table, under the veil.
 
 The player passes `standard/text.<lang>.json` as `SceneOptions.standardText`; `ReplayScene.endScreen` says that the
 last step draws the victory or defeat screen (the player then leaves its result card out).
@@ -951,7 +1011,8 @@ Not done (P4t), and the data each needs:
   flat).
 - The hand cards' hover lift (left out by choice) and the card's own spells.
 
-Tests: `test/standard.test.ts` — the board, heroes, hero powers, decks, mana, the end turn button; card backs without
+Tests: `test/standard-table.test.ts` — the board's own parts, the hay's cutout, the opponent's mana, the veils, the
+mulligan's row and the button's words. `test/standard.test.ts` — the board, heroes, hero powers, decks, mana, the end turn button; card backs without
 ids and a secret's class; the mulligan's banner and X; Your Turn on our turn only; a hand card's look and glow; a used
 hero power turned over; the end screen; `sceneAt(timeline, duration)` = snapshot on every step of the synthetic game
 and, with `HP_OWNER_REPLAYS` (and `HP_ASSETS_DIR` for P2l's cards), of the owner's games with their effects; the

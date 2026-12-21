@@ -8,7 +8,8 @@ import { gunzipSync } from 'node:zlib';
 import { parseReplay, type CnReplay, type CnStep } from '@hearthpulse/hpr';
 import { describe, expect, it } from 'vitest';
 import { sceneAt, type Timeline } from '../src/choreo.ts';
-import { deckState, cardTextRuns, costGemPosition, costTone, manaCenter, liveCardText, doorPoseInto, locationDoor, planarUv, premiumOr, SECRET_BIRTH_CLIP, SECRET_SHEATH_CLIPS, secretBirthInto, secretSheathInto, SHEATH_CLIPS, STD_CLIP_INSTANCES, type DoorPose } from '../src/constructed/actors.ts';
+import { costTone } from '../src/constructed/cost-gem.ts';
+import { deckState, cardTextRuns, manaCenter, liveCardText, doorPoseInto, locationDoor, planarUv, premiumOr, SECRET_BIRTH_CLIP, SECRET_SHEATH_CLIPS, secretBirthInto, secretSheathInto, SHEATH_CLIPS, STD_CLIP_INSTANCES, type DoorPose } from '../src/constructed/actors.ts';
 import { choreographConstructed, CN_MS, FATIGUE_HIT } from '../src/constructed/choreo.ts';
 import type { Clip } from '../src/screens/clips.ts';
 import { makeMaterial, MASK_UV2_WORLD, type MatDef, type TexRef } from '../src/render/materials.ts';
@@ -22,9 +23,11 @@ import { cardLook, readLook, secretLook, sideSpell, STD_KEYS, stdLook, stdProbes
 import { crystalAt, manaOf } from '../src/constructed/mana.ts';
 import { STD, stdHandPlace } from '../src/constructed/layout.ts';
 import { ConstructedScenes, constructedContexts } from '../src/constructed/steps.ts';
+import { cardPreview, drawnPreview, PREVIEW_KEY } from '../src/constructed/preview.ts';
 import type { StdCardInfo, StdLook } from '../src/constructed/snapshot.ts';
 import type { Obj, SceneState } from '../src/model.ts';
 import { LAST_MS } from '../src/playback.ts';
+import { outline } from '../src/hit.ts';
 import { neededTemplates } from '../src/scene.ts';
 import { PAUSE } from '../src/timings.ts';
 
@@ -81,6 +84,39 @@ function invariant(replay: CnReplay, name: string, std: StdLook): number {
   return steps.count;
 }
 
+describe('a card drawn under the cursor (no render in the language)', () => {
+  const info: StdCardInfo = { type: 'MINION', cardClass: 'NEUTRAL', rarity: 'LEGENDARY', cost: 5, elite: true };
+  const at = (x: number, z: number, over: Partial<Obj> = {}): Obj => ({ ...blank('c5', 'minion', [x, 0.2, z], 1), side: 'L', cardId: 'EX1_116', attack: 9, health: 1, attackTone: 'buffed', ...over });
+
+  it('is drawn for what is in play and has a hand card, not for the hand, a Discover, a hero power or an unknown card', () => {
+    for (const kind of ['minion', 'weapon', 'location', 'hero'] as const) expect(drawnPreview({ kind, cardId: 'A' }, info)).toBe(true);
+    for (const kind of ['hand', 'choice', 'heroPower', 'secret'] as const) expect(drawnPreview({ kind, cardId: 'A' }, info)).toBe(false);
+    expect(drawnPreview({ kind: 'minion', cardId: '' }, info)).toBe(false);
+    expect(drawnPreview({ kind: 'minion', cardId: 'A' }, undefined)).toBe(false);
+    // The hero a game starts with has no cost: it is no card of the hand.
+    expect(drawnPreview({ kind: 'hero', cardId: 'HERO_01' }, look.card('HERO_01'))).toBe(false);
+  });
+
+  it('stands beside its object inside the frame, with the live numbers and its own look', () => {
+    for (const [x, z] of [[-12.5, -5], [-7.75, -9], [-3, -1]] as const) {
+      const o = at(x, z);
+      const card = cardPreview(o, info);
+      expect(card).toMatchObject({ kind: 'choice', key: PREVIEW_KEY, cardId: 'EX1_116', attack: 9, attackTone: 'buffed', alpha: 1, used: false });
+      expect(readLook(card.look)).toMatchObject({ type: 'MINION', cost: 5, elite: true });
+      const [l, t, r, b] = outline(card, 1920, 1080);
+      expect(Math.min(l, t)).toBeGreaterThanOrEqual(0);
+      expect(r).toBeLessThanOrEqual(1920);
+      expect(b).toBeLessThanOrEqual(1080);
+      const [ol, , or] = outline(o, 1920, 1080);
+      expect(l >= or || r <= ol).toBe(true);
+    }
+  });
+
+  it('a card of several classes has a frame: the neutral one', () => {
+    expect(stdLook({ CATA_190h: { type: 'HERO', cost: 10 } }).card('CATA_190h')?.cardClass).toBe('NEUTRAL');
+  });
+});
+
 describe('a Constructed game on P2l\'s table', () => {
   const steps = new ConstructedScenes(game, undefined, look);
   const kinds = game.steps.map(s => s.frame.kind);
@@ -120,14 +156,6 @@ describe('a Constructed game on P2l\'s table', () => {
       expect(cnFxEvents(scenes.timeline(i), draw(value), i).find(e => e.effect === 'std.fatigue.death')).toBeDefined();
     }
     expect(scenes.contexts[3]?.fatigue).toBeUndefined();
-  });
-
-  it('covers the printed cost on a discounted BE_017 and on shorter premium renders', () => {
-    const [x, z] = costGemPosition(360, 546);
-    expect(x).toBeCloseTo(-0.645);
-    expect(z).toBeCloseTo(0.836);
-    expect(costGemPosition(512, 725)[1]).toBeCloseTo(1.01);
-    expect(costGemPosition(512, 715)[1]).toBeCloseTo(0.873);
   });
 
   it('centres both halves of a mana lock even with an offset pivot', () => {
@@ -202,13 +230,6 @@ describe('a Constructed game on P2l\'s table', () => {
     const theirs = game.steps.findIndex(s => s.frame.kind === 'TurnStart' && s.frame.active === 'O');
     expect(steps.snapshot(theirs).objects[STD_KEYS.endTurn]?.used).toBe(true);
     expect(steps.snapshot(theirs).objects[STD_KEYS.yourTurn]).toBeUndefined();
-    // The mulligan's row stands over the button: no word on it then, and only then.
-    const mulligan = game.steps.findIndex(s => s.frame.kind === 'Mulligan' && s.frame.mulligan);
-    expect(mulligan).toBeGreaterThanOrEqual(0);
-    expect(steps.snapshot(mulligan).objects[STD_KEYS.endTurn]?.look).toBe('covered');
-    expect(steps.snapshot(ours).objects[STD_KEYS.endTurn]?.look).not.toBe('covered');
-    const end = game.steps.findIndex(s => s.frame.kind === 'End');
-    if (end >= 0 && steps.snapshot(end).objects[STD_KEYS.end]) expect(steps.snapshot(end).objects[STD_KEYS.endTurn]?.look).toBe('covered');
   });
 
   it('a hand card carries its type, class, rarity and cost; a playable one glows in our turn', () => {
@@ -242,7 +263,7 @@ describe('a Constructed game on P2l\'s table', () => {
 
   it('the templates: the board, its actors and the warm-up\'s, no Battlegrounds table', () => {
     const want = [...neededTemplates(game, look)];
-    expect(want).toEqual(expect.arrayContaining(['std:board', 'std:sockets', 'std:endTurn', 'std:hero', 'std:heroPower', 'std:deck:L', 'std:deck:O', 'std:mana', 'std:hidden', 'std:hand:minion', 'std:victory', 'minion']));
+    expect(want).toEqual(expect.arrayContaining(['std:board', 'std:endTurn', 'std:hero', 'std:heroPower', 'std:deck:L', 'std:deck:O', 'std:mana', 'std:hidden', 'std:hand:minion', 'std:victory', 'minion']));
     expect(want).not.toContain('coin');
     for (const p of stdProbes()) {
       if (!effectVisual(p)) expect(stdTemplatesOf(p).length, p.key).toBeGreaterThan(0);

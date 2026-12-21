@@ -94,11 +94,15 @@ export class Digits {
 
   /**
    * Quads of `text` in the XY plane, the glyphs' box centered on the origin, one em = `em` units high, at most
-   * `maxWidth` units wide (a longer number shrinks to fit its gem). Writes into `geo` so a changing number reuses
-   * its geometry.
+   * `maxWidth` units wide: a longer number is set narrower first, down to `condense` of its width at full height, and
+   * only past that shrinks whole. Writes into `geo` so a changing number reuses its geometry.
    */
-  layout(text: string, em: number, geo: THREE.BufferGeometry, maxWidth = Infinity): void {
-    this.write(text, geo, (ink) => Math.min(em / this.font.lineHeight, ink > 0 ? maxWidth / ink : Infinity));
+  layout(text: string, em: number, geo: THREE.BufferGeometry, maxWidth = Infinity, condense = 1): void {
+    const full = em / this.font.lineHeight;
+    this.write(text, geo, (ink) => {
+      const x = Math.min(full, ink > 0 ? maxWidth / ink : Infinity);
+      return [x, Math.min(full, x / condense)];
+    });
   }
 
   /**
@@ -110,11 +114,12 @@ export class Digits {
     const px = font.size !== undefined && font.size > 0 ? font.size : font.lineHeight;
     let advance = 0;
     for (const ch of text) advance += font.glyphs.get(ch)?.adv ?? 0;
-    this.write(text, geo, () => Math.min(em / px, advance > 0 ? box / advance : Infinity));
+    const k = Math.min(em / px, advance > 0 ? box / advance : Infinity);
+    this.write(text, geo, () => [k, k]);
   }
 
-  /** Writes the quads of `text` centred on the origin at `scale(ink width)` units per atlas pixel. */
-  private write(text: string, geo: THREE.BufferGeometry, scale: (ink: number) => number): void {
+  /** Writes the quads of `text` centred on the origin at `scale(ink width)` units per atlas pixel, across and up. */
+  private write(text: string, geo: THREE.BufferGeometry, scale: (ink: number) => readonly [number, number]): void {
     const { font } = this;
     // Digits and ASCII signs only: one UTF-16 unit per glyph.
     const glyphs = text.split('').map((ch) => font.glyphs.get(ch)).filter((g): g is Glyph => g !== undefined);
@@ -131,7 +136,7 @@ export class Digits {
       bottom = Math.max(bottom, g.yo + g.h);
     }
     const ink = glyphs.length ? right - left : 0;
-    const k = scale(ink);
+    const [k, ky] = scale(ink);
     const midY = glyphs.length ? (top + bottom) / 2 : 0;
     const pos = new Float32Array(glyphs.length * 12);
     const uv = new Float32Array(glyphs.length * 8);
@@ -140,8 +145,8 @@ export class Digits {
     glyphs.forEach((g, i) => {
       const x0 = (pen + g.xo) * k;
       const x1 = x0 + g.w * k;
-      const y0 = -(g.yo - midY) * k;
-      const y1 = y0 - g.h * k;
+      const y0 = -(g.yo - midY) * ky;
+      const y1 = y0 - g.h * ky;
       pos.set([x0, y0, 0, x1, y0, 0, x1, y1, 0, x0, y1, 0], i * 12);
       const u0 = g.x / font.scaleW;
       const u1 = (g.x + g.w) / font.scaleW;
@@ -156,6 +161,24 @@ export class Digits {
     geo.setIndex(new THREE.BufferAttribute(idx, 1));
     geo.computeBoundingSphere();
   }
+}
+
+/**
+ * A soft dark pill under a number that reaches past its gem: over a card's art and frame the outline alone does not hold
+ * the tinted digits together at a phone's size.
+ */
+export function plateMaterial(fade: { value: number }, lift = 0): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    uniforms: { uFade: fade, aspect: { value: 1 }, lift: { value: lift } },
+    vertexShader: VERT,
+    fragmentShader: /* glsl */ `
+uniform float uFade; uniform float aspect; varying vec2 vUv;
+void main(){ vec2 p = (vUv - 0.5) * vec2(2.0 * aspect, 2.0); p.x = max(abs(p.x) - aspect + 1.0, 0.0);
+  gl_FragColor = vec4(0.05, 0.03, 0.02, 0.72 * (1.0 - smoothstep(0.45, 1.0, length(p))) * uFade); }`,
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
 }
 
 /** The fallback atlas: white digits with a dark outline drawn by the browser (no file of the client). */

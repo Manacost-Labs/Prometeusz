@@ -282,8 +282,6 @@ export class SceneView {
   private readonly tableLight: TableLight | null;
   private readonly ambient: Record<'combat' | 'tavern', THREE.Vector3 | null>;
   private appearance: Appearance | undefined;
-  /** P2l's table (P4t): `WeaponSocketMgr`'s decorations, none or both sockets by the weapons in play. */
-  private readonly sockets: { none: THREE.Object3D[]; both: THREE.Object3D[] };
   /** The combat table's back plates of the sockets (`plateShown`). */
   private readonly plates: THREE.Object3D[];
   /** The leaderboard frame's glow (`Bacon_Leaderboard_Frame_glow`), over either board; its fade is the state's glow. */
@@ -361,12 +359,6 @@ export class SceneView {
       combat: boardGroup(ctx.kit.boards.combat, ctx.lazy?.(boardTextures('combat')) ?? ctx),
       standard: boardGroup(ctx.kit.templates['std:board']?.parts ?? [], standardCtx),
     };
-    const sockets = boardGroup(ctx.kit.templates['std:sockets']?.parts ?? [], standardCtx);
-    this.sockets = {
-      none: sockets.children.filter((m) => m.name.endsWith('PlaySurface_WepNone')),
-      both: sockets.children.filter((m) => !m.name.endsWith('PlaySurface_WepNone')),
-    };
-    this.boards.standard.add(sockets);
     this.boards.standard.visible = false;
     this.root.add(this.boards.tavern, this.boards.combat, this.boards.standard);
     this.plates = this.boards.combat.children.filter((m) => m.userData.socket !== undefined);
@@ -477,6 +469,25 @@ export class SceneView {
 
   add(object: THREE.Object3D): void {
     this.root.add(object);
+  }
+
+  /** A small scene of its own, drawn off the table's canvas on a clear ground: its RGBA pixels, bottom row first. */
+  pixels(scene: THREE.Scene, camera: THREE.Camera, w: number, h: number): Uint8Array {
+    const r = this.renderer;
+    const target = new THREE.WebGLRenderTarget(w, h, { samples: 4 });
+    const before = r.getRenderTarget();
+    const colour = r.getClearColor(new THREE.Color());
+    const alpha = r.getClearAlpha();
+    const px = new Uint8Array(w * h * 4);
+    r.setRenderTarget(target);
+    r.setClearColor(0x000000, 0);
+    r.clear();
+    r.render(scene, camera);
+    r.readRenderTargetPixels(target, 0, 0, w, h, px);
+    r.setClearColor(colour, alpha);
+    r.setRenderTarget(before);
+    target.dispose();
+    return px;
   }
 
   /**
@@ -617,7 +628,6 @@ export class SceneView {
     this.glowFx.fade.value = state.glow * GLOW_LEVEL;
     const seen = this.seen;
     seen.clear();
-    let weapons = false;
     for (const key in state.objects) {
       const o = over?.key === key ? over : state.objects[key] as Obj;
       if (key === KEYS.corners) {
@@ -627,12 +637,8 @@ export class SceneView {
           continue;
         }
       }
-      if (o.kind === 'weapon' && o.alpha > 0.001) weapons = true;
       this.put(o);
     }
-    // A weapon in play opens its socket in the table (the client's `WeaponSocketMgr`: both shown, калибровка).
-    for (const m of this.sockets.none) m.visible = !weapons;
-    for (const m of this.sockets.both) m.visible = weapons;
     if (over && !seen.has(over.key)) this.put(over);
     for (const [key, a] of this.actors) {
       if (!seen.has(key)) {

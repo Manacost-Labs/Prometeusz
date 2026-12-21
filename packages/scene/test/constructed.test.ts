@@ -8,7 +8,8 @@ import { describe, expect, it } from 'vitest';
 import { sceneAt } from '../src/choreo.ts';
 import { ART_MARK, artBox, cdnArtUrl, constructedPack, standardArt, standardBook, standardCardsFile, type StandardCards } from '../src/constructed/looks.ts';
 import { CN_KEYS } from '../src/constructed/snapshot.ts';
-import { CARD_IMAGE_BASE } from '../src/pack.ts';
+import { CARD_IMAGE_BASE, reprints } from '../src/pack.ts';
+import { constructedArt } from '../src/scene.ts';
 import { ConstructedScenes } from '../src/constructed/steps.ts';
 import { project } from '../src/layout.ts';
 import type { Obj, SceneState } from '../src/model.ts';
@@ -174,6 +175,25 @@ describe('the Constructed cards and the pack (constructed/looks.ts)', () => {
     expect(tex.artOf?.('CS2_106')).toBe(`${CARD_IMAGE_BASE}CS2_106/thumb.webp${ART_MARK}WEAPON`);
     // The CDN has only a placeholder: the stand-in, no request.
     expect(tex.artMissing.has('NO_CDN')).toBe(true);
+  });
+
+  it('a reprint without a picture of its own takes the art of the card it reprints, by its name', () => {
+    expect(reprints('CORE_RLK_506')).toEqual(['RLK_506']);
+    expect(reprints('CORE_VAN_EX1_563')).toEqual(['VAN_EX1_563', 'EX1_563']);
+    expect(reprints('Core_SW_084')).toEqual(['SW_084']);
+    expect([reprints('RLK_506'), reprints('CORE_'), reprints('')]).toEqual([[], [], []]);
+    const cards: StandardCards = {
+      RLK_506: { name: { en: 'Boneguard Commander' }, art: 'RLK_506' }, CORE_RLK_506: { name: { en: 'Boneguard Commander' }, art: null },
+      CORE_OWN: { name: { en: 'Own' }, art: 'CORE_OWN' }, OWN: { name: { en: 'Own' }, art: 'OWN' },
+      AB_1: { name: { en: 'One card' }, art: 'AB_1' }, CORE_AB_1: { name: { en: 'Another card' }, art: null },
+      EX1_563: { name: { en: 'Malygos' }, art: 'EX1_563' }, VAN_EX1_563: { name: { en: 'Malygos' }, art: null },
+    };
+    expect(constructedArt(cards, 'CORE_RLK_506')).toBe('RLK_506');
+    expect(constructedArt(cards, 'CORE_OWN')).toBe('CORE_OWN');
+    expect(constructedArt(cards, 'CORE_AB_1')).toBeNull();
+    // A reprint newer than the pack: not among its cards.
+    expect(constructedArt(cards, 'CORE_VAN_EX1_563')).toBe('EX1_563');
+    expect(constructedArt(cards, 'CORE_toString')).toBeNull();
   });
 
   it('a Battlegrounds card of the pack keeps its art (alias) and render', () => {

@@ -211,17 +211,22 @@ export class CardTextures<T> {
   render(cardId: string, premium = 0): T {
     if (!cardId) return this.slot(true);
     if (!validCardId(cardId)) return this.missing(cardId, true);
-    const key = `${cardId}|${String(premium)}`;
-    let chain = this.renderChains.get(key);
-    if (chain === undefined) this.renderChains.set(key, (chain = this.hooks.renderUrls(cardId, premium)));
+    const chain = this.chain(cardId, premium);
     const url = chain.find((u) => !this.hooks.cache.hasFailed(u));
     if (url === undefined) return this.missing(cardId, true);
     return this.texture(url, cardId, true, url === chain[chain.length - 1]);
   }
 
+  /** No source has the card's render, or there is none to ask (a language without public renders). */
   renderFailed(cardId: string, premium: number): boolean {
-    const chain = this.renderChains.get(`${cardId}|${String(premium)}`);
-    return !!chain && chain.every((url) => this.hooks.cache.hasFailed(url));
+    return validCardId(cardId) && this.chain(cardId, premium).every((url) => this.hooks.cache.hasFailed(url));
+  }
+
+  private chain(cardId: string, premium: number): readonly string[] {
+    const key = `${cardId}|${String(premium)}`;
+    let chain = this.renderChains.get(key);
+    if (chain === undefined) this.renderChains.set(key, (chain = this.hooks.renderUrls(cardId, premium)));
+    return chain;
   }
 
   /**

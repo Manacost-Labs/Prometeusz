@@ -63,10 +63,11 @@ describe('where the picture comes from (P2c)', () => {
     ]);
   });
 
-  it("the API face first, then the pack in the interface language and CDN", () => {
+  it("in Russian the API face first, then the pack and the CDN; in English the pack alone (the others are Russian)", () => {
     expect(previewSources('BG21_001', pack, 'ru', cdn)).toEqual([
       manacostRenderUrl('BG21_001'), '/replay-assets/37.2.0.258741/renders/ru/BG21_001.webp', `${cdn}BG21_001/full.webp`]);
-    expect(previewSources('BG21_001', pack, 'en', cdn)[1]).toBe('/replay-assets/37.2.0.258741/renders/en/BG21_001.webp');
+    expect(previewSources('BG21_001', pack, 'en', cdn)).toEqual(['/replay-assets/37.2.0.258741/renders/en/BG21_001.webp']);
+    expect(previewSources('EX1_116', { ...pack, renders: null }, 'en', cdn)).toEqual([]);
   });
 
   it('the API and CDN for a card the pack lacks, a pack without renders or a render pattern out of the pack', () => {
@@ -80,7 +81,7 @@ describe('where the picture comes from (P2c)', () => {
 
   it('skip the CDN placeholder while retaining the API', () => {
     expect(previewSources('BG_BLANK', pack, 'ru', cdn)).toEqual([manacostRenderUrl('BG_BLANK')]);
-    expect(previewSources('BG_BLANK', pack, 'en', cdn)).toEqual([manacostRenderUrl('BG_BLANK'), '/replay-assets/37.2.0.258741/renders/en/BG_BLANK.webp']);
+    expect(previewSources('BG_BLANK', pack, 'en', cdn)).toEqual(['/replay-assets/37.2.0.258741/renders/en/BG_BLANK.webp']);
   });
 
   it("the preview takes the picture's own proportions: a pack render is 512×776", () => {
