@@ -3,7 +3,7 @@
 // Constructed replay of a pack with `boards.standard` asks for them (`neededTemplates`); a pack without them (P2k)
 // draws the stand-ins of P4r.
 import * as THREE from 'three';
-import type { Part, RuneSlot, StdTemplate, Template } from '../render/kit.ts';
+import type { Part, RuneSlot, StdTemplate, Template, UberLabel } from '../render/kit.ts';
 import type { MatDef } from '../render/materials.ts';
 import type { FsmDoc, Pose, SecBehaviour, SecInstance, SecScene } from '../render/section.ts';
 
@@ -32,6 +32,7 @@ export interface Helpers {
   anchors(inst: SecInstance, names?: Readonly<Record<string, string>>): Record<string, THREE.Matrix4>;
   hierarchy(inst: SecInstance, keepRoot: boolean, poses?: Readonly<Record<string, Pose>>): THREE.Matrix4[];
   spellPose(spell: SecInstance, fsm: FsmDoc | null): { poses: Record<string, Pose>; show: Set<string> };
+  uberLabel(inst: SecInstance, end?: string): UberLabel | null;
 }
 
 type Recipe = (s: SecScene, l: Loaded, fsm: FsmDoc | null) => Template | null;
@@ -40,7 +41,7 @@ type Recipe = (s: SecScene, l: Loaded, fsm: FsmDoc | null) => Template | null;
 const TEXTS = {
   AttackUberText: '/AttackUberText', HealthUberText: '/HealthUberText', CostUberText: '/CostUberText',
   NameUberText: '/NameUberText', PowersUberText: '/PowersUberText', NameBanner: '/NameBanner_mesh',
-  Description: '/Description_mesh', SecretText: '/SecretText', QuestText: '/Quest_Text',
+  Description: '/Description_mesh', QuestText: '/Quest_Text',
   // A quest's "x/y" as its progress rises (`QuestController.m_ProgressText`, under `FX_Quest_Trigger`).
   QuestProgress: '/Quest_Progress_Text',
 } as const;
@@ -73,6 +74,16 @@ export function handDragon(parts: Part[]): Part[] {
   const banner = parts.find((p) => p.name.endsWith('/NameBanner_mesh'))?.mats[0];
   if (!banner) return parts;
   return parts.map((p) => (p.name.endsWith('/Unique_Ally_Dragon') ? { ...p, mats: p.mats.map(() => banner) } : p));
+}
+/**
+ * The golden location's frame draws from the location's gold atlas (`Card_Location_InPlay_Premium_Mat`, its filigree's
+ * and dragon's). The prefab lists the golden minion's frame for it (`GenFX_Card_InPlay_AllyFrameGold`), whose atlas has
+ * an oval frame where this mesh's UVs lie: black and yellow blotches.
+ */
+export function locationFrame(parts: Part[]): Part[] {
+  const gold = parts.find((p) => p.name.endsWith('/SL_Filagree_Location_InPlay_Mesh'))?.mats[0];
+  if (!gold) return parts;
+  return parts.map((p) => (p.name.endsWith(`${LOCATION_FRAME}/Mesh`) ? { ...p, mats: p.mats.map((m, k) => (k === 1 ? gold : m)) } : p));
 }
 
 /**
@@ -211,7 +222,9 @@ export function stdRecipes(h: Helpers): Record<StdTemplate, Recipe> {
     // `SecretNode`: the node its birth clip moves (`StdSecretActor`).
     if (list.length === 0) return null;
     const quads = h.parts(a, l, { show: new Set(SECRET_BIRTH_QUADS), only: SECRET_BIRTH_QUADS });
+    const label = h.uberLabel(a, '/SecretText');
     return {
+      ...(label && { label }),
       parts: [...list, ...quads],
       anchors: h.anchors(a, {
         ...TEXTS, SecretNode: '/RootObject/Card_InPlay_Secret', Root: '/RootObject', FX_Flash_Quad: '/FX_Flash_Quad', FX_Rune_Quad: '/FX_Rune_Quad',
@@ -219,7 +232,7 @@ export function stdRecipes(h: Helpers): Record<StdTemplate, Recipe> {
     };
   });
   const location = (key: string, golden: boolean): Recipe => actor(key, (a, _s, l) => ({
-    parts: h.parts(a, l, { show: LOCATION_SHOWN, golden }),
+    parts: locationFrame(h.parts(a, l, { show: LOCATION_SHOWN, golden })),
     anchors: h.anchors(a, { ...TEXTS, [LOCATION_FRAME]: LOCATION_FRAME, ...Object.fromEntries(LOCATION_PIVOTS.map((p) => [p, p])) }),
   }));
   const hand = (kind: (typeof HANDS)[number], premium: boolean): Recipe => actor(`std.hand.${kind}${premium ? '.premium' : ''}`, (a, _s, l) => {

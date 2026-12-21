@@ -1,5 +1,6 @@
 import type { DuosSide } from '@hearthpulse/hpr';
 import { sceneAt, type Timeline } from './choreo.ts';
+import { aimAlpha } from './constructed/aim.ts';
 import type { Mark } from './marks.ts';
 import type { SceneState } from './model.ts';
 import type { SceneSteps } from './scene.ts';
@@ -31,6 +32,8 @@ export class Playback {
   private closing = false;
   private marksSince = 0;
   private reduced: boolean;
+  /** The moment of a step `seek` shows (the dev page, the shots). */
+  private sought: { tl: Timeline; t: number } | null = null;
   private readonly steps: SceneSteps;
   private readonly now: () => number;
 
@@ -64,6 +67,19 @@ export class Playback {
     if (!on || this.anim) return 0;
     return this.reduced ? 1 : Math.min(1, (this.now() - this.marksSince) / PART.marksIn);
   }
+
+  /** The marks of the frame: what a targeted play aims at while its step plays, else our step marks when they are `on`. */
+  overlay(on: boolean): { marks: readonly Mark[]; alpha: number } {
+    const at = this.playing ?? this.sought;
+    const alpha = at ? aimAlpha(at.tl.aim, at.t) : 0;
+    const o = this.over;
+    o.marks = alpha > 0 && at?.tl.aim ? at.tl.aim.marks : this.marks;
+    o.alpha = alpha > 0 ? alpha : this.marksAlpha(on);
+    return o;
+  }
+
+  /** The row `overlay` hands out, rewritten every frame. */
+  private readonly over: { marks: readonly Mark[]; alpha: number } = { marks: [], alpha: 0 };
 
   show(i: number, animate: boolean, speed: number, focus?: DuosSide): Promise<void> {
     const before = this.ended;
@@ -102,6 +118,7 @@ export class Playback {
 
   /** Brings a running animation to the snapshot of its step and resolves its `show`. */
   finish(): void {
+    this.sought = null;
     if (!this.anim) return;
     const { done, step } = this.anim;
     this.state = this.steps.snapshot(step);
@@ -208,6 +225,7 @@ export class Playback {
     this.closing = false;
     const tl = played ? this.steps.chained(i) : this.steps.timeline(i);
     this.state = t >= tl.duration ? this.steps.snapshot(i) : sceneAt(tl, t);
+    this.sought = t < tl.duration ? { tl, t } : null;
     this.marks = this.marksFor(i);
     this.dirty = true;
   }
