@@ -34,23 +34,24 @@ export interface Picture {
 /**
  * The first source that decodes into a card within one budget for all of them. The next source is asked once the one
  * before it fails, or beside it after `NEXT_SOURCE_MS`: a site that does not answer must not keep the pack's own
- * picture away. The CDN's bare art is skipped. Null when none decodes in time, or when `wanted` turns false.
+ * picture away. The CDN's bare art is skipped. Null when no source has a card, or when `wanted` turns false; 'late' when
+ * the budget ran out with a source still on its way.
  */
 export function firstPicture<P extends Picture>(sources: readonly string[], make: (src: string) => P,
-  isCard: (src: string, picture: P) => boolean, budgetMs: number, wanted: () => boolean): Promise<P | null> {
+  isCard: (src: string, picture: P) => boolean, budgetMs: number, wanted: () => boolean): Promise<P | 'late' | null> {
   return new Promise(resolve => {
     let next = 0;
     let open = 0;
     let done = false;
     let ahead: ReturnType<typeof setTimeout> | undefined;
-    const finish = (picture: P | null): void => {
+    const finish = (picture: P | 'late' | null): void => {
       if (done) return;
       done = true;
       clearTimeout(ahead);
       clearTimeout(end);
       resolve(picture);
     };
-    const end = setTimeout(() => { finish(null); }, budgetMs);
+    const end = setTimeout(() => { finish('late'); }, budgetMs);
     const ask = (): void => {
       clearTimeout(ahead);
       if (done) return;
@@ -119,6 +120,10 @@ export class HoverPreview {
   private hero = '';
   private pending: ReturnType<typeof setTimeout> | undefined;
   private wanted = '';
+  /** The step is on the table (`PlaybackState.shown`). */
+  private shown = true;
+  /** The pointer moved over a step that was not on the table yet: it is looked at again once it is. */
+  private moved = false;
   private readonly doc: Document;
   /** Where previews are laid: the player's root, so one may cover the panel but never leaves the player. */
   private readonly layer: HTMLElement;
@@ -139,8 +144,8 @@ export class HoverPreview {
     this.sources = sources;
     this.cardImageBase = cardImageBase;
     canvas.addEventListener('pointermove', this.onMove);
-    canvas.addEventListener('pointerleave', this.hide);
-    doc.defaultView?.addEventListener('blur', this.hide);
+    canvas.addEventListener('pointerleave', this.leave);
+    doc.defaultView?.addEventListener('blur', this.leave);
   }
 
   /** The table moved: another card (or none) under the pointer takes the preview away; its own card it follows. */
@@ -159,17 +164,39 @@ export class HoverPreview {
     else this.place(this.current, spot);
   }
 
+  /**
+   * Whether the step is on the table. The step's number comes before its table, which waits for textures: a pointer
+   * that moved in between met the table before it, so once the step is shown it is looked at again. A pointer that
+   * rested all along is not, or previews would pop up by themselves during playback.
+   */
+  setShown(shown: boolean): void {
+    if (shown === this.shown) return;
+    this.shown = shown;
+    if (!shown) return;
+    this.refresh();
+    if (!this.moved) return;
+    this.moved = false;
+    this.look();
+  }
+
   dispose(): void {
     this.canvas.removeEventListener('pointermove', this.onMove);
-    this.canvas.removeEventListener('pointerleave', this.hide);
-    this.doc.defaultView?.removeEventListener('blur', this.hide);
-    this.hide();
+    this.canvas.removeEventListener('pointerleave', this.leave);
+    this.doc.defaultView?.removeEventListener('blur', this.leave);
+    this.leave();
   }
 
   private readonly onMove = (e: PointerEvent): void => {
     if (e.pointerType !== 'mouse') return;
     const box = this.canvas.getBoundingClientRect();
     this.pointer = { x: e.clientX - box.left, y: e.clientY - box.top };
+    this.moved = !this.shown;
+    this.look();
+  };
+
+  /** The card under the pointer gets its preview, none takes it away. */
+  private look(): void {
+    if (!this.pointer) return;
     const pick = validSpot(this.scene.cardAt(this.pointer.x, this.pointer.y));
     if (!pick) {
       this.hide();
@@ -189,7 +216,7 @@ export class HoverPreview {
     // A preview already on screen switches at once; the first one waits a moment.
     const delay = this.current || this.hero ? 0 : DELAY_MS;
     this.pending = setTimeout(() => { if (pick.hero) this.showHero(pick); else void this.show(pick); }, delay);
-  };
+  }
 
   /**
    * A hero's card is the scene's own (`Bacon_Leaderboard_Hero`, owner's bug P4f): never a card render, which for a
@@ -203,18 +230,27 @@ export class HoverPreview {
 
   private async show(pick: CardSpot): Promise<void> {
     const key = previewKey(pick);
-    const img = await firstPicture(this.sources(pick.cardId, pick.premium), src => this.image(src),
+    const found = await firstPicture(this.sources(pick.cardId, pick.premium), src => this.image(src),
       (src, picture) => isCardPicture(src, picture.naturalWidth, picture.naturalHeight, this.cardImageBase),
       DECODE_MS, () => this.wanted === key);
+    const img = found === 'late' ? null : found;
     const stats = img ? await this.stats(pick, img) : null;
     if (this.wanted !== key) return;
     // A card without a picture still takes a hero's card away (review P4f m5).
     this.hideHero();
+    // A picture that was only late is asked for again when the pointer moves on the card.
+    if (found === 'late') this.wanted = '';
     if (!img) return;
 
+    // The table may have moved while the picture came: beside the card as it is now, or not at all.
+    const now = this.pointer ? validSpot(this.scene.cardAt(this.pointer.x, this.pointer.y)) : null;
+    if (!now || previewKey(now) !== key) {
+      this.hide();
+      return;
+    }
     this.fadeOut();
     const current = { cardId: key, img, stats };
-    this.place(current, pick);
+    this.place(current, now);
     this.layer.append(img);
     if (stats) this.layer.append(stats);
     this.current = current;
@@ -286,6 +322,11 @@ export class HoverPreview {
     this.hero = '';
     this.scene.previewHero(null);
   }
+
+  private readonly leave = (): void => {
+    this.moved = false;
+    this.hide();
+  };
 
   private readonly hide = (): void => {
     clearTimeout(this.pending);

@@ -830,6 +830,7 @@ class Player {
 
     this.applyMarks();
     this.follow.update(state.step, state.animating);
+    this.preview?.setShown(state.shown);
     if (this.cardPointer) this.tellCard(this.cardPointer);
     const chosen = this.config.shell?.quality?.() ?? 'auto';
     this.fpsMonitor?.setActive(state.playing && state.animating && !this.reduced && !this.scene?.lowQuality

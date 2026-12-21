@@ -29,6 +29,8 @@ export interface PlaybackState {
   speed: Speed;
   /** The scene is animating a step (never under reduced motion). */
   animating: boolean;
+  /** The step is on the table; false while its textures are awaited or it plays in. */
+  shown: boolean;
   /** One paused view of the other Duos board. Every ordinary navigation takes the recorded focus again. */
   focus?: DuosSide;
 }
@@ -43,6 +45,7 @@ export class Playback {
   private playing = false;
   private animating = false;
   private focus: DuosSide | undefined;
+  private settled = false;
   /** Bumped by every show: a show that finds it changed was interrupted. */
   private shown = 0;
   /** Bumped by every command: a play loop that finds it changed stops. */
@@ -67,7 +70,7 @@ export class Playback {
   }
 
   get state(): PlaybackState {
-    return { step: this.step, playing: this.playing, speed: this.speed, animating: this.animating, ...(this.focus && { focus: this.focus }) };
+    return { step: this.step, playing: this.playing, speed: this.speed, animating: this.animating, shown: this.settled, ...(this.focus && { focus: this.focus }) };
   }
 
   get lastStep(): number {
@@ -170,6 +173,7 @@ export class Playback {
     this.step = step;
     this.focus = focus;
     this.animating = animate && !this.reducedMotion;
+    this.settled = false;
     this.emit();
     try {
       await this.stage.show(step, { animate: this.animating, speed: this.speed, played: animate, ...(focus && { focus }) });
@@ -186,6 +190,7 @@ export class Playback {
 
     if (shown !== this.shown) return false;
     this.animating = false;
+    this.settled = true;
     this.emit();
     return true;
   }
