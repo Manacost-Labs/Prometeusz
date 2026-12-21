@@ -736,7 +736,10 @@ client's data:
 - **Discover, trinket, quest** (`Choice` step): the card renders in a row with the green line of a card to pick, the
   banner "Choose One" (`choice.banner`, at the board's bone `ChoiceBanner`) and Hide (`choice.hide`); at the pick what
   it gives (hand card, trinket) arrives; in the next step the others, the banner and Hide vanish within a frame and the
-  picked card stays 0.27 s, then goes into its hand card in 0.1 s.
+  picked card stays 0.27 s, then goes into its hand card in 0.1 s. Each card keeps its picture's proportions (Manacost's
+  renders are 512 x 691 and 512 x 705, the pack's 512 x 776). The green line is made of the picked picture's own alpha
+  (`render/halo.ts`): its outline grown by 0.17 of a unit, so it goes round the card evenly whatever its size and place in
+  the picture. It is made once, when the card is picked.
 - **Recruit sign** (`phase.banner`, `BaconTurnIndicator`): at the first tavern turn, the one the hero choice leaves
   into, it pops up from the light as its FSM tweens it (0.33 s), stays 0.3 s and shrinks away towards our row in 0.22 s (a fifth of
   its size, 12 px lower, then gone); hidden in every snapshot. The
