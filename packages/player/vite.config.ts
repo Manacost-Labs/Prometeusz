@@ -44,7 +44,9 @@ export default defineConfig({
       transformIndexHtml(html, { bundle }) {
         const boot = Object.values(bundle ?? {}).find(chunk => chunk.type === 'chunk' && chunk.isEntry && chunk.name === 'boot');
         if (!boot) return html;
-        return [{ tag: 'script', attrs: { type: 'module', src: './' + boot.fileName, crossorigin: true, async: true }, injectTo: 'head-prepend' }];
+        // This tag precedes the page's referrer meta. Keep replay URLs out of asset requests.
+        const attrs = { type: 'module', src: './' + boot.fileName, crossorigin: true, async: true, referrerpolicy: 'no-referrer' };
+        return [{ tag: 'script', attrs, injectTo: 'head-prepend' }];
       },
     },
     // As on the site: current.json is checked on every load, files under <build>/ never change.
