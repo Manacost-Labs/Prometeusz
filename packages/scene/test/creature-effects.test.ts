@@ -1,7 +1,7 @@
 // The effects that lie over a minion's portrait must leave the picture readable (docs/visual-audit.md, 4, 8 and 22).
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
-import { makeMaterial, type MatDef, type SceneMaterial, type TexRef } from '../src/render/materials.ts';
+import { makeMaterial, SHIELD, type MatDef, type SceneMaterial, type TexRef } from '../src/render/materials.ts';
 import { sectionKit, spellPose, type FsmDoc, type SecInstance, type SecScene } from '../src/render/section.ts';
 
 const ref = (url: string): TexRef => ({ url, scale: [1, 1], offset: [0, 0], clamp: [false, false] });
@@ -101,5 +101,30 @@ describe('the silence of the section', () => {
     const kit = await sectionKit(scene, fsm, 'http://localhost/b/', () => Promise.resolve(new ArrayBuffer(48)), ['silence']);
     expect(kit.templates.silence?.parts.map((p) => p.mats[0]?.colors._Color)).toEqual([[0.99, 0.23, 0.5, 0.5]]);
     expect(kit.poolMaterial?.('nox')?.colors._Color).toEqual([0.99, 0.23, 0.5, 0]);
+  });
+});
+
+describe('the divine shield at rest: `FX_DivineSheildCard1` / `2`', () => {
+  const veil = (name: string): string => made({ name, shader: 'Hero/Unlit/Unlit_TransparentColor', tex: { _MainTex: ref('bubble') }, floats: {}, colors: { _Color: [1, 1, 1, 0.549] } }).mat.fragmentShader;
+  const sparks = (name: string): string => made({
+    name, shader: 'Hero/AddMultiply/AddMultiplyFXScrolling', tex: { _MainTex: ref('mask'), _FxTex: ref('clouds') }, floats: { _Intensity: 2.44, _FxIntensity: 1 }, colors: {},
+  }).mat.fragmentShader;
+
+  it('is thinned inside its edge alone: the edge keeps its own strength, nothing is ever stronger', () => {
+    const thin = (a: number): number => a * Math.min(a / SHIELD.rim, 1);
+    for (const edge of [SHIELD.rim, 0.95, 1]) expect(thin(edge)).toBe(edge);
+    expect(thin(0.46) / 0.46).toBeCloseTo(0.53, 2);
+    expect(veil(SHIELD.veil)).toContain('c.a *= min(c.a / 0.86, 1.0);');
+    expect(sparks(SHIELD.sparks)).toContain('b.rgb *= min(b.rgb / 0.86, vec3(1.0));');
+  });
+
+  it("the simple tier dims the sparks by the clouds' mean, not at all by the texture it leaves out", () => {
+    expect(sparks(SHIELD.sparks)).toContain(': vec4(0.34);');
+  });
+
+  it('no other effect of the same programs changes (the damage splat, the enraged glow)', () => {
+    expect(veil('BloodSplatB')).not.toContain('min(');
+    expect(sparks('GenFX_EnrageLayer1')).not.toContain('min(');
+    expect(sparks('GenFX_EnrageLayer1')).toContain(': vec4(1.0);');
   });
 });

@@ -172,6 +172,16 @@ export const MASK_UV2_WORLD = 'Obsolete/Pegasus/DiffuseMaskUV2World';
 
 export type TexGetter = (ref: TexRef) => THREE.Texture;
 
+/**
+ * The divine shield at rest, thinner over the portrait than the client's own numbers draw it (the owner's audit, 22: the
+ * veil and the white sparks hid the picture, most of all a golden card's): the veil's alpha and the sparks' colour are
+ * taken times themselves over `rim`, the value the shield's edge has in both textures. So the edge stays as it is,
+ * the middle of the veil (0.46 in the texture) is about half as thick, and the sparks inside (0.5 at most) about half as
+ * bright. `clouds`: the mean of the cloud texture that dims the sparks, for the simple tier, which does not read it (at 1 they were three
+ * times as bright there). Its break is another effect (`SHIELD_FIT`, `fx/world.ts`).
+ */
+export const SHIELD = { veil: 'FX_DivineSheildCard1', sparks: 'FX_DivineSheildCard2', rim: 0.86, clouds: 0.34 } as const;
+
 function family(def: MatDef, get: TexGetter): Built {
   const sh = def.shader;
   const T = (slot: string): THREE.Texture | null => {
@@ -324,10 +334,11 @@ function family(def: MatDef, get: TexGetter): Built {
     };
   }
   if (sh === 'Hero/Unlit/Unlit_TransparentColor') {
+    const rim = def.name === SHIELD.veil;
     return {
       family: 'alpha', uniforms: u,
       frag: `uniform sampler2D map; uniform vec4 tint;
-        void main(){ vec4 c = texture2D(map, vUv) * tint; gl_FragColor = vec4(c.rgb, c.a * uFade); }`,
+        void main(){ vec4 c = texture2D(map, vUv);${rim ? ` c.a *= min(c.a / ${SHIELD.rim.toFixed(2)}, 1.0);` : ''} c *= tint; gl_FragColor = vec4(c.rgb, c.a * uFade); }`,
     };
   }
   if (sh === 'Hero/AddMultiply/AddMultiply') {
@@ -359,13 +370,15 @@ function family(def: MatDef, get: TexGetter): Built {
       u.inten = { value: 1 };
     }
     u.scroll = { value: new THREE.Vector2(f('_ScrollX', f('_FxScrollX', 0)), f('_ScrollY', f('_FxScrollY', 0))) };
+    const sparks = def.name === SHIELD.sparks;
     return {
       family: 'premultiplied', uniforms: u, ...(spin && { clip: { _Intensity: 'inten' } }),
       frag: `uniform sampler2D map; uniform sampler2D map2; uniform vec4 tint; uniform float inten; uniform vec2 scroll; uniform float hasFx;
         ${spin ? 'uniform float spin;' : ''}
         void main(){ vec2 p = vUv;
           ${spin ? 'if (uSimple < 0.5) { float a = spin * time; p = mat2(cos(a), sin(a), -sin(a), cos(a)) * (p - 0.5) + 0.5; }' : ''}
-          vec4 b = texture2D(map, p); vec4 fxc = (hasFx > 0.5 && uSimple < 0.5) ? texture2D(map2, vUv1 + time * scroll * 0.1) : vec4(1.0);
+          vec4 b = texture2D(map, p); vec4 fxc = (hasFx > 0.5 && uSimple < 0.5) ? texture2D(map2, vUv1 + time * scroll * 0.1) : vec4(${sparks ? SHIELD.clouds.toFixed(2) : '1.0'});${sparks ? `
+          b.rgb *= min(b.rgb / ${SHIELD.rim.toFixed(2)}, vec3(1.0));` : ''}
           vec4 r = vec4(b.rgb * tint.rgb, b.a * max(tint.a - b.a, 0.0)) * fxc; gl_FragColor = clamp(r * inten, 0.0, 1.0) * uFade; }`,
     };
   }
