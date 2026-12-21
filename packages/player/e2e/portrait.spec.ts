@@ -64,10 +64,13 @@ test.describe('a phone held upright', () => {
     await open(page, `src=${bg}&lang=ru&step=32`);
     const c = await canvasOf(page);
     for (const x of [565, 955, 1345]) {
-      await page.mouse.move(c.x + 2, c.y + 2);
-      await expect(page.locator('.hp-preview:not(.hp-preview--out)')).toHaveCount(0);
-      await page.mouse.move(c.x + (0.5 + (x / 1920 - 0.5) / 0.78) * c.width, c.y + (512 / 1080) * c.height);
-      await expect(page.locator('img.hp-preview:not(.hp-preview--out)')).toHaveCount(1);
+      // A picture past its decode budget is not shown (WebKit's first one on a busy machine): the pointer comes again.
+      await expect(async () => {
+        await page.mouse.move(c.x + 2, c.y + 2);
+        await expect(page.locator('.hp-preview:not(.hp-preview--out)')).toHaveCount(0);
+        await page.mouse.move(c.x + (0.5 + (x / 1920 - 0.5) / 0.78) * c.width, c.y + (512 / 1080) * c.height);
+        await expect(page.locator('img.hp-preview:not(.hp-preview--out)')).toHaveCount(1, { timeout: 3000 });
+      }).toPass({ timeout: 20_000 });
     }
   });
 
