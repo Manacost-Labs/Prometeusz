@@ -16,6 +16,9 @@ export default defineConfig({
     baseURL: `http://localhost:${port}`,
     viewport: { width: 1600, height: 1000 },
     browserName: 'chromium',
+    // Without it headless Chromium on a Mac draws with SwiftShader and the scene falls into its low quality; Firefox
+    // and WebKit pass over the flag.
+    ...(process.platform === 'darwin' && { launchOptions: { args: ['--use-angle=metal'] } }),
   },
   webServer: {
     command: `npx vite --port ${port} --strictPort`,

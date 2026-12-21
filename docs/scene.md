@@ -968,14 +968,15 @@ Shots and the x4 frame trace, under the shared-PC mutex and never with Hearthsto
 npm run -w @hearthpulse/scene shots
 ```
 
-The script goes through `scripts/run-locked.ps1` (mutex `Hearthpulse.LocalCheck`; it waits while Hearthstone.exe
-runs and checks again once it holds the mutex) and refuses to start without it (exit 2). It checks the game itself as
+The script goes through `scripts/run-locked.ts`: on Windows that is `run-locked.ps1` (mutex `Hearthpulse.LocalCheck`;
+it waits while Hearthstone.exe runs and checks again once it holds the mutex), elsewhere the command runs at once. On a
+Mac the shots draw on Metal with Playwright's own Chromium (`scripts/machine.ts`). The script refuses to start without it (exit 2). It checks the game itself as
 well: every 5 s while it runs (also inside the texture waits and the x4 combat), and before it starts, before each
 browser, page, snapshot and the trace. When the game appears it closes the browser and the server, removes the files
 of this run and exits with 3. The dev server never serves dot folders (`.cache`) or anything outside its folders,
 whatever the spelling of the separator (`dev/serve.ts`).
 
-The particle effects have their own run (`scripts/fx-shots.ts <jobs.json>`, through `scripts/run-locked.ps1` the same
+The particle effects have their own run (`scripts/fx-shots.ts <jobs.json>`, through `scripts/run-locked.ts` the same
 way): frames of chosen steps at chosen moments with the particles as played on (`debug.seek(i, t, played, true)`:
 `find` an effect's n-th event and take moments from its start, a `series` of moments, a `clip` of the frame), the list
 of every step's effects, and the frame times of a combat at x4 with the particles' numbers (live, CPU p95 and max,
