@@ -431,8 +431,8 @@ uses one decode budget across sources and ignores square art and known CDN place
 ## What leaves the browser and what stays
 
 The default player requests its own files, the replay and asset pack from the host, card data and renders
-from `api.hs-manacost.ru`, and the HTTPS crop or art URL in the card response. The allowed image hosts are
-listed in `scene/src/manacost.ts`. The legacy image fallback uses `cdn.hearthpulse.net`. Only card IDs are
+from `api.hs-manacost.ru`, and, for a card the pack has no portrait of, the HTTPS art URL in the card response. The
+allowed image hosts are listed in `scene/src/manacost.ts` (only hosts that send CORS headers). The legacy image fallback uses `cdn.hearthpulse.net`. Only card IDs are
 used in card lookups. Once the replay and manifest are available and WebGL works, the player requests the scene,
 FSM and portrait documents alongside the card data (`prefetchScene`, only files inside the pack). On HTTPS
 it can also request the advertised gzip mesh copy, checking the size and SHA-256 before use. The kit consumes

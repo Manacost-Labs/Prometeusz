@@ -9,6 +9,7 @@ import { project } from '../src/layout.ts';
 import type { ScreenKit } from '../src/screens/kit.ts';
 import { previewObject } from '../src/screens/objects.ts';
 import { TEXT } from '../src/screens/text.ts';
+import { CARD_DATA } from '../src/manacost.ts';
 import { CARD_IMAGE_BASE, MANACOST_RENDER_BASE, manacostRenderUrl, PackError } from '../src/pack.ts';
 import type { ActorContext } from '../src/render/actors.ts';
 import { readPortraits } from '../src/render/portraits.ts';
@@ -22,6 +23,7 @@ import { fixtureReplay, synthetic } from './fixtures.ts';
 const BASE = 'http://localhost/replay-assets/b/';
 const BOARD = `${BASE}scene/tex/board.webp`;
 const LATER = `${BASE}scene/tex/later.webp`;
+const ART = `${BASE}art/`;
 
 /** Stand-in <img> elements by URL; the test fires their load or error. */
 class Images {
@@ -681,7 +683,8 @@ describe('frames, textures and the preload of createScene (P4g)', () => {
     const scene = await created;
     const debug = (scene as unknown as { debug: { textureUrls(i: number): string[] } }).debug;
     const ahead = (i: number): Set<string> => new Set([1, 2, 3].flatMap((k) => (i + k < scene.stepCount ? debug.textureUrls(i + k) : [])));
-    const asked = (): Set<string> => new Set([...images.byUrl.keys(), ...metadata]);
+    // A portrait's key is its card's address in the card API; what is asked for first is the pack's art.
+    const asked = (): Set<string> => new Set([...images.byUrl.keys()].map((u) => (u.startsWith(ART) ? CARD_DATA + u.slice(ART.length, -5) : u)));
     // A drag passes `mid` on its way from `first` to `last`; only `mid`'s steps ahead tell whether it preloaded.
     const n = scene.stepCount;
     const [first, mid, last] = [1, Math.floor(n / 2), n - 5];
@@ -979,7 +982,7 @@ describe('the frame loop off screen, in a hidden page, after a draw that throws,
 });
 
 describe("the pictures asked for ahead are the ones the kit's actors draw (P4s)", () => {
-  it("looks up the tavern spell and the actual hero card before tile aliases and pool textures", async () => {
+  it("asks for the tavern spell's art and for the art the tile draws; a tile of the pool asks for none", async () => {
     const view = fakeView({ disposed: [], uploads: 0 });
     const art = (id: string): string => `https://api.hs-manacost.ru/v1/cards/${id}`;
     const urls = async (deps: SceneDeps): Promise<string[]> => {
@@ -1004,9 +1007,78 @@ describe("the pictures asked for ahead are the ones the kit's actors draw (P4s)"
     }));
     const drawn = await urls({ kit: actors, view });
     expect(drawn).toContain(art('BG28_897'));
-    expect(drawn).not.toContain(art('BG_TILE_ART'));
+    expect(drawn).toContain(art('BG_TILE_ART'));
     expect(drawn.some((u) => u.startsWith(CARD_IMAGE_BASE))).toBe(false);
-    expect(drawn).toContain(art('BG20_HERO_102'));
-    expect(drawn).toContain(art('TB_BaconShop_HERO_50'));
+    expect(drawn).not.toContain(art('BG20_HERO_102'));
+    expect(drawn).not.toContain(art('TB_BaconShop_HERO_50'));
+  });
+});
+
+describe('a portrait whose source fails', () => {
+  const ID = 'BG26_146';
+  const API_ART = 'https://api.kolodahearthstone.com/uploads/art/BG26_146.jpg?v=1';
+
+  /** The scene with an actor asking for the portrait of `ID`; `answer`: what the card API says about it. */
+  async function portrait(answer: () => Promise<Response>): Promise<{
+    scene: ReplayScene; art: () => unknown; missing: string[]; lookups: () => number;
+  }> {
+    let ctx: ActorContext | null = null;
+    const make = fakeView({ disposed: [], uploads: 0 });
+    let lookups = 0;
+    vi.stubGlobal('fetch', (url: string) => {
+      if (url !== CARD_DATA + ID) return Promise.resolve(new Response('{}'));
+      lookups++;
+      return answer();
+    });
+    const scene = await start({ kit, view: (c, x) => { ctx = x; return make(c, x); } }, 'load');
+    const missing: string[] = [];
+    scene.on('missing-art', (id) => { missing.push(id); });
+    const art = (): unknown => ctx?.art(ID);
+    art();
+    await vi.advanceTimersByTimeAsync(0);
+    return { scene, art, missing, lookups: () => lookups };
+  }
+
+  it('the pack has it: drawn from the pack, the card API is not asked', async () => {
+    const p = await portrait(() => Promise.resolve(Response.json({ data: { images: { art: API_ART } } })));
+    const slot = p.art();
+    images.fire(`${ART}${ID}.webp`, 'load', { width: 512, height: 512 });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(p.art()).not.toBe(slot);
+    expect(p.lookups()).toBe(0);
+    expect(p.missing).toEqual([]);
+    p.scene.dispose();
+  });
+
+  it("the pack fails: the card API's art takes its place", async () => {
+    const p = await portrait(() => Promise.resolve(Response.json({ data: { images: { art: API_ART } } })));
+    const slot = p.art();
+    images.fire(`${ART}${ID}.webp`, 'error');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(p.lookups()).toBe(1);
+    images.fire(API_ART, 'load', { width: 1510, height: 2048 });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(p.art()).not.toBe(slot);
+    expect(p.missing).toEqual([]);
+    p.scene.dispose();
+  });
+
+  it.each([
+    ['refuses the picture (no CORS, 404)', (): Promise<Response> => Promise.resolve(Response.json({ data: { images: { art: API_ART } } })), true],
+    ['does not know the card', (): Promise<Response> => Promise.resolve(new Response('{}', { status: 404 })), false],
+    ['has no art of it', (): Promise<Response> => Promise.resolve(Response.json({ data: { images: {} } })), false],
+    ['is down', (): Promise<Response> => Promise.reject(new TypeError('Failed to fetch')), false],
+  ] as const)('every source fails, the API %s: the named stand-in and missing-art once, never the empty slot', async (_, answer, picture) => {
+    const p = await portrait(answer);
+    const slot = p.art();
+    images.fire(`${ART}${ID}.webp`, 'error');
+    await vi.advanceTimersByTimeAsync(0);
+    if (picture) images.fire(API_ART, 'error');
+    await vi.advanceTimersByTimeAsync(0);
+    const shown = p.art();
+    expect(shown).not.toBe(slot);
+    expect(p.art()).toBe(shown);
+    expect(p.missing).toEqual([ID]);
+    p.scene.dispose();
   });
 });

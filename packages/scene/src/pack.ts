@@ -329,6 +329,20 @@ export function artUrl(pack: Pick<PackInfo, 'base' | 'artPattern' | 'artAlias'>,
   return new URL(pack.artPattern.replace('{cardId}', encodeURIComponent(file)), pack.base).href;
 }
 
+/**
+ * The cards a card id reprints, the nearest first: `CORE_RLK_506` is `RLK_506` with the same picture, `CORE_VAN_EX1_563`
+ * is `VAN_EX1_563` and `EX1_563`. The client gives some reprints no picture of their own, so the pack has none (11 cards
+ * of build 37.2, all of them played in the Arena or Wild).
+ */
+export function reprints(cardId: string): string[] {
+  const out: string[] = [];
+  for (let id = cardId; ;) {
+    const base = /^(?:CORE|LEG|VAN)_(\w+)$/i.exec(id)?.[1];
+    if (base === undefined) return out;
+    out.push(id = base);
+  }
+}
+
 /** The site's card renders: the fallback for cards the pack has no render of (AC9). */
 export const CARD_IMAGE_BASE = 'https://cdn.hearthpulse.net/api/card-image/';
 
