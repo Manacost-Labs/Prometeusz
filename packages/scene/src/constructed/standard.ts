@@ -184,7 +184,7 @@ export function snapshotStandard(frame: CnFrame, ctx: CnContext, std: StdLook): 
     row.forEach((c, i) => {
       const at = stdMulligan(i, row.length);
       put({ ...cardObj(c, 'choice', at, STD_MULLIGAN_SCALE, cards), used: received.has(c.id), look: handLook(c) });
-      if (replaced.has(c.id)) put({ ...blank(STD_KEYS.mark(c.id), 'cnScreen', [at[0], at[1] + 0.3, at[2]], STD_MULLIGAN_SCALE), side: 'L' });
+      if (replaced.has(c.id)) put({ ...blank(STD_KEYS.mark(c.id), 'cnScreen', [at[0] + 0.76 * STD_MULLIGAN_SCALE, at[1] + 0.3, at[2] + STD_MULLIGAN_SCALE], STD_MULLIGAN_SCALE * 0.27), side: 'L' });
     });
     put({ ...blank(STD_KEYS.banner, 'cnScreen', STD.banner, 1), side: 'L' });
   } else {
@@ -212,6 +212,7 @@ export function snapshotStandard(frame: CnFrame, ctx: CnContext, std: StdLook): 
       put({
         ...blank(KEYS.choice(frame.index, i), 'choice', at, cardScale(at, DISCOVER.cardPx) * 2 / STD_CARD_W), side: 'L', cardId: id,
         // An offered card is not in the file: its own cost, our spell damage.
+        attack: cards?.[id]?.attack ?? 0, health: cards?.[id]?.health ?? 0,
         used: choice.picked.includes(id), look: cardLook({ cardId: id, type: info?.type ?? '', cost: info?.cost ?? 0 }, info, { ...spell, script: 0 }),
       });
     });

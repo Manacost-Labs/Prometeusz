@@ -816,12 +816,16 @@ function textTexture(raw: string): THREE.Texture | null {
   const lh = size * 1.08;
   let y = H / 2 - (rows.length * lh) / 2 + lh / 2;
   g.textBaseline = 'middle';
-  g.fillStyle = 'rgb(30,23,16)';
+  g.fillStyle = '#fff';
+  g.strokeStyle = '#211609';
+  g.lineJoin = 'round';
+  g.lineWidth = size * 0.13;
   for (const row of rows) {
     const width = row.reduce((s, w) => s + w.w, 0);
     let x = W / 2 - width / 2;
     for (const w of row) {
       g.font = font(size, w);
+      g.strokeText(w.text, x, y);
       g.fillText(w.text, x, y);
       x += w.w;
     }
@@ -1005,6 +1009,7 @@ class StdCardActor extends Actor {
   private nums: { cost: Num | null; attack: Num | null; health: Num | null } = { cost: null, attack: null, health: null };
   private extra: { dispose(): void }[] = [];
   private flat: { mesh: THREE.Mesh; mat: THREE.ShaderMaterial } | null = null;
+  private discount: { gem: THREE.Mesh; num: Num } | null = null;
   private glow: THREE.Mesh | null = null;
   private look: CardLook = readLook('');
   /** The text quad and what it shows: redrawn alone when the text's numbers change (spell damage, a counter). */
@@ -1120,7 +1125,7 @@ class StdCardActor extends Actor {
     const shown = raw ? liveCardText(raw, live) : '';
     const a = this.template(this.formTemplate)?.anchors;
     const at = a?.PowersUberText;
-    const printed = this.words !== null && at !== undefined && raw !== null && shown === liveCardText(raw, PRINTED);
+    const printed = !this.formTemplate.endsWith(':premium') && this.words !== null && at !== undefined && raw !== null && shown === liveCardText(raw, PRINTED);
     const key = printed ? `\u0000${shown}` : shown;
     if (!g || key === (this.text?.shown ?? '')) return;
     this.dropText();
@@ -1148,6 +1153,7 @@ class StdCardActor extends Actor {
   private formOf(o: Obj): CardForm {
     // A warm-up probe (no card id) draws the hand card of its look.
     if (o.cardId === '' && !(this.ctx.probe === true && o.look)) return this.template('std:hidden') ? { kind: 'back' } : { kind: 'flat' };
+    if (o.cardId && !this.ctx.renderFailed?.(o.cardId, o.premium)) return { kind: 'flat' };
     const look = readLook(o.look);
     const name = handTemplate(look.type, o.golden);
     const t = name && this.template(name) ? name : handTemplate(look.type, false);
@@ -1227,9 +1233,35 @@ class StdCardActor extends Actor {
       this.form = id;
       this.make(f);
     }
+    if (this.discount) this.discount.gem.visible = false;
     if (f.kind === 'flat' && this.flat) {
       const u = this.flat.mat.uniforms.map;
-      if (u) u.value = o.cardId === '' && this.ctx.back ? this.ctx.back() : this.ctx.render(o.golden ? this.ctx.goldenOf(o.cardId) : o.cardId);
+      const tex = o.cardId === '' && this.ctx.back ? this.ctx.back() : this.ctx.render(o.cardId, o.premium);
+      if (u) u.value = tex;
+      const size = tex.image as { width: number; height: number } | undefined;
+      this.flat.mesh.scale.z = size?.width && size.height ? CARD_W * size.height / (CARD_H * size.width) : 1;
+      const look = readLook(o.look);
+      const tone = costTone(look);
+      if (o.cardId && o.kind === 'hand' && tone !== 'plain') {
+        // Full renders carry the printed cost. Keep changes in the replay visible over that gem.
+        if (!this.discount) {
+          const geo = new THREE.CircleGeometry(0.245, 6).rotateX(-Math.PI / 2);
+          const mat = new THREE.MeshBasicMaterial({ color: 0x16458b, transparent: true, side: THREE.DoubleSide });
+          const gem = new THREE.Mesh(geo, mat);
+          gem.renderOrder = 3_600_001;
+          const num = new Num(this.ctx.digits, this.fx.fade, 0.47, new THREE.Matrix4(), { fit: 0.4 });
+          num.mesh.renderOrder = 3_600_002;
+          gem.add(num.mesh);
+          this.body.add(gem);
+          this.owned.push(geo, mat, num);
+          this.discount = { gem, num };
+        }
+        const { gem, num } = this.discount;
+        gem.visible = true;
+        gem.position.set(-0.74, 0.03, 1.03 * this.flat.mesh.scale.z);
+        (gem.material as THREE.Material).opacity = this.fx.fade.value;
+        num.set(String(look.cost), TONES[tone], true);
+      }
     }
     if (f.kind === 'std') {
       const art = this.ctx.art(o.cardId);
