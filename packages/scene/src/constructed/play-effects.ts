@@ -37,11 +37,15 @@ export function animateSpellEffect(builder: Builder, frame: CnFrame, start: numb
   // Older recordings often omit the play target. Keep the accent in the middle of the board in that case.
   const [x, y, z] = target ? [target.x, target.y, target.z] : [-7.76, 1.5, -4.7];
   const scale = target?.scale ?? 1;
+  const end = start + 410;
+  const position = { x: x + (visual === 'burn' && target ? 0.35 : 0), y: y + 0.72, z };
 
-  builder.add(key, 'x', start, 0, effect.x, x + (visual === 'burn' && target ? 0.35 : 0), 'step', 'main');
-  builder.add(key, 'y', start, 0, effect.y, y + 0.72, 'step', 'main');
-  builder.add(key, 'z', start, 0, effect.z, z, 'step', 'main');
+  for (const axis of ['x', 'y', 'z'] as const) {
+    builder.add(key, axis, start, 0, effect[axis], position[axis], 'step', 'main');
+    builder.add(key, axis, end, 0, position[axis], effect[axis], 'step', 'main');
+  }
   builder.add(key, 'scale', start, 410, 0.48 * scale, 1.28 * scale, 'outQuad', 'main');
+  builder.add(key, 'scale', end, 0, 1.28 * scale, effect.scale, 'step', 'main');
   builder.add(key, 'alpha', start, 55, 0, 0.96, 'linear', 'main');
   builder.add(key, 'alpha', start + 55, 355, 0.96, 0, 'outQuad', 'main');
 }

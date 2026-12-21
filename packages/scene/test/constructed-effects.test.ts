@@ -26,7 +26,7 @@ describe('Constructed play effects', () => {
       const tl: Timeline = { kind: 'Play', prev, next, tracks: b.tracks, impact: 300, duration: 900, carry: [] };
       expect(sceneAt(tl, 299).objects[effect.key]?.alpha ?? 0).toBe(0);
       expect(sceneAt(tl, 360).objects[effect.key]?.alpha).toBeGreaterThan(0.7);
-      expect(sceneAt(tl, 899).objects[effect.key]?.alpha).toBe(0);
+      expect(sceneAt(tl, 899).objects[effect.key]).toEqual(effect);
     }
     expect(spellEffect(frameOf('UNKNOWN'))).toBeNull();
   });
