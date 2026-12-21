@@ -556,6 +556,8 @@ class Player {
 
   private fail(error: ErrorKind, pack?: PackFailure): void {
     clearTimeout(this.loadingTimer);
+    // Try again opens on the step that was on screen: a phone may take the context of a page in the background.
+    if (this.playback) this.config.startStep = this.playback.state.step;
     this.teardownScene();
     this.setState('error', error);
     this.cover.replaceChildren();
