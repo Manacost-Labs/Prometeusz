@@ -96,8 +96,14 @@ export function prefetchScene(pack: PackRef, fetchFn: Fetch, page: string): Map<
   const scene = isRecord(pack.manifest) ? pack.manifest['scene'] : undefined;
   if (!isRecord(scene)) return reads;
   const base = new URL(pack.baseUrl, page).href;
-  const fileOf = (part: unknown): unknown => (isRecord(part) ? part['file'] : undefined);
-  for (const file of [scene['file'], fileOf(scene['fsm']), fileOf(scene['portraits'])]) {
+  const canVerify = base.startsWith('https://') && typeof globalThis.DecompressionStream === 'function'
+    && typeof globalThis.crypto !== 'undefined' && typeof globalThis.crypto.subtle !== 'undefined';
+  const copies = isRecord(pack.manifest) ? pack.manifest['precompressed'] : undefined;
+  const jsonCopies = canVerify && isRecord(copies) && Array.isArray(copies['files']) && copies['files'].includes('*.json')
+    && Array.isArray(copies['suffixes']) && copies['suffixes'].includes('.gz');
+  for (const part of [scene, scene['fsm'], scene['portraits']]) {
+    if (!isRecord(part)) continue;
+    const file = part['file'];
     if (typeof file !== 'string') continue;
     let url: string;
     try {
@@ -106,24 +112,35 @@ export function prefetchScene(pack: PackRef, fetchFn: Fetch, page: string): Map<
       continue;
     }
     if (reads.has(url)) continue;
-    reads.set(url, fetchBody(url, fetchFn, API_TIMEOUT_MS, () => MAX_SECTION_BYTES)
-      .then(result => result.ok ? result.value : null, () => null));
+    const digest = jsonCopies && file.endsWith('.json') && !/[?#]/.test(file) ? part['sha256'] : undefined;
+    reads.set(url, readSection(url, digest, fetchFn).catch(() => null));
   }
   const meshes = compressedMeshPack(pack.manifest, base);
-  if (meshes && !reads.has(meshes.url) && typeof globalThis.DecompressionStream === 'function'
-      && typeof globalThis.crypto !== 'undefined' && typeof globalThis.crypto.subtle !== 'undefined') {
-    reads.set(meshes.url, readMeshes(meshes, fetchFn).catch(() => null));
+  if (meshes && canVerify && !reads.has(meshes.url)) {
+    reads.set(meshes.url, readCopy(meshes, fetchFn).catch(() => null));
   }
   return reads;
 }
 
-/** Some CDNs serve the binary uncompressed. Fetch the advertised gzip file directly and verify the original. */
-async function readMeshes(meshes: { url: string; size: number; sha256: string }, fetchFn: Fetch): Promise<Uint8Array | null> {
-  const compressed = await fetchBody(meshes.url + '.gz', fetchFn, API_TIMEOUT_MS, () => MAX_SECTION_BYTES);
+/** If the proxy interrupts a streamed JSON response, try the pack's static gzip copy before the kit retries. */
+async function readSection(url: string, sha256: unknown, fetchFn: Fetch): Promise<Uint8Array | null> {
+  const plain = await fetchBody(url, fetchFn, API_TIMEOUT_MS, () => MAX_SECTION_BYTES);
+  if (plain.ok) return plain.value;
+  if (plain.error !== 'network' || typeof sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(sha256)) return null;
+  return readCopy({ url, sha256 }, fetchFn);
+}
+
+/** Mesh sizes come from the validated index. JSON sizes come from the gzip trailer, capped before allocation. */
+async function readCopy(file: { url: string; size?: number; sha256: string }, fetchFn: Fetch): Promise<Uint8Array | null> {
+  const compressed = await fetchBody(file.url + '.gz', fetchFn, API_TIMEOUT_MS, () => MAX_SECTION_BYTES);
   if (!compressed.ok) return null;
   const data = compressed.value;
-  const bytes = new Uint8Array(meshes.size);
-  if (data[0] === 0x1f && data[1] === 0x8b) {
+  const gzip = data[0] === 0x1f && data[1] === 0x8b;
+  if (gzip && data.length < 18) return null;
+  const size = gzip ? new DataView(data.buffer, data.byteOffset, data.byteLength).getUint32(data.length - 4, true) : data.length;
+  if (size === 0 || (file.size !== undefined ? size !== file.size : size > MAX_SECTION_BYTES)) return null;
+  const bytes = new Uint8Array(size);
+  if (gzip) {
     let at = 0;
     for await (const chunk of inflateGzip(data)) {
       if (chunk.length > bytes.length - at) return null;
@@ -133,12 +150,11 @@ async function readMeshes(meshes: { url: string; size: number; sha256: string },
     if (at !== bytes.length) return null;
   } else {
     // A server can also send this file with Content-Encoding: gzip. Fetch already decoded that response.
-    if (data.length !== bytes.length) return null;
     bytes.set(data);
   }
   const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
   const hash = Array.from(digest, n => n.toString(16).padStart(2, '0')).join('');
-  return hash === meshes.sha256 ? bytes : null;
+  return hash === file.sha256 ? bytes : null;
 }
 
 /** Card names in the interface language. */

@@ -49,6 +49,9 @@ await scene.show(1, { animate: true, speed: 2 });   // resolves when the step's 
   binary directly. A failed or short binary sends its meshes to their own requests. The page keeps the loaded pack
   for the next replay. On a 50 Mbit link with 40 ms of latency the first picture came 1.2 s
   (Battlegrounds, 3.9 to 2.6 s) and 2.1 s (Constructed, 5.8 to 3.7 s) sooner.
+- When the HTTPS proxy interrupts a scene, state machine or portrait JSON response, the player tries the
+  advertised static gzip copy before falling back to the kit's regular read. It checks the uncompressed length
+  against the 32 MiB ceiling and checks the content against the section hash. Local packs use the normal read.
 - While reduced motion is enabled, idle loading skips textures used only by particles. Turning motion back on
   starts those requests, and an animated step can still wait for its textures. A texture shared with the board or
   a card remains available in either mode.

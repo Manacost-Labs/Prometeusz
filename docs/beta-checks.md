@@ -73,6 +73,12 @@ Both fixtures also opened with an intentionally truncated gzip copy. The viewer 
 binary once, rendered the scene and completed the seek. Actual delivery time varies with the connection
 and the browser cache.
 
+An interrupted HTTP/2 stream on the public proxy also caused the viewer to reject a valid scene. To
+reproduce the failure, the local HTTP/2 server sent a partial response to each request for the scene JSON,
+then reset the stream. The original viewer failed after two requests to the same URL. With recovery enabled,
+both fixtures rendered and sought after one interruption. The player used the advertised gzip copy and
+verified the original bytes against the section digest. A working connection needs no extra requests.
+
 ## Repeating the checks without game data
 
 Use Node 22. From the repository root, run the following commands with the three Playwright browsers installed.
