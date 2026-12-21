@@ -1,0 +1,71 @@
+/* The Arena run's score on the end screen: a layer as large as the frame, so `cqh` is the frame's height. The sign
+   "Победа!" ends at 68 % of it, "Поражение!" at 61 %; the plate hangs just below. */
+.hp-run {
+  position: absolute;
+  inset: 0;
+  container-type: size;
+  pointer-events: none;
+  opacity: 0;
+  will-change: opacity;
+}
+
+.hp-run[data-shown="true"] {
+  opacity: 1;
+}
+
+.hp-run__plate {
+  position: absolute;
+  top: 69%;
+  left: 50%;
+  display: flex;
+  transform: translateX(-50%);
+  border: max(1px, 0.3cqh) solid var(--hp-accent);
+  border-radius: max(6px, 1.2cqh);
+  background: color-mix(in srgb, var(--hp-panel) 92%, transparent);
+  box-shadow: 0 0.5cqh 1.6cqh rgba(0, 0, 0, 0.55);
+  color: var(--hp-text);
+  font-family: var(--hp-font-ui);
+  text-align: center;
+  white-space: nowrap;
+}
+
+.hp-run[data-won="false"] .hp-run__plate {
+  top: 63%;
+}
+
+.hp-run__count {
+  min-width: max(56px, 14cqh);
+  padding: max(3px, 0.7cqh) max(8px, 1.8cqh) max(4px, 0.9cqh);
+}
+
+.hp-run__count + .hp-run__count {
+  border-left: 1px solid var(--hp-accent);
+}
+
+.hp-run__label {
+  display: block;
+  font-size: max(10px, 1.9cqh);
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.hp-run__value {
+  font-size: max(15px, 3.8cqh);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.15;
+}
+
+.hp-run__before,
+.hp-run__arrow {
+  margin-right: 0.3em;
+  opacity: 0.75;
+}
+
+.hp-run__count[data-kind="wins"][data-changed="true"] .hp-run__after {
+  color: var(--hp-won);
+}
+
+.hp-run__count[data-kind="losses"][data-changed="true"] .hp-run__after {
+  color: var(--hp-lost);
+}

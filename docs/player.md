@@ -326,6 +326,7 @@ scene (`docs/scene.md`, "The Constructed table") with the same panel, keys, full
   Стандарт», «Рейтинговая · Вольный», «Арена», «Подземная арена» (the app's rule; from the header's summary). On the
   last step, once it stands, the result over the middle (`.hp-end`: «Победа», «Поражение», «Ничья»); when the scene
   draws P2l's victory or defeat screen itself (`ReplayScene.endScreen`, P4t) the card is left out (a tie keeps it).
+  An Arena game whose header has the run's score shows it below (`.hp-run`, docs/scene.md).
 - **Help and tips** speak of turns, not taverns and combats (`PanelSetup.constructed`, `*Cn` keys).
 - **Hover.** A Constructed card the pack does not know (until P2l) is asked of the CDN at once (`full.webp`), never of
   the pack (no 404); a hero is a card too (no Battlegrounds hero card).

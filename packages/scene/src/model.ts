@@ -132,7 +132,8 @@ export interface Obj {
   history?: readonly HeroLook[];
   /**
    * The standard game (P4t): what the frame says of the object's look beyond its card. A secret's class (the hero's,
-   * for a card back), a card's type and class in the hand; a side's mana: `temp` crystals of the turn. Absent elsewhere.
+   * for a card back), a card's type and class in the hand; a side's mana: `temp` crystals of the turn. The Duos end screen's frame: the
+   * partner's hero. Absent elsewhere.
    */
   look?: string;
 }

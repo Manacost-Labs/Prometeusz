@@ -136,6 +136,14 @@ export interface BgStep {
   changes: BgChange[];
 }
 
+/** An Arena run's score before and after the game of the file (`ReplayArenaScore`): 0-12 wins, 0-5 losses. */
+export interface ArenaScore {
+  winsBefore: number;
+  lossesBefore: number;
+  winsAfter: number;
+  lossesAfter: number;
+}
+
 /** The file's header line (`ReplayHeader`): only these fields; the summary keeps all of its own. */
 export interface ReplayHeaderJson {
   kind: string;
@@ -175,6 +183,13 @@ export interface ReplayHeaderJson {
      * out is 0. Absent in an older file, which cannot tell. A value of another form is left out.
      */
     playDetails?: boolean;
+    /** Arena: the run's score (Hearthpulse, written since 2026-12-21). A value of another form is left out. */
+    arena?: ArenaScore;
+    /**
+     * Battlegrounds Duos: the partner's hero, the card id of its leaderboard row (written since 2026-12-21). A value of
+     * another form is left out.
+     */
+    partnerHeroCardId?: string;
     [key: string]: unknown;
   };
 }

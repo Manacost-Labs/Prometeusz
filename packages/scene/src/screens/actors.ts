@@ -334,7 +334,7 @@ void main(){
   float clear = hole * (1.0 - smoothstep(0.85, 1.0, r));
   gl_FragColor = vec4(color, opacity * (1.0 - clear)); }`;
 
-/** HPR records the team hero but no second hero id. Use the same partner glyph as on the board. */
+/** The partner's place in a file that does not name its hero: the same partner glyph as on the board. */
 function teammatePortrait(): THREE.CanvasTexture | null {
   if (typeof document === 'undefined') return null;
   const c = document.createElement('canvas');
@@ -406,7 +406,7 @@ export class ScreenActor extends Actor {
       case 'place': {
         const { piece, placement, hero } = placeOf(o.key);
         const p = (o.used ? kit?.duosPlace?.[placement] : undefined) ?? kit?.place[placement];
-        return kit && p ? this.place(p, kit, piece, hero) : null;
+        return kit && p ? this.place(p, kit, piece, hero, o.look ?? '') : null;
       }
       case 'corners':
         return kit && kit.corners.length > 0 ? this.cornerRigs(kit) : null;
@@ -761,8 +761,11 @@ export class ScreenActor extends Actor {
     };
   }
 
-  /** A piece of the end screen's frame (BaconTwoScoop); the frame piece carries our hero and the place's words. */
-  private place(k: PlaceKit, kit: ScreenKit, piece: string, hero: string): Role {
+  /**
+   * A piece of the end screen's frame (BaconTwoScoop); the frame piece carries our hero, in Duos the partner's too
+   * (`partner`, else its glyph), and the place's words.
+   */
+  private place(k: PlaceKit, kit: ScreenKit, piece: string, hero: string, partner: string): Role {
     // The object stands at the TwoScoop root: the parts are moved so that it is their pivot.
     const pivot = new THREE.Matrix4().makeTranslation(-PLACE_ROOT[0], -PLACE_ROOT[1], -PLACE_ROOT[2]);
     const moved = (parts: readonly Part[], base: THREE.Matrix4): Part[] => parts.map((p) => ({ ...p, matrix: base.clone().multiply(p.matrix) }));
@@ -772,13 +775,13 @@ export class ScreenActor extends Actor {
     this.addAll(meshes(moved(kit.placeHero, pivot.clone().multiply(k.hero)), this.ctx, this.fx, this.mats, portraits, ORDER.parts + 1_000_000));
     this.framesOf(kit.placeHeroFrames, pivot.clone().multiply(k.hero), ORDER.parts + 1_000_000)(hero);
     for (const m of portraits) setMainTexture(m, this.ctx.art(hero));
-    const icon = k.teammate ? teammatePortrait() : null;
-    if (k.teammate && icon) {
+    const icon = k.teammate && !partner ? teammatePortrait() : null;
+    if (k.teammate && (partner || icon)) {
       const base = pivot.clone().multiply(k.teammate);
       const teammate: SceneMaterial[] = [];
       this.addAll(meshes(moved(kit.placeHero, base), this.ctx, this.fx, this.mats, teammate, ORDER.parts + 1_000_000));
-      this.framesOf(kit.placeHeroFrames, base, ORDER.parts + 1_000_000)('');
-      for (const m of teammate) setMainTexture(m, icon);
+      this.framesOf(kit.placeHeroFrames, base, ORDER.parts + 1_000_000)(partner);
+      for (const m of teammate) setMainTexture(m, icon ?? this.ctx.art(partner));
     }
     const label = new Words(k.label ? pivot.clone().multiply(k.label) : null, this.fx);
     this.body.add(label.mesh);

@@ -746,7 +746,9 @@ client's data:
   "Combat" in a combat, from the middle of the table's turn; no word in the tavern, where the game shows the turn's
   timer, which the file does not hold.
 - **End screen** (`End` step with a place): `BaconTwoScoop` by place (Duos: top 2 win) with our hero and the place's
-  words, piece after piece over the greying table.
+  words, piece after piece over the greying table. In Duos the frame holds two heroes: ours and the partner's of the
+  header (`partnerHeroCardId`, `FrameContext.partnerHero`, the frame object's `look`), else the partner glyph
+  ([duos.md](duos.md) "The end of the game").
 - **Corners of the tables**: drawn by one rig per corner in every step, the combat face up in combat. When the table
   turns (at the middle of the table's turn; until then the corners stand as the step before left them), the combat
   table's Animators play `*_FlipToCombat` (into a combat; it plays on into the next combat step) or
@@ -830,6 +832,14 @@ names the board and the cards came, and the kit then has `std:board` (a scene se
 
 The player passes `standard/text.<lang>.json` as `SceneOptions.standardText`; `ReplayScene.endScreen` says that the
 last step draws the victory or defeat screen (the player then leaves its result card out).
+
+An Arena game's end also shows the run's score, from the header's `summary.arena` (`winsBefore`, `lossesBefore`,
+`winsAfter`, `lossesAfter`): «Победы 5 → 6 | Поражения 1», the count the game changed as before → after, green for a win
+and red for a loss. It is the player's plate under the scene's sign (`.hp-run`, `packages/player/src/ui/run-score.ts`),
+not a part of the scene: the pack has no picture of these words. It is sized by the frame's height with a least size for a
+phone, appears once the step stands, and the step's spoken text says the same. A tie has it under the result card. A file
+without the field shows the screen as before. How the client itself shows the score after an Arena game is not checked
+against a recording (не сверено).
 
 Done since (P4t fidelity):
 

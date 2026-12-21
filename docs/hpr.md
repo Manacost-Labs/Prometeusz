@@ -58,6 +58,11 @@ side's minions from card data) and a hand card `script1` / `script2` (a card's p
 `SECRET_LOCKED` and a location's `LOCATION_ACTION_COOLDOWN` (a tag an `E` line leaves out is 0). They are read from the
 changes (`show` and `tag`), no field of `CnCard`: the scene's `constructed/locks.ts`. A card back never has them.
 
+Also typed, for the end screen (Hearthpulse, since 2026-12-21): `arena`, an Arena run's score before and after the game
+(`winsBefore`, `lossesBefore`, `winsAfter`, `lossesAfter`: 0-12 wins, 0-5 losses, at most one more in all, the rule of the
+app's import), and `partnerHeroCardId`, the Duos partner's hero (a card id). A value of another form is left out, not the
+file.
+
 ## Constructed (P4r)
 
 ```ts
