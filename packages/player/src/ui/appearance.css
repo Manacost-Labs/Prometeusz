@@ -1,20 +1,60 @@
+/* The panel's gear (src/ui/settings-menu.ts): the viewer's settings, the table's look, a link to the moment. It keeps
+   the palette's classes (`hp-appearance`, `hp-appearance-button`) beside its own (`hp-settings`). */
 .hp-player .hp-appearance {
-  width: min(320px, calc(100% - 16px));
+  width: min(340px, calc(100% - 16px));
   right: 8px;
+  padding-top: 8px;
 }
 
-.hp-appearance label {
+.hp-settings__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+
+.hp-settings__head .hp-popover__title {
+  margin: 0;
+}
+
+.hp-settings__close {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  margin-right: -8px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--hp-muted);
+  cursor: pointer;
+}
+
+.hp-settings__close:hover {
+  background: var(--hp-hover);
+  color: var(--hp-text);
+}
+
+.hp-field {
   display: grid;
   gap: 4px;
   margin-bottom: 10px;
+}
+
+.hp-field__label {
+  color: var(--hp-muted);
   font-size: 13px;
+  line-height: 18px;
 }
 
 .hp-appearance select {
   box-sizing: border-box;
   width: 100%;
   min-width: 0;
-  height: 34px;
+  height: 36px;
   padding: 0 8px;
   font: inherit;
   font-size: 14px;
@@ -25,17 +65,92 @@
   cursor: pointer;
 }
 
-.hp-appearance select:focus-visible {
+.hp-appearance select:hover {
+  border-color: color-mix(in srgb, var(--hp-text) 40%, var(--hp-line));
+}
+
+.hp-appearance select:focus-visible,
+.hp-settings__link:focus-visible {
   outline: 2px solid var(--hp-focus);
   outline-offset: 1px;
 }
 
-.hp-appearance [role="status"]:empty {
+.hp-field__status:empty {
   display: none;
 }
 
-.hp-appearance [role="status"] {
-  color: var(--hp-accent);
+.hp-field__status {
+  color: var(--hp-accent-light);
+  font-size: 13px;
+  line-height: 18px;
+}
+
+.hp-settings__group {
+  margin: 14px 0 8px;
+  padding-top: 12px;
+  border-top: 1px solid var(--hp-line);
+  color: var(--hp-text);
+  font-size: 13px;
+  line-height: 18px;
+  font-weight: 600;
+}
+
+.hp-settings__actions {
+  display: grid;
+  gap: 8px;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--hp-line);
+}
+
+.hp-settings__action {
+  justify-content: flex-start;
+  width: 100%;
+  text-align: left;
+}
+
+.hp-settings__action svg {
+  flex: none;
+  color: var(--hp-accent-light);
+}
+
+.hp-settings__note {
+  margin: 8px 0 0;
+  color: var(--hp-accent-light);
+  font-size: 13px;
+  line-height: 18px;
+}
+
+.hp-settings__note:empty {
+  display: none;
+}
+
+.hp-settings__link {
+  box-sizing: border-box;
+  width: 100%;
+  height: 36px;
+  margin-top: 6px;
+  padding: 0 8px;
+  border: 1px solid var(--hp-line);
+  border-radius: 6px;
+  background: var(--hp-panel);
+  color: var(--hp-text);
+  font: 13px/18px var(--hp-font-ui);
+}
+
+/* A finger needs room: the gear's fields and actions are 44 px tall on a touch screen. */
+@media (pointer: coarse) {
+  .hp-appearance select,
+  .hp-settings__link,
+  .hp-settings__action {
+    min-height: 44px;
+  }
+
+  .hp-settings__close {
+    width: 44px;
+    height: 44px;
+    margin-right: -12px;
+  }
 }
 
 .hp-player[data-mode="narrow"] .hp-appearance-button {

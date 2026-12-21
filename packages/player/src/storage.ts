@@ -1,14 +1,24 @@
 import { isLang, type Lang } from './i18n/index.ts';
 import { isSpeed, type Speed } from './player/speed.ts';
 
-// The only things the player keeps in the browser (AC15): the speed, the sound (muted, its volume), and on the dev page
-// the language. Storage may be
+// The only things the player keeps in the browser (AC15): the speed, the sound (muted, its volume), the viewer's
+// settings (quality, motion) and the language chosen on a page that lets the viewer choose it. Storage may be
 // missing or throw (private windows, blocked site data): then nothing is kept and the defaults apply.
 
 export const SPEED_KEY = 'hp-replay:speed';
 export const LANG_KEY = 'hp-replay:lang';
 export const MUTED_KEY = 'hp-replay:muted';
 export const VOLUME_KEY = 'hp-replay:volume';
+export const QUALITY_KEY = 'hp-replay:quality';
+export const MOTION_KEY = 'hp-replay:motion';
+
+/** How sharp the board is drawn: by the device, sharper (heavier), or lighter (faster on a phone or a weak laptop). */
+export type Quality = 'auto' | 'high' | 'low';
+/** Animation: as the system asks (`prefers-reduced-motion`), always reduced, or always full. */
+export type MotionChoice = 'auto' | 'reduce' | 'full';
+
+export const QUALITIES: readonly Quality[] = ['auto', 'high', 'low'];
+export const MOTIONS: readonly MotionChoice[] = ['auto', 'reduce', 'full'];
 
 /** The volume the sound has until one is chosen; muted until it is turned on. */
 export const DEFAULT_VOLUME = 0.6;
@@ -86,4 +96,38 @@ export function writeSound(sound: SoundSetting, kv: KeyValue | undefined = store
   } catch {
     // Not kept: the sound stays for this page only.
   }
+}
+
+/** One of `allowed` kept under `key`, else `fallback` (nothing kept, something else kept, storage that throws). */
+function readChoice<T extends string>(key: string, allowed: readonly T[], fallback: T, kv: KeyValue | undefined): T {
+  try {
+    const value = kv?.getItem(key);
+    return allowed.find(a => a === value) ?? fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function writeChoice(key: string, value: string, kv: KeyValue | undefined): void {
+  try {
+    kv?.setItem(key, value);
+  } catch {
+    // Not kept: the choice stays for this page only.
+  }
+}
+
+export function readQuality(kv: KeyValue | undefined = store()): Quality {
+  return readChoice(QUALITY_KEY, QUALITIES, 'auto', kv);
+}
+
+export function writeQuality(quality: Quality, kv: KeyValue | undefined = store()): void {
+  writeChoice(QUALITY_KEY, quality, kv);
+}
+
+export function readMotion(kv: KeyValue | undefined = store()): MotionChoice {
+  return readChoice(MOTION_KEY, MOTIONS, 'auto', kv);
+}
+
+export function writeMotion(motion: MotionChoice, kv: KeyValue | undefined = store()): void {
+  writeChoice(MOTION_KEY, motion, kv);
 }

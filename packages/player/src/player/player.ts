@@ -14,6 +14,7 @@ import { CardTeller, type HostCard } from '../ui/host-card.ts';
 import { readyTurnsOf, segmentAt, segmentTarget, timelineValueText, turnTarget, whereOf, whereTinyOf, type Segment, type Turn } from '../ui/segments.ts';
 import { errorCard, errorView, stateCard, type ErrorAction } from '../ui/states.ts';
 import { PreviewFollow } from '../ui/preview-follow.ts';
+import type { MotionQuery, PlayerShell } from '../shell/settings.ts';
 import { Playback, realClock, type PlaybackState } from './playback.ts';
 import { faster, slower, type Speed } from './speed.ts';
 import { replayView, type ReplayView } from './view.ts';
@@ -50,6 +51,8 @@ export interface PlayerConfig {
   onReady?: (ready: { mode: 'battlegrounds' | 'constructed'; steps: number; turns: ReadyTurn[] }) => void;
   /** The card under the pointer or tapped, null when it leaves (`hp-replay-card`); settled, at most 4 a second. */
   onCard?: (card: HostCard | null) => void;
+  /** The viewer's settings (src/shell/settings.ts): motion and sharpness as chosen, the panel's gear. */
+  shell?: PlayerShell;
 }
 
 /** Why the pack did not load, and which file or error said so. */
@@ -110,7 +113,8 @@ class Player {
   private readonly panelHost: HTMLElement;
   private readonly live: HTMLElement;
   private readonly flow: boolean;
-  private readonly motion: MediaQueryList | undefined;
+  private readonly motion: MotionQuery | undefined;
+  private readonly offDisplay: (() => void) | undefined;
   private readonly observer: ResizeObserver;
   private state: State = 'loading';
   private mode: LayoutMode = 'wide';
@@ -160,7 +164,7 @@ class Player {
     if (onCard) this.cards = new CardTeller(card => { onCard(card); });
     this.t = texts(config.lang);
     this.names = nameResolver(this.t, {}, {});
-    this.motion = this.doc.defaultView?.matchMedia('(prefers-reduced-motion: reduce)');
+    this.motion = config.shell?.motion ?? this.doc.defaultView?.matchMedia('(prefers-reduced-motion: reduce)');
     this.reduced = this.motion?.matches ?? false;
     // Step marks: off by default to keep the board as in the game, on under reduced motion (coordinator, 05.12).
     this.marks = this.reduced;
@@ -229,6 +233,7 @@ class Player {
     this.observer = new ResizeObserver(() => { this.layout(); });
     this.observer.observe(this.root);
     this.observer.observe(this.stage);
+    this.offDisplay = config.shell?.onDisplay?.(() => { this.layout(); });
     this.layout();
 
     if (config.source) this.load(config.source);
@@ -260,6 +265,7 @@ class Player {
     this.frameBox.removeEventListener('pointerleave', this.onCardLeave);
     this.cards?.dispose();
     this.motion?.removeEventListener('change', this.onMotion);
+    this.offDisplay?.();
     this.root.remove();
   }
 
@@ -429,6 +435,7 @@ class Player {
       sound: soundsFile(pack.manifest) !== null && typeof scene.setSound === 'function',
       embed: this.config.embed === true,
       caption: (step: number) => view.caption(step),
+      ...(this.config.shell?.panel && { settings: this.config.shell.panel }),
     };
     this.panel = new Panel(this.doc, setup, this.t, {
       toggle: () => { this.run('toggle', false); },
@@ -693,7 +700,9 @@ class Player {
     this.canvas.style.width = `${w}px`;
     this.canvas.style.height = `${h}px`;
     const scene = this.scene;
-    if (scene && w > 0 && h > 0) this.safely(() => { scene.resize(w, h, Math.min(2, this.doc.defaultView?.devicePixelRatio ?? 1)); });
+    const device = this.doc.defaultView?.devicePixelRatio ?? 1;
+    const ratio = this.config.shell?.pixelRatio?.(device) ?? Math.min(2, device);
+    if (scene && w > 0 && h > 0) this.safely(() => { scene.resize(w, h, ratio); });
     this.panel?.timeline.layout(this.panel.timeline.element.clientWidth);
     if (this.config.onPanelHeight && this.state === 'ready' && !this.isFullscreen()) {
       // The stage always takes the remainder. Changing the iframe height therefore does not cause a resize loop.
@@ -969,7 +978,7 @@ class Player {
     if (e.target === this.canvas) this.root.focus({ preventScroll: true });
   };
 
-  private readonly onMotion = (e: MediaQueryListEvent): void => {
+  private readonly onMotion = (e: { matches: boolean }): void => {
     this.reduced = e.matches;
     if (!this.marksChosen) this.marks = e.matches;
     this.playback?.setReducedMotion(e.matches);
