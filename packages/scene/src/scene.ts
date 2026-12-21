@@ -14,7 +14,7 @@ import { ART_MARK, artBox, cardTypes, constructedPack, hasStandardBoard, retired
 import { CARD_DATA, Portraits } from './manacost.ts';
 import { stdLook, stdProbes, stdTemplatesOf } from './constructed/standard.ts';
 import type { StdLook } from './constructed/snapshot.ts';
-import { STD_CLIP_INSTANCES, stdActor } from './constructed/actors.ts';
+import { stdActor, stdClipInstances } from './constructed/actors.ts';
 import type { Clip } from './screens/clips.ts';
 import { cnFxEvents, cnNeededEffects } from './constructed/fx.ts';
 import { HandHover, handPose, hoverableHand } from './constructed/hover.ts';
@@ -250,7 +250,12 @@ export class StepScenes implements SceneSteps {
       replay.steps, cards, this.duos !== null, summary?.tribes ?? [], summary?.deityDbfId !== undefined, sigilsOf(replay.steps),
       summary?.deitySigils === true,
     );
-    if (this.duos) this.contexts.forEach((ctx, i) => { ctx.focus = this.duos?.[i]?.focus; });
+    if (this.duos) {
+      this.contexts.forEach((ctx, i) => {
+        ctx.focus = this.duos?.[i]?.focus;
+        ctx.partnerHero = summary?.partnerHeroCardId;
+      });
+    }
     const normal = new Map<string, string>();
     for (const [id, info] of Object.entries(cards ?? {})) if (info?.golden) normal.set(info.golden, id);
     this.normalOf = (golden) => normal.get(golden) ?? null;
@@ -439,6 +444,8 @@ export function textureUrls(state: SceneState, pack: TexturePack, goldenOf: (id:
   for (const o of Object.values(state.objects)) {
     // The heroes a reroll of the hero choice turned into others show in its step too.
     for (const h of o.history ?? []) art(h.cardId);
+    // The Duos partner's hero in the end screen's frame.
+    if (o.kind === 'screen' && o.look) art(o.look);
     if (!o.cardId || !validCardId(o.cardId) || o.kind === 'secret') continue;
     if ((o.kind === 'hand' || o.kind === 'choice' || (o.kind === 'spell' && look?.spellArt !== true)) && look?.asArt?.(o) !== true) {
       const first = renderUrls(pack, o.golden ? goldenOf(o.cardId) : o.cardId, lang, o.premium)[0];
@@ -972,9 +979,10 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
       .catch((e: unknown) => { if (!released) emit('missing-art', `clips: ${e instanceof Error ? e.message : String(e)}`); });
   }
 
-  if (std) {
+  if (std && isConstructed(o.replay)) {
+    const instances = stdClipInstances(o.replay);
     Promise.resolve()
-      .then(() => loadInstanceClips(o.pack.manifest, pack.base, STD_CLIP_INSTANCES, stdClips, (url) => fetchJson<unknown>(url)))
+      .then(() => loadInstanceClips(o.pack.manifest, pack.base, instances, stdClips, (url) => fetchJson<unknown>(url)))
       .catch((e: unknown) => { if (!released) emit('missing-art', `clips: ${e instanceof Error ? e.message : String(e)}`); });
   }
 

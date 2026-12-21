@@ -3,6 +3,7 @@
 // the client's code switches (the deck's thickness, the crystals' states, a frame's class, the rarity gem, the
 // legendary dragon, the sheath doors, a used hero power turned over) is switched here from the object; what the data
 // do not say is marked калибровка. A card the pack does not know is drawn as before (the CDN's render, P4r).
+import type { CnReplay } from '@hearthpulse/hpr';
 import * as THREE from 'three';
 import type { Obj, ObjKind } from '../model.ts';
 import {
@@ -21,7 +22,7 @@ import type { WordsRect } from '../pack.ts';
 import { crystalAt } from './mana.ts';
 import { STD } from './layout.ts';
 import { effectVisual, PlayEffect } from './play-effects.ts';
-import { handTemplate } from './recipes.ts';
+import { handTemplate, LOCATION_FRAME } from './recipes.ts';
 import { readLook, STD_KEYS, type CardLook, type LiveText } from './standard.ts';
 
 /** The hero in play (`Card_Play_Hero`): portrait, health, armor, the attack gem while it has attack, damage splat. */
@@ -134,9 +135,20 @@ class StdPowerActor extends Actor {
 /**
  * The prefab instances whose clips the standard actors play (`loadInstanceClips`): the weapon's sheath doors, a
  * secret's birth and sheath (`Secret_SpawnIn`, `Secret_SheathOn`/`Off` are one clip each for every class with them;
- * the mage's instance has all three, the wanderer has no sheath).
+ * the mage's instance has all three, the wanderer has no sheath) with its flash and rune (the hunter's instance has the
+ * rune's clip of the hunter, the paladin and the rogue).
  */
-export const STD_CLIP_INSTANCES = ['actors.std.weapon', 'actors.std.secret.mage'] as const;
+export const STD_CLIP_INSTANCES = ['actors.std.weapon', 'actors.std.secret.mage', 'actors.std.secret.hunter'] as const;
+
+/** The instances whose clips a replay plays: a location's (1 MB) only when one is seen in play. */
+export function stdClipInstances(replay: Pick<CnReplay, 'steps'>): readonly string[] {
+  const location = replay.steps.some((s) => s.frame.cards.some((c) => c.type === 'LOCATION' && c.zone === 'PLAY'));
+  return location ? [...STD_CLIP_INSTANCES, 'actors.std.location'] : STD_CLIP_INSTANCES;
+}
+
+/** A new secret's flash as it is born and its rune after (the FSM's Birth, States 1 and 2), each on its quad. */
+export const SECRET_FLASH_CLIP = 'Armor_Spawn_flash';
+export const secretRuneClip = (look: string): string => (/:(hunter|paladin|rogue)$/.test(look) ? 'Secret_Runes_Hunter' : 'Secret_Runes');
 
 /** A secret's birth: the client's clip on its `Card_InPlay_Secret` node (the FSM's Birth plays it), 0.55 s. */
 export const SECRET_BIRTH_CLIP = 'Secret_SpawnIn';
@@ -330,23 +342,102 @@ class StdWeaponActor extends Actor {
   }
 }
 
-/**
- * A location's doors by its state: the closed ones while it cools down, the open ones while it is ready (the code's
- * switch of `SL/SR_DoorClosed` and `SL/SR_DoorOpen`, P2l). A part of neither stays as it is.
- */
+/** Which pair a location's door mesh is of (`SL/SR_DoorClosed…`, `SL/SR_DoorOpen…`); null for its other parts. */
 export function locationDoor(name: string): 'closed' | 'open' | null {
   if (/DoorClosed/i.test(name)) return 'closed';
   if (/DoorOpen/i.test(name)) return 'open';
   return null;
 }
 
-/** A location in a row (`Card_Play_Location`, golden `_Premium`): portrait, durability and its doors by cooldown. */
+/** The clips a location's doors play: shut as it is used, ajar then wide open as it is ready again. */
+export const LOCATION_CLIPS = { close: 'Location_OpenToClose', ajar: 'Location_ClosedToAjar', open: 'Location_AjarToOpen' } as const;
+
+/**
+ * The clip and its time for a location's doors at `sheath` (0 open, 1 shut), closing while `used` else opening (ajar,
+ * then open). Null without the clips.
+ */
+export function locationClipAt(clip: ((name: string) => Clip | undefined) | undefined, used: boolean, sheath: number): { clip: Clip; t: number } | null {
+  const s = Math.min(Math.max(sheath, 0), 1);
+  const close = clip?.(LOCATION_CLIPS.close);
+  const ajar = clip?.(LOCATION_CLIPS.ajar);
+  const open = clip?.(LOCATION_CLIPS.open);
+  if (!close || !ajar || !open) return null;
+  if (used) return { clip: close, t: s * close.length };
+  const t = (1 - s) * (ajar.length + open.length);
+  return t < ajar.length ? { clip: ajar, t } : { clip: open, t: t - ajar.length };
+}
+
+/** A clip's number on a node (`path` under the prefab's root) at `t` s, null when the clip does not set it. */
+export function clipFloat(clip: Clip, path: string, attr: string, t: number): number | null {
+  const c = clip.curves.find((x) => x.prop === 'float' && x.path === path && x.attr?.replace(/^material\./, '') === attr);
+  return c ? sample(c.keys, t)[0] ?? null : null;
+}
+
+/** A colour of the clip's into `out`; a channel the clip does not set stays. */
+function clipColor(clip: Clip, path: string, attr: string, t: number, out: THREE.Vector4): void {
+  for (const [i, ch] of (['r', 'g', 'b', 'a'] as const).entries()) {
+    const v = clipFloat(clip, path, `${attr}.${ch}`, t);
+    if (v !== null) out.setComponent(i, v);
+  }
+}
+
+/** A mesh a clip moves by a node over it (or by itself): where the node's parent is, its own place and the mesh in it. */
+interface ClipNode {
+  mesh: THREE.Object3D;
+  /** The mesh's and the node's paths under the prefab's root, as clips name them. */
+  path: string;
+  node: string;
+  parent: THREE.Matrix4;
+  p: THREE.Vector3;
+  q: THREE.Quaternion;
+  s: THREE.Vector3;
+  /** The mesh relative to the node. */
+  own: THREE.Matrix4;
+}
+
+function clipNode(mesh: THREE.Object3D, node: string, parent: THREE.Matrix4, at: THREE.Matrix4): ClipNode {
+  const p = new THREE.Vector3(), q = new THREE.Quaternion(), s = new THREE.Vector3();
+  parent.clone().invert().multiply(at).decompose(p, q, s);
+  return { mesh, path: underRoot(mesh.name), node, parent, p, q, s, own: at.clone().invert().multiply(mesh.matrix) };
+}
+
+const underRoot = (path: string): string => path.slice(path.indexOf('/') + 1);
+
+const nodeP = new THREE.Vector3(), nodeQ = new THREE.Quaternion(), nodeS = new THREE.Vector3();
+const nodeM = new THREE.Matrix4();
+
+/** Puts the mesh where the clip has its node at `t` s: what the clip does not set stays the prefab's. */
+function placeNode(n: ClipNode, clip: Clip, path: string, t: number): void {
+  nodeP.copy(n.p); nodeQ.copy(n.q); nodeS.copy(n.s);
+  for (const c of clip.curves) {
+    if (c.path !== path) continue;
+    if (c.prop === 'position') nodeP.fromArray(sample(c.keys, t));
+    else if (c.prop === 'rotation') nodeQ.fromArray(sample(c.keys, t)).normalize();
+    else if (c.prop === 'scale') nodeS.fromArray(sample(c.keys, t));
+  }
+  n.mesh.matrix.copy(n.parent).multiply(nodeM.compose(nodeP, nodeQ, nodeS)).multiply(n.own);
+}
+
+/** A colour uniform of a mesh's material. */
+function uniformColor(mesh: THREE.Object3D, name: string): THREE.Vector4 | null {
+  const m = mesh instanceof THREE.Mesh ? (mesh.material as THREE.ShaderMaterial | THREE.Material[]) : null;
+  const v: unknown = m && !Array.isArray(m) ? m.uniforms[name]?.value : null;
+  return v instanceof THREE.Vector4 ? v : null;
+}
+
+/**
+ * A location in a row (`Card_Play_Location`, golden `_Premium`): portrait, durability and its doors by cooldown. Shut
+ * (`sheath` 1): the closed pair; ready (0): none, as the client's opening clip ends (the wide open doors hidden).
+ */
 class StdLocationActor extends Actor {
   private portraits: SceneMaterial[] = [];
   private group: THREE.Group | null = null;
   private golden: boolean | null = null;
   private health: Num | null = null;
-  private doors: { mesh: THREE.Object3D; door: 'closed' | 'open' }[] = [];
+  private doors: ClipNode[] = [];
+  /** The doorway's glow and the ajar doors' shadow. */
+  private glow: THREE.Object3D | null = null;
+  private shadow: THREE.Object3D | null = null;
 
   constructor(ctx: ActorContext) {
     super('location', ctx);
@@ -359,12 +450,17 @@ class StdLocationActor extends Actor {
     const name = premiumOr('std:location', 'std:location:premium', golden, (t) => this.template(t) !== undefined);
     this.portraits = [];
     this.group = this.build(name, this.portraits);
-    this.health = new Num(this.ctx.digits, this.fx.fade, DIGIT_EM, this.template(name)?.anchors.HealthUberText ?? null, { fit: GEM_FIT });
+    const anchors = this.template(name)?.anchors ?? {};
+    this.health = new Num(this.ctx.digits, this.fx.fade, DIGIT_EM, anchors.HealthUberText ?? null, { fit: GEM_FIT });
     this.body.add(this.health.mesh);
+    const frame = anchors[LOCATION_FRAME];
     this.doors = this.group.children.flatMap((mesh) => {
-      const door = locationDoor(mesh.name);
-      return door ? [{ mesh, door }] : [];
+      const pivot = mesh.name.slice(0, mesh.name.lastIndexOf('/'));
+      const at = anchors[pivot.slice(pivot.lastIndexOf('/'))];
+      return locationDoor(mesh.name) && frame && at ? [clipNode(mesh, underRoot(pivot), frame, at)] : [];
     });
+    this.glow = this.group.children.find((m) => m.name.endsWith('/Door_Glow_Quad')) ?? null;
+    this.shadow = this.group.children.find((m) => m.name.endsWith('/Ajar_DropShadow_Mesh')) ?? null;
     this.golden = golden;
   }
 
@@ -373,7 +469,24 @@ class StdLocationActor extends Actor {
     const art = this.ctx.art(o.cardId);
     for (const m of this.portraits) setMainTexture(m, art);
     this.health?.set(formatStat(o.health, this.ctx.lang), TONES[o.healthTone], true);
-    for (const d of this.doors) d.mesh.visible = (d.door === 'closed') === o.used;
+    const at = locationClipAt(this.ctx.clip, o.used, o.sheath);
+    for (const d of this.doors) {
+      d.mesh.visible = at ? (clipFloat(at.clip, d.path, 'm_Enabled', at.t) ?? 0) >= 0.5 : o.used && locationDoor(d.path) === 'closed';
+      if (at && d.mesh.visible) placeNode(d, at.clip, d.node, at.t);
+    }
+    if (this.shadow) {
+      const path = underRoot(this.shadow.name);
+      const tint = uniformColor(this.shadow, 'tint');
+      this.shadow.visible = at !== null && (clipFloat(at.clip, path, 'm_Enabled', at.t) ?? 0) >= 0.5;
+      if (at && tint) clipColor(at.clip, path, '_Color', at.t, tint);
+    }
+    const tint = this.glow ? uniformColor(this.glow, 'tint2') : null;
+    if (this.glow && tint) {
+      // Dark in the prefab; the clip lights the doorway as the doors open and puts it out.
+      tint.set(0, 0, 0, 1);
+      if (at) clipColor(at.clip, underRoot(this.glow.name), '_TintColor', at.t, tint);
+      this.glow.visible = tint.x + tint.y + tint.z > 0;
+    }
   }
 
   override dispose(): void {
@@ -386,6 +499,7 @@ class StdLocationActor extends Actor {
  * A secret by its class, a quest or a sigil (`Obj.look`: its template). A secret is born by its clip (`Obj.summon`: the
  * share of the birth left): its `Card_InPlay_Secret` node's meshes move by the clip's change about that node. Its
  * sheath (`Obj.sheath`) is on in its side's turn, when it cannot go off, and hops on and off by the client's clips.
+ * A new one flashes (`FX_Flash_Quad`) and shows its rune (`FX_Rune_Quad`, `Obj.hurt`: the share left).
  */
 class StdSecretActor extends Actor {
   private built = '';
@@ -416,11 +530,19 @@ class StdSecretActor extends Actor {
         .filter((m) => m.name.includes('/Card_InPlay_Secret/'))
         .map((mesh) => ({ mesh, rest: mesh.matrix.clone() }));
       this.sheaths = this.group.children.filter((m) => m.name.includes('/Card_InPlay_Secret_Sheath'));
+      const quad = (end: string): ClipNode | null => {
+        const mesh = this.group?.children.find((m) => m.name.endsWith(`/${end}`));
+        const root = this.template(name)?.anchors.Root, at = this.template(name)?.anchors[end];
+        if (mesh) mesh.visible = false;
+        return mesh && root && at ? clipNode(mesh, end, root, at) : null;
+      };
+      this.flashQuad = quad('FX_Flash_Quad');
+      this.runeQuad = quad('FX_Rune_Quad');
     }
     const shown = secretSheathInto(this.ctx.clip?.(o.used ? SECRET_SHEATH_CLIPS.on : SECRET_SHEATH_CLIPS.off), o.used, o.sheath, this.hop);
     for (const m of this.sheaths) m.visible = shown;
     this.showProgress(o, want);
-    this.showBirthFlash(want.startsWith('std:secret:') ? o.summon : 0);
+    this.showBirth(want, want.startsWith('std:secret:') ? o : null);
     if (!this.node) return;
     // The node's change in the actor's space: N · Δ · N⁻¹, before each mesh's place at rest (the birth, then the hop).
     secretBirthInto(this.ctx.clip?.(SECRET_BIRTH_CLIP), o.summon, this.turn);
@@ -428,6 +550,31 @@ class StdSecretActor extends Actor {
     for (const b of this.born) b.mesh.matrix.multiplyMatrices(this.turn, b.rest);
   }
 
+  private flashQuad: ClipNode | null = null;
+  private runeQuad: ClipNode | null = null;
+
+  /** The birth's flash (`Obj.summon`) and the rune after it (`Obj.hurt`) by the client's clips on their quads. */
+  private showBirth(look: string, o: Obj | null): void {
+    const flash = this.ctx.clip?.(SECRET_FLASH_CLIP);
+    const rune = this.ctx.clip?.(secretRuneClip(look));
+    const birth = this.ctx.clip?.(SECRET_BIRTH_CLIP)?.length ?? 0;
+    if (this.flashQuad && flash) this.playQuad(this.flashQuad, flash, o && o.summon > 0 ? (1 - o.summon) * birth : null);
+    else this.showBirthFlash(o?.summon ?? 0);
+    if (this.runeQuad && rune) this.playQuad(this.runeQuad, rune, o && o.hurt > 0 ? (1 - o.hurt) * rune.length : null);
+  }
+
+  /** A quad at `t` s of its clip (the clip's paths are the quad itself), hidden out of it. */
+  private playQuad(n: ClipNode, clip: Clip, t: number | null): void {
+    n.mesh.visible = t !== null && t < clip.length;
+    if (t === null || !n.mesh.visible) return;
+    placeNode(n, clip, '', t);
+    for (const [name, attr] of [['tint2', '_TintColor'], ['tint', '_Color']] as const) {
+      const tint = uniformColor(n.mesh, name);
+      if (tint) clipColor(clip, '', attr, t, tint);
+    }
+  }
+
+  /** The stand-in of the flash while the client's clip or quad is not there. */
   private showBirthFlash(left: number): void {
     const strength = Math.max(0, 1 - Math.abs(left - 0.3) / 0.3);
     if (strength > 0 && !this.flash) {

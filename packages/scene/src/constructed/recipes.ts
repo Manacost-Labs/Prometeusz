@@ -47,6 +47,20 @@ const TEXTS = {
 
 /** A hand card's race plates' words (`RacePlate_mesh/RaceUberText`, `Multi_RacePlate_mesh/Multi_RaceUberText`). */
 export const HAND_MARKS = { RaceUberText: '/RacePlate_mesh/RaceUberText', MultiRaceUberText: '/Multi_RaceUberText' } as const;
+/**
+ * A location's doors (`StdLocationActor`): the pivots its clips turn, by their path's end (some end in a space, the
+ * plain prefab's right closed one does not), under `Location_InPlay`.
+ */
+const LOCATION_PIVOTS = ['/SL_DoorOpen_Pivot ', '/SR_DoorOpen_Pivot ', '/SL_DoorClosed_Pivot ', '/SR_DoorClosed_Pivot ', '/SR_DoorClosed_Pivot'] as const;
+export const LOCATION_FRAME = '/Card_InPlay_Ally/Location_InPlay';
+/** What the prefab hides and those clips show: both pairs of doors and the shadow of the ajar ones. */
+const LOCATION_SHOWN: ReadonlySet<string> = new Set([
+  'SL_DoorOpen_Location_InPlay_Mesh', 'SR_DoorOpen_Location_InPlay_Mesh', 'SL_DoorClosed_Location_InPlay_Mesh',
+  'SR_DoorClosed_Location_InPlay_Mesh', 'Ajar_DropShadow_Mesh',
+]);
+/** A new secret's flash and rune (`StdSecretActor`): the quads its FSM's Birth shows. */
+const SECRET_BIRTH_QUADS = ['FX_Flash_Quad', 'FX_Rune_Quad'] as const;
+
 /** What the hand prefab hides and the code shows by the card: the legendary dragon, the race plates. */
 const HAND_SHOWN: ReadonlySet<string> = new Set(['Unique_Ally_Dragon', 'RacePlate_mesh', 'Multi_RacePlate_mesh']);
 /**
@@ -188,8 +202,19 @@ export function stdRecipes(h: Helpers): Record<StdTemplate, Recipe> {
     // Its mesh is off in the prefab; its FSM's Birth shows it with the sheath (P2l smoke).
     const list = h.parts(a, l, { show: new Set(['Mesh', 'Card_InPlay_Secret_Sheath']), skip: ['_Shatter/', '/FX_'] });
     // `SecretNode`: the node its birth clip moves (`StdSecretActor`).
-    return list.length > 0 ? { parts: list, anchors: h.anchors(a, { ...TEXTS, SecretNode: '/RootObject/Card_InPlay_Secret' }) } : null;
+    if (list.length === 0) return null;
+    const quads = h.parts(a, l, { show: new Set(SECRET_BIRTH_QUADS), only: SECRET_BIRTH_QUADS });
+    return {
+      parts: [...list, ...quads],
+      anchors: h.anchors(a, {
+        ...TEXTS, SecretNode: '/RootObject/Card_InPlay_Secret', Root: '/RootObject', FX_Flash_Quad: '/FX_Flash_Quad', FX_Rune_Quad: '/FX_Rune_Quad',
+      }),
+    };
   });
+  const location = (key: string, golden: boolean): Recipe => actor(key, (a, _s, l) => ({
+    parts: h.parts(a, l, { show: LOCATION_SHOWN, golden }),
+    anchors: h.anchors(a, { ...TEXTS, [LOCATION_FRAME]: LOCATION_FRAME, ...Object.fromEntries(LOCATION_PIVOTS.map((p) => [p, p])) }),
+  }));
   const hand = (kind: (typeof HANDS)[number], premium: boolean): Recipe => actor(`std.hand.${kind}${premium ? '.premium' : ''}`, (a, _s, l) => {
     // The name's curved strip: a mesh without a material under the banner (`…_CurvedText`).
     const node = a.nodes.find((n) => n.path.includes('/NameBanner_mesh/') && /_CurvedText$/.test(n.path));
@@ -232,8 +257,8 @@ export function stdRecipes(h: Helpers): Record<StdTemplate, Recipe> {
     'std:heroPower:premium': plain('std.hero.power.premium', { golden: true }),
     'std:weapon': plain('std.weapon'),
     'std:weapon:premium': plain('std.weapon.premium', { golden: true }),
-    'std:location': plain('std.location'),
-    'std:location:premium': plain('std.location.premium', { golden: true }),
+    'std:location': location('std.location', false),
+    'std:location:premium': location('std.location.premium', true),
     'std:quest': plain('std.quest', { show: new Set(['Mesh']) }),
     'std:sigil': actor('std.sigil', (a, _s, l) => ({
       parts: h.parts(a, l, { show: new Set(['Card_InPlay_Sigil_Sheath', 'Sigil_DemonHunter_Mesh', 'Mesh']), skip: ['_Shatter/', '_Spawn/', '/FX_'] }),

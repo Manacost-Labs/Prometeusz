@@ -161,6 +161,11 @@ describe('a minion\'s sleep and a quest\'s progress', () => {
     expect(frames[6]?.cards.find(c => c.id === 1)).toMatchObject({ questProgress: 0, questTotal: 0 });
   });
 
+  it('playDetails passes as a boolean; one of another form is left out, not the file', () => {
+    expect(constructed(parseReplay(file(game, post, 'HPR4', ',"playDetails":true'))).header.summary?.playDetails).toBe(true);
+    expect(constructed(parseReplay(file(game, post, 'HPR4', ',"playDetails":1'))).header.summary).not.toHaveProperty('playDetails');
+  });
+
   it('a minionSleep of another form is left out, not the file', () => {
     const replay = constructed(parseReplay(file(game, post, 'HPR4', ',"minionSleep":"yes"')));
     expect(replay.header.summary).not.toHaveProperty('minionSleep');

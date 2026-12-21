@@ -111,13 +111,15 @@ export interface Obj {
   dissolve: number;
   /** The glow of a summoned minion (`Card_Play_Ally_Spawn_Minion`), 0..1. */
   summon: number;
-  /** The health gem's jump as damage changes its number, 0..1 (recording 881-887, 1060-1068). */
+  /** The health gem's jump as damage changes its number, 0..1 (recording 881-887, 1060-1068); a new secret's rune, the
+   * share left of it (P4t). */
   hurt: number;
   /** The red outline of an attacking minion, 0..1: from its rise to its impact (recording 841-880, 1058-1061). */
   outline: number;
   /**
    * A weapon's sheath doors (`Sheathe_meshes`, P4t): 0 open, 1 closed. Between, the doors play the client's clips:
-   * `HeroWeapon_Sheathe` while the weapon is `used` (closing), `HeroWeapon_UnSheathe` while not (opening).
+   * `HeroWeapon_Sheathe` while the weapon is `used` (closing), `HeroWeapon_UnSheathe` while not (opening). A secret's
+   * sheath and a location's doors the same way, by their own clips.
    */
   sheath: number;
   /** Damage splat opacity and its number. */
@@ -130,7 +132,8 @@ export interface Obj {
   history?: readonly HeroLook[];
   /**
    * The standard game (P4t): what the frame says of the object's look beyond its card. A secret's class (the hero's,
-   * for a card back), a card's type and class in the hand; a side's mana: `temp` crystals of the turn. Absent elsewhere.
+   * for a card back), a card's type and class in the hand; a side's mana: `temp` crystals of the turn. The Duos end screen's frame: the
+   * partner's hero. Absent elsewhere.
    */
   look?: string;
 }

@@ -486,6 +486,35 @@ test('P4r: English', async ({ page }) => {
   expect(consoleErrors).toEqual([]);
 });
 
+test("an Arena game's end shows the run's score before and after; a file without it as before", async ({ page }) => {
+  const [magic = '', head = '', ...rest] = readFileSync(resolve('../hpr/test/fixtures/synthetic-constructed.hpr'), 'utf8').split('\n');
+  const header = JSON.parse(head) as { summary?: object };
+  const arena = { winsBefore: 11, lossesBefore: 2, winsAfter: 12, lossesAfter: 2 };
+  const summary = { ...header.summary, mode: 'Arena', gameType: 'GT_ARENA', arena };
+  await page.route('**/fixtures/arena-run.hpr', route => route.fulfill({ body: [magic, JSON.stringify({ ...header, summary }), ...rest].join('\n') }));
+  const plate = page.locator('.hp-run');
+  for (const [lang, counts] of [['ru', ['Победы11→12', 'Поражения2']], ['en', ['Wins11→12', 'Losses2']]] as const) {
+    await page.goto(`/?src=/fixtures/arena-run.hpr&lang=${lang}`);
+    await page.locator(`${ready}[data-step="0"]`).waitFor();
+    await expect(plate).toHaveCSS('opacity', '0');
+    await page.keyboard.press('End');
+    await expect(plate).toHaveCSS('opacity', '1');
+    await expect(plate.locator('.hp-run__count')).toHaveText([...counts]);
+  }
+  // It stays inside the frame of a phone held upright, too.
+  await page.setViewportSize({ width: 360, height: 740 });
+  const [box, frame] = [await page.locator('.hp-run__plate').boundingBox(), await page.locator('.hp-frame').boundingBox()];
+  if (!box || !frame) throw new Error('no plate');
+  expect(box.x).toBeGreaterThanOrEqual(frame.x);
+  expect(box.x + box.width).toBeLessThanOrEqual(frame.x + frame.width);
+  expect(box.y + box.height).toBeLessThanOrEqual(frame.y + frame.height);
+  await page.goto(`/?src=${fixture}`);
+  await page.locator(`${ready}[data-step="0"]`).waitFor();
+  await page.keyboard.press('End');
+  await expect(plate).toHaveCount(0);
+  expect(consoleErrors).toEqual([]);
+});
+
 /** The text of a replay file (gzip or not). */
 function textOf(file: string): string {
   const bytes = readFileSync(file);
