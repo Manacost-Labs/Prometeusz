@@ -30,7 +30,7 @@ import { canvasDigits, Digits, parseFnt, type BmFont } from './render/numbers.ts
 import { Playback } from './playback.ts';
 import { Pacer } from './pacer.ts';
 import { SceneView } from './render/view.ts';
-import { anisotropy, type RenderQuality } from './render/quality.ts';
+import { anisotropy, phoneScreen, type RenderQuality } from './render/quality.ts';
 import { emptyState, frameContexts, probes, snapshot, type CardBook, type FrameContext } from './snapshot.ts';
 import { TextureCache } from './textures.ts';
 import { CardTextures, FixedTextures, imageBitmapsWork, refusingBareArt, validCardId } from './assets.ts';
@@ -1036,6 +1036,7 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
     tex: (ref: TexRef) => fixed.get(ref.url, ref.clamp, true),
     digits,
     lang: o.lang,
+    phone: phoneScreen(canvas.ownerDocument.defaultView?.screen),
     partnerWord: partnerWord(o.strings, o.lang),
     art: (cardId) => cardTextures.art(cardId),
     ...(remote && { tileArt: (id: string) => {

@@ -36,6 +36,8 @@ export interface Template {
   mask?: THREE.Texture;
   /** Makes `mask`'s silhouette when the warm-up left it empty (`fillMasks`); undefined once made. */
   fill?: (() => void) | undefined;
+  /** A hand card's outline: its `Highlight_Card_Plane` and the silhouette masks made for it (`handOutline`). */
+  outline?: { plane: Part; masks: Map<string, THREE.Texture> };
   /**
    * A spell's root transform where the actor holds it (its prefab root as saved), when `parts` are relative to that root
    * rather than to the actor: the damage splats, which grow about it.
@@ -442,6 +444,7 @@ export function disposeKit(kit: Kit): void {
   for (const t of Object.values(kit.templates)) {
     for (const p of t.parts) geos.add(p.geometry);
     t.mask?.dispose();
+    for (const m of t.outline?.masks.values() ?? []) m.dispose();
   }
   for (const p of screenParts(kit.screens)) geos.add(p.geometry);
   for (const g of geos) g.dispose();
