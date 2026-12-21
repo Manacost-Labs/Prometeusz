@@ -72,6 +72,15 @@ describe('the arrow of a targeted play', () => {
     expect(sceneAt(tl, CN_MS.aim).objects.c9?.health).toBe(s.snapshot(i).objects.c9?.health);
   });
 
+  it('a location used on a minion: from the location', () => {
+    const s = scenes(THEIRS, ['P 1 -', 'P 1 -\nE 40 L PLAY 2 SC_000 LOCATION HEALTH=3\nB\nU 40 30\nV 30 DAMAGE 1\nV 40 DAMAGE 1']);
+    const i = stepOf(s.replay, f => f.kind === 'Use');
+    const tl = s.timeline(i);
+    expect(arrow(tl)).toEqual(['c40', 'c30']);
+    expect(tl.aim).toMatchObject({ start: 0, end: CN_MS.aim });
+    expect(sceneAt(tl, CN_MS.aim).objects.c30?.health).toBe(1);
+  });
+
   it('our battlecry: the minion lands, its row has room, then the arrow, then the hit', () => {
     const s = scenes(THEIRS, ['P 1 -', 'P 1 30\nV 30 DAMAGE 1']);
     const tl = s.timeline(played(s, 1));

@@ -96,7 +96,8 @@ await scene.show(1, { animate: true, speed: 2 });   // resolves when the step's 
   key (true also under reduced motion, where `animate` is false); it defaults to `animate`. Only such a step plays its
   sounds (see "Sound").
 - `setSound?(volume)`: the sound's volume, 0..1, 0 muted (the default: a scene starts silent). See "Sound".
-- `setMarks(on)`: our step marks (design.md §П3), drawn only while no animation runs; they fade in over 120 ms. Rings
+- `setMarks(on)`: our step marks (design.md §П3), drawn only while no animation runs; they fade in over 120 ms (a
+  targeted Constructed play draws its aim while it plays, marks on or off: "What a play was aimed at"). Rings
   follow each object's outline on screen (the footprint `cardAt` uses): the actor's in `acting`, the target's in
   `target` (dashed `acting` for a non-attack target; colours of design.md §Э4 in `src/palette.ts`); in an attack a
   sword icon over the attacker and crosshairs over
@@ -797,6 +798,19 @@ the player loads it and passes it as `SceneOptions.standardCards`: a card with `
 its stats colour the numbers (`standardBook`); renders stay the CDN's (P2l: not in the pack). Without the section (P2k)
 nothing changes. A pack without it plays as above.
 
+**What a play was aimed at (`constructed/aim.ts`).** `P n t` and `U n t` name the target (docs/hpr.md, `playDetails`). A
+played card, a hero power or a location with one draws, while its step plays and with the step marks off too, a red
+arrow to the target with the ring and crosshairs of an attack's marks (`Timeline.aim`, `Playback.overlay`; in and out
+over 120 ms), gone at the impact. It starts at the card itself when it stands on the table (a minion's battlecry, a hero
+power, a location), else at the hero who played it (a spell); a spell at its own caster has the ring alone. The colour is
+the client's; the arrow's shape is our marks' (the client's `TargetReticle` is not in the pack), and so is its time
+(калибровать): a spell's from the step's start to its impact; a hero power's and a location's 600 ms (`CN_MS.aim`; 350
+to the impact without a target); a battlecry's 600 ms after its card has landed, so its hit no longer comes with the
+landing. `-`, a card back or an unknown id has no arrow and the old timing. On a still step nothing of it is left; the
+step marks then name the same source and target. A spell with an accent of ours (`play-effects.ts`) shows it where the
+target stood at the impact; without a target in the middle of the board. The caption's "→ target" keeps the card aimed
+at when the step turned it into another. Not done: a second target of one card, the arrow's growth from its source.
+
 The cards under the cursor: a Constructed hero is a card like any other (`cardAt` gives `hero: false`;
 `previewHero` draws nothing), the player shows its render.
 
@@ -845,7 +859,7 @@ Done since (P4t fidelity):
 | Quest progress | `CnCard.questProgress` / `questTotal` (`QUEST_PROGRESS` / `QUEST_PROGRESS_TOTAL`) into a quest's `attack` / `health`; `constructed/choreo.ts` pops it when the progress grows (`CN_MS.questProgress`: `splat` on, `hurt` −1 → 0 out-quad over 250 ms, held 1000 ms, 0 → −1 in-cubic over 500 ms, `splat` off; the step lasts it out); `QuestProgress` in `StdSecretActor` draws "x/y" in the pack's digits (Belwe with its outline) at the quest template's `Quest_Progress_Text` (anchor `QuestProgress`), flat on the table, one em `m_FontSize` 40 × `m_CharacterSize` 9.15 × `UBER_EM` at the scaled-up size 1.2 under its parent; the target value at once, as `UpdateProgressText`. No pipeline export: the text's place is in `actors.std.quest` already. | `Card_Play_Quest`'s FSM: Action → ScaleUp (`iTweenScaleTo` 1.2, 0.25 s, easeOutQuad), `QuestController.m_ProgressUpdateDelay` 1 s, then ScaleDown (to 0, 0.5 s, easeInCubic) | 250 + 1000 + 500 ms from the step's change |
 | Quest bursts | pipeline `scene.toml` `effects."std.quest.trigger"` (`Card_Play_Quest`, only `FX_Quest_Trigger`: `QuestController` plays it by code with each progress, the FSM does not, so its systems start on awake) and `effects."std.quest.complete"` (Death, only `FX_Quest_Complete`, with its jingle and pop-up sounds); `fx.ts` plays the trigger as the progress pops and the completion as it reaches the total, or as the quest leaves its zone not yet complete (the reward taken in the same step) | the client's prefab and FSM | the pop's start (the step's impact, else half the turn's start) |
 | Hero knocked out (C4) | `constructed/choreo.ts` `knockOut`: a dying hero is not dissolved; it is hidden (`alpha`, lane `crater`) at the spell's State 3 (`CN_MS.heroExplode` 500 ms after `deathAfter`), the step lasts to the spell's end (`heroExploded` 3467 ms, Lose_Impact's length); `fx.ts` plays `std.hero.win` (`Card_Play_Hero_EndGame_Win`: crack, debris with the portrait, fireworks, flare, the opponent's crater) on the opponent's hero when we win, `hero.death` (Lose_Impact) on ours or on both for a tie (the client's tie spell is not in the pack), with the portrait (`cardId`) on the debris (`MESH_EFFECTS`). A concession leaves the loser's hero in play in the file: `snapshotStandard` drops the loser's hero (both for a tie) from the End step, its timeline knocks it out at 0 and the end screen comes in after it. Reduced motion and seeking land on the End still: the hero gone, the screen shown. | the client's spells' FSMs (State 3 hides `RootObject` at 0.5 s) | 0.5 s to the hide, 3.467 s to the end |
-| Fatigue (C1) | `constructed/choreo.ts`: on a `TurnStart` that brings the Fatigue card the card comes in (250 ms), holds (1000 ms) and goes at once at `FATIGUE_HIT` (1250 ms) in the pack's `std.fatigue.death` (`Card_Play_Fatigue_Death`: its smoke, the actor hidden at 0); the hero's damage (splat, health, a death) lands then, not at the turn's triggers; `std.hero.fatigue` (its smoke poofs at 1 s) starts on the hero `CN_MS.fatigueStrike` before it. Which of the two spells the client starts first is in its code (`FatigueSpellController`), not checked: калибровка. The death's smoke (`SneakySmokeStart`, `SneakySmokeBurst`) is not drawn as its data says (white additive puffs over the board): the client draws it into a render texture shown in a 6.58 × 5.96 window plane at the card, through `Custom/FX/FX_SneakySmoke` (`_Color` 0.176, 0.157, 0.176). `fx/world.ts` `SEEN_AS` gives those systems that colour and shader, and `fx/materials.ts` draws it as rule 8: the dark colour, covering as much as the puff would light (допущение, the program is not read) | the client's prefabs | the hit at 1250 ms |
+| Fatigue (C1, C4) | `constructed/choreo.ts`: each `V L\|O FATIGUE v` of the step is a failed draw with its own card and damage `v`, at a turn's start or in a card's play; several in one step come one after another (1450 ms apart, `CN_MS.fatigueNext`), armor taken first, the step's other damage a number of its own before them (`fatigue.ts` tells them apart by the order of the lines); only the last card goes in smoke, which would hide the next one's number (the client's look of several in a row was not seen). In a file whose summary has no `playDetails` the damage is inferred as before, from the hero's loss at the start of a turn with an empty deck (`legacyFatigue`). On a `TurnStart` that brings the Fatigue card the card comes in (250 ms), holds (1000 ms) and goes at once at `FATIGUE_HIT` (1250 ms) in the pack's `std.fatigue.death` (`Card_Play_Fatigue_Death`: its smoke, the actor hidden at 0); the hero's damage (splat, health, a death) lands then, not at the turn's triggers; `std.hero.fatigue` (its smoke poofs at 1 s) starts on the hero `CN_MS.fatigueStrike` before it. Which of the two spells the client starts first is in its code (`FatigueSpellController`), not checked: калибровка. The death's smoke (`SneakySmokeStart`, `SneakySmokeBurst`) is not drawn as its data says (white additive puffs over the board): the client draws it into a render texture shown in a 6.58 × 5.96 window plane at the card, through `Custom/FX/FX_SneakySmoke` (`_Color` 0.176, 0.157, 0.176). `fx/world.ts` `SEEN_AS` gives those systems that colour and shader, and `fx/materials.ts` draws it as rule 8: the dark colour, covering as much as the puff would light (допущение, the program is not read) | the client's prefabs | the hit at 1250 ms |
 | Hero's immune bubble (C4) | pipeline `scene.toml` `spells."std.hero.immune"` (`Card_Play_Hero_Immune`, the hero's spell table type 13); `heroImmune` template; `StdHeroActor` shows it while `Obj.immune` (`CnCard.immune`, tag IMMUNE). Needs a pack rebuilt with it (an older pack draws nothing on the hero). Its comets (`Obj_Comet*`, shader `Obsolete/Pegasus/DiffuseMaskUVPanUnlit_LowPrecision`) drew as an opaque black arch (no case in `render/materials.ts`); they draw now as alpha: `_Diffuse` panned by `_X/YSpeedDiffuse`, masked by `_Mask` (tiled `_ErodeTile`, panned by `_X/YSpeed`) × `_Brightness` (допущение, the program is not read; the minion's bubble shares it). Seen on an owner game (`0cb94198e573`, steps 83–85, the opponent's hero) | the client's prefab | stepped |
 
 Not done (P4t), and the data each needs:
@@ -886,7 +900,9 @@ and, with `HP_OWNER_REPLAYS` (and `HP_ASSETS_DIR` for P2l's cards), of the owner
 templates asked for; the deck's thickness; the card text's runs; the effects of the synthetic game; the premium or plain
 template of a golden piece; a location's doors and its cooldown; the weapon summon effect. `test/hero-fx.test.ts` — a
 hero knocked out (won, conceded either way, by Fatigue), Fatigue's card and strike, a quest's bursts, the hero's immune
-bubble.
+bubble. `test/targets.test.ts` — the aim of a spell, a hero power, a location and both sides' battlecries, none without
+a target, playing against seeking. `test/fatigue.test.ts` — Fatigue by its tag: several draws in a step, both players,
+armor, other damage, a death; files with and without `playDetails`.
 
 ## Sound
 
