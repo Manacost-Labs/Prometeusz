@@ -382,9 +382,9 @@ export function neededTemplates(replay: AnyReplay, std?: StdLook): Set<TemplateN
   const want = new Set<TemplateName>();
   if (isConstructed(replay)) {
     const steps = new ConstructedScenes(replay, undefined, std);
-    // P2l's table: the board, its weapon sockets, the end turn button and the warm-up's probes (P4t).
+    // P2l's table: the board, the end turn button and the warm-up's probes (P4t).
     if (std) {
-      want.add('std:board').add('std:sockets').add('std:endTurn').add('minion');
+      want.add('std:board').add('std:endTurn').add('minion');
       for (const o of stdProbes()) for (const n of stdTemplatesOf(o)) want.add(n);
     }
     for (let i = 0; i < steps.count; i++) {

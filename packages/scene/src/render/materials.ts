@@ -156,6 +156,8 @@ interface Built {
   clip?: Readonly<Record<string, string>>;
   /** ZTest Always (the frost nova's black disc, `Custom/UnlitColor`). */
   depthAlways?: boolean;
+  /** ZWrite On of a blended shader (else a blended one writes no depth). */
+  depthWrite?: boolean;
   /** A vertex program of its own (else `VERT`). */
   vert?: string;
 }
@@ -545,6 +547,18 @@ function family(def: MatDef, get: TexGetter): Built {
         void main(){ vec4 t = texture2D(map, vUv) * tint; gl_FragColor = vec4(fx(t.rgb * lit(vN)), t.a * uFade); }`,
     };
   }
+  if (sh === 'Hero/Diffuse/Diffuse_Cutout') {
+    // The hay round the Stormwind table's tower: a lit diffuse texture in `_Color`, cut below `_Cutoff`; Blend One
+    // OneMinusSrcAlpha, ZWrite On (shaders.json; the cut itself by the shader's name, допущение: not disassembled).
+    // Drawn as the default its clear texels were opaque: black holes and loose stones in the empty nest.
+    u.cutoff = { value: f('_Cutoff', 0.5) };
+    return {
+      family: 'premultiplied', uniforms: u, depthWrite: true,
+      frag: `uniform sampler2D map; uniform vec4 tint; uniform float cutoff;
+        void main(){ vec4 t = texture2D(map, vUv) * tint; if (t.a < cutoff) discard;
+          float a = t.a * uFade; gl_FragColor = vec4(fx(t.rgb * lit(vN)) * a, a); }`,
+    };
+  }
   // Hero/Diffuse/Diffuse, DiffuseColor, Custom/Card/Diffuse, DiffuseBlend2 (drawn as Diffuse: допущение) and the rest.
   // `pointL`: an effect's own point light on its lit meshes (a knocked-out hero's `LightBurst`, `fx/meshes.ts`), 0 else.
   const useTint = sh.includes('DiffuseColor');
@@ -596,6 +610,7 @@ export function makeMaterial(def: MatDef, get: TexGetter, fxu: ActorFx = actorFx
     uniforms, vertexShader: b.vert ?? VERT, fragmentShader: (spot ? PORTRAIT : COMMON) + b.frag, transparent, depthWrite,
     side: THREE.DoubleSide, ...blend,
   }) as SceneMaterial;
+  if (b.depthWrite) mat.depthWrite = true;
   if (b.depthAlways) mat.depthFunc = THREE.AlwaysDepth;
   mat.userData = { def, family: b.family, queue: def.queue > 0 ? def.queue : transparent ? 3000 : 2000, ...(b.clip && { clip: b.clip }) };
   return mat;

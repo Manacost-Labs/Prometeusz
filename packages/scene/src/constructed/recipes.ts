@@ -137,7 +137,14 @@ export function runeSlots(a: SecInstance, l: Pick<Loaded, 'material'>): Record<s
   return out;
 }
 
-/** The board's parts the code shows by state: the decks by their count, the weapon sockets, the DK's corpse counters. */
+/**
+ * The board's parts left out: what the code shows by state (the decks by their count, the DK's corpse counters), the
+ * gryphon (its prefab pose is in flight over the camera, and the pack has no clip that seats it) and `WeaponSocketMgr`.
+ * That one is a leftover of the first boards: `PlaySurface_WepNone` / `WepBoth` are whole play surfaces over the
+ * board's own (`STW_PlaySurfaceProjected`, the same picture), every one of its renderers is off in the prefab, the
+ * sockets have no material and `WepFriendly` / `WepOpposing` no mesh. Drawn, they cut dark slits round the end turn
+ * button and left a broken arc by a hero without a weapon.
+ */
 const BOARD_CODE = ['/DeckStates/', '/WeaponSocketMgr/', '/CorpseCounter_', '/Fatigue_DeckGlow/', 'STW_Gryphon_Animated'];
 
 /** The default card back's material (`cardBack.fields.m_CardBackMaterial`, P2l), null without it. */
@@ -257,8 +264,6 @@ export function stdRecipes(h: Helpers): Record<StdTemplate, Recipe> {
   });
   const recipes: Partial<Record<StdTemplate, Recipe>> & Record<string, Recipe> = {
     'std:board': (s, l) => (s.boards.standard ? { parts: h.parts(s.boards.standard, l, { keepRoot: true, skip: BOARD_CODE }), anchors: {} } : null),
-    // `WeaponSocketMgr`'s decorations: one is on at a time (the code: no weapon, ours, theirs, both).
-    'std:sockets': (s, l) => (s.boards.standard ? { parts: h.parts(s.boards.standard, l, { keepRoot: true, all: true, under: '/WeaponSocketMgr/PlaySurface_Wep' }), anchors: {} } : null),
     'std:deck:L': deck('Friendly'),
     'std:deck:O': deck('Opposing'),
     // The attack gem shows only while the hero has attack (code), as the Battlegrounds hero's.

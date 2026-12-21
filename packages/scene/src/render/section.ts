@@ -556,7 +556,7 @@ export async function sectionKit(
       const needed = meshesOf((l) => {
         if (n === 'screens') return screenKit(scene, l);
         const t = RECIPES[n](scene, l, fsm);
-        if (n === 'std:board' || n === 'std:sockets') boardPictures(t?.parts ?? []);
+        if (n === 'std:board') boardPictures(t?.parts ?? []);
         return t;
       });
       for (const id of needed) ids.add(id);

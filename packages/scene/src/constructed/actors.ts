@@ -16,7 +16,7 @@ import { formatStat, TONES } from '../render/numbers.ts';
 import { anisotropy } from '../render/quality.ts';
 import { armorShift } from '../render/section.ts';
 import { projected, type Picture } from '../render/silhouette.ts';
-import { meshes, ORDER, Words } from '../screens/actors.ts';
+import { meshes, ORDER, Veil, Words } from '../screens/actors.ts';
 import { eulerQuat, sample, type Clip } from '../screens/clips.ts';
 import type { WordsRect } from '../pack.ts';
 import { CostGem, costTone, gemOf, isManaGem } from './cost-gem.ts';
@@ -745,7 +745,7 @@ type CrystalKind = 'blue' | 'temp' | 'red';
 interface Crystal { group: THREE.Group; fx: ActorFx; gems: Partial<Record<CrystalKind, THREE.Group>>; lock: THREE.Group | null; debt: THREE.Group | null }
 
 /**
- * Both mana racks: spent gems dim, temporary ones purple, locked ones red. Show next turn's debt
+ * A side's counter, and our rack under it: spent gems dim, temporary ones purple, locked ones red. Show next turn's debt
  * separately towards the board, since it can coexist with a lock on the same crystal.
  */
 class StdManaActor extends Actor {
@@ -791,6 +791,8 @@ class StdManaActor extends Actor {
     this.counter.mesh.matrixWorldNeedsUpdate = true;
     // available / this turn's crystals (RESOURCES + TEMP_RESOURCES).
     this.counter.set(`${String(o.attack)}/${String(o.health)}`, TONES.plain, true);
+    // The client shows the opponent's mana as the number only: `ManaCrystalMgr` is one row, on our side of the table.
+    if (!ours) return;
     const total = Math.min(10, Math.max(o.health, 0));
     const locked = Math.min(o.armor, total);
     const temp = Number(o.look ?? 0) || 0;
@@ -819,7 +821,7 @@ class StdManaActor extends Actor {
       }
       if (owed && c.lock && !c.debt) {
         c.debt = c.lock.clone();
-        c.debt.position.z += ours ? 0.52 : -0.52;
+        c.debt.position.z += 0.52;
         c.group.add(c.debt);
       }
       if (c.lock) c.lock.visible = lockOn;
@@ -1497,7 +1499,8 @@ class StdCardActor extends Actor {
         const geo = flatQuad(GLOW_BOX.w, GLOW_BOX.h);
         this.glow = new THREE.Mesh(geo, mat);
         this.glow.position.set(0, -0.02, GLOW_BOX.z);
-        this.glow.renderOrder = 2_900_000;
+        // Over the mulligan's veil, still behind the card by its depth.
+        this.glow.renderOrder = this.kind === 'choice' ? ORDER.dim + 1 : 2_900_000;
         this.body.add(this.glow);
         this.owned.push(mat, geo);
       }
@@ -1534,6 +1537,8 @@ class StdCardActor extends Actor {
       made.mesh.matrix.elements[13] = FLAT_OUTLINE_Y;
       made.mesh.renderOrder = flat.mesh.renderOrder + 3;
     }
+    // A new card of the mulligan: over the veil, still behind the card by its depth.
+    if (this.kind === 'choice') made.mesh.renderOrder += ORDER.dim;
     this.outline = { ...made, key: `${name}|${key}` };
   }
 
@@ -1561,6 +1566,31 @@ class StdCardActor extends Actor {
 
 // ---- Screens ---------------------------------------------------------------------------------------------------
 
+/** The end turn button's words: over every part of the table, under the veil. */
+const BUTTON_WORD_ORDER = 4_400_000;
+
+/**
+ * The two faces of the end turn button from its root (`ButtonMesh`, the grey one turned over and sunk by 0.33): the
+ * height of the top, where its middle is seen (the camera stands to the left: the coloured dome shows its left bevel and
+ * hides its right one) and the word's `m_Width`. `HALF`: half the width of either face.
+ */
+const BUTTON_FACE = { Mine: { y: 0.119, x: -0.008, width: 1 }, Theirs: { y: -0.176, x: 0, width: 1.06 } } as const;
+const BUTTON_HALF = 0.651;
+/** The share of the face a word may fill. The client's box is 0.91 of it (0.97 for ENEMY TURN) and the words fill the
+ *  box, so they ran into the bevel (калибровка). */
+const BUTTON_FILL = 0.84;
+
+/**
+ * A word's node laid on its face of the button, in the middle of what is seen of it, no wider than `BUTTON_FILL` of it.
+ * The prefab's node hangs over the face, which moves the word right in our view.
+ */
+export function buttonWord(at: THREE.Matrix4 | undefined, side: keyof typeof BUTTON_FACE): THREE.Matrix4 | undefined {
+  if (!at) return undefined;
+  const face = BUTTON_FACE[side];
+  const k = Math.min(1, (2 * BUTTON_HALF * BUTTON_FILL) / (face.width * new THREE.Vector3().setFromMatrixScale(at).x));
+  return at.clone().scale(new THREE.Vector3(k, k, k)).setPosition(face.x, face.y, at.elements[14]);
+}
+
 /**
  * The standard game's screens and buttons (`cnScreen`), by the object's key: the end turn button (END TURN in our
  * turn, ENEMY TURN on its other face), Your Turn, the mulligan's banner and X marks, the Fatigue card, the victory and
@@ -1572,6 +1602,7 @@ class StdScreenActor extends Actor {
   private faces: { mine: THREE.Group; theirs: THREE.Group } | null = null;
   private readonly portraits: SceneMaterial[] = [];
   private effect: PlayEffect | null = null;
+  private veil: Veil | null = null;
 
   constructor(ctx: ActorContext) {
     super('cnScreen', ctx);
@@ -1584,6 +1615,15 @@ class StdScreenActor extends Actor {
     this.body.add(w.mesh);
     this.owned.push(w);
     this.words.push({ w, key, on });
+  }
+
+  /** The table goes dark behind this screen, as behind the Battlegrounds one; it comes and goes with the screen. */
+  private darken(grey: boolean): void {
+    const veil = new Veil(grey);
+    veil.mesh.matrixAutoUpdate = false;
+    this.root.add(veil.mesh);
+    this.owned.push(veil);
+    this.veil = veil;
   }
 
   private screenParts(name: StdTemplate, filter: (p: Part) => boolean = () => true, base?: THREE.Matrix4): Template | null {
@@ -1609,17 +1649,17 @@ class StdScreenActor extends Actor {
       for (const m of partMeshes(t.parts.filter((p) => p.name.startsWith('waiting|')), this.ctx, this.fx, this.mats, [])) theirs.add(m);
       this.body.add(mine, theirs);
       this.faces = { mine, theirs };
-      // The words are drawn over everything (the screens' order, no depth test): under the mulligan's row (its fourth
-      // card) or the end screen they would show through, so the button has no word then (`look` 'covered').
-      const word = (x: Obj): boolean => x.look !== 'covered';
-      this.word(t.anchors.Mine, () => 'endTurn.end', 0, (x) => !x.used && word(x));
-      this.word(t.anchors.Theirs, () => 'endTurn.enemy', 0, (x) => x.used && word(x));
+      // The words are the table's: a screen's veil darkens them with the button.
+      const order = BUTTON_WORD_ORDER - ORDER.text;
+      this.word(buttonWord(t.anchors.Mine, 'Mine'), () => 'endTurn.end', order, (x) => !x.used);
+      this.word(buttonWord(t.anchors.Theirs, 'Theirs'), () => 'endTurn.enemy', order, (x) => x.used);
     } else if (k === STD_KEYS.yourTurn) {
       const t = this.screenParts('std:turn');
       this.word(t?.anchors.Bottom, () => 'turn.yours.bottom', 1);
       this.word(t?.anchors.Middle, () => 'turn.yours.middle', 2);
       this.word(t?.anchors.Top, () => 'turn.yours.top', 3);
     } else if (k === STD_KEYS.banner) {
+      this.darken(false);
       const t = this.screenParts('std:banner');
       this.word(t?.anchors.Title, () => 'mulligan.title');
       this.word(t?.anchors.Caption, () => 'mulligan.subtitle');
@@ -1631,6 +1671,7 @@ class StdScreenActor extends Actor {
       this.word(t?.anchors.PowersUberText, (x) => `fatigue.text.${String(Math.min(Math.max(x.tier, 1), 30))}`);
     } else if (k === STD_KEYS.end || k.startsWith(`${STD_KEYS.end}:`)) {
       const won = o.look === 'victory';
+      this.darken(true);
       const t = this.screenParts(won ? 'std:victory' : 'std:defeat');
       const bone = t?.anchors.HeroBone;
       // Our hero in the frame: the hero card without its gems and shadow.
@@ -1653,6 +1694,12 @@ class StdScreenActor extends Actor {
       for (const m of this.portraits) setMainTexture(m, art);
     }
     this.effect?.set(o.alpha);
+    if (this.veil) {
+      // It lies at its own height over the table, wherever the screen stands and however it pops up.
+      const [x, y, z] = STD.veil;
+      this.veil.mesh.matrix.copy(this.root.matrix).invert().multiply(new THREE.Matrix4().makeTranslation(x, y, z));
+      this.veil.set(o.alpha, false, x, z);
+    }
     for (const { w, key, on } of this.words) w.set(this.ctx, key(o), on(o));
   }
 }

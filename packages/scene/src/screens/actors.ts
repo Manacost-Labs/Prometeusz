@@ -342,6 +342,44 @@ void main(){
   float clear = hole * (1.0 - smoothstep(0.85, 1.0, r));
   gl_FragColor = vec4(color, opacity * (1.0 - clear)); }`;
 
+/** The table darkened behind the hero choice (recording 0:02), greyed behind the end screen (14:43.8). */
+export class Veil {
+  readonly mesh: THREE.Mesh;
+  private readonly opacity = { value: 0 };
+  private readonly hole = { value: 0 };
+  /** The plane's Unity x, z (its root's place; the view mirrors z above it). */
+  private readonly origin = { value: new THREE.Vector2() };
+  private readonly strength: number;
+
+  constructor(grey: boolean) {
+    this.strength = grey ? 0.75 : 0.74;
+    const c = grey ? 0x5a / 255 : 0;
+    const mat = new THREE.ShaderMaterial({
+      uniforms: { opacity: this.opacity, hole: this.hole, origin: this.origin, color: { value: new THREE.Vector3(c, c, c) } },
+      vertexShader: DIM_VERT, fragmentShader: DIM_FRAG,
+      // Depth-tested at its height: the table under it darkens, the screen's own parts above it (opaque ones are drawn
+      // before any transparent object) stay as they are.
+      transparent: true, depthWrite: false, side: THREE.DoubleSide,
+      blending: THREE.CustomBlending, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
+      blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor,
+    });
+    this.mesh = new THREE.Mesh(new THREE.PlaneGeometry(60, 40).rotateX(-Math.PI / 2), mat);
+    this.mesh.name = grey ? 'veil:grey' : 'veil:dim';
+    this.mesh.renderOrder = ORDER.dim;
+  }
+
+  set(alpha: number, hole: boolean, x: number, z: number): void {
+    this.opacity.value = this.strength * alpha;
+    this.hole.value = hole ? 1 : 0;
+    this.origin.value.set(x, z);
+  }
+
+  dispose(): void {
+    (this.mesh.material as THREE.Material).dispose();
+    this.mesh.geometry.dispose();
+  }
+}
+
 /** The partner's place in a file that does not name its hero: the same partner glyph as on the board. */
 function teammatePortrait(): THREE.CanvasTexture | null {
   if (typeof document === 'undefined') return null;
@@ -462,31 +500,14 @@ export class ScreenActor extends Actor {
     };
   }
 
-  /** The table darkened behind the hero choice (recording 0:02), greyed behind the end screen (14:43.8). */
+  /** The veil behind the hero choice (`dim`) or the end screen (`grey`), at the object's place. */
   private backdrop(grey: boolean): Role {
-    const opacity = { value: 0 };
-    const hole = { value: 0 };
-    // The plane's Unity x, z (its root's place; the view mirrors z above it).
-    const origin = { value: new THREE.Vector2() };
-    const c = grey ? 0x5a / 255 : 0;
-    const mat = new THREE.ShaderMaterial({
-      uniforms: { opacity, hole, origin, color: { value: new THREE.Vector3(c, c, c) } },
-      vertexShader: DIM_VERT, fragmentShader: DIM_FRAG,
-      // Depth-tested at its height: the table under it darkens, the screen's own parts above it (opaque ones are drawn
-      // before any transparent object) stay as they are.
-      transparent: true, depthWrite: false, side: THREE.DoubleSide,
-      blending: THREE.CustomBlending, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
-      blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor,
-    });
-    const geo = new THREE.PlaneGeometry(60, 40).rotateX(-Math.PI / 2);
-    const mesh = new THREE.Mesh(geo, mat);
-    mesh.renderOrder = ORDER.dim;
-    this.body.add(mesh);
-    const strength = grey ? 0.75 : 0.74;
+    const veil = new Veil(grey);
+    this.body.add(veil.mesh);
     return {
       // `used`: our hero is down in its socket after the pick and stays bright in the dark (recording 8.3-8.9).
-      set: (o) => { opacity.value = strength * o.alpha; hole.value = o.used ? 1 : 0; origin.value.set(o.x, o.z); },
-      dispose: () => { mat.dispose(); geo.dispose(); },
+      set: (o) => { veil.set(o.alpha, o.used, o.x, o.z); },
+      dispose: () => { veil.dispose(); },
     };
   }
 

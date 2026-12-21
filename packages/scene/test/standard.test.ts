@@ -195,13 +195,6 @@ describe('a Constructed game on P2l\'s table', () => {
     const theirs = game.steps.findIndex(s => s.frame.kind === 'TurnStart' && s.frame.active === 'O');
     expect(steps.snapshot(theirs).objects[STD_KEYS.endTurn]?.used).toBe(true);
     expect(steps.snapshot(theirs).objects[STD_KEYS.yourTurn]).toBeUndefined();
-    // The mulligan's row stands over the button: no word on it then, and only then.
-    const mulligan = game.steps.findIndex(s => s.frame.kind === 'Mulligan' && s.frame.mulligan);
-    expect(mulligan).toBeGreaterThanOrEqual(0);
-    expect(steps.snapshot(mulligan).objects[STD_KEYS.endTurn]?.look).toBe('covered');
-    expect(steps.snapshot(ours).objects[STD_KEYS.endTurn]?.look).not.toBe('covered');
-    const end = game.steps.findIndex(s => s.frame.kind === 'End');
-    if (end >= 0 && steps.snapshot(end).objects[STD_KEYS.end]) expect(steps.snapshot(end).objects[STD_KEYS.endTurn]?.look).toBe('covered');
   });
 
   it('a hand card carries its type, class, rarity and cost; a playable one glows in our turn', () => {
@@ -235,7 +228,7 @@ describe('a Constructed game on P2l\'s table', () => {
 
   it('the templates: the board, its actors and the warm-up\'s, no Battlegrounds table', () => {
     const want = [...neededTemplates(game, look)];
-    expect(want).toEqual(expect.arrayContaining(['std:board', 'std:sockets', 'std:endTurn', 'std:hero', 'std:heroPower', 'std:deck:L', 'std:deck:O', 'std:mana', 'std:hidden', 'std:hand:minion', 'std:victory', 'minion']));
+    expect(want).toEqual(expect.arrayContaining(['std:board', 'std:endTurn', 'std:hero', 'std:heroPower', 'std:deck:L', 'std:deck:O', 'std:mana', 'std:hidden', 'std:hand:minion', 'std:victory', 'minion']));
     expect(want).not.toContain('coin');
     for (const p of stdProbes()) {
       if (!effectVisual(p)) expect(stdTemplatesOf(p).length, p.key).toBeGreaterThan(0);
