@@ -75,6 +75,7 @@ def test_the_scene_passes_verify_and_clips_are_told_apart(tmp_path):
     layout = read(root, section, "layout")
     assert layout["zones"]["Zone_Friendly_Play"]["slotWidth"] == pytest.approx(12 * 0.92 / 7, abs=1e-6)
     assert layout["camera"]["fov"] == 34.87045 and layout["light"]["intensity"] == 0.3
+    assert section["lighting"] == layout["light"]
 
 
 def test_the_scene_lists_the_shader_of_every_material_in_shaders_json(tmp_path):

@@ -3,6 +3,7 @@ import type { createScene } from './scene.ts';
 
 export { aheadUrls, createScene, resolveCards, sceneSteps, StepScenes, textureUrls, CARDS_HEADERS_MS, CARDS_STALL_MS, PRELOAD_STEPS, TEXTURE_CAPACITY } from './scene.ts';
 export type { CardsJson, PackRef, ReplayScene, SceneEvent, SceneOptions, SceneSteps, StatArt } from './scene.ts';
+export type { AppearanceOption, Lighting, ReplayAppearance } from './appearance.ts';
 export { ConstructedScenes } from './constructed/steps.ts';
 export { snapshotConstructed } from './constructed/snapshot.ts';
 export { choreographConstructed } from './constructed/choreo.ts';

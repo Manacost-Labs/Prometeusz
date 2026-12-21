@@ -145,11 +145,11 @@ export class SceneFx {
 
   /** The meshes of an event, made the first time a frame draws it. */
   private meshesOf(event: FxEvent): EffectMeshes | null {
-    const rig = this.rigs.get(event.effect);
+    const rig = (event.run && this.rigs.get(`${event.effect}#${event.run}`)) || this.rigs.get(event.effect);
     if (!rig || !this.meshAssets) return null;
     let e = this.meshes.get(event);
     if (!e) {
-      e = { m: new EffectMeshes(rig, this.meshAssets), used: this.frameNo };
+      e = { m: new EffectMeshes(rig, this.meshAssets, event.tokenOnly), used: this.frameNo };
       this.nodeGroup.add(e.m.group);
       this.meshes.set(event, e);
     }
@@ -275,7 +275,7 @@ export class SceneFx {
       const m = this.meshesOf(a.event);
       if (!m) continue;
       const card = a.event.cardId;
-      m.frame(a.t, a.event.place, card && this.art ? this.art(card) : null, a.event.seed);
+      m.frame(a.t, a.event.place, card && this.art ? this.art(card) : null, a.event.seed, a.event.meshMotion);
     }
   }
 
@@ -396,7 +396,7 @@ export async function loadFx(
  * table in a great blue ring (60.97-61.4, P4i). The opponent's hero knocked out on P2l's table (`std.hero.win`) breaks
  * into the same debris as `hero.death`, on its own crater; its cracks and debris take `hero.death`'s calibrations.
  */
-const MESH_EFFECTS: ReadonlySet<string> = new Set(['hero.death', 'std.hero.win', 'coins.sell', 'coins.buy', 'freeze']);
+const MESH_EFFECTS: ReadonlySet<string> = new Set(['hero.death', 'std.hero.win', 'coins.sell', 'coins.buy', 'freeze', 'triple.merge', 'triple.spawn']);
 /**
  * Meshes left out: the brown crater (the recording shows the socket's orange plate, 880.2-881.15). What an effect
  * renders into a texture (the frost nova's `Root/Offscreen` and its `PlaySurface_*`, P2j) is drawn through it
@@ -477,6 +477,14 @@ async function loadNodes(
     const nodes = (d.nodes ?? []).filter((n) => !NOT_DRAWN.some((r) => r.test(n.path)) && (rtt !== null || !RENDERED.some((r) => r.test(n.path)))
       && !still.some((s) => n.path === s || n.path.startsWith(`${s}/`)));
     if (nodes.length > 0) {
+      if (k === 'triple.merge') {
+        // The root's authored CenterPoint is in world space. The timeline already moves the effect with the card.
+        const merge = (run: readonly NodeOp[]): NodeRig => new NodeRig({ ...d, nodes }, clips,
+          run.filter((o) => o.op !== 'position' || o.node !== d.root));
+        rigs.set(k, merge(ops));
+        if (d.variants?.hand?.ops) rigs.set(k + '#hand', merge(d.variants.hand.ops));
+        continue;
+      }
       const rig = new NodeRig({ ...d, nodes }, clips, leadOps(ops, LEAD[k]));
       rig.rtt = rtt;
       for (const [name, s] of Object.entries(HELD[k] ?? {})) rig.hold(name, s);

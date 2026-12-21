@@ -26,6 +26,7 @@ export interface SecInstance {
   transforms: SecTransform[];
   nodes: SecNode[];
   behaviours?: SecBehaviour[];
+  lights?: { path: string; color: number[]; intensity: number; range: number; spotAngle: number; m: number[] }[];
   attach?: { actor: string; node: string; offset: number[] };
   fsm?: string[];
   animators?: SecAnimator[];
@@ -449,18 +450,7 @@ export async function sectionKit(
   scene: SecScene, fsm: FsmDoc | null, packBase: string, bin: (url: string) => Promise<ArrayBuffer>,
   want: Iterable<TemplateName> = ALL_TEMPLATES,
 ): Promise<Kit> {
-  const tex = new Map(scene.textures.map((t) => [t.id, t] as const));
-  const defs = new Map<string, MatDef>();
-  for (const m of scene.materials) {
-    const slots: Record<string, TexRef | undefined> = {};
-    for (const [slot, ref] of Object.entries(m.tex)) {
-      const t = ref ? tex.get(ref.tex) : undefined;
-      if (!ref || !t?.file) continue;
-      const wrap = t.wrap ?? [0, 0];
-      slots[slot] = { url: inPack(t.file, packBase), scale: ref.scale, offset: ref.offset, clamp: [wrap[0] === 1, wrap[1] === 1] };
-    }
-    defs.set(m.id, { name: m.name, shader: m.shader, queue: m.queue, tex: slots, floats: m.floats, colors: m.colors });
-  }
+  const defs = sectionMaterials(scene, packBase);
   const meshes = new Map(scene.meshes.map((g) => [g.id, g] as const));
   const geos = new Map<string, THREE.BufferGeometry>();
   const loaded: Loaded = { geometry: (id) => geos.get(id), material: (id) => defs.get(id) };
@@ -522,6 +512,23 @@ export async function sectionKit(
   kit.boards = boards(loaded);
   kit.glow = glow(loaded);
   return kit;
+}
+
+/** Separate board skins use the same material format and path checks as the main scene. */
+export function sectionMaterials(scene: Pick<SecScene, 'textures' | 'materials'>, packBase: string): Map<string, MatDef> {
+  const tex = new Map(scene.textures.map((t) => [t.id, t] as const));
+  const defs = new Map<string, MatDef>();
+  for (const m of scene.materials) {
+    const slots: Record<string, TexRef | undefined> = {};
+    for (const [slot, ref] of Object.entries(m.tex)) {
+      const t = ref ? tex.get(ref.tex) : undefined;
+      if (!ref || !t?.file) continue;
+      const wrap = t.wrap ?? [0, 0];
+      slots[slot] = { url: inPack(t.file, packBase), scale: ref.scale, offset: ref.offset, clamp: [wrap[0] === 1, wrap[1] === 1] };
+    }
+    defs.set(m.id, { name: m.name, shader: m.shader, queue: m.queue, tex: slots, floats: m.floats, colors: m.colors });
+  }
+  return defs;
 }
 
 /**

@@ -3,6 +3,8 @@
 // `sceneAt(timeline(step), t)`; without animation it is `snapshot(step)`.
 import * as THREE from 'three';
 import { duosBoards, isConstructed, isDuos, sigilsOf, type AnyReplay, type BgReplay, type BgStep, type CnStep, type DuosBoards, type DuosSide } from '@hearthpulse/hpr';
+import { Appearance, bartenderOptions, boardOptions, BOB, combatBoards, recordedBartender, recordedBoard, type ReplayAppearance } from './appearance.ts';
+import { loadBoard } from './render/board-skins.ts';
 import { boardTurnAt, choreograph, crossfadeAlpha, receives, sceneAt, type Timeline } from './choreo.ts';
 import { cardAt, cardStats, hasHeroCard, pointedAt, type CardSpot, type CardStats } from './hit.ts';
 import { marks as marksOf, type Mark } from './marks.ts';
@@ -18,7 +20,7 @@ import { artUrl, CARD_IMAGE_BASE, inPack, isRenderUrl, PackError, readPack, REND
 import { fillMasks, type ActorContext } from './render/actors.ts';
 import { disposeKit, loadKit, type TemplateName } from './render/kit.ts';
 import type { SecScene } from './render/section.ts';
-import { stateGroups, templatesOf, textureGroup } from './render/needs.ts';
+import { boardGroup, stateGroups, templatesOf, textureGroup } from './render/needs.ts';
 import type { TexRef } from './render/materials.ts';
 import { canvasDigits, Digits, parseFnt, type BmFont } from './render/numbers.ts';
 import { Playback } from './playback.ts';
@@ -69,6 +71,8 @@ export interface SceneOptions {
 }
 export type { SceneEvent };
 export interface ReplayScene {
+  /** Local overrides for Battlegrounds. A Constructed replay has no bartender or Battlegrounds boards. */
+  readonly appearance?: ReplayAppearance;
   readonly stepCount: number;
   /** The player's board switcher uses the exact same rows and portraits as the scene. */
   readonly duos?: {
@@ -193,6 +197,7 @@ export interface SceneSteps {
 
 /** The steps of a replay as scenes: contexts, snapshots and timelines, built once per step and kept. */
 export class StepScenes implements SceneSteps {
+  private bartender = BOB;
   readonly contexts: FrameContext[];
   readonly duos: readonly (DuosBoards | null)[] | null;
   private readonly snaps = new Map<number, SceneState>();
@@ -228,6 +233,13 @@ export class StepScenes implements SceneSteps {
     return this.replay.steps.length;
   }
 
+  /** Snapshots are scene-owned, including the ones already referenced by a cached timeline. */
+  setBartender(id: string): void {
+    if (this.bartender === id) return;
+    this.bartender = id;
+    for (const s of this.snaps.values()) if (s.objects.bob) s.objects.bob.cardId = id;
+  }
+
   snapshot(i: number, focus?: DuosSide): SceneState {
     if (i < 0) return emptyState();
     const ctx = this.contexts[i];
@@ -243,6 +255,7 @@ export class StepScenes implements SceneSteps {
     if (!s) {
       const step = this.replay.steps[i];
       s = step && ctx ? snapshot(step.frame, ctx) : emptyState();
+      if (s.objects.bob) s.objects.bob.cardId = this.bartender;
       this.snaps.set(i, s);
     }
     return s;
@@ -340,6 +353,8 @@ export function neededTemplates(replay: AnyReplay, std?: StdLook): Set<TemplateN
     }
     return want;
   }
+  // buildKit validates this base template even when the recording ends during the hero choice.
+  want.add('minion');
   const duos = isDuos(replay);
   const contexts = frameContexts(replay.steps, undefined, duos);
   const include = (snap: SceneState): void => {
@@ -608,7 +623,7 @@ export function createScene(canvas: HTMLCanvasElement, o: SceneOptions): Promise
 
 /** What `createSceneWith` needs of the view: the parts of `SceneView` the scene calls. */
 export type SceneViewPart = Pick<SceneView, 'warmUp' | 'resize' | 'draw' | 'frameBox' | 'screenOf' | 'dispose'>
-  & Partial<Pick<SceneView, 'add' | 'prepare' | 'dropAhead' | 'probe' | 'before'>> & {
+  & Partial<Pick<SceneView, 'add' | 'prepare' | 'dropAhead' | 'probe' | 'before' | 'setAppearance' | 'compactGpu'>> & {
   renderer: Pick<SceneView['renderer'], 'initTexture'> & { info: { programs?: unknown[] | null } };
 };
 
@@ -846,6 +861,7 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
   const stdClips = new Map<string, Clip>();
   const ctx: ActorContext = {
     kit,
+    lightSource: (o.pack.manifest as { scene?: { lighting?: unknown } }).scene?.lighting,
     tex: (ref: TexRef) => fixed.get(ref.url, ref.clamp, true),
     digits,
     lang: o.lang,
@@ -899,10 +915,12 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
   }
 
   let fx: SceneFx | null = null;
+  let appearance: Appearance | undefined;
   // Textures, geometry and the digit atlas are freed while the renderer still knows them (after renderer.dispose()
   // three no longer deletes them on the GPU).
   const releaseAssets = (): void => {
     released = true;
+    appearance?.dispose();
     bitmaps?.dispose();
     fx?.dispose();
     upload = () => undefined;
@@ -1193,6 +1211,15 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
   };
   const draw = (now: number): void => {
     const reduced = playback.reducedMotion;
+    if (appearance) {
+      const current = bgReplay?.steps[playback.step]?.frame;
+      const combat = playback.state.board === 'combat';
+      // The next TurnStart can still be showing the previous combat until the table turns.
+      const displayed = combat && current?.phase !== 'Combat' ? bgReplay?.steps[playback.step - 1]?.frame : current;
+      appearance.follow(displayed?.turn ?? 0, combat);
+      // An in-flight step may be interpolating a copy created before the user changed the bartender.
+      if (playback.state.objects.bob) playback.state.objects.bob.cardId = appearance.bartenderId;
+    }
     fx?.draw(reduced || fxOff ? null : playback.fxClock ?? fxAt, playback.state.board, playback.speed >= 4);
     const playing = reduced ? null : playback.playing;
     const turn = playing ? boardTurnAt(playing.tl) : null;
@@ -1224,6 +1251,40 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
     wake();
   };
   wake();
+
+  if (bgReplay) {
+    const summary = bgReplay.header.summary;
+    const boards = boardOptions(o.pack.manifest, pack.base, kit.section, o.lang);
+    const bartenders = bartenderOptions(cards, pack.artMissing, o.lang);
+    const board = recordedBoard(summary, boards);
+    const bartender = recordedBartender(summary, cards, bartenders);
+    const combats = combatBoards(summary, boards);
+    const missingBoard = board === boards[0]?.id && typeof summary?.boardSkinId === 'number' && summary.boardSkinId > 1;
+    appearance = new Appearance(boards, bartenders, { board, bartender, combats, missingBoard }, o.lang, {
+      loadBoard: (entry, current) => loadBoard(entry, {
+        base: pack.base, ...(kit.section && { section: kit.section }), compact: view.compactGpu === true,
+        current, free: freeTexture,
+        texture: async (ref) => {
+          const t = prepare(await decodeCard(ref.url), ref.clamp);
+          if (current()) upload(t);
+          return t;
+        },
+      }),
+      warmBoard: async (phase) => (await fixed.load(keysOf([boardGroup(phase), textureGroup({ kind: 'screen', key: KEYS.corners })]))) === null,
+      loadPortrait: async (id) => !pack.artMissing.has(id) && !!await cache.get(artUrl(pack, id)),
+      redraw: () => {
+        if (released || !appearance) return;
+        if (steps instanceof StepScenes) steps.setBartender(appearance.bartenderId);
+        if (playback.state.objects.bob) playback.state.objects.bob.cardId = appearance.bartenderId;
+        view.setAppearance?.(appearance);
+        redraw();
+      },
+    });
+    view.setAppearance?.(appearance);
+    // Keep an optional skin off the first frame's critical path, even if the file is absent.
+    if (board !== boards[0]?.id) void appearance.selectBoard('auto');
+    if (bartender !== BOB) void appearance.selectBartender('auto');
+  }
 
   // The first step's textures before the scene is shown (AC8: on screen within 3 s; then what has loaded). The other
   // tables, screens and the particles load after it (P4g).
@@ -1289,6 +1350,7 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
   };
 
   const scene: ReplayScene = {
+    ...(appearance && { appearance }),
     stepCount: steps.count,
     ...(steps instanceof StepScenes && steps.duos && { duos: {
       boards: steps.duos,

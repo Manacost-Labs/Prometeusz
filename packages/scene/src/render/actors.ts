@@ -4,6 +4,7 @@
 // state; it holds no timing of its own.
 import * as THREE from 'three';
 import { BOB_TIER, SPELL_TOKEN } from '../layout.ts';
+import { spotlight } from './lighting.ts';
 import type { Obj, ObjKind, Tone } from '../model.ts';
 import type { Kit, Part, Template, TemplateName } from './kit.ts';
 import { actorFx, makeMaterial, setMainTexture, shared, type ActorFx, type SceneMaterial, type TexGetter } from './materials.ts';
@@ -18,6 +19,8 @@ import { maskBytes, maskTexture, projected, silhouetteMask, SILHOUETTE_SIZE } fr
 
 export interface ActorContext {
   kit: Kit;
+  lighting?: { readonly full: boolean };
+  lightSource?: unknown;
   tex: TexGetter;
   digits: Digits;
   lang: 'ru' | 'en';
@@ -91,7 +94,7 @@ export const CARD_H = (CARD_W * 546) / 360;
 export function partMeshes(parts: readonly Part[], ctx: ActorContext, fx: ActorFx, mats: SceneMaterial[], portraits: SceneMaterial[]): THREE.Object3D[] {
   return parts.map((p) => {
     const ms = p.mats.map((def, i) => {
-      const m = makeMaterial(def, ctx.tex, fx);
+      const m = makeMaterial(def, ctx.tex, fx, p.portrait === i);
       mats.push(m);
       if (p.portrait === i) portraits.push(m);
       return m;
@@ -237,6 +240,7 @@ export abstract class Actor {
   /** All of the actor but its damage splat, which stays after a dying card is gone (video 18.717 -> 19.03 s). */
   protected readonly body = new THREE.Group();
   readonly fx = actorFx();
+  private readonly spot: THREE.Vector4 | null;
   protected readonly mats: SceneMaterial[] = [];
   protected readonly owned: { dispose(): void }[] = [];
   private transparent = false;
@@ -246,6 +250,8 @@ export abstract class Actor {
   constructor(kind: ObjKind, ctx: ActorContext) {
     this.kind = kind;
     this.ctx = ctx;
+    this.spot = ctx.lighting && (kind === 'hero' || kind === 'bob') ? spotlight(ctx.kit.section?.actors[kind]) : null;
+    if (this.spot) this.fx.spot = { value: new THREE.Vector4(0, 0, 0, 0) };
     this.root.matrixAutoUpdate = false;
     this.root.add(this.body);
   }
@@ -267,6 +273,11 @@ export abstract class Actor {
     this.fx.flash.value = o.flash;
     this.fx.death.value = o.dissolve;
     this.fx.frost.value = o.frozen ? 1 : 0;
+    if (this.spot && this.fx.spot) {
+      const { x, y, z, w } = this.spot;
+      const gain = this.ctx.lighting?.full ? Math.max(o.flash, Math.min(1, o.lift), o.hurt) : 0;
+      this.fx.spot.value.set(o.x + x * s, -o.z - y * s, 1 / Math.max(0.01, z * s), gain * w * 0.42);
+    }
     const fading = o.alpha < 0.999;
     if (fading !== this.transparent) {
       this.transparent = fading;
@@ -911,7 +922,7 @@ export function disposeMaterials(ob: THREE.Object3D, mats: SceneMaterial[]): voi
  */
 class BobActor extends Actor {
   private readonly portraits: SceneMaterial[] = [];
-  private readonly tier: (tier: number) => void;
+  private readonly tier: (tier: number, pulse: number) => void;
 
   constructor(ctx: ActorContext) {
     super('bob', ctx);
@@ -923,7 +934,15 @@ class BobActor extends Actor {
       : tierStars(ctx.kit.templates.tierShield, ctx, this.fx, this.mats, at, BOB_TIER.flagScale);
     if (flag) {
       this.body.add(flag.group);
-      this.tier = (tier) => { flag.set(tier); };
+      const rest = flag.group.matrix.clone();
+      const size = new THREE.Vector3();
+      this.tier = (tier, pulse) => {
+        flag.set(tier);
+        // The tier changes halfway through Upgrade. Its stars rise with the ribbon, not with Bob's frame.
+        flag.group.matrix.copy(rest).scale(size.setScalar(1 + 0.34 * pulse));
+        flag.group.matrix.elements[13] += 0.18 * pulse;
+        flag.group.matrixWorldNeedsUpdate = true;
+      };
     } else {
       const badge = tierBadge(ctx, this.fx, BOB_TIER.at[0], BOB_TIER.at[2]);
       this.body.add(badge.disc, badge.num.mesh);
@@ -938,7 +957,7 @@ class BobActor extends Actor {
   protected update(o: Obj): void {
     const art = this.ctx.art(o.cardId);
     for (const m of this.portraits) setMainTexture(m, art);
-    this.tier(o.tier);
+    this.tier(o.tier, o.flash);
   }
 }
 

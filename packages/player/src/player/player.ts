@@ -415,6 +415,7 @@ class Player {
       this.endCard.dataset['won'] = String(result.won);
     }
     const setup = {
+      ...(scene.appearance && { appearance: scene.appearance }),
       segments: this.segments, turns: this.turns, eliminations: view.eliminations,
       count: view.count, canFullscreen: this.canFullscreen, constructed: view.constructed,
       sound: soundsFile(pack.manifest) !== null && typeof scene.setSound === 'function',

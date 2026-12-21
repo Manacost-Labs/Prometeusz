@@ -284,6 +284,10 @@ describe('the hero choice\'s reroll tokens by the file\'s H lines (P1b; recordin
     expect(hero(sceneAt(tl, rerollAt(0) + SCREEN_MS.reroll.plate), 1).health).toBe(0);
     const after = sceneAt(tl, swap);
     expect([hero(after, 1).cardId, hero(after, 1).armor]).toEqual(['TB_BaconShop_HERO_55_SKIN_E', 10]);
+    expect([0, 1, 2, 3].map((i) => hero(after, i).flash)).toEqual([0, 1, 0, 0]);
+    expect(hero(sceneAt(tl, rerollAt(0)), 1).flash).toBe(0);
+    expect(hero(sceneAt(tl, swap + 80), 1).flash).toBeGreaterThan(0);
+    expect(hero(sceneAt(tl, heroPickAt(1)), 1).flash).toBe(0);
     expect([0, 1, 2, 3].map((i) => hero(after, i).attack)).toEqual([1, 1, 1, 1]);
     expect([0, 1, 2, 3].map((i) => hero(after, i).health)).toEqual([1, 0, 1, 1]);
     // Locked from the start (the offer's lock).

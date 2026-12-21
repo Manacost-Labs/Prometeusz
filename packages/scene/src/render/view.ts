@@ -9,8 +9,11 @@ import type { Obj, SceneState } from '../model.ts';
 import { createActor, type Actor, type ActorContext } from './actors.ts';
 import { boardGroup as boardTextures, textureGroup } from './needs.ts';
 import type { Part } from './kit.ts';
+import type { Appearance } from '../appearance.ts';
+import { KEYS } from '../screens/objects.ts';
+import { boardAmbient, economical, TableLight } from './lighting.ts';
 import { drawPartners, drawStepMarks } from './marks-draw.ts';
-import { actorFx, makeMaterial, shared, type SceneMaterial } from './materials.ts';
+import { actorFx, makeMaterial, resetLighting, shared, type SceneMaterial } from './materials.ts';
 import { renderRatio, setAnisotropy } from './quality.ts';
 
 /** Stage colour around the 16:9 frame (design.md `--hp-stage`). */
@@ -48,7 +51,7 @@ export function fit(w: number, h: number): Viewport {
   return { x: Math.floor((w - vw) / 2), y: Math.floor((h - vh) / 2), w: vw, h: vh };
 }
 
-export function boardGroup(parts: readonly Part[], ctx: ActorContext, fx = actorFx()): THREE.Group {
+export function boardGroup(parts: readonly Part[], ctx: Pick<ActorContext, 'tex'>, fx = actorFx()): THREE.Group {
   const g = new THREE.Group();
   for (const p of parts) {
     const ms = p.mats.map((def) => makeMaterial(def, ctx.tex, fx));
@@ -262,6 +265,10 @@ export class SceneView {
   private readonly root = new THREE.Group();
   private readonly camera: THREE.PerspectiveCamera;
   private readonly boards: { tavern: THREE.Group; combat: THREE.Group; standard: THREE.Group };
+  readonly compactGpu: boolean;
+  private readonly tableLight: TableLight | null;
+  private readonly ambient: Record<'combat' | 'tavern', THREE.Vector3 | null>;
+  private appearance: Appearance | undefined;
   /** P2l's table (P4t): `WeaponSocketMgr`'s decorations, none or both sockets by the weapons in play. */
   private readonly sockets: { none: THREE.Object3D[]; both: THREE.Object3D[] };
   /** The combat table's back plates of the sockets (`plateShown`). */
@@ -304,6 +311,14 @@ export class SceneView {
     setAnisotropy(this.renderer.capabilities.getMaxAnisotropy());
     this.root.scale.set(1, 1, -1);
     this.scene.add(this.root);
+    this.compactGpu = economical(win?.navigator ?? {}, this.renderer.capabilities.maxTextureSize);
+    const tables = ctx.kit.section?.boards;
+    this.ambient = { tavern: boardAmbient(tables?.tavern), combat: boardAmbient(tables?.combat) };
+    this.tableLight = ctx.kit.templates['std:board'] ? null : new TableLight(this.compactGpu, ctx.lightSource);
+    if (this.tableLight) {
+      ctx.lighting = this.tableLight;
+      this.root.add(this.tableLight.mesh);
+    }
 
     const cam = CAMERA;
     this.camera = new THREE.PerspectiveCamera(cam.fov, ASPECT, cam.near, cam.far);
@@ -329,12 +344,26 @@ export class SceneView {
     this.boards.standard.visible = false;
     this.root.add(this.boards.tavern, this.boards.combat, this.boards.standard);
     this.plates = this.boards.combat.children.filter((m) => m.userData.socket !== undefined);
-    this.glow =boardGroup(ctx.kit.glow ?? [], ctx, this.glowFx);
+    this.glow = boardGroup(ctx.kit.glow ?? [], ctx, this.glowFx);
     this.glow.visible = false;
     this.root.add(this.glow, this.coins);
 
     // With the client's coins (P2d) the counter stands alone in its plaque, as in the game.
     this.gold = this.label(GOLD, 0.55, ctx.kit.templates.coin ? null : ctx.image('gold.coin'));
+  }
+
+  /** Called after a full model has loaded. The old model removes its own meshes on release. */
+  setAppearance(appearance: Appearance): void {
+    this.appearance = appearance;
+    // Keep an already captured frame of the outgoing table when a combat changes its skin.
+    for (const phase of ['tavern', 'combat'] as const) {
+      const face = appearance.model?.[phase];
+      if (face && !face.group.parent) {
+        face.group.visible = false;
+        this.root.add(face.group);
+      }
+      for (const part of this.boards[phase].children) part.visible = !face || face.keep(part.name);
+    }
   }
 
   /** A number lying on the table at `at` (the gold), with an optional icon to its left. */
@@ -500,9 +529,21 @@ export class SceneView {
       if (fade > 0 && this.drawnBoard !== '') this.crossfade.capture(this.renderer, this.scene, this.camera);
       this.drawnBoard = state.board;
     }
-    this.boards.tavern.visible = state.board === 'tavern';
-    this.boards.combat.visible = state.board === 'combat';
+    const preset = this.appearance?.boardId;
+    const fixed = preset === 'tavern' || preset === 'combat';
+    const board = fixed ? preset : state.board;
+    const model = this.appearance?.model;
+    const face = board === 'standard' ? undefined : model?.[board];
+    if (model) {
+      model.combat.group.visible = face === model.combat;
+      if (model.tavern) model.tavern.group.visible = face === model.tavern;
+    }
+    this.boards.tavern.visible = board === 'tavern';
+    this.boards.combat.visible = board === 'combat';
     this.boards.standard.visible = state.board === 'standard';
+    const ambient = board === 'standard' ? null : face?.ambient ?? this.ambient[board];
+    if (this.tableLight) this.tableLight.update(state, ambient, this.appearance?.lighting ?? 'off');
+    else resetLighting();
     for (const m of this.plates) m.visible = plateShown(m.userData.socket, state);
     this.glow.visible = state.glow > 0.001;
     this.glowFx.fade.value = state.glow * GLOW_LEVEL;
@@ -511,6 +552,13 @@ export class SceneView {
     let weapons = false;
     for (const key in state.objects) {
       const o = state.objects[key] as Obj;
+      if (key === KEYS.corners) {
+        if (face && !face.corners) continue;
+        if (fixed) {
+          this.put({ ...o, used: board === 'combat', pop: 0 });
+          continue;
+        }
+      }
       if (o.kind === 'weapon' && o.alpha > 0.001) weapons = true;
       this.put(o);
     }
