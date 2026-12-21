@@ -457,7 +457,7 @@ describe('the budget (K3b)', () => {
 
 // The pack's particles.json when it is at hand (HP_ASSETS_DIR or the owner's machine): every effect and run of the
 // client ends with no particle, and the first-queue effects are deterministic on the real data.
-const PACK = process.env.HP_ASSETS_DIR ?? 'D:/HeartLens-main/hs-assets';
+const PACK = process.env.HP_ASSETS_DIR ?? 'D:/Hearthpulse/hs-assets';
 function packParticles(): string | null {
   try {
     const current = JSON.parse(readFileSync(join(PACK, 'current.json'), 'utf8')) as { build: string };

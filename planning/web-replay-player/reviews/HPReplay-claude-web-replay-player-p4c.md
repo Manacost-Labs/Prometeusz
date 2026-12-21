@@ -1,6 +1,6 @@
 # Ревью: hearthpulse-replay / claude/web-replay-player-p4c (на 24a7972)
 
-Репозиторий `D:\HeartLens-main\hearthpulse-replay`, ветка `claude/web-replay-player-p4c`, 2 коммита сверх `main`:
+Репозиторий `D:\Hearthpulse\hearthpulse-replay`, ветка `claude/web-replay-player-p4c`, 2 коммита сверх `main`:
 `d0ad3ba` (сцена) и `24a7972` (плеер, B5). Merge-base = `main` = `a75b9a3`. Смотрел только закоммиченное:
 `git diff main...claude/web-replay-player-p4c` и `git show <ref>:<path>`. Worktree P4c
 (`C:\Users\zulut\.t3\worktrees\hearthpulse-replay\t3-8e0fdc18-df263fcc531cbc76`) чистый.

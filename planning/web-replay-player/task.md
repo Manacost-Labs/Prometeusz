@@ -15,7 +15,7 @@ hearthpulse.net/replay/game13431441 где прямо в браузере пря
 
 Вход: `request.md` в этой папке (исследование координатора: клиент `D:\Hearthstone`, Unity 6000.3.25f1, проба UnityPy,
 лицензии, прежние решения владельца об ассетах). Юридическая оценка — отчёт hearthpulse-legal
-`D:\HeartLens-main\reference\reviews\LEGAL-2026-12-05-web-replay-player.md` (пишется параллельно, на 05.12 его нет);
+`D:\Hearthpulse\reference\reviews\LEGAL-2026-12-05-web-replay-player.md` (пишется параллельно, на 05.12 его нет);
 здесь она не дублируется, от неё зависят только шаги публикации (волна 2).
 
 ## Цель
@@ -91,13 +91,13 @@ DEATHS → TRIGGER 811. Сколько из вложенных меняют ви
   `show 10 B PLAY 1 BG21_001` (правило «изменения шага» в контракте `@hearthpulse/hpr`) · проверка: vitest
   `changes.test.ts`.
 - AC5 — Дано `D:\Hearthstone` (сборка из `.product.db`, на 05.12 `37.2.0.258741`), `Hearthstone.exe` не запущен, когда
-  `uv run --project pipeline python -m hp_assets.build --game D:\Hearthstone --out D:\HeartLens-main\hs-assets` (с 06.12 ещё `--wiki-dir` или `HP_WIKI_DIR`),
+  `uv run --project pipeline python -m hp_assets.build --game D:\Hearthstone --out D:\Hearthpulse\hs-assets` (с 06.12 ещё `--wiki-dir` или `HP_WIKI_DIR`),
   тогда в `hs-assets\<build>\` лежит `manifest.json` (контракт «Пакет ассетов») со всеми обязательными ключами волны 1,
   у каждого ключа файл существует, `w`/`h` совпадают с файлом, `source` — объект клиента (`<bundle>:<object>`,
   `mesh:…`, `derived:<key>`) или разрешённый запасной (`wiki:…` только для ключей, где это сказано в «Решениях»);
   `hs-assets\current.json` = `{"build":"<build>"}`; повторный запуск ничего не переписывает (те же `sha256`); при
   запущенном `Hearthstone.exe` скрипт выходит с кодом 2 и сообщением · проверка: `pipeline/tests/test_manifest.py`,
-  `test_build_guard.py` (на синтетике) + `python -m hp_assets.verify D:\HeartLens-main\hs-assets\<build>` на настоящем
+  `test_build_guard.py` (на синтетике) + `python -m hp_assets.verify D:\Hearthpulse\hs-assets\<build>` на настоящем
   пакете (вывод в handover) + таблица «ключ → source» в handover.
 - AC6 — Дано HearthstoneJSON `cards.json` enUS и ruRU, когда конвейер собирает арт и данные карт, тогда для каждой
   карты ПС (`set == "BATTLEGROUNDS"` или id начинается с `BG`, `BGS_`, `TB_Bacon`) с артом в источнике есть
@@ -270,7 +270,7 @@ Ground rules из `CLAUDE.md` — «конституция» проекта: к�
   (L-B5), конвейер только при закрытых игре и Battle.net, файл шрифта никогда не раздаётся (только растровые глифы),
   строка «© Blizzard Entertainment… не связан и не одобрен» в плеере, плеер бесплатен для всех.
 - Ассеты клиента никогда не попадают в git: ни в новый репозиторий, ни в сайт, ни в Hearthpulse. Пакет лежит в
-  `D:\HeartLens-main\hs-assets\` вне репозиториев; `check_no_assets.py` (AC7) и `.gitignore` это стерегут. Контактные
+  `D:\Hearthpulse\hs-assets\` вне репозиториев; `check_no_assets.py` (AC7) и `.gitignore` это стерегут. Контактные
   листы переписи — только в папке задачи.
 - Чужой код: Coliseum, Joust, Firestone, HDT — только идеи, код не читать и не копировать; спрайты Joust не
   использовать, в том числе часть `sources.json` из buildbgframe, где берутся спрайты Joust. Код владельца
@@ -296,7 +296,7 @@ Ground rules из `CLAUDE.md` — «конституция» проекта: к�
 
 ## Затронутые места
 
-Hearthpulse (`D:\HeartLens-main\HeartLens-main`):
+Hearthpulse (`D:\Hearthpulse\Hearthpulse Companion`):
 - `tests/Hearthpulse.Tests/BgFramesGoldenTests.cs` (новый, P1) — кадры JSON для сверки.
 - `tests/Hearthpulse.Tests/GoldenReplayTests.cs` — игра `battlegrounds-steps` (P1), `battlegrounds-beats` (P5).
 - `tests/Hearthpulse.Tests/Fixtures/Replay/Golden/` — `battlegrounds-steps.{log,hpr,import.hpr}` (новые, P1),
@@ -315,7 +315,7 @@ Hearthpulse (`D:\HeartLens-main\HeartLens-main`):
 - `docs/match-replay.md` — абзац о кадрах JSON (P1), раздел «File format 6» (P5); `docs/web-replays.md` — строка о
   выгрузке (P5, P9) и абзац о плеере на сайте (P5); `docs/adr/0004-hpr-replay-format.md` — диапазон `HPR2`–`HPR6` (P5).
 
-Новый репозиторий `D:\HeartLens-main\hearthpulse-replay` (весь новый):
+Новый репозиторий `D:\Hearthpulse\hearthpulse-replay` (весь новый):
 - корень: `.gitignore`, `.gitattributes`, `README.md`, `package.json` (npm workspaces) — скелет координатора;
   `.github/workflows/ci.yml` (P6).
 - `pipeline/` — конвейер ассетов на Python (P2, P7).
@@ -324,9 +324,9 @@ Hearthpulse (`D:\HeartLens-main\HeartLens-main`):
 - `docs/assets.md` (P2, P7), `docs/hpr.md` (P3, P6), `docs/player.md` (P4, P6).
 
 Вне репозиториев:
-- `D:\HeartLens-main\hs-assets\<build>\`, `D:\HeartLens-main\hs-assets\current.json` (новые) — пакет ассетов (P2, P7).
+- `D:\Hearthpulse\hs-assets\<build>\`, `D:\Hearthpulse\hs-assets\current.json` (новые) — пакет ассетов (P2, P7).
 
-Сайт (`Manacost-Labs/HeartPulse`, worktree `D:\HeartLens-main\reference\repos\HeartPulse-wt-web-replay-player`, P8):
+Сайт (`Manacost-Labs/HeartPulse`, worktree `D:\Hearthpulse\reference\repos\HeartPulse-wt-web-replay-player`, P8):
 - `server/modules/replayShares/sanitize.ts` — `HPR6` и `b`.
 - `apps/public-web/app/replay/[id]/page.tsx`, `apps/public-web/app/replay/[id]/replay.css` — iframe плеера.
 - `apps/public-web/lib/publicReplay.ts` — только тест, что `b` пропускается (код уже пропускает неизвестные записи).
@@ -338,7 +338,7 @@ Hearthpulse (`D:\HeartLens-main\HeartLens-main`):
 
 ## Решения
 
-- **Отдельный репозиторий** `D:\HeartLens-main\hearthpulse-replay`: npm workspaces `packages/hpr` (парсер, без
+- **Отдельный репозиторий** `D:\Hearthpulse\hearthpulse-replay`: npm workspaces `packages/hpr` (парсер, без
   зависимостей во время выполнения), `packages/player` (плеер) и `pipeline/` (Python). Почему: владелец просил
   «отдельную программу»; у парсера, плеера и конвейера разные циклы, и каждый пакет владеет своей папкой без
   пересечений. На GitHub: `[NEEDS CLARIFICATION: Q1 — имя, организация и видимость репозитория]`. Цена ошибки — перенос
@@ -456,7 +456,7 @@ Hearthpulse (`D:\HeartLens-main\HeartLens-main`):
 
 ### P0 · hearthpulse-designer · `design.md`
 
-- Цель пакета: `D:\HeartLens-main\reference\tasks\TASK-2026-12-05-web-replay-player\design.md` — сцена плеера и его
+- Цель пакета: `D:\Hearthpulse\reference\tasks\TASK-2026-12-05-web-replay-player\design.md` — сцена плеера и его
   управление.
 - Покрыть: (1) сцена 16:9, логический размер 1600×900: таверна (Боб, ряд предложений, кнопки обновления, заморозки и
   улучшения с ценой, уровень, золото), наш ряд, наш герой с силой и аксессуарами, рука, таблица лидеров слева; бой (герой
@@ -475,7 +475,7 @@ Hearthpulse (`D:\HeartLens-main\HeartLens-main`):
 - Готово, когда: у AC8–AC13 и AC23 (вид встраивания) есть раздел в `design.md`; каждый текст — ключ, ru, en.
 - Скиллы: hearthpulse-design, better-layout, better-writing, better-accessibility, better-ui (движение).
 
-### P1 · hearthpulse-core-dev · ветка `claude/web-replay-player-p1` · worktree `D:\HeartLens-main\wt-web-replay-player-p1`
+### P1 · hearthpulse-core-dev · ветка `claude/web-replay-player-p1` · worktree `D:\Hearthpulse\wt-web-replay-player-p1`
 
 - Цель пакета: эталонные кадры JSON для сверки TS-парсера; синтетическая игра со всеми видами шагов ПС.
 - Владеет файлами: `tests/Hearthpulse.Tests/BgFramesGoldenTests.cs` (новый); `tests/Hearthpulse.Tests/GoldenReplayTests.cs`
@@ -492,7 +492,7 @@ Hearthpulse (`D:\HeartLens-main\HeartLens-main`):
   быть `BgFramesGoldenTests` и `GoldenReplayTests`); в handover — SHA коммита (его запишет P3).
 - Скиллы: hearthpulse-tracking, hearthstone-context, hearthpulse-testing.
 
-### P2 · hearthpulse-core-dev · новый репозиторий · ветка `claude/web-replay-player-p2` · worktree `D:\HeartLens-main\hearthpulse-replay-wt-p2`
+### P2 · hearthpulse-core-dev · новый репозиторий · ветка `claude/web-replay-player-p2` · worktree `D:\Hearthpulse\hearthpulse-replay-wt-p2`
 
 - Цель пакета: конвейер ассетов волны 1 — перепись клиента, ключи интерфейса, арт, данные карт, атлас цифр
   (`manifest.fonts.numbers`, «Решения» — «Шрифт цифр»), манифест, проверка пакета, страж «ассеты не в git».
@@ -508,7 +508,7 @@ Hearthpulse (`D:\HeartLens-main\HeartLens-main`):
   — нет. Перепись: отчёт `$task\census-P2.md` (кандидаты на каждый ключ: бандл, объект, размер, выбранный и почему) и
   контактные листы `$task\census-P2\*.png` (вне git).
 - Общие файлы: `.gitignore` корня — только добавить строки своих выходных каталогов, если их нет.
-- Отдаёт: контракт «Пакет ассетов», `D:\HeartLens-main\hs-assets\<build>\` на ПК владельца · Ждёт: —
+- Отдаёт: контракт «Пакет ассетов», `D:\Hearthpulse\hs-assets\<build>\` на ПК владельца · Ждёт: —
 - Готово, когда: AC5, AC6, AC7 + `uv run --project pipeline pytest`, `uv run --project pipeline ruff check`,
   `python -I pipeline/check_no_assets.py`, `verify` на настоящем пакете; в handover — таблица «ключ → source»,
   пропуски арта, размер пакета, время сборки.
@@ -538,7 +538,7 @@ Hearthpulse (`D:\HeartLens-main\HeartLens-main`):
 - Готово, когда: `verify` проверяет раздел `scene`; сцена загружается в three.js без ошибок (смоук-тест на синтетике +
   ручная проверка на настоящем пакете с PNG в handover); входы AC25 для P4.
 
-### P3 · hearthpulse-core-dev · новый репозиторий · ветка `claude/web-replay-player-p3` · worktree `D:\HeartLens-main\hearthpulse-replay-wt-p3`
+### P3 · hearthpulse-core-dev · новый репозиторий · ветка `claude/web-replay-player-p3` · worktree `D:\Hearthpulse\hearthpulse-replay-wt-p3`
 
 - Цель пакета: `@hearthpulse/hpr` — чтение `.hpr` (gzip и текст), разбор шагов ПС форматов 4–5 в кадры и изменения,
   сверка с Core.
@@ -552,7 +552,7 @@ Hearthpulse (`D:\HeartLens-main\HeartLens-main`):
 - Готово, когда: AC2, AC3, AC4, первая часть AC14 (`parse.bench.ts`) + `npm run -w @hearthpulse/hpr check`.
 - Скиллы: hearthpulse-tracking, hearthstone-context, hearthpulse-testing, hearthpulse-performance.
 
-### P4 · hearthpulse-ui-dev · новый репозиторий · ветка `claude/web-replay-player-p4` · worktree `D:\HeartLens-main\hearthpulse-replay-wt-p4`
+### P4 · hearthpulse-ui-dev · новый репозиторий · ветка `claude/web-replay-player-p4` · worktree `D:\Hearthpulse\hearthpulse-replay-wt-p4`
 
 - Цель пакета: плеер — сцена ПС в 3D (three.js) по сцене P2b и текстурам пакета, анимации найма и боя,
   управление, состояния, dev-страница, снимки, сравнение с записью игры (AC25). PixiJS не используется («Решения» —
@@ -672,7 +672,7 @@ R4: `fidelity\gaps.md` (баги владельца B1–B10, топ расхо�
 
 Волна 2
 
-### P5 · hearthpulse-core-dev · ветка `claude/web-replay-player-p5` · worktree `D:\HeartLens-main\wt-web-replay-player-p5`
+### P5 · hearthpulse-core-dev · ветка `claude/web-replay-player-p5` · worktree `D:\Hearthpulse\wt-web-replay-player-p5`
 
 - Цель пакета: формат 6 — лучи `b` внутри боевых шагов, с обратной совместимостью; сначала замер.
 - Шаг 1 (замер): на 3 реальных играх ПС (`D:\Hearthstone\Logs`, только чтение) посчитать долю боевых шагов, где ≥ 2
@@ -697,7 +697,7 @@ R4: `fidelity\gaps.md` (баги владельца B1–B10, топ расхо�
   параллельно с другой сборкой).
 - Скиллы: hearthpulse-tracking, hearthstone-context, hearthpulse-testing, hearthpulse-performance, hearthpulse-privacy.
 
-### P6 · hearthpulse-ui-dev · новый репозиторий · ветка `claude/web-replay-player-p6` · worktree `D:\HeartLens-main\hearthpulse-replay-wt-p6`
+### P6 · hearthpulse-ui-dev · новый репозиторий · ветка `claude/web-replay-player-p6` · worktree `D:\Hearthpulse\hearthpulse-replay-wt-p6`
 
 - Цель пакета: лучи в парсере и постановке, флипбуки эффектов, режим встраивания, сборка, CI.
 - Владеет файлами: `packages/hpr/src/*`, `packages/hpr/test/*` (+ фикстуры `battlegrounds-beats.*` из P5);
@@ -712,7 +712,7 @@ R4: `fidelity\gaps.md` (баги владельца B1–B10, топ расхо�
   пакетом.
 - Скиллы: hearthpulse-performance, hearthpulse-ci-security, better-accessibility, hearthpulse-testing.
 
-### P7 · hearthpulse-core-dev · новый репозиторий · ветка `claude/web-replay-player-p7` · worktree `D:\HeartLens-main\hearthpulse-replay-wt-p7`
+### P7 · hearthpulse-core-dev · новый репозиторий · ветка `claude/web-replay-player-p7` · worktree `D:\Hearthpulse\hearthpulse-replay-wt-p7`
 
 - Цель пакета: флипбуки эффектов из клиента и публикуемый пакет.
 - Владеет файлами: `pipeline/hp_assets/{flipbook,publish}.py` (новые), `pipeline/keys.toml` (ключи `fx.*`),
@@ -724,10 +724,10 @@ R4: `fidelity\gaps.md` (баги владельца B1–B10, топ расхо�
 - Готово, когда: AC21 + `uv run --project pipeline pytest`, `ruff check`, `verify` на настоящем пакете.
 - Скиллы: hearthpulse-data-sources, hearthpulse-testing.
 
-### P8 · hearthpulse-core-dev (сайт) · репозиторий `Manacost-Labs/HeartPulse` · ветка `claude/web-replay-player` · worktree `D:\HeartLens-main\reference\repos\HeartPulse-wt-web-replay-player`
+### P8 · hearthpulse-core-dev (сайт) · репозиторий `Manacost-Labs/HeartPulse` · ветка `claude/web-replay-player` · worktree `D:\Hearthpulse\reference\repos\HeartPulse-wt-web-replay-player`
 
 - Цель пакета: сайт принимает HPR6 и показывает плеер на `/replay/<id>` за выключателем; nginx и runbook для статики.
-- Где и как: локальный клон `D:\HeartLens-main\reference\repos\HeartPulse` отстаёт — `git fetch`, worktree от свежего
+- Где и как: локальный клон `D:\Hearthpulse\reference\repos\HeartPulse` отстаёт — `git fetch`, worktree от свежего
   `origin/main`. Всё по `AGENTS.md` сайта: маршрутизация скиллов, `npm run agent:context`, перед правкой страницы —
   `apps/public-web/README.md`, «Documentation impact» в плане, тесты в `tests/` и в `tests/test-suites.json`,
   changelog-фрагмент, просмотр в настоящем браузере. T3 этот репозиторий не изолирует.
@@ -742,7 +742,7 @@ R4: `fidelity\gaps.md` (баги владельца B1–B10, топ расхо�
   `npm run agent:integrate -- --no-auto`. Не сливать, не пушить в `main`, не деплоить, `changelog:post` не запускать.
 - Скиллы: правила `AGENTS.md` сайта; из Hearthpulse — hearthpulse-data-sources, hearthpulse-privacy.
 
-### P9 · hearthpulse-core-dev · ветка `claude/web-replay-player-p9` · worktree `D:\HeartLens-main\wt-web-replay-player-p9` · S
+### P9 · hearthpulse-core-dev · ветка `claude/web-replay-player-p9` · worktree `D:\Hearthpulse\wt-web-replay-player-p9` · S
 
 - Цель пакета: выгрузка на сайт с лучами.
 - Владеет файлами: `src/Hearthpulse.Core/Replay/ReplayUpload.cs` (`Prepare` больше не вызывает `WithoutBeats`),
@@ -952,7 +952,7 @@ keyword  DEATHRATTLE | AVENGE | BACON_RALLY | START_OF_GAME_KEYWORD | OBJECTIVE 
 Волна 1:
 
 0. Координатор: задать владельцу Q1, Q2 (волну 1 не блокируют). Скелет нового репозитория —
-   `git init -b main D:\HeartLens-main\hearthpulse-replay`, один коммит «chore: repository skeleton»: `.gitignore`
+   `git init -b main D:\Hearthpulse\hearthpulse-replay`, один коммит «chore: repository skeleton»: `.gitignore`
    (`node_modules/ dist/ shots/ .venv/ __pycache__/ out/ hs-assets/ playwright-report/ test-results/ *.unity3d *.resS
    .env*`), `.gitattributes` (`* text=auto eol=lf`, `*.hpr -text`, `*.frames.json -text`), `README.md` (что это, папки,
    «ассеты клиента не коммитятся — `HP_ASSETS_DIR`», «Coliseum и Joust — только идеи»), `package.json`
@@ -1007,7 +1007,7 @@ keyword  DEATHRATTLE | AVENGE | BACON_RALLY | START_OF_GAME_KEYWORD | OBJECTIVE 
 | Фаза | Проверка | Итог |
 |---|---|---|
 | Карточка | «Проверка карточки» отмечена целиком | закрыта 05.12 (lead; координатор проверил) |
-| Скелет | коммит «chore: repository skeleton» в `D:\HeartLens-main\hearthpulse-replay` | закрыта 05.12: fa63449; T3-проект «Hearthpulse Replay» |
+| Скелет | коммит «chore: repository skeleton» в `D:\Hearthpulse\hearthpulse-replay` | закрыта 05.12: fa63449; T3-проект «Hearthpulse Replay» |
 | Дизайн | `design.md` покрывает AC8–AC13 и вид встраивания AC23 | закрыта 05.12 (курс «Точь-в-точь» учтён; решения координатора по открытым пунктам — в событиях) |
 | P1 | `qa-P1.md` «принято», ревью без B/M, слит в `main` Hearthpulse | закрыта 06.12: b0c84d60 в main и origin; check -All Release 0 предупреждений, 6875/0/6 + 753/0/0, пул 34/0, скрипты 89 OK; CI — см. события |
 | P2 | `qa-P2.md` «принято», ревью без B/M, `verify` настоящего пакета зелёный | слит 06.12 (e97c20e); verify зелёный на пакете e56ce30; пересборка по c9eb6a5 и verify — после закрытия игры |
@@ -1027,7 +1027,7 @@ keyword  DEATHRATTLE | AVENGE | BACON_RALLY | START_OF_GAME_KEYWORD | OBJECTIVE 
 | Пакет | Сессия | Ветка | Статус | QA / ревью |
 |---|---|---|---|---|
 | P0 | субагент hearthpulse-designer | — (design.md) | принят 05.12 | design.md |
-| P1 | delegate «web-replay-player · P1 core-dev» (Hearthpulse, worktree C:\Users\zulut\.t3\worktrees\HeartLens-main\t3-0ef2be85-62db5ccf253a537e) | claude/web-replay-player-p1 (24688087) | слит 06.12 в main Hearthpulse (b0c84d60), запушен | qa-P1.md (вернуть), ревью HeartLens-claude-web-replay-player-p1.md (0 B/M, m1–m3) |
+| P1 | delegate «web-replay-player · P1 core-dev» (Hearthpulse, worktree C:\Users\zulut\.t3\worktrees\Hearthpulse-main\t3-0ef2be85-62db5ccf253a537e) | claude/web-replay-player-p1 (24688087) | слит 06.12 в main Hearthpulse (b0c84d60), запушен | qa-P1.md (вернуть), ревью Hearthpulse-claude-web-replay-player-p1.md (0 B/M, m1–m3) |
 | P2 | delegate «web-replay-player · P2 core-dev (assets)» (worktree C:\Users\zulut\.t3\worktrees\hearthpulse-replay\t3-925ac5de-5778a206b29384fa) | claude/web-replay-player-p2 (81a0aa4) | слит 06.12 в main hearthpulse-replay (e97c20e, P2 c9eb6a5); пересборка пакета по c9eb6a5 — после закрытия игры | qa-P2.md, ревью HPReplay-claude-web-replay-player-p2.md | qa-P2.md (вернуть), ревью HPReplay-claude-web-replay-player-p2.md (0 B, 2 M) |
 | P3 | delegate «web-replay-player · P3 core-dev (hpr parser)» (worktree C:\Users\zulut\.t3\worktrees\hearthpulse-replay\t3-06bd0fb9-531cb1ab2e7774c7) | claude/web-replay-player-p3 (4988236) | слит 05.12 в main hearthpulse-replay (843f3ec, fast-forward) | qa-P3.md (принято), ревью HPReplay-claude-web-replay-player-p3.md (можно сливать) | qa-P3.md (вернуть), ревью HPReplay-claude-web-replay-player-p3.md (0 B, 1 M) | |
 | R3D | delegate «web-replay-player · R3D research (3D scene)» (hearthpulse-replay, shared, без коммитов) | — | готово 05.12 | research-3d.md, research-3d\*.png |
@@ -1044,14 +1044,14 @@ keyword  DEATHRATTLE | AVENGE | BACON_RALLY | START_OF_GAME_KEYWORD | OBJECTIVE 
 `2026-12-05 — замер вложенности боя (лог 05.12 00:33, 2 игры ПС): 36 % верхних блоков боя с ≥ 2 вложенными, 213 из 226 атак с вложенными блоками → формат 6 в волне 2 (P5), волна 1 на формате 4/5`
 `2026-12-05 — проверено: art.hearthstonejson.com без CORS; cdn.hearthpulse.net/api/card-image/<id>/{thumb,full}.webp с CORS * и с картами ПС; X-Frame-Options сайта SAMEORIGIN; клиент 37.2.0.258741`
 `2026-12-05 — отчёт legal LEGAL-2026-12-05-web-replay-player.md: блокеры L-B1 (раздача ассетов клиента), L-B2 (шрифты), L-B4 (звук), L-B3 (Belwe уже лежит на сайте, отдельная задача HeartPulse); владелец: «я все разрешаю и бери все что надо для работы» → риск принят, Q1/Q2 — умолчания, шрифт — растровые глифы Belwe без файла шрифта`
-`2026-12-05 — скелет нового репозитория fa63449 (D:\HeartLens-main\hearthpulse-replay, T3-проект «Hearthpulse Replay»); P0 (designer), P1, P2, P3 запущены`
+`2026-12-05 — скелет нового репозитория fa63449 (D:\Hearthpulse\hearthpulse-replay, T3-проект «Hearthpulse Replay»); P0 (designer), P1, P2, P3 запущены`
 `2026-12-05 — владелец: «важно чтобы это был точь в точь прям сто процентная копия» → «Решения» — «Точь-в-точь»: 3D (three.js) из мешей/материалов/камеры клиента вместо PixiJS 2D, арт из клиента в исходном разрешении, AC25 (сравнение с записью игры), исследование R3D и пакет P2b; P2 и P0 поправлены сообщением`
 `2026-12-05 — P1 сдан: 0c25babe, Hearthpulse.Tests 6892/0/6, AC1; test_file_size (CardPreview.cs) падает уже на main из чужой задачи card-preview; фикстуры отданы P3 до слияния; QA и ревью P1 запущены`
 `2026-12-05 — design.md готов (P0). Решения координатора по его открытым пунктам: (1) AC20/AC23 — «сцена 16:9 + панель управления», высота iframe по design.md; (2) цены на кнопках таверны — данных в файле нет, пакет записи (волна 2, вместе с P5); (3) видео настоящей игры для калибровки и AC25 записывает владелец; (4) слой отметок шага — выключен по умолчанию (переключатель в панели), включён при prefers-reduced-motion: сцена остаётся «как в игре»; (5) надписи в сцене — по R3D; (6) текст правообладателя — формулировка L-m1 отчёта legal; (7) атлас цифр P2 — набор 0123456789+-,./kMB, белые с тёмной обводкой (зелёный/красный — тонировка плеером); (8) кнопка полного экрана — в P6; запасной шрифт OFL — Fraunces (вырезка 18 глифов)`
 `2026-12-05 — QA P1 «вернуть разработчику» (Q1 поля reborn/venomous/poisonous/megaWindfury/stealth/armor/TEMP_RESOURCES не сверяются; Q2 seconds = 0), ревью 0 B/M (m1=Q1, m2 места лобби, m3 новый id купленного заклинания — в P5, P4 связывает по cardId); P1 отправлен на доработку, P3 предупреждён`
 `2026-12-05 — P3 сдан: b53def3, vitest 92/0/0, медиана разбора 3002 шагов ≈ 21 мс (порог 150), паритет с C# на 0c25babe и на 7 реальных играх владельца; находка F1 (чередование seconds в Core) передана в доработку P1 с разрешением править BattlegroundsMatchReplay.cs; QA и ревью P3 запущены`
 `2026-12-05 — R3D готово: research-3d.md + PNG таверны и боя из мешей/материалов/текстур клиента с игровой камеры (three.js). Найдено всё для P2b/P4: доска Bacon (скины Default_1T_Board/Default_C_Board), зоны BoardStandardGame, камера BoardCameras (FOV 34.87°, сцена 16:9 с полями), typetree из Managed, актёры Card_Play_Ally/Card_Play_Bacon_Hero/Card_Play_Guide/Card_Play_GameModeButton, портрет через cards_map → carddef → m_PortraitTexturePath, ~16 семейств шейдеров повторены в three.js, клипы и FSM PlayMaker с таймингами; кодом — шаг слота, переход зон 1 с, веер руки, плитки лидеров. Не нарисовано: частицы, тени, прожекторы героев, плитки лидеров, золото, кнопка хода, рука. Скрипты scene_export.py и render\view.js — основа P2b и P4. Декомпилированный код и шейдеры удалены, в git ничего`
-`2026-12-05 — P2 сдан: 094c78c, pytest 77/0/0, ruff и check_no_assets OK; пакет D:\HeartLens-main\hs-assets\37.2.0.258741 (verify OK: images 18, models 16 — 49 GLB/38 материалов/40 текстур, art 5096 из клиента 512×512 через CardDef + 24 HSJSON, без арта 1117 (1064 чары), cards 6213, атлас цифр Belwe без файла шрифта; 952 МБ). Отклонения: плоские кристаллы из вики (в клиенте только 3D), золотая рамка — подмена материала из keys.toml, контракт «Пакет ассетов» расширен (models, art.size 512). QA и ревью P2 запущены`
+`2026-12-05 — P2 сдан: 094c78c, pytest 77/0/0, ruff и check_no_assets OK; пакет D:\Hearthpulse\hs-assets\37.2.0.258741 (verify OK: images 18, models 16 — 49 GLB/38 материалов/40 текстур, art 5096 из клиента 512×512 через CardDef + 24 HSJSON, без арта 1117 (1064 чары), cards 6213, атлас цифр Belwe без файла шрифта; 952 МБ). Отклонения: плоские кристаллы из вики (в клиенте только 3D), золотая рамка — подмена материала из keys.toml, контракт «Пакет ассетов» расширен (models, art.size 512). QA и ревью P2 запущены`
 `2026-12-05 — P1 доработан: 24688087 (Q1 поля, Q2 время из строк лога, m2 места 1–3, F1 правило seconds в BattlegroundsMatchReplay.cs + тест; Hearthpulse.Tests 6894/0/6, Presentation Match/ViewModelContract 53/53; test_file_size — чужое падение на main). P3 получил новый SHA; повторные QA и ревью P1 запущены. Ревью P2: M1 (страж «игра закрыта» только до мьютекса), M2 (check_no_assets пропускает .glb/.gltf/.bin/.fnt/архивы), m1–m9 — ждём QA P2, затем возврат одним заходом`
 `2026-12-05 — P3 9ca1918: порт на правило seconds F1, фикстуры P1 24688087 (SHA в fixtures/README.md), vitest 93/0/0; AC2 закрыт на новых фикстурах`
 `2026-12-05 — QA P2 «вернуть» (Q1 board.tavern — текстура боя вместо NCE_GameplayArea; Q2 рамка героя стандартная вместо Bacon_HeroFrame_Default; Q3 .glb мимо стража; Q4 проверка игры до мьютекса; Q5 пробелы тестов CardDef/ModelExporter/verify; Q6 золотой префаб Card_Play_Ally_Premium есть). P2 отправлен на доработку вместе с M1/M2 и m1–m9 ревью (дедупликация арта, атомарный пакет, версия HSJSON). Координатор удалил файлы Belwe .ttf, оставленные R3D в research-3d\out\cache`
@@ -1091,7 +1091,7 @@ keyword  DEATHRATTLE | AVENGE | BACON_RALLY | START_OF_GAME_KEYWORD | OBJECTIVE 
 `2026-12-06 10:35 — владелец закрыл Battle.net; P2b запускает прогон на настоящем клиенте (after_close.sh)`
 `2026-12-06 — P4b подключил настоящую сцену: 293dbc3…647dee8 (stub и копия контракта удалены, webgl-unavailable → состояние webgl, Playwright выровнен на 1.65.1 правкой packages/scene/package.json); check воркспейса hpr 113 / player 145 / scene 132, Playwright 30/30; реплей владельца 674 шага ×1 без ошибок, первый шаг 3,36 с холодно (SwiftShader, холодный Vite) / 1,21 с повтор. Координатор заметил: на фикстуре шаг выбора героя — белые прямоугольники вместо карт (на реплее владельца нормально) → в итоговый QA. Итоговые QA и ревью интеграции запущены`
 `2026-12-06 11:00 — P2b прогнан на настоящем клиенте (10:36–10:52, игра и Battle.net закрыты): полная сборка 109 с, verify OK, пакет 609,5 МБ (scene 11 МБ: 242 узла, 105 мешей, 93 материала, 90 текстур, 82 клипа, 16 FSM, 0 неразрешённых ссылок, 0 параметров FSM с ошибкой), scene.build дважды — 0 изменений, ожидаемые значения QA совпали, смоук таверны и боя чистый; правки 2eb191d (кривые без ключей — данные клиента) и 55ed249 (смоук читает art.alias). Слит в main hearthpulse-replay = 5554280; на main pytest 196/0/2, ruff, check_no_assets, scene check 132/0/0 — зелёные. Ревью интеграции P4b «можно сливать» (m17 ошибка отрисовки сцены не доходит до плеера — нужно событие в контракте; m18 тесты путей отказа; m19 белые прямоугольники — подмена CDN в e2e пикселем 1×1, не дефект; m20 AC8 холодный старт в обычном Chrome). Владелец: «прорабатывай сцену опять же точь точь как в игре при этом с высоким качеством»`
-`2026-12-06 11:50 — итоговый QA интеграции P4b «принято» (AC9/AC12/AC13/AC15 в браузере на настоящей сцене; AC8 в странице 0,30–0,83 с, ≤ 2,74 с при задержанном CDN; белые прямоугольники — подмена CDN в e2e; I1–I5, m17–m20 — в следующую волну). P4b слит в main hearthpulse-replay = a75b9a3; check воркспейса hpr 113 / player 145 / scene 132, check_no_assets — зелёные. Демо: dev-сервер плеера на http://localhost:5173/ (HP_ASSETS_DIR = D:\HeartLens-main\hs-assets). Эталон для «точь-в-точь» — видео владельца YouTube FaviTdnn5qE (N'Zoth Aberrations, 1080p60, 892 с), скачано в reference-video\ (вне git, только для сверки). Запущено исследование R4: сверка сцены с видео, gaps.md, пары кадров, тайминги`
+`2026-12-06 11:50 — итоговый QA интеграции P4b «принято» (AC9/AC12/AC13/AC15 в браузере на настоящей сцене; AC8 в странице 0,30–0,83 с, ≤ 2,74 с при задержанном CDN; белые прямоугольники — подмена CDN в e2e; I1–I5, m17–m20 — в следующую волну). P4b слит в main hearthpulse-replay = a75b9a3; check воркспейса hpr 113 / player 145 / scene 132, check_no_assets — зелёные. Демо: dev-сервер плеера на http://localhost:5173/ (HP_ASSETS_DIR = D:\Hearthpulse\hs-assets). Эталон для «точь-в-точь» — видео владельца YouTube FaviTdnn5qE (N'Zoth Aberrations, 1080p60, 892 с), скачано в reference-video\ (вне git, только для сверки). Запущено исследование R4: сверка сцены с видео, gaps.md, пары кадров, тайминги`
 `2026-12-06 12:00 — Q1 выполнен: создан приватный Manacost-Labs/hearthpulse-replay, main a75b9a3 запушен (53 коммита, автор Zulut30 noreply, без атрибуции, check_no_assets OK, файлов клиента нет). Сессии P2, P2b, P4a, P4b, R3D архивированы (P1, P3 — раньше), их worktree и ветки удалены. В работе только R4`
 `2026-12-06 — владелец посмотрел плеер: «тут куча багов продолжай работу но результат хороший», «продолжай доводить сцену до точь в точь»; 6 скриншотов (attachments 81a31017-…): голые арты с белыми полями вместо карт в руке/выборе/разыгрываемой карте/поверх стола (CDN сайта отдаёт fallback-арт), значок уровня соперника налезает на героя, существо соперника с квадратной рамкой, числа «726 702», «2,4k» налезают. Решение координатора: рендеры карт HearthstoneJSON (ruRU/enUS 512x, есть для BG и золотых) — в пакет ассетов, сцена и превью берут их из пакета, CDN запасной → пакет P2c. Скриншоты переданы R4 в gaps.md`
 `2026-12-06 — ещё скриншот владельца (бой, attachments …58de60ef…): «вот тут поломано и герои справа выглядит не естественно» — четыре угла стола боя (декор скина Default_C_Board) обрезаны рваными краями с чёрными дырами; плитки таблицы лидеров выглядят неестественно → передано R4 первым пунктом gaps.md`

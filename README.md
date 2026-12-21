@@ -35,7 +35,7 @@ uv run --project pipeline python -m hp_assets.build --game "<Hearthstone folder>
 ## Client assets are never committed
 
 The asset pack is built on the owner's PC from the installed game and lives outside git (`HP_ASSETS_DIR`, by default
-`D:\HeartLens-main\hs-assets`). No file taken from the game client goes into this repository, its CI artifacts or its
+`D:\Hearthpulse\hs-assets`). No file taken from the game client goes into this repository, its CI artifacts or its
 test fixtures; `pipeline/check_no_assets.py` guards the index.
 
 ## Clean room

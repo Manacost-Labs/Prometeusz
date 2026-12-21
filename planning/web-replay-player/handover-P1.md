@@ -2,8 +2,8 @@
 
 ## 1. Ветка и коммиты
 
-- Ветка `claude/web-replay-player-p1`, worktree `C:\Users\zulut\.t3\worktrees\HeartLens-main\t3-0ef2be85-62db5ccf253a537e`
-  (выдан координатором вместо `D:\HeartLens-main\wt-web-replay-player-p1` из карточки), база `main` dbf0c083.
+- Ветка `claude/web-replay-player-p1`, worktree `C:\Users\zulut\.t3\worktrees\Hearthpulse-main\t3-0ef2be85-62db5ccf253a537e`
+  (выдан координатором вместо `D:\Hearthpulse\wt-web-replay-player-p1` из карточки), база `main` dbf0c083.
 - `0c25babea0f3e7efebeab818a98c6a25515cb728` — test(replay): golden frames JSON for the web player, a Battlegrounds
   game with every kind of step.
 - `24688087db13d46b05072bc6683549081570b369` — fix(replay): a Battlegrounds step takes the time of its tavern or

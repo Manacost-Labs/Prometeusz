@@ -2,14 +2,14 @@
 
 Builds the replay player's asset pack from the Hearthstone client installed on the owner's PC: client meshes as glTF
 with their Unity materials and textures, flat images for the 2D layers, card portraits from the client, card data, the
-stat digits atlas. The pack goes to `HP_ASSETS_DIR` (default `D:\HeartLens-main\hs-assets`), outside every
+stat digits atlas. The pack goes to `HP_ASSETS_DIR` (default `D:\Hearthpulse\hs-assets`), outside every
 repository; nothing it reads or writes goes into git. Contract and rebuild steps: [`docs/assets.md`](../docs/assets.md).
 
 ```
-uv run --project pipeline python -m hp_assets.build --game D:\Hearthstone --out D:\HeartLens-main\hs-assets ^
-    --wiki-dir D:\HeartLens-main\HeartLens-main\src\Hearthpulse.App\Assets\BgKeywords
-uv run --project pipeline python -m hp_assets.verify D:\HeartLens-main\hs-assets\<build>
-uv run --project pipeline python -m hp_assets.renders.build --out D:\HeartLens-main\hs-assets
+uv run --project pipeline python -m hp_assets.build --game D:\Hearthstone --out D:\Hearthpulse\hs-assets ^
+    --wiki-dir "D:\Hearthpulse\Hearthpulse Companion\src\Hearthpulse.App\Assets\BgKeywords"
+uv run --project pipeline python -m hp_assets.verify D:\Hearthpulse\hs-assets\<build>
+uv run --project pipeline python -m hp_assets.renders.build --out D:\Hearthpulse\hs-assets
 uv run --project pipeline python -m hp_assets.census --out <folder> --report <folder>.md
 python -I pipeline/check_no_assets.py
 ```

@@ -1,6 +1,6 @@
 """Builds the replay player's asset pack from the installed Hearthstone client.
 
-    python -m hp_assets.build --game D:\\Hearthstone --out D:\\HeartLens-main\\hs-assets [--wiki-dir DIR]
+    python -m hp_assets.build --game D:\\Hearthstone --out D:\\Hearthpulse\\hs-assets [--wiki-dir DIR]
 
 Builds `<out>/.<build>.staging/` next to the live `<out>/<build>/` (unchanged files are hard links of the live ones),
 verifies it, swaps it in and only then writes `<out>/current.json`. Exit 2 while the game or Battle.net runs, also when
@@ -57,7 +57,7 @@ from hp_assets.text import client as text_client
 from hp_assets.text.build import pack_text
 from hp_assets.verify import verify
 
-DEFAULT_OUT = Path(os.environ.get("HP_ASSETS_DIR", r"D:\HeartLens-main\hs-assets"))
+DEFAULT_OUT = Path(os.environ.get("HP_ASSETS_DIR", r"D:\Hearthpulse\hs-assets"))
 KEYS_FILE = Path(__file__).resolve().parents[1] / "keys.toml"
 
 

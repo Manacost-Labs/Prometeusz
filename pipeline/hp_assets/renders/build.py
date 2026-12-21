@@ -1,6 +1,6 @@
 """Adds the card renders to an existing pack (`renders/` and the manifest's `renders` section).
 
-    python -m hp_assets.renders.build --out D:\\HeartLens-main\\hs-assets [--build 37.2.0.258741]
+    python -m hp_assets.renders.build --out D:\\Hearthpulse\\hs-assets [--build 37.2.0.258741]
 
 The full build (`python -m hp_assets.build`) does the same as one of its steps. The cards are the pack's `cards.json`,
 the HearthstoneJSON version its `cardsSource`; the golden minions are composed from the pack's scene with the client's

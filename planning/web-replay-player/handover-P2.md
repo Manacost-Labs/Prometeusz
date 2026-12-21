@@ -2,7 +2,7 @@
 
 ## 1. Ветка и коммиты
 
-- Ветка `claude/web-replay-player-p2` репозитория `D:\HeartLens-main\hearthpulse-replay`; worktree выдан T3:
+- Ветка `claude/web-replay-player-p2` репозитория `D:\Hearthpulse\hearthpulse-replay`; worktree выдан T3:
   `C:\Users\zulut\.t3\worktrees\hearthpulse-replay\t3-925ac5de-5778a206b29384fa`. База — `fa63449` (скелет).
 - `094c78c feat(pipeline): asset pack from the installed client (P2)`
 - `e56ce30 fix(pipeline): P2 QA and review findings`
@@ -71,7 +71,7 @@
   (`minion.attack/health.golden`, `.silver`, `hero.portrait`), а GLB сеток с ненулевым `baseVertex` собраны без
   сдвига. Пересборка — после закрытия игры (владелец запустил Hearthstone в 0:09; координатор велел ждать); отчёт
   переписи `census-P2.md` с разделом моделей тоже обновится тогда (перепись открывает клиент).
-- `python -m hp_assets.verify D:\HeartLens-main\hs-assets\37.2.0.258741`:
+- `python -m hp_assets.verify D:\Hearthpulse\hs-assets\37.2.0.258741`:
   ```
   images 16, models 21, artFiles 3160, artCards 4944, artFallback 14, artMissing 53, cards 6213, fonts 1, 600.0 MB
   OK

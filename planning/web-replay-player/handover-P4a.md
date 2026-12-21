@@ -1,6 +1,6 @@
 # Handover P4a · `@hearthpulse/scene` (3D-сцена) · TASK-2026-12-05-web-replay-player
 
-hearthpulse-ui-dev · 2026-12-06 · новый репозиторий `D:\HeartLens-main\hearthpulse-replay`
+hearthpulse-ui-dev · 2026-12-06 · новый репозиторий `D:\Hearthpulse\hearthpulse-replay`
 
 ## 1. Ветка и коммиты
 

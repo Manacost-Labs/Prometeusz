@@ -1,6 +1,6 @@
 """The flat index of a built pack for a host that downloads it ahead (the Hearthpulse app, docs/player.md "Preload").
 
-    python -m hp_assets.files D:\\HeartLens-main\\hs-assets\\<build>
+    python -m hp_assets.files D:\\Hearthpulse\\hs-assets\\<build>
 
 Writes `<build>/files.json`: every file of the pack with its size and SHA-256, the compressed `.br`/`.gz` copies
 aside (a host that serves them may fetch them too; the player never needs them). A host fetches `current.json`, then

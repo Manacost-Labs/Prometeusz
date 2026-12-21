@@ -2,7 +2,7 @@
 
 ## 1. Ветка и коммиты
 
-- Репозиторий `D:\HeartLens-main\hearthpulse-replay`, worktree
+- Репозиторий `D:\Hearthpulse\hearthpulse-replay`, worktree
   `C:\Users\zulut\.t3\worktrees\hearthpulse-replay\t3-8e0fdc18-df263fcc531cbc76`, ветка `claude/web-replay-player-p4c`
   от `main` a75b9a3.
 - Коммиты:

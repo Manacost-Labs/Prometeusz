@@ -1,6 +1,6 @@
 # Ревью: hearthpulse-replay / claude/web-replay-player-p3 (на b53def3)
 
-Репозиторий `D:\HeartLens-main\hearthpulse-replay`, ветка `claude/web-replay-player-p3`, один коммит сверх `main`
+Репозиторий `D:\Hearthpulse\hearthpulse-replay`, ветка `claude/web-replay-player-p3`, один коммит сверх `main`
 (база `fa63449`, «chore: repository skeleton»): `b53def3` feat(hpr): read .hpr replays into Battlegrounds frames and
 changes. Смотрел только закоммиченное (`git diff main...claude/web-replay-player-p3`, `git show`), чужой worktree не
 трогал. Карточка `TASK-2026-12-05-web-replay-player/task.md` (P3; AC2–AC4, AC14 — разбор; контракты «Кадры JSON» и

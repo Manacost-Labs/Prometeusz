@@ -1,8 +1,8 @@
-# Юридическая проверка: HeartLens + HeartPulse / задача web-replay-player (HeartLens dbf0c083, HeartPulse origin/main 6aca953)
+# Юридическая проверка: Hearthpulse + HeartPulse / задача web-replay-player (Hearthpulse dbf0c083, HeartPulse origin/main 6aca953)
 Не юридическая консультация: оценка рисков по коду и открытым источникам на 2026-12-05.
 
 Предмет: `reference/tasks/TASK-2026-12-05-web-replay-player/request.md` (кода ещё нет). Прочитано: запрос; прежние отчёты
-`LEGAL-HeartLens-claude-mana-assets.md`, `LEGAL-2026-12-02-bg-overlay-redesign.md`, `LEGAL-HeartLens-web-replays.md`,
+`LEGAL-Hearthpulse-claude-mana-assets.md`, `LEGAL-2026-12-02-bg-overlay-redesign.md`, `LEGAL-Hearthpulse-web-replays.md`,
 `LEGAL-2026-11-19-collection-achievements.md`, `LEGAL-2026-12-03-reconnect.md`; `installer/windows/notice.txt`,
 `THIRD-PARTY-NOTICES.txt`, ADR 0006 и 0009. Сайт читал с GitHub на 6aca953 через `gh api` (локальный клон d1448f0 от
 2026-10-23 устарел). Через `gh api` смотрел и репозитории владельца (`extract-hs`, `buildbgframe`, `card-v2`), а также

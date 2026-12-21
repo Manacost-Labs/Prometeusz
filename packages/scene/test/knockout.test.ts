@@ -273,7 +273,7 @@ describe("a socket's back plate: only the knocked-out hero's (QA P4i Q1)", () =>
 });
 
 // With the pack's particles.json at hand (HP_ASSETS_DIR or the owner's machine; the P2g pack: HP_ASSETS_DIR=hs-assets-next).
-const PACK = process.env.HP_ASSETS_DIR ?? 'D:/HeartLens-main/hs-assets';
+const PACK = process.env.HP_ASSETS_DIR ?? 'D:/Hearthpulse/hs-assets';
 function packParticles(): string | null {
   try {
     const current = JSON.parse(readFileSync(join(PACK, 'current.json'), 'utf8')) as { build: string };

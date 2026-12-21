@@ -9,7 +9,7 @@ player's own OFL fonts in `packages/player/public/fonts/`: next to `OFL.txt` and
 
 ## Where it lives
 
-`HP_ASSETS_DIR` (default `D:\HeartLens-main\hs-assets`):
+`HP_ASSETS_DIR` (default `D:\Hearthpulse\hs-assets`):
 
 | Path | What |
 |---|---|
@@ -1070,7 +1070,7 @@ WebGL error or a node whose hierarchy does not give its exported matrix. It need
 `playwright-core` and Playwright's Chromium (`PLAYWRIGHT_CHROMIUM` or the newest `%LOCALAPPDATA%\ms-playwright`):
 
 ```
-node pipeline/tests/scene/smoke/shot.mjs D:\HeartLens-main\hs-assets\<build> <node_modules> tavern|combat|herochoice|place <out.png>
+node pipeline/tests/scene/smoke/shot.mjs D:\Hearthpulse\hs-assets\<build> <node_modules> tavern|combat|herochoice|place <out.png>
 uv run --project pipeline python pipeline/tests/scene/smoke/synthetic_pack.py <empty folder>   # a synthetic pack
 ```
 
@@ -1459,7 +1459,7 @@ the live pack's section while its `sounds.json` is there). A separate step adds 
 to a built pack (the scene must be in it, `scene/particles.json`):
 
 ```
-uv run --project pipeline python -m hp_assets.sounds.build --out D:\HeartLens-main\hs-assets [--build 37.2.2.260747]
+uv run --project pipeline python -m hp_assets.sounds.build --out D:\Hearthpulse\hs-assets [--build 37.2.2.260747]
     [--cards bg|all|none] [--cache <dir>] [--game D:\Hearthstone]
 ```
 
@@ -1530,8 +1530,8 @@ Build 37.2.2.260747 (`--cards bg`): 6044 clips, 78.7 MB (about 3.9 h of audio), 
 1. Close Hearthstone and Battle.net. With either running, `build` and `census` exit with code 2 and touch nothing.
    They check again after waiting for the mutex and every few seconds while reading the client; a game started
    mid-build also ends it with code 2, and the live pack stays as it was.
-2. `uv run --project pipeline python -m hp_assets.build --game D:\Hearthstone --out D:\HeartLens-main\hs-assets
-   --wiki-dir D:\HeartLens-main\HeartLens-main\src\Hearthpulse.App\Assets\BgKeywords` (or set `HP_WIKI_DIR`; the
+2. `uv run --project pipeline python -m hp_assets.build --game D:\Hearthstone --out D:\Hearthpulse\hs-assets
+   --wiki-dir "D:\Hearthpulse\Hearthpulse Companion\src\Hearthpulse.App\Assets\BgKeywords"` (or set `HP_WIKI_DIR`; the
    folder and the pinned files are checked first, before the mutex wait). It waits for the `Hearthpulse.LocalCheck`
    mutex if another heavy job runs: a thread of its own waits without a timeout (since P2g; a wait cut into
    one-second slices lost its turn to whole waiters, QA P2g: 19 and 43 minutes), Ctrl+C still stops it; nested on
@@ -1544,12 +1544,12 @@ Build 37.2.2.260747 (`--cards bg`): 6044 clips, 78.7 MB (about 3.9 h of audio), 
    takes no mutex. The first build of a client build indexes about 2.8 GB of bundles and reads
    2.4 GB of portrait bundles; a second run of the same build rewrites nothing.
 3. The build verifies the new pack before it replaces the live one; `python -m hp_assets.verify
-   D:\HeartLens-main\hs-assets\<build>` checks it again. Windows cannot move a folder while a file in it is open: if a
+   D:\Hearthpulse\hs-assets\<build>` checks it again. Windows cannot move a folder while a file in it is open: if a
    dev server or a browser holds one, the swap is retried for a few seconds, then undone (the live pack and
    `current.json` stay as they were) and the build ends with code 1 and a message; a pack left half way by an
    interrupted swap is put back by the next build.
 4. The card renders are one step of the build. `uv run --project pipeline python -m hp_assets.renders.build --out
-   D:\HeartLens-main\hs-assets` rebuilds only them in the pack `current.json` names (`--build` for another), the same
+   D:\Hearthpulse\hs-assets` rebuilds only them in the pack `current.json` names (`--build` for another), the same
    way: staging, verify, swap. Like every step it runs only with the game and Battle.net closed (exit 2, also when
    one starts meanwhile) and holds the `Hearthpulse.LocalCheck` mutex; a missing pack is reported before the mutex is
    waited for. Of the client it reads, only when `cards.json` has golden minions, what the golden cards' text needs
@@ -1577,7 +1577,7 @@ Build 37.2.2.260747 (`--cards bg`): 6044 clips, 78.7 MB (about 3.9 h of audio), 
    file, whose sha256 differs, so the next build draws it again (review P2f M1). The first draw of all golden cards
    takes about 1 s a card and language.
 5. The text pictures are the step after the renders. `uv run --project pipeline python -m hp_assets.text.build --out
-   D:\HeartLens-main\hs-assets` rebuilds only them in the pack of the installed client's build, the same way (staging,
+   D:\Hearthpulse\hs-assets` rebuilds only them in the pack of the installed client's build, the same way (staging,
    verify, swap, exit 2 while the game or Battle.net runs, the mutex). It reads the client's `Strings/<locale>/*.txt`,
    the font bundles `essential_base_global-content-0` and `essential_base_<locale>-content-0` and the managed
    assemblies (for the `FontDefinition` fields), and the pack's own `scene/scene.json` and `cards.json`. A client string

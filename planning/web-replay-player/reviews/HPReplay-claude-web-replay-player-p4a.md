@@ -1,6 +1,6 @@
 # Ревью: hearthpulse-replay / claude/web-replay-player-p4a (на 06b4b41)
 
-Репозиторий `D:\HeartLens-main\hearthpulse-replay`, ветка `claude/web-replay-player-p4a`. Сверх `main` 11 коммитов:
+Репозиторий `D:\Hearthpulse\hearthpulse-replay`, ветка `claude/web-replay-player-p4a`. Сверх `main` 11 коммитов:
 9 своих (`dcf83a1` … `06b4b41`) и 2 слияния `main` (`bc1b2b0`, `93a05b1`). Merge-base = `main` = `e97c20e`.
 Смотрел только закоммиченное: `git diff main...claude/web-replay-player-p4a`, `git show <ref>:<path>`. Worktree P4a
 (`C:\Users\zulut\.t3\worktrees\hearthpulse-replay\t3-44f3bed2-b1a869a299d2651a`) чистый: `git status` пуст.

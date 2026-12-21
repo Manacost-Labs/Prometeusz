@@ -1,7 +1,7 @@
 """The standard game's hand cards' words (P2w): each card's name and text drawn with the client's fonts as the game
 writes them on its hand card, one picture per card and language (`standard/words/<lang>/<cardId>.webp`).
 
-    python -m hp_assets.words --out D:\\HeartLens-main\\hs-assets [--game D:\\Hearthstone] [--jobs 8]
+    python -m hp_assets.words --out D:\\Hearthpulse\\hs-assets [--game D:\\Hearthstone] [--jobs 8]
 
 The hand card actor of the card's type (`std.hand.<type>` of the pack's scene) gives the two `UberText`s: the name
 (`NameBanner_mesh/NameUberText`, which the game renders to a texture on the banner's curved strip) and the text

@@ -665,7 +665,7 @@ test.describe('AC13: states', () => {
  * one the CDN has only a placeholder for.
  */
 function previewSrc(cardId: string): string | null {
-  const assets = resolve(process.env['HP_ASSETS_DIR'] ?? 'D:\\HeartLens-main\\hs-assets');
+  const assets = resolve(process.env['HP_ASSETS_DIR'] ?? 'D:\\Hearthpulse\\hs-assets');
   const { build } = JSON.parse(readFileSync(resolve(assets, 'current.json'), 'utf8')) as { build: string };
   const manifest = JSON.parse(readFileSync(resolve(assets, build, 'manifest.json'), 'utf8')) as {
     renders?: { missing: { ru: string[] }; cdnPlaceholder?: string[] };
@@ -831,7 +831,7 @@ test("a host's own card image base: its square picture is bare art, no preview; 
 
 /** A picture taller than wide: a card render of the pack (512 x 776). */
 function tallPicture(): Buffer {
-  const assets = resolve(process.env['HP_ASSETS_DIR'] ?? 'D:\\HeartLens-main\\hs-assets');
+  const assets = resolve(process.env['HP_ASSETS_DIR'] ?? 'D:\\Hearthpulse\\hs-assets');
   const { build } = JSON.parse(readFileSync(resolve(assets, 'current.json'), 'utf8')) as { build: string };
   const dir = resolve(assets, build, 'renders', 'ru');
   const first = readdirSync(dir).find(f => f.endsWith('.webp'));
@@ -1084,7 +1084,7 @@ test('AC15: the browser keeps only the speed and the language', async ({ page })
 
 test('the dev server serves the scene export at /scene-data/, without dot folders', async ({ page }) => {
   // The R3D export is a research folder (HP_SCENE_DIR, vite.config.ts): not on every machine.
-  test.skip(!existsSync(resolve(process.env['HP_SCENE_DIR'] ?? 'D:\\HeartLens-main\\reference\\tasks\\TASK-2026-12-05-web-replay-player\\research-3d\\out\\scenes', 'minion_spec.json')), 'no R3D scene export here');
+  test.skip(!existsSync(resolve(process.env['HP_SCENE_DIR'] ?? 'D:\\Hearthpulse\\reference\\tasks\\TASK-2026-12-05-web-replay-player\\research-3d\\out\\scenes', 'minion_spec.json')), 'no R3D scene export here');
   expect((await page.request.get('/scene-data/minion_spec.json')).status()).toBe(200);
   expect((await page.request.get('/scene-data/.cache/x.json')).status()).toBe(404);
 });

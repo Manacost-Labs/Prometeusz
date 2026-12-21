@@ -4,7 +4,7 @@
 Animator; источник пунктов — `fidelity\gaps.md` K1/K2). База — `main` `a75b9a3` (merge base совпадает), коммиты сверх
 неё: `1abeba8`, `50f5be7`. Смотрел только закоммиченное: `git diff main...claude/web-replay-player-p2d` (14 файлов,
 +1372/−66), `git show <sha>:<path>`, `git merge-tree` с P2c и P4c. Дополнительно, только чтением: JSON живого пакета
-`D:\HeartLens-main\hs-assets\37.2.0.258741\scene\` (собран 06.12 13:33 из P2d `50f5be7` + P2c `7a9e5bb`) и PNG
+`D:\Hearthpulse\hs-assets\37.2.0.258741\scene\` (собран 06.12 13:33 из P2d `50f5be7` + P2c `7a9e5bb`) и PNG
 `shots-P2d\combat.png`. Клиент игры не читал; `Hearthstone.exe` и `Battle.net.exe` во время ревью не работали (`tasklist`).
 
 **Вердикт: можно сливать после M1.** Блокеров нет. Раскодирование Mecanim верное: на живом пакете раскодированные

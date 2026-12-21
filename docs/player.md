@@ -15,7 +15,7 @@ npm run dev                       # http://localhost:5173/
 
 | Variable | Default | What |
 |---|---|---|
-| `HP_ASSETS_DIR` | `D:\HeartLens-main\hs-assets` | the folder with `current.json` and `<build>/` (the pack is never in git) |
+| `HP_ASSETS_DIR` | `D:\Hearthpulse\hs-assets` | the folder with `current.json` and `<build>/` (the pack is never in git) |
 | `HP_SCENE_DIR` | `…\TASK-2026-12-05-web-replay-player\research-3d\out\scenes` | the R3D scene export, until the pack has its `scene` section (as `packages/scene` serves it) |
 
 The dev server (`packages/player/vite.config.ts`) serves:

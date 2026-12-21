@@ -303,7 +303,7 @@ AssetRipper.* — на проверку legal; объявить `lz4`.
   `pipeline/hp_assets/build.py` и `pipeline/hp_assets/verify.py`. В слитом дереве `scene/build.py` вызывает
   отсутствующий `hs.client_running_message`, лежат оба `tests/fakes.py` и `tests/scene/fakes.py` (M1).
 - Выгрузка с настоящего клиента и смоук: только по handover (scratch, `check_scene` OK, PNG в `shots-P2b`). В
-  `D:\HeartLens-main\hs-assets\37.2.0.258741` раздела `scene` нет: запись отложена до закрытия игры.
+  `D:\Hearthpulse\hs-assets\37.2.0.258741` раздела `scene` нет: запись отложена до закрытия игры.
 - Колесо `typetreegeneratorapi-0.0.10` (из `.venv` ветки): лицензия MIT, в нём `TypeTreeGeneratorAPI.dll` и
   `capstone.dll`; колёса для Windows/macOS/Linux есть, CI P6 поставит. В тестах нативная библиотека не грузится
   (`init_dll` срабатывает только в конструкторе).

@@ -1,6 +1,6 @@
 """Adds the text pictures to an existing pack (`text/` and the manifest's `text` section).
 
-    python -m hp_assets.text.build --out D:\\HeartLens-main\\hs-assets [--game D:\\Hearthstone]
+    python -m hp_assets.text.build --out D:\\Hearthpulse\\hs-assets [--game D:\\Hearthstone]
 
 The full build (`python -m hp_assets.build`) does the same as one of its steps. It reads the client's fonts and strings,
 so it runs only with the game and Battle.net closed (exit 2, also when one starts meanwhile) and holds the

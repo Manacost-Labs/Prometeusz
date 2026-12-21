@@ -2,7 +2,7 @@
 
 ## 1. Ветка и коммиты
 
-- Репозиторий `D:\HeartLens-main\hearthpulse-replay`, worktree
+- Репозиторий `D:\Hearthpulse\hearthpulse-replay`, worktree
   `C:\Users\zulut\.t3\worktrees\hearthpulse-replay\t3-a574bdba-10fa0cb7aabfb3d1`, ветка `claude/web-replay-player-p4b`.
 - База: `claude/web-replay-player-p3` (`git reset --keep` на 9ca1918, затем P3 `4988236` — fast-forward), затем
   `git merge main` (843f3ec, P3 принят) по сообщениям координатора.
@@ -22,7 +22,7 @@
 
 | Где | Что |
 |---|---|
-| `package.json`, `tsconfig.json` (strict, как у hpr), `eslint.config.js` (strictTypeChecked), `vite.config.ts`, `dev/serve-folder.ts`, `playwright.config.ts` | пакет, проверки, dev-сервер: `/replay-assets/` → `HP_ASSETS_DIR` (по умолчанию `D:\HeartLens-main\hs-assets`; только GET/HEAD; выход за корень и любой сегмент с точкой в начале — `.cache`, `.staging`, `..` — 404, тест `serve-folder.test.ts`), `/fixtures/` → `packages/hpr/test/fixtures`, прокси `/api` → `https://hearthpulse.net` |
+| `package.json`, `tsconfig.json` (strict, как у hpr), `eslint.config.js` (strictTypeChecked), `vite.config.ts`, `dev/serve-folder.ts`, `playwright.config.ts` | пакет, проверки, dev-сервер: `/replay-assets/` → `HP_ASSETS_DIR` (по умолчанию `D:\Hearthpulse\hs-assets`; только GET/HEAD; выход за корень и любой сегмент с точкой в начале — `.cache`, `.staging`, `..` — 404, тест `serve-folder.test.ts`), `/fixtures/` → `packages/hpr/test/fixtures`, прокси `/api` → `https://hearthpulse.net` |
 | `src/mount.ts` | контракт `mountReplayPlayer` ровно как в карточке; `seek` — индекс шага с 0 |
 | `src/player/player.ts` | плеер: загрузка, состояния AC13, раскладка по ширине корня (`wide`/`compact`/`narrow`, ResizeObserver), сцена 16:9, клавиши, живая область, переключатель отметок, превью |
 | `src/player/playback.ts` | воспроизведение: Play/Пауза, шаг, переход, «сначала» на последнем шаге, ×1/×2/×4, reduced motion (шаг 1000 мс ÷ скорость, без анимации), команда во время анимации прерывает её |

@@ -1,6 +1,6 @@
 """Exports the Battlegrounds 3D scene of the client into the pack (`scene/` and the manifest's `scene` section).
 
-    python -m hp_assets.scene.build --game D:\\Hearthstone --out D:\\HeartLens-main\\hs-assets
+    python -m hp_assets.scene.build --game D:\\Hearthstone --out D:\\Hearthpulse\\hs-assets
 
 Writes `scene/{scene,layout,clips,fsm,particles,portraits,shaders}.json`, `scene/mesh/*.bin`, `scene/tex/*.webp` and the
 manifest's `scene` section of an existing pack, the way the full build (`python -m hp_assets.build`, which calls

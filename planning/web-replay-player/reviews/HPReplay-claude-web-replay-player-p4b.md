@@ -1,6 +1,6 @@
 # Ревью: hearthpulse-replay / claude/web-replay-player-p4b (на e0d3ae5)
 
-Репозиторий `D:\HeartLens-main\hearthpulse-replay`, ветка `claude/web-replay-player-p4b`, пять коммитов сверх `main`
+Репозиторий `D:\Hearthpulse\hearthpulse-replay`, ветка `claude/web-replay-player-p4b`, пять коммитов сверх `main`
 (merge-base `843f3ec` = P3; текущий `main` = `e97c20e`, P3 + P2): `2bc791f` feat(player), `02c03c8` merge main,
 `cc39ce1` sizes before reading / no snapshots beside the game, `f58bb4f` art.alias / art.missing в заглушке, `e0d3ae5`
 dev-сервер без точечных папок. Смотрел только закоммиченное (`git diff main...claude/web-replay-player-p4b`,
@@ -180,7 +180,7 @@ dev-сервер без точечных папок. Смотрел только
 
 ### Nit (не считаются)
 
-- `vite.config.ts:8` — путь по умолчанию с машины владельца (`D:\HeartLens-main\hs-assets`); на CI P6 он молча даст
+- `vite.config.ts:8` — путь по умолчанию с машины владельца (`D:\Hearthpulse\hs-assets`); на CI P6 он молча даст
   404 (карточка `assets` хотя бы называет `HP_ASSETS_DIR`).
 - `src/main.ts:114` — `new URL(src)` бросает на `?src=http://%` → белая dev-страница; обернуть в `try`.
 - `src/ui/caption.ts:11`, `scene/stub.ts:164` — поиск в простых объектах: id `toString`/`constructor` дают текст

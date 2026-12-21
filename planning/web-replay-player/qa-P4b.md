@@ -37,12 +37,12 @@ placeholder. Сцена — заглушка `scene/stub.ts`, так и заду
 Оба предложения handover (`cardAt` и `PackError`) необязательные, плеер работает и без них. На ветке P4a они уже есть
 (`packages/scene/src/hit.ts`, `pack.ts:6-9`), так что подключение P4a сводится к строке в `scene/index.ts`.
 
-Dev-сервер (живой `vite` на своём порту, пакет `D:\HeartLens-main\hs-assets`):
+Dev-сервер (живой `vite` на своём порту, пакет `D:\Hearthpulse\hs-assets`):
 
 - `/replay-assets/current.json` и `…/manifest.json` → 200.
 - `/replay-assets/.cache/hsjson`, `/%2ecache/…`, `/.Cache/…`, `/%2e%2e/…` → 404.
 - POST → 404; HEAD → 200, `Cache-Control: no-cache`.
-- `/@fs/D:/HeartLens-main/hs-assets/current.json` и `/@fs/…/.cache/hsjson` → 577 Б. Это сама dev-страница: `index.html`
+- `/@fs/D:/Hearthpulse/hs-assets/current.json` и `/@fs/…/.cache/hsjson` → 577 Б. Это сама dev-страница: `index.html`
   520 Б плюс тег клиента Vite. Файлы пакета так не отдаются: пакет лежит вне `server.fs.allow`.
 - `.staging` в пакете сейчас нет, его закрывает `serve-folder.test.ts` (26 тестов на настоящих папках `.cache` и
   `.staging`). Коротких имён 8.3 на `D:` нет (`dir /x`), обхода через `CACHE~1` тоже.

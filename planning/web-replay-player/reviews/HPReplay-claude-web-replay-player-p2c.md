@@ -1,6 +1,6 @@
 # Ревью: hearthpulse-replay / claude/web-replay-player-p2c (на 7a9e5bb)
 
-Репозиторий `D:\HeartLens-main\hearthpulse-replay`, ветка `claude/web-replay-player-p2c`, два коммита сверх `main`
+Репозиторий `D:\Hearthpulse\hearthpulse-replay`, ветка `claude/web-replay-player-p2c`, два коммита сверх `main`
 (`a75b9a3`): `f87d4f2` feat(pipeline): card renders from HearthstoneJSON in the pack, `7a9e5bb` feat(scene,player):
 card renders from the pack, the CDN as fallback. 22 файла, +1054 / −85. Смотрел только закоммиченное
 (`git diff main...claude/web-replay-player-p2c`, `git show <ref>:<path>`). Worktree разработчика
@@ -10,7 +10,7 @@ card renders from the pack, the CDN as fallback. 22 файла, +1054 / −85. �
 `LEGAL-2026-12-05-web-replay-player.md`.
 
 Вердикт: **после M1**. Blocker 0, Major 1, Minor 8. Сборку, тесты и браузер не запускал: роль только читает. Числа
-прогонов взяты из handover. Настоящий пакет `D:\HeartLens-main\hs-assets\37.2.0.258741` смотрел только на чтение,
+прогонов взяты из handover. Настоящий пакет `D:\Hearthpulse\hs-assets\37.2.0.258741` смотрел только на чтение,
 PNG — из `$task\shots-P2c\`. На момент ревью `Hearthstone.exe` не запущен (tasklist).
 
 ## Сводка изменений
@@ -64,7 +64,7 @@ PNG — из `$task\shots-P2c\`. На момент ревью `Hearthstone.exe` 
 - Handover упоминает это одной фразой в §2 («Клиент не читает, стража игры нет»). В §6 «Отклонения» этого нет,
   решения координатора тоже нет.
 - Воспроизведение: открыть Battle.net или Hearthstone и выполнить
-  `uv run --project pipeline python -m hp_assets.renders.build --out D:\HeartLens-main\hs-assets`. Команда выходит с
+  `uv run --project pipeline python -m hp_assets.renders.build --out D:\Hearthpulse\hs-assets`. Команда выходит с
   кодом 0, живой пакет подменён через `swap_in`, пока игра открыта.
 - Исправление: как в `hp_assets.build.main`. `guard = hs.ClosedGuard()`, `guard(force=True)` до `machine_lock` и ещё
   раз после ожидания мьютекса, `except hs.ClientRunning` → `hs.EXIT_CLIENT_RUNNING` (2). В `docs/assets.md`, шаг 4,

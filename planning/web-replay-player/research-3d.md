@@ -425,7 +425,7 @@ LEqual. Выборка с mip-bias (`sample_b`) — для точности пи
 
 ## 9. Файлы
 
-- Отчёт: `D:\HeartLens-main\reference\tasks\TASK-2026-12-05-web-replay-player\research-3d.md`.
+- Отчёт: `D:\Hearthpulse\reference\tasks\TASK-2026-12-05-web-replay-player\research-3d.md`.
 - Картинки: `research-3d\tavern.png`, `tavern_2x.png`, `combat.png`, `minions_closeup.png`, `tavern_board_only.png`.
 - Скрипты (`research-3d\scripts\`):
 

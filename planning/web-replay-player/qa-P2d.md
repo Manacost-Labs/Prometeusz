@@ -16,7 +16,7 @@
 |---|---|
 | pytest ветки | 226 / 0 / 4; 4 пропуска — смоук без `HP_SMOKE_NODE_MODULES`. Смоук отдельно: 5 / 0 / 0 (tavern, combat, herochoice, place, состав синтетического пакета) |
 | Слияние с P2c | Общий файл один — `docs/assets.md`; `git merge-file` в scratchpad прошёл без конфликтов. Код конвейера у веток не пересекается. Дерево «P2d + файлы конвейера P2c» собрано через `git archive`, без worktree и коммитов: pytest 253 / 0 / 4 и ещё 1 тест отдельно, ruff OK |
-| `verify` живого пакета `D:\HeartLens-main\hs-assets\37.2.0.258741` в объединённом дереве | **OK**: sceneNodes 735, sceneMeshes 230, sceneMaterials 205, sceneTextures 179, clips 207, fsms 62, animators 26, animatorStates 181, statePoses 142, mecanimClips 95, renders ru 3775 / en 3770, 1120,6 МБ |
+| `verify` живого пакета `D:\Hearthpulse\hs-assets\37.2.0.258741` в объединённом дереве | **OK**: sceneNodes 735, sceneMeshes 230, sceneMaterials 205, sceneTextures 179, clips 207, fsms 62, animators 26, animatorStates 181, statePoses 142, mecanimClips 95, renders ru 3775 / en 3770, 1120,6 МБ |
 | `verify` только ветки P2d | 7545 проблем, и все — `unlisted file in the pack: renders/…`. Так и должно быть до слияния P2c; других FAIL нет |
 | Пакет тот же, что в handover | sha256: manifest `b0b367d476c77f03`, scene `09c412ad08978ac2`, clips `7f31743e9288563d` — совпадают |
 

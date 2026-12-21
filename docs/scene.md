@@ -934,7 +934,7 @@ on later calls; while it is suspended no cue is scheduled.
 npm run -w @hearthpulse/scene dev        # http://localhost:5174/dev.html
 ```
 
-`HP_ASSETS_DIR` (default `D:\HeartLens-main\hs-assets`) and `HP_SCENE_DIR` (default the R3D export in the task
+`HP_ASSETS_DIR` (default `D:\Hearthpulse\hs-assets`) and `HP_SCENE_DIR` (default the R3D export in the task
 folder) point at files outside git; `HP_REPLAY_DIR`, when set, serves a folder of replay copies at `/local-replays/`
 (copies in a temporary folder, never the app's replays folder). Query: `src` (replay URL, default `/fixtures/battlegrounds-steps.web.hpr`),
 `step`, `t` (ms into the step), `marks=1`, `reduced=1`, `lang=en`, `w`/`h`/`dpr`, `shot=1`.

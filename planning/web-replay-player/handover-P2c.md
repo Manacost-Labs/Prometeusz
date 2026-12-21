@@ -82,7 +82,7 @@ CDN → именная заглушка §Э1. `scene.ts`: `textureUrls`/`aheadU
 | `npm run check` | hpr 113/0, player 148/0 (было 145), scene 136/0 (было 132); tsc strict и eslint без замечаний |
 | `python -m hp_assets.verify …\37.2.0.258741` | OK |
 
-**Настоящий раздел** в `D:\HeartLens-main\hs-assets\37.2.0.258741` (staging → verify → swap, current.json не менялся):
+**Настоящий раздел** в `D:\Hearthpulse\hs-assets\37.2.0.258741` (staging → verify → swap, current.json не менялся):
 
 | | ru | en |
 |---|---|---|

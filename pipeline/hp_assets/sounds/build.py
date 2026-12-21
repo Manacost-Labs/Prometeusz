@@ -1,6 +1,6 @@
 """Adds the game's sounds to a pack (`sounds/`, `sounds.json` and the manifest's `sounds` section).
 
-    python -m hp_assets.sounds.build --out D:\\HeartLens-main\\hs-assets [--build 37.2.2.260747] [--cards bg|all|none]
+    python -m hp_assets.sounds.build --out D:\\Hearthpulse\\hs-assets [--build 37.2.2.260747] [--cards bg|all|none]
 
 The pack must have its scene (`scene/particles.json`: the effects whose FSMs play the board's sounds). Like every
 pipeline step it runs only with the game and Battle.net closed (exit 2, also when one starts meanwhile) and holds the

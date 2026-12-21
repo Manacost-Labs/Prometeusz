@@ -2,7 +2,7 @@
 
 ## 1. Ветка и коммиты
 
-- Репозиторий `D:\HeartLens-main\hearthpulse-replay`, ветка `claude/web-replay-player-p3`, worktree
+- Репозиторий `D:\Hearthpulse\hearthpulse-replay`, ветка `claude/web-replay-player-p3`, worktree
   `C:\Users\zulut\.t3\worktrees\hearthpulse-replay\t3-06bd0fb9-531cb1ab2e7774c7` (имя ветки переименовано из
   `t3/web-replay-hpr-parser`).
 - `b53def3` feat(hpr): read .hpr replays into Battlegrounds frames and changes

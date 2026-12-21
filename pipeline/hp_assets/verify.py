@@ -1,6 +1,6 @@
 """Checks a built asset pack against its manifest.
 
-    python -m hp_assets.verify D:\\HeartLens-main\\hs-assets\\<build>
+    python -m hp_assets.verify D:\\Hearthpulse\\hs-assets\\<build>
 
 Exit 0 when the pack matches the contract, 1 with one line per problem otherwise. Every file in the pack must be one
 the manifest names (directly, through a material, or as art); a font file is never allowed (legal report L-B2).

@@ -9,7 +9,7 @@
 
 Сборка: .NET не затронут; `uv run --project pipeline ruff check` — 0 замечаний; `python -I pipeline/check_no_assets.py` — OK
 (код 0) · Тесты: `uv run --project pipeline pytest` — 77 passed / 0 failed / 0 skipped на 094c78c (Presentation: н/п,
-репозиторий не Hearthpulse). `python -m hp_assets.verify D:\HeartLens-main\hs-assets\37.2.0.258741` — `OK` (images 18,
+репозиторий не Hearthpulse). `python -m hp_assets.verify D:\Hearthpulse\hs-assets\37.2.0.258741` — `OK` (images 18,
 models 16, art 5096, artFallback 24, artMissing 1117, cards 6213, fonts 1, 940.4 MB).
 
 Worktree `C:\Users\zulut\.t3\worktrees\hearthpulse-replay\t3-925ac5de-5778a206b29384fa`, ветка
@@ -134,7 +134,7 @@ Worktree `C:\Users\zulut\.t3\worktrees\hearthpulse-replay\t3-925ac5de-5778a206b2
 - Вне P2, для координатора: R3D оставило `research-3d\out\cache\Belwe_Outline.ttf` и `BelweNumbers.ttf` в папке задачи.
   Она не в git и не раздаётся, но по L-B2 файл шрифта лучше не хранить вне кэша конвейера.
 - Мои временные файлы (скрипты проверки, снимки, PNG) — в scratchpad сессии QA. Копия пакета для повторной сборки
-  удалена; настоящий `D:\HeartLens-main\hs-assets` не изменялся (снимок до проверки совпадает с копией, а сборка шла
+  удалена; настоящий `D:\Hearthpulse\hs-assets` не изменялся (снимок до проверки совпадает с копией, а сборка шла
   только в копию).
 
 ## Повторная проверка (81a0aa4, 06.12)
@@ -147,7 +147,7 @@ Worktree `C:\Users\zulut\.t3\worktrees\hearthpulse-replay\t3-925ac5de-5778a206b2
 Сборка: .NET не затронут; `uv run --project pipeline ruff check` — All checks passed; `python -I pipeline/check_no_assets.py` —
 OK (код 0) · Тесты: `uv run --project pipeline pytest` — **118 passed / 0 failed / 0 skipped** на 81a0aa4 (`test_art` 6,
 `test_build_guard` 13, `test_cards` 16, `test_check_no_assets` 30, `test_images` 12, `test_manifest` 32, `test_model` 9;
-было 77). `python -m hp_assets.verify D:\HeartLens-main\hs-assets\37.2.0.258741` (код verify в e56ce30 и 81a0aa4 одинаковый) на
+было 77). `python -m hp_assets.verify D:\Hearthpulse\hs-assets\37.2.0.258741` (код verify в e56ce30 и 81a0aa4 одинаковый) на
 пакете, собранном по e56ce30, — **OK**: images 16, models 21, artFiles 3160, artCards 4944, artFallback 14, artMissing 53,
 cards 6213, fonts 1, 600.0 MB.
 

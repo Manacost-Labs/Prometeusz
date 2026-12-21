@@ -191,10 +191,10 @@ R3D, где рамку исключили вручную, — а на `tavern.pn
 
 ## Не проверено — что сделать после закрытия игры
 
-1. **Запись сцены в настоящий пакет.** Сейчас её нет: в `D:\HeartLens-main\hs-assets\37.2.0.258741\manifest.json` нет
+1. **Запись сцены в настоящий пакет.** Сейчас её нет: в `D:\Hearthpulse\hs-assets\37.2.0.258741\manifest.json` нет
    раздела `scene`, папки `scene/` тоже нет (проверено). При закрытых Hearthstone и Battle.net выполнить:
-   - `uv run --project pipeline python -m hp_assets.scene.build --game D:\Hearthstone --out D:\HeartLens-main\hs-assets`;
-   - затем `uv run --project pipeline python -m hp_assets.verify D:\HeartLens-main\hs-assets\37.2.0.258741`.
+   - `uv run --project pipeline python -m hp_assets.scene.build --game D:\Hearthstone --out D:\Hearthpulse\hs-assets`;
+   - затем `uv run --project pipeline python -m hp_assets.verify D:\Hearthpulse\hs-assets\37.2.0.258741`.
 
    Ожидаемо: счётчики 233 / 103 / 91 / 90 / 55 / 3 / 10 и одна чужая проблема P2 (`cards with neither art nor a missing
    entry`), которая уйдёт со слиянием доработки P2.

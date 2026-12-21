@@ -117,7 +117,7 @@ pack from the installed client (P2)`. Смотрел только закомми
 исходников не проверял (`cardtexture_*` не в индексе), нужен замер. Меняет контракт — журнал, п. 4.
 
 **m4 — запасные картинки из чужой рабочей копии по жёсткому пути.** `build.py:47` (`WIKI_DIR =
-D:\HeartLens-main\HeartLens-main\src\Hearthpulse.App\Assets\BgKeywords`), `build.py:74-76`. Два обязательных ключа
+D:\Hearthpulse\Hearthpulse Companion\src\Hearthpulse.App\Assets\BgKeywords`), `build.py:74-76`. Два обязательных ключа
 (`minion.attack`, `minion.health`) зависят от того, что лежит в рабочей копии Hearthpulse в момент сборки; параметра
 нет, `source: wiki:attack.png` не говорит, какая версия. Исправление: `--wiki-dir` (по умолчанию из окружения) и
 `wiki_sha256` в `keys.toml` с проверкой — смена картинки в Hearthpulse не меняет пакет молча. Тест: wiki-ключ с чужим
@@ -250,7 +250,7 @@ UI-замечаний в этом изменении нет. Рендер бри
 - Голова `094c78c`, копия через `git archive` в scratchpad, `uv 0.12.3 --offline --frozen` (зависимости по `uv.lock`).
 - `ruff check pipeline` — All checks passed. `ruff format --check` — 12 файлов (не требуется карточкой).
 - `pytest` — **77 passed, 0 failed, 0 skipped** (10,6 с) — совпадает с handover.
-- `python -m hp_assets.verify D:\HeartLens-main\hs-assets\37.2.0.258741` (код ветки) — `images 18, models 16, art 5096,
+- `python -m hp_assets.verify D:\Hearthpulse\hs-assets\37.2.0.258741` (код ветки) — `images 18, models 16, art 5096,
   artFallback 24, artMissing 1117, cards 6213, fonts 1, 940.4 MB` / `OK`; аудит файлов пакета — 5246 из 5246 упомянуты.
 - `git ls-tree` ветки — ни одного файла запрещённых типов.
 - `Hearthstone.exe` во время проверок не запущен.

@@ -243,7 +243,7 @@ describe('the meshes of an effect posed by its ops', () => {
 });
 
 // The pack's hero.death and its clips when at hand: the crater opens at State 3, the debris fly up by HeroExplode.
-const PACK = process.env.HP_ASSETS_DIR ?? 'D:/HeartLens-main/hs-assets';
+const PACK = process.env.HP_ASSETS_DIR ?? 'D:/Hearthpulse/hs-assets';
 function packBuild(): string | null {
   try {
     const current = JSON.parse(readFileSync(join(PACK, 'current.json'), 'utf8')) as { build: string };
