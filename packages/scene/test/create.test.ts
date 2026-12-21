@@ -979,7 +979,7 @@ describe('the frame loop off screen, in a hidden page, after a draw that throws,
 });
 
 describe("the pictures asked for ahead are the ones the kit's actors draw (P4s)", () => {
-  it("a tavern spell's art on Card_Play_Bacon_Spell, a tile's art by portraits.json, none for a tile's pool texture", async () => {
+  it("looks up the tavern spell and the actual hero card before tile aliases and pool textures", async () => {
     const view = fakeView({ disposed: [], uploads: 0 });
     const art = (id: string): string => `https://api.hs-manacost.ru/v1/cards/${id}`;
     const urls = async (deps: SceneDeps): Promise<string[]> => {
@@ -1004,9 +1004,9 @@ describe("the pictures asked for ahead are the ones the kit's actors draw (P4s)"
     }));
     const drawn = await urls({ kit: actors, view });
     expect(drawn).toContain(art('BG28_897'));
-    expect(drawn).toContain(art('BG_TILE_ART'));
+    expect(drawn).not.toContain(art('BG_TILE_ART'));
     expect(drawn.some((u) => u.startsWith(CARD_IMAGE_BASE))).toBe(false);
-    expect(drawn).not.toContain(art('BG20_HERO_102'));
-    expect(drawn).not.toContain(art('TB_BaconShop_HERO_50'));
+    expect(drawn).toContain(art('BG20_HERO_102'));
+    expect(drawn).toContain(art('TB_BaconShop_HERO_50'));
   });
 });

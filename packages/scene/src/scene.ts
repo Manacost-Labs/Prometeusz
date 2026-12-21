@@ -799,7 +799,7 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
   // The pictures the kit's actors draw (`SpellTokenActor`, `LeaderActor.frameTile`): those are asked for ahead (P4s).
   const look: TextureLook = { spellArt: kit.templates.bobSpell !== undefined };
 
-  if (kit.templates.leaderTile) {
+  if (!remote && kit.templates.leaderTile) {
     look.tileArt = (id) => {
       const tile = kit.portraits?.tile(id) ?? null;
       return tile?.tex && kit.poolTexture?.(tile.tex) ? null : tile?.art ?? id;
@@ -843,7 +843,11 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
   const loadPortrait = async (id: string): Promise<THREE.Texture> => {
     for (const src of await portraits.get(id)) {
       if (released) throw new Error('disposed');
-      try { return await decodeCard(src, true); } catch { /* another crop, then local art */ }
+      try {
+        const texture = await decodeCard(src, true);
+        texture.userData.manacost = true;
+        return texture;
+      } catch { /* another crop, then local art */ }
     }
     const fallback = fallbackArt(id);
     if (released || !fallback) throw new Error('missing portrait');
@@ -905,6 +909,10 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
     lang: o.lang,
     partnerWord: partnerWord(o.strings, o.lang),
     art: (cardId) => cardTextures.art(cardId),
+    ...(remote && { tileArt: (id: string) => {
+      const t = cardTextures.art(id);
+      return t.userData.manacost === true ? t : null;
+    } }),
     render: (cardId, premium) => cardTextures.render(cardId, premium),
     renderFailed: (id, premium) => cardTextures.renderFailed(id, premium),
     back: () => (back ??= image('card.back') ?? cardBack()),
@@ -1169,7 +1177,9 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
     }
     return keysOf(names);
   };
-  const preload = (i: number): void => {
+  const preload = (i: number, focus?: DuosSide): void => {
+    // On a jump, prioritize cards on the requested board over the next three steps.
+    cache.preload(textureUrls(steps.snapshot(i, focus), texPack, goldenOf, o.lang, look));
     cache.preload(aheadUrls(steps, i, texPack, goldenOf, o.lang, look));
   };
   // When the last step without animation was shown (ms): another one soon after it is a drag along the timeline.
@@ -1379,12 +1389,12 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
     const dragged = !opts.animate && now - stillAt < SCRUB_REST_MS;
     cardTextures.hold(dragged);
     if (!dragged) {
-      preload(at);
+      preload(at, opts.focus);
       prepareNext(at);
     } else {
       preloadTimer = setTimeout(() => {
         cardTextures.hold(false);
-        preload(at);
+        preload(at, opts.focus);
         prepareNext(at);
       }, SCRUB_REST_MS);
     }

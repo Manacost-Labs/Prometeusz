@@ -26,7 +26,9 @@ export interface ActorContext {
   lang: 'ru' | 'en';
   /** The word of the Duos partner mark (player's i18n or the default by `lang`). */
   partnerWord: string;
-  /** Card portrait (pack art) or the stand-in with the card's name. */
+  /** A leaderboard portrait supplied by the card API, or null for the pack's own framing. */
+  tileArt?(cardId: string): THREE.Texture | null;
+  /** Card portrait or the stand-in with the card's name. */
   art(cardId: string): THREE.Texture;
   /** Card render (hand, choice, tavern spell) or the stand-in. */
   render(cardId: string, premium?: number): THREE.Texture;
@@ -1179,7 +1181,7 @@ class LeaderActor extends Actor {
       this.frameTile(o.cardId, o.key.startsWith('probe:'));
     }
     // The portrait is asked every frame: it may still be loading (a lookup, nothing allocated).
-    const art = this.tileTexture ?? this.ctx.art(this.tile?.art ?? o.cardId);
+    const art = this.ctx.tileArt?.(o.cardId) ?? this.tileTexture ?? this.ctx.art(this.tile?.art ?? o.cardId);
     for (const m of this.portraits) setMainTexture(m, art);
     for (const sl of this.slots) setMainTexture(sl.tile, art);
     if (first || o.ours !== d.ours) {
