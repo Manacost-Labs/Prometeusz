@@ -7,7 +7,7 @@ export const events = [
   'E 1 L PLAY 0 HERO_08 HERO HEALTH=30', 'E 2 L PLAY 0 HERO_08bp HERO_POWER COST=2',
   'E 3 O PLAY 0 HERO_09 HERO HEALTH=30', 'E 4 O PLAY 0 HERO_09bp HERO_POWER COST=2',
   'D L 11', 'D O 14',
-  // Spells and minions as printed; the Fireball (4) and the horse of a hand buff cheaper, two dearer.
+  // Cheaper than printed: the Fireball (4) and the minion of 10. Dearer: a minion of 5 and a secret of 3. The rest as printed.
   'E 10 L HAND 1 CORE_CS2_029 SPELL COST=1', 'E 11 L HAND 2 CORE_CS2_024 SPELL COST=2', 'E 12 L HAND 3 CORE_CS2_033 MINION ATK=3 COST=4 HEALTH=6',
   'E 13 L HAND 4 BE_013 MINION ATK=12 COST=0 HEALTH=12', 'E 14 L HAND 5 BE_150 MINION ATK=3 COST=2 HEALTH=2',
   'E 15 L HAND 6 BE_256 MINION ATK=5 COST=8 HEALTH=4', 'E 16 L HAND 7 CATA_485 SPELL COST=1', 'E 17 L HAND 8 BE_009 MINION ATK=7 COST=10 HEALTH=5',

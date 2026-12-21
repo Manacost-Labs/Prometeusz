@@ -1,7 +1,7 @@
 // The scenes of the goldens: which replay, which step, which moment of it, on which screen (docs/goldens.md).
 import type { ReplayName } from './replays.ts';
 
-/** `wide` 1600×1000, `laptop` 1280×720, `retina` the same at two pixels a point, `upright` and `side` a phone held each way (shoot.ts). */
+/** `wide` 1600×1000, `laptop` 1280×720, `retina` the same at two pixels a point, `upright` and `side` a phone (shoot.ts). */
 export type Screen = 'wide' | 'laptop' | 'retina' | 'upright' | 'side';
 
 export interface GoldenScene {
@@ -67,8 +67,8 @@ export const SCENES: readonly GoldenScene[] = [
   { name: 'std-fatigue-twice', replay: 'standard-fatigue', step: 18, kind: 'TurnStart', t: 2300, screen: 'laptop' },
   { name: 'std-aim-spell', replay: 'standard', step: 13, kind: 'Play', t: 600, screen: 'laptop' },
   { name: 'std-aim-hero-power', replay: 'standard', step: 16, kind: 'HeroPower', t: 250, screen: 'laptop' },
-  { name: 'std-full-hand', replay: 'standard-hand', step: 1, kind: 'TurnStart', screen: 'retina' },
-  { name: 'std-full-hand-upright', replay: 'standard-hand', step: 1, kind: 'TurnStart', screen: 'upright' },
+  { name: 'std-full-hand', replay: 'standard-hand', step: 1, kind: 'TurnStart', screen: 'retina', cardPictures: true },
+  { name: 'std-full-hand-upright', replay: 'standard-hand', step: 1, kind: 'TurnStart', screen: 'upright', cardPictures: true },
   { name: 'std-full-hand-english', replay: 'standard-hand', step: 1, kind: 'TurnStart', screen: 'laptop', lang: 'en', cardPictures: true },
   { name: 'std-discover', replay: 'standard', step: 19, kind: 'Choice', screen: 'laptop', lang: 'en' },
   { name: 'std-defeat', replay: 'standard', step: 22, kind: 'End', screen: 'laptop' },
