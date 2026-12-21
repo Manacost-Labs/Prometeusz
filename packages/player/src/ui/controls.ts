@@ -200,10 +200,7 @@ export class Panel {
     this.whereTiny = doc.createElement('span');
     this.whereTiny.className = 'hp-where__tiny';
     this.whereTiny.setAttribute('aria-hidden', 'true');
-    const whereHint = doc.createElement('span');
-    whereHint.className = 'hp-sr';
-    whereHint.textContent = ` — ${t.t('Player.Control.Turns')}`;
-    this.where.append(this.whereText, this.whereTiny, whereHint, icon(doc, mdiChevronDown, 18, 'hp-where__caret'));
+    this.where.append(this.whereText, this.whereTiny, icon(doc, mdiChevronDown, 18, 'hp-where__caret'));
     this.where.addEventListener('click', () => { if (this.turnsOpen) this.closePopover(); else this.openTurns(); });
     this.backs = [segmentBack, stepBack, turnBack];
     this.forwards = [stepForward, segmentForward, turnForward];
@@ -350,6 +347,8 @@ export class Panel {
     const narrow = view.mode === 'narrow';
     const where = narrow ? view.whereShort : view.where;
     if (this.whereText.textContent !== where) this.whereText.textContent = where;
+    // A compact line may be visually hidden. Keep the full turn and phase available to screen readers.
+    this.where.setAttribute('aria-label', `${where} — ${this.t.t('Player.Control.Turns')}`);
     const tiny = view.whereTiny ?? view.whereShort;
     if (this.whereTiny.textContent !== tiny) this.whereTiny.textContent = tiny;
     this.caption.textContent = narrow ? view.caption.actionNarrow : view.caption.action;

@@ -228,11 +228,19 @@ test.describe('AC12: 360×640', () => {
       expect(canvas.width / canvas.height).toBeCloseTo(16 / 9, 1);
     }
 
-    // Five transport buttons, the speed, marks, sound, full screen (the shortcuts' place: a phone has no keys) and the line
+    // Five transport buttons, speed, marks, sound, appearance, full screen (the shortcuts' place: a phone has no keys) and the line
     // of the turn, which opens the list of turns (P4p).
     const sizes = await page.locator('.hp-panel button:visible').evaluateAll(buttons =>
       buttons.map(b => { const r = b.getBoundingClientRect(); return [r.width, r.height, r.right]; }));
-    expect(sizes.length).toBe(10);
+    expect(sizes.length).toBe(11);
+    const palette = page.locator('.hp-appearance-button');
+    await expect(palette).toBeVisible();
+    await palette.click();
+    await expect(page.locator('.hp-appearance')).toBeVisible();
+    await expect(palette).toHaveAttribute('aria-expanded', 'true');
+    await page.keyboard.press('Escape');
+    await expect(page.locator('.hp-appearance')).toBeHidden();
+    await expect(palette).toBeFocused();
     await expect(page.getByRole('button', { name: 'Полный экран' })).toBeVisible();
     await expect(page.locator('.hp-where')).toBeVisible();
     for (const [w, h, right] of sizes) {
@@ -353,13 +361,23 @@ test.describe('AC12: 320×640', () => {
     await page.locator(`${ready}[data-step="0"]`).waitFor();
     const boxes = await page.locator('.hp-panel button:visible').evaluateAll(buttons =>
       buttons.map(b => b.getBoundingClientRect()).map(r => ({ left: r.left, right: r.right, top: r.top, bottom: r.bottom })));
-    expect(boxes.length).toBe(10);
+    expect(boxes.length).toBe(11);
+    await expect(page.locator('.hp-appearance-button')).toBeVisible();
     for (const [i, a] of boxes.entries()) {
+      expect(a.left).toBeGreaterThanOrEqual(0);
+      expect(a.right - a.left).toBeGreaterThanOrEqual(32);
+      expect(a.bottom - a.top).toBeGreaterThanOrEqual(32);
       expect(a.right).toBeLessThanOrEqual(320);
       for (const b of boxes.slice(i + 1)) {
         const apart = a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top;
         expect(apart, `${JSON.stringify(a)} / ${JSON.stringify(b)}`).toBe(true);
       }
+    }
+
+    for (const selector of ['.hp-where__text', '.hp-caption']) {
+      const field = page.locator(selector);
+      await expect(field).toBeVisible();
+      expect(await field.evaluate(e => e.scrollWidth <= e.clientWidth)).toBe(true);
     }
 
     await shot(page, 'narrow-320.png');
