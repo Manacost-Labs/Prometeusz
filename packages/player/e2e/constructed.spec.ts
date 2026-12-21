@@ -318,7 +318,8 @@ test('app.html?embed=app: one compact bar in the host\'s theme, turn·step·play
       .message('{"type":"hp-replay-theme","tokens":{"surface":"#f4f5f7","text":"#15181d","accent":"#e0592a","radius":6}}');
   });
   await expect.poll(() => style('.hp-panel-host', 'background-color')).toBe('rgb(244, 245, 247)');
-  expect(await style('.hp-play', 'background-color')).toBe('rgb(224, 89, 42)');
+  // The button's colour fades over.
+  await expect.poll(() => style('.hp-play', 'background-color')).toBe('rgb(224, 89, 42)');
   expect(await style('.hp-play', 'border-radius')).toBe('6px');
   expect(await style('.hp-stage', 'background-color')).toBe('rgb(13, 15, 18)');
   // A bad token is dropped, not applied.
