@@ -74,6 +74,21 @@ describe('a Constructed game in the player', () => {
     expect(view.eliminations).toEqual([]);
   });
 
+  it('a play\'s caption names its target in both languages; no target, no arrow (playDetails)', () => {
+    const text = fixture('synthetic-constructed.hpr').replace('"format":"FT_STANDARD"', '"format":"FT_STANDARD","playDetails":true')
+      .replace('P 1 -', 'P 1 9').replace('P 17 -', 'P 17 1');
+    const cards: Record<string, string> = { ...names, HERO_01: 'Гаррош', HERO_08bp: 'Вспышка огня' };
+    const view = (t: typeof ru): ReturnType<typeof replayView> => replayView(constructed(text), t, id => cards[id] ?? id);
+    expect(view(ru).caption(6)?.action).toBe('Вы сыграли: Эльф-лучник → Гаррош');
+    expect(view(ru).caption(12)?.action).toBe('Соперник сыграл: Огненный топор → Эльф-лучник');
+    expect(view(ru).caption(15)?.action).toBe('Вы использовали: Вспышка огня → Гаррош');
+    expect(view(en).caption(6)?.action).toBe('You played Эльф-лучник → Гаррош');
+    expect(view(en).caption(15)?.action).toBe('You used Вспышка огня → Гаррош');
+    // The opponent's secret and hero power had no target: neither says one.
+    expect(view(ru).caption(4)?.action).toBe('Соперник сыграл секрет');
+    expect(view(ru).caption(11)?.action).not.toContain('→');
+  });
+
   it('the match line: mode and the format where the player picked one', () => {
     expect(matchLine(game, ru)).toBe('Рейтинговая · Стандарт');
     expect(matchLine(game, en)).toBe('Ranked · Standard');
