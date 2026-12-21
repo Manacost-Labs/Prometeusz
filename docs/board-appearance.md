@@ -17,6 +17,9 @@ the picker. Each Auto option restores the recording's choice. Constructed replay
   This changes neither audio nor the bartender's rig. When a recorded id is missing the viewer keeps Bob.
 - The player uses the hardware hints available in the browser. At most four logical cores, at most 4 GiB
   device memory or a maximum texture size of 4096 or less selects the economical lighting path in Auto.
+  On this hardware the renderer keeps the screen pixel ratio up to 2.1 million pixels. A small phone still
+  draws at 2× and a 1× laptop avoids supersampling. With low CPU or memory hints the WebGL context also
+  skips multisampling. These settings apply to both game modes independently of the light selector.
   Low uses the board ambient and directional light. Full adds soft shadows for up to 32 actors in one instanced
   draw and a portrait spotlight during a lift, hit or flash. Off restores the original scene light.
   Shadows are an analytic approximation based on the board light and each actor's size, height and opacity.

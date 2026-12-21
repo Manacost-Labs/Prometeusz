@@ -39,7 +39,8 @@ export const MSAA_MAX_PIXELS = 4_000_000;
  * is too small for the steps of an edge to show, and not above `MSAA_MAX_PIXELS`. Decided once, for the largest size
  * the canvas can reach: a WebGL context keeps its antialias, and a new one means every program and texture again.
  */
-export function msaaFor(cssWidth: number, cssHeight: number, dpr: number): boolean {
+export function msaaFor(cssWidth: number, cssHeight: number, dpr: number, compact = false): boolean {
+  if (compact) return false;
   const r = Math.min(Math.max(dpr, 1), 2);
   return r < 2 && cssWidth * cssHeight * r * r <= MSAA_MAX_PIXELS;
 }
@@ -303,7 +304,10 @@ export class SceneView {
     const win = canvas.ownerDocument.defaultView;
     const cssWidth = Math.max(canvas.clientWidth || Number.parseFloat(canvas.style.width) || 0, win?.screen.width ?? 0);
     const cssHeight = Math.max(canvas.clientHeight || Number.parseFloat(canvas.style.height) || 0, win?.screen.height ?? 0);
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: msaaFor(cssWidth, cssHeight, win?.devicePixelRatio ?? 1), alpha: false });
+    // Hardware hints are available before creating the context. The texture limit arrives only afterwards.
+    const compact = economical(win?.navigator ?? {}, Infinity);
+    const antialias = msaaFor(cssWidth, cssHeight, win?.devicePixelRatio ?? 1, compact);
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias, alpha: false });
     // The client renders in gamma space: no colour conversions (research-3d.md section 6).
     this.renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
     this.renderer.setClearColor(STAGE, 1);
@@ -509,7 +513,7 @@ export class SceneView {
   }
 
   resize(cssWidth: number, cssHeight: number, dpr: number): void {
-    const r = renderRatio(cssWidth, cssHeight, dpr);
+    const r = renderRatio(cssWidth, cssHeight, dpr, this.compactGpu);
     this.renderer.setPixelRatio(r);
     this.renderer.setSize(Math.max(1, Math.round(cssWidth)), Math.max(1, Math.round(cssHeight)), false);
     this.renderer.getDrawingBufferSize(this.size);

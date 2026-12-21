@@ -1063,6 +1063,20 @@ describe('Sharpness: anisotropy from the GPU and 1.5x for a small canvas', () =>
     expect(q.anisotropy()).toBe(1);
   });
 
+  it('economical rendering avoids excess samples on small PCs and retains phone detail', async () => {
+    const { renderRatio, SUPERSAMPLE_MAX_PIXELS } = await import('../src/render/quality.ts');
+    expect(renderRatio(714, 401, 1, true)).toBe(1);
+    expect(renderRatio(1200, 675, 1.25, true)).toBe(1.25);
+    expect(renderRatio(390, 219, 2, true)).toBe(2);
+    expect(renderRatio(1920, 1080, 1, true)).toBe(1);
+    for (const [w, h] of [[1920, 1080], [2560, 1440], [3840, 2160]] as const) {
+      const ratio = renderRatio(w, h, 2, true);
+      expect(Math.round(w * h * ratio * ratio)).toBe(SUPERSAMPLE_MAX_PIXELS);
+    }
+    expect(msaaFor(1280, 720, 1, true)).toBe(false);
+    expect(msaaFor(1280, 720, 1, false)).toBe(true);
+  });
+
   it('the inline page at 1x is drawn at 1.5x; a full window at 1x stays 1x; 1.5 and 2 keep theirs', async () => {
     const { renderRatio } = await import('../src/render/quality.ts');
     expect(renderRatio(1200, 675, 1)).toBe(1.5);
