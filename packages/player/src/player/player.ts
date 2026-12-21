@@ -1,6 +1,6 @@
 import { texts, type Lang, type TextKey, type Texts } from '../i18n/index.ts';
 import { sideOf, zoneOf, type ReadyTurn } from '../app-query.ts';
-import { loadCards, loadPack, loadStandardCards, loadStandardText, cardName, prefetchScene, type PackIssue, type PackLoaded } from '../load/pack.ts';
+import { CardTables, loadPack, cardName, prefetchScene, type PackIssue, type PackLoaded } from '../load/pack.ts';
 import { loadReplay, type ErrorKind, type Fetch, type Loaded, type LoadedReplay, type ReplaySource } from '../load/source.ts';
 import { packRenders, PackError, supportsWebGL2, soundsFile, type CardsJson, type CreateScene, type PackRef, type ReplayScene } from '../scene/index.ts';
 import { readSound, readSpeed, writeSound, writeSpeed, type SoundSetting } from '../storage.ts';
@@ -37,6 +37,7 @@ export interface PlayerConfig {
   pickFile?: () => void;
   createScene: CreateScene;
   fetch: Fetch;
+  tables?: CardTables;
   /** Only the first mount of app.html can take the requests made by the small entry module. */
   initialLoads?: { pack: Promise<PackLoaded>; replay: Promise<Loaded<LoadedReplay>> } | undefined;
   /** Every state change, with the error card's kind (`data-error`) in the error state; app.html tells its frame. */
@@ -335,8 +336,9 @@ class Player {
       task => { if (this.replayTask === task) this.replayTask = undefined; });
     const packTask = this.packTask ??= forgetting(early?.pack ?? loadPack(this.config.assetsBase, fetch), r => !r.ok,
       task => { if (this.packTask === task) this.packTask = undefined; });
+    const tables = this.config.tables ?? new CardTables();
     // cards.json follows the manifest at once, while the replay is still read.
-    const cardsTask = this.cardsTask ??= forgetting(packTask.then(pack => (pack.ok ? loadCards(pack.value, fetch) : undefined)),
+    const cardsTask = this.cardsTask ??= forgetting(packTask.then(pack => (pack.ok ? tables.read(pack.value, fetch) : undefined)),
       cards => !cards, task => { if (this.cardsTask === task) this.cardsTask = undefined; });
     void replayTask.then(tick);
     void packTask.then(tick);
@@ -365,7 +367,7 @@ class Player {
     // waited for it before: a round trip more on the site's CDN).
     const constructed = replay.value.replay.kind === 'constructed';
     const standardTask = constructed
-      ? Promise.all([loadStandardCards(pack.value, fetch), loadStandardText(pack.value, this.config.lang, fetch)])
+      ? tables.readStandard(pack.value, this.config.lang, fetch)
       : Promise.resolve([undefined, undefined] as const);
     void standardTask.then(tick);
     const [cards, [standard, standardText]] = await Promise.all([cardsTask, standardTask]);
@@ -383,6 +385,7 @@ class Player {
     } catch (error) {
       if (run !== this.loadRun) return;
       if (error instanceof PackError) {
+        this.config.tables?.clear();
         this.packTask = undefined;
         this.cardsTask = undefined;
       }
@@ -473,6 +476,7 @@ class Player {
     this.panelHost.replaceChildren(this.panel.element);
     this.unsubscribe.push(
       scene.on('pack-error', () => {
+        this.config.tables?.clear();
         this.packTask = undefined;
         this.cardsTask = undefined;
         this.fail('assets', SCENE_FILE);

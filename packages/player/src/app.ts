@@ -9,6 +9,7 @@ import type { ReplaySource } from './load/source.ts';
 import { DEFAULT_CARD_IMAGE_BASE } from './mount.ts';
 import { createPlayer, type PlayerHandle } from './player/player.ts';
 import { createScene } from './scene/index.ts';
+import { CardTables } from './load/pack.ts';
 import { meter, takeInitialLoads } from './load/boot.ts';
 import { filePicker, watchFileDrops } from './shell/files.ts';
 import { ViewerSettings, type PanelSettings } from './shell/settings.ts';
@@ -74,6 +75,7 @@ const app = document.getElementById('app');
 if (!app) throw new Error('#app is missing');
 const host: HTMLElement = app;
 
+const tables = new CardTables();
 const viewer = new ViewerSettings(window);
 viewer.mark(html);
 let source: ReplaySource | null = query.source;
@@ -155,6 +157,7 @@ function mount(startStep: number): void {
     ...(picker && { pickFile: () => { picker.click(); } }),
     createScene,
     initialLoads,
+    tables,
     fetch: meter.wrap((url, init) => fetch(url, init)),
     onState: (state, error) => {
       if (state === 'loading') {
