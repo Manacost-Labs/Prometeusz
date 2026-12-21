@@ -285,11 +285,8 @@ export function choreographConstructed(prev: SceneState, step: CnStep, next: Sce
       }
       break;
     case 'TurnStart':
-      // P2l's table: Your Turn as our turn starts, the Fatigue card as a side draws from an empty deck.
-      tail = Math.max(
-        flashIn(b, STD_KEYS.yourTurn, 0, { in: CN_MS.yourTurnIn, hold: CN_MS.yourTurnHold, out: CN_MS.yourTurnOut }),
-        flashIn(b, STD_KEYS.fatigue, 0, { in: CN_MS.fatigueIn, hold: CN_MS.fatigueHold, out: 0 }),
-      );
+      // The fatigue card occupies the centre on an empty draw.
+      if (!b.after(STD_KEYS.fatigue)) tail = flashIn(b, STD_KEYS.yourTurn, 0, { in: CN_MS.yourTurnIn, hold: CN_MS.yourTurnHold, out: CN_MS.yourTurnOut });
       break;
     case 'End':
       // A hero still standing as the game ends (a concession, a timeout: P2l's snapshot drops the loser's) is knocked
@@ -327,15 +324,16 @@ export function choreographConstructed(prev: SceneState, step: CnStep, next: Sce
   }
 
   // Damage numbers, health and popped shields at the impact; a turn's start shows its triggers' as its cards come.
-  const own = Math.max(ownLength(step), impact !== null ? impact + tail : kind === 'TurnStart' ? tail : 0);
+  const fatigueEnd = flashIn(b, STD_KEYS.fatigue, impact ?? 0, { in: CN_MS.fatigueIn, hold: CN_MS.fatigueHold, out: 0 });
+  const own = Math.max(ownLength(step), fatigueEnd, impact !== null ? impact + tail : kind === 'TurnStart' ? tail : 0);
   const at = impact ?? (kind === 'TurnStart' ? CN_MS.turnStart / 2 : 0);
   const hit = hits(b, step);
   const quiet = kind === 'Start' || kind === 'Mulligan';
   // The hero the Fatigue card hits takes its damage as the card goes.
-  const tired = kind === 'TurnStart' ? fatigued(b) : null;
-  const hitAt = (key: string): number => (key === tired ? FATIGUE_HIT : at);
+  const tired = fatigued(b);
+  const hitAt = (key: string): number => (key === tired ? fatigueEnd : at);
   if (!quiet) {
-    for (const [key, value] of hit) splat(b, key, key === tired ? FATIGUE_HIT : b.before(key)?.kind === 'hero' ? at + VIDEO.heroSplat : at, value);
+    for (const [key, value] of hit) splat(b, key, key === tired ? fatigueEnd : b.before(key)?.kind === 'hero' ? at + VIDEO.heroSplat : at, value);
     for (const key of popped(b)) {
       if (!hit.has(key)) splat(b, key, at, 0);
       b.add(key, 'shield', at, 150, 1, 0, 'inQuad', 'impact');
@@ -366,6 +364,11 @@ export function choreographConstructed(prev: SceneState, step: CnStep, next: Sce
     if (!a || key in next.objects || b.has(key, 'alpha')) continue;
     const start = quiet ? 0 : hitAt(key) + CN_MS.deathAfter;
     if (a.kind === 'hero') {
+      if (hit.has(key)) {
+        b.add(key, 'health', hitAt(key), 0, a.health, 0, 'step', 'impact');
+        b.add(key, 'healthTone', hitAt(key), 0, a.healthTone, 'damaged', 'step', 'impact');
+        if (a.armor > 0) b.add(key, 'armor', hitAt(key), 0, a.armor, 0, 'step', 'impact');
+      }
       knocked = Math.max(knocked, knockOut(b, key, a, start));
       afterDeath = Math.max(afterDeath, start + CN_MS.heroExplode);
       continue;

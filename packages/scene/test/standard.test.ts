@@ -9,7 +9,7 @@ import { parseReplay, type CnReplay, type CnStep } from '@hearthpulse/hpr';
 import { describe, expect, it } from 'vitest';
 import { sceneAt, type Timeline } from '../src/choreo.ts';
 import { deckState, cardTextRuns, costGemPosition, costTone, manaCenter, liveCardText, doorPoseInto, locationDoor, planarUv, premiumOr, SECRET_BIRTH_CLIP, SECRET_SHEATH_CLIPS, secretBirthInto, secretSheathInto, SHEATH_CLIPS, STD_CLIP_INSTANCES, type DoorPose } from '../src/constructed/actors.ts';
-import { choreographConstructed, CN_MS } from '../src/constructed/choreo.ts';
+import { choreographConstructed, CN_MS, FATIGUE_HIT } from '../src/constructed/choreo.ts';
 import type { Clip } from '../src/screens/clips.ts';
 import { makeMaterial, MASK_UV2_WORLD, type MatDef, type TexRef } from '../src/render/materials.ts';
 import * as THREE from 'three';
@@ -83,6 +83,43 @@ function invariant(replay: CnReplay, name: string, std: StdLook): number {
 describe('a Constructed game on P2l\'s table', () => {
   const steps = new ConstructedScenes(game, undefined, look);
   const kinds = game.steps.map(s => s.frame.kind);
+
+  it('uses the recorded lethal fatigue damage from a legacy turn and shows zero health before knockout', () => {
+    const opening = game.steps[0];
+    const hero = opening?.frame.cards.find(c => c.type === 'HERO' && c.side === 'L');
+    if (!opening || !hero) throw new Error('fixture has no starting hero');
+    const before: CnStep = {
+      frame: { ...opening.frame, cards: [{ ...hero, health: 5 }], players: { ...opening.frame.players, L: { ...opening.frame.players.L, deck: 0 } } },
+      changes: [{ kind: 'deck', side: 'L', count: 0 }],
+    };
+    const lethal: CnStep = {
+      frame: { ...before.frame, kind: 'TurnStart', active: 'L', playerTurn: 8, cards: [{ ...hero, health: -1, dying: true }] },
+      changes: [{ kind: 'tag', id: hero.id, tag: 'DAMAGE', value: 31 }, { kind: 'die', id: hero.id }],
+    };
+    const scenes = new ConstructedScenes({ ...game, steps: [before, lethal] }, undefined, look);
+    const tl = scenes.timeline(1);
+    expect(tl.next.objects[STD_KEYS.fatigue]?.tier).toBe(6);
+    const key = `c${String(hero.id)}`;
+    expect(sceneAt(tl, FATIGUE_HIT - 1).objects[key]?.health).toBe(5);
+    expect(sceneAt(tl, FATIGUE_HIT + 1).objects[key]).toMatchObject({ health: 0, splatValue: 6, alpha: 1 });
+    expect(sceneAt(tl, tl.duration).objects[key]).toBeUndefined();
+    expect(constructedContexts([{ ...before, changes: [] }, lethal], undefined, look)[1]?.fatigue).toBeUndefined();
+  });
+
+  it('animates consecutive recorded fatigue draws, including a draw during a card play', () => {
+    const start = game.steps[0];
+    if (!start) throw new Error('fixture has no start');
+    const draw = (value: number): CnStep => ({
+      frame: { ...start.frame, kind: 'Play' },
+      changes: [{ kind: 'player', side: 'O', tag: 'FATIGUE', value }],
+    });
+    const scenes = new ConstructedScenes({ ...game, steps: [start, draw(3), draw(4), draw(4)] }, undefined, look);
+    for (const [i, value] of [[1, 3], [2, 4]] as const) {
+      expect(scenes.contexts[i]?.fatigue).toEqual({ side: 'O', n: value });
+      expect(cnFxEvents(scenes.timeline(i), draw(value), i).find(e => e.effect === 'std.fatigue.death')).toBeDefined();
+    }
+    expect(scenes.contexts[3]?.fatigue).toBeUndefined();
+  });
 
   it('covers the printed cost on a discounted BE_017 and on shorter premium renders', () => {
     const [x, z] = costGemPosition(360, 546);

@@ -11,6 +11,7 @@ import type { Place } from '../fx/world.ts';
 import type { Obj, SceneState } from '../model.ts';
 import { CLIENT, VIDEO } from '../timings.ts';
 import { CN_MS, FATIGUE_HIT } from './choreo.ts';
+import { fatigueChange } from './fatigue.ts';
 import { STD } from './layout.ts';
 import { readLook, STD_KEYS } from './standard.ts';
 
@@ -50,10 +51,12 @@ export function cnNeededEffects(replay: CnReplay): Set<string> {
     'std.hidden.out', 'std.hidden.out.weapon', 'std.hidden.out.hero', 'std.mana.spawn', 'summon', 'summon.opponent',
     'summon.premium', 'death', 'deathrattle', 'hero.death', 'std.hero.win',
   ]);
-  for (const [i, { frame }] of replay.steps.entries()) {
+  for (const [i, { frame, changes }] of replay.steps.entries()) {
     // A turn started with an empty deck: the Fatigue card and its strike (`constructedContexts`).
     const before = replay.steps[i - 1]?.frame;
-    if (frame.kind === 'TurnStart' && frame.active && before && before.players[frame.active].deck === 0 && frame.playerTurn > 1) want.add('std.fatigue.death').add('std.hero.fatigue');
+    if (changes.some(fatigueChange) || (frame.kind === 'TurnStart' && frame.active && before && before.players[frame.active].deck === 0 && frame.playerTurn > 1)) {
+      want.add('std.fatigue.death').add('std.hero.fatigue');
+    }
     if (frame.kind === 'Attack' && frame.actor) want.add(impactOf(frame.actor.attack, frame.actor.type === 'HERO'));
     for (const c of frame.cards) {
       if (c.divineShield) want.add('divine.shield.pop');
@@ -127,10 +130,11 @@ function build(tl: Timeline, step: CnStep, index: number): FxEvent[] {
   }
   // The Fatigue card going in smoke as its damage lands, and the hero's strike (it waits 1 s; CN_MS).
   const tired = next.objects[STD_KEYS.fatigue];
-  if (frame.kind === 'TurnStart' && tired && !(STD_KEYS.fatigue in prev.objects)) {
-    add('std.fatigue.death', STD_KEYS.fatigue, FATIGUE_HIT, placeOf(tired));
+  if (tired) {
+    const when = (impact ?? 0) + FATIGUE_HIT;
+    add('std.fatigue.death', STD_KEYS.fatigue, when, placeOf(tired));
     const hero = Object.values(prev.objects).find((o) => o.kind === 'hero' && o.side === tired.side);
-    if (hero) add('std.hero.fatigue', hero.key, FATIGUE_HIT - CN_MS.fatigueStrike, placeOf(hero));
+    if (hero) add('std.hero.fatigue', hero.key, when - CN_MS.fatigueStrike, placeOf(hero));
   }
   // A quest's progress rising (QuestController: FX_Quest_Trigger as the x/y grows) and a quest completed (its Death:
   // FX_Quest_Complete) as its trigger lands, or as it leaves its zone done.

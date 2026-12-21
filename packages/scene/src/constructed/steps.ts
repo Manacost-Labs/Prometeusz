@@ -6,34 +6,38 @@ import { marks, type Mark } from '../marks.ts';
 import type { SceneState } from '../model.ts';
 import { emptyState, type CardBook } from '../snapshot.ts';
 import { choreographConstructed } from './choreo.ts';
+import { fatigueChange, legacyFatigue } from './fatigue.ts';
 import { snapshotConstructed, type CnContext, type StdLook } from './snapshot.ts';
 
 /**
  * Per step: the hero power used by each side since its turn started (the client shows it turned over); on P2l's table
  * (`std`, P4t) also each side's temporary crystals (TEMP_RESOURCES of the steps' player tags) and the step's Fatigue: a
- * side's turn starting with its deck empty (the count of them is the damage; a draw from an empty deck in the middle of
- * a turn is not seen: калибровка) and the locations cooling down (used since their side's turn started).
+ * failed draws (the recorded counter or a legacy inference) and the locations cooling down.
  */
 export function constructedContexts(steps: readonly CnStep[], cards?: CardBook, std?: StdLook): CnContext[] {
   const used: Record<CnSide, boolean> = { L: false, O: false };
   const temp: Record<CnSide, number> = { L: 0, O: 0 };
-  const tired: Record<CnSide, number> = { L: 0, O: 0 };
+  const tired: Partial<Record<CnSide, number>> = {};
+  const recordedDeck = new Set<CnSide>();
   let ourHero = '';
   const cooling: Record<CnSide, Set<number>> = { L: new Set(), O: new Set() };
-  return steps.map(({ frame, changes }, i) => {
+  return steps.map((step, i) => {
+    const { frame, changes } = step;
     if (frame.kind === 'TurnStart' && frame.active) used[frame.active] = false;
     if (frame.kind === 'HeroPower' && frame.by) used[frame.by] = true;
     if (!std) return { cards, powerUsed: { ...used } };
     if (frame.kind === 'TurnStart' && frame.active) cooling[frame.active] = new Set();
     const loc = frame.actor;
     if (frame.kind === 'Use' && loc?.type === 'LOCATION') cooling[loc.side] = new Set([...cooling[loc.side], loc.id]);
-    for (const ch of changes) if (ch.kind === 'player' && ch.tag === 'TEMP_RESOURCES') temp[ch.side] = Math.max(0, ch.value);
     let fatigue: CnContext['fatigue'];
-    const before = steps[i - 1]?.frame;
-    if (frame.kind === 'TurnStart' && frame.active && before && before.players[frame.active].deck === 0 && frame.playerTurn > 1) {
-      tired[frame.active] += 1;
-      fatigue = { side: frame.active, n: tired[frame.active] };
+    for (const ch of changes) {
+      if (ch.kind === 'deck') recordedDeck.add(ch.side);
+      if (ch.kind === 'player' && ch.tag === 'TEMP_RESOURCES') temp[ch.side] = Math.max(0, ch.value);
+      if (!fatigueChange(ch) || ch.value < 0) continue;
+      if (ch.value > (tired[ch.side] ?? 0)) fatigue = { side: ch.side, n: ch.value };
+      tired[ch.side] = ch.value;
     }
+    if (!fatigue && frame.active && tired[frame.active] === undefined) fatigue = legacyFatigue(step, steps[i - 1]?.frame, recordedDeck);
     ourHero = frame.cards.filter((c) => c.side === 'L' && c.type === 'HERO' && c.cardId !== '').at(-1)?.cardId ?? ourHero;
     return { cards, powerUsed: { ...used }, std, temp: { ...temp }, fatigue, ourHero, cooling: new Set([...cooling.L, ...cooling.O]) };
   });
