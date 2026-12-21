@@ -169,6 +169,12 @@ export interface ReplayHeaderJson {
      * older file. A value of another form is left out.
      */
     liveText?: boolean;
+    /**
+     * Battlegrounds: our favorite finisher and the one that ended each combat, by turn (Hearthpulse, written since
+     * 2026-12-21); absent in an older file. Read `finishers` with `finishersOf`, which leaves broken entries out.
+     */
+    finisherId?: number | null;
+    finishers?: { turn: number; id: number }[] | null;
     [key: string]: unknown;
   };
 }

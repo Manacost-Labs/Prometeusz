@@ -54,6 +54,9 @@ for a Constructed file: `true` when its events carry the tags of a minion's slee
 `SPELLPOWER_DOUBLE`, `HEALING_DOUBLE`, `SPELL_HEALING_DOUBLE` and a hand card's `TAG_SCRIPT_DATA_NUM_1` / `_2`. Only
 then does `CnPlayer.spell` hold `{ power, double, healDouble }` (else null: the scene sums the Spell Damage of the
 side's minions from card data) and a hand card `script1` / `script2` (a card's progress, the `{0}` of its text).
+Battlegrounds finishers (Hearthpulse since 2026-12-21): `finisherId`, our own favorite, and `finishers`, `{turn, id}` for
+each combat a hero's strike ended, ours or the opponent's. `finishersOf(replay)` gives them as turn -> id, leaves broken
+entries out and is empty for an older file; `finisherId` never stands in for a missing entry (`docs/finishers.md`).
 
 ## Constructed (P4r)
 
