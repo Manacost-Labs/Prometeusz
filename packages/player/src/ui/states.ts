@@ -20,8 +20,9 @@ export interface ErrorView {
 }
 
 /**
- * `dev`: the local page with a file picker, where a wrong file is replaced by another. `pack`: why the pack did not
- * load; `local`: the app's own page (`?embed=app`), whose pack is on the computer, so no "check the connection".
+ * `dev`: a page with a file picker (the dev page, app.html opened on its own), where a wrong or missing replay is
+ * replaced by another; the dev server's own line on the pack only in a dev build. `pack`: why the pack did not load;
+ * `local`: the app's own page (`?embed=app`), whose pack is on the computer, so no "check the connection".
  */
 export function errorView(kind: ErrorKind, dev: boolean, pack?: PackIssue, local = false): ErrorView {
   const pick: ErrorAction[] = dev ? ['pick-other'] : [];
@@ -39,7 +40,7 @@ export function errorView(kind: ErrorKind, dev: boolean, pack?: PackIssue, local
     case 'no-gzip':
       return { icon: mdiFolderZipOutline, title: 'Player.Error.NoGzip.Title', body: 'Player.Error.NoGzip.Body', actions: pick };
     case 'not-found':
-      return { icon: mdiLinkVariantOff, title: 'Player.Error.NotFound.Title', body: 'Player.Error.NotFound.Body', actions: [] };
+      return { icon: mdiLinkVariantOff, title: 'Player.Error.NotFound.Title', body: 'Player.Error.NotFound.Body', actions: pick };
     case 'network':
       return { icon: mdiWifiOff, title: 'Player.Error.Network.Title', body: 'Player.Error.Network.Body', actions: ['retry'] };
     case 'assets':
@@ -48,7 +49,7 @@ export function errorView(kind: ErrorKind, dev: boolean, pack?: PackIssue, local
       if (pack === 'missing' && local) return { icon: mdiImageOffOutline, title: 'Player.Error.PackMissing.Title', body: 'Player.Error.PackMissing.Body', actions: ['retry'] };
       return {
         icon: mdiImageOffOutline, title: 'Player.Error.Assets.Title', body: 'Player.Error.Assets.Body',
-        ...(dev && { devLine: 'Player.Error.AssetsDev' as const }), actions: ['retry'],
+        ...(dev && import.meta.env.DEV && { devLine: 'Player.Error.AssetsDev' as const }), actions: ['retry'],
       };
     case 'webgl':
       return { icon: mdiMonitorOff, title: 'Player.Error.WebGl.Title', body: 'Player.Error.WebGl.Body', actions: [] };

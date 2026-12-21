@@ -58,7 +58,8 @@ player.seek(10);   // a step index from 0, as frame.index
 ```
 
 The player fills `element` when it has a height (the board is the largest 16:9 box above the panel and the footer);
-an element without a height gets a 16:9 board at its width. The layout follows the player's own width: `wide`
+an element without a height gets a 16:9 board at its width. The panel's gear holds the viewer's picture quality and
+animation (see "Controls"). The layout follows the player's own width: `wide`
 (≥ 1280 on the web, ≥ 1024 in the app), `compact` (640 up to that breakpoint), `narrow` (< 640).
 The web player keeps the caption on a separate row until the full toolbar and action fit.
 Short labels keep the current turn visible, with the full description on hover and for screen readers.
@@ -76,12 +77,14 @@ serves it on 127.0.0.1 together with the pack and the replay, and opens the page
 
 | Query | Meaning | Default |
 |---|---|---|
-| `src` | the replay (`.hpr`, text or gzip) | none: the "no replay" state |
+| `src` | the replay (`.hpr`, text or gzip) | none: the "no replay" state (a tab of its own: the start screen) |
 | `id` | a replay shared on the site (10 base62 characters): `/api/v1/replays/<id>` of this host; `src` wins | none |
 | `assets` | the pack's folder (with `current.json`) | `replay-assets/` beside the page |
-| `lang` | `ru` / `en` | `ru` |
+| `lang` | `ru` / `en` | `ru` (a tab of its own: the viewer's last choice, else the browser's language) |
 | `step` | the step to open on, from 0 | 0 |
+| `turn` | without `step`: the first step of this turn (`0`: the start, the hero choice or the mulligan); a turn the game lacks is ignored | none |
 | `autoplay` | `1` plays at once | off |
+| `share` | `1` offers the link to the moment in the gear, `0` never | a tab of its own, not on a loopback host |
 | `cdn` | a folder that serves the card pictures | the CDN |
 | `turnlist` | `0` hides the panel's line of the turn and its list of turns (a host that lists the turns itself); the turn's arrows and keys stay | `1`: shown |
 
@@ -100,6 +103,29 @@ there is used:
 | A frame of the page's own origin (the site) | `parent.postMessage(object, origin)` | `message` event |
 
 A browser tab has none of them and sends nothing. A host that throws does not stop the player.
+
+### A page of its own
+
+Opened in a browser tab of its own (`isStandalone`, `src/app-query.ts`: not `embed=app`, not in a frame, no WebView2
+or Avalonia bridge), app.html is a player of its own (`src/shell/`). Everywhere else nothing of this applies: the
+app's window and the site's frame keep the player's own "no replay" card, their address and their language.
+
+- **Start screen** without a replay (`src/shell/start.ts`): drop an `.hpr` anywhere on the window or choose it (read in
+  the page, never uploaded), or paste a link: a site code (10 base62 characters), a site page `…/replay/<code>`, any
+  address with `?id=<code>`, a player's address with `?src=` of this host (opened on its `step` or `turn`), or an
+  `.hpr` of this host. Anything else says «Это не ссылка на реплей Hearthpulse». RU/EN at the top; the choice is kept
+  (`hp-replay:lang`) and written to the address.
+- **Files later**: a file dropped on the window replaces the replay; an error card of a wrong or missing replay offers
+  another file; the gear's «Открыть другой реплей» shows the start screen over the replay (paused, out of focus) with
+  «Вернуться к реплею» (Esc).
+- **The address follows the step** 0.6 s after it settles (`history.replaceState`, no history entries): `step=<n>`,
+  `turn` goes; a reload opens there. A dropped file leaves no `src`.
+- **Link to the moment** (the gear, «Скопировать ссылку на момент»): this page's address with `step`, without `turn`,
+  `autoplay`, `embed`, `turnlist` and `share` (`momentUrl`). The clipboard first; a page that may not write there gets
+  the link selected in a field to copy by hand. Offered only for a replay with an address (not a file) and only where
+  `share` allows: by default a tab of its own on a host others reach (a loopback host such as the app's own server is
+  no use to anyone else). The site's `/replay/<id>` has no step of its own, so the link is the player's page; a host
+  that frames app.html may pass `share=1`.
 
 ### Embed and the host's theme
 
@@ -247,7 +273,10 @@ file only under `<build>/`) load side by side, and `cards.json` follows the mani
 still read (`src/load/source.ts`, `src/load/pack.ts`). `cards.json` goes to the scene in `SceneOptions.cards`, so it
 is fetched once; when it does not come the player passes `cards: null` and plays without the pack's names (the scene
 does not fetch it either). A part that failed forgets itself: one Try again asks again for every failed part and keeps what came. The
-loading card appears after 160 ms and names the stage loading is at (the replay, then the board and cards). Any
+loading card appears after 160 ms and names the stage loading is at (the replay, then the board and cards); a light
+runs along its bar while a stage loads (not under reduced motion), and a line under it counts the bytes of the replay
+and the pack received so far («Загружено 12,4 МБ», `src/shell/meter.ts`: the page's `fetch` counts the bodies as they
+are read, cancelling still cancels the download). Any
 exception while loading or a step the scene cannot show ends in the `unknown` card, never an endless loading card.
 A step that waits for its textures (the scene's `waiting` event, at most `SHOW_WAIT_MS` 2.5 s) gets a small loading
 card over the frame on screen past `WAITING_CARD_MS` (300 ms): the stage's title, no bar, no veil, `role="status"`; it
@@ -255,20 +284,21 @@ goes as soon as the wait ends (QA P4g Q2).
 
 | State (`data-error`) | When | Action |
 |---|---|---|
-| `not-replay` | not an `.hpr` | dev: Choose another file |
-| `unsupported` | `HPR1`, `HPR6` (until format 6 is read), `HPR7`+ | dev: Choose another file |
-| `constructed` | not produced since P4r (a Constructed game plays); kept for an embedding that wants it | dev: Choose another file |
-| `no-steps` | Battlegrounds `HPR2`/`HPR3`, or a file without steps (a Constructed one without a card too) | dev: Choose another file |
-| `too-large` | a gzip file or answer over 512 KiB, a text one over 8 MiB, a site answer over 16 MiB (all before they are read); text over 100 003 lines, or a ceiling of `@hearthpulse/hpr` met before the first step | dev: Choose another file |
-| `not-found` | 404 from the site or `?src` | — |
+| `not-replay` | not an `.hpr` | picker: Choose another file |
+| `unsupported` | `HPR1`, `HPR6` (until format 6 is read), `HPR7`+ | picker: Choose another file |
+| `constructed` | not produced since P4r (a Constructed game plays); kept for an embedding that wants it | picker: Choose another file |
+| `no-steps` | Battlegrounds `HPR2`/`HPR3`, or a file without steps (a Constructed one without a card too) | picker: Choose another file |
+| `too-large` | a gzip file or answer over 512 KiB, a text one over 8 MiB, a site answer over 16 MiB (all before they are read); text over 100 003 lines, or a ceiling of `@hearthpulse/hpr` met before the first step | picker: Choose another file |
+| `not-found` | 404 from the site or `?src` | picker: Choose another file |
 | `network` | site unreachable, 5xx, timeout, not JSON | Try again |
-| `assets` | `current.json`, the manifest or the scene's pack | Try again (dev: names `HP_ASSETS_DIR`) |
-| `no-gzip` | a gzip file in a browser without `DecompressionStream` (Safari before 16.4) | dev: Choose another file |
+| `assets` | `current.json`, the manifest or the scene's pack | Try again (the dev server: names `HP_ASSETS_DIR`) |
+| `no-gzip` | a gzip file in a browser without `DecompressionStream` (Safari before 16.4) | picker: Choose another file |
 | `webgl` | no WebGL context | — |
 | `webgl-lost` | the scene lost its context (`webgl-lost`) | Try again (a new canvas and scene; replay and pack kept) |
 | `unknown` | a picked file that can no longer be read, any other exception | Reload the page |
 
-A cut-off recording (`truncated`) plays with a dismissable banner. The error card sits in a `role="alert"` container
+"picker": a page with a file picker (`pickFile`: the dev page, app.html in a tab of its own). The line naming
+`HP_ASSETS_DIR` is in a dev build only. A cut-off recording (`truncated`) plays with a dismissable banner. The error card sits in a `role="alert"` container
 that is in the page from the start; the panel hides while it shows.
 
 ## A Constructed game (P4r)
@@ -330,7 +360,29 @@ focus returns to the line. In the narrow layout the line is short («Ход 4 ·
 shortcuts button's place (when the page allows full screen; an iframe needs `allow="fullscreen"`).
 
 Full screen (button or F) puts the player root alone on the screen; the panel stays under the board (an overlay would
-cover the hand and the gold at the table's bottom). While playing, a pointer still for 2.5 s over the board hides.
+cover the hand and the gold at the table's bottom). While playing, a pointer still for 2.5 s over the board hides; with
+a mouse the panel and the rights line fade out too, keeping their place (the board never moves), and come back on a
+move or a key; a pointer over them or a keyboard focus in them keeps them. A touch screen keeps them (a tap must not
+land on a control it cannot see).
+
+The gear (`.hp-appearance-button`, «Настройки»; `src/ui/settings-menu.ts`) opens a dialog: picture quality (Auto: the
+device's pixel ratio up to 2; High: at least 1.5, sharper names and stats; Low: 1 — the scene still supersamples a
+small canvas at 1.5, `renderRatio`), animation (as the system, less, full; the viewer's choice over
+`prefers-reduced-motion` for the board and the panel's own animations, `data-hp-motion` on the page), the language
+where the page lets the viewer choose it, the table's look for Battlegrounds (board, bartender, lighting;
+docs/board-appearance.md), the link to the moment and another replay (a page of its own). Quality and animation are
+kept (`hp-replay:quality`, `hp-replay:motion`); Esc or × closes it, focus returns to the gear. The app's embed
+(`embed=app`) keeps the buttons its bar had: the gear only where the palette was (Battlegrounds), so a constructed
+game's line of the turn keeps its room.
+
+The timeline's tip previews the step under the pointer, and under the finger while a drag scrubs: the span (with the
+heroes out) and «Шаг N / M · <the step's action>».
+
+On a touch screen every round control of the panel is a 44 px target (play 52; the narrow row's columns shrink
+together below 390 px). A short window (≤ 440 px high: a phone on its side) gives the board the height: the rights
+line is set smaller and tighter (whole, never cut), and from 800 px wide the controls, the turn and the step share
+one row under the timeline (the speed is one button, the turn's arrows and the volume slider hide; on a touch screen
+the shortcuts button too).
 
 Sound (when the pack has a `sounds` section, docs/assets.md "Sounds"; otherwise the panel has no sound controls): a
 toggle (`hp-sound`, volume icon) and a volume slider (`hp-volume`, 0..1 by 0.05) beside the step marks. **Muted on the
@@ -367,8 +419,9 @@ pack's folder must be cacheable (`immutable`, contract «Адреса на са�
 The build has one more file, `assets/decode.worker-<hash>.js` (the scene decodes pictures in it, P4g); it follows
 Vite's `base` as the rest. Under a Content-Security-Policy it needs `worker-src 'self'` (or `script-src 'self'` when
 `worker-src` is absent); without it the scene decodes on the page, slower on weak CPUs, and nothing breaks.
-Nothing is sent. `localStorage` holds only `hp-replay:speed`, `hp-replay:muted`, `hp-replay:volume` and
-`hp-replay:lang` (the dev page), read and written in `try`/`catch`. With the sound on, the clips are fetched from the
+Nothing is sent. `localStorage` holds only `hp-replay:speed`, `hp-replay:muted`, `hp-replay:volume`,
+`hp-replay:quality`, `hp-replay:motion` and `hp-replay:lang` (the dev page, app.html in a tab of its own), read and
+written in `try`/`catch`. With the sound on, the clips are fetched from the
 pack (`sounds/`, `sounds.json`), like its other files.
 
 ## The scene
@@ -405,6 +458,10 @@ Playwright runs its own dev server on port 5183 with the pack of `HP_ASSETS_DIR`
 `Hearthpulse.LocalCheck` mutex. It never runs beside the game: `e2e/no-game.ts` does not start the run or a test, and a
 running test stops within 5 s (the page closes) once `Hearthstone.exe` starts. `SHOTS_DIR` defaults to
 `packages/player/shots/` (ignored by git). No test reaches the site: `/api` and the CDN are answered by the test.
+
+`e2e/shell.spec.ts` checks app.html as a page of its own (start screen, file, drop, link, address, gear, link to the
+moment, loading bytes, a phone on its side, the fading panel) and that the app's embed, the site's frame and the app's
+web view get none of it.
 
 `e2e/owner.spec.ts` plays a real replay: set `HP_OWNER_REPLAY` to a copy of an `.hpr` in a temp folder (never in
 git); without it the test is skipped. `e2e/constructed.spec.ts` (P4r) plays the synthetic Constructed game of

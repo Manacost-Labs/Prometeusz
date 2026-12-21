@@ -1,10 +1,12 @@
 import type { Texts } from '../i18n/index.ts';
+import type { Caption } from './caption.ts';
 import { icon, mdiFlagCheckered, mdiSkull, mdiSwordCross } from './icons.ts';
 import { kindOf, type Elimination, type Segment } from './segments.ts';
 
 // The timeline (design.md §П2): spans by step count, combats by result, a position line; click or drag to go to a
 // step. A `role="slider"` row, so the keyboard reaches it too. Under the spans a skull at each step where the
-// leaderboard shows a hero out (P4p); the hover tip names them.
+// leaderboard shows a hero out (P4p); the hover tip names them. The tip previews the step under the pointer, and
+// under the finger while a drag scrubs: its span and the step's action.
 
 /** A press that moves farther than this is a drag (scrubbing), not a click. */
 const DRAG_PX = 4;
@@ -24,6 +26,9 @@ export class TimelineBar {
   private readonly position: HTMLElement;
   private readonly hover: HTMLElement;
   private readonly tip: HTMLElement;
+  private readonly tipTitle: HTMLElement;
+  private readonly tipText: HTMLElement;
+  private readonly caption: ((step: number) => Caption | undefined) | undefined;
   private current = -1;
   private press: { x: number; dragging: boolean; step: number } | undefined;
   private readonly segments: readonly Segment[];
@@ -33,7 +38,8 @@ export class TimelineBar {
   private readonly t: Texts;
 
   constructor(doc: Document, segments: readonly Segment[], eliminations: readonly Elimination[], count: number, t: Texts,
-    events: TimelineEvents) {
+    events: TimelineEvents, caption?: (step: number) => Caption | undefined) {
+    this.caption = caption;
     this.segments = segments;
     this.eliminations = eliminations;
     this.t = t;
@@ -86,6 +92,12 @@ export class TimelineBar {
     this.tip = doc.createElement('div');
     this.tip.className = 'hp-tip';
     this.tip.hidden = true;
+    this.tip.setAttribute('aria-hidden', 'true');
+    this.tipTitle = doc.createElement('span');
+    this.tipTitle.className = 'hp-tip__title';
+    this.tipText = doc.createElement('span');
+    this.tipText.className = 'hp-tip__text';
+    this.tip.append(this.tipTitle, this.tipText);
     root.append(track, this.hover, this.position, this.tip);
     this.element = root;
 
@@ -129,6 +141,7 @@ export class TimelineBar {
     this.element.setPointerCapture(e.pointerId);
     this.press = { x: e.clientX, dragging: false, step: this.stepAt(e.clientX) };
     this.hideHover();
+    this.element.dataset['pressed'] = 'true';
   };
 
   private readonly onMove = (e: PointerEvent): void => {
@@ -145,6 +158,8 @@ export class TimelineBar {
         this.events.scrub(step);
       }
 
+      // The finger covers the bar: the tip above it says where the drag is.
+      this.showHover(e.clientX, step);
       return;
     }
 
@@ -155,12 +170,16 @@ export class TimelineBar {
     const press = this.press;
     if (!press) return;
     this.press = undefined;
+    delete this.element.dataset['pressed'];
+    if (e.pointerType !== 'mouse') this.hideHover();
     this.events.commit(this.stepAt(e.clientX), press.dragging);
   };
 
   private readonly onCancel = (): void => {
     const press = this.press;
     this.press = undefined;
+    delete this.element.dataset['pressed'];
+    this.hideHover();
     if (press?.dragging) this.events.commit(press.step, true);
   };
 
@@ -175,9 +194,14 @@ export class TimelineBar {
     const out = this.eliminations
       .filter(e => Math.abs(((e.step + 0.5) / this.count) * box.width - x) <= OUT_PX)
       .flatMap(e => e.heroes);
-    this.tip.textContent = out.length > 0
+    this.tipTitle.textContent = out.length > 0
       ? `${segment.tooltip} · ${this.t.t('Player.Timeline.Eliminated', out.join(', '))}`
       : segment.tooltip;
+    // The step itself: its number and what happens in it.
+    const caption = this.caption?.(step);
+    const position = this.t.t('Player.PositionNoTurn', step + 1, this.count);
+    const action = caption?.action ?? '';
+    this.tipText.textContent = action ? `${position} · ${action}` : position;
     this.tip.hidden = false;
     const half = this.tip.offsetWidth / 2;
     this.tip.style.left = `${Math.min(Math.max(x, half), Math.max(half, box.width - half))}px`;

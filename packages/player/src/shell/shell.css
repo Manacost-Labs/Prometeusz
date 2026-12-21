@@ -1,0 +1,290 @@
+/* app.html opened on its own (src/shell/start.ts): the start screen over the whole window, in the player's tokens
+   (player.css gives them to .hp-shell). */
+
+.hp-start {
+  position: fixed;
+  inset: 0;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  background:
+    radial-gradient(ellipse 80% 50% at 50% 0%, rgba(217, 171, 73, 0.1), transparent 70%),
+    var(--hp-stage);
+  color: var(--hp-text);
+  font: 14px/20px var(--hp-font-ui);
+}
+
+.hp-start[hidden] {
+  display: none;
+}
+
+.hp-start *,
+.hp-start *::before,
+.hp-start *::after {
+  box-sizing: border-box;
+}
+
+.hp-start__inner {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  width: min(560px, 100% - 32px);
+  margin: auto;
+  padding: 24px 0;
+}
+
+.hp-start__top {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.hp-start__brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.hp-start__logo {
+  flex: none;
+}
+
+.hp-start__name {
+  font-size: 18px;
+  line-height: 24px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+}
+
+.hp-start__product {
+  padding-left: 10px;
+  border-left: 1px solid var(--hp-line);
+  color: var(--hp-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.hp-start__lang {
+  display: flex;
+  gap: 4px;
+  margin-left: auto;
+}
+
+.hp-start__lang .hp-button {
+  min-height: 36px;
+  padding: 0 10px;
+}
+
+.hp-start__back {
+  min-height: 36px;
+  padding: 0 12px 0 8px;
+}
+
+.hp-start__back[hidden] {
+  display: none;
+}
+
+/* Over a replay the way back takes the brand's place on a narrow screen. */
+.hp-start[data-over="true"] .hp-start__product {
+  display: none;
+}
+
+.hp-start__drop {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 32px 24px 24px;
+  border: 2px dashed var(--hp-line);
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--hp-panel) 55%, transparent);
+  text-align: center;
+}
+
+.hp-start__art {
+  color: var(--hp-accent-light);
+  margin-bottom: 4px;
+}
+
+.hp-start__title {
+  margin: 0;
+  font-size: 22px;
+  line-height: 28px;
+  font-weight: 650;
+  text-wrap: balance;
+}
+
+.hp-start__text {
+  margin: 0;
+  max-width: 40ch;
+  color: var(--hp-muted);
+  line-height: 21px;
+  text-wrap: pretty;
+}
+
+.hp-start__pick {
+  min-height: 44px;
+  margin-top: 8px;
+  padding: 0 20px;
+}
+
+.hp-start__hint {
+  margin: 0;
+  color: var(--hp-muted);
+  font-size: 12px;
+  line-height: 18px;
+  overflow-wrap: anywhere;
+}
+
+.hp-start__drop .hp-start__hint {
+  margin-top: 4px;
+}
+
+.hp-start__link {
+  display: grid;
+  gap: 6px;
+}
+
+.hp-start__or {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 0 0 6px;
+  color: var(--hp-muted);
+  font-size: 13px;
+}
+
+.hp-start__or::before,
+.hp-start__or::after {
+  content: "";
+  flex: 1 1 auto;
+  height: 1px;
+  background: var(--hp-line);
+}
+
+.hp-start__label {
+  font-size: 13px;
+  line-height: 18px;
+  font-weight: 600;
+}
+
+.hp-start__row {
+  display: flex;
+  gap: 8px;
+}
+
+.hp-start__input {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--hp-line);
+  border-radius: 8px;
+  background: var(--hp-panel);
+  color: var(--hp-text);
+  font: 14px/20px var(--hp-font-ui);
+}
+
+.hp-start__input::placeholder {
+  /* The muted colour as it is: at 75% a host's graphite theme fell under 4.5:1 on the field. */
+  color: var(--hp-muted);
+}
+
+.hp-start__input[aria-invalid="true"] {
+  border-color: var(--hp-lost);
+}
+
+.hp-start__row .hp-button {
+  min-height: 44px;
+}
+
+.hp-start__error {
+  margin: 0;
+  color: var(--hp-lost);
+  font-size: 13px;
+  line-height: 18px;
+}
+
+.hp-start__error:empty {
+  display: none;
+}
+
+.hp-start__note {
+  margin: 0;
+  color: var(--hp-muted);
+  font-size: 12px;
+  line-height: 18px;
+  text-align: center;
+}
+
+.hp-start__legal {
+  flex: none;
+  padding: 8px 16px;
+  border-top: 1px solid var(--hp-line);
+  background: var(--hp-panel);
+  color: var(--hp-muted);
+  font-size: 11px;
+  line-height: 16px;
+  text-align: center;
+}
+
+.hp-start button:focus-visible,
+.hp-start__input:focus-visible {
+  outline: none;
+  box-shadow: var(--hp-ring);
+}
+
+/* A phone has no keys to list, nor the app's folder. */
+@media (pointer: coarse) {
+  .hp-start__keys,
+  .hp-start__drop .hp-start__hint {
+    display: none;
+  }
+
+  .hp-start__lang .hp-button,
+  .hp-start__back {
+    min-height: 44px;
+    min-width: 44px;
+  }
+}
+
+@media (max-width: 479px) {
+  .hp-start__inner {
+    gap: 16px;
+    padding: 16px 0;
+  }
+
+  .hp-start__drop {
+    padding: 24px 16px 20px;
+  }
+
+  .hp-start__title {
+    font-size: 20px;
+    line-height: 26px;
+  }
+
+  .hp-start__product {
+    display: none;
+  }
+}
+
+/* A short window (a phone on its side): the screen scrolls; less air around the parts. */
+@media (max-height: 520px) {
+  .hp-start__inner {
+    gap: 12px;
+    padding: 12px 0;
+  }
+
+  .hp-start__drop {
+    padding: 16px 16px 14px;
+  }
+
+  .hp-start__art {
+    display: none;
+  }
+}

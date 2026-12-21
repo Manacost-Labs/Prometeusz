@@ -391,8 +391,8 @@ describe('the card of each stop', () => {
     });
   });
 
-  it('on the dev page a wrong file offers another, and the asset error names HP_ASSETS_DIR', () => {
-    for (const kind of ['not-replay', 'unsupported', 'constructed', 'no-steps', 'too-large', 'no-gzip'] as const) {
+  it('with a file picker a wrong or missing replay offers another; the dev server\'s asset error names HP_ASSETS_DIR', () => {
+    for (const kind of ['not-replay', 'unsupported', 'constructed', 'no-steps', 'too-large', 'no-gzip', 'not-found'] as const) {
       expect(errorView(kind, true).actions, kind).toEqual(['pick-other']);
     }
 

@@ -10,8 +10,14 @@ export interface AppQuery {
   /** A folder of this host that serves the card pictures, or null for the CDN. */
   cardImageBase: string | null;
   lang: Lang;
+  /** `?lang` was given (a page of its own may otherwise take the viewer's choice or the browser's language). */
+  langAsked: boolean;
   autoplay: boolean;
   startStep: number;
+  /** `?turn=<n>`: open on the first step of that turn (when no `?step` is given); null without one. */
+  turn: number | null;
+  /** `?share=1` offers the link to the moment, `?share=0` hides it; null: the page decides (`canShare`). */
+  share: boolean | null;
   /** `?embed=app`: the player inside the Hearthpulse app's page, its controls in the host's theme. */
   embed: boolean;
   /** `?turnlist=0`: the host shows its own list of turns, so the panel hides its line of the turn and the list. */
@@ -106,8 +112,11 @@ export function readAppQuery(href: string): AppQuery {
     assetsBase: folderOf(page, params.get('assets')) ?? new URL('replay-assets/', page).pathname,
     cardImageBase: folderOf(page, params.get('cdn')),
     lang: isLang(asked) ? asked : 'ru',
+    langAsked: isLang(asked),
     autoplay: params.get('autoplay') === '1',
     startStep: stepOf(params.get('step')),
+    turn: params.has('step') ? null : turnOf(params.get('turn')),
+    share: params.get('share') === '1' ? true : params.get('share') === '0' ? false : null,
     embed: params.get('embed') === 'app',
     turnList: params.get('turnlist') !== '0',
     theme: themeOf(name => params.get(name)),
@@ -312,12 +321,92 @@ export function sideOf(side: string | null | undefined): CardSide | null {
   }
 }
 
+const SITE_ID = /^[0-9A-Za-z]{10}$/;
+
 /** `?id=`: a replay shared on the site (10 base62 characters), read from `/api/v1/replays/<id>` of this host. */
 function siteOf(value: string | null): ReplaySource | null {
-  return value && /^[0-9A-Za-z]{10}$/.test(value) ? { kind: 'site', id: value } : null;
+  return value && SITE_ID.test(value) ? { kind: 'site', id: value } : null;
 }
 
 function stepOf(value: string | null): number {
   const n = Number(value);
   return Number.isInteger(n) && n > 0 ? n : 0;
+}
+
+function turnOf(value: string | null): number | null {
+  if (value === null || value.trim() === '') return null;
+  const n = Number(value);
+  return Number.isInteger(n) && n >= 0 && n <= 999 ? n : null;
+}
+
+/** The first step of turn `turn` in the turns the player told (`hp-replay-ready`); null for a turn the game lacks. */
+export function turnStep(turns: readonly ReadyTurn[], turn: number): number | null {
+  const found = turn === 0 ? turns.find(t => t.kind === 'start') : turns.find(t => t.kind === 'turn' && t.turn === turn);
+  return found ? found.firstStep : null;
+}
+
+/**
+ * The page's own address opening this replay at `step` (the link to the moment): the same replay, pack and language;
+ * `turn` and `autoplay` go (the step says where), as does the app's `embed`.
+ */
+export function momentUrl(href: string, step: number): string {
+  const url = new URL(href);
+  url.hash = '';
+  for (const name of ['turn', 'autoplay', 'embed', 'turnlist', 'share']) url.searchParams.delete(name);
+  if (step > 0) url.searchParams.set('step', String(Math.floor(step)));
+  else url.searchParams.delete('step');
+  return url.href;
+}
+
+/**
+ * app.html in a browser tab of its own: not the app's embed, not a frame of another page (the site), not inside the
+ * app's web view (its bridges). Only such a page offers the start screen, files, its language and the address of the
+ * step on screen; everywhere else the host keeps all of that.
+ */
+export function isStandalone(win: HostWindow, embed: boolean): boolean {
+  if (embed) return false;
+  if (win.parent && (win.parent as unknown) !== win) return false;
+  if (typeof win.chrome?.webview?.postMessage === 'function') return false;
+  return typeof win.external?.invokeCSharpAction !== 'function';
+}
+
+/** A host that only this computer reaches: a link to it is no use to anyone else (the app's own server, a dev page). */
+export function isLoopback(hostname: string): boolean {
+  const host = hostname.replace(/^\[|\]$/g, '').toLowerCase();
+  return host === 'localhost' || host.endsWith('.localhost') || host === '::1' || /^127(?:\.\d{1,3}){3}$/.test(host);
+}
+
+/**
+ * The replay a pasted link or code names, for a page of its own: a site code (10 base62 characters), a site page
+ * (`…/replay/<code>`) or any address with `?id=<code>` (read from this page's host, as `?id` is), a player's address
+ * with `?src=` of this page's own host (a moment's link), or an `.hpr` on this page's own host. Anything else (another
+ * host's file, a bare word) is null.
+ */
+export function linkSource(text: string, page: string): ReplaySource | null {
+  const value = text.trim();
+  if (SITE_ID.test(value)) return { kind: 'site', id: value };
+  let url: URL;
+  try {
+    url = new URL(value, page);
+  } catch {
+    return null;
+  }
+  if (!/^https?:$/.test(url.protocol)) return null;
+  const id = url.searchParams.get('id') ?? /\/replays?\/([0-9A-Za-z]{10})\/?$/.exec(url.pathname)?.[1] ?? null;
+  if (id && SITE_ID.test(id)) return { kind: 'site', id };
+  const own = new URL(page);
+  if (url.origin !== own.origin) return null;
+  const src = url.searchParams.get('src');
+  if (src) return sourceOf(url, src);
+  return /\.hpr$/i.test(url.pathname) ? { kind: 'url', url: url.pathname + url.search } : null;
+}
+
+/** The interface language from the browser's (`navigator.languages`): Russian for ru and its neighbours, else English. */
+export function browserLang(languages: readonly string[]): Lang {
+  for (const tag of languages) {
+    const code = tag.toLowerCase().split(/[-_]/)[0] ?? '';
+    if (['ru', 'be', 'uk', 'kk'].includes(code)) return 'ru';
+    if (code) return 'en';
+  }
+  return 'ru';
 }

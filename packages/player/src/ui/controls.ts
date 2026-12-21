@@ -1,7 +1,7 @@
 import type { TextKey, Texts } from '../i18n/index.ts';
 import type { ReplayAppearance } from '@hearthpulse/scene';
-import { AppearancePicker } from './appearance.ts';
 import { cycle, SPEEDS, type Speed } from '../player/speed.ts';
+import type { PanelSettings } from '../shell/settings.ts';
 import type { Caption } from './caption.ts';
 import {
   icon, mdiChevronDown, mdiChevronLeft, mdiChevronRight, mdiCrosshairs, mdiFullscreen, mdiFullscreenExit,
@@ -9,6 +9,7 @@ import {
   mdiVolumeHigh, mdiVolumeOff,
 } from './icons.ts';
 import type { Elimination, Segment, Turn } from './segments.ts';
+import { SettingsMenu } from './settings-menu.ts';
 import { TimelineBar, type TimelineEvents } from './timeline-bar.ts';
 import { TurnList } from './turns.ts';
 
@@ -52,6 +53,13 @@ export interface PanelSetup {
    * tavern/combat jumps stay on Ctrl+←/→ and PgUp/PgDn.
    */
   embed?: boolean;
+  /**
+   * The viewer's settings and what the page allows (the gear); absent: the gear holds only the table's look. In the
+   * app's embed the gear shows only with a table's look, as the palette it replaced did.
+   */
+  settings?: PanelSettings;
+  /** A step's caption, for the timeline's preview of the step under the pointer or the finger. */
+  caption?: (step: number) => Caption | undefined;
 }
 
 /** The texts of the panel that name taverns and combats, and their Constructed words (P4r). */
@@ -123,7 +131,7 @@ export class Panel {
   private readonly volume: HTMLInputElement;
   private soundIcon = '';
   private readonly helpButton: HTMLButtonElement;
-  private readonly appearance?: AppearancePicker;
+  private readonly appearance?: SettingsMenu;
   private readonly fullscreenButton: HTMLButtonElement;
   private fullscreenOn = false;
   private readonly help: HTMLElement;
@@ -142,7 +150,7 @@ export class Panel {
     const panel = doc.createElement('div');
     panel.className = 'hp-panel';
     panel.dataset['fullscreen'] = setup.canFullscreen ? 'able' : 'none';
-    this.timeline = new TimelineBar(doc, setup.segments, setup.eliminations, setup.count, t, actions);
+    this.timeline = new TimelineBar(doc, setup.segments, setup.eliminations, setup.count, t, actions, setup.caption);
 
     const transport = doc.createElement('div');
     transport.className = 'hp-transport';
@@ -250,8 +258,10 @@ export class Panel {
     tools.append(this.marksButton, this.soundButton, this.volume, this.helpButton, this.fullscreenButton);
 
     const id = `hp-${Math.random().toString(36).slice(2)}`;
-    if (setup.appearance) {
-      const picker = new AppearancePicker(doc, id + '-appearance', t, setup.appearance, () => {
+    // The app's bar keeps the buttons it had: the gear stands where the palette did (a table with looks), never
+    // beside a constructed game's line of the turn, which needs that room.
+    if (setup.appearance || (setup.settings && setup.embed !== true)) {
+      const picker = new SettingsMenu(doc, id + '-appearance', t, setup.appearance, setup.settings, () => {
         if (picker.open) this.closePopover();
         else {
           this.hidePopovers();
@@ -348,6 +358,7 @@ export class Panel {
     this.view = view;
     this.timeline.setStep(view.step, view.valueText);
     this.turns.setStep(view.step);
+    this.appearance?.setStep(view.step);
     const narrow = view.mode === 'narrow';
     const where = view.mode === 'wide' ? view.where : view.whereShort;
     if (this.whereText.textContent !== where) this.whereText.textContent = where;
