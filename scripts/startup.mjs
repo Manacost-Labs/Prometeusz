@@ -83,7 +83,18 @@ try {
     await cdp.send('Performance.enable');
     await page.addInitScript(() => {
       const gl = WebGL2RenderingContext.prototype;
-      window.cost = { contexts: 0, contextMs: 0, rendererMs: 0, firstDraw: 0 };
+      window.cost = { contexts: 0, contextMs: 0, rendererMs: 0, firstDraw: 0, bufferWrites: 0, bufferMs: 0 };
+      for (const key of ['width', 'height']) {
+        const proto = HTMLCanvasElement.prototype;
+        const desc = Object.getOwnPropertyDescriptor(proto, key);
+        Object.defineProperty(proto, key, { ...desc, set(value) {
+          if (!this.classList.contains('hp-canvas')) return desc.set.call(this, value);
+          const t = performance.now();
+          desc.set.call(this, value);
+          window.cost.bufferWrites++;
+          window.cost.bufferMs += performance.now() - t;
+        } });
+      }
       const get = HTMLCanvasElement.prototype.getContext;
       HTMLCanvasElement.prototype.getContext = function (...args) {
         if (args[0] !== 'webgl2') return get.apply(this, args);

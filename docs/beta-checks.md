@@ -96,6 +96,7 @@ For each fixture the script cycles through the builds in order, primes each one 
 reports medians and min–max ranges. The runs share a browser and HTTP/2 connection. Each navigation
 revalidates the HTML and requests Vite assets by content hash. Use separate runs for `PROFILE=1`,
 which times WebGL context requests, renderer identification, first draw, layout and style recalculation.
+It also counts and times writes to the player canvas width and height, including redundant writes.
 
 `COLD` and `WARM` default to four opens per fixture. `TRACE=1` prints request timings and `SHOTS_DIR` saves the first sample of each pair as PNG.
 For a separate low-quality check set `PLAYER_QUALITY=low`. The script verifies the active tier after
