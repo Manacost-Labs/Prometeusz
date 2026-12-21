@@ -27,7 +27,8 @@ test.beforeEach(async ({ page }) => {
   noGame();
   stopWatch = watchNoGame(page);
   consoleErrors = [];
-  page.on('request', request => { hosts.add(new URL(request.url()).host); });
+  // WebKit names the page's own `blob:` pictures too: they leave for no host.
+  page.on('request', request => { if (!request.url().startsWith('blob:')) hosts.add(new URL(request.url()).host); });
   page.on('console', message => { if (message.type() === 'error') consoleErrors.push(message.text()); });
   page.on('pageerror', error => { consoleErrors.push(String(error)); });
   // The console says only "404"; the URL says which file.

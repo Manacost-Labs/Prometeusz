@@ -134,6 +134,19 @@ describe('which picture the preview shows (QA P2c Q5, review m7)', () => {
     expect(await firstPicture([pack, cdn], () => picture({ ms: 1, hang: true }), isCard, 30, () => true)).toBeNull();
   });
 
+  it("a site that does not answer does not keep the pack's picture away; a slow one that still comes first is shown", async () => {
+    const made: string[] = [];
+    const ask = (first: Picture, second: Picture): Promise<Picture | null> => {
+      const pictures = [first, second];
+      return firstPicture([cdn, pack], src => { made.push(src); return pictures.shift() ?? first; }, isCard, 1000, () => true);
+    };
+    const own = picture({ ms: 1 });
+    expect(await ask(picture({ ms: 1, hang: true }), own)).toBe(own);
+    const slow = picture({ ms: 350 });
+    expect(await ask(slow, picture({ ms: 1, hang: true }))).toBe(slow);
+    expect(made).toEqual([cdn, pack, cdn, pack]);
+  });
+
   it('the pointer moved to another card meanwhile: nothing is shown', async () => {
     expect(await firstPicture([pack], () => picture({ ms: 1 }), isCard, 200, () => false)).toBeNull();
   });

@@ -9,6 +9,8 @@ import { hasRenderGems, paintStats, statMarks } from './preview-stats.ts';
 
 const DELAY_MS = 150;
 const DECODE_MS = 1000;
+/** A source that has not answered for this long is no longer waited for alone (ms). */
+const NEXT_SOURCE_MS = 300;
 const FADE_MS = 120;
 const GAP = 12;
 const MARGIN = 8;
@@ -30,27 +32,46 @@ export interface Picture {
 }
 
 /**
- * The first source that decodes into a card within one budget for all of them: a pack file that fails at once leaves
- * the CDN almost the whole second; the CDN's bare art is skipped. Null when none does, or when `wanted` turns false.
+ * The first source that decodes into a card within one budget for all of them. The next source is asked once the one
+ * before it fails, or beside it after `NEXT_SOURCE_MS`: a site that does not answer must not keep the pack's own
+ * picture away. The CDN's bare art is skipped. Null when none decodes in time, or when `wanted` turns false.
  */
-export async function firstPicture<P extends Picture>(sources: readonly string[], make: (src: string) => P,
-  isCard: (src: string, picture: P) => boolean, budgetMs: number, wanted: () => boolean,
-  now: () => number = () => performance.now()): Promise<P | null> {
-  const deadline = now() + budgetMs;
-  for (const src of sources) {
-    const left = deadline - now();
-    if (left <= 0) return null;
-    const picture = make(src);
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const decoded = await Promise.race([
-      picture.decode().then(() => true, () => false),
-      new Promise<boolean>(resolve => { timer = setTimeout(() => { resolve(false); }, left); }),
-    ]);
-    clearTimeout(timer);
-    if (!wanted()) return null;
-    if (decoded && isCard(src, picture)) return picture;
-  }
-  return null;
+export function firstPicture<P extends Picture>(sources: readonly string[], make: (src: string) => P,
+  isCard: (src: string, picture: P) => boolean, budgetMs: number, wanted: () => boolean): Promise<P | null> {
+  return new Promise(resolve => {
+    let next = 0;
+    let open = 0;
+    let done = false;
+    let ahead: ReturnType<typeof setTimeout> | undefined;
+    const finish = (picture: P | null): void => {
+      if (done) return;
+      done = true;
+      clearTimeout(ahead);
+      clearTimeout(end);
+      resolve(picture);
+    };
+    const end = setTimeout(() => { finish(null); }, budgetMs);
+    const ask = (): void => {
+      clearTimeout(ahead);
+      if (done) return;
+      const src = sources[next];
+      if (src === undefined) {
+        if (open === 0) finish(null);
+        return;
+      }
+      next++;
+      open++;
+      const picture = make(src);
+      if (next < sources.length) ahead = setTimeout(ask, NEXT_SOURCE_MS);
+      void picture.decode().then(() => isCard(src, picture), () => false).then(card => {
+        open--;
+        if (!wanted()) finish(null);
+        else if (card) finish(picture);
+        else ask();
+      });
+    };
+    ask();
+  });
 }
 
 /** What the scene answered, if it names a card id and a finite outline; anything else gives no preview. */
