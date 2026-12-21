@@ -117,6 +117,7 @@ export class Panel {
   private readonly where: HTMLButtonElement;
   private readonly whereText: HTMLElement;
   private readonly whereTiny: HTMLElement;
+  private readonly wherePhase: HTMLElement;
   private readonly marksButton: HTMLButtonElement;
   private readonly soundButton: HTMLButtonElement;
   private readonly volume: HTMLInputElement;
@@ -195,12 +196,15 @@ export class Panel {
     this.where.setAttribute('aria-expanded', 'false');
     this.whereText = doc.createElement('span');
     this.whereText.className = 'hp-where__text';
+    this.wherePhase = doc.createElement('span');
+    this.wherePhase.className = 'hp-where__phase';
+    this.wherePhase.setAttribute('aria-hidden', 'true');
     // The embed's narrow line shows this instead (a container query of `.hp-info`); hidden from a reader, who
     // hears the full line.
     this.whereTiny = doc.createElement('span');
     this.whereTiny.className = 'hp-where__tiny';
     this.whereTiny.setAttribute('aria-hidden', 'true');
-    this.where.append(this.whereText, this.whereTiny, icon(doc, mdiChevronDown, 18, 'hp-where__caret'));
+    this.where.append(this.whereText, this.wherePhase, this.whereTiny, icon(doc, mdiChevronDown, 18, 'hp-where__caret'));
     this.where.addEventListener('click', () => { if (this.turnsOpen) this.closePopover(); else this.openTurns(); });
     this.backs = [segmentBack, stepBack, turnBack];
     this.forwards = [stepForward, segmentForward, turnForward];
@@ -347,6 +351,8 @@ export class Panel {
     const narrow = view.mode === 'narrow';
     const where = view.mode === 'wide' ? view.where : view.whereShort;
     if (this.whereText.textContent !== where) this.whereText.textContent = where;
+    if (this.wherePhase.textContent !== view.whereShort) this.wherePhase.textContent = view.whereShort;
+    this.where.classList.toggle('hp-where--opponent', view.whereShort !== where);
     // A compact line may be visually hidden. Keep the full turn and phase available to screen readers.
     const label = `${view.where} — ${this.t.t('Player.Control.Turns')}`;
     if (this.where.getAttribute('aria-label') !== label) this.where.setAttribute('aria-label', label);

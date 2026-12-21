@@ -340,6 +340,11 @@
   grid-template-areas: "tl tl tl tl tl tl tl tl" var(--hp-position-row) var(--hp-buttons-row);
 }
 
+/* The palette and the sound toggle must fit even at the first compact width. */
+@media (max-width: 760px) {
+  .hp-player[data-mode="compact"] .hp-volume { display: none; }
+}
+
 /* Narrow: full screen takes the shortcuts' place (a phone has no keys; F and ? still work). */
 .hp-player[data-mode="narrow"] .hp-panel[data-fullscreen="able"] {
   --hp-buttons-row: "b1 b2 b3 b4 b5 sc mk fs";
@@ -351,9 +356,9 @@
   --hp-position-row: "in in in in in so pos pos";
 }
 
-/* Let the caption use the full line on a phone. Keep the compact bar for landscape and the desktop host. */
+/* Let the caption use a full line on a phone. Keep the compact bar in short landscape windows. */
 @media (min-height: 410px) {
-  html:not([data-hp-embed="app"]) .hp-player[data-mode="narrow"] .hp-panel {
+  html .hp-player[data-mode="narrow"] .hp-panel {
     grid-template-areas:
       "tl tl tl tl tl tl tl tl"
       var(--hp-position-row)
@@ -361,19 +366,20 @@
       var(--hp-buttons-row);
   }
 
-  html:not([data-hp-embed="app"]) .hp-player[data-mode="narrow"] .hp-info { display: contents; }
+  html .hp-player[data-mode="narrow"] .hp-info { display: contents; }
 
-  html:not([data-hp-embed="app"]) .hp-player[data-mode="narrow"] .hp-panel .hp-where {
+  html .hp-player[data-mode="narrow"] .hp-panel .hp-where {
     grid-area: in;
     max-width: 100%;
     justify-self: start;
+    width: auto;
   }
 
-  html:not([data-hp-embed="app"]) .hp-player[data-mode="narrow"] .hp-panel[data-appearance] .hp-where {
+  html .hp-player[data-mode="narrow"] .hp-panel[data-appearance] .hp-where {
     grid-column-end: 5;
   }
 
-  html:not([data-hp-embed="app"]) .hp-player[data-mode="narrow"] .hp-panel .hp-caption {
+  html .hp-player[data-mode="narrow"] .hp-panel .hp-caption {
     grid-area: act;
     margin: 0;
     height: 18px;
@@ -1326,11 +1332,24 @@ html[data-hp-embed="app"] .hp-where__text {
 
 /* The line of the turn by the room the app's bar leaves it: the full line; «Ход 5» on its own; nothing at all (never an
    empty box with a caret). `.hp-info` is a container, so the board's width, not the window's, decides. */
+.hp-where__phase,
 .hp-where__tiny {
   display: none;
 }
 
-@container hp-info (max-width: 300px) {
+/* A full opponent name can crowd out the action on laptop screens. Keep the phase and turn, with the
+   full label on hover, in the list and for assistive technology. The host caps the label at 240px. */
+@container hp-info (width > 340px) {
+  html[data-hp-embed="app"] .hp-where--opponent .hp-where__text { display: none; }
+  html[data-hp-embed="app"] .hp-where--opponent .hp-where__phase { display: block; white-space: nowrap; }
+}
+
+@container hp-info (max-width: 639px) {
+  html:not([data-hp-embed="app"]) .hp-where--opponent .hp-where__text { display: none; }
+  html:not([data-hp-embed="app"]) .hp-where--opponent .hp-where__phase { display: block; white-space: nowrap; }
+}
+
+@container hp-info (max-width: 340px) {
   html[data-hp-embed="app"] .hp-where {
     flex: 0 1 auto;
     width: auto;
@@ -1388,9 +1407,13 @@ html[data-hp-embed="app"] .hp-where__text {
   }
 }
 
-/* A narrow bar (the board under about 760 px): the speed is one button that cycles and the volume goes (its toggle
+/* A narrow bar (the board under about 960 px): the speed is one button that cycles and the volume goes (its toggle
    stays), so the line of the turn keeps room for «Ход 5». */
-@media (max-width: 760px) {
+@media (max-width: 960px) {
+  html[data-hp-embed="app"] .hp-player:not([data-mode="narrow"]) .hp-panel {
+    column-gap: 6px;
+  }
+
   html[data-hp-embed="app"] .hp-player:not([data-mode="narrow"]) .hp-speed {
     display: none;
   }
@@ -1402,6 +1425,16 @@ html[data-hp-embed="app"] .hp-where__text {
 
   html[data-hp-embed="app"] .hp-player:not([data-mode="narrow"]) .hp-volume {
     display: none;
+  }
+}
+
+@container hp-info (max-width: 520px) {
+  html[data-hp-embed="app"] .hp-player:not([data-mode="narrow"]) .hp-caption {
+    display: -webkit-box;
+    white-space: normal;
+    line-height: 16px;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
   }
 }
 

@@ -56,7 +56,9 @@ player.seek(10);   // a step index from 0, as frame.index
 
 The player fills `element` when it has a height (the board is the largest 16:9 box above the panel and the footer);
 an element without a height gets a 16:9 board at its width. The layout follows the player's own width: `wide`
-(≥ 1024), `compact` (640–1023), `narrow` (< 640).
+(≥ 1280 on the web, ≥ 1024 in the app), `compact` (640 up to that breakpoint), `narrow` (< 640).
+The web player keeps the caption on a separate row until the full toolbar and action fit.
+Short labels keep the current turn visible, with the full description on hover and for screen readers.
 
 `{ kind: 'site', id }` reads `GET /api/v1/replays/<id>` on the same host (`{ id, kind, createdAt, header, text,
 cardNames }`). Card names for captions: the pack's `cards.json` in the interface language, then the site's
@@ -388,6 +390,12 @@ Constructed hero card), and takes it away as the pointer leaves the hero. A scen
 npm run -w @hearthpulse/player check     # tsc (strict) + ESLint (0 warnings) + vitest
 npm run shots                            # Playwright, Chromium; PNGs and network.json in SHOTS_DIR
 ```
+
+For a check without game assets, run `npm run -w @hearthpulse/player shots -- --browser all controls.spec.ts`.
+CI runs the real controls and replay logic on synthetic Duos and Constructed fixtures, with a geometric
+test canvas. It samples the four corners and centre of the composited PNG, checks text clipping, occlusion,
+touch targets and step changes at 11 widths in Chromium, Firefox and WebKit. A failing run retains synthetic
+screenshots for seven days. The pack-backed tests below cover 3D rendering separately.
 
 Playwright runs its own dev server on port 5183 with the pack of `HP_ASSETS_DIR`. Run it under the machine's
 `Hearthpulse.LocalCheck` mutex. It never runs beside the game: `e2e/no-game.ts` does not start the run or a test, and a

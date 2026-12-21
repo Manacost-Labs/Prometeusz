@@ -663,7 +663,9 @@ class Player {
   /** The layout mode by the player's own width, and the largest 16:9 board that fits (design.md §Р3). */
   private layout(): void {
     const width = this.root.clientWidth;
-    const mode: LayoutMode = width >= 1024 ? 'wide' : width >= 640 ? 'compact' : 'narrow';
+    // The full-size toolbar needs room for a turn, an action and the board controls beside transport.
+    const wide = this.config.embed === true ? 1024 : 1280;
+    const mode: LayoutMode = width >= wide ? 'wide' : width >= 640 ? 'compact' : 'narrow';
     if (mode !== this.mode || this.root.dataset['mode'] !== mode) {
       this.mode = mode;
       this.root.dataset['mode'] = mode;

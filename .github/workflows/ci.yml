@@ -34,3 +34,15 @@ jobs:
         run: npm run check
       - name: Build the player
         run: npm run build -w @hearthpulse/player
+      - name: Install browsers for the synthetic replay checks
+        run: npx playwright install --with-deps chromium firefox webkit
+      - name: Check the controls and rendered viewport in the browser
+        run: npm run -w @hearthpulse/player shots -- --browser all controls.spec.ts
+      - name: Keep visual evidence of failed synthetic checks
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: replay-controls
+          path: packages/player/test-results/**/*.png
+          if-no-files-found: ignore
+          retention-days: 7
