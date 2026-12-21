@@ -14,8 +14,10 @@ import { HoverPreview, previewSources } from '../ui/preview.ts';
 import { CardTeller, type HostCard } from '../ui/host-card.ts';
 import { readyTurnsOf, segmentAt, segmentTarget, timelineValueText, turnTarget, whereOf, whereTinyOf, type Segment, type Turn } from '../ui/segments.ts';
 import { errorCard, errorView, stateCard, type ErrorAction } from '../ui/states.ts';
+import { runScore } from '../ui/run-score.ts';
 import { PreviewFollow } from '../ui/preview-follow.ts';
 import type { MotionQuery, PlayerShell } from '../shell/settings.ts';
+import { boardSize } from './board-size.ts';
 import { Playback, realClock, type PlaybackState } from './playback.ts';
 import { faster, slower, type Speed } from './speed.ts';
 import { replayView, type ReplayView } from './view.ts';
@@ -114,6 +116,8 @@ class Player {
   private readonly matchBadge: HTMLElement;
   /** A Constructed game's end: "Победа" / "Поражение" over the board until P2l's end screen (P4r). */
   private readonly endCard: HTMLElement;
+  /** The Arena run's score on the end screen, the scene's or the card (absent without it in the file). */
+  private runPlate: HTMLElement | undefined;
   private readonly cover: HTMLElement;
   private readonly alert: HTMLElement;
   private readonly panelHost: HTMLElement;
@@ -449,6 +453,9 @@ class Player {
       this.endCard.textContent = result.text;
       this.endCard.dataset['won'] = String(result.won);
     }
+    this.runPlate?.remove();
+    this.runPlate = result && view.run ? runScore(this.doc, view.run, result.won, this.t) : undefined;
+    if (this.runPlate) this.endCard.after(this.runPlate);
     const setup = {
       ...(scene.appearance && { appearance: scene.appearance }),
       segments: this.segments, turns: this.turns, eliminations: view.eliminations,
@@ -637,6 +644,8 @@ class Player {
     this.banner.hidden = true;
     this.matchBadge.hidden = true;
     this.endCard.hidden = true;
+    this.runPlate?.remove();
+    this.runPlate = undefined;
     delete this.root.dataset['kind'];
     delete this.root.dataset['quality'];
     this.view = undefined;
@@ -750,7 +759,7 @@ class Player {
     this.layout();
   }
 
-  /** The layout mode by the player's own width, and the largest 16:9 board that fits (design.md §Р3). */
+  /** The layout mode by the player's own width, and the largest board that fits (design.md §Р3, `boardSize`). */
   private layout(): void {
     const width = this.root.clientWidth;
     // The full-size toolbar needs room for a turn, an action and the board controls beside transport.
@@ -774,8 +783,11 @@ class Player {
     const stageHeight = flow ? Math.round((stageWidth * 9) / 16) : Math.max(0, this.stage.clientHeight - padT - padB);
     // The lists of the panel open over the board and scroll within its height.
     this.root.style.setProperty('--hp-room', `${stageHeight}px`);
-    const w = Math.floor(Math.min(stageWidth, (stageHeight * 16) / 9));
-    const h = Math.floor((w * 9) / 16);
+    // A phone held upright: a taller canvas with the table larger in it. A computer's narrow window and the app's embed
+    // keep the whole 16:9 frame.
+    const portrait = mode === 'narrow' && this.config.embed !== true
+      && this.doc.defaultView?.matchMedia('(pointer: coarse)').matches === true;
+    const { w, h, visible } = boardSize(stageWidth, stageHeight, portrait);
     this.frameBox.style.width = `${w}px`;
     this.frameBox.style.height = `${h}px`;
     this.frameBox.style.left = `${Math.floor(padL + (stageWidth - w) / 2)}px`;
@@ -787,7 +799,7 @@ class Player {
     const ratio = typeof scene?.setQuality === 'function'
       ? device
       : this.config.shell?.pixelRatio?.(device) ?? Math.min(2, device);
-    if (scene && w > 0 && h > 0) this.safely(() => { scene.resize(w, h, ratio); });
+    if (scene && w > 0 && h > 0) this.safely(() => { scene.resize(w, h, ratio, visible); });
     this.panel?.timeline.layout(this.panel.timeline.element.clientWidth);
     if (this.config.onPanelHeight && this.state === 'ready' && !this.isFullscreen()) {
       // The stage always takes the remainder. Changing the iframe height therefore does not cause a resize loop.
@@ -859,6 +871,7 @@ class Player {
     // A Constructed game's end shows its result once the step is on the table (not while it plays in).
     const shown = String(!state.animating && view.end(state.step) !== null);
     if (this.endCard.dataset['shown'] !== shown) this.endCard.dataset['shown'] = shown;
+    if (this.runPlate && this.runPlate.dataset['shown'] !== shown) this.runPlate.dataset['shown'] = shown;
 
     panel.update({
       step: state.step, count: view.count, playing: state.playing, atEnd: playback.atEnd, speed: state.speed,

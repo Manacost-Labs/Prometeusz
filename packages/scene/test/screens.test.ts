@@ -759,9 +759,9 @@ describe('a Discover (recording 2:49.8-2:55.5)', () => {
   });
 });
 
-/** A game of two steps ending on `R <place>` (a Duos game when `duos`). */
-function ending(place: number, duos = false): StepScenes {
-  const header = { kind: 'battlegrounds', summary: { mode: duos ? 'Duos' : 'Battlegrounds' }, truncated: false, events: 4 };
+/** A game of two steps ending on `R <place>` (a Duos game when `duos`, its partner's hero when the header names it). */
+function ending(place: number, duos = false, partnerHeroCardId?: string): StepScenes {
+  const header = { kind: 'battlegrounds', summary: { mode: duos ? 'Duos' : 'Battlegrounds', partnerHeroCardId }, truncated: false, events: 4 };
   const lines = ['E 1 L PLAY 0 TB_BaconShop_HERO_01 HERO HEALTH=30', 'L 1 L TB_BaconShop_HERO_01 1 30 0 1', 'T 1 10', `R ${place}`];
   return new StepScenes(replayOf(['HPR4', JSON.stringify(header), ...lines].join('\n') + '\n'));
 }
@@ -796,6 +796,37 @@ describe('the end screen (recording 14:43.67-14:44.87)', () => {
       const pieces = Object.values(result.snapshot(result.count - 1).objects).filter(o => o.key.startsWith('screen:place:'));
       expect(pieces.map(o => o.used)).toEqual([paired, paired, paired, paired]);
     }
+  });
+
+  it("Duos: the partner's hero of the header is in the frame, its picture asked for, no card under the cursor", () => {
+    const pack = { base: 'http://localhost/a/', artPattern: 'art/{cardId}.webp', artAlias: {}, artMissing: new Set<string>(), renders: null };
+    const frameOf = (steps: StepScenes): Obj => Object.values(steps.snapshot(steps.count - 1).objects).find((o) => o.key.startsWith('screen:place:frame:')) as Obj;
+    const asked = (steps: StepScenes): boolean => textureUrls(steps.snapshot(steps.count - 1), pack, (id) => id, 'ru').some((u) => u.includes('BG20_HERO_102'));
+    for (const place of [1, 2, 3, 4]) {
+      const steps = ending(place, true, 'BG20_HERO_102');
+      expect([frameOf(steps).look, frameOf(steps).tier, frameOf(steps).cardId]).toEqual(['BG20_HERO_102', place, '']);
+      expect(asked(steps)).toBe(true);
+    }
+    // An older file, and a game that is no Duos one: as before.
+    for (const steps of [ending(2, true), ending(2, false, 'BG20_HERO_102')]) {
+      expect(frameOf(steps)).not.toHaveProperty('look');
+      expect(asked(steps)).toBe(false);
+    }
+  });
+
+  it("the Duos frame draws both heroes; without the partner's only ours beside the glyph", () => {
+    const k = kitOf();
+    k.duosPlace = { win: { groups: { frame: [part('frame')] }, hero: new THREE.Matrix4(), teammate: new THREE.Matrix4().makeTranslation(1, 0, 0), label: null } };
+    k.placeHero = [{ ...part('Hero/Portrait_mesh'), portrait: 0 }];
+    const drawn = (extra: Partial<Obj>): { art: string[]; heroes: number } => {
+      const art: string[] = [];
+      const ctx = { ...actorContext(k), art: (id: string) => { art.push(id); return new THREE.Texture(); } };
+      const a = new ScreenActor(ctx);
+      a.apply(obj(KEYS.place('frame', 'win', 'OURS'), { tier: 2, used: true, ...extra }));
+      return { art: [...new Set(art)], heroes: visibleMeshes(a).filter((n) => n === 'Hero/Portrait_mesh').length };
+    };
+    expect(drawn({ look: 'PARTNER' })).toEqual({ art: ['OURS', 'PARTNER'], heroes: 2 });
+    expect(drawn({}).art).toEqual(['OURS']);
   });
 
   it('an end without a place draws no end screen', () => {

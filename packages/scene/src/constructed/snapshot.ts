@@ -39,6 +39,8 @@ export interface StdLook {
 /** What a Constructed frame alone does not say and the steps before it do. */
 export interface CnContext {
   cards?: CardBook | undefined;
+  /** The share of the 16:9 frame's width on screen, 1 when absent (`SceneSteps.setVisible`). */
+  visible?: number | undefined;
   /** The side's hero power was used since its turn started. */
   powerUsed: Readonly<Record<CnSide, boolean>>;
   /** P2l's table (P4t): set, the step is drawn by `snapshotStandard`; absent, by the stand-ins of P4r. */
@@ -51,10 +53,12 @@ export interface CnContext {
   ourHero?: string | undefined;
   /**
    * The locations cooling down (replay ids): used (a `Use` step) since their side's turn started. The game's rule: a
-   * location used goes on cooldown until its side's next turn (LOCATION_ACTION_COOLDOWN, which the file does not
-   * write: the steps say it).
+   * location used goes on cooldown until its side's next turn. A file with `playDetails` says it itself
+   * (LOCATION_ACTION_COOLDOWN, `locks.ts`).
    */
   cooling?: ReadonlySet<number> | undefined;
+  /** The face-up secrets in their sheath by the file's tags (`locks.ts`); undefined in a file without `playDetails`. */
+  sheathed?: ReadonlySet<number> | undefined;
 }
 
 /** Keys of the objects that are no card of the file. */
@@ -149,7 +153,7 @@ export function snapshotConstructed(frame: CnFrame, ctx: CnContext): SceneState 
   const choice = frame.choice;
   if (choice && frame.kind === 'Choice') {
     choice.options.forEach((id, i) => {
-      const at = discoverAt(i, choice.options.length);
+      const at = discoverAt(i, choice.options.length, ctx.visible);
       put({ ...blank(KEYS.choice(frame.index, i), 'choice', at, cardScale(at, DISCOVER.cardPx / 0.877)), side: 'L', cardId: id, used: choice.picked.includes(id) });
     });
     put(blank(KEYS.choiceBanner(frame.index), 'screen', CHOICE_BANNER_AT, 1));

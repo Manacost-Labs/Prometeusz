@@ -326,6 +326,7 @@ scene (`docs/scene.md`, "The Constructed table") with the same panel, keys, full
   Стандарт», «Рейтинговая · Вольный», «Арена», «Подземная арена» (the app's rule; from the header's summary). On the
   last step, once it stands, the result over the middle (`.hp-end`: «Победа», «Поражение», «Ничья»); when the scene
   draws P2l's victory or defeat screen itself (`ReplayScene.endScreen`, P4t) the card is left out (a tie keeps it).
+  An Arena game whose header has the run's score shows it below (`.hp-run`, docs/scene.md).
 - **Help and tips** speak of turns, not taverns and combats (`PanelSetup.constructed`, `*Cn` keys).
 - **Hover.** A Constructed card the pack does not know (until P2l) is asked of the CDN at once (`full.webp`), never of
   the pack (no 404); a hero is a card too (no Battlegrounds hero card).
@@ -397,6 +398,13 @@ landscape 863×360) gives the board the height: the rights line is set smaller a
 screen lays out drop zone and link form side by side, and the controls, turn plaque and step count share one row under
 the timeline (the speed is one button, the turn's arrows and volume slider hide; on a touch screen the shortcuts button
 too, while Help stays reachable from the gear).
+
+**Portrait** (`src/player/board-size.ts`). On a touch screen in the narrow layout, where the stage is taller than 16:9,
+the canvas keeps the stage's width and grows taller (393 x 283 instead of 393 x 221 on an iPhone 15), and the scene
+cuts the empty sides of the 16:9 frame: the table with the leaderboard or the decks takes about 95 % of the width
+instead of 74 %, and everything on it is 1.28 times larger. A phone on its side, a computer's window of any width, the
+app's embed (`embed=app`) and an element without a height of its own keep the 16:9 board. Turning the phone lays the
+board out anew on the same step; a playing step goes on.
 
 Sound (when the pack has a `sounds` section, docs/assets.md "Sounds"; otherwise the panel has no sound controls): a
 toggle (`hp-sound`, volume icon) and a volume slider (`hp-volume`, 0..1 by 0.05) beside the step marks. **Muted on the

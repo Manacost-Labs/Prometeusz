@@ -41,7 +41,7 @@ export function screenMaterial(def: MatDef, get: TexGetter, fx: ActorFx): SceneM
   // The first place's frame: the flame of its wings (layer 1 of `Uber/UberCardBack`, P2g; `LAYER1_GLSL`).
   const l1 = look === 'cutout' ? layer1Uniforms(def, get) : null;
   const frag = l1
-    ? `uniform sampler2D map; uniform float uFade; uniform float time; varying vec2 vUv; ${LAYER1_GLSL}
+    ? `uniform sampler2D map; uniform float uFade; uniform float time; uniform float uSimple; varying vec2 vUv; ${LAYER1_GLSL}
       void main(){ vec4 t = texture2D(map, vUv); if (t.a < 0.5) discard; gl_FragColor = vec4(layer1(t.rgb, vUv, time), uFade); }`
     : FRAG[look];
   const mat = new THREE.ShaderMaterial({
@@ -54,7 +54,7 @@ export function screenMaterial(def: MatDef, get: TexGetter, fx: ActorFx): SceneM
       contrast: { value: f('_Contrast', 0) },
       inten: { value: f('_Intensity', 1) },
       uFade: fx.fade,
-      ...(l1 ? { ...l1, time: shared.time } : {}),
+      ...(l1 ? { ...l1, time: shared.time, uSimple: shared.simple } : {}),
     },
     vertexShader: VERT,
     fragmentShader: frag,

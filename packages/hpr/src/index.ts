@@ -1,5 +1,5 @@
 export type {
-  AnyReplay, BgCard, BgChange, BgChoice, BgFrame, BgHeroSlot, BgLeader, BgReplay, BgStep, CnCard, CnChange, CnChoice,
+  AnyReplay, ArenaScore, BgCard, BgChange, BgChoice, BgFrame, BgHeroSlot, BgLeader, BgReplay, BgStep, CnCard, CnChange, CnChoice,
   CnFrame, CnMulligan, CnPlayer, CnReplay, CnResult, CnSide, CnStep, CnStepKind, ParseError, ParseResult, Phase,
   ReplayHeaderJson, ReplayResult, Side, StepKind,
 } from './types.ts';

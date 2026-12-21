@@ -88,6 +88,20 @@ describe('a Constructed game in the player', () => {
     const fireside = { ...game, header: { ...game.header, summary: { gameType: 'GT_FSG_BRAWL_VS_FRIEND' } } };
     expect(matchLine(fireside, ru)).toBe('Потасовка');
   });
+
+  it("an Arena game's end says the run's score before and after; an older file and other steps as before", () => {
+    const last = frames.length - 1;
+    const arena = { winsBefore: 5, lossesBefore: 1, winsAfter: 6, lossesAfter: 1 };
+    const run = { ...game, header: { ...game.header, summary: { mode: 'Arena', gameType: 'GT_ARENA', arena } } };
+    const plain = replayView(game, ru, name);
+    const view = replayView(run, ru, name);
+    expect(view.run).toEqual(arena);
+    expect(view.caption(last)?.spoken).toBe(`${plain.caption(last)?.spoken ?? ''} · Счёт серии: было 5–1, стало 6–1`);
+    expect(view.caption(last)?.line).toBe('Конец игры · Победа');
+    expect(view.caption(last - 1)).toEqual(plain.caption(last - 1));
+    expect(replayView(run, en, name).caption(last)?.spoken).toContain('Run score: 5–1 before, 6–1 after');
+    expect(plain.run).toBeNull();
+  });
 });
 
 describe('P2l\'s standard/cards.json', () => {

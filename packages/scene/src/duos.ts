@@ -3,9 +3,14 @@ import type { Obj, SceneState } from './model.ts';
 import { unproject, VIDEO_H, VIDEO_W } from './screens/layout.ts';
 import { KIND_MS, VIDEO } from './timings.ts';
 
-// The replay UI's partner badge, at 93% across the 16:9 board and halfway down. This is a viewing cue.
-const [x, y, z] = unproject(0.93 * VIDEO_W, 0.5 * VIDEO_H, 2.88);
-const portal = { x, y, z, rot: -15, scale: 0.18 };
+/**
+ * The replay UI's partner badge, at 93% across what the canvas shows of the 16:9 board (`visible` of its width, around
+ * the middle) and halfway down. This is a viewing cue.
+ */
+function portalAt(visible: number): { x: number; y: number; z: number; rot: number; scale: number } {
+  const [x, y, z] = unproject((0.5 + 0.43 * visible) * VIDEO_W, 0.5 * VIDEO_H, 2.88);
+  return { x, y, z, rot: -15, scale: 0.18 };
+}
 
 /** The visible winning row feeds its stars to the team hero, including after a handoff. */
 export function roundSurvivors(state: SceneState, won: boolean): Obj[] {
@@ -13,11 +18,12 @@ export function roundSurvivors(state: SceneState, won: boolean): Obj[] {
 }
 
 /** Move only the known card that left or entered our hand. A missing card still has its step and caption. */
-export function transfer(b: Builder, key: string | null, kind: 'Pass' | 'Receive'): void {
+export function transfer(b: Builder, key: string | null, kind: 'Pass' | 'Receive', visible = 1): void {
   if (!key) return;
   const out = kind === 'Pass';
   const card = out ? b.before(key) : b.after(key);
   if (card?.kind !== 'hand' || card.side !== 'L' || (out ? b.after(key) : b.before(key))) return;
+  const portal = portalAt(visible);
   const from = out ? card : portal;
   const to = out ? portal : card;
   const duration = KIND_MS[kind];
