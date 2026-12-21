@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
-  hostErrorOf, readAppQuery, readHostMessage, sendHost, sideOf, tellFrame, tellFrameLayout, themeVariables, tellHost, zoneOf, type FramedWindow,
-  type HostWindow,
+  browserLang, hostErrorOf, isLoopback, linkSource, momentUrl, readAppQuery, readHostMessage, sendHost, sideOf, tellFrame, tellFrameLayout,
+  themeVariables, tellHost, turnStep, zoneOf, type FramedWindow, type HostWindow, type ReadyTurn,
 } from '../src/app-query.ts';
 
 const page = 'http://127.0.0.1:5000/tok/app.html';
@@ -14,8 +14,11 @@ describe('readAppQuery', () => {
       assetsBase: '/tok/replay-assets/',
       cardImageBase: null,
       lang: 'ru',
+      langAsked: false,
       autoplay: false,
       startStep: 0,
+      turn: null,
+      share: null,
       embed: false,
       turnList: true,
       theme: {},
@@ -222,5 +225,68 @@ describe('what the player tells its host beside the step', () => {
     expect(zoneOf('trinket', 'L')).toBe('trinket');
     expect(zoneOf(undefined, null)).toBe('other');
     expect(sideOf(null)).toBeNull();
+  });
+});
+
+describe('a page of its own: the moment\'s link, a pasted link, the language', () => {
+  it('?turn opens a turn when no ?step is given; ?share and ?lang are told apart from their absence', () => {
+    expect(readAppQuery(`${page}?turn=5`).turn).toBe(5);
+    expect(readAppQuery(`${page}?turn=0`).turn).toBe(0);
+    expect(readAppQuery(`${page}?turn=5&step=3`).turn).toBeNull();
+    for (const bad of ['', '-1', '1.5', 'x', '1000']) expect(readAppQuery(`${page}?turn=${bad}`).turn).toBeNull();
+    expect(readAppQuery(`${page}?share=1`).share).toBe(true);
+    expect(readAppQuery(`${page}?share=0`).share).toBe(false);
+    expect(readAppQuery(`${page}?share=yes`).share).toBeNull();
+    expect(readAppQuery(`${page}?lang=en`).langAsked).toBe(true);
+    expect(readAppQuery(`${page}?lang=de`).langAsked).toBe(false);
+  });
+
+  it('the first step of a turn; turn 0 is the start (mulligan, hero choice)', () => {
+    const turns: ReadyTurn[] = [
+      { turn: 0, firstStep: 0, lastStep: 3, kind: 'start', side: null },
+      { turn: 1, firstStep: 4, lastStep: 9, kind: 'turn', side: 'friendly' },
+      { turn: 2, firstStep: 10, lastStep: 14, kind: 'turn', side: 'opposing' },
+      { turn: 2, firstStep: 15, lastStep: 15, kind: 'end', side: null },
+    ];
+    expect(turnStep(turns, 0)).toBe(0);
+    expect(turnStep(turns, 2)).toBe(10);
+    expect(turnStep(turns, 7)).toBeNull();
+    expect(turnStep([], 0)).toBeNull();
+  });
+
+  it('the link to the moment: this page at the step, without what the app or the start asked', () => {
+    const at = 'https://hearthpulse.example/replay-player/app.html?id=Ab3dE6gH9k&assets=%2Freplay-assets%2F&lang=ru&turn=4&autoplay=1&share=1#x';
+    const link = new URL(momentUrl(at, 37));
+    expect(link.origin + link.pathname).toBe('https://hearthpulse.example/replay-player/app.html');
+    expect(Object.fromEntries(link.searchParams)).toEqual({ id: 'Ab3dE6gH9k', assets: '/replay-assets/', lang: 'ru', step: '37' });
+    expect(link.hash).toBe('');
+    expect(new URL(momentUrl(`${page}?src=a.hpr&step=9&embed=app&turnlist=0`, 0)).search).toBe('?src=a.hpr');
+  });
+
+  it('a loopback host: no link worth sharing', () => {
+    for (const host of ['localhost', 'LOCALHOST', 'app.localhost', '127.0.0.1', '127.10.0.3', '[::1]', '::1']) expect(isLoopback(host)).toBe(true);
+    for (const host of ['hearthpulse.example', '10.0.0.2', '192.168.1.5', '127.example.com']) expect(isLoopback(host)).toBe(false);
+  });
+
+  it('a pasted link: a site code or page, ?id, or an .hpr of this host; nothing else', () => {
+    const at = 'https://hearthpulse.example/replay-player/app.html';
+    expect(linkSource('  Ab3dE6gH9k ', at)).toEqual({ kind: 'site', id: 'Ab3dE6gH9k' });
+    expect(linkSource('https://hearthpulse.example/replay/Ab3dE6gH9k', at)).toEqual({ kind: 'site', id: 'Ab3dE6gH9k' });
+    expect(linkSource('https://hearthpulse.example/ru/replays/Ab3dE6gH9k/', at)).toEqual({ kind: 'site', id: 'Ab3dE6gH9k' });
+    expect(linkSource('https://other.example/replay-player/app.html?id=Ab3dE6gH9k&step=4', at)).toEqual({ kind: 'site', id: 'Ab3dE6gH9k' });
+    expect(linkSource('/files/game.hpr', at)).toEqual({ kind: 'url', url: '/files/game.hpr' });
+    expect(linkSource('https://hearthpulse.example/files/game.HPR?v=2', at)).toEqual({ kind: 'url', url: '/files/game.HPR?v=2' });
+    for (const bad of ['', 'hello', 'https://other.example/game.hpr', 'javascript:alert(1)', 'https://hearthpulse.example/replay/short',
+      'https://hearthpulse.example/x?id=../../etc', 'ftp://hearthpulse.example/a.hpr']) {
+      expect(linkSource(bad, at)).toBeNull();
+    }
+  });
+
+  it('the browser\'s language: Russian for ru and its neighbours, English for the rest, Russian for none', () => {
+    expect(browserLang(['ru-RU', 'en'])).toBe('ru');
+    expect(browserLang(['uk'])).toBe('ru');
+    expect(browserLang(['en-US', 'ru'])).toBe('en');
+    expect(browserLang(['de-DE'])).toBe('en');
+    expect(browserLang([])).toBe('ru');
   });
 });
