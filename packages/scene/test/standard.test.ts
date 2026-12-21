@@ -242,7 +242,7 @@ describe('a Constructed game on P2l\'s table', () => {
 
   it('the templates: the board, its actors and the warm-up\'s, no Battlegrounds table', () => {
     const want = [...neededTemplates(game, look)];
-    expect(want).toEqual(expect.arrayContaining(['std:board', 'std:sockets', 'std:endTurn', 'std:hero', 'std:heroPower', 'std:deck:L', 'std:deck:O', 'std:mana', 'std:hidden', 'std:hand:minion', 'std:victory', 'minion']));
+    expect(want).toEqual(expect.arrayContaining(['std:board', 'std:endTurn', 'std:hero', 'std:heroPower', 'std:deck:L', 'std:deck:O', 'std:mana', 'std:hidden', 'std:hand:minion', 'std:victory', 'minion']));
     expect(want).not.toContain('coin');
     for (const p of stdProbes()) {
       if (!effectVisual(p)) expect(stdTemplatesOf(p).length, p.key).toBeGreaterThan(0);

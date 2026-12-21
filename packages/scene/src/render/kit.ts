@@ -97,7 +97,7 @@ export type TemplateName =
 
 /** The standard game's templates (P4t): built only for a Constructed replay of a pack with P2l's table. */
 export type StdTemplate =
-  | 'std:board' | 'std:sockets' | 'std:deck:L' | 'std:deck:O' | 'std:hero' | 'std:heroAttack' | 'std:heroPower' | 'std:heroPower:premium'
+  | 'std:board' | 'std:deck:L' | 'std:deck:O' | 'std:hero' | 'std:heroAttack' | 'std:heroPower' | 'std:heroPower:premium'
   | 'std:weapon' | 'std:weapon:premium' | 'std:location' | 'std:location:premium'
   | 'std:secret:mage' | 'std:secret:hunter' | 'std:secret:paladin' | 'std:secret:rogue' | 'std:secret:wanderer'
   | 'std:quest' | 'std:sigil' | 'std:mana' | 'std:manaLock' | 'std:hidden'
