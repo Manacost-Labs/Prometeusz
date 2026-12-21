@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  hostErrorOf, readAppQuery, readHostMessage, sendHost, sideOf, tellFrame, themeVariables, tellHost, zoneOf, type FramedWindow,
+  hostErrorOf, readAppQuery, readHostMessage, sendHost, sideOf, tellFrame, tellFrameLayout, themeVariables, tellHost, zoneOf, type FramedWindow,
   type HostWindow,
 } from '../src/app-query.ts';
 
@@ -85,6 +85,14 @@ describe('tellFrame', () => {
     ]);
   });
 
+  it('tells the site how much height to leave below the board', () => {
+    const { win, sent } = framed();
+    tellFrameLayout(win, 306);
+    expect(sent).toEqual([
+      { message: { type: 'hearthpulse-replay:layout', panelHeight: 306 }, target: 'https://hearthpulse.net' },
+    ]);
+  });
+
   it('sends nothing from a top-level window', () => {
     // As in a browser: a top-level window is its own parent.
     const sent: unknown[] = [];
@@ -94,6 +102,7 @@ describe('tellFrame', () => {
       get parent() { return top; },
     };
     tellFrame(top, 'ready');
+    tellFrameLayout(top, 306);
     expect(sent).toEqual([]);
   });
 

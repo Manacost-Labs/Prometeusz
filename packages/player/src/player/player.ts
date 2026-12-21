@@ -38,6 +38,8 @@ export interface PlayerConfig {
   fetch: Fetch;
   /** Every state change, with the error card's kind (`data-error`) in the error state; app.html tells its frame. */
   onState?: (state: PlayerState, error?: ErrorKind) => void;
+  /** Height below the board at this width, in CSS pixels. Only changes outside full screen. */
+  onPanelHeight?: (height: number) => void;
   /** Each new step shown (from 0), with the game's turn (0 before turn 1); app.html tells the app's web view. */
   onStep?: (step: number, turn: number) => void;
   /** The stop of the error state: its kind and, for the pack, why (app.html tells the host `hp-replay-error`). */
@@ -112,6 +114,7 @@ class Player {
   private readonly observer: ResizeObserver;
   private state: State = 'loading';
   private mode: LayoutMode = 'wide';
+  private reportedPanelHeight = 0;
   private replayTask: Promise<Loaded<LoadedReplay>> | undefined;
   private packTask: Promise<PackLoaded> | undefined;
   private cardsTask: Promise<CardsJson | undefined> | undefined;
@@ -685,6 +688,18 @@ class Player {
     const scene = this.scene;
     if (scene && w > 0 && h > 0) this.safely(() => { scene.resize(w, h, Math.min(2, this.doc.defaultView?.devicePixelRatio ?? 1)); });
     this.panel?.timeline.layout(this.panel.timeline.element.clientWidth);
+    if (this.config.onPanelHeight && this.state === 'ready' && !this.isFullscreen()) {
+      // The stage always takes the remainder. Changing the iframe height therefore does not cause a resize loop.
+      const panelHeight = this.root.clientHeight - stageHeight;
+      if (panelHeight > 0 && panelHeight !== this.reportedPanelHeight) {
+        this.reportedPanelHeight = panelHeight;
+        try {
+          this.config.onPanelHeight(panelHeight);
+        } catch {
+          // A detached host cannot resize the frame. The board still fits the available space.
+        }
+      }
+    }
   }
 
   private onPlayback(state: PlaybackState): void {

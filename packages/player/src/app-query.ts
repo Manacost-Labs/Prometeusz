@@ -156,9 +156,19 @@ export interface FramedWindow {
  * Hearthpulse app's web view, a browser tab) is its own parent and sends nothing.
  */
 export function tellFrame(win: FramedWindow, state: string, error?: string): void {
+  sendFrame(win, { type: 'hearthpulse-replay:state', state, error: error ?? null });
+}
+
+type FrameLayout = { type: 'hearthpulse-replay:layout'; panelHeight: number };
+
+/** Let the site reserve the area below the board, including the Duo strip and the rights notice. */
+export function tellFrameLayout(win: FramedWindow, panelHeight: number): void {
+  sendFrame(win, { type: 'hearthpulse-replay:layout', panelHeight });
+}
+
+function sendFrame(win: FramedWindow, message: FrameMessage | FrameLayout): void {
   const parent = win.parent;
   if (!parent || (parent as unknown) === win) return;
-  const message: FrameMessage = { type: 'hearthpulse-replay:state', state, error: error ?? null };
   try {
     parent.postMessage(message, win.location.origin);
   } catch {

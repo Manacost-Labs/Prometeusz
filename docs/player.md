@@ -223,6 +223,10 @@ hearthpulse.net serves the same `dist/` at `/replay-player/` and the pack at `/r
 site's server, never in a repository; the site's `docs/specs/web-replays.md`, "3D player"). Its page `/replay/<id>`
 frames `/replay-player/app.html?id=<id>&assets=/replay-assets/&lang=ru`.
 
+During playback in a site iframe, `hearthpulse-replay:layout` reports `panelHeight` in whole CSS pixels when
+the controls, Duo strip or notice change height. The parent reserves this space below the 16:9 board. No height
+is sent to a top-level window, in full screen or with `embed=app`.
+
 In a frame of its own origin, app.html posts `{ type: 'hearthpulse-replay:state', state, error }` to the parent on
 every state change (`state`: `loading`, `ready`, `error`; `error`: the `data-error` kind of the table below, else
 `null`), with the page's own origin as `targetOrigin` (`tellFrame`, `src/app-query.ts`). The site hides the frame on

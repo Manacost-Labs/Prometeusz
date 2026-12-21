@@ -1,6 +1,6 @@
 import './player.css';
 import {
-  hostErrorOf, readAppQuery, readHostMessage, sendHost, tellFrame, tellHost, themeVariables, type CardSide, type CardZone, type HostWindow, type ThemeTokens,
+  hostErrorOf, readAppQuery, readHostMessage, sendHost, tellFrame, tellFrameLayout, tellHost, themeVariables, type CardSide, type CardZone, type HostWindow, type ThemeTokens,
 } from './app-query.ts';
 import { DEFAULT_CARD_IMAGE_BASE } from './mount.ts';
 import { createPlayer } from './player/player.ts';
@@ -68,6 +68,7 @@ const player = createPlayer(host, {
   createScene,
   fetch: (url, init) => fetch(url, init),
   onState: (state, error) => { tellFrame(window, state, error); },
+  onPanelHeight: height => { if (!query.embed) tellFrameLayout(window, height); },
   onStep: (step, turn) => { tellHost(hostWindow, step, turn); },
   onProgress: (loaded, total) => { sendHost(hostWindow, { type: 'hp-replay-progress', loaded, total }); },
   onReady: ({ mode, steps, turns }) => { sendHost(hostWindow, { type: 'hp-replay-ready', mode, steps, turns }); },

@@ -345,10 +345,12 @@ export class Panel {
     this.timeline.setStep(view.step, view.valueText);
     this.turns.setStep(view.step);
     const narrow = view.mode === 'narrow';
-    const where = narrow ? view.whereShort : view.where;
+    const where = view.mode === 'wide' ? view.where : view.whereShort;
     if (this.whereText.textContent !== where) this.whereText.textContent = where;
     // A compact line may be visually hidden. Keep the full turn and phase available to screen readers.
-    this.where.setAttribute('aria-label', `${where} — ${this.t.t('Player.Control.Turns')}`);
+    const label = `${view.where} — ${this.t.t('Player.Control.Turns')}`;
+    if (this.where.getAttribute('aria-label') !== label) this.where.setAttribute('aria-label', label);
+    this.where.title = `${view.where} — ${this.t.t('Player.Control.TurnsTip')}`;
     const tiny = view.whereTiny ?? view.whereShort;
     if (this.whereTiny.textContent !== tiny) this.whereTiny.textContent = tiny;
     this.caption.textContent = narrow ? view.caption.actionNarrow : view.caption.action;
