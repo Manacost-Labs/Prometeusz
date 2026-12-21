@@ -384,6 +384,21 @@ function family(def: MatDef, get: TexGetter): Built {
           vec4 o = clamp(texture2D(map, vUv) * k, 0.0, 1.0); gl_FragColor = vec4(o.rgb, o.a * uFade); }`,
     };
   }
+  if (sh === 'Hero/Particle/Particle Additive Rotate UV') {
+    // The silence's rings (`RingNox1`, P2l): `Particle Additive`'s program with its UV turned about the picture's middle
+    // by `_InitRot` + `_RotSpeed` x the client's shader time (seconds / 20). The runes are in the texture's alpha, the
+    // fade to the half ring's ends in the vertex colour, the strength in `_Color`'s alpha (0 in the material, set by the
+    // spell's FSM: `section.ts`); Blend SrcAlpha, One (shaders.json). Not disassembled: допущение from its properties
+    // (radians). Drawn as the default, without alpha, it was two solid pink bands over the minion's attack.
+    u.spin = { value: new THREE.Vector2(f('_InitRot'), f('_RotSpeed') * 0.05) };
+    return {
+      family: 'additive', uniforms: u,
+      frag: `uniform sampler2D map; uniform vec4 tint; uniform vec2 spin;
+        void main(){ float a = spin.x + (uSimple > 0.5 ? 0.0 : spin.y * time); float c = cos(a); float s = sin(a);
+          vec2 p = mat2(c, s, -s, c) * (vUv - 0.5) + 0.5; vec4 k = vCol * tint * 2.0; k.rgb *= vec3(1.0) + lightBlend * (ambient - vec3(1.0));
+          vec4 o = clamp(texture2D(map, p) * k, 0.0, 1.0); gl_FragColor = vec4(o.rgb, o.a * uFade); }`,
+    };
+  }
   if (sh === 'Custom/UnlitColor') {
     // P2j: out = _Color; Blend One, Zero; ZTest Always, ZWrite On (the frost nova's black disc over the ground).
     return {
