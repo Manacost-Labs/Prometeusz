@@ -57,7 +57,7 @@
   box-sizing: border-box;
 }
 
-/* Board: the largest 16:9 box that fits, the rest stays --hp-stage. */
+/* Board: the largest 16:9 box that fits (a taller one on a phone held upright), the rest stays --hp-stage. */
 .hp-stage {
   position: relative;
   flex: 1 1 auto;

@@ -16,6 +16,7 @@ import { readyTurnsOf, segmentAt, segmentTarget, timelineValueText, turnTarget, 
 import { errorCard, errorView, stateCard, type ErrorAction } from '../ui/states.ts';
 import { PreviewFollow } from '../ui/preview-follow.ts';
 import type { MotionQuery, PlayerShell } from '../shell/settings.ts';
+import { boardSize } from './board-size.ts';
 import { Playback, realClock, type PlaybackState } from './playback.ts';
 import { faster, slower, type Speed } from './speed.ts';
 import { replayView, type ReplayView } from './view.ts';
@@ -750,7 +751,7 @@ class Player {
     this.layout();
   }
 
-  /** The layout mode by the player's own width, and the largest 16:9 board that fits (design.md §Р3). */
+  /** The layout mode by the player's own width, and the largest board that fits (design.md §Р3, `boardSize`). */
   private layout(): void {
     const width = this.root.clientWidth;
     // The full-size toolbar needs room for a turn, an action and the board controls beside transport.
@@ -774,8 +775,11 @@ class Player {
     const stageHeight = flow ? Math.round((stageWidth * 9) / 16) : Math.max(0, this.stage.clientHeight - padT - padB);
     // The lists of the panel open over the board and scroll within its height.
     this.root.style.setProperty('--hp-room', `${stageHeight}px`);
-    const w = Math.floor(Math.min(stageWidth, (stageHeight * 16) / 9));
-    const h = Math.floor((w * 9) / 16);
+    // A phone held upright: a taller canvas with the table larger in it. A computer's narrow window and the app's embed
+    // keep the whole 16:9 frame.
+    const portrait = mode === 'narrow' && this.config.embed !== true
+      && this.doc.defaultView?.matchMedia('(pointer: coarse)').matches === true;
+    const { w, h, visible } = boardSize(stageWidth, stageHeight, portrait);
     this.frameBox.style.width = `${w}px`;
     this.frameBox.style.height = `${h}px`;
     this.frameBox.style.left = `${Math.floor(padL + (stageWidth - w) / 2)}px`;
@@ -787,7 +791,7 @@ class Player {
     const ratio = typeof scene?.setQuality === 'function'
       ? device
       : this.config.shell?.pixelRatio?.(device) ?? Math.min(2, device);
-    if (scene && w > 0 && h > 0) this.safely(() => { scene.resize(w, h, ratio); });
+    if (scene && w > 0 && h > 0) this.safely(() => { scene.resize(w, h, ratio, visible); });
     this.panel?.timeline.layout(this.panel.timeline.element.clientWidth);
     if (this.config.onPanelHeight && this.state === 'ready' && !this.isFullscreen()) {
       // The stage always takes the remainder. Changing the iframe height therefore does not cause a resize loop.
