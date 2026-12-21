@@ -133,6 +133,28 @@ build retained 29 detached player canvases. The combined build retained none, wi
 one worker, 961 nodes and 81 listeners at every checkpoint. The last parsed card tables cost about 9 MB
 of additional JS heap when alternating fixtures. These counters do not measure GPU memory.
 
+#### Interleaved GPU comparison (2026-12-22)
+
+To check the apparent mobile regression above, the same Chromium, GPU, pack and fixtures were used
+with `PROFILE=1`. Every round visited each build in the order below for Duos, then for Constructed.
+The table reports medians of four visits in milliseconds. The tree at `1fb2894` matches `147c7bd`.
+
+| Build | Cold Duos | Cold Constructed | Warm Duos | Warm Constructed |
+| --- | ---: | ---: | ---: | ---: |
+| `cccc1af` | 1347.5 | 1787 | 639.5 | 879 |
+| `97d848e` | 1345.5 | 1773 | 654.5 | 872.5 |
+| `022f0ec` | 1360 | 1754.5 | 672 | 859.5 |
+| `616e2a2` | 1345 | 1843 | 639 | 887.5 |
+| `1fb2894` | 1348.5 | 1765 | 588 | 828.5 |
+| `ab09cb0` | 1274.5 | 1437.5 | 532 | 696.5 |
+
+The large slowdown in the sequential runs did not recur. Another test suite started during profiling.
+Warm Duos ranged from 605 to 942 ms on `cccc1af` and 567 to 715 ms on `1fb2894`.
+Both requested WebGL2 twice. Across the 16 samples per build, the median time reading the renderer
+name on `1fb2894` was 0.3 ms. Median layout and style recalculation times went from 1.9 and 6.3 ms
+to 2.0 and 6.7 ms. The FPS monitor samples only active animations, and the change to the particle
+wait applies only to the low tier. The data do not identify a mobile commit causing a sustained delay.
+
 ## Repeating the checks without game data
 
 Use Node 22. From the repository root, run the following commands with the three Playwright browsers installed.
