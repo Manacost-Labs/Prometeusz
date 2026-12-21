@@ -118,6 +118,18 @@ describe('the tavern actions by the client\'s data (P2g supers)', () => {
 });
 
 describe('premium minions without a separate triple step', () => {
+  it('waits for the old body to vanish before lighting a golden replacement with a new entity id', () => {
+    const game = synthetic(['T 2 10', 'E 2 L PLAY 1 BG31_330 MINION', 'E 4 L HAND 1 BG28_603t SPELL',
+      'M USE 4 2', 'X 4', 'Y 2', 'E 3 L PLAY 1 BG31_330_G MINION']);
+    const tl = new StepScenes(game).timeline(1);
+    const death = tl.tracks.find(t => t.key === 'c2' && t.lane === 'death');
+    if (!death) throw new Error('missing replacement death');
+    const at = death.start + death.dur;
+    expect(sceneAt(tl, at - 1).objects.c3?.alpha ?? 0).toBe(0);
+    expect(sceneAt(tl, at + 100).objects.c3?.summon).toBeGreaterThan(0);
+    expect(fxEvents(tl, game.steps[1] as BgStep, 1).filter(e => e.effect === 'summon.premium').map(e => e.start)).toEqual([at]);
+  });
+
   it('resolves a Discover triple in the hand after the pick and preloads its effects even without PREMIUM', () => {
     const game = synthetic(['T 2 10', 'E 2 L PLAY 1 BG31_330 MINION', 'E 3 L HAND 1 BG31_330 MINION',
       'C DISCOVER BG23_HERO_306p BG31_330,BG28_603t,BG36_345', 'c BG31_330', 'X 2', 'X 3', 'E 5 L HAND 1 BG31_330_G MINION']);

@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { colorOf, curveAt, curveOf, keysOf, mmc, mmg, num } from '../src/fx/curves.ts';
 import { emitterMesh, shapeSample, spawnTimes, prepareSystem, STEP } from '../src/fx/emit.ts';
-import { fxEvents, impactOf, neededEffects, playingAt, type FxAt, type FxEvent, type FxSteps } from '../src/fx/index.ts';
+import { fxEvents, impactOf, neededEffects, playingAt, SceneFx, type FxAt, type FxEvent, type FxSteps } from '../src/fx/index.ts';
 import { readParticles, type CurveData, type EffectData, type MaterialData, type SystemData } from '../src/fx/types.ts';
 import { EffectDef, EffectInstance, LOD_INSTANCES, PARTICLE_BUDGET, ParticleWorld } from '../src/fx/world.ts';
 import { blendOf, mulOf } from '../src/fx/materials.ts';
@@ -356,6 +356,14 @@ describe('tails carried into the next steps, and none in a still step', () => {
     effect: 'x', key: 'k', start, seed: 1, place: { at: [0, 0, 0], yaw: 0, scale: 1 }, board,
   });
   const list: FxEvent[][] = [[ev(100)], [ev(50)], [ev(0, 'tavern')]];
+  it('emits the new card burst once even when three token meshes fly together', () => {
+    const def = new EffectDef('triple.merge', effect([system()]), () => null);
+    const fx = new SceneFx(new Map([[def.key, def]]), { texture: () => null, geometry: () => null });
+    const merge = { ...ev(0, 'tavern'), effect: 'triple.merge' };
+    const bursts = [false, true, true].map(tokenOnly => fx.instance({ ...merge, tokenOnly }));
+    expect(bursts.filter(Boolean)).toHaveLength(1);
+    fx.dispose();
+  });
   const boards = ['combat', 'combat', 'tavern'] as const;
   const steps: FxSteps = { count: 3, events: (i) => list[i] ?? [], duration: () => 1000, board: (i) => boards[i] ?? 'tavern', object: () => undefined };
   const rows: FxAt[] = [];

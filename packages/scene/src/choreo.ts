@@ -858,6 +858,18 @@ export function choreograph(prev: SceneState, step: BgStep, next: SceneState, ct
   const summonStart = afterDeaths ? afterDeath + VIDEO.summonAfterDeath : Math.max(impact, times.enter);
   const hold = afterDeaths ? CLIENT.summonIn - VIDEO.summonAfterDeath : CLIENT.summonIn;
   const afterSummon = summons(b, summonStart, step.frame.phase === 'Combat' || kind === 'Play' ? summoned : [], hold);
+  // A shop effect can replace a normal minion with a newly numbered golden one (Use, not a Play).
+  // Let the old body disappear first. Do not light rows restored at a phase change.
+  if (step.frame.phase === 'Shop' && (kind === 'Use' || kind === 'HeroPower' || kind === 'Trigger')) {
+    for (const key of summoned) {
+      const card = b.after(key);
+      if (card?.side !== 'L' || !card.golden) continue;
+      const at = Math.max(impact, afterDeath);
+      b.enter(key, at, PART.appear, 0, 'appear');
+      b.bump(key, 'summon', at, PART.pulse, 0.7, 'pulse');
+      b.bump(key, 'pop', at, PART.pulse, 0.6, 'pulse');
+    }
+  }
 
   // Neighbours close up after deaths (and open a slot for a summon), or move with the step's action.
   const shiftAt = dead.length > 0 ? afterDeath : summoned.length > 0 ? summonStart : times.shift;

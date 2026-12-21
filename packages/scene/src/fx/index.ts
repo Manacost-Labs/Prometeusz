@@ -217,6 +217,8 @@ export class SceneFx {
 
   /** The instance of an event, built the first time a frame draws it (null for an effect the pack lacks). */
   instance(event: FxEvent): EffectInstance | null {
+    // Both triple.merge emitters belong to NewCardRoot. Other copies carry only their token meshes.
+    if (event.tokenOnly) return null;
     let e = this.instances.get(event);
     if (!e) {
       const def = this.defs.get(event.effect);

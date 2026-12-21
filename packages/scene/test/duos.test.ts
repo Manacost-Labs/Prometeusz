@@ -144,6 +144,17 @@ describe('Duos scene', () => {
     for (const index of [15, 16]) expect(steps.timeline(index).tracks.some(t => t.key.startsWith('c'))).toBe(false);
   });
 
+  it('receives an already golden card without a second triple animation', () => {
+    const replay = replayOf(['HPR5', JSON.stringify({ kind: 'battlegrounds', summary: { mode: 'Duos' }, events: 3 }),
+      'T 2 10', 'M RECEIVE 7', 'E 7 L HAND 1 BG31_330_G MINION PREMIUM=1'].join('\n'));
+    const steps = new StepScenes(replay);
+    const step = replay.steps[1];
+    if (!step) throw new Error('missing transfer');
+    const tl = steps.timeline(1);
+    expect(sceneAt(tl, 250).objects.c7?.golden).toBe(true);
+    expect(fxEvents(tl, step, 1).some(e => e.effect.startsWith('triple.'))).toBe(false);
+  });
+
   it('interrupts a running hit, inspects the other board silently, seeks back and restores the default', async () => {
     const steps = new StepScenes(game);
     const playback = new Playback(steps, false, () => 0);

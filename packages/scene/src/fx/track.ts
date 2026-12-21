@@ -360,7 +360,7 @@ function build(tl: Timeline, step: BgStep, index: number, times: FxTimes): FxEve
     const o = next.objects[tr.key];
     if (o?.kind !== 'minion') continue;
     pulsed.add(tr.key);
-    const gilded = o.golden && prev.objects[tr.key]?.golden === false;
+    const gilded = o.golden && !prev.objects[tr.key]?.golden;
     if (gilded) add('summon.premium', tr.key, tr.start, placeOf(o), { warp: landing(PART.pulse) });
     else add('buff', tr.key, tr.start, placeOf(o), { stopAt: BUFF_LENGTH });
   }
