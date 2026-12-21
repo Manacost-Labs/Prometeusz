@@ -1,6 +1,7 @@
 // The viewer's settings (src/shell/settings.ts): kept in the browser, the system's reduced motion unless chosen.
 import { describe, expect, it } from 'vitest';
 import { texts } from '../src/i18n/index.ts';
+import { replayFile } from '../src/shell/files.ts';
 import { DownloadMeter, sizeText } from '../src/shell/meter.ts';
 import { pixelRatioOf, reducedOf, ViewerSettings } from '../src/shell/settings.ts';
 import { MOTION_KEY, QUALITY_KEY, readMotion, readQuality, writeMotion, writeQuality, type KeyValue } from '../src/storage.ts';
@@ -144,6 +145,16 @@ describe('ViewerSettings', () => {
     expect(panel?.share?.(4)).toBe('?step=4');
     expect(panel?.lang).toBeUndefined();
     expect(panel?.open).toBeUndefined();
+  });
+});
+
+describe('a file from the computer', () => {
+  it('the replay among dropped files: the first .hpr, else the first file', () => {
+    const notes = new File(['x'], 'notes.txt');
+    const game = new File(['x'], 'Game.HPR');
+    expect(replayFile([notes, game])).toBe(game);
+    expect(replayFile([notes])).toBe(notes);
+    expect(replayFile([])).toBeUndefined();
   });
 });
 

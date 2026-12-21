@@ -4,7 +4,8 @@
    One theme. The board itself is the game's art. */
 
 .hp-player,
-.hp-dev {
+.hp-dev,
+.hp-shell {
   --hp-stage: #140d08;
   --hp-panel: #2e160b;
   --hp-panel-raised: #3e271a;
@@ -1282,7 +1283,8 @@
 /* The host's theme (app.html `?bg=…`, `hp-replay-theme`): its tokens (--hpt-*, set on <html>) drive everything outside
    the board; a token not given is Graphite, the app's own. The board stays the game's art. */
 html[data-hp-themed] .hp-app,
-html[data-hp-themed] .hp-player {
+html[data-hp-themed] .hp-player,
+html[data-hp-themed] .hp-shell {
   --hp-stage: var(--hpt-bg, #0d0f12);
   --hp-panel: var(--hpt-surface, #15181d);
   --hp-panel-raised: color-mix(in srgb, var(--hp-panel) 88%, var(--hp-text));

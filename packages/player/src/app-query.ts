@@ -358,6 +358,18 @@ export function momentUrl(href: string, step: number): string {
   return url.href;
 }
 
+/**
+ * app.html in a browser tab of its own: not the app's embed, not a frame of another page (the site), not inside the
+ * app's web view (its bridges). Only such a page offers the start screen, files, its language and the address of the
+ * step on screen; everywhere else the host keeps all of that.
+ */
+export function isStandalone(win: HostWindow, embed: boolean): boolean {
+  if (embed) return false;
+  if (win.parent && (win.parent as unknown) !== win) return false;
+  if (typeof win.chrome?.webview?.postMessage === 'function') return false;
+  return typeof win.external?.invokeCSharpAction !== 'function';
+}
+
 /** A host that only this computer reaches: a link to it is no use to anyone else (the app's own server, a dev page). */
 export function isLoopback(hostname: string): boolean {
   const host = hostname.replace(/^\[|\]$/g, '').toLowerCase();

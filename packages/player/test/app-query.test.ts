@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  browserLang, hostErrorOf, isLoopback, linkSource, momentUrl, readAppQuery, readHostMessage, sendHost, sideOf, tellFrame, tellFrameLayout,
+  browserLang, hostErrorOf, isLoopback, isStandalone, linkSource, momentUrl, readAppQuery, readHostMessage, sendHost, sideOf, tellFrame, tellFrameLayout,
   themeVariables, tellHost, turnStep, zoneOf, type FramedWindow, type HostWindow, type ReadyTurn,
 } from '../src/app-query.ts';
 
@@ -288,5 +288,28 @@ describe('a page of its own: the moment\'s link, a pasted link, the language', (
     expect(browserLang(['en-US', 'ru'])).toBe('en');
     expect(browserLang(['de-DE'])).toBe('en');
     expect(browserLang([])).toBe('ru');
+  });
+});
+
+describe('a page of its own', () => {
+  const origin = { origin: 'http://127.0.0.1:5000' };
+  it('a browser tab: top-level, no bridge of the app, not the embed', () => {
+    const tab: HostWindow = { parent: null, location: origin };
+    const top = { location: origin } as { location: typeof origin; parent?: unknown };
+    top.parent = top;
+    expect(isStandalone(tab, false)).toBe(true);
+    expect(isStandalone(top as HostWindow, false)).toBe(true);
+    expect(isStandalone(tab, true)).toBe(false);
+  });
+
+  it('a frame of the site, the app\'s WebView2 or its Avalonia bridge: the host keeps the page', () => {
+    const framed: HostWindow = { parent: { postMessage: () => undefined }, location: origin };
+    expect(isStandalone(framed, false)).toBe(false);
+    const webview: HostWindow = { parent: null, location: origin, chrome: { webview: { postMessage: () => undefined } } };
+    expect(isStandalone(webview, false)).toBe(false);
+    const avalonia: HostWindow = { parent: null, location: origin, external: { invokeCSharpAction: () => undefined } };
+    expect(isStandalone(avalonia, false)).toBe(false);
+    // A browser's own `window.external` has no bridge.
+    expect(isStandalone({ parent: null, location: origin, external: {} }, false)).toBe(true);
   });
 });

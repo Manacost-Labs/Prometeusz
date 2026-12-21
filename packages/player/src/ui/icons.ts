@@ -1,11 +1,11 @@
 // Material Design Icons (@mdi/js, Apache-2.0): only the paths in use, as inline SVG (no icon font).
 export {
-  mdiAlertCircleOutline, mdiAlertOutline, mdiCardsOutline, mdiChevronDown, mdiChevronLeft, mdiChevronRight, mdiClose,
-  mdiCogOutline, mdiCrosshairs, mdiFileAlertOutline, mdiFileCancelOutline, mdiFileDownloadOutline, mdiFileQuestionOutline,
-  mdiFileUploadOutline, mdiFlagCheckered, mdiFolderOpenOutline, mdiFolderZipOutline, mdiFullscreen, mdiFullscreenExit,
-  mdiHeart, mdiHistory, mdiImageOffOutline, mdiKeyboardOutline, mdiLinkVariant, mdiLinkVariantOff, mdiMonitorOff, mdiPause,
-  mdiPlay, mdiReplay, mdiSkipNext, mdiSkipPrevious, mdiSkull, mdiStepBackward, mdiStepForward, mdiSwordCross, mdiVolumeHigh,
-  mdiVolumeOff, mdiWifiOff,
+  mdiAlertCircleOutline, mdiAlertOutline, mdiArrowLeft, mdiCardsOutline, mdiChevronDown, mdiChevronLeft,
+  mdiChevronRight, mdiClose, mdiCogOutline, mdiCrosshairs, mdiFileAlertOutline, mdiFileCancelOutline,
+  mdiFileDownloadOutline, mdiFileQuestionOutline, mdiFileUploadOutline, mdiFlagCheckered, mdiFolderOpenOutline,
+  mdiFolderZipOutline, mdiFullscreen, mdiFullscreenExit, mdiHeart, mdiHistory, mdiImageOffOutline, mdiKeyboardOutline,
+  mdiLinkVariant, mdiLinkVariantOff, mdiMonitorOff, mdiPause, mdiPlay, mdiReplay, mdiSkipNext, mdiSkipPrevious,
+  mdiSkull, mdiStepBackward, mdiStepForward, mdiSwordCross, mdiVolumeHigh, mdiVolumeOff, mdiWifiOff,
 } from '@mdi/js';
 
 const SVG = 'http://www.w3.org/2000/svg';
