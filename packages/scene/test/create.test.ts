@@ -68,7 +68,7 @@ function fakeView(log: { disposed: boolean[]; uploads: number }, extra: string[]
 }
 
 const kit: SceneDeps['kit'] = () => Promise.resolve({ boards: { tavern: [], combat: [] }, templates: {}, ensure: () => Promise.resolve() });
-const canvas = { addEventListener: () => undefined, removeEventListener: () => undefined } as unknown as HTMLCanvasElement;
+const canvas = { get ownerDocument() { return document; }, addEventListener: () => undefined, removeEventListener: () => undefined } as unknown as HTMLCanvasElement;
 const options = (): SceneOptions & { replay: BgReplay } => ({
   pack: { baseUrl: BASE, manifest: {} }, replay: fixtureReplay('battlegrounds-steps'), lang: 'ru',
   reducedMotion: true, marks: false, cards: null,
@@ -81,7 +81,10 @@ beforeEach(() => {
   const element = (name: string): unknown => (name === 'img'
     ? images.element()
     : { getContext: (kind: string) => (kind.startsWith('webgl') ? { getExtension: () => null } : null), width: 0, height: 0 });
-  vi.stubGlobal('document', { createElement: element, createElementNS: (_ns: string, name: string) => element(name) });
+  vi.stubGlobal('document', {
+    createElement: element, createElementNS: (_ns: string, name: string) => element(name),
+    addEventListener: () => undefined, removeEventListener: () => undefined,
+  });
   vi.stubGlobal('requestAnimationFrame', () => 0);
   vi.stubGlobal('cancelAnimationFrame', () => undefined);
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
@@ -848,6 +851,7 @@ describe('the frame loop off screen, in a hidden page, after a draw that throws,
     });
     const listeners = new Map<string, () => void>();
     const doc = {
+      createElement: (name: string) => document.createElement(name),
       visibilityState: 'visible',
       addEventListener: (k: string, f: () => void) => { listeners.set(k, f); },
       removeEventListener: (k: string) => { listeners.delete(k); },

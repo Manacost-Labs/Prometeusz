@@ -604,14 +604,18 @@ async function loadDigits(pack: PackInfo, loader: THREE.TextureLoader, lang: Lan
   }
 }
 
-/** Probed on a canvas of its own: a context made on the scene's canvas would be the one three.js gets, with the
- * default `alpha: true`, and the multiply shadows (alpha 0) would show the page through. */
-function hasWebGL(): boolean {
+// The player and the scene share a preflight. The real canvas needs its own alpha and antialias settings.
+const webGl2Documents = new WeakSet<Document>();
+
+/** Three requires WebGL 2. A failed probe is retried if the device later releases a context. */
+export function supportsWebGL2(doc: Document): boolean {
+  if (webGl2Documents.has(doc)) return true;
   try {
-    const probe = document.createElement('canvas');
-    const gl = probe.getContext('webgl2') ?? probe.getContext('webgl');
-    gl?.getExtension('WEBGL_lose_context')?.loseContext();
-    return gl !== null;
+    const gl = doc.createElement('canvas').getContext('webgl2');
+    if (!gl) return false;
+    gl.getExtension('WEBGL_lose_context')?.loseContext();
+    webGl2Documents.add(doc);
+    return true;
   } catch {
     return false;
   }
@@ -634,7 +638,7 @@ export interface SceneDeps {
 }
 
 export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions, deps: SceneDeps): Promise<ReplayScene> {
-  if (!hasWebGL()) throw new Error('webgl-unavailable');
+  if (!supportsWebGL2(canvas.ownerDocument)) throw new Error('webgl-unavailable');
   const page = typeof location === 'undefined' ? 'http://localhost/' : location.href;
   const pack = readPack(o.pack.baseUrl, o.pack.manifest, page);
   const events = new SceneEvents();
@@ -1085,10 +1089,9 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
     if (was && !(screen && page)) pacer.pause();
     if (!was && screen && page) redraw();
   };
-  // The tests' canvas has no document (a stub).
-  const doc = canvas.ownerDocument as Document | null | undefined;
-  const onVisibility = (): void => { setShown(onScreen, doc?.visibilityState !== 'hidden'); };
-  doc?.addEventListener('visibilitychange', onVisibility);
+  const doc = canvas.ownerDocument;
+  const onVisibility = (): void => { setShown(onScreen, doc.visibilityState !== 'hidden'); };
+  doc.addEventListener('visibilitychange', onVisibility);
   const seen = typeof IntersectionObserver === 'function'
     ? new IntersectionObserver((entries) => { setShown(entries.at(-1)?.isIntersecting ?? true, pageShown); })
     : null;
@@ -1111,7 +1114,7 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
     waiting?.();
     waiting = null;
     seen?.disconnect();
-    doc?.removeEventListener('visibilitychange', onVisibility);
+    doc.removeEventListener('visibilitychange', onVisibility);
     playback.finish();
     sound.dispose();
     canvas.removeEventListener('webglcontextlost', onLost);

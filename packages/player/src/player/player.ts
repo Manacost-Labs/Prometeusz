@@ -2,7 +2,7 @@ import { texts, type Lang, type TextKey, type Texts } from '../i18n/index.ts';
 import { sideOf, zoneOf, type ReadyTurn } from '../app-query.ts';
 import { loadCards, loadPack, loadStandardCards, loadStandardText, namesOf, prefetchScene, type PackIssue, type PackLoaded } from '../load/pack.ts';
 import { loadReplay, type ErrorKind, type Fetch, type Loaded, type LoadedReplay, type ReplaySource } from '../load/source.ts';
-import { packRenders, PackError, soundsFile, type CardsJson, type CreateScene, type PackRef, type ReplayScene } from '../scene/index.ts';
+import { packRenders, PackError, supportsWebGL2, soundsFile, type CardsJson, type CreateScene, type PackRef, type ReplayScene } from '../scene/index.ts';
 import { readSound, readSpeed, writeSound, writeSpeed, type SoundSetting } from '../storage.ts';
 import { nameResolver, type NameOf } from '../ui/caption.ts';
 import { Panel, type LayoutMode } from '../ui/controls.ts';
@@ -303,6 +303,12 @@ class Player {
     this.loading = { key: 'Player.State.Loading', progress: 0.15 };
     clearTimeout(this.loadingTimer);
     this.loadingTimer = setTimeout(() => { this.showLoading(); }, LOADING_DELAY_MS);
+    // Unsupported devices should reach the table fallback without downloading a replay or its pack.
+    if (!supportsWebGL2(this.doc)) {
+      this.fail('webgl');
+      return;
+    }
+
     const { fetch } = this.config;
     let loaded = 0;
     const tick = (): void => {
@@ -335,11 +341,6 @@ class Player {
     if (run !== this.loadRun) return;
     if (!pack.ok) {
       this.fail('assets', { issue: pack.issue, detail: pack.detail });
-      return;
-    }
-
-    if (!hasWebGl(this.doc)) {
-      this.fail('webgl');
       return;
     }
 
@@ -974,17 +975,4 @@ function newCanvas(doc: Document): HTMLCanvasElement {
   canvas.className = 'hp-canvas';
   canvas.setAttribute('role', 'img');
   return canvas;
-}
-
-/** WebGL can draw here: probed on a canvas of its own, whose context is released at once. */
-function hasWebGl(doc: Document): boolean {
-  try {
-    const probe = doc.createElement('canvas');
-    const gl = probe.getContext('webgl2') ?? probe.getContext('webgl');
-    if (!gl) return false;
-    gl.getExtension('WEBGL_lose_context')?.loseContext();
-    return true;
-  } catch {
-    return false;
-  }
 }

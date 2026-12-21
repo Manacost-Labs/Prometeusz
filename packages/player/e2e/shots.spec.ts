@@ -554,16 +554,21 @@ test.describe('AC13: states', () => {
     expect(requests.some(url => new URL(url).host === 'example.invalid')).toBe(false);
   });
 
-  test('no WebGL', async ({ page }) => {
+  test('WebGL 1 alone skips replay and asset downloads', async ({ page }) => {
+    const requests: string[] = [];
+    page.on('request', request => {
+      if (request.resourceType() === 'fetch') requests.push(request.url());
+    });
     await page.addInitScript(() => {
       const proto = HTMLCanvasElement.prototype as unknown as { getContext: (this: HTMLCanvasElement, ...a: unknown[]) => unknown };
       const original = proto.getContext;
       proto.getContext = function (this: HTMLCanvasElement, ...args: unknown[]) {
-        return typeof args[0] === 'string' && args[0].startsWith('webgl') ? null : original.apply(this, args);
+        return args[0] === 'webgl2' ? null : original.apply(this, args);
       };
     });
     await page.goto(`/?src=${fixture}`);
     await errorCard(page, 'webgl');
+    expect(requests).toEqual([]);
     await shot(page, 'error-webgl.png');
   });
 
