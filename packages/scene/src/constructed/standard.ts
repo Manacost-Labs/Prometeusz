@@ -208,7 +208,7 @@ export function snapshotStandard(frame: CnFrame, ctx: CnContext, std: StdLook): 
   const choice = frame.choice;
   if (choice && frame.kind === 'Choice') {
     choice.options.forEach((id, i) => {
-      const at = discoverAt(i, choice.options.length);
+      const at = discoverAt(i, choice.options.length, ctx.visible);
       const info = std.card(id);
       put({
         ...blank(KEYS.choice(frame.index, i), 'choice', at, cardScale(at, DISCOVER.cardPx) * 2 / STD_CARD_W), side: 'L', cardId: id,
