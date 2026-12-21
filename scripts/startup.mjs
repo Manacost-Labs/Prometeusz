@@ -1,0 +1,124 @@
+// Run from the repository root after building the player. Keep all traffic on loopback.
+import { chromium } from 'playwright';
+import { execFileSync } from 'node:child_process';
+import { createSecureServer } from 'node:http2';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, extname } from 'node:path';
+import { brotliCompressSync } from 'node:zlib';
+import noGame, { watchNoGame } from '../packages/player/e2e/no-game.ts';
+
+const assets = process.env.HP_ASSETS_DIR;
+if (!assets || !existsSync(join(assets, 'current.json'))) throw Error('Set HP_ASSETS_DIR');
+const dir = mkdtempSync(join(tmpdir(), 'player-tls-'));
+function certificate() {
+  try {
+    execFileSync(process.env.OPENSSL || 'openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes',
+      '-keyout', 'key.pem', '-out', 'cert.pem', '-days', '1', '-subj', '/CN=localhost'], { cwd: dir, stdio: 'ignore' });
+    return { key: readFileSync(join(dir, 'key.pem')), cert: readFileSync(join(dir, 'cert.pem')) };
+  } finally { rmSync(dir, { recursive: true }); }
+}
+const types = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/html', '.json': 'application/json' };
+const files = new Map();
+const server = createSecureServer(certificate(), (req, res) => {
+  res.on('error', () => {});
+  const path = req.url.split('?')[0];
+  if (!/^\/[\w./-]+$/.test(path) || path.includes('..')) return res.writeHead(400).end();
+  const file = path.startsWith('/replay-assets/') ? join(assets, path.slice(15))
+    : /^\/synthetic-(duos|constructed)\.hpr$/.test(path) ? join('packages/hpr/test/fixtures', path)
+    : join('packages/player/dist', path);
+  if (!files.has(file)) {
+    const type = types[extname(file)];
+    try {
+      const body = !type ? readFileSync(file) : existsSync(file + '.br') ? readFileSync(file + '.br')
+        : brotliCompressSync(readFileSync(file), { params: { 1: 4 } });
+      files.set(file, { body, headers: {
+        'content-type': type || 'application/octet-stream', ...(type && { 'content-encoding': 'br' }),
+        'cache-control': /current\.json$|\.html$|\.hpr$/.test(path) ? 'no-cache' : 'max-age=3600',
+      } });
+    } catch { return res.writeHead(404).end(); }
+  }
+  const { headers, body } = files.get(file);
+  res.writeHead(200, headers).end(body);
+});
+noGame();
+const browser = await chromium.launch({ channel: 'chromium', args: ['--enable-gpu', '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1'] });
+try {
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  const origin = 'https://127.0.0.1:' + server.address().port;
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 }, reducedMotion: 'reduce', ignoreHTTPSErrors: true });
+  const stop = watchNoGame(page);
+  page.once('close', stop);
+  page.on('pageerror', e => console.error(e));
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('Network.enable');
+  await page.addInitScript(() => {
+    performance.setResourceTimingBufferSize(2000);
+    window.progress = [];
+    if (!location.search.includes('embed=app')) return;
+    window.external.invokeCSharpAction = raw => {
+      const msg = JSON.parse(raw);
+      if (msg.type === 'hp-replay-error') window.failure = msg;
+      if (msg.type === 'hp-replay-step') window.step = msg.step;
+      if (msg.type === 'hp-replay-progress') window.progress.push(Math.round(performance.now()));
+      if (msg.type === 'hp-replay-ready') {
+        window.target = Math.floor(msg.steps * 0.8);
+        requestAnimationFrame(() => requestAnimationFrame(() => { window.first = Math.round(performance.now()); }));
+      }
+    };
+  });
+  const modes = ['duos', 'constructed'];
+  for (const [phase, count] of [['cold', Number(process.env.COLD ?? 4)], ['warm', Number(process.env.WARM ?? 4)]]) {
+    if (!count) continue;
+    const cold = phase === 'cold';
+    await cdp.send('Network.emulateNetworkConditions', { offline: false, latency: cold ? 40 : 0,
+      downloadThroughput: cold ? 6250000 : -1, uploadThroughput: -1 });
+    const samples = { duos: [], constructed: [] };
+    for (let i = cold ? 0 : -1; i < count; i++) for (const mode of modes) {
+      if (cold) await cdp.send('Network.clearBrowserCache');
+      await page.goto(origin + '/app.html?embed=app&lang=ru&cdn=/local/&src=/synthetic-' + mode + '.hpr');
+      await page.waitForFunction(() => window.first || window.failure);
+      const result = await page.evaluate(() => {
+        if (window.failure) throw Error(JSON.stringify(window.failure));
+        const gl = document.querySelector('canvas').getContext('webgl2');
+        const renderer = gl.getParameter(gl.getExtension('WEBGL_debug_renderer_info').UNMASKED_RENDERER_WEBGL);
+        return { renderer, first: window.first, progress: window.progress };
+      });
+      if (i === 0 && mode === 'duos') console.log(browser.version(), result.renderer);
+      if (process.env.SHOTS_DIR && i === 0) await page.screenshot({ path: join(process.env.SHOTS_DIR, phase + '-' + mode + '.png') });
+      await page.evaluate(() => window.hpReplay.message({ type: 'hp-replay-goto', step: window.target }));
+      await page.waitForFunction(() => window.step === window.target);
+      if (cold || i < 0) await page.waitForLoadState('networkidle');
+      if (process.env.TRACE && i === 0) console.log(await page.evaluate(() => performance.getEntriesByType('resource')
+        .map(r => [Math.round(r.startTime), Math.round(r.responseEnd), r.encodedBodySize, r.name.slice(location.origin.length)].join(' ')).join('\n')));
+      if (i < 0) continue;
+      await cdp.send('HeapProfiler.collectGarbage');
+      const heap = Math.round((await cdp.send('Runtime.getHeapUsage')).usedSize / 1e6);
+      console.log(phase, mode, i, result.first, result.progress.join(','), heap, 'MB');
+      samples[mode].push(result.first);
+    }
+    for (const mode of modes) {
+      const sorted = samples[mode].sort((a, b) => a - b);
+      console.log(phase, mode, 'median ms', (sorted[Math.floor(count / 2)] + sorted[Math.ceil(count / 2) - 1]) / 2);
+    }
+  }
+  // Keep the same document, listeners and JS realm alive while replacing the entire player.
+  if (process.env.SOAK) {
+    await cdp.send('Network.emulateNetworkConditions', { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
+    await page.goto(origin + '/app.html?lang=ru&cdn=/local/');
+    for (let i = 1; i <= 60; i++) {
+      const mode = modes[i % 2];
+      await page.setInputFiles('input[type=file]', 'packages/hpr/test/fixtures/synthetic-' + mode + '.hpr');
+      await page.waitForSelector('.hp-player[data-state=ready]');
+      if (i % 10 === 0) {
+        await page.waitForLoadState('networkidle');
+        await cdp.send('HeapProfiler.collectGarbage');
+        console.log('soak', i, Math.round((await cdp.send('Runtime.getHeapUsage')).usedSize / 1e6), 'MB',
+          await cdp.send('Memory.getDOMCounters'), 'canvases', await page.locator('canvas').count(), 'workers', page.workers().length);
+      }
+    }
+  }
+} finally {
+  await browser.close();
+  server.close();
+}
