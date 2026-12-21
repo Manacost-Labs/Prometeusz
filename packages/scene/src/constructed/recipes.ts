@@ -74,6 +74,16 @@ export function handDragon(parts: Part[]): Part[] {
   if (!banner) return parts;
   return parts.map((p) => (p.name.endsWith('/Unique_Ally_Dragon') ? { ...p, mats: p.mats.map(() => banner) } : p));
 }
+/**
+ * The golden location's frame draws from the location's gold atlas (`Card_Location_InPlay_Premium_Mat`, its filigree's
+ * and dragon's). The prefab lists the golden minion's frame for it (`GenFX_Card_InPlay_AllyFrameGold`), whose atlas has
+ * an oval frame where this mesh's UVs lie: black and yellow blotches.
+ */
+export function locationFrame(parts: Part[]): Part[] {
+  const gold = parts.find((p) => p.name.endsWith('/SL_Filagree_Location_InPlay_Mesh'))?.mats[0];
+  if (!gold) return parts;
+  return parts.map((p) => (p.name.endsWith(`${LOCATION_FRAME}/Mesh`) ? { ...p, mats: p.mats.map((m, k) => (k === 1 ? gold : m)) } : p));
+}
 
 /**
  * The rune banner's nodes the hand card never shows: the tutorial's glow (`CardRuneBanner.m_highlight`) and each rune's
@@ -212,7 +222,7 @@ export function stdRecipes(h: Helpers): Record<StdTemplate, Recipe> {
     };
   });
   const location = (key: string, golden: boolean): Recipe => actor(key, (a, _s, l) => ({
-    parts: h.parts(a, l, { show: LOCATION_SHOWN, golden }),
+    parts: locationFrame(h.parts(a, l, { show: LOCATION_SHOWN, golden })),
     anchors: h.anchors(a, { ...TEXTS, [LOCATION_FRAME]: LOCATION_FRAME, ...Object.fromEntries(LOCATION_PIVOTS.map((p) => [p, p])) }),
   }));
   const hand = (kind: (typeof HANDS)[number], premium: boolean): Recipe => actor(`std.hand.${kind}${premium ? '.premium' : ''}`, (a, _s, l) => {
