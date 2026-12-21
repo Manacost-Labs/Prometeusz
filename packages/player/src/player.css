@@ -174,6 +174,30 @@
   transition: width var(--hp-motion-base) var(--hp-ease);
 }
 
+/* While a stage loads, a light runs along the bar: a slow link never looks stuck. */
+.hp-card--loading .hp-progress__fill {
+  background: linear-gradient(90deg, var(--hp-accent) 30%, var(--hp-accent-light) 50%, var(--hp-accent) 70%) 0 0 / 300% 100%;
+  animation: hp-loading-shine 1.6s linear infinite;
+}
+
+@keyframes hp-loading-shine {
+  from { background-position: 100% 0; }
+  to { background-position: -50% 0; }
+}
+
+/* The bytes received so far (src/shell/meter.ts). */
+.hp-card__detail {
+  margin: 8px 0 0;
+  color: var(--hp-muted);
+  font-size: 12px;
+  line-height: 16px;
+  font-variant-numeric: tabular-nums;
+}
+
+.hp-card__detail:empty {
+  display: none;
+}
+
 /* Buttons. */
 .hp-button {
   display: inline-flex;

@@ -4,6 +4,8 @@ import type { ReplaySource } from './load/source.ts';
 import { DEFAULT_ASSETS_BASE, DEFAULT_CARD_IMAGE_BASE } from './mount.ts';
 import { createPlayer, type PlayerHandle } from './player/player.ts';
 import { createScene } from './scene/index.ts';
+import { DownloadMeter } from './shell/meter.ts';
+import { ViewerSettings } from './shell/settings.ts';
 import { readLang, writeLang } from './storage.ts';
 import { icon, mdiFileDownloadOutline, mdiFolderOpenOutline } from './ui/icons.ts';
 
@@ -19,6 +21,9 @@ let lang: Lang = ((): Lang => {
 let source = sourceOf(params);
 let fileName = '';
 let handle: PlayerHandle | undefined;
+const viewer = new ViewerSettings(window);
+viewer.mark(document.documentElement);
+const meter = new DownloadMeter();
 
 const app = document.getElementById('app');
 if (!app) throw new Error('#app is missing');
@@ -169,7 +174,12 @@ function mount(startStep: number): void {
     startStep,
     pickFile: () => { picker.click(); },
     createScene,
-    fetch: (url, init) => fetch(url, init),
+    fetch: meter.wrap((url, init) => fetch(url, init)),
+    onState: state => { if (state === 'loading') meter.reset(); },
+    shell: {
+      ...viewer.shell({ lang: { value: lang, set: switchLang }, open: () => { picker.click(); } }),
+      loading: card => { meter.show(card, texts(lang)); },
+    },
   });
 }
 

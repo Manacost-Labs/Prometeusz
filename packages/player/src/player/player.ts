@@ -636,6 +636,7 @@ class Player {
     card.append(bar);
     this.cover.replaceChildren(card);
     this.setProgress(progress);
+    this.config.shell?.loading?.(card);
   }
 
   /** The stage of loading; the card shows it now or when it appears. */

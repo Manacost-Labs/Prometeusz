@@ -1,5 +1,7 @@
 // The viewer's settings (src/shell/settings.ts): kept in the browser, the system's reduced motion unless chosen.
 import { describe, expect, it } from 'vitest';
+import { texts } from '../src/i18n/index.ts';
+import { DownloadMeter, sizeText } from '../src/shell/meter.ts';
 import { pixelRatioOf, reducedOf, ViewerSettings } from '../src/shell/settings.ts';
 import { MOTION_KEY, QUALITY_KEY, readMotion, readQuality, writeMotion, writeQuality, type KeyValue } from '../src/storage.ts';
 
@@ -142,5 +144,54 @@ describe('ViewerSettings', () => {
     expect(panel?.share?.(4)).toBe('?step=4');
     expect(panel?.lang).toBeUndefined();
     expect(panel?.open).toBeUndefined();
+  });
+});
+
+describe('the bytes the loading card counts', () => {
+  it('in the viewer\'s language', () => {
+    expect(sizeText(texts('ru'), 300)).toBe('1 КБ');
+    expect(sizeText(texts('ru'), 512 * 1024)).toBe('512 КБ');
+    expect(sizeText(texts('ru'), 12.44 * 1024 * 1024)).toBe('12,4 МБ');
+    expect(sizeText(texts('en'), 3 * 1024 * 1024)).toBe('3.0 MB');
+  });
+
+  it('counts a body as it is read and keeps the response as it came', async () => {
+    const meter = new DownloadMeter();
+    const fetcher = meter.wrap(() => Promise.resolve(new Response(new Uint8Array(3000), {
+      status: 200, headers: { 'content-length': '3000', 'x-kind': 'replay' },
+    })));
+    const response = await fetcher('/a.hpr');
+    expect(response.status).toBe(200);
+    expect(response.headers.get('content-length')).toBe('3000');
+    expect(response.headers.get('x-kind')).toBe('replay');
+    expect(meter.loaded).toBe(0);
+    expect((await response.arrayBuffer()).byteLength).toBe(3000);
+    expect(meter.loaded).toBe(3000);
+    meter.reset();
+    expect(meter.loaded).toBe(0);
+  });
+
+  it('leaves a failed or empty response as it is', async () => {
+    const meter = new DownloadMeter();
+    const missing = new Response('no', { status: 404 });
+    expect(await meter.wrap(() => Promise.resolve(missing))('/x')).toBe(missing);
+    const empty = new Response(null, { status: 204 });
+    expect(await meter.wrap(() => Promise.resolve(empty))('/x')).toBe(empty);
+  });
+
+  it('a reader that cancels the body cancels the download', async () => {
+    let cancelled = false;
+    const body = new ReadableStream<Uint8Array>({
+      pull: controller => { controller.enqueue(new Uint8Array(1024)); },
+      cancel: () => { cancelled = true; },
+    });
+    const meter = new DownloadMeter();
+    const response = await meter.wrap(() => Promise.resolve(new Response(body)))('/big.hpr');
+    const reader = response.body?.getReader();
+    await reader?.read();
+    await reader?.cancel();
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(cancelled).toBe(true);
+    expect(meter.loaded).toBeGreaterThan(0);
   });
 });

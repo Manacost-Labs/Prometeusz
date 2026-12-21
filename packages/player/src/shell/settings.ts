@@ -30,6 +30,8 @@ export interface PlayerShell {
   /** Calls `listener` when `pixelRatio` answers otherwise; returns its removal. */
   onDisplay?(listener: () => void): () => void;
   readonly panel?: PanelSettings;
+  /** The loading card as it appears: the page may add a line of its own to it (the bytes received so far). */
+  loading?(card: HTMLElement): void;
 }
 
 /** The scene's pixel ratio: the device's up to 2; high draws at least 1.5 (sharper names and stats); low at 1. */
