@@ -1,6 +1,6 @@
 // The hover preview takes only what the scene answers by the contract, and stands where design.md §П5 puts it.
 import { describe, expect, it } from 'vitest';
-import { isCardPicture, packRenders } from '../src/scene/index.ts';
+import { isCardPicture, manacostRenderUrl, packRenders } from '../src/scene/index.ts';
 import { firstPicture, previewBox, previewSources, validSpot, type Picture } from '../src/ui/preview.ts';
 
 describe('what the scene answered', () => {
@@ -56,24 +56,31 @@ describe('where the picture comes from (P2c)', () => {
   const manifest = { renders: { pattern: 'renders/{lang}/{cardId}.webp', missing: { ru: ['BG_NONE', 'BG_BLANK'], en: [] }, cdnPlaceholder: ['BG_BLANK'] } };
   const pack = { baseUrl: '/replay-assets/37.2.0.258741/', renders: packRenders(manifest) };
 
-  it("the pack's render in the interface language first, the CDN after it", () => {
-    expect(previewSources('BG21_001', pack, 'ru', cdn)).toEqual([
-      '/replay-assets/37.2.0.258741/renders/ru/BG21_001.webp', `${cdn}BG21_001/full.webp`]);
-    expect(previewSources('BG21_001', pack, 'en', cdn)[0]).toBe('/replay-assets/37.2.0.258741/renders/en/BG21_001.webp');
+  it.each([[1, 'golden'], [2, 'diamond'], [3, 'signature']] as const)('uses finish %i before trying the normal card', (premium, variant) => {
+    expect(previewSources('EX1_116', pack, 'ru', cdn, premium).slice(0, 2)).toEqual([
+      `https://api.hs-manacost.ru/v1/renders/EX1_116/${variant}_512.webp`,
+      'https://api.hs-manacost.ru/v1/renders/EX1_116/normal_512.webp',
+    ]);
   });
 
-  it('only the CDN for a card the pack lacks, a pack without renders or a render pattern out of the pack', () => {
+  it("the API face first, then the pack in the interface language and CDN", () => {
+    expect(previewSources('BG21_001', pack, 'ru', cdn)).toEqual([
+      manacostRenderUrl('BG21_001'), '/replay-assets/37.2.0.258741/renders/ru/BG21_001.webp', `${cdn}BG21_001/full.webp`]);
+    expect(previewSources('BG21_001', pack, 'en', cdn)[1]).toBe('/replay-assets/37.2.0.258741/renders/en/BG21_001.webp');
+  });
+
+  it('the API and CDN for a card the pack lacks, a pack without renders or a render pattern out of the pack', () => {
     const external = { ...pack, renders: pack.renders && { ...pack.renders, api: new Set(['BG_NONE']) } };
     expect(previewSources('BG_NONE', external, 'ru', '/own/')).toEqual(['/own/BG_NONE/full.webp']);
-    expect(previewSources('BG_NONE', pack, 'ru', cdn)).toEqual([`${cdn}BG_NONE/full.webp`]);
-    expect(previewSources('BG21_001', { ...pack, renders: packRenders({}) }, 'ru', cdn)).toEqual([`${cdn}BG21_001/full.webp`]);
+    expect(previewSources('BG_NONE', pack, 'ru', cdn)).toEqual([manacostRenderUrl('BG_NONE'), `${cdn}BG_NONE/full.webp`]);
+    expect(previewSources('BG21_001', { ...pack, renders: packRenders({}) }, 'ru', cdn)).toEqual([manacostRenderUrl('BG21_001'), `${cdn}BG21_001/full.webp`]);
     const outside = packRenders({ renders: { pattern: 'https://example.org/{lang}/{cardId}.webp' } });
     expect(outside).toBeNull();
   });
 
-  it('no source for a card the CDN has only a placeholder for: no preview, no request (QA P2c Q3)', () => {
-    expect(previewSources('BG_BLANK', pack, 'ru', cdn)).toEqual([]);
-    expect(previewSources('BG_BLANK', pack, 'en', cdn)).toEqual(['/replay-assets/37.2.0.258741/renders/en/BG_BLANK.webp']);
+  it('skip the CDN placeholder while retaining the API', () => {
+    expect(previewSources('BG_BLANK', pack, 'ru', cdn)).toEqual([manacostRenderUrl('BG_BLANK')]);
+    expect(previewSources('BG_BLANK', pack, 'en', cdn)).toEqual([manacostRenderUrl('BG_BLANK'), '/replay-assets/37.2.0.258741/renders/en/BG_BLANK.webp']);
   });
 
   it("the preview takes the picture's own proportions: a pack render is 512×776", () => {

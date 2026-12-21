@@ -471,7 +471,7 @@ class Player {
     const unknown = { baseUrl: pack.baseUrl, renders: null };
     const known = (cardId: string): boolean => !view.constructed || rendered(cardId);
     this.preview = new HoverPreview(this.doc, this.root, this.canvas, scene,
-      cardId => previewSources(cardId, known(cardId) ? renders : unknown, this.config.lang, this.config.cardImageBase),
+      (cardId, premium) => previewSources(cardId, known(cardId) ? renders : unknown, this.config.lang, this.config.cardImageBase, premium),
       this.config.cardImageBase, this.config.lang);
     if (loaded.replay.kind !== 'constructed' && scene.duos) {
       this.duos = new DuosStrip(this.frameBox, this.root, {

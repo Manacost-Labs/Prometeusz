@@ -1,5 +1,5 @@
 import type { Lang } from '../i18n/index.ts';
-import { CARD_IMAGE_BASE, isCardPicture, manacostRenderUrl, renderFile, type CardSpot, type PackRenders, type ReplayScene } from '../scene/index.ts';
+import { CARD_IMAGE_BASE, isCardPicture, renderUrls, type CardSpot, type PackRenders, type ReplayScene } from '../scene/index.ts';
 import { hasRenderGems, paintStats, statMarks } from './preview-stats.ts';
 
 // The full card on hover (design.md §П5): a DOM <img> of the card's render next to the object, mouse only. The render
@@ -16,18 +16,10 @@ const MARGIN = 8;
 const RATIO = 558 / 404;
 const CARD_ID = /^[A-Za-z0-9_]{1,64}$/;
 
-/**
- * Where the preview's picture comes from, in order: the pack's render in the interface language, the Manacost API's
- * for a card the pack lists it has (`renders.api`), then the CDN; not the CDN for a card it has only a placeholder for
- * (`renders.cdnPlaceholder`).
- */
+/** Match the face on the table, including its recorded finish. */
 export function previewSources(cardId: string, pack: { baseUrl: string; renders: PackRenders | null }, lang: Lang,
-  cardImageBase: string): string[] {
-  const file = pack.renders ? renderFile(pack.renders, cardId, lang) : null;
-  const custom = cardImageBase !== CARD_IMAGE_BASE;
-  const cdn = !custom && pack.renders?.cdnPlaceholder.has(cardId) ? [] : [`${cardImageBase}${cardId}/full.webp`];
-  const api = !custom && !file && pack.renders?.api?.has(cardId) ? [manacostRenderUrl(cardId)] : [];
-  return file ? [`${pack.baseUrl}${file}`, ...cdn] : [...api, ...cdn];
+  cardImageBase: string, premium = 0): string[] {
+  return renderUrls({ base: pack.baseUrl, renders: pack.renders, cardImageBase }, cardId, lang, premium, true);
 }
 
 /** What the preview needs of an `<img>`. */
@@ -73,8 +65,9 @@ export function validSpot(spot: unknown): CardSpot | null {
 
 /** What a preview shows: the card, and its live stats when they are not as printed (two copies differ by them). */
 export function previewKey(spot: CardSpot): string {
+  const id = spot.premium ? `${spot.cardId}|${String(spot.premium)}` : spot.cardId;
   const s = spot.stats;
-  return s ? `${spot.cardId}|${String(s.attack)}:${s.attackTone}|${String(s.health)}:${s.healthTone}` : spot.cardId;
+  return s ? `${id}|${String(s.attack)}:${s.attackTone}|${String(s.health)}:${s.healthTone}` : id;
 }
 
 /**
@@ -110,12 +103,12 @@ export class HoverPreview {
   private readonly canvas: HTMLCanvasElement;
   private readonly scene: ReplayScene;
   /** The picture's URLs for a card id, tried in order (`previewSources`). */
-  private readonly sources: (cardId: string) => string[];
+  private readonly sources: (cardId: string, premium?: number) => string[];
   /** The CDN's base as the host configured it: its bare art is told apart by it (QA P2c Q4). */
   private readonly cardImageBase: string;
 
   constructor(doc: Document, layer: HTMLElement, canvas: HTMLCanvasElement, scene: ReplayScene,
-    sources: (cardId: string) => string[], cardImageBase: string = CARD_IMAGE_BASE, lang: 'ru' | 'en' = 'ru') {
+    sources: (cardId: string, premium?: number) => string[], cardImageBase: string = CARD_IMAGE_BASE, lang: 'ru' | 'en' = 'ru') {
     this.doc = doc;
     this.lang = lang;
     this.layer = layer;
@@ -188,7 +181,7 @@ export class HoverPreview {
 
   private async show(pick: CardSpot): Promise<void> {
     const key = previewKey(pick);
-    const img = await firstPicture(this.sources(pick.cardId), src => this.image(src),
+    const img = await firstPicture(this.sources(pick.cardId, pick.premium), src => this.image(src),
       (src, picture) => isCardPicture(src, picture.naturalWidth, picture.naturalHeight, this.cardImageBase),
       DECODE_MS, () => this.wanted === key);
     const stats = img ? await this.stats(pick, img) : null;

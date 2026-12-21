@@ -57,6 +57,7 @@ export interface Obj {
   /** Tavern tier shown on the object (leaderboard tile, Bob's tier badge). */
   tier: number;
   golden: boolean;
+  premium: number;
   taunt: boolean;
   /** Divine shield: 1 whole, 0 none; between, the shield is popping. */
   shield: number;
@@ -169,7 +170,7 @@ export type NumProp =
   | 'x' | 'y' | 'z' | 'scale' | 'rot' | 'tilt' | 'roll' | 'alpha' | 'lift' | 'pop' | 'flash' | 'dissolve' | 'shield'
   | 'splat' | 'summon' | 'hurt' | 'outline' | 'sheath';
 export type StepProp =
-  | 'kind' | 'attack' | 'health' | 'armor' | 'attackTone' | 'healthTone' | 'golden' | 'taunt' | 'reborn'
+  | 'kind' | 'attack' | 'health' | 'armor' | 'attackTone' | 'healthTone' | 'golden' | 'premium' | 'taunt' | 'reborn'
   | 'poisonous' | 'venomous' | 'windfury' | 'stealth' | 'frozen' | 'deathrattle' | 'used' | 'splatValue' | 'tier'
   | 'cardId' | 'opponent' | 'rank' | 'ours' | 'fighting' | 'maxHealth' | 'immune' | 'silenced' | 'dormant' | 'lifesteal' | 'elusive' | 'enraged' | 'asleep';
 export type GlobalProp = 'board' | 'gold' | 'maxGold' | 'tier' | 'place' | 'phase' | 'glow' | 'crater';
@@ -179,7 +180,7 @@ export const NUM_PROPS: readonly NumProp[] = [
   'summon', 'hurt', 'outline', 'sheath',
 ];
 export const STEP_PROPS: readonly StepProp[] = [
-  'kind', 'attack', 'health', 'armor', 'attackTone', 'healthTone', 'golden', 'taunt', 'reborn', 'poisonous',
+  'kind', 'attack', 'health', 'armor', 'attackTone', 'healthTone', 'golden', 'premium', 'taunt', 'reborn', 'poisonous',
   'venomous', 'windfury', 'stealth', 'frozen', 'deathrattle', 'used', 'splatValue', 'tier', 'cardId', 'opponent',
   'rank', 'ours', 'fighting', 'maxHealth', 'immune', 'silenced', 'dormant', 'lifesteal', 'elusive', 'enraged', 'asleep',
 ];

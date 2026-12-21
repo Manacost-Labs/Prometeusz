@@ -67,6 +67,7 @@ export interface FrameBox { x: number; y: number; w: number; h: number; ratio: n
  * none (`previewHero`).
  */
 export interface CardSpot {
+  premium?: number;
   cardId: string; left: number; top: number; width: number; height: number; hero: boolean;
   /** What the card is on the table and whose (the player tells the app's page: `hp-replay-card`). */
   kind?: ObjKind;
@@ -125,6 +126,7 @@ export function cardAt(
   const stats = cardStats(o);
   return {
     hero: isHeroCard(o),
+    ...(o.premium && { premium: o.premium }),
     cardId: o.golden ? goldenOf(o.cardId) : o.cardId,
     kind: o.kind,
     side: o.side,

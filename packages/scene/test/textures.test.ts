@@ -112,31 +112,31 @@ describe('preloading the next steps (AC14)', () => {
     expect(new Set(stub.requested)).toEqual(expected);
   });
 
-  it('portraits and hand cards come from the pack, in the interface language (P2c)', () => {
+  it('hand cards preload the Manacost render in either interface language', () => {
     const i = replay.steps.findIndex((s) => s.frame.cards.some((c) => c.zone === 'HAND'));
     const hand = replay.steps[i]?.frame.cards.find((c) => c.zone === 'HAND');
     const id = hand?.golden ? golden(hand.cardId) : hand?.cardId ?? '';
     const urls = textureUrls(steps.snapshot(i), pack, golden, 'ru');
-    expect(urls).toContain(`http://localhost/replay-assets/build/renders/ru/${id}.webp`);
+    expect(urls).toContain(manacostRenderUrl(id));
     expect(urls).toContain(artUrl(pack, 'TB_BaconShopBob'));
-    expect(urls.every((u) => new URL(u).host === 'localhost')).toBe(true);
-    expect(textureUrls(steps.snapshot(i), pack, golden, 'en')).toContain(`http://localhost/replay-assets/build/renders/en/${id}.webp`);
+    expect(urls.every((u) => ['localhost', 'api.hs-manacost.ru'].includes(new URL(u).host))).toBe(true);
+    expect(textureUrls(steps.snapshot(i), pack, golden, 'en')).toContain(manacostRenderUrl(id));
   });
 
   it('the CDN is the fallback: a render the pack lists as missing, a pack built without renders', () => {
-    expect(renderUrls(pack, 'BG_OTHER', 'ru')).toEqual(['http://localhost/replay-assets/build/renders/ru/BG_OTHER.webp', cdnRenderUrl('BG_OTHER')]);
-    expect(renderUrls(pack, 'BG_NO_RENDER', 'ru')).toEqual([cdnRenderUrl('BG_NO_RENDER')]);
-    expect(renderUrls(pack, 'BG_NO_RENDER', 'en')[0]).toBe('http://localhost/replay-assets/build/renders/en/BG_NO_RENDER.webp');
-    expect(renderUrls({ ...pack, renders: null }, 'BG_OTHER', 'ru')).toEqual([cdnRenderUrl('BG_OTHER')]);
+    expect(renderUrls(pack, 'BG_OTHER', 'ru')).toEqual([manacostRenderUrl('BG_OTHER'), 'http://localhost/replay-assets/build/renders/ru/BG_OTHER.webp', cdnRenderUrl('BG_OTHER')]);
+    expect(renderUrls(pack, 'BG_NO_RENDER', 'ru')).toEqual([manacostRenderUrl('BG_NO_RENDER'), cdnRenderUrl('BG_NO_RENDER')]);
+    expect(renderUrls(pack, 'BG_NO_RENDER', 'en')[1]).toBe('http://localhost/replay-assets/build/renders/en/BG_NO_RENDER.webp');
+    expect(renderUrls({ ...pack, renders: null }, 'BG_OTHER', 'ru')).toEqual([manacostRenderUrl('BG_OTHER'), cdnRenderUrl('BG_OTHER')]);
     expect(cdnRenderUrl('BG_OTHER')).toBe('https://cdn.hearthpulse.net/api/card-image/BG_OTHER/thumb.webp');
   });
 
-  it('the Manacost API draws the missing cards the pack lists it has, before the CDN; none in an older pack', () => {
+  it('the API is first even with a pack manifest that lists only some renders', () => {
     const withApi = { ...pack, renders: { ...(pack.renders as PackRenders), api: new Set(['BG_NO_RENDER', 'BG_PLACEHOLDER', 'TB_BaconUps_080', 'BG_OTHER']) } };
     expect(renderUrls(withApi, 'BG_NO_RENDER', 'ru')).toEqual([manacostRenderUrl('BG_NO_RENDER'), cdnRenderUrl('BG_NO_RENDER')]);
     expect(renderUrls(withApi, 'BG_PLACEHOLDER', 'ru')).toEqual([manacostRenderUrl('BG_PLACEHOLDER')]);
-    // The pack's own render comes first and alone with the CDN: the API is not asked for a card the pack has.
-    expect(renderUrls(withApi, 'BG_OTHER', 'ru')).toEqual(['http://localhost/replay-assets/build/renders/ru/BG_OTHER.webp', cdnRenderUrl('BG_OTHER')]);
+    // Keep both offline and legacy fallbacks.
+    expect(renderUrls(withApi, 'BG_OTHER', 'ru')).toEqual([manacostRenderUrl('BG_OTHER'), 'http://localhost/replay-assets/build/renders/ru/BG_OTHER.webp', cdnRenderUrl('BG_OTHER')]);
     expect(manacostRenderUrl('BG_NO_RENDER')).toBe('https://api.hs-manacost.ru/v1/renders/BG_NO_RENDER/normal_512.webp');
     expect(manacostRenderUrl('TB_BaconUps_080')).toBe('https://api.hs-manacost.ru/v1/renders/TB_BaconUps_080/golden_512.webp');
     expect(manacostRenderUrl('BG19_010_G')).toBe('https://api.hs-manacost.ru/v1/renders/BG19_010_G/golden_512.webp');
@@ -145,11 +145,11 @@ describe('preloading the next steps (AC14)', () => {
       .toEqual(new Set(['BG_A']));
   });
 
-  it('a card the CDN has only a placeholder for gets no CDN address: the stand-in at once (QA P2c Q3)', () => {
-    expect(renderUrls(pack, 'BG_PLACEHOLDER', 'ru')).toEqual([]);
+  it('a card the CDN has only a placeholder for gets no CDN address (QA P2c Q3)', () => {
+    expect(renderUrls(pack, 'BG_PLACEHOLDER', 'ru')).toEqual([manacostRenderUrl('BG_PLACEHOLDER')]);
     const placeholderOnly = { pattern: 'renders/{lang}/{cardId}.webp', missing: { ru: new Set<string>(), en: new Set<string>() }, cdnPlaceholder: new Set(['BG_PLACEHOLDER']) };
     expect(renderUrls({ ...pack, renders: placeholderOnly }, 'BG_PLACEHOLDER', 'ru'))
-      .toEqual(['http://localhost/replay-assets/build/renders/ru/BG_PLACEHOLDER.webp']);
+      .toEqual([manacostRenderUrl('BG_PLACEHOLDER'), 'http://localhost/replay-assets/build/renders/ru/BG_PLACEHOLDER.webp']);
     expect(textureUrls(steps.snapshot(1), pack, golden, 'ru').some((u) => u.includes('BG_PLACEHOLDER'))).toBe(false);
   });
 
@@ -199,8 +199,8 @@ describe('a Battlegrounds card gone from the game since the replay (no 404, revi
   const read = retiredOut(pack, (id) => known.has(id));
 
   it('its render and a Battlegrounds-only portrait come from the CDN; a collectible card keeps its portrait', () => {
-    expect(renderUrls(read, 'BGS_019', 'ru')).toEqual([cdnRenderUrl('BGS_019')]);
-    expect(renderUrls(read, 'AT_121', 'ru')).toEqual([cdnRenderUrl('AT_121')]);
+    expect(renderUrls(read, 'BGS_019', 'ru')).toEqual([manacostRenderUrl('BGS_019'), cdnRenderUrl('BGS_019')]);
+    expect(renderUrls(read, 'AT_121', 'ru')).toEqual([manacostRenderUrl('AT_121'), cdnRenderUrl('AT_121')]);
     expect(read.artMissing.has('BGS_019')).toBe(false);
     expect(read.artOf?.('BGS_019')).toBe(`${cdnRenderUrl('BGS_019')}${ART_MARK}MINION`);
     expect(read.artOf?.('AT_121')).toBe(artUrl(pack, 'AT_121'));
@@ -222,9 +222,9 @@ describe('a Battlegrounds card gone from the game since the replay (no 404, revi
   });
 
   it('a card the pack knows (or names by an alias) is asked of the pack as before', () => {
-    expect(renderUrls(read, 'BG_KNOWN', 'ru')[0]).toBe('http://localhost/replay-assets/build/renders/ru/BG_KNOWN.webp');
+    expect(renderUrls(read, 'BG_KNOWN', 'ru')[1]).toBe('http://localhost/replay-assets/build/renders/ru/BG_KNOWN.webp');
     expect(read.artMissing.has('TB_BaconUps_001') || read.artMissing.has('BG_ALIAS')).toBe(false);
     // An alias is a portrait's file: the card still has no render in the pack.
-    expect(renderUrls(read, 'BG_ALIAS', 'ru')).toEqual([cdnRenderUrl('BG_ALIAS')]);
+    expect(renderUrls(read, 'BG_ALIAS', 'ru')).toEqual([manacostRenderUrl('BG_ALIAS'), cdnRenderUrl('BG_ALIAS')]);
   });
 });

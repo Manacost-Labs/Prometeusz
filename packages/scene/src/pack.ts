@@ -341,7 +341,7 @@ export const RENDER_TEXTURE_WIDTH = 360;
  * failed load. Pictures from elsewhere (the pack) always count.
  */
 export function isCardPicture(url: string, width: number, height: number, cdnBase: string = CARD_IMAGE_BASE): boolean {
-  return !url.startsWith(cdnBase) || (width > 0 && height / width >= 1.2);
+  return (!url.startsWith(cdnBase) && !url.startsWith(MANACOST_RENDER_BASE)) || (width > 0 && height / width >= 1.2);
 }
 
 /** A custom host supplies thumbnail and hover pictures itself. The manifest cannot redirect its requests. */
@@ -366,21 +366,25 @@ export const MANACOST_RENDER_BASE = 'https://api.hs-manacost.ru/v1/renders/';
  * A card's render of the Manacost API, 512 px wide (the scene decodes it to `RENDER_TEXTURE_WIDTH`): the golden one for
  * a golden Battlegrounds card (`…_G`, `TB_BaconUps_…`; the API keeps it under the golden card's id), else the normal one.
  */
-export function manacostRenderUrl(cardId: string, size: '512' | 'full' = '512'): string {
-  const kind = /_G$|^TB_BaconUps_/.test(cardId) ? 'golden' : 'normal';
+export function manacostRenderUrl(cardId: string, size: '512' | 'full' = '512', premium = 0): string {
+  const kind = premium === 3 ? 'signature' : premium === 2 ? 'diamond'
+    : premium === 1 || /_G$|^TB_BaconUps_/.test(cardId) ? 'golden' : 'normal';
   return `${MANACOST_RENDER_BASE}${encodeURIComponent(cardId)}/${kind}${size === 'full' ? '' : `_${size}`}.webp`;
 }
 
-/**
- * Where the whole card of the hand, the choice and tavern spells comes from, in order: the pack's render in the
- * interface language (P2c), the Manacost API's for a card the pack lists the API has (`renders.api`; Russian, as the
- * CDN's), then the site's CDN. A card the pack lists as missing skips the first; one the CDN has only a placeholder for
- * skips the last; none of them: no source, the stand-in at once.
- */
-export function renderUrls(pack: RenderPack, cardId: string, lang: Lang): string[] {
+/** The same sources for the table, zoom and Duos transfers. Explicit private hosts stay private. */
+export function renderUrls(pack: RenderPack, cardId: string, lang: Lang, premium = 0, zoom = false): string[] {
   const custom = pack.cardImageBase && pack.cardImageBase !== CARD_IMAGE_BASE;
-  const cdn = !custom && pack.renders?.cdnPlaceholder.has(cardId) ? [] : [cdnRenderUrl(cardId, pack.cardImageBase)];
   const file = pack.renders ? renderFile(pack.renders, cardId, lang) : null;
-  const api = !custom && !file && pack.renders?.api?.has(cardId) ? [manacostRenderUrl(cardId)] : [];
-  return file ? [new URL(file, pack.base).href, ...cdn] : [...api, ...cdn];
+  const urls = new Set<string>();
+  if (!custom) {
+    urls.add(manacostRenderUrl(cardId, '512', premium));
+    if (premium) urls.add(manacostRenderUrl(cardId));
+  }
+  if (file) urls.add(zoom ? pack.base + file : new URL(file, pack.base).href);
+  if (custom || !pack.renders?.cdnPlaceholder.has(cardId)) {
+    const cdn = cdnRenderUrl(cardId, pack.cardImageBase);
+    urls.add(zoom ? cdn.replace(/thumb\.webp$/, 'full.webp') : cdn);
+  }
+  return [...urls];
 }

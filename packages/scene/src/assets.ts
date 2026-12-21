@@ -166,7 +166,7 @@ export interface CardHooks<T> {
   cache: TextureCache<T>;
   artUrl: (cardId: string) => string;
   /** Where a card's render may come from, in order (the pack, then the site's CDN); the next is asked when one fails. */
-  renderUrls: (cardId: string) => readonly string[];
+  renderUrls: (cardId: string, premium: number) => readonly string[];
   /** The pack has no art for these cards: not asked for. */
   artMissing: ReadonlySet<string>;
   /** Only request a portrait after a failed hand render if the pack can serve it locally. */
@@ -208,14 +208,20 @@ export class CardTextures<T> {
     return this.texture(this.url('a', cardId, this.hooks.artUrl), cardId, false);
   }
 
-  render(cardId: string): T {
+  render(cardId: string, premium = 0): T {
     if (!cardId) return this.slot(true);
     if (!validCardId(cardId)) return this.missing(cardId, true);
-    let chain = this.renderChains.get(cardId);
-    if (chain === undefined) this.renderChains.set(cardId, (chain = this.hooks.renderUrls(cardId)));
+    const key = `${cardId}|${String(premium)}`;
+    let chain = this.renderChains.get(key);
+    if (chain === undefined) this.renderChains.set(key, (chain = this.hooks.renderUrls(cardId, premium)));
     const url = chain.find((u) => !this.hooks.cache.hasFailed(u));
     if (url === undefined) return this.missing(cardId, true);
     return this.texture(url, cardId, true, url === chain[chain.length - 1]);
+  }
+
+  renderFailed(cardId: string, premium: number): boolean {
+    const chain = this.renderChains.get(`${cardId}|${String(premium)}`);
+    return !!chain && chain.every((url) => this.hooks.cache.hasFailed(url));
   }
 
   /**

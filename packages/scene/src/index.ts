@@ -21,7 +21,7 @@ export type { Obj, ObjKind, SceneState, Tone } from './model.ts';
 export { CLIENT, KIND_MS, PART, PAUSE } from './timings.ts';
 export { project } from './layout.ts';
 export { TextureCache } from './textures.ts';
-export { CARD_IMAGE_BASE, compressedMeshPack, inPack, isCardPicture, manacostRenderUrl, MANACOST_RENDER_BASE, packRenders, PackError, renderFile } from './pack.ts';
+export { CARD_IMAGE_BASE, compressedMeshPack, inPack, isCardPicture, manacostRenderUrl, MANACOST_RENDER_BASE, packRenders, PackError, renderUrls, renderFile } from './pack.ts';
 export type { PackRenders } from './pack.ts';
 export { cardAt, cardStats, objectAt } from './hit.ts';
 export type { CardSpot, CardStats, FrameBox } from './hit.ts';
