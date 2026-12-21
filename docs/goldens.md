@@ -6,8 +6,8 @@ One command shoots 66 scenes of the player and shows the ones that look differen
 npm run -w @hearthpulse/player goldens -- check
 ```
 
-A run takes about 75 s on the Mac mini (M4), two scenes at a time. Unit tests cannot see a shader that does not compile or a frame that is
-not drawn; this can.
+A run takes about 75 s on the Mac mini (M4), two scenes at a time. Unit tests cannot see a shader that does not compile
+or a frame that is not drawn; this can.
 
 | Command | What it does | Exit code |
 |---|---|---|
