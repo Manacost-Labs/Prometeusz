@@ -113,3 +113,63 @@ for (const [name, size] of [['no strip under the board', { width: 393, height: 4
     });
   });
 }
+
+/** The open list of turns: the texts cut short, whether it stands in the window, and the focused turns the head covers. */
+async function turnList(page: Page): Promise<{ cut: string[]; inside: boolean; covered: string[]; width: number }> {
+  await page.locator('.hp-where').click();
+  const list = page.locator('.hp-turns');
+  await expect(list).toBeVisible();
+  const seen = await list.evaluate(el => {
+    const r = el.getBoundingClientRect();
+    return { cut: [...el.querySelectorAll<HTMLElement>('.hp-turns__name, .hp-turns__opponent, .hp-turns__result')]
+      .filter(t => t.scrollWidth > t.clientWidth + 1 && t.clientWidth > 0).map(t => t.textContent),
+    inside: r.left >= 0 && r.right <= innerWidth && r.top >= 0, width: r.width };
+  });
+  const covered: string[] = [];
+  const turns = await page.locator('.hp-turns__item').count();
+  for (const key of ['ArrowDown', 'ArrowUp']) {
+    for (let i = 0; i < turns; i++) {
+      await page.keyboard.press(key);
+      const under = await page.evaluate(() => {
+        const at = document.activeElement?.getBoundingClientRect();
+        const head = document.querySelector('.hp-turns .hp-popover__head')?.getBoundingClientRect();
+        return at && head && at.top < head.bottom - 1 ? document.activeElement?.textContent ?? '' : null;
+      });
+      if (under !== null) covered.push(under);
+    }
+  }
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.hp-where')).toBeFocused();
+  return { ...seen, covered };
+}
+
+for (const [game, query] of [['constructed', '?constructed'], ['constructed, English', '?constructed&en'], ['duos', '?']] as const) {
+  test(`${game}: the list of turns cuts nothing on a computer and a phone`, async ({ page, browser }) => {
+    for (const width of [1920, 1280, 1000, 700]) {
+      await page.setViewportSize({ width, height: 800 });
+      await page.goto(`/e2e/controls.html${query}`);
+      await ready(page);
+      const seen = await turnList(page);
+      expect(seen, String(width)).toMatchObject({ cut: [], inside: true, covered: [] });
+      expect(seen.width).toBeLessThanOrEqual(760);
+    }
+    for (const size of [...portrait, { width: 734, height: 343 }]) {
+      await onPhone(browser, size, `/e2e/controls.html${query}`, async phone => {
+        await ready(phone);
+        expect(await turnList(phone), String(size.width)).toMatchObject({ cut: [], inside: true, covered: [] });
+        await phone.locator('.hp-where').click();
+        const heights = await phone.locator('.hp-turns button').evaluateAll(list => list.map(b => (b as HTMLElement).offsetHeight));
+        expect(Math.min(...heights)).toBeGreaterThanOrEqual(44);
+      });
+    }
+  });
+}
+
+test('the app\'s embed keeps its list of turns: 460 px, one line a turn', async ({ page }) => {
+  await page.setViewportSize({ width: 1400, height: 900 });
+  await page.goto('/e2e/controls.html?constructed&embed');
+  await ready(page);
+  await page.locator('.hp-where').click();
+  expect((await page.locator('.hp-turns').boundingBox())?.width).toBe(460);
+  await expect(page.locator('.hp-turns__opponent').first()).toHaveCSS('white-space', 'nowrap');
+});

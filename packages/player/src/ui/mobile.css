@@ -233,6 +233,44 @@ html:not([data-hp-embed="app"]) .hp-player[data-mode="narrow"] .hp-match {
   }
 }
 
+/* The list of turns reads whole: it is as wide as its rows ask, from 460 to 760 px, and past that a turn's cards and an
+   opponent's name wrap under themselves, the first lines level. ↑/↓ never leave the focused turn under the head. The
+   app's embed keeps its 460 px and one-line rows. */
+html:not([data-hp-embed="app"]) .hp-turns {
+  --hp-turns-room: calc(100% - 32px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px));
+  width: max-content;
+  min-width: min(460px, var(--hp-turns-room));
+  max-width: min(760px, var(--hp-turns-room));
+  scroll-padding-top: 64px;
+}
+
+html:not([data-hp-embed="app"]) .hp-player[data-mode="narrow"] .hp-turns {
+  --hp-turns-room: calc(100% - 16px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px));
+}
+
+html:not([data-hp-embed="app"]) .hp-turns__row {
+  align-items: stretch;
+}
+
+html:not([data-hp-embed="app"]) .hp-turns__num {
+  padding-top: 10px;
+}
+
+html:not([data-hp-embed="app"]) .hp-turns__item {
+  align-items: flex-start;
+  padding-block: 10px;
+}
+
+html:not([data-hp-embed="app"]) :is(.hp-turns__name, .hp-turns__opponent) {
+  white-space: normal;
+  overflow-wrap: break-word;
+  text-wrap: pretty;
+}
+
+html:not([data-hp-embed="app"]) .hp-turns__glyph {
+  margin-top: 3px;
+}
+
 /* Touch targets (44 px minimum) across popovers, timeline, banners and Duos strip on coarse pointers. */
 @media (pointer: coarse) {
   html:not([data-hp-embed="app"]) .hp-player .hp-button:not(.hp-banner__action) {
@@ -251,6 +289,11 @@ html:not([data-hp-embed="app"]) .hp-player[data-mode="narrow"] .hp-match {
 
   html:not([data-hp-embed="app"]) .hp-player .hp-turns__item {
     min-height: 44px;
+    padding-block: 12px;
+  }
+
+  html:not([data-hp-embed="app"]) .hp-player .hp-turns__num {
+    padding-top: 12px;
   }
 
   html:not([data-hp-embed="app"]) .hp-player[data-mode="narrow"] .hp-panel .hp-where {

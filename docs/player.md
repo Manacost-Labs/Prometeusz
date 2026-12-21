@@ -364,7 +364,8 @@ the opponent of its turn's combat, design.md «Скрытая информаци
 the position on the right is the step alone. The line is a button: it opens the list of turns (`role="dialog"`): per
 turn its tavern (tier) and combat (result, opponent, our health and armor on the leaderboard after it), the heroes out
 that turn; a pick goes to the segment's first step and closes the list. ↑/↓ walk it, Esc or a click outside closes it,
-focus returns to the line. In the narrow layout the line is short («Ход 4 · Бой»), ‹ › hide, and full screen takes the
+focus returns to the line. The list is as wide as its rows ask, 460 to 760 px (a phone: the panel's width), and a longer
+row wraps, so nothing in it is cut; the app's embed keeps 460 px and one-line rows. In the narrow layout the line is short («Ход 4 · Бой»), ‹ › hide, and full screen takes the
 shortcuts button's place (when the page allows full screen; an iframe needs `allow="fullscreen"`).
 
 Full screen (button or F) puts the player root alone on the screen; the panel stays under the board (an overlay would
@@ -492,7 +493,8 @@ test canvas. It samples the four corners and centre of the composited PNG, check
 touch targets and step changes at 11 widths in Chromium, Firefox and WebKit. A failing run retains synthetic
 screenshots for seven days. The pack-backed tests below cover 3D rendering separately.
 `e2e/panel-controls.spec.ts` (the same run, no pack either) holds the panel on a phone and a computer: the action whole on
-every step and the panel in its place at 393 and 360 px, the mode and format off the board and whole.
+every step and the panel in its place at 393 and 360 px, the mode and format off the board and whole,
+the list of turns without a cut row at seven sizes and no focused turn under its head.
 
 Playwright runs its own dev server on port 5183 with the pack of `HP_ASSETS_DIR`. Run it under the machine's
 `Hearthpulse.LocalCheck` mutex. It never runs beside the game: `e2e/no-game.ts` does not start the run or a test, and a

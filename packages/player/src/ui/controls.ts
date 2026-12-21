@@ -144,11 +144,14 @@ export class Panel {
   private view: PanelView | undefined;
   private readonly doc: Document;
   private readonly t: Texts;
+  private readonly embed: boolean;
 
   constructor(doc: Document, setup: PanelSetup, base: Texts, actions: PanelActions) {
     const t = panelTexts(base, setup.constructed === true);
     this.doc = doc;
     this.t = t;
+    const embed = setup.embed === true;
+    this.embed = embed;
     const panel = doc.createElement('div');
     panel.className = 'hp-panel';
     panel.dataset['fullscreen'] = setup.canFullscreen ? 'able' : 'none';
@@ -168,7 +171,6 @@ export class Panel {
       'ArrowRight', () => { actions.forward(); });
     const segmentForward = this.button('hp-round', mdiSkipNext, 24, 'Player.Control.SegmentForward',
       'Player.Control.SegmentForwardTip', 'Control+ArrowRight PageDown', () => { actions.segmentForward(); });
-    const embed = setup.embed === true;
 
     const speed = doc.createElement('div');
     speed.className = 'hp-speed';
@@ -346,11 +348,12 @@ export class Panel {
     const leftEdge = Math.max(8, Number.parseFloat(style?.paddingLeft ?? '8') || 8);
     const rightEdge = Math.max(8, Number.parseFloat(style?.paddingRight ?? '8') || 8);
     const where = this.where.getBoundingClientRect();
-    const width = Math.min(460, Math.max(200, panel.width - leftEdge - rightEdge));
     const list = this.turns.element;
-    list.style.width = `${width}px`;
-    list.style.left = `${Math.max(leftEdge, Math.min(where.left - panel.left, panel.width - width - rightEdge))}px`;
+    // The app's bar keeps the list it had; elsewhere it is as wide as its rows ask (mobile.css).
+    if (this.embed) list.style.width = `${Math.min(460, Math.max(200, panel.width - leftEdge - rightEdge))}px`;
     list.hidden = false;
+    const width = list.offsetWidth;
+    list.style.left = `${Math.max(leftEdge, Math.min(where.left - panel.left, panel.width - width - rightEdge))}px`;
     this.where.setAttribute('aria-expanded', 'true');
     this.turns.focusCurrent();
   }
