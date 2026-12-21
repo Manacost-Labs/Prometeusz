@@ -5,7 +5,7 @@
 // a secret) is cut out of the site's CDN render of it by the card's type. Whole-card renders (hand, mulligan, Discover,
 // the card being played) are the CDN's in both packs (P2l: "not in the pack").
 import type { CnReplay } from '@hearthpulse/hpr';
-import { cdnRenderUrl, type PackInfo } from '../pack.ts';
+import { CARD_IMAGE_BASE, cdnRenderUrl, type PackInfo, type RenderPack } from '../pack.ts';
 import type { CardBook } from '../snapshot.ts';
 
 /** A card of P2l's `standard/cards.json`: what the scene and the player read of it. */
@@ -97,7 +97,7 @@ export function standardBook(cards: StandardCards): CardBook {
 }
 
 /** The pack's fields the card textures read, and where a card's portrait comes from when not from `artPattern`. */
-export type TexturePack = Pick<PackInfo, 'base' | 'artPattern' | 'artAlias' | 'artMissing' | 'renders'> & {
+export type TexturePack = RenderPack & Pick<PackInfo, 'artPattern' | 'artAlias' | 'artMissing'> & {
   artOf?: (cardId: string) => string;
 };
 
@@ -119,8 +119,8 @@ export class MoreMissing extends Set<string> {
 export const ART_MARK = '#art:';
 
 /** A card's portrait cut out of the CDN's card render of it. */
-export function cdnArtUrl(cardId: string, type: string): string {
-  return `${cdnRenderUrl(cardId)}${ART_MARK}${/^[A-Z_]{1,24}$/.test(type) ? type : 'MINION'}`;
+export function cdnArtUrl(cardId: string, type: string, base = CARD_IMAGE_BASE): string {
+  return `${cdnRenderUrl(cardId, base)}${ART_MARK}${/^[A-Z_]{1,24}$/.test(type) ? type : 'MINION'}`;
 }
 
 /**
@@ -192,7 +192,8 @@ export function constructedPack(
   typeOf: (cardId: string) => string,
 ): TexturePack {
   const renders = pack.renders;
-  const placeholder = (id: string): boolean => renders?.cdnPlaceholder.has(id) ?? false;
+  const placeholder = (id: string): boolean =>
+    (pack.cardImageBase ?? CARD_IMAGE_BASE) === CARD_IMAGE_BASE && (renders?.cdnPlaceholder.has(id) ?? false);
   const own = (id: string): string | null => artFile(id) ?? (rendered(id) ? id : null);
   return {
     ...pack,
@@ -203,7 +204,7 @@ export function constructedPack(
     },
     artOf: (id) => {
       const file = own(id);
-      if (file === null) return cdnArtUrl(id, typeOf(id));
+      if (file === null) return cdnArtUrl(id, typeOf(id), pack.cardImageBase);
       // The pack's file: `art.alias` names another card's file for some ids (the Battlegrounds cards).
       const name = pack.artAlias[file] ?? file;
       return new URL(pack.artPattern.replace('{cardId}', encodeURIComponent(name)), pack.base).href;

@@ -364,6 +364,7 @@ class Player {
     let scene: ReplayScene;
     try {
       scene = await this.config.createScene(this.canvas, {
+        cardImageBase: this.config.cardImageBase,
         pack: pack.value, sectionReads, replay: replay.value.replay, lang: this.config.lang, reducedMotion: this.reduced,
         marks: this.effectiveMarks(false), cards: cards ?? null, strings: { partner: this.t.t('Player.Scene.Partner') },
         ...(standard && { standardCards: standard }),

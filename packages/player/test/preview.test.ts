@@ -63,6 +63,8 @@ describe('where the picture comes from (P2c)', () => {
   });
 
   it('only the CDN for a card the pack lacks, a pack without renders or a render pattern out of the pack', () => {
+    const external = { ...pack, renders: pack.renders && { ...pack.renders, api: new Set(['BG_NONE']) } };
+    expect(previewSources('BG_NONE', external, 'ru', '/own/')).toEqual(['/own/BG_NONE/full.webp']);
     expect(previewSources('BG_NONE', pack, 'ru', cdn)).toEqual([`${cdn}BG_NONE/full.webp`]);
     expect(previewSources('BG21_001', { ...pack, renders: packRenders({}) }, 'ru', cdn)).toEqual([`${cdn}BG21_001/full.webp`]);
     const outside = packRenders({ renders: { pattern: 'https://example.org/{lang}/{cardId}.webp' } });

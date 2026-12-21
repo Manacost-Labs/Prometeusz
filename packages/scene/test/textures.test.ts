@@ -3,7 +3,7 @@ import { artUrl, cdnRenderUrl, isCardPicture, isRenderUrl, manacostRenderUrl, re
 import { aheadUrls, PRELOAD_STEPS, StepScenes, TEXTURE_CAPACITY, textureUrls } from '../src/scene.ts';
 import { TextureCache, type TextureSource } from '../src/textures.ts';
 import { fixtureReplay } from './fixtures.ts';
-import { retiredOut } from '../src/constructed/looks.ts';
+import { ART_MARK, constructedPack, retiredOut } from '../src/constructed/looks.ts';
 
 /** A loader stub: records requests and disposals; `fail` URLs reject. */
 class Stub implements TextureSource<string> {
@@ -83,6 +83,21 @@ describe('preloading the next steps (AC14)', () => {
   const golden = (id: string): string => `${id}_G`;
   const replay = fixtureReplay('battlegrounds-steps');
   const steps = new StepScenes(replay);
+
+  it('keeps hand thumbnails, missing portraits and speculative requests on the configured image host', () => {
+    const cardImageBase = 'http://localhost/private/cards/';
+    const host = { ...pack, cardImageBase, renders: null };
+    const custom = constructedPack(host, () => false, () => null, () => 'MINION');
+    const card = 'LOOT_013';
+    const url = `${cardImageBase}${card}/thumb.webp`;
+    expect(custom.artOf?.(card)).toBe(`${url}${ART_MARK}MINION`);
+    expect(renderUrls(custom, card, 'ru')).toEqual([url]);
+    expect(isRenderUrl(custom, url)).toBe(true);
+    const i = replay.steps.findIndex((step) => step.frame.cards.some((c) => c.zone === 'HAND'));
+    const urls = textureUrls(steps.snapshot(i), host, golden, 'ru');
+    expect(urls.some(u => u.startsWith(cardImageBase))).toBe(true);
+    expect(urls.every(u => new URL(u).host === 'localhost')).toBe(true);
+  });
 
   it('asks for the textures of the 3 steps after the shown one, and only those', () => {
     const i = 4;

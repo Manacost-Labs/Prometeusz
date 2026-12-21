@@ -24,8 +24,9 @@ const CARD_ID = /^[A-Za-z0-9_]{1,64}$/;
 export function previewSources(cardId: string, pack: { baseUrl: string; renders: PackRenders | null }, lang: Lang,
   cardImageBase: string): string[] {
   const file = pack.renders ? renderFile(pack.renders, cardId, lang) : null;
-  const cdn = pack.renders?.cdnPlaceholder.has(cardId) ? [] : [`${cardImageBase}${cardId}/full.webp`];
-  const api = !file && pack.renders?.api?.has(cardId) ? [manacostRenderUrl(cardId)] : [];
+  const custom = cardImageBase !== CARD_IMAGE_BASE;
+  const cdn = !custom && pack.renders?.cdnPlaceholder.has(cardId) ? [] : [`${cardImageBase}${cardId}/full.webp`];
+  const api = !custom && !file && pack.renders?.api?.has(cardId) ? [manacostRenderUrl(cardId)] : [];
   return file ? [`${pack.baseUrl}${file}`, ...cdn] : [...api, ...cdn];
 }
 

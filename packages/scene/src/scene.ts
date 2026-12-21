@@ -47,6 +47,8 @@ export interface SceneOptions {
   pack: PackRef;
   /** Per-load section requests started by the host. The kit uses only the URLs in this pack. */
   sectionReads?: SectionReads;
+  /** Card thumbnails missing from the pack use the same host as the player's hover previews. */
+  cardImageBase?: string;
   /** A Battlegrounds replay, or a Constructed one (`parseReplay`, P4r): its table is drawn by `constructed/`. */
   replay: AnyReplay;
   lang: 'ru' | 'en';
@@ -766,9 +768,11 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
   const stdText: StandardText = std && typeof o.standardText === 'object' && o.standardText !== null ? o.standardText : {};
   // A card a hand card actor draws (its portrait, not a render).
   const asArt = std ? (ob: Obj): boolean => (ob.kind === 'hand' || ob.kind === 'choice') && readLook(ob.look).cardClass !== '' : undefined;
+  const cardImageBase = o.cardImageBase ?? CARD_IMAGE_BASE;
+  const imagePack = { ...pack, cardImageBase };
   const texPack: TexturePack = constructed
-    ? constructedPack(pack, (id) => cards[id] !== undefined, (id) => standardArt(standard, id), (id) => types.get(id) ?? '')
-    : Object.keys(cards).length > 0 ? retiredOut(pack, (id) => cards[id] !== undefined) : pack;
+    ? constructedPack(imagePack, (id) => cards[id] !== undefined, (id) => standardArt(standard, id), (id) => types.get(id) ?? '')
+    : Object.keys(cards).length > 0 ? retiredOut(imagePack, (id) => cards[id] !== undefined) : imagePack;
   const nameOf = (id: string): string => cards[id]?.name?.[o.lang] ?? cards[id]?.name?.ru ?? '';
   // The pictures the kit's actors draw (`SpellTokenActor`, `LeaderActor.frameTile`): those are asked for ahead (P4s).
   const look: TextureLook = { spellArt: kit.templates.bobSpell !== undefined };
@@ -798,7 +802,7 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
     let t: THREE.Texture;
     if (bitmaps) {
       // Card renders at about the width they are seen at, not the pack's 512: half the GPU memory (review P2c m8).
-      const image = await bitmaps.load(url, isRenderUrl(pack, url) ? RENDER_TEXTURE_WIDTH : undefined);
+      const image = await bitmaps.load(url, isRenderUrl(texPack, url) ? RENDER_TEXTURE_WIDTH : undefined);
       t = new THREE.Texture(url.includes(ART_MARK) ? await cutBitmap(image, url) : image);
       t.flipY = false;
       t.needsUpdate = true;
@@ -814,7 +818,7 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
     }
     return t;
   };
-  const cardPictures = refusingBareArt({ load: decodeCard, dispose: freeTexture }, (t) => t.image as { width: number; height: number }, CARD_IMAGE_BASE);
+  const cardPictures = refusingBareArt({ load: decodeCard, dispose: freeTexture }, (t) => t.image as { width: number; height: number }, cardImageBase);
   const loadCard = async (url: string): Promise<THREE.Texture> => {
     // A portrait cut out of a CDN render takes the bare art whole: no refusal (P4r).
     const t = url.includes(ART_MARK) ? await decodeCard(url) : await cardPictures.load(url);

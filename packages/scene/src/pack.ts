@@ -323,15 +323,18 @@ export function isCardPicture(url: string, width: number, height: number, cdnBas
   return !url.startsWith(cdnBase) || (width > 0 && height / width >= 1.2);
 }
 
+/** A custom host supplies thumbnail and hover pictures itself. The manifest cannot redirect its requests. */
+export type RenderPack = Pick<PackInfo, 'base' | 'renders'> & { cardImageBase?: string };
+
 /** A card render's URL, of the pack or of the CDN: decoded to `RENDER_TEXTURE_WIDTH`. */
-export function isRenderUrl(pack: Pick<PackInfo, 'base' | 'renders'>, url: string): boolean {
-  if (url.startsWith(CARD_IMAGE_BASE) || url.startsWith(MANACOST_RENDER_BASE)) return true;
+export function isRenderUrl(pack: RenderPack, url: string): boolean {
+  if (url.startsWith(pack.cardImageBase ?? CARD_IMAGE_BASE) || url.startsWith(MANACOST_RENDER_BASE)) return true;
   const prefix = pack.renders?.pattern.split('{lang}')[0];
   return prefix !== undefined && url.startsWith(new URL(prefix, pack.base).href);
 }
 
-export function cdnRenderUrl(cardId: string): string {
-  return `${CARD_IMAGE_BASE}${encodeURIComponent(cardId)}/thumb.webp`;
+export function cdnRenderUrl(cardId: string, base = CARD_IMAGE_BASE): string {
+  return `${base}${encodeURIComponent(cardId)}/thumb.webp`;
 }
 
 /** The Manacost API's card renders (https://api.hs-manacost.ru/docs, section 09): Russian, any host may load them. The
@@ -353,9 +356,10 @@ export function manacostRenderUrl(cardId: string, size: '512' | 'full' = '512'):
  * CDN's), then the site's CDN. A card the pack lists as missing skips the first; one the CDN has only a placeholder for
  * skips the last; none of them: no source, the stand-in at once.
  */
-export function renderUrls(pack: Pick<PackInfo, 'base' | 'renders'>, cardId: string, lang: Lang): string[] {
-  const cdn = pack.renders?.cdnPlaceholder.has(cardId) ? [] : [cdnRenderUrl(cardId)];
+export function renderUrls(pack: RenderPack, cardId: string, lang: Lang): string[] {
+  const custom = pack.cardImageBase && pack.cardImageBase !== CARD_IMAGE_BASE;
+  const cdn = !custom && pack.renders?.cdnPlaceholder.has(cardId) ? [] : [cdnRenderUrl(cardId, pack.cardImageBase)];
   const file = pack.renders ? renderFile(pack.renders, cardId, lang) : null;
-  const api = !file && pack.renders?.api?.has(cardId) ? [manacostRenderUrl(cardId)] : [];
+  const api = !custom && !file && pack.renders?.api?.has(cardId) ? [manacostRenderUrl(cardId)] : [];
   return file ? [new URL(file, pack.base).href, ...cdn] : [...api, ...cdn];
 }

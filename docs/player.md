@@ -35,9 +35,12 @@ The dev page (`index.html`, `src/main.ts`) opens a replay by its button, by a fi
 by `?src=<path on this host>` (another host is ignored) or by `?id=<10 base62>` (the site's replay through the proxy).
 `?lang=en` switches the language; the choice is kept. A new file or language replaces the player, paused; a language
 switch keeps the step.
-`?cdn=<path on this host/>` stands for a host that serves the card pictures itself (`cardImageBase` of
-`mountReplayPlayer`): the hover preview asks there, and a square picture there is bare art, not a card (QA P2c R1);
-another value keeps the CDN.
+A host can serve missing card pictures itself by setting `?cdn=<path on this host/>` or the
+`cardImageBase` option of `mountReplayPlayer`. Cards in the pack still load locally. For missing
+pictures the scene requests `<base><cardId>/thumb.webp`, including during preload, and the hover
+preview requests `<base><cardId>/full.webp`. The custom host replaces the default CDN and the
+Manacost fallback. The query accepts only paths on the same origin. A square image supplies
+portrait art and does not appear as a full card.
 
 ## Embedding: `mountReplayPlayer`
 
