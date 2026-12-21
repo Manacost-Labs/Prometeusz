@@ -9,7 +9,7 @@ import type { Obj, ObjKind, Tone } from '../model.ts';
 import type { Kit, Part, Template, TemplateName } from './kit.ts';
 import { actorFx, makeMaterial, setMainTexture, shared, type ActorFx, type SceneMaterial, type TexGetter } from './materials.ts';
 import { PALETTE } from '../palette.ts';
-import { formatStat, TONES, type Digits } from './numbers.ts';
+import { formatStat, plateMaterial, TONES, type Digits } from './numbers.ts';
 import { tileST, type HeroFrame, type TilePortrait } from './portraits.ts';
 import { VIDEO } from '../timings.ts';
 import type { Clip } from '../screens/clips.ts';
@@ -88,10 +88,14 @@ export interface ActorContext {
 
 export const DIGIT_EM = 0.5;
 /**
- * Widest a stat number may be on its gem (world units at scale 1), as UberText fits its box (`m_Width` 0.45, plus
- * our atlas's outline). Set by the recording (8:10.9): "201" is 41 px of 1920x1080 on the opponent's row.
+ * Widest a stat number may be on its gem (world units at scale 1). The client's UberText box is narrower (0.58 with our
+ * atlas's outline: "201" is 41 px of 1920x1080 in the recording, 8:10.9), which leaves "145" and "1,2k" too small to
+ * read in a smaller player. This lets three digits keep their size; two minions side by side still have a gap between
+ * their numbers (0.86 between the gems).
  */
-export const GEM_FIT = 0.58;
+export const GEM_FIT = 0.72;
+/** How narrow a number too wide for its gem is set before it gets lower as well: "1,2k" stands as tall as "12". */
+export const GEM_CONDENSE = 0.85;
 /** Card render size in world units at scale 1 (360x546 renders). Калибровать. */
 export const CARD_W = 2.0;
 export const CARD_H = (CARD_W * 546) / 360;
@@ -133,6 +137,11 @@ export class Num {
   private readonly em: number;
   private readonly fit: number;
   private readonly pose: boolean;
+  /** Lies on a gem among the table's things: not a splat's number nor a counter on its own plaque. */
+  private readonly onGem: boolean;
+  private readonly fade: { value: number };
+  /** The pill under a number longer than its gem, made when one first comes. */
+  private plate: THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial> | null = null;
 
   /**
    * `onTop`: over everything (damage numbers); `fit`: the widest the number may be. `pose`: drawn in the `UberText`'s
@@ -147,6 +156,8 @@ export class Num {
     this.em = em;
     this.fit = opts.fit ?? Infinity;
     this.pose = opts.pose === true && at !== null;
+    this.onGem = !this.pose && opts.onTop !== true && Number.isFinite(this.fit);
+    this.fade = fade;
     this.mesh = new THREE.Mesh(this.geo, digits.material(this.color, fade, opts.onTop === true, this.pose ? 0 : NUM_LIFT));
     this.mesh.matrixAutoUpdate = false;
     // UberText anchors stand the text plane up; ours lies on the table facing the camera (text +y to Unity +z, the
@@ -166,13 +177,36 @@ export class Num {
     if (text !== this.text) {
       this.text = text;
       if (this.pose) this.digits.layoutEm(text, this.em, this.geo, this.fit);
-      else this.digits.layout(text, this.em, this.geo, this.fit);
+      else this.digits.layout(text, this.em, this.geo, this.fit, GEM_CONDENSE);
+      this.back(this.onGem && text.length > 2);
     }
     this.color.value.copy(tone);
   }
 
+  /** Lays the pill under the number as it is set now, or takes it away: two digits stay on their gem. */
+  private back(on: boolean): void {
+    if (on && !this.plate) {
+      this.plate = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), plateMaterial(this.fade, NUM_LIFT));
+      this.mesh.add(this.plate);
+    }
+    if (!this.plate) return;
+    this.plate.visible = on;
+    this.geo.computeBoundingBox();
+    const box = this.geo.boundingBox;
+    if (!on || !box || box.isEmpty()) return;
+    const w = (box.max.x - box.min.x) * 1.14;
+    const h = (box.max.y - box.min.y) * 1.3;
+    this.plate.scale.set(w, h, 1);
+    const aspect = this.plate.material.uniforms.aspect;
+    if (aspect) aspect.value = Math.max(1, w / h);
+    // Under its digits, whatever order its actor gave them.
+    this.plate.renderOrder = this.mesh.renderOrder - 0.5;
+  }
+
   dispose(): void {
     this.mesh.removeFromParent();
+    this.plate?.geometry.dispose();
+    this.plate?.material.dispose();
     this.geo.dispose();
     (this.mesh.material as THREE.Material).dispose();
   }

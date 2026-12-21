@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { RENDER_GEMS } from '../src/scene/index.ts';
+import { costGem, RENDER_GEMS } from '../src/scene/index.ts';
 import { previewKey } from '../src/ui/preview.ts';
-import { hasRenderGems, statMarks } from '../src/ui/preview-stats.ts';
+import { costMark, statMarks } from '../src/ui/preview-stats.ts';
 
 describe('a buffed minion\'s preview shows its live stats over the render (owner 17.12)', () => {
   const stats = { attack: 24, health: 5, attackTone: 'buffed', healthTone: 'plain', golden: false } as const;
@@ -17,14 +17,14 @@ describe('a buffed minion\'s preview shows its live stats over the render (owner
     expect(statMarks(card, 'ru', 360, 546)[0]?.at).toEqual(RENDER_GEMS.constructed.attack);
     expect(statMarks(card, 'ru', 512, 715)[0]?.at).toEqual(RENDER_GEMS.legendary.attack);
     expect(statMarks(card, 'ru', 512, 710)[0]?.at).toEqual(RENDER_GEMS.signature.attack);
-    expect(hasRenderGems(512, 710, false)).toBe(false);
+    expect(statMarks(stats, 'ru', 512, 710)).toEqual([]);
   });
 
   it('also recognizes the pack shape (512 x 776): the CDN\'s 404 x 558 has its gems elsewhere', () => {
-    expect(hasRenderGems(512, 776)).toBe(true);
-    expect(hasRenderGems(256, 388)).toBe(true);
-    expect(hasRenderGems(404, 558)).toBe(false);
-    expect(hasRenderGems(0, 0)).toBe(false);
+    expect(statMarks(stats, 'ru', 512, 776)).toHaveLength(1);
+    expect(statMarks(stats, 'ru', 256, 388)).toHaveLength(1);
+    expect(statMarks(stats, 'ru', 404, 558)).toHaveLength(0);
+    expect(statMarks(stats, 'ru', 0, 0)).toHaveLength(0);
   });
 
   it('a gem for each stat not as printed, green when buffed, red when damaged, the golden frame\'s places', () => {
@@ -40,5 +40,29 @@ describe('a buffed minion\'s preview shows its live stats over the render (owner
     const spot = { cardId: 'BG32_820', left: 0, top: 0, width: 1, height: 1, hero: false };
     expect(previewKey(spot)).toBe('BG32_820');
     expect(previewKey({ ...spot, stats })).not.toBe(previewKey({ ...spot, stats: { ...stats, attack: 25 } }));
+  });
+});
+
+describe("a hand card's preview shows its live cost over the render (audit 20)", () => {
+  const cost = { value: 1, tone: 'buffed', type: 'MINION', premium: 0 } as const;
+
+  it('on the printed gem of its frame, green when cheaper, red when dearer', () => {
+    const { x, y } = costGem(512, 776, cost);
+    expect(costMark(cost, 512, 776)).toMatchObject({ gem: 'cost', at: { x, y }, text: '1', tint: '#38f424' });
+    expect(costMark({ ...cost, value: 12, tone: 'damaged' }, 512, 776)).toMatchObject({ text: '12', tint: '#ff5a4c' });
+    const golden = costGem(512, 725, { type: 'MINION', premium: 1 });
+    expect(costMark({ ...cost, premium: 1 }, 512, 725)?.at.y).toBe(golden.y);
+    expect(golden.y).not.toBe(y);
+  });
+
+  it('nothing over a cost as printed or a picture without a size', () => {
+    expect(costMark({ ...cost, tone: 'plain' }, 512, 776)).toBeNull();
+    expect(costMark(cost, 0, 0)).toBeNull();
+  });
+
+  it('another cost is another preview', () => {
+    const spot = { cardId: 'BE_861', left: 0, top: 0, width: 1, height: 1, hero: false };
+    expect(previewKey({ ...spot, cost })).not.toBe(previewKey(spot));
+    expect(previewKey({ ...spot, cost })).not.toBe(previewKey({ ...spot, cost: { ...cost, value: 2 } }));
   });
 });

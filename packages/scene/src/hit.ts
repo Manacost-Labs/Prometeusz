@@ -77,7 +77,14 @@ export interface CardSpot {
    * preview lays them over the render (`RENDER_GEMS`).
    */
   stats?: CardStats;
+  /**
+   * A Constructed hand card's live cost when it differs from the one the render prints; `type` and `premium` tell where
+   * the render prints it (`costGem`).
+   */
+  cost?: CardCost;
 }
+
+export interface CardCost { value: number; tone: Tone; type: string; premium: number }
 
 /** A minion's live attack and health and how they compare with the printed ones; `golden`: a golden card's render. */
 export interface CardStats { attack: number; health: number; attackTone: Tone; healthTone: Tone; golden: boolean; constructed?: boolean }

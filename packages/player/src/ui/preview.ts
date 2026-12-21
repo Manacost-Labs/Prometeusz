@@ -1,6 +1,6 @@
 import type { Lang } from '../i18n/index.ts';
 import { CARD_IMAGE_BASE, isCardPicture, renderUrls, type CardSpot, type PackRenders, type ReplayScene } from '../scene/index.ts';
-import { hasRenderGems, paintStats, statMarks } from './preview-stats.ts';
+import { costMark, paintStats, statMarks } from './preview-stats.ts';
 
 // The full card on hover (design.md §П5): a DOM <img> of the card's render next to the object, mouse only. The render
 // comes from the asset pack (P2c), else from cdn.hearthpulse.net; a picture that does not decode within 1 s, or the
@@ -63,11 +63,12 @@ export function validSpot(spot: unknown): CardSpot | null {
   return spot as CardSpot;
 }
 
-/** What a preview shows: the card, and its live stats when they are not as printed (two copies differ by them). */
+/** What a preview shows: the card, and its live stats and cost when they are not as printed (two copies differ by them). */
 export function previewKey(spot: CardSpot): string {
   const id = spot.premium ? `${spot.cardId}|${String(spot.premium)}` : spot.cardId;
   const s = spot.stats;
-  return s ? `${id}|${String(s.attack)}:${s.attackTone}|${String(s.health)}:${s.healthTone}` : id;
+  const stats = s ? `|${String(s.attack)}:${s.attackTone}|${String(s.health)}:${s.healthTone}` : '';
+  return `${id}${stats}${spot.cost ? `|cost${String(spot.cost.value)}:${spot.cost.tone}` : ''}`;
 }
 
 /**
@@ -198,17 +199,22 @@ export class HoverPreview {
     this.current = current;
   }
 
-  /** The live stats over the render (`paintStats`), or null: as printed, another render's shape, no gems in the pack. */
-  async stats(pick: Pick<CardSpot, 'stats'>, img: HTMLImageElement): Promise<HTMLCanvasElement | null> {
-    const art = pick.stats && hasRenderGems(img.naturalWidth, img.naturalHeight, pick.stats.constructed) ? this.scene.statArt?.() ?? null : null;
-    if (!pick.stats || !art) return null;
-    const marks = statMarks(pick.stats, this.lang, img.naturalWidth, img.naturalHeight);
-    if (marks.length === 0) return null;
-    const [attack, health] = await Promise.all([this.gem(art.attack), this.gem(art.health)]);
+  /**
+   * The live stats and cost over the render (`paintStats`), or null: as printed, another render's shape, no gems in the
+   * pack.
+   */
+  async stats(pick: Pick<CardSpot, 'stats' | 'cost'>, img: HTMLImageElement): Promise<HTMLCanvasElement | null> {
+    const { naturalWidth: w, naturalHeight: h } = img;
+    const price = pick.cost ? costMark(pick.cost, w, h) : null;
+    const marks = [...(pick.stats ? statMarks(pick.stats, this.lang, w, h) : []), ...(price ? [price] : [])];
+    const art = marks.length > 0 ? this.scene.statArt?.() ?? null : null;
+    if (!art) return null;
+    const load = (gem: 'attack' | 'health', url: string): Promise<HTMLImageElement | null> | null => (marks.some(m => m.gem === gem) ? this.gem(url) : null);
+    const [attack, health] = await Promise.all([load('attack', art.attack), load('health', art.health)]);
     const canvas = this.doc.createElement('canvas');
     canvas.className = 'hp-preview hp-preview__stats';
     canvas.setAttribute('aria-hidden', 'true');
-    paintStats(canvas, marks, art, { attack, health }, Math.round(512 * img.naturalHeight / img.naturalWidth));
+    paintStats(canvas, marks, art, { attack, health, cost: art.cost ?? null }, Math.round(512 * img.naturalHeight / img.naturalWidth));
     return canvas;
   }
 

@@ -19,6 +19,7 @@ import { projected, type Picture } from '../render/silhouette.ts';
 import { meshes, ORDER, Words } from '../screens/actors.ts';
 import { eulerQuat, sample, type Clip } from '../screens/clips.ts';
 import type { WordsRect } from '../pack.ts';
+import { CostGem, costTone, gemOf, isManaGem } from './cost-gem.ts';
 import { crystalAt } from './mana.ts';
 import { STD } from './layout.ts';
 import { effectVisual, PlayEffect } from './play-effects.ts';
@@ -101,6 +102,7 @@ class StdPowerActor extends Actor {
   private group: THREE.Group | null = null;
   private golden: boolean | null = null;
   private cost: Num | null = null;
+  private gems: THREE.Object3D[] = [];
 
   constructor(ctx: ActorContext) {
     super('heroPower', ctx);
@@ -113,6 +115,7 @@ class StdPowerActor extends Actor {
     const name = premiumOr('std:heroPower', 'std:heroPower:premium', golden, (t) => this.template(t) !== undefined);
     this.portraits = [];
     this.group = this.build(name, this.portraits);
+    this.gems = this.group.children.filter((m) => isManaGem(m.name));
     this.cost = new Num(this.ctx.digits, this.fx.fade, DIGIT_EM, this.template(name)?.anchors.CostUberText ?? null, { fit: GEM_FIT });
     this.body.add(this.cost.mesh);
     this.golden = golden;
@@ -122,8 +125,10 @@ class StdPowerActor extends Actor {
     if (this.golden !== o.golden) this.make(o.golden);
     const art = this.ctx.art(o.cardId);
     for (const m of this.portraits) setMainTexture(m, art);
-    // The cost lies on the gem of the face up: none while turned over.
-    this.cost?.set(String(readLook(o.look).cost), TONES.plain, Math.abs(o.roll) < 90);
+    // The gem and its cost belong to the face up. Taller than the token's rim, the gem would stick out behind the back.
+    const faceUp = Math.abs(o.roll) < 90;
+    for (const gem of this.gems) gem.visible = faceUp;
+    this.cost?.set(String(readLook(o.look).cost), TONES.plain, faceUp);
   }
 
   override dispose(): void {
@@ -902,21 +907,6 @@ export function liveCardText(raw: string, live: LiveText): string {
   return t;
 }
 
-/** The gem's colour of a hand card's cost: green below the card's own cost, red above (the client's). */
-export function costTone(look: CardLook): keyof typeof TONES {
-  if (look.baseCost === null || look.cost === look.baseCost) return 'plain';
-  return look.cost < look.baseCost ? 'buffed' : 'damaged';
-}
-
-// Centres of the printed mana gems, in pixels of the 512-wide Manacost frames.
-// Ordinary cards include a transparent margin above the illustration.
-export function costGemPosition(width: number, height: number): [number, number] {
-  const h = width && height ? 512 * height / width : 776;
-  const [x, y] = Math.abs(h - 776) < 2 ? [91, 174] : Math.abs(h - 715) < 2 ? [74, 134]
-    : Math.abs(h - 710) < 2 ? [78, 90] : [79, 104];
-  return [(x - 256) * CARD_W / 512, (h / 2 - y) * CARD_W / 512];
-}
-
 const NAME_FONT = '"Belwe Bd BT", "Belwe", Georgia, "Times New Roman", serif';
 const TEXT_FONT = '"Franklin Gothic Medium", "Franklin Gothic", "Arial Narrow", Arial, sans-serif';
 
@@ -1034,8 +1024,6 @@ function textTexture(raw: string): THREE.Texture | null {
 /** The pack's actor of a hand card's template (`std:hand:<type>`). */
 const stdActorKey = (t: StdTemplate): string => `std.hand.${t.split(':')[2] ?? 'minion'}${t.endsWith(':premium') ? '.premium' : ''}`;
 
-/** The width of the gem laid over a render's printed cost: it covers the printed one. */
-const COST_GEM = 0.49;
 const NO_MARKS: CardMarks = { races: 0, runes: [] };
 /** How far under its render a playable card's outline lies (the fan's cards are 0.01 of the table apart). */
 const FLAT_OUTLINE_Y = -0.01;
@@ -1234,7 +1222,8 @@ class StdCardActor extends Actor {
   private nums: { cost: Num | null; attack: Num | null; health: Num | null } = { cost: null, attack: null, health: null };
   private extra: { dispose(): void }[] = [];
   private flat: { mesh: THREE.Mesh; mat: THREE.ShaderMaterial } | null = null;
-  private discount: { gem: THREE.Mesh; num: Num } | null = null;
+  /** The live cost over a render's printed one, made when a card's cost first differs. */
+  private costGem: CostGem | null = null;
   /** The green glow of a card drawn as a render (`flat`), or in a pack without the outline's plane. */
   private glow: THREE.Mesh | null = null;
   /** The client's green outline of a built card, made when it is first playable. */
@@ -1383,31 +1372,6 @@ class StdCardActor extends Actor {
 
   private formTemplate: StdTemplate = 'std:hidden';
 
-  /** The gem over a render's printed cost: the client's `Gem_Mana` of the card's prefab, flat on the render; a plain one without it. */
-  private costGem(type: string): THREE.Mesh {
-    const name = handTemplate(type, false);
-    const part = name ? this.template(name)?.parts.find((p) => p.name.endsWith('/CostObject/Gem_Mana')) : undefined;
-    if (part) {
-      const made = partMeshes([part], this.ctx, this.fx, this.mats, [])[0];
-      if (made instanceof THREE.Mesh) {
-        const box = new THREE.Box3().setFromBufferAttribute(part.geometry.getAttribute('position') as THREE.BufferAttribute).applyMatrix4(part.matrix);
-        const at = box.getCenter(new THREE.Vector3());
-        const size = COST_GEM / Math.max(box.max.x - box.min.x, 1e-6);
-        const geo = part.geometry.clone().applyMatrix4(part.matrix).translate(-at.x, -at.y, -at.z).scale(size, size * 0.05, size);
-        const gem = new THREE.Mesh(geo, made.material as THREE.Material);
-        gem.renderOrder = 3_600_001;
-        this.owned.push(geo);
-        return gem;
-      }
-    }
-    const geo = new THREE.CircleGeometry(COST_GEM / 2, 6).rotateX(-Math.PI / 2);
-    const mat = new THREE.MeshBasicMaterial({ color: 0x16458b, transparent: true, side: THREE.DoubleSide });
-    const gem = new THREE.Mesh(geo, mat);
-    gem.renderOrder = 3_600_001;
-    this.owned.push(geo, mat);
-    return gem;
-  }
-
   private formOf(o: Obj): CardForm {
     // A warm-up probe (no card id) draws the hand card of its look.
     if (o.cardId === '' && !(this.ctx.probe === true && o.look)) return this.template('std:hidden') ? { kind: 'back' } : { kind: 'flat' };
@@ -1492,7 +1456,7 @@ class StdCardActor extends Actor {
       this.form = id;
       this.make(f);
     }
-    if (this.discount) this.discount.gem.visible = false;
+    if (this.costGem) this.costGem.group.visible = false;
     if (f.kind !== 'flat') this.renderStats(o, null);
     if (f.kind === 'flat' && this.flat) {
       const u = this.flat.mat.uniforms.map;
@@ -1505,21 +1469,11 @@ class StdCardActor extends Actor {
       const tone = costTone(look);
       if (o.cardId && o.kind === 'hand' && tone !== 'plain') {
         // Full renders carry the printed cost. Keep changes in the replay visible over that gem.
-        if (!this.discount) {
-          const gem = this.costGem(look.type);
-          const num = new Num(this.ctx.digits, this.fx.fade, 0.47, new THREE.Matrix4(), { fit: 0.4 });
-          num.mesh.renderOrder = 3_600_002;
-          gem.add(num.mesh);
-          this.body.add(gem);
-          this.owned.push(num);
-          this.discount = { gem, num };
+        const gem = this.costGem ??= this.makeCostGem(look.type);
+        if (gem) {
+          gem.group.visible = true;
+          gem.set(look.cost, TONES[tone], size, { type: look.type, premium: o.premium });
         }
-        const { gem, num } = this.discount;
-        gem.visible = true;
-        const [x, z] = costGemPosition(size?.width ?? 0, size?.height ?? 0);
-        gem.position.set(x, 0.03, z);
-        if (gem.material instanceof THREE.MeshBasicMaterial) gem.material.opacity = this.fx.fade.value;
-        num.set(String(look.cost), TONES[tone], true);
       }
     }
     if (f.kind === 'std') {
@@ -1587,6 +1541,16 @@ class StdCardActor extends Actor {
     this.outline?.mesh.removeFromParent();
     this.outline = null;
     for (const d of this.outlineOwned.splice(0)) d.dispose();
+  }
+
+  private makeCostGem(type: string): CostGem | null {
+    const name = handTemplate(type, false);
+    const part = gemOf(name ? this.template(name) : undefined);
+    if (!part) return null;
+    const gem = new CostGem(part, this.ctx, this.fx);
+    this.body.add(gem.group);
+    this.owned.push(gem);
+    return gem;
   }
 
   override dispose(): void {

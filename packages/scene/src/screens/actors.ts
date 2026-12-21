@@ -6,6 +6,7 @@ import * as THREE from 'three';
 import type { Obj } from '../model.ts';
 import { ICONS, PALETTE } from '../palette.ts';
 import { Actor, type ActorContext } from '../render/actors.ts';
+import { haloTexture } from '../render/halo.ts';
 import type { Part } from '../render/kit.ts';
 import { setMainTexture, type ActorFx, type SceneMaterial } from '../render/materials.ts';
 import type { HeroFrame } from '../render/portraits.ts';
@@ -148,7 +149,7 @@ function fitRight(m: THREE.Matrix4, minX: number): void {
   m.premultiply(about);
 }
 
-/** Glow pictures by the roundness of their top: drawn once per page (heroes 1, cards 0.15). */
+/** Glow pictures by the roundness of their top: drawn once per page (heroes 1). */
 const GLOWS = new Map<number, HTMLCanvasElement>();
 
 /** A soft ring of light: the selection glow (the client's is a silhouette effect; допущение). */
@@ -902,10 +903,18 @@ export function cornerPoseInto(rig: CornerRig, kit: Pick<ScreenKit, 'clips'>, fa
 const CARD_VERT = 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }';
 const CARD_FRAG = 'uniform sampler2D map; uniform float uFade; varying vec2 vUv; void main(){ vec4 t = texture2D(map, vUv); if (t.a < 0.5) discard; gl_FragColor = vec4(t.rgb, t.a * uFade); }';
 
-/** An offered card of a Discover, a trinket or a quest: the card's render with the green glow of a card to pick. */
+/**
+ * An offered card of a Discover, a trinket or a quest: the card's render in its own proportions, with the green glow of a
+ * card to pick round the outline of what the render shows (`haloTexture`).
+ */
 export class ChoiceActor extends Actor {
   private readonly mat: THREE.ShaderMaterial;
+  private readonly card: THREE.Mesh;
   private readonly glow: THREE.Mesh;
+  private readonly light: THREE.ShaderMaterial;
+  /** The picture the glow was made of, and the glow's own. */
+  private lit: THREE.Texture | null = null;
+  private halo: THREE.Texture | null = null;
 
   constructor(ctx: ActorContext) {
     super('choice', ctx);
@@ -913,21 +922,39 @@ export class ChoiceActor extends Actor {
       uniforms: { map: { value: null }, uFade: this.fx.fade },
       vertexShader: CARD_VERT, fragmentShader: CARD_FRAG, transparent: true, depthWrite: true, side: THREE.DoubleSide,
     });
-    const geo = flat(CARD.w, CARD.h);
-    const mesh = new THREE.Mesh(geo, this.mat);
-    mesh.renderOrder = 4_200_000;
-    this.body.add(mesh);
-    this.owned.push(this.mat, geo);
-    // Around the card of the render (its share of the picture: x 20-469 of 512, y 65-693 of 776).
-    this.glow = glowMesh(ctx, CARD.w * 0.877 * 1.18, CARD.h * 0.81 * 1.12, 0.15, this.fx.fade, this.owned);
-    this.glow.position.set(CARD.w * (244.5 / 512 - 0.5), 0.01, -CARD.h * (379 / 776 - 0.5));
+    const geo = flat(CARD.w, CARD.w);
+    this.card = new THREE.Mesh(geo, this.mat);
+    this.card.renderOrder = 4_200_000;
+    this.light = picture(GLOW, this.fx.fade, true);
+    this.glow = new THREE.Mesh(geo, this.light);
+    this.glow.position.y = 0.01;
     this.glow.renderOrder = 4_190_000;
-    this.body.add(this.glow);
+    this.body.add(this.card, this.glow);
+    this.owned.push(this.mat, this.light, geo);
   }
 
   protected update(o: Obj): void {
+    const tex = this.ctx.render(o.golden ? this.ctx.goldenOf(o.cardId) : o.cardId);
     const u = this.mat.uniforms.map;
-    if (u) u.value = this.ctx.render(o.golden ? this.ctx.goldenOf(o.cardId) : o.cardId);
-    this.glow.visible = o.used;
+    if (u) u.value = tex;
+    const size = tex.image as { width: number; height: number } | undefined;
+    this.card.scale.z = size?.width && size.height ? size.height / size.width : CARD.h / CARD.w;
+    if (o.used && this.lit !== tex) this.relight(tex);
+    this.glow.visible = o.used && this.halo !== null;
+  }
+
+  private relight(tex: THREE.Texture): void {
+    this.lit = tex;
+    this.halo?.dispose();
+    const halo = haloTexture(tex);
+    this.halo = halo?.texture ?? null;
+    const u = this.light.uniforms.map;
+    if (u) u.value = this.halo;
+    if (halo) this.glow.scale.set(halo.w, 1, halo.h * this.card.scale.z);
+  }
+
+  override dispose(): void {
+    this.halo?.dispose();
+    super.dispose();
   }
 }
