@@ -248,7 +248,8 @@ const SPELLS: { name: TemplateName; key: string; skip?: string[]; only?: string[
   { name: 'taunt', key: 'taunt', skip: ['Death', 'Gleam'] },
   { name: 'tauntGolden', key: 'taunt.premium', skip: ['Death', 'Gleam'] },
   { name: 'shield', key: 'divine.shield', skip: ['Toreth', 'Cracks'] },
-  { name: 'reborn', key: 'reborn', skip: ['Fragment'] },
+  // Both shatter containers include the same idle rim. Drawing both blows out the portrait.
+  { name: 'reborn', key: 'reborn', skip: ['Fragment', 'GameObjectContainer (1)'] },
   { name: 'poison', key: 'poisonous' },
   { name: 'venom', key: 'venomous' },
   { name: 'windfury', key: 'windfury' },

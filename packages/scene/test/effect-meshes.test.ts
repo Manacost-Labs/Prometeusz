@@ -16,6 +16,16 @@ const T = (path: string, parent: number): { path: string; parent: number; p: num
   ({ path, parent, p: [0, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] });
 const ROOT = 'Card_Play_Hero_EndGame_Lose_Impact';
 
+it('keeps the Reborn silhouette still and its glow below the shatter intensity', () => {
+  const rim = makeMaterial({
+    name: 'FX_Reborn_EdgeGlow', shader: 'Hero/AddMultiply/AddMultiplyFXRotation', queue: -1,
+    floats: { _RotSpeed: -1.75, _FxIntensity: 4.5 }, colors: {}, tex: {},
+  }, () => new THREE.Texture());
+  expect(rim.uniforms.spin?.value).toBe(0);
+  expect(rim.uniforms.inten?.value).toBe(1);
+  rim.dispose();
+});
+
 /** `hero.death` as particles.json holds it: the crater shown at State 3, the debris played by `HeroExplode`. */
 const HERO_DEATH = {
   prefab: ROOT, length: 2, runLength: 2, span: 2, systems: [], materials: [],

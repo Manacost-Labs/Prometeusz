@@ -346,6 +346,11 @@ function family(def: MatDef, get: TexGetter): Built {
     u.inten = { value: Math.max(f('_Intensity', 1), f('_FxIntensity', 0)) };
     const spin = sh === 'Hero/AddMultiply/AddMultiplyFXRotation';
     if (spin) u.spin = { value: f('_RotSpeed') * Math.PI / 180 };
+    // This rim surrounds an oval, not a rotating square. Keep its silhouette fixed and scroll only the clouds.
+    if (def.name === 'FX_Reborn_EdgeGlow') {
+      u.spin = { value: 0 };
+      u.inten = { value: 1 };
+    }
     u.scroll = { value: new THREE.Vector2(f('_ScrollX', f('_FxScrollX', 0)), f('_ScrollY', f('_FxScrollY', 0))) };
     return {
       family: 'premultiplied', uniforms: u, ...(spin && { clip: { _Intensity: 'inten' } }),
