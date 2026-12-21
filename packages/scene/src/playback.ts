@@ -1,3 +1,4 @@
+import type { DuosSide } from '@hearthpulse/hpr';
 import { sceneAt, type Timeline } from './choreo.ts';
 import type { Mark } from './marks.ts';
 import type { SceneState } from './model.ts';
@@ -62,7 +63,7 @@ export class Playback {
     return this.reduced ? 1 : Math.min(1, (this.now() - this.marksSince) / PART.marksIn);
   }
 
-  show(i: number, animate: boolean, speed: number): Promise<void> {
+  show(i: number, animate: boolean, speed: number, focus?: DuosSide): Promise<void> {
     const before = this.ended;
     this.finish();
     this.ended = null;
@@ -72,7 +73,8 @@ export class Playback {
     this.current = step;
     this.marks = this.marksFor(step);
     if (!animate || this.reduced) {
-      this.state = this.steps.snapshot(step);
+      this.state = this.steps.snapshot(step, focus);
+      if (focus) this.marks = [];
       this.marksSince = this.now() - PART.marksIn;
       this.dirty = true;
       return Promise.resolve();

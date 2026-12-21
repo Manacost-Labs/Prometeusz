@@ -216,6 +216,9 @@ export const KIND_MS: Readonly<Record<StepKind, number>> = {
   // Board turn, then Bob's row (video 0.13 + 0.27 s).
   TurnStart: VIDEO.boardTurn + VIDEO.rowIn,
   Buy: 500,
+  // Duos: the player's flight to or from the partner badge.
+  Pass: 850,
+  Receive: 850,
   Sell: 450,
   Play: 550,
   Refresh: VIDEO.rowIn,

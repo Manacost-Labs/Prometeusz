@@ -1,3 +1,4 @@
+import type { DuosSide } from '@hearthpulse/hpr';
 import type { Speed } from './speed.ts';
 
 // Which step the scene shows and when it moves on (AC12, design.md §П1, §П2). The scene animates a step and settles
@@ -9,7 +10,7 @@ export interface Stage {
   readonly stepCount: number;
   durationOf(step: number): number;
   /** `played`: moved on to by Play or the next step's key, also under reduced motion (the scene's sounds play). */
-  show(step: number, o: { animate: boolean; speed: Speed; played: boolean }): Promise<void>;
+  show(step: number, o: { animate: boolean; speed: Speed; played: boolean; focus?: DuosSide }): Promise<void>;
 }
 
 export interface Clock {
@@ -28,6 +29,8 @@ export interface PlaybackState {
   speed: Speed;
   /** The scene is animating a step (never under reduced motion). */
   animating: boolean;
+  /** One paused view of the other Duos board. Every ordinary navigation takes the recorded focus again. */
+  focus?: DuosSide;
 }
 
 /** A step without animation still stays this long while playing (the pause between steps). */
@@ -39,6 +42,7 @@ export class Playback {
   private step = 0;
   private playing = false;
   private animating = false;
+  private focus: DuosSide | undefined;
   /** Bumped by every show: a show that finds it changed was interrupted. */
   private shown = 0;
   /** Bumped by every command: a play loop that finds it changed stops. */
@@ -63,7 +67,7 @@ export class Playback {
   }
 
   get state(): PlaybackState {
-    return { step: this.step, playing: this.playing, speed: this.speed, animating: this.animating };
+    return { step: this.step, playing: this.playing, speed: this.speed, animating: this.animating, ...(this.focus && { focus: this.focus }) };
   }
 
   get lastStep(): number {
@@ -104,6 +108,12 @@ export class Playback {
     this.jump(Math.min(Math.max(0, Math.trunc(step)), this.lastStep), false);
   }
 
+  /** Interrupt an animation or a wait for textures on this very step. No sound and no extra replay step. */
+  inspect(focus?: DuosSide): void {
+    this.pause();
+    this.jump(this.step, false, focus);
+  }
+
   /** The next step, animated unless the key repeats. */
   forward(animate: boolean): void {
     if (this.step < this.lastStep) this.jump(this.step + 1, animate);
@@ -129,9 +139,9 @@ export class Playback {
     this.shown++;
   }
 
-  private jump(step: number, animate: boolean): void {
+  private jump(step: number, animate: boolean, focus?: DuosSide): void {
     const session = ++this.session;
-    void this.show(step, animate).then(done => {
+    void this.show(step, animate, focus).then(done => {
       if (done && this.playing && session === this.session) void this.loop();
     });
   }
@@ -155,13 +165,14 @@ export class Playback {
   }
 
   /** Shows a step; false when another show took over before it ended. */
-  private async show(step: number, animate: boolean): Promise<boolean> {
+  private async show(step: number, animate: boolean, focus?: DuosSide): Promise<boolean> {
     const shown = ++this.shown;
     this.step = step;
+    this.focus = focus;
     this.animating = animate && !this.reducedMotion;
     this.emit();
     try {
-      await this.stage.show(step, { animate: this.animating, speed: this.speed, played: animate });
+      await this.stage.show(step, { animate: this.animating, speed: this.speed, played: animate, ...(focus && { focus }) });
     } catch (error) {
       if (shown !== this.shown) return false;
       this.playing = false;

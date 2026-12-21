@@ -80,7 +80,7 @@ function readBattlegrounds(text: string, file: FileHead): ParseResult {
   const { version, header } = file;
   if (version < 4 || header.events <= 0) return fail('NO_STEPS');
   // The event lines; after them comes the G line of rounds and lobby.
-  const { steps, cut } = fold(eventLines(text, file.headerEnd, header.events));
+  const { steps, cut } = fold(eventLines(text, file.headerEnd, header.events), version === 5);
   // A ceiling met before the first frame: the file is too large, not empty.
   if (steps.length === 0) return fail(cut ? 'TOO_LARGE' : 'NO_STEPS');
   const replay: BgReplay = {

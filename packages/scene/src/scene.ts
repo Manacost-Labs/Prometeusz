@@ -2,9 +2,9 @@
 // steps' snapshots and timelines, and plays a step on the animation clock. The scene at any moment is
 // `sceneAt(timeline(step), t)`; without animation it is `snapshot(step)`.
 import * as THREE from 'three';
-import { isConstructed, sigilsOf, type AnyReplay, type BgReplay, type BgStep, type CnStep } from '@hearthpulse/hpr';
+import { duosBoards, isConstructed, isDuos, sigilsOf, type AnyReplay, type BgReplay, type BgStep, type CnStep, type DuosBoards, type DuosSide } from '@hearthpulse/hpr';
 import { boardTurnAt, choreograph, crossfadeAlpha, receives, sceneAt, type Timeline } from './choreo.ts';
-import { cardAt, hasHeroCard, pointedAt, type CardSpot } from './hit.ts';
+import { cardAt, cardStats, hasHeroCard, pointedAt, type CardSpot, type CardStats } from './hit.ts';
 import { marks as marksOf, type Mark } from './marks.ts';
 import { ConstructedScenes } from './constructed/steps.ts';
 import { ART_MARK, artBox, cardTypes, constructedPack, hasStandardBoard, retiredOut, runeList, standardArt, standardBook, type StandardCards, type StandardText, type TexturePack } from './constructed/looks.ts';
@@ -14,7 +14,7 @@ import { STD_CLIP_INSTANCES, stdActor } from './constructed/actors.ts';
 import type { Clip } from './screens/clips.ts';
 import { cnFxEvents, cnNeededEffects } from './constructed/fx.ts';
 import type { Obj, SceneState } from './model.ts';
-import { artUrl, CARD_IMAGE_BASE, inPack, isRenderUrl, PackError, readPack, RENDER_TEXTURE_WIDTH, renderUrls, wordsUrl, type Lang, type PackInfo } from './pack.ts';
+import { artUrl, CARD_IMAGE_BASE, inPack, isRenderUrl, PackError, readPack, RENDER_TEXTURE_WIDTH, renderFile, renderUrls, wordsUrl, type Lang, type PackInfo } from './pack.ts';
 import { fillMasks, type ActorContext } from './render/actors.ts';
 import { disposeKit, loadKit, type TemplateName } from './render/kit.ts';
 import type { SecScene } from './render/section.ts';
@@ -70,6 +70,12 @@ export interface SceneOptions {
 export type { SceneEvent };
 export interface ReplayScene {
   readonly stepCount: number;
+  /** The player's board switcher uses the exact same rows and portraits as the scene. */
+  readonly duos?: {
+    boards: readonly (DuosBoards | null)[];
+    portrait(cardId: string): string | null;
+    transfer(step: number): { src: string; stats?: CardStats } | null;
+  };
   durationOf(step: number): number;
   /** The card under a point of the canvas (CSS px) and its outline there, for the full-card preview; else null. */
   cardAt(cssX: number, cssY: number): CardSpot | null;
@@ -89,7 +95,7 @@ export interface ReplayScene {
    * `played`: the step comes on from the one before by Play or the next step's key (its sounds play; docs/scene.md
    * "Sound"); absent: as `animate`. Under reduced motion the player shows a played step without animation.
    */
-  show(step: number, o: { animate: boolean; speed: 1 | 2 | 4; played?: boolean }): Promise<void>;
+  show(step: number, o: { animate: boolean; speed: 1 | 2 | 4; played?: boolean; focus?: DuosSide }): Promise<void>;
   /**
    * The sound's volume, 0 for muted (the scene starts muted). Turned up, the pack's sounds load in the background; a
    * pack without them stays silent. Absent on a scene without sound.
@@ -177,7 +183,7 @@ export interface SceneSteps {
   readonly count: number;
   /** The end of round's stars are drawn (Battlegrounds with particles). */
   stars: boolean;
-  snapshot(i: number): SceneState;
+  snapshot(i: number, focus?: DuosSide): SceneState;
   timeline(i: number): Timeline;
   continued(i: number, prev: Timeline): Timeline;
   chained(i: number): Timeline;
@@ -188,6 +194,7 @@ export interface SceneSteps {
 /** The steps of a replay as scenes: contexts, snapshots and timelines, built once per step and kept. */
 export class StepScenes implements SceneSteps {
   readonly contexts: FrameContext[];
+  readonly duos: readonly (DuosBoards | null)[] | null;
   private readonly snaps = new Map<number, SceneState>();
   private readonly timelines = new Map<number, Timeline>();
   /** Timelines played on from another, by that one. */
@@ -206,10 +213,12 @@ export class StepScenes implements SceneSteps {
     this.replay = replay;
     this.stars = stars;
     const summary = replay.header.summary;
+    this.duos = isDuos(replay) ? duosBoards(replay.steps) : null;
     this.contexts = frameContexts(
-      replay.steps, cards, summary?.mode === 'Duos', summary?.tribes ?? [], summary?.deityDbfId !== undefined, sigilsOf(replay.steps),
+      replay.steps, cards, this.duos !== null, summary?.tribes ?? [], summary?.deityDbfId !== undefined, sigilsOf(replay.steps),
       summary?.deitySigils === true,
     );
+    if (this.duos) this.contexts.forEach((ctx, i) => { ctx.focus = this.duos?.[i]?.focus; });
     const normal = new Map<string, string>();
     for (const [id, info] of Object.entries(cards ?? {})) if (info?.golden) normal.set(info.golden, id);
     this.normalOf = (golden) => normal.get(golden) ?? null;
@@ -219,12 +228,20 @@ export class StepScenes implements SceneSteps {
     return this.replay.steps.length;
   }
 
-  snapshot(i: number): SceneState {
+  snapshot(i: number, focus?: DuosSide): SceneState {
     if (i < 0) return emptyState();
+    const ctx = this.contexts[i];
+    // Inspecting the other board never changes a cached step, its animation, or what a later seek restores.
+    if (focus && ctx?.focus && focus !== ctx.focus) {
+      // Never put a prior tavern's minions opposite the current opponent. Show the whole recorded snapshot.
+      const before = focus === 'L' && this.duos?.[i]?.beforeCombat;
+      if (before) return this.snapshot(before.step);
+      const step = this.replay.steps[i];
+      if (step) return snapshot(step.frame, { ...ctx, focus });
+    }
     let s = this.snaps.get(i);
     if (!s) {
       const step = this.replay.steps[i];
-      const ctx = this.contexts[i];
       s = step && ctx ? snapshot(step.frame, ctx) : emptyState();
       this.snaps.set(i, s);
     }
@@ -238,7 +255,14 @@ export class StepScenes implements SceneSteps {
       const step = this.replay.steps[i];
       if (!step) throw new RangeError(`step ${i}`);
       const turnsNext = i + 1 < this.count && this.snapshot(i + 1).board !== this.snapshot(i).board;
-      tl = choreograph(this.snapshot(i - 1), step, this.snapshot(i), { before: this.replay.steps[i - 1], stars: this.stars, normalOf: this.normalOf, turnsNext });
+      // On a change of focus start with the other board as it was before the hit, with its old health and shields.
+      const previous = this.duos?.[i - 1];
+      const focus = this.duos?.[i]?.focus ?? 'L';
+      // If the local row was off screen, swap from P as a whole. A tavern reference is for inspection only.
+      const sameRow = previous && step.frame.phase === 'Combat' && step.frame.kind !== 'CombatStart'
+        && (focus === 'P' || previous.localKnown);
+      tl = choreograph(this.snapshot(i - 1, sameRow ? focus : undefined), step, this.snapshot(i),
+        { before: this.replay.steps[i - 1], stars: this.stars, normalOf: this.normalOf, turnsNext });
       this.timelines.set(i, tl);
       if (this.timelines.size > 64) this.timelines.delete(this.timelines.keys().next().value as number);
       this.durations.set(i, tl.duration);
@@ -258,7 +282,7 @@ export class StepScenes implements SceneSteps {
     if (!byStep) this.continuations.set(prev, (byStep = new Map<number, Timeline>()));
     let tl = byStep.get(i);
     if (!tl) {
-      tl = choreograph(this.snapshot(i - 1), step, this.snapshot(i), { carry: prev.carry, before: this.replay.steps[i - 1], stars: this.stars, normalOf: this.normalOf });
+      tl = choreograph(base.prev, step, base.next, { carry: prev.carry, before: this.replay.steps[i - 1], stars: this.stars, normalOf: this.normalOf });
       byStep.set(i, tl);
     }
     return tl;
@@ -316,14 +340,22 @@ export function neededTemplates(replay: AnyReplay, std?: StdLook): Set<TemplateN
     }
     return want;
   }
-  const contexts = frameContexts(replay.steps);
-  replay.steps.forEach(({ frame }, i) => {
-    const snap = snapshot(frame, contexts[i] as FrameContext);
+  const duos = isDuos(replay);
+  const contexts = frameContexts(replay.steps, undefined, duos);
+  const include = (snap: SceneState): void => {
     for (const key in snap.objects) {
       const o = snap.objects[key] as Obj;
       for (const n of templatesOf(o)) want.add(n);
       if (o.kind === 'minion') want.add('summonGlow').add('deathrattle').add('splat');
       if (o.kind === 'hero') want.add('heroSplat').add('splat');
+    }
+  };
+  replay.steps.forEach(({ frame }, i) => {
+    const ctx = contexts[i] as FrameContext;
+    include(snapshot(frame, ctx));
+    // A golden frame, taunt or other keyword may occur only on the inactive board.
+    if (duos && frame.phase === 'Combat' && frame.cards.some(c => c.side === 'P')) {
+      include(snapshot(frame, { ...ctx, focus: 'L' }));
     }
     if (frame.maxGold > 0) want.add('coin');
   });
@@ -1071,10 +1103,11 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
   };
 
   /** The textures step `i` draws: its table and objects, and played, the step before's and the particles'. */
-  const stepTextures = (i: number, played: boolean): string[] => {
-    const names = stateGroups(steps.snapshot(i), new Set<string>());
+  const stepTextures = (i: number, played: boolean, focus?: DuosSide): string[] => {
+    const names = stateGroups(steps.snapshot(i, focus), new Set<string>());
     if (played) {
-      stateGroups(steps.snapshot(i - 1), names);
+      // On a switch the pre-impact row can be different from the previous step's default view.
+      stateGroups(steps instanceof StepScenes && steps.duos ? steps.timeline(i).prev : steps.snapshot(i - 1), names);
       if (fx) names.add(FX_GROUP);
     }
     return keysOf(names);
@@ -1229,8 +1262,8 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
     ahead = Object.values(next);
     buildAhead();
   };
-  const start = (i: number, opts: { animate: boolean; speed: 1 | 2 | 4; played?: boolean }): Promise<void> => {
-    const shown = playback.show(i, opts.animate, opts.speed);
+  const start = (i: number, opts: Parameters<ReplayScene['show']>[1]): Promise<void> => {
+    const shown = playback.show(i, opts.animate, opts.speed, opts.focus);
     stir();
     const at = Math.min(Math.max(Math.trunc(i), 0), steps.count - 1);
     // The step's sounds start with it (after its textures came); a step not played right on silences them.
@@ -1257,6 +1290,23 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
 
   const scene: ReplayScene = {
     stepCount: steps.count,
+    ...(steps instanceof StepScenes && steps.duos && { duos: {
+      boards: steps.duos,
+      portrait: (id: string) => validCardId(id) && Object.hasOwn(cards, id) && !pack.artMissing.has(id) ? artUrl(pack, id) : null,
+      transfer: (i: number) => {
+        const frame = steps.replay.steps[i]?.frame;
+        if (!pack.renders || !frame?.actor || (frame.kind !== 'Pass' && frame.kind !== 'Receive')) return null;
+        const card = frame.actor;
+        const id = card.golden ? goldenOf(card.cardId) : card.cardId;
+        if (!validCardId(id) || !Object.hasOwn(cards, card.cardId)) return null;
+        const file = renderFile(pack.renders, id, o.lang);
+        if (!file) return null;
+        // The hand's actual stats on the side of the transfer where the card is visible.
+        const hand = steps.snapshot(frame.kind === 'Pass' ? i - 1 : i).objects[`c${card.id}`];
+        const stats = hand?.kind === 'hand' && hand.cardId === card.cardId ? cardStats(hand) : undefined;
+        return { src: inPack(file, pack.base), ...(stats && { stats }) };
+      },
+    } }),
     endScreen: std !== undefined && steps.count > 0 && 'cn:end' in steps.snapshot(steps.count - 1).objects
       && (kit.templates['std:victory'] !== undefined || kit.templates['std:defeat'] !== undefined),
     durationOf: (i) => (i >= 0 && i < steps.count ? steps.duration(i) : 0),
@@ -1298,7 +1348,7 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
       waiting?.();
       waiting = null;
       const at = Math.min(Math.max(Math.trunc(i), 0), steps.count - 1);
-      const need = at < 0 ? [] : stepTextures(at, opts.animate && !playback.reducedMotion);
+      const need = at < 0 ? [] : stepTextures(at, opts.animate && !playback.reducedMotion, opts.focus);
       if (fixed.loaded(need)) {
         setWaiting(false);
         return start(i, opts);

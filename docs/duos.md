@@ -1,0 +1,112 @@
+# Battlegrounds Duos replays
+
+The site player and the app share one HPR reader, one scene and the same Duos controls in Russian and English.
+This page updates the description of friendly rows in [scene.md](scene.md) and adds two moves to [hpr.md](hpr.md).
+
+## What can be shown
+
+| What the player receives | What the viewer can show |
+| --- | --- |
+| A Battlegrounds HPR4 with no Duos marker | The usual local view. No team controls. |
+| An older upload with `summary.mode = "Duos"` or `summary.gameType = "GT_BATTLEGROUNDS_DUO"` and no partner events | The local view and a short notice that the file has no partner board. |
+| A Duos HPR5 with `E id P PLAY pos card MINION …` in a fight | The recorded partner minions, including their slot order, stats, keywords, damage and deaths. Local minions occupy a separate row. |
+| A Duos HPR5 with an explicit pass or receipt in the tavern | The direction, the card when visible in our hand, and the recorded hand and gold changes. This also works in a file with no partner combat view. |
+
+The Companion recorder identifies the partner in combat by the friendly hero change and the Duos team. The
+recorded partner row belongs to that fight. The replay has no partner tavern, hand, hero, hero power or list of
+actions away from the table. The local hero, hand and trinkets remain local when inspecting the other row.
+The opponent is the one shown in the file. The viewer never constructs a second opponent from the lobby.
+
+Older versions of Companion's `ReplayUpload.WithoutPartner` removed side P, changes to its entities and moves
+involving them before writing HPR4. An upload with that information removed stays local-only. The site needs
+to supply the sanitized HPR5 text in the usual replay response to show the partner board and transfers.
+No additional API request or private log is required.
+
+## Card transfers
+
+Two optional moves extend HPR5 during the shop phase. They use the same positive HPR entity numbers as other
+moves. The recording must confirm the transfer itself. A buy, a disappearing card, a gold change or a newly
+shown card alone provides no evidence of a transfer.
+
+```text
+M PASS 3
+X 3
+V L RESOURCES_USED 4
+M RECEIVE 7
+E 7 L HAND 1 BGS_061 MINION ATK=3 HEALTH=1
+```
+
+* `Pass` takes the outgoing card from our visible hand immediately before the move. The subsequent `X` removes it.
+* `Receive` uses only a matching `E` to our hand within that move. The partner's hand is never read.
+* `M PASS -` and `M RECEIVE -` carry a confirmed direction without a known card. A missing or unsuitable
+  entity also gives a direction-only caption. There is no invented picture, name, animation, price or hand slot.
+* Each accepted move is a single replay step. Ordinary changes still determine the cards and gold at the end of
+  the step. Older files keep their step numbers. No pass is inferred from old events.
+
+The arrows in the strip and the small team badge on the right indicate direction and destination. The flight
+is a playback cue. It uses the actual hand card when one entered or left, and is skipped during a seek or with
+reduced motion. The strip stays readable in those cases. A tap or click on a known transfer pauses playback and
+opens the pack's localized card, using the same golden render and live stat overlays as the hand preview where
+available. Tap again or press Escape to close. Moving to a different step or playing also closes the card.
+If a render is missing, the caption still works.
+
+## Board focus and seeking
+
+The HPR reader indexes both rows for each combat step. A visible friendly minion acting or being targeted
+selects its row. A friendly death, then the previous focus in the same fight, give the fallback. The first
+appearance of P starts on the partner unless the action identifies a local minion. At combat start, batched
+deaths on a departing board give priority to the surviving row. An absent P row restores the local view.
+A last recorded death can show an empty row for that step. A new tavern, fight or end clears any remaining
+partner entities even if the file lacks a cleanup `X`.
+
+When the partner fights first, the recorder often removes our row until we join the fight. If our last tavern
+of this turn has a visible board, the **Before fight** button shows that exact earlier snapshot, including Bob.
+It never places those minions opposite the current opponent or uses them for animation, damage or targeting.
+The timeline remains on the selected combat step. Once our combat row appears the earlier view is retired,
+including after a confirmed last death. When neither view is available the local button is disabled with a dash.
+
+The crossed swords mark the board playback follows. The highlighted button marks the row currently on the
+table. Selecting a board pauses on this step and settles any running animation. The caption identifies the
+inspected board until you select **Back to fight**, press Escape or select the board with the swords to return.
+Play, forward, back, scrubbing and the host's `hp-replay-goto` use the recorded focus again. The previous
+state for a hit is taken from the same row as its defender, so health changes at impact. Changing rows does
+not create summons or deaths.
+
+The strip reserves the same space throughout a Duos replay. At narrow widths the two buttons keep their
+names and counts, while the miniature portraits are hidden. Both buttons work with touch, Enter and Space.
+The canvas and timeline announce the selected board. A manual switch leaves the step and turn unchanged
+and sends no duplicate `hp-replay-step`. Card inspection reports `side: "partner"` or `"friendly"` through
+the existing `hp-replay-card` message. See [player.md](player.md) for the host interface.
+
+## Verification
+
+The C# parity fixture `duos-partner.web.hpr` covers an older HPR5. The hand-written `synthetic-duos.hpr`
+adds transfers in both directions, a focus change on attack, defence and trigger, a new tavern and two
+direction-only steps.
+
+Four separate anonymized game logs were imported through Companion's partial replay check. The resulting
+HPR5 files contain 2,097 steps and 43 combats. Partner minions occur on 738 steps in 32 of those fights. Both
+rows have survivors on 84 steps. The pre-combat tavern is available for inspection on 623 steps. On another
+12 the recording contains neither a local combat row nor a previous tavern board for that fight.
+The logs have no final play state or explicit transfer marker, so neither the
+match result nor a pass can be verified from them. The viewer does not add either. Transfer playback is tested
+with the synthetic file. The ordinary local set of 27 Battlegrounds and 27 Constructed games had no Duos game.
+
+For a manual check, use the existing pack via `HP_ASSETS_DIR` and the [player dev server](player.md).
+
+* Open `/?src=/fixtures/synthetic-duos.hpr&lang=ru` and step through indices 2–5 for buy, pass, receipt and play.
+* Open `/app.html?src=/fixtures/synthetic-duos.hpr&lang=en&embed=app&step=9`. Inspect the partner, seek to 9
+  again, then visit step 14 and rewind to 7. The tavern has no partner row. Step 7 follows the partner.
+* The suite `packages/player/e2e/duos.spec.ts` runs in Chromium with the local pack and a same-origin fixture
+  for the site's API. It checks mobile touch, reduced motion, localization, both seven-slot rows, the host bridge,
+  playback to the end and legacy files. It blocks external requests. Set `SHOTS_DIR` for optional local screenshots
+  of the fixtures. Set `HP_DUOS_DIR` to an external directory of Companion Duos exports to run the additional
+  capture check. The test serves those files from memory, without adding them to the project. With the same
+  variable, `packages/scene/test/duos.test.ts` also checks every recorded slot and hit target at 320 and 1600 px.
+
+From `packages/player` on the shared Windows machine, run just this suite through the project check queue.
+
+```powershell
+$env:HP_ASSETS_DIR = 'D:\Hearthpulse\hs-assets'
+powershell -NoProfile -ExecutionPolicy Bypass -File ../scene/scripts/run-locked.ps1 node ../../node_modules/@playwright/test/cli.js test e2e/duos.spec.ts --workers=1
+```
