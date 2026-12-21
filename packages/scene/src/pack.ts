@@ -379,7 +379,8 @@ export function renderUrls(pack: RenderPack, cardId: string, lang: Lang, premium
   const urls = new Set<string>();
   if (!custom) {
     urls.add(manacostRenderUrl(cardId, '512', premium));
-    if (premium) urls.add(manacostRenderUrl(cardId));
+    // Some Battlegrounds IDs imply golden even without PREMIUM. Fall back within the same card.
+    urls.add(`${MANACOST_RENDER_BASE}${encodeURIComponent(cardId)}/normal_512.webp`);
   }
   if (file) urls.add(zoom ? pack.base + file : new URL(file, pack.base).href);
   if (custom || !pack.renders?.cdnPlaceholder.has(cardId)) {

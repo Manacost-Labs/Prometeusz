@@ -140,6 +140,9 @@ describe('preloading the next steps (AC14)', () => {
     expect(manacostRenderUrl('BG_NO_RENDER')).toBe('https://api.hs-manacost.ru/v1/renders/BG_NO_RENDER/normal_512.webp');
     expect(manacostRenderUrl('TB_BaconUps_080')).toBe('https://api.hs-manacost.ru/v1/renders/TB_BaconUps_080/golden_512.webp');
     expect(manacostRenderUrl('BG19_010_G')).toBe('https://api.hs-manacost.ru/v1/renders/BG19_010_G/golden_512.webp');
+    expect(renderUrls(withApi, 'BG19_010_G', 'ru').slice(0, 2)).toEqual([
+      manacostRenderUrl('BG19_010_G'), 'https://api.hs-manacost.ru/v1/renders/BG19_010_G/normal_512.webp',
+    ]);
     expect(isRenderUrl(pack, manacostRenderUrl('BG_A'))).toBe(true);
     expect(readPack('http://localhost/b/', { renders: { pattern: 'renders/{lang}/{cardId}.webp', api: { cards: ['BG_A', 7] } } }, 'http://localhost/').renders?.api)
       .toEqual(new Set(['BG_A']));
