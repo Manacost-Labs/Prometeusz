@@ -14,7 +14,7 @@ import type { Part, StdTemplate, Template } from '../render/kit.ts';
 import { actorFx, setMainTexture, type ActorFx, type MatDef, type SceneMaterial } from '../render/materials.ts';
 import { formatStat, TONES } from '../render/numbers.ts';
 import { anisotropy } from '../render/quality.ts';
-import { meshes, ORDER, Words } from '../screens/actors.ts';
+import { meshes, ORDER, Veil, Words } from '../screens/actors.ts';
 import { eulerQuat, sample, type Clip } from '../screens/clips.ts';
 import type { WordsRect } from '../pack.ts';
 import { crystalAt } from './mana.ts';
@@ -1459,7 +1459,8 @@ class StdCardActor extends Actor {
         const geo = flatQuad(GLOW_BOX.w, GLOW_BOX.h);
         this.glow = new THREE.Mesh(geo, mat);
         this.glow.position.set(0, -0.02, GLOW_BOX.z);
-        this.glow.renderOrder = 2_900_000;
+        // Over the mulligan's veil, still behind the card by its depth.
+        this.glow.renderOrder = this.kind === 'choice' ? ORDER.dim + 1 : 2_900_000;
         this.body.add(this.glow);
         this.owned.push(mat, geo);
       }
@@ -1486,6 +1487,7 @@ class StdScreenActor extends Actor {
   private faces: { mine: THREE.Group; theirs: THREE.Group } | null = null;
   private readonly portraits: SceneMaterial[] = [];
   private effect: PlayEffect | null = null;
+  private veil: Veil | null = null;
 
   constructor(ctx: ActorContext) {
     super('cnScreen', ctx);
@@ -1498,6 +1500,15 @@ class StdScreenActor extends Actor {
     this.body.add(w.mesh);
     this.owned.push(w);
     this.words.push({ w, key, on });
+  }
+
+  /** The table goes dark behind this screen, as behind the Battlegrounds one; it comes and goes with the screen. */
+  private darken(grey: boolean): void {
+    const veil = new Veil(grey);
+    veil.mesh.matrixAutoUpdate = false;
+    this.root.add(veil.mesh);
+    this.owned.push(veil);
+    this.veil = veil;
   }
 
   private screenParts(name: StdTemplate, filter: (p: Part) => boolean = () => true, base?: THREE.Matrix4): Template | null {
@@ -1534,6 +1545,7 @@ class StdScreenActor extends Actor {
       this.word(t?.anchors.Middle, () => 'turn.yours.middle', 2);
       this.word(t?.anchors.Top, () => 'turn.yours.top', 3);
     } else if (k === STD_KEYS.banner) {
+      this.darken(false);
       const t = this.screenParts('std:banner');
       this.word(t?.anchors.Title, () => 'mulligan.title');
       this.word(t?.anchors.Caption, () => 'mulligan.subtitle');
@@ -1545,6 +1557,7 @@ class StdScreenActor extends Actor {
       this.word(t?.anchors.PowersUberText, (x) => `fatigue.text.${String(Math.min(Math.max(x.tier, 1), 30))}`);
     } else if (k === STD_KEYS.end || k.startsWith(`${STD_KEYS.end}:`)) {
       const won = o.look === 'victory';
+      this.darken(true);
       const t = this.screenParts(won ? 'std:victory' : 'std:defeat');
       const bone = t?.anchors.HeroBone;
       // Our hero in the frame: the hero card without its gems and shadow.
@@ -1567,6 +1580,12 @@ class StdScreenActor extends Actor {
       for (const m of this.portraits) setMainTexture(m, art);
     }
     this.effect?.set(o.alpha);
+    if (this.veil) {
+      // It lies at its own height over the table, wherever the screen stands and however it pops up.
+      const [x, y, z] = STD.veil;
+      this.veil.mesh.matrix.copy(this.root.matrix).invert().multiply(new THREE.Matrix4().makeTranslation(x, y, z));
+      this.veil.set(o.alpha, false, x, z);
+    }
     for (const { w, key, on } of this.words) w.set(this.ctx, key(o), on(o));
   }
 }

@@ -10,7 +10,7 @@ import type { Obj, SceneState } from '../model.ts';
 import { DISCOVER, discoverAt, HIDE_AT, unproject } from '../screens/layout.ts';
 import { KEYS } from '../screens/objects.ts';
 import { blank, cardObj } from '../snapshot.ts';
-import { cardScale, STD, STD_CARD_W, STD_MULLIGAN_SCALE, STD_TURN_SCALE, stdHandPlace, stdMulligan, stdOppHand, stdSecret } from './layout.ts';
+import { cardScale, STD, STD_BANNER, STD_CARD_W, STD_MULLIGAN_SCALE, STD_TURN_SCALE, stdHandPlace, stdMulligan, stdOppHand, stdSecret } from './layout.ts';
 import { handTemplate, secretTemplate } from './recipes.ts';
 import type { CnContext, StdCardInfo, StdLook } from './snapshot.ts';
 import type { StdTemplate, TemplateName } from '../render/kit.ts';
@@ -188,9 +188,9 @@ export function snapshotStandard(frame: CnFrame, ctx: CnContext, std: StdLook): 
     row.forEach((c, i) => {
       const at = stdMulligan(i, row.length);
       put({ ...cardObj(c, 'choice', at, STD_MULLIGAN_SCALE, cards), used: received.has(c.id), look: handLook(c) });
-      if (replaced.has(c.id)) put({ ...blank(STD_KEYS.mark(c.id), 'cnScreen', [at[0] + 0.76 * STD_MULLIGAN_SCALE, at[1] + 0.3, at[2] + STD_MULLIGAN_SCALE], STD_MULLIGAN_SCALE * 0.27), side: 'L' });
+      if (replaced.has(c.id)) put({ ...blank(STD_KEYS.mark(c.id), 'cnScreen', [at[0] + 0.5 * STD_MULLIGAN_SCALE, at[1] + 0.3, at[2] + STD_MULLIGAN_SCALE], STD_MULLIGAN_SCALE * 0.27), side: 'L' });
     });
-    put({ ...blank(STD_KEYS.banner, 'cnScreen', STD.banner, 1), side: 'L' });
+    put({ ...blank(STD_KEYS.banner, 'cnScreen', STD_BANNER.at, STD_BANNER.scale), side: 'L' });
   } else {
     // A card we can pay for glows in our turn (the client's green outline).
     const ours = frame.active === 'L' && !frame.mulligan && frame.kind !== 'End';

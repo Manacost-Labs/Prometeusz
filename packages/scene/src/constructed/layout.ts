@@ -5,7 +5,7 @@
 // (`unproject`); the Constructed client was not measured yet: every number here is "калибровать" until P2l's data and a
 // recording of a Constructed game (handover-P4r).
 import type { CnSide } from '@hearthpulse/hpr';
-import { FRIENDLY_HERO, OPPOSING_HERO, type Vec3 } from '../layout.ts';
+import { CAMERA, FRIENDLY_HERO, OPPOSING_HERO, type Vec3 } from '../layout.ts';
 import { pxWidth, SECRET_ZONE, unproject } from '../screens/layout.ts';
 
 /** A card render's width in world units at scale 1 (the flat card of `FlatActor`). */
@@ -104,10 +104,16 @@ export const STD = {
   /** The Your Turn indicator in the middle of the frame (the Recruit sign's place of the recording, P4e). калибровка */
   turn: [-7.72, 4.58, -4.93] as Vec3,
   /**
-   * The mulligan's cards: a row over `StartingHandZone` (10 wide) at the hero choice's height, 3 or 4 of them, as the
-   * client's `MulliganManager` lays them (калибровка: by the P4r row, 300 px apart, 250 px wide).
+   * The mulligan's cards: 3 or 4 in equal shares of `StartingHandZone` (10 wide on the table, x 530-1405 px of the
+   * frame: `MulliganCoinPosition`, 1345 px, is in the last share of four), which keeps the last card and its X left of
+   * the end turn button and the deck. The size is a калибровка; the height only keeps the row over the veil.
    */
-  mulligan: { x: 960, y: 540, height: 3.1, px: 250, step: 335 },
+  mulligan: { x: 967, width: 875, y: 540, height: 5.0, px: 236 },
+  /**
+   * The veil behind the mulligan and the end screen: over the table's tallest part (`Church_mesh`, 4.5), under the
+   * lowest one of the end screens (5.6). The Battlegrounds veils lie lower (2.0, 3.5): its tables have no towers.
+   */
+  veil: [-7.8, 4.7, -5] as Vec3,
 } as const;
 
 /**
@@ -162,8 +168,19 @@ export function stdSecret(side: CnSide, i: number, n: number): Vec3 {
 /** Card `i` of `n` of the mulligan's row on P2l's table. */
 export function stdMulligan(i: number, n: number): Vec3 {
   const m = STD.mulligan;
-  return unproject(m.x + (i - (n - 1) / 2) * m.step, m.y, m.height);
+  return unproject(m.x + (i - (n - 1) / 2) * (m.width / n), m.y, m.height);
 }
+
+/** Where a thing at `at` stands to look the same at height `y`, nearer the camera, and its scale there. */
+export function raised(at: Vec3, y: number): { at: Vec3; scale: number } {
+  const [cx, cy, cz] = CAMERA.pos;
+  const k = (y - cy) / (at[1] - cy);
+  return { at: [cx + (at[0] - cx) * k, y, cz + (at[2] - cz) * k], scale: k };
+}
+
+/** The mulligan's banner: at its bone `ChoiceBanner` as the camera sees it, over the veil. */
+export const STD_BANNER = raised(STD.banner, 5.0);
+
 /**
  * Your Turn's scale: the client's `TurnStartManager` grows the indicator (its words are 0.17 wide in the prefab) to
  * ≈ 430 px of 1920 for its words (калибровка: no recording of the standard game).
