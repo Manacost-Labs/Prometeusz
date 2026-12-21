@@ -6,19 +6,22 @@ import { existsSync, readFileSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import { join, relative, resolve, isAbsolute } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { chromium } from '@playwright/test';
+import { chromium, type Browser } from '@playwright/test';
 import { createServer } from 'vite';
 import noGame from '../e2e/no-game.ts';
 import { difference } from './compare.ts';
 import { replayText } from './replays.ts';
 import { errors, outcome, summary, writeReport, type Finding } from './report.ts';
 import { SCENES, type GoldenScene } from './scenes.ts';
-import { shoot } from './shoot.ts';
+import { shoot, type Shot } from './shoot.ts';
 import { mismatch, readGolden, readGoldens, writeGoldens, type Goldens, type Machine } from './store.ts';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const REPOSITORY = resolve(ROOT, '../..');
 const REPORT = join(ROOT, 'shots', 'goldens');
+
+/** Scenes shot side by side. Each has its own context and clock, so the pictures are the same as one by one. */
+const AT_ONCE = 2;
 
 /** Nothing could be compared; the message says what to do. */
 class Refusal extends Error {}
@@ -90,8 +93,7 @@ async function run(): Promise<number> {
     const partial = scenes.length < SCENES.length;
     const pictures = new Map<string, Buffer>();
     const findings: Finding[] = [];
-    for (const scene of scenes) {
-      const shot = await shoot(browser, base, scene, replayText(scene));
+    for await (const { scene, shot } of shots(browser, base, scenes)) {
       if (!machine.renderer && shot.renderer) {
         machine.renderer = shot.renderer;
         if (/swiftshader|llvmpipe/i.test(shot.renderer)) throw new Refusal(`Браузер рисует без видеокарты (${shot.renderer}): частиц и теней на таких кадрах нет, эталоны по ним не снимают и не сверяют.`);
@@ -135,6 +137,26 @@ async function run(): Promise<number> {
   } finally {
     await browser.close();
     await server.close();
+  }
+}
+
+/** The scenes' shots in the order of the list. */
+async function* shots(browser: Browser, base: string, scenes: readonly GoldenScene[]): AsyncGenerator<{ scene: GoldenScene; shot: Shot }> {
+  const started: Promise<Shot>[] = [];
+  const start = (): void => {
+    const scene = scenes[started.length];
+    if (!scene) return;
+    const shot = shoot(browser, base, scene, replayText(scene));
+    // A failure is reported when its turn comes, or not at all once an earlier one has ended the run.
+    shot.catch(() => undefined);
+    started.push(shot);
+  };
+  // The first alone: its renderer decides whether the rest are worth shooting.
+  start();
+  for (const [i, scene] of scenes.entries()) {
+    const shot = await (started[i] as Promise<Shot>);
+    yield { scene, shot };
+    while (started.length < i + 1 + AT_ONCE && started.length < scenes.length) start();
   }
 }
 

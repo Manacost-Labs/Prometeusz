@@ -3,8 +3,10 @@ import { readFileSync } from 'node:fs';
 import { locksFile } from '../../scene/test/locks-game.ts';
 import * as arena from './replays/arena.ts';
 import * as battlegrounds from './replays/battlegrounds.ts';
+import * as battlegroundsLate from './replays/battlegrounds-late.ts';
 import * as duos from './replays/duos.ts';
 import * as standard from './replays/standard.ts';
+import * as standardHand from './replays/standard-hand.ts';
 
 interface Game { summary: object; events: readonly string[] }
 
@@ -13,16 +15,26 @@ const file = (kind: 'battlegrounds' | 'constructed', { summary, events }: Game, 
   [version, JSON.stringify({ kind, summary, truncated: false, events: events.length }), ...events, ''].join('\n');
 const fixture = (name: string): string => readFileSync(new URL(`../../hpr/test/fixtures/${name}.hpr`, import.meta.url), 'utf8');
 
+/** Standard's Fatigue struck twice in one turn. */
+const fatigueTwice: Game = {
+  summary: standard.summary,
+  events: standard.events.flatMap(line => (line === 'V 1 DAMAGE 5' ? [line, 'V L FATIGUE 2', 'V 1 DAMAGE 7'] : [line])),
+};
+
 export const REPLAYS = {
   battlegrounds: () => file('battlegrounds', battlegrounds),
   /** Battlegrounds: another shop, its spells and buffs (packages/hpr's fixture). */
   'battlegrounds-steps': () => fixture('battlegrounds-steps.web'),
+  'battlegrounds-late': () => file('battlegrounds', battlegroundsLate),
   duos: () => file('battlegrounds', duos, 'HPR5'),
   standard: () => file('constructed', standard),
+  'standard-hand': () => file('constructed', standardHand),
+  'standard-fatigue': () => file('constructed', fatigueTwice),
   /** Standard, ours to win: the mulligan with the Coin, overkill of a hero (packages/hpr's fixture). */
   'standard-win': () => fixture('synthetic-constructed'),
   /** Wild: secrets with their sheaths and locks, locations with their doors (packages/scene's game). */
   wild: () => locksFile(true),
+  'wild-golden': () => locksFile(true).replaceAll('REV_990 LOCATION', 'REV_990 LOCATION PREMIUM=1'),
   arena: () => file('constructed', arena),
   'arena-lost': () => file('constructed', arena.lost),
 } satisfies Record<string, () => string>;

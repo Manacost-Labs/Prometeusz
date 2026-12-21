@@ -1,8 +1,8 @@
 // The scenes of the goldens: which replay, which step, which moment of it, on which screen (docs/goldens.md).
 import type { ReplayName } from './replays.ts';
 
-/** `wide` 1600×1000, `laptop` 1280×720, `upright` and `side` a phone held each way (shoot.ts). */
-export type Screen = 'wide' | 'laptop' | 'upright' | 'side';
+/** `wide` 1600×1000, `laptop` 1280×720, `retina` the same at two pixels a point, `upright` and `side` a phone held each way (shoot.ts). */
+export type Screen = 'wide' | 'laptop' | 'retina' | 'upright' | 'side';
 
 export interface GoldenScene {
   /** Its file's name; starts with the mode. */
@@ -17,6 +17,8 @@ export interface GoldenScene {
   quality?: 'low';
   reducedMotion?: true;
   lang?: 'en';
+  /** The card site answers with pictures of its sizes (card-stand-in.ts); without it the cards are the pack's. */
+  cardPictures?: true;
   /** Ends the Battlegrounds game on this place. */
   place?: number;
 }
@@ -37,6 +39,12 @@ export const SCENES: readonly GoldenScene[] = [
   { name: 'bg-reborn', replay: 'battlegrounds', step: 10, kind: 'Deaths', t: 1200, screen: 'wide' },
   { name: 'bg-deathrattle', replay: 'battlegrounds', step: 12, kind: 'Deaths', t: 700, screen: 'laptop' },
   { name: 'bg-hero-hit', replay: 'battlegrounds', step: 14, kind: 'Attack', t: 400, screen: 'wide' },
+  { name: 'bg-late-turn', replay: 'battlegrounds-late', step: 1, kind: 'TurnStart', screen: 'retina' },
+  { name: 'bg-late-turn-upright', replay: 'battlegrounds-late', step: 1, kind: 'TurnStart', screen: 'upright' },
+  { name: 'bg-hero-choice-upright', replay: 'battlegrounds', step: 0, kind: 'Choice', screen: 'upright' },
+  { name: 'bg-discover-pictures', replay: 'battlegrounds-late', step: 2, kind: 'Choice', screen: 'retina', cardPictures: true },
+  { name: 'bg-discover-pictures-upright', replay: 'battlegrounds-late', step: 2, kind: 'Choice', screen: 'upright', cardPictures: true },
+  { name: 'bg-discover-english', replay: 'battlegrounds-late', step: 2, kind: 'Choice', screen: 'laptop', lang: 'en', cardPictures: true },
   { name: 'bg-spell', replay: 'battlegrounds-steps', step: 29, kind: 'Play', t: 400, screen: 'laptop' },
   { name: 'bg-low-quality', replay: 'battlegrounds', step: 8, kind: 'Attack', t: 750, screen: 'laptop', quality: 'low' },
   { name: 'bg-reduced-motion', replay: 'battlegrounds', step: 12, kind: 'Deaths', screen: 'laptop', reducedMotion: true },
@@ -56,6 +64,12 @@ export const SCENES: readonly GoldenScene[] = [
   { name: 'std-secret-goes-off', replay: 'standard', step: 14, kind: 'Attack', t: 500, screen: 'laptop' },
   { name: 'std-frozen-immune', replay: 'standard', step: 16, kind: 'HeroPower', screen: 'wide' },
   { name: 'std-fatigue', replay: 'standard', step: 18, kind: 'TurnStart', t: 1000, screen: 'laptop' },
+  { name: 'std-fatigue-twice', replay: 'standard-fatigue', step: 18, kind: 'TurnStart', t: 2300, screen: 'laptop' },
+  { name: 'std-aim-spell', replay: 'standard', step: 13, kind: 'Play', t: 600, screen: 'laptop' },
+  { name: 'std-aim-hero-power', replay: 'standard', step: 16, kind: 'HeroPower', t: 250, screen: 'laptop' },
+  { name: 'std-full-hand', replay: 'standard-hand', step: 1, kind: 'TurnStart', screen: 'retina' },
+  { name: 'std-full-hand-upright', replay: 'standard-hand', step: 1, kind: 'TurnStart', screen: 'upright' },
+  { name: 'std-full-hand-english', replay: 'standard-hand', step: 1, kind: 'TurnStart', screen: 'laptop', lang: 'en', cardPictures: true },
   { name: 'std-discover', replay: 'standard', step: 19, kind: 'Choice', screen: 'laptop', lang: 'en' },
   { name: 'std-defeat', replay: 'standard', step: 22, kind: 'End', screen: 'laptop' },
   { name: 'std-victory', replay: 'standard-win', step: 16, kind: 'End', screen: 'wide' },
@@ -66,6 +80,8 @@ export const SCENES: readonly GoldenScene[] = [
   { name: 'wild-location-doors', replay: 'wild', step: 4, kind: 'Use', t: 500, screen: 'wide' },
   { name: 'wild-both-sides', replay: 'wild', step: 8, kind: 'TurnStart', screen: 'wide' },
   { name: 'wild-secret-locked', replay: 'wild', step: 10, kind: 'TurnStart', screen: 'laptop' },
+  { name: 'wild-golden-location-open', replay: 'wild-golden', step: 3, kind: 'Play', screen: 'laptop' },
+  { name: 'wild-golden-location-closed', replay: 'wild-golden', step: 8, kind: 'TurnStart', screen: 'laptop' },
   // Arena
   { name: 'arena-spell', replay: 'arena', step: 2, kind: 'Play', t: 900, screen: 'laptop' },
   { name: 'arena-victory', replay: 'arena', step: 3, kind: 'End', screen: 'wide' },
