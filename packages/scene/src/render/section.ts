@@ -315,9 +315,9 @@ function spellTemplate(spec: (typeof SPELLS)[number], spell: SecInstance, fsm: F
  */
 export const UBER_EM = 0.001;
 
-/** The `UberText` under a spell (its first one) as a label relative to the spell's root; null without one. */
-function uberLabel(inst: SecInstance): UberLabel | null {
-  const b = inst.behaviours?.find((x) => x.class === 'UberText' && x.fields);
+/** The `UberText` under a prefab (its first one, or the one whose path ends with `end`) relative to its root; null without one. */
+function uberLabel(inst: SecInstance, end = ''): UberLabel | null {
+  const b = inst.behaviours?.find((x) => x.class === 'UberText' && x.fields && x.path.endsWith(end));
   const f = b?.fields;
   const i = b ? inst.transforms.findIndex((t) => t.path === b.path) : -1;
   const at = hierarchy(inst, false)[i];
@@ -451,7 +451,7 @@ const RECIPES: Record<Exclude<TemplateName, 'screens'>, (s: SecScene, loaded: Lo
     return list.some(p => p.portrait !== null && p.mats[p.portrait]) ? { parts: list, anchors: {} } : null;
   },
   // The standard game (P4t): only a Constructed replay of a pack with P2l's table asks for these.
-  ...stdRecipes({ parts, anchors, hierarchy, spellPose }),
+  ...stdRecipes({ parts, anchors, hierarchy, spellPose, uberLabel }),
 };
 
 function button(s: SecScene, l: Loaded): Template | null {

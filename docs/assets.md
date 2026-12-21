@@ -90,7 +90,7 @@ serve the dot folders.
   "cardsData": { "source": "manacost", "api": "https://api.hs-manacost.ru/v1", "cards": 12788, "unknown": 349,
                  "changed": 0 },
   "cardFields": ["armor", "battlegroundsHero"],
-  "fonts": { "numbers": { "file": "fonts/numbers.fnt", "sha256": "…", "glyphs": "0123456789+-,./kMB", "lineHeight": 0,
+  "fonts": { "numbers": { "file": "fonts/numbers.fnt", "sha256": "…", "glyphs": "0123456789+-,./kMB?", "lineHeight": 0,
                           "page": { "file": "fonts/numbers.png", "w": 512, "h": 128, "sha256": "…" },
                           "source": "resources.assets:Belwe_Outline" } },
   "precompressed": { "files": ["*.json", "scene/mesh/*.bin", "scene/meshes.*.bin"], "suffixes": [".br", ".gz"] }
@@ -319,7 +319,7 @@ bundle families. Shader defaults are not in the JSON (only what the material sav
 
 ### Digits atlas
 
-The glyphs `0123456789+-,./kMB` are rasterised from the client's Belwe in memory: white with a dark outline, as on
+The glyphs `0123456789+-,./kMB?` are rasterised from the client's Belwe in memory: white with a dark outline, as on
 the crystals; the player tints buffed and damaged values. The font file is never written to disk, the pack or git.
 A language whose client draws the stats in another font gets its own atlas, `fonts."numbers.<lang>"` with `"lang"`
 (ruRU: Benguiat, `BNT85_Outline`); the player takes it for that language and `numbers` for the others.
