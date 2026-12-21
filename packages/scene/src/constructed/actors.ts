@@ -1476,6 +1476,31 @@ class StdCardActor extends Actor {
 
 // ---- Screens ---------------------------------------------------------------------------------------------------
 
+/** The end turn button's words: over every part of the table, under the veil. */
+const BUTTON_WORD_ORDER = 4_400_000;
+
+/**
+ * The two faces of the end turn button from its root (`ButtonMesh`, the grey one turned over and sunk by 0.33): the
+ * height of the top, where its middle is seen (the camera stands to the left: the coloured dome shows its left bevel and
+ * hides its right one) and the word's `m_Width`. `HALF`: half the width of either face.
+ */
+const BUTTON_FACE = { Mine: { y: 0.119, x: -0.008, width: 1 }, Theirs: { y: -0.176, x: 0, width: 1.06 } } as const;
+const BUTTON_HALF = 0.651;
+/** The share of the face a word may fill. The client's box is 0.91 of it (0.97 for ENEMY TURN) and the words fill the
+ *  box, so they ran into the bevel (калибровка). */
+const BUTTON_FILL = 0.84;
+
+/**
+ * A word's node laid on its face of the button, in the middle of what is seen of it, no wider than `BUTTON_FILL` of it.
+ * The prefab's node hangs over the face, which moves the word right in our view.
+ */
+export function buttonWord(at: THREE.Matrix4 | undefined, side: keyof typeof BUTTON_FACE): THREE.Matrix4 | undefined {
+  if (!at) return undefined;
+  const face = BUTTON_FACE[side];
+  const k = Math.min(1, (2 * BUTTON_HALF * BUTTON_FILL) / (face.width * new THREE.Vector3().setFromMatrixScale(at).x));
+  return at.clone().scale(new THREE.Vector3(k, k, k)).setPosition(face.x, face.y, at.elements[14]);
+}
+
 /**
  * The standard game's screens and buttons (`cnScreen`), by the object's key: the end turn button (END TURN in our
  * turn, ENEMY TURN on its other face), Your Turn, the mulligan's banner and X marks, the Fatigue card, the victory and
@@ -1534,11 +1559,10 @@ class StdScreenActor extends Actor {
       for (const m of partMeshes(t.parts.filter((p) => p.name.startsWith('waiting|')), this.ctx, this.fx, this.mats, [])) theirs.add(m);
       this.body.add(mine, theirs);
       this.faces = { mine, theirs };
-      // The words are drawn over everything (the screens' order, no depth test): under the mulligan's row (its fourth
-      // card) or the end screen they would show through, so the button has no word then (`look` 'covered').
-      const word = (x: Obj): boolean => x.look !== 'covered';
-      this.word(t.anchors.Mine, () => 'endTurn.end', 0, (x) => !x.used && word(x));
-      this.word(t.anchors.Theirs, () => 'endTurn.enemy', 0, (x) => x.used && word(x));
+      // The words are the table's: a screen's veil darkens them with the button.
+      const order = BUTTON_WORD_ORDER - ORDER.text;
+      this.word(buttonWord(t.anchors.Mine, 'Mine'), () => 'endTurn.end', order, (x) => !x.used);
+      this.word(buttonWord(t.anchors.Theirs, 'Theirs'), () => 'endTurn.enemy', order, (x) => x.used);
     } else if (k === STD_KEYS.yourTurn) {
       const t = this.screenParts('std:turn');
       this.word(t?.anchors.Bottom, () => 'turn.yours.bottom', 1);

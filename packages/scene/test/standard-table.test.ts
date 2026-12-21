@@ -2,7 +2,7 @@
 // cutout, the opponent's mana counter, the mulligan's row, the end's veil and the end turn button's word.
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import { stdActor } from '../src/constructed/actors.ts';
+import { buttonWord, stdActor } from '../src/constructed/actors.ts';
 import { STD, STD_BANNER, STD_CARD_W, STD_MULLIGAN_SCALE, stdMulligan } from '../src/constructed/layout.ts';
 import { project } from '../src/layout.ts';
 import { STD_KEYS } from '../src/constructed/standard.ts';
@@ -144,5 +144,21 @@ describe('the screens over a dark table', () => {
       expect(px(last, 0.5 * STD_MULLIGAN_SCALE + 0.4)).toBeLessThan(button);
       expect(px(row[0] ?? last, -half)).toBeGreaterThan(530 - 10);
     }
+  });
+});
+
+describe('the end turn button\'s words', () => {
+  it('lie on their face, in its middle, with a margin on both sides', () => {
+    const node = (s: number, y: number): THREE.Matrix4 => new THREE.Matrix4().makeScale(s, s, s).setPosition(0.0139, y, 0.007);
+    for (const [side, width, m] of [['Mine', 1, node(1.195, 0.1402)], ['Theirs', 1.06, node(1.2557, -0.1699)]] as const) {
+      const at = buttonWord(m, side) ?? new THREE.Matrix4();
+      const word = width * new THREE.Vector3().setFromMatrixScale(at).x;
+      const p = new THREE.Vector3().setFromMatrixPosition(at), was = new THREE.Vector3().setFromMatrixPosition(m);
+      expect(word).toBeCloseTo(0.84 * 1.302, 3);
+      expect(Math.abs(p.x)).toBeLessThan(0.01);
+      expect(p.y).toBeLessThan(was.y);
+      expect(p.z).toBeCloseTo(was.z, 6);
+    }
+    expect(buttonWord(undefined, 'Mine')).toBeUndefined();
   });
 });

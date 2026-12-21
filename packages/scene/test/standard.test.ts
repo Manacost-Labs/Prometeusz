@@ -202,13 +202,6 @@ describe('a Constructed game on P2l\'s table', () => {
     const theirs = game.steps.findIndex(s => s.frame.kind === 'TurnStart' && s.frame.active === 'O');
     expect(steps.snapshot(theirs).objects[STD_KEYS.endTurn]?.used).toBe(true);
     expect(steps.snapshot(theirs).objects[STD_KEYS.yourTurn]).toBeUndefined();
-    // The mulligan's row stands over the button: no word on it then, and only then.
-    const mulligan = game.steps.findIndex(s => s.frame.kind === 'Mulligan' && s.frame.mulligan);
-    expect(mulligan).toBeGreaterThanOrEqual(0);
-    expect(steps.snapshot(mulligan).objects[STD_KEYS.endTurn]?.look).toBe('covered');
-    expect(steps.snapshot(ours).objects[STD_KEYS.endTurn]?.look).not.toBe('covered');
-    const end = game.steps.findIndex(s => s.frame.kind === 'End');
-    if (end >= 0 && steps.snapshot(end).objects[STD_KEYS.end]) expect(steps.snapshot(end).objects[STD_KEYS.endTurn]?.look).toBe('covered');
   });
 
   it('a hand card carries its type, class, rarity and cost; a playable one glows in our turn', () => {

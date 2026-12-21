@@ -244,12 +244,7 @@ export function snapshotStandard(frame: CnFrame, ctx: CnContext, std: StdLook): 
   }
 
   // The end turn button: END TURN in our turn, the other face in the opponent's and before the first turn.
-  // While the mulligan's row or the end screen stands over it the button shows no word (`look`, StdScreenActor).
-  const covered = (frame.mulligan && frame.kind === 'Mulligan') || (frame.kind === 'End' && frame.result !== undefined && frame.result !== 'TIED');
-  put({
-    ...blank(STD_KEYS.endTurn, 'cnScreen', STD.endTurn, 1), used: frame.active !== 'L' || frame.mulligan,
-    ...(covered ? { look: 'covered' } : {}),
-  });
+  put({ ...blank(STD_KEYS.endTurn, 'cnScreen', STD.endTurn, 1), used: frame.active !== 'L' || frame.mulligan });
   // Your Turn as our turn starts (unseen at rest: the step shows it).
   if (frame.kind === 'TurnStart' && frame.active === 'L') put({ ...blank(STD_KEYS.yourTurn, 'cnScreen', STD.turn, STD_TURN_SCALE), alpha: 0 });
   // Fatigue: the card of the damage taken, as the turn starts (unseen at rest).

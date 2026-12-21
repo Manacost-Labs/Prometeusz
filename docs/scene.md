@@ -852,6 +852,9 @@ names the board and the cards came, and the kit then has `std:board` (a scene se
   ray through its bone `ChoiceBanner` (`raised`), which leaves its picture where it was.
 - The mulligan's row keeps to `StartingHandZone` (10 wide on the table, 530-1405 px): 3 or 4 equal shares. Before, the
   cards were 335 px apart, wider than the zone: the last X lay on the deck and the last card on the end turn button.
+- The end turn button's words (`buttonWord`) lie on their face, in the middle of what the camera sees of it, at most 0.84
+  of its width. The prefab's node hangs over the face, which our view from the left moves right, and its box is 0.91 of
+  the face (0.97 for ENEMY TURN), which every word fills. They are drawn with the table, under the veil.
 
 The player passes `standard/text.<lang>.json` as `SceneOptions.standardText`; `ReplayScene.endScreen` says that the
 last step draws the victory or defeat screen (the player then leaves its result card out).
@@ -926,7 +929,7 @@ Not done (P4t), and the data each needs:
 - The hand cards' hover lift (left out by choice) and the card's own spells.
 
 Tests: `test/standard-table.test.ts` — the board's own parts, the hay's cutout, the opponent's mana, the veils, the
-mulligan's row. `test/standard.test.ts` — the board, heroes, hero powers, decks, mana, the end turn button; card backs without
+mulligan's row and the button's words. `test/standard.test.ts` — the board, heroes, hero powers, decks, mana, the end turn button; card backs without
 ids and a secret's class; the mulligan's banner and X; Your Turn on our turn only; a hand card's look and glow; a used
 hero power turned over; the end screen; `sceneAt(timeline, duration)` = snapshot on every step of the synthetic game
 and, with `HP_OWNER_REPLAYS` (and `HP_ASSETS_DIR` for P2l's cards), of the owner's games with their effects; the
