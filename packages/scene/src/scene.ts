@@ -16,7 +16,7 @@ import type { StdLook } from './constructed/snapshot.ts';
 import { STD_CLIP_INSTANCES, stdActor } from './constructed/actors.ts';
 import type { Clip } from './screens/clips.ts';
 import { cnFxEvents, cnNeededEffects } from './constructed/fx.ts';
-import { HandHover } from './constructed/hover.ts';
+import { HandHover, handPose, hoverableHand } from './constructed/hover.ts';
 import type { Obj, SceneState } from './model.ts';
 import { artUrl, CARD_IMAGE_BASE, inPack, isRenderUrl, PackError, readPack, RENDER_TEXTURE_WIDTH, renderUrls, wordsUrl, type Lang, type PackInfo } from './pack.ts';
 import { fillMasks, type ActorContext } from './render/actors.ts';
@@ -1456,10 +1456,15 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
     durationOf: (i) => (i >= 0 && i < steps.count ? steps.duration(i) : 0),
     cardAt: (cssX, cssY) => {
       const box = view.frameBox(), objects = Object.values(playback.state.objects);
-      const pose = handHover?.pose;
-      const picked = pose ? pointedAt(objects, cssX, cssY, box) : null;
-      const overPose = pose && (picked?.key === pose.key || (picked?.kind !== 'hand' && pointedAt([pose], cssX, cssY, box)));
-      const spot = pose && overPose ? spotOf(pose, box, goldenOf) : cardAt(objects, cssX, cssY, box, goldenOf);
+      let spot: CardSpot | null;
+      if (handHover && !playback.animating && playback.state.phase !== 'End') {
+        const picked = pointedAt(objects, cssX, cssY, box);
+        const pose = handHover.pose;
+        const hit = hoverableHand(picked) ? handPose(picked) : pose && pointedAt([pose], cssX, cssY, box) ? pose : picked;
+        spot = hit ? spotOf(hit, box, goldenOf) : null;
+      } else {
+        spot = cardAt(objects, cssX, cssY, box, goldenOf);
+      }
       if (!spot || !constructed) return spot;
       // A Constructed hero uses its card render. Only minions have attack and health in these positions.
       const { stats, ...rest } = spot;

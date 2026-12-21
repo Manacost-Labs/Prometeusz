@@ -4,8 +4,12 @@ import type { Obj, SceneState } from '../model.ts';
 const DURATION = 140;
 type Point = { x: number; y: number };
 
-function hand(card: Obj | null | undefined): card is Obj {
+export function hoverableHand(card: Obj | null | undefined): card is Obj {
   return card?.kind === 'hand' && card.side === 'L' && card.cardId !== '' && !card.key.startsWith('cn:');
+}
+
+export function handPose(card: Obj, f = 1): Obj {
+  return { ...card, z: card.z + 1.93 * f, lift: card.lift + f, rot: card.rot * (1 - f), scale: card.scale * (1 + 0.45 * f) };
 }
 
 /** Hover is a display pose. It never writes to the step, changes the card's face, or enters the animation timeline. */
@@ -29,9 +33,9 @@ export class HandHover {
     const pointer = this.pointer;
     const under = pointer && pointedAt(Object.values(state.objects), pointer.x, pointer.y, box);
     const current = this.key ? state.objects[this.key] : undefined;
-    const retained = hand(current) && current.cardId === this.pose?.cardId && pointer
+    const retained = hoverableHand(current) && current.cardId === this.pose?.cardId && pointer
       && pointedAt([this.pose], pointer.x, pointer.y, box);
-    const wanted = hand(under) ? under : retained ? current : null;
+    const wanted = hoverableHand(under) ? under : retained ? current : null;
     if (wanted && wanted.key !== this.key) {
       this.key = wanted.key;
       this.amount = 0;
@@ -41,14 +45,14 @@ export class HandHover {
     const delta = Math.min(1, (now - this.last) / DURATION);
     this.last = now;
     this.amount = reduced ? Number(wanted !== null) : wanted ? Math.min(1, this.amount + delta) : Math.max(0, this.amount - delta);
-    if (!hand(card) || (!wanted && this.amount === 0)) {
+    if (!hoverableHand(card) || (!wanted && this.amount === 0)) {
       this.key = this.pose = null;
       this.amount = 0;
       this.moving = false;
       return;
     }
     const f = this.amount * this.amount * (3 - 2 * this.amount);
-    this.pose = { ...card, z: card.z + 1.93 * f, lift: card.lift + f, rot: card.rot * (1 - f), scale: card.scale * (1 + 0.45 * f) };
+    this.pose = handPose(card, f);
     this.moving = this.amount !== Number(wanted !== null);
   }
 }
