@@ -163,8 +163,11 @@ await scene.show(1, { animate: true, speed: 2 });   // resolves when the step's 
   the trinket medallion of the client (`Battlegrounds_InPlay_Trinket` ring, hero-power size) with the card's portrait.
   The recording has no trinket: the look is the client's medallion of the hero choice banner, not checked against a
   frame.
-- A stat number wider than its gem shrinks to `GEM_FIT` 0.58, as UberText fits its box (`m_Width` 0.45, the atlas
-  outline on top); set by the recording: "201" is 41 px of 1920x1080, three-digit neighbours do not run together.
+- A stat number wider than `GEM_FIT` (0.72) is set narrower, down to `GEM_CONDENSE` (0.85) of its width at full height,
+  and only then shrinks: "145" and "1,2k" stand as tall as "12". The client's box is narrower (0.58 with our atlas's
+  outline; "201" is 41 px of 1920x1080 in the recording), but there the late numbers were too small to read on a phone
+  (the audit's 15). A soft dark pill (`plateMaterial`) lies under a number of three signs and more, which reaches past its
+  gem over the art. Three-digit neighbours do not run together.
 - Damage splats are the client's prefabs from the section, no size or place of ours (P4n; owner on P4m's
   `2-cracks.png`): a minion's `Card_Play_Ally_DamageSplat`, a hero's `Card_Play_BG_Hero_DamageSplat` (template
   `heroSplat`; a pack without it draws the minion's). The star (`BloodSplat_mesh`) is relative to the prefab root, and the

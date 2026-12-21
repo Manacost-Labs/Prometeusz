@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { stdActor } from '../src/constructed/actors.ts';
 import type { Obj, ObjKind } from '../src/model.ts';
-import type { ActorContext } from '../src/render/actors.ts';
+import { createActor, GEM_CONDENSE, GEM_FIT, type ActorContext } from '../src/render/actors.ts';
 import { HALO, haloMask } from '../src/render/halo.ts';
 import type { Kit, Part } from '../src/render/kit.ts';
 import type { MatDef } from '../src/render/materials.ts';
@@ -13,6 +13,7 @@ import { blank } from '../src/snapshot.ts';
 
 const font: BmFont = { lineHeight: 89, base: 68, scaleW: 512, scaleH: 128, size: 64, glyphs: new Map() };
 '0123456789,k'.split('').forEach((ch, i) => { font.glyphs.set(ch, { x: i * 40, y: 0, w: 44, h: 50, xo: -5, yo: 24, adv: 39 }); });
+font.glyphs.set(',', { x: 400, y: 0, w: 27, h: 24, xo: -5, yo: 54, adv: 22 });
 const digits = new Digits(font, new THREE.Texture());
 
 const GEM: MatDef = {
@@ -86,5 +87,47 @@ describe('a used hero power (audit 14)', () => {
     expect(names()).toEqual(['Mesh']);
     a.apply(obj('heroPower', { look, roll: 0 }));
     expect(names()).toHaveLength(3);
+  });
+});
+
+describe('large numbers (audit 15)', () => {
+  const size = (m: THREE.Mesh): [number, number] => {
+    m.geometry.computeBoundingBox();
+    const s = (m.geometry.boundingBox as THREE.Box3).getSize(new THREE.Vector3());
+    return [s.x, s.y];
+  };
+  const at = (x: number): THREE.Matrix4 => new THREE.Matrix4().makeTranslation(x, 0, -0.7);
+  const drawn = (attack: number): { number: THREE.Mesh; plates: THREE.Mesh[] } => {
+    const a = createActor('minion', context({ minion: { parts: [], anchors: { AttackUberText: at(-0.6), HealthUberText: at(0.6) } } }));
+    a.apply(obj('minion', { attack, health: 1 }));
+    const all = meshes(a.root, () => true);
+    const [number] = all.filter((m) => (m.material as THREE.ShaderMaterial).uniforms.map?.value === digits.texture);
+    if (!number) throw new Error('no number');
+    return { number, plates: all.filter((m) => (m.material as THREE.ShaderMaterial).uniforms.aspect !== undefined) };
+  };
+
+  it('"145" and "1,2k" stand as tall as "55" within the gem\'s room, set narrower; a pill lies under them alone', () => {
+    const short = drawn(55);
+    const [, tall] = size(short.number);
+    expect(short.plates).toEqual([]);
+    for (const n of [145, 1240]) {
+      const { number, plates } = drawn(n);
+      const [w, h] = size(number);
+      expect(w).toBeLessThanOrEqual(GEM_FIT + 1e-6);
+      expect(h).toBeGreaterThanOrEqual(tall - 1e-6);
+      expect(plates).toHaveLength(1);
+      expect(plates[0]?.renderOrder).toBeLessThan(number.renderOrder);
+    }
+  });
+
+  it('a number too wide even so gets lower too', () => {
+    const geo = new THREE.BufferGeometry();
+    const mesh = new THREE.Mesh(geo);
+    digits.layout('99999999', 0.5, geo);
+    const [w, h] = size(mesh);
+    digits.layout('99999999', 0.5, geo, GEM_FIT, GEM_CONDENSE);
+    const [w2, h2] = size(mesh);
+    expect(w2).toBeCloseTo(GEM_FIT);
+    expect(h2 / h).toBeCloseTo(w2 / w / GEM_CONDENSE);
   });
 });
