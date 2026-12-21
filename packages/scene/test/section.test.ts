@@ -124,6 +124,28 @@ describe('the pack scene section (P2b)', async () => {
     expect(position(kit.templates.minion?.anchors.AttackUberText ?? new THREE.Matrix4())).toEqual([-0.42, 0.3, -0.54]);
   });
 
+  it('draws only the trinket and its own shadow, never another medallion or a shadow alone', async () => {
+    const path = 'Banner/BaconTrinketMedalion/RootObject/Trinket_UI_Models/Trinket_Medallion';
+    const face = path + '/Trinket_Medallion_Mesh';
+    const shadow = path + '/Trinket_Medallion_Shadow_Mesh';
+    const deity = 'Banner/DeityMedallion/Deity_Medallion/Trinket_Medallion_Shadow_Mesh';
+    const load = async (portrait: string | null) => {
+      const banner: SecInstance = {
+        transforms: [
+          { path: 'Banner', parent: -1, ...I }, { path, parent: 0, ...I },
+          { path: face, parent: 1, ...I }, { path: shadow, parent: 1, ...I },
+          { path: deity, parent: 0, ...I, p: [3.5, 0, -1.1] },
+        ],
+        nodes: [node(face, 2, ['frame', portrait], false), node(shadow, 3, ['frame'], false), node(deity, 4, ['frame'], false)],
+      };
+      const scene = { ...SCENE, actors: { 'hero.choice.banner': banner } };
+      const result = await sectionKit(scene, FSM, 'http://localhost/b/', () => Promise.resolve(TRIANGLE.slice(0)), ['trinket']);
+      return result.templates.trinket?.parts.map(p => [p.name, p.portrait]);
+    };
+    expect(await load('portrait')).toEqual([[face, 1], [shadow, null]]);
+    expect(await load(null)).toBeUndefined();
+  });
+
   it('a frame hangs under its actor node with the offset of attach', () => {
     const frame = kit.templates.hero?.parts.find((p) => p.name.endsWith('GenFX_Portrait_Hero'));
     expect(position(frame?.matrix ?? new THREE.Matrix4())).toEqual([0, 0.3, 0]);

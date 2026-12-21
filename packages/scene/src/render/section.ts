@@ -419,7 +419,8 @@ const RECIPES: Record<Exclude<TemplateName, 'screens'>, (s: SecScene, loaded: Lo
     // Relative to the medallion's node without its scale and the banner's tilt: the ring of the hero power's size.
     const inv = new THREE.Matrix4().makeTranslation(...new THREE.Vector3().setFromMatrixPosition(at).toArray()).invert();
     const s0 = new THREE.Vector3().setFromMatrixScale(at).x;
-    const list = parts(banner, l, { all: true, only: ['Trinket_Medallion_Mesh', 'Trinket_Medallion_Shadow_Mesh'] })
+    // Other banner variants reuse these mesh names. The Deity shadow has its own offset on the banner.
+    const list = parts(banner, l, { under: `${MEDALLION}/`, only: ['Trinket_Medallion_Mesh', 'Trinket_Medallion_Shadow_Mesh'] })
       .map((p) => {
         const local = inv.clone().multiply(p.matrix);
         const pos = new THREE.Vector3(), q = new THREE.Quaternion(), sc = new THREE.Vector3();
@@ -427,7 +428,8 @@ const RECIPES: Record<Exclude<TemplateName, 'screens'>, (s: SecScene, loaded: Lo
         return { ...p, matrix: new THREE.Matrix4().compose(pos.divideScalar(s0), new THREE.Quaternion(0, 1, 0, 0), sc.divideScalar(s0)),
           portrait: p.name.endsWith('/Trinket_Medallion_Mesh') ? 1 : null };
       });
-    return list.length > 0 ? { parts: list, anchors: {} } : null;
+    // Without a portrait slot, let the actor use its flat card fallback instead of a lone shadow.
+    return list.some(p => p.portrait !== null && p.mats[p.portrait]) ? { parts: list, anchors: {} } : null;
   },
   // The standard game (P4t): only a Constructed replay of a pack with P2l's table asks for these.
   ...stdRecipes({ parts, anchors, hierarchy, spellPose }),
