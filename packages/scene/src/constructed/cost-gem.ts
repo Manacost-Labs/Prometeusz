@@ -3,11 +3,29 @@
 import * as THREE from 'three';
 import { CARD_W, Num, partMeshes, type ActorContext, type RenderGem } from '../render/actors.ts';
 import type { Part, Template } from '../render/kit.ts';
-import type { ActorFx, SceneMaterial } from '../render/materials.ts';
+import { actorFx, type ActorFx, type SceneMaterial } from '../render/materials.ts';
 import type { TONES } from '../render/numbers.ts';
+import type { SceneView } from '../render/view.ts';
+import type { CardCost } from '../hit.ts';
+import type { Obj, Tone } from '../model.ts';
+import { readLook, type CardLook } from './standard.ts';
 
 /** A mana gem's mesh by its part's path: `ManaGem` of a hero power, a hand card, a crystal. */
 export const isManaGem = (path: string): boolean => path.endsWith('/Gem_Mana');
+
+/** The colour of a hand card's cost: green below the card's own cost, red above (the client's). */
+export function costTone(look: CardLook): Tone {
+  if (look.baseCost === null || look.cost === look.baseCost) return 'plain';
+  return look.cost < look.baseCost ? 'buffed' : 'damaged';
+}
+
+/** The live cost the preview lays over a hand card's render; undefined for a card back and a cost as printed. */
+export function handCost(o: Pick<Obj, 'kind' | 'cardId' | 'look' | 'premium'>): CardCost | undefined {
+  if (o.kind !== 'hand' || o.cardId === '') return undefined;
+  const look = readLook(o.look);
+  const tone = costTone(look);
+  return tone === 'plain' ? undefined : { value: look.cost, tone, type: look.type, premium: o.premium };
+}
 
 /** What tells one frame of a render from another besides its height: the card's type and PREMIUM. */
 export interface CostFrame { type?: string; premium?: number }
@@ -57,62 +75,83 @@ export function costGem(width: number, height: number, card: CostFrame = {}): Re
 /** The client's gem in the template of a hand card; undefined in a pack without it. */
 export const gemOf = (t: Template | undefined): Part | undefined => t?.parts.find((p) => isManaGem(p.name));
 
-/**
- * The gem seen from above as a picture: the texture of its material and the outline of its mesh there (uv, v up), for
- * the preview, which draws on a flat canvas. The mesh maps the texture straight down.
- */
-export function gemPicture(part: Part): { url: string; outline: [number, number][] } | null {
-  const url = part.mats[0]?.tex._MainTex?.url;
-  const uv = part.geometry.getAttribute('uv') as THREE.BufferAttribute | undefined;
-  if (!url || !uv) return null;
-  const points: [number, number][] = [];
-  for (let i = 0; i < uv.count; i++) points.push([uv.getX(i), uv.getY(i)]);
-  return { url, outline: hull(points) };
-}
-
-/** The convex hull, anticlockwise (Andrew's monotone chain). */
-function hull(points: [number, number][]): [number, number][] {
-  const sorted = [...points].sort((a, b) => a[0] - b[0] || a[1] - b[1]);
-  const half = (list: [number, number][]): [number, number][] => {
-    const out: [number, number][] = [];
-    for (const p of list) {
-      for (;;) {
-        const a = out.at(-2), b = out.at(-1);
-        if (!a || !b || (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]) > 1e-9) break;
-        out.pop();
-      }
-      out.push(p);
-    }
-    return out.slice(0, -1);
-  };
-  return [...half(sorted), ...half(sorted.reverse())];
-}
-
 /** How high the gem stands over the card (actor units); its number lies above it. */
 const TALL = 0.06;
+
+/** From the gem's mesh to a gem 1 wide lying at the origin, its middle there. */
+export function unitGem(part: Part): THREE.Matrix4 {
+  part.geometry.computeBoundingBox();
+  const box = part.geometry.boundingBox ?? new THREE.Box3();
+  const size = box.getSize(new THREE.Vector3());
+  const mid = box.getCenter(new THREE.Vector3());
+  return new THREE.Matrix4().makeScale(1 / size.x, size.y > 0 ? TALL / size.y : 1, 1 / size.x)
+    .multiply(new THREE.Matrix4().makeTranslation(-mid.x, -box.min.y, -mid.z));
+}
+
+/** Pixels of the gem's picture for the preview: over a preview 300 px wide on a screen of 2 px a point. */
+const PICTURE = { w: 144, h: Math.round(144 * GEM_RATIO) } as const;
+
+/**
+ * The gem seen from above as a picture of its own, for the preview, which draws on a flat canvas: the same mesh and
+ * material as in the hand. (The texture alone will not do: its alpha is the mask of the light running over the gem.)
+ * Null while its textures load.
+ */
+export function gemPicture(part: Part, ctx: ActorContext, pixels: SceneView['pixels']): HTMLCanvasElement | null {
+  const refs = part.mats.flatMap((m) => Object.values(m.tex));
+  if (refs.some((ref) => ref && !ctx.tex(ref).image)) return null;
+  const canvas = document.createElement('canvas');
+  canvas.width = PICTURE.w;
+  canvas.height = PICTURE.h;
+  const g = canvas.getContext('2d');
+  if (!g) return null;
+  const { w, h } = PICTURE;
+  const mats: SceneMaterial[] = [];
+  const mesh = partMeshes([part], ctx, actorFx(), mats, [])[0] as THREE.Object3D;
+  mesh.matrix.copy(unitGem(part));
+  // Unity's z turned, as the root of the table's scene.
+  const root = new THREE.Group();
+  root.scale.set(1, 1, -1);
+  root.add(mesh);
+  const scene = new THREE.Scene();
+  scene.add(root);
+  const camera = new THREE.OrthographicCamera(-0.5, 0.5, GEM_RATIO / 2, -GEM_RATIO / 2, 0.1, 10);
+  camera.position.set(0, 5, 0);
+  camera.up.set(0, 0, -1);
+  camera.lookAt(0, 0, 0);
+  const px = pixels(scene, camera, w, h);
+  for (const m of mats) m.dispose();
+  g.putImageData(upright(px, g.createImageData(w, h)), 0, 0);
+  return canvas;
+}
+
+/** GPU rows (bottom up, colours mixed with the clear's black at a smoothed edge) as an image's. */
+export function upright<T extends { readonly width: number; readonly height: number; readonly data: Uint8ClampedArray }>(px: Uint8Array, out: T): T {
+  const row = out.width * 4;
+  for (let i = 0; i < px.length; i += 4) {
+    const to = (out.height - 1 - Math.floor(i / row)) * row + (i % row);
+    const a = px[i + 3] ?? 0;
+    for (let c = 0; c < 3; c++) out.data[to + c] = a > 0 ? ((px[i + c] ?? 0) * 255) / a : 0;
+    out.data[to + 3] = a;
+  }
+  return out;
+}
 
 /** The client's mana gem with the live cost over a hand card's render. */
 export class CostGem {
   readonly group = new THREE.Group();
   private readonly mats: SceneMaterial[] = [];
-  private readonly fx: ActorFx;
   private readonly mesh: THREE.Object3D;
   private readonly num: Num;
   /** Holds the number, whose unit is a digit's height. */
   private readonly digits = new THREE.Group();
-  /** From the mesh to a gem 1 wide, its middle at the origin. */
   private readonly unit: THREE.Matrix4;
 
   constructor(part: Part, ctx: ActorContext, fx: ActorFx) {
-    this.fx = fx;
     this.mesh = partMeshes([part], ctx, fx, this.mats, [])[0] as THREE.Object3D;
+    // With the flat cards, after the hand's glows: in the opaque pass a neighbour's glow would add over it.
+    for (const m of this.mats) m.transparent = true;
     this.mesh.renderOrder = 3_600_001;
-    part.geometry.computeBoundingBox();
-    const box = part.geometry.boundingBox ?? new THREE.Box3();
-    const size = box.getSize(new THREE.Vector3());
-    const mid = box.getCenter(new THREE.Vector3());
-    this.unit = new THREE.Matrix4().makeScale(1 / size.x, size.y > 0 ? TALL / size.y : 1, 1 / size.x)
-      .multiply(new THREE.Matrix4().makeTranslation(-mid.x, -box.min.y, -mid.z));
+    this.unit = unitGem(part);
     // A digit of the atlas is 51 px high on a line of `lineHeight`.
     this.num = new Num(ctx.digits, fx.fade, ctx.digits.font.lineHeight / 51, new THREE.Matrix4().makeTranslation(0, 0.1, 0), { fit: 0.96 / DIGIT });
     this.num.mesh.renderOrder = 3_600_002;
@@ -128,8 +167,6 @@ export class CostGem {
     this.group.position.set((at.x - 256) * k, 0.03, (h / 2 - at.y) * k);
     this.mesh.matrix.makeScale(at.w * k, 1, at.w * k).multiply(this.unit);
     this.mesh.matrixWorldNeedsUpdate = true;
-    // Fades with its card, as the actor's own opaque materials do.
-    for (const m of this.mats) if (m.userData.family === 'opaque') m.transparent = this.fx.fade.value < 0.999;
     this.num.set(String(cost), tone, true);
     this.digits.scale.set(at.digit * k, 1, at.digit * k);
   }

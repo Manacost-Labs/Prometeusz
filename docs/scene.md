@@ -76,6 +76,9 @@ await scene.show(1, { animate: true, speed: 2 });   // resolves when the step's 
   (`src/hit.ts`, sizes from the client meshes) through the game camera; the object nearest the camera wins. `hero`: a
   hero card (a hero, a leaderboard tile, an offered hero of the hero choice, Bob), never a render: the pack has none
   and the CDN's is the Constructed card (P4s); the scene draws the card of a hero or a tile itself (next), of the others none.
+  A Constructed hand card whose cost differs from the printed one also answers `cost` (`value`, `tone`, `type`,
+  `premium`), and `statArt` a picture of the client's mana gem (`gemPicture`: the hand's mesh drawn once off the screen): the preview
+  lays it with the live number over the render's gem.
 - `previewHero({ x, y } | null)`: the hero card of the hero under a point of the canvas (a leaderboard tile, our hero,
   the opponent's), drawn by the scene as the game pops it out under the cursor (recording 9:54): `Bacon_Leaderboard_Hero`
   with its frame, the name ribbon (the hero's name: the game writes the player's, which the file does not hold), the

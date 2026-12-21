@@ -17,7 +17,7 @@ import { anisotropy } from '../render/quality.ts';
 import { meshes, ORDER, Words } from '../screens/actors.ts';
 import { eulerQuat, sample, type Clip } from '../screens/clips.ts';
 import type { WordsRect } from '../pack.ts';
-import { CostGem, gemOf, isManaGem } from './cost-gem.ts';
+import { CostGem, costTone, gemOf, isManaGem } from './cost-gem.ts';
 import { crystalAt } from './mana.ts';
 import { STD } from './layout.ts';
 import { effectVisual, PlayEffect } from './play-effects.ts';
@@ -883,12 +883,6 @@ export function liveCardText(raw: string, live: LiveText): string {
   }
   if (heal !== 1) t = t.replace(/#(\d+)/g, (_m, n: string) => `*${String(Number(n) * heal)}*`);
   return t;
-}
-
-/** The gem's colour of a hand card's cost: green below the card's own cost, red above (the client's). */
-export function costTone(look: CardLook): keyof typeof TONES {
-  if (look.baseCost === null || look.cost === look.baseCost) return 'plain';
-  return look.cost < look.baseCost ? 'buffed' : 'damaged';
 }
 
 const NAME_FONT = '"Belwe Bd BT", "Belwe", Georgia, "Times New Roman", serif';

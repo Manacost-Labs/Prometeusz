@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { stdActor } from '../src/constructed/actors.ts';
-import { costGem, gemPicture } from '../src/constructed/cost-gem.ts';
+import { costGem, handCost, upright } from '../src/constructed/cost-gem.ts';
 import type { Obj, ObjKind } from '../src/model.ts';
 import { createActor, GEM_CONDENSE, GEM_FIT, type ActorContext } from '../src/render/actors.ts';
 import { HALO, haloMask } from '../src/render/halo.ts';
@@ -168,9 +168,18 @@ describe('a hand card whose cost has changed (audit 11)', () => {
     expect(box.max.x - box.min.x).toBeCloseTo((at.w * 2) / 512);
   });
 
-  it("the preview's picture of the gem: its texture and the outline of the mesh on it", () => {
-    const pic = gemPicture(gemPart('x/Gem_Mana'));
-    expect(pic?.url).toBe('gem.webp');
-    expect(pic?.outline).toHaveLength(6);
+  it("the preview's picture of the gem: rows top down, the smoothed edge in the gem's own colour", () => {
+    // Two rows of one pixel, the bottom one first.
+    const px = Uint8Array.from([10, 20, 30, 255, 50, 60, 70, 127]);
+    const { data } = upright(px, { width: 1, height: 2, data: new Uint8ClampedArray(8) });
+    expect([...data]).toEqual([100, 120, 141, 127, 10, 20, 30, 255]);
+  });
+
+  it('the card under the pointer tells its live cost when it is not the printed one', () => {
+    const card = obj('hand', { look: 'SPELL|MAGE|RARE|1||4', premium: 1 });
+    expect(handCost(card)).toEqual({ value: 1, tone: 'buffed', type: 'SPELL', premium: 1 });
+    expect(handCost({ ...card, look: 'SPELL|MAGE|RARE|4||4' })).toBeUndefined();
+    expect(handCost({ ...card, cardId: '' })).toBeUndefined();
+    expect(handCost({ ...card, kind: 'choice' })).toBeUndefined();
   });
 });

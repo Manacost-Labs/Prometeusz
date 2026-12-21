@@ -426,7 +426,9 @@ Hovering for 150 ms opens a full card alongside the object. The scene, hover and
 `renderUrls`. Manacost supplies the recorded finish at 512 px, then the normal version when a premium
 variant is unavailable. The language-specific pack render and the configured CDN are fallbacks. The preview
 uses one decode budget across sources and ignores square art and known CDN placeholders. A custom
-`cardImageBase` keeps the pack and custom server as the only sources.
+`cardImageBase` keeps the pack and custom server as the only sources. A render prints a card's base numbers, so its live
+attack, health and, for a Constructed hand card, cost are painted over it where they differ (`preview-stats.ts`): the
+raised card in the hand and its preview show the same numbers.
 
 ## What leaves the browser and what stays
 

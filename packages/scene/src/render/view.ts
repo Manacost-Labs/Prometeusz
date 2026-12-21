@@ -468,6 +468,25 @@ export class SceneView {
     this.root.add(object);
   }
 
+  /** A small scene of its own, drawn off the table's canvas on a clear ground: its RGBA pixels, bottom row first. */
+  pixels(scene: THREE.Scene, camera: THREE.Camera, w: number, h: number): Uint8Array {
+    const r = this.renderer;
+    const target = new THREE.WebGLRenderTarget(w, h, { samples: 4 });
+    const before = r.getRenderTarget();
+    const colour = r.getClearColor(new THREE.Color());
+    const alpha = r.getClearAlpha();
+    const px = new Uint8Array(w * h * 4);
+    r.setRenderTarget(target);
+    r.setClearColor(0x000000, 0);
+    r.clear();
+    r.render(scene, camera);
+    r.readRenderTargetPixels(target, 0, 0, w, h, px);
+    r.setClearColor(colour, alpha);
+    r.setRenderTarget(before);
+    target.dispose();
+    return px;
+  }
+
   /**
    * Builds one hidden actor per probe for `warmUp`. Their textures are only named (`ActorContext.lazy`, P4g): a program
    * does not depend on its pictures; made before the warm-up, the first step's pictures load while it waits.

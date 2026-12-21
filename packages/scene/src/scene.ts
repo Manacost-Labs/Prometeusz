@@ -7,7 +7,7 @@ import { duosBoards, isConstructed, isDuos, sigilsOf, type AnyReplay, type BgRep
 import { Appearance, bartenderOptions, boardOptions, BOB, combatBoards, recordedBartender, recordedBoard, type ReplayAppearance } from './appearance.ts';
 import { loadBoard } from './render/board-skins.ts';
 import { boardTurnAt, choreograph, crossfadeAlpha, receives, sceneAt, type Timeline } from './choreo.ts';
-import { cardAt, cardStats, hasHeroCard, pointedAt, spotOf, type CardSpot, type CardStats } from './hit.ts';
+import { cardStats, hasHeroCard, pointedAt, spotOf, type CardSpot, type CardStats } from './hit.ts';
 import { marks as marksOf, type Mark } from './marks.ts';
 import { ConstructedScenes } from './constructed/steps.ts';
 import { ART_MARK, artBox, cardTypes, constructedPack, hasStandardBoard, retiredOut, runeList, standardArt, standardBook, type StandardCards, type StandardText, type TexturePack } from './constructed/looks.ts';
@@ -17,6 +17,7 @@ import type { StdLook } from './constructed/snapshot.ts';
 import { stdActor, stdClipInstances } from './constructed/actors.ts';
 import type { Clip } from './screens/clips.ts';
 import { cnFxEvents, cnNeededEffects } from './constructed/fx.ts';
+import { gemOf, gemPicture, handCost } from './constructed/cost-gem.ts';
 import { HandHover, handPose, hoverableHand } from './constructed/hover.ts';
 import type { Obj, SceneState } from './model.ts';
 import { artUrl, CARD_IMAGE_BASE, inPack, isRenderUrl, PackError, readPack, RENDER_TEXTURE_WIDTH, renderUrls, wordsUrl, type Lang, type PackInfo } from './pack.ts';
@@ -100,8 +101,8 @@ export interface ReplayScene {
    */
   previewHero(at: { x: number; y: number } | null): boolean;
   /**
-   * What the preview lays a minion's live stats with (`CardSpot.stats`): the pack's gem pictures and the stat digits'
-   * atlas, upright. Null without the gems in the pack. Absent on a scene without previews of stats.
+   * What the preview lays a card's live stats and cost with (`CardSpot.stats`, `cost`): the pack's gem pictures and the
+   * stat digits' atlas, upright. Null without the gems in the pack. Absent on a scene without previews of stats.
    */
   statArt?(): StatArt | null;
   /** prefers-reduced-motion changed while the player runs. */
@@ -141,6 +142,8 @@ export interface ReplayScene {
 export interface StatArt {
   attack: string;
   health: string;
+  /** The client's mana gem of a Constructed game, filling its picture (`gemPicture`). */
+  cost?: CanvasImageSource;
   digits: { image: CanvasImageSource; font: BmFont };
 }
 
@@ -671,7 +674,7 @@ export function createScene(canvas: HTMLCanvasElement, o: SceneOptions): Promise
 
 /** What `createSceneWith` needs of the view: the parts of `SceneView` the scene calls. */
 export type SceneViewPart = Pick<SceneView, 'warmUp' | 'resize' | 'draw' | 'frameBox' | 'screenOf' | 'dispose'>
-  & Partial<Pick<SceneView, 'add' | 'prepare' | 'dropAhead' | 'probe' | 'before' | 'setAppearance' | 'compactGpu' | 'lowQuality' | 'softwareRenderer' | 'setQuality'>> & {
+  & Partial<Pick<SceneView, 'add' | 'pixels' | 'prepare' | 'dropAhead' | 'probe' | 'before' | 'setAppearance' | 'compactGpu' | 'lowQuality' | 'softwareRenderer' | 'setQuality'>> & {
   renderer: Pick<SceneView['renderer'], 'initTexture'> & { info: { programs?: unknown[] | null } };
 };
 
@@ -1296,6 +1299,8 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
   let seekTurn: { before: SceneState; alpha: number } | null = null;
   // The hero whose card is drawn under the cursor (`previewHero`) since `shownAt`, its card as last placed, and the card
   // drawn this frame: it comes and goes as the other previews do (120 ms, from x0.9; at once under reduced motion).
+  /** The mana gem of the preview, drawn when a changed cost is first shown there. */
+  let manaGem: HTMLCanvasElement | null = null;
   let pointed: string | null = null;
   let shownAt = 0;
   let card: { of: Obj; at: Obj } | null = null;
@@ -1554,26 +1559,31 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
     durationOf: (i) => (i >= 0 && i < steps.count ? steps.duration(i) : 0),
     cardAt: (cssX, cssY) => {
       const box = view.frameBox(), objects = Object.values(playback.state.objects);
-      let spot: CardSpot | null;
+      let hit = pointedAt(objects, cssX, cssY, box);
       if (handHover && !playback.animating && playback.state.phase !== 'End') {
-        const picked = pointedAt(objects, cssX, cssY, box);
         const pose = handHover.pose;
-        const hit = hoverableHand(picked) ? handPose(picked) : pose && pointedAt([pose], cssX, cssY, box) ? pose : picked;
-        spot = hit ? spotOf(hit, box, goldenOf) : null;
-      } else {
-        spot = cardAt(objects, cssX, cssY, box, goldenOf);
+        if (hoverableHand(hit)) hit = handPose(hit);
+        else if (pose && pointedAt([pose], cssX, cssY, box)) hit = pose;
       }
-      if (!spot || !constructed) return spot;
+      if (!hit) return null;
+      const spot = spotOf(hit, box, goldenOf);
+      if (!constructed) return spot;
       // A Constructed hero uses its card render. Only minions have attack and health in these positions.
       const { stats, ...rest } = spot;
-      return { ...rest, hero: false, ...(stats && standard[spot.cardId]?.type === 'MINION'
+      const cost = handCost(hit);
+      return { ...rest, hero: false, ...(cost && { cost }), ...(stats && standard[spot.cardId]?.type === 'MINION'
         && { stats: { ...stats, constructed: true } }) };
     },
     statArt: () => {
       const attack = pack.images['minion.attack'];
       const health = pack.images['minion.health'];
       const image = digits.texture.image as CanvasImageSource | null;
-      return attack && health && image ? { attack, health, digits: { image, font: digits.font } } : null;
+      if (constructed && !manaGem) {
+        const part = Object.entries(kit.templates).flatMap(([name, t]) => (name.startsWith('std:hand:') ? gemOf(t) ?? [] : []))[0];
+        manaGem = part && view.pixels ? gemPicture(part, ctx, view.pixels.bind(view)) : null;
+      }
+      const cost = manaGem;
+      return attack && health && image ? { attack, health, ...(cost && { cost }), digits: { image, font: digits.font } } : null;
     },
     previewHero(at) {
       const o = at && kit.screens?.hero && !constructed ? pointedAt(Object.values(playback.state.objects), at.x, at.y, view.frameBox()) : null;
