@@ -120,6 +120,9 @@ export function placeArmor(icon: THREE.Object3D, text: THREE.Matrix4 | undefined
   return text ? (shift ? shift.clone().multiply(text) : text) : null;
 }
 
+/** How far above its gem a number's depth is taken: over the gem's own relief, under the next card. */
+const NUM_LIFT = 0.2;
+
 /** A number on a stat gem (or anywhere): atlas glyph quads lying on the table, tinted. */
 export class Num {
   readonly mesh: THREE.Mesh;
@@ -144,15 +147,15 @@ export class Num {
     this.em = em;
     this.fit = opts.fit ?? Infinity;
     this.pose = opts.pose === true && at !== null;
-    this.mesh = new THREE.Mesh(this.geo, digits.material(this.color, fade, opts.onTop === true));
+    this.mesh = new THREE.Mesh(this.geo, digits.material(this.color, fade, opts.onTop === true, this.pose ? 0 : NUM_LIFT));
     this.mesh.matrixAutoUpdate = false;
     // UberText anchors stand the text plane up; ours lies on the table facing the camera (text +y to Unity +z, the
-    // top of the screen), slightly above the gem.
+    // top of the screen); its depth is taken above the gem (`NUM_LIFT`).
     const m = new THREE.Matrix4().makeRotationX(Math.PI / 2);
     if (at && this.pose) m.copy(at);
     else if (at) {
       const p = new THREE.Vector3().setFromMatrixPosition(at);
-      m.setPosition(p.x, p.y + 0.2, p.z);
+      m.setPosition(p.x, p.y, p.z);
     }
     this.mesh.matrix.copy(m);
     this.mesh.renderOrder = 4_000_000;

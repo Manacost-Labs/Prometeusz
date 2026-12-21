@@ -238,8 +238,7 @@ class ArmorDigits {
     this.mesh.matrixAutoUpdate = false;
     const m = new THREE.Matrix4().makeRotationX(Math.PI / 2);
     if (at) {
-      const p = new THREE.Vector3().setFromMatrixPosition(at);
-      m.setPosition(p.x, p.y + 0.1, p.z);
+      m.setPosition(new THREE.Vector3().setFromMatrixPosition(at));
     }
     this.mesh.matrix.copy(m);
     this.mesh.renderOrder = ORDER.text;

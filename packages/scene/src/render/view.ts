@@ -14,6 +14,7 @@ import { KEYS } from '../screens/objects.ts';
 import { boardAmbient, economical, TableLight } from './lighting.ts';
 import { drawPartners, drawStepMarks } from './marks-draw.ts';
 import { actorFx, makeMaterial, resetLighting, shared, type SceneMaterial } from './materials.ts';
+import { Edges } from './edges.ts';
 import { probedRenderer } from '../webgl.ts';
 import { applyAnisotropyQuality, detectRenderer, fineCanvas, isLowQuality, isSoftwareRenderer, renderRatio, setAnisotropy, type RenderQuality } from './quality.ts';
 
@@ -297,6 +298,8 @@ export class SceneView {
   private readonly gold: { group: THREE.Group; set(text: string): void };
   private readonly marks = new MarksLayer();
   private readonly crossfade = new Crossfade();
+  /** The edges of a canvas without MSAA, null with it and on a compact GPU. */
+  private readonly edges: Edges | null;
   /** The board of the frame drawn last ('' before the first). */
   private drawnBoard = '';
   private viewport: Viewport = { x: 0, y: 0, w: 1, h: 1 };
@@ -334,6 +337,7 @@ export class SceneView {
     this.root.scale.set(1, 1, -1);
     this.scene.add(this.root);
     this.compactGpu = this.softwareRenderer || economical(win?.navigator ?? {}, this.renderer.capabilities.maxTextureSize);
+    this.edges = antialias || this.compactGpu ? null : new Edges();
     const tables = ctx.kit.section?.boards;
     this.ambient = { tavern: boardAmbient(tables?.tavern), combat: boardAmbient(tables?.combat) };
     this.tableLight = ctx.kit.templates['std:board'] ? null : new TableLight(this.compactGpu, ctx.lightSource, ctx.kit);
@@ -528,6 +532,7 @@ export class SceneView {
     for (const [i, a] of this.warm.entries()) a.apply({ ...(this.probed[i] as Obj), alpha: 0.5 });
     await this.renderer.compileAsync(this.scene, this.camera);
     if (!this.low) this.crossfade.warm(this.renderer, off);
+    if (!this.low) this.edges?.warm(this.renderer);
     drawOff();
     off.dispose();
     this.probes.visible = false;
@@ -576,6 +581,7 @@ export class SceneView {
     this.renderer.getDrawingBufferSize(this.size);
     this.viewport = fit(this.size.x, this.size.y, visible);
     if (!this.low) this.crossfade.size(this.viewport.w / r, this.viewport.h / r, this.viewport);
+    if (!this.low) this.edges?.size(this.viewport, this.size.x, this.size.y);
   }
 
   /**
@@ -657,9 +663,11 @@ export class SceneView {
       if (turning) this.crossfade.keep(renderer);
       else this.crossfade.kept = false;
       this.crossfade.overlay(renderer, fade);
+      this.edges?.apply(renderer);
     } else {
       this.crossfade.kept = false;
     }
+    renderer.setViewport(vp.x / pr, vp.y / pr, vp.w / pr, vp.h / pr);
     if (this.marks.draw(marks, marksAlpha, state, vp, this.ctx.partnerWord)) renderer.render(this.marks.scene, this.marks.camera);
     renderer.setScissorTest(false);
   }
@@ -736,6 +744,7 @@ export class SceneView {
     });
     this.marks.dispose();
     this.crossfade.dispose();
+    this.edges?.dispose();
     freeRenderer(this.renderer, loseContext);
   }
 }

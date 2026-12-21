@@ -389,6 +389,11 @@ is 8.3 Mp with 4 samples). Decided once, when the scene is made, for the larger 
 size the canvas can reach): a WebGL context keeps its antialias, and a new context means every program and texture
 again.
 
+A canvas without MSAA (a PC at a device pixel ratio of 2, or above 4 Mp) has its edges smoothed by a pass over the frame
+(`Edges` in `src/render/edges.ts`, FXAA 3.11's edge search without its subpixel blur, so digits and words stay sharp).
+At 3370 x 1894 on an RTX 4060 Ti MSAA took 0.8 ms a frame, the pass no more than the noise of the measurement (0.3 ms), and
+it also smooths the edges of cards drawn as renders, which MSAA does not. Not on a compact GPU nor in low quality.
+
 A phone (`fineCanvas` in `src/render/quality.ts`: denser than 2x, and 2x of its screen is under 2.1 Mp) is drawn at the
 screen's own ratio, up to 3x within 2.1 Mp (393 x 283 at 3x: 1.0 Mp), and with MSAA, on a compact GPU too: at 2x the
 browser stretched the picture 1.5 times, and frames, numbers and mana crystals were soft and stepped. A CPU renderer
@@ -405,6 +410,9 @@ steps of an attacking minion's outline. The silhouette of a card drawn as a rend
 (`cardPicture`), one mask of 128 px per card type, golden or not, with and without the legendary dragon; a card built of
 the prefab's parts uses those. It lies just under its card, over the neighbour below in the fan. While the render loads, and
 in a pack without the plane, the old drawn glow stands in. A changed cost lies on the client's `Gem_Mana`.
+
+A number stands where its `UberText` does and only its depth is taken 0.2 above (`lift` in `src/render/numbers.ts`):
+raised itself, it slid off its gem in perspective, away from the middle of the screen.
 
 Every file the manifest, the `scene` section and the models name must resolve inside the pack's folder (no `..`,
 root paths, other hosts, backslashes or encoded separators; `inPack` in `src/pack.ts`). Mesh bytes are checked

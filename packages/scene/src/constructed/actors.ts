@@ -691,7 +691,7 @@ class StdDeckActor extends Actor {
       const side = o.side === 'O' ? 'O' : 'L';
       this.group = this.build(`std:deck:${side}`);
       const d = STD.deck[side], c = STD.deckCount[side];
-      this.count.mesh.matrix.makeRotationX(Math.PI / 2).setPosition(c[0] - d[0], c[1] - d[1] + 0.2, c[2] - d[2]);
+      this.count.mesh.matrix.makeRotationX(Math.PI / 2).setPosition(c[0] - d[0], c[1] - d[1], c[2] - d[2]);
     }
     const state = deckState(o.attack);
     if (state !== this.shown) {
@@ -763,7 +763,7 @@ class StdManaActor extends Actor {
   protected update(o: Obj): void {
     const ours = o.side === 'L';
     const [x, y, z] = ours ? STD.manaCounter.L : STD.manaCounter.O;
-    this.counter.mesh.matrix.setPosition((x - o.x) / o.scale, (y - o.y) / o.scale + 0.2, (z - o.z) / o.scale);
+    this.counter.mesh.matrix.setPosition((x - o.x) / o.scale, (y - o.y) / o.scale, (z - o.z) / o.scale);
     this.counter.mesh.matrixWorldNeedsUpdate = true;
     // available / this turn's crystals (RESOURCES + TEMP_RESOURCES).
     this.counter.set(`${String(o.attack)}/${String(o.health)}`, TONES.plain, true);
