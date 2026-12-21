@@ -365,24 +365,35 @@ a mouse the panel and the rights line fade out too, keeping their place (the boa
 move or a key; a pointer over them or a keyboard focus in them keeps them. A touch screen keeps them (a tap must not
 land on a control it cannot see).
 
-The gear (`.hp-appearance-button`, «Настройки»; `src/ui/settings-menu.ts`) opens a dialog: picture quality (Auto: the
-device's pixel ratio up to 2; High: at least 1.5, sharper names and stats; Low: 1 — the scene still supersamples a
-small canvas at 1.5, `renderRatio`), animation (as the system, less, full; the viewer's choice over
-`prefers-reduced-motion` for the board and the panel's own animations, `data-hp-motion` on the page), the language
-where the page lets the viewer choose it, the table's look for Battlegrounds (board, bartender, lighting;
-docs/board-appearance.md), the link to the moment and another replay (a page of its own). Quality and animation are
-kept (`hp-replay:quality`, `hp-replay:motion`); Esc or × closes it, focus returns to the gear. The app's embed
-(`embed=app`) keeps the buttons its bar had: the gear only where the palette was (Battlegrounds), so a constructed
-game's line of the turn keeps its room.
+The gear (`.hp-appearance-button`, «Настройки»; `src/ui/settings-menu.ts`) opens a dialog: picture quality (`auto`: the
+device's pixel ratio up to 2, switching to low quality automatically on software renderers such as SwiftShader; `high`:
+at least 1.5, sharper names and stats; `low`: capped pixel budget with no 1.5× supersampling while keeping a minimum
+horizontal resolution on phones so card text and numbers stay legible, anisotropy 1, no MSAA, no projected shadows, no
+leaderboard/summon glow or board crossfade copy, no particle effects and simplified multi-texture shaders), animation
+(as the system, less, full; the viewer's choice over `prefers-reduced-motion` for the board and the panel's own
+animations, `data-hp-motion` on the page), the language where the page lets the viewer choose it, the table's look for
+Battlegrounds (board, bartender, lighting; docs/board-appearance.md), help and shortcuts (outside `embed=app`), the link
+to the moment and another replay (a page of its own). When `auto` detects a software renderer it shows a status hint
+under Quality; during playback on a slow hardware GPU (`FpsMonitor`, sustained < 20 FPS), a dismissible banner offers
+switching to low quality. Quality and animation are kept (`hp-replay:quality`, `hp-replay:motion`); Esc or × closes the
+dialog, focus returns to the gear. The app's embed (`embed=app`) keeps the buttons its bar had: the gear only where the
+palette was (Battlegrounds), so a constructed game's line of the turn keeps its room.
 
 The timeline's tip previews the step under the pointer, and under the finger while a drag scrubs: the span (with the
 heroes out) and «Шаг N / M · <the step's action>».
 
-On a touch screen every round control of the panel is a 44 px target (play 52; the narrow row's columns shrink
-together below 390 px). A short window (≤ 440 px high: a phone on its side) gives the board the height: the rights
-line is set smaller and tighter (whole, never cut), and from 800 px wide the controls, the turn and the step share
-one row under the timeline (the speed is one button, the turn's arrows and the volume slider hide; on a touch screen
-the shortcuts button too).
+On a touch screen every control of the panel, popovers and start screen is at least a 44 px target (play 52, or 46 in
+short landscape; the narrow row's columns shrink together below 390 px; the portrait timeline is 44 px tall). Both
+`app.html` and `index.html` use `viewport-fit=cover` and `100dvh`, padding the stage, panel, footer, Duos strip,
+popovers and start screen with `env(safe-area-inset-*)` so notches, Dynamic Islands and home indicators never cover the
+board or controls (`src/ui/mobile.css`). In portrait narrow mode without sound, the gear moves to column 6 beside the
+step count so the turn plaque gets columns 1–5 and grows for wrapped two-line labels; the turn list stacks tavern and
+combat on narrow screens, and help surfaces the timeline legend first on touch screens with sticky close headers across
+popovers. A short landscape window (≤ 440 px high, ≥ 640 px wide — including iPhone 15 landscape 734×343 and Pixel 8
+landscape 863×360) gives the board the height: the rights line is set smaller and tighter (whole, never cut), the start
+screen lays out drop zone and link form side by side, and the controls, turn plaque and step count share one row under
+the timeline (the speed is one button, the turn's arrows and volume slider hide; on a touch screen the shortcuts button
+too, while Help stays reachable from the gear).
 
 Sound (when the pack has a `sounds` section, docs/assets.md "Sounds"; otherwise the panel has no sound controls): a
 toggle (`hp-sound`, volume icon) and a volume slider (`hp-volume`, 0..1 by 0.05) beside the step marks. **Muted on the

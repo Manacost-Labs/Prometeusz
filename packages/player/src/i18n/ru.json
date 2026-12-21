@@ -126,7 +126,7 @@
   "Player.Settings.Quality": "Качество картинки",
   "Player.Settings.Quality.auto": "Авто — по устройству",
   "Player.Settings.Quality.high": "Высокое — чётче, нагрузка выше",
-  "Player.Settings.Quality.low": "Экономное — ниже разрешение, без теней и частиц",
+  "Player.Settings.Quality.low": "Экономное — без теней и частиц",
   "Player.Settings.QualityAutoLow": "Экономный режим включён автоматически для плавной работы",
   "Player.Banner.LowFps": "Низкий FPS — включить экономное качество?",
   "Player.Banner.EnableLow": "Включить",

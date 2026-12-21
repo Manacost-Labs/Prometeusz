@@ -1045,44 +1045,69 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
     view.probe?.(warmProbes);
     // The first step's own actors too: its card art and word pictures are asked for now, not in its first frame.
     if (steps.count > 0) for (const ob of Object.values(steps.snapshot(0).objects)) view.prepare?.(ob);
-    let late: ReturnType<typeof setTimeout> | undefined;
-    fx = await Promise.race([fxLoad, new Promise<null>((r) => { late = setTimeout(() => { r(null); }, FX_WAIT_MS); })]);
-    clearTimeout(late);
-    if (!fx) {
-      // Too late for the first step: played without particles; what still arrives is freed.
+    const isLowStart = view.lowQuality === true;
+    const attachFx = (loadedFx: SceneFx): void => {
+      fx = loadedFx;
+      if (view.add) {
+        view.add(loadedFx.group);
+        loadedFx.group.visible = view.lowQuality !== true;
+        if ('before' in view) view.before = (r) => { loadedFx.prerender(r); };
+      }
+      if (steps instanceof StepScenes) loadedFx.bind(steps);
+      else if (std && steps instanceof ConstructedScenes) {
+        const cn = steps;
+        loadedFx.bindEvents(cn, (i) => {
+          const step = cn.replay.steps[i];
+          return step ? cnFxEvents(cn.timeline(i), step, i) : [];
+        });
+      }
+      loadedFx.art = (cardId) => cardTextures.art(cardId);
+    };
+    if (isLowStart) {
+      // In low quality particles are disabled, so do not block first frame waiting for particle meshes/clips.
+      steps.stars = false;
       void fxLoad.then((f) => {
         if (!f) return;
-        f.dispose();
-        emit('missing-art', 'particles: not loaded in time');
+        if (released) {
+          f.dispose();
+          return;
+        }
+        attachFx(f);
       });
-    }
-    const isLowStart = view.lowQuality === true;
-    let fxWarmed = false;
-    if (fx && view.add) {
-      // Their batches are in the graph for the compile below: no program links while a step plays.
-      view.add(fx.group);
-      if (!isLowStart) {
-        fx.warm();
-        fxWarmed = true;
-      } else {
-        fx.group.visible = false;
+      await view.warmUp(warmProbes);
+    } else {
+      let late: ReturnType<typeof setTimeout> | undefined;
+      fx = await Promise.race([fxLoad, new Promise<null>((r) => { late = setTimeout(() => { r(null); }, FX_WAIT_MS); })]);
+      clearTimeout(late);
+      if (!fx) {
+        // Too late for the first step: played without particles; what still arrives is freed.
+        void fxLoad.then((f) => {
+          if (!f) return;
+          f.dispose();
+          emit('missing-art', 'particles: not loaded in time');
+        });
       }
-      // The effects' render textures (the frost nova's wipe) before each frame.
-      const effects = fx;
-      if ('before' in view) view.before = (r) => { effects.prerender(r); };
+      if (fx && view.add) {
+        // Their batches are in the graph for the compile below: no program links while a step plays.
+        view.add(fx.group);
+        fx.warm();
+        // The effects' render textures (the frost nova's wipe) before each frame.
+        const effects = fx;
+        if ('before' in view) view.before = (r) => { effects.prerender(r); };
+      }
+      steps.stars = fx?.defs.has('end.round.hero') ?? false;
+      await view.warmUp(warmProbes);
+      fx?.showAll(false);
+      if (steps instanceof StepScenes) fx?.bind(steps);
+      else if (std && steps instanceof ConstructedScenes) {
+        const cn = steps;
+        fx?.bindEvents(cn, (i) => {
+          const step = cn.replay.steps[i];
+          return step ? cnFxEvents(cn.timeline(i), step, i) : [];
+        });
+      }
+      if (fx) fx.art = (cardId) => cardTextures.art(cardId);
     }
-    steps.stars = fx?.defs.has('end.round.hero') ?? false;
-    await view.warmUp(warmProbes);
-    if (fxWarmed) fx?.showAll(false);
-    if (steps instanceof StepScenes) fx?.bind(steps);
-    else if (std && steps instanceof ConstructedScenes) {
-      const cn = steps;
-      fx?.bindEvents(cn, (i) => {
-        const step = cn.replay.steps[i];
-        return step ? cnFxEvents(cn.timeline(i), step, i) : [];
-      });
-    }
-    if (fx) fx.art = (cardId) => cardTextures.art(cardId);
   } catch (e) {
     giveUp();
     throw e;
