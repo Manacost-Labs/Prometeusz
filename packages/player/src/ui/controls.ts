@@ -1,4 +1,6 @@
 import type { TextKey, Texts } from '../i18n/index.ts';
+import type { ReplayAppearance } from '@hearthpulse/scene';
+import { AppearancePicker } from './appearance.ts';
 import { cycle, SPEEDS, type Speed } from '../player/speed.ts';
 import type { Caption } from './caption.ts';
 import {
@@ -34,6 +36,7 @@ export interface PanelActions extends TimelineEvents {
 }
 
 export interface PanelSetup {
+  appearance?: ReplayAppearance;
   segments: readonly Segment[];
   turns: readonly Turn[];
   eliminations: readonly Elimination[];
@@ -119,6 +122,7 @@ export class Panel {
   private readonly volume: HTMLInputElement;
   private soundIcon = '';
   private readonly helpButton: HTMLButtonElement;
+  private readonly appearance?: AppearancePicker;
   private readonly fullscreenButton: HTMLButtonElement;
   private fullscreenOn = false;
   private readonly help: HTMLElement;
@@ -245,6 +249,19 @@ export class Panel {
     tools.append(this.marksButton, this.soundButton, this.volume, this.helpButton, this.fullscreenButton);
 
     const id = `hp-${Math.random().toString(36).slice(2)}`;
+    if (setup.appearance) {
+      const picker = new AppearancePicker(doc, id + '-appearance', t, setup.appearance, () => {
+        if (picker.open) this.closePopover();
+        else {
+          this.hidePopovers();
+          picker.show(true);
+        }
+      });
+      this.appearance = picker;
+      panel.dataset['appearance'] = 'on';
+      tools.insertBefore(picker.button, this.helpButton);
+      panel.append(picker.element);
+    }
     this.help = doc.createElement('div');
     this.help.className = 'hp-popover hp-help';
     this.help.hidden = true;
@@ -279,7 +296,7 @@ export class Panel {
   }
 
   get popoverOpen(): boolean {
-    return !this.help.hidden || this.turnsOpen;
+    return !this.help.hidden || this.turnsOpen || this.appearance?.open === true;
   }
 
   private get turnsOpen(): boolean {
@@ -320,6 +337,9 @@ export class Panel {
     } else if (this.turnsOpen) {
       this.hidePopovers();
       this.where.focus();
+    } else if (this.appearance?.open) {
+      this.hidePopovers();
+      this.appearance.button.focus();
     }
   }
 
@@ -385,6 +405,7 @@ export class Panel {
   }
 
   private hidePopovers(): void {
+    this.appearance?.show(false);
     this.help.hidden = true;
     this.helpButton.setAttribute('aria-expanded', 'false');
     this.turns.element.hidden = true;
@@ -395,7 +416,8 @@ export class Panel {
     const target = e.target as Node | null;
     if (!target) return;
     const inside = (popover: HTMLElement, opener: HTMLElement): boolean => popover.contains(target) || opener.contains(target);
-    if ((!this.help.hidden && !inside(this.help, this.helpButton))
+    if ((this.appearance?.open && !inside(this.appearance.element, this.appearance.button))
+      || (!this.help.hidden && !inside(this.help, this.helpButton))
       || (this.turnsOpen && !inside(this.turns.element, this.where))) this.hidePopovers();
   };
 

@@ -6,6 +6,7 @@ import { makeMaterial, setMainTexture, type MatDef, type SceneMaterial, type Tex
 import { CLIP_FLOATS, type NodeRig } from './nodes.ts';
 import { Offscreen, surfaceShare } from './offscreen.ts';
 import type { Place } from './world.ts';
+import type { Motion } from './emit.ts';
 
 /** A pool material as `scene.json` has it (the fields a mesh of an effect is drawn with). */
 export interface PoolMatDef {
@@ -59,6 +60,7 @@ export class EffectMeshes {
    */
   private readonly nodeMats: SceneMaterial[][];
   private readonly local = new THREE.Matrix4();
+  private readonly offset = new Float64Array(3);
   private art: THREE.Texture | null = null;
   private readonly rig: NodeRig;
   /** The effect's render to texture (the frost nova's wipe), null for most. */
@@ -68,7 +70,7 @@ export class EffectMeshes {
   private readonly camAt: number = -1;
   private readonly camMatrix = new THREE.Matrix4();
 
-  constructor(rig: NodeRig, assets: MeshAssets) {
+  constructor(rig: NodeRig, assets: MeshAssets, tokenOnly = false) {
     this.rig = rig;
     this.group.matrixAutoUpdate = false;
     this.world = new Float64Array(rig.transforms.length * 16);
@@ -84,11 +86,14 @@ export class EffectMeshes {
     }
     const offscreen = (path: string): boolean => rtt !== null && path.startsWith(`${rtt.object}/`);
     this.meshes = rig.nodes.map((n, k) => {
+      if (tokenOnly && n.path.includes('/NewCardRoot/')) return null;
       const geo = assets.geometry(n.mesh);
       if (!geo) return null;
-      const mats = n.mats.map((id) => {
+      const mats = n.mats.map((id, index) => {
         const def = id ? assets.material(id) : undefined;
         const m = makeMaterial(def ? matDef(def, assets) : BLANK, (ref) => assets.texture(ref));
+        const tint = rig.initialTint(n.path, index);
+        if (tint && m.uniforms.tint?.value instanceof THREE.Vector4) m.uniforms.tint.value.fromArray(tint);
         this.mats.push(m);
         this.nodeMats[k]?.push(m);
         if (def && PORTRAIT.test(def.name ?? def.id)) this.portraits.push(m);
@@ -110,10 +115,11 @@ export class EffectMeshes {
    * Poses the meshes at `t` s of the effect at `place`; `portrait` is the art of the card it plays on, `seed` the
    * event's (a spinning coin's random start).
    */
-  frame(t: number, place: Place, portrait: THREE.Texture | null, seed = 0): void {
+  frame(t: number, place: Place, portrait: THREE.Texture | null, seed = 0, motion?: Motion): void {
     this.rig.pose(t, this.world, this.drawn, this.level, this.floats, seed);
     const f = (place.fit ?? 1) * place.scale;
-    toWorld.makeTranslation(place.at[0], place.at[1], place.at[2])
+    if (!motion?.(t, this.offset)) this.offset.fill(0);
+    toWorld.makeTranslation(place.at[0] + (this.offset[0] ?? 0), place.at[1] + (this.offset[1] ?? 0), place.at[2] + (this.offset[2] ?? 0))
       .multiply(yaw.makeRotationY((place.yaw * Math.PI) / 180))
       .multiply(size.makeScale(f, f, f));
     this.group.matrix.copy(toWorld);

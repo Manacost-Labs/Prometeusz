@@ -152,6 +152,38 @@ describe('the meshes of an effect posed by its ops', () => {
     expect(pos(world, 1)).toEqual([2, 0.2, 0]);
   });
 
+  it('drives the triple glow with the material curve, colour and card motion, including a backwards seek', () => {
+    const color = [0.5, 0.9, 0.2, 1];
+    const rig = new NodeRig(effect([
+      { t: 0, op: 'material', node: 'Fx/Coin', prop: '_Color', value: color, index: 0 },
+      { t: 0, op: 'float', var: 'Glow', keys: [[0, 0, 0, 0], [0.1, 3.5, 0, 0], [0.25, 0, 0, 0]] },
+      { t: 0, op: 'material', node: 'Fx/Coin', prop: '_Intensity', value: { var: 'Glow', value: 0 }, everyFrame: true },
+    ], { nodes: [{ path: 'Fx/Coin', t: 4, mesh: 'rays', mats: ['m'], visible: true }] }), new Map());
+    const geo = new THREE.BufferGeometry();
+    const meshes = new EffectMeshes(rig, {
+      geometry: () => geo,
+      material: (id) => ({ id, shader: 'Hero/AddMultiply/AddMultiplyFXRotation', tex: {},
+        floats: { _RotSpeed: 90, _Intensity: 0, _FxIntensity: 1 }, colors: {} }),
+      slot: () => null, texture: () => new THREE.Texture(),
+    });
+    const m = (meshes.group.children[0] as THREE.Mesh).material as SceneMaterial;
+    expect((m.uniforms.tint?.value as THREE.Vector4).toArray()).toEqual(color);
+    expect(m.uniforms.spin?.value).toBeCloseTo(Math.PI / 2);
+    for (const [t, intensity] of [[0, 0], [0.1, 3.5], [0.25, 0], [0.1, 3.5]] as const) {
+      meshes.frame(t, { at: [3, 0, 2], yaw: 0, scale: 1 }, null, 0, (time, out) => {
+        out.set([-time * 10, time, 0]);
+        return true;
+      });
+      expect(m.uniforms.inten?.value).toBeCloseTo(intensity);
+      expect(m.uniforms.uFade?.value).toBe(1);
+      expect(meshes.group.matrix.elements.slice(12, 15)).toEqual([3 - t * 10, t, 2]);
+    }
+    meshes.frame(0, { at: [1, 2, 3], yaw: 0, scale: 1 }, null);
+    expect(meshes.group.matrix.elements.slice(12, 15)).toEqual([1, 2, 3]);
+    meshes.dispose();
+    geo.dispose();
+  });
+
   it("a clip's `_Intensity` fades its node's materials against the clip's first key (the frost ring 1 -> 0; P4i; review P4i m1)", () => {
     const fade: Clip = {
       name: 'Fade', length: 0.5,

@@ -28,6 +28,8 @@ export interface NodeTransform {
 
 /** The FSM actions the nodes follow (the other fields of `OpData` as the file writes them). */
 export interface NodeOp extends OpData {
+  readonly prop?: string;
+  readonly index?: number;
   readonly var?: string;
   readonly visible?: boolean;
   readonly children?: boolean;
@@ -45,6 +47,7 @@ export interface NodeOp extends OpData {
 }
 
 export interface NodeEffectData extends EffectData {
+  readonly root?: string;
   readonly nodes?: readonly NodeData[] | null;
   readonly animations?: readonly { readonly path: string; readonly clips?: readonly string[] }[] | null;
 }
@@ -338,6 +341,20 @@ export class NodeRig {
       if (o.t > t) break;
       const i = this.index(o.node);
       switch (o.op) {
+        case 'material': {
+          // A triple's glows are driven by AnimateFloat, even when the material starts at zero.
+          if (i < 0 || o.prop !== '_Intensity' || (o.index ?? 0) !== 0) break;
+          const v = o.value;
+          const value = typeof v === 'number' ? v
+            : v && typeof v === 'object' && 'var' in v && typeof v.var === 'string'
+              ? floatAt(this.ops, v.var, 'value' in v && typeof v.value === 'number' ? v.value : 0, o.everyFrame ? t : o.t)
+              : NaN;
+          if (Number.isFinite(value)) {
+            this.floats[i * CLIP_FLOATS.length + CLIP_FLOATS.indexOf('_Intensity')] = Math.max(0, value);
+            this.level[i] = Math.max(0, value);
+          }
+          break;
+        }
         case 'show':
           if (i < 0) break;
           for (let k = 0; k < n; k++) if (k === i || (o.children === true && this.under(k, i))) this.shown[k] = o.visible === false ? 0 : 1;
@@ -394,6 +411,14 @@ export class NodeRig {
 
   /** The effect's lights (particles.json `lights`): transform, colour, intensity as the prefab has it. */
   private readonly lights: { t: number; color: readonly [number, number, number]; base: number }[] = [];
+
+  /** A fixed tint assigned at spawn. Runtime colour variables have no recorded value and keep the material's tint. */
+  initialTint(path: string, index: number): readonly number[] | null {
+    const op = this.ops.find((o) => o.t === 0 && o.node === path && o.op === 'material'
+      && o.prop === '_Color' && (o.index ?? 0) === index);
+    const v = op?.value;
+    return Array.isArray(v) && v.length === 4 && v.every(Number.isFinite) ? v as number[] : null;
+  }
   /** Per transform, a light's intensity as its clip sets it now. */
   private lightI: Float32Array = new Float32Array(0);
   /**

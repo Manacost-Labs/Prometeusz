@@ -31,6 +31,10 @@ export interface FxEvent {
   readonly stopAt?: number;
   /** A system's emitter path: the attacker it rides on, a star flying to the hero. */
   readonly motion?: MotionOf;
+  /** A shared world-space path of the particles and the rendered glow of a triple. */
+  readonly meshMotion?: Motion;
+  /** The other copies have a token glow, but the one new card at the meeting point has only one outline. */
+  readonly tokenOnly?: boolean;
   /** The effect's clock from the time since its start (s): the stars' hover cut short, a summon's landing. */
   readonly warp?: (t: number) => number;
   /**
@@ -233,13 +237,13 @@ function facing(to: Obj, from: Obj): number {
 }
 
 /** The path of `key` from `start` (ms) in the step, sampled on the grid: offsets from where it was then. */
-function pathOf(tl: Timeline, key: string, start: number): Motion {
-  const n = Math.max(2, Math.ceil((tl.duration - start) / (STEP * 1000)) + 2);
+function pathOf(tl: Timeline, key: string, start: number, end = tl.duration): Motion {
+  const n = Math.max(2, Math.ceil((end - start) / (STEP * 1000)) + 2);
   const xs = new Float64Array(n * 3);
   let into: SceneState | undefined;
   let x0 = 0, y0 = 0, z0 = 0;
   for (let i = 0; i < n; i++) {
-    const ms = Math.min(tl.duration, start + i * STEP * 1000);
+    const ms = Math.min(end, start + i * STEP * 1000);
     into = ms >= tl.duration ? tl.next : sceneAt(tl, ms, into === tl.next ? undefined : into);
     const o = into.objects[key] ?? tl.next.objects[key] ?? tl.prev.objects[key];
     if (!o) continue;
@@ -275,7 +279,8 @@ function build(tl: Timeline, step: BgStep, index: number, times: FxTimes): FxEve
   const kind = step.frame.kind;
   const turn = boardTurnAt(tl);
   const sampler = new Sampler(tl);
-  const add = (effect: string, key: string, start: number, place: Place, extra: Partial<Pick<FxEvent, 'run' | 'stopAt' | 'motion' | 'warp' | 'until' | 'cardId'>> = {}): void => {
+  const add = (effect: string, key: string, start: number, place: Place, extra: Partial<Pick<FxEvent,
+    'run' | 'stopAt' | 'motion' | 'meshMotion' | 'tokenOnly' | 'warp' | 'until' | 'cardId'>> = {}): void => {
     const board = turn !== null && start >= turn ? next.board : prev.board;
     out.push({ effect, key, start, seed: hashOf(index, key, effect, Math.round(start)), place, board, ...extra });
   };
@@ -390,14 +395,22 @@ function build(tl: Timeline, step: BgStep, index: number, times: FxTimes): FxEve
   // A triple: each copy flies to CenterPoint with its glow (`triple.merge`, its run `hand` for a card in the hand), the
   // golden card comes out of it (`triple.spawn`), as the choreography moves them (lane `triple`, P2g).
   const merged = new Set<string>();
+  let revealAt = -1;
   for (const tr of tl.tracks) {
     if (tr.lane !== 'triple' || tr.prop !== 'x' || merged.has(tr.key)) continue;
     merged.add(tr.key);
     const o = prev.objects[tr.key] ?? next.objects[tr.key];
     if (!o) continue;
-    const path = pathOf(tl, tr.key, tr.start);
-    if (tr.key in next.objects) add('triple.spawn', tr.key, tr.start, placeOf(sampler.at(tr.key, tr.start) ?? o), { motion: () => path });
-    else add('triple.merge', tr.key, tr.start, placeOf(o), { motion: () => path, ...(o.kind === 'hand' ? { run: 'hand' } : {}) });
+    // Copies disappear shortly after landing. Their glows stay at the end of the flight.
+    const path = pathOf(tl, tr.key, tr.start, tr.start + tr.dur);
+    const flight = { motion: () => path, meshMotion: path };
+    if (tr.key in next.objects) add('triple.spawn', tr.key, tr.start, placeOf(sampler.at(tr.key, tr.start) ?? o), flight);
+    else {
+      add('triple.merge', tr.key, tr.start, placeOf(o), {
+        ...flight, tokenOnly: revealAt === tr.start, ...(o.kind === 'hand' ? { run: 'hand' } : {}),
+      });
+      revealAt = tr.start;
+    }
   }
   // A golden card the choreography did not bring out of its copies comes together in the hand.
   for (const o of Object.values(next.objects)) {

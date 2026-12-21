@@ -1,3 +1,5 @@
+@import './ui/appearance.css';
+
 /* The player's look outside the board (design.md §Э2): tokens, panel, timeline, states, preview, dev page.
    One theme. The board itself is the game's art. */
 

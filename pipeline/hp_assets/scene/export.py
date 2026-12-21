@@ -61,7 +61,7 @@ texture_webp.quality = TEXTURE_QUALITY  # type: ignore[attr-defined]
 # class name only.
 READ_BEHAVIOURS = {
     "Actor", "PremiumMaterialSwitcher", "UberText", "Spell", "ActorAttackSpell", "SpellState", "TransformOverride",
-    "BoardCameras", "BaconBoard", "BaconBoardTavernSkinBehaviour", "BaconBoardSkinBehaviour",
+    "BoardCameras", "BaconBoard", "BaconBoardTavernSkinBehaviour", "BaconBoardSkinBehaviour", "ProjectedShadow",
     "CustomHeroFrameBehaviour", "PlayerLeaderboardManager", "SpellTable",
     # the leaderboard, hero choice and end screen actors of P2d
     "PlayerLeaderboardMainCardActor", "HeroChoiceActor", "PlayerLeaderboardSoloTeam", "PlayerLeaderboardCard",

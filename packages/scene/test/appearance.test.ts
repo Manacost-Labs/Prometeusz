@@ -1,0 +1,232 @@
+import * as THREE from 'three';
+import { describe, expect, it, vi } from 'vitest';
+import {
+  Appearance, BOB, DEFAULT_BOARD, bartenderOptions, boardOptions, combatBoards, recordedBartender, recordedBoard,
+} from '../src/appearance.ts';
+import { type BoardModel } from '../src/render/board-skins.ts';
+import { boardAmbient, economical, spotlight, TableLight } from '../src/render/lighting.ts';
+import { actorFx, makeMaterial, shared } from '../src/render/materials.ts';
+import { StepScenes, neededTemplates, type CardsJson } from '../src/scene.ts';
+import { blank, emptyState } from '../src/snapshot.ts';
+import { fixtureReplay, synthetic } from './fixtures.ts';
+
+const base = 'https://pack.test/1/';
+const card = { attack: 0, health: 0, golden: null, mechanics: [] };
+const skin = 'TB_BaconShopBob_SKIN_BZ';
+const cards: CardsJson = {
+  [BOB]: { ...card, dbfId: 57110 }, [skin]: { ...card, dbfId: 131115, name: { en: 'Vanessa VanCleef', ru: 'Ванесса ван Клиф' } },
+  TB_BaconShopBob_SKIN_MISSING: { ...card, dbfId: 6 }, Other: { ...card, dbfId: 7 }, TB_BaconShopBob_fake: card,
+};
+const bartenders = bartenderOptions(cards, new Set(['TB_BaconShopBob_SKIN_MISSING']), 'ru');
+const catalog = boardOptions({ scene: { boardSkins: [
+  { prefab: 'Example_C', tavern: 'Example_T', name: { en: 'Example' }, dbfId: 9101, file: 'skin/one.json' },
+  { prefab: 'Example_Other', dbfId: 9102, file: 'skin/two.json' },
+  { prefab: 'Example_Fake', dbfId: 9102, file: 'skin/duplicate.json' },
+  { prefab: 'Example_Broken', dbfId: 9103, file: '../escape.json' },
+  { prefab: 'Viewer_Custom', dbfId: 9104, file: 'skin/three.json', viewer: true },
+  null,
+] } }, base, undefined, 'en');
+
+describe('recorded appearance is a lookup in local pack metadata', () => {
+  it('can open a hero reroll recording that ends before the first minion', () => {
+    const replay = synthetic(['C HERO - BG36_HERO_105,BG31_HERO_802', 'c BG36_HERO_105',
+      'E 1 L PLAY 0 BG36_HERO_105 HERO HEALTH=30', 'T 1 10']);
+    expect(neededTemplates(replay).has('minion')).toBe(true);
+  });
+
+  it('accepts known numeric ids and exact desktop prefab names, never a path or a viewer preset', () => {
+    expect(catalog.map((x) => x.id)).toEqual([DEFAULT_BOARD, 'Example_C', 'Example_Other', 'Viewer_Custom']);
+    expect(catalog[1]?.file).toBe(base + 'skin/one.json');
+    expect(recordedBoard({ boardSkinId: 9102 }, catalog)).toBe('Example_Other');
+    expect(recordedBoard({ boardSkin: 'Example_T', boardSkinId: 9102 }, catalog)).toBe('Example_C');
+    expect(recordedBoard({ boardSkin: 'Example_C' }, catalog)).toBe('Example_C');
+    expect(recordedBoard({ boardSkin: 'Viewer_Custom', boardSkinId: 9104 }, catalog)).toBe(DEFAULT_BOARD);
+    for (const id of [-1, 0, '9101', 71, null, {}, 9101.2, 0x80000000]) {
+      expect(recordedBoard({ boardSkin: '../escape.json', boardSkinId: id }, catalog)).toBe(DEFAULT_BOARD);
+    }
+    expect(boardOptions({}, base, undefined, 'ru')).toHaveLength(1);
+  });
+
+  it('resolves a bartender by card id first, then by DBF, and skips absent art and non-bartenders', () => {
+    expect(bartenders.map((x) => x.id).sort()).toEqual([BOB, skin]);
+    expect(bartenders.find((x) => x.id === skin)?.name).toBe('Ванесса ван Клиф');
+    expect(recordedBartender({ bartenderDbfId: 131115 }, cards, bartenders)).toBe(skin);
+    expect(recordedBartender({ bartenderCardId: BOB, bartenderDbfId: 131115 }, cards, bartenders)).toBe(BOB);
+    expect(recordedBartender({ bartenderCardId: 'Other', bartenderDbfId: 6 }, cards, bartenders)).toBe(BOB);
+    expect(recordedBartender({ bartenderCardId: 'Other', bartenderDbfId: 131115 }, cards, bartenders)).toBe(skin);
+    expect(recordedBartender(undefined, {}, [])).toBe(BOB);
+  });
+
+  it('changes old snapshots, future snapshots and cached timelines without touching the HPR', () => {
+    const replay = fixtureReplay('battlegrounds-steps');
+    const before = JSON.stringify(replay);
+    const scenes = new StepScenes(replay);
+    const first = scenes.timeline(2);
+    expect(first.next.objects.bob?.cardId).toBe(BOB);
+    scenes.setBartender(skin);
+    expect(first.next.objects.bob?.cardId).toBe(skin);
+    expect(scenes.snapshot(14).objects.bob?.cardId).toBe(skin);
+    expect(scenes.snapshot(8).objects.bob).toBeUndefined();
+    expect(JSON.stringify(replay)).toBe(before);
+  });
+});
+
+const model = (): BoardModel => ({
+  combat: { group: new THREE.Group(), keep: () => false, ambient: null, corners: false },
+  dispose: vi.fn(),
+});
+
+function deferred<T>(): { promise: Promise<T>; resolve: (value: T) => void } {
+  let release: (value: T) => void = () => undefined;
+  const promise = new Promise<T>((resolve) => { release = resolve; });
+  return { promise, resolve: release };
+}
+
+describe('selection while playing, rewinding and disposing', () => {
+  it('discards out-of-order combat loads, and applies the latest round when a manual override fails', async () => {
+    const old = deferred<BoardModel>();
+    const manual = deferred<BoardModel | null>();
+    const stale = model();
+    const current = model();
+    const host = {
+      loadBoard: vi.fn<() => Promise<BoardModel | null>>().mockReturnValueOnce(old.promise)
+        .mockResolvedValueOnce(current).mockReturnValueOnce(manual.promise),
+      loadPortrait: () => Promise.resolve(true), redraw: vi.fn(),
+    };
+    const combats = new Map([[1, 'Example_C'], [2, 'Example_Other']]);
+    const a = new Appearance(catalog, bartenders, { board: DEFAULT_BOARD, bartender: BOB, combats }, 'en', host);
+    a.follow(1, true);
+    a.follow(2, true);
+    await vi.waitFor(() => { expect(a.model).toBe(current); });
+    old.resolve(stale);
+    await vi.waitFor(() => { expect(stale.dispose).toHaveBeenCalledOnce(); });
+    expect(a.model).toBe(current);
+    const request = a.selectBoard('Viewer_Custom');
+    a.follow(2, false);
+    expect(a.model).toBe(current);
+    manual.resolve(null);
+    expect(await request).toBe(false);
+    expect(a.boardId).toBe(DEFAULT_BOARD);
+    expect(current.dispose).toHaveBeenCalledOnce();
+  });
+
+  it('matches exact combat turns, supports out-of-order records, manual overrides and resuming Auto', async () => {
+    const combats = combatBoards({ boardSkins: [
+      { turn: 3, id: 9101 }, { turn: 2, id: 9101 }, { turn: 1, id: 9101 }, { turn: 2, id: 9102 },
+      { turn: 3, id: 777 }, { turn: 4, id: '9101' }, null, { turn: -1, id: 9101 },
+    ] }, catalog);
+    expect([...combats]).toEqual([[3, DEFAULT_BOARD], [2, 'Example_Other'], [1, 'Example_C']]);
+    const host = { loadBoard: vi.fn(() => Promise.resolve(model())), loadPortrait: () => Promise.resolve(true), redraw: vi.fn() };
+    const a = new Appearance(catalog, bartenders, { board: DEFAULT_BOARD, bartender: skin, combats }, 'ru', host);
+    a.follow(2, true);
+    await vi.waitFor(() => { expect(a.boardId).toBe('Example_Other'); });
+    const first = a.model;
+    a.follow(2, true);
+    expect(host.loadBoard).toHaveBeenCalledTimes(1);
+    a.follow(2, false);
+    expect(a.boardId).toBe(DEFAULT_BOARD);
+    expect(first?.dispose).toHaveBeenCalledTimes(1);
+    a.follow(1, true);
+    await vi.waitFor(() => { expect(a.boardId).toBe('Example_C'); });
+    expect(await a.selectBoard('Example_Other')).toBe(true);
+    a.follow(3, true);
+    expect(a.boardId).toBe('Example_Other');
+    await a.selectBoard('auto');
+    expect(a.boardId).toBe(DEFAULT_BOARD);
+    expect(await a.selectBartender('auto')).toBe(true);
+    expect(a.bartenderId).toBe(skin);
+    expect(await a.selectBartender('Other')).toBe(false);
+    expect(await a.selectBoard('../../bad.json')).toBe(false);
+    expect(host.loadBoard).toHaveBeenCalledTimes(3);
+  });
+
+  it('keeps the previous table on failure and discards late results, including after release', async () => {
+    const late = deferred<BoardModel>();
+    const picture = deferred<boolean>();
+    const first = model();
+    const stale = model();
+    const host = {
+      loadBoard: vi.fn<() => Promise<BoardModel>>().mockResolvedValueOnce(first).mockRejectedValueOnce(new Error('missing')).mockReturnValue(late.promise),
+      loadPortrait: () => picture.promise, redraw: vi.fn(),
+    };
+    const a = new Appearance(catalog, bartenders, { board: DEFAULT_BOARD, bartender: BOB }, 'ru', host);
+    await a.selectBoard('Example_C');
+    expect(await a.selectBoard('Example_Other')).toBe(false);
+    expect(a.model).toBe(first);
+    const loading = a.selectBoard('Example_Other');
+    await a.selectBoard('auto');
+    expect(first.dispose).toHaveBeenCalledOnce();
+    late.resolve(stale);
+    expect(await loading).toBe(false);
+    expect(stale.dispose).toHaveBeenCalledOnce();
+    const loadingPicture = a.selectBartender(skin);
+    a.dispose();
+    picture.resolve(true);
+    expect(await loadingPicture).toBe(false);
+    expect(a.bartenderId).toBe(BOB);
+    expect(host.redraw).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('light and shadows', () => {
+  it('only links the spotlight into portrait materials, leaving the ribbon and frame alone', () => {
+    const fx = actorFx();
+    fx.spot = { value: new THREE.Vector4(1, 2, 0.6, 0.4) };
+    const def = { shader: 'Hero/Diffuse/Diffuse', name: 'surface', queue: 2000, floats: {}, tex: {}, colors: {} };
+    const frame = makeMaterial(def, () => new THREE.Texture(), fx);
+    const portrait = makeMaterial(def, () => new THREE.Texture(), fx, true);
+    expect(frame.fragmentShader).not.toContain('uSpot');
+    expect(frame.uniforms.uSpot).toBeUndefined();
+    expect(portrait.fragmentShader).toContain('uSpot');
+    expect(portrait.uniforms.uSpot).toBe(fx.spot);
+    portrait.dispose();
+    frame.dispose();
+  });
+
+  it('uses the selected board ambient, respects the device budget and drops dissolved objects', () => {
+    expect(economical({ hardwareConcurrency: 4 }, 16384)).toBe(true);
+    expect(economical({ hardwareConcurrency: 12, deviceMemory: 4 }, 8192)).toBe(true);
+    expect(economical({}, 4096)).toBe(true);
+    expect(economical({}, 16384)).toBe(false);
+    const ambient = boardAmbient({ nodes: [], transforms: [], behaviours: [
+      { path: 'Board', class: 'Board', fields: { m_AmbientColor: { r: 0.3, g: 0.5, b: 0.7 } } },
+    ] });
+    const light = new TableLight(true, { direction: [-1, -1, 0], intensity: 0.4 });
+    const state = emptyState();
+    const actor = blank('m', 'minion', [1, 0, 3], 1);
+    state.objects = { m: actor, hidden: { ...actor, alpha: 0 }, dead: { ...actor, dissolve: 1 }, ui: { ...actor, kind: 'screen' } };
+    light.update(state, ambient, 'auto');
+    expect(light.mesh.visible).toBe(false);
+    expect(shared.ambient.value.toArray()).toEqual([0.3, 0.5, 0.7]);
+    expect(shared.lightCol.value.x).toBe(0.4);
+    light.update(state, ambient, 'full');
+    const geometry = light.mesh.geometry;
+    expect(geometry.instanceCount).toBe(1);
+    const x = geometry.getAttribute('bounds').getX(0);
+    const opacity = geometry.getAttribute('level').getX(0);
+    actor.lift = 1;
+    light.update(state, ambient, 'full');
+    expect(geometry.getAttribute('bounds').getX(0)).toBeCloseTo(x - 1);
+    expect(geometry.getAttribute('level').getX(0)).toBeLessThan(opacity);
+    light.update(state, ambient, 'low');
+    expect(geometry.instanceCount).toBe(0);
+    light.update(state, ambient, 'off');
+    expect(shared.lightCol.value.x).toBe(0.3);
+    expect(shared.ambient.value.x).toBeCloseTo(0.8015);
+    state.board = 'standard';
+    light.update(state, ambient, 'full');
+    expect(light.mesh.visible).toBe(false);
+  });
+
+  it('reads the actual light cone and rejects a spotlight that cannot reach the portrait', () => {
+    const lamp = { path: 'Hero/Spotlight', color: [1, 1, 1], intensity: 2, range: 13.3, spotAngle: 62,
+      m: new THREE.Matrix4().makeTranslation(0, 2, -0.1).toArray() };
+    const actor = { nodes: [], transforms: [], lights: [lamp] };
+    const spot = spotlight(actor);
+    expect(spot?.z).toBeCloseTo(2 * Math.tan(31 * Math.PI / 180));
+    expect(spot?.w).toBeGreaterThan(1.9);
+    lamp.range = 1.99;
+    expect(spotlight(actor)).toBeNull();
+    expect(spotlight()).toBeNull();
+  });
+});

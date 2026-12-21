@@ -104,6 +104,13 @@ describe('the tavern actions by the client\'s data (P2g supers)', () => {
     const fx = fxEvents(tl, tavern.steps[buy] as BgStep, buy);
     expect(fx.filter((e) => e.effect === 'triple.merge').map((e) => [e.key, e.run ?? '']).sort()).toEqual([['c20', ''], ['c21', ''], ['c22', '']]);
     expect(fx.find((e) => e.effect === 'triple.spawn')).toMatchObject({ key: 'c24', start: TRIPLE.gone });
+    expect(fx.filter((e) => e.effect === 'triple.merge' && !e.tokenOnly)).toHaveLength(1);
+    // The rays peak after the copies disappear. Keep them over the meeting point throughout the tail.
+    for (const e of fx.filter((event) => event.effect === 'triple.merge')) {
+      const shift = new Float64Array(3);
+      expect(e.meshMotion?.(0.5, shift)).toBe(true);
+      TRIPLE.center.forEach((v, i) => { expect((shift[i] ?? 0) + (e.place.at[i] ?? 0)).toBeCloseTo(v); });
+    }
   });
 });
 

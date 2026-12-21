@@ -528,6 +528,8 @@ def build_scene(client, root: Path, cache: Path, jobs: int = 4, spec_file: Path 
     fsm = {"version": SCENE_VERSION, "easeTypes": EASE_TYPES, "fsms": dict(sorted(builder.fsms.items()))}
     section = document(root, "scene", scene)
     section["layout"] = document(root, "layout", layout)
+    if layout.get("light"):
+        section["lighting"] = layout["light"]
     section["clips"] = document(root, "clips", clips)
     section["fsm"] = document(root, "fsm", fsm)
     section["particles"] = document(root, "particles", particles, indent=None)  # compact: about half the size

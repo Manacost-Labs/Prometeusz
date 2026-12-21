@@ -50,6 +50,11 @@ function rerolls(b: TrackSink, key: string, z: Obj): void {
     const a = looks[k - 1] as HeroLook;
     const c = looks[k] as HeroLook;
     const at = rerollAt(k - 1) + swap;
+    if (a.cardId !== c.cardId) {
+      // Reuse the choice outline: a cool pulse as the old plate clears, disappearing before the green pick.
+      b.add(key, 'flash', at - swap + plate, swap - plate, 0, 1, 'outQuad', 'choice');
+      b.add(key, 'flash', at, Math.min(290, SCREEN_MS.reroll.pick), 1, 0, 'outQuad', 'choice');
+    }
     for (const [prop, field] of props) {
       const from = prop === 'rank' ? (a.locked ? 1 : 0) : a[field];
       const to = prop === 'rank' ? (c.locked ? 1 : 0) : c[field];

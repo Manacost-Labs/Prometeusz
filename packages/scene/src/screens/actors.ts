@@ -189,10 +189,11 @@ function glowTexture(round: number): THREE.CanvasTexture | null {
 
 /** `GenFX_HighlightGreen` `_Color` and `_HiColor`: the green of a hero or card that can be picked. */
 const GLOW = new THREE.Color(0.1, 1.0, 0.05);
+const REROLL_GLOW = new THREE.Color(0.53, 0.84, 1);
 
 /** A glow quad; its picture is shared (not freed with the actor). */
-function glowMesh(w: number, h: number, round: number, fx: ActorFx, owned: { dispose(): void }[]): THREE.Mesh {
-  const mat = picture(GLOW, fx.fade, true);
+function glowMesh(w: number, h: number, round: number, fade: ActorFx['fade'], owned: { dispose(): void }[], tint = GLOW): THREE.Mesh {
+  const mat = picture(tint, fade, true);
   const u = mat.uniforms.map;
   if (u) u.value = glowTexture(round);
   const geo = flat(w, h);
@@ -511,7 +512,9 @@ export class ScreenActor extends Actor {
     const arch = box(k.parts, (name) => name.endsWith('/RootObject/Mesh'));
     const size = arch.isEmpty() ? new THREE.Vector3(1.2, 0, 1.4) : arch.getSize(new THREE.Vector3());
     const center = arch.isEmpty() ? new THREE.Vector3().setFromMatrixPosition(k.portrait) : arch.getCenter(new THREE.Vector3());
-    const glow = glowMesh(size.x * 1.42, size.z * 1.36, 1, this.fx, this.owned);
+    const glowTint = new THREE.Color();
+    const glowFade = { value: 0 };
+    const glow = glowMesh(size.x * 1.42, size.z * 1.36, 1, glowFade, this.owned, glowTint);
     glow.position.set(center.x, center.y - 0.02, center.z);
     this.body.add(glow);
     const name = new Words(k.nameText, this.fx);
@@ -536,7 +539,10 @@ export class ScreenActor extends Actor {
           this.body.add(number.mesh);
         }
         number?.set(digits);
-        glow.visible = o.used;
+        this.fx.flash.value = 0; // the reroll belongs to the outline, not the frame and price
+        glowTint.copy(o.used ? GLOW : REROLL_GLOW);
+        glowFade.value = o.alpha * (o.used ? 1 : o.flash);
+        glow.visible = glowFade.value > 0.001;
         if (o.cardId !== named) {
           named = o.cardId;
           nameKey = this.nameKey(o.cardId);
@@ -863,7 +869,7 @@ export class ChoiceActor extends Actor {
     this.body.add(mesh);
     this.owned.push(this.mat, geo);
     // Around the card of the render (its share of the picture: x 20-469 of 512, y 65-693 of 776).
-    this.glow = glowMesh(CARD.w * 0.877 * 1.18, CARD.h * 0.81 * 1.12, 0.15, this.fx, this.owned);
+    this.glow = glowMesh(CARD.w * 0.877 * 1.18, CARD.h * 0.81 * 1.12, 0.15, this.fx.fade, this.owned);
     this.glow.position.set(CARD.w * (244.5 / 512 - 0.5), 0.01, -CARD.h * (379 / 776 - 0.5));
     this.glow.renderOrder = 4_190_000;
     this.body.add(this.glow);

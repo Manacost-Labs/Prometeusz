@@ -53,12 +53,20 @@ export const shared = {
   ambient: { value: new THREE.Vector3(...AMBIENT_TAVERN) },
 };
 
+/** Reset shared uniforms when drawing a Constructed view after a Battlegrounds view on this page. */
+export function resetLighting(): void {
+  shared.lightDir.value.set(-LIGHT_DIR[0], -LIGHT_DIR[1], LIGHT_DIR[2]);
+  shared.lightCol.value.setScalar(LIGHT_INTENSITY);
+  shared.ambient.value.set(...AMBIENT_TAVERN);
+}
+
 /** Per-actor effect uniforms, set by the actor every frame. */
 export interface ActorFx {
   fade: { value: number };
   flash: { value: number };
   death: { value: number };
   frost: { value: number };
+  spot?: { value: THREE.Vector4 };
 }
 
 export function actorFx(): ActorFx {
@@ -73,9 +81,10 @@ void main(){ vUv = uv * st0.xy + st0.zw; vUv1 = uv1x * st1.xy + st1.zw; vCol = c
   vN = normalize(mat3(modelMatrix) * normal); vW = (modelMatrix * vec4(position, 1.0)).xyz;
   gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`;
 
-const COMMON = /* glsl */ `
+const prelude = (portrait: boolean): string => /* glsl */ `
 uniform float time; uniform vec3 lightDir; uniform vec3 lightCol; uniform vec3 ambient;
 uniform float uFade; uniform float uFlash; uniform float uDeath; uniform float uFrost; uniform float lightBlend;
+${portrait ? 'uniform vec4 uSpot;' : ''}
 varying vec2 vUv; varying vec2 vUv1; varying vec3 vN; varying vec4 vCol; varying vec3 vW;
 vec3 lit(vec3 n){ return lightCol * clamp(dot(normalize(n), lightDir), 0.0, 1.0) + ambient; }
 vec3 cardL(){ return mix(vCol.rgb, ambient + lightCol, lightBlend); }
@@ -85,8 +94,14 @@ vec3 fx(vec3 c){
   float lum = dot(vec3(0.3, 0.59, 0.11), c);
   c = mix(c, vec3(lum) * vec3(0.78, 0.9, 1.05) + vec3(0.12, 0.16, 0.22), 0.55 * uFrost);
   c = mix(c, vec3(lum * 0.35), uDeath);
+${portrait ? `
+  vec2 p = (vW.xz - uSpot.xy) * uSpot.z;
+  c += (1.0 - smoothstep(0.06, 1.0, dot(p, p))) * uSpot.w * (1.0 - c) * c;
+` : ''}
   return c + uFlash * vec3(0.55, 0.45, 0.22);
 }`;
+const COMMON = prelude(false);
+const PORTRAIT = prelude(true);
 
 type Family = 'opaque' | 'alpha' | 'additive' | 'premultiplied' | 'multiply';
 
@@ -329,11 +344,16 @@ function family(def: MatDef, get: TexGetter): Built {
     u.hasFx = { value: u.map2.value ? 1 : 0 };
     u.st1 = { value: st('_FxTex') };
     u.inten = { value: Math.max(f('_Intensity', 1), f('_FxIntensity', 0)) };
+    const spin = sh === 'Hero/AddMultiply/AddMultiplyFXRotation';
+    if (spin) u.spin = { value: f('_RotSpeed') * Math.PI / 180 };
     u.scroll = { value: new THREE.Vector2(f('_ScrollX', f('_FxScrollX', 0)), f('_ScrollY', f('_FxScrollY', 0))) };
     return {
-      family: 'premultiplied', uniforms: u,
+      family: 'premultiplied', uniforms: u, ...(spin && { clip: { _Intensity: 'inten' } }),
       frag: `uniform sampler2D map; uniform sampler2D map2; uniform vec4 tint; uniform float inten; uniform vec2 scroll; uniform float hasFx;
-        void main(){ vec4 b = texture2D(map, vUv); vec4 fxc = hasFx > 0.5 ? texture2D(map2, vUv1 + time * scroll * 0.1) : vec4(1.0);
+        ${spin ? 'uniform float spin;' : ''}
+        void main(){ vec2 p = vUv;
+          ${spin ? 'float a = spin * time; p = mat2(cos(a), sin(a), -sin(a), cos(a)) * (p - 0.5) + 0.5;' : ''}
+          vec4 b = texture2D(map, p); vec4 fxc = hasFx > 0.5 ? texture2D(map2, vUv1 + time * scroll * 0.1) : vec4(1.0);
           vec4 r = vec4(b.rgb * tint.rgb, b.a * max(tint.a - b.a, 0.0)) * fxc; gl_FragColor = clamp(r * inten, 0.0, 1.0) * uFade; }`,
     };
   }
@@ -491,12 +511,14 @@ export interface SceneMaterial extends THREE.ShaderMaterial {
 }
 
 /** A three.js material for a Unity material, with the actor's effect uniforms when given. */
-export function makeMaterial(def: MatDef, get: TexGetter, fxu: ActorFx = actorFx()): SceneMaterial {
+export function makeMaterial(def: MatDef, get: TexGetter, fxu: ActorFx = actorFx(), portrait = false): SceneMaterial {
+  const spot = portrait ? fxu.spot : undefined;
   const b = family(def, get);
   const uniforms: Record<string, THREE.IUniform> = {
     ...b.uniforms,
     time: shared.time, lightDir: shared.lightDir, lightCol: shared.lightCol, ambient: shared.ambient,
     uFade: fxu.fade, uFlash: fxu.flash, uDeath: fxu.death, uFrost: fxu.frost,
+    ...(spot && { uSpot: spot }),
   };
   const blend: Partial<THREE.ShaderMaterialParameters> = {};
   let transparent = false;
@@ -521,7 +543,7 @@ export function makeMaterial(def: MatDef, get: TexGetter, fxu: ActorFx = actorFx
       break;
   }
   const mat = new THREE.ShaderMaterial({
-    uniforms, vertexShader: b.vert ?? VERT, fragmentShader: COMMON + b.frag, transparent, depthWrite,
+    uniforms, vertexShader: b.vert ?? VERT, fragmentShader: (spot ? PORTRAIT : COMMON) + b.frag, transparent, depthWrite,
     side: THREE.DoubleSide, ...blend,
   }) as SceneMaterial;
   if (b.depthAlways) mat.depthFunc = THREE.AlwaysDepth;
