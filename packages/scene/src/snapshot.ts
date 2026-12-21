@@ -12,6 +12,8 @@ export interface CardInfo {
   health: number;
   golden: string | null;
   mechanics: readonly string[];
+  techLevel?: number;
+  normal?: string | null;
   /** A hero's starting armor (P2h). */
   armor?: number;
 }
@@ -22,6 +24,7 @@ export interface FrameContext {
   cards?: CardBook | undefined;
   /** Our hero power was used since the last `TurnStart`. */
   heroPowerUsed: boolean;
+  usedPowers?: readonly number[];
   /** In the tavern: the hero of the coming combat, whose tile the game moves out there too (recording 9:23). */
   nextOpponent?: string | undefined;
   /**
@@ -147,7 +150,7 @@ export function frameContexts(
     if (frame.phase === 'Combat') next = opponentOf(frame) ?? next;
     coming[i] = frame.phase === 'Shop' ? next : undefined;
   }
-  let used = false;
+  let used: number[] = [];
   let glow = false;
   let knocked: KnockOut | undefined;
   let last: string | undefined;
@@ -163,13 +166,13 @@ export function frameContexts(
   return steps.map((step, i) => {
     const frame = step.frame;
     if (frame.phase === 'Combat') last = opponentOf(frame) ?? last;
-    if (frame.kind === 'TurnStart' || frame.kind === 'Start' || frame.phase !== 'Shop') used = false;
-    if (frame.kind === 'HeroPower') used = true;
+    if (frame.kind === 'TurnStart' || frame.kind === 'Start' || frame.phase !== 'Shop') used = [];
+    if (frame.kind === 'HeroPower') used = [...used, frame.actor?.id ?? 0];
     if (frame.kind === 'CombatStart') glow = true;
     if (frame.kind === 'TurnStart' || frame.kind === 'CombatStart') knocked = undefined;
     if (frame.kind === 'CombatEnd') knocked = outs.get(i) ?? knocked;
     return {
-      cards, heroPowerUsed: used, nextOpponent: coming[i], lastOpponent: frame.phase === 'Shop' ? last : undefined, glow, duos,
+      cards, heroPowerUsed: used.length > 0, usedPowers: used, nextOpponent: coming[i], lastOpponent: frame.phase === 'Shop' ? last : undefined, glow, duos,
       knockedOut: knocked?.id, knockedSide: knocked?.side, held: held.get(i), minionTypes,
       ...(frame.choice?.kind === 'HERO' && { heroSlots: heroSlotsOf(step) }),
       ...(bySigil ? { sigils: sigils[i] ?? [] } : deity && { deity }),
@@ -217,8 +220,8 @@ export function cardObj(card: BgCard, kind: ObjKind, at: Vec3, scale: number, ca
     health: card.health,
     armor: card.armor,
     ...tones(card, cards),
-    tier: card.tier,
-    golden: card.golden,
+    tier: card.tier || (card.side === 'B' ? info?.techLevel ?? 0 : 0),
+    golden: card.golden || (card.type === 'MINION' && (!!info?.normal || /_G$|^TB_BaconUps_/.test(card.cardId))),
     premium: 'premium' in card && typeof card.premium === 'number' ? card.premium : 0,
     taunt: card.taunt,
     shield: card.divineShield ? 1 : 0,
@@ -260,6 +263,8 @@ export function snapshot(frame: BgFrame, ctx: FrameContext): SceneState {
   // screen of the choice stands over the table.
   const heroChoice = frame.choice?.kind === 'HERO';
 
+  // Multiple hero powers can coexist. Keep each target distinct during combat and on seek.
+  const powers = { L: inPlay('L').filter(c => c.type === 'HERO_POWER'), O: inPlay('O').filter(c => c.type === 'HERO_POWER') };
   // Heroes and hero powers.
   for (const c of live) {
     if (c.zone !== 'PLAY') continue;
@@ -270,11 +275,13 @@ export function snapshot(frame: BgFrame, ctx: FrameContext): SceneState {
       // The game shows no tavern tier on the opponent's hero in combat (recording 0:14, 8:10.9, 14:39).
       else if (c.side === 'O' && combat) put({ ...cardObj(c, 'hero', OPPOSING_HERO.center, OPPOSING_HERO.scale, cards), tier: 0 });
     } else if (c.type === 'HERO_POWER') {
-      if (c.side === 'L') {
-        put({ ...cardObj(c, 'heroPower', FRIENDLY_HERO_POWER.center, FRIENDLY_HERO_POWER.scale, cards), used: ctx.heroPowerUsed });
-      } else if (c.side === 'O' && combat) {
-        put(cardObj(c, 'heroPower', OPPOSING_HERO_POWER.center, OPPOSING_HERO_POWER.scale, cards));
-      }
+      if (c.side !== 'L' && !(c.side === 'O' && combat)) continue;
+      const zone = c.side === 'L' ? FRIENDLY_HERO_POWER : OPPOSING_HERO_POWER;
+      const group = powers[c.side];
+      const [x, y, z] = zone.center;
+      const at: Vec3 = group.length === 1 ? zone.center : [x - 0.32 + group.indexOf(c) * 1.15, y + 0.6, z];
+      put({ ...cardObj(c, 'heroPower', at, group.length === 1 ? zone.scale : 0.67, cards),
+        used: c.side === 'L' && ctx.heroPowerUsed && (group.length === 1 || !ctx.usedPowers || ctx.usedPowers.includes(c.id)) });
     }
   }
 
@@ -309,8 +316,22 @@ export function snapshot(frame: BgFrame, ctx: FrameContext): SceneState {
   const others = extras.filter((c) => c.type !== 'BATTLEGROUND_TRINKET');
   [...trinkets, ...others].forEach((c, i) => {
     const z: Zone = (i < trinkets.length ? TRINKET_ZONES[Math.min(i, TRINKET_ZONES.length - 1)] : undefined) ?? QUEST_REWARD;
-    put(cardObj(c, 'trinket', z.center, z.scale, cards));
+    if (extras.length > 2 || (extras.length === 2 && others.length > 0)) {
+      const [x, y, z0] = QUEST_REWARD.center;
+      put(cardObj(c, 'trinket', [x + 0.38 - (i % 2) * 0.98, y + 0.4, z0 - 0.48 + Math.floor(i / 2) * 0.98], 0.68, cards));
+    } else put(cardObj(c, 'trinket', z.center, z.scale, cards));
   });
+
+  // Some opponents have a reward or trinket instead of a power. Only show public combat entities.
+  if (combat) {
+    const rewards = inPlay('O').filter(c => c.type === 'BATTLEGROUND_TRINKET' || c.type === 'BATTLEGROUND_QUEST_REWARD');
+    rewards.forEach((c, i) => {
+      const [x, , z] = OPPOSING_HERO.center;
+      const dx = powers.O.length ? -1 : 1;
+      const at: Vec3 = [x + dx * (1.72 + 0.95 * (i % 2)), 1.3, z - 0.6 + Math.floor(i / 2)];
+      put(cardObj(c, 'trinket', at, 0.74, cards));
+    });
+  }
 
   // Our hand: in every phase, as in the game.
   const hand = live.filter((c) => c.side === 'L' && c.zone === 'HAND').sort((a, b) => a.position - b.position || a.id - b.id);

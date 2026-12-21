@@ -1,7 +1,7 @@
 import type { BgStep } from '@hearthpulse/hpr';
 import { describe, expect, it } from 'vitest';
 import { sceneAt } from '../src/choreo.ts';
-import { FRIENDLY_PLAY, HAND, handPlace, LEADERBOARD, OPPOSING_PLAY, project, QUEST_REWARD, slotPosition, SLOT_W, TRINKET_ZONES } from '../src/layout.ts';
+import { FRIENDLY_PLAY, HAND, handPlace, LEADERBOARD, OPPOSING_PLAY, project, slotPosition, SLOT_W } from '../src/layout.ts';
 import { templatesOf } from '../src/render/needs.ts';
 import type { Obj } from '../src/model.ts';
 import { fit } from '../src/render/view.ts';
@@ -248,7 +248,34 @@ describe('P4d: what the snapshot says and where it puts things', () => {
     expect(combats).toBeGreaterThan(0);
   });
 
-  it('trinkets stand in the client\'s zones: the first two trinkets in theirs, a quest reward in its own', () => {
+  it('shows both enemy powers and the public quest reward in combat, with separate positions', () => {
+    const replay = synthetic([
+      'E 1 L PLAY 0 TB_BaconShop_HERO_01 HERO HEALTH=30', 'T 1 10',
+      'F 1 11', 'E 2 O PLAY 0 BG20_HERO_102 HERO HEALTH=30',
+      'E 3 O PLAY 0 TB_BaconShop_HP_050 HERO_POWER', 'E 4 O PLAY 0 TB_BaconShop_HP_085t HERO_POWER',
+      'E 5 O PLAY 0 BG24_Reward_313 BATTLEGROUND_QUEST_REWARD',
+    ]);
+    const steps = new StepScenes(replay);
+    const combat = steps.snapshot(steps.count - 1).objects;
+    expect(combat.c3?.kind).toBe('heroPower');
+    expect(combat.c4?.kind).toBe('heroPower');
+    expect(combat.c5?.kind).toBe('trinket');
+    expect(new Set([combat.c3?.x, combat.c4?.x, combat.c5?.x]).size).toBe(3);
+    expect(steps.snapshot(0).objects.c5).toBeUndefined();
+  });
+
+  it('uses the tavern tier and golden identity of the offered minion without explicit tags', () => {
+    const replay = synthetic([
+      'E 1 L PLAY 0 TB_BaconShop_HERO_01 HERO HEALTH=30', 'T 1 10',
+      'E 2 B PLAY 1 BG26_146_G MINION ATK=4 HEALTH=4',
+    ]);
+    const frame = replay.steps.at(-1)?.frame;
+    if (!frame) throw new Error('no step');
+    const cards = { BG26_146_G: { attack: 4, health: 4, golden: null, normal: 'BG26_146', techLevel: 1, mechanics: [] } };
+    expect(snapshot(frame, { cards, heroPowerUsed: false }).objects.c2).toMatchObject({ golden: true, tier: 1, healthTone: 'plain' });
+  });
+
+  it('leaves room for a quest reward next to two trinkets', () => {
     const replay = synthetic([
       'E 1 L PLAY 0 TB_BaconShop_HERO_01 HERO HEALTH=30', 'T 1 10',
       'E 60 L PLAY 0 BG36_MagicItem_400 BATTLEGROUND_TRINKET', 'E 61 L PLAY 0 BG36_MagicItem_418 BATTLEGROUND_TRINKET',
@@ -256,10 +283,9 @@ describe('P4d: what the snapshot says and where it puts things', () => {
     ]);
     const s = new StepScenes(replay).snapshot(replay.steps.length - 1).objects;
     const at = (key: string): number[] => [s[key]?.x, s[key]?.z, s[key]?.scale].map((v) => +(v ?? NaN).toFixed(3));
-    const zone = (z: { center: readonly number[]; scale: number }): number[] => [z.center[0], z.center[2], z.scale].map((v) => +(v ?? NaN).toFixed(3));
-    expect(at('c60')).toEqual(zone(TRINKET_ZONES[0] as never));
-    expect(at('c61')).toEqual(zone(TRINKET_ZONES[1] as never));
-    expect(at('c62')).toEqual(zone(QUEST_REWARD));
+    expect(at('c60')).toEqual([-9.42, -8.57, 0.68]);
+    expect(at('c61')).toEqual([-10.4, -8.57, 0.68]);
+    expect(at('c62')).toEqual([-9.42, -7.59, 0.68]);
   });
 
   it('the hand fan of 1 to 10 cards stays in the frame, under our hero; up to 7 cards clear of the gold plaque (from x 1205 px)', () => {
