@@ -1,8 +1,9 @@
 # Battlegrounds replay appearance
 
-Use the palette button next to sound to change the board, bartender or lighting. The options apply to the current
-replay, including a paused frame. They leave the recording and the source asset pack unchanged. Escape closes
-the picker. Each Auto option restores the recording's choice. Constructed replays have no Battlegrounds picker.
+Use the settings (gear) button next to sound, its «Оформление стола» part, to change the board, bartender or
+lighting. The options apply to the current replay, including a paused frame. They leave the recording and the source
+asset pack unchanged. Escape closes the menu. Each Auto option restores the recording's choice. Constructed replays
+have no Battlegrounds part in the menu.
 
 ## What is available
 
