@@ -188,11 +188,13 @@ function medallion(blank: Blank, side: 'L' | 'O', s: BgSigil): Obj {
  * `health` the rerolls its slot has left (0: the plate empty), `rank` 1 for a hero offered locked, `history` its slot
  * before each reroll (the file's `H` lines; without them the free reroll's 0 on every token and no lock, as before);
  * the corners' `used` is the combat face up. The Deity's medallions go by the step's sigils (`sigils`, P1c) when the
- * file has them, else by the header's Deity (`deity`, a file before P1c): always light, with no number.
+ * file has them, else by the header's Deity (`deity`, a file before P1c): always light, with no number. The end
+ * screen's frame in Duos has the partner's hero (`partner`) in `look` (a `cardId` would put its card under the cursor);
+ * absent in a file that does not name it. `visible`: the share of the frame's width on screen (`discoverAt`).
  */
 export function screenObjects(
   frame: BgFrame, blank: Blank, put: (o: Obj) => void, duos = false, cards?: CardBook, minionTypes: readonly string[] = [],
-  heroSlots: readonly BgHeroSlot[] = [], deity = false, sigils?: readonly BgSigil[],
+  heroSlots: readonly BgHeroSlot[] = [], deity = false, sigils?: readonly BgSigil[], visible = 1, partner = '',
 ): void {
   const choice = frame.choice;
   // The Deity's medallion over our hero from the first turn on, over the opponent's in a combat, never over Bob
@@ -235,7 +237,7 @@ export function screenObjects(
     put({ ...blank(KEYS.confirm, 'screen', unproject(CONFIRM_AT.x, CONFIRM_AT.y, CONFIRM_AT.height), 1), used: choice.picked.length > 0 });
   } else if (choice) {
     choice.options.forEach((id, i) => {
-      const at = discoverAt(i, choice.options.length);
+      const at = discoverAt(i, choice.options.length, visible);
       put({ ...blank(KEYS.choice(frame.index, i), 'choice', at, choiceScale(at)), cardId: id, used: choice.picked.includes(id) });
     });
     put(blank(KEYS.choiceBanner(frame.index), 'screen', CHOICE_BANNER_AT, 1));
@@ -248,7 +250,11 @@ export function screenObjects(
     put(blank(KEYS.grey, 'screen', GREY_AT, 1));
     const placement = placementOf(frame.place, duos);
     for (const piece of PLACE_PIECES[placement]) {
-      put({ ...blank(KEYS.place(piece, placement, piece === 'frame' ? ourHero(frame) : ''), 'screen', PLACE_ROOT, 1), tier: frame.place, used: duos });
+      const frameOfHeroes = piece === 'frame';
+      put({
+        ...blank(KEYS.place(piece, placement, frameOfHeroes ? ourHero(frame) : ''), 'screen', PLACE_ROOT, 1), tier: frame.place, used: duos,
+        ...(frameOfHeroes && duos && partner && { look: partner }),
+      });
     }
   }
 }

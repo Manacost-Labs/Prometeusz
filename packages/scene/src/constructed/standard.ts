@@ -138,12 +138,14 @@ export function snapshotStandard(frame: CnFrame, ctx: CnContext, std: StdLook): 
       const used = frame.active !== side;
       put({ ...cardObj(weapon, 'weapon', STD.weapon[side], 1, cards), used, sheath: used ? 1 : 0, look: looked(weapon) });
     }
-    // A location used this turn of its side cools down behind its closed doors (`used`, `CnContext.cooling`).
+    // A location cools down behind its closed doors (`used`, `sheath`: `CnContext.cooling`, the file's tag or the rule).
     const row = play.filter(c => c.type === 'MINION' || c.type === 'LOCATION');
     row.forEach((c, i) => {
       const at = slotPosition(z.row, i, row.length);
-      if (c.type === 'LOCATION') put({ ...cardObj(c, 'location', at, z.row.scale, cards), used: ctx.cooling?.has(c.id) ?? false, look: looked(c) });
-      else {
+      if (c.type === 'LOCATION') {
+        const used = ctx.cooling?.has(c.id) ?? false;
+        put({ ...cardObj(c, 'location', at, z.row.scale, cards), used, sheath: used ? 1 : 0, look: looked(c) });
+      } else {
         // Elusive and enrage are not in the replay's tags: the card's own mechanic, lost when silenced.
         const m = c.silenced ? [] : std.card(c.cardId)?.mechanics ?? [];
         put({
@@ -155,12 +157,13 @@ export function snapshotStandard(frame: CnFrame, ctx: CnContext, std: StdLook): 
     const deck = frame.players[side].deck;
     put({ ...blank(`cn:deck:${side}`, 'deck', STD.deck[side], 1), side, attack: deck });
   }
-  // Secrets round the portrait: ours face up, the opponent's by their hero's class (no card id). Sheathed in their
-  // side's turn, when they cannot go off (the client's Idle and Death states, `used` the way it goes).
+  // Secrets round the portrait: ours face up, the opponent's by their hero's class (no card id). Sheathed by the file's
+  // tags (`CnContext.sheathed`); a card back and an older file have none: in their side's turn, when they cannot go off
+  // (the client's Idle and Death states, `used` the way it goes).
   for (const side of ['L', 'O'] as const) {
     const secrets = of(side, 'SECRET');
-    const sheathed = frame.active === side;
     secrets.forEach((c, i) => {
+      const sheathed = ctx.sheathed && c.cardId !== '' ? ctx.sheathed.has(c.id) : frame.active === side;
       const look = secretLook(c, std, heroClass[side]);
       // A quest's progress "x/y" (QUEST_PROGRESS / QUEST_PROGRESS_TOTAL): `attack` / `health`, as the Deity's sigil.
       const quest = look === 'std:quest' && c.questTotal > 0;
@@ -208,7 +211,7 @@ export function snapshotStandard(frame: CnFrame, ctx: CnContext, std: StdLook): 
   const choice = frame.choice;
   if (choice && frame.kind === 'Choice') {
     choice.options.forEach((id, i) => {
-      const at = discoverAt(i, choice.options.length);
+      const at = discoverAt(i, choice.options.length, ctx.visible);
       const info = std.card(id);
       put({
         ...blank(KEYS.choice(frame.index, i), 'choice', at, cardScale(at, DISCOVER.cardPx) * 2 / STD_CARD_W), side: 'L', cardId: id,

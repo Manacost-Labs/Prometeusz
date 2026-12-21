@@ -55,6 +55,8 @@ export class Playback {
   }
 
   private current = 0;
+  /** The board asked for with the still step on screen (Duos). */
+  private focus: DuosSide | undefined;
 
   get reducedMotion(): boolean {
     return this.reduced;
@@ -87,6 +89,7 @@ export class Playback {
     const step = Math.min(Math.max(Math.trunc(i), 0), this.steps.count - 1);
     if (step < 0) return Promise.resolve();
     this.current = step;
+    this.focus = !animate || this.reduced ? focus : undefined;
     this.marks = this.marksFor(step);
     if (!animate || this.reduced) {
       this.state = this.steps.snapshot(step, focus);
@@ -104,6 +107,13 @@ export class Playback {
     return new Promise<void>((resolve) => {
       this.anim = { step, tl, start: this.now(), speed, done: resolve };
     });
+  }
+
+  /** The steps' snapshots were built anew (`SceneSteps.setVisible`): a still table shows its own again. */
+  relayout(): void {
+    // An animating step runs on as it began and ends on the new snapshot.
+    if (!this.anim && !this.ended && this.steps.count > 0) this.state = this.steps.snapshot(this.current, this.focus);
+    this.dirty = true;
   }
 
   /** Brings a running animation to the snapshot of its step and resolves its `show`. */

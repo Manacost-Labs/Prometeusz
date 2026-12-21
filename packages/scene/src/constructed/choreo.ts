@@ -67,8 +67,16 @@ export const CN_MS = {
    * `HeroWeapon_UnSheathe` (0.333 s) clips (clips.json), which the doors play in their own time. */
   sheathe: 700,
   unsheathe: 333,
+  /**
+   * A location's doors: closing by the client's `Location_OpenToClose` (0.833 s), opening by `Location_ClosedToAjar`
+   * (0.35 s) and `Location_AjarToOpen` (1.417 s) one after the other.
+   */
+  locationClose: 833,
+  locationOpen: 1767,
   /** A secret's birth: the length of the client's `Secret_SpawnIn` clip (0.55 s) on its node. */
   secretBirth: 550,
+  /** Its rune after the birth (the FSM's Birth, State 2): the length of `Secret_Runes` / `Secret_Runes_Hunter`. */
+  secretRune: 917,
   /** A secret's sheath going on and off: the client's `Secret_SheathOn` (0.5 s) and `Secret_SheathOff` (0.333 s). */
   secretSheathOn: 500,
   secretSheathOff: 333,
@@ -360,25 +368,36 @@ export function choreographConstructed(prev: SceneState, step: CnStep, next: Sce
       break;
   }
 
-  // A weapon's doors and a secret's sheath as its side's turn ends or starts: closing (`used` from the start) or
-  // opening (`used` off at once, so the opening clip plays), linear in the clip's time.
+  // A weapon's doors and a secret's sheath as its side's turn ends or starts, a location's doors as it is used (at the
+  // impact) or ready again: closing (`used` from the start) or opening (`used` off at once, so the opening clip plays),
+  // linear in the clip's time. The game sheds a secret's sheath as its side's turn ends, before the next turn's line:
+  // by the file's tags that falls in the turn's last step, so there it waits for the rest of the step (`shedAt`).
+  const late: string[] = [];
+  const sheathe = (key: string, start: number): void => {
+    const a = b.before(key) as Obj;
+    const z = b.after(key) as Obj;
+    const [close, open] = z.kind === 'weapon' ? [CN_MS.sheathe, CN_MS.unsheathe]
+      : z.kind === 'location' ? [CN_MS.locationClose, CN_MS.locationOpen] : [CN_MS.secretSheathOn, CN_MS.secretSheathOff];
+    b.add(key, 'used', start, 0, a.used, z.used, 'step', 'main');
+    b.add(key, 'sheath', start, z.sheath > a.sheath ? close : open, a.sheath, z.sheath, 'linear', 'main');
+  };
   for (const [key, z] of Object.entries(next.objects)) {
     const a = prev.objects[key];
-    if (!a || (z.kind !== 'weapon' && z.kind !== 'secret') || a.kind !== z.kind || a.sheath === z.sheath) continue;
-    const closing = z.sheath > a.sheath;
-    const ms = z.kind === 'weapon' ? (closing ? CN_MS.sheathe : CN_MS.unsheathe) : (closing ? CN_MS.secretSheathOn : CN_MS.secretSheathOff);
-    b.add(key, 'used', 0, 0, a.used, z.used, 'step', 'main');
-    b.add(key, 'sheath', 0, ms, a.sheath, z.sheath, 'linear', 'main');
+    if (!a || (z.kind !== 'weapon' && z.kind !== 'secret' && z.kind !== 'location') || a.kind !== z.kind || a.sheath === z.sheath) continue;
+    if (z.kind === 'secret' && kind !== 'TurnStart') late.push(key);
+    else sheathe(key, z.kind === 'location' ? impact ?? 0 : 0);
   }
 
   // A secret's birth as it comes to the hero (ours as its card lands, the opponent's at the play): its clip from the
-  // start (`summon` the share left), seen at once.
+  // start (`summon` the share left), seen at once; then its rune (`hurt` the share left).
   for (const [key, z] of Object.entries(next.objects)) {
     const a = prev.objects[key];
     if (z.kind !== 'secret' || a?.kind === 'secret' || !z.look?.startsWith('std:secret:')) continue;
     const land = a?.kind === 'hand' ? CN_MS.flight : impact ?? 0;
     b.add(key, 'summon', 0, 0, 1, 1, 'step', 'main');
     b.add(key, 'summon', land, CN_MS.secretBirth, 1, 0, 'linear', 'main');
+    b.add(key, 'hurt', land + CN_MS.secretBirth, 0, 0, 1, 'step', 'main');
+    b.add(key, 'hurt', land + CN_MS.secretBirth, CN_MS.secretRune, 1, 0, 'linear', 'main');
     if (!a) b.add(key, 'alpha', land, 0, 0, z.alpha, 'step', 'appear');
   }
 
@@ -461,6 +480,9 @@ export function choreographConstructed(prev: SceneState, step: CnStep, next: Sce
       if (a[p] !== z[p] && !b.has(key, p)) b.add(key, p, slow ? 0 : roomAt(z.side), slow ? CN_MS.draw : PART.shift, a[p], z[p], slow ? 'inOutQuad' : 'outExpo', 'shift');
     }
   }
+
+  const shedAt = late.length > 0 ? Math.max(own, afterDraw, afterSummon, ...b.tracks.map((t) => t.start + t.dur)) : 0;
+  for (const key of late) sheathe(key, shedAt);
 
   // Numbers: a hit card's health at the impact; the rest after the summons, grown ones pulsing.
   const pulseAt = Math.max(afterSummon, afterDeath, at);

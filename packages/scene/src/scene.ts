@@ -14,7 +14,7 @@ import { ART_MARK, artBox, cardTypes, constructedPack, hasStandardBoard, retired
 import { CARD_DATA, Portraits } from './manacost.ts';
 import { stdLook, stdProbes, stdTemplatesOf } from './constructed/standard.ts';
 import type { StdLook } from './constructed/snapshot.ts';
-import { STD_CLIP_INSTANCES, stdActor } from './constructed/actors.ts';
+import { stdActor, stdClipInstances } from './constructed/actors.ts';
 import type { Clip } from './screens/clips.ts';
 import { cnFxEvents, cnNeededEffects } from './constructed/fx.ts';
 import { HandHover, handPose, hoverableHand } from './constructed/hover.ts';
@@ -42,6 +42,7 @@ import { readSoundIndex, soundsFile } from './sound/plan.ts';
 import { PALETTE } from './palette.ts';
 import { fetchParticles, fxEvents, loadFx, neededEffects, particlesUrl, type SceneFx } from './fx/index.ts';
 import { heroNameKey, loadCornerClips, loadInstanceClips, previewObject, screenActor, TEXT, textPicture } from './screens/index.ts';
+import { ASPECT } from './layout.ts';
 import { PREVIEW } from './screens/layout.ts';
 import { KEYS } from './screens/objects.ts';
 
@@ -127,7 +128,11 @@ export interface ReplayScene {
   readonly softwareRenderer?: boolean;
   /** Switch rendering quality tier at runtime (pixel ratio, shadows, glow, particles, simplified materials). */
   setQuality?(quality: RenderQuality): void;
-  resize(cssWidth: number, cssHeight: number, dpr: number): void;
+  /**
+   * The canvas's size. The 16:9 frame fits inside it whole; with `visible` below 1 a canvas taller than 16:9 shows it
+   * larger, its sides cut off, down to that share of its width (a phone held upright, docs/scene.md "Portrait").
+   */
+  resize(cssWidth: number, cssHeight: number, dpr: number, visible?: number): void;
   on(event: SceneEvent, cb: (detail: string) => void): () => void;
   dispose(): void;
 }
@@ -203,6 +208,11 @@ export interface SceneSteps {
   readonly count: number;
   /** The end of round's stars are drawn (Battlegrounds with particles). */
   stars: boolean;
+  /**
+   * The share of the 16:9 frame's width the canvas shows (its middle; 1: all): what stands past it closes in (a wide
+   * Discover, the partner's badge). True when it changed: the snapshots and timelines are built anew.
+   */
+  setVisible(visible: number): boolean;
   snapshot(i: number, focus?: DuosSide): SceneState;
   timeline(i: number): Timeline;
   continued(i: number, prev: Timeline): Timeline;
@@ -213,6 +223,7 @@ export interface SceneSteps {
 
 /** The steps of a replay as scenes: contexts, snapshots and timelines, built once per step and kept. */
 export class StepScenes implements SceneSteps {
+  private visible = 1;
   private bartender = BOB;
   readonly contexts: FrameContext[];
   readonly duos: readonly (DuosBoards | null)[] | null;
@@ -239,7 +250,12 @@ export class StepScenes implements SceneSteps {
       replay.steps, cards, this.duos !== null, summary?.tribes ?? [], summary?.deityDbfId !== undefined, sigilsOf(replay.steps),
       summary?.deitySigils === true,
     );
-    if (this.duos) this.contexts.forEach((ctx, i) => { ctx.focus = this.duos?.[i]?.focus; });
+    if (this.duos) {
+      this.contexts.forEach((ctx, i) => {
+        ctx.focus = this.duos?.[i]?.focus;
+        ctx.partnerHero = summary?.partnerHeroCardId;
+      });
+    }
     const normal = new Map<string, string>();
     for (const [id, info] of Object.entries(cards ?? {})) if (info?.golden) normal.set(info.golden, id);
     this.normalOf = (golden) => normal.get(golden) ?? null;
@@ -247,6 +263,15 @@ export class StepScenes implements SceneSteps {
 
   get count(): number {
     return this.replay.steps.length;
+  }
+
+  setVisible(visible: number): boolean {
+    if (visible === this.visible) return false;
+    this.visible = visible;
+    for (const ctx of this.contexts) ctx.visible = visible;
+    this.snaps.clear();
+    this.timelines.clear();
+    return true;
   }
 
   /** Snapshots are scene-owned, including the ones already referenced by a cached timeline. */
@@ -291,7 +316,7 @@ export class StepScenes implements SceneSteps {
       const sameRow = previous && step.frame.phase === 'Combat' && step.frame.kind !== 'CombatStart'
         && (focus === 'P' || previous.localKnown);
       tl = choreograph(this.snapshot(i - 1, sameRow ? focus : undefined), step, this.snapshot(i),
-        { before: this.replay.steps[i - 1], stars: this.stars, normalOf: this.normalOf, turnsNext });
+        { before: this.replay.steps[i - 1], stars: this.stars, normalOf: this.normalOf, turnsNext, visible: this.visible });
       this.timelines.set(i, tl);
       if (this.timelines.size > 64) this.timelines.delete(this.timelines.keys().next().value as number);
       this.durations.set(i, tl.duration);
@@ -419,6 +444,8 @@ export function textureUrls(state: SceneState, pack: TexturePack, goldenOf: (id:
   for (const o of Object.values(state.objects)) {
     // The heroes a reroll of the hero choice turned into others show in its step too.
     for (const h of o.history ?? []) art(h.cardId);
+    // The Duos partner's hero in the end screen's frame.
+    if (o.kind === 'screen' && o.look) art(o.look);
     if (!o.cardId || !validCardId(o.cardId) || o.kind === 'secret') continue;
     if ((o.kind === 'hand' || o.kind === 'choice' || (o.kind === 'spell' && look?.spellArt !== true)) && look?.asArt?.(o) !== true) {
       const first = renderUrls(pack, o.golden ? goldenOf(o.cardId) : o.cardId, lang, o.premium)[0];
@@ -951,9 +978,10 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
       .catch((e: unknown) => { if (!released) emit('missing-art', `clips: ${e instanceof Error ? e.message : String(e)}`); });
   }
 
-  if (std) {
+  if (std && isConstructed(o.replay)) {
+    const instances = stdClipInstances(o.replay);
     Promise.resolve()
-      .then(() => loadInstanceClips(o.pack.manifest, pack.base, STD_CLIP_INSTANCES, stdClips, (url) => fetchJson<unknown>(url)))
+      .then(() => loadInstanceClips(o.pack.manifest, pack.base, instances, stdClips, (url) => fetchJson<unknown>(url)))
       .catch((e: unknown) => { if (!released) emit('missing-art', `clips: ${e instanceof Error ? e.message : String(e)}`); });
   }
 
@@ -1623,8 +1651,10 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
       }
       stir();
     },
-    resize(w, h, dpr) {
-      view.resize(w, h, dpr);
+    resize(w, h, dpr, visible = 1) {
+      view.resize(w, h, dpr, visible);
+      // The share the canvas really shows: a canvas not tall enough for the whole crop cuts less.
+      if (steps.setVisible(Math.min(1, Math.max(visible, w / (Math.max(1, h) * ASPECT))))) playback.relayout();
       stir();
     },
     on(event, cb) {

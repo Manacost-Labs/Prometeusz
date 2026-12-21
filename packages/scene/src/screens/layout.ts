@@ -75,9 +75,19 @@ export function heroOptionAt(i: number, n: number): Vec3 {
   return unproject(HERO_ROW.centerX + (i - (n - 1) / 2) * HERO_ROW.step, HERO_ROW.y, HERO_ROW.height);
 }
 
-/** Where an offered card of `n` stands (Unity world, card center). */
-export function discoverAt(i: number, n: number): Vec3 {
-  return unproject(DISCOVER.centerX + (i - (n - 1) / 2) * DISCOVER.step, DISCOVER.y, DISCOVER.height);
+/** An offered card with the gems over its edges, and the margin the row keeps to the sides of a cropped frame (px). */
+const DISCOVER_FULL = 312;
+const DISCOVER_MARGIN = 5;
+
+/**
+ * Where an offered card of `n` stands (Unity world, card center). Where only the middle `visible` of the frame's width
+ * is on screen (a phone held upright), a row wider than that (five cards) closes up around the frame's middle.
+ */
+export function discoverAt(i: number, n: number, visible = 1): Vec3 {
+  const room = (visible * VIDEO_W - DISCOVER_FULL - 2 * DISCOVER_MARGIN) / Math.max(1, n - 1);
+  const tight = visible < 1 && room < DISCOVER.step;
+  const [center, step] = tight ? [VIDEO_W / 2, room] : [DISCOVER.centerX, DISCOVER.step];
+  return unproject(center + (i - (n - 1) / 2) * step, DISCOVER.y, DISCOVER.height);
 }
 
 /** World width of `px` pixels of the recording at a world point (the camera looks down at the table). */
