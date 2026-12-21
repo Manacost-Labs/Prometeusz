@@ -25,7 +25,7 @@ No additional API request or private log is required.
 ## The end of the game
 
 `R place` is the team's place (1-4). The end screen is the client's Duos frame of it: the two crowns for 1st, the
-laurels for 2nd, the bitten bagels for 3rd and 4th, with the pack's words of the place («2-е место!», "2nd Place!").
+laurels for 2nd, the bitten bagels for 3rd and 4th, with the pack's words of the place («2-е место!», "2nd Place!!").
 Since 2026-12-21 Companion writes the line for the Duos games whose log has no `PLAYSTATE` too, after the `f` of the
 last combat; a file without it ends on its last step, as before.
 
