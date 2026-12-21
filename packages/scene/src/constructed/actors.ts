@@ -16,6 +16,7 @@ import { anisotropy } from '../render/quality.ts';
 import { meshes, ORDER, Words } from '../screens/actors.ts';
 import { eulerQuat, sample, type Clip } from '../screens/clips.ts';
 import type { WordsRect } from '../pack.ts';
+import { crystalAt } from './mana.ts';
 import { STD } from './layout.ts';
 import { handTemplate } from './recipes.ts';
 import { readLook, STD_KEYS, type CardLook, type LiveText } from './standard.ts';
@@ -553,22 +554,20 @@ function crystalLooks(ctx: ActorContext): { temp: MatDef | null; red: string | n
 type CrystalKind = 'blue' | 'temp' | 'red';
 
 /** One crystal of our row: its meshes by kind, its own fade (spent: dark), its lock. */
-interface Crystal { group: THREE.Group; fx: ActorFx; kind: CrystalKind | null; lock: THREE.Group | null }
+interface Crystal { group: THREE.Group; fx: ActorFx; gems: Partial<Record<CrystalKind, THREE.Group>>; lock: THREE.Group | null; debt: THREE.Group | null }
 
 /**
- * A side's mana: ours the row of crystals from `ManaCrystalMgr` (bright, spent, temporary purple, locked red under the
- * lock, owed with the lock) and the counter "x/y" at `ManaCounter_Friendly`; the opponent's counter alone.
+ * Both mana racks: spent gems dim, temporary ones purple, locked ones red. Show next turn's debt
+ * separately towards the board, since it can coexist with a lock on the same crystal.
  */
 class StdManaActor extends Actor {
   private readonly counter: Num;
   private readonly crystals: Crystal[] = [];
-  private placed = false;
   private looks: ReturnType<typeof crystalLooks> | null = null;
 
   constructor(ctx: ActorContext) {
     super('mana', ctx);
-    // Depth-tested: it lies on the table, so a hand card over it hides it, as in the client.
-    this.counter = new Num(ctx.digits, this.fx.fade, 0.55, new THREE.Matrix4());
+    this.counter = new Num(ctx.digits, this.fx.fade, 0.55, new THREE.Matrix4(), { fit: 1.05, onTop: true });
     this.body.add(this.counter.mesh);
     this.owned.push(this.counter);
   }
@@ -581,51 +580,47 @@ class StdManaActor extends Actor {
       const group = new THREE.Group();
       group.position.x = (i * STD.mana.step) / STD.mana.scale;
       this.body.add(group);
-      c = { group, fx: { ...actorFx(), fade: this.fx.fade }, kind: null, lock: null };
+      c = { group, fx: { ...actorFx(), fade: this.fx.fade }, gems: {}, lock: null, debt: null };
       this.crystals[i] = c;
     }
-    if (c.kind !== kind) {
-      for (const m of [...c.group.children]) if (m !== c.lock) m.removeFromParent();
+    let gem = c.gems[kind];
+    if (!gem) {
+      gem = c.gems[kind] = new THREE.Group();
+      c.group.add(gem);
       this.looks ??= crystalLooks(this.ctx);
       const looks = this.looks;
       const parts: Part[] = t.parts.map((p) => (p.name.endsWith('/Gem_Mana') ? { ...p, mats: p.mats.map((d) => gemLook(d, kind, looks)) } : p));
-      for (const m of partMeshes(parts, this.ctx, c.fx, this.mats, [])) c.group.add(m);
-      c.kind = kind;
+      for (const m of partMeshes(parts, this.ctx, c.fx, this.mats, [])) gem.add(m);
     }
+    for (const g of Object.values(c.gems)) g.visible = g === gem;
     return c;
   }
 
   protected update(o: Obj): void {
     const ours = o.side === 'L';
-    if (!this.placed) {
-      this.placed = true;
-      const at = ours ? STD.manaCounter.L : STD.manaCounter.O;
-      const s = ours ? STD.mana.scale : 1;
-      const [fx, fy, fz] = ours ? STD.mana.first : STD.manaCounter.O;
-      this.counter.mesh.matrix.makeRotationX(Math.PI / 2).setPosition((at[0] - fx) / s, (at[1] - fy) / s + 0.25, (at[2] - fz) / s);
-    }
+    const [x, y, z] = ours ? STD.manaCounter.L : STD.manaCounter.O;
+    this.counter.mesh.matrix.setPosition((x - o.x) / o.scale, (y - o.y) / o.scale + 0.2, (z - o.z) / o.scale);
+    this.counter.mesh.matrixWorldNeedsUpdate = true;
     // available / this turn's crystals (RESOURCES + TEMP_RESOURCES).
     this.counter.set(`${String(o.attack)}/${String(o.health)}`, TONES.plain, true);
-    if (!ours) return;
     const total = Math.min(10, Math.max(o.health, 0));
     const locked = Math.min(o.armor, total);
     const temp = Number(o.look ?? 0) || 0;
-    const spentEnd = total - locked;
     for (let i = 0; i < 10; i++) {
-      if (i >= total && !this.crystals[i]) continue;
+      if (i >= Math.max(total, o.tier) && !this.crystals[i]) continue;
       const on = i < total;
-      const kind: CrystalKind = i >= spentEnd ? 'red' : i >= total - temp ? 'temp' : 'blue';
-      const c = on ? this.crystal(i, kind) : this.crystals[i] ?? null;
+      const { kind, spent, locked: now, owed } = crystalAt(i, total, o.attack, locked, temp, o.tier);
+      const c = on || owed ? this.crystal(i, kind) : this.crystals[i] ?? null;
       if (!c) continue;
-      c.group.visible = on;
-      c.fx.death.value = i < o.attack ? 0 : 0.85;
-      // The lock over a crystal locked this turn, and over the last ones owed for the next.
-      const lockOn = on && (i >= spentEnd || i >= total - Math.min(o.tier, total));
-      if (lockOn && !c.lock) {
+      c.group.visible = on || owed;
+      if (!on) for (const gem of Object.values(c.gems)) gem.visible = false;
+      c.fx.death.value = spent ? 0.8 : 0;
+      const lockOn = on && now;
+      if ((lockOn || owed) && !c.lock) {
         const lt = this.template('std:manaLock');
         if (lt) {
           c.lock = new THREE.Group();
-          for (const m of partMeshes(lt.parts, this.ctx, c.fx, this.mats, [])) c.lock.add(m);
+          for (const m of partMeshes(lt.parts, this.ctx, this.fx, this.mats, [])) c.lock.add(m);
           c.lock.scale.setScalar(1 / STD.mana.scale);
           // Over the gem: the lock's halves centred on the crystal's gem (the code places the lock prefab there).
           const gem = centerOf(this.template('std:mana')?.parts.filter((p) => p.name.endsWith('/Gem_Mana')) ?? []);
@@ -634,7 +629,13 @@ class StdManaActor extends Actor {
           c.group.add(c.lock);
         }
       }
+      if (owed && c.lock && !c.debt) {
+        c.debt = c.lock.clone();
+        c.debt.position.z += ours ? 0.46 : -0.46;
+        c.group.add(c.debt);
+      }
       if (c.lock) c.lock.visible = lockOn;
+      if (c.debt) c.debt.visible = owed;
     }
   }
 }

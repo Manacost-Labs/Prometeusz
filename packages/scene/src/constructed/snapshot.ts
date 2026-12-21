@@ -15,6 +15,7 @@ import {
   cardScale, DECK, DECK_COUNT, DECK_SCALE, MULLIGAN_SCALE, mulliganPlace, OPP_MANA, oppHandPlace, PLAYED, PLAYED_SCALE,
   SECRET_SCALE, secretPlace, WEAPON, WEAPON_SCALE,
 } from './layout.ts';
+import { manaOf } from './mana.ts';
 import { snapshotStandard } from './standard.ts';
 
 /** What the standard game's table reads of a card (P2l's `standard/cards.json`, P4t). */
@@ -165,7 +166,7 @@ export function snapshotConstructed(frame: CnFrame, ctx: CnContext): SceneState 
   // The opponent's mana at the top right; ours is the table's counter (`gold`).
   const them = frame.players.O;
   if (them.mana > 0) {
-    put({ ...blank(CN_KEYS.oppMana, 'counter', OPP_MANA, 1), side: 'O', attack: Math.max(0, them.mana - them.used - them.locked), health: them.mana });
+    put({ ...blank(CN_KEYS.oppMana, 'counter', OPP_MANA, 1), side: 'O', attack: manaOf(them).available, health: manaOf(them).total });
   }
 
   // The table's corners as in a combat, and the end turn plate (its word comes with P2l).
@@ -179,8 +180,8 @@ export function snapshotConstructed(frame: CnFrame, ctx: CnContext): SceneState 
   return {
     phase: frame.kind === 'End' ? 'End' : frame.mulligan ? 'Start' : 'Combat',
     board: 'combat',
-    gold: Math.max(0, us.mana - us.used - us.locked),
-    maxGold: us.mana,
+    gold: manaOf(us).available,
+    maxGold: manaOf(us).total,
     tier: 0,
     place: 0,
     glow: 0,

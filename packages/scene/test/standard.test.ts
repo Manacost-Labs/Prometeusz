@@ -18,6 +18,7 @@ import { cnFxEvents, cnNeededEffects } from '../src/constructed/fx.ts';
 import { hasStandardBoard, standardTextFile, type StandardCards } from '../src/constructed/looks.ts';
 import { handDragon, handTemplate, secretTemplate } from '../src/constructed/recipes.ts';
 import { cardLook, readLook, secretLook, sideSpell, STD_KEYS, stdLook, stdProbes, stdTemplatesOf } from '../src/constructed/standard.ts';
+import { crystalAt, manaOf } from '../src/constructed/mana.ts';
 import { STD, stdHandPlace } from '../src/constructed/layout.ts';
 import { ConstructedScenes, constructedContexts } from '../src/constructed/steps.ts';
 import type { StdCardInfo, StdLook } from '../src/constructed/snapshot.ts';
@@ -82,6 +83,23 @@ function invariant(replay: CnReplay, name: string, std: StdLook): number {
 describe('a Constructed game on P2l\'s table', () => {
   const steps = new ConstructedScenes(game, undefined, look);
   const kinds = game.steps.map(s => s.frame.kind);
+
+  it('separates temporary, spent, locked and next-turn crystals on both sides after rewind', () => {
+    const player = { deck: 0, mana: 0, used: 0, locked: 0, owed: 0, spell: null };
+    const rack = manaOf({ ...player, mana: 7, locked: 1, used: 2, owed: 2 }, 1);
+    expect(rack).toEqual({ total: 7, available: 4, locked: 1, temp: 1, owed: 2 });
+    const gem = (i: number) => crystalAt(i, rack.total, rack.available, rack.locked, rack.temp, rack.owed);
+    expect(gem(3)).toEqual({ kind: 'blue', spent: false, locked: false, owed: false });
+    expect(gem(4)).toMatchObject({ kind: 'blue', spent: true, owed: false });
+    expect(gem(5)).toEqual({ kind: 'temp', spent: true, locked: false, owed: true });
+    expect(gem(6)).toEqual({ kind: 'red', spent: false, locked: true, owed: true });
+    expect(manaOf({ ...player, mana: 11, used: 2 })).toMatchObject({ total: 10, available: 9 });
+    const scene = new ConstructedScenes(game, undefined, look);
+    const earlier = scene.snapshot(3);
+    expect(scene.snapshot(4).objects[STD_KEYS.mana('O')]).toMatchObject({ attack: 0, health: 1 });
+    expect(earlier.objects[STD_KEYS.mana('L')]).toMatchObject({ attack: 0, health: 0 });
+    expect(scene.snapshot(3).objects[STD_KEYS.mana('O')]).toMatchObject({ attack: 1, health: 1 });
+  });
 
   it('the standard board; heroes, hero powers with their cost, decks by count, mana; no Battlegrounds coins', () => {
     const s = steps.snapshot(kinds.indexOf('TurnStart'));

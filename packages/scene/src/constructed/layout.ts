@@ -88,7 +88,7 @@ export const STD = {
   /** `BigCardPosition`: the card the opponent plays, and a spell of ours, shown large. */
   big: { at: [-10.933346, 7.340513, -4.651274] as Vec3, scale: 1.174142 },
   /** `ManaCrystalMgr`: our first crystal; the step (калибровка: the recording's coins of the same rack, 30 px) and scale. */
-  mana: { first: [-3.674102, 0.067664, -10.03144] as Vec3, step: 0.33, scale: 0.815272 },
+  mana: { opponent: unproject(1330, 68, 3.5), first: [-3.674102, 0.067664, -10.03144] as Vec3, step: 0.33, scale: 0.815272 },
   /** `ManaCounter_Friendly`, `ManaCounter_Opposing`: "x/y". */
   manaCounter: { L: [-4.459967, 0.325595, -9.972935], O: [-4.745553, 0.313952, 0.526957] } as Readonly<Record<CnSide, Vec3>>,
   /** `EndTurnButton`. */
@@ -132,7 +132,7 @@ export function stdHandPlace(i: number, n: number): { pos: Vec3; rot: number } {
   const step = n > 1 ? Math.min(STD_HAND.step, STD_HAND.width / (n - 1)) : 0;
   const per = n > 1 ? Math.min(STD_HAND.perCard, STD_HAND.angle / (n - 1)) : 0;
   const dz = n > 1 ? (-(off * off) / (6 * n)) * STD_HAND.arc : 0;
-  return { pos: [cx + off * step, cy + i * 0.01, cz + dz], rot: off * per };
+  return { pos: [cx - Math.max(0, Math.min(1, (n - 5) / 2)) * 0.6 + off * step, cy + i * 0.01, cz + dz], rot: off * per };
 }
 
 /** Card `i` of `n` of the opponent's hand on P2l's table: backs along `Zone_Opposing_Hand`, a fan opening downwards. */
@@ -143,7 +143,7 @@ export function stdOppHand(i: number, n: number): { pos: Vec3; rot: number } {
   const step = n > 1 ? Math.min(1.05, STD.oppHand.width / n) : 0;
   const u = mid > 0 ? off / mid : 0;
   // The outer cards a little higher on screen (+z) and turned, as the client's fan (калибровка).
-  return { pos: [cx - off * step, cy + i * 0.01, cz + 0.15 * u * u], rot: 180 + off * (n > 6 ? 3 : 5) };
+  return { pos: [cx - Math.max(0, Math.min(1, (n - 5) / 2)) * 0.95 - off * step, cy + i * 0.01, cz + 0.15 * u * u], rot: 180 + off * (n > 6 ? 3 : 5) };
 }
 
 /** Secret `i` of `n` round the top of the side's hero portrait (the client's `ZoneSecret`: калибровка). */

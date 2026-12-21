@@ -15,6 +15,7 @@ import { handTemplate, secretTemplate } from './recipes.ts';
 import type { CnContext, StdCardInfo, StdLook } from './snapshot.ts';
 import type { StdTemplate, TemplateName } from '../render/kit.ts';
 import type { StandardCards } from './looks.ts';
+import { manaOf } from './mana.ts';
 import { templatesOf } from '../render/needs.ts';
 
 /** Keys of the standard table's objects that are no card of the file. */
@@ -174,7 +175,7 @@ export function snapshotStandard(frame: CnFrame, ctx: CnContext, std: StdLook): 
   const us = frame.players.L;
   const spell = sideSpell(frame, 'L', std);
   const handLook = (c: CnCard): string => cardLook(c, c.cardId ? std.card(c.cardId) : undefined, { ...spell, script: c.script1 });
-  const available = Math.max(0, us.mana - us.used - us.locked);
+  const { available } = manaOf(us);
   if (frame.mulligan && frame.kind === 'Mulligan') {
     const row = hand.filter(c => !isCoin(c.cardId));
     const offer = frame.offer;
@@ -224,14 +225,14 @@ export function snapshotStandard(frame: CnFrame, ctx: CnContext, std: StdLook): 
     put({ ...cardObj(actor, 'choice', STD.big.at, STD.big.scale, cards), key: 'cn:played', alpha: 0, look: looked(actor) });
   }
 
-  // Mana: our crystals and counter, the opponent's counter.
+  // Both racks are derived from this snapshot alone.
   for (const side of ['L', 'O'] as const) {
-    const p = frame.players[side];
-    if (p.mana <= 0 && p.locked <= 0 && p.owed <= 0) continue;
+    const mana = manaOf(frame.players[side], ctx.temp?.[side]);
+    if (!mana.total && !mana.owed && frame.mulligan) continue;
     put({
-      ...blank(STD_KEYS.mana(side), 'mana', side === 'L' ? STD.mana.first : STD.manaCounter.O, side === 'L' ? STD.mana.scale : 1),
-      side, attack: Math.max(0, p.mana - p.used - p.locked), health: p.mana, armor: p.locked, tier: p.owed,
-      look: String(Math.min(ctx.temp?.[side] ?? 0, p.mana)),
+      ...blank(STD_KEYS.mana(side), 'mana', side === 'L' ? STD.mana.first : STD.mana.opponent, STD.mana.scale),
+      side, attack: mana.available, health: mana.total, armor: mana.locked, tier: mana.owed,
+      look: String(mana.temp),
     });
   }
 
