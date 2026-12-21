@@ -34,6 +34,8 @@ export interface FrameContext {
   lastOpponent?: string | undefined;
   /** A Duos game (the header's mode): the end screen's frames go by the team's place. */
   duos?: boolean | undefined;
+  /** The Duos partner's hero (the header's `partnerHeroCardId`): beside ours on the end screen; absent in an older file. */
+  partnerHero?: string | undefined;
   /** Which team's minions occupy the friendly slots. Our hero, hand and trinkets always remain ours. */
   focus?: DuosSide | undefined;
   /**
@@ -357,7 +359,7 @@ export function snapshot(frame: BgFrame, ctx: FrameContext): SceneState {
   }
 
   // The hero choice, the offered cards, the end screen, the combat table's corners (screens/).
-  screenObjects(frame, blank, put, ctx.duos === true, cards, ctx.minionTypes, ctx.heroSlots, ctx.deity === true, ctx.sigils);
+  screenObjects(frame, blank, put, ctx.duos === true, cards, ctx.minionTypes, ctx.heroSlots, ctx.deity === true, ctx.sigils, ctx.partnerHero);
 
   // Leaderboard tiles by place. In a combat its opponent's tile stands out to the right and is outlined red; in the
   // tavern the next opponent's stands out and the last one's is outlined (recording 20.5, 32.5, 47.5, 9:08; QA P4h (a)).
