@@ -88,6 +88,10 @@ const SNEAKY_SMOKE: Seen = { tint: [0.176, 0.157, 0.176, 1], shader: 'Custom/FX/
 const SEEN_AS: Readonly<Record<string, Readonly<Record<string, Seen>>>> = {
   'hero.death': { FX_Sparks2_new: { count: 0.2, tint: [1, 0.93, 0.72, 1] } },
   'hero.impact': { FX_Flare1_new: { size: 1.3 } },
+  // At the meeting point these additive bursts overlap the outline and each other. Keep both
+  // trajectories but leave the numbers in the two neighbouring rows readable during the flash.
+  'triple.merge': { FX_Condensation: { mul: 0.25, size: 0.75 }, fx_motes_edge: { mul: 0.5 } },
+  'triple.spawn': { FX_Condensation: { mul: 0.25, size: 0.75 }, fx_motes_edge: { mul: 0.5 } },
   // The stars of the heroes not picked are white (7.85-8.0), not the yellow of their material's `_Color` (QA P4k Q5).
   // Both sparks at their program's `_ColorMul` 2 (`Particle Additive + 1`, P2j; particles.json writes 1): the blue
   // sparks under the white stars show as 7.9-8.2 has them (P4m, QA P4l Q3). Not for every system of that program: a

@@ -356,6 +356,16 @@ describe('tails carried into the next steps, and none in a still step', () => {
     effect: 'x', key: 'k', start, seed: 1, place: { at: [0, 0, 0], yaw: 0, scale: 1 }, board,
   });
   const list: FxEvent[][] = [[ev(100)], [ev(50)], [ev(0, 'tavern')]];
+  it('limits the overlapping additive flashes without dimming the original shared material', () => {
+    const data = effect([system({ path: 'Root/FX_Condensation' }), system({ path: 'Root/fx_motes_edge' }), system()]);
+    for (const key of ['triple.merge', 'triple.spawn']) {
+      const def = new EffectDef(key, data, () => null);
+      expect(def.data.systems.map(s => def.data.materials[s.render.mat]?.mul)).toEqual([0.25, 0.5, 1]);
+      expect(def.data.systems[0]?.main.size[0]?.s).toBeCloseTo(0.225);
+    }
+    expect(data.materials).toEqual([MATERIAL]);
+  });
+
   it('emits the new card burst once even when three token meshes fly together', () => {
     const def = new EffectDef('triple.merge', effect([system()]), () => null);
     const fx = new SceneFx(new Map([[def.key, def]]), { texture: () => null, geometry: () => null });
