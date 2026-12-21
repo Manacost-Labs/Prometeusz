@@ -55,9 +55,13 @@ export function formatStat(value: number, lang: 'ru' | 'en'): string {
   return short(abs / 1e9, 'B');
 }
 
+// Drawn where the number is, tested against the depth `lift` units above its plane (-z of the text: up from the table):
+// lifting the number itself would slide it off its gem in perspective, by up to 1 % of its distance from the middle.
 const VERT = /* glsl */ `
-varying vec2 vUv;
-void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`;
+uniform float lift; varying vec2 vUv;
+void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  vec4 above = projectionMatrix * modelViewMatrix * vec4(position.xy, position.z - lift, 1.0);
+  gl_Position.z = above.z / above.w * gl_Position.w; }`;
 const FRAG = /* glsl */ `
 uniform sampler2D map; uniform vec3 color; uniform float uFade; varying vec2 vUv;
 void main(){ vec4 t = texture2D(map, vUv); gl_FragColor = vec4(t.rgb * color, t.a * uFade); }`;
@@ -72,10 +76,13 @@ export class Digits {
     this.texture = texture;
   }
 
-  /** `onTop`: drawn over everything (damage numbers); otherwise depth-tested, so a card above hides it. */
-  material(color: { value: THREE.Color }, fade: { value: number }, onTop = false): THREE.ShaderMaterial {
+  /**
+   * `onTop`: drawn over everything (damage numbers); otherwise depth-tested, so a card above hides it. `lift`: how far
+   * above its place the depth is taken, clear of the gem under the number.
+   */
+  material(color: { value: THREE.Color }, fade: { value: number }, onTop = false, lift = 0): THREE.ShaderMaterial {
     return new THREE.ShaderMaterial({
-      uniforms: { map: { value: this.texture }, color, uFade: fade },
+      uniforms: { map: { value: this.texture }, color, uFade: fade, lift: { value: lift } },
       vertexShader: VERT,
       fragmentShader: FRAG,
       transparent: true,
@@ -160,9 +167,9 @@ export class Digits {
  * A soft dark pill under a number that reaches past its gem: over a card's art and frame the outline alone does not hold
  * the tinted digits together at a phone's size.
  */
-export function plateMaterial(fade: { value: number }): THREE.ShaderMaterial {
+export function plateMaterial(fade: { value: number }, lift = 0): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
-    uniforms: { uFade: fade, aspect: { value: 1 } },
+    uniforms: { uFade: fade, aspect: { value: 1 }, lift: { value: lift } },
     vertexShader: VERT,
     fragmentShader: /* glsl */ `
 uniform float uFade; uniform float aspect; varying vec2 vUv;

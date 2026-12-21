@@ -153,7 +153,7 @@ export class CostGem {
     this.mesh.renderOrder = 3_600_001;
     this.unit = unitGem(part);
     // A digit of the atlas is 51 px high on a line of `lineHeight`.
-    this.num = new Num(ctx.digits, fx.fade, ctx.digits.font.lineHeight / 51, new THREE.Matrix4().makeTranslation(0, 0.1, 0), { fit: 0.96 / DIGIT });
+    this.num = new Num(ctx.digits, fx.fade, ctx.digits.font.lineHeight / 51, new THREE.Matrix4().makeTranslation(0, TALL, 0), { fit: 0.96 / DIGIT });
     this.num.mesh.renderOrder = 3_600_002;
     this.digits.add(this.num.mesh);
     this.group.add(this.mesh, this.digits);
