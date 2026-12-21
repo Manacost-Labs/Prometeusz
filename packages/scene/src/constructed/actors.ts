@@ -92,12 +92,16 @@ export function premiumOr(plain: StdTemplate, premium: StdTemplate, golden: bool
   return golden && has(premium) ? premium : plain;
 }
 
+/** A mana gem's mesh by its part's path: `ManaGem` of a hero power, a hand card, a crystal. */
+const isManaGem = (path: string): boolean => path.endsWith('/Gem_Mana');
+
 /** The hero power with its cost; a used one lies turned over (`Obj.roll`, the snapshot's); a golden one gold-framed. */
 class StdPowerActor extends Actor {
   private portraits: SceneMaterial[] = [];
   private group: THREE.Group | null = null;
   private golden: boolean | null = null;
   private cost: Num | null = null;
+  private gems: THREE.Object3D[] = [];
 
   constructor(ctx: ActorContext) {
     super('heroPower', ctx);
@@ -110,6 +114,7 @@ class StdPowerActor extends Actor {
     const name = premiumOr('std:heroPower', 'std:heroPower:premium', golden, (t) => this.template(t) !== undefined);
     this.portraits = [];
     this.group = this.build(name, this.portraits);
+    this.gems = this.group.children.filter((m) => isManaGem(m.name));
     this.cost = new Num(this.ctx.digits, this.fx.fade, DIGIT_EM, this.template(name)?.anchors.CostUberText ?? null, { fit: GEM_FIT });
     this.body.add(this.cost.mesh);
     this.golden = golden;
@@ -119,8 +124,10 @@ class StdPowerActor extends Actor {
     if (this.golden !== o.golden) this.make(o.golden);
     const art = this.ctx.art(o.cardId);
     for (const m of this.portraits) setMainTexture(m, art);
-    // The cost lies on the gem of the face up: none while turned over.
-    this.cost?.set(String(readLook(o.look).cost), TONES.plain, Math.abs(o.roll) < 90);
+    // The gem and its cost belong to the face up. Taller than the token's rim, the gem would stick out behind the back.
+    const faceUp = Math.abs(o.roll) < 90;
+    for (const gem of this.gems) gem.visible = faceUp;
+    this.cost?.set(String(readLook(o.look).cost), TONES.plain, faceUp);
   }
 
   override dispose(): void {
