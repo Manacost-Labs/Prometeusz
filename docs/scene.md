@@ -62,6 +62,12 @@ await scene.show(1, { animate: true, speed: 2 });   // resolves when the step's 
   render failing gives the stand-in and `missing-art`, never an error.
 - `show(i, { animate })`: a running animation is first brought to its end; `animate: false` (or `reducedMotion`)
   shows `snapshot(i)` at once; `animate: true` plays the timeline of step `i` from the snapshot of step `i - 1`.
+- **Portrait**: `resize(width, height, dpr, visible)` with `visible` below 1 lets a canvas taller than 16:9 cut the
+  frame's sides off, down to that share of its width in the middle (`fit` in `src/render/view.ts`: the viewport is wider
+  than the canvas, its x negative, so hits, outlines and marks need nothing of their own). The player passes 0.78. What
+  the game places past it closes in (`SceneSteps.setVisible`): a Discover of five cards stands closer together
+  (`discoverAt`), a card passed in Duos flies to the partner's badge at 93 % of the canvas (`src/duos.ts`). The rest of
+  the table lies inside 0.78 as it is (`test/portrait.test.ts`: every step of the fixtures, still and moving).
 - `durationOf(i)`: milliseconds at x1 (the speed divides it).
 - `cardAt(cssX, cssY)`: `{ cardId, left, top, width, height, hero }` — the card under a point of the canvas and its outline
   in CSS px of the canvas, for the full-card preview beside the object (design.md §П5): minions, heroes, hero powers,

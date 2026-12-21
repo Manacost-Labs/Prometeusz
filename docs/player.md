@@ -398,6 +398,13 @@ screen lays out drop zone and link form side by side, and the controls, turn pla
 the timeline (the speed is one button, the turn's arrows and volume slider hide; on a touch screen the shortcuts button
 too, while Help stays reachable from the gear).
 
+**Portrait** (`src/player/board-size.ts`). On a touch screen in the narrow layout, where the stage is taller than 16:9,
+the canvas keeps the stage's width and grows taller (393 x 283 instead of 393 x 221 on an iPhone 15), and the scene
+cuts the empty sides of the 16:9 frame: the table with the leaderboard or the decks takes about 95 % of the width
+instead of 74 %, and everything on it is 1.28 times larger. A phone on its side, a computer's window of any width, the
+app's embed (`embed=app`) and an element without a height of its own keep the 16:9 board. Turning the phone lays the
+board out anew on the same step; a playing step goes on.
+
 Sound (when the pack has a `sounds` section, docs/assets.md "Sounds"; otherwise the panel has no sound controls): a
 toggle (`hp-sound`, volume icon) and a volume slider (`hp-volume`, 0..1 by 0.05) beside the step marks. **Muted on the
 first visit**; the toggle and the volume are kept in `localStorage` (`hp-replay:muted`, `hp-replay:volume`, default
