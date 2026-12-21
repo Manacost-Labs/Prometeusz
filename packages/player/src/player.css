@@ -1247,24 +1247,33 @@
   display: none;
 }
 
-/* Reduced motion: no swap, pop, preview growth or press scale; colour changes stay. */
+/* Reduced motion: no swap, pop, preview growth, loading shine or press scale; colour changes stay. The system's
+   preference, unless the viewer chose full motion in the settings (`data-hp-motion` on the page, src/shell/settings.ts),
+   or the viewer's own choice of less motion. */
 @media (prefers-reduced-motion: reduce) {
-  .hp-swap,
-  .hp-popover,
-  .hp-preview {
+  :is(.hp-swap, .hp-popover, .hp-preview, .hp-card--loading .hp-progress__fill):not([data-hp-motion="full"] *) {
     animation: none;
   }
 
-  .hp-preview,
-  .hp-progress__fill,
-  .hp-where__caret {
+  :is(.hp-preview, .hp-progress__fill, .hp-where__caret):not([data-hp-motion="full"] *) {
     transition: none;
   }
 
-  .hp-round:active:not([aria-disabled="true"]),
-  .hp-play:active:not([aria-disabled="true"]) {
+  :is(.hp-round, .hp-play):active:not([aria-disabled="true"]):not([data-hp-motion="full"] *) {
     transform: none;
   }
+}
+
+[data-hp-motion="reduce"] :is(.hp-swap, .hp-popover, .hp-preview, .hp-card--loading .hp-progress__fill) {
+  animation: none;
+}
+
+[data-hp-motion="reduce"] :is(.hp-preview, .hp-progress__fill, .hp-where__caret) {
+  transition: none;
+}
+
+[data-hp-motion="reduce"] :is(.hp-round, .hp-play):active:not([aria-disabled="true"]) {
+  transform: none;
 }
 
 /* The page of the Hearthpulse app (app.html): the whole window is the player. */
@@ -1608,4 +1617,94 @@ html[data-hp-embed="app"] .hp-progress {
   height: 2px;
   margin-top: 8px;
   border-radius: 0;
+}
+
+/* Full screen with a mouse, playing, the pointer still (data-idle): the panel and the rights line fade out but keep
+   their place, so the board never moves; a move or a key brings them back, a pointer over them or a keyboard focus in
+   them keeps them. A touch screen keeps them: a tap must not land on a control it cannot see. */
+@media (hover: hover) and (pointer: fine) {
+  .hp-player[data-fullscreen="true"] :is(.hp-panel-host, .hp-footer) {
+    transition: opacity var(--hp-motion-base) var(--hp-ease);
+  }
+
+  .hp-player[data-fullscreen="true"][data-idle="true"] :is(.hp-panel-host, .hp-footer):not(:hover, :has(:focus-visible)) {
+    opacity: 0;
+    pointer-events: none;
+  }
+}
+
+/* A touch screen: every control of the panel is a 44 px target (the play button 52), the narrow row's columns shrink
+   together below 390 px as before. The app's embed keeps its compact 32 px bar (a desktop). */
+@media (pointer: coarse) {
+  html:not([data-hp-embed="app"]) .hp-player .hp-round {
+    width: 44px;
+    height: 44px;
+  }
+
+  html:not([data-hp-embed="app"]) .hp-player .hp-play {
+    width: 52px;
+    height: 52px;
+  }
+
+  html:not([data-hp-embed="app"]) .hp-player[data-mode="narrow"] .hp-panel {
+    grid-template-columns: repeat(2, minmax(32px, 44px)) minmax(40px, 52px) repeat(5, minmax(32px, 44px));
+  }
+
+  html:not([data-hp-embed="app"]) .hp-player[data-mode="narrow"] .hp-panel .hp-round {
+    max-width: 44px;
+  }
+
+  html:not([data-hp-embed="app"]) .hp-player[data-mode="narrow"] .hp-panel .hp-play {
+    max-width: 52px;
+  }
+
+  html:not([data-hp-embed="app"]) .hp-player .hp-where {
+    height: 44px;
+  }
+}
+
+/* A short window (a phone on its side): the board gets the height. The rights line takes one line (its full text is
+   its tooltip); from 800 px wide the controls, the turn and the step share one row under the timeline. */
+@media (max-height: 440px) {
+  html:not([data-hp-embed="app"]) .hp-player:not([data-mode="narrow"]) .hp-footer {
+    padding: 3px 16px 4px;
+    font-size: 11px;
+    line-height: 14px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  html:not([data-hp-embed="app"]) .hp-player:not([data-mode="narrow"]) .hp-panel {
+    padding: 4px 16px 6px;
+    row-gap: 2px;
+  }
+}
+
+@media (max-height: 440px) and (min-width: 800px) {
+  html:not([data-hp-embed="app"]) .hp-player[data-mode="compact"] .hp-panel {
+    column-gap: 12px;
+    grid-template-columns: auto auto minmax(0, 1fr) auto auto;
+    grid-template-areas:
+      "tl tl tl tl tl"
+      "tr sc in pos to";
+  }
+
+  html:not([data-hp-embed="app"]) .hp-player[data-mode="compact"] :is(.hp-speed, .hp-volume, .hp-turn-back, .hp-turn-forward) {
+    display: none;
+  }
+
+  html:not([data-hp-embed="app"]) .hp-player[data-mode="compact"] .hp-speed-cycle {
+    display: inline-flex;
+  }
+
+  html:not([data-hp-embed="app"]) .hp-player[data-mode="compact"] .hp-where {
+    max-width: 100%;
+  }
+}
+
+@media (max-height: 440px) and (min-width: 800px) and (pointer: coarse) {
+  html:not([data-hp-embed="app"]) .hp-player[data-mode="compact"] .hp-help-button {
+    display: none;
+  }
 }
