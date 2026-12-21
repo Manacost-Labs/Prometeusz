@@ -1,6 +1,6 @@
 import type { BgChange, BgStep, CnStepKind, StepKind } from '@hearthpulse/hpr';
 import { ease, type Ease } from './easing.ts';
-import { swapRows, transfer } from './duos.ts';
+import { roundSurvivors, swapRows, transfer } from './duos.ts';
 import { FRIENDLY_PLAY, HERO_HIT_LIFT, HERO_STOP, MINION_STOP, OPPOSING_HERO, type Vec3 } from './layout.ts';
 import { NUM_PROPS, STEP_PROPS, type GlobalProp, type NumProp, type Obj, type SceneState, type StepProp } from './model.ts';
 import { choreoScreens } from './screens/choreo.ts';
@@ -645,8 +645,7 @@ function choreoCombat(b: Builder, step: BgStep, kind: StepKind, t: Times, heroHi
       if (amount > 0 && ours && theirs && !heroHitBefore) {
         const [hitter, hit] = won ? [ours.key, theirs.key] : [theirs.key, ours.key];
         // The winner's survivors' stars fly to its hero first (K3b, fx lane): the hero rises after them.
-        const side = won ? 'L' : 'O';
-        const lead = stars ? endRoundLead(Object.values(b.prev.objects).filter((o) => o.kind === 'minion' && o.side === side).length) : 0;
+        const lead = stars ? endRoundLead(roundSurvivors(b.prev, won).length) : 0;
         const from = b.tracks.length;
         const impact = attack(b, hitter, hit, true) + lead;
         for (let k = from; k < b.tracks.length; k++) (b.tracks[k] as Track).start += lead;

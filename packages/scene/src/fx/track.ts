@@ -7,6 +7,7 @@
 import type { BgStep } from '@hearthpulse/hpr';
 import { boardTurnAt, sceneAt, type Timeline } from '../choreo.ts';
 import { OPPOSING_PLAY } from '../layout.ts';
+import { roundSurvivors } from '../duos.ts';
 import type { Obj, SceneState } from '../model.ts';
 import { CLIENT, KIND_MS, PART, STARS_FSM, VIDEO } from '../timings.ts';
 import { KEYS, roleOf } from '../screens/objects.ts';
@@ -469,7 +470,7 @@ function build(tl: Timeline, step: BgStep, index: number, times: FxTimes): FxEve
         // On each survivor of the winner its stars, as many as its tier (the opponent's run has one), one survivor
         // after another; they fly to the winner's attack gem and burst there, and the hero rises once the last burst
         // has faded (choreo `endRoundLead`, QA K3b Q9).
-        const survivors = Object.values(prev.objects).filter((o) => o.kind === 'minion' && o.side === hitter.side).sort((x, y) => x.x - y.x);
+        const survivors = roundSurvivors(prev, won).sort((x, y) => x.x - y.x);
         // The burst's last sparks do not fall on in the empty niche once the hero has left it (QA K3b m15).
         const rise = Math.min(...tl.tracks.filter((tr) => tr.key === hitter.key && tr.lane === 'windup').map((tr) => tr.start));
         const until = Number.isFinite(rise) ? { until: rise } : {};

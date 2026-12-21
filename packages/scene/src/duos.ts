@@ -1,8 +1,16 @@
 import type { Builder } from './choreo.ts';
+import type { Obj, SceneState } from './model.ts';
+import { unproject, VIDEO_H, VIDEO_W } from './screens/layout.ts';
 import { KIND_MS, VIDEO } from './timings.ts';
 
 // The replay UI's partner badge, at 93% across the 16:9 board and halfway down. This is a viewing cue.
-const portal = { x: 0.25, y: 2.88, z: -5.05, rot: -15, scale: 0.18 };
+const [x, y, z] = unproject(0.93 * VIDEO_W, 0.5 * VIDEO_H, 2.88);
+const portal = { x, y, z, rot: -15, scale: 0.18 };
+
+/** The visible winning row feeds its stars to the team hero, including after a handoff. */
+export function roundSurvivors(state: SceneState, won: boolean): Obj[] {
+  return Object.values(state.objects).filter(o => o.kind === 'minion' && (won ? o.side === 'L' || o.side === 'P' : o.side === 'O'));
+}
 
 /** Move only the known card that left or entered our hand. A missing card still has its step and caption. */
 export function transfer(b: Builder, key: string | null, kind: 'Pass' | 'Receive'): void {
@@ -13,7 +21,10 @@ export function transfer(b: Builder, key: string | null, kind: 'Pass' | 'Receive
   const from = out ? card : portal;
   const to = out ? portal : card;
   const duration = KIND_MS[kind];
-  for (const prop of ['x', 'y', 'z', 'rot'] as const) {
+  // Bend around the friendly row. The inbound card retraces the same arc in reverse.
+  b.add(key, 'x', 0, duration, from.x, to.x, out ? 'outQuad' : 'inQuad', 'main');
+  b.add(key, 'z', 0, duration, from.z, to.z, out ? 'inQuad' : 'outQuad', 'main');
+  for (const prop of ['y', 'rot'] as const) {
     b.add(key, prop, 0, duration, from[prop], to[prop], 'inOutQuad', 'main');
   }
   const half = duration / 2;
