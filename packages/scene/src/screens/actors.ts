@@ -4,6 +4,7 @@
 // comes from the object's key (`roleOf`).
 import * as THREE from 'three';
 import type { Obj } from '../model.ts';
+import { ICONS, PALETTE } from '../palette.ts';
 import { Actor, type ActorContext } from '../render/actors.ts';
 import type { Part } from '../render/kit.ts';
 import { setMainTexture, type ActorFx, type SceneMaterial } from '../render/materials.ts';
@@ -326,6 +327,25 @@ void main(){
   float clear = hole * (1.0 - smoothstep(0.85, 1.0, r));
   gl_FragColor = vec4(color, opacity * (1.0 - clear)); }`;
 
+/** HPR records the team hero but no second hero id. Use the same partner glyph as on the board. */
+function teammatePortrait(): THREE.CanvasTexture | null {
+  if (typeof document === 'undefined') return null;
+  const c = document.createElement('canvas');
+  c.width = c.height = 256;
+  const g = c.getContext('2d');
+  if (!g) return null;
+  const bg = g.createRadialGradient(128, 128, 0, 128, 128, 140);
+  bg.addColorStop(0, '#284e78');
+  bg.addColorStop(1, '#09192b');
+  g.fillStyle = bg;
+  g.fillRect(0, 0, 256, 256);
+  g.translate(56, 56);
+  g.scale(6, 6);
+  g.fillStyle = PALETTE.partner;
+  g.fill(new Path2D(ICONS.accountMultiple));
+  return new THREE.CanvasTexture(c);
+}
+
 /** Screens and the corners of the combat table (`ObjKind` `screen`). */
 export class ScreenActor extends Actor {
   private role: Role | null | undefined;
@@ -377,7 +397,7 @@ export class ScreenActor extends Actor {
         return kit?.confirm ? this.confirm(kit.confirm) : null;
       case 'place': {
         const { piece, placement, hero } = placeOf(o.key);
-        const p = kit?.place[placement];
+        const p = (o.used ? kit?.duosPlace?.[placement] : undefined) ?? kit?.place[placement];
         return kit && p ? this.place(p, kit, piece, hero) : null;
       }
       case 'corners':
@@ -740,11 +760,19 @@ export class ScreenActor extends Actor {
     this.addAll(meshes(moved(kit.placeHero, pivot.clone().multiply(k.hero)), this.ctx, this.fx, this.mats, portraits, ORDER.parts + 1_000_000));
     this.framesOf(kit.placeHeroFrames, pivot.clone().multiply(k.hero), ORDER.parts + 1_000_000)(hero);
     for (const m of portraits) setMainTexture(m, this.ctx.art(hero));
+    const icon = k.teammate ? teammatePortrait() : null;
+    if (k.teammate && icon) {
+      const base = pivot.clone().multiply(k.teammate);
+      const teammate: SceneMaterial[] = [];
+      this.addAll(meshes(moved(kit.placeHero, base), this.ctx, this.fx, this.mats, teammate, ORDER.parts + 1_000_000));
+      this.framesOf(kit.placeHeroFrames, base, ORDER.parts + 1_000_000)('');
+      for (const m of teammate) setMainTexture(m, icon);
+    }
     const label = new Words(k.label ? pivot.clone().multiply(k.label) : null, this.fx);
     this.body.add(label.mesh);
     return {
       set: (o) => { label.set(this.ctx, TEXT.place(o.tier), o.tier > 0); },
-      dispose: () => { label.dispose(); },
+      dispose: () => { icon?.dispose(); label.dispose(); },
     };
   }
 

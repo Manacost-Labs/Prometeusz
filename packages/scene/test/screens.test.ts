@@ -791,6 +791,11 @@ describe('the end screen (recording 14:43.67-14:44.87)', () => {
     expect([1, 2, 3, 4].map((p) => placementOf(p, true))).toEqual(['first', 'win', 'lost', 'lost']);
     const duos = ending(3, true);
     expect(Object.keys(duos.snapshot(duos.count - 1).objects).filter((k) => k.startsWith('screen:place:frame:'))[0]).toContain(':lost:');
+    for (const paired of [true, false]) {
+      const result = ending(2, paired);
+      const pieces = Object.values(result.snapshot(result.count - 1).objects).filter(o => o.key.startsWith('screen:place:'));
+      expect(pieces.map(o => o.used)).toEqual([paired, paired, paired, paired]);
+    }
   });
 
   it('an end without a place draws no end screen', () => {
@@ -1057,8 +1062,18 @@ function section(animated = true): SecScene {
         { path: 'BaconTwoScoop', parent: -1, ...I },
         { path: 'BaconTwoScoop/TwoScoop/Root/Placement_1st/Singles/Bacon_VictoryFrame1/frame', parent: 0, ...I },
         { path: 'BaconTwoScoop/TwoScoop/Root/Placement_1st/Singles/Bacon_VictoryFrame1/crown', parent: 0, ...I },
+        { path: 'BaconTwoScoop/TwoScoop/Root/DuoHeroBone', parent: 0, ...I, p: [-1, 0, 0] },
+        { path: 'BaconTwoScoop/TwoScoop/Root/DuoHeroTeammateBone', parent: 0, ...I, p: [1, 0, 0] },
+        { path: 'BaconTwoScoop/TwoScoop/Root/Placement_Lost/Duos /LossBG_Mesh', parent: 0, ...I },
+        { path: 'BaconTwoScoop/TwoScoop/Root/Placement_Lost/Duos /SugarBagel_Purple_Mesh', parent: 0, ...I },
       ],
-      nodes: [tri('BaconTwoScoop/TwoScoop/Root/Placement_1st/Singles/Bacon_VictoryFrame1/frame', 1, false), tri('BaconTwoScoop/TwoScoop/Root/Placement_1st/Singles/Bacon_VictoryFrame1/crown', 2, false)],
+      animators: [{ path: 'BaconTwoScoop/TwoScoop/Root/Placement_Lost/Duos ' }],
+      nodes: [
+        tri('BaconTwoScoop/TwoScoop/Root/Placement_1st/Singles/Bacon_VictoryFrame1/frame', 1, false),
+        tri('BaconTwoScoop/TwoScoop/Root/Placement_1st/Singles/Bacon_VictoryFrame1/crown', 2, false),
+        tri('BaconTwoScoop/TwoScoop/Root/Placement_Lost/Duos /LossBG_Mesh', 5, false),
+        tri('BaconTwoScoop/TwoScoop/Root/Placement_Lost/Duos /SugarBagel_Purple_Mesh', 6, false),
+      ],
     },
     hero: one('Card_Play_Bacon_Hero', 'RootObject/Mesh'),
     'phase.banner': {
@@ -1152,6 +1167,11 @@ describe('the screens\' kit from the section', () => {
     expect(kit.confirm?.active.length).toBeGreaterThan(0);
     expect(kit.place.first?.groups.frame?.length).toBeGreaterThan(0);
     expect(kit.place.first?.groups.crown?.length).toBeGreaterThan(0);
+    expect(kit.duosPlace?.lost?.groups.frame).toHaveLength(1);
+    expect(kit.duosPlace?.lost?.groups.crown).toHaveLength(1);
+    expect(kit.duosPlace?.lost?.teammate?.elements[12]).toBe(1);
+    expect(kit.duosPlace?.lost?.hero.elements[12]).toBe(-1);
+    expect(kit.duosPlace?.first).toBeUndefined();
     expect(kit.placeHero.length).toBeGreaterThan(0);
     for (const p of [...(kit.hero?.parts ?? []), ...(kit.place.first?.groups.frame ?? []), ...kit.placeHero]) expect(p.geometry.getAttribute('position')).toBeDefined();
   });

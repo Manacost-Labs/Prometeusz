@@ -85,6 +85,7 @@ export interface PlaceKit {
   groups: Record<string, Part[]>;
   /** Where the hero stands in the frame (`m_heroBone`) and the place's words (`m_bannerLabel`). */
   hero: THREE.Matrix4;
+  teammate?: THREE.Matrix4;
   label: THREE.Matrix4 | null;
 }
 
@@ -121,6 +122,7 @@ export interface ScreenKit {
   banner: { parts: Part[]; title: THREE.Matrix4 | null; caption: THREE.Matrix4 | null } | null;
   confirm: { active: Part[]; disabled: Part[]; text: THREE.Matrix4 | null } | null;
   place: Partial<Record<Placement, PlaceKit>>;
+  duosPlace?: Partial<Record<Placement, PlaceKit>>;
   /** Our hero in the end screen's frame: card without gems, relative to the hero bone... */
   placeHero: Part[];
   /** ...and its frame by the card's rarity, as `HeroOptionKit.frames`. */
@@ -371,12 +373,19 @@ const PIECES: Record<Placement, { root: string; groups: Record<string, readonly 
   lost: { root: 'Placement_Lost', groups: { posts: ['postL', 'postR'], banners: ['bannerL', 'bannerR'], crown: ['goldenD'] } },
 };
 
-interface PlaceParts { place: Partial<Record<Placement, PlaceKit>>; hero: Part[]; frames: Partial<Record<HeroFrame, Part[]>> }
+const DUO_CROWNS = {
+  first: ['Crown_Gold_Mesh', 'Crown_Silver_Mesh'],
+  win: ['LeafL', 'LeafR'],
+  lost: ['SugarBagel_Gold_Bits_Mesh', 'SugarBagel_Gold_Mesh', 'SugarBagel_Purple_Mesh'],
+};
+
+interface PlaceParts { place: ScreenKit['place']; duosPlace: ScreenKit['place']; hero: Part[]; frames: Partial<Record<HeroFrame, Part[]>> }
 
 function place(scene: SecScene, loaded: Loaded): PlaceParts {
   const inst = scene.actors['place.screen'];
   const out: Partial<Record<Placement, PlaceKit>> = {};
-  if (!inst) return { place: out, hero: [], frames: {} };
+  const duosPlace: ScreenKit['place'] = {};
+  if (!inst) return { place: out, duosPlace, hero: [], frames: {} };
   for (const [key, spec] of Object.entries(PIECES) as [Placement, (typeof PIECES)[Placement]][]) {
     const singles = `/${spec.root}/Singles`;
     // The code switches the place and its Singles on; the intro state ends in the pose of the frame. The words of the
@@ -398,6 +407,20 @@ function place(scene: SecScene, loaded: Loaded): PlaceParts {
       (groups[piece] ??= []).push(p);
     }
     out[key] = { groups, hero: nodeAt(inst, '/TwoScoop/Root/HeroBone', poses) ?? new THREE.Matrix4(), label: nodeAt(inst, '/VictoryBanner/VictoryText', poses) };
+    // The lost branch has a trailing space. Keep the actual path for transform and mesh lookup.
+    const duo = inst.animators?.find(a => a.path.trimEnd().endsWith(`/${spec.root}/Duos`));
+    if (!duo) continue;
+    const pose = duo.layers?.[0]?.states?.[0]?.pose ?? {};
+    const hero = nodeAt(inst, '/TwoScoop/Root/DuoHeroBone', pose);
+    const teammate = nodeAt(inst, '/TwoScoop/Root/DuoHeroTeammateBone', pose);
+    if (!hero || !teammate) continue;
+    const paired: Record<string, Part[]> = { frame: [] };
+    const names = { ...spec.groups, crown: DUO_CROWNS[key] };
+    for (const p of partsOf(inst, loaded, { poses: pose, take: path => path.startsWith(duo.path + '/') })) {
+      const piece = Object.entries(names).find(([, list]) => list.includes(name(p.name)))?.[0] ?? 'frame';
+      (paired[piece] ??= []).push(p);
+    }
+    if (paired.frame?.length) duosPlace[key] = { groups: paired, hero, teammate, label: out[key].label };
   }
   // Our hero in the frame: the board hero with its frame, without the attack and health gems (recording 14:46).
   const hero = scene.actors.hero;
@@ -408,7 +431,7 @@ function place(scene: SecScene, loaded: Loaded): PlaceParts {
     const frameBase = attachBase(scene, key, new THREE.Matrix4());
     if (frame && frameBase) frames[kind] = partsOf(frame, loaded, { base: frameBase });
   }
-  return { place: out, hero: heroParts, frames };
+  return { place: out, duosPlace, hero: heroParts, frames };
 }
 
 function endPose(path: string, pose: Readonly<Record<string, Pose>>, t: { p: number[]; r: number[] }): CornerPose {
@@ -483,13 +506,14 @@ export function cornerPaths(scene: SecScene): ScreenKit['cornerPaths'] {
 
 /** Builds the screens' parts from the section (meshes of `SCREEN_ACTORS`, `SCREEN_SPELLS` and the boards loaded). */
 export function screenKit(scene: SecScene, loaded: Loaded): ScreenKit {
-  const { place: placeKit, hero, frames } = place(scene, loaded);
+  const { place: placeKit, duosPlace, hero, frames } = place(scene, loaded);
   const rigs = corners(scene.boards.combat, loaded);
   return {
     hero: heroOption(scene, loaded),
     banner: banner(scene, loaded),
     confirm: confirm(scene, loaded),
     place: placeKit,
+    duosPlace,
     placeHero: hero,
     placeHeroFrames: frames,
     corners: rigs,
@@ -577,6 +601,7 @@ export function screenParts(kit: ScreenKit | null | undefined): Part[] {
     ...(kit.banner?.parts ?? []),
     ...(kit.confirm ? [...kit.confirm.active, ...kit.confirm.disabled] : []),
     ...Object.values(kit.place).flatMap((p) => Object.values(p.groups).flat()),
+    ...Object.values(kit.duosPlace ?? {}).flatMap((p) => Object.values(p.groups).flat()),
     ...kit.placeHero,
     ...Object.values(kit.placeHeroFrames).flat(),
     ...kit.corners.flatMap((c) => c.nodes.map((n) => n.part)),
