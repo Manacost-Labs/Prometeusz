@@ -169,6 +169,12 @@ export interface ReplayHeaderJson {
      * older file. A value of another form is left out.
      */
     liveText?: boolean;
+    /**
+     * Constructed: the events carry a face-up secret's `EXHAUSTED` and `SECRET_LOCKED` and a location's
+     * `LOCATION_ACTION_COOLDOWN` (Hearthpulse, written since 2026-12-21), read from the changes: one an `E` line leaves
+     * out is 0. Absent in an older file, which cannot tell. A value of another form is left out.
+     */
+    playDetails?: boolean;
     [key: string]: unknown;
   };
 }
