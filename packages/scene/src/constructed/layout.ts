@@ -87,8 +87,12 @@ export const STD = {
   handScaleY: 0.125,
   /** `BigCardPosition`: the card the opponent plays, and a spell of ours, shown large. */
   big: { at: [-10.933346, 7.340513, -4.651274] as Vec3, scale: 1.174142 },
-  /** `ManaCrystalMgr`: our first crystal; the step (калибровка: the recording's coins of the same rack, 30 px) and scale. */
-  mana: { opponent: unproject(1330, 68, 3.5), first: [-3.674102, 0.067664, -10.03144] as Vec3, step: 0.33, scale: 0.815272 },
+  /**
+   * `ManaCrystalMgr`: our first crystal; the step (калибровка: the recording's coins of the same rack, 30 px) and scale.
+   * The client has this one row, ours: the opponent's side of the table has only its counter (no rack in the board's
+   * mesh, `TooltipZones/EnemyManaRack` 1.25 wide as the counter against 4.71 of `MyManaRack`).
+   */
+  mana: { first: [-3.674102, 0.067664, -10.03144] as Vec3, step: 0.33, scale: 0.815272 },
   /** `ManaCounter_Friendly`, `ManaCounter_Opposing`: "x/y". */
   manaCounter: { L: [-4.459967, 0.325595, -9.972935], O: [-4.745553, 0.313952, 0.526957] } as Readonly<Record<CnSide, Vec3>>,
   /** `EndTurnButton`. */

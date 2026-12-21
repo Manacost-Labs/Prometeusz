@@ -232,12 +232,12 @@ export function snapshotStandard(frame: CnFrame, ctx: CnContext, std: StdLook): 
     put({ ...cardObj(actor, 'choice', STD.big.at, STD.big.scale, cards), key: 'cn:played', alpha: 0, look: looked(actor) });
   }
 
-  // Both racks are derived from this snapshot alone.
+  // Our rack with its counter and the opponent's counter alone, from this snapshot.
   for (const side of ['L', 'O'] as const) {
     const mana = manaOf(frame.players[side], ctx.temp?.[side]);
     if (!mana.total && !mana.owed && frame.mulligan) continue;
     put({
-      ...blank(STD_KEYS.mana(side), 'mana', side === 'L' ? STD.mana.first : STD.mana.opponent, STD.mana.scale),
+      ...blank(STD_KEYS.mana(side), 'mana', side === 'L' ? STD.mana.first : STD.manaCounter.O, STD.mana.scale),
       side, attack: mana.available, health: mana.total, armor: mana.locked, tier: mana.owed,
       look: String(mana.temp),
     });

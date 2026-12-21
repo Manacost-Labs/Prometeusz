@@ -718,7 +718,7 @@ type CrystalKind = 'blue' | 'temp' | 'red';
 interface Crystal { group: THREE.Group; fx: ActorFx; gems: Partial<Record<CrystalKind, THREE.Group>>; lock: THREE.Group | null; debt: THREE.Group | null }
 
 /**
- * Both mana racks: spent gems dim, temporary ones purple, locked ones red. Show next turn's debt
+ * A side's counter, and our rack under it: spent gems dim, temporary ones purple, locked ones red. Show next turn's debt
  * separately towards the board, since it can coexist with a lock on the same crystal.
  */
 class StdManaActor extends Actor {
@@ -764,6 +764,8 @@ class StdManaActor extends Actor {
     this.counter.mesh.matrixWorldNeedsUpdate = true;
     // available / this turn's crystals (RESOURCES + TEMP_RESOURCES).
     this.counter.set(`${String(o.attack)}/${String(o.health)}`, TONES.plain, true);
+    // The client shows the opponent's mana as the number only: `ManaCrystalMgr` is one row, on our side of the table.
+    if (!ours) return;
     const total = Math.min(10, Math.max(o.health, 0));
     const locked = Math.min(o.armor, total);
     const temp = Number(o.look ?? 0) || 0;
@@ -792,7 +794,7 @@ class StdManaActor extends Actor {
       }
       if (owed && c.lock && !c.debt) {
         c.debt = c.lock.clone();
-        c.debt.position.z += ours ? 0.52 : -0.52;
+        c.debt.position.z += 0.52;
         c.group.add(c.debt);
       }
       if (c.lock) c.lock.visible = lockOn;
