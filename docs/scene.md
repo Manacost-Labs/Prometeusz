@@ -389,6 +389,12 @@ is 8.3 Mp with 4 samples). Decided once, when the scene is made, for the larger 
 size the canvas can reach): a WebGL context keeps its antialias, and a new context means every program and texture
 again.
 
+A phone (`fineCanvas` in `src/render/quality.ts`: denser than 2x, and 2x of its screen is under 2.1 Mp) is drawn at the
+screen's own ratio, up to 3x within 2.1 Mp (393 x 283 at 3x: 1.0 Mp), and with MSAA, on a compact GPU too: at 2x the
+browser stretched the picture 1.5 times, and frames, numbers and mana crystals were soft and stepped. A CPU renderer
+gets no MSAA there (`probedRenderer`). Low quality draws such a board with 285 000 pixels (628 x 452 upright). A PC, the inline
+page and a phone at 2x are drawn as before.
+
 Every file the manifest, the `scene` section and the models name must resolve inside the pack's folder (no `..`,
 root paths, other hosts, backslashes or encoded separators; `inPack` in `src/pack.ts`). Mesh bytes are checked
 before a geometry is made (`src/render/buffers.ts`, `readGlb`): ranges inside the buffer, attribute widths, indices

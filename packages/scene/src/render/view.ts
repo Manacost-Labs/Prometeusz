@@ -14,7 +14,8 @@ import { KEYS } from '../screens/objects.ts';
 import { boardAmbient, economical, TableLight } from './lighting.ts';
 import { drawPartners, drawStepMarks } from './marks-draw.ts';
 import { actorFx, makeMaterial, resetLighting, shared, type SceneMaterial } from './materials.ts';
-import { applyAnisotropyQuality, detectRenderer, isLowQuality, isSoftwareRenderer, renderRatio, setAnisotropy, type RenderQuality } from './quality.ts';
+import { probedRenderer } from '../webgl.ts';
+import { applyAnisotropyQuality, detectRenderer, fineCanvas, isLowQuality, isSoftwareRenderer, renderRatio, setAnisotropy, type RenderQuality } from './quality.ts';
 
 /** Stage colour around the 16:9 frame (design.md `--hp-stage`). */
 const STAGE = 0x140d08;
@@ -36,10 +37,13 @@ export const MSAA_MAX_PIXELS = 4_000_000;
 
 /**
  * Whether a canvas that may grow to `cssWidth` x `cssHeight` gets MSAA: not at a device pixel ratio of 2, where a pixel
- * is too small for the steps of an edge to show, and not above `MSAA_MAX_PIXELS`. Decided once, for the largest size
+ * is too small for the steps of an edge to show, and not above `MSAA_MAX_PIXELS`. A phone's screen (`fineCanvas`) gets it,
+ * on a compact GPU too: the whole table is a few centimetres there, its frames and outlines a few pixels wide, and the
+ * canvas never exceeds `SUPERSAMPLE_MAX_PIXELS`. Decided once, for the largest size
  * the canvas can reach: a WebGL context keeps its antialias, and a new one means every program and texture again.
  */
 export function msaaFor(cssWidth: number, cssHeight: number, dpr: number, compact = false): boolean {
+  if (fineCanvas(cssWidth, cssHeight, dpr)) return true;
   if (compact) return false;
   const r = Math.min(Math.max(dpr, 1), 2);
   return r < 2 && cssWidth * cssHeight * r * r <= MSAA_MAX_PIXELS;
@@ -314,7 +318,10 @@ export class SceneView {
     const cssHeight = Math.max(canvas.clientHeight || Number.parseFloat(canvas.style.height) || 0, win?.screen.height ?? 0);
     // Hardware hints are available before creating the context. The texture limit arrives only afterwards.
     const compact = economical(win?.navigator ?? {}, Infinity);
-    const antialias = quality !== 'low' && msaaFor(cssWidth, cssHeight, win?.devicePixelRatio ?? 1, compact);
+    const dpr = win?.devicePixelRatio ?? 1;
+    // An emulated phone on a CPU renderer: the samples would cost it a quarter of its frame rate.
+    const slowPhone = fineCanvas(cssWidth, cssHeight, dpr) && isSoftwareRenderer(probedRenderer(canvas.ownerDocument));
+    const antialias = quality !== 'low' && !slowPhone && msaaFor(cssWidth, cssHeight, dpr, compact);
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias, alpha: false });
     // The client renders in gamma space: no colour conversions (research-3d.md section 6).
     this.renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
