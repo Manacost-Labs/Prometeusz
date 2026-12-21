@@ -90,8 +90,14 @@ npm run build -w @hearthpulse/player
 node scripts/startup.mjs
 ```
 
-Set `PLAYER_DIST` to compare a previous build with the same script. `COLD` and `WARM` default to four opens
-per fixture. `TRACE=1` prints request timings and `SHOTS_DIR` saves the first sample of each pair as PNG.
+Set `PLAYER_DIST` to measure a previous build. For an interleaved comparison set
+`PLAYER_DISTS='base=path/to/base/dist;candidate=packages/player/dist'` and leave `SOAK` unset.
+For each fixture the script cycles through the builds in order, primes each one before timing and
+reports medians and min–max ranges. The runs share a browser and HTTP/2 connection. Each navigation
+revalidates the HTML and requests Vite assets by content hash. Use separate runs for `PROFILE=1`,
+which times WebGL context requests, renderer identification, first draw, layout and style recalculation.
+
+`COLD` and `WARM` default to four opens per fixture. `TRACE=1` prints request timings and `SHOTS_DIR` saves the first sample of each pair as PNG.
 For a separate low-quality check set `PLAYER_QUALITY=low`. The script verifies the active tier after
 each navigation. Add `FULL_MOTION=1` for the animated path.
 Set `SOAK=1` to also alternate 60 file drops in one standalone document. Set both counts to zero to run
