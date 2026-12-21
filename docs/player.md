@@ -421,6 +421,10 @@ the pending reads directly, including in browsers without an HTTP cache. Keep th
 (`immutable`, contract «Адреса на сайте») for future opens and always revalidate `current.json`.
 Nothing is added to the embedding page's `<head>`.
 
+When a different file opens in the same page, the player can reuse the parsed card data for one
+immutable build and Standard text for one language. The cache keeps no replay. A different build or a
+pack error clears the tables. Missing data is retried on the next open.
+
 The mesh discovery pass also starts the opening board's pictures. The opening actors request their own
 textures, so the turn button does not pull victory and defeat into the first frame. With reduced motion,
 hidden actors are prepared during idle time or at the first seek or preview, whichever comes first.
