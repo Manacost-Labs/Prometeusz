@@ -50,6 +50,18 @@ export const HAND_MARKS = { RaceUberText: '/RacePlate_mesh/RaceUberText', MultiR
 /** What the hand prefab hides and the code shows by the card: the legendary dragon, the race plates. */
 const HAND_SHOWN: ReadonlySet<string> = new Set(['Unique_Ally_Dragon', 'RacePlate_mesh', 'Multi_RacePlate_mesh']);
 /**
+ * The legendary dragon of a hand card draws from the card's banner atlas: its UVs lie in the atlas's dragon cell, the
+ * name banner's texture (silver on a plain card, gold on a golden one). The golden prefab lists the in-play dragon's
+ * gold material for it, whose own 256² texture is blank there (a flat grey shape on the card), so it takes the name
+ * banner's material.
+ */
+export function handDragon(parts: Part[]): Part[] {
+  const banner = parts.find((p) => p.name.endsWith('/NameBanner_mesh'))?.mats[0];
+  if (!banner) return parts;
+  return parts.map((p) => (p.name.endsWith('/Unique_Ally_Dragon') ? { ...p, mats: p.mats.map(() => banner) } : p));
+}
+
+/**
  * The rune banner's nodes the hand card never shows: the tutorial's glow (`CardRuneBanner.m_highlight`) and each rune's
  * hover highlight. The banner, its shadow and every slot's rune stay (`CardRuneBanner.m_runeSlotVisuals`).
  */
@@ -183,13 +195,11 @@ export function stdRecipes(h: Helpers): Record<StdTemplate, Recipe> {
     const node = a.nodes.find((n) => n.path.includes('/NameBanner_mesh/') && /_CurvedText$/.test(n.path));
     const geometry = node ? l.geometry(node.mesh) : undefined;
     const matrix = node ? h.hierarchy(a, false)[node.t] : undefined;
+    const own = h.parts(a, l, { skip: ['/CardStateMgr/', '/GhostCard/', 'VFX/', 'Shadow', '/RuneBanner/'], show: HAND_SHOWN, golden: premium });
     return {
       // The legendary dragon, the race plates and the Death Knight's rune banner are off until the code shows them:
       // they come in the template and `StdCardActor` keeps what the card has (`HAND_MARKS`).
-      parts: [
-        ...h.parts(a, l, { skip: ['/CardStateMgr/', '/GhostCard/', 'VFX/', 'Shadow', '/RuneBanner/'], show: HAND_SHOWN, golden: premium }),
-        ...h.parts(a, l, { under: '/RuneBanner/', skip: RUNE_SKIP, golden: premium }),
-      ],
+      parts: [...handDragon(own), ...h.parts(a, l, { under: '/RuneBanner/', skip: RUNE_SKIP, golden: premium })],
       anchors: h.anchors(a, { ...TEXTS, ...HAND_MARKS }),
       runes: runeSlots(a, l),
       ...(geometry && matrix && { strip: { geometry, matrix } }),

@@ -16,9 +16,9 @@ import * as THREE from 'three';
 import { blank } from '../src/snapshot.ts';
 import { cnFxEvents, cnNeededEffects } from '../src/constructed/fx.ts';
 import { hasStandardBoard, standardTextFile, type StandardCards } from '../src/constructed/looks.ts';
-import { handTemplate, secretTemplate } from '../src/constructed/recipes.ts';
+import { handDragon, handTemplate, secretTemplate } from '../src/constructed/recipes.ts';
 import { cardLook, readLook, secretLook, sideSpell, STD_KEYS, stdLook, stdProbes, stdTemplatesOf } from '../src/constructed/standard.ts';
-import { STD } from '../src/constructed/layout.ts';
+import { STD, stdHandPlace } from '../src/constructed/layout.ts';
 import { ConstructedScenes, constructedContexts } from '../src/constructed/steps.ts';
 import type { StdCardInfo, StdLook } from '../src/constructed/snapshot.ts';
 import type { Obj, SceneState } from '../src/model.ts';
@@ -559,5 +559,27 @@ describe('live card numbers (spell damage, cost, progress)', () => {
     }) as unknown as CnFrame;
     expect(sideSpell(frame(null), 'L', std)).toEqual({ power: 2, double: 0, heal: 0 });
     expect(sideSpell(frame({ power: 5, double: 1, healDouble: 1 }), 'L', std)).toEqual({ power: 5, double: 1, heal: 1 });
+  });
+});
+
+describe('our hand on the table', () => {
+  it('fans as the client: a third of a card apart, 8° a card, the outer ones lower; ten cards keep 40° and the zone', () => {
+    const six = Array.from({ length: 6 }, (_, i) => stdHandPlace(i, 6));
+    expect(six.map(c => Math.round(c.rot))).toEqual([-20, -12, -4, 4, 12, 20]);
+    expect((six[1]?.pos[0] ?? 0) - (six[0]?.pos[0] ?? 0)).toBeCloseTo(0.78, 5);
+    expect(six[0]?.pos[2]).toBeLessThan(six[2]?.pos[2] ?? 0);
+    const ten = Array.from({ length: 10 }, (_, i) => stdHandPlace(i, 10));
+    expect((ten[9]?.rot ?? 0) - (ten[0]?.rot ?? 0)).toBeCloseTo(40, 5);
+    expect((ten[9]?.pos[0] ?? 0) - (ten[0]?.pos[0] ?? 0)).toBeCloseTo(4.8, 5);
+    expect(stdHandPlace(0, 1).rot).toBe(0);
+  });
+
+  it("the legendary dragon draws with the name banner's atlas material", () => {
+    const geometry = new THREE.BufferGeometry();
+    const mat = (id: string): MatDef => ({ id } as unknown as MatDef);
+    const part = (name: string, id: string) => ({ name, geometry, matrix: new THREE.Matrix4(), mats: [mat(id)], portrait: null, order: 0 });
+    const out = handDragon([part('A/Mesh/NameBanner_mesh', 'atlas'), part('A/Mesh/PortraitFrame_mesh/Unique_Ally_Dragon', 'gold')]);
+    expect(out.map(p => (p.mats[0] as unknown as { id: string }).id)).toEqual(['atlas', 'atlas']);
+    expect(handDragon([part('A/Unique_Ally_Dragon', 'gold')])[0]?.mats[0]).toEqual(mat('gold'));
   });
 });

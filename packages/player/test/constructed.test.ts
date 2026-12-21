@@ -81,6 +81,12 @@ describe('a Constructed game in the player', () => {
     expect(matchLine(arena, ru)).toBe('Подземная арена');
     const wild = { ...game, header: { ...game.header, summary: { mode: 'Ranked', gameType: 'GT_RANKED', format: 'FT_WILD' } } };
     expect(matchLine(wild, ru)).toBe('Рейтинговая · Вольный');
+    // A Tavern Brawl game is the Brawl, with no format (its rules pick the cards), not a plain "Constructed" one.
+    const brawl = { ...game, header: { ...game.header, summary: { mode: 'Brawl', gameType: 'GT_TAVERNBRAWL', format: 'FT_WILD' } } };
+    expect(matchLine(brawl, ru)).toBe('Потасовка');
+    expect(matchLine(brawl, en)).toBe('Tavern Brawl');
+    const fireside = { ...game, header: { ...game.header, summary: { gameType: 'GT_FSG_BRAWL_VS_FRIEND' } } };
+    expect(matchLine(fireside, ru)).toBe('Потасовка');
   });
 });
 
