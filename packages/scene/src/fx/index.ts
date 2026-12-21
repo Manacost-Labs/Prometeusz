@@ -339,6 +339,7 @@ export async function loadFx(
   docLoad: Promise<ParticlesDoc | null>, pools: FxPools | null, base: string, want: ReadonlySet<string>,
   texture: (url: string, clamp: readonly [boolean, boolean]) => THREE.Texture,
   clipIndex: string | null = null,
+  battlegrounds = false,
 ): Promise<SceneFx | null> {
   const doc = await docLoad;
   if (!doc || !pools) return null;
@@ -377,11 +378,11 @@ export async function loadFx(
   const materials = new Map(pools.materials.map((m) => [m.id, m] as const));
   for (const k of keys) {
     const data = withStars(doc.effects[k] as ParticlesDoc['effects'][string], materials);
-    const def = new EffectDef(k, data, (id) => loaded.get(id)?.emitter ?? null);
+    const def = new EffectDef(k, data, (id) => loaded.get(id)?.emitter ?? null, battlegrounds);
     defs.set(k, def);
     def.data.materials.forEach((m) => { if (m?.tex) assets.texture(m.tex); });
   }
-  const nodes = await loadNodes(doc, keys, pools, base, meshes, loaded, texture, clipIndex);
+  const nodes = await loadNodes(doc, keys, pools, base, meshes, loaded, texture, clipIndex, battlegrounds);
   const fx = new SceneFx(defs, assets, nodes);
   fx.release = () => {
     for (const m of loaded.values()) m.geo.dispose();
@@ -397,12 +398,6 @@ export async function loadFx(
  * into the same debris as `hero.death`, on its own crater; its cracks and debris take `hero.death`'s calibrations.
  */
 const MESH_EFFECTS: ReadonlySet<string> = new Set(['hero.death', 'std.hero.win', 'coins.sell', 'coins.buy', 'freeze', 'triple.merge', 'triple.spawn']);
-/**
- * Meshes left out: the brown crater (the recording shows the socket's orange plate, 880.2-881.15). What an effect
- * renders into a texture (the frost nova's `Root/Offscreen` and its `PlaySurface_*`, P2j) is drawn through it
- * (`fx/offscreen.ts`), and left out without its `RenderToTexture` (a pack before P2j).
- */
-const NOT_DRAWN: readonly RegExp[] = [/\/EndGame_CraterPlayer$/];
 /**
  * Nodes the recording shows past their data's hiding (s): a knocked-out hero's cracks still lie over its portrait's
  * first two frames in pieces (880.233-880.25: the white lines over the breaking portrait, gone in 880.267; QA P4l
@@ -436,6 +431,7 @@ async function loadNodes(
   doc: ParticlesDoc, keys: readonly string[], pools: FxPools, base: string, meshes: ReadonlyMap<string, PoolMesh>,
   particleMeshes: ReadonlyMap<string, { geo: THREE.BufferGeometry }>, texture: (url: string, clamp: readonly [boolean, boolean]) => THREE.Texture,
   clipIndex: string | null,
+  battlegrounds: boolean,
 ): Promise<{ rigs: Map<string, NodeRig>; assets: MeshAssets; geometries: THREE.BufferGeometry[] }> {
   const datas = keys.filter((k) => MESH_EFFECTS.has(k)).map((k) => [k, doc.effects[k] as NodeEffectData] as const)
     .filter(([, d]) => (d.nodes?.length ?? 0) > 0);
@@ -474,7 +470,9 @@ async function loadNodes(
     const behaviours = (d as { behaviours?: unknown }).behaviours;
     const probe = renderToTexture(behaviours, 0);
     const rtt = probe ? renderToTexture(behaviours, ends(probe.object), surfaceColor(ops)) : null;
-    const nodes = (d.nodes ?? []).filter((n) => !NOT_DRAWN.some((r) => r.test(n.path)) && (rtt !== null || !RENDERED.some((r) => r.test(n.path)))
+    // Keep the Constructed socket. Only BG draws the crater over its back plate.
+    const nodes = (d.nodes ?? []).filter((n) => (battlegrounds || !n.path.endsWith('/EndGame_CraterPlayer'))
+      && (rtt !== null || !RENDERED.some((r) => r.test(n.path)))
       && !still.some((s) => n.path === s || n.path.startsWith(`${s}/`)));
     if (nodes.length > 0) {
       if (k === 'triple.merge') {

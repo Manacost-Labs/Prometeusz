@@ -993,10 +993,16 @@ describe('systems the recording does not show (NOT_SEEN; QA P4i "yellow haze", P
     expect(new EffectDef('impact', effect(paths.map((path) => system({ path }))), () => null).drawn).toEqual([true, true, true, true]);
   });
 
-  it('the heroes not picked break up without the gold and red glass of their data (QA P4k Q5)', () => {
+  it('uses the glass meshes without the gold and red tints over hero choice (QA P4k Q5)', () => {
     const paths = ['Card_Play_Hero_Death/FX_Debris_frame1', 'Card_Play_Hero_Death/FX_Debris_frame1/FX_Debris_Glass1',
       'Card_Play_Hero_Death/FX_Debris_frame1/FX_Debris_Glass2', 'Card_Play_Hero_Death/FX_Debris_frame1/FX_Sparks1'];
-    expect(new EffectDef('hero.choice.out', effect(paths.map((path) => system({ path }))), () => null).drawn).toEqual([true, false, false, true]);
+    const def = new EffectDef('hero.choice.out', effect(paths.map((path) => system({ path }))), () => null);
+    expect(def.drawn).toEqual([true, true, true, true]);
+    for (const s of def.data.systems.slice(1, 3)) {
+      const tint = def.data.materials[s.render.mat]?.tint;
+      expect(tint?.[2]).toBe(1);
+      expect(tint?.[0]).toBeLessThan(1);
+    }
   });
 
   it("a deathrattle's smoke without its skull (recording 15.6-16.8; QA P4k)", () => {
