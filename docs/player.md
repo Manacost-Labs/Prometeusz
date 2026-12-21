@@ -423,7 +423,9 @@ played on (Play, →); a seek, a jump, a drag or ← is silent (docs/scene.md "S
 narrow layout the toggle takes a column of its own and the slider is hidden.
 
 Step marks (who acts, on whom) are a toggle in the panel: off by default, on under `prefers-reduced-motion`. The
-player turns them off on the scene while playing, except under reduced motion. Under reduced motion nothing animates and playing
+player turns them off on the scene while playing, except under reduced motion. The damage is white digits on a red plate
+with a light rim (8:1), as large as the card allows (`packages/scene/src/render/marks-draw.ts`), so it reads on any art
+and on a phone. Under reduced motion nothing animates and playing
 shows a step a second ÷ speed.
 
 The screen reader hears «Шаг 34 из 368, ход 7. …» on every step change while paused and on Pause; the live region is
