@@ -45,12 +45,13 @@ function eulerToQuat(ex: number, ey: number, ez: number): [number, number, numbe
 
 const LIGHT_DIR = rotate(eulerToQuat(48.25, -120.3, 15.9), [0, 0, 1]);
 
-/** Uniforms every material shares: time (s), light, ambient. */
+/** Uniforms every material shares: time (s), light, ambient, and simplified-material flag (`simple`: 1 in low quality). */
 export const shared = {
   time: { value: 0 },
   lightDir: { value: new THREE.Vector3(-LIGHT_DIR[0], -LIGHT_DIR[1], LIGHT_DIR[2]) },
   lightCol: { value: new THREE.Vector3(1, 1, 1).multiplyScalar(LIGHT_INTENSITY) },
   ambient: { value: new THREE.Vector3(...AMBIENT_TAVERN) },
+  simple: { value: 0 },
 };
 
 /** Reset shared uniforms when drawing a Constructed view after a Battlegrounds view on this page. */
@@ -82,7 +83,7 @@ void main(){ vUv = uv * st0.xy + st0.zw; vUv1 = uv1x * st1.xy + st1.zw; vCol = c
   gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`;
 
 const prelude = (portrait: boolean): string => /* glsl */ `
-uniform float time; uniform vec3 lightDir; uniform vec3 lightCol; uniform vec3 ambient;
+uniform float time; uniform vec3 lightDir; uniform vec3 lightCol; uniform vec3 ambient; uniform float uSimple;
 uniform float uFade; uniform float uFlash; uniform float uDeath; uniform float uFrost; uniform float lightBlend;
 ${portrait ? 'uniform vec4 uSpot;' : ''}
 varying vec2 vUv; varying vec2 vUv1; varying vec3 vN; varying vec4 vCol; varying vec3 vW;
@@ -95,8 +96,10 @@ vec3 fx(vec3 c){
   c = mix(c, vec3(lum) * vec3(0.78, 0.9, 1.05) + vec3(0.12, 0.16, 0.22), 0.55 * uFrost);
   c = mix(c, vec3(lum * 0.35), uDeath);
 ${portrait ? `
-  vec2 p = (vW.xz - uSpot.xy) * uSpot.z;
-  c += (1.0 - smoothstep(0.06, 1.0, dot(p, p))) * uSpot.w * (1.0 - c) * c;
+  if (uSimple < 0.5) {
+    vec2 p = (vW.xz - uSpot.xy) * uSpot.z;
+    c += (1.0 - smoothstep(0.06, 1.0, dot(p, p))) * uSpot.w * (1.0 - c) * c;
+  }
 ` : ''}
   return c + uFlash * vec3(0.55, 0.45, 0.22);
 }`;
@@ -114,6 +117,7 @@ export const LAYER1_GLSL = /* glsl */ `
 uniform sampler2D l1Tex; uniform sampler2D l1Flow; uniform sampler2D l1Mask;
 uniform vec4 l1Color; uniform vec4 l1Blend; uniform vec4 l1Sel; uniform vec4 l1FlowScale; uniform vec4 l1FlowMove;
 vec3 layer1(vec3 base, vec2 uv, float t) {
+  if (uSimple > 0.5) return base;
   float m = min(dot(texture2D(l1Mask, uv), l1Sel), 1.0);
   if (m <= 0.0) return base;
   vec2 flow = (texture2D(l1Flow, uv).rg - 0.5) * 2.0 * l1FlowScale.xy * 0.06;
@@ -279,8 +283,10 @@ function family(def: MatDef, get: TexGetter): Built {
     return {
       family: 'opaque', uniforms: u,
       frag: `uniform sampler2D map; uniform sampler2D map2; uniform sampler2D map3; uniform float reflI; uniform float reflRot;
-        void main(){ vec2 wxz = vec2(vW.x, -vW.z) - vUv.x * vec2(vN.x, -vN.z) * 0.3; vec2 ruv = 2.0 * (wxz * 0.07) + time * reflRot * 0.01;
-          vec4 r = texture2D(map2, vUv) * texture2D(map3, ruv) * reflI; vec4 c = clamp(r * 0.5 + texture2D(map, vUv), 0.0, 1.0);
+        void main(){ vec4 b = texture2D(map, vUv);
+          if (uSimple > 0.5) { gl_FragColor = vec4(fx(b.rgb * lightBlendL()), uFade); return; }
+          vec2 wxz = vec2(vW.x, -vW.z) - vUv.x * vec2(vN.x, -vN.z) * 0.3; vec2 ruv = 2.0 * (wxz * 0.07) + time * reflRot * 0.01;
+          vec4 r = texture2D(map2, vUv) * texture2D(map3, ruv) * reflI; vec4 c = clamp(r * 0.5 + b, 0.0, 1.0);
           gl_FragColor = vec4(fx(c.rgb * lightBlendL()), uFade); }`,
     };
   }
@@ -294,7 +300,8 @@ function family(def: MatDef, get: TexGetter): Built {
     return {
       family: 'opaque', uniforms: u,
       frag: `uniform sampler2D map; uniform sampler2D map2; uniform vec4 tint; uniform vec4 tint2; uniform vec4 tintFx; uniform float inten; uniform vec2 speed;
-        void main(){ vec4 b = texture2D(map, vUv); vec3 sc = texture2D(map2, vUv1 + time * speed * 0.01).r * tint2.rgb * b.a * 1.5;
+        void main(){ vec4 b = texture2D(map, vUv);
+          vec3 sc = uSimple > 0.5 ? vec3(0.0) : texture2D(map2, vUv1 + time * speed * 0.01).r * tint2.rgb * b.a * 1.5;
           vec3 c = (sc * inten + b.rgb) * tintFx.rgb; gl_FragColor = vec4(fx(c * lightBlendL() * tint.rgb), uFade); }`,
     };
   }
@@ -357,8 +364,8 @@ function family(def: MatDef, get: TexGetter): Built {
       frag: `uniform sampler2D map; uniform sampler2D map2; uniform vec4 tint; uniform float inten; uniform vec2 scroll; uniform float hasFx;
         ${spin ? 'uniform float spin;' : ''}
         void main(){ vec2 p = vUv;
-          ${spin ? 'float a = spin * time; p = mat2(cos(a), sin(a), -sin(a), cos(a)) * (p - 0.5) + 0.5;' : ''}
-          vec4 b = texture2D(map, p); vec4 fxc = hasFx > 0.5 ? texture2D(map2, vUv1 + time * scroll * 0.1) : vec4(1.0);
+          ${spin ? 'if (uSimple < 0.5) { float a = spin * time; p = mat2(cos(a), sin(a), -sin(a), cos(a)) * (p - 0.5) + 0.5; }' : ''}
+          vec4 b = texture2D(map, p); vec4 fxc = (hasFx > 0.5 && uSimple < 0.5) ? texture2D(map2, vUv1 + time * scroll * 0.1) : vec4(1.0);
           vec4 r = vec4(b.rgb * tint.rgb, b.a * max(tint.a - b.a, 0.0)) * fxc; gl_FragColor = clamp(r * inten, 0.0, 1.0) * uFade; }`,
     };
   }
@@ -426,7 +433,7 @@ function family(def: MatDef, get: TexGetter): Built {
     return {
       family: 'alpha', uniforms: u,
       frag: `uniform sampler2D map; uniform sampler2D map2; uniform vec4 tint; uniform vec2 scroll;
-        void main(){ vec4 t = texture2D(map, vUv) * tint; float m = texture2D(map2, vUv + time * scroll * 0.05).r;
+        void main(){ vec4 t = texture2D(map, vUv) * tint; float m = uSimple > 0.5 ? 1.0 : texture2D(map2, vUv + time * scroll * 0.05).r;
           gl_FragColor = vec4(t.rgb * cardL(), t.a * (0.6 + 0.4 * m) * uFade); }`,
     };
   }
@@ -475,7 +482,7 @@ function family(def: MatDef, get: TexGetter): Built {
       frag: `uniform sampler2D map; uniform sampler2D map2; uniform vec4 tint; uniform vec4 pan; uniform float erode;
         uniform float bright;
         void main(){ vec4 t = texture2D(map, vUv + time * 0.05 * pan.xy);
-          float m = texture2D(map2, vUv * erode + time * 0.05 * pan.zw).r;
+          float m = uSimple > 0.5 ? 1.0 : texture2D(map2, vUv * erode + time * 0.05 * pan.zw).r;
           float a = clamp(max(t.r, max(t.g, t.b)) * t.a * m * tint.a, 0.0, 1.0);
           gl_FragColor = vec4(fx(min(t.rgb * tint.rgb * bright, vec3(1.0))), a * uFade); }`,
     };
@@ -521,7 +528,7 @@ export function makeMaterial(def: MatDef, get: TexGetter, fxu: ActorFx = actorFx
   const b = family(def, get);
   const uniforms: Record<string, THREE.IUniform> = {
     ...b.uniforms,
-    time: shared.time, lightDir: shared.lightDir, lightCol: shared.lightCol, ambient: shared.ambient,
+    time: shared.time, lightDir: shared.lightDir, lightCol: shared.lightCol, ambient: shared.ambient, uSimple: shared.simple,
     uFade: fxu.fade, uFlash: fxu.flash, uDeath: fxu.death, uFrost: fxu.frost,
     ...(spot && { uSpot: spot }),
   };

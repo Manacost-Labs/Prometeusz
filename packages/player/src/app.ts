@@ -1,4 +1,5 @@
 import './player.css';
+import './ui/mobile.css';
 import './shell/shell.css';
 import {
   browserLang, hostErrorOf, isLoopback, isStandalone, linkSource, momentUrl, readAppQuery, readHostMessage, sendHost, tellFrame,

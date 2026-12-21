@@ -1103,6 +1103,14 @@
   background: var(--hp-hover);
 }
 
+.hp-banner__action {
+  flex: none;
+  min-height: 28px;
+  padding: 0 10px;
+  font-size: 12px;
+  line-height: 16px;
+}
+
 /* The full card on hover. */
 .hp-preview {
   position: absolute;

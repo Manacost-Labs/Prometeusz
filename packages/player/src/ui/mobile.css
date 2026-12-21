@@ -1,0 +1,357 @@
+/* Mobile portrait & landscape layouts, safe-area cutouts (notches / Dynamic Island / home indicator),
+   turn plaque sizing, and responsive help / turns popovers. Loaded after player.css. */
+
+/* Use dynamic viewport height so mobile browser address bars never push the controls off-screen. */
+.hp-app,
+.hp-app__player,
+.hp-dev,
+.hp-dev #app {
+  height: 100vh;
+  height: 100dvh;
+}
+
+.hp-app__player {
+  width: 100%;
+}
+
+/* Safe-area padding: 0 on desktop, keeps the board and chrome clear of notches and side cutouts on phones. */
+.hp-stage {
+  padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) 0 env(safe-area-inset-left, 0px);
+}
+
+.hp-panel {
+  padding-left: calc(16px + env(safe-area-inset-left, 0px));
+  padding-right: calc(16px + env(safe-area-inset-right, 0px));
+}
+
+.hp-player[data-mode="narrow"] .hp-panel {
+  padding-left: calc(8px + env(safe-area-inset-left, 0px));
+  padding-right: calc(8px + env(safe-area-inset-right, 0px));
+}
+
+.hp-footer {
+  padding-left: calc(16px + env(safe-area-inset-left, 0px));
+  padding-right: calc(16px + env(safe-area-inset-right, 0px));
+  padding-bottom: calc(8px + env(safe-area-inset-bottom, 0px));
+}
+
+.hp-player[data-mode="narrow"] .hp-footer {
+  padding-left: calc(8px + env(safe-area-inset-left, 0px));
+  padding-right: calc(8px + env(safe-area-inset-right, 0px));
+  padding-bottom: calc(8px + env(safe-area-inset-bottom, 0px));
+}
+
+.hp-duos {
+  padding-left: calc(8px + env(safe-area-inset-left, 0px));
+  padding-right: calc(8px + env(safe-area-inset-right, 0px));
+}
+
+.hp-dev__header {
+  padding-top: env(safe-area-inset-top, 0px);
+  padding-left: calc(16px + env(safe-area-inset-left, 0px));
+  padding-right: calc(16px + env(safe-area-inset-right, 0px));
+}
+
+/* Popover headers with a top close button (always reachable without scrolling on short landscape phones). */
+.hp-popover {
+  right: calc(8px + env(safe-area-inset-right, 0px));
+  max-width: calc(100% - 16px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px));
+}
+
+.hp-popover:has(> .hp-popover__head, > .hp-settings__head) {
+  padding-top: 0;
+}
+
+.hp-popover__head,
+.hp-settings__head {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 0 -16px 8px;
+  padding: 10px 16px 6px;
+  background: var(--hp-panel-raised);
+  border-bottom: 1px solid var(--hp-line);
+}
+
+.hp-player .hp-appearance .hp-settings__head {
+  margin: 0 -16px 8px;
+  padding: 8px 16px 6px;
+}
+
+.hp-popover__head .hp-popover__title {
+  margin: 0;
+}
+
+.hp-turns .hp-popover__head {
+  margin: 0 -8px 6px;
+  padding: 10px 16px 6px;
+}
+
+.hp-turns .hp-popover__head .hp-popover__title {
+  padding: 0;
+}
+
+.hp-popover__close {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  margin-right: -6px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--hp-muted);
+  cursor: pointer;
+}
+
+.hp-popover__close:hover {
+  background: var(--hp-hover);
+  color: var(--hp-text);
+}
+
+/* Help dialog: flex column so touch devices can surface the timeline legend before desktop hotkeys. */
+.hp-help {
+  display: flex;
+  flex-direction: column;
+}
+
+.hp-help[hidden] {
+  display: none;
+}
+
+.hp-help__close {
+  align-self: flex-start;
+  margin-top: 4px;
+}
+
+/* Narrow phone portrait: when sound is off, place the gear in column 6 beside the step count so the turn plaque
+   gets columns 1..5 instead of leaving column 6 empty. Let the turn plaque grow for wrapped 2-line labels. */
+html .hp-player[data-mode="narrow"] .hp-panel[data-appearance][data-sound="none"] .hp-appearance-button {
+  grid-area: 2 / 6;
+}
+
+html .hp-player[data-mode="narrow"] .hp-panel[data-appearance][data-sound="none"] .hp-info,
+html .hp-player[data-mode="narrow"] .hp-panel[data-appearance][data-sound="none"] .hp-where {
+  grid-column-end: 6;
+}
+
+@media (min-height: 410px) {
+  html:not([data-hp-embed="app"]) .hp-player[data-mode="narrow"] .hp-panel .hp-where {
+    height: auto;
+    min-height: 40px;
+    padding: 3px 4px 3px 8px;
+  }
+}
+
+/* Narrow screens: responsive help key table and stacked turn-list rows so nothing truncates. */
+@media (max-width: 520px) {
+  .hp-keys {
+    grid-template-columns: minmax(0, 9.5em) minmax(0, 1fr);
+    gap: 6px 8px;
+  }
+
+  .hp-keys dt {
+    line-height: 22px;
+  }
+
+  .hp-banner {
+    top: 4px;
+    max-width: calc(100% - 12px);
+    padding: 2px 2px 2px 10px;
+    font-size: 12px;
+    line-height: 16px;
+  }
+}
+
+@media (max-width: 360px) {
+  .hp-keys {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
+  }
+
+  .hp-keys dd {
+    margin-bottom: 6px;
+    padding-top: 0;
+  }
+}
+
+@media (max-width: 480px) {
+  .hp-turns__row,
+  .hp-player[data-kind="constructed"] .hp-turns__row {
+    grid-template-columns: 48px minmax(0, 1fr);
+    gap: 2px 4px;
+  }
+
+  .hp-turns__num {
+    align-self: start;
+    padding-top: 10px;
+    padding-left: 6px;
+  }
+
+  .hp-turns__item,
+  .hp-turns__out {
+    grid-column: 2;
+  }
+}
+
+/* Touch targets (44 px minimum) across popovers, timeline, banners and Duos strip on coarse pointers. */
+@media (pointer: coarse) {
+  html:not([data-hp-embed="app"]) .hp-player .hp-button:not(.hp-banner__action) {
+    min-height: 44px;
+  }
+
+  html:not([data-hp-embed="app"]) .hp-player .hp-banner__action {
+    min-height: 36px;
+  }
+
+  html:not([data-hp-embed="app"]) .hp-player .hp-banner__close,
+  html:not([data-hp-embed="app"]) .hp-player .hp-popover__close {
+    width: 44px;
+    height: 44px;
+  }
+
+  html:not([data-hp-embed="app"]) .hp-player .hp-turns__item {
+    min-height: 44px;
+  }
+
+  html:not([data-hp-embed="app"]) .hp-player[data-mode="narrow"] .hp-panel .hp-where {
+    min-height: 44px;
+  }
+
+  html:not([data-hp-embed="app"]) .hp-duos {
+    height: 50px;
+  }
+
+  html:not([data-hp-embed="app"]) .hp-duos__back {
+    min-height: 44px;
+    padding: 0 12px;
+  }
+
+  /* Surface the timeline legend first on touch screens where keyboard shortcuts are secondary. */
+  .hp-help .hp-popover__head { order: 0; }
+  .hp-help__legend { order: 1; }
+  .hp-help__preview { order: 2; }
+  .hp-help .hp-keys { order: 3; }
+  .hp-help__close { order: 4; }
+}
+
+@media (pointer: coarse) and (min-height: 441px) {
+  html:not([data-hp-embed="app"]) .hp-player .hp-timeline {
+    height: 44px;
+  }
+
+  html:not([data-hp-embed="app"]) .hp-player .hp-timeline__track {
+    inset: 10px 0;
+  }
+}
+
+/* Short landscape phones (including iPhone 15 landscape 734x343 and Pixel 8 landscape 863x360):
+   single-row controls under the timeline starting from 640 px wide so the 16:9 board keeps maximum height. */
+@media (max-height: 440px) {
+  html:not([data-hp-embed="app"]) .hp-player:not([data-mode="narrow"]) .hp-footer {
+    padding: 2px calc(10px + env(safe-area-inset-right, 0px)) calc(3px + env(safe-area-inset-bottom, 0px)) calc(10px + env(safe-area-inset-left, 0px));
+    font-size: 10px;
+    line-height: 12px;
+  }
+
+  html:not([data-hp-embed="app"]) .hp-player:not([data-mode="narrow"]) .hp-panel {
+    padding: 3px calc(10px + env(safe-area-inset-right, 0px)) 4px calc(10px + env(safe-area-inset-left, 0px));
+    row-gap: 2px;
+  }
+
+  html:not([data-hp-embed="app"]) .hp-player:not([data-mode="narrow"]) .hp-timeline {
+    height: 28px;
+  }
+
+  html:not([data-hp-embed="app"]) .hp-player:not([data-mode="narrow"]) .hp-timeline__track {
+    inset: 5px 0;
+  }
+
+  .hp-dev__header {
+    min-height: 44px;
+  }
+
+  .hp-dev__main {
+    padding: 4px;
+  }
+
+  .hp-match {
+    top: 4px;
+    left: 4px;
+    max-width: 55%;
+    padding: 1px 8px;
+    font-size: 11px;
+    line-height: 16px;
+  }
+}
+
+@media (max-height: 440px) and (min-width: 640px) {
+  html:not([data-hp-embed="app"]) .hp-player[data-mode="compact"] .hp-panel {
+    column-gap: 6px;
+    grid-template-columns: auto auto minmax(0, 1fr) auto auto;
+    grid-template-areas:
+      "tl tl tl tl tl"
+      "tr sc in pos to";
+  }
+
+  html:not([data-hp-embed="app"]) .hp-player[data-mode="compact"] .hp-transport,
+  html:not([data-hp-embed="app"]) .hp-player[data-mode="compact"] .hp-tools {
+    gap: 2px;
+  }
+
+  html:not([data-hp-embed="app"]) .hp-player[data-mode="compact"] :is(.hp-speed, .hp-volume, .hp-turn-back, .hp-turn-forward) {
+    display: none;
+  }
+
+  html:not([data-hp-embed="app"]) .hp-player[data-mode="compact"] .hp-speed-cycle {
+    display: inline-flex;
+  }
+
+  html:not([data-hp-embed="app"]) .hp-player[data-mode="compact"] .hp-where {
+    max-width: 100%;
+    padding: 0 4px 0 8px;
+    font-size: 13px;
+  }
+
+  html:not([data-hp-embed="app"]) .hp-player[data-mode="compact"] .hp-position {
+    font-size: 12px;
+  }
+
+  @container hp-info (max-width: 240px) {
+    html:not([data-hp-embed="app"]) .hp-player[data-mode="compact"] .hp-caption {
+      display: none;
+    }
+  }
+
+  @container hp-info (max-width: 175px) {
+    html:not([data-hp-embed="app"]) .hp-player[data-mode="compact"] .hp-where__text,
+    html:not([data-hp-embed="app"]) .hp-player[data-mode="compact"] .hp-where__phase {
+      display: none;
+    }
+
+    html:not([data-hp-embed="app"]) .hp-player[data-mode="compact"] .hp-where__tiny {
+      display: block;
+      min-width: 0;
+      overflow: hidden;
+      white-space: nowrap;
+      text-overflow: ellipsis;
+    }
+  }
+}
+
+@media (max-height: 440px) and (min-width: 640px) and (pointer: coarse) {
+  html:not([data-hp-embed="app"]) .hp-player[data-mode="compact"] .hp-help-button {
+    display: none;
+  }
+
+  html:not([data-hp-embed="app"]) .hp-player[data-mode="compact"] .hp-play {
+    width: 46px;
+    height: 46px;
+  }
+}

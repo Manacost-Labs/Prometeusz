@@ -1,5 +1,5 @@
 import type { Texts } from '../i18n/index.ts';
-import { icon, mdiHeart, mdiSwordCross } from './icons.ts';
+import { icon, mdiClose, mdiHeart, mdiSwordCross } from './icons.ts';
 import { kindOf, resultKey, type Elimination, type Segment, type Turn } from './segments.ts';
 
 // The list of turns (P4p): each turn's tavern and combat as buttons, the combat's result, opponent and our health after
@@ -12,18 +12,31 @@ export class TurnList {
   private current = -1;
 
   constructor(doc: Document, turns: readonly Turn[], eliminations: readonly Elimination[], t: Texts, id: string,
-    pick: (step: number) => void) {
+    pick: (step: number) => void, close?: () => void) {
     const root = doc.createElement('div');
     root.className = 'hp-popover hp-turns';
     root.hidden = true;
     root.id = id;
     root.setAttribute('role', 'dialog');
+    const head = doc.createElement('div');
+    head.className = 'hp-popover__head';
     this.title = doc.createElement('h2');
     this.title.className = 'hp-popover__title';
     this.title.tabIndex = -1;
     this.title.id = `${id}-title`;
     this.title.textContent = t.t('Player.Turns.Title');
     root.setAttribute('aria-labelledby', this.title.id);
+    head.append(this.title);
+    if (close) {
+      const btn = doc.createElement('button');
+      btn.type = 'button';
+      btn.className = 'hp-popover__close';
+      btn.setAttribute('aria-label', t.t('Player.Help.Close'));
+      btn.title = t.t('Player.Help.Close');
+      btn.append(icon(doc, mdiClose, 18));
+      btn.addEventListener('click', close);
+      head.append(btn);
+    }
 
     const list = doc.createElement('ol');
     list.className = 'hp-turns__list';
@@ -62,7 +75,7 @@ export class TurnList {
       next.button.focus();
     });
 
-    root.append(this.title, list);
+    root.append(head, list);
     this.element = root;
   }
 

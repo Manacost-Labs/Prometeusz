@@ -7,6 +7,7 @@ import { readSound, readSpeed, writeSound, writeSpeed, type SoundSetting } from 
 import { nameResolver, type NameOf } from '../ui/caption.ts';
 import { Panel, type LayoutMode } from '../ui/controls.ts';
 import { DuosStrip } from '../ui/duos.ts';
+import { FpsMonitor } from '../ui/fps-monitor.ts';
 import { icon, mdiAlertOutline, mdiClose, mdiFileUploadOutline } from '../ui/icons.ts';
 import { commandOf, isTextField, type Command } from '../ui/keys.ts';
 import { HoverPreview, previewSources } from '../ui/preview.ts';
@@ -104,6 +105,8 @@ class Player {
   private readonly frameBox: HTMLElement;
   private canvas: HTMLCanvasElement;
   private readonly banner: HTMLElement;
+  /** Low-FPS suggestion banner: offers switching to low quality on weak hardware. */
+  private readonly perfBanner: HTMLElement;
   /** A Constructed game's mode and format over the board's corner (P4r). */
   private readonly matchBadge: HTMLElement;
   /** A Constructed game's end: "Победа" / "Поражение" over the board until P2l's end screen (P4r). */
@@ -154,6 +157,8 @@ class Player {
   private readonly cards: CardTeller | undefined;
   private cardPointer: { x: number; y: number } | undefined;
   private scrub: { resume: boolean; step: number; frame: number } | undefined;
+  private fpsMonitor: FpsMonitor | undefined;
+  private lowFpsDismissed = false;
   private spaceDown = false;
   private readonly config: PlayerConfig;
 
@@ -190,6 +195,10 @@ class Player {
     this.banner.className = 'hp-banner';
     this.banner.hidden = true;
     this.banner.setAttribute('role', 'status');
+    this.perfBanner = doc.createElement('div');
+    this.perfBanner.className = 'hp-banner hp-banner--perf';
+    this.perfBanner.hidden = true;
+    this.perfBanner.setAttribute('role', 'status');
     this.matchBadge = doc.createElement('div');
     this.matchBadge.className = 'hp-match';
     this.matchBadge.hidden = true;
@@ -202,7 +211,7 @@ class Player {
     this.alert = doc.createElement('div');
     this.alert.className = 'hp-alert';
     this.alert.setAttribute('role', 'alert');
-    this.frameBox.append(this.canvas, this.matchBadge, this.endCard, this.banner);
+    this.frameBox.append(this.canvas, this.matchBadge, this.endCard, this.banner, this.perfBanner);
     this.stage.append(this.frameBox, this.cover, this.alert);
 
     this.panelHost = doc.createElement('div');
@@ -233,7 +242,7 @@ class Player {
     this.observer = new ResizeObserver(() => { this.layout(); });
     this.observer.observe(this.root);
     this.observer.observe(this.stage);
-    this.offDisplay = config.shell?.onDisplay?.(() => { this.layout(); });
+    this.offDisplay = config.shell?.onDisplay?.(() => { this.applyQuality(); });
     this.layout();
 
     if (config.source) this.load(config.source);
@@ -369,10 +378,12 @@ class Player {
     this.setLoading('Player.State.LoadingAssets', 0.7);
     let scene: ReplayScene;
     try {
+      const quality = this.config.shell?.quality?.();
       scene = await this.config.createScene(this.canvas, {
         cardImageBase: this.config.cardImageBase,
         pack: pack.value, sectionReads, replay: replay.value.replay, lang: this.config.lang, reducedMotion: this.reduced,
         marks: this.effectiveMarks(false), cards: cards ?? null, strings: { partner: this.t.t('Player.Scene.Partner') },
+        ...(quality && { quality }),
         ...(standard && { standardCards: standard }),
         ...(standard && standardText && { standardText }),
       });
@@ -436,6 +447,7 @@ class Player {
       embed: this.config.embed === true,
       caption: (step: number) => view.caption(step),
       ...(this.config.shell?.panel && { settings: this.config.shell.panel }),
+      autoLowQuality: () => scene.lowQuality === true,
     };
     this.panel = new Panel(this.doc, setup, this.t, {
       toggle: () => { this.run('toggle', false); },
@@ -489,6 +501,10 @@ class Player {
       this.panelHost.prepend(this.duos.element);
     }
     if (loaded.replay.truncated) this.showBanner();
+    this.syncQualityDataset();
+    if (this.config.shell?.panel?.viewer && typeof scene.setQuality === 'function') {
+      this.fpsMonitor = new FpsMonitor(() => { this.showPerfBanner(); });
+    }
 
     this.cover.replaceChildren();
     this.setState('ready');
@@ -604,10 +620,14 @@ class Player {
       this.canvas = canvas;
     }
 
+    this.fpsMonitor?.dispose();
+    this.fpsMonitor = undefined;
+    this.perfBanner.hidden = true;
     this.banner.hidden = true;
     this.matchBadge.hidden = true;
     this.endCard.hidden = true;
     delete this.root.dataset['kind'];
+    delete this.root.dataset['quality'];
     this.view = undefined;
   }
 
@@ -673,6 +693,52 @@ class Player {
     this.banner.hidden = false;
   }
 
+  private showPerfBanner(): void {
+    const viewer = this.config.shell?.panel?.viewer;
+    if (!viewer || this.lowFpsDismissed || this.scene?.lowQuality || viewer.quality !== 'auto') return;
+    const text = this.doc.createElement('span');
+    text.textContent = this.t.t('Player.Banner.LowFps');
+    const enable = this.doc.createElement('button');
+    enable.type = 'button';
+    enable.className = 'hp-button hp-button--primary hp-banner__action';
+    enable.textContent = this.t.t('Player.Banner.EnableLow');
+    enable.addEventListener('click', () => {
+      this.perfBanner.hidden = true;
+      viewer.setQuality('low');
+      this.root.focus({ preventScroll: true });
+    });
+    const close = this.doc.createElement('button');
+    close.type = 'button';
+    close.className = 'hp-banner__close';
+    close.setAttribute('aria-label', this.t.t('Player.Banner.Close'));
+    close.title = this.t.t('Player.Banner.Close');
+    close.append(icon(this.doc, mdiClose, 16));
+    close.addEventListener('click', () => {
+      this.lowFpsDismissed = true;
+      this.perfBanner.hidden = true;
+      this.root.focus({ preventScroll: true });
+    });
+    this.perfBanner.replaceChildren(icon(this.doc, mdiAlertOutline, 16, 'hp-banner__icon'), text, enable, close);
+    this.perfBanner.hidden = false;
+  }
+
+  private syncQualityDataset(): void {
+    const chosen = this.config.shell?.quality?.() ?? 'auto';
+    this.root.dataset['quality'] = this.scene?.lowQuality ? 'low' : chosen;
+  }
+
+  private applyQuality(): void {
+    const scene = this.scene;
+    const quality = this.config.shell?.quality?.();
+    if (scene?.setQuality && quality) this.safely(() => { scene.setQuality?.(quality); });
+    this.syncQualityDataset();
+    if (scene?.lowQuality || quality !== 'auto') {
+      this.perfBanner.hidden = true;
+      this.fpsMonitor?.setActive(false);
+    }
+    this.layout();
+  }
+
   /** The layout mode by the player's own width, and the largest 16:9 board that fits (design.md §Р3). */
   private layout(): void {
     const width = this.root.clientWidth;
@@ -687,22 +753,29 @@ class Player {
 
     // In full screen the root has the screen's height, a flowing one too.
     const flow = this.flow && !this.isFullscreen();
-    const stageWidth = this.stage.clientWidth;
-    if (this.flow) this.stage.style.height = flow ? `${Math.round((stageWidth * 9) / 16)}px` : '';
-    const stageHeight = flow ? Math.round((stageWidth * 9) / 16) : this.stage.clientHeight;
+    const style = this.doc.defaultView?.getComputedStyle(this.stage);
+    const padL = Number.parseFloat(style?.paddingLeft ?? '0') || 0;
+    const padR = Number.parseFloat(style?.paddingRight ?? '0') || 0;
+    const padT = Number.parseFloat(style?.paddingTop ?? '0') || 0;
+    const padB = Number.parseFloat(style?.paddingBottom ?? '0') || 0;
+    const stageWidth = Math.max(0, this.stage.clientWidth - padL - padR);
+    if (this.flow) this.stage.style.height = flow ? `${Math.round((stageWidth * 9) / 16) + padT + padB}px` : '';
+    const stageHeight = flow ? Math.round((stageWidth * 9) / 16) : Math.max(0, this.stage.clientHeight - padT - padB);
     // The lists of the panel open over the board and scroll within its height.
     this.root.style.setProperty('--hp-room', `${stageHeight}px`);
     const w = Math.floor(Math.min(stageWidth, (stageHeight * 16) / 9));
     const h = Math.floor((w * 9) / 16);
     this.frameBox.style.width = `${w}px`;
     this.frameBox.style.height = `${h}px`;
-    this.frameBox.style.left = `${Math.floor((stageWidth - w) / 2)}px`;
-    this.frameBox.style.top = `${Math.floor((stageHeight - h) / 2)}px`;
+    this.frameBox.style.left = `${Math.floor(padL + (stageWidth - w) / 2)}px`;
+    this.frameBox.style.top = `${Math.floor(padT + (stageHeight - h) / 2)}px`;
     this.canvas.style.width = `${w}px`;
     this.canvas.style.height = `${h}px`;
     const scene = this.scene;
     const device = this.doc.defaultView?.devicePixelRatio ?? 1;
-    const ratio = this.config.shell?.pixelRatio?.(device) ?? Math.min(2, device);
+    const ratio = typeof scene?.setQuality === 'function'
+      ? device
+      : this.config.shell?.pixelRatio?.(device) ?? Math.min(2, device);
     if (scene && w > 0 && h > 0) this.safely(() => { scene.resize(w, h, ratio); });
     this.panel?.timeline.layout(this.panel.timeline.element.clientWidth);
     if (this.config.onPanelHeight && this.state === 'ready' && !this.isFullscreen()) {
@@ -733,6 +806,9 @@ class Player {
     this.applyMarks();
     this.follow.update(state.step, state.animating);
     if (this.cardPointer) this.tellCard(this.cardPointer);
+    const chosen = this.config.shell?.quality?.() ?? 'auto';
+    this.fpsMonitor?.setActive(state.playing && state.animating && !this.reduced && !this.scene?.lowQuality
+      && chosen === 'auto' && !this.lowFpsDismissed);
 
     this.render();
   }
