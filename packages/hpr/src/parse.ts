@@ -1,7 +1,7 @@
 import { foldConstructed } from './constructed.ts';
 import { maxTextLength } from './decode.ts';
 import { fold } from './fold.ts';
-import type { BgReplay, CnReplay, ParseError, ParseResult, ReplayHeaderJson, ReplayResult } from './types.ts';
+import type { ArenaScore, BgReplay, CnReplay, ParseError, ParseResult, ReplayHeaderJson, ReplayResult } from './types.ts';
 
 /** Event lines at most, as the site's `REPLAY_MAX_LINES` (the format line, the header and the G line come on top). */
 export const maxLines = 100_000;
@@ -139,7 +139,7 @@ function readHeader(line: string): ReplayHeaderJson | undefined {
     kind,
     events,
     ...(truncated !== undefined && { truncated }),
-    ...(isSummary(summary) && { summary: withDeity(summary) }),
+    ...(isSummary(summary) && { summary: withResult(withDeity(summary)) }),
   };
 }
 
@@ -167,6 +167,32 @@ function withDeity(summary: NonNullable<ReplayHeaderJson['summary']>): NonNullab
   if (!sleepOk) delete copy.minionSleep;
   if (!liveOk) delete copy.liveText;
   return copy;
+}
+
+/**
+ * The summary with what the end screen shows of the game's result kept only in its form, as `withDeity`: the Arena run's
+ * score by the rule of Hearthpulse's import (`ReplayImport`: 0-12 wins, 0-5 losses, the game adds at most one of them)
+ * and the Duos partner's hero.
+ */
+function withResult(summary: NonNullable<ReplayHeaderJson['summary']>): NonNullable<ReplayHeaderJson['summary']> {
+  const { arena, partnerHeroCardId } = summary as Record<string, unknown>;
+  const arenaOk = arena === undefined || isArenaScore(arena);
+  const partnerOk = partnerHeroCardId === undefined || (typeof partnerHeroCardId === 'string' && CARD_ID.test(partnerHeroCardId));
+  if (arenaOk && partnerOk) return summary;
+  const copy = { ...summary };
+  if (!arenaOk) delete copy.arena;
+  if (!partnerOk) delete copy.partnerHeroCardId;
+  return copy;
+}
+
+function isArenaScore(value: unknown): value is ArenaScore {
+  if (typeof value !== 'object' || value === null) return false;
+  const { winsBefore, lossesBefore, winsAfter, lossesAfter } = value as Record<string, unknown>;
+  const count = (n: unknown, max: number): n is number => typeof n === 'number' && Number.isInteger(n) && n >= 0 && n <= max;
+  if (!count(winsBefore, 12) || !count(winsAfter, 12) || !count(lossesBefore, 5) || !count(lossesAfter, 5)) return false;
+  const won = winsAfter - winsBefore;
+  const lost = lossesAfter - lossesBefore;
+  return won >= 0 && lost >= 0 && won + lost <= 1;
 }
 
 /** The summary's fields this package types; the rest passes through. */
