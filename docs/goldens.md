@@ -1,0 +1,95 @@
+# Goldens: what a change did to the picture
+
+One command shoots 52 scenes of the player and shows the ones that look different from their goldens:
+
+```
+npm run -w @hearthpulse/player goldens -- check
+```
+
+A run takes about 75 s on the Mac mini (M4). Unit tests cannot see a shader that does not compile or a frame that is
+not drawn; this can.
+
+| Command | What it does | Exit code |
+|---|---|---|
+| `goldens -- check` | Shoots the scenes, compares them, writes the page of the changed ones | 0 no change, 1 a changed or broken scene |
+| `goldens -- update` | Shoots the scenes and makes them the goldens. With an error in any scene it writes nothing | 0 written, 1 an error in a scene |
+| `… --only <text>` | The same for the scenes with this text in their name | |
+
+Exit code 2 means nothing was compared, and the message says why.
+
+## Before the first run
+
+- `HP_ASSETS_DIR`: the asset pack (docs/assets.md). Without a pack, as in CI, the run is skipped with a message and
+  exit code 0.
+- `HP_GOLDENS_DIR`: the folder of the goldens. They hold the game's art, so it must be outside the repository; the
+  command refuses a folder inside it.
+- `npx playwright install chromium`, once.
+
+Sessions on one machine may share the folder. Then run `update` there only from `main`. To see what a branch of yours
+changed, take goldens into a folder of your own at the commit it starts from, then run `check` on the branch. The
+output names the commit the goldens were taken at (`+` after it: with uncommitted changes).
+
+## The page
+
+`packages/player/shots/goldens/index.html` (ignored by git, replaced by each failed `check`): the errors first, each
+once with the scenes it was in, then "было / стало / разница" of the changed scenes alone. In the third picture the
+changed pixels are red.
+
+These fail a scene even if its picture is the same:
+
+- a shader program that did not link. The run asks this of every program the page made; three.js only asks when it
+  first draws with one, so a broken shader that no step has drawn yet is found too;
+- an error WebGL holds, any error in the console, a warning about WebGL or three.js there, an exception;
+- a response of 400 or more;
+- the player's error screen, another step than the scene's, a step that ended before the scene's moment.
+
+## Why two runs give the same picture
+
+The run opens the player's own page (`app.html`) and needs no entry point in the scene or the player. Before the page's
+scripts, `goldens/page.ts` replaces `performance.now()` and `requestAnimationFrame`:
+
+- the clock stands until the run moves it, 1/60 s a frame and the last frame exactly at the scene's `t`;
+- the particles are a function of a seed (step, card, effect) and that time (docs/scene.md), so they repeat;
+- frames still run while the clock stands, so a picture that arrives late is drawn at the same moment;
+- the screenshot is taken when the network and the image workers are quiet and two in a row are the same bytes.
+
+Every scene gets a browser context of its own. The card CDN and the card API are never asked: a stand-in answers, the
+scene draws its own cards.
+
+## The threshold
+
+A scene has changed when one pixel or more has a channel that moved by more than 2 of 255.
+
+Two full runs on one machine gave the same bytes in 52 scenes of 52, so there is no noise to leave room for, and one
+pixel is enough. The step of 2 is the rounding of a blend: another order of two equal layers may give it and no eye
+sees it. A larger tolerance would hide a faint glow or shadow that is gone.
+
+Between machines the pictures do differ. `goldens.json` holds the renderer (as WebGL names it), the browser's version
+and the pack's build, and `check` refuses with exit code 2 if one of them is another. A browser that draws without the
+GPU (SwiftShader) is refused too: the scene drops its particles there.
+
+## The scenes and the replays
+
+`goldens/scenes.ts` lists the scenes: replay, step, `t` (ms into the step; without it the step at rest), screen.
+
+| Mode | Scenes | Replays |
+|---|---|---|
+| Battlegrounds | 25: hero choice, keywords, triple, golden card, Discover, upgrade, freeze, combat, shield, reborn, deathrattle, hero's hit, a spell, places 1–8, low quality, reduced motion, phone both ways | `replays/battlegrounds.ts`, `battlegrounds-steps.web.hpr` |
+| Duos | 7: tavern, pass, the partner's combat, places 1–4 | `replays/duos.ts` |
+| Standard | 11: mulligan, quest, weapon, golden and dormant, a secret going off, frozen and immune, fatigue, Discover, defeat, victory, phone upright | `replays/standard.ts`, `synthetic-constructed.hpr` |
+| Wild | 5: secret in its sheath and locked, location played, its doors, both sides | `packages/scene/test/locks-game.ts` |
+| Arena | 4: spell, victory and defeat with the run's score, phone upright | `replays/arena.ts` |
+
+The replays in `replays/` are written by hand. Never put a player's game, name or BattleTag there.
+
+To add a scene: add a line to `scenes.ts` (and events to a replay if none has the thing), run
+`update --only <its name>`, look at the picture. `kind` is the kind of the step; `test/goldens.test.ts` checks it in
+CI, so a replay whose steps moved fails there. After an edit of a scene or its replay `check` asks for its golden
+again.
+
+## Not covered
+
+- The game itself: a golden is what the player drew before, not what Hearthstone draws.
+- Motion between the moments shot, sound, and anything a click opens (menus, settings, card preview).
+- Firefox and Safari; the card CDN's own renders.
+- CI: it has no pack, so it checks the list, the replays and the comparison, not the pictures.
