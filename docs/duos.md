@@ -84,13 +84,15 @@ The C# parity fixture `duos-partner.web.hpr` covers an older HPR5. The hand-writ
 adds transfers in both directions, a focus change on attack, defence and trigger, a new tavern and two
 direction-only steps.
 
-Four separate anonymized game logs were imported through Companion's partial replay check. The resulting
-HPR5 files contain 2,097 steps and 43 combats. Partner minions occur on 738 steps in 32 of those fights. Both
-rows have survivors on 84 steps. The pre-combat tavern is available for inspection on 623 steps. On another
-12 the recording contains neither a local combat row nor a previous tavern board for that fight.
-The logs have no final play state or explicit transfer marker, so neither the
-match result nor a pass can be verified from them. The viewer does not add either. Transfer playback is tested
-with the synthetic file. The ordinary local set of 27 Battlegrounds and 27 Constructed games had no Duos game.
+On 21 December, Companion `2f1d38f4` imported four separate anonymized partial game logs through the replay
+check. The HPR5 files contain 2,107 steps and 43 combats. The local hero is present at all 43 starts. Partner
+minions occur on 620 steps in 37 fights. Both rows have survivors on eight steps. The viewer can show the
+previous tavern on all 365 steps that lack a local combat row. A controller change during combat does not
+reveal a private hand card. A public summon can be shown without granting access to the hand it came from.
+
+The tracker matched the outcome and damage in all 39 completed combats, including 11 wins by the partner.
+The remaining four have no closing event. The logs have no final match result or explicit transfer marker.
+Transfer playback in both directions is verified with the synthetic file. See the [beta checks](beta-checks.md).
 
 For a manual check, use the existing pack via `HP_ASSETS_DIR` and the [player dev server](player.md).
 

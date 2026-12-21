@@ -27,7 +27,7 @@ class Pending implements TextureSource<string> {
 
 const tick = (): Promise<void> => new Promise((r) => setTimeout(r, 0));
 
-function cards(missing: string[] = []) {
+function cards(missing: string[] = [], local = new Set<string>()) {
   const source = new Pending();
   const cache = new TextureCache(source, 256);
   const log = { arrived: 0, missing: [] as string[], made: [] as (string | null)[], disposed: [] as string[] };
@@ -38,11 +38,13 @@ function cards(missing: string[] = []) {
     // the CDN has only a placeholder for.
     renderUrls: (id) => (id === 'BG_NOWHERE' ? [] : id === 'BG_CDN_ONLY' ? [`cdn/${id}.webp`] : [`renders/ru/${id}.webp`, `cdn/${id}.webp`]),
     artMissing: new Set(missing),
-    standIn: (name, render) => {
+    hasLocalArt: (id) => local.has(id),
+    standIn: (name, render, portrait) => {
       log.made.push(name);
+      if (portrait) return `picture:${portrait}`;
       return `${render ? 'r' : 'a'}:${name ?? 'slot'}:${log.made.length}`;
     },
-    nameOf: (id) => `Name of ${id}`,
+    nameOf: (id) => id === 'BG_NOWHERE' && local.has(id) ? '' : `Name of ${id}`,
     arrived: () => { log.arrived++; },
     missing: (id) => { log.missing.push(id); },
     dispose: (t) => { log.disposed.push(t); },
@@ -98,6 +100,60 @@ describe('card textures: what the actors get while art loads (QA Q1, Q7)', () =>
     await tick();
     expect(textures.render('BG_X')).toMatch(/^r:Name of BG_X/);
     expect(log.missing).toEqual(['BG_NOART', 'BG_X']);
+  });
+
+  it('a missing hand render uses its local portrait even if only the hand has appeared', async () => {
+    const { source, cache, log, textures } = cards([], new Set(['BG_CDN_ONLY']));
+    const id = 'BG_CDN_ONLY';
+    const slot = textures.render(id);
+    expect([...source.waiting.keys()]).toEqual(['cdn/BG_CDN_ONLY.webp']);
+    source.fail('cdn/BG_CDN_ONLY.webp');
+    await tick();
+    expect(textures.render(id)).toBe(slot);
+    expect([...source.waiting.keys()]).toEqual(['cdn/BG_CDN_ONLY.webp', 'art/BG_CDN_ONLY.webp']);
+    const last = log.arrived;
+    source.arrive('art/BG_CDN_ONLY.webp');
+    await tick();
+    expect(log.arrived).toBeGreaterThan(last);
+    expect(textures.render(id)).toBe('picture:tex:art/BG_CDN_ONLY.webp');
+    cache.clear();
+    expect(textures.render(id)).toBe('picture:tex:art/BG_CDN_ONLY.webp');
+    expect(cache.size).toBe(0);
+    textures.dispose();
+    expect(log.disposed.filter((x) => x.startsWith('picture:'))).toHaveLength(1);
+  });
+
+  it('a held or hidden hand never starts a fallback fetch. A failure redraws without retrying', async () => {
+    const { source, log, textures } = cards([], new Set(['BG_NOWHERE', '', '../bad']));
+    textures.render('');
+    textures.render('../bad');
+    textures.hold(true);
+    textures.render('BG_NOWHERE');
+    expect(source.waiting.size).toBe(0);
+    textures.hold(false);
+    textures.render('BG_NOWHERE');
+    expect([...source.waiting.keys()]).toEqual(['art/BG_NOWHERE.webp']);
+    const last = log.arrived;
+    source.fail('art/BG_NOWHERE.webp');
+    await tick();
+    expect(log.arrived).toBeGreaterThan(last);
+    expect(textures.render('BG_NOWHERE')).toMatch(/^r:\?:/);
+    expect(textures.render('BG_NOWHERE')).toBe(textures.render('BG_NOWHERE'));
+    expect(log.missing.filter((id) => id === 'BG_NOWHERE')).toHaveLength(1);
+  });
+
+  it('replaces a failed board portrait even if a hand fallback already reported the card', async () => {
+    const { source, log, textures } = cards([], new Set(['BG_NOWHERE']));
+    const id = 'BG_NOWHERE';
+    const slot = textures.art(id);
+    textures.render(id);
+    const last = log.arrived;
+    source.fail('art/BG_NOWHERE.webp');
+    await tick();
+    expect(log.arrived).toBeGreaterThan(last);
+    expect(textures.art(id)).not.toBe(slot);
+    expect(textures.render(id)).toMatch(/^r:\?:/);
+    expect(log.missing).toEqual([id]);
   });
 
   it('a render comes from the pack; the CDN only when the pack has none, then the named stand-in (P2c)', async () => {

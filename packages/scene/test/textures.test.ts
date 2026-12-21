@@ -201,9 +201,24 @@ describe('a Battlegrounds card gone from the game since the replay (no 404, revi
   it('its render and a Battlegrounds-only portrait come from the CDN; a collectible card keeps its portrait', () => {
     expect(renderUrls(read, 'BGS_019', 'ru')).toEqual([cdnRenderUrl('BGS_019')]);
     expect(renderUrls(read, 'AT_121', 'ru')).toEqual([cdnRenderUrl('AT_121')]);
-    expect(read.artMissing.has('BGS_019')).toBe(true);
-    expect(read.artMissing.has('TB_BaconShop_HP_039')).toBe(true);
+    expect(read.artMissing.has('BGS_019')).toBe(false);
+    expect(read.artOf?.('BGS_019')).toBe(`${cdnRenderUrl('BGS_019')}${ART_MARK}MINION`);
+    expect(read.artOf?.('AT_121')).toBe(artUrl(pack, 'AT_121'));
     expect(read.artMissing.has('AT_121')).toBe(false);
+  });
+
+  it('crops retired cards at the configured host, skips its known placeholders and never replaces an alias', () => {
+    const id = 'TB_BaconShop_HP_039';
+    if (!pack.renders) throw new Error('test pack has no renders');
+    const withPlaceholder = { ...pack, renders: { ...pack.renders, cdnPlaceholder: new Set([id]) } };
+    const defaults = retiredOut(withPlaceholder, () => false);
+    expect(defaults.artMissing.has(id)).toBe(true);
+    const cardImageBase = 'http://localhost/local/cards/';
+    const proxy = retiredOut({ ...withPlaceholder, cardImageBase, artAlias: { BG24_006: 'BG_KNOWN' } },
+      () => false, () => 'HERO_POWER');
+    expect(proxy.artMissing.has(id)).toBe(false);
+    expect(proxy.artOf?.(id)).toBe(`${cdnRenderUrl(id, cardImageBase)}${ART_MARK}HERO_POWER`);
+    expect(proxy.artOf?.('BG24_006')).toBe(artUrl(pack, 'BG_KNOWN'));
   });
 
   it('a card the pack knows (or names by an alias) is asked of the pack as before', () => {

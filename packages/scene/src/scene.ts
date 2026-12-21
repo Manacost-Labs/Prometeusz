@@ -512,8 +512,8 @@ function cardBack(): THREE.Texture {
   return prepare(new THREE.CanvasTexture(c), [true, true]);
 }
 
-/** The dark slot of a card: with the card's name when it has no art (design.md §Э1), without while its art loads. */
-function standIn(name: string | null, w: number, h: number, rim: boolean): THREE.Texture {
+/** Only the loading slot stays empty. An old hand card may still have its portrait in the current pack. */
+function standIn(name: string | null, w: number, h: number, rim: boolean, portrait?: THREE.Texture): THREE.Texture {
   const c = document.createElement('canvas');
   c.width = w;
   c.height = h;
@@ -531,11 +531,27 @@ function standIn(name: string | null, w: number, h: number, rim: boolean): THREE
     } else {
       g.fillRect(0, 0, w, h);
     }
-    g.font = `700 ${Math.round(w / 9)}px system-ui, "Segoe UI", Roboto, Arial, sans-serif`;
+    if (portrait) {
+      g.save();
+      const side = w * 0.79;
+      g.translate(w * 0.4725, h * (name === '?' ? 0.48 : 0.38));
+      g.beginPath();
+      g.ellipse(0, 0, side * 0.44, side * 0.5, 0, 0, 2 * Math.PI);
+      g.clip();
+      // The decoder worker already flips its bitmaps for WebGL. Canvas expects them upright.
+      if (!portrait.flipY) g.scale(1, -1);
+      g.drawImage(portrait.image as CanvasImageSource, -side / 2, -side / 2, side, side);
+      g.strokeStyle = PALETTE.acting;
+      g.lineWidth = 9;
+      g.stroke();
+      g.restore();
+    }
+    const unknown = name === '?';
+    g.font = `700 ${Math.round(w / (unknown ? 2 : 9))}px system-ui, "Segoe UI", Roboto, Arial, sans-serif`;
     g.textAlign = 'center';
     g.textBaseline = 'middle';
     g.lineJoin = 'round';
-    const words = name ? name.split(/\s+/) : [];
+    const words = name && !(unknown && portrait) ? name.split(/\s+/) : [];
     const lines: string[] = [];
     for (const word of words) {
       const last = lines[lines.length - 1];
@@ -545,12 +561,12 @@ function standIn(name: string | null, w: number, h: number, rim: boolean): THREE
     const shown = lines.slice(0, 3);
     const lh = w / 8;
     shown.forEach((line, i) => {
-      const y = h / 2 + (i - (shown.length - 1) / 2) * lh;
+      const y = h * (portrait ? 0.742 : 0.5) + (i - (shown.length - 1) / 2) * lh;
       g.lineWidth = 6;
       g.strokeStyle = PALETTE.statOutline;
-      g.strokeText(line, w / 2, y);
-      g.fillStyle = PALETTE.sceneText;
-      g.fillText(line, w / 2, y);
+      g.strokeText(line, w / 2, y, w * 0.8);
+      g.fillStyle = unknown ? PALETTE.acting : PALETTE.sceneText;
+      g.fillText(line, w / 2, y, w * 0.8);
     });
   }
   const t = new THREE.CanvasTexture(c);
@@ -762,7 +778,8 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
   }
   const goldenOf = (id: string): string => cards[id]?.golden ?? id;
   // The pack as the replay's cards read it: a Constructed card the pack does not know is not asked of it (P4r).
-  const types = isConstructed(o.replay) ? cardTypes(o.replay) : new Map<string, string>();
+  let types: Map<string, string> | undefined;
+  const typeOf = (id: string): string => (types ??= cardTypes(o.replay)).get(id) ?? '';
   // Drawn on P2l's table when the kit has it (a scene section without it keeps P4r's stand-ins).
   const std = stdWanted && kit.templates['std:board'] ? stdWanted : undefined;
   const stdText: StandardText = std && typeof o.standardText === 'object' && o.standardText !== null ? o.standardText : {};
@@ -771,8 +788,8 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
   const cardImageBase = o.cardImageBase ?? CARD_IMAGE_BASE;
   const imagePack = { ...pack, cardImageBase };
   const texPack: TexturePack = constructed
-    ? constructedPack(imagePack, (id) => cards[id] !== undefined, (id) => standardArt(standard, id), (id) => types.get(id) ?? '')
-    : Object.keys(cards).length > 0 ? retiredOut(imagePack, (id) => cards[id] !== undefined) : imagePack;
+    ? constructedPack(imagePack, (id) => cards[id] !== undefined, (id) => standardArt(standard, id), typeOf)
+    : Object.keys(cards).length > 0 ? retiredOut(imagePack, (id) => cards[id] !== undefined, typeOf) : imagePack;
   const nameOf = (id: string): string => cards[id]?.name?.[o.lang] ?? cards[id]?.name?.ru ?? '';
   // The pictures the kit's actors draw (`SpellTokenActor`, `LeaderActor.frameTile`): those are asked for ahead (P4s).
   const look: TextureLook = { spellArt: kit.templates.bobSpell !== undefined };
@@ -832,7 +849,9 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
     artUrl: (id) => texPack.artOf?.(id) ?? artUrl(texPack, id),
     renderUrls: (id) => renderUrls(texPack, id, o.lang),
     artMissing: texPack.artMissing,
-    standIn: (name, render) => (render ? standIn(name, 360, 546, true) : standIn(name, 256, 256, false)),
+    hasLocalArt: (id) => Object.hasOwn(cards, id)
+      || (constructed ? standardArt(standard, id) !== null : Object.hasOwn(pack.artAlias, id)),
+    standIn: (name, render, portrait) => (render ? standIn(name, 360, 546, true, portrait) : standIn(name, 256, 256, false)),
     nameOf,
     arrived: () => { redraw(); },
     missing: (id) => { emit('missing-art', id); },

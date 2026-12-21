@@ -169,8 +169,10 @@ export interface CardHooks<T> {
   renderUrls: (cardId: string) => readonly string[];
   /** The pack has no art for these cards: not asked for. */
   artMissing: ReadonlySet<string>;
-  /** The stand-in: the dark slot, with the card's name when the art is missing (design.md §Э1), without while loading. */
-  standIn(name: string | null, render: boolean): T;
+  /** Only request a portrait after a failed hand render if the pack can serve it locally. */
+  hasLocalArt?(cardId: string): boolean;
+  /** Null name while loading. Copy a portrait into the stand-in before the cache can evict it. */
+  standIn(name: string | null, render: boolean, portrait?: T): T;
   nameOf(cardId: string): string;
   arrived(): void;
   missing(cardId: string): void;
@@ -252,18 +254,21 @@ export class CardTextures<T> {
     if (cache.hasFailed(url)) return this.missing(cardId, render);
     const t = cache.peek(url);
     if (t) return t;
-    // Loading, or not asked for yet: the scene hears of the arrival even when the preload started the load (QA Q1′).
-    if (!this.watched.has(url)) {
-      if (this.held) return this.slot(render);
-      this.watched.add(url);
-      void cache.get(url).then((x) => {
-        this.watched.delete(url);
-        if (this.closed) return;
-        if (x || !last) this.hooks.arrived();
-        else this.missing(cardId, render);
-      });
-    }
+    this.watch(url, cardId, render, last);
     return this.slot(render);
+  }
+
+  /** Redraw even if the preload already started this request. A failed portrait must also clear the loading slot. */
+  private watch(url: string, cardId: string, render: boolean, last: boolean): void {
+    if (this.held || this.watched.has(url)) return;
+    this.watched.add(url);
+    void this.hooks.cache.get(url).then((x) => {
+      this.watched.delete(url);
+      if (this.closed) return;
+      // missing() redraws on the first failure only. The hand and the board can share this portrait.
+      if (x || !last || this.reported.has(cardId)) this.hooks.arrived();
+      else this.missing(cardId, render);
+    });
   }
 
   private slot(render: boolean): T {
@@ -287,7 +292,19 @@ export class CardTextures<T> {
     if (t) {
       this.named.delete(key);
     } else {
-      t = this.hooks.standIn(this.hooks.nameOf(cardId), render);
+      let portrait: T | undefined;
+      if (render && validCardId(cardId) && !this.hooks.artMissing.has(cardId) && this.hooks.hasLocalArt?.(cardId)) {
+        const url = this.url('a', cardId, this.hooks.artUrl);
+        const { cache } = this.hooks;
+        if (!cache.hasFailed(url)) {
+          portrait = cache.peek(url) ?? undefined;
+          if (!portrait) {
+            this.watch(url, cardId, true, true);
+            return this.slot(true);
+          }
+        }
+      }
+      t = this.hooks.standIn(this.hooks.nameOf(cardId) || '?', render, portrait);
       while (this.named.size >= STAND_IN_CAPACITY) {
         const oldest = this.named.keys().next().value as string;
         const old = this.named.get(oldest);

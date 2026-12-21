@@ -328,15 +328,18 @@ load counts as failed (`isCardPicture`, `refusingBareArt` in `src/assets.ts`) an
 missing card the pack lists in `renders.api` is asked of the Manacost API first
 (`https://api.hs-manacost.ru/v1/renders/<id>/normal_512.webp`, a golden card's `golden_512.webp`;
 `manacostRenderUrl` in `src/pack.ts`), then the CDN; no other card is asked of the API. A Battlegrounds card the
-pack's `cards.json` does not know (gone from the game since the replay: BGS_019, AT_121 in a game of 2024) counts as
-missing for its render, and for its portrait when it is a Battlegrounds card alone (`retiredOut`,
-`constructed/looks.ts`): the CDN, no 404. Renders
+pack's `cards.json` does not know uses the configured image host for its render. A retired Battlegrounds-only
+card such as BGS_019 also takes its portrait from that image, cropped by the recorded card type. The stats
+still come from the recording. Aliases and collectible portraits such as AT_121 stay local (`retiredOut`,
+`constructed/looks.ts`). Renders
 are decoded at 360 px wide (`RENDER_TEXTURE_WIDTH`, `createImageBitmap` `resizeWidth`; full size where three.js decodes
 without `ImageBitmap`), portraits at their own size. All through one cache of at most 256 textures that disposes the least recently used
 (AC14). While step `i` is shown the textures of steps `i+1..i+3` are requested. While a card's picture loads it
 shows the dark slot (one texture shared by all loading cards); when it arrives the scene is drawn again, also under
-reduced motion. A card the pack lists in `art.missing`, or whose image fails, gets the stand-in (dark slot and its
-name) and one `missing-art` event; named stand-ins are kept in a second LRU of 64 and disposed when evicted
+reduced motion. When a hand render fails, the scene copies a local portrait into the substitute card if one
+is available. A missing image otherwise shows the name or a question mark. Cards without a visible ID never
+trigger a lookup. The scene sends one `missing-art` event per card ID. Generated cards and portraits are
+kept in a second LRU of 64 and disposed when evicted
 (`src/assets.ts`). Frames allocate nothing: `sceneAt` writes into the state of the previous frame of the same step.
 Card and table images are fetched on the page and decoded as `ImageBitmap` in a worker (`src/bitmaps.ts`,
 `src/decode.worker.ts`, P4g): `createImageBitmap` flips, un-premultiplies and resizes on the thread that calls it, and on

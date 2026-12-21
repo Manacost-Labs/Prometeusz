@@ -4,8 +4,8 @@
 // drawn with it; any other is never asked of the pack (no 404): its portrait (a minion, a hero, a weapon, a hero power,
 // a secret) is cut out of the site's CDN render of it by the card's type. Whole-card renders (hand, mulligan, Discover,
 // the card being played) are the CDN's in both packs (P2l: "not in the pack").
-import type { CnReplay } from '@hearthpulse/hpr';
-import { CARD_IMAGE_BASE, cdnRenderUrl, type PackInfo, type RenderPack } from '../pack.ts';
+import type { AnyReplay } from '@hearthpulse/hpr';
+import { artUrl, CARD_IMAGE_BASE, cdnRenderUrl, type PackInfo, type RenderPack } from '../pack.ts';
 import type { CardBook } from '../snapshot.ts';
 
 /** A card of P2l's `standard/cards.json`: what the scene and the player read of it. */
@@ -151,7 +151,7 @@ export function artBox(url: string, width: number, height: number): { x: number;
 }
 
 /** Each card id of the replay and its type (a card back has none). */
-export function cardTypes(replay: CnReplay): Map<string, string> {
+export function cardTypes(replay: AnyReplay): Map<string, string> {
   const types = new Map<string, string>();
   for (const { frame } of replay.steps) {
     for (const c of [...frame.cards, frame.actor, frame.target]) if (c && c.cardId && c.type) types.set(c.cardId, c.type);
@@ -166,15 +166,19 @@ export const BG_ONLY_ID = /^(?:BGS_|BG\d|TB_Bacon)/;
  * The pack as a Battlegrounds replay reads it: a card its cards.json does not know (one gone from the game since the
  * replay, as BGS_019 or AT_121 in a game of 2024) is not asked of the pack for its render (the pack renders its
  * cards.json alone), nor for its portrait when it is a Battlegrounds card alone (a collectible one has its portrait
- * among the standard game's, P2l). The CDN draws those; no 404 in the console.
+ * among the standard game's, P2l). Crop a portrait from the configured image host unless the pack has an alias.
  */
-export function retiredOut(pack: TexturePack, known: (cardId: string) => boolean): TexturePack {
+export function retiredOut(pack: TexturePack, known: (cardId: string) => boolean,
+  typeOf: (cardId: string) => string = () => 'MINION'): TexturePack {
   const renders = pack.renders;
   // An alias names a portrait file of the pack, never a render.
   const gone = (id: string): boolean => !known(id);
+  const remote = (id: string): boolean => gone(id) && pack.artAlias[id] === undefined && BG_ONLY_ID.test(id);
+  const useDefault = (pack.cardImageBase ?? CARD_IMAGE_BASE) === CARD_IMAGE_BASE;
   return {
     ...pack,
-    artMissing: new MoreMissing(pack.artMissing, (id) => gone(id) && pack.artAlias[id] === undefined && BG_ONLY_ID.test(id)),
+    artMissing: new MoreMissing(pack.artMissing, (id) => useDefault && remote(id) && !!renders?.cdnPlaceholder.has(id)),
+    artOf: (id) => remote(id) ? cdnArtUrl(id, typeOf(id), pack.cardImageBase) : artUrl(pack, id),
     renders: renders && {
       ...renders,
       missing: { ru: new MoreMissing(renders.missing.ru, gone), en: new MoreMissing(renders.missing.en, gone) },

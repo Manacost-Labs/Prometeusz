@@ -1,0 +1,70 @@
+# Replay beta checks, 21 December 2026
+
+The web viewer and Companion use the same production build of the player. Companion includes it in the
+installer. The website serves it from `/replay-player/`. Both read the versioned graphics pack via
+`/replay-assets/current.json`. The client pack, game logs, HPR files from players and account data stay out
+of this repository. Only the small synthetic fixtures are part of the continuous checks.
+
+## Replay coverage
+
+Companion `2f1d38f4` recorded the test set through the normal importer. Each shared file passed the site's
+replay reader and opened in the built viewer. The browser check waited for `hp-replay-ready`, sought to a
+later step and checked the viewer state. The separate HPR scan inspected the frames of the recorded games.
+
+| Source | Files | Steps | Battlegrounds combats |
+| --- | ---: | ---: | ---: |
+| Solo Battlegrounds | 21 | 9,873 | 257 |
+| Partial Duos logs | 4 | 2,107 | 43 |
+| Earlier games from other builds | 6 | 929 | 11 |
+| Arena and Underground Arena fixtures | 22 | 2,288 | 0 |
+| Total | 53 | 15,197 | 311 |
+
+Both Arena variants cover the eleven classes with synthetic logs. They exercise the format, layout and
+navigation. They cannot establish that every class-specific effect has appeared in a live Arena game.
+See [Duos](duos.md) for what the recordings establish about the partner, combat outcomes and passes.
+
+The 31 log-derived recordings contain sleeping minions, quest progress, changed hand text, spell power,
+locked mana, secrets, lifesteal, silence, Dormant, hero immunity, simultaneous deaths, Discover choices,
+tavern upgrades, freezes and golden cards entering the hand. A golden card entering the hand is insufficient
+evidence of the exact cause of the transformation. A synthetic probe covers a non-dormant immune minion.
+Additional checks selected 27 steps from twelve files, including an older recording and that probe, and
+verified that seeking away and back restored each step.
+
+In a recording from an earlier card pool the BGS_019 portrait now comes from the configured card image
+service. Only the illustration is reused. Its recorded 1/2 stats stay intact. The browser test served five
+cached responses from the service, then returned 404 for each of the same requests. The offline hand
+used its local art alias. The board used a question mark if neither picture nor name was available.
+
+## User interface and integration
+
+- Checked a 390 by 844 touch viewport with Chromium and SwiftShader against all 53 files. The browser used
+  a local pack. This measures startup and seeking on a warm local filesystem, excluding internet transfer.
+- Checked touch controls in Chromium, WebKit and Firefox, plus a 1024 by 640 Chromium profile with software
+  rendering, two reported CPU cores, fourfold CPU throttling and reduced motion. These are emulated profiles.
+  Hardware thermals, vendor GPU drivers and the mobile operating system's WebView still need a device check.
+- Verified links between a selected combat, the table and the 3D step in packaged Windows clients. The
+  WPF check used WebView2. The Avalonia check used Edge for the embedded document in the headless harness.
+- The [board picker](board-appearance.md) uses recorded choices when supported. It also offers original
+  surfaces, bartender portraits and lighting settings. Unavailable native board IDs retain the default
+  board. Local presets have no game ID.
+- The site accepts account uploads with a limit of 300 attempts per hour and a library of 2,000 entries.
+  A loopback check exercised the real application queue, a lost response and retry, cancellation, ownership
+  checks and removal. A separate local capacity check filled the library and paged through all 2,000 entries.
+  No private replay was uploaded to the public site for these checks.
+
+## Repeating the checks without game data
+
+Use Node 22. From the repository root, run the following commands with the three Playwright browsers installed.
+
+```sh
+npm ci
+npm run check
+npm run build -w @hearthpulse/player
+npm run -w @hearthpulse/player shots -- --browser chromium dist.spec.ts
+npm run -w @hearthpulse/player shots -- --browser all controls.spec.ts
+```
+
+CI checks the built entry point and the decoder worker created by the player. The synthetic viewport checks
+inspect the rendered image, sizing and controls across browsers. A failed check retains screenshots. Local
+checks that need the pack are described in [the player guide](player.md). The corpus counts above belong
+to this verification run. They are separate from CI and do not require uploading anyone's recordings.
