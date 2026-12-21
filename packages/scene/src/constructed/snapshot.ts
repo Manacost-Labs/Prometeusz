@@ -39,6 +39,8 @@ export interface StdLook {
 /** What a Constructed frame alone does not say and the steps before it do. */
 export interface CnContext {
   cards?: CardBook | undefined;
+  /** The share of the 16:9 frame's width on screen, 1 when absent (`SceneSteps.setVisible`). */
+  visible?: number | undefined;
   /** The side's hero power was used since its turn started. */
   powerUsed: Readonly<Record<CnSide, boolean>>;
   /** P2l's table (P4t): set, the step is drawn by `snapshotStandard`; absent, by the stand-ins of P4r. */
@@ -149,7 +151,7 @@ export function snapshotConstructed(frame: CnFrame, ctx: CnContext): SceneState 
   const choice = frame.choice;
   if (choice && frame.kind === 'Choice') {
     choice.options.forEach((id, i) => {
-      const at = discoverAt(i, choice.options.length);
+      const at = discoverAt(i, choice.options.length, ctx.visible);
       put({ ...blank(KEYS.choice(frame.index, i), 'choice', at, cardScale(at, DISCOVER.cardPx / 0.877)), side: 'L', cardId: id, used: choice.picked.includes(id) });
     });
     put(blank(KEYS.choiceBanner(frame.index), 'screen', CHOICE_BANNER_AT, 1));

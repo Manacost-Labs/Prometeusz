@@ -51,6 +51,7 @@ export class ConstructedScenes {
   private readonly snaps = new Map<number, SceneState>();
   private readonly timelines = new Map<number, Timeline>();
   private readonly durations = new Map<number, number>();
+  private visible = 1;
 
   constructor(replay: CnReplay, cards?: CardBook, std?: StdLook) {
     this.replay = replay;
@@ -59,6 +60,15 @@ export class ConstructedScenes {
 
   get count(): number {
     return this.replay.steps.length;
+  }
+
+  setVisible(visible: number): boolean {
+    if (visible === this.visible) return false;
+    this.visible = visible;
+    for (const ctx of this.contexts) ctx.visible = visible;
+    this.snaps.clear();
+    this.timelines.clear();
+    return true;
   }
 
   snapshot(i: number): SceneState {

@@ -65,6 +65,8 @@ export interface StepContext {
   normalOf?: ((golden: string) => string | null) | undefined;
   /** The step after this one turns the table (its snapshot's board differs): a freeze's wipe plays out before it. */
   turnsNext?: boolean | undefined;
+  /** The share of the 16:9 frame's width on screen (1 when absent): where the partner's badge is. */
+  visible?: number | undefined;
 }
 
 type Num = Extract<keyof Obj, NumProp>;
@@ -447,14 +449,14 @@ function handOver(b: Builder, actor: string, from: (o: Obj) => boolean, flight: 
   b.add(actor, 'lift', flight, total - flight, 0.4, 0, 'outQuad', 'main');
 }
 
-function choreoTavern(b: Builder, step: BgStep, kind: StepKind, t: Times): void {
+function choreoTavern(b: Builder, step: BgStep, kind: StepKind, t: Times, visible = 1): void {
   const { frame } = step;
   const actor = keyOf(frame.actor?.id);
   const target = keyOf(frame.target?.id);
   switch (kind) {
     case 'Pass':
     case 'Receive':
-      transfer(b, actor, kind);
+      transfer(b, actor, kind, visible);
       break;
     case 'Buy': {
       if (actor && b.before(actor) && b.after(actor)) {
@@ -820,7 +822,7 @@ export function choreograph(prev: SceneState, step: BgStep, next: SceneState, ct
   const heroAttack = kind === 'Attack' && actorKey !== null && b.start(actorKey)?.kind === 'hero';
   if (kind === 'Attack' || (kind === 'CombatEnd' && !heroHitBefore)) fadeCarried(b);
   if (step.frame.phase === 'Combat' || kind === 'CombatStart' || kind === 'CombatEnd') choreoCombat(b, step, kind, times, heroHitBefore, ctx.stars !== false);
-  else choreoTavern(b, step, kind, times);
+  else choreoTavern(b, step, kind, times, ctx.visible);
   // The hero choice, the offered cards, the end screen and the combat table's corners (screens/).
   choreoScreens(b, step);
   if (step.frame.phase !== 'Combat') triples(b, ctx.normalOf);

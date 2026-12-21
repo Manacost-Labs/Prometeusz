@@ -45,9 +45,12 @@ export function msaaFor(cssWidth: number, cssHeight: number, dpr: number, compac
   return r < 2 && cssWidth * cssHeight * r * r <= MSAA_MAX_PIXELS;
 }
 
-/** The largest 16:9 rectangle centered in a `w` x `h` canvas (device pixels). */
-export function fit(w: number, h: number): Viewport {
-  const vw = Math.min(w, Math.round(h * ASPECT));
+/**
+ * The largest 16:9 rectangle centered in a `w` x `h` canvas (device pixels). `visible` below 1: a canvas taller than
+ * 16:9 may cut the frame's sides off, down to that share of its width in the middle; x is negative then.
+ */
+export function fit(w: number, h: number, visible = 1): Viewport {
+  const vw = Math.min(Math.round(w / visible), Math.round(h * ASPECT));
   const vh = Math.min(h, Math.round(vw / ASPECT));
   return { x: Math.floor((w - vw) / 2), y: Math.floor((h - vh) / 2), w: vw, h: vh };
 }
@@ -270,7 +273,7 @@ export class SceneView {
   readonly softwareRenderer: boolean;
   private quality: RenderQuality;
   private low: boolean;
-  private lastResize: { w: number; h: number; dpr: number } | null = null;
+  private lastResize: { w: number; h: number; dpr: number; visible: number } | null = null;
   private readonly tableLight: TableLight | null;
   private readonly ambient: Record<'combat' | 'tavern', THREE.Vector3 | null>;
   private appearance: Appearance | undefined;
@@ -554,17 +557,17 @@ export class SceneView {
       }
     });
     if (changed && this.lastResize) {
-      this.resize(this.lastResize.w, this.lastResize.h, this.lastResize.dpr);
+      this.resize(this.lastResize.w, this.lastResize.h, this.lastResize.dpr, this.lastResize.visible);
     }
   }
 
-  resize(cssWidth: number, cssHeight: number, dpr: number): void {
-    this.lastResize = { w: cssWidth, h: cssHeight, dpr };
+  resize(cssWidth: number, cssHeight: number, dpr: number, visible = 1): void {
+    this.lastResize = { w: cssWidth, h: cssHeight, dpr, visible };
     const r = renderRatio(cssWidth, cssHeight, dpr, this.compactGpu, this.low ? 'low' : this.quality);
     this.renderer.setPixelRatio(r);
     this.renderer.setSize(Math.max(1, Math.round(cssWidth)), Math.max(1, Math.round(cssHeight)), false);
     this.renderer.getDrawingBufferSize(this.size);
-    this.viewport = fit(this.size.x, this.size.y);
+    this.viewport = fit(this.size.x, this.size.y, visible);
     if (!this.low) this.crossfade.size(this.viewport.w / r, this.viewport.h / r, this.viewport);
   }
 
