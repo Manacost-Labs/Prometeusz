@@ -1490,8 +1490,8 @@ the `SoundDef` behaviours that name them (by catalog GUID, with weights, volume 
   voice and its underlay), per language (`en` the base catalog, `ru` the `ruru` one).
 
 Each clip becomes one file, Ogg Opus, mono (the channels' mean), 48 kHz (resampled linearly if the clip is not),
-libsndfile's compression level 0.85 (VBR, about 30 to 45 kbps). Opus decodes in Chrome, Edge and Firefox; a browser
-that cannot decode it (older Safari) skips the clips in silence.
+libsndfile's compression level 0.85 (VBR, about 30 to 45 kbps). Opus decodes in Chrome, Edge, Firefox and WebKit
+27; a browser that cannot decode Ogg Opus (older Safari) skips the clips in silence.
 
 ### Files
 

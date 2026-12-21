@@ -559,14 +559,18 @@ test.describe('AC13: states', () => {
     expect(consoleErrors).toEqual([]);
   });
 
-  test('a lost board comes back with Try again', async ({ page }) => {
+  test('a lost board comes back on its step with Try again', async ({ page }) => {
     await page.goto(`/?src=${fixture}`);
     await page.locator(`${ready}[data-step="0"]`).waitFor();
+    await page.keyboard.press('End');
+    const last = await stepCount(page) - 1;
+    await page.locator(`${ready}[data-step="${last}"]`).waitFor();
     await page.evaluate(() => { document.querySelector('canvas')?.dispatchEvent(new Event('webglcontextlost')); });
     await errorCard(page, 'webgl-lost');
     await shot(page, 'error-webgl-lost.png');
     await page.getByRole('button', { name: 'Повторить' }).click();
-    await page.locator(`${ready}[data-step="0"]`).waitFor();
+    // On the step that was on screen.
+    await page.locator(`${ready}[data-step="${last}"]`).waitFor();
   });
 
   test('a picked file that can no longer be read: the unforeseen error, not an endless loading', async ({ page }) => {
