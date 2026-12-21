@@ -51,10 +51,12 @@ export interface CnContext {
   ourHero?: string | undefined;
   /**
    * The locations cooling down (replay ids): used (a `Use` step) since their side's turn started. The game's rule: a
-   * location used goes on cooldown until its side's next turn (LOCATION_ACTION_COOLDOWN, which the file does not
-   * write: the steps say it).
+   * location used goes on cooldown until its side's next turn. A file with `playDetails` says it itself
+   * (LOCATION_ACTION_COOLDOWN, `locks.ts`).
    */
   cooling?: ReadonlySet<number> | undefined;
+  /** The face-up secrets in their sheath by the file's tags (`locks.ts`); undefined in a file without `playDetails`. */
+  sheathed?: ReadonlySet<number> | undefined;
 }
 
 /** Keys of the objects that are no card of the file. */
