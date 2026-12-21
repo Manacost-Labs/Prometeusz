@@ -18,7 +18,7 @@ export class HandHover {
   private last = 0;
 
   update(state: SceneState, box: FrameBox, now: number, reduced: boolean, enabled: boolean): void {
-    if (!enabled || state.objects['cn:end']) {
+    if (!enabled || state.phase === 'End') {
       this.key = this.pose = null;
       this.amount = 0;
       this.moving = false;

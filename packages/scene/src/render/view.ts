@@ -110,7 +110,7 @@ class MarksLayer {
     // A number standing for the picture: positions of the marked objects, alpha and the frame size.
     let hash = vp.w * 7 + vp.h * 13 + Math.round(alpha * 100);
     for (const key in state.objects) {
-      const o = over?.key === key ? over : state.objects[key] as Obj;
+      const o = state.objects[key] as Obj;
       if (o.partner && o.kind === 'minion' && o.alpha > 0.01) {
         this.partners.push(o);
         hash = (hash * 31 + Math.round((o.x + o.lift) * 40) * 17 + Math.round(o.z * 40)) % 1_000_000_007;
@@ -555,7 +555,7 @@ export class SceneView {
     seen.clear();
     let weapons = false;
     for (const key in state.objects) {
-      const o = state.objects[key] as Obj;
+      const o = over?.key === key ? over : state.objects[key] as Obj;
       if (key === KEYS.corners) {
         if (face && !face.corners) continue;
         if (fixed) {
