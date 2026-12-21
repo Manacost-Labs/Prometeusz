@@ -8,7 +8,7 @@ import { gunzipSync } from 'node:zlib';
 import { parseReplay, type CnReplay, type CnStep } from '@hearthpulse/hpr';
 import { describe, expect, it } from 'vitest';
 import { sceneAt, type Timeline } from '../src/choreo.ts';
-import { deckState, cardTextRuns, costGemPosition, costTone, manaCenter, liveCardText, doorPoseInto, locationDoor, planarUv, premiumOr, SECRET_BIRTH_CLIP, SECRET_SHEATH_CLIPS, secretBirthInto, secretSheathInto, SHEATH_CLIPS, STD_CLIP_INSTANCES, type DoorPose } from '../src/constructed/actors.ts';
+import { deckState, cardTextRuns, costTone, manaCenter, liveCardText, doorPoseInto, locationDoor, planarUv, premiumOr, SECRET_BIRTH_CLIP, SECRET_SHEATH_CLIPS, secretBirthInto, secretSheathInto, SHEATH_CLIPS, STD_CLIP_INSTANCES, type DoorPose } from '../src/constructed/actors.ts';
 import { choreographConstructed, CN_MS, FATIGUE_HIT } from '../src/constructed/choreo.ts';
 import type { Clip } from '../src/screens/clips.ts';
 import { makeMaterial, MASK_UV2_WORLD, type MatDef, type TexRef } from '../src/render/materials.ts';
@@ -120,14 +120,6 @@ describe('a Constructed game on P2l\'s table', () => {
       expect(cnFxEvents(scenes.timeline(i), draw(value), i).find(e => e.effect === 'std.fatigue.death')).toBeDefined();
     }
     expect(scenes.contexts[3]?.fatigue).toBeUndefined();
-  });
-
-  it('covers the printed cost on a discounted BE_017 and on shorter premium renders', () => {
-    const [x, z] = costGemPosition(360, 546);
-    expect(x).toBeCloseTo(-0.645);
-    expect(z).toBeCloseTo(0.836);
-    expect(costGemPosition(512, 725)[1]).toBeCloseTo(1.01);
-    expect(costGemPosition(512, 715)[1]).toBeCloseTo(0.873);
   });
 
   it('centres both halves of a mana lock even with an offset pivot', () => {

@@ -2,12 +2,13 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { stdActor } from '../src/constructed/actors.ts';
+import { costGem, gemPicture } from '../src/constructed/cost-gem.ts';
 import type { Obj, ObjKind } from '../src/model.ts';
 import { createActor, GEM_CONDENSE, GEM_FIT, type ActorContext } from '../src/render/actors.ts';
 import { HALO, haloMask } from '../src/render/halo.ts';
 import type { Kit, Part } from '../src/render/kit.ts';
 import type { MatDef } from '../src/render/materials.ts';
-import { Digits, type BmFont } from '../src/render/numbers.ts';
+import { Digits, TONES, type BmFont } from '../src/render/numbers.ts';
 import { ChoiceActor } from '../src/screens/actors.ts';
 import { blank } from '../src/snapshot.ts';
 
@@ -129,5 +130,47 @@ describe('large numbers (audit 15)', () => {
     const [w2, h2] = size(mesh);
     expect(w2).toBeCloseTo(GEM_FIT);
     expect(h2 / h).toBeCloseTo(w2 / w / GEM_CONDENSE);
+  });
+});
+
+describe('a hand card whose cost has changed (audit 11)', () => {
+  const kit = { 'std:hand:minion': { parts: [gemPart('Card_Hand_Ally/RootObject/CostObject/Gem_Mana')], anchors: {} } };
+  const hand = (cost: number, render?: { width: number; height: number }): THREE.Object3D => {
+    const a = stdActor('hand', context(kit, render));
+    if (!a) throw new Error('no actor');
+    a.apply(obj('hand', { look: `MINION|NEUTRAL|COMMON|${String(cost)}||4` }));
+    a.root.updateMatrixWorld(true);
+    return a.root;
+  };
+  const gems = (root: THREE.Object3D): THREE.Mesh[] => meshes(root, (m) => m.name.endsWith('/Gem_Mana'));
+  const number = (root: THREE.Object3D): THREE.ShaderMaterial | undefined =>
+    meshes(root, (m) => (m.material as THREE.ShaderMaterial).uniforms.map?.value === digits.texture)[0]?.material as THREE.ShaderMaterial | undefined;
+
+  it("lies under the client's gem with the number in the game's colour; a printed cost stays the render's", () => {
+    expect(gems(hand(4))).toEqual([]);
+    expect(gems(hand(1))).toHaveLength(1);
+    expect(number(hand(1))?.uniforms.color?.value).toEqual(TONES.buffed);
+    expect(number(hand(7))?.uniforms.color?.value).toEqual(TONES.damaged);
+  });
+
+  it('covers the printed gem of a render of any height', () => {
+    for (const [render, type, premium, x, y] of [
+      [{ width: 360, height: 546 }, 'MINION', 0, 88, 176], [{ width: 512, height: 776 }, 'LOCATION', 1, 88, 181],
+      [{ width: 512, height: 725 }, 'MINION', 1, 79, 102], [{ width: 360, height: 480 }, 'SPELL', 1, 68, 69],
+      [{ width: 512, height: 715 }, 'MINION', 1, 73, 134], [{ width: 512, height: 716 }, 'MINION', 3, 80, 89],
+      [{ width: 512, height: 717 }, 'LOCATION', 3, 66, 78], [{ width: 404, height: 558 }, 'MINION', 1, 81, 108],
+    ] as const) expect(costGem(render.width, render.height, { type, premium })).toMatchObject({ x, y });
+    const [gem] = gems(hand(1, { width: 512, height: 725 }));
+    const box = new THREE.Box3().setFromObject(gem as THREE.Mesh);
+    const mid = box.getCenter(new THREE.Vector3());
+    const at = costGem(512, 725, { type: 'MINION' });
+    expect(mid.x).toBeCloseTo(((at.x - 256) * 2) / 512);
+    expect(box.max.x - box.min.x).toBeCloseTo((at.w * 2) / 512);
+  });
+
+  it("the preview's picture of the gem: its texture and the outline of the mesh on it", () => {
+    const pic = gemPicture(gemPart('x/Gem_Mana'));
+    expect(pic?.url).toBe('gem.webp');
+    expect(pic?.outline).toHaveLength(6);
   });
 });

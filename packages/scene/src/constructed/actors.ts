@@ -17,6 +17,7 @@ import { anisotropy } from '../render/quality.ts';
 import { meshes, ORDER, Words } from '../screens/actors.ts';
 import { eulerQuat, sample, type Clip } from '../screens/clips.ts';
 import type { WordsRect } from '../pack.ts';
+import { CostGem, gemOf, isManaGem } from './cost-gem.ts';
 import { crystalAt } from './mana.ts';
 import { STD } from './layout.ts';
 import { effectVisual, PlayEffect } from './play-effects.ts';
@@ -91,9 +92,6 @@ class StdHeroActor extends Actor {
 export function premiumOr(plain: StdTemplate, premium: StdTemplate, golden: boolean, has: (t: StdTemplate) => boolean): StdTemplate {
   return golden && has(premium) ? premium : plain;
 }
-
-/** A mana gem's mesh by its part's path: `ManaGem` of a hero power, a hand card, a crystal. */
-const isManaGem = (path: string): boolean => path.endsWith('/Gem_Mana');
 
 /** The hero power with its cost; a used one lies turned over (`Obj.roll`, the snapshot's); a golden one gold-framed. */
 class StdPowerActor extends Actor {
@@ -893,15 +891,6 @@ export function costTone(look: CardLook): keyof typeof TONES {
   return look.cost < look.baseCost ? 'buffed' : 'damaged';
 }
 
-// Centres of the printed mana gems, in pixels of the 512-wide Manacost frames.
-// Ordinary cards include a transparent margin above the illustration.
-export function costGemPosition(width: number, height: number): [number, number] {
-  const h = width && height ? 512 * height / width : 776;
-  const [x, y] = Math.abs(h - 776) < 2 ? [91, 174] : Math.abs(h - 715) < 2 ? [74, 134]
-    : Math.abs(h - 710) < 2 ? [78, 90] : [79, 104];
-  return [(x - 256) * CARD_W / 512, (h / 2 - y) * CARD_W / 512];
-}
-
 const NAME_FONT = '"Belwe Bd BT", "Belwe", Georgia, "Times New Roman", serif';
 const TEXT_FONT = '"Franklin Gothic Medium", "Franklin Gothic", "Arial Narrow", Arial, sans-serif';
 
@@ -1188,7 +1177,8 @@ class StdCardActor extends Actor {
   private nums: { cost: Num | null; attack: Num | null; health: Num | null } = { cost: null, attack: null, health: null };
   private extra: { dispose(): void }[] = [];
   private flat: { mesh: THREE.Mesh; mat: THREE.ShaderMaterial } | null = null;
-  private discount: { gem: THREE.Mesh; num: Num } | null = null;
+  /** The live cost over a render's printed one, made when a card's cost first differs. */
+  private costGem: CostGem | null = null;
   private glow: THREE.Mesh | null = null;
   private look: CardLook = readLook('');
   /** The text quad and what it shows: redrawn alone when the text's numbers change (spell damage, a counter). */
@@ -1412,7 +1402,7 @@ class StdCardActor extends Actor {
       this.form = id;
       this.make(f);
     }
-    if (this.discount) this.discount.gem.visible = false;
+    if (this.costGem) this.costGem.group.visible = false;
     if (f.kind !== 'flat') this.renderStats(o, null);
     if (f.kind === 'flat' && this.flat) {
       const u = this.flat.mat.uniforms.map;
@@ -1425,24 +1415,11 @@ class StdCardActor extends Actor {
       const tone = costTone(look);
       if (o.cardId && o.kind === 'hand' && tone !== 'plain') {
         // Full renders carry the printed cost. Keep changes in the replay visible over that gem.
-        if (!this.discount) {
-          const geo = new THREE.CircleGeometry(0.245, 6).rotateX(-Math.PI / 2);
-          const mat = new THREE.MeshBasicMaterial({ color: 0x16458b, transparent: true, side: THREE.DoubleSide });
-          const gem = new THREE.Mesh(geo, mat);
-          gem.renderOrder = 3_600_001;
-          const num = new Num(this.ctx.digits, this.fx.fade, 0.47, new THREE.Matrix4(), { fit: 0.4 });
-          num.mesh.renderOrder = 3_600_002;
-          gem.add(num.mesh);
-          this.body.add(gem);
-          this.owned.push(geo, mat, num);
-          this.discount = { gem, num };
+        const gem = this.costGem ??= this.makeCostGem(look.type);
+        if (gem) {
+          gem.group.visible = true;
+          gem.set(look.cost, TONES[tone], size, { type: look.type, premium: o.premium });
         }
-        const { gem, num } = this.discount;
-        gem.visible = true;
-        const [x, z] = costGemPosition(size?.width ?? 0, size?.height ?? 0);
-        gem.position.set(x, 0.03, z);
-        (gem.material as THREE.Material).opacity = this.fx.fade.value;
-        num.set(String(look.cost), TONES[tone], true);
       }
     }
     if (f.kind === 'std') {
@@ -1470,6 +1447,16 @@ class StdCardActor extends Actor {
       }
     }
     if (this.glow) this.glow.visible = glowOn;
+  }
+
+  private makeCostGem(type: string): CostGem | null {
+    const name = handTemplate(type, false);
+    const part = gemOf(name ? this.template(name) : undefined);
+    if (!part) return null;
+    const gem = new CostGem(part, this.ctx, this.fx);
+    this.body.add(gem.group);
+    this.owned.push(gem);
+    return gem;
   }
 
   override dispose(): void {
