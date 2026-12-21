@@ -39,6 +39,45 @@ const resources = () => ({
 afterEach(() => { vi.unstubAllGlobals(); });
 
 describe('load only the selected skin', () => {
+  it('reuses live board geometry, animated corners and the frame for a viewer surface', async () => {
+    const surface = { ...board, nodes: [...board.nodes, { ...node('Board/Frame'), mesh: 'no-download' }] };
+    const fetch = stubSkin({ version: 1, surfaceOnly: true, boards: { combat: surface, tavern: surface }, ...pool });
+    const geo = new THREE.BufferGeometry();
+    const freed = vi.fn();
+    geo.addEventListener('dispose', freed);
+    const part = { name: 'Table/PlaySurface1', geometry: geo, matrix: new THREE.Matrix4().makeTranslation(3, 0, 0),
+      order: 3, mats: [], portrait: null };
+    const ctx = { ...resources(), live: { combat: [part], tavern: [part] } };
+    const model = await loadBoard({ ...skin, viewer: true }, ctx);
+    for (const phase of [model.combat, model.tavern]) {
+      expect(phase?.corners).toBe(true);
+      expect(phase?.keep('Board/Frame')).toBe(true);
+      expect(phase?.keep(part.name)).toBe(false);
+      expect(phase?.group.children).toHaveLength(1);
+      const mesh = phase?.group.children[0];
+      if (!(mesh instanceof THREE.Mesh)) throw new Error('board has no mesh');
+      expect(mesh.geometry).toBe(geo);
+      expect(mesh.matrix.elements[12]).toBe(3);
+    }
+    expect(fetch).toHaveBeenCalledOnce();
+    expect(ctx.texture).toHaveBeenCalledOnce();
+    model.dispose();
+    expect(ctx.free).toHaveBeenCalledOnce();
+    expect(freed).not.toHaveBeenCalled();
+    geo.dispose();
+  });
+
+  it('rejects incomplete viewer surfaces before any downloads of meshes or images', async () => {
+    const fetch = stubSkin({ version: 1, surfaceOnly: true, boards: { combat: board, tavern: board }, ...pool });
+    const part = { name: 'Table/PlaySurface2', geometry: new THREE.BufferGeometry(), matrix: new THREE.Matrix4(),
+      order: 1, mats: [], portrait: null };
+    const ctx = { ...resources(), live: { combat: [part], tavern: [part] } };
+    await expect(loadBoard({ ...skin, viewer: true }, ctx)).rejects.toThrow('Incomplete table surface');
+    expect(fetch).toHaveBeenCalledOnce();
+    expect(ctx.texture).not.toHaveBeenCalled();
+    part.geometry.dispose();
+  });
+
   it('uses the pack material slots, keeps the wrapper for a combat-only board, and frees every owned resource', async () => {
     const fetch = stubSkin({ version: 1, boards: { combat: board }, ...pool });
     const ctx = resources();

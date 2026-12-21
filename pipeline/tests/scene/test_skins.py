@@ -1,13 +1,66 @@
 """Small synthetic packs only. No client, new game assets or network access required."""
 
 import gzip
+import hashlib
 import json
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from PIL import Image
 
 from hp_assets.scene import skins
+
+
+def test_original_table_styles_are_optional_local_and_reproducible(tmp_path):
+    pack = make_pack(tmp_path)
+    original = {f.name: f.read_bytes() for f in pack.iterdir()}
+    out = tmp_path / "look"
+    assert skins.main(["--pack", str(pack), "--out", str(out), "--table-styles"]) == 0
+    result = json.loads((out / "manifest.json").read_bytes())
+    catalog = result["scene"]["boardSkins"]
+    assert len(catalog) == 3
+    images = {}
+    for row in catalog:
+        assert row["viewer"] and "dbfId" not in row and row["name"]["en"] and row["name"]["ru"]
+        doc = json.loads((out / row["file"]).read_bytes())
+        assert set(doc["boards"]) == {"combat", "tavern"}
+        # Both phases use the original mesh positions. The new materials never replace UI elements.
+        materials = {m["id"]: m for m in doc["materials"]}
+        textures = {t["id"]: t for t in doc["textures"]}
+        for board in doc["boards"].values():
+            surface, corner = board["nodes"]
+            assert surface["mesh"] == "surface" and corner["mats"] == ["unused"]
+            mat = materials[surface["mats"][0]]
+            entry = textures[mat["tex"]["_MainTex"]["tex"]]
+            assert entry["file"].startswith("scene/skins/")
+            file = out / entry["file"]
+            payload = file.read_bytes()
+            assert len(payload) < 120_000
+            assert entry["sha256"] == hashlib.sha256(payload).hexdigest()
+            with Image.open(file) as opened:
+                assert opened.format == "WEBP" and opened.size == (1024, 512)
+                assert all(hi - lo > 32 for lo, hi in opened.getextrema())
+            images[entry["sha256"]] = entry["file"]
+    assert len(images) == 6
+    assert not list(out.rglob("*.bin"))
+    assert {f.name: f.read_bytes() for f in pack.iterdir()} == original
+    alternate = tmp_path / "combined"
+    both = skins.overlay(pack, alternate, scenery=True, table_styles=True)
+    assert both["scene"]["boardSkins"][1:] == catalog
+    for digest, path in images.items():
+        assert hashlib.sha256((alternate / path).read_bytes()).hexdigest() == digest
+
+
+def test_generated_tables_reject_missing_play_surfaces(tmp_path):
+    pack = make_pack(tmp_path)
+    path = pack / "scene.json"
+    scene = json.loads(path.read_bytes())
+    scene["boards"]["combat"]["nodes"][0]["path"] = "Board/Corners/Right2"
+    path.write_text(json.dumps(scene))
+    with pytest.raises(skins.SceneError, match=r"combat.*surface"):
+        skins.overlay(pack, tmp_path / "out", table_styles=True)
+    assert not (tmp_path / "out" / "manifest.json").exists()
 
 
 def make_pack(root: Path) -> Path:

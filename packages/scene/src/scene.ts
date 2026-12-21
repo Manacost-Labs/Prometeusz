@@ -1271,7 +1271,7 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
     const missingBoard = board === boards[0]?.id && typeof summary?.boardSkinId === 'number' && summary.boardSkinId > 1;
     appearance = new Appearance(boards, bartenders, { board, bartender, combats, missingBoard }, o.lang, {
       loadBoard: (entry, current) => loadBoard(entry, {
-        base: pack.base, ...(kit.section && { section: kit.section }), compact: view.compactGpu === true,
+        base: pack.base, live: kit.boards, ...(kit.section && { section: kit.section }), compact: view.compactGpu === true,
         current, free: freeTexture,
         texture: async (ref) => {
           const t = prepare(await decodeCard(ref.url), ref.clamp);

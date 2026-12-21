@@ -4,8 +4,9 @@ import type { BoardOption } from '../appearance.ts';
 import { fetchBuffer, fetchBytes, fetchText } from '../fetch.ts';
 import { inPack } from '../pack.ts';
 import { meshGeometry } from './buffers.ts';
+import type { Kit, Part } from './kit.ts';
 import type { TexRef } from './materials.ts';
-import { combatPose, parts, sectionMaterials, type SecInstance, type SecScene } from './section.ts';
+import { combatPose, parts, sectionMaterials, type Loaded, type SecInstance, type SecScene } from './section.ts';
 import { boardGroup } from './view.ts';
 import { boardAmbient } from './lighting.ts';
 
@@ -24,11 +25,13 @@ export interface BoardModel {
 }
 interface SkinFile extends Pick<SecScene, 'meshes' | 'materials' | 'textures'> {
   version: 1;
+  surfaceOnly?: boolean;
   boards: { combat: SecInstance; tavern?: SecInstance };
 }
 interface Resources {
   base: string;
   section?: SecScene;
+  live?: Kit['boards'];
   compact: boolean;
   current: () => boolean;
   texture(ref: TexRef): Promise<THREE.Texture>;
@@ -50,6 +53,20 @@ function stormwind(section: SecScene | undefined, compact: boolean): SecInstance
 }
 
 const keepSurfaceFrame = (name: string): boolean => !/\/PlaySurface\d+$/.test(name);
+
+// A custom play mat can borrow the live board. Nothing in the pack can change those meshes or their placement.
+function playMat(board: SecInstance, loaded: Loaded, live: readonly Part[]): Part[] {
+  const slots = new Map(board.nodes.filter((n) => n.visible && !keepSurfaceFrame(n.path)).map((n) => [n.path, n.mats]));
+  const table = live.filter((p) => !keepSurfaceFrame(p.name));
+  if (!table.length || slots.size !== table.length) throw new Error('Incomplete table surface');
+  return table.map((part) => {
+    const ids = slots.get(part.name);
+    const mat = ids?.length === 1 && ids[0] && loaded.material(ids[0]);
+    if (!mat || !mat.tex._MainTex) throw new Error('Incomplete table surface');
+    return { ...part, mats: [mat] };
+  });
+}
+
 function keepWrapper(group: THREE.Group): BoardFace['keep'] {
   const has = (pattern: RegExp): boolean => group.children.some((m) => pattern.test(m.name));
   const table = !has(/\/TableTop$/);
@@ -80,6 +97,8 @@ export async function loadBoard(entry: BoardOption, r: Resources): Promise<Board
   if (!pool || (!preset && skin?.version !== 1)) throw new Error('Unknown board format');
   const boards: Partial<Record<Phase, SecInstance>> = skin?.boards ?? { combat: stormwind(r.section, r.compact) };
   const phases: Phase[] = boards.tavern ? ['combat', 'tavern'] : ['combat'];
+  const table = entry.viewer && skin?.surfaceOnly === true ? r.live : undefined;
+  if (table && !boards.tavern) throw new Error('Incomplete table surface');
   const geometries = new Map<string, THREE.BufferGeometry>();
   const textures = new Map<string, THREE.Texture>();
   const materials: THREE.Material[] = [];
@@ -98,7 +117,8 @@ export async function loadBoard(entry: BoardOption, r: Resources): Promise<Board
       if (!inst?.nodes.length || inst.nodes.length > 1024 || inst.transforms.length > 8192) throw new Error('Invalid board');
       for (const n of inst.nodes) {
         if (!n.visible || n.path.endsWith('/Bacon_Leaderboard_Frame_glow')) continue;
-        ids.add(n.mesh);
+        if (table && keepSurfaceFrame(n.path)) continue;
+        if (!table) ids.add(n.mesh);
         for (const id of n.mats) if (id) matIds.add(id);
       }
     }
@@ -120,6 +140,7 @@ export async function loadBoard(entry: BoardOption, r: Resources): Promise<Board
     const loaded = { geometry: (id: string) => geometries.get(id), material: (id: string) => defs.get(id) };
     const placed = phases.map((phase) => {
       const board = boards[phase] as SecInstance;
+      if (table) return playMat(board, loaded, table[phase]);
       return parts(board, loaded, { keepRoot: true, ...(phase === 'combat' && !preset && { poses: combatPose(board) }) });
     });
     const wanted = new Map<string, TexRef>();
@@ -143,7 +164,7 @@ export async function loadBoard(entry: BoardOption, r: Resources): Promise<Board
       }
       return {
         group, ambient: boardAmbient(boards[phases[i] as Phase]),
-        keep: preset ? keepSurfaceFrame : keepWrapper(group), corners: preset && r.compact,
+        keep: preset || table ? keepSurfaceFrame : keepWrapper(group), corners: !!table || (preset && r.compact),
       };
     });
     const combat = faces[0] as BoardFace;

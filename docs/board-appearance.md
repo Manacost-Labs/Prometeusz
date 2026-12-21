@@ -13,6 +13,9 @@ the picker. Each Auto option restores the recording's choice. Constructed replay
   preset keeps both original Battlegrounds surfaces and changes the scenery. Neither preset has a game id.
 - Extra desktop skins in `manifest.scene.boardSkins` load on demand. A combat skin without a tavern uses the
   original tavern. A manual selection takes precedence over subsequent round changes.
+- The viewer also offers Mariner's compass, Star atlas and Amber orchard. Each has a brighter tavern and a
+  darker combat surface. These are original viewer designs with no game id. Automatic selection never substitutes
+  them for a missing recording. The same geometry, corner animations and frame stay in use when a surface changes.
 - Bartenders come from the local `cards.json` and art inventory. The portrait uses the existing bartender actor.
   This changes neither audio nor the bartender's rig. When a recorded id is missing the viewer keeps Bob.
 - The player uses the hardware hints available in the browser. At most four logical cores, at most 4 GiB
@@ -76,14 +79,21 @@ Set-Location pipeline
 uv sync --frozen --no-install-project
 $pack = 'D:\Hearthpulse\hs-assets\37.2.2.260747'
 $out = 'D:\Hearthpulse\reports\beta-20261221\skins-preview\local-overlay'
-.\.venv\Scripts\python.exe -m hp_assets.scene.skins --pack $pack --out $out --scenery
+.\.venv\Scripts\python.exe -m hp_assets.scene.skins --pack $pack --out $out --scenery --table-styles
 ```
 
 For extra native skins, supply a local client source of the same build explicitly via `--game`. Close the game and
 launcher first. The command reads the desktop prefab names and ids together from the DBF, then uses the existing
 scene exporter with a single indexing job. Repeat `--skin` to limit the export to specific confirmed rows, or leave
 it out to export every extra desktop board. The command rejects an unknown id or mismatched build. It may also
-include `--scenery`. Use a new destination for every run. Its sibling ending in `-work` is the exporter's cache.
+include `--scenery`, `--table-styles` or both. Use a new destination for every run. Its sibling ending in `-work`
+is the exporter's cache.
+
+`--table-styles` generates six 1024 × 512 WebP textures from geometry and colour functions on the build machine.
+It reads only the source manifest and scene description. A viewer surface uses `surfaceOnly: true` in the board
+document. On selection the player requests the document and its two textures. The variant includes descriptions
+of both full boards for older players that load it as an ordinary version 1 document. The scene must supply
+the same named surface parts in both cases. If a part is missing the current board stays on screen.
 
 ```powershell
 .\.venv\Scripts\python.exe -m hp_assets.scene.skins --pack $pack --out "$out-native" --game $localSource --skin 4 --skin 46 --scenery

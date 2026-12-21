@@ -11,6 +11,7 @@ from hp_assets.census import load_index
 from hp_assets.manifest import manifest_bytes, sha256_hex, write_if_changed, write_manifest
 from hp_assets.scene.build import SceneBuilder, SceneError, client_unity
 from hp_assets.scene.export import MissingObject
+from hp_assets.scene.table_styles import HEIGHT, STYLES, WIDTH, table_bytes
 
 DEFAULT = "Default_C_Board"
 TAVERN = "Default_1T_Board"
@@ -152,27 +153,67 @@ def local_scenery(scene: dict, out: Path) -> dict:
             "nodes": surface + decor,
             "behaviours": [b for b in original.get("behaviours", []) if (b.get("fields") or {}).get("m_AmbientColor")],
         }
+    entry = {"prefab": "Viewer_StormwindScenery", "viewer": True,
+             "name": {"en": "Stormwind surroundings", "ru": "Окрестности Штормграда"}}
+    return save_skin(out, "surroundings", entry, boards, board_pool(scene, boards))
+
+
+def board_pool(scene: dict, boards: dict) -> dict:
+    """Include just the mesh, texture and material descriptions the selected boards use."""
     nodes = [n for board in boards.values() for n in board["nodes"]]
     meshes = {n["mesh"] for n in nodes}
     materials = {m for n in nodes for m in n["mats"] if m}
     defs = [m for m in scene["materials"] if m["id"] in materials]
     textures = {slot["tex"] for m in defs for slot in m["tex"].values() if slot}
-    pool = {
+    return {
         "meshes": [m for m in scene["meshes"] if m["id"] in meshes], "materials": defs,
         "textures": [t for t in scene["textures"] if t["id"] in textures],
     }
-    entry = {"prefab": "Viewer_StormwindScenery", "viewer": True,
-             "name": {"en": "Stormwind surroundings", "ru": "Окрестности Штормграда"}}
-    return save_skin(out, "surroundings", entry, boards, pool)
+
+
+def table_style(scene: dict, out: Path, style: str) -> dict:
+    """A complete version 1 document for earlier viewers. Current viewers reuse the live table and its rigs."""
+    boards = {}
+    materials, textures = [], []
+    for phase in ("combat", "tavern"):
+        original = scene["boards"][phase]
+        transforms, nodes = visible_branch(original, [n for n in original["nodes"] if n.get("visible")])
+        surfaces = [node for node in nodes if re.search(r"/PlaySurface\d+$", node["path"])]
+        if not surfaces or any(len(n["mats"]) != 1 for n in surfaces):
+            raise SceneError(f"No usable {phase} play surface in the source pack")
+        key = f"Viewer_{style}_{phase}"
+        for node in surfaces:
+            node["mats"] = [key]
+        boards[phase] = {
+            "transforms": transforms, "nodes": nodes,
+            "behaviours": [b for b in original.get("behaviours", []) if (b.get("fields") or {}).get("m_AmbientColor")],
+        }
+        data = table_bytes(style, phase)
+        path = f"scene/skins/{style}/{phase}.webp"
+        write_if_changed(out / path, data)
+        textures.append({
+            "id": key, "file": path, "name": key, "sha256": sha256_hex(data), "quality": 90,
+            "w": WIDTH, "h": HEIGHT, "wrap": [1, 1], "source": f"derived:{style}.{phase}",
+        })
+        materials.append({
+            "id": key, "name": key, "shader": "Hero/Diffuse/Diffuse", "queue": 2000, "floats": {}, "colors": {},
+            "tex": {"_MainTex": {"tex": key, "scale": [1, 1], "offset": [0, 0]}},
+        })
+    pool = board_pool(scene, boards)
+    pool["materials"].extend(materials)
+    pool["textures"].extend(textures)
+    english, russian = STYLES[style]
+    entry = {"prefab": f"Viewer_{style}", "viewer": True, "name": {"en": english, "ru": russian}}
+    return save_skin(out, style, entry, boards, {**pool, "surfaceOnly": True})
 
 
 def overlay(pack: Path, out: Path, *, game: Path | None = None, wanted: set[int] | None = None,
-            scenery: bool = False, guard=hs.no_guard) -> dict:
+            scenery: bool = False, table_styles: bool = False, guard=hs.no_guard) -> dict:
     pack, out = pack.resolve(), out.resolve()
     if out.is_relative_to(pack) or pack.is_relative_to(out) or (out.exists() and any(out.iterdir())):
         raise SceneError("Use a fresh output directory separate from the source pack")
-    if not game and (wanted or not scenery):
-        raise SceneError("Use --scenery for pack-only input, --game for additional DBF boards")
+    if not game and (wanted or not (scenery or table_styles)):
+        raise SceneError("Use --scenery or --table-styles for pack-only input, --game for additional DBF boards")
     manifest = read_file(pack, "manifest.json")
     section = manifest["scene"]
     if section.get("boardSkins"):
@@ -192,8 +233,12 @@ def overlay(pack: Path, out: Path, *, game: Path | None = None, wanted: set[int]
             if original.is_file():
                 write_if_changed(cache / source, original.read_bytes())
         catalog.extend(native_boards(client, out, cache, wanted or set(), guard))
-    if scenery:
-        catalog.append(local_scenery(read_file(pack, section["file"]), out))
+    if scenery or table_styles:
+        scene = read_file(pack, section["file"])
+        if scenery:
+            catalog.append(local_scenery(scene, out))
+        if table_styles:
+            catalog.extend(table_style(scene, out, style) for style in STYLES)
     if section.get("layout"):
         light = read_file(pack, section["layout"]["file"]).get("light")
         if light:
@@ -208,6 +253,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--pack", type=Path, required=True, help="existing build directory containing manifest.json")
     parser.add_argument("--out", type=Path, required=True, help="fresh overlay directory outside the pack")
     parser.add_argument("--scenery", action="store_true", help="add the scenery preset from the pack alone")
+    parser.add_argument("--table-styles", action="store_true", help="add three original viewer table surfaces")
     parser.add_argument("--game", type=Path, help="explicit local source of the same build, for native board skins")
     parser.add_argument("--skin", type=int, action="append", help="include only this DBF id (repeatable, default all)")
     hs.add_lock_timeout(parser)
@@ -218,7 +264,7 @@ def main(argv: list[str] | None = None) -> int:
         guard(force=True)
         with hs.step_lock(args.lock_timeout):
             result = overlay(args.pack, args.out, game=args.game, wanted=set(args.skin or []),
-                             scenery=args.scenery, guard=guard)
+                             scenery=args.scenery, table_styles=args.table_styles, guard=guard)
     except hs.ClientRunning as error:
         print(error, file=sys.stderr)
         return hs.EXIT_CLIENT_RUNNING
