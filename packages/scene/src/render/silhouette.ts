@@ -70,7 +70,7 @@ function sample(t: Target, u: number, v: number): number {
 const byte = (v: number): number => Math.round(Math.min(Math.max(v, 0), 1) * 255) / 255;
 
 /** A triangle on the plane: x along its uv0's u, z along its v, in root units from its centre. */
-type Tri = [number, number, number, number, number, number];
+export type Tri = [number, number, number, number, number, number];
 
 /**
  * The triangles of the silhouette's renderers on the outline's plane (`Highlight_Card_Plane`, its matrix relative to
@@ -136,6 +136,22 @@ function rasterize(t: Target, tris: readonly Tri[], half: number, value: number)
   }
 }
 
+/** A card's picture as a silhouette: its opaque pixels, the first row at the top (+z), and its box on the plane. */
+export interface Picture { w: number; h: number; opaque: (i: number, j: number) => boolean; x: number; z: number; width: number; height: number }
+
+/** `rasterize` for a picture: pixels whose centre falls on an opaque one. */
+function stamp(t: Target, p: Picture, half: number, value: number): void {
+  const unit = (2 * half) / t.w;
+  for (let j = 0; j < t.h; j++) {
+    const row = Math.floor((0.5 - ((j + 0.5 - t.h / 2) * unit - p.z) / p.height) * p.h);
+    if (row < 0 || row >= p.h) continue;
+    for (let i = 0; i < t.w; i++) {
+      const column = Math.floor((((i + 0.5 - t.w / 2) * unit - p.x) / p.width + 0.5) * p.w);
+      if (column >= 0 && column < p.w && p.opaque(column, row)) t.v[j * t.w + i] = value;
+    }
+  }
+}
+
 /** Project opaque card meshes straight down into one channel of the shared shadow texture. The outline
  * plane looks along -X/-Z, so turn it around to keep the actor's +X/+Z in table space. */
 export function shadowChannel(parts: readonly Part[], pixels: Uint8Array, channel: number, size: number, half: number): boolean {
@@ -153,19 +169,20 @@ function taps(t: Target, u: number, v: number, ox: number, oy: number): number {
 }
 
 /**
- * The mask of the outline: `tris` the silhouette's triangles around the plane's centre (`projected`), `half` the
+ * The mask of the outline: `shape` the silhouette's triangles around the plane's centre (`projected`) or a card's picture, `half` the
  * plane's half size (its orthographic half height), `renderSize` and `clipSize` the HighlightRender's (1 by default).
  * Values 0..1 row by row, v (+z) growing with the row.
  */
 export function silhouetteMask(
-  tris: readonly Tri[], half: number, renderSize = 1, clipSize = 1, size = SILHOUETTE_SIZE, steps: readonly SilhouetteStep[] = SILHOUETTE_STEPS,
+  shape: readonly Tri[] | Picture, half: number, renderSize = 1, clipSize = 1, size = SILHOUETTE_SIZE, steps: readonly SilhouetteStep[] = SILHOUETTE_STEPS,
 ): Float32Array {
   const slots: Partial<Record<Slot | 'mask', Target>> = {};
   for (const s of steps) {
     const into = target(size, s.scale);
     if ('draw' in s) {
       const h = half + (s.ortho ?? 0) * renderSize + (s.clip ?? 0) * clipSize;
-      rasterize(into, tris, h, s.draw);
+      if ('opaque' in shape) stamp(into, shape, h, s.draw);
+      else rasterize(into, shape, h, s.draw);
     } else {
       const main = slots[s.main];
       const blend = s.blend ? slots[s.blend] : undefined;

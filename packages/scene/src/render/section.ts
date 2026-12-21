@@ -59,7 +59,9 @@ export interface SecScene {
   cardBack?: { fields?: Record<string, unknown> };
 }
 interface FsmAction { action: string; enabled: boolean; params: Record<string, unknown> }
-export interface FsmDoc { fsms: Record<string, { states: { name: string; actions: FsmAction[] }[] } | undefined> }
+export interface FsmDoc {
+  fsms: Record<string, { states: { name: string; actions: FsmAction[] }[]; global?: { event: string; to: string }[] } | undefined>;
+}
 
 /**
  * A node's pose in place of its prefab one, in its parent's space; a field left out keeps the prefab's. The form of an
@@ -89,10 +91,15 @@ export function hierarchy(inst: SecInstance, keepRoot: boolean, poses: Readonly<
   return out;
 }
 
-/** A spell's idle pose from its FSM: the scale its birth state tweens each node to and the nodes it shows. */
-export function spellPose(spell: SecInstance, fsm: FsmDoc | null): { poses: Record<string, Pose>; show: Set<string> } {
+/**
+ * A spell's idle pose from its FSM: the scale its birth state tweens each node to and the nodes it shows; `alpha`, the
+ * opacity the state its `Birth` event leads to fades a node to (`iTweenFadeTo`: the material's `_Color` alpha, 0 in the
+ * silence's own material).
+ */
+export function spellPose(spell: SecInstance, fsm: FsmDoc | null): { poses: Record<string, Pose>; show: Set<string>; alpha: Record<string, number> } {
   const poses: Record<string, Pose> = {};
   const show = new Set<string>();
+  const alpha: Record<string, number> = {};
   const doc = spell.fsm?.[0] !== undefined ? fsm?.fsms[spell.fsm[0]] : undefined;
   const birth = doc?.states.find((s) => s.actions.some((a) => a.action === 'iTweenScaleTo' && a.enabled));
   for (const a of birth?.actions ?? []) {
@@ -105,7 +112,12 @@ export function spellPose(spell: SecInstance, fsm: FsmDoc | null): { poses: Reco
     if ((a.action === 'SetVisibility' || a.action === 'ActivateGameObject')
       && (a.params.visible === true || a.params.activate === true)) show.add(node.slice(node.lastIndexOf('/') + 1));
   }
-  return { poses, show };
+  const born = doc?.global?.find((g) => g.event === 'Birth')?.to;
+  for (const a of doc?.states.find((s) => s.name === born)?.actions ?? []) {
+    const node = (a.params.gameObject as { node?: string } | undefined)?.node;
+    if (a.enabled && a.action === 'iTweenFadeToAction' && node && typeof a.params.m_Alpha === 'number') alpha[node] = a.params.m_Alpha;
+  }
+  return { poses, show, alpha };
 }
 
 function name(path: string): string {
@@ -161,6 +173,8 @@ export interface PlaceOptions {
   /** Hidden nodes too: the actor switches them itself (the leaderboard tile's icons, the badge's stars). */
   all?: boolean;
   show?: ReadonlySet<string>;
+  /** The `_Color` alpha of the materials of a node (its path), in place of the prefab's (`spellPose`). */
+  alpha?: Readonly<Record<string, number>>;
   skip?: readonly string[];
   only?: readonly string[];
   golden?: boolean;
@@ -179,7 +193,7 @@ export interface PlaceOptions {
 const BACK_PLATES: Readonly<Record<string, 'L' | 'O'>> = { HeroBackPlate_opponent: 'O', HeroBackPlate_player: 'L' };
 
 export function parts(inst: SecInstance, loaded: Loaded, o: PlaceOptions = {}): Part[] {
-  const mats = hierarchy(inst, o.keepRoot ?? false, o.poses);
+  const placed = hierarchy(inst, o.keepRoot ?? false, o.poses);
   const portrait = o.portrait ?? portraitOf(inst);
   const off = Object.entries(o.poses ?? {}).filter(([, pose]) => pose.active === false).map(([path]) => path);
   const out: Part[] = [];
@@ -191,14 +205,19 @@ export function parts(inst: SecInstance, loaded: Loaded, o: PlaceOptions = {}): 
     if (o.skip?.some((s) => n.path.includes(s))) return;
     if (o.only && !o.only.includes(short)) return;
     const geometry = loaded.geometry(n.mesh);
-    const at = mats[n.t];
+    const at = placed[n.t];
     if (!geometry || !at) return;
     const ids = o.golden && n.premium ? n.mats.map((m, k) => n.premium?.[k] ?? m) : n.mats;
     const defs = ids.map((id) => (id ? loaded.material(id) : undefined));
     if (defs.some((d) => d === undefined)) return;
+    const alpha = o.alpha?.[n.path];
+    const mats = alpha === undefined ? defs as MatDef[] : (defs as MatDef[]).map((d) => {
+      const [r = 1, g = 1, b = 1] = d.colors._Color ?? [];
+      return { ...d, colors: { ...d.colors, _Color: [r, g, b, alpha] } };
+    });
     const matrix = o.base ? o.base.clone().multiply(at) : at;
     out.push({
-      name: n.path, geometry, matrix, mats: defs as MatDef[],
+      name: n.path, geometry, matrix, mats,
       portrait: portrait && portrait.node === n.path ? portrait.index : null, order: i,
     });
   });
@@ -222,6 +241,34 @@ export function anchors(inst: SecInstance, names: Readonly<Record<string, string
     for (const [key, suffix] of Object.entries(names)) if (t.path.endsWith(suffix)) out[key] = m;
   });
   return out;
+}
+
+/** The client's screen categories in a `TransformOverride` (`m_screenCategory`). */
+const SCREEN_PC = 4;
+const SCREEN_PHONE = 1;
+
+/**
+ * What moves the `armor` template from its own root to a hero's `ArmorSpellBone` (relative to the hero): the bone's
+ * place for the client's screen, a PC's or a phone's, by its `TransformOverride`. A phone's shield stands
+ * clear of the health drop; `Hero_Armor`'s root is a PC's bone of the Battlegrounds hero times the hero root's 1.11. Null without the data: the shield stays at its root.
+ */
+export function armorShift(section: SecScene | null | undefined, actor: string, phone: boolean): THREE.Matrix4 | null {
+  const hero = section?.actors[actor];
+  const armor = section?.spells['hero.armor'];
+  const root = armor ? hierarchy(armor, true)[0] : undefined;
+  const bone = hero?.transforms.findIndex((t) => t.path.endsWith('/ArmorSpellBone')) ?? -1;
+  if (!hero || !root || bone < 0) return null;
+  const f = hero.behaviours?.find((b) => b.class === 'TransformOverride' && b.path === hero.transforms[bone]?.path)?.fields;
+  const i = Array.isArray(f?.m_screenCategory) ? f.m_screenCategory.indexOf(phone ? SCREEN_PHONE : SCREEN_PC) : -1;
+  type Xyz = { x: number; y: number; z: number };
+  const p = (f?.m_localPosition as Xyz[] | undefined)?.[i];
+  const s = (f?.m_localScale as Xyz[] | undefined)?.[i];
+  if (!p || !s) return null;
+  // Without the hero root's 1.11, as the hero's own parts: the zone's scale takes its place.
+  const parent = hierarchy(hero, false)[hero.transforms[bone]?.parent ?? 0]?.clone();
+  if (!parent) return null;
+  const at = new THREE.Matrix4().compose(new THREE.Vector3(p.x, p.y, p.z), new THREE.Quaternion(), new THREE.Vector3(s.x, s.y, s.z));
+  return parent.multiply(at).multiply(root.clone().invert());
 }
 
 const STAT_TEXTS = { AttackUberText: '/AttackUberText', HealthUberText: '/HealthUberText', CostUberText: '/CostUberText' };
@@ -277,7 +324,7 @@ const SPELLS: { name: TemplateName; key: string; skip?: string[]; only?: string[
 
 function spellTemplate(spec: (typeof SPELLS)[number], spell: SecInstance, fsm: FsmDoc | null, loaded: Loaded): Template {
   const pose = spellPose(spell, fsm);
-  const opts: PlaceOptions = { keepRoot: true, poses: pose.poses, show: pose.show };
+  const opts: PlaceOptions = { keepRoot: true, poses: pose.poses, show: pose.show, alpha: pose.alpha };
   if (spec.skip) opts.skip = spec.skip;
   if (spec.only) {
     opts.only = spec.only;
@@ -296,9 +343,9 @@ function spellTemplate(spec: (typeof SPELLS)[number], spell: SecInstance, fsm: F
  */
 export const UBER_EM = 0.001;
 
-/** The `UberText` under a spell (its first one) as a label relative to the spell's root; null without one. */
-function uberLabel(inst: SecInstance): UberLabel | null {
-  const b = inst.behaviours?.find((x) => x.class === 'UberText' && x.fields);
+/** The `UberText` under a prefab (its first one, or the one whose path ends with `end`) relative to its root; null without one. */
+function uberLabel(inst: SecInstance, end = ''): UberLabel | null {
+  const b = inst.behaviours?.find((x) => x.class === 'UberText' && x.fields && x.path.endsWith(end));
   const f = b?.fields;
   const i = b ? inst.transforms.findIndex((t) => t.path === b.path) : -1;
   const at = hierarchy(inst, false)[i];
@@ -432,7 +479,7 @@ const RECIPES: Record<Exclude<TemplateName, 'screens'>, (s: SecScene, loaded: Lo
     return list.some(p => p.portrait !== null && p.mats[p.portrait]) ? { parts: list, anchors: {} } : null;
   },
   // The standard game (P4t): only a Constructed replay of a pack with P2l's table asks for these.
-  ...stdRecipes({ parts, anchors, hierarchy, spellPose }),
+  ...stdRecipes({ parts, anchors, hierarchy, spellPose, uberLabel }),
 };
 
 function button(s: SecScene, l: Loaded): Template | null {

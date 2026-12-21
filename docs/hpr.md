@@ -57,6 +57,10 @@ side's minions from card data) and a hand card `script1` / `script2` (a card's p
 `playDetails` (a boolean, else left out) likewise: `true` when the events carry a face-up secret's `EXHAUSTED` and
 `SECRET_LOCKED` and a location's `LOCATION_ACTION_COOLDOWN` (a tag an `E` line leaves out is 0). They are read from the
 changes (`show` and `tag`), no field of `CnCard`: the scene's `constructed/locks.ts`. A card back never has them.
+It also says that `P n t` and `U n t` name what was aimed at and that the events carry both players' `FATIGUE`
+(`V L|O FATIGUE v`, the damage of the player's last draw from an empty deck). A play's `frame.target` keeps the card it
+was when aimed at (`cardId`, `type`: a minion the step turned into another names itself there), its stats are those
+after the step, as an attack's. A `-` or a card back gives no `target`.
 
 Also typed, for the end screen (Hearthpulse, since 2026-12-21): `arena`, an Arena run's score before and after the game
 (`winsBefore`, `lossesBefore`, `winsAfter`, `lossesAfter`: 0-12 wins, 0-5 losses, at most one more in all, the rule of the

@@ -185,8 +185,9 @@ export interface ReplayHeaderJson {
     finishers?: { turn: number; id: number }[] | null;
     /**
      * Constructed: the events carry a face-up secret's `EXHAUSTED` and `SECRET_LOCKED` and a location's
-     * `LOCATION_ACTION_COOLDOWN` (Hearthpulse, written since 2026-12-21), read from the changes: one an `E` line leaves
-     * out is 0. Absent in an older file, which cannot tell. A value of another form is left out.
+     * `LOCATION_ACTION_COOLDOWN`, read from the changes (one an `E` line leaves out is 0), what a play or a use was aimed
+     * at (`CnFrame.target`) and both players' `FATIGUE` (Hearthpulse, written since 2026-12-21). Absent in an older file,
+     * which cannot tell and mostly has no targets. A value of another form is left out.
      */
     playDetails?: boolean;
     /** Arena: the run's score (Hearthpulse, written since 2026-12-21). A value of another form is left out. */
@@ -321,7 +322,10 @@ export interface CnFrame {
   seconds: number;
   /** The card played or used, the attacker. */
   actor?: CnCard;
-  /** The play's target, the attack's defender. */
+  /**
+   * What the play or use was aimed at, or the attack's defender, after the step. A play's or use's keeps the card it was
+   * when aimed at (a minion a spell turned into a Sheep names itself here). Absent for no target and for a card back.
+   */
   target?: CnCard;
   /** Both sides' heroes, hero powers, weapons, minions, locations, hands and secrets; ordered by side, zone, position, id. */
   cards: CnCard[];

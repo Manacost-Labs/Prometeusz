@@ -4,7 +4,7 @@ import { TableLight } from '../src/render/lighting.ts';
 import { makeMaterial, shared, type MatDef } from '../src/render/materials.ts';
 import {
   anisotropy, applyAnisotropyQuality, detectRenderer, isLowQuality, isSoftwareRenderer, LOW_MAX_PIXELS,
-  LOW_MIN_WIDTH, lowRenderRatio, renderRatio, setAnisotropy,
+  LOW_FINE_MAX_RATIO, LOW_FINE_PIXELS, LOW_MIN_WIDTH, lowRenderRatio, renderRatio, setAnisotropy,
 } from '../src/render/quality.ts';
 import { emptyState } from '../src/snapshot.ts';
 import { StepScenes } from '../src/scene.ts';
@@ -57,7 +57,15 @@ describe('low-quality rendering tier', () => {
     // iPhone 15 portrait board (393x221, DPR 3): keeps at least LOW_MIN_WIDTH pixels across
     const phone = lowRenderRatio(393, 221, 3);
     expect(393 * phone).toBeGreaterThanOrEqual(LOW_MIN_WIDTH - 2);
-    expect(phone).toBeLessThan(1.5);
+    expect(phone).toBeLessThanOrEqual(LOW_FINE_MAX_RATIO);
+    // The larger portrait board and a phone on its side: the same pixels; a 2x phone and a PC's embed as before.
+    for (const [cw, ch] of [[393, 283], [610, 343]] as const) {
+      const r = lowRenderRatio(cw, ch, 3);
+      expect(cw * ch * r * r).toBeGreaterThan(LOW_FINE_PIXELS * 0.98);
+      expect(cw * ch * r * r).toBeLessThanOrEqual(LOW_FINE_PIXELS + 1);
+    }
+    expect(lowRenderRatio(393, 283, 2)).toBeCloseTo(LOW_MIN_WIDTH / 393, 5);
+    expect(lowRenderRatio(600, 338, 2)).toBe(1);
 
     // renderRatio dispatches by quality tier while keeping legacy defaults
     expect(renderRatio(1130, 635, 1, false, 'low')).toBe(desktop);
