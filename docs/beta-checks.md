@@ -106,6 +106,26 @@ path with no live CDN. Cold opens clear Chromium's HTTP cache before each naviga
 40 ms latency. Warm opens follow a priming pair without throttling. Each navigation includes a seek to
 80 percent and waits for network idle before the next sample. The seek is outside the first-frame timer.
 
+Medians in milliseconds on 2026-12-21 with Chromium 159.0.8154.6, RTX 4060 Ti (D3D11), automatic quality
+and pack `37.2.2.260747`. The middle column includes the mobile changes. The final build incorporates them.
+The runs were sequential and host load varied. In particular, the four cold Constructed samples on
+`147c7bd` ranged from 1792 to 2880 ms. The measurements do not establish a uniform 30% improvement.
+
+| Scenario | Original `cccc1af` | Mobile `147c7bd` | Combined `91039cf` |
+| --- | ---: | ---: | ---: |
+| Cold Duos | 1356.5 | 1525.5 | 1427.5 |
+| Cold Constructed | 1769 | 2113.5 | 1471 |
+| Warm navigation, Duos | 604 | 713 | 569 |
+| Warm navigation, Constructed | 805.5 | 1085 | 895 |
+| File drop, Duos | 590 | — | 476 |
+| File drop, Constructed | 863 | — | 536 |
+
+The four first-frame PNGs matched byte for byte across the builds. The combined build also opened and
+sought both fixtures on explicit low quality with reduced and full motion. After 60 drops the original
+build retained 29 detached player canvases. The combined build retained none, with one active canvas,
+one worker, 961 nodes and 81 listeners at every checkpoint. The last parsed card tables cost about 9 MB
+of additional JS heap when alternating fixtures. These counters do not measure GPU memory.
+
 ## Repeating the checks without game data
 
 Use Node 22. From the repository root, run the following commands with the three Playwright browsers installed.
