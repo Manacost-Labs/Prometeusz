@@ -36,12 +36,14 @@ export interface Template {
   mask?: THREE.Texture;
   /** Makes `mask`'s silhouette when the warm-up left it empty (`fillMasks`); undefined once made. */
   fill?: (() => void) | undefined;
+  /** A hand card's outline: its `Highlight_Card_Plane` and the silhouette masks made for it (`handOutline`). */
+  outline?: { plane: Part; masks: Map<string, THREE.Texture> };
   /**
    * A spell's root transform where the actor holds it (its prefab root as saved), when `parts` are relative to that root
    * rather than to the actor: the damage splats, which grow about it.
    */
   root?: THREE.Matrix4;
-  /** The `UberText` a spell writes its number with (the damage splat's), relative to the spell's root. */
+  /** The `UberText` a spell writes its number with (the damage splat's), relative to the spell's root; a secret's "?". */
   label?: UberLabel;
   /**
    * A hand card's curved strip the name is rendered onto (`NameUberText`'s `RenderToTexture` mesh, off in the prefab):
@@ -442,6 +444,7 @@ export function disposeKit(kit: Kit): void {
   for (const t of Object.values(kit.templates)) {
     for (const p of t.parts) geos.add(p.geometry);
     t.mask?.dispose();
+    for (const m of t.outline?.masks.values() ?? []) m.dispose();
   }
   for (const p of screenParts(kit.screens)) geos.add(p.geometry);
   for (const g of geos) g.dispose();

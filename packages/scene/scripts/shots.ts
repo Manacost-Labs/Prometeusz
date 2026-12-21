@@ -1,31 +1,19 @@
 // Snapshots of the scene's dev page on the real pack and a frame-time trace of a combat at x4.
-// Only through `npm run -w @hearthpulse/scene shots`: run-locked.ps1 takes the shared-PC mutex Hearthpulse.LocalCheck
-// and waits while Hearthstone.exe runs. The script checks the game itself too (review M1, m11): every 5 s while it
+// Only through `npm run -w @hearthpulse/scene shots`: on Windows run-locked.ps1 takes the shared-PC mutex
+// Hearthpulse.LocalCheck and waits while Hearthstone.exe runs. The script checks the game itself too (review M1, m11): every 5 s while it
 // runs, and before each page, snapshot and trace; when the game appears it stops, removes the files it wrote and exits
 // with 3. It also checks that a createScene rejected after its renderer was made leaves the canvas usable (review M5).
 // SHOTS_DIR (default packages/scene/shots/, git-ignored), HP_ASSETS_DIR / HP_SCENE_DIR as for the dev server,
-// CHROME (default Playwright's chromium-1255), GL=swiftshader for software rendering.
-import { execFileSync } from 'node:child_process';
+// CHROME (default Playwright's Chromium), GL=swiftshader for software rendering.
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium, type Browser, type Page } from 'playwright-core';
 import { createServer, type ViteDevServer } from 'vite';
-
-/** Hearthstone.exe is running (or the process list cannot be read: then it counts as running). */
-function gameRunning(): boolean {
-  try {
-    if (process.platform === 'win32') {
-      return /hearthstone\.exe/i.test(execFileSync('tasklist', ['/FI', 'IMAGENAME eq Hearthstone.exe', '/NH', '/FO', 'CSV'], { encoding: 'utf8' }));
-    }
-    return /hearthstone/i.test(execFileSync('ps', ['-A', '-o', 'comm='], { encoding: 'utf8' }));
-  } catch {
-    return true;
-  }
-}
+import { ANGLE, browserPath, gameRunning, GPU_ARGS } from './machine.ts';
 
 if (process.env.HP_LOCKED !== '1') {
-  console.error('shots: run through `npm run -w @hearthpulse/scene shots` (scripts/run-locked.ps1 holds Hearthpulse.LocalCheck)');
+  console.error('shots: run through `npm run -w @hearthpulse/scene shots` (scripts/run-locked.ts; on Windows it holds Hearthpulse.LocalCheck)');
   process.exit(2);
 }
 if (gameRunning()) {
@@ -59,11 +47,8 @@ const here = fileURLToPath(new URL('.', import.meta.url));
 const root = resolve(here, '..');
 const out = resolve(process.env.SHOTS_DIR ?? join(root, 'shots'));
 mkdirSync(out, { recursive: true });
-const chrome = process.env.CHROME
-  ?? join(process.env.LOCALAPPDATA ?? '', 'ms-playwright', 'chromium-1255', 'chrome-win64', 'chrome.exe');
-const gl = process.env.GL === 'swiftshader'
-  ? ['--use-angle=swiftshader', '--enable-unsafe-swiftshader']
-  : ['--use-angle=d3d11', '--enable-gpu', '--ignore-gpu-blocklist'];
+const chrome = browserPath();
+const gl = process.env.GL === 'swiftshader' ? ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] : GPU_ARGS;
 const fixture = process.env.REPLAY ?? '/fixtures/battlegrounds-steps.web.hpr';
 
 interface Tl { duration: number; impact: number | null; kind: string }
@@ -228,7 +213,7 @@ browser = await chromium.launch({ executablePath: chrome, headless: true, args: 
 const paced = await open('');
 const vsync = await measure(paced, null);
 await paced.close();
-report.perf = { steps: [from, to], gl: process.env.GL ?? 'd3d11', unlimited: work, vsync };
+report.perf = { steps: [from, to], gl: process.env.GL ?? ANGLE, unlimited: work, vsync };
 
 await guard('before the reports');
 writeFileSync(join(out, 'positions.json'), JSON.stringify(positions, null, 1) + '\n');

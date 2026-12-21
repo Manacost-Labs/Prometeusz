@@ -13,9 +13,9 @@ import { formatStat, TONES, type Digits } from './numbers.ts';
 import { tileST, type HeroFrame, type TilePortrait } from './portraits.ts';
 import { VIDEO } from '../timings.ts';
 import type { Clip } from '../screens/clips.ts';
-import type { SecScene } from './section.ts';
+import { armorShift, type SecScene } from './section.ts';
 import type { WordsKind } from '../pack.ts';
-import { maskBytes, maskTexture, projected, silhouetteMask, SILHOUETTE_SIZE } from './silhouette.ts';
+import { maskBytes, maskTexture, projected, silhouetteMask, SILHOUETTE_SIZE, type Picture, type Tri } from './silhouette.ts';
 
 export interface ActorContext {
   kit: Kit;
@@ -66,6 +66,8 @@ export interface ActorContext {
    * undefined until it has arrived (the actor then stands in the clip's end pose).
    */
   clip?: (name: string) => Clip | undefined;
+  /** The page is on a phone (`phoneScreen`): the client's places for its screen category, where they are used. */
+  phone?: boolean;
   /** The standard game (P4t): a card's name in the scene's language (`standard/cards.json`), '' when unknown. */
   cardName?: (cardId: string) => string;
   /** The standard game (P4t): a card's text as HearthstoneJSON has it (`standard/text.<lang>.json`), null without. */
@@ -112,6 +114,15 @@ export function partMeshes(parts: readonly Part[], ctx: ActorContext, fx: ActorF
   });
 }
 
+/** The armor shield moved to its bone (`armorShift`; null leaves it) and where its number goes. */
+export function placeArmor(icon: THREE.Object3D, text: THREE.Matrix4 | undefined, shift: THREE.Matrix4 | null): THREE.Matrix4 | null {
+  if (shift) for (const m of icon.children) m.matrix.premultiply(shift);
+  return text ? (shift ? shift.clone().multiply(text) : text) : null;
+}
+
+/** How far above its gem a number's depth is taken: over the gem's own relief, under the next card. */
+const NUM_LIFT = 0.2;
+
 /** A number on a stat gem (or anywhere): atlas glyph quads lying on the table, tinted. */
 export class Num {
   readonly mesh: THREE.Mesh;
@@ -136,15 +147,15 @@ export class Num {
     this.em = em;
     this.fit = opts.fit ?? Infinity;
     this.pose = opts.pose === true && at !== null;
-    this.mesh = new THREE.Mesh(this.geo, digits.material(this.color, fade, opts.onTop === true));
+    this.mesh = new THREE.Mesh(this.geo, digits.material(this.color, fade, opts.onTop === true, this.pose ? 0 : NUM_LIFT));
     this.mesh.matrixAutoUpdate = false;
     // UberText anchors stand the text plane up; ours lies on the table facing the camera (text +y to Unity +z, the
-    // top of the screen), slightly above the gem.
+    // top of the screen); its depth is taken above the gem (`NUM_LIFT`).
     const m = new THREE.Matrix4().makeRotationX(Math.PI / 2);
     if (at && this.pose) m.copy(at);
     else if (at) {
       const p = new THREE.Vector3().setFromMatrixPosition(at);
-      m.setPosition(p.x, p.y + 0.2, p.z);
+      m.setPosition(p.x, p.y, p.z);
     }
     this.mesh.matrix.copy(m);
     this.mesh.renderOrder = 4_000_000;
@@ -658,7 +669,13 @@ void main(){
 export function highlightPlane(body: THREE.Group, fx: ActorFx, owned: { dispose(): void }[], ctx: ActorContext, golden: boolean): Outline | null {
   const mat = attackMaterial(ctx.kit.section);
   const k = outlineMask(ctx, golden);
-  if (!mat || !k) return null;
+  return mat && k ? highlightMesh(body, fx, owned, ctx, mat, k) : null;
+}
+
+/** The plane of an outline with the client's highlight shader: `mat` the state's material, `k` its plane and mask. */
+function highlightMesh(
+  body: THREE.Group, fx: ActorFx, owned: { dispose(): void }[], ctx: ActorContext, mat: SecScene['materials'][number], k: { plane: Part; mask: THREE.Texture },
+): Outline {
   const f = (name: string, d: number): number => mat.floats[name] ?? d;
   const c = (name: string, d: readonly number[]): number[] => mat.colors[name] ?? [...d];
   const vec3 = (v: readonly number[]): THREE.Vector3 => new THREE.Vector3(v[0] ?? 0, v[1] ?? 0, v[2] ?? 0);
@@ -692,6 +709,14 @@ export function highlightPlane(body: THREE.Group, fx: ActorFx, owned: { dispose(
   return { mesh, strength };
 }
 
+/** The mask of `shape` on an outline's plane, at the sizes of `actor`'s `HighlightRender`. */
+function silhouetteOf(ctx: ActorContext, actor: string, plane: Part, shape: readonly Tri[] | Picture, px = SILHOUETTE_SIZE): Float32Array {
+  const render = ctx.kit.section?.actors[actor]?.behaviours?.find((b) => b.class === 'HighlightRender')?.fields;
+  const num = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) ? v : 1);
+  const half = new THREE.Vector3().setFromMatrixScale(plane.matrix).x / 2;
+  return silhouetteMask(shape, half, num(render?.m_SilouetteRenderSize), num(render?.m_SilouetteClipSize), px);
+}
+
 /**
  * The plane of a minion's outline and its silhouette mask: the card (`minion` / `minionGolden`) seen from the plane,
  * made once per template and kept on it. The warm-up's probe (`ctx.probe`) gets the texture empty, its silhouette left
@@ -705,21 +730,46 @@ export function outlineMask(ctx: ActorContext, golden: boolean): { plane: Part; 
   const plane = hl?.parts[0];
   if (!card || !hl || !plane) return null;
   if (!hl.mask) {
-    const render = ctx.kit.section?.actors[golden ? 'minion.premium' : 'minion']?.behaviours
-      ?.find((b) => b.class === 'HighlightRender')?.fields;
-    const num = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) ? v : 1);
-    const half = new THREE.Vector3().setFromMatrixScale(plane.matrix).x / 2;
     const tex = maskTexture(new Float32Array(SILHOUETTE_SIZE * SILHOUETTE_SIZE));
     hl.mask = tex;
     hl.fill = () => {
       hl.fill = undefined;
-      const v = silhouetteMask(projected(card.parts, plane.matrix), half, num(render?.m_SilouetteRenderSize), num(render?.m_SilouetteClipSize));
-      (tex.image.data as Uint8Array).set(maskBytes(v));
+      (tex.image.data as Uint8Array).set(maskBytes(silhouetteOf(ctx, golden ? 'minion.premium' : 'minion', plane, projected(card.parts, plane.matrix))));
       tex.needsUpdate = true;
     };
   }
   if (!ctx.probe) hl.fill?.();
   return { plane, mask: hl.mask };
+}
+
+/** The highlight state of a card that can be played (`GenFX_HighlightGreen` in a hand). */
+const PLAYABLE_STATE = 4;
+/** A hand card's mask: a card is small in the hand, and 256 px takes 30-45 ms of main thread where this takes 10-15. */
+const HAND_MASK = 128;
+
+/**
+ * The green outline of a hand card as the client draws it: the playable state's material of the card's own prefab
+ * (`actor`, `std.hand.*`) on its `Highlight_Card_Plane`, the mask the silhouette of `shape`, made once per template and
+ * `key`. A warm-up's probe gets an empty mask. Null without the plane or the state (a pack before P2l) or the shape.
+ */
+export function handOutline(
+  body: THREE.Group, fx: ActorFx, owned: { dispose(): void }[], ctx: ActorContext, t: Template, actor: string, key: string,
+  shape: (plane: Part) => readonly Tri[] | Picture | null,
+): Outline | null {
+  const mat = stateMaterial(ctx.kit.section, actor, PLAYABLE_STATE);
+  if (!mat || !t.outline) return null;
+  const { plane, masks } = t.outline;
+  const id = ctx.probe ? 'probe' : key;
+  let mask = masks.get(id);
+  if (!mask) {
+    const of = ctx.probe ? null : shape(plane);
+    if (!of && !ctx.probe) return null;
+    mask = of ? maskTexture(silhouetteOf(ctx, actor, plane, of, HAND_MASK), HAND_MASK) : maskTexture(new Float32Array(1), 1);
+    masks.set(id, mask);
+  }
+  const made = highlightMesh(body, fx, owned, ctx, mat, { plane, mask });
+  made.strength.value = 1;
+  return made;
 }
 
 /** The silhouettes the warm-up left (`outlineMask`), made now: the scene calls it in idle time after its first frame. */
@@ -772,9 +822,14 @@ export const ATTACK_STATE = 47;
  * before it).
  */
 export function attackMaterial(section: SecScene | null | undefined): SecScene['materials'][number] | null {
-  const table = section?.actors.minion?.behaviours?.find((b) => b.class === 'HighlightState')?.fields?.m_HighlightStates;
+  return stateMaterial(section, 'minion', ATTACK_STATE);
+}
+
+/** The material of `actor`'s highlight in the state `type` (`HighlightState`), null without it. */
+function stateMaterial(section: SecScene | null | undefined, actor: string, type: number): SecScene['materials'][number] | null {
+  const table = section?.actors[actor]?.behaviours?.find((b) => b.class === 'HighlightState')?.fields?.m_HighlightStates;
   if (!Array.isArray(table)) return null;
-  const state = (table as { m_StateType?: unknown; m_Material?: { material?: unknown } | null }[]).find((s) => s.m_StateType === ATTACK_STATE);
+  const state = (table as { m_StateType?: unknown; m_Material?: { material?: unknown } | null }[]).find((s) => s.m_StateType === type);
   const id = state?.m_Material?.material;
   return typeof id === 'string' ? section?.materials.find((m) => m.id === id) ?? null : null;
 }
@@ -892,7 +947,9 @@ class HeroActor extends Actor {
       // The shield over the portrait's right edge above the health gem, its number in the middle (recording 14.5 s: "15"
       // over "30" on the opponent's hero, 9:08 "5" over "27" on ours).
       this.armorIcon = this.build('armor');
-      this.armor = new Num(ctx.digits, this.fx.fade, DIGIT_EM * 0.9, shield.anchors.ArmorText ?? null, { fit: GEM_FIT });
+      // On a PC the shield keeps the place the recording has.
+      const text = placeArmor(this.armorIcon, shield.anchors.ArmorText, ctx.phone ? armorShift(ctx.kit.section, 'hero', true) : null);
+      this.armor = new Num(ctx.digits, this.fx.fade, DIGIT_EM * 0.9, text, { fit: GEM_FIT });
     } else {
       // A pack without the shield: its armor image above the health gem (калибровать).
       this.armor = new Num(ctx.digits, this.fx.fade, DIGIT_EM * 0.9, p ? new THREE.Matrix4().makeTranslation(p.x, p.y, p.z + 0.62) : null, { fit: GEM_FIT });

@@ -1,30 +1,22 @@
 // The particle effects of the scene (K3b) on the dev page: frames of chosen steps at chosen moments for the pairs
 // "game | player", and the frame times of a combat at x4 with the particles' own numbers (live particles, CPU of the
 // particle frame, programs linked while it plays), optionally with the CPU slowed down (DevTools throttling).
-// Only through `scripts/run-locked.ps1` (the shared-PC mutex Hearthpulse.LocalCheck, Hearthstone.exe closed): the
+// Only through `node scripts/run-locked.ts` (on Windows the mutex Hearthpulse.LocalCheck, Hearthstone.exe closed): the
 // script checks the game itself too and stops, removing what it wrote, when the game starts.
-//   node scripts/fx-shots.ts <jobs.json>
+//   node scripts/run-locked.ts node scripts/fx-shots.ts <jobs.json>
 // jobs.json: { "out": dir, "replay": "/local-replays/x.hpr" | "/fixtures/...", "shots": [{ "name", "step" | "find":
 //   { "effect", "nth" }, "t" (ms into the step, or "start+<ms>" from the effect's start), "played": bool, "hover": [x, y] }],
 //   "list": bool (write every step's effects), "trace": { "throttle": [1, 4], "runs": 1 } }
 // HP_ASSETS_DIR / HP_REPLAY_DIR as for the dev server, CHROME as for shots.ts.
-import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium, type Browser, type Page } from 'playwright-core';
 import { createServer, type ViteDevServer } from 'vite';
-
-function gameRunning(): boolean {
-  try {
-    return /hearthstone\.exe/i.test(execFileSync('tasklist', ['/FI', 'IMAGENAME eq Hearthstone.exe', '/NH', '/FO', 'CSV'], { encoding: 'utf8' }));
-  } catch {
-    return true;
-  }
-}
+import { browserPath, gameRunning, GPU_ARGS } from './machine.ts';
 
 if (process.env.HP_LOCKED !== '1') {
-  console.error('fx-shots: run through scripts/run-locked.ps1 (it holds Hearthpulse.LocalCheck)');
+  console.error('fx-shots: run through scripts/run-locked.ts (on Windows it holds Hearthpulse.LocalCheck)');
   process.exit(2);
 }
 if (gameRunning()) {
@@ -72,7 +64,7 @@ async function guard(where: string): Promise<void> {
 const watch = setInterval(() => { void guard('watch'); }, 5000);
 
 const root = resolve(fileURLToPath(new URL('.', import.meta.url)), '..');
-const chrome = process.env.CHROME ?? join(process.env.LOCALAPPDATA ?? '', 'ms-playwright', 'chromium-1255', 'chrome-win64', 'chrome.exe');
+const chrome = browserPath();
 server = await createServer({ configFile: join(root, 'vite.config.ts'), root, server: { port: 0 }, logLevel: 'error' });
 await server.listen();
 const address = server.httpServer?.address();
@@ -84,7 +76,7 @@ async function open(vsync: boolean, dpr = 1): Promise<Page> {
   await guard('before a page');
   browser ??= await chromium.launch({
     executablePath: chrome, headless: true,
-    args: ['--use-angle=d3d11', '--enable-gpu', '--ignore-gpu-blocklist', ...(vsync ? [] : ['--disable-gpu-vsync', '--disable-frame-rate-limit'])],
+    args: [...GPU_ARGS, ...(vsync ? [] : ['--disable-gpu-vsync', '--disable-frame-rate-limit'])],
   });
   const page = await browser.newPage({ viewport: { width: 1920, height: 1080 }, deviceScaleFactor: dpr });
   page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') problems.push(`${m.type()}: ${m.text()}`); });

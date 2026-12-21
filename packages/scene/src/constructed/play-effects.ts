@@ -33,8 +33,9 @@ export function animateSpellEffect(builder: Builder, frame: CnFrame, start: numb
   if (!effect) return;
   const targetKey = visual === 'burn' && frame.by ? `cn:mana:${frame.by === 'L' ? 'O' : 'L'}`
     : frame.target ? `c${String(frame.target.id)}` : '';
-  const target = builder.after(targetKey) ?? builder.before(targetKey);
-  // Older recordings often omit the play target. Keep the accent in the middle of the board in that case.
+  // Where the target stands at the impact: the row closes up only after it.
+  const target = builder.before(targetKey) ?? builder.after(targetKey);
+  // No target, or an older recording that does not name it (no `playDetails`): the middle of the board.
   const [x, y, z] = target ? [target.x, target.y, target.z] : [-7.76, 1.5, -4.7];
   const scale = target?.scale ?? 1;
   const end = start + 410;
