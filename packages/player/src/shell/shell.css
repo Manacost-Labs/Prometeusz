@@ -191,7 +191,8 @@
 }
 
 .hp-start__input::placeholder {
-  color: color-mix(in srgb, var(--hp-muted) 75%, transparent);
+  /* The muted colour as it is: at 75% a host's graphite theme fell under 4.5:1 on the field. */
+  color: var(--hp-muted);
 }
 
 .hp-start__input[aria-invalid="true"] {
