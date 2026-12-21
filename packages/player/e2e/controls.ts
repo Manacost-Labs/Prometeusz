@@ -6,6 +6,15 @@ import { tellFrameLayout } from '../src/app-query.ts';
 import { createPlayer } from '../src/player/player.ts';
 import type { CreateScene } from '../src/scene/index.ts';
 
+// This fixture always renders a 2D target, including on headless Firefox without a GL device.
+// Stub only the capability probe in this page. dist.spec.ts separately checks the actual fallback.
+const canvasApi = HTMLCanvasElement.prototype as unknown as { getContext: (this: HTMLCanvasElement, ...a: unknown[]) => unknown };
+const getContext = canvasApi.getContext;
+canvasApi.getContext = function (this: HTMLCanvasElement, ...args: unknown[]) {
+  if (args[0] === 'webgl2') return { getExtension: () => null };
+  return getContext.apply(this, args);
+};
+
 const createScene: CreateScene = (canvas, { replay }) => {
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('Canvas 2D missing');

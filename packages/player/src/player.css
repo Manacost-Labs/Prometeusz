@@ -373,6 +373,16 @@
     max-width: 100%;
     justify-self: start;
     width: auto;
+    gap: 2px;
+    padding: 0 2px 0 6px;
+  }
+
+  /* At phone widths the info row uses display:contents, so it has no size for a container
+     query. Two balanced lines fit both the WebView's 32px button and wider system fonts. */
+  html .hp-player[data-mode="narrow"] .hp-where__text {
+    line-height: 18px;
+    white-space: normal;
+    text-wrap: balance;
   }
 
   html .hp-player[data-mode="narrow"] .hp-panel[data-appearance] .hp-where {
@@ -1325,9 +1335,12 @@ html[data-hp-embed="app"] .hp-where {
   font-size: 13px;
 }
 
-html[data-hp-embed="app"] .hp-where__text {
+html[data-hp-embed="app"] .hp-player .hp-where__text {
   flex: 1 1 auto;
   text-align: left;
+  white-space: normal;
+  line-height: 15px;
+  text-wrap: balance;
 }
 
 /* The line of the turn by the room the app's bar leaves it: the full line; «Ход 5» on its own; nothing at all (never an
@@ -1428,6 +1441,18 @@ html[data-hp-embed="app"] .hp-where__text {
   }
 }
 
+/* Allow a second line for the action on the smallest one-row desktop bars. */
+@media (max-width: 760px) {
+  html[data-hp-embed="app"] .hp-player[data-mode="compact"] .hp-panel {
+    padding-inline: 6px;
+    column-gap: 4px;
+  }
+
+  html[data-hp-embed="app"] .hp-player[data-mode="compact"] .hp-caption {
+    margin-left: 0;
+  }
+}
+
 @container hp-info (max-width: 520px) {
   html[data-hp-embed="app"] .hp-player:not([data-mode="narrow"]) .hp-caption {
     display: -webkit-box;
@@ -1448,8 +1473,11 @@ html[data-hp-embed="app"] .hp-caption {
 }
 
 html[data-hp-embed="app"] .hp-position {
-  min-width: 12ch;
   font-size: 12px;
+}
+
+html[data-hp-embed="app"] .hp-player:not([data-mode="narrow"]) .hp-position {
+  min-width: 12ch;
 }
 
 html[data-hp-embed="app"] .hp-timeline {
