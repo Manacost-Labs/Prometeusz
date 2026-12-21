@@ -3,7 +3,7 @@
 // Constructed replay of a pack with `boards.standard` asks for them (`neededTemplates`); a pack without them (P2k)
 // draws the stand-ins of P4r.
 import * as THREE from 'three';
-import type { Part, RuneSlot, StdTemplate, Template } from '../render/kit.ts';
+import type { Part, RuneSlot, StdTemplate, Template, UberLabel } from '../render/kit.ts';
 import type { MatDef } from '../render/materials.ts';
 import type { FsmDoc, Pose, SecBehaviour, SecInstance, SecScene } from '../render/section.ts';
 
@@ -32,6 +32,7 @@ export interface Helpers {
   anchors(inst: SecInstance, names?: Readonly<Record<string, string>>): Record<string, THREE.Matrix4>;
   hierarchy(inst: SecInstance, keepRoot: boolean, poses?: Readonly<Record<string, Pose>>): THREE.Matrix4[];
   spellPose(spell: SecInstance, fsm: FsmDoc | null): { poses: Record<string, Pose>; show: Set<string> };
+  uberLabel(inst: SecInstance, end?: string): UberLabel | null;
 }
 
 type Recipe = (s: SecScene, l: Loaded, fsm: FsmDoc | null) => Template | null;
@@ -40,7 +41,7 @@ type Recipe = (s: SecScene, l: Loaded, fsm: FsmDoc | null) => Template | null;
 const TEXTS = {
   AttackUberText: '/AttackUberText', HealthUberText: '/HealthUberText', CostUberText: '/CostUberText',
   NameUberText: '/NameUberText', PowersUberText: '/PowersUberText', NameBanner: '/NameBanner_mesh',
-  Description: '/Description_mesh', SecretText: '/SecretText', QuestText: '/Quest_Text',
+  Description: '/Description_mesh', QuestText: '/Quest_Text',
   // A quest's "x/y" as its progress rises (`QuestController.m_ProgressText`, under `FX_Quest_Trigger`).
   QuestProgress: '/Quest_Progress_Text',
 } as const;
@@ -214,7 +215,9 @@ export function stdRecipes(h: Helpers): Record<StdTemplate, Recipe> {
     // `SecretNode`: the node its birth clip moves (`StdSecretActor`).
     if (list.length === 0) return null;
     const quads = h.parts(a, l, { show: new Set(SECRET_BIRTH_QUADS), only: SECRET_BIRTH_QUADS });
+    const label = h.uberLabel(a, '/SecretText');
     return {
+      ...(label && { label }),
       parts: [...list, ...quads],
       anchors: h.anchors(a, {
         ...TEXTS, SecretNode: '/RootObject/Card_InPlay_Secret', Root: '/RootObject', FX_Flash_Quad: '/FX_Flash_Quad', FX_Rune_Quad: '/FX_Rune_Quad',
