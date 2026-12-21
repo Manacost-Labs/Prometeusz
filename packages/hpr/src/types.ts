@@ -169,6 +169,12 @@ export interface ReplayHeaderJson {
      * older file. A value of another form is left out.
      */
     liveText?: boolean;
+    /**
+     * Constructed: the events carry what a play or a use was aimed at (`CnFrame.target`) and both players' FATIGUE
+     * (Hearthpulse, written since 2026-12-21); absent in an older file, which mostly has no targets and never FATIGUE. A
+     * value of another form is left out.
+     */
+    playDetails?: boolean;
     [key: string]: unknown;
   };
 }
@@ -294,7 +300,10 @@ export interface CnFrame {
   seconds: number;
   /** The card played or used, the attacker. */
   actor?: CnCard;
-  /** The play's target, the attack's defender. */
+  /**
+   * What the play or use was aimed at, or the attack's defender, after the step. A play's or use's keeps the card it was
+   * when aimed at (a minion a spell turned into a Sheep names itself here). Absent for no target and for a card back.
+   */
   target?: CnCard;
   /** Both sides' heroes, hero powers, weapons, minions, locations, hands and secrets; ordered by side, zone, position, id. */
   cards: CnCard[];

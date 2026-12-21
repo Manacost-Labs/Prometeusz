@@ -54,6 +54,10 @@ for a Constructed file: `true` when its events carry the tags of a minion's slee
 `SPELLPOWER_DOUBLE`, `HEALING_DOUBLE`, `SPELL_HEALING_DOUBLE` and a hand card's `TAG_SCRIPT_DATA_NUM_1` / `_2`. Only
 then does `CnPlayer.spell` hold `{ power, double, healDouble }` (else null: the scene sums the Spell Damage of the
 side's minions from card data) and a hand card `script1` / `script2` (a card's progress, the `{0}` of its text).
+`playDetails` (a boolean, else left out) likewise: `true` when `P n t` and `U n t` name what was aimed at and the events
+carry both players' `FATIGUE` (`V L|O FATIGUE v`, the damage of the player's last draw from an empty deck). A play's
+`frame.target` keeps the card it was when aimed at (`cardId`, `type`: a minion the step turned into another names itself
+there), its stats are those after the step, as an attack's. A `-` or a card back gives no `target`.
 
 ## Constructed (P4r)
 

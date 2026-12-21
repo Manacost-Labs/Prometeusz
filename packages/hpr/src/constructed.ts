@@ -29,6 +29,8 @@ interface StepInfo {
   seconds: number;
   actorId: number;
   targetId: number;
+  /** The card a play's or use's target was when aimed at: the step's effects may turn it into another. */
+  aimed: Pick<CnCard, 'cardId' | 'type'> | undefined;
   choice: CnChoice | undefined;
   stage: CnMulligan['stage'] | undefined;
   result: CnResult | undefined;
@@ -120,7 +122,7 @@ class ConstructedFolder {
 
   private info(kind: CnStepKind, by: CnSide | null, more: Partial<StepInfo> = {}): StepInfo {
     return {
-      kind, by, seconds: this.seconds, actorId: 0, targetId: 0, choice: undefined, stage: undefined, result: undefined,
+      kind, by, seconds: this.seconds, actorId: 0, targetId: 0, aimed: undefined, choice: undefined, stage: undefined, result: undefined,
       ...more,
     };
   }
@@ -272,7 +274,10 @@ class ConstructedFolder {
     if (actorId === undefined || targetId === undefined) return;
     const card = this.known.get(actorId);
     const kind: CnStepKind = card?.type === 'HERO_POWER' ? 'HeroPower' : used ? 'Use' : 'Play';
-    const info = this.info(kind, card?.side ?? this.active, { actorId, targetId });
+    const target = this.known.get(targetId);
+    // A card back is no target to show: the app writes `-` for it.
+    const aimed = target && target.cardId !== '' ? { cardId: target.cardId, type: target.type } : undefined;
+    const info = this.info(kind, card?.side ?? this.active, { actorId, targetId: aimed ? targetId : 0, aimed });
     if (this.pendingPlay) {
       // The step began at the play's B line: fill in what was played.
       this.action = { ...info, seconds: this.action.seconds };
@@ -437,7 +442,8 @@ class ConstructedFolder {
     for (const card of this.shown.values()) cards.push(toCard(card, this.sleep));
     cards.sort(byPlace);
     const actor = this.find(action.actorId);
-    const target = this.find(action.targetId);
+    const found = this.find(action.targetId);
+    const target = found && { ...found, ...action.aimed };
     const mulligan = this.mulligan;
     const offer: CnMulligan | undefined = action.stage !== undefined && mulligan
       ? { stage: action.stage, offered: [...mulligan.offered], replaced: [...mulligan.replaced], received: [...mulligan.received] }
