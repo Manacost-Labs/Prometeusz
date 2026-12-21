@@ -167,6 +167,21 @@ html .hp-player[data-mode="narrow"] .hp-panel[data-appearance][data-sound="none"
   }
 }
 
+/* A Constructed game's mode and format on a phone: whole, and off the opponent's hand. Held upright it stands on the
+   bare strip under the board. `--hp-room` is the stage's height and `100%` the board's, so the strip is half of what is
+   left; a clamp with a steep slope picks the place: under the board from 28 px of strip up, else (the site's frame is
+   as tall as the board) in the board's corner, on two lines short of the hand. A width knows no height of the board, so
+   there it is 72.2 % of the width, the tallest one (PORTRAIT_SHARE, src/player/board-size.ts). */
+html:not([data-hp-embed="app"]) .hp-player[data-mode="narrow"] .hp-match {
+  top: clamp(4px, ((var(--hp-room, 0px) - 100%) / 2 - 28px) * 999, 100% + 5px);
+  left: 8px;
+  max-width: clamp(104px, ((var(--hp-room, 0px) - 72.2%) / 2 - 28px) * 999, 100% - 16px);
+  padding: 1px 8px;
+  font-size: 12px;
+  line-height: 16px;
+  white-space: normal;
+}
+
 /* Narrow screens: responsive help key table and stacked turn-list rows so nothing truncates. */
 @media (max-width: 520px) {
   .hp-keys {
@@ -289,6 +304,12 @@ html .hp-player[data-mode="narrow"] .hp-panel[data-appearance][data-sound="none"
 
   html:not([data-hp-embed="app"]) .hp-player:not([data-mode="narrow"]) .hp-timeline__track {
     inset: 5px 0;
+  }
+
+  /* Two lines, short of the opponent's hand. */
+  html:not([data-hp-embed="app"]) .hp-player:not([data-mode="narrow"]) .hp-match {
+    max-width: 104px;
+    white-space: normal;
   }
 
   .hp-dev__header {

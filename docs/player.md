@@ -325,7 +325,9 @@ scene (`docs/scene.md`, "The Constructed table") with the same panel, keys, full
   cards' text in the player's language (`standard/text.<lang>.json`, `manifest.standard.text.<lang>.file`; P4t) for the
   hand cards the scene draws on P2l's table (`standardText`); both come side by side, neither holds the other.
 - **Over the board.** The mode and the format where the player picked one, top left (`.hp-match`): «Рейтинговая ·
-  Стандарт», «Рейтинговая · Вольный», «Арена», «Подземная арена» (the app's rule; from the header's summary). On the
+  Стандарт», «Рейтинговая · Вольный», «Арена», «Подпольная арена» (the app's rule; from the header's summary). On a
+  phone held upright it stands on the bare strip under the board; where there is no strip of 28 px (the site's frame),
+  and on a phone on its side, in the board's corner on two lines, short of the opponent's hand. On the
   last step, once it stands, the result over the middle (`.hp-end`: «Победа», «Поражение», «Ничья»); when the scene
   draws P2l's victory or defeat screen itself (`ReplayScene.endScreen`, P4t) the card is left out (a tie keeps it).
   An Arena game whose header has the run's score shows it below (`.hp-run`, docs/scene.md).
@@ -490,7 +492,7 @@ test canvas. It samples the four corners and centre of the composited PNG, check
 touch targets and step changes at 11 widths in Chromium, Firefox and WebKit. A failing run retains synthetic
 screenshots for seven days. The pack-backed tests below cover 3D rendering separately.
 `e2e/panel-controls.spec.ts` (the same run, no pack either) holds the panel on a phone and a computer: the action whole on
-every step and the panel in its place at 393 and 360 px.
+every step and the panel in its place at 393 and 360 px, the mode and format off the board and whole.
 
 Playwright runs its own dev server on port 5183 with the pack of `HP_ASSETS_DIR`. Run it under the machine's
 `Hearthpulse.LocalCheck` mutex. It never runs beside the game: `e2e/no-game.ts` does not start the run or a test, and a
