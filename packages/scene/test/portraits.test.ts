@@ -4,7 +4,8 @@ import type { Obj } from '../src/model.ts';
 import { readPack } from '../src/pack.ts';
 import { createActor, type ActorContext } from '../src/render/actors.ts';
 import type { Kit, Part, TemplateName } from '../src/render/kit.ts';
-import { layer1Uniforms, makeMaterial, type MatDef, type TexRef } from '../src/render/materials.ts';
+import { actorFx, layer1Uniforms, makeMaterial, shared, type MatDef, type TexRef } from '../src/render/materials.ts';
+import { screenMaterial } from '../src/screens/materials.ts';
 import { Digits, type BmFont } from '../src/render/numbers.ts';
 import { readPortraits, tileST } from '../src/render/portraits.ts';
 import { StepScenes } from '../src/scene.ts';
@@ -246,5 +247,15 @@ describe("the first place's flame (layer 1 of Uber/UberCardBack, P2g)", () => {
     const icon: MatDef = { ...crown, tex: { _MainTex: slot('icon') } };
     expect(layer1Uniforms(icon, () => new THREE.Texture())).toBeNull();
     expect(makeMaterial(icon, () => new THREE.Texture()).fragmentShader).not.toContain('layer1(');
+  });
+
+  it("the end screen's own material declares every uniform the flame reads (else the frame does not compile)", () => {
+    const m = screenMaterial(crown, () => new THREE.Texture(), actorFx());
+    expect(m.fragmentShader).toContain('layer1(t.rgb, vUv, time)');
+    for (const name of ['time', 'uSimple', 'uFade']) {
+      expect(m.fragmentShader).toContain(`uniform float ${name};`);
+      expect(m.uniforms[name], name).toBeDefined();
+    }
+    expect(m.uniforms.uSimple).toBe(shared.simple);
   });
 });
