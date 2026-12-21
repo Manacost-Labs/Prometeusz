@@ -2,11 +2,12 @@ import type { BgStep } from '@hearthpulse/hpr';
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { sceneAt } from '../src/choreo.ts';
-import { fxEvents } from '../src/fx/index.ts';
+import { fxEvents, neededEffects } from '../src/fx/index.ts';
 import { createActor, type ActorContext } from '../src/render/actors.ts';
 import type { Kit } from '../src/render/kit.ts';
 import { Digits } from '../src/render/numbers.ts';
 import { StepScenes } from '../src/scene.ts';
+import { SCREEN_MS } from '../src/screens/timings.ts';
 import { CLIENT, TRIPLE } from '../src/timings.ts';
 import { synthetic } from './fixtures.ts';
 
@@ -99,6 +100,8 @@ describe('the tavern actions by the client\'s data (P2g supers)', () => {
     }
     expect(at(TRIPLE.gone - 1, 'c24')?.alpha).toBe(0);
     expect(at(TRIPLE.gone, 'c24')).toMatchObject({ x: TRIPLE.center[0], y: TRIPLE.center[1], z: TRIPLE.center[2], alpha: 1 });
+    expect(sceneAt(tl, TRIPLE.gone + 130).objects.c24?.flash).toBeGreaterThan(0);
+    expect(sceneAt(tl, tl.duration)).toEqual(steps.snapshot(buy));
     const slot = steps.snapshot(buy).objects.c24;
     expect(at(TRIPLE.gone + TRIPLE.spawn, 'c24')).toMatchObject({ x: slot?.x, z: slot?.z });
     const fx = fxEvents(tl, tavern.steps[buy] as BgStep, buy);
@@ -111,6 +114,35 @@ describe('the tavern actions by the client\'s data (P2g supers)', () => {
       expect(e.meshMotion?.(0.5, shift)).toBe(true);
       TRIPLE.center.forEach((v, i) => { expect((shift[i] ?? 0) + (e.place.at[i] ?? 0)).toBeCloseTo(v); });
     }
+  });
+});
+
+describe('premium minions without a separate triple step', () => {
+  it('resolves a Discover triple in the hand after the pick and preloads its effects even without PREMIUM', () => {
+    const game = synthetic(['T 2 10', 'E 2 L PLAY 1 BG31_330 MINION', 'E 3 L HAND 1 BG31_330 MINION',
+      'C DISCOVER BG23_HERO_306p BG31_330,BG28_603t,BG36_345', 'c BG31_330', 'X 2', 'X 3', 'E 5 L HAND 1 BG31_330_G MINION']);
+    const tl = new StepScenes(game).timeline(1);
+    const events = fxEvents(tl, game.steps[1] as BgStep, 1);
+    expect(neededEffects(game)).toContain('triple.spawn');
+    expect(events.filter(e => e.effect === 'triple.merge').map(e => e.start)).toEqual([SCREEN_MS.discoverPick, SCREEN_MS.discoverPick]);
+    const gone = SCREEN_MS.discoverPick + TRIPLE.gone;
+    expect(sceneAt(tl, gone - 1).objects.c5?.alpha).toBe(0);
+    expect(sceneAt(tl, gone).objects.c5).toMatchObject({ alpha: 1, z: tl.next.objects.c5?.z });
+    expect(sceneAt(tl, tl.duration)).toEqual(tl.next);
+  });
+
+  it('lights the same minion once as its frame changes even if the stats stay the same', () => {
+    const game = synthetic(['T 2 10', 'E 2 L PLAY 1 BG31_330 MINION ATK=4 HEALTH=4', 'M TRIGGER 2',
+      'E 2 L PLAY 1 BG31_330_G MINION ATK=4 HEALTH=4']);
+    const tl = new StepScenes(game).timeline(1);
+    const events = fxEvents(tl, game.steps[1] as BgStep, 1);
+    expect(neededEffects(game)).toContain('summon.premium');
+    expect(events.filter(e => e.effect === 'summon.premium')).toHaveLength(1);
+    expect(events.some(e => e.effect === 'buff')).toBe(false);
+    const at = tl.tracks.find(t => t.prop === 'golden')?.start ?? -1;
+    expect(sceneAt(tl, at - 1).objects.c2?.golden).toBe(false);
+    expect(sceneAt(tl, at + 100).objects.c2?.summon).toBeGreaterThan(0);
+    expect(sceneAt(tl, tl.duration)).toEqual(tl.next);
   });
 });
 

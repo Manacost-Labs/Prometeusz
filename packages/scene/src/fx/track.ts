@@ -359,7 +359,9 @@ function build(tl: Timeline, step: BgStep, index: number, times: FxTimes): FxEve
     const o = next.objects[tr.key];
     if (o?.kind !== 'minion') continue;
     pulsed.add(tr.key);
-    add('buff', tr.key, tr.start, placeOf(o), { stopAt: BUFF_LENGTH });
+    const gilded = o.golden && prev.objects[tr.key]?.golden === false;
+    if (gilded) add('summon.premium', tr.key, tr.start, placeOf(o), { warp: landing(PART.pulse) });
+    else add('buff', tr.key, tr.start, placeOf(o), { stopAt: BUFF_LENGTH });
   }
   for (const [key, z] of Object.entries(next.objects)) {
     const a = prev.objects[key];
@@ -415,7 +417,9 @@ function build(tl: Timeline, step: BgStep, index: number, times: FxTimes): FxEve
   // A golden card the choreography did not bring out of its copies comes together in the hand.
   for (const o of Object.values(next.objects)) {
     // After a turn of the table (a triple at the start of a turn): over the tavern (QA K3b Q11).
-    if (o.kind === 'hand' && o.golden && !(o.key in prev.objects) && !merged.has(o.key)) add('triple.merge', o.key, turn ?? 0, placeOf(o), { run: 'hand' });
+    if (o.kind === 'hand' && o.golden && kind !== 'Receive' && !(o.key in prev.objects) && !merged.has(o.key)) {
+      add('triple.merge', o.key, turn ?? 0, placeOf(o), { run: 'hand' });
+    }
   }
 
   // Confirmed: the heroes not picked break up where they stood (`hero.choice.out`, the DEATH spell of the hero choice's

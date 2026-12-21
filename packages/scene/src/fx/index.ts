@@ -6,6 +6,7 @@ import { sigilsOf, type BgReplay, type BgStep } from '@hearthpulse/hpr';
 import type { Timeline } from '../choreo.ts';
 import { fetchBuffer, fetchJson } from '../fetch.ts';
 import type { SceneState } from '../model.ts';
+import { goldenCard } from '../snapshot.ts';
 import { inPack } from '../pack.ts';
 import { meshGeometry } from '../render/buffers.ts';
 import { emitterMesh, type EmitterMesh } from './emit.ts';
@@ -75,13 +76,14 @@ export function neededEffects(replay: BgReplay): Set<string> {
     if (f.choice?.kind === 'HERO' && f.choice.options.length > 1) want.add('hero.choice.out');
     for (const c of f.cards) {
       if (c.type !== 'MINION') continue;
-      want.add(c.golden ? 'summon.premium' : c.side === 'L' ? 'summon' : 'summon.opponent').add('buff');
+      const golden = goldenCard(c);
+      want.add(golden ? 'summon.premium' : c.side === 'L' ? 'summon' : 'summon.opponent').add('buff');
       if (c.divineShield) want.add('divine.shield.pop');
       if (c.dying) want.add('death').add('deathrattle');
       if (c.reborn) want.add('reborn');
       if (c.taunt) want.add('taunt');
       if (c.windfury) want.add('windfury.burst');
-      if (c.golden && c.zone === 'HAND') want.add('triple.merge').add('triple.spawn');
+      if (golden && c.zone === 'HAND') want.add('triple.merge').add('triple.spawn');
     }
     for (const ch of step.changes) if (ch.kind === 'die') want.add('death').add('deathrattle');
     // The hero choice's banner and its haze.

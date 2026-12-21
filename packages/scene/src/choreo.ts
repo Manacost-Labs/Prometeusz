@@ -688,19 +688,26 @@ function triples(b: Builder, normalOf: ((golden: string) => string | null) | und
     const base = normalOf?.(z.cardId) ?? (z.cardId.endsWith('_G') ? z.cardId.slice(0, -2) : null);
     const copies = goneKeys(b, (o) => !o.golden && o.cardId === base && (o.side === 'L' || o.side === 'B') && !b.has(o.key, 'alpha'));
     if (copies.length < 2) continue;
+    // Discover records the pick and its merge in one step. The choices occupy CenterPoint for the entire
+    // snapshot. Resolve in the hand after the pick so neither the copies nor the rays cover the offers.
+    const choice = Object.values(b.next.objects).some(o => o.kind === 'choice' && o.used && o.cardId === base);
+    const start = choice ? SCREEN_MS.discoverPick : 0;
+    const center = choice ? [z.x, z.y, z.z] as const : TRIPLE.center;
+    const gone = start + TRIPLE.gone;
     for (const key of copies) {
       const a = b.before(key) as Obj;
-      b.add(key, 'x', 0, TRIPLE.fly, a.x, TRIPLE.center[0], 'linear', 'triple');
-      b.add(key, 'y', 0, TRIPLE.fly, a.y, TRIPLE.center[1], 'linear', 'triple');
-      b.add(key, 'z', 0, TRIPLE.fly, a.z, TRIPLE.center[2], 'linear', 'triple');
-      if (a.rot !== 0) b.add(key, 'rot', 0, TRIPLE.turn, a.rot, 0, 'linear', 'triple');
-      b.add(key, 'alpha', TRIPLE.gone, 0, 1, 0, 'step', 'triple');
+      b.add(key, 'x', start, TRIPLE.fly, a.x, center[0], 'linear', 'triple');
+      b.add(key, 'y', start, TRIPLE.fly, a.y, center[1], 'linear', 'triple');
+      b.add(key, 'z', start, TRIPLE.fly, a.z, center[2], 'linear', 'triple');
+      if (a.rot !== 0) b.add(key, 'rot', start, TRIPLE.turn, a.rot, 0, 'linear', 'triple');
+      b.add(key, 'alpha', gone, 0, 1, 0, 'step', 'triple');
     }
     b.add(z.key, 'alpha', 0, 0, 0, 0, 'step', 'triple');
-    b.add(z.key, 'alpha', TRIPLE.gone, 0, 0, 1, 'step', 'triple');
-    b.add(z.key, 'x', TRIPLE.gone, TRIPLE.spawn, TRIPLE.center[0], z.x, 'linear', 'triple');
-    b.add(z.key, 'y', TRIPLE.gone, TRIPLE.spawn, TRIPLE.center[1], z.y, 'linear', 'triple');
-    b.add(z.key, 'z', TRIPLE.gone, TRIPLE.spawn, TRIPLE.center[2], z.z, 'linear', 'triple');
+    b.add(z.key, 'alpha', gone, 0, 0, 1, 'step', 'triple');
+    b.add(z.key, 'x', gone, TRIPLE.spawn, center[0], z.x, 'linear', 'triple');
+    b.add(z.key, 'y', gone, TRIPLE.spawn, center[1], z.y, 'linear', 'triple');
+    b.add(z.key, 'z', gone, TRIPLE.spawn, center[2], z.z, 'linear', 'triple');
+    b.bump(z.key, 'flash', gone, TRIPLE.spawn, 0.38, 'triple');
   }
 }
 
@@ -886,7 +893,9 @@ export function choreograph(prev: SceneState, step: BgStep, next: SceneState, ct
     for (const p of NUM_PROPS) {
       if (a[p] !== z[p] && !b.has(key, p)) b.add(key, p, pulseAt, PART.shift, a[p], z[p], 'outQuad', 'stat');
     }
-    if (grew && !quiet) {
+    const gilded = a.kind === 'minion' && z.kind === 'minion' && !a.golden && z.golden;
+    if (gilded && !quiet) b.bump(key, 'summon', pulseAt, PART.pulse, 0.7, 'pulse');
+    if ((grew || gilded) && !quiet) {
       // After the object's own bumps (a trigger's source is often the buffed card itself).
       const own = b.tracks.filter((tr) => tr.key === key && (tr.prop === 'pop' || tr.prop === 'flash'));
       const at = own.reduce((m, tr) => Math.max(m, tr.start + tr.dur), pulseAt);
