@@ -36,8 +36,8 @@ M RECEIVE 7
 E 7 L HAND 1 BGS_061 MINION ATK=3 HEALTH=1
 ```
 
-* `Pass` takes the outgoing card from our visible hand immediately before the move. The subsequent `X` removes it.
-* `Receive` uses only a matching `E` to our hand within that move. The partner's hand is never read.
+* `Pass` takes the outgoing card from our visible hand immediately before the move. The very next line removes it with `X`.
+* `Receive` requires a matching `E` for a new card in our hand on the very next line. The partner's hand is never read.
 * `M PASS -` and `M RECEIVE -` carry a confirmed direction without a known card. A missing or unsuitable
   entity also gives a direction-only caption. There is no invented picture, name, animation, price or hand slot.
 * Each accepted move is a single replay step. Ordinary changes still determine the cards and gold at the end of

@@ -38,6 +38,13 @@ describe('recorded transfers in HPR5', () => {
     expect(JSON.stringify(steps)).not.toContain('SECRET_CARD');
   });
 
+  it('only names the card when a move is immediately paired with the right local hand change', () => {
+    const { steps } = game(['T 1 1', hand, 'M PASS 3', 'X 7', 'M RECEIVE 3', hand, 'X 3',
+      'M RECEIVE 3', 'V L RESOURCES_USED 2', hand, 'M PASS 3', 'X 3', 'M RECEIVE 3', hand]);
+    const transfers = steps.filter(s => s.frame.kind === 'Pass' || s.frame.kind === 'Receive');
+    expect(transfers.map(s => s.frame.actor?.cardId)).toEqual([undefined, undefined, undefined, 'BGS_004', 'BGS_004']);
+  });
+
   it('ignores malformed moves, moves outside the shop, and another format’s events', () => {
     const lines = ['T 1 0', hand, 'M PASS 0', 'M PASS -2', 'M PASS 3 4', 'M RECEIVE', 'M RECEIVE 12345678',
       'F 1 5', 'M PASS 3', 'M RECEIVE 1', 'f TIE 0 0', 'R 2'];

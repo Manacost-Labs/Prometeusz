@@ -94,8 +94,8 @@ class Folder {
   private seconds = 0;
 
   run(lines: readonly string[]): { steps: BgStep[]; cut: boolean } {
-    for (const line of lines) {
-      this.apply(line.split(' '));
+    for (const [index, line] of lines.entries()) {
+      this.apply(line.split(' '), lines[index + 1]);
       if (this.cut) return { steps: this.steps, cut: true };
     }
 
@@ -103,7 +103,7 @@ class Folder {
     return { steps: this.steps, cut: this.cut };
   }
 
-  private apply(t: string[]): void {
+  private apply(t: string[], next?: string): void {
     switch (t[0]) {
       case 'T':
       case 'F': {
@@ -136,10 +136,14 @@ class Folder {
         const kind = kindOf(word);
         if (kind === 'Pass' || kind === 'Receive') {
           if (!this.partner || this.phase !== 'Shop' || t.length !== 3 || !/^(?:[1-9][0-9]{0,6}|-)$/.test(t[2] ?? '')) return;
-          const move = { ...info(this.phase, kind, this.turn, this.seconds), actorId };
+          const move = info(this.phase, kind, this.turn, this.seconds);
           const card = this.cards.get(actorId);
-          if (kind === 'Pass' && actorId > 0 && card?.side === 'L' && card.zone === 'HAND' && CARD_ID.test(card.cardId)) {
+          if (kind === 'Pass' && actorId > 0 && next === `X ${String(actorId)}`
+            && card?.side === 'L' && card.zone === 'HAND' && CARD_ID.test(card.cardId)) {
+            move.actorId = actorId;
             move.passed = toCard(card);
+          } else if (kind === 'Receive' && actorId > 0 && !card && next?.startsWith(`E ${String(actorId)} L HAND `)) {
+            move.actorId = actorId;
           }
           this.step(move);
           return;
