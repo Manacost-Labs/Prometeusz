@@ -8,7 +8,7 @@ import { gunzipSync } from 'node:zlib';
 import { parseReplay, type CnReplay, type CnStep } from '@hearthpulse/hpr';
 import { describe, expect, it } from 'vitest';
 import { sceneAt, type Timeline } from '../src/choreo.ts';
-import { deckState, cardTextRuns, costGemPosition, costTone, liveCardText, doorPoseInto, locationDoor, planarUv, premiumOr, SECRET_BIRTH_CLIP, SECRET_SHEATH_CLIPS, secretBirthInto, secretSheathInto, SHEATH_CLIPS, STD_CLIP_INSTANCES, type DoorPose } from '../src/constructed/actors.ts';
+import { deckState, cardTextRuns, costGemPosition, costTone, manaCenter, liveCardText, doorPoseInto, locationDoor, planarUv, premiumOr, SECRET_BIRTH_CLIP, SECRET_SHEATH_CLIPS, secretBirthInto, secretSheathInto, SHEATH_CLIPS, STD_CLIP_INSTANCES, type DoorPose } from '../src/constructed/actors.ts';
 import { choreographConstructed, CN_MS } from '../src/constructed/choreo.ts';
 import type { Clip } from '../src/screens/clips.ts';
 import { makeMaterial, MASK_UV2_WORLD, type MatDef, type TexRef } from '../src/render/materials.ts';
@@ -90,6 +90,16 @@ describe('a Constructed game on P2l\'s table', () => {
     expect(z).toBeCloseTo(0.836);
     expect(costGemPosition(512, 725)[1]).toBeCloseTo(1.01);
     expect(costGemPosition(512, 715)[1]).toBeCloseTo(0.873);
+  });
+
+  it('centres both halves of a mana lock even with an offset pivot', () => {
+    const matrix = new THREE.Matrix4().makeTranslation(0, 0, -0.56);
+    const parts = [-0.1, 0.1].map(x => ({
+      matrix, geometry: new THREE.BoxGeometry(0.2, 0.1, 0.4).translate(x, 0, 0.2),
+    }));
+    expect(manaCenter(parts)?.z).toBeCloseTo(-0.36);
+    expect(manaCenter(parts)?.x).toBeCloseTo(0);
+    expect(manaCenter([])).toBeNull();
   });
 
   it('separates temporary, spent, locked and next-turn crystals on both sides after rewind', () => {

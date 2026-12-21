@@ -621,17 +621,17 @@ class StdManaActor extends Actor {
         if (lt) {
           c.lock = new THREE.Group();
           for (const m of partMeshes(lt.parts, this.ctx, this.fx, this.mats, [])) c.lock.add(m);
-          c.lock.scale.setScalar(1 / STD.mana.scale);
+          c.lock.scale.setScalar(0.82 / STD.mana.scale);
           // Over the gem: the lock's halves centred on the crystal's gem (the code places the lock prefab there).
-          const gem = centerOf(this.template('std:mana')?.parts.filter((p) => p.name.endsWith('/Gem_Mana')) ?? []);
-          const lock = centerOf(lt.parts.filter((p) => /ManaLock_[LR]_mesh$/.test(p.name)));
-          if (gem && lock) c.lock.position.set(gem.x - lock.x / STD.mana.scale, 0, gem.z - lock.z / STD.mana.scale);
+          const gem = manaCenter(this.template('std:mana')?.parts.filter((p) => p.name.endsWith('/Gem_Mana')) ?? []);
+          const lock = manaCenter(lt.parts.filter((p) => /ManaLock_[LR]_mesh$/.test(p.name)));
+          if (gem && lock) c.lock.position.set(gem.x - lock.x * c.lock.scale.x, 0.05, gem.z - lock.z * c.lock.scale.z);
           c.group.add(c.lock);
         }
       }
       if (owed && c.lock && !c.debt) {
         c.debt = c.lock.clone();
-        c.debt.position.z += ours ? 0.46 : -0.46;
+        c.debt.position.z += ours ? 0.52 : -0.52;
         c.group.add(c.debt);
       }
       if (c.lock) c.lock.visible = lockOn;
@@ -640,12 +640,14 @@ class StdManaActor extends Actor {
   }
 }
 
-/** The middle of parts' origins (their matrices' places), null for none. */
-function centerOf(parts: readonly Part[]): THREE.Vector3 | null {
-  if (parts.length === 0) return null;
-  const sum = new THREE.Vector3();
-  for (const p of parts) sum.add(new THREE.Vector3().setFromMatrixPosition(p.matrix));
-  return sum.divideScalar(parts.length);
+/** The two lock halves share a pivot off the gem. Align their visible bounds, not that pivot. */
+export function manaCenter(parts: readonly Pick<Part, 'geometry' | 'matrix'>[]): THREE.Vector3 | null {
+  const box = new THREE.Box3();
+  for (const { geometry, matrix } of parts) {
+    if (!geometry.boundingBox) geometry.computeBoundingBox();
+    if (geometry.boundingBox) box.union(geometry.boundingBox.clone().applyMatrix4(matrix));
+  }
+  return box.isEmpty() ? null : box.getCenter(new THREE.Vector3());
 }
 
 /** A crystal's gem material by its kind: the prefab's blue, `ManaCrystalMgr`'s purple, or the blue with the red picture. */
