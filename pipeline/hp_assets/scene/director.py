@@ -82,9 +82,10 @@ def switch_ops(clip: dict, node: str, start: float, speed: float) -> list[dict]:
     """`active` ops of a decoded clip's `m_IsActive` curves (a stepped curve: on from 0.5 up)."""
     ops = []
     for curve in clip.get("curves", []):
-        if curve.get("attr") != "m_IsActive":
+        # A curve of a node the prefab does not have (`pathHash`: renamed since) switches nothing in the game either.
+        if curve.get("attr") != "m_IsActive" or "path" not in curve:
             continue
-        target = f"{node}/{curve['path']}" if curve.get("path") else node
+        target = f"{node}/{curve['path']}" if curve["path"] else node
         last = None
         for key in curve["keys"]:
             value = key["v"][0] >= 0.5

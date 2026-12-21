@@ -38,7 +38,9 @@ def test_an_animation_clip_becomes_an_anim_op_and_its_switches_ops():
     clip = {"name": "fly", "length": 2.0, "curves": [
         {"path": "Head", "prop": "float", "attr": "m_IsActive",
          "keys": [{"t": 0.0, "v": [0.0]}, {"t": 0.5, "v": [1.0]}, {"t": 1.0, "v": [1.0]}, {"t": 1.5, "v": [0.0]}]},
-        {"path": "Head", "prop": "position", "keys": [{"t": 0.0, "v": [0, 0, 0]}]}]}
+        {"path": "Head", "prop": "position", "keys": [{"t": 0.0, "v": [0, 0, 0]}]},
+        # a node renamed since the clip was made: not the animator's own
+        {"pathHash": 7, "prop": "float", "attr": "m_IsActive", "keys": [{"t": 0.0, "v": [0.0]}]}]}
     track = {"class": "AnimationTrack", "name": "", "node": "P/Root", "clips": [
         {"t": 0.0, "duration": 2.0, "from": 0.0, "speed": 1.25, "name": "fly", "asset": {}, "clip": object()}]}
     ops = director.timeline_ops([track], 0.0, {}, set(), lambda obj, node: ("fly.1", clip))
