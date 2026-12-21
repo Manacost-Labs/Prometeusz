@@ -79,6 +79,31 @@ then reset the stream. The original viewer failed after two requests to the same
 both fixtures rendered and sought after one interruption. The player used the advertised gzip copy and
 verified the original bytes against the section digest. A working connection needs no extra requests.
 
+### GPU startup and repeated opens (P1 and P2)
+
+From the repository root, set `HP_ASSETS_DIR` to an extracted pack containing `current.json`. Use Node 24,
+Playwright Chromium and OpenSSL on PATH (or set `OPENSSL` to the executable). The script creates a temporary
+certificate for the loopback server and removes the key files immediately.
+
+```sh
+npm run build -w @hearthpulse/player
+node scripts/startup.mjs
+```
+
+Set `PLAYER_DIST` to compare a previous build with the same script. `COLD` and `WARM` default to four opens
+per fixture. `TRACE=1` prints request timings and `SHOTS_DIR` saves the first sample of each pair as PNG.
+Set `SOAK=1` to also alternate 60 file drops in one standalone document. Set both counts to zero to run
+only that check. The first pair primes the cache, leaving 29 timed drops per fixture. Each timer starts
+at drop and ends two animation frames after the player becomes ready. Every tenth drop, the script collects
+garbage and reports JS heap, DOM counters, canvas and worker counts. It checks for detached player canvases
+after the last collection.
+
+The navigation runs use the same synthetic fixtures, viewport, reduced motion and first-frame timing as
+above. The server uses HTTP/2 over local HTTPS with Brotli for text. Card requests use the local fallback
+path with no live CDN. Cold opens clear Chromium's HTTP cache before each navigation at 50 Mbit/s and
+40 ms latency. Warm opens follow a priming pair without throttling. Each navigation includes a seek to
+80 percent and waits for network idle before the next sample. The seek is outside the first-frame timer.
+
 ## Repeating the checks without game data
 
 Use Node 22. From the repository root, run the following commands with the three Playwright browsers installed.

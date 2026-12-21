@@ -5,7 +5,7 @@ import { createSecureServer } from 'node:http2';
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, extname } from 'node:path';
-import { brotliCompressSync } from 'node:zlib';
+import { brotliCompressSync, constants } from 'node:zlib';
 import noGame, { watchNoGame } from '../packages/player/e2e/no-game.ts';
 
 const assets = process.env.HP_ASSETS_DIR;
@@ -26,12 +26,12 @@ const server = createSecureServer(certificate(), (req, res) => {
   if (!/^\/[\w./-]+$/.test(path) || path.includes('..')) return res.writeHead(400).end();
   const file = path.startsWith('/replay-assets/') ? join(assets, path.slice(15))
     : /^\/synthetic-(duos|constructed)\.hpr$/.test(path) ? join('packages/hpr/test/fixtures', path)
-    : join('packages/player/dist', path);
+    : join(process.env.PLAYER_DIST ?? 'packages/player/dist', path);
   if (!files.has(file)) {
     const type = types[extname(file)];
     try {
       const body = !type ? readFileSync(file) : existsSync(file + '.br') ? readFileSync(file + '.br')
-        : brotliCompressSync(readFileSync(file), { params: { 1: 4 } });
+        : brotliCompressSync(readFileSync(file), { params: { [constants.BROTLI_PARAM_QUALITY]: 4 } });
       files.set(file, { body, headers: {
         'content-type': type || 'application/octet-stream', ...(type && { 'content-encoding': 'br' }),
         'cache-control': /current\.json$|\.html$|\.hpr$/.test(path) ? 'no-cache' : 'max-age=3600',
@@ -88,7 +88,8 @@ try {
       if (process.env.SHOTS_DIR && i === 0) await page.screenshot({ path: join(process.env.SHOTS_DIR, phase + '-' + mode + '.png') });
       await page.evaluate(() => window.hpReplay.message({ type: 'hp-replay-goto', step: window.target }));
       await page.waitForFunction(() => window.step === window.target);
-      if (cold || i < 0) await page.waitForLoadState('networkidle');
+      // A seek triggers more downloads. Do not time a new document against the previous seek's decode jobs.
+      await page.waitForLoadState('networkidle');
       if (process.env.TRACE && i === 0) console.log(await page.evaluate(() => performance.getEntriesByType('resource')
         .map(r => [Math.round(r.startTime), Math.round(r.responseEnd), r.encodedBodySize, r.name.slice(location.origin.length)].join(' ')).join('\n')));
       if (i < 0) continue;
@@ -106,13 +107,15 @@ try {
   if (process.env.SOAK) {
     await cdp.send('Network.emulateNetworkConditions', { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
     await page.goto(origin + '/app.html?lang=ru&cdn=/local/');
+    const drops = { duos: [], constructed: [] };
     for (let i = 1; i <= 60; i++) {
       const mode = modes[i % 2];
-      await page.evaluate(async mode => {
+      const elapsed = await page.evaluate(async mode => {
         const name = 'synthetic-' + mode + '.hpr';
         const file = new File([await (await fetch('/' + name)).blob()], name);
         const dataTransfer = new DataTransfer();
         dataTransfer.items.add(file);
+        const start = performance.now();
         window.dispatchEvent(new DragEvent('drop', { dataTransfer }));
         const deadline = performance.now() + 15000;
         const root = document.querySelector('.hp-player');
@@ -122,7 +125,9 @@ try {
         }
         await new Promise(requestAnimationFrame);
         await new Promise(requestAnimationFrame);
+        return Math.round(performance.now() - start);
       }, mode);
+      if (i > 2) drops[mode].push(elapsed);
       if (i % 10 === 0) {
         // The load event belongs to the shell. Let pending idle callbacks and uploads settle.
         await page.waitForTimeout(1000);
@@ -131,6 +136,7 @@ try {
           await cdp.send('Memory.getDOMCounters'), 'canvases', await page.evaluate(() => document.getElementsByTagName('canvas').length), 'workers', page.workers().length);
       }
     }
+    for (const mode of modes) console.log('soak', mode, 'median ms', drops[mode].sort((a, b) => a - b)[14]);
     // Query once, at the end: inspecting detached nodes can itself keep their subtrees alive.
     await cdp.send('DOM.enable');
     const { detachedNodes } = await cdp.send('DOM.getDetachedDomNodes');
