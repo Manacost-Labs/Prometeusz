@@ -144,7 +144,15 @@ describe('the actors fit their stat numbers to the gem (QA Q3, repeat check)', (
 
 describe('a hand card shows its live stats over the render (owner 17.12)', () => {
   const gem = new THREE.Texture();
-  const ctx = (): ActorContext => ({ ...context(), image: (key) => (key.startsWith('minion.') ? gem : null) });
+  const ctx = (): ActorContext => ({
+    ...context(),
+    render: id => {
+      const tex = new THREE.Texture();
+      tex.image = { width: 512, height: id.endsWith('_G') ? 725 : 705 };
+      return tex;
+    },
+    image: (key) => (key.startsWith('minion.') ? gem : null),
+  });
   const shown = (root: THREE.Object3D): { digits: number; gems: number } => {
     let gems = 0;
     root.traverse((ob) => {
@@ -171,6 +179,8 @@ describe('a hand card shows its live stats over the render (owner 17.12)', () =>
 
   it('a golden card: the golden frame gems alone', () => {
     const a = createActor('hand', ctx());
+    a.apply({ ...card, golden: false, attack: 7, attackTone: 'buffed', healthTone: 'plain' });
+    expect(shown(a.root)).toEqual({ digits: 1, gems: 1 });
     a.apply({ ...card, golden: true, attack: 7, health: 9, attackTone: 'buffed', healthTone: 'buffed' });
     expect(shown(a.root)).toEqual({ digits: 2, gems: 2 });
   });
