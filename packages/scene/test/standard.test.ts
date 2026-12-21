@@ -23,9 +23,11 @@ import { cardLook, readLook, secretLook, sideSpell, STD_KEYS, stdLook, stdProbes
 import { crystalAt, manaOf } from '../src/constructed/mana.ts';
 import { STD, stdHandPlace } from '../src/constructed/layout.ts';
 import { ConstructedScenes, constructedContexts } from '../src/constructed/steps.ts';
+import { cardPreview, drawnPreview, PREVIEW_KEY } from '../src/constructed/preview.ts';
 import type { StdCardInfo, StdLook } from '../src/constructed/snapshot.ts';
 import type { Obj, SceneState } from '../src/model.ts';
 import { LAST_MS } from '../src/playback.ts';
+import { outline } from '../src/hit.ts';
 import { neededTemplates } from '../src/scene.ts';
 import { PAUSE } from '../src/timings.ts';
 
@@ -81,6 +83,39 @@ function invariant(replay: CnReplay, name: string, std: StdLook): number {
   }
   return steps.count;
 }
+
+describe('a card drawn under the cursor (no render in the language)', () => {
+  const info: StdCardInfo = { type: 'MINION', cardClass: 'NEUTRAL', rarity: 'LEGENDARY', cost: 5, elite: true };
+  const at = (x: number, z: number, over: Partial<Obj> = {}): Obj => ({ ...blank('c5', 'minion', [x, 0.2, z], 1), side: 'L', cardId: 'EX1_116', attack: 9, health: 1, attackTone: 'buffed', ...over });
+
+  it('is drawn for what is in play and has a hand card, not for the hand, a Discover, a hero power or an unknown card', () => {
+    for (const kind of ['minion', 'weapon', 'location', 'hero'] as const) expect(drawnPreview({ kind, cardId: 'A' }, info)).toBe(true);
+    for (const kind of ['hand', 'choice', 'heroPower', 'secret'] as const) expect(drawnPreview({ kind, cardId: 'A' }, info)).toBe(false);
+    expect(drawnPreview({ kind: 'minion', cardId: '' }, info)).toBe(false);
+    expect(drawnPreview({ kind: 'minion', cardId: 'A' }, undefined)).toBe(false);
+    // The hero a game starts with has no cost: it is no card of the hand.
+    expect(drawnPreview({ kind: 'hero', cardId: 'HERO_01' }, look.card('HERO_01'))).toBe(false);
+  });
+
+  it('stands beside its object inside the frame, with the live numbers and its own look', () => {
+    for (const [x, z] of [[-12.5, -5], [-7.75, -9], [-3, -1]] as const) {
+      const o = at(x, z);
+      const card = cardPreview(o, info);
+      expect(card).toMatchObject({ kind: 'choice', key: PREVIEW_KEY, cardId: 'EX1_116', attack: 9, attackTone: 'buffed', alpha: 1, used: false });
+      expect(readLook(card.look)).toMatchObject({ type: 'MINION', cost: 5, elite: true });
+      const [l, t, r, b] = outline(card, 1920, 1080);
+      expect(Math.min(l, t)).toBeGreaterThanOrEqual(0);
+      expect(r).toBeLessThanOrEqual(1920);
+      expect(b).toBeLessThanOrEqual(1080);
+      const [ol, , or] = outline(o, 1920, 1080);
+      expect(l >= or || r <= ol).toBe(true);
+    }
+  });
+
+  it('a card of several classes has a frame: the neutral one', () => {
+    expect(stdLook({ CATA_190h: { type: 'HERO', cost: 10 } }).card('CATA_190h')?.cardClass).toBe('NEUTRAL');
+  });
+});
 
 describe('a Constructed game on P2l\'s table', () => {
   const steps = new ConstructedScenes(game, undefined, look);

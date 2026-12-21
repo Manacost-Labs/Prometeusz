@@ -53,6 +53,13 @@ function cards(missing: string[] = [], local = new Set<string>()) {
 }
 
 describe('card textures: what the actors get while art loads (QA Q1, Q7)', () => {
+  it('a card without a render to ask for counts as failed at once: its actor draws it (no English renders)', () => {
+    const { textures } = cards();
+    expect(textures.renderFailed('BG_NOWHERE', 0)).toBe(true);
+    expect(textures.renderFailed('BG_CDN_ONLY', 0)).toBe(false);
+    expect(textures.renderFailed('../x', 0)).toBe(false);
+  });
+
   it('the shared dark slot while loading, the art once it arrives, and the scene is told to draw again', async () => {
     const { source, log, textures } = cards();
     const first = textures.art('BG_A');

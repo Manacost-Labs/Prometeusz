@@ -423,8 +423,9 @@ The screen reader hears «Шаг 34 из 368, ход 7. …» on every step chan
 off while playing.
 
 Hovering for 150 ms opens a full card alongside the object. The scene, hover and Duos transfers share
-`renderUrls`. Manacost supplies the recorded finish at 512 px, then the normal version when a premium
-variant is unavailable. The language-specific pack render and the configured CDN are fallbacks. The preview
+`renderUrls`. In Russian Manacost supplies the recorded finish at 512 px, then the normal version when a premium
+variant is unavailable; the pack's render and the configured CDN are fallbacks. In English only the pack's render is
+used, since the public ones are Russian; a Constructed card has none and the scene draws it (`previewHero`). The preview
 uses one decode budget across sources and ignores square art and known CDN placeholders. A custom
 `cardImageBase` keeps the pack and custom server as the only sources. A render prints a card's base numbers, so its live
 attack, health and, for a Constructed hand card, cost are painted over it where they differ (`preview-stats.ts`): the
@@ -433,8 +434,8 @@ raised card in the hand and its preview show the same numbers.
 ## What leaves the browser and what stays
 
 The default player requests its own files, the replay and asset pack from the host, card data and renders
-from `api.hs-manacost.ru`, and the HTTPS crop or art URL in the card response. The allowed image hosts are
-listed in `scene/src/manacost.ts`. The legacy image fallback uses `cdn.hearthpulse.net`. Only card IDs are
+from `api.hs-manacost.ru`, and, for a card the pack has no portrait of, the HTTPS art URL in the card response. The
+allowed image hosts are listed in `scene/src/manacost.ts` (only hosts that send CORS headers). The legacy image fallback uses `cdn.hearthpulse.net`. Only card IDs are
 used in card lookups. Once the replay and manifest are available and WebGL works, the player requests the scene,
 FSM and portrait documents alongside the card data (`prefetchScene`, only files inside the pack). On HTTPS
 it can also request the advertised gzip mesh copy, checking the size and SHA-256 before use. The kit consumes
@@ -475,7 +476,8 @@ when another card or none is under the pointer (gaps.md B5: a preview left by a 
 (`spot.hero`: a leaderboard tile, our hero, the opponent's, an offered hero, Bob; P4s) gets no picture: the scene draws
 the card of a hero or a tile itself
 (`ReplayScene.previewHero`, `Bacon_Leaderboard_Hero` as the game pops it out; owner's bug P4f: the CDN gave a
-Constructed hero card), and takes it away as the pointer leaves the hero. A scene that rejects with `PackError` gives the `assets` card.
+Constructed hero card), and takes it away as the pointer leaves the hero. The same path shows a Constructed card
+without a render in the interface's language. A scene that rejects with `PackError` gives the `assets` card.
 
 ## Checks
 

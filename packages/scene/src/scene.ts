@@ -11,16 +11,17 @@ import { cardStats, hasHeroCard, pointedAt, spotOf, type CardSpot, type CardStat
 import { marks as marksOf, type Mark } from './marks.ts';
 import { ConstructedScenes } from './constructed/steps.ts';
 import { ART_MARK, artBox, cardTypes, constructedPack, hasStandardBoard, retiredOut, runeList, standardArt, standardBook, type StandardCards, type StandardText, type TexturePack } from './constructed/looks.ts';
-import { CARD_DATA, Portraits } from './manacost.ts';
-import { stdLook, stdProbes, stdTemplatesOf } from './constructed/standard.ts';
+import { blankPixels, CARD_DATA, firstPortrait, portraitBox, Portraits } from './manacost.ts';
+import { readLook, stdLook, stdProbes, stdTemplatesOf } from './constructed/standard.ts';
 import type { StdLook } from './constructed/snapshot.ts';
 import { stdActor, stdClipInstances } from './constructed/actors.ts';
 import type { Clip } from './screens/clips.ts';
 import { cnFxEvents, cnNeededEffects } from './constructed/fx.ts';
 import { gemOf, gemPicture, handCost } from './constructed/cost-gem.ts';
 import { HandHover, handPose, hoverableHand } from './constructed/hover.ts';
+import { cardPreview, drawnPreview } from './constructed/preview.ts';
 import type { Obj, SceneState } from './model.ts';
-import { artUrl, CARD_IMAGE_BASE, inPack, isRenderUrl, PackError, readPack, RENDER_TEXTURE_WIDTH, renderUrls, wordsUrl, type Lang, type PackInfo } from './pack.ts';
+import { artUrl, CARD_IMAGE_BASE, inPack, isRenderUrl, PackError, readPack, RENDER_TEXTURE_WIDTH, renderUrls, reprints, wordsUrl, type Lang, type PackInfo } from './pack.ts';
 import { fillMasks, type ActorContext } from './render/actors.ts';
 import { disposeKit, loadKit, type SectionReads, type TemplateName } from './render/kit.ts';
 import type { SecScene } from './render/section.ts';
@@ -508,6 +509,62 @@ function cutImage(t: THREE.Texture, url: string): THREE.Texture {
 }
 
 /**
+ * A Constructed card's portrait file in the pack: its own (`standardArt`), else, for a reprint without a picture of its
+ * own, that of the card it reprints. The English name confirms it is that card; an id newer than the pack has none.
+ */
+export function constructedArt(cards: StandardCards, cardId: string): string | null {
+  const own = standardArt(cards, cardId);
+  if (own !== null) return own;
+  const card = Object.hasOwn(cards, cardId) ? cards[cardId] : undefined;
+  for (const base of reprints(cardId)) {
+    if (!Object.hasOwn(cards, base) || (card && card.name?.en !== cards[base]?.name?.en)) continue;
+    const art = standardArt(cards, base);
+    if (art !== null) return art;
+  }
+  return null;
+}
+
+/** The side of a portrait made of an art of any shape: the pack's art is 512 px too. */
+const ART_SIDE = 512;
+
+/** The card API's art as the portrait meshes expect it: a square (`portraitBox`), its rest filled with the art itself. */
+function squareArt(t: THREE.Texture): THREE.Texture {
+  const image = t.image as (CanvasImageSource & { width: number; height: number }) | null;
+  if (!image || !(image.width > 0) || !(image.height > 0)) return t;
+  const c = document.createElement('canvas');
+  c.width = c.height = ART_SIDE;
+  const g = c.getContext('2d');
+  if (!g) return t;
+  const { x, y, w, h } = portraitBox(image.width, image.height);
+  g.drawImage(image, 0, 0, ART_SIDE, ART_SIDE);
+  g.drawImage(image, x * ART_SIDE, y * ART_SIDE, w * ART_SIDE, h * ART_SIDE);
+  const square = new THREE.CanvasTexture(c);
+  // A bitmap comes flipped (`BITMAP_OPTIONS`) and stays so on the canvas.
+  square.flipY = t.flipY;
+  return square;
+}
+
+/**
+ * Whether a CDN picture has a blank portrait, `u`, `v` its middle and `r` the reach to look (shares of the picture): the
+ * CDN draws a card it has no art of with a white oval. A white art would not be this even.
+ */
+function blankAt(t: THREE.Texture, u: number, v: number, r: number): boolean {
+  const image = t.image as (CanvasImageSource & { width: number; height: number }) | null;
+  if (!image || !(image.width > 1) || !(image.height > 1)) return false;
+  const c = document.createElement('canvas');
+  c.width = c.height = BLANK_GRID;
+  const g = c.getContext('2d', { willReadFrequently: true });
+  if (!g) return false;
+  const w = 2 * r * image.width, h = 2 * r * image.height;
+  g.drawImage(image, u * image.width - w / 2, (t.flipY ? v : 1 - v) * image.height - h / 2, w, h, 0, 0, BLANK_GRID, BLANK_GRID);
+  return blankPixels(g.getImageData(0, 0, BLANK_GRID, BLANK_GRID).data);
+}
+
+const BLANK_GRID = 8;
+/** The middle of the portrait in a CDN card render (`artBox` of a minion). */
+const PORTRAIT_AT = [189 / 360, 149 / 497] as const;
+
+/**
  * The scene's own card back until the pack has one (P4r, `card.back`): a purple card with a gold rim and a round emblem,
  * in a card render's footprint (pack renders: x 4-91 %, y 8-89 %) so it sits as the cards beside it.
  */
@@ -554,7 +611,30 @@ function cardBack(): THREE.Texture {
   return prepare(new THREE.CanvasTexture(c), [true, true]);
 }
 
-/** Only the loading slot stays empty. An old hand card may still have its portrait in the current pack. */
+/** What the ovals of the portrait actors show of a stand-in's width: its name stays inside. */
+const STAND_IN_NAME = 0.52;
+
+/**
+ * A portrait's place without its picture: a worn bronze plate with a rim of light, plainly not a card's art and never
+ * the black hole an empty slot looked like in a minion's frame.
+ */
+function plate(g: CanvasRenderingContext2D, w: number, h: number): void {
+  const fill = g.createRadialGradient(w / 2, h * 0.42, 0, w / 2, h / 2, w * 0.62);
+  fill.addColorStop(0, '#8f714b');
+  fill.addColorStop(0.55, '#614832');
+  fill.addColorStop(1, '#38271a');
+  g.fillStyle = fill;
+  g.fillRect(0, 0, w, h);
+  g.strokeStyle = 'rgba(241, 210, 126, 0.28)';
+  g.lineWidth = w / 64;
+  for (const r of [0.2, 0.3]) {
+    g.beginPath();
+    g.ellipse(w / 2, h / 2, w * r, h * r * 1.35, 0, 0, 2 * Math.PI);
+    g.stroke();
+  }
+}
+
+/** Only the loading slot has no name. An old hand card may still have its portrait in the current pack. */
 function standIn(name: string | null, w: number, h: number, rim: boolean, portrait?: THREE.Texture): THREE.Texture {
   const c = document.createElement('canvas');
   c.width = w;
@@ -571,7 +651,7 @@ function standIn(name: string | null, w: number, h: number, rim: boolean, portra
       g.lineWidth = 8;
       g.strokeRect(x0 + 4, y0 + 4, x1 - x0 - 8, y1 - y0 - 8);
     } else {
-      g.fillRect(0, 0, w, h);
+      plate(g, w, h);
     }
     if (portrait) {
       g.save();
@@ -589,26 +669,33 @@ function standIn(name: string | null, w: number, h: number, rim: boolean, portra
       g.restore();
     }
     const unknown = name === '?';
-    g.font = `700 ${Math.round(w / (unknown ? 2 : 9))}px system-ui, "Segoe UI", Roboto, Arial, sans-serif`;
+    const font = (px: number): void => { g.font = `700 ${Math.round(px)}px system-ui, "Segoe UI", Roboto, Arial, sans-serif`; };
+    const room = w * (rim ? 0.8 : STAND_IN_NAME);
+    let em = w / (unknown ? 2 : 9);
+    font(em);
     g.textAlign = 'center';
     g.textBaseline = 'middle';
     g.lineJoin = 'round';
-    const words = name && !(unknown && portrait) ? name.split(/\s+/) : [];
+    const words = name && !(unknown && portrait) ? name.replace(/(\S)-(?=\S)/g, '$1- ').split(/\s+/) : [];
+    // A long word is written smaller, down to two thirds; past that `fillText` squeezes it.
+    const widest = Math.max(0, ...words.map((word) => g.measureText(word).width));
+    if (!rim && !unknown && widest > room) font(em *= Math.max(2 / 3, room / widest));
     const lines: string[] = [];
     for (const word of words) {
       const last = lines[lines.length - 1];
-      if (last !== undefined && g.measureText(`${last} ${word}`).width < w * 0.8) lines[lines.length - 1] = `${last} ${word}`;
+      const joined = last && /\S-$/.test(last) ? last + word : `${last ?? ''} ${word}`;
+      if (last !== undefined && g.measureText(joined).width < room) lines[lines.length - 1] = joined;
       else lines.push(word);
     }
     const shown = lines.slice(0, 3);
-    const lh = w / 8;
+    const lh = em * 1.125;
     shown.forEach((line, i) => {
       const y = h * (portrait ? 0.742 : 0.5) + (i - (shown.length - 1) / 2) * lh;
       g.lineWidth = 6;
       g.strokeStyle = PALETTE.statOutline;
-      g.strokeText(line, w / 2, y, w * 0.8);
+      g.strokeText(line, w / 2, y, room);
       g.fillStyle = unknown ? PALETTE.acting : PALETTE.sceneText;
-      g.fillText(line, w / 2, y, w * 0.8);
+      g.fillText(line, w / 2, y, room);
     });
   }
   const t = new THREE.CanvasTexture(c);
@@ -812,21 +899,26 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
   const std = stdWanted && kit.templates['std:board'] ? stdWanted : undefined;
   const stdText: StandardText = std && typeof o.standardText === 'object' && o.standardText !== null ? o.standardText : {};
   const cardImageBase = o.cardImageBase ?? CARD_IMAGE_BASE;
-  const imagePack = { ...pack, cardImageBase };
+  const artFile = (id: string): string | null => constructedArt(standard, id);
+  const artMissing = constructed ? new Set([...pack.artMissing].filter((id) => artFile(id) === null)) : pack.artMissing;
+  const imagePack = { ...pack, artMissing, cardImageBase };
   const local: TexturePack = constructed
-    ? constructedPack(imagePack, (id) => cards[id] !== undefined, (id) => standardArt(standard, id), typeOf)
+    ? constructedPack(imagePack, (id) => cards[id] !== undefined, artFile, typeOf)
     : Object.keys(cards).length > 0 ? retiredOut(imagePack, (id) => cards[id] !== undefined, typeOf) : imagePack;
   const portraits = new Portraits();
   const remote = cardImageBase === CARD_IMAGE_BASE;
   const texPack: TexturePack = remote
     ? { ...local, artMissing: new Set(), artOf: id => CARD_DATA + id } : local;
-  const fallbackArt = (id: string): string | null => local.artMissing.has(id) ? null : local.artOf?.(id) ?? artUrl(local, id);
+  /** The card's portrait without the card API: a file of the pack, else cut out of the CDN's render of it. */
+  const ownArt = (id: string): string | null => local.artMissing.has(id) ? null : local.artOf?.(id) ?? artUrl(local, id);
+  const packHas = (id: string): boolean => ownArt(id)?.includes(ART_MARK) === false;
   const nameOf = (id: string): string => standard[id]?.name?.[o.lang] ?? cards[id]?.name?.[o.lang] ?? cards[id]?.name?.ru ?? '';
   // The pictures the kit's actors draw (`SpellTokenActor`, `LeaderActor.frameTile`): those are asked for ahead (P4s).
   const look: TextureLook = { spellArt: kit.templates.bobSpell !== undefined };
 
-  if (!remote && kit.templates.leaderTile) {
+  if (kit.templates.leaderTile) {
     look.tileArt = (id) => {
+      if (remote && !packHas(id)) return id;
       const tile = kit.portraits?.tile(id) ?? null;
       return tile?.tex && kit.poolTexture?.(tile.tex) ? null : tile?.art ?? id;
     };
@@ -846,11 +938,11 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
   };
 
   // Card textures: at most 256, the least recently used one disposed (AC14).
-  const decodeCard = async (url: string, portrait = false): Promise<THREE.Texture> => {
+  const decodeCard = async (url: string, art = false): Promise<THREE.Texture> => {
     let t: THREE.Texture;
     if (bitmaps) {
       // Card renders at about the width they are seen at, not the pack's 512: half the GPU memory (review P2c m8).
-      const image = await bitmaps.load(url, portrait ? 256 : isRenderUrl(texPack, url) ? RENDER_TEXTURE_WIDTH : undefined);
+      const image = await bitmaps.load(url, art ? ART_SIDE : isRenderUrl(texPack, url) ? RENDER_TEXTURE_WIDTH : undefined);
       t = new THREE.Texture(url.includes(ART_MARK) ? await cutBitmap(image, url) : image);
       t.flipY = false;
       t.needsUpdate = true;
@@ -866,20 +958,27 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
     }
     return t;
   };
-  const loadPortrait = async (id: string): Promise<THREE.Texture> => {
-    for (const src of await portraits.get(id)) {
-      if (released) throw new Error('disposed');
-      try {
-        const texture = await decodeCard(src, true);
-        texture.userData.manacost = true;
-        return texture;
-      } catch { /* another crop, then local art */ }
-    }
-    const fallback = fallbackArt(id);
-    if (released || !fallback) throw new Error('missing portrait');
-    return decodeCard(fallback);
+  const refuse = (t: THREE.Texture, url: string, why: string): never => {
+    freeTexture(t);
+    throw new Error(`${url}: ${why}`);
   };
-  const cardPictures = refusingBareArt({ load: decodeCard, dispose: freeTexture }, (t) => t.image as { width: number; height: number }, cardImageBase);
+  const loadPortrait = (id: string): Promise<THREE.Texture> => firstPortrait(ownArt(id), () => portraits.get(id), async (url, api) => {
+    const t = await decodeCard(url, api);
+    if (url.includes(ART_MARK) && blankAt(t, 0.5, 0.5, 0.18)) refuse(t, url, 'a card without its art');
+    if (!api) return t;
+    const square = squareArt(t);
+    if (square !== t) freeTexture(t);
+    square.userData.manacost = true;
+    return square;
+  }, () => !released);
+  const cardPictures = refusingBareArt({
+    load: async (url) => {
+      const t = await decodeCard(url);
+      if (url.startsWith(cardImageBase) && blankAt(t, ...PORTRAIT_AT, 0.1)) refuse(t, url, 'a card without its art');
+      return t;
+    },
+    dispose: freeTexture,
+  }, (t) => t.image as { width: number; height: number }, cardImageBase);
   const loadCard = async (url: string): Promise<THREE.Texture> => {
     // A portrait cut out of a CDN render takes the bare art whole: no refusal (P4r).
     const t = url.startsWith(CARD_DATA) ? await loadPortrait(url.slice(CARD_DATA.length))
@@ -894,14 +993,21 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
     artUrl: (id) => texPack.artOf?.(id) ?? artUrl(texPack, id),
     renderUrls: (id, premium) => renderUrls(texPack, id, o.lang, premium),
     artMissing: texPack.artMissing,
-    hasLocalArt: (id) => Object.hasOwn(cards, id)
-      || (constructed ? standardArt(standard, id) !== null : Object.hasOwn(pack.artAlias, id)),
+    hasLocalArt: (id) => Object.hasOwn(cards, id) || (constructed ? artFile(id) !== null : Object.hasOwn(pack.artAlias, id)),
     standIn: (name, render, portrait) => (render ? standIn(name, 360, 546, true, portrait) : standIn(name, 256, 256, false)),
     nameOf,
     arrived: () => { redraw(); },
     missing: (id) => { emit('missing-art', id); },
     dispose: freeTexture,
   });
+
+  /** No render of the card in this language: the scene draws it itself (`StdCardActor`), if it can. */
+  const faceless = (id: string, premium?: number): boolean => renderUrls(texPack, id, o.lang, premium).length === 0;
+  if (std) {
+    // Such a card's art and words come ahead, instead of its render.
+    look.asArt = (ob) => (ob.kind === 'hand' || ob.kind === 'choice') && readLook(ob.look).cardClass !== '' && faceless(ob.cardId, ob.premium);
+    look.words = (ob) => (look.asArt?.(ob) === true && pack.words?.layout[o.lang]?.[readLook(ob.look).type] ? cardWordsOf(ob.cardId) : null);
+  }
 
   // The card back, made once (the pack's `card.back` image when P2l has it).
   let back: THREE.Texture | null = null;
@@ -937,6 +1043,7 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
     partnerWord: partnerWord(o.strings, o.lang),
     art: (cardId) => cardTextures.art(cardId),
     ...(remote && { tileArt: (id: string) => {
+      if (packHas(id)) return null;
       const t = cardTextures.art(id);
       return t.userData.manacost === true ? t : null;
     } }),
@@ -1328,13 +1435,19 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
     cardFading = alpha < 1;
     return drawn;
   };
+  /** The object's card is one the scene draws under the cursor: a hero's, or on P2l's table one without a render. */
+  const drawsCard = (ob: Pick<Obj, 'kind' | 'cardId' | 'premium'>): boolean => (constructed
+    ? std !== undefined && drawnPreview(ob, std.card(ob.cardId)) && faceless(ob.cardId, ob.premium)
+    : !!kit.screens?.hero && hasHeroCard(ob));
+  const placeCard = (ob: Obj, into?: Obj): Obj => (std ? cardPreview(ob, std.card(ob.cardId), into) : previewObject(ob, into));
   const heroCard = (now: number): Obj | null => {
     cardFading = false;
     const o = pointed === null ? undefined : playback.state.objects[pointed];
     const fade = (since: number): number => (playback.reducedMotion ? 1 : Math.min(Math.max((now - since) / PREVIEW.fade, 0), 1));
     if (!o && !card && !leaving) return null;
     probe();
-    previewTextures ??= keysOf([textureGroup({ kind: 'screen', key: KEYS.preview })]);
+    // A hand card's frame is in use since the first hand; a hero card's comes with the first preview.
+    previewTextures ??= std ? [] : keysOf([textureGroup({ kind: 'screen', key: KEYS.preview })]);
     const framed = fixed.loaded(previewTextures);
     if (!framed) void fixed.load(previewTextures);
     if (o && wordsDue && (now - wordsDue.since >= PREVIEW.wait || wordsDue.keys.every(loaded))) {
@@ -1350,11 +1463,11 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
     }
     // Placed again, into the same objects, only when the hero moved or changed.
     let c = card;
-    if (!c) card = c = { of: { ...o }, at: previewObject(o) };
+    if (!c) card = c = { of: { ...o }, at: placeCard(o) };
     else if (c.of.x !== o.x || c.of.z !== o.z || c.of.lift !== o.lift || c.of.scale !== o.scale || c.of.pop !== o.pop
-      || c.of.health !== o.health || c.of.armor !== o.armor || c.of.cardId !== o.cardId) {
+      || c.of.health !== o.health || c.of.attack !== o.attack || c.of.armor !== o.armor || c.of.cardId !== o.cardId) {
       Object.assign(c.of, o);
-      previewObject(o, c.at);
+      placeCard(o, c.at);
     }
     return fading(c.at, fade(shownAt));
   };
@@ -1539,8 +1652,8 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
       portrait: (id: string) => validCardId(id) && Object.hasOwn(cards, id) && !pack.artMissing.has(id) ? artUrl(pack, id) : null,
       ...(remote && { portraits: async (id: string) => {
         if (!validCardId(id)) return [];
-        const fallback = fallbackArt(id);
-        return [...await portraits.get(id), ...(fallback ? [fallback] : [])];
+        const own = ownArt(id);
+        return packHas(id) && own ? [own] : [...await portraits.get(id), ...(own ? [own] : [])];
       } }),
       transfer: (i: number) => {
         const frame = steps.replay.steps[i]?.frame;
@@ -1570,10 +1683,12 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
       if (!hit) return null;
       const spot = spotOf(hit, box, goldenOf);
       if (!constructed) return spot;
-      // A Constructed hero uses its card render. Only minions have attack and health in these positions.
+      // A Constructed hero uses its card render, as the rest; the card the scene draws itself (`previewHero`) is told as
+      // a Battlegrounds hero's is. Only minions have attack and health in these positions.
       const { stats, ...rest } = spot;
       const cost = handCost(hit);
-      return { ...rest, hero: false, ...(cost && { cost }), ...(stats && standard[spot.cardId]?.type === 'MINION'
+      const drawn = spot.kind !== undefined && drawsCard({ kind: spot.kind, cardId: spot.cardId, premium: spot.premium ?? 0 });
+      return { ...rest, hero: drawn, ...(cost && { cost }), ...(stats && standard[spot.cardId]?.type === 'MINION'
         && { stats: { ...stats, constructed: true } }) };
     },
     statArt: () => {
@@ -1588,14 +1703,16 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
       return attack && health && image ? { attack, health, ...(cost && { cost }), digits: { image, font: digits.font } } : null;
     },
     previewHero(at) {
-      const o = at && kit.screens?.hero && !constructed ? pointedAt(Object.values(playback.state.objects), at.x, at.y, view.frameBox()) : null;
-      const key = o && hasHeroCard(o) ? o.key : null;
+      const o = at ? pointedAt(Object.values(playback.state.objects), at.x, at.y, view.frameBox()) : null;
+      const key = o && drawsCard(o) ? o.key : null;
       if (key !== pointed) {
         // The card on screen goes out where it stands; a new one comes in.
         if (card && key === null) leaving = { at: { ...card.at }, since: performance.now() };
         pointed = key;
         card = null;
-        wordsDue = o && key !== null ? { keys: wordsOf(o), since: performance.now() } : null;
+        shownAt = performance.now();
+        // A card with the pack's words writes them on a canvas until their picture comes: nothing to wait for.
+        wordsDue = o && key !== null && !std ? { keys: wordsOf(o), since: performance.now() } : null;
         // Asked for, its pictures load now; a still table draws again when they arrive, or once the wait is over.
         if (wordsDue) {
           for (const word of wordsDue.keys) ctx.text?.(word);

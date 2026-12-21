@@ -88,6 +88,8 @@ await scene.show(1, { animate: true, speed: 2 });   // resolves when the step's 
   other previews (120 ms, from x0.9; at once under reduced motion), once the pictures of its words have loaded (300 ms
   at most), so name and numbers come with it. Null or a point over no hero takes it away.
   True while drawn; false in a pack without the actor: a hero gets no card render from the CDN (owner's bug, P4f).
+  In a Constructed game it draws the card of a minion, weapon, location or played hero that has no render in the
+  interface's language (English, `constructed/preview.ts`), with its live numbers; `cardAt` then answers `hero: true`.
 - `setReducedMotion(on)`: prefers-reduced-motion changed while playing. On, a running animation ends at its snapshot
   and every later step shows at once, idle effects stand still and marks appear without fading; off, steps animate
   again (`src/playback.ts`).
@@ -341,14 +343,36 @@ card is gone, as in the game. A combat end right after the hero's own `Attack` s
 | `src/render/view.ts` | camera (Unity quaternion, Z mirrored at the root), boards, the leaderboard frame's glow, the gold coins, actor reconciliation, 16:9 letterbox, marks layer |
 | `src/scene.ts` | `createScene`, the clock, the texture cache and preloading |
 
-Full faces use `https://api.hs-manacost.ru/v1/renders/<id>/normal_512.webp` or the recorded golden,
-diamond or signature variant. A missing variant falls back to normal, then the localized pack and finally
-a CDN render where one exists. Portraits use the versioned crop or art URL from `/v1/cards/<id>`,
-then the pack's art or the existing type-specific crop for a retired card. A private image host opts out of
-public API requests. `isCardPicture` rejects square remote images presented as full cards. The bitmap decoder
-limits render width to 360 px and remote portrait width to 256 px. The shared cache holds up to 256 textures
-(AC14). While step `i` is shown the textures of steps `i+1..i+3` are requested. While a card's picture loads it
-shows the dark slot (one texture shared by all loading cards); when it arrives the scene is drawn again, also under
+Full faces (`renderUrls`) depend on the interface's language, so that one screen never mixes two:
+
+- Russian: `https://api.hs-manacost.ru/v1/renders/<id>/normal_512.webp` or the recorded golden, diamond or signature
+  variant. A missing variant falls back to normal, then the pack's `renders/ru` and finally a CDN render where one exists.
+- English: the pack's `renders/en` alone. The public renders are Russian only (`PUBLIC_RENDER_LANG`; checked 2026-12-22,
+  a `lang` or `locale` in the query changes nothing). The pack has them for Battlegrounds. A Constructed card is drawn by
+  `StdCardActor`: the client's frame, the pack's art and `standard/words/en`, which come ahead as a render does
+  (`look.asArt`, `look.words`). The card under the cursor is drawn the same way (`constructed/preview.ts`). A card with
+  neither gets the named stand-in, with its English name.
+- A host's own `cardImageBase` is asked in either language.
+
+`isCardPicture` rejects square remote images presented as full cards, and a CDN render
+with a blank portrait is refused too (`blankPixels`: the CDN draws a card it has no art of with a white oval).
+
+A portrait comes from the first source that gives one (`firstPortrait` in `src/manacost.ts`):
+
+1. the pack's `art/`, the client's own texture. A reprint without a picture of its own (`CORE_RLK_506`; 11 cards of
+   build 37.2) takes the art of the card it reprints (`constructedArt`, the names must match);
+2. for a card the pack does not know, the portrait cut out of the CDN's render by type (`artBox`);
+3. `images.art` of the card API (`/v1/cards/<id>`), looked up only now. It is a full art of any shape, up to 6 MB, so it is
+   put in the square the meshes expect (`portraitBox`, 512 px);
+4. the named stand-in: a bronze plate with the card's name. The same plate without a name is the slot while it loads.
+
+WebGL needs `Access-Control-Allow-Origin`. On 2026-12-22 `api.hs-manacost.ru`, `api.kolodahearthstone.com` and
+`cdn.hearthpulse.net` answered `*`; `d15f34w2p8l1cc.cloudfront.net` sent no such header, so it is not on the list of
+hosts. Its pictures (`images.crop`) were a deck list's strips of 243x64 anyway, not portraits.
+A private image host opts out of public API requests.
+
+The bitmap decoder limits render width to 360 px. The shared cache holds up to 256 textures (AC14). While step `i` is shown the textures of steps `i+1..i+3` are requested. While a card's picture loads it
+shows an empty slot (one texture shared by all loading cards); when it arrives the scene is drawn again, also under
 reduced motion. When a hand render fails, the scene copies a local portrait into the substitute card if one
 is available. A missing image otherwise shows the name or a question mark. Cards without a visible ID never
 trigger a lookup. The scene sends one `missing-art` event per card ID. Generated cards and portraits are
@@ -854,7 +878,8 @@ target stood at the impact; without a target in the middle of the board. The cap
 at when the step turned it into another. Not done: a second target of one card, the arrow's growth from its source.
 
 The cards under the cursor: a Constructed hero is a card like any other (`cardAt` gives `hero: false`;
-`previewHero` draws nothing), the player shows its render.
+`previewHero` draws nothing), the player shows its render. In English there is no render, and the scene draws the card
+itself; a hero power and a starting hero have no hand card in the client's data, so they get none.
 
 Tests: `test/constructed.test.ts` (the table, hidden information, the mulligan, plays, Discover, deaths, the end, and
 `sceneAt(timeline, duration)` = `snapshot` on every step of the synthetic game and, with `HP_OWNER_REPLAYS`, of the
