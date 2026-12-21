@@ -1,6 +1,6 @@
 import type { BgChange, BgStep, CnStepKind, StepKind } from '@hearthpulse/hpr';
 import { ease, type Ease } from './easing.ts';
-import { swapRows, transfer } from './duos.ts';
+import { roundSurvivors, swapRows, transfer } from './duos.ts';
 import { FRIENDLY_PLAY, HERO_HIT_LIFT, HERO_STOP, MINION_STOP, OPPOSING_HERO, type Vec3 } from './layout.ts';
 import { NUM_PROPS, STEP_PROPS, type GlobalProp, type NumProp, type Obj, type SceneState, type StepProp } from './model.ts';
 import { choreoScreens } from './screens/choreo.ts';
@@ -645,8 +645,7 @@ function choreoCombat(b: Builder, step: BgStep, kind: StepKind, t: Times, heroHi
       if (amount > 0 && ours && theirs && !heroHitBefore) {
         const [hitter, hit] = won ? [ours.key, theirs.key] : [theirs.key, ours.key];
         // The winner's survivors' stars fly to its hero first (K3b, fx lane): the hero rises after them.
-        const side = won ? 'L' : 'O';
-        const lead = stars ? endRoundLead(Object.values(b.prev.objects).filter((o) => o.kind === 'minion' && o.side === side).length) : 0;
+        const lead = stars ? endRoundLead(roundSurvivors(b.prev, won).length) : 0;
         const from = b.tracks.length;
         const impact = attack(b, hitter, hit, true) + lead;
         for (let k = from; k < b.tracks.length; k++) (b.tracks[k] as Track).start += lead;
@@ -688,19 +687,26 @@ function triples(b: Builder, normalOf: ((golden: string) => string | null) | und
     const base = normalOf?.(z.cardId) ?? (z.cardId.endsWith('_G') ? z.cardId.slice(0, -2) : null);
     const copies = goneKeys(b, (o) => !o.golden && o.cardId === base && (o.side === 'L' || o.side === 'B') && !b.has(o.key, 'alpha'));
     if (copies.length < 2) continue;
+    // Discover records the pick and its merge in one step. The choices occupy CenterPoint for the entire
+    // snapshot. Resolve in the hand after the pick so neither the copies nor the rays cover the offers.
+    const choice = Object.values(b.next.objects).some(o => o.kind === 'choice' && o.used && o.cardId === base);
+    const start = choice ? SCREEN_MS.discoverPick : 0;
+    const center = choice ? [z.x, z.y, z.z] as const : TRIPLE.center;
+    const gone = start + TRIPLE.gone;
     for (const key of copies) {
       const a = b.before(key) as Obj;
-      b.add(key, 'x', 0, TRIPLE.fly, a.x, TRIPLE.center[0], 'linear', 'triple');
-      b.add(key, 'y', 0, TRIPLE.fly, a.y, TRIPLE.center[1], 'linear', 'triple');
-      b.add(key, 'z', 0, TRIPLE.fly, a.z, TRIPLE.center[2], 'linear', 'triple');
-      if (a.rot !== 0) b.add(key, 'rot', 0, TRIPLE.turn, a.rot, 0, 'linear', 'triple');
-      b.add(key, 'alpha', TRIPLE.gone, 0, 1, 0, 'step', 'triple');
+      b.add(key, 'x', start, TRIPLE.fly, a.x, center[0], 'linear', 'triple');
+      b.add(key, 'y', start, TRIPLE.fly, a.y, center[1], 'linear', 'triple');
+      b.add(key, 'z', start, TRIPLE.fly, a.z, center[2], 'linear', 'triple');
+      if (a.rot !== 0) b.add(key, 'rot', start, TRIPLE.turn, a.rot, 0, 'linear', 'triple');
+      b.add(key, 'alpha', gone, 0, 1, 0, 'step', 'triple');
     }
     b.add(z.key, 'alpha', 0, 0, 0, 0, 'step', 'triple');
-    b.add(z.key, 'alpha', TRIPLE.gone, 0, 0, 1, 'step', 'triple');
-    b.add(z.key, 'x', TRIPLE.gone, TRIPLE.spawn, TRIPLE.center[0], z.x, 'linear', 'triple');
-    b.add(z.key, 'y', TRIPLE.gone, TRIPLE.spawn, TRIPLE.center[1], z.y, 'linear', 'triple');
-    b.add(z.key, 'z', TRIPLE.gone, TRIPLE.spawn, TRIPLE.center[2], z.z, 'linear', 'triple');
+    b.add(z.key, 'alpha', gone, 0, 0, 1, 'step', 'triple');
+    b.add(z.key, 'x', gone, TRIPLE.spawn, center[0], z.x, 'linear', 'triple');
+    b.add(z.key, 'y', gone, TRIPLE.spawn, center[1], z.y, 'linear', 'triple');
+    b.add(z.key, 'z', gone, TRIPLE.spawn, center[2], z.z, 'linear', 'triple');
+    b.bump(z.key, 'flash', gone, TRIPLE.spawn, 0.38, 'triple');
   }
 }
 
@@ -852,6 +858,18 @@ export function choreograph(prev: SceneState, step: BgStep, next: SceneState, ct
   const summonStart = afterDeaths ? afterDeath + VIDEO.summonAfterDeath : Math.max(impact, times.enter);
   const hold = afterDeaths ? CLIENT.summonIn - VIDEO.summonAfterDeath : CLIENT.summonIn;
   const afterSummon = summons(b, summonStart, step.frame.phase === 'Combat' || kind === 'Play' ? summoned : [], hold);
+  // A shop effect can replace a normal minion with a newly numbered golden one (Use, not a Play).
+  // Let the old body disappear first. Do not light rows restored at a phase change.
+  if (step.frame.phase === 'Shop' && (kind === 'Use' || kind === 'HeroPower' || kind === 'Trigger')) {
+    for (const key of summoned) {
+      const card = b.after(key);
+      if (card?.side !== 'L' || !card.golden) continue;
+      const at = Math.max(impact, afterDeath);
+      b.enter(key, at, PART.appear, 0, 'appear');
+      b.bump(key, 'summon', at, PART.pulse, 0.7, 'pulse');
+      b.bump(key, 'pop', at, PART.pulse, 0.6, 'pulse');
+    }
+  }
 
   // Neighbours close up after deaths (and open a slot for a summon), or move with the step's action.
   const shiftAt = dead.length > 0 ? afterDeath : summoned.length > 0 ? summonStart : times.shift;
@@ -886,7 +904,9 @@ export function choreograph(prev: SceneState, step: BgStep, next: SceneState, ct
     for (const p of NUM_PROPS) {
       if (a[p] !== z[p] && !b.has(key, p)) b.add(key, p, pulseAt, PART.shift, a[p], z[p], 'outQuad', 'stat');
     }
-    if (grew && !quiet) {
+    const gilded = a.kind === 'minion' && z.kind === 'minion' && !a.golden && z.golden;
+    if (gilded && !quiet) b.bump(key, 'summon', pulseAt, PART.pulse, 0.7, 'pulse');
+    if ((grew || gilded) && !quiet) {
       // After the object's own bumps (a trigger's source is often the buffed card itself).
       const own = b.tracks.filter((tr) => tr.key === key && (tr.prop === 'pop' || tr.prop === 'flash'));
       const at = own.reduce((m, tr) => Math.max(m, tr.start + tr.dur), pulseAt);

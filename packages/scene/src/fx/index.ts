@@ -6,6 +6,7 @@ import { sigilsOf, type BgReplay, type BgStep } from '@hearthpulse/hpr';
 import type { Timeline } from '../choreo.ts';
 import { fetchBuffer, fetchJson } from '../fetch.ts';
 import type { SceneState } from '../model.ts';
+import { goldenCard } from '../snapshot.ts';
 import { inPack } from '../pack.ts';
 import { meshGeometry } from '../render/buffers.ts';
 import { emitterMesh, type EmitterMesh } from './emit.ts';
@@ -75,13 +76,14 @@ export function neededEffects(replay: BgReplay): Set<string> {
     if (f.choice?.kind === 'HERO' && f.choice.options.length > 1) want.add('hero.choice.out');
     for (const c of f.cards) {
       if (c.type !== 'MINION') continue;
-      want.add(c.golden ? 'summon.premium' : c.side === 'L' ? 'summon' : 'summon.opponent').add('buff');
+      const golden = goldenCard(c);
+      want.add(golden ? 'summon.premium' : c.side === 'L' ? 'summon' : 'summon.opponent').add('buff');
       if (c.divineShield) want.add('divine.shield.pop');
       if (c.dying) want.add('death').add('deathrattle');
       if (c.reborn) want.add('reborn');
       if (c.taunt) want.add('taunt');
       if (c.windfury) want.add('windfury.burst');
-      if (c.golden && c.zone === 'HAND') want.add('triple.merge').add('triple.spawn');
+      if (golden && c.zone === 'HAND') want.add('triple.merge').add('triple.spawn');
     }
     for (const ch of step.changes) if (ch.kind === 'die') want.add('death').add('deathrattle');
     // The hero choice's banner and its haze.
@@ -215,6 +217,8 @@ export class SceneFx {
 
   /** The instance of an event, built the first time a frame draws it (null for an effect the pack lacks). */
   instance(event: FxEvent): EffectInstance | null {
+    // Both triple.merge emitters belong to NewCardRoot. Other copies carry only their token meshes.
+    if (event.tokenOnly) return null;
     let e = this.instances.get(event);
     if (!e) {
       const def = this.defs.get(event.effect);
@@ -339,6 +343,7 @@ export async function loadFx(
   docLoad: Promise<ParticlesDoc | null>, pools: FxPools | null, base: string, want: ReadonlySet<string>,
   texture: (url: string, clamp: readonly [boolean, boolean]) => THREE.Texture,
   clipIndex: string | null = null,
+  battlegrounds = false,
 ): Promise<SceneFx | null> {
   const doc = await docLoad;
   if (!doc || !pools) return null;
@@ -377,11 +382,11 @@ export async function loadFx(
   const materials = new Map(pools.materials.map((m) => [m.id, m] as const));
   for (const k of keys) {
     const data = withStars(doc.effects[k] as ParticlesDoc['effects'][string], materials);
-    const def = new EffectDef(k, data, (id) => loaded.get(id)?.emitter ?? null);
+    const def = new EffectDef(k, data, (id) => loaded.get(id)?.emitter ?? null, battlegrounds);
     defs.set(k, def);
     def.data.materials.forEach((m) => { if (m?.tex) assets.texture(m.tex); });
   }
-  const nodes = await loadNodes(doc, keys, pools, base, meshes, loaded, texture, clipIndex);
+  const nodes = await loadNodes(doc, keys, pools, base, meshes, loaded, texture, clipIndex, battlegrounds);
   const fx = new SceneFx(defs, assets, nodes);
   fx.release = () => {
     for (const m of loaded.values()) m.geo.dispose();
@@ -397,12 +402,6 @@ export async function loadFx(
  * into the same debris as `hero.death`, on its own crater; its cracks and debris take `hero.death`'s calibrations.
  */
 const MESH_EFFECTS: ReadonlySet<string> = new Set(['hero.death', 'std.hero.win', 'coins.sell', 'coins.buy', 'freeze', 'triple.merge', 'triple.spawn']);
-/**
- * Meshes left out: the brown crater (the recording shows the socket's orange plate, 880.2-881.15). What an effect
- * renders into a texture (the frost nova's `Root/Offscreen` and its `PlaySurface_*`, P2j) is drawn through it
- * (`fx/offscreen.ts`), and left out without its `RenderToTexture` (a pack before P2j).
- */
-const NOT_DRAWN: readonly RegExp[] = [/\/EndGame_CraterPlayer$/];
 /**
  * Nodes the recording shows past their data's hiding (s): a knocked-out hero's cracks still lie over its portrait's
  * first two frames in pieces (880.233-880.25: the white lines over the breaking portrait, gone in 880.267; QA P4l
@@ -436,6 +435,7 @@ async function loadNodes(
   doc: ParticlesDoc, keys: readonly string[], pools: FxPools, base: string, meshes: ReadonlyMap<string, PoolMesh>,
   particleMeshes: ReadonlyMap<string, { geo: THREE.BufferGeometry }>, texture: (url: string, clamp: readonly [boolean, boolean]) => THREE.Texture,
   clipIndex: string | null,
+  battlegrounds: boolean,
 ): Promise<{ rigs: Map<string, NodeRig>; assets: MeshAssets; geometries: THREE.BufferGeometry[] }> {
   const datas = keys.filter((k) => MESH_EFFECTS.has(k)).map((k) => [k, doc.effects[k] as NodeEffectData] as const)
     .filter(([, d]) => (d.nodes?.length ?? 0) > 0);
@@ -474,7 +474,9 @@ async function loadNodes(
     const behaviours = (d as { behaviours?: unknown }).behaviours;
     const probe = renderToTexture(behaviours, 0);
     const rtt = probe ? renderToTexture(behaviours, ends(probe.object), surfaceColor(ops)) : null;
-    const nodes = (d.nodes ?? []).filter((n) => !NOT_DRAWN.some((r) => r.test(n.path)) && (rtt !== null || !RENDERED.some((r) => r.test(n.path)))
+    // Keep the Constructed socket. Only BG draws the crater over its back plate.
+    const nodes = (d.nodes ?? []).filter((n) => (battlegrounds || !n.path.endsWith('/EndGame_CraterPlayer'))
+      && (rtt !== null || !RENDERED.some((r) => r.test(n.path)))
       && !still.some((s) => n.path === s || n.path.startsWith(`${s}/`)));
     if (nodes.length > 0) {
       if (k === 'triple.merge') {

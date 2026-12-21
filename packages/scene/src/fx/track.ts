@@ -7,6 +7,7 @@
 import type { BgStep } from '@hearthpulse/hpr';
 import { boardTurnAt, sceneAt, type Timeline } from '../choreo.ts';
 import { OPPOSING_PLAY } from '../layout.ts';
+import { roundSurvivors } from '../duos.ts';
 import type { Obj, SceneState } from '../model.ts';
 import { CLIENT, KIND_MS, PART, STARS_FSM, VIDEO } from '../timings.ts';
 import { KEYS, roleOf } from '../screens/objects.ts';
@@ -359,7 +360,9 @@ function build(tl: Timeline, step: BgStep, index: number, times: FxTimes): FxEve
     const o = next.objects[tr.key];
     if (o?.kind !== 'minion') continue;
     pulsed.add(tr.key);
-    add('buff', tr.key, tr.start, placeOf(o), { stopAt: BUFF_LENGTH });
+    const gilded = o.golden && !prev.objects[tr.key]?.golden;
+    if (gilded) add('summon.premium', tr.key, tr.start, placeOf(o), { warp: landing(PART.pulse) });
+    else add('buff', tr.key, tr.start, placeOf(o), { stopAt: BUFF_LENGTH });
   }
   for (const [key, z] of Object.entries(next.objects)) {
     const a = prev.objects[key];
@@ -415,7 +418,9 @@ function build(tl: Timeline, step: BgStep, index: number, times: FxTimes): FxEve
   // A golden card the choreography did not bring out of its copies comes together in the hand.
   for (const o of Object.values(next.objects)) {
     // After a turn of the table (a triple at the start of a turn): over the tavern (QA K3b Q11).
-    if (o.kind === 'hand' && o.golden && !(o.key in prev.objects) && !merged.has(o.key)) add('triple.merge', o.key, turn ?? 0, placeOf(o), { run: 'hand' });
+    if (o.kind === 'hand' && o.golden && kind !== 'Receive' && !(o.key in prev.objects) && !merged.has(o.key)) {
+      add('triple.merge', o.key, turn ?? 0, placeOf(o), { run: 'hand' });
+    }
   }
 
   // Confirmed: the heroes not picked break up where they stood (`hero.choice.out`, the DEATH spell of the hero choice's
@@ -465,7 +470,7 @@ function build(tl: Timeline, step: BgStep, index: number, times: FxTimes): FxEve
         // On each survivor of the winner its stars, as many as its tier (the opponent's run has one), one survivor
         // after another; they fly to the winner's attack gem and burst there, and the hero rises once the last burst
         // has faded (choreo `endRoundLead`, QA K3b Q9).
-        const survivors = Object.values(prev.objects).filter((o) => o.kind === 'minion' && o.side === hitter.side).sort((x, y) => x.x - y.x);
+        const survivors = roundSurvivors(prev, won).sort((x, y) => x.x - y.x);
         // The burst's last sparks do not fall on in the empty niche once the hero has left it (QA K3b m15).
         const rise = Math.min(...tl.tracks.filter((tr) => tr.key === hitter.key && tr.lane === 'windup').map((tr) => tr.start));
         const until = Number.isFinite(rise) ? { until: rise } : {};

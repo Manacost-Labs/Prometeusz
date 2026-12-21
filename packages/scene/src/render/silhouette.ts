@@ -136,6 +136,17 @@ function rasterize(t: Target, tris: readonly Tri[], half: number, value: number)
   }
 }
 
+/** Project opaque card meshes straight down into one channel of the shared shadow texture. The outline
+ * plane looks along -X/-Z, so turn it around to keep the actor's +X/+Z in table space. */
+export function shadowChannel(parts: readonly Part[], pixels: Uint8Array, channel: number, size: number, half: number): boolean {
+  const tris = projected(parts, new THREE.Matrix4().makeRotationY(Math.PI));
+  if (!tris.length) return false;
+  const mask = target(size, 1);
+  rasterize(mask, tris, half, 1);
+  for (let i = 0; i < mask.v.length; i++) pixels[4 * i + channel] = mask.v[i] ? 255 : 0;
+  return true;
+}
+
 /** Four diagonal taps around (u, v), `o` apart in uv (the main texture's texel size times the blur). */
 function taps(t: Target, u: number, v: number, ox: number, oy: number): number {
   return sample(t, u + ox, v + oy) + sample(t, u - ox, v - oy) + sample(t, u + ox, v - oy) + sample(t, u - ox, v + oy);

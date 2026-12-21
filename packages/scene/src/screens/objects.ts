@@ -248,7 +248,7 @@ export function screenObjects(
     put(blank(KEYS.grey, 'screen', GREY_AT, 1));
     const placement = placementOf(frame.place, duos);
     for (const piece of PLACE_PIECES[placement]) {
-      put({ ...blank(KEYS.place(piece, placement, piece === 'frame' ? ourHero(frame) : ''), 'screen', PLACE_ROOT, 1), tier: frame.place });
+      put({ ...blank(KEYS.place(piece, placement, piece === 'frame' ? ourHero(frame) : ''), 'screen', PLACE_ROOT, 1), tier: frame.place, used: duos });
     }
   }
 }

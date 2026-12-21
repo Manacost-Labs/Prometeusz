@@ -4,6 +4,8 @@ import {
   Appearance, BOB, DEFAULT_BOARD, bartenderOptions, boardOptions, combatBoards, recordedBartender, recordedBoard,
 } from '../src/appearance.ts';
 import { type BoardModel } from '../src/render/board-skins.ts';
+import type { Kit } from '../src/render/kit.ts';
+import { Actor } from '../src/render/actors.ts';
 import { boardAmbient, economical, spotlight, TableLight } from '../src/render/lighting.ts';
 import { actorFx, makeMaterial, shared } from '../src/render/materials.ts';
 import { StepScenes, neededTemplates, type CardsJson } from '../src/scene.ts';
@@ -169,6 +171,50 @@ describe('selection while playing, rewinding and disposing', () => {
 });
 
 describe('light and shadows', () => {
+  it('projects the prefab once per caster and rotates the mask with the actor', () => {
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0, 1, 0, 0, 0, 0, 1], 3));
+    const part = { geometry, matrix: new THREE.Matrix4(), mats: [{ shader: 'Custom/Card/UnlitTexture' }] };
+    const kit = {
+      templates: { minion: { parts: [part] } },
+      section: { actors: { minion: { behaviours: [{ class: 'ProjectedShadow' }] } } },
+    } as unknown as Kit;
+    const light = new TableLight(false, null, kit);
+    const state = emptyState();
+    state.objects.m = { ...blank('m', 'minion', [0, 0, 0], 1), rot: 90 };
+    light.update(state, null, 'full');
+    const pose = light.mesh.geometry.getAttribute('pose');
+    expect(pose.getZ(0)).toBe(0);
+    expect(pose.getY(0)).toBeCloseTo(1);
+    const masks = light.mesh.material.uniforms.masks?.value as THREE.DataTexture;
+    expect(masks.image.data[4 * (36 * 64 + 36)]).toBe(255);
+    expect(masks.image.data[4 * (28 * 64 + 28)]).toBe(0);
+    const version = masks.version;
+    light.update(state, null, 'full');
+    expect(masks.version).toBe(version);
+    const release = vi.spyOn(masks, 'dispose');
+    light.mesh.material.dispose();
+    expect(release).toHaveBeenCalledOnce();
+    geometry.dispose();
+    light.mesh.geometry.dispose();
+  });
+
+  it('lights the struck portrait at its rotated lamp anchor only in full lighting', () => {
+    class Probe extends Actor { protected update(): void { /* no meshes */ } }
+    const lighting = { full: true };
+    const lamp = { path: 'Hero/Spotlight', intensity: 2, range: 13.3, spotAngle: 62,
+      m: new THREE.Matrix4().makeTranslation(0, 2, -0.1).toArray() };
+    const actor = new Probe('hero', { lighting, kit: { section: { actors: { hero: { lights: [lamp] } } } } } as never);
+    const hero = { ...blank('h', 'hero', [1, 0, 3], 1), rot: 90, splat: 1 };
+    actor.apply(hero);
+    expect(actor.fx.spot?.value.x).toBeCloseTo(0.9);
+    expect(actor.fx.spot?.value.y).toBeCloseTo(-3);
+    expect(actor.fx.spot?.value.w).toBeGreaterThan(0);
+    lighting.full = false;
+    actor.apply(hero);
+    expect(actor.fx.spot?.value.w).toBe(0);
+  });
+
   it('only links the spotlight into portrait materials, leaving the ribbon and frame alone', () => {
     const fx = actorFx();
     fx.spot = { value: new THREE.Vector4(1, 2, 0.6, 0.4) };

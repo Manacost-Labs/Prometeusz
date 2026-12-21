@@ -38,7 +38,7 @@ function lodSystem(key: string, sys: Sys): boolean {
 
 /**
  * Systems the recording does not show: a knocked-out hero (879.73-881.15) has its flare, a few sparks and the debris
- * of its frame and portrait, none of the dust wave, the rubble, the glowing debris or the smoke left on the crater. A
+ * of its frame and portrait, none of the dust wave, the glowing debris or the smoke left on the crater. A
  * hero's hit of 5-14 has its flare, spike and streaks, but none of the big soft orange motes that fall under the socket
  * for 2 s (`FX_Sparks2_new`: the table is clean from +300 at 231.95, 545.57 and 879.75; ours showed them +100..+765, QA
  * P4i "yellow haze"; P4k).
@@ -46,9 +46,6 @@ function lodSystem(key: string, sys: Sys): boolean {
 const NOT_SEEN: Readonly<Record<string, RegExp>> = {
   'hero.death': /\/(FX_DustWave1_new|FX_Rubble1|FX_GlowDebris|FX_SmokeStay)$/,
   'hero.impact': /\/FX_Sparks2_new$/,
-  // The heroes not picked break up in white flakes, white stars and blue sparks: no gold or red glass (7.85-8.0: 0
-  // yellow and 0 orange px; QA P4k Q5).
-  'hero.choice.out': /\/(FX_Debris_Glass1|FX_Debris_Glass2)$/,
   // A deathrattle's death is a pink-red cloud of smoke: no skull (15.6-16.8: none in any frame; QA P4k: ours a big
   // white skull for about 1.6 s).
   deathrattle: /\/FX_Skull$/,
@@ -91,11 +88,20 @@ const SNEAKY_SMOKE: Seen = { tint: [0.176, 0.157, 0.176, 1], shader: 'Custom/FX/
 const SEEN_AS: Readonly<Record<string, Readonly<Record<string, Seen>>>> = {
   'hero.death': { FX_Sparks2_new: { count: 0.2, tint: [1, 0.93, 0.72, 1] } },
   'hero.impact': { FX_Flare1_new: { size: 1.3 } },
+  // At the meeting point these additive bursts overlap the outline and each other. Keep both
+  // trajectories but leave the numbers in the two neighbouring rows readable during the flash.
+  'triple.merge': { FX_Condensation: { mul: 0.25, size: 0.75 }, fx_motes_edge: { mul: 0.5 } },
+  'triple.spawn': { FX_Condensation: { mul: 0.25, size: 0.75 }, fx_motes_edge: { mul: 0.5 } },
   // The stars of the heroes not picked are white (7.85-8.0), not the yellow of their material's `_Color` (QA P4k Q5).
   // Both sparks at their program's `_ColorMul` 2 (`Particle Additive + 1`, P2j; particles.json writes 1): the blue
   // sparks under the white stars show as 7.9-8.2 has them (P4m, QA P4l Q3). Not for every system of that program: a
   // minion's impact is already brighter and wider than the game's at 1 (14.7: 882-889), 2 only widens it (P4m).
-  'hero.choice.out': { FX_Sparks1: { tint: [1, 1, 1, 1], mul: 2 }, FX_Sparks2: { mul: 2 } },
+  'hero.choice.out': {
+    FX_Sparks1: { tint: [1, 1, 1, 1], mul: 2 }, FX_Sparks2: { mul: 2 },
+    // Keep the glass meshes and their trajectories, in the white and blue of the choice (7.85-8.0).
+    FX_Debris_Glass1: { count: 0.6, size: 0.8, tint: [0.9, 0.96, 1, 1] },
+    FX_Debris_Glass2: { count: 0.6, size: 0.8, tint: [0.55, 0.82, 1, 1] },
+  },
   'std.fatigue.death': { SneakySmokeStart: SNEAKY_SMOKE, SneakySmokeBurst: SNEAKY_SMOKE },
 };
 
@@ -104,8 +110,10 @@ function scaled(c: CurveData, k: number): CurveData {
 }
 
 /** `data` with the systems of `SEEN_AS[key]` changed (a copy; the document is shared). */
-function seenAs(key: string, data: EffectData): EffectData {
-  const seen = SEEN_AS[key];
+function seenAs(key: string, data: EffectData, rubble: boolean): EffectData {
+  // Twelve small fragments around the BG socket. The full 80-piece burst obscures the portrait debris.
+  const seen: Readonly<Record<string, Seen>> | undefined = rubble
+    ? { ...SEEN_AS[key], FX_Rubble1: { count: 0.15, size: 0.55 } } : SEEN_AS[key];
   if (!seen) return data;
   const materials = [...data.materials];
   const systems = data.systems.map((s) => {
@@ -145,9 +153,10 @@ export class EffectDef {
   /** Systems that are only born of other particles (sub-emitters). */
   readonly subOnly: readonly boolean[];
 
-  constructor(key: string, source: EffectData, mesh: (id: string) => EmitterMesh | null) {
+  constructor(key: string, source: EffectData, mesh: (id: string) => EmitterMesh | null, battlegrounds = false) {
     this.key = key;
-    const data = seenAs(key, source);
+    const rubble = battlegrounds && key === 'hero.death';
+    const data = seenAs(key, source, rubble);
     this.data = data;
     this.systems = data.systems.map((s, i) => prepareSystem(s, i, mesh, data.transforms[s.t ?? -1]?.s[0] ?? 1));
     const subOnly = data.systems.map((s) => s.subOnly === true);
@@ -163,7 +172,8 @@ export class EffectDef {
     const unseen = NOT_SEEN[key];
     this.drawn = data.systems.map((s) => {
       const mat = data.materials[s.render.mat];
-      return s.render.mode !== 5 && s.render.visible && mat !== undefined && mat !== null && !(unseen?.test(s.path) ?? false);
+      const skip = unseen?.test(s.path) && !(rubble && s.path.endsWith('/FX_Rubble1'));
+      return s.render.mode !== 5 && s.render.visible && mat !== undefined && mat !== null && !skip;
     });
   }
 

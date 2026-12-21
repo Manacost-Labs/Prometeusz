@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { colorOf, curveAt, curveOf, keysOf, mmc, mmg, num } from '../src/fx/curves.ts';
 import { emitterMesh, shapeSample, spawnTimes, prepareSystem, STEP } from '../src/fx/emit.ts';
-import { fxEvents, impactOf, neededEffects, playingAt, type FxAt, type FxEvent, type FxSteps } from '../src/fx/index.ts';
+import { fxEvents, impactOf, neededEffects, playingAt, SceneFx, type FxAt, type FxEvent, type FxSteps } from '../src/fx/index.ts';
 import { readParticles, type CurveData, type EffectData, type MaterialData, type SystemData } from '../src/fx/types.ts';
 import { EffectDef, EffectInstance, LOD_INSTANCES, PARTICLE_BUDGET, ParticleWorld } from '../src/fx/world.ts';
 import { blendOf, mulOf } from '../src/fx/materials.ts';
@@ -356,6 +356,24 @@ describe('tails carried into the next steps, and none in a still step', () => {
     effect: 'x', key: 'k', start, seed: 1, place: { at: [0, 0, 0], yaw: 0, scale: 1 }, board,
   });
   const list: FxEvent[][] = [[ev(100)], [ev(50)], [ev(0, 'tavern')]];
+  it('limits the overlapping additive flashes without dimming the original shared material', () => {
+    const data = effect([system({ path: 'Root/FX_Condensation' }), system({ path: 'Root/fx_motes_edge' }), system()]);
+    for (const key of ['triple.merge', 'triple.spawn']) {
+      const def = new EffectDef(key, data, () => null);
+      expect(def.data.systems.map(s => def.data.materials[s.render.mat]?.mul)).toEqual([0.25, 0.5, 1]);
+      expect(def.data.systems[0]?.main.size[0]?.s).toBeCloseTo(0.225);
+    }
+    expect(data.materials).toEqual([MATERIAL]);
+  });
+
+  it('emits the new card burst once even when three token meshes fly together', () => {
+    const def = new EffectDef('triple.merge', effect([system()]), () => null);
+    const fx = new SceneFx(new Map([[def.key, def]]), { texture: () => null, geometry: () => null });
+    const merge = { ...ev(0, 'tavern'), effect: 'triple.merge' };
+    const bursts = [false, true, true].map(tokenOnly => fx.instance({ ...merge, tokenOnly }));
+    expect(bursts.filter(Boolean)).toHaveLength(1);
+    fx.dispose();
+  });
   const boards = ['combat', 'combat', 'tavern'] as const;
   const steps: FxSteps = { count: 3, events: (i) => list[i] ?? [], duration: () => 1000, board: (i) => boards[i] ?? 'tavern', object: () => undefined };
   const rows: FxAt[] = [];
@@ -993,10 +1011,16 @@ describe('systems the recording does not show (NOT_SEEN; QA P4i "yellow haze", P
     expect(new EffectDef('impact', effect(paths.map((path) => system({ path }))), () => null).drawn).toEqual([true, true, true, true]);
   });
 
-  it('the heroes not picked break up without the gold and red glass of their data (QA P4k Q5)', () => {
+  it('uses the glass meshes without the gold and red tints over hero choice (QA P4k Q5)', () => {
     const paths = ['Card_Play_Hero_Death/FX_Debris_frame1', 'Card_Play_Hero_Death/FX_Debris_frame1/FX_Debris_Glass1',
       'Card_Play_Hero_Death/FX_Debris_frame1/FX_Debris_Glass2', 'Card_Play_Hero_Death/FX_Debris_frame1/FX_Sparks1'];
-    expect(new EffectDef('hero.choice.out', effect(paths.map((path) => system({ path }))), () => null).drawn).toEqual([true, false, false, true]);
+    const def = new EffectDef('hero.choice.out', effect(paths.map((path) => system({ path }))), () => null);
+    expect(def.drawn).toEqual([true, true, true, true]);
+    for (const s of def.data.systems.slice(1, 3)) {
+      const tint = def.data.materials[s.render.mat]?.tint;
+      expect(tint?.[2]).toBe(1);
+      expect(tint?.[0]).toBeLessThan(1);
+    }
   });
 
   it("a deathrattle's smoke without its skull (recording 15.6-16.8; QA P4k)", () => {

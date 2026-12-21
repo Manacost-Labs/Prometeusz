@@ -278,8 +278,10 @@ export abstract class Actor {
     this.fx.frost.value = o.frozen ? 1 : 0;
     if (this.spot && this.fx.spot) {
       const { x, y, z, w } = this.spot;
-      const gain = this.ctx.lighting?.full ? Math.max(o.flash, Math.min(1, o.lift), o.hurt) : 0;
-      this.fx.spot.value.set(o.x + x * s, -o.z - y * s, 1 / Math.max(0.01, z * s), gain * w * 0.42);
+      // Heroes use splats rather than a minion's hurt track. Follow the lamp through tilt and yaw.
+      const gain = this.ctx.lighting?.full ? Math.min(1, Math.max(o.flash, o.lift, o.splat)) : 0;
+      const center = this.fx.spot.value.set(x, 0, y, 1).applyMatrix4(m);
+      center.set(center.x, -center.z, 1 / Math.max(0.01, z * s), gain * w * 0.42);
     }
     const fading = o.alpha < 0.999;
     if (fading !== this.transparent) {

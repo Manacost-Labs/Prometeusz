@@ -207,6 +207,11 @@ function tones(card: BgCard, cards: CardBook | undefined): { attackTone: Tone; h
   return { attackTone, healthTone };
 }
 
+/** Older BG uploads sometimes have only the premium card id, without PREMIUM. */
+export function goldenCard(card: BgCard, info?: CardInfo): boolean {
+  return card.golden || (card.type === 'MINION' && (!!info?.normal || /_G$|^TB_BaconUps_/.test(card.cardId)));
+}
+
 /** The scene object of a card of the frame at `at`. */
 export function cardObj(card: BgCard, kind: ObjKind, at: Vec3, scale: number, cards: CardBook | undefined): Obj {
   const o = blank(`c${card.id}`, kind, at, scale);
@@ -221,7 +226,7 @@ export function cardObj(card: BgCard, kind: ObjKind, at: Vec3, scale: number, ca
     armor: card.armor,
     ...tones(card, cards),
     tier: card.tier || (card.side === 'B' ? info?.techLevel ?? 0 : 0),
-    golden: card.golden || (card.type === 'MINION' && (!!info?.normal || /_G$|^TB_BaconUps_/.test(card.cardId))),
+    golden: goldenCard(card, info),
     premium: 'premium' in card && typeof card.premium === 'number' ? card.premium : 0,
     taunt: card.taunt,
     shield: card.divineShield ? 1 : 0,

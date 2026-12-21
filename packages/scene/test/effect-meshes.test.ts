@@ -10,7 +10,7 @@ import { VIDEO } from '../src/timings.ts';
 import { synthetic } from './fixtures.ts';
 
 // P4h (review M2, m6): the meshes of an effect in the scene's effects: drawn only with the clip that moves them, never
-// the crater, only while a step plays, freed when no frame draws them.
+// a frozen portrait, only while a step plays, freed when no frame draws them.
 
 const T = (path: string, parent: number): { path: string; parent: number; p: number[]; r: number[]; s: number[] } =>
   ({ path, parent, p: [0, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] });
@@ -62,7 +62,15 @@ const doc = (): Promise<ParticlesDoc> => Promise.resolve({ version: 1, effects: 
 const texture = (): THREE.Texture => new THREE.Texture();
 
 describe('loading the meshes of the effects (review P4h M2)', () => {
-  it('with the clip index: the debris, moved by their clip; never the crater (the recording shows none)', async () => {
+  it('keeps the BG crater even if the portrait animation is unavailable', async () => {
+    const fx = await loadFx(doc(), POOLS, BASE, new Set(['hero.death']), texture, null, true);
+    expect(fx?.rigs.get('hero.death')?.nodes.map(n => n.mesh)).toEqual(['crater']);
+    fetching();
+    const full = await loadFx(doc(), POOLS, BASE, new Set(['hero.death']), texture, `${BASE}scene/clips/index.json`, true);
+    expect(full?.rigs.get('hero.death')?.nodes.map(n => n.mesh)).toEqual(['crater', 'piece']);
+  });
+
+  it('with the clip index: the debris, moved by their clip, no BG crater on the standard table', async () => {
     const asked = fetching();
     const fx = await loadFx(doc(), POOLS, BASE, new Set(['hero.death']), texture, `${BASE}scene/clips/index.json`);
     expect(asked).toEqual([`${BASE}scene/clips/index.json`, `${BASE}scene/clips/effects.hero.death.json`]);

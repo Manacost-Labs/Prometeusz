@@ -8,7 +8,8 @@ import { FRIENDLY_PLAY, project, slotPosition } from '../src/layout.ts';
 import type { SceneState } from '../src/model.ts';
 import { Playback } from '../src/playback.ts';
 import { StepScenes, neededTemplates } from '../src/scene.ts';
-import { KIND_MS, PAUSE, VIDEO } from '../src/timings.ts';
+import { endRoundLead, KIND_MS, PAUSE, VIDEO } from '../src/timings.ts';
+import { fxEvents } from '../src/fx/track.ts';
 import { replayOf } from './fixtures.ts';
 
 const game = replayOf(readFileSync(new URL('../../hpr/test/fixtures/synthetic-duos.hpr', import.meta.url), 'utf8'));
@@ -107,6 +108,17 @@ describe('Duos scene', () => {
     }
   });
 
+  it('waits for the partner row to send stars to the team hero before a winning hit', () => {
+    const step = game.steps[13];
+    if (!step) throw new Error('missing combat end');
+    const tl = new StepScenes(game).timeline(13);
+    const bare = new StepScenes(game, undefined, false).timeline(13);
+    const stars = fxEvents(tl, step, 13).filter(e => e.effect === 'end.round.hero');
+    expect(stars.map(e => e.key)).toEqual(['c10', 'c11']);
+    expect(stars.map(e => e.start)).toEqual([0, VIDEO.starsStagger]);
+    expect(tl.impact).toBe(Number(bare.impact) + endRoundLead(2));
+  });
+
   it('flies the exact outgoing and incoming cards in opposite directions and leaves no object on a seek', () => {
     const steps = new StepScenes(game);
     for (const [index, kind, key] of [[3, 'Pass', 'c3'], [4, 'Receive', 'c7']] as const) {
@@ -120,11 +132,27 @@ describe('Duos scene', () => {
       expect(a.cardId).toBe(game.steps[index]?.frame.actor?.cardId);
       expect(a.x < b.x).toBe(kind === 'Pass');
       expect(a.alpha > b.alpha).toBe(kind === 'Pass');
+      const mid = sceneAt(tl, KIND_MS[kind] / 2).objects[key];
+      if (!mid) throw new Error('missing flying card');
+      const [x, y] = project([mid.x, mid.y, mid.z], 1280, 720);
+      expect(x).toBeGreaterThan(960);
+      expect(y).toBeGreaterThan(480);
       expect(sceneAt(tl, tl.duration)).toEqual(steps.snapshot(index));
     }
     expect(steps.snapshot(3).objects.c3).toBeUndefined();
     expect(steps.snapshot(4).objects.c7?.kind).toBe('hand');
     for (const index of [15, 16]) expect(steps.timeline(index).tracks.some(t => t.key.startsWith('c'))).toBe(false);
+  });
+
+  it('receives an already golden card without a second triple animation', () => {
+    const replay = replayOf(['HPR5', JSON.stringify({ kind: 'battlegrounds', summary: { mode: 'Duos' }, events: 3 }),
+      'T 2 10', 'M RECEIVE 7', 'E 7 L HAND 1 BG31_330_G MINION PREMIUM=1'].join('\n'));
+    const steps = new StepScenes(replay);
+    const step = replay.steps[1];
+    if (!step) throw new Error('missing transfer');
+    const tl = steps.timeline(1);
+    expect(sceneAt(tl, 250).objects.c7?.golden).toBe(true);
+    expect(fxEvents(tl, step, 1).some(e => e.effect.startsWith('triple.'))).toBe(false);
   });
 
   it('interrupts a running hit, inspects the other board silently, seeks back and restores the default', async () => {

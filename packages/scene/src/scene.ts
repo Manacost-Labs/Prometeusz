@@ -764,7 +764,7 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
   const fxLoad = particles === null ? Promise.resolve(null) : section.then((sec) => loadFx(particles, sec, pack.base, wantedFx, (url, clamp) => {
     name(FX_GROUP, url, clamp);
     return fixed.ref(url, clamp, false);
-  }, clipIndex))
+  }, clipIndex, bgReplay !== null))
     .catch((e: unknown) => {
       emit('missing-art', `particles: ${e instanceof Error ? e.message : String(e)}`);
       return null;
