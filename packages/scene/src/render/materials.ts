@@ -427,14 +427,24 @@ function family(def: MatDef, get: TexGetter): Built {
     };
   }
   if (sh === 'Hero/Unlit/Unlit_Transparent2uvScrollMaskScroll') {
-    // Stealth dome (допущение): main texture under a scrolling mask.
+    // The stealth dome. Not disassembled: допущение from its properties and its pictures. `_MainTex` (the fog) has no
+    // alpha, so all of the opacity is in `_MaskTex`, whose channels are three masks: G, still (`_ScrollGMask` 0), is the
+    // dome itself, thick at the frame and thin (0.42) over the middle of the portrait; R, moved by `_ScrollMask`, the
+    // clouds under it, times `_MaskModIntensity`; B, moved by `_ScrollMod`, the wisps that modulate the fog's colour,
+    // times `_ModIntensity`. Read as one mask over a floor of 0.6 it was an almost solid grey disc. The simple tier
+    // reads the mask once and leaves the clouds and wisps at their means (0.72, 0.74).
     u.map2 = { value: T('_MaskTex') };
-    u.scroll = { value: new THREE.Vector2(f('_ScrollMaskX', 0), f('_ScrollMaskY', 0)) };
+    u.scroll = { value: new THREE.Vector4(f('_ScrollMaskX'), f('_ScrollMaskY'), f('_ScrollModX'), f('_ScrollModY')) };
+    u.scrollG = { value: new THREE.Vector2(f('_ScrollGMaskX'), f('_ScrollGMaskY')) };
+    u.power = { value: new THREE.Vector3(f('_Intensity', 1), f('_ModIntensity', 1), f('_MaskModIntensity', 1)) };
     return {
       family: 'alpha', uniforms: u,
-      frag: `uniform sampler2D map; uniform sampler2D map2; uniform vec4 tint; uniform vec2 scroll;
-        void main(){ vec4 t = texture2D(map, vUv) * tint; float m = uSimple > 0.5 ? 1.0 : texture2D(map2, vUv + time * scroll * 0.05).r;
-          gl_FragColor = vec4(t.rgb * cardL(), t.a * (0.6 + 0.4 * m) * uFade); }`,
+      frag: `uniform sampler2D map; uniform sampler2D map2; uniform vec4 tint; uniform vec4 scroll; uniform vec2 scrollG;
+        uniform vec3 power;
+        void main(){ vec4 t = texture2D(map, vUv) * tint; float T = time * 0.05; float cloud = 0.72; float wisp = 0.74;
+          float dome = texture2D(map2, vUv1 + T * scrollG).g;
+          if (uSimple < 0.5) { cloud = texture2D(map2, vUv1 + T * scroll.xy).r; wisp = texture2D(map2, vUv1 + T * scroll.zw).b; }
+          gl_FragColor = vec4(min(t.rgb * wisp * power.y * power.x, vec3(1.0)) * cardL(), clamp(dome * cloud * power.z * t.a, 0.0, 1.0) * uFade); }`,
     };
   }
   if (sh === 'Effects/FX_Transparent_ColorAsAlpha' || sh === 'Hero/Particle/Particles_Transparent_ColorAsAlpha') {
