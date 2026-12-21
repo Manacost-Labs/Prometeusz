@@ -270,7 +270,7 @@ export class SceneView {
   readonly softwareRenderer: boolean;
   private quality: RenderQuality;
   private low: boolean;
-  private lastResize: { w: number; h: number; dpr: number } | null = null;
+  private lastResize: { w: number; h: number; dpr: number; ratio: number; low: boolean } | null = null;
   private readonly tableLight: TableLight | null;
   private readonly ambient: Record<'combat' | 'tavern', THREE.Vector3 | null>;
   private appearance: Appearance | undefined;
@@ -559,10 +559,14 @@ export class SceneView {
   }
 
   resize(cssWidth: number, cssHeight: number, dpr: number): void {
-    this.lastResize = { w: cssWidth, h: cssHeight, dpr };
     const r = renderRatio(cssWidth, cssHeight, dpr, this.compactGpu, this.low ? 'low' : this.quality);
-    this.renderer.setPixelRatio(r);
-    this.renderer.setSize(Math.max(1, Math.round(cssWidth)), Math.max(1, Math.round(cssHeight)), false);
+    const last = this.lastResize;
+    this.lastResize = { w: cssWidth, h: cssHeight, dpr, ratio: r, low: this.low };
+    // The panel and the stage can report the same layout on the first frame. Keep the
+    // current buffer when only a notification changed. A tier switch also affects crossfade.
+    if (last && last.w === cssWidth && last.h === cssHeight && last.ratio === r && last.low === this.low) return;
+    // setPixelRatio calls setSize internally, allocating the old size at the new ratio.
+    this.renderer.setDrawingBufferSize(Math.max(1, Math.round(cssWidth)), Math.max(1, Math.round(cssHeight)), r);
     this.renderer.getDrawingBufferSize(this.size);
     this.viewport = fit(this.size.x, this.size.y);
     if (!this.low) this.crossfade.size(this.viewport.w / r, this.viewport.h / r, this.viewport);
