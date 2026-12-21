@@ -86,7 +86,10 @@ describe('a Constructed game on P2l\'s table', () => {
 
   it('separates temporary, spent, locked and next-turn crystals on both sides after rewind', () => {
     const player = { deck: 0, mana: 0, used: 0, locked: 0, owed: 0, spell: null };
-    const rack = manaOf({ ...player, mana: 7, locked: 1, used: 2, owed: 2 }, 1);
+    // A recorded Shaman turn starts at 2/4, then spends both remaining crystals on a hero power.
+    expect(manaOf({ ...player, mana: 4, used: 2, locked: 2 }).available).toBe(2);
+    expect(manaOf({ ...player, mana: 4, used: 4, locked: 2 }).available).toBe(0);
+    const rack = manaOf({ ...player, mana: 7, locked: 1, used: 3, owed: 2 }, 1);
     expect(rack).toEqual({ total: 7, available: 4, locked: 1, temp: 1, owed: 2 });
     const gem = (i: number) => crystalAt(i, rack.total, rack.available, rack.locked, rack.temp, rack.owed);
     expect(gem(3)).toEqual({ kind: 'blue', spent: false, locked: false, owed: false });

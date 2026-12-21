@@ -6,7 +6,8 @@ const clamp = (n: number, max = 10): number => Math.min(max, Math.max(0, n));
 export function manaOf(p: CnPlayer, temporary = 0) {
   const total = clamp(p.mana);
   const locked = clamp(p.locked, total);
-  const available = clamp(p.mana - Math.max(0, p.used) - locked, total - locked);
+  // RESOURCES_USED already includes the locked crystals at turn start.
+  const available = clamp(p.mana - Math.max(0, p.used), total - locked);
   return { total, available, locked, temp: clamp(temporary, total - locked), owed: clamp(p.owed) };
 }
 
