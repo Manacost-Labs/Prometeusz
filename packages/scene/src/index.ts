@@ -25,7 +25,7 @@ export { CARD_IMAGE_BASE, compressedMeshPack, inPack, isCardPicture, manacostRen
 export type { PackRenders } from './pack.ts';
 export { cardAt, cardStats, objectAt } from './hit.ts';
 export type { CardSpot, CardStats, FrameBox } from './hit.ts';
-export { RENDER_GEMS } from './render/actors.ts';
+export { RENDER_GEMS, renderGems } from './render/actors.ts';
 export type { RenderGem } from './render/actors.ts';
 export { formatStat, parseFnt } from './render/numbers.ts';
 export type { BmFont } from './render/numbers.ts';

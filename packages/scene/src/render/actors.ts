@@ -287,6 +287,56 @@ export abstract class Actor {
     this.update(o);
   }
 
+  private liveStats?: Map<GemLayout, { mesh: THREE.Mesh | null; num: Num }[]>;
+
+  /** Hand actors are reused when seeking. A different finish or a fallback can move both printed numbers. */
+  protected renderStats(o: Obj, tex: THREE.Texture | null): void {
+    const size = tex?.image as { width: number; height: number } | undefined;
+    const layout = size && o.cardId && (o.attackTone !== 'plain' || o.healthTone !== 'plain')
+      ? renderGems(size.width, size.height, o.golden) : null;
+    if (layout && !this.liveStats?.has(layout)) {
+      const em = HAND_DIGIT_EM * layout.digit / RENDER_GEMS.plain.digit;
+      (this.liveStats ??= new Map()).set(layout, [
+        this.gem('minion.attack', handGem(layout.attack, layout.height), em),
+        this.gem('minion.health', handGem(layout.health, layout.height), em),
+      ]);
+    }
+    this.liveStats?.forEach((gems, current) => {
+      gems.forEach((g, i) => {
+        const tone = i === 0 ? o.attackTone : o.healthTone;
+        const show = current === layout && handGemShown(o, tone);
+        if (g.mesh) g.mesh.visible = show;
+        g.num.set(formatStat(i === 0 ? o.attack : o.health, this.ctx.lang), TONES[tone], show);
+      });
+    });
+  }
+
+  /**
+   * A hand card's live stat: the pack's gem with the number over the render's printed one. Hidden until the card's
+   * stat is buffed or damaged (the render prints the base stats). Depth-tested, so a card above in the fan hides it.
+   */
+  private gem(image: string, at: ReturnType<typeof handGem>, em: number): { mesh: THREE.Mesh | null; num: Num } {
+    const tex = this.ctx.image(image);
+    let mesh: THREE.Mesh | null = null;
+    if (tex) {
+      const mat = flatMaterial(this.fx);
+      const u = mat.uniforms.map;
+      if (u) u.value = tex;
+      const geo = flatQuad(at.w, at.h);
+      mesh = new THREE.Mesh(geo, mat);
+      mesh.position.set(at.x, 0.03, at.z);
+      mesh.renderOrder = 3_600_001;
+      mesh.visible = false;
+      this.body.add(mesh);
+      this.owned.push(mat, geo);
+    }
+    const num = new Num(this.ctx.digits, this.fx.fade, em, new THREE.Matrix4().makeTranslation(at.nx, 0.05, at.nz), { fit: HAND_GEM_FIT });
+    num.mesh.renderOrder = 3_600_002;
+    this.body.add(num.mesh);
+    this.owned.push(num);
+    return { mesh, num };
+  }
+
   protected abstract update(o: Obj): void;
 
   protected add(objects: readonly THREE.Object3D[], parent: THREE.Object3D = this.body): void {
@@ -1233,18 +1283,41 @@ export const RENDER_GEMS = {
   plain: {
     attack: { x: 85, y: 630, w: 112, h: 119, nx: 88, ny: 642 },
     health: { x: 427, y: 628, w: 82, h: 123, nx: 428, ny: 645 },
-    digit: 47,
+    digit: 47, height: 776,
   },
   golden: {
     attack: { x: 72, y: 627, w: 97, h: 104, nx: 77, ny: 637 },
     health: { x: 416, y: 625, w: 74, h: 110, nx: 418, ny: 640 },
-    digit: 42,
+    digit: 42, height: 776,
+  },
+  // Manacost Battlegrounds frames, measured on BG26_146, BG26_146_G and BG32_873.
+  normalApi: {
+    attack: { x: 81, y: 622, w: 145, h: 153, nx: 85, ny: 634 },
+    health: { x: 456, y: 625, w: 97, h: 145, nx: 455, ny: 636 },
+    digit: 64, height: 705,
+  },
+  goldenApi: {
+    attack: { x: 81, y: 644, w: 145, h: 153, nx: 85, ny: 656 },
+    health: { x: 456, y: 647, w: 97, h: 145, nx: 455, ny: 658 },
+    digit: 64, height: 725,
   },
 } as const;
 
+type GemLayout = typeof RENDER_GEMS[Exclude<keyof typeof RENDER_GEMS, 'size'>];
+
+/** The bitmap decoder can round a rescaled height to either neighbouring pixel. */
+export function renderGems(width: number, height: number, golden: boolean): GemLayout | null {
+  if (!width || !height) return null;
+  for (const frame of [RENDER_GEMS.normalApi, RENDER_GEMS.goldenApi]) {
+    if (Math.abs(height - frame.height * width / 512) < 1) return frame;
+  }
+  if (Math.abs(height / width / (776 / 512) - 1) < 0.015) return golden ? RENDER_GEMS.golden : RENDER_GEMS.plain;
+  return null;
+}
+
 /** A render's gem in a hand card's units (`CARD_W` x `CARD_H`, the centre at 0, top at +z). */
-function handGem(g: RenderGem): { x: number; z: number; w: number; h: number; nx: number; nz: number } {
-  const [w, h] = RENDER_GEMS.size;
+function handGem(g: RenderGem, h: number): { x: number; z: number; w: number; h: number; nx: number; nz: number } {
+  const [w] = RENDER_GEMS.size;
   const k = CARD_W / w;
   return { x: (g.x - w / 2) * k, z: (h / 2 - g.y) * k, w: g.w * k, h: g.h * k, nx: (g.nx - w / 2) * k, nz: (h / 2 - g.ny) * k };
 }
@@ -1272,9 +1345,6 @@ class FlatActor extends Actor {
   private readonly num2: Num | null;
   /** The leaderboard tile of the current opponent: a ring in the target colour (design.md §П3). */
   private readonly rim: THREE.Mesh | null;
-  /** A Battlegrounds hand card's live attack and health over its render (`RENDER_GEMS`), plain and golden frames. */
-  private gems: readonly { mesh: THREE.Mesh | null; num: Num; golden: boolean }[] = [];
-
   constructor(kind: ObjKind, ctx: ActorContext) {
     super(kind, ctx);
     const round = kind === 'trinket' || kind === 'weapon' || kind === 'counter';
@@ -1322,40 +1392,6 @@ class FlatActor extends Actor {
       this.num2 = null;
       this.rim = null;
     }
-    if (kind === 'hand') {
-      // Attack then health, for the plain frame and the golden one.
-      this.gems = [false, true].flatMap((golden) => {
-        const at = golden ? RENDER_GEMS.golden : RENDER_GEMS.plain;
-        const em = HAND_DIGIT_EM * at.digit / RENDER_GEMS.plain.digit;
-        return [this.gem('minion.attack', handGem(at.attack), em, golden), this.gem('minion.health', handGem(at.health), em, golden)];
-      });
-    }
-  }
-
-  /**
-   * A hand card's live stat: the pack's gem with the number over the render's printed one. Hidden until the card's
-   * stat is buffed or damaged (the render prints the base stats). Depth-tested, so a card above in the fan hides it.
-   */
-  private gem(image: string, at: ReturnType<typeof handGem>, em: number, golden: boolean): { mesh: THREE.Mesh | null; num: Num; golden: boolean } {
-    const tex = this.ctx.image(image);
-    let mesh: THREE.Mesh | null = null;
-    if (tex) {
-      const mat = flatMaterial(this.fx);
-      const u = mat.uniforms.map;
-      if (u) u.value = tex;
-      const geo = flatQuad(at.w, at.h);
-      mesh = new THREE.Mesh(geo, mat);
-      mesh.position.set(at.x, 0.03, at.z);
-      mesh.renderOrder = 3_600_001;
-      mesh.visible = false;
-      this.body.add(mesh);
-      this.owned.push(mat, geo);
-    }
-    const num = new Num(this.ctx.digits, this.fx.fade, em, new THREE.Matrix4().makeTranslation(at.nx, 0.05, at.nz), { fit: HAND_GEM_FIT });
-    num.mesh.renderOrder = 3_600_002;
-    this.body.add(num.mesh);
-    this.owned.push(num);
-    return { mesh, num, golden };
   }
 
   protected update(o: Obj): void {
@@ -1382,14 +1418,10 @@ class FlatActor extends Actor {
     }
     // A counter: `attack` alone (`tier` 1, a deck), else `attack/health` (mana).
     if (this.kind === 'counter') this.num?.set(o.tier === 1 ? String(o.attack) : `${String(o.attack)}/${String(o.health)}`, TONES.plain, true);
-    if (this.gems.length > 0) {
-      const stats = [[o.attack, o.attackTone], [o.health, o.healthTone]] as const;
-      this.gems.forEach((g, i) => {
-        const [value, tone] = stats[i % 2] ?? [0, 'plain'];
-        const show = g.golden === o.golden && handGemShown(o, tone);
-        if (g.mesh) g.mesh.visible = show;
-        g.num.set(formatStat(value, this.ctx.lang), TONES[tone], show);
-      });
+    if (this.kind === 'hand' || this.kind === 'choice') {
+      const size = tex.image as { width: number; height: number } | undefined;
+      this.mesh.scale.z = size?.width && size.height ? CARD_W * size.height / (CARD_H * size.width) : 1;
+      if (this.kind === 'hand') this.renderStats(o, tex);
     }
     // The picked option glows (the game's glow is a particle effect; калибровать).
     if (this.kind === 'choice' && o.used) this.fx.flash.value = Math.max(this.fx.flash.value, 0.3);

@@ -202,13 +202,13 @@ export class HoverPreview {
   async stats(pick: Pick<CardSpot, 'stats'>, img: HTMLImageElement): Promise<HTMLCanvasElement | null> {
     const art = pick.stats && hasRenderGems(img.naturalWidth, img.naturalHeight) ? this.scene.statArt?.() ?? null : null;
     if (!pick.stats || !art) return null;
-    const marks = statMarks(pick.stats, this.lang);
+    const marks = statMarks(pick.stats, this.lang, img.naturalWidth, img.naturalHeight);
     if (marks.length === 0) return null;
     const [attack, health] = await Promise.all([this.gem(art.attack), this.gem(art.health)]);
     const canvas = this.doc.createElement('canvas');
     canvas.className = 'hp-preview hp-preview__stats';
     canvas.setAttribute('aria-hidden', 'true');
-    paintStats(canvas, marks, art, { attack, health });
+    paintStats(canvas, marks, art, { attack, health }, Math.round(512 * img.naturalHeight / img.naturalWidth));
     return canvas;
   }
 

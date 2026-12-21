@@ -1,24 +1,23 @@
-import { formatStat, RENDER_GEMS, type BmFont, type CardStats, type RenderGem, type StatArt } from '../scene/index.ts';
+import { formatStat, RENDER_GEMS, renderGems, type BmFont, type CardStats, type RenderGem, type StatArt } from '../scene/index.ts';
 
 // A buffed or damaged minion's preview (owner 17.12: "когда у заклинаний повышаются характеристики"): the render prints
 // the card's base stats, so the pack's gems with the live numbers are laid over the printed ones, as the game's card
-// shows them. Only over a render of the HearthstoneJSON `bgs` shape (512 x 776, the pack's): the CDN's and the
-// Manacost API's renders have their gems elsewhere, and are shown as they are.
+// shows them. Use the same layout as the WebGL hand for each supported frame.
 
 /** Tints of the scene's stat digits (`PALETTE.statBuffed`, `statDamaged`). */
 const TINT: Readonly<Record<CardStats['attackTone'], string | null>> = { plain: null, buffed: '#38f424', damaged: '#ff5a4c' };
 /** Widest a number may be, px of the render: about two printed digits (the scene's `HAND_GEM_FIT`). */
 const FIT = 82;
 
-/** A picture of the `bgs` renders' proportions (512 x 776, within 1.5 %): the gems are where `RENDER_GEMS` says. */
+/** Known pack or Manacost proportions. */
 export function hasRenderGems(width: number, height: number): boolean {
-  const [w, h] = RENDER_GEMS.size;
-  return width > 0 && height > 0 && Math.abs(height / width / (h / w) - 1) < 0.015;
+  return renderGems(width, height, false) !== null;
 }
 
 /** What is laid over the render: a gem and its number for each stat not as printed. */
-export function statMarks(stats: CardStats, lang: 'ru' | 'en'): { gem: 'attack' | 'health'; at: RenderGem; text: string; tint: string; digit: number }[] {
-  const look = stats.golden ? RENDER_GEMS.golden : RENDER_GEMS.plain;
+export function statMarks(stats: CardStats, lang: 'ru' | 'en', width = 512, height = 776): { gem: 'attack' | 'health'; at: RenderGem; text: string; tint: string; digit: number }[] {
+  const look = renderGems(width, height, stats.golden);
+  if (!look) return [];
   const marks: { gem: 'attack' | 'health'; at: RenderGem; text: string; tint: string; digit: number }[] = [];
   const attack = TINT[stats.attackTone];
   const health = TINT[stats.healthTone];
@@ -53,8 +52,8 @@ function layout(font: BmFont, text: string): { glyphs: { g: NonNullable<ReturnTy
  * scene's digits, tinted, centred on the printed number's place. A gem picture that is not there leaves its number out.
  */
 export function paintStats(canvas: HTMLCanvasElement, marks: ReturnType<typeof statMarks>, art: StatArt,
-  gems: { attack: CanvasImageSource | null; health: CanvasImageSource | null }): void {
-  const [w, h] = RENDER_GEMS.size;
+  gems: { attack: CanvasImageSource | null; health: CanvasImageSource | null }, h: number = 776): void {
+  const [w] = RENDER_GEMS.size;
   canvas.width = w;
   canvas.height = h;
   const g = canvas.getContext('2d');

@@ -6,7 +6,13 @@ import { hasRenderGems, statMarks } from '../src/ui/preview-stats.ts';
 describe('a buffed minion\'s preview shows its live stats over the render (owner 17.12)', () => {
   const stats = { attack: 24, health: 5, attackTone: 'buffed', healthTone: 'plain', golden: false } as const;
 
-  it('only over a render of the pack\'s shape (512 x 776): the CDN\'s 404 x 558 has its gems elsewhere', () => {
+  it('places live numbers on the normal and golden Manacost frames even after GPU downsampling', () => {
+    expect(statMarks(stats, 'ru', 512, 705)[0]?.at).toEqual(RENDER_GEMS.normalApi.attack);
+    expect(statMarks(stats, 'ru', 360, 510)[0]?.at).toEqual(RENDER_GEMS.goldenApi.attack);
+    expect(statMarks(stats, 'ru', 404, 558)).toEqual([]);
+  });
+
+  it('also recognizes the pack shape (512 x 776): the CDN\'s 404 x 558 has its gems elsewhere', () => {
     expect(hasRenderGems(512, 776)).toBe(true);
     expect(hasRenderGems(256, 388)).toBe(true);
     expect(hasRenderGems(404, 558)).toBe(false);
