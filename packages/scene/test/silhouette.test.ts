@@ -81,3 +81,16 @@ describe("the outline's silhouette mask (P2j's steps)", () => {
     expect(at(clipped, 0.66, 0)).toBeGreaterThan(at(mask, 0.66, 0));
   });
 });
+
+describe("a card's picture as the silhouette (a render in a hand)", () => {
+  it('gives the mask of the same card in triangles, the picture\'s first row at the top', () => {
+    // 1 wide and 1.5 high, its upper left quarter transparent.
+    const tris = projected([card(1, 0.75, 0, -0.375, [TAGGED]), card(0.5, 0.75, 0.25, 0.375, [TAGGED])], PLANE);
+    const picture = { w: 100, h: 150, opaque: (i: number, j: number) => j >= 75 || i >= 50, x: 0, z: -0.164, width: 1, height: 1.5 };
+    const a = silhouetteMask(tris, HALF, 1, 1, 128);
+    const b = silhouetteMask(picture, HALF, 1, 1, 128);
+    expect(Math.max(...a)).toBeGreaterThan(0.3);
+    const off = a.reduce((n, v, i) => n + (Math.abs(v - (b[i] ?? 0)) > 0.15 ? 1 : 0), 0);
+    expect(off / a.length).toBeLessThan(0.01);
+  });
+});

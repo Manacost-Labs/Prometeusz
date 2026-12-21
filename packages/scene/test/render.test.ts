@@ -4,9 +4,9 @@ import { outline } from '../src/hit.ts';
 import type { Mark } from '../src/marks.ts';
 import type { Obj } from '../src/model.ts';
 import { ICONS, PALETTE } from '../src/palette.ts';
-import { attackMaterial, createActor, fillMasks, GEM_FIT, HIGHLIGHT_FRAG, HIGHLIGHT_VERT, OUTLINE_FRAG, type ActorContext } from '../src/render/actors.ts';
-import { disposeKit, type Kit, type Part } from '../src/render/kit.ts';
-import type { MatDef } from '../src/render/materials.ts';
+import { attackMaterial, createActor, fillMasks, GEM_FIT, handOutline, HIGHLIGHT_FRAG, HIGHLIGHT_VERT, OUTLINE_FRAG, type ActorContext } from '../src/render/actors.ts';
+import { disposeKit, type Kit, type Part, type Template } from '../src/render/kit.ts';
+import { actorFx, type MatDef } from '../src/render/materials.ts';
 import { drawPartners, drawStepMarks } from '../src/render/marks-draw.ts';
 import { Digits, type BmFont } from '../src/render/numbers.ts';
 import { boardGroup, coinLevels, Crossfade, freeRenderer, msaaFor, plateShown } from '../src/render/view.ts';
@@ -898,6 +898,29 @@ describe("the attacker's outline as the client draws it: Custom/Selection/Highli
     expect(sum(early.kit.templates.highlight?.mask)).toBe(sum(hl?.mask));
     expect(early.kit.templates.highlight?.fill).toBeUndefined();
     probe.dispose();
+  });
+
+  it("a playable hand card: state 4 of its own prefab on its plane, a mask per shape; none without the plane or the shape", () => {
+    const ctx = context();
+    const green = { ...STATE47, id: 'green', name: 'GenFX_HighlightGreen' };
+    ctx.kit.section = { actors: { 'std.hand.spell': { behaviours: [{ class: 'HighlightState', path: 'x', fields: { m_HighlightStates: [
+      { m_StateType: 3, m_Material: { material: 'auto' } }, { m_StateType: 4, m_Material: { material: 'green' } }] } }] } }, materials: [STATE47, green] } as unknown as NonNullable<Kit['section']>;
+    const at: Part = { name: 'Card_Hand_Ability/CardStateMgr/Highlight/Highlight_Card_Plane', geometry: new THREE.PlaneGeometry(1, 1), matrix: plane, mats: [tagged], portrait: null, order: 7 };
+    const t: Template = { parts: [], anchors: {}, outline: { plane: at, masks: new Map() } };
+    const body = new THREE.Group();
+    const square = { w: 1, h: 1, opaque: () => true, x: 0, z: 0, width: 1.5, height: 1.5 };
+    const make = (c: ActorContext, key: string, shape: typeof square | null, of = t) => handOutline(body, actorFx(), [], c, of, 'std.hand.spell', key, () => shape);
+    const mask = (o: ReturnType<typeof make>) => (o?.mesh.material as THREE.ShaderMaterial | undefined)?.uniforms.mask?.value as THREE.DataTexture | undefined;
+    const a = make(ctx, 'plain', square);
+    expect(a?.strength.value).toBe(1);
+    expect(Math.max(...(mask(a)?.image.data as Uint8Array))).toBeGreaterThan(0);
+    // The shape is read once per key.
+    expect(mask(make(ctx, 'plain', null))).toBe(mask(a));
+    expect(mask(make(ctx, 'dragon', square))).not.toBe(mask(a));
+    // The warm-up's probe reads nothing.
+    expect(mask(make({ ...ctx, probe: true }, 'plain', null))?.image.width).toBe(1);
+    expect(make(ctx, 'loading', null)).toBeNull();
+    expect(make(ctx, 'plain', square, { parts: [], anchors: {} })).toBeNull();
   });
 
   it('the minion asks for the plane (review P4l m4: without it the outline falls back to the oval), disposeKit frees the mask', () => {

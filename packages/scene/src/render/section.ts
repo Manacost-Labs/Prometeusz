@@ -224,6 +224,34 @@ export function anchors(inst: SecInstance, names: Readonly<Record<string, string
   return out;
 }
 
+/** The client's screen categories in a `TransformOverride` (`m_screenCategory`). */
+const SCREEN_PC = 4;
+const SCREEN_PHONE = 1;
+
+/**
+ * What moves the `armor` template from its own root to a hero's `ArmorSpellBone` (relative to the hero): the bone's
+ * place for the client's screen, a PC's or a phone's, by its `TransformOverride`. A phone's shield stands
+ * clear of the health drop; `Hero_Armor`'s root is a PC's bone of the Battlegrounds hero times the hero root's 1.11. Null without the data: the shield stays at its root.
+ */
+export function armorShift(section: SecScene | null | undefined, actor: string, phone: boolean): THREE.Matrix4 | null {
+  const hero = section?.actors[actor];
+  const armor = section?.spells['hero.armor'];
+  const root = armor ? hierarchy(armor, true)[0] : undefined;
+  const bone = hero?.transforms.findIndex((t) => t.path.endsWith('/ArmorSpellBone')) ?? -1;
+  if (!hero || !root || bone < 0) return null;
+  const f = hero.behaviours?.find((b) => b.class === 'TransformOverride' && b.path === hero.transforms[bone]?.path)?.fields;
+  const i = Array.isArray(f?.m_screenCategory) ? f.m_screenCategory.indexOf(phone ? SCREEN_PHONE : SCREEN_PC) : -1;
+  type Xyz = { x: number; y: number; z: number };
+  const p = (f?.m_localPosition as Xyz[] | undefined)?.[i];
+  const s = (f?.m_localScale as Xyz[] | undefined)?.[i];
+  if (!p || !s) return null;
+  // Without the hero root's 1.11, as the hero's own parts: the zone's scale takes its place.
+  const parent = hierarchy(hero, false)[hero.transforms[bone]?.parent ?? 0]?.clone();
+  if (!parent) return null;
+  const at = new THREE.Matrix4().compose(new THREE.Vector3(p.x, p.y, p.z), new THREE.Quaternion(), new THREE.Vector3(s.x, s.y, s.z));
+  return parent.multiply(at).multiply(root.clone().invert());
+}
+
 const STAT_TEXTS = { AttackUberText: '/AttackUberText', HealthUberText: '/HealthUberText', CostUberText: '/CostUberText' };
 
 /** An actor with its frame attached (hero, Bob): the frame under the actor's matching node, with the offset. */

@@ -395,6 +395,17 @@ browser stretched the picture 1.5 times, and frames, numbers and mana crystals w
 gets no MSAA there (`probedRenderer`). Low quality draws such a board with 285 000 pixels (628 x 452 upright). A PC, the inline
 page and a phone at 2x are drawn as before.
 
+The armor shield hangs on the hero's `ArmorSpellBone`, whose `TransformOverride` has a place for a PC and one for a phone
+(`armorShift` in `src/render/section.ts`, `phoneScreen`: the screen's short side is at most 500 px). On a phone it stands
+higher, clear of the health drop. The Battlegrounds hero on a PC keeps the place checked against the recording.
+
+A playable card of a standard hand (a picked or new one too: `Obj.used`) wears the client's green outline (`handOutline`):
+its prefab's `HighlightState` 4 (`GenFX_HighlightGreen`) on `Highlight_Card_Plane`, with the shader and the ten silhouette
+steps of an attacking minion's outline. The silhouette of a card drawn as a render is the render's own opaque pixels
+(`cardPicture`), one mask of 128 px per card type, golden or not, with and without the legendary dragon; a card built of
+the prefab's parts uses those. It lies just under its card, over the neighbour below in the fan. While the render loads, and
+in a pack without the plane, the old drawn glow stands in. A changed cost lies on the client's `Gem_Mana`.
+
 Every file the manifest, the `scene` section and the models name must resolve inside the pack's folder (no `..`,
 root paths, other hosts, backslashes or encoded separators; `inPack` in `src/pack.ts`). Mesh bytes are checked
 before a geometry is made (`src/render/buffers.ts`, `readGlb`): ranges inside the buffer, attribute widths, indices
