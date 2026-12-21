@@ -61,7 +61,7 @@ export const CN_MS = {
   fatigueIn: 250,
   fatigueHold: 1000,
   fatigueStrike: 1000,
-  /** Several failed draws in one step: from a card's coming to the next one's, once the smoke of the first has burst. */
+  /** Several failed draws in one step: from a card's coming to the next one's. */
   fatigueNext: 1450,
   /** A weapon's sheath doors closing and opening: the lengths of the client's `HeroWeapon_Sheathe` (0.7 s) and
    * `HeroWeapon_UnSheathe` (0.333 s) clips (clips.json), which the doors play in their own time. */

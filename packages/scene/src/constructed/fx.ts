@@ -130,9 +130,11 @@ function build(tl: Timeline, step: CnStep, index: number): FxEvent[] {
   }
   // The Fatigue card going in smoke as its damage lands, and the hero's strike (it waits 1 s; CN_MS).
   const tired = next.objects[STD_KEYS.fatigue];
-  for (const [i, strike] of tired ? strikesOf(step, next).entries() : []) {
+  // Of several cards in one step only the last goes in smoke: it hangs for 4.6 s and would hide the next one's number.
+  const strikes = tired ? strikesOf(step, next) : [];
+  for (const [i, strike] of strikes.entries()) {
     const when = fatigueAt(impact ?? 0, i) + FATIGUE_HIT;
-    if (tired) add('std.fatigue.death', STD_KEYS.fatigue, when, placeOf(tired));
+    if (tired && i === strikes.length - 1) add('std.fatigue.death', STD_KEYS.fatigue, when, placeOf(tired));
     const hero = Object.values(prev.objects).find((o) => o.kind === 'hero' && o.side === strike.side);
     if (hero) add('std.hero.fatigue', hero.key, when - CN_MS.fatigueStrike, placeOf(hero));
   }

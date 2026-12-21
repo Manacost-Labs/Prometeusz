@@ -31,13 +31,16 @@ export function aimSource(frame: CnFrame, prev: SceneState, next: SceneState): s
   return hero?.key ?? null;
 }
 
-/** The step's aim shown from `start` to `end`; null without a target. A play at its own source has only the ring. */
+/**
+ * The step's aim shown from `start` to `end`; null without a target. A play at its own source has only the ring. It is
+ * drawn as an attack's marks are, a red arrow and crosshairs: the client's own target arrow is red whatever the play.
+ */
 export function aimOf(frame: CnFrame, prev: SceneState, next: SceneState, start: number, end: number): Aim | null {
   const to = aimTarget(frame, prev, next);
   if (to === null) return null;
   const from = aimSource(frame, prev, next);
-  const list: Mark[] = [{ kind: 'target', key: to, attack: false }];
-  if (from !== null && from !== to) list.push({ kind: 'arrow', from, to, attack: false });
+  const list: Mark[] = [{ kind: 'target', key: to, attack: true }];
+  if (from !== null && from !== to) list.push({ kind: 'arrow', from, to, attack: true });
   return { marks: list, start, end };
 }
 
