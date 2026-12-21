@@ -1,4 +1,5 @@
 import './player.css';
+import './ui/mobile.css';
 import { texts } from './i18n/index.ts';
 import type { Source } from './load/source.ts';
 import { createPlayer, type PlayerHandle } from './player/player.ts';

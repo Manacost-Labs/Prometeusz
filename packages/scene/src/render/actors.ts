@@ -585,9 +585,10 @@ class MinionActor extends Actor {
     // Frost: the client's frozen spell when the kit has it, else our tint of the portrait.
     if (this.spell('frozen', o.frozen)) this.fx.frost.value = 0;
     this.tierFlag(o.side === 'B' ? o.tier : 0);
-    if (o.summon > 0.001 && !this.glow) this.glow = this.build('summonGlow', [], this.glowFx);
+    const low = shared.simple.value > 0.5;
+    if (!low && o.summon > 0.001 && !this.glow) this.glow = this.build('summonGlow', [], this.glowFx);
     if (this.glow) {
-      this.glow.visible = o.summon > 0.001;
+      this.glow.visible = !low && o.summon > 0.001;
       this.glowFx.fade.value = o.summon * o.alpha;
     }
     if (o.splat > 0 && !this.splat) {

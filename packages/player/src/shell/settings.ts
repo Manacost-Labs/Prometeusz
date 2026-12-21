@@ -25,9 +25,11 @@ export interface PanelSettings {
 /** What a page gives its player (`PlayerConfig.shell`). Every part is optional: without it the player is as before. */
 export interface PlayerShell {
   readonly motion?: MotionQuery;
+  /** The scene's quality tier (`auto`, `high`, `low`). */
+  quality?(): Quality;
   /** The scene's pixel ratio from the device's (`scene.resize`). */
   pixelRatio?(device: number): number;
-  /** Calls `listener` when `pixelRatio` answers otherwise; returns its removal. */
+  /** Calls `listener` when `pixelRatio` or `quality` answers otherwise; returns its removal. */
   onDisplay?(listener: () => void): () => void;
   readonly panel?: PanelSettings;
   /** The loading card as it appears: the page may add a line of its own to it (the bytes received so far). */
@@ -128,6 +130,7 @@ export class ViewerSettings {
   shell(page: Omit<PanelSettings, 'viewer'> = {}): PlayerShell {
     return {
       motion: this.motionQuery,
+      quality: () => this.qualityNow,
       pixelRatio: device => this.pixelRatio(device),
       onDisplay: listener => this.onDisplay(listener),
       panel: { viewer: this, ...page },
