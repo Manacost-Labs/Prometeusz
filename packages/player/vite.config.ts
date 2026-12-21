@@ -23,7 +23,10 @@ export default defineConfig({
     // One page; the scene is most of it and is needed at once.
     chunkSizeWarningLimit: 1500,
     rolldownOptions: {
-      input: { app: fileURLToPath(new URL('./app.html', import.meta.url)) },
+      input: {
+        app: fileURLToPath(new URL('./app.html', import.meta.url)),
+        boot: fileURLToPath(new URL('./src/load/boot.ts', import.meta.url)),
+      },
     },
   },
   server: {
@@ -34,6 +37,18 @@ export default defineConfig({
     },
   },
   plugins: [
+    {
+      name: 'early-pack',
+      // Run the same module the player imports as soon as its smaller graph arrives.
+      // Both scripts remain part of the page load, including the host message bridge.
+      transformIndexHtml(html, { bundle }) {
+        const boot = Object.values(bundle ?? {}).find(chunk => chunk.type === 'chunk' && chunk.isEntry && chunk.name === 'boot');
+        if (!boot) return html;
+        // This tag precedes the page's referrer meta. Keep replay URLs out of asset requests.
+        const attrs = { type: 'module', src: './' + boot.fileName, crossorigin: true, async: true, referrerpolicy: 'no-referrer' };
+        return [{ tag: 'script', attrs, injectTo: 'head-prepend' }];
+      },
+    },
     // As on the site: current.json is checked on every load, files under <build>/ never change.
     serveFolder('/replay-assets', assetsDir, path => (path === 'current.json' ? 'no-cache' : 'public, max-age=3600')),
     serveFolder('/scene-data', sceneDir, () => 'no-cache'),

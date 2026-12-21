@@ -2,6 +2,7 @@
 // steps' snapshots and timelines, and plays a step on the animation clock. The scene at any moment is
 // `sceneAt(timeline(step), t)`; without animation it is `snapshot(step)`.
 import * as THREE from 'three';
+import { supportsWebGL2 } from './webgl.ts';
 import { duosBoards, isConstructed, isDuos, sigilsOf, type AnyReplay, type BgReplay, type BgStep, type CnStep, type DuosBoards, type DuosSide } from '@hearthpulse/hpr';
 import { Appearance, bartenderOptions, boardOptions, BOB, combatBoards, recordedBartender, recordedBoard, type ReplayAppearance } from './appearance.ts';
 import { loadBoard } from './render/board-skins.ts';
@@ -635,22 +636,7 @@ async function loadDigits(pack: PackInfo, loader: THREE.TextureLoader, lang: Lan
   }
 }
 
-// The player and the scene share a preflight. The real canvas needs its own alpha and antialias settings.
-const webGl2Documents = new WeakSet<Document>();
-
-/** Three requires WebGL 2. A failed probe is retried if the device later releases a context. */
-export function supportsWebGL2(doc: Document): boolean {
-  if (webGl2Documents.has(doc)) return true;
-  try {
-    const gl = doc.createElement('canvas').getContext('webgl2');
-    if (!gl) return false;
-    gl.getExtension('WEBGL_lose_context')?.loseContext();
-    webGl2Documents.add(doc);
-    return true;
-  } catch {
-    return false;
-  }
-}
+export { supportsWebGL2 } from './webgl.ts';
 
 export function createScene(canvas: HTMLCanvasElement, o: SceneOptions): Promise<ReplayScene> {
   return createSceneWith(canvas, o, { kit: loadKit, view: (c, ctx) => new SceneView(c, ctx, o.quality) });
@@ -748,7 +734,6 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
   });
   // Texture keys by group (`textureGroup`), as the warm-up and the particles named them; loaded when a step needs them.
   const groups = new Map<string, Set<string>>();
-  let firstGroups = new Set<string>();
   const name = (group: string, url: string, clamp: readonly [boolean, boolean]): void => {
     let keys = groups.get(group);
     if (!keys) groups.set(group, (keys = new Set<string>()));
@@ -763,7 +748,8 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
   // soon as the section is read (P4g), their textures with their group.
   let sectionRead: (section: SecScene | null) => void = () => undefined;
   const section = new Promise<SecScene | null>((r) => { sectionRead = r; });
-  const kitLoad = deps.kit(pack.scene, pack.models, pack.base, neededTemplates(o.replay, stdWanted), (sec) => { sectionRead(sec); }, o.sectionReads);
+  const kitLoad = deps.kit(pack.scene, pack.models, pack.base, neededTemplates(o.replay, stdWanted),
+    sectionRead, o.sectionReads, (ref) => { if (!released) fixed.get(ref.url, ref.clamp, true); });
   kitLoad.then((k) => { sectionRead(k.section ?? null); }, () => { sectionRead(null); });
   // The clip index from the manifest, whatever the kit hands over (review P4h M2).
   const clipIndex = pack.scene.kind === 'section' ? pack.scene.clipFiles ?? null : null;
@@ -785,6 +771,7 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
   } catch (e) {
     released = true;
     bitmaps?.dispose();
+    for (const t of fixed.all()) freeTexture(t);
     throw e;
   }
   const goldenOf = (id: string): string => constructed ? id : cards[id]?.golden ?? id;
@@ -815,13 +802,13 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
     };
   }
   /**
-   * A fixed texture for what is built: loaded at once, or for the warm-up's `group` only named (loaded at once when the
-   * first step shows that group, while the warm-up compiles).
+   * A fixed texture for what is built: loaded at once, or for the warm-up's `group` only named.
+   * Preparing actual actors below starts their exact textures while the warm-up compiles.
    */
   const fixedIn = (group: string | null, url: string, clamp: readonly [boolean, boolean], required: boolean): THREE.Texture => {
     if (group === null) return fixed.get(url, clamp, required);
     name(group, url, clamp);
-    return firstGroups.has(group) ? fixed.get(url, clamp, required) : fixed.ref(url, clamp, required);
+    return fixed.ref(url, clamp, required);
   };
   const image = (key: string, group: string | null = null): THREE.Texture | null => {
     const url = pack.images[key];
@@ -991,6 +978,8 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
   let view: SceneViewPart;
   try {
     view = deps.view(canvas, ctx);
+    // Early board pictures were requested before the view could query the GPU.
+    for (const texture of fixed.all()) texture.anisotropy = anisotropy();
   } catch {
     releaseAssets();
     throw new Error('webgl-unavailable');
@@ -1035,16 +1024,35 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
     if (k >= 0) uploads.splice(k, 1);
   };
   let steps: SceneSteps;
+  let probe: () => void;
   try {
-    // The probes first: they name the textures, and the first step's start loading while the particles come.
     // A Constructed game's stats are compared with P2l's card data (the Battlegrounds cards.json knows none of them).
-    steps = sceneSteps(o.replay, constructed && Object.keys(standard).length > 0 ? standardBook(standard) : cards, std);
-    if (steps.count > 0) firstGroups = stateGroups(steps.snapshot(0), new Set<string>());
+    // Only the recorded cards and Discover offers need stat comparisons.
+    let book: CardBook = cards;
+    if (constructed && Object.keys(standard).length > 0) {
+      const ids = new Set<string>();
+      for (const { frame } of o.replay.steps) {
+        for (const card of frame.cards) ids.add(card.cardId);
+        if (frame.actor) ids.add(frame.actor.cardId);
+        if (frame.target) ids.add(frame.target.cardId);
+        for (const id of frame.choice?.options ?? []) ids.add(id);
+      }
+      book = standardBook(standard, ids);
+    }
+    steps = sceneSteps(o.replay, book, std);
+    // The view registered the board earlier. Ask for its pictures while the particles come.
+    if (steps.count > 0) void fixed.load(keysOf([boardGroup(steps.snapshot(0).board)]));
     // On P2l's table its own actors are warmed up, with the minions and the screens of a Discover.
     const warmProbes = std ? [...probes().filter((p) => p.kind === 'minion' || p.kind === 'screen'), ...stdProbes()] : probes();
-    view.probe?.(warmProbes);
-    // The first step's own actors too: its card art and word pictures are asked for now, not in its first frame.
+    // The first step's own actors: its card art and word pictures are asked for now, not in its first frame.
     if (steps.count > 0) for (const ob of Object.values(steps.snapshot(0).objects)) view.prepare?.(ob);
+    // The probes name the remaining textures. Still frames only need the real actors.
+    // A seek or preview can beat the idle callback.
+    probe = () => {
+      view.probe?.(warmProbes);
+      probe = () => undefined;
+    };
+    if (!o.reducedMotion || !view.prepare) probe();
     const isLowStart = view.lowQuality === true;
     const attachFx = (loadedFx: SceneFx): void => {
       fx = loadedFx;
@@ -1074,7 +1082,7 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
         }
         attachFx(f);
       });
-      await view.warmUp(warmProbes);
+      await view.warmUp(warmProbes, o.reducedMotion);
     } else {
       let late: ReturnType<typeof setTimeout> | undefined;
       fx = await Promise.race([fxLoad, new Promise<null>((r) => { late = setTimeout(() => { r(null); }, FX_WAIT_MS); })]);
@@ -1090,13 +1098,13 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
       if (fx && view.add) {
         // Their batches are in the graph for the compile below: no program links while a step plays.
         view.add(fx.group);
-        fx.warm();
+        if (!o.reducedMotion) fx.warm();
         // The effects' render textures (the frost nova's wipe) before each frame.
         const effects = fx;
         if ('before' in view) view.before = (r) => { effects.prerender(r); };
       }
       steps.stars = fx?.defs.has('end.round.hero') ?? false;
-      await view.warmUp(warmProbes);
+      await view.warmUp(warmProbes, o.reducedMotion);
       fx?.showAll(false);
       if (steps instanceof StepScenes) fx?.bind(steps);
       else if (std && steps instanceof ConstructedScenes) {
@@ -1231,6 +1239,10 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
   /** The textures step `i` draws: its table and objects, and played, the step before's and the particles'. */
   const isLow = (): boolean => view.lowQuality === true;
   const stepTextures = (i: number, played: boolean, focus?: DuosSide): string[] => {
+    // prepare() uses the real context, so fixed.settled() already waits for every texture of
+    // this snapshot. Its probe groups include unrelated variants (even victory during mulligan).
+    if (i === 0 && !played && !focus && view.prepare) return keysOf([boardGroup(steps.snapshot(0).board)]);
+    probe();
     const names = stateGroups(steps.snapshot(i, focus), new Set<string>());
     if (played) {
       // On a switch the pre-impact row can be different from the previous step's default view.
@@ -1266,7 +1278,7 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
   // The card comes or goes this frame: the frames go on at the display's rate, not the still table's 30.
   let cardFading = false;
   // The card's own textures (its frame, ribbon, gems), as the warm-up named them: never drawn without them.
-  const previewTextures = keysOf([textureGroup({ kind: 'screen', key: KEYS.preview })]);
+  let previewTextures: string[] | undefined;
   const wordsOf = (o: Obj): string[] => [
     heroNameKey(o.cardId, ctx.heroOf, (key) => ctx.text?.(key) != null), TEXT.health(Math.max(o.health, 0)),
     ...(o.armor > 0 ? [TEXT.armor(o.armor)] : []),
@@ -1286,6 +1298,9 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
     cardFading = false;
     const o = pointed === null ? undefined : playback.state.objects[pointed];
     const fade = (since: number): number => (playback.reducedMotion ? 1 : Math.min(Math.max((now - since) / PREVIEW.fade, 0), 1));
+    if (!o && !card && !leaving) return null;
+    probe();
+    previewTextures ??= keysOf([textureGroup({ kind: 'screen', key: KEYS.preview })]);
     const framed = fixed.loaded(previewTextures);
     if (!framed) void fixed.load(previewTextures);
     if (o && wordsDue && (now - wordsDue.since >= PREVIEW.wait || wordsDue.keys.every(loaded))) {
@@ -1424,7 +1439,16 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
   preload(0);
   idle(() => {
     // Keep tables and previews ready for seeking. Reduced motion and low quality never draw the particles.
-    const warm = playback.reducedMotion || isLow() ? [...groups.keys()].filter(n => n !== FX_GROUP) : groups.keys();
+    probe();
+    if (!playback.reducedMotion) {
+      void fixed.load(keysOf(isLow() ? [...groups.keys()].filter(n => n !== FX_GROUP) : groups.keys()));
+      return;
+    }
+    // A reduced-motion viewer may never play past the first few steps. Keep the same
+    // look-ahead as the card cache, leaving distant screens to the normal seek path.
+    const warm = new Set([boardGroup('tavern'), boardGroup('combat'), boardGroup('standard'),
+      textureGroup({ kind: 'screen', key: KEYS.preview })]);
+    for (let i = 1; i < Math.min(steps.count, PRELOAD_STEPS + 1); i++) stateGroups(steps.snapshot(i), warm);
     void fixed.load(keysOf(warm));
   });
   // The outline's silhouettes the warm-up left empty (review P4l m3): after the first frame, not before it.
@@ -1577,7 +1601,10 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
       stir();
     },
     setReducedMotion(on) {
-      if (playback.reducedMotion && !on && fx) void fixed.load(keysOf([FX_GROUP]));
+      if (playback.reducedMotion && !on) {
+        probe();
+        void fixed.load(keysOf(isLow() ? [...groups.keys()].filter(n => n !== FX_GROUP) : groups.keys()));
+      }
       playback.setReducedMotion(on);
       stir();
     },

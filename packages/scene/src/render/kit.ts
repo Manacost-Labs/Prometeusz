@@ -113,6 +113,8 @@ export interface Kit {
   screens?: ScreenKit;
   /** The leaderboard frame's glow (a part of the tavern board, off in the prefab); drawn over either board. */
   glow?: Part[];
+  /** Selection glow textures shared by this scene's hero and card actors. */
+  glows?: Map<number, THREE.CanvasTexture>;
   /**
    * Builds the named templates not built yet, downloading only their meshes (review P2d m6). A template the pack
    * lacks stays absent. The scene builds what the replay's frames need before its first step.
@@ -433,6 +435,8 @@ function poolTextures(scene: SecScene, packBase: string): (id: string) => TexRef
 
 /** Frees the GPU buffers of every mesh of the boards and templates. */
 export function disposeKit(kit: Kit): void {
+  kit.glows?.forEach(texture => { texture.dispose(); });
+  kit.glows?.clear();
   const geos = new Set<THREE.BufferGeometry>();
   for (const p of [...kit.boards.tavern, ...kit.boards.combat, ...(kit.glow ?? [])]) geos.add(p.geometry);
   for (const t of Object.values(kit.templates)) {
@@ -455,13 +459,14 @@ async function sectionJson<T>(url: string, reads?: SectionReads): Promise<T> {
 /**
  * Loads the boards and the templates `want` names (every one when not given); rejects with `PackError` when the boards
  * or the minion cannot be built. `read`: the pack's scene section as soon as it is read, before its meshes.
+ * `onBoard` gets the opening board's texture references as its mesh dependencies are discovered.
  */
 export async function loadKit(
   src: SceneSource, models: Readonly<Record<string, PackModel | undefined>>, packBase: string, want?: Iterable<TemplateName>,
-  read?: (section: SecScene) => void, sectionReads?: SectionReads,
+  read?: (section: SecScene) => void, sectionReads?: SectionReads, onBoard?: (ref: TexRef) => void,
 ): Promise<Kit> {
   try {
-    return await buildKit(src, models, packBase, want, read, sectionReads);
+    return await buildKit(src, models, packBase, want, read, sectionReads, onBoard);
   } catch (e) {
     throw e instanceof PackError ? e : new PackError(`scene: ${e instanceof Error ? e.message : String(e)}`, { cause: e });
   }
@@ -469,7 +474,7 @@ export async function loadKit(
 
 async function buildKit(
   src: SceneSource, models: Readonly<Record<string, PackModel | undefined>>, packBase: string, want?: Iterable<TemplateName>,
-  read?: (section: SecScene) => void, sectionReads?: SectionReads,
+  read?: (section: SecScene) => void, sectionReads?: SectionReads, onBoard?: (ref: TexRef) => void,
 ): Promise<Kit> {
   let kit: Kit;
   if (src.kind === 'section') {
@@ -482,7 +487,7 @@ async function buildKit(
       src.portraits ? sectionJson<unknown>(src.portraits, sectionReads).then(readPortraits, () => null) : Promise.resolve(null),
     ]);
     read?.(scene);
-    kit = await sectionKit(scene, fsm, packBase, fetchBuffer, want);
+    kit = await sectionKit(scene, fsm, packBase, fetchBuffer, want, onBoard);
     kit.section = scene;
     if (portraits) kit.portraits = portraits;
     kit.poolTexture = poolTextures(scene, packBase);

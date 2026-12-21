@@ -486,7 +486,14 @@ export class SceneView {
    * programs compile side by side (`compileAsync`, KHR_parallel_shader_compile): the page no longer waits for the driver
    * one program after another (≈ 0.1 s of a replay's open on a GPU).
    */
-  async warmUp(probes: readonly Obj[]): Promise<void> {
+  async warmUp(probes: readonly Obj[], reducedMotion = false): Promise<void> {
+    // prepare() compiled the opening actors. Still steps have no cross-fades or particles,
+    // so leave the other variants to three's normal first-use compilation.
+    if (reducedMotion) {
+      this.setCoins(1, 1);
+      this.setCoins(0, 0);
+      return;
+    }
     if (this.probed !== probes) this.probe(probes);
     this.probes.visible = true;
     // compile() skips hidden objects: both boards, the glow and a coin are shown for it.

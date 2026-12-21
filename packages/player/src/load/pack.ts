@@ -83,6 +83,46 @@ export async function loadStandardText(pack: PackRef, lang: Lang, fetchFn: Fetch
   return isRecord(text) ? text as StandardText : undefined;
 }
 
+/**
+ * The standalone page can open many files from one immutable build. Keep only the last
+ * successful card tables (one build, one text language), never a replay or a failed read.
+ * Each mount still checks current.json and the manifest before asking for the tables.
+ */
+export class CardTables {
+  private last: {
+    base: string;
+    cards?: CardsJson;
+    standard?: StandardCards;
+    text?: { lang: Lang; value: StandardText };
+  } | undefined;
+
+  clear(): void { this.last = undefined; }
+
+  private select(pack: PackRef): NonNullable<CardTables['last']> {
+    if (this.last?.base !== pack.baseUrl) this.last = { base: pack.baseUrl };
+    return this.last;
+  }
+
+  async read(pack: PackRef, fetchFn: Fetch): Promise<CardsJson | undefined> {
+    const entry = this.select(pack);
+    if (entry.cards) return entry.cards;
+    const cards = await loadCards(pack, fetchFn);
+    if (cards) entry.cards = cards;
+    return cards;
+  }
+
+  async readStandard(pack: PackRef, lang: Lang, fetchFn: Fetch): Promise<readonly [StandardCards | undefined, StandardText | undefined]> {
+    const entry = this.select(pack);
+    const [cards, text] = await Promise.all([
+      entry.standard ?? loadStandardCards(pack, fetchFn),
+      entry.text?.lang === lang ? entry.text.value : loadStandardText(pack, lang, fetchFn),
+    ]);
+    if (cards) entry.standard = cards;
+    if (text) entry.text = { lang, value: text };
+    return [cards, text];
+  }
+}
+
 // The largest file in this set on 37.2 is scene.json (5.5 MB uncompressed).
 const MAX_SECTION_BYTES = 32 * 1024 * 1024;
 
@@ -157,12 +197,18 @@ async function readCopy(file: { url: string; size?: number; sha256: string }, fe
   return hash === file.sha256 ? bytes : null;
 }
 
+export function cardName(cards: Readonly<Record<string, unknown>> | undefined, id: string, lang: Lang): string | undefined {
+  const card = cards && Object.hasOwn(cards, id) ? cards[id] : undefined;
+  const name = isRecord(card) && isRecord(card['name']) ? card['name'][lang] : undefined;
+  return typeof name === 'string' && name.length > 0 ? name : undefined;
+}
+
 /** Card names in the interface language. */
 export function namesOf(cards: Readonly<Record<string, unknown>> | undefined, lang: Lang): Record<string, string> {
   const names: Record<string, string> = {};
-  for (const [cardId, card] of Object.entries<unknown>(cards ?? {})) {
-    const name = isRecord(card) && isRecord(card['name']) ? card['name'][lang] : undefined;
-    if (typeof name === 'string' && name.length > 0) names[cardId] = name;
+  for (const cardId of Object.keys(cards ?? {})) {
+    const name = cardName(cards, cardId, lang);
+    if (name) names[cardId] = name;
   }
 
   return names;

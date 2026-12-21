@@ -79,6 +79,53 @@ then reset the stream. The original viewer failed after two requests to the same
 both fixtures rendered and sought after one interruption. The player used the advertised gzip copy and
 verified the original bytes against the section digest. A working connection needs no extra requests.
 
+### GPU startup and repeated opens (P1 and P2)
+
+From the repository root, set `HP_ASSETS_DIR` to an extracted pack containing `current.json`. Use Node 24,
+Playwright Chromium and OpenSSL on PATH (or set `OPENSSL` to the executable). The script creates a temporary
+certificate for the loopback server and removes the key files immediately.
+
+```sh
+npm run build -w @hearthpulse/player
+node scripts/startup.mjs
+```
+
+Set `PLAYER_DIST` to compare a previous build with the same script. `COLD` and `WARM` default to four opens
+per fixture. `TRACE=1` prints request timings and `SHOTS_DIR` saves the first sample of each pair as PNG.
+For a separate low-quality check set `PLAYER_QUALITY=low`. The script verifies the active tier after
+each navigation. Add `FULL_MOTION=1` for the animated path.
+Set `SOAK=1` to also alternate 60 file drops in one standalone document. Set both counts to zero to run
+only that check. The first pair primes the cache, leaving 29 timed drops per fixture. Each timer starts
+at drop and ends two animation frames after the player becomes ready. Every tenth drop, the script collects
+garbage and reports JS heap, DOM counters, canvas and worker counts. It checks for detached player canvases
+after the last collection.
+
+The navigation runs use the same synthetic fixtures, viewport, reduced motion and first-frame timing as
+above. The server uses HTTP/2 over local HTTPS with Brotli for text. Card requests use the local fallback
+path with no live CDN. Cold opens clear Chromium's HTTP cache before each navigation at 50 Mbit/s and
+40 ms latency. Warm opens follow a priming pair without throttling. Each navigation includes a seek to
+80 percent and waits for network idle before the next sample. The seek is outside the first-frame timer.
+
+Medians in milliseconds on 2026-12-21 with Chromium 159.0.8154.6, RTX 4060 Ti (D3D11), automatic quality
+and pack `37.2.2.260747`. The middle column includes the mobile changes. The final build incorporates them.
+The runs were sequential and host load varied. In particular, the four cold Constructed samples on
+`147c7bd` ranged from 1792 to 2880 ms. The measurements do not establish a uniform 30% improvement.
+
+| Scenario | Original `cccc1af` | Mobile `147c7bd` | Combined `91039cf` |
+| --- | ---: | ---: | ---: |
+| Cold Duos | 1356.5 | 1525.5 | 1427.5 |
+| Cold Constructed | 1769 | 2113.5 | 1471 |
+| Warm navigation, Duos | 604 | 713 | 569 |
+| Warm navigation, Constructed | 805.5 | 1085 | 895 |
+| File drop, Duos | 590 | — | 476 |
+| File drop, Constructed | 863 | — | 536 |
+
+The four first-frame PNGs matched byte for byte across the builds. The combined build also opened and
+sought both fixtures on explicit low quality with reduced and full motion. After 60 drops the original
+build retained 29 detached player canvases. The combined build retained none, with one active canvas,
+one worker, 961 nodes and 81 listeners at every checkpoint. The last parsed card tables cost about 9 MB
+of additional JS heap when alternating fixtures. These counters do not measure GPU memory.
+
 ## Repeating the checks without game data
 
 Use Node 22. From the repository root, run the following commands with the three Playwright browsers installed.

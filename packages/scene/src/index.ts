@@ -1,7 +1,8 @@
 // @hearthpulse/scene: the Battlegrounds table of a replay in 3D (contract "Сцена" of TASK-2026-12-05-web-replay-player).
 import type { createScene } from './scene.ts';
 
-export { aheadUrls, createScene, supportsWebGL2, resolveCards, sceneSteps, StepScenes, textureUrls, CARDS_HEADERS_MS, CARDS_STALL_MS, PRELOAD_STEPS, TEXTURE_CAPACITY } from './scene.ts';
+export { supportsWebGL2 } from './webgl.ts';
+export { aheadUrls, createScene, resolveCards, sceneSteps, StepScenes, textureUrls, CARDS_HEADERS_MS, CARDS_STALL_MS, PRELOAD_STEPS, TEXTURE_CAPACITY } from './scene.ts';
 export type { CardsJson, PackRef, ReplayScene, SceneEvent, SceneOptions, SceneSteps, StatArt } from './scene.ts';
 export { isLowQuality, isSoftwareRenderer, lowRenderRatio, renderRatio } from './render/quality.ts';
 export type { RenderQuality } from './render/quality.ts';

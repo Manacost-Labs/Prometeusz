@@ -79,6 +79,9 @@ export function templatesOf(o: Obj): TemplateName[] {
  * textures; the scene loads a group before a step shows an object of it.
  */
 export function textureGroup(o: Pick<Obj, 'kind' | 'key'>): string {
+  // A mulligan mark and the two result variants have suffixes. A turn button
+  // should not pull in the result screens, fatigue and all their pictures.
+  if (o.kind === 'cnScreen') return o.key.split(':', 2).join(':');
   return o.kind === 'screen' ? `screen:${roleOf(o.key) ?? ''}` : o.kind;
 }
 
