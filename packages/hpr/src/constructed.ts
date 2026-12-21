@@ -503,6 +503,7 @@ function toCard(card: CardState, sleep: boolean): CnCard {
     damaged: damage > 0,
     armor: tag('ARMOR'),
     golden: tag('PREMIUM') > 0,
+    ...(tag('PREMIUM') > 0 && { premium: tag('PREMIUM') }),
     taunt: tag('TAUNT') > 0,
     divineShield: tag('DIVINE_SHIELD') > 0,
     reborn: tag('REBORN') > 0,

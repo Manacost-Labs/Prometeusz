@@ -205,6 +205,8 @@ export type CnResult = 'WON' | 'LOST' | 'TIED' | 'CONCEDED';
  * opponent's hand and secrets) has `cardId` '' and `type` '', no stats.
  */
 export interface CnCard extends BgCard {
+  /** PREMIUM, retained for the exact cosmetic finish of face-up cards. */
+  premium?: number;
   side: CnSide;
   /** `PLAY`, `HAND` or `SECRET`; a card dying in the step keeps `PLAY` (and `dying`). */
   zone: string;

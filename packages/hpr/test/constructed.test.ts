@@ -20,6 +20,12 @@ describe('a Constructed game', () => {
   const replay = constructed(parseReplay(file(game, post)));
   const frames = replay.steps.map(s => s.frame);
 
+  it.each([1, 2, 3])('retains the recorded PREMIUM=%i through the mulligan', premium => {
+    const text = file(game, post).replace('CS2_189 MINION', `CS2_189 MINION PREMIUM=${String(premium)}`);
+    const first = constructed(parseReplay(text)).steps[1]?.frame;
+    expect(first?.cards.find(c => c.id === 1)).toMatchObject({ premium, golden: true });
+  });
+
   it('reads as Constructed with every step of the game', () => {
     expect(replay).toMatchObject({ kind: 'constructed', version: 4, truncated: false, header: { kind: 'constructed' } });
     expect(frames.map(f => f.kind)).toEqual([
