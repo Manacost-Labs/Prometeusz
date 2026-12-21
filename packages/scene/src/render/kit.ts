@@ -6,7 +6,7 @@
 //   from the pack's `models` (glTF binaries converted back to Unity space, docs/assets.md "Model conventions").
 import * as THREE from 'three';
 import type { MatDef, TexRef } from './materials.ts';
-import { fetchBuffer, fetchJson, useMeshPack } from '../fetch.ts';
+import { fetchBuffer, fetchJson, fetchText, useMeshPack } from '../fetch.ts';
 import { indicesWithin, meshGeometry, type RawMesh } from './buffers.ts';
 import { sectionKit, type FsmDoc, type SecScene } from './section.ts';
 import { inPack, PackError, type SceneSource } from '../pack.ts';
@@ -443,16 +443,25 @@ export function disposeKit(kit: Kit): void {
   for (const g of geos) g.dispose();
 }
 
+/** The host can start the section requests in parallel with the card database. */
+export type SectionReads = ReadonlyMap<string, Promise<Uint8Array | null>>;
+
+async function sectionJson<T>(url: string, reads?: SectionReads): Promise<T> {
+  const bytes = await reads?.get(url);
+  const text = bytes ? new TextDecoder().decode(bytes) : await fetchText(url, 32 * 1024 * 1024);
+  return JSON.parse(text) as T;
+}
+
 /**
  * Loads the boards and the templates `want` names (every one when not given); rejects with `PackError` when the boards
  * or the minion cannot be built. `read`: the pack's scene section as soon as it is read, before its meshes.
  */
 export async function loadKit(
   src: SceneSource, models: Readonly<Record<string, PackModel | undefined>>, packBase: string, want?: Iterable<TemplateName>,
-  read?: (section: SecScene) => void,
+  read?: (section: SecScene) => void, sectionReads?: SectionReads,
 ): Promise<Kit> {
   try {
-    return await buildKit(src, models, packBase, want, read);
+    return await buildKit(src, models, packBase, want, read, sectionReads);
   } catch (e) {
     throw e instanceof PackError ? e : new PackError(`scene: ${e instanceof Error ? e.message : String(e)}`, { cause: e });
   }
@@ -460,17 +469,17 @@ export async function loadKit(
 
 async function buildKit(
   src: SceneSource, models: Readonly<Record<string, PackModel | undefined>>, packBase: string, want?: Iterable<TemplateName>,
-  read?: (section: SecScene) => void,
+  read?: (section: SecScene) => void, sectionReads?: SectionReads,
 ): Promise<Kit> {
   let kit: Kit;
   if (src.kind === 'section') {
     if (src.meshPack) useMeshPack(src.meshPack.url, src.meshPack.places);
     // The section is the only source of actors and boards when the pack has it (P2b).
     const [scene, fsm, portraits] = await Promise.all([
-      json<SecScene>(src.file),
-      src.fsm ? json<FsmDoc>(src.fsm).catch(() => null) : Promise.resolve(null),
+      sectionJson<SecScene>(src.file, sectionReads),
+      src.fsm ? sectionJson<FsmDoc>(src.fsm, sectionReads).catch(() => null) : Promise.resolve(null),
       // Without it (or broken) the tiles draw the hero's art at the mesh's UVs and every hero the Default frame.
-      src.portraits ? json<unknown>(src.portraits).then(readPortraits, () => null) : Promise.resolve(null),
+      src.portraits ? sectionJson<unknown>(src.portraits, sectionReads).then(readPortraits, () => null) : Promise.resolve(null),
     ]);
     read?.(scene);
     kit = await sectionKit(scene, fsm, packBase, fetchBuffer, want);

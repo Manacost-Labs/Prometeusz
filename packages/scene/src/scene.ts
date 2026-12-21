@@ -18,7 +18,7 @@ import { cnFxEvents, cnNeededEffects } from './constructed/fx.ts';
 import type { Obj, SceneState } from './model.ts';
 import { artUrl, CARD_IMAGE_BASE, inPack, isRenderUrl, PackError, readPack, RENDER_TEXTURE_WIDTH, renderFile, renderUrls, wordsUrl, type Lang, type PackInfo } from './pack.ts';
 import { fillMasks, type ActorContext } from './render/actors.ts';
-import { disposeKit, loadKit, type TemplateName } from './render/kit.ts';
+import { disposeKit, loadKit, type SectionReads, type TemplateName } from './render/kit.ts';
 import type { SecScene } from './render/section.ts';
 import { boardGroup, stateGroups, templatesOf, textureGroup } from './render/needs.ts';
 import type { TexRef } from './render/materials.ts';
@@ -45,6 +45,8 @@ import { KEYS } from './screens/objects.ts';
 export interface PackRef { baseUrl: string; manifest: unknown }
 export interface SceneOptions {
   pack: PackRef;
+  /** Per-load section requests started by the host. The kit uses only the URLs in this pack. */
+  sectionReads?: SectionReads;
   /** A Battlegrounds replay, or a Constructed one (`parseReplay`, P4r): its table is drawn by `constructed/`. */
   replay: AnyReplay;
   lang: 'ru' | 'en';
@@ -732,7 +734,7 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
   // soon as the section is read (P4g), their textures with their group.
   let sectionRead: (section: SecScene | null) => void = () => undefined;
   const section = new Promise<SecScene | null>((r) => { sectionRead = r; });
-  const kitLoad = deps.kit(pack.scene, pack.models, pack.base, neededTemplates(o.replay, stdWanted), (sec) => { sectionRead(sec); });
+  const kitLoad = deps.kit(pack.scene, pack.models, pack.base, neededTemplates(o.replay, stdWanted), (sec) => { sectionRead(sec); }, o.sectionReads);
   kitLoad.then((k) => { sectionRead(k.section ?? null); }, () => { sectionRead(null); });
   // The clip index from the manifest, whatever the kit hands over (review P4h M2).
   const clipIndex = pack.scene.kind === 'section' ? pack.scene.clipFiles ?? null : null;

@@ -327,6 +327,20 @@ describe('the asset pack', () => {
     expect(site.asked).toEqual([]);
   });
 
+  it('a duplicate scene path shares one bounded read, a failed read allows fallback', async () => {
+    const file = 'scene/scene.json';
+    const url = 'http://site.test/replay-assets/b/' + file;
+    const pack = { baseUrl: '/replay-assets/b/', manifest: { ...manifest, scene: { file, portraits: { file } } } };
+    const site = server({ [url]: () => new Response('body') });
+    const files = prefetchScene(pack, site, 'http://site.test/replay/x');
+    expect(files.size).toBe(1);
+    expect(await files.get(url)).toEqual(new TextEncoder().encode('body'));
+    expect(site.asked).toEqual([url]);
+    const big = server({ [url]: () => new Response('no', { headers: { 'Content-Length': String(33 * 1024 * 1024) } }) });
+    expect(await prefetchScene(pack, big, 'http://site.test/replay/x').get(url)).toBeNull();
+    expect(await prefetchScene(pack, offline, 'http://site.test/replay/x').get(url)).toBeNull();
+  });
+
   it('ceilings of the pack\'s JSON: current.json 4 KiB, manifest.json 4 MiB, cards.json 16 MiB', async () => {
     const padded = (body: Record<string, unknown>, size: number): Response => {
       const json = JSON.stringify(body);

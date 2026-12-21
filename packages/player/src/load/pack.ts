@@ -82,16 +82,18 @@ export async function loadStandardText(pack: PackRef, lang: Lang, fetchFn: Fetch
   return isRecord(text) ? text as StandardText : undefined;
 }
 
+// The largest file in this set on 37.2 is scene.json (5.5 MB uncompressed).
+const MAX_SECTION_BYTES = 32 * 1024 * 1024;
+
 /**
- * Starts the downloads of the scene's first files (`scene.file`, `scene.fsm.file`, `scene.portraits.file`: the effects'
- * meshes wait for the kit, which reads all three; review P4g К2) while cards.json comes: the scene
- * then reads them from the HTTP cache, and on a slow link they no longer come only after cards.json (P4g, AC8 at
- * 50 Mbit/s). Only files inside the pack, by the scene's own rule (`inPack`). Called once the replay is read and WebGL is
- * there, so a replay that does not open downloads nothing more (review P4g m2).
+ * Read the three section files beside cards.json, once the replay and WebGL are known to work.
+ * Give their exact, validated URLs and in-flight reads to the kit. An embedded browser may not
+ * cache a response at all. The scene can still fetch a file if its early read failed.
  */
-export function prefetchScene(pack: PackRef, fetchFn: Fetch, page: string): void {
+export function prefetchScene(pack: PackRef, fetchFn: Fetch, page: string): Map<string, Promise<Uint8Array | null>> {
+  const reads = new Map<string, Promise<Uint8Array | null>>();
   const scene = isRecord(pack.manifest) ? pack.manifest['scene'] : undefined;
-  if (!isRecord(scene)) return;
+  if (!isRecord(scene)) return reads;
   const base = new URL(pack.baseUrl, page).href;
   const fileOf = (part: unknown): unknown => (isRecord(part) ? part['file'] : undefined);
   for (const file of [scene['file'], fileOf(scene['fsm']), fileOf(scene['portraits'])]) {
@@ -102,9 +104,11 @@ export function prefetchScene(pack: PackRef, fetchFn: Fetch, page: string): void
     } catch {
       continue;
     }
-    // Read to the end, so the HTTP cache keeps it for the scene.
-    void fetchFn(url).then(async r => { await (r.ok ? r.arrayBuffer() : r.body?.cancel()); }).catch(() => undefined);
+    if (reads.has(url)) continue;
+    reads.set(url, fetchBody(url, fetchFn, API_TIMEOUT_MS, () => MAX_SECTION_BYTES)
+      .then(result => result.ok ? result.value : null, () => null));
   }
+  return reads;
 }
 
 /** Card names in the interface language. */

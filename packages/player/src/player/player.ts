@@ -348,7 +348,7 @@ class Player {
     }
 
     // The scene's first files beside cards.json, now that the scene will be made.
-    prefetchScene(pack.value, fetch, this.doc.baseURI);
+    const sectionReads = prefetchScene(pack.value, fetch, this.doc.baseURI);
 
     // A Constructed game's cards: P2l's standard/cards.json when the pack has it (names, portraits, stats; P4r), and the
     // cards' text in the player's language (the hand cards on P2l's table, P4t), side by side and beside cards.json (they
@@ -364,7 +364,7 @@ class Player {
     let scene: ReplayScene;
     try {
       scene = await this.config.createScene(this.canvas, {
-        pack: pack.value, replay: replay.value.replay, lang: this.config.lang, reducedMotion: this.reduced,
+        pack: pack.value, sectionReads, replay: replay.value.replay, lang: this.config.lang, reducedMotion: this.reduced,
         marks: this.effectiveMarks(false), cards: cards ?? null, strings: { partner: this.t.t('Player.Scene.Partner') },
         ...(standard && { standardCards: standard }),
         ...(standard && standardText && { standardText }),
@@ -381,6 +381,9 @@ class Player {
       if (error instanceof PackError) this.fail('assets', SCENE_FILE);
       else this.fail(noWebGl ? 'webgl' : 'unknown');
       return;
+    } finally {
+      // The scene retains its options. Drop all raw section bytes after the kit has been built.
+      sectionReads.clear();
     }
 
     if (run !== this.loadRun) {

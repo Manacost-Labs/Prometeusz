@@ -503,6 +503,27 @@ test.describe('AC13: states', () => {
     // The broken gl.viewport also fails the scene's own frames until the player disposes it: page errors are expected.
   });
 
+  test('the first scene files are shared with the renderer even without an HTTP cache', async ({ page }) => {
+    const seen = new Map<string, number>();
+    await page.route(/\/scene\/(scene|fsm|portraits)\.json$/, async route => {
+      const file = new URL(route.request().url()).pathname.split('/').pop() ?? '';
+      seen.set(file, (seen.get(file) ?? 0) + 1);
+      await route.continue();
+    });
+    await page.goto(`/?src=${fixture}`);
+    await page.locator(`${ready}[data-step="0"]`).waitFor();
+    expect(Object.fromEntries(seen)).toEqual({ 'scene.json': 1, 'fsm.json': 1, 'portraits.json': 1 });
+  });
+
+  test('a failed early scene request is retried once by the renderer', async ({ page }) => {
+    let calls = 0;
+    await page.route('**/scene/scene.json', route =>
+      ++calls === 1 ? route.fulfill({ status: 503 }) : route.continue());
+    await page.goto(`/?src=${fixture}`);
+    await page.locator(`${ready}[data-step="0"]`).waitFor();
+    expect(calls).toBe(2);
+  });
+
   test('the loading card names the stage: the board and cards while the pack is on its way', async ({ page }) => {
     await page.route('**/manifest.json', async route => {
       await new Promise(done => setTimeout(done, 1500));
