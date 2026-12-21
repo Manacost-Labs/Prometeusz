@@ -10,7 +10,7 @@ import { impactOf, type FxEvent } from '../fx/track.ts';
 import type { Place } from '../fx/world.ts';
 import type { Obj, SceneState } from '../model.ts';
 import { CLIENT, VIDEO } from '../timings.ts';
-import { CN_MS, FATIGUE_HIT } from './choreo.ts';
+import { CN_MS, FATIGUE_HIT, fatigueAt, strikesOf } from './choreo.ts';
 import { fatigueChange } from './fatigue.ts';
 import { STD } from './layout.ts';
 import { readLook, STD_KEYS } from './standard.ts';
@@ -70,6 +70,9 @@ export function cnNeededEffects(replay: CnReplay): Set<string> {
   return want;
 }
 
+/** The Fatigue card's smoke is hidden this long after it bursts (ms): its FSM waits 3 s, then `NoneState` hides `SmokeRenderPlane`. */
+const FATIGUE_SMOKE = 3000;
+
 /** The step's effects, worked out once per timeline. */
 const memo = new WeakMap<Timeline, readonly FxEvent[]>();
 
@@ -83,7 +86,7 @@ function build(tl: Timeline, step: CnStep, index: number): FxEvent[] {
   const out: FxEvent[] = [];
   const { prev, next } = tl;
   const board = next.board;
-  const add = (effect: string, key: string, start: number, place: Place, extra: Partial<Pick<FxEvent, 'warp' | 'stopAt' | 'cardId'>> = {}): void => {
+  const add = (effect: string, key: string, start: number, place: Place, extra: Partial<Pick<FxEvent, 'warp' | 'stopAt' | 'cardId' | 'until'>> = {}): void => {
     out.push({ effect, key, start, seed: hashOf(index, key, effect, Math.round(start)), place, board, ...extra });
   };
   const at = (key: string, ms: number): Obj | undefined => {
@@ -130,10 +133,12 @@ function build(tl: Timeline, step: CnStep, index: number): FxEvent[] {
   }
   // The Fatigue card going in smoke as its damage lands, and the hero's strike (it waits 1 s; CN_MS).
   const tired = next.objects[STD_KEYS.fatigue];
-  if (tired) {
-    const when = (impact ?? 0) + FATIGUE_HIT;
-    add('std.fatigue.death', STD_KEYS.fatigue, when, placeOf(tired));
-    const hero = Object.values(prev.objects).find((o) => o.kind === 'hero' && o.side === tired.side);
+  // Of several cards in one step only the last goes in smoke: it hangs for 3 s and would hide the next one's number.
+  const strikes = tired ? strikesOf(step, next) : [];
+  for (const [i, strike] of strikes.entries()) {
+    const when = fatigueAt(impact ?? 0, i) + FATIGUE_HIT;
+    if (tired && i === strikes.length - 1) add('std.fatigue.death', STD_KEYS.fatigue, when, placeOf(tired), { until: when + FATIGUE_SMOKE });
+    const hero = Object.values(prev.objects).find((o) => o.kind === 'hero' && o.side === strike.side);
     if (hero) add('std.hero.fatigue', hero.key, when - CN_MS.fatigueStrike, placeOf(hero));
   }
   // A quest's progress rising (QuestController: FX_Quest_Trigger as the x/y grows) and a quest completed (its Death:

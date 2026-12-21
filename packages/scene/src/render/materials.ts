@@ -172,6 +172,16 @@ export const MASK_UV2_WORLD = 'Obsolete/Pegasus/DiffuseMaskUV2World';
 
 export type TexGetter = (ref: TexRef) => THREE.Texture;
 
+/**
+ * The divine shield at rest, thinner over the portrait than the client's own numbers draw it (the owner's audit, 22: the
+ * veil and the white sparks hid the picture, most of all a golden card's): the veil's alpha and the sparks' colour are
+ * taken times themselves over `rim`, the value the shield's edge has in both textures. So the edge stays as it is,
+ * the middle of the veil (0.46 in the texture) is about half as thick, and the sparks inside (0.5 at most) about half as
+ * bright. `clouds`: the mean of the cloud texture that dims the sparks, for the simple tier, which does not read it (at 1 they were three
+ * times as bright there). Its break is another effect (`SHIELD_FIT`, `fx/world.ts`).
+ */
+export const SHIELD = { veil: 'FX_DivineSheildCard1', sparks: 'FX_DivineSheildCard2', rim: 0.86, clouds: 0.34 } as const;
+
 function family(def: MatDef, get: TexGetter): Built {
   const sh = def.shader;
   const T = (slot: string): THREE.Texture | null => {
@@ -324,10 +334,11 @@ function family(def: MatDef, get: TexGetter): Built {
     };
   }
   if (sh === 'Hero/Unlit/Unlit_TransparentColor') {
+    const rim = def.name === SHIELD.veil;
     return {
       family: 'alpha', uniforms: u,
       frag: `uniform sampler2D map; uniform vec4 tint;
-        void main(){ vec4 c = texture2D(map, vUv) * tint; gl_FragColor = vec4(c.rgb, c.a * uFade); }`,
+        void main(){ vec4 c = texture2D(map, vUv);${rim ? ` c.a *= min(c.a / ${SHIELD.rim.toFixed(2)}, 1.0);` : ''} c *= tint; gl_FragColor = vec4(c.rgb, c.a * uFade); }`,
     };
   }
   if (sh === 'Hero/AddMultiply/AddMultiply') {
@@ -359,13 +370,15 @@ function family(def: MatDef, get: TexGetter): Built {
       u.inten = { value: 1 };
     }
     u.scroll = { value: new THREE.Vector2(f('_ScrollX', f('_FxScrollX', 0)), f('_ScrollY', f('_FxScrollY', 0))) };
+    const sparks = def.name === SHIELD.sparks;
     return {
       family: 'premultiplied', uniforms: u, ...(spin && { clip: { _Intensity: 'inten' } }),
       frag: `uniform sampler2D map; uniform sampler2D map2; uniform vec4 tint; uniform float inten; uniform vec2 scroll; uniform float hasFx;
         ${spin ? 'uniform float spin;' : ''}
         void main(){ vec2 p = vUv;
           ${spin ? 'if (uSimple < 0.5) { float a = spin * time; p = mat2(cos(a), sin(a), -sin(a), cos(a)) * (p - 0.5) + 0.5; }' : ''}
-          vec4 b = texture2D(map, p); vec4 fxc = (hasFx > 0.5 && uSimple < 0.5) ? texture2D(map2, vUv1 + time * scroll * 0.1) : vec4(1.0);
+          vec4 b = texture2D(map, p); vec4 fxc = (hasFx > 0.5 && uSimple < 0.5) ? texture2D(map2, vUv1 + time * scroll * 0.1) : vec4(${sparks ? SHIELD.clouds.toFixed(2) : '1.0'});${sparks ? `
+          b.rgb *= min(b.rgb / ${SHIELD.rim.toFixed(2)}, vec3(1.0));` : ''}
           vec4 r = vec4(b.rgb * tint.rgb, b.a * max(tint.a - b.a, 0.0)) * fxc; gl_FragColor = clamp(r * inten, 0.0, 1.0) * uFade; }`,
     };
   }
@@ -382,6 +395,21 @@ function family(def: MatDef, get: TexGetter): Built {
       frag: `uniform sampler2D map; uniform vec4 tint; uniform float mul;
         void main(){ vec4 k = vCol * tint * mul; k.rgb *= vec3(1.0) + lightBlend * (ambient - vec3(1.0));
           vec4 o = clamp(texture2D(map, vUv) * k, 0.0, 1.0); gl_FragColor = vec4(o.rgb, o.a * uFade); }`,
+    };
+  }
+  if (sh === 'Hero/Particle/Particle Additive Rotate UV') {
+    // The silence's rings (`RingNox1`, P2l): `Particle Additive`'s program with its UV turned about the picture's middle
+    // by `_InitRot` + `_RotSpeed` x the client's shader time (seconds / 20). The runes are in the texture's alpha, the
+    // fade to the half ring's ends in the vertex colour, the strength in `_Color`'s alpha (0 in the material, set by the
+    // spell's FSM: `section.ts`); Blend SrcAlpha, One (shaders.json). Not disassembled: допущение from its properties
+    // (radians). Drawn as the default, without alpha, it was two solid pink bands over the minion's attack.
+    u.spin = { value: new THREE.Vector2(f('_InitRot'), f('_RotSpeed') * 0.05) };
+    return {
+      family: 'additive', uniforms: u,
+      frag: `uniform sampler2D map; uniform vec4 tint; uniform vec2 spin;
+        void main(){ float a = spin.x + (uSimple > 0.5 ? 0.0 : spin.y * time); float c = cos(a); float s = sin(a);
+          vec2 p = mat2(c, s, -s, c) * (vUv - 0.5) + 0.5; vec4 k = vCol * tint * 2.0; k.rgb *= vec3(1.0) + lightBlend * (ambient - vec3(1.0));
+          vec4 o = clamp(texture2D(map, p) * k, 0.0, 1.0); gl_FragColor = vec4(o.rgb, o.a * uFade); }`,
     };
   }
   if (sh === 'Custom/UnlitColor') {
@@ -427,14 +455,24 @@ function family(def: MatDef, get: TexGetter): Built {
     };
   }
   if (sh === 'Hero/Unlit/Unlit_Transparent2uvScrollMaskScroll') {
-    // Stealth dome (допущение): main texture under a scrolling mask.
+    // The stealth dome. Not disassembled: допущение from its properties and its pictures. `_MainTex` (the fog) has no
+    // alpha, so all of the opacity is in `_MaskTex`, whose channels are three masks: G, still (`_ScrollGMask` 0), is the
+    // dome itself, thick at the frame and thin (0.42) over the middle of the portrait; R, moved by `_ScrollMask`, the
+    // clouds under it, times `_MaskModIntensity`; B, moved by `_ScrollMod`, the wisps that modulate the fog's colour,
+    // times `_ModIntensity`. Read as one mask over a floor of 0.6 it was an almost solid grey disc. The simple tier
+    // reads the mask once and leaves the clouds and wisps at their means (0.72, 0.74).
     u.map2 = { value: T('_MaskTex') };
-    u.scroll = { value: new THREE.Vector2(f('_ScrollMaskX', 0), f('_ScrollMaskY', 0)) };
+    u.scroll = { value: new THREE.Vector4(f('_ScrollMaskX'), f('_ScrollMaskY'), f('_ScrollModX'), f('_ScrollModY')) };
+    u.scrollG = { value: new THREE.Vector2(f('_ScrollGMaskX'), f('_ScrollGMaskY')) };
+    u.power = { value: new THREE.Vector3(f('_Intensity', 1), f('_ModIntensity', 1), f('_MaskModIntensity', 1)) };
     return {
       family: 'alpha', uniforms: u,
-      frag: `uniform sampler2D map; uniform sampler2D map2; uniform vec4 tint; uniform vec2 scroll;
-        void main(){ vec4 t = texture2D(map, vUv) * tint; float m = uSimple > 0.5 ? 1.0 : texture2D(map2, vUv + time * scroll * 0.05).r;
-          gl_FragColor = vec4(t.rgb * cardL(), t.a * (0.6 + 0.4 * m) * uFade); }`,
+      frag: `uniform sampler2D map; uniform sampler2D map2; uniform vec4 tint; uniform vec4 scroll; uniform vec2 scrollG;
+        uniform vec3 power;
+        void main(){ vec4 t = texture2D(map, vUv) * tint; float T = time * 0.05; float cloud = 0.72; float wisp = 0.74;
+          float dome = texture2D(map2, vUv1 + T * scrollG).g;
+          if (uSimple < 0.5) { cloud = texture2D(map2, vUv1 + T * scroll.xy).r; wisp = texture2D(map2, vUv1 + T * scroll.zw).b; }
+          gl_FragColor = vec4(min(t.rgb * wisp * power.y * power.x, vec3(1.0)) * cardL(), clamp(dome * cloud * power.z * t.a, 0.0, 1.0) * uFade); }`,
     };
   }
   if (sh === 'Effects/FX_Transparent_ColorAsAlpha' || sh === 'Hero/Particle/Particles_Transparent_ColorAsAlpha') {

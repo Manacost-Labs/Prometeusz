@@ -9,6 +9,8 @@ import type { CnStep, CnSide } from '@hearthpulse/hpr';
 import { attack, Builder, keyOf, popped, settle, summons, type Lane, type Timeline } from '../choreo.ts';
 import { NUM_PROPS, STEP_PROPS, type Obj, type SceneState } from '../model.ts';
 import { CLIENT, PART, VIDEO } from '../timings.ts';
+import { aimOf, aimTarget } from './aim.ts';
+import { fatigueChange, fatigueLoss, fatigueStrikes, type Fatigue } from './fatigue.ts';
 import { DECK, DECK_SCALE, PLAYED, PLAYED_SCALE } from './layout.ts';
 import { CN_KEYS } from './snapshot.ts';
 import { STD_KEYS } from './standard.ts';
@@ -30,6 +32,8 @@ export const CN_MS = {
   shownOut: 200,
   /** A hero power or a location: its flash, then its impact. */
   power: 350,
+  /** A hero power, a location or a battlecry with a target: its arrow is on the table this long before the impact. */
+  aim: 600,
   /** How long a damage number stays (in the game until the next action; here within the step). */
   splat: 900,
   /** From the impact to a dying card's dissolve, and the dissolve itself. */
@@ -57,6 +61,8 @@ export const CN_MS = {
   fatigueIn: 250,
   fatigueHold: 1000,
   fatigueStrike: 1000,
+  /** Several failed draws in one step: from a card's coming to the next one's. */
+  fatigueNext: 1450,
   /** A weapon's sheath doors closing and opening: the lengths of the client's `HeroWeapon_Sheathe` (0.7 s) and
    * `HeroWeapon_UnSheathe` (0.333 s) clips (clips.json), which the doors play in their own time. */
   sheathe: 700,
@@ -149,9 +155,10 @@ function shown(b: Builder, at: number): number {
 
 /**
  * A play: our card flies from the hand to its place, or (a spell, the opponent's card back) to where the large card
- * shows; the large card holds while the effect lands. Returns the impact.
+ * shows; the large card holds while the effect lands. Returns the impact and when the played card came to the table: with
+ * a target the two part, the card lands and its arrow shows before the impact.
  */
-function play(b: Builder, step: CnStep): number {
+function play(b: Builder, step: CnStep, aimed: boolean): { impact: number; landed: number | null } {
   const { frame } = step;
   const actor = keyOf(frame.actor?.id);
   const from = actor ? b.before(actor) : undefined;
@@ -162,7 +169,7 @@ function play(b: Builder, step: CnStep): number {
     fly(b, actor as string, from, 0, CN_MS.flight, 1.2, 'main');
     b.add(actor as string, 'kind', CN_MS.flight, 0, from.kind, to.kind, 'step', 'main');
     if (to.kind === 'minion') b.bump(actor as string, 'summon', CN_MS.flight, 500, 1, 'main');
-    if (!large) return CN_MS.flight;
+    if (!large) return { impact: CN_MS.flight + (aimed ? CN_MS.aim : 0), landed: CN_MS.flight };
   }
   // The card that left a hand for it: ours (a spell) or the opponent's card back.
   const side = frame.by;
@@ -173,10 +180,15 @@ function play(b: Builder, step: CnStep): number {
     for (const p of ['x', 'y', 'z', 'scale', 'rot'] as const) b.add(gone, p, 0, CN_MS.shownIn + 60, a[p], target[p], 'outQuad', 'main');
     b.add(gone, 'alpha', CN_MS.shownIn, 60, a.alpha, 0, 'linear', 'main');
   }
-  if (!large) return CN_MS.shownIn + CN_MS.power;
+  if (!large) return { impact: CN_MS.shownIn + CN_MS.power, landed: null };
   const out = shown(b, gone ? CN_MS.shownIn : 0);
   // A card that stays on the table comes as the large card goes; a spell's effect lands while it is held.
-  return to && to.kind !== 'hand' ? out : out - CN_MS.shownHold / 3;
+  if (!to || to.kind === 'hand') return { impact: out - CN_MS.shownHold / 3, landed: null };
+  if (!aimed) return { impact: out, landed: out };
+  if (from) return { impact: out + CN_MS.aim, landed: out };
+  if (to.kind === 'minion') return { impact: summons(b, out, [to.key], CLIENT.spawn) + CN_MS.aim, landed: out };
+  enter(b, to.key, out, PART.appear, 0, 'appear');
+  return { impact: out + PART.appear + CN_MS.aim, landed: out };
 }
 
 /** The opponent's card back that left their hand in the step (the card played from it). */
@@ -227,11 +239,52 @@ function flashIn(b: Builder, key: string, at: number, ms: { in: number; hold: nu
 /** When the Fatigue card goes and its damage lands (its in and hold). */
 export const FATIGUE_HIT = CN_MS.fatigueIn + CN_MS.fatigueHold;
 
-/** The hero of the side the step's Fatigue card hits (P2l's table), if any. */
-function fatigued(b: Builder): string | null {
-  const side = b.after(STD_KEYS.fatigue)?.side;
-  if (side !== 'L' && side !== 'O') return null;
-  return Object.values(b.prev.objects).find((o) => o.kind === 'hero' && o.side === side)?.key ?? null;
+/** The strikes of the step's Fatigue card (P2l's table): none without the card. */
+export function strikesOf(step: CnStep, next: SceneState): Fatigue[] {
+  const card = next.objects[STD_KEYS.fatigue];
+  return card && (card.side === 'L' || card.side === 'O') ? fatigueStrikes(step.changes, { side: card.side, n: card.tier }) : [];
+}
+
+/** When the i-th strike's card comes, `from` the first one's coming; its damage lands `FATIGUE_HIT` later. */
+export const fatigueAt = (from: number, i: number): number => from + i * CN_MS.fatigueNext;
+
+/**
+ * The step's failed draws from `from`, one after another: the card with its own number, then its damage on the hero of
+ * its side (armor first), who loses what the step's other hits took as the first card comes. Returns when each struck
+ * hero takes its last blow.
+ */
+function fatigue(b: Builder, step: CnStep, from: number, hit: ReadonlyMap<string, number>): Map<string, number> {
+  const strikes = strikesOf(step, b.next);
+  const out = new Map<string, number>();
+  strikes.forEach((s, i) => {
+    flashIn(b, STD_KEYS.fatigue, fatigueAt(from, i), { in: CN_MS.fatigueIn, hold: CN_MS.fatigueHold, out: 0 });
+    if (strikes.length > 1) b.add(STD_KEYS.fatigue, 'tier', i === 0 ? 0 : fatigueAt(from, i), 0, strikes[i - 1]?.n ?? s.n, s.n, 'step', 'main');
+  });
+  const tagged = step.changes.some(fatigueChange);
+  for (const side of new Set(strikes.map(s => s.side))) {
+    const a = Object.values(b.prev.objects).find((o) => o.kind === 'hero' && o.side === side);
+    const now = a && step.frame.cards.find(c => `c${String(c.id)}` === a.key);
+    if (!a || !now) continue;
+    const { other, taken } = tagged ? fatigueLoss(step.changes, now, a) : { other: 0, taken: [hit.get(a.key) ?? 0] };
+    const blows: { t: number; value: number; late: number }[] = [{ t: from, value: other, late: VIDEO.heroSplat }];
+    strikes.forEach((s, i) => { if (s.side === side) blows.push({ t: fatigueAt(from, i) + FATIGUE_HIT, value: taken[i] ?? 0, late: 0 }); });
+    out.set(a.key, blows.at(-1)?.t ?? from);
+    const felt = blows.filter(x => x.value > 0);
+    // What the hero ends the step with; one who dies of it shows 0 until it is knocked out.
+    const z = b.after(a.key) ?? { health: 0, armor: 0, healthTone: 'damaged' as const };
+    let { health, armor } = a;
+    felt.forEach((x, i) => {
+      splat(b, a.key, x.t + x.late, x.value);
+      const soaked = Math.min(armor, x.value);
+      const last = i === felt.length - 1;
+      const to = last ? z : { health: health - x.value + soaked, armor: armor - soaked };
+      if (to.health !== health) b.add(a.key, 'health', x.t, 0, health, to.health, 'step', 'impact');
+      if (to.armor !== armor) b.add(a.key, 'armor', x.t, 0, armor, to.armor, 'step', 'impact');
+      if (to.health !== health && !b.has(a.key, 'healthTone') && a.healthTone !== z.healthTone) b.add(a.key, 'healthTone', x.t, 0, a.healthTone, z.healthTone, 'step', 'impact');
+      ({ health, armor } = to);
+    });
+  }
+  return out;
 }
 
 /** A hero knocked out from `start`: hidden as its explosion's debris fly. Returns when its spell is done. */
@@ -263,12 +316,15 @@ export function choreographConstructed(prev: SceneState, step: CnStep, next: Sce
   const target = keyOf(frame.target?.id);
   let impact: number | null = null;
   let tail = 0;
+  /** When the card played came to the table: its row makes room for it then, before its battlecry's impact. */
+  let landed: number | null = null;
+  const aimed = aimTarget(frame, prev, next) !== null;
   /** When the spells of the heroes knocked out in the step are done. */
   let knocked = 0;
 
   switch (kind) {
     case 'Play':
-      impact = play(b, step);
+      ({ impact, landed } = play(b, step, aimed));
       animateSpellEffect(b, frame, impact);
       break;
     case 'HeroPower':
@@ -277,8 +333,9 @@ export function choreographConstructed(prev: SceneState, step: CnStep, next: Sce
         b.bump(actor, 'pop', 0, CN_MS.power, 0.8, 'flash');
         b.bump(actor, 'flash', 0, CN_MS.power, 1, 'flash');
       }
-      if (target && target !== actor && b.start(target)) b.bump(target, 'flash', CN_MS.power, CN_MS.power, 0.8, 'impact');
-      impact = CN_MS.power;
+      impact = aimed ? CN_MS.aim : CN_MS.power;
+      tail = CN_MS.power;
+      if (target && target !== actor && b.start(target)) b.bump(target, 'flash', impact, CN_MS.power, 0.8, 'impact');
       break;
     case 'Attack':
       if (actor && target && b.start(actor) && b.start(target)) {
@@ -345,16 +402,15 @@ export function choreographConstructed(prev: SceneState, step: CnStep, next: Sce
   }
 
   // Damage numbers, health and popped shields at the impact; a turn's start shows its triggers' as its cards come.
-  const fatigueEnd = flashIn(b, STD_KEYS.fatigue, impact ?? 0, { in: CN_MS.fatigueIn, hold: CN_MS.fatigueHold, out: 0 });
-  const own = Math.max(ownLength(step), fatigueEnd, impact !== null ? impact + tail : kind === 'TurnStart' ? tail : 0);
+  const own = Math.max(ownLength(step), impact !== null ? impact + tail : kind === 'TurnStart' ? tail : 0);
   const at = impact ?? (kind === 'TurnStart' ? CN_MS.turnStart / 2 : 0);
   const hit = hits(b, step);
   const quiet = kind === 'Start' || kind === 'Mulligan';
   // The hero the Fatigue card hits takes its damage as the card goes.
-  const tired = fatigued(b);
-  const hitAt = (key: string): number => (key === tired ? fatigueEnd : at);
+  const tired = fatigue(b, step, impact ?? 0, hit);
+  const hitAt = (key: string): number => tired.get(key) ?? at;
   if (!quiet) {
-    for (const [key, value] of hit) splat(b, key, key === tired ? fatigueEnd : b.before(key)?.kind === 'hero' ? at + VIDEO.heroSplat : at, value);
+    for (const [key, value] of hit) if (!tired.has(key)) splat(b, key, b.before(key)?.kind === 'hero' ? at + VIDEO.heroSplat : at, value);
     for (const key of popped(b)) {
       if (!hit.has(key)) splat(b, key, at, 0);
       b.add(key, 'shield', at, 150, 1, 0, 'inQuad', 'impact');
@@ -385,7 +441,7 @@ export function choreographConstructed(prev: SceneState, step: CnStep, next: Sce
     if (!a || key in next.objects || b.has(key, 'alpha')) continue;
     const start = quiet ? 0 : hitAt(key) + CN_MS.deathAfter;
     if (a.kind === 'hero') {
-      if (hit.has(key)) {
+      if (hit.has(key) && !tired.has(key)) {
         b.add(key, 'health', hitAt(key), 0, a.health, 0, 'step', 'impact');
         b.add(key, 'healthTone', hitAt(key), 0, a.healthTone, 'damaged', 'step', 'impact');
         if (a.armor > 0) b.add(key, 'armor', hitAt(key), 0, a.armor, 0, 'step', 'impact');
@@ -411,6 +467,9 @@ export function choreographConstructed(prev: SceneState, step: CnStep, next: Sce
   const drawAt = kind === 'TurnStart' ? 0 : at;
   const afterDraw = draws(b, drawAt);
   const shiftAt = afterDeath > at ? afterDeath : summoned.length > 0 ? summonAt : kind === 'Play' || kind === 'Attack' ? at : 0;
+  // A battlecry with a target: its side made room as the card landed (unless one of that side's cards dies of it).
+  const roomAt = (side: Obj['side']): number =>
+    (landed !== null && aimed && side === frame.by && !frame.cards.some(c => c.dying && c.side === side) ? landed : shiftAt);
   // A step whose impact comes after its own length lasts until its numbers are back (a hit's splat, a death).
   for (const [key, a] of Object.entries(prev.objects)) {
     const z = next.objects[key];
@@ -418,7 +477,7 @@ export function choreographConstructed(prev: SceneState, step: CnStep, next: Sce
     if (a.kind !== z.kind && !b.has(key, 'kind')) b.add(key, 'kind', 0, 0, a.kind, z.kind, 'step', 'main');
     const slow = a.kind === 'choice' && z.kind === 'hand';
     for (const p of ['x', 'y', 'z', 'scale', 'rot'] as const) {
-      if (a[p] !== z[p] && !b.has(key, p)) b.add(key, p, slow ? 0 : shiftAt, slow ? CN_MS.draw : PART.shift, a[p], z[p], slow ? 'inOutQuad' : 'outExpo', 'shift');
+      if (a[p] !== z[p] && !b.has(key, p)) b.add(key, p, slow ? 0 : roomAt(z.side), slow ? CN_MS.draw : PART.shift, a[p], z[p], slow ? 'inOutQuad' : 'outExpo', 'shift');
     }
   }
 
@@ -458,5 +517,7 @@ export function choreographConstructed(prev: SceneState, step: CnStep, next: Sce
   for (const p of ['gold', 'maxGold'] as const) if (prev[p] !== next[p]) b.add('', p, quiet ? 0 : at, 0, prev[p], next[p], 'step', 'stat');
 
   const settled = settle(b, Math.max(own, afterDraw, knocked));
-  return { kind, prev, next, tracks: settled.tracks, impact, duration: settled.duration, carry: [] };
+  // The arrow, from the card on the table (as it lands) or the hero who played it.
+  const aim = impact === null ? null : aimOf(frame, prev, next, landed ?? 0, impact);
+  return { kind, prev, next, tracks: settled.tracks, impact, duration: settled.duration, carry: [], ...(aim && { aim }) };
 }

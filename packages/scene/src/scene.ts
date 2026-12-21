@@ -1495,7 +1495,8 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
     const playing = reduced ? null : playback.playing;
     const turn = playing ? boardTurnAt(playing.tl) : null;
     if (seekTurn && !playing) view.draw(seekTurn.before, pacer.time, [], 0, 0, null, true);
-    view.draw(playback.state, reduced ? 0 : pacer.time, playback.marks, playback.marksAlpha(marksOn), playing ? fadeOf(playing) : seekTurn?.alpha ?? 0,
+    const over = playback.overlay(marksOn);
+    view.draw(playback.state, reduced ? 0 : pacer.time, over.marks, over.alpha, playing ? fadeOf(playing) : seekTurn?.alpha ?? 0,
       handHover?.pose ?? heroCard(now), playing !== null && turn !== null ? playing.t < turn : !reduced && turnsNext(playing));
   };
   const frame = (now: number): void => {

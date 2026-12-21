@@ -17,7 +17,7 @@ import { blank } from '../src/snapshot.ts';
 import { cnFxEvents, cnNeededEffects } from '../src/constructed/fx.ts';
 import { effectVisual } from '../src/constructed/play-effects.ts';
 import { hasStandardBoard, standardTextFile, type StandardCards } from '../src/constructed/looks.ts';
-import { handDragon, handTemplate, secretTemplate } from '../src/constructed/recipes.ts';
+import { handDragon, handTemplate, locationFrame, secretTemplate } from '../src/constructed/recipes.ts';
 import { cardLook, readLook, secretLook, sideSpell, STD_KEYS, stdLook, stdProbes, stdTemplatesOf } from '../src/constructed/standard.ts';
 import { crystalAt, manaOf } from '../src/constructed/mana.ts';
 import { STD, stdHandPlace } from '../src/constructed/layout.ts';
@@ -695,5 +695,15 @@ describe('our hand on the table', () => {
     const out = handDragon([part('A/Mesh/NameBanner_mesh', 'atlas'), part('A/Mesh/PortraitFrame_mesh/Unique_Ally_Dragon', 'gold')]);
     expect(out.map(p => (p.mats[0] as unknown as { id: string }).id)).toEqual(['atlas', 'atlas']);
     expect(handDragon([part('A/Unique_Ally_Dragon', 'gold')])[0]?.mats[0]).toEqual(mat('gold'));
+  });
+
+  it("the golden location's frame draws with its filigree's atlas material, its portrait stays; the plain one as it is", () => {
+    const geometry = new THREE.BufferGeometry();
+    const part = (name: string, ...ids: string[]) => ({ name, geometry, matrix: new THREE.Matrix4(), mats: ids.map((id) => ({ id } as unknown as MatDef)), portrait: null, order: 0 });
+    const ids = (list: ReturnType<typeof locationFrame>) => list.map((p) => p.mats.map((m) => (m as unknown as { id: string }).id));
+    const at = 'A/RootObject/Card_InPlay_Ally/Location_InPlay';
+    const frame = part(`${at}/Mesh`, 'portrait', 'minion gold');
+    expect(ids(locationFrame([frame, part(`${at}/SL_Filagree_Location_InPlay_Mesh`, 'gold')]))).toEqual([['portrait', 'gold'], ['gold']]);
+    expect(ids(locationFrame([frame]))).toEqual([['portrait', 'minion gold']]);
   });
 });

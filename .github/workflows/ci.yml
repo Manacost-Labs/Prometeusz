@@ -32,6 +32,8 @@ jobs:
       - run: npm ci
       - name: Check (types, lint, tests)
         run: npm run check
+      - name: Goldens (no asset pack here, so the run says it is skipped)
+        run: npm run -w @hearthpulse/player goldens -- check
       - name: Build the player
         run: npm run build -w @hearthpulse/player
       - name: Install browsers for the synthetic replay checks
