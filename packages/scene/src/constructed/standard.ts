@@ -16,6 +16,7 @@ import type { CnContext, StdCardInfo, StdLook } from './snapshot.ts';
 import type { StdTemplate, TemplateName } from '../render/kit.ts';
 import type { StandardCards } from './looks.ts';
 import { manaOf } from './mana.ts';
+import { spellEffect, spellProbes } from './play-effects.ts';
 import { templatesOf } from '../render/needs.ts';
 
 /** Keys of the standard table's objects that are no card of the file. */
@@ -222,6 +223,8 @@ export function snapshotStandard(frame: CnFrame, ctx: CnContext, std: StdLook): 
 
   // The card being played, large at `BigCardPosition`: unseen at rest, shown while its step plays.
   const actor = frame.actor;
+  const effect = spellEffect(frame);
+  if (effect) put(effect);
   if (frame.kind === 'Play' && actor && actor.cardId !== '' && actor.type !== 'HERO_POWER' && (frame.by === 'O' || actor.type === 'SPELL')) {
     put({ ...cardObj(actor, 'choice', STD.big.at, STD.big.scale, cards), key: 'cn:played', alpha: 0, look: looked(actor) });
   }
@@ -340,7 +343,7 @@ export function stdProbes(): Obj[] {
     { ...blank('probe:std:weapon', 'weapon', at, 1), attack: 1, health: 1, used: true, sheath: 1 },
     { ...blank('probe:std:weaponGolden', 'weapon', at, 1), attack: 1, health: 1, golden: true },
     { ...blank('probe:std:location', 'location', at, 1), health: 1 },
-    { ...blank('probe:std:secret', 'secret', at, 1), look: 'std:secret:mage' },
+    { ...blank('probe:std:secret', 'secret', at, 1), look: 'std:secret:mage', summon: 0.3 },
     { ...blank('probe:std:quest', 'secret', at, 1), look: 'std:quest', attack: 1, health: 4, splat: 1 },
     { ...blank('probe:std:deck', 'deck', at, 1), side: 'L', attack: 30 },
     { ...blank('probe:std:mana', 'mana', at, 1), side: 'L', attack: 1, health: 4, armor: 1, tier: 1, look: '1' },
@@ -353,5 +356,6 @@ export function stdProbes(): Obj[] {
     { ...blank(STD_KEYS.fatigue, 'cnScreen', at, 1), tier: 1 },
     { ...blank(STD_KEYS.end, 'cnScreen', at, 1), look: 'victory' },
     { ...blank(`${STD_KEYS.end}:defeat`, 'cnScreen', at, 1), look: 'defeat' },
+    ...spellProbes(),
   ];
 }

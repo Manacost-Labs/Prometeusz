@@ -18,6 +18,7 @@ import { eulerQuat, sample, type Clip } from '../screens/clips.ts';
 import type { WordsRect } from '../pack.ts';
 import { crystalAt } from './mana.ts';
 import { STD } from './layout.ts';
+import { effectVisual, PlayEffect } from './play-effects.ts';
 import { handTemplate } from './recipes.ts';
 import { readLook, STD_KEYS, type CardLook, type LiveText } from './standard.ts';
 
@@ -392,6 +393,7 @@ class StdSecretActor extends Actor {
   private readonly turn = new THREE.Matrix4();
   private readonly hop = new THREE.Matrix4();
   private sheaths: THREE.Object3D[] = [];
+  private flash: PlayEffect | null = null;
 
   constructor(ctx: ActorContext) {
     super('secret', ctx);
@@ -415,11 +417,23 @@ class StdSecretActor extends Actor {
     const shown = secretSheathInto(this.ctx.clip?.(o.used ? SECRET_SHEATH_CLIPS.on : SECRET_SHEATH_CLIPS.off), o.used, o.sheath, this.hop);
     for (const m of this.sheaths) m.visible = shown;
     this.showProgress(o, want);
+    this.showBirthFlash(want.startsWith('std:secret:') ? o.summon : 0);
     if (!this.node) return;
     // The node's change in the actor's space: N · Δ · N⁻¹, before each mesh's place at rest (the birth, then the hop).
     secretBirthInto(this.ctx.clip?.(SECRET_BIRTH_CLIP), o.summon, this.turn);
     this.turn.multiply(this.hop).premultiply(this.node).multiply(this.nodeInv);
     for (const b of this.born) b.mesh.matrix.multiplyMatrices(this.turn, b.rest);
+  }
+
+  private showBirthFlash(left: number): void {
+    const strength = Math.max(0, 1 - Math.abs(left - 0.3) / 0.3);
+    if (strength > 0 && !this.flash) {
+      this.flash = new PlayEffect('secret');
+      this.flash.group.position.y = 0.6;
+      this.body.add(this.flash.group);
+      this.owned.push(this.flash);
+    }
+    this.flash?.set(strength * 0.72);
   }
 
   /** A quest's progress as it pops up (built with the first quest look; its place is the quest template's text). */
@@ -1322,6 +1336,7 @@ class StdScreenActor extends Actor {
   private readonly words: { w: Words; key: (o: Obj) => string; on: (o: Obj) => boolean }[] = [];
   private faces: { mine: THREE.Group; theirs: THREE.Group } | null = null;
   private readonly portraits: SceneMaterial[] = [];
+  private effect: PlayEffect | null = null;
 
   constructor(ctx: ActorContext) {
     super('cnScreen', ctx);
@@ -1346,7 +1361,12 @@ class StdScreenActor extends Actor {
 
   private make(o: Obj): void {
     const k = o.key;
-    if (k === STD_KEYS.endTurn) {
+    const effect = effectVisual(o);
+    if (effect) {
+      this.effect = new PlayEffect(effect);
+      this.body.add(this.effect.group);
+      this.owned.push(this.effect);
+    } else if (k === STD_KEYS.endTurn) {
       const t = this.template('std:endTurn');
       if (!t) return;
       const mine = new THREE.Group(), theirs = new THREE.Group();
@@ -1397,6 +1417,7 @@ class StdScreenActor extends Actor {
       const art = this.ctx.art(o.cardId);
       for (const m of this.portraits) setMainTexture(m, art);
     }
+    this.effect?.set(o.alpha);
     for (const { w, key, on } of this.words) w.set(this.ctx, key(o), on(o));
   }
 }

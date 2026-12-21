@@ -12,6 +12,7 @@ import { CLIENT, PART, VIDEO } from '../timings.ts';
 import { DECK, DECK_SCALE, PLAYED, PLAYED_SCALE } from './layout.ts';
 import { CN_KEYS } from './snapshot.ts';
 import { STD_KEYS } from './standard.ts';
+import { animateSpellEffect } from './play-effects.ts';
 
 /** The Constructed steps' own times (ms at x1; калибровать by a recording of the client). */
 export const CN_MS = {
@@ -260,6 +261,7 @@ export function choreographConstructed(prev: SceneState, step: CnStep, next: Sce
   switch (kind) {
     case 'Play':
       impact = play(b, step);
+      animateSpellEffect(b, frame, impact);
       break;
     case 'HeroPower':
     case 'Use':

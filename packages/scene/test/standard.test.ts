@@ -15,6 +15,7 @@ import { makeMaterial, MASK_UV2_WORLD, type MatDef, type TexRef } from '../src/r
 import * as THREE from 'three';
 import { blank } from '../src/snapshot.ts';
 import { cnFxEvents, cnNeededEffects } from '../src/constructed/fx.ts';
+import { effectVisual } from '../src/constructed/play-effects.ts';
 import { hasStandardBoard, standardTextFile, type StandardCards } from '../src/constructed/looks.ts';
 import { handDragon, handTemplate, secretTemplate } from '../src/constructed/recipes.ts';
 import { cardLook, readLook, secretLook, sideSpell, STD_KEYS, stdLook, stdProbes, stdTemplatesOf } from '../src/constructed/standard.ts';
@@ -243,7 +244,9 @@ describe('a Constructed game on P2l\'s table', () => {
     const want = [...neededTemplates(game, look)];
     expect(want).toEqual(expect.arrayContaining(['std:board', 'std:sockets', 'std:endTurn', 'std:hero', 'std:heroPower', 'std:deck:L', 'std:deck:O', 'std:mana', 'std:hidden', 'std:hand:minion', 'std:victory', 'minion']));
     expect(want).not.toContain('coin');
-    for (const p of stdProbes()) expect(stdTemplatesOf(p).length, p.key).toBeGreaterThan(0);
+    for (const p of stdProbes()) {
+      if (!effectVisual(p)) expect(stdTemplatesOf(p).length, p.key).toBeGreaterThan(0);
+    }
   });
 
   it('the pack says whether it has the standard table and its text', () => {
