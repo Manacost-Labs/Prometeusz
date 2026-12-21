@@ -14,6 +14,7 @@ import { HoverPreview, previewSources } from '../ui/preview.ts';
 import { CardTeller, type HostCard } from '../ui/host-card.ts';
 import { readyTurnsOf, segmentAt, segmentTarget, timelineValueText, turnTarget, whereOf, whereTinyOf, type Segment, type Turn } from '../ui/segments.ts';
 import { errorCard, errorView, stateCard, type ErrorAction } from '../ui/states.ts';
+import { runScore } from '../ui/run-score.ts';
 import { PreviewFollow } from '../ui/preview-follow.ts';
 import type { MotionQuery, PlayerShell } from '../shell/settings.ts';
 import { Playback, realClock, type PlaybackState } from './playback.ts';
@@ -114,6 +115,8 @@ class Player {
   private readonly matchBadge: HTMLElement;
   /** A Constructed game's end: "Победа" / "Поражение" over the board until P2l's end screen (P4r). */
   private readonly endCard: HTMLElement;
+  /** The Arena run's score on the end screen, the scene's or the card (absent without it in the file). */
+  private runPlate: HTMLElement | undefined;
   private readonly cover: HTMLElement;
   private readonly alert: HTMLElement;
   private readonly panelHost: HTMLElement;
@@ -449,6 +452,9 @@ class Player {
       this.endCard.textContent = result.text;
       this.endCard.dataset['won'] = String(result.won);
     }
+    this.runPlate?.remove();
+    this.runPlate = result && view.run ? runScore(this.doc, view.run, result.won, this.t) : undefined;
+    if (this.runPlate) this.endCard.after(this.runPlate);
     const setup = {
       ...(scene.appearance && { appearance: scene.appearance }),
       segments: this.segments, turns: this.turns, eliminations: view.eliminations,
@@ -637,6 +643,8 @@ class Player {
     this.banner.hidden = true;
     this.matchBadge.hidden = true;
     this.endCard.hidden = true;
+    this.runPlate?.remove();
+    this.runPlate = undefined;
     delete this.root.dataset['kind'];
     delete this.root.dataset['quality'];
     this.view = undefined;
@@ -859,6 +867,7 @@ class Player {
     // A Constructed game's end shows its result once the step is on the table (not while it plays in).
     const shown = String(!state.animating && view.end(state.step) !== null);
     if (this.endCard.dataset['shown'] !== shown) this.endCard.dataset['shown'] = shown;
+    if (this.runPlate && this.runPlate.dataset['shown'] !== shown) this.runPlate.dataset['shown'] = shown;
 
     panel.update({
       step: state.step, count: view.count, playing: state.playing, atEnd: playback.atEnd, speed: state.speed,
