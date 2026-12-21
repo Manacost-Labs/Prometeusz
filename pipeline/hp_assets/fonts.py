@@ -10,7 +10,7 @@ from dataclasses import dataclass
 
 from PIL import Image, ImageDraw, ImageFont
 
-GLYPHS = "0123456789+-,./kMB"  # design.md: stats, "+2", "1,4k", "3/7", sizes
+GLYPHS = "0123456789+-,./kMB?"  # design.md: stats, "+2", "1,4k", "3/7", sizes; a secret's "?"
 SIZE = 64
 STROKE = 5
 PADDING = 2
