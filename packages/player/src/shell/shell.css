@@ -7,6 +7,7 @@
   z-index: 5;
   display: flex;
   flex-direction: column;
+  padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) 0 env(safe-area-inset-left, 0px);
   overflow-y: auto;
   overscroll-behavior: contain;
   background:
@@ -224,7 +225,7 @@
 
 .hp-start__legal {
   flex: none;
-  padding: 8px 16px;
+  padding: 8px calc(16px + env(safe-area-inset-right, 0px)) calc(8px + env(safe-area-inset-bottom, 0px)) calc(16px + env(safe-area-inset-left, 0px));
   border-top: 1px solid var(--hp-line);
   background: var(--hp-panel);
   color: var(--hp-muted);
@@ -286,5 +287,51 @@
 
   .hp-start__art {
     display: none;
+  }
+}
+
+/* Wide short landscape (phones turned sideways, e.g. 734x343 iPhone 15 / 863x360 Pixel 8): two columns fit without scrolling. */
+@media (max-height: 460px) and (min-width: 640px) {
+  .hp-start__inner {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    align-items: stretch;
+    gap: 10px 16px;
+    width: min(760px, 100% - 24px);
+    padding: 10px 0;
+  }
+
+  .hp-start__top,
+  .hp-start__note {
+    grid-column: 1 / -1;
+  }
+
+  .hp-start__drop {
+    justify-content: center;
+    padding: 14px 16px;
+  }
+
+  .hp-start__title {
+    font-size: 18px;
+    line-height: 24px;
+  }
+
+  .hp-start__link {
+    align-content: center;
+    padding: 14px 16px;
+    border: 1px solid var(--hp-line);
+    border-radius: 16px;
+    background: color-mix(in srgb, var(--hp-panel) 55%, transparent);
+  }
+
+  .hp-start__or {
+    display: none;
+  }
+
+  .hp-start__legal {
+    padding-top: 5px;
+    padding-bottom: calc(5px + env(safe-area-inset-bottom, 0px));
+    font-size: 10px;
+    line-height: 13px;
   }
 }

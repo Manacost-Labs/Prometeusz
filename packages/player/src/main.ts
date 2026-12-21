@@ -1,4 +1,5 @@
 import './player.css';
+import './ui/mobile.css';
 import { isLang, texts, type Lang } from './i18n/index.ts';
 import type { ReplaySource } from './load/source.ts';
 import { DEFAULT_ASSETS_BASE, DEFAULT_CARD_IMAGE_BASE } from './mount.ts';

@@ -1,6 +1,7 @@
 // Exercise the real replay parser, controls, playback and resizing without shipping any game artwork to CI.
 // The canvas is a calibration target. The optional pack-backed shots exercise the WebGL renderer separately.
 import '../src/player.css';
+import '../src/ui/mobile.css';
 import { duosBoards, isDuos } from '@hearthpulse/hpr';
 import { tellFrameLayout } from '../src/app-query.ts';
 import { createPlayer } from '../src/player/player.ts';

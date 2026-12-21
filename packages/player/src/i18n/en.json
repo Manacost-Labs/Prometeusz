@@ -141,6 +141,7 @@
   "Player.Settings.Copied": "Link to step {0} copied",
   "Player.Settings.CopyManual": "Couldn't copy automatically. The link is selected — copy it (Ctrl+C):",
   "Player.Settings.Open": "Open another replay",
+  "Player.Settings.Help": "Help and shortcuts",
   "Player.Control.Help": "Keyboard shortcuts",
   "Player.Control.HelpTip": "Keyboard shortcuts (?)",
   "Player.Control.TurnBack": "Previous turn",

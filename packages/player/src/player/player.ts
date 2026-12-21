@@ -753,17 +753,22 @@ class Player {
 
     // In full screen the root has the screen's height, a flowing one too.
     const flow = this.flow && !this.isFullscreen();
-    const stageWidth = this.stage.clientWidth;
-    if (this.flow) this.stage.style.height = flow ? `${Math.round((stageWidth * 9) / 16)}px` : '';
-    const stageHeight = flow ? Math.round((stageWidth * 9) / 16) : this.stage.clientHeight;
+    const style = this.doc.defaultView?.getComputedStyle(this.stage);
+    const padL = Number.parseFloat(style?.paddingLeft ?? '0') || 0;
+    const padR = Number.parseFloat(style?.paddingRight ?? '0') || 0;
+    const padT = Number.parseFloat(style?.paddingTop ?? '0') || 0;
+    const padB = Number.parseFloat(style?.paddingBottom ?? '0') || 0;
+    const stageWidth = Math.max(0, this.stage.clientWidth - padL - padR);
+    if (this.flow) this.stage.style.height = flow ? `${Math.round((stageWidth * 9) / 16) + padT + padB}px` : '';
+    const stageHeight = flow ? Math.round((stageWidth * 9) / 16) : Math.max(0, this.stage.clientHeight - padT - padB);
     // The lists of the panel open over the board and scroll within its height.
     this.root.style.setProperty('--hp-room', `${stageHeight}px`);
     const w = Math.floor(Math.min(stageWidth, (stageHeight * 16) / 9));
     const h = Math.floor((w * 9) / 16);
     this.frameBox.style.width = `${w}px`;
     this.frameBox.style.height = `${h}px`;
-    this.frameBox.style.left = `${Math.floor((stageWidth - w) / 2)}px`;
-    this.frameBox.style.top = `${Math.floor((stageHeight - h) / 2)}px`;
+    this.frameBox.style.left = `${Math.floor(padL + (stageWidth - w) / 2)}px`;
+    this.frameBox.style.top = `${Math.floor(padT + (stageHeight - h) / 2)}px`;
     this.canvas.style.width = `${w}px`;
     this.canvas.style.height = `${h}px`;
     const scene = this.scene;

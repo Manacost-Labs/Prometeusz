@@ -303,3 +303,78 @@ test.describe('a phone on its side', () => {
     await expect(page.locator('.hp-footer')).toHaveCSS('white-space', 'normal');
   });
 });
+
+test.describe('iPhone 15 portrait and landscape', () => {
+  test('portrait: start screen, turn list, help via gear, no horizontal overflow', async ({ browser }) => {
+    const context = await browser.newContext({ viewport: { width: 393, height: 659 }, deviceScaleFactor: 3, hasTouch: true, isMobile: true, locale: 'ru-RU' });
+    const page = await context.newPage();
+    const errors: string[] = [];
+    page.on('pageerror', e => { errors.push(String(e)); });
+    await page.route('https://cdn.hearthpulse.net/**', route => route.fulfill({ body: upright, contentType: 'image/png' }));
+    try {
+      await page.goto('/app.html');
+      await expect(page.locator('.hp-start')).toBeVisible();
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+      const pickBox = await page.locator('.hp-start__pick').boundingBox();
+      expect(pickBox?.height).toBeGreaterThanOrEqual(44);
+
+      await page.goto(`/app.html?src=${fixture}&lang=ru&step=4`);
+      await page.locator(`${ready}[data-step="4"]`).waitFor();
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+      const canvas = await page.locator('.hp-canvas').boundingBox();
+      expect(canvas?.width).toBeGreaterThanOrEqual(380);
+      expect(canvas?.height).toBeGreaterThanOrEqual(210);
+
+      // Open turns dialog and close via top close button.
+      await page.locator('.hp-where').tap();
+      const turns = page.locator('.hp-turns');
+      await expect(turns).toBeVisible();
+      const turnsBox = await turns.boundingBox();
+      expect(turnsBox && turnsBox.x >= 0 && turnsBox.x + turnsBox.width <= 394).toBe(true);
+      await turns.locator('.hp-popover__close').tap();
+      await expect(turns).toBeHidden();
+
+      // Open Help from Settings (available even when fullscreen replaces the keyboard icon on phones).
+      await page.locator('.hp-settings-button').tap();
+      await expect(page.locator('.hp-settings')).toBeVisible();
+      await page.getByRole('button', { name: 'Справка и клавиши' }).tap();
+      const help = page.locator('.hp-help');
+      await expect(help).toBeVisible();
+      const helpBox = await help.boundingBox();
+      expect(helpBox && helpBox.x >= 0 && helpBox.x + helpBox.width <= 394).toBe(true);
+      await help.locator('.hp-popover__close').tap();
+      await expect(help).toBeHidden();
+    } finally {
+      await context.close();
+    }
+    expect(errors).toEqual([]);
+  });
+
+  test('landscape (734x343): single control row under timeline, large readable board, no overflow', async ({ browser }) => {
+    const context = await browser.newContext({ viewport: { width: 734, height: 343 }, deviceScaleFactor: 3, hasTouch: true, isMobile: true, locale: 'ru-RU' });
+    const page = await context.newPage();
+    const errors: string[] = [];
+    page.on('pageerror', e => { errors.push(String(e)); });
+    await page.route('https://cdn.hearthpulse.net/**', route => route.fulfill({ body: upright, contentType: 'image/png' }));
+    try {
+      await page.goto(`/app.html?src=${fixture}&lang=ru&step=4`);
+      await page.locator(`${ready}[data-step="4"]`).waitFor();
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+      const canvas = await page.locator('.hp-canvas').boundingBox();
+      // Previously 167 px tall when landscape collapsed only at >= 800 px; now >= 210 px tall.
+      expect(canvas?.height).toBeGreaterThanOrEqual(210);
+      const transport = await page.locator('.hp-transport').boundingBox();
+      const where = await page.locator('.hp-where').boundingBox();
+      const tools = await page.locator('.hp-tools').boundingBox();
+      expect(transport && where && tools).toBeTruthy();
+      if (transport && where && tools) {
+        const row = transport.y + transport.height / 2;
+        expect(Math.abs((where.y + where.height / 2) - row)).toBeLessThanOrEqual(6);
+        expect(Math.abs((tools.y + tools.height / 2) - row)).toBeLessThanOrEqual(6);
+      }
+    } finally {
+      await context.close();
+    }
+    expect(errors).toEqual([]);
+  });
+});

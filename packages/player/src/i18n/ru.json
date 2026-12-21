@@ -141,6 +141,7 @@
   "Player.Settings.Copied": "Ссылка на шаг {0} скопирована",
   "Player.Settings.CopyManual": "Не удалось скопировать автоматически. Ссылка выделена — скопируйте её (Ctrl+C):",
   "Player.Settings.Open": "Открыть другой реплей",
+  "Player.Settings.Help": "Справка и клавиши",
   "Player.Control.Help": "Горячие клавиши",
   "Player.Control.HelpTip": "Горячие клавиши (?)",
   "Player.Control.TurnBack": "Предыдущий ход",

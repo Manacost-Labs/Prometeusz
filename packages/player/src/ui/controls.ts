@@ -4,7 +4,7 @@ import { cycle, SPEEDS, type Speed } from '../player/speed.ts';
 import type { PanelSettings } from '../shell/settings.ts';
 import type { Caption } from './caption.ts';
 import {
-  icon, mdiChevronDown, mdiChevronLeft, mdiChevronRight, mdiCrosshairs, mdiFullscreen, mdiFullscreenExit,
+  icon, mdiChevronDown, mdiChevronLeft, mdiChevronRight, mdiClose, mdiCrosshairs, mdiFullscreen, mdiFullscreenExit,
   mdiKeyboardOutline, mdiPause, mdiPlay, mdiReplay, mdiSkipNext, mdiSkipPrevious, mdiStepBackward, mdiStepForward,
   mdiVolumeHigh, mdiVolumeOff,
 } from './icons.ts';
@@ -269,7 +269,7 @@ export class Panel {
           this.hidePopovers();
           picker.show(true);
         }
-      }, setup.autoLowQuality);
+      }, setup.autoLowQuality, setup.embed === true ? undefined : () => { this.toggleHelp(); });
       this.appearance = picker;
       panel.dataset['appearance'] = 'on';
       tools.insertBefore(picker.button, this.helpButton);
@@ -281,25 +281,35 @@ export class Panel {
     this.help.setAttribute('role', 'dialog');
     this.help.id = `${id}-help`;
     this.helpButton.setAttribute('aria-controls', this.help.id);
+    const helpHead = doc.createElement('div');
+    helpHead.className = 'hp-popover__head';
     this.helpTitle = doc.createElement('h2');
     this.helpTitle.className = 'hp-popover__title';
     this.helpTitle.tabIndex = -1;
     this.helpTitle.id = `${this.help.id}-title`;
     this.helpTitle.textContent = t.t('Player.Help.Title');
     this.help.setAttribute('aria-labelledby', this.helpTitle.id);
+    const helpCloseX = doc.createElement('button');
+    helpCloseX.type = 'button';
+    helpCloseX.className = 'hp-popover__close';
+    helpCloseX.setAttribute('aria-label', t.t('Player.Help.Close'));
+    helpCloseX.title = t.t('Player.Help.Close');
+    helpCloseX.append(icon(doc, mdiClose, 18));
+    helpCloseX.addEventListener('click', () => { this.closePopover(); });
+    helpHead.append(this.helpTitle, helpCloseX);
     const legend = doc.createElement('p');
-    legend.className = 'hp-popover__text';
+    legend.className = 'hp-popover__text hp-help__legend';
     legend.textContent = t.t('Player.Help.Timeline');
     const preview = doc.createElement('p');
-    preview.className = 'hp-popover__text';
+    preview.className = 'hp-popover__text hp-help__preview';
     preview.textContent = t.t('Player.Help.Preview');
-    const close = this.textButton('hp-button', t.t('Player.Help.Close'), () => { this.closePopover(); });
-    this.help.append(this.helpTitle, this.keysList(), legend, preview, close);
+    const close = this.textButton('hp-button hp-help__close', t.t('Player.Help.Close'), () => { this.closePopover(); });
+    this.help.append(helpHead, this.keysList(), legend, preview, close);
 
     this.turns = new TurnList(doc, setup.turns, setup.eliminations, t, `${id}-turns`, step => {
       this.closePopover();
       actions.seek(step);
-    });
+    }, () => { this.closePopover(); });
     this.where.setAttribute('aria-controls', this.turns.element.id);
 
     panel.append(this.timeline.element, transport, speed, this.speedCycle, info, this.position, tools,
@@ -330,13 +340,16 @@ export class Panel {
 
   openTurns(): void {
     this.hidePopovers();
-    // Over the navigator, inside the panel.
+    // Over the navigator, inside the panel and its safe-area margins.
     const panel = this.element.getBoundingClientRect();
+    const style = this.doc.defaultView?.getComputedStyle(this.element);
+    const leftEdge = Math.max(8, Number.parseFloat(style?.paddingLeft ?? '8') || 8);
+    const rightEdge = Math.max(8, Number.parseFloat(style?.paddingRight ?? '8') || 8);
     const where = this.where.getBoundingClientRect();
-    const width = Math.min(460, panel.width - 16);
+    const width = Math.min(460, Math.max(200, panel.width - leftEdge - rightEdge));
     const list = this.turns.element;
     list.style.width = `${width}px`;
-    list.style.left = `${Math.max(8, Math.min(where.left - panel.left, panel.width - width - 8))}px`;
+    list.style.left = `${Math.max(leftEdge, Math.min(where.left - panel.left, panel.width - width - rightEdge))}px`;
     list.hidden = false;
     this.where.setAttribute('aria-expanded', 'true');
     this.turns.focusCurrent();
@@ -346,7 +359,8 @@ export class Panel {
   closePopover(): void {
     if (!this.help.hidden) {
       this.hidePopovers();
-      this.helpButton.focus();
+      if (this.helpButton.offsetParent !== null) this.helpButton.focus();
+      else this.appearance?.button.focus();
     } else if (this.turnsOpen) {
       this.hidePopovers();
       this.where.focus();
