@@ -1,5 +1,6 @@
+import { inflateGzip } from '@hearthpulse/hpr';
 import type { Lang } from '../i18n/index.ts';
-import { inPack, standardCardsFile, standardTextFile, type CardsJson, type PackRef, type StandardCards, type StandardText } from '../scene/index.ts';
+import { compressedMeshPack, inPack, standardCardsFile, standardTextFile, type CardsJson, type PackRef, type StandardCards, type StandardText } from '../scene/index.ts';
 import { API_TIMEOUT_MS, fetchBody, type Fetch } from './source.ts';
 
 // The asset pack (contract «Пакет ассетов»): `<base>current.json` names the build, every other file is read under
@@ -86,7 +87,7 @@ export async function loadStandardText(pack: PackRef, lang: Lang, fetchFn: Fetch
 const MAX_SECTION_BYTES = 32 * 1024 * 1024;
 
 /**
- * Read the three section files beside cards.json, once the replay and WebGL are known to work.
+ * Read the section files and optional compressed meshes beside cards.json, once the replay and WebGL work.
  * Give their exact, validated URLs and in-flight reads to the kit. An embedded browser may not
  * cache a response at all. The scene can still fetch a file if its early read failed.
  */
@@ -108,7 +109,36 @@ export function prefetchScene(pack: PackRef, fetchFn: Fetch, page: string): Map<
     reads.set(url, fetchBody(url, fetchFn, API_TIMEOUT_MS, () => MAX_SECTION_BYTES)
       .then(result => result.ok ? result.value : null, () => null));
   }
+  const meshes = compressedMeshPack(pack.manifest, base);
+  if (meshes && !reads.has(meshes.url) && typeof globalThis.DecompressionStream === 'function'
+      && typeof globalThis.crypto !== 'undefined' && typeof globalThis.crypto.subtle !== 'undefined') {
+    reads.set(meshes.url, readMeshes(meshes, fetchFn).catch(() => null));
+  }
   return reads;
+}
+
+/** Some CDNs serve the binary uncompressed. Fetch the advertised gzip file directly and verify the original. */
+async function readMeshes(meshes: { url: string; size: number; sha256: string }, fetchFn: Fetch): Promise<Uint8Array | null> {
+  const compressed = await fetchBody(meshes.url + '.gz', fetchFn, API_TIMEOUT_MS, () => MAX_SECTION_BYTES);
+  if (!compressed.ok) return null;
+  const data = compressed.value;
+  const bytes = new Uint8Array(meshes.size);
+  if (data[0] === 0x1f && data[1] === 0x8b) {
+    let at = 0;
+    for await (const chunk of inflateGzip(data)) {
+      if (chunk.length > bytes.length - at) return null;
+      bytes.set(chunk, at);
+      at += chunk.length;
+    }
+    if (at !== bytes.length) return null;
+  } else {
+    // A server can also send this file with Content-Encoding: gzip. Fetch already decoded that response.
+    if (data.length !== bytes.length) return null;
+    bytes.set(data);
+  }
+  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
+  const hash = Array.from(digest, n => n.toString(16).padStart(2, '0')).join('');
+  return hash === meshes.sha256 ? bytes : null;
 }
 
 /** Card names in the interface language. */

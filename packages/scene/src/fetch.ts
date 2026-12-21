@@ -146,9 +146,15 @@ const packed = new Map<string, Packed>();
  * asked once, on the first mesh, and every later mesh is a slice of it. A file that does not arrive, or is shorter
  * than a place, sends its meshes back to their own requests. Registering the same file again keeps the first.
  */
-export function useMeshPack(url: string, places: ReadonlyMap<string, readonly [number, number]>): void {
+export function useMeshPack(
+  url: string, places: ReadonlyMap<string, readonly [number, number]>, early?: Promise<Uint8Array | null>,
+): void {
   let bytes: Promise<Uint8Array | null> | undefined;
-  const read = () => (bytes ??= fetchBytes(url, MESH_PACK_MAX).catch(() => null));
+  const load = async () => {
+    const prefetched = await early?.catch(() => null);
+    return prefetched ?? fetchBytes(url, MESH_PACK_MAX).catch(() => null);
+  };
+  const read = () => (bytes ??= load());
   for (const [mesh, [at, length]] of places) {
     if (packed.get(mesh)?.url === url) continue;
     packed.set(mesh, { url, at, length, bytes: read });

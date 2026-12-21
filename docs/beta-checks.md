@@ -52,6 +52,27 @@ used its local art alias. The board used a question mark if neither picture nor 
   checks and removal. A separate local capacity check filled the library and paged through all 2,000 entries.
   No private replay was uploaded to the public site for these checks.
 
+## Cold start on a constrained connection
+
+The public proxy returned the 3,656,736-byte geometry file uncompressed. The same build advertises a
+1,642,726-byte gzip copy. The viewer can now use that copy while the scene description is arriving. With
+reduced motion, idle loading also skips textures used only for particles.
+
+The table gives medians for the previous viewer and the optimized viewer. Each opened the two synthetic
+fixtures four times in alternating order with an empty browser cache. Chromium ran at 390 by 844 with
+software rendering, reduced motion and a local HTTPS origin over HTTP/2. Network emulation used 12 Mbit/s
+and 80 ms latency. The first frame includes the ready message and two animation frames. Response bodies
+include startup and a seek to 80 percent of the replay, through network idle.
+
+| Fixture | First frame before | First frame after | Response bodies before | Response bodies after |
+| --- | ---: | ---: | ---: | ---: |
+| Duos | 5.36 s | 3.93 s | 7.99 MB | 5.51 MB |
+| Constructed | 7.54 s | 6.08 s | 11.29 MB | 8.64 MB |
+
+Both fixtures also opened with an intentionally truncated gzip copy. The viewer requested the original
+binary once, rendered the scene and completed the seek. Actual delivery time varies with the connection
+and the browser cache.
+
 ## Repeating the checks without game data
 
 Use Node 22. From the repository root, run the following commands with the three Playwright browsers installed.

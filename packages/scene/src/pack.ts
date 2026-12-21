@@ -1,5 +1,6 @@
 // What the scene reads from the asset pack's manifest (contract "Пакет ассетов", docs/assets.md of P2). The
 // manifest arrives as `unknown` (contract "Сцена"); every field is checked before use.
+import { MESH_PACK_MAX } from './fetch.ts';
 import type { PackModel, R3DSource } from './render/kit.ts';
 
 /** The asset pack could not be read: its manifest, its scene or a required texture. `createScene` rejects with it. */
@@ -51,6 +52,26 @@ export function readMeshPack(entry: unknown, base: string): MeshPack | null {
     places.set(inPack(mesh, base), [at as number, length as number]);
   }
   return { url: inPack(file, base), places };
+}
+
+/** Only the web pack promises gzip copies. Companion may have just the original local files. */
+export function compressedMeshPack(manifest: unknown, base: string): { url: string; size: number; sha256: string } | null {
+  if (!base.startsWith('https://') || !isObject(manifest) || !isObject(manifest.scene)) return null;
+  const copies = manifest.precompressed;
+  if (!isObject(copies) || !Array.isArray(copies.files) || !copies.files.includes('scene/meshes.*.bin')
+      || !Array.isArray(copies.suffixes) || !copies.suffixes.includes('.gz')) return null;
+  const entry = manifest.scene.meshPack;
+  if (!isObject(entry) || typeof entry.file !== 'string' || !/^scene\/meshes\.[a-f0-9]+\.bin$/.test(entry.file)
+      || typeof entry.sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(entry.sha256)) return null;
+  let pack: MeshPack | null;
+  try { pack = readMeshPack(entry, base); } catch { return null; }
+  if (!pack) return null;
+  let size = 0;
+  for (const [at, length] of pack.places.values()) {
+    if (length <= 0 || at + length > MESH_PACK_MAX) return null;
+    size = Math.max(size, at + length);
+  }
+  return size ? { url: pack.url, size, sha256: entry.sha256 } : null;
 }
 
 export interface PackInfo {

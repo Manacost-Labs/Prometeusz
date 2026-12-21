@@ -6,7 +6,7 @@ export type {
 export type { BgSigil } from './sigil.ts';
 export type { DuosBoards, DuosSide } from './duos.ts';
 export { duosBoards, isDuos } from './duos.ts';
-export { decodeHpr } from './decode.ts';
+export { decodeHpr, inflateGzip } from './decode.ts';
 export { parseHpr, parseReplay } from './parse.ts';
 export { foldConstructed, isCoin } from './constructed.ts';
 export type { FoldOptions } from './constructed.ts';

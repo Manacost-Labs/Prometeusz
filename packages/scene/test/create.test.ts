@@ -403,6 +403,37 @@ describe('pictures to the GPU and the particles in the frame loop (QA K3b, the l
     expect(asked).toContain(`${BASE}scene/clips/index.json`);
   });
 
+  it('leaves particle-only textures off the network while motion is reduced and fetches them when it returns', async () => {
+    const particles = { version: 1, effects: { 'hero.death': {
+      length: 1, systems: [], materials: [{ tex: 'impact' }], transforms: [],
+    } } };
+    vi.stubGlobal('fetch', (url: string) => Promise.resolve(new Response(JSON.stringify(url.endsWith('particles.json') ? particles : {}))));
+    const replay = synthetic([
+      'E 1 L PLAY 0 TB_BaconShop_HERO_01 HERO HEALTH=30', 'T 1 10', 'F 1 20', 'E 6 O PLAY 0 BG20_HERO_102 HERO HEALTH=30',
+      'E 7 O PLAY 1 BG26_146 MINION ATK=3 HEALTH=3 TECH_LEVEL=1', 'f LOSS 5 0', 'V 1 DAMAGE 5', 'X 7', 'X 6', 'T 2 60',
+    ]);
+    const manifest = { scene: { file: 'scene/scene.json', particles: { file: 'scene/particles.json' } } };
+    const sectionKit: SceneDeps['kit'] = () => Promise.resolve({
+      boards: { tavern: [], combat: [] }, templates: {}, ensure: () => Promise.resolve(),
+      section: { boards: { tavern: { transforms: [], nodes: [] }, combat: { transforms: [], nodes: [] } }, actors: {}, spells: {},
+        meshes: [], materials: [], textures: [{ id: 'impact', file: 'scene/tex/impact.webp' }] },
+    });
+    const created = createSceneWith(canvas, { ...options(), replay, pack: { baseUrl: BASE, manifest } },
+      { kit: sectionKit, view: fakeView({ disposed: [], uploads: 0 }) });
+    await vi.advanceTimersByTimeAsync(0);
+    images.fire(BOARD, 'load');
+    await vi.advanceTimersByTimeAsync(3000);
+    const scene = await created;
+    const url = BASE + 'scene/tex/impact.webp';
+    try {
+      expect(images.byUrl.has(url)).toBe(false);
+      scene.setReducedMotion(false);
+      await vi.advanceTimersByTimeAsync(250);
+      expect(images.byUrl.has(url)).toBe(true);
+      images.fire(url, 'load');
+    } finally { scene.dispose(); }
+  });
+
   it('a particles.json that never comes holds the first step at most 1 s past the kit (m4, AC8)', async () => {
     vi.stubGlobal('fetch', () => new Promise<never>(() => undefined));
     let warmed = -1;

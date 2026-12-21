@@ -17,7 +17,7 @@ export const inflateInputSize = 4096;
 export async function decodeHpr(bytes: Uint8Array): Promise<string> {
   if (bytes.length < 2 || bytes[0] !== 0x1f || bytes[1] !== 0x8b) return textOf(slices(bytes));
   try {
-    return await textOf(inflate(bytes));
+    return await textOf(inflateGzip(bytes));
   } catch {
     return '';
   }
@@ -38,7 +38,8 @@ function* slices(bytes: Uint8Array): Generator<Uint8Array> {
   for (let at = 0; at < bytes.length; at += chunkSize) yield bytes.subarray(at, at + chunkSize);
 }
 
-async function* inflate(bytes: Uint8Array): AsyncGenerator<Uint8Array> {
+/** Inflate a gzip file incrementally. The caller stops reading at the limit for its format. */
+export async function* inflateGzip(bytes: Uint8Array): AsyncGenerator<Uint8Array> {
   let at = 0;
   const input = new ReadableStream<Uint8Array<ArrayBuffer>>({
     pull(controller) {

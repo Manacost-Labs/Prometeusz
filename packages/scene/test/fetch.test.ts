@@ -137,6 +137,33 @@ describe('the meshes as one file (scene.meshPack)', () => {
     expect(() => readMeshPack({ file: '../x.bin', index: {} }, base)).toThrow(PackError);
   });
 
+  it('uses the in-flight bytes for both meshes without a second request', async () => {
+    const net = vi.fn(() => Promise.resolve(new Response(null, { status: 404 })));
+    vi.stubGlobal('fetch', net);
+    const m = readMeshPack(entry, base);
+    if (!m) throw new Error('no pack');
+    let done!: (bytes: Uint8Array) => void;
+    useMeshPack(m.url, m.places, new Promise(resolve => { done = resolve; }));
+    const a = fetchBuffer(base + 'scene/mesh/a.bin');
+    const b = fetchBuffer(base + 'scene/mesh/b.bin');
+    done(Uint8Array.of(1, 2, 3, 4, 5));
+    expect([...new Uint8Array(await a)]).toEqual([1, 2, 3]);
+    expect([...new Uint8Array(await b)]).toEqual([4, 5]);
+    expect(net).not.toHaveBeenCalled();
+  });
+
+  it('retries the combined file once when the early download was unavailable', async () => {
+    const net = vi.fn<(url: string) => Promise<Response>>(() => Promise.resolve(new Response(Uint8Array.of(1, 2, 3, 4, 5))));
+    vi.stubGlobal('fetch', net);
+    const m = readMeshPack(entry, base);
+    if (!m) throw new Error('no pack');
+    useMeshPack(m.url, m.places, Promise.resolve(null));
+    const [a, b] = await Promise.all([fetchBuffer(base + 'scene/mesh/a.bin'), fetchBuffer(base + 'scene/mesh/b.bin')]);
+    expect([...new Uint8Array(a)]).toEqual([1, 2, 3]);
+    expect([...new Uint8Array(b)]).toEqual([4, 5]);
+    expect(net.mock.calls.map(args => args[0])).toEqual([m.url]);
+  });
+
   it('every mesh is a slice of one request, of its own buffer', async () => {
     const asked: string[] = [];
     vi.stubGlobal('fetch', (url: string) => {

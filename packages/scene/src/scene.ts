@@ -1331,7 +1331,11 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
     throw new PackError(`pack: texture ${broken} did not load`);
   }
   preload(0);
-  idle(() => { void fixed.load(keysOf(groups.keys())); });
+  idle(() => {
+    // Keep tables and previews ready for seeking. Reduced motion never draws the particles.
+    const warm = playback.reducedMotion ? [...groups.keys()].filter(n => n !== FX_GROUP) : groups.keys();
+    void fixed.load(keysOf(warm));
+  });
   // The outline's silhouettes the warm-up left empty (review P4l m3): after the first frame, not before it.
   idle(() => { fillMasks(kit); });
 
@@ -1468,6 +1472,7 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
       stir();
     },
     setReducedMotion(on) {
+      if (playback.reducedMotion && !on && fx) void fixed.load(keysOf([FX_GROUP]));
       playback.setReducedMotion(on);
       stir();
     },

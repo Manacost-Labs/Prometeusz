@@ -43,9 +43,15 @@ await scene.show(1, { animate: true, speed: 2 });   // resolves when the step's 
   - the pack's models (keyword spells while the pack has no `scene` section): those spells are not drawn;
   - `numbers.fnt`, or the atlas picture not there within 20 s: the canvas atlas, as a missing atlas does.
 - **The meshes as one file** (`scene.meshPack`, `useMeshPack` in `src/fetch.ts`): with it in the manifest a mesh is a
-  slice of the one file, asked once on the first mesh and kept for the next replay of the page; a file that fails or is
-  short sends its meshes to their own requests. On a 50 Mbit link with 40 ms of latency the first picture came 1.2 s
+  slice of the one file. On HTTPS the player starts the advertised gzip copy alongside the scene description when
+  the browser can decode and verify it. It bounds inflation by the indexed size and checks the SHA-256 of the original.
+  A missing or invalid copy falls back to the original binary once. The embedded HTTP server can serve its local
+  binary directly. A failed or short binary sends its meshes to their own requests. The page keeps the loaded pack
+  for the next replay. On a 50 Mbit link with 40 ms of latency the first picture came 1.2 s
   (Battlegrounds, 3.9 to 2.6 s) and 2.1 s (Constructed, 5.8 to 3.7 s) sooner.
+- While reduced motion is enabled, idle loading skips textures used only by particles. Turning motion back on
+  starts those requests, and an animated step can still wait for its textures. A texture shared with the board or
+  a card remains available in either mode.
 - Required and optional: only the manifest, `cards.json`, the tables and their textures are required. A required
   texture failing after `createScene` resolved emits `pack-error` (one that failed before anyone subscribed goes to the
   first subscriber); an optional picture (the pack's `images`: the gold

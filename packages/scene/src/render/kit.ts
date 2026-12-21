@@ -473,7 +473,7 @@ async function buildKit(
 ): Promise<Kit> {
   let kit: Kit;
   if (src.kind === 'section') {
-    if (src.meshPack) useMeshPack(src.meshPack.url, src.meshPack.places);
+    if (src.meshPack) useMeshPack(src.meshPack.url, src.meshPack.places, sectionReads?.get(src.meshPack.url));
     // The section is the only source of actors and boards when the pack has it (P2b).
     const [scene, fsm, portraits] = await Promise.all([
       sectionJson<SecScene>(src.file, sectionReads),
