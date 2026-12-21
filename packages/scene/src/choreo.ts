@@ -2,6 +2,7 @@ import type { BgChange, BgStep, CnStepKind, StepKind } from '@hearthpulse/hpr';
 import { ease, type Ease } from './easing.ts';
 import { roundSurvivors, swapRows, transfer } from './duos.ts';
 import { FRIENDLY_PLAY, HERO_HIT_LIFT, HERO_STOP, MINION_STOP, OPPOSING_HERO, type Vec3 } from './layout.ts';
+import type { Mark } from './marks.ts';
 import { NUM_PROPS, STEP_PROPS, type GlobalProp, type NumProp, type Obj, type SceneState, type StepProp } from './model.ts';
 import { choreoScreens } from './screens/choreo.ts';
 import { KEYS, roleOf } from './screens/objects.ts';
@@ -39,6 +40,13 @@ export interface Track {
   lane: Lane;
 }
 
+/** What a Constructed play was aimed at (`constructed/aim.ts`): our marks shown from `start` to `end` of its step. */
+export interface Aim {
+  marks: readonly Mark[];
+  start: number;
+  end: number;
+}
+
 export interface Timeline {
   /** The step's kind: a Battlegrounds one, or a Constructed one (`constructed/choreo.ts`). */
   kind: StepKind | CnStepKind;
@@ -51,6 +59,8 @@ export interface Timeline {
   duration: number;
   /** Splats, breaking shields and the hero's way back still running at the end, timed from it, for the next step. */
   carry: readonly Track[];
+  /** A targeted Constructed play's arrow and ring, drawn while the step plays. */
+  aim?: Aim | undefined;
 }
 
 /** What a step takes over from the step before it. */

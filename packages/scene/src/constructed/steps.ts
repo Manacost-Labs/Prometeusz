@@ -2,6 +2,7 @@
 // behind the same interface as the Battlegrounds `StepScenes` (`SceneSteps`).
 import type { CnReplay, CnSide, CnStep } from '@hearthpulse/hpr';
 import type { Timeline } from '../choreo.ts';
+import { aimSource, aimTarget } from './aim.ts';
 import { marks, type Mark } from '../marks.ts';
 import type { SceneState } from '../model.ts';
 import { emptyState, type CardBook } from '../snapshot.ts';
@@ -101,6 +102,8 @@ export class ConstructedScenes {
 
   marks(i: number): Mark[] {
     const step = this.replay.steps[i];
-    return step ? marks(step, this.timeline(i)) : [];
+    if (!step) return [];
+    const tl = this.timeline(i);
+    return marks(step, tl, aimTarget(step.frame, tl.prev, tl.next) === null ? null : aimSource(step.frame, tl.prev, tl.next));
   }
 }

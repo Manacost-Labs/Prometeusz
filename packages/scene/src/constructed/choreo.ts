@@ -9,6 +9,7 @@ import type { CnStep, CnSide } from '@hearthpulse/hpr';
 import { attack, Builder, keyOf, popped, settle, summons, type Lane, type Timeline } from '../choreo.ts';
 import { NUM_PROPS, STEP_PROPS, type Obj, type SceneState } from '../model.ts';
 import { CLIENT, PART, VIDEO } from '../timings.ts';
+import { aimOf, aimTarget } from './aim.ts';
 import { DECK, DECK_SCALE, PLAYED, PLAYED_SCALE } from './layout.ts';
 import { CN_KEYS } from './snapshot.ts';
 import { STD_KEYS } from './standard.ts';
@@ -30,6 +31,8 @@ export const CN_MS = {
   shownOut: 200,
   /** A hero power or a location: its flash, then its impact. */
   power: 350,
+  /** A hero power, a location or a battlecry with a target: its arrow is on the table this long before the impact. */
+  aim: 600,
   /** How long a damage number stays (in the game until the next action; here within the step). */
   splat: 900,
   /** From the impact to a dying card's dissolve, and the dissolve itself. */
@@ -141,9 +144,10 @@ function shown(b: Builder, at: number): number {
 
 /**
  * A play: our card flies from the hand to its place, or (a spell, the opponent's card back) to where the large card
- * shows; the large card holds while the effect lands. Returns the impact.
+ * shows; the large card holds while the effect lands. Returns the impact and when the played card came to the table: with
+ * a target the two part, the card lands and its arrow shows before the impact.
  */
-function play(b: Builder, step: CnStep): number {
+function play(b: Builder, step: CnStep, aimed: boolean): { impact: number; landed: number | null } {
   const { frame } = step;
   const actor = keyOf(frame.actor?.id);
   const from = actor ? b.before(actor) : undefined;
@@ -154,7 +158,7 @@ function play(b: Builder, step: CnStep): number {
     fly(b, actor as string, from, 0, CN_MS.flight, 1.2, 'main');
     b.add(actor as string, 'kind', CN_MS.flight, 0, from.kind, to.kind, 'step', 'main');
     if (to.kind === 'minion') b.bump(actor as string, 'summon', CN_MS.flight, 500, 1, 'main');
-    if (!large) return CN_MS.flight;
+    if (!large) return { impact: CN_MS.flight + (aimed ? CN_MS.aim : 0), landed: CN_MS.flight };
   }
   // The card that left a hand for it: ours (a spell) or the opponent's card back.
   const side = frame.by;
@@ -165,10 +169,15 @@ function play(b: Builder, step: CnStep): number {
     for (const p of ['x', 'y', 'z', 'scale', 'rot'] as const) b.add(gone, p, 0, CN_MS.shownIn + 60, a[p], target[p], 'outQuad', 'main');
     b.add(gone, 'alpha', CN_MS.shownIn, 60, a.alpha, 0, 'linear', 'main');
   }
-  if (!large) return CN_MS.shownIn + CN_MS.power;
+  if (!large) return { impact: CN_MS.shownIn + CN_MS.power, landed: null };
   const out = shown(b, gone ? CN_MS.shownIn : 0);
   // A card that stays on the table comes as the large card goes; a spell's effect lands while it is held.
-  return to && to.kind !== 'hand' ? out : out - CN_MS.shownHold / 3;
+  if (!to || to.kind === 'hand') return { impact: out - CN_MS.shownHold / 3, landed: null };
+  if (!aimed) return { impact: out, landed: out };
+  if (from) return { impact: out + CN_MS.aim, landed: out };
+  if (to.kind === 'minion') return { impact: summons(b, out, [to.key], CLIENT.spawn) + CN_MS.aim, landed: out };
+  enter(b, to.key, out, PART.appear, 0, 'appear');
+  return { impact: out + PART.appear + CN_MS.aim, landed: out };
 }
 
 /** The opponent's card back that left their hand in the step (the card played from it). */
@@ -255,12 +264,15 @@ export function choreographConstructed(prev: SceneState, step: CnStep, next: Sce
   const target = keyOf(frame.target?.id);
   let impact: number | null = null;
   let tail = 0;
+  /** When the card played came to the table: its row makes room for it then, before its battlecry's impact. */
+  let landed: number | null = null;
+  const aimed = aimTarget(frame, prev, next) !== null;
   /** When the spells of the heroes knocked out in the step are done. */
   let knocked = 0;
 
   switch (kind) {
     case 'Play':
-      impact = play(b, step);
+      ({ impact, landed } = play(b, step, aimed));
       animateSpellEffect(b, frame, impact);
       break;
     case 'HeroPower':
@@ -269,8 +281,9 @@ export function choreographConstructed(prev: SceneState, step: CnStep, next: Sce
         b.bump(actor, 'pop', 0, CN_MS.power, 0.8, 'flash');
         b.bump(actor, 'flash', 0, CN_MS.power, 1, 'flash');
       }
-      if (target && target !== actor && b.start(target)) b.bump(target, 'flash', CN_MS.power, CN_MS.power, 0.8, 'impact');
-      impact = CN_MS.power;
+      impact = aimed ? CN_MS.aim : CN_MS.power;
+      tail = CN_MS.power;
+      if (target && target !== actor && b.start(target)) b.bump(target, 'flash', impact, CN_MS.power, 0.8, 'impact');
       break;
     case 'Attack':
       if (actor && target && b.start(actor) && b.start(target)) {
@@ -392,6 +405,9 @@ export function choreographConstructed(prev: SceneState, step: CnStep, next: Sce
   const drawAt = kind === 'TurnStart' ? 0 : at;
   const afterDraw = draws(b, drawAt);
   const shiftAt = afterDeath > at ? afterDeath : summoned.length > 0 ? summonAt : kind === 'Play' || kind === 'Attack' ? at : 0;
+  // A battlecry with a target: its side made room as the card landed (unless one of that side's cards dies of it).
+  const roomAt = (side: Obj['side']): number =>
+    (landed !== null && aimed && side === frame.by && !frame.cards.some(c => c.dying && c.side === side) ? landed : shiftAt);
   // A step whose impact comes after its own length lasts until its numbers are back (a hit's splat, a death).
   for (const [key, a] of Object.entries(prev.objects)) {
     const z = next.objects[key];
@@ -399,7 +415,7 @@ export function choreographConstructed(prev: SceneState, step: CnStep, next: Sce
     if (a.kind !== z.kind && !b.has(key, 'kind')) b.add(key, 'kind', 0, 0, a.kind, z.kind, 'step', 'main');
     const slow = a.kind === 'choice' && z.kind === 'hand';
     for (const p of ['x', 'y', 'z', 'scale', 'rot'] as const) {
-      if (a[p] !== z[p] && !b.has(key, p)) b.add(key, p, slow ? 0 : shiftAt, slow ? CN_MS.draw : PART.shift, a[p], z[p], slow ? 'inOutQuad' : 'outExpo', 'shift');
+      if (a[p] !== z[p] && !b.has(key, p)) b.add(key, p, slow ? 0 : roomAt(z.side), slow ? CN_MS.draw : PART.shift, a[p], z[p], slow ? 'inOutQuad' : 'outExpo', 'shift');
     }
   }
 
@@ -436,5 +452,7 @@ export function choreographConstructed(prev: SceneState, step: CnStep, next: Sce
   for (const p of ['gold', 'maxGold'] as const) if (prev[p] !== next[p]) b.add('', p, quiet ? 0 : at, 0, prev[p], next[p], 'step', 'stat');
 
   const settled = settle(b, Math.max(own, afterDraw, knocked));
-  return { kind, prev, next, tracks: settled.tracks, impact, duration: settled.duration, carry: [] };
+  // The arrow, from the card on the table (as it lands) or the hero who played it.
+  const aim = impact === null ? null : aimOf(frame, prev, next, landed ?? 0, impact);
+  return { kind, prev, next, tracks: settled.tracks, impact, duration: settled.duration, carry: [], ...(aim && { aim }) };
 }
