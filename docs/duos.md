@@ -13,14 +13,26 @@ This page updates the description of friendly rows in [scene.md](scene.md) and a
 | A Duos HPR5 with an explicit pass or receipt in the tavern | The direction, the card when visible in our hand, and the recorded hand and gold changes. This also works in a file with no partner combat view. |
 
 The Companion recorder identifies the partner in combat by the friendly hero change and the Duos team. The
-recorded partner row belongs to that fight. The replay has no partner tavern, hand, hero, hero power or list of
-actions away from the table. The local hero, hand and trinkets remain local when inspecting the other row.
+recorded partner row belongs to that fight. The replay has no partner tavern, hand, hero power or list of
+actions away from the table; the partner's hero is known by its card id alone ("The end of the game" below). The local hero, hand and trinkets remain local when inspecting the other row.
 The opponent is the one shown in the file. The viewer never constructs a second opponent from the lobby.
 
 Older versions of Companion's `ReplayUpload.WithoutPartner` removed side P, changes to its entities and moves
 involving them before writing HPR4. An upload with that information removed stays local-only. The site needs
 to supply the sanitized HPR5 text in the usual replay response to show the partner board and transfers.
 No additional API request or private log is required.
+
+## The end of the game
+
+`R place` is the team's place (1-4). The end screen is the client's Duos frame of it: the two crowns for 1st, the
+laurels for 2nd, the bitten bagels for 3rd and 4th, with the pack's words of the place («2-е место!», "2nd Place!").
+Since 2026-12-21 Companion writes the line for the Duos games whose log has no `PLAYSTATE` too, after the `f` of the
+last combat; a file without it ends on its last step, as before.
+
+Our hero stands on the right of the frame, the partner's on the left: the header's `summary.partnerHeroCardId`, the card
+id of the partner's leaderboard row. Its picture is loaded ahead with the step's others; it is no card under the cursor.
+A file without the field, or with one that is no card id, shows the partner glyph in its place. No name or BattleTag is
+read or shown.
 
 ## Card transfers
 

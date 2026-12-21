@@ -55,6 +55,11 @@ for a Constructed file: `true` when its events carry the tags of a minion's slee
 then does `CnPlayer.spell` hold `{ power, double, healDouble }` (else null: the scene sums the Spell Damage of the
 side's minions from card data) and a hand card `script1` / `script2` (a card's progress, the `{0}` of its text).
 
+Also typed, for the end screen (Hearthpulse, since 2026-12-21): `arena`, an Arena run's score before and after the game
+(`winsBefore`, `lossesBefore`, `winsAfter`, `lossesAfter`: 0-12 wins, 0-5 losses, at most one more in all, the rule of the
+app's import), and `partnerHeroCardId`, the Duos partner's hero (a card id). A value of another form is left out, not the
+file.
+
 ## Constructed (P4r)
 
 ```ts
