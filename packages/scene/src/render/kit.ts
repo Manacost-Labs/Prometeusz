@@ -41,7 +41,7 @@ export interface Template {
    * rather than to the actor: the damage splats, which grow about it.
    */
   root?: THREE.Matrix4;
-  /** The `UberText` a spell writes its number with (the damage splat's), relative to the spell's root. */
+  /** The `UberText` a spell writes its number with (the damage splat's), relative to the spell's root; a secret's "?". */
   label?: UberLabel;
   /**
    * A hand card's curved strip the name is rendered onto (`NameUberText`'s `RenderToTexture` mesh, off in the prefab):
