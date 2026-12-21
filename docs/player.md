@@ -380,8 +380,9 @@ heroes out) and «Шаг N / M · <the step's action>».
 
 On a touch screen every round control of the panel is a 44 px target (play 52; the narrow row's columns shrink
 together below 390 px). A short window (≤ 440 px high: a phone on its side) gives the board the height: the rights
-line takes one line, and from 800 px wide the controls, the turn and the step share one row under the timeline (the
-speed is one button, the turn's arrows and the volume slider hide; on a touch screen the shortcuts button too).
+line is set smaller and tighter (whole, never cut), and from 800 px wide the controls, the turn and the step share
+one row under the timeline (the speed is one button, the turn's arrows and the volume slider hide; on a touch screen
+the shortcuts button too).
 
 Sound (when the pack has a `sounds` section, docs/assets.md "Sounds"; otherwise the panel has no sound controls): a
 toggle (`hp-sound`, volume icon) and a volume slider (`hp-volume`, 0..1 by 0.05) beside the step marks. **Muted on the

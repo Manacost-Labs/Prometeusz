@@ -1666,13 +1666,11 @@ html[data-hp-embed="app"] .hp-progress {
 /* A short window (a phone on its side): the board gets the height. The rights line takes one line (its full text is
    its tooltip); from 800 px wide the controls, the turn and the step share one row under the timeline. */
 @media (max-height: 440px) {
+  /* Smaller and tighter, never cut: the rights holder's line is read whole. */
   html:not([data-hp-embed="app"]) .hp-player:not([data-mode="narrow"]) .hp-footer {
     padding: 3px 16px 4px;
     font-size: 11px;
-    line-height: 14px;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
+    line-height: 13px;
   }
 
   html:not([data-hp-embed="app"]) .hp-player:not([data-mode="narrow"]) .hp-panel {

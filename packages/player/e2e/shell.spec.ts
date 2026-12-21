@@ -293,12 +293,13 @@ test.describe('a phone on its side', () => {
 
     const canvas = await page.locator('.hp-canvas').boundingBox();
     expect(canvas?.height).toBeGreaterThanOrEqual(250);
-    // Nothing below the window; the panel's row fits (the rights line ends in an ellipsis by design).
+    // Nothing below the window or cut short: the panel's row fits, the rights holder's line is whole.
     const clipped = await page.evaluate(() => [...document.querySelectorAll<HTMLElement>('.hp-panel, .hp-footer')]
       .filter(el => el.getBoundingClientRect().bottom > innerHeight + 1
-        || (el.classList.contains('hp-panel') && el.scrollWidth > el.clientWidth + 1))
+        || el.scrollWidth > el.clientWidth + 1
+        || (el.classList.contains('hp-footer') && el.scrollHeight > el.clientHeight + 1))
       .map(el => el.className));
     expect(clipped).toEqual([]);
-    await expect(page.locator('.hp-footer')).toHaveCSS('white-space', 'nowrap');
+    await expect(page.locator('.hp-footer')).toHaveCSS('white-space', 'normal');
   });
 });
