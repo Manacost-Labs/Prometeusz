@@ -14,7 +14,7 @@ import { KEYS } from '../screens/objects.ts';
 import { boardAmbient, economical, TableLight } from './lighting.ts';
 import { drawPartners, drawStepMarks } from './marks-draw.ts';
 import { actorFx, makeMaterial, resetLighting, shared, type SceneMaterial } from './materials.ts';
-import { renderRatio, setAnisotropy } from './quality.ts';
+import { applyAnisotropyQuality, detectRenderer, isLowQuality, isSoftwareRenderer, renderRatio, setAnisotropy, type RenderQuality } from './quality.ts';
 
 /** Stage colour around the 16:9 frame (design.md `--hp-stage`). */
 const STAGE = 0x140d08;
@@ -267,6 +267,10 @@ export class SceneView {
   private readonly camera: THREE.PerspectiveCamera;
   private readonly boards: { tavern: THREE.Group; combat: THREE.Group; standard: THREE.Group };
   readonly compactGpu: boolean;
+  readonly softwareRenderer: boolean;
+  private quality: RenderQuality;
+  private low: boolean;
+  private lastResize: { w: number; h: number; dpr: number } | null = null;
   private readonly tableLight: TableLight | null;
   private readonly ambient: Record<'combat' | 'tavern', THREE.Vector3 | null>;
   private appearance: Appearance | undefined;
@@ -298,24 +302,28 @@ export class SceneView {
   /** Gold and max gold last written to the label and the coins. */
   private shown = NaN;
 
-  constructor(canvas: HTMLCanvasElement, ctx: ActorContext) {
+  constructor(canvas: HTMLCanvasElement, ctx: ActorContext, quality: RenderQuality = 'auto') {
     this.ctx = ctx;
+    this.quality = quality;
     // The canvas can grow to the screen (a full window, full screen): the larger of the two decides (review P4g m5).
     const win = canvas.ownerDocument.defaultView;
     const cssWidth = Math.max(canvas.clientWidth || Number.parseFloat(canvas.style.width) || 0, win?.screen.width ?? 0);
     const cssHeight = Math.max(canvas.clientHeight || Number.parseFloat(canvas.style.height) || 0, win?.screen.height ?? 0);
     // Hardware hints are available before creating the context. The texture limit arrives only afterwards.
     const compact = economical(win?.navigator ?? {}, Infinity);
-    const antialias = msaaFor(cssWidth, cssHeight, win?.devicePixelRatio ?? 1, compact);
+    const antialias = quality !== 'low' && msaaFor(cssWidth, cssHeight, win?.devicePixelRatio ?? 1, compact);
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias, alpha: false });
     // The client renders in gamma space: no colour conversions (research-3d.md section 6).
     this.renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
     this.renderer.setClearColor(STAGE, 1);
     this.renderer.autoClear = false;
-    setAnisotropy(this.renderer.capabilities.getMaxAnisotropy());
+    this.softwareRenderer = isSoftwareRenderer(detectRenderer(this.renderer.getContext()));
+    this.low = isLowQuality(quality, this.softwareRenderer);
+    shared.simple.value = this.low ? 1 : 0;
+    setAnisotropy(this.renderer.capabilities.getMaxAnisotropy(), this.low);
     this.root.scale.set(1, 1, -1);
     this.scene.add(this.root);
-    this.compactGpu = economical(win?.navigator ?? {}, this.renderer.capabilities.maxTextureSize);
+    this.compactGpu = this.softwareRenderer || economical(win?.navigator ?? {}, this.renderer.capabilities.maxTextureSize);
     const tables = ctx.kit.section?.boards;
     this.ambient = { tavern: boardAmbient(tables?.tavern), combat: boardAmbient(tables?.combat) };
     this.tableLight = ctx.kit.templates['std:board'] ? null : new TableLight(this.compactGpu, ctx.lightSource, ctx.kit);
@@ -486,7 +494,7 @@ export class SceneView {
     this.boards.combat.visible = true;
     this.boards.standard.visible = true;
     for (const m of this.plates) m.visible = true;
-    this.glow.visible = true;
+    this.glow.visible = !this.low;
     this.setCoins(1, 1);
     // A frame of all of it off screen after each compile: the first draw of a program (three checks its link then,
     // waiting for the driver) and of the combat table and the particles happens now, not in a step (P4g: the opaque
@@ -502,7 +510,7 @@ export class SceneView {
     // A fading actor's opaque materials turn transparent, another program variant in three.js: compile those too.
     for (const [i, a] of this.warm.entries()) a.apply({ ...(this.probed[i] as Obj), alpha: 0.5 });
     await this.renderer.compileAsync(this.scene, this.camera);
-    this.crossfade.warm(this.renderer, off);
+    if (!this.low) this.crossfade.warm(this.renderer, off);
     drawOff();
     off.dispose();
     this.probes.visible = false;
@@ -512,13 +520,45 @@ export class SceneView {
     this.setCoins(0, 0);
   }
 
+  /** True when low-quality rendering is active (selected by viewer or auto-enabled on a software renderer). */
+  get lowQuality(): boolean {
+    return this.low;
+  }
+
+  /** Switches the rendering quality tier at runtime: resolution, anisotropy, shadows, glow and simplified materials. */
+  setQuality(quality: RenderQuality): void {
+    const nextLow = isLowQuality(quality, this.softwareRenderer);
+    const changed = quality !== this.quality || nextLow !== this.low;
+    this.quality = quality;
+    this.low = nextLow;
+    shared.simple.value = nextLow ? 1 : 0;
+    const aniso = applyAnisotropyQuality(nextLow);
+    this.scene.traverse((ob) => {
+      if (!(ob instanceof THREE.Mesh)) return;
+      const list: THREE.Material[] = Array.isArray(ob.material) ? (ob.material as THREE.Material[]) : [ob.material as THREE.Material];
+      for (const m of list) {
+        if (!(m instanceof THREE.ShaderMaterial)) continue;
+        for (const u of Object.values(m.uniforms)) {
+          if (u.value instanceof THREE.Texture && u.value.anisotropy !== aniso) {
+            u.value.anisotropy = aniso;
+            u.value.needsUpdate = true;
+          }
+        }
+      }
+    });
+    if (changed && this.lastResize) {
+      this.resize(this.lastResize.w, this.lastResize.h, this.lastResize.dpr);
+    }
+  }
+
   resize(cssWidth: number, cssHeight: number, dpr: number): void {
-    const r = renderRatio(cssWidth, cssHeight, dpr, this.compactGpu);
+    this.lastResize = { w: cssWidth, h: cssHeight, dpr };
+    const r = renderRatio(cssWidth, cssHeight, dpr, this.compactGpu, this.low ? 'low' : this.quality);
     this.renderer.setPixelRatio(r);
     this.renderer.setSize(Math.max(1, Math.round(cssWidth)), Math.max(1, Math.round(cssHeight)), false);
     this.renderer.getDrawingBufferSize(this.size);
     this.viewport = fit(this.size.x, this.size.y);
-    this.crossfade.size(this.viewport.w / r, this.viewport.h / r, this.viewport);
+    if (!this.low) this.crossfade.size(this.viewport.w / r, this.viewport.h / r, this.viewport);
   }
 
   /**
@@ -529,8 +569,9 @@ export class SceneView {
    */
   draw(state: SceneState, time: number, marks: readonly Mark[], marksAlpha: number, fade = 0, over: Obj | null = null, turning = false): void {
     shared.time.value = time;
+    shared.simple.value = this.low ? 1 : 0;
     if (state.board !== this.drawnBoard) {
-      if (fade > 0 && this.drawnBoard !== '') this.crossfade.capture(this.renderer, this.scene, this.camera);
+      if (!this.low && fade > 0 && this.drawnBoard !== '') this.crossfade.capture(this.renderer, this.scene, this.camera);
       this.drawnBoard = state.board;
     }
     const preset = this.appearance?.boardId;
@@ -546,10 +587,10 @@ export class SceneView {
     this.boards.combat.visible = board === 'combat';
     this.boards.standard.visible = state.board === 'standard';
     const ambient = board === 'standard' ? null : face?.ambient ?? this.ambient[board];
-    if (this.tableLight) this.tableLight.update(state, ambient, this.appearance?.lighting ?? 'off');
+    if (this.tableLight) this.tableLight.update(state, ambient, this.appearance?.lighting ?? 'off', this.low);
     else resetLighting();
     for (const m of this.plates) m.visible = plateShown(m.userData.socket, state);
-    this.glow.visible = state.glow > 0.001;
+    this.glow.visible = !this.low && state.glow > 0.001;
     this.glowFx.fade.value = state.glow * GLOW_LEVEL;
     const seen = this.seen;
     seen.clear();
@@ -587,7 +628,7 @@ export class SceneView {
     const pr = renderer.getPixelRatio();
     renderer.getDrawingBufferSize(this.size);
     renderer.setScissorTest(false);
-    this.before?.(renderer);
+    if (!this.low) this.before?.(renderer);
     renderer.setViewport(0, 0, this.size.x / pr, this.size.y / pr);
     renderer.clear();
     const vp = this.viewport;
@@ -595,9 +636,13 @@ export class SceneView {
     renderer.setScissor(vp.x / pr, vp.y / pr, vp.w / pr, vp.h / pr);
     renderer.setScissorTest(true);
     renderer.render(this.scene, this.camera);
-    if (turning) this.crossfade.keep(renderer);
-    else this.crossfade.kept = false;
-    this.crossfade.overlay(renderer, fade);
+    if (!this.low) {
+      if (turning) this.crossfade.keep(renderer);
+      else this.crossfade.kept = false;
+      this.crossfade.overlay(renderer, fade);
+    } else {
+      this.crossfade.kept = false;
+    }
     if (this.marks.draw(marks, marksAlpha, state, vp, this.ctx.partnerWord)) renderer.render(this.marks.scene, this.marks.camera);
     renderer.setScissorTest(false);
   }

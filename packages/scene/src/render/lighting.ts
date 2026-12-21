@@ -142,9 +142,9 @@ export class TableLight {
     return -1;
   }
 
-  update(state: SceneState, ambient: THREE.Vector3 | null, mode: Lighting): void {
+  update(state: SceneState, ambient: THREE.Vector3 | null, mode: Lighting, lowQuality = false): void {
     const active = state.board !== 'standard' && mode !== 'off';
-    this.full = active && (mode === 'full' || (mode === 'auto' && !this.compact));
+    this.full = !lowQuality && active && (mode === 'full' || (mode === 'auto' && !this.compact));
     const dir = active ? this.direction : this.fallbackDirection;
     shared.lightDir.value.set(-dir.x, -dir.y, dir.z);
     shared.lightCol.value.copy(active ? this.color : this.fallbackColor);

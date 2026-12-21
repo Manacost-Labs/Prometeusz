@@ -28,7 +28,7 @@ import { canvasDigits, Digits, parseFnt, type BmFont } from './render/numbers.ts
 import { Playback } from './playback.ts';
 import { Pacer } from './pacer.ts';
 import { SceneView } from './render/view.ts';
-import { anisotropy } from './render/quality.ts';
+import { anisotropy, type RenderQuality } from './render/quality.ts';
 import { emptyState, frameContexts, probes, snapshot, type CardBook, type FrameContext } from './snapshot.ts';
 import { TextureCache } from './textures.ts';
 import { CardTextures, FixedTextures, imageBitmapsWork, refusingBareArt, validCardId } from './assets.ts';
@@ -56,6 +56,8 @@ export interface SceneOptions {
   lang: 'ru' | 'en';
   reducedMotion: boolean;
   marks: boolean;
+  /** Rendering quality tier (`auto` enables low quality on software renderers like SwiftShader). */
+  quality?: RenderQuality;
   /**
    * The pack's cards.json as the player loaded it: the scene does not fetch it again. `null`: the player could not
    * load it; the scene does not try either and draws without card names (stand-ins without a name). Absent: the scene
@@ -118,6 +120,12 @@ export interface ReplayScene {
    * card out. Absent: false.
    */
   readonly endScreen?: boolean;
+  /** Whether low-quality rendering is currently active (selected by viewer or auto-enabled on software graphics). */
+  readonly lowQuality?: boolean;
+  /** True when WebGL runs on a CPU software renderer (e.g. SwiftShader). */
+  readonly softwareRenderer?: boolean;
+  /** Switch rendering quality tier at runtime (pixel ratio, shadows, glow, particles, simplified materials). */
+  setQuality?(quality: RenderQuality): void;
   resize(cssWidth: number, cssHeight: number, dpr: number): void;
   on(event: SceneEvent, cb: (detail: string) => void): () => void;
   dispose(): void;
@@ -645,12 +653,12 @@ export function supportsWebGL2(doc: Document): boolean {
 }
 
 export function createScene(canvas: HTMLCanvasElement, o: SceneOptions): Promise<ReplayScene> {
-  return createSceneWith(canvas, o, { kit: loadKit, view: (c, ctx) => new SceneView(c, ctx) });
+  return createSceneWith(canvas, o, { kit: loadKit, view: (c, ctx) => new SceneView(c, ctx, o.quality) });
 }
 
 /** What `createSceneWith` needs of the view: the parts of `SceneView` the scene calls. */
 export type SceneViewPart = Pick<SceneView, 'warmUp' | 'resize' | 'draw' | 'frameBox' | 'screenOf' | 'dispose'>
-  & Partial<Pick<SceneView, 'add' | 'prepare' | 'dropAhead' | 'probe' | 'before' | 'setAppearance' | 'compactGpu'>> & {
+  & Partial<Pick<SceneView, 'add' | 'prepare' | 'dropAhead' | 'probe' | 'before' | 'setAppearance' | 'compactGpu' | 'lowQuality' | 'softwareRenderer' | 'setQuality'>> & {
   renderer: Pick<SceneView['renderer'], 'initTexture'> & { info: { programs?: unknown[] | null } };
 };
 
@@ -1048,17 +1056,24 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
         emit('missing-art', 'particles: not loaded in time');
       });
     }
+    const isLowStart = view.lowQuality === true;
+    let fxWarmed = false;
     if (fx && view.add) {
       // Their batches are in the graph for the compile below: no program links while a step plays.
       view.add(fx.group);
-      fx.warm();
+      if (!isLowStart) {
+        fx.warm();
+        fxWarmed = true;
+      } else {
+        fx.group.visible = false;
+      }
       // The effects' render textures (the frost nova's wipe) before each frame.
       const effects = fx;
       if ('before' in view) view.before = (r) => { effects.prerender(r); };
     }
     steps.stars = fx?.defs.has('end.round.hero') ?? false;
     await view.warmUp(warmProbes);
-    fx?.showAll(false);
+    if (fxWarmed) fx?.showAll(false);
     if (steps instanceof StepScenes) fx?.bind(steps);
     else if (std && steps instanceof ConstructedScenes) {
       const cn = steps;
@@ -1189,12 +1204,13 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
   };
 
   /** The textures step `i` draws: its table and objects, and played, the step before's and the particles'. */
+  const isLow = (): boolean => view.lowQuality === true;
   const stepTextures = (i: number, played: boolean, focus?: DuosSide): string[] => {
     const names = stateGroups(steps.snapshot(i, focus), new Set<string>());
     if (played) {
       // On a switch the pre-impact row can be different from the previous step's default view.
       stateGroups(steps instanceof StepScenes && steps.duos ? steps.timeline(i).prev : steps.snapshot(i - 1), names);
-      if (fx) names.add(FX_GROUP);
+      if (fx && !isLow()) names.add(FX_GROUP);
     }
     return keysOf(names);
   };
@@ -1281,6 +1297,7 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
   };
   const draw = (now: number): void => {
     const reduced = playback.reducedMotion;
+    const low = isLow();
     if (appearance) {
       const current = bgReplay?.steps[playback.step]?.frame;
       const combat = playback.state.board === 'combat';
@@ -1290,7 +1307,10 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
       // An in-flight step may be interpolating a copy created before the user changed the bartender.
       if (playback.state.objects.bob) playback.state.objects.bob.cardId = appearance.bartenderId;
     }
-    fx?.draw(reduced || fxOff ? null : playback.fxClock ?? fxAt, playback.state.board, playback.speed >= 4);
+    if (fx) {
+      fx.group.visible = !low;
+      fx.draw(reduced || low || fxOff ? null : playback.fxClock ?? fxAt, playback.state.board, playback.speed >= 4);
+    }
     const playing = reduced ? null : playback.playing;
     const turn = playing ? boardTurnAt(playing.tl) : null;
     if (seekTurn && !playing) view.draw(seekTurn.before, pacer.time, [], 0, 0, null, true);
@@ -1302,14 +1322,15 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
     const shown = onScreen && pageShown;
     const changed = playback.tick(now, shown);
     const reduced = playback.reducedMotion;
+    const idleReduced = reduced || (isLow() && !playback.animating);
     // Marks fading in and the hero card coming or going draw every frame.
     if (handHover && (handHover.pointer || handHover.pose)) {
       handHover.update(playback.state, view.frameBox(), now, reduced, !playback.animating);
     }
     const moving = cardFading || handHover?.moving === true || (marksOn && !playback.animating && playback.marksAlpha(marksOn) < 1);
-    const drawn = shown && pacer.frame(now, { animating: playback.animating, dirty: changed || moving, reduced });
+    const drawn = shown && pacer.frame(now, { animating: playback.animating, dirty: changed || moving, reduced: idleReduced });
     // The next frame is asked for first: a draw that throws does not stop a playing step.
-    if (playback.animating || uploads.length > 0 || (shown && (moving || pacer.live(now, reduced)))) wake();
+    if (playback.animating || uploads.length > 0 || (shown && (moving || pacer.live(now, idleReduced)))) wake();
     if (drawn) {
       playback.dirty = false;
       draw(now);
@@ -1377,8 +1398,8 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
   }
   preload(0);
   idle(() => {
-    // Keep tables and previews ready for seeking. Reduced motion never draws the particles.
-    const warm = playback.reducedMotion ? [...groups.keys()].filter(n => n !== FX_GROUP) : groups.keys();
+    // Keep tables and previews ready for seeking. Reduced motion and low quality never draw the particles.
+    const warm = playback.reducedMotion || isLow() ? [...groups.keys()].filter(n => n !== FX_GROUP) : groups.keys();
     void fixed.load(keysOf(warm));
   });
   // The outline's silhouettes the warm-up left empty (review P4l m3): after the first frame, not before it.
@@ -1392,7 +1413,7 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
     // Under reduced motion no step animates and no particles draw.
     if (playback.reducedMotion) return;
     const effects = fx;
-    if (effects) idle(() => { effects.prepare(at); });
+    if (effects && !isLow()) idle(() => { effects.prepare(at); });
     if (!view.prepare) return;
     const current = steps.snapshot(at).objects;
     const next = at + 1 < steps.count ? steps.snapshot(at + 1).objects : {};
@@ -1533,6 +1554,20 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
     setReducedMotion(on) {
       if (playback.reducedMotion && !on && fx) void fixed.load(keysOf([FX_GROUP]));
       playback.setReducedMotion(on);
+      stir();
+    },
+    get lowQuality() {
+      return isLow();
+    },
+    softwareRenderer: view.softwareRenderer === true,
+    setQuality(quality) {
+      const wasLow = isLow();
+      view.setQuality?.(quality);
+      const nowLow = isLow();
+      if (wasLow && !nowLow && fx) {
+        fx.group.visible = true;
+        if (!playback.reducedMotion) void fixed.load(keysOf([FX_GROUP]));
+      }
       stir();
     },
     resize(w, h, dpr) {
