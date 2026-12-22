@@ -173,6 +173,10 @@ export const PRELOAD_STEPS = 3;
 const FX_GROUP = 'fx';
 /** A step waits this long at most (ms) for its tables', screens' and particles' textures, as the first step does. */
 export const SHOW_WAIT_MS = 2500;
+/** A step not played on from another waits this long at most (ms) for the first draws of what it shows. */
+export const PRIME_WAIT_MS = 300;
+/** The steps ahead whose looks are drawn first before the others'. */
+const PRIME_AHEAD = 3;
 /** A drag along the timeline rests this long (ms) before the steps ahead of it are asked for (R6 finding 6). */
 export const SCRUB_REST_MS = 150;
 /** Card textures kept at most (AC14). */
@@ -395,9 +399,10 @@ export function sceneSteps(replay: AnyReplay, cards?: CardBook, std?: StdLook): 
  * The actor templates the replay's frames draw (review P2d m6): the scene downloads only their meshes. Each frame's
  * snapshot goes through `templatesOf`; what only a step's animation shows comes with what it shows on: a splat and a
  * summon's glow with any minion or hero; deathrattle, a battlecry's glow and a legendary's dragon with any minion (the card
- * data say them, which load beside the meshes), the coins with any gold.
+ * data say them, which load beside the meshes), the coins with any gold. `groups` takes what the frames draw as
+ * `stateGroups` names it.
  */
-export function neededTemplates(replay: AnyReplay, std?: StdLook): Set<TemplateName> {
+export function neededTemplates(replay: AnyReplay, std?: StdLook, groups = new Set<string>()): Set<TemplateName> {
   const want = new Set<TemplateName>();
   if (isConstructed(replay)) {
     const steps = new ConstructedScenes(replay, undefined, std);
@@ -407,6 +412,7 @@ export function neededTemplates(replay: AnyReplay, std?: StdLook): Set<TemplateN
       for (const o of stdProbes(hasCorpses(replay))) for (const n of stdTemplatesOf(o)) want.add(n);
     }
     for (let i = 0; i < steps.count; i++) {
+      stateGroups(steps.snapshot(i), groups);
       for (const o of Object.values(steps.snapshot(i).objects)) {
         for (const n of std ? stdTemplatesOf(o) : templatesOf(o)) want.add(n);
         if (o.kind === 'minion') want.add('summonGlow').add('deathrattle').add('splat').add('battlecry');
@@ -421,6 +427,7 @@ export function neededTemplates(replay: AnyReplay, std?: StdLook): Set<TemplateN
   const duos = isDuos(replay);
   const contexts = frameContexts(replay.steps, undefined, duos, [], false, [], false, drawnPrices(replay));
   const include = (snap: SceneState): void => {
+    stateGroups(snap, groups);
     for (const key in snap.objects) {
       const o = snap.objects[key] as Obj;
       for (const n of templatesOf(o)) want.add(n);
@@ -780,7 +787,7 @@ export function createScene(canvas: HTMLCanvasElement, o: SceneOptions): Promise
 
 /** What `createSceneWith` needs of the view: the parts of `SceneView` the scene calls. */
 export type SceneViewPart = Pick<SceneView, 'warmUp' | 'resize' | 'draw' | 'frameBox' | 'screenOf' | 'dispose'>
-  & Partial<Pick<SceneView, 'add' | 'pixels' | 'prepare' | 'dropAhead' | 'probe' | 'before' | 'setAppearance' | 'moment' | 'compactGpu' | 'lowQuality' | 'softwareRenderer' | 'setQuality'>> & {
+  & Partial<Pick<SceneView, 'add' | 'pixels' | 'prepare' | 'dropAhead' | 'probe' | 'plan' | 'order' | 'unprimed' | 'prime' | 'before' | 'setAppearance' | 'moment' | 'compactGpu' | 'lowQuality' | 'softwareRenderer' | 'setQuality'>> & {
   renderer: Pick<SceneView['renderer'], 'initTexture'> & { info: { programs?: unknown[] | null } };
 };
 
@@ -885,7 +892,9 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
   // soon as the section is read (P4g), their textures with their group.
   let sectionRead: (section: SecScene | null) => void = () => undefined;
   const section = new Promise<SecScene | null>((r) => { sectionRead = r; });
-  const templates = neededTemplates(o.replay, stdWanted);
+  // The texture groups the game's steps draw: the looks to draw first ahead of them (`SceneView.plan`).
+  const looksWanted = new Set<string>([textureGroup({ kind: 'screen', key: KEYS.preview })]);
+  const templates = neededTemplates(o.replay, stdWanted, looksWanted);
   const kitLoad = deps.kit(pack.scene, pack.models, pack.base, templates,
     sectionRead, o.sectionReads, (ref) => { if (!released) fixed.get(ref.url, ref.clamp, true); });
   kitLoad.then((k) => { sectionRead(k.section ?? null); }, () => { sectionRead(null); });
@@ -1214,7 +1223,7 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
     steps = sceneSteps(o.replay, book, std);
     // The view registered the board earlier. Ask for its pictures while the particles come.
     if (steps.count > 0) void fixed.load(keysOf([boardGroup(steps.snapshot(0).board)]));
-    // On P2l's table its own actors are warmed up, with the minions and the screens of a Discover.
+    // On P2l's table its own actors are the probes, with the minions and the screens of a Discover.
     const warmProbes = std ? [...probes().filter((p) => p.kind === 'minion' || p.kind === 'screen'), ...stdProbes(isConstructed(o.replay) && hasCorpses(o.replay))] : probes(!isConstructed(o.replay) && drawnPrices(o.replay).length > 0);
     // The first step's own actors: its card art and word pictures are asked for now, not in its first frame.
     if (steps.count > 0) for (const ob of Object.values(steps.snapshot(0).objects)) view.prepare?.(ob);
@@ -1224,7 +1233,8 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
       view.probe?.(warmProbes);
       probe = () => undefined;
     };
-    if (!o.reducedMotion || !view.prepare) probe();
+    if (!view.prepare) probe();
+    const firstBoard = steps.snapshot(0).board;
     const isLowStart = view.lowQuality === true;
     const attachFx = (loadedFx: SceneFx): void => {
       fx = loadedFx;
@@ -1255,7 +1265,7 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
         }
         attachFx(f);
       });
-      await view.warmUp(warmProbes, o.reducedMotion);
+      await view.warmUp(firstBoard, o.reducedMotion);
     } else {
       let late: ReturnType<typeof setTimeout> | undefined;
       fx = await Promise.race([fxLoad, new Promise<null>((r) => { late = setTimeout(() => { r(null); }, FX_WAIT_MS); })]);
@@ -1269,17 +1279,14 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
         });
       }
       if (fx && view.add) {
-        // Their batches are in the graph for the compile below: no program links while a step plays.
         view.add(fx.group);
-        if (!o.reducedMotion) fx.warm();
         // The effects' render textures (the frost nova's wipe) before each frame.
         const effects = fx;
         if ('before' in view) view.before = (r) => { effects.prerender(r); };
       }
       steps.stars = fx?.defs.has('end.round.hero') ?? false;
       if (fx && steps instanceof StepScenes) steps.strikes = fx.strikes;
-      await view.warmUp(warmProbes, o.reducedMotion);
-      fx?.showAll(false);
+      await view.warmUp(firstBoard, o.reducedMotion);
       if (steps instanceof StepScenes) fx?.bind(steps);
       else if (std && steps instanceof ConstructedScenes) {
         const cn = steps;
@@ -1342,6 +1349,67 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
   let pageShown = true;
   // Set with the frame loop: asks for a frame when none is coming (the loop stops while nothing changes).
   let wake = (): void => undefined;
+  // The first draws of what the steps to come show (`render/first-draws.ts`): found in idle time after the first frame,
+  // drawn a few a frame behind the table. Under reduced motion no step plays and none are made.
+  let priming = false;
+  let planned = false;
+  let primedLow = false;
+  /** A step waits for the looks under these tags. */
+  let primeWait: { tags: ReadonlySet<string>; done: () => void } | null = null;
+  const cold = (): boolean => priming && !playback.reducedMotion && view.unprimed?.() === true;
+  const drawsOf = (i: number): Set<string> => {
+    const out = new Set<string>();
+    if (i < 0 || i >= steps.count) return out;
+    stateGroups(steps.snapshot(i), out);
+    if (!isLow()) fx?.tagsOf(i, out);
+    return out;
+  };
+  const orderLooks = (at: number): void => {
+    if (!cold()) return;
+    const near = Array.from({ length: PRIME_AHEAD + 1 }, (_, k) => drawsOf(at + k));
+    view.order?.((tag) => {
+      const k = near.findIndex((tags) => tags.has(tag));
+      return k >= 0 ? k : tag === '' ? near.length : near.length + 1;
+    });
+  };
+  const planLooks = (): void => {
+    if (!view.plan || playback.reducedMotion || (priming && !(primedLow && !isLow()))) return;
+    priming = true;
+    primedLow = isLow();
+    planned = false;
+    const slices = view.plan(looksWanted, fx && !isLow() ? fx.looks() : []);
+    const run = (deadline?: IdleDeadline): void => {
+      do {
+        if (slices.next().done === true) {
+          planned = true;
+          orderLooks(playback.step);
+          wake();
+          return;
+        }
+      } while ((deadline?.timeRemaining() ?? 0) > 2);
+      wake();
+      idle(run);
+    };
+    idle(run);
+  };
+  /** The frame's share of the first draws; a step that waits for its own goes on once they are done. */
+  const prime = (): void => {
+    // A playing step has them only while no effect is on the table.
+    if (!playback.animating || (fx?.now.count ?? 0) === 0) view.prime?.(primeWait ? 'wait' : playback.animating ? 'play' : 'still');
+    if (primeWait && view.unprimed?.(primeWait.tags) !== true) primeWait.done();
+  };
+  /** Resolves once the looks under `tags` are drawn, `PRIME_WAIT_MS` at most, and when the scene goes. */
+  const primed = (tags: ReadonlySet<string>): Promise<void> => new Promise((resolve) => {
+    primeWait?.done();
+    const wait = { tags, done: () => {
+      clearTimeout(timer);
+      if (primeWait === wait) primeWait = null;
+      resolve();
+    } };
+    const timer = setTimeout(wait.done, PRIME_WAIT_MS);
+    primeWait = wait;
+    wake();
+  });
   /** A command: something to draw, and the idle effects move again (`CALM_MS`). */
   const stir = (): void => {
     playback.dirty = true;
@@ -1400,6 +1468,7 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
     clearTimeout(preloadTimer);
     waiting?.();
     waiting = null;
+    primeWait?.done();
     seen?.disconnect();
     doc.removeEventListener('visibilitychange', onVisibility);
     canvas.removeEventListener('pointermove', moveHover);
@@ -1556,11 +1625,13 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
       handHover.update(playback.state, view.frameBox(), now, reduced, !playback.animating);
     }
     const moving = cardFading || handHover?.moving === true || (marksOn && !playback.animating && playback.marksAlpha(marksOn) < 1);
-    const drawn = shown && pacer.frame(now, { animating: playback.animating, dirty: changed || moving, reduced: idleReduced });
+    const toPrime = shown && cold();
+    const drawn = shown && pacer.frame(now, { animating: playback.animating, dirty: changed || moving || toPrime, reduced: idleReduced });
     // The next frame is asked for first: a draw that throws does not stop a playing step.
-    if (playback.animating || uploads.length > 0 || (shown && (moving || pacer.live(now, idleReduced)))) wake();
+    if (playback.animating || uploads.length > 0 || (shown && (moving || toPrime || pacer.live(now, idleReduced)))) wake();
     if (drawn) {
       playback.dirty = false;
+      if (toPrime) prime();
       draw(now, !playback.animating && !changed && !moving);
     }
     uploadOne();
@@ -1628,6 +1699,7 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
   idle(() => {
     // Keep tables and previews ready for seeking. Reduced motion and low quality never draw the particles.
     probe();
+    planLooks();
     if (!playback.reducedMotion) {
       void fixed.load(keysOf(isLow() ? [...groups.keys()].filter(n => n !== FX_GROUP) : groups.keys()));
       return;
@@ -1673,11 +1745,13 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
     if (!dragged) {
       preload(at, opts.focus);
       prepareNext(at);
+      if (cold()) idle(() => { orderLooks(at); });
     } else {
       preloadTimer = setTimeout(() => {
         cardTextures.hold(false);
         preload(at, opts.focus);
         prepareNext(at);
+        orderLooks(at);
       }, SCRUB_REST_MS);
     }
     if (!opts.animate) stillAt = now;
@@ -1769,7 +1843,11 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
       waiting = null;
       const at = Math.min(Math.max(Math.trunc(i), 0), steps.count - 1);
       const need = at < 0 ? [] : stepTextures(at, opts.animate && !playback.reducedMotion, opts.focus);
-      if (fixed.loaded(need)) {
+      // A step played right on from another goes on at once: a wait would cut what that one left running.
+      const looks = opts.animate && playback.fxClock === null && cold() ? drawsOf(at) : null;
+      const first = looks && view.unprimed?.(looks) === true ? looks : null;
+      primeWait?.done();
+      if (!first && fixed.loaded(need)) {
         setWaiting(false);
         return start(i, opts);
       }
@@ -1781,7 +1859,7 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
         // At most `SHOW_WAIT_MS`, as the first step: then the step goes on and a picture is drawn once it comes.
         let timer: ReturnType<typeof setTimeout> | undefined;
         const due = new Promise<void>((r) => { timer = setTimeout(r, SHOW_WAIT_MS); });
-        void Promise.race([fixed.load(need), due]).then(() => {
+        void Promise.race([Promise.all([fixed.load(need), first && primed(first)]), due]).then(() => {
           clearTimeout(timer);
           if (waiting !== done || released) return;
           waiting = null;
@@ -1803,6 +1881,7 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
         void fixed.load(keysOf(isLow() ? [...groups.keys()].filter(n => n !== FX_GROUP) : groups.keys()));
       }
       playback.setReducedMotion(on);
+      if (!on) planLooks();
       stir();
     },
     get lowQuality() {
@@ -1817,6 +1896,7 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
         fx.group.visible = true;
         if (!playback.reducedMotion) void fixed.load(keysOf([FX_GROUP]));
       }
+      planLooks();
       stir();
     },
     resize(w, h, dpr, visible = 1) {
@@ -1864,6 +1944,8 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
       draw: () => { draw(performance.now()); },
       // Shader programs linked so far: none may be added while steps play (AC14, the shots' x4 measure).
       programs: () => view.renderer.info.programs?.length ?? 0,
+      // Every look the game can show has had its first draw.
+      primed: () => planned && !cold(),
       // The particles of the last frame (K3b): live, instances, batches, left out by the budget.
       fx: () => (fx ? { ...fx.world.stats } : null),
       // The x4 measure without particles, the baseline of what they cost.

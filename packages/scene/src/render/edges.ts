@@ -85,8 +85,8 @@ export class Edges {
   }
 
   /** The program linked before the first frame. */
-  warm(renderer: THREE.WebGLRenderer): void {
-    renderer.compile(this.scene, this.camera);
+  async warm(renderer: THREE.WebGLRenderer): Promise<void> {
+    await renderer.compileAsync(this.scene, this.camera);
   }
 
   /** The frame just drawn, its edges smoothed. */

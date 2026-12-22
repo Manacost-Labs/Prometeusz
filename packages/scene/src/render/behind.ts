@@ -1,6 +1,7 @@
 // What stands behind an end screen: the table out of focus and nearly without colour, as the client's full-screen effect
 // shows it. The table is drawn and blurred once, in a small picture; the end screen's own parts go over it, sharp.
 import * as THREE from 'three';
+import type { FirstDraws } from './first-draws.ts';
 import type { Viewport } from './view.ts';
 
 /**
@@ -93,15 +94,12 @@ export class Behind {
     this.release();
   }
 
-  /** Its programs linked and drawn once into `off` before the first end screen (as `Crossfade.warm`). */
-  warm(renderer: THREE.WebGLRenderer, off: THREE.WebGLRenderTarget): void {
-    const before = renderer.getRenderTarget();
-    renderer.setRenderTarget(off);
-    for (const m of [this.shrink, this.blur, this.show]) {
-      this.quad.material = m;
-      renderer.render(this.scene, this.camera);
-    }
-    renderer.setRenderTarget(before);
+  /** Its passes, for their first draw before an end screen. */
+  looks(firsts: FirstDraws): void {
+    const quad = this.quad.geometry;
+    firsts.look(quad, this.shrink, '', 'flat');
+    firsts.look(quad, this.blur, '', 'flat');
+    firsts.look(quad, this.show, '');
   }
 
   /** The table just drawn on the canvas becomes the picture, blurred for `amount` (`soft` false: kept sharp). */

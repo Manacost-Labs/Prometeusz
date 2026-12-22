@@ -174,9 +174,9 @@ export class ParticleWorld {
     }
   }
 
-  /** Every batch of the effects for the warm-up: made, shown with no rows, so their program links now. */
-  warm(defs: Iterable<EffectDef>): void {
-    for (const def of defs) def.systems.forEach((_, si) => { this.batch(def, si, 64); });
+  /** The batches of an effect, made now, with no rows: for their first draw ahead of the steps. */
+  warm(def: EffectDef): THREE.Mesh[] {
+    return def.systems.flatMap((_, si) => this.batch(def, si, 64)?.mesh ?? []);
   }
 
   /**
@@ -298,11 +298,6 @@ export class ParticleWorld {
     this.stats.instances = active;
     this.stats.batches = this.batches.length;
     this.stats.dropped = dropped;
-  }
-
-  /** Shows every batch (no rows) for a program compile, or hides them again. */
-  showAll(on: boolean): void {
-    for (const b of this.batches) b.mesh.visible = on;
   }
 
   dispose(): void {

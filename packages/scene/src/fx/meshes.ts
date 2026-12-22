@@ -190,14 +190,6 @@ export class EffectMeshes {
     if (this.off) this.off.active = this.surface >= 0 && this.meshes[this.surface]?.visible === true;
   }
 
-  /** Every mesh shown (the warm-up compiles their programs). */
-  showAll(): void {
-    for (const m of this.meshes) if (m) m.visible = true;
-    // The warm-up's instance: its offscreen meshes in the main group, so the compile links their programs too.
-    if (this.off) for (const m of [...this.off.group.children]) this.group.add(m);
-    this.group.visible = true;
-  }
-
   dispose(): void {
     this.group.removeFromParent();
     for (const m of this.mats) m.dispose();
