@@ -8,7 +8,7 @@ import { CLIENT, PART } from '../timings.ts';
 import { DECK, DECK_SCALE, PLAYED, PLAYED_SCALE, STD } from './layout.ts';
 import { CN_KEYS } from './snapshot.ts';
 import { readLook } from './standard.ts';
-import { CN_MS } from './times.ts';
+import { CN_MS, SOCKET_IN_OPPONENT, SOCKET_TURN_OPPONENT } from './times.ts';
 
 /** Of a Constructed step, which card is which side's (for a drawn card's deck). */
 const sideOf = (o: Obj | undefined): CnSide | null => (o?.side === 'L' || o?.side === 'O' ? o.side : null);
@@ -62,6 +62,20 @@ export function flip(b: Builder, key: string, at: number): void {
   const length = rows[rows.length - 1]?.[0] ?? 0;
   const keys = rows.map(([t, x, y, z, up]) => [t, x, y, z, up - DEITY_FLIP.lift * (used ? t / length : 1 - t / length)]);
   (['tilt', 'rot', 'roll', 'lift'] as const).forEach((p, i) => { keyed(b, key, p, at, keys, i + 1, 'tail'); });
+}
+
+/**
+ * A game's start on P2l's table: a hero falls into its socket from 9.95 over it, down by 0.467 s
+ * (`GameStart_HeroSocketIn_player`, `_opponent`); the last 0.06-0.09 it settles over the next step.
+ */
+export function socketIn(b: Builder, key: string): void {
+  const z = b.after(key) as Obj;
+  const theirs = z.side === 'O';
+  const way: readonly (readonly number[])[] = theirs ? SOCKET_IN_OPPONENT : CLIENT.socketIn;
+  const turn: readonly (readonly number[])[] = theirs ? SOCKET_TURN_OPPONENT : CLIENT.socketInTurn.map(([ms, x, r]) => [ms, x, 0, r]);
+  b.add(key, 'alpha', 0, 0, 0, z.alpha, 'step', 'appear');
+  (['x', 'lift', 'z'] as const).forEach((p, i) => { keyed(b, key, p, 0, way.map((row) => [row[0] ?? 0, z[p] + (row[i + 1] ?? 0)]), 1, 'tail'); });
+  (['tilt', 'rot', 'roll'] as const).forEach((p, i) => { keyed(b, key, p, 0, turn, i + 1, 'tail'); });
 }
 
 /** The large card of a play: in, held, out; its card set at once. Returns when it starts going out. */

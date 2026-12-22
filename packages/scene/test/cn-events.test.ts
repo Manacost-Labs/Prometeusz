@@ -391,3 +391,21 @@ describe('what leaves the table (rows 19, 40, 104, 105) and the rows closing up 
     expect(sceneAt(tl, tl.duration)).toEqual(tl.next);
   });
 });
+
+describe('the start of a game (row 21)', () => {
+  it.each([['c1', 9.967, 30.6], ['c3', 9.938, 26.3]] as const)('%s falls into its socket by 0.467 s and settles over the next step', (key, height, lean) => {
+    const { s, i, tl } = ((g) => ({ s: g.s, ...g.at('Start') }))(game(['S MAIN_READY']));
+    const z = tl.next.objects[key];
+    if (!z) throw new Error(key);
+    const at = (t: number) => sceneAt(tl, t).objects[key];
+    expect(at(0)?.alpha).toBe(1);
+    expect(at(0)?.lift).toBeCloseTo(height, 6);
+    expect(at(333)?.tilt).toBeCloseTo(lean, 6);
+    expect(at(467)).toMatchObject({ tilt: 0, roll: 0, rot: 0, x: z.x, z: z.z });
+    expect(at(467)?.lift).toBeLessThan(0.1);
+    expect(sceneAt(tl, tl.duration)).toEqual(tl.next);
+    const next = s.continued(i + 1, tl);
+    expect(sceneAt(next, 0).objects[key]?.lift).toBeGreaterThan(0.02);
+    expect(sceneAt(next, next.duration)).toEqual(s.snapshot(i + 1));
+  });
+});

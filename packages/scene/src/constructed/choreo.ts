@@ -16,7 +16,7 @@ import { MANA_BIRTH } from '../fx/constructed.ts';
 import { battlecry, lookTurns } from '../looks.ts';
 import { fitSlides, SLIDE, slideOf } from '../moves.ts';
 import { dies, swapPower } from './deaths.ts';
-import { draws, enter, equip, flip, leave, play } from './moves.ts';
+import { draws, enter, equip, flip, leave, play, socketIn } from './moves.ts';
 import { STD_KEYS } from './standard.ts';
 import { animateSpellEffect } from './play-effects.ts';
 import { CN_MS } from './times.ts';
@@ -210,6 +210,8 @@ export function choreographConstructed(prev: SceneState, step: CnStep, next: Sce
       if (knocked > 0 && b.after(STD_KEYS.end) && !(STD_KEYS.end in prev.objects)) enter(b, STD_KEYS.end, knocked, PART.appear, 0, 'appear');
       break;
     case 'Start':
+      if (next.board === 'standard') for (const o of Object.values(next.objects)) if (o.kind === 'hero') socketIn(b, o.key);
+      break;
     case 'Mulligan':
       break;
   }
