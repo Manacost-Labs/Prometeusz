@@ -627,3 +627,212 @@ notes = [
     "The bar ends in a round cap (a circle of _RoundingRadius, its last _EndCapSize black).",
     "Green and blue change places on the way out (rbg): the client's program does that (the texture is nearly grey, it shows little).",
 ]
+
+[shaders."Custom/HistoryTilePortrait"]
+code = "the portrait of a history tile (scene/history.json) and of a leaderboard tile (portraits.json): their crops are this uv multiplied out"
+keywords = []
+programs = { vertex = "bfbda55f35e043bf7c55da3a60151632310ee6cb8b51f9fbed98afcd6bfa202d", fragment = "b0d9bcc83c9dd2193669dc4b318bc9776c678cd0d06538d8de057610076a5a6c" }
+vertex = [
+    "uv = (uv0 + (_OffsetX, _OffsetY)) * _Scale * _MainTex_ST.xy + _MainTex_ST.zw",
+]
+fragment = [
+    "out = tex(_MainTex, uv) * vc * _Color",
+]
+notes = [
+    "No light.",
+]
+
+[shaders."Uber/UberGoldenCard"]
+code = "the picture of a signature card (scene/signature.json); golden portraits use it as well"
+keywords = []
+programs = { vertex = "7e3e929d81996d450060f8f83b7f7ac02a8d8b1db71175283ffd1bbda8222fac", fragment = "c06ab89e53dded5a1c49774931cb69909ee0204791863e407e850887b3cb529f" }
+vertex = [
+    "uv = uv0 * _MainTex_ST.xy + _MainTex_ST.zw",
+    "k = vc",
+    "k.rgb *= (1 + _LightingBlend * (ambient + light - 1))",
+]
+fragment = [
+    "c = tex(_MainTex, uv)",
+    "out = c * k",
+]
+notes = [
+    "Opaque. Read without its layers: between the two lines up to five moving layers (_Layer1_Tex to _Layer5_Tex, where _MaskTex allows) go over c, blended as Uber/UberCardBack does. The pack holds no layer texture or mask of a card, so this draws its still picture.",
+    "A second pass (blend DstColor, Zero) multiplies the picture by tex(_ShadowTex, uv1).rgb: the shadow the frame casts on it; signature.json names the atlas.",
+]
+
+[shaders."Custom/Card/Unlit_Portrait"]
+used = "the picture of a signature card with frame 1, and what the prefabs of the signature actors wear before the code gives them a card"
+keywords = []
+programs = { vertex = "a37472b771151dc922c5de45884d20452e10c5a0aa3a063c1004d64ba4bbba81", fragment = "daf55268ad21550102a86459d688f3c16bf4e463f93f258daab2720364e9cde8" }
+vertex = [
+    "uv = uv0 * _MainTex_ST.xy + _MainTex_ST.zw",
+    "uvS = uv1 * _SecondTex_ST.xy + _SecondTex_ST.zw",
+    "k = mix(vc, (ambient + light, 1), _LightingBlend) * _Color",
+]
+fragment = [
+    "s = tex(_SecondTex, uvS) * _SecondTint * _BlendIntensity",
+    "m = tex(_MainTex, uv).rgb",
+    "c = mix(m, m * s.rgb, s.a)",
+    "out.rgb = min(c, (c + 0.15) * k.rgb)",
+    "out.a = min(1, 1.15 * k.a)",
+]
+notes = [
+    "Opaque. _SecondTex is the shadow the frame casts on the picture.",
+]
+
+[shaders."Uber/UberCardBack"]
+used = "the frames of the signature cards (material 0 of the card, material 1 of the minion in play) and their race plates: the atlas with three moving layers of shine"
+keywords = []
+programs = { vertex = "be24d36e60aa20239e44bacabf83ffb5c49a98c36cab54ae45020717bade1128", fragment = "fe25cfa2234203ba855ff9c76a89eb7636849927210a85e90d32a28c9ec17912" }
+vertex = [
+    "T = _Seed + (_ShaderTime > 0 ? _ShaderTime : time)",
+    "uv = uv0 * _MainTex_ST.xy + _MainTex_ST.zw",
+    "for each layer N = 1, 2, 3 (L_* is _LayerN_*):",
+    "  pivot = L_Rotate.zw - L_Translate.xy, a = L_Rotate.x + T * L_Rotate.y, d = uv - pivot",
+    "  p = pivot + (cos(a) * d.x + sin(a) * d.y, cos(a) * d.y - sin(a) * d.x)",
+    "  s = L_Scale.zw - L_Translate.xy",
+    "  uvN = (p - s) * L_Scale.xy + s + L_Translate.xy + T * L_Translate.zw",
+    "k = (1, 1, 1, 1)",
+    "k.rgb *= (1 + _LightingBlend * (ambient + light - 1))",
+]
+fragment = [
+    "m = tex(_MaskTex, uv)",
+    "aN = min(1, dot(m, _LayerN_Mask))  (N = 1, 2, 3)",
+    "t3 = tex(_Layer3_Tex, uv3); a3 *= t3.a; w3 = a3 * t3.xyxy * _Layer3_Distortion",
+    "t2 = tex(_Layer2_Tex, uv2 + w3.zw); a2 *= t2.a; w2 = a2 * t2.xyxy * _Layer2_Distortion + w3",
+    "t1 = tex(_Layer1_Tex, uv1 + w2.zw); a1 *= t1.a",
+    "c = tex(_MainTex, uv + w2.xy + a1 * t1.xy * _Layer1_Distortion.xy)",
+    "c = layer(c, a1, t1 * _Layer1_Color * _Layer1_Color.a, _Layer1_Blend)",
+    "c = layer(c, a2, a2 * t2 * _Layer2_Color * _Layer2_Color.a, _Layer2_Blend)",
+    "c = saturate(layer(c, a3, a3 * t3 * _Layer3_Color * _Layer3_Color.a, _Layer3_Blend))",
+    "out = c * k",
+    "layer(c, a, s, B):",
+    "  n = B.w > 0 ? mix(c, s, saturate(s.a * B.w)) : c",
+    "  n += n * s * B.y",
+    "  n += s * B.x",
+    "  if B.z > 0: n = mix(c, n < 0.5 ? 2 * n * s : 1 - 2 * (1 - n) * (1 - s), B.z)  (each channel by itself)",
+    "  return c + a * (n - c)",
+]
+notes = [
+    "Opaque, no vertex colour. _LayerN_Blend is (add, multiply, overlay, over).",
+    "The second layer and the third count their mask twice (in s and in the mix), the first once.",
+    "_Specular works only with _VERTEX_ROTATION, which no frame has.",
+    "With _LAYER1_FLOWMAP (Genfx_Inhand_Signature25_Mat; fragment program 63f26f6f7037cc883a10cc62083c2bf9ef6ae1ef569d3b813a931b981e12300f) only t1 differs: f = tex(_Layer1_FlowTex, uv1 + w2.zw), s = _Layer1_FlowScale.zw - _Layer1_FlowTranslate.xy, t1 = tex(_Layer1_Tex, (f.xy - s) * _Layer1_FlowScale.xy + s + _Layer1_FlowTranslate.xy + T * _Layer1_FlowTranslate.zw), t1.a *= f.b.",
+]
+
+[shaders."Custom/Card/UnlitDualClassTextureTint"]
+used = "the class colour of a signature card (material 2 of its RootObject/Mesh)"
+keywords = []
+programs = { vertex = "11e10c315dad389dfbb59da001cfa415820cac463cc0343c91ce3d7ccf8d74d4", fragment = "85499c0e8bc229186c4a2aefc21d7e2a530f758df018e33ed26a5ffbb8223067" }
+vertex = [
+    "uv = (_EnableDualClass == 1 ? uv1 : uv0) * _MainTex_ST.xy + _MainTex_ST.zw",
+    "x = position.x  (of the mesh, before any transform)",
+    "k = mix(vc, (ambient + light, 1), _LightingBlend)",
+]
+fragment = [
+    "a = x - _FirstColorRightMargin >= _MiddleValue ? 1 : 1 - _EnableDualClass",
+    "b = x + _SecondColorLeftMargin >= _MiddleValue ? 0 : _EnableDualClass",
+    "c = _Color * a + _SecondColor * b + (1 - a - b)",
+    "out = tex(_MainTex, uv) * c * k",
+]
+notes = [
+    "Opaque. One class: _EnableDualClass 0, out = t * _Color. Two: the first on one half (x at or over _MiddleValue), the second on the other, the texture itself between the margins. The code sets the colours by the class (the prefab keeps its own).",
+]
+
+[shaders."Hero/Multiply/Multiply"]
+used = "darkening planes: the gradient under the text of a signature card (SignatureCardGradientOverlay), the shadow of a location's doors"
+keywords = []
+programs = { vertex = "ea9eb83b25b404c07535b0ecb64ec5d9ab6b565f628aae090a99f016b036af84", fragment = "4fd09a82101bff25e4b00d3af6aff666ce79050b8c501deee52be578bfd51ac1" }
+vertex = [
+    "uv = uv0 * _MainTex_ST.xy + _MainTex_ST.zw",
+    "k = vc * _Color",
+    "k.rgb *= (1 + _LightingBlend * (ambient + light - 1))",
+]
+fragment = [
+    "out.rgb = tex(_MainTex, uv).rgb + k.rgb",
+    "out.a = 0",
+]
+notes = [
+    "Blend DstColor, Zero: what is under it is multiplied by out. The colour is ADDED: black shows the texture in full, white (1) hides the plane; the frame clamps the sum at 1. A fade of the plane is a fade of _Color to white.",
+]
+
+[shaders."Hero/Multiply/Multiply_AlphaFade"]
+used = "the shadow of a signature card's rarity gem (Signature_Evergreen_Shadow_Mat)"
+keywords = []
+programs = { vertex = "ddfc0c87d859e6dcabd98e6d26c2982250a652233188d30f02a86c5cb7a5dbba", fragment = "b7f6c374c38b244f0e9b806c905a4c0acea77652b269b5fda2e3471e42dd71d0" }
+vertex = [
+    "uv = uv0 * _MainTex_ST.xy + _MainTex_ST.zw",
+]
+fragment = [
+    "out = 1 + _Color.a * (tex(_MainTex, uv) - 1)",
+]
+notes = [
+    "Blend DstColor, Zero. _Color.a fades it (0: no shadow); its colour is not used, nor the light or the vertex colour.",
+]
+
+[shaders."Hero/Unlit/Unlit_TransparentColor"]
+used = "the line under a signature card's name (SignatureCardDivider), the pieces of a broken signature taunt"
+keywords = []
+programs = { vertex = "7bcec2707dcef9103cbf247d33fbbeefd096dfdce0ac6dbc20030b223107dc60", fragment = "7ab4ee2f668aadc37876d817a20e16097b7d697e22d149fae5c0a547e9e7eec5" }
+vertex = [
+    "uv = uv0 * _MainTex_ST.xy + _MainTex_ST.zw",
+    "k = vc * _Color",
+    "k.rgb *= (1 + _LightingBlend * (ambient + light - 1))",
+]
+fragment = [
+    "out = tex(_MainTex, uv) * k",
+]
+notes = [
+    "Blend SrcAlpha, OneMinusSrcAlpha.",
+]
+
+[shaders."Custom/Card/UnlitTransparent"]
+used = "the taunt shield of a stealthed signature minion"
+keywords = []
+programs = { vertex = "7f9818caf2c1d5f09d658c5756a804a6a1dc69600400d6994c2fa88a58b6a87d", fragment = "598bd78185a1c58449130ada7366930a27ed4f2a6f06ef5d550b2447e2b779f8" }
+vertex = [
+    "uv = uv0 * _MainTex_ST.xy + _MainTex_ST.zw",
+    "k = vc * _Color",
+    "k.rgb *= (1 + _LightingBlend * (ambient + light - 1))",
+]
+fragment = [
+    "out = tex(_MainTex, uv) * k",
+]
+notes = [
+    "Blend SrcAlpha, OneMinusSrcAlpha.",
+]
+
+[shaders."Hero/Unlit/Unlit_TextureColor"]
+used = "the icon of an attack or a trigger on a history tile (HistoryTileIcons)"
+keywords = []
+programs = { vertex = "1ee40accbe1a726e389920ac9c71cd02579ddb7793c8780261b7af2a6837e1f5", fragment = "7ab4ee2f668aadc37876d817a20e16097b7d697e22d149fae5c0a547e9e7eec5" }
+vertex = [
+    "uv = uv0 * _MainTex_ST.xy + _MainTex_ST.zw",
+    "k = mix(vc, (ambient + light, 1), _LightingBlend) * _Color",
+]
+fragment = [
+    "out = tex(_MainTex, uv) * k",
+]
+notes = [
+    "Opaque.",
+]
+
+[shaders."Hero/AddMultiply/AddMultiplyFXScrollingManual"]
+used = "the gleam that runs over a taunt shield (Taunt_Signature26_Gleam_Mat; a clip moves _ScrollX and _ScrollY)"
+keywords = []
+programs = { vertex = "e483e970ad232eb37db7b10fbecb105ddf34804af3cb98d3c4b10cae299a503b", fragment = "67ba2a0e54406a645152332de244b80fcb10e244794cc2a17d8da1ffc383fdcc" }
+vertex = [
+    "uv = uv0 * _MainTex_ST.xy + _MainTex_ST.zw",
+    "uvF = uv * (_ScaleX, _ScaleY) + (_ScrollX, _ScrollY)",
+    "k = vc * 2 * _Intensity * _FxIntensity",
+    "k.rgb *= (1 + _LightingBlend * (ambient + light - 1))",
+]
+fragment = [
+    "t = tex(_MainTex, uv)",
+    "f = tex(_FxTex, uvF)",
+    "out.rgb = f.rgb * t.rgb * _Color.rgb * k.rgb",
+    "out.a = f.a * t.a * (_Color.a - t.a) * k.a",
+]
+notes = [
+    "Blend One, OneMinusSrcAlpha, both faces. Like Hero/AddMultiply/AddMultiply, by the second texture, without its saturate.",
+]

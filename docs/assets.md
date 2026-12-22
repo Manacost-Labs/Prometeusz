@@ -20,6 +20,7 @@ player's own OFL fonts in `packages/player/public/fonts/`: next to `OFL.txt` and
 | `<build>/textures/*.webp` | the textures those materials use, lossless, alpha and hidden colour kept (`exact`) |
 | `<build>/ui/<key>.webp` | flat images: the 2D layers and the 3D fallbacks |
 | `<build>/art/<cardId>.webp` | card portraits, one file per distinct picture, lossy WebP q85 (`art.encoding`), at the source's size (512x512) |
+| `<build>/signature/<cardId>.webp` | the pictures of the signature cards, one file per distinct picture, lossy WebP q85, 512x512 ("Signature cards") |
 | `<build>/art-sources.json` | art file -> where its picture came from |
 | `<build>/renders/<lang>/<cardId>.webp` | whole cards (frame, text, stats) for the hand, the choice, Bob's spells and the hover preview, `ru` and `en`, from HearthstoneJSON |
 | `<build>/text/<lang>/<key>.webp` | whole strings drawn with the client's font for the scene's text (hero names, hero choice and end screen texts, armor and health numbers), `ru` and `en` |
@@ -388,6 +389,8 @@ Manifest entry (after `models`):
            "particles": { "file": "scene/particles.json", "sha256": "…" },
            "portraits": { "file": "scene/portraits.json", "sha256": "…" },
            "shaders": { "file": "scene/shaders.json", "sha256": "…" },
+           "history": { "file": "scene/history.json", "sha256": "…" },
+           "signature": { "file": "scene/signature.json", "sha256": "…" },
            "clipFiles": { "file": "scene/clips/index.json", "sha256": "…" },
            "counts": { "nodes": 0, "meshes": 0, "materials": 0, "textures": 0, "clips": 0, "fsms": 0, "effects": 0,
                        "particleSystems": 0, "portraits": 0, "shaders": 0, "shaderFormulas": 0 } }
@@ -1545,9 +1548,139 @@ banner, Confirm, armor and health numbers).
   `fatigue.title`, `fatigue.text.1` … `fatigue.text.30` (`GAMEPLAY_FATIGUE_TEXT` with its `{0}`: `source`
   `strings:<TAG>|<value>`), `mulligan.title`, `mulligan.subtitle`; the hero's health and armor are the shared
   `health.<n>` / `armor.<n>`, minion stats and costs the digits atlas.
+- **The history column**: the section below.
 - **The smoke render** draws the standard table (`standard`), the hand cards close up (`stdcards`) and the end
   screens (`stdvictory`, `stddefeat`): `node pipeline/tests/scene/smoke/shot.mjs <pack> <node_modules> standard
   <out.png>`.
+
+### The history column
+
+The tiles of the cards played at the left of the table. Actors `std.history.card` (a whole tile), `std.history.attack`
+(a half one with a sword) and `std.history.trigger` (a half one with a lightning); `boards.standard` has the node
+`BoardStandardGame/HistoryManager` with its two colliders and its behaviour, whose fields are the pictures of a tile
+without a card's; `layout.bones.HistoryManager` is its world place; `layout.code.history` holds the numbers below;
+`scene/history.json` the crop of each card. New files: 14 textures and meshes (60 KB) and `history.json` (1.1 MB, 184 KB
+as Brotli). A pack built before has none of it.
+
+**What a tile is.** `RootObject/Mesh` has two materials: 0 the frame, 1 the portrait.
+
+| Event | Tile | Portrait |
+|---|---|---|
+| a card played, a hero power, a tradeable card traded, a card forged | whole | the card's |
+| an attack of a minion or a hero | attack | the attacker's |
+| a trigger; a secret going off | trigger | the card's |
+| a fatigue draw | whole | `m_FatigueTexture` |
+| cards burnt by a full hand | whole | `m_BurnedCardsTexture` |
+
+- **Side.** The frame's `_Color` is (0.6509, 0.6705, 0.9843) for ours, (0.7137, 0.2, 0.1333) for the opponent's, times
+  the board's `m_HistoryTileColor` (white on Stormwind). A fatigue or a burnt card tile is ours when the first card it
+  touched is. The frame's mesh and picture are the same for every type and side.
+- **A hidden card.** The opponent's secret shows `m_mageSecretTexture`, `m_hunterSecretTexture`,
+  `m_paladinSecretTexture`, `m_rogueSecretTexture` by its class, `m_wandererSecretTexture` for a Dark Wanderer's, the
+  Mage's for any other class; a card forged, shattered or prepared out of sight `m_forgeCardsTexture`,
+  `m_shatterCardsTexture`, `m_prepareCardsTexture`. Any other hidden card has no tile. These pictures use the prefab's
+  own portrait material (`default` in `history.json`).
+- **The portrait** of a card: `Custom/HistoryTilePortrait`, unlit: colour = texture(uv') × vertex colour. `uv'` is the
+  mesh's uv0 × (a, b) + (c, d), of the card's art:
+
+  ```text
+  history.json = { version: 1, sceneVersion, shader, default: Crops, cards: { "<cardId>": Crops },
+                   art: { "<cardId>": "<cardId whose art/ file the crop is cut for, when it is not the card's>" },
+                   signature: { "<cardId>": Crops of the signature portrait } }
+  Crops = [a, b, c, d of the whole tile, a, b, c, d of the half one]
+  ```
+
+  A card not listed takes `default` with its own art: 1551 of 16753 have no material in their CardDef, 364 one cut for
+  a picture the pack does not have. A golden card uses the same crop. A tile of a transformed card (a shifting card, a
+  Corrupt one) comes twice: what it was, then what it is.
+
+**Where the tiles stand** (world units, scale 1.1). The newest is on top, centred at (−15.05, 0.1719, −2.5809); the
+column is 4.62 long (3.96 with an anomaly's medallion over it, its top 0.6727 lower). Going down from d = 0: a whole tile
+stands at z = top − d, a half one at z = top − d + half its length; then d grows by the tile's length (0.5422 whole,
+0.2750 half) and 0.15. The oldest tiles go at once, with no motion, while all lengths and the gaps between them are
+over the column's: so at most 6 whole tiles or 11 half ones (5 with the medallion).
+
+**Motion.** A new tile starts 20 units to the left of the top place, off the screen; it and every other tile move to
+their new places together: position only, 1 s, easeOutExpo, each from where it is. No sound, no particles, no fade.
+A tile comes when its block has ended (after the damage and the deaths of that play), the next one after it.
+
+**What a replay cannot tell.** A play, an attack, a hero power, a fatigue and a burnt card are events of the log. For a
+trigger the server says whether it belongs in the history (`ShowInHistory` of the block), and the client's log does not
+write it: `BLOCK_START` has only `TriggerKeyword`. A secret always has a tile; a trigger with a keyword the player shows
+(Deathrattle, a "whenever" bolt) mostly has one; an enchantment never. The rest is a guess.
+
+**Not exported**: what the pointer over a tile opens (the card enlarged with the cards it touched, `History_Arrow` and
+`History_Swords` between them, `history_event_mouseover`).
+
+### Signature cards
+
+Fidelity 26, client 37.2.2.260747. A signature card has its own full-height picture, its own frame and, but for the
+oldest look, a text that goes away by itself. In the recording it is `premium: 3` of the entity (the PREMIUM tag: 1
+golden, 2 diamond, 3 signature; `packages/hpr/src/types.ts`): no other field is needed.
+
+`scene/signature.json` (listed as `scene.signature` of the manifest, optional) and the pictures `signature/<cardId>.webp`:
+
+```text
+{ version: 1, sceneVersion, pattern: "signature/{cardId}.webp", size: [512, 512],
+  sizes: { "<cardId>": [w, h] of a picture of another size }, count: pictures,
+  frames: { "<frame>": { hand: actor key, play?: actor key, shader, shadow: texture id, tint?, blend? } },
+  cards: { "<cardId>": { frame, art?: "<cardId whose picture it is>", st?: [sx, sy, ox, oy], shadow?: null } } }
+```
+
+What a card does not name is its frame's; `st` is [1, 1, 0, 0] without one, `shadow: null` a picture without a shadow.
+
+| Frame | Cards | Actor in the hand | Actor in play |
+| --- | --- | --- | --- |
+| 9 | 431 minions, the usual look | `std.hand.minion.signature` | `std.minion.signature` |
+| 2 | 72 minions | `std.hand.minion.signature.26` | `std.minion.signature.26` |
+| 1 | 21 minions, the oldest look | `std.hand.minion.signature.25` | `std.minion.signature.25` |
+| 10 | 96 spells | `std.hand.spell.signature` | (none) |
+| 12 | 16 weapons | `std.hand.weapon.signature` | `std.weapon.signature` |
+| 13 | 6 locations | `std.hand.location.signature` | `std.location.signature` |
+| 11 | 4 heroes | `std.hand.hero.signature` | `std.hero.signature` |
+| 14 | 1 hero (Deathwing) | `std.hand.hero.signature.deathwing` | `std.hero.signature` |
+
+The frame is the client's (`CARD.m_signatureFrameId` and the table `SIGNATURE_FRAME` of its card database). 647 standard
+cards draw 588 pictures (a Core card and its first printing share one). 34 cards have a picture and no frame, 25 of them
+hero skins: the client shows them golden, and so does a premium 3 card the file does not list.
+
+**The picture** goes on the node `Actor.m_portraitMesh`, material `m_portraitMatIdx` (0; 1 for `std.weapon.signature` and
+`std.hero.signature`), and on its child `Portrait_Mesh_BG` where there is one:
+colour = texture(uv0 × st.xy + st.zw) × shadow(uv1), for the shader `Uber/UberGoldenCard`. Frame 1 is
+`Custom/Card/Unlit_Portrait` with `tint` (`_SecondTint`) and `blend` (`_BlendIntensity`): its formula is in `shaders.json`.
+The prefabs wear a stand-in picture until the code gives them the card's. A history tile of a signature card draws the
+same picture, cut by `signature` of `history.json`.
+
+**The frame** is material 0 of `RootObject/Mesh` in the hand, material `m_portraitFrameMatIdx` (1) of the portrait's mesh
+in play: `Uber/UberCardBack`, an atlas with three moving layers of shine. Material 1 in the hand is the card's back,
+material 2 (`m_premiumRibbon`) the class colour: `layout.json` `code.signature` has the colours by class (they are the
+golden cards' as well, locations have their own) and how two classes share it. One of the four gems under
+`RarityGem_Frame_Mesh` is on, by the rarity. No race plate but on frame 1: the race is a line of text over the card's
+bottom edge. `spellTables` has the actors' own tables, `spells` the taunt shields (`taunt.signature`, `.25`, `.26`, each
+with `.stealth`); every other keyword spell of the pack that a signature minion's table names is the usual one. That table
+has no row for the quick poison (233), the Rally (298), the Titan's pips (242) and the golden summon (53): whether the
+client then plays nothing or another table's spell was not found out. The pieces of a broken `taunt.signature` move by a clip in
+Mecanim form on a legacy Animation component (`mecanim` in `clips.json`): Unity says it does not play such a clip there, so
+whether the pieces fly in the client is to be seen on a video.
+
+**The texts** are the actor's UberText behaviours (`m_nameTextMesh`, `m_powersTextMesh`, `m_raceTextMesh`, `m_multiRaceTextMesh`,
+`m_costTextMesh`, `m_attackTextMesh`, `m_healthTextMesh`, `m_armorTextMesh`): Belwe with an outline for the name and the
+numbers, white Franklin Gothic with a black outline for the text (the plain card's is dark and has none).
+
+**The text comes and goes** (every frame but 1), by the FSM on `RootObject` of the hand's actor (`fsm.json`), whose events are
+`Text_On` and `Text_Off` at once, `Text_Transition_On` and `Text_Transition_Off` in motion, and `..._NoPower` of the
+first and the last two for a minion without text. Away, the name lies at the card's bottom edge (z −1.063), the
+gradient under it is flat (`TextGradient` scale z 0.025), and the line, the text and the race are clear. To hide: they
+fade in 0.1 s, the text sinks 0.18, and from 0.05 s the name slides down and the gradient folds in 0.15 s. To show: the
+name slides up to z −0.240 in 0.15 s with the gradient, and the text and the line fade in over 0.15 s. By the client's
+default setting ("dynamic") a card at rest in the player's own hand has no text; under the pointer it has it for 4 s and
+then the text goes; an enlarged card (a card just played) opens with it and loses it after 4 s; in the mulligan it stays.
+The recording holds neither the setting nor the pointer.
+
+**Not exported**: the moving layers of the pictures (up to five a card: smoke, sparks, glints, pushed by flow maps), read as
+`_Layer1_Tex` to `_Layer5_Tex` and `_MaskTex` of each card's own material, about 1750 textures and 15 to 20 MB more, with a
+clock of their own (`UberShaderAnimation`). The pictures stand still. The diamond cards (premium 2: 3D scenes) are not
+exported either.
 
 ## Sounds
 

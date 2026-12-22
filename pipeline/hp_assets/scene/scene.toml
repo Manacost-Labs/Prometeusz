@@ -25,7 +25,8 @@ bones = ["PlayerLeaderboardManager", "EndTurnButton", "ManaCounter_Friendly", "M
          "BigCardPathPoint", "PlayerDeathrattleBigCard", "OpposingDeathrattleBigCard", "FatigueCardBone",
          "StartingHandZone", "MulliganCoinPosition", "MulliganCoinCardSpawnPosition", "MulliganDeckPosition",
          "MulliganedCardsPosition", "MulliganDetail", "MulliganHelperTextPosition", "TurnTimerBone",
-         "CorpseCounter_Friendly", "CorpseCounter_Opposing"]
+         "CorpseCounter_Friendly", "CorpseCounter_Opposing",
+         "HistoryManager"]  # the column of played cards (layout.code.history)
 attack = [
   { prefab = "AttackSpellController_Battlegrounds_Minion" },
   { prefab = "AttackSpellController_Battlegrounds_Hero" },
@@ -49,8 +50,16 @@ parts = [
 why = "P2l: the standard game's table (Standard, Wild, Arena). The replay does not say which board a game had (Power.log neither: the server's GameSetup board is not logged), so the default one: BOARD 1 Stormwind (STW, the DBF's first real board; 35 more in the census of P2l). BoardStandardGame gives the decks (DeckStates: Deck_Full/75/50/25/1, the card back's material by the code, CardBackDeckDisplay; ZoneDeck picks the thickness by the count), the weapon sockets (WeaponSocketMgr: the code shows one of PlaySurface_Wep*) and the Death Knight's corpse counters (shown by the code for a DK); the mana counters' UberText (x/y). STW's own Animators (the gryphon, the clock) are left out: a clip of the gryphon's controller (Screech 1) binds curves to bones the prefab does not hold), so the gryphon, whose prefab pose is in flight over the camera, is hidden (its Animator sits it in the nest)"
 parts = [
   { prefab = "STW", bundle = "initial_base_qualityhigh_global-4059ef3d-prefab-0.unity3d", hidden = ["STW_Gryphon_Animated"] },
-  { prefab = "BoardStandardGame", only = ["DeckStates", "WeaponSocketMgr", "ManaCrystalMgr", "ManaCounter_Friendly", "ManaCounter_Opposing", "CorpseCounter_Friendly", "CorpseCounter_Opposing", "Fatigue_DeckGlow"], hidden = ["CorpseCounter_Friendly", "CorpseCounter_Opposing", "Fatigue_DeckGlow"] },
+  { prefab = "BoardStandardGame", only = ["DeckStates", "WeaponSocketMgr", "ManaCrystalMgr", "ManaCounter_Friendly", "ManaCounter_Opposing", "CorpseCounter_Friendly", "CorpseCounter_Opposing", "Fatigue_DeckGlow", "HistoryManager"], hidden = ["CorpseCounter_Friendly", "CorpseCounter_Opposing", "Fatigue_DeckGlow"] },
 ]
+
+# Signature cards (scene/signature.json, signature/<card>.webp): the pictures and frames of premium 3 cards.
+[signature]
+why = "SIG: the standard cards with a signature portrait (CardDef) and a frame (CARD.m_signatureFrameId); the actors are std.*.signature* below"
+
+# The history tiles (scene/history.json): the prefabs' own portrait materials, for a card whose CardDef names none.
+[history]
+default = { full = "History_Tile_Full-AllyPortrait", half = "History_Tile_Half-AllyPortrait" }
 
 [actors.minion]
 prefab = "Card_Play_Ally"
@@ -276,6 +285,18 @@ why = "P2l: a Rogue secret"
 prefab = "Card_Play_Secret_Wanderer"
 why = "P2l: a secret of any other class (Wanderer)"
 
+[actors."std.history.card"]
+prefab = "HistoryTile_Card"
+why = "the column of played cards: the tile of a card played, a fatigue draw and burnt cards; the portrait is material 1 of RootObject/Mesh, cut by scene/history.json; the frame (material 0) takes the side's colour"
+
+[actors."std.history.attack"]
+prefab = "HistoryTile_Attack"
+why = "the half tile of an attack: a sword at its corner"
+
+[actors."std.history.trigger"]
+prefab = "HistoryTile_Trigger"
+why = "the half tile of a trigger and of a secret going off: a lightning at its corner"
+
 [actors."std.quest"]
 prefab = "Card_Play_Quest"
 why = "P2l: a quest round the portrait (QUEST): the progress text x/y is UberText (QuestController, code)"
@@ -360,6 +381,76 @@ prefab = "Card_Hand_Hero_Premium"
 premium = true
 hidden = ["CardStateMgr", "HeroCard_InHand_EliteDragon"]
 why = "P2l: a golden hero card in the hand"
+
+[actors."std.minion.signature"]
+prefab = "Card_Play_Ally_Signature_Evergreen"
+hidden = ["CardStateMgr"]
+why = "SIG: a signature minion in play (premium 3), frame 9 of SIGNATURE_FRAME, the usual one. The card's own picture (scene/signature.json) goes on Actor.m_portraitMesh, material 0; the frame is material 1; attack and health have no gem of their own shape, the frame's atlas"
+
+[actors."std.minion.signature.25"]
+prefab = "Card_Play_Ally_Signature_25"
+hidden = ["CardStateMgr"]
+why = "SIG: the same with frame 1"
+
+[actors."std.minion.signature.26"]
+prefab = "Card_Play_Ally_Signature_26"
+hidden = ["CardStateMgr"]
+why = "SIG: the same with frame 2"
+
+[actors."std.weapon.signature"]
+prefab = "Card_Play_Weapon_Signature_Evergreen"
+hidden = ["CardStateMgr"]
+why = "SIG: a signature weapon in play (frame 12): its picture is material 1 of RootObject/Mesh; the doors as std.weapon"
+
+[actors."std.location.signature"]
+prefab = "Card_Play_Location_Signature"
+hidden = ["CardStateMgr", "RuneTray"]
+why = "SIG: a signature location in play (frame 13)"
+
+[actors."std.hero.signature"]
+prefab = "Card_Play_Hero_Signature_Evergreen"
+hidden = ["CardStateMgr"]
+why = "SIG: a signature hero card once played (frames 11 and 14): its picture is material 1 of RootObject/Mesh"
+
+[actors."std.hand.minion.signature"]
+prefab = "Card_Hand_Ally_Signature_Evergreen"
+hidden = ["CardStateMgr", "RuneBanner", "Card_Hidden", "CardTypeBannerAnchor", "MulticlassRibbon"]
+why = "SIG: a signature minion card in the hand, the mulligan and the big card (frame 9). The picture fills the card (Portrait_Mesh, Portrait_Mesh_BG behind it); the class colour is material 2 of RootObject/Mesh (the code sets _Color, and _SecondColor for two classes); the gem of the card's rarity is one of the four under RarityGem_Frame_Mesh (code); the text and TextGradient fade out and in (docs/assets.md, Signature cards)"
+
+[actors."std.hand.minion.signature.25"]
+prefab = "Card_Hand_Ally_Signature_25"
+hidden = ["CardStateMgr", "RuneBanner", "Card_Hidden", "CardTypeBannerAnchor", "MulticlassRibbon", "RacePlate_Mesh", "Multi_RacePlate_Mesh"]
+why = "SIG: the same with frame 1: its text is always shown, with race plates"
+
+[actors."std.hand.minion.signature.26"]
+prefab = "Card_Hand_Ally_Signature_26"
+hidden = ["CardStateMgr", "RuneBanner", "Card_Hidden", "CardTypeBannerAnchor", "MulticlassRibbon"]
+why = "SIG: the same with frame 2"
+
+[actors."std.hand.spell.signature"]
+prefab = "Card_Hand_Ability_Signature_Evergreen"
+hidden = ["CardStateMgr", "RuneBanner", "Card_Hidden", "CardTypeBannerAnchor", "MulticlassRibbon"]
+why = "SIG: a signature spell card (frame 10)"
+
+[actors."std.hand.weapon.signature"]
+prefab = "Card_Hand_Weapon_Signature_Evergreen"
+hidden = ["CardStateMgr", "RuneBanner", "Card_Hidden", "CardTypeBannerAnchor", "MulticlassRibbon"]
+why = "SIG: a signature weapon card (frame 12)"
+
+[actors."std.hand.location.signature"]
+prefab = "Card_Hand_Ally_Signature_Location"
+hidden = ["CardStateMgr", "RuneBanner", "Card_Hidden", "CardTypeBannerAnchor", "MulticlassRibbon"]
+why = "SIG: a signature location card (frame 13)"
+
+[actors."std.hand.hero.signature"]
+prefab = "Card_Hand_Hero_Signature_Evergreen"
+hidden = ["CardStateMgr", "RuneBanner", "Card_Hidden", "CardTypeBannerAnchor", "MulticlassRibbon"]
+why = "SIG: a signature hero card (frame 11)"
+
+[actors."std.hand.hero.signature.deathwing"]
+prefab = "Card_Hand_Hero_Signature_Deathwing"
+hidden = ["CardStateMgr", "RuneBanner", "Card_Hidden", "CardTypeBannerAnchor", "MulticlassRibbon"]
+why = "SIG: the same with frame 14 (one card)"
 
 [actors."std.fatigue"]
 prefab = "Card_Hand_Fatigue"
@@ -487,6 +578,15 @@ prefab = "Card_Play_Ally_SpellTable"
 "weapon" = { prefab = "Card_Play_Weapon_SpellTable" }
 "location" = { prefab = "Card_Play_Location_SpellTable" }
 "secret" = { prefab = "Card_Play_Secret_SpellTable" }
+"minion.signature" = { prefab = "Card_Play_Signature_Evergreen_SpellTable" }
+"minion.signature.25" = { prefab = "Card_Play_Signature25_SpellTable" }
+"minion.signature.26" = { prefab = "Card_Play_Signature26_SpellTable" }
+"hand.minion.signature" = { prefab = "Card_Hand_Signature25_SpellTable" }
+"hand.spell.signature" = { prefab = "Card_Hand_Ability_Signature_SpellTable" }
+"hand.weapon.signature" = { prefab = "Card_Hand_Signature_Weapon_SpellTable" }
+"hand.location.signature" = { prefab = "Card_Hand_Location_Signature_SpellTable" }
+"hand.hero.signature" = { prefab = "Card_Hand_Hero_Signature_Evergreen_SpellTable" }
+"hand.hero.signature.deathwing" = { prefab = "Card_Hand_Hero_Signature_Deathwing_SpellTable" }
 
 # P2l: CardColorSwitcher, the frame texture of a hand card by its type and class (scene.json `cardFrames`).
 [card_frames]
@@ -1053,6 +1153,36 @@ why = "the taunt shield of a minion that is stealthed as well (80)"
 prefab = "Card_Play_Ally_Taunt_Premium_Stealth"
 tag = "TAUNT"
 why = "the same of a golden minion (81)"
+
+[spells."taunt.signature"]
+prefab = "Card_Play_Signature_Evergreen_Taunt"
+tag = "TAUNT"
+why = "SIG: the taunt shield of std.minion.signature"
+
+[spells."taunt.signature.stealth"]
+prefab = "Card_Play_Signature_Evergreen_Taunt_Stealth"
+tag = "TAUNT"
+why = "SIG: the same of a stealthed minion"
+
+[spells."taunt.signature.25"]
+prefab = "Card_Play_Signature25_Taunt"
+tag = "TAUNT"
+why = "SIG: the taunt shield of std.minion.signature.25"
+
+[spells."taunt.signature.25.stealth"]
+prefab = "Card_Play_Signature25_Taunt_Stealth"
+tag = "TAUNT"
+why = "SIG: the same of a stealthed minion"
+
+[spells."taunt.signature.26"]
+prefab = "Card_Play_Signature26_Taunt"
+tag = "TAUNT"
+why = "SIG: the taunt shield of std.minion.signature.26"
+
+[spells."taunt.signature.26.stealth"]
+prefab = "Card_Play_Signature26_Taunt_Stealth"
+tag = "TAUNT"
+why = "SIG: the same of a stealthed minion"
 
 [spells."std.hero.taunt"]
 prefab = "Card_Play_Hero_Taunt"

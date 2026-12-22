@@ -98,6 +98,8 @@ READ_BEHAVIOURS = {
     # what shakes the camera (its amount and curve; a clip event or an FSM's InvokeMethod calls StartShake) and the
     # minions (a clip event calls ShakeAllMinions...), and a card burning (the clip on its quad)
     "CameraShaker", "MinionShake", "CardBurn",
+    # the column of played cards: its colliders give its length, its textures the tiles without a card
+    "HistoryManager",
 }
 # Behaviours whose material references go into the pool (`{"material": id}`) instead of a label: the scene draws them.
 # HighlightState: the outline material of each actor state; the attacker in Battlegrounds combat wears state 47,
@@ -105,8 +107,8 @@ READ_BEHAVIOURS = {
 # hidden cards) and the temporary mana crystal's.
 MATERIAL_REFERENCES = {"HighlightState", "CardBack", "ManaCrystalMgr", "Rune"}
 # P2l: behaviours whose texture references go into the pool (`{"texture": id}`): the card back's texture, the
-# overloaded crystal's red texture.
-TEXTURE_REFERENCES = {"CardBack", "ManaCrystalMgr"}
+# overloaded crystal's red texture; what a history tile shows instead of a card (a secret by class, fatigue, ...)
+TEXTURE_REFERENCES = {"CardBack", "ManaCrystalMgr", "HistoryManager"}
 FIELD_DEPTH = 4
 FIELD_DEPTHS = {"VisualController": 8}  # behaviours whose nesting is the point (states -> actions -> targets)
 FIELD_ITEMS = 64
@@ -466,6 +468,8 @@ class Instance:
     animators: list[dict] = field(default_factory=list)
     bones: list[tuple] = field(default_factory=list)  # (skinned node, Transform path ids): its `bones` once walked
     fsms: list[dict] = field(default_factory=list)  # {"path", "obj"}: decoded by the caller
+    muscle_clips: list[tuple] = field(default_factory=list)  # (path, clip object) of an Animation component's
+    # Mecanim clips: the caller decodes them against the finished hierarchy, as an Animator's
     controllers: list[tuple] = field(default_factory=list)  # (index into animators, controller object): the caller
     particles: list = field(default_factory=list)  # node paths; build links them to particles.json
     fx: list[dict] = field(default_factory=list)  # {path, t, shown, ps, renderer, trail}: read by `particles`
@@ -613,6 +617,10 @@ class PrefabWalker:
                 "playAutomatically": bool(tree.get("m_PlayAutomatically", 0)),
                 "wrap": tree.get("m_WrapMode", 0),
             })
+            for clip in clips:
+                known = self.pool.entry("clip", self.pool.clip(clip)) if clip is not None else {}
+                if "unsupported" in known or "mecanim" in known:
+                    instance.muscle_clips.append((path, clip))
         for animator in by_type.get("Animator", []) if part.animate else []:
             tree = self.unity.tree(animator)
             controller = self.unity.deref(animator, tree.get("m_Controller"))
