@@ -49,6 +49,8 @@ export interface CnContext {
   temp?: Readonly<Record<CnSide, number>> | undefined;
   /** The step's Fatigue: the side that drew from an empty deck and the damage (its count of them). */
   fatigue?: { side: CnSide; n: number } | undefined;
+  /** The health each card (replay id) got back in the step (`healing.ts`). */
+  healed?: ReadonlyMap<number, number> | undefined;
   /** Our hero as last seen (the end screen's, after it died). */
   ourHero?: string | undefined;
   /**

@@ -65,7 +65,7 @@ export class EffectMeshes {
   private readonly nodeMats: SceneMaterial[][];
   /** The uniforms a finisher's clips move: the row of the rig's `materialValues`, the component, the material's own value. */
   private readonly moved: { row: number; u: THREE.IUniform; comp: number; own: number }[] = [];
-  /** The clocks of its `FX/CommonFX` materials. */
+  /** The clocks of the materials that run by the effect's own time (`FX/CommonFX`, the turning rings). */
   private readonly clocks: { value: number }[] = [];
   private readonly local = new THREE.Matrix4();
   private readonly offset = new Float64Array(3);
@@ -99,7 +99,7 @@ export class EffectMeshes {
       if (!geo) return null;
       const mats = n.mats.map((id, index) => {
         const def = id ? assets.material(id) : undefined;
-        const m = def?.shader === COMMON_FX ? commonMesh(def, assets) : makeMaterial(def ? matDef(def, assets) : BLANK, (ref) => assets.texture(ref));
+        const m = def?.shader === COMMON_FX ? commonMesh(def, assets) : def?.shader === TURNING ? turningMesh(def, assets) : makeMaterial(def ? matDef(def, assets) : BLANK, (ref) => assets.texture(ref));
         if (m.uniforms.cTime) this.clocks.push(m.uniforms.cTime as { value: number });
         this.follow(n.t, m);
         const tint = rig.initialTint(n.path, index);
@@ -220,7 +220,7 @@ export function clipFloats(m: SceneMaterial, floats: Float32Array, k: number, le
 }
 
 /** Material properties the clips of a finisher move on the other shaders -> the uniform (`render/materials.ts`). */
-const CURVES: Readonly<Record<string, string>> = { _Color: 'tint', _TintColor: 'tint2', _MainTex_ST: 'st0' };
+const CURVES: Readonly<Record<string, string>> = { _Color: 'tint', _TintColor: 'tint2', _MainTex_ST: 'st0', _tint: 'tintFx' };
 
 /** Unity's `BlendMode` numbers `FX/CommonFX` takes its factors from. */
 const FACTORS: Readonly<Record<number, THREE.BlendingSrcFactor>> = {
@@ -249,6 +249,37 @@ function commonMesh(def: PoolMatDef, assets: MeshAssets): SceneMaterial {
   return m;
 }
 
+/** The rings of runes behind a mage's secret banner. */
+const TURNING = 'Hero/Unlit/Unlit_TransparentRotation';
+
+/**
+ * A mesh drawn with `Unlit_TransparentRotation`: its picture turned about its middle by `_RotSpeed` x the client's shader
+ * time (seconds / 20), radians, as the silence's rings are (`render/materials.ts`; допущение from the properties).
+ */
+function turningMesh(def: PoolMatDef, assets: MeshAssets): SceneMaterial {
+  const ref = def.tex._MainTex;
+  const slot = ref ? assets.slot(ref.tex) : null;
+  const m = new THREE.ShaderMaterial({
+    vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: `varying vec2 vUv; uniform sampler2D map; uniform vec4 tint; uniform float spin; uniform float inten; uniform float cTime; uniform float uFade;
+      void main() { float a = spin * cTime; float c = cos(a); float s = sin(a);
+        vec4 o = texture2D(map, mat2(c, s, -s, c) * (vUv - 0.5) + 0.5) * tint; gl_FragColor = vec4(clamp(o.rgb * inten, 0.0, 1.0), clamp(o.a, 0.0, 1.0) * uFade); }`,
+    uniforms: {
+      map: { value: slot ? assets.texture({ ...slot, scale: [1, 1], offset: [0, 0] }) : null },
+      tint: { value: new THREE.Vector4().fromArray(def.colors._Color ?? [1, 1, 1, 1]) },
+      spin: { value: (def.floats._RotSpeed ?? 0) * 0.05 }, inten: { value: def.floats._Intensity ?? 1 }, cTime: { value: 0 }, uFade: { value: 1 },
+    },
+    transparent: true, side: THREE.DoubleSide, depthWrite: false,
+    // The page never shows through the canvas (`render/materials.ts`).
+    blending: THREE.CustomBlending, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor,
+  }) as SceneMaterial;
+  m.userData = { def: { name: def.name ?? def.id, shader: def.shader, queue: def.queue ?? -1, tex: {}, floats: def.floats, colors: def.colors }, family: 'alpha', queue: 3000 };
+  return m;
+}
+
+/** Shaders of the effects that `render/materials.ts` has under another name: the same picture with its alpha and `_Color`. */
+const SAME: Readonly<Record<string, string>> = { 'Hero/Unlit_Transparent': 'Hero/Unlit/Unlit_TransparentColor' };
+
 const BLANK: MatDef = { name: 'blank', shader: 'Hero/Unlit/Unlit_Texture', queue: -1, tex: {}, floats: {}, colors: {} };
 
 function matDef(d: PoolMatDef, assets: MeshAssets): MatDef {
@@ -258,5 +289,5 @@ function matDef(d: PoolMatDef, assets: MeshAssets): MatDef {
     if (!ref || !s) continue;
     tex[slot] = { ...s, scale: [ref.scale?.[0] ?? 1, ref.scale?.[1] ?? 1], offset: [ref.offset?.[0] ?? 0, ref.offset?.[1] ?? 0] };
   }
-  return { name: d.name ?? d.id, shader: d.shader, queue: d.queue ?? -1, tex, floats: d.floats, colors: d.colors };
+  return { name: d.name ?? d.id, shader: SAME[d.shader] ?? d.shader, queue: d.queue ?? -1, tex, floats: d.floats, colors: d.colors };
 }

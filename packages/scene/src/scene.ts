@@ -1235,6 +1235,7 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
         });
       }
       loadedFx.art = (cardId) => cardTextures.art(cardId);
+      loadedFx.digits = digits;
     };
     if (isLowStart) {
       // In low quality particles are disabled, so do not block first frame waiting for particle meshes/clips.
@@ -1281,6 +1282,7 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
         });
       }
       if (fx) fx.art = (cardId) => cardTextures.art(cardId);
+      if (fx) fx.digits = digits;
     }
   } catch (e) {
     giveUp();
