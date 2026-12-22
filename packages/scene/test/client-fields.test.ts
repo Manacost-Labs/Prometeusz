@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { sceneAt } from '../src/choreo.ts';
 import { corpseRuns, corpsesKey, CORPSES_ANIMATOR, CORPSES_AT, CORPSES_CLIPS, CORPSES_MS, hasCorpses } from '../src/constructed/corpses.ts';
 import { stdClipInstances } from '../src/constructed/actors.ts';
+import { ropeAt, ropeKeys } from '../src/constructed/rope.ts';
 import { stdLook, stdProbes } from '../src/constructed/standard.ts';
 import { ConstructedScenes } from '../src/constructed/steps.ts';
 import { cnFxEvents, cnNeededEffects } from '../src/constructed/fx.ts';
@@ -199,6 +200,47 @@ describe('a card that triggers', () => {
       expect(effects?.[k]?.transforms[0]?.p, k).toEqual([...(STAR_ROOT[k] ?? [])]);
       expect((effects?.[k]?.fsmEnd ?? 0) * 1000, k).toBeCloseTo(TRIGGER_MS.lead);
     }
+  });
+});
+
+describe('the rope', () => {
+  // The turn of 75 s: lit at 55 between the two blows, 62 s as the next step began, 75 at the turn's end; then a turn of
+  // the short limit that gets its time back.
+  const replay = game(
+    'T 1 L 0', 'S MAIN_READY',
+    'U 20 -', 'V 30 DAMAGE 1', 'r 55 75', 'V 31 DAMAGE 1', 'r 62 75',
+    'U 20 -', 'V 30 DAMAGE 2', 'r 75 75',
+    'T 2 O 80', 'S MAIN_READY', 'r 0 10', 'V 30 DAMAGE 3', 'r 4 75', 'U 30 -', 'V 20 DAMAGE 1',
+  );
+  const D = 1000;
+  const keys = replay.steps.map((x) => ropeKeys(x, D));
+  const at = (i: number, t: number): number | null => ropeAt(keys[i] ?? [], t);
+  const [lit, last] = replay.steps.flatMap(({ frame }, i) => (frame.kind === 'Use' ? [i] : [])) as [number, number];
+
+  it('lights where the file has it among the changes and burns evenly up to the next step', () => {
+    expect([0, 499, 500, 750, D].map((t) => at(lit, t))).toEqual([null, null, 0, expect.closeTo(0.175), expect.closeTo(0.35)]);
+    expect([0, 500, D].map((t) => at(last, t))).toEqual([expect.closeTo(0.35), expect.closeTo(0.675), 1]);
+  });
+
+  it('a step begins where the one before it ended, within a turn', () => {
+    replay.steps.forEach(({ frame }, i) => {
+      if (i > 0 && frame.kind !== 'TurnStart' && frame.kind !== 'Start') expect(at(i, 0)).toBe(at(i - 1, D));
+    });
+    const turn = replay.steps.findIndex(({ frame }) => frame.turn === 2 && frame.kind === 'TurnStart');
+    // A turn of 10 s: half of the rope is gone at once; the full time given back puts it out.
+    expect(at(turn, 0)).toBe(0.5);
+    expect(at(turn, D)).toBeNull();
+  });
+
+  it('is the same however the moment was come to', () => {
+    const times = Array.from({ length: 41 }, (_, k) => (k * D) / 40);
+    replay.steps.forEach((_, i) => {
+      const there = times.map((t) => at(i, t));
+      expect([...times].reverse().map((t) => at(i, t)).reverse()).toEqual(there);
+      const burnt = there.filter((v) => v !== null);
+      expect([...burnt].sort((a, b) => a - b)).toEqual(burnt);
+    });
+    expect(ropeAt(ropeKeys(replay.steps[0] as CnReplay['steps'][number], D), 10)).toBeNull();
   });
 });
 
