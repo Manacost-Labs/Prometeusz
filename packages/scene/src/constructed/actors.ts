@@ -12,7 +12,7 @@ import {
 } from '../render/actors.ts';
 import { ArmorShield } from '../render/changes.ts';
 import type { Part, StdTemplate, Template } from '../render/kit.ts';
-import { setMainTexture, shared, type MatDef, type SceneMaterial } from '../render/materials.ts';
+import { DUAL_CLASS, setMainTexture, shared, type MatDef, type SceneMaterial } from '../render/materials.ts';
 import { formatStat, TONES } from '../render/numbers.ts';
 import { anisotropy } from '../render/quality.ts';
 import { armorShift, hierarchy, type SecScene } from '../render/section.ts';
@@ -1146,31 +1146,27 @@ export function runeMat(path: string, list: readonly number[], runes: Template['
   return type === undefined ? null : slot.mats[type] ?? null;
 }
 
-/** The frame textures of a hand card's class (`cardFrames`): what replaces the prefab's own in every material. */
-function frameSwap(ctx: ActorContext, key: string, cardClass: string): ((def: MatDef) => MatDef) | null {
+/**
+ * The frame textures of a hand card's class (`cardFrames`): what replaces the prefab's own in every material. A card of
+ * two classes takes their `dualClass` pictures, the second in the `_SecondTex` of the materials that join the two.
+ */
+function frameSwap(ctx: ActorContext, key: string, { cardClass, second }: Pick<CardLook, 'cardClass' | 'second'>): ((def: MatDef) => MatDef) | null {
   const sec = ctx.kit.section;
   const inst = sec?.actors[key];
   const frame = inst?.cardFrame;
-  const kinds = sec?.cardFrames?.kinds;
-  if (!frame || !kinds) return null;
-  const classes = kinds[frame.kind]?.classes ?? {};
-  const want = classes[cardClass] ?? classes.NEUTRAL;
-  if (!want || want === frame.replaces) return null;
-  const from = ctx.kit.poolTexture?.(frame.replaces)?.url;
-  const to = ctx.kit.poolTexture?.(want)?.url;
-  if (!from || !to) return null;
+  const kind = frame && sec?.cardFrames?.kinds?.[frame.kind];
+  if (!frame || !kind) return null;
+  const url = (id: string | undefined): string | undefined => (id === undefined ? undefined : ctx.kit.poolTexture?.(id)?.url);
+  const other = second === '' ? undefined : url(kind.dualClass?.[second]);
+  const dual = other === undefined ? undefined : url(kind.dualClass?.[cardClass]);
+  const from = url(frame.replaces);
+  const to = dual ?? url(kind.classes?.[cardClass] ?? kind.classes?.NEUTRAL);
+  if (!from || !to || to === from) return null;
   return (def) => {
-    let changed = false;
-    const tex: Record<string, MatDef['tex'][string]> = {};
-    for (const [slot, ref] of Object.entries(def.tex)) {
-      if (ref && ref.url === from) {
-        tex[slot] = { ...ref, url: to };
-        changed = true;
-      } else {
-        tex[slot] = ref;
-      }
-    }
-    return changed ? { ...def, tex } : def;
+    const tex = Object.fromEntries(Object.entries(def.tex).map(([slot, ref]) => [slot, ref?.url === from ? { ...ref, url: to } : ref]));
+    const main = def.tex._MainTex;
+    if (dual !== undefined && other !== undefined && main?.url === from && def.shader === DUAL_CLASS) tex._SecondTex = { ...main, url: other };
+    return { ...def, tex };
   };
 }
 
@@ -1380,7 +1376,7 @@ class StdCardActor extends Actor {
     const look = readLook(f.look);
     this.look = look;
     const key = stdActorKey(f.template);
-    const swap = frameSwap(this.ctx, key, look.cardClass);
+    const swap = frameSwap(this.ctx, key, look);
     const gemId = look.rarity && look.rarity !== 'FREE' ? this.ctx.kit.section?.rarityGems?.[look.rarity] : undefined;
     const gem = gemId ? this.ctx.kit.poolMaterial?.(gemId) ?? null : null;
     const dragon = isElite(look);

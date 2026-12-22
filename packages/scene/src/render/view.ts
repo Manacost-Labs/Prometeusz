@@ -2,6 +2,7 @@
 // `SceneState` and nothing else; time and steps live in `../scene.ts`. Camera and Z mirror as in the R3D proof
 // viewer (`research-3d/render/view.js`).
 import * as THREE from 'three';
+import { LiveBoard } from '../constructed/live-board.ts';
 import { ASPECT, CAMERA, GOLD, project, rotate } from '../layout.ts';
 import type { FrameBox } from '../hit.ts';
 import type { Mark } from '../marks.ts';
@@ -96,6 +97,8 @@ export class SceneView {
   private quality: RenderQuality;
   private low: boolean;
   private lastResize: { w: number; h: number; dpr: number; ratio: number; low: boolean; visible: number } | null = null;
+  /** What moves of the standard table itself. */
+  private readonly live: LiveBoard | null;
   private readonly tableLight: TableLight;
   private readonly ambient: Record<'combat' | 'tavern' | 'standard', THREE.Vector3 | null>;
   private appearance: Appearance | undefined;
@@ -180,6 +183,9 @@ export class SceneView {
       combat: boardGroup(ctx.kit.boards.combat, ctx.lazy?.(boardTextures('combat')) ?? ctx),
       standard: boardGroup(ctx.kit.templates['std:board']?.parts ?? [], standardCtx),
     };
+    const table = ctx.kit.section;
+    this.live = std && table?.boards.standard
+      ? new LiveBoard(this.boards.standard, table.boards.standard, (id) => table.meshes.find((m) => m.id === id)?.skin, (name) => ctx.clip?.(name)) : null;
     this.boards.standard.visible = false;
     this.root.add(this.boards.tavern, this.boards.combat, this.boards.standard);
     this.plates = this.boards.combat.children.filter((m) => m.userData.socket !== undefined);
@@ -407,6 +413,7 @@ export class SceneView {
     this.boards.tavern.visible = board === 'tavern';
     this.boards.combat.visible = board === 'combat';
     this.boards.standard.visible = state.board === 'standard';
+    if (this.boards.standard.visible) this.live?.update(time);
     // The lighting setting is the Battlegrounds tables' (their appearance); the standard one goes by the device.
     const ambient = turnedAmbient(face?.ambient ?? this.ambient[board], this.moment,
       (from) => (fixed || from === 'standard' ? null : model?.[from]?.ambient ?? this.ambient[from]));

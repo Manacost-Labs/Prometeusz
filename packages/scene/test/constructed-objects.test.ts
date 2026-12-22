@@ -8,11 +8,13 @@ import { sceneAt } from '../src/choreo.ts';
 import { DECK_CLIPS, deckGlowAt, overrideShift } from '../src/constructed/actors.ts';
 import { BUTTON_CLIPS, buttonPose, greenGlow } from '../src/constructed/button.ts';
 import { crystalOf, OBJECT_MS, packRack, unpackRack } from '../src/constructed/objects.ts';
+import { BOARD_LOOPS, LiveBoard } from '../src/constructed/live-board.ts';
 import { gemLight, RACK_CLIPS } from '../src/constructed/rack.ts';
 import { eliteNode } from '../src/constructed/recipes.ts';
-import { STD_KEYS, stdLook } from '../src/constructed/standard.ts';
+import { cardLook, readLook, STD_KEYS, stdLook } from '../src/constructed/standard.ts';
 import { ConstructedScenes } from '../src/constructed/steps.ts';
 import type { Obj } from '../src/model.ts';
+import { DUAL_CLASS, makeMaterial, type MatDef } from '../src/render/materials.ts';
 import type { Clip } from '../src/screens/clips.ts';
 import type { SecInstance, SecScene } from '../src/render/section.ts';
 
@@ -129,6 +131,32 @@ function gameOf(events: readonly string[]): CnReplay {
 /** The step of a kind, the `nth` of the game. */
 const stepOf = (s: ConstructedScenes, kind: string, nth = 0): number => s.replay.steps.map((x, i) => [x.frame.kind, i] as const).filter(([k]) => k === kind)[nth]?.[1] ?? -1;
 
+describe('a card of two classes', () => {
+  const book = stdLook({
+    A: { type: 'MINION', cardClass: 'MAGE', classes: ['HUNTER', 'MAGE'] }, B: { type: 'SPELL', classes: ['DRUID', 'PALADIN'] },
+    C: { type: 'MINION', cardClass: 'NEUTRAL', classes: ['HUNTER', 'PALADIN', 'WARRIOR'] }, D: { type: 'SPELL', cardClass: 'MAGE' },
+  });
+  const classes = (id: string): string[] => {
+    const { cardClass, second } = readLook(cardLook({ cardId: id, type: '', cost: 1 }, book.card(id)));
+    return [cardClass, second];
+  };
+
+  it('has its own class on the left of its frame, the other on the right; three classes are neutral', () => {
+    expect(['A', 'B', 'C', 'D'].map(classes)).toEqual([['MAGE', 'HUNTER'], ['DRUID', 'PALADIN'], ['NEUTRAL', ''], ['MAGE', '']]);
+  });
+
+  it('is drawn with both frames, parted at `_MiddleValue`; one of one class with its own alone', () => {
+    const ref = (url: string): NonNullable<MatDef['tex'][string]> => ({ url, scale: [1, 1], offset: [0, 0], clamp: [true, true] });
+    const def = (tex: MatDef['tex']): MatDef => ({ name: 'frame', shader: DUAL_CLASS, queue: -1, tex, floats: { _MiddleValue: 0.325 }, colors: {} });
+    const get = (r: { url: string }): THREE.Texture => Object.assign(new THREE.Texture(), { name: r.url });
+    const two = makeMaterial(def({ _MainTex: ref('a'), _SecondTex: ref('b') }), get);
+    expect([two.uniforms.map?.value, two.uniforms.map2?.value].map((t) => (t as THREE.Texture).name)).toEqual(['a', 'b']);
+    expect(two.uniforms.mid?.value).toBe(0.325);
+    expect(two.fragmentShader).toContain('vUv.x > mid');
+    expect(makeMaterial(def({ _MainTex: ref('a') }), get).fragmentShader).not.toContain('vUv.x > mid');
+  });
+});
+
 describe('the objects over a step', () => {
   const s = new ConstructedScenes(gameOf(EVENTS), undefined, CARDS);
   const at = (i: number, t: number, key: string): Obj => sceneAt(s.timeline(i), t).objects[key] as Obj;
@@ -203,6 +231,50 @@ describe('the objects over a step', () => {
     expect([up(false, 0.2), up(true, 0.2)]).toEqual([1, -1]);
     expect(gemLight(undefined, 0.2)).toBeNull();
     expect(greenGlow(undefined, 0.5)).toBe(1);
+  });
+});
+
+describe('the table\'s bent meshes', () => {
+  const [flag = ''] = Object.keys(BOARD_LOOPS).filter((n) => n.endsWith('STW_Flag'));
+  const t = (path: string, parent: number, p: number[]): { path: string; parent: number; p: number[]; r: number[]; s: number[] } => ({ path, parent, p, r: [0, 0, 0, 1], s: [1, 1, 1] });
+  const turned: Clip = { name: 'STW_FlagIdleWind', length: 2, curves: [{ path: 'a/b', prop: 'rotation', keys: [
+    { t: 0, v: [0, 0, 0, 1], in: [0, 0, 0, 0], out: [0, 0, 0, 0] }, { t: 1, v: [0, 0, Math.SQRT1_2, Math.SQRT1_2], in: [0, 0, 0, 0], out: [0, 0, 0, 0] },
+    { t: 2, v: [0, 0, 0, 1], in: [0, 0, 0, 0], out: [0, 0, 0, 0] }] }] };
+  // Bone `a` at (10, 0, 0), bone `b` one below it; the vertices hang at 0, -1 and -2 of `a`: on `a`, halfway, on `b`.
+  const inst = {
+    transforms: [t(flag, -1, [10, 0, 0]), t(`${flag}/a`, 0, [0, 0, 0]), t(`${flag}/a/b`, 1, [0, -1, 0])],
+    nodes: [{ path: `${flag}/a`, t: 1, mesh: 'm', mats: [], m: [], visible: true, bones: [1, 2] }],
+  };
+  const skin = {
+    bind: [new THREE.Matrix4().toArray(), new THREE.Matrix4().makeTranslation(0, 1, 0).toArray()],
+    joints: [0, 0, 0, 0, 0, 1, 0, 0, 1, 0, 0, 0], weights: [1, 0, 0, 0, 0.5, 0.5, 0, 0, 1, 0, 0, 0],
+  };
+  const made = (bones: boolean): { mesh: THREE.Mesh; live: LiveBoard } => {
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array([0, 0, 0, 0, -1, 0, 0, -2, 0]), 3));
+    geometry.setAttribute('normal', new THREE.BufferAttribute(new Float32Array([0, 0, 1, 0, 0, 1, 1, 0, 0]), 3));
+    const mesh = new THREE.Mesh(geometry);
+    mesh.name = `${flag}/a`;
+    const group = new THREE.Group().add(mesh);
+    return { mesh, live: new LiveBoard(group, inst, () => (bones ? skin : undefined), () => turned) };
+  };
+  const at = (mesh: THREE.Mesh, name = 'position'): number[] => Array.from(mesh.geometry.getAttribute(name).array, (v) => Math.round(v * 1000) / 1000 + 0);
+
+  it('hang from their bones and go with the clip, round and round', () => {
+    const { mesh, live } = made(true);
+    live.update(0);
+    expect(at(mesh)).toEqual([10, 0, 0, 10, -1, 0, 10, -2, 0]);
+    live.update(1);
+    expect(at(mesh)).toEqual([10, 0, 0, 10, -1, 0, 11, -1, 0]);
+    expect(at(mesh, 'normal').slice(6)).toEqual([0, 1, 0]);
+    live.update(4);
+    expect(at(mesh)).toEqual([10, 0, 0, 10, -1, 0, 10, -2, 0]);
+  });
+
+  it('without the bones in the pack they are left alone', () => {
+    const { mesh, live } = made(false);
+    live.update(1);
+    expect(at(mesh)).toEqual([0, 0, 0, 0, -1, 0, 0, -2, 0]);
   });
 });
 

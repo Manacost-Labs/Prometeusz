@@ -25,6 +25,7 @@ export interface StdCardInfo {
   cost?: number;
   /** A minion's Spell Damage: added to a spell's `$N` in a file without the players' spell tags. */
   spellDamage?: number;
+  /** Its class, or the two a card of two classes has, `MAGE+HUNTER`: the left half of its frame first. */
   cardClass?: string;
   rarity?: string;
   mechanics?: readonly string[];

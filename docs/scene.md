@@ -1118,12 +1118,24 @@ Not done (P4t), and the data each needs:
   tutorial glow (always the plain rune here); the order of two races on the multi-race plate (HearthstoneJSON's `races`
   order; the client's `Actor` code was not read). A pack built before these (no `Rune` fields, words `VERSION` 1) shows
   no rune slots and no race words (the plates and the banner still show).
-- Dual class frames: `cardFrames.kinds[kind].dualClass` is keyed by one class (`Card_InHand_<Kind>_<Class>_DualClass`);
-  how the two classes combine is in the shaders `UnlitTextureDualClass` / `UnlitDualClassTextureTint`, whose second
-  class's parameters are not exported.
+- A card of two classes without `cardClass` in `standard/cards.json` (the Time Travel set): which of them is the left half
+  of its frame is not in the data; they stand in the order of `classes` (of the renders seen, Voodoo Totem and Bitter
+  End have them the other way round). The CLASS tag in the pack would settle it.
 - The curved name banner: the name UberText's `renderOn` curve mesh of the hand prefab (not exported; the name still lies
   flat).
 - The hand cards' hover lift (left out by choice) and the card's own spells.
+
+### Two classes and the table's bent meshes
+
+A hand card of two classes (`StdCardInfo.cardClass` `MAGE+HUNTER`) wears both `dualClass` pictures of its kind
+(`frameSwap`): the left of `_MiddleValue` its own class's (`cardClass`), the right the other's, by the exported formula of
+`Custom/Card/UnlitTextureDualClass` (`render/materials.ts` `DUAL_CLASS`: unlit, a card of one class too). Three classes
+and more are neutral.
+
+The tavern's sign and the flag (`constructed/live-board.ts`) loop `STW_InnSignIdleSwing1` (4.5 s) and `STW_FlagIdleWind`
+(5.083 s) on the scene's clock, their vertices bent by the bones of the pack (`nodes[].bones`, `meshes[].skin`). A pack
+without the bones shows neither moving: the flag stands still, and the sign's mesh is out of the picture, for the place
+of a skinned mesh is in its bones' bind matrices, not in its node.
 
 ### The objects' own changes
 

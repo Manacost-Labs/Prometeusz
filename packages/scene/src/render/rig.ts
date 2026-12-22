@@ -81,6 +81,11 @@ export class Rig {
     return this;
   }
 
+  /** The matrix of a node by its index, kept up to date by `place`. */
+  world(t: number): THREE.Matrix4 | null {
+    return this.joints[t]?.world ?? null;
+  }
+
   /** Writes the pose into the meshes. */
   place(): void {
     this.joints.forEach((j) => {

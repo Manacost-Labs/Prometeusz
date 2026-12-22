@@ -228,7 +228,7 @@ describe('a Constructed game on P2l\'s table', () => {
     expect(hand.length).toBeGreaterThan(0);
     for (const o of hand) expect(readLook(o.look).type).not.toBe('');
     expect(cardLook({ cardId: 'EX1_116', type: 'MINION', cost: 2 }, look.card('EX1_116'))).toBe('MINION|NEUTRAL|LEGENDARY|2|1');
-    expect(readLook('MINION|NEUTRAL|LEGENDARY|2|1')).toEqual({ type: 'MINION', cardClass: 'NEUTRAL', rarity: 'LEGENDARY', cost: 2, elite: true, baseCost: null, live: { power: 0, double: 0, heal: 0, script: 0 } });
+    expect(readLook('MINION|NEUTRAL|LEGENDARY|2|1')).toEqual({ type: 'MINION', cardClass: 'NEUTRAL', second: '', rarity: 'LEGENDARY', cost: 2, elite: true, baseCost: null, live: { power: 0, double: 0, heal: 0, script: 0 } });
     expect(handTemplate('LOCATION', true)).toBe('std:hand:location:premium');
     expect(handTemplate('HERO_POWER', false)).toBeNull();
   });

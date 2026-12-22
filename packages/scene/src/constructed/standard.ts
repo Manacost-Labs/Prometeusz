@@ -57,17 +57,21 @@ export function cardLook(card: Pick<CnCard, 'cardId' | 'type' | 'cost'>, info: S
 export interface LiveText { power: number; double: number; heal: number; script: number }
 
 export interface CardLook {
-  type: string; cardClass: string; rarity: string; cost: number; elite: boolean;
+  type: string; cardClass: string;
+  /** The other class of a card of two, '' else. */
+  second: string;
+  rarity: string; cost: number; elite: boolean;
   /** The card's own cost, null when not known (the gem stays white). */
   baseCost: number | null;
   live: LiveText;
 }
 
 export function readLook(look: string | undefined): CardLook {
-  const [type = '', cardClass = '', rarity = '', cost = '0', elite = '', base = '', power = '0', double = '0', heal = '0', script = '0'] = (look ?? '').split('|');
+  const [type = '', classes = '', rarity = '', cost = '0', elite = '', base = '', power = '0', double = '0', heal = '0', script = '0'] = (look ?? '').split('|');
+  const [cardClass = '', second = ''] = classes.split('+');
   const int = (v: string): number => Number(v) || 0;
   return {
-    type, cardClass, rarity, cost: int(cost), elite: elite === '1', baseCost: base === '' ? null : int(base),
+    type, cardClass, second, rarity, cost: int(cost), elite: elite === '1', baseCost: base === '' ? null : int(base),
     live: { power: int(power), double: int(double), heal: int(heal), script: int(script) },
   };
 }
@@ -273,6 +277,19 @@ export function snapshotStandard(frame: CnFrame, ctx: CnContext, std: StdLook): 
   };
 }
 
+/**
+ * A card's class as `StdCardInfo.cardClass` has it. Of two classes the card's own (`cardClass`, the client's CLASS tag)
+ * is the frame's left half (HearthstoneJSON's renders); a card without one has them in the order of `classes`
+ * (допущение: the pack lacks the tag of the Caverns of Time cards). Three and more wear the neutral frame.
+ */
+function classOf(c: NonNullable<StandardCards[string]>): string {
+  const own = typeof c.cardClass === 'string' ? c.cardClass : '';
+  const two = Array.isArray(c.classes) && c.classes.length === 2 ? c.classes : [];
+  const left = two.includes(own) ? own : two[0];
+  const right = two.find((x) => x !== left);
+  return left !== undefined && right !== undefined ? `${left}+${right}` : own || 'NEUTRAL';
+}
+
 /** What P2l's table reads of `standard/cards.json` (P4t). */
 export function stdLook(cards: StandardCards): StdLook {
   return {
@@ -283,8 +300,7 @@ export function stdLook(cards: StandardCards): StdLook {
         ...(typeof c.type === 'string' && { type: c.type }),
         ...(typeof c.cost === 'number' && { cost: c.cost }),
         ...(typeof c.spellDamage === 'number' && c.spellDamage > 0 && { spellDamage: c.spellDamage }),
-        // A card of several classes (`classes`) names none: it wears the neutral frame rather than go undrawn.
-        cardClass: typeof c.cardClass === 'string' ? c.cardClass : 'NEUTRAL',
+        cardClass: classOf(c),
         ...(typeof c.rarity === 'string' && { rarity: c.rarity }),
         ...(Array.isArray(c.mechanics) && { mechanics: c.mechanics }),
         ...(c.elite === true && { elite: true }),
