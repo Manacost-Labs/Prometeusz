@@ -665,6 +665,8 @@ describe('our hand on the table', () => {
     expect((ten[9]?.rot ?? 0) - (ten[0]?.rot ?? 0)).toBeCloseTo(40, 5);
     expect((ten[9]?.pos[0] ?? 0) - (ten[0]?.pos[0] ?? 0)).toBeCloseTo(4.8, 5);
     expect(stdHandPlace(0, 1).rot).toBe(0);
+    // Any number of cards stands around the middle of the client's hand zone.
+    for (let n = 1; n <= 10; n++) expect(((stdHandPlace(0, n).pos[0] + stdHandPlace(n - 1, n).pos[0]) / 2)).toBeCloseTo(-8.149088, 5);
   });
 
   it("the legendary dragon draws with the name banner's atlas material", () => {
