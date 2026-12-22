@@ -27,6 +27,8 @@ export interface FxEvent {
   readonly shakes?: readonly Jolt[];
   /** The object it plays on ('' for the table). */
   readonly key: string;
+  /** Who strikes (an impact): the blow does not throw it up as it does the other minions (`render/hops.ts`). */
+  readonly attacker?: string;
   /** The effect's t = 0, ms (x1) into its step; may be before the step (the part before is never seen). */
   readonly start: number;
   readonly seed: number;
@@ -286,7 +288,7 @@ function build(tl: Timeline, step: BgStep, index: number, times: FxTimes): FxEve
   const turn = boardTurnAt(tl);
   const sampler = new Sampler(tl);
   const add = (effect: string, key: string, start: number, place: Place, extra: Partial<Pick<FxEvent,
-    'run' | 'shakes' | 'stopAt' | 'motion' | 'meshMotion' | 'tokenOnly' | 'warp' | 'until' | 'cardId'>> = {}): void => {
+    'run' | 'shakes' | 'stopAt' | 'motion' | 'meshMotion' | 'tokenOnly' | 'warp' | 'until' | 'cardId' | 'attacker'>> = {}): void => {
     const board = turn !== null && start >= turn ? next.board : prev.board;
     out.push({ effect, key, start, seed: hashOf(index, key, effect, Math.round(start)), place, board, ...extra });
   };
@@ -302,7 +304,7 @@ function build(tl: Timeline, step: BgStep, index: number, times: FxTimes): FxEve
     const d = prev.objects[target] ?? next.objects[target];
     if (a && d) {
       const hit = impactOf(a.attack, a.kind === 'hero');
-      add(hit, target, impact - (FLASH_LEAD[hit] ?? 0), placeOf(d, facing(d, a)));
+      add(hit, target, impact - (FLASH_LEAD[hit] ?? 0), placeOf(d, facing(d, a)), { attacker: actor });
       const at = sampler.at(actor, impact) ?? a;
       if (a.poisonous && d.kind === 'minion') add('poisonous', actor, impact, placeOf(at));
       else if (a.venomous && next.objects[actor]?.venomous === false) add('poison.bottle', actor, impact, placeOf(at));
