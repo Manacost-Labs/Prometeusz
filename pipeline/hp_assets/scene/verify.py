@@ -36,6 +36,12 @@ def client_source(source: str) -> bool:
     return bool(CLIENT_SOURCE.match(source) or BUILT_IN.match(source))
 
 
+# The boards of `hp_assets.scene.skins`: where a document lies, its version, the source of a drawn table.
+BOARD_SKIN = re.compile(r"^scene/skins/[A-Za-z0-9_-]+/board\.json$")
+BOARD_SKIN_VERSION = 1
+DERIVED_TABLE = re.compile(r"^derived:[a-z]+\.(combat|tavern)$")
+
+
 def read_file(check, label: str, entry: dict) -> bytes | None:
     relative = entry.get("file", "")
     path = (check.root / relative).resolve()
@@ -115,6 +121,53 @@ def check_material(check, material: dict, textures: dict[str, dict]) -> None:
                        f"{material.get('shader')} reads this slot as data: it takes the texture lossless")
     if material.get("missingTex"):
         check.fail(f"{label}: textures of {material['missingTex']} could not be read")
+
+
+def check_board_skins(check, skins: list | None) -> int:
+    """The boards `hp_assets.scene.skins` lays over a pack (`scene.boardSkins`): each `board.json` by its sha256, the
+    meshes and textures it names (its own under `scene/skins/` and the pack's), and that its nodes find them."""
+    seen: set[str] = set()
+    for number, entry in enumerate(skins or []):
+        label = f"scene.boardSkins.{entry.get('prefab', number)}"
+        relative = entry.get("file", "")
+        if not BOARD_SKIN.match(relative) or relative in seen:
+            check.fail(f"{label}: file {relative!r} is not a scene/skins/<key>/board.json of its own")
+            continue
+        seen.add(relative)
+        if set(entry.get("name", {})) != {"en", "ru"} or not entry.get("prefab"):
+            check.fail(f"{label}: no prefab or no name.en/name.ru")
+        if (data := read_file(check, label, entry)) is None:
+            continue
+        try:
+            document = json.loads(data)
+        except ValueError:
+            check.fail(f"{label}: {relative} is not JSON")
+            continue
+        if document.get("version") != BOARD_SKIN_VERSION:
+            check.fail(f"{label}: version is {document.get('version')!r}, expected {BOARD_SKIN_VERSION}")
+        for mesh in document.get("meshes", []):
+            check_mesh(check, mesh)
+        textures = {t.get("id"): t for t in document.get("textures", [])}
+        for name, texture in textures.items():
+            if str(texture.get("source", "")).startswith("derived:"):  # a table style drawn by table_styles.py
+                check.file(f"{label} texture {name}", texture, DERIVED_TABLE)
+            else:
+                check_texture(check, texture)
+        for material in document.get("materials", []):
+            for slot, texture in material.get("tex", {}).items():
+                if "file" not in textures.get(texture.get("tex"), {}):
+                    check.fail(f"{label} {material.get('id')} {slot}: texture {texture.get('tex')!r} has no file")
+        meshes = {m.get("id") for m in document.get("meshes", [])}
+        materials = {m.get("id") for m in document.get("materials", [])}
+        if not document.get("boards", {}).get("combat"):
+            check.fail(f"{label}: no combat board")
+        for phase, board in document.get("boards", {}).items():
+            for node in board.get("nodes", []):
+                if node.get("mesh") not in meshes:
+                    check.fail(f"{label}.{phase} {node.get('path')}: mesh {node.get('mesh')!r} is not in the document")
+                if absent := [m for m in node.get("mats", []) if m is not None and m not in materials]:
+                    check.fail(f"{label}.{phase} {node.get('path')}: materials {absent} are not in the document")
+    return len(skins or [])
 
 
 def pooled_materials(value) -> list[str]:
@@ -535,6 +588,7 @@ def check_scene(check, section: dict | None, client_build: str | None = None) ->
     portraits = check_portraits(check, section.get("portraits"), ids)
     mesh_pack = check_mesh_pack(check, section.get("meshPack"), scene.get("meshes", []))
     shaders = check_shaders(check, section.get("shaders"), scene.get("materials", []))
+    board_skins = check_board_skins(check, section.get("boardSkins"))
     animators = [a for g in ("boards", "actors", "spells") for i in scene.get(g, {}).values()
                  for a in i.get("animators", [])]
     states = [s for a in animators for layer in a.get("layers", []) for s in layer["states"]]
@@ -544,6 +598,7 @@ def check_scene(check, section: dict | None, client_build: str | None = None) ->
         "sceneMeshes": len(ids["mesh"]),
         "sceneMaterials": len(ids["material"]),
         "sceneTextures": len(textures),
+        **({"boardSkins": board_skins} if board_skins else {}),
         "clips": len(clips),
         "emptyClips": empty,
         "curvesWithoutKeys": keyless,
