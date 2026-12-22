@@ -93,6 +93,8 @@ export type TemplateName =
   // What a hero and a weapon of the standard game have at any moment (`constructed/badges.ts`), and a locked secret's doors.
   | 'heroTaunt' | 'heroStealth' | 'heroWindfury'
   | 'weaponDeathrattle' | 'weaponPoison' | 'weaponLifesteal' | 'weaponImmune' | 'secretLocked'
+  // The bolt of a weapon, a location and a hero power that trigger, the badge of a minion with Inspire.
+  | 'weaponTrigger' | 'locationTrigger' | 'powerTrigger' | 'inspire'
   // The rope of a turn's end (`TurnTimer`): its wick, its shadow and the coil it rolls out of (`constructed/rope-view.ts`).
   | 'rope'
   // A Battlegrounds hero's damage splat (`Card_Play_BG_Hero_DamageSplat`); a pack without it draws `splat`.

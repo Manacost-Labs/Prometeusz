@@ -4,7 +4,7 @@
 // without a spell draws none.
 import { easeOf } from '../fx/node-ops.ts';
 import type { Obj } from '../model.ts';
-import { Pieces, type Piece } from '../render/changes.ts';
+import { Pieces, type Host, type Piece } from '../render/changes.ts';
 import { DETAIL_MS, played } from '../render/details.ts';
 import { setFloat } from '../render/rig.ts';
 
@@ -45,17 +45,37 @@ export class HeroBadges extends Pieces {
   }
 }
 
-/** Its parts are nearer than the weapon's own of the same queue (the doors): drawn after them. */
+/** A badge's parts are nearer than the card's own of the same queue (a weapon's doors): drawn after them. */
 const OVER_CARD = 500;
 
-/** One badge a keyword as a minion's: the drip before the heart. */
+/** One badge a keyword as a minion's: the drip, the bolt, the heart (допущение: which wins is the client's code). */
 export class WeaponBadges extends Pieces {
   draw(o: Obj): void {
     this.alpha = o.alpha;
     this.show('weaponDeathrattle', o.deathrattle);
     this.show('weaponPoison', o.poisonous);
-    this.show('weaponLifesteal', o.lifesteal && !o.poisonous);
+    this.show('weaponTrigger', o.trigger && !o.poisonous);
+    this.show('weaponLifesteal', o.lifesteal && !o.poisonous && !o.trigger);
     this.show('weaponImmune', o.immune);
+  }
+
+  protected override made(piece: Piece): void {
+    for (const m of piece.group.children) m.renderOrder += OVER_CARD;
+  }
+}
+
+/** The bolt of a location (`Card_Play_Location_Trigger_Quick`) or a hero power (`Card_Play_HeroPower_Trigger_Quick`) that triggers. */
+export class TriggerBadge extends Pieces {
+  private readonly name: 'locationTrigger' | 'powerTrigger';
+
+  constructor(host: Host, name: 'locationTrigger' | 'powerTrigger') {
+    super(host);
+    this.name = name;
+  }
+
+  draw(o: Obj): void {
+    this.alpha = o.alpha;
+    this.show(this.name, o.trigger);
   }
 
   protected override made(piece: Piece): void {

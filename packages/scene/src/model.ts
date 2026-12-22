@@ -71,8 +71,10 @@ export interface Obj {
   stealth: boolean;
   frozen: boolean;
   deathrattle: boolean;
-  /** A card that triggers (`TRIGGER_VISUAL`): the bolt under a minion (`Card_Play_Ally_Trigger_Quick`). */
+  /** A card that triggers (`TRIGGER_VISUAL`): the bolt under a minion (`Card_Play_Ally_Trigger_Quick`), a weapon, a location, a hero power. */
   trigger: boolean;
+  /** Constructed: a minion with Inspire, its badge at the bolt's place (`Card_Play_Ally_Inspire_Quick`). */
+  inspire: boolean;
   /** Constructed (P2l): immune (`Card_Play_Ally_Immune` on a minion), silenced (`Card_Play_Ally_Silence`), dormant
    * (`Card_Play_Ally_Dormant`'s glass). */
   immune: boolean;
@@ -224,7 +226,7 @@ export type NumProp =
   | 'splat' | 'summon' | 'hurt' | 'outline' | 'sheath' | TurnProp | 'battlecry';
 export type StepProp =
   | 'kind' | 'attack' | 'health' | 'armor' | 'attackTone' | 'healthTone' | 'golden' | 'premium' | 'taunt' | 'reborn'
-  | 'poisonous' | 'venomous' | 'windfury' | 'stealth' | 'frozen' | 'deathrattle' | 'trigger' | 'used' | 'splatValue' | 'tier'
+  | 'poisonous' | 'venomous' | 'windfury' | 'stealth' | 'frozen' | 'deathrattle' | 'trigger' | 'inspire' | 'used' | 'splatValue' | 'tier'
   | 'cardId' | 'opponent' | 'rank' | 'ours' | 'fighting' | 'maxHealth' | 'immune' | 'silenced' | 'dormant' | 'lifesteal' | 'elusive' | 'enraged' | 'asleep'
   | 'elite' | 'locked' | 'spellburst' | 'frenzy' | 'price'
   // Constructed alone (`constructed/choreo.ts`): no snapshot of the Battlegrounds has one to change.
@@ -238,7 +240,7 @@ export const NUM_PROPS: readonly NumProp[] = [
 ];
 export const STEP_PROPS: readonly Exclude<StepProp, 'look'>[] = [
   'kind', 'attack', 'health', 'armor', 'attackTone', 'healthTone', 'golden', 'premium', 'taunt', 'reborn', 'poisonous',
-  'venomous', 'windfury', 'stealth', 'frozen', 'deathrattle', 'trigger', 'used', 'splatValue', 'tier', 'cardId', 'opponent',
+  'venomous', 'windfury', 'stealth', 'frozen', 'deathrattle', 'trigger', 'inspire', 'used', 'splatValue', 'tier', 'cardId', 'opponent',
   'rank', 'ours', 'fighting', 'maxHealth', 'immune', 'silenced', 'dormant', 'lifesteal', 'elusive', 'enraged', 'asleep',
   'elite', 'locked', 'spellburst', 'frenzy', 'price',
 ];

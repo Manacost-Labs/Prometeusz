@@ -673,7 +673,8 @@ class MinionActor extends Actor {
     this.spell('venom', o.venomous && !o.poisonous);
     // One badge at the place (допущение: which wins is the client's code).
     this.spell('trigger', o.trigger && !o.poisonous && !o.venomous);
-    this.spell('lifesteal', o.lifesteal && !o.poisonous && !o.venomous && !o.trigger);
+    this.spell('inspire', o.inspire && !o.poisonous && !o.venomous && !o.trigger);
+    this.spell('lifesteal', o.lifesteal && !o.poisonous && !o.venomous && !o.trigger && !o.inspire);
     const dome = this.spell('elusive', o.elusive);
     // Without its second texture, a few sparks (the simple tier does not read it), the motes are a white dome.
     if (dome) for (const m of dome.children) if (m.name.endsWith('_Motes')) m.visible = shared.simple.value < 0.5;

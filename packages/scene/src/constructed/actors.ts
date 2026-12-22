@@ -20,7 +20,7 @@ import { projected, type Picture } from '../render/silhouette.ts';
 import { meshes, ORDER, Veil, Words } from '../screens/actors.ts';
 import { eulerQuat, sample, type Clip } from '../screens/clips.ts';
 import type { WordsRect } from '../pack.ts';
-import { HeroBadges, SecretLock, WeaponBadges } from './badges.ts';
+import { HeroBadges, SecretLock, TriggerBadge, WeaponBadges } from './badges.ts';
 import { EndTurnButton } from './button.ts';
 import { rootPoseAt } from './clip-pose.ts';
 import { CostGem, costTone, gemOf, isManaGem } from './cost-gem.ts';
@@ -123,14 +123,18 @@ class StdPowerActor extends Actor {
   private golden: boolean | null = null;
   private cost: Num | null = null;
   private gems: THREE.Object3D[] = [];
+  /** The bolt of a passive one that triggers: on its face, it turns with the token. */
+  private readonly badge: TriggerBadge;
 
   constructor(ctx: ActorContext) {
     super('heroPower', ctx);
+    this.badge = new TriggerBadge(this.host(), 'powerTrigger');
   }
 
   private make(golden: boolean): void {
     this.group?.removeFromParent();
     this.cost?.dispose();
+    this.badge.clear();
     for (const m of this.mats.splice(0)) m.dispose();
     const name = premiumOr('std:heroPower', 'std:heroPower:premium', golden, (t) => this.template(t) !== undefined);
     this.portraits = [];
@@ -150,6 +154,7 @@ class StdPowerActor extends Actor {
     const faceUp = Math.abs(o.roll) < 90;
     for (const gem of this.gems) gem.visible = faceUp;
     this.cost?.set(String(readLook(o.look).cost), TONES.plain, faceUp);
+    this.badge.draw(o);
   }
 
   override dispose(): void {
@@ -490,14 +495,17 @@ class StdLocationActor extends CardInPlay {
   /** The doorway's glow and the ajar doors' shadow. */
   private glow: THREE.Object3D | null = null;
   private shadow: THREE.Object3D | null = null;
+  private readonly badge: TriggerBadge;
 
   constructor(ctx: ActorContext) {
     super('location', ctx);
+    this.badge = new TriggerBadge(this.host(), 'locationTrigger');
   }
 
   private make(golden: boolean, elite: boolean): void {
     this.group?.removeFromParent();
     this.health?.dispose();
+    this.badge.clear();
     for (const m of this.mats.splice(0)) m.dispose();
     const name = premiumOr('std:location', 'std:location:premium', golden, (t) => this.template(t) !== undefined);
     this.portraits = [];
@@ -525,6 +533,7 @@ class StdLocationActor extends CardInPlay {
     const art = this.ctx.art(o.cardId);
     for (const m of this.portraits) setMainTexture(m, art);
     this.health?.set(formatStat(o.health, this.ctx.lang), TONES[o.healthTone], true);
+    this.badge.draw(o);
     const at = locationClipAt(this.ctx.clip, o.used, o.sheath);
     // Ajar, the doors sway until they open.
     const idle = at?.clip.name === LOCATION_CLIPS.open ? this.ctx.clip?.(LOCATION_CLIPS.idle) : undefined;

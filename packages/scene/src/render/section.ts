@@ -336,6 +336,12 @@ const SPELLS: { name: TemplateName; key: string; skip?: string[]; only?: string[
   { name: 'deathrattle', key: 'deathrattle' },
   // The bolt of a card that triggers: at the drip's place, which wins over it.
   { name: 'trigger', key: 'trigger' },
+  // The same bolt under a weapon, a location and a hero power, and a minion's Inspire: their FSMs show the model at the
+  // birth and leave it on, as the minion's.
+  { name: 'weaponTrigger', key: 'std.weapon.trigger' },
+  { name: 'locationTrigger', key: 'std.location.trigger' },
+  { name: 'powerTrigger', key: 'std.hero.power.trigger' },
+  { name: 'inspire', key: 'std.inspire' },
   // P2l's statuses: the immune bubble and its comets, the silence's rings, the dormant glass (its gleams, cracks and
   // glow are its birth and death: `dormantFx`), the frozen hero's shell and frost.
   { name: 'immune', key: 'std.immune' },

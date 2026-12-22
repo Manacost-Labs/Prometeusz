@@ -48,7 +48,7 @@
 | Сила героя использована | `hero_power_icon_flip_off`, гр. 0,75 | `hero.power` на 0 | да |
 | Усталость | карта `Fatigue_card_draw` гр. 1; дым `Fatigue_DismissPoof_01…03` гр. 0,75; удар по герою на 1,0 с: `ReaperStrike` 0,9, `SmokeDamage` 0,8, `blade_shing` 0,9 | карта `std.fatigue.card`, когда она появляется (каждая из нескольких); дым и удар с эффектами | да; карта **подключена** |
 | Муллиган | кнопка: `floating_button_appears` и `floating_button_press`, гр. 0,5 | тишина | **тишина**: кнопка подтверждения не нарисована. Монета второго игрока: `mulligan.coin.card`, когда её карта появляется |
-| Немота, маскировка, кража жизни, пробуждение, лёд разбит | `silence_target_1` 1, `stealth_on` 0,6, `Card_Play_Ally_Lifesteal_Sound` 1, `Card_Play_Ally_Dormant_Shatter` 0,7, `SFX_Shatter` 1 (герой 0,7) | `std.silence`, `stealth.gain`, `std.dormant.break` с началом своей анимации; лёд — `frozen.break` с эффектом, у героя `std.hero.frozen.break`; кража жизни `std.lifesteal` с числом лечения, если файл назвал срабатывание | **подключено**; момент кражи жизни — допущение: её эффект не нарисован |
+| Немота, маскировка, кража жизни, пробуждение, лёд разбит | `silence_target_1` 1, `stealth_on` 0,6, `Card_Play_Ally_Lifesteal_Sound` 1, `Card_Play_Ally_Dormant_Shatter` 0,7, `SFX_Shatter` 1 (герой 0,7) | `std.silence`, `stealth.gain`, `std.dormant.break` с началом своей анимации; лёд — `frozen.break` с эффектом, у героя `std.hero.frozen.break`; кража жизни `std.lifesteal` со звездой своего значка, у заклинания и героя (звезды нет) — с числом лечения; только если файл назвал срабатывание | **подключено**; у заклинания момент — допущение |
 | Герой погиб | `hero_portrait_crack_1` гр. 0,8, `hero_portrait_explode_1` гр. 0,9 на 0,5 с | `hero.death` | да |
 | Герой соперника погиб, мы победили | то же и `victory_fireworks` гр. 0,5 на 2,167 с | `std.hero.win` | да |
 | Экран победы и поражения | `victory_screen_start` и петля `fireworks sound loop`; `defeat_screen_start` и петля `thunder sound loop`; уход `banner_shrink` гр. 0,4 | `std.victory.screen`, `std.defeat.screen`, когда экран появляется; петля один раз: фейерверк на +6 с, гром на +1 с. Уход экрана не рисуется | **подключено**; один проход петли — допущение: конец партии остаётся на экране сколько угодно |
@@ -103,7 +103,7 @@
 | `hero.deity.birth` | `Card_Play_Hero_Trigger_Begin_Sound`, гр. 0,9 | с эффектом |
 | `rally`, `avenge`, `rush`, `charge`, `magnetic.play` | `Trigger_Effect_Cast`, `Card_Play_Ally_Avenge_Sound`, `Rush_Summon`, `Charge_Summon`, `magnetic_play` | с эффектом |
 | `summon.medium`, `summon.large` | `FX_MinionSummonMedium_Drop` на 0,883 с, `FX_MinionSummonLarge_Drop` на 2,5 с | с эффектом |
-| `std.hand.full`, `std.secret.locked`, `std.weapon.poisonous`, `.lifesteal`, `.spellburst` | сгоревшая карта, запертый секрет, срабатывания оружия | с эффектом |
+| `std.hand.full`, `std.secret.locked`, `std.weapon.poisonous`, `.lifesteal`, `.spellburst`, `.trigger`, `std.location.trigger`, `std.hero.power.trigger`, `std.inspire` | сгоревшая карта, запертый секрет, срабатывания оружия, места, силы героя, Воодушевления | с эффектом |
 | `duo.portal.*` | `BG_HeroSocket` гр. 0,45, `button_highlight_burst` гр. 0,2 | с эффектом |
 
 `refresh.in` на ряд с задержкой между картами больше 40 мс прозвучит на каждую карту, но не больше трёх сразу. Чтобы ряд
