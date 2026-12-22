@@ -381,3 +381,94 @@ notes = [
     "Not read: _FRESNEL_ON, _DISTANCEFADEOUT_ON, _COLORING_LOOKUP, _SECONDTEXTURE_REFLECTION, and the second pass (the glow), which is not drawn.",
     "packages/scene/src/render/commonfx.ts is this in GLSL.",
 ]
+
+[shaders."Hero/MaskUV2PanUV1Alpha"]
+used = "the rope of a turn's end and its shadow"
+keywords = []
+programs = { vertex = "e99c38347271bfa8a4c5b67f5898d86043ddf514aafff1757c41858788ee2000", fragment = "969d7d6e5a6e82ab2a127a30e03d498f64ed3ac3dbb6ac96c20003dc3d959b17" }
+vertex = [
+    "uv = uv0 * _Diffuse_ST.xy + _Diffuse_ST.zw",
+    "m = uv1 * _Mask_ST.xy + _Mask_ST.zw",
+    "mask = (2 * m.x + _Xamount, 2 * m.y)",
+    "k = 1 + _LightingBlend * (ambient + light - 1)",
+]
+fragment = [
+    "c = tex(_Diffuse, uv) * _Color",
+    "out.rgb = c.rgb * (2 * k.rgb + 1)",
+    "out.a = c.a * tex(_Mask, mask).r * _Amount",
+]
+notes = [
+    "Blend SrcAlpha, OneMinusSrcAlpha, no depth written, both faces.",
+    "_Xamount is the offset itself, not a speed: the rope burns away as it goes from 0.42 to -1.5. The mask's UV really counts twice.",
+    "The other floats of the material (_Brightness, _Strength, the speeds) are not read.",
+]
+
+[shaders."Obsolete/Pegasus/DiffuseMaskUV2PanAlpha"]
+used = "the coil of the rope as it rolls out"
+keywords = ["_ADDITIONAL_LIGHTS"]
+programs = { vertex = "cdb4bcd21b8a5aecb046cf7d946e1d42bb44bea494d2e75b8a94fa90e9cb365d", fragment = "eb2841b3c9ba8d54695d3ac61a2256f360fad163d3e50cddeb9a066d8c8b8ba9" }
+vertex = ["uv = uv0", "mask = (uv1.x + _Xamount, uv1.y + seconds / 20 * _YSpeed)"]
+fragment = [
+    "c = tex(_Diffuse, uv).rgb * _Color.rgb",
+    "out.rgb = c * (light + 1)",
+    "out.a = tex(_Mask, mask).r",
+]
+notes = [
+    "Blend SrcAlpha, OneMinusSrcAlpha, no depth written, back faces culled.",
+    "The light does not ask for the normal. _Diffuse_ST, _Mask_ST and the texture's alpha are not read; the point lights add to the light; the replay has none.",
+    "The clock is Unity's _Time, as in Hero/FX_Wind_Diffuse; the rope's _YSpeed is 0.",
+]
+
+[shaders."Custom/FX/FX_SneakySmoke"]
+used = "the smoke of the Fatigue card"
+keywords = []
+programs = { vertex = "3ef07bd292d518a8abe36c97dffec2c3a09cddd60a6bdbc53cd73759a102bd9c", fragment = "fccf19cf69885042901aaf18a6e1f7ccfe8703979ebc50b99f8aea45ee6d7d65" }
+vertex = ["uv = uv0 * _MainTex_ST.xy + _MainTex_ST.zw", "a = vc.a * _Color.a"]
+fragment = [
+    "m = tex(_MainTex, uv).r * a",
+    "out.rgb = mix(_Color.rgb, _SecondColor.rgb, m) * _Intensity",
+    "out.a = m * _Intensity",
+]
+notes = [
+    "Blend SrcAlpha, OneMinusSrcAlpha, no depth written, both faces.",
+    "Only the red of the texture counts: thin smoke has _Color, thick _SecondColor.",
+]
+
+[shaders."Hero/Diffuse/DiffuseAlphaMaskScroller"]
+used = "the gems: mana crystals and coins, attack, health and rarity"
+keywords = []
+programs = { vertex = "96df884eb7a4e0d30b39ff3b08d18d2533a1d353270f34d1ade5e4f0efe4af7c", fragment = "596280cb9bd020cab43b8702dfa6675e27208dbd3598260f42a050a00a6ed4eb" }
+vertex = [
+    "uv = uv0 * _MainTex_ST.xy + _MainTex_ST.zw",
+    "scroll = uv0 * (_ScaleX, _ScaleY) + seconds / 20 * (_XSpeed, _YSpeed)",
+    "k = _TintColor",
+    "k.rgb *= 1 + _LightingBlend * (ambient + light - 1)",
+]
+fragment = [
+    "t = tex(_MainTex, uv)",
+    "s = tex(_ScrollingTex, scroll).r",
+    "out.rgb = (t.rgb + 1.5 * s * _tint.rgb * t.a * _Intensity) * _Fade.rgb * k.rgb",
+    "out.a = k.a",
+]
+notes = [
+    "Opaque. The texture's alpha is where the light moves over the gem.",
+    "_ScrollingTex takes the sampler (wrap and filter) of _MainTex; _ScrollingTex_ST is not read.",
+    "The clock is Unity's _Time, as in Hero/FX_Wind_Diffuse.",
+]
+
+[shaders."Custom/Card/UnlitDesat"]
+used = "the portrait of a dying minion (namedMaterials death.portrait)"
+keywords = []
+programs = { vertex = "7817f7fe106791b0f9b2657ad349ed4a113289d1e3bf32d8943ca9a8edc46f61", fragment = "2373a7ff4174ef91a1a5432b9dbb79129b929e5af72ca927c354e48344d96fe4" }
+vertex = [
+    "uv = uv0 * _MainTex_ST.xy + _MainTex_ST.zw",
+    "k = mix(vc, (ambient + light, 1), _LightingBlend)",
+]
+fragment = [
+    "t = tex(_MainTex, uv)",
+    "grey = 0.3 * _ValueRange * (t.r + t.g + t.b)",
+    "out = mix(t, _Color * grey, _Transistion) * k",
+]
+notes = [
+    "Opaque. _Transistion (the client's spelling) takes the picture to grey, _Color tints the grey, _ValueRange brightens it.",
+]

@@ -203,16 +203,18 @@ def scene_pack(root, behaviours: dict | None = None):
     actor["animations"] = [{"path": "Card_Play_Ally", "clips": [CLIP], "default": None}]
     scene = {"version": 1, "boards": {"tavern": board, "combat": board}, "actors": {"minion": actor},
              "spells": {"taunt": {**actor, "fsm": ["spell:taunt|Card_Play_Ally"]}}, **pool.section()}
+    effects: dict = {}  # the group `effects` goes to particles.json
     for group, instances in (behaviours or {}).items():
         for key, listed in instances.items():
-            scene[group][key] = {**actor, "behaviours": listed}
+            (effects if group == "effects" else scene[group])[key] = {**actor, "behaviours": listed}
     clips = {"clips": {CLIP: {"name": "AllyInPlay_ReadyAttack", "length": 0.25, "events": [],
                               "curves": [{"path": "", "prop": "position", "keys": [{"t": 0.0}]}]}}}
     fsm = {"fsms": {"spell:taunt|Card_Play_Ally": {"states": []}}}
     section = document(root, "scene", scene)
     section.update(layout=document(root, "layout", LAYOUT), clips=document(root, "clips", clips),
-                   fsm=document(root, "fsm", fsm), particles=document(root, "particles", {"version": 1, "effects": {}}),
-                   clipFiles=clip_files(root, scene, clips["clips"], fsm["fsms"]))
+                   fsm=document(root, "fsm", fsm),
+                   particles=document(root, "particles", {"version": 1, "effects": effects}),
+                   clipFiles=clip_files(root, scene, clips["clips"], fsm["fsms"], effects))
     return section, scene
 
 

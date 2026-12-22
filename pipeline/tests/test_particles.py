@@ -1175,6 +1175,25 @@ def test_an_ease_color_eases_its_colour_variable_after_its_delay():
     assert fsm_source.node_op({"action": "EaseColor", "params": {"colorVariable": [1, 1, 1, 1]}}, "F") is None
 
 
+def test_an_interpolation_leads_a_variable_through_its_values():
+    """The light lines of a hero card being played: ColorInterpolate keeps its colours as unnamed parameters after
+    the array, and passes them evenly over its time."""
+    clear, blue, white = [0.2, 0.5, 1.0, 0.0], [0.2, 0.5, 1.0, 0.5], [1.0, 1.0, 1.0, 1.0]
+    params = fsm_source.with_items([
+        ("colors", "Array", {"array": "FsmColor", "size": 3}), ("", "FsmColor", clear), ("", "FsmColor", blue),
+        ("", "FsmColor", white), ("time", "FsmFloat", 0.5), ("storeColor", "FsmColor", {"var": "ScryColor"})])
+    assert params["colors"]["items"] == [clear, blue, white] and params["time"] == 0.5
+    ops = fsm_source.state_ops({"actions": [{"action": "ColorInterpolate", "enabled": True, "params": params}]}, "F")
+    assert ops == [
+        {"op": "color", "var": "ScryColor", "from": clear, "to": blue, "time": 0.25, "ease": 21, "delay": 0.0},
+        {"op": "color", "var": "ScryColor", "from": blue, "to": white, "time": 0.25, "ease": 21, "delay": 0.25}]
+    grow = {"action": "FloatInterpolate", "params": {"mode": 0, "fromFloat": 0.0, "toFloat": 1.0, "time": 0.2,
+                                                     "storeResult": {"var": "alpha"}}}
+    assert [(op["op"], op["from"], op["to"], op["time"]) for op in fsm_source.state_ops({"actions": [grow]}, "F")] \
+        == [("float", 0.0, 1.0, 0.2)]
+    assert fsm_source.action_ops({**grow, "enabled": False}, "F") == []
+
+
 def banner_prefab(unity: FakeUnity, rows: list, ids: dict) -> None:
     """`FX_Test_Banner`, shaped like 37.2 `Mulligan_Banner_Choose`: the Battlegrounds banner `BannerBacon` ships
     inactive (the code switches it on), its motes play on awake and loop; another banner's motes stay out."""

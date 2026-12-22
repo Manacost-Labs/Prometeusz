@@ -21,7 +21,7 @@ from pathlib import Path
 
 from hp_assets import client as hs
 from hp_assets.manifest import write_manifest
-from hp_assets.text import TextError, build_text
+from hp_assets.text import TextError, build_text, read_scene
 from hp_assets.text.client import client_sources
 
 
@@ -58,7 +58,7 @@ def pack_text(root: Path, cards: dict, fonts, strings, guard=hs.no_guard, log=pr
     scene_file = root / "scene" / "scene.json"
     if not scene_file.is_file():
         raise TextError(f"{scene_file} is missing: the text step needs the pack's scene")
-    scene = json.loads(scene_file.read_text(encoding="utf-8"))
+    scene = read_scene(scene_file)
     return build_text(root, scene, cards, strings, fonts, log, guard, strict)
 
 

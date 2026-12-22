@@ -9,7 +9,8 @@
 #   {card, kind?}            a card's play/attack/death sounds;
 #   delay (s), volume and pitch (times the sound's own).
 
-skip = []
+# The rope's sounds are events of their own below: its FSM's volumes are variables the code sets, 0 in the data.
+skip = ["turn.timer", "turn.timer.end"]
 
 # The sets of Standard for `--cards standard`. The client's CARD_SET records group them by the event that ends their
 # time in Standard (10000200: 2025's, 10000195: 2026's), but the server holds the events' dates: a rotation is an edit

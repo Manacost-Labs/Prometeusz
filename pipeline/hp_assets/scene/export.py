@@ -68,6 +68,8 @@ READ_BEHAVIOURS = {
     "PlayerLeaderboardMainCardActor", "HeroChoiceActor", "PlayerLeaderboardSoloTeam", "PlayerLeaderboardCard",
     # Duos (fidelity 34, 36, 74): the team's tile, the portal; the mulligan's coin
     "PlayerLeaderboardDuosTeam", "DuosPortal", "CoinEffect",
+    # the rope of a turn's end (fidelity 78)
+    "TurnTimer",
     "SpriteSheetImage", "ManaCrystal", "Notification", "BaconTwoScoop", "Banner", "GemObject",
     # the states of the hero choice's Confirm (P2f, QA P2d Q6)
     "VisualController", "MulliganButton",

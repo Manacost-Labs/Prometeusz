@@ -244,7 +244,7 @@ and there is no atlas of the font's glyphs, only the strings below.
 | `choice.title` | `GAMEPLAY_CHOOSE_ONE` ("Choose One", «Выберите одно») | `choiceHeadline`: `choice.banner` `Mulligan_Banner_Choose/BannerMulligan/HeadlineText` |
 | `choice.hide`, `choice.show` | `GLOBAL_HIDE`, `GLOBAL_SHOW` ("Hide" / «Скрыть», "Show" / «Показать») | `hideButton`: `choice.hide` `MulliganButton/Button_FloatyButton/UberText` |
 | `endTurn.recruit`, `endTurn.combat` | `GAMEPLAY_BACON_SHOP_END_TURN_BUTTON_TEXT`, `GAMEPLAY_BACON_COMBAT_END_TURN_BUTTON_TEXT` | `endTurnButton`: `end.turn.button` `…/ButtonMesh/MyTurnText` |
-| `endTurn.end`, `endTurn.enemy`, `turn.yours.*`, `victory`, `defeat`, `fatigue.*`, `mulligan.*` | the standard game's (P2l): `GAMEPLAY_END_TURN`, `GAMEPLAY_ENEMY_TURN`, `GAMEPLAY_YOUR_TURN`, `GAMEPLAY_END_OF_GAME_VICTORY` / `_DEFEAT`, `GAMEPLAY_FATIGUE_TITLE`, `GAMEPLAY_FATIGUE_TEXT` (1-30), `GAMEPLAY_MULLIGAN_STARTING_HAND` / `_SUBTITLE` | "The standard game" below |
+| `endTurn.end`, `endTurn.enemy`, `turn.yours.*`, `secret.*`, `victory`, `defeat`, `fatigue.*`, `mulligan.*` | the standard game's (P2l): `GAMEPLAY_END_TURN`, `GAMEPLAY_ENEMY_TURN`, `GAMEPLAY_YOUR_TURN`, `GAMEPLAY_SECRET_BANNER_TITLE`, `GAMEPLAY_END_OF_GAME_VICTORY` / `_DEFEAT`, `GAMEPLAY_FATIGUE_TITLE`, `GAMEPLAY_FATIGUE_TEXT` (1-30), `GAMEPLAY_MULLIGAN_STARTING_HAND` / `_SUBTITLE` | "The standard game" below |
 
 Client strings come from `Strings/<locale>/*.txt` of the installed client (tab-separated `TAG`, `TEXT`); `source` is
 `strings:<TAG>`, `cards.json:<cardId>` or `number`.
@@ -1134,7 +1134,8 @@ Op     = { t, op: play | stop | show | active | move | moveBy | scale | position
            value meets the variable's, PlayMaker's Calculation enum by number; its delay is in the op's t),
            from?, to?, time?, ease? (float, EaseFloat: from -> to over time with an iTween ease; its delay is in
            the op's t; color, EaseColor (P2k): the same for a colour variable, [r, g, b, a] each, `reverse` when
-           set) }
+           set; ColorInterpolate and FloatInterpolate: the same ops with ease 21, linear, one for each step between
+           two values. A `material` op whose `value` has the same `var` shows where the colour goes) }
 System = { path, t (transform index), xf: {p, q, s} (relative to the effect root), space (0 local | 1 world | 2 custom),
            customSpace?, scaling (0 hierarchy | 1 local | 2 shape), seed (null = random per play),
            playAt, stopAt, hideAt?, playOn?, stopOn?, stopFrom?, subOnly?, inheritColor?, end, ignored?, scripts?,
@@ -1344,6 +1345,12 @@ just the effect). Sizes are the new textures and meshes, before compression.
 | The leaderboard by teams (36) | `actors."leaderboard.team"`: `PlayerCard 1` and `2`, `TopTileBone`, `BottomTileBone`, one `XPBar` and `ArmorBar`; `PlayerLeaderboardDuosTeam` has the border colours | |
 | The teammate's marks (123): 243 a ping, 245 a pair, 244 the last of a triple | `spells`: `duo.ping`, `.hero`, `.power`, `.hand`, `duo.pair`, `duo.pair.hand`; `effects`: `duo.triple`, `duo.triple.hand`. A ping is drawn by `sprites` of the instance: `sprite` (an id of `scene.json` `sprites`: `tex`, `rect` the quad round the node in its units, `uv` from the bottom left; null: the picture of the ping's kind goes there), `color`, `flip`, `sort`. `namedSprites`: `ping.bubble`, `.check`, `.exclamation`, `.question`, `.warp`, `.x` | |
 | The coin of the mulligan (74) | `spells."mulligan.coin"`: `CoinSpawn1_edit`, `MulliganCoinDrop1_Edit` and `Drop2` (6 s, with their glow), `MulliganCoinDropGo2Card`, `Coin2Card`; `effects."mulligan.coin.card"` | |
+| The rope at the end of a turn (78) | `spells."turn.timer"`, `effects."turn.timer"` (the sparks), `effects."turn.timer.end"` (the time is out); "The rope" below | 0.14 |
+| The leaderboard's particles: the glow of the next opponent's tile, the motes of a tile appearing | `effects`: `leaderboard.tile.next`, `leaderboard.tile.motes`; Duos `leaderboard.team.next`, `leaderboard.team.motes` | 0.004 with the row below |
+| A frozen hero's mist and shatter | `effects."std.hero.frozen"` (`stop`: `Death`, as `frozen` of a minion); the ice is `spells."std.hero.frozen"` | |
+| The light lines of a hero card being played (`ScryColor`), the glow of an opponent's, the rays of a triple, the colours of the Duos portal | ops `color` and `float` of `std.hand.out.hero`, `std.hidden.out.hero`, `triple.merge`, `duo.portal*` | 0 |
+| "Secret!" on a secret's banner | text `secret.bottom`, `secret.middle`, `secret.top` | 0.1 |
+| Formulas of the rope (2), the Fatigue card's smoke, the gems and the dying minion's portrait | `shaders.json` `formula` of `Hero/MaskUV2PanUV1Alpha`, `Obsolete/Pegasus/DiffuseMaskUV2PanAlpha`, `Custom/FX/FX_SneakySmoke`, `Hero/Diffuse/DiffuseAlphaMaskScroller`, `Custom/Card/UnlitDesat` | 0.01 |
 | Places for a PC (7, 11 of the export list) | `transforms[].pc` {`p`, `r`, `s`} where a `TransformOverride` has another place for a PC than the prefab was saved with (`std.weapon`: `AttackObject`, `HealthObject`; ...). `p`, `r`, `s` stay as saved | 0 |
 
 What stands while the tag holds and what only flashes is in the FSMs: the bolt of `trigger` and `avenge`, `RallyModel`,
@@ -1352,6 +1359,23 @@ the weapon's badges, the gems, `aura`, `titan`, `dark.gift`, `rush`'s motes and 
 
 How long the clip `CardBurnUpFire` on `BurnCardQuad` goes in `std.hand.burn*` is the client's code (`CardBurn`): the effect has
 no FSM, its entry in `behaviours` names the clip and the quad.
+
+**The rope** (`spells."turn.timer"`, the prefab `TurnTimer`, placed at `bones.TurnTimerBone`). The numbers are in its
+behaviour `TurnTimer`; the motion after the first second is the client's code, not a clip.
+
+- It appears when the turn has `m_RopeCapSeconds` (20) seconds left or fewer. The FSM's `Birth`
+  shows the prefab at 0.01 s, the coil rolls out (`TurnTimer_SpiralUnwrap`, 0.717 s), the clip `TurnTimer_Wick_mat`
+  (speed 2) writes `m_FuseXamountAnimation`: for the first second that value is the `_Xamount` of the wick (the node
+  `joint1`) and of its shadow (`TurnTimer_ShadowQuad`). At 0.88 s `effects."turn.timer"` starts the sparks.
+- Then both go evenly **by time** over the seconds left: the node `Sparks` from `SparksStartBone` to
+  `SparksFinishBone`, `_Xamount` from `m_FuseMatValStart` (0.42) to `m_FuseMatValFinish` (-1.5). A player that opens the
+  turn in the middle takes the place `finish + (start - finish) * left / whole`.
+- The time is out: `Death`, `effects."turn.timer.end"`: the sparks stop, wick and shadow hide, the smoke `AfterSmoke`
+  at the button, the camera shakes 0.6 for 0.7 s (action `MainCameraShakerAction` of the FSM).
+- The turn was ended before: `Cancel`: the sparks stop, coil, wick and shadow hide, the fuse's sound fades in 0.4 s.
+- Battlegrounds: the same rope without the smoke and the shake (`PlayTimeoutFx` is false), quieter, with a tick each
+  second (sounds `turn.timer.*.bg`, `turn.timer.tick.bg`); `CountdownText` is its button's countdown, red
+  (`m_CountdownTextColorRope`) in the last 20 s.
 
 Not in the client's data: `Card_HeroWeapon_InPlay_Destruction` (the `Animation` of `Card_Play_Weapon_Death` names clips
 that are null references: the game does not move the pieces either), and the rule that picks a medium or a large minion.
@@ -1502,7 +1526,9 @@ banner, Confirm, armor and health numbers).
   since 2026-12-17, a pack built before has none). Damage, healing (`spells.damage` holds `HealSplat_mesh`), death, summon, attack and impacts are
   the shared ones. A card's own play effect (its CardDef's spells) is per card and not exported; the big card of a
   play is code (`bones.BigCardPosition`).
-- **Text** (`text/<lang>/`): `endTurn.end`, `endTurn.enemy`, `turn.yours.bottom|middle|top`, `victory`, `defeat`,
+- **Text** (`text/<lang>/`): `endTurn.end`, `endTurn.enemy`, `turn.yours.bottom|middle|top`,
+  `secret.bottom|middle|top` ("Secret!" on `std.secret.banner.<class>`: the nodes `Root/UberText/Bottom`, `Middle` and
+  `Top` of the effect; a style's `uberText.section` may be `effects`, in particles.json), `victory`, `defeat`,
   `fatigue.title`, `fatigue.text.1` … `fatigue.text.30` (`GAMEPLAY_FATIGUE_TEXT` with its `{0}`: `source`
   `strings:<TAG>|<value>`), `mulligan.title`, `mulligan.subtitle`; the hero's health and armor are the shared
   `health.<n>` / `armor.<n>`, minion stats and costs the digits atlas.
@@ -1604,7 +1630,7 @@ Battlegrounds `hero.choice.*`, `place.*`, `tavern.upgrade`; buttons `button.*`; 
 `Placement_Lost` Sound1; the corpses' hit is `NullSilence`.
 
 Build 37.2.2.260747 (`--cards standard`): 12002 clips, 168.8 MB, 183 events, the voices of 4083 of 8174 cards in each of
-`en` and `ru`; `bg` alone 6056 clips, about 79 MB; `all` would add about 460 MB.
+`en` and `ru`. Before the voices of Standard: 6048 clips, 78.7 MB; `all` would add about 460 MB (an estimate).
 
 ## Building and rebuilding after a patch
 

@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import io
 import itertools
+import json
 import math
 import struct
 from collections.abc import Callable, Iterable
@@ -62,7 +63,8 @@ STYLES = {
     "endTurnButton": ("actors", "end.turn.button", "EndTurnButton/ButtonContainer/ButtonMesh/MyTurnText", 64),
     # P2l, the standard game: the end turn button as the prefab draws it (END TURN in black, no outline) and its
     # waiting side (ENEMY TURN), "Your Turn" (three layers rendered into the indicator's texture), the end screens'
-    # banners, the Fatigue card, the mulligan banner's caption
+    # banners, the Fatigue card, the mulligan banner's caption, "Secret!" on the banner of a revealed secret (three
+    # layers as "Your Turn"; every class's banner has the same three)
     "endTurnStandard": ("actors", "end.turn.button", "EndTurnButton/ButtonContainer/ButtonMesh/MyTurnText", 64),
     "endTurnWaiting": ("actors", "end.turn.button", "EndTurnButton/ButtonContainer/ButtonMesh/WaitingText", 64),
     "yourTurnBottom": ("actors", "std.turn", "TurnIndicator/Bottom", 96),
@@ -72,6 +74,9 @@ STYLES = {
     "defeatBanner": ("actors", "std.defeat", "DefeatTwoScoop/TwoScoop/DefeatWoodBanner/DefeatText", 96),
     "fatigueName": ("actors", "std.fatigue", "Card_Hand_Fatigue/RootObject/NameUberText", 64),
     "fatigueText": ("actors", "std.fatigue", "Card_Hand_Fatigue/RootObject/PowersUberText", 64),
+    "secretBottom": ("effects", "std.secret.banner.mage", "Secret_Banner_Mage/Root/UberText/Bottom", 96),
+    "secretMiddle": ("effects", "std.secret.banner.mage", "Secret_Banner_Mage/Root/UberText/Middle", 96),
+    "secretTop": ("effects", "std.secret.banner.mage", "Secret_Banner_Mage/Root/UberText/Top", 96),
     "choiceCaption": ("actors", "choice.banner", "Mulligan_Banner_Choose/BannerMulligan/CaptionText", 64),
 }
 # UberText fields the code sets at run time, taken from the video where the prefab says otherwise.
@@ -103,6 +108,9 @@ CLIENT_STRINGS = {
     "turn.yours.bottom": ("yourTurnBottom", "GAMEPLAY_YOUR_TURN"),
     "turn.yours.middle": ("yourTurnMiddle", "GAMEPLAY_YOUR_TURN"),
     "turn.yours.top": ("yourTurnTop", "GAMEPLAY_YOUR_TURN"),
+    "secret.bottom": ("secretBottom", "GAMEPLAY_SECRET_BANNER_TITLE"),
+    "secret.middle": ("secretMiddle", "GAMEPLAY_SECRET_BANNER_TITLE"),
+    "secret.top": ("secretTop", "GAMEPLAY_SECRET_BANNER_TITLE"),
     "victory": ("victoryBanner", "GAMEPLAY_END_OF_GAME_VICTORY"),
     "defeat": ("defeatBanner", "GAMEPLAY_END_OF_GAME_DEFEAT"),
     "fatigue.title": ("fatigueName", "GAMEPLAY_FATIGUE_TITLE"),
@@ -481,6 +489,16 @@ def wanted(cards: dict[str, dict]) -> dict[str, tuple[str, str]]:
     keys.update({f"{MINION_TYPES_KEY}.{','.join(types)}": (MINION_TYPES_STYLE, "minionTypes")
                  for types in itertools.combinations(sorted(MINION_TYPE_TAGS), LOBBY_TYPES)})
     return keys
+
+
+def read_scene(path: Path) -> dict:
+    """The pack's `scene/scene.json` with the `effects` of the particles.json beside it: the secret's banner has its
+    `UberText`s in an effect."""
+    scene = json.loads(path.read_text(encoding="utf-8"))
+    particles = path.with_name("particles.json")
+    if particles.is_file():
+        scene["effects"] = json.loads(particles.read_text(encoding="utf-8")).get("effects", {})
+    return scene
 
 
 def find_uber(scene: dict, section: str, key: str, path: str) -> dict | None:

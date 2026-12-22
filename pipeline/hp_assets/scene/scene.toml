@@ -935,7 +935,7 @@ why = "P2l: a location destroyed"
 
 [effects."std.secret.banner.mage"]
 prefab = "Secret_Banner_Mage"
-why = "P2l: a secret revealed (SecretSpellController.m_BannerDefs by the hero's class: Mage 4, Hunter 3, Paladin 5, Rogue 7, any other Wanderer): the banner with the secret's name (UberText) and its rings"
+why = "P2l: a secret revealed (SecretSpellController.m_BannerDefs by the hero's class: Mage 4, Hunter 3, Paladin 5, Rogue 7, any other Wanderer): the banner with \"Secret!\" (three UberText layers, text secret.*) and its rings"
 
 [effects."std.secret.banner.hunter"]
 prefab = "Secret_Banner_Hunter"
@@ -1426,6 +1426,58 @@ prefab = "Coin"
 fsm = "Coin/GameObject"
 play = "Birth"
 why = "the coin becomes The Coin's card: motes under the card, 0.1 s"
+
+# The rope at the end of a turn (fidelity 78), put on the bone TurnTimerBone
+
+[spells."turn.timer"]
+prefab = "TurnTimer"
+why = "the fuse over the table: behaviour TurnTimer has its numbers (m_RopeCapSeconds 20, m_FuseMatVal*, the sparks' bones). Its FSM's Birth rolls the rope out while the clip moves the material's _Xamount for 1 s; then, by code, the sparks go from SparksStartBone to SparksFinishBone and _Xamount from Start to Finish of the wick and its shadow, both linear in the time left; Death is the time out, Cancel an ended turn. CountdownText is Battlegrounds'"
+
+[effects."turn.timer"]
+prefab = "TurnTimer"
+play = "Birth"
+hold = true
+why = "the sparks, flare and smoke at the burning end; they move with the node Sparks"
+
+[effects."turn.timer.end"]
+prefab = "TurnTimer"
+play = "Death"
+branch = { "Play FX?" = "Action" }
+why = "the time is out: the smoke at the end turn button and the camera's shake (the FSM's PlayTimeoutFx: false in Battlegrounds, whose rope only goes)"
+
+# Particles of parts exported without them (fidelity: the leaderboard's glow, the ice on a hero)
+
+[effects."leaderboard.tile.next"]
+prefab = "PlayerLeaderboardTeamSolo"
+only = ["NextOpponenetFX"]
+fsm = ""
+hold = true
+why = "the glow round the next opponent's tile: the tile's FSM plays it as the tile pops out (PopOut) and stops it (PopIn)"
+
+[effects."leaderboard.tile.motes"]
+prefab = "PlayerLeaderboardTeamSolo"
+only = ["FX_motes"]
+fsm = ""
+why = "the blue motes as a tile appears (the state Unrevealed)"
+
+[effects."leaderboard.team.next"]
+prefab = "PlayerLeaderboardTeamDuo"
+only = ["NextOpponenetFX Full"]
+fsm = ""
+hold = true
+why = "Duos: the glow round the next opponents' tile"
+
+[effects."leaderboard.team.motes"]
+prefab = "PlayerLeaderboardTeamDuo"
+only = ["FX_motesP1", "FX_motesP2"]
+fsm = ""
+why = "Duos: the motes of the team's two heroes as the tile appears"
+
+[effects."std.hero.frozen"]
+prefab = "Card_Play_Hero_Frozen"
+branch = { "Scale Hero Frame?" = "isRegular" }
+stop = "Death"
+why = "the mist of a frozen hero (the ice is spells.std.hero.frozen); Death shatters it"
 
 # Pictures the code puts on a SpriteRenderer: scene.json namedSprites
 
