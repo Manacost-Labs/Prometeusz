@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import type { Obj } from '../src/model.ts';
 import { textureUrls } from '../src/scene.ts';
 import { blank } from '../src/snapshot.ts';
-import { BESIDE_RENDERS, CLASS_COLORS, classRibbon, faceScale, GEM_TINT, gemMaterial, gemRarity, LOCATION_COLORS } from '../src/constructed/signature-card.ts';
+import { BESIDE_RENDERS, CLASS_COLORS, classRibbon, facePlain, faceScale, GEM_TINT, gemMaterial, gemRarity, LOCATION_COLORS } from '../src/constructed/signature-card.ts';
 import { portraitMat, signatureRecipes, withPicture } from '../src/constructed/signature-recipes.ts';
 import { loadSignatures, signatureProbes } from '../src/constructed/signature-scene.ts';
 import {
@@ -18,6 +18,7 @@ import { snapshotStandard, stdLook } from '../src/constructed/standard.ts';
 import type { MatDef } from '../src/render/materials.ts';
 import type { Kit } from '../src/render/kit.ts';
 import { anchors, hierarchy, parts, sectionMaterials, spellPose, uberLabel, type FsmDoc, type SecScene } from '../src/render/section.ts';
+import { HIGHLIGHT_SHADERS } from '../src/render/silhouette.ts';
 import { outline } from '../src/hit.ts';
 import { CARDS, game } from './cn-game.ts';
 import { packFile } from './pack-data.ts';
@@ -250,6 +251,9 @@ describe.runIf(layout?.code?.signature && list)('the pack\'s own data', () => {
       const plane = t.outline?.plane;
       const unit = new THREE.Box3().setFromBufferAttribute(plane?.geometry.getAttribute('position') as THREE.BufferAttribute).getSize(new THREE.Vector3());
       expect([unit.x, unit.z].map((v) => Number(v.toFixed(3))), actor).toEqual([1, 1]);
+      // The picture closes the hole of the frame in the silhouette.
+      const picture = facePlain(withPicture(t.parts, { ...(list && readSignature(list, BASE).of('AT_132')) as SignatureCard }, undefined)).find((p) => p.portrait !== null);
+      expect(HIGHLIGHT_SHADERS.has(picture?.mats[picture.portrait ?? 0]?.shader ?? ''), actor).toBe(true);
       expect(new THREE.Vector3().setFromMatrixScale(plane?.matrix ?? new THREE.Matrix4()).x, actor).toBeCloseTo(4.086, 2);
       expect(t.texts === undefined, actor).toBe(actor.endsWith('.25'));
       if (!t.texts) continue;

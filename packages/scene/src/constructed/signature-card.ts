@@ -92,9 +92,13 @@ export function faceParts(t: Template, card: SignatureCard, look: CardLook, mark
   return withPicture(parts, card, ctx.kit.poolTexture);
 }
 
-/** What is seen of a card from above: what its outline goes round. */
+/**
+ * What is seen of a card from above: what its outline goes round. The picture counts by the prefab's shader
+ * (`Unlit_Portrait`, one of the silhouette's): by the card's own the outline would go round the inside of the frame too.
+ */
 export const facePlain = (parts: readonly Part[]): Part[] =>
-  parts.filter((p) => !p.name.includes('/RuneBanner/') && !GEM.test(p.name) && !/\/(TextGradient|Divider)$/.test(p.name));
+  parts.filter((p) => !p.name.includes('/RuneBanner/') && !GEM.test(p.name) && !/\/(TextGradient|Divider)$/.test(p.name))
+    .map((p) => (p.portrait === null ? p : { ...p, mats: p.mats.map((m, k) => (k === p.portrait ? { ...m, shader: 'Custom/Card/Unlit_Portrait' } : m)) }));
 
 /** The race line is this much smaller than the plate it is drawn for: `m_FontSize` 37 where the plate's is 40. */
 const RACE_LINE = 37 / 40;
