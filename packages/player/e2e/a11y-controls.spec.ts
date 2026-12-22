@@ -281,6 +281,139 @@ test.describe('the screen reader', () => {
   });
 });
 
+test.describe('less motion, more contrast, the system\'s colours', () => {
+  /** What still moves on the page, with every state that has a transition or an animation of its own put up. */
+  const moving = (page: Page): Promise<string[]> => page.evaluate(() => [...document.querySelectorAll('.hp-player, .hp-player *')].filter(el => {
+    const s = getComputedStyle(el);
+    return s.transitionDuration.split(', ').some(d => parseFloat(d) > 0) || s.animationName !== 'none';
+  }).map(el => el.getAttribute('class') ?? el.tagName));
+
+  test('prefers-reduced-motion: nothing of the interface moves; the viewer\'s "always full" brings it back', async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    for (const embed of ['', '&embed']) {
+      await open(page, `?duos${embed}`);
+      await page.locator('.hp-where').click();
+      expect(await moving(page)).toEqual([]);
+    }
+    await page.evaluate(() => { document.documentElement.dataset['hpMotion'] = 'full'; });
+    expect((await moving(page)).length).toBeGreaterThan(0);
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+    await page.evaluate(() => { document.documentElement.dataset['hpMotion'] = 'reduce'; });
+    expect(await moving(page)).toEqual([]);
+  });
+
+  test('prefers-contrast: secondary text is as bright as the rest, buttons and spans have an edge of 3 to 1', async ({ page }) => {
+    await page.emulateMedia({ contrast: 'more' });
+    for (const [, query, theme] of looks) {
+      await open(page, `?constructed${query}`);
+      if (theme) await wearTheme(page, theme);
+      expect(await page.evaluate(contrastOf, ['--hp-muted', '--hp-panel'] as const)).toBeGreaterThanOrEqual(7);
+      expect(await page.evaluate(contrastOf, ['--hp-line', '--hp-panel'] as const)).toBeGreaterThanOrEqual(3);
+      const edge = (selector: string, of: 'borderTopWidth' | 'boxShadow'): Promise<string> =>
+        page.locator(selector).first().evaluate((el, name) => getComputedStyle(el)[name], of);
+      expect(await edge('.hp-round:not(.hp-play)', 'borderTopWidth')).toBe('1px');
+      expect(await edge('.hp-seg:not(.hp-seg--current, .hp-seg--won, .hp-seg--lost)', 'boxShadow')).toContain('inset');
+    }
+  });
+
+  test('forced colours: buttons, the timeline, its position and what is on are drawn by lines', async ({ page, browserName }) => {
+    test.skip(browserName === 'webkit', 'WebKit has no forced colours');
+    await page.emulateMedia({ forcedColors: 'active' });
+    for (const [, query] of games) {
+      await open(page, query);
+      const seen = await page.evaluate(() => {
+        const style = (s: string): CSSStyleDeclaration => {
+          const el = document.querySelector(s);
+          if (!el) throw new Error(`no ${s}`);
+          return getComputedStyle(el);
+        };
+        const width = (s: string): number => parseFloat(style(s).borderTopWidth);
+        return {
+          button: width('.hp-panel .hp-round:not([aria-pressed="true"])'), play: width('.hp-play'), line: width('.hp-timeline'),
+          span: width('.hp-seg:not(.hp-seg--current)'), current: width('.hp-seg--current'), speed: width('.hp-speed__option[aria-pressed="true"]'),
+          position: style('.hp-timeline__position').backgroundColor, ground: style('.hp-timeline').backgroundColor,
+        };
+      });
+      expect(seen).toMatchObject({ button: 1, play: 2, line: 1, span: 1, current: 2, speed: 2 });
+      expect(seen.position).not.toBe(seen.ground);
+      await page.keyboard.press('Tab');
+      await page.locator('.hp-timeline').focus();
+      await page.keyboard.press('Tab');
+      expect(await page.evaluate(() => { const s = getComputedStyle(document.activeElement ?? document.body); return s.outlineStyle + s.outlineWidth; })).toBe('solid3px');
+    }
+  });
+});
+
+test.describe('contrast, WCAG 2.2 AA', () => {
+  for (const [look, query, theme] of looks) {
+    for (const [game, gameQuery] of games) {
+      test(`${look}, ${game}: text 4.5 to 1, glyphs 3 to 1, on every step and in every popover`, async ({ page }) => {
+        const count = await open(page, gameQuery + query, 1400);
+        if (theme) await wearTheme(page, theme);
+        const bad: Record<string, number> = {};
+        await page.keyboard.press('Home');
+        for (let step = 0; step < count; step++) {
+          Object.assign(bad, await page.evaluate(faint));
+          await page.keyboard.press('ArrowRight');
+        }
+        for (const opener of ['.hp-where', '.hp-settings-button', '.hp-help-button']) {
+          const button = page.locator(opener);
+          if (await button.count() === 0) continue;
+          await button.click();
+          // The list is marked at the last turn; the first is there for the rest.
+          Object.assign(bad, await page.evaluate(faint));
+          if (opener === '.hp-where') {
+            await page.keyboard.press('Escape');
+            await page.locator('.hp-timeline').press('Home');
+            for (let i = 0; i < 5; i++) await page.keyboard.press('ArrowRight');
+            await button.click();
+            Object.assign(bad, await page.evaluate(faint));
+          }
+          await page.keyboard.press('Escape');
+        }
+        expect(bad).toEqual({});
+      });
+    }
+  }
+});
+
+/** The text and the glyphs of the player whose contrast is under WCAG 2.2 AA: name → ratio. Runs on the page. */
+function faint(): Record<string, number> {
+  type Rgba = [number, number, number, number];
+  const ctx = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+  if (!ctx) throw new Error('no canvas');
+  const rgba = (color: string): Rgba => {
+    ctx.clearRect(0, 0, 1, 1);
+    ctx.fillStyle = color;
+    ctx.fillRect(0, 0, 1, 1);
+    const [r = 0, g = 0, b = 0, a = 0] = ctx.getImageData(0, 0, 1, 1).data;
+    return [r, g, b, a / 255];
+  };
+  const over = (top: Rgba, under: Rgba): Rgba => [0, 1, 2].map(i => (top[i] ?? 0) * top[3] + (under[i] ?? 0) * (1 - top[3])).concat(1) as Rgba;
+  const ground = (el: Element | null): Rgba => {
+    if (!el) return [255, 255, 255, 1];
+    const own = rgba(getComputedStyle(el).backgroundColor);
+    return own[3] === 1 ? own : over(own, ground(el.parentElement));
+  };
+  const light = (c: Rgba): number => {
+    const f = (v: number): number => v / 255 <= 0.04045 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4;
+    return 0.2126 * f(c[0]) + 0.7152 * f(c[1]) + 0.0722 * f(c[2]);
+  };
+  const out: Record<string, number> = {};
+  for (const el of document.querySelectorAll('.hp-player *')) {
+    // A control that is off is exempt (1.4.3); the portrait's initial and the portal stand on pictures.
+    if (el.closest('[aria-disabled="true"], :disabled, .hp-duos__portrait, .hp-duos__portal, .hp-live') || !el.checkVisibility({ visibilityProperty: true })) continue;
+    const glyph = el.tagName === 'svg';
+    if (!glyph && ![...el.childNodes].some(n => n.nodeType === Node.TEXT_NODE && n.textContent?.trim())) continue;
+    if (el.getBoundingClientRect().width < 2) continue;
+    const under = ground(glyph ? el.parentElement : el);
+    const [a, b] = [light(over(rgba(getComputedStyle(el).color), under)), light(under)];
+    const ratio = (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+    if (ratio < (glyph ? 3 : 4.5)) out[`${el.getAttribute('class') ?? el.tagName} in ${el.parentElement?.getAttribute('class') ?? ''}`] = Math.round(ratio * 100) / 100;
+  }
+  return out;
+}
+
 /** The contrast of two colours of the player's own (custom properties of the root element); runs on the page. */
 function contrastOf([one, other]: readonly [string, string]): number {
   const root = document.querySelector('.hp-player');

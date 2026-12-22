@@ -1,5 +1,5 @@
-/* The player for a keyboard, a sensitive or a weak eye (docs/player.md, "Accessibility"): the frame of the focus.
-   Loaded after the player's other styles. */
+/* The player for a keyboard, a sensitive or a weak eye (docs/player.md, "Accessibility"): the frame of the focus, text on
+   raised surfaces, less motion, more contrast, the system's own colours. Loaded after the player's other styles. */
 
 /* The frame of the focus, on every stop of Tab: the pressed speed of a host's theme kept its own shadow over it, and the
    help's title takes the focus when a key opens it. */
@@ -17,4 +17,161 @@ html .hp-player .hp-speed__option[aria-pressed="true"]:focus-visible {
 .hp-player:focus-visible {
   outline: 2px solid var(--hp-focus);
   outline-offset: -2px;
+}
+
+
+/* Less motion, by the system or by the viewer's choice (`data-hp-motion`, src/shell/settings.ts): the interface only
+   switches. The board has its own rule (`setReducedMotion`), these are the elements around and over it. */
+@media (prefers-reduced-motion: reduce) {
+  :is(.hp-player, .hp-start):not([data-hp-motion="full"] *) :is(*, *::before, *::after),
+  :is(.hp-player, .hp-start):not([data-hp-motion="full"] *) {
+    transition: none !important;
+    animation: none !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+[data-hp-motion="reduce"] :is(.hp-player, .hp-start),
+[data-hp-motion="reduce"] :is(.hp-player, .hp-start) :is(*, *::before, *::after) {
+  transition: none !important;
+  animation: none !important;
+}
+
+/* More contrast: secondary text as bright as the rest, lines and spans that stand out. */
+@media (prefers-contrast: more) {
+  .hp-player.hp-player,
+  .hp-shell.hp-shell,
+  html[data-hp-themed] .hp-player.hp-player,
+  html[data-hp-themed] .hp-shell.hp-shell {
+    --hp-muted: var(--hp-text);
+    --hp-line: color-mix(in srgb, var(--hp-text) 70%, var(--hp-panel));
+    --hp-field-line: var(--hp-text);
+    --hp-span: color-mix(in srgb, var(--hp-text) 30%, transparent);
+    --hp-pressed: color-mix(in srgb, var(--hp-text) 10%, transparent);
+  }
+
+  .hp-player :is(.hp-round:not(.hp-play), .hp-speed__option) {
+    border: 1px solid var(--hp-line);
+  }
+
+  .hp-player .hp-round[aria-disabled="true"] {
+    opacity: 0.6;
+  }
+
+  .hp-player .hp-seg:not(.hp-seg--current, .hp-seg--won, .hp-seg--lost) {
+    box-shadow: inset 0 0 0 1px var(--hp-line);
+  }
+}
+
+/* The system's colours (Windows contrast themes) drop shadows and backgrounds: borders and outlines say what those said. */
+@media (forced-colors: active) {
+  .hp-player :is(button, select, input, .hp-timeline, .hp-caption[role="button"], .hp-popover__title):focus-visible,
+  .hp-start :is(button, input):focus-visible {
+    outline: 3px solid Highlight;
+    outline-offset: 2px;
+  }
+
+  .hp-player :is(.hp-round, .hp-popover__close, .hp-settings__close, .hp-banner__close, .hp-turns__item, .hp-duos__board,
+    .hp-duos__transfer) {
+    border: 1px solid ButtonBorder;
+  }
+
+  .hp-player :is(.hp-round, .hp-duos__board)[aria-disabled="true"],
+  .hp-player button:disabled {
+    border-color: GrayText;
+    color: GrayText;
+    opacity: 1;
+  }
+
+  /* What is on, or current. */
+  .hp-player :is([aria-pressed="true"], [aria-current], [aria-expanded="true"]) {
+    border: 2px solid Highlight;
+    color: Highlight;
+  }
+
+  .hp-player .hp-play {
+    border: 2px solid ButtonText;
+  }
+
+  .hp-player :is(.hp-timeline, .hp-seg) {
+    border: 1px solid CanvasText;
+  }
+
+  .hp-player .hp-timeline {
+    border-color: GrayText;
+  }
+
+  .hp-player .hp-seg--current {
+    border: 2px solid Highlight;
+  }
+
+  .hp-player :is(.hp-timeline__position, .hp-timeline__position::before, .hp-progress__fill) {
+    forced-color-adjust: none;
+    background: Highlight;
+    border-color: Canvas;
+  }
+
+  .hp-player .hp-progress {
+    border: 1px solid CanvasText;
+  }
+
+  .hp-player .hp-timeline__hover {
+    forced-color-adjust: none;
+    background: CanvasText;
+  }
+}
+
+
+/* Contrast (WCAG 2.2 AA: text 4.5, glyphs and the edges of fields 3 to 1). The host's tokens are its own; what the player
+   makes of them follows its text colour, so a light theme reads as a dark one does. */
+.hp-player,
+.hp-shell {
+  --hp-field-line: color-mix(in srgb, var(--hp-text) 50%, var(--hp-panel));
+}
+
+html[data-hp-themed] .hp-app,
+html[data-hp-themed] .hp-player,
+html[data-hp-themed] .hp-shell {
+  --hp-accent-light: color-mix(in srgb, var(--hp-accent) 78%, var(--hp-text));
+  --hp-focus: var(--hp-accent-light);
+}
+
+/* The accent as text or a small glyph, and secondary text over a raised surface: nearer to the text colour. */
+html[data-hp-themed] .hp-player :is(.hp-popover, .hp-duos, .hp-tip, .hp-end) {
+  --hp-accent-light: color-mix(in srgb, var(--hp-accent) 55%, var(--hp-text));
+  --hp-muted: color-mix(in srgb, var(--hpt-muted, #9aa2ad) 70%, var(--hp-text));
+}
+
+html[data-hp-themed] .hp-player .hp-seg__label {
+  color: color-mix(in srgb, var(--hpt-muted, #9aa2ad) 70%, var(--hp-text));
+}
+
+/* Won and lost: the green and the red of the dark player, dark ones on a light panel (its lightness picks). */
+@supports (color: oklch(from red l c h)) {
+  html[data-hp-themed] .hp-player {
+    --hp-won: oklch(from var(--hp-panel) clamp(0.38, (0.6 - l) * 99, 0.7858) 0.1568 134.92);
+    --hp-lost: oklch(from var(--hp-panel) clamp(0.42, (0.6 - l) * 99, 0.6785) 0.166 32.22);
+  }
+}
+
+/* The current turn of the list and the shown Duos board stand on a brighter ground still. */
+.hp-player .hp-turns__item[aria-current],
+.hp-player .hp-duos__board[aria-pressed="true"] {
+  --hp-muted: var(--hp-text);
+  --hp-accent-light: var(--hp-text);
+}
+
+.hp-player .hp-turns__item--won[aria-current] {
+  color: color-mix(in srgb, var(--hp-won) 60%, var(--hp-text));
+}
+
+.hp-player .hp-turns__item--lost[aria-current],
+.hp-player .hp-turns__item[aria-current] .hp-turns__heart {
+  color: color-mix(in srgb, var(--hp-lost) 60%, var(--hp-text));
+}
+
+.hp-player .hp-appearance select,
+.hp-player .hp-settings__link,
+.hp-start .hp-start__input {
+  border-color: var(--hp-field-line);
 }
