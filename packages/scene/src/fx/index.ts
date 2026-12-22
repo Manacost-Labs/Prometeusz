@@ -19,7 +19,8 @@ import { EffectMeshes, type MeshAssets, type PoolMatDef } from './meshes.ts';
 import type { StandingFx, TableMoment } from './standing.ts';
 import type { RopeSparks } from './rope.ts';
 import type { RopeMoment } from '../constructed/rope.ts';
-import { renderToTexture, surfaceColor } from './offscreen.ts';
+import { HELD, LEAD, leadOps, MESH_EFFECTS } from './recorded.ts';
+import { renderToTexture, surfaceColor, windowed } from './offscreen.ts';
 import { cnClip, cnEffect, CN_MESH_EFFECTS, cnRuns } from './constructed.ts';
 import { HEAL_EFFECTS, healEffect, healOf, healSize, labelHeal } from './heal.ts';
 import { isSecretBanner, labelSecret, type WordPicture } from './secret-words.ts';
@@ -339,7 +340,11 @@ export class SceneFx {
    * drawn by its own camera into its own target.
    */
   prerender(renderer: THREE.WebGLRenderer): void {
-    for (const e of this.meshes.values()) if (e.m.group.visible && e.m.off?.active === true) e.m.off.render(renderer);
+    for (const [ev, e] of this.meshes) {
+      if (!e.m.group.visible || e.m.off?.active !== true) continue;
+      const def = this.defs.get(ev.effect);
+      e.m.off.render(renderer, def?.window ? this.world.windowOf(def) : null);
+    }
   }
 
   /**
@@ -475,37 +480,6 @@ export async function loadFx(
   return fx;
 }
 
-/**
- * Effects whose meshes the scene draws (the others' meshes are not drawn: their particles stand for them); the coin of
- * a purchase flies as the recording shows (34.85 -> 35.2), the same mesh as a sale's; a freeze's frost nova sweeps the
- * table in a great blue ring (60.97-61.4, P4i). The opponent's hero knocked out on P2l's table (`std.hero.win`) breaks
- * into the same debris as `hero.death`, on its own crater; its cracks and debris take `hero.death`'s calibrations.
- */
-const MESH_EFFECTS: ReadonlySet<string> = new Set(['hero.death', 'std.hero.win', 'coins.sell', 'coins.buy', 'freeze', 'triple.merge', 'triple.spawn',
-  'hand.summon.tier', 'hand.summon.out.tier', 'windfury.burst']);
-/**
- * Nodes the recording shows past their data's hiding (s): a knocked-out hero's cracks still lie over its portrait's
- * first two frames in pieces (880.233-880.25: the white lines over the breaking portrait, gone in 880.267; QA P4l
- * "4-cracks-fine": one frame of the whole portrait between the cracks and the debris without them; калибровка по видео,
- * P4m).
- */
-const HELD: Readonly<Record<string, Readonly<Record<string, number>>>> = { 'hero.death': { FX_CrackQuad: 0.034 }, 'std.hero.win': { FX_CrackQuad: 0.034 } };
-/**
- * Clips the recording shows ahead of their op (s): the debris of a knocked-out hero have broken apart along the cracks
- * in their first frame (880.233: gaps of the plate between them; 880.283 as our 0.083 s of `HeroExplode`; калибровка
- * по видео, P4m).
- */
-const LEAD: Readonly<Record<string, Readonly<Record<string, number>>>> = { 'hero.death': { HeroBombDebris: 0.033 }, 'std.hero.win': { HeroBombDebris: 0.033 } };
-
-/** `ops` with the anim ops of `LEAD[key]`'s nodes started that much earlier (their show ops stay). */
-function leadOps(ops: readonly NodeOp[], lead: Readonly<Record<string, number>> | undefined): readonly NodeOp[] {
-  if (!lead) return ops;
-  return ops.map((o) => {
-    const name = o.node?.split('/').pop() ?? '';
-    const s = o.op === 'anim' ? lead[name] : undefined;
-    return s ? { ...o, t: o.t - s } : o;
-  });
-}
 const RENDERED: readonly RegExp[] = [/\/Root\/Offscreen\//, /\/PlaySurface_FullUV_Alpha_\w+$/];
 
 /**
@@ -519,7 +493,7 @@ async function loadNodes(
   battlegrounds: boolean,
   inline: ReadonlyMap<string, Clip>,
 ): Promise<{ rigs: Map<string, NodeRig>; assets: MeshAssets; geometries: THREE.BufferGeometry[] }> {
-  const datas = keys.filter((k) => MESH_EFFECTS.has(k) || HEAL_EFFECTS.includes(k) || (!battlegrounds && CN_MESH_EFFECTS.has(k)) || k.startsWith(FINISHER)).map((k) => [k, doc.effects[k] as NodeEffectData] as const)
+  const datas = keys.filter((k) => MESH_EFFECTS.has(k) || HEAL_EFFECTS.includes(k) || (!battlegrounds && CN_MESH_EFFECTS.has(k)) || windowed(k) || k.startsWith(FINISHER)).map((k) => [k, doc.effects[k] as NodeEffectData] as const)
     .filter(([, d]) => (d.nodes?.length ?? 0) > 0);
   // A finisher's file carries its own clips.
   const clips = new Map<string, Clip>(inline);
@@ -558,7 +532,8 @@ async function loadNodes(
       .map((o) => o.t + (clips.get(o.clip as string)?.length ?? 0)));
     const behaviours = (d as { behaviours?: unknown }).behaviours;
     const probe = renderToTexture(behaviours, 0);
-    const rtt = probe ? renderToTexture(behaviours, ends(probe.object), surfaceColor(ops)) : null;
+    // A window of particles has no clips: its ops show and hide it.
+    const rtt = probe ? renderToTexture(behaviours, windowed(k) ? Infinity : ends(probe.object), surfaceColor(ops)) : null;
     // Keep the Constructed socket. Only BG draws the crater over its back plate.
     const nodes = (d.nodes ?? []).filter((n) => (battlegrounds || !n.path.endsWith('/EndGame_CraterPlayer'))
       && (rtt !== null || !RENDERED.some((r) => r.test(n.path)))
@@ -581,6 +556,7 @@ async function loadNodes(
       }
       const rig = new NodeRig({ ...d, nodes }, clips, leadOps(ops, LEAD[k]), true);
       rig.rtt = rtt;
+      if (windowed(k)) rig.order = rig.nodes.map((_, i) => i);
       for (const [name, s] of Object.entries(HELD[k] ?? {})) rig.hold(name, s);
       rigs.set(k, rig);
       for (const [name, list] of runsOf(k, d)) rigs.set(`${k}#${name}`, new NodeRig({ ...d, nodes }, clips, list, true));

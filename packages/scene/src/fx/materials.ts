@@ -5,6 +5,7 @@
 import * as THREE from 'three';
 import { CAMERA, rotate } from '../layout.ts';
 import { COMMON_FRAG, COMMON_TIME, COMMON_VERT, commonUniforms, type CommonDef } from '../render/commonfx.ts';
+import { hasFormula } from '../render/formulas.ts';
 import { num } from './curves.ts';
 import type { MaterialData } from './types.ts';
 
@@ -33,8 +34,9 @@ vec3 rotZXY(vec3 p, vec3 r) {
   p.zx = rot2(p.zx, r.y);
   return p;
 }
-// The largest size at the particle's depth: uMaxSize of the frame's height (Unity's max particle size).
-float most(float depth) { return uMaxSize * 2.0 * depth / projectionMatrix[1][1]; }
+// The largest size at the particle's depth: uMaxSize of the frame's height (Unity's max particle size); an orthographic
+// camera (a window's) sees one height at every depth.
+float most(float depth) { return uMaxSize * 2.0 * (projectionMatrix[3][3] == 1.0 ? 1.0 : depth) / projectionMatrix[1][1]; }
 float capped(float s, float depth) { return min(s, most(depth)); }
 void place() {
   vColor = iColor;
@@ -160,7 +162,7 @@ const AXES = {
   fwd: rotate(CAMERA.quat, [0, 0, 1]),
 };
 
-/** `Particles_Transparent_ColorAsAlpha`: as `render/materials.ts` reads it for the meshes (допущение until its formula is exported). */
+/** `Particles_Transparent_ColorAsAlpha`: the texture's light is the alpha (its formula; `_AlphaIntensity` is 1 in every material of the particles). */
 const COLOR_AS_ALPHA = /ColorAsAlpha/;
 
 /** Blend state of a material: three's factors and the fragment rule. */
@@ -236,13 +238,15 @@ export function particleMaterial(mat: MaterialData | null, tex: THREE.Texture | 
   const tint = mat?.tint ?? [1, 1, 1, 1];
   const st = mat?.texST ?? [1, 1, 0, 0];
   const b = blendOf(mat);
+  // The formula of the colour as alpha counts the colour twice, its alpha once.
+  const k = b.rule === 9 && hasFormula(mat?.shader ?? '') ? 2 : 1;
   const m = new THREE.ShaderMaterial({
     vertexShader: `${PLAIN}${VERT}\nvoid main() { place(); }`,
     fragmentShader: FRAG,
     uniforms: {
       uTex: { value: tex },
       uHasTex: { value: tex ? 1 : 0 },
-      uTint: { value: new THREE.Vector4(num(tint[0], 1), num(tint[1], 1), num(tint[2], 1), num(tint[3], 1)) },
+      uTint: { value: new THREE.Vector4(num(tint[0], 1) * k, num(tint[1], 1) * k, num(tint[2], 1) * k, num(tint[3], 1)) },
       uMul: { value: mulOf(mat) },
       uVC: { value: mat?.vertexColor === false ? 0 : 1 },
       uLight: { value: lightOf(mat?.shader ?? '') },
