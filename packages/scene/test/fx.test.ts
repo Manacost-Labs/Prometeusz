@@ -474,7 +474,7 @@ describe.skipIf(real === null)('particles.json of the pack', () => {
   it('every effect in every run has no particle left at its length (held and game-stopped ones at their horizon)', () => {
     for (const [key, data] of Object.entries(doc?.effects ?? {})) {
       const def = new EffectDef(key, data, () => null);
-      const held = data.hold === true || data.systems.some((x) => 'stopOn' in x && x.stopOn);
+      const held = data.hold === true || Boolean((data as { stopEvent?: string | null }).stopEvent) || data.systems.some((x) => 'stopOn' in x && x.stopOn);
       for (const run of def.runs.keys()) {
         const inst = new EffectInstance(def, { run, seed: 11, place: { at: [0, 0, 0], yaw: 0, scale: 1 } });
         const end = held ? def.horizon : data.length;
