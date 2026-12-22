@@ -1173,7 +1173,7 @@ A hand card of two classes (`StdCardInfo.cardClass` `MAGE+HUNTER`) wears both `d
 and more are neutral.
 
 The tavern's sign and the flag (`constructed/live-board.ts`) loop `STW_InnSignIdleSwing1` (4.5 s) and `STW_FlagIdleWind`
-(5.083 s) on the scene's clock, their vertices bent by the bones of the pack (`nodes[].bones`, `meshes[].skin`). A pack
+(5.083 s) by the game's time ("The living table"), their vertices bent by the bones of the pack (`nodes[].bones`, `meshes[].skin`). A pack
 without the bones shows neither moving: the flag stands still, and the sign's mesh is out of the picture, for the place
 of a skinned mesh is in its bones' bind matrices, not in its node.
 
