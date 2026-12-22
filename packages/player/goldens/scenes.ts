@@ -136,6 +136,8 @@ export const SCENES: readonly GoldenScene[] = [
   { name: 'std-secret-by-power', replay: 'standard-rest', step: 2, kind: 'HeroPower', t: 700, screen: 'laptop' },
   { name: 'std-blow-large', replay: 'standard-rest', step: 4, kind: 'Attack', t: 700, screen: 'laptop' },
   { name: 'std-minions-hop', replay: 'standard-rest', step: 5, kind: 'Attack', t: 1550, screen: 'laptop' },
+  // Theirs is silenced by the blow: its motes are gone, ours stay.
+  { name: 'std-spell-damage', replay: 'standard-marks', step: 4, kind: 'Attack', screen: 'laptop' },
   { name: 'std-phone-upright', replay: 'standard', step: 16, kind: 'HeroPower', screen: 'upright' },
   // Wild
   { name: 'wild-secret-sheathed', replay: 'wild', step: 2, kind: 'Play', screen: 'laptop' },

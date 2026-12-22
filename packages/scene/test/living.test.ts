@@ -182,6 +182,10 @@ describe('particles that stand on the table', () => {
     expect(at({ x: 4 })).toEqual([4, 0.5, 3]);
     expect(at({ alpha: 0 })).toBeUndefined();
     expect(count(fx, table(9), { other: hero })).toBe(0);
+    // One of a minion is not on the card it has become again.
+    const minion = new StandingFx([{ effect: 'std.hero.spellpower', seed: 1, hero: null, key: 'c1', kind: 'minion', scale: 0.92, from: 0, to: null }], defs);
+    expect(count(minion, table(9), { c1: { ...hero, kind: 'minion' } })).toBeGreaterThan(0);
+    expect(count(minion, table(9), { c1: { ...hero, kind: 'hand' } })).toBe(0);
   });
 
   it('an effect the pack lacks is left out', () => {
@@ -215,9 +219,30 @@ describe('the hero\'s own spell damage', () => {
     const n = replay.steps.length;
     replay.steps.forEach((s, i) => { if (s.frame.players.O.spell) s.frame.players.O.spell.power = i === n - 2 ? 3 : 0; });
     expect(standingFx(replay, std).filter((s) => s.hero)).toMatchObject([{ effect: 'std.hero.spellpower', hero: 'O', from: n - 2, to: n - 1 }]);
-    expect(standingEffects(replay)).toContain('std.hero.spellpower');
+    expect(standingEffects(replay, std)).toContain('std.hero.spellpower');
     const old = game([minion]).replay;
-    expect(standingFx(old, std)).toMatchObject([{ effect: 'std.board.lightbugs', hero: null, from: 0, to: null }]);
-    expect([...standingEffects(old)]).toEqual(['std.board.lightbugs']);
+    const none = stdLook({ ...CARDS, MINION_1: { type: 'MINION' } });
+    expect(standingFx(old, none)).toMatchObject([{ effect: 'std.board.lightbugs', hero: null, from: 0, to: null }]);
+    expect([...standingEffects(old, none)]).toEqual(['std.board.lightbugs']);
+  });
+});
+
+describe('a minion\'s spell damage', () => {
+  const std = stdLook({ ...CARDS, MINION_1: { type: 'MINION', spellDamage: 1 } });
+  const motes = (lines: string[]): unknown[] => standingFx(game(lines).replay, std).filter((s) => s.effect === 'std.spellpower').map((s) => [s.key, s.from, s.to]);
+  const TURN = ['S MAIN_READY', 'T 2 O 1', 'S MAIN_READY'];
+
+  it('has its motes from the step it comes in to its silence', () => {
+    const { replay } = game(['E 10 L PLAY 1 MINION_1 MINION ATK=1 HEALTH=2', 'E 11 L PLAY 2 MINION_1 MINION ATK=1 HEALTH=2 SILENCED=1', ...TURN, 'V 10 SILENCED 1', 'T 3 L 1', 'S MAIN_READY']);
+    const gone = replay.steps.findIndex(({ frame }) => frame.cards.find((c) => c.id === 10)?.silenced);
+    expect(gone).toBeGreaterThan(0);
+    expect(standingFx(replay, std).filter((s) => s.effect === 'std.spellpower')).toMatchObject([{ key: 'c10', kind: 'minion', scale: 0.92, from: 0, to: gone }]);
+    expect(standingEffects(replay, std)).toContain('std.spellpower');
+  });
+
+  it('is of a minion on the table: not in the hand, not in its glass, not of a card without it', () => {
+    expect(motes(['E 10 L HAND 1 MINION_1 MINION ATK=1 HEALTH=2', ...TURN])).toEqual([]);
+    expect(motes(['E 10 L PLAY 1 MINION_1 MINION ATK=1 HEALTH=2 DORMANT=1', ...TURN])).toEqual([]);
+    expect(motes(['E 10 O PLAY 1 MINION_1 MINION ATK=1 HEALTH=2', ...TURN])).toEqual([['c10', 0, null]]);
   });
 });

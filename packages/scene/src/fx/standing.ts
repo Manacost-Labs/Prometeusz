@@ -1,7 +1,7 @@
 // Particles that never stop: an effect that loops as long as something stands on the table (the fireflies over it, the
-// motes round a hero with spell damage, the glow round the next opponent's tile). Their emitters run one period over and over on the game's time (`living.ts`),
+// motes round a hero or a minion with spell damage, the glow round the next opponent's tile). Their emitters run one period over and over on the game's time (`living.ts`),
 // so a moment of the game has the same particles whenever it is drawn, and none of its frames is asked for here.
-import type { Obj, SceneState } from '../model.ts';
+import type { Obj, ObjKind, SceneState } from '../model.ts';
 import { EffectInstance } from './instance.ts';
 import type { EffectDef } from './def.ts';
 import type { Playing } from './world.ts';
@@ -17,6 +17,10 @@ export interface Standing {
   readonly hero: 'L' | 'O' | null;
   /** The object of the scene it stands on. */
   readonly key?: string;
+  /** What that object is while it has the effect: a minion back in the hand has none. */
+  readonly kind?: ObjKind;
+  /** The size it is drawn at, for an object whose own moves (a minion as it lands); else the object's. */
+  readonly scale?: number;
   /** From that object's place to the effect's. */
   readonly off?: readonly [number, number, number];
   readonly from: number;
@@ -89,9 +93,9 @@ export class StandingFx {
     let x = 0, y = 0, z = 0, scale = 1;
     if (s.hero !== null || s.key !== undefined) {
       const on = s.key === undefined ? heroOf(state, s.hero) : state.objects[s.key];
-      if (!on || on.alpha <= 0.5) return null;
+      if (!on || on.alpha <= 0.5 || (s.kind !== undefined && on.kind !== s.kind)) return null;
       const [dx, dy, dz] = s.off ?? AT_IT;
-      scale = on.scale;
+      scale = s.scale ?? on.scale;
       x = on.x + dx * scale;
       y = on.y + on.lift + dy * scale;
       z = on.z + dz * scale;

@@ -923,7 +923,7 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
   const clipIndex = pack.scene.kind === 'section' ? pack.scene.clipFiles ?? null : null;
   const bgReplay: BgReplay | null = isConstructed(o.replay) ? null : o.replay;
   const wantedFx = isConstructed(o.replay)
-    ? new Set([...cnNeededEffects(o.replay), ...(stdWanted ? standingEffects(o.replay) : [])])
+    ? new Set([...cnNeededEffects(o.replay), ...(stdWanted ? standingEffects(o.replay, stdWanted) : [])])
     : new Set([...neededEffects(o.replay), ...tileEffects(templates.has('leaderTeam'))]);
   // The finishers the replay's combats end with (docs/finishers.md): none without the field or in an older pack.
   const finisherLoad = bgReplay && particles ? loadFinishers(finishersUrl(o.pack.manifest, pack.base), pack.base, bgReplay) : null;
