@@ -76,6 +76,7 @@ export const SCENES: readonly GoldenScene[] = [
   { name: 'bg-legendary-spell', replay: 'battlegrounds-rest', step: 1, kind: 'TurnStart', screen: 'wide' },
   // Battlegrounds Duos
   { name: 'duos-tavern', replay: 'duos', step: 1, kind: 'TurnStart', screen: 'wide', lang: 'en' },
+  { name: 'duos-teams-come', replay: 'duos', step: 1, kind: 'TurnStart', t: 1700, screen: 'wide', lang: 'en' },
   { name: 'duos-pass', replay: 'duos', step: 2, kind: 'Pass', t: 400, screen: 'laptop' },
   { name: 'duos-partner-combat', replay: 'duos', step: 5, kind: 'Attack', t: 750, screen: 'laptop' },
   ...PLACES.slice(0, 4).map((place): GoldenScene => ({ name: `duos-place-${place}`, replay: 'duos', step: 10, kind: 'End', screen: 'laptop', place })),

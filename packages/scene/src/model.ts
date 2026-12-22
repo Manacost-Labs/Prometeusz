@@ -99,6 +99,8 @@ export interface Obj {
   used: boolean;
   /** Leaderboard: the place icon of the tile (1 the crown, 2-4 the numbered circles), 0 none. */
   rank: number;
+  /** A Duos leaderboard by teams: the upper (1) or lower (2) hero of a team's tile; 0, a tile of its own. */
+  team: 0 | 1 | 2;
   /** Leaderboard: our own tile (the blue frame). */
   ours: boolean;
   /** Leaderboard: a hero of the combat being fought (the swords on its tile). */
@@ -158,6 +160,8 @@ export interface Obj {
   lockTurn: number;
   /** Bob's tier badge rung by a new tier (`BadgeSwing`). */
   tierTurn: number;
+  /** The light over a Duos team's tile as it comes (`Bacon_TilePlayer_Spawn_glow`). */
+  revealTurn: number;
   /** The glow of a battlecry under its minion (`Card_Play_Ally_BattleCry`), 0..1. */
   battlecry: number;
   /** Damage splat opacity and its number. */
@@ -209,13 +213,13 @@ export interface SceneState {
 /** The changes of a look at rest, and none of the looks that are off by default: what every new object starts with. */
 export const DETAILS_AT_REST = {
   elite: false, locked: false, spellburst: false, frenzy: false, usedTurn: 1, tauntTurn: 1, shieldTurn: 1, stealthTurn: 1, rebornTurn: 1,
-  silenceTurn: 1, dormantTurn: 1, burstTurn: 1, armorTurn: 1, windfuryTurn: 1, lockTurn: 1, tierTurn: 1, battlecry: 0,
+  silenceTurn: 1, dormantTurn: 1, burstTurn: 1, armorTurn: 1, windfuryTurn: 1, lockTurn: 1, tierTurn: 1, revealTurn: 1, battlecry: 0,
 } as const satisfies Partial<Obj>;
 
 /** The changes of a look (`DETAIL_MS`), 0..1. */
 type TurnProp =
   | 'usedTurn' | 'tauntTurn' | 'shieldTurn' | 'stealthTurn' | 'rebornTurn' | 'silenceTurn' | 'dormantTurn' | 'burstTurn' | 'armorTurn'
-  | 'windfuryTurn' | 'lockTurn' | 'tierTurn';
+  | 'windfuryTurn' | 'lockTurn' | 'tierTurn' | 'revealTurn';
 
 /** The fields of `Obj` a track may change. */
 export type NumProp =
@@ -233,7 +237,7 @@ export type GlobalProp = 'board' | 'gold' | 'maxGold' | 'tier' | 'place' | 'phas
 export const NUM_PROPS: readonly NumProp[] = [
   'x', 'y', 'z', 'scale', 'rot', 'tilt', 'roll', 'alpha', 'lift', 'pop', 'flash', 'dissolve', 'shield', 'splat',
   'summon', 'hurt', 'outline', 'sheath', 'usedTurn', 'tauntTurn', 'shieldTurn', 'stealthTurn', 'rebornTurn', 'silenceTurn',
-  'dormantTurn', 'burstTurn', 'armorTurn', 'windfuryTurn', 'lockTurn', 'tierTurn', 'battlecry',
+  'dormantTurn', 'burstTurn', 'armorTurn', 'windfuryTurn', 'lockTurn', 'tierTurn', 'revealTurn', 'battlecry',
 ];
 export const STEP_PROPS: readonly Exclude<StepProp, 'look'>[] = [
   'kind', 'attack', 'health', 'armor', 'attackTone', 'healthTone', 'golden', 'premium', 'taunt', 'reborn', 'poisonous',

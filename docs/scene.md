@@ -138,6 +138,10 @@ await scene.show(1, { animate: true, speed: 2 });   // resolves when the step's 
   tiles; QA P4h (a)). The column's frame glows (`Bacon_Leaderboard_Frame_glow`) from the first
   combat on, as in the recording (0:13.5); there it goes out once the player points at the leaderboard (9:08), which
   the file does not say, so ours stays on.
+- The next opponent's tile is ringed by `NextOpponenetFX` (`leaderboard.tile.next`, `leaderboard.team.next` of particles.json):
+  the tile's FSM plays it as the tile pops out and stops it as it goes back in (`src/tile-standing.ts`, played by
+  `fx/standing.ts` on the game's time, as the standard table's motes are). A pack without the effect has none.
+- The leaderboard of a Duos game goes by teams when the file tells them: [duos.md](duos.md) "The leaderboard".
 - The hero's frame follows its card's rarity (P4h; `portraits.json` `frame`: Default, Epic, Legendary; QA P2g Q1,
   video 0:02, 20.5 s): our hero and the opponent's (templates `hero`, `hero:epic`, `hero:legendary`), the offered heroes,
   the hero card under the cursor and our hero on the end screen (`ScreenKit.hero.frames`, `placeHeroFrames`); the
@@ -1234,7 +1238,7 @@ What of the standard table never stands still, and the badges of a hero, a weapo
 | Its cost | `render/view.ts`, `living.ts` `Spare` | it asks for no frame of its own: `Pacer` alone wakes the table. None of it with reduced motion or on the low quality. `Spare` puts it out for good when 90 frames of the steps that play took over 25 ms each on average (40 a second), before the player offers the low quality at 20 |
 | The flag, the sign | `constructed/live-board.ts` | `STW_FlagIdleWind` (5.08 s) and `STW_InnSignIdleSwing1` (4.5 s) loop on the bones; the mesh is bent by them (`Bend`: the bind matrices, joints and weights of the pack) |
 | The gryphon | `constructed/gryphon.ts`, `live-board.ts` | `STW_Gryphon_Idle`: `Look 1`, `Clean 1` or `Tail 1` with the FSM's wait after each, drawn by a hash of the act's number. The three are as likely (допущение: the pack keeps one weight of `SendRandomEvent`) |
-| The fireflies, a hero's motes | `fx/standing.ts`, `constructed/standing.ts` | emitters that repeat a period of 30 s of the game's time. `std.board.lightbugs` always; `std.hero.spellpower` while CURRENT_SPELLPOWER of a side is more than its cards in play give (допущение; only in a file with `liveText`) |
+| The fireflies, a hero's motes, the ring of the next opponent's tile | `fx/standing.ts`, `constructed/standing.ts`, `tile-standing.ts` | emitters that repeat a period of 30 s of the game's time. `std.board.lightbugs` always; `std.hero.spellpower` while CURRENT_SPELLPOWER of a side is more than its cards in play give (допущение; only in a file with `liveText`) |
 | A hero's Taunt | `constructed/badges.ts` `HeroBadges` | `Card_Play_Hero_Taunt`: the armor from 5, 5, 5 to 4.5, 1, 4.5 in 0.7 s (easeOutElastic); it goes in 0.4 s with `_Intensity` 0 → 1 and the sparks `std.hero.taunt`. `Particle_AddMultiply_Cull` has no formula in the pack: drawn as the particles' add-multiply (допущение) |
 | A hero's Stealth, Windfury | the same | the spell's meshes; the second curl comes 0.2 s after the first, both fade in 0.5 s |
 | A weapon's badges | `WeaponBadges` | Deathrattle, Poisonous, Lifesteal, Immune by the weapon's spell table (34, 76, 116, 13). Poison hides the lifesteal, the skull stands with either, as on a minion (допущение); on a sheathed weapon they stay, partly under its doors |

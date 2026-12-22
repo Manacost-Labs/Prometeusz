@@ -95,7 +95,7 @@ export type TemplateName =
   | 'heroSplat'
   // P2d actors: Bob's tavern spell with its tier stars and ice, the leaderboard tile, the tier badge, a gold coin, the
   // in-play trinket's medallion.
-  | 'bobSpell' | 'bobSpellTier' | 'spellFrozen' | 'leaderTile' | 'tierBadge' | 'coin' | 'trinket'
+  | 'bobSpell' | 'bobSpellTier' | 'spellFrozen' | 'leaderTile' | 'leaderTeam' | 'tierBadge' | 'coin' | 'trinket'
   // The glow of a summoned minion (`Card_Play_Ally_Spawn_Minion`).
   | 'summonGlow'
   // The hero's armor shield (`Hero_Armor`, both halves closed) and its attack gem while it attacks.
@@ -117,11 +117,11 @@ export type TemplateName =
 /**
  * A legendary's dragon (a minion's, a golden one's, a tavern spell's); a taunt's gleam and shards; a reborn minion's shards; the dormant glass's gleams, cracks and glow;
  * the crack of a Spellburst or a Frenzy; a battlecry's glow; a golden minion's glints; an armor's flares and split shield;
- * the light over a leaderboard tile that comes.
+ * the light over a Duos team's tile that comes.
  */
 export type DetailTemplate =
   | 'dragon' | 'dragonGolden' | 'dragonSpell' | 'tauntFx' | 'tauntFxGolden' | 'rebornShards' | 'dormantFx' | 'spellburst' | 'frenzy' | 'battlecry'
-  | 'glints' | 'armorFx';
+  | 'glints' | 'armorFx' | 'teamGlow';
 
 /** The standard game's templates (P4t): built only for a Constructed replay of a pack with P2l's table. */
 export type StdTemplate =

@@ -34,6 +34,26 @@ id of the partner's leaderboard row. Its picture is loaded ahead with the step's
 A file without the field, or with one that is no card id, shows the partner glyph in its place. No name or BattleTag is
 read or shown.
 
+## The leaderboard
+
+The client has one tile for the two heroes of a team, `PlayerLeaderboardTeamDuo` (`actors."leaderboard.team"`, in packs from
+2026-12-22): both portraits in one frame, one health and armor bar between them, one place icon (two crowns for the first), one
+skull. `packages/scene/src/duo-teams.ts` draws it as two objects, `team:<slot>`, each on its own portrait, so a hero is pointed
+at and previewed as before; the upper one draws what the two share. The swords stand by the hero who fights.
+
+The file has a line for each hero and no word of the teams. Two heroes are a team when they stand on the same place in most of
+the frames that show both, more often than either does with anyone else; our own partner is the header's `partnerHeroCardId`.
+If one hero stays without a partner, or the pack has no team tile, every hero has a tile of their own, as before.
+
+| What | From where |
+| --- | --- |
+| The parts, the frame's colours, the 0.196 the next opponents' tile stands out by in 0.25 s | the prefab and its FSM |
+| The turquoise light over a tile that comes, 1.9 s, once | clip `Bacon_TilePlayer_Spawn_glow`; the Animator is on in the prefab. Not when a replay opens on a later step or is sought |
+| The ring round the next opponents' tile while it stands out | `leaderboard.team.next` |
+| The step from tile to tile: two solo steps, so four teams fill the column of eight heroes | допущение: the client's code places them |
+| Which hero of a team is the upper one: the lower slot | допущение: the client's code |
+| The frame round one hero of the two (`m_innerFrameMesh`), the grey over a portrait (`m_portraitOverlay`) | not drawn: both are off in the prefab and only the client's code shows them |
+
 ## Card transfers
 
 Two optional moves extend HPR5 during the shop phase. They use the same positive HPR entity numbers as other

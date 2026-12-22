@@ -356,6 +356,39 @@ export class ArmorShield {
   }
 }
 
+/** The light over a Duos team's tile that comes (`SpawnFX/Glow_plane Full`), as its clip switches and dims it; built when first lit. */
+export class TileGlow {
+  private readonly host: Host;
+  private readonly at: THREE.Matrix4;
+  private group: THREE.Group | null = null;
+
+  /** `at`: where the prefab's root is from the actor's. */
+  constructor(host: Host, at: THREE.Matrix4) {
+    this.host = host;
+    this.at = at;
+    if (host.probe) this.parts();
+  }
+
+  private parts(): THREE.Group {
+    if (!this.group) {
+      this.group = this.host.build('teamGlow', this.host.fx);
+      for (const m of this.group.children) m.matrix.premultiply(this.at);
+    }
+    return this.group;
+  }
+
+  draw(o: Obj): void {
+    const clip = this.host.clip(DETAIL_CLIPS.tileGlow);
+    const on = o.revealTurn < 1 && clip !== undefined && shared.simple.value <= 0.5;
+    if (this.group && !this.host.probe) this.group.visible = on;
+    if (!on) return;
+    const group = this.parts();
+    clipFloats(clip, played(o.revealTurn, DETAIL_MS.reveal.on), (_path, attr, value) => {
+      for (const m of group.children) setFloat(m, attr, value);
+    });
+  }
+}
+
 const MOVE = new THREE.Matrix4();
 const SHAKE = new THREE.Matrix4();
 const COLOURS = new WeakMap<Clip, Clip['curves']>();

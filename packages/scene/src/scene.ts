@@ -51,7 +51,9 @@ import { readSoundIndex, soundsFile } from './sound/plan.ts';
 import { tableCues } from './sound/table.ts';
 import { PART } from './timings.ts';
 import { PALETTE } from './palette.ts';
+import { teamsOf } from './duo-teams.ts';
 import { StandingFx } from './fx/standing.ts';
+import { tileEffects, tileStanding } from './tile-standing.ts';
 import { finishersUrl, loadFinishers } from './fx/finishers.ts';
 import { fetchParticles, fxEvents, loadFx, neededEffects, particlesUrl, type SceneFx } from './fx/index.ts';
 import { isSecretBanner, SECRET_WORDS } from './fx/secret-words.ts';
@@ -286,6 +288,16 @@ export class StepScenes implements SceneSteps {
     return this.replay.steps.length;
   }
 
+  /** The Duos leaderboard by teams from here on, when the file tells who plays with whom; the pack has their tile. */
+  showTeams(): void {
+    const teams = this.duos && teamsOf(this.replay.steps, this.replay.header.summary?.partnerHeroCardId);
+    if (!teams) return;
+    for (const ctx of this.contexts) ctx.teams = teams;
+    this.snaps.clear();
+    this.timelines.clear();
+    this.durations.clear();
+  }
+
   setVisible(visible: number): boolean {
     if (visible === this.visible) return false;
     this.visible = visible;
@@ -438,6 +450,7 @@ export function neededTemplates(replay: AnyReplay, std?: StdLook): Set<TemplateN
       if (o.kind === 'hero') want.add('heroSplat').add('splat');
     }
   };
+  if (duos && teamsOf(replay.steps, replay.header.summary?.partnerHeroCardId)) want.add('leaderTeam').add('teamGlow');
   replay.steps.forEach(({ frame }, i) => {
     const ctx = contexts[i] as FrameContext;
     include(snapshot(frame, ctx));
@@ -902,7 +915,8 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
   const clipIndex = pack.scene.kind === 'section' ? pack.scene.clipFiles ?? null : null;
   const bgReplay: BgReplay | null = isConstructed(o.replay) ? null : o.replay;
   const wantedFx = isConstructed(o.replay)
-    ? new Set([...cnNeededEffects(o.replay), ...(stdWanted ? standingEffects(o.replay) : [])]) : neededEffects(o.replay);
+    ? new Set([...cnNeededEffects(o.replay), ...(stdWanted ? standingEffects(o.replay) : [])])
+    : new Set([...neededEffects(o.replay), ...tileEffects(templates.has('leaderTeam'))]);
   // The finishers the replay's combats end with (docs/finishers.md): none without the field or in an older pack.
   const finisherLoad = bgReplay && particles ? loadFinishers(finishersUrl(o.pack.manifest, pack.base), pack.base, bgReplay) : null;
   finisherLoad?.catch(() => undefined);
@@ -1224,6 +1238,7 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
       book = standardBook(standard, ids);
     }
     steps = sceneSteps(o.replay, book, std);
+    if (steps instanceof StepScenes && kit.templates.leaderTeam) steps.showTeams();
     // The view registered the board earlier. Ask for its pictures while the particles come.
     if (steps.count > 0) void fixed.load(keysOf([boardGroup(steps.snapshot(0).board)]));
     // On P2l's table its own actors are warmed up, with the minions and the screens of a Discover.
@@ -1239,6 +1254,7 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
     if (!o.reducedMotion || !view.prepare) probe();
     const stand = (effects: SceneFx): void => {
       if (std && isConstructed(o.replay)) effects.standing = new StandingFx(standingFx(o.replay, std), effects.defs);
+      else if (steps instanceof StepScenes) effects.standing = new StandingFx(tileStanding(steps.replay.steps, steps.contexts), effects.defs);
     };
     // The minions' hops under a heavy blow; without them (an older pack) they shake in place.
     if (!o.reducedMotion && view.hops && [...wantedFx].some((effect) => effect in HOPS)) {
@@ -1547,8 +1563,8 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
     if (playing && playing.t < playing.tl.duration - KEEP_AHEAD * playback.speed) return false;
     return boardTurnAt(steps.timeline(step + 1)) !== null;
   };
-  /** The standard table's own motion goes by the game's time (`living.ts`), as long as the device has frames to spare. */
-  const matchClock = std ? new MatchClock({ count: steps.count, length: (i) => steps.duration(i) }) : null;
+  /** What never stands still on a table goes by the game's time (`living.ts`), as long as the device has frames to spare. */
+  const matchClock = std || bgReplay ? new MatchClock({ count: steps.count, length: (i) => steps.duration(i) }) : null;
   const spare = new Spare();
   let tableTime = 0;
   if (matchClock) {

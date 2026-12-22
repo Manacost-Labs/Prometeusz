@@ -171,6 +171,19 @@ describe('particles that stand on the table', () => {
     expect(count(fx, table(19, 1), {})).toBe(0);
   });
 
+  it('on an object go where it goes, by its scale, and are not there without it', () => {
+    const fx = new StandingFx([{ effect: 'std.hero.spellpower', seed: 1, hero: null, key: 'team:3', off: [0, 0, 2], from: 0, to: null }], defs);
+    const rows: Playing[] = [];
+    const at = (o: Partial<Obj>): readonly number[] | undefined => {
+      const n = fx.fill(rows, 0, { objects: { 'team:3': { ...hero, kind: 'leader', scale: 0.5, ...o } } }, table(9));
+      return n > 0 ? rows[0]?.inst.place.at : undefined;
+    };
+    expect(at({})).toEqual([1, 0.5, 3]);
+    expect(at({ x: 4 })).toEqual([4, 0.5, 3]);
+    expect(at({ alpha: 0 })).toBeUndefined();
+    expect(count(fx, table(9), { other: hero })).toBe(0);
+  });
+
   it('an effect the pack lacks is left out', () => {
     expect(new StandingFx([{ effect: 'none', seed: 1, hero: null, from: 0, to: null }], defs).empty).toBe(true);
   });

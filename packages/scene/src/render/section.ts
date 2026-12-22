@@ -483,6 +483,17 @@ const RECIPES: Record<Exclude<TemplateName, 'screens'>, (s: SecScene, loaded: Lo
       anchors: anchors(a, { Rank2Text: 'Bacon_Rank2/UberText', Rank3Text: 'Bacon_Rank3/UberText', Rank4Text: 'Bacon_Rank4/UberText' }),
     };
   },
+  // `PlayerLeaderboardTeamDuo`: the frame, the bars, the icons and both portraits; the two heroes' actors share them out. Not
+  // the frames round one hero of the two (`m_innerFrameMesh`) and the grey over a portrait: when they show is the client's code.
+  leaderTeam: (s, l) => {
+    const a = s.actors['leaderboard.team'];
+    if (!a) return null;
+    const list = parts(a, l, { all: true, skip: ['SpawnFX', 'NextOpponenetFX', 'Portrait_Overlay_mesh', 'PortraitFrame_mesh', 'PlayerOverlay'] });
+    return {
+      parts: list.map((p) => (/\/PlayerCard \d\/RootObject\/Mesh$/.test(p.name) ? { ...p, portrait: 0 } : p)),
+      anchors: anchors(a, { Rank2Text: 'Bacon_Rank2/UberText' }),
+    };
+  },
   // `BaconTechLevelRibbon` around the center of its shield, without the "Tavern Tier" banner (off in the prefab).
   tierBadge: (s, l) => {
     const a = s.actors['tier.badge'];

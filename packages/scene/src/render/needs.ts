@@ -68,7 +68,7 @@ export function templatesOf(o: Obj): TemplateName[] {
       if (o.elite) out.push('dragonSpell');
       break;
     case 'leader':
-      out.push('leaderTile');
+      out.push(...(o.team > 0 ? ['leaderTeam', 'teamGlow'] as const : ['leaderTile'] as const));
       break;
     case 'trinket':
       out.push('trinket');

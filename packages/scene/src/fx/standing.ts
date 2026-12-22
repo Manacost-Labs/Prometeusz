@@ -1,7 +1,7 @@
 // Particles that never stop: an effect that loops as long as something stands on the table (the fireflies over it, the
-// motes round a hero with spell damage). Their emitters run one period over and over on the game's time (`living.ts`),
+// motes round a hero with spell damage, the glow round the next opponent's tile). Their emitters run one period over and over on the game's time (`living.ts`),
 // so a moment of the game has the same particles whenever it is drawn, and none of its frames is asked for here.
-import type { SceneState } from '../model.ts';
+import type { Obj, SceneState } from '../model.ts';
 import { EffectInstance } from './instance.ts';
 import type { EffectDef } from './def.ts';
 import type { Playing } from './world.ts';
@@ -13,8 +13,12 @@ export const PERIOD = 30;
 export interface Standing {
   readonly effect: string;
   readonly seed: number;
-  /** The hero it stands on; null: the table. */
+  /** The hero it stands on; null: the table, or the object `key`. */
   readonly hero: 'L' | 'O' | null;
+  /** The object of the scene it stands on. */
+  readonly key?: string;
+  /** From that object's place to the effect's. */
+  readonly off?: readonly [number, number, number];
   readonly from: number;
   readonly to: number | null;
 }
@@ -26,6 +30,17 @@ export interface TableMoment {
   readonly time: number;
   /** When a step starts, ms. */
   start(step: number): number;
+}
+
+const AT_IT = [0, 0, 0] as const;
+
+function heroOf(state: Pick<SceneState, 'objects'>, side: Standing['hero']): Obj | null {
+  let hero: Obj | null = null;
+  for (const key in state.objects) {
+    const o = state.objects[key];
+    if (o?.kind === 'hero' && o.side === side && o.alpha > 0.5) hero = o;
+  }
+  return hero;
 }
 
 interface Row { readonly s: Standing; readonly inst: EffectInstance; readonly at: [number, number, number] }
@@ -68,19 +83,18 @@ export class StandingFx {
     return n;
   }
 
-  /** The effect where its hero is; null while the hero is not on the table. */
+  /** The effect where its hero or its object is; null while that is not on the table. */
   private row(s: Standing, state: Pick<SceneState, 'objects'>): Row | null {
     let r = this.rows.get(s);
     let x = 0, y = 0, z = 0, scale = 1;
-    if (s.hero) {
-      let hero = null;
-      for (const key in state.objects) {
-        const o = state.objects[key];
-        if (o?.kind === 'hero' && o.side === s.hero && o.alpha > 0.5) hero = o;
-      }
-      if (!hero) return null;
-      ({ x, z, scale } = hero);
-      y = hero.y + hero.lift;
+    if (s.hero !== null || s.key !== undefined) {
+      const on = s.key === undefined ? heroOf(state, s.hero) : state.objects[s.key];
+      if (!on || on.alpha <= 0.5) return null;
+      const [dx, dy, dz] = s.off ?? AT_IT;
+      scale = on.scale;
+      x = on.x + dx * scale;
+      y = on.y + on.lift + dy * scale;
+      z = on.z + dz * scale;
     }
     if (!r) {
       const at: [number, number, number] = [x, y, z];

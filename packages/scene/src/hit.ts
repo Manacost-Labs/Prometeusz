@@ -1,4 +1,4 @@
-import { project, type Vec3 } from './layout.ts';
+import { project, TEAM_TILE, type Vec3 } from './layout.ts';
 import type { Obj, ObjKind, Tone } from './model.ts';
 
 // Which card is under a point of the frame: for the player's full-card preview (design.md §П5, contract «Сцена»
@@ -32,7 +32,7 @@ const FOOTPRINT: Readonly<Record<ObjKind, readonly [number, number, number?]>> =
 
 /** The outline of an object in a `width` x `height` frame: left, top, right, bottom (px). */
 export function outline(o: Obj, width: number, height: number): [number, number, number, number] {
-  const [w, h, dz = 0] = FOOTPRINT[o.kind];
+  const [w, h, dz = 0] = o.team > 0 ? TEAM_TILE.size : FOOTPRINT[o.kind];
   const s = o.scale * (1 + 0.14 * o.pop);
   const y = o.y + o.lift;
   const z = o.z + dz * s;
