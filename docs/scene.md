@@ -1203,11 +1203,16 @@ leaves. The mulligan, the card shown large (it stands less than 4 s) and the pre
 motion a hovered card keeps its text. `Obj.text` (the milliseconds into its going away) is the pointer's alone
 (`constructed/hover.ts`): the steps and their tracks never set it. The oldest frame's text stays always.
 
+The card is the prefab's size in our hand (`code.hand.scale`) and in the preview. In the mulligan, a Discover and shown
+large it is as wide as the ready renders beside it (`faceScale`, `BESIDE_RENDERS` 0.825); in a language without renders
+the cards beside it are prefabs too, and it keeps its size. Its green outline is by the silhouette of its own parts: the
+client's ready one (`m_StaticSilouetteTexture`) is named in the prefab, its picture is not in the pack.
+
 Not established, so left as on the other cards: the quick poison's, the Rally's and the Titan's badges and the golden
 summon (a signature minion's table has no row for them); whether the pieces of a broken `taunt.signature` fly (its clip is in
 Mecanim form on a legacy component: here they fade where they are). Ours: the race's line is written in the plate's Belwe,
 not the frame's Franklin Gothic (the pack has the race names only so); a spell's school is not written (its names are not
-in the pack); a name is on one line. Not in the pack: the moving layers of the pictures, the diamond cards.
+in the pack); a name is on one line; the last line of a long text is cut in the pack's own words' picture, as on the plain cards. Not in the pack: the moving layers of the pictures, the diamond cards.
 
 ### The objects' own changes
 
