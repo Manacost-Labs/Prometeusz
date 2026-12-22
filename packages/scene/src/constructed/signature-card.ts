@@ -3,7 +3,7 @@
 // how the text goes and comes (`signature-text.ts`). `StdCardActor` shows it in place of the plain card's parts.
 import * as THREE from 'three';
 import type { Obj } from '../model.ts';
-import { GEM_FIT, Num, partMeshes, type ActorContext } from '../render/actors.ts';
+import { CARD_W, GEM_FIT, Num, partMeshes, type ActorContext } from '../render/actors.ts';
 import type { Part, Template } from '../render/kit.ts';
 import { setMainTexture, type ActorFx, type MatDef, type SceneMaterial } from '../render/materials.ts';
 import { formatStat, TONES } from '../render/numbers.ts';
@@ -13,6 +13,7 @@ import {
   type CardMarks, type CardWords,
 } from './actors.ts';
 import { costTone } from './cost-gem.ts';
+import { PREVIEW_KEY } from './preview.ts';
 import type { SignatureCard } from './signature.ts';
 import { withPicture } from './signature-recipes.ts';
 import { between, TEXT_OFF, textShareAt, type TextPlaces, type TextShare } from './signature-text.ts';
@@ -98,6 +99,16 @@ export const facePlain = (parts: readonly Part[]): Part[] =>
 /** The race line is this much smaller than the plate it is drawn for: `m_FontSize` 37 where the plate's is 40. */
 const RACE_LINE = 37 / 40;
 
+/**
+ * How large the face is where the cards beside it are the ready renders: a render drawn 250 px wide has a frame of 204
+ * (`STD_CARD_W`), the prefab's frame is 1.978 wide. In our hand (`code.hand.scale`) and in the preview it is the
+ * prefab's own size.
+ */
+export const BESIDE_RENDERS = (CARD_W * (204 / 250)) / 1.978;
+
+/** The size of the face of `o` in its actor; `renders`: the other cards are ready renders, not the prefabs. */
+export const faceScale = (o: Pick<Obj, 'kind' | 'key'>, renders: boolean): number => (!renders || o.kind === 'hand' || o.key === PREVIEW_KEY ? 1 : BESIDE_RENDERS);
+
 interface Word { mesh: THREE.Mesh; owned: { dispose(): void }[] }
 
 export class SignatureFace {
@@ -155,6 +166,7 @@ export class SignatureFace {
   }
 
   update(o: Obj, look: CardLook): void {
+    this.group.scale.setScalar(faceScale(o, this.ctx.signature?.renders === true));
     if (!this.ctx.probe) {
       const picture = this.ctx.signature?.picture(this.cardId) ?? null;
       for (const m of this.portraits) setMainTexture(m, picture);

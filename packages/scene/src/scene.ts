@@ -1064,8 +1064,9 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
   if (std) {
     // Such a card's art and words come ahead, instead of its render.
     look.asArt = (ob) => (ob.kind === 'hand' || ob.kind === 'choice') && readLook(ob.look).cardClass !== '' && faceless(ob.cardId, ob.premium);
-    look.signature = (ob) => signatureOf(ctx, ob, ob.kind === 'hand' || ob.kind === 'choice' ? 'hand' : 'play')?.url ?? null;
-    look.words = (ob) => ((look.asArt?.(ob) === true || (ob.premium === SIGNATURE && look.signature?.(ob) && (ob.kind === 'hand' || ob.kind === 'choice'))) && pack.words?.layout[o.lang]?.[readLook(ob.look).type] ? cardWordsOf(ob.cardId) : null);
+    const whole = (ob: Obj): boolean => ob.kind === 'hand' || ob.kind === 'choice' || ob.kind === 'spell';
+    look.signature = (ob) => signatureOf(ctx, ob, whole(ob) ? 'hand' : 'play')?.url ?? null;
+    look.words = (ob) => ((look.asArt?.(ob) === true || (ob.premium === SIGNATURE && look.signature?.(ob) && whole(ob))) && pack.words?.layout[o.lang]?.[readLook(ob.look).type] ? cardWordsOf(ob.cardId) : null);
   }
 
   // The card back, made once (the pack's `card.back` image when P2l has it).
@@ -1136,9 +1137,12 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
       },
     }),
     ...(std && listed && {
-      signature: signaturePictures(listed, cache, {
-        dark: () => cardTextures.art(''), without: (id) => cardTextures.art(id), arrived: () => { if (!released) redraw(); },
-      }),
+      signature: {
+        ...signaturePictures(listed, cache, {
+          dark: () => cardTextures.art(''), without: (id) => cardTextures.art(id), arrived: () => { if (!released) redraw(); },
+        }),
+        renders: [...signatures?.ids ?? []].some((id) => !faceless(id)),
+      },
     }),
     text: (key) => text(key, null),
     lazy: (group) => ({

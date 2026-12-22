@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import type { Obj } from '../src/model.ts';
 import { textureUrls } from '../src/scene.ts';
 import { blank } from '../src/snapshot.ts';
-import { CLASS_COLORS, classRibbon, GEM_TINT, gemMaterial, gemRarity, LOCATION_COLORS } from '../src/constructed/signature-card.ts';
+import { BESIDE_RENDERS, CLASS_COLORS, classRibbon, faceScale, GEM_TINT, gemMaterial, gemRarity, LOCATION_COLORS } from '../src/constructed/signature-card.ts';
 import { portraitMat, signatureRecipes, withPicture } from '../src/constructed/signature-recipes.ts';
 import { loadSignatures, signatureProbes } from '../src/constructed/signature-scene.ts';
 import {
@@ -13,6 +13,7 @@ import {
 } from '../src/constructed/signature.ts';
 import { TEXT_DELAY, TEXT_OFF, textShareAt } from '../src/constructed/signature-text.ts';
 import { HandHover, handPose } from '../src/constructed/hover.ts';
+import { PREVIEW_KEY } from '../src/constructed/preview.ts';
 import { snapshotStandard, stdLook } from '../src/constructed/standard.ts';
 import type { MatDef } from '../src/render/materials.ts';
 import type { Kit } from '../src/render/kit.ts';
@@ -194,6 +195,16 @@ describe('the text of a signature card', () => {
     expect(hover.pose).toEqual(handPose(obj('hand', 'MINION_1', 1)));
     expect(hover.moving).toBe(false);
   });
+});
+
+it('is as wide as the ready renders beside it, but in our hand and in the preview', () => {
+  // A render's frame is 204 of its 250 px, and its picture 2 wide; the prefab's frame is 1.978.
+  expect(1.978 * BESIDE_RENDERS).toBeCloseTo(1.632, 3);
+  expect(faceScale({ kind: 'choice', key: 'c1' }, true)).toBe(BESIDE_RENDERS);
+  expect(faceScale({ kind: 'spell', key: 'c1' }, true)).toBe(BESIDE_RENDERS);
+  expect(faceScale({ kind: 'choice', key: 'c1' }, false)).toBe(1);
+  expect(faceScale({ kind: 'hand', key: 'c1' }, true)).toBe(1);
+  expect(faceScale({ kind: 'choice', key: PREVIEW_KEY }, true)).toBe(1);
 });
 
 const layout = packFile('layout.json') as { code?: { signature?: { classColors: unknown; locationClassColors: unknown; gemTint: number[]; textDelay: number } } } | null;

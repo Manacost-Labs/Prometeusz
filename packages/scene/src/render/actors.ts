@@ -96,9 +96,10 @@ export interface ActorContext {
   words?: (cardId: string, type: string) => { texture: THREE.Texture; layout: WordsKind } | null | undefined;
   /**
    * The signature cards (`constructed/signature.ts`): a card's frame, undefined for one the pack does not list, and its
-   * picture, the dark slot while it loads. Absent: a pack without them, or a replay.
+   * picture, the dark slot while it loads; `renders`: the other cards are ready renders. Absent: a pack without them,
+   * or a replay.
    */
-  signature?: { of(cardId: string): SignatureCard | undefined; picture(cardId: string): THREE.Texture };
+  signature?: { of(cardId: string): SignatureCard | undefined; picture(cardId: string): THREE.Texture; renders?: boolean };
 }
 
 export const DIGIT_EM = 0.5;
