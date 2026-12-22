@@ -32,7 +32,8 @@ test.beforeEach(async ({ page }) => {
   noGame();
   stopWatch = watchNoGame(page);
   consoleErrors = [];
-  page.on('request', request => { requests.push(request.url()); });
+  // WebKit names the page's own `blob:` pictures too: they leave for no host.
+  page.on('request', request => { if (!request.url().startsWith('blob:')) requests.push(request.url()); });
   page.on('console', message => { if (message.type() === 'error') consoleErrors.push(message.text()); });
   page.on('pageerror', error => { consoleErrors.push(String(error)); });
   await page.route('https://api.hs-manacost.ru/**', route => route.fulfill({ json: {}, headers: { 'Access-Control-Allow-Origin': '*' } }));
@@ -559,14 +560,18 @@ test.describe('AC13: states', () => {
     expect(consoleErrors).toEqual([]);
   });
 
-  test('a lost board comes back with Try again', async ({ page }) => {
+  test('a lost board comes back on its step with Try again', async ({ page }) => {
     await page.goto(`/?src=${fixture}`);
     await page.locator(`${ready}[data-step="0"]`).waitFor();
+    await page.keyboard.press('End');
+    const last = await stepCount(page) - 1;
+    await page.locator(`${ready}[data-step="${last}"]`).waitFor();
     await page.evaluate(() => { document.querySelector('canvas')?.dispatchEvent(new Event('webglcontextlost')); });
     await errorCard(page, 'webgl-lost');
     await shot(page, 'error-webgl-lost.png');
     await page.getByRole('button', { name: 'Повторить' }).click();
-    await page.locator(`${ready}[data-step="0"]`).waitFor();
+    // On the step that was on screen.
+    await page.locator(`${ready}[data-step="${last}"]`).waitFor();
   });
 
   test('a picked file that can no longer be read: the unforeseen error, not an endless loading', async ({ page }) => {
@@ -694,13 +699,18 @@ async function ourCard(page: Page): Promise<{ cardId: string; x: number; y: numb
     o = all.find(ob => ob.kind === 'minion' && ob.side === 'L') ?? all.find(ob => ob.kind === 'hand');
   }
   if (!o) throw new Error('no card of ours');
+  return { cardId: o.cardId, ...await onPage(page, o) };
+}
+
+/** The centre of a card on the page. */
+async function onPage(page: Page, o: Obj): Promise<{ x: number; y: number }> {
   const canvas = await page.locator('canvas').boundingBox();
   if (!canvas) throw new Error('no canvas');
   // The 16:9 frame inside the canvas, as the scene fits it.
   const w = Math.min(canvas.width, canvas.height * 16 / 9);
   const h = w * 9 / 16;
   const [px, py] = project([o.x, o.y + o.lift, o.z], w, h);
-  return { cardId: o.cardId, x: canvas.x + (canvas.width - w) / 2 + px, y: canvas.y + (canvas.height - h) / 2 + py };
+  return { x: canvas.x + (canvas.width - w) / 2 + px, y: canvas.y + (canvas.height - h) / 2 + py };
 }
 
 test('hover over a card: the full card of that card from the pack (else the CDN), right of it', async ({ page }) => {
@@ -723,6 +733,31 @@ test('hover over a card: the full card of that card from the pack (else the CDN)
   expect((await preview.boundingBox())?.x).toBeGreaterThan(x);
   await page.mouse.move(canvas.x - 10, canvas.y - 10);
   await expect(preview).toHaveCount(0);
+});
+
+test('a pointer that comes to a card before its table is drawn gets the preview once it is, without moving again', async ({ page }) => {
+  let release = (): void => undefined;
+  const late = new Promise<void>(done => { release = done; });
+  // The combat table's own pictures, held until the pointer rests where the card will be.
+  await page.route('**/scene/tex/Default_C_*', async route => {
+    await late;
+    await route.fallback();
+  });
+  await page.goto(`/?src=${fixture}`);
+  await page.locator(`${ready}[data-step="0"]`).waitFor();
+  await page.keyboard.press('Control+ArrowRight');
+  await page.keyboard.press('Control+ArrowRight');
+  await expect(page.locator('.hp-card--waiting')).toBeVisible();
+  const scenes = fixtureSteps();
+  const minion = Object.values(scenes.snapshot(await step(page)).objects)
+    .find(o => o.kind === 'minion' && o.side === 'L' && !o.golden && previewSrc(o.cardId) !== null);
+  if (!minion) throw new Error('no minion of ours in the combat');
+  const at = await onPage(page, minion);
+  await page.mouse.move(at.x, at.y);
+  release();
+  const preview = page.locator('img.hp-preview:not(.hp-preview--out)');
+  await expect(preview).toHaveCount(1);
+  expect(await preview.getAttribute('src')).toBe(previewSrc(minion.cardId));
 });
 
 test('app.html: a Battlegrounds game is played, ready names its turns with the combat results; the card under the pointer goes to the host', async ({ page }) => {
@@ -989,12 +1024,15 @@ test.describe('P4p: easier to use', () => {
 
     // F: the player alone on the screen, its board as large as fits above the panel; F again comes back.
     const before = await page.locator('canvas').boundingBox();
+    // Headless Firefox has a screen of 1366×768, smaller than the window: there the board has nowhere to grow.
+    const room = await page.evaluate(() => screen.width >= innerWidth && screen.height >= innerHeight);
     await page.keyboard.press('f');
     await expect(player).toHaveAttribute('data-fullscreen', 'true');
     expect(await page.evaluate(() => document.fullscreenElement?.className)).toBe('hp-player');
     await expect(page.getByRole('button', { name: 'Выйти из полного экрана' })).toBeVisible();
     const full = await page.locator('canvas').boundingBox();
-    expect(full?.width ?? 0).toBeGreaterThan(before?.width ?? 0);
+    if (room) expect(full?.width ?? 0).toBeGreaterThan(before?.width ?? 0);
+    else expect(full?.width ?? 0).toBeGreaterThan(0);
     await shot(page, 'p4p-fullscreen.png');
     await page.keyboard.press('f');
     await expect(player).toHaveAttribute('data-fullscreen', 'false');

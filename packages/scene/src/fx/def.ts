@@ -172,7 +172,7 @@ export class EffectDef {
     const rubble = battlegrounds && key === 'hero.death';
     const data = seenAs(key, source, rubble);
     this.data = data;
-    this.systems = data.systems.map((s, i) => prepareSystem(s, i, mesh, data.transforms[s.t ?? -1]?.s[0] ?? 1));
+    this.systems = data.systems.map((s, i) => prepareSystem(s, i, mesh, data.transforms[s.t ?? -1]?.s));
     const subOnly = data.systems.map((s) => s.subOnly === true);
     for (const s of this.systems) for (const sub of s.subs) if (sub.type === 0 || sub.type === 2) subOnly[sub.sys] = true;
     this.subOnly = subOnly;

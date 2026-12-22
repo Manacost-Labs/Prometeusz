@@ -736,6 +736,10 @@ describe('blending of the client’s particle shaders (37.2)', () => {
     // ae366fa: the burst at the hero's gem, black squares without it.
     expect(blendOf(mat('Hero/AddMultiply/AddMultiply', 'One', 'OneMinusSrcAlpha')).rule).toBe(7);
     // The Fatigue card's smoke, whatever factors its puffs' own material had.
+    // The mist of breaking ice: its texture is black round the puff and has no alpha (49).
+    const mist = mat('Hero/Particle/Particles_Transparent_ColorAsAlpha', 'SrcAlpha', 'OneMinusSrcAlpha', { colorProp: '_TintColor', mulFrom: 'intensity', mul: 1 });
+    expect(blendOf(mist).rule).toBe(9);
+    expect(mulOf(mist)).toBe(1);
     expect(blendOf(mat('Custom/FX/FX_SneakySmoke', 'SrcAlpha', 'One'))).toMatchObject({ rule: 8, opaque: false, dst: THREE.OneMinusSrcAlphaFactor });
   });
 

@@ -1,9 +1,9 @@
 import type { BgCard, BgFrame, BgHeroSlot, BgSigil, BgStep, DuosSide } from '@hearthpulse/hpr';
 import {
-  BUTTONS, FRIENDLY_HERO, FRIENDLY_HERO_POWER, FRIENDLY_PLAY, HAND, LEADERBOARD, OPPOSING_HERO, OPPOSING_HERO_POWER,
-  OPPOSING_PLAY, QUEST_REWARD, TRINKET_ZONES, handPlace, leaderPlace, slotPosition, type Vec3, type Zone,
+  BUTTONS, FRIENDLY_HERO, FRIENDLY_PLAY, HAND, LEADERBOARD, OPPOSING_HERO,
+  OPPOSING_PLAY, extraZones, handPlace, leaderPlace, powerZone, slotPosition, type Vec3, type Zone,
 } from './layout.ts';
-import type { Obj, ObjKind, SceneState, Tone } from './model.ts';
+import { DETAILS_AT_REST, type Obj, type ObjKind, type SceneState, type Tone } from './model.ts';
 import { screenObjects, screenProbes } from './screens/objects.ts';
 
 /** What the scene needs of a card from the pack's `cards.json`. */
@@ -16,6 +16,8 @@ export interface CardInfo {
   normal?: string | null;
   /** A hero's starting armor (P2h). */
   armor?: number;
+  /** A legendary minion (its dragon); absent otherwise and in an older pack. */
+  elite?: boolean;
 }
 export type CardBook = Readonly<Record<string, CardInfo | undefined>>;
 
@@ -138,6 +140,31 @@ function opponentOf(frame: BgFrame): string | undefined {
   return frame.cards.find((c) => c.side === 'O' && c.zone === 'PLAY' && c.type === 'HERO' && !c.dying)?.cardId;
 }
 
+/**
+ * Attacks by a windfury minion right after its own attack of the same combat (deaths, summons and triggers may stand
+ * between): the client's windfury reminder plays there (`fx/track.ts`). A mark on the replay's own steps, made with the
+ * contexts, because a step's effects see that step alone.
+ */
+const secondAttacks = new WeakSet<BgStep>();
+export function secondAttack(step: BgStep): boolean {
+  return secondAttacks.has(step);
+}
+
+function markSecondAttacks(steps: readonly BgStep[]): void {
+  let before: number | undefined;
+  for (const step of steps) {
+    const { frame } = step;
+    if (frame.kind === 'CombatStart' || frame.phase !== 'Combat') before = undefined;
+    if (frame.kind !== 'Attack') continue;
+    const id = frame.actor?.id;
+    if (id !== undefined && id === before && frame.actor?.windfury && frame.actor.type === 'MINION') {
+      secondAttacks.add(step);
+      // The pair is done: a third attack (the row came round to it again) is a first one.
+      before = undefined;
+    } else before = id;
+  }
+}
+
 /** Per step: the context its frame is drawn with. */
 export function frameContexts(
   steps: readonly BgStep[], cards?: CardBook, duos = false, minionTypes: readonly string[] = [], deity = false,
@@ -146,6 +173,7 @@ export function frameContexts(
   // A file with the Deity's sigil (P1c) draws the medallions by it, and so does a file that says it writes them (the
   // header's `deitySigils`, review P4l m1): there a lobby whose Deity has no sigil shows no medallion. An older file
   // without sigil lines cannot tell and goes by the header's Deity, as before.
+  markSecondAttacks(steps);
   const bySigil = sigilsWritten || sigils.some((list) => list.length > 0);
   const coming: (string | undefined)[] = [];
   let next: string | undefined;
@@ -191,6 +219,7 @@ export function blank(key: string, kind: ObjKind, at: Vec3, scale: number): Obj 
     shield: 0, reborn: false, poisonous: false, venomous: false, windfury: false, stealth: false, frozen: false, immune: false, silenced: false, dormant: false, lifesteal: false, elusive: false, enraged: false, asleep: false,
     deathrattle: false, partner: false, opponent: false, used: false, rank: 0, ours: false, fighting: false, maxHealth: 0,
     lift: 0, pop: 0, flash: 0, dissolve: 0, summon: 0, hurt: 0, outline: 0, sheath: 0, splat: 0, splatValue: 0,
+    ...DETAILS_AT_REST,
   };
 }
 
@@ -241,6 +270,7 @@ export function cardObj(card: BgCard, kind: ObjKind, at: Vec3, scale: number, ca
     stealth: card.stealth,
     frozen: card.frozen,
     deathrattle: info?.mechanics.includes('DEATHRATTLE') ?? false,
+    elite: kind === 'minion' && info?.elite === true,
     partner: card.side === 'P',
   };
 }
@@ -285,11 +315,9 @@ export function snapshot(frame: BgFrame, ctx: FrameContext): SceneState {
       else if (c.side === 'O' && combat) put({ ...cardObj(c, 'hero', OPPOSING_HERO.center, OPPOSING_HERO.scale, cards), tier: 0 });
     } else if (c.type === 'HERO_POWER') {
       if (c.side !== 'L' && !(c.side === 'O' && combat)) continue;
-      const zone = c.side === 'L' ? FRIENDLY_HERO_POWER : OPPOSING_HERO_POWER;
       const group = powers[c.side];
-      const [x, y, z] = zone.center;
-      const at: Vec3 = group.length === 1 ? zone.center : [x - 0.32 + group.indexOf(c) * 1.15, y + 0.6, z];
-      put({ ...cardObj(c, 'heroPower', at, group.length === 1 ? zone.scale : 0.67, cards),
+      const zone = powerZone(c.side, group.indexOf(c));
+      put({ ...cardObj(c, 'heroPower', zone.center, zone.scale, cards),
         used: c.side === 'L' && ctx.heroPowerUsed && (group.length === 1 || !ctx.usedPowers || ctx.usedPowers.includes(c.id)) });
     }
   }
@@ -323,23 +351,19 @@ export function snapshot(frame: BgFrame, ctx: FrameContext): SceneState {
   ).sort((a, b) => a.position - b.position || a.id - b.id);
   const trinkets = extras.filter((c) => c.type === 'BATTLEGROUND_TRINKET');
   const others = extras.filter((c) => c.type !== 'BATTLEGROUND_TRINKET');
-  [...trinkets, ...others].forEach((c, i) => {
-    const z: Zone = (i < trinkets.length ? TRINKET_ZONES[Math.min(i, TRINKET_ZONES.length - 1)] : undefined) ?? QUEST_REWARD;
-    if (extras.length > 2 || (extras.length === 2 && others.length > 0)) {
-      const [x, y, z0] = QUEST_REWARD.center;
-      put(cardObj(c, 'trinket', [x + 0.38 - (i % 2) * 0.98, y + 0.4, z0 - 0.48 + Math.floor(i / 2) * 0.98], 0.68, cards));
-    } else put(cardObj(c, 'trinket', z.center, z.scale, cards));
-  });
+  const beside = (side: 'L' | 'O', first: readonly BgCard[], rest: readonly BgCard[]): void => {
+    const zones = extraZones(side, first.length, rest.length);
+    [...first, ...rest].forEach((c, i) => {
+      const z = zones[i] as Zone;
+      put(cardObj(c, 'trinket', z.center, z.scale, cards));
+    });
+  };
+  beside('L', trinkets, others);
 
   // Some opponents have a reward or trinket instead of a power. Only show public combat entities.
   if (combat) {
-    const rewards = inPlay('O').filter(c => c.type === 'BATTLEGROUND_TRINKET' || c.type === 'BATTLEGROUND_QUEST_REWARD');
-    rewards.forEach((c, i) => {
-      const [x, , z] = OPPOSING_HERO.center;
-      const dx = powers.O.length ? -1 : 1;
-      const at: Vec3 = [x + dx * (1.72 + 0.95 * (i % 2)), 1.3, z - 0.6 + Math.floor(i / 2)];
-      put(cardObj(c, 'trinket', at, 0.74, cards));
-    });
+    const theirs = inPlay('O');
+    beside('O', theirs.filter((c) => c.type === 'BATTLEGROUND_TRINKET'), theirs.filter((c) => c.type === 'BATTLEGROUND_QUEST_REWARD'));
   }
 
   // Our hand: in every phase, as in the game.

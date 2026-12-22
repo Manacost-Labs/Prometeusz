@@ -6,7 +6,7 @@ import { supportsWebGL2 } from './webgl.ts';
 import { duosBoards, isConstructed, isDuos, sigilsOf, type AnyReplay, type BgReplay, type BgStep, type CnStep, type DuosBoards, type DuosSide } from '@hearthpulse/hpr';
 import { Appearance, bartenderOptions, boardOptions, BOB, combatBoards, recordedBartender, recordedBoard, type ReplayAppearance } from './appearance.ts';
 import { loadBoard } from './render/board-skins.ts';
-import { boardTurnAt, choreograph, crossfadeAlpha, receives, sceneAt, type Strike, type Timeline } from './choreo.ts';
+import { boardTurnAt, choreograph, crossfadeAlpha, receives, sceneAt, taken, type StepContext, type Strike, type Timeline } from './choreo.ts';
 import { cardStats, hasHeroCard, pointedAt, spotOf, type CardSpot, type CardStats } from './hit.ts';
 import { marks as marksOf, type Mark } from './marks.ts';
 import { ConstructedScenes } from './constructed/steps.ts';
@@ -20,12 +20,14 @@ import { cnFxEvents, cnNeededEffects } from './constructed/fx.ts';
 import { gemOf, gemPicture, handCost } from './constructed/cost-gem.ts';
 import { HandHover, handPose, hoverableHand } from './constructed/hover.ts';
 import { cardPreview, drawnPreview } from './constructed/preview.ts';
+import { LOOK_MAX } from './looks.ts';
 import type { Obj, SceneState } from './model.ts';
 import { artUrl, CARD_IMAGE_BASE, inPack, isRenderUrl, PackError, readPack, RENDER_TEXTURE_WIDTH, renderUrls, reprints, wordsUrl, type Lang, type PackInfo } from './pack.ts';
 import { fillMasks, type ActorContext } from './render/actors.ts';
 import { disposeKit, loadKit, type SectionReads, type TemplateName } from './render/kit.ts';
 import type { SecScene } from './render/section.ts';
 import { boardGroup, stateGroups, templatesOf, textureGroup } from './render/needs.ts';
+import { detailClipFiles } from './render/details.ts';
 import type { TexRef } from './render/materials.ts';
 import { canvasDigits, Digits, parseFnt, type BmFont } from './render/numbers.ts';
 import { Playback } from './playback.ts';
@@ -247,6 +249,8 @@ export class StepScenes implements SceneSteps {
   strikes: ReadonlyMap<number, Strike> = new Map();
   /** The normal card of a golden one, by the pack's cards.json (a triple's copies). */
   private readonly normalOf: (golden: string) => string | null;
+  /** The card has a battlecry, by the same file. */
+  private readonly cries: (cardId: string) => boolean;
 
   constructor(replay: BgReplay, cards?: CardBook, stars = true) {
     this.replay = replay;
@@ -266,6 +270,7 @@ export class StepScenes implements SceneSteps {
     const normal = new Map<string, string>();
     for (const [id, info] of Object.entries(cards ?? {})) if (info?.golden) normal.set(info.golden, id);
     this.normalOf = (golden) => normal.get(golden) ?? null;
+    this.cries = (cardId) => cards?.[cardId]?.mechanics.includes('BATTLECRY') ?? false;
   }
 
   get count(): number {
@@ -309,21 +314,26 @@ export class StepScenes implements SceneSteps {
     return s;
   }
 
+  private context(i: number): StepContext {
+    return {
+      before: this.replay.steps[i - 1], stars: this.stars, strike: this.strikes.get(i), normalOf: this.normalOf, cries: this.cries,
+      turnsNext: i + 1 < this.count && this.snapshot(i + 1).board !== this.snapshot(i).board, visible: this.visible,
+    };
+  }
+
   /** The step's timeline from the still table of the step before (its snapshot). */
   timeline(i: number): Timeline {
     let tl = this.timelines.get(i);
     if (!tl) {
       const step = this.replay.steps[i];
       if (!step) throw new RangeError(`step ${i}`);
-      const turnsNext = i + 1 < this.count && this.snapshot(i + 1).board !== this.snapshot(i).board;
       // On a change of focus start with the other board as it was before the hit, with its old health and shields.
       const previous = this.duos?.[i - 1];
       const focus = this.duos?.[i]?.focus ?? 'L';
       // If the local row was off screen, swap from P as a whole. A tavern reference is for inspection only.
       const sameRow = previous && step.frame.phase === 'Combat' && step.frame.kind !== 'CombatStart'
         && (focus === 'P' || previous.localKnown);
-      tl = choreograph(this.snapshot(i - 1, sameRow ? focus : undefined), step, this.snapshot(i),
-        { before: this.replay.steps[i - 1], stars: this.stars, strike: this.strikes.get(i), normalOf: this.normalOf, turnsNext, visible: this.visible });
+      tl = choreograph(this.snapshot(i - 1, sameRow ? focus : undefined), step, this.snapshot(i), this.context(i));
       this.timelines.set(i, tl);
       if (this.timelines.size > 64) this.timelines.delete(this.timelines.keys().next().value as number);
       this.durations.set(i, tl.duration);
@@ -333,27 +343,28 @@ export class StepScenes implements SceneSteps {
 
   /**
    * Step `i` played right on from `prev`, the timeline of step `i - 1` that just ran to its end: a step of the same
-   * combat takes over what `prev` left running. Its length is the step's own.
+   * combat takes over what `prev` left running, any other the changes of a look (`taken`). Its length is the step's own.
    */
   continued(i: number, prev: Timeline): Timeline {
     const base = this.timeline(i);
     const step = this.replay.steps[i];
-    if (!step || prev.carry.length === 0 || !receives(step)) return base;
+    if (!step || taken(step, prev.carry).length === 0) return base;
     let byStep = this.continuations.get(prev);
     if (!byStep) this.continuations.set(prev, (byStep = new Map<number, Timeline>()));
     let tl = byStep.get(i);
     if (!tl) {
-      tl = choreograph(base.prev, step, base.next, { carry: prev.carry, before: this.replay.steps[i - 1], stars: this.stars, strike: this.strikes.get(i), normalOf: this.normalOf });
+      tl = choreograph(base.prev, step, base.next, { ...this.context(i), carry: prev.carry });
       byStep.set(i, tl);
     }
     return tl;
   }
 
-  /** Step `i` as playing on from the start of its combat makes it (the shots and the tests). */
+  /** Step `i` as playing on from the start of its combat, or from what a look's change can last, makes it (the shots and the tests). */
   chained(i: number): Timeline {
     const steps = this.replay.steps;
     let from = i;
-    while (from > 0 && steps[from] && receives(steps[from] as BgStep)) from--;
+    let back = 0;
+    while (from > 0 && steps[from] && (receives(steps[from] as BgStep) || back < LOOK_MAX)) back += this.duration(--from);
     let tl = this.timeline(from);
     for (let k = from + 1; k <= i; k++) tl = this.continued(k, tl);
     return tl;
@@ -379,8 +390,8 @@ export function sceneSteps(replay: AnyReplay, cards?: CardBook, std?: StdLook): 
 /**
  * The actor templates the replay's frames draw (review P2d m6): the scene downloads only their meshes. Each frame's
  * snapshot goes through `templatesOf`; what only a step's animation shows comes with what it shows on: a splat and a
- * summon's glow with any minion or hero, deathrattle with any minion (a mechanic of the card data, which loads beside
- * the meshes), the coins with any gold.
+ * summon's glow with any minion or hero; deathrattle, a battlecry's glow and a legendary's dragon with any minion (the card
+ * data say them, which load beside the meshes), the coins with any gold.
  */
 export function neededTemplates(replay: AnyReplay, std?: StdLook): Set<TemplateName> {
   const want = new Set<TemplateName>();
@@ -394,7 +405,7 @@ export function neededTemplates(replay: AnyReplay, std?: StdLook): Set<TemplateN
     for (let i = 0; i < steps.count; i++) {
       for (const o of Object.values(steps.snapshot(i).objects)) {
         for (const n of std ? stdTemplatesOf(o) : templatesOf(o)) want.add(n);
-        if (o.kind === 'minion') want.add('summonGlow').add('deathrattle').add('splat');
+        if (o.kind === 'minion') want.add('summonGlow').add('deathrattle').add('splat').add('battlecry');
         if (o.kind === 'hero') want.add('heroSplat').add('splat');
       }
       if (steps.snapshot(i).maxGold > 0) want.add('coin');
@@ -409,7 +420,8 @@ export function neededTemplates(replay: AnyReplay, std?: StdLook): Set<TemplateN
     for (const key in snap.objects) {
       const o = snap.objects[key] as Obj;
       for (const n of templatesOf(o)) want.add(n);
-      if (o.kind === 'minion') want.add('summonGlow').add('deathrattle').add('splat');
+      if (o.kind === 'minion') want.add('summonGlow').add('deathrattle').add('splat').add('battlecry').add('dragon');
+      if (o.kind === 'minion' && o.golden) want.add('dragonGolden');
       if (o.kind === 'hero') want.add('heroSplat').add('splat');
     }
   };
@@ -868,7 +880,8 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
   // soon as the section is read (P4g), their textures with their group.
   let sectionRead: (section: SecScene | null) => void = () => undefined;
   const section = new Promise<SecScene | null>((r) => { sectionRead = r; });
-  const kitLoad = deps.kit(pack.scene, pack.models, pack.base, neededTemplates(o.replay, stdWanted),
+  const templates = neededTemplates(o.replay, stdWanted);
+  const kitLoad = deps.kit(pack.scene, pack.models, pack.base, templates,
     sectionRead, o.sectionReads, (ref) => { if (!released) fixed.get(ref.url, ref.clamp, true); });
   kitLoad.then((k) => { sectionRead(k.section ?? null); }, () => { sectionRead(null); });
   // The clip index from the manifest, whatever the kit hands over (review P4h M2).
@@ -1039,6 +1052,8 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
   const wordsAsked = new Set<string>();
   // The standard game's prefab clips (the weapon's sheath doors), by name once they have arrived.
   const stdClips = new Map<string, Clip>();
+  // The clips of the looks that change on the table (`render/changes.ts`).
+  const detailClips = new Map<string, Clip>();
   const ctx: ActorContext = {
     kit,
     lightSource: (o.pack.manifest as { scene?: { lighting?: unknown } }).scene?.lighting,
@@ -1060,8 +1075,8 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
     goldenOf,
     heroOf: skinHero(cards),
     actor: std ? (kind, c) => stdActor(kind, c) ?? screenActor(kind, c) : screenActor,
+    clip: (name: string) => stdClips.get(name) ?? detailClips.get(name),
     ...(std && {
-      clip: (name: string) => stdClips.get(name),
       cardName: (id: string) => standard[id]?.name?.[o.lang] ?? standard[id]?.name?.ru ?? '',
       cardText: (id: string) => stdText[id] ?? null,
       cardMarks: (id: string) => ({ races: standard[id]?.races?.length ?? 0, runes: runeList(standard[id]?.runeCost) }),
@@ -1094,6 +1109,11 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
       .then(() => loadCornerClips(screens, o.pack.manifest, pack.base, (url) => fetchJson<unknown>(url)))
       .catch((e: unknown) => { if (!released) emit('missing-art', `clips: ${e instanceof Error ? e.message : String(e)}`); });
   }
+
+  Promise.resolve()
+    .then(() => loadInstanceClips(o.pack.manifest, pack.base, detailClipFiles(templates), detailClips, (url) => fetchJson<unknown>(url)))
+    .then(() => { if (!released) redraw(); })
+    .catch((e: unknown) => { if (!released) emit('missing-art', `clips: ${e instanceof Error ? e.message : String(e)}`); });
 
   if (std && isConstructed(o.replay)) {
     const instances = stdClipInstances(o.replay);
@@ -1491,7 +1511,7 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
     if (playing && playing.t < playing.tl.duration - KEEP_AHEAD * playback.speed) return false;
     return boardTurnAt(steps.timeline(step + 1)) !== null;
   };
-  const draw = (now: number): void => {
+  const draw = (now: number, still = false): void => {
     const reduced = playback.reducedMotion;
     const low = isLow();
     if (appearance) {
@@ -1512,7 +1532,7 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
     if (seekTurn && !playing) view.draw(seekTurn.before, pacer.time, [], 0, 0, null, true);
     const over = playback.overlay(marksOn);
     view.draw(playback.state, reduced ? 0 : pacer.time, over.marks, over.alpha, playing ? fadeOf(playing) : seekTurn?.alpha ?? 0,
-      handHover?.pose ?? heroCard(now), playing !== null && turn !== null ? playing.t < turn : !reduced && turnsNext(playing));
+      handHover?.pose ?? heroCard(now), playing !== null && turn !== null ? playing.t < turn : !reduced && turnsNext(playing), still);
   };
   const frame = (now: number): void => {
     raf = 0;
@@ -1530,7 +1550,7 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
     if (playback.animating || uploads.length > 0 || (shown && (moving || pacer.live(now, idleReduced)))) wake();
     if (drawn) {
       playback.dirty = false;
-      draw(now);
+      draw(now, !playback.animating && !changed && !moving);
     }
     uploadOne();
   };

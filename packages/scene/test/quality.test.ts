@@ -37,6 +37,17 @@ describe('low-quality rendering tier', () => {
     expect(detectRenderer(fallback)).toBe('WebGL 2.0 (SwiftShader)');
   });
 
+  it('asks for no extension where RENDERER names the GPU: Firefox warns about it', () => {
+    const asked: string[] = [];
+    const firefox = {
+      RENDERER: 0x1f01,
+      getExtension: (name: string) => { asked.push(name); return { UNMASKED_RENDERER_WEBGL: 0x9246 }; },
+      getParameter: () => 'Apple M1, or similar',
+    };
+    expect(detectRenderer(firefox)).toBe('Apple M1, or similar');
+    expect(asked).toEqual([]);
+  });
+
   it('activates low quality explicitly or automatically on software renderers', () => {
     expect(isLowQuality('low', false)).toBe(true);
     expect(isLowQuality('auto', true)).toBe(true);

@@ -27,7 +27,8 @@ test.beforeEach(async ({ page }) => {
   noGame();
   stopWatch = watchNoGame(page);
   consoleErrors = [];
-  page.on('request', request => { hosts.add(new URL(request.url()).host); });
+  // WebKit names the page's own `blob:` pictures too: they leave for no host.
+  page.on('request', request => { if (!request.url().startsWith('blob:')) hosts.add(new URL(request.url()).host); });
   page.on('console', message => { if (message.type() === 'error') consoleErrors.push(message.text()); });
   page.on('pageerror', error => { consoleErrors.push(String(error)); });
   // The console says only "404"; the URL says which file.
@@ -317,7 +318,8 @@ test('app.html?embed=app: one compact bar in the host\'s theme, turn·step·play
       .message('{"type":"hp-replay-theme","tokens":{"surface":"#f4f5f7","text":"#15181d","accent":"#e0592a","radius":6}}');
   });
   await expect.poll(() => style('.hp-panel-host', 'background-color')).toBe('rgb(244, 245, 247)');
-  expect(await style('.hp-play', 'background-color')).toBe('rgb(224, 89, 42)');
+  // The panel takes its new colour at once, the button's eases over (`--hp-motion-fast`): it needs a wait of its own.
+  await expect.poll(() => style('.hp-play', 'background-color')).toBe('rgb(224, 89, 42)');
   expect(await style('.hp-play', 'border-radius')).toBe('6px');
   expect(await style('.hp-stage', 'background-color')).toBe('rgb(13, 15, 18)');
   // A bad token is dropped, not applied.
@@ -503,11 +505,14 @@ test("an Arena game's end shows the run's score before and after; a file without
   }
   // It stays inside the frame of a phone held upright, too.
   await page.setViewportSize({ width: 360, height: 740 });
-  const [box, frame] = [await page.locator('.hp-run__plate').boundingBox(), await page.locator('.hp-frame').boundingBox()];
-  if (!box || !frame) throw new Error('no plate');
-  expect(box.x).toBeGreaterThanOrEqual(frame.x);
-  expect(box.x + box.width).toBeLessThanOrEqual(frame.x + frame.width);
-  expect(box.y + box.height).toBeLessThanOrEqual(frame.y + frame.height);
+  // The player lays itself out after the page has its new size: how far the plate reaches past the frame, in one look.
+  await expect.poll(() => page.locator('.hp-frame').evaluate(el => {
+    const frame = el.getBoundingClientRect();
+    const plate = document.querySelector('.hp-run__plate')?.getBoundingClientRect();
+    if (!plate || plate.width === 0) return 'no plate';
+    if (frame.width > 360) return 'the old size';
+    return Math.max(frame.left - plate.left, plate.right - frame.right, plate.bottom - frame.bottom) <= 0 ? 'inside' : 'outside';
+  })).toBe('inside');
   await page.goto(`/?src=${fixture}`);
   await page.locator(`${ready}[data-step="0"]`).waitFor();
   await page.keyboard.press('End');

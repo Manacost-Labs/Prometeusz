@@ -3,7 +3,7 @@ export {
   mdiAlertCircleOutline, mdiAlertOutline, mdiArrowLeft, mdiCardsOutline, mdiChevronDown, mdiChevronLeft,
   mdiChevronRight, mdiClose, mdiCogOutline, mdiCrosshairs, mdiFileAlertOutline, mdiFileCancelOutline,
   mdiFileDownloadOutline, mdiFileQuestionOutline, mdiFileUploadOutline, mdiFlagCheckered, mdiFolderOpenOutline,
-  mdiFolderZipOutline, mdiFullscreen, mdiFullscreenExit, mdiHeart, mdiHistory, mdiImageOffOutline, mdiKeyboardOutline,
+  mdiFolderZipOutline, mdiFullscreen, mdiFullscreenExit, mdiHeart, mdiHelpCircleOutline, mdiHistory, mdiImageOffOutline, mdiKeyboardOutline,
   mdiLinkVariant, mdiLinkVariantOff, mdiMonitorOff, mdiPause, mdiPlay, mdiReplay, mdiSkipNext, mdiSkipPrevious,
   mdiSkull, mdiStepBackward, mdiStepForward, mdiSwordCross, mdiVolumeHigh, mdiVolumeOff, mdiWifiOff,
 } from '@mdi/js';

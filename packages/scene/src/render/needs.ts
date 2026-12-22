@@ -19,19 +19,25 @@ export function templatesOf(o: Obj): TemplateName[] {
       // The plane of its outline as it attacks (any minion of a combat may).
       out.push(o.golden ? 'highlightGolden' : 'highlight');
       // A golden taunt falls back to the plain one in a pack without its own.
-      if (o.taunt) out.push(...(o.golden ? ['tauntGolden', 'taunt'] as const : ['taunt'] as const));
+      if (o.taunt) out.push(...(o.golden ? ['tauntGolden', 'taunt', 'tauntFxGolden', 'tauntFx'] as const : ['taunt', 'tauntFx'] as const));
+      // Its change comes with the look: a step that takes the look away finds the parts it breaks into.
+      if (o.elite) out.push(...(o.golden ? ['dragonGolden', 'dragon'] as const : ['dragon'] as const));
+      if (o.golden) out.push('glints');
+      if (o.spellburst) out.push('spellburst');
+      if (o.frenzy) out.push('frenzy', 'spellburst');
+      if (o.battlecry > 0) out.push('battlecry');
       if (o.shield > 0) out.push('shield');
       if (o.poisonous) out.push('poison');
       else if (o.venomous) out.push('venom');
       else if (o.lifesteal) out.push('lifesteal');
       if (o.windfury) out.push('windfury');
       if (o.stealth) out.push('stealth');
-      if (o.reborn) out.push('reborn');
+      if (o.reborn) out.push('reborn', 'rebornShards');
       if (o.deathrattle) out.push('deathrattle');
       if (o.frozen) out.push('frozen');
       if (o.immune) out.push('immune');
       if (o.silenced) out.push('silence');
-      if (o.dormant) out.push('dormant');
+      if (o.dormant) out.push('dormant', 'dormantFx');
       if (o.elusive) out.push('elusive');
       if (o.enraged) out.push('enrage');
       if (o.side === 'B' && o.tier > 0) out.push('tierShield');
@@ -39,7 +45,7 @@ export function templatesOf(o: Obj): TemplateName[] {
       break;
     case 'hero':
       // The frame by the card's rarity is known once portraits.json is read: every frame the pack has is built.
-      out.push('hero', 'hero:epic', 'hero:legendary', 'armor', 'heroAttack');
+      out.push('hero', 'hero:epic', 'hero:legendary', 'armor', 'armorFx', 'heroAttack');
       break;
     case 'bob':
       out.push('bob', 'tierBadge', 'tierShield');

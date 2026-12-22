@@ -19,6 +19,7 @@ uniform int uAlign;    // mesh: 0 facing the view, else the world's axes
 uniform int uFrame;    // a finisher's system: 1 lies in uBasis (Unity's Local and World alignment), 2 along its velocity
 uniform mat3 uBasis;
 uniform vec3 uPivot;   // moves the shape before it turns, in its own sizes
+uniform vec3 uStretch; // the node's own scale along its axes over its X: taken by a mesh after it turned
 uniform float uMaxSize;
 uniform vec4 uTexST;
 uniform vec3 uCamRight; uniform vec3 uCamUp; uniform vec3 uCamFwd;
@@ -52,13 +53,13 @@ void place() {
       float far = max(-(viewMatrix * modelMatrix * vec4(c, 1.0)).z, 1e-3);
       size *= min(1.0, most(far) / max(max(iSize.x, iSize.y), 1e-6));
     }
-    vec3 m = basis * rotZXY((position + uPivot) * size, vec3(iVel.w, iSize.w, iPos.w));
+    vec3 m = basis * (uStretch * rotZXY((position + uPivot) * size, vec3(iVel.w, iSize.w, iPos.w)));
     gl_Position = projectionMatrix * viewMatrix * modelMatrix * vec4(c + m, 1.0);
     WORLD(c + m)
     return;
   }
   if (uMode == 4) {
-    vec3 m = rotZXY(position * vec3(iSize.x, iSize.y, iSize.z), vec3(iVel.w, iSize.w, iPos.w));
+    vec3 m = uStretch * rotZXY(position * vec3(iSize.x, iSize.y, iSize.z), vec3(iVel.w, iSize.w, iPos.w));
     if (uAlign == 0) m = m.x * uCamRight + m.y * uCamUp + m.z * uCamFwd;
     gl_Position = projectionMatrix * viewMatrix * modelMatrix * vec4(c + m, 1.0);
     WORLD(c + m)
@@ -101,7 +102,7 @@ uniform vec4 uTint;
 uniform float uMul;
 uniform float uVC;
 uniform vec3 uLight;
-uniform int uBlend;    // 0 as the blend state says, 2 multiply (towards white by alpha), 5 opaque, 6 premultiplied, 7 add-multiply, 8 sneaky smoke
+uniform int uBlend;    // 0 as the blend state says, 2 multiply (towards white by alpha), 5 opaque, 6 premultiplied, 7 add-multiply, 8 sneaky smoke, 9 colour as alpha
 varying vec2 vUv;
 varying vec4 vColor;
 void main() {
@@ -121,6 +122,8 @@ void main() {
     gl_FragColor = vec4(uTint.rgb, clamp(max(l.r, max(l.g, l.b)) * l.a, 0.0, 1.0) * uTint.a);
     return;
   }
+  // Colour as alpha (the ice's burst of mist): the texture has no alpha, its light is how much of the plain colour covers.
+  if (uBlend == 9) c = uMul * vc * uTint * vec4(1.0, 1.0, 1.0, dot(vec3(0.3, 0.59, 0.11), t.rgb));
   gl_FragColor = c;
 }`;
 
@@ -149,6 +152,9 @@ const AXES = {
   fwd: rotate(CAMERA.quat, [0, 0, 1]),
 };
 
+/** `Particles_Transparent_ColorAsAlpha`: as `render/materials.ts` reads it for the meshes (допущение until its formula is exported). */
+const COLOR_AS_ALPHA = /ColorAsAlpha/;
+
 /** Blend state of a material: three's factors and the fragment rule. */
 export function blendOf(mat: MaterialData | null): { src: THREE.BlendingSrcFactor; dst: THREE.BlendingDstFactor; rule: number; opaque: boolean } {
   const src = mat?.src ?? 'SrcAlpha';
@@ -158,18 +164,19 @@ export function blendOf(mat: MaterialData | null): { src: THREE.BlendingSrcFacto
   const shader = mat?.shader ?? '';
   // `Custom/FX/FX_SneakySmoke` (fx/world.ts SEEN_AS): its dark colour blended over by the puff's light.
   if (/SneakySmoke/.test(shader)) return { src: THREE.SrcAlphaFactor, dst: THREE.OneMinusSrcAlphaFactor, rule: 8, opaque: false };
-  const rule = src === 'Zero' && dst === 'SrcColor' ? 2 : /Premultiply/.test(shader) ? 6 : /AddMultiply/.test(shader) ? 7 : 0;
+  const rule = src === 'Zero' && dst === 'SrcColor' ? 2 : /Premultiply/.test(shader) ? 6 : /AddMultiply/.test(shader) ? 7
+    : COLOR_AS_ALPHA.test(shader) ? 9 : 0;
   return { src: f(src, THREE.SrcAlphaFactor), dst: f(dst, THREE.OneMinusSrcAlphaFactor) as THREE.BlendingDstFactor, rule, opaque: false };
 }
 
 /**
  * The colour multiplier: the material's `mul`, and x2 more for the legacy `_TintColor` of `Particles_Transparent`
- * (its `_Intensity` is `mul`): at x1 the purchase's coins were dark half-transparent discs (QA K3b Q4, video 35.05).
+ * (its `_Intensity` is `mul`; its `_ColorAsAlpha` sister has a plain white tint): at x1 the purchase's coins were dark half-transparent discs (QA K3b Q4, video 35.05).
  */
 export function mulOf(mat: MaterialData | null): number {
   const m = num(mat?.mul, 1);
   const base = Number.isFinite(m) ? m : 1;
-  return mat?.colorProp === '_TintColor' && mat.mulFrom === 'intensity' ? base * 2 : base;
+  return mat?.colorProp === '_TintColor' && mat.mulFrom === 'intensity' && !COLOR_AS_ALPHA.test(mat.shader) ? base * 2 : base;
 }
 
 export interface ParticleLook {
@@ -179,6 +186,8 @@ export interface ParticleLook {
   /** A finisher's system: how it is turned (`uFrame`) and its pivot, in the sizes of its quad or mesh. */
   frame?: number;
   pivot?: readonly number[];
+  /** `Sys.stretch` of a mesh. */
+  stretch?: readonly number[] | undefined;
 }
 
 /** Unity's alignment of a finisher's quads and meshes: World and Local lie in a basis, Velocity along the flight. */
@@ -194,6 +203,7 @@ function lookUniforms(look: ParticleLook): Record<string, THREE.IUniform> {
     uFrame: { value: look.frame ?? 0 },
     uBasis: { value: new THREE.Matrix3() },
     uPivot: { value: new THREE.Vector3(...(look.pivot ?? [0, 0, 0])) },
+    uStretch: { value: new THREE.Vector3(...(look.stretch ?? [1, 1, 1])) },
     uMaxSize: { value: look.maxSize > 0 ? look.maxSize : 1000 },
     uCamRight: { value: new THREE.Vector3(...AXES.right) },
     uCamUp: { value: new THREE.Vector3(...AXES.up) },

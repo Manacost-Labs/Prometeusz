@@ -207,6 +207,8 @@ The pure parts are exported for the player and the tests: `snapshot`, `frameCont
 | Layout | `src/layout.ts` | camera, zones, slots, buttons, trinket zones, the coin bone from client 37.2 data (research-3d.md §1.3, §2); the hand fan, the leaderboard step, Bob's tier badge and the hero's stop from frames of the recording (gaps.md, P4d); values in neither are marked "калибровать" |
 | Snapshot | `src/snapshot.ts` | `snapshot(frame, ctx)`: one `Obj` per object on the table (`src/model.ts`) |
 | Choreography | `src/choreo.ts` | `choreograph(prev, step, next, ctx?)`: tracks (object, field, start, duration, from, to, easing, lane); `ctx.carry` what the step played right before left running |
+| Moves | `src/moves.ts` | the client's clips and spells as rows of keys (hand to table, the attacker settling, the upgrade button's flip, a row's slide, the leaderboard's tile) and the tracks they make; `choreo.ts` says when |
+| Looks | `src/looks.ts` | `lookTurns(b)`: every look that a step switches gets its `*Turn` track; `battlecry` (below, "The changes of a look") |
 | Time | `src/choreo.ts` | `sceneAt(timeline, t)`: the scene at `t`; at `timeline.duration` it equals `snapshot(frame)` |
 | Timings | `src/timings.ts` | the contract table with the client's own numbers where it has them |
 | Marks | `src/marks.ts` | actor and target rings, arrow, damage badges |
@@ -258,7 +260,7 @@ keyword spells' FSM), frames of the video, or the design's starting value where 
 | Impact | 653 | 533 + 120 (video 0.650 / 0.667 s) |
 | Minion's stop | 1.68 short of the target's center | video 881: the centers 143 px apart, the frames touching |
 | Attacker back in its slot | 40 | video 0.03-0.05 s (882 -> 884) |
-| Attacker settles onto the table | 300 | clip `AllyInPlay_FinishAttack` |
+| Attacker settles onto the table: down from 0.95 rolling to -31.5°, x1.15 -> 1 by 133 | 300 | clip `AllyInPlay_FinishAttack`, height, scale and rotation (`FINISH_ATTACK`) |
 | A hit minion's recoil: bounces to y 0.36 and 0.318, grows x1.152, rocks -22.4° / -14.4° about X / Z and back | 483 | clip `AllyAttack_IMPACT_Hit` (its keys; in `Card_Play_Ally`'s animations only: none for a hero, video 1153-1172; none under a divine shield, 881-893; none for a minion the hit kills, 1061-1092, QA P4f Q1) |
 | A hit minion's health gem jumps with its new number | x1.7, 133 | video 881 -> 883 -> 887, 1060 -> 1062 -> 1068 (a hero's does not, 1154) |
 | Damage splat: small and whole the frame after the hit, swells to 1.32x, dips to 0.82x and settles (`VIDEO.splatPop`, калибровка по видео, P4q: the pack has no curve of its scale) | 400 | video x0.2 in 882, x0.65 in 884, x0.95 in 885, x1.32 in 888, x0.82 in 897, at its size from 906 (QA P4n §1.2) |
@@ -301,12 +303,17 @@ keyword spells' FSM), frames of the video, or the design's starting value where 
 | Summon glow fades in, then out | 683 + 350 | clips `AllyInPlay_SummonMinionGlowFadeIn` / `FadeOut` on `Card_Play_Ally_Spawn_Minion` |
 | The summon holds its step | 1167 | clip `Actor_Summon_In`: `OnSpellStateFinished` at 1.167 s |
 | A bought card flies to the hand as its card | 250 | video 34.3 -> 34.6 s after the release (0.2-0.3 s); picked up it is its card render (34.4) |
-| Neighbours close up | 250 | design (не измерено) |
+| Neighbours close up, easeOutExpo | 1000 | `layout.json` `code.playZone.transitionTime` (`SLIDE.row`); a step waits for the first 250 of it (82 % of the way), the rest goes on into the next step of a combat or is squeezed into the end of a tavern step (`fitSlides`) |
+| The hand rearranges, easeOutExpo | 350 | `code.hand.animateTime` (`SLIDE.hand`) |
+| A minion played from the hand: up 2.86, hangs, drops as the minion | 117, to 233, lands at 716 | `effect:hand.summon.out.tier` (its rise and 0.25 s wait), `AllyInPlaySpawn` 0.483 s (`PLAY_OUT`); how the two join: допущение, needs a recording |
+| The upgrade button: the old one gone at once, the new one up to 3.2 through three turns and down | 1000 | `button.death`, `button.summon`, clip `HeroPower_SuperFlip` (`SUPER_FLIP`) |
+| The next opponent's tile out, the last one's in, linear | 250 | `actor:leaderboard.tile` PopOut / PopIn (`TILE_POP`) |
+| A new leaderboard tile | at once | the same, Unrevealed -> Reveal |
 | A sale: the minion hidden at once, the coins burst on our hero, Bob's coin down to it | 0, 300 | `supers.sell` (P2g): `sell` hides the actor at its start (no flight to Bob: the drag is the player's), `coins.sell`'s coin 0.3 s; video 189.6 the minion gone and the coin at Bob, 189.617 the burst on our hero, 189.87 the coin there |
 | A triple: the copies to `CenterPoint`, gone; the golden card from there to its slot | 300 (turned upright in 200), gone at 350; 350 | `triple.merge` / `triple.spawn` (P2g data, `TRIPLE`) |
 | After the hero choice: the others go, our hero at 7.8 s, in the middle until the table lights up, then into its socket | 150, 200, held to 1300, 1300 + 100 (the light), down 467 from the light | video 7.6 / 7.8 / 8.27 / 8.6-8.9 held (frames 516-534); 8.917-9.033 is an edit, a dissolve of 534 into 542 (QA P4h Q2): from the light the clip `GameStart_HeroSocketIn_player` (`CLIENT.socketIn`) and the Recruit sign's FSM |
 | An attacking minion's red outline | from 0 to the impact | video 841-880 |
-| Play, upgrade, freeze, move, power, trigger, choice | 300-700 | design §П1 (не измерено: the player's mouse leads them in the game) |
+| A play that is no minion, freeze, move, power, trigger, choice | 300-700 | design §П1 (не измерено: the player's mouse leads them in the game) |
 
 So an `Attack` lasts 1136 ms (+ the pause), a `Deaths` 684 (+ summons), `CombatStart` 460, `TurnStart` and `Refresh`
 with Bob's row 980 and 850 + 11 per offer past the first (until its flags), a hero's `Attack` 620 and the `CombatEnd` after it 150 (a `CombatEnd` that throws the hero itself: 920;
@@ -314,7 +321,7 @@ one that knocks a hero out 620 more; the first `TurnStart` after the hero choice
 
 Effects that outlive their step: splats (until the next attack), breaking shields (1.28 s after the hit) and the
 hero's way back (0.88 s) run past the end of the step that starts them, while the next step of the combat starts 0.63
-s after the hit. Their lanes (`damage`, `shield`, `tail`) do not lengthen the step: at its end they switch to the
+s after the hit. Their lanes (`damage`, `shield`, `tail`, `slide`, `look`) do not lengthen the step: at its end they switch to the
 snapshot (AC10 holds) and what is left goes to `Timeline.carry`. Only a step **played right on** from the one before
 takes it over: `Playback` keeps the timeline that just ran to its end and builds the next step with its carry
 (`StepScenes.continued`). The frame a step reaches its end in draws the last moment of its timeline (`LAST_MS` =
@@ -338,6 +345,7 @@ card is gone, as in the game. A combat end right after the hero's own `Attack` s
 | `src/render/kit.ts` | picks the source; until the section exists, the R3D scene export (`scene.json`, `mesh/*.bin`, `tex/*.png`) and the pack's `models` (glTF binaries mirrored back to Unity space) |
 | `src/render/materials.ts` | the client's shader families in three.js (port of `research-3d/render/view.js`, formulas from the DXBC; families not disassembled are marked "допущение") |
 | `src/render/actors.ts` | minion (normal/golden, gems, taunt, divine shield, reborn, poisonous, venomous, windfury, stealth, deathrattle, damage splat, summon glow, the health gem's jump), hero (its armor shield `Hero_Armor` closed as `ArmorShield` ends, template `armor`; its attack gem `AttackObject` while it has attack, template `heroAttack`: the winner's tier from a combat end's start, the damage from the stars' burst, recording 18.4 -> 19.0 s and 877.6 -> 878.5 s; the attacking hero's damage in its own Attack step; its number green), Bob with the tier badge, hero power, tavern buttons, Bob's tavern spell token (its tier flag, its ice), leaderboard tile, trinket medallion; flat card renders for the hand (and the stand-ins of the P2d actors in a pack without them) |
+| `src/render/{details,rig,changes}.ts` | the keywords, the armor and the hero power as they come and go (below, "The changes of a look") |
 | `src/screens/` | the hero choice, Discover (trinket, quest), the end screen and the tables' corners turning over (below, "Screens") |
 | `src/render/numbers.ts` | stat digits from the pack's atlas (`fonts.numbers`, or the language's own `fonts."numbers.<lang>"`: ruRU's Benguiat), tinted; a canvas fallback without it |
 | `src/constructed/actors.ts` (`StdCardActor`) | a standard hand card's name and text from the pack's words pictures (`standard.words`, P2w: grey masks painted with the style's fill and outline, the name on the banner's curved strip, the text on its `PowersUberText` box), loaded and preloaded with the card textures; a canvas drawing until the picture arrives, without one, and for a text the game changed (spell damage, a counter) |
@@ -451,6 +459,48 @@ root paths, other hosts, backslashes or encoded separators; `inPack` in `src/pac
 before a geometry is made (`src/render/buffers.ts`, `readGlb`): ranges inside the buffer, attribute widths, indices
 inside the vertices; a broken file is a `PackError`, never a shorter mesh.
 
+### The changes of a look
+
+A keyword on a minion, a used hero power and a hero's armor come and go with an animation of the client's FSMs.
+`src/render/details.ts` holds the templates, the lengths (`DETAIL_MS`) and the curves, `src/render/rig.ts` poses a
+template's node tree by a clip, `src/render/changes.ts` draws. The look itself is the old boolean (or `armor`); how far
+its change has played is a field of `Obj`, 0 to 1 in a straight line over `DETAIL_MS`, 1 at rest. The look says which
+change it is: with `taunt` the shield grows, without it it breaks. The picture is a function of the two and of the
+scene's clock, so a seek shows what playing shows.
+
+`lookTurns(b)` (`src/looks.ts`) makes the tracks for either choreography: called once the step's own tracks are there, it
+finds when a look's field switches in them and runs its turn 0 -> 1 from that moment. Left alone: an object new, leaving
+or of another kind (a card becoming a minion), a minion or hero the step kills, a bubble a hit broke (`shield` plays its
+own pop), armor that is neither the first nor the last, and a Battlegrounds step in which the table turns. The lane `look` does not lengthen the
+step; what is left goes on in the next step played right on, in the tavern too (`taken`, and `chained` starts up to
+`LOOK_MAX` back). A battlecry (`BATTLECRY` in the card data) glows as its minion lands and goes out at the play's impact,
+or at once without a target.
+
+| Field | Look | Coming, ms | Going, ms | What the client plays |
+|---|---|---|---|---|
+| `usedTurn` | `used` | 533 | 433 | `HeroPower_Used`, `HeroPower_Restore`: up 1.389 and over by 180° (the rows of `DEITY_FLIP`) |
+| `tauntTurn` | `taunt` | 2000 | 1200 | 0.6 s of nothing, 0.4 s of growth, 1 s of gleam; the shards of `Taunt_Shield_Death2` |
+| `shieldTurn` | `shield` | 1100 | 600 | 0.6 s of nothing, 0.5 s of growth; its death with the glow. A combat's pop stays `shield` between 0 and 1 |
+| `stealthTurn` | `stealth` | at once | 500 | `Fade` |
+| `rebornTurn` | `reborn` | 1733 | at once | 0.4 s, `FX_Reborn_Birth`; then `FX_Reborn_Idle` in a loop |
+| `silenceTurn` | `silenced` | 500 | 500 | a fade |
+| `dormantTurn` | `dormant` | 1833 | 1000 | `Card_Play_Ally_Dormant_Birth`, `_Death` |
+| `burstTurn` | `spellburst`, `frenzy` | at once | 400 | the crack stays until its end |
+| `armorTurn` | `armor` over 0 | 1150 | 1133 | the halves fold together, a flare, a seam; a shake, the split halves |
+| `battlecry` (0 at rest) | | 100 (`inQuad`, from 0.08) | 500 (`outQuad`) | the glow under the minion |
+
+`elite` puts the legendary dragon round a minion's frame. Golden minions glint by the scene's clock (`glintAt`).
+A stat number's em is its `UberText`'s: `STAT_EM` (65 x 6.5) and `ARMOR_EM` (65 x 7).
+
+Not in the pack, so ours (допущение): the pause between glints (`RandomPlayAnimation`'s fields came empty; a golden
+location's own are used), how `CurveFloat` and `MultiplyValue` join in the speed of the taunt's shards, and the fade of
+the golden shards. The divine shield at rest keeps the thin look the owner chose, without the glow its birth ends with.
+A reborn minion's shards gather and sway by their
+clips, but nothing of them is seen yet: their program (`AdditiveFresnelScroll`) is not in the pack, and with the
+material's own `_Intensity` 0 ours draws black; the light under the rim keeps its fitted look, for the same reason. The
+golden dragon takes the golden cards' banner atlas, where its mesh is laid out: the texture its prefab lists is blank there.
+The sparks of these spells are particles and not drawn here. The simple tier leaves out the gleams, glints and shards.
+
 ### Particles (K3b)
 
 `src/fx/` draws the particle effects of the pack's `scene/particles.json` (K3a, docs/assets.md "Particles"): a runtime
@@ -467,10 +517,15 @@ ported from R5's prototype (`research-particles.md` §3) with the format's types
 | `fx/world.ts` | the instanced batches (one per effect and system) and the frame's attribute writing |
 | `fx/materials.ts` | one shader program for all systems (render mode, blending rule and colour rule are uniforms and blend state); colour = texture x tint x `mul` x vertex colour, the material's Unity blend factors, premultiplied and multiply shaders, add-multiply (the alpha darkens only as much as the colour is bright: допущение), card debris lit |
 | `fx/track.ts` | the lane `fx` of a step and the frame's effects (`playingAt`) |
+| `fx/states.ts` | what the state of the cards starts: the hand's lights, the end of ice and reborn, a windfury's second attack, the arrow over the last of a triple |
 | `fx/stars.ts` | the stars of the end of round (mesh renderers of the prefab) as one-particle systems riding their path |
 | `fx/index.ts` | loading (only the effects the replay can play: `neededEffects`; their meshes before the first step, textures as they arrive), the instances of the events, `draw` |
 | `fx/nodes.ts` | the mesh renderers of an effect's prefab posed by its FSM's ops (P2g: show, active, move, moveBy, position, scale with `{var}` and the `float` curve driving it, rotate, anim with its clip from the effect's file of `scene/clips/`) and its `RotateOverTime` (P2k, the coins), a pure function of the effect's time and its event's seed |
 | `fx/meshes.ts` | those meshes of a playing event, with the scene's materials; a portrait slot shows the card's art (`hero.death`'s debris, the coin of `coins.sell` and `coins.buy`; `MESH_EFFECTS`) |
+
+The arrow of a triple (`triple.last`) stands over a minion of Bob's while we hold two plain copies of it on the table and
+in the hand (golden ones do not count) (допущение: the client's rule is its code); it lives by the effect's own time, so a
+long stay in the tavern sees it end.
 
 The lane `fx` (`fxEvents`, once per timeline) reads its times off the step's tracks, so effects keep time with the
 choreography: the impact by the attacker's attack before the step (`m_ImpactDefHandles` ranges of the attacker: a
@@ -817,9 +872,26 @@ client's data:
   "Combat" in a combat, from the middle of the table's turn; no word in the tavern, where the game shows the turn's
   timer, which the file does not hold.
 - **End screen** (`End` step with a place): `BaconTwoScoop` by place (Duos: top 2 win) with our hero and the place's
-  words, piece after piece over the greying table. In Duos the frame holds two heroes: ours and the partner's of the
+  words, piece after piece over the table going out of focus. In Duos the frame holds two heroes: ours and the partner's of the
   header (`partnerHeroCardId`, `FrameContext.partnerHero`, the frame object's `look`), else the partner glyph
   ([duos.md](duos.md) "The end of the game").
+- **Behind the end screen** (`render/behind.ts`; Battlegrounds, Duos, Constructed): the table goes out of focus and loses
+  its colour, the end screen's own parts stay sharp. In the client this is a full-screen effect that its code starts; the
+  pack has no number of it (the screens' components come without fields, their FSMs hold only sounds and the first scale;
+  the one `BlurVignetteAction` with numbers, 0.1 s and vignette 0.3, is the Recruit sign's). So the look (`BEHIND`) is
+  measured on the client's screenshots of the wiki ([Battlegrounds](https://hearthstone.wiki.gg/wiki/File:Battlegrounds_Victory.png),
+  [Standard](https://hearthstone.wiki.gg/wiki/File:Play_mode_victory.jpg)) against our frame of the same table: colours go
+  0.88 of the way to their brightness, the blur is a Gaussian of 0.0045 of the frame's height (≈ 5 px of 1080), the
+  brightness stays, to the corners. The time is the recording's 130 ms, in Constructed the screen's own fade (допущение).
+  `SceneView.drawEnd` draws the table without the end screen, copies it, blurs a copy 360 px high once and, while nothing
+  moves, only shows that picture under the end screen's parts: the table and its idle effects stand still. A step that
+  plays, a picture that arrives, a card under the cursor or another size takes it again. Low quality keeps the colour part
+  only (`test/behind.test.ts`). An actor says what it is by `over` (drawn sharp) and `behind` (how far).
+- **The dark behind the hero choice and the mulligan** (`Veil`): the client turns the table's light down to a dim blue, no
+  blur. Not in the pack either: `DIM_LIGHT` multiplies the table by 0.15, 0.2, 0.31, measured on
+  [a hero choice](https://hearthstone.wiki.gg/wiki/File:Battlegrounds_-_Choose_a_Hero_armor.jpg) and
+  [a mulligan](https://hearthstone.wiki.gg/wiki/File:Mountain_Giant_during_the_mulligan.jpg) of the client (within 6 of 255
+  on the mat, the frame and the pads; only the mulligan's curtains come out darker, 14 for 30). Black at 0.74, as before, was too light and too brown.
 - **Corners of the tables**: drawn by one rig per corner in every step, the combat face up in combat. When the table
   turns (at the middle of the table's turn; until then the corners stand as the step before left them), the combat
   table's Animators play `*_FlipToCombat` (into a combat; it plays on into the next combat step) or
@@ -909,7 +981,7 @@ names the board and the cards came, and the kit then has `std:board` (a scene se
 | Piece | File | What it is |
 |---|---|---|
 | Templates | `constructed/recipes.ts` | `std:*` (`render/kit.ts` `StdTemplate`) cut out of the scene section as the Battlegrounds ones: `boards.standard` without what the code switches (decks, corpse counters), the gryphon and `WeaponSocketMgr` (both below), each deck's `DeckStates` relative to its zone wearing the card back, the hero and its attack gem, the hero power with its cost, weapon, location, secrets by class, quest, sigil, crystal and lock, the hidden card with the card back, the hand cards of every type (+ golden), Fatigue, Your Turn and the mulligan's banner laid on the table as their words are, the X, the victory and defeat screens where their prefab stands, the end turn button's two faces. Only a Constructed replay on the standard table asks for them (`neededTemplates(replay, std)`, `stdTemplatesOf`); neither Battlegrounds table is fetched then |
-| Places | `constructed/layout.ts` `STD` | the zones and bones of `BoardStandardGame` in the pack's `layout.json`: weapons `Zone_*_Weapon`, decks `Zone_*_Deck`, the opponent's hand `Zone_Opposing_Hand` with `code.hand.opponentScale`, our hand `Zone_Friendly_Hand` with `code.hand.scale` (the fan by `angleOfCards` and `arc`), the big card `BigCardPosition`, the crystals `ManaCrystalMgr`, the counters `ManaCounter_*`, the end turn button `EndTurnButton`, Fatigue `FatigueCardBone`, the banner `ChoiceBanner`; the camera is the client's as for Battlegrounds (`BoardCameras`). Marked калибровка (the client's code, no recording of the standard game): the fans' widths, the secrets' arc round the portrait (32° apart on the circle through the zone), the crystals' step (the recording's coins of the same rack, 0.33), the size of the mulligan's cards (236 px, the hand card 1.92 wide at scale 1 by its render; they stand in equal shares of `StartingHandZone`), Your Turn's size (its words ≈ 430 px), the deck's thickness thresholds (26 / 19 / 10 / 2 / 1) and the place of its count |
+| Places | `constructed/layout.ts` `STD` | the zones and bones of `BoardStandardGame` in the pack's `layout.json`: weapons `Zone_*_Weapon`, decks `Zone_*_Deck`, the opponent's hand `Zone_Opposing_Hand` with `code.hand.opponentScale`, our hand `Zone_Friendly_Hand` with `code.hand.scale` (the fan by `angleOfCards` and `arc`), the big card `BigCardPosition`, the crystals `ManaCrystalMgr`, the counters `ManaCounter_*`, the end turn button `EndTurnButton`, Fatigue `FatigueCardBone`, the banner `ChoiceBanner`; the camera is the client's as for Battlegrounds (`BoardCameras`). Marked калибровка (the client's code, no recording of the standard game): the fans' widths, the secrets' arc round the portrait (32° apart on the circle through the zone), the crystals' step (the recording's coins of the same rack, 0.33), the mulligan's row (by the client's screen: below; the hand card is 1.92 wide at scale 1 by its render), Your Turn's size (its words ≈ 430 px), the deck's thickness thresholds (26 / 19 / 10 / 2 / 1) and the place of its count |
 | Snapshot | `constructed/standard.ts` | `snapshotStandard`: board `standard`, no gold. Heroes, hero powers (a used one `roll` 180: the client turns it over; its cost in `look`), weapons (`used`: sheathed outside its side's turn), minions and locations (`location`), secrets (`secret`, `look` its template: the card's class, the hero's for a card back; `QUEST`/`SIGIL` mechanics their own; a quest's progress in `attack` / `health`), decks (`deck`, its count in `attack`), our hand (`look` = `type|class|rarity|cost|elite`, `used` = playable in our turn), the mulligan's row with the banner and an X over each card sent back, the opponent's card backs, a Discover as hand cards, the card shown large at `BigCardPosition`, each side's mana (`mana`, ours at the first crystal, the opponent's at `ManaCounter_Opposing`: available, this turn's crystals, locked, owed, `look` the temporary ones), the end turn button (`used`: their turn), Your Turn on our turn's start and the Fatigue card (unseen at rest), the end screen with our hero as last seen (no screen for a tie) |
 | Actors | `constructed/actors.ts` | `stdActor` (through `ActorContext.actor`, before the screens'): the hero, hero power (its mana gem and cost only on the face up), weapon (golden), location, secret, deck (one thickness by the count, the count over it), mana (our rack shows up to ten crystals, spent ones dim, temporary ones purple, locked ones red and next turn's locks beside the row; the opponent has the number alone: the client's `ManaCrystalMgr` is one row on our side, the board has no other rack, and `TooltipZones/EnemyManaRack` is as wide as the counter), full rendered hand and choice cards with live stat overlays and, for a changed cost, the client's `ManaGem` of the hand template with the live number, green below the card's own cost and red above (`constructed/cost-gem.ts`: the printed gem's place by the render's height, the card's type and finish), a card back for hidden cards, the local class frame and text as a fallback, the screens (`cnScreen`) with the pack's word pictures |
 | Animation | `constructed/choreo.ts` | the P4r choreography as it is; on the standard table also Your Turn and the Fatigue card in, held, out within their `TurnStart` (220 / 900 / 260 ms and 250 / 1000 ms, then gone in its smoke: калибровка), a drawn card from the deck object where it stands, the used hero power turning over (its `roll` tracked) |
@@ -929,14 +1001,13 @@ names the board and the cards came, and the kit then has `std:board` (a scene se
   the pipeline must export, for `STW/Board_STW/STW_Gryphon_Animated`, the controller's idle clip without the curves whose
   bones the prefab lacks (`scene.toml` has `animate = false` because `Screech 1` binds such), and `gryphon_mesh` baked in
   that clip's first frame: the pack's mesh has no bone weights nor bind poses, so the scene cannot pose it itself.
-- The mulligan and the end screens stand over a veil (`screens/actors.ts` `Veil`, the Battlegrounds one: black 0.74 behind
-  the hero choice, grey 0.75 behind the end screen), part of the banner's or the end screen's actor, so it comes and goes
-  with it. The pack holds no value for either darkening of this table (the client's code does it): допущение by the
-  Battlegrounds recording. The veil lies at `STD.veil`, 4.7: over the board's tallest part (`Church_mesh`, 4.5), under
-  the end screens' lowest one (5.6). So the mulligan's cards stand at 5.0, and its banner too, moved along the camera's
+- The mulligan stands over a veil (`screens/actors.ts` `Veil`, that of the Battlegrounds hero choice: "Behind the end
+  screen" above), part of the banner's actor, so it comes and goes with it. It lies at `STD.veil`, 4.7: over the board's
+  tallest part (`Church_mesh`, 4.5). So the mulligan's cards stand at 5.0, and its banner too, moved along the camera's
   ray through its bone `ChoiceBanner` (`raised`), which leaves its picture where it was.
-- The mulligan's row keeps to `StartingHandZone` (10 wide on the table, 530-1405 px): 3 or 4 equal shares. Before, the
-  cards were 335 px apart, wider than the zone: the last X lay on the deck and the last card on the end turn button.
+- The mulligan's row (`STD.mulligan`) is measured on the client's screen: 257 px of 1920 from card to card, cards 215 px
+  wide, their centres at 510 of 1080 (`StartingHandZone`, 10 wide, some 3 over the table). Its last X stays left of the
+  end turn button's word.
 - The end turn button's words (`buttonWord`) lie on their face, in the middle of what the camera sees of it, at most 0.84
   of its width. The prefab's node hangs over the face, which our view from the left moves right, and its box is 0.91 of
   the face (0.97 for ENEMY TURN), which every word fills. They are drawn with the table, under the veil.
@@ -1023,7 +1094,7 @@ Not done (P4t), and the data each needs:
   flat).
 - The hand cards' hover lift (left out by choice) and the card's own spells.
 
-Tests: `test/standard-table.test.ts` — the board's own parts, the hay's cutout, the opponent's mana, the veils, the
+Tests: `test/standard-table.test.ts` — the board's own parts, the hay's cutout, the opponent's mana, the screens' veil, the
 mulligan's row and the button's words. `test/standard.test.ts` — the board, heroes, hero powers, decks, mana, the end turn button; card backs without
 ids and a secret's class; the mulligan's banner and X; Your Turn on our turn only; a hand card's look and glow; a used
 hero power turned over; the end screen; `sceneAt(timeline, duration)` = snapshot on every step of the synthetic game

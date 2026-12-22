@@ -61,6 +61,39 @@ export function drawPartners(
   g.fillText(word, lx + 8 * k, ly + 12 * k);
 }
 
+/** The damage plate's own colours: white on it is 8.1:1, and the light rim parts it from any art, a red one too. */
+const PLATE = { fill: '#a01212', rim: '#ffe2c4', text: '#ffffff' } as const;
+
+/**
+ * The damage dealt to a card: white digits on a red plate with a light rim, in the upper half of the card, over its
+ * portrait and clear of the stats. Its size is the card's, not the frame's, so a phone's small table keeps it readable;
+ * a long number narrows to the card and never reaches a neighbour.
+ */
+function damage(g: CanvasRenderingContext2D, e: ReturnType<typeof oval>, text: string): void {
+  const font = (px: number): string => `800 ${Math.round(px)}px system-ui, "Segoe UI", Roboto, Arial, sans-serif`;
+  const most = Math.min(e.rx * 0.8, e.ry * 0.62);
+  const room = e.rx * 2.05;
+  g.font = font(most);
+  const size = Math.min(most, (most * (room - most * 0.5)) / (g.measureText(text).width || 1));
+  g.font = font(size);
+  const w = Math.max(g.measureText(text).width + size * 0.5, size * 1.24);
+  const r = size * 0.62;
+  const y = e.cy - e.ry * 0.16;
+  g.beginPath();
+  g.arc(e.cx - w / 2 + r, y, r, Math.PI / 2, Math.PI * 1.5);
+  g.arc(e.cx + w / 2 - r, y, r, Math.PI * 1.5, Math.PI / 2);
+  g.closePath();
+  g.fillStyle = PLATE.fill;
+  g.fill();
+  g.lineWidth = Math.max(1.5, size * 0.09);
+  g.strokeStyle = PLATE.rim;
+  g.stroke();
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.fillStyle = PLATE.text;
+  g.fillText(text, e.cx, y + size * 0.04);
+}
+
 /** The step's marks at `alpha`: arrow, rings, the sword and crosshairs icons, damage badges. */
 export function drawStepMarks(
   g: CanvasRenderingContext2D, list: readonly Mark[], alpha: number, state: SceneState, f: Frame, path: (d: string) => Path2D,
@@ -126,15 +159,7 @@ export function drawStepMarks(
     } else if (m.kind === 'damage') {
       const e = of(m.key);
       if (!e) continue;
-      disc(g, e.cx, e.cy, 20 * k);
-      g.font = `700 ${Math.round(20 * k)}px system-ui, "Segoe UI", Roboto, Arial, sans-serif`;
-      g.textAlign = 'center';
-      g.textBaseline = 'middle';
-      g.lineWidth = 3 * k;
-      g.strokeStyle = PALETTE.statOutline;
-      g.strokeText(`−${m.value}`, e.cx, e.cy);
-      g.fillStyle = PALETTE.statDamaged;
-      g.fillText(`−${m.value}`, e.cx, e.cy);
+      damage(g, e, `−${m.value}`);
     }
   }
   g.globalAlpha = 1;

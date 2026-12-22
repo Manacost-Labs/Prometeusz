@@ -51,6 +51,13 @@ export const BANNER_MEDALLION: Vec3 = [-1.289, 0, 0.035];
  */
 export const DISCOVER = { centerX: 955, step: 390, y: 512, height: 3.65, cardPx: 285 } as const;
 
+/**
+ * A trinket offer stands on its own bone (`BGTrinketFriendlyChoice`, scale 1.1) where a Discover stands on `FriendlyChoice`
+ * (1.3): the row of a Discover moved by the bones' difference and as much smaller. Its cards' size on screen in the game
+ * is not seen (нужна запись); the shares are the bones'.
+ */
+const TRINKET_CHOICE = { discover: [-7.8, 3.65, -4.950603], trinket: [-7.72, 4.1, -4.85], scale: 1.1 / 1.3 } as const;
+
 /** A Discover's Hide: its centre (565, 812) at 2:49.9, at the cards' height (the client's code places it). */
 export const HIDE_AT = { x: 565, y: 812, height: 3.65 } as const;
 
@@ -88,6 +95,14 @@ export function discoverAt(i: number, n: number, visible = 1): Vec3 {
   const tight = visible < 1 && room < DISCOVER.step;
   const [center, step] = tight ? [VIDEO_W / 2, room] : [DISCOVER.centerX, DISCOVER.step];
   return unproject(center + (i - (n - 1) / 2) * step, DISCOVER.y, DISCOVER.height);
+}
+
+/** Where an offered trinket of `n` stands, and its size against a Discover's card. */
+export function trinketAt(i: number, n: number, visible = 1): { at: Vec3; share: number } {
+  const { discover, trinket, scale } = TRINKET_CHOICE;
+  const card = discoverAt(i, n, visible);
+  const [x, y, z] = [0, 1, 2].map((k) => (trinket[k] as number) + ((card[k] as number) - (discover[k] as number)) * scale) as unknown as Vec3;
+  return { at: [x, y, z], share: scale };
 }
 
 /** World width of `px` pixels of the recording at a world point (the camera looks down at the table). */
