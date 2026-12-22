@@ -291,6 +291,11 @@ export class SceneFx {
   /** How many rows of `at` the last frame filled. */
   private atCount = 0;
 
+  /** The effects playing in the frame drawn last: the first `count` of `effects`. */
+  get now(): { effects: readonly FxAt[]; count: number } {
+    return { effects: this.at, count: this.atCount };
+  }
+
   /** The meshes of the effects playing in the frame (`rows`, `n` of them); the others hidden. */
   private drawMeshes(rows: readonly FxAt[] | null, n: number): void {
     for (const e of this.meshes.values()) e.m.group.visible = false;
@@ -549,7 +554,7 @@ async function loadNodes(
         if (d.variants?.hand?.ops) rigs.set(k + '#hand', merge(d.variants.hand.ops));
         continue;
       }
-      const rig = new NodeRig({ ...d, nodes }, clips, leadOps(ops, LEAD[k]), !battlegrounds && CN_MESH_EFFECTS.has(k));
+      const rig = new NodeRig({ ...d, nodes }, clips, leadOps(ops, LEAD[k]), true);
       rig.rtt = rtt;
       for (const [name, s] of Object.entries(HELD[k] ?? {})) rig.hold(name, s);
       rigs.set(k, rig);

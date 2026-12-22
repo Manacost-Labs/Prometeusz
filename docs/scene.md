@@ -523,6 +523,15 @@ ported from R5's prototype (`research-particles.md` §3) with the format's types
 | `fx/nodes.ts` | the mesh renderers of an effect's prefab posed by its FSM's ops (P2g: show, active, move, moveBy, position, scale with `{var}` and the `float` curve driving it, rotate, anim with its clip from the effect's file of `scene/clips/`) and its `RotateOverTime` (P2k, the coins), a pure function of the effect's time and its event's seed |
 | `fx/meshes.ts` | those meshes of a playing event, with the scene's materials; a portrait slot shows the card's art (`hero.death`'s debris, the coin of `coins.sell` and `coins.buy`; `MESH_EFFECTS`) |
 
+A particle that is a mesh turns about X and Y over its lifetime as its data says and is flattened by its own node's scale
+after the turn (`uStretch`; the arrow of a triple, the waves of Violet Hold). `Particles_Transparent_ColorAsAlpha` takes
+its alpha from the brightness of its texture (допущение until the shader's formula is in the pack).
+
+The clips of an effect also move the materials of its meshes, whether the pack names a curve `material._Color.r` or
+`_Color.r`. A clip's `_UScroll` is the place of the picture, not the speed the material's own number is: the uniform
+`place`, as for windfury's curls at rest (`render/wind.ts`; допущение: `windfury.burst` goes from -0.31 to 2 over a
+texture that does not repeat). The burst's curls (`FX_WindBurst`) and those at rest (`FX_Wind1`) are two effects.
+
 The arrow of a triple (`triple.last`) stands over a minion of Bob's while we hold two plain copies of it on the table and
 in the hand (golden ones do not count) (допущение: the client's rule is its code); it lives by the effect's own time, so a
 long stay in the tavern sees it end.
@@ -662,9 +671,27 @@ itself (below). Not drawn: the crater.
 A combat that a hero's strike ends plays the finisher the replay names for that turn: `src/fx/finishers.ts` and
 docs/finishers.md (which numbers, how the client picks the effect, what is left out). The effect is one of the particle
 effects, `finisher.<prefab>`, from a file of its own that only a replay with that finisher downloads. Emitters fly on
-the effect's clips (`EffectInstance`'s `motion`), clips also move the materials of its meshes (`NodeRig` with
-`materials`), and its materials are `FX/CommonFX` (`src/render/commonfx.ts`). Without the field, with an unknown number,
+the effect's clips (`EffectInstance`'s `motion`), its materials are `FX/CommonFX` (`src/render/commonfx.ts`). Without the field, with an unknown number,
 an older pack or low quality the hero lunges as before.
+
+### Past a step's tracks: shakes, coins, a table's light
+
+What the client's effects do to the scene around them is a pure function of the played steps and the clock
+(`render/moment.ts`, the same clock as the particles'), so a seek and a shot see what a play sees. A still step has none
+of it. Reduced motion has none either; the economy draws no effects and so no shakes, its coins and light still change.
+
+| What | Data (37.2.2) | Ours |
+|---|---|---|
+| A hero knocked out (`hero.death`, `std.hero.win`) | State 3, 0.5 s: `MainCameraShakerAction` 0.3 for 1.0 s, `ShakeMinionsAction` 0.1 within 5 | `render/shake.ts`: a new offset at 60 a second, down evenly to 0 as iTween's `ShakePosition`; the minions' time is not in the pack, taken as the camera's |
+| A blow | `AllyAttack_WorldImpact_AnimEvents*`: `StartShake` at 0.017 s, the minions too for large and mega ones | the strength is the client's code: `IMPACT_SHAKE` (0.1 for 0.5 s) **waits for a recording** |
+| Bob's row freezing | `effect:freeze` Action 3, 0.683 s: 0.02 for 1.0 s | the same |
+| Gold spent and back | `ManaGemUsed`, `ManaGem_Restore` 0.5 s, `ManaGemBirth` (shown from 1.017 s, dropping to 1.55 s) | `render/coins.ts`, between the recording's levels 1 and 0.44; the birth's comets are not drawn |
+| The light after a turn of the table | `BaconBoard*SkinBehaviour`: delay 0.5 s, 0.25 s over | `turnedAmbient`, from the turn (допущение); seen on skins only |
+| Windfury's curls | `FX_WindFuryCurlsIdle` 2.6 s, `…Idle2` 3.0 s: `_UScroll`, `_Color`, `_MainTex.scale.y` | `render/wind.ts`: `_UScroll` a place, not a speed (its texture is clamped) |
+
+Only the picture of the table shakes: hit testing, the marks and the player's own layer stay where the table rests.
+Not done: the knock-outs' `SetTimeScale` (down to 0.1 for about 0.2 s). Its curves run in the time they slow, and our
+times of the same moments come from the recording, slowed already; how the two meet needs a recording of a knock-out.
 
 ### P4h: by the recording, not the data
 
@@ -971,6 +998,12 @@ owner's games: 31 games, 0 differences on 10.12).
 
 ## The standard table (P4t)
 
+Its light is its own `Board`'s (`boardLight`, `boardAmbient` of `render/lighting.ts`): `m_AmbientColor` (0.801, 0.849,
+0.961), `m_DirectionalLightIntensity` 0.275, `m_ShadowColor` (0.098, 0.098, 0.235, 0.45) at the light's 0.635. Minions,
+heroes, weapons, locations and hero powers (`ProjectedShadow` on their prefabs) cast the Battlegrounds tables' soft
+shadows, at the height of their sockets. The cards of a hand do not, as there: the pack has no fields of their
+`ProjectedShadow`. No shadows in low quality and on compact GPUs (`auto`); the light is the same everywhere.
+
 With P2l's pack (`manifest.standard.board`, docs/assets.md "The standard game (P2l)") and its `standard/cards.json`
 passed as `SceneOptions.standardCards`, a Constructed replay is drawn on the standard game's own table and actors; a
 pack without them (P2k) keeps everything of P4r above. The switch is one value: `stdLook(standard)` when the manifest
@@ -1125,8 +1158,9 @@ speed, pure), `mixer.ts` (`SceneSound`: the gate, scheduling, the cache; `webAud
 - an `Attack` plays the lunge (`attack`, `attack.opponent` for the opponent's or Bob's, `hero.attack` for a hero) and
   the card's attack sound at the step's start; the impact comes with its effect;
 - by the step's kind: Battlegrounds `TurnStart` → `turn.start` (the recruit banner), `CombatStart` → `combat.start`,
-  `Refresh` → `refresh`, `HeroPower` → `hero.power`; Constructed `HeroPower` → `hero.power`, `End` → `std.turn.end`,
-  our `TurnStart` → `std.turn.start` and `std.mana` (the opponent's turn is silent, as in the game);
+  `Refresh` → `refresh`, `HeroPower` → `hero.power`; Constructed `HeroPower` → `hero.power`,
+  `TurnStart` → `std.turn.end` as the end-turn button turns over (either way; nothing when it does not turn), and our
+  `TurnStart` → `std.turn.start` and `std.mana` with the crystals;
 - the same sound twice within 40 ms plays once (a row of frozen minions).
 
 A card's sound is looked up in the player's language, then `en`. An event without sounds in the pack (`damage`,
@@ -1141,7 +1175,8 @@ playback rate is its pitch (the speed does not change the pitch). Reduced motion
 
 **Loading**: nothing of the sound is fetched until the volume first goes above 0; then `sounds.json` once, and a
 clip when a step first needs it, the next step's clips ahead of it. Decoded clips are kept (the last 256 used). A
-clip that arrives more than 150 ms after its time is dropped (it would sound out of step); at most 16 sound at once.
+clip that arrives more than 150 ms after its time is dropped (it would sound out of step); at most 3 of one clip and 16 in all
+sound at once, the oldest fades first, and a limiter closes the mix (docs/sound-fidelity.md, by event).
 Nothing waits for sound: `show` resolves as before and the first paint never waits on it. The AudioContext is made at
 the first `setSound` above 0 (the player calls it from a click or a key: a page's audio needs a gesture) and resumed
 on later calls; while it is suspended no cue is scheduled.

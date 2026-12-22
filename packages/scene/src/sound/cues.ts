@@ -1,13 +1,23 @@
 // Which sounds a step plays and when (docs/scene.md "Sound"): its particle effects' own sounds at their start, the
 // card's voice (play, attack, death), and the board's events no effect stands for (the turn's start, the refresh).
-// Pure: the scene hands in the step's facts, the mixer plays the cues.
+// Pure: the scene hands in the step's facts, the mixer plays the cues. What the client plays against what plays here,
+// event by event: docs/sound-fidelity.md.
+import { CN_MS } from '../constructed/choreo.ts';
+import { FINISHER } from '../fx/finishers.ts';
+import { CLIENT, PART, STARS_FSM, VIDEO } from '../timings.ts';
 
 /** A card's sounds by what it does (its CardDef's Play, Attack and Death effects). */
 export type CardSoundKind = 'play' | 'attack' | 'death';
 
-/** A sound to play `at` ms (x1) into its step: an event of sounds.json, or a card's sound. */
+/** Real time since an effect's start -> the effect's own time (s), as `FxEvent.warp`; never behind the real time. */
+export type Warp = (t: number) => number;
+
+/**
+ * A sound to play `at` ms (x1) into its step: an event of sounds.json, or a card's sound. `warp`: the event is drawn
+ * faster than the client's effect runs, and its sounds' delays (times of that effect) pass as fast.
+ */
 export type Cue =
-  | { readonly at: number; readonly event: string }
+  | { readonly at: number; readonly event: string; readonly warp?: Warp }
   | { readonly at: number; readonly card: string; readonly kind: CardSoundKind };
 
 /** An effect of the step as the particles have it (`FxEvent`): its key, its object and that object's card. */
@@ -16,6 +26,8 @@ export interface FxCue {
   readonly start: number;
   readonly key: string;
   readonly cardId?: string | undefined;
+  /** The clock the effect is drawn on (`FxEvent.warp`); absent: the sound's own knowledge of it (`drawnWarp`). */
+  readonly warp?: Warp | undefined;
 }
 
 /** What a step's sounds are made of. */
@@ -28,6 +40,8 @@ export interface StepFacts {
   /** The card the step is about, its object's key on the table, and whether it is a hero. */
   readonly actor?: { readonly cardId: string; readonly key: string; readonly hero: boolean };
   readonly fx: readonly FxCue[];
+  /** Constructed: our end-turn button turns over in this step; absent: a turn's start turns it. */
+  readonly flips?: boolean;
 }
 
 /** Two cues of one sound closer than this (ms) play once (the frost on a row of minions). */
@@ -48,19 +62,67 @@ const BG_KIND_EVENTS: Readonly<Record<string, readonly string[]>> = {
 };
 const CN_KIND_EVENTS: Readonly<Record<string, readonly string[]>> = {
   HeroPower: ['hero.power'],
-  End: ['std.turn.end'],
 };
+
+/** The client's times (s) of its effects' landings: a summon's dust and its drop sound, the refreshed row's. */
+const SUMMON_LANDS = 0.983;
+const ROW_FROM = 0.3;
+const ROW_LANDS = 0.8;
+
+/** An effect that lands at `lands` s of its own time is drawn landing after `ms`; from there both run alike. */
+function landing(ms: number, lands: number, from = 0): Warp {
+  const drawn = ms / 1000;
+  return (t) => from + (t < drawn ? (t * lands) / drawn : t + lands - drawn);
+}
+
+const DROP = landing(CLIENT.spawn, SUMMON_LANDS);
+const BG_PLAYED = landing(PART.playLand, SUMMON_LANDS);
+const CN_PLAYED = landing(500, SUMMON_LANDS);
+/** Bob's row comes in `VIDEO.rowIn`; `refresh` is the whole step (its row starts at 0.3 s), `refresh.in` the row alone. */
+const ROW = landing(VIDEO.rowIn, ROW_LANDS);
+const REFRESH = landing(VIDEO.rowIn, ROW_LANDS, ROW_FROM);
+
+/** The end of round's stars: grown as the client's, then their hover until 1.9 s passes in `VIDEO.starsHover`. */
+function stars(t: number): number {
+  const grown = VIDEO.starsGrown / 1000, hover = VIDEO.starsHover / 1000, leave = STARS_FSM.leave / 1000;
+  if (t < grown) return t;
+  return t < grown + hover ? grown + ((t - grown) * (leave - grown)) / hover : t + leave - grown - hover;
+}
+
+/** The clock an effect is drawn on where the scene does not hand it in (`fx/track.ts`, `constructed/fx.ts`). */
+function drawnWarp(s: StepFacts, e: FxCue): Warp | undefined {
+  if (e.warp) return e.warp;
+  if (e.effect === 'end.round.hero') return stars;
+  if (e.effect === 'refresh.in') return ROW;
+  if (e.effect !== 'summon' && e.effect !== 'summon.opponent' && e.effect !== 'summon.premium') return undefined;
+  if (s.kind !== 'Play' || e.key !== s.actor?.key) return DROP;
+  return s.mode === 'bg' ? BG_PLAYED : CN_PLAYED;
+}
 
 /** The cues of a step, in time order. */
 export function stepCues(s: StepFacts): Cue[] {
   const out: Cue[] = [];
   for (const e of s.fx) {
-    out.push({ at: e.start, event: e.effect });
+    const warp = drawnWarp(s, e);
+    out.push({ at: e.start, event: e.effect, ...(warp ? { warp } : {}) });
     if (isDeath(e.effect) && e.cardId) out.push({ at: e.start, card: e.cardId, kind: 'death' });
   }
-  for (const event of (s.mode === 'bg' ? BG_KIND_EVENTS : CN_KIND_EVENTS)[s.kind] ?? []) out.push({ at: 0, event });
-  // Our turn begins: the alert and the mana crystals (the opponent's turn is silent, as in the game).
-  if (s.mode === 'cn' && s.kind === 'TurnStart' && s.side === 'L') out.push({ at: 0, event: 'std.turn.start' }, { at: 0, event: 'std.mana' });
+  for (const event of (s.mode === 'bg' ? BG_KIND_EVENTS : CN_KIND_EVENTS)[s.kind] ?? []) {
+    // The refresh is heard once: as its new row comes in when that is drawn as an effect, else by the step's kind.
+    if (event === 'refresh' && s.fx.some((e) => e.effect === 'refresh.in')) continue;
+    out.push({ at: 0, event, ...(event === 'refresh' ? { warp: REFRESH } : {}) });
+  }
+  if (s.mode === 'cn' && s.kind === 'TurnStart') {
+    // The end-turn button turns over to our turn and away from it (its clips `ENDTURN_YOUR_TURN_sound` and
+    // `ENDTURN_WAITING_sound` both play at their start), as the crystals fill; the alert is our turn's alone.
+    if (s.flips !== false) out.push({ at: CN_MS.turnStart / 2, event: 'std.turn.end' });
+    if (s.side === 'L') out.push({ at: 0, event: 'std.turn.start' }, { at: CN_MS.turnStart / 2, event: 'std.mana' });
+  }
+  // The hero's throw that ends a combat is its attack (a finisher has its own sounds).
+  if (s.kind === 'CombatEnd' && !s.fx.some((e) => e.effect.startsWith(FINISHER))) {
+    const hit = s.fx.find((e) => e.effect.startsWith('hero.impact'));
+    if (hit) out.push({ at: Math.max(0, hit.start - PART.heroImpact), event: 'hero.attack' });
+  }
   const actor = s.actor;
   if (actor?.cardId) {
     if (s.kind === 'Play') {

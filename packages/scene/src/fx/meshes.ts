@@ -63,7 +63,7 @@ export class EffectMeshes {
    * any other has its `uFade` set by its clip's `_Intensity` as a share of the first key.
    */
   private readonly nodeMats: SceneMaterial[][];
-  /** The uniforms a finisher's clips move: the row of the rig's `materialValues`, the component, the material's own value. */
+  /** The uniforms the clips move: the row of the rig's `materialValues`, the component, the material's own value. */
   private readonly moved: { row: number; u: THREE.IUniform; comp: number; own: number }[] = [];
   /** The clocks of the materials that run by the effect's own time (`FX/CommonFX`, the turning rings). */
   private readonly clocks: { value: number }[] = [];
@@ -124,9 +124,13 @@ export class EffectMeshes {
   /** Finds the uniforms of `m`, on the node of transform `t`, that the clips move. */
   private follow(t: number, m: SceneMaterial): void {
     this.rig.materialCurves.forEach((c, row) => {
-      const u = c.t === t ? m.uniforms[(m.userData.def.shader === COMMON_FX ? COMMON_CURVES : CURVES)[c.prop] ?? ''] : undefined;
+      const shader = m.userData.def.shader;
+      const names = shader === COMMON_FX ? COMMON_CURVES : FRESNEL.test(shader) ? FRESNEL_CURVES : CURVES;
+      const u = c.t === t ? m.uniforms[names[c.prop] ?? ''] : undefined;
       if (!u) return;
       const v: unknown = u.value;
+      // The place takes the speed's place (`render/wind.ts`).
+      if (c.prop === '_UScroll') (m.uniforms.scroll?.value as THREE.Vector2 | undefined)?.setX(0);
       if (v instanceof THREE.Vector4) this.moved.push({ row, u, comp: c.comp, own: v.getComponent(c.comp) });
       else if (typeof v === 'number') this.moved.push({ row, u, comp: -1, own: v });
     });
@@ -219,8 +223,11 @@ export function clipFloats(m: SceneMaterial, floats: Float32Array, k: number, le
   (m.uniforms.uFade as { value: number }).value = own?._Intensity ? 1 : level;
 }
 
-/** Material properties the clips of a finisher move on the other shaders -> the uniform (`render/materials.ts`). */
+/** Material properties the clips move on the other shaders -> the uniform (`render/materials.ts`). */
 const CURVES: Readonly<Record<string, string>> = { _Color: 'tint', _TintColor: 'tint2', _MainTex_ST: 'st0', _tint: 'tintFx' };
+/** The additive fresnel shaders draw their `_Color` as the others their `_TintColor`; a clip's `_UScroll` is the texture's place. */
+const FRESNEL = /^Hero\/Additive\/.*Fresnel/;
+const FRESNEL_CURVES: Readonly<Record<string, string>> = { ...CURVES, _Color: 'tint2', _UScroll: 'place' };
 
 /** Unity's `BlendMode` numbers `FX/CommonFX` takes its factors from. */
 const FACTORS: Readonly<Record<number, THREE.BlendingSrcFactor>> = {
