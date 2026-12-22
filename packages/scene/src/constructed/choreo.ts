@@ -157,13 +157,15 @@ export function choreographConstructed(prev: SceneState, step: CnStep, next: Sce
   let tail = 0;
   /** When the card played came to the table: its row makes room for it then, before its battlecry's impact. */
   let landed: number | null = null;
+  /** A card of ours on P2l's table: its row makes room as the hand brings it. */
+  let room: number | undefined;
   const aimed = aimTarget(frame, prev, next) !== null;
   /** When the spells of the heroes knocked out in the step are done. */
   let knocked = 0;
 
   switch (kind) {
     case 'Play':
-      ({ impact, landed } = play(b, step, aimed));
+      ({ impact, landed, room } = play(b, step, aimed));
       animateSpellEffect(b, frame, impact);
       break;
     case 'HeroPower':
@@ -305,7 +307,7 @@ export function choreographConstructed(prev: SceneState, step: CnStep, next: Sce
 
   // Summons: new minions of a row that no animation of the step took, after the deaths.
   const summoned = Object.values(next.objects)
-    .filter(o => o.kind === 'minion' && !(o.key in prev.objects) && !b.has(o.key, 'alpha'))
+    .filter(o => (o.kind === 'minion' || (o.kind === 'location' && !quiet)) && !(o.key in prev.objects) && !b.has(o.key, 'alpha'))
     .map(o => o.key);
   const summonAt = kind === 'Play' ? Math.max(at, afterDeath > at ? afterDeath : at) : afterDeath;
   const afterSummon = summons(b, summonAt, summoned, CLIENT.spawn);
@@ -316,7 +318,7 @@ export function choreographConstructed(prev: SceneState, step: CnStep, next: Sce
   const shiftAt = afterDeath > at ? afterDeath : summoned.length > 0 ? summonAt : kind === 'Play' || kind === 'Attack' ? at : 0;
   // A battlecry with a target: its side made room as the card landed (unless one of that side's cards dies of it).
   const roomAt = (side: Obj['side']): number =>
-    (landed !== null && aimed && side === frame.by && !frame.cards.some(c => c.dying && c.side === side) ? landed : shiftAt);
+    (landed !== null && (aimed || room !== undefined) && side === frame.by && !frame.cards.some(c => c.dying && c.side === side) ? room ?? landed : shiftAt);
   // A step whose impact comes after its own length lasts until its numbers are back (a hit's splat, a death).
   for (const [key, a] of Object.entries(prev.objects)) {
     const z = next.objects[key];

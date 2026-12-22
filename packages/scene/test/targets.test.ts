@@ -32,6 +32,9 @@ function scenes(...changes: readonly (readonly [string, string])[]): Constructed
   return new ConstructedScenes(r.replay, undefined, stdLook(CARDS));
 }
 
+/** When our minion is down on the table. */
+const LAND = CN_MS.handOut + CLIENT.spawn;
+
 const stepOf = (replay: CnReplay, test: (f: CnFrame) => boolean): number => {
   const i = replay.steps.findIndex(s => test(s.frame));
   if (i < 0) throw new Error('no such step');
@@ -85,10 +88,10 @@ describe('the arrow of a targeted play', () => {
     const s = scenes(THEIRS, ['P 1 -', 'P 1 30\nV 30 DAMAGE 1']);
     const tl = s.timeline(played(s, 1));
     expect(arrow(tl)).toEqual(['c1', 'c30']);
-    expect(tl.aim).toMatchObject({ start: CN_MS.flight, end: CN_MS.flight + CN_MS.aim });
-    expect(tl.impact).toBe(CN_MS.flight + CN_MS.aim);
-    expect(sceneAt(tl, CN_MS.flight).objects.c1?.kind).toBe('minion');
-    expect(sceneAt(tl, CN_MS.flight + 1).objects.c30?.health).toBe(2);
+    expect(tl.aim).toMatchObject({ start: LAND, end: LAND + CN_MS.aim });
+    expect(tl.impact).toBe(LAND + CN_MS.aim);
+    expect(sceneAt(tl, LAND).objects.c1?.kind).toBe('minion');
+    expect(sceneAt(tl, LAND + 1).objects.c30?.health).toBe(2);
     expect(sceneAt(tl, tl.impact as number).objects.c30?.health).toBe(1);
   });
 
@@ -96,7 +99,7 @@ describe('the arrow of a targeted play', () => {
     const s = scenes(THEIRS, ['E 17 O PLAY 0 CS2_106 WEAPON ATK=3 COST=2 HEALTH=2', 'E 17 O PLAY 3 CS2_172 MINION ATK=3 HEALTH=2'],
       ['P 17 -', 'P 17 1'], ['V 17 DAMAGE 1', 'V 17 ATK 3']);
     const tl = s.timeline(played(s, 17));
-    const shown = CN_MS.shownIn + CN_MS.shownIn + CN_MS.shownHold;
+    const shown = CN_MS.bigCard + CN_MS.shownIn + CN_MS.shownHold;
     expect(arrow(tl)).toEqual(['c17', 'c1']);
     expect(tl.aim?.start).toBe(shown);
     expect(tl.impact).toBe(shown + CLIENT.spawn + CN_MS.aim);
@@ -119,7 +122,7 @@ describe('the arrow of a targeted play', () => {
       expect(s.marks(i).some(m => m.kind === 'arrow' || m.kind === 'target'), to).toBe(false);
     }
     const s = scenes();
-    expect(s.timeline(played(s, 1))).toMatchObject({ impact: CN_MS.flight });
+    expect(s.timeline(played(s, 1))).toMatchObject({ impact: LAND });
     expect(s.timeline(stepOf(s.replay, f => f.kind === 'HeroPower' && f.by === 'O'))).toMatchObject({ impact: CN_MS.power });
     expect(s.timeline(stepOf(s.replay, f => f.kind === 'Attack')).aim).toBeUndefined();
   });
@@ -173,7 +176,7 @@ describe('playing, pausing and seeking', () => {
     let now = 0;
     const p = new Playback(s, false, () => now);
     const done = p.show(i, true, 1);
-    now = CN_MS.flight + AIM_FADE + 1;
+    now = LAND + AIM_FADE + 1;
     p.tick(now);
     expect(p.overlay(false)).toMatchObject({ alpha: 1, marks: s.timeline(i).aim?.marks });
     now = s.timeline(i).duration + 1;
@@ -186,7 +189,7 @@ describe('playing, pausing and seeking', () => {
     await p.show(i, false, 1);
     expect(p.state).toEqual(played1);
     expect(p.overlay(false).alpha).toBe(0);
-    p.seek(i, CN_MS.flight + AIM_FADE);
+    p.seek(i, LAND + AIM_FADE);
     expect(p.overlay(false).alpha).toBe(1);
     await p.show(i - 1, false, 1);
     expect(p.overlay(false).alpha).toBe(0);

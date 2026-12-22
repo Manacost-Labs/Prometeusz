@@ -11,6 +11,7 @@ import { ConstructedScenes } from '../src/constructed/steps.ts';
 import { cnClip, cnEffect, MANA_BIRTH } from '../src/fx/constructed.ts';
 import type { EffectData } from '../src/fx/types.ts';
 import type { Clip } from '../src/screens/clips.ts';
+import { CLIENT } from '../src/timings.ts';
 import { healOf, healSize } from '../src/fx/heal.ts';
 import type { FxEvent } from '../src/fx/track.ts';
 
@@ -152,5 +153,88 @@ describe('a weapon equipped (row 8)', () => {
     const shown = glow.start + CN_MS.weaponShown - tl.duration;
     expect(sceneAt(next, shown - 1).objects[key]?.alpha).toBe(0);
     expect(sceneAt(next, shown).objects[key]?.alpha).toBe(1);
+  });
+});
+
+/** The offset of an effect from its place at `t` s (its card takes it along). */
+const ridden = (e: FxEvent | undefined, t: number): number[] | null => {
+  const out = new Float64Array(3);
+  return e?.meshMotion?.(t, out) ? [...out] : null;
+};
+
+describe('a card of ours out of the hand (row 11)', () => {
+  const on = (type: string, more = ''): string[] => ['S MAIN_READY', `E 11 L PLAY 1 ${MINION}`, `E 10 L HAND 1 ${type}`, 'B', `E 10 L PLAY 2 ${type}${more}`, 'P 10 -'];
+
+  it('rises in its lines over its place, is hidden at 0.8 s and drops from above as a minion', () => {
+    const { tl, fx } = game(on(MINION)).at('Play');
+    const hand = tl.prev.objects.c10, slot = tl.next.objects.c10;
+    if (!hand || !slot) throw new Error('no card');
+    expect(fx.filter((e) => e.key === 'c10').map((e) => [e.effect, e.start])).toEqual([['summon', 800], ['std.hand.out', 0]]);
+    const up = sceneAt(tl, 250).objects.c10;
+    expect(up).toMatchObject({ kind: 'hand', alpha: 1, rot: 0, x: slot.x, z: slot.z, scale: hand.scale });
+    expect((up?.lift ?? 0) - hand.lift).toBeCloseTo(2.86 * hand.scale, 6);
+    expect(sceneAt(tl, 799).objects.c10).toMatchObject({ kind: 'hand', alpha: 1 });
+    const drop = sceneAt(tl, 800).objects.c10;
+    expect(drop).toMatchObject({ kind: 'minion', alpha: 0, scale: slot.scale });
+    expect(drop?.lift).toBeGreaterThan(2);
+    expect(tl.impact).toBe(1283);
+    expect(sceneAt(tl, 1283).objects.c10).toMatchObject({ alpha: 1, lift: 0, x: slot.x, z: slot.z });
+    // The row makes room as the hand brings the card.
+    expect(sceneAt(tl, 250).objects.c11?.x).toBeCloseTo(tl.next.objects.c11?.x ?? NaN, 6);
+    expect(sceneAt(tl, tl.duration)).toEqual(tl.next);
+  });
+
+  it('takes its lines along, and its warp lands the dust with the minion', () => {
+    const { tl, fx } = game(on(MINION)).at('Play');
+    const out = fx.find((e) => e.effect === 'std.hand.out');
+    const hand = tl.prev.objects.c10, slot = tl.next.objects.c10;
+    if (!hand || !slot) throw new Error('no card');
+    expect(ridden(out, 0)).toEqual([0, 0, 0]);
+    expect(ridden(out, 2)?.[0]).toBeCloseTo(slot.x - hand.x, 6);
+    expect(ridden(out, 2)?.[1]).toBeCloseTo(slot.y - hand.y + 2.86 * hand.scale, 6);
+    expect(fx.find((e) => e.effect === 'summon')?.warp?.(CLIENT.spawn / 1000)).toBeCloseTo(0.983, 6);
+  });
+
+  it('a weapon stays down and comes out of its glow at 0.8 s', () => {
+    const { tl, fx } = game(on('WEAPON_1 WEAPON ATK=3 DURABILITY=2')).at('Play');
+    expect(fx.filter((e) => e.key === 'c10').map((e) => [e.effect, e.start])).toEqual([['std.weapon.summon', 800], ['std.hand.out.weapon', 0]]);
+    expect(sceneAt(tl, 400).objects.c10).toMatchObject({ kind: 'hand', lift: tl.prev.objects.c10?.lift });
+    expect(sceneAt(tl, 800).objects.c10).toMatchObject({ kind: 'weapon', alpha: 0 });
+  });
+});
+
+describe("the opponent's card back out of the hand (row 13)", () => {
+  const on = (type: string): string[] => ['S MAIN_READY', 'E 30 O HAND 1 - - ORIGIN=start', 'T 2 O 10', 'B', 'X 30', `E 31 O PLAY 1 ${type}`, 'P 31 -'];
+
+  it.each([[MINION, 'std.hidden.out', 0.75], ['WEAPON_1 WEAPON ATK=3 DURABILITY=2', 'std.hidden.out.weapon', 0.25]] as const)('goes up in its red glow for 0.4 s and is gone at 0.5 s, the card then shows large: %s', (type, effect, up) => {
+    const { tl, fx } = game(on(type)).at('Play');
+    const back = tl.prev.objects.c30;
+    if (!back) throw new Error('no card back');
+    const out = fx.find((e) => e.key === 'c30');
+    expect([out?.effect, out?.start, out?.place.yaw]).toEqual([effect, 0, back.rot]);
+    expect(sceneAt(tl, 400).objects.c30).toMatchObject({ x: back.x, z: back.z, alpha: 1 });
+    expect((sceneAt(tl, 400).objects.c30?.lift ?? 0) - back.lift).toBeCloseTo(up, 6);
+    expect(ridden(out, 0.4)?.[1]).toBeCloseTo(up, 6);
+    expect(sceneAt(tl, 500).objects.c30?.alpha ?? 0).toBe(0);
+    expect(sceneAt(tl, 499).objects['cn:played']?.alpha).toBe(0);
+    expect(sceneAt(tl, 500 + CN_MS.shownIn).objects['cn:played']?.alpha).toBe(1);
+  });
+});
+
+describe('a location comes (row 41)', () => {
+  it('drops as a minion does, its dust half a second in (the opponent\'s 0.43 s)', () => {
+    const lines = ['S MAIN_READY', 'E 10 L HAND 1 LOCATION_1 LOCATION HEALTH=3', 'B', 'E 10 L PLAY 1 LOCATION_1 LOCATION HEALTH=3', 'P 10 -',
+      'T 2 O 10', 'B', 'E 31 O PLAY 1 LOCATION_1 LOCATION HEALTH=3', 'P 31 -'];
+    for (const [n, key, effect, land, dust] of [[0, 'c10', 'std.location.summon', 0.5, 0.983], [1, 'c31', 'std.location.summon.opponent', 0.43, 0.913]] as const) {
+      const { tl, fx } = game(lines).at('Play', n);
+      const falls = tl.tracks.filter((t) => t.key === key && t.lane === 'summon' && t.prop === 'lift');
+      const start = falls[0]?.start ?? NaN;
+      expect(falls[0]?.from).toBeGreaterThan(2);
+      expect(sceneAt(tl, start + CLIENT.spawn).objects[key]).toMatchObject({ kind: 'location', lift: 0, alpha: 1 });
+      const e = fx.filter((x) => x.effect.startsWith('std.location.summon'));
+      expect(e.map((x) => [x.effect, x.start])).toEqual([[effect, start]]);
+      expect(e[0]?.warp?.(land)).toBeCloseTo(dust, 6);
+      expect(sceneAt(tl, tl.duration)).toEqual(tl.next);
+    }
   });
 });

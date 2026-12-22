@@ -1,9 +1,9 @@
 // How the cards of a Constructed step move (`choreo.ts`): in and out, a play from the hand to the table, draws.
 import type { CnSide, CnStep } from '@hearthpulse/hpr';
 import { keyOf, summons, type Builder, type Lane } from '../choreo.ts';
-import type { Obj, SceneState } from '../model.ts';
+import { STEP_PROPS, type Obj, type SceneState } from '../model.ts';
 import { CLIENT, PART } from '../timings.ts';
-import { DECK, DECK_SCALE, PLAYED, PLAYED_SCALE } from './layout.ts';
+import { DECK, DECK_SCALE, PLAYED, PLAYED_SCALE, STD } from './layout.ts';
 import { CN_KEYS } from './snapshot.ts';
 import { CN_MS } from './times.ts';
 
@@ -63,17 +63,46 @@ export function shown(b: Builder, at: number): number {
   return out;
 }
 
+/** How far our card rises out of the hand, in its own space: `AllyInHandDeath` (clips.json). */
+const HAND_LIFT = 2.86;
+/** The opponent's back and a weapon's by their FSMs: in the hand's space, squashed in height (`code.hand.scaleY`). */
+const HIDDEN_LIFT = { card: 6 * STD.handScaleY, weapon: 2 * STD.handScaleY } as const;
+
+/** A card that drops onto the table by the client's `AllyInPlaySpawn`: a minion, a location. */
+const drops = (o: Obj): boolean => o.kind === 'minion' || o.kind === 'location';
+
+/** Our card out of the hand on P2l's table: up over its place, hidden; what it becomes comes there. Returns the landing. */
+function handOut(b: Builder, key: string, from: Obj, to: Obj): number {
+  const out = to.kind === 'hero' ? CN_MS.handOutHero : CN_MS.handOut;
+  b.add(key, 'alpha', 0, 0, from.alpha, from.alpha, 'step', 'main');
+  for (const p of ['x', 'y', 'z', 'rot'] as const) b.add(key, p, 0, CN_MS.handRise, from[p], to[p], 'outQuad', 'main');
+  const lift = from.lift + (to.kind === 'weapon' ? 0 : HAND_LIFT * from.scale);
+  b.add(key, 'lift', 0, CN_MS.handRise, from.lift, lift, 'linear', 'main');
+  b.add(key, 'lift', out, 0, lift, to.lift, 'step', 'main');
+  b.add(key, 'scale', out, 0, from.scale, to.scale, 'step', 'main');
+  // What it is on the table shows with it; its numbers are the battlecry's (the pulse).
+  for (const p of STEP_PROPS) if (from[p] !== to[p] && p !== 'attack' && p !== 'health') b.add(key, p, out, 0, from[p], to[p], 'step', 'main');
+  if (drops(to)) return summons(b, out, [key], CLIENT.spawn);
+  if (to.kind === 'weapon') equip(b, key, out);
+  return out;
+}
+
 /**
  * A play: our card flies from the hand to its place, or (a spell, the opponent's card back) to where the large card
  * shows; the large card holds while the effect lands. Returns the impact and when the played card came to the table: with
- * a target the two part, the card lands and its arrow shows before the impact.
+ * a target the two part, the card lands and its arrow shows before the impact. `room`: when its row makes room for it.
  */
-export function play(b: Builder, step: CnStep, aimed: boolean): { impact: number; landed: number | null } {
+export function play(b: Builder, step: CnStep, aimed: boolean): { impact: number; landed: number | null; room?: number } {
   const { frame } = step;
   const actor = keyOf(frame.actor?.id);
   const from = actor ? b.before(actor) : undefined;
   const to = actor ? b.after(actor) : undefined;
   const large = b.after(CN_KEYS.played) !== undefined;
+  const std = b.next.board === 'standard';
+  if (std && from && from.kind === 'hand' && to && to.kind !== 'hand' && to.kind !== 'secret') {
+    const landed = handOut(b, actor as string, from, to);
+    return { impact: landed + (aimed ? CN_MS.aim : 0), landed, room: 0 };
+  }
   if (from && from.kind === 'hand' && to && to.kind !== 'hand') {
     // Ours to the table (a minion, weapon, location, secret, hero): its card in flight, the actor as it lands.
     fly(b, actor as string, from, 0, CN_MS.flight, 1.2, 'main');
@@ -85,19 +114,24 @@ export function play(b: Builder, step: CnStep, aimed: boolean): { impact: number
   // The card that left a hand for it: ours (a spell) or the opponent's card back.
   const side = frame.by;
   const gone = from && !to && from.kind === 'hand' ? actor : side === 'O' ? goneBack(b) : null;
-  if (gone) {
+  const hidden = std && gone !== null && b.before(gone)?.cardId === '';
+  if (gone && hidden) {
+    const a = b.before(gone) as Obj;
+    b.add(gone, 'lift', 0, CN_MS.hiddenRise, a.lift, a.lift + HIDDEN_LIFT[frame.actor?.type === 'WEAPON' ? 'weapon' : 'card'], 'outQuad', 'main');
+    b.add(gone, 'alpha', CN_MS.hiddenOut, 0, a.alpha, 0, 'step', 'main');
+  } else if (gone) {
     const a = b.before(gone) as Obj;
     const target: Obj = { ...a, x: PLAYED[0], y: PLAYED[1], z: PLAYED[2], scale: large ? PLAYED_SCALE * 0.75 : a.scale, rot: 0 };
     for (const p of ['x', 'y', 'z', 'scale', 'rot'] as const) b.add(gone, p, 0, CN_MS.shownIn + 60, a[p], target[p], 'outQuad', 'main');
     b.add(gone, 'alpha', CN_MS.shownIn, 60, a.alpha, 0, 'linear', 'main');
   }
   if (!large) return { impact: CN_MS.shownIn + CN_MS.power, landed: null };
-  const out = shown(b, gone ? CN_MS.shownIn : 0);
+  const out = shown(b, hidden ? CN_MS.bigCard : gone ? CN_MS.shownIn : 0);
   // A card that stays on the table comes as the large card goes; a spell's effect lands while it is held.
   if (!to || to.kind === 'hand') return { impact: out - CN_MS.shownHold / 3, landed: null };
   if (!aimed) return { impact: out, landed: out };
   if (from) return { impact: out + CN_MS.aim, landed: out };
-  if (to.kind === 'minion') return { impact: summons(b, out, [to.key], CLIENT.spawn) + CN_MS.aim, landed: out };
+  if (to.kind === 'minion' || (std && drops(to))) return { impact: summons(b, out, [to.key], CLIENT.spawn) + CN_MS.aim, landed: out };
   if (to.kind === 'weapon') equip(b, to.key, out);
   else enter(b, to.key, out, PART.appear, 0, 'appear');
   return { impact: out + PART.appear + CN_MS.aim, landed: out };

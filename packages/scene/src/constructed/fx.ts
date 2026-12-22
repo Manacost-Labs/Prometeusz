@@ -9,6 +9,7 @@ import { hashOf } from '../fx/emit.ts';
 import { impactOf, type FxEvent } from '../fx/track.ts';
 import { healPlace, type HealEvent } from '../fx/heal.ts';
 import type { Place } from '../fx/world.ts';
+import type { Vec3 } from '../layout.ts';
 import type { Obj, SceneState } from '../model.ts';
 import { CLIENT, VIDEO } from '../timings.ts';
 import { CN_MS, FATIGUE_HIT, fatigueAt, strikesOf } from './choreo.ts';
@@ -24,13 +25,34 @@ const SHIELD_SHARDS = 600;
 const SHIELD_FIT = 0.73;
 /** `Card_Play_Ally_SummonIn` lands its dust at 0.983 s (`fx/track.ts`). */
 const SUMMON_DUST = 0.983;
+/** A location's (`Card_Play_Location_SummonIn`, `_Opponent`): when the dust plays, and when after its start it lands (docs/fidelity.md, row 41). */
+const LOCATION_DUST = { L: [0.983, 0.5], O: [0.913, 0.43] } as const;
 /** `Card_Play_Ally_Enchantment_Positive`: its Death stops the motes (particles.json `length`, `fx/track.ts`). */
 const BUFF_LENGTH = 1.2;
 
-function landing(ms: number): (t: number) => number {
-  const land = ms / 1000;
-  return (t) => (t < land ? (t * SUMMON_DUST) / land : t + SUMMON_DUST - land);
+function landing(land: number, dust: number): (t: number) => number {
+  return (t) => (t < land ? (t * dust) / land : t + dust - land);
 }
+
+/** The way of a card that takes its effect along (its spell hangs on the actor): offsets from where it is at `start`. */
+function wayOf(tl: Timeline, key: string, start: number, end: number): Pick<FxEvent, 'motion' | 'meshMotion'> {
+  const n = Math.ceil((end - start) / WAY_STEP) + 1;
+  const xs: Vec3[] = [];
+  for (let i = 0; i < n; i++) {
+    const o = sceneAt(tl, Math.min(start + i * WAY_STEP, end)).objects[key];
+    if (o) xs.push([o.x, o.y + o.lift, o.z]);
+  }
+  const path = (t: number, out: Float64Array): boolean => {
+    const f = Math.min(Math.max((t * 1000) / WAY_STEP, 0), xs.length - 1);
+    const a = xs[Math.floor(f)], z = xs[Math.ceil(f)], from = xs[0];
+    if (!a || !z || !from) return false;
+    for (let k = 0; k < 3; k++) out[k] = (a[k] as number) + ((z[k] as number) - (a[k] as number)) * (f % 1) - (from[k] as number);
+    return true;
+  };
+  return { motion: () => path, meshMotion: path };
+}
+/** Its samples (ms). */
+const WAY_STEP = 1000 / 60;
 
 function placeOf(o: Pick<Obj, 'x' | 'y' | 'z' | 'lift' | 'scale'>, yaw = 0): Place {
   return { at: [o.x, o.y + o.lift, o.z], yaw, scale: o.scale };
@@ -90,7 +112,7 @@ function build(tl: Timeline, step: CnStep, index: number): FxEvent[] {
   const out: FxEvent[] = [];
   const { prev, next } = tl;
   const board = next.board;
-  const add = (effect: string, key: string, start: number, place: Place, extra: Partial<Pick<FxEvent, 'run' | 'warp' | 'stopAt' | 'cardId' | 'until'>> = {}): void => {
+  const add = (effect: string, key: string, start: number, place: Place, extra: Partial<Pick<FxEvent, 'run' | 'warp' | 'stopAt' | 'cardId' | 'until' | 'motion' | 'meshMotion'>> = {}): void => {
     out.push({ effect, key, start, seed: hashOf(index, key, effect, Math.round(start)), place, board, ...extra });
   };
   const at = (key: string, ms: number): Obj | undefined => {
@@ -108,9 +130,8 @@ function build(tl: Timeline, step: CnStep, index: number): FxEvent[] {
   const impact = tl.impact;
   /** When a minion that fell asleep in this step is down: ours landing from the hand, a summon's drop, else its last move. */
   const zzzStart = (key: string): number => {
-    if (frame.kind === 'Play' && key === actor && prev.objects[key]?.kind === 'hand') return CN_MS.flight;
     const summon = firstTrack(key, 'summon');
-    if (summon !== null) return summon;
+    if (summon !== null) return summon + CLIENT.spawn;
     return tl.tracks.filter((tr) => tr.key === key).reduce((m, tr) => Math.max(m, tr.start + tr.dur), 0);
   };
 
@@ -183,24 +204,15 @@ function build(tl: Timeline, step: CnStep, index: number): FxEvent[] {
     } else if (o.kind === 'weapon') add('std.weapon.death', tr.key, tr.start, place);
     else if (o.kind === 'location') add('std.location.death', tr.key, tr.start, place);
   }
-  // Summons dropping in, and our minion landing from the hand.
+  // Summons dropping in, minions and locations, our card's from the hand among them.
   for (const tr of tl.tracks) {
     if (tr.lane !== 'summon' || tr.prop !== 'alpha') continue;
     const o = next.objects[tr.key];
-    if (!o || out.some((e) => e.key === tr.key && e.effect.startsWith('summon'))) continue;
-    add(o.golden ? 'summon.premium' : o.side === 'O' ? 'summon.opponent' : 'summon', tr.key, tr.start, placeOf(o), { warp: landing(CLIENT.spawn) });
-  }
-  if (frame.kind === 'Play' && actor) {
-    const z = next.objects[actor], a = prev.objects[actor];
-    if (z && a?.kind === 'hand') {
-      if (z.kind === 'minion') add(z.golden ? 'summon.premium' : 'summon', actor, CN_MS.flight, placeOf(z), { warp: landing(500) });
-      if (z.kind === 'location') add(z.side === 'O' ? 'std.location.summon.opponent' : 'std.location.summon', actor, CN_MS.flight, placeOf(z));
-    }
-  }
-  // A weapon or location of the opponent's, shown large first, comes as the large card goes.
-  for (const o of Object.values(next.objects)) {
-    if (o.key in prev.objects || o.side !== 'O' || (o.kind !== 'location')) continue;
-    add('std.location.summon.opponent', o.key, firstTrack(o.key, 'appear') ?? 0, placeOf(o));
+    if (!o || out.some((e) => e.key === tr.key && /^(std\.location\.)?summon/.test(e.effect))) continue;
+    if (o.kind === 'location') {
+      const [dust, land] = LOCATION_DUST[o.side === 'O' ? 'O' : 'L'];
+      add(o.side === 'O' ? 'std.location.summon.opponent' : 'std.location.summon', tr.key, tr.start, placeOf(o), { warp: landing(land, dust) });
+    } else add(o.golden ? 'summon.premium' : o.side === 'O' ? 'summon.opponent' : 'summon', tr.key, tr.start, placeOf(o), { warp: landing(CLIENT.spawn / 1000, SUMMON_DUST) });
   }
   // A weapon equipped: the client's own weapon summon by its side (`moves.ts` `equip`).
   for (const o of Object.values(next.objects)) {
@@ -218,7 +230,8 @@ function build(tl: Timeline, step: CnStep, index: number): FxEvent[] {
       const effect = a.cardId === '' ? byType('std.hidden.out', type, ['weapon', 'hero']) : byType('std.hand.out', type, ['weapon', 'location', 'hero']);
       // A spell's own out is the Coin's (P2l): our spell goes large without it.
       if (a.cardId !== '' && type === 'SPELL') continue;
-      add(effect, key, 0, placeOf(a));
+      // The effect goes up with the card, flat over the table by then (ours) or as it was held.
+      add(effect, key, 0, placeOf(a, a.cardId === '' ? a.rot : 0), wayOf(tl, key, 0, a.cardId === '' ? CN_MS.hiddenRise : CN_MS.handRise));
     }
   }
   // Cards into a hand: drawn, created, given back, as they arrive.

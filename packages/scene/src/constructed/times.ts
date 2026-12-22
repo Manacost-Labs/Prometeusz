@@ -8,8 +8,24 @@ export const CN_MS = {
   turnStart: 650,
   /** A drawn card from the deck to the hand. */
   draw: 450,
-  /** Our card from the hand to its place on the table. */
+  /** Our card from the hand to its place on the table (a secret; every card without P2l's table). */
   flight: 420,
+  /**
+   * Our card out of the hand (`Card_Hand_*_SummonOut`, fsm.json): the actor rises by `AllyInHandDeath` in 0.25 s in the
+   * lines of `ScryLines` and is hidden at 0.8 s (a hero at 0.85 s), where its spell on the table starts.
+   * Ждёт записи: over that rise it also comes to its place (in the game the player's hand has brought it there).
+   */
+  handRise: 250,
+  handOut: 800,
+  handOutHero: 850,
+  /**
+   * The opponent's card back out of their hand (`Card_Hidden_SummonOut`): up in 0.4 s (iTween easeOutQuad) in its red
+   * glow, hidden at 0.5 s.
+   */
+  hiddenRise: 400,
+  hiddenOut: 500,
+  /** Ждёт записи: when the opponent's card shows large (code of the client): as its back is gone. */
+  bigCard: 500,
   /** The card shown large: in, held, out. */
   shownIn: 180,
   shownHold: 650,

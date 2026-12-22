@@ -11,6 +11,9 @@ export const CN_MESH_EFFECTS: ReadonlySet<string> = new Set([
   'std.mana.spawn',
   // A weapon equipped: the glow it comes out of.
   'std.weapon.summon', 'std.weapon.summon.opponent',
+  // A card played: the lines over ours, the red glow of the opponent's back.
+  'std.hand.out', 'std.hand.out.weapon', 'std.hand.out.location', 'std.hand.out.hero',
+  'std.hidden.out', 'std.hidden.out.weapon', 'std.hidden.out.hero',
 ]);
 
 /**
