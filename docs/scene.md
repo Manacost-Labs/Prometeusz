@@ -462,7 +462,9 @@ ported from R5's prototype (`research-particles.md` §3) with the format's types
 | `fx/curves.ts` | MinMaxCurve / MinMaxGradient as Unity evaluates them (Hermite keys, stepped keys as `"Infinity"`), prepared into typed arrays |
 | `fx/emit.ts` | births: bursts and rate on the 1/60 s grid, rate over distance along a moving emitter, the emitter shapes (a mesh emitter's triangles by area), start values; scaling modes (hierarchy, the node's own scale for `local`, the shape only for `shape`); randoms from a hash of (seed, system, particle, channel) |
 | `fx/simulate.ts` | motion of one particle from its birth on the grid: gravity, force, velocity over lifetime (orbit too), the speed limit (dampen per 1/30 s), drag, noise (a smooth hash noise, not Unity's curl), rotation, collisions with planes that move; a cache per particle (forward continues it, a jump back restarts it) |
-| `fx/world.ts` | an effect prepared (`EffectDef`: its runs, the systems drawn, the LOD ones), an instance (`EffectInstance`: every birth of a run, sub-emitters at their parents' death or along their way; a looping system with `prewarm` born one loop early, P4n), the instanced batches (one per effect and system) and the frame's attribute writing |
+| `fx/def.ts` | an effect prepared (`EffectDef`: its runs, the systems drawn, the LOD ones; `NOT_SEEN`, `SEEN_AS`) |
+| `fx/instance.ts` | an instance (`EffectInstance`: every birth of a run, sub-emitters at their parents' death or along their way; a looping system with `prewarm` born one loop early, P4n) |
+| `fx/world.ts` | the instanced batches (one per effect and system) and the frame's attribute writing |
 | `fx/materials.ts` | one shader program for all systems (render mode, blending rule and colour rule are uniforms and blend state); colour = texture x tint x `mul` x vertex colour, the material's Unity blend factors, premultiplied and multiply shaders, add-multiply (the alpha darkens only as much as the colour is bright: допущение), card debris lit |
 | `fx/track.ts` | the lane `fx` of a step and the frame's effects (`playingAt`) |
 | `fx/stars.ts` | the stars of the end of round (mesh renderers of the prefab) as one-particle systems riding their path |
@@ -536,7 +538,7 @@ x1). The divine shield's break is drawn at 0.73 of its size (`SHIELD_FIT`): the 
 data at the actor's scale give 1.37x the recording's broken ring (87 -> 100 -> 102 px over 15.833-15.900 s); QA K3a
 found the same 1.4x in R5's prototype on the same data. The cause is not found (the impact flare needs its size over
 lifetime multiplier as written; without it the flare is 17 px where the recording has 100-150). Systems drawn otherwise
-than their data (`SEEN_AS`, `fx/world.ts`, P4i): a knocked-out hero's sparks a fifth as many and pale yellow (880.3-881.0:
+than their data (`SEEN_AS`, `fx/def.ts`, P4i): a knocked-out hero's sparks a fifth as many and pale yellow (880.3-881.0:
 about a dozen pale dots against 50-100 orange `GenFX_ManaMotes1`); a hero's hit flash of 5-14, deadly or not
 (`hero.impact`'s `FX_Flare1_new`), 1.3x its size and a frame early (`FLASH_LEAD`, `fx/track.ts`): the recording's
 white core is ≈250-400 x 270-400 px for three frames from the hit's (231.95, 545.57, 879.75: 16-26 thousand white px
