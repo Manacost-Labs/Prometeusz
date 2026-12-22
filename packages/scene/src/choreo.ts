@@ -3,6 +3,7 @@ import { ease, type Ease } from './easing.ts';
 import { roundSurvivors, swapRows, transfer } from './duos.ts';
 import { FRIENDLY_PLAY, HERO_HIT_LIFT, HERO_STOP, MINION_STOP, OPPOSING_HERO, type Vec3 } from './layout.ts';
 import type { Mark } from './marks.ts';
+import { finishAttack, fitSlides, flipUpgrade, keyed, playOut, PLAY_OUT, slideOf, summons, TILE_POP } from './moves.ts';
 import { NUM_PROPS, STEP_PROPS, type GlobalProp, type NumProp, type Obj, type SceneState, type StepProp } from './model.ts';
 import { choreoScreens } from './screens/choreo.ts';
 import { KEYS, roleOf } from './screens/objects.ts';
@@ -21,10 +22,12 @@ export type Lane =
   // A hero knocked out at the combat's end: hidden as its crater opens.
   | 'crater'
   // The copies of a triple flying together and the golden card coming out of them.
-  | 'triple';
+  | 'triple'
+  // Rows and the hand rearranging (`moves.ts` `SLIDE`).
+  | 'slide';
 
 /** Lanes that do not lengthen their step; the lane `carry` holds what the step before handed over. */
-const LINGER: ReadonlySet<Lane> = new Set(['damage', 'shield', 'tail', 'carry']);
+const LINGER: ReadonlySet<Lane> = new Set(['damage', 'shield', 'tail', 'carry', 'slide']);
 
 export type Val = number | string | boolean;
 
@@ -208,6 +211,8 @@ interface Times {
   lead: number;
   /** A combat end knocked a hero out: the table stays while its debris fly (`VIDEO.heroKnockedOut`). */
   knocked: boolean;
+  /** A minion played from the hand lands: the step's numbers and buffs wait for it. */
+  land: number;
   /** The finisher the combat ends with, once it is timed. */
   strike?: Strike & { readonly start: number };
 }
@@ -216,15 +221,7 @@ function center(o: Obj): Vec3 {
   return [o.x, o.y, o.z];
 }
 
-/** A clip's keys [ms, value...] as linear tracks of `prop` from `start` (column `col` of the keys, scaled by `k`). */
-export function keyed(b: Builder, key: string, prop: Num, start: number, keys: readonly (readonly number[])[], col: number, lane: Lane, k = 1): void {
-  keys.forEach((row, i) => {
-    const prev = keys[i - 1];
-    if (!prev) return;
-    const t0 = prev[0] ?? 0, t1 = row[0] ?? 0;
-    if (t1 > t0) b.add(key, prop, start + t0, t1 - t0, (prev[col] ?? 0) * k, (row[col] ?? 0) * k, 'linear', lane);
-  });
-}
+export { keyed, summons } from './moves.ts';
 
 /**
  * The attack: a minion waits for its birth state after the rise, is back in its slot 40 ms after the impact and
@@ -278,8 +275,7 @@ export function attack(b: Builder, attacker: string, defender: string, hero: boo
   } else {
     b.add(attacker, 'x', impact, VIDEO.attackReturn, hitX, home[0], 'outQuad', 'main');
     b.add(attacker, 'z', impact, VIDEO.attackReturn, hitZ, home[2], 'outQuad', 'main');
-    b.add(attacker, 'lift', impact, CLIENT.finishAttack, 0.3007, 0, 'inOutQuad', 'main');
-    b.add(attacker, 'pop', impact, CLIENT.finishAttack, grow, 0, 'inOutQuad', 'main');
+    finishAttack(b, attacker, impact, a.scale, lift, grow);
   }
   // A hit minion that lives plays `AllyAttack_IMPACT_Hit`: it bounces twice, grows and rocks. A hero has no such clip
   // (1153-1172), a divine shield takes the hit without it (881-893), a minion the hit kills stands (1061-1092; QA P4f Q1).
@@ -377,40 +373,6 @@ function deaths(b: Builder, start: number, dead: readonly string[]): number {
   return start + VIDEO.vanish;
 }
 
-/** The height and the lead a summoned minion starts from (`AllyInPlaySpawn` at 0 s, local units of the row). */
-const SPAWN_FROM = { lift: 3.205, hang: 3.057, low: 0.702, z: 0.502 } as const;
-
-/**
- * New minions of a row land in their slot as `AllyInPlaySpawn` moves and turns them, unseen while they hang and showing
- * late in their drop (`VIDEO.summonShows`; whole as they land in 987), with the glow of
- * `Card_Play_Ally_Spawn_Minion`. The summon spell (`Actor_Summon_In`) holds the step `hold` ms.
- */
-export function summons(b: Builder, start: number, keys: readonly string[], hold: number): number {
-  if (keys.length === 0) return start;
-  const fall = start + CLIENT.spawnHang;
-  const low = fall + CLIENT.spawnDrop;
-  const land = CLIENT.spawn - CLIENT.spawnHang - CLIENT.spawnDrop;
-  for (const key of keys) {
-    const z = b.after(key) as Obj;
-    // The clip moves the actor in its row's space (scale 0.92).
-    const k = z.scale;
-    b.add(key, 'alpha', start, 0, 0, 0, 'step', 'summon');
-    b.add(key, 'alpha', start + VIDEO.summonShows, CLIENT.spawn - VIDEO.summonShows, 0, 1, 'linear', 'summon');
-    b.add(key, 'lift', start, CLIENT.spawnHang, SPAWN_FROM.lift * k, SPAWN_FROM.hang * k, 'linear', 'summon');
-    b.add(key, 'lift', fall, CLIENT.spawnDrop, SPAWN_FROM.hang * k, SPAWN_FROM.low * k, 'inQuad', 'summon');
-    b.add(key, 'lift', low, land, SPAWN_FROM.low * k, 0, 'linear', 'summon');
-    b.add(key, 'z', start, CLIENT.spawn, z.z + SPAWN_FROM.z * k, z.z, 'inQuad', 'summon');
-    keyed(b, key, 'tilt', start, CLIENT.spawnTurn, 1, 'summon');
-    keyed(b, key, 'roll', start, CLIENT.spawnTurn, 2, 'summon');
-    b.add(key, 'summon', start, CLIENT.summonGlowIn, 0, 1, 'linear', 'summon');
-    // The glow's fade may outlast the spell: it does not hold the step (played on, the next step takes it over).
-    b.add(key, 'summon', start + CLIENT.summonGlowIn, CLIENT.summonGlowOut, 1, 0, 'linear', 'tail');
-    // The spell holds the step until it finishes: the minion stands in its slot meanwhile.
-    b.add(key, 'lift', start + CLIENT.spawn, Math.max(hold - CLIENT.spawn, 0), 0, 0, 'step', 'summon');
-  }
-  return start + hold;
-}
-
 /** Hand, row or offer cards that are new in the next scene (a step-specific animation may have taken them). */
 function newKeys(b: Builder, kinds: ReadonlySet<string>, side?: string): string[] {
   return Object.values(b.next.objects)
@@ -488,6 +450,8 @@ function choreoTavern(b: Builder, step: BgStep, kind: StepKind, t: Times, visibl
       break;
     case 'Buy': {
       if (actor && b.before(actor) && b.after(actor)) {
+        // A frozen one breaks out of its ice as it leaves the row.
+        if (b.before(actor)?.frozen && !b.after(actor)?.frozen) b.add(actor, 'frozen', 0, 0, true, false, 'step', 'main');
         b.travel(actor, 0, PART.buyFlight, 'inOutQuad', 'main', ['x', 'y', 'z', 'scale', 'rot']);
         // The bought minion flies as its card (recording 34.4 s), not as the minion it was in Bob's row.
         b.add(actor, 'kind', 0, 0, (b.before(actor) as Obj).kind, (b.after(actor) as Obj).kind, 'step', 'main');
@@ -513,15 +477,16 @@ function choreoTavern(b: Builder, step: BgStep, kind: StepKind, t: Times, visibl
       const a = actor ? b.before(actor) : undefined;
       const z = actor ? b.after(actor) : undefined;
       if (actor && a && z) {
-        // Hand -> slot: fly above the slot, turn into the minion, land on the table.
-        b.add(actor, 'x', 0, PART.playFlight, a.x, z.x, 'outQuad', 'main');
-        b.add(actor, 'z', 0, PART.playFlight, a.z, z.z, 'outQuad', 'main');
-        b.add(actor, 'y', 0, PART.playFlight, a.y, z.y, 'outQuad', 'main');
-        b.add(actor, 'lift', 0, PART.playFlight, 0, 1, 'outQuad', 'main');
-        b.add(actor, 'lift', PART.playFlight, PART.playLand, 1, 0, 'inQuad', 'main');
-        b.add(actor, 'rot', 0, PART.playFlight, a.rot, z.rot, 'outQuad', 'main');
-        b.add(actor, 'scale', 0, PART.playFlight, a.scale, z.scale, 'outQuad', 'main');
-        b.add(actor, 'kind', PART.playFlight, 0, a.kind, z.kind, 'step', 'main');
+        // Hand -> slot: over the slot, up, down as the minion (`PLAY_OUT`).
+        for (const p of ['x', 'z', 'y', 'rot', 'scale'] as const) b.add(actor, p, 0, PART.playFlight, a[p], z[p], 'outQuad', 'main');
+        if (z.kind === 'minion') {
+          playOut(b, actor, a, z);
+          t.land = PLAY_OUT.land;
+        } else {
+          b.add(actor, 'lift', 0, PART.playFlight, 0, 1, 'outQuad', 'main');
+          b.add(actor, 'lift', PART.playFlight, PART.playLand, 1, 0, 'inQuad', 'main');
+          b.add(actor, 'kind', PART.playFlight, 0, a.kind, z.kind, 'step', 'main');
+        }
       } else if (actor && !a && z) {
         handOver(b, actor, (o) => o.kind === 'hand', PART.playFlight, KIND_MS.Play);
       } else if (actor && a && !z) {
@@ -532,8 +497,8 @@ function choreoTavern(b: Builder, step: BgStep, kind: StepKind, t: Times, visibl
         b.add(actor, 'alpha', PART.playFlight, PART.playLand, 1, 0, 'linear', 'main');
       }
       if (target && target !== actor) {
-        b.bump(target, 'flash', PART.playImpact, PART.flash, 1, 'impact');
-        t.impact = PART.playImpact;
+        t.impact = Math.max(PART.playImpact, t.land);
+        b.bump(target, 'flash', t.impact, PART.flash, 1, 'impact');
       }
       break;
     }
@@ -545,7 +510,7 @@ function choreoTavern(b: Builder, step: BgStep, kind: StepKind, t: Times, visibl
       break;
     }
     case 'Upgrade': {
-      b.bump('btn:upgrade', 'pop', 0, PART.flash, 0.6, 'flash');
+      flipUpgrade(b);
       const half = KIND_MS.Upgrade / 2;
       if (b.before('bob') && b.after('bob')) {
         b.add('bob', 'tier', half, 0, (b.before('bob') as Obj).tier, (b.after('bob') as Obj).tier, 'step', 'main');
@@ -590,7 +555,6 @@ function choreoTavern(b: Builder, step: BgStep, kind: StepKind, t: Times, visibl
     case 'Trigger': {
       if (actor) {
         b.bump(actor, 'flash', 0, PART.flash, 1, 'flash');
-        b.bump(actor, 'pop', 0, PART.flash, 0.5, 'flash');
       }
       t.impact = PART.flash;
       break;
@@ -660,7 +624,6 @@ function choreoCombat(b: Builder, step: BgStep, kind: StepKind, t: Times, heroHi
     case 'Trigger': {
       if (actor) {
         b.bump(actor, 'flash', 0, PART.flash, 1, 'flash');
-        b.bump(actor, 'pop', 0, PART.flash, 0.5, 'flash');
       }
       t.impact = PART.flash;
       break;
@@ -849,7 +812,7 @@ export function choreograph(prev: SceneState, step: BgStep, next: SceneState, ct
       b.carried.add(tr);
     }
   }
-  const times: Times = { impact: null, shift: 0, enter: 0, lead: 0, knocked: false };
+  const times: Times = { impact: null, shift: 0, enter: 0, lead: 0, knocked: false, land: 0 };
   if (step.frame.cards.some(c => c.side === 'P') || ctx.before?.frame.cards.some(c => c.side === 'P')) {
     swapRows(b);
   }
@@ -866,7 +829,7 @@ export function choreograph(prev: SceneState, step: BgStep, next: SceneState, ct
   // Damage numbers and popped shields from the impact (or the action's end). A freeze the table turns after holds its
   // wipe to its end (the turn would cut it at +549: QA P4l; the tail plays on in a later tavern step anyway).
   const wipe = kind === 'Freeze' && ctx.turnsNext === true && freezes(b) ? VIDEO.freezeWipe - PAUSE : 0;
-  const own = Math.max(ownLength(step, heroAttack, heroHitBefore, times.lead, times.knocked), wipe);
+  const own = Math.max(ownLength(step, heroAttack, heroHitBefore, times.lead, times.knocked), wipe, times.land);
   // A new turn and the start of combat carry the clean-up of the step before (healed copies, the hero's damage
   // already shown at the combat's end): their numbers switch when the table changes, without splats or pulses.
   const quiet = kind === 'TurnStart' || kind === 'CombatStart';
@@ -911,14 +874,25 @@ export function choreograph(prev: SceneState, step: BgStep, next: SceneState, ct
 
   // Neighbours close up after deaths (and open a slot for a summon), or move with the step's action.
   const shiftAt = dead.length > 0 ? afterDeath : summoned.length > 0 ? summonStart : times.shift;
+  // The rows and the hand take the client's time (`SLIDE`); the step waits for the first `PART.shift` of it (82 % of the
+  // way), the rest goes on into the next step of a combat, or is done by the end of a tavern step (`fitSlides`).
+  let held = 0;
   for (const [key, a] of Object.entries(prev.objects)) {
     const z = next.objects[key];
     if (!z) continue;
-    const lane: Lane = a.kind === 'leader' ? 'leaders' : 'shift';
-    const at = a.kind === 'leader' ? 0 : shiftAt;
-    const dur = a.kind === 'leader' ? PART.leaders : PART.shift;
+    const leader = a.kind === 'leader';
+    const slide = slideOf(z);
     for (const p of ['x', 'y', 'z', 'scale', 'rot'] as const) {
-      if (a[p] !== z[p] && !b.has(key, p)) b.add(key, p, at, dur, a[p], z[p], 'outExpo', lane);
+      if (a[p] === z[p] || b.has(key, p)) continue;
+      if (leader) {
+        const pop = p === 'x' && a.z === z.z;
+        b.add(key, p, 0, pop ? TILE_POP : PART.leaders, a[p], z[p], pop ? 'linear' : 'outExpo', 'leaders');
+      } else if (slide === null) b.add(key, p, shiftAt, PART.shift, a[p], z[p], 'outExpo', 'shift');
+      else {
+        const on = [...b.carried].filter((tr) => tr.key === key && tr.prop === p).sort((u, v) => u.start - v.start);
+        b.add(key, p, shiftAt, slide, on.length > 0 ? evaluate(on, shiftAt) : a[p], z[p], 'outExpo', 'slide');
+        held = shiftAt + PART.shift;
+      }
     }
   }
 
@@ -948,7 +922,8 @@ export function choreograph(prev: SceneState, step: BgStep, next: SceneState, ct
       // After the object's own bumps (a trigger's source is often the buffed card itself).
       const own = b.tracks.filter((tr) => tr.key === key && (tr.prop === 'pop' || tr.prop === 'flash'));
       const at = own.reduce((m, tr) => Math.max(m, tr.start + tr.dur), pulseAt);
-      b.bump(key, 'pop', at, PART.pulse, 0.6, 'pulse');
+      // The card itself does not jump at a buff (`effect:buff` moves nothing), only as it turns golden.
+      if (gilded) b.bump(key, 'pop', at, PART.pulse, 0.6, 'pulse');
       b.bump(key, 'flash', at, PART.pulse, 0.7, 'pulse');
     }
   }
@@ -962,7 +937,10 @@ export function choreograph(prev: SceneState, step: BgStep, next: SceneState, ct
     }
   }
   for (const o of Object.values(next.objects)) {
-    if (!(o.key in prev.objects) && !b.has(o.key, 'alpha')) b.enter(o.key, times.enter, PART.appear, 0, 'appear');
+    if (o.key in prev.objects || b.has(o.key, 'alpha')) continue;
+    // A leaderboard tile is revealed whole (`actor:leaderboard.tile`: its root hidden until Reveal).
+    if (o.kind === 'leader') b.add(o.key, 'alpha', times.enter, 0, 0, 1, 'step', 'appear');
+    else b.enter(o.key, times.enter, PART.appear, 0, 'appear');
   }
   for (const p of ['board', 'phase', 'gold', 'maxGold', 'tier', 'place', 'glow'] as const) {
     if (!b.has('', p)) b.global(p, p === 'board' || p === 'phase' ? 0 : pulseAt, 'stat');
@@ -971,7 +949,11 @@ export function choreograph(prev: SceneState, step: BgStep, next: SceneState, ct
   if (!b.has('', 'crater')) b.global('crater', b.tracks.find((tr) => tr.key === '' && tr.prop === 'board')?.start ?? 0, 'board');
 
   // A step that only does its own action lasts exactly its table time (AC10).
-  const { tracks, duration, carry } = settle(b, own);
+  const settled = settle(b, Math.max(own, held));
+  const { duration } = settled;
+  const takenOver = step.frame.phase === 'Combat' || kind === 'CombatEnd';
+  const tracks = takenOver ? settled.tracks : fitSlides(settled.tracks, duration);
+  const carry = settled.carry;
   return { kind, prev, next, tracks, impact: times.impact, duration, carry, ...(times.strike && { strike: times.strike }) };
 }
 

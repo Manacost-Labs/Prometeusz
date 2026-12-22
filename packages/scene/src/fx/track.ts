@@ -9,10 +9,12 @@ import { boardTurnAt, sceneAt, type Timeline } from '../choreo.ts';
 import { OPPOSING_PLAY } from '../layout.ts';
 import { roundSurvivors } from '../duos.ts';
 import type { Obj, SceneState } from '../model.ts';
+import { PLAY_OUT } from '../moves.ts';
 import { CLIENT, KIND_MS, PART, STARS_FSM, VIDEO } from '../timings.ts';
 import { KEYS, roleOf } from '../screens/objects.ts';
 import { DEITY_FLIP, SCREEN_MS } from '../screens/timings.ts';
 import { hashOf, STEP, type Motion, type Vec3 } from './emit.ts';
+import { stateEvents } from './states.ts';
 import type { MotionOf, Place } from './world.ts';
 
 export interface FxEvent {
@@ -348,7 +350,10 @@ function build(tl: Timeline, step: BgStep, index: number, times: FxTimes): FxEve
   if (kind === 'Play' && actor) {
     const z = next.objects[actor];
     const a = prev.objects[actor];
-    if (z?.kind === 'minion' && (!a || a.kind === 'hand')) add(z.golden ? 'summon.premium' : 'summon', actor, PART.playFlight, placeOf(z), { warp: landing(PART.playLand) });
+    if (z?.kind === 'minion' && (!a || a.kind === 'hand')) {
+      const [at, land] = a ? [PLAY_OUT.drop, PLAY_OUT.land - PLAY_OUT.drop] : [PART.playFlight, PART.playLand];
+      add(z.golden ? 'summon.premium' : 'summon', actor, at, placeOf(z), { warp: landing(land) });
+    }
   }
   // Bob's new row has no particles: the recording shows the offers land on the bare table, with neither motes nor dust
   // (refresh 659.3-660.5 s, turn start 20.0-21.6 s; QA K3b m16).
@@ -356,7 +361,7 @@ function build(tl: Timeline, step: BgStep, index: number, times: FxTimes): FxEve
   // Buffs, a taunt or windfury gained.
   const pulsed = new Set<string>();
   for (const tr of tl.tracks) {
-    if (tr.lane !== 'pulse' || tr.prop !== 'pop' || pulsed.has(tr.key)) continue;
+    if (tr.lane !== 'pulse' || (tr.prop !== 'pop' && tr.prop !== 'flash') || pulsed.has(tr.key)) continue;
     const o = next.objects[tr.key];
     if (o?.kind !== 'minion') continue;
     pulsed.add(tr.key);
@@ -371,6 +376,8 @@ function build(tl: Timeline, step: BgStep, index: number, times: FxTimes): FxEve
     if (z.taunt && !a.taunt) add('taunt', key, when('taunt'), placeOf(z));
     if (z.windfury && !a.windfury) add('windfury.burst', key, when('windfury'), placeOf(z));
   }
+
+  stateEvents(tl, step, { add, place: placeOf, path: (key, start) => pathOf(tl, key, start) });
 
   // Triggers flash their source.
   if (kind === 'Trigger' && actor) {
@@ -512,10 +519,15 @@ export interface FxSteps {
 
 /**
  * Effects that stay where their card landed (a summon's dust, a reborn's glow): their tail in a later step ends once
- * the card has moved or gone by then, as the game's hangs on its actor (QA K3b m15).
+ * the card has moved or gone by then, as the game's hangs on its actor (QA K3b m15). So does the arrow of a triple.
  */
 function staysWithCard(event: FxEvent): boolean {
-  return event.key !== '' && (event.effect.startsWith('summon') || event.effect === 'reborn');
+  return event.key !== '' && (event.effect.startsWith('summon') || event.effect === 'reborn' || event.effect === 'triple.last');
+}
+
+/** The mist of a frozen card, gone with its ice in a later step. */
+function thawed(steps: FxSteps, step: number, event: FxEvent): boolean {
+  return event.effect === 'frozen' && event.run === undefined && steps.object(step, event.key)?.frozen === false;
 }
 
 /** The card of `key` stands at the end of step `step` where step `i` left it. */
@@ -546,6 +558,7 @@ export function playingAt(
       if (event.board !== board) continue;
       if (event.until !== undefined && offset >= event.until) continue;
       if (i < step && staysWithCard(event) && !stillThere(steps, i, step, event.key)) continue;
+      if (i < step && thawed(steps, step, event)) continue;
       const since = (offset - event.start) / 1000;
       if (since < 0) continue;
       const te = event.warp ? event.warp(since) : since;

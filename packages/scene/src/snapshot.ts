@@ -138,6 +138,31 @@ function opponentOf(frame: BgFrame): string | undefined {
   return frame.cards.find((c) => c.side === 'O' && c.zone === 'PLAY' && c.type === 'HERO' && !c.dying)?.cardId;
 }
 
+/**
+ * Attacks by a windfury minion right after its own attack of the same combat (deaths, summons and triggers may stand
+ * between): the client's windfury reminder plays there (`fx/track.ts`). A mark on the replay's own steps, made with the
+ * contexts, because a step's effects see that step alone.
+ */
+const secondAttacks = new WeakSet<BgStep>();
+export function secondAttack(step: BgStep): boolean {
+  return secondAttacks.has(step);
+}
+
+function markSecondAttacks(steps: readonly BgStep[]): void {
+  let before: number | undefined;
+  for (const step of steps) {
+    const { frame } = step;
+    if (frame.kind === 'CombatStart' || frame.phase !== 'Combat') before = undefined;
+    if (frame.kind !== 'Attack') continue;
+    const id = frame.actor?.id;
+    if (id !== undefined && id === before && frame.actor?.windfury && frame.actor.type === 'MINION') {
+      secondAttacks.add(step);
+      // The pair is done: a third attack (the row came round to it again) is a first one.
+      before = undefined;
+    } else before = id;
+  }
+}
+
 /** Per step: the context its frame is drawn with. */
 export function frameContexts(
   steps: readonly BgStep[], cards?: CardBook, duos = false, minionTypes: readonly string[] = [], deity = false,
@@ -146,6 +171,7 @@ export function frameContexts(
   // A file with the Deity's sigil (P1c) draws the medallions by it, and so does a file that says it writes them (the
   // header's `deitySigils`, review P4l m1): there a lobby whose Deity has no sigil shows no medallion. An older file
   // without sigil lines cannot tell and goes by the header's Deity, as before.
+  markSecondAttacks(steps);
   const bySigil = sigilsWritten || sigils.some((list) => list.length > 0);
   const coming: (string | undefined)[] = [];
   let next: string | undefined;
