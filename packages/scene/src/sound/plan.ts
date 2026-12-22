@@ -1,6 +1,6 @@
 // The pack's sounds (docs/assets.md "Sounds": `sounds.json`) and what a cue plays from them. A pack without the
 // section, an event or a card it does not name, a clip it does not list: silence, never an error.
-import type { CardSoundKind, Cue } from './cues.ts';
+import { CUE_MERGE_MS, type CardSoundKind, type Cue, type Warp } from './cues.ts';
 
 /** One sound: a clip picked by weight, at `volume`, its pitch picked in `pitch`, `delay` s after its cue (x1). */
 export interface SoundDef {
@@ -19,9 +19,14 @@ export interface SoundIndex {
   readonly cards: Readonly<Record<string, Readonly<Record<string, Partial<Record<CardSoundKind, readonly SoundDef[]>>>>>>;
 }
 
-/** A clip to start: its file, `when` s after the step's start at its speed, its gain and playback rate. */
+/**
+ * A clip to start: its file, `when` s after the step's start at its speed, its gain and playback rate. `from`: when its
+ * event comes (its delay runs from there); `group`: the sound it is one of, whichever clip was picked.
+ */
 export interface PlannedSound {
   readonly file: string;
+  readonly group: string;
+  readonly from: number;
   readonly when: number;
   readonly gain: number;
   readonly rate: number;
@@ -104,23 +109,89 @@ export function pickClip(sound: SoundDef, r: number): string {
 }
 
 /**
- * The clips a step's cues start: `when` its cue's time plus the sound's delay, both at the playback speed (x2 plays
- * them twice as close); a clip the pack does not list is left out. `random` picks clips and pitches.
+ * What the pack leaves out of the client's effects (37.2, `fsm.json`): the pitch of `AudioPlayClipAction`
+ * (`m_Pitch`, dropped by the pipeline's reader), by event and clip name. A pack that names a pitch wins.
+ */
+const PITCH: Readonly<Record<string, Readonly<Record<string, number>>>> = {
+  'coins.buy': { mana_crystal_refresh: 1.2, CoinBag_Underlay_Play_2: 1.3 },
+  sell: { GadgetzanAuctioneer_card_spawn_coins_No_Delay: 1.1 },
+  'triple.merge': { BG_StarMissile_1: 0.9 },
+};
+
+/** The shield's glass breaks 0.6 s into its effect (`SHIELD_SHARDS`), which has no sound of its own there. */
+const EXTRA_DELAY: Readonly<Record<string, number>> = { 'divine.shield.pop': 0.6 };
+
+/**
+ * The client's own limits (s): `m_InstanceLimited`, one instance within `m_InstanceLimitedDuration`. What has none
+ * plays once within `CUE_MERGE_MS`: one clip twice at one moment is only twice as loud.
+ */
+const LIMIT_S: Readonly<Record<string, number>> = {
+  'divine.shield.pop': 0.2,
+  'hero.deity.action': 0.2,
+  'hero.deity.birth': 0.2,
+  'std.location.death': 0.2,
+  'std.location.summon': 0.1,
+  'std.location.summon.opponent': 0.1,
+  'triple.spawn': 0.3,
+};
+
+function pitchOf(sound: SoundDef, clip: string, event: string | null): readonly [number, number] {
+  if (sound.pitch) return sound.pitch;
+  // A clip's id is its name and a hash (`Coin_Missile_Sound.1f2e3d4c`).
+  const own = event === null ? undefined : PITCH[event]?.[clip.replace(/\.[^.]*$/, '')];
+  return own === undefined ? [1, 1] : [own, own];
+}
+
+/** The real time (s) at which an effect drawn on `warp` reaches its own time `t`: the first moment it is there. */
+export function unwarp(warp: Warp, t: number): number {
+  if (warp(0) >= t) return 0;
+  let low = 0, high = t;
+  if (warp(high) < t) return t;
+  for (let i = 0; i < 40; i++) {
+    const mid = (low + high) / 2;
+    if (warp(mid) < t) low = mid;
+    else high = mid;
+  }
+  return high;
+}
+
+/**
+ * The clips a step's cues start: `when` its cue's time plus the sound's delay (on the effect's drawn clock), both at
+ * the playback speed (x2 plays them twice as close); a clip the pack does not list is left out, and so is a sound
+ * that has just played (`LIMIT_S`). `random` picks clips and pitches.
  */
 export function planCues(index: SoundIndex, cues: readonly Cue[], lang: string, speed: number, random: () => number = Math.random): PlannedSound[] {
-  const out: PlannedSound[] = [];
+  const all: { sound: PlannedSound; at: number; limit: number }[] = [];
   for (const cue of cues) {
+    const event = 'event' in cue ? cue.event : null;
+    const warp = 'event' in cue ? cue.warp : undefined;
     for (const sound of cueSounds(index, cue, lang)) {
-      const file = index.clips[pickClip(sound, random())];
+      const clip = pickClip(sound, random());
+      const file = index.clips[clip];
       if (!file || sound.volume <= 0) continue;
-      const [low, high] = sound.pitch ?? [1, 1];
-      out.push({
-        file,
-        when: Math.max(0, cue.at / 1000 + (sound.delay ?? 0)) / speed,
-        gain: sound.volume,
-        rate: low === high ? low : low + (high - low) * random(),
+      const own = (sound.delay ?? 0) + (event === null ? 0 : EXTRA_DELAY[event] ?? 0);
+      const at = Math.max(0, cue.at / 1000 + (warp ? unwarp(warp, own) : own));
+      const [low, high] = pitchOf(sound, clip, event);
+      all.push({
+        at,
+        limit: Math.max(CUE_MERGE_MS / 1000, event === null ? 0 : LIMIT_S[event] ?? 0),
+        sound: {
+          file,
+          group: sound.clips.join('|'),
+          from: Math.max(0, cue.at / 1000) / speed,
+          when: at / speed,
+          gain: sound.volume,
+          rate: low === high ? low : low + (high - low) * random(),
+        },
       });
     }
   }
-  return out.sort((a, b) => a.when - b.when);
+  all.sort((a, b) => a.at - b.at);
+  const last = new Map<string, number>();
+  return all.filter(({ sound, at, limit }) => {
+    const before = last.get(sound.group);
+    if (before !== undefined && at - before < limit) return false;
+    last.set(sound.group, at);
+    return true;
+  }).map((p) => p.sound);
 }

@@ -3,8 +3,8 @@ import type { BgStep } from '@hearthpulse/hpr';
 import { fxEvents } from '../src/fx/track.ts';
 import { StepScenes } from '../src/scene.ts';
 import { SoundGate, stepCues, type Cue, type StepFacts } from '../src/sound/cues.ts';
-import { LATE_S, MAX_VOICES, SceneSound, webAudioOut, type AudioOut, type Voice } from '../src/sound/mixer.ts';
-import { cueSounds, pickClip, planCues, readSoundIndex, soundsFile, type SoundIndex } from '../src/sound/plan.ts';
+import { LATE_S, MAX_SAME, MAX_VOICES, SceneSound, webAudioOut, type AudioOut, type Voice } from '../src/sound/mixer.ts';
+import { cueSounds, pickClip, planCues, readSoundIndex, soundsFile, unwarp, type SoundIndex } from '../src/sound/plan.ts';
 import { synthetic } from './fixtures.ts';
 
 // The scene's sound (docs/scene.md "Sound"): which cues a step plays, what they play from the pack's sounds.json, and
@@ -44,10 +44,28 @@ describe('stepCues', () => {
     expect(events(stepCues(facts({ kind: 'CombatStart' })))).toEqual(['combat.start@0']);
     expect(events(stepCues(facts({ kind: 'Refresh' })))).toEqual(['refresh@0']);
     expect(events(stepCues(facts({ kind: 'HeroPower' })))).toEqual(['hero.power@0']);
-    expect(events(stepCues(facts({ mode: 'cn', kind: 'TurnStart', side: 'L' })))).toEqual(['std.turn.start@0', 'std.mana@0']);
-    expect(events(stepCues(facts({ mode: 'cn', kind: 'TurnStart', side: 'O' })))).toEqual([]);
-    expect(events(stepCues(facts({ mode: 'cn', kind: 'End' })))).toEqual(['std.turn.end@0']);
+    expect(events(stepCues(facts({ mode: 'cn', kind: 'TurnStart', side: 'L' })))).toEqual(['std.turn.start@0', 'std.turn.end@325', 'std.mana@325']);
     expect(events(stepCues(facts({ kind: 'Move' })))).toEqual([]);
+  });
+
+  it('turns the end-turn button over at every change of turn, not at the end of the game (fidelity row 76)', () => {
+    const cn = (o: Partial<StepFacts>): string[] => events(stepCues(facts({ mode: 'cn', kind: 'TurnStart', ...o })));
+    expect(cn({ side: 'O' })).toEqual(['std.turn.end@325']);
+    expect(cn({ side: 'O', flips: false })).toEqual([]); // the opponent begins the game: the button is theirs already
+    expect(cn({ kind: 'End' })).toEqual([]);
+  });
+
+  it('hears a refresh once: with its row when that is an effect, else by the step', () => {
+    const row = [0, 60].map((start, i) => ({ effect: 'refresh.in', start, key: `c${String(i)}` }));
+    expect(events(stepCues(facts({ kind: 'Refresh', fx: row })))).toEqual(['refresh.in@0', 'refresh.in@60']);
+    expect(events(stepCues(facts({ kind: 'Refresh' })))).toEqual(['refresh@0']);
+  });
+
+  it('launches the hero that ends a combat, but not over its finisher', () => {
+    const hit = { effect: 'hero.impact.large', start: 1270, key: 'c2' };
+    expect(events(stepCues(facts({ kind: 'CombatEnd', fx: [hit] })))).toEqual(['hero.attack@1000', 'hero.impact.large@1270']);
+    expect(events(stepCues(facts({ kind: 'CombatEnd', fx: [hit, { effect: 'finisher.X', start: 0, key: 'c1' }] })))).toEqual(['finisher.X@0', 'hero.impact.large@1270']);
+    expect(events(stepCues(facts({ kind: 'CombatEnd' })))).toEqual([]);
   });
 
   it('plays one sound once within a few ms (the frost on a row)', () => {
@@ -128,24 +146,75 @@ describe('sounds.json', () => {
   it('plans at the playback speed and skips what the pack lacks', () => {
     const cues: Cue[] = [{ at: 1000, event: 'attack' }, { at: 0, event: 'gone' }, { at: 0, event: 'unknown' }];
     expect(planCues(index, cues, 'en', 1, () => 0)).toEqual([
-      { file: 'sounds/a.ogg', when: 1, gain: 0.5, rate: 1 },
-      { file: 'sounds/b.ogg', when: 1.4, gain: 1, rate: 1 },
+      { file: 'sounds/a.ogg', group: 'a', from: 1, when: 1, gain: 0.5, rate: 1 },
+      { file: 'sounds/b.ogg', group: 'b', from: 1, when: 1.4, gain: 1, rate: 1 },
     ]);
     expect(planCues(index, cues, 'en', 2, () => 0).map((p) => p.when)).toEqual([0.5, 0.7]);
     expect(planCues(index, [{ at: 0, event: 'pick' }], 'en', 1, () => 0.5)[0]?.rate).toBeCloseTo(1);
   });
 });
 
-/** An output on a clock the test moves; every started clip is kept. */
-function fakeOut(): AudioOut & { t: number; started: { file: string; at: number }[]; stopped: number; closed: boolean; volume: number; isRunning: boolean } {
+describe('planCues on the client’s data', () => {
+  const def = (clip: string, delay = 0): object => ({ clips: [`${clip}.0a1b2c3d`], volume: 1, delay });
+  const index = readSoundIndex({
+    clips: Object.fromEntries(['drop', 'BG_StarMissile_1', 'glass', 'row', 'cast'].map((c) => [`${c}.0a1b2c3d`, { file: `${c}.ogg` }])),
+    events: {
+      summon: [def('drop', 0.983)], 'end.round.hero': [def('drop', 1.9), def('glass', 2.4)], refresh: [def('row', 0.3), def('drop', 1.1)],
+      'refresh.in': [def('row'), def('drop', 0.8)], 'triple.merge': [def('BG_StarMissile_1', 0.35)], 'divine.shield.pop': [def('glass')],
+      'std.hand.summon': [def('cast')], 'std.hand.summon.hero': [def('cast')],
+    },
+  });
+  const times = (f: Partial<StepFacts>, speed = 1): number[] =>
+    planCues(index, stepCues(facts(f)), 'en', speed, () => 0).map((p) => Math.round(p.when * 1000));
+  const fx = (effect: string, start = 0, key = 'c1'): { effect: string; start: number; key: string } => ({ effect, start, key });
+
+  it('drops a minion as it is drawn landing, not when the slower effect of the client would', () => {
+    expect(times({ kind: 'Trigger', fx: [fx('summon', 100)] })).toEqual([583]);
+    const actor = { cardId: 'X', key: 'c1', hero: false };
+    expect(times({ kind: 'Play', actor, fx: [fx('summon', 350)] })).toEqual([550]);
+    expect(times({ mode: 'cn', kind: 'Play', actor, fx: [fx('summon', 420)] })).toEqual([920]);
+    expect(times({ kind: 'Trigger', fx: [fx('summon', 100)] }, 2)).toEqual([292]);
+    expect(times({ kind: 'Trigger', fx: [{ ...fx('summon'), warp: (t) => t * 4 }] })).toEqual([246]); // the scene's own clock wins
+  });
+
+  it('follows the stars’ cut hover, the refreshed row and the shield that breaks 0.6 s in', () => {
+    expect(times({ kind: 'CombatEnd', fx: [fx('end.round.hero')] })).toEqual([950, 1450]);
+    expect(times({ kind: 'Refresh' })).toEqual([0, 270]);
+    expect(times({ kind: 'Refresh', fx: [fx('refresh.in')] })).toEqual([0, 270]);
+    expect(times({ kind: 'Attack', fx: [fx('divine.shield.pop', 1000)] })).toEqual([1600]);
+  });
+
+  it('keeps the client’s limits and one clip of two events of one moment', () => {
+    expect(times({ fx: [fx('divine.shield.pop', 0), fx('divine.shield.pop', 150, 'c2'), fx('divine.shield.pop', 250, 'c3')] })).toEqual([600, 850]);
+    expect(times({ fx: [fx('std.hand.summon'), fx('std.hand.summon.hero', 0, 'c2')] })).toEqual([0]);
+  });
+
+  it('gives the pitch the pack lost, and leaves one it names', () => {
+    const cue: Cue[] = [{ at: 0, event: 'triple.merge' }];
+    expect(planCues(index, cue, 'en', 1, () => 0)[0]?.rate).toBe(0.9);
+    const named = readSoundIndex({ clips: { a: { file: 'a.ogg' } }, events: { 'triple.merge': [{ clips: ['a'], volume: 1, pitch: [0.8, 0.8] }] } });
+    expect(planCues(named, cue, 'en', 1, () => 0)[0]?.rate).toBe(0.8);
+  });
+
+  it('finds when a cut clock is there first', () => {
+    expect(unwarp((t) => (t < 1 ? t : t + 2), 2)).toBeCloseTo(1);
+    expect(unwarp((t) => t + 1, 0.5)).toBe(0);
+    expect(unwarp((t) => t / 2, 1)).toBe(1);
+  });
+});
+
+/** An output on a clock the test moves; every started clip is kept, 1 s long, with the time it was stopped at. */
+function fakeOut(): AudioOut & { t: number; started: { file: string; at: number }[]; stops: (number | null)[]; readonly stopped: number; closed: boolean; volume: number; isRunning: boolean } {
   const out = {
-    t: 0, started: [] as { file: string; at: number }[], stopped: 0, closed: false, volume: -1, isRunning: true,
+    t: 0, started: [] as { file: string; at: number }[], stops: [] as (number | null)[], closed: false, volume: -1, isRunning: true,
+    get stopped() { return out.stops.filter((x) => x !== null).length; },
     now: () => out.t,
     running: () => out.isRunning,
     load: (file: string) => Promise.resolve(file.includes('missing') ? null : file),
     start(buffer: unknown, at: number): Voice {
-      out.started.push({ file: buffer as string, at });
-      return { at, onEnd: null, stop: () => { out.stopped++; } };
+      const i = out.started.push({ file: buffer as string, at }) - 1;
+      out.stops.push(null);
+      return { at, end: at + 1, onEnd: null, stop: (when = out.t) => { out.stops[i] = Math.min(out.stops[i] ?? Infinity, when); } };
     },
     setVolume: (v: number) => { out.volume = v; },
     resume: () => undefined,
@@ -257,9 +326,67 @@ describe('SceneSound', () => {
     expect(out.started).toEqual([]);
   });
 
-  it('schedules nothing while the page’s audio waits for a gesture, and caps the voices', async () => {
-    const many: Cue[] = Array.from({ length: MAX_VOICES + 5 }, (_, k) => ({ at: k * 100, event: 'attack' }));
-    const { s, out } = sound({ 1: attack, 2: many });
+  it('lets what the step before began come after it, and drops its events that did not', async () => {
+    const { s, out } = sound({ 1: [{ at: 0, event: 'attack' }, { at: 300, event: 'pick' }], 2: [] });
+    s.setVolume(1);
+    await flush();
+    s.shown(0, false, 1);
+    s.shown(1, true, 1);
+    await flush();
+    out.t = 0.2;
+    s.shown(2, true, 1);
+    // a at 0, a (`pick`) at 0.3 whose event had not come, b at 0.4 of the event at 0.
+    expect(out.started.map((x, i) => [x.at, out.stops[i]])).toEqual([[0, null], [0.3, 0.2], [0.4, null]]);
+    s.shown(7, false, 1); // a seek silences the tail too
+    expect(out.stops).toEqual([0.2, 0.2, 0.2]);
+  });
+
+  it('gives the oldest up for the newest: at most so many of one sound, and of all', async () => {
+    const names = Array.from({ length: MAX_VOICES + 4 }, (_, k) => `s${String(k)}`);
+    const index = readSoundIndex({
+      clips: Object.fromEntries(names.map((n) => [n, { file: `${n}.ogg` }])),
+      events: Object.fromEntries(names.map((n) => [n, [{ clips: [n], volume: 1 }]])),
+    });
+    const { s, out } = sound({
+      1: Array.from({ length: MAX_SAME + 2 }, (_, k) => ({ at: k * 100, event: 's0' })),
+      2: names.map((event, k) => ({ at: k * 10, event })),
+    }, index);
+    s.setVolume(1);
+    await flush();
+    s.shown(0, false, 1);
+    s.shown(1, true, 1);
+    await flush();
+    expect(out.stops.map((x) => (x === null ? null : Math.round(x * 10)))).toEqual([3, 4, null, null, null]);
+    out.t = 10;
+    s.shown(2, true, 1);
+    await flush();
+    const at = 10;
+    const cut = out.stops.slice(5);
+    expect(cut.filter((x) => x !== null)).toHaveLength(4);
+    expect(cut.slice(0, 4).map((x) => Math.round(((x ?? 0) - at) * 1000))).toEqual([160, 170, 180, 190]);
+  });
+
+  it('plays the picks it loaded ahead', async () => {
+    const { out } = sound({});
+    const load = vi.spyOn(out, 'load');
+    let r = 0;
+    const s = new SceneSound({
+      cuesOf: () => [{ at: 0, event: 'pick' }], stepCount: 3, lang: 'en',
+      loadIndex: () => Promise.resolve(readSoundIndex(INDEX)), makeOut: () => out, random: () => (r = (r + 0.4) % 1),
+    });
+    s.setVolume(1);
+    await flush();
+    s.shown(0, false, 1);
+    s.shown(1, true, 1);
+    await flush();
+    const ahead = load.mock.calls[1]?.[0];
+    s.shown(2, true, 1);
+    await flush();
+    expect(out.started[1]?.file).toBe(ahead);
+  });
+
+  it('schedules nothing while the page’s audio waits for a gesture', async () => {
+    const { s, out } = sound({ 1: attack, 2: attack });
     s.setVolume(1);
     await flush();
     out.isRunning = false;
@@ -270,7 +397,7 @@ describe('SceneSound', () => {
     out.isRunning = true;
     s.shown(2, true, 1);
     await flush();
-    expect(out.started).toHaveLength(MAX_VOICES);
+    expect(out.started).toHaveLength(2);
   });
 
   it('goes quiet when muted and lets go of the output when disposed', async () => {
@@ -294,10 +421,13 @@ describe('webAudioOut', () => {
   it("a gesture resumes audio that waits for one or that iOS interrupted; not audio that runs or is closed", () => {
     let state = 'suspended';
     const resume = vi.fn(() => Promise.resolve());
+    const node = (): object => ({ gain: {}, connect: (to: unknown) => to });
     vi.stubGlobal('AudioContext', class {
       get state(): string { return state; }
       readonly destination = {};
-      createGain(): unknown { return { connect: () => undefined }; }
+      createGain(): unknown { return node(); }
+      createWaveShaper(): unknown { return node(); }
+      createDynamicsCompressor(): unknown { return { ...node(), threshold: {}, knee: {}, ratio: {}, attack: {}, release: {} }; }
       resume = resume;
     });
     const out = webAudioOut(() => null, () => Promise.resolve(new ArrayBuffer(0)));
