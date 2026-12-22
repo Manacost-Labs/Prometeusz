@@ -127,6 +127,8 @@ export const SCENES: readonly GoldenScene[] = [
   { name: 'std-lock-shuts', replay: 'standard-objects', step: 7, kind: 'TurnStart', from: 6, t: 350, screen: 'wide' },
   { name: 'std-location-ajar', replay: 'standard-objects', step: 6, kind: 'TurnStart', screen: 'wide' },
   { name: 'std-empty-deck', replay: 'standard-objects', step: 8, kind: 'TurnStart', t: 250, screen: 'wide' },
+  // What the fidelity list left for last: a secret set off by a hero power.
+  { name: 'std-secret-by-power', replay: 'standard-rest', step: 2, kind: 'HeroPower', t: 700, screen: 'laptop' },
   { name: 'std-phone-upright', replay: 'standard', step: 16, kind: 'HeroPower', screen: 'upright' },
   // Wild
   { name: 'wild-secret-sheathed', replay: 'wild', step: 2, kind: 'Play', screen: 'laptop' },

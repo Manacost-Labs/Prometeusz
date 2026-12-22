@@ -11,6 +11,7 @@ import * as standard from './replays/standard.ts';
 import * as standardEvents from './replays/standard-events.ts';
 import * as standardHand from './replays/standard-hand.ts';
 import * as standardObjects from './replays/standard-objects.ts';
+import * as standardRest from './replays/standard-rest.ts';
 
 interface Game { summary: object; events: readonly string[] }
 
@@ -39,6 +40,8 @@ export const REPLAYS = {
   'standard-hand': () => file('constructed', standardHand),
   /** The table's own objects: crystals and locks, the end turn button, a resting location, an empty deck. */
   'standard-objects': () => file('constructed', standardObjects),
+  /** A secret set off by a hero power, blows on a hero by the standard game's thresholds. */
+  'standard-rest': () => file('constructed', standardRest),
   'standard-fatigue': () => file('constructed', fatigueTwice),
   /** Standard, ours to win: the mulligan with the Coin, overkill of a hero (packages/hpr's fixture). */
   'standard-win': () => fixture('synthetic-constructed'),
