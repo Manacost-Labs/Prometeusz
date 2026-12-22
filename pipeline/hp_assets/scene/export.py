@@ -90,6 +90,9 @@ READ_BEHAVIOURS = {
     # the Death Knight's rune banner on the hand card: its slot sets (one, two, three runes), each slot's runes and
     # each rune's material per rune type (`m_runeAssetTable`, `MATERIAL_REFERENCES`)
     "CardRuneBanner", "RuneSlotVisual", "Rune",
+    # what shakes the camera (its amount and curve; a clip event or an FSM's InvokeMethod calls StartShake) and the
+    # minions (a clip event calls ShakeAllMinions...), and a card burning (the clip on its quad)
+    "CameraShaker", "MinionShake", "CardBurn",
 }
 # Behaviours whose material references go into the pool (`{"material": id}`) instead of a label: the scene draws them.
 # HighlightState: the outline material of each actor state; the attacker in Battlegrounds combat wears state 47,

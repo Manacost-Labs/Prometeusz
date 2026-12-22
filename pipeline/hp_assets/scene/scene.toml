@@ -29,6 +29,7 @@ bones = ["PlayerLeaderboardManager", "EndTurnButton", "ManaCounter_Friendly", "M
 attack = [
   { prefab = "AttackSpellController_Battlegrounds_Minion" },
   { prefab = "AttackSpellController_Battlegrounds_Hero" },
+  { prefab = "AttackSpellController" },  # the standard game's: its impacts are hero.impact.small, "", .large, .mega
 ]
 
 [boards.tavern]
@@ -497,6 +498,11 @@ prefab = "CardColorSwitcher"
 [rarity_gems]
 materials = { COMMON = "Card_Inhand_RarityGem_Common", RARE = "Card_Inhand_RarityGem_Rare", EPIC = "Card_Inhand_RarityGem_Epic", LEGENDARY = "Card_Inhand_RarityGem_Legendary" }
 
+# Materials the code or an FSM puts on a part, which no exported part wears (scene.json `namedMaterials`: key -> pool
+# material). death.portrait: effects.death's FSM puts it on the portrait of a dying minion, with the card's picture in it.
+[materials]
+"death.portrait" = "GenFX_Card_InPlay-AllyPortrait_Death"
+
 # P2l: the default card back (scene.json `cardBack`; CARD_BACK 0 Classic: the replay does not say which back a player
 # had). The prefab has no meshes: its CardBack fields name the material (m_CardBackMaterial, a pool material) and the
 # texture the code puts on the deck (DeckStates), the hidden cards and the mulligan's backs; 397 more backs in the
@@ -588,7 +594,8 @@ names = ["AllyInPlay_ReadyAttack", "AllyInPlay_FinishAttack", "AllyAttack_IMPACT
          "HeroAttack_Attack_Opponent", "HeroAttack_Idle_Friendly", "GameStart_HeroSocketIn_player",
          "GameStart_HeroSocketIn_opponent",  # the hero's way from the middle into its socket at the start (P2g)
          "AllyInPlaySpawnReverse", "AllyInHandDeathFast",  # actor clips summon.out and hand.summon.out play
-         "HeroPower_SuperFlip"]  # the game mode button's flip of button.summon
+         "HeroPower_SuperFlip",  # the game mode button's flip of button.summon
+         "AllyInPlaySpawn_Med"]  # the fall of a medium or large minion (summon.medium, summon.large)
 
 # Particle effects (`scene/particles.json`, docs/assets.md "Particles"; numbers in research-particles.md of the task,
 # R5). Part fields as above, and: play (the FSM state or global event the effect starts at, t = 0; default: the
@@ -1208,3 +1215,52 @@ branch = { "BirthState" = "Mage" }
 variants = { "hunter" = { "BirthState" = "Hunter" }, "paladin" = { "BirthState" = "Paladin" }, "rogue" = { "BirthState" = "Rogue" } }
 stop = "Death"
 why = "the doors shut over a locked secret (Birth), and open (Death); the variants are the glow's colour by class, the default Mage's"
+
+# Coming and going (docs/fidelity.md 19, 20, 39, 40, 42, 90)
+
+[spells."minion.shake"]
+prefab = "MinionShakeAnimator"
+why = "how a minion shakes when ShakeAllMinions... or ShakeMinionsAction shakes the table (fidelity 1, 2): its stand-in mesh is not drawn; the state Minion Shake Blend Tree picks a clip by posx, posy: the direction, of length 0.1 small, 0.5 medium, 1 large. The curves are of the node Card_Play_Ally"
+
+[effects."summon.medium"]
+prefab = "Card_Play_Ally_SummonIn_Medium_PM"
+why = "a medium minion comes in (table 24): the actor's clip AllyInPlaySpawn_Med, the ring, the dust, and the camera shakes (CameraShaker) at 0.35 s. The ring and the dust belong to the landing (their clip lights up at 0.367 s), though the FSM as read shows them when BIRTH's longest clip ends. Which minions are medium or large the code decides"
+
+[effects."summon.large"]
+prefab = "Card_Play_Ally_SummonIn_Large_PM"
+why = "a large minion (table 25): the same clip, cracks in the table (FSM variable Cracks fades them over 2.5 s) and a glow"
+
+[effects."summon.medium.premium"]
+prefab = "Card_Play_Ally_SummonIn_Medium_Premium"
+why = "table 54"
+
+[effects."summon.large.premium"]
+prefab = "Card_Play_Ally_SummonIn_Large_Premium"
+why = "table 55"
+
+[effects."std.hand.out.spell"]
+prefab = "Card_Hand_Coin_SummonOut"
+why = "a spell leaves the hand (hand.spell type 1; 161 in Battlegrounds): it glows for 0.5 s, rises, disappears in red motes"
+
+[effects."std.hand.burn"]
+prefab = "Card_Hand_Ally_Burn"
+why = "a card burns (60): no FSM, the code (CardBurn) plays the clip m_BurnCardAnim on BurnCardQuad and the embers"
+
+[effects."std.hand.burn.spell"]
+prefab = "Card_Hand_Ability_Burn"
+
+[effects."std.hand.burn.weapon"]
+prefab = "Card_Hand_Weapon_Burn"
+
+[effects."std.hand.burn.location"]
+prefab = "Card_Hand_Location_Burn"
+
+[effects."std.hand.full"]
+prefab = "Card_Hand_Ally_HandFull"
+why = "a card drawn into a full hand (77): the same fire by an FSM, which also fades the card out; a location has the minion's"
+
+[effects."std.hand.full.spell"]
+prefab = "Card_Hand_Ability_HandFull"
+
+[effects."std.hand.full.weapon"]
+prefab = "Card_Hand_Weapon_HandFull"

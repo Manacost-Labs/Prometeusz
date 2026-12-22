@@ -172,9 +172,10 @@ def check_standard(check, scene: dict, ids: dict) -> None:
         for texture in pooled_textures(fields):
             if texture not in ids["texture"]:
                 check.fail(f"scene.cardBack: texture {texture!r} has no file")
-    for rarity, material in (scene.get("rarityGems") or {}).items():
-        if material not in ids["material"]:
-            check.fail(f"scene.rarityGems.{rarity}: material {material!r} is not in scene.materials")
+    for table in ("rarityGems", "namedMaterials"):
+        for key, material in (scene.get(table) or {}).items():
+            if material not in ids["material"]:
+                check.fail(f"scene.{table}.{key}: material {material!r} is not in scene.materials")
     for key, rows in (scene.get("spellTables") or {}).items():
         if not rows or not all(isinstance(r.get("type"), int) and r.get("prefab") for r in rows):
             check.fail(f"scene.spellTables.{key}: empty or a row without type and prefab")

@@ -1323,10 +1323,22 @@ just the effect). Sizes are the new textures and meshes, before compression.
 | A locked secret (228) | `spells` and `effects` `std.secret.locked`; variants `hunter`, `paladin`, `rogue`, the default is the Mage's | |
 
 | Legendary minions and spells of Battlegrounds (5, 115) | `cards.json` `elite` | 0.01 |
+| A medium or large minion coming in: 24, 25, premium 54, 55 | `effects`: `summon.medium`, `summon.large`, `summon.medium.premium`, `summon.large.premium`; `clips.named.AllyInPlaySpawn_Med` (0.367 s, the fall of all four) | 0.37 with the rows below |
+| A spell leaving the hand (1; 161 in Battlegrounds), a card burnt (60), a card drawn into a full hand (77) | `effects`: `std.hand.out.spell`; `std.hand.burn`, `.spell`, `.weapon`, `.location`; `std.hand.full`, `.spell`, `.weapon` (a location has the minion's) | |
+| The grey dissolve of a dying minion | `scene.json` `namedMaterials."death.portrait"`: the material `effects.death` puts on the portrait, with the card's picture in it | |
+| Attack impacts of the standard game | `layout.json` `attack.AttackSpellController`: damage 0–2 `hero.impact.small`, 3–5 `hero.impact`, 6–7 `hero.impact.large`, 8+ `hero.impact.mega` | 0 |
+| Camera shake | the `CameraShaker` entry in `behaviours` of an effect (`impact*`, `hero.impact*`, `summon.medium`, `summon.large`...): `m_Amount` (units, xyz) times `m_IntensityCurve` over its time. `StartShake` starts it: a clip event (`AllyAttack_WorldImpact_AnimEvents`) or the FSM's `InvokeMethod` with its `delay` | 0 |
+| Minion shake (`ShakeAllMinions...`, `ShakeMinionsAction`) | `spells."minion.shake"`: its controller's state `Minion Shake Blend Tree` has `blend`: `params` (`posx`, `posy`) and `clips` with each clip's place `at`: the direction by its axis, the strength by its length (0.1 small, 0.5 medium, 1 large) | 0.03 |
 
 What stands while the tag holds and what only flashes is in the FSMs: the bolt of `trigger` and `avenge`, `RallyModel`,
 the weapon's badges, the gems, `aura`, `titan`, `dark.gift`, `rush`'s motes and the magnetic lightning stand; `charge`,
 `trigger`'s, `rally`'s and the weapon badges' FX_StarBurst flash once.
+
+How long the clip `CardBurnUpFire` on `BurnCardQuad` goes in `std.hand.burn*` is the client's code (`CardBurn`): the effect has
+no FSM, its entry in `behaviours` names the clip and the quad.
+
+Not in the client's data: `Card_HeroWeapon_InPlay_Destruction` (the `Animation` of `Card_Play_Weapon_Death` names clips
+that are null references: the game does not move the pieces either), and the rule that picks a medium or a large minion.
 
 ### Not exported
 

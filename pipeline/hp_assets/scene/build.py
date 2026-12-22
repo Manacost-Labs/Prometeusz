@@ -408,12 +408,19 @@ class SceneBuilder:
 
     def rarity_gems(self) -> dict[str, str]:
         """P2l: rarity -> pool material of the rarity gem (`[rarity_gems]`, by material name)."""
+        return self.materials(self.spec.get("rarity_gems", {}).get("materials", {}), "rarity gem")
+
+    def named_materials(self) -> dict[str, str]:
+        """Key -> pool material of `[materials]`: those the code or an FSM puts on a part, which no part wears."""
+        return self.materials(self.spec.get("materials", {}), "materials")
+
+    def materials(self, names: dict[str, str], what: str) -> dict[str, str]:
         result = {}
-        for rarity, name in self.spec.get("rarity_gems", {}).get("materials", {}).items():
+        for key, name in names.items():
             rows = self.index.by_name.get(("Material", name))
             if not rows:
-                raise MissingObject(f"material {name} (rarity gem {rarity}) is not in the object index")
-            result[rarity] = self.pool.material(self.unity.get(rows[0].bundle, rows[0].path_id))
+                raise MissingObject(f"material {name} ({what} {key}) is not in the object index")
+            result[key] = self.pool.material(self.unity.get(rows[0].bundle, rows[0].path_id))
         return result
 
     def card_back(self) -> dict:
@@ -503,7 +510,7 @@ def build_scene(client, root: Path, cache: Path, jobs: int = 4, spec_file: Path 
     layout = layout_source.layout_json(builder, spec["layout"], client.build, log)
     spell_table = builder.spell_table()
     spell_tables, card_frames, card_back = builder.spell_tables(), builder.frame_textures(), builder.card_back()
-    rarity_gems = builder.rarity_gems()
+    rarity_gems, named_materials = builder.rarity_gems(), builder.named_materials()
     named = builder.named_clips()
     particles = particles_json(builder, named)  # after the named clips: an FSM step lasts as long as its clip
     link_instances([boards, actors, spells], particles["effects"])
@@ -521,6 +528,7 @@ def build_scene(client, root: Path, cache: Path, jobs: int = 4, spec_file: Path 
         "cardFrames": card_frames,  # P2l
         "cardBack": card_back,  # P2l
         "rarityGems": rarity_gems,  # P2l
+        "namedMaterials": named_materials,
         "unresolved": sorted(unity.unresolved),
         **builder.pool.section(),
     }

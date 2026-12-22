@@ -47,6 +47,7 @@ def scene_and_ids():
                                 "m_CardBackTexture": {"texture": "t.back"}}},
         "spellTables": {"hand.minion": [{"type": 1, "prefab": "Card_Hand_Ally_SummonOut"}]},
         "rarityGems": {"COMMON": "m.card", "LEGENDARY": "m.back"},
+        "namedMaterials": {"death.portrait": "m.card"},
     }
     ids = {"texture": {"t.neutral", "t.mage", "t.mage2", "t.warlock", "t.back"}, "material": {"m.card", "m.back"},
            "materialTextures": {"m.card": {"t.warlock"}, "m.back": {"t.back"}}}
@@ -69,6 +70,7 @@ def test_the_standard_keys_pass_when_they_name_what_the_pool_holds():
     (lambda s: s["cardBack"]["fields"].update(m_CardBackTexture={"texture": "t.gone"}), "texture 't.gone' has no file"),
     (lambda s: s["spellTables"].update({"hero": []}), "spellTables.hero: empty"),
     (lambda s: s["rarityGems"].update(EPIC="m.gone"), "rarityGems.EPIC: material 'm.gone'"),
+    (lambda s: s["namedMaterials"].update(glow="m.gone"), "namedMaterials.glow: material 'm.gone'"),
 ])
 def test_the_standard_keys_fail_on_what_the_pool_does_not_back(change, problem):
     scene, ids = scene_and_ids()
