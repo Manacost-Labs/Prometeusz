@@ -10,6 +10,7 @@ import { haloTexture } from '../render/halo.ts';
 import type { Part } from '../render/kit.ts';
 import { setMainTexture, type ActorFx, type SceneMaterial } from '../render/materials.ts';
 import type { HeroFrame } from '../render/portraits.ts';
+import { numLook, STAT_LOOK, type NumLook } from '../render/num-look.ts';
 import { TONES } from '../render/numbers.ts';
 import { eulerQuat, sample } from './clips.ts';
 import type { CornerPose, CornerRig, Face, PlaceKit, ScreenKit, SignKit } from './kit.ts';
@@ -245,10 +246,10 @@ class ArmorDigits {
   private readonly ctx: ActorContext;
   private readonly em: number;
 
-  constructor(ctx: ActorContext, fx: ActorFx, at: THREE.Matrix4 | null, em: number) {
+  constructor(ctx: ActorContext, fx: ActorFx, at: THREE.Matrix4 | null, em: number, look: NumLook) {
     this.ctx = ctx;
     this.em = em;
-    this.mesh = new THREE.Mesh(this.geo, ctx.digits.material(this.color, fx.fade, true));
+    this.mesh = new THREE.Mesh(this.geo, ctx.digits.material(this.color, fx.fade, true, 0, look));
     this.mesh.matrixAutoUpdate = false;
     const m = new THREE.Matrix4().makeRotationX(Math.PI / 2);
     if (at) {
@@ -294,7 +295,7 @@ class ProgressDigits {
 
   constructor(ctx: ActorContext, at: THREE.Matrix4 | null) {
     this.ctx = ctx;
-    this.mesh = new THREE.Mesh(this.geo, ctx.digits.material(this.color, this.fade, true));
+    this.mesh = new THREE.Mesh(this.geo, ctx.digits.material(this.color, this.fade, true, 0, numLook(ctx.kit.section, 'hero.deity', '/ProgressText')));
     this.mesh.matrixAutoUpdate = false;
     this.at = new THREE.Matrix4().makeRotationX(Math.PI / 2);
     if (at) {
@@ -604,7 +605,7 @@ export class ScreenActor extends Actor {
         armorWords.set(this.ctx, TEXT.armor(o.armor), o.armor > 0);
         const digits = armorWords.has ? 0 : o.armor;
         if (digits > 0 && !number) {
-          number = new ArmorDigits(this.ctx, this.fx, middle, 0.62);
+          number = new ArmorDigits(this.ctx, this.fx, middle, 0.62, numLook(this.ctx.kit.section, 'hero.armor', '/ArmorText'));
           this.body.add(number.mesh);
         }
         number?.set(digits);
@@ -668,7 +669,7 @@ export class ScreenActor extends Actor {
         armorWords.set(this.ctx, armorKey, o.armor > 0);
         const armorShown = armorWords.has ? 0 : o.armor;
         if (armorShown > 0 && !armorDigits) {
-          armorDigits = new ArmorDigits(this.ctx, this.fx, middle, 0.62);
+          armorDigits = new ArmorDigits(this.ctx, this.fx, middle, 0.62, numLook(this.ctx.kit.section, 'hero.armor', '/ArmorText'));
           this.body.add(armorDigits.mesh);
         }
         armorDigits?.set(armorShown);
@@ -677,7 +678,7 @@ export class ScreenActor extends Actor {
         healthWords.set(this.ctx, healthKey, true);
         const healthShown = healthWords.has ? 0 : health;
         if (healthShown > 0 && !healthDigits) {
-          healthDigits = new ArmorDigits(this.ctx, this.fx, k.healthText, 0.5);
+          healthDigits = new ArmorDigits(this.ctx, this.fx, k.healthText, 0.5, STAT_LOOK);
           this.body.add(healthDigits.mesh);
         }
         healthDigits?.set(healthShown);

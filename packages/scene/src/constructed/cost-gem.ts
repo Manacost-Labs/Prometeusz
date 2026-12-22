@@ -5,6 +5,7 @@ import { CARD_W, Num, partMeshes, type ActorContext, type RenderGem } from '../r
 import type { Part, Template } from '../render/kit.ts';
 import { actorFx, type ActorFx, type SceneMaterial } from '../render/materials.ts';
 import { LAYER } from '../render/order.ts';
+import { numLook } from '../render/num-look.ts';
 import type { TONES } from '../render/numbers.ts';
 import type { SceneView } from '../render/view.ts';
 import type { CardCost } from '../hit.ts';
@@ -154,7 +155,8 @@ export class CostGem {
     this.mesh.renderOrder = LAYER.handGem;
     this.unit = unitGem(part);
     // A digit of the atlas is 51 px high on a line of `lineHeight`.
-    this.num = new Num(ctx.digits, fx.fade, ctx.digits.font.lineHeight / 51, new THREE.Matrix4().makeTranslation(0, TALL, 0), { fit: 0.96 / DIGIT });
+    this.num = new Num(ctx.digits, fx.fade, ctx.digits.font.lineHeight / 51, new THREE.Matrix4().makeTranslation(0, TALL, 0), 
+      { fit: 0.96 / DIGIT, look: numLook(ctx.kit.section, 'std.hand.minion', '/CostUberText') });
     this.num.mesh.renderOrder = LAYER.handNumber;
     this.digits.add(this.num.mesh);
     this.group.add(this.mesh, this.digits);

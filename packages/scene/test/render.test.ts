@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
+import { STAT_LOOK } from '../src/render/num-look.ts';
 import { outline } from '../src/hit.ts';
 import type { Mark } from '../src/marks.ts';
 import type { Obj } from '../src/model.ts';
@@ -303,7 +304,7 @@ describe("a splat of the scene section: its prefab root and its number's UberTex
   const text = new THREE.Matrix4().compose(new THREE.Vector3(0.065, 0.016, -0.181),
     new THREE.Quaternion(0.701323, -0.090252, 0.090252, 0.701323), new THREE.Vector3(1.027, 1.027, 1.027));
   const root = (s: number): THREE.Matrix4 => new THREE.Matrix4().compose(new THREE.Vector3(-0.077, 0.36, 0.26), new THREE.Quaternion(), new THREE.Vector3(s, s, s));
-  const label = { at: text, em: 70 * 7.79 * 0.001, box: [1, 1] as const, fit: true };
+  const label = { at: text, em: 70 * 7.79 * 0.001, box: [1, 1] as const, fit: true, look: STAT_LOOK };
   const withSplats = (hero: boolean): ActorContext => {
     const ctx = context();
     ctx.kit.templates.splat = { parts: [star], anchors: {}, root: root(1), label };

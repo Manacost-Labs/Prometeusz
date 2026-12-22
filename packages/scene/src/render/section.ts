@@ -4,6 +4,7 @@
 // their prefab root, frames attach under the actor's node with an offset, a spell takes the idle pose its FSM's birth
 // state tweens to.
 import * as THREE from 'three';
+import { lookOf } from './num-look.ts';
 import type { Kit, Part, Template, TemplateName, UberLabel } from './kit.ts';
 import { inPack } from '../pack.ts';
 import { meshGeometry } from './buffers.ts';
@@ -406,7 +407,7 @@ function uberLabel(inst: SecInstance, end = ''): UberLabel | null {
   if (!f || !at) return null;
   return {
     at, em: num('m_FontSize', 0) * num('m_CharacterSize', 0) * UBER_EM,
-    box: [num('m_Width', Infinity), num('m_Height', Infinity)], fit: num('m_ResizeToFit', 0) === 1,
+    box: [num('m_Width', Infinity), num('m_Height', Infinity)], fit: num('m_ResizeToFit', 0) === 1, look: lookOf(f),
   };
 }
 

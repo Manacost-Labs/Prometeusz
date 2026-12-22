@@ -135,7 +135,7 @@ export class MinionDetails extends Pieces {
     const turning = o.tauntTurn < 1;
     const plain = this.version(o, o.taunt, 'taunt', 'tauntGolden');
     const hidden = this.version(o, o.taunt && o.stealth, 'tauntStealth', 'tauntStealthGolden');
-    const shield = o.stealth && this.host.template(hidden) ? hidden : plain;
+    const shield = o.taunt && o.stealth && this.host.template(hidden) ? hidden : plain;
     if (shield !== hidden) this.show(hidden, false);
     if (shield !== plain) this.show(plain, false);
     const t = played(o.tauntTurn, o.taunt ? DETAIL_MS.taunt.on : DETAIL_MS.taunt.off);

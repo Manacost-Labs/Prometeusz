@@ -781,22 +781,32 @@ async function loadCards(pack: Pick<PackInfo, 'base' | 'cardsFile'>): Promise<Ca
 async function loadDigits(pack: PackInfo, loader: THREE.TextureLoader, lang: Lang): Promise<Digits> {
   const numbers = pack.numbersByLang[lang] ?? pack.numbers;
   if (!numbers) return canvasDigits();
-  const png = numbers.png;
+  const { outline } = numbers;
+  const [own, sharp] = await Promise.all([loadAtlas(numbers, loader), outline ? loadAtlas(outline, loader) : null]);
+  if (!own) {
+    sharp?.texture.dispose();
+    return canvasDigits();
+  }
+  return new Digits(own.font, own.texture, sharp && outline ? { ...sharp, spread: outline.spread } : null);
+}
+
+/** An atlas's descriptor and picture; null when either does not come. */
+async function loadAtlas(files: { fnt: string; png: string }, loader: THREE.TextureLoader): Promise<{ font: BmFont; texture: THREE.Texture } | null> {
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const picture = loader.loadAsync(png);
+  const picture = loader.loadAsync(files.png);
   try {
-    const [fnt, tex] = await Promise.all([
-      fetchText(numbers.fnt),
+    const [fnt, texture] = await Promise.all([
+      fetchText(files.fnt),
       Promise.race([picture, new Promise<never>((_, reject) => {
-        timer = setTimeout(() => { reject(new Error(`${png}: not loaded`)); }, HEADERS_MS + STALL_MS);
+        timer = setTimeout(() => { reject(new Error(`${files.png}: not loaded`)); }, HEADERS_MS + STALL_MS);
       })]),
     ]);
-    tex.colorSpace = THREE.NoColorSpace;
-    return new Digits(parseFnt(fnt), tex);
+    texture.colorSpace = THREE.NoColorSpace;
+    return { font: parseFnt(fnt), texture };
   } catch {
     // A picture that still arrives is not used.
     void picture.then((t) => { t.dispose(); }, () => undefined);
-    return canvasDigits();
+    return null;
   } finally {
     clearTimeout(timer);
   }
@@ -1178,7 +1188,7 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
     cardTextures.dispose();
     for (const t of fixed.all()) freeTexture(t);
     back?.dispose();
-    digits.texture.dispose();
+    digits.dispose();
     disposeKit(kit);
   };
   let view: SceneViewPart;

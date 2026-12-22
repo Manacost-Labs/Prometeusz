@@ -10,6 +10,7 @@ import type { Kit, Part, Template, TemplateName } from './kit.ts';
 import { actorFx, makeMaterial, setMainTexture, shared, type ActorFx, type SceneMaterial, type TexGetter } from './materials.ts';
 import { PALETTE } from '../palette.ts';
 import { LAYER } from './order.ts';
+import { numLook, type NumLook } from './num-look.ts';
 import { formatStat, plateMaterial, TONES, type Digits } from './numbers.ts';
 import { tileST, type HeroFrame, type TilePortrait } from './portraits.ts';
 import { VIDEO } from '../timings.ts';
@@ -162,11 +163,11 @@ export class Num {
    * `onTop`: over everything (damage numbers); `fit`: the widest the number may be. `pose`: drawn in the `UberText`'s
    * own plane, turn and scale (`at` whole), `em` one em of the font in its units (`Digits.layoutEm`); otherwise lying
    * on the table at `at`'s place, `em` a line of the atlas; `uber`: one em of the font in the units of `at` (its scale
-   * counts), still lying on the table.
+   * counts), still lying on the table. `look`: its outline, a gem's without it.
    */
   constructor(
     digits: Digits, fade: { value: number }, em: number, at: THREE.Matrix4 | null,
-    opts: { onTop?: boolean; fit?: number; pose?: boolean; uber?: boolean } = {},
+    opts: { onTop?: boolean; fit?: number; pose?: boolean; uber?: boolean; look?: NumLook } = {},
   ) {
     this.digits = digits;
     this.em = opts.uber ? digits.line(em) * (at ? scaleOf.setFromMatrixScale(at).x : 1) : em;
@@ -174,7 +175,7 @@ export class Num {
     this.pose = opts.pose === true && at !== null;
     this.onGem = !this.pose && opts.onTop !== true && Number.isFinite(this.fit);
     this.fade = fade;
-    this.mesh = new THREE.Mesh(this.geo, digits.material(this.color, fade, opts.onTop === true, this.pose ? 0 : NUM_LIFT));
+    this.mesh = new THREE.Mesh(this.geo, digits.material(this.color, fade, opts.onTop === true, this.pose ? 0 : NUM_LIFT, opts.look));
     this.mesh.matrixAutoUpdate = false;
     // UberText anchors stand the text plane up; ours lies on the table facing the camera (text +y to Unity +z, the
     // top of the screen); its depth is taken above the gem (`NUM_LIFT`).
@@ -366,8 +367,8 @@ export abstract class Actor {
     if (layout && !this.liveStats?.has(layout)) {
       const em = HAND_DIGIT_EM * layout.digit / RENDER_GEMS.plain.digit;
       (this.liveStats ??= new Map()).set(layout, [
-        this.gem('minion.attack', handGem(layout.attack, layout.height), em),
-        this.gem('minion.health', handGem(layout.health, layout.height), em),
+        this.gem('minion.attack', handGem(layout.attack, layout.height), em, 'AttackUberText'),
+        this.gem('minion.health', handGem(layout.health, layout.height), em, 'HealthUberText'),
       ]);
     }
     this.liveStats?.forEach((gems, current) => {
@@ -384,7 +385,7 @@ export abstract class Actor {
    * A hand card's live stat: the pack's gem with the number over the render's printed one. Hidden until the card's
    * stat is buffed or damaged (the render prints the base stats). Depth-tested, so a card above in the fan hides it.
    */
-  private gem(image: string, at: ReturnType<typeof handGem>, em: number): { mesh: THREE.Mesh | null; num: Num } {
+  private gem(image: string, at: ReturnType<typeof handGem>, em: number, text: string): { mesh: THREE.Mesh | null; num: Num } {
     const tex = this.ctx.image(image);
     let mesh: THREE.Mesh | null = null;
     if (tex) {
@@ -399,7 +400,8 @@ export abstract class Actor {
       this.body.add(mesh);
       this.owned.push(mat, geo);
     }
-    const num = new Num(this.ctx.digits, this.fx.fade, em, new THREE.Matrix4().makeTranslation(at.nx, 0.05, at.nz), { fit: HAND_GEM_FIT });
+    const num = new Num(this.ctx.digits, this.fx.fade, em, new THREE.Matrix4().makeTranslation(at.nx, 0.05, at.nz),
+      { fit: HAND_GEM_FIT, look: numLook(this.ctx.kit.section, 'hand.minion', `/${text}`) });
     num.mesh.renderOrder = LAYER.handNumber;
     this.body.add(num.mesh);
     this.owned.push(num);
@@ -419,7 +421,7 @@ export abstract class Actor {
       lightCoins(group.children);
       if (shift) for (const m of group.children) m.matrix.premultiply(shift);
       const at = shift ? shift.multiply(label.at) : label.at;
-      const num = new Num(this.ctx.digits, this.fx.fade, label.em, at, { fit: GEM_FIT, uber: true });
+      const num = new Num(this.ctx.digits, this.fx.fade, label.em, at, { fit: GEM_FIT, uber: true, look: label.look });
       this.body.add(num.mesh);
       this.owned.push(num);
       this.coin = { group, num };
@@ -499,7 +501,7 @@ export class Splat {
       this.scale.add(quad);
     }
     this.num = label
-      ? new Num(ctx.digits, fade, label.em, label.at, { onTop: true, pose: true, ...(label.fit ? { fit: label.box[0] } : {}) })
+      ? new Num(ctx.digits, fade, label.em, label.at, { onTop: true, pose: true, look: label.look, ...(label.fit ? { fit: label.box[0] } : {}) })
       : new Num(ctx.digits, fade, DIGIT_EM * 1.4, null, { onTop: true });
     this.scale.traverse((ob) => {
       if (ob instanceof THREE.Mesh) {
@@ -1042,7 +1044,7 @@ class HeroActor extends Actor {
       const shift = ctx.phone ? armorShift(ctx.kit.section, 'hero', true) : null;
       const text = placeArmor(this.armorIcon, shield.anchors.ArmorText, shift);
       this.shield = new ArmorShield(this.host(), this.armorIcon, shift);
-      this.armor = new Num(ctx.digits, this.fx.fade, ARMOR_EM, text, { fit: GEM_FIT, uber: true });
+      this.armor = new Num(ctx.digits, this.fx.fade, ARMOR_EM, text, { fit: GEM_FIT, uber: true, look: numLook(ctx.kit.section, 'hero.armor', '/ArmorText') });
     } else {
       // A pack without the shield: its armor image above the health gem (калибровать).
       this.shield = null;
@@ -1323,7 +1325,8 @@ class LeaderActor extends Actor {
     const circle = t?.anchors.Rank2Text?.clone().premultiply(SHARED);
     for (const n of team === 2 ? [] : [2, 3, 4]) {
       // The place number fills about 70 % of its circle (recording 9:23).
-      const num = new Num(ctx.digits, this.fx.fade, DIGIT_EM, (team === 1 ? circle : t?.anchors[`Rank${String(n)}Text`]) ?? null, { onTop: true });
+      const num = new Num(ctx.digits, this.fx.fade, DIGIT_EM, (team === 1 ? circle : t?.anchors[`Rank${String(n)}Text`]) ?? null,
+        { onTop: true, look: numLook(ctx.kit.section, 'leaderboard.tile', '/UberText') });
       this.body.add(num.mesh);
       this.owned.push(num);
       this.ranks.push([n, num]);

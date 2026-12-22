@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { parseReplay, type CnReplay } from '@hearthpulse/hpr';
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
+import { STAT_LOOK } from '../src/render/num-look.ts';
 import { sceneAt } from '../src/choreo.ts';
 import { clipFloat, LOCATION_CLIPS, locationClipAt, SECRET_FLASH_CLIP, STD_CLIP_INSTANCES, stdActor, stdClipInstances } from '../src/constructed/actors.ts';
 import { CN_MS } from '../src/constructed/choreo.ts';
@@ -115,7 +116,7 @@ describe('the clips at the change', () => {
   it('the "?" on a secret: at its text once born, none on a template without the text or an atlas without the glyph', () => {
     const tex = new THREE.Texture();
     const at = new THREE.Matrix4().makeTranslation(0.002, 0.1058, -0.01);
-    const label = { at, em: 0.3705, box: [0.5, 0.35] as const, fit: false };
+    const label = { at, em: 0.3705, box: [0.5, 0.35] as const, fit: false, look: STAT_LOOK };
     const draw = (chars: string, look: 'mage' | 'wanderer', o: Partial<Obj> = {}): THREE.Mesh | undefined => {
       const glyphs: BmFont['glyphs'] = new Map(Array.from(chars, (c) => [c, { x: 0, y: 0, w: 32, h: 48, xo: 0, yo: 0, adv: 32 }]));
       const ctx: ActorContext = {

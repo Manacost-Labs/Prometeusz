@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { ease } from '../easing.ts';
 import { Num } from '../render/actors.ts';
 import { LAYER } from '../render/order.ts';
+import { outlinePx, type NumLook } from '../render/num-look.ts';
 import { TONES, type Digits } from '../render/numbers.ts';
 import { UBER_EM } from '../render/section.ts';
 import { VIDEO } from '../timings.ts';
@@ -42,6 +43,8 @@ const LABEL_SCALE = 1.027027;
 /** `m_FontSize` 70 x `m_CharacterSize` 7.79; `m_Width` 1, `m_ResizeToFit`. */
 const LABEL_EM = 70 * 7.79 * UBER_EM;
 const LABEL_BOX = 1;
+/** `m_OutlineSize` 3.09, black. */
+const LABEL_LOOK: NumLook = { px: outlinePx(3.09, 70), color: [0, 0, 0] };
 
 /** The splat's mesh as an effect of one node: loaded, warmed and drawn with the other effects' meshes. */
 export function healEffect(key: string): NodeEffectData | null {
@@ -81,7 +84,7 @@ export function labelHeal(meshes: EffectMeshes, event: FxEvent, digits: Digits):
   });
   const at = new THREE.Matrix4().compose(
     new THREE.Vector3(...(SPLATS[event.effect] as HealSplat).label), LABEL_TURN, new THREE.Vector3().setScalar(LABEL_SCALE));
-  const num = new Num(digits, { value: 1 }, LABEL_EM, at, { onTop: true, pose: true, fit: LABEL_BOX });
+  const num = new Num(digits, { value: 1 }, LABEL_EM, at, { onTop: true, pose: true, fit: LABEL_BOX, look: LABEL_LOOK });
   num.set(`+${String(healOf(event))}`, TONES.plain, true);
   meshes.group.add(num.mesh);
   return num;

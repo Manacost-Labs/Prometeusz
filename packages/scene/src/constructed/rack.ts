@@ -6,6 +6,7 @@ import type { Obj } from '../model.ts';
 import { Actor, Num, partMeshes, type ActorContext } from '../render/actors.ts';
 import type { Part, Template } from '../render/kit.ts';
 import { actorFx, type ActorFx, type MatDef } from '../render/materials.ts';
+import { numLook } from '../render/num-look.ts';
 import { TONES } from '../render/numbers.ts';
 import { clipFloats, Rig, setFloat } from '../render/rig.ts';
 import { sample, type Clip } from '../screens/clips.ts';
@@ -139,7 +140,7 @@ export class StdManaActor extends Actor {
 
   constructor(ctx: ActorContext) {
     super('mana', ctx);
-    this.counter = new Num(ctx.digits, this.fx.fade, STD_EM.mana, new THREE.Matrix4(), { fit: 1.05, onTop: true, uber: true });
+    this.counter = new Num(ctx.digits, this.fx.fade, STD_EM.mana, new THREE.Matrix4(), { fit: 1.05, onTop: true, uber: true, look: numLook(ctx.kit.section, 'standard', '/ManaCounter_Friendly') });
     this.body.add(this.counter.mesh);
     this.owned.push(this.counter);
   }

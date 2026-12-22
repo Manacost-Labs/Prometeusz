@@ -3,6 +3,7 @@
 // Without the atlas the digits come from a canvas in the OFL fallback stack (design.md §Э3).
 import * as THREE from 'three';
 import { PALETTE } from '../palette.ts';
+import { STAT_LOOK, type NumLook } from './num-look.ts';
 
 export interface Glyph { x: number; y: number; w: number; h: number; xo: number; yo: number; adv: number }
 
@@ -66,25 +67,48 @@ const FRAG = /* glsl */ `
 uniform sampler2D map; uniform vec3 color; uniform float uFade; varying vec2 vUv;
 void main(){ vec4 t = texture2D(map, vUv); gl_FragColor = vec4(t.rgb * color, t.a * uFade); }`;
 
+// The atlas with the outline apart: red is the fill, green 1 on the glyph and 0 `spread` px from its edge. The outline of
+// `w` px is where green is above 1 - w / spread, `edge` here; it keeps its colour whatever the tone.
+const SHARP_FRAG = /* glsl */ `
+uniform sampler2D map; uniform vec3 color; uniform float uFade; uniform vec3 outline; uniform float edge; varying vec2 vUv;
+void main(){ vec4 t = texture2D(map, vUv); float soft = max(fwidth(t.g) * 0.7, 0.001);
+  float line = edge < 1.0 ? smoothstep(edge - soft, edge + soft, t.g) : 0.0;
+  gl_FragColor = vec4(mix(outline, color, t.r), max(line, t.r) * uFade); }`;
+
+/** The same glyphs with the outline apart (`fonts.numbers.outline`). */
+export interface SharpDigits { readonly font: BmFont; readonly texture: THREE.Texture; readonly spread: number }
+
 /** Glyph atlas plus the material digits are drawn with. */
 export class Digits {
   readonly font: BmFont;
+  /** The glyphs with 5 px of outline in the picture: what a pack without the other atlas is drawn with, and the page's panels. */
   readonly texture: THREE.Texture;
+  readonly sharp: SharpDigits | null;
 
-  constructor(font: BmFont, texture: THREE.Texture) {
+  constructor(font: BmFont, texture: THREE.Texture, sharp: SharpDigits | null = null) {
     this.font = font;
     this.texture = texture;
+    this.sharp = sharp && sharp.spread > 0 && [...font.glyphs.keys()].every((ch) => sharp.font.glyphs.has(ch)) ? sharp : null;
+  }
+
+  dispose(): void {
+    this.texture.dispose();
+    this.sharp?.texture.dispose();
   }
 
   /**
    * `onTop`: drawn over everything (damage numbers); otherwise depth-tested, so a card above hides it. `lift`: how far
-   * above its place the depth is taken, clear of the gem under the number.
+   * above its place the depth is taken, clear of the gem under the number. `look`: its outline, for the atlas that has it apart.
    */
-  material(color: { value: THREE.Color }, fade: { value: number }, onTop = false, lift = 0): THREE.ShaderMaterial {
+  material(color: { value: THREE.Color }, fade: { value: number }, onTop = false, lift = 0, look: NumLook = STAT_LOOK): THREE.ShaderMaterial {
+    const { sharp } = this;
     return new THREE.ShaderMaterial({
-      uniforms: { map: { value: this.texture }, color, uFade: fade, lift: { value: lift } },
+      uniforms: {
+        map: { value: sharp?.texture ?? this.texture }, color, uFade: fade, lift: { value: lift },
+        ...(sharp && { outline: { value: new THREE.Vector3(...look.color) }, edge: { value: 1 - Math.min(look.px / sharp.spread, 1) } }),
+      },
       vertexShader: VERT,
-      fragmentShader: FRAG,
+      fragmentShader: sharp ? SHARP_FRAG : FRAG,
       transparent: true,
       depthTest: !onTop,
       depthWrite: false,
@@ -128,7 +152,8 @@ export class Digits {
   private write(text: string, geo: THREE.BufferGeometry, scale: (ink: number) => readonly [number, number]): void {
     const { font } = this;
     // Digits and ASCII signs only: one UTF-16 unit per glyph.
-    const glyphs = text.split('').map((ch) => font.glyphs.get(ch)).filter((g): g is Glyph => g !== undefined);
+    const chars = text.split('').filter((ch) => font.glyphs.has(ch));
+    const glyphs = chars.map((ch) => font.glyphs.get(ch) as Glyph);
     let left = Infinity;
     let right = -Infinity;
     let top = Infinity;
@@ -148,19 +173,22 @@ export class Digits {
     const uv = new Float32Array(glyphs.length * 8);
     const idx = new Uint16Array(glyphs.length * 6);
     let pen = glyphs.length ? -(left + right) / 2 : 0;
-    glyphs.forEach((g, i) => {
+    // A number's size and place are the first atlas's: the other's wider boxes reach out of them.
+    const page = this.sharp?.font ?? font;
+    glyphs.forEach(({ adv, ...own }, i) => {
+      const g = this.sharp?.font.glyphs.get(chars[i] as string) ?? own;
       const x0 = (pen + g.xo) * k;
       const x1 = x0 + g.w * k;
       const y0 = -(g.yo - midY) * ky;
       const y1 = y0 - g.h * ky;
       pos.set([x0, y0, 0, x1, y0, 0, x1, y1, 0, x0, y1, 0], i * 12);
-      const u0 = g.x / font.scaleW;
-      const u1 = (g.x + g.w) / font.scaleW;
-      const v0 = 1 - g.y / font.scaleH;
-      const v1 = 1 - (g.y + g.h) / font.scaleH;
+      const u0 = g.x / page.scaleW;
+      const u1 = (g.x + g.w) / page.scaleW;
+      const v0 = 1 - g.y / page.scaleH;
+      const v1 = 1 - (g.y + g.h) / page.scaleH;
       uv.set([u0, v0, u1, v0, u1, v1, u0, v1], i * 8);
       idx.set([i * 4, i * 4 + 2, i * 4 + 1, i * 4, i * 4 + 3, i * 4 + 2], i * 6);
-      pen += g.adv;
+      pen += adv;
     });
     geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
     geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));

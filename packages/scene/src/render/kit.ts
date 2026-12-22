@@ -11,6 +11,7 @@ import { readFormulas } from './formulas.ts';
 import { indicesWithin, meshGeometry, type RawMesh } from './buffers.ts';
 import { sectionKit, type FsmDoc, type SecScene } from './section.ts';
 import { inPack, PackError, type SceneSource } from '../pack.ts';
+import type { NumLook } from './num-look.ts';
 import { screenParts, type ScreenKit } from '../screens/kit.ts';
 import { readPortraits, type PortraitBook } from './portraits.ts';
 import type { PriceTemplate } from './price.ts';
@@ -79,6 +80,8 @@ export interface UberLabel {
   em: number;
   box: readonly [number, number];
   fit: boolean;
+  /** Its outline. */
+  look: NumLook;
 }
 
 export type TemplateName =

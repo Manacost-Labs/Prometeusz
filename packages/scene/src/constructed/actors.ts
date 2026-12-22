@@ -13,6 +13,7 @@ import {
 import { ArmorShield } from '../render/changes.ts';
 import type { Part, StdTemplate, Template } from '../render/kit.ts';
 import { DUAL_CLASS, setMainTexture, shared, type MatDef, type SceneMaterial } from '../render/materials.ts';
+import { numLook } from '../render/num-look.ts';
 import { formatStat, TONES } from '../render/numbers.ts';
 import { anisotropy } from '../render/quality.ts';
 import { armorShift, overrideShift } from '../render/section.ts';
@@ -64,7 +65,7 @@ class StdHeroActor extends Actor {
     const shift = armorShift(ctx.kit.section, 'std.hero', ctx.phone === true);
     const text = this.armorIcon && placeArmor(this.armorIcon, shield?.anchors.ArmorText, shift);
     this.shield = this.armorIcon && new ArmorShield(this.host(), this.armorIcon, shift);
-    this.armor = new Num(ctx.digits, this.fx.fade, ARMOR_EM, text, { fit: GEM_FIT, uber: true });
+    this.armor = new Num(ctx.digits, this.fx.fade, ARMOR_EM, text, { fit: GEM_FIT, uber: true, look: numLook(ctx.kit.section, 'hero.armor', '/ArmorText') });
     this.body.add(this.health.mesh, this.armor.mesh);
     this.owned.push(this.health, this.armor);
     if (this.template('std:heroAttack')) {
@@ -598,7 +599,7 @@ class StdSecretActor extends Actor {
       this.sheaths = this.group.children.filter((m) => m.name.includes('/Card_InPlay_Secret_Sheath'));
       this.mark?.dispose();
       const label = this.template(name)?.label;
-      this.mark = label && this.ctx.digits.font.glyphs.has(SECRET_MARK) ? new Num(this.ctx.digits, this.fx.fade, label.em, label.at, { pose: true }) : null;
+      this.mark = label && this.ctx.digits.font.glyphs.has(SECRET_MARK) ? new Num(this.ctx.digits, this.fx.fade, label.em, label.at, { pose: true, look: label.look }) : null;
       if (this.mark) {
         this.body.add(this.mark.mesh);
         this.born.push({ mesh: this.mark.mesh, rest: this.mark.mesh.matrix.clone() });
@@ -706,7 +707,7 @@ class QuestProgress {
 
   constructor(ctx: ActorContext, at: THREE.Matrix4 | null) {
     this.ctx = ctx;
-    this.mesh = new THREE.Mesh(this.geo, ctx.digits.material(this.color, this.fade, true));
+    this.mesh = new THREE.Mesh(this.geo, ctx.digits.material(this.color, this.fade, true, 0, numLook(ctx.kit.section, 'std.quest', '/Quest_Text')));
     this.mesh.matrixAutoUpdate = false;
     // The text's own scale in the prefab is `QUEST_TEXT_REST` of its parent's: what is left is the parent's.
     let parent = 1;
@@ -1394,14 +1395,15 @@ class StdCardActor extends Actor {
     this.body.add(g);
     this.group = g;
     const a = t.anchors;
-    const num = (at: THREE.Matrix4 | undefined, em: number): Num => {
-      const n = new Num(this.ctx.digits, this.fx.fade, em, at ?? null, { fit: GEM_FIT * 1.2, uber: true });
+    const num = (text: 'CostUberText' | 'AttackUberText' | 'HealthUberText', em: number): Num => {
+      const n = new Num(this.ctx.digits, this.fx.fade, em, a[text] ?? null,
+        { fit: GEM_FIT * 1.2, uber: true, look: numLook(this.ctx.kit.section, key, `/${text}`) });
       g.add(n.mesh);
       return n;
     };
-    this.nums.cost = num(a.CostUberText, STD_EM.cost);
-    if (look.type === 'MINION' || look.type === 'WEAPON') this.nums.attack = num(a.AttackUberText, STAT_EM);
-    if (look.type !== 'SPELL') this.nums.health = num(a.HealthUberText, STAT_EM);
+    this.nums.cost = num('CostUberText', STD_EM.cost);
+    if (look.type === 'MINION' || look.type === 'WEAPON') this.nums.attack = num('AttackUberText', STAT_EM);
+    if (look.type !== 'SPELL') this.nums.health = num('HealthUberText', STAT_EM);
     this.formTemplate = f.template;
     this.shape = parts;
     this.words = this.ctx.words?.(f.cardId, look.type) ?? null;
