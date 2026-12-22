@@ -8,6 +8,7 @@ import type { Template, TemplateName } from './kit.ts';
 import {
   ARMOR_END, DETAIL_CLIPS, DETAIL_MS, glintAt, played, shakeAt, shieldBirth, shieldDeath, tauntGleam, tauntGrowth, tauntShards,
 } from './details.ts';
+import { hasFormula } from './formulas.ts';
 import { shared, type ActorFx } from './materials.ts';
 import { clipFloats, Rig, setFloat } from './rig.ts';
 
@@ -172,10 +173,17 @@ export class MinionDetails {
     if (!on || !clip) return;
     const at = born ? t - wait : low ? 0 : shared.time.value % clip.length;
     clipFloats(clip, at, (path, attr, value) => {
+      // A shard's `_Intensity` is 0 at rest: without its formula, or with one the pack lacks (the inner shards), it is unseen.
+      const shard = shards?.mesh(path);
+      if (shard && byRead(shard)) setFloat(shard, attr, value);
       const mesh = rim?.mesh(path);
       if (!mesh) return;
+      if (byRead(mesh)) {
+        setFloat(mesh, attr, value);
+        return;
+      }
       // The rim's look at rest is fitted, not the client's: the clip moves its strength by the share of its rest (0.4), and
-      // the light under it, whose alpha program is not in the pack, comes with its `_AlphaIntensity` (0 to 1) and stays.
+      // the light under it, in a pack without its formula, comes with its `_AlphaIntensity` (0 to 1) and stays.
       setFloat(mesh, '_Intensity', attr === '_AlphaIntensity' ? Math.min(value, 1) : value / 0.4);
     });
     shards?.pose((rig) => { rig.play(clip, '/GameObjectContainer', at); });
@@ -209,6 +217,12 @@ export class MinionDetails {
     p.floats(clip, 'Glints', t);
   }
 }
+
+/** The mesh is drawn by its shader's formula: a clip's numbers are its own. */
+const byRead = (mesh: THREE.Object3D): boolean => {
+  const mat = (mesh as Partial<THREE.Mesh>).material;
+  return mat instanceof THREE.ShaderMaterial && hasFormula((mat.userData as { def?: { shader: string } }).def?.shader ?? '');
+};
 
 /** A mesh of an opaque program drawn see-through, for a fade of its own. */
 function see(mesh: THREE.Object3D): void {

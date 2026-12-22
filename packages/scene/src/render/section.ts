@@ -43,7 +43,7 @@ interface SecMesh {
   skin?: Skin;
 }
 interface SecMat {
-  id: string; name: string; shader: string; queue: number;
+  id: string; name: string; shader: string; queue: number; keywords?: string[];
   tex: Record<string, { tex: string; scale: [number, number]; offset: [number, number] } | undefined>;
   floats: Record<string, number>; colors: Record<string, number[]>;
 }
@@ -602,7 +602,7 @@ export function sectionMaterials(scene: Pick<SecScene, 'textures' | 'materials'>
       const wrap = t.wrap ?? [0, 0];
       slots[slot] = { url: inPack(t.file, packBase), scale: ref.scale, offset: ref.offset, clamp: [wrap[0] === 1, wrap[1] === 1] };
     }
-    defs.set(m.id, { name: m.name, shader: m.shader, queue: m.queue, tex: slots, floats: m.floats, colors: m.colors });
+    defs.set(m.id, { name: m.name, shader: m.shader, queue: m.queue, ...(m.keywords && { keywords: m.keywords }), tex: slots, floats: m.floats, colors: m.colors });
   }
   return defs;
 }
