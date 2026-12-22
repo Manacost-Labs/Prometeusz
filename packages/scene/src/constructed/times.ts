@@ -47,6 +47,12 @@ export const CN_MS = {
   fatigueStrike: 1000,
   /** Several failed draws in one step: from a card's coming to the next one's. */
   fatigueNext: 1450,
+  /**
+   * A weapon equipped (`std.weapon.summon`, fsm.json): its glow fades in, waits 1 s and the weapon shows as it fades out.
+   * The step lasts until the glow is whole; the weapon shows over the next one.
+   */
+  weaponGlow: 683,
+  weaponShown: 1683,
   /** A weapon's sheath doors closing and opening: the lengths of the client's `HeroWeapon_Sheathe` (0.7 s) and
    * `HeroWeapon_UnSheathe` (0.333 s) clips (clips.json), which the doors play in their own time. */
   sheathe: 700,

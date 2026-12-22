@@ -24,6 +24,18 @@ export function leave(b: Builder, key: string, at: number, dur: number, lift: nu
   if (lift !== 0) b.add(key, 'lift', at, dur, a.lift, a.lift + lift, 'inQuad', lane);
 }
 
+/** A weapon equipped from `at`: unseen in its glow, then there (`fx.ts` puts the glow by the lane `appear`). */
+export function equip(b: Builder, key: string, at: number): void {
+  // Without P2l's table there is no glow.
+  if (b.next.board !== 'standard') {
+    if (!b.before(key)) enter(b, key, at, PART.appear, 0, 'appear');
+    return;
+  }
+  if (b.before(key)) b.add(key, 'alpha', 0, 0, 1, 1, 'step', 'main');
+  b.add(key, 'alpha', at, CN_MS.weaponGlow, 0, 0, 'step', 'appear');
+  b.add(key, 'alpha', at + CN_MS.weaponShown, 0, 0, (b.after(key) as Obj).alpha, 'step', 'tail');
+}
+
 /** From where `from` is to where the object ends, over `dur` (position, size, turn), with an arc of `arc` up. */
 export function fly(b: Builder, key: string, from: Obj, at: number, dur: number, arc: number, lane: Lane): void {
   const z = b.after(key);
@@ -67,6 +79,7 @@ export function play(b: Builder, step: CnStep, aimed: boolean): { impact: number
     fly(b, actor as string, from, 0, CN_MS.flight, 1.2, 'main');
     b.add(actor as string, 'kind', CN_MS.flight, 0, from.kind, to.kind, 'step', 'main');
     if (to.kind === 'minion') b.bump(actor as string, 'summon', CN_MS.flight, 500, 1, 'main');
+    if (to.kind === 'weapon') equip(b, actor as string, CN_MS.flight);
     if (!large) return { impact: CN_MS.flight + (aimed ? CN_MS.aim : 0), landed: CN_MS.flight };
   }
   // The card that left a hand for it: ours (a spell) or the opponent's card back.
@@ -85,7 +98,8 @@ export function play(b: Builder, step: CnStep, aimed: boolean): { impact: number
   if (!aimed) return { impact: out, landed: out };
   if (from) return { impact: out + CN_MS.aim, landed: out };
   if (to.kind === 'minion') return { impact: summons(b, out, [to.key], CLIENT.spawn) + CN_MS.aim, landed: out };
-  enter(b, to.key, out, PART.appear, 0, 'appear');
+  if (to.kind === 'weapon') equip(b, to.key, out);
+  else enter(b, to.key, out, PART.appear, 0, 'appear');
   return { impact: out + PART.appear + CN_MS.aim, landed: out };
 }
 

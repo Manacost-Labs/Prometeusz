@@ -1,7 +1,7 @@
 // The effects of a Constructed game whose meshes the scene draws (docs/fidelity.md, session 4), apart from the shared
 // ones of `MESH_EFFECTS` (`fx/index.ts`): their clips move their materials too (`NodeRig` with `materials`).
 import type { Clip } from '../screens/clips.ts';
-import type { NodeOp } from './nodes.ts';
+import type { NodeEffectData, NodeOp } from './nodes.ts';
 import type { EffectData } from './types.ts';
 
 /** Effects of particles.json drawn with their meshes on P2l's table alone. */
@@ -9,6 +9,8 @@ export const CN_MESH_EFFECTS: ReadonlySet<string> = new Set([
   // The class banner of a secret that goes off: its shield, rings and daggers.
   'std.secret.banner.mage', 'std.secret.banner.hunter', 'std.secret.banner.paladin', 'std.secret.banner.rogue', 'std.secret.banner.wanderer',
   'std.mana.spawn',
+  // A weapon equipped: the glow it comes out of.
+  'std.weapon.summon', 'std.weapon.summon.opponent',
 ]);
 
 /**
@@ -38,12 +40,20 @@ export function cnClip(clip: Clip): Clip {
   return { ...clip, curves: clip.curves.map((c) => (c.prop === 'float' && c.attr && /^_\w+\.[xyzwrgba]$/.test(c.attr) ? { ...c, attr: `material.${c.attr}` } : c)) };
 }
 
+/** The effect's ops with a renderer hidden in the prefab shown as its clip starts: these clips switch it on themselves. */
+function lit(data: EffectData): readonly NodeOp[] {
+  const hidden = new Set((data as NodeEffectData).nodes?.filter((n) => !n.visible).map((n) => n.path));
+  const ops = (data.ops ?? []) as readonly NodeOp[];
+  return ops.flatMap((o) => (o.op === 'anim' && o.node && hidden.has(o.node) ? [{ t: o.t, op: 'show', node: o.node, visible: true }, o] : [o]));
+}
+
 /**
  * An effect of particles.json as a Constructed game plays it. `ManaCrystal`'s birth is code: its prefab has no FSM, so
  * the pack plays every system of it, the shatter of a crystal destroyed and the motes of one spent among them.
  */
 export function cnEffect(key: string, data: EffectData): EffectData {
-  if (key !== 'std.mana.spawn') return data;
+  if (!CN_MESH_EFFECTS.has(key)) return data;
+  if (key !== 'std.mana.spawn') return { ...data, ops: lit(data) };
   const { '': ops = [], ...variants } = MANA_OPS;
   return {
     ...data, systems: [], ops, runLength: MANA_BIRTH.still, length: MANA_BIRTH.still,

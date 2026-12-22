@@ -133,3 +133,24 @@ describe('a new crystal (row 16)', () => {
     expect(cnClip(clip).curves.map((c) => c.attr)).toEqual(['material._Color.a', '_Intensity']);
   });
 });
+
+describe('a weapon equipped (row 8)', () => {
+  const lines = ['S MAIN_READY', 'E 10 L HAND 1 WEAPON_1 WEAPON ATK=3 DURABILITY=2', 'E 30 O HAND 1 - - ORIGIN=start',
+    'B', 'E 10 L PLAY 0 WEAPON_1 WEAPON ATK=3 DURABILITY=2', 'P 10 -', 'T 2 O 10', 'B', 'X 30', 'E 31 O PLAY 0 WEAPON_1 WEAPON ATK=3 DURABILITY=2', 'P 31 -', 'B', 'U 4 -'];
+
+  it.each([[0, 'c10', 'std.weapon.summon'], [1, 'c31', 'std.weapon.summon.opponent']] as const)('comes 1.683 s into its glow, which the step waits for whole (%i)', (n, key, effect) => {
+    const { s, i, tl, fx } = ((g) => ({ s: g.s, ...g.at('Play', n) }))(game(lines));
+    const glow = fx.find((e) => e.effect === effect) as FxEvent;
+    expect(glow.key).toBe(key);
+    expect(tl.duration).toBeGreaterThanOrEqual(glow.start + 683);
+    expect(tl.duration).toBeLessThan(glow.start + CN_MS.weaponShown);
+    const seen = (at: number): number | undefined => sceneAt(tl, at).objects[key]?.alpha;
+    expect(seen(glow.start)).toBe(0);
+    expect(seen(tl.duration - 1)).toBe(0);
+    expect(seen(tl.duration)).toBe(1);
+    const next = s.continued(i + 1, tl);
+    const shown = glow.start + CN_MS.weaponShown - tl.duration;
+    expect(sceneAt(next, shown - 1).objects[key]?.alpha).toBe(0);
+    expect(sceneAt(next, shown).objects[key]?.alpha).toBe(1);
+  });
+});

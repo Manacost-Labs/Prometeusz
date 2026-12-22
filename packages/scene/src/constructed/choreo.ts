@@ -13,7 +13,7 @@ import { aimOf, aimTarget } from './aim.ts';
 import { newCrystals } from './crystals.ts';
 import { fatigueChange, fatigueLoss, fatigueStrikes, type Fatigue } from './fatigue.ts';
 import { MANA_BIRTH } from '../fx/constructed.ts';
-import { draws, enter, leave, play } from './moves.ts';
+import { draws, enter, equip, leave, play } from './moves.ts';
 import { STD_KEYS } from './standard.ts';
 import { animateSpellEffect } from './play-effects.ts';
 import { CN_MS } from './times.ts';
@@ -374,7 +374,9 @@ export function choreographConstructed(prev: SceneState, step: CnStep, next: Sce
     leave(b, key, 0, a.kind === 'choice' ? PART.choiceLeave : PART.fade, a.kind === 'choice' ? 0.6 : 0, 'leave');
   }
   for (const o of Object.values(next.objects)) {
-    if (!(o.key in prev.objects) && !b.has(o.key, 'alpha')) enter(b, o.key, quiet ? 0 : at, kind === 'Start' ? CN_MS.start : PART.appear, 0, 'appear');
+    if (o.key in prev.objects || b.has(o.key, 'alpha')) continue;
+    if (o.kind === 'weapon' && !quiet) equip(b, o.key, at);
+    else enter(b, o.key, quiet ? 0 : at, kind === 'Start' ? CN_MS.start : PART.appear, 0, 'appear');
   }
   for (const p of ['board', 'phase', 'crater'] as const) if (prev[p] !== next[p]) b.add('', p, 0, 0, prev[p], next[p], 'step', 'board');
   for (const p of ['gold', 'maxGold'] as const) if (prev[p] !== next[p]) b.add('', p, quiet ? 0 : at, 0, prev[p], next[p], 'step', 'stat');

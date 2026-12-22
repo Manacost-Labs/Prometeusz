@@ -202,11 +202,10 @@ function build(tl: Timeline, step: CnStep, index: number): FxEvent[] {
     if (o.key in prev.objects || o.side !== 'O' || (o.kind !== 'location')) continue;
     add('std.location.summon.opponent', o.key, firstTrack(o.key, 'appear') ?? 0, placeOf(o));
   }
-  // A weapon equipped (CN-3): the client's own weapon summon by its side, as it shows (the step's first track of it).
+  // A weapon equipped: the client's own weapon summon by its side (`moves.ts` `equip`).
   for (const o of Object.values(next.objects)) {
-    if (o.key in prev.objects || o.kind !== 'weapon') continue;
-    const first = tl.tracks.filter((tr) => tr.key === o.key).reduce((m, tr) => Math.min(m, tr.start), Infinity);
-    add(o.side === 'O' ? 'std.weapon.summon.opponent' : 'std.weapon.summon', o.key, Number.isFinite(first) ? first : 0, placeOf(o));
+    const start = o.kind === 'weapon' && frame.kind !== 'Start' && frame.kind !== 'Mulligan' ? firstTrack(o.key, 'appear', 'alpha') : null;
+    if (start !== null) add(o.side === 'O' ? 'std.weapon.summon.opponent' : 'std.weapon.summon', o.key, start, placeOf(o));
   }
 
   // Cards out of a hand as they are played: ours by their type, the opponent's card back.
