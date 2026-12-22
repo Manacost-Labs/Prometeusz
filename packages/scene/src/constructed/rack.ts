@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import type { Obj } from '../model.ts';
 import { Actor, Num, partMeshes, type ActorContext } from '../render/actors.ts';
+import { gemOf, lightGem, type GemMaterial } from '../render/gems.ts';
 import type { Part, Template } from '../render/kit.ts';
 import { actorFx, type ActorFx, type MatDef } from '../render/materials.ts';
 import { TONES } from '../render/numbers.ts';
@@ -56,28 +57,8 @@ export function gemLight(clip: Clip | undefined, t: number): { fade: number; glo
 const FULL = { fade: 1, glow: 1 };
 const SPENT = { fade: 0.462745, glow: 0 };
 
-/** A gem's light on its material: the picture times `_Fade`, the drifting glow in `_tint`'s colour over it. */
-interface GemMaterial { glow: THREE.Vector4; whole: THREE.Vector4; tint: readonly number[] }
-
-function gemMaterials(meshes: readonly THREE.Object3D[]): GemMaterial[] {
-  return meshes.flatMap((m) => {
-    const mat = m instanceof THREE.Mesh && m.name.endsWith('/Gem_Mana') ? (m.material as unknown) : null;
-    if (!(mat instanceof THREE.ShaderMaterial)) return [];
-    const { tint2, tintFx } = mat.uniforms;
-    const glow: unknown = tint2?.value, whole: unknown = tintFx?.value;
-    return glow instanceof THREE.Vector4 && whole instanceof THREE.Vector4 ? [{ glow, whole, tint: whole.toArray() }] : [];
-  });
-}
-
-/**
- * `DiffuseAlphaMaskScroller` is not read (its program is not in the pack). `ManaGemUsed` takes `_tint` to black and
- * `_Fade` to 0.46 while the spent gem is still seen, so `_tint` colours the glow alone and `_Fade` darkens the whole
- * (допущение). Our program multiplies the two by `_tint` (`render/materials.ts`): its factors here give that sum.
- */
-function lightGem(g: GemMaterial, { fade, glow }: { fade: number; glow: number }): void {
-  g.whole.set(fade, fade, fade, 1);
-  g.glow.set(((g.tint[0] ?? 0) * glow) / fade, ((g.tint[1] ?? 0) * glow) / fade, ((g.tint[2] ?? 0) * glow) / fade, 1);
-}
+const gemMaterials = (meshes: readonly THREE.Object3D[]): GemMaterial[] =>
+  meshes.flatMap((m) => (m instanceof THREE.Mesh && m.name.endsWith('/Gem_Mana') ? gemOf(m.material) ?? [] : []));
 
 /** Where a lock is and how far (s) the clip of its way there has gone. */
 interface LockState { at: LockAt; t: number }
@@ -196,7 +177,8 @@ export class StdManaActor extends Actor {
       made.group.visible = c.on || lock !== null || owed !== null;
       const goes = o.usedTurn < 1 && c.on && was.on && !was.locked && !c.locked && c.spent !== was.spent;
       const light = goes ? gemLight(this.ctx.clip?.(c.spent ? RACK_CLIPS.used : RACK_CLIPS.restore), t) : null;
-      if (c.on) for (const g of this.gemOf(made, c.kind, parts)) lightGem(g, light ?? (c.spent ? SPENT : FULL));
+      const at = light ?? (c.spent ? SPENT : FULL);
+      if (c.on) for (const g of this.gemOf(made, c.kind, parts)) lightGem(g, at.fade, at.glow);
       else for (const g of Object.values(made.gems)) g.group.visible = false;
       // A lock shuts on its crystal, opens and fades; the lock of the next turn waits by it from its echo on.
       this.lockOf(made, 'lock', lock && { at: lock, t }, o.alpha);

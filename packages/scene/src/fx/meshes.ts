@@ -246,7 +246,7 @@ export function clipFloats(m: SceneMaterial, floats: Float32Array, k: number, le
 }
 
 /** Material properties the clips move on the other shaders -> the uniform (`render/materials.ts`). */
-const CURVES: Readonly<Record<string, string>> = { _Color: 'tint', _TintColor: 'tint2', _MainTex_ST: 'st0', _tint: 'tintFx' };
+const CURVES: Readonly<Record<string, string>> = { _Color: 'tint', _TintColor: 'tint2', _MainTex_ST: 'st0', _tint: 'tintFx', _Fade: 'fade' };
 /** The additive fresnel shaders draw their `_Color` as the others their `_TintColor`; a clip's `_UScroll` is the texture's place. */
 const FRESNEL = /^Hero\/Additive\/.*Fresnel/;
 const FRESNEL_CURVES: Readonly<Record<string, string>> = { ...CURVES, _Color: 'tint2', _UScroll: 'place' };
