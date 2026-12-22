@@ -450,7 +450,13 @@ const RECIPES: Record<Exclude<TemplateName, 'screens'>, (s: SecScene, loaded: Lo
   // `BaconTechLevelRibbon` around the center of its shield, without the "Tavern Tier" banner (off in the prefab).
   tierBadge: (s, l) => {
     const a = s.actors['tier.badge'];
-    return a ? centered(parts(a, l, { keepRoot: true, all: true, skip: ['/Banner'] }), '/Bacon_TechLevel_Shield') : null;
+    const t = a ? centered(parts(a, l, { keepRoot: true, all: true, skip: ['/Banner'] }), '/Bacon_TechLevel_Shield') : null;
+    // The node its shield swings about, from the shield's center.
+    const node = a ? hierarchy(a, true)[a.transforms.findIndex((x) => x.path.endsWith('/Shield/root'))] : undefined;
+    const center = t?.anchors.center;
+    if (!t || !node || !center) return t;
+    const [at, c] = [new THREE.Vector3().setFromMatrixPosition(node), new THREE.Vector3().setFromMatrixPosition(center)];
+    return { ...t, anchors: { ...t.anchors, pivot: new THREE.Matrix4().setPosition(at.sub(c)) } };
   },
   coin: (s, l) => (s.actors['gold.coin'] ? { parts: parts(s.actors['gold.coin'], l), anchors: {} } : null),
   // The hero's armor (`Hero_Armor` at its own root: `ArmorSpellBone` of `Card_Play_Bacon_Hero` scaled by the hero root's

@@ -95,7 +95,12 @@ void place() {
 const PLAIN = '\n#define WORLD(p)\n';
 const CORNER = '\nvec3 corner;\n#define WORLD(p) corner = p;\n';
 
+/** The Fatigue smoke's tint in the dark of a puff's picture and in its full light: допущение, by eye. */
+const SMOKE = { fold: 0.35, billow: 2.3 };
+
 const FRAG = /* glsl */ `
+#define SMOKE_FOLD ${SMOKE.fold.toFixed(2)}
+#define SMOKE_BILLOW ${SMOKE.billow.toFixed(2)}
 uniform sampler2D uTex;
 uniform float uHasTex;
 uniform vec4 uTint;
@@ -116,10 +121,13 @@ void main() {
   // Add-multiply: the colour adds, the alpha darkens under it only as much as the colour is bright (a black start
   // of the gradient draws nothing; допущение, the program is not read).
   if (uBlend == 7) c.a *= max(c.r, max(c.g, c.b));
-  // Sneaky smoke (the Fatigue card's): the light the additive puff would add is how much its tint covers.
+  // Sneaky smoke (the Fatigue card's): the light the additive puff would add is how much its tint covers. It nears full
+  // cover and does not stop at it, so many puffs still end softly, and a puff's own picture shades it from the dark of its
+  // folds to the light of its billows round the tint: both допущение, until the program's formula is in the pack.
   if (uBlend == 8) {
     vec4 l = uMul * vc * t;
-    gl_FragColor = vec4(uTint.rgb, clamp(max(l.r, max(l.g, l.b)) * l.a, 0.0, 1.0) * uTint.a);
+    float light = max(t.r, max(t.g, t.b));
+    gl_FragColor = vec4(uTint.rgb * mix(SMOKE_FOLD, SMOKE_BILLOW, light), (1.0 - exp(-max(l.r, max(l.g, l.b)) * l.a)) * uTint.a);
     return;
   }
   // Colour as alpha (the ice's burst of mist): the texture has no alpha, its light is how much of the plain colour covers.

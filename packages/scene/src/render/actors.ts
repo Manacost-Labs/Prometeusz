@@ -15,7 +15,8 @@ import { tileST, type HeroFrame, type TilePortrait } from './portraits.ts';
 import { VIDEO } from '../timings.ts';
 import type { Clip } from '../screens/clips.ts';
 import { armorShift, type SecScene } from './section.ts';
-import { ArmorShield, flipInto, MinionDetails, type Host } from './changes.ts';
+import { ArmorShield, flipInto, MinionDetails, TileGlow, type Host } from './changes.ts';
+import { BadgeSwing } from './tier-badge.ts';
 import { played, DETAIL_MS } from './details.ts';
 import { DEITY_FLIP } from '../screens/timings.ts';
 import type { WordsKind } from '../pack.ts';
@@ -1097,7 +1098,7 @@ export function disposeMaterials(ob: THREE.Object3D, mats: SceneMaterial[]): voi
  */
 class BobActor extends Actor {
   private readonly portraits: SceneMaterial[] = [];
-  private readonly tier: (tier: number, pulse: number) => void;
+  private readonly tier: (o: Obj) => void;
 
   constructor(ctx: ActorContext) {
     super('bob', ctx);
@@ -1109,20 +1110,16 @@ class BobActor extends Actor {
       : tierStars(ctx.kit.templates.tierShield, ctx, this.fx, this.mats, at, BOB_TIER.flagScale);
     if (flag) {
       this.body.add(flag.group);
-      const rest = flag.group.matrix.clone();
-      const size = new THREE.Vector3();
-      this.tier = (tier, pulse) => {
-        flag.set(tier);
-        // The tier changes halfway through Upgrade. Its stars rise with the ribbon, not with Bob's frame.
-        flag.group.matrix.copy(rest).scale(size.setScalar(1 + 0.34 * pulse));
-        flag.group.matrix.elements[13] += 0.18 * pulse;
-        flag.group.matrixWorldNeedsUpdate = true;
+      const swing = new BadgeSwing(flag.group, badge?.anchors.pivot);
+      this.tier = (o) => {
+        flag.set(o.tier);
+        swing.set(o.tierTurn, o.scale);
       };
     } else {
       const badge = tierBadge(ctx, this.fx, BOB_TIER.at[0], BOB_TIER.at[2]);
       this.body.add(badge.disc, badge.num.mesh);
       this.owned.push(...badge.owned);
-      this.tier = (tier) => {
+      this.tier = ({ tier }) => {
         badge.disc.visible = tier > 0;
         badge.num.set(String(tier), TONES.plain, tier > 0);
       };
@@ -1132,7 +1129,7 @@ class BobActor extends Actor {
   protected update(o: Obj): void {
     const art = this.ctx.art(o.cardId);
     for (const m of this.portraits) setMainTexture(m, art);
-    this.tier(o.tier, o.flash);
+    this.tier(o);
   }
 }
 
@@ -1227,6 +1224,8 @@ class LeaderActor extends Actor {
   private readonly icons = new Map<string, THREE.Object3D[]>();
   private readonly ranks: [number, Num][] = [];
   private readonly glow: THREE.Mesh;
+  /** The light over the tile as it comes. */
+  private readonly reveal: TileGlow;
   /**
    * Each portrait slot with the prefab's material and the hero's framing (`Custom/HistoryTilePortrait`, P2g): the slot
    * shows one of the two.
@@ -1286,6 +1285,7 @@ class LeaderActor extends Actor {
     this.glow.renderOrder = 3_089_000;
     this.body.add(this.glow);
     this.owned.push(glowMat, glowGeo);
+    this.reveal = new TileGlow(this.host());
   }
 
   private show(icon: string, on: boolean): void {
@@ -1343,6 +1343,7 @@ class LeaderActor extends Actor {
       d.opponent = o.opponent;
       this.glow.visible = o.opponent;
     }
+    this.reveal.draw(o);
   }
 
   /** A tile texture of its own (`tex`), looked up once when the hero changes. */

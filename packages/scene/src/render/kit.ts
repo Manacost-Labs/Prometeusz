@@ -109,11 +109,12 @@ export type TemplateName =
 
 /**
  * A legendary's dragon; a taunt's gleam and shards; a reborn minion's shards; the dormant glass's gleams, cracks and glow;
- * the crack of a Spellburst or a Frenzy; a battlecry's glow; a golden minion's glints; an armor's flares and split shield.
+ * the crack of a Spellburst or a Frenzy; a battlecry's glow; a golden minion's glints; an armor's flares and split shield;
+ * the light over a leaderboard tile that comes.
  */
 export type DetailTemplate =
   | 'dragon' | 'dragonGolden' | 'tauntFx' | 'tauntFxGolden' | 'rebornShards' | 'dormantFx' | 'spellburst' | 'frenzy' | 'battlecry'
-  | 'glints' | 'armorFx';
+  | 'glints' | 'armorFx' | 'leaderGlow';
 
 /** The standard game's templates (P4t): built only for a Constructed replay of a pack with P2l's table. */
 export type StdTemplate =
