@@ -10,6 +10,7 @@ import { meshGeometry } from './buffers.ts';
 import type { MatDef, TexRef } from './materials.ts';
 import { ARMOR_CLOSED, cornerPaths, screenKit } from '../screens/kit.ts';
 import { detailRecipes } from './details.ts';
+import { priceRecipes } from './price.ts';
 import type { Skin } from '../constructed/live-board.ts';
 import { stdRecipes } from '../constructed/recipes.ts';
 
@@ -276,6 +277,29 @@ export function armorShift(section: SecScene | null | undefined, actor: string, 
   return parent.multiply(at).multiply(root.clone().invert());
 }
 
+/**
+ * What moves a node of a prefab (`end`: its path's end) from where the prefab has it to where its `TransformOverride` puts
+ * it on this screen (a PC's or a phone's), before everything under it. Null without an override.
+ */
+export function overrideShift(section: SecScene | null | undefined, actor: string, end: string, phone: boolean): THREE.Matrix4 | null {
+  const inst = section?.actors[actor];
+  const i = inst?.transforms.findIndex((t) => t.path.endsWith(end)) ?? -1;
+  const node = inst?.transforms[i];
+  if (!inst || !node) return null;
+  const f = inst.behaviours?.find((b) => b.class === 'TransformOverride' && b.path === node.path)?.fields;
+  const k = Array.isArray(f?.m_screenCategory) ? f.m_screenCategory.indexOf(phone ? SCREEN_PHONE : SCREEN_PC) : -1;
+  type Xyz = { x: number; y: number; z: number };
+  const p = (f?.m_localPosition as Xyz[] | undefined)?.[k];
+  const s = (f?.m_localScale as Xyz[] | undefined)?.[k];
+  const r = (f?.m_localRotation as (Xyz & { w: number })[] | undefined)?.[k];
+  const placed = hierarchy(inst, false);
+  const at = placed[i];
+  if (!p || !s || !r || !at) return null;
+  const parent = placed[node.parent]?.clone() ?? new THREE.Matrix4();
+  const own = new THREE.Matrix4().compose(new THREE.Vector3(p.x, p.y, p.z), new THREE.Quaternion(r.x, r.y, r.z, r.w), new THREE.Vector3(s.x, s.y, s.z));
+  return parent.multiply(own).multiply(at.clone().invert());
+}
+
 const STAT_TEXTS = { AttackUberText: '/AttackUberText', HealthUberText: '/HealthUberText', CostUberText: '/CostUberText' };
 
 /** An actor with its frame attached (hero, Bob): the frame under the actor's matching node, with the offset. */
@@ -418,13 +442,13 @@ const RECIPES: Record<Exclude<TemplateName, 'screens'>, (s: SecScene, loaded: Lo
   'hero:legendary': (s, l) => (s.actors.hero && s.actors['hero.frame.legendary'] ? framed(s.actors.hero, s.actors['hero.frame.legendary'], l, ['AttackObject']) : null),
   heroAttack: (s, l) => (s.actors.hero ? { parts: parts(s.actors.hero, l, { under: '/AttackObject/' }), anchors: anchors(s.actors.hero) } : null),
   bob: (s, l) => (s.actors.bob ? framed(s.actors.bob, s.actors['bob.frame'], l, ['AttackObject', 'HealthObject']) : null),
-  // No prices in the file (AC15): the cost gems are not drawn.
+  // The cost gems are templates of their own (`price:*`): an older file has no prices.
   heroPower: (s, l) => (s.actors['hero.power'] ? { parts: parts(s.actors['hero.power'], l, { skip: ['Gem_Mana'] }), anchors: {} } : null),
   'button:upgrade': (s, l) => button(s, l),
   'button:refresh': (s, l) => button(s, l),
   'button:freeze': (s, l) => button(s, l),
   tierShield: (s, l) => (s.actors.minion ? tierShield(parts(s.actors.minion, l, { under: '/TierShield/' })) : null),
-  // Bob's tavern spell (`Card_Play_Bacon_Spell`): the token without its price (not in the file, AC15) and its tier
+  // Bob's tavern spell (`Card_Play_Bacon_Spell`): the token without its price (`price:spell`) and its tier
   // flag; the flag's stars are the template `bobSpellTier`, switched by the spell's tier.
   bobSpell: (s, l) => {
     const a = s.actors['bob.spell'];
@@ -485,6 +509,7 @@ const RECIPES: Record<Exclude<TemplateName, 'screens'>, (s: SecScene, loaded: Lo
   },
   // What a look shows only as it changes, and the badges the code switches on.
   ...detailRecipes(parts),
+  ...priceRecipes(parts, uberLabel),
   // The standard game (P4t): only a Constructed replay of a pack with P2l's table asks for these.
   ...stdRecipes({ parts, anchors, hierarchy, spellPose, uberLabel }),
 };

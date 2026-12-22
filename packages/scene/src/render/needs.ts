@@ -52,14 +52,17 @@ export function templatesOf(o: Obj): TemplateName[] {
       break;
     case 'heroPower':
       out.push('heroPower');
+      if (o.price >= 0) out.push('price:power');
       break;
     case 'button': {
       const b = BUTTONS[o.key];
       if (b) out.push(b);
+      if (o.price >= 0) out.push('price:button');
       break;
     }
     case 'spell':
       out.push('bobSpell', 'bobSpellTier');
+      if (o.price >= 0) out.push('price:spell');
       if (o.frozen) out.push('spellFrozen');
       break;
     case 'leader':

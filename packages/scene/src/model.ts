@@ -56,6 +56,8 @@ export interface Obj {
   healthTone: Tone;
   /** Tavern tier shown on the object (leaderboard tile, Bob's tier badge). */
   tier: number;
+  /** The gold on the object's coin (render/price.ts); -1: no coin. */
+  price: number;
   golden: boolean;
   premium: number;
   taunt: boolean;
@@ -210,7 +212,7 @@ export type StepProp =
   | 'kind' | 'attack' | 'health' | 'armor' | 'attackTone' | 'healthTone' | 'golden' | 'premium' | 'taunt' | 'reborn'
   | 'poisonous' | 'venomous' | 'windfury' | 'stealth' | 'frozen' | 'deathrattle' | 'used' | 'splatValue' | 'tier'
   | 'cardId' | 'opponent' | 'rank' | 'ours' | 'fighting' | 'maxHealth' | 'immune' | 'silenced' | 'dormant' | 'lifesteal' | 'elusive' | 'enraged' | 'asleep'
-  | 'elite' | 'spellburst' | 'frenzy';
+  | 'elite' | 'spellburst' | 'frenzy' | 'price';
 export type GlobalProp = 'board' | 'gold' | 'maxGold' | 'tier' | 'place' | 'phase' | 'glow' | 'crater';
 
 export const NUM_PROPS: readonly NumProp[] = [
@@ -222,5 +224,5 @@ export const STEP_PROPS: readonly StepProp[] = [
   'kind', 'attack', 'health', 'armor', 'attackTone', 'healthTone', 'golden', 'premium', 'taunt', 'reborn', 'poisonous',
   'venomous', 'windfury', 'stealth', 'frozen', 'deathrattle', 'used', 'splatValue', 'tier', 'cardId', 'opponent',
   'rank', 'ours', 'fighting', 'maxHealth', 'immune', 'silenced', 'dormant', 'lifesteal', 'elusive', 'enraged', 'asleep',
-  'elite', 'spellburst', 'frenzy',
+  'elite', 'spellburst', 'frenzy', 'price',
 ];

@@ -1,5 +1,5 @@
 // What the scene draws of the client's own fields of a replay (`summary.clientFields`, docs/hpr.md).
-import { parseReplay, type CnReplay } from '@hearthpulse/hpr';
+import { parseReplay, type BgReplay, type CnReplay } from '@hearthpulse/hpr';
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { sceneAt } from '../src/choreo.ts';
@@ -12,7 +12,11 @@ import { CN_MS } from '../src/constructed/times.ts';
 import { STAR_ROOT, TRIGGER_MS } from '../src/constructed/triggers.ts';
 import type { Obj } from '../src/model.ts';
 import { commonFloat, commonMesh } from '../src/render/common-mesh.ts';
-import type { SecScene } from '../src/render/section.ts';
+import { templatesOf } from '../src/render/needs.ts';
+import { drawnPrices, faceUp } from '../src/render/price.ts';
+import { sectionKit, type SecScene } from '../src/render/section.ts';
+import { StepScenes, neededTemplates } from '../src/scene.ts';
+import { probes } from '../src/snapshot.ts';
 import { packFile } from './pack-data.ts';
 
 const START = [
@@ -195,5 +199,65 @@ describe('a card that triggers', () => {
       expect(effects?.[k]?.transforms[0]?.p, k).toEqual([...(STAR_ROOT[k] ?? [])]);
       expect((effects?.[k]?.fsmEnd ?? 0) * 1000, k).toBeCloseTo(TRIGGER_MS.lead);
     }
+  });
+});
+
+describe('the prices of the tavern', () => {
+  const tavern = (prices: boolean): BgReplay => {
+    const events = [
+      'T 1 0', ...(prices ? ['V L REFRESH_COST 1', 'V L FREEZE_COST 0', 'V L UPGRADE_COST 5'] : []),
+      'E 1 L PLAY 0 BG28_HERO_400 HERO HEALTH=30', `E 2 L PLAY 0 BG28_HERO_400p HERO_POWER${prices ? ' COST=1' : ''}`,
+      `E 3 B PLAY 1 BG28_512 BATTLEGROUND_SPELL TECH_LEVEL=1${prices ? ' COST=2' : ''}`, 'E 4 B PLAY 2 BGS_004 MINION ATK=1 HEALTH=1',
+      'M REFRESH -', ...(prices ? ['V L REFRESH_COST 0'] : []),
+      'M POWER 2 -', ...(prices ? ['V 2 COST -1'] : []),
+      'M UPGRADE -', ...(prices ? ['V L UPGRADE_COST -1'] : []), 'R 1',
+    ];
+    const header = { kind: 'battlegrounds', summary: { mode: 'Battlegrounds', ...(prices && { clientFields: true }) }, truncated: false, events: events.length };
+    const read = parseReplay(['HPR4', JSON.stringify(header), ...events, ''].join('\n'));
+    if (!read.ok || read.replay.kind === 'constructed') throw new Error('unreadable');
+    return read.replay;
+  };
+  const priced = new StepScenes(tavern(true)), old = new StepScenes(tavern(false));
+  const price = (s: StepScenes, i: number, key: string): number | undefined => s.snapshot(i).objects[key]?.price;
+
+  it('stand on the buttons, the spell and our hero power after each step; no minion has one', () => {
+    const keys = ['btn:refresh', 'btn:upgrade', 'btn:freeze', 'c3', 'c2', 'c4'];
+    expect([0, 1, 2, 3].map((i) => keys.map((k) => price(priced, i, k)))).toEqual([
+      [1, 5, 0, 2, 1, -1], [0, 5, 0, 2, 1, -1], [0, 5, 0, 2, -1, -1],
+      // At the last tier the button is gone with its price.
+      [0, undefined, 0, 2, -1, -1],
+    ]);
+  });
+
+  it('an older file has none: no coin, no template, every button', () => {
+    expect(drawnPrices(old.replay)).toEqual([]);
+    for (let i = 0; i < old.count; i++) {
+      for (const o of Object.values(old.snapshot(i).objects)) expect([o.key, o.price]).toEqual([o.key, -1]);
+    }
+    expect(price(old, 3, 'btn:upgrade')).toBe(-1);
+    expect([...neededTemplates(old.replay), ...probes().flatMap(templatesOf)].filter((n) => n.startsWith('price:'))).toEqual([]);
+    expect([...neededTemplates(priced.replay)].filter((n) => n.startsWith('price:')).sort()).toEqual(['price:button', 'price:power', 'price:spell']);
+    expect(new Set(probes(true).flatMap(templatesOf).filter((n) => n.startsWith('price:'))).size).toBe(3);
+  });
+
+  it('a step changes them and ends on them', () => {
+    const tl = priced.timeline(1);
+    expect(tl.tracks.some((t) => t.key === 'btn:refresh' && t.prop === 'price')).toBe(true);
+    expect(sceneAt(tl, tl.duration).objects['btn:refresh']?.price).toBe(0);
+    expect(sceneAt(tl, 0).objects['btn:refresh']?.price).toBe(1);
+  });
+
+  it('the coin is hidden on the back of a used hero power', () => {
+    expect(faceUp(new THREE.Matrix4())).toBe(true);
+    expect(faceUp(new THREE.Matrix4().makeRotationZ(Math.PI * 0.9))).toBe(false);
+  });
+
+  it.runIf(packFile('scene.json'))('the pack has the three coins with their numbers', async () => {
+    const section = packFile('scene.json') as SecScene;
+    const names = ['price:button', 'price:power', 'price:spell'] as const;
+    const kit = await sectionKit(section, null, 'https://pack.test/', () => Promise.resolve(new ArrayBuffer(4 << 20)), names);
+    const t = (n: (typeof names)[number]): string[] => kit.templates[n]?.parts.map((p) => p.name.slice(p.name.lastIndexOf('/') + 1)) ?? [];
+    expect(names.map(t)).toEqual([['Gem_Mana'], ['Gem_Mana'], ['Ability_Cost_Mesh', 'Ability_Cost_Shadow_Mesh']]);
+    expect(names.map((n) => kit.templates[n]?.label?.em)).toEqual([expect.closeTo(0.52), expect.closeTo(0.4225), expect.closeTo(0.39)]);
   });
 });

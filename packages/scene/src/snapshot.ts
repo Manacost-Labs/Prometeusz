@@ -1,4 +1,4 @@
-import type { BgCard, BgFrame, BgHeroSlot, BgSigil, BgStep, DuosSide } from '@hearthpulse/hpr';
+import type { BgCard, BgFrame, BgHeroSlot, BgPrices, BgSigil, BgStep, DuosSide } from '@hearthpulse/hpr';
 import {
   BUTTONS, FRIENDLY_HERO, FRIENDLY_PLAY, HAND, LEADERBOARD, OPPOSING_HERO,
   OPPOSING_PLAY, extraZones, handPlace, leaderPlace, powerZone, slotPosition, type Vec3, type Zone,
@@ -75,6 +75,8 @@ export interface FrameContext {
    * trinkets.
    */
   sigils?: readonly BgSigil[] | undefined;
+  /** The tavern's prices after the step (`drawnPrices`); absent in an older file: no coins. */
+  prices?: BgPrices | undefined;
 }
 
 /** The `H` lines of a step of the hero choice. */
@@ -202,7 +204,7 @@ function markSecondAttacks(steps: readonly BgStep[]): void {
 /** Per step: the context its frame is drawn with. */
 export function frameContexts(
   steps: readonly BgStep[], cards?: CardBook, duos = false, minionTypes: readonly string[] = [], deity = false,
-  sigils: readonly (readonly BgSigil[])[] = [], sigilsWritten = false,
+  sigils: readonly (readonly BgSigil[])[] = [], sigilsWritten = false, prices: readonly BgPrices[] = [],
 ): FrameContext[] {
   // A file with the Deity's sigil (P1c) draws the medallions by it, and so does a file that says it writes them (the
   // header's `deitySigils`, review P4l m1): there a lobby whose Deity has no sigil shows no medallion. An older file
@@ -246,6 +248,7 @@ export function frameContexts(
       knockedOut: knocked?.id, knockedSide: knocked?.side, held: held.get(i), minionTypes,
       ...(frame.choice?.kind === 'HERO' && { heroSlots: heroSlotsOf(step) }),
       ...(bySigil ? { sigils: sigils[i] ?? [] } : deity && { deity }),
+      ...(prices[i] && { prices: prices[i] }),
     };
   });
 }
@@ -253,7 +256,7 @@ export function frameContexts(
 export function blank(key: string, kind: ObjKind, at: Vec3, scale: number): Obj {
   return {
     key, kind, id: 0, side: null, cardId: '', x: at[0], y: at[1], z: at[2], scale, rot: 0, tilt: 0, roll: 0, alpha: 1,
-    attack: 0, health: 0, armor: 0, attackTone: 'plain', healthTone: 'plain', tier: 0, golden: false, premium: 0, taunt: false,
+    attack: 0, health: 0, armor: 0, attackTone: 'plain', healthTone: 'plain', tier: 0, price: -1, golden: false, premium: 0, taunt: false,
     shield: 0, reborn: false, poisonous: false, venomous: false, windfury: false, stealth: false, frozen: false, immune: false, silenced: false, dormant: false, lifesteal: false, elusive: false, enraged: false, asleep: false,
     deathrattle: false, partner: false, opponent: false, used: false, rank: 0, ours: false, fighting: false, maxHealth: 0,
     lift: 0, pop: 0, flash: 0, dissolve: 0, summon: 0, hurt: 0, outline: 0, sheath: 0, splat: 0, splatValue: 0,
@@ -340,6 +343,9 @@ export function snapshot(frame: BgFrame, ctx: FrameContext): SceneState {
   // screen of the choice stands over the table.
   const heroChoice = frame.choice?.kind === 'HERO';
 
+  const prices = ctx.prices;
+  const coin = (id: number): number => prices?.cards.get(id) ?? -1;
+
   // Multiple hero powers can coexist. Keep each target distinct during combat and on seek.
   const powers = { L: inPlay('L').filter(c => c.type === 'HERO_POWER'), O: inPlay('O').filter(c => c.type === 'HERO_POWER') };
   // Heroes and hero powers.
@@ -355,7 +361,7 @@ export function snapshot(frame: BgFrame, ctx: FrameContext): SceneState {
       if (c.side !== 'L' && !(c.side === 'O' && combat)) continue;
       const group = powers[c.side];
       const zone = powerZone(c.side, group.indexOf(c));
-      put({ ...cardObj(c, 'heroPower', zone.center, zone.scale, cards),
+      put({ ...cardObj(c, 'heroPower', zone.center, zone.scale, cards), price: c.side === 'L' ? coin(c.id) : -1,
         used: c.side === 'L' && ctx.heroPowerUsed && (group.length === 1 || !ctx.usedPowers || ctx.usedPowers.includes(c.id)) });
     }
   }
@@ -370,7 +376,7 @@ export function snapshot(frame: BgFrame, ctx: FrameContext): SceneState {
     const offer = row(inPlay('B').filter((c) => c.type !== 'HERO' && c.type !== 'HERO_POWER'));
     offer.forEach((c, i) => {
       const kind: ObjKind = c.type === 'MINION' ? 'minion' : 'spell';
-      put(cardObj(c, kind, slotPosition(OPPOSING_PLAY, i, offer.length), OPPOSING_PLAY.scale, cards));
+      put({ ...cardObj(c, kind, slotPosition(OPPOSING_PLAY, i, offer.length), OPPOSING_PLAY.scale, cards), price: kind === 'spell' ? coin(c.id) : -1 });
     });
   }
   if (combat) {
@@ -415,11 +421,12 @@ export function snapshot(frame: BgFrame, ctx: FrameContext): SceneState {
   if (shop) {
     put({ ...blank('bob', 'bob', OPPOSING_HERO.center, OPPOSING_HERO.scale), cardId: 'TB_BaconShopBob', tier: frame.tier });
     const frozen = live.some((c) => c.side === 'B' && c.frozen);
-    if (frame.tier < 6) {
-      put({ ...blank('btn:upgrade', 'button', BUTTONS.upgrade.center, BUTTONS.upgrade.scale), cardId: `TB_BaconShopTechUp0${Math.min(Math.max(frame.tier + 1, 2), 7)}_Button` });
+    // A file with prices says whether the button is there: its price goes with it.
+    if (prices && prices.refresh !== null ? prices.upgrade !== null : frame.tier < 6) {
+      put({ ...blank('btn:upgrade', 'button', BUTTONS.upgrade.center, BUTTONS.upgrade.scale), cardId: `TB_BaconShopTechUp0${Math.min(Math.max(frame.tier + 1, 2), 7)}_Button`, price: prices?.upgrade ?? -1 });
     }
-    put({ ...blank('btn:refresh', 'button', BUTTONS.refresh.center, BUTTONS.refresh.scale), cardId: 'TB_BaconShop_8p_Reroll_Button' });
-    put({ ...blank('btn:freeze', 'button', BUTTONS.freeze.center, BUTTONS.freeze.scale), cardId: 'TB_BaconShopLockAll_Button', used: frozen });
+    put({ ...blank('btn:refresh', 'button', BUTTONS.refresh.center, BUTTONS.refresh.scale), cardId: 'TB_BaconShop_8p_Reroll_Button', price: prices?.refresh ?? -1 });
+    put({ ...blank('btn:freeze', 'button', BUTTONS.freeze.center, BUTTONS.freeze.scale), cardId: 'TB_BaconShopLockAll_Button', used: frozen, price: prices?.freeze ?? -1 });
   }
 
   // The hero choice, the offered cards, the end screen, the combat table's corners (screens/).
@@ -465,9 +472,10 @@ export function snapshot(frame: BgFrame, ctx: FrameContext): SceneState {
 
 /**
  * One object of every kind and look (both frames, every keyword, a splat), built once so their shaders compile
- * before the first step plays instead of in the middle of a combat.
+ * before the first step plays instead of in the middle of a combat. `prices`: the replay's file has them, its coins too.
  */
-export function probes(): Obj[] {
+export function probes(prices = false): Obj[] {
+  const price = prices ? 0 : -1;
   const at: Vec3 = [-7.8, -20, -5];
   // Bob's offers (side B) with a tier: their tier flags compile too. A long attack: the pill under it.
   const minion = (key: string, golden: boolean): Obj => ({
@@ -481,13 +489,13 @@ export function probes(): Obj[] {
     // With attack: its gem (template `heroAttack`) is shown, so the compile does not skip it (review P4f m6).
     { ...blank('probe:hero', 'hero', at, 1), cardId: '', attack: 1, armor: 1, splat: 1, splatValue: 1 },
     { ...blank('probe:bob', 'bob', at, 1), cardId: '', tier: 1 },
-    { ...blank('probe:power', 'heroPower', at, 1), cardId: '' },
-    { ...blank('btn:upgrade', 'button', at, 1), cardId: '' },
-    { ...blank('btn:refresh', 'button', at, 1), cardId: '' },
-    { ...blank('btn:freeze', 'button', at, 1), cardId: '' },
+    { ...blank('probe:power', 'heroPower', at, 1), cardId: '', price },
+    { ...blank('btn:upgrade', 'button', at, 1), cardId: '', price },
+    { ...blank('btn:refresh', 'button', at, 1), cardId: '', price },
+    { ...blank('btn:freeze', 'button', at, 1), cardId: '', price },
     // The live tile with armor: its armor bar compiles too (P4h).
     ...(['spell', 'hand', 'choice', 'trinket', 'leader'] as const).map((k) => ({
-      ...blank(`probe:${k}`, k, at, 1), cardId: '', side: 'B' as const, tier: 1, frozen: true, rank: 1, fighting: true, opponent: true, armor: 1,
+      ...blank(`probe:${k}`, k, at, 1), cardId: '', side: 'B' as const, tier: 1, frozen: true, rank: 1, fighting: true, opponent: true, armor: 1, price: k === 'spell' ? price : -1,
     })),
     // The Constructed stand-ins (P4r): a weapon with its numbers, a counter.
     { ...blank('probe:weapon', 'weapon', at, 1), cardId: '', attack: 1, health: 1 },

@@ -15,7 +15,7 @@ import type { Part, StdTemplate, Template } from '../render/kit.ts';
 import { DUAL_CLASS, setMainTexture, shared, type MatDef, type SceneMaterial } from '../render/materials.ts';
 import { formatStat, TONES } from '../render/numbers.ts';
 import { anisotropy } from '../render/quality.ts';
-import { armorShift, hierarchy, type SecScene } from '../render/section.ts';
+import { armorShift, overrideShift } from '../render/section.ts';
 import { projected, type Picture } from '../render/silhouette.ts';
 import { meshes, ORDER, Veil, Words } from '../screens/actors.ts';
 import { eulerQuat, sample, type Clip } from '../screens/clips.ts';
@@ -280,32 +280,6 @@ export function planarUv(geo: THREE.BufferGeometry): THREE.Matrix4 | null {
     if (Math.abs(ku.x * x + ku.y * z + ku.z - uv.getX(i)) > 1e-3 || Math.abs(kv.x * x + kv.y * z + kv.z - uv.getY(i)) > 1e-3) return null;
   }
   return new THREE.Matrix4().set(ku.x, 0, ku.y, ku.z, kv.x, 0, kv.y, kv.z, 0, 0, 0, 0, 0, 0, 0, 1);
-}
-
-/** The client's screen categories in a `TransformOverride` (`m_screenCategory`). */
-const SCREEN = { pc: 4, phone: 1 } as const;
-
-/**
- * What moves a node of a prefab (`end`: its path's end) from where the prefab has it to where its `TransformOverride` puts
- * it on this screen (a PC's or a phone's), before everything under it. Null without an override.
- */
-export function overrideShift(section: SecScene | null | undefined, actor: string, end: string, phone: boolean): THREE.Matrix4 | null {
-  const inst = section?.actors[actor];
-  const i = inst?.transforms.findIndex((t) => t.path.endsWith(end)) ?? -1;
-  const node = inst?.transforms[i];
-  if (!inst || !node) return null;
-  const f = inst.behaviours?.find((b) => b.class === 'TransformOverride' && b.path === node.path)?.fields;
-  const k = Array.isArray(f?.m_screenCategory) ? f.m_screenCategory.indexOf(phone ? SCREEN.phone : SCREEN.pc) : -1;
-  type Xyz = { x: number; y: number; z: number };
-  const p = (f?.m_localPosition as Xyz[] | undefined)?.[k];
-  const s = (f?.m_localScale as Xyz[] | undefined)?.[k];
-  const r = (f?.m_localRotation as (Xyz & { w: number })[] | undefined)?.[k];
-  const placed = hierarchy(inst, false);
-  const at = placed[i];
-  if (!p || !s || !r || !at) return null;
-  const parent = placed[node.parent]?.clone() ?? new THREE.Matrix4();
-  const own = new THREE.Matrix4().compose(new THREE.Vector3(p.x, p.y, p.z), new THREE.Quaternion(r.x, r.y, r.z, r.w), new THREE.Vector3(s.x, s.y, s.z));
-  return parent.multiply(own).multiply(at.clone().invert());
 }
 
 /** A weapon or a location in play: its prefab with the legendary dragon only for a legendary. */
