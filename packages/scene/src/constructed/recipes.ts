@@ -226,6 +226,17 @@ export function stdRecipes(h: Helpers): Record<StdTemplate, Recipe> {
       .map((p) => ({ ...p, matrix: back.clone().multiply(p.matrix) }));
     return list.length > 0 ? { parts: [...list, ...glow], anchors: {} } : null;
   };
+  const corpses = (side: 'Friendly' | 'Opposing'): Recipe => (s, l) => {
+    const b = s.boards.standard;
+    const root = `/CorpseCounter_${side}`;
+    const at = b?.transforms.find((t) => t.path.endsWith(root))?.p;
+    if (!b || !at) return null;
+    // Its label and the glows of its clips (all off in the prefab): `corpses.ts` shows them.
+    const back = new THREE.Matrix4().makeTranslation(-(at[0] ?? 0), -(at[1] ?? 0), -(at[2] ?? 0));
+    const list = h.parts(b, l, { keepRoot: true, all: true, under: `${root}/` }).map((p) => ({ ...p, matrix: back.clone().multiply(p.matrix) }));
+    const label = h.uberLabel(b, `${root}/Text`);
+    return list.length > 0 ? { parts: list, anchors: {}, ...(label && { label: { ...label, at: back.clone().multiply(label.at) } }) } : null;
+  };
   const secret = (cls: (typeof SECRETS)[number]): Recipe => actor(`std.secret.${cls}`, (a, _s, l) => {
     // Its mesh is off in the prefab; its FSM's Birth shows it with the sheath (P2l smoke).
     const list = h.parts(a, l, { show: new Set(['Mesh', 'Card_InPlay_Secret_Sheath']), skip: ['_Shatter/', '/FX_'] });
@@ -276,6 +287,8 @@ export function stdRecipes(h: Helpers): Record<StdTemplate, Recipe> {
     'std:board': (s, l) => (s.boards.standard ? { parts: h.parts(s.boards.standard, l, { keepRoot: true, skip: BOARD_CODE }), anchors: {} } : null),
     'std:deck:L': deck('Friendly'),
     'std:deck:O': deck('Opposing'),
+    'std:corpses:L': corpses('Friendly'),
+    'std:corpses:O': corpses('Opposing'),
     // The attack gem shows only while the hero has attack (code), as the Battlegrounds hero's.
     'std:hero': plain('std.hero', { skip: ['AttackObject'] }),
     'std:heroAttack': plain('std.hero', { under: '/AttackObject/' }),

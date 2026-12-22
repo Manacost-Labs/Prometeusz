@@ -124,6 +124,7 @@ export type StdTemplate =
   | 'std:hand:minion' | 'std:hand:spell' | 'std:hand:weapon' | 'std:hand:location' | 'std:hand:hero'
   | 'std:hand:minion:premium' | 'std:hand:spell:premium' | 'std:hand:weapon:premium' | 'std:hand:location:premium'
   | 'std:hand:hero:premium'
+  | 'std:corpses:L' | 'std:corpses:O'
   | 'std:fatigue' | 'std:turn' | 'std:mulliganX' | 'std:victory' | 'std:defeat' | 'std:endTurn' | 'std:banner';
 
 export interface Kit {

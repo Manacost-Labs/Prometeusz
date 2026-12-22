@@ -12,6 +12,7 @@ import { marks as marksOf, type Mark } from './marks.ts';
 import { ConstructedScenes } from './constructed/steps.ts';
 import { ART_MARK, artBox, cardTypes, constructedPack, hasStandardBoard, retiredOut, runeList, standardArt, standardBook, type StandardCards, type StandardText, type TexturePack } from './constructed/looks.ts';
 import { blankPixels, CARD_DATA, firstPortrait, portraitBox, Portraits } from './manacost.ts';
+import { hasCorpses } from './constructed/corpses.ts';
 import { readLook, STD_KEYS, stdLook, stdProbes, stdTemplatesOf } from './constructed/standard.ts';
 import type { StdLook } from './constructed/snapshot.ts';
 import { stdActor, stdClipInstances } from './constructed/actors.ts';
@@ -400,7 +401,7 @@ export function neededTemplates(replay: AnyReplay, std?: StdLook): Set<TemplateN
     // P2l's table: the board, the end turn button and the warm-up's probes (P4t).
     if (std) {
       want.add('std:board').add('std:endTurn').add('minion');
-      for (const o of stdProbes()) for (const n of stdTemplatesOf(o)) want.add(n);
+      for (const o of stdProbes(hasCorpses(replay))) for (const n of stdTemplatesOf(o)) want.add(n);
     }
     for (let i = 0; i < steps.count; i++) {
       for (const o of Object.values(steps.snapshot(i).objects)) {
@@ -1208,7 +1209,7 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
     // The view registered the board earlier. Ask for its pictures while the particles come.
     if (steps.count > 0) void fixed.load(keysOf([boardGroup(steps.snapshot(0).board)]));
     // On P2l's table its own actors are warmed up, with the minions and the screens of a Discover.
-    const warmProbes = std ? [...probes().filter((p) => p.kind === 'minion' || p.kind === 'screen'), ...stdProbes()] : probes();
+    const warmProbes = std ? [...probes().filter((p) => p.kind === 'minion' || p.kind === 'screen'), ...stdProbes(isConstructed(o.replay) && hasCorpses(o.replay))] : probes();
     // The first step's own actors: its card art and word pictures are asked for now, not in its first frame.
     if (steps.count > 0) for (const ob of Object.values(steps.snapshot(0).objects)) view.prepare?.(ob);
     // The probes name the remaining textures. Still frames only need the real actors.

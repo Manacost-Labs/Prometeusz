@@ -6,6 +6,7 @@ import type { CnStep } from '@hearthpulse/hpr';
 import { LINGER, type Builder, type Lane, type Track } from '../choreo.ts';
 import type { Ease } from '../easing.ts';
 import type { Obj } from '../model.ts';
+import { corpseTracks } from './corpses.ts';
 import type { Fatigue } from './fatigue.ts';
 import { DOORS_MS } from './locks.ts';
 import { crystalAt } from './mana.ts';
@@ -58,7 +59,7 @@ function rackTurns(a: Rack, z: Rack, temp: number): boolean {
 type Prop = Track['prop'];
 
 /** The builder's tracks, those of the step before (`carried`) among them. */
-class Tracks {
+export class Tracks {
   readonly b: Builder;
 
   constructor(b: Builder) {
@@ -207,5 +208,6 @@ export function objectChanges(b: Builder, step: CnStep, strikes: readonly Fatigu
   mana(t, step, 'O');
   doors(t);
   deck(t, strikes);
+  corpseTracks(t, step);
   button(t, b.tracks.reduce((m, x) => (LINGER.has(x.lane) ? m : Math.max(m, x.start + x.dur)), own));
 }

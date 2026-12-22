@@ -27,6 +27,7 @@ import { STD, STD_EM } from './layout.ts';
 import { AJAR } from './locks.ts';
 import { OBJECT_MS } from './objects.ts';
 import { effectVisual, PlayEffect } from './play-effects.ts';
+import { CORPSES_ANIMATOR, CorpsesActor, hasCorpses } from './corpses.ts';
 import { StdManaActor } from './rack.ts';
 import { eliteNode, handTemplate, LOCATION_FRAME } from './recipes.ts';
 import { readLook, STD_KEYS, type CardLook, type LiveText } from './standard.ts';
@@ -162,10 +163,12 @@ export const STD_CLIP_INSTANCES = [
   'boards.standard',
 ] as const;
 
-/** The instances whose clips a replay plays: a location's (1 MB) only when one is seen in play. */
+/**
+ * The instances whose clips a replay plays: a location's (1 MB) only when one is seen in play, the corpse
+ * counter's when the replay has one. */
 export function stdClipInstances(replay: Pick<CnReplay, 'steps'>): readonly string[] {
   const location = replay.steps.some((s) => s.frame.cards.some((c) => c.type === 'LOCATION' && c.zone === 'PLAY'));
-  return location ? [...STD_CLIP_INSTANCES, 'actors.std.location'] : STD_CLIP_INSTANCES;
+  return [...STD_CLIP_INSTANCES, ...(location ? ['actors.std.location'] : []), ...(hasCorpses(replay) ? [CORPSES_ANIMATOR] : [])];
 }
 
 /** A new secret's flash as it is born and its rune after (the FSM's Birth, States 1 and 2), each on its quad. */
@@ -1646,6 +1649,7 @@ export function stdActor(kind: ObjKind, ctx: ActorContext): Actor | null {
     case 'secret': return new StdSecretActor(ctx);
     case 'deck': return new StdDeckActor(ctx);
     case 'mana': return new StdManaActor(ctx);
+    case 'counter': return new CorpsesActor(ctx);
     case 'hand':
     case 'choice': return new StdCardActor(kind, ctx);
     case 'cnScreen': return new StdScreenActor(ctx);

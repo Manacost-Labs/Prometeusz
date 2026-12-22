@@ -4,7 +4,8 @@
 import * as THREE from 'three';
 import { makeMaterial, setMainTexture, type MatDef, type SceneMaterial, type TexRef } from '../render/materials.ts';
 import { LAYER } from '../render/order.ts';
-import { COMMON_CURVES, COMMON_FRAG, COMMON_FX, COMMON_TIME, COMMON_VERT, commonUniforms } from '../render/commonfx.ts';
+import { COMMON_CURVES, COMMON_FX } from '../render/commonfx.ts';
+import { commonMesh } from '../render/common-mesh.ts';
 import { CLIP_FLOATS, type NodeRig } from './nodes.ts';
 import { Offscreen, surfaceShare } from './offscreen.ts';
 import type { Place } from './world.ts';
@@ -96,7 +97,7 @@ export class EffectMeshes {
       if (!geo) return null;
       const mats = n.mats.map((id, index) => {
         const def = id ? assets.material(id) : undefined;
-        const m = def?.shader === COMMON_FX ? commonMesh(def, assets) : def?.shader === TURNING ? turningMesh(def, assets) : makeMaterial(def ? matDef(def, assets) : BLANK, (ref) => assets.texture(ref));
+        const m = def?.shader === COMMON_FX ? commonMesh(def, (t) => assets.slot(t), (ref) => assets.texture(ref)) : def?.shader === TURNING ? turningMesh(def, assets) : makeMaterial(def ? matDef(def, assets) : BLANK, (ref) => assets.texture(ref));
         if (m.uniforms.cTime) this.clocks.push(m.uniforms.cTime as { value: number });
         this.follow(n.t, m);
         const tint = rig.initialTint(n.path, index);
@@ -225,33 +226,6 @@ const CURVES: Readonly<Record<string, string>> = { _Color: 'tint', _TintColor: '
 /** The additive fresnel shaders draw their `_Color` as the others their `_TintColor`; a clip's `_UScroll` is the texture's place. */
 const FRESNEL = /^Hero\/Additive\/.*Fresnel/;
 const FRESNEL_CURVES: Readonly<Record<string, string>> = { ...CURVES, _Color: 'tint2', _UScroll: 'place' };
-
-/** Unity's `BlendMode` numbers `FX/CommonFX` takes its factors from. */
-const FACTORS: Readonly<Record<number, THREE.BlendingSrcFactor>> = {
-  0: THREE.ZeroFactor, 1: THREE.OneFactor, 2: THREE.DstColorFactor, 3: THREE.SrcColorFactor, 4: THREE.OneMinusDstColorFactor,
-  5: THREE.SrcAlphaFactor, 6: THREE.OneMinusSrcColorFactor, 7: THREE.DstAlphaFactor, 8: THREE.OneMinusDstAlphaFactor, 10: THREE.OneMinusSrcAlphaFactor,
-};
-
-/** A mesh drawn with `FX/CommonFX`. */
-function commonMesh(def: PoolMatDef, assets: MeshAssets): SceneMaterial {
-  const get = (id: string): THREE.Texture | null => {
-    const s = assets.slot(id);
-    return s ? assets.texture({ ...s, scale: [1, 1], offset: [0, 0] }) : null;
-  };
-  const m = new THREE.ShaderMaterial({
-    vertexShader: `#define COMMON_TIME ${COMMON_TIME}\nattribute vec4 color4;\n${COMMON_VERT}
-      void main() { common_(uv, color4, (modelMatrix * vec4(position, 1.0)).xyz); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
-    fragmentShader: `${COMMON_FRAG}\nuniform float uFade;\nvoid main() { gl_FragColor = common_() * uFade; }`,
-    uniforms: { ...commonUniforms(def, get), uFade: { value: 1 } },
-    transparent: true, side: THREE.DoubleSide, depthWrite: false,
-    // The page never shows through the canvas (`render/materials.ts`).
-    blending: THREE.CustomBlending, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor,
-    blendSrc: FACTORS[def.floats._SrcBlendOutline ?? 1] ?? THREE.OneFactor,
-    blendDst: (FACTORS[def.floats._DstBlendOutline ?? 10] ?? THREE.OneMinusSrcAlphaFactor) as THREE.BlendingDstFactor,
-  }) as SceneMaterial;
-  m.userData = { def: { name: def.name ?? def.id, shader: def.shader, queue: def.queue ?? -1, tex: {}, floats: def.floats, colors: def.colors }, family: 'premultiplied', queue: 3000 };
-  return m;
-}
 
 /** The rings of runes behind a mage's secret banner. */
 const TURNING = 'Hero/Unlit/Unlit_TransparentRotation';
