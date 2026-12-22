@@ -432,7 +432,7 @@ and on a phone. Under reduced motion nothing animates and playing
 shows a step a second ÷ speed.
 
 The screen reader hears «Шаг 34 из 368, ход 7. …» on every step change while paused and on Pause; the live region is
-off while playing.
+off while playing (see "Accessibility").
 
 Hovering for 150 ms opens a full card alongside the object. The scene, hover and Duos transfers share
 `renderUrls`. In Russian Manacost supplies the recorded finish at 512 px, then the normal version when a premium
@@ -442,6 +442,36 @@ uses one decode budget across sources and ignores square art and known CDN place
 `cardImageBase` keeps the pack and custom server as the only sources. A render prints a card's base numbers, so its live
 attack, health and, for a Constructed hand card, cost are painted over it where they differ (`preview-stats.ts`): the
 raised card in the hand and its preview show the same numbers.
+
+## Accessibility
+
+The target is WCAG 2.2 AA, on the site, in the app's embed and in a host's light theme (`e2e/a11y-controls.spec.ts`).
+
+- **Tab** goes through the panel as it is laid out: where the line of the turn stands over the transport (narrow, compact),
+  it comes before the transport, with the gear and the sound of its row (`Panel.arrange` moves the nodes, so the reading
+  order is the same). Every stop has a frame in `--hp-focus`. In the list of turns, the settings and the shortcuts Tab goes
+  round; Esc closes them and gives the focus back to the button that opened them (the gear, for the shortcuts opened from
+  it). Space on a button of the panel is play/pause, as anywhere in the player; Enter presses the button.
+- **The timeline** is a `slider`; its value is a place, «Ход 9, ваш ход, шаг 12 из 26», not the action, which the live
+  region says. ←/→ are steps, ↑/↓ turns. While the replay plays, the slider in focus keeps its value (a screen reader would
+  read every change); it has the step's again on pause or when the focus leaves.
+- **The board** is an `img` told in words: «Стол: Ход 7 · Ваш ход · Вы сыграли: …. Вы: здоровье 28, броня 5. Соперник:
+  здоровье 30» (`Caption.line`); in a tavern only the viewer's own health.
+- **What is on** is said by `aria-pressed` (sound, speed, marks) with a name that does not change; play/pause changes its
+  name.
+- **`prefers-reduced-motion`** (or the viewer's choice in the gear): no transition or animation around the board;
+  `prefers-contrast: more`: secondary text as bright as the rest, edges on buttons and spans; `forced-colors`: borders in
+  the system's colours say what shadows and backgrounds said (`src/ui/a11y.css`).
+- **Colours of a host's theme.** The tokens are used as given for the panel; accents as text, secondary text on raised
+  surfaces, won and lost are mixed towards the text's colour or picked by the panel's lightness, so 4.5 to 1 (glyphs 3 to 1)
+  holds as long as `text` and `muted` hold it on `bg`.
+- **Size.** On a phone of 360 px and more every target is at least 44 px. Smaller, on purpose, and over the 24 px of 2.5.8:
+  the eight buttons of a row at 320 px (39 px wide, 44 high), the timeline of a phone on its side (28 px: the board needs
+  the height, and the step buttons do the same), the app's embed (32 px: a mouse's page).
+- **Zoom.** From 320 px of width nothing is cut or overlaps. A narrow window under 410 px high (a page at 400 %) scrolls and
+  the board keeps its size; over a board with no room for a list (under 160 px) an open list takes the whole window. At
+  200 % (640 x 400) the turn and the action have a row of their own. Only a phone on its side has no room for the action's
+  text (the step's sentence and the list of turns have it).
 
 ## What leaves the browser and what stays
 
@@ -507,6 +537,9 @@ screenshots for seven days. The pack-backed tests below cover 3D rendering separ
 every step and the panel in its place at 393 and 360 px, the mode and format off the board and whole,
 the list of turns without a cut row at seven sizes and no focused turn under its head,
 the phone's help and start screen without a word of a mouse, keys or a computer.
+`e2e/a11y-controls.spec.ts` (the same run) holds what "Accessibility" says: the order and the frame of the focus, names and
+values, what is announced, the system's preferences, contrast in four looks, 44 px and the page from 320 px.
+WebKit sits out the order of Tab (it passes buttons over unless macOS asks otherwise) and forced colours.
 
 Playwright runs its own dev server on port 5183 with the pack of `HP_ASSETS_DIR`. Run it under the machine's
 `Hearthpulse.LocalCheck` mutex. It never runs beside the game: `e2e/no-game.ts` does not start the run or a test, and a

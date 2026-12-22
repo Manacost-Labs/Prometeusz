@@ -377,6 +377,69 @@ test.describe('contrast, WCAG 2.2 AA', () => {
   }
 });
 
+test.describe('a phone, a page at 200 % and 320 px', () => {
+  for (const [game, query] of games) {
+    test(`${game}: every button of the phone's panel is 44 px, the timeline too`, async ({ browser }) => {
+      test.skip(browser.browserType().name() === 'firefox', 'no touch context');
+      for (const width of [360, 393]) {
+        const context = await browser.newContext({ baseURL: test.info().project.use.baseURL ?? '', viewport: { width, height: 640 }, hasTouch: true, isMobile: true });
+        const page = await context.newPage();
+        await page.goto(`/e2e/controls.html${query}`);
+        await page.locator('.hp-player[data-state="ready"]').waitFor();
+        const small = (): Promise<string[]> => page.locator('.hp-player').locator('button:visible, select:visible, .hp-timeline').evaluateAll(all =>
+          all.map(el => ({ name: el.getAttribute('class') ?? '', r: el.getBoundingClientRect() })).filter(({ r }) => Math.min(r.width, r.height) < 43.9)
+            .map(({ name, r }) => `${name} ${r.width.toFixed(1)}x${r.height.toFixed(1)}`));
+        expect(await small(), String(width)).toEqual([]);
+        for (const opener of ['.hp-where', '.hp-settings-button']) {
+          const button = page.locator(opener);
+          if (await button.count() === 0) continue;
+          await button.tap();
+          expect(await small(), `${width}, ${opener}`).toEqual([]);
+          await page.locator('.hp-popover:visible').getByRole('button', { name: 'Закрыть' }).first().tap();
+        }
+        await context.close();
+      }
+    });
+  }
+
+  // 1280 x 800 at 200 and 400 %, a phone of 320 px, a small window, a small phone on its side.
+  for (const [width, height] of [[640, 400], [320, 640], [320, 256], [400, 300], [568, 320]] as const) {
+    for (const [game, query] of games) {
+      for (const embed of ['', '&embed']) {
+        test(`${width} x ${height}, ${game}${embed}: nothing is cut or lies over another`, async ({ page }) => {
+          await open(page, query + embed, width, height);
+          // A step with an action to tell: it has room for more than a word in a line (the app's one bar has less; the whole
+          // text is a click away there).
+          const action = page.locator('.hp-caption');
+          while (await action.textContent() === '') await page.keyboard.press('ArrowRight');
+          expect((await action.boundingBox())?.width).toBeGreaterThan(embed && width === 640 ? 70 : 110);
+          // The line learns that it is cut on the next frame.
+          await page.evaluate(() => new Promise(resolve => { requestAnimationFrame(() => { requestAnimationFrame(resolve); }); }));
+          expect(await page.evaluate(laidOut)).toEqual([]);
+          const board = await page.locator('.hp-stage canvas').boundingBox();
+          expect(board?.width).toBeGreaterThanOrEqual(Math.min(width, height) * 0.6);
+          for (const opener of ['.hp-where', '.hp-settings-button', '.hp-help-button']) {
+            const button = page.locator(opener);
+            if (await button.count() === 0 || !await button.isVisible()) continue;
+            await button.click();
+            const popover = page.locator('.hp-popover:visible');
+            const box = await popover.boundingBox();
+            if (!box) throw new Error('no popover');
+            expect(box.x, opener).toBeGreaterThanOrEqual(0);
+            expect(box.x + box.width, opener).toBeLessThanOrEqual(width);
+            expect(box.y, opener).toBeGreaterThanOrEqual(0);
+            expect(box.y + box.height, opener).toBeLessThanOrEqual(height);
+            // Room for its close button and three rows; the rest scrolls, and only down.
+            expect(await popover.evaluate(el => el.scrollHeight <= el.clientHeight + 1 || el.clientHeight >= 140), opener).toBe(true);
+            expect(await popover.evaluate(el => el.scrollWidth <= el.clientWidth + 1), opener).toBe(true);
+            await page.keyboard.press('Escape');
+          }
+        });
+      }
+    }
+  }
+});
+
 /** The text and the glyphs of the player whose contrast is under WCAG 2.2 AA: name → ratio. Runs on the page. */
 function faint(): Record<string, number> {
   type Rgba = [number, number, number, number];
@@ -411,6 +474,36 @@ function faint(): Record<string, number> {
     const ratio = (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
     if (ratio < (glyph ? 3 : 4.5)) out[`${el.getAttribute('class') ?? el.tagName} in ${el.parentElement?.getAttribute('class') ?? ''}`] = Math.round(ratio * 100) / 100;
   }
+  return out;
+}
+
+/** What of the player is out of the window's width, cut, or lies over its neighbour. Runs on the page. */
+function laidOut(): string[] {
+  const out: string[] = [];
+  const name = (el: Element): string => el.getAttribute('class') ?? el.tagName;
+  const seen = (el: Element): boolean => el.checkVisibility({ visibilityProperty: true }) && el.getBoundingClientRect().width > 2
+    && !el.closest('.hp-popover, .hp-live, .hp-seg');
+  const player = document.querySelector('.hp-player');
+  if (!player) throw new Error('no player');
+  // What a small window does not hold scrolls: up and down only.
+  const scrolls = player.scrollHeight > player.clientHeight && getComputedStyle(player).overflowY === 'auto';
+  if (document.documentElement.scrollWidth > innerWidth || player.scrollWidth > player.clientWidth) out.push('scrolls sideways');
+  for (const el of player.querySelectorAll('button, input, span, p, .hp-match, .hp-footer, .hp-frame')) {
+    if (!seen(el)) continue;
+    const r = el.getBoundingClientRect();
+    if (r.left < -1 || r.right > innerWidth + 1 || !scrolls && (r.top < -1 || r.bottom > innerHeight + 1)) out.push(`${name(el)} out`);
+    if (el.clientWidth > 0 && (el.scrollWidth > el.clientWidth + 1 || el.matches('p') && el.scrollHeight > el.clientHeight + 1)
+      // The action's whole text is a click away.
+      && el.getAttribute('role') !== 'button') out.push(`${name(el)} cut`);
+  }
+  const parts = [...player.querySelectorAll('.hp-panel button, .hp-panel input, .hp-timeline, .hp-caption, .hp-position, .hp-footer, .hp-frame, .hp-match')].filter(seen);
+  parts.forEach((a, i) => {
+    for (const b of parts.slice(i + 1)) {
+      if (a.contains(b) || b.contains(a)) continue;
+      const [r, s] = [a.getBoundingClientRect(), b.getBoundingClientRect()];
+      if (Math.min(r.right, s.right) - Math.max(r.left, s.left) > 1 && Math.min(r.bottom, s.bottom) - Math.max(r.top, s.top) > 1) out.push(`${name(a)} over ${name(b)}`);
+    }
+  });
   return out;
 }
 

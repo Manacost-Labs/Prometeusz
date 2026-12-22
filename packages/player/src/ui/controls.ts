@@ -127,6 +127,9 @@ const TOUCH_HELP: readonly [buttons: readonly (readonly [glyph: string, name: Te
   [[[mdiFullscreen, 'Player.Control.Fullscreen']], 'Player.Help.Fullscreen'],
 ];
 
+/** The board's height (CSS px) under which a list over it shows a line or two: it opens over the window instead. */
+const MIN_ROOM = 160;
+
 export class Panel {
   readonly element: HTMLElement;
   readonly timeline: TimelineBar;
@@ -304,6 +307,7 @@ export class Panel {
         if (picker.open) this.closePopover();
         else {
           this.hidePopovers();
+          this.fit(picker.element);
           picker.show(true);
         }
       }, setup.autoLowQuality, setup.embed === true ? undefined : () => { this.toggleHelp(this.touch, picker.button); });
@@ -381,6 +385,7 @@ export class Panel {
     this.fillHelp(touch);
     this.helpOpener = opener;
     this.help.hidden = false;
+    this.fit(this.help);
     this.helpButton.setAttribute('aria-expanded', 'true');
     this.helpTitle.focus();
   }
@@ -426,12 +431,19 @@ export class Panel {
 
   /** An open popover over what opened it, inside the panel and its safe-area margins; as wide as its text asks (CSS). */
   private place(popover: HTMLElement, opener: HTMLElement): void {
+    this.fit(popover);
     const panel = this.element.getBoundingClientRect();
     const style = this.doc.defaultView?.getComputedStyle(this.element);
     const leftEdge = Math.max(8, Number.parseFloat(style?.paddingLeft ?? '8') || 8);
     const rightEdge = Math.max(8, Number.parseFloat(style?.paddingRight ?? '8') || 8);
     const left = opener.getBoundingClientRect().left - panel.left;
     popover.style.left = `${Math.max(leftEdge, Math.min(left, panel.width - popover.offsetWidth - rightEdge))}px`;
+  }
+
+  /** Over a board with no room for a list (a small window, a page at 400 %) an open popover takes the whole window. */
+  private fit(popover: HTMLElement): void {
+    const room = Number.parseFloat(this.doc.defaultView?.getComputedStyle(popover).getPropertyValue('--hp-room') ?? '');
+    popover.classList.toggle('hp-popover--over', room < MIN_ROOM);
   }
 
   /** The whole action over the board, or away again. */
