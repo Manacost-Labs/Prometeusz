@@ -17,6 +17,8 @@ import { EffectDef, EffectInstance, ParticleWorld, type FxAssets, type MotionOf,
 import { NodeRig, withClipIds, type NodeEffectData, type NodeOp } from './nodes.ts';
 import { EffectMeshes, type MeshAssets, type PoolMatDef } from './meshes.ts';
 import { renderToTexture, surfaceColor } from './offscreen.ts';
+import { HEAL_EFFECTS, healEffect, healOf, healSize, labelHeal } from './heal.ts';
+import type { Digits } from '../render/numbers.ts';
 import { drawOrder, FINISHER, prepareFinisher, type Finishers } from './finishers.ts';
 import { COMMON_FX, commonTextures } from '../render/commonfx.ts';
 import type { Clip } from '../screens/clips.ts';
@@ -131,10 +133,13 @@ export class SceneFx {
   readonly times: FxTimes;
   /** The effects that show meshes of their own, posed by their ops and clips (the hero's debris, the coin). */
   readonly rigs: ReadonlyMap<string, NodeRig>;
-  private readonly meshes = new Map<FxEvent, { m: EffectMeshes; used: number }>();
+  private readonly meshes = new Map<FxEvent, { m: EffectMeshes; label?: { dispose(): void } | undefined; used: number }>();
   private readonly meshAssets: MeshAssets | null;
   /** The art of a card (the portrait slot of a knocked-out hero's debris); the scene sets it. */
   art: ((cardId: string) => THREE.Texture | null) | null = null;
+
+  /** The figures of a healing's number; the scene sets them. */
+  digits: Digits | null = null;
 
   constructor(defs: ReadonlyMap<string, EffectDef>, assets: FxAssets, nodes?: { rigs: ReadonlyMap<string, NodeRig>; assets: MeshAssets }) {
     this.defs = defs;
@@ -161,6 +166,7 @@ export class SceneFx {
     let e = this.meshes.get(event);
     if (!e) {
       e = { m: new EffectMeshes(rig, this.meshAssets, event.tokenOnly), used: this.frameNo };
+      if (healOf(event) > 0 && this.digits) e.label = labelHeal(e.m, event, this.digits);
       this.nodeGroup.add(e.m.group);
       this.meshes.set(event, e);
     }
@@ -269,6 +275,7 @@ export class SceneFx {
     if (this.meshes.size > 0 && this.frameNo % 30 === 0) {
       for (const [ev, e] of this.meshes) {
         if (this.frameNo - e.used <= KEEP_FRAMES) continue;
+        e.label?.dispose();
         e.m.dispose();
         this.meshes.delete(ev);
       }
@@ -288,7 +295,8 @@ export class SceneFx {
       const m = this.meshesOf(a.event);
       if (!m) continue;
       const card = a.event.cardId;
-      m.frame(a.t, a.event.place, card && this.art ? this.art(card) : null, a.event.seed, a.event.meshMotion);
+      const { place } = a.event;
+      m.frame(a.t, healOf(a.event) > 0 ? { ...place, scale: place.scale * healSize(a.event, a.t) } : place, card && this.art ? this.art(card) : null, a.event.seed, a.event.meshMotion);
     }
   }
 
@@ -319,7 +327,10 @@ export class SceneFx {
 
   dispose(): void {
     this.instances.clear();
-    for (const e of this.meshes.values()) e.m.dispose();
+    for (const e of this.meshes.values()) {
+      e.label?.dispose();
+      e.m.dispose();
+    }
     this.meshes.clear();
     for (const m of this.warming) m.dispose();
     this.world.dispose();
@@ -373,7 +384,9 @@ export async function loadFx(
     for (const [id, c] of d.clips) inline.set(id, c);
     pools = { textures: [...pools.textures, ...d.textures], meshes: [...pools.meshes, ...d.meshes], materials: [...pools.materials, ...d.materials] };
   }
-  const doc: ParticlesDoc = { ...read, effects: { ...read.effects, ...added } };
+  const heals = HEAL_EFFECTS.filter((k) => want.has(k));
+  const own = Object.fromEntries(heals.map((k) => [k, healEffect(k) as unknown as ParticlesDoc['effects'][string]]));
+  const doc: ParticlesDoc = { ...read, effects: { ...read.effects, ...added, ...own } };
   const keys = [...[...want].filter((k) => k in read.effects), ...Object.keys(added)];
   const meshIds = new Set<string>();
   for (const k of keys) {
@@ -414,7 +427,7 @@ export async function loadFx(
     if (k in added) def.order = drawOrder(data, materials).systems;
     def.data.materials.forEach((m) => { for (const id of m?.common ? commonTextures(m.common) : m?.tex ? [m.tex] : []) assets.texture(id); });
   }
-  const nodes = await loadNodes(doc, keys, pools, base, meshes, loaded, texture, clipIndex, battlegrounds, inline);
+  const nodes = await loadNodes(doc, [...keys, ...heals], pools, base, meshes, loaded, texture, clipIndex, battlegrounds, inline);
   const fx = new SceneFx(defs, assets, nodes);
   if (finishers) fx.strikes = finishers.strikes;
   fx.motions = motions;
@@ -468,7 +481,7 @@ async function loadNodes(
   battlegrounds: boolean,
   inline: ReadonlyMap<string, Clip>,
 ): Promise<{ rigs: Map<string, NodeRig>; assets: MeshAssets; geometries: THREE.BufferGeometry[] }> {
-  const datas = keys.filter((k) => MESH_EFFECTS.has(k) || k.startsWith(FINISHER)).map((k) => [k, doc.effects[k] as NodeEffectData] as const)
+  const datas = keys.filter((k) => MESH_EFFECTS.has(k) || HEAL_EFFECTS.includes(k) || k.startsWith(FINISHER)).map((k) => [k, doc.effects[k] as NodeEffectData] as const)
     .filter(([, d]) => (d.nodes?.length ?? 0) > 0);
   // A finisher's file carries its own clips.
   const clips = new Map<string, Clip>(inline);

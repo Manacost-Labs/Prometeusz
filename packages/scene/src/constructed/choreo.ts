@@ -104,6 +104,18 @@ function hits(b: Builder, step: CnStep): Map<string, number> {
   return out;
 }
 
+/** The cards whose health a healing raised, with what it gave: a number of its own (`fx.ts`). */
+function heals(b: Builder, healed: ReadonlyMap<number, number> | undefined): Map<string, number> {
+  const out = new Map<string, number>();
+  for (const [id, value] of healed ?? []) {
+    const key = `c${String(id)}`;
+    const a = b.before(key), z = b.after(key);
+    if (!a || !z || (z.kind !== 'minion' && z.kind !== 'hero') || a.kind !== z.kind || z.health <= a.health) continue;
+    out.set(key, Math.min(value, z.health - a.health));
+  }
+  return out;
+}
+
 /** A damage number: in at `at` as the game's splat grows, gone before the step ends. */
 function splat(b: Builder, key: string, at: number, value: number): void {
   b.add(key, 'splatValue', at, 0, 0, value, 'step', 'impact');
@@ -308,7 +320,13 @@ function ownLength(step: CnStep): number {
   }
 }
 
-export function choreographConstructed(prev: SceneState, step: CnStep, next: SceneState): Timeline {
+/** What the steps before say of a step (`steps.ts`). */
+export interface CnStepContext {
+  /** `CnContext.healed`. */
+  healed?: ReadonlyMap<number, number> | undefined;
+}
+
+export function choreographConstructed(prev: SceneState, step: CnStep, next: SceneState, ctx: CnStepContext = {}): Timeline {
   const { frame } = step;
   const kind = frame.kind;
   const b = new Builder(prev, next);
@@ -418,6 +436,14 @@ export function choreographConstructed(prev: SceneState, step: CnStep, next: Sce
     for (const key of hit.keys()) if (b.before(key)?.kind === 'minion') b.bump(key, 'hurt', at, VIDEO.hurt, 1, 'impact');
   }
 
+  // A healing gives its health as its number comes; what a buff adds to it comes with the buff.
+  const healed = quiet ? new Map<string, number>() : heals(b, ctx.healed);
+  for (const [key, value] of healed) {
+    const a = b.before(key) as Obj, z = b.after(key) as Obj;
+    b.add(key, 'health', at, 0, a.health, a.health + value, 'step', 'impact');
+    if (a.healthTone !== z.healthTone) b.add(key, 'healthTone', at, 0, a.healthTone, z.healthTone, 'step', 'impact');
+  }
+
   // A quest's progress rising: its "x/y" pops up over it as the trigger lands (`splat` shown, `hurt` its size less 1).
   for (const [key, z] of Object.entries(next.objects)) {
     const a = prev.objects[key];
@@ -491,10 +517,11 @@ export function choreographConstructed(prev: SceneState, step: CnStep, next: Sce
     if (!a) continue;
     let grew = false;
     for (const p of STEP_PROPS) {
-      if (a[p] === z[p] || b.has(key, p)) continue;
+      const from = p === 'health' ? a.health + (healed.get(key) ?? 0) : a[p];
+      if (from === z[p] || (b.has(key, p) && !(p === 'health' && healed.has(key)))) continue;
       const damage = hit.has(key) && (p === 'health' || p === 'healthTone' || p === 'armor');
-      b.add(key, p, damage ? hitAt(key) : quiet ? 0 : pulseAt, 0, a[p], z[p], 'step', damage ? 'impact' : 'stat');
-      if ((p === 'attack' || p === 'health') && z[p] > a[p] && (z.kind === 'minion' || z.kind === 'hero')) grew = true;
+      b.add(key, p, damage ? hitAt(key) : quiet ? 0 : pulseAt, 0, from, z[p], 'step', damage ? 'impact' : 'stat');
+      if ((p === 'attack' || p === 'health') && z[p] > Number(from) && (z.kind === 'minion' || z.kind === 'hero')) grew = true;
     }
     for (const p of NUM_PROPS) {
       if (a[p] !== z[p] && !b.has(key, p)) b.add(key, p, quiet ? 0 : pulseAt, PART.shift, a[p], z[p], 'outQuad', 'stat');

@@ -6,6 +6,7 @@ import * as battlegrounds from './replays/battlegrounds.ts';
 import * as battlegroundsLate from './replays/battlegrounds-late.ts';
 import * as duos from './replays/duos.ts';
 import * as standard from './replays/standard.ts';
+import * as standardEvents from './replays/standard-events.ts';
 import * as standardHand from './replays/standard-hand.ts';
 
 interface Game { summary: object; events: readonly string[] }
@@ -28,6 +29,8 @@ export const REPLAYS = {
   'battlegrounds-late': () => file('battlegrounds', battlegroundsLate),
   duos: () => file('battlegrounds', duos, 'HPR5'),
   standard: () => file('constructed', standard),
+  /** Standard, the ordinary events: cards, weapons, locations, keywords and powers coming and going. */
+  'standard-events': () => file('constructed', standardEvents),
   'standard-hand': () => file('constructed', standardHand),
   'standard-fatigue': () => file('constructed', fatigueTwice),
   /** Standard, ours to win: the mulligan with the Coin, overkill of a hero (packages/hpr's fixture). */

@@ -8,6 +8,7 @@ import type { SceneState } from '../model.ts';
 import { emptyState, type CardBook } from '../snapshot.ts';
 import { choreographConstructed } from './choreo.ts';
 import { fatigueChange, legacyFatigue } from './fatigue.ts';
+import { HealFold } from './healing.ts';
 import { LockFold } from './locks.ts';
 import { snapshotConstructed, type CnContext, type StdLook } from './snapshot.ts';
 
@@ -19,6 +20,7 @@ import { snapshotConstructed, type CnContext, type StdLook } from './snapshot.ts
  */
 export function constructedContexts(steps: readonly CnStep[], cards?: CardBook, std?: StdLook, playDetails = false): CnContext[] {
   const locks = std && playDetails ? new LockFold() : null;
+  const heals = new HealFold();
   const used: Record<CnSide, boolean> = { L: false, O: false };
   const temp: Record<CnSide, number> = { L: 0, O: 0 };
   const tired: Partial<Record<CnSide, number>> = {};
@@ -27,9 +29,10 @@ export function constructedContexts(steps: readonly CnStep[], cards?: CardBook, 
   const cooling: Record<CnSide, Set<number>> = { L: new Set(), O: new Set() };
   return steps.map((step, i) => {
     const { frame, changes } = step;
+    const healed = heals.step(changes);
     if (frame.kind === 'TurnStart' && frame.active) used[frame.active] = false;
     if (frame.kind === 'HeroPower' && frame.by) used[frame.by] = true;
-    if (!std) return { cards, powerUsed: { ...used } };
+    if (!std) return { cards, powerUsed: { ...used }, healed };
     if (frame.kind === 'TurnStart' && frame.active) cooling[frame.active] = new Set();
     const loc = frame.actor;
     if (frame.kind === 'Use' && loc?.type === 'LOCATION') cooling[loc.side] = new Set([...cooling[loc.side], loc.id]);
@@ -45,7 +48,7 @@ export function constructedContexts(steps: readonly CnStep[], cards?: CardBook, 
     if (!playDetails && !fatigue && frame.active && tired[frame.active] === undefined) fatigue = legacyFatigue(step, steps[i - 1]?.frame, recordedDeck);
     ourHero = frame.cards.filter((c) => c.side === 'L' && c.type === 'HERO' && c.cardId !== '').at(-1)?.cardId ?? ourHero;
     const locked = locks?.step(changes) ?? { cooling: new Set([...cooling.L, ...cooling.O]), sheathed: undefined };
-    return { cards, powerUsed: { ...used }, std, temp: { ...temp }, fatigue, ourHero, ...locked };
+    return { cards, powerUsed: { ...used }, healed, std, temp: { ...temp }, fatigue, ourHero, ...locked };
   });
 }
 
@@ -94,7 +97,7 @@ export class ConstructedScenes {
     if (!tl) {
       const step = this.replay.steps[i];
       if (!step) throw new RangeError(`step ${String(i)}`);
-      tl = choreographConstructed(this.snapshot(i - 1), step, this.snapshot(i));
+      tl = choreographConstructed(this.snapshot(i - 1), step, this.snapshot(i), { healed: this.contexts[i]?.healed });
       this.timelines.set(i, tl);
       if (this.timelines.size > 64) this.timelines.delete(this.timelines.keys().next().value as number);
       this.durations.set(i, tl.duration);

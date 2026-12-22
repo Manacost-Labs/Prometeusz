@@ -7,6 +7,7 @@ import type { CnReplay, CnStep } from '@hearthpulse/hpr';
 import { sceneAt, type Timeline } from '../choreo.ts';
 import { hashOf } from '../fx/emit.ts';
 import { impactOf, type FxEvent } from '../fx/track.ts';
+import { healPlace, type HealEvent } from '../fx/heal.ts';
 import type { Place } from '../fx/world.ts';
 import type { Obj, SceneState } from '../model.ts';
 import { CLIENT, VIDEO } from '../timings.ts';
@@ -49,7 +50,7 @@ export function cnNeededEffects(replay: CnReplay): Set<string> {
     'std.hand.summon', 'std.hand.summon.spell', 'std.hand.summon.weapon', 'std.hand.summon.location', 'std.hand.summon.hero',
     'std.hidden.summon', 'std.hand.out', 'std.hand.out.weapon', 'std.hand.out.location', 'std.hand.out.hero',
     'std.hidden.out', 'std.hidden.out.weapon', 'std.hidden.out.hero', 'std.mana.spawn', 'summon', 'summon.opponent',
-    'summon.premium', 'death', 'deathrattle', 'hero.death', 'std.hero.win',
+    'summon.premium', 'death', 'deathrattle', 'hero.death', 'std.hero.win', 'std.heal', 'std.heal.hero',
   ]);
   for (const [i, { frame, changes }] of replay.steps.entries()) {
     // A turn started with an empty deck: the Fatigue card and its strike (`constructedContexts`).
@@ -120,6 +121,16 @@ function build(tl: Timeline, step: CnStep, index: number): FxEvent[] {
     for (const [key, a] of Object.entries(prev.objects)) {
       if (a.shield === 1 && next.objects[key]?.shield === 0) add('divine.shield.pop', key, impact + VIDEO.shieldHold - SHIELD_SHARDS, { ...placeOf(a), fit: SHIELD_FIT });
     }
+  }
+  // A healing: its green number as the health rises, as long as a hit's.
+  for (const tr of tl.tracks) {
+    const o = tr.lane === 'impact' && tr.prop === 'health' && Number(tr.to) > Number(tr.from) ? at(tr.key, tr.start) : undefined;
+    if (!o) continue;
+    const effect = o.kind === 'hero' ? 'std.heal.hero' : 'std.heal';
+    const event: HealEvent = {
+      effect, key: tr.key, start: tr.start, seed: 0, place: healPlace(effect, o), board, until: tr.start + CN_MS.splat, heal: Number(tr.to) - Number(tr.from),
+    };
+    out.push(event);
   }
   // A hero knocked out: its explosion starts its State 3 (the hiding) before; ours is the client's Lose_Impact
   // (`hero.death`), the opponent's when we win the Win spell (`std.hero.win`: its crater, fireworks); in a tie both are
