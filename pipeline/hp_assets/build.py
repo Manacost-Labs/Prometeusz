@@ -261,9 +261,15 @@ def write_fonts(root: Path, font: ImageFont.FreeTypeFont, spec: dict, languages:
     """The digits atlas (`numbers`) and the languages' own (`language_numbers`); other files of `fonts/` go."""
     fonts = {"numbers": numbers_entry(root, font, spec["object"], "numbers", f"{spec['assets']}:{spec['object']}"),
              **(languages or {})}
-    atlases = [a for f in fonts.values() for a in (f, f["outline"])]
-    remove_unlisted(root / "fonts", {Path(f).name for a in atlases for f in (a["file"], a["page"]["file"])})
+    remove_unlisted(root / "fonts", font_files(fonts))
     return fonts
+
+
+def font_files(fonts: dict) -> set[str]:
+    """The names in `fonts/` of the manifest's `fonts`: each atlas and the one with its outline apart (a pack built
+    before session 6 has none)."""
+    atlases = [a for f in fonts.values() for a in (f, f.get("outline")) if a]
+    return {Path(f).name for a in atlases for f in (a["file"], a["page"]["file"])}
 
 
 def art_encoded_otherwise(root: Path) -> bool:

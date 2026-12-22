@@ -40,7 +40,7 @@ def with_text(manifest: dict, section: dict) -> dict:
 def with_language_numbers(root: Path, fonts: dict, faces) -> dict:
     """The manifest's `fonts` with the languages' digits atlases renewed (`build.language_numbers`); the files of a
     language that no longer has one go."""
-    from hp_assets.build import language_numbers
+    from hp_assets.build import font_files, language_numbers
     from hp_assets.manifest import remove_unlisted
 
     numbers = fonts.get("numbers")
@@ -48,8 +48,7 @@ def with_language_numbers(root: Path, fonts: dict, faces) -> dict:
         return fonts
     base = {name: entry for name, entry in fonts.items() if not name.startswith("numbers.")}
     result = {**base, **language_numbers(root, faces, str(numbers.get("source", "")).split(":")[-1])}
-    remove_unlisted(root / "fonts", {Path(f["file"]).name for f in result.values()}
-                    | {Path(f["page"]["file"]).name for f in result.values()})
+    remove_unlisted(root / "fonts", font_files(result))
     return result
 
 
