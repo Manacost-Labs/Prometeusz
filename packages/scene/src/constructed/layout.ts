@@ -187,3 +187,10 @@ export const STD_BANNER = raised(STD.banner, 5.0);
  */
 export const STD_TURN_SCALE = pxWidth(STD.turn, 430) / 0.17084;
 export const STD_MULLIGAN_SCALE = pxWidth(unproject(STD.mulligan.x, STD.mulligan.y, STD.mulligan.height), STD.mulligan.px) / STD_CARD_W;
+
+/**
+ * One em of a number's `UberText` in the units of its node (`m_FontSize` x `m_CharacterSize` x `UBER_EM`), where it is not
+ * `STAT_EM` (65 x 6.5): a hand card's cost 65 x 8, a golden weapon's stats and a golden hero power's cost 50 x 8, the
+ * mana counters 40 x 7. The node's own scale comes with its anchor (`Num`'s `uber`).
+ */
+export const STD_EM = { cost: 0.52, premium: 0.4, mana: 0.28 } as const;

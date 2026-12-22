@@ -2,7 +2,8 @@
 // cutout, the opponent's mana counter, the mulligan's row, the screens' veil and the end turn button's word.
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import { buttonWord, stdActor } from '../src/constructed/actors.ts';
+import { stdActor } from '../src/constructed/actors.ts';
+import { buttonWord } from '../src/constructed/button.ts';
 import { STD, STD_BANNER, STD_CARD_W, STD_MULLIGAN_SCALE, stdMulligan } from '../src/constructed/layout.ts';
 import { project } from '../src/layout.ts';
 import { STD_KEYS } from '../src/constructed/standard.ts';

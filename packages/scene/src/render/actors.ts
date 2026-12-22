@@ -725,7 +725,7 @@ export function highlightPlane(body: THREE.Group, fx: ActorFx, owned: { dispose(
 }
 
 /** The plane of an outline with the client's highlight shader: `mat` the state's material, `k` its plane and mask. */
-function highlightMesh(
+export function highlightMesh(
   body: THREE.Group, fx: ActorFx, owned: { dispose(): void }[], ctx: ActorContext, mat: SecScene['materials'][number], k: { plane: Part; mask: THREE.Texture },
 ): Outline {
   const f = (name: string, d: number): number => mat.floats[name] ?? d;

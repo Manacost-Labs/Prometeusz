@@ -199,7 +199,8 @@ const HANDS = ['minion', 'spell', 'weapon', 'location', 'hero'] as const;
  * `EndTurnButton`'s grey face (`ENDTURN_WAITING`, as `screens/kit.ts` turns it): the mesh over about X and down 0.33,
  * its word then on `WaitingText`.
  */
-const WAITING: Record<string, Pose> = { 'EndTurnButton/ButtonContainer/ButtonMesh': { p: [0, -0.33, 0], r: [1, 0, 0, 0] } };
+export const WAITING = { p: [0, -0.33, 0], r: [1, 0, 0, 0] } as const;
+const WAITING_POSES: Record<string, Pose> = { 'EndTurnButton/ButtonContainer/ButtonMesh': { p: [...WAITING.p], r: [...WAITING.r] } };
 
 /** The templates of the standard game, by name. */
 export function stdRecipes(h: Helpers): Record<StdTemplate, Recipe> {
@@ -220,7 +221,10 @@ export function stdRecipes(h: Helpers): Record<StdTemplate, Recipe> {
     // The decks wear the card back (`CardBackDeckDisplay`); the code shows one thickness by the count (`ZoneDeck`).
     const list = h.parts(b, wearing(l, backMaterial(s)), { keepRoot: true, all: true, under: `/Zone_${side}_Deck/DeckStates/` })
       .map((p) => ({ ...p, matrix: back.clone().multiply(p.matrix) }));
-    return list.length > 0 ? { parts: list, anchors: {} } : null;
+    // The glow of an empty deck's slot (`Fatigue_DeckGlow`, dark in the prefab: `StdDeckActor` lights it).
+    const glow = h.parts(b, l, { keepRoot: true, all: true, under: `/Zone_${side}_Deck/Fatigue_DeckGlow/` })
+      .map((p) => ({ ...p, matrix: back.clone().multiply(p.matrix) }));
+    return list.length > 0 ? { parts: [...list, ...glow], anchors: {} } : null;
   };
   const secret = (cls: (typeof SECRETS)[number]): Recipe => actor(`std.secret.${cls}`, (a, _s, l) => {
     // Its mesh is off in the prefab; its FSM's Birth shows it with the sheath (P2l smoke).
@@ -290,7 +294,10 @@ export function stdRecipes(h: Helpers): Record<StdTemplate, Recipe> {
     })),
     // One crystal: the gem and its shadow, not the glow of a proposed payment.
     'std:mana': plain('std.mana', { skip: ['Proposed_Quad'] }),
-    'std:manaLock': plain('std.mana.lock', { skip: ['FX_ManaEchoQuad'] }),
+    // The lock with its echo, on the crystal's own place (both prefabs were saved on the first crystal).
+    'std:manaLock': actor('std.mana.lock', (a, _s, l) => ({
+      parts: h.parts(a, l), anchors: {}, rig: { transforms: a.transforms, poses: { Resource_Lock: { p: [0, 0, 0] } } },
+    })),
     'std:hidden': actor('std.card.hidden', (a, s, l) => {
       const node = cardMesh(a);
       const back = backMaterial(s);
@@ -306,15 +313,15 @@ export function stdRecipes(h: Helpers): Record<StdTemplate, Recipe> {
     // The end screens stand where their prefab puts them (the root at the origin, `TwoScoop` over the table's middle).
     'std:victory': actor('std.victory', (a, _s, l) => ({ parts: h.parts(a, l, { keepRoot: true }), anchors: worldAnchors(h, a, { HeroBone: '/HeroBone', Text: '/VictoryText' }) })),
     'std:defeat': actor('std.defeat', (a, _s, l) => ({ parts: h.parts(a, l, { keepRoot: true }), anchors: worldAnchors(h, a, { HeroBone: '/HeroBone', Text: '/DefeatText' }) })),
-    // Both faces of the end turn button: ours as the prefab has it (END TURN), the other turned over (`waiting|` parts).
-    'std:endTurn': actor('end.turn.button', (a, _s, l) => {
-      const mine = rootless(h, a, h.parts(a, l, { keepRoot: true }));
-      const theirs = rootless(h, a, h.parts(a, l, { keepRoot: true, poses: WAITING })).map((p) => ({ ...p, name: `waiting|${p.name}` }));
-      return {
-        parts: [...mine, ...theirs],
-        anchors: { ...rootlessAnchors(h, a, { Mine: '/MyTurnText' }), ...rootlessAnchors(h, a, { Theirs: '/WaitingText' }, WAITING) },
-      };
-    }),
+    // The end turn button as the prefab has it (END TURN up) with its green outline, and its words, each on its own face
+    // (`EndTurnButton` of `button.ts` turns it over).
+    'std:endTurn': actor('end.turn.button', (a, _s, l) => ({
+      parts: rootless(h, a, h.parts(a, l, { keepRoot: true, show: new Set(['GreenHighlightPlane']) })),
+      anchors: {
+        ...rootlessAnchors(h, a, { Frame: '/ButtonContainer', Mine: '/MyTurnText' }),
+        ...rootlessAnchors(h, a, { Theirs: '/WaitingText' }, WAITING_POSES),
+      },
+    })),
     // The mulligan's banner (`BannerMulligan` of `Mulligan_Banner_Choose`) with its two lines.
     'std:banner': screen('choice.banner', { under: '/BannerMulligan' }, { Title: '/BannerMulligan/HeadlineText', Caption: '/BannerMulligan/CaptionText' }),
   };

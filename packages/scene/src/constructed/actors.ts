@@ -12,7 +12,7 @@ import {
 } from '../render/actors.ts';
 import { ArmorShield } from '../render/changes.ts';
 import type { Part, StdTemplate, Template } from '../render/kit.ts';
-import { actorFx, setMainTexture, type ActorFx, type MatDef, type SceneMaterial } from '../render/materials.ts';
+import { setMainTexture, shared, type MatDef, type SceneMaterial } from '../render/materials.ts';
 import { formatStat, TONES } from '../render/numbers.ts';
 import { anisotropy } from '../render/quality.ts';
 import { armorShift, hierarchy, type SecScene } from '../render/section.ts';
@@ -20,19 +20,16 @@ import { projected, type Picture } from '../render/silhouette.ts';
 import { meshes, ORDER, Veil, Words } from '../screens/actors.ts';
 import { eulerQuat, sample, type Clip } from '../screens/clips.ts';
 import type { WordsRect } from '../pack.ts';
+import { EndTurnButton } from './button.ts';
+import { rootPoseAt } from './clip-pose.ts';
 import { CostGem, costTone, gemOf, isManaGem } from './cost-gem.ts';
-import { crystalAt } from './mana.ts';
-import { STD } from './layout.ts';
+import { STD, STD_EM } from './layout.ts';
+import { AJAR } from './locks.ts';
+import { OBJECT_MS } from './objects.ts';
 import { effectVisual, PlayEffect } from './play-effects.ts';
+import { StdManaActor } from './rack.ts';
 import { eliteNode, handTemplate, LOCATION_FRAME } from './recipes.ts';
 import { readLook, STD_KEYS, type CardLook, type LiveText } from './standard.ts';
-
-/**
- * One em of a number's `UberText` in the units of its node (`m_FontSize` x `m_CharacterSize` x `UBER_EM`), where it is not
- * `STAT_EM` (65 x 6.5): a hand card's cost 65 x 8, a golden weapon's stats and a golden hero power's cost 50 x 8, the
- * mana counters 40 x 7. The node's own scale comes with its anchor (`Num`'s `uber`).
- */
-export const STD_EM = { cost: 0.52, premium: 0.4, mana: 0.28 } as const;
 
 /** A card's legendary dragon (`Actor.m_eliteObject`) shows for the card data's `elite`; older data name the rarity only. */
 const isElite = (look: CardLook): boolean => look.elite || look.rarity === 'LEGENDARY';
@@ -157,9 +154,13 @@ class StdPowerActor extends Actor {
  * The prefab instances whose clips the standard actors play (`loadInstanceClips`): the weapon's sheath doors, a
  * secret's birth and sheath (`Secret_SpawnIn`, `Secret_SheathOn`/`Off` are one clip each for every class with them;
  * the mage's instance has all three, the wanderer has no sheath) with its flash and rune (the hunter's instance has the
- * rune's clip of the hunter, the paladin and the rogue).
+ * rune's clip of the hunter, the paladin and the rogue); the end turn button's turns, the crystals' and their locks', the
+ * glow of an empty deck.
  */
-export const STD_CLIP_INSTANCES = ['actors.std.weapon', 'actors.std.secret.mage', 'actors.std.secret.hunter'] as const;
+export const STD_CLIP_INSTANCES = [
+  'actors.std.weapon', 'actors.std.secret.mage', 'actors.std.secret.hunter', 'actors.end.turn.button', 'actors.std.mana', 'actors.std.mana.lock',
+  'boards.standard',
+] as const;
 
 /** The instances whose clips a replay plays: a location's (1 MB) only when one is seen in play. */
 export function stdClipInstances(replay: Pick<CnReplay, 'steps'>): readonly string[] {
@@ -180,25 +181,7 @@ export const SECRET_BIRTH_CLIP = 'Secret_SpawnIn';
  */
 export const SECRET_SHEATH_CLIPS = { on: 'Secret_SheathOn', off: 'Secret_SheathOff' } as const;
 
-const BIRTH_P = [0, 0, 0];
-const BIRTH_R = [0, 0, 0, 1];
-const BIRTH_S = [1, 1, 1];
-const birthV = new THREE.Vector3();
-const birthQ = new THREE.Quaternion();
-const birthS = new THREE.Vector3();
 const birthEnd = new THREE.Matrix4();
-
-/** The node's local transform by the clip's root curves at `t` s (Unity space), into `out`. */
-function rootPoseAt(clip: Clip, t: number, out: THREE.Matrix4): THREE.Matrix4 {
-  BIRTH_P.fill(0); BIRTH_R.fill(0); BIRTH_R[3] = 1; BIRTH_S.fill(1);
-  for (const c of clip.curves) {
-    if (c.path !== '') continue;
-    if (c.prop === 'position') sample(c.keys, t, BIRTH_P);
-    else if (c.prop === 'rotation') sample(c.keys, t, BIRTH_R);
-    else if (c.prop === 'scale') sample(c.keys, t, BIRTH_S);
-  }
-  return out.compose(birthV.fromArray(BIRTH_P), birthQ.fromArray(BIRTH_R).normalize(), birthS.fromArray(BIRTH_S));
-}
 
 /**
  * A secret `left` of its birth to play (1 at its start, 0 born), written into `out`: the change the clip makes to its
@@ -419,8 +402,10 @@ export function locationDoor(name: string): 'closed' | 'open' | null {
   return null;
 }
 
-/** The clips a location's doors play: shut as it is used, ajar then wide open as it is ready again. */
-export const LOCATION_CLIPS = { close: 'Location_OpenToClose', ajar: 'Location_ClosedToAjar', open: 'Location_AjarToOpen' } as const;
+/** The clips a location's doors play: shut as it is used, ajar as its rest ends, wide open as it is ready; ajar, they sway. */
+export const LOCATION_CLIPS = { close: 'Location_OpenToClose', ajar: 'Location_ClosedToAjar', open: 'Location_AjarToOpen', idle: 'Location_AjarIdle' } as const;
+/** From where the swaying doors are to their opening, s (допущение: the Animator's blend is not in the pack). */
+const DOORS_BLEND = 0.25;
 
 /**
  * The clip and its time for a location's doors at `sheath` (0 open, 1 shut), closing while `used` else opening (ajar,
@@ -434,7 +419,7 @@ export function locationClipAt(clip: ((name: string) => Clip | undefined) | unde
   if (!close || !ajar || !open) return null;
   if (used) return { clip: close, t: s * close.length };
   const t = (1 - s) * (ajar.length + open.length);
-  return t < ajar.length ? { clip: ajar, t } : { clip: open, t: t - ajar.length };
+  return s > AJAR + 1e-6 ? { clip: ajar, t } : { clip: open, t: Math.max(t - ajar.length, 0) };
 }
 
 /** A clip's number on a node (`path` under the prefab's root) at `t` s, null when the clip does not set it. */
@@ -474,10 +459,14 @@ function clipNode(mesh: THREE.Object3D, node: string, parent: THREE.Matrix4, at:
 const underRoot = (path: string): string => path.slice(path.indexOf('/') + 1);
 
 const nodeP = new THREE.Vector3(), nodeQ = new THREE.Quaternion(), nodeS = new THREE.Vector3();
+const swayQ = new THREE.Quaternion();
 const nodeM = new THREE.Matrix4();
 
-/** Puts the mesh where the clip has its node at `t` s: what the clip does not set stays the prefab's. */
-function placeNode(n: ClipNode, clip: Clip, path: string, t: number): void {
+/**
+ * Puts the mesh where the clip has its node at `t` s: what the clip does not set stays the prefab's. `sway`, a looping clip
+ * whose turn of the node counts by `share`.
+ */
+function placeNode(n: ClipNode, clip: Clip, path: string, t: number, sway: { clip: Clip; t: number; share: number } | null = null): void {
   nodeP.copy(n.p); nodeQ.copy(n.q); nodeS.copy(n.s);
   for (const c of clip.curves) {
     if (c.path !== path) continue;
@@ -485,6 +474,8 @@ function placeNode(n: ClipNode, clip: Clip, path: string, t: number): void {
     else if (c.prop === 'rotation') nodeQ.fromArray(sample(c.keys, t)).normalize();
     else if (c.prop === 'scale') nodeS.fromArray(sample(c.keys, t));
   }
+  const turn = sway?.clip.curves.find((c) => c.path === path && c.prop === 'rotation');
+  if (sway && turn) nodeQ.slerp(swayQ.fromArray(sample(turn.keys, sway.t)).normalize(), sway.share);
   n.mesh.matrix.copy(n.parent).multiply(nodeM.compose(nodeP, nodeQ, nodeS)).multiply(n.own);
 }
 
@@ -497,7 +488,8 @@ function uniformColor(mesh: THREE.Object3D, name: string): THREE.Vector4 | null 
 
 /**
  * A location in a row (`Card_Play_Location`, golden `_Premium`): portrait, durability and its doors by cooldown. Shut
- * (`sheath` 1): the closed pair; ready (0): none, as the client's opening clip ends (the wide open doors hidden).
+ * (`sheath` 1): the closed pair; ajar (`AJAR`): the open pair swaying over its shadow; ready (0): none, as the client's
+ * opening clip ends (the wide open doors hidden).
  */
 class StdLocationActor extends CardInPlay {
   private portraits: SceneMaterial[] = [];
@@ -544,9 +536,13 @@ class StdLocationActor extends CardInPlay {
     for (const m of this.portraits) setMainTexture(m, art);
     this.health?.set(formatStat(o.health, this.ctx.lang), TONES[o.healthTone], true);
     const at = locationClipAt(this.ctx.clip, o.used, o.sheath);
+    // Ajar, the doors sway until they open.
+    const idle = at?.clip.name === LOCATION_CLIPS.open ? this.ctx.clip?.(LOCATION_CLIPS.idle) : undefined;
+    const share = at && idle ? 1 - at.t / DOORS_BLEND : 0;
+    const sway = idle && share > 0 ? { clip: idle, t: shared.time.value % idle.length, share } : null;
     for (const d of this.doors) {
       d.mesh.visible = at ? (clipFloat(at.clip, d.path, 'm_Enabled', at.t) ?? 0) >= 0.5 : o.used && locationDoor(d.path) === 'closed';
-      if (at && d.mesh.visible) placeNode(d, at.clip, d.node, at.t);
+      if (at && d.mesh.visible) placeNode(d, at.clip, d.node, at.t, sway);
     }
     if (this.shadow) {
       const path = underRoot(this.shadow.name);
@@ -766,9 +762,20 @@ export function deckState(n: number): string | null {
   return '/Deck_Full/';
 }
 
-/** A deck (`DeckStates` of its zone) by its count, with the count over it. */
+/** The clips of an empty deck's glow (`Fatigue_DeckGlow`, fsm.json): it comes, stays, flares at a failed draw, goes. */
+export const DECK_CLIPS = { birth: 'Fatigue_DeckSlotGlow', idle: 'Fatigue_DeckSlotIdle', flare: 'Fatigue_DeckSlotFlareUp', death: 'Fatigue_DeckSlotOff' } as const;
+
+/** Which of them plays and where, s, for a deck `empty` or not, `turn` of its change gone and `flare` of a flare left. */
+export function deckGlowAt(empty: boolean, turn: number, flare: number): { clip: string; t: number } | null {
+  if (turn < 1) return { clip: empty ? DECK_CLIPS.birth : DECK_CLIPS.death, t: (turn * OBJECT_MS.glow) / 1000 };
+  if (!empty) return null;
+  return flare > 0 ? { clip: DECK_CLIPS.flare, t: ((1 - flare) * OBJECT_MS.flare) / 1000 } : { clip: DECK_CLIPS.idle, t: 0 };
+}
+
+/** A deck (`DeckStates` of its zone) by its count, with the count over it; the glow of its slot once it is empty. */
 class StdDeckActor extends Actor {
   private group: THREE.Group | null = null;
+  private glow: THREE.Object3D | null = null;
   private readonly count: Num;
   private shown: string | null | undefined;
 
@@ -785,136 +792,26 @@ class StdDeckActor extends Actor {
       this.group = this.build(`std:deck:${side}`);
       const d = STD.deck[side], c = STD.deckCount[side];
       this.count.mesh.matrix.makeRotationX(Math.PI / 2).setPosition(c[0] - d[0], c[1] - d[1], c[2] - d[2]);
+      this.glow = this.group.children.find((m) => m.name.endsWith('/DeckSlotGlow_mesh')) ?? null;
     }
     const state = deckState(o.attack);
     if (state !== this.shown) {
       this.shown = state;
-      for (const m of this.group.children) m.visible = state !== null && m.name.includes(state);
+      for (const m of this.group.children) m.visible = m === this.glow || (state !== null && m.name.includes(state));
+    }
+    if (this.glow) {
+      const at = deckGlowAt(o.attack <= 0, o.usedTurn, o.hurt);
+      const clip = at && this.ctx.clip?.(at.clip);
+      const node = '/DeckSlotGlow_mesh';
+      const tint = uniformColor(this.glow, 'tint');
+      this.glow.visible = clip !== undefined && clip !== null;
+      if (at && clip && tint) {
+        clipColor(clip, clip.curves.find((c) => c.path.endsWith(node.slice(1)))?.path ?? '', '_Color', at.t, tint);
+        this.glow.visible = tint.x + tint.y + tint.z > 0;
+      }
     }
     this.count.set(String(o.attack), TONES.plain, true);
   }
-}
-
-/** `ManaCrystalMgr`'s looks (P2l): the temporary crystal's material, the overloaded crystal's red texture. */
-function crystalLooks(ctx: ActorContext): { temp: MatDef | null; red: string | null } {
-  const mgr = ctx.kit.section?.boards.standard?.behaviours?.find((b) => b.class === 'ManaCrystalMgr')?.fields;
-  const table = mgr?.m_ManaCrystalAssetTable;
-  const first = Array.isArray(table) ? (table[0] as Record<string, unknown> | undefined) : undefined;
-  const tempId = (first?.m_tempManaCrystalMaterial as { material?: string } | undefined)?.material;
-  const redId = (mgr?.redCrystalTexture as { texture?: string } | undefined)?.texture;
-  return {
-    temp: tempId ? ctx.kit.poolMaterial?.(tempId) ?? null : null,
-    red: redId ? ctx.kit.poolTexture?.(redId)?.url ?? null : null,
-  };
-}
-
-type CrystalKind = 'blue' | 'temp' | 'red';
-
-/** One crystal of our row: its meshes by kind, its own fade (spent: dark), its lock. */
-interface Crystal { group: THREE.Group; fx: ActorFx; gems: Partial<Record<CrystalKind, THREE.Group>>; lock: THREE.Group | null; debt: THREE.Group | null }
-
-/**
- * A side's counter, and our rack under it: spent gems dim, temporary ones purple, locked ones red. Show next turn's debt
- * separately towards the board, since it can coexist with a lock on the same crystal.
- */
-class StdManaActor extends Actor {
-  private readonly counter: Num;
-  private readonly crystals: Crystal[] = [];
-  private looks: ReturnType<typeof crystalLooks> | null = null;
-
-  constructor(ctx: ActorContext) {
-    super('mana', ctx);
-    this.counter = new Num(ctx.digits, this.fx.fade, STD_EM.mana, new THREE.Matrix4(), { fit: 1.05, onTop: true, uber: true });
-    this.body.add(this.counter.mesh);
-    this.owned.push(this.counter);
-  }
-
-  private crystal(i: number, kind: CrystalKind): Crystal | null {
-    const t = this.template('std:mana');
-    if (!t) return null;
-    let c = this.crystals[i];
-    if (!c) {
-      const group = new THREE.Group();
-      group.position.x = (i * STD.mana.step) / STD.mana.scale;
-      this.body.add(group);
-      c = { group, fx: { ...actorFx(), fade: this.fx.fade }, gems: {}, lock: null, debt: null };
-      this.crystals[i] = c;
-    }
-    let gem = c.gems[kind];
-    if (!gem) {
-      gem = c.gems[kind] = new THREE.Group();
-      c.group.add(gem);
-      this.looks ??= crystalLooks(this.ctx);
-      const looks = this.looks;
-      const parts: Part[] = t.parts.map((p) => (p.name.endsWith('/Gem_Mana') ? { ...p, mats: p.mats.map((d) => gemLook(d, kind, looks)) } : p));
-      for (const m of partMeshes(parts, this.ctx, c.fx, this.mats, [])) gem.add(m);
-    }
-    for (const g of Object.values(c.gems)) g.visible = g === gem;
-    return c;
-  }
-
-  protected update(o: Obj): void {
-    const ours = o.side === 'L';
-    const [x, y, z] = ours ? STD.manaCounter.L : STD.manaCounter.O;
-    this.counter.mesh.matrix.setPosition((x - o.x) / o.scale, (y - o.y) / o.scale, (z - o.z) / o.scale);
-    this.counter.mesh.matrixWorldNeedsUpdate = true;
-    // available / this turn's crystals (RESOURCES + TEMP_RESOURCES).
-    this.counter.set(`${String(o.attack)}/${String(o.health)}`, TONES.plain, true);
-    // The client shows the opponent's mana as the number only: `ManaCrystalMgr` is one row, on our side of the table.
-    if (!ours) return;
-    const total = Math.min(10, Math.max(o.health, 0));
-    const locked = Math.min(o.armor, total);
-    const temp = Number(o.look ?? 0) || 0;
-    for (let i = 0; i < 10; i++) {
-      if (i >= Math.max(total, o.tier) && !this.crystals[i]) continue;
-      const on = i < total;
-      const { kind, spent, locked: now, owed } = crystalAt(i, total, o.attack, locked, temp, o.tier);
-      const c = on || owed ? this.crystal(i, kind) : this.crystals[i] ?? null;
-      if (!c) continue;
-      c.group.visible = on || owed;
-      if (!on) for (const gem of Object.values(c.gems)) gem.visible = false;
-      c.fx.death.value = spent ? 0.8 : 0;
-      const lockOn = on && now;
-      if ((lockOn || owed) && !c.lock) {
-        const lt = this.template('std:manaLock');
-        if (lt) {
-          c.lock = new THREE.Group();
-          for (const m of partMeshes(lt.parts, this.ctx, this.fx, this.mats, [])) c.lock.add(m);
-          c.lock.scale.setScalar(0.82 / STD.mana.scale);
-          // Over the gem: the lock's halves centred on the crystal's gem (the code places the lock prefab there).
-          const gem = manaCenter(this.template('std:mana')?.parts.filter((p) => p.name.endsWith('/Gem_Mana')) ?? []);
-          const lock = manaCenter(lt.parts.filter((p) => /ManaLock_[LR]_mesh$/.test(p.name)));
-          if (gem && lock) c.lock.position.set(gem.x - lock.x * c.lock.scale.x, 0.05, gem.z - lock.z * c.lock.scale.z);
-          c.group.add(c.lock);
-        }
-      }
-      if (owed && c.lock && !c.debt) {
-        c.debt = c.lock.clone();
-        c.debt.position.z += 0.52;
-        c.group.add(c.debt);
-      }
-      if (c.lock) c.lock.visible = lockOn;
-      if (c.debt) c.debt.visible = owed;
-    }
-  }
-}
-
-/** The two lock halves share a pivot off the gem. Align their visible bounds, not that pivot. */
-export function manaCenter(parts: readonly Pick<Part, 'geometry' | 'matrix'>[]): THREE.Vector3 | null {
-  const box = new THREE.Box3();
-  for (const { geometry, matrix } of parts) {
-    if (!geometry.boundingBox) geometry.computeBoundingBox();
-    if (geometry.boundingBox) box.union(geometry.boundingBox.clone().applyMatrix4(matrix));
-  }
-  return box.isEmpty() ? null : box.getCenter(new THREE.Vector3());
-}
-
-/** A crystal's gem material by its kind: the prefab's blue, `ManaCrystalMgr`'s purple, or the blue with the red picture. */
-function gemLook(def: MatDef, kind: CrystalKind, looks: ReturnType<typeof crystalLooks>): MatDef {
-  if (kind === 'temp' && looks.temp) return looks.temp;
-  const main = def.tex._MainTex;
-  if (kind === 'red' && looks.red && main) return { ...def, tex: { ...def.tex, _MainTex: { ...main, url: looks.red } } };
-  return def;
 }
 
 // ---- Hand cards ------------------------------------------------------------------------------------------------
@@ -1635,31 +1532,6 @@ class StdCardActor extends Actor {
 
 // ---- Screens ---------------------------------------------------------------------------------------------------
 
-/** The end turn button's words: over every part of the table, under the veil. */
-const BUTTON_WORD_ORDER = 4_400_000;
-
-/**
- * The two faces of the end turn button from its root (`ButtonMesh`, the grey one turned over and sunk by 0.33): the
- * height of the top, where its middle is seen (the camera stands to the left: the coloured dome shows its left bevel and
- * hides its right one) and the word's `m_Width`. `HALF`: half the width of either face.
- */
-const BUTTON_FACE = { Mine: { y: 0.119, x: -0.008, width: 1 }, Theirs: { y: -0.176, x: 0, width: 1.06 } } as const;
-const BUTTON_HALF = 0.651;
-/** The share of the face a word may fill. The client's box is 0.91 of it (0.97 for ENEMY TURN) and the words fill the
- *  box, so they ran into the bevel (калибровка). */
-const BUTTON_FILL = 0.84;
-
-/**
- * A word's node laid on its face of the button, in the middle of what is seen of it, no wider than `BUTTON_FILL` of it.
- * The prefab's node hangs over the face, which moves the word right in our view.
- */
-export function buttonWord(at: THREE.Matrix4 | undefined, side: keyof typeof BUTTON_FACE): THREE.Matrix4 | undefined {
-  if (!at) return undefined;
-  const face = BUTTON_FACE[side];
-  const k = Math.min(1, (2 * BUTTON_HALF * BUTTON_FILL) / (face.width * new THREE.Vector3().setFromMatrixScale(at).x));
-  return at.clone().scale(new THREE.Vector3(k, k, k)).setPosition(face.x, face.y, at.elements[14]);
-}
-
 /**
  * The standard game's screens and buttons (`cnScreen`), by the object's key: the end turn button (END TURN in our
  * turn, ENEMY TURN on its other face), Your Turn, the mulligan's banner and X marks, the Fatigue card, the victory and
@@ -1667,8 +1539,8 @@ export function buttonWord(at: THREE.Matrix4 | undefined, side: keyof typeof BUT
  */
 class StdScreenActor extends Actor {
   private role = '';
-  private readonly words: { w: Words; key: (o: Obj) => string; on: (o: Obj) => boolean }[] = [];
-  private faces: { mine: THREE.Group; theirs: THREE.Group } | null = null;
+  private readonly words: { w: Words; key: (o: Obj) => string }[] = [];
+  private button: EndTurnButton | null = null;
   private readonly portraits: SceneMaterial[] = [];
   private effect: PlayEffect | null = null;
   private veil: Veil | null = null;
@@ -1677,13 +1549,13 @@ class StdScreenActor extends Actor {
     super('cnScreen', ctx);
   }
 
-  private word(at: THREE.Matrix4 | undefined, key: (o: Obj) => string, order = 0, on: (o: Obj) => boolean = () => true): void {
+  private word(at: THREE.Matrix4 | undefined, key: (o: Obj) => string, order = 0): void {
     if (!at) return;
     const w = new Words(at, this.fx);
     w.mesh.renderOrder += order;
     this.body.add(w.mesh);
     this.owned.push(w);
-    this.words.push({ w, key, on });
+    this.words.push({ w, key });
   }
 
   /** The table goes dark behind this screen, as behind the Battlegrounds one; it comes and goes with the screen. */
@@ -1713,15 +1585,8 @@ class StdScreenActor extends Actor {
     } else if (k === STD_KEYS.endTurn) {
       const t = this.template('std:endTurn');
       if (!t) return;
-      const mine = new THREE.Group(), theirs = new THREE.Group();
-      for (const m of partMeshes(t.parts.filter((p) => !p.name.startsWith('waiting|')), this.ctx, this.fx, this.mats, [])) mine.add(m);
-      for (const m of partMeshes(t.parts.filter((p) => p.name.startsWith('waiting|')), this.ctx, this.fx, this.mats, [])) theirs.add(m);
-      this.body.add(mine, theirs);
-      this.faces = { mine, theirs };
-      // The words are the table's: a screen's veil darkens them with the button.
-      const order = BUTTON_WORD_ORDER - ORDER.text;
-      this.word(buttonWord(t.anchors.Mine, 'Mine'), () => 'endTurn.end', order, (x) => !x.used);
-      this.word(buttonWord(t.anchors.Theirs, 'Theirs'), () => 'endTurn.enemy', order, (x) => x.used);
+      this.button = new EndTurnButton(t, this.ctx, this.fx, this.mats, this.owned);
+      this.body.add(this.button.group);
     } else if (k === STD_KEYS.yourTurn) {
       const t = this.screenParts('std:turn');
       this.word(t?.anchors.Bottom, () => 'turn.yours.bottom', 1);
@@ -1754,10 +1619,7 @@ class StdScreenActor extends Actor {
       this.role = o.key;
       this.make(o);
     }
-    if (this.faces) {
-      this.faces.mine.visible = !o.used;
-      this.faces.theirs.visible = o.used;
-    }
+    this.button?.draw(o);
     if (this.portraits.length > 0) {
       const art = this.ctx.art(o.cardId);
       for (const m of this.portraits) setMainTexture(m, art);
@@ -1770,7 +1632,7 @@ class StdScreenActor extends Actor {
       this.veil.mesh.matrix.copy(this.root.matrix).invert().multiply(new THREE.Matrix4().makeTranslation(x, y, z));
       this.veil.set(o.alpha, false, x, z);
     }
-    for (const { w, key, on } of this.words) w.set(this.ctx, key(o), on(o));
+    for (const { w, key } of this.words) w.set(this.ctx, key(o), true);
   }
 }
 

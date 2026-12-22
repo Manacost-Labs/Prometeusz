@@ -15,6 +15,7 @@ import { handTemplate, secretTemplate } from './recipes.ts';
 import type { CnContext, StdCardInfo, StdLook } from './snapshot.ts';
 import type { StdTemplate, TemplateName } from '../render/kit.ts';
 import type { StandardCards } from './looks.ts';
+import { AJAR } from './locks.ts';
 import { manaOf } from './mana.ts';
 import { spellEffect, spellProbes } from './play-effects.ts';
 import { templatesOf } from '../render/needs.ts';
@@ -143,8 +144,10 @@ export function snapshotStandard(frame: CnFrame, ctx: CnContext, std: StdLook): 
     row.forEach((c, i) => {
       const at = slotPosition(z.row, i, row.length);
       if (c.type === 'LOCATION') {
-        const used = ctx.cooling?.has(c.id) ?? false;
-        put({ ...cardObj(c, 'location', at, z.row.scale, cards), used, sheath: used ? 1 : 0, look: looked(c) });
+        // Ajar in the turn it rests (`CnContext.ajar`): on its way from shut to open.
+        const ajar = ctx.ajar?.has(c.id) ?? false;
+        const used = !ajar && (ctx.cooling?.has(c.id) ?? false);
+        put({ ...cardObj(c, 'location', at, z.row.scale, cards), used, sheath: used ? 1 : ajar ? AJAR : 0, look: looked(c) });
       } else {
         // Elusive and enrage are not in the replay's tags: the card's own mechanic, lost when silenced.
         const m = c.silenced ? [] : std.card(c.cardId)?.mechanics ?? [];
@@ -243,8 +246,9 @@ export function snapshotStandard(frame: CnFrame, ctx: CnContext, std: StdLook): 
     });
   }
 
-  // The end turn button: END TURN in our turn, the other face in the opponent's and before the first turn.
-  put({ ...blank(STD_KEYS.endTurn, 'cnScreen', STD.endTurn, 1), used: frame.active !== 'L' || frame.mulligan });
+  // The end turn button: END TURN in our turn, green (`rank` 1) with nothing left to do; the other face in the opponent's
+  // and before the first turn.
+  put({ ...blank(STD_KEYS.endTurn, 'cnScreen', STD.endTurn, 1), used: frame.active !== 'L' || frame.mulligan, rank: ctx.idle ? 1 : 0 });
   // Your Turn as our turn starts (unseen at rest: the step shows it).
   if (frame.kind === 'TurnStart' && frame.active === 'L') put({ ...blank(STD_KEYS.yourTurn, 'cnScreen', STD.turn, STD_TURN_SCALE), alpha: 0 });
   // Fatigue: the card of the damage taken, as the turn starts (unseen at rest).
@@ -345,10 +349,11 @@ export function stdProbes(): Obj[] {
     { ...blank('probe:std:secret', 'secret', at, 1), look: 'std:secret:mage', summon: 0.3 },
     { ...blank('probe:std:quest', 'secret', at, 1), look: 'std:quest', attack: 1, health: 4, splat: 1 },
     { ...blank('probe:std:deck', 'deck', at, 1), side: 'L', attack: 30 },
+    { ...blank('probe:std:deck:empty', 'deck', at, 1), side: 'O' },
     { ...blank('probe:std:mana', 'mana', at, 1), side: 'L', attack: 1, health: 4, armor: 1, tier: 1, look: '1' },
     ...(['MINION', 'SPELL', 'WEAPON', 'LOCATION', 'HERO'] as const).flatMap((t) => [card(`probe:std:${t}`, 'hand', t, false), card(`probe:std:${t}:g`, 'choice', t, true)]),
     { ...blank('probe:std:back', 'hand', at, 1), side: 'O' },
-    { ...blank(STD_KEYS.endTurn, 'cnScreen', at, 1), used: true },
+    { ...blank(STD_KEYS.endTurn, 'cnScreen', at, 1), rank: 1 },
     { ...blank(STD_KEYS.yourTurn, 'cnScreen', at, 1) },
     { ...blank(STD_KEYS.banner, 'cnScreen', at, 1) },
     { ...blank(STD_KEYS.mark(0), 'cnScreen', at, 1) },

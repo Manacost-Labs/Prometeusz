@@ -1,8 +1,19 @@
 // The standard table's objects as the client's prefabs and clips have them (S2 of docs/fidelity.md).
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { parseReplay, type CnReplay } from '@hearthpulse/hpr';
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import { overrideShift } from '../src/constructed/actors.ts';
+import { sceneAt } from '../src/choreo.ts';
+import { DECK_CLIPS, deckGlowAt, overrideShift } from '../src/constructed/actors.ts';
+import { BUTTON_CLIPS, buttonPose, greenGlow } from '../src/constructed/button.ts';
+import { crystalOf, OBJECT_MS, packRack, unpackRack } from '../src/constructed/objects.ts';
+import { gemLight, RACK_CLIPS } from '../src/constructed/rack.ts';
 import { eliteNode } from '../src/constructed/recipes.ts';
+import { STD_KEYS, stdLook } from '../src/constructed/standard.ts';
+import { ConstructedScenes } from '../src/constructed/steps.ts';
+import type { Obj } from '../src/model.ts';
+import type { Clip } from '../src/screens/clips.ts';
 import type { SecInstance, SecScene } from '../src/render/section.ts';
 
 describe('a card\'s own parts', () => {
@@ -41,5 +52,191 @@ describe('a card\'s own parts', () => {
     expect(word.clone().applyMatrix4(phone ?? new THREE.Matrix4()).distanceTo(word)).toBeLessThan(1e-6);
     expect(overrideShift(section, 'std.weapon', '/HealthObject', false)).toBeNull();
     expect(overrideShift(null, 'std.weapon', '/AttackObject', false)).toBeNull();
+  });
+});
+
+// A made-up game: our turn spends its crystals until nothing is left to do, owes two, uses a location; the next one
+// draws the deck's last card with two crystals locked; the one after it unlocks them, draws from the empty deck.
+const EVENTS = [
+  'T 0 L 0',
+  'E 1 L PLAY 0 HERO_01 HERO HEALTH=30',
+  'E 2 L PLAY 0 HERO_01bp HERO_POWER COST=2',
+  'E 3 O PLAY 0 HERO_09 HERO HEALTH=30',
+  'E 4 O PLAY 0 HERO_09bp HERO_POWER COST=2',
+  'D L 1',
+  'D O 14',
+  'E 10 L HAND 1 BE_250 SPELL COST=5',
+  'E 14 L HAND 2 CORE_CS2_029 SPELL COST=4',
+  'E 22 L PLAY 1 REV_990 LOCATION COST=3 HEALTH=3',
+  'V L RESOURCES 10',
+  'V O RESOURCES 10',
+  'S MAIN_READY',
+  'T 1 L 0',
+  'S MAIN_READY',
+  'B',
+  'V L RESOURCES_USED 4',
+  'E 14 L GRAVEYARD 0 CORE_CS2_029 SPELL COST=4',
+  'P 14 3',
+  'V 3 DAMAGE 6',
+  'V L OVERLOAD_OWED 2',
+  'B',
+  'U 22 3',
+  'V 22 LOCATION_ACTION_COOLDOWN 1',
+  'B',
+  'V L RESOURCES_USED 6',
+  'U 2 -',
+  'V 1 ARMOR 2',
+  'T 2 O 30',
+  'S MAIN_READY',
+  'T 3 L 60',
+  'D L 0',
+  'E 15 L HAND 2 CORE_CS2_029 SPELL COST=4',
+  'V L OVERLOAD_OWED 0',
+  'V L OVERLOAD_LOCKED 2',
+  'V L RESOURCES_USED 2',
+  'S MAIN_READY',
+  'B',
+  'V L RESOURCES_USED 6',
+  'E 15 L GRAVEYARD 0 CORE_CS2_029 SPELL COST=4',
+  'P 15 3',
+  'V 3 DAMAGE 12',
+  'T 4 O 90',
+  'S MAIN_READY',
+  'T 5 L 120',
+  'V L OVERLOAD_LOCKED 0',
+  'V L RESOURCES_USED 0',
+  'V 22 LOCATION_ACTION_COOLDOWN 0',
+  'V L FATIGUE 1',
+  'V 1 ARMOR 1',
+  'S MAIN_READY',
+  'T 6 O 150',
+  'S MAIN_READY',
+  'R WON',
+];
+
+const CARDS = stdLook({
+  HERO_01bp: { type: 'HERO_POWER', cost: 2 }, CORE_CS2_029: { type: 'SPELL', cost: 4 }, BE_250: { type: 'SPELL', cost: 5 },
+  EX_RUSH: { type: 'MINION', mechanics: ['RUSH'] }, EX_TRADE: { type: 'SPELL', cost: 9, mechanics: ['TRADEABLE'] },
+});
+
+function gameOf(events: readonly string[]): CnReplay {
+  const head = `{"kind":"constructed","summary":{"mode":"Ranked","format":"FT_STANDARD","playDetails":true,"minionSleep":true},"truncated":false,"events":${String(events.length)}}`;
+  const r = parseReplay(['HPR4', head, ...events, ''].join('\n'));
+  if (!r.ok || r.replay.kind !== 'constructed') throw new Error('not a Constructed replay');
+  return r.replay;
+}
+
+/** The step of a kind, the `nth` of the game. */
+const stepOf = (s: ConstructedScenes, kind: string, nth = 0): number => s.replay.steps.map((x, i) => [x.frame.kind, i] as const).filter(([k]) => k === kind)[nth]?.[1] ?? -1;
+
+describe('the objects over a step', () => {
+  const s = new ConstructedScenes(gameOf(EVENTS), undefined, CARDS);
+  const at = (i: number, t: number, key: string): Obj => sceneAt(s.timeline(i), t).objects[key] as Obj;
+  const mana = STD_KEYS.mana('L');
+  const power = stepOf(s, 'HeroPower');
+  const turns = s.replay.steps.map((x, i) => (x.frame.kind === 'TurnStart' && !x.frame.mulligan ? i : -1)).filter((i) => i >= 0).slice(-5);
+  const [theirs = -1, ours = -1, , after = -1] = turns;
+
+  it('every step starts at the look before it and ends on its snapshot, asked in any order', () => {
+    for (let i = s.count - 1; i > 0; i--) {
+      const tl = s.timeline(i);
+      const end = sceneAt(tl, tl.duration).objects;
+      for (const key of [mana, STD_KEYS.mana('O'), STD_KEYS.endTurn, 'cn:deck:L', 'cn:deck:O', 'c22']) expect(end[key], `${String(i)} ${key}`).toEqual(s.snapshot(i).objects[key]);
+      for (const t of tl.tracks) expect(t.start + t.dur, `${String(i)} ${t.key}.${t.prop}`).toBeLessThanOrEqual(tl.duration);
+    }
+  });
+
+  it('the button is green once there is nothing to do, turns over pressed, and comes back yellow', () => {
+    expect(s.contexts.map((c, i) => (c.idle ? i : -1)).filter((i) => i >= 0)).toEqual([power]);
+    expect(at(power, 0, STD_KEYS.endTurn)).toMatchObject({ rank: 1, used: false, hurt: 1 });
+    expect(at(power, 500, STD_KEYS.endTurn).hurt).toBeCloseTo(0.5, 6);
+    expect(at(theirs, 0, STD_KEYS.endTurn)).toMatchObject({ rank: 1, used: true, usedTurn: 0 });
+    expect(at(theirs, 350, STD_KEYS.endTurn)).toMatchObject({ rank: 1, usedTurn: 0.5 });
+    expect(at(theirs, OBJECT_MS.press + OBJECT_MS.away, STD_KEYS.endTurn)).toMatchObject({ rank: 0, usedTurn: 1 });
+    expect(at(ours, 250, STD_KEYS.endTurn)).toMatchObject({ used: false, usedTurn: 0.5, rank: 0 });
+  });
+
+  it('what is left to do: a card to trade, a rushing minion with a target, a hero with a weapon', () => {
+    const idle = (extra: readonly string[]): boolean | undefined => {
+      const list = EVENTS.slice(0, EVENTS.indexOf('S MAIN_READY'));
+      const made = new ConstructedScenes(gameOf([...list, ...extra, ...EVENTS.slice(list.length)]), undefined, CARDS);
+      return made.contexts[stepOf(made, 'HeroPower')]?.idle;
+    };
+    expect(idle([])).toBe(true);
+    expect(idle(['E 40 L HAND 5 EX_TRADE SPELL COST=9'])).toBe(false);
+    expect(idle(['E 41 L PLAY 0 EX_W WEAPON ATK=3 HEALTH=2'])).toBe(false);
+    expect(idle(['E 42 L PLAY 2 EX_RUSH MINION ATK=0 HEALTH=2'])).toBe(true);
+    expect(idle(['E 42 L PLAY 2 EX_M MINION ATK=2 HEALTH=2 NUM_TURNS_IN_PLAY=1'])).toBe(false);
+    expect(idle(['E 42 L PLAY 2 EX_M MINION ATK=2 HEALTH=2 NUM_TURNS_IN_PLAY=1 FROZEN=1'])).toBe(true);
+  });
+
+  it('a card\'s mana is gone as it is played; the rack keeps its old look while it turns', () => {
+    const play = stepOf(s, 'Play');
+    const o = at(play, 100, mana);
+    expect(o).toMatchObject({ attack: 6, health: 10, tier: 2 });
+    expect(unpackRack(o.rank)).toEqual({ total: 10, available: 10, locked: 0, owed: 0 });
+    expect(o.usedTurn).toBeCloseTo(100 / OBJECT_MS.rack, 6);
+    expect(unpackRack(at(ours, 0, mana).rank)).toEqual({ total: 10, available: 4, locked: 0, owed: 2 });
+    expect(unpackRack(at(after, 0, mana).rank)).toMatchObject({ locked: 2 });
+    expect(unpackRack(packRack({ total: 7, available: 10, locked: 3, owed: 5 }))).toEqual({ total: 7, available: 10, locked: 3, owed: 5 });
+    expect(crystalOf({ total: 10, available: 6, locked: 2, owed: 1 }, 0, 9)).toEqual({ on: true, kind: 'red', spent: false, locked: true, owed: true });
+    expect(crystalOf({ total: 4, available: 4, locked: 0, owed: 0 }, 0, 4)).toMatchObject({ on: false, spent: false, locked: false });
+  });
+
+  it('a deck glows once empty and flares at a failed draw', () => {
+    const drawn = s.timeline(ours).tracks.find((t) => t.key === 'cn:deck:L' && t.prop === 'attack')?.start ?? -1;
+    expect(at(ours, drawn - 1, 'cn:deck:L').usedTurn).toBe(1);
+    expect(at(ours, drawn + OBJECT_MS.glow / 2, 'cn:deck:L')).toMatchObject({ attack: 0, usedTurn: 0.5 });
+    expect(at(after, 0, 'cn:deck:L').hurt).toBe(1);
+    expect(deckGlowAt(false, 1, 0)).toBeNull();
+    expect(deckGlowAt(true, 0.5, 0)).toEqual({ clip: DECK_CLIPS.birth, t: 0.5415 });
+    expect(deckGlowAt(false, 0, 0)).toEqual({ clip: DECK_CLIPS.death, t: 0 });
+    expect(deckGlowAt(true, 1, 0.25)).toEqual({ clip: DECK_CLIPS.flare, t: 0.375 });
+    expect(deckGlowAt(true, 1, 0)).toMatchObject({ clip: DECK_CLIPS.idle });
+  });
+
+  it('without the clips the button and the crystals stand in their end poses', () => {
+    const up = (used: boolean, turn: number): number => buttonPose(undefined, used, turn, new THREE.Matrix4()).elements[5];
+    expect([up(false, 0.2), up(true, 0.2)]).toEqual([1, -1]);
+    expect(gemLight(undefined, 0.2)).toBeNull();
+    expect(greenGlow(undefined, 0.5)).toBe(1);
+  });
+});
+
+const PACK = process.env.HP_ASSETS_DIR;
+describe.skipIf(PACK === undefined || !existsSync(join(PACK, 'current.json')))('the pack\'s clips of the objects', () => {
+  const root = PACK ?? '.';
+  const clipsOf = (instance: string): Map<string, Clip> => {
+    const { build } = JSON.parse(readFileSync(join(root, 'current.json'), 'utf8')) as { build: string };
+    const doc = JSON.parse(readFileSync(join(root, build, 'scene', 'clips', `${instance}.json`), 'utf8')) as { clips: Record<string, Clip> };
+    return new Map(Object.values(doc.clips).map((c) => [c.name, c]));
+  };
+  const ms = (clips: Map<string, Clip>, name: string): number => (clips.get(name)?.length ?? 0) * 1000;
+
+  it('are as long as their tracks', () => {
+    const button = clipsOf('actors.end.turn.button'), lock = clipsOf('actors.std.mana.lock'), board = clipsOf('boards.standard');
+    expect([ms(button, BUTTON_CLIPS.press), ms(button, BUTTON_CLIPS.away), ms(button, BUTTON_CLIPS.back), ms(button, BUTTON_CLIPS.green)].map(Math.round))
+      .toEqual([OBJECT_MS.press, OBJECT_MS.away, OBJECT_MS.back, OBJECT_MS.green]);
+    expect(Math.max(ms(lock, RACK_CLIPS.close), ms(lock, RACK_CLIPS.echo), ms(lock, RACK_CLIPS.open) + 400)).toBeCloseTo(OBJECT_MS.rack, -1);
+    for (const n of [DECK_CLIPS.birth, DECK_CLIPS.death]) expect(ms(board, n)).toBeCloseTo(OBJECT_MS.glow, -1);
+    expect(ms(board, DECK_CLIPS.flare)).toBeCloseTo(OBJECT_MS.flare, -1);
+  });
+
+  it('the button lies on its grey face as the turn away ends, on ours as the other does; the glow settles', () => {
+    const clips = clipsOf('actors.end.turn.button');
+    const get = (n: string): Clip | undefined => clips.get(n);
+    const pose = (used: boolean, turn: number): THREE.Matrix4 => buttonPose(get, used, turn, new THREE.Matrix4());
+    for (const used of [true, false]) pose(used, 1).elements.forEach((v, i) => { expect(pose(used, 1 - 1e-9).elements[i]).toBeCloseTo(v, 2); });
+    expect(pose(true, 0.12).elements[13]).toBeLessThan(-0.15);
+    expect(greenGlow(get(BUTTON_CLIPS.green), 2 / 3)).toBeCloseTo(2.4 / 1.7, 2);
+    expect(greenGlow(get(BUTTON_CLIPS.green), 1)).toBe(0);
+  });
+
+  it('a spent crystal keeps its picture dark and loses its glow; a filled one takes them back', () => {
+    const clips = clipsOf('actors.std.mana');
+    expect(gemLight(clips.get(RACK_CLIPS.used), 0)).toEqual({ fade: 1, glow: 1 });
+    expect(gemLight(clips.get(RACK_CLIPS.used), 0.5)?.fade).toBeCloseTo(0.462745, 4);
+    expect(gemLight(clips.get(RACK_CLIPS.used), 0.5)?.glow).toBe(0);
+    expect(gemLight(clips.get(RACK_CLIPS.restore), 0.5)).toEqual({ fade: 1, glow: 1 });
   });
 });
