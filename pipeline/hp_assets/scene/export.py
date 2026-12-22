@@ -468,6 +468,8 @@ class Instance:
     animators: list[dict] = field(default_factory=list)
     bones: list[tuple] = field(default_factory=list)  # (skinned node, Transform path ids): its `bones` once walked
     fsms: list[dict] = field(default_factory=list)  # {"path", "obj"}: decoded by the caller
+    muscle_clips: list[tuple] = field(default_factory=list)  # (path, clip object) of an Animation component's
+    # Mecanim clips: the caller decodes them against the finished hierarchy, as an Animator's
     controllers: list[tuple] = field(default_factory=list)  # (index into animators, controller object): the caller
     particles: list = field(default_factory=list)  # node paths; build links them to particles.json
     fx: list[dict] = field(default_factory=list)  # {path, t, shown, ps, renderer, trail}: read by `particles`
@@ -615,6 +617,10 @@ class PrefabWalker:
                 "playAutomatically": bool(tree.get("m_PlayAutomatically", 0)),
                 "wrap": tree.get("m_WrapMode", 0),
             })
+            for clip in clips:
+                known = self.pool.entry("clip", self.pool.clip(clip)) if clip is not None else {}
+                if "unsupported" in known or "mecanim" in known:
+                    instance.muscle_clips.append((path, clip))
         for animator in by_type.get("Animator", []) if part.animate else []:
             tree = self.unity.tree(animator)
             controller = self.unity.deref(animator, tree.get("m_Controller"))

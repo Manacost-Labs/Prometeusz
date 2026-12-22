@@ -176,6 +176,14 @@ class SceneBuilder:
         hierarchy under the Animator. Poses come later (`pose_states`), once every Animator sharing a clip is read."""
         paths = [t["path"] for t in instance.transforms]
         materials = self.material_names(instance)
+
+        def under(root: str) -> dict[int, str]:
+            prefix = root + "/"
+            return {mecanim.crc(path[len(prefix):]): path[len(prefix):] for path in paths
+                    if path.startswith(prefix)} | {0: ""}
+
+        for path, clip in instance.muscle_clips:
+            self.pool.mecanim_clip(clip, under(path), materials)
         for index, controller in instance.controllers:
             entry = instance.animators[index]
             if controller is None:
@@ -183,9 +191,7 @@ class SceneBuilder:
             if controller.type.name != "AnimatorController":
                 entry["error"] = f"{controller.type.name} is not decoded"
                 continue
-            prefix = entry["path"] + "/"
-            below = [path[len(prefix):] for path in paths if path.startswith(prefix)]
-            relative = {mecanim.crc(path): path for path in below} | {0: ""}
+            relative = under(entry["path"])
             tree = self.unity.tree(controller)
             clips = [self.unity.deref(controller, pointer) for pointer in tree.get("m_AnimationClips", [])]
 

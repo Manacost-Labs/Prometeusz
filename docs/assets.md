@@ -1657,7 +1657,9 @@ material 2 (`m_premiumRibbon`) the class colour: `layout.json` `code.signature` 
 golden cards' as well, locations have their own) and how two classes share it. One of the four gems under
 `RarityGem_Frame_Mesh` is on, by the rarity. No race plate but on frame 1: the race is a line of text over the card's
 bottom edge. `spellTables` has the actors' own tables, `spells` the taunt shields (`taunt.signature`, `.25`, `.26`, each
-with `.stealth`); every other keyword spell is the usual one.
+with `.stealth`); every other keyword spell is the usual one. The pieces of a broken `taunt.signature` move by a clip in
+Mecanim form on a legacy Animation component (`mecanim` in `clips.json`): Unity says it does not play such a clip there, so
+whether the pieces fly in the client is to be seen on a video.
 
 **The texts** are the actor's UberText behaviours (`m_nameTextMesh`, `m_powersTextMesh`, `m_raceTextMesh`, `m_multiRaceTextMesh`,
 `m_costTextMesh`, `m_attackTextMesh`, `m_healthTextMesh`, `m_armorTextMesh`): Belwe with an outline for the name and the
