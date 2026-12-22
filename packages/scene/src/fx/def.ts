@@ -163,7 +163,7 @@ function seenAs(key: string, data: EffectData, rubble: boolean): EffectData {
  * zero are not such: they keep the place on the table they were saved at (`impact`, `freeze`, `sell`…). The sparks of
  * a taunt gained, a buff's and the broken poison bottle hang on their minion too and stand as they were tuned, at its centre.
  */
-const ON_ACTOR: ReadonlySet<string> = new Set(['trigger', 'poisonous', 'std.hero.taunt']);
+const ON_ACTOR: ReadonlySet<string> = new Set(['trigger', 'poisonous', 'std.weapon.poisonous', 'std.hero.taunt']);
 
 /** An effect of particles.json prepared for play. */
 export class EffectDef {

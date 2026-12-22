@@ -188,6 +188,24 @@ describe('a card that triggers', () => {
     expect([...cnNeededEffects(cast('t 20 TRIGGER_VISUAL', 't 30 POISONOUS').s.replay)]).toEqual(expect.arrayContaining(['trigger', 'poisonous']));
   });
 
+  it('a weapon\'s badge flashes with the same lead; a keyword without a flash of a weapon has none', () => {
+    const swing = (...lines: string[]) => {
+      const s = scenes(game(...setup, 'E 50 L PLAY 0 CS2_106 WEAPON ATK=3 HEALTH=2 POISONOUS=1 LIFESTEAL=1', 'B', 'A 1 30', ...lines, 'T 2 O 30', 'S MAIN_READY', 'R WON'));
+      const i = s.replay.steps.findIndex((x) => x.frame.kind === 'Attack');
+      const step = s.replay.steps[i] as (typeof s.replay.steps)[number];
+      return { s, tl: s.timeline(i), fx: cnFxEvents(s.timeline(i), step, i) };
+    };
+    for (const [keyword, effect] of [['POISONOUS', 'std.weapon.poisonous'], ['LIFESTEAL', 'std.weapon.lifesteal'], ['SPELLBURST', 'std.weapon.spellburst']] as const) {
+      const { s, tl, fx } = swing('V 30 DAMAGE 3', `t 50 ${keyword}`, 'V 20 ATK 6');
+      expect(tl.stars, keyword).toEqual([{ key: 'c50', effect, at: (tl.impact ?? 0) + TRIGGER_MS.answer }]);
+      expect(start(tl, 'c20', 'attack')).toBeGreaterThanOrEqual((tl.stars?.[0]?.at ?? 0) + TRIGGER_MS.lead);
+      const o = tl.next.objects.c50 as Obj;
+      expect(fx.find((e) => e.effect === effect)?.place).toMatchObject({ at: [o.x, o.y + o.lift, o.z], scale: o.scale });
+      expect(cnNeededEffects(s.replay).has(effect)).toBe(true);
+    }
+    expect(swing('V 30 DAMAGE 3', 't 50 TRIGGER_VISUAL').tl.stars).toBeUndefined();
+  });
+
   it('every step still ends on its snapshot', () => {
     const { s } = cast('t 20 TRIGGER_VISUAL', 'V 30 DAMAGE 3', 't 30 TRIGGER_VISUAL', 'V 20 DAMAGE 2', 't 20 TRIGGER_VISUAL', 'V 30 ATK 9');
     for (let i = 1; i < s.count; i++) {
