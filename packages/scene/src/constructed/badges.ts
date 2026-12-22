@@ -6,6 +6,7 @@ import { easeOf } from '../fx/node-ops.ts';
 import type { Obj } from '../model.ts';
 import { Pieces, type Host, type Piece } from '../render/changes.ts';
 import { DETAIL_MS, played } from '../render/details.ts';
+import { overItsStar } from '../render/materials.ts';
 import { setFloat } from '../render/rig.ts';
 
 /** `Armor`'s scale in the prefab and where the Idle State's tween takes it (x and z, y), with their eases (iTween's numbers). */
@@ -61,6 +62,7 @@ export class WeaponBadges extends Pieces {
 
   protected override made(piece: Piece): void {
     for (const m of piece.group.children) m.renderOrder += OVER_CARD;
+    if (piece.name === 'weaponTrigger' || piece.name === 'weaponLifesteal') overItsStar(piece.group);
   }
 }
 
@@ -80,6 +82,7 @@ export class TriggerBadge extends Pieces {
 
   protected override made(piece: Piece): void {
     for (const m of piece.group.children) m.renderOrder += OVER_CARD;
+    overItsStar(piece.group);
   }
 }
 

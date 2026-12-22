@@ -1,7 +1,11 @@
 // The bolt under a minion that triggers (`spells.trigger`, `Card_Play_Ally_Trigger_Quick`: its FSM shows `TriggerModel` at
 // its birth and leaves it on; row 25).
+import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
+import { TriggerBadge, WeaponBadges } from '../src/constructed/badges.ts';
 import type { Obj } from '../src/model.ts';
+import type { Host } from '../src/render/changes.ts';
+import { actorFx } from '../src/render/materials.ts';
 import { sectionKit, type FsmDoc, type SecScene } from '../src/render/section.ts';
 import { neededTemplates } from '../src/scene.ts';
 import { stdLook, stdTemplatesOf } from '../src/constructed/standard.ts';
@@ -57,6 +61,23 @@ describe('the bolt of a minion that triggers', () => {
     // Ours has no such mechanic.
     expect(drawn('c2')).toEqual([]);
     expect([...neededTemplates(replay, stdLook({}))]).toEqual(expect.arrayContaining(['weaponTrigger', 'locationTrigger', 'powerTrigger', 'inspire']));
+  });
+
+  it('the bolt and the heart write depth, so that their own star shines behind them; a skull does not', () => {
+    const made = new Map<string, THREE.Material>();
+    const host: Host = {
+      build: (name) => {
+        const mat = new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false });
+        made.set(name, mat);
+        return new THREE.Group().add(new THREE.Mesh(new THREE.BufferGeometry(), mat));
+      },
+      template: () => undefined, clip: () => undefined, fx: actorFx(), probe: false,
+    };
+    const weapon = blank('w', 'weapon', [0, 0, 0], 1);
+    new WeaponBadges(host).draw({ ...weapon, trigger: true, deathrattle: true });
+    new WeaponBadges(host).draw({ ...weapon, lifesteal: true });
+    new TriggerBadge(host, 'powerTrigger').draw({ ...blank('p', 'heroPower', [0, 0, 0], 1), trigger: true });
+    expect(Object.fromEntries([...made].map(([k, m]) => [k, m.depthWrite]))).toEqual({ weaponTrigger: true, weaponDeathrattle: false, weaponLifesteal: true, powerTrigger: true });
   });
 
   const scene = packFile('scene.json') as SecScene | null;

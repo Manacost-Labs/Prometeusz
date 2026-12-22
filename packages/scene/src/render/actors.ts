@@ -7,7 +7,7 @@ import { BOB_TIER, SPELL_TOKEN } from '../layout.ts';
 import { spotlight } from './lighting.ts';
 import type { Obj, ObjKind, Tone } from '../model.ts';
 import type { Kit, Part, Template, TemplateName } from './kit.ts';
-import { actorFx, makeMaterial, setMainTexture, shared, type ActorFx, type SceneMaterial, type TexGetter } from './materials.ts';
+import { actorFx, makeMaterial, overItsStar, setMainTexture, shared, type ActorFx, type SceneMaterial, type TexGetter } from './materials.ts';
 import { PALETTE } from '../palette.ts';
 import { LAYER } from './order.ts';
 import { formatStat, plateMaterial, TONES, type Digits } from './numbers.ts';
@@ -655,6 +655,7 @@ class MinionActor extends Actor {
     }
     if (!g) {
       g = this.build(name);
+      if (name === 'lifesteal') overItsStar(g);
       this.spells.set(name, g);
     }
     g.visible = true;

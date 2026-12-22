@@ -615,6 +615,14 @@ export function makeMaterial(def: MatDef, get: TexGetter, fxu: ActorFx = actorFx
   return mat;
 }
 
+/**
+ * A badge its own star shines behind: the bolt and the heart lie 0.05 over `FX_StarBurst`, and their shader writes depth in
+ * the client (`Hero/Unlit/Unlit_TextureColor`: ZWrite On). Ours fades by its alpha and writes none, so the star hid them.
+ */
+export function overItsStar(badge: THREE.Object3D): void {
+  for (const m of badge.children) if (m instanceof THREE.Mesh) for (const mat of [m.material as THREE.Material | THREE.Material[]].flat()) mat.depthWrite = true;
+}
+
 /** Material slot that takes a per-card texture (the portrait). */
 export function setMainTexture(mat: THREE.ShaderMaterial, tex: THREE.Texture | null): void {
   const u = mat.uniforms.map;
