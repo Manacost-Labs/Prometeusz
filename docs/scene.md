@@ -528,8 +528,9 @@ after the turn (`uStretch`; the arrow of a triple, the waves of Violet Hold). `P
 its alpha from the brightness of its texture (допущение until the shader's formula is in the pack).
 
 The clips of an effect also move the materials of its meshes, whether the pack names a curve `material._Color.r` or
-`_Color.r`. A clip's `_UScroll` or `_VScroll` is the shift of the picture, not the speed the material's own number is
-(допущение from the numbers: `windfury.burst` goes from -0.31 to 2 over a texture that does not repeat).
+`_Color.r`. A clip's `_UScroll` is the place of the picture, not the speed the material's own number is: the uniform
+`place`, as for windfury's curls at rest (`render/wind.ts`; допущение: `windfury.burst` goes from -0.31 to 2 over a
+texture that does not repeat). The burst's curls (`FX_WindBurst`) and those at rest (`FX_Wind1`) are two effects.
 
 The arrow of a triple (`triple.last`) stands over a minion of Bob's while we hold two plain copies of it on the table and
 in the hand (golden ones do not count) (допущение: the client's rule is its code); it lives by the effect's own time, so a

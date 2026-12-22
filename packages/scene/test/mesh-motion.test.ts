@@ -50,7 +50,7 @@ describe('a clip on a material', () => {
     for (const other of ['_Intensity', '_Strength', '_MainTex.scale.x', 'm_Enabled', 'm_Color.r']) expect(materialCurve(other)).toBeNull();
   });
 
-  it('shifts the picture by its _UScroll and leaves the scroll of a material no clip sets a speed', () => {
+  it('sets the place of the picture by its _UScroll and leaves the scroll of a material no clip sets a speed', () => {
     const key = (t: number, v: number, slope: number): object => ({ t, v: [v], in: [slope], out: [slope] });
     const clip = { length: 1, curves: [
       { path: 'Curl', prop: 'float', attr: '_UScroll', keys: [key(0, -0.25, 2), key(1, 1.75, 2)] },
@@ -70,12 +70,11 @@ describe('a clip on a material', () => {
     const at = (t: number): void => { meshes.frame(t, { at: [0, 0, 0], yaw: 0, scale: 1 }, null); };
     for (const [t, shift] of [[0.5, 0.75], [1, 1.75], [0, -0.25]] as const) {
       at(t);
-      expect((uniforms(0).st0?.value as THREE.Vector4).z).toBeCloseTo(0.1 + shift, 5);
-      expect((uniforms(0).st0?.value as THREE.Vector4).w).toBeCloseTo(0.2, 5);
+      expect(uniforms(0).place?.value).toBeCloseTo(shift, 5);
       expect((uniforms(0).scroll?.value as THREE.Vector2).toArray()).toEqual([0, 4]);
       expect((uniforms(0).tint2?.value as THREE.Vector4).x).toBeCloseTo(0.5, 5);
     }
-    expect((uniforms(1).st0?.value as THREE.Vector4).z).toBeCloseTo(0.1, 5);
+    expect(uniforms(1).place?.value).toBe(0);
     expect((uniforms(1).scroll?.value as THREE.Vector2).toArray()).toEqual([3, 4]);
     meshes.dispose();
   });

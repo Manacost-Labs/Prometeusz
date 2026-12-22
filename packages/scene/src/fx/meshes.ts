@@ -63,8 +63,8 @@ export class EffectMeshes {
    * any other has its `uFade` set by its clip's `_Intensity` as a share of the first key.
    */
   private readonly nodeMats: SceneMaterial[][];
-  /** The uniforms the clips move: the row of the rig's `materialValues`, the component, the material's own value, what the clip's is added to. */
-  private readonly moved: { row: number; u: THREE.IUniform; comp: number; own: number; base: number }[] = [];
+  /** The uniforms the clips move: the row of the rig's `materialValues`, the component, the material's own value. */
+  private readonly moved: { row: number; u: THREE.IUniform; comp: number; own: number }[] = [];
   /** The clocks of the materials that run by the effect's own time (`FX/CommonFX`, the turning rings). */
   private readonly clocks: { value: number }[] = [];
   private readonly local = new THREE.Matrix4();
@@ -124,24 +124,15 @@ export class EffectMeshes {
   /** Finds the uniforms of `m`, on the node of transform `t`, that the clips move. */
   private follow(t: number, m: SceneMaterial): void {
     this.rig.materialCurves.forEach((c, row) => {
-      const axis = c.t === t ? SCROLLS.indexOf(c.prop) : -1;
-      const speed: unknown = m.uniforms.scroll?.value;
-      const st: unknown = m.uniforms.st0?.value;
-      if (axis >= 0 && speed instanceof THREE.Vector2 && st instanceof THREE.Vector4) {
-        // A clip that sets the scroll itself moves the picture by hand: its value is the shift, not a speed (допущение:
-        // the wind's goes from -0.31 to 2 over a texture that does not repeat, once along the curl).
-        speed.setComponent(axis, 0);
-        const own = st.getComponent(2 + axis);
-        this.moved.push({ row, u: m.uniforms.st0 as THREE.IUniform, comp: 2 + axis, own, base: own });
-        return;
-      }
       const shader = m.userData.def.shader;
       const names = shader === COMMON_FX ? COMMON_CURVES : FRESNEL.test(shader) ? FRESNEL_CURVES : CURVES;
       const u = c.t === t ? m.uniforms[names[c.prop] ?? ''] : undefined;
       if (!u) return;
       const v: unknown = u.value;
-      if (v instanceof THREE.Vector4) this.moved.push({ row, u, comp: c.comp, own: v.getComponent(c.comp), base: 0 });
-      else if (typeof v === 'number') this.moved.push({ row, u, comp: -1, own: v, base: 0 });
+      // The place takes the speed's place (`render/wind.ts`).
+      if (c.prop === '_UScroll') (m.uniforms.scroll?.value as THREE.Vector2 | undefined)?.setX(0);
+      if (v instanceof THREE.Vector4) this.moved.push({ row, u, comp: c.comp, own: v.getComponent(c.comp) });
+      else if (typeof v === 'number') this.moved.push({ row, u, comp: -1, own: v });
     });
   }
 
@@ -154,7 +145,7 @@ export class EffectMeshes {
     for (const c of this.clocks) c.value = t;
     for (const m of this.moved) {
       const set = this.rig.materialValues[m.row] ?? Number.NaN;
-      const v = Number.isNaN(set) ? m.own : m.base + set;
+      const v = Number.isNaN(set) ? m.own : set;
       if (m.comp < 0) m.u.value = v;
       else (m.u.value as THREE.Vector4).setComponent(m.comp, v);
     }
@@ -232,14 +223,11 @@ export function clipFloats(m: SceneMaterial, floats: Float32Array, k: number, le
   (m.uniforms.uFade as { value: number }).value = own?._Intensity ? 1 : level;
 }
 
-/** The additive shaders' scroll, by axis (`uniforms.scroll`). */
-const SCROLLS: readonly string[] = ['_UScroll', '_VScroll'];
-
 /** Material properties the clips move on the other shaders -> the uniform (`render/materials.ts`). */
 const CURVES: Readonly<Record<string, string>> = { _Color: 'tint', _TintColor: 'tint2', _MainTex_ST: 'st0', _tint: 'tintFx' };
-/** The additive fresnel shaders draw their `_Color` as the others their `_TintColor`. */
+/** The additive fresnel shaders draw their `_Color` as the others their `_TintColor`; a clip's `_UScroll` is the texture's place. */
 const FRESNEL = /^Hero\/Additive\/.*Fresnel/;
-const FRESNEL_CURVES: Readonly<Record<string, string>> = { ...CURVES, _Color: 'tint2' };
+const FRESNEL_CURVES: Readonly<Record<string, string>> = { ...CURVES, _Color: 'tint2', _UScroll: 'place' };
 
 /** Unity's `BlendMode` numbers `FX/CommonFX` takes its factors from. */
 const FACTORS: Readonly<Record<number, THREE.BlendingSrcFactor>> = {

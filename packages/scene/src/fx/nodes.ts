@@ -57,7 +57,7 @@ export interface MaterialCurve { readonly t: number; readonly prop: string; read
  * the prefix only a component of a colour or vector and the scroll are read here (the other floats are `CLIP_FLOATS`).
  */
 export function materialCurve(attr: string | undefined): { prop: string; comp: number } | null {
-  const m = attr ? /^(?:material\.(\w+)(?:\.([xyzwrgba]))?|(_\w+)\.([xyzwrgba])|(_[UV]Scroll))$/.exec(attr) : null;
+  const m = attr ? /^(?:material\.(\w+)(?:\.([xyzwrgba]))?|(_\w+)\.([xyzwrgba])|(_UScroll))$/.exec(attr) : null;
   const comp = m?.[2] ?? m?.[4];
   return m ? { prop: (m[1] ?? m[3] ?? m[5]) as string, comp: comp ? 'xyzwrgba'.indexOf(comp) % 4 : 0 } : null;
 }
