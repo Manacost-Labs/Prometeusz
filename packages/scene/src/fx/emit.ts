@@ -87,6 +87,11 @@ export interface Sys {
   readonly data: SystemData;
   /** The node's own local scale (x): what the scaling mode `local` scales particles by. */
   readonly own: number;
+  /**
+   * How much more than its X the node's own scale takes along each axis of a mesh scaled by it (`local`): after the mesh
+   * has turned, in the node's axes (a cylinder turning in a node flattened to 0.005 is a picture sliding on the table).
+   */
+  readonly stretch: Vec3;
   readonly speed: number;
   readonly duration: number;
   readonly loop: boolean;
@@ -120,7 +125,8 @@ export interface Sys {
 
 const c = (v: CurveData | null | undefined): Curve | null => curveOf(v);
 
-export function prepareSystem(data: SystemData, index: number, mesh: (id: string) => EmitterMesh | null, own = 1): Sys {
+export function prepareSystem(data: SystemData, index: number, mesh: (id: string) => EmitterMesh | null, scale: readonly number[] = [1, 1, 1]): Sys {
+  const own = scale[0] ?? 1;
   const m = data.main;
   const sh = data.shape;
   const vol = data.vol;
@@ -129,6 +135,7 @@ export function prepareSystem(data: SystemData, index: number, mesh: (id: string
     index,
     data,
     own,
+    stretch: data.scaling === 1 && data.render.mode === 4 && own !== 0 ? [1, (scale[1] ?? own) / own, (scale[2] ?? own) / own] : [1, 1, 1],
     speed: m.simSpeed > 0 ? m.simSpeed : 1,
     duration: m.duration > 0 ? m.duration : 1,
     loop: m.loop,

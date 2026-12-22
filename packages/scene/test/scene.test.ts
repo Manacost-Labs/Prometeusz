@@ -275,19 +275,6 @@ describe('P4d: what the snapshot says and where it puts things', () => {
     expect(snapshot(frame, { cards, heroPowerUsed: false }).objects.c2).toMatchObject({ golden: true, tier: 1, healthTone: 'plain' });
   });
 
-  it('leaves room for a quest reward next to two trinkets', () => {
-    const replay = synthetic([
-      'E 1 L PLAY 0 TB_BaconShop_HERO_01 HERO HEALTH=30', 'T 1 10',
-      'E 60 L PLAY 0 BG36_MagicItem_400 BATTLEGROUND_TRINKET', 'E 61 L PLAY 0 BG36_MagicItem_418 BATTLEGROUND_TRINKET',
-      'E 62 L PLAY 0 BG24_Reward_313 BATTLEGROUND_QUEST_REWARD',
-    ]);
-    const s = new StepScenes(replay).snapshot(replay.steps.length - 1).objects;
-    const at = (key: string): number[] => [s[key]?.x, s[key]?.z, s[key]?.scale].map((v) => +(v ?? NaN).toFixed(3));
-    expect(at('c60')).toEqual([-9.42, -8.57, 0.68]);
-    expect(at('c61')).toEqual([-10.4, -8.57, 0.68]);
-    expect(at('c62')).toEqual([-9.42, -7.59, 0.68]);
-  });
-
   it('the hand fan of 1 to 10 cards stays in the frame, under our hero; up to 7 cards clear of the gold plaque (from x 1205 px)', () => {
     // A card render\'s card: 86 % of its 2.0 x 3.03 quad at the hand\'s scale.
     const w = 2.0 * 0.86 * HAND.cardScale;

@@ -1,12 +1,12 @@
 // The standard table's objects over a step's timeline: the end turn button turning over, the crystals and their locks, a
 // location's doors, the glow of an empty deck. Each plays the client's clip in its own time (`fsm.json`, `clips.json`):
-// the choreography says when a thing changes, these tracks how it goes from the old look to the new one. Pure: the same
-// step gives the same tracks, and every one ends on the snapshot after the step.
+// the choreography says when a thing changes, these tracks how it goes from the old look to the new one. They go into the
+// step's builder before it is settled, so the step lasts as long as they do.
 import type { CnStep } from '@hearthpulse/hpr';
-import type { Lane, Timeline, Track } from '../choreo.ts';
+import { LINGER, type Builder, type Lane, type Track } from '../choreo.ts';
 import type { Ease } from '../easing.ts';
 import type { Obj } from '../model.ts';
-import { strikesOf } from './choreo.ts';
+import type { Fatigue } from './fatigue.ts';
 import { DOORS_MS } from './locks.ts';
 import { crystalAt } from './mana.ts';
 import { STD_KEYS } from './standard.ts';
@@ -57,23 +57,34 @@ function rackTurns(a: Rack, z: Rack, temp: number): boolean {
 
 type Prop = Track['prop'];
 
+/** The builder's tracks, those of the step before (`carried`) among them. */
 class Tracks {
-  list: Track[];
+  readonly b: Builder;
 
-  constructor(tl: Timeline) {
-    this.list = [...tl.tracks];
+  constructor(b: Builder) {
+    this.b = b;
   }
 
   of(key: string, ...props: Prop[]): Track[] {
-    return this.list.filter((t) => t.key === key && props.includes(t.prop)).sort((a, b) => a.start - b.start);
+    return this.b.tracks.filter((t) => t.key === key && props.includes(t.prop)).sort((a, b) => a.start - b.start);
+  }
+
+  private replace(list: Track[]): void {
+    this.b.tracks.splice(0, Infinity, ...list);
   }
 
   drop(key: string, ...props: Prop[]): void {
-    this.list = this.list.filter((t) => t.key !== key || !props.includes(t.prop));
+    this.replace(this.b.tracks.filter((t) => t.key !== key || !props.includes(t.prop)));
+  }
+
+  /** The step's own tracks of the props from its start on; what was carried into them is over. */
+  atOnce(key: string, props: readonly Prop[]): void {
+    const own = new Set(this.of(key, ...props).filter((t) => !this.b.carried.has(t)).map((t) => t.prop));
+    this.replace(this.b.tracks.flatMap((t) => (t.key !== key || !own.has(t.prop) ? [t] : this.b.carried.has(t) ? [] : [{ ...t, start: 0 }])));
   }
 
   add(key: string, prop: Prop, start: number, dur: number, from: Track['from'], to: Track['to'], ease: Ease, lane: Lane = 'main'): void {
-    this.list.push({ key, prop, start, dur, from, to, ease, lane });
+    this.b.add(key, prop, start, dur, from, to, ease, lane);
   }
 
   step(key: string, prop: Prop, at: number, from: Track['from'], to: Track['to']): void {
@@ -98,9 +109,9 @@ class Tracks {
  * ours; `rank` 1 its green look while there is nothing left to do, until the grey face is up. The glow's rise (`hurt`,
  * the share left) starts early enough to end within the step.
  */
-function button(t: Tracks, tl: Timeline): void {
+function button(t: Tracks, end: number): void {
   const key = STD_KEYS.endTurn;
-  const a = tl.prev.objects[key], z = tl.next.objects[key];
+  const a = t.b.before(key), z = t.b.after(key);
   if (!a || !z || (a.used === z.used && a.rank === z.rank)) return;
   const known = t.of(key, 'rank')[0]?.start ?? 0;
   t.drop(key, 'used', 'rank', 'usedTurn', 'hurt');
@@ -115,7 +126,7 @@ function button(t: Tracks, tl: Timeline): void {
     t.step(key, 'rank', z.used ? over : known, a.rank, 0);
     return;
   }
-  const at = Math.max(over, Math.min(known, tl.duration - OBJECT_MS.green));
+  const at = Math.max(over, Math.min(known, end - OBJECT_MS.green));
   t.step(key, 'rank', at, a.rank, z.rank);
   t.flare(key, at, OBJECT_MS.green);
 }
@@ -127,16 +138,18 @@ const RACK = ['attack', 'health', 'armor', 'tier'] as const;
  * card does. Our rack goes from its old look (`rank`, `packRack`) to the new one with `usedTurn`, each crystal by its own
  * clip.
  */
-function mana(t: Tracks, tl: Timeline, step: CnStep, side: 'L' | 'O'): void {
+function mana(t: Tracks, step: CnStep, side: 'L' | 'O'): void {
   const key = STD_KEYS.mana(side);
-  const a = tl.prev.objects[key], z = tl.next.objects[key];
+  const a = t.b.before(key), z = t.b.after(key);
   if (!a || !z) return;
   const paid = step.frame.kind === 'Play' || step.frame.kind === 'HeroPower' || step.frame.kind === 'Use' || step.frame.kind === 'TurnStart';
-  if (paid && t.of(key, 'health').length === 0) t.list = t.list.map((x) => (x.key === key && (RACK as readonly Prop[]).includes(x.prop) ? { ...x, start: 0 } : x));
+  if (paid && a.health === z.health) t.atOnce(key, RACK);
   if (side !== 'L') return;
   const temp = Number(z.look ?? 0) || 0;
   const changes = t.of(key, ...RACK);
-  let now = rackOf(a);
+  // What the rack shows as the step begins: crystals of the step before may still be on their way.
+  const first = (p: (typeof RACK)[number]): number => Number(changes.find((x) => x.prop === p)?.from ?? a[p]);
+  let now = rackOf({ attack: first('attack'), health: first('health'), armor: first('armor'), tier: first('tier') });
   const starts = [...new Set(changes.map((x) => x.start))];
   const turns: { at: number; was: Rack }[] = [];
   for (const at of starts) {
@@ -158,9 +171,9 @@ function mana(t: Tracks, tl: Timeline, step: CnStep, side: 'L' | 'O'): void {
 }
 
 /** A location's doors: shut to ajar and ajar to open, each its own clip (`sheathe` of `choreo.ts` plays the two as one). */
-function doors(t: Tracks, tl: Timeline): void {
-  for (const [key, z] of Object.entries(tl.next.objects)) {
-    const a = tl.prev.objects[key];
+function doors(t: Tracks): void {
+  for (const [key, z] of Object.entries(t.b.next.objects)) {
+    const a = t.b.before(key);
     if (z.kind !== 'location' || a?.kind !== 'location' || z.sheath >= a.sheath) continue;
     const at = t.of(key, 'sheath')[0]?.start ?? 0;
     t.drop(key, 'sheath');
@@ -169,29 +182,30 @@ function doors(t: Tracks, tl: Timeline): void {
 }
 
 /** The glow of an empty deck: it comes with the last card's going, flares at each failed draw, goes with a new card. */
-function deck(t: Tracks, tl: Timeline, step: CnStep): void {
+function deck(t: Tracks, strikes: readonly Fatigue[]): void {
   for (const side of ['L', 'O'] as const) {
     const key = `cn:deck:${side}`;
-    const a = tl.prev.objects[key], z = tl.next.objects[key];
+    const a = t.b.before(key), z = t.b.after(key);
     if (!a || !z || (a.attack > 0) === (z.attack > 0)) continue;
     t.turn(key, t.of(key, 'attack').find((x) => (Number(x.to) > 0) !== (a.attack > 0))?.start ?? 0, OBJECT_MS.glow);
   }
   const cards = t.of(STD_KEYS.fatigue, 'alpha').filter((x) => Number(x.to) > Number(x.from));
-  strikesOf(step, tl.next).forEach((s, i) => {
+  strikes.forEach((s, i) => {
     const at = cards[i]?.start;
-    if (at !== undefined && tl.next.objects[`cn:deck:${s.side}`]) t.flare(`cn:deck:${s.side}`, at, OBJECT_MS.flare);
+    if (at !== undefined && t.b.after(`cn:deck:${s.side}`)) t.flare(`cn:deck:${s.side}`, at, OBJECT_MS.flare);
   });
 }
 
-/** The step's timeline with its objects' own changes; the Battlegrounds stand-ins of a pack without the table have none. */
-export function objectTracks(tl: Timeline, step: CnStep): Timeline {
-  if (tl.next.board !== 'standard') return tl;
-  const t = new Tracks(tl);
-  button(t, tl);
-  mana(t, tl, step, 'L');
-  mana(t, tl, step, 'O');
-  doors(t, tl);
-  deck(t, tl, step);
-  const duration = t.list.reduce((m, x) => (x.lane === 'main' ? Math.max(m, x.start + x.dur) : m), tl.duration);
-  return { ...tl, tracks: t.list, duration };
+/**
+ * The objects' own changes of a step, in place of their plain ones in its builder: `strikes` its failed draws, `own` its
+ * length so far. The Battlegrounds stand-ins of a pack without the table have none.
+ */
+export function objectChanges(b: Builder, step: CnStep, strikes: readonly Fatigue[], own: number): void {
+  if (b.next.board !== 'standard') return;
+  const t = new Tracks(b);
+  mana(t, step, 'L');
+  mana(t, step, 'O');
+  doors(t);
+  deck(t, strikes);
+  button(t, b.tracks.reduce((m, x) => (LINGER.has(x.lane) ? m : Math.max(m, x.start + x.dur)), own));
 }

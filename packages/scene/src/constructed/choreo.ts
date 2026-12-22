@@ -3,93 +3,23 @@
 // the step, so the scene at its end is that snapshot. The order inside a step is fixed, as in Battlegrounds: the action
 // (a card from the hand to its place or shown large, a hero power's flash, an attack's lunge) -> the impact (damage
 // numbers, health, popped shields) -> deaths -> summons and neighbours closing up -> grown numbers pulsing. Timings
-// are design values until a recording of the Constructed client (калибровать, handover-P4r); nothing is carried on to
-// the next step (`Timeline.carry` is empty): a step's effects end within it.
-import type { CnStep, CnSide } from '@hearthpulse/hpr';
-import { attack, Builder, keyOf, popped, settle, summons, type Lane, type Timeline } from '../choreo.ts';
+// are design values until a recording of the Constructed client (калибровать, handover-P4r). What the game lets run while
+// the player goes on (the lane `tail`) does not lengthen its step: the next step takes it over (`Timeline.carry`).
+import type { CnStep } from '@hearthpulse/hpr';
+import { attack, Builder, keyOf, popped, settle, summons, type Timeline, type Track } from '../choreo.ts';
 import { NUM_PROPS, STEP_PROPS, type Obj, type SceneState } from '../model.ts';
 import { CLIENT, PART, VIDEO } from '../timings.ts';
 import { aimOf, aimTarget } from './aim.ts';
+import { newCrystals } from './crystals.ts';
 import { fatigueChange, fatigueLoss, fatigueStrikes, type Fatigue } from './fatigue.ts';
-import { DECK, DECK_SCALE, PLAYED, PLAYED_SCALE } from './layout.ts';
-import { CN_KEYS } from './snapshot.ts';
+import { MANA_BIRTH } from '../fx/constructed.ts';
+import { draws, enter, equip, leave, play } from './moves.ts';
+import { objectChanges } from './objects.ts';
 import { STD_KEYS } from './standard.ts';
 import { animateSpellEffect } from './play-effects.ts';
+import { CN_MS } from './times.ts';
 
-/** The Constructed steps' own times (ms at x1; калибровать by a recording of the client). */
-export const CN_MS = {
-  start: 600,
-  /** A mulligan step: the cards to their row, the chosen marks; the replacements dealt. */
-  mulligan: 700,
-  turnStart: 650,
-  /** A drawn card from the deck to the hand. */
-  draw: 450,
-  /** Our card from the hand to its place on the table. */
-  flight: 420,
-  /** The card shown large: in, held, out. */
-  shownIn: 180,
-  shownHold: 650,
-  shownOut: 200,
-  /** A hero power or a location: its flash, then its impact. */
-  power: 350,
-  /** A hero power, a location or a battlecry with a target: its arrow is on the table this long before the impact. */
-  aim: 600,
-  /** How long a damage number stays (in the game until the next action; here within the step). */
-  splat: 900,
-  /** From the impact to a dying card's dissolve, and the dissolve itself. */
-  deathAfter: 450,
-  dissolve: 400,
-  /**
-   * A hero knocked out (`Card_Play_Hero_EndGame_Lose_Impact`, `hero.death`, on ours; `Card_Play_Hero_EndGame_Win`,
-   * `std.hero.win`, on the opponent's when we win; particles.json): its cracks fade in, at 0.5 s (State 3) RootObject
-   * is hidden as its debris fly; the spell is done at 3.467 s (its None state), and the end screen comes after it.
-   */
-  heroExplode: 500,
-  heroExploded: 3467,
-  choice: 700,
-  end: 1200,
-  /** P2l's table (P4t): Your Turn in, held, out (калибровка: the client's TurnStartIndicator plays ≈ 1.5 s). */
-  yourTurnIn: 220,
-  yourTurnHold: 900,
-  yourTurnOut: 260,
-  /**
-   * The Fatigue card: in, held (калибровка), then gone at once: its Death (`Card_Hand_Fatigue_Death`, `std.fatigue.death`)
-   * hides the actor at 0 as its smoke bursts. The hero's `Card_Play_Hero_Fatigue_Death` (`std.hero.fatigue`) waits
-   * 1.0 s, then strikes (smoke, the reaper's sounds): it starts 1 s before the card goes, so the strike, the card's
-   * smoke and the damage land together (an assumption: the client's order of the two spells is code).
-   */
-  fatigueIn: 250,
-  fatigueHold: 1000,
-  fatigueStrike: 1000,
-  /** Several failed draws in one step: from a card's coming to the next one's. */
-  fatigueNext: 1450,
-  /** A weapon's sheath doors closing and opening: the lengths of the client's `HeroWeapon_Sheathe` (0.7 s) and
-   * `HeroWeapon_UnSheathe` (0.333 s) clips (clips.json), which the doors play in their own time. */
-  sheathe: 700,
-  unsheathe: 333,
-  /**
-   * A location's doors: closing by the client's `Location_OpenToClose` (0.833 s), opening by `Location_ClosedToAjar`
-   * (0.35 s) and `Location_AjarToOpen` (1.417 s) one after the other.
-   */
-  locationClose: 833,
-  locationOpen: 1767,
-  /** A secret's birth: the length of the client's `Secret_SpawnIn` clip (0.55 s) on its node. */
-  secretBirth: 550,
-  /** Its rune after the birth (the FSM's Birth, State 2): the length of `Secret_Runes` / `Secret_Runes_Hunter`. */
-  secretRune: 917,
-  /** A secret's sheath going on and off: the client's `Secret_SheathOn` (0.5 s) and `Secret_SheathOff` (0.333 s). */
-  secretSheathOn: 500,
-  secretSheathOff: 333,
-  /**
-   * A quest's progress rising (`QuestController`, fsm.json `actor:std.quest`): the Action state `ScaleUp` switches
-   * `Quest_Progress_Text` on with the new "x/y" and grows it to 1.2 in 0.25 s (iTween easeOutQuad); `ScaledUp` waits
-   * `m_ProgressUpdateDelay` (1 s), then `ScaleDown` (State 2) shrinks it to 0 in 0.5 s (easeInCubic) and switches it off.
-   */
-  questProgress: { grow: 250, hold: 1000, shrink: 500 },
-} as const;
-
-/** Of a Constructed step, which card is which side's (for a drawn card's deck). */
-const sideOf = (o: Obj | undefined): CnSide | null => (o?.side === 'L' || o?.side === 'O' ? o.side : null);
+export { CN_MS } from './times.ts';
 
 /** Cards whose health (and a hero's armor) went down in the step, with the number shown: the frame's dying ones too. */
 function hits(b: Builder, step: CnStep): Map<string, number> {
@@ -104,127 +34,24 @@ function hits(b: Builder, step: CnStep): Map<string, number> {
   return out;
 }
 
+/** The cards whose health a healing raised, with what it gave: a number of its own (`fx.ts`). */
+function heals(b: Builder, healed: ReadonlyMap<number, number> | undefined): Map<string, number> {
+  const out = new Map<string, number>();
+  for (const [id, value] of healed ?? []) {
+    const key = `c${String(id)}`;
+    const a = b.before(key), z = b.after(key);
+    if (!a || !z || (z.kind !== 'minion' && z.kind !== 'hero') || a.kind !== z.kind || z.health <= a.health) continue;
+    out.set(key, Math.min(value, z.health - a.health));
+  }
+  return out;
+}
+
 /** A damage number: in at `at` as the game's splat grows, gone before the step ends. */
 function splat(b: Builder, key: string, at: number, value: number): void {
   b.add(key, 'splatValue', at, 0, 0, value, 'step', 'impact');
   b.add(key, 'splat', at, VIDEO.splatGrow, 0, 1, 'splatPop', 'impact');
   b.add(key, 'splat', at + CN_MS.splat - VIDEO.splatFade, VIDEO.splatFade, 1, 0, 'linear', 'impact');
   b.add(key, 'splatValue', at + CN_MS.splat, 0, value, 0, 'step', 'impact');
-}
-
-/** An object that comes: from unseen to its own opacity (a dimmed mulligan card, the large card at rest: 0). */
-function enter(b: Builder, key: string, at: number, dur: number, lift: number, lane: Lane): void {
-  const z = b.after(key) as Obj;
-  b.add(key, 'alpha', at, dur, 0, z.alpha, 'linear', lane);
-  if (lift !== 0) b.add(key, 'lift', at, dur, lift, z.lift, 'outQuad', lane);
-}
-
-/** An object that goes: from its own opacity to none. */
-function leave(b: Builder, key: string, at: number, dur: number, lift: number, lane: Lane): void {
-  const a = b.before(key) as Obj;
-  b.add(key, 'alpha', at, dur, a.alpha, 0, 'linear', lane);
-  if (lift !== 0) b.add(key, 'lift', at, dur, a.lift, a.lift + lift, 'inQuad', lane);
-}
-
-/** From where `from` is to where the object ends, over `dur` (position, size, turn), with an arc of `arc` up. */
-function fly(b: Builder, key: string, from: Obj, at: number, dur: number, arc: number, lane: Lane): void {
-  const z = b.after(key);
-  const to = z ?? from;
-  for (const p of ['x', 'y', 'z', 'scale', 'rot'] as const) {
-    if (from[p] !== to[p] || p === 'x' || p === 'z') b.add(key, p, at, dur, from[p], to[p], 'inOutQuad', lane);
-  }
-  if (arc !== 0) {
-    b.add(key, 'lift', at, dur / 2, from.lift, from.lift + arc, 'outQuad', lane);
-    b.add(key, 'lift', at + dur / 2, dur / 2, from.lift + arc, to.lift, 'inQuad', lane);
-  }
-}
-
-/** The large card of a play: in, held, out; its card set at once. Returns when it starts going out. */
-function shown(b: Builder, at: number): number {
-  const key = CN_KEYS.played;
-  const z = b.after(key);
-  if (!z) return at;
-  const a = b.before(key);
-  if (a && a.cardId !== z.cardId) b.add(key, 'cardId', 0, 0, a.cardId, z.cardId, 'step', 'main');
-  b.add(key, 'alpha', at, CN_MS.shownIn, 0, 1, 'linear', 'main');
-  b.add(key, 'scale', at, CN_MS.shownIn, z.scale * 0.75, z.scale, 'outQuad', 'main');
-  const out = at + CN_MS.shownIn + CN_MS.shownHold;
-  b.add(key, 'alpha', out, CN_MS.shownOut, 1, 0, 'linear', 'main');
-  return out;
-}
-
-/**
- * A play: our card flies from the hand to its place, or (a spell, the opponent's card back) to where the large card
- * shows; the large card holds while the effect lands. Returns the impact and when the played card came to the table: with
- * a target the two part, the card lands and its arrow shows before the impact.
- */
-function play(b: Builder, step: CnStep, aimed: boolean): { impact: number; landed: number | null } {
-  const { frame } = step;
-  const actor = keyOf(frame.actor?.id);
-  const from = actor ? b.before(actor) : undefined;
-  const to = actor ? b.after(actor) : undefined;
-  const large = b.after(CN_KEYS.played) !== undefined;
-  if (from && from.kind === 'hand' && to && to.kind !== 'hand') {
-    // Ours to the table (a minion, weapon, location, secret, hero): its card in flight, the actor as it lands.
-    fly(b, actor as string, from, 0, CN_MS.flight, 1.2, 'main');
-    b.add(actor as string, 'kind', CN_MS.flight, 0, from.kind, to.kind, 'step', 'main');
-    if (to.kind === 'minion') b.bump(actor as string, 'summon', CN_MS.flight, 500, 1, 'main');
-    if (!large) return { impact: CN_MS.flight + (aimed ? CN_MS.aim : 0), landed: CN_MS.flight };
-  }
-  // The card that left a hand for it: ours (a spell) or the opponent's card back.
-  const side = frame.by;
-  const gone = from && !to && from.kind === 'hand' ? actor : side === 'O' ? goneBack(b) : null;
-  if (gone) {
-    const a = b.before(gone) as Obj;
-    const target: Obj = { ...a, x: PLAYED[0], y: PLAYED[1], z: PLAYED[2], scale: large ? PLAYED_SCALE * 0.75 : a.scale, rot: 0 };
-    for (const p of ['x', 'y', 'z', 'scale', 'rot'] as const) b.add(gone, p, 0, CN_MS.shownIn + 60, a[p], target[p], 'outQuad', 'main');
-    b.add(gone, 'alpha', CN_MS.shownIn, 60, a.alpha, 0, 'linear', 'main');
-  }
-  if (!large) return { impact: CN_MS.shownIn + CN_MS.power, landed: null };
-  const out = shown(b, gone ? CN_MS.shownIn : 0);
-  // A card that stays on the table comes as the large card goes; a spell's effect lands while it is held.
-  if (!to || to.kind === 'hand') return { impact: out - CN_MS.shownHold / 3, landed: null };
-  if (!aimed) return { impact: out, landed: out };
-  if (from) return { impact: out + CN_MS.aim, landed: out };
-  if (to.kind === 'minion') return { impact: summons(b, out, [to.key], CLIENT.spawn) + CN_MS.aim, landed: out };
-  enter(b, to.key, out, PART.appear, 0, 'appear');
-  return { impact: out + PART.appear + CN_MS.aim, landed: out };
-}
-
-/** The opponent's card back that left their hand in the step (the card played from it). */
-function goneBack(b: Builder): string | null {
-  for (const [key, o] of Object.entries(b.prev.objects)) {
-    if (o.kind === 'hand' && o.side === 'O' && o.cardId === '' && !(key in b.next.objects)) return key;
-  }
-  return null;
-}
-
-/** A side's deck count in a state: the counter of P4r, or P2l's deck itself (P4t). */
-function deckCount(s: SceneState, side: CnSide): number {
-  const deck = s.objects[CN_KEYS.deck(side)];
-  return (s.objects[CN_KEYS.deckCount(side)] ?? (deck?.kind === 'deck' ? deck : undefined))?.attack ?? 0;
-}
-
-/** New hand cards: from their side's deck when the deck went down in the step, else they come in place. */
-function draws(b: Builder, at: number): number {
-  let end = at;
-  const fell: Record<CnSide, boolean> = { L: false, O: false };
-  for (const side of ['L', 'O'] as const) fell[side] = deckCount(b.next, side) < deckCount(b.prev, side);
-  for (const o of Object.values(b.next.objects)) {
-    if (o.kind !== 'hand' || o.key in b.prev.objects || b.has(o.key, 'alpha') || o.key.startsWith('cn:')) continue;
-    const side = sideOf(o);
-    if (side && fell[side]) {
-      // From the deck as it stands (P2l's at its zone, P4r's stand-in at the table's edge).
-      const deck = b.before(CN_KEYS.deck(side)) ?? b.after(CN_KEYS.deck(side));
-      const [x, y, z] = deck ? [deck.x, deck.y, deck.z] : DECK[side];
-      fly(b, o.key, { ...o, x, y, z, scale: deck?.kind === 'deck' ? o.scale * 0.8 : DECK_SCALE, rot: 90, lift: 0 }, at, CN_MS.draw, 0.8, 'appear');
-      b.add(o.key, 'alpha', at, 80, 0, o.alpha, 'linear', 'appear');
-    } else {
-      enter(b, o.key, at, PART.appear, 0.6, 'appear');
-    }
-    end = Math.max(end, at + CN_MS.draw);
-  }
-  return end;
 }
 
 /** An object unseen at rest that the step shows: in, held, out (Your Turn, Fatigue on P2l's table). Returns its end. */
@@ -308,10 +135,23 @@ function ownLength(step: CnStep): number {
   }
 }
 
-export function choreographConstructed(prev: SceneState, step: CnStep, next: SceneState): Timeline {
+/** What the steps before say of a step (`steps.ts`). */
+export interface CnStepContext {
+  /** `CnContext.healed`. */
+  healed?: ReadonlyMap<number, number> | undefined;
+  /** The `carry` of the step played right before. */
+  carry?: readonly Track[] | undefined;
+}
+
+export function choreographConstructed(prev: SceneState, step: CnStep, next: SceneState, ctx: CnStepContext = {}): Timeline {
   const { frame } = step;
   const kind = frame.kind;
   const b = new Builder(prev, next);
+  for (const tr of ctx.carry ?? []) {
+    if (!(tr.key in prev.objects)) continue;
+    b.tracks.push(tr);
+    b.carried.add(tr);
+  }
   const actor = keyOf(frame.actor?.id);
   const target = keyOf(frame.target?.id);
   let impact: number | null = null;
@@ -418,6 +258,14 @@ export function choreographConstructed(prev: SceneState, step: CnStep, next: Sce
     for (const key of hit.keys()) if (b.before(key)?.kind === 'minion') b.bump(key, 'hurt', at, VIDEO.hurt, 1, 'impact');
   }
 
+  // A healing gives its health as its number comes; what a buff adds to it comes with the buff.
+  const healed = quiet ? new Map<string, number>() : heals(b, ctx.healed);
+  for (const [key, value] of healed) {
+    const a = b.before(key) as Obj, z = b.after(key) as Obj;
+    b.add(key, 'health', at, 0, a.health, a.health + value, 'step', 'impact');
+    if (a.healthTone !== z.healthTone) b.add(key, 'healthTone', at, 0, a.healthTone, z.healthTone, 'step', 'impact');
+  }
+
   // A quest's progress rising: its "x/y" pops up over it as the trigger lands (`splat` shown, `hurt` its size less 1).
   for (const [key, z] of Object.entries(next.objects)) {
     const a = prev.objects[key];
@@ -481,7 +329,22 @@ export function choreographConstructed(prev: SceneState, step: CnStep, next: Sce
     }
   }
 
-  const shedAt = late.length > 0 ? Math.max(own, afterDraw, afterSummon, ...b.tracks.map((t) => t.start + t.dur)) : 0;
+  // New crystals of ours show, with the count, as their birth is over (`std.mana.spawn`, `fx.ts`); the others are full
+  // again before it.
+  const rack = STD_KEYS.mana('L');
+  const crystals = newCrystals(prev, next);
+  if (crystals) {
+    const z = next.objects[rack] as Obj;
+    const a = prev.objects[rack];
+    const born = kind === 'TurnStart' ? 0 : at;
+    const shown = born + (crystals.temp(crystals.from) ? MANA_BIRTH.gem : MANA_BIRTH.still) * 1000;
+    const full = Math.max(z.attack - (z.health - (a?.health ?? 0)), 0);
+    b.add(rack, 'attack', born, 0, a?.attack ?? 0, full, 'step', 'tail');
+    b.add(rack, 'attack', shown, 0, full, z.attack, 'step', 'tail');
+    b.add(rack, 'health', shown, 0, a?.health ?? 0, z.health, 'step', 'tail');
+  }
+
+  const shedAt = late.length > 0 ? Math.max(own, afterDraw, afterSummon, ...b.tracks.filter((t) => t.lane !== 'tail' && t.lane !== 'carry').map((t) => t.start + t.dur)) : 0;
   for (const key of late) sheathe(key, shedAt);
 
   // Numbers: a hit card's health at the impact; the rest after the summons, grown ones pulsing.
@@ -491,10 +354,11 @@ export function choreographConstructed(prev: SceneState, step: CnStep, next: Sce
     if (!a) continue;
     let grew = false;
     for (const p of STEP_PROPS) {
-      if (a[p] === z[p] || b.has(key, p)) continue;
+      const from = p === 'health' ? a.health + (healed.get(key) ?? 0) : a[p];
+      if (from === z[p] || (b.has(key, p) && !(p === 'health' && healed.has(key)))) continue;
       const damage = hit.has(key) && (p === 'health' || p === 'healthTone' || p === 'armor');
-      b.add(key, p, damage ? hitAt(key) : quiet ? 0 : pulseAt, 0, a[p], z[p], 'step', damage ? 'impact' : 'stat');
-      if ((p === 'attack' || p === 'health') && z[p] > a[p] && (z.kind === 'minion' || z.kind === 'hero')) grew = true;
+      b.add(key, p, damage ? hitAt(key) : quiet ? 0 : pulseAt, 0, from, z[p], 'step', damage ? 'impact' : 'stat');
+      if ((p === 'attack' || p === 'health') && z[p] > Number(from) && (z.kind === 'minion' || z.kind === 'hero')) grew = true;
     }
     for (const p of NUM_PROPS) {
       if (a[p] !== z[p] && !b.has(key, p)) b.add(key, p, quiet ? 0 : pulseAt, PART.shift, a[p], z[p], 'outQuad', 'stat');
@@ -511,13 +375,17 @@ export function choreographConstructed(prev: SceneState, step: CnStep, next: Sce
     leave(b, key, 0, a.kind === 'choice' ? PART.choiceLeave : PART.fade, a.kind === 'choice' ? 0.6 : 0, 'leave');
   }
   for (const o of Object.values(next.objects)) {
-    if (!(o.key in prev.objects) && !b.has(o.key, 'alpha')) enter(b, o.key, quiet ? 0 : at, kind === 'Start' ? CN_MS.start : PART.appear, 0, 'appear');
+    if (o.key in prev.objects || b.has(o.key, 'alpha')) continue;
+    if (o.kind === 'weapon' && !quiet) equip(b, o.key, at);
+    else enter(b, o.key, quiet ? 0 : at, kind === 'Start' ? CN_MS.start : PART.appear, 0, 'appear');
   }
   for (const p of ['board', 'phase', 'crater'] as const) if (prev[p] !== next[p]) b.add('', p, 0, 0, prev[p], next[p], 'step', 'board');
   for (const p of ['gold', 'maxGold'] as const) if (prev[p] !== next[p]) b.add('', p, quiet ? 0 : at, 0, prev[p], next[p], 'step', 'stat');
 
-  const settled = settle(b, Math.max(own, afterDraw, knocked));
+  const least = Math.max(own, afterDraw, knocked);
+  objectChanges(b, step, strikesOf(step, next), least);
+  const settled = settle(b, least);
   // The arrow, from the card on the table (as it lands) or the hero who played it.
   const aim = impact === null ? null : aimOf(frame, prev, next, landed ?? 0, impact);
-  return { kind, prev, next, tracks: settled.tracks, impact, duration: settled.duration, carry: [], ...(aim && { aim }) };
+  return { kind, prev, next, tracks: settled.tracks, impact, duration: settled.duration, carry: settled.carry, ...(aim && { aim }) };
 }

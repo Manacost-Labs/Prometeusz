@@ -17,6 +17,9 @@ import { EffectDef, EffectInstance, ParticleWorld, type FxAssets, type MotionOf,
 import { NodeRig, withClipIds, type NodeEffectData, type NodeOp } from './nodes.ts';
 import { EffectMeshes, type MeshAssets, type PoolMatDef } from './meshes.ts';
 import { renderToTexture, surfaceColor } from './offscreen.ts';
+import { cnClip, cnEffect, CN_MESH_EFFECTS } from './constructed.ts';
+import { HEAL_EFFECTS, healEffect, healOf, healSize, labelHeal } from './heal.ts';
+import type { Digits } from '../render/numbers.ts';
 import { drawOrder, FINISHER, prepareFinisher, type Finishers } from './finishers.ts';
 import { COMMON_FX, commonTextures } from '../render/commonfx.ts';
 import type { Clip } from '../screens/clips.ts';
@@ -72,12 +75,16 @@ export function neededEffects(replay: BgReplay): Set<string> {
       case 'Sell': want.add('sell').add('coins.sell'); break;
       case 'Freeze': want.add('freeze').add('frozen'); break;
       case 'Trigger': want.add('trigger'); break;
+      case 'Play': want.add('hand.summon.out.tier'); break;
       default: break;
     }
     // The hero choice: the heroes not picked break up after Confirm.
     if (f.choice?.kind === 'HERO' && f.choice.options.length > 1) want.add('hero.choice.out');
     for (const c of f.cards) {
+      if (c.side === 'L' && c.zone === 'HAND') want.add('hand.summon.tier');
       if (c.type !== 'MINION') continue;
+      if (c.side === 'B') want.add('triple.last');
+      if (c.frozen) want.add('frozen');
       const golden = goldenCard(c);
       want.add(golden ? 'summon.premium' : c.side === 'L' ? 'summon' : 'summon.opponent').add('buff');
       if (c.divineShield) want.add('divine.shield.pop');
@@ -131,10 +138,13 @@ export class SceneFx {
   readonly times: FxTimes;
   /** The effects that show meshes of their own, posed by their ops and clips (the hero's debris, the coin). */
   readonly rigs: ReadonlyMap<string, NodeRig>;
-  private readonly meshes = new Map<FxEvent, { m: EffectMeshes; used: number }>();
+  private readonly meshes = new Map<FxEvent, { m: EffectMeshes; label?: { dispose(): void } | undefined; used: number }>();
   private readonly meshAssets: MeshAssets | null;
   /** The art of a card (the portrait slot of a knocked-out hero's debris); the scene sets it. */
   art: ((cardId: string) => THREE.Texture | null) | null = null;
+
+  /** The figures of a healing's number; the scene sets them. */
+  digits: Digits | null = null;
 
   constructor(defs: ReadonlyMap<string, EffectDef>, assets: FxAssets, nodes?: { rigs: ReadonlyMap<string, NodeRig>; assets: MeshAssets }) {
     this.defs = defs;
@@ -161,6 +171,7 @@ export class SceneFx {
     let e = this.meshes.get(event);
     if (!e) {
       e = { m: new EffectMeshes(rig, this.meshAssets, event.tokenOnly), used: this.frameNo };
+      if (healOf(event) > 0 && this.digits) e.label = labelHeal(e.m, event, this.digits);
       this.nodeGroup.add(e.m.group);
       this.meshes.set(event, e);
     }
@@ -269,6 +280,7 @@ export class SceneFx {
     if (this.meshes.size > 0 && this.frameNo % 30 === 0) {
       for (const [ev, e] of this.meshes) {
         if (this.frameNo - e.used <= KEEP_FRAMES) continue;
+        e.label?.dispose();
         e.m.dispose();
         this.meshes.delete(ev);
       }
@@ -279,6 +291,11 @@ export class SceneFx {
   /** How many rows of `at` the last frame filled. */
   private atCount = 0;
 
+  /** The effects playing in the frame drawn last: the first `count` of `effects`. */
+  get now(): { effects: readonly FxAt[]; count: number } {
+    return { effects: this.at, count: this.atCount };
+  }
+
   /** The meshes of the effects playing in the frame (`rows`, `n` of them); the others hidden. */
   private drawMeshes(rows: readonly FxAt[] | null, n: number): void {
     for (const e of this.meshes.values()) e.m.group.visible = false;
@@ -288,7 +305,8 @@ export class SceneFx {
       const m = this.meshesOf(a.event);
       if (!m) continue;
       const card = a.event.cardId;
-      m.frame(a.t, a.event.place, card && this.art ? this.art(card) : null, a.event.seed, a.event.meshMotion);
+      const { place } = a.event;
+      m.frame(a.t, healOf(a.event) > 0 ? { ...place, scale: place.scale * healSize(a.event, a.t) } : place, card && this.art ? this.art(card) : null, a.event.seed, a.event.meshMotion);
     }
   }
 
@@ -319,7 +337,10 @@ export class SceneFx {
 
   dispose(): void {
     this.instances.clear();
-    for (const e of this.meshes.values()) e.m.dispose();
+    for (const e of this.meshes.values()) {
+      e.label?.dispose();
+      e.m.dispose();
+    }
     this.meshes.clear();
     for (const m of this.warming) m.dispose();
     this.world.dispose();
@@ -373,7 +394,10 @@ export async function loadFx(
     for (const [id, c] of d.clips) inline.set(id, c);
     pools = { textures: [...pools.textures, ...d.textures], meshes: [...pools.meshes, ...d.meshes], materials: [...pools.materials, ...d.materials] };
   }
-  const doc: ParticlesDoc = { ...read, effects: { ...read.effects, ...added } };
+  const heals = HEAL_EFFECTS.filter((k) => want.has(k));
+  const own = Object.fromEntries(heals.map((k) => [k, healEffect(k) as unknown as ParticlesDoc['effects'][string]]));
+  if (!battlegrounds) for (const k of want) if (read.effects[k]) own[k] = cnEffect(k, read.effects[k]);
+  const doc: ParticlesDoc = { ...read, effects: { ...read.effects, ...added, ...own } };
   const keys = [...[...want].filter((k) => k in read.effects), ...Object.keys(added)];
   const meshIds = new Set<string>();
   for (const k of keys) {
@@ -414,7 +438,7 @@ export async function loadFx(
     if (k in added) def.order = drawOrder(data, materials).systems;
     def.data.materials.forEach((m) => { for (const id of m?.common ? commonTextures(m.common) : m?.tex ? [m.tex] : []) assets.texture(id); });
   }
-  const nodes = await loadNodes(doc, keys, pools, base, meshes, loaded, texture, clipIndex, battlegrounds, inline);
+  const nodes = await loadNodes(doc, [...keys, ...heals], pools, base, meshes, loaded, texture, clipIndex, battlegrounds, inline);
   const fx = new SceneFx(defs, assets, nodes);
   if (finishers) fx.strikes = finishers.strikes;
   fx.motions = motions;
@@ -431,7 +455,8 @@ export async function loadFx(
  * table in a great blue ring (60.97-61.4, P4i). The opponent's hero knocked out on P2l's table (`std.hero.win`) breaks
  * into the same debris as `hero.death`, on its own crater; its cracks and debris take `hero.death`'s calibrations.
  */
-const MESH_EFFECTS: ReadonlySet<string> = new Set(['hero.death', 'std.hero.win', 'coins.sell', 'coins.buy', 'freeze', 'triple.merge', 'triple.spawn']);
+const MESH_EFFECTS: ReadonlySet<string> = new Set(['hero.death', 'std.hero.win', 'coins.sell', 'coins.buy', 'freeze', 'triple.merge', 'triple.spawn',
+  'hand.summon.tier', 'hand.summon.out.tier', 'windfury.burst']);
 /**
  * Nodes the recording shows past their data's hiding (s): a knocked-out hero's cracks still lie over its portrait's
  * first two frames in pieces (880.233-880.25: the white lines over the breaking portrait, gone in 880.267; QA P4l
@@ -468,11 +493,14 @@ async function loadNodes(
   battlegrounds: boolean,
   inline: ReadonlyMap<string, Clip>,
 ): Promise<{ rigs: Map<string, NodeRig>; assets: MeshAssets; geometries: THREE.BufferGeometry[] }> {
-  const datas = keys.filter((k) => MESH_EFFECTS.has(k) || k.startsWith(FINISHER)).map((k) => [k, doc.effects[k] as NodeEffectData] as const)
+  const datas = keys.filter((k) => MESH_EFFECTS.has(k) || HEAL_EFFECTS.includes(k) || (!battlegrounds && CN_MESH_EFFECTS.has(k)) || k.startsWith(FINISHER)).map((k) => [k, doc.effects[k] as NodeEffectData] as const)
     .filter(([, d]) => (d.nodes?.length ?? 0) > 0);
   // A finisher's file carries its own clips.
   const clips = new Map<string, Clip>(inline);
-  const wanted = new Set(datas.flatMap(([, d]) => withClipIds((d.ops ?? []) as readonly NodeOp[], d).map((o) => o.clip).filter((c): c is string => typeof c === 'string' && !inline.has(c))));
+  // The runs of a Constructed effect have rigs of their own.
+  const runsOf = (k: string, d: NodeEffectData): (readonly [string, readonly NodeOp[]])[] => (battlegrounds || !CN_MESH_EFFECTS.has(k) ? []
+    : Object.entries(d.variants ?? {}).map(([name, v]) => [name, withClipIds((v.ops ?? []) as readonly NodeOp[], d)] as const));
+  const wanted = new Set(datas.flatMap(([k, d]) => [...withClipIds((d.ops ?? []) as readonly NodeOp[], d), ...runsOf(k, d).flatMap(([, ops]) => ops)].map((o) => o.clip).filter((c): c is string => typeof c === 'string' && !inline.has(c))));
   if (wanted.size > 0 && clipIndex) {
     try {
       const index = await fetchJson<unknown>(clipIndex);
@@ -486,7 +514,7 @@ async function loadNodes(
         const list = isObject(file) && isObject(file.clips) ? file.clips : {};
         for (const id of wanted) {
           const c = list[id];
-          if (isObject(c) && Array.isArray(c.curves)) clips.set(id, c as unknown as Clip);
+          if (isObject(c) && Array.isArray(c.curves)) clips.set(id, battlegrounds ? c as unknown as Clip : cnClip(c as unknown as Clip));
         }
       }
     } catch {
@@ -526,10 +554,11 @@ async function loadNodes(
         if (d.variants?.hand?.ops) rigs.set(k + '#hand', merge(d.variants.hand.ops));
         continue;
       }
-      const rig = new NodeRig({ ...d, nodes }, clips, leadOps(ops, LEAD[k]));
+      const rig = new NodeRig({ ...d, nodes }, clips, leadOps(ops, LEAD[k]), true);
       rig.rtt = rtt;
       for (const [name, s] of Object.entries(HELD[k] ?? {})) rig.hold(name, s);
       rigs.set(k, rig);
+      for (const [name, list] of runsOf(k, d)) rigs.set(`${k}#${name}`, new NodeRig({ ...d, nodes }, clips, list, true));
     }
   }
   const ids = new Set<string>();

@@ -202,3 +202,13 @@ describe('the wipe\'s programs (P2j)', () => {
     expect(disc.transparent).toBe(false);
   });
 });
+
+describe('the ease types of the effects', () => {
+  it('takes 30 as iTween\'s easeOutElastic (a secret\'s banner, the taunt\'s shield): past its goal, then settling on it', () => {
+    expect(easeOf(30, 0)).toBe(0);
+    expect(easeOf(30, 1)).toBe(1);
+    expect(easeOf(30, 0.15)).toBeCloseTo(1.3536, 4);
+    expect(easeOf(30, 0.225)).toBeCloseTo(1, 6);
+    expect(easeOf(30, 0.3)).toBeCloseTo(0.875, 6);
+  });
+});

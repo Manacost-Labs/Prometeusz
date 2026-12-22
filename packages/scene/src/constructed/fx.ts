@@ -7,10 +7,12 @@ import type { CnReplay, CnStep } from '@hearthpulse/hpr';
 import { sceneAt, type Timeline } from '../choreo.ts';
 import { hashOf } from '../fx/emit.ts';
 import { impactOf, type FxEvent } from '../fx/track.ts';
+import { healPlace, type HealEvent } from '../fx/heal.ts';
 import type { Place } from '../fx/world.ts';
 import type { Obj, SceneState } from '../model.ts';
 import { CLIENT, VIDEO } from '../timings.ts';
 import { CN_MS, FATIGUE_HIT, fatigueAt, strikesOf } from './choreo.ts';
+import { newCrystals } from './crystals.ts';
 import { fatigueChange } from './fatigue.ts';
 import { STD } from './layout.ts';
 import { readLook, STD_KEYS } from './standard.ts';
@@ -22,6 +24,8 @@ const SHIELD_SHARDS = 600;
 const SHIELD_FIT = 0.73;
 /** `Card_Play_Ally_SummonIn` lands its dust at 0.983 s (`fx/track.ts`). */
 const SUMMON_DUST = 0.983;
+/** `Card_Play_Ally_Enchantment_Positive`: its Death stops the motes (particles.json `length`, `fx/track.ts`). */
+const BUFF_LENGTH = 1.2;
 
 function landing(ms: number): (t: number) => number {
   const land = ms / 1000;
@@ -49,7 +53,7 @@ export function cnNeededEffects(replay: CnReplay): Set<string> {
     'std.hand.summon', 'std.hand.summon.spell', 'std.hand.summon.weapon', 'std.hand.summon.location', 'std.hand.summon.hero',
     'std.hidden.summon', 'std.hand.out', 'std.hand.out.weapon', 'std.hand.out.location', 'std.hand.out.hero',
     'std.hidden.out', 'std.hidden.out.weapon', 'std.hidden.out.hero', 'std.mana.spawn', 'summon', 'summon.opponent',
-    'summon.premium', 'death', 'deathrattle', 'hero.death', 'std.hero.win',
+    'summon.premium', 'death', 'deathrattle', 'hero.death', 'std.hero.win', 'std.heal', 'std.heal.hero', 'buff',
   ]);
   for (const [i, { frame, changes }] of replay.steps.entries()) {
     // A turn started with an empty deck: the Fatigue card and its strike (`constructedContexts`).
@@ -86,7 +90,7 @@ function build(tl: Timeline, step: CnStep, index: number): FxEvent[] {
   const out: FxEvent[] = [];
   const { prev, next } = tl;
   const board = next.board;
-  const add = (effect: string, key: string, start: number, place: Place, extra: Partial<Pick<FxEvent, 'warp' | 'stopAt' | 'cardId' | 'until'>> = {}): void => {
+  const add = (effect: string, key: string, start: number, place: Place, extra: Partial<Pick<FxEvent, 'run' | 'warp' | 'stopAt' | 'cardId' | 'until'>> = {}): void => {
     out.push({ effect, key, start, seed: hashOf(index, key, effect, Math.round(start)), place, board, ...extra });
   };
   const at = (key: string, ms: number): Obj | undefined => {
@@ -120,6 +124,21 @@ function build(tl: Timeline, step: CnStep, index: number): FxEvent[] {
     for (const [key, a] of Object.entries(prev.objects)) {
       if (a.shield === 1 && next.objects[key]?.shield === 0) add('divine.shield.pop', key, impact + VIDEO.shieldHold - SHIELD_SHARDS, { ...placeOf(a), fit: SHIELD_FIT });
     }
+  }
+  // A healing: its green number as the health rises, as long as a hit's.
+  for (const tr of tl.tracks) {
+    const o = tr.lane === 'impact' && tr.prop === 'health' && Number(tr.to) > Number(tr.from) ? at(tr.key, tr.start) : undefined;
+    if (!o) continue;
+    const effect = o.kind === 'hero' ? 'std.heal.hero' : 'std.heal';
+    const event: HealEvent = {
+      effect, key: tr.key, start: tr.start, seed: 0, place: healPlace(effect, o), board, until: tr.start + CN_MS.splat, heal: Number(tr.to) - Number(tr.from),
+    };
+    out.push(event);
+  }
+  // A minion's numbers grown by a buff: the sparks drawn in, the star, then the motes.
+  for (const [key, o] of Object.entries(next.objects)) {
+    const start = o.kind === 'minion' ? firstTrack(key, 'pulse', 'pop') : null;
+    if (start !== null) add('buff', key, start, placeOf(o), { stopAt: BUFF_LENGTH });
   }
   // A hero knocked out: its explosion starts its State 3 (the hiding) before; ours is the client's Lose_Impact
   // (`hero.death`), the opponent's when we win the Win spell (`std.hero.win`: its crater, fireworks); in a tie both are
@@ -183,11 +202,10 @@ function build(tl: Timeline, step: CnStep, index: number): FxEvent[] {
     if (o.key in prev.objects || o.side !== 'O' || (o.kind !== 'location')) continue;
     add('std.location.summon.opponent', o.key, firstTrack(o.key, 'appear') ?? 0, placeOf(o));
   }
-  // A weapon equipped (CN-3): the client's own weapon summon by its side, as it shows (the step's first track of it).
+  // A weapon equipped: the client's own weapon summon by its side (`moves.ts` `equip`).
   for (const o of Object.values(next.objects)) {
-    if (o.key in prev.objects || o.kind !== 'weapon') continue;
-    const first = tl.tracks.filter((tr) => tr.key === o.key).reduce((m, tr) => Math.min(m, tr.start), Infinity);
-    add(o.side === 'O' ? 'std.weapon.summon.opponent' : 'std.weapon.summon', o.key, Number.isFinite(first) ? first : 0, placeOf(o));
+    const start = o.kind === 'weapon' && frame.kind !== 'Start' && frame.kind !== 'Mulligan' ? firstTrack(o.key, 'appear', 'alpha') : null;
+    if (start !== null) add(o.side === 'O' ? 'std.weapon.summon.opponent' : 'std.weapon.summon', o.key, start, placeOf(o));
   }
 
   // Cards out of a hand as they are played: ours by their type, the opponent's card back.
@@ -228,12 +246,12 @@ function build(tl: Timeline, step: CnStep, index: number): FxEvent[] {
     if (start >= tl.duration) continue;
     add('std.zzz', key, start, placeOf(z), { stopAt: (tl.duration - start) / 1000 });
   }
-  // A new crystal of ours.
-  const before = prev.objects[STD_KEYS.mana('L')]?.health ?? 0;
-  const after = next.objects[STD_KEYS.mana('L')]?.health ?? 0;
-  for (let i = before; i < Math.min(after, 10); i++) {
+  // New crystals of ours, at the start of the turn or as what gave them lands.
+  const crystals = newCrystals(prev, next);
+  for (let i = crystals?.from ?? 0; i < (crystals?.to ?? 0); i++) {
     const [x, y, z] = STD.mana.first;
-    add('std.mana.spawn', STD_KEYS.mana('L'), frame.kind === 'TurnStart' ? CN_MS.turnStart / 2 : 0, { at: [x + i * STD.mana.step, y, z], yaw: 0, scale: STD.mana.scale });
+    // The prefab has the rack's scale itself.
+    add('std.mana.spawn', STD_KEYS.mana('L'), frame.kind === 'TurnStart' ? 0 : impact ?? 0, { at: [x + i * STD.mana.step, y, z], yaw: 0, scale: 1 }, crystals?.temp(i) ? { run: 'temp' } : {});
   }
   return out;
 }

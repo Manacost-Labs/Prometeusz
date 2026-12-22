@@ -349,7 +349,7 @@ describe('the standard game\'s pieces', () => {
     const s = steps0.snapshot(0);
     const weapon = (key: string, side: 'L' | 'O'): Obj => ({ ...(Object.values(s.objects)[0] as Obj), key, kind: 'weapon', side });
     const next = { ...s, objects: { ...s.objects, w1: weapon('w1', 'L'), w2: weapon('w2', 'O') } };
-    const tl = { kind: 'Play', prev: s, next, tracks: [], impact: null, duration: 1000, carry: [] } as unknown as Timeline;
+    const tl = { kind: 'Play', prev: s, next, tracks: ['w1', 'w2'].map(key => ({ key, prop: 'alpha', lane: 'appear', start: 0, dur: 683, from: 0, to: 0, ease: 'step' })), impact: null, duration: 1000, carry: [] } as unknown as Timeline;
     const step = { frame: { kind: 'Play', actor: null, target: null, by: 'L', cards: [] }, changes: [] } as unknown as CnStep;
     const fx = cnFxEvents(tl, step, 0).map(e => `${e.effect}@${e.key}`);
     expect(fx).toEqual(expect.arrayContaining(['std.weapon.summon@w1', 'std.weapon.summon.opponent@w2']));

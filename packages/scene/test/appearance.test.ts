@@ -6,7 +6,7 @@ import {
 import { type BoardModel } from '../src/render/board-skins.ts';
 import type { Kit } from '../src/render/kit.ts';
 import { Actor } from '../src/render/actors.ts';
-import { boardAmbient, economical, spotlight, TableLight } from '../src/render/lighting.ts';
+import { boardAmbient, boardLight, economical, spotlight, TableLight } from '../src/render/lighting.ts';
 import { actorFx, makeMaterial, shared } from '../src/render/materials.ts';
 import { StepScenes, neededTemplates, type CardsJson } from '../src/scene.ts';
 import { blank, emptyState } from '../src/snapshot.ts';
@@ -227,6 +227,69 @@ describe('light and shadows', () => {
     expect(portrait.uniforms.uSpot).toBe(fx.spot);
     portrait.dispose();
     frame.dispose();
+  });
+
+  // The numbers of `boards.standard` in the pack's scene.json (37.2.2): its `Board` and `Directional light Main`.
+  const stormwind = {
+    nodes: [], transforms: [],
+    lights: [{ path: 'STW/Directional light Main', color: [1, 1, 1, 1], intensity: 0.55, range: 10, spotAngle: 30, shadowStrength: 0.634791,
+      m: [-0.661694, 0.182424, 0.727243, 0, -0.481279, 0.640406, -0.598541, 0, -0.574919, -0.746057, -0.335956, 0, -1.468589, 11.35976, 7.760948, 1] }],
+    behaviours: [{ path: 'STW', class: 'Board', fields: {
+      m_AmbientColor: { r: 0.801474, g: 0.848658, b: 0.961, a: 1 }, m_DirectionalLight: { node: 'STW/Directional light Main' },
+      m_DirectionalLightIntensity: 0.275, m_ShadowColor: { r: 0.098, g: 0.098, b: 0.235, a: 0.45 },
+    } }],
+  };
+  const standardKit = (): Kit => {
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0, 1, 0, 0, 0, 0, 1], 3));
+    const template = { parts: [{ geometry, matrix: new THREE.Matrix4(), mats: [{ shader: 'Custom/Card/UnlitTexture' }] }] };
+    const cast = { behaviours: [{ class: 'ProjectedShadow' }] };
+    return {
+      templates: { 'minion': template, 'std:hero': template, 'std:weapon': template, 'std:location': template },
+      section: { actors: { 'minion': cast, 'std.hero': cast, 'std.weapon': cast, 'std.location': cast } },
+    } as unknown as Kit;
+  };
+
+  it('lights the standard table by its own Board: colour, intensity and direction', () => {
+    const light = new TableLight(false, boardLight(stormwind), undefined, true);
+    const state = { ...emptyState(), board: 'standard' as const };
+    light.update(state, boardAmbient(stormwind), 'auto');
+    expect(shared.ambient.value.toArray()).toEqual([0.801474, 0.848658, 0.961]);
+    expect(shared.lightCol.value.toArray()).toEqual([0.275, 0.275, 0.275]);
+    // To the light, in the scene's space (Z mirrored).
+    [0.574919, 0.746057, -0.335956].forEach((v, i) => { expect(shared.lightDir.value.getComponent(i)).toBeCloseTo(v, 5); });
+    // The economy keeps the light and leaves the shadows out.
+    light.update(state, boardAmbient(stormwind), 'auto', true);
+    expect(shared.ambient.value.z).toBe(0.961);
+    expect(light.mesh.visible).toBe(false);
+    expect(boardLight({ nodes: [], transforms: [] })).toBeNull();
+    // A Battlegrounds table drawn next on the page has its own light again.
+    new TableLight(false, null).update(emptyState(), null, 'auto');
+    expect(shared.ambient.value.toArray()).toEqual([0.8015, 0.6781, 0.607]);
+    expect(shared.lightCol.value.x).toBe(0.3);
+  });
+
+  it('casts the shadows of minions, heroes, weapons, locations and hero powers in the colour of the standard Board', () => {
+    const light = new TableLight(false, boardLight(stormwind), standardKit(), true);
+    const state = { ...emptyState(), board: 'standard' as const };
+    const kinds = ['minion', 'hero', 'weapon', 'location', 'heroPower', 'secret', 'hand', 'deck'] as const;
+    for (const kind of kinds) state.objects[kind] = blank(kind, kind, [0, 0, 0], 1);
+    light.update(state, boardAmbient(stormwind), 'auto');
+    expect(light.mesh.geometry.instanceCount).toBe(5);
+    const pose = light.mesh.geometry.getAttribute('pose');
+    // Each of its own outline; the hero power a soft round one.
+    expect([0, 1, 2, 3, 4].map((i) => pose.getZ(i))).toEqual([0, 1, 2, 3, -1]);
+    // A weapon's tray stands over the play surface, and its shadow with it.
+    state.objects.weapon = blank('weapon', 'weapon', [0, 0.12, 0], 1);
+    light.update(state, boardAmbient(stormwind), 'auto');
+    expect(pose.getW(2)).toBeCloseTo(0.102, 5);
+    expect(pose.getW(0)).toBeCloseTo(-0.018, 5);
+    const masks = light.mesh.material.uniforms.masks?.value as THREE.DataTexture;
+    const at = 4 * (36 * 64 + 36);
+    expect([...masks.image.data.slice(at, at + 4)]).toEqual([255, 255, 255, 255]);
+    const tint = light.mesh.material.uniforms.tint?.value as THREE.Vector4;
+    expect(tint.toArray().slice(0, 3)).toEqual([0.098, 0.098, 0.235]);
+    expect(tint.w).toBeCloseTo(0.45 * 0.634791, 6);
   });
 
   it('uses the selected board ambient, respects the device budget and drops dissolved objects', () => {

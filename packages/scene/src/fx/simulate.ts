@@ -6,9 +6,9 @@ import { mmc } from './curves.ts';
 import { GRAVITY, kinOf, qrot, rnd, STEP, type Births, type Quat, type Sys, type Timing } from './emit.ts';
 
 /**
- * Integration cache, one row per particle: steps done, then x y z vx vy vz rot life (life shrinks on collisions) and
+ * Integration cache, one row per particle: steps done, then x y z vx vy vz rot life (life shrinks on collisions),
  * the animated velocity of the last step (velocity over lifetime, orbit, noise), which the draw between grid points
- * carries on.
+ * carries on, and the turns about X and Y over its lifetime (a mesh's; `rot` is the one about Z).
  */
 export interface Cache {
   k: Int32Array;
@@ -17,7 +17,7 @@ export interface Cache {
 }
 
 /** Numbers per particle in the cache. */
-export const ROW = 11;
+export const ROW = 13;
 
 export function cache(n: number): Cache {
   return { k: new Int32Array(n).fill(-1), s: new Float64Array(n * ROW), dead: new Uint8Array(n) };
@@ -26,10 +26,12 @@ export function cache(n: number): Cache {
 /** A particle at an age: position, velocity (for stretched billboards), rotation, normalized age. */
 export interface Sample {
   x: number; y: number; z: number; vx: number; vy: number; vz: number; rot: number; n: number;
+  /** Turned since its birth about X and Y, rad (a mesh). */
+  rx: number; ry: number;
 }
 
 export function sample(): Sample {
-  return { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, rot: 0, n: 0 };
+  return { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, rot: 0, n: 0, rx: 0, ry: 0 };
 }
 
 const v3 = new Float64Array(3);
@@ -77,7 +79,7 @@ export function advance(sys: Sys, tm: Timing, b: Births, c: Cache, i: number, ag
     s[o + 3] = b.v0[i * 3] as number; s[o + 4] = b.v0[i * 3 + 1] as number; s[o + 5] = b.v0[i * 3 + 2] as number;
     s[o + 6] = b.rot[i * 3 + 2] as number;
     s[o + 7] = life0;
-    s[o + 8] = 0; s[o + 9] = 0; s[o + 10] = 0;
+    s[o + 8] = 0; s[o + 9] = 0; s[o + 10] = 0; s[o + 11] = 0; s[o + 12] = 0;
     c.dead[i] = 0;
   }
   const r = b.r[i] as number;
@@ -94,6 +96,7 @@ export function advance(sys: Sys, tm: Timing, b: Births, c: Cache, i: number, ag
   let rot = s[o + 6] as number, life = s[o + 7] as number;
   let dead = c.dead[i] === 1;
   let ax = s[o + 8] as number, ay = s[o + 9] as number, az = s[o + 10] as number;
+  let rx = s[o + 11] as number, ry = s[o + 12] as number;
   while (!dead && (k + 1) * STEP <= age + 1e-9) {
     const a = k * STEP;
     const n = a / life0;
@@ -146,7 +149,11 @@ export function advance(sys: Sys, tm: Timing, b: Births, c: Cache, i: number, ag
       }
     }
     x += (vx + ax) * STEP; y += (vy + ay) * STEP; z += (vz + az) * STEP;
-    if (rotol) rot += mmc(rotol.z, n, r) * STEP * rdir;
+    if (rotol) {
+      rot += mmc(rotol.z, n, r) * STEP * rdir;
+      rx += mmc(rotol.x, n, r) * STEP * rdir;
+      ry += mmc(rotol.y, n, r) * STEP * rdir;
+    }
     if (rbs) {
       const sp = Math.hypot(vx + ax, vy + ay, vz + az);
       const u = rbs.hi > rbs.lo ? Math.min(1, Math.max(0, (sp - rbs.lo) / (rbs.hi - rbs.lo))) : 0;
@@ -169,13 +176,13 @@ export function advance(sys: Sys, tm: Timing, b: Births, c: Cache, i: number, ag
     k++;
   }
   s[o] = x; s[o + 1] = y; s[o + 2] = z; s[o + 3] = vx; s[o + 4] = vy; s[o + 5] = vz; s[o + 6] = rot; s[o + 7] = life;
-  s[o + 8] = ax; s[o + 9] = ay; s[o + 10] = az;
+  s[o + 8] = ax; s[o + 9] = ay; s[o + 10] = az; s[o + 11] = rx; s[o + 12] = ry;
   c.k[i] = k;
   c.dead[i] = dead ? 1 : 0;
   if (dead || age >= life) return false;
   // Between grid points: the last state carried on linearly, so drawing stays smooth.
   const frac = age - k * STEP;
   out.x = x + (vx + ax) * frac; out.y = y + (vy + ay) * frac; out.z = z + (vz + az) * frac;
-  out.vx = vx + ax; out.vy = vy + ay; out.vz = vz + az; out.rot = rot; out.n = age / life0;
+  out.vx = vx + ax; out.vy = vy + ay; out.vz = vz + az; out.rot = rot; out.rx = rx; out.ry = ry; out.n = age / life0;
   return true;
 }

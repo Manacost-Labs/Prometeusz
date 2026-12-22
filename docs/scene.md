@@ -207,6 +207,8 @@ The pure parts are exported for the player and the tests: `snapshot`, `frameCont
 | Layout | `src/layout.ts` | camera, zones, slots, buttons, trinket zones, the coin bone from client 37.2 data (research-3d.md §1.3, §2); the hand fan, the leaderboard step, Bob's tier badge and the hero's stop from frames of the recording (gaps.md, P4d); values in neither are marked "калибровать" |
 | Snapshot | `src/snapshot.ts` | `snapshot(frame, ctx)`: one `Obj` per object on the table (`src/model.ts`) |
 | Choreography | `src/choreo.ts` | `choreograph(prev, step, next, ctx?)`: tracks (object, field, start, duration, from, to, easing, lane); `ctx.carry` what the step played right before left running |
+| Moves | `src/moves.ts` | the client's clips and spells as rows of keys (hand to table, the attacker settling, the upgrade button's flip, a row's slide, the leaderboard's tile) and the tracks they make; `choreo.ts` says when |
+| Looks | `src/looks.ts` | `lookTurns(b)`: every look that a step switches gets its `*Turn` track; `battlecry` (below, "The changes of a look") |
 | Time | `src/choreo.ts` | `sceneAt(timeline, t)`: the scene at `t`; at `timeline.duration` it equals `snapshot(frame)` |
 | Timings | `src/timings.ts` | the contract table with the client's own numbers where it has them |
 | Marks | `src/marks.ts` | actor and target rings, arrow, damage badges |
@@ -258,7 +260,7 @@ keyword spells' FSM), frames of the video, or the design's starting value where 
 | Impact | 653 | 533 + 120 (video 0.650 / 0.667 s) |
 | Minion's stop | 1.68 short of the target's center | video 881: the centers 143 px apart, the frames touching |
 | Attacker back in its slot | 40 | video 0.03-0.05 s (882 -> 884) |
-| Attacker settles onto the table | 300 | clip `AllyInPlay_FinishAttack` |
+| Attacker settles onto the table: down from 0.95 rolling to -31.5°, x1.15 -> 1 by 133 | 300 | clip `AllyInPlay_FinishAttack`, height, scale and rotation (`FINISH_ATTACK`) |
 | A hit minion's recoil: bounces to y 0.36 and 0.318, grows x1.152, rocks -22.4° / -14.4° about X / Z and back | 483 | clip `AllyAttack_IMPACT_Hit` (its keys; in `Card_Play_Ally`'s animations only: none for a hero, video 1153-1172; none under a divine shield, 881-893; none for a minion the hit kills, 1061-1092, QA P4f Q1) |
 | A hit minion's health gem jumps with its new number | x1.7, 133 | video 881 -> 883 -> 887, 1060 -> 1062 -> 1068 (a hero's does not, 1154) |
 | Damage splat: small and whole the frame after the hit, swells to 1.32x, dips to 0.82x and settles (`VIDEO.splatPop`, калибровка по видео, P4q: the pack has no curve of its scale) | 400 | video x0.2 in 882, x0.65 in 884, x0.95 in 885, x1.32 in 888, x0.82 in 897, at its size from 906 (QA P4n §1.2) |
@@ -301,12 +303,17 @@ keyword spells' FSM), frames of the video, or the design's starting value where 
 | Summon glow fades in, then out | 683 + 350 | clips `AllyInPlay_SummonMinionGlowFadeIn` / `FadeOut` on `Card_Play_Ally_Spawn_Minion` |
 | The summon holds its step | 1167 | clip `Actor_Summon_In`: `OnSpellStateFinished` at 1.167 s |
 | A bought card flies to the hand as its card | 250 | video 34.3 -> 34.6 s after the release (0.2-0.3 s); picked up it is its card render (34.4) |
-| Neighbours close up | 250 | design (не измерено) |
+| Neighbours close up, easeOutExpo | 1000 | `layout.json` `code.playZone.transitionTime` (`SLIDE.row`); a step waits for the first 250 of it (82 % of the way), the rest goes on into the next step of a combat or is squeezed into the end of a tavern step (`fitSlides`) |
+| The hand rearranges, easeOutExpo | 350 | `code.hand.animateTime` (`SLIDE.hand`) |
+| A minion played from the hand: up 2.86, hangs, drops as the minion | 117, to 233, lands at 716 | `effect:hand.summon.out.tier` (its rise and 0.25 s wait), `AllyInPlaySpawn` 0.483 s (`PLAY_OUT`); how the two join: допущение, needs a recording |
+| The upgrade button: the old one gone at once, the new one up to 3.2 through three turns and down | 1000 | `button.death`, `button.summon`, clip `HeroPower_SuperFlip` (`SUPER_FLIP`) |
+| The next opponent's tile out, the last one's in, linear | 250 | `actor:leaderboard.tile` PopOut / PopIn (`TILE_POP`) |
+| A new leaderboard tile | at once | the same, Unrevealed -> Reveal |
 | A sale: the minion hidden at once, the coins burst on our hero, Bob's coin down to it | 0, 300 | `supers.sell` (P2g): `sell` hides the actor at its start (no flight to Bob: the drag is the player's), `coins.sell`'s coin 0.3 s; video 189.6 the minion gone and the coin at Bob, 189.617 the burst on our hero, 189.87 the coin there |
 | A triple: the copies to `CenterPoint`, gone; the golden card from there to its slot | 300 (turned upright in 200), gone at 350; 350 | `triple.merge` / `triple.spawn` (P2g data, `TRIPLE`) |
 | After the hero choice: the others go, our hero at 7.8 s, in the middle until the table lights up, then into its socket | 150, 200, held to 1300, 1300 + 100 (the light), down 467 from the light | video 7.6 / 7.8 / 8.27 / 8.6-8.9 held (frames 516-534); 8.917-9.033 is an edit, a dissolve of 534 into 542 (QA P4h Q2): from the light the clip `GameStart_HeroSocketIn_player` (`CLIENT.socketIn`) and the Recruit sign's FSM |
 | An attacking minion's red outline | from 0 to the impact | video 841-880 |
-| Play, upgrade, freeze, move, power, trigger, choice | 300-700 | design §П1 (не измерено: the player's mouse leads them in the game) |
+| A play that is no minion, freeze, move, power, trigger, choice | 300-700 | design §П1 (не измерено: the player's mouse leads them in the game) |
 
 So an `Attack` lasts 1136 ms (+ the pause), a `Deaths` 684 (+ summons), `CombatStart` 460, `TurnStart` and `Refresh`
 with Bob's row 980 and 850 + 11 per offer past the first (until its flags), a hero's `Attack` 620 and the `CombatEnd` after it 150 (a `CombatEnd` that throws the hero itself: 920;
@@ -314,7 +321,7 @@ one that knocks a hero out 620 more; the first `TurnStart` after the hero choice
 
 Effects that outlive their step: splats (until the next attack), breaking shields (1.28 s after the hit) and the
 hero's way back (0.88 s) run past the end of the step that starts them, while the next step of the combat starts 0.63
-s after the hit. Their lanes (`damage`, `shield`, `tail`) do not lengthen the step: at its end they switch to the
+s after the hit. Their lanes (`damage`, `shield`, `tail`, `slide`, `look`) do not lengthen the step: at its end they switch to the
 snapshot (AC10 holds) and what is left goes to `Timeline.carry`. Only a step **played right on** from the one before
 takes it over: `Playback` keeps the timeline that just ran to its end and builds the next step with its carry
 (`StepScenes.continued`). The frame a step reaches its end in draws the last moment of its timeline (`LAST_MS` =
@@ -459,8 +466,15 @@ A keyword on a minion, a used hero power and a hero's armor come and go with an 
 template's node tree by a clip, `src/render/changes.ts` draws. The look itself is the old boolean (or `armor`); how far
 its change has played is a field of `Obj`, 0 to 1 in a straight line over `DETAIL_MS`, 1 at rest. The look says which
 change it is: with `taunt` the shield grows, without it it breaks. The picture is a function of the two and of the
-scene's clock, so a seek shows what playing shows. No choreography sets these fields yet: until it does, every look
-switches at once, as before.
+scene's clock, so a seek shows what playing shows.
+
+`lookTurns(b)` (`src/looks.ts`) makes the tracks for either choreography: called once the step's own tracks are there, it
+finds when a look's field switches in them and runs its turn 0 -> 1 from that moment. Left alone: an object new, leaving
+or of another kind (a card becoming a minion), a minion or hero the step kills, a bubble a hit broke (`shield` plays its
+own pop), armor that is neither the first nor the last, and a Battlegrounds step in which the table turns. The lane `look` does not lengthen the
+step; what is left goes on in the next step played right on, in the tavern too (`taken`, and `chained` starts up to
+`LOOK_MAX` back). A battlecry (`BATTLECRY` in the card data) glows as its minion lands and goes out at the play's impact,
+or at once without a target.
 
 | Field | Look | Coming, ms | Going, ms | What the client plays |
 |---|---|---|---|---|
@@ -498,13 +512,29 @@ ported from R5's prototype (`research-particles.md` §3) with the format's types
 | `fx/curves.ts` | MinMaxCurve / MinMaxGradient as Unity evaluates them (Hermite keys, stepped keys as `"Infinity"`), prepared into typed arrays |
 | `fx/emit.ts` | births: bursts and rate on the 1/60 s grid, rate over distance along a moving emitter, the emitter shapes (a mesh emitter's triangles by area), start values; scaling modes (hierarchy, the node's own scale for `local`, the shape only for `shape`); randoms from a hash of (seed, system, particle, channel) |
 | `fx/simulate.ts` | motion of one particle from its birth on the grid: gravity, force, velocity over lifetime (orbit too), the speed limit (dampen per 1/30 s), drag, noise (a smooth hash noise, not Unity's curl), rotation, collisions with planes that move; a cache per particle (forward continues it, a jump back restarts it) |
-| `fx/world.ts` | an effect prepared (`EffectDef`: its runs, the systems drawn, the LOD ones), an instance (`EffectInstance`: every birth of a run, sub-emitters at their parents' death or along their way; a looping system with `prewarm` born one loop early, P4n), the instanced batches (one per effect and system) and the frame's attribute writing |
+| `fx/def.ts` | an effect prepared (`EffectDef`: its runs, the systems drawn, the LOD ones; `NOT_SEEN`, `SEEN_AS`) |
+| `fx/instance.ts` | an instance (`EffectInstance`: every birth of a run, sub-emitters at their parents' death or along their way; a looping system with `prewarm` born one loop early, P4n) |
+| `fx/world.ts` | the instanced batches (one per effect and system) and the frame's attribute writing |
 | `fx/materials.ts` | one shader program for all systems (render mode, blending rule and colour rule are uniforms and blend state); colour = texture x tint x `mul` x vertex colour, the material's Unity blend factors, premultiplied and multiply shaders, add-multiply (the alpha darkens only as much as the colour is bright: допущение), card debris lit |
 | `fx/track.ts` | the lane `fx` of a step and the frame's effects (`playingAt`) |
+| `fx/states.ts` | what the state of the cards starts: the hand's lights, the end of ice and reborn, a windfury's second attack, the arrow over the last of a triple |
 | `fx/stars.ts` | the stars of the end of round (mesh renderers of the prefab) as one-particle systems riding their path |
 | `fx/index.ts` | loading (only the effects the replay can play: `neededEffects`; their meshes before the first step, textures as they arrive), the instances of the events, `draw` |
 | `fx/nodes.ts` | the mesh renderers of an effect's prefab posed by its FSM's ops (P2g: show, active, move, moveBy, position, scale with `{var}` and the `float` curve driving it, rotate, anim with its clip from the effect's file of `scene/clips/`) and its `RotateOverTime` (P2k, the coins), a pure function of the effect's time and its event's seed |
 | `fx/meshes.ts` | those meshes of a playing event, with the scene's materials; a portrait slot shows the card's art (`hero.death`'s debris, the coin of `coins.sell` and `coins.buy`; `MESH_EFFECTS`) |
+
+A particle that is a mesh turns about X and Y over its lifetime as its data says and is flattened by its own node's scale
+after the turn (`uStretch`; the arrow of a triple, the waves of Violet Hold). `Particles_Transparent_ColorAsAlpha` takes
+its alpha from the brightness of its texture (допущение until the shader's formula is in the pack).
+
+The clips of an effect also move the materials of its meshes, whether the pack names a curve `material._Color.r` or
+`_Color.r`. A clip's `_UScroll` is the place of the picture, not the speed the material's own number is: the uniform
+`place`, as for windfury's curls at rest (`render/wind.ts`; допущение: `windfury.burst` goes from -0.31 to 2 over a
+texture that does not repeat). The burst's curls (`FX_WindBurst`) and those at rest (`FX_Wind1`) are two effects.
+
+The arrow of a triple (`triple.last`) stands over a minion of Bob's while we hold two plain copies of it on the table and
+in the hand (golden ones do not count) (допущение: the client's rule is its code); it lives by the effect's own time, so a
+long stay in the tavern sees it end.
 
 The lane `fx` (`fxEvents`, once per timeline) reads its times off the step's tracks, so effects keep time with the
 choreography: the impact by the attacker's attack before the step (`m_ImpactDefHandles` ranges of the attacker: a
@@ -572,7 +602,7 @@ x1). The divine shield's break is drawn at 0.73 of its size (`SHIELD_FIT`): the 
 data at the actor's scale give 1.37x the recording's broken ring (87 -> 100 -> 102 px over 15.833-15.900 s); QA K3a
 found the same 1.4x in R5's prototype on the same data. The cause is not found (the impact flare needs its size over
 lifetime multiplier as written; without it the flare is 17 px where the recording has 100-150). Systems drawn otherwise
-than their data (`SEEN_AS`, `fx/world.ts`, P4i): a knocked-out hero's sparks a fifth as many and pale yellow (880.3-881.0:
+than their data (`SEEN_AS`, `fx/def.ts`, P4i): a knocked-out hero's sparks a fifth as many and pale yellow (880.3-881.0:
 about a dozen pale dots against 50-100 orange `GenFX_ManaMotes1`); a hero's hit flash of 5-14, deadly or not
 (`hero.impact`'s `FX_Flare1_new`), 1.3x its size and a frame early (`FLASH_LEAD`, `fx/track.ts`): the recording's
 white core is ≈250-400 x 270-400 px for three frames from the hit's (231.95, 545.57, 879.75: 16-26 thousand white px
@@ -641,9 +671,27 @@ itself (below). Not drawn: the crater.
 A combat that a hero's strike ends plays the finisher the replay names for that turn: `src/fx/finishers.ts` and
 docs/finishers.md (which numbers, how the client picks the effect, what is left out). The effect is one of the particle
 effects, `finisher.<prefab>`, from a file of its own that only a replay with that finisher downloads. Emitters fly on
-the effect's clips (`EffectInstance`'s `motion`), clips also move the materials of its meshes (`NodeRig` with
-`materials`), and its materials are `FX/CommonFX` (`src/render/commonfx.ts`). Without the field, with an unknown number,
+the effect's clips (`EffectInstance`'s `motion`), its materials are `FX/CommonFX` (`src/render/commonfx.ts`). Without the field, with an unknown number,
 an older pack or low quality the hero lunges as before.
+
+### Past a step's tracks: shakes, coins, a table's light
+
+What the client's effects do to the scene around them is a pure function of the played steps and the clock
+(`render/moment.ts`, the same clock as the particles'), so a seek and a shot see what a play sees. A still step has none
+of it. Reduced motion has none either; the economy draws no effects and so no shakes, its coins and light still change.
+
+| What | Data (37.2.2) | Ours |
+|---|---|---|
+| A hero knocked out (`hero.death`, `std.hero.win`) | State 3, 0.5 s: `MainCameraShakerAction` 0.3 for 1.0 s, `ShakeMinionsAction` 0.1 within 5 | `render/shake.ts`: a new offset at 60 a second, down evenly to 0 as iTween's `ShakePosition`; the minions' time is not in the pack, taken as the camera's |
+| A blow | `AllyAttack_WorldImpact_AnimEvents*`: `StartShake` at 0.017 s, the minions too for large and mega ones | the strength is the client's code: `IMPACT_SHAKE` (0.1 for 0.5 s) **waits for a recording** |
+| Bob's row freezing | `effect:freeze` Action 3, 0.683 s: 0.02 for 1.0 s | the same |
+| Gold spent and back | `ManaGemUsed`, `ManaGem_Restore` 0.5 s, `ManaGemBirth` (shown from 1.017 s, dropping to 1.55 s) | `render/coins.ts`, between the recording's levels 1 and 0.44; the birth's comets are not drawn |
+| The light after a turn of the table | `BaconBoard*SkinBehaviour`: delay 0.5 s, 0.25 s over | `turnedAmbient`, from the turn (допущение); seen on skins only |
+| Windfury's curls | `FX_WindFuryCurlsIdle` 2.6 s, `…Idle2` 3.0 s: `_UScroll`, `_Color`, `_MainTex.scale.y` | `render/wind.ts`: `_UScroll` a place, not a speed (its texture is clamped) |
+
+Only the picture of the table shakes: hit testing, the marks and the player's own layer stay where the table rests.
+Not done: the knock-outs' `SetTimeScale` (down to 0.1 for about 0.2 s). Its curves run in the time they slow, and our
+times of the same moments come from the recording, slowed already; how the two meet needs a recording of a knock-out.
 
 ### P4h: by the recording, not the data
 
@@ -950,6 +998,12 @@ owner's games: 31 games, 0 differences on 10.12).
 
 ## The standard table (P4t)
 
+Its light is its own `Board`'s (`boardLight`, `boardAmbient` of `render/lighting.ts`): `m_AmbientColor` (0.801, 0.849,
+0.961), `m_DirectionalLightIntensity` 0.275, `m_ShadowColor` (0.098, 0.098, 0.235, 0.45) at the light's 0.635. Minions,
+heroes, weapons, locations and hero powers (`ProjectedShadow` on their prefabs) cast the Battlegrounds tables' soft
+shadows, at the height of their sockets. The cards of a hand do not, as there: the pack has no fields of their
+`ProjectedShadow`. No shadows in low quality and on compact GPUs (`auto`); the light is the same everywhere.
+
 With P2l's pack (`manifest.standard.board`, docs/assets.md "The standard game (P2l)") and its `standard/cards.json`
 passed as `SceneOptions.standardCards`, a Constructed replay is drawn on the standard game's own table and actors; a
 pack without them (P2k) keeps everything of P4r above. The switch is one value: `stdLook(standard)` when the manifest
@@ -1073,8 +1127,8 @@ Not done (P4t), and the data each needs:
 
 ### The objects' own changes
 
-`constructed/objects.ts` `objectTracks` rewrites, after the choreography, how four objects of the standard table go from
-one look to the next: the choreography says when, the client's clip how. Every track ends on the step's snapshot and the
+`constructed/objects.ts` `objectChanges` rewrites, before the step is settled, how four objects of the standard table go
+from one look to the next: the choreography says when, the client's clip how. Every track ends on the step's snapshot and the
 clips are sampled by the scene's time, so seeking gives the frame playing gives.
 
 | Object | When | Clip and length |

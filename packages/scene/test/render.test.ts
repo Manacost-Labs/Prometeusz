@@ -9,7 +9,8 @@ import { disposeKit, type Kit, type Part, type Template } from '../src/render/ki
 import { actorFx, type MatDef } from '../src/render/materials.ts';
 import { drawPartners, drawStepMarks } from '../src/render/marks-draw.ts';
 import { Digits, type BmFont } from '../src/render/numbers.ts';
-import { boardGroup, coinLevels, Crossfade, freeRenderer, msaaFor, plateShown } from '../src/render/view.ts';
+import { coinLevels } from '../src/render/coins.ts';
+import { boardGroup, Crossfade, freeRenderer, msaaFor, plateShown } from '../src/render/view.ts';
 import { templatesOf } from '../src/render/needs.ts';
 import { crossfadeAlpha } from '../src/choreo.ts';
 import { VIDEO } from '../src/timings.ts';
