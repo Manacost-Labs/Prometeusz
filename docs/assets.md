@@ -1349,8 +1349,9 @@ just the effect). Sizes are the new textures and meshes, before compression.
 | The leaderboard's particles: the glow of the next opponent's tile, the motes of a tile appearing | `effects`: `leaderboard.tile.next`, `leaderboard.tile.motes`; Duos `leaderboard.team.next`, `leaderboard.team.motes` | 0.004 with the row below |
 | A frozen hero's mist and shatter | `effects."std.hero.frozen"` (`stop`: `Death`, as `frozen` of a minion); the ice is `spells."std.hero.frozen"` | |
 | The light lines of a hero card being played (`ScryColor`), the glow of an opponent's, the rays of a triple, the colours of the Duos portal | ops `color` and `float` of `std.hand.out.hero`, `std.hidden.out.hero`, `triple.merge`, `duo.portal*` | 0 |
-| "Secret!" on a secret's banner | text `secret.bottom`, `secret.middle`, `secret.top` | 0.1 |
+| "Secret!" on a secret's banner | text `secret.bottom`, `secret.middle`, `secret.top` | 0.04 |
 | Formulas of the rope (2), the Fatigue card's smoke, the gems and the dying minion's portrait | `shaders.json` `formula` of `Hero/MaskUV2PanUV1Alpha`, `Obsolete/Pegasus/DiffuseMaskUV2PanAlpha`, `Custom/FX/FX_SneakySmoke`, `Hero/Diffuse/DiffuseAlphaMaskScroller`, `Custom/Card/UnlitDesat` | 0.01 |
+| Formulas of the glow round a reborn minion and its inner shards, the stealth's mist, the comets of immunity, the rings of silence, the leaderboard's health and armor bars | `shaders.json` `formula` of `Hero/AddMultiply/AddMultiplyFXRotation`, `Hero/Additive/AdditiveFresnelScrollInverse`, `Hero/Unlit/Unlit_Transparent2uvScrollMaskScroll`, `Obsolete/Pegasus/DiffuseMaskUVPanUnlit_LowPrecision`, `Hero/Particle/Particle Additive Rotate UV`, `Custom/FX/FX_XPBar`, `Custom/BaconLeaderboardArmor` | 0.01 |
 | Places for a PC (7, 11 of the export list) | `transforms[].pc` {`p`, `r`, `s`} where a `TransformOverride` has another place for a PC than the prefab was saved with (`std.weapon`: `AttackObject`, `HealthObject`; ...). `p`, `r`, `s` stay as saved | 0 |
 
 What stands while the tag holds and what only flashes is in the FSMs: the bolt of `trigger` and `avenge`, `RallyModel`,
@@ -1359,6 +1360,12 @@ the weapon's badges, the gems, `aura`, `titan`, `dark.gift`, `rush`'s motes and 
 
 How long the clip `CardBurnUpFire` on `BurnCardQuad` goes in `std.hand.burn*` is the client's code (`CardBurn`): the effect has
 no FSM, its entry in `behaviours` names the clip and the quad.
+
+**The flash of a new tile** (`SpawnFX/Glow_plane`, clip `Bacon_TilePlayer_Spawn_glow`, 1.9 s) is an even turquoise
+over the whole tile: the texture is filled, `_Color` × `_ColorMul` stays above 1 for about 1.5 s. The client plays it
+only for a tile hidden and then shown while the mulligan lasts (`PlayerLeaderboardTeam.SetRevealed`: the FSM's
+`Unrevealed` hides the tile and turns its Animator on, `Reveal` shows it). A tile that comes later, or stands when a
+replay opens, has no flash: the renderer and the Animator are off in the prefab.
 
 **The rope** (`spells."turn.timer"`, the prefab `TurnTimer`, placed at `bones.TurnTimerBone`). The numbers are in its
 behaviour `TurnTimer`; the motion after the first second is the client's code, not a clip.

@@ -416,7 +416,9 @@ class EffectReader:
                 return self.mesh(component, self.unity.tree(component).get("m_Mesh")), node
         return None, node
 
-    def shape(self, ps, module: dict) -> dict:
+    def shape(self, ps, module: dict) -> dict | None:
+        if module["type"] == 6 and not (module.get("m_Mesh") or {}).get("m_PathID"):
+            return None  # a mesh shape without a mesh (the glow of the next opponent's tile): emits from its origin
         radius, arc = module["radius"], module["arc"]
         result = {
             "type": module["type"], "radius": number(radius["value"]), "radiusMode": radius.get("mode", 0),

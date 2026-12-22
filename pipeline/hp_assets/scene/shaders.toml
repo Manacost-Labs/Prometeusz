@@ -472,3 +472,158 @@ fragment = [
 notes = [
     "Opaque. _Transistion (the client's spelling) takes the picture to grey, _Color tints the grey, _ValueRange brightens it.",
 ]
+
+[shaders."Hero/AddMultiply/AddMultiplyFXRotation"]
+used = "the glow round a reborn minion (FX_Reborn_EdgeGlow), charge, the elusive dome, battlecry's flash, a quest's flare, the rays of \"Your Turn\""
+keywords = []
+programs = { vertex = "9e17dea36cdad31e3317a4497ef2a68655603a67af4d3d9b7a36b0d3af92ad71", fragment = "4b6060ae9d87f0933b05ca345b0efab37fabbf0c116bf14bd63639b449fe8095" }
+vertex = [
+    "uv = uv0",
+    "a = seconds / 20 * _RotSpeed",
+    "d = (uv0 - 0.5 - (_RotPivotX, _RotPivotY)) * (_ScaleX, _ScaleY)",
+    "fx = (cos(a) * d.x + sin(a) * d.y, cos(a) * d.y - sin(a) * d.x) + 0.5",
+    "k = vc * 2 * _Intensity * _FxIntensity * _Color.a",
+    "k.rgb *= 1 + _LightingBlend * (ambient + light - 1)",
+]
+fragment = [
+    "t = tex(_MainTex, uv)",
+    "f = tex(_FxTex, fx)",
+    "out.rgb = t.rgb * _Color.rgb * f.rgb * k.rgb",
+    "out.a = t.a * (_Color.a - t.a) * f.a * k.a",
+]
+notes = [
+    "Blend One, OneMinusSrcAlpha, no depth written, both faces: the colour adds in full, the alpha only darkens what is under it a little. The colour is not multiplied by out.a: with SrcAlpha the glow is gone.",
+    "out.a is below 0 where t.a > _Color.a: clamp it to 0 (the render target does), else the blend brightens the background.",
+    "_Color.a is a factor of the whole light (k), and _Intensity counts twice. No texture's scale and offset are read.",
+    "_RotPivotX and _RotPivotY are the pivot's offset from the centre. The clock is Unity's _Time, as in Hero/FX_Wind_Diffuse: the angle is in radians, _RotSpeed / 20 a second.",
+    "The reborn minion: _Intensity is 0 in the material and is led by the clips (Birth 0 -> 0.65 -> 0.4, Idle 0.4 -> 0.2 -> 0.4 in 7 s): k is 2.05 to 1.02 with _FxIntensity 4.5 and _Color.a 0.569. The dark halo under it (Particles_Transparent_ColorAsAlpha) gives no light.",
+]
+
+[shaders."Hero/Additive/AdditiveFresnelScrollInverse"]
+used = "the inner shards of a reborn minion"
+keywords = []
+programs = { vertex = "cfc811ca39d6249c76b2272b55a3ac58a5d22dd90fe162f546aada8f9dcc2339", fragment = "cec9c165fa980906e902b2191c406a4594d7a6b5d4d6e209fce37ce6505e8e6f" }
+vertex = [
+    "uv = (uv0 + (_UScroll, _VScroll)) * _MainTex_ST.xy + _MainTex_ST.zw",
+    "k = vc * _Color * _Intensity",
+    "k.rgb *= 1 + _LightingBlend * (ambient + light - 1)",
+    "facing = saturate(dot(normal, direction to the camera))",
+    "a = 0.5 * _FresnelAlpha * smoothstep(1 - _FresnelWidth, 1, 1 - facing)",
+]
+fragment = [
+    "out.rgb = tex(_MainTex, uv).rgb * k.rgb * a * _FresnelColor.rgb * _FresnelIntensity * a",
+    "out.a = a * a",
+]
+notes = [
+    "Blend SrcAlpha, One; back faces are culled. The texture's alpha and k.a are not used.",
+    "It glows at the rim. A _FresnelWidth above 1 (2.2 on the shards) lights the middle too: the smoothstep starts below 0.",
+    "_FresnelAlpha is in both factors a of the colour; in Hero/Additive/AdditiveFresnelScroll in one.",
+]
+
+[shaders."Hero/Unlit/Unlit_Transparent2uvScrollMaskScroll"]
+used = "the mist of a stealthed minion"
+keywords = []
+programs = { vertex = "dc2a313f86401edeba5218b97b39c8cf9da52f01c4a6df86a87ec332f1b5ec3f", fragment = "925d0cc73abb754607c6b99ad0bade5db1dda83b702015ddc3e5f3e62e13869c" }
+vertex = [
+    "T = seconds / 20",
+    "u = uv0 * _MainTex_ST.xy + _MainTex_ST.zw",
+    "main = u * _ScaleMainX + T * (_ScrollMainX, _ScrollMainY) + (_UVOffsetMainU, _UVOffsetMainV)",
+    "mod = u * (_ScaleModX, _ScaleModY) + T * (_ScrollModX, _ScrollModY) + _Seed",
+    "mask = (u + (_UVOffsetModMaskU, _UVOffsetModMaskV)) * (_ScaleMaskX, _ScaleMaskY) + T * (_ScrollMaskX, _ScrollMaskY) + _Seed",
+    "shape = uv1 * _MainTex_ST.xy + _MainTex_ST.zw + T * (_ScrollGMaskX, _ScrollGMaskY)",
+    "k = vc * _Color * _Intensity",
+    "k.rgb *= 1 + _LightingBlend * (ambient + light - 1)",
+]
+fragment = [
+    "a = tex(_MaskTex, mod).r * _ModIntensity * tex(_MaskTex, mask).b * _MaskModIntensity * tex(_MaskTex, shape).g",
+    "out.rgb = tex(_MainTex, main).rgb * k.rgb",
+    "out.a = a * k.a",
+]
+notes = [
+    "Blend SrcAlpha, OneMinusSrcAlpha, no depth written, back faces culled. The two glow passes are not drawn.",
+    "One mask texture, three samples: red the moving noise, blue the second noise, green the shape by the second UV set. The main texture's alpha is not used.",
+    "_ScaleMainX scales both axes; _ScaleMainY and _MaskTex_ST are not read. The clock is Unity's _Time, as in Hero/FX_Wind_Diffuse.",
+]
+
+[shaders."Obsolete/Pegasus/DiffuseMaskUVPanUnlit_LowPrecision"]
+used = "the comets of immunity"
+keywords = ["_ADDITIONAL_LIGHTS"]
+programs = { vertex = "2d6359603cdbab73c01ad00a7ba0b3d26411d2f0f7a513f9069a14832d439191", fragment = "c415d7d042c38ed8088a552168b2e83927263757bf479fe7543c18b17212a877" }
+vertex = [
+    "k = _Color.rgb * (1 + _LightingBlend * (ambient + light - 1))",
+]
+fragment = [
+    "t = tex(_Diffuse, uv0 + clock / 2 * (_XSpeedDiffuse, _YSpeedDiffuse))",
+    "m = tex(_Mask, (2 * uv1 + clock * (_XSpeed, _YSpeed)) * _ErodeTile).r",
+    "c = t.r * _Brightness * _Color.rgb",
+    "out.rgb = c * (t.a * light + k)",
+    "out.a = t.a * (min(pow(m, _Amount), _Amount) * t.r * _power - _Strength) * _Color.a",
+]
+notes = [
+    "Blend SrcAlpha, OneMinusSrcAlpha, no depth written, both faces.",
+    "Only the red of _Diffuse and its alpha count, the colour is _Color squared (once in c, once in k). In spite of its name it is lit: the light without the normal; the point lights add to it, the replay has none.",
+    "clock is _ShaderTime (`clock` of this file). Neither texture's scale and offset nor the vertex colour are read.",
+]
+
+[shaders."Hero/Particle/Particle Additive Rotate UV"]
+used = "the rings of silence"
+keywords = []
+programs = { vertex = "4c5a8cb9d21a25693eca82103cb9495e1ee9666d6c99a10681c045c6f9b0410c", fragment = "9059849bd68af09653682691c4f43edae51b3adcec0712973a9f4a1227253cde" }
+vertex = [
+    "a = seconds / 20 * _RotSpeed - radians(_InitRot)",
+    "d = uv0 * _MainTex_ST.xy + _MainTex_ST.zw - 0.5",
+    "uv = (cos(a) * d.x + sin(a) * d.y, cos(a) * d.y - sin(a) * d.x) + 0.5",
+    "k = 2 * vc * _Color",
+    "k.rgb *= 1 + _LightingBlend * (ambient - 1)",
+]
+fragment = ["out = tex(_MainTex, uv) * k"]
+notes = [
+    "Blend SrcAlpha, One, no depth written, both faces.",
+    "_InitRot is in degrees, _RotSpeed / 20 radians a second (Unity's _Time, as in Hero/FX_Wind_Diffuse).",
+]
+
+[shaders."Custom/FX/FX_XPBar"]
+used = "the health bar of a leaderboard tile"
+keywords = []
+programs = { vertex = "de10ac0e17a850b5d914e9ccd4c735eedb46bb3460110c558df2e55e6f5c7953", fragment = "254da0dd5a6dbc9e99eec9c059150f50ca502aa37636f641eeb871e3bff83602" }
+vertex = [
+    "T = seconds / 20",
+    "uv = uv0 * _MainTex_ST.xy + _MainTex_ST.zw",
+    "bar = uv1 * _MainTex_ST.xy + _MainTex_ST.zw",
+    "n1 = (uv1.x * _NoiseScale1 - 1.7 * T - _Uadd, 0.1 * uv1.y - 0.15 * T) * _MainTex_ST.xy + _MainTex_ST.zw",
+    "n2 = (uv1.x * _NoiseScale2 - 3.5 * T - _Uadd, 0.3 * uv1.y - 0.45 * T) * _MainTex_ST.xy + _MainTex_ST.zw",
+]
+fragment = [
+    "fill = tex(_MainTex, (clamp(bar.x + 0.5 - _Percent, 0.1, 0.9), 0.04 * bar.y - 0.4 * T)).a",
+    "p = tex(_NoiseTex, n1)",
+    "q = tex(_NoiseTex, n2)",
+    "out = saturate(tex(_MainTex, uv) + (p + q * (q - p)) * _Intensity * fill)",
+]
+notes = [
+    "Opaque, no light. _Percent (0 to 1) is the health left, set by the code.",
+    "The main texture is two pictures in one: its colour is the bar's glass (uv0), its alpha the edge of the fill, read across the bar: full below _Percent, empty above it.",
+    "The clock is Unity's _Time, as in Hero/FX_Wind_Diffuse.",
+]
+
+[shaders."Custom/BaconLeaderboardArmor"]
+used = "the armor bar of a leaderboard tile"
+keywords = []
+programs = { vertex = "535926e9ce6a13df90e7f265c72c756cf67b92b3c4ae3f788402fa065339ddf8", fragment = "c17ed9a88e831d1164a79f3ad3081b95b6b38515521ba76e2080d1468d15b22d" }
+vertex = [
+    "uv = uv0 * _MainTex_ST.xy + _MainTex_ST.zw",
+    "bar = uv1 * _MainTex_ST.xy + _MainTex_ST.zw",
+]
+fragment = [
+    "end = _Percent - _RoundingRadius",
+    "r = length(bar - (end, _RoundingHeight))",
+    "discard if max(_RoundingRadius - r, end - bar.x) < 0",
+    "edge = saturate(-75 * max(_RoundingRadius - _EndCapSize - r, end - bar.x))",
+    "t = tex(_MainTex, uv) * _Color",
+    "out.rgb = t.rbg * (1 - edge)",
+    "out.a = t.a",
+]
+notes = [
+    "Blend SrcAlpha, OneMinusSrcAlpha, depth written, back faces culled, no light. _Percent (0 to 1) is set by the code.",
+    "The bar ends in a round cap (a circle of _RoundingRadius, its last _EndCapSize black).",
+    "Green and blue change places on the way out (rbg): the client's program does that (the texture is nearly grey, it shows little).",
+]

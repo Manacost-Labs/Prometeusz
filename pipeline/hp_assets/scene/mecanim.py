@@ -43,7 +43,8 @@ def number(value: float) -> float | str:
     return round(value, ROUND) + 0.0
 
 
-KNOWN_ATTRIBUTES = {crc(name): name for name in ("m_IsActive", "m_Enabled")}
+# Fields a clip drives besides the materials' (m_FuseXamountAnimation: the rope's TurnTimer).
+KNOWN_ATTRIBUTES = {crc(name): name for name in ("m_IsActive", "m_Enabled", "m_FuseXamountAnimation")}
 
 
 class ClipFormatError(ValueError):
