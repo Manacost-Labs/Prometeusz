@@ -1365,10 +1365,13 @@ How long the clip `CardBurnUpFire` on `BurnCardQuad` goes in `std.hand.burn*` is
 no FSM, its entry in `behaviours` names the clip and the quad.
 
 **The flash of a new tile** (`SpawnFX/Glow_plane`, clip `Bacon_TilePlayer_Spawn_glow`, 1.9 s) is an even turquoise
-over the whole tile: the texture is filled, `_Color` × `_ColorMul` stays above 1 for about 1.5 s. The client plays it
-only for a tile hidden and then shown while the mulligan lasts (`PlayerLeaderboardTeam.SetRevealed`: the FSM's
-`Unrevealed` hides the tile and turns its Animator on, `Reveal` shows it). A tile that comes later, or stands when a
-replay opens, has no flash: the renderer and the Animator are off in the prefab.
+over the whole tile: the texture is filled, `_Color` × `_ColorMul` stays above 1 for about 1.5 s. In the solo game the
+client plays it only for a tile hidden and then shown while the mulligan lasts (`PlayerLeaderboardTeam.SetRevealed`:
+the FSM's `Unrevealed` hides the tile and turns its Animator on, `Reveal` shows it): the renderer and the Animator are
+off in the prefab, so a tile that comes later, or stands when a replay opens, has no flash. The tile of a Duos team has
+its Animator on (`animators[].enabled`): it flashes once whenever it is made. The motes (`leaderboard.*.motes`) are
+started by `Unrevealed` too, on a tile that state has just hidden, and do not play by themselves: by the data the
+client may well never show them.
 
 **The rope** (`spells."turn.timer"`, the prefab `TurnTimer`, placed at `bones.TurnTimerBone`). The numbers are in its
 behaviour `TurnTimer`; the motion after the first second is the client's code, not a clip.
