@@ -28,7 +28,7 @@ import { artUrl, CARD_IMAGE_BASE, inPack, isRenderUrl, PackError, readPack, REND
 import { fillMasks, type ActorContext } from './render/actors.ts';
 import { disposeKit, loadKit, type SectionReads, type TemplateName } from './render/kit.ts';
 import type { SecScene } from './render/section.ts';
-import { boardGroup, stateGroups, templatesOf, textureGroup } from './render/needs.ts';
+import { boardGroup, ROPE_GROUP, stateGroups, templatesOf, textureGroup } from './render/needs.ts';
 import { detailClipFiles } from './render/details.ts';
 import { HOP_CLIPS, HOPS } from './render/hops.ts';
 import { drawnPrices } from './render/price.ts';
@@ -55,6 +55,8 @@ import { teamsOf } from './duo-teams.ts';
 import { AURA, bgAuras } from './minion-marks.ts';
 import { StandingFx } from './fx/standing.ts';
 import { portalStanding, tileEffects, tileStanding } from './tile-standing.ts';
+import { ROPE_FX, RopeSparks } from './fx/rope.ts';
+import { hasRope, Ropes } from './constructed/rope.ts';
 import { finishersUrl, loadFinishers } from './fx/finishers.ts';
 import { fetchParticles, fxEvents, loadFx, neededEffects, particlesUrl, type SceneFx } from './fx/index.ts';
 import { isSecretBanner, SECRET_WORDS } from './fx/secret-words.ts';
@@ -430,6 +432,7 @@ export function neededTemplates(replay: AnyReplay, std?: StdLook): Set<TemplateN
     // P2l's table: the board, the end turn button and the warm-up's probes (P4t).
     if (std) {
       want.add('std:board').add('std:endTurn').add('minion');
+      if (hasRope(replay)) want.add('rope');
       for (const o of stdProbes(hasCorpses(replay))) for (const n of stdTemplatesOf(o)) want.add(n);
     }
     for (let i = 0; i < steps.count; i++) {
@@ -821,7 +824,7 @@ export function createScene(canvas: HTMLCanvasElement, o: SceneOptions): Promise
 
 /** What `createSceneWith` needs of the view: the parts of `SceneView` the scene calls. */
 export type SceneViewPart = Pick<SceneView, 'warmUp' | 'resize' | 'draw' | 'frameBox' | 'screenOf' | 'dispose'>
-  & Partial<Pick<SceneView, 'add' | 'pixels' | 'prepare' | 'dropAhead' | 'probe' | 'before' | 'setAppearance' | 'moment' | 'tableTime' | 'hops' | 'compactGpu' | 'lowQuality' | 'softwareRenderer' | 'setQuality'>> & {
+  & Partial<Pick<SceneView, 'add' | 'pixels' | 'prepare' | 'dropAhead' | 'probe' | 'before' | 'setAppearance' | 'moment' | 'tableTime' | 'rope' | 'hops' | 'compactGpu' | 'lowQuality' | 'softwareRenderer' | 'setQuality'>> & {
   renderer: Pick<SceneView['renderer'], 'initTexture'> & { info: { programs?: unknown[] | null } };
 };
 
@@ -1241,6 +1244,12 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
     if (k >= 0) uploads.splice(k, 1);
   };
   let steps: SceneSteps;
+  /** What never stands still on a table goes by the game's time (`living.ts`), as long as the device has frames to spare. */
+  let matchClock: MatchClock | null = null;
+  /** The turns' ropes on that time, when the file has them. */
+  let ropes: Ropes | null = null;
+  /** The step before `i`, whose turn may have run out under the rope: a pack without the rope has neither its smoke nor its shake. */
+  const before = (i: number): CnStep | undefined => (kit.templates.rope && isConstructed(o.replay) ? o.replay.steps[i - 1] : undefined);
   let probe: () => void;
   try {
     // A Constructed game's stats are compared with P2l's card data (the Battlegrounds cards.json knows none of them).
@@ -1258,6 +1267,11 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
     }
     steps = sceneSteps(o.replay, book, std);
     if (steps instanceof StepScenes) steps.showDuos({ teams: kit.templates.leaderTeam !== undefined, portal: kit.templates.duoPortal !== undefined });
+    if (std || bgReplay) {
+      const timed = steps;
+      matchClock = new MatchClock({ count: timed.count, length: (i) => timed.duration(i) });
+      if (std && isConstructed(o.replay) && hasRope(o.replay)) ropes = new Ropes(o.replay.steps, matchClock);
+    }
     // The view registered the board earlier. Ask for its pictures while the particles come.
     if (steps.count > 0) void fixed.load(keysOf([boardGroup(steps.snapshot(0).board)]));
     // On P2l's table its own actors are warmed up, with the minions and the screens of a Discover.
@@ -1275,6 +1289,8 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
       if (std && isConstructed(o.replay)) effects.standing = new StandingFx(standingFx(o.replay, std), effects.defs);
       else if (steps instanceof StepScenes) effects.standing = new StandingFx([...tileStanding(steps.replay.steps, steps.contexts), ...portalStanding(steps.replay.steps, steps.contexts),
         ...bgAuras(steps.replay.steps, steps.contexts)], effects.defs);
+      const sparks = effects.defs.get(ROPE_FX);
+      if (ropes && sparks) effects.rope = new RopeSparks(ropes, sparks);
     };
     // The minions' hops under a heavy blow; without them (an older pack) they shake in place.
     if (!o.reducedMotion && view.hops && [...wantedFx].some((effect) => effect in HOPS)) {
@@ -1297,7 +1313,7 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
         const cn = steps;
         loadedFx.bindEvents(cn, (i) => {
           const step = cn.replay.steps[i];
-          return step ? cnFxEvents(cn.timeline(i), step, i) : [];
+          return step ? cnFxEvents(cn.timeline(i), step, i, before(i)) : [];
         });
       }
       loadedFx.art = (cardId) => cardTextures.art(cardId);
@@ -1346,7 +1362,7 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
         const cn = steps;
         fx?.bindEvents(cn, (i) => {
           const step = cn.replay.steps[i];
-          return step ? cnFxEvents(cn.timeline(i), step, i) : [];
+          return step ? cnFxEvents(cn.timeline(i), step, i, before(i)) : [];
         });
       }
       if (fx) fx.art = (cardId) => cardTextures.art(cardId);
@@ -1382,7 +1398,7 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
     if (!step) return [];
     const tl = steps.timeline(i);
     const list = steps instanceof StepScenes ? fxEvents(tl, step as BgStep, i, fx?.times)
-      : steps instanceof ConstructedScenes ? cnFxEvents(tl, step as CnStep, i) : [];
+      : steps instanceof ConstructedScenes ? cnFxEvents(tl, step as CnStep, i, before(i)) : [];
     const cardOf = (key: string): string | undefined => (tl.prev.objects[key] ?? tl.next.objects[key])?.cardId || undefined;
     const frame = step.frame;
     const actor = frame.actor;
@@ -1484,6 +1500,7 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
     if (i === 0 && !played && !focus && view.prepare) return keysOf([boardGroup(steps.snapshot(0).board)]);
     probe();
     const names = stateGroups(steps.snapshot(i, focus), new Set<string>());
+    if (ropes && ropes.runOf(i) >= 0) names.add(ROPE_GROUP);
     if (played) {
       // On a switch the pre-impact row can be different from the previous step's default view.
       stateGroups(steps instanceof StepScenes && steps.duos ? steps.timeline(i).prev : steps.snapshot(i - 1), names);
@@ -1583,16 +1600,15 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
     if (playing && playing.t < playing.tl.duration - KEEP_AHEAD * playback.speed) return false;
     return boardTurnAt(steps.timeline(step + 1)) !== null;
   };
-  /** What never stands still on a table goes by the game's time (`living.ts`), as long as the device has frames to spare. */
-  const matchClock = std || bgReplay ? new MatchClock({ count: steps.count, length: (i) => steps.duration(i) }) : null;
   const spare = new Spare();
   let tableTime = 0;
-  if (matchClock) {
+  const gameClock: MatchClock | null = matchClock;
+  if (gameClock) {
     // The steps' lengths ahead of a seek, a few at a time.
     const measure = (i: number): void => {
       idle((deadline) => {
         let k = i;
-        do matchClock.start(++k); while (k < steps.count && (deadline?.timeRemaining() ?? 0) > 4);
+        do gameClock.start(++k); while (k < steps.count && (deadline?.timeRemaining() ?? 0) > 4);
         if (k < steps.count) measure(k);
       });
     };
@@ -1610,18 +1626,22 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
       // An in-flight step may be interpolating a copy created before the user changed the bartender.
       if (playback.state.objects.bob) playback.state.objects.bob.cardId = appearance.bartenderId;
     }
-    const moves = matchClock !== null && !reduced && !low;
+    const moves = gameClock !== null && !reduced && !low;
     // Too slow for its own motion, the table stands as it was; without motion at all, as at the game's start.
     if (!moves) tableTime = 0;
     else if (!spare.slow) {
       const { step, t } = playback.moment;
-      tableTime = matchClock.at(step, t);
+      tableTime = gameClock.at(step, t);
     }
     if ('tableTime' in view) view.tableTime = tableTime;
+    // The rope is the game's own, not a decoration: a slow device has it too, a picture without motion as it lies.
+    const { step: at, t: into } = playback.moment;
+    const rope = reduced ? ropes?.still(at) ?? null : ropes?.at(at, into) ?? null;
+    if ('rope' in view) view.rope = rope;
     if (fx) {
       fx.group.visible = !low;
       fx.draw(reduced || low || fxOff ? null : playback.fxClock ?? fxAt, playback.state, playback.speed >= 4,
-        moves && !spare.slow && !fxOff ? { step: playback.step, time: tableTime, start: (i) => matchClock.start(i) } : null);
+        moves && !spare.slow && !fxOff ? { step: playback.step, time: tableTime, start: (i) => gameClock.start(i) } : null, reduced || low || fxOff ? null : rope);
     }
     const clock = reduced ? null : playback.fxClock ?? fxAt;
     if ('moment' in view) view.moment = clock && { clock, steps, ...(fx?.now ?? { effects: [], count: 0 }) };
@@ -1636,7 +1656,7 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
     raf = 0;
     const shown = onScreen && pageShown;
     const changed = playback.tick(now, shown);
-    if (matchClock) spare.frame(now, shown && playback.animating);
+    if (gameClock) spare.frame(now, shown && playback.animating);
     const reduced = playback.reducedMotion;
     const idleReduced = reduced || (isLow() && !playback.animating);
     // Marks fading in and the hero card coming or going draw every frame.
@@ -1958,7 +1978,7 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
       // The x4 measure without particles, the baseline of what they cost.
       fxOff: (off: boolean) => { fxOff = off; },
       fxEvents: (i: number) => (bgReplay ? fxEvents(steps.timeline(i), bgReplay.steps[i] as BgStep, i, fx?.times)
-        : steps instanceof ConstructedScenes && o.replay.steps[i] ? cnFxEvents(steps.timeline(i), o.replay.steps[i] as CnStep, i) : [])
+        : steps instanceof ConstructedScenes && o.replay.steps[i] ? cnFxEvents(steps.timeline(i), o.replay.steps[i] as CnStep, i, before(i)) : [])
         .map((e) => ({ effect: e.effect, key: e.key, start: Math.round(e.start), run: e.run ?? '', at: e.place.at, yaw: e.place.yaw })),
     },
   });

@@ -2,15 +2,15 @@
 // the doors of a weapon and a location, a hero's armor, the end screens, the rope. Each comes at the moment its own
 // track of the step's timeline starts it; the client's waits inside an effect are the sound's delay (`plan.ts` `DELAY`).
 // Pure, as `cues.ts`.
-import { ropeBurns, isCoin, type BgStep, type CnStep } from '@hearthpulse/hpr';
+import { isCoin, type BgStep, type CnStep } from '@hearthpulse/hpr';
 import { sceneAt, type Timeline, type Track } from '../choreo.ts';
 import { CN_MS } from '../constructed/choreo.ts';
 import { AJAR } from '../constructed/locks.ts';
 import { crystalOf, rackOf, unpackRack } from '../constructed/objects.ts';
+import { ropeLights, ropeLit, ropeRanOut } from '../constructed/rope.ts';
 import { STD_KEYS } from '../constructed/standard.ts';
 import type { Obj } from '../model.ts';
 import { KEYS, placeOf, roleOf } from '../screens/objects.ts';
-import { PAUSE } from '../timings.ts';
 import type { Cue } from './cues.ts';
 
 export interface TableStep {
@@ -182,26 +182,22 @@ function screens(m: Moments, tl: Timeline): void {
 }
 
 /**
- * The rope (docs/hpr.md `rope`). It is not drawn; it lights between two actions, so its sound comes as the step it lit in
- * has played, and it burns through the steps begun under it: the fuse goes round, the music plays on from the lighting
- * only (a game entered in the middle of it has the fuse alone). A turn that ran out ends with the button's burst.
+ * The rope (docs/hpr.md `rope`), at the moments it is drawn at (`constructed/rope.ts`): it lights as the step before the
+ * next action has played, or with a turn no longer than itself, and burns through the steps begun under it: the fuse goes
+ * round, the music plays on from the lighting only (a game entered in the middle of it has the fuse alone). A turn that ran
+ * out ends with the button's burst.
  */
 function rope(m: Moments, t: TableStep): void {
-  const { before, tl } = t;
   const cn = t.step as CnStep;
-  if (cn.frame.rope) {
+  const lights = ropeLights(cn);
+  if (lights) {
+    const at = lights === 'start' ? 0 : ropeLit(t.tl.duration);
+    m.play(at, 'turn.timer.start');
+    m.out.push({ at, event: 'turn.timer.fuse.loop', hold: 'loop' }, { at, event: 'turn.timer.stinger', hold: 'start' });
+  } else if (cn.frame.rope) {
     m.out.push({ at: 0, event: 'turn.timer.fuse.loop', hold: 'loop' }, { at: 0, event: 'turn.timer.stinger', hold: 'on' });
-  } else {
-    const last = cn.changes.findLast((c) => c.kind === 'rope');
-    if (last?.kind === 'rope' && ropeBurns(last)) {
-      const at = Math.max(0, tl.duration - PAUSE);
-      m.play(at, 'turn.timer.start');
-      m.out.push({ at, event: 'turn.timer.fuse.loop', hold: 'loop' }, { at, event: 'turn.timer.stinger', hold: 'start' });
-    }
   }
-  if (cn.frame.kind !== 'TurnStart') return;
-  const ran = (before as CnStep | undefined)?.changes.findLast((c) => c.kind === 'rope');
-  if (ran?.kind === 'rope' && ran.elapsed >= ran.limit) m.play(m.at(STD_KEYS.endTurn, 'used'), 'turn.timer.end');
+  if (ropeRanOut(cn, t.before as CnStep | undefined)) m.play(0, 'turn.timer.end');
 }
 
 /** The cues of what the table does in a step. */

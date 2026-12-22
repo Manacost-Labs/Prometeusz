@@ -45,6 +45,10 @@ FONT_FILES = (".ttf", ".otf", ".ttc", ".woff", ".woff2")
 RENDER_SOURCE = re.compile(r"^hsjson:\{kind\}/(latest|[0-9]+)/\{locale\}/512x/\{cardId\}$")
 
 
+# A pack for the site lies in `<build>-<first 8 of its manifest's sha256>`: two packs of one build differ by it.
+SITE_FOLDER = re.compile(r"^(?P<build>.+)-(?P<sha>[0-9a-f]{8})$")
+
+
 class Check:
     def __init__(self, root: Path) -> None:
         self.root = root
@@ -297,9 +301,12 @@ def check_unlisted(check: Check) -> None:
 
 
 def verify(root: Path, build: str | None = None, current: bool = True) -> tuple[list[str], dict]:
-    """Problems and a summary. `build` defaults to the folder name; `current` checks ../current.json points here."""
+    """Problems and a summary. `build` defaults to the folder's (`<build>` or `SITE_FOLDER`); `current` checks that
+    ../current.json names the folder."""
     check = Check(root)
-    build = build or root.name
+    folder = build or root.name
+    site = None if build else SITE_FOLDER.match(folder)
+    build = site["build"] if site else folder
     path = root / "manifest.json"
     if not path.is_file():
         return [f"{path} is missing"], {}
@@ -307,6 +314,8 @@ def verify(root: Path, build: str | None = None, current: bool = True) -> tuple[
     # The host's download index (hp_assets.files), written last of a build.
     check.listed.add("files.json")
     manifest = json.loads(path.read_text(encoding="utf-8"))
+    if site and site["sha"] != (sha := sha256_hex(path.read_bytes())[:8]):
+        check.fail(f"folder {folder} is not named by its manifest.json, whose sha256 starts with {sha}")
     if manifest.get("schema") != SCHEMA:
         check.fail(f"schema is {manifest.get('schema')!r}, expected {SCHEMA}")
     client = manifest.get("client", {})
@@ -361,8 +370,8 @@ def verify(root: Path, build: str | None = None, current: bool = True) -> tuple[
 
     if current:
         pointer = root.parent / "current.json"
-        if not pointer.is_file() or json.loads(pointer.read_text(encoding="utf-8")).get("build") != build:
-            check.fail(f"{pointer} does not point at {build}")
+        if not pointer.is_file() or json.loads(pointer.read_text(encoding="utf-8")).get("build") != folder:
+            check.fail(f"{pointer} does not point at {folder}")
     art = manifest.get("art", {})
     summary = {"images": len(images), "models": len(manifest.get("models", {})), "artFiles": art.get("count"),
                "artCards": art.get("cards"), "artFallback": len(art.get("fallback", [])),

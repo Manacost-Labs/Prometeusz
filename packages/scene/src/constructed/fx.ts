@@ -20,6 +20,7 @@ import { LOCK_LIFT, lockClass } from './badges.ts';
 import { STD } from './layout.ts';
 import { echoes, HAND_HOLD } from './moves.ts';
 import { readLook, STD_KEYS } from './standard.ts';
+import { hasRope, ropeRanOut } from './rope.ts';
 import { triggerEffects } from './triggers.ts';
 
 /** The divine shield's shards 0.6 s into its death, drawn at 0.73 of their size (`fx/track.ts`, the recording). */
@@ -85,6 +86,7 @@ export function cnNeededEffects(replay: CnReplay): Set<string> {
     'summon.premium', 'death', 'deathrattle', 'hero.death', 'std.hero.win', 'std.heal', 'std.heal.hero', 'buff',
   ]);
   for (const effect of triggerEffects(replay)) want.add(effect);
+  if (hasRope(replay)) want.add('turn.timer').add('turn.timer.end');
   if (replay.steps.some(({ changes }) => changes.some((c) => (c.kind === 'tag' && c.tag === 'SECRET_LOCKED') || (c.kind === 'show' && (c.tags.SECRET_LOCKED ?? 0) > 0)))) want.add('std.secret.locked');
   for (const [i, { frame, changes }] of replay.steps.entries()) {
     // A turn started with an empty deck: the Fatigue card and its strike (`constructedContexts`).
@@ -119,13 +121,14 @@ const FATIGUE_SMOKE = 3000;
 /** The step's effects, worked out once per timeline. */
 const memo = new WeakMap<Timeline, readonly FxEvent[]>();
 
-export function cnFxEvents(tl: Timeline, step: CnStep, index: number): readonly FxEvent[] {
+/** `before`: the step before, whether its turn ran out under the rope. */
+export function cnFxEvents(tl: Timeline, step: CnStep, index: number, before?: CnStep): readonly FxEvent[] {
   let list = memo.get(tl);
-  if (!list) memo.set(tl, (list = build(tl, step, index)));
+  if (!list) memo.set(tl, (list = build(tl, step, index, before)));
   return list;
 }
 
-function build(tl: Timeline, step: CnStep, index: number): FxEvent[] {
+function build(tl: Timeline, step: CnStep, index: number, before: CnStep | undefined): FxEvent[] {
   const out: FxEvent[] = [];
   const { prev, next } = tl;
   const board = next.board;
@@ -152,6 +155,9 @@ function build(tl: Timeline, step: CnStep, index: number): FxEvent[] {
     return tl.tracks.filter((tr) => tr.key === key).reduce((m, tr) => Math.max(m, tr.start + tr.dur), 0);
   };
 
+  // The turn's time ran out: the button smokes as the rope goes, the camera shakes (`render/shake.ts`). The prefab stands
+  // at the table's root.
+  if (ropeRanOut(step, before)) add('turn.timer.end', STD_KEYS.endTurn, 0, { at: [0, 0, 0], yaw: 0, scale: 1 });
   // The star of a card that triggers, before what it does; the attacker's where it stands.
   for (const s of tl.stars ?? []) {
     const o = frame.kind === 'Attack' && s.key === actor ? next.objects[s.key] ?? prev.objects[s.key] : at(s.key, s.at);

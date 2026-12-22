@@ -53,6 +53,25 @@ describe('the shaders\' formulas (scene/shaders.json)', () => {
     expect(m.transparent).toBe(false);
   });
 
+  it('the rope burns by the place of its mask: the clip and the code set it, not the clock', () => {
+    const WICK = 'Hero/MaskUV2PanUV1Alpha', COIL = 'Obsolete/Pegasus/DiffuseMaskUV2PanAlpha';
+    readFormulas(doc([WICK, COIL]));
+    const o = { tex: { _Diffuse: { ...slot('rope'), scale: [10, 2] as const, offset: [0, 0.2] as const }, _Mask: slot('mask') }, floats: { _Xamount: -1.5, _Amount: 1, _LightingBlend: 1, _XSpeed: -150 }, colors: { _Color: [0.36, 0.36, 0.36, 1] } };
+    const wick = make(def(WICK, o)), coil = make(def(COIL, o));
+    for (const m of [wick, coil]) {
+      expect(value(m, 'burn')).toBe(-1.5);
+      expect([m.transparent, m.depthWrite]).toEqual([true, false]);
+      setFloat(new THREE.Mesh(new THREE.BufferGeometry(), m), '_Xamount', 0.42);
+      expect(value(m, 'burn')).toBe(0.42);
+    }
+    expect((value(wick, 'st0') as THREE.Vector4).toArray()).toEqual([10, 2, 0, 0.2]);
+    expect(wick.fragmentShader).toContain('2.0 * vUv1 + vec2(burn, 0.0)');
+    expect(wick.side).toBe(THREE.DoubleSide);
+    // The coil reads neither scale, and hides its back faces.
+    expect((value(coil, 'st0') as THREE.Vector4).toArray()).toEqual([1, 1, 0, 0]);
+    expect(coil.side).toBe(THREE.FrontSide);
+  });
+
   it('the second texture darkens the first by its alpha; a card\'s cannot brighten it', () => {
     readFormulas(doc(NEW));
     const both = { tex: { _MainTex: slot('main'), _SecondTex: { ...slot('two'), scale: [2, 3] as const, offset: [0.1, 0.2] as const } }, colors: { _SecondTint: [0.57, 0.56, 0.55, 0.78] }, floats: { _BlendIntensity: 2 } };

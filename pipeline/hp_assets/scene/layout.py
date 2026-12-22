@@ -57,6 +57,58 @@ CODE = {
         "proposedImpactPointScalar": 0.5,
         "impactPoint": "fraction of the way to the target from m_ImpactStagingPoint and m_SourceImpactOffset",
     },
+    "history": {
+        "build": "37.2.2.260747",
+        "tiles": {"played": "std.history.card", "attack": "std.history.attack", "trigger": "std.history.trigger",
+                  "fatigue": "std.history.card", "burned": "std.history.card"},
+        "scale": "bones.HistoryManager world.s, on the tile's actor; no rotation",
+        "top": "the world place of the tile's root: bones.HistoryManager world.p + collider.center + (0, topY, "
+               "collider.size.z / 2 / world.s.z)",
+        "topY": -0.32,
+        "colliders": "boards.standard colliders of the node HistoryManager: the first is the column, the second the "
+                     "shorter one while an anomaly's medallion is shown",
+        "tileLength": "the world z size of the tile's collider (RootObject/Mesh/Collider)",
+        "gap": 0.15,
+        "order": "the newest tile on top: z = top.z - d, a half tile (attack, trigger) z = top.z - d + its length / 2; "
+                 "then d += its length + gap",
+        "fit": "the oldest tile goes at once, without motion, while the lengths and the gaps between them are longer "
+               "than collider.size.z * world.s.z",
+        "enterX": -20.0,
+        "moveTime": 1.0,
+        "moveEase": "easeOutExpo",
+        "friendlyColor": [0.6509, 0.6705, 0.9843, 1.0],
+        "opponentColor": [0.7137, 0.2, 0.1333, 1.0],
+        "color": "_Color of the mesh's material 0 = the side's colour * the board's m_HistoryTileColor; every other "
+                 "material of the tile but the shadow = m_HistoryTileColor",
+        "when": "the tile comes when its block has ended, with all its effects shown",
+    },
+    "signature": {
+        "build": "37.2.2.260747",
+        "when": "the card's PREMIUM is 3 and signature.json lists it; else a premium 3 card wears the golden actor",
+        "classColor": "_Color of material m_premiumRibbon of m_cardMesh (golden cards too); two classes: "
+                      "_EnableDualClass 1, _Color the first, _SecondColor the second",
+        "classColors": {
+            "NEUTRAL": [0.7, 0.7, 0.7], "DEATHKNIGHT": [0.0667, 0.5294, 0.5843],
+            "DEMONHUNTER": [0.0902, 0.2275, 0.1961], "DRUID": [0.42, 0.29, 0.14],
+            "HUNTER": [0.26, 0.54, 0.18], "MAGE": [0.44, 0.48, 0.69],
+            "PALADIN": [0.71, 0.49, 0.2], "PRIEST": [1.0, 1.0, 1.0], "ROGUE": [0.23, 0.23, 0.23],
+            "SHAMAN": [0.0, 0.32, 0.71], "WARLOCK": [0.33, 0.2, 0.4], "WARRIOR": [0.43, 0.14, 0.14],
+        },
+        "locationClassColors": {
+            "NEUTRAL": [0.7, 0.7, 0.7], "DEATHKNIGHT": [0.07, 0.53, 0.58], "DEMONHUNTER": [0.1406, 0.3773, 0.3247],
+            "DRUID": [0.3301, 0.2281, 0.1105], "HUNTER": [0.1492, 0.3679, 0.0885], "MAGE": [0.3037, 0.5386, 0.8584],
+            "PALADIN": [0.6792, 0.4239, 0.0865], "PRIEST": [0.8207, 0.8207, 0.8207], "ROGUE": [0.1981, 0.1981, 0.1981],
+            "SHAMAN": [0.0, 0.2101, 0.5377], "WARLOCK": [0.3967, 0.1721, 0.5], "WARRIOR": [0.5566, 0.1128, 0.1762],
+        },
+        "rarityGem": "one of m_gemMeshCommon (FREE too), Rare, Epic, Legendary; its _tint is gemTint for every rarity. "
+                     "Frame 1 has one gem: the usual texture offset and tint by the rarity",
+        "gemTint": [0.549, 0.549, 0.549],
+        "text": "frame 1: always shown. The others, by events of the actor's FSM on RootObject: in the hand Text_Off; "
+                "the hovered card Text_On, then after textDelay Text_Transition_Off; the big card and the mulligan "
+                "with the text (the big card's goes after textDelay). A minion without text takes the _NoPower events",
+        "textDelay": 4.0,
+        "textDelayDiscover": 3.0,
+    },
     "ambient": "tavern <-> combat: the skin's m_AmbientColor, after m_AmbientTransitionDelay, over "
                "m_AmbientTransitionTime",
 }

@@ -66,6 +66,7 @@ export const SCENES: readonly GoldenScene[] = [
   // Changes of a look half-way. The last is played on to: the taunt and the shield of step 4 are still coming in it.
   { name: 'bg-card-from-hand', replay: 'battlegrounds-changes', step: 2, kind: 'Play', t: 330, screen: 'wide' },
   { name: 'bg-hero-power-turns', replay: 'battlegrounds-changes', step: 3, kind: 'HeroPower', t: 420, screen: 'wide' },
+  { name: 'bg-golden-power-used', replay: 'battlegrounds-golden-power', step: 3, kind: 'HeroPower', screen: 'wide' },
   { name: 'bg-taunt-breaks', replay: 'battlegrounds-changes', step: 4, kind: 'Trigger', t: 360, screen: 'wide' },
   { name: 'bg-ice-breaks', replay: 'battlegrounds-changes', step: 6, kind: 'Freeze', from: 4, t: 250, screen: 'wide' },
   // What goes on past its event in a tavern: the badge of the new tier swings, the hero power turns back
@@ -144,6 +145,10 @@ export const SCENES: readonly GoldenScene[] = [
   // Theirs: an Inspire's badge, the flash of an aura.
   { name: 'std-marks-aura', replay: 'standard-marks', step: 3, kind: 'Attack', t: 1500, screen: 'laptop' },
   { name: 'std-spell-damage', replay: 'standard-marks', step: 4, kind: 'Attack', screen: 'laptop' },
+  // Golden hero powers: ours half-way over, face down in the opponent's turn; theirs face down in ours.
+  { name: 'std-golden-power-turns', replay: 'standard-golden', step: 4, kind: 'HeroPower', t: 760, screen: 'laptop' },
+  { name: 'std-golden-power-used', replay: 'standard-golden', step: 5, kind: 'TurnStart', screen: 'wide' },
+  { name: 'std-golden-power-theirs', replay: 'standard-golden', step: 7, kind: 'TurnStart', screen: 'wide' },
   { name: 'std-phone-upright', replay: 'standard', step: 16, kind: 'HeroPower', screen: 'upright' },
   // Wild
   { name: 'wild-secret-sheathed', replay: 'wild', step: 2, kind: 'Play', screen: 'laptop' },

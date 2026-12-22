@@ -159,6 +159,18 @@ describe('a card of two classes', () => {
   });
 });
 
+describe("a Death Knight card's runes", () => {
+  it('keep the shape of their picture: its alpha blends, the default program would draw a black square', () => {
+    const rune = makeMaterial({
+      name: 'Rune_Blood', shader: 'Hero/Unlit_Transparent', queue: -1, floats: { _Cutoff: 0.9, _LightingBlend: 0 }, colors: { _Color: [1, 1, 1, 1] },
+      tex: { _MainTex: { url: 'runes', scale: [0.5, 0.5], offset: [0, 0.5], clamp: [false, false] } },
+    }, () => new THREE.Texture());
+    expect(rune.transparent).toBe(true);
+    expect(rune.depthWrite).toBe(false);
+    expect(rune.fragmentShader).toContain('t.a * uFade');
+  });
+});
+
 describe('the objects over a step', () => {
   const s = new ConstructedScenes(gameOf(EVENTS), undefined, CARDS);
   const at = (i: number, t: number, key: string): Obj => sceneAt(s.timeline(i), t).objects[key] as Obj;

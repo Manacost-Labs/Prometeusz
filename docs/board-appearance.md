@@ -106,6 +106,12 @@ mesh or texture files. The scene, cards, sounds and shared resources still come 
 It is a partial overlay for the viewer. It does not update `current.json`, the source pack's `files.json` or
 any release. Do not commit the generated files or point the viewer at the overlay as a standalone pack.
 
+A pack for the site is the source pack with the overlay copied over it, in a folder `<build>-<first 8 characters of
+the sha256 of its manifest.json>`, which `current.json` beside it names. `python -m hp_assets.verify` takes such a
+folder: it checks those 8 characters, every `board.json` of `scene.boardSkins` by its sha256, and the meshes and
+textures the documents name; any other file under `scene/skins/` is an unlisted one. Run `python -m hp_assets.files`
+on the folder last.
+
 The optional catalog entries contain a unique `prefab`, a relative `file`, localized `name`, and, for native
 boards, a verified `dbfId` and optional `tavern`. Viewer presets set `viewer: true`. Each version 1 document
 contains `boards.combat`, optional `boards.tavern` and the usual `meshes`, `materials`, `textures` pools.

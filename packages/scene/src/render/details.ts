@@ -156,6 +156,7 @@ export function detailClipFiles(templates: ReadonlySet<TemplateName>): string[] 
     ['reborn', 'spells.reborn|Card_Play_Ally_Reborn/GameObjectContainer'],
     ['dormant', 'spells.std.dormant|Card_Play_Ally_Dormant/GameObjectContainer'], ['minionGolden', 'actors.minion.premium'],
     ['teamGlow', `actors.leaderboard.team|PlayerLeaderboardTeamDuo${TEAM_GLOW} Full`],
+    ['rope', 'spells.turn.timer|TurnTimer'], ['rope', 'spells.turn.timer|TurnTimer/TurnTimer_Spiral'], ['rope', 'spells.turn.timer|TurnTimer/TurnTimer_Wick'],
   ];
   return [...new Set(of.filter(([t]) => templates.has(t)).map(([, file]) => file))];
 }

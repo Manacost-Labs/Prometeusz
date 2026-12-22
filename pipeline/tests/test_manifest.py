@@ -1,6 +1,7 @@
 """AC5 on a synthetic client: the pack, its manifest, current.json, a rebuild that rewrites nothing, and verify."""
 
 import gzip
+import hashlib
 import io
 import json
 import sys
@@ -196,6 +197,19 @@ def drop_index(root):
     """A pack of before the build wrote files.json: a stale index is a problem of its own (tests/test_files.py)."""
     for path in root.glob("files.json*"):
         path.unlink()
+
+
+def test_a_pack_for_the_site_is_named_by_its_manifest(pack):
+    """`<build>-<8 of the manifest's sha256>`, as `site-pack/current.json` names it."""
+    out, _ = pack
+    sha = hashlib.sha256((out / BUILD / "manifest.json").read_bytes()).hexdigest()[:8]
+    site = (out / BUILD).rename(out / f"{BUILD}-{sha}")
+    assert verify.verify(site)[0] == [f"{out / 'current.json'} does not point at {site.name}"]
+    (out / "current.json").write_text(json.dumps({"build": site.name}), encoding="utf-8")
+    assert verify.verify(site)[0] == []
+    other = site.rename(out / f"{BUILD}-00000000")
+    assert f"folder {other.name} is not named by its manifest.json, whose sha256 starts with {sha}" in (
+        verify.verify(other)[0])
 
 
 @pytest.mark.parametrize(

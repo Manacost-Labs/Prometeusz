@@ -6,6 +6,7 @@ import { CN_MS } from '../src/constructed/choreo.ts';
 import { cnClip, cnEffect, MANA_BIRTH } from '../src/fx/constructed.ts';
 import type { EffectData } from '../src/fx/types.ts';
 import type { Clip } from '../src/screens/clips.ts';
+import { DEITY_FLIP } from '../src/screens/timings.ts';
 import { CLIENT } from '../src/timings.ts';
 import { healOf, healSize } from '../src/fx/heal.ts';
 import type { FxEvent } from '../src/fx/track.ts';
@@ -296,13 +297,26 @@ describe('the changes of a look (rows 38, 48, 49, 106)', () => {
     const start = Math.min(...tl.tracks.filter((t) => t.key === 'c2' && t.prop === 'roll').map((t) => t.start));
     const top = sceneAt(tl, start + 233).objects.c2;
     expect(top?.roll).toBeCloseTo(211.1, 6);
-    expect(top?.lift).toBeCloseTo(1.334 - (0.145 * 233) / 533, 6);
-    expect(sceneAt(tl, start + 533).objects.c2).toMatchObject({ roll: 180, tilt: 0 });
+    expect(top?.lift).toBeCloseTo(1.334, 6);
+    expect(sceneAt(tl, start + 533).objects.c2).toMatchObject({ roll: 180, tilt: 0, lift: DEITY_FLIP.lift });
     const back = g.at('TurnStart', 2).tl;
     const from = Math.min(...back.tracks.filter((t) => t.key === 'c2' && t.prop === 'roll').map((t) => t.start));
     expect(sceneAt(back, from).objects.c2?.roll).toBeCloseTo(-180, 6);
+    expect(sceneAt(back, from).objects.c2?.lift).toBeCloseTo(DEITY_FLIP.lift, 6);
     expect(sceneAt(back, from + 433).objects.c2).toMatchObject({ roll: 0, tilt: 0 });
     expect(sceneAt(back, from + 433).objects.c2?.lift).toBeCloseTo(0, 6);
+  });
+
+  // At its place the back of a golden one is under the table of the opponent's side: a ring with the table in it.
+  it.each([['ours', 'c2', ['T 2 O 10'], 'L'], ['theirs', 'c4', ['T 3 L 20'], 'O']] as const)('a used power lies as high as its clip leaves it through the other side\'s turn, played or sought: %s', (_, key, turn, by) => {
+    const before = by === 'L' ? on : [...on, 'T 2 O 10', 'S MAIN_READY'];
+    const { s, i, tl } = ((g) => ({ s: g.s, ...g.at('HeroPower') }))(game([...before, 'B', `U ${key.slice(1)} 10`, 'V 10 DAMAGE 1', ...turn, 'S MAIN_READY']));
+    const lies = { used: true, roll: 180, lift: DEITY_FLIP.lift };
+    expect(tl.prev.objects[key]).toMatchObject({ used: false, roll: 0, lift: 0 });
+    expect(sceneAt(tl, tl.duration).objects[key]).toMatchObject(lies);
+    expect(s.snapshot(i + 1).objects[key]).toMatchObject(lies);
+    const next = s.timeline(i + 1);
+    for (const t of [0, next.duration / 2, next.duration]) expect(sceneAt(next, t).objects[key]).toMatchObject(lies);
   });
 
   it('a battlecry glows from the landing to the cry; a legendary has its dragon', () => {

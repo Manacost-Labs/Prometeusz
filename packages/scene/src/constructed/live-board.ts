@@ -17,7 +17,7 @@ export const BOARD_LOOPS: Readonly<Record<string, string>> = {
 export interface Skin { bind: number[][]; joints: number[]; weights: number[] }
 
 /** A mesh bent by its bones: a pose writes its vertices anew, in the table's space. */
-class Bend {
+export class Bend {
   private readonly skin: Skin;
   private readonly bones: readonly (THREE.Matrix4 | null)[];
   private readonly geometry: THREE.BufferGeometry;

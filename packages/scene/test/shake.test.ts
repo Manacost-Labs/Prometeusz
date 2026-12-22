@@ -41,6 +41,13 @@ describe('the shake of a blow and of a hero knocked out', () => {
     expect(camera('freeze', 1.69).length()).toBe(0);
   });
 
+  it('shakes as the rope burns to the button: 0.6 for 0.7 s at once', () => {
+    expect(SHAKES['turn.timer.end']).toEqual({ at: 0, time: 0.7, camera: 0.6, minions: 0 });
+    expect(reach('turn.timer.end', 0)).toBeGreaterThan(0.58);
+    expect(reach('turn.timer.end', 0.35)).toBeLessThanOrEqual(0.3);
+    expect(camera('turn.timer.end', 0.7).length()).toBe(0);
+  });
+
   it('shakes the camera at every blow by the `CameraShaker` of its prefab, and the minions at the large and mega ones only', () => {
     const out = new THREE.Vector2();
     const blows = {

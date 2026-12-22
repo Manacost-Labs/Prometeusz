@@ -239,6 +239,15 @@ function family(def: MatDef, get: TexGetter): Built {
           gl_FragColor = vec4(fx(t.rgb * cardL()), ${withTint ? 't.a * uFade' : 'uFade'}); }`,
     };
   }
+  if (sh === 'Hero/Unlit_Transparent') {
+    // The runes on a Death Knight's card: the texture with its alpha; Blend SrcAlpha OneMinusSrcAlpha, no colour among the
+    // shader's properties (shaders.json). Drawn as the default they were black squares with white corners.
+    return {
+      family: 'alpha', uniforms: u,
+      frag: `uniform sampler2D map;
+        void main(){ vec4 t = texture2D(map, vUv); gl_FragColor = vec4(fx(t.rgb * lightBlendL()), t.a * uFade); }`,
+    };
+  }
   if (sh === DUAL_CLASS) {
     // DXBC: unlit; a card of two classes has a hard border at `_MiddleValue`, both frames by the UV of the first.
     const two = def.tex._SecondTex !== undefined;

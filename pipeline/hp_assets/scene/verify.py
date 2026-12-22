@@ -23,6 +23,8 @@ SCENE_VERSION = 1
 PARTICLES_VERSION = 1
 FINISHERS_VERSION = 1  # scene/finishers (`finishers`)
 PORTRAITS_VERSION = 1
+HISTORY_VERSION = 1  # scene/history.json (`history`)
+SIGNATURE_VERSION = 1  # scene/signature.json (`signature`)
 PORTRAIT_FROM = ("leaderboard", "historyTile", "parent", "default")
 HERO_FRAMES = ("default", "epic", "legendary")
 CHANNEL_WIDTHS = {"pos": 3, "nrm": 3, "uv0": 2, "uv1": 2, "col": 4}
@@ -34,6 +36,12 @@ BUILT_IN = re.compile(r"^(?:unity default resources|unity_builtin_extra):[^:]+$"
 
 def client_source(source: str) -> bool:
     return bool(CLIENT_SOURCE.match(source) or BUILT_IN.match(source))
+
+
+# The boards of `hp_assets.scene.skins`: where a document lies, its version, the source of a drawn table.
+BOARD_SKIN = re.compile(r"^scene/skins/[A-Za-z0-9_-]+/board\.json$")
+BOARD_SKIN_VERSION = 1
+DERIVED_TABLE = re.compile(r"^derived:[a-z]+\.(combat|tavern)$")
 
 
 def read_file(check, label: str, entry: dict) -> bytes | None:
@@ -115,6 +123,53 @@ def check_material(check, material: dict, textures: dict[str, dict]) -> None:
                        f"{material.get('shader')} reads this slot as data: it takes the texture lossless")
     if material.get("missingTex"):
         check.fail(f"{label}: textures of {material['missingTex']} could not be read")
+
+
+def check_board_skins(check, skins: list | None) -> int:
+    """The boards `hp_assets.scene.skins` lays over a pack (`scene.boardSkins`): each `board.json` by its sha256, the
+    meshes and textures it names (its own under `scene/skins/` and the pack's), and that its nodes find them."""
+    seen: set[str] = set()
+    for number, entry in enumerate(skins or []):
+        label = f"scene.boardSkins.{entry.get('prefab', number)}"
+        relative = entry.get("file", "")
+        if not BOARD_SKIN.match(relative) or relative in seen:
+            check.fail(f"{label}: file {relative!r} is not a scene/skins/<key>/board.json of its own")
+            continue
+        seen.add(relative)
+        if set(entry.get("name", {})) != {"en", "ru"} or not entry.get("prefab"):
+            check.fail(f"{label}: no prefab or no name.en/name.ru")
+        if (data := read_file(check, label, entry)) is None:
+            continue
+        try:
+            document = json.loads(data)
+        except ValueError:
+            check.fail(f"{label}: {relative} is not JSON")
+            continue
+        if document.get("version") != BOARD_SKIN_VERSION:
+            check.fail(f"{label}: version is {document.get('version')!r}, expected {BOARD_SKIN_VERSION}")
+        for mesh in document.get("meshes", []):
+            check_mesh(check, mesh)
+        textures = {t.get("id"): t for t in document.get("textures", [])}
+        for name, texture in textures.items():
+            if str(texture.get("source", "")).startswith("derived:"):  # a table style drawn by table_styles.py
+                check.file(f"{label} texture {name}", texture, DERIVED_TABLE)
+            else:
+                check_texture(check, texture)
+        for material in document.get("materials", []):
+            for slot, texture in material.get("tex", {}).items():
+                if "file" not in textures.get(texture.get("tex"), {}):
+                    check.fail(f"{label} {material.get('id')} {slot}: texture {texture.get('tex')!r} has no file")
+        meshes = {m.get("id") for m in document.get("meshes", [])}
+        materials = {m.get("id") for m in document.get("materials", [])}
+        if not document.get("boards", {}).get("combat"):
+            check.fail(f"{label}: no combat board")
+        for phase, board in document.get("boards", {}).items():
+            for node in board.get("nodes", []):
+                if node.get("mesh") not in meshes:
+                    check.fail(f"{label}.{phase} {node.get('path')}: mesh {node.get('mesh')!r} is not in the document")
+                if absent := [m for m in node.get("mats", []) if m is not None and m not in materials]:
+                    check.fail(f"{label}.{phase} {node.get('path')}: materials {absent} are not in the document")
+    return len(skins or [])
 
 
 def pooled_materials(value) -> list[str]:
@@ -504,6 +559,7 @@ def check_scene(check, section: dict | None, client_build: str | None = None) ->
         "sprite": {s["id"] for s in scene.get("sprites", [])},
         "clip": set(clips),
         "fsm": set(fsms),
+        "actor": set(scene.get("actors", {})),
         "texture": {t for t, entry in textures.items() if "file" in entry},
         "textures": textures,
         "materialTextures": {m["id"]: {slot["tex"] for slot in m.get("tex", {}).values()}
@@ -533,8 +589,11 @@ def check_scene(check, section: dict | None, client_build: str | None = None) ->
     recheck = check_layout(check, documents["layout"], client_build)
     check_tile(check, documents["layout"], scene.get("actors", {}))
     portraits = check_portraits(check, section.get("portraits"), ids)
+    history = check_history(check, section.get("history"))
+    signature = check_signature(check, section.get("signature"), ids)
     mesh_pack = check_mesh_pack(check, section.get("meshPack"), scene.get("meshes", []))
     shaders = check_shaders(check, section.get("shaders"), scene.get("materials", []))
+    board_skins = check_board_skins(check, section.get("boardSkins"))
     animators = [a for g in ("boards", "actors", "spells") for i in scene.get(g, {}).values()
                  for a in i.get("animators", [])]
     states = [s for a in animators for layer in a.get("layers", []) for s in layer["states"]]
@@ -544,6 +603,7 @@ def check_scene(check, section: dict | None, client_build: str | None = None) ->
         "sceneMeshes": len(ids["mesh"]),
         "sceneMaterials": len(ids["material"]),
         "sceneTextures": len(textures),
+        **({"boardSkins": board_skins} if board_skins else {}),
         "clips": len(clips),
         "emptyClips": empty,
         "curvesWithoutKeys": keyless,
@@ -556,6 +616,8 @@ def check_scene(check, section: dict | None, client_build: str | None = None) ->
         "nodesWithFewerMaterials": short,
         "layoutCodeRecheck": recheck,
         "portraits": portraits,
+        **({"historyTiles": history} if history else {}),
+        **({"signatureCards": signature} if signature else {}),
         "meshPack": mesh_pack,
         **shaders,
         **particles,
@@ -672,6 +734,71 @@ def check_portraits(check, entry: dict | None, ids: dict[str, set[str]]) -> int:
                 check.fail(f"{label}: the art is {sources[item['art']]}, the tile material shows "
                            f"{item['textureSource']}: build the scene again after the art")
     return len(portraits)
+
+
+def check_history(check, entry: dict | None) -> int:
+    """history.json: eight finite numbers a card (the crop of its whole and half tile), for cards of
+    `standard/cards.json`, the pictures of `art` in the pack. Returns the number of cards."""
+    if entry is None:
+        return 0
+    data = read_file(check, "scene.history", entry)
+    document = json.loads(data) if data else {}
+    if data is not None and document.get("version") != HISTORY_VERSION:
+        check.fail(f"history version is {document.get('version')!r}, expected {HISTORY_VERSION}")
+    cards_file = check.root / "standard" / "cards.json"
+    cards = json.loads(cards_file.read_text(encoding="utf-8")) if cards_file.is_file() else {}
+    crops = {("default", ""): document.get("default", []),
+             **{(part, card): item for part in ("cards", "signature") for card, item in document.get(part, {}).items()}}
+    if bad := [key for key, item in crops.items() if len(item) != 8 or not all(finite(v) for v in item)]:
+        check.fail(f"scene.history: {len(bad)} crops are not eight finite numbers: {bad[:5]}")
+    if unknown := sorted({card for _, card in crops if card} - set(cards)):
+        check.fail(f"scene.history: {len(unknown)} cards are not in standard/cards.json: {unknown[:5]}")
+    if absent := sorted(card for card, art in document.get("art", {}).items()
+                        if card not in document.get("cards", {}) or not (check.root / "art" / f"{art}.webp").is_file()):
+        check.fail(f"scene.history.art: {len(absent)} cards without a crop or their picture: {absent[:5]}")
+    return len(document.get("cards", {}))
+
+
+def check_signature(check, entry: dict | None, ids: dict[str, set[str]]) -> int:
+    """signature.json: every card is of `standard/cards.json`, wears a listed frame and draws a picture of the pack;
+    every frame's actors and shadow are in the scene; the pictures are the listed ones, lossy, of the listed size.
+    Returns the number of cards."""
+    if entry is None:
+        return 0
+    data = read_file(check, "scene.signature", entry)
+    document = json.loads(data) if data else {}
+    if data is not None and document.get("version") != SIGNATURE_VERSION:
+        check.fail(f"signature version is {document.get('version')!r}, expected {SIGNATURE_VERSION}")
+    cards_file = check.root / "standard" / "cards.json"
+    known = json.loads(cards_file.read_text(encoding="utf-8")) if cards_file.is_file() else {}
+    cards, frames = document.get("cards", {}), document.get("frames", {})
+    if unknown := sorted(set(cards) - set(known)):
+        check.fail(f"scene.signature: {len(unknown)} cards are not in standard/cards.json: {unknown[:5]}")
+    if bad := sorted(c for c, item in cards.items() if str(item.get("frame")) not in frames
+                     or len(item.get("st", [0] * 4)) != 4 or not all(finite(v) for v in item.get("st", []))):
+        check.fail(f"scene.signature: {len(bad)} cards of an unknown frame or with a wrong st: {bad[:5]}")
+    for frame, item in frames.items():
+        if "hand" not in item or {item[part] for part in ("hand", "play") if part in item} - ids["actor"]:
+            check.fail(f"scene.signature.frames.{frame}: its actors are not in the scene: {item}")
+    shadows = {item["shadow"] for item in (*frames.values(), *cards.values()) if item.get("shadow")}
+    if absent := sorted(shadows - ids["texture"]):
+        check.fail(f"scene.signature: shadow textures without a file: {absent}")
+    pattern, sizes = document.get("pattern", ""), document.get("sizes", {})
+    drawn = {item.get("art", card) for card, item in cards.items()}
+    files = {pattern.replace("{cardId}", card): sizes.get(card, document.get("size")) for card in drawn}
+    folder = check.root / pattern.split("/", 1)[0]
+    there = {f.relative_to(check.root).as_posix() for f in folder.iterdir()} if folder.is_dir() else set()
+    if there != set(files):
+        check.fail(f"scene.signature: {len(set(files) - there)} pictures are missing and {len(there - set(files))} "
+                   f"unlisted: {sorted(there ^ set(files))[:5]}")
+    if document.get("count") != len(files):
+        check.fail(f"scene.signature.count is {document.get('count')}, its cards draw {len(files)} pictures")
+    for file in sorted(there & set(files)):
+        check.listed.add(file)
+        with Image.open(check.root / file) as image:
+            if [image.width, image.height] != files[file]:
+                check.fail(f"{file} is {image.width}x{image.height}, expected {files[file]}")
+    return len(cards)
 
 
 def check_particles(check, entry: dict | None, ids: dict[str, set[str]],
