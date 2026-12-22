@@ -1215,6 +1215,8 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
   let matchClock: MatchClock | null = null;
   /** The turns' ropes on that time, when the file has them. */
   let ropes: Ropes | null = null;
+  /** The step before `i`, whose turn may have run out under the rope: a pack without the rope has neither its smoke nor its shake. */
+  const before = (i: number): CnStep | undefined => (kit.templates.rope && isConstructed(o.replay) ? o.replay.steps[i - 1] : undefined);
   let probe: () => void;
   try {
     // A Constructed game's stats are compared with P2l's card data (the Battlegrounds cards.json knows none of them).
@@ -1275,7 +1277,7 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
         const cn = steps;
         loadedFx.bindEvents(cn, (i) => {
           const step = cn.replay.steps[i];
-          return step ? cnFxEvents(cn.timeline(i), step, i, cn.replay.steps[i - 1]) : [];
+          return step ? cnFxEvents(cn.timeline(i), step, i, before(i)) : [];
         });
       }
       loadedFx.art = (cardId) => cardTextures.art(cardId);
@@ -1324,7 +1326,7 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
         const cn = steps;
         fx?.bindEvents(cn, (i) => {
           const step = cn.replay.steps[i];
-          return step ? cnFxEvents(cn.timeline(i), step, i, cn.replay.steps[i - 1]) : [];
+          return step ? cnFxEvents(cn.timeline(i), step, i, before(i)) : [];
         });
       }
       if (fx) fx.art = (cardId) => cardTextures.art(cardId);
@@ -1360,7 +1362,7 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
     if (!step) return [];
     const tl = steps.timeline(i);
     const list = steps instanceof StepScenes ? fxEvents(tl, step as BgStep, i, fx?.times)
-      : steps instanceof ConstructedScenes ? cnFxEvents(tl, step as CnStep, i, o.replay.steps[i - 1] as CnStep | undefined) : [];
+      : steps instanceof ConstructedScenes ? cnFxEvents(tl, step as CnStep, i, before(i)) : [];
     const cardOf = (key: string): string | undefined => (tl.prev.objects[key] ?? tl.next.objects[key])?.cardId || undefined;
     const frame = step.frame;
     const actor = frame.actor;
@@ -1940,7 +1942,7 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
       // The x4 measure without particles, the baseline of what they cost.
       fxOff: (off: boolean) => { fxOff = off; },
       fxEvents: (i: number) => (bgReplay ? fxEvents(steps.timeline(i), bgReplay.steps[i] as BgStep, i, fx?.times)
-        : steps instanceof ConstructedScenes && o.replay.steps[i] ? cnFxEvents(steps.timeline(i), o.replay.steps[i] as CnStep, i, o.replay.steps[i - 1] as CnStep | undefined) : [])
+        : steps instanceof ConstructedScenes && o.replay.steps[i] ? cnFxEvents(steps.timeline(i), o.replay.steps[i] as CnStep, i, before(i)) : [])
         .map((e) => ({ effect: e.effect, key: e.key, start: Math.round(e.start), run: e.run ?? '', at: e.place.at, yaw: e.place.yaw })),
     },
   });
