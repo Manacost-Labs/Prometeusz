@@ -103,6 +103,7 @@ A scene of step 0 with a `t` presses Play instead of the arrow: only a Construct
 ## Not covered
 
 - The game itself: a golden is what the player drew before, not what Hearthstone draws.
+- What a frame costs: docs/frame-cost.md.
 - Motion between the moments shot, sound, and anything a click opens (menus, settings, card preview).
 - Firefox and Safari; the card site's real pictures.
 - CI: it has no pack, so it checks the list, the replays and the comparison, not the pictures.
