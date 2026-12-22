@@ -118,8 +118,11 @@ function handOut(b: Builder, key: string, from: Obj, to: Obj): number {
  * A play: our card flies from the hand to its place, or (a spell, the opponent's card back) to where the large card
  * shows; the large card holds while the effect lands. Returns the impact and when the played card came to the table: with
  * a target the two part, the card lands and its arrow shows before the impact. `room`: when its row makes room for it.
+ * `crowded`: its place among the ones it kills (`rows.ts`); `cleared`: when the middle is free for the large card.
  */
-export function play(b: Builder, step: CnStep, aimed: boolean): { impact: number; landed: number | null; room?: number } {
+export function play(
+  b: Builder, step: CnStep, aimed: boolean, crowded: ReadonlyMap<string, number> = new Map(), cleared = 0,
+): { impact: number; landed: number | null; room?: number } {
   const { frame } = step;
   const actor = keyOf(frame.actor?.id);
   const from = actor ? b.before(actor) : undefined;
@@ -127,7 +130,7 @@ export function play(b: Builder, step: CnStep, aimed: boolean): { impact: number
   const large = b.after(CN_KEYS.played) !== undefined;
   const std = b.next.board === 'standard';
   if (std && from && from.kind === 'hand' && to && to.kind !== 'hand' && to.kind !== 'secret') {
-    const landed = handOut(b, actor as string, from, to);
+    const landed = handOut(b, actor as string, from, { ...to, x: crowded.get(to.key) ?? to.x });
     return { impact: landed + (aimed ? CN_MS.aim : 0), landed, room: 0 };
   }
   if (from && from.kind === 'hand' && to && to.kind !== 'hand') {
@@ -153,11 +156,15 @@ export function play(b: Builder, step: CnStep, aimed: boolean): { impact: number
     b.add(gone, 'alpha', CN_MS.shownIn, 60, a.alpha, 0, 'linear', 'main');
   }
   if (!large) return { impact: CN_MS.shownIn + CN_MS.power, landed: null };
-  const out = shown(b, hidden ? CN_MS.bigCard : gone ? CN_MS.shownIn : 0);
+  const out = shown(b, Math.max(cleared, hidden ? CN_MS.bigCard : gone ? CN_MS.shownIn : 0));
+  // Our secret's place among the others is free by the time it lands there.
+  const room = std && from?.kind === 'hand' && to?.kind === 'secret' ? { room: 0 } : {};
   // A card that stays on the table comes as the large card goes; a spell's effect lands while it is held.
   if (!to || to.kind === 'hand') return { impact: out - CN_MS.shownHold / 3, landed: null };
-  if (!aimed) return { impact: out, landed: out };
-  if (from) return { impact: out + CN_MS.aim, landed: out };
+  if (!aimed) return { impact: out, landed: out, ...room };
+  if (from) return { impact: out + CN_MS.aim, landed: out, ...room };
+  const x = crowded.get(to.key);
+  if (x !== undefined) b.add(to.key, 'x', 0, 0, x, x, 'step', 'main');
   if (to.kind === 'minion' || (std && drops(to))) return { impact: summons(b, out, [to.key], CLIENT.spawn) + CN_MS.aim, landed: out };
   if (to.kind === 'weapon') equip(b, to.key, out);
   else enter(b, to.key, out, PART.appear, 0, 'appear');
@@ -213,6 +220,7 @@ function handIn(b: Builder, o: Obj, from: Obj | null, at: number): number {
 export function draws(b: Builder, at: number, quiet: boolean): number {
   let end = at;
   const fell: Record<CnSide, boolean> = { L: false, O: false };
+  const drawn: Record<CnSide, number> = { L: 0, O: 0 };
   for (const side of ['L', 'O'] as const) fell[side] = deckCount(b.next, side) < deckCount(b.prev, side);
   for (const o of Object.values(b.next.objects)) {
     if (o.kind !== 'hand' || o.key in b.prev.objects || b.has(o.key, 'alpha') || o.key.startsWith('cn:')) continue;
@@ -225,7 +233,9 @@ export function draws(b: Builder, at: number, quiet: boolean): number {
       from = { ...o, x, y, z, scale: deck?.kind === 'deck' ? o.scale * 0.8 : DECK_SCALE, rot: 90, lift: 0 };
     }
     if (!quiet && b.next.board === 'standard') {
-      end = Math.max(end, handIn(b, o, from, at));
+      // Several from one deck come one after another, not as one card that falls apart at the hand.
+      const nth = from && side ? drawn[side]++ : 0;
+      end = Math.max(end, handIn(b, o, from, at + Math.min(nth * CN_MS.drawNext, CN_MS.drawLast)));
       continue;
     }
     if (from) {

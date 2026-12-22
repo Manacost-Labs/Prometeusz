@@ -18,6 +18,7 @@ import { fitSlides, SLIDE, slideOf } from '../moves.ts';
 import { dies, swapPower } from './deaths.ts';
 import { draws, enter, equip, flip, leave, play, socketIn } from './moves.ts';
 import { objectChanges } from './objects.ts';
+import { crowdedRow } from './rows.ts';
 import { STD_KEYS } from './standard.ts';
 import { animateSpellEffect } from './play-effects.ts';
 import { CN_MS } from './times.ts';
@@ -180,10 +181,15 @@ export function choreographConstructed(prev: SceneState, step: CnStep, next: Sce
   const aimed = aimTarget(frame, prev, next) !== null;
   /** When the spells of the heroes knocked out in the step are done. */
   let knocked = 0;
+  const dying = new Set(frame.cards.filter(c => c.dying).map(c => `c${String(c.id)}`));
+  /** The row the played card comes to while the ones it kills still stand there. */
+  const crowded = kind === 'Play' && actor && next.board === 'standard' ? crowdedRow(prev, next, actor, dying) : new Map<string, number>();
+  // The cards of a choice go before other large ones come.
+  const cleared = Object.values(prev.objects).some((o) => o.kind === 'choice' && !(o.key in next.objects)) ? PART.choiceLeave : 0;
 
   switch (kind) {
     case 'Play':
-      ({ impact, landed, room } = play(b, step, aimed));
+      ({ impact, landed, room } = play(b, step, aimed, crowded, cleared));
       animateSpellEffect(b, frame, impact);
       break;
     case 'HeroPower':
@@ -206,8 +212,8 @@ export function choreographConstructed(prev: SceneState, step: CnStep, next: Sce
     case 'Choice':
       for (const o of Object.values(next.objects)) {
         if (o.key in prev.objects || !(o.key.startsWith('choice:') || o.key.startsWith('screen:c'))) continue;
-        enter(b, o.key, 0, PART.choiceIn, 0.8, 'choice');
-        if (o.used) b.bump(o.key, 'flash', PART.choiceIn + 150, 400, 1, 'choice');
+        enter(b, o.key, cleared, PART.choiceIn, 0.8, 'choice');
+        if (o.used) b.bump(o.key, 'flash', cleared + PART.choiceIn + 150, 400, 1, 'choice');
       }
       break;
     case 'TurnStart':
@@ -303,7 +309,6 @@ export function choreographConstructed(prev: SceneState, step: CnStep, next: Sce
 
   // Deaths: what died in the step goes by its own spell after the impact; a hero is knocked out (its explosion, the step lasting
   // until its spell is done).
-  const dying = new Set(frame.cards.filter(c => c.dying).map(c => `c${String(c.id)}`));
   let afterDeath = at;
   for (const key of dying) {
     const a = b.before(key);
@@ -319,7 +324,7 @@ export function choreographConstructed(prev: SceneState, step: CnStep, next: Sce
       afterDeath = Math.max(afterDeath, start + CN_MS.heroExplode);
       continue;
     }
-    const gone = dies(b, key, a, start);
+    const gone = dies(b, key, { ...a, x: crowded.get(key) ?? a.x }, start);
     // Nothing waits for a weapon's place.
     if (a.kind !== 'weapon') afterDeath = Math.max(afterDeath, gone);
   }
@@ -341,13 +346,25 @@ export function choreographConstructed(prev: SceneState, step: CnStep, next: Sce
   const drawAt = kind === 'TurnStart' ? 0 : at;
   const afterDraw = draws(b, drawAt, quiet);
   const shiftAt = afterDeath > at ? afterDeath : summoned.length > 0 ? summonAt : kind === 'Play' || kind === 'Attack' ? at : 0;
-  // A battlecry with a target: its side made room as the card landed (unless one of that side's cards dies of it).
-  const roomAt = (side: Obj['side']): number =>
-    (landed !== null && (aimed || room !== undefined) && side === frame.by && !frame.cards.some(c => c.dying && c.side === side) ? room ?? landed : shiftAt);
+  // A battlecry with a target: its side made room as the card landed (unless one of that side's cards dies of it). A hand
+  // makes room for a new card as that one comes, not once the dead are gone.
+  const comes = new Set(Object.values(next.objects).filter((o) => o.kind === 'hand' && !(o.key in prev.objects)).map((o) => o.side));
+  const roomAt = (o: Obj): number => {
+    const hand = o.kind === 'hand';
+    if (landed !== null && (aimed || room !== undefined) && o.side === frame.by && (hand || !frame.cards.some(c => c.dying && c.side === o.side))) return room ?? landed;
+    return hand && comes.has(o.side) ? Math.min(shiftAt, drawAt) : shiftAt;
+  };
   // The rows and the hand take the client's time (`SLIDE`); the step waits for the first `PART.shift` of it, most of the
   // way, and has them in their places by its end (`fitSlides`).
   let held = 0;
   const slid = new Set<string>();
+  for (const [key, x] of crowded) {
+    const a = b.before(key), z = b.after(key);
+    if (key !== actor && a && a.x !== x) b.add(key, 'x', room ?? landed ?? 0, SLIDE.row, a.x, x, 'outExpo', 'slide');
+    if (z && z.x !== x) b.add(key, 'x', afterDeath, SLIDE.row, x, z.x, 'outExpo', 'slide');
+    slid.add(`${key}|x`);
+    held = Math.max(held, afterDeath + PART.shift);
+  }
   // A step whose impact comes after its own length lasts until its numbers are back (a hit's splat, a death).
   for (const [key, a] of Object.entries(prev.objects)) {
     const z = next.objects[key];
@@ -357,7 +374,7 @@ export function choreographConstructed(prev: SceneState, step: CnStep, next: Sce
     const slide = slow || quiet ? null : z.kind === 'location' ? SLIDE.row : slideOf(z);
     for (const p of ['x', 'y', 'z', 'scale', 'rot'] as const) {
       if (a[p] === z[p] || b.has(key, p)) continue;
-      const start = slow ? 0 : roomAt(z.side);
+      const start = slow ? 0 : roomAt(z);
       if (slide === null) {
         b.add(key, p, start, slow ? CN_MS.draw : PART.shift, a[p], z[p], slow ? 'inOutQuad' : 'outExpo', 'shift');
         continue;

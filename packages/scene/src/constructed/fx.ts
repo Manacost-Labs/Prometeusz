@@ -220,7 +220,8 @@ function build(tl: Timeline, step: CnStep, index: number): FxEvent[] {
     if (!o) continue;
     // Its spell hides it as the debris fly.
     const start = tr.start - goneAfter(o);
-    const place = placeOf(o);
+    // Where it stands by then: its row may have made room for the card that kills it.
+    const place = placeOf({ ...o, x: at(tr.key, Math.max(start - 1, 0))?.x ?? o.x });
     if (o.kind === 'minion') {
       add('death', tr.key, start, place);
       if (o.deathrattle) add('deathrattle', tr.key, start, place);
@@ -234,7 +235,7 @@ function build(tl: Timeline, step: CnStep, index: number): FxEvent[] {
     if (!o || out.some((e) => e.key === tr.key && /^(std\.location\.)?summon/.test(e.effect))) continue;
     if (o.kind === 'location') {
       const [dust, land] = LOCATION_DUST[o.side === 'O' ? 'O' : 'L'];
-      add(o.side === 'O' ? 'std.location.summon.opponent' : 'std.location.summon', tr.key, tr.start, placeOf(o), { warp: landing(land, dust) });
+      add(o.side === 'O' ? 'std.location.summon.opponent' : 'std.location.summon', tr.key, tr.start, placeOf({ ...o, x: at(tr.key, tr.start)?.x ?? o.x }), { warp: landing(land, dust) });
     } else add(o.golden ? 'summon.premium' : o.side === 'O' ? 'summon.opponent' : 'summon', tr.key, tr.start, placeOf(at(tr.key, tr.start) ?? o), {
       warp: landing(CLIENT.spawn / 1000, SUMMON_DUST), ...wayOf(tl, tr.key, tr.start, tr.start + CLIENT.spawn),
     });

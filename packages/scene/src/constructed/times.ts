@@ -35,6 +35,9 @@ export const CN_MS = {
   hiddenOut: 500,
   /** Ждёт записи: when the opponent's card shows large (code of the client): as its back is gone. */
   bigCard: 500,
+  /** Ждёт записи: from one card's leaving a deck to the next one's, when a step draws several; the last leaves by `drawLast`. */
+  drawNext: 150,
+  drawLast: 600,
   /** The card shown large: in, held, out. */
   shownIn: 180,
   shownHold: 650,
