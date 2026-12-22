@@ -156,7 +156,6 @@ export class Panel {
   private view: PanelView | undefined;
   private readonly doc: Document;
   private readonly t: Texts;
-  private readonly embed: boolean;
   /** A finger is the main pointer: the help names the buttons, not the keys and the mouse. The app's embed is a desktop. */
   private readonly touch: boolean;
   private readonly canFullscreen: boolean;
@@ -166,7 +165,6 @@ export class Panel {
     this.doc = doc;
     this.t = t;
     const embed = setup.embed === true;
-    this.embed = embed;
     this.touch = !embed && isTouch(doc);
     this.canFullscreen = setup.canFullscreen;
     const panel = doc.createElement('div');

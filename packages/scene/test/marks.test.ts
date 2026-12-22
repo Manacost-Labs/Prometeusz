@@ -2,7 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { parseReplay } from '@hearthpulse/hpr';
 import { describe, expect, it } from 'vitest';
-import type { Timeline, Track } from '../src/choreo.ts';
+import type { Track } from '../src/choreo.ts';
 import type { StandardCards } from '../src/constructed/looks.ts';
 import { stdLook } from '../src/constructed/standard.ts';
 import { ConstructedScenes } from '../src/constructed/steps.ts';
@@ -75,7 +75,7 @@ describe('the damage plates of a Battlegrounds step', () => {
   it('what the step before left fading or carried is no hit of this one', () => {
     const tl = new StepScenes(fixtureReplay('battlegrounds-5th')).timeline(1);
     const track = (x: Partial<Track>): Track => ({ key: 'c1', prop: 'splatValue', start: 0, dur: 0, from: 0, to: 4, ease: 'step', lane: 'damage', ...x });
-    const of = (...tracks: Track[]): [string, number][] => damage(marks({ frame: { kind: 'Attack' } }, { ...tl, tracks } as Timeline));
+    const of = (...tracks: Track[]): [string, number][] => damage(marks({ frame: { kind: 'Attack' } }, { ...tl, tracks }));
     expect(of(track({ from: 4 }), track({ from: 4, to: 0 }), track({ lane: 'carry' }))).toEqual([]);
     expect(of(track({}))).toEqual([['c1', 4]]);
   });
