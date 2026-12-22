@@ -101,7 +101,7 @@ uniform vec4 uTint;
 uniform float uMul;
 uniform float uVC;
 uniform vec3 uLight;
-uniform int uBlend;    // 0 as the blend state says, 2 multiply (towards white by alpha), 5 opaque, 6 premultiplied, 7 add-multiply, 8 sneaky smoke
+uniform int uBlend;    // 0 as the blend state says, 2 multiply (towards white by alpha), 5 opaque, 6 premultiplied, 7 add-multiply, 8 sneaky smoke, 9 colour as alpha
 varying vec2 vUv;
 varying vec4 vColor;
 void main() {
@@ -121,6 +121,8 @@ void main() {
     gl_FragColor = vec4(uTint.rgb, clamp(max(l.r, max(l.g, l.b)) * l.a, 0.0, 1.0) * uTint.a);
     return;
   }
+  // Colour as alpha (the ice's burst of mist): the texture has no alpha, its light is how much of the plain colour covers.
+  if (uBlend == 9) c = uMul * vc * uTint * vec4(1.0, 1.0, 1.0, dot(vec3(0.3, 0.59, 0.11), t.rgb));
   gl_FragColor = c;
 }`;
 
@@ -149,6 +151,9 @@ const AXES = {
   fwd: rotate(CAMERA.quat, [0, 0, 1]),
 };
 
+/** `Particles_Transparent_ColorAsAlpha`: as `render/materials.ts` reads it for the meshes. */
+const COLOR_AS_ALPHA = /ColorAsAlpha/;
+
 /** Blend state of a material: three's factors and the fragment rule. */
 export function blendOf(mat: MaterialData | null): { src: THREE.BlendingSrcFactor; dst: THREE.BlendingDstFactor; rule: number; opaque: boolean } {
   const src = mat?.src ?? 'SrcAlpha';
@@ -158,18 +163,19 @@ export function blendOf(mat: MaterialData | null): { src: THREE.BlendingSrcFacto
   const shader = mat?.shader ?? '';
   // `Custom/FX/FX_SneakySmoke` (fx/world.ts SEEN_AS): its dark colour blended over by the puff's light.
   if (/SneakySmoke/.test(shader)) return { src: THREE.SrcAlphaFactor, dst: THREE.OneMinusSrcAlphaFactor, rule: 8, opaque: false };
-  const rule = src === 'Zero' && dst === 'SrcColor' ? 2 : /Premultiply/.test(shader) ? 6 : /AddMultiply/.test(shader) ? 7 : 0;
+  const rule = src === 'Zero' && dst === 'SrcColor' ? 2 : /Premultiply/.test(shader) ? 6 : /AddMultiply/.test(shader) ? 7
+    : COLOR_AS_ALPHA.test(shader) ? 9 : 0;
   return { src: f(src, THREE.SrcAlphaFactor), dst: f(dst, THREE.OneMinusSrcAlphaFactor) as THREE.BlendingDstFactor, rule, opaque: false };
 }
 
 /**
  * The colour multiplier: the material's `mul`, and x2 more for the legacy `_TintColor` of `Particles_Transparent`
- * (its `_Intensity` is `mul`): at x1 the purchase's coins were dark half-transparent discs (QA K3b Q4, video 35.05).
+ * (its `_Intensity` is `mul`; its `_ColorAsAlpha` sister has a plain white tint): at x1 the purchase's coins were dark half-transparent discs (QA K3b Q4, video 35.05).
  */
 export function mulOf(mat: MaterialData | null): number {
   const m = num(mat?.mul, 1);
   const base = Number.isFinite(m) ? m : 1;
-  return mat?.colorProp === '_TintColor' && mat.mulFrom === 'intensity' ? base * 2 : base;
+  return mat?.colorProp === '_TintColor' && mat.mulFrom === 'intensity' && !COLOR_AS_ALPHA.test(mat.shader) ? base * 2 : base;
 }
 
 export interface ParticleLook {
