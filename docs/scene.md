@@ -1219,9 +1219,26 @@ of this is built, and the picture is the one of an older file.
 | What | Where | Rule |
 | --- | --- | --- |
 | Corpse counter | `constructed/corpses.ts` | `CnPlayer.corpses` on `CorpseCounter_Friendly`/`_Opposing`; no value, no counter. Spent at the step's first impact, gained at its first death, two changes at least 400 ms apart (допущение); `GenFX_CorpseCounter_Increase`/`_Decrease` 3 s run on over the next steps |
-| Star of a trigger | `constructed/triggers.ts` | a `trigger` change of a minion: the effect `trigger` (`poisonous` its own) 0.2 s ahead of what it does. A keyword the client shows otherwise has none (`OWN`). Triggers with no blow between them shine together, a chain takes three waves at most (допущение). The star stands by its prefab root (`EffectDef.placeOn`, "The living table") |
+| Star of a trigger | `constructed/triggers.ts` | a `trigger` change of a minion: the effect `trigger` (`poisonous` its own) 0.2 s ahead of what it does; of a weapon, with the same lead: `std.weapon.poisonous`, `.lifesteal`, `.spellburst`, no other keyword (`std.weapon.trigger` is in the pack, the badge it bursts at is not drawn). A keyword the client shows otherwise has none (`OWN`). Triggers with no blow between them shine together, a chain takes three waves at most (допущение). The star stands by its prefab root (`EffectDef.placeOn`, "The living table") |
 | Prices of the tavern | `render/price.ts`, `Obj.price` | `pricesOf` per step: `Gem_Mana` and `CostUberText` of the buttons, `CostObject` of a tavern spell, our hero power (the button's coin: the pack lacks `Card_Play_HeroPower_CoinManaGem`; hidden with the number on its back). -1: no coin. An upgrade button without a price is not there. A phone moves the spell's coin by its `TransformOverride` |
-| Rope | `constructed/rope.ts` | logic only: `ropeKeys` and `ropeAt` give the share burnt at a moment of a step (0 at 20 s before the limit, 1 at the limit); a `rope` change stands as far into the step as the share of the other changes ahead of it (допущение) |
+| Rope | `constructed/rope.ts` | "The rope" below |
+
+### The rope
+
+The last 20 s of a turn (`TurnTimer` of the pack, docs/assets.md "The rope"), on the standard table. A file without `rope`
+or a pack without `spells."turn.timer"` gives the older picture. Battlegrounds has none: its file has no clock of a turn.
+
+| What | Where | Rule |
+| --- | --- | --- |
+| When | `constructed/rope.ts` `Ropes` | the sound's rule too (`ropeLights`, `ropeLit`): it lights 150 ms before the end of the step it lit in, where `turn.timer.start` sounds, or with a turn no longer than 20 s; it goes as the first step without it starts. Its age is the game's time (`MatchClock`), so it runs over any number of steps, and a moment has one picture, sought or played |
+| How much is burnt | `ropeKeys`, `Ropes.burnt` | 0 at 20 s before the limit, 1 at the limit; it burns evenly between the file's marks. A `rope` change stands as far into the step as the share of the other changes ahead of it (допущение). A turn's 20 s last as long as its steps play |
+| The coil, the wick, the shadow | `constructed/rope-view.ts` | the clips of the Birth: `TurnTimer_SpiralUnwrap` at 1, `TurnTimer_edit` (the joints; `Bend`) and `TurnTimer_Wick_mat` at 2; the last key takes the coil away. Then `_Xamount` 0.42 → -1.5 by the share burnt; in the first 0.75 s the lesser of the clip's and that (допущение: the client's change of hands at 1 s is 0.37 → 0.42) |
+| The sparks | `fx/rope.ts` | `effects."turn.timer"`, one play a rope, from 0.88 s; their node goes from `SparksStartBone` to `SparksFinishBone` by the share burnt. What is in the air as the rope goes lives out |
+| The time is out | `constructed/fx.ts`, `render/shake.ts` | the turn's last clock is at the limit: with the next `TurnStart` the wick is gone, `turn.timer.end` smokes at the button, the camera shakes 0.6 for 0.7 s. Ended before (`Cancel`): it is gone at once, no smoke, no shake |
+| Reduced motion, low quality | `scene.ts` | reduced: the rope lies rolled out, burnt as far as the step leaves it, no sparks, smoke or shake. Low quality: it moves, without the particles and the shake. It asks for no frame of its own |
+
+Tests: `test/client-fields.test.ts` "the rope" (when, over steps, backwards, still), `test/rope.test.ts` (the picture, the
+sparks by the pack, the smoke), `test/sound-table.test.ts`, `test/formulas.test.ts`, `test/shake.test.ts`.
 
 ### The living table
 
