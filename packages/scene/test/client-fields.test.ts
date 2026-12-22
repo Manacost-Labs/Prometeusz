@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { sceneAt } from '../src/choreo.ts';
 import { corpseRuns, corpsesKey, CORPSES_ANIMATOR, CORPSES_AT, CORPSES_CLIPS, CORPSES_MS, hasCorpses } from '../src/constructed/corpses.ts';
 import { stdClipInstances } from '../src/constructed/actors.ts';
-import { ropeAt, ropeKeys } from '../src/constructed/rope.ts';
+import { hasRope, ropeAt, ropeKeys, ropeLit, ropeRuns, Ropes, type RopeRun } from '../src/constructed/rope.ts';
 import { stdLook, stdProbes } from '../src/constructed/standard.ts';
 import { ConstructedScenes } from '../src/constructed/steps.ts';
 import { cnFxEvents, cnNeededEffects } from '../src/constructed/fx.ts';
@@ -232,19 +232,21 @@ describe('the rope', () => {
   const at = (i: number, t: number): number | null => ropeAt(keys[i] ?? [], t);
   const [lit, last] = replay.steps.flatMap(({ frame }, i) => (frame.kind === 'Use' ? [i] : [])) as [number, number];
 
-  it('lights where the file has it among the changes and burns evenly up to the next step', () => {
-    expect([0, 499, 500, 750, D].map((t) => at(lit, t))).toEqual([null, null, 0, expect.closeTo(0.175), expect.closeTo(0.35)]);
+  it('lights as the step has played, where its sound starts, and burns evenly up to the next step', () => {
+    expect(ropeLit(D)).toBe(850);
+    expect([0, 849, 850, 925, D].map((t) => at(lit, t))).toEqual([null, null, 0, expect.closeTo(0.175), expect.closeTo(0.35)]);
     expect([0, 500, D].map((t) => at(last, t))).toEqual([expect.closeTo(0.35), expect.closeTo(0.675), 1]);
   });
 
   it('a step begins where the one before it ended, within a turn', () => {
     replay.steps.forEach(({ frame }, i) => {
-      if (i > 0 && frame.kind !== 'TurnStart' && frame.kind !== 'Start') expect(at(i, 0)).toBe(at(i - 1, D));
+      if (frame.rope) expect(at(i, 0)).toBe(at(i - 1, D));
     });
     const turn = replay.steps.findIndex(({ frame }) => frame.turn === 2 && frame.kind === 'TurnStart');
-    // A turn of 10 s: half of the rope is gone at once; the full time given back puts it out.
+    // A turn of 10 s: half of the rope is gone at once; the full time given back puts it out, with the step after it.
     expect(at(turn, 0)).toBe(0.5);
-    expect(at(turn, D)).toBeNull();
+    expect(at(turn, D)).toBe(0.5);
+    expect(ropeRuns(replay.steps).map(({ from, to, lights, ranOut }) => [from, to, lights, ranOut])).toEqual([[lit, turn, 'end', true], [turn, turn + 1, 'start', false]]);
   });
 
   it('is the same however the moment was come to', () => {
@@ -256,6 +258,70 @@ describe('the rope', () => {
       expect([...burnt].sort((a, b) => a - b)).toEqual(burnt);
     });
     expect(ropeAt(ropeKeys(replay.steps[0] as CnReplay['steps'][number], D), 10)).toBeNull();
+  });
+});
+
+describe('the rope on the game\'s time', () => {
+  // Every step plays 1 s. Turn 1 burns to its limit, turn 2 is ended early, turn 3 begins under the rope.
+  const replay = game(
+    'T 1 L 0', 'S MAIN_READY', 'U 20 -', 'V 30 DAMAGE 1', 'r 60 75', 'U 20 -', 'V 30 DAMAGE 2', 'r 70 75', 'U 20 -', 'V 30 DAMAGE 3', 'r 75 75',
+    'T 2 O 80', 'S MAIN_READY', 'U 30 -', 'V 20 DAMAGE 1', 'r 65 75', 'U 30 -', 'V 20 DAMAGE 2', 'r 68 75',
+    'T 3 L 160', 'S MAIN_READY', 'r 0 15', 'V 30 DAMAGE 4', 'r 6 15', 'U 20 -', 'V 30 DAMAGE 5',
+  );
+  const clock = { start: (i: number) => i * 1000 };
+  const ropes = new Ropes(replay.steps, clock);
+  const [ran, early, short] = ropes.runs as [RopeRun, RopeRun, RopeRun];
+
+  it('has one rope a turn: its time ran out, it was ended before, it began short', () => {
+    expect(ropes.runs.map(({ lights, ranOut }) => [lights, ranOut])).toEqual([['end', true], ['end', false], ['start', false]]);
+    for (const run of [ran, early]) expect(replay.steps[run.to]?.frame.kind).toBe('TurnStart');
+    expect(short.to).toBe(replay.steps.length);
+  });
+
+  it('is there from the moment its sound starts to the next turn', () => {
+    expect(ropes.at(ran.from, 849)).toBeNull();
+    expect(ropes.at(ran.from, 850)).toEqual({ run: 0, age: 0, burnt: 0.25, gone: false });
+    expect(ropes.at(ran.to - 1, 999)).toMatchObject({ run: 0, gone: false });
+    expect(ropes.at(ran.to, 0)).toMatchObject({ run: 0, burnt: 1, gone: true });
+    expect(ropes.life(0)).toBeCloseTo(ran.to - ran.from - 0.85);
+    // Another lights at once: it is the one drawn, though the sparks of the last are in the air.
+    expect(ropes.at(early.to, 0)).toEqual({ run: 2, age: 0, burnt: 0.25, gone: false });
+    expect(ropes.at(0, 500)).toBeNull();
+  });
+
+  it('goes on from step to step without a jump, its share never less', () => {
+    ropes.runs.forEach((run, k) => {
+      let before = -1, age = -1;
+      for (let i = run.from; i < run.to; i++) for (let t = 0; t <= 1000; t += 50) {
+        const m = ropes.at(i, t);
+        if (m?.run !== k || m.gone) continue;
+        expect(m.burnt).toBeGreaterThanOrEqual(before);
+        expect(m.age).toBeGreaterThanOrEqual(age);
+        ({ burnt: before, age } = m);
+      }
+    });
+    for (let i = ran.from + 1; i < ran.to; i++) expect(ropes.at(i, 0)).toEqual(ropes.at(i - 1, 1000));
+  });
+
+  it('is the same backwards, sought into and as a still step', () => {
+    const at = (r: Ropes): unknown[] => replay.steps.flatMap((_, i) => [0, 333, 870, 1000].map((t) => r.at(i, t)));
+    const back = new Ropes(replay.steps, clock);
+    const reverse = replay.steps.flatMap((_, i) => [0, 333, 870, 1000].map((t) => [i, t] as const)).reverse().map(([i, t]) => back.at(i, t)).reverse();
+    expect(reverse).toEqual(at(ropes));
+    replay.steps.forEach((_, i) => { expect(ropes.at(i, null)).toEqual(ropes.at(i, 1000)); });
+  });
+
+  it('without motion lies rolled out, burnt as far as the step leaves it', () => {
+    expect(ropes.still(ran.from)).toEqual({ run: 0, age: Infinity, burnt: 0.25, gone: false });
+    expect(ropes.still(ran.to - 1)).toMatchObject({ burnt: 1 });
+    expect(ropes.still(ran.to)).toBeNull();
+  });
+
+  it('an older file has none', () => {
+    const old = game('T 1 L 0', 'S MAIN_READY', 'U 20 -', 'V 30 DAMAGE 1');
+    expect(hasRope(old)).toBe(false);
+    expect(hasRope(replay)).toBe(true);
+    expect(new Ropes(old.steps, clock).at(1, 500)).toBeNull();
   });
 });
 

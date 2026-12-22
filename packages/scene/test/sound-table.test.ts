@@ -111,6 +111,15 @@ describe('the standard table', () => {
     expect(rope.at(-2)).toEqual([]);
   });
 
+  it('lights the rope with a turn no longer than itself', () => {
+    const g = game([...TURN, 'T 2 O 80', 'S MAIN_READY', 'r 0 15', 'r 6 75', 'B', 'U 4 -', 'B', 'U 4 -']);
+    const rope = g.replay.steps.map((step, i) => said(tableCues({ tl: g.s.timeline(i), step, before: g.replay.steps[i - 1], mode: 'cn' })).filter((e) => e.startsWith('turn.timer')));
+    const turn = g.replay.steps.findIndex((s) => s.frame.kind === 'TurnStart' && s.frame.turn === 2);
+    expect(rope[turn]).toEqual(['turn.timer.start@0', 'turn.timer.fuse.loop@0:loop', 'turn.timer.stinger@0:start']);
+    // The first move gives the full time back: the rope is out.
+    expect(rope.slice(turn + 1).flat()).toEqual([]);
+  });
+
   it('ends with the screen of the result and its loop', () => {
     const g = game(['S MAIN_READY', 'B', 'U 2 -']);
     const { i, tl } = g.at('End');
