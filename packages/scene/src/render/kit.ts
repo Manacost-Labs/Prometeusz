@@ -479,6 +479,7 @@ export function disposeKit(kit: Kit): void {
   for (const t of Object.values(kit.templates)) {
     for (const p of t.parts) geos.add(p.geometry);
     t.mask?.dispose();
+    if (t.outline) geos.add(t.outline.plane.geometry);
     for (const m of t.outline?.masks.values() ?? []) m.dispose();
   }
   for (const p of screenParts(kit.screens)) geos.add(p.geometry);

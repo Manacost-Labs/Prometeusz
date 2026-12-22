@@ -32,6 +32,8 @@ export interface MatDef {
    * where the other cards keep the look they were fitted to.
    */
   signature?: true;
+  /** Drawn from its front only. */
+  oneSided?: true;
 }
 
 /** `BaconBoard`: directional light (48.25, -120.3, 15.9) at 0.3, white; ambient = the skin's `m_AmbientColor`. */
@@ -606,7 +608,7 @@ export function makeMaterial(def: MatDef, get: TexGetter, fxu: ActorFx = actorFx
   }) as SceneMaterial;
   if (def.name === 'FX_Wind1' && b.uniforms.place) windCurls(mat);
   if (b.depthWrite) mat.depthWrite = true;
-  if (b.cull) mat.side = THREE.FrontSide;
+  if (b.cull || def.oneSided) mat.side = THREE.FrontSide;
   if (b.depthAlways) mat.depthFunc = THREE.AlwaysDepth;
   mat.userData = { def, family: b.family, queue: def.queue > 0 ? def.queue : transparent ? 3000 : 2000, ...(b.clip && { clip: b.clip }) };
   return mat;

@@ -153,7 +153,7 @@ export class MinionDetails extends Pieces {
     // A signature frame's own shield; a stealthed minion's is another, clear one.
     for (const name of [`sig:${own}`, `sig:${own}.stealth`] as const) {
       const on = name.endsWith('.stealth') === o.stealth;
-      this.show(name as TemplateName, on && size > 0)?.pose(size === 1 ? null : (rig) => { rig.scale('_Shield_Mesh', size); });
+      this.show(name, on && size > 0)?.pose(size === 1 ? null : (rig) => { rig.scale('_Shield_Mesh', size); });
       this.tauntFx(o, this.show(`${name}:fx` as TemplateName, on && (gleam !== null || broken)), gleam, broken, t, TAUNT_SHARDS[own]);
     }
   }
@@ -172,7 +172,7 @@ export class MinionDetails extends Pieces {
     if (!broken) return;
     const at = tauntShards(t);
     const clip = shards && this.host.clip(shards.clip);
-    fx.pose((rig) => { if (clip && shards) rig.play(clip, shards.node, at.clip); });
+    fx.pose((rig) => { if (clip) rig.play(clip, shards.node, at.clip); });
     // The golden shards' program has no opacity: they go with the same fade (допущение).
     for (const m of fx.group.children) see(m);
     fx.opacity(o.alpha * at.fade);

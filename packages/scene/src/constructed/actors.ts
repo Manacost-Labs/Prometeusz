@@ -55,8 +55,8 @@ function setPicture(portraits: readonly SceneMaterial[], ctx: ActorContext, card
 /** The hero in play (`Card_Play_Hero`): portrait, health, armor, the attack gem while it has attack, damage splat. */
 class StdHeroActor extends Actor {
   private readonly portraits: SceneMaterial[] = [];
-  private frame!: THREE.Group;
-  private health!: Num;
+  private frame: THREE.Group | null = null;
+  private health: Num | null = null;
   private readonly armor: Num;
   private readonly armorIcon: THREE.Group | null;
   /** The shield's coming and going (`Obj.armorTurn`). */
@@ -108,7 +108,7 @@ class StdHeroActor extends Actor {
   }
 
   override dispose(): void {
-    this.health.dispose();
+    this.health?.dispose();
     super.dispose();
   }
 
@@ -116,7 +116,7 @@ class StdHeroActor extends Actor {
     const signature = signatureOf(this.ctx, o, 'play');
     if (signature !== this.signature) this.make(signature);
     setPicture(this.portraits, this.ctx, o.cardId, signature);
-    this.health.set(formatStat(o.health, this.ctx.lang), TONES[o.healthTone], true);
+    this.health?.set(formatStat(o.health, this.ctx.lang), TONES[o.healthTone], true);
     this.jump.set(o.hurt);
     this.armor.set(String(o.armor), TONES.plain, o.armor > 0);
     this.shield?.draw(o);

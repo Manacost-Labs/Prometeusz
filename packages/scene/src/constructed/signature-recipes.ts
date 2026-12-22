@@ -35,7 +35,8 @@ const HAND_SKIP = [
 ];
 const PLAY_SKIP = ['/CardStateMgr/', 'AttackObject'] as const;
 
-const signed = (m: MatDef): MatDef => ({ ...m, signature: true });
+/** Its card back (`DiffuseColor`) looks down, and Deathwing's lies over the picture: only its own side is drawn. */
+const signed = (m: MatDef): MatDef => ({ ...m, signature: true, ...(m.shader === 'Hero/Diffuse/DiffuseColor' && { oneSided: true }) });
 /** The materials marked, the same object for the same material. */
 function marked(l: Loaded): Loaded {
   const made = new Map<string, MatDef | undefined>();
@@ -71,9 +72,20 @@ function texts(h: Helpers, a: SecInstance): Pick<Template, 'anchors'> & { ems: R
   return { anchors, ems };
 }
 
-/** The plane the outline of the card is drawn on. */
-const outlinePlane = (h: Helpers, a: SecInstance, l: Loaded): Part | undefined => h.parts(a, l, { under: '/CardStateMgr/Highlight/', skip: [NESTED] })
-  .find((p) => /\/Highlight_Card_Plane(_Mesh)?$/.test(p.name));
+/**
+ * The plane the outline of the card is drawn on. A hand frame's own mesh has the size and the place of the card in its
+ * points: here it is the unit square of the plain cards' plane, turned as theirs is, and the rest is its matrix's.
+ */
+function outlinePlane(h: Helpers, a: SecInstance, l: Loaded): Part | undefined {
+  const plane = h.parts(a, l, { under: '/CardStateMgr/Highlight/', skip: [NESTED] }).find((p) => /\/Highlight_Card_Plane(_Mesh)?$/.test(p.name));
+  if (!plane) return undefined;
+  const box = new THREE.Box3().setFromBufferAttribute(plane.geometry.getAttribute('position') as THREE.BufferAttribute);
+  const size = box.getSize(new THREE.Vector3());
+  if (Math.abs(size.x - 1) < 0.01) return plane;
+  const unit = new THREE.Matrix4().compose(box.getCenter(new THREE.Vector3()), new THREE.Quaternion(0, 1, 0, 0), new THREE.Vector3(size.x, 1, size.z));
+  const geometry = plane.geometry.clone().applyMatrix4(unit.clone().invert());
+  return { ...plane, geometry, matrix: plane.matrix.clone().multiply(unit) };
+}
 
 /** The picture's child mesh (`Portrait_Mesh_BG`: the same picture on the frame's rim) is a portrait too. */
 const portraits = (list: Part[]): Part[] => list.map((p) => (p.name.endsWith('/Portrait_Mesh_BG') ? { ...p, portrait: 0 } : p));
@@ -87,7 +99,7 @@ export function signatureRecipes(h: Helpers): Record<SignatureTemplate, Recipe> 
     const geometry = node ? l.geometry(node.mesh) : undefined;
     const matrix = node ? h.hierarchy(a, false)[node.t] : undefined;
     const plane = outlinePlane(h, a, l);
-    const states = textStates(a, fsm, h.hierarchy);
+    const states = textStates(a, fsm, (x, root) => h.hierarchy(x, root));
     return {
       parts: portraits([...h.parts(a, l, { skip: HAND_SKIP, show: HAND_SHOWN }), ...h.parts(a, l, { under: '/RuneBanner/', skip: [...RUNE_SKIP, NESTED] })]),
       ...texts(h, a), runes: runeSlots(a, l),
