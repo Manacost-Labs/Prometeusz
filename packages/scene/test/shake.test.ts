@@ -67,6 +67,27 @@ describe('the shake of a blow and of a hero knocked out', () => {
     expect(a.length()).toBe(0);
   });
 
+  it('shakes as a finisher\'s own cues say: across the table only, a new offset each interval, one cue after another', () => {
+    const shakes = [
+      { at: 1, time: 0.1, camera: [0.4, 0.4, 0], minions: 0, interval: 0.05 }, { at: 1.2, time: 1, camera: [0.7, 0.7, 0], minions: 0, interval: 0.05 },
+    ] as const;
+    const at = (t: number, seed = 7): THREE.Vector3 => {
+      const row = playing('finisher.A', t, [0, 0, 0], seed);
+      const out = new THREE.Vector3();
+      cameraShake([{ ...row, event: { ...row.event, shakes } }], 1, out);
+      return out;
+    };
+    expect([0.99, 1.15, 2.21].map((t) => at(t).length())).toEqual([0, 0, 0]);
+    expect(at(1.01).z).toBe(0);
+    const most = (t: number): number => Math.max(...Array.from({ length: 400 }, (_, i) => at(t, i)).flatMap((v) => v.toArray().map(Math.abs)));
+    expect(most(1.0001)).toBeGreaterThan(0.38);
+    expect(most(1.0001)).toBeLessThanOrEqual(0.4);
+    expect(most(1.7)).toBeGreaterThan(0.33);
+    expect(most(1.7)).toBeLessThanOrEqual(0.35);
+    // Within one interval the offset only dies away.
+    expect(at(1.31).x / at(1.34).x).toBeCloseTo(0.89 / 0.86);
+  });
+
   it('is the same at the same moment, and nothing without effects playing', () => {
     expect(camera('hero.death', 0.6).toArray()).toEqual(camera('hero.death', 0.6).toArray());
     expect(camera('hero.death', 0.6).equals(camera('hero.death', 0.62))).toBe(false);
