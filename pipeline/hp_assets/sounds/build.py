@@ -117,19 +117,46 @@ def effect_sounds(reader: SoundReader, effects: dict, skip: set[str], log=print,
     return result
 
 
-def source_sounds(reader: SoundReader, source: sound_source.Source, effects: dict, cards: dict) -> list:
-    """The sounds of a spec source; `effects` the events resolved so far (key -> reader `Sound`s)."""
+def scene_prefab(scene: dict, name: str) -> tuple[str, str]:
+    """(bundle, prefab) of the scene.json entry `<group>.<key>`."""
+    group, _, key = name.partition(".")
+    entry = scene.get(group, {}).get(key)
+    if entry is None or ":" not in entry.get("source", ""):
+        raise sound_source.SoundSpecError(f"scene.json has no {name}")
+    bundle, prefab = entry["source"].split(", ")[0].split(":", 1)
+    return bundle, prefab
+
+
+def source_sounds(reader: SoundReader, source: sound_source.Source, effects: dict, cards: dict,
+                  scene: dict | None = None) -> list:
+    """The sounds of a spec source; `effects` the events resolved so far (key -> reader `Sound`s), `scene` the pack's
+    scene.json."""
     if source.effect:
         sounds = effects.get(source.effect, [])
     elif source.card:
         sounds = cards.get(source.card, {}).get(source.kind, [])
     else:
-        root = reader.prefab(source.bundle, source.prefab)
+        bundle, prefab = scene_prefab(scene or {}, source.scene) if source.scene else (source.bundle, source.prefab)
+        root = reader.prefab(bundle, prefab)
         if root is None:
-            raise sound_source.SoundSpecError(f"{source.bundle} has no prefab {source.prefab}")
-        sounds = reader.hierarchy_sounds(root, source.node)
-    return [type(s)(s.clips, s.weights, s.volume * source.volume, s.pitch, s.delay + source.delay, s.source)
+            raise sound_source.SoundSpecError(f"{bundle} has no prefab {prefab}")
+        if source.state:
+            sounds = reader.state_sounds(root, source.state, source.fsm)
+        else:
+            sounds = reader.hierarchy_sounds(root, source.node)
+    return [type(s)(s.clips, s.weights, s.volume * source.volume,
+                    (s.pitch[0] * source.pitch, s.pitch[1] * source.pitch), s.delay + source.delay, s.source)
             for s in sounds]
+
+
+def finisher_effects(root: Path, manifest: dict) -> dict[str, dict]:
+    """`finisher.<file>` -> the effect of each finisher of the pack (`scene/finishers/`): the scene's name for it."""
+    index = ((manifest.get("scene") or {}).get("finishers") or {}).get("file")
+    if not index or not (root / index).is_file():
+        return {}
+    listed = json.loads((root / index).read_text(encoding="utf-8")).get("effects", {})
+    return {f"finisher.{name}": json.loads((root / entry["file"]).read_text(encoding="utf-8"))["effect"]
+            for name, entry in listed.items()}
 
 
 def wanted_cards(root: Path, manifest: dict, which: str) -> set[str]:
@@ -154,6 +181,9 @@ def build_sounds(client, root: Path, cache: Path, which: str = "bg", spec: dict 
     if not particles or not (root / particles).is_file():
         raise NoPack(f"{root} has no scene particles (scene.particles): build the scene first")
     effects_doc = json.loads((root / particles).read_text(encoding="utf-8")).get("effects", {})
+    effects_doc |= finisher_effects(root, manifest)
+    scene_file = manifest["scene"].get("file")
+    scene = json.loads((root / scene_file).read_text(encoding="utf-8")) if scene_file else {}
     unity = unity or client_unity(client, cache, log, guard)
     reader = SoundReader(unity, client, log=log)
     store = sound_source.ClipStore()
@@ -190,7 +220,7 @@ def build_sounds(client, root: Path, cache: Path, which: str = "bg", spec: dict 
     for key in spec.get("events", {}):
         found = []
         for source in sound_source.sources_of(spec, key):
-            found += source_sounds(reader, source, resolved, english)
+            found += source_sounds(reader, source, resolved, english, scene)
         if not found:
             log(f"  event {key}: no sound found")
         resolved[key] = [*resolved.get(key, []), *found]

@@ -215,22 +215,24 @@ class SoundReader:
 
     def hierarchy_sounds(self, game_object, node: str | None = None) -> list[Sound]:
         """Every SoundDef with a clip in a prefab's hierarchy (a card's sound spell plays them together: the voice
-        and its underlay); `node` keeps only the GameObjects of that name."""
+        and its underlay); `node` keeps only the GameObjects of that name (or of that end of a
+        path: `Audio/Sound1`)."""
         key = (game_object.assets_file.name, game_object.path_id)
         if node is None and key in self._defs:
             return self._defs[key]
         found: list[Sound] = []
-        stack, seen = [game_object], set()
+        stack, seen = [(game_object, "")], set()
         while stack:
-            current = stack.pop(0)
+            current, parent = stack.pop(0)
             if current.path_id in seen:
                 continue
             seen.add(current.path_id)
-            if node is None or self.unity.name_of(current) == node:
+            path = f"{parent}/{self.unity.name_of(current)}"
+            if node is None or path.endswith(f"/{node}"):
                 sound = self.sound_def(current)
                 if sound is not None:
                     found.append(sound)
-            stack.extend(self.children(current))
+            stack.extend((child, path) for child in self.children(current))
         if node is None:
             self._defs[key] = found
         return found
@@ -266,6 +268,16 @@ class SoundReader:
             stack.extend((child, f"{path}/{self.unity.name_of(child)}") for child in self.children(current))
         return result
 
+    def state_sounds(self, root, state: str, fsm: str | None = None) -> list[Sound]:
+        """The sounds a state of a prefab's FSM plays: the FSM on the node `fsm` (the end of its path), else the first
+        one with a state of that name."""
+        for path, behaviour in self.fsms(root):
+            if fsm is not None and not f"/{path}".endswith(f"/{fsm}"):
+                continue
+            if any(s["name"] == state for s in self.unity.tree(behaviour)["fsm"].get("states", [])):
+                return self.action_sounds(behaviour, state)
+        return []
+
     def action_sounds(self, behaviour, state: str) -> list[Sound]:
         """The sounds the enabled audio actions of one state of a PlayMakerFSM play, `delay` their own delay."""
         tree = self.unity.tree(behaviour)
@@ -292,6 +304,7 @@ class SoundReader:
         params = {name: value for name, _, value in items if name}
         delay = _float(params.get("m_Delay"), 0.0)
         scale = _float(params.get("m_VolumeScale", params.get("m_Volume")), 1.0)
+        tone = _float(params.get("m_Pitch"), 1.0)  # AudioPlayClipAction: on top of the SoundDef's own
 
         def target(value):
             if value == "owner":
@@ -335,8 +348,9 @@ class SoundReader:
                 game_object = target(params.get("m_GameObject"))
                 found = [s for s in [self.sound_def(game_object)] if s] if game_object is not None else []
         for sound in found:
-            sounds.append(Sound(sound.clips, sound.weights, volume=sound.volume * scale, pitch=sound.pitch,
-                                delay=delay + sound.delay, source=sound.source))
+            sounds.append(Sound(sound.clips, sound.weights, volume=sound.volume * scale,
+                                pitch=(sound.pitch[0] * tone, sound.pitch[1] * tone), delay=delay + sound.delay,
+                                source=sound.source))
         return sounds
 
     # cards --------------------------------------------------------------------------------------------------------

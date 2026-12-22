@@ -47,17 +47,23 @@ class SoundSpecError(Exception):
 
 @dataclass(frozen=True)
 class Source:
-    """A spec source: a prefab's SoundDefs (`bundle` + `prefab`, `node` one GameObject of it), a card's sounds
-    (`card` + `kind`), or an effect's (`effect`); at `delay` s, `volume` times its own."""
+    """A spec source: a prefab's SoundDefs (`bundle` + `prefab`, or `scene`: the prefab of an entry of scene.json such
+    as `spells.frozen`; `node` one GameObject of it), what a state of its FSM plays (`state`, `fsm` the node of the
+    FSM), a card's sounds (`card` + `kind`), or an effect's (`effect`); at `delay` s, `volume` and `pitch` times its
+    own."""
 
     bundle: str = ""
     prefab: str = ""
+    scene: str = ""
     node: str | None = None
+    state: str = ""
+    fsm: str | None = None
     card: str = ""
     kind: str = "play"
     effect: str = ""
     delay: float = 0.0
     volume: float = 1.0
+    pitch: float = 1.0
 
 
 def load_spec(path: Path = SPEC_FILE) -> dict:
@@ -69,9 +75,10 @@ def load_spec(path: Path = SPEC_FILE) -> dict:
             fields = set(source) - set(Source.__dataclass_fields__)
             if fields:
                 raise SoundSpecError(f"events.{key}: unknown fields {sorted(fields)}")
-            if not (source.get("prefab") and source.get("bundle")) and not source.get("card") \
-                    and not source.get("effect"):
-                raise SoundSpecError(f"events.{key}: a source names a bundle and a prefab, a card or an effect")
+            if not (source.get("prefab") and source.get("bundle")) \
+                    and not any(source.get(name) for name in ("scene", "card", "effect")):
+                raise SoundSpecError(f"events.{key}: a source names a bundle and a prefab, a scene entry, a card or "
+                                     "an effect")
     return spec
 
 
