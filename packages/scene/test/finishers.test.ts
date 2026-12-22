@@ -4,10 +4,12 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { BgReplay, BgStep } from '@hearthpulse/hpr';
+import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { sceneAt } from '../src/choreo.ts';
 import { drawOrder, effectOf, endings, FINISHER, finishersUrl, loadFinishers, prepareFinisher, readFinisher, readIndex } from '../src/fx/finishers.ts';
 import { fxEvents } from '../src/fx/index.ts';
+import { frameOf } from '../src/fx/materials.ts';
 import type { PoolMatDef } from '../src/fx/meshes.ts';
 import { materialCurve, NodeRig, type NodeEffectData } from '../src/fx/nodes.ts';
 import { EffectDef, EffectInstance } from '../src/fx/world.ts';
@@ -197,6 +199,20 @@ describe('a finisher\'s effect', () => {
   it('its meshes and systems are drawn by their sorting order among each other', () => {
     const order = drawOrder(doc.effect, new Map((doc.materials as readonly PoolMatDef[]).map((m) => [m.id, m])));
     expect(order).toEqual({ nodes: [0], systems: [1, 2] });
+  });
+
+  it('its quads and meshes lie as Unity aligns them: along their node, the world or the flight', () => {
+    expect([0, 1, 2, 4].map((align) => frameOf(0, align))).toEqual([0, 1, 1, 2]);
+    expect(frameOf(4, 2)).toBe(1);
+    expect(frameOf(1, 2)).toBe(0);
+    const inst = new EffectInstance(new EffectDef('t', prepareFinisher(doc).effect, () => null), { seed: 1, place: { at: [0, 0, 0], yaw: 90, scale: 2 } });
+    const m = new THREE.Matrix3();
+    // A quarter turn about X lays a quad on the table (its normal, Z, points down); the strike's own turn is about Y.
+    inst.basis([Math.SQRT1_2, 0, 0, Math.SQRT1_2], m);
+    const axes = [0, 1, 2].map((k) => m.elements.slice(k * 3, k * 3 + 3).map((v) => Math.round(v * 1000) / 1000 + 0));
+    expect(axes).toEqual([[0, 0, -1], [1, 0, 0], [0, -1, 0]]);
+    inst.basis(null, m);
+    expect(m.elements).toEqual(new THREE.Matrix3().elements);
   });
 
   it('a file of another version is not read', () => {

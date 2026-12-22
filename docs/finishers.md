@@ -64,7 +64,7 @@ A Timeline becomes ops (`director.py`): a control clip is `active` on, and off a
 system's start and end are known in the pack. A curve of a node the prefab no longer has carries `pathHash` in place of
 `path` and moves nothing, as in the game.
 
-Damage time and length, s: Cataclysm small 1.78 / 6.36, large 2.81 / 5.64 (the opponent's 1.78); Violet Hold small 1.98 /
+Damage time and length, s: Cataclysm small 1.78 / 6.36, large 2.81 / 6.26 (the opponent's 1.78); Violet Hold small 1.98 /
 6.28, large 2.81 / 5.53; Silvermoon small 1.19 / 3.84, large 1.19 / 4.14.
 
 ## The player
@@ -77,6 +77,11 @@ usual strike's; only the time before the damage differs.
 - The effect stands at the striking hero, turned as the prefab's root is (180° for Cataclysm and Violet Hold).
 - Emitters under a node a clip moves follow it: a path on a 1/60 s grid (`prepareFinisher`), a function of the time, so
   seeking and playing give one picture.
+- Quads and meshes lie as their system's `align` says: Local along the emitter's node (rings and shock waves on the
+  table, the lightning between the heroes), World along the world, Velocity along the flight. Their `pivot` moves them in
+  their own size, a mesh by its bounds. The player's other effects keep the simpler rule they were fitted with.
+  Assumed, not read from the client: a quad aligned to its velocity turns its face to the camera, and the sign of the
+  pivot, with which the lightning ends at the target. The pivot of stretched particles is not applied.
 - Meshes and systems of an effect draw by sorting layer, order, queue and fudge among each other (`drawOrder`).
 - `FX/CommonFX`, the shader of most of these materials, is `packages/scene/src/render/commonfx.ts`: two scrolling
   textures with flow noise, three-point colour gradient, dissolve and masks. It scrolls by `_Time.z`, twice the seconds.

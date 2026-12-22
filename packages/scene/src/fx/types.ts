@@ -189,8 +189,10 @@ export interface RenderData {
   readonly order: number;
   /** Its sorting layer (a finisher's; 0 else). */
   readonly layer?: number;
-  /** 0 view, 1 world, 2 local. */
+  /** 0 view, 1 world, 2 local, 4 velocity (the last three drawn so for a finisher only). */
   readonly align: number;
+  /** Moves the quad or mesh off its particle, in its own sizes (drawn for a finisher only). */
+  readonly pivot?: readonly number[];
   readonly minSize: number;
   readonly maxSize: number;
   readonly mesh?: string | null;

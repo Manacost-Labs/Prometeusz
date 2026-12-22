@@ -16,6 +16,9 @@ attribute vec4 iUv;    // sheet frame: offset, scale
 attribute vec4 iVel;   // velocity (Unity world), rotation about X (mesh, rad)
 uniform int uMode;     // 0 billboard, 1 stretched, 2 horizontal, 3 vertical, 4 mesh
 uniform int uAlign;    // mesh: 0 facing the view, else the world's axes
+uniform int uFrame;    // a finisher's system: 1 lies in uBasis (Unity's Local and World alignment), 2 along its velocity
+uniform mat3 uBasis;
+uniform vec3 uPivot;   // moves the shape before it turns, in its own sizes
 uniform float uMaxSize;
 uniform vec4 uTexST;
 uniform vec3 uCamRight; uniform vec3 uCamUp; uniform vec3 uCamFwd;
@@ -36,6 +39,24 @@ void place() {
   vColor = iColor;
   vUv = (iUv.xy + uv * iUv.zw) * uTexST.xy + uTexST.zw;
   vec3 c = iPos.xyz;
+  bool along = uFrame == 2 && dot(iVel.xyz, iVel.xyz) > 1e-6;
+  if (uFrame == 1 || along) {
+    mat3 basis = uBasis;
+    if (along) {
+      vec3 z = normalize(iVel.xyz), y = cross(z, uCamFwd);
+      y = dot(y, y) > 1e-6 ? normalize(y) : uCamRight;
+      basis = mat3(cross(y, z), y, z);
+    }
+    vec3 size = uMode == 4 ? iSize.xyz : vec3(iSize.xy, 0.0);
+    if (uMode != 4) {
+      float far = max(-(viewMatrix * modelMatrix * vec4(c, 1.0)).z, 1e-3);
+      size *= min(1.0, most(far) / max(max(iSize.x, iSize.y), 1e-6));
+    }
+    vec3 m = basis * rotZXY((position + uPivot) * size, vec3(iVel.w, iSize.w, iPos.w));
+    gl_Position = projectionMatrix * viewMatrix * modelMatrix * vec4(c + m, 1.0);
+    WORLD(c + m)
+    return;
+  }
   if (uMode == 4) {
     vec3 m = rotZXY(position * vec3(iSize.x, iSize.y, iSize.z), vec3(iVel.w, iSize.w, iPos.w));
     if (uAlign == 0) m = m.x * uCamRight + m.y * uCamUp + m.z * uCamFwd;
@@ -64,7 +85,7 @@ void place() {
     vec3 up = (viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz;
     mv.xyz += vec3(r.x, 0.0, 0.0) + normalize(up) * r.y;
   } else {
-    mv.xy += rot2(q * vec2(capped(iSize.x, depth), capped(iSize.y, depth)), iPos.w);
+    mv.xy += rot2((q + uPivot.xy) * vec2(capped(iSize.x, depth), capped(iSize.y, depth)), iPos.w);
   }
   gl_Position = projectionMatrix * mv;
   WORLD(c + (mv.xyz - mid) * mat3(viewMatrix * modelMatrix))
@@ -155,12 +176,24 @@ export interface ParticleLook {
   mode: number;
   align: number;
   maxSize: number;
+  /** A finisher's system: how it is turned (`uFrame`) and its pivot, in the sizes of its quad or mesh. */
+  frame?: number;
+  pivot?: readonly number[];
+}
+
+/** Unity's alignment of a finisher's quads and meshes: World and Local lie in a basis, Velocity along the flight. */
+export function frameOf(mode: number, align: number): number {
+  if (mode !== 0 && mode !== 4) return 0;
+  return align === 1 || align === 2 ? 1 : align === 4 ? 2 : 0;
 }
 
 function lookUniforms(look: ParticleLook): Record<string, THREE.IUniform> {
   return {
     uMode: { value: look.mode },
     uAlign: { value: look.align },
+    uFrame: { value: look.frame ?? 0 },
+    uBasis: { value: new THREE.Matrix3() },
+    uPivot: { value: new THREE.Vector3(...(look.pivot ?? [0, 0, 0])) },
     uMaxSize: { value: look.maxSize > 0 ? look.maxSize : 1000 },
     uCamRight: { value: new THREE.Vector3(...AXES.right) },
     uCamUp: { value: new THREE.Vector3(...AXES.up) },
