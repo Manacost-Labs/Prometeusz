@@ -14,7 +14,8 @@ import { formatStat, plateMaterial, TONES, type Digits } from './numbers.ts';
 import { tileST, type HeroFrame, type TilePortrait } from './portraits.ts';
 import { VIDEO } from '../timings.ts';
 import type { Clip } from '../screens/clips.ts';
-import { armorShift, type SecScene } from './section.ts';
+import { armorShift, overrideShift, type SecScene } from './section.ts';
+import { faceUp, lightCoins, PRICE_NODE, PRICE_TEMPLATES } from './price.ts';
 import { ArmorShield, flipInto, MinionDetails, TileGlow, type Host } from './changes.ts';
 import { BadgeSwing } from './tier-badge.ts';
 import { played, DETAIL_MS } from './details.ts';
@@ -399,6 +400,30 @@ export abstract class Actor {
     this.body.add(num.mesh);
     this.owned.push(num);
     return { mesh, num };
+  }
+
+  private coin: { group: THREE.Group; num: Num } | null = null;
+
+  /** The coin with the object's price (render/price.ts), made when the first price comes; `up`: its side is up. */
+  protected price(o: Obj, up = true): void {
+    const name = PRICE_TEMPLATES[this.kind];
+    const label = name && this.template(name)?.label;
+    if (o.price >= 0 && !this.coin && label) {
+      const [actor, end] = PRICE_NODE[this.kind] ?? [];
+      const shift = this.ctx.phone && actor && end ? overrideShift(this.ctx.kit.section, actor, end, true) : null;
+      const group = this.build(name);
+      lightCoins(group.children);
+      if (shift) for (const m of group.children) m.matrix.premultiply(shift);
+      const at = shift ? shift.multiply(label.at) : label.at;
+      const num = new Num(this.ctx.digits, this.fx.fade, label.em, at, { fit: GEM_FIT, uber: true });
+      this.body.add(num.mesh);
+      this.owned.push(num);
+      this.coin = { group, num };
+    }
+    if (!this.coin) return;
+    const shown = o.price >= 0 && up;
+    this.coin.group.visible = shown;
+    this.coin.num.set(String(Math.max(0, o.price)), TONES.plain, shown);
   }
 
   protected abstract update(o: Obj): void;
@@ -1148,6 +1173,7 @@ class HeroPowerActor extends Actor {
     const ms = played(o.usedTurn, o.used ? DETAIL_MS.used.on : DETAIL_MS.used.off) * 1000;
     flipInto(o.used ? DEITY_FLIP.used : DEITY_FLIP.restore, ms, this.body.matrix);
     this.body.matrixWorldNeedsUpdate = true;
+    this.price(o, faceUp(this.body.matrix));
   }
 }
 
@@ -1169,12 +1195,13 @@ class ButtonActor extends Actor {
     const art = this.ctx.art(o.cardId);
     for (const m of this.portraits) setMainTexture(m, art);
     if (o.used) this.fx.flash.value = Math.max(this.fx.flash.value, 0.35);
+    this.price(o);
   }
 }
 
 /**
  * Bob's tavern spell (`Card_Play_Bacon_Spell`, P2d): the token with its round portrait and the tier flag of its tier;
- * the ice of `Card_Play_Bacon_Ability_Frozen` while the tavern is frozen. No price: the file has none (AC15).
+ * the ice of `Card_Play_Bacon_Ability_Frozen` while the tavern is frozen; its price when the file has it.
  */
 class SpellTokenActor extends Actor {
   private readonly portraits: SceneMaterial[] = [];
@@ -1192,6 +1219,7 @@ class SpellTokenActor extends Actor {
     const art = this.ctx.art(o.cardId);
     for (const m of this.portraits) setMainTexture(m, art);
     this.tier?.set(o.tier);
+    this.price(o);
     if (o.frozen && !this.ice && this.template('spellFrozen')) this.ice = this.build('spellFrozen');
     if (this.ice) this.ice.visible = o.frozen;
     // The ice is the client's model: no tint of ours on top.

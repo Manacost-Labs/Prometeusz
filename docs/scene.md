@@ -218,7 +218,7 @@ and the tavern buttons only in `Shop`; the opponent's hero, power and minions on
 (Duos, side `P`) in our row with the partner flag; our hand in every phase; the choice's options while the frame has
 a choice; the leaderboard by place. Derived from the steps: the hero power is "used" from a `HeroPower` step to the
 next `TurnStart`; the freeze button is held while an offer is frozen; Bob shows our tier; gold is `gold/maxGold`.
-Nothing the file lacks is drawn: no prices on buttons (the price gem is hidden), no names, no timer.
+Nothing the file lacks is drawn: no prices on buttons in a file without `clientFields`, no names, no timer.
 
 On the hero choice our hero, its power and the leaderboard are not on the table (recording 0:02: the choice's screen
 stands over it). The final place has no number of ours over the hero: the end screen (P4e) shows it.
@@ -1188,6 +1188,18 @@ hero knocked out (won, conceded either way, by Fatigue), Fatigue's card and stri
 bubble. `test/targets.test.ts` — the aim of a spell, a hero power, a location and both sides' battlecries, none without
 a target, playing against seeking. `test/fatigue.test.ts` — Fatigue by its tag: several draws in a step, both players,
 armor, other damage, a death; files with and without `playDetails`.
+
+### The client's own fields
+
+A file whose summary has `clientFields` (docs/hpr.md) says what the client draws beside the cards. Without the mark none
+of this is built, and the picture is the one of an older file.
+
+| What | Where | Rule |
+| --- | --- | --- |
+| Corpse counter | `constructed/corpses.ts` | `CnPlayer.corpses` on `CorpseCounter_Friendly`/`_Opposing`; no value, no counter. Spent at the step's first impact, gained at its first death, two changes at least 400 ms apart (допущение); `GenFX_CorpseCounter_Increase`/`_Decrease` 3 s run on over the next steps |
+| Star of a trigger | `constructed/triggers.ts` | a `trigger` change of a minion: the effect `trigger` (`poisonous` its own) 0.2 s ahead of what it does. A keyword the client shows otherwise has none (`OWN`). Triggers with no blow between them shine together, a chain takes three waves at most (допущение). The prefab root's offset is added (`STAR_ROOT`): without it the star lies under the minion |
+| Prices of the tavern | `render/price.ts`, `Obj.price` | `pricesOf` per step: `Gem_Mana` and `CostUberText` of the buttons, `CostObject` of a tavern spell, our hero power (the button's coin: the pack lacks `Card_Play_HeroPower_CoinManaGem`; hidden with the number on its back). -1: no coin. An upgrade button without a price is not there. A phone moves the spell's coin by its `TransformOverride` |
+| Rope | `constructed/rope.ts` | logic only: `ropeKeys` and `ropeAt` give the share burnt at a moment of a step (0 at 20 s before the limit, 1 at the limit); a `rope` change stands as far into the step as the share of the other changes ahead of it (допущение) |
 
 ## Sound
 

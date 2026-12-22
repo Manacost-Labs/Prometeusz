@@ -1,0 +1,305 @@
+// What the scene draws of the client's own fields of a replay (`summary.clientFields`, docs/hpr.md).
+import { parseReplay, type BgReplay, type CnReplay } from '@hearthpulse/hpr';
+import * as THREE from 'three';
+import { describe, expect, it } from 'vitest';
+import { sceneAt } from '../src/choreo.ts';
+import { corpseRuns, corpsesKey, CORPSES_ANIMATOR, CORPSES_AT, CORPSES_CLIPS, CORPSES_MS, hasCorpses } from '../src/constructed/corpses.ts';
+import { stdClipInstances } from '../src/constructed/actors.ts';
+import { ropeAt, ropeKeys } from '../src/constructed/rope.ts';
+import { stdLook, stdProbes } from '../src/constructed/standard.ts';
+import { ConstructedScenes } from '../src/constructed/steps.ts';
+import { cnFxEvents, cnNeededEffects } from '../src/constructed/fx.ts';
+import { CN_MS } from '../src/constructed/times.ts';
+import { STAR_ROOT, TRIGGER_MS } from '../src/constructed/triggers.ts';
+import type { Obj } from '../src/model.ts';
+import { commonFloat, commonMesh } from '../src/render/common-mesh.ts';
+import { templatesOf } from '../src/render/needs.ts';
+import { drawnPrices, faceUp } from '../src/render/price.ts';
+import { sectionKit, type SecScene } from '../src/render/section.ts';
+import { StepScenes, neededTemplates } from '../src/scene.ts';
+import { probes } from '../src/snapshot.ts';
+import { packFile } from './pack-data.ts';
+
+const START = [
+  'T 0 L 0',
+  'E 1 L PLAY 0 HERO_11 HERO HEALTH=30',
+  'E 2 L PLAY 0 HERO_11bp HERO_POWER COST=2',
+  'E 3 O PLAY 0 HERO_11 HERO HEALTH=30',
+  'D L 11',
+  'D O 14',
+  'E 10 L HAND 1 BE_284 SPELL COST=3',
+  'E 14 L HAND 2 CORE_CS2_029 SPELL COST=4',
+  'E 20 L PLAY 1 BE_283 MINION ATK=4 HEALTH=4 COST=4',
+  'E 30 O PLAY 1 CS2_182 MINION ATK=4 HEALTH=5 COST=4',
+  'E 31 O PLAY 2 CS2_120 MINION ATK=2 HEALTH=3 COST=2',
+  'V L RESOURCES 10',
+];
+
+function game(...lines: string[]): CnReplay {
+  const events = [...START, ...lines];
+  const header = { kind: 'constructed', summary: { mode: 'Ranked', format: 'FT_STANDARD', gameType: 'GT_RANKED', clientFields: true }, truncated: false, events: events.length };
+  const read = parseReplay(['HPR4', JSON.stringify(header), ...events, ''].join('\n'));
+  if (!read.ok || read.replay.kind !== 'constructed') throw new Error('unreadable');
+  return read.replay;
+}
+
+const scenes = (replay: CnReplay): ConstructedScenes => new ConstructedScenes(replay, undefined, stdLook({}));
+
+describe('the corpse counter', () => {
+  const replay = game(
+    'V L CORPSES 5', 'S MAIN_READY', 'T 1 L 0', 'S MAIN_READY',
+    'B', 'V L CORPSES 2', 'E 14 L GRAVEYARD 0 CORE_CS2_029 SPELL COST=4', 'P 14 31', 'V 31 DAMAGE 3',
+    'E 31 O GRAVEYARD 0 CS2_120 MINION ATK=2 HEALTH=3 COST=2 DAMAGE=3', 'V L CORPSES 3', 'V O CORPSES 1',
+    'B', 'E 10 L GRAVEYARD 0 BE_284 SPELL COST=3', 'P 10 30', 'V 30 DAMAGE 3',
+    'T 2 O 30', 'V O CORPSES -1', 'S MAIN_READY', 'R WON',
+  );
+  const s = scenes(replay);
+  const steps = replay.steps.map((_, i) => i);
+  const play = steps.find((i) => replay.steps[i]?.frame.actor?.id === 14) ?? -1;
+  const counter = (i: number, side: 'L' | 'O'): Obj | undefined => s.snapshot(i).objects[corpsesKey(side)];
+
+  it('stands where the client has it only while the file gives a number', () => {
+    expect(steps.map((i) => counter(i, 'L')?.attack)).toEqual(replay.steps.map((x) => x.frame.players.L.corpses));
+    expect(steps.map((i) => counter(i, 'O')?.attack)).toEqual(replay.steps.map((x) => x.frame.players.O.corpses));
+    expect(counter(play - 1, 'O')).toBeUndefined();
+    expect(counter(play, 'O')).toMatchObject({ x: CORPSES_AT.O[0], y: CORPSES_AT.O[1], z: CORPSES_AT.O[2], attack: 1 });
+    expect(counter(replay.steps.length - 1, 'O')).toBeUndefined();
+  });
+
+  it('an older file has none, nor anything of it to load', () => {
+    const old = game('S MAIN_READY', 'T 1 L 0', 'S MAIN_READY', 'R WON');
+    expect([hasCorpses(old), hasCorpses(replay)]).toEqual([false, true]);
+    expect(scenes(old).snapshot(1).objects[corpsesKey('L')]).toBeUndefined();
+    expect(stdClipInstances(old)).not.toContain(CORPSES_ANIMATOR);
+    expect(stdClipInstances(replay)).toContain(CORPSES_ANIMATOR);
+    expect(stdProbes().some((o) => o.kind === 'counter')).toBe(false);
+    expect(stdProbes(true).some((o) => o.kind === 'counter')).toBe(true);
+  });
+
+  it('what is spent and what comes in one step are two changes', () => {
+    const v = (...values: number[]) => ({ changes: values.map((value) => ({ kind: 'player' as const, side: 'L' as const, tag: 'CORPSES', value })) });
+    expect(corpseRuns(v(4, 3, 2, 4, 5), 'L', 5)).toEqual([5, 2, 5]);
+    expect(corpseRuns(v(5), 'L', 5)).toEqual([5]);
+    expect(corpseRuns(v(6), 'O', 5)).toEqual([5]);
+  });
+
+  it('goes down at the impact, up as the death dissolves, each with its clip, which runs on over the next step', () => {
+    const tl = s.timeline(play);
+    const at = (ms: number): Obj | undefined => sceneAt(tl, ms).objects[corpsesKey('L')];
+    const impact = tl.impact ?? 0;
+    const dies = tl.tracks.find((t) => t.lane === 'death')?.start ?? 0;
+    expect(dies).toBeGreaterThan(impact);
+    expect(at(impact - 1)).toMatchObject({ attack: 5, usedTurn: 1 });
+    expect(at(impact + 30)).toMatchObject({ attack: 2, rank: -1 });
+    expect(at(impact + 30)?.usedTurn).toBeCloseTo(30 / CORPSES_MS);
+    expect(at(dies + 60)).toMatchObject({ attack: 3, rank: 1 });
+    expect(at(dies + 60)?.usedTurn).toBeCloseTo(60 / CORPSES_MS);
+    // The clip's 3 s do not hold the step; played on, the next one has it where it was.
+    expect(tl.duration).toBeLessThan(dies + CORPSES_MS);
+    expect(at(tl.duration)).toEqual(counter(play, 'L'));
+    const next = sceneAt(s.continued(play + 1, tl), 40).objects[corpsesKey('L')];
+    expect(next).toMatchObject({ attack: 3, rank: 1 });
+    expect(next?.usedTurn).toBeCloseTo((tl.duration - dies + 40) / CORPSES_MS);
+  });
+
+  it('a clip\'s floats reach the material by their component', () => {
+    const def = { id: 'glow', shader: 'FX/CommonFX', tex: {}, floats: {}, colors: { _LastColor: [0, 0, 0, 0] } };
+    const m = commonMesh(def, () => null, () => new THREE.Texture());
+    commonFloat(m, '_LastColor.b', 0.5);
+    commonFloat(m, '_MainTex_ST.z', 2);
+    commonFloat(m, '_AlphaMul', 3);
+    commonFloat(m, '_Unknown', 3);
+    expect([(m.uniforms.cLast?.value as THREE.Vector4).z, (m.uniforms.cST?.value as THREE.Vector4).z, m.uniforms.cAlpha?.value]).toEqual([0.5, 2, 3]);
+  });
+
+  const scene = packFile('scene.json') as SecScene | null;
+  const board = scene?.boards.standard;
+  it.runIf(board !== undefined)('the pack has it in these places, with these clips', () => {
+    for (const [side, name] of [['L', 'Friendly'], ['O', 'Opposing']] as const) {
+      expect(board?.transforms.find((t) => t.path.endsWith(`/CorpseCounter_${name}`))?.p).toEqual([...CORPSES_AT[side]]);
+    }
+    const file = packFile('clips/boards.standard_BoardStandardGame_CorpseCounter_Friendly_FX_Root.json') as { clips: Record<string, { name: string; length: number }> };
+    expect(Object.values(file.clips).map((c) => [c.name, c.length * 1000]).sort()).toEqual([[CORPSES_CLIPS.down, CORPSES_MS], [CORPSES_CLIPS.up, CORPSES_MS]]);
+  });
+});
+
+describe('a card that triggers', () => {
+  const setup = ['S MAIN_READY', 'T 1 L 0', 'S MAIN_READY'];
+  const bolt = ['B', 'E 14 L GRAVEYARD 0 CORE_CS2_029 SPELL COST=4', 'P 14 30'];
+  /** The spell's step with the lines after the play in it, and without its triggers. */
+  const cast = (...lines: string[]) => {
+    const of = (list: string[]) => {
+      const s = scenes(game(...setup, ...bolt, ...list, 'T 2 O 30', 'S MAIN_READY', 'R WON'));
+      const i = s.replay.steps.findIndex((x) => x.frame.actor?.id === 14);
+      return { s, i, tl: s.timeline(i), step: s.replay.steps[i] as (typeof s.replay.steps)[number] };
+    };
+    return { ...of(lines), plain: of(lines.filter((l) => !l.startsWith('t '))) };
+  };
+  const start = (tl: { tracks: readonly { key: string; prop: string; start: number }[] }, key: string, prop: string): number =>
+    Math.min(...tl.tracks.filter((t) => t.key === key && t.prop === prop).map((t) => t.start));
+
+  it('shows its star at the badge, 0.2 s before what it gives', () => {
+    const { tl, plain, step, i } = cast('V 30 DAMAGE 3', 't 20 TRIGGER_VISUAL', 'V 20 ATK 6');
+    const [star] = tl.stars ?? [];
+    expect(tl.stars).toHaveLength(1);
+    expect(star).toMatchObject({ key: 'c20', effect: 'trigger', at: (tl.impact ?? 0) + TRIGGER_MS.answer });
+    expect(start(tl, 'c20', 'attack')).toBeGreaterThanOrEqual((star?.at ?? 0) + TRIGGER_MS.lead);
+    expect(tl.impact).toBe(plain.tl.impact);
+    expect(tl.duration - plain.tl.duration).toBeLessThanOrEqual(TRIGGER_MS.answer + TRIGGER_MS.lead);
+    const e = cnFxEvents(tl, step, i).find((x) => x.effect === 'trigger');
+    const o = tl.next.objects.c20 as Obj;
+    expect(e?.start).toBe(star?.at);
+    expect(e?.place.at[2]).toBeCloseTo(o.z + (STAR_ROOT.trigger?.[2] ?? 0) * o.scale);
+  });
+
+  it('leads the step\'s blow when it is the one that strikes', () => {
+    const { tl, plain } = cast('t 20 TRIGGER_VISUAL', 'V 30 DAMAGE 1');
+    expect(tl.stars?.[0]?.at).toBe((tl.impact ?? 0) - TRIGGER_MS.lead);
+    expect(tl.duration).toBe(plain.tl.duration);
+  });
+
+  it('answers a blow with one of its own: the second number waits for the star', () => {
+    const { tl } = cast('V 30 DAMAGE 3', 't 30 TRIGGER_VISUAL', 'V 20 DAMAGE 2');
+    const impact = tl.impact ?? 0;
+    expect(start(tl, 'c30', 'splat')).toBe(impact);
+    expect(tl.stars?.map((x) => x.at)).toEqual([impact + TRIGGER_MS.answer]);
+    expect(start(tl, 'c20', 'splat')).toBe(impact + TRIGGER_MS.answer + TRIGGER_MS.lead);
+    expect(start(tl, 'c20', 'health')).toBe(impact + TRIGGER_MS.answer + TRIGGER_MS.lead);
+  });
+
+  it('a card that answers a death waits for it, and what it summons waits for its star', () => {
+    const { tl } = cast(
+      'V 31 DAMAGE 3', 'E 31 O GRAVEYARD 0 CS2_120 MINION ATK=2 HEALTH=3 COST=2 DAMAGE=3', 't 20 TRIGGER_VISUAL',
+      'E 41 L PLAY 2 CS2_120 MINION ATK=2 HEALTH=3 COST=2');
+    const [star] = tl.stars ?? [];
+    expect(star?.at).toBe((tl.impact ?? 0) + CN_MS.deathAfter);
+    expect(Math.min(...tl.tracks.filter((t) => t.key === 'c41').map((t) => t.start))).toBeGreaterThanOrEqual((star?.at ?? 0) + TRIGGER_MS.lead);
+  });
+
+  it('a deathrattle and a secret have no star: theirs are the skull and the banner; a file without triggers loads none', () => {
+    const { tl, plain, s } = cast('V 30 DAMAGE 3', 't 20 DEATHRATTLE', 't 30 SECRET', 't 20 LIFESTEAL', 'V 20 ATK 6');
+    expect(tl.stars).toBeUndefined();
+    expect(tl.tracks).toEqual(plain.tl.tracks);
+    expect(tl.duration).toBe(plain.tl.duration);
+    expect(cnNeededEffects(s.replay).has('trigger')).toBe(false);
+    expect([...cnNeededEffects(cast('t 20 TRIGGER_VISUAL', 't 30 POISONOUS').s.replay)]).toEqual(expect.arrayContaining(['trigger', 'poisonous']));
+  });
+
+  it('every step still ends on its snapshot', () => {
+    const { s } = cast('t 20 TRIGGER_VISUAL', 'V 30 DAMAGE 3', 't 30 TRIGGER_VISUAL', 'V 20 DAMAGE 2', 't 20 TRIGGER_VISUAL', 'V 30 ATK 9');
+    for (let i = 1; i < s.count; i++) {
+      const tl = s.timeline(i);
+      expect(sceneAt(tl, tl.duration - 0.001).objects.c20, String(i)).toEqual(s.snapshot(i).objects.c20);
+      expect(sceneAt(tl, tl.duration - 0.001).objects.c30, String(i)).toEqual(s.snapshot(i).objects.c30);
+    }
+  });
+
+  const effects = (packFile('particles.json') as { effects: Record<string, { transforms: { p: number[] }[]; fsmEnd: number }> } | null)?.effects;
+  it.runIf(effects !== undefined)('the pack has the stars in these places, waiting as long', () => {
+    for (const k of Object.keys(STAR_ROOT)) {
+      expect(effects?.[k]?.transforms[0]?.p, k).toEqual([...(STAR_ROOT[k] ?? [])]);
+      expect((effects?.[k]?.fsmEnd ?? 0) * 1000, k).toBeCloseTo(TRIGGER_MS.lead);
+    }
+  });
+});
+
+describe('the rope', () => {
+  // The turn of 75 s: lit at 55 between the two blows, 62 s as the next step began, 75 at the turn's end; then a turn of
+  // the short limit that gets its time back.
+  const replay = game(
+    'T 1 L 0', 'S MAIN_READY',
+    'U 20 -', 'V 30 DAMAGE 1', 'r 55 75', 'V 31 DAMAGE 1', 'r 62 75',
+    'U 20 -', 'V 30 DAMAGE 2', 'r 75 75',
+    'T 2 O 80', 'S MAIN_READY', 'r 0 10', 'V 30 DAMAGE 3', 'r 4 75', 'U 30 -', 'V 20 DAMAGE 1',
+  );
+  const D = 1000;
+  const keys = replay.steps.map((x) => ropeKeys(x, D));
+  const at = (i: number, t: number): number | null => ropeAt(keys[i] ?? [], t);
+  const [lit, last] = replay.steps.flatMap(({ frame }, i) => (frame.kind === 'Use' ? [i] : [])) as [number, number];
+
+  it('lights where the file has it among the changes and burns evenly up to the next step', () => {
+    expect([0, 499, 500, 750, D].map((t) => at(lit, t))).toEqual([null, null, 0, expect.closeTo(0.175), expect.closeTo(0.35)]);
+    expect([0, 500, D].map((t) => at(last, t))).toEqual([expect.closeTo(0.35), expect.closeTo(0.675), 1]);
+  });
+
+  it('a step begins where the one before it ended, within a turn', () => {
+    replay.steps.forEach(({ frame }, i) => {
+      if (i > 0 && frame.kind !== 'TurnStart' && frame.kind !== 'Start') expect(at(i, 0)).toBe(at(i - 1, D));
+    });
+    const turn = replay.steps.findIndex(({ frame }) => frame.turn === 2 && frame.kind === 'TurnStart');
+    // A turn of 10 s: half of the rope is gone at once; the full time given back puts it out.
+    expect(at(turn, 0)).toBe(0.5);
+    expect(at(turn, D)).toBeNull();
+  });
+
+  it('is the same however the moment was come to', () => {
+    const times = Array.from({ length: 41 }, (_, k) => (k * D) / 40);
+    replay.steps.forEach((_, i) => {
+      const there = times.map((t) => at(i, t));
+      expect([...times].reverse().map((t) => at(i, t)).reverse()).toEqual(there);
+      const burnt = there.filter((v) => v !== null);
+      expect([...burnt].sort((a, b) => a - b)).toEqual(burnt);
+    });
+    expect(ropeAt(ropeKeys(replay.steps[0] as CnReplay['steps'][number], D), 10)).toBeNull();
+  });
+});
+
+describe('the prices of the tavern', () => {
+  const tavern = (prices: boolean): BgReplay => {
+    const events = [
+      'T 1 0', ...(prices ? ['V L REFRESH_COST 1', 'V L FREEZE_COST 0', 'V L UPGRADE_COST 5'] : []),
+      'E 1 L PLAY 0 BG28_HERO_400 HERO HEALTH=30', `E 2 L PLAY 0 BG28_HERO_400p HERO_POWER${prices ? ' COST=1' : ''}`,
+      `E 3 B PLAY 1 BG28_512 BATTLEGROUND_SPELL TECH_LEVEL=1${prices ? ' COST=2' : ''}`, 'E 4 B PLAY 2 BGS_004 MINION ATK=1 HEALTH=1',
+      'M REFRESH -', ...(prices ? ['V L REFRESH_COST 0'] : []),
+      'M POWER 2 -', ...(prices ? ['V 2 COST -1'] : []),
+      'M UPGRADE -', ...(prices ? ['V L UPGRADE_COST -1'] : []), 'R 1',
+    ];
+    const header = { kind: 'battlegrounds', summary: { mode: 'Battlegrounds', ...(prices && { clientFields: true }) }, truncated: false, events: events.length };
+    const read = parseReplay(['HPR4', JSON.stringify(header), ...events, ''].join('\n'));
+    if (!read.ok || read.replay.kind === 'constructed') throw new Error('unreadable');
+    return read.replay;
+  };
+  const priced = new StepScenes(tavern(true)), old = new StepScenes(tavern(false));
+  const price = (s: StepScenes, i: number, key: string): number | undefined => s.snapshot(i).objects[key]?.price;
+
+  it('stand on the buttons, the spell and our hero power after each step; no minion has one', () => {
+    const keys = ['btn:refresh', 'btn:upgrade', 'btn:freeze', 'c3', 'c2', 'c4'];
+    expect([0, 1, 2, 3].map((i) => keys.map((k) => price(priced, i, k)))).toEqual([
+      [1, 5, 0, 2, 1, -1], [0, 5, 0, 2, 1, -1], [0, 5, 0, 2, -1, -1],
+      // At the last tier the button is gone with its price.
+      [0, undefined, 0, 2, -1, -1],
+    ]);
+  });
+
+  it('an older file has none: no coin, no template, every button', () => {
+    expect(drawnPrices(old.replay)).toEqual([]);
+    for (let i = 0; i < old.count; i++) {
+      for (const o of Object.values(old.snapshot(i).objects)) expect([o.key, o.price]).toEqual([o.key, -1]);
+    }
+    expect(price(old, 3, 'btn:upgrade')).toBe(-1);
+    expect([...neededTemplates(old.replay), ...probes().flatMap(templatesOf)].filter((n) => n.startsWith('price:'))).toEqual([]);
+    expect([...neededTemplates(priced.replay)].filter((n) => n.startsWith('price:')).sort()).toEqual(['price:button', 'price:power', 'price:spell']);
+    expect(new Set(probes(true).flatMap(templatesOf).filter((n) => n.startsWith('price:'))).size).toBe(3);
+  });
+
+  it('a step changes them and ends on them', () => {
+    const tl = priced.timeline(1);
+    expect(tl.tracks.some((t) => t.key === 'btn:refresh' && t.prop === 'price')).toBe(true);
+    expect(sceneAt(tl, tl.duration).objects['btn:refresh']?.price).toBe(0);
+    expect(sceneAt(tl, 0).objects['btn:refresh']?.price).toBe(1);
+  });
+
+  it('the coin is hidden on the back of a used hero power', () => {
+    expect(faceUp(new THREE.Matrix4())).toBe(true);
+    expect(faceUp(new THREE.Matrix4().makeRotationZ(Math.PI * 0.9))).toBe(false);
+  });
+
+  it.runIf(packFile('scene.json'))('the pack has the three coins with their numbers', async () => {
+    const section = packFile('scene.json') as SecScene;
+    const names = ['price:button', 'price:power', 'price:spell'] as const;
+    const kit = await sectionKit(section, null, 'https://pack.test/', () => Promise.resolve(new ArrayBuffer(4 << 20)), names);
+    const t = (n: (typeof names)[number]): string[] => kit.templates[n]?.parts.map((p) => p.name.slice(p.name.lastIndexOf('/') + 1)) ?? [];
+    expect(names.map(t)).toEqual([['Gem_Mana'], ['Gem_Mana'], ['Ability_Cost_Mesh', 'Ability_Cost_Shadow_Mesh']]);
+    expect(names.map((n) => kit.templates[n]?.label?.em)).toEqual([expect.closeTo(0.52), expect.closeTo(0.4225), expect.closeTo(0.39)]);
+  });
+});

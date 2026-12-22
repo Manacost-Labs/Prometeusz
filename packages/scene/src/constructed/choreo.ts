@@ -22,6 +22,7 @@ import { crowdedRow } from './rows.ts';
 import { STD_KEYS } from './standard.ts';
 import { animateSpellEffect } from './play-effects.ts';
 import { CN_MS } from './times.ts';
+import { triggerPlan } from './triggers.ts';
 
 export { CN_MS } from './times.ts';
 
@@ -269,28 +270,31 @@ export function choreographConstructed(prev: SceneState, step: CnStep, next: Sce
   }
 
   // Damage numbers, health and popped shields at the impact; a turn's start shows its triggers' as its cards come.
-  const own = Math.max(ownLength(step), impact !== null ? impact + tail : kind === 'TurnStart' ? tail : 0);
-  const at = impact ?? (kind === 'TurnStart' ? CN_MS.turnStart / 2 : 0);
   const hit = hits(b, step);
+  const shields = popped(b);
+  const stars = triggerPlan(step, prev, next, impact ?? (kind === 'TurnStart' ? CN_MS.turnStart / 2 : 0), landed, new Set([...hit.keys(), ...shields]));
+  const { at } = stars;
+  if (impact !== null) impact = at;
+  const own = Math.max(ownLength(step), impact !== null ? impact + tail : kind === 'TurnStart' ? tail : 0);
   const quiet = kind === 'Start' || kind === 'Mulligan';
   // The hero the Fatigue card hits takes its damage as the card goes.
   const tired = fatigue(b, step, impact ?? 0, hit);
-  const hitAt = (key: string): number => tired.get(key) ?? at;
+  const hitAt = (key: string): number => tired.get(key) ?? stars.when.get(key) ?? at;
   if (!quiet) {
-    for (const [key, value] of hit) if (!tired.has(key)) splat(b, key, b.before(key)?.kind === 'hero' ? at + VIDEO.heroSplat : at, value);
-    for (const key of popped(b)) {
-      if (!hit.has(key)) splat(b, key, at, 0);
-      b.add(key, 'shield', at, 150, 1, 0, 'inQuad', 'impact');
+    for (const [key, value] of hit) if (!tired.has(key)) splat(b, key, hitAt(key) + (b.before(key)?.kind === 'hero' ? VIDEO.heroSplat : 0), value);
+    for (const key of shields) {
+      if (!hit.has(key)) splat(b, key, hitAt(key), 0);
+      b.add(key, 'shield', hitAt(key), 150, 1, 0, 'inQuad', 'impact');
     }
-    for (const key of hit.keys()) if (b.before(key)?.kind === 'minion') b.bump(key, 'hurt', at, VIDEO.hurt, 1, 'impact');
+    for (const key of hit.keys()) if (b.before(key)?.kind === 'minion') b.bump(key, 'hurt', hitAt(key), VIDEO.hurt, 1, 'impact');
   }
 
   // A healing gives its health as its number comes; what a buff adds to it comes with the buff.
   const healed = quiet ? new Map<string, number>() : heals(b, ctx.healed);
   for (const [key, value] of healed) {
     const a = b.before(key) as Obj, z = b.after(key) as Obj;
-    b.add(key, 'health', at, 0, a.health, a.health + value, 'step', 'impact');
-    if (a.healthTone !== z.healthTone) b.add(key, 'healthTone', at, 0, a.healthTone, z.healthTone, 'step', 'impact');
+    b.add(key, 'health', hitAt(key), 0, a.health, a.health + value, 'step', 'impact');
+    if (a.healthTone !== z.healthTone) b.add(key, 'healthTone', hitAt(key), 0, a.healthTone, z.healthTone, 'step', 'impact');
   }
 
   // A quest's progress rising: its "x/y" pops up over it as the trigger lands (`splat` shown, `hurt` its size less 1).
@@ -339,11 +343,11 @@ export function choreographConstructed(prev: SceneState, step: CnStep, next: Sce
   const summoned = Object.values(next.objects)
     .filter(o => (o.kind === 'minion' || (o.kind === 'location' && !quiet)) && !(o.key in prev.objects) && !b.has(o.key, 'alpha'))
     .map(o => o.key);
-  const summonAt = kind === 'Play' ? Math.max(at, afterDeath > at ? afterDeath : at) : afterDeath;
+  const summonAt = Math.max(kind === 'Play' ? Math.max(at, afterDeath > at ? afterDeath : at) : afterDeath, stars.summon);
   const afterSummon = summons(b, summonAt, summoned, CLIENT.spawn);
 
   // Drawn cards, then neighbours closing up and moving to their places.
-  const drawAt = kind === 'TurnStart' ? 0 : at;
+  const drawAt = Math.max(kind === 'TurnStart' ? 0 : at, stars.draw);
   const afterDraw = draws(b, drawAt, quiet);
   const shiftAt = afterDeath > at ? afterDeath : summoned.length > 0 ? summonAt : kind === 'Play' || kind === 'Attack' ? at : 0;
   // A battlecry with a target: its side made room as the card landed (unless one of that side's cards dies of it). A hand
@@ -408,7 +412,7 @@ export function choreographConstructed(prev: SceneState, step: CnStep, next: Sce
   for (const key of late) sheathe(key, shedAt);
 
   // Numbers: a hit card's health at the impact; the rest after the summons, grown ones pulsing.
-  const pulseAt = Math.max(afterSummon, afterDeath, at);
+  const pulseAt = Math.max(afterSummon, afterDeath, at, stars.rest);
   for (const [key, z] of Object.entries(next.objects)) {
     const a = prev.objects[key];
     if (!a) continue;
@@ -465,6 +469,6 @@ export function choreographConstructed(prev: SceneState, step: CnStep, next: Sce
   const { duration } = settled;
   return {
     kind, prev, next, tracks: fitSlides(settled.tracks, duration), impact, duration,
-    carry: settled.carry.filter((tr) => !slid.has(`${tr.key}|${tr.prop}`)), ...(aim && { aim }),
+    carry: settled.carry.filter((tr) => !slid.has(`${tr.key}|${tr.prop}`)), ...(aim && { aim }), ...(stars.stars.length > 0 && { stars: stars.stars }),
   };
 }

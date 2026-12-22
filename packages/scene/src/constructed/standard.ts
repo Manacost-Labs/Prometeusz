@@ -11,6 +11,7 @@ import { DISCOVER, discoverAt, HIDE_AT, unproject } from '../screens/layout.ts';
 import { KEYS } from '../screens/objects.ts';
 import { blank, cardObj } from '../snapshot.ts';
 import { cardScale, STD, STD_BANNER, STD_CARD_W, STD_MULLIGAN_SCALE, STD_TURN_SCALE, stdHandPlace, stdMulligan, stdOppHand, stdSecret } from './layout.ts';
+import { corpsesObj } from './corpses.ts';
 import { handTemplate, secretTemplate } from './recipes.ts';
 import type { CnContext, StdCardInfo, StdLook } from './snapshot.ts';
 import type { StdTemplate, TemplateName } from '../render/kit.ts';
@@ -251,6 +252,11 @@ export function snapshotStandard(frame: CnFrame, ctx: CnContext, std: StdLook): 
     });
   }
 
+  for (const side of ['L', 'O'] as const) {
+    const corpses = corpsesObj(frame, side);
+    if (corpses) put(corpses);
+  }
+
   // The end turn button: END TURN in our turn, green (`rank` 1) with nothing left to do; the other face in the opponent's
   // and before the first turn.
   put({ ...blank(STD_KEYS.endTurn, 'cnScreen', STD.endTurn, 1), used: frame.active !== 'L' || frame.mulligan, rank: ctx.idle ? 1 : 0 });
@@ -319,6 +325,7 @@ export function stdTemplatesOf(o: Obj): TemplateName[] {
     case 'location': out.push(o.golden ? 'std:location:premium' : 'std:location', 'std:location'); break;
     case 'secret': out.push((o.look ?? 'std:secret:wanderer') as StdTemplate, 'std:secret:wanderer'); break;
     case 'deck': out.push(o.side === 'O' ? 'std:deck:O' : 'std:deck:L'); break;
+    case 'counter': out.push(o.side === 'O' ? 'std:corpses:O' : 'std:corpses:L'); break;
     case 'mana': out.push('std:mana', 'std:manaLock'); break;
     case 'hand':
     case 'choice': {
@@ -346,8 +353,11 @@ export function stdTemplatesOf(o: Obj): TemplateName[] {
   return out;
 }
 
-/** One of each standard object and look, for the shader warm-up (as `probes()` of the Battlegrounds table). */
-export function stdProbes(): Obj[] {
+/**
+ * One of each standard object and look, for the shader warm-up (as `probes()` of the Battlegrounds table); `corpses`: the
+ * replay has a corpse counter (`hasCorpses`).
+ */
+export function stdProbes(corpses = false): Obj[] {
   const at: Vec3 = [-7.8, -20, -5];
   const card = (key: string, kind: 'hand' | 'choice', type: string, golden: boolean): Obj => ({
     ...blank(key, kind, at, 1), side: 'L', golden, used: true, attack: 1, health: 1, look: `${type}|MAGE|LEGENDARY|1|1`,
@@ -366,6 +376,7 @@ export function stdProbes(): Obj[] {
     { ...blank('probe:std:deck', 'deck', at, 1), side: 'L', attack: 30 },
     { ...blank('probe:std:deck:empty', 'deck', at, 1), side: 'O' },
     { ...blank('probe:std:mana', 'mana', at, 1), side: 'L', attack: 1, health: 4, armor: 1, tier: 1, look: '1' },
+    ...(corpses ? [{ ...blank('probe:std:corpses', 'counter', at, 1), side: 'L' as const, attack: 1 }] : []),
     ...(['MINION', 'SPELL', 'WEAPON', 'LOCATION', 'HERO'] as const).flatMap((t) => [card(`probe:std:${t}`, 'hand', t, false), card(`probe:std:${t}:g`, 'choice', t, true)]),
     { ...blank('probe:std:back', 'hand', at, 1), side: 'O' },
     { ...blank(STD_KEYS.endTurn, 'cnScreen', at, 1), rank: 1 },

@@ -19,6 +19,7 @@ import { fatigueChange } from './fatigue.ts';
 import { STD } from './layout.ts';
 import { echoes, HAND_HOLD } from './moves.ts';
 import { readLook, STD_KEYS } from './standard.ts';
+import { starPlace, triggerEffects } from './triggers.ts';
 
 /** The divine shield's shards 0.6 s into its death, drawn at 0.73 of their size (`fx/track.ts`, the recording). */
 const SHIELD_SHARDS = 600;
@@ -82,6 +83,7 @@ export function cnNeededEffects(replay: CnReplay): Set<string> {
     'std.hidden.out', 'std.hidden.out.weapon', 'std.hidden.out.hero', 'std.mana.spawn', 'summon', 'summon.opponent',
     'summon.premium', 'death', 'deathrattle', 'hero.death', 'std.hero.win', 'std.heal', 'std.heal.hero', 'buff',
   ]);
+  for (const effect of triggerEffects(replay)) want.add(effect);
   for (const [i, { frame, changes }] of replay.steps.entries()) {
     // A turn started with an empty deck: the Fatigue card and its strike (`constructedContexts`).
     const before = replay.steps[i - 1]?.frame;
@@ -144,6 +146,12 @@ function build(tl: Timeline, step: CnStep, index: number): FxEvent[] {
     return tl.tracks.filter((tr) => tr.key === key).reduce((m, tr) => Math.max(m, tr.start + tr.dur), 0);
   };
 
+  // The star of a card that triggers, before what it does; the attacker's where it stands.
+  for (const s of tl.stars ?? []) {
+    const o = frame.kind === 'Attack' && s.key === actor ? next.objects[s.key] ?? prev.objects[s.key] : at(s.key, s.at);
+    if (o && o.alpha > 0) add(s.effect, s.key, s.at, starPlace(s.effect, o));
+  }
+
   // An attack's impact at the defender, by the damage, facing the attacker.
   if (frame.kind === 'Attack' && actor && target && impact !== null) {
     const a = prev.objects[actor], d = prev.objects[target];
@@ -152,7 +160,7 @@ function build(tl: Timeline, step: CnStep, index: number): FxEvent[] {
   // Divine shields lost on the table (the large card and one of the hand only become another card).
   if (impact !== null) {
     for (const [key, a] of Object.entries(prev.objects)) {
-      if (a.kind === 'minion' && a.shield === 1 && next.objects[key]?.shield === 0) add('divine.shield.pop', key, impact + VIDEO.shieldHold - SHIELD_SHARDS, { ...placeOf(a), fit: SHIELD_FIT });
+      if (a.kind === 'minion' && a.shield === 1 && next.objects[key]?.shield === 0) add('divine.shield.pop', key, (firstTrack(key, 'impact', 'shield') ?? impact) + VIDEO.shieldHold - SHIELD_SHARDS, { ...placeOf(a), fit: SHIELD_FIT });
     }
   }
   // A healing: its green number as the health rises, as long as a hit's.

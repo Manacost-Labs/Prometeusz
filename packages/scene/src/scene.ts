@@ -12,6 +12,7 @@ import { marks as marksOf, type Mark } from './marks.ts';
 import { ConstructedScenes } from './constructed/steps.ts';
 import { ART_MARK, artBox, cardTypes, constructedPack, hasStandardBoard, retiredOut, runeList, standardArt, standardBook, type StandardCards, type StandardText, type TexturePack } from './constructed/looks.ts';
 import { blankPixels, CARD_DATA, firstPortrait, portraitBox, Portraits } from './manacost.ts';
+import { hasCorpses } from './constructed/corpses.ts';
 import { readLook, stdLook, stdProbes, stdTemplatesOf } from './constructed/standard.ts';
 import type { StdLook } from './constructed/snapshot.ts';
 import { stdActor, stdClipInstances } from './constructed/actors.ts';
@@ -28,6 +29,7 @@ import { disposeKit, loadKit, type SectionReads, type TemplateName } from './ren
 import type { SecScene } from './render/section.ts';
 import { boardGroup, stateGroups, templatesOf, textureGroup } from './render/needs.ts';
 import { detailClipFiles } from './render/details.ts';
+import { drawnPrices } from './render/price.ts';
 import type { TexRef } from './render/materials.ts';
 import { canvasDigits, Digits, parseFnt, type BmFont } from './render/numbers.ts';
 import { Playback } from './playback.ts';
@@ -261,7 +263,7 @@ export class StepScenes implements SceneSteps {
     this.duos = isDuos(replay) ? duosBoards(replay.steps) : null;
     this.contexts = frameContexts(
       replay.steps, cards, this.duos !== null, summary?.tribes ?? [], summary?.deityDbfId !== undefined, sigilsOf(replay.steps),
-      summary?.deitySigils === true,
+      summary?.deitySigils === true, drawnPrices(replay),
     );
     if (this.duos) {
       this.contexts.forEach((ctx, i) => {
@@ -402,7 +404,7 @@ export function neededTemplates(replay: AnyReplay, std?: StdLook): Set<TemplateN
     // P2l's table: the board, the end turn button and the warm-up's probes (P4t).
     if (std) {
       want.add('std:board').add('std:endTurn').add('minion');
-      for (const o of stdProbes()) for (const n of stdTemplatesOf(o)) want.add(n);
+      for (const o of stdProbes(hasCorpses(replay))) for (const n of stdTemplatesOf(o)) want.add(n);
     }
     for (let i = 0; i < steps.count; i++) {
       for (const o of Object.values(steps.snapshot(i).objects)) {
@@ -417,7 +419,7 @@ export function neededTemplates(replay: AnyReplay, std?: StdLook): Set<TemplateN
   // buildKit validates this base template even when the recording ends during the hero choice.
   want.add('minion');
   const duos = isDuos(replay);
-  const contexts = frameContexts(replay.steps, undefined, duos);
+  const contexts = frameContexts(replay.steps, undefined, duos, [], false, [], false, drawnPrices(replay));
   const include = (snap: SceneState): void => {
     for (const key in snap.objects) {
       const o = snap.objects[key] as Obj;
@@ -1210,7 +1212,7 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
     // The view registered the board earlier. Ask for its pictures while the particles come.
     if (steps.count > 0) void fixed.load(keysOf([boardGroup(steps.snapshot(0).board)]));
     // On P2l's table its own actors are warmed up, with the minions and the screens of a Discover.
-    const warmProbes = std ? [...probes().filter((p) => p.kind === 'minion' || p.kind === 'screen'), ...stdProbes()] : probes();
+    const warmProbes = std ? [...probes().filter((p) => p.kind === 'minion' || p.kind === 'screen'), ...stdProbes(isConstructed(o.replay) && hasCorpses(o.replay))] : probes(!isConstructed(o.replay) && drawnPrices(o.replay).length > 0);
     // The first step's own actors: its card art and word pictures are asked for now, not in its first frame.
     if (steps.count > 0) for (const ob of Object.values(steps.snapshot(0).objects)) view.prepare?.(ob);
     // The probes name the remaining textures. Still frames only need the real actors.

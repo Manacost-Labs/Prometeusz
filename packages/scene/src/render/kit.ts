@@ -12,6 +12,7 @@ import { sectionKit, type FsmDoc, type SecScene } from './section.ts';
 import { inPack, PackError, type SceneSource } from '../pack.ts';
 import { screenParts, type ScreenKit } from '../screens/kit.ts';
 import { readPortraits, type PortraitBook } from './portraits.ts';
+import type { PriceTemplate } from './price.ts';
 
 /** One mesh of a template: geometry, matrix relative to the actor root, Unity materials per submesh. */
 export interface Part {
@@ -101,6 +102,8 @@ export type TemplateName =
   | 'highlight' | 'highlightGolden'
   // What a look shows only as it changes, and the badges off in the prefab (render/details.ts).
   | DetailTemplate
+  // The coins with the tavern's prices (render/price.ts).
+  | PriceTemplate
   // The screens and the tables' corner rigs (screens/: `SCREEN_ACTORS`, `SCREEN_SPELLS`, the corners of both tables):
   // built into `Kit.screens`, not `templates`.
   | 'screens'
@@ -125,6 +128,7 @@ export type StdTemplate =
   | 'std:hand:minion' | 'std:hand:spell' | 'std:hand:weapon' | 'std:hand:location' | 'std:hand:hero'
   | 'std:hand:minion:premium' | 'std:hand:spell:premium' | 'std:hand:weapon:premium' | 'std:hand:location:premium'
   | 'std:hand:hero:premium'
+  | 'std:corpses:L' | 'std:corpses:O'
   | 'std:fatigue' | 'std:turn' | 'std:mulliganX' | 'std:victory' | 'std:defeat' | 'std:endTurn' | 'std:banner';
 
 export interface Kit {
