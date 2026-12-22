@@ -1,12 +1,47 @@
 // The secrets' sheaths and the locations' doors by the file's tags (summary `playDetails`), folded in the file's order.
 // The step's number alone gives the state, so seeking shows what playing does.
-import type { CnChange } from '@hearthpulse/hpr';
+import type { CnChange, CnFrame, CnSide } from '@hearthpulse/hpr';
 
 export interface Locks {
   /** Face-up secrets in their sheath (replay ids). */
   sheathed: ReadonlySet<number>;
-  /** Locations in play whose doors are shut: LOCATION_ACTION_COOLDOWN. */
+  /** Locations in play that cannot be used: LOCATION_ACTION_COOLDOWN. Their doors are shut, or ajar (`ajar`). */
   cooling: ReadonlySet<number>;
+  /**
+   * Those of them whose doors stand ajar. A location rests a whole turn of its side: used, its doors shut; its side's next
+   * turn finds them ajar, and it is ready, without doors, for the one after (the players' guides show the three looks:
+   * docs/scene.md "The objects' own changes").
+   */
+  ajar: ReadonlySet<number>;
+}
+
+/** The client's `Location_ClosedToAjar` and `Location_AjarToOpen`, ms. */
+export const DOORS_MS = { ajar: 350, open: 1417 } as const;
+/** `Obj.sheath` of a location whose doors stand ajar: `locationClipAt` opens them ajar first, then wide (0). */
+export const AJAR = DOORS_MS.open / (DOORS_MS.open + DOORS_MS.ajar);
+
+interface Cooldown { side: CnSide; left: number; ajar: boolean }
+
+function doorsOf(all: ReadonlyMap<number, Cooldown>): Pick<Locks, 'cooling' | 'ajar'> {
+  const cooling = [...all].filter(([, c]) => c.left > 0);
+  return { cooling: new Set(cooling.map(([id]) => id)), ajar: new Set(cooling.filter(([, c]) => c.ajar).map(([id]) => id)) };
+}
+
+/** The locations' doors in a file without `playDetails`, by the rule: used, shut until its side's next turn, ajar in it. */
+export class CooldownFold {
+  private readonly locations = new Map<number, Cooldown>();
+
+  step({ kind, active, actor }: CnFrame): Pick<Locks, 'cooling' | 'ajar'> {
+    if (kind === 'TurnStart') {
+      for (const [id, c] of this.locations) {
+        if (c.side !== active) continue;
+        if (c.ajar) this.locations.delete(id);
+        else this.locations.set(id, { ...c, ajar: true });
+      }
+    }
+    if (kind === 'Use' && actor?.type === 'LOCATION') this.locations.set(actor.id, { side: actor.side, left: 1, ajar: false });
+    return doorsOf(this.locations);
+  }
 }
 
 /**
@@ -16,14 +51,15 @@ export interface Locks {
  */
 export class LockFold {
   private readonly secrets = new Map<number, { exhausted: boolean; locked: boolean; sheathed: boolean }>();
-  private readonly locations = new Map<number, boolean>();
+  private readonly locations = new Map<number, Cooldown>();
 
-  /** The state after the step's changes. */
-  step(changes: readonly CnChange[]): Locks {
+  /** The state after the step's changes; `turn`, the side whose turn it starts. */
+  step(changes: readonly CnChange[], turn: CnSide | null = null): Locks {
+    for (const [id, c] of this.locations) if (c.side === turn && c.left > 0) this.locations.set(id, { ...c, ajar: true });
     for (const ch of changes) this.apply(ch);
     return {
       sheathed: new Set([...this.secrets].filter(([, s]) => s.sheathed).map(([id]) => id)),
-      cooling: new Set([...this.locations].filter(([, shut]) => shut).map(([id]) => id)),
+      ...doorsOf(this.locations),
     };
   }
 
@@ -35,7 +71,7 @@ export class LockFold {
         if (ch.zone === 'SECRET' && ch.cardId !== '') {
           this.secret(ch.id, on('EXHAUSTED'), on('SECRET_LOCKED'));
         } else this.secrets.delete(ch.id);
-        if (ch.zone === 'PLAY' && ch.type === 'LOCATION') this.locations.set(ch.id, on('LOCATION_ACTION_COOLDOWN'));
+        if (ch.zone === 'PLAY' && ch.type === 'LOCATION') this.cool(ch.id, ch.side, ch.tags.LOCATION_ACTION_COOLDOWN ?? 0);
         else this.locations.delete(ch.id);
         return;
       }
@@ -43,7 +79,8 @@ export class LockFold {
         const s = this.secrets.get(ch.id);
         if (s && ch.tag === 'EXHAUSTED') this.secret(ch.id, ch.value > 0, s.locked);
         if (s && ch.tag === 'SECRET_LOCKED') this.secret(ch.id, s.exhausted, ch.value > 0);
-        if (ch.tag === 'LOCATION_ACTION_COOLDOWN' && this.locations.has(ch.id)) this.locations.set(ch.id, ch.value > 0);
+        const c = this.locations.get(ch.id);
+        if (ch.tag === 'LOCATION_ACTION_COOLDOWN' && c) this.cool(ch.id, c.side, ch.value);
         return;
       }
       case 'leave':
@@ -54,6 +91,13 @@ export class LockFold {
         return;
       default:
     }
+  }
+
+  /** The tag's value: none, ready; fewer turns than before, ajar; a new cooldown shuts the doors. */
+  private cool(id: number, side: CnSide, left: number): void {
+    const was = this.locations.get(id);
+    const more = left > (was?.left ?? 0);
+    this.locations.set(id, { side, left, ajar: left > 0 && !more && (was?.ajar === true || left < (was?.left ?? 0)) });
   }
 
   private secret(id: number, exhausted: boolean, locked: boolean): void {

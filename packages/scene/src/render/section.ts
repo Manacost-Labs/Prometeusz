@@ -10,12 +10,15 @@ import { meshGeometry } from './buffers.ts';
 import type { MatDef, TexRef } from './materials.ts';
 import { ARMOR_CLOSED, cornerPaths, screenKit } from '../screens/kit.ts';
 import { detailRecipes } from './details.ts';
+import type { Skin } from '../constructed/live-board.ts';
 import { stdRecipes } from '../constructed/recipes.ts';
 
 interface SecTransform { path: string; parent: number; p: number[]; r: number[]; s: number[] }
 interface SecNode {
   path: string; t: number; mesh: string; mats: (string | null)[]; m: number[]; visible: boolean;
   premium?: (string | null)[] | null;
+  /** A skinned mesh's bones, indices of `transforms` (the fidelity list's pack). */
+  bones?: (number | null)[];
 }
 export interface SecBehaviour { path: string; class: string; fields?: Record<string, unknown> }
 /** Mecanim state machines of an instance with the pose each state ends in (P2d, docs/assets.md "Animators"). */
@@ -37,6 +40,7 @@ export interface SecInstance {
 interface SecMesh {
   id: string; vcount: number; sub: [number, number][]; file: string;
   pos: [number, number]; nrm?: [number, number]; uv0?: [number, number]; uv1?: [number, number]; col?: [number, number];
+  skin?: Skin;
 }
 interface SecMat {
   id: string; name: string; shader: string; queue: number;

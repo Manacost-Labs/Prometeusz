@@ -129,6 +129,9 @@ const VERT_MASK_WORLD = VERT.replace('uniform vec4 st0; uniform vec4 st1;', 'uni
 /** The shader whose mask stands still in the world while its mesh moves (`StdWeaponActor` sets `maskM`). */
 export const MASK_UV2_WORLD = 'Obsolete/Pegasus/DiffuseMaskUV2World';
 
+/** The shader of a hand card's frame; with a `_SecondTex` it joins the frames of two classes. */
+export const DUAL_CLASS = 'Custom/Card/UnlitTextureDualClass';
+
 export type TexGetter = (ref: TexRef) => THREE.Texture;
 
 /**
@@ -242,6 +245,17 @@ function family(def: MatDef, get: TexGetter): Built {
       frag: `uniform sampler2D map; uniform vec4 tint;
         void main(){ vec4 t = texture2D(map, vUv)${withTint ? ' * tint' : ''};
           gl_FragColor = vec4(fx(t.rgb * cardL()), ${withTint ? 't.a * uFade' : 'uFade'}); }`,
+    };
+  }
+  if (sh === DUAL_CLASS) {
+    // DXBC: unlit; a card of two classes has a hard border at `_MiddleValue`, both frames by the UV of the first.
+    const two = def.tex._SecondTex !== undefined;
+    u.map2 = { value: T('_SecondTex') };
+    u.mid = { value: f('_MiddleValue', 0.5) };
+    return {
+      family: 'opaque', uniforms: u,
+      frag: `uniform sampler2D map; uniform sampler2D map2; uniform float mid;
+        void main(){ vec4 t = texture2D(map, vUv);${two ? ' if (vUv.x > mid) t = texture2D(map2, vUv);' : ''} gl_FragColor = vec4(fx(t.rgb * cardL()), uFade); }`,
     };
   }
   if (sh === 'Custom/Card/UnlitTextureReflection') {

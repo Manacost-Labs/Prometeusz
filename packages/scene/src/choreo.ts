@@ -30,7 +30,7 @@ export type Lane =
   | 'look';
 
 /** Lanes that do not lengthen their step; the lane `carry` holds what the step before handed over. */
-const LINGER: ReadonlySet<Lane> = new Set(['damage', 'shield', 'tail', 'carry', 'slide', 'look']);
+export const LINGER: ReadonlySet<Lane> = new Set(['damage', 'shield', 'tail', 'carry', 'slide', 'look']);
 
 export type Val = number | string | boolean;
 

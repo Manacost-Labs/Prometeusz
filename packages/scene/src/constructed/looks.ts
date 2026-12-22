@@ -22,6 +22,8 @@ export interface StandardCard {
   art?: string | null;
   /** HearthstoneJSON's class (`NEUTRAL`, `MAGE`, …): a hand card's frame (P4t). */
   cardClass?: string;
+  /** All the classes of a card that has several. */
+  classes?: string[];
   /** `FREE`, `COMMON`, `RARE`, `EPIC`, `LEGENDARY`: the rarity gem (P4t). */
   rarity?: string;
   /** A legendary minion's dragon (P4t). */

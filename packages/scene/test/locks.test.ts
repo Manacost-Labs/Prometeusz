@@ -8,7 +8,7 @@ import { describe, expect, it } from 'vitest';
 import { sceneAt } from '../src/choreo.ts';
 import { clipFloat, LOCATION_CLIPS, locationClipAt, SECRET_FLASH_CLIP, STD_CLIP_INSTANCES, stdActor, stdClipInstances } from '../src/constructed/actors.ts';
 import { CN_MS } from '../src/constructed/choreo.ts';
-import { LockFold } from '../src/constructed/locks.ts';
+import { AJAR, DOORS_MS, LockFold } from '../src/constructed/locks.ts';
 import { stdLook } from '../src/constructed/standard.ts';
 import { ConstructedScenes } from '../src/constructed/steps.ts';
 import type { Obj } from '../src/model.ts';
@@ -26,10 +26,10 @@ function game(playDetails: boolean): CnReplay {
 const look = stdLook({ EX1_295: { type: 'SPELL', cardClass: 'MAGE', mechanics: ['SECRET'] }, HERO_08: { type: 'HERO', cardClass: 'MAGE' }, HERO_05: { type: 'HERO', cardClass: 'HUNTER' } });
 const scenes = (playDetails: boolean): ConstructedScenes => new ConstructedScenes(game(playDetails), undefined, look);
 const obj = (s: ConstructedScenes, i: number, id: number): Obj | undefined => s.snapshot(i).objects[`c${String(id)}`];
-/** Steps where the card is shut or sheathed, of those where it lies on the table. */
+/** Steps where the card is shut or sheathed (1), its doors ajar (a), of those where it lies on the table. */
 const shut = (s: ConstructedScenes, id: number): string => Array.from({ length: s.count }, (_, i) => {
   const o = obj(s, i, id);
-  return !o || o.kind === 'hand' ? '.' : o.used && o.sheath === 1 ? '1' : !o.used && o.sheath === 0 ? '0' : '?';
+  return !o || o.kind === 'hand' ? '.' : o.used && o.sheath === 1 ? '1' : !o.used && o.sheath === 0 ? '0' : !o.used && o.sheath === AJAR ? 'a' : '?';
 }).join('');
 
 describe('the state by the file\'s tags', () => {
@@ -37,16 +37,16 @@ describe('the state by the file\'s tags', () => {
     const s = scenes(true);
     expect(s.replay.steps.map((x) => x.frame.kind).join(' ')).toBe('Start TurnStart Play Play Use TurnStart Play Play TurnStart HeroPower TurnStart TurnStart HeroPower End');
     expect(shut(s, IDS.secret)).toBe('..110000100011');
-    expect(shut(s, IDS.location)).toBe('...01111100000');
-    expect(shut(s, IDS.theirLocation)).toBe('.......1111111');
+    expect(shut(s, IDS.location)).toBe('...01111a00000');
+    expect(shut(s, IDS.theirLocation)).toBe('.......111aaaa');
     expect(shut(s, IDS.theirSecret)).toBe('......11001000');
   });
 
-  it('without `playDetails` the older rule: a secret in its side\'s turn, a location from its use to that side\'s next', () => {
+  it('without `playDetails` the older rule: a secret in its side\'s turn, a location shut, then ajar in that side\'s next', () => {
     const s = scenes(false);
     expect(s.contexts.every((c) => c.sheathed === undefined)).toBe(true);
     expect(shut(s, IDS.secret)).toBe('..111000110111');
-    expect(shut(s, IDS.location)).toBe('...01111000000');
+    expect(shut(s, IDS.location)).toBe('...01111aaa000');
     expect(shut(s, IDS.theirLocation)).toBe('.......0000000');
     expect(shut(s, IDS.theirSecret)).toBe('......11001000');
   });
@@ -78,10 +78,12 @@ describe('the clips at the change', () => {
   const s = scenes(true);
   const sheath = (i: number, id: number): object | undefined => s.timeline(i).tracks.find((t) => t.key === `c${String(id)}` && t.prop === 'sheath');
 
-  it('doors shut at the use\'s impact, open where the cooldown ends', () => {
+  it('doors shut at the use\'s impact, ajar as their side\'s turn comes, open where the cooldown ends', () => {
     expect(sheath(4, IDS.location)).toMatchObject({ start: CN_MS.power, dur: CN_MS.locationClose, from: 0, to: 1 });
-    expect(sheath(9, IDS.location)).toMatchObject({ dur: CN_MS.locationOpen, from: 1, to: 0 });
-    for (const i of [5, 6, 7, 8, 10, 11, 12]) expect(sheath(i, IDS.location), String(i)).toBeUndefined();
+    expect(sheath(8, IDS.location)).toMatchObject({ start: 0, from: 1, to: AJAR });
+    expect((sheath(8, IDS.location) as { dur: number }).dur).toBeCloseTo(DOORS_MS.ajar, 6);
+    expect(sheath(9, IDS.location)).toMatchObject({ dur: DOORS_MS.open, from: AJAR, to: 0 });
+    for (const i of [5, 6, 7, 10, 11, 12]) expect(sheath(i, IDS.location), String(i)).toBeUndefined();
   });
 
   it('a secret sheathed as its turn starts, unsheathed at the end of the turn\'s last step', () => {
@@ -158,6 +160,10 @@ describe.skipIf(PACK === undefined || !existsSync(join(PACK, 'current.json')))('
     const len = (n: string): number => clips.get(n)?.length ?? 0;
     expect(len(LOCATION_CLIPS.close) * 1000).toBeCloseTo(CN_MS.locationClose, -1);
     expect((len(LOCATION_CLIPS.ajar) + len(LOCATION_CLIPS.open)) * 1000).toBeCloseTo(CN_MS.locationOpen, -1);
+    expect(len(LOCATION_CLIPS.ajar) * 1000).toBeCloseTo(DOORS_MS.ajar, -1);
+    // At rest ajar: the open pair at the start of its opening, where it sways.
+    expect(locationClipAt(get, false, AJAR)).toEqual({ clip: get(LOCATION_CLIPS.open), t: 0 });
+    expect(len(LOCATION_CLIPS.idle)).toBe(6);
     const on = (used: boolean, sheath: number, path: string): boolean => {
       const at = locationClipAt(get, used, sheath);
       return at !== null && (clipFloat(at.clip, path, 'm_Enabled', at.t) ?? 0) >= 0.5;

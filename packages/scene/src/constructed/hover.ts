@@ -8,8 +8,11 @@ export function hoverableHand(card: Obj | null | undefined): card is Obj {
   return card?.kind === 'hand' && card.side === 'L' && card.cardId !== '' && !card.key.startsWith('cn:');
 }
 
+/** `code.hand.mouseOverScale` of the client's hand, and how far up the table the card goes with it (калибровка). */
+const OVER = { scale: 1.5, up: 1.98 } as const;
+
 export function handPose(card: Obj, f = 1): Obj {
-  return { ...card, z: card.z + 1.93 * f, lift: card.lift + f, rot: card.rot * (1 - f), scale: card.scale * (1 + 0.45 * f) };
+  return { ...card, z: card.z + OVER.up * f, lift: card.lift + f, rot: card.rot * (1 - f), scale: card.scale * (1 + (OVER.scale - 1) * f) };
 }
 
 /** Hover is a display pose. It never writes to the step, changes the card's face, or enters the animation timeline. */

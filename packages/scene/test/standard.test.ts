@@ -9,7 +9,7 @@ import { parseReplay, type CnReplay, type CnStep } from '@hearthpulse/hpr';
 import { describe, expect, it } from 'vitest';
 import { sceneAt, type Timeline } from '../src/choreo.ts';
 import { costTone } from '../src/constructed/cost-gem.ts';
-import { deckState, cardTextRuns, manaCenter, liveCardText, doorPoseInto, locationDoor, planarUv, premiumOr, SECRET_BIRTH_CLIP, SECRET_SHEATH_CLIPS, secretBirthInto, secretSheathInto, SHEATH_CLIPS, STD_CLIP_INSTANCES, type DoorPose } from '../src/constructed/actors.ts';
+import { deckState, cardTextRuns, liveCardText, doorPoseInto, locationDoor, planarUv, premiumOr, SECRET_BIRTH_CLIP, SECRET_SHEATH_CLIPS, secretBirthInto, secretSheathInto, SHEATH_CLIPS, STD_CLIP_INSTANCES, type DoorPose } from '../src/constructed/actors.ts';
 import { choreographConstructed, CN_MS, FATIGUE_HIT } from '../src/constructed/choreo.ts';
 import type { Clip } from '../src/screens/clips.ts';
 import { makeMaterial, MASK_UV2_WORLD, type MatDef, type TexRef } from '../src/render/materials.ts';
@@ -158,16 +158,6 @@ describe('a Constructed game on P2l\'s table', () => {
     expect(scenes.contexts[3]?.fatigue).toBeUndefined();
   });
 
-  it('centres both halves of a mana lock even with an offset pivot', () => {
-    const matrix = new THREE.Matrix4().makeTranslation(0, 0, -0.56);
-    const parts = [-0.1, 0.1].map(x => ({
-      matrix, geometry: new THREE.BoxGeometry(0.2, 0.1, 0.4).translate(x, 0, 0.2),
-    }));
-    expect(manaCenter(parts)?.z).toBeCloseTo(-0.36);
-    expect(manaCenter(parts)?.x).toBeCloseTo(0);
-    expect(manaCenter([])).toBeNull();
-  });
-
   it('separates temporary, spent, locked and next-turn crystals on both sides after rewind', () => {
     const player = { deck: 0, mana: 0, used: 0, locked: 0, owed: 0, spell: null };
     // A recorded Shaman turn starts at 2/4, then spends both remaining crystals on a hero power.
@@ -238,7 +228,7 @@ describe('a Constructed game on P2l\'s table', () => {
     expect(hand.length).toBeGreaterThan(0);
     for (const o of hand) expect(readLook(o.look).type).not.toBe('');
     expect(cardLook({ cardId: 'EX1_116', type: 'MINION', cost: 2 }, look.card('EX1_116'))).toBe('MINION|NEUTRAL|LEGENDARY|2|1');
-    expect(readLook('MINION|NEUTRAL|LEGENDARY|2|1')).toEqual({ type: 'MINION', cardClass: 'NEUTRAL', rarity: 'LEGENDARY', cost: 2, elite: true, baseCost: null, live: { power: 0, double: 0, heal: 0, script: 0 } });
+    expect(readLook('MINION|NEUTRAL|LEGENDARY|2|1')).toEqual({ type: 'MINION', cardClass: 'NEUTRAL', second: '', rarity: 'LEGENDARY', cost: 2, elite: true, baseCost: null, live: { power: 0, double: 0, heal: 0, script: 0 } });
     expect(handTemplate('LOCATION', true)).toBe('std:hand:location:premium');
     expect(handTemplate('HERO_POWER', false)).toBeNull();
   });
@@ -337,7 +327,7 @@ describe('the standard game\'s pieces', () => {
     expect(locationDoor('Portrait_mesh')).toBeNull();
   });
 
-  it('a used location cools down until its side\'s next turn', () => {
+  it('a used location is shut until its side\'s next turn, ajar in it and ready for the one after', () => {
     const players = { L: { deck: 20 }, O: { deck: 20 } };
     const step = (kind: string, extra: object): CnStep => ({ frame: { kind, players, cards: [], playerTurn: 3, ...extra }, changes: [] }) as unknown as CnStep;
     const steps = [
@@ -346,9 +336,12 @@ describe('the standard game\'s pieces', () => {
       step('Use', { by: 'L', actor: { id: 41, side: 'L', type: 'MINION' } }),
       step('TurnStart', { active: 'O' }),
       step('TurnStart', { active: 'L' }),
+      step('TurnStart', { active: 'O' }),
+      step('TurnStart', { active: 'L' }),
     ];
-    const cooling = constructedContexts(steps, undefined, look).map(c => [...(c.cooling ?? [])]);
-    expect(cooling).toEqual([[], [40], [40], [40], []]);
+    const contexts = constructedContexts(steps, undefined, look);
+    expect(contexts.map(c => [...(c.cooling ?? [])])).toEqual([[], [40], [40], [40], [40], [40], []]);
+    expect(contexts.map(c => [...(c.ajar ?? [])])).toEqual([[], [], [], [], [40], [40], []]);
     expect(constructedContexts(steps).every(c => c.cooling === undefined)).toBe(true);
   });
 

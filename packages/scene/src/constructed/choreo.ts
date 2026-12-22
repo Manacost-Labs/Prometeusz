@@ -14,6 +14,7 @@ import { newCrystals } from './crystals.ts';
 import { fatigueChange, fatigueLoss, fatigueStrikes, type Fatigue } from './fatigue.ts';
 import { MANA_BIRTH } from '../fx/constructed.ts';
 import { draws, enter, equip, leave, play } from './moves.ts';
+import { objectChanges } from './objects.ts';
 import { STD_KEYS } from './standard.ts';
 import { animateSpellEffect } from './play-effects.ts';
 import { CN_MS } from './times.ts';
@@ -381,7 +382,9 @@ export function choreographConstructed(prev: SceneState, step: CnStep, next: Sce
   for (const p of ['board', 'phase', 'crater'] as const) if (prev[p] !== next[p]) b.add('', p, 0, 0, prev[p], next[p], 'step', 'board');
   for (const p of ['gold', 'maxGold'] as const) if (prev[p] !== next[p]) b.add('', p, quiet ? 0 : at, 0, prev[p], next[p], 'step', 'stat');
 
-  const settled = settle(b, Math.max(own, afterDraw, knocked));
+  const least = Math.max(own, afterDraw, knocked);
+  objectChanges(b, step, strikesOf(step, next), least);
+  const settled = settle(b, least);
   // The arrow, from the card on the table (as it lands) or the hero who played it.
   const aim = impact === null ? null : aimOf(frame, prev, next, landed ?? 0, impact);
   return { kind, prev, next, tracks: settled.tracks, impact, duration: settled.duration, carry: settled.carry, ...(aim && { aim }) };

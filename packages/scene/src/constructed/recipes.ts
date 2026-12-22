@@ -57,13 +57,19 @@ export const LOCATION_FRAME = '/Card_InPlay_Ally/Location_InPlay';
 /** What the prefab hides and those clips show: both pairs of doors and the shadow of the ajar ones. */
 const LOCATION_SHOWN: ReadonlySet<string> = new Set([
   'SL_DoorOpen_Location_InPlay_Mesh', 'SR_DoorOpen_Location_InPlay_Mesh', 'SL_DoorClosed_Location_InPlay_Mesh',
-  'SR_DoorClosed_Location_InPlay_Mesh', 'Ajar_DropShadow_Mesh',
+  'SR_DoorClosed_Location_InPlay_Mesh', 'Ajar_DropShadow_Mesh', 'Unique_Ally_Dragon',
 ]);
 /** A new secret's flash and rune (`StdSecretActor`): the quads its FSM's Birth shows. */
 const SECRET_BIRTH_QUADS = ['FX_Flash_Quad', 'FX_Rune_Quad'] as const;
 
 /** What the hand prefab hides and the code shows by the card: the legendary dragon, the race plates. */
-const HAND_SHOWN: ReadonlySet<string> = new Set(['Unique_Ally_Dragon', 'RacePlate_mesh', 'Multi_RacePlate_mesh']);
+const HAND_SHOWN: ReadonlySet<string> = new Set([
+  'Unique_Ally_Dragon', 'InHand_Ability_Unique_Dragon', 'InHand_Ability_Unique_Dragon_Premium', 'InHand_Ability_Unique_Dragon_shadow',
+  'Unique_Weapon_Dragon', 'HeroCard_InHand_EliteDragon', 'RacePlate_mesh', 'Multi_RacePlate_mesh',
+]);
+const ELITE = /\/(Unique_Ally_Dragon|Unique_Weapon_Dragon|InHand_Ability_Unique_Dragon(_Premium)?|HeroCard_InHand_EliteDragon( \(1\))?)(\/|$)/;
+/** A part of a card's legendary dragon (each prefab's `Actor.m_eliteObject`): the client shows it for a legendary alone. */
+export const eliteNode = (path: string): boolean => ELITE.test(path);
 /**
  * The legendary dragon of a hand card draws from the card's banner atlas: its UVs lie in the atlas's dragon cell, the
  * name banner's texture (silver on a plain card, gold on a golden one). The golden prefab lists the in-play dragon's
@@ -193,7 +199,8 @@ const HANDS = ['minion', 'spell', 'weapon', 'location', 'hero'] as const;
  * `EndTurnButton`'s grey face (`ENDTURN_WAITING`, as `screens/kit.ts` turns it): the mesh over about X and down 0.33,
  * its word then on `WaitingText`.
  */
-const WAITING: Record<string, Pose> = { 'EndTurnButton/ButtonContainer/ButtonMesh': { p: [0, -0.33, 0], r: [1, 0, 0, 0] } };
+export const WAITING = { p: [0, -0.33, 0], r: [1, 0, 0, 0] } as const;
+const WAITING_POSES: Record<string, Pose> = { 'EndTurnButton/ButtonContainer/ButtonMesh': { p: [...WAITING.p], r: [...WAITING.r] } };
 
 /** The templates of the standard game, by name. */
 export function stdRecipes(h: Helpers): Record<StdTemplate, Recipe> {
@@ -214,7 +221,10 @@ export function stdRecipes(h: Helpers): Record<StdTemplate, Recipe> {
     // The decks wear the card back (`CardBackDeckDisplay`); the code shows one thickness by the count (`ZoneDeck`).
     const list = h.parts(b, wearing(l, backMaterial(s)), { keepRoot: true, all: true, under: `/Zone_${side}_Deck/DeckStates/` })
       .map((p) => ({ ...p, matrix: back.clone().multiply(p.matrix) }));
-    return list.length > 0 ? { parts: list, anchors: {} } : null;
+    // The glow of an empty deck's slot (`Fatigue_DeckGlow`, dark in the prefab: `StdDeckActor` lights it).
+    const glow = h.parts(b, l, { keepRoot: true, all: true, under: `/Zone_${side}_Deck/Fatigue_DeckGlow/` })
+      .map((p) => ({ ...p, matrix: back.clone().multiply(p.matrix) }));
+    return list.length > 0 ? { parts: [...list, ...glow], anchors: {} } : null;
   };
   const secret = (cls: (typeof SECRETS)[number]): Recipe => actor(`std.secret.${cls}`, (a, _s, l) => {
     // Its mesh is off in the prefab; its FSM's Birth shows it with the sheath (P2l smoke).
@@ -274,7 +284,7 @@ export function stdRecipes(h: Helpers): Record<StdTemplate, Recipe> {
     // A golden hero power (PREMIUM): the premium prefab with its gold frame (P4t; a pack before it draws the plain one).
     'std:heroPower:premium': plain('std.hero.power.premium', { golden: true }),
     'std:weapon': plain('std.weapon'),
-    'std:weapon:premium': plain('std.weapon.premium', { golden: true }),
+    'std:weapon:premium': plain('std.weapon.premium', { golden: true, show: new Set(['Unique_Weapon_Dragon']) }),
     'std:location': location('std.location', false),
     'std:location:premium': location('std.location.premium', true),
     'std:quest': plain('std.quest', { show: new Set(['Mesh']) }),
@@ -284,7 +294,10 @@ export function stdRecipes(h: Helpers): Record<StdTemplate, Recipe> {
     })),
     // One crystal: the gem and its shadow, not the glow of a proposed payment.
     'std:mana': plain('std.mana', { skip: ['Proposed_Quad'] }),
-    'std:manaLock': plain('std.mana.lock', { skip: ['FX_ManaEchoQuad'] }),
+    // The lock with its echo, on the crystal's own place (both prefabs were saved on the first crystal).
+    'std:manaLock': actor('std.mana.lock', (a, _s, l) => ({
+      parts: h.parts(a, l), anchors: {}, rig: { transforms: a.transforms, poses: { Resource_Lock: { p: [0, 0, 0] } } },
+    })),
     'std:hidden': actor('std.card.hidden', (a, s, l) => {
       const node = cardMesh(a);
       const back = backMaterial(s);
@@ -300,15 +313,15 @@ export function stdRecipes(h: Helpers): Record<StdTemplate, Recipe> {
     // The end screens stand where their prefab puts them (the root at the origin, `TwoScoop` over the table's middle).
     'std:victory': actor('std.victory', (a, _s, l) => ({ parts: h.parts(a, l, { keepRoot: true }), anchors: worldAnchors(h, a, { HeroBone: '/HeroBone', Text: '/VictoryText' }) })),
     'std:defeat': actor('std.defeat', (a, _s, l) => ({ parts: h.parts(a, l, { keepRoot: true }), anchors: worldAnchors(h, a, { HeroBone: '/HeroBone', Text: '/DefeatText' }) })),
-    // Both faces of the end turn button: ours as the prefab has it (END TURN), the other turned over (`waiting|` parts).
-    'std:endTurn': actor('end.turn.button', (a, _s, l) => {
-      const mine = rootless(h, a, h.parts(a, l, { keepRoot: true }));
-      const theirs = rootless(h, a, h.parts(a, l, { keepRoot: true, poses: WAITING })).map((p) => ({ ...p, name: `waiting|${p.name}` }));
-      return {
-        parts: [...mine, ...theirs],
-        anchors: { ...rootlessAnchors(h, a, { Mine: '/MyTurnText' }), ...rootlessAnchors(h, a, { Theirs: '/WaitingText' }, WAITING) },
-      };
-    }),
+    // The end turn button as the prefab has it (END TURN up) with its green outline, and its words, each on its own face
+    // (`EndTurnButton` of `button.ts` turns it over).
+    'std:endTurn': actor('end.turn.button', (a, _s, l) => ({
+      parts: rootless(h, a, h.parts(a, l, { keepRoot: true, show: new Set(['GreenHighlightPlane']) })),
+      anchors: {
+        ...rootlessAnchors(h, a, { Frame: '/ButtonContainer', Mine: '/MyTurnText' }),
+        ...rootlessAnchors(h, a, { Theirs: '/WaitingText' }, WAITING_POSES),
+      },
+    })),
     // The mulligan's banner (`BannerMulligan` of `Mulligan_Banner_Choose`) with its two lines.
     'std:banner': screen('choice.banner', { under: '/BannerMulligan' }, { Title: '/BannerMulligan/HeadlineText', Caption: '/BannerMulligan/CaptionText' }),
   };

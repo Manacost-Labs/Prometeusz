@@ -25,6 +25,7 @@ export interface StdCardInfo {
   cost?: number;
   /** A minion's Spell Damage: added to a spell's `$N` in a file without the players' spell tags. */
   spellDamage?: number;
+  /** Its class, or the two a card of two classes has, `MAGE+HUNTER`: the left half of its frame first. */
   cardClass?: string;
   rarity?: string;
   mechanics?: readonly string[];
@@ -54,11 +55,13 @@ export interface CnContext {
   /** Our hero as last seen (the end screen's, after it died). */
   ourHero?: string | undefined;
   /**
-   * The locations cooling down (replay ids): used (a `Use` step) since their side's turn started. The game's rule: a
-   * location used goes on cooldown until its side's next turn. A file with `playDetails` says it itself
-   * (LOCATION_ACTION_COOLDOWN, `locks.ts`).
+   * The locations cooling down (replay ids), and those of them whose doors stand ajar: a file with `playDetails` says it
+   * itself (LOCATION_ACTION_COOLDOWN), else the game's rule from the `Use` steps (`locks.ts`).
    */
   cooling?: ReadonlySet<number> | undefined;
+  ajar?: ReadonlySet<number> | undefined;
+  /** Our turn with nothing left to do: the end turn button is green (`idle.ts`). */
+  idle?: boolean | undefined;
   /** The face-up secrets in their sheath by the file's tags (`locks.ts`); undefined in a file without `playDetails`. */
   sheathed?: ReadonlySet<number> | undefined;
 }
