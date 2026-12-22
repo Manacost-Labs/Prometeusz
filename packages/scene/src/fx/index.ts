@@ -549,7 +549,7 @@ async function loadNodes(
         if (d.variants?.hand?.ops) rigs.set(k + '#hand', merge(d.variants.hand.ops));
         continue;
       }
-      const rig = new NodeRig({ ...d, nodes }, clips, leadOps(ops, LEAD[k]), !battlegrounds && CN_MESH_EFFECTS.has(k));
+      const rig = new NodeRig({ ...d, nodes }, clips, leadOps(ops, LEAD[k]), true);
       rig.rtt = rtt;
       for (const [name, s] of Object.entries(HELD[k] ?? {})) rig.hold(name, s);
       rigs.set(k, rig);
