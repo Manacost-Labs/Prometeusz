@@ -5,6 +5,7 @@ export const summary = { mode: 'Ranked', format: 'FT_STANDARD', gameType: 'GT_RA
 const MINION = 'CORE_CS2_033 MINION ATK=3 COST=4 HEALTH=6';
 const LARGE = 'CORE_CS2_222 MINION ATK=6 COST=7 HEALTH=6';
 const MEGA = 'NEW1_030 MINION ATK=12 COST=10 HEALTH=12';
+const TRIGGERS = 'CORE_BRM_006 MINION ATK=2 COST=3 HEALTH=4';
 const THEIRS = 'CORE_CS2_231 MINION ATK=1 COST=0 HEALTH=5';
 
 export const events = [
@@ -12,6 +13,8 @@ export const events = [
   'E 1 L PLAY 0 HERO_08 HERO HEALTH=30', 'E 2 L PLAY 0 HERO_08bp HERO_POWER COST=2',
   'E 3 O PLAY 0 HERO_08 HERO HEALTH=30', 'E 4 O PLAY 0 HERO_08bp HERO_POWER COST=2',
   `E 10 L PLAY 1 ${MINION}`, `E 11 L PLAY 2 ${LARGE}`, `E 12 L PLAY 3 ${MEGA}`, `E 40 O PLAY 1 ${THEIRS}`,
+  // Two that trigger, one of them silenced: the bolt under the first alone.
+  `E 41 O PLAY 2 ${TRIGGERS}`, `E 42 O PLAY 3 ${TRIGGERS} SILENCED=1`,
   'E 43 O SECRET 1 - -',
   'D L 12', 'D O 12', 'S MAIN_READY', 'V L RESOURCES 7', 'V O RESOURCES 7',
   // 1: our hero power sets their secret off. 2-4: minions of 3, 6 and 12 strike their hero: the last throws the others up.
