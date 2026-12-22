@@ -102,6 +102,11 @@ export const CN_MS = {
   secretSheathOn: 500,
   secretSheathOff: 333,
   /**
+   * A secret that goes off (`std.secret.banner.*`): its spell waits `Secret_ShakeTime` (0.5 s) before the banner opens. What
+   * the secret does lands no sooner. Ждёт записи: how long the client's code holds the effect back.
+   */
+  secretShake: 500,
+  /**
    * A quest's progress rising (`QuestController`, fsm.json `actor:std.quest`): the Action state `ScaleUp` switches
    * `Quest_Progress_Text` on with the new "x/y" and grows it to 1.2 in 0.25 s (iTween easeOutQuad); `ScaledUp` waits
    * `m_ProgressUpdateDelay` (1 s), then `ScaleDown` (State 2) shrinks it to 0 in 0.5 s (easeInCubic) and switches it off.

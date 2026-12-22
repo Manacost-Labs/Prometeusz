@@ -339,32 +339,6 @@ export class ArmorShield {
   }
 }
 
-/** The light over a leaderboard tile that comes (`SpawnFX/Glow_plane`), as its clip switches and dims it; built when first lit. */
-export class TileGlow {
-  private readonly host: Host;
-  private group: THREE.Group | null = null;
-
-  constructor(host: Host) {
-    this.host = host;
-    if (host.probe) this.parts();
-  }
-
-  private parts(): THREE.Group {
-    return (this.group ??= this.host.build('leaderGlow', this.host.fx));
-  }
-
-  draw(o: Obj): void {
-    const clip = this.host.clip(DETAIL_CLIPS.tileGlow);
-    const on = o.revealTurn < 1 && clip !== undefined && shared.simple.value <= 0.5;
-    if (this.group && !this.host.probe) this.group.visible = on;
-    if (!on) return;
-    const group = this.parts();
-    clipFloats(clip, played(o.revealTurn, DETAIL_MS.reveal.on), (_path, attr, value) => {
-      for (const m of group.children) setFloat(m, attr, value);
-    });
-  }
-}
-
 const MOVE = new THREE.Matrix4();
 const SHAKE = new THREE.Matrix4();
 const COLOURS = new WeakMap<Clip, Clip['curves']>();

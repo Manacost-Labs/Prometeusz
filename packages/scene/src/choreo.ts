@@ -10,7 +10,7 @@ import type { Jolt } from './render/shake.ts';
 import { choreoScreens } from './screens/choreo.ts';
 import { KEYS, roleOf } from './screens/objects.ts';
 import { SCREEN_MS } from './screens/timings.ts';
-import { restorePowers, revealTile, ringBadge } from './tavern-tails.ts';
+import { restorePowers, ringBadge, showTile } from './tavern-tails.ts';
 import { CLIENT, endRoundLead, KIND_MS, PART, PAUSE, SPAWN_IN, SPAWN_IN_TURN, TRIPLE, VIDEO } from './timings.ts';
 
 // A step's animation is a set of tracks over the still scenes before and after it (design.md §П1, AC10, AC11):
@@ -965,8 +965,7 @@ export function choreograph(prev: SceneState, step: BgStep, next: SceneState, ct
   }
   for (const o of Object.values(next.objects)) {
     if (o.key in prev.objects || b.has(o.key, 'alpha')) continue;
-    // A leaderboard tile is revealed whole (`actor:leaderboard.tile`: its root hidden until Reveal).
-    if (o.kind === 'leader') revealTile(b, o.key, times.enter);
+    if (o.kind === 'leader') showTile(b, o.key, times.enter);
     else b.enter(o.key, times.enter, PART.appear, 0, 'appear');
   }
   for (const p of ['board', 'phase', 'gold', 'maxGold', 'tier', 'place', 'glow'] as const) {

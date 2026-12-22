@@ -32,15 +32,15 @@ const LOOKS: readonly Look[] = [
   { turn: 'armorTurn', kinds: ['hero'], fields: ['armor'], on: (o) => o.armor > 0, ms: DETAIL_MS.armor },
 ];
 
-/** The turns `tavern-tails.ts` starts by itself. */
-const TAILS: readonly Turn[] = ['tierTurn', 'revealTurn'];
+/** The turn `tavern-tails.ts` starts by itself. */
+const TAILS: readonly Turn[] = ['tierTurn'];
 const TURNS: ReadonlySet<string> = new Set([...LOOKS.map((l) => l.turn), ...TAILS]);
 
 /** What goes on in the next step wherever it is played on, a tavern's too: a look's change or a battlecry's glow. */
 export const isLook = (tr: Track): boolean => TURNS.has(tr.prop) || tr.prop === 'battlecry';
 
 /** The longest a change plays, ms: how far back a step can have one to go on with. */
-export const LOOK_MAX = Math.max(...LOOKS.flatMap((l) => [l.ms.on, l.ms.off]), DETAIL_MS.battlecry.off, DETAIL_MS.badge.on, DETAIL_MS.reveal.on);
+export const LOOK_MAX = Math.max(...LOOKS.flatMap((l) => [l.ms.on, l.ms.off]), DETAIL_MS.battlecry.off, DETAIL_MS.badge.on);
 
 /** They do not lengthen their step (`settle`). */
 const LANE: Lane = 'look';
