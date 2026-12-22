@@ -1,7 +1,7 @@
 import type { BgCard, BgFrame, BgHeroSlot, BgPrices, BgSigil, BgStep, DuosSide } from '@hearthpulse/hpr';
 import { teamTiles, type Team } from './duo-teams.ts';
 import {
-  BUTTONS, FRIENDLY_HERO, FRIENDLY_PLAY, HAND, LEADERBOARD, OPPOSING_HERO,
+  BUTTONS, DUO_PORTAL, FRIENDLY_HERO, FRIENDLY_PLAY, HAND, LEADERBOARD, OPPOSING_HERO,
   OPPOSING_PLAY, extraZones, handPlace, leaderPlace, powerZone, slotPosition, type Vec3, type Zone,
 } from './layout.ts';
 import { DETAILS_AT_REST, type Obj, type ObjKind, type SceneState, type Tone } from './model.ts';
@@ -43,6 +43,8 @@ export interface FrameContext {
   teams?: readonly Team[] | null | undefined;
   /** The Duos partner's hero (the header's `partnerHeroCardId`): beside ours on the end screen; absent in an older file. */
   partnerHero?: string | undefined;
+  /** The pack has the Duos portal. */
+  portal?: boolean | undefined;
   /** Which team's minions occupy the friendly slots. Our hero, hand and trinkets always remain ours. */
   focus?: DuosSide | undefined;
   /**
@@ -441,6 +443,9 @@ export function snapshot(frame: BgFrame, ctx: FrameContext): SceneState {
   // The hero choice, the offered cards, the end screen, the combat table's corners (screens/).
   screenObjects(frame, blank, put, ctx.duos === true, cards, ctx.minionTypes, ctx.heroSlots, ctx.deity === true, ctx.sigils, ctx.visible, ctx.partnerHero);
 
+  // The Duos portal, in the tavern, where cards go through it (whether it stands in a combat too is not known).
+  if (ctx.portal && shop && !heroChoice) put({ ...blank('portal', 'portal', DUO_PORTAL.center, DUO_PORTAL.scale), cardId: ctx.partnerHero ?? '' });
+
   // Leaderboard tiles by place. In a combat its opponent's tile stands out to the right and is outlined red; in the
   // tavern the next opponent's stands out and the last one's is outlined (recording 20.5, 32.5, 47.5, 9:08; QA P4h (a)).
   // The first four places carry their icon (the crown, then 2-4), the two heroes of a combat their swords (0:14).
@@ -513,6 +518,7 @@ export function probes(prices = false): Obj[] {
     { ...blank('probe:counter', 'counter', at, 1), cardId: '', attack: 1, health: 1 },
     // A dead hero's tile: the skull (the live one above shows the bar, the crown, the swords and the glow).
     { ...blank('probe:leaderDead', 'leader', at, 1), cardId: '', used: true, rank: 2 },
+    { ...blank('probe:portal', 'portal', at, 1), cardId: '' },
     // A Duos team's tile, where the pack has it.
     { ...blank('probe:team', 'leader', at, 1), cardId: '', team: 1, armor: 1, rank: 1, opponent: true, fighting: true },
     ...screenProbes(blank, at),

@@ -75,12 +75,30 @@ E 7 L HAND 1 BGS_061 MINION ATK=3 HEALTH=1
 * Each accepted move is a single replay step. Ordinary changes still determine the cards and gold at the end of
   the step. Older files keep their step numbers. No pass is inferred from old events.
 
-The arrows in the strip and the small team badge on the right indicate direction and destination. The flight
-is a playback cue. It uses the actual hand card when one entered or left, and is skipped during a seek or with
-reduced motion. The strip stays readable in those cases. A tap or click on a known transfer pauses playback and
+The arrows in the strip and the small team badge on the right indicate direction and destination. The card goes through
+the portal (below); with a pack that has none it flies to the badge or from it, a playback cue. It is the actual hand card
+that entered or left, and is skipped during a seek or with reduced motion. The strip stays readable in those cases. A tap or click on a known transfer pauses playback and
 opens the pack's localized card, using the same golden render and live stat overlays as the hand preview where
 available. Tap again or press Escape to close. Moving to a different step or playing also closes the card.
 If a render is missing, the caption still works.
+
+### The portal
+
+`BaconFX_Duos_DeckPortal` (`spells."duo.portal"`, in packs from 2026-12-22) stands in the tavern with the partner's hero in it
+(`partnerHeroCardId`; the prefab's plasma without the field). `render/duo-portal.ts` draws it, `duos.ts` moves the card.
+
+| What | From where |
+| --- | --- |
+| Its place, `Zone_Friendly_Deck` | the zone is the client's; that the prefab keeps its own size there is a допущение (its rim fits the socket of the board) |
+| Blue at rest, green in 0.2 s, 1.1 of its size in 0.4 s (`easeOutCirc`), the cone and its motes | the FSM's states `BlueState`, `GreenState`, `VacuumOn`, `VacuumOff` |
+| A card goes in: straight to the portal's point and to scale 0, 1 s, `EaseOutQuad` | FSM `Card_Hand_Ally_PortalEnter` (253); the step is 150 ms longer for it |
+| The portal is green, with its cone, from the start of the pass until the card is in | допущение: in the client that is while the player holds the card, which the file does not say |
+| A card comes out: the wave, the flash and the motes of `ReuseFX_Generic_SpawnToHand_FromBGPortal_Super` (258) | the prefab and its clip; that they lie on the portal's face is a допущение |
+| Its flight to the hand: the way in, backwards, within the step (850 ms) | допущение: the client's code moves it |
+
+Not drawn, as the client's code turns them on and the file does not say when: the partner's health and armor by the portal, the
+price of a pass, the hourglasses, `GrowPortal` and `ShrinkPortal`. In a combat there is no portal (not checked against a
+recording).
 
 ## Board focus and seeking
 

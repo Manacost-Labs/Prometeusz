@@ -18,7 +18,7 @@ const hpr = (lines: readonly string[], head: object = summary, version = 'HPR5')
 const replay = hpr(events);
 const scenes = (r = replay): StepScenes => {
   const s = new StepScenes(r);
-  s.showTeams();
+  s.showDuos({ teams: true, portal: false });
   return s;
 };
 const tiles = (s: StepScenes, i: number): Obj[] => Object.values(s.snapshot(i).objects).filter((o) => o.kind === 'leader');

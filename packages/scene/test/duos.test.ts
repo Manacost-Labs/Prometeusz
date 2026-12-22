@@ -10,6 +10,9 @@ import { Playback } from '../src/playback.ts';
 import { StepScenes, neededTemplates } from '../src/scene.ts';
 import { endRoundLead, KIND_MS, PAUSE, VIDEO } from '../src/timings.ts';
 import { fxEvents } from '../src/fx/track.ts';
+import { DETAIL_MS } from '../src/render/details.ts';
+import { portalAt as portalLook } from '../src/render/duo-portal.ts';
+import { portalStanding } from '../src/tile-standing.ts';
 import { replayOf } from './fixtures.ts';
 
 const game = replayOf(readFileSync(new URL('../../hpr/test/fixtures/synthetic-duos.hpr', import.meta.url), 'utf8'));
@@ -142,6 +145,55 @@ describe('Duos scene', () => {
     expect(steps.snapshot(3).objects.c3).toBeUndefined();
     expect(steps.snapshot(4).objects.c7?.kind).toBe('hand');
     for (const index of [15, 16]) expect(steps.timeline(index).tracks.some(t => t.key.startsWith('c'))).toBe(false);
+  });
+
+  it('goes through the portal of a pack that has it, as the client moves a card into it', () => {
+    const steps = new StepScenes(game);
+    steps.showDuos({ teams: false, portal: true });
+    const pass = steps.timeline(3);
+    expect(pass.duration).toBe(DETAIL_MS.pass.card + PAUSE);
+    const from = pass.prev.objects.c3, portal = pass.prev.objects.portal;
+    if (!from || !portal) throw new Error('missing');
+    // Straight there and down to nothing in a second, `EaseOutQuad`: three quarters of it at half the time.
+    const mid = sceneAt(pass, 500).objects.c3;
+    expect(mid?.x).toBeCloseTo(from.x + (portal.x - from.x) * 0.75);
+    expect(mid?.z).toBeCloseTo(from.z + (portal.z - from.z) * 0.75);
+    expect(mid?.scale).toBeCloseTo(from.scale * 0.25);
+    expect(sceneAt(pass, 1001).objects.c3?.alpha ?? 0).toBe(0);
+    expect(sceneAt(pass, 700).objects.portal?.passTurn).toBeCloseTo(0.5);
+    expect(sceneAt(pass, pass.duration)).toMatchObject({ objects: { portal: { x: portal.x } } });
+    // The partner's card comes out of it, from nothing.
+    const got = steps.timeline(4);
+    const born = sceneAt(got, 1).objects.c7, card = got.next.objects.c7;
+    if (!born || !card) throw new Error('missing');
+    expect(born.scale).toBeLessThan(0.01);
+    expect(Math.abs(born.x - portal.x)).toBeLessThan(0.1);
+    expect(sceneAt(got, got.duration).objects.c7).toEqual(card);
+    const step = (i: number): string[] => {
+      const s = game.steps[i];
+      return s ? fxEvents(steps.timeline(i), s, i).map((e) => e.effect).filter((e) => e.startsWith('duo.')) : [];
+    };
+    expect([step(3), step(4), step(5)]).toEqual([['duo.portal.green', 'duo.portal.vacuum'], ['duo.hand.arrive'], []]);
+    // A move with no card known shows nothing.
+    for (const i of [15, 16]) expect([step(i), steps.timeline(i).tracks.filter((t) => t.prop === 'passTurn')]).toEqual([[], []]);
+    // It is green while the card goes in, blue at rest and after a seek.
+    expect(portalLook(0.5, 1).green).toBe(1);
+    expect(portalLook(0.4, 1).scale).toBeCloseTo(1.1);
+    expect(portalLook(1.4, 1)).toEqual({ green: 0, scale: 1 });
+    expect(steps.snapshot(3).objects.portal?.passTurn).toBe(1);
+  });
+
+  it('has its portal in the tavern alone, with the motes round it but while a card goes in, and none without the pack’s', () => {
+    const steps = new StepScenes(game);
+    expect(steps.snapshot(3).objects.portal).toBeUndefined();
+    steps.showDuos({ teams: false, portal: true });
+    const motes = portalStanding(game.steps, steps.contexts);
+    game.steps.forEach(({ frame }, i) => {
+      const there = steps.snapshot(i).objects.portal !== undefined;
+      expect([i, there]).toEqual([i, frame.phase === 'Shop' && frame.choice?.kind !== 'HERO']);
+      expect([i, motes.some((m) => m.from <= i && (m.to === null || m.to > i))]).toEqual([i, there && frame.kind !== 'Pass']);
+    });
+    expect(neededTemplates(game)).toContain('duoPortal');
   });
 
   it('receives an already golden card without a second triple animation', () => {

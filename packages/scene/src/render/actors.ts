@@ -17,6 +17,7 @@ import type { Clip } from '../screens/clips.ts';
 import { armorShift, overrideShift, type SecScene } from './section.ts';
 import { faceUp, lightCoins, PRICE_NODE, PRICE_TEMPLATES } from './price.ts';
 import { ArmorShield, flipInto, MinionDetails, TileGlow, type Host } from './changes.ts';
+import { DuoPortal } from './duo-portal.ts';
 import { BadgeSwing } from './tier-badge.ts';
 import { played, DETAIL_MS } from './details.ts';
 import { DEITY_FLIP } from '../screens/timings.ts';
@@ -1455,6 +1456,21 @@ void main(){ vec2 p = abs(vUv - 0.5) * size; float r = length(max(p - (size * 0.
   vec2 q = p - (size * 0.5 - 0.2125); float a = (1.0 - smoothstep(0.0, 1.0, r)) * step(0.0001, max(q.x, q.y));
   gl_FragColor = vec4(color * a * uFade, 1.0); }`;
 
+/** The Duos portal with the partner's hero in it. */
+class PortalActor extends Actor {
+  private readonly portal: DuoPortal | null;
+
+  constructor(ctx: ActorContext) {
+    super('portal', ctx);
+    const root = this.template('duoPortal')?.anchors.root;
+    this.portal = root ? new DuoPortal(this.build('duoPortal'), root) : null;
+  }
+
+  protected update(o: Obj): void {
+    this.portal?.draw(o, o.cardId ? this.ctx.art(o.cardId) : null, this.ctx.probe === true);
+  }
+}
+
 /** An in-play trinket: the client's trinket medallion (`Battlegrounds_InPlay_Trinket` ring) with the card's portrait. */
 class TrinketActor extends Actor {
   private readonly portraits: SceneMaterial[] = [];
@@ -1667,6 +1683,8 @@ export function createActor(kind: ObjKind, ctx: ActorContext, team: Obj['team'] 
     // The client's actors (P2d) when the pack has them, else the flat stand-ins.
     case 'spell':
       return ctx.kit.templates.bobSpell ? new SpellTokenActor(ctx) : new FlatActor(kind, ctx);
+    case 'portal':
+      return new PortalActor(ctx);
     case 'trinket':
       return ctx.kit.templates.trinket ? new TrinketActor(ctx) : new FlatActor(kind, ctx);
     case 'leader':

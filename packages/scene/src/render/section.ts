@@ -9,6 +9,7 @@ import { inPack } from '../pack.ts';
 import { meshGeometry } from './buffers.ts';
 import type { MatDef, TexRef } from './materials.ts';
 import { ARMOR_CLOSED, cornerPaths, screenKit } from '../screens/kit.ts';
+import { COMMON_FX } from './commonfx.ts';
 import { detailRecipes } from './details.ts';
 import { priceRecipes } from './price.ts';
 import type { Skin } from '../constructed/live-board.ts';
@@ -492,6 +493,22 @@ const RECIPES: Record<Exclude<TemplateName, 'screens'>, (s: SecScene, loaded: Lo
     return {
       parts: list.map((p) => (/\/PlayerCard \d\/RootObject\/Mesh$/.test(p.name) ? { ...p, portrait: 0 } : p)),
       anchors: anchors(a, { Rank2Text: 'Bacon_Rank2/UberText' }),
+    };
+  },
+  // The Duos portal, without what the client's code turns on (the partner's health, the price of a pass, the hourglasses). The
+  // cone is off until a card is over it. `(Multiple UVs)` is the same program with a channel of UVs for each texture, drawn here
+  // by the one: the ripple over the picture lies a little otherwise (допущение).
+  duoPortal: (s, l) => {
+    const a = s.spells['duo.portal'];
+    if (!a) return null;
+    const list = parts(a, l, { show: new Set(['Mesh_IntakeCone']) }).filter((p) => p.name.includes('_DeckPortal/Root/'));
+    const root = hierarchy(a, false)[a.transforms.findIndex((x) => x.path.endsWith('_DeckPortal/Root'))];
+    if (list.length === 0 || !root) return null;
+    const [p, q] = [new THREE.Vector3(), new THREE.Quaternion()];
+    root.decompose(p, q, new THREE.Vector3());
+    return {
+      parts: list.map((x) => ({ ...x, mats: x.mats.map((m) => (m.shader.startsWith(COMMON_FX) ? { ...m, shader: COMMON_FX } : m)) })),
+      anchors: { root: new THREE.Matrix4().compose(p, q, new THREE.Vector3(1, 1, 1)) },
     };
   },
   // `BaconTechLevelRibbon` around the center of its shield, without the "Tavern Tier" banner (off in the prefab).

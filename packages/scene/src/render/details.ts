@@ -40,6 +40,8 @@ export const DETAIL_MS = {
   badge: { on: 3250, off: 0 },
   /** `Bacon_TilePlayer_Spawn_glow`. */
   reveal: { on: 1900, off: 0 },
+  /** `spell:duo.portal`: green while the card goes in (`Card_Hand_Ally_PortalEnter`, 1 s), then back to blue (`scaleTime`). */
+  pass: { on: 1400, off: 0, card: 1000 },
   /** `spell:std.battlecry`: `battlecry` itself, 0.08 to 1 (`inQuad`) and, at the cry, 1 to 0 (`outQuad`). */
   battlecry: { on: 100, off: 500 },
 } as const;

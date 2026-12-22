@@ -2,7 +2,7 @@
 // keeps an instance per playing event and draws the frame of the playing step (track.ts) through the particle world.
 // The scene connects it in one place each: loading (`loadFx`), the view's graph and warm-up, the frame (`draw`).
 import * as THREE from 'three';
-import { sigilsOf, type BgReplay, type BgStep } from '@hearthpulse/hpr';
+import { isDuos, sigilsOf, type BgReplay, type BgStep } from '@hearthpulse/hpr';
 import type { Strike, Timeline } from '../choreo.ts';
 import { fetchBuffer, fetchJson } from '../fetch.ts';
 import type { SceneState } from '../model.ts';
@@ -47,6 +47,9 @@ export function particlesUrl(manifest: unknown, base: string): string | null {
   const file = manifest.scene.particles.file;
   return typeof file === 'string' && file !== '' ? inPack(file, base) : null;
 }
+
+/** The Duos portal's effects: at rest, green, drawing a card in, giving one out. */
+const PORTAL_FX = ['duo.portal', 'duo.portal.green', 'duo.portal.vacuum', 'duo.hand.arrive'] as const;
 
 /**
  * Effects a replay can play, from its steps alone (no snapshots): the table the downloads follow, as `templatesOf`
@@ -100,6 +103,8 @@ export function neededEffects(replay: BgReplay): Set<string> {
     // The hero choice's banner and its haze.
     if (f.choice?.kind === 'HERO') want.add('hero.choice.banner.motes');
   });
+  // The Duos portal (`duos.ts`): the motes over it, a card going in and one coming out.
+  if (isDuos(replay)) for (const k of PORTAL_FX) want.add(k);
   // The Deity's sigil: a flash at each of its triggers (P1c, P2k).
   if (sigilsOf(replay.steps).some((list) => list.length > 0)) want.add('hero.deity.action');
   return want;
@@ -472,7 +477,7 @@ export async function loadFx(
  * into the same debris as `hero.death`, on its own crater; its cracks and debris take `hero.death`'s calibrations.
  */
 const MESH_EFFECTS: ReadonlySet<string> = new Set(['hero.death', 'std.hero.win', 'coins.sell', 'coins.buy', 'freeze', 'triple.merge', 'triple.spawn',
-  'hand.summon.tier', 'hand.summon.out.tier', 'windfury.burst']);
+  'hand.summon.tier', 'hand.summon.out.tier', 'windfury.burst', 'duo.hand.arrive']);
 /**
  * Nodes the recording shows past their data's hiding (s): a knocked-out hero's cracks still lie over its portrait's
  * first two frames in pieces (880.233-880.25: the white lines over the breaking portrait, gone in 880.267; QA P4l

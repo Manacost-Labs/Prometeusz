@@ -28,6 +28,8 @@ export const OPPOSING_PLAY: Zone = { center: [-7.83, -0.0476, -3.3372], scale: 0
 /** World slot width: collider width 12 x scale 0.92 / 7 slots. */
 export const SLOT_W = (12 * 0.92) / PLAY_SLOTS;
 
+/** `Zone_Friendly_Deck`: the Duos portal stands in the place of the deck (docs/assets.md); its size there is its prefab's (допущение). */
+export const DUO_PORTAL: Zone = { center: [-0.3915, -0.5539, -6.0364], scale: 1 };
 export const FRIENDLY_HERO: Zone = { center: [-7.7726, 0.0056, -8.054], scale: 1.134 };
 /** Bob in the tavern, the opponent's hero in combat. */
 export const OPPOSING_HERO: Zone = { center: [-7.7513, 0.04, -0.9255], scale: 1.15 };

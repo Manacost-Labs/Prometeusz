@@ -18,6 +18,7 @@ const FOOTPRINT: Readonly<Record<ObjKind, readonly [number, number, number?]>> =
   choice: [2.0, 3.03],
   trinket: [1.65, 1.65],
   leader: [0.87, 0.87],
+  portal: [0, 0],
   weapon: [1.3, 1.3],
   counter: [0.8, 0.8],
   // An offered hero's portrait (screens without a card id are never under the cursor).

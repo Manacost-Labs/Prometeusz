@@ -53,7 +53,7 @@ import { PART } from './timings.ts';
 import { PALETTE } from './palette.ts';
 import { teamsOf } from './duo-teams.ts';
 import { StandingFx } from './fx/standing.ts';
-import { tileEffects, tileStanding } from './tile-standing.ts';
+import { portalStanding, tileEffects, tileStanding } from './tile-standing.ts';
 import { finishersUrl, loadFinishers } from './fx/finishers.ts';
 import { fetchParticles, fxEvents, loadFx, neededEffects, particlesUrl, type SceneFx } from './fx/index.ts';
 import { isSecretBanner, SECRET_WORDS } from './fx/secret-words.ts';
@@ -288,11 +288,18 @@ export class StepScenes implements SceneSteps {
     return this.replay.steps.length;
   }
 
-  /** The Duos leaderboard by teams from here on, when the file tells who plays with whom; the pack has their tile. */
-  showTeams(): void {
-    const teams = this.duos && teamsOf(this.replay.steps, this.replay.header.summary?.partnerHeroCardId);
-    if (!teams) return;
-    for (const ctx of this.contexts) ctx.teams = teams;
+  /**
+   * What only a newer pack draws of a Duos game, from here on: the leaderboard by teams, when the file tells who plays with
+   * whom, and the portal to the partner's table.
+   */
+  showDuos({ teams, portal }: { teams: boolean; portal: boolean }): void {
+    if (!this.duos) return;
+    const known = teams ? teamsOf(this.replay.steps, this.replay.header.summary?.partnerHeroCardId) : null;
+    if (!known && !portal) return;
+    for (const ctx of this.contexts) {
+      ctx.teams = known;
+      ctx.portal = portal;
+    }
     this.snaps.clear();
     this.timelines.clear();
     this.durations.clear();
@@ -450,6 +457,7 @@ export function neededTemplates(replay: AnyReplay, std?: StdLook): Set<TemplateN
       if (o.kind === 'hero') want.add('heroSplat').add('splat');
     }
   };
+  if (duos) want.add('duoPortal');
   if (duos && teamsOf(replay.steps, replay.header.summary?.partnerHeroCardId)) want.add('leaderTeam').add('teamGlow');
   replay.steps.forEach(({ frame }, i) => {
     const ctx = contexts[i] as FrameContext;
@@ -1238,7 +1246,7 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
       book = standardBook(standard, ids);
     }
     steps = sceneSteps(o.replay, book, std);
-    if (steps instanceof StepScenes && kit.templates.leaderTeam) steps.showTeams();
+    if (steps instanceof StepScenes) steps.showDuos({ teams: kit.templates.leaderTeam !== undefined, portal: kit.templates.duoPortal !== undefined });
     // The view registered the board earlier. Ask for its pictures while the particles come.
     if (steps.count > 0) void fixed.load(keysOf([boardGroup(steps.snapshot(0).board)]));
     // On P2l's table its own actors are warmed up, with the minions and the screens of a Discover.
@@ -1254,7 +1262,7 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
     if (!o.reducedMotion || !view.prepare) probe();
     const stand = (effects: SceneFx): void => {
       if (std && isConstructed(o.replay)) effects.standing = new StandingFx(standingFx(o.replay, std), effects.defs);
-      else if (steps instanceof StepScenes) effects.standing = new StandingFx(tileStanding(steps.replay.steps, steps.contexts), effects.defs);
+      else if (steps instanceof StepScenes) effects.standing = new StandingFx([...tileStanding(steps.replay.steps, steps.contexts), ...portalStanding(steps.replay.steps, steps.contexts)], effects.defs);
     };
     // The minions' hops under a heavy blow; without them (an older pack) they shake in place.
     if (!o.reducedMotion && view.hops && [...wantedFx].some((effect) => effect in HOPS)) {

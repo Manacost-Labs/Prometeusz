@@ -5,6 +5,7 @@
 // of the steps before at `t + their durations − start` (`playingAt`). A still step (pause, a step by button, seeking,
 // reduced motion) has no particles: the end of a step stays its snapshot.
 import type { BgStep } from '@hearthpulse/hpr';
+import { DETAIL_MS } from '../render/details.ts';
 import { boardTurnAt, sceneAt, type Timeline } from '../choreo.ts';
 import { OPPOSING_PLAY } from '../layout.ts';
 import { roundSurvivors } from '../duos.ts';
@@ -281,6 +282,12 @@ export function fxEvents(tl: Timeline, step: BgStep, index: number, times: FxTim
   return list;
 }
 
+/**
+ * From the portal to the wave of a card that comes out of it: the client's code places the wave; ours lies on the portal's face,
+ * `Root` on `Root` (both lean alike; допущение).
+ */
+const ARRIVE = [-0.094, -0.816, -0.075] as const;
+
 function build(tl: Timeline, step: BgStep, index: number, times: FxTimes): FxEvent[] {
   const out: FxEvent[] = [];
   const { prev, next } = tl;
@@ -295,6 +302,15 @@ function build(tl: Timeline, step: BgStep, index: number, times: FxTimes): FxEve
   const actor = step.frame.actor ? `c${String(step.frame.actor.id)}` : null;
   const target = step.frame.target ? `c${String(step.frame.target.id)}` : null;
   const impact = tl.impact;
+
+  // The Duos portal: green, it draws the card in until it is gone; a card of the partner's comes out in a wave of light.
+  // A move whose card the file does not know has neither.
+  const portal = actor && tl.tracks.some((tr) => tr.key === actor && tr.lane === 'main') ? prev.objects.portal ?? next.objects.portal : undefined;
+  if (portal && kind === 'Pass') for (const k of ['duo.portal.green', 'duo.portal.vacuum']) add(k, 'portal', 0, placeOf(portal), { stopAt: DETAIL_MS.pass.card / 1000 });
+  if (portal && kind === 'Receive') {
+    const at = placeOf(portal);
+    add('duo.hand.arrive', 'portal', 0, { ...at, at: [at.at[0] + ARRIVE[0], at.at[1] + ARRIVE[1], at.at[2] + ARRIVE[2]] });
+  }
 
   // Attacks: the impact by damage at the defender, facing the attacker; poison on the hit. The attack spell's dust,
   // rocks and trail (`Card_Play_Ally_Friendly_Attack`) are not played: the recording shows none of them as the minion

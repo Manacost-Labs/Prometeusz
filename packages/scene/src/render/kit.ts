@@ -95,7 +95,7 @@ export type TemplateName =
   | 'heroSplat'
   // P2d actors: Bob's tavern spell with its tier stars and ice, the leaderboard tile, the tier badge, a gold coin, the
   // in-play trinket's medallion.
-  | 'bobSpell' | 'bobSpellTier' | 'spellFrozen' | 'leaderTile' | 'leaderTeam' | 'tierBadge' | 'coin' | 'trinket'
+  | 'bobSpell' | 'bobSpellTier' | 'spellFrozen' | 'leaderTile' | 'leaderTeam' | 'duoPortal' | 'tierBadge' | 'coin' | 'trinket'
   // The glow of a summoned minion (`Card_Play_Ally_Spawn_Minion`).
   | 'summonGlow'
   // The hero's armor shield (`Hero_Armor`, both halves closed) and its attack gem while it attacks.

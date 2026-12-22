@@ -12,6 +12,7 @@ export type ObjKind =
   | 'choice' // an offered card (card render)
   | 'trinket' // a trinket or quest reward (portrait)
   | 'leader' // a leaderboard tile
+  | 'portal' // the Duos portal to the partner's table (BaconFX_Duos_DeckPortal)
   | 'weapon' // a Constructed weapon: its round portrait, attack and durability (P4r stand-in until P2l)
   | 'counter' // a number on a dark disc: a deck's cards, the opponent's mana (P4r stand-in until P2l)
   | 'screen' // the hero choice, the end screen, the combat table's corners (screens/)
@@ -162,6 +163,8 @@ export interface Obj {
   tierTurn: number;
   /** The light over a Duos team's tile as it comes (`Bacon_TilePlayer_Spawn_glow`). */
   revealTurn: number;
+  /** The Duos portal: a card goes in (`DETAIL_MS.pass`). */
+  passTurn: number;
   /** The glow of a battlecry under its minion (`Card_Play_Ally_BattleCry`), 0..1. */
   battlecry: number;
   /** Damage splat opacity and its number. */
@@ -213,13 +216,13 @@ export interface SceneState {
 /** The changes of a look at rest, and none of the looks that are off by default: what every new object starts with. */
 export const DETAILS_AT_REST = {
   elite: false, locked: false, spellburst: false, frenzy: false, usedTurn: 1, tauntTurn: 1, shieldTurn: 1, stealthTurn: 1, rebornTurn: 1,
-  silenceTurn: 1, dormantTurn: 1, burstTurn: 1, armorTurn: 1, windfuryTurn: 1, lockTurn: 1, tierTurn: 1, revealTurn: 1, battlecry: 0,
+  silenceTurn: 1, dormantTurn: 1, burstTurn: 1, armorTurn: 1, windfuryTurn: 1, lockTurn: 1, tierTurn: 1, revealTurn: 1, passTurn: 1, battlecry: 0,
 } as const satisfies Partial<Obj>;
 
 /** The changes of a look (`DETAIL_MS`), 0..1. */
 type TurnProp =
   | 'usedTurn' | 'tauntTurn' | 'shieldTurn' | 'stealthTurn' | 'rebornTurn' | 'silenceTurn' | 'dormantTurn' | 'burstTurn' | 'armorTurn'
-  | 'windfuryTurn' | 'lockTurn' | 'tierTurn' | 'revealTurn';
+  | 'windfuryTurn' | 'lockTurn' | 'tierTurn' | 'revealTurn' | 'passTurn';
 
 /** The fields of `Obj` a track may change. */
 export type NumProp =
@@ -237,7 +240,7 @@ export type GlobalProp = 'board' | 'gold' | 'maxGold' | 'tier' | 'place' | 'phas
 export const NUM_PROPS: readonly NumProp[] = [
   'x', 'y', 'z', 'scale', 'rot', 'tilt', 'roll', 'alpha', 'lift', 'pop', 'flash', 'dissolve', 'shield', 'splat',
   'summon', 'hurt', 'outline', 'sheath', 'usedTurn', 'tauntTurn', 'shieldTurn', 'stealthTurn', 'rebornTurn', 'silenceTurn',
-  'dormantTurn', 'burstTurn', 'armorTurn', 'windfuryTurn', 'lockTurn', 'tierTurn', 'revealTurn', 'battlecry',
+  'dormantTurn', 'burstTurn', 'armorTurn', 'windfuryTurn', 'lockTurn', 'tierTurn', 'revealTurn', 'passTurn', 'battlecry',
 ];
 export const STEP_PROPS: readonly Exclude<StepProp, 'look'>[] = [
   'kind', 'attack', 'health', 'armor', 'attackTone', 'healthTone', 'golden', 'premium', 'taunt', 'reborn', 'poisonous',

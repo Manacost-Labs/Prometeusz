@@ -34,5 +34,21 @@ export function tileStanding(steps: BgReplay['steps'], contexts: readonly FrameC
   return out;
 }
 
+/** The blue motes of the Duos portal: they stop while a card goes in (`DisableGreen`) and come again after it. */
+export function portalStanding(steps: BgReplay['steps'], contexts: readonly FrameContext[]): Standing[] {
+  const out: Standing[] = [];
+  let from: number | null = null;
+  const end = (to: number | null): void => {
+    if (from !== null) out.push({ effect: 'duo.portal', seed: 34 + from, hero: null, key: 'portal', from, to });
+    from = null;
+  };
+  steps.forEach(({ frame }, i) => {
+    if (contexts[i]?.portal && frame.phase === 'Shop' && frame.choice?.kind !== 'HERO' && frame.kind !== 'Pass') from ??= i;
+    else end(i);
+  });
+  end(null);
+  return out;
+}
+
 /** The effects of particles.json they can need: a pack without the team's tile draws a Duos game with the other. */
 export const tileEffects = (teams: boolean): string[] => (teams ? [TILE, TEAM] : [TILE]);
