@@ -38,8 +38,11 @@ export const LAYER = {
   effectsOverDim: 9_600_000,
 } as const;
 
-/** The effects of `LAYER.cover`, by their key: a finisher's fire (docs/finishers.md) hides the numbers it burns over. */
-export const COVERS = (effect: string): boolean => effect.startsWith('finisher.');
+/**
+ * The effects of `LAYER.cover`, by their key: a finisher's fire (docs/finishers.md) hides the numbers it burns over, and
+ * so does the smoke of the Fatigue card, a plane the client holds over the table (docs/scene.md C4).
+ */
+export const COVERS = (effect: string): boolean => effect.startsWith('finisher.') || effect === 'std.fatigue.death';
 
 const RAISE = LAYER.handOverCover - LAYER.hand;
 

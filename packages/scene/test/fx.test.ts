@@ -753,6 +753,9 @@ describe('blending of the client’s particle shaders (37.2)', () => {
       expect(blendOf(m ?? null).rule).toBe(8);
     }
     expect(other).toBe(MATERIAL);
+    // The spiral that darkens the window's texture is not drawn over the table.
+    const drawn = new EffectDef('std.fatigue.death', effect([puff('SneakySmokeStart'), puff('SneakySmokeStart2')]), () => null).drawn;
+    expect(drawn).toEqual([true, false]);
     // Another effect's systems of the same names keep their own material.
     const elsewhere = new EffectDef('std.hero.fatigue', effect([puff('SneakySmokeStart')]), () => null);
     expect(elsewhere.data.materials[elsewhere.data.systems[0]?.render.mat ?? -1]).toBe(MATERIAL);

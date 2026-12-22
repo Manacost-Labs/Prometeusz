@@ -63,7 +63,7 @@ describe('what lies on what over the table', () => {
     expect([card, late, number].map((m) => m.renderOrder)).toEqual([LAYER.hand, LAYER.handGem, LAYER.handNumber]);
   });
 
-  it('only the finishers cover', () => {
-    expect(['finisher.Silvermoon_Strike_Small_Friendly', 'hero.impact', 'std.hero.fatigue'].map(COVERS)).toEqual([true, false, false]);
+  it('only the finishers and the Fatigue card\'s smoke cover', () => {
+    expect(['finisher.Silvermoon_Strike_Small_Friendly', 'std.fatigue.death', 'hero.impact', 'std.hero.fatigue'].map(COVERS)).toEqual([true, true, false, false]);
   });
 });

@@ -1109,10 +1109,10 @@ Not done (P4t), and the data each needs:
   bright as the completion's (`FlareCross1` at alpha 0.5 against `Shockwave19` at 1); no client recording to size it by.
 - Fatigue's death smoke: hidden 3 s after it bursts as the client's window plane is (`FATIGUE_SMOKE`), but the window
   itself (6.58 × 5.96, `SmokeRenderPlane`) is not emulated (`fx/offscreen.ts` takes mesh nodes only). So the smoke drifts
-  past it over the board, and `SneakySmokeStart2` (`Particle Multiply`) blackens the table itself, where the client's
-  darkens only the puffs in the texture: with it taken out for a trial the table was clear 1.75 s after the burst, with
-  it the opponent's side was still black. The minions' numbers (order 4 000 000) are drawn over the smoke (3 500 000);
-  the hero's splat (3 900 000) must stay over it, and its number shares the numbers' order.
+  past it over the board. `SneakySmokeStart2` (`Particle Multiply`) is not drawn (`NOT_SEEN`): the client's darkens only
+  the puffs in the texture, ours blackened the table itself. The smoke hides the numbers it passes over (`COVERS`,
+  `LAYER.cover` of `render/order.ts`); the hero's damage and the hand stay over it (допущение: the plane's height over
+  the numbers is not read).
 - The knocked-out hero: `hero.death`'s crater (`EndGame_CraterPlayer`) is not drawn (`NOT_DRAWN`, the Battlegrounds
   calibration; the rig is shared), and Lose_Impact also hides the hero power, which stays. A tie plays `hero.death` on
   both heroes: the client's tie spell is not in the pack. A hero killed in the same step the game ends without a
