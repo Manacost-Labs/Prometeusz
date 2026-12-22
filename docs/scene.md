@@ -523,6 +523,14 @@ ported from R5's prototype (`research-particles.md` §3) with the format's types
 | `fx/nodes.ts` | the mesh renderers of an effect's prefab posed by its FSM's ops (P2g: show, active, move, moveBy, position, scale with `{var}` and the `float` curve driving it, rotate, anim with its clip from the effect's file of `scene/clips/`) and its `RotateOverTime` (P2k, the coins), a pure function of the effect's time and its event's seed |
 | `fx/meshes.ts` | those meshes of a playing event, with the scene's materials; a portrait slot shows the card's art (`hero.death`'s debris, the coin of `coins.sell` and `coins.buy`; `MESH_EFFECTS`) |
 
+A particle that is a mesh turns about X and Y over its lifetime as its data says and is flattened by its own node's scale
+after the turn (`uStretch`; the arrow of a triple, the waves of Violet Hold). `Particles_Transparent_ColorAsAlpha` takes
+its alpha from the brightness of its texture (допущение until the shader's formula is in the pack).
+
+The clips of an effect also move the materials of its meshes, whether the pack names a curve `material._Color.r` or
+`_Color.r`. A clip's `_UScroll` or `_VScroll` is the shift of the picture, not the speed the material's own number is
+(допущение from the numbers: `windfury.burst` goes from -0.31 to 2 over a texture that does not repeat).
+
 The arrow of a triple (`triple.last`) stands over a minion of Bob's while we hold two plain copies of it on the table and
 in the hand (golden ones do not count) (допущение: the client's rule is its code); it lives by the effect's own time, so a
 long stay in the tavern sees it end.
@@ -662,8 +670,7 @@ itself (below). Not drawn: the crater.
 A combat that a hero's strike ends plays the finisher the replay names for that turn: `src/fx/finishers.ts` and
 docs/finishers.md (which numbers, how the client picks the effect, what is left out). The effect is one of the particle
 effects, `finisher.<prefab>`, from a file of its own that only a replay with that finisher downloads. Emitters fly on
-the effect's clips (`EffectInstance`'s `motion`), clips also move the materials of its meshes (`NodeRig` with
-`materials`), and its materials are `FX/CommonFX` (`src/render/commonfx.ts`). Without the field, with an unknown number,
+the effect's clips (`EffectInstance`'s `motion`), its materials are `FX/CommonFX` (`src/render/commonfx.ts`). Without the field, with an unknown number,
 an older pack or low quality the hero lunges as before.
 
 ### P4h: by the recording, not the data
