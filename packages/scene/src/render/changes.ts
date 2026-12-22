@@ -177,7 +177,7 @@ export class MinionDetails {
     if (!on || !clip) return;
     const at = born ? t - wait : low ? 0 : shared.time.value % clip.length;
     clipFloats(clip, at, (path, attr, value) => {
-      // A shard's `_Intensity` is 0 at rest: without its formula, or with one the pack lacks (the inner shards), it is unseen.
+      // A shard's `_Intensity` is 0 at rest: in a pack without its formula it is unseen.
       const shard = shards?.mesh(path);
       if (shard && byRead(shard)) setFloat(shard, attr, value);
       const mesh = rim?.mesh(path);
@@ -186,7 +186,7 @@ export class MinionDetails {
         setFloat(mesh, attr, value);
         return;
       }
-      // The rim's look at rest is fitted, not the client's: the clip moves its strength by the share of its rest (0.4), and
+      // Without its formula the rim's look at rest is fitted, not the client's: the clip moves its strength by the share of its rest (0.4), and
       // the light under it, in a pack without its formula, comes with its `_AlphaIntensity` (0 to 1) and stays.
       setFloat(mesh, '_Intensity', attr === '_AlphaIntensity' ? Math.min(value, 1) : value / 0.4);
     });

@@ -401,6 +401,17 @@ describe('row 89: reborn by the formulas of its shaders', () => {
     a.dispose();
     readFormulas(null);
   });
+
+  it('the rim takes the clip\'s own `_Intensity`, 0.4 and less, and stands over the light', () => {
+    readFormulas({ shaders: { 'Hero/AddMultiply/AddMultiplyFXRotation': { formula: {} }, 'Hero/Particle/Particles_Transparent_ColorAsAlpha': { formula: {} } } });
+    const a = actor('minion');
+    const rim = (time: number): unknown => { shared.time.value = time; a.apply(obj('minion', { reborn: true })); return uniform(shown(a, '/mesh_EdgeGlow'), 'inten'); };
+    expect(rim(0)).toBeCloseTo(0.4);
+    expect(rim(3.5)).toBeCloseTo(0.3);
+    expect(shown(a, '/mesh_EdgeGlow')?.renderOrder).toBeGreaterThan(shown(a, '/mesh_EdgeGlow_Underlay')?.renderOrder ?? Infinity);
+    a.dispose();
+    readFormulas(null);
+  });
 });
 
 describe('row 56: Spellburst and Frenzy', () => {

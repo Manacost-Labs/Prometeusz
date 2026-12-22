@@ -519,11 +519,10 @@ A stat number's em is its `UberText`'s: `STAT_EM` (65 x 6.5) and `ARMOR_EM` (65 
 Not in the pack, so ours (допущение): the pause between glints (`RandomPlayAnimation`'s fields came empty; a golden
 location's own are used), how `CurveFloat` and `MultiplyValue` join in the speed of the taunt's shards, and the fade of
 the golden shards. The divine shield at rest keeps the thin look the owner chose, without the glow its birth ends with.
-A reborn minion's outer shards (`AdditiveFresnelScroll`) and the light under its rim
-(`Particles_Transparent_ColorAsAlpha`) are drawn by their formulas with the clip's own `_Intensity` and `_AlphaIntensity`; the light is
-drawn before the rim, which stands 0.012 above it. A pack without these formulas keeps the fitted light and no shards. The
-rim (`AddMultiplyFXRotation`) has no formula and keeps its fitted look; the inner shards stay at `_Intensity` 0. The
-golden dragon takes the golden cards' banner atlas, where its mesh is laid out: the texture its prefab lists is blank there.
+A reborn minion's rim (`AddMultiplyFXRotation`), the light under it (`Particles_Transparent_ColorAsAlpha`) and its shards
+(`AdditiveFresnelScroll`, the inner ones `AdditiveFresnelScrollInverse`) are drawn by their formulas with the clip's own
+`_Intensity` and `_AlphaIntensity`: the rim's 0.4 → 0.2 → 0.4 in 7 s at rest. The light is drawn before the rim, which
+stands 0.012 above it. A pack without these formulas keeps the fitted rim and light and no shards. The golden dragon takes the golden cards' banner atlas, where its mesh is laid out: the texture its prefab lists is blank there.
 The sparks of these spells are particles and not drawn here. The simple tier leaves out the gleams, glints and shards.
 
 ### Particles (K3b)
@@ -648,10 +647,12 @@ formula only when the pack has one (`hasFormula`); an older pack keeps the look 
 | `FX/CommonFX` | a sigil's birth (`constructed/sigil.ts`), the glows of the standard table that carry it |
 | `Hero/Additive/Additive` | 81 materials: the glows and cracks of a summon, a weapon's birth, rays of the places, the button's glow |
 | `Hero/Additive/AdditiveFresnelScroll` | the shards of reborn, the curls of windfury |
+| `Hero/Additive/AdditiveFresnelScrollInverse` | the inner shards of reborn: their rims, so the cracks between them, glow (back faces culled) |
+| `Hero/AddMultiply/AddMultiplyFXRotation` | the rim of reborn, the dome of elusive, the glow of a battlecry, the rays of "Your Turn" and of the Recruit sign; the particles with it (charge, rush, a quest's flares) keep rule 7 of `fx/materials.ts` |
 | `Hero/Particle/Particles_Transparent_ColorAsAlpha` | the light under the rim of reborn and the other meshes with it; the particles keep rule 9 of `fx/materials.ts` |
 | `Hero/FX_Wind_Diffuse` | the leaves of the standard table (`STW_ChurchLeafs`, `STW_InnLeafs`): the sway is in the vertex program, still with reduced motion |
 
-Still without a formula in the pack, so with a допущение: the haze of stealth (`Unlit_Transparent2uvScrollMaskScroll`),
+Their formulas came with S6b and are not drawn yet, so with a допущение: the haze of stealth (`Unlit_Transparent2uvScrollMaskScroll`),
 the comets of immune (`DiffuseMaskUVPanUnlit_LowPrecision`), the rings of silence (`Particle Additive Rotate UV`), the
 leaderboard's bars (`FX_XPBar`, `BaconLeaderboardArmor`).
 

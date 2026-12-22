@@ -582,6 +582,7 @@ export function makeMaterial(def: MatDef, get: TexGetter, fxu: ActorFx = actorFx
   }) as SceneMaterial;
   if (def.name === 'FX_Wind1' && b.uniforms.place) windCurls(mat);
   if (b.depthWrite) mat.depthWrite = true;
+  if (b.cull) mat.side = THREE.FrontSide;
   if (b.depthAlways) mat.depthFunc = THREE.AlwaysDepth;
   mat.userData = { def, family: b.family, queue: def.queue > 0 ? def.queue : transparent ? 3000 : 2000, ...(b.clip && { clip: b.clip }) };
   return mat;

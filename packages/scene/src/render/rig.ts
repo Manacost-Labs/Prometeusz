@@ -132,7 +132,7 @@ export function setFloat(mesh: THREE.Object3D, attr: string, value: number): voi
 
 /** The properties our programs join into a uniform of another make-up; true when `prop` was one of them. */
 function special(mat: THREE.ShaderMaterial, prop: string, value: number): boolean {
-  const { st1, scroll, tint2, inten, alphaI } = mat.uniforms;
+  const { st1, scroll, tint2, inten, alphaI, fxInten, rim } = mat.uniforms;
   const def = (mat.userData as { def?: MatDef }).def;
   const glass = def?.shader === 'Hero/Particle/Particles_Transparent';
   if (prop === '_ScrollX' || prop === '_ScaleX') {
@@ -142,6 +142,8 @@ function special(mat: THREE.ShaderMaterial, prop: string, value: number): boolea
     return true;
   }
   if (prop === '_AlphaIntensity' && alphaI) alphaI.value = value;
+  else if (prop === '_FxIntensity' && fxInten) fxInten.value = value;
+  else if (prop === '_FresnelWidth' && rim?.value instanceof THREE.Vector3) rim.value.x = value;
   else if (prop === '_Alpha' && glass && tint2?.value instanceof THREE.Vector4) tint2.value.w = (def.colors._TintColor?.[3] ?? 0.5) * value;
   else if (prop === '_Intensity' && glass && inten) inten.value = 2 * value;
   else return prop === '_Alpha' || prop === '_AlphaIntensity';
