@@ -10,6 +10,7 @@ import * as battlegroundsRest from './replays/battlegrounds-rest.ts';
 import * as duos from './replays/duos.ts';
 import * as standard from './replays/standard.ts';
 import * as standardEvents from './replays/standard-events.ts';
+import * as standardGolden from './replays/standard-golden.ts';
 import * as standardHand from './replays/standard-hand.ts';
 import * as standardObjects from './replays/standard-objects.ts';
 import * as standardRest from './replays/standard-rest.ts';
@@ -33,6 +34,8 @@ export const REPLAYS = {
   'battlegrounds-steps': () => fixture('battlegrounds-steps.web'),
   'battlegrounds-late': () => file('battlegrounds', battlegroundsLate),
   'battlegrounds-changes': () => file('battlegrounds', battlegroundsChanges),
+  /** The same with a golden hero power. */
+  'battlegrounds-golden-power': () => file('battlegrounds', battlegroundsChanges).replace('TB_BaconShop_HP_001 HERO_POWER', 'TB_BaconShop_HP_001 HERO_POWER PREMIUM=1'),
   /** A legendary tavern spell beside a plain one. */
   'battlegrounds-rest': () => file('battlegrounds', battlegroundsRest),
   'battlegrounds-finishers': () => file('battlegrounds', battlegroundsFinishers),
@@ -40,6 +43,8 @@ export const REPLAYS = {
   standard: () => file('constructed', standard),
   /** Standard, the ordinary events: cards, weapons, locations, keywords and powers coming and going. */
   'standard-events': () => file('constructed', standardEvents),
+  /** Golden hero powers of both sides face up and face down, a golden weapon and location. */
+  'standard-golden': () => file('constructed', standardGolden),
   'standard-hand': () => file('constructed', standardHand),
   /** The table's own objects: crystals and locks, the end turn button, a resting location, an empty deck. */
   'standard-objects': () => file('constructed', standardObjects),
