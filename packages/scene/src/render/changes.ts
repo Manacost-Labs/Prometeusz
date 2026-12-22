@@ -24,7 +24,7 @@ export interface Host {
 }
 
 /** One template of the actor, fading on its own, its parts moved by a clip or a tween. */
-class Piece {
+export class Piece {
   readonly group: THREE.Group;
   readonly rig: Rig | null;
   private readonly fade = { value: 1 };
@@ -45,6 +45,12 @@ class Piece {
     return this.group.children.find((m) => m.name.endsWith(end));
   }
 
+  /** A number of the mesh's own material, as the pack has it. */
+  own(mesh: THREE.Object3D, name: string): number {
+    const mat = (mesh as Partial<THREE.Mesh>).material;
+    return (mat instanceof THREE.ShaderMaterial ? (mat.userData as { def?: { floats?: Record<string, number> } }).def?.floats?.[name] : undefined) ?? 1;
+  }
+
   /** Poses the parts, from their rest; null puts them back there. */
   pose(move: ((rig: Rig) => void) | null): void {
     if (!this.rig || (!move && !this.moved)) return;
@@ -63,10 +69,11 @@ class Piece {
   }
 }
 
-export class MinionDetails {
-  private readonly pieces = new Map<TemplateName, Piece>();
-  private readonly host: Host;
-  private alpha = 1;
+/** The parts of an actor that come and go with its looks, each made when first shown. */
+export class Pieces {
+  protected readonly pieces = new Map<TemplateName, Piece>();
+  protected readonly host: Host;
+  protected alpha = 1;
 
   constructor(host: Host) {
     this.host = host;
@@ -79,18 +86,28 @@ export class MinionDetails {
   }
 
   /** The piece shown, or hidden (null) when not `on`; made when first shown. */
-  private show(name: TemplateName, on: boolean): Piece | null {
+  protected show(name: TemplateName, on: boolean): Piece | null {
     let p = this.pieces.get(name);
     if (!on && !(this.host.probe && !p && this.host.template(name))) {
       if (p && !this.host.probe) p.group.visible = false;
       return null;
     }
-    if (!p) this.pieces.set(name, (p = new Piece(this.host, name)));
+    if (!p) {
+      this.pieces.set(name, (p = new Piece(this.host, name)));
+      this.made(p);
+    }
     p.group.visible = true;
     p.opacity(this.alpha);
     return on ? p : null;
   }
 
+  /** What an actor changes in a part just made. */
+  protected made(piece: Piece): void {
+    piece.group.visible = true;
+  }
+}
+
+export class MinionDetails extends Pieces {
   draw(o: Obj): void {
     this.alpha = o.alpha;
     const low = shared.simple.value > 0.5;

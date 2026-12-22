@@ -58,6 +58,12 @@ export class Rig {
     return this;
   }
 
+  /** The node whose path ends with `end`, at the scale `x`, `y`, `z` of its own. */
+  size(end: string, x: number, y: number, z: number): this {
+    this.joints.find((j) => j.path.endsWith(end))?.s.set(x, y, z);
+    return this;
+  }
+
   /** The clip's transform curves at `t` s, its paths under the node whose path ends with `end`. */
   play(clip: Clip, end: string, t: number): this {
     const key = `${end}|${clip.name}|${clip.curves[0]?.path ?? ''}`;

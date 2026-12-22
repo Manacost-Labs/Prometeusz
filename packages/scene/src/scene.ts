@@ -414,6 +414,8 @@ export function neededTemplates(replay: AnyReplay, std?: StdLook): Set<TemplateN
         for (const n of std ? stdTemplatesOf(o) : templatesOf(o)) want.add(n);
         if (o.kind === 'minion') want.add('summonGlow').add('deathrattle').add('splat').add('battlecry');
         if (o.kind === 'hero') want.add('heroSplat').add('splat');
+        // The card data, not read yet, say which weapon has a deathrattle.
+        if (o.kind === 'weapon') want.add('weaponDeathrattle');
       }
       if (steps.snapshot(i).maxGold > 0) want.add('coin');
     }

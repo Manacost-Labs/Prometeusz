@@ -243,7 +243,7 @@ export class SceneFx {
     let e = this.instances.get(event);
     if (!e) {
       const def = this.defs.get(event.effect);
-      const inst = def ? new EffectInstance(def, { run: event.run, seed: event.seed, place: event.place, motion: event.motion ?? this.motions.get(event.effect), stopAt: event.stopAt }) : null;
+      const inst = def ? new EffectInstance(def, { run: event.run, seed: event.seed, place: def.placeOn(event.place), motion: event.motion ?? this.motions.get(event.effect), stopAt: event.stopAt }) : null;
       this.instances.set(event, (e = { inst, used: this.frameNo }));
     }
     e.used = this.frameNo;
@@ -316,7 +316,7 @@ export class SceneFx {
       const m = this.meshesOf(a.event);
       if (!m) continue;
       const card = a.event.cardId;
-      const { place } = a.event;
+      const place = this.defs.get(a.event.effect)?.placeOn(a.event.place) ?? a.event.place;
       m.frame(a.t, healOf(a.event) > 0 ? { ...place, scale: place.scale * healSize(a.event, a.t) } : place, card && this.art ? this.art(card) : null, a.event.seed, a.event.meshMotion);
     }
   }

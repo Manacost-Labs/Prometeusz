@@ -344,6 +344,17 @@ function family(def: MatDef, get: TexGetter): Built {
           vec4 r = vec4(b.rgb * tint.rgb, b.a * max(tint.a - b.a, 0.0)) * fxc; gl_FragColor = clamp(r * inten, 0.0, 1.0) * uFade; }`,
     };
   }
+  if (sh === 'Hero/Particle/Particle_AddMultiply_Cull' || sh === 'Hero/Particle/Particle_AddMultiply') {
+    // A hero's taunt, the armor behind it. Blend One, OneMinusSrcAlpha (shaders.json); the program is not read: as
+    // the particles of this shader are drawn (rule 7 of `fx/materials.ts`, held against the recording), допущение.
+    u.inten = { value: f('_Intensity', 1) };
+    return {
+      family: 'premultiplied', uniforms: u, clip: { _Intensity: 'inten' },
+      frag: `uniform sampler2D map; uniform vec4 tint; uniform float inten;
+        void main(){ vec4 k = vCol * tint * inten; k.rgb *= lightBlendL(); vec4 c = clamp(texture2D(map, vUv) * k, 0.0, 1.0);
+          c.a *= max(c.r, max(c.g, c.b)); gl_FragColor = c * uFade; }`,
+    };
+  }
   if (sh === 'Hero/Particle/Particle Additive + 1' || sh === 'Hero/Particle/Particle Additive') {
     // The programs (P2j): `+ 1` out = tex(uv0) * vc * _Color * _ColorMul (the main texture's scale and offset not
     // applied), the other out = tex(_ST) * vc * 2 * _Color; colour lit by _LightingBlend (ambient); Blend SrcAlpha, One;

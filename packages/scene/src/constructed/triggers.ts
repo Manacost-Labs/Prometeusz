@@ -2,7 +2,6 @@
 // (`FX_StarBurst` of `Card_Play_Ally_Trigger_Quick`), then does what the changes after it say. The client waits 0.2 s
 // between the two. A step without such changes keeps every time it had.
 import type { CnChange, CnReplay, CnStep } from '@hearthpulse/hpr';
-import type { Place } from '../fx/world.ts';
 import type { Obj, SceneState } from '../model.ts';
 import { CN_MS } from './times.ts';
 
@@ -39,20 +38,6 @@ export function triggerEffects(replay: Pick<CnReplay, 'steps'>): Set<string> {
     if (effect) out.add(effect);
   }
   return out;
-}
-
-/**
- * Where the spells' roots stand on their minion (`transforms` of particles.json, which gives the particles from the root):
- * both stars burst at the badge under the portrait, over the frame.
- */
-export const STAR_ROOT: Readonly<Record<string, readonly [number, number, number]>> = {
-  trigger: [0.041224, 0.25263, -0.935213], poisonous: [-0.483978, 0.095947, 0],
-};
-
-/** The place of a star on its minion. */
-export function starPlace(effect: string, o: Pick<Obj, 'x' | 'y' | 'z' | 'lift' | 'scale'>): Place {
-  const [x, y, z] = STAR_ROOT[effect] ?? [0, 0, 0];
-  return { at: [o.x + x * o.scale, o.y + o.lift + y * o.scale, o.z + z * o.scale], yaw: 0, scale: o.scale };
 }
 
 export interface Star { key: string; effect: string; at: number }

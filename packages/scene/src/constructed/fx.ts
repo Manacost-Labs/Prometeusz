@@ -16,10 +16,11 @@ import { CN_MS, FATIGUE_HIT, fatigueAt, strikesOf } from './choreo.ts';
 import { newCrystals } from './crystals.ts';
 import { goneAfter } from './deaths.ts';
 import { fatigueChange } from './fatigue.ts';
+import { LOCK_LIFT, lockClass } from './badges.ts';
 import { STD } from './layout.ts';
 import { echoes, HAND_HOLD } from './moves.ts';
 import { readLook, STD_KEYS } from './standard.ts';
-import { starPlace, triggerEffects } from './triggers.ts';
+import { triggerEffects } from './triggers.ts';
 
 /** The divine shield's shards 0.6 s into its death, drawn at 0.73 of their size (`fx/track.ts`, the recording). */
 const SHIELD_SHARDS = 600;
@@ -84,6 +85,7 @@ export function cnNeededEffects(replay: CnReplay): Set<string> {
     'summon.premium', 'death', 'deathrattle', 'hero.death', 'std.hero.win', 'std.heal', 'std.heal.hero', 'buff',
   ]);
   for (const effect of triggerEffects(replay)) want.add(effect);
+  if (replay.steps.some(({ changes }) => changes.some((c) => (c.kind === 'tag' && c.tag === 'SECRET_LOCKED') || (c.kind === 'show' && (c.tags.SECRET_LOCKED ?? 0) > 0)))) want.add('std.secret.locked');
   for (const [i, { frame, changes }] of replay.steps.entries()) {
     // A turn started with an empty deck: the Fatigue card and its strike (`constructedContexts`).
     const before = replay.steps[i - 1]?.frame;
@@ -93,7 +95,7 @@ export function cnNeededEffects(replay: CnReplay): Set<string> {
     if (frame.kind === 'Attack' && frame.actor) want.add(impactOf(frame.actor.attack, frame.actor.type === 'HERO'));
     for (const c of frame.cards) {
       if (c.divineShield) want.add('divine.shield.pop');
-      if (c.taunt) want.add('taunt');
+      if (c.taunt) want.add(c.type === 'HERO' ? 'std.hero.taunt' : 'taunt');
       if (c.windfury) want.add('windfury.burst');
       if (c.frozen) want.add('frozen');
       if (c.reborn) want.add('reborn');
@@ -149,7 +151,7 @@ function build(tl: Timeline, step: CnStep, index: number): FxEvent[] {
   // The star of a card that triggers, before what it does; the attacker's where it stands.
   for (const s of tl.stars ?? []) {
     const o = frame.kind === 'Attack' && s.key === actor ? next.objects[s.key] ?? prev.objects[s.key] : at(s.key, s.at);
-    if (o && o.alpha > 0) add(s.effect, s.key, s.at, starPlace(s.effect, o));
+    if (o && o.alpha > 0) add(s.effect, s.key, s.at, placeOf(o));
   }
 
   // An attack's impact at the defender, by the damage, facing the attacker.
@@ -189,6 +191,16 @@ function build(tl: Timeline, step: CnStep, index: number): FxEvent[] {
     if (z.frozen && !a.frozen) add('frozen', key, when('frozen'), placeOf(z));
     if (a.frozen && !z.frozen) add('frozen', key, when('frozen'), placeOf(z), { run: 'Death' });
     if (a.reborn && !z.reborn) add('reborn', key, when('reborn'), placeOf(z), { run: 'Death' });
+  }
+  // A hero's taunt breaks into sparks; a secret's lock shuts with its own (`badges.ts` draws both).
+  for (const [key, z] of Object.entries(next.objects)) {
+    const a = prev.objects[key];
+    const when = (prop: string): number => tl.tracks.find((tr) => tr.key === key && tr.prop === prop)?.start ?? 0;
+    if (z.kind === 'hero' && a?.kind === 'hero' && a.taunt && !z.taunt) add('std.hero.taunt', key, when('taunt'), placeOf(z), { run: 'Death' });
+    if (z.kind === 'secret' && z.locked && a?.kind === 'secret' && !a.locked && lockClass(z.look)) {
+      const place = placeOf(z);
+      add('std.secret.locked', key, when('locked'), { ...place, at: [place.at[0], place.at[1] + LOCK_LIFT, place.at[2]] });
+    }
   }
   // A hero knocked out: its explosion starts its State 3 (the hiding) before; ours is the client's Lose_Impact
   // (`hero.death`), the opponent's when we win the Win spell (`std.hero.win`: its crater, fireworks); in a tie both are

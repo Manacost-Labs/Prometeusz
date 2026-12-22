@@ -144,7 +144,7 @@ export function snapshotStandard(frame: CnFrame, ctx: CnContext, std: StdLook): 
     const weapon = play.filter(c => c.type === 'WEAPON').at(-1);
     if (weapon) {
       const used = frame.active !== side;
-      put({ ...cardObj(weapon, 'weapon', STD.weapon[side], 1, cards), used, sheath: used ? 1 : 0, look: looked(weapon) });
+      put({ ...cardObj(weapon, 'weapon', STD.weapon[side], 1, cards), used, sheath: used ? 1 : 0, look: looked(weapon), immune: weapon.immune, lifesteal: weapon.lifesteal });
     }
     // A location cools down behind its closed doors (`used`, `sheath`: `CnContext.cooling`, the file's tag or the rule).
     const row = play.filter(c => c.type === 'MINION' || c.type === 'LOCATION');
@@ -180,6 +180,7 @@ export function snapshotStandard(frame: CnFrame, ctx: CnContext, std: StdLook): 
       put({
         ...cardObj(c, 'secret', stdSecret(side, i, secrets.length), 1, cards), look,
         attack: quest ? c.questProgress : 0, health: quest ? c.questTotal : 0, used: sheathed, sheath: sheathed ? 1 : 0,
+        locked: ctx.locked?.has(c.id) ?? false,
       });
     });
   }
@@ -320,11 +321,13 @@ export function stdTemplatesOf(o: Obj): TemplateName[] {
   const out: TemplateName[] = [];
   if (o.splat > 0) out.push(...(o.kind === 'hero' ? ['heroSplat', 'splat'] as const : ['splat'] as const));
   switch (o.kind) {
-    case 'hero': out.push('std:hero', 'std:heroAttack', 'armor', 'heroSplat', 'splat', ...(o.frozen ? ['heroFrozen'] as const : []), ...(o.immune ? ['heroImmune'] as const : [])); break;
+    case 'hero': out.push('std:hero', 'std:heroAttack', 'armor', 'heroSplat', 'splat', ...(o.frozen ? ['heroFrozen'] as const : []), ...(o.immune ? ['heroImmune'] as const : []),
+      ...(o.taunt ? ['heroTaunt'] as const : []), ...(o.stealth ? ['heroStealth'] as const : []), ...(o.windfury ? ['heroWindfury'] as const : [])); break;
     case 'heroPower': out.push(o.golden ? 'std:heroPower:premium' : 'std:heroPower', 'std:heroPower'); break;
-    case 'weapon': out.push(o.golden ? 'std:weapon:premium' : 'std:weapon', 'std:weapon'); break;
+    case 'weapon': out.push(o.golden ? 'std:weapon:premium' : 'std:weapon', 'std:weapon', ...(o.deathrattle ? ['weaponDeathrattle'] as const : []),
+      ...(o.poisonous ? ['weaponPoison'] as const : o.lifesteal ? ['weaponLifesteal'] as const : []), ...(o.immune ? ['weaponImmune'] as const : [])); break;
     case 'location': out.push(o.golden ? 'std:location:premium' : 'std:location', 'std:location'); break;
-    case 'secret': out.push((o.look ?? 'std:secret:wanderer') as StdTemplate, 'std:secret:wanderer', ...(o.look === 'std:sigil' ? [SIGIL_SPAWN] as const : [])); break;
+    case 'secret': out.push((o.look ?? 'std:secret:wanderer') as StdTemplate, 'std:secret:wanderer', ...(o.look === 'std:sigil' ? [SIGIL_SPAWN] as const : []), ...(o.locked ? ['secretLocked'] as const : [])); break;
     case 'deck': out.push(o.side === 'O' ? 'std:deck:O' : 'std:deck:L'); break;
     case 'counter': out.push(o.side === 'O' ? 'std:corpses:O' : 'std:corpses:L'); break;
     case 'mana': out.push('std:mana', 'std:manaLock'); break;

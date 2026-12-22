@@ -30,6 +30,12 @@ export const DETAIL_MS = {
   burst: { on: 0, off: 400 },
   /** `spell:hero.armor`: State 3 (0.5 s) and State 2 (0.65 s); the shake 0.3 s and the split until its colour is gone. */
   armor: { on: 1150, off: 1133 },
+  /** `spell:std.hero.taunt`: Idle State's tween (`easeOutElastic`); Death's 0.4 s. */
+  heroTaunt: { on: 700, off: 400 },
+  /** `spell:std.hero.windfury`: the second curl comes 0.2 s after the first; Cancel fades both in 0.5 s. */
+  heroWindfury: { on: 200, off: 500 },
+  /** `spell:std.secret.locked`: shut at once (the doors' clip is not in the pack), gone 0.5 s into Death. */
+  lock: { on: 0, off: 500 },
   /** `actor:tier.badge`, Action: its longest punch, the shield's 3.2 s after 0.05 s (`TIER_BADGE`). */
   badge: { on: 3250, off: 0 },
   /** `Bacon_TilePlayer_Spawn_glow`. */

@@ -129,6 +129,8 @@ export interface Obj {
   sheath: number;
   /** A legendary minion's dragon round its frame (`Actor.m_eliteObject`, `Unique_Ally_Dragon`): the card data's `elite`. */
   elite: boolean;
+  /** Constructed: a secret that cannot go off (SECRET_LOCKED), its doors shut over it (`Card_Play_Secret_Locked`). */
+  locked: boolean;
   /** Constructed: the crack of a minion whose Spellburst or Frenzy waits (`Card_Play_Ally_Spellburst`, `_Frenzy`). */
   spellburst: boolean;
   frenzy: boolean;
@@ -149,6 +151,9 @@ export interface Obj {
   burstTurn: number;
   /** A hero's armor: the shield folds together as it comes, shakes and splits as the last of it goes (`armor` 0). */
   armorTurn: number;
+  /** A hero's Windfury: the curls come one after the other, then fade; a secret's lock: it opens. */
+  windfuryTurn: number;
+  lockTurn: number;
   /** Bob's tier badge rung by a new tier (`BadgeSwing`); a leaderboard tile's glow as it comes (`Spawn_glow`). */
   tierTurn: number;
   revealTurn: number;
@@ -202,14 +207,14 @@ export interface SceneState {
 
 /** The changes of a look at rest, and none of the looks that are off by default: what every new object starts with. */
 export const DETAILS_AT_REST = {
-  elite: false, spellburst: false, frenzy: false, usedTurn: 1, tauntTurn: 1, shieldTurn: 1, stealthTurn: 1, rebornTurn: 1,
-  silenceTurn: 1, dormantTurn: 1, burstTurn: 1, armorTurn: 1, tierTurn: 1, revealTurn: 1, battlecry: 0,
+  elite: false, locked: false, spellburst: false, frenzy: false, usedTurn: 1, tauntTurn: 1, shieldTurn: 1, stealthTurn: 1, rebornTurn: 1,
+  silenceTurn: 1, dormantTurn: 1, burstTurn: 1, armorTurn: 1, windfuryTurn: 1, lockTurn: 1, tierTurn: 1, revealTurn: 1, battlecry: 0,
 } as const satisfies Partial<Obj>;
 
 /** The changes of a look (`DETAIL_MS`), 0..1. */
 type TurnProp =
   | 'usedTurn' | 'tauntTurn' | 'shieldTurn' | 'stealthTurn' | 'rebornTurn' | 'silenceTurn' | 'dormantTurn' | 'burstTurn' | 'armorTurn'
-  | 'tierTurn' | 'revealTurn';
+  | 'windfuryTurn' | 'lockTurn' | 'tierTurn' | 'revealTurn';
 
 /** The fields of `Obj` a track may change. */
 export type NumProp =
@@ -219,7 +224,7 @@ export type StepProp =
   | 'kind' | 'attack' | 'health' | 'armor' | 'attackTone' | 'healthTone' | 'golden' | 'premium' | 'taunt' | 'reborn'
   | 'poisonous' | 'venomous' | 'windfury' | 'stealth' | 'frozen' | 'deathrattle' | 'used' | 'splatValue' | 'tier'
   | 'cardId' | 'opponent' | 'rank' | 'ours' | 'fighting' | 'maxHealth' | 'immune' | 'silenced' | 'dormant' | 'lifesteal' | 'elusive' | 'enraged' | 'asleep'
-  | 'elite' | 'spellburst' | 'frenzy' | 'price'
+  | 'elite' | 'locked' | 'spellburst' | 'frenzy' | 'price'
   // Constructed alone (`constructed/choreo.ts`): no snapshot of the Battlegrounds has one to change.
   | 'look';
 export type GlobalProp = 'board' | 'gold' | 'maxGold' | 'tier' | 'place' | 'phase' | 'glow' | 'crater';
@@ -227,11 +232,11 @@ export type GlobalProp = 'board' | 'gold' | 'maxGold' | 'tier' | 'place' | 'phas
 export const NUM_PROPS: readonly NumProp[] = [
   'x', 'y', 'z', 'scale', 'rot', 'tilt', 'roll', 'alpha', 'lift', 'pop', 'flash', 'dissolve', 'shield', 'splat',
   'summon', 'hurt', 'outline', 'sheath', 'usedTurn', 'tauntTurn', 'shieldTurn', 'stealthTurn', 'rebornTurn', 'silenceTurn',
-  'dormantTurn', 'burstTurn', 'armorTurn', 'tierTurn', 'revealTurn', 'battlecry',
+  'dormantTurn', 'burstTurn', 'armorTurn', 'windfuryTurn', 'lockTurn', 'tierTurn', 'revealTurn', 'battlecry',
 ];
 export const STEP_PROPS: readonly Exclude<StepProp, 'look'>[] = [
   'kind', 'attack', 'health', 'armor', 'attackTone', 'healthTone', 'golden', 'premium', 'taunt', 'reborn', 'poisonous',
   'venomous', 'windfury', 'stealth', 'frozen', 'deathrattle', 'used', 'splatValue', 'tier', 'cardId', 'opponent',
   'rank', 'ours', 'fighting', 'maxHealth', 'immune', 'silenced', 'dormant', 'lifesteal', 'elusive', 'enraged', 'asleep',
-  'elite', 'spellburst', 'frenzy', 'price',
+  'elite', 'locked', 'spellburst', 'frenzy', 'price',
 ];

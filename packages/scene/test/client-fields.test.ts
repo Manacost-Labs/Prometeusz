@@ -10,7 +10,10 @@ import { stdLook, stdProbes } from '../src/constructed/standard.ts';
 import { ConstructedScenes } from '../src/constructed/steps.ts';
 import { cnFxEvents, cnNeededEffects } from '../src/constructed/fx.ts';
 import { CN_MS } from '../src/constructed/times.ts';
-import { STAR_ROOT, TRIGGER_MS } from '../src/constructed/triggers.ts';
+import { EffectDef } from '../src/fx/def.ts';
+import { EffectInstance } from '../src/fx/instance.ts';
+import type { EffectData } from '../src/fx/types.ts';
+import { TRIGGER_MS } from '../src/constructed/triggers.ts';
 import type { Obj } from '../src/model.ts';
 import { commonFloat, commonMesh } from '../src/render/common-mesh.ts';
 import { templatesOf } from '../src/render/needs.ts';
@@ -149,7 +152,7 @@ describe('a card that triggers', () => {
     const e = cnFxEvents(tl, step, i).find((x) => x.effect === 'trigger');
     const o = tl.next.objects.c20 as Obj;
     expect(e?.start).toBe(star?.at);
-    expect(e?.place.at[2]).toBeCloseTo(o.z + (STAR_ROOT.trigger?.[2] ?? 0) * o.scale);
+    expect(e?.place).toMatchObject({ at: [o.x, o.y, o.z], scale: o.scale });
   });
 
   it('leads the step\'s blow when it is the one that strikes', () => {
@@ -194,11 +197,23 @@ describe('a card that triggers', () => {
     }
   });
 
-  const effects = (packFile('particles.json') as { effects: Record<string, { transforms: { p: number[] }[]; fsmEnd: number }> } | null)?.effects;
-  it.runIf(effects !== undefined)('the pack has the stars in these places, waiting as long', () => {
-    for (const k of Object.keys(STAR_ROOT)) {
-      expect(effects?.[k]?.transforms[0]?.p, k).toEqual([...(STAR_ROOT[k] ?? [])]);
-      expect((effects?.[k]?.fsmEnd ?? 0) * 1000, k).toBeCloseTo(TRIGGER_MS.lead);
+  const effects = (packFile('particles.json') as { effects: Record<string, EffectData & { fsmEnd: number }> } | null)?.effects;
+  it.runIf(effects !== undefined)('the stars burst where their prefabs hang on the minion, waiting as long; no other effect moves', () => {
+    const place = { at: [10, 1, -4], yaw: 0, scale: 0.9 } as const;
+    const moved = Object.entries(effects ?? {}).filter(([k, e]) => new EffectDef(k, e, () => null).placeOn(place) !== place).map(([k]) => k);
+    expect(moved.filter((k) => !k.startsWith('std.')).sort()).toEqual(['poisonous', 'trigger']);
+    for (const k of ['trigger', 'poisonous']) {
+      const e = effects?.[k];
+      if (!e) continue;
+      const star = new EffectInstance(new EffectDef(k, e, () => null), { seed: 1, place: new EffectDef(k, e, () => null).placeOn(place) });
+      const burst = e.systems.find((s) => s.path.endsWith('/FX_StarBurst'));
+      const at = new Float64Array(3);
+      star.toWorld((burst?.xf.p[0] ?? 0) * 0.9, (burst?.xf.p[1] ?? 0) * 0.9, (burst?.xf.p[2] ?? 0) * 0.9, at);
+      // The badge under the portrait, over the frame.
+      expect(at[0], k).toBeCloseTo(10 + 0.041 * 0.9, 1);
+      expect(at[1], k).toBeCloseTo(1 + 0.2 * 0.9, 1);
+      expect(at[2], k).toBeCloseTo(-4 - 0.89 * 0.9, 1);
+      expect(e.fsmEnd * 1000, k).toBeCloseTo(TRIGGER_MS.lead);
     }
   });
 });

@@ -20,6 +20,7 @@ import { projected, type Picture } from '../render/silhouette.ts';
 import { meshes, ORDER, Veil, Words } from '../screens/actors.ts';
 import { eulerQuat, sample, type Clip } from '../screens/clips.ts';
 import type { WordsRect } from '../pack.ts';
+import { HeroBadges, SecretLock, WeaponBadges } from './badges.ts';
 import { EndTurnButton } from './button.ts';
 import { rootPoseAt } from './clip-pose.ts';
 import { CostGem, costTone, gemOf, isManaGem } from './cost-gem.ts';
@@ -47,10 +48,12 @@ class StdHeroActor extends Actor {
   private readonly shield: ArmorShield | null;
   private readonly attack: { gem: THREE.Group; num: Num } | null;
   private readonly jump: GemJump;
+  private readonly badges: HeroBadges;
   private splat: Splat | null = null;
 
   constructor(ctx: ActorContext) {
     super('hero', ctx);
+    this.badges = new HeroBadges(this.host());
     const card = this.build('std:hero', this.portraits);
     const anchors = this.template('std:hero')?.anchors ?? {};
     const at = anchors.HealthUberText ?? null;
@@ -97,6 +100,7 @@ class StdHeroActor extends Actor {
     // Immune: the hero's own bubble (`Card_Play_Hero_Immune`, the hero's spell table type 13), at its size.
     if (o.immune && !this.bubble && this.template('heroImmune')) this.bubble = this.build('heroImmune');
     if (this.bubble) this.bubble.visible = o.immune;
+    this.badges.draw(o);
   }
 
   private ice: THREE.Group | null = null;
@@ -167,7 +171,7 @@ export const STD_CLIP_INSTANCES = [
 
 /**
  * The instances whose clips a replay plays: a location's (1 MB) only when one is seen in play, the corpse
- * counter's when the replay has one. */
+ * counter's when the replay has one; the gryphon's always (its Animator's own file; an older pack has none). */
 export function stdClipInstances(replay: Pick<CnReplay, 'steps'>): readonly string[] {
   const location = replay.steps.some((s) => s.frame.cards.some((c) => c.type === 'LOCATION' && c.zone === 'PLAY'));
   // A sigil lies among the secrets, always seen.
@@ -308,15 +312,18 @@ class StdWeaponActor extends CardInPlay {
   private readonly pose: DoorPose = { r: [0, 0, 0, 1], on: false };
   private readonly turn = new THREE.Matrix4();
   private readonly q = new THREE.Quaternion();
+  private readonly badges: WeaponBadges;
 
   constructor(ctx: ActorContext) {
     super('weapon', ctx);
+    this.badges = new WeaponBadges(this.host());
   }
 
   private make(golden: boolean, elite: boolean): void {
     this.group?.removeFromParent();
     this.attack?.dispose();
     this.health?.dispose();
+    this.badges.clear();
     for (const m of this.mats.splice(0)) m.dispose();
     const name = premiumOr('std:weapon', 'std:weapon:premium', golden, (t) => this.template(t) !== undefined);
     this.portraits = [];
@@ -352,6 +359,7 @@ class StdWeaponActor extends CardInPlay {
     for (const m of this.portraits) setMainTexture(m, art);
     this.attack?.set(formatStat(o.attack, this.ctx.lang), TONES[o.attackTone], true);
     this.health?.set(formatStat(o.health, this.ctx.lang), TONES[o.healthTone], true);
+    this.badges.draw(o);
     const clip = this.ctx.clip?.(o.used ? SHEATH_CLIPS.close : SHEATH_CLIPS.open);
     for (const d of this.doors) {
       const pose = doorPoseInto(clip, d.name, o.used, o.sheath, this.pose);
@@ -566,15 +574,18 @@ class StdSecretActor extends Actor {
   private readonly hop = new THREE.Matrix4();
   private sheaths: THREE.Object3D[] = [];
   private flash: PlayEffect | null = null;
+  private readonly lock: SecretLock;
 
   constructor(ctx: ActorContext) {
     super('secret', ctx);
+    this.lock = new SecretLock(this.host());
   }
 
   protected update(o: Obj): void {
     const want = (o.look ?? 'std:secret:wanderer') as StdTemplate;
     if (want !== this.built) {
       this.group?.removeFromParent();
+      this.lock.clear();
       for (const m of this.mats.splice(0)) m.dispose();
       const name = this.template(want) ? want : 'std:secret:wanderer';
       this.group = this.build(name);
@@ -608,7 +619,8 @@ class StdSecretActor extends Actor {
     const shown = secretSheathInto(this.ctx.clip?.(o.used ? SECRET_SHEATH_CLIPS.on : SECRET_SHEATH_CLIPS.off), o.used, o.sheath, this.hop);
     for (const m of this.sheaths) m.visible = shown;
     // The FSM's Birth shows it as the birth clip ends (State 2); it stands just above the sheath's lid too.
-    this.mark?.set(SECRET_MARK, TONES.plain, o.summon <= 0);
+    const shut = this.lock.draw(o);
+    this.mark?.set(SECRET_MARK, TONES.plain, o.summon <= 0 && !shut);
     this.showProgress(o, want);
     this.showBirth(want, want.startsWith('std:secret:') ? o : null);
     if (!this.node) return;

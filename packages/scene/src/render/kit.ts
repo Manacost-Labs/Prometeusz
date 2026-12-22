@@ -88,6 +88,9 @@ export type TemplateName =
   // P2l's statuses: a minion immune, silenced, dormant, with lifesteal, elusive or enraged, a hero frozen (the standard
   // game's spells), a hero immune (`Card_Play_Hero_Immune`).
   | 'immune' | 'silence' | 'dormant' | 'heroFrozen' | 'lifesteal' | 'elusive' | 'enrage' | 'heroImmune'
+  // What a hero and a weapon of the standard game have at any moment (`constructed/badges.ts`), and a locked secret's doors.
+  | 'heroTaunt' | 'heroStealth' | 'heroWindfury'
+  | 'weaponDeathrattle' | 'weaponPoison' | 'weaponLifesteal' | 'weaponImmune' | 'secretLocked'
   // A Battlegrounds hero's damage splat (`Card_Play_BG_Hero_DamageSplat`); a pack without it draws `splat`.
   | 'heroSplat'
   // P2d actors: Bob's tavern spell with its tier stars and ice, the leaderboard tile, the tier badge, a gold coin, the

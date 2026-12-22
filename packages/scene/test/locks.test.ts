@@ -9,6 +9,7 @@ import { sceneAt } from '../src/choreo.ts';
 import { clipFloat, LOCATION_CLIPS, locationClipAt, SECRET_FLASH_CLIP, STD_CLIP_INSTANCES, stdActor, stdClipInstances } from '../src/constructed/actors.ts';
 import { CN_MS } from '../src/constructed/choreo.ts';
 import { AJAR, DOORS_MS, LockFold } from '../src/constructed/locks.ts';
+import { GRYPHON_ANIMATOR } from '../src/constructed/gryphon.ts';
 import { SIGIL_CLIP_FILE } from '../src/constructed/sigil.ts';
 import { stdLook } from '../src/constructed/standard.ts';
 import { ConstructedScenes } from '../src/constructed/steps.ts';
@@ -185,8 +186,8 @@ describe.skipIf(PACK === undefined || !existsSync(join(PACK, 'current.json')))('
       expect((c?.length ?? 0) * 1000).toBeCloseTo(CN_MS.secretRune, -1);
     }
     expect(stdClipInstances(game(true))).toContain('actors.std.location');
-    expect(stdClipInstances({ steps: game(true).steps.slice(0, 2) })).toEqual(STD_CLIP_INSTANCES);
+    expect(stdClipInstances({ steps: game(true).steps.slice(0, 2) })).toEqual([...STD_CLIP_INSTANCES, GRYPHON_ANIMATOR]);
     // A face-up secret may be a sigil: its birth's clip.
-    expect(stdClipInstances({ steps: game(true).steps.slice(0, 3) })).toEqual([...STD_CLIP_INSTANCES, SIGIL_CLIP_FILE]);
+    expect(stdClipInstances({ steps: game(true).steps.slice(0, 3) })).toEqual([...STD_CLIP_INSTANCES, GRYPHON_ANIMATOR, SIGIL_CLIP_FILE]);
   });
 });

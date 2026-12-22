@@ -64,6 +64,8 @@ export interface CnContext {
   idle?: boolean | undefined;
   /** The face-up secrets in their sheath by the file's tags (`locks.ts`); undefined in a file without `playDetails`. */
   sheathed?: ReadonlySet<number> | undefined;
+  /** Those of the secrets that are locked (SECRET_LOCKED). */
+  locked?: ReadonlySet<number> | undefined;
 }
 
 /** Keys of the objects that are no card of the file. */
