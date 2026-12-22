@@ -26,6 +26,8 @@ import { maskBytes, maskTexture, projected, silhouetteMask, SILHOUETTE_SIZE, typ
 export interface ActorContext {
   kit: Kit;
   lighting?: { readonly full: boolean };
+  /** Minions go grey as they die (`render/dying.ts`): a Constructed table. */
+  dying?: boolean;
   lightSource?: unknown;
   tex: TexGetter;
   digits: Digits;
@@ -317,6 +319,7 @@ export abstract class Actor {
     this.ctx = ctx;
     this.spot = ctx.lighting && (kind === 'hero' || kind === 'bob') ? spotlight(ctx.kit.section?.actors[kind]) : null;
     if (this.spot) this.fx.spot = { value: new THREE.Vector4(0, 0, 0, 0) };
+    if (ctx.dying && kind === 'minion') this.fx.dying = { value: 0 };
     this.root.matrixAutoUpdate = false;
     this.root.add(this.body);
   }
@@ -336,7 +339,7 @@ export abstract class Actor {
     this.body.visible = o.alpha > 0.001;
     this.fx.fade.value = o.alpha;
     this.fx.flash.value = o.flash;
-    this.fx.death.value = o.dissolve;
+    if (this.fx.dying) this.fx.dying.value = o.dissolve;
     this.fx.frost.value = o.frozen ? 1 : 0;
     if (this.spot && this.fx.spot) {
       const { x, y, z, w } = this.spot;
@@ -668,7 +671,9 @@ class MinionActor extends Actor {
     this.details.draw(o);
     this.spell('poison', o.poisonous);
     this.spell('venom', o.venomous && !o.poisonous);
-    this.spell('lifesteal', o.lifesteal && !o.poisonous && !o.venomous);
+    // One badge at the place (допущение: which wins is the client's code).
+    this.spell('trigger', o.trigger && !o.poisonous && !o.venomous);
+    this.spell('lifesteal', o.lifesteal && !o.poisonous && !o.venomous && !o.trigger);
     const dome = this.spell('elusive', o.elusive);
     // Without its second texture, a few sparks (the simple tier does not read it), the motes are a white dome.
     if (dome) for (const m of dome.children) if (m.name.endsWith('_Motes')) m.visible = shared.simple.value < 0.5;
@@ -1203,12 +1208,14 @@ class ButtonActor extends Actor {
 
 /**
  * Bob's tavern spell (`Card_Play_Bacon_Spell`, P2d): the token with its round portrait and the tier flag of its tier;
- * the ice of `Card_Play_Bacon_Ability_Frozen` while the tavern is frozen; its price when the file has it.
+ * a legendary's dragon; the ice of `Card_Play_Bacon_Ability_Frozen` while the tavern is frozen; its price when the file has it.
  */
 class SpellTokenActor extends Actor {
   private readonly portraits: SceneMaterial[] = [];
   private readonly tier: { group: THREE.Group; set(tier: number): void } | null;
   private ice: THREE.Group | null = null;
+  /** A legendary spell's dragon round the token (`Unique_Ability_Dragon`, the prefab's `m_eliteObject`). */
+  private dragon: THREE.Group | null = null;
 
   constructor(ctx: ActorContext) {
     super('spell', ctx);
@@ -1222,6 +1229,8 @@ class SpellTokenActor extends Actor {
     for (const m of this.portraits) setMainTexture(m, art);
     this.tier?.set(o.tier);
     this.price(o);
+    if (o.elite && !this.dragon && this.template('dragonSpell')) this.dragon = this.build('dragonSpell');
+    if (this.dragon) this.dragon.visible = o.elite;
     if (o.frozen && !this.ice && this.template('spellFrozen')) this.ice = this.build('spellFrozen');
     if (this.ice) this.ice.visible = o.frozen;
     // The ice is the client's model: no tint of ours on top.

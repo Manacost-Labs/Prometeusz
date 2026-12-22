@@ -6,7 +6,7 @@
 import type { CnReplay, CnStep } from '@hearthpulse/hpr';
 import { sceneAt, type Timeline } from '../choreo.ts';
 import { hashOf } from '../fx/emit.ts';
-import { impactOf, type FxEvent } from '../fx/track.ts';
+import { type FxEvent } from '../fx/track.ts';
 import { healPlace, type HealEvent } from '../fx/heal.ts';
 import type { Place } from '../fx/world.ts';
 import type { Vec3 } from '../layout.ts';
@@ -92,7 +92,7 @@ export function cnNeededEffects(replay: CnReplay): Set<string> {
     if (changes.some(fatigueChange) || (frame.kind === 'TurnStart' && frame.active && before && before.players[frame.active].deck === 0 && frame.playerTurn > 1)) {
       want.add('std.fatigue.death').add('std.hero.fatigue');
     }
-    if (frame.kind === 'Attack' && frame.actor) want.add(impactOf(frame.actor.attack, frame.actor.type === 'HERO'));
+    if (frame.kind === 'Attack' && frame.actor) want.add(cnImpactOf(frame.actor.attack));
     for (const c of frame.cards) {
       if (c.divineShield) want.add('divine.shield.pop');
       if (c.taunt) want.add(c.type === 'HERO' ? 'std.hero.taunt' : 'taunt');
@@ -108,6 +108,10 @@ export function cnNeededEffects(replay: CnReplay): Set<string> {
   }
   return want;
 }
+
+/** The impact by the damage dealt (layout.json `attack.AttackSpellController`, 37.2.2): one table for minions and heroes. */
+const IMPACTS: readonly (readonly [from: number, effect: string])[] = [[8, 'hero.impact.mega'], [6, 'hero.impact.large'], [3, 'hero.impact']];
+export const cnImpactOf = (damage: number): string => IMPACTS.find(([from]) => damage >= from)?.[1] ?? 'hero.impact.small';
 
 /** The Fatigue card's smoke is hidden this long after it bursts (ms): its FSM waits 3 s, then `NoneState` hides `SmokeRenderPlane`. */
 const FATIGUE_SMOKE = 3000;
@@ -125,7 +129,7 @@ function build(tl: Timeline, step: CnStep, index: number): FxEvent[] {
   const out: FxEvent[] = [];
   const { prev, next } = tl;
   const board = next.board;
-  const add = (effect: string, key: string, start: number, place: Place, extra: Partial<Pick<FxEvent, 'run' | 'warp' | 'stopAt' | 'cardId' | 'until' | 'motion' | 'meshMotion'>> = {}): void => {
+  const add = (effect: string, key: string, start: number, place: Place, extra: Partial<Pick<FxEvent, 'run' | 'warp' | 'stopAt' | 'cardId' | 'until' | 'motion' | 'meshMotion' | 'attacker'>> = {}): void => {
     out.push({ effect, key, start, seed: hashOf(index, key, effect, Math.round(start)), place, board, ...extra });
   };
   const at = (key: string, ms: number): Obj | undefined => {
@@ -157,7 +161,7 @@ function build(tl: Timeline, step: CnStep, index: number): FxEvent[] {
   // An attack's impact at the defender, by the damage, facing the attacker.
   if (frame.kind === 'Attack' && actor && target && impact !== null) {
     const a = prev.objects[actor], d = prev.objects[target];
-    if (a && d) add(impactOf(a.attack, a.kind === 'hero'), target, impact, placeOf(d, facing(d, a)));
+    if (a && d) add(cnImpactOf(a.attack), target, impact, placeOf(d, facing(d, a)), { attacker: actor });
   }
   // Divine shields lost on the table (the large card and one of the hand only become another card).
   if (impact !== null) {

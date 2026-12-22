@@ -20,6 +20,7 @@ import type { StandingFx, TableMoment } from './standing.ts';
 import { renderToTexture, surfaceColor } from './offscreen.ts';
 import { cnClip, cnEffect, CN_MESH_EFFECTS, cnRuns } from './constructed.ts';
 import { HEAL_EFFECTS, healEffect, healOf, healSize, labelHeal } from './heal.ts';
+import { isSecretBanner, labelSecret, type WordPicture } from './secret-words.ts';
 import type { Digits } from '../render/numbers.ts';
 import { drawOrder, FINISHER, prepareFinisher, type Finishers } from './finishers.ts';
 import { COMMON_FX, commonTextures } from '../render/commonfx.ts';
@@ -147,6 +148,9 @@ export class SceneFx {
   /** The figures of a healing's number; the scene sets them. */
   digits: Digits | null = null;
 
+  /** The pack's picture of a string (the words on a secret's banner); the scene sets it. */
+  words: ((key: string) => WordPicture | null) | null = null;
+
   constructor(defs: ReadonlyMap<string, EffectDef>, assets: FxAssets, nodes?: { rigs: ReadonlyMap<string, NodeRig>; assets: MeshAssets }) {
     this.defs = defs;
     this.world = new ParticleWorld(assets);
@@ -173,6 +177,7 @@ export class SceneFx {
     if (!e) {
       e = { m: new EffectMeshes(rig, this.meshAssets, event.tokenOnly), used: this.frameNo };
       if (healOf(event) > 0 && this.digits) e.label = labelHeal(e.m, event, this.digits);
+      else if (this.words && isSecretBanner(event.effect)) e.label = labelSecret(e.m, this.words) ?? undefined;
       this.nodeGroup.add(e.m.group);
       this.meshes.set(event, e);
     }

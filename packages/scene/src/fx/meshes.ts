@@ -68,6 +68,8 @@ export class EffectMeshes {
   private readonly local = new THREE.Matrix4();
   private readonly offset = new Float64Array(3);
   private art: THREE.Texture | null = null;
+  /** What rides on the prefab's nodes besides its meshes (`ride`). */
+  private readonly riders: { t: number; k: number; ob: THREE.Object3D; ready: () => boolean }[] = [];
   private readonly rig: NodeRig;
   /** The effect's render to texture (the frost nova's wipe), null for most. */
   readonly off: Offscreen | null;
@@ -117,6 +119,22 @@ export class EffectMeshes {
       if (k === this.surface && this.off) for (const m of mats) setMainTexture(m, this.off.target.texture);
       return mesh;
     });
+  }
+
+  /**
+   * `ob` stands at the node `path` (under the prefab's root) from now on, over the meshes, while the mesh `mesh` is drawn
+   * and it is ready; a prefab without either node leaves it out.
+   */
+  ride(path: string, mesh: string, ob: THREE.Object3D, ready: () => boolean): void {
+    const root = this.rig.transforms[0]?.path ?? '';
+    const t = this.rig.transforms.findIndex((n) => n.path === `${root}/${path}`);
+    const k = this.rig.nodes.findIndex((n) => n.path === `${root}/${mesh}`);
+    if (t < 0 || k < 0) return;
+    ob.matrixAutoUpdate = false;
+    ob.visible = false;
+    ob.renderOrder = LAYER.effectMeshes + this.rig.nodes.length + this.riders.length;
+    this.riders.push({ t, k, ob, ready });
+    this.group.add(ob);
   }
 
   /** Finds the uniforms of `m`, on the node of transform `t`, that the clips move. */
@@ -174,6 +192,12 @@ export class EffectMeshes {
         // The surface's colour after its clips (`RenderPlaneAlpha`; `SURFACE_AFTER` in an older pack).
         if (k === this.surface) (m.uniforms.uFade as { value: number }).value *= share;
       }
+    }
+    for (const { t: node, k, ob, ready } of this.riders) {
+      ob.visible = this.drawn[k] === 1 && ready();
+      if (!ob.visible) continue;
+      ob.matrix.fromArray(this.world, node * 16);
+      ob.matrixWorldNeedsUpdate = true;
     }
     // The effect's light on its lit meshes (0 without one).
     const L = this.rig.light;

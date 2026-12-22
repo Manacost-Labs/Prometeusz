@@ -73,6 +73,7 @@ export const SCENES: readonly GoldenScene[] = [
   { name: 'bg-tier-badge-swings', replay: 'battlegrounds', step: 5, kind: 'Upgrade', t: 430, screen: 'wide' },
   { name: 'bg-tiles-come', replay: 'battlegrounds', step: 1, kind: 'TurnStart', t: 1800, screen: 'wide' },
   { name: 'bg-hero-power-back', replay: 'battlegrounds-changes', step: 7, kind: 'TurnStart', t: 110, screen: 'wide' },
+  { name: 'bg-legendary-spell', replay: 'battlegrounds-rest', step: 1, kind: 'TurnStart', screen: 'wide' },
   // Battlegrounds Duos
   { name: 'duos-tavern', replay: 'duos', step: 1, kind: 'TurnStart', screen: 'wide', lang: 'en' },
   { name: 'duos-pass', replay: 'duos', step: 2, kind: 'Pass', t: 400, screen: 'laptop' },
@@ -127,6 +128,12 @@ export const SCENES: readonly GoldenScene[] = [
   { name: 'std-lock-shuts', replay: 'standard-objects', step: 7, kind: 'TurnStart', from: 6, t: 350, screen: 'wide' },
   { name: 'std-location-ajar', replay: 'standard-objects', step: 6, kind: 'TurnStart', screen: 'wide' },
   { name: 'std-empty-deck', replay: 'standard-objects', step: 8, kind: 'TurnStart', t: 250, screen: 'wide' },
+  // What the fidelity list left for last: the bolt of a minion that triggers, a secret set off by a hero power, a blow of 6 by the
+  // standard game's thresholds, the minions thrown up by one of 12.
+  { name: 'std-trigger-bolt', replay: 'standard-rest', step: 1, kind: 'TurnStart', screen: 'laptop' },
+  { name: 'std-secret-by-power', replay: 'standard-rest', step: 2, kind: 'HeroPower', t: 700, screen: 'laptop' },
+  { name: 'std-blow-large', replay: 'standard-rest', step: 4, kind: 'Attack', t: 700, screen: 'laptop' },
+  { name: 'std-minions-hop', replay: 'standard-rest', step: 5, kind: 'Attack', t: 1550, screen: 'laptop' },
   { name: 'std-phone-upright', replay: 'standard', step: 16, kind: 'HeroPower', screen: 'upright' },
   // Wild
   { name: 'wild-secret-sheathed', replay: 'wild', step: 2, kind: 'Play', screen: 'laptop' },
