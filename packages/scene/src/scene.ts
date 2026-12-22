@@ -30,6 +30,7 @@ import { disposeKit, loadKit, type SectionReads, type TemplateName } from './ren
 import type { SecScene } from './render/section.ts';
 import { boardGroup, ROPE_GROUP, stateGroups, templatesOf, textureGroup } from './render/needs.ts';
 import { detailClipFiles } from './render/details.ts';
+import { HOP_CLIPS, HOPS } from './render/hops.ts';
 import { drawnPrices } from './render/price.ts';
 import type { TexRef } from './render/materials.ts';
 import { canvasDigits, Digits, parseFnt, type BmFont } from './render/numbers.ts';
@@ -55,6 +56,7 @@ import { ROPE_FX, RopeSparks } from './fx/rope.ts';
 import { hasRope, Ropes } from './constructed/rope.ts';
 import { finishersUrl, loadFinishers } from './fx/finishers.ts';
 import { fetchParticles, fxEvents, loadFx, neededEffects, particlesUrl, type SceneFx } from './fx/index.ts';
+import { isSecretBanner, SECRET_WORDS } from './fx/secret-words.ts';
 import { heroNameKey, loadCornerClips, loadInstanceClips, previewObject, screenActor, TEXT, textPicture } from './screens/index.ts';
 import { ASPECT } from './layout.ts';
 import { PREVIEW } from './screens/layout.ts';
@@ -399,8 +401,9 @@ export function sceneSteps(replay: AnyReplay, cards?: CardBook, std?: StdLook): 
 /**
  * The actor templates the replay's frames draw (review P2d m6): the scene downloads only their meshes. Each frame's
  * snapshot goes through `templatesOf`; what only a step's animation shows comes with what it shows on: a splat and a
- * summon's glow with any minion or hero; deathrattle, a battlecry's glow and a legendary's dragon with any minion (the card
- * data say them, which load beside the meshes), the coins with any gold.
+ * summon's glow with any minion or hero; deathrattle, a trigger's bolt, a battlecry's glow and a legendary's dragon with
+ * any minion, a tavern spell's dragon with any of Bob's (the card data say them, which load beside the meshes), the coins
+ * with any gold.
  */
 export function neededTemplates(replay: AnyReplay, std?: StdLook): Set<TemplateName> {
   const want = new Set<TemplateName>();
@@ -415,7 +418,7 @@ export function neededTemplates(replay: AnyReplay, std?: StdLook): Set<TemplateN
     for (let i = 0; i < steps.count; i++) {
       for (const o of Object.values(steps.snapshot(i).objects)) {
         for (const n of std ? stdTemplatesOf(o) : templatesOf(o)) want.add(n);
-        if (o.kind === 'minion') want.add('summonGlow').add('deathrattle').add('splat').add('battlecry');
+        if (o.kind === 'minion') want.add('summonGlow').add('deathrattle').add('trigger').add('splat').add('battlecry');
         if (o.kind === 'hero') want.add('heroSplat').add('splat');
         // The card data, not read yet, say which weapon has a deathrattle.
         if (o.kind === 'weapon') want.add('weaponDeathrattle');
@@ -432,8 +435,9 @@ export function neededTemplates(replay: AnyReplay, std?: StdLook): Set<TemplateN
     for (const key in snap.objects) {
       const o = snap.objects[key] as Obj;
       for (const n of templatesOf(o)) want.add(n);
-      if (o.kind === 'minion') want.add('summonGlow').add('deathrattle').add('splat').add('battlecry').add('dragon');
+      if (o.kind === 'minion') want.add('summonGlow').add('deathrattle').add('trigger').add('splat').add('battlecry').add('dragon');
       if (o.kind === 'minion' && o.golden) want.add('dragonGolden');
+      if (o.kind === 'spell') want.add('dragonSpell');
       if (o.kind === 'hero') want.add('heroSplat').add('splat');
     }
   };
@@ -788,7 +792,7 @@ export function createScene(canvas: HTMLCanvasElement, o: SceneOptions): Promise
 
 /** What `createSceneWith` needs of the view: the parts of `SceneView` the scene calls. */
 export type SceneViewPart = Pick<SceneView, 'warmUp' | 'resize' | 'draw' | 'frameBox' | 'screenOf' | 'dispose'>
-  & Partial<Pick<SceneView, 'add' | 'pixels' | 'prepare' | 'dropAhead' | 'probe' | 'before' | 'setAppearance' | 'moment' | 'tableTime' | 'rope' | 'compactGpu' | 'lowQuality' | 'softwareRenderer' | 'setQuality'>> & {
+  & Partial<Pick<SceneView, 'add' | 'pixels' | 'prepare' | 'dropAhead' | 'probe' | 'before' | 'setAppearance' | 'moment' | 'tableTime' | 'rope' | 'hops' | 'compactGpu' | 'lowQuality' | 'softwareRenderer' | 'setQuality'>> & {
   renderer: Pick<SceneView['renderer'], 'initTexture'> & { info: { programs?: unknown[] | null } };
 };
 
@@ -1093,6 +1097,7 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
     actor: std ? (kind, c) => stdActor(kind, c) ?? screenActor(kind, c) : screenActor,
     clip: (name: string) => stdClips.get(name) ?? detailClips.get(name),
     ...(std && {
+      dying: true,
       cardName: (id: string) => standard[id]?.name?.[o.lang] ?? standard[id]?.name?.ru ?? '',
       cardText: (id: string) => stdText[id] ?? null,
       cardMarks: (id: string) => ({ races: standard[id]?.races?.length ?? 0, runes: runeList(standard[id]?.runeCost) }),
@@ -1249,7 +1254,15 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
       const sparks = effects.defs.get(ROPE_FX);
       if (ropes && sparks) effects.rope = new RopeSparks(ropes, sparks);
     };
+    // The minions' hops under a heavy blow; without them (an older pack) they shake in place.
+    if (!o.reducedMotion && view.hops && [...wantedFx].some((effect) => effect in HOPS)) {
+      loadInstanceClips(o.pack.manifest, pack.base, [HOP_CLIPS], view.hops, (url) => fetchJson<unknown>(url))
+        .catch((e: unknown) => { if (!released) emit('missing-art', `clips: ${e instanceof Error ? e.message : String(e)}`); });
+    }
     const isLowStart = view.lowQuality === true;
+    // The words on a secret's banner are asked for ahead: it is there for 2.5 s.
+    const fxWords = (key: string): ReturnType<typeof text> => text(key, null);
+    if ([...wantedFx].some(isSecretBanner)) SECRET_WORDS.forEach(fxWords);
     const attachFx = (loadedFx: SceneFx): void => {
       fx = loadedFx;
       if (view.add) {
@@ -1268,6 +1281,7 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
       loadedFx.art = (cardId) => cardTextures.art(cardId);
       loadedFx.digits = digits;
       stand(loadedFx);
+      loadedFx.words = fxWords;
     };
     if (isLowStart) {
       // In low quality particles are disabled, so do not block first frame waiting for particle meshes/clips.
@@ -1315,6 +1329,7 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
       }
       if (fx) fx.art = (cardId) => cardTextures.art(cardId);
       if (fx) fx.digits = digits;
+      if (fx) fx.words = fxWords;
     }
     if (fx) stand(fx);
   } catch (e) {

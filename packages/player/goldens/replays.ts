@@ -6,11 +6,13 @@ import * as battlegrounds from './replays/battlegrounds.ts';
 import * as battlegroundsChanges from './replays/battlegrounds-changes.ts';
 import * as battlegroundsFinishers from './replays/battlegrounds-finishers.ts';
 import * as battlegroundsLate from './replays/battlegrounds-late.ts';
+import * as battlegroundsRest from './replays/battlegrounds-rest.ts';
 import * as duos from './replays/duos.ts';
 import * as standard from './replays/standard.ts';
 import * as standardEvents from './replays/standard-events.ts';
 import * as standardHand from './replays/standard-hand.ts';
 import * as standardObjects from './replays/standard-objects.ts';
+import * as standardRest from './replays/standard-rest.ts';
 
 interface Game { summary: object; events: readonly string[] }
 
@@ -31,6 +33,8 @@ export const REPLAYS = {
   'battlegrounds-steps': () => fixture('battlegrounds-steps.web'),
   'battlegrounds-late': () => file('battlegrounds', battlegroundsLate),
   'battlegrounds-changes': () => file('battlegrounds', battlegroundsChanges),
+  /** A legendary tavern spell beside a plain one. */
+  'battlegrounds-rest': () => file('battlegrounds', battlegroundsRest),
   'battlegrounds-finishers': () => file('battlegrounds', battlegroundsFinishers),
   duos: () => file('battlegrounds', duos, 'HPR5'),
   standard: () => file('constructed', standard),
@@ -39,6 +43,8 @@ export const REPLAYS = {
   'standard-hand': () => file('constructed', standardHand),
   /** The table's own objects: crystals and locks, the end turn button, a resting location, an empty deck. */
   'standard-objects': () => file('constructed', standardObjects),
+  /** A secret set off by a hero power, blows on a hero by the standard game's thresholds. */
+  'standard-rest': () => file('constructed', standardRest),
   'standard-fatigue': () => file('constructed', fatigueTwice),
   /** Standard, ours to win: the mulligan with the Coin, overkill of a hero (packages/hpr's fixture). */
   'standard-win': () => fixture('synthetic-constructed'),

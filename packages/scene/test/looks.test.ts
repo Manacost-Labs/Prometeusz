@@ -183,4 +183,12 @@ describe('in a game of the Battlegrounds', () => {
     expect(objects.c20?.elite).toBe(false);
     expect(neededTemplates(s.replay)).toContain('dragon');
   });
+
+  it('so has a legendary tavern spell', () => {
+    const s = game('E 41 B PLAY 1 BG_LEGEND BATTLEGROUND_SPELL TECH_LEVEL=2', 'E 42 B PLAY 2 BG28_810 BATTLEGROUND_SPELL TECH_LEVEL=1');
+    const objects = s.snapshot(s.count - 1).objects;
+    expect(objects.c41).toMatchObject({ kind: 'spell', elite: true });
+    expect(objects.c42).toMatchObject({ kind: 'spell', elite: false });
+    expect(neededTemplates(s.replay)).toContain('dragonSpell');
+  });
 });

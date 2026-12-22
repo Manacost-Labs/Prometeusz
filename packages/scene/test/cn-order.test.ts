@@ -59,6 +59,25 @@ describe('a secret goes off after the card that sets it off is seen', () => {
   });
 });
 
+describe('a secret goes off after the power or the location that sets it off is seen', () => {
+  const theirs = ['E 43 O SECRET 1 - -', 'E 20 L PLAY 1 LOCATION_1 LOCATION COST=3 HEALTH=3', `E 30 O PLAY 1 ${MINION}`, 'S MAIN_READY'];
+  const revealed = [`E 43 O SECRET 1 ${SECRET}`, `E 43 O GRAVEYARD 0 ${SECRET}`];
+
+  it.each([['HeroPower', 'U 2 30', 'c2'], ['HeroPower', 'U 2 -', 'c2'], ['Use', 'U 20 30', 'c20'], ['Use', 'U 20 -', 'c20']] as const)('%s, %s', (kind, use, key) => {
+    const plain = game([...theirs, 'B', use, 'V 30 DAMAGE 1']).at(kind).tl;
+    const { tl, fx } = game([...theirs, 'B', use, ...revealed, 'V 30 DAMAGE 1']).at(kind);
+    // It lights up as it is used: once it has, the banner opens, and what it does waits for the shake.
+    const lit = tl.tracks.find((t) => t.key === key && t.prop === 'flash');
+    const seen = CN_MS.power;
+    expect(lit).toMatchObject({ start: 0 });
+    expect(banner(fx).start).toBe(seen);
+    expect(at(tl, 'c43', seen - 1)?.alpha).toBe(1);
+    expect(tl.impact).toBe(Math.max(plain.impact ?? 0, seen + CN_MS.secretShake));
+    expect(tl.aim?.start).toBe(plain.aim?.start);
+    expect(stepCues({ mode: 'cn', kind, side: 'L', fx: [banner(fx)] })).toEqual(expect.arrayContaining([{ at: seen, event: 'std.secret.trigger' }]));
+  });
+});
+
 describe('a lock shuts once, on the crystal that stays locked', () => {
   /** What the locks do over the third turn's start and the step played on from it. */
   const locks = (g: ReturnType<typeof game>): string[] => {

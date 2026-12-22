@@ -156,11 +156,11 @@ export function snapshotStandard(frame: CnFrame, ctx: CnContext, std: StdLook): 
         const used = !ajar && (ctx.cooling?.has(c.id) ?? false);
         put({ ...cardObj(c, 'location', at, z.row.scale, cards), used, sheath: used ? 1 : ajar ? AJAR : 0, look: looked(c) });
       } else {
-        // Elusive and enrage are not in the replay's tags: the card's own mechanic, lost when silenced.
+        // The skull, the bolt, elusive and enrage are not in the replay's tags: the card's own mechanic, lost when silenced.
         const m = c.silenced ? [] : std.card(c.cardId)?.mechanics ?? [];
         put({
           ...cardObj(c, 'minion', at, z.row.scale, cards), immune: c.immune, silenced: c.silenced, dormant: c.dormant, lifesteal: c.lifesteal,
-          elusive: m.includes('ELUSIVE'), enraged: c.damaged && m.includes('ENRAGED'), asleep: c.asleep, look: looked(c),
+          deathrattle: m.includes('DEATHRATTLE'), trigger: m.includes('TRIGGER_VISUAL'), elusive: m.includes('ELUSIVE'), enraged: c.damaged && m.includes('ENRAGED'), asleep: c.asleep, look: looked(c),
         });
       }
     });

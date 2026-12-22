@@ -8,7 +8,7 @@ import type { GlobalProp } from '../src/model.ts';
 import { coinsAt } from '../src/render/coins.ts';
 import { turnedAmbient } from '../src/render/lighting.ts';
 import { changesOf } from '../src/render/moment.ts';
-import { cameraShake, IMPACT_SHAKE, minionShake, SHAKES } from '../src/render/shake.ts';
+import { cameraShake, minionShake, SHAKES } from '../src/render/shake.ts';
 
 const playing = (effect: string, t: number, at: [number, number, number] = [0, 0, 0], seed = 7): FxAt =>
   ({ event: { effect, key: 'k', start: 0, seed, place: { at }, board: 'combat' }, t }) as unknown as FxAt;
@@ -48,16 +48,20 @@ describe('the shake of a blow and of a hero knocked out', () => {
     expect(camera('turn.timer.end', 0.7).length()).toBe(0);
   });
 
-  it('shakes the camera at every blow, and the minions at the large and mega ones only', () => {
+  it('shakes the camera at every blow by the `CameraShaker` of its prefab, and the minions at the large and mega ones only', () => {
     const out = new THREE.Vector2();
-    for (const size of ['.small', '', '.large', '.mega']) {
-      for (const who of ['impact', 'hero.impact']) {
-        const effect = who + size;
-        expect(SHAKES[effect]?.at).toBe(0.016667);
-        expect(camera(effect, 0.03).length()).toBeGreaterThan(0);
-        expect(camera(effect, 0.02 + IMPACT_SHAKE.time).length()).toBe(0);
-        expect(minionShake([playing(effect, 0.03)], 1, 'm', 9, 9, out)).toBe(size === '.large' || size === '.mega');
-      }
+    const blows = {
+      'impact.small': [0.01, 0.15], 'impact': [0.03, 0.25], 'impact.large': [0.11, 0.3], 'impact.mega': [0.3, 0.45],
+      'hero.impact.small': [0.01, 0.15], 'hero.impact': [0.05, 0.25], 'hero.impact.large': [0.22, 0.3], 'hero.impact.mega': [0.6, 0.45],
+    } as const;
+    for (const [effect, [amount, time]] of Object.entries(blows)) {
+      expect(camera(effect, 0.016).length()).toBe(0);
+      expect(reach(effect, 0.016667)).toBeGreaterThan(amount * 0.95);
+      expect(reach(effect, 0.016667)).toBeLessThanOrEqual(amount);
+      expect(reach(effect, 0.016667 + time / 2)).toBeLessThanOrEqual(amount / 2 + 1e-9);
+      expect(reach(effect, 0.016667 + time / 2)).toBeGreaterThan(amount * 0.45);
+      expect(camera(effect, 0.0167 + time).length()).toBe(0);
+      expect(minionShake([playing(effect, 0.03)], 1, 'm', 9, 9, out)).toBe(/large|mega/.test(effect));
     }
     expect(camera('buff', 0.03).length()).toBe(0);
   });

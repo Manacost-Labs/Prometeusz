@@ -21,6 +21,8 @@ import { Crossfade, MarksLayer } from './overlays.ts';
 import { actorFx, makeMaterial, shared } from './materials.ts';
 import type { Moment } from './moment.ts';
 import { cameraShake, minionShake } from './shake.ts';
+import { hopPose, minionHop } from './hops.ts';
+import type { Clip } from '../screens/clips.ts';
 import { Behind } from './behind.ts';
 import { Edges } from './edges.ts';
 import { probedRenderer } from '../webgl.ts';
@@ -121,6 +123,10 @@ export class SceneView {
   private readonly rest = new THREE.Vector3();
   private readonly jolt = new THREE.Vector3();
   private readonly nudge = new THREE.Vector2();
+  /** The clips the minions hop by under a heavy blow (`render/hops.ts`), once they have arrived. */
+  readonly hops = new Map<string, Clip>();
+  private readonly hop = hopPose();
+  private readonly turned = new THREE.Matrix4();
   private readonly actors = new Map<string, Actor>();
   /** Actors built ahead of the frames that show them (`prepare`), by object key. */
   private readonly ahead = new Map<string, Actor>();
@@ -557,8 +563,16 @@ export class SceneView {
     for (const key in state.objects) {
       const o = state.objects[key] as Obj;
       const root = o.kind === 'minion' ? this.actors.get(key)?.root : undefined;
-      if (!root || !minionShake(effects, count, key, o.x, o.z, this.nudge)) continue;
+      if (!root) continue;
       const m = root.matrix.elements;
+      if (this.hops.size > 0) {
+        if (!minionHop(effects, count, this.hops, key, o.x, o.z, this.hop)) continue;
+        const [x, y, z] = [m[12], m[13], m[14]];
+        root.matrix.setPosition(0, 0, 0).premultiply(this.turned.makeRotationFromQuaternion(this.hop.q));
+        root.matrix.setPosition(x + this.hop.p.x, y + this.hop.p.y, z + this.hop.p.z);
+        continue;
+      }
+      if (!minionShake(effects, count, key, o.x, o.z, this.nudge)) continue;
       m[12] += this.nudge.x;
       m[14] += this.nudge.y;
     }

@@ -16,7 +16,7 @@ export interface CardInfo {
   normal?: string | null;
   /** A hero's starting armor (P2h). */
   armor?: number;
-  /** A legendary minion (its dragon); absent otherwise and in an older pack. */
+  /** A legendary minion or tavern spell (its dragon); absent otherwise and in an older pack. */
   elite?: boolean;
 }
 export type CardBook = Readonly<Record<string, CardInfo | undefined>>;
@@ -258,7 +258,7 @@ export function blank(key: string, kind: ObjKind, at: Vec3, scale: number): Obj 
     key, kind, id: 0, side: null, cardId: '', x: at[0], y: at[1], z: at[2], scale, rot: 0, tilt: 0, roll: 0, alpha: 1,
     attack: 0, health: 0, armor: 0, attackTone: 'plain', healthTone: 'plain', tier: 0, price: -1, golden: false, premium: 0, taunt: false,
     shield: 0, reborn: false, poisonous: false, venomous: false, windfury: false, stealth: false, frozen: false, immune: false, silenced: false, dormant: false, lifesteal: false, elusive: false, enraged: false, asleep: false,
-    deathrattle: false, partner: false, opponent: false, used: false, rank: 0, ours: false, fighting: false, maxHealth: 0,
+    deathrattle: false, trigger: false, partner: false, opponent: false, used: false, rank: 0, ours: false, fighting: false, maxHealth: 0,
     lift: 0, pop: 0, flash: 0, dissolve: 0, summon: 0, hurt: 0, outline: 0, sheath: 0, splat: 0, splatValue: 0,
     ...DETAILS_AT_REST,
   };
@@ -311,7 +311,8 @@ export function cardObj(card: BgCard, kind: ObjKind, at: Vec3, scale: number, ca
     stealth: card.stealth,
     frozen: card.frozen,
     deathrattle: info?.mechanics.includes('DEATHRATTLE') ?? false,
-    elite: kind === 'minion' && info?.elite === true,
+    trigger: info?.mechanics.includes('TRIGGER_VISUAL') ?? false,
+    elite: (kind === 'minion' || kind === 'spell') && info?.elite === true,
     partner: card.side === 'P',
   };
 }

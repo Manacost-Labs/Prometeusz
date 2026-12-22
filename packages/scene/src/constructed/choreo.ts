@@ -27,6 +27,9 @@ import { triggerPlan } from './triggers.ts';
 
 export { CN_MS } from './times.ts';
 
+/** The steps in which a secret goes off once what sets it off is seen; at an attack it goes as that starts. */
+const SETS_OFF: ReadonlySet<string> = new Set(['Play', 'HeroPower', 'Use']);
+
 /** Cards whose health (and a hero's armor) went down in the step, with the number shown: the frame's dying ones too. */
 function hits(b: Builder, step: CnStep): Map<string, number> {
   const out = new Map<string, number>();
@@ -180,10 +183,10 @@ export function choreographConstructed(prev: SceneState, step: CnStep, next: Sce
   let landed: number | null = null;
   /** A card of ours on P2l's table: its row makes room as the hand brings it. */
   let room: number | undefined;
-  /** When the card played is wholly seen: the secrets it sets off (`answers`) go then. */
+  /** When the card played is wholly seen, a power or a location lit as used: the secrets it sets off (`answers`) go then. */
   let seen: number;
   let aims: number | undefined;
-  const answers = Object.values(prev.objects).filter((o) => kind === 'Play' && o.kind === 'secret' && o.look?.startsWith('std:secret:') && !(o.key in next.objects)).map((o) => o.key);
+  const answers = Object.values(prev.objects).filter((o) => SETS_OFF.has(kind) && o.kind === 'secret' && o.look?.startsWith('std:secret:') && !(o.key in next.objects)).map((o) => o.key);
   const aimed = aimTarget(frame, prev, next) !== null;
   /** When the spells of the heroes knocked out in the step are done. */
   let knocked = 0;
@@ -205,8 +208,9 @@ export function choreographConstructed(prev: SceneState, step: CnStep, next: Sce
         b.bump(actor, 'pop', 0, CN_MS.power, 0.8, 'flash');
         b.bump(actor, 'flash', 0, CN_MS.power, 1, 'flash');
       }
-      impact = aimed ? CN_MS.aim : CN_MS.power;
+      impact = Math.max(aimed ? CN_MS.aim : CN_MS.power, answers.length > 0 ? CN_MS.power + CN_MS.secretShake : 0);
       tail = CN_MS.power;
+      for (const key of answers) leave(b, key, CN_MS.power, PART.fade, 0, 'leave');
       if (target && target !== actor && b.start(target)) b.bump(target, 'flash', impact, CN_MS.power, 0.8, 'impact');
       break;
     case 'Attack':
