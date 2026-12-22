@@ -33,6 +33,7 @@ describe('the replays of the goldens', () => {
       immune: / IMMUNE 1/, golden: /PREMIUM=1/, fatigue: /^V L FATIGUE 1/m, reborn: /REBORN=1/, dormant: /DORMANT=1/,
       trinket: / BATTLEGROUND_TRINKET/, stealth: / STEALTH=1/, silence: / SILENCED=1/, 'ten cards': /^E \d+ L HAND 10 /m,
       'Fatigue twice': /^V L FATIGUE 2/m, 'golden location': / LOCATION PREMIUM=1/, 'arena run': /"arena":/, pass: /^M PASS \d/m, receive: /^M RECEIVE \d/m,
+      finisher: /"finishers":/,
     };
     for (const [name, line] of Object.entries(rare)) expect(all, name).toMatch(line);
   });

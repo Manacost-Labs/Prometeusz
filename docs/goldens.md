@@ -1,12 +1,12 @@
 # Goldens: what a change did to the picture
 
-One command shoots 66 scenes of the player and shows the ones that look different from their goldens:
+One command shoots 76 scenes of the player and shows the ones that look different from their goldens:
 
 ```
 npm run -w @hearthpulse/player goldens -- check
 ```
 
-A run takes about 75 s on the Mac mini (M4), two scenes at a time. Unit tests cannot see a shader that does not compile
+A run takes about 90 s on the Mac mini (M4), two scenes at a time. Unit tests cannot see a shader that does not compile
 or a frame that is not drawn; this can.
 
 | Command | What it does | Exit code |
@@ -81,10 +81,10 @@ GPU (SwiftShader) is refused too: the scene drops its particles there.
 
 | Mode | Scenes | Replays |
 |---|---|---|
-| Battlegrounds | 31: hero choice on a wide screen and a phone, a late turn with numbers like 145/212 (stealth, divine shields), Discover with the card site's sizes and in English, keywords, triple, golden card, Discover, upgrade, freeze, combat, shield, reborn, deathrattle, hero's hit, a spell, places 1–8, low quality, reduced motion, phone both ways | `replays/battlegrounds.ts`, `replays/battlegrounds-late.ts`, `battlegrounds-steps.web.hpr` |
+| Battlegrounds | 40: hero choice on a wide screen and a phone, a late turn with numbers like 145/212 (stealth, divine shields), Discover with the card site's sizes and in English, keywords, triple, golden card, Discover, upgrade, freeze, combat, shield, reborn, deathrattle, hero's hit, three finishers (start, blow, end), a spell, places 1–8, low quality, reduced motion, phone both ways | `replays/battlegrounds.ts`, `replays/battlegrounds-late.ts`, `replays/battlegrounds-finishers.ts`, `battlegrounds-steps.web.hpr` |
 | Duos | 7: tavern, pass, the partner's combat, places 1–4 | `replays/duos.ts` |
 | Standard | 17: a hand of ten with changed costs (at two pixels a point, on a phone, in English) over silenced and stealthed minions, the aim of a spell and a hero power, Fatigue twice, mulligan, quest, weapon, golden and dormant, a secret going off, frozen and immune, fatigue, Discover, defeat, victory, phone upright | `replays/standard.ts`, `replays/standard-hand.ts`, `synthetic-constructed.hpr` |
-| Wild | 7: a golden location open and closed, secret in its sheath and locked, location played, its doors, both sides | `packages/scene/test/locks-game.ts` |
+| Wild | 8: a golden location open and closed, secret in its sheath and locked, the "?" of both sides' secrets, location played, its doors, both sides | `packages/scene/test/locks-game.ts` |
 | Arena | 4: spell, victory and defeat with the run's score, phone upright | `replays/arena.ts` |
 
 The replays in `replays/` are written by hand. Never put a player's game, name or BattleTag there.
@@ -99,5 +99,4 @@ again.
 - The game itself: a golden is what the player drew before, not what Hearthstone draws.
 - Motion between the moments shot, sound, and anything a click opens (menus, settings, card preview).
 - Firefox and Safari; the card site's real pictures.
-- The "?" of a secret's token until the pack's digits have that glyph (build `37.2.2.260747` does not).
 - CI: it has no pack, so it checks the list, the replays and the comparison, not the pictures.
