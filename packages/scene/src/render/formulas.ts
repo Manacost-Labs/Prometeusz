@@ -141,7 +141,7 @@ const PROGRAMS: Readonly<Record<string, Program>> = {
   }),
 
   // A glow under a second picture that turns (radians, `_RotSpeed` / 20 a second) about the middle moved by the pivot:
-  // reborn's rim, the elusive dome, battlecry's light, the rays of "Your Turn". Neither texture's scale and offset is read.
+  // reborn's rim, battlecry's light (not the elusive dome: `FITTED`), the rays of "Your Turn". Neither texture's scale and offset is read.
   // The colour adds whole (Blend One), the alpha only darkens under it, where the target clamps it at 0.
   'Hero/AddMultiply/AddMultiplyFXRotation': ({ T, f, u, vert, time }, def) => {
     u.st0 = { value: new THREE.Vector4(1, 1, 0, 0) };
@@ -210,7 +210,15 @@ const PROGRAMS: Readonly<Record<string, Program>> = {
   },
 };
 
+/**
+ * The dome of elusive keeps its fitted look. By the formula its alpha, t.a * (1 - t.a) * 3.46, is up to 0.86 where
+ * `UntargetableDome_D` is half clear and nearly black: a dark blot over the portrait. The pack's numbers are the game's
+ * (the hero's FSM brings `_Intensity` to the material's 1.33, the picture is DXT5), so the cause is not known: a
+ * recording of an elusive minion is needed.
+ */
+const FITTED: ReadonlySet<string> = new Set(['FX_UntargetableDome', 'GenFX_UntargetableDome_Diamond']);
+
 /** The material drawn by its shader's formula; null when the pack has none (or it is drawn by it in `materials.ts`). */
 export function byFormula(def: MatDef, m: MatReader, get: TexGetter): Built | null {
-  return hasFormula(def.shader) ? PROGRAMS[def.shader]?.(m, def, get) ?? null : null;
+  return hasFormula(def.shader) && !FITTED.has(def.name) ? PROGRAMS[def.shader]?.(m, def, get) ?? null : null;
 }
