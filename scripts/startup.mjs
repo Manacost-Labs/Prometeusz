@@ -19,6 +19,15 @@ function certificate() {
   } finally { rmSync(dir, { recursive: true }); }
 }
 const types = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/html', '.json': 'application/json' };
+// Alternate builds on one connection. app.html is revalidated and Vite assets are content-hashed.
+const builds = process.env.PLAYER_DISTS?.split(';').map(pair => {
+  const at = pair.indexOf('=');
+  const label = pair.slice(0, at), dist = pair.slice(at + 1);
+  if (at < 1 || !/^[\w.-]+$/.test(label) || !existsSync(join(dist, 'app.html'))) throw Error('Invalid build: ' + pair);
+  return { label, dist };
+}) ?? [{ label: '', dist: process.env.PLAYER_DIST ?? 'packages/player/dist' }];
+if (process.env.SOAK && builds.length > 1) throw Error('Use one build for the file-drop test');
+let active = builds[0];
 const files = new Map();
 const server = createSecureServer(certificate(), (req, res) => {
   res.on('error', () => {});
@@ -26,7 +35,7 @@ const server = createSecureServer(certificate(), (req, res) => {
   if (!/^\/[\w./-]+$/.test(path) || path.includes('..')) return res.writeHead(400).end();
   const file = path.startsWith('/replay-assets/') ? join(assets, path.slice(15))
     : /^\/synthetic-(duos|constructed)\.hpr$/.test(path) ? join('packages/hpr/test/fixtures', path)
-    : join(process.env.PLAYER_DIST ?? 'packages/player/dist', path);
+    : join(active.dist, path);
   if (!files.has(file)) {
     const type = types[extname(file)];
     try {
@@ -70,17 +79,70 @@ try {
       }
     };
   });
+  if (process.env.PROFILE) {
+    await cdp.send('Performance.enable');
+    await page.addInitScript(() => {
+      const gl = WebGL2RenderingContext.prototype;
+      window.cost = { contexts: 0, contextMs: 0, rendererMs: 0, firstDraw: 0, bufferWrites: 0, bufferMs: 0 };
+      for (const key of ['width', 'height']) {
+        const proto = HTMLCanvasElement.prototype;
+        const desc = Object.getOwnPropertyDescriptor(proto, key);
+        Object.defineProperty(proto, key, { ...desc, set(value) {
+          if (!this.classList.contains('hp-canvas')) return desc.set.call(this, value);
+          const t = performance.now();
+          desc.set.call(this, value);
+          window.cost.bufferWrites++;
+          window.cost.bufferMs += performance.now() - t;
+        } });
+      }
+      const get = HTMLCanvasElement.prototype.getContext;
+      HTMLCanvasElement.prototype.getContext = function (...args) {
+        if (args[0] !== 'webgl2') return get.apply(this, args);
+        const t = performance.now();
+        const result = get.apply(this, args);
+        window.cost.contextMs += performance.now() - t;
+        window.cost.contexts++;
+        return result;
+      };
+      const param = gl.getParameter;
+      gl.getParameter = function (key) {
+        if (key !== 0x9246 && key !== this.RENDERER) return param.call(this, key);
+        const t = performance.now();
+        const result = param.call(this, key);
+        window.cost.rendererMs += performance.now() - t;
+        return result;
+      };
+      for (const name of ['drawElements', 'drawArrays']) {
+        const draw = gl[name];
+        gl[name] = function (...args) {
+          window.cost.firstDraw ||= performance.now();
+          gl[name] = draw;
+          return draw.apply(this, args);
+        };
+      }
+    });
+  }
   const modes = ['duos', 'constructed'];
   for (const [phase, count] of [['cold', Number(process.env.COLD ?? 4)], ['warm', Number(process.env.WARM ?? 4)]]) {
     if (!count) continue;
     const cold = phase === 'cold';
     await cdp.send('Network.emulateNetworkConditions', { offline: false, latency: cold ? 40 : 0,
       downloadThroughput: cold ? 6250000 : -1, uploadThroughput: -1 });
-    const samples = { duos: [], constructed: [] };
-    for (let i = cold ? 0 : -1; i < count; i++) for (const mode of modes) {
+    const samples = new Map(builds.map(build => [build, { duos: [], constructed: [] }]));
+    // Prime the browser, server compression and GPU for all variants before measuring.
+    for (let i = cold && builds.length === 1 ? 0 : -1; i < count; i++) for (const mode of modes) for (const build of builds) {
+      active = build;
       if (cold) await cdp.send('Network.clearBrowserCache');
-      await page.goto(origin + '/app.html?embed=app&lang=ru&cdn=/local/&src=/synthetic-' + mode + '.hpr');
+      await page.goto(origin + '/app.html?embed=app&lang=ru&cdn=/local/&src=/synthetic-' + mode + '.hpr' + (build.label ? '&build=' + build.label : ''));
       await page.waitForFunction(() => window.first || window.failure);
+      if (process.env.PROFILE && i >= 0) {
+        const { metrics } = await cdp.send('Performance.getMetrics');
+        const costs = await page.evaluate(() => window.cost);
+        for (const m of metrics) if (['LayoutDuration', 'RecalcStyleDuration', 'ScriptDuration'].includes(m.name)) {
+          costs[m.name] = m.value * 1000;
+        }
+        console.log('profile', phase, mode, build.label, JSON.stringify(costs));
+      }
       const result = await page.evaluate(() => {
         if (window.failure) throw Error(JSON.stringify(window.failure));
         const gl = document.querySelector('canvas').getContext('webgl2');
@@ -89,7 +151,7 @@ try {
       });
       if (quality && result.quality !== quality) throw Error('Unexpected quality: ' + result.quality);
       if (i === 0 && mode === 'duos') console.log(browser.version(), result.renderer, result.quality);
-      if (process.env.SHOTS_DIR && i === 0) await page.screenshot({ path: join(process.env.SHOTS_DIR, phase + '-' + mode + '.png') });
+      if (process.env.SHOTS_DIR && i === 0) await page.screenshot({ path: join(process.env.SHOTS_DIR, build.label, phase + '-' + mode + '.png') });
       await page.evaluate(() => window.hpReplay.message({ type: 'hp-replay-goto', step: window.target }));
       await page.waitForFunction(() => window.step === window.target);
       // A seek triggers more downloads. Do not time a new document against the previous seek's decode jobs.
@@ -99,12 +161,13 @@ try {
       if (i < 0) continue;
       await cdp.send('HeapProfiler.collectGarbage');
       const heap = Math.round((await cdp.send('Runtime.getHeapUsage')).usedSize / 1e6);
-      console.log(phase, mode, i, result.first, result.progress.join(','), heap, 'MB');
-      samples[mode].push(result.first);
+      console.log(phase, mode, i, result.first, result.progress.join(','), heap, 'MB', build.label);
+      samples.get(build)[mode].push(result.first);
     }
-    for (const mode of modes) {
-      const sorted = samples[mode].sort((a, b) => a - b);
-      console.log(phase, mode, 'median ms', (sorted[Math.floor(count / 2)] + sorted[Math.ceil(count / 2) - 1]) / 2);
+    for (const [build, runs] of samples) for (const mode of modes) {
+      const sorted = runs[mode].sort((a, b) => a - b);
+      const median = (sorted[Math.floor(count / 2)] + sorted[Math.ceil(count / 2) - 1]) / 2;
+      console.log(phase, mode, 'median ms', median, 'range', sorted[0], sorted.at(-1), build.label);
     }
   }
   // Keep the same document, listeners and JS realm alive while replacing the entire player.
