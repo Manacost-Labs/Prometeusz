@@ -20,6 +20,8 @@ export interface Built {
   depthWrite?: boolean;
   /** A vertex program of its own (else `VERT`). */
   vert?: string;
+  /** Cull Back where a back face would show (else both faces are drawn, as flat meshes want). */
+  cull?: boolean;
 }
 
 const read = new Set<string>();
@@ -52,6 +54,27 @@ export interface MatReader {
 
 const HALF = [0.5, 0.5, 0.5, 0.5] as const;
 const MAIN = 'void main(){';
+
+/**
+ * What a fresnel program's vertices share: the texture moved by `_UScroll` and `_VScroll` as a clip sets them (the clock
+ * does not) and `facing`, how far the surface faces the camera, both taken in the object's space.
+ */
+const fresnel = ({ col, f, u, vert }: MatReader, face: string): Pick<Built, 'uniforms' | 'vert' | 'clip'> => {
+  u.tint2 = { value: col('_Color') };
+  u.inten = { value: f('_Intensity', 1) };
+  u.place = { value: f('_UScroll') };
+  u.placeV = { value: f('_VScroll') };
+  u.rimC = { value: col('_FresnelColor', [1, 0, 0, 1]) };
+  u.rim = { value: new THREE.Vector3(f('_FresnelWidth', 0.75), f('_FresnelAlpha', 1), f('_FresnelIntensity', 1)) };
+  return {
+    uniforms: u, clip: { _Intensity: 'inten' },
+    vert: vert.replace(MAIN, `uniform vec3 rim; uniform float place; uniform float placeV; varying float vFace; ${MAIN}
+      vec3 eye = (inverse(modelMatrix) * vec4(cameraPosition, 1.0)).xyz - position;
+      float facing = clamp(dot(normal, normalize(eye)), 0.0, 1.0);
+      vFace = 0.5 * smoothstep(1.0 - max(rim.x, 1e-4), 1.0, ${face});`)
+      .replace('uv * st0.xy', '(uv + vec2(place, placeV)) * st0.xy'),
+  };
+};
 
 type Program = (m: MatReader, def: MatDef, get: TexGetter) => Built;
 
@@ -99,25 +122,44 @@ const PROGRAMS: Readonly<Record<string, Program>> = {
     };
   },
 
-  // The shards of a reborn minion, the wind: it glows where the surface faces the camera, both taken in the object's
-  // space. `_UScroll` and `_VScroll` are the offset itself: a clip moves them (`place`), the clock does not.
-  'Hero/Additive/AdditiveFresnelScroll': ({ col, f, u, vert }) => {
-    u.tint2 = { value: col('_Color') };
+  // The shards of a reborn minion, the wind: it glows where the surface faces the camera.
+  'Hero/Additive/AdditiveFresnelScroll': (m) => ({
+    family: 'additive', ...fresnel(m, 'facing'),
+    frag: `uniform sampler2D map; uniform vec4 tint2; uniform float inten; uniform vec4 rimC; uniform vec3 rim; varying float vFace;
+      void main(){ vec3 k = vCol.rgb * tint2.rgb * inten * lightBlendL(); float a = vFace * rim.y;
+        vec3 c = texture2D(map, vUv).rgb * k * vFace * rimC.rgb * rim.z * a;
+        gl_FragColor = vec4(clamp(c, 0.0, 1.0), clamp(a * a, 0.0, 1.0) * uFade); }`,
+  }),
+
+  // Its inner shards glow at their rims; `_FresnelAlpha` is in both factors of the colour. A back face is all rim.
+  'Hero/Additive/AdditiveFresnelScrollInverse': (m) => ({
+    family: 'additive', cull: true, ...fresnel(m, '1.0 - facing'),
+    frag: `uniform sampler2D map; uniform vec4 tint2; uniform float inten; uniform vec4 rimC; uniform vec3 rim; varying float vFace;
+      void main(){ vec3 k = vCol.rgb * tint2.rgb * inten * lightBlendL(); float a = vFace * rim.y;
+        vec3 c = texture2D(map, vUv).rgb * k * a * rimC.rgb * rim.z * a;
+        gl_FragColor = vec4(clamp(c, 0.0, 1.0), clamp(a * a, 0.0, 1.0) * uFade); }`,
+  }),
+
+  // A glow under a second picture that turns (radians, `_RotSpeed` / 20 a second) about the middle moved by the pivot:
+  // reborn's rim, battlecry's light (not the elusive dome: `FITTED`), the rays of "Your Turn". Neither texture's scale and offset is read.
+  // The colour adds whole (Blend One), the alpha only darkens under it, where the target clamps it at 0.
+  'Hero/AddMultiply/AddMultiplyFXRotation': ({ T, f, u, vert, time }, def) => {
+    u.st0 = { value: new THREE.Vector4(1, 1, 0, 0) };
+    u.map2 = { value: T('_FxTex') };
     u.inten = { value: f('_Intensity', 1) };
-    u.place = { value: f('_UScroll') };
-    u.placeV = { value: f('_VScroll') };
-    u.rimC = { value: col('_FresnelColor', [1, 0, 0, 1]) };
-    u.rim = { value: new THREE.Vector3(f('_FresnelWidth', 0.75), f('_FresnelAlpha', 1), f('_FresnelIntensity', 1)) };
+    u.fxInten = { value: f('_FxIntensity', 1) };
+    u.turn = { value: new THREE.Vector4(f('_RotPivotX'), f('_RotPivotY'), f('_ScaleX', 1), f('_ScaleY', 1)) };
+    u.spin = { value: f('_RotSpeed', 5) / 20 };
+    u.time = time;
     return {
-      family: 'additive', uniforms: u, clip: { _Intensity: 'inten' },
-      vert: vert.replace(MAIN, `uniform vec3 rim; uniform float place; uniform float placeV; varying float vFace; ${MAIN}
-        vec3 eye = (inverse(modelMatrix) * vec4(cameraPosition, 1.0)).xyz - position;
-        vFace = 0.5 * smoothstep(1.0 - max(rim.x, 1e-4), 1.0, clamp(dot(normal, normalize(eye)), 0.0, 1.0));`)
-        .replace('uv * st0.xy', '(uv + vec2(place, placeV)) * st0.xy'),
-      frag: `uniform sampler2D map; uniform vec4 tint2; uniform float inten; uniform vec4 rimC; uniform vec3 rim; varying float vFace;
-        void main(){ vec3 k = vCol.rgb * tint2.rgb * inten * lightBlendL(); float a = vFace * rim.y;
-          vec3 c = texture2D(map, vUv).rgb * k * vFace * rimC.rgb * rim.z * a;
-          gl_FragColor = vec4(clamp(c, 0.0, 1.0), clamp(a * a, 0.0, 1.0) * uFade); }`,
+      family: 'premultiplied', uniforms: u, clip: { _Intensity: 'inten', _FxIntensity: 'fxInten' },
+      vert: vert.replace(MAIN, `uniform float time; uniform vec4 turn; uniform float spin; varying vec2 vFx; ${MAIN}
+        float a = time * spin; vec2 d = (uv - 0.5 - turn.xy) * turn.zw;
+        vFx = vec2(cos(a) * d.x + sin(a) * d.y, cos(a) * d.y - sin(a) * d.x) + 0.5;`),
+      frag: `uniform sampler2D map; uniform sampler2D map2; uniform vec4 tint; uniform float inten; uniform float fxInten; varying vec2 vFx;
+        void main(){ vec4 t = texture2D(map, vUv); vec4 f = ${def.tex._FxTex ? 'texture2D(map2, vFx)' : 'vec4(1.0)'};
+          vec4 k = vCol * 2.0 * inten * fxInten * tint.a; k.rgb *= lightBlendL();
+          gl_FragColor = clamp(vec4(t.rgb * tint.rgb * f.rgb * k.rgb, t.a * (tint.a - t.a) * f.a * k.a), 0.0, 1.0) * uFade; }`,
     };
   },
 
@@ -168,7 +210,15 @@ const PROGRAMS: Readonly<Record<string, Program>> = {
   },
 };
 
+/**
+ * The dome of elusive keeps its fitted look. By the formula its alpha, t.a * (1 - t.a) * 3.46, is up to 0.86 where
+ * `UntargetableDome_D` is half clear and nearly black: a dark blot over the portrait. The pack's numbers are the game's
+ * (the hero's FSM brings `_Intensity` to the material's 1.33, the picture is DXT5), so the cause is not known: a
+ * recording of an elusive minion is needed.
+ */
+const FITTED: ReadonlySet<string> = new Set(['FX_UntargetableDome', 'GenFX_UntargetableDome_Diamond']);
+
 /** The material drawn by its shader's formula; null when the pack has none (or it is drawn by it in `materials.ts`). */
 export function byFormula(def: MatDef, m: MatReader, get: TexGetter): Built | null {
-  return hasFormula(def.shader) ? PROGRAMS[def.shader]?.(m, def, get) ?? null : null;
+  return hasFormula(def.shader) && !FITTED.has(def.name) ? PROGRAMS[def.shader]?.(m, def, get) ?? null : null;
 }
