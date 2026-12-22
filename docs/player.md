@@ -63,7 +63,9 @@ animation (see "Controls"). The layout follows the player's own width: `wide`
 (≥ 1280 on the web, ≥ 1024 in the app), `compact` (640 up to that breakpoint), `narrow` (< 640).
 The web player keeps the caption on a separate row until the full toolbar and action fit.
 In the narrow layout that row always has room for three lines (54 px): the action is whole («Вы выбрали: … · вместо: …»)
-and a step with a shorter one moves neither the panel nor the board. The app's embed keeps one line.
+and a step with a shorter one moves neither the panel nor the board. The app's embed has the same three lines when it is
+narrow, and two in its bar when it is wide. An action longer than its place still ends in an ellipsis, and then the line
+is a button: a click or Enter opens the whole text over the board, Esc or a click elsewhere closes it (`Panel.checkCaption`).
 Short labels keep the current turn visible, with the full description on hover and for screen readers.
 
 `{ kind: 'site', id }` reads `GET /api/v1/replays/<id>` on the same host (`{ id, kind, createdAt, header, text,
@@ -133,8 +135,8 @@ app's window and the site's frame keep the player's own "no replay" card, their 
 
 `?embed=app` is the player inside the app's own page (its Replay tab): one compact bar under the board, 32 px square
 controls in the order previous turn, step back, play/pause, step forward, next turn, then ×1/×2/×4, sound and volume,
-shortcuts, full screen; a thin timeline (hover names the turn, a click goes there); the step's action on one line (the
-whole line in its tooltip); the rights line in one small line (its whole text in its tooltip). Sizes are fixed, so
+shortcuts, full screen; a thin timeline (hover names the turn, a click goes there); the step's action on up to two lines (a
+longer one opens whole by a click or Enter); the rights line in one small line (its whole text in its tooltip). Sizes are fixed, so
 nothing moves while it plays. Keys: ←/→ a step, Shift+←/→ or ↑/↓ a turn, Space, Home/End, 1/2/4, F, ?.
 
 The line of the turn (it opens the list of turns) fits the room the bar leaves it: the whole line («Ход 5 · Ход

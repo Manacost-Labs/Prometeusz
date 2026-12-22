@@ -152,6 +152,9 @@ export class Panel {
   private readonly helpTitle: HTMLElement;
   private readonly turns: TurnList;
   private readonly caption: HTMLElement;
+  /** The whole action over the board, for a step whose line under it is cut short (`checkCaption`). */
+  private readonly full: HTMLElement;
+  private captionFrame = 0;
   private readonly position: HTMLElement;
   private view: PanelView | undefined;
   private readonly doc: Document;
@@ -159,6 +162,7 @@ export class Panel {
   /** A finger is the main pointer: the help names the buttons, not the keys and the mouse. The app's embed is a desktop. */
   private readonly touch: boolean;
   private readonly canFullscreen: boolean;
+  private readonly resized: ResizeObserver | undefined;
 
   constructor(doc: Document, setup: PanelSetup, base: Texts, actions: PanelActions) {
     const t = panelTexts(base, setup.constructed === true);
@@ -238,6 +242,10 @@ export class Panel {
 
     this.caption = doc.createElement('p');
     this.caption.className = 'hp-caption';
+    this.caption.addEventListener('click', () => { this.toggleFull(); });
+    this.caption.addEventListener('keydown', e => {
+      if (e.key === 'Enter') this.toggleFull();
+    });
     if (embed) info.append(this.where, this.caption);
     else info.append(turnBack, this.where, turnForward, this.caption);
     this.position = doc.createElement('span');
@@ -327,14 +335,23 @@ export class Panel {
     }, () => { this.closePopover(); });
     this.where.setAttribute('aria-controls', this.turns.element.id);
 
+    this.full = doc.createElement('p');
+    this.full.className = 'hp-popover hp-caption-full';
+    this.full.id = `${id}-caption`;
+    this.full.hidden = true;
+    // The line itself holds the same words for a screen reader.
+    this.full.setAttribute('aria-hidden', 'true');
+
     panel.append(this.timeline.element, transport, speed, this.speedCycle, info, this.position, tools,
-      this.help, this.turns.element);
+      this.help, this.turns.element, this.full);
     this.element = panel;
+    this.resized = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(() => { this.checkCaption(); });
+    this.resized?.observe(this.caption);
     doc.addEventListener('pointerdown', this.onOutside, true);
   }
 
   get popoverOpen(): boolean {
-    return !this.help.hidden || this.turnsOpen || this.appearance?.open === true;
+    return !this.help.hidden || this.turnsOpen || !this.full.hidden || this.appearance?.open === true;
   }
 
   private get turnsOpen(): boolean {
@@ -357,19 +374,58 @@ export class Panel {
 
   openTurns(): void {
     this.hidePopovers();
-    // Over the navigator, inside the panel and its safe-area margins.
+    this.turns.element.hidden = false;
+    this.place(this.turns.element, this.where);
+    this.where.setAttribute('aria-expanded', 'true');
+    this.turns.focusCurrent();
+  }
+
+  /** An open popover over what opened it, inside the panel and its safe-area margins; as wide as its text asks (CSS). */
+  private place(popover: HTMLElement, opener: HTMLElement): void {
     const panel = this.element.getBoundingClientRect();
     const style = this.doc.defaultView?.getComputedStyle(this.element);
     const leftEdge = Math.max(8, Number.parseFloat(style?.paddingLeft ?? '8') || 8);
     const rightEdge = Math.max(8, Number.parseFloat(style?.paddingRight ?? '8') || 8);
-    const where = this.where.getBoundingClientRect();
-    const list = this.turns.element;
-    // As wide as its rows ask (mobile.css).
-    list.hidden = false;
-    const width = list.offsetWidth;
-    list.style.left = `${Math.max(leftEdge, Math.min(where.left - panel.left, panel.width - width - rightEdge))}px`;
-    this.where.setAttribute('aria-expanded', 'true');
-    this.turns.focusCurrent();
+    const left = opener.getBoundingClientRect().left - panel.left;
+    popover.style.left = `${Math.max(leftEdge, Math.min(left, panel.width - popover.offsetWidth - rightEdge))}px`;
+  }
+
+  /** The whole action over the board, or away again. */
+  private toggleFull(): void {
+    if (!this.full.hidden) {
+      this.closePopover();
+      return;
+    }
+
+    if (!this.caption.hasAttribute('role')) return;
+    this.hidePopovers();
+    this.full.hidden = false;
+    this.place(this.full, this.caption);
+    this.caption.setAttribute('aria-expanded', 'true');
+  }
+
+  /**
+   * An action longer than its line is a button that shows it whole, for a finger and the keyboard as the tooltip does for
+   * a mouse; one that fits is plain text and no stop of Tab. Measured in the frame that draws the step.
+   */
+  private checkCaption(): void {
+    const win = this.doc.defaultView;
+    if (!win || this.captionFrame !== 0) return;
+    this.captionFrame = win.requestAnimationFrame(() => {
+      this.captionFrame = 0;
+      const line = this.caption;
+      const cut = line.scrollHeight > line.clientHeight + 1 || line.scrollWidth > line.clientWidth + 1;
+      if (cut === line.hasAttribute('role')) return;
+      if (cut) {
+        line.setAttribute('role', 'button');
+        line.setAttribute('aria-expanded', 'false');
+        line.setAttribute('aria-controls', this.full.id);
+        line.tabIndex = 0;
+      } else {
+        if (!this.full.hidden) this.hidePopovers();
+        for (const name of ['role', 'aria-expanded', 'aria-controls', 'tabindex']) line.removeAttribute(name);
+      }
+    });
   }
 
   /** Esc, Close, a pick: the open list goes, focus back on its button. */
@@ -381,6 +437,9 @@ export class Panel {
     } else if (this.turnsOpen) {
       this.hidePopovers();
       this.where.focus();
+    } else if (!this.full.hidden) {
+      this.hidePopovers();
+      this.caption.focus();
     } else if (this.appearance?.open) {
       this.hidePopovers();
       this.appearance.button.focus();
@@ -403,7 +462,12 @@ export class Panel {
     this.where.title = `${view.where} — ${this.t.t('Player.Control.TurnsTip')}`;
     const tiny = view.whereTiny ?? view.whereShort;
     if (this.whereTiny.textContent !== tiny) this.whereTiny.textContent = tiny;
-    this.caption.textContent = narrow ? view.caption.actionNarrow : view.caption.action;
+    const action = narrow ? view.caption.actionNarrow : view.caption.action;
+    if (this.caption.textContent !== action) {
+      this.caption.textContent = action;
+      this.full.textContent = action;
+      this.checkCaption();
+    }
     this.caption.title = view.caption.line;
     this.position.textContent = narrow ? view.caption.positionShort : view.caption.stepPosition;
 
@@ -452,6 +516,8 @@ export class Panel {
   }
 
   dispose(): void {
+    this.resized?.disconnect();
+    if (this.captionFrame !== 0) this.doc.defaultView?.cancelAnimationFrame(this.captionFrame);
     this.doc.removeEventListener('pointerdown', this.onOutside, true);
   }
 
@@ -461,6 +527,8 @@ export class Panel {
     this.helpButton.setAttribute('aria-expanded', 'false');
     this.turns.element.hidden = true;
     this.where.setAttribute('aria-expanded', 'false');
+    this.full.hidden = true;
+    if (this.caption.hasAttribute('role')) this.caption.setAttribute('aria-expanded', 'false');
   }
 
   private readonly onOutside = (e: PointerEvent): void => {
@@ -469,6 +537,7 @@ export class Panel {
     const inside = (popover: HTMLElement, opener: HTMLElement): boolean => popover.contains(target) || opener.contains(target);
     if ((this.appearance?.open && !inside(this.appearance.element, this.appearance.button))
       || (!this.help.hidden && !inside(this.help, this.helpButton))
+      || (!this.full.hidden && !inside(this.full, this.caption))
       || (this.turnsOpen && !inside(this.turns.element, this.where))) this.hidePopovers();
   };
 

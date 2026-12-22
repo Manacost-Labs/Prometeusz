@@ -56,6 +56,9 @@ if (!host) throw new Error('Missing host');
 const query = new URLSearchParams(location.search);
 const constructed = query.has('constructed');
 const embed = query.has('embed');
+// `longnames`: every card of the Duos game has a name of several lines.
+const longNames = query.has('longnames');
+const longName = 'Громадный Скользящий Повелитель Наковальни Преобразования и Погружения в Голакка '.repeat(4).trim();
 document.documentElement.lang = query.has('en') ? 'en' : 'ru';
 if (embed) {
   document.documentElement.dataset['hpThemed'] = 'true';
@@ -70,7 +73,10 @@ createPlayer(host, {
   fetch: (url, init) => {
     if (url === '/synthetic/current.json') return Promise.resolve(Response.json({ build: '1.0' }));
     if (url === '/synthetic/1.0/manifest.json') {
-      return Promise.resolve(Response.json({ schema: 1, images: {}, sounds: { file: 'silent' } }));
+      return Promise.resolve(Response.json({ schema: 1, images: {}, sounds: { file: 'silent' }, ...(longNames && { cards: 'cards.json' }) }));
+    }
+    if (url === '/synthetic/1.0/cards.json') {
+      return Promise.resolve(Response.json(Object.fromEntries(['BGS_004', 'BGS_061'].map(id => [id, { name: { ru: longName, en: longName } }]))));
     }
     return fetch(url, init);
   },

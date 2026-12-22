@@ -177,14 +177,16 @@ html .hp-player[data-mode="narrow"] .hp-panel[data-appearance][data-sound="none"
   }
 }
 
-/* The step's action on a phone held upright: up to three lines, so a choice names what was passed over. Its row always
-   has the three lines, one or none in it: a step never moves the panel or the board. The app's embed keeps one line. */
+/* The step's action. On a narrow screen up to three lines, so a choice names what was passed over; its row always has
+   the three lines, one or none in it: a step never moves the panel or the board. Elsewhere two lines, no taller than the
+   buttons beside them. A longer one is a button that shows it whole over the board (`checkCaption`, controls.ts). The
+   app's embed is the same. */
 @media (min-height: 410px) {
-  html:not([data-hp-embed="app"]) .hp-player[data-mode="narrow"] .hp-panel {
+  html .hp-player[data-mode="narrow"] .hp-panel {
     grid-template-rows: auto auto 54px auto;
   }
 
-  html:not([data-hp-embed="app"]) .hp-player[data-mode="narrow"] .hp-panel .hp-caption {
+  html .hp-player[data-mode="narrow"] .hp-panel .hp-caption {
     display: -webkit-box;
     height: auto;
     white-space: normal;
@@ -193,6 +195,50 @@ html .hp-player[data-mode="narrow"] .hp-panel[data-appearance][data-sound="none"
     -webkit-line-clamp: 3;
     -webkit-box-orient: vertical;
   }
+}
+
+html .hp-player:not([data-mode="narrow"]) .hp-caption {
+  display: -webkit-box;
+  white-space: normal;
+  overflow-wrap: break-word;
+  line-height: 18px;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+
+/* The embed's bar is 32 px tall; its line of the turn is no wider than the longest one, the action has the rest. */
+html[data-hp-embed="app"] .hp-player:not([data-mode="narrow"]) .hp-caption {
+  line-height: 16px;
+}
+
+@container hp-info (width > 340px) {
+  html[data-hp-embed="app"] .hp-player:not([data-mode="narrow"]) .hp-where {
+    width: min(204px, 55%);
+  }
+}
+
+.hp-caption[role="button"] {
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.hp-caption[role="button"]:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.hp-caption[role="button"]:focus-visible {
+  outline: 2px solid var(--hp-focus);
+  outline-offset: 1px;
+}
+
+.hp-player .hp-caption-full {
+  right: auto;
+  width: max-content;
+  max-width: min(560px, 100% - 16px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px));
+  margin: 0;
+  padding: 10px 14px;
+  overflow-wrap: break-word;
 }
 
 /* A Constructed game's mode and format on a phone: whole, and off the opponent's hand. Held upright it stands on the
