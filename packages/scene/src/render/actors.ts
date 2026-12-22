@@ -1167,14 +1167,18 @@ class BobActor extends Actor {
 /** Card_Play_HeroPower: portrait; a used power lies turned over until the next turn (`HeroPower_Used`, `HeroPower_Restore`). */
 class HeroPowerActor extends Actor {
   private readonly portraits: SceneMaterial[] = [];
+  /** The plain token and the golden one, each built once asked for. */
+  private readonly tokens = new Map<TemplateName, THREE.Group>();
 
   constructor(ctx: ActorContext) {
     super('heroPower', ctx);
-    this.build('heroPower', this.portraits);
     this.body.matrixAutoUpdate = false;
   }
 
   protected update(o: Obj): void {
+    const name: TemplateName = o.golden && this.template('heroPowerGolden') ? 'heroPowerGolden' : 'heroPower';
+    if (!this.tokens.has(name)) this.tokens.set(name, this.build(name, this.portraits));
+    for (const [n, token] of this.tokens) token.visible = n === name;
     const art = this.ctx.art(o.cardId);
     for (const m of this.portraits) setMainTexture(m, art);
     const ms = played(o.usedTurn, o.used ? DETAIL_MS.used.on : DETAIL_MS.used.off) * 1000;

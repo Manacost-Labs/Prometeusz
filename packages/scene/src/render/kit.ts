@@ -82,7 +82,7 @@ export interface UberLabel {
 }
 
 export type TemplateName =
-  | 'minion' | 'minionGolden' | 'taunt' | 'tauntGolden' | 'shield' | 'hero' | 'bob' | 'heroPower'
+  | 'minion' | 'minionGolden' | 'taunt' | 'tauntGolden' | 'shield' | 'hero' | 'bob' | 'heroPower' | 'heroPowerGolden'
   | 'button:upgrade' | 'button:refresh' | 'button:freeze'
   | 'poison' | 'venom' | 'windfury' | 'stealth' | 'reborn' | 'deathrattle' | 'trigger' | 'frozen' | 'splat' | 'tierShield'
   // P2l's statuses: a minion immune, silenced, dormant, with lifesteal, elusive or enraged, a hero frozen (the standard

@@ -6,7 +6,8 @@ import { costGem, handCost, upright } from '../src/constructed/cost-gem.ts';
 import type { Obj, ObjKind } from '../src/model.ts';
 import { createActor, GEM_CONDENSE, GEM_FIT, type ActorContext } from '../src/render/actors.ts';
 import { HALO, haloMask } from '../src/render/halo.ts';
-import type { Kit, Part } from '../src/render/kit.ts';
+import type { Kit, Part, Template } from '../src/render/kit.ts';
+import { templatesOf } from '../src/render/needs.ts';
 import type { MatDef } from '../src/render/materials.ts';
 import { Digits, TONES, type BmFont } from '../src/render/numbers.ts';
 import { ChoiceActor } from '../src/screens/actors.ts';
@@ -88,6 +89,26 @@ describe('a used hero power (audit 14)', () => {
     expect(names()).toEqual(['Mesh']);
     a.apply(obj('heroPower', { look, roll: 0 }));
     expect(names()).toHaveLength(3);
+  });
+});
+
+describe('a golden hero power of the Battlegrounds', () => {
+  const parts = (prefab: string): Template => ({ parts: [gemPart(`${prefab}/RootObject/Mesh`)], anchors: {} });
+  const plain = parts('Card_Play_HeroPower'), golden = parts('Card_Play_HeroPower_Premium');
+  const seen = (templates: Kit['templates'], ...looks: Partial<Obj>[]): string[] => {
+    const a = createActor('heroPower', context(templates));
+    return looks.map((o) => { a.apply(obj('heroPower', o)); return meshes(a.root, () => true).map((m) => m.name.split('/')[0]).join(); });
+  };
+
+  it('is the premium prefab, face up and turned over; the plain one stays as it was', () => {
+    expect(seen({ heroPower: plain, heroPowerGolden: golden }, { golden: true }, { golden: true, used: true }, { golden: false }, { golden: true }))
+      .toEqual(['Card_Play_HeroPower_Premium', 'Card_Play_HeroPower_Premium', 'Card_Play_HeroPower', 'Card_Play_HeroPower_Premium']);
+    expect(seen({ heroPower: plain }, { golden: true })).toEqual(['Card_Play_HeroPower']);
+  });
+
+  it('is asked of the pack only for a golden one', () => {
+    expect(templatesOf(obj('heroPower', { golden: true }))).toEqual(['heroPowerGolden', 'heroPower']);
+    expect(templatesOf(obj('heroPower', {}))).toEqual(['heroPower']);
   });
 });
 
