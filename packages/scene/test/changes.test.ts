@@ -74,6 +74,7 @@ const SCENE: SecScene = {
     'std.dormant': inst('Card_Play_Ally_Dormant', [[G], [`${G}/mesh_Dormant_Glass`, 'glass'], [`${G}/mesh_Dormant_Glass/mesh_Dormant_Glass_Gleam`, 'gleam', false], [`${G}/mesh_Dormant_Glass/mesh_Dormant_Cracks`, 'cracks', false]]),
     'std.spellburst': inst('Card_Play_Ally_Spellburst', [[G], [`${G}/SpellburstModel`, 'crack']]),
     'std.frenzy': inst('Card_Play_Ally_Frenzy', [[G], [`${G}/SpellburstModel`, 'crack']]),
+    'std.elusive': inst('Card_Play_Ally_Untargetable', [[G], [`${G}/Normal`], [`${G}/Normal/Untargetable`, 'rim'], [`${G}/Normal/Untargetable_Motes`, 'gleam']]),
     'std.battlecry': inst('Card_Play_Ally_BattleCry', [[G], [`${G}/FX_BattlecryGlowQuad`, 'cry', false]]),
     'hero.armor': inst('Hero_Armor', [['Armor'], ['Armor/Armor_L_mesh', 'plain', false], ['Armor/Armor_R_mesh', 'plain', false], ['Armor/ArmorText', undefined, true, { s: [0.5, 0.5, 0.5] }],
       ['Armor_broken'], ['Armor_broken/Armor_Broken_L_mesh', 'halves', false], ['Armor_broken/Armor_Broken_R_mesh', 'halves', false],
@@ -400,6 +401,20 @@ describe('row 89: reborn by the formulas of its shaders', () => {
     expect(uniform(shown(a, '/mesh_EdgeGlow'), 'inten')).toBeCloseTo(0.75);
     a.dispose();
     readFormulas(null);
+  });
+
+  it('the simple tier leaves the elusive dome without its motes, white without their second texture', () => {
+    const a = actor('minion');
+    const o = obj('minion', { elusive: true });
+    a.apply(o);
+    expect(shown(a, '/Untargetable_Motes')).toBeDefined();
+    shared.simple.value = 1;
+    a.apply(o);
+    expect([shown(a, '/Untargetable_Motes'), shown(a, '/Untargetable') !== undefined]).toEqual([undefined, true]);
+    shared.simple.value = 0;
+    a.apply(o);
+    expect(shown(a, '/Untargetable_Motes')).toBeDefined();
+    a.dispose();
   });
 
   it('the rim takes the clip\'s own `_Intensity`, 0.4 and less, and stands over the light', () => {
