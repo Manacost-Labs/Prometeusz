@@ -49,30 +49,112 @@ describe('when the preview is checked', () => {
 describe('the preview of a card the table moves', () => {
   interface FakeImg { style: Record<string, string>; classList: { add(c: string): void }; classes: string[] }
 
-  function setup(): { preview: HoverPreview; spot: { value: CardSpot | null }; img: FakeImg; move: () => void } {
+  function setup(decode = (): Promise<void> => Promise.resolve()): {
+    preview: HoverPreview; spot: { value: CardSpot | null }; img: FakeImg; move: () => void; leave: () => void; shown: () => number; made: () => number;
+  } {
     const handlers = new Map<string, (e: unknown) => void>();
     const classes: string[] = [];
+    let appended = 0;
+    let made = 0;
     const img = {
       className: '', alt: '', decoding: '', src: '', naturalWidth: 512, naturalHeight: 776, style: {} as Record<string, string>,
       classes, classList: { add: (c: string) => { classes.push(c); } },
-      setAttribute: () => undefined, remove: () => undefined, decode: () => Promise.resolve(),
+      setAttribute: () => undefined, remove: () => undefined, decode,
     };
     const box = (width: number, height: number): DOMRect => ({ left: 0, top: 0, width, height }) as DOMRect;
-    const doc = { createElement: () => img, defaultView: { addEventListener: () => undefined, removeEventListener: () => undefined } };
+    const doc = { createElement: () => { made++; return img; }, defaultView: { addEventListener: () => undefined, removeEventListener: () => undefined } };
     const canvas = {
       addEventListener: (type: string, fn: (e: unknown) => void) => { handlers.set(type, fn); },
       removeEventListener: () => undefined,
       getBoundingClientRect: () => box(1600, 900),
     };
-    const layer = { append: () => undefined, getBoundingClientRect: () => box(1600, 1000) };
+    const layer = { append: () => { appended++; }, getBoundingClientRect: () => box(1600, 1000) };
     const spot: { value: CardSpot | null } = { value: { cardId: 'BG21_001', left: 300, top: 400, width: 120, height: 150, hero: false } };
     const scene = { cardAt: () => spot.value } as unknown as ReplayScene;
     // A list of sources or a URL base, whichever the preview takes: either gives a picture here.
     const sources = (() => ['https://cdn.invalid/BG21_001.webp']) as never;
     const preview = new HoverPreview(doc as unknown as Document, layer as unknown as HTMLElement, canvas as unknown as HTMLCanvasElement, scene, sources);
     const move = (): void => { handlers.get('pointermove')?.({ pointerType: 'mouse', clientX: 350, clientY: 450 }); };
-    return { preview, spot, img, move };
+    const leave = (): void => { handlers.get('pointerleave')?.({}); };
+    return { preview, spot, img, move, leave, shown: () => appended, made: () => made };
   }
+  const card = (cardId: string): CardSpot => ({ cardId, left: 300, top: 400, width: 120, height: 150, hero: false });
+
+  it('a pointer that came before the step was on the table is looked at again once it is', async () => {
+    const { preview, spot, move, shown } = setup();
+    preview.setShown(false);
+    spot.value = null;
+    move();
+    await vi.advanceTimersByTimeAsync(200);
+    spot.value = card('BG21_001');
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(shown()).toBe(0);
+    preview.setShown(true);
+    await vi.advanceTimersByTimeAsync(200);
+    expect(shown()).toBe(1);
+  });
+
+  it('a pointer that rested through the step, or left meanwhile, gets no preview from it', async () => {
+    const { preview, spot, move, leave, shown } = setup();
+    spot.value = null;
+    move();
+    preview.setShown(false);
+    spot.value = card('BG21_001');
+    preview.setShown(true);
+    await vi.advanceTimersByTimeAsync(200);
+    expect(shown()).toBe(0);
+    preview.setShown(false);
+    spot.value = null;
+    move();
+    leave();
+    spot.value = card('BG21_001');
+    preview.setShown(true);
+    await vi.advanceTimersByTimeAsync(200);
+    expect(shown()).toBe(0);
+  });
+
+  it('a step shown at once takes the preview of a card it removed', async () => {
+    const { preview, spot, img, move, shown } = setup();
+    move();
+    await vi.advanceTimersByTimeAsync(200);
+    expect(shown()).toBe(1);
+    preview.setShown(false);
+    preview.refresh();
+    expect(img.classes).toEqual([]);
+    spot.value = null;
+    preview.setShown(true);
+    expect(img.classes).toEqual(['hp-preview--out']);
+  });
+
+  it('a picture that comes after its card has gone is not shown', async () => {
+    let come = (): void => undefined;
+    const { spot, move, shown } = setup(() => new Promise(resolve => { come = resolve; }));
+    move();
+    await vi.advanceTimersByTimeAsync(200);
+    spot.value = null;
+    come();
+    await vi.advanceTimersByTimeAsync(10);
+    expect(shown()).toBe(0);
+  });
+
+  it('a picture that was late is asked for again on the same card; one the site refused is not', async () => {
+    let answer: Promise<void> = new Promise(() => undefined);
+    const { move, shown, made } = setup(() => answer);
+    move();
+    await vi.advanceTimersByTimeAsync(1300);
+    expect([made(), shown()]).toEqual([1, 0]);
+    answer = Promise.resolve();
+    move();
+    await vi.advanceTimersByTimeAsync(200);
+    expect([made(), shown()]).toEqual([2, 1]);
+
+    const refused = setup(() => Promise.reject(new Error('404')));
+    refused.move();
+    await vi.advanceTimersByTimeAsync(1300);
+    refused.move();
+    await vi.advanceTimersByTimeAsync(1300);
+    expect(refused.made()).toBe(1);
+  });
 
   it('follows its card to where the step moved it', async () => {
     const { preview, spot, img, move } = setup();

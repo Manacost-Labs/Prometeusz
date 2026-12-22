@@ -297,7 +297,7 @@ goes as soon as the wait ends (QA P4g Q2).
 | `assets` | `current.json`, the manifest or the scene's pack | Try again (the dev server: names `HP_ASSETS_DIR`) |
 | `no-gzip` | a gzip file in a browser without `DecompressionStream` (Safari before 16.4) | picker: Choose another file |
 | `webgl` | no WebGL context | — |
-| `webgl-lost` | the scene lost its context (`webgl-lost`) | Try again (a new canvas and scene; replay and pack kept) |
+| `webgl-lost` | the scene lost its context (`webgl-lost`) | Try again (a new canvas and scene; replay, pack and step kept) |
 | `unknown` | a picked file that can no longer be read, any other exception | Reload the page |
 
 "picker": a page with a file picker (`pickFile`: the dev page, app.html in a tab of its own). The line naming
@@ -496,6 +496,11 @@ Playwright runs its own dev server on port 5183 with the pack of `HP_ASSETS_DIR`
 `Hearthpulse.LocalCheck` mutex. It never runs beside the game: `e2e/no-game.ts` does not start the run or a test, and a
 running test stops within 5 s (the page closes) once `Hearthstone.exe` starts. `SHOTS_DIR` defaults to
 `packages/player/shots/` (ignored by git). No test reaches the site: `/api` and the CDN are answered by the test.
+
+`e2e/shaders.spec.ts` shows every step of one Battlegrounds, one Duos and one Standard replay in Chromium, WebKit and
+Firefox and fails on any error in the console and on any WebGL program that did not link, also one the warm-up compiled
+and no step drew. It starts the browsers itself (`npx playwright install chromium webkit firefox` once) and is skipped
+without the pack.
 
 `e2e/shell.spec.ts` checks app.html as a page of its own (start screen, file, drop, link, address, gear, link to the
 moment, loading bytes, a phone on its side, the fading panel) and that the app's embed, the site's frame and the app's

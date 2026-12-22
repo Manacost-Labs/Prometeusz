@@ -14,6 +14,11 @@ const host = 'localhost:5183';
 /** The CDN's card renders, answered here as in shots.spec.ts: an upright 2×3 PNG is a card. */
 const upright = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAIAAAADCAYAAAC56t6BAAAAFUlEQVR4nGOMspH7z8DAwMAEIlAYACklAbmtTgKaAAAAAElFTkSuQmCC', 'base64');
 
+/**
+ * WebKit names every request started while its page is being left, a bare page's caught `fetch` too, as this page error.
+ * Only of our own host, where no access control applies.
+ */
+const leaving = /^(Error: )?Fetch API cannot load http: ?\/{1,2}localhost:5183\/\S* due to access control checks\.$/;
 let pageErrors: string[] = [];
 let stopWatch = (): void => undefined;
 
@@ -24,7 +29,7 @@ test.beforeEach(async ({ page }) => {
   noGame();
   stopWatch = watchNoGame(page);
   pageErrors = [];
-  page.on('pageerror', error => { pageErrors.push(String(error)); });
+  page.on('pageerror', error => { if (!leaving.test(String(error))) pageErrors.push(String(error)); });
   await page.route('https://cdn.hearthpulse.net/**', route => route.fulfill({ body: upright, contentType: 'image/png' }));
   await page.route(url => url.host === host && url.pathname.startsWith('/api/'), route => route.fulfill({ status: 404, body: '{}' }));
 });

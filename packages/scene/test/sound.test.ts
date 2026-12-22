@@ -1,9 +1,9 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { BgStep } from '@hearthpulse/hpr';
 import { fxEvents } from '../src/fx/track.ts';
 import { StepScenes } from '../src/scene.ts';
 import { SoundGate, stepCues, type Cue, type StepFacts } from '../src/sound/cues.ts';
-import { LATE_S, MAX_VOICES, SceneSound, type AudioOut, type Voice } from '../src/sound/mixer.ts';
+import { LATE_S, MAX_VOICES, SceneSound, webAudioOut, type AudioOut, type Voice } from '../src/sound/mixer.ts';
 import { cueSounds, pickClip, planCues, readSoundIndex, soundsFile, type SoundIndex } from '../src/sound/plan.ts';
 import { synthetic } from './fixtures.ts';
 
@@ -285,5 +285,28 @@ describe('SceneSound', () => {
     expect(out.volume).toBe(0);
     s.dispose();
     expect(out.closed).toBe(true);
+  });
+});
+
+describe('webAudioOut', () => {
+  afterEach(() => { vi.unstubAllGlobals(); });
+
+  it("a gesture resumes audio that waits for one or that iOS interrupted; not audio that runs or is closed", () => {
+    let state = 'suspended';
+    const resume = vi.fn(() => Promise.resolve());
+    vi.stubGlobal('AudioContext', class {
+      get state(): string { return state; }
+      readonly destination = {};
+      createGain(): unknown { return { connect: () => undefined }; }
+      resume = resume;
+    });
+    const out = webAudioOut(() => null, () => Promise.resolve(new ArrayBuffer(0)));
+    const asked = ['suspended', 'interrupted', 'running', 'closed'].map((now) => {
+      state = now;
+      resume.mockClear();
+      out?.resume();
+      return resume.mock.calls.length;
+    });
+    expect(asked).toEqual([1, 1, 0, 0]);
   });
 });

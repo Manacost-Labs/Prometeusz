@@ -222,7 +222,8 @@ export function webAudioOut(urlOf: (file: string) => string | null, fetchBuffer:
       master.gain.setValueAtTime(volume, ctx.currentTime);
     },
     resume() {
-      if (ctx.state === 'suspended') void ctx.resume().catch(() => undefined);
+      // iOS leaves the audio 'interrupted' after a call or a locked screen, not 'suspended'.
+      if (ctx.state === 'suspended' || ctx.state === 'interrupted') void ctx.resume().catch(() => undefined);
     },
     close() {
       cache.clear();

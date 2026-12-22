@@ -21,7 +21,8 @@ test.beforeEach(async ({ page }) => {
   stopWatch = watchNoGame(page);
   errors = [];
   page.on('pageerror', e => { errors.push(e.message); });
-  await page.route(url => url.host !== 'localhost:5183', async route => {
+  // WebKit routes the page's own `blob:` pictures too.
+  await page.route(url => url.host !== 'localhost:5183' && url.protocol !== 'blob:', async route => {
     if (new URL(route.request().url()).origin === 'https://api.hs-manacost.ru') {
       await route.fulfill({ json: {}, headers: { 'Access-Control-Allow-Origin': '*' } });
       return;

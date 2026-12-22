@@ -27,7 +27,8 @@ test.beforeEach(async ({ page }) => {
   noGame();
   stopWatch = watchNoGame(page);
   consoleErrors = [];
-  page.on('request', request => { hosts.add(new URL(request.url()).host); });
+  // WebKit names the page's own `blob:` pictures too: they leave for no host.
+  page.on('request', request => { if (!request.url().startsWith('blob:')) hosts.add(new URL(request.url()).host); });
   page.on('console', message => { if (message.type() === 'error') consoleErrors.push(message.text()); });
   page.on('pageerror', error => { consoleErrors.push(String(error)); });
   // The console says only "404"; the URL says which file.
@@ -317,7 +318,8 @@ test('app.html?embed=app: one compact bar in the host\'s theme, turn·step·play
       .message('{"type":"hp-replay-theme","tokens":{"surface":"#f4f5f7","text":"#15181d","accent":"#e0592a","radius":6}}');
   });
   await expect.poll(() => style('.hp-panel-host', 'background-color')).toBe('rgb(244, 245, 247)');
-  expect(await style('.hp-play', 'background-color')).toBe('rgb(224, 89, 42)');
+  // The button's colour fades over.
+  await expect.poll(() => style('.hp-play', 'background-color')).toBe('rgb(224, 89, 42)');
   expect(await style('.hp-play', 'border-radius')).toBe('6px');
   expect(await style('.hp-stage', 'background-color')).toBe('rgb(13, 15, 18)');
   // A bad token is dropped, not applied.

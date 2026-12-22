@@ -162,7 +162,12 @@ function glowPicture(round: number): HTMLCanvasElement | null {
   c.height = 256;
   const g = c.getContext('2d');
   if (g) {
-    g.filter = 'blur(5px)';
+    // Only the shadow of a stroke drawn past the canvas: a blur of 5 px (`shadowBlur` is twice the deviation) in every
+    // browser. Safari has no `filter` on a canvas and drew the ring sharp.
+    g.shadowColor = '#fff';
+    g.shadowBlur = 10;
+    g.shadowOffsetX = 2 * c.width;
+    g.translate(-2 * c.width, 0);
     g.strokeStyle = '#fff';
     g.lineWidth = 12;
     g.beginPath();

@@ -28,6 +28,8 @@ export const LOW_NARROW_MAX_RATIO = 1.4;
 export const LOW_FINE_MAX_RATIO = 1.6;
 export const LOW_FINE_PIXELS = 285_000;
 
+/** What `gl.RENDERER` says when the browser hides the GPU: Chromium and Safari, Firefox before 92. */
+const MASKED_RENDERER = /^(WebKit WebGL|Mozilla)?$/;
 const SOFTWARE_RENDERER = /swiftshader|llvmpipe|softpipe|software|basic render driver|lavapipe|mesa offscreen/i;
 
 let anisotropyNow = 4;
@@ -62,16 +64,21 @@ export interface RendererContext {
   getParameter(pname: number): unknown;
 }
 
-/** Reads the unmasked WebGL renderer name when available, falling back to `gl.RENDERER`. */
+/**
+ * The GPU's name: `gl.RENDERER`, or the unmasked one where the browser hides it. The extension is asked for only then:
+ * Firefox names the GPU in `gl.RENDERER` and warns in the console about the extension.
+ */
 export function detectRenderer(gl: RendererContext): string {
   try {
+    const base = gl.getParameter(gl.RENDERER);
+    const name = typeof base === 'string' ? base : '';
+    if (!MASKED_RENDERER.test(name)) return name;
     const ext = gl.getExtension('WEBGL_debug_renderer_info') as { UNMASKED_RENDERER_WEBGL?: number } | null;
     if (ext && typeof ext.UNMASKED_RENDERER_WEBGL === 'number') {
       const unmasked = gl.getParameter(ext.UNMASKED_RENDERER_WEBGL);
       if (typeof unmasked === 'string' && unmasked) return unmasked;
     }
-    const base = gl.getParameter(gl.RENDERER);
-    return typeof base === 'string' ? base : '';
+    return name;
   } catch {
     return '';
   }

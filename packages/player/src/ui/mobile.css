@@ -355,3 +355,11 @@ html .hp-player[data-mode="narrow"] .hp-panel[data-appearance][data-sound="none"
     height: 46px;
   }
 }
+
+/* Quick taps on a button (step after step) are taps: iOS Safari would zoom the page on the second one, and select the
+   words of a button held down. */
+.hp-player button {
+  touch-action: manipulation;
+  -webkit-user-select: none;
+  user-select: none;
+}
