@@ -30,6 +30,7 @@ export class TimelineBar {
   private readonly tipText: HTMLElement;
   private readonly caption: ((step: number) => Caption | undefined) | undefined;
   private current = -1;
+  private value: [now: string, text: string] = ['1', ''];
   private press: { x: number; dragging: boolean; step: number } | undefined;
   private readonly segments: readonly Segment[];
   private readonly eliminations: readonly Elimination[];
@@ -106,13 +107,17 @@ export class TimelineBar {
     root.addEventListener('pointerup', this.onUp);
     root.addEventListener('pointercancel', this.onCancel);
     root.addEventListener('pointerleave', this.hideHover);
+    root.addEventListener('blur', this.tellValue);
   }
 
-  /** The step shown: the position line, the current span and the slider's value. */
-  setStep(step: number, valueText: string): void {
+  /**
+   * The step shown: the position line, the current span and the slider's value. A screen reader reads each new value of
+   * the slider it stands on: while the replay plays that one keeps its value, and has the step's again on pause.
+   */
+  setStep(step: number, valueText: string, playing = false): void {
     this.position.style.left = `${((step + 0.5) / this.count) * 100}%`;
-    this.element.setAttribute('aria-valuenow', String(step + 1));
-    this.element.setAttribute('aria-valuetext', valueText);
+    this.value = [String(step + 1), valueText];
+    if (!playing || this.element.ownerDocument.activeElement !== this.element) this.tellValue();
     const at = this.spans.findIndex(s => step >= s.segment.first && step <= s.segment.last);
     if (at !== this.current) {
       this.spans[this.current]?.element.classList.remove('hp-seg--current');
@@ -120,6 +125,13 @@ export class TimelineBar {
       this.current = at;
     }
   }
+
+  private readonly tellValue = (): void => {
+    // The same value set again is news to a screen reader.
+    for (const [name, value] of [['aria-valuenow', this.value[0]], ['aria-valuetext', this.value[1]]] as const) {
+      if (this.element.getAttribute(name) !== value) this.element.setAttribute(name, value);
+    }
+  };
 
   /** Turn numbers and glyphs only where their span has room (design.md §П2). */
   layout(width: number): void {

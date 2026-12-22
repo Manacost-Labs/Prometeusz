@@ -169,7 +169,7 @@ html .hp-player[data-mode="narrow"] .hp-panel[data-appearance][data-sound="none"
   grid-column-end: 6;
 }
 
-@media (min-height: 410px) {
+@media (min-height: 410px), (max-width: 479px) {
   html:not([data-hp-embed="app"]) .hp-player[data-mode="narrow"] .hp-panel .hp-where {
     height: auto;
     min-height: 40px;
@@ -177,14 +177,16 @@ html .hp-player[data-mode="narrow"] .hp-panel[data-appearance][data-sound="none"
   }
 }
 
-/* The step's action on a phone held upright: up to three lines, so a choice names what was passed over. Its row always
-   has the three lines, one or none in it: a step never moves the panel or the board. The app's embed keeps one line. */
-@media (min-height: 410px) {
-  html:not([data-hp-embed="app"]) .hp-player[data-mode="narrow"] .hp-panel {
+/* The step's action. On a narrow screen up to three lines, so a choice names what was passed over; its row always has
+   the three lines, one or none in it: a step never moves the panel or the board. Elsewhere two lines, no taller than the
+   buttons beside them. A longer one is a button that shows it whole over the board (`checkCaption`, controls.ts). The
+   app's embed is the same. */
+@media (min-height: 410px), (max-width: 479px) {
+  html .hp-player[data-mode="narrow"] .hp-panel {
     grid-template-rows: auto auto 54px auto;
   }
 
-  html:not([data-hp-embed="app"]) .hp-player[data-mode="narrow"] .hp-panel .hp-caption {
+  html .hp-player[data-mode="narrow"] .hp-panel .hp-caption {
     display: -webkit-box;
     height: auto;
     white-space: normal;
@@ -195,12 +197,56 @@ html .hp-player[data-mode="narrow"] .hp-panel[data-appearance][data-sound="none"
   }
 }
 
+html .hp-player:not([data-mode="narrow"]) .hp-caption {
+  display: -webkit-box;
+  white-space: normal;
+  overflow-wrap: break-word;
+  line-height: 18px;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+
+/* The embed's bar is 32 px tall; its line of the turn is no wider than the longest one, the action has the rest. */
+html[data-hp-embed="app"] .hp-player:not([data-mode="narrow"]) .hp-caption {
+  line-height: 16px;
+}
+
+@container hp-info (width > 340px) {
+  html[data-hp-embed="app"] .hp-player:not([data-mode="narrow"]) .hp-where {
+    width: min(204px, 55%);
+  }
+}
+
+.hp-caption[role="button"] {
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.hp-caption[role="button"]:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.hp-caption[role="button"]:focus-visible {
+  outline: 2px solid var(--hp-focus);
+  outline-offset: 1px;
+}
+
+.hp-player .hp-caption-full {
+  right: auto;
+  width: max-content;
+  max-width: min(560px, 100% - 16px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px));
+  margin: 0;
+  padding: 10px 14px;
+  overflow-wrap: break-word;
+}
+
 /* A Constructed game's mode and format on a phone: whole, and off the opponent's hand. Held upright it stands on the
    bare strip under the board. `--hp-room` is the stage's height and `100%` the board's, so the strip is half of what is
    left; a clamp with a steep slope picks the place: under the board from 28 px of strip up, else (the site's frame is
    as tall as the board) in the board's corner, on two lines short of the hand. A width knows no height of the board, so
    there it is 72.2 % of the width, the tallest one (PORTRAIT_SHARE, src/player/board-size.ts). */
-html:not([data-hp-embed="app"]) .hp-player[data-mode="narrow"] .hp-match {
+html .hp-player[data-mode="narrow"] .hp-match {
   top: clamp(4px, ((var(--hp-room, 0px) - 100%) / 2 - 28px) * 999, 100% + 5px);
   left: 8px;
   max-width: clamp(104px, ((var(--hp-room, 0px) - 72.2%) / 2 - 28px) * 999, 100% - 16px);
@@ -208,6 +254,77 @@ html:not([data-hp-embed="app"]) .hp-player[data-mode="narrow"] .hp-match {
   font-size: 12px;
   line-height: 16px;
   white-space: normal;
+}
+
+/* The rights line is read whole: on two lines where one is too short for it, in the app's embed too. */
+html[data-hp-embed="app"] .hp-footer {
+  white-space: normal;
+  text-wrap: pretty;
+}
+
+/* A small window or a page at 400 % (320 x 256): the board keeps half of the window, the rest scrolls into it. As it
+   scrolls, a narrow one has the panel of a tall window (player.css, "min-height: 410px"), with nothing cut. */
+@media (max-width: 479px) and (max-height: 409px) {
+  html .hp-player[data-mode="narrow"] .hp-panel {
+    grid-template-areas:
+      "tl tl tl tl tl tl tl tl"
+      var(--hp-position-row)
+      "act act act act act act act act"
+      var(--hp-buttons-row);
+  }
+
+  html .hp-player[data-mode="narrow"] .hp-info { display: contents; }
+
+  html .hp-player[data-mode="narrow"] .hp-panel .hp-where {
+    grid-area: in;
+    max-width: 100%;
+    justify-self: start;
+    width: auto;
+    gap: 2px;
+  }
+
+  html .hp-player[data-mode="narrow"] .hp-panel[data-appearance] .hp-where { grid-column-end: 5; }
+
+  html .hp-player[data-mode="narrow"] .hp-where__text {
+    line-height: 18px;
+    white-space: normal;
+    text-wrap: balance;
+  }
+
+  html .hp-player[data-mode="narrow"] .hp-panel .hp-caption {
+    grid-area: act;
+    margin: 0;
+    font-size: 13px;
+    line-height: 18px;
+    text-align: center;
+  }
+}
+
+@media (max-width: 639px) and (max-height: 409px) {
+  .hp-player[data-flow="false"][data-mode="narrow"]:not([data-fullscreen="true"]) {
+    overflow-y: auto;
+  }
+
+  .hp-player[data-flow="false"][data-mode="narrow"] .hp-stage {
+    min-height: min(56.25vw, 50vh);
+  }
+}
+
+/* A small phone on its side keeps the short panel: the line of the turn is whole there, the action has the rest. */
+@media (min-width: 480px) and (max-width: 639px) and (max-height: 409px) {
+  html:not([data-hp-embed="app"]) .hp-player[data-mode="narrow"] .hp-where {
+    flex: none;
+    max-width: 75%;
+  }
+}
+
+.hp-player .hp-popover--over {
+  position: fixed;
+  inset: 8px;
+  width: auto;
+  min-width: 0;
+  max-width: none;
+  max-height: none;
 }
 
 /* Narrow screens: responsive help key table and stacked turn-list rows so nothing truncates. */
@@ -305,7 +422,7 @@ html:not([data-hp-embed="app"]) .hp-player[data-mode="narrow"] .hp-match {
   }
 
   html:not([data-hp-embed="app"]) .hp-player .hp-banner__action {
-    min-height: 36px;
+    min-height: 44px;
   }
 
   html:not([data-hp-embed="app"]) .hp-player .hp-banner__close,
@@ -328,7 +445,7 @@ html:not([data-hp-embed="app"]) .hp-player[data-mode="narrow"] .hp-match {
   }
 
   html:not([data-hp-embed="app"]) .hp-duos {
-    height: 50px;
+    height: 51px;
   }
 
   html:not([data-hp-embed="app"]) .hp-duos__back {
@@ -342,6 +459,20 @@ html:not([data-hp-embed="app"]) .hp-player[data-mode="narrow"] .hp-match {
   .hp-help:not(.hp-help--touch) .hp-help__preview { order: 2; }
   .hp-help:not(.hp-help--touch) .hp-keys { order: 3; }
   .hp-help:not(.hp-help--touch) .hp-help__close { order: 4; }
+}
+
+/* Eight buttons of 44 px are 352: a 360 px phone has them with a slimmer edge. Under 352 px they shrink together, to 39 at
+   320 (WCAG 2.2 AA asks for 24). */
+@media (pointer: coarse) and (max-width: 375px) {
+  html:not([data-hp-embed="app"]) .hp-player[data-mode="narrow"] .hp-panel {
+    padding-left: calc(4px + env(safe-area-inset-left, 0px));
+    padding-right: calc(4px + env(safe-area-inset-right, 0px));
+    grid-template-columns: repeat(8, minmax(0, 44px));
+  }
+
+  html:not([data-hp-embed="app"]) .hp-player[data-mode="narrow"] .hp-panel .hp-play {
+    max-width: 44px;
+  }
 }
 
 @media (pointer: coarse) and (min-height: 441px) {
@@ -451,6 +582,22 @@ html:not([data-hp-embed="app"]) .hp-player[data-mode="narrow"] .hp-match {
       white-space: nowrap;
       text-overflow: ellipsis;
     }
+  }
+}
+
+/* A computer's page at 200 % (640 x 400): the bar has no room for the turn and the action, they have a row of their own.
+   A phone on its side keeps the one row, its board needs the height. */
+@media (max-height: 440px) and (min-width: 640px) and (max-width: 799px) and (pointer: fine) {
+  html:not([data-hp-embed="app"]) .hp-player[data-mode="compact"] .hp-panel {
+    grid-template-areas:
+      "tl tl tl tl tl"
+      "in in in in pos"
+      "tr sc . . to";
+  }
+
+  html:not([data-hp-embed="app"]) .hp-player[data-mode="compact"] .hp-where {
+    flex: none;
+    max-width: 60%;
   }
 }
 

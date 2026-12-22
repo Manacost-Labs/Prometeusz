@@ -62,6 +62,8 @@ export class DuosStrip {
     this.zoom.setAttribute('aria-label', t.t('Player.Duos.CloseCard'));
     this.zoom.hidden = true;
     this.zoom.addEventListener('click', () => { this.closeCard(); });
+    // The card covers the player: Tab leaves it for the controls it hides, from the button that opened it.
+    this.zoom.addEventListener('keydown', e => { if (e.key === 'Tab') this.closeCard(); });
     this.back = doc.createElement('button');
     this.back.type = 'button';
     this.back.className = 'hp-duos__back';
