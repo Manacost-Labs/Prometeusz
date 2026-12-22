@@ -1256,6 +1256,7 @@ The history at the left of the standard table, made of the pack's data (docs/ass
 | Its way in | `historyTimeline` | laid over the finished timeline of the step: when its block is over (`blockEnd`: blows, deaths, draws; not the fading numbers) all new tiles of the step come from the left and the old ones move down in 1 s, easeOutExpo. What is left at the step's end goes on in the next one (`carry`); the step is no longer for it |
 | Its places | `constructed/history-data.ts` | `layout.code.history`, the bone `HistoryManager`, the colliders of the tiles; no number is written in the code |
 | Its look | `constructed/history-actor.ts`, `history-look.ts` | the frame in the side's colour, the card's art cut by its crop (`history.json`), the pictures of the client for the rest |
+| Its cost | | three draw calls a tile at the most: 183 against 160 a frame with eight tiles (1280×720 at two pixels a point); no difference in the time of a frame above the noise. Loaded for it: `history.json`, the pictures of the tiles, the art of their cards |
 | A narrow frame | `History.scene` | the column is shown when all of it is in the frame; cut by its left edge it is left out whole, so nothing of it covers the table |
 | Under the pointer | `hit.ts` | a tile is a spot like any card: the player's own preview shows its card; a tile without a card shows none |
 
