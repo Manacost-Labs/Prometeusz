@@ -988,3 +988,223 @@ why = "a minion asleep (EntityBase.IsAsleep, hpr minionSleep): Birth plays FX_Zz
 [finishers]
 ids = [98, 99, 100, 105, 106, 107, 35, 36]
 why = "about 60 % of the hero strikes in the owner's Power.log files: Cataclysm (98-100), Violet Hold (105-107), Rising Phoenix (35, 36)"
+
+# The badges and marks of docs/fidelity.md ("Что выгрузить конвейером", 1): the spells of the tables `spellTable` and
+# `spellTables` that the scene drew nothing for. A `spells` entry is the prefab's meshes, an `effects` entry of the
+# same name its particle systems; a badge of particles only has just the effect. `tag` is the entity tag, its number
+# in the table in brackets.
+
+[spells.trigger]
+prefab = "Card_Play_Ally_Trigger_Quick"
+tag = "TRIGGER_VISUAL"
+why = "the lightning bolt under a minion with a trigger (table types 4, 142, 198): Birth shows TriggerModel, so it stands while the minion does; Action adds FX_StarBurst (effects.trigger)"
+
+[spells.avenge]
+prefab = "Card_Play_Ally_Avenge"
+tag = "AVENGE"
+why = "Avenge (212): the bolt (TriggerModel) stands from Birth; Mesh_LightningGlow's _Intensity rises when one more death is left"
+
+[spells.rally]
+prefab = "Card_Play_Ally_Rally"
+tag = "RALLY"
+why = "Rally (298): RallyModel is on in the prefab, InspireModel is shown by the FSM but its node is inactive"
+
+[spells."titan.pips"]
+prefab = "TTNFX_Titan_Pips"
+tag = "TITAN"
+why = "the three gems of a Titan's abilities (242, 320): Birth shows the three bases and a gem per ability not used"
+
+[spells."magnetic.left"]
+prefab = "Card_Play_Ally_Magnetic_Unlinked_Left"
+tag = "MAGNETIC"
+why = "a magnetic minion held left of a mech it cannot join yet (131)"
+
+[spells."magnetic.linked.left"]
+prefab = "Card_Play_Ally_Magnetic_Linked_Left"
+tag = "MAGNETIC"
+why = "a magnetic minion held left of the mech it will join (132)"
+
+[spells."magnetic.linked.right"]
+prefab = "Card_Play_Ally_Magnetic_Linked_Right"
+tag = "MAGNETIC"
+why = "the mech a held magnetic minion will join (133)"
+
+[spells.pair]
+prefab = "Card_Play_Ally_Bacon_Pair"
+why = "two copies of a minion on our side (235, Battlegrounds): the glow over a minion, _AlphaMul 0 -> its value at Birth"
+
+[spells."hand.pair"]
+prefab = "Card_Hand_Ally_Bacon_Pair"
+why = "the same on a card of the hand (235)"
+
+[spells."taunt.stealth"]
+prefab = "Card_Play_Ally_Taunt_Stealth"
+tag = "TAUNT"
+why = "the taunt shield of a minion that is stealthed as well (80)"
+
+[spells."taunt.premium.stealth"]
+prefab = "Card_Play_Ally_Taunt_Premium_Stealth"
+tag = "TAUNT"
+why = "the same of a golden minion (81)"
+
+[spells."std.hero.taunt"]
+prefab = "Card_Play_Hero_Taunt"
+tag = "TAUNT"
+why = "the armour round a hero with taunt (hero table 8, 74)"
+
+[spells."std.hero.stealth"]
+prefab = "Card_Play_Hero_Stealth"
+tag = "STEALTH"
+why = "the dome over a stealthed hero (hero table 11)"
+
+[spells."std.hero.windfury"]
+prefab = "Card_Play_Hero_WindFury_Idle"
+include_inactive = ["WindCurlsRoot1", "WindCurlsRoot2"]
+tag = "WINDFURY"
+why = "the wind round a hero with windfury (hero table 32): WindCurlsRoot1 for 0.2 s, then WindCurlsRoot2 loops"
+
+[spells."std.hero.elusive"]
+prefab = "Card_Play_Hero_Untargetable"
+tag = "CANT_BE_TARGETED_BY_SPELLS"
+why = "the dome over a hero spells cannot target (hero table 47)"
+
+[spells."std.weapon.immune"]
+prefab = "Card_Play_Weapon_Immune"
+tag = "IMMUNE"
+why = "the bubble over an immune weapon (weapon table 13); its meshes are off in the prefab and its FSM does not show them"
+
+[spells."std.weapon.deathrattle"]
+prefab = "Card_Play_Weapon_DeathRattle_Idle"
+tag = "DEATHRATTLE"
+why = "the skull under a weapon with a deathrattle (weapon table 34)"
+
+[spells."std.weapon.poisonous"]
+prefab = "Card_Play_Weapon_Poisonous_Quick"
+tag = "POISONOUS"
+why = "weapon table 76"
+
+[spells."std.weapon.lifesteal"]
+prefab = "Card_Play_Weapon_Lifesteal_Quick"
+tag = "LIFESTEAL"
+why = "weapon table 116"
+
+[spells."std.weapon.spellburst"]
+prefab = "Card_Play_Weapon_Spellburst"
+tag = "SPELLBURST"
+why = "weapon table 160"
+
+[spells."std.secret.locked"]
+prefab = "Card_Play_Secret_Locked"
+why = "the doors over a locked secret (secret table 228); Mesh_Glow takes its colour from the class (its FSM)"
+
+[effects.aura]
+prefab = "Card_Play_Ally_Aura"
+branch = { "Starship Check" = "IsNotLaunchpad" }
+hold = true
+why = "AURA (75): FX_AuraGlow loops while the minion has an aura"
+
+[effects.charge]
+prefab = "Card_Play_Ally_Charge"
+why = "CHARGE (84): one blast as the minion comes in; nothing stays"
+
+[effects.rush]
+prefab = "Card_Play_Ally_Rush_Idle"
+branch = { "Starship Check" = "IsNotLaunchpad" }
+stop = "Death"
+why = "RUSH (124, the table's Card_Play_Ally_Rush_Idle_Gleam): the blast, and fx_motes loop until Death"
+
+[effects.titan]
+prefab = "Card_Play_Ally_Titan"
+stop = "Death"
+why = "TITAN (241): the aura under a Titan loops until Death"
+
+[effects."titan.pips"]
+prefab = "TTNFX_Titan_Pips"
+branch = { "Check Left Pip" = "Unused", "Check Center Pip" = "Unused", "Check Right Pip" = "Unused", "Check Left Pip 2" = "Unused" }
+stop = "Death"
+why = "the gems of the three abilities light up (Birth); Death breaks them. spells.titan.pips are the gems"
+
+[effects."titan.pips.used"]
+prefab = "TTNFX_Titan_Pips"
+only = ["Titan_Pip_Left_Root"]
+play = "DeactivateLeftPip"
+branch = { "Check Left Pip 2" = "Unused" }
+why = "an ability used: the left gem goes out; the centre and right ones do the same on their own nodes (DeactivateCenterPip, DeactivateRightPip)"
+
+[effects."dark.gift"]
+prefab = "Card_Play_Ally_DarkGift"
+hold = true
+why = "a Dark Gift on a minion (288): fx_motes loop"
+
+[effects."magnetic.left"]
+prefab = "Card_Play_Ally_Magnetic_Unlinked_Left"
+stop = "Death"
+
+[effects."magnetic.linked.left"]
+prefab = "Card_Play_Ally_Magnetic_Linked_Left"
+stop = "Death"
+
+[effects."magnetic.linked.right"]
+prefab = "Card_Play_Ally_Magnetic_Linked_Right"
+stop = "Death"
+
+[effects."magnetic.play"]
+prefab = "BOTFX_MagneticPlaySpell"
+play = "Action"
+why = "a magnetic minion joins its mech (268)"
+
+[effects.avenge]
+prefab = "Card_Play_Ally_Avenge"
+play = "Action"
+branch = { "CheckValueAvenge1" = "No", "CheckValue2OrMore" = "Yes" }
+variants = { "trigger" = { "CheckValueAvenge1" = "Yes" } }
+hold = true
+why = "Avenge (212): one death left (the ring, then rays and glow loop until it triggers), or `trigger`: it fires (FX_StarBurst)"
+
+[effects.rally]
+prefab = "Card_Play_Ally_Rally"
+play = "Action"
+why = "Rally fires (298)"
+
+[effects."hand.triple.last"]
+prefab = "Card_Hand_Ally_Bacon_LastofaTriple"
+hold = true
+why = "the arrow over a hand card that would complete a triple (hand.minion 158); triple.last is the board's"
+
+[effects."taunt.stealth"]
+prefab = "Card_Play_Ally_Taunt_Stealth"
+branch = { "Starship Check" = "IsNotLaunchpad" }
+stop = "Death"
+
+[effects."taunt.premium.stealth"]
+prefab = "Card_Play_Ally_Taunt_Premium_Stealth"
+branch = { "Starship Check" = "IsNotLaunchpad" }
+stop = "Death"
+
+[effects."std.hero.taunt"]
+prefab = "Card_Play_Hero_Taunt"
+stop = "Death"
+
+[effects."std.hero.spellpower"]
+prefab = "Card_Play_Hero_SpellPower"
+hold = true
+why = "SPELLPOWER of a hero (hero table 15): the motes loop"
+
+[effects."std.weapon.poisonous"]
+prefab = "Card_Play_Weapon_Poisonous_Quick"
+play = "Action"
+
+[effects."std.weapon.lifesteal"]
+prefab = "Card_Play_Weapon_Lifesteal_Quick"
+play = "Action"
+
+[effects."std.weapon.spellburst"]
+prefab = "Card_Play_Weapon_Spellburst"
+play = "Action"
+
+[effects."std.secret.locked"]
+prefab = "Card_Play_Secret_Locked"
+branch = { "BirthState" = "Mage" }
+variants = { "hunter" = { "BirthState" = "Hunter" }, "paladin" = { "BirthState" = "Paladin" }, "rogue" = { "BirthState" = "Rogue" } }
+stop = "Death"
+why = "the doors shut over a locked secret (Birth), and open (Death); the variants are the glow's colour by class, the default Mage's"

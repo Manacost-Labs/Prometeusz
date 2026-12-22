@@ -1304,6 +1304,25 @@ the data, R5 did not draw them (it found no texture then) and the video shows no
 before drawing them lit; `ExternalForces`, `Trigger`, `Lights`, `CustomData` modules (none on in 37.2) are listed in
 `ignored`.
 
+### The data of the fidelity list
+
+What `docs/fidelity.md` ("Что выгрузить конвейером") asked the pipeline for, on top of the rest. Every key is new and
+none of the old ones changed: a player without them draws as before, and the scene takes a pack without them. `spells`
+are the meshes of a spell, the `effects` entry of the same name its particle systems (a badge of particles only has
+just the effect). Sizes are the new textures and meshes, before compression.
+
+| Asked | Keys | MB |
+|---|---|---|
+| Badges and marks of a minion: 4 the trigger's bolt, 212 Avenge, 298 Rally, 242 a Titan's gems, 131–133 magnetic, 235 a pair (table and hand), 80/81 taunt with stealth | `spells`: `trigger`, `avenge`, `rally`, `titan.pips`, `magnetic.left`, `magnetic.linked.left`, `magnetic.linked.right`, `pair`, `hand.pair`, `taunt.stealth`, `taunt.premium.stealth` | 1.2 with the rows below |
+| Their particles, and 75 aura, 84 charge, 124 rush, 241 Titan, 288 Dark Gift, 268 a magnetic minion joining, 158 the hand's last card of a triple | `effects`: `aura`, `charge`, `rush`, `titan`, `titan.pips`, `titan.pips.used`, `dark.gift`, `magnetic.left`, `magnetic.linked.left`, `magnetic.linked.right`, `magnetic.play`, `avenge` (variant `trigger`), `rally`, `hand.triple.last`, `taunt.stealth`, `taunt.premium.stealth` | |
+| A hero's marks: 8 taunt, 11 stealth, 15 spell damage, 32 windfury, 47 elusive | `spells`: `std.hero.taunt`, `std.hero.stealth`, `std.hero.windfury`, `std.hero.elusive`; `effects`: `std.hero.taunt`, `std.hero.spellpower` | |
+| A weapon's marks: 13 immune, 34 deathrattle, 76 poisonous, 116 lifesteal, 160 spellburst | `spells`: `std.weapon.immune`, `std.weapon.deathrattle`, `std.weapon.poisonous`, `std.weapon.lifesteal`, `std.weapon.spellburst`; `effects`: the last three | |
+| A locked secret (228) | `spells` and `effects` `std.secret.locked`; variants `hunter`, `paladin`, `rogue`, the default is the Mage's | |
+
+What stands while the tag holds and what only flashes is in the FSMs: the bolt of `trigger` and `avenge`, `RallyModel`,
+the weapon's badges, the gems, `aura`, `titan`, `dark.gift`, `rush`'s motes and the magnetic lightning stand; `charge`,
+`trigger`'s, `rally`'s and the weapon badges' FX_StarBurst flash once.
+
 ### Not exported
 
 Timeline, shaders (the player recreates them by name, R3D section 6), UberText meshes, projected shadows, and
