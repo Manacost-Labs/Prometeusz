@@ -7,6 +7,7 @@ import { basename, resolve } from 'node:path';
 import { gunzipSync } from 'node:zlib';
 import { parseReplay, type CnFrame } from '@hearthpulse/hpr';
 import { expect, test, type Page } from '@playwright/test';
+import { forgetLeaving } from './leaving.ts';
 import noGame, { watchNoGame } from './no-game.ts';
 
 const shots = resolve(process.env['SHOTS_DIR'] ?? 'shots');
@@ -31,6 +32,7 @@ test.beforeEach(async ({ page }) => {
   page.on('request', request => { if (!request.url().startsWith('blob:')) hosts.add(new URL(request.url()).host); });
   page.on('console', message => { if (message.type() === 'error') consoleErrors.push(message.text()); });
   page.on('pageerror', error => { consoleErrors.push(String(error)); });
+  forgetLeaving(page, () => consoleErrors);
   // The console says only "404"; the URL says which file.
   page.on('response', response => { if (response.status() >= 400) consoleErrors.push(`${String(response.status())} ${response.url()}`); });
   await page.route('https://api.hs-manacost.ru/**', route => route.fulfill({ json: {}, headers: { 'Access-Control-Allow-Origin': '*' } }));

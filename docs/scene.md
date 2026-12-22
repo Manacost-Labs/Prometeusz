@@ -396,7 +396,7 @@ not applied; `imageBitmapsWork` in `src/assets.ts`), elsewhere and for the digit
 browser of iOS, an app's web view) decodes them in `<img>` elements instead (`PictureElements`): its `createImageBitmap`
 turns pictures over one after another through the GPU process, 178 of a replay in 6 s and 60 ms for one scaled to a
 card's width, so that steps waited `SHOW_WAIT_MS` for their pictures; the pixels on the GPU are the same byte for byte
-(61 of the pack's textures compared). First step on an M4: 1.9 s before, 0.45 s after. Either way a
+(61 of the pack's textures compared). First step on an M4: about 2 s before, 0.45 s after. Either way a
 texture goes to the GPU when it arrives, one a frame after its draw, not in the first frame that shows it; the shots
 count the shader programs linked while the x4 combat plays (none expected after the warm-up).
 

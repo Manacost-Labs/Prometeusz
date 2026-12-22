@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { forgetLeaving } from './leaving.ts';
 import noGame, { watchNoGame } from './no-game.ts';
 
 // A phone held upright: the canvas is taller than 16:9 and the table larger in it (docs/player.md, "Portrait"); on its
@@ -20,6 +21,7 @@ test.afterEach(() => { stopWatch(); expect(errors).toEqual([]); });
 async function open(page: Page, query: string): Promise<void> {
   stopWatch = watchNoGame(page);
   page.on('pageerror', error => { errors.push(String(error)); });
+  forgetLeaving(page, () => errors);
   await page.route('https://cdn.hearthpulse.net/**', route => route.fulfill({ body: picture, contentType: 'image/png' }));
   await page.goto(`/app.html?${query}`);
   await page.locator(ready).waitFor();

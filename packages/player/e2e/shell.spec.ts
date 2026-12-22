@@ -1,5 +1,6 @@
 import { resolve } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
+import { forgetLeaving } from './leaving.ts';
 import noGame, { watchNoGame } from './no-game.ts';
 
 // app.html as a page of its own (a browser tab; src/shell): the start screen, a file picked or dropped, a link, the
@@ -14,11 +15,6 @@ const host = 'localhost:5183';
 /** The CDN's card renders, answered here as in shots.spec.ts: an upright 2×3 PNG is a card. */
 const upright = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAIAAAADCAYAAAC56t6BAAAAFUlEQVR4nGOMspH7z8DAwMAEIlAYACklAbmtTgKaAAAAAElFTkSuQmCC', 'base64');
 
-/**
- * WebKit names every request started while its page is being left, a bare page's caught `fetch` too, as this page error.
- * Only of our own host, where no access control applies.
- */
-const leaving = /^(Error: )?Fetch API cannot load http: ?\/{1,2}localhost:5183\/\S* due to access control checks\.$/;
 let pageErrors: string[] = [];
 let stopWatch = (): void => undefined;
 
@@ -29,7 +25,8 @@ test.beforeEach(async ({ page }) => {
   noGame();
   stopWatch = watchNoGame(page);
   pageErrors = [];
-  page.on('pageerror', error => { if (!leaving.test(String(error))) pageErrors.push(String(error)); });
+  page.on('pageerror', error => { pageErrors.push(String(error)); });
+  forgetLeaving(page, () => pageErrors);
   await page.route('https://cdn.hearthpulse.net/**', route => route.fulfill({ body: upright, contentType: 'image/png' }));
   await page.route(url => url.host === host && url.pathname.startsWith('/api/'), route => route.fulfill({ status: 404, body: '{}' }));
 });
@@ -315,6 +312,7 @@ test.describe('iPhone 15 portrait and landscape', () => {
     const page = await context.newPage();
     const errors: string[] = [];
     page.on('pageerror', e => { errors.push(String(e)); });
+    forgetLeaving(page, () => errors);
     await page.route('https://cdn.hearthpulse.net/**', route => route.fulfill({ body: upright, contentType: 'image/png' }));
     try {
       await page.goto('/app.html');
@@ -361,6 +359,7 @@ test.describe('iPhone 15 portrait and landscape', () => {
     const page = await context.newPage();
     const errors: string[] = [];
     page.on('pageerror', e => { errors.push(String(e)); });
+    forgetLeaving(page, () => errors);
     await page.route('https://cdn.hearthpulse.net/**', route => route.fulfill({ body: upright, contentType: 'image/png' }));
     try {
       await page.goto(`/app.html?src=${fixture}&lang=ru&step=4`);

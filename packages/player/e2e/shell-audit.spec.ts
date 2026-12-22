@@ -6,6 +6,7 @@ import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { gunzipSync } from 'node:zlib';
 import { expect, test, type Page } from '@playwright/test';
+import { forgetLeaving } from './leaving.ts';
 import noGame, { watchNoGame } from './no-game.ts';
 
 const folder = process.env['HP_AUDIT_REPLAYS'];
@@ -48,6 +49,7 @@ test.beforeEach(({ page }, info) => {
   notes[info.title] = errors;
   page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
   page.on('pageerror', e => { errors.push(String(e)); });
+  forgetLeaving(page, () => errors);
 });
 
 test.afterAll(({ browserName }) => {
