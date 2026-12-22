@@ -95,6 +95,10 @@ export const SCENES: readonly GoldenScene[] = [
   { name: 'std-full-hand', replay: 'standard-hand', step: 1, kind: 'TurnStart', screen: 'retina', cardPictures: true },
   { name: 'std-full-hand-upright', replay: 'standard-hand', step: 1, kind: 'TurnStart', screen: 'upright', cardPictures: true },
   { name: 'std-full-hand-english', replay: 'standard-hand', step: 1, kind: 'TurnStart', screen: 'laptop', lang: 'en', cardPictures: true },
+  // The same hand with the pack's own cards: ten stand around the middle of the client's hand zone.
+  { name: 'std-ten-cards', replay: 'standard-hand', step: 1, kind: 'TurnStart', screen: 'wide' },
+  { name: 'std-ten-cards-upright', replay: 'standard-hand', step: 1, kind: 'TurnStart', screen: 'upright' },
+  { name: 'std-ten-cards-side', replay: 'standard-hand', step: 1, kind: 'TurnStart', screen: 'side' },
   { name: 'std-discover', replay: 'standard', step: 19, kind: 'Choice', screen: 'laptop', lang: 'en' },
   { name: 'std-defeat', replay: 'standard', step: 22, kind: 'End', screen: 'laptop' },
   { name: 'std-victory', replay: 'standard-win', step: 16, kind: 'End', screen: 'wide' },
@@ -135,6 +139,9 @@ export const SCENES: readonly GoldenScene[] = [
   { name: 'std-secret-by-power', replay: 'standard-rest', step: 2, kind: 'HeroPower', t: 700, screen: 'laptop' },
   { name: 'std-blow-large', replay: 'standard-rest', step: 4, kind: 'Attack', t: 700, screen: 'laptop' },
   { name: 'std-minions-hop', replay: 'standard-rest', step: 5, kind: 'Attack', t: 1550, screen: 'laptop' },
+  // The rope at the end of a turn: a quarter of it burnt; the time is out, the smoke at the button.
+  { name: 'std-rope-quarter', replay: 'standard-rope', step: 4, kind: 'Attack', t: 700, screen: 'wide' },
+  { name: 'std-rope-out', replay: 'standard-rope', step: 6, kind: 'TurnStart', t: 400, screen: 'wide' },
   // Golden hero powers: ours half-way over, face down in the opponent's turn; theirs face down in ours.
   { name: 'std-golden-power-turns', replay: 'standard-golden', step: 4, kind: 'HeroPower', t: 760, screen: 'laptop' },
   { name: 'std-golden-power-used', replay: 'standard-golden', step: 5, kind: 'TurnStart', screen: 'wide' },

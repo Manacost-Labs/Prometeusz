@@ -14,6 +14,7 @@ import * as standardGolden from './replays/standard-golden.ts';
 import * as standardHand from './replays/standard-hand.ts';
 import * as standardObjects from './replays/standard-objects.ts';
 import * as standardRest from './replays/standard-rest.ts';
+import * as standardRope from './replays/standard-rope.ts';
 
 interface Game { summary: object; events: readonly string[] }
 
@@ -50,6 +51,8 @@ export const REPLAYS = {
   'standard-objects': () => file('constructed', standardObjects),
   /** A secret set off by a hero power, blows on a hero by the standard game's thresholds. */
   'standard-rest': () => file('constructed', standardRest),
+  /** The rope of a turn: lit, burning, out of time. */
+  'standard-rope': () => file('constructed', standardRope),
   'standard-fatigue': () => file('constructed', fatigueTwice),
   /** Standard, ours to win: the mulligan with the Coin, overkill of a hero (packages/hpr's fixture). */
   'standard-win': () => fixture('synthetic-constructed'),
