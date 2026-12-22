@@ -11,9 +11,9 @@ import { boardGroup as boardTextures, textureGroup } from './needs.ts';
 import type { Part } from './kit.ts';
 import type { Appearance } from '../appearance.ts';
 import { KEYS } from '../screens/objects.ts';
-import { boardAmbient, economical, TableLight } from './lighting.ts';
+import { boardAmbient, boardLight, economical, TableLight } from './lighting.ts';
 import { drawPartners, drawStepMarks } from './marks-draw.ts';
-import { actorFx, makeMaterial, resetLighting, shared, type SceneMaterial } from './materials.ts';
+import { actorFx, makeMaterial, shared, type SceneMaterial } from './materials.ts';
 import { Edges } from './edges.ts';
 import { probedRenderer } from '../webgl.ts';
 import { applyAnisotropyQuality, detectRenderer, fineCanvas, isLowQuality, isSoftwareRenderer, renderRatio, setAnisotropy, type RenderQuality } from './quality.ts';
@@ -279,8 +279,8 @@ export class SceneView {
   private quality: RenderQuality;
   private low: boolean;
   private lastResize: { w: number; h: number; dpr: number; visible: number } | null = null;
-  private readonly tableLight: TableLight | null;
-  private readonly ambient: Record<'combat' | 'tavern', THREE.Vector3 | null>;
+  private readonly tableLight: TableLight;
+  private readonly ambient: Record<'combat' | 'tavern' | 'standard', THREE.Vector3 | null>;
   private appearance: Appearance | undefined;
   /** The combat table's back plates of the sockets (`plateShown`). */
   private readonly plates: THREE.Object3D[];
@@ -337,12 +337,11 @@ export class SceneView {
     this.compactGpu = this.softwareRenderer || economical(win?.navigator ?? {}, this.renderer.capabilities.maxTextureSize);
     this.edges = antialias || this.compactGpu ? null : new Edges();
     const tables = ctx.kit.section?.boards;
-    this.ambient = { tavern: boardAmbient(tables?.tavern), combat: boardAmbient(tables?.combat) };
-    this.tableLight = ctx.kit.templates['std:board'] ? null : new TableLight(this.compactGpu, ctx.lightSource, ctx.kit);
-    if (this.tableLight) {
-      ctx.lighting = this.tableLight;
-      this.root.add(this.tableLight.mesh);
-    }
+    this.ambient = { tavern: boardAmbient(tables?.tavern), combat: boardAmbient(tables?.combat), standard: boardAmbient(tables?.standard) };
+    const std = ctx.kit.templates['std:board'] !== undefined;
+    this.tableLight = new TableLight(this.compactGpu, std ? boardLight(tables?.standard) : ctx.lightSource, ctx.kit, std);
+    if (!std) ctx.lighting = this.tableLight;
+    this.root.add(this.tableLight.mesh);
 
     const cam = CAMERA;
     this.camera = new THREE.PerspectiveCamera(cam.fov, ASPECT, cam.near, cam.far);
@@ -620,9 +619,8 @@ export class SceneView {
     this.boards.tavern.visible = board === 'tavern';
     this.boards.combat.visible = board === 'combat';
     this.boards.standard.visible = state.board === 'standard';
-    const ambient = board === 'standard' ? null : face?.ambient ?? this.ambient[board];
-    if (this.tableLight) this.tableLight.update(state, ambient, this.appearance?.lighting ?? 'off', this.low);
-    else resetLighting();
+    // The lighting setting is the Battlegrounds tables' (their appearance); the standard one goes by the device.
+    this.tableLight.update(state, face?.ambient ?? this.ambient[board], this.appearance?.lighting ?? (board === 'standard' ? 'auto' : 'off'), this.low);
     for (const m of this.plates) m.visible = plateShown(m.userData.socket, state);
     this.glow.visible = !this.low && state.glow > 0.001;
     this.glowFx.fade.value = state.glow * GLOW_LEVEL;

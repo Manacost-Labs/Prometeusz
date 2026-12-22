@@ -54,13 +54,6 @@ export const shared = {
   simple: { value: 0 },
 };
 
-/** Reset shared uniforms when drawing a Constructed view after a Battlegrounds view on this page. */
-export function resetLighting(): void {
-  shared.lightDir.value.set(-LIGHT_DIR[0], -LIGHT_DIR[1], LIGHT_DIR[2]);
-  shared.lightCol.value.setScalar(LIGHT_INTENSITY);
-  shared.ambient.value.set(...AMBIENT_TAVERN);
-}
-
 /** Per-actor effect uniforms, set by the actor every frame. */
 export interface ActorFx {
   fade: { value: number };
