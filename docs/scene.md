@@ -480,6 +480,10 @@ A stat number's em is its `UberText`'s: `STAT_EM` (65 x 6.5) and `ARMOR_EM` (65 
 Not in the pack, so ours (допущение): the pause between glints (`RandomPlayAnimation`'s fields came empty; a golden
 location's own are used), how `CurveFloat` and `MultiplyValue` join in the speed of the taunt's shards, and the fade of
 the golden shards. The divine shield at rest keeps the thin look the owner chose, without the glow its birth ends with.
+A reborn minion's shards gather and sway by their
+clips, but nothing of them is seen yet: their program (`AdditiveFresnelScroll`) is not in the pack, and with the
+material's own `_Intensity` 0 ours draws black; the light under the rim keeps its fitted look, for the same reason. The
+golden dragon takes the golden cards' banner atlas, where its mesh is laid out: the texture its prefab lists is blank there.
 The sparks of these spells are particles and not drawn here. The simple tier leaves out the gleams, glints and shards.
 
 ### Particles (K3b)
