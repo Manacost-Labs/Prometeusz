@@ -14,6 +14,9 @@ import { tileST, type HeroFrame, type TilePortrait } from './portraits.ts';
 import { VIDEO } from '../timings.ts';
 import type { Clip } from '../screens/clips.ts';
 import { armorShift, type SecScene } from './section.ts';
+import { ArmorShield, flipInto, MinionDetails, type Host } from './changes.ts';
+import { played, DETAIL_MS } from './details.ts';
+import { DEITY_FLIP } from '../screens/timings.ts';
 import type { WordsKind } from '../pack.ts';
 import { maskBytes, maskTexture, projected, silhouetteMask, SILHOUETTE_SIZE, type Picture, type Tri } from './silhouette.ts';
 
@@ -88,6 +91,12 @@ export interface ActorContext {
 
 export const DIGIT_EM = 0.5;
 /**
+ * One em of a stat number on the table, as its `UberText` has it: `m_FontSize` 65 x `m_CharacterSize` 6.5 x `UBER_EM` (a
+ * minion's, a hero's, a weapon's and a location's attack and health), 65 x 7 for a hero's `ArmorText`. With `Num`'s `uber`.
+ */
+export const STAT_EM = 0.4225;
+export const ARMOR_EM = 0.455;
+/**
  * Widest a stat number may be on its gem (world units at scale 1). The client's UberText box is narrower (0.58 with our
  * atlas's outline: "201" is 41 px of 1920x1080 in the recording, 8:10.9), which leaves "145" and "1,2k" too small to
  * read in a smaller player. This lets three digits keep their size; two minions side by side still have a gap between
@@ -146,14 +155,15 @@ export class Num {
   /**
    * `onTop`: over everything (damage numbers); `fit`: the widest the number may be. `pose`: drawn in the `UberText`'s
    * own plane, turn and scale (`at` whole), `em` one em of the font in its units (`Digits.layoutEm`); otherwise lying
-   * on the table at `at`'s place, `em` a line of the atlas.
+   * on the table at `at`'s place, `em` a line of the atlas; `uber`: one em of the font in the units of `at` (its scale
+   * counts), still lying on the table.
    */
   constructor(
     digits: Digits, fade: { value: number }, em: number, at: THREE.Matrix4 | null,
-    opts: { onTop?: boolean; fit?: number; pose?: boolean } = {},
+    opts: { onTop?: boolean; fit?: number; pose?: boolean; uber?: boolean } = {},
   ) {
     this.digits = digits;
-    this.em = em;
+    this.em = opts.uber ? digits.line(em) * (at ? scaleOf.setFromMatrixScale(at).x : 1) : em;
     this.fit = opts.fit ?? Infinity;
     this.pose = opts.pose === true && at !== null;
     this.onGem = !this.pose && opts.onTop !== true && Number.isFinite(this.fit);
@@ -405,6 +415,14 @@ export abstract class Actor {
     return g;
   }
 
+  /** What the actor's changing parts are built with. */
+  protected host(): Host {
+    return {
+      build: (name, fx) => this.build(name, [], fx), template: (name) => this.template(name), clip: (name) => this.ctx.clip?.(name),
+      fx: this.fx, probe: this.ctx.probe === true,
+    };
+  }
+
   dispose(): void {
     for (const m of this.mats) m.dispose();
     for (const o of this.owned) o.dispose();
@@ -539,11 +557,14 @@ class MinionActor extends Actor {
   /** The glow of a summon (`Card_Play_Ally_Spawn_Minion`), fading on its own. */
   private glow: THREE.Group | null = null;
   private readonly glowFx = actorFx();
+  /** The keywords whose coming and going the client animates (`render/changes.ts`). */
+  private readonly details: MinionDetails;
   /** The red outline while it attacks (built when first needed, again for the other frame). */
   private outline: (Outline & { golden: boolean }) | null = null;
 
   constructor(ctx: ActorContext) {
     super('minion', ctx);
+    this.details = new MinionDetails(this.host());
   }
 
   private rebuild(golden: boolean): void {
@@ -552,6 +573,7 @@ class MinionActor extends Actor {
       for (const m of this.mats.splice(0)) m.dispose();
       for (const g of this.spells.values()) g.removeFromParent();
       this.spells.clear();
+      this.details.clear();
       if (this.splat) {
         this.splat.dispose();
         this.owned.splice(this.owned.indexOf(this.splat), 1);
@@ -571,8 +593,8 @@ class MinionActor extends Actor {
     // The old frame's numbers leave the scene with it (review M4).
     this.attack?.dispose();
     this.health?.dispose();
-    this.attack = new Num(this.ctx.digits, this.fx.fade, DIGIT_EM, anchors.AttackUberText ?? null, { fit: GEM_FIT });
-    this.health = new Num(this.ctx.digits, this.fx.fade, DIGIT_EM, anchors.HealthUberText ?? null, { fit: GEM_FIT });
+    this.attack = new Num(this.ctx.digits, this.fx.fade, STAT_EM, anchors.AttackUberText ?? null, { fit: GEM_FIT, uber: true });
+    this.health = new Num(this.ctx.digits, this.fx.fade, STAT_EM, anchors.HealthUberText ?? null, { fit: GEM_FIT, uber: true });
     this.body.add(this.attack.mesh, this.health.mesh);
     this.jump = new GemJump([...healthGem(this.frameGroup), this.health.mesh], anchors.HealthUberText ?? null);
     this.golden = golden;
@@ -610,23 +632,15 @@ class MinionActor extends Actor {
     this.attack?.set(formatStat(o.attack, this.ctx.lang), TONES[o.attackTone], true);
     this.health?.set(formatStat(o.health, this.ctx.lang), TONES[o.healthTone], true);
     this.jump?.set(o.hurt);
-    const goldTaunt = o.taunt && o.golden && this.template('tauntGolden') !== undefined;
-    this.spell(goldTaunt ? 'tauntGolden' : 'taunt', o.taunt);
-    this.spell(goldTaunt ? 'taunt' : 'tauntGolden', false);
-    const shield = this.spell('shield', o.shield > 0);
-    if (shield) shield.scale.setScalar(1 + 0.35 * (1 - o.shield));
+    this.details.draw(o);
     this.spell('poison', o.poisonous);
     this.spell('venom', o.venomous && !o.poisonous);
     this.spell('lifesteal', o.lifesteal && !o.poisonous && !o.venomous);
     this.spell('elusive', o.elusive);
     this.spell('enrage', o.enraged);
     this.spell('windfury', o.windfury);
-    this.spell('stealth', o.stealth);
-    this.spell('reborn', o.reborn);
     this.spell('deathrattle', o.deathrattle);
     this.spell('immune', o.immune);
-    this.spell('silence', o.silenced);
-    this.spell('dormant', o.dormant);
     // Frost: the client's frozen spell when the kit has it, else our tint of the portrait.
     if (this.spell('frozen', o.frozen)) this.fx.frost.value = 0;
     this.tierFlag(o.side === 'B' ? o.tier : 0);
@@ -966,6 +980,8 @@ class HeroActor extends Actor {
   private readonly attack: { gem: THREE.Group; num: Num } | null;
   /** The armor shield (`Hero_Armor`), or the pack's flat armor image in a pack without it; null without either. */
   private readonly armorIcon: THREE.Object3D | null;
+  /** The shield's coming and going, with the client's shield. */
+  private readonly shield: ArmorShield | null;
   private splat: Splat | null = null;
   private jump: GemJump;
 
@@ -973,7 +989,7 @@ class HeroActor extends Actor {
     super('hero', ctx);
     const anchors = this.template('hero')?.anchors ?? {};
     const at = anchors.HealthUberText ?? null;
-    this.health = new Num(ctx.digits, this.fx.fade, DIGIT_EM, at, { fit: GEM_FIT });
+    this.health = new Num(ctx.digits, this.fx.fade, STAT_EM, at, { fit: GEM_FIT, uber: true });
     this.jump = new GemJump([this.health.mesh], at);
     const p = at ? new THREE.Vector3().setFromMatrixPosition(at) : null;
     const shield = this.template('armor');
@@ -982,10 +998,13 @@ class HeroActor extends Actor {
       // over "30" on the opponent's hero, 9:08 "5" over "27" on ours).
       this.armorIcon = this.build('armor');
       // On a PC the shield keeps the place the recording has.
-      const text = placeArmor(this.armorIcon, shield.anchors.ArmorText, ctx.phone ? armorShift(ctx.kit.section, 'hero', true) : null);
-      this.armor = new Num(ctx.digits, this.fx.fade, DIGIT_EM * 0.9, text, { fit: GEM_FIT });
+      const shift = ctx.phone ? armorShift(ctx.kit.section, 'hero', true) : null;
+      const text = placeArmor(this.armorIcon, shield.anchors.ArmorText, shift);
+      this.shield = new ArmorShield(this.host(), this.armorIcon, shift);
+      this.armor = new Num(ctx.digits, this.fx.fade, ARMOR_EM, text, { fit: GEM_FIT, uber: true });
     } else {
       // A pack without the shield: its armor image above the health gem (калибровать).
+      this.shield = null;
       this.armor = new Num(ctx.digits, this.fx.fade, DIGIT_EM * 0.9, p ? new THREE.Matrix4().makeTranslation(p.x, p.y, p.z + 0.62) : null, { fit: GEM_FIT });
       const icon = ctx.image('hero.armor');
       if (icon && p) {
@@ -1004,7 +1023,7 @@ class HeroActor extends Actor {
     this.owned.push(this.health, this.armor);
     if (this.template('heroAttack')) {
       const gem = this.build('heroAttack');
-      const num = new Num(ctx.digits, this.fx.fade, DIGIT_EM, anchors.AttackUberText ?? null, { fit: GEM_FIT });
+      const num = new Num(ctx.digits, this.fx.fade, STAT_EM, anchors.AttackUberText ?? null, { fit: GEM_FIT, uber: true });
       this.body.add(num.mesh);
       this.owned.push(num);
       this.attack = { gem, num };
@@ -1038,7 +1057,8 @@ class HeroActor extends Actor {
     this.health.set(formatStat(o.health, this.ctx.lang), TONES[o.healthTone], true);
     this.jump.set(o.hurt);
     this.armor.set(String(o.armor), TONES.plain, o.armor > 0);
-    if (this.armorIcon) this.armorIcon.visible = o.armor > 0;
+    if (this.shield) this.shield.draw(o);
+    else if (this.armorIcon) this.armorIcon.visible = o.armor > 0;
     if (this.attack) {
       this.attack.gem.visible = o.attack > 0;
       this.attack.num.set(formatStat(o.attack, this.ctx.lang), TONES[o.attackTone], o.attack > 0);
@@ -1108,19 +1128,22 @@ class BobActor extends Actor {
   }
 }
 
-/** Card_Play_HeroPower: portrait; a used power goes dark until the next turn (the flip is code; калибровать). */
+/** Card_Play_HeroPower: portrait; a used power lies turned over until the next turn (`HeroPower_Used`, `HeroPower_Restore`). */
 class HeroPowerActor extends Actor {
   private readonly portraits: SceneMaterial[] = [];
 
   constructor(ctx: ActorContext) {
     super('heroPower', ctx);
     this.build('heroPower', this.portraits);
+    this.body.matrixAutoUpdate = false;
   }
 
   protected update(o: Obj): void {
     const art = this.ctx.art(o.cardId);
     for (const m of this.portraits) setMainTexture(m, art);
-    this.fx.death.value = Math.max(this.fx.death.value, o.used ? 0.6 : 0);
+    const ms = played(o.usedTurn, o.used ? DETAIL_MS.used.on : DETAIL_MS.used.off) * 1000;
+    flipInto(o.used ? DEITY_FLIP.used : DEITY_FLIP.restore, ms, this.body.matrix);
+    this.body.matrixWorldNeedsUpdate = true;
   }
 }
 
