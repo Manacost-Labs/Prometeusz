@@ -19,11 +19,12 @@ interface Look {
 /** The canvas, or a texture with a depth buffer or without one. */
 export type Target = 'canvas' | 'depth' | 'flat';
 
-/** `still`: nothing moves; `wait`: a step waits for its looks; `play`: a step plays. */
-export type PrimeMode = 'still' | 'wait' | 'play';
+/** `still`: nothing moves; `wait`: a step waits for its looks; `play`: a step plays; `busy`: with effects on the table. */
+export type PrimeMode = 'still' | 'wait' | 'play' | 'busy';
 
-/** Programs are handed to the driver for at most this long a frame (ms of the page). */
+/** Programs are handed to the driver for at most this long a frame (ms of the page); a frame that a step waits in. */
 const LINK_MS = 4;
+const LINK_WAIT_MS = 16;
 /** At most this many first draws in a frame. */
 const MOST = 4;
 /** The GPU done with a frame's first draws sooner than this (ms, seen a frame later): the next takes twice as many. */
@@ -126,13 +127,14 @@ export class FirstDraws {
     const t0 = performance.now();
     for (const l of this.queue) {
       if (l.linked) continue;
-      if (performance.now() - t0 > LINK_MS) break;
+      if (performance.now() - t0 > (mode === 'wait' ? LINK_WAIT_MS : LINK_MS)) break;
       this.show(l);
       this.renderer.compile(this.scene, this.camera);
       l.linked = true;
     }
     this.queue = this.queue.filter((l) => !(l.linked && l.drawn));
-    if (mode !== 'wait' && !this.answered(t0)) return;
+    // An effect's own frames have no room for a draw; a program not linked by its first show would hold them longer.
+    if (mode === 'busy' || (mode !== 'wait' && !this.answered(t0))) return;
     const n = mode === 'play' ? 1 : mode === 'wait' ? MOST : this.batch;
     const now = this.queue.filter((l) => l.linked && this.ready(l)).slice(0, n);
     if (now.length === 0) return;

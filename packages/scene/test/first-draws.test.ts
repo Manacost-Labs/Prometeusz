@@ -133,6 +133,16 @@ describe('the first draws', () => {
     expect(drawn).toHaveLength(3);
   });
 
+  it('with an effect on the table the programs are linked, nothing is drawn', () => {
+    const { r, drawn, linked } = renderer();
+    const f = new FirstDraws(r, new THREE.Camera());
+    f.add(mesh(opaque()), 'a');
+    f.add(mesh(makeMaterial(def('Hero/Diffuse/Diffuse_Transparent'), () => picture)), 'b');
+    f.tick('busy');
+    f.tick('busy');
+    expect([linked.length, drawn.length, f.left]).toEqual([2, 0, 2]);
+  });
+
   it('a material that leaves the table does not take the look along; dispose frees everything', () => {
     const { r, drawn, gpu } = renderer();
     const f = new FirstDraws(r, new THREE.Camera());

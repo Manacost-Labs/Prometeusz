@@ -175,6 +175,8 @@ const FX_GROUP = 'fx';
 export const SHOW_WAIT_MS = 2500;
 /** A step not played on from another waits this long at most (ms) for the first draws of what it shows. */
 export const PRIME_WAIT_MS = 300;
+/** A frame's share of the search for the looks (ms), and that of a frame a step waits in. */
+const FIND_MS = { frame: 2, wait: 12 } as const;
 /** The steps ahead whose looks are drawn first before the others'. */
 const PRIME_AHEAD = 3;
 /** A drag along the timeline rests this long (ms) before the steps ahead of it are asked for (R6 finding 6). */
@@ -1352,11 +1354,13 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
   // The first draws of what the steps to come show (`render/first-draws.ts`): found in idle time after the first frame,
   // drawn a few a frame behind the table. Under reduced motion no step plays and none are made.
   let priming = false;
-  let planned = false;
   let primedLow = false;
   /** A step waits for the looks under these tags. */
   let primeWait: { tags: ReadonlySet<string>; done: () => void } | null = null;
-  const cold = (): boolean => priming && !playback.reducedMotion && view.unprimed?.() === true;
+  /** The search for the looks, until it is over. */
+  let search: Generator<void> | null = null;
+  const cold = (): boolean => priming && !playback.reducedMotion && (search !== null || view.unprimed?.() === true);
+  const coldFor = (tags: ReadonlySet<string>): boolean => search !== null || view.unprimed?.(tags) === true;
   const drawsOf = (i: number): Set<string> => {
     const out = new Set<string>();
     if (i < 0 || i >= steps.count) return out;
@@ -1376,27 +1380,30 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
     if (!view.plan || playback.reducedMotion || (priming && !(primedLow && !isLow()))) return;
     priming = true;
     primedLow = isLow();
-    planned = false;
-    const slices = view.plan(looksWanted, fx && !isLow() ? fx.looks() : []);
+    const slices = search = view.plan(looksWanted, fx && !isLow() ? fx.looks() : []);
+    orderLooks(playback.step);
+    // In idle time, and a share a frame (`prime`): a playing step leaves the page none.
     const run = (deadline?: IdleDeadline): void => {
-      do {
-        if (slices.next().done === true) {
-          planned = true;
-          orderLooks(playback.step);
-          wake();
-          return;
-        }
-      } while ((deadline?.timeRemaining() ?? 0) > 2);
+      if (search !== slices) return;
+      find(Math.max((deadline?.timeRemaining() ?? 0) - 2, 0));
       wake();
-      idle(run);
+      if (search === slices) idle(run);
     };
     idle(run);
   };
+  /** Goes on with the search for `ms`, a slice at least. */
+  const find = (ms: number): void => {
+    const until = performance.now() + ms;
+    do {
+      if (search?.next().done === true) search = null;
+    } while (search && performance.now() < until);
+  };
   /** The frame's share of the first draws; a step that waits for its own goes on once they are done. */
   const prime = (): void => {
-    // A playing step has them only while no effect is on the table.
-    if (!playback.animating || (fx?.now.count ?? 0) === 0) view.prime?.(primeWait ? 'wait' : playback.animating ? 'play' : 'still');
-    if (primeWait && view.unprimed?.(primeWait.tags) !== true) primeWait.done();
+    if (search) find(primeWait ? FIND_MS.wait : FIND_MS.frame);
+    // A playing step has first draws only while no effect is on the table; with one the programs are linked still.
+    view.prime?.(primeWait ? 'wait' : !playback.animating ? 'still' : (fx?.now.count ?? 0) === 0 ? 'play' : 'busy');
+    if (primeWait && !coldFor(primeWait.tags)) primeWait.done();
   };
   /** Resolves once the looks under `tags` are drawn, `PRIME_WAIT_MS` at most, and when the scene goes. */
   const primed = (tags: ReadonlySet<string>): Promise<void> => new Promise((resolve) => {
@@ -1845,13 +1852,14 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
       const need = at < 0 ? [] : stepTextures(at, opts.animate && !playback.reducedMotion, opts.focus);
       // A step played right on from another goes on at once: a wait would cut what that one left running.
       const looks = opts.animate && playback.fxClock === null && cold() ? drawsOf(at) : null;
-      const first = looks && view.unprimed?.(looks) === true ? looks : null;
+      const first = looks && coldFor(looks) ? looks : null;
       primeWait?.done();
       if (!first && fixed.loaded(need)) {
         setWaiting(false);
         return start(i, opts);
       }
       playback.finish();
+      if (first) orderLooks(at);
       setWaiting(true);
       return new Promise<void>((resolve) => {
         // At most `SHOW_WAIT_MS`, as the first step: then the step goes on and a picture is drawn once it comes.
@@ -1950,7 +1958,7 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
       // Shader programs linked so far: none may be added while steps play (AC14, the shots' x4 measure).
       programs: () => view.renderer.info.programs?.length ?? 0,
       // Every look the game can show has had its first draw.
-      primed: () => planned && !cold(),
+      primed: () => priming && !cold(),
       // The particles of the last frame (K3b): live, instances, batches, left out by the budget.
       fx: () => (fx ? { ...fx.world.stats } : null),
       // The x4 measure without particles, the baseline of what they cost.
