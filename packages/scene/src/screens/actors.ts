@@ -1,5 +1,5 @@
 // Actors of the screens: the hero choice (offered heroes, banner, Confirm, the dark behind them), the end screen (its
-// frame by place with our hero, the grey table behind), the offered cards of a Discover with its banner and Hide, the
+// frame by place with our hero), the offered cards of a Discover with its banner and Hide, the
 // corners of the combat table turning over, the end turn plate and the Recruit sign. Each draws one `Obj`; what it is
 // comes from the object's key (`roleOf`).
 import * as THREE from 'three';
@@ -337,44 +337,48 @@ interface Role {
   dispose(): void;
 }
 
+/**
+ * What the light of a hero choice or a mulligan leaves of the table's red, green and blue: the client turns the table's
+ * light down to a dim blue. Not in the pack (the code sets it): the client's own screens against our table (docs/scene.md).
+ */
+export const DIM_LIGHT = [0.15, 0.2, 0.31] as const;
+
 /** The dark of the screens, with our hero's socket left clear while `hole` is on (an ellipse in the table's x, z). */
 const DIM_VERT = /* glsl */ `
 uniform vec2 origin; varying vec2 vW; void main(){ vW = position.xz + origin; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`;
 const DIM_FRAG = /* glsl */ `
-uniform float opacity; uniform float hole; uniform vec3 color; varying vec2 vW;
+uniform float amount; uniform float hole; uniform vec3 light; varying vec2 vW;
 void main(){
   float r = length((vW - vec2(${FRIENDLY_HERO.center[0].toFixed(4)}, ${FRIENDLY_HERO.center[2].toFixed(4)})) / vec2(1.05, 1.25));
   float clear = hole * (1.0 - smoothstep(0.85, 1.0, r));
-  gl_FragColor = vec4(color, opacity * (1.0 - clear)); }`;
+  gl_FragColor = vec4(mix(vec3(1.0), light, amount * (1.0 - clear)), 1.0); }`;
 
-/** The table darkened behind the hero choice (recording 0:02), greyed behind the end screen (14:43.8). */
+/** The table darkened behind the hero choice and the mulligan. */
 export class Veil {
   readonly mesh: THREE.Mesh;
-  private readonly opacity = { value: 0 };
+  private readonly amount = { value: 0 };
   private readonly hole = { value: 0 };
   /** The plane's Unity x, z (its root's place; the view mirrors z above it). */
   private readonly origin = { value: new THREE.Vector2() };
-  private readonly strength: number;
 
-  constructor(grey: boolean) {
-    this.strength = grey ? 0.75 : 0.74;
-    const c = grey ? 0x5a / 255 : 0;
+  constructor() {
     const mat = new THREE.ShaderMaterial({
-      uniforms: { opacity: this.opacity, hole: this.hole, origin: this.origin, color: { value: new THREE.Vector3(c, c, c) } },
+      uniforms: { amount: this.amount, hole: this.hole, origin: this.origin, light: { value: new THREE.Vector3(...DIM_LIGHT) } },
       vertexShader: DIM_VERT, fragmentShader: DIM_FRAG,
       // Depth-tested at its height: the table under it darkens, the screen's own parts above it (opaque ones are drawn
       // before any transparent object) stay as they are.
       transparent: true, depthWrite: false, side: THREE.DoubleSide,
-      blending: THREE.CustomBlending, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
+      // The table times the light.
+      blending: THREE.CustomBlending, blendSrc: THREE.ZeroFactor, blendDst: THREE.SrcColorFactor,
       blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor,
     });
     this.mesh = new THREE.Mesh(new THREE.PlaneGeometry(60, 40).rotateX(-Math.PI / 2), mat);
-    this.mesh.name = grey ? 'veil:grey' : 'veil:dim';
+    this.mesh.name = 'veil';
     this.mesh.renderOrder = ORDER.dim;
   }
 
   set(alpha: number, hole: boolean, x: number, z: number): void {
-    this.opacity.value = this.strength * alpha;
+    this.amount.value = alpha;
     this.hole.value = hole ? 1 : 0;
     this.origin.value.set(x, z);
   }
@@ -442,9 +446,11 @@ export class ScreenActor extends Actor {
     const kit = this.ctx.kit.screens;
     switch (roleOf(o.key)) {
       case 'dim':
-        return kit?.hero ? this.backdrop(false) : null;
+        return kit?.hero ? this.backdrop() : null;
       case 'grey':
-        return kit && Object.keys(kit.place).length > 0 ? this.backdrop(true) : null;
+        // The table itself goes out of focus (`render/behind.ts`): this object only says how far.
+        return kit && Object.keys(kit.place).length > 0
+          ? { set: (ob) => { this.behind = ob.alpha; }, dispose: () => undefined } : null;
       case 'hero':
         return kit?.hero ? this.hero(kit.hero) : this.card();
       // No card render from the CDN for a hero (owner's bug, P4f): without the pack's actor there is no preview.
@@ -456,6 +462,7 @@ export class ScreenActor extends Actor {
         return kit?.confirm ? this.confirm(kit.confirm) : null;
       case 'place': {
         const { piece, placement, hero } = placeOf(o.key);
+        this.over = true;
         const p = (o.used ? kit?.duosPlace?.[placement] : undefined) ?? kit?.place[placement];
         return kit && p ? this.place(p, kit, piece, hero, o.look ?? '') : null;
       }
@@ -505,9 +512,9 @@ export class ScreenActor extends Actor {
     };
   }
 
-  /** The veil behind the hero choice (`dim`) or the end screen (`grey`), at the object's place. */
-  private backdrop(grey: boolean): Role {
-    const veil = new Veil(grey);
+  /** The dark behind the hero choice, at the object's place. */
+  private backdrop(): Role {
+    const veil = new Veil();
     this.body.add(veil.mesh);
     return {
       // `used`: our hero is down in its socket after the pick and stays bright in the dark (recording 8.3-8.9).

@@ -1489,7 +1489,7 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
     if (playing && playing.t < playing.tl.duration - KEEP_AHEAD * playback.speed) return false;
     return boardTurnAt(steps.timeline(step + 1)) !== null;
   };
-  const draw = (now: number): void => {
+  const draw = (now: number, still = false): void => {
     const reduced = playback.reducedMotion;
     const low = isLow();
     if (appearance) {
@@ -1510,7 +1510,7 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
     if (seekTurn && !playing) view.draw(seekTurn.before, pacer.time, [], 0, 0, null, true);
     const over = playback.overlay(marksOn);
     view.draw(playback.state, reduced ? 0 : pacer.time, over.marks, over.alpha, playing ? fadeOf(playing) : seekTurn?.alpha ?? 0,
-      handHover?.pose ?? heroCard(now), playing !== null && turn !== null ? playing.t < turn : !reduced && turnsNext(playing));
+      handHover?.pose ?? heroCard(now), playing !== null && turn !== null ? playing.t < turn : !reduced && turnsNext(playing), still);
   };
   const frame = (now: number): void => {
     raf = 0;
@@ -1528,7 +1528,7 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
     if (playback.animating || uploads.length > 0 || (shown && (moving || pacer.live(now, idleReduced)))) wake();
     if (drawn) {
       playback.dirty = false;
-      draw(now);
+      draw(now, !playback.animating && !changed && !moving);
     }
     uploadOne();
   };

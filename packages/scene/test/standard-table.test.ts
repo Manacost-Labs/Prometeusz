@@ -1,5 +1,5 @@
 // The standard table itself (docs/visual-audit.md 7, 10, 12, 13, 16): what of the client's board is drawn, the hay's
-// cutout, the opponent's mana counter, the mulligan's row, the end's veil and the end turn button's word.
+// cutout, the opponent's mana counter, the mulligan's row, the screens' veil and the end turn button's word.
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { buttonWord, stdActor } from '../src/constructed/actors.ts';
@@ -96,32 +96,32 @@ describe('the mana of both sides', () => {
 });
 
 describe('the screens over a dark table', () => {
-  /** The veil of a screen: its height in the world and its strength, as the screen pops up at `alpha`. */
-  const veil = (key: string, look: string, alpha: number): { y: number; opacity: number; name: string } | null => {
+  /** A screen as it pops up at `alpha`: its veil's height in the world and strength, how far it takes the table out of focus. */
+  const screen = (key: string, look: string, alpha: number): { veil: { y: number; amount: number } | null; over: boolean; behind: number } => {
     const actor = stdActor('cnScreen', context(['std:victory', 'std:defeat', 'std:hero', 'std:banner', 'std:turn']));
-    if (!actor) return null;
+    if (!actor) throw new Error('no actor');
     actor.apply({ ...blank(key, 'cnScreen', [1, 2, 3], 0.9), look, alpha, pop: 0.5 });
     actor.root.updateMatrixWorld(true);
-    let out: ReturnType<typeof veil> = null;
+    let veil: { y: number; amount: number } | null = null;
     actor.root.traverse((ob) => {
-      if (!(ob instanceof THREE.Mesh) || !ob.name.startsWith('veil:')) return;
+      if (!(ob instanceof THREE.Mesh) || ob.name !== 'veil') return;
       const mat = ob.material as THREE.ShaderMaterial;
-      out = { y: new THREE.Vector3().setFromMatrixPosition(ob.matrixWorld).y, opacity: mat.uniforms.opacity?.value as number, name: ob.name };
+      veil = { y: new THREE.Vector3().setFromMatrixPosition(ob.matrixWorld).y, amount: mat.uniforms.amount?.value as number };
     });
+    const { over, behind } = actor;
     actor.dispose();
-    return out;
+    return { veil, over, behind };
   };
 
-  it('the end screens grey the table, the mulligan darkens it, Your Turn leaves it', () => {
+  it('the end screens take the table out of focus, the mulligan darkens it, Your Turn leaves it', () => {
     for (const look of ['victory', 'defeat']) {
-      const v = veil(STD_KEYS.end, look, 1);
-      expect(v?.name).toBe('veil:grey');
-      expect(v?.y).toBeCloseTo(STD.veil[1], 6);
-      expect(v?.opacity).toBeCloseTo(0.75, 6);
+      expect(screen(STD_KEYS.end, look, 1)).toEqual({ veil: null, over: true, behind: 1 });
+      expect(screen(STD_KEYS.end, look, 0.5).behind).toBe(0.5);
     }
-    expect(veil(STD_KEYS.end, 'victory', 0.5)?.opacity).toBeCloseTo(0.375, 6);
-    expect(veil(STD_KEYS.banner, '', 1)?.name).toBe('veil:dim');
-    expect(veil(STD_KEYS.yourTurn, '', 1)).toBeNull();
+    const mulligan = screen(STD_KEYS.banner, '', 0.5);
+    expect(mulligan).toMatchObject({ veil: { amount: 0.5 }, over: false, behind: 0 });
+    expect(mulligan.veil?.y).toBeCloseTo(STD.veil[1], 6);
+    expect(screen(STD_KEYS.yourTurn, '', 1)).toEqual({ veil: null, over: false, behind: 0 });
   });
 
   it('the row and the banner stand over the veil; the banner where the client\'s bone is seen', () => {
@@ -132,18 +132,20 @@ describe('the screens over a dark table', () => {
     expect(y).toBeCloseTo(by, 3);
   });
 
-  it('the mulligan\'s cards stay in StartingHandZone, apart, the last one and its X clear of the end turn button', () => {
+  it('the mulligan\'s cards as on the client\'s screen: apart, the last one and its X left of the end turn button\'s word', () => {
     const px = (at: readonly [number, number, number], dx: number): number => project([at[0] + dx, at[1], at[2]], 1920, 1080)[0];
-    const half = (STD_CARD_W * STD_MULLIGAN_SCALE) / 2;
-    const button = px(STD.endTurn, -0.85);
+    // The card's own edge: its actor is a fifth wider (the gems, the empty margin).
+    const half = (STD_CARD_W * STD_MULLIGAN_SCALE * 0.83) / 2;
     for (const n of [3, 4]) {
       const row = Array.from({ length: n }, (_, i) => stdMulligan(i, n));
-      row.slice(1).forEach((at, i) => { expect(px(at, -half)).toBeGreaterThan(px(row[i] ?? at, half) - 20); });
+      row.slice(1).forEach((at, i) => { expect(px(at, -half)).toBeGreaterThan(px(row[i] ?? at, half) + 20); });
       const last = row[n - 1] ?? [0, 0, 0];
-      expect(px(last, half)).toBeLessThan(1405 + 10);
-      expect(px(last, 0.5 * STD_MULLIGAN_SCALE + 0.4)).toBeLessThan(button);
-      expect(px(row[0] ?? last, -half)).toBeGreaterThan(530 - 10);
+      expect(px(last, half)).toBeLessThan(px(STD.endTurn, -0.85));
+      expect(px(last, 0.5 * STD_MULLIGAN_SCALE + 0.4)).toBeLessThan(px(STD.endTurn, -0.5));
     }
+    // The client's mulligan, a screenshot of 1280 x 910: the centres of the first and the last of four cards.
+    const at = [0, 3].map((i) => project(stdMulligan(i, 4), 1920, 1080)[0] - 960);
+    [(321 - 640) * (1080 / 910), (970 - 640) * (1080 / 910)].forEach((x, i) => { expect(Math.abs((at[i] ?? 0) - x)).toBeLessThan(8); });
   });
 });
 
