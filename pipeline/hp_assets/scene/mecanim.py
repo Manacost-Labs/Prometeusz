@@ -43,7 +43,8 @@ def number(value: float) -> float | str:
     return round(value, ROUND) + 0.0
 
 
-KNOWN_ATTRIBUTES = {crc(name): name for name in ("m_IsActive", "m_Enabled")}
+# Fields a clip drives besides the materials' (m_FuseXamountAnimation: the rope's TurnTimer).
+KNOWN_ATTRIBUTES = {crc(name): name for name in ("m_IsActive", "m_Enabled", "m_FuseXamountAnimation")}
 
 
 class ClipFormatError(ValueError):
@@ -329,6 +330,22 @@ def clip_pose(clip: dict, time: float, prefix: str) -> dict[str, dict]:
     return dict(sorted(pose.items()))
 
 
+def blend_2d(nodes: list[dict], clip_id, named) -> dict | None:
+    """A state whose tree picks among clips by two parameters (the shake of a minion: posx, posy): the parameters and
+    each clip's place in their plane. None for a single clip or another kind of tree."""
+    root = nodes[0]["data"] if nodes else {}
+    places = ((root.get("m_Blend2dData") or {}).get("data") or {}).get("m_ChildPositionArray") or []
+    children = root.get("m_ChildIndices") or []
+    if not places or len(places) != len(children):
+        return None
+    clips = [nodes[child]["data"]["m_ClipID"] for child in children]
+    if any(clip == NO_CLIP or clip < 0 for clip in clips):
+        return None  # a tree under a tree
+    return {"params": [named(root["m_BlendEventID"]), named(root["m_BlendEventYID"])],
+            "clips": [{"clip": clip_id(clip), "at": [round(p["x"], ROUND), round(p["y"], ROUND)]}
+                      for clip, p in zip(clips, places, strict=True)]}
+
+
 def controller_json(tree: dict, clip_id: Callable[[int], str | None]) -> dict:
     """Parameters and layers of an AnimatorController: states (clip id from `clip_id(index into
     m_AnimationClips)`, speed, loop), transitions with their conditions, the default state. Names come from the
@@ -381,7 +398,7 @@ def controller_json(tree: dict, clip_id: Callable[[int], str | None]) -> dict:
 
         exported = []
         for name, state in zip(state_names, states, strict=True):
-            clips = []
+            clips, blend = [], None
             for tree_index in state.get("m_BlendTreeConstantIndexArray", []):
                 if tree_index < 0:
                     continue
@@ -389,10 +406,12 @@ def controller_json(tree: dict, clip_id: Callable[[int], str | None]) -> dict:
                     clip = node["data"]["m_ClipID"]
                     if clip != NO_CLIP and clip >= 0:
                         clips.append(clip_id(clip))
+                blend = blend_2d(state["m_BlendTreeConstantArray"][tree_index]["data"]["m_NodeArray"], clip_id, named)
             exported.append({
                 "name": name,
                 "clip": clips[0] if len(clips) == 1 else None,
                 **({"clips": clips} if len(clips) > 1 else {}),
+                **({"blend": blend} if blend else {}),
                 "speed": round(state["m_Speed"], ROUND),
                 **({"speedParam": named(state["m_SpeedParamID"])} if state.get("m_SpeedParamID") else {}),
                 "loop": bool(state["m_Loop"]),

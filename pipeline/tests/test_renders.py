@@ -10,7 +10,7 @@ import urllib.error
 
 import pytest
 from PIL import Image
-from test_manifest import BUILD, pack  # noqa: F401 - `pack` is the synthetic full build, a fixture
+from test_manifest import BUILD, drop_index, pack  # noqa: F401 - `pack` is the synthetic full build, a fixture
 
 from hp_assets import cards as card_source
 from hp_assets import client as hs
@@ -442,6 +442,7 @@ def drop_renders(out):
     for file in sorted((out / BUILD / "renders").rglob("*"), reverse=True):
         file.rmdir() if file.is_dir() else file.unlink()
     (out / BUILD / "renders").rmdir()
+    drop_index(out / BUILD)
     precompress(out / BUILD)  # the manifest's compressed copies follow it
 
 

@@ -11,7 +11,7 @@ from __future__ import annotations
 import numpy as np
 
 from hp_assets.model import trs_matrix
-from hp_assets.scene.export import Instance, MissingObject, column_major, rounded
+from hp_assets.scene.export import Instance, MissingObject, column_major, rounded, vector
 
 PC_SCREEN = 4  # TransformOverride.m_screenCategory: 4 = PC, 1 = phone
 SCALARS = (int, float, str, bool)
@@ -105,6 +105,21 @@ def pc_overrides(instance: Instance) -> dict[str, dict]:
             "m_LocalScale": fields["m_localScale"][at],
         }
     return result
+
+
+def mark_pc(instance: Instance) -> None:
+    """`pc` {p, r, s} on every transform whose TransformOverride has another place for a PC than the prefab saved (some
+    prefabs were saved in the phone's view: Card_Play_Weapon's gems). The saved p, r, s stay as they are."""
+    overrides = pc_overrides(instance)
+    for transform in instance.transforms:
+        local = overrides.get(transform["path"])
+        if local is None:
+            continue
+        place = {"p": vector(local["m_LocalPosition"]), "r": vector(local["m_LocalRotation"], "xyzw"),
+                 "s": vector(local["m_LocalScale"])}
+        if any(abs(a - b) > 1e-5 for key, value in place.items()
+               for a, b in zip(value, transform[key], strict=True)):
+            transform["pc"] = place
 
 
 def world_matrices(instance: Instance, overrides: dict[str, dict]) -> list[np.ndarray]:

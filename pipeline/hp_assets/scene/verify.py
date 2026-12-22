@@ -172,9 +172,10 @@ def check_standard(check, scene: dict, ids: dict) -> None:
         for texture in pooled_textures(fields):
             if texture not in ids["texture"]:
                 check.fail(f"scene.cardBack: texture {texture!r} has no file")
-    for rarity, material in (scene.get("rarityGems") or {}).items():
-        if material not in ids["material"]:
-            check.fail(f"scene.rarityGems.{rarity}: material {material!r} is not in scene.materials")
+    for table in ("rarityGems", "namedMaterials"):
+        for key, material in (scene.get(table) or {}).items():
+            if material not in ids["material"]:
+                check.fail(f"scene.{table}.{key}: material {material!r} is not in scene.materials")
     for key, rows in (scene.get("spellTables") or {}).items():
         if not rows or not all(isinstance(r.get("type"), int) and r.get("prefab") for r in rows):
             check.fail(f"scene.spellTables.{key}: empty or a row without type and prefab")
@@ -203,6 +204,11 @@ def check_instance(check, label: str, instance: dict, ids: dict[str, set[str]]) 
             check.fail(f"{where}: matrix is not 4x4")
         if not 0 <= node.get("t", -1) < len(transforms):
             check.fail(f"{where}: transform {node.get('t')} is out of range")
+        if any(bone is not None and not 0 <= bone < len(transforms) for bone in node.get("bones", [])):
+            check.fail(f"{where}: a bone is out of range")
+    for sprite in instance.get("sprites", []):
+        if sprite.get("sprite") is not None and sprite["sprite"] not in ids["sprite"]:
+            check.fail(f"{label} {sprite.get('path')}: sprite {sprite['sprite']!r} is not in scene.sprites")
     for animation in instance.get("animations", []):
         for clip in [*animation.get("clips", []), animation.get("default")]:
             if clip is not None and clip not in ids["clip"]:
@@ -280,6 +286,10 @@ def check_attach(check, actors: dict) -> None:
             check.fail(f"scene.actors.{name}: no node {attach.get('node')!r} in {attach.get('actor')}")
 
 
+# Clips with curves of nodes their own prefab no longer has (renamed since): they move nothing in the game either.
+RENAMED = {"Screech 1": 10}  # the Stormwind gryphon
+
+
 def check_clips(check, clips: dict) -> tuple[list[str], int]:
     """Problems of clips.json; returns the names of clips that are empty in the client and the number of curves
     without keys (the client stores some: 37.2 `ENDTURN_NO_MORE_PLAYS`, `FX_WindFuryCurlsBurst`)."""
@@ -293,7 +303,7 @@ def check_clips(check, clips: dict) -> tuple[list[str], int]:
             empty.append(clip.get("name"))
         if clip.get("error"):
             check.fail(f"clip {clip_id} ({clip.get('name')}): {clip['error']}")
-        if clip.get("unbound"):
+        if clip.get("unbound") and len(clip["unbound"]) != RENAMED.get(clip.get("name")):
             check.fail(f"clip {clip_id} ({clip.get('name')}): {len(clip['unbound'])} curves bind to unknown hashes "
                        f"({clip['unbound'][:2]})")
     return sorted(empty), keyless
@@ -491,6 +501,7 @@ def check_scene(check, section: dict | None, client_build: str | None = None) ->
         "mesh": {m["id"] for m in scene.get("meshes", [])},
         "submeshes": {m["id"]: len(m.get("sub", [])) for m in scene.get("meshes", [])},
         "material": {m["id"] for m in scene.get("materials", [])},
+        "sprite": {s["id"] for s in scene.get("sprites", [])},
         "clip": set(clips),
         "fsm": set(fsms),
         "texture": {t for t, entry in textures.items() if "file" in entry},
@@ -498,6 +509,12 @@ def check_scene(check, section: dict | None, client_build: str | None = None) ->
         "materialTextures": {m["id"]: {slot["tex"] for slot in m.get("tex", {}).values()}
                              for m in scene.get("materials", [])},
     }
+    for sprite in scene.get("sprites", []):
+        if sprite.get("tex") not in ids["texture"]:
+            check.fail(f"scene sprite {sprite.get('id')}: texture {sprite.get('tex')!r} has no file")
+    for key, sprite in scene.get("namedSprites", {}).items():
+        if sprite not in ids["sprite"]:
+            check.fail(f"scene.namedSprites.{key}: sprite {sprite!r} is not in scene.sprites")
     short = 0
     for group in ("boards", "actors", "spells"):
         if not scene.get(group):

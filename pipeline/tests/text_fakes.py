@@ -27,7 +27,7 @@ def text_scene() -> dict:
     """actors/spells holding one UberText per style, as the scene section exports them."""
     scene: dict = {"actors": {}, "spells": {}}
     for section, key, path, _ in STYLES.values():
-        instance = scene[section].setdefault(key, {"behaviours": []})
+        instance = scene.setdefault(section, {}).setdefault(key, {"behaviours": []})
         instance["behaviours"].append({"path": path, "class": "UberText", "fields": uber_fields()})
     return copy.deepcopy(scene)
 
@@ -48,6 +48,7 @@ STRINGS = {"GAMEPLAY_BACON_MULLIGAN_CHOOSE_HERO_BANNER": "Choose a Hero", "GLUE_
            "GLOBAL_CONFIRM": "Confirm", **{f"GAMEPLAY_END_OF_GAME_PLACE_{n}": f"{n}th Place" for n in range(1, 9)},
            "GAMEPLAY_BACON_SHOP_PHASE_NAME": "Recruit", "GAMEPLAY_BACON_COMBAT_PHASE_NAME": "Combat",
            "GAMEPLAY_CHOOSE_ONE": "Choose One", "GLOBAL_HIDE": "Hide", "GLOBAL_SHOW": "Show",
+           "GAMEPLAY_SECRET_BANNER_TITLE": "Secret!",
            "GAMEPLAY_BACON_SHOP_END_TURN_BUTTON_TEXT": "Recruit",
            "GAMEPLAY_BACON_COMBAT_END_TURN_BUTTON_TEXT": "Combat",
            "GAMEPLAY_END_TURN": "END TURN", "GAMEPLAY_ENEMY_TURN": "ENEMY TURN", "GAMEPLAY_YOUR_TURN": "Your Turn",

@@ -1,6 +1,7 @@
 """Adds the game's sounds to a pack (`sounds/`, `sounds.json` and the manifest's `sounds` section).
 
-    python -m hp_assets.sounds.build --out D:\\Hearthpulse\\hs-assets [--build 37.2.2.260747] [--cards bg|all|none]
+    python -m hp_assets.sounds.build --out D:\\Hearthpulse\\hs-assets [--build 37.2.2.260747]
+        [--cards bg|standard|all|none]
 
 The pack must have its scene (`scene/particles.json`: the effects whose FSMs play the board's sounds). Like every
 pipeline step it runs only with the game and Battle.net closed (exit 2, also when one starts meanwhile) and holds the
@@ -17,6 +18,7 @@ import shutil
 import sys
 import time
 from collections.abc import Callable
+from dataclasses import replace
 from pathlib import Path
 
 from hp_assets import client as hs
@@ -27,6 +29,7 @@ from hp_assets.sounds.reader import CARD_SOUND_FIELDS, SoundError, SoundReader
 
 CARDDEF_BUNDLES = "carddef_*.unity3d"
 CARD_SOUNDS_VERSION = 1
+SOUND_TRACK = "SoundTimelineTrack"
 
 
 def with_sounds(manifest: dict, section: dict) -> dict:
@@ -117,30 +120,84 @@ def effect_sounds(reader: SoundReader, effects: dict, skip: set[str], log=print,
     return result
 
 
-def source_sounds(reader: SoundReader, source: sound_source.Source, effects: dict, cards: dict) -> list:
-    """The sounds of a spec source; `effects` the events resolved so far (key -> reader `Sound`s)."""
+def scene_prefab(scene: dict, name: str) -> tuple[str, str]:
+    """(bundle, prefab) of the scene.json entry `<group>.<key>`."""
+    group, _, key = name.partition(".")
+    entry = scene.get(group, {}).get(key)
+    if entry is None or ":" not in entry.get("source", ""):
+        raise sound_source.SoundSpecError(f"scene.json has no {name}")
+    bundle, prefab = entry["source"].split(", ")[0].split(":", 1)
+    return bundle, prefab
+
+
+def source_sounds(reader: SoundReader, source: sound_source.Source, effects: dict, cards: dict,
+                  scene: dict | None = None) -> list:
+    """The sounds of a spec source; `effects` the events resolved so far (key -> reader `Sound`s), `scene` the pack's
+    scene.json."""
     if source.effect:
         sounds = effects.get(source.effect, [])
     elif source.card:
         sounds = cards.get(source.card, {}).get(source.kind, [])
     else:
-        root = reader.prefab(source.bundle, source.prefab)
+        bundle, prefab = scene_prefab(scene or {}, source.scene) if source.scene else (source.bundle, source.prefab)
+        root = reader.prefab(bundle, prefab)
         if root is None:
-            raise sound_source.SoundSpecError(f"{source.bundle} has no prefab {source.prefab}")
-        sounds = reader.hierarchy_sounds(root, source.node)
-    return [type(s)(s.clips, s.weights, s.volume * source.volume, s.pitch, s.delay + source.delay, s.source)
+            raise sound_source.SoundSpecError(f"{bundle} has no prefab {prefab}")
+        if source.state:
+            sounds = reader.state_sounds(root, source.state, source.fsm)
+        else:
+            sounds = reader.hierarchy_sounds(root, source.node)
+    return [type(s)(s.clips, s.weights, s.volume * source.volume,
+                    (s.pitch[0] * source.pitch, s.pitch[1] * source.pitch), s.delay + source.delay, s.source)
             for s in sounds]
 
 
-def wanted_cards(root: Path, manifest: dict, which: str) -> set[str]:
-    """The cards whose sounds go in: `bg` the pack's cards.json, `all` and the Constructed cards, `none` none."""
+def finisher_sounds(reader: SoundReader, root: Path, manifest: dict, guard=hs.no_guard) -> dict[str, list]:
+    """`finisher.<file>` (the scene's name for a finisher's effect) -> the sounds of its Timeline: the cues of its
+    document in `scene/finishers/` name the SoundDefs in its prefab and their times."""
+    index = ((manifest.get("scene") or {}).get("finishers") or {}).get("file")
+    if not index or not (root / index).is_file():
+        return {}
+    result = {}
+    for name, entry in json.loads((root / index).read_text(encoding="utf-8")).get("effects", {}).items():
+        guard()
+        document = json.loads((root / entry["file"]).read_text(encoding="utf-8"))
+        prefab = reader.prefab(*document["effect"]["source"].split(":", 1))
+        sounds = []
+        for cue in document.get("cues", []):
+            if cue["track"] == SOUND_TRACK:
+                sounds += [replace(sound, delay=sound.delay + cue["t"])
+                           for sound in reader.hierarchy_sounds(prefab, cue["name"])]
+        if sounds:
+            result[f"finisher.{name}"] = sounds
+    return result
+
+
+def wanted_cards(root: Path, manifest: dict, which: str, sets: list[str]) -> set[str]:
+    """The cards whose sounds go in: `bg` the pack's cards.json, `standard` and the Constructed cards of `sets`,
+    `all` and every Constructed card, `none` none."""
     if which == "none":
         return set()
     cards = set(json.loads((root / manifest.get("cards", "cards.json")).read_text(encoding="utf-8")))
     standard = (manifest.get("standard") or {}).get("cards") or {}
-    if which == "all" and standard.get("file") and (root / standard["file"]).is_file():
-        cards |= set(json.loads((root / standard["file"]).read_text(encoding="utf-8")))
+    if which in ("standard", "all") and standard.get("file") and (root / standard["file"]).is_file():
+        constructed = json.loads((root / standard["file"]).read_text(encoding="utf-8"))
+        if which == "standard":
+            missing = set(sets) - {card.get("set") for card in constructed.values()}
+            if missing or not sets:
+                raise sound_source.SoundSpecError(f"standard_sets: no cards of {sorted(missing) or 'any set'}")
+            constructed = {card for card, about in constructed.items() if about.get("set") in sets}
+        cards |= set(constructed)
     return cards
+
+
+def kept_clips(root: Path, manifest: dict) -> dict[str, dict]:
+    """The clips the pack already has, in this encoding: `{id: entry}`."""
+    path = root / ((manifest.get("sounds") or {}).get("file") or sound_source.INDEX_FILE)
+    if not path.is_file():
+        return {}
+    index = json.loads(path.read_text(encoding="utf-8"))
+    return index.get("clips", {}) if index.get("encoding") == sound_source.ENCODING else {}
 
 
 def build_sounds(client, root: Path, cache: Path, which: str = "bg", spec: dict | None = None, log=print,
@@ -154,15 +211,21 @@ def build_sounds(client, root: Path, cache: Path, which: str = "bg", spec: dict 
     if not particles or not (root / particles).is_file():
         raise NoPack(f"{root} has no scene particles (scene.particles): build the scene first")
     effects_doc = json.loads((root / particles).read_text(encoding="utf-8")).get("effects", {})
+    scene_file = manifest["scene"].get("file")
+    scene = json.loads((root / scene_file).read_text(encoding="utf-8")) if scene_file else {}
     unity = unity or client_unity(client, cache, log, guard)
     reader = SoundReader(unity, client, log=log)
     store = sound_source.ClipStore()
 
     started = time.monotonic()
     effects = effect_sounds(reader, effects_doc, set(spec.get("skip", [])), log, guard)
+    effects |= finisher_sounds(reader, root, manifest, guard)
+    for key, number in spec.get("playlists", {}).items():
+        for kind, sound in reader.playlist(number).items():
+            effects[key if kind == "music" else f"{key}.{kind}"] = [sound]
     log(f"  effects with sounds: {len(effects)} of {len(effects_doc)} ({time.monotonic() - started:.0f} s)")
 
-    wanted = wanted_cards(root, manifest, which)
+    wanted = wanted_cards(root, manifest, which, spec.get("standard_sets", []))
     paths = card_sound_paths(client, cache, guard) if wanted or spec.get("events") else {}
     cards_json: dict[str, dict] = {}
     english: dict[str, dict] = {}
@@ -190,7 +253,7 @@ def build_sounds(client, root: Path, cache: Path, which: str = "bg", spec: dict 
     for key in spec.get("events", {}):
         found = []
         for source in sound_source.sources_of(spec, key):
-            found += source_sounds(reader, source, resolved, english)
+            found += source_sounds(reader, source, resolved, english, scene)
         if not found:
             log(f"  event {key}: no sound found")
         resolved[key] = [*resolved.get(key, []), *found]
@@ -205,8 +268,10 @@ def build_sounds(client, root: Path, cache: Path, which: str = "bg", spec: dict 
         return next(iter(samples.values()))
 
     log(f"  encoding {len(store.refs)} clips")
-    failed = set(store.write(root, decode, log, guard))
-    index = sound_source.index_json(events, cards_json, store.entries, failed)
+    failed = set(store.write(root, decode, log, guard, kept_clips(root, manifest)))
+    limits = [{"limit": limit, "clips": {store(clip): round(share, 3) for clip, share in group}}
+              for limit, group in reader.playback_limits(list(store.refs.values()))]
+    index = sound_source.index_json(events, cards_json, store.entries, failed, limits)
     removed = remove_unlisted(root / sound_source.FOLDER, {Path(e["file"]).name for e in index["clips"].values()})
     if removed:
         log(f"  removed {len(removed)} old clips")
@@ -255,8 +320,9 @@ def main(argv: list[str] | None = None, log: Callable[[str], None] = print) -> i
     parser.add_argument("--build", default=None, help="pack folder name (default: current.json's)")
     parser.add_argument("--cache", type=Path, default=None, help="client indexes (default: <out>/.cache)")
     parser.add_argument("--game", type=Path, default=None, help="game folder (default: from the registry)")
-    parser.add_argument("--cards", choices=("bg", "all", "none"), default="bg",
-                        help="card voices: the Battlegrounds cards (default), and the Constructed ones, or none")
+    parser.add_argument("--cards", choices=("bg", "standard", "all", "none"), default="bg",
+                        help="card voices: the Battlegrounds cards (default), and those of Standard, and every "
+                             "Constructed one, or none")
     hs.add_lock_timeout(parser)
     args = parser.parse_args(argv)
 

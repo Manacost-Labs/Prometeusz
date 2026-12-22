@@ -20,7 +20,7 @@ from __future__ import annotations
 
 import ntpath
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from hp_assets.art import asset_guid
 from hp_assets.scene import fsm as fsm_source
@@ -29,6 +29,9 @@ CATALOG_FILE = "asset_manifest.unity3d"
 LOCALE_CATALOGS = {"ruru": "asset_manifest_ruru.unity3d"}
 CATALOG_NAMES = ("base_assets_catalog", "asset_catalog_locale_")
 CARD_SOUND_FIELDS = {"play": "m_PlayEffectDef", "attack": "m_AttackEffectDef", "death": "m_DeathEffectDef"}
+# the second has other clips for some adventures (the victory screen); the usual ones are where a SoundDef has them
+SOUND_DEFS = ("SoundDef", "ScenarioSpecificSoundDef")
+CONFIG_BUNDLE = "essential_base_global-prefab-0.unity3d"  # SoundConfig and MusicConfig
 AUDIO_ACTIONS = ("AudioPlayClipAction", "AudioPlaythroughAction", "AudioPlayAction", "AudioPlayRandomClipAction",
                  "AudioLoadAndPlayAction")
 
@@ -193,7 +196,7 @@ class SoundReader:
             if component.type.name == "AudioSource":
                 tree = self.unity.tree(component)
                 source_volume, source_pitch = _float(tree.get("m_Volume"), 1.0), _float(tree.get("m_Pitch"), 1.0)
-            elif component.type.name == "MonoBehaviour" and self.unity.script_class(component) == "SoundDef":
+            elif component.type.name == "MonoBehaviour" and self.unity.script_class(component) in SOUND_DEFS:
                 definition = self.unity.tree(component)
         if definition is None:
             return None
@@ -213,24 +216,43 @@ class SoundReader:
         return Sound(clips, weights, volume=source_volume * (low_v + high_v) / 2,
                      pitch=(source_pitch * low_p, source_pitch * high_p), source=self.unity.label(game_object))
 
+    def state_delays(self, game_object) -> dict[int, float]:
+        """The GameObjects whose sound a SpellState on `game_object` plays late: path id -> seconds after the state
+        begins (the crowd's cheer comes 0.1 s after a hard hit)."""
+        result = {}
+        for component in self.components(game_object):
+            if component.type.name != "MonoBehaviour" or self.unity.script_class(component) != "SpellState":
+                continue
+            for item in self.unity.tree(component).get("m_AudioSources") or []:
+                owner = self.game_object(self.unity.deref(component, item.get("m_AudioSource")))
+                if owner is not None:
+                    result[owner.path_id] = _float(item.get("m_StartDelaySec"), 0.0)
+        return result
+
     def hierarchy_sounds(self, game_object, node: str | None = None) -> list[Sound]:
         """Every SoundDef with a clip in a prefab's hierarchy (a card's sound spell plays them together: the voice
-        and its underlay); `node` keeps only the GameObjects of that name."""
+        and its underlay); `node` keeps only the GameObjects of that name (or of that end of a
+        path: `Audio/Sound1`)."""
         key = (game_object.assets_file.name, game_object.path_id)
         if node is None and key in self._defs:
             return self._defs[key]
-        found: list[Sound] = []
-        stack, seen = [game_object], set()
+        sounds: list[tuple[int, Sound]] = []
+        delays: dict[int, float] = {}
+        stack, seen = [(game_object, "")], set()
         while stack:
-            current = stack.pop(0)
+            current, parent = stack.pop(0)
             if current.path_id in seen:
                 continue
             seen.add(current.path_id)
-            if node is None or self.unity.name_of(current) == node:
+            path = f"{parent}/{self.unity.name_of(current)}"
+            delays |= self.state_delays(current)
+            if node is None or path.endswith(f"/{node}"):
                 sound = self.sound_def(current)
                 if sound is not None:
-                    found.append(sound)
-            stack.extend(self.children(current))
+                    sounds.append((current.path_id, sound))
+            stack.extend((child, path) for child in self.children(current))
+        found = [replace(sound, delay=sound.delay + delays[owner]) if delays.get(owner) else sound
+                 for owner, sound in sounds]
         if node is None:
             self._defs[key] = found
         return found
@@ -266,6 +288,16 @@ class SoundReader:
             stack.extend((child, f"{path}/{self.unity.name_of(child)}") for child in self.children(current))
         return result
 
+    def state_sounds(self, root, state: str, fsm: str | None = None) -> list[Sound]:
+        """The sounds a state of a prefab's FSM plays: the FSM on the node `fsm` (the end of its path), else the first
+        one with a state of that name."""
+        for path, behaviour in self.fsms(root):
+            if fsm is not None and not f"/{path}".endswith(f"/{fsm}"):
+                continue
+            if any(s["name"] == state for s in self.unity.tree(behaviour)["fsm"].get("states", [])):
+                return self.action_sounds(behaviour, state)
+        return []
+
     def action_sounds(self, behaviour, state: str) -> list[Sound]:
         """The sounds the enabled audio actions of one state of a PlayMakerFSM play, `delay` their own delay."""
         tree = self.unity.tree(behaviour)
@@ -292,6 +324,7 @@ class SoundReader:
         params = {name: value for name, _, value in items if name}
         delay = _float(params.get("m_Delay"), 0.0)
         scale = _float(params.get("m_VolumeScale", params.get("m_Volume")), 1.0)
+        tone = _float(params.get("m_Pitch"), 1.0)  # AudioPlayClipAction: on top of the SoundDef's own
 
         def target(value):
             if value == "owner":
@@ -335,9 +368,51 @@ class SoundReader:
                 game_object = target(params.get("m_GameObject"))
                 found = [s for s in [self.sound_def(game_object)] if s] if game_object is not None else []
         for sound in found:
-            sounds.append(Sound(sound.clips, sound.weights, volume=sound.volume * scale, pitch=sound.pitch,
-                                delay=delay + sound.delay, source=sound.source))
+            sounds.append(Sound(sound.clips, sound.weights, volume=sound.volume * scale,
+                                pitch=(sound.pitch[0] * tone, sound.pitch[1] * tone), delay=delay + sound.delay,
+                                source=sound.source))
         return sounds
+
+    # the client's settings -----------------------------------------------------------------------------------------
+
+    def config(self, name: str) -> dict:
+        """The fields of `SoundConfig` or `MusicConfig` (a prefab and its behaviour of one name)."""
+        root = self.prefab(CONFIG_BUNDLE, name)
+        for component in self.components(root) if root is not None else []:
+            if component.type.name == "MonoBehaviour" and self.unity.script_class(component) == name:
+                return self.unity.tree(component)
+        raise SoundError(f"{CONFIG_BUNDLE} has no {name}")
+
+    def playlist(self, number: int) -> dict[str, Sound]:
+        """The `music` and the `ambience` of a playlist (MusicPlaylistType): one sound, any track of it."""
+        rows = [row for row in self.config("MusicConfig")["m_playlists"] if row["m_type"] == number]
+        result: dict[str, Sound] = {}
+        for track in rows[0]["m_tracks"] if rows else []:
+            prefab = self.game_object(self.asset(track["m_name"]))
+            for sound in self.hierarchy_sounds(prefab) if prefab is not None else []:
+                kind = "ambience" if track["m_trackType"] == 1 else "music"
+                known = result.setdefault(kind, Sound([], [], sound.volume * track["m_volume"], sound.pitch,
+                                                      source=f"MusicConfig:{number}"))
+                known.clips += sound.clips
+                known.weights += [1.0] * len(sound.clips)
+        return result
+
+    def playback_limits(self, wanted: list[ClipRef]) -> list[tuple[int, list[tuple[ClipRef, float]]]]:
+        """SoundConfig's groups with a clip of `wanted`: (how many of the group play at once, [(clip, the share of
+        its length, 0 to 1, in which a playing one counts)])."""
+        names = {clip.name for clip in wanted}
+        result = []
+        for group in self.config("SoundConfig")["m_PlaybackLimitDefs"]:
+            found = []
+            for item in group["m_ClipDefs"]:
+                if item["m_Path"].split(":")[0].rsplit(".", 1)[0] not in names:
+                    continue
+                clip = self.clip(item["m_Path"])
+                if clip in wanted:
+                    found.append((clip, _float(item["m_ExclusivePlaybackThreshold"], 0.0)))
+            if found:
+                result.append((group["m_Limit"], found))
+        return result
 
     # cards --------------------------------------------------------------------------------------------------------
 

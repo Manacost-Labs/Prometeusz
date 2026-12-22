@@ -2,19 +2,17 @@
 
 from __future__ import annotations
 
-import json
-
 from hp_assets.manifest import CLIENT_SOURCE, webp_lossy
-from hp_assets.text import LOCALES, PATTERN, wanted
+from hp_assets.text import LOCALES, PATTERN, read_scene, wanted
 
 
 def scene_uber_texts(root, scene: dict | None) -> set[tuple[str, str, str]]:
-    """(section, key, node path) of every `UberText` with fields in the pack's scene.json."""
+    """(section, key, node path) of every `UberText` with fields in the pack's scene.json and particles.json."""
     path = root / (scene or {}).get("file", "scene/scene.json")
     if not path.is_file():
         return set()
-    document = json.loads(path.read_text(encoding="utf-8"))
-    return {(section, key, behaviour.get("path")) for section in ("actors", "spells")
+    document = read_scene(path)
+    return {(section, key, behaviour.get("path")) for section in ("actors", "spells", "effects")
             for key, instance in document.get(section, {}).items() for behaviour in instance.get("behaviours", [])
             if behaviour.get("class") == "UberText" and behaviour.get("fields")}
 

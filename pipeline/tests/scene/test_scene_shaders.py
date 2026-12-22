@@ -198,3 +198,12 @@ def test_a_formula_entry_with_an_unknown_field_or_no_programs_stops_the_build(tm
     path.write_text('[shaders."A"]\nused = "x"\nfragment = ["out = 1"]\n', encoding="utf-8")
     with pytest.raises(ValueError, match="programs"):
         shaders.load_formulas(path)
+
+
+def test_a_shadow_caster_without_a_light_mode_is_not_the_pass_drawn():
+    """The card frames' (Custom/Card/UnlitTexture): the first pass writes no colour and has no tag."""
+    data = tree()
+    shadow, _ = data["m_ParsedForm"]["m_SubShaders"][0]["m_Passes"]
+    shadow["m_State"]["m_Tags"] = {"tags": []}
+    shadow["m_State"]["rtBlend0"] = {**shadow["m_State"]["rtBlend0"], "colMask": state(0.0)}
+    assert shaders.form_json(data)["drawn"] == 1

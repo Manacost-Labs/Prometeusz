@@ -294,6 +294,15 @@ def test_a_mecanim_clip_that_did_not_decode_or_bind_fails(tmp_path, field, probl
     assert len(problems) == 1 and problem in problems[0]
 
 
+def test_the_curves_of_nodes_the_client_renamed_are_let_through(tmp_path):
+    section, _ = scene_pack(tmp_path)
+    for name, count, found in (("Screech 1", 10, 0), ("Screech 1", 11, 1), ("Look", 10, 1)):
+        clips = clips_of(tmp_path, section)
+        clips["clips"][CLIP].update(name=name, unbound=[{"pathHash": 7, "prop": "position"}] * count)
+        rewrite(tmp_path, section, clips=clips)
+        assert len(problems_of(tmp_path, section)[0]) == found
+
+
 def test_a_retexture_must_name_a_pool_texture_the_actor_uses(tmp_path):
     section, scene = scene_pack(tmp_path)
     actor = scene["actors"]["minion"]

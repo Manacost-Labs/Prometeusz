@@ -178,7 +178,10 @@ serve the dot folders.
   starting with `BG`, `BGS_`, `TB_Bacon`; `golden`/`normal` pair cards through `battlegroundsPremiumDbfId`; `parent`
   is a hero skin's hero (`battlegroundsSkinParentId`; null otherwise; a pack built before P2f has no field);
   `rarity` is HearthstoneJSON's (`FREE`, `COMMON`, `RARE`, `EPIC`, `LEGENDARY` or null; P2g: a hero skin's frame
-  follows it, `scene/portraits.json` `frame`; a pack built before P2g has no field). P2h, on hero cards only:
+  follows it, `scene/portraits.json` `frame`; a pack built before P2g has no field); `elite` (true, else no field) is
+  the ELITE tag: the dragon round the frame. A Battlegrounds minion has no `rarity`, in the client's `CARD_TAG` table
+  neither (2732 of 2788), so `elite` is the only sign of a legendary one: 450 minions, 9 spells and 61 heroes, the same
+  in HearthstoneJSON and in the client. P2h, on hero cards only:
   `battlegroundsHero` (true) marks a playable hero (HearthstoneJSON's field); `armor` is the starting armor of a
   playable hero and of each skin of one, which the hero choice shows on the shield (video 0:02) and the replay does
   not carry: the card's own HearthstoneJSON `armor`, else its ARMOR tag (292) in the client's `CARD_TAG` table
@@ -241,7 +244,7 @@ and there is no atlas of the font's glyphs, only the strings below.
 | `choice.title` | `GAMEPLAY_CHOOSE_ONE` ("Choose One", «Выберите одно») | `choiceHeadline`: `choice.banner` `Mulligan_Banner_Choose/BannerMulligan/HeadlineText` |
 | `choice.hide`, `choice.show` | `GLOBAL_HIDE`, `GLOBAL_SHOW` ("Hide" / «Скрыть», "Show" / «Показать») | `hideButton`: `choice.hide` `MulliganButton/Button_FloatyButton/UberText` |
 | `endTurn.recruit`, `endTurn.combat` | `GAMEPLAY_BACON_SHOP_END_TURN_BUTTON_TEXT`, `GAMEPLAY_BACON_COMBAT_END_TURN_BUTTON_TEXT` | `endTurnButton`: `end.turn.button` `…/ButtonMesh/MyTurnText` |
-| `endTurn.end`, `endTurn.enemy`, `turn.yours.*`, `victory`, `defeat`, `fatigue.*`, `mulligan.*` | the standard game's (P2l): `GAMEPLAY_END_TURN`, `GAMEPLAY_ENEMY_TURN`, `GAMEPLAY_YOUR_TURN`, `GAMEPLAY_END_OF_GAME_VICTORY` / `_DEFEAT`, `GAMEPLAY_FATIGUE_TITLE`, `GAMEPLAY_FATIGUE_TEXT` (1-30), `GAMEPLAY_MULLIGAN_STARTING_HAND` / `_SUBTITLE` | "The standard game" below |
+| `endTurn.end`, `endTurn.enemy`, `turn.yours.*`, `secret.*`, `victory`, `defeat`, `fatigue.*`, `mulligan.*` | the standard game's (P2l): `GAMEPLAY_END_TURN`, `GAMEPLAY_ENEMY_TURN`, `GAMEPLAY_YOUR_TURN`, `GAMEPLAY_SECRET_BANNER_TITLE`, `GAMEPLAY_END_OF_GAME_VICTORY` / `_DEFEAT`, `GAMEPLAY_FATIGUE_TITLE`, `GAMEPLAY_FATIGUE_TEXT` (1-30), `GAMEPLAY_MULLIGAN_STARTING_HAND` / `_SUBTITLE` | "The standard game" below |
 
 Client strings come from `Strings/<locale>/*.txt` of the installed client (tab-separated `TAG`, `TEXT`); `source` is
 `strings:<TAG>`, `cards.json:<cardId>` or `number`.
@@ -323,6 +326,12 @@ The glyphs `0123456789+-,./kMB?` are rasterised from the client's Belwe in memor
 the crystals; the player tints buffed and damaged values. The font file is never written to disk, the pack or git.
 A language whose client draws the stats in another font gets its own atlas, `fonts."numbers.<lang>"` with `"lang"`
 (ruRU: Benguiat, `BNT85_Outline`); the player takes it for that language and `numbers` for the others.
+
+`outline` of each of them is the same digits with the outline apart: `fonts/numbers.outline.fnt` + `.png` (and
+`numbers.ru.outline.*`), on the same base line and with the same advances, each glyph's box wider by `spread` (9 px) on every
+side. In the page red is the fill (0–1) and green is 1 on the glyph and falls to 0 at `spread` px from its edge: an outline of
+`w` px of the 64 px em is where green is above `1 - w / spread`; it takes any colour. `w` = `m_OutlineSize` × 0.032 × 64
+(the stats' 2.2–4.0 are 4.5–8.2 px). Read it as numbers, not as sRGB.
 
 ## scene (the 3D scene)
 
@@ -1022,7 +1031,8 @@ P2f m6, K3a m10); the summary adds `clipFiles`.
   `material.<property>.<x|y|z|w>` (vector, `_MainTex_ST`). A clip shared by several Animators is named against all of
   their hierarchies. `particleCurves` lists curves on particle systems (not exported); `unbound` (a hash no node or
   property has) and `error` (blocks that do not match the bindings) fail `verify`. In 37.2 every block is streamed or
-  constant, and every curve outside particles binds. A clip with no curves and no events is empty in
+  constant, and every curve outside particles binds but ten of
+  the gryphon's `Screech 1`, whose nodes were renamed (`verify.RENAMED`). A clip with no curves and no events is empty in
   the client (37.2: `AllyInPlay_Frozen`, `Hero_FadeIn`, `Hero_FadeOut`); `verify` lists them (`emptyClips`). A curve
   can have no keys, as the client stores it (37.2: one in `ENDTURN_NO_MORE_PLAYS`, one in `FX_WindFuryCurlsBurst`): it
   gives no value, the player skips it; `verify` counts them (`curvesWithoutKeys`).
@@ -1124,7 +1134,8 @@ Op     = { t, op: play | stop | show | active | move | moveBy | scale | position
            value meets the variable's, PlayMaker's Calculation enum by number; its delay is in the op's t),
            from?, to?, time?, ease? (float, EaseFloat: from -> to over time with an iTween ease; its delay is in
            the op's t; color, EaseColor (P2k): the same for a colour variable, [r, g, b, a] each, `reverse` when
-           set) }
+           set; ColorInterpolate and FloatInterpolate: the same ops with ease 21, linear, one for each step between
+           two values. A `material` op whose `value` has the same `var` shows where the colour goes) }
 System = { path, t (transform index), xf: {p, q, s} (relative to the effect root), space (0 local | 1 world | 2 custom),
            customSpace?, scaling (0 hierarchy | 1 local | 2 shape), seed (null = random per play),
            playAt, stopAt, hideAt?, playOn?, stopOn?, stopFrom?, subOnly?, inheritColor?, end, ignored?, scripts?,
@@ -1304,6 +1315,84 @@ the data, R5 did not draw them (it found no texture then) and the video shows no
 before drawing them lit; `ExternalForces`, `Trigger`, `Lights`, `CustomData` modules (none on in 37.2) are listed in
 `ignored`.
 
+### The data of the fidelity list
+
+What `docs/fidelity.md` ("Что выгрузить конвейером") asked the pipeline for, on top of the rest. Every key is new and
+none of the old ones changed: a player without them draws as before, and the scene takes a pack without them. `spells`
+are the meshes of a spell, the `effects` entry of the same name its particle systems (a badge of particles only has
+just the effect). Sizes are the new textures and meshes, before compression.
+
+| Asked | Keys | MB |
+|---|---|---|
+| Badges and marks of a minion: 4 the trigger's bolt, 212 Avenge, 298 Rally, 242 a Titan's gems, 131–133 magnetic, 235 a pair (table and hand), 80/81 taunt with stealth | `spells`: `trigger`, `avenge`, `rally`, `titan.pips`, `magnetic.left`, `magnetic.linked.left`, `magnetic.linked.right`, `pair`, `hand.pair`, `taunt.stealth`, `taunt.premium.stealth` | 1.2 with the rows below |
+| Their particles, and 75 aura, 84 charge, 124 rush, 241 Titan, 288 Dark Gift, 268 a magnetic minion joining, 158 the hand's last card of a triple | `effects`: `aura`, `charge`, `rush`, `titan`, `titan.pips`, `titan.pips.used`, `dark.gift`, `magnetic.left`, `magnetic.linked.left`, `magnetic.linked.right`, `magnetic.play`, `avenge` (variant `trigger`), `rally`, `hand.triple.last`, `taunt.stealth`, `taunt.premium.stealth` | |
+| A hero's marks: 8 taunt, 11 stealth, 15 spell damage, 32 windfury, 47 elusive | `spells`: `std.hero.taunt`, `std.hero.stealth`, `std.hero.windfury`, `std.hero.elusive`; `effects`: `std.hero.taunt`, `std.hero.spellpower` | |
+| A weapon's marks: 13 immune, 34 deathrattle, 76 poisonous, 116 lifesteal, 160 spellburst | `spells`: `std.weapon.immune`, `std.weapon.deathrattle`, `std.weapon.poisonous`, `std.weapon.lifesteal`, `std.weapon.spellburst`; `effects`: the last three | |
+| A locked secret (228) | `spells` and `effects` `std.secret.locked`; variants `hunter`, `paladin`, `rogue`, the default is the Mage's | |
+| Legendary minions and spells of Battlegrounds (5, 115) | `cards.json` `elite` | 0.01 |
+| A medium or large minion coming in: 24, 25, premium 54, 55 | `effects`: `summon.medium`, `summon.large`, `summon.medium.premium`, `summon.large.premium`; `clips.named.AllyInPlaySpawn_Med` (0.367 s, the fall of all four) | 0.37 with the rows below |
+| A spell leaving the hand (1; 161 in Battlegrounds), a card burnt (60), a card drawn into a full hand (77) | `effects`: `std.hand.out.spell`; `std.hand.burn`, `.spell`, `.weapon`, `.location`; `std.hand.full`, `.spell`, `.weapon` (a location has the minion's) | |
+| The grey dissolve of a dying minion | `scene.json` `namedMaterials."death.portrait"`: the material `effects.death` puts on the portrait, with the card's picture in it | |
+| Attack impacts of the standard game | `layout.json` `attack.AttackSpellController`: damage 0–2 `hero.impact.small`, 3–5 `hero.impact`, 6–7 `hero.impact.large`, 8+ `hero.impact.mega` | 0 |
+| Camera shake | the `CameraShaker` entry in `behaviours` of an effect (`impact*`, `hero.impact*`, `summon.medium`, `summon.large`...): `m_Amount` (units, xyz) times `m_IntensityCurve` over its time. `StartShake` starts it: a clip event (`AllyAttack_WorldImpact_AnimEvents`) or the FSM's `InvokeMethod` with its `delay` | 0 |
+| Minion shake (`ShakeAllMinions...`, `ShakeMinionsAction`) | `spells."minion.shake"`: its controller's state `Minion Shake Blend Tree` has `blend`: `params` (`posx`, `posy`) and `clips` with each clip's place `at`: the direction by its axis, the strength by its length (0.1 small, 0.5 medium, 1 large) | 0.03 |
+| Shader formulas (66, 88, 89, 113) | `shaders.json` `formula` of `Hero/Additive/Additive`, `Hero/Additive/AdditiveFresnelScroll`, `Hero/Self-Illumin_Diffuse`, `Custom/Card/UnlitTextureDualClass`, `Custom/Card/Unlit_2Texture2uv`, `Hero/Unlit/Unlit_2Texture2uv`, `Hero/FX_Wind_Diffuse`, `Hero/Particle/Particles_Transparent_ColorAsAlpha`, `Effects/FX_Transparent_ColorAsAlpha`, `FX/CommonFX` (the pass `drawn` of the two card frame shaders is now the coloured one, 1) | 0.02 |
+| Spell damage of a minion (57), the fireflies over the Stormwind table (114) | `effects."std.spellpower"`, `effects."std.board.lightbugs"` (its places are the board's: root `STW`) | 0.01 |
+| The gryphon in its nest (80), the flag and the sign that bend (79) | `boards.standard`: `animators` has the gryphon's controller (`Tail` loops, `Idle`, `Look`, `Clean`, `Screech`, `Snap`; the node is still `visible: false`). A skinned node has `bones` (indices of `transforms`), its mesh in `meshes` has `skin`: `bind` (a matrix per bone, column-major), `joints` and `weights` (four per vertex). A vertex is the sum of weight × the bone's matrix in the board × `bind` × the vertex; the node's own `m` is not used. The flag's loop is `STW_FlagIdleWind`, the sign's `STW_InnSignIdleSwing1` | 0.26 |
+| Digits with an outline of any width and colour (111) | `fonts.numbers.outline`, `fonts."numbers.ru".outline` ("Digits atlas") | 0.1 |
+| The Duos portal in the place of the deck (34) | `spells."duo.portal"` (its FSM has every state; `HealthObject`, `ArmorObject`, `CoinRoot`, the hourglasses are off until the code needs them); `effects`: `duo.portal` (at rest), `.blue`, `.green`, `.red`, `.vacuum` (stops with `stopOps`), `.swap`, `.grow`, `.shrink` | 0.93 with the rows below |
+| A card and the portal: 250 can be passed, 253 goes in, 258 a card of the teammate comes out; a card or a minion sent by a spell; the teammate's board in view | `duo.hand.flow`, `duo.hand.arrive`, `duo.hand.warp`, `duo.minion.warp`, `duo.vignette` in `spells` and `effects`; `duo.hand.enter` in `spells` (an FSM alone: it moves the card to the portal at scale 0) | |
+| The leaderboard by teams (36) | `actors."leaderboard.team"`: `PlayerCard 1` and `2`, `TopTileBone`, `BottomTileBone`, one `XPBar` and `ArmorBar`; `PlayerLeaderboardDuosTeam` has the border colours | |
+| The teammate's marks (123): 243 a ping, 245 a pair, 244 the last of a triple | `spells`: `duo.ping`, `.hero`, `.power`, `.hand`, `duo.pair`, `duo.pair.hand`; `effects`: `duo.triple`, `duo.triple.hand`. A ping is drawn by `sprites` of the instance: `sprite` (an id of `scene.json` `sprites`: `tex`, `rect` the quad round the node in its units, `uv` from the bottom left; null: the picture of the ping's kind goes there), `color`, `flip`, `sort`. `namedSprites`: `ping.bubble`, `.check`, `.exclamation`, `.question`, `.warp`, `.x` | |
+| The coin of the mulligan (74) | `spells."mulligan.coin"`: `CoinSpawn1_edit`, `MulliganCoinDrop1_Edit` and `Drop2` (6 s, with their glow), `MulliganCoinDropGo2Card`, `Coin2Card`; `effects."mulligan.coin.card"` | |
+| The rope at the end of a turn (78) | `spells."turn.timer"`, `effects."turn.timer"` (the sparks), `effects."turn.timer.end"` (the time is out); "The rope" below | 0.14 |
+| The leaderboard's particles: the glow of the next opponent's tile, the motes of a tile appearing | `effects`: `leaderboard.tile.next`, `leaderboard.tile.motes`; Duos `leaderboard.team.next`, `leaderboard.team.motes` | 0.004 with the row below |
+| A frozen hero's mist and shatter | `effects."std.hero.frozen"` (`stop`: `Death`, as `frozen` of a minion); the ice is `spells."std.hero.frozen"` | |
+| The light lines of a hero card being played (`ScryColor`), the glow of an opponent's, the rays of a triple, the colours of the Duos portal | ops `color` and `float` of `std.hand.out.hero`, `std.hidden.out.hero`, `triple.merge`, `duo.portal*` | 0 |
+| "Secret!" on a secret's banner | text `secret.bottom`, `secret.middle`, `secret.top` | 0.04 |
+| Formulas of the rope (2), the Fatigue card's smoke, the gems and the dying minion's portrait | `shaders.json` `formula` of `Hero/MaskUV2PanUV1Alpha`, `Obsolete/Pegasus/DiffuseMaskUV2PanAlpha`, `Custom/FX/FX_SneakySmoke`, `Hero/Diffuse/DiffuseAlphaMaskScroller`, `Custom/Card/UnlitDesat` | 0.01 |
+| Formulas of the glow round a reborn minion and its inner shards, the stealth's mist, the comets of immunity, the rings of silence, the leaderboard's health and armor bars | `shaders.json` `formula` of `Hero/AddMultiply/AddMultiplyFXRotation`, `Hero/Additive/AdditiveFresnelScrollInverse`, `Hero/Unlit/Unlit_Transparent2uvScrollMaskScroll`, `Obsolete/Pegasus/DiffuseMaskUVPanUnlit_LowPrecision`, `Hero/Particle/Particle Additive Rotate UV`, `Custom/FX/FX_XPBar`, `Custom/BaconLeaderboardArmor` | 0.01 |
+| The badges of the standard table that flash: Inspire, a weapon's, a location's and a hero power's trigger, Lifesteal | `spells` and `effects` `std.inspire`, `std.weapon.trigger`, `std.location.trigger`, `std.hero.power.trigger`; `effects."std.lifesteal"` (the badge was there): `ActionState` shows the badge and fires FX_StarBurst | 0.01 with the two rows below |
+| A Demon Hunter's sigil coming and going off | `effects."std.sigil"` (smoke at 0.467 s), `effects."std.sigil.trigger"` (burst at 0.5 s, `FX_Smoke` at 0.833 s as the icon hides). The clips `Card_InPlay_Sigil_Spawn` and `Card_InPlay_Sigil_Shatter` are in `actors."std.sigil"` `animators`; its FSM plays them at 0 s and 0.5 s | |
+| The coin of a hero power that costs coins | `spells."std.hero.power.coin"` (`Card_Play_HeroPower_CoinManaGem`) | |
+| Places for a PC (7, 11 of the export list) | `transforms[].pc` {`p`, `r`, `s`} where a `TransformOverride` has another place for a PC than the prefab was saved with (`std.weapon`: `AttackObject`, `HealthObject`; ...). `p`, `r`, `s` stay as saved | 0 |
+
+What stands while the tag holds and what only flashes is in the FSMs: the bolt of `trigger` and `avenge`, `RallyModel`,
+the weapon's badges, the gems, `aura`, `titan`, `dark.gift`, `rush`'s motes and the magnetic lightning stand; `charge`,
+`trigger`'s, `rally`'s and the weapon badges' FX_StarBurst flash once.
+
+How long the clip `CardBurnUpFire` on `BurnCardQuad` goes in `std.hand.burn*` is the client's code (`CardBurn`): the effect has
+no FSM, its entry in `behaviours` names the clip and the quad.
+
+**The flash of a new tile** (`SpawnFX/Glow_plane`, clip `Bacon_TilePlayer_Spawn_glow`, 1.9 s) is an even turquoise
+over the whole tile: the texture is filled, `_Color` × `_ColorMul` stays above 1 for about 1.5 s. In the solo game the
+client plays it only for a tile hidden and then shown while the mulligan lasts (`PlayerLeaderboardTeam.SetRevealed`:
+the FSM's `Unrevealed` hides the tile and turns its Animator on, `Reveal` shows it): the renderer and the Animator are
+off in the prefab, so a tile that comes later, or stands when a replay opens, has no flash. The tile of a Duos team has
+its Animator on (`animators[].enabled`): it flashes once whenever it is made. The motes (`leaderboard.*.motes`) are
+started by `Unrevealed` too, on a tile that state has just hidden, and do not play by themselves: by the data the
+client may well never show them.
+
+**The rope** (`spells."turn.timer"`, the prefab `TurnTimer`, placed at `bones.TurnTimerBone`). The numbers are in its
+behaviour `TurnTimer`; the motion after the first second is the client's code, not a clip.
+
+- It appears when the turn has `m_RopeCapSeconds` (20) seconds left or fewer. The FSM's `Birth`
+  shows the prefab at 0.01 s, the coil rolls out (`TurnTimer_SpiralUnwrap`, 0.717 s), the clip `TurnTimer_Wick_mat`
+  (speed 2) writes `m_FuseXamountAnimation`: for the first second that value is the `_Xamount` of the wick (the node
+  `joint1`) and of its shadow (`TurnTimer_ShadowQuad`). At 0.88 s `effects."turn.timer"` starts the sparks.
+- Then both go evenly **by time** over the seconds left: the node `Sparks` from `SparksStartBone` to
+  `SparksFinishBone`, `_Xamount` from `m_FuseMatValStart` (0.42) to `m_FuseMatValFinish` (-1.5). A player that opens the
+  turn in the middle takes the place `finish + (start - finish) * left / whole`.
+- The time is out: `Death`, `effects."turn.timer.end"`: the sparks stop, wick and shadow hide, the smoke `AfterSmoke`
+  at the button, the camera shakes 0.6 for 0.7 s (action `MainCameraShakerAction` of the FSM).
+- The turn was ended before: `Cancel`: the sparks stop, coil, wick and shadow hide, the fuse's sound fades in 0.4 s.
+- Battlegrounds: the same rope without the smoke and the shake (`PlayTimeoutFx` is false), quieter, with a tick each
+  second (sounds `turn.timer.*.bg`, `turn.timer.tick.bg`); `CountdownText` is its button's countdown, red
+  (`m_CountdownTextColorRope`) in the last 20 s.
+
+Not in the client's data: `Card_HeroWeapon_InPlay_Destruction` (the `Animation` of `Card_Play_Weapon_Death` names clips
+that are null references: the game does not move the pieces either), and the rule that picks a medium or a large minion.
+
 ### Not exported
 
 Timeline, shaders (the player recreates them by name, R3D section 6), UberText meshes, projected shadows, and
@@ -1423,7 +1512,12 @@ banner, Confirm, armor and health numbers).
   prefab carries (one class's, Warlock in 37.2); swap it in every material of the actor for the card's class
   texture, as `retexture` does. The lists hold the textures by reference (`<name>.tif:<guid>`): each is found by
   its bundle container's GUID, as a portrait is (37.2: `Card_Inhand_Minion_DK.tif` is the object
-  `Card_Inhand_Minion_DeathKnight`). Which dual-class frame (`dualClass`) a two-class card wears is code, not read.
+  `Card_Inhand_Minion_DeathKnight`). A card of exactly two
+  classes wears both of its `dualClass` pictures: the client takes the bits of the tag MULTIPLE_CLASSES from the lowest,
+  that is by `TAG_CLASS` (Death Knight, Druid, Hunter, Mage, Paladin, Priest, Rogue, Shaman, Warlock, Warrior, Demon
+  Hunter); the first is `_MainTex`, the left half, the second `_SecondTex`. `classes` of `standard/cards.json` is in
+  that order; the tag CLASS (`cardClass`) is not asked once there are two. HearthstoneJSON's renders show some pairs the
+  other way round (Voodoo Totem, Bitter End), they do not follow this client's code.
 - **`rarityGems`**: `{COMMON, RARE, EPIC, LEGENDARY: material id}` for the rarity gem (`Actor.m_rarityGemMesh`):
   the four share the atlas `GenFX_RarityGems` and pick its cell by their `_MainTex` offset (0,0 / 0.5,0 / 0,0.5 /
   0.5,0.5; shader `Hero/Diffuse/DiffuseAlphaMaskScroller`); a
@@ -1445,7 +1539,9 @@ banner, Confirm, armor and health numbers).
   since 2026-12-17, a pack built before has none). Damage, healing (`spells.damage` holds `HealSplat_mesh`), death, summon, attack and impacts are
   the shared ones. A card's own play effect (its CardDef's spells) is per card and not exported; the big card of a
   play is code (`bones.BigCardPosition`).
-- **Text** (`text/<lang>/`): `endTurn.end`, `endTurn.enemy`, `turn.yours.bottom|middle|top`, `victory`, `defeat`,
+- **Text** (`text/<lang>/`): `endTurn.end`, `endTurn.enemy`, `turn.yours.bottom|middle|top`,
+  `secret.bottom|middle|top` ("Secret!" on `std.secret.banner.<class>`: the nodes `Root/UberText/Bottom`, `Middle` and
+  `Top` of the effect; a style's `uberText.section` may be `effects`, in particles.json), `victory`, `defeat`,
   `fatigue.title`, `fatigue.text.1` … `fatigue.text.30` (`GAMEPLAY_FATIGUE_TEXT` with its `{0}`: `source`
   `strings:<TAG>|<value>`), `mulligan.title`, `mulligan.subtitle`; the hero's health and armor are the shared
   `health.<n>` / `armor.<n>`, minion stats and costs the digits atlas.
@@ -1461,13 +1557,14 @@ to a built pack (the scene must be in it, `scene/particles.json`):
 
 ```
 uv run --project pipeline python -m hp_assets.sounds.build --out D:\Hearthpulse\hs-assets [--build 37.2.2.260747]
-    [--cards bg|all|none] [--cache <dir>] [--game D:\Hearthstone]
+    [--cards bg|standard|all|none] [--cache <dir>] [--game D:\Hearthstone]
 ```
 
 Like every step it runs with Hearthstone and Battle.net closed (exit 2), takes the `Hearthpulse.LocalCheck` mutex
 (exit 3), works in `<out>/.<build>.staging/` (hard links of the live pack), runs verify and swaps in; exit 1 without a
-pack or when verify fails. `--cards`: `bg` (default) the voices of the pack's `cards.json`, `all` also the standard
-cards, `none` only the board's sounds. `--cache` defaults to `<out>/.cache` (`cardsounds-<build>.json`: the CardDefs'
+pack or when verify fails. `--cards`: `bg` (default) the voices of the pack's `cards.json`, `standard` also the
+Constructed cards of the sets in sounds.toml's `standard_sets` (this year's Standard; a rotation is an edit of that
+list), `all` every Constructed card, `none` only the board's sounds. `--cache` defaults to `<out>/.cache` (`cardsounds-<build>.json`: the CardDefs'
 sound paths, about 1 min to read once). A full run takes about 4 min.
 
 ### What the client has and what is read
@@ -1481,12 +1578,18 @@ the `SoundDef` behaviours that name them (by catalog GUID, with weights, volume 
   play audio (`AudioPlayAction`, `AudioPlayClipAction`, `AudioPlayRandomClipAction`, `AudioPlaythroughAction`,
   `AudioLoadAndPlayAction`: the clip, the asset path or the SoundDef they name), each at the
   time of its state on the effect's timeline (the driving FSM's states as particles.json has them, another FSM's
-  from its start);
+  from its start). An `AudioPlayClipAction` has a pitch of its own (`m_Pitch`), which multiplies the SoundDef's;
+- **finishers**: the cues of the track `SoundTimelineTrack` in `scene/finishers/<name>.json` (their FSMs play no
+  audio), each at its time: the event `finisher.<name>`;
+- **playlists**: `[playlists]` of sounds.toml names the client's MusicConfig playlists: the event is one sound with
+  every track of the playlist, `<event>.ambience` the background under it (`music.tavern`, `music.combat`);
 - **`pipeline/hp_assets/sounds/sounds.toml`**: sources for events whose sound the game plays from code or no effect's FSM
   names (the attack's lunge and impacts, the divine shield's break, a sale's coins, the recruit and combat banners,
-  the refresh, Your Turn, the end-turn flip, the mana crystals, the hero power). A source is `{bundle, prefab, node?}`
-  (the SoundDefs of a prefab's hierarchy), `{effect}` (another event's sounds as resolved so far) or `{card, kind?}`,
-  with `delay` (s) and `volume` (times the sound's own); a name the client lacks fails the step;
+  the refresh, Your Turn, the end-turn flip, the mana crystals, the hero power, the places of a match, the secrets,
+  the buttons). A source is `{bundle, prefab, node?}` (the SoundDefs of a prefab's hierarchy), `{scene, node?}` (the
+  same for the prefab of a scene.json entry), `{scene, state, fsm?}` (what a state of its FSM plays), `{effect}`
+  (another event's sounds as resolved so far) or `{card, kind?}`, with `delay` (s), `volume` and `pitch` (times the
+  sound's own); a name the client lacks fails the step;
 - **cards**: each CardDef's `m_PlayEffectDef`, `m_AttackEffectDef` and `m_DeathEffectDef` `m_SoundSpellPaths` (the
   voice and its underlay), per language (`en` the base catalog, `ru` the `ruru` one).
 
@@ -1509,7 +1612,8 @@ libsndfile's compression level 0.85 (VBR, about 30 to 45 kbps). Opus decodes in 
  "clips":  {"<id>": {"file": "sounds/<id>.ogg", "sha256": "…", "bytes": 5123, "seconds": 0.84,
                      "source": "<bundle>:<clip name>"}},
  "events": {"<event>": [<sound>, …]},
- "cards":  {"en": {"<cardId>": {"play": [<sound>, …], "attack": […], "death": […]}}, "ru": {…}}}
+ "cards":  {"en": {"<cardId>": {"play": [<sound>, …], "attack": […], "death": […]}}, "ru": {…}},
+ "limits": [{"limit": 1, "clips": {"<clip id>": 0.1}}]}
 ```
 
 A sound is `{clips, weights?, volume, pitch?, delay?}`: one clip picked by `weights` (equal without them), at
@@ -1519,12 +1623,27 @@ A sound is `{clips, weights?, volume, pitch?, delay?}`: one clip picked by `weig
 `hero.attack`, `turn.start`, `combat.start`, `refresh`, `hero.power`, `std.turn.start`, `std.turn.end`, `std.mana`).
 Every clip's `source` names the client bundle and clip it came from.
 
+`limits` are the client's playback limits (SoundConfig): a sound is not started while `limit` clips of its group are
+playing. The number of a clip is a share of its length (0 to 1), not seconds: a playing clip counts until it has
+played that share (0.2: its first fifth, 1: all of it).
+
 verify checks the section when it is there: sounds.json's sha256, every clip inside `sounds/` as `.ogg` with its
 sha256 and a source, every clip a sound names listed, and `count`. A clip UnityPy cannot decode is left out (its
 sound keeps its other clips or goes).
 
-Build 37.2.2.260747 (`--cards bg`): 6044 clips, 78.7 MB (about 3.9 h of audio), 66 events, the voices of 2799 of the
-6214 cards of cards.json in each of `en` and `ru` (the others have no CardDef sounds: tokens, heroes, spells, skins).
+A clip the pack already has (same source and encoding, sha256 as listed) keeps its file: a new encoding of the same
+clip has other bytes. The scenario's own clips of a `ScenarioSpecificSoundDef` are not read, the default ones are: the
+crowd's cheer 0.1 s after a middle, large and mega hit (a SpellState's delay is part of `delay`).
+
+Events of sounds.toml by place: hits `hero.hit.*`, `hero.armor.*`, `divine.shield.*`, `taunt.break`, `frozen.break`;
+Standard `std.mana.*`, `std.secret.*`, `std.location.*`, `std.sigil.*`, `std.victory.*`, `std.defeat.*`, `std.weapon.*`;
+Battlegrounds `hero.choice.*`, `place.*`, `tavern.upgrade`; buttons `button.*`; the rope `turn.timer.start`,
+`.fuse.loop`, `.stinger`, `.end`, and with `.bg` at Battlegrounds' volumes (`.start`, `.fuse.loop`, `.tick`,
+`.tick.last`). Not in the client (empty SoundDefs): `Placement_1st` and `Placement_Win` Sound1 and Sound3,
+`Placement_Lost` Sound1; the corpses' hit is `NullSilence`.
+
+Build 37.2.2.260747 (`--cards standard`): 12002 clips, 168.8 MB, 187 events, the voices of 4083 of 8174 cards in each of
+`en` and `ru`. Before the voices of Standard: 6048 clips, 78.7 MB; `all` would add about 460 MB (an estimate).
 
 ## Building and rebuilding after a patch
 

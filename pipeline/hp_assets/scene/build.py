@@ -104,7 +104,8 @@ def merged(instances: list[Instance]) -> Instance:
         shift = len(result.transforms)
         result.transforms += [{**t, "parent": t["parent"] + shift if t["parent"] >= 0 else -1}
                               for t in instance.transforms]
-        result.nodes += [{**n, "t": n["t"] + shift} for n in instance.nodes]
+        result.nodes += [{**n, "t": n["t"] + shift, **({"bones": [b if b is None else b + shift for b in n["bones"]]}
+                                                       if "bones" in n else {})} for n in instance.nodes]
         result.colliders += [{**c, "t": c["t"] + shift} for c in instance.colliders]
         for name in ("behaviours", "animations", "animators", "particles", "lights", "cameras", "fsms"):
             getattr(result, name).extend(getattr(instance, name))
@@ -148,6 +149,7 @@ class SceneBuilder:
         self.guard()
         part = part_of({"root_identity": not board, **entry})
         instance = self.walker.walk(find_root(self.unity, self.index, part), part)
+        layout_source.mark_pc(instance)
         if part.render:  # the layout prefabs give places only; their Animators are not exported
             self.decode_animators(instance)
         return instance
@@ -408,12 +410,29 @@ class SceneBuilder:
 
     def rarity_gems(self) -> dict[str, str]:
         """P2l: rarity -> pool material of the rarity gem (`[rarity_gems]`, by material name)."""
+        return self.materials(self.spec.get("rarity_gems", {}).get("materials", {}), "rarity gem")
+
+    def named_materials(self) -> dict[str, str]:
+        """Key -> pool material of `[materials]`: those the code or an FSM puts on a part, which no part wears."""
+        return self.materials(self.spec.get("materials", {}), "materials")
+
+    def named_sprites(self) -> dict[str, str]:
+        """Key -> pool sprite of `[sprites]`: the pictures the code puts on a SpriteRenderer."""
         result = {}
-        for rarity, name in self.spec.get("rarity_gems", {}).get("materials", {}).items():
+        for key, name in self.spec.get("sprites", {}).items():
+            rows = self.index.by_name.get(("Sprite", name))
+            if not rows:
+                raise MissingObject(f"sprite {name} (sprites {key}) is not in the object index")
+            result[key] = self.pool.sprite(self.unity.get(rows[0].bundle, rows[0].path_id))
+        return result
+
+    def materials(self, names: dict[str, str], what: str) -> dict[str, str]:
+        result = {}
+        for key, name in names.items():
             rows = self.index.by_name.get(("Material", name))
             if not rows:
-                raise MissingObject(f"material {name} (rarity gem {rarity}) is not in the object index")
-            result[rarity] = self.pool.material(self.unity.get(rows[0].bundle, rows[0].path_id))
+                raise MissingObject(f"material {name} ({what} {key}) is not in the object index")
+            result[key] = self.pool.material(self.unity.get(rows[0].bundle, rows[0].path_id))
         return result
 
     def card_back(self) -> dict:
@@ -503,7 +522,8 @@ def build_scene(client, root: Path, cache: Path, jobs: int = 4, spec_file: Path 
     layout = layout_source.layout_json(builder, spec["layout"], client.build, log)
     spell_table = builder.spell_table()
     spell_tables, card_frames, card_back = builder.spell_tables(), builder.frame_textures(), builder.card_back()
-    rarity_gems = builder.rarity_gems()
+    rarity_gems, named_materials = builder.rarity_gems(), builder.named_materials()
+    named_sprites = builder.named_sprites()
     named = builder.named_clips()
     particles = particles_json(builder, named)  # after the named clips: an FSM step lasts as long as its clip
     link_instances([boards, actors, spells], particles["effects"])
@@ -521,6 +541,8 @@ def build_scene(client, root: Path, cache: Path, jobs: int = 4, spec_file: Path 
         "cardFrames": card_frames,  # P2l
         "cardBack": card_back,  # P2l
         "rarityGems": rarity_gems,  # P2l
+        "namedMaterials": named_materials,
+        "namedSprites": named_sprites,
         "unresolved": sorted(unity.unresolved),
         **builder.pool.section(),
     }

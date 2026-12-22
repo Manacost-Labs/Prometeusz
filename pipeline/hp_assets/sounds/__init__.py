@@ -47,17 +47,23 @@ class SoundSpecError(Exception):
 
 @dataclass(frozen=True)
 class Source:
-    """A spec source: a prefab's SoundDefs (`bundle` + `prefab`, `node` one GameObject of it), a card's sounds
-    (`card` + `kind`), or an effect's (`effect`); at `delay` s, `volume` times its own."""
+    """A spec source: a prefab's SoundDefs (`bundle` + `prefab`, or `scene`: the prefab of an entry of scene.json such
+    as `spells.frozen`; `node` one GameObject of it), what a state of its FSM plays (`state`, `fsm` the node of the
+    FSM), a card's sounds (`card` + `kind`), or an effect's (`effect`); at `delay` s, `volume` and `pitch` times its
+    own."""
 
     bundle: str = ""
     prefab: str = ""
+    scene: str = ""
     node: str | None = None
+    state: str = ""
+    fsm: str | None = None
     card: str = ""
     kind: str = "play"
     effect: str = ""
     delay: float = 0.0
     volume: float = 1.0
+    pitch: float = 1.0
 
 
 def load_spec(path: Path = SPEC_FILE) -> dict:
@@ -69,9 +75,10 @@ def load_spec(path: Path = SPEC_FILE) -> dict:
             fields = set(source) - set(Source.__dataclass_fields__)
             if fields:
                 raise SoundSpecError(f"events.{key}: unknown fields {sorted(fields)}")
-            if not (source.get("prefab") and source.get("bundle")) and not source.get("card") \
-                    and not source.get("effect"):
-                raise SoundSpecError(f"events.{key}: a source names a bundle and a prefab, a card or an effect")
+            if not (source.get("prefab") and source.get("bundle")) \
+                    and not any(source.get(name) for name in ("scene", "card", "effect")):
+                raise SoundSpecError(f"events.{key}: a source names a bundle and a prefab, a scene entry, a card or "
+                                     "an effect")
     return spec
 
 
@@ -148,13 +155,20 @@ class ClipStore:
         return key
 
     def write(self, root: Path, decode: Callable[[object], bytes], log: Callable[[str], None] = print,
-              guard: Callable[..., None] = lambda force=False: None) -> list[str]:
-        """Encodes every clip into `root/sounds/`; returns the clips that could not be decoded (left out)."""
+              guard: Callable[..., None] = lambda force=False: None, kept: dict[str, dict] | None = None) -> list[str]:
+        """Encodes every clip into `root/sounds/`; returns the clips that could not be decoded (left out). `kept`:
+        the entries of the pack's own sounds.json, whose files stay as they are (a pack is of one client build, and
+        a new encoding of the same clip has other bytes: the Ogg stream's serial number is random)."""
         failed = []
         for index, (key, clip) in enumerate(sorted(self.refs.items())):
             if index % 50 == 0:
                 guard()
             relative = f"{FOLDER}/{key}.ogg"
+            entry = (kept or {}).get(key)
+            if entry and entry.get("source") == clip.source and (root / relative).is_file() \
+                    and sha256_hex((root / relative).read_bytes()) == entry.get("sha256"):
+                self.entries[key] = entry
+                continue
             try:
                 data, seconds = encode(decode(clip))
             except Exception as error:  # an FMOD bank UnityPy cannot read: the sound plays without it
@@ -184,8 +198,8 @@ def without_clips(sounds: list[dict], missing: set[str]) -> list[dict]:
 
 
 def index_json(events: dict[str, list[dict]], cards: dict[str, dict[str, dict[str, list[dict]]]],
-               clips: dict[str, dict], missing: set[str] = frozenset()) -> dict:
-    """sounds.json: {version, encoding, clips, events, cards: {lang: {cardId: {play, attack, death}}}}."""
+               clips: dict[str, dict], missing: set[str] = frozenset(), limits: list[dict] = ()) -> dict:
+    """sounds.json: {version, encoding, clips, events, cards: {lang: {cardId: {play, attack, death}}}, limits}."""
     kept_events = {key: s for key, s in ((k, without_clips(v, missing)) for k, v in sorted(events.items())) if s}
     kept_cards: dict[str, dict] = {}
     for lang, by_card in sorted(cards.items()):
@@ -198,7 +212,9 @@ def index_json(events: dict[str, list[dict]], cards: dict[str, dict[str, dict[st
     named |= {clip for by_card in kept_cards.values() for kinds in by_card.values() for s in kinds.values()
               for sound in s for clip in sound["clips"]}
     return {"version": VERSION, "encoding": ENCODING, "clips": {k: clips[k] for k in sorted(named) if k in clips},
-            "events": kept_events, "cards": kept_cards}
+            "events": kept_events, "cards": kept_cards,
+            "limits": [{**group, "clips": left} for group in limits
+                       if (left := {k: v for k, v in group["clips"].items() if k in named and k in clips})]}
 
 
 def section_json(root: Path, index: dict) -> dict:

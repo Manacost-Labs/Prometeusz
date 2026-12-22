@@ -29,6 +29,7 @@ bones = ["PlayerLeaderboardManager", "EndTurnButton", "ManaCounter_Friendly", "M
 attack = [
   { prefab = "AttackSpellController_Battlegrounds_Minion" },
   { prefab = "AttackSpellController_Battlegrounds_Hero" },
+  { prefab = "AttackSpellController" },  # the standard game's: its impacts are hero.impact.small, "", .large, .mega
 ]
 
 [boards.tavern]
@@ -47,7 +48,7 @@ parts = [
 [boards.standard]
 why = "P2l: the standard game's table (Standard, Wild, Arena). The replay does not say which board a game had (Power.log neither: the server's GameSetup board is not logged), so the default one: BOARD 1 Stormwind (STW, the DBF's first real board; 35 more in the census of P2l). BoardStandardGame gives the decks (DeckStates: Deck_Full/75/50/25/1, the card back's material by the code, CardBackDeckDisplay; ZoneDeck picks the thickness by the count), the weapon sockets (WeaponSocketMgr: the code shows one of PlaySurface_Wep*) and the Death Knight's corpse counters (shown by the code for a DK); the mana counters' UberText (x/y). STW's own Animators (the gryphon, the clock) are left out: a clip of the gryphon's controller (Screech 1) binds curves to bones the prefab does not hold), so the gryphon, whose prefab pose is in flight over the camera, is hidden (its Animator sits it in the nest)"
 parts = [
-  { prefab = "STW", bundle = "initial_base_qualityhigh_global-4059ef3d-prefab-0.unity3d", animate = false, hidden = ["STW_Gryphon_Animated"] },
+  { prefab = "STW", bundle = "initial_base_qualityhigh_global-4059ef3d-prefab-0.unity3d", hidden = ["STW_Gryphon_Animated"] },
   { prefab = "BoardStandardGame", only = ["DeckStates", "WeaponSocketMgr", "ManaCrystalMgr", "ManaCounter_Friendly", "ManaCounter_Opposing", "CorpseCounter_Friendly", "CorpseCounter_Opposing", "Fatigue_DeckGlow"], hidden = ["CorpseCounter_Friendly", "CorpseCounter_Opposing", "Fatigue_DeckGlow"] },
 ]
 
@@ -497,6 +498,11 @@ prefab = "CardColorSwitcher"
 [rarity_gems]
 materials = { COMMON = "Card_Inhand_RarityGem_Common", RARE = "Card_Inhand_RarityGem_Rare", EPIC = "Card_Inhand_RarityGem_Epic", LEGENDARY = "Card_Inhand_RarityGem_Legendary" }
 
+# Materials the code or an FSM puts on a part, which no exported part wears (scene.json `namedMaterials`: key -> pool
+# material). death.portrait: effects.death's FSM puts it on the portrait of a dying minion, with the card's picture in it.
+[materials]
+"death.portrait" = "GenFX_Card_InPlay-AllyPortrait_Death"
+
 # P2l: the default card back (scene.json `cardBack`; CARD_BACK 0 Classic: the replay does not say which back a player
 # had). The prefab has no meshes: its CardBack fields name the material (m_CardBackMaterial, a pool material) and the
 # texture the code puts on the deck (DeckStates), the hidden cards and the mulligan's backs; 397 more backs in the
@@ -588,7 +594,8 @@ names = ["AllyInPlay_ReadyAttack", "AllyInPlay_FinishAttack", "AllyAttack_IMPACT
          "HeroAttack_Attack_Opponent", "HeroAttack_Idle_Friendly", "GameStart_HeroSocketIn_player",
          "GameStart_HeroSocketIn_opponent",  # the hero's way from the middle into its socket at the start (P2g)
          "AllyInPlaySpawnReverse", "AllyInHandDeathFast",  # actor clips summon.out and hand.summon.out play
-         "HeroPower_SuperFlip"]  # the game mode button's flip of button.summon
+         "HeroPower_SuperFlip",  # the game mode button's flip of button.summon
+         "AllyInPlaySpawn_Med"]  # the fall of a medium or large minion (summon.medium, summon.large)
 
 # Particle effects (`scene/particles.json`, docs/assets.md "Particles"; numbers in research-particles.md of the task,
 # R5). Part fields as above, and: play (the FSM state or global event the effect starts at, t = 0; default: the
@@ -598,7 +605,7 @@ names = ["AllyInPlay_ReadyAttack", "AllyInPlay_FinishAttack", "AllyAttack_IMPACT
 # stops: the effect lasts while its tag does), finish (looping systems nothing stops end where the FSM run ends at a
 # state without transitions: the spell is done; not at one waiting for an event or back at a state it ran), variants
 # (name -> branch overrides: other runs of the same FSM, each with its own timing), fsm (node of the FSM, default: the
-# root's).
+# root's; "" for none: the prefab's FSMs are not this effect's).
 
 # Attack impact at the target by damage (layout.attack m_ImpactDefHandles): Small, regular, Large, Mega.
 [effects."impact.small"]
@@ -928,7 +935,7 @@ why = "P2l: a location destroyed"
 
 [effects."std.secret.banner.mage"]
 prefab = "Secret_Banner_Mage"
-why = "P2l: a secret revealed (SecretSpellController.m_BannerDefs by the hero's class: Mage 4, Hunter 3, Paladin 5, Rogue 7, any other Wanderer): the banner with the secret's name (UberText) and its rings"
+why = "P2l: a secret revealed (SecretSpellController.m_BannerDefs by the hero's class: Mage 4, Hunter 3, Paladin 5, Rogue 7, any other Wanderer): the banner with \"Secret!\" (three UberText layers, text secret.*) and its rings"
 
 [effects."std.secret.banner.hunter"]
 prefab = "Secret_Banner_Hunter"
@@ -988,3 +995,548 @@ why = "a minion asleep (EntityBase.IsAsleep, hpr minionSleep): Birth plays FX_Zz
 [finishers]
 ids = [98, 99, 100, 105, 106, 107, 35, 36]
 why = "about 60 % of the hero strikes in the owner's Power.log files: Cataclysm (98-100), Violet Hold (105-107), Rising Phoenix (35, 36)"
+
+# The badges and marks of docs/fidelity.md ("Что выгрузить конвейером", 1): the spells of the tables `spellTable` and
+# `spellTables` that the scene drew nothing for. A `spells` entry is the prefab's meshes, an `effects` entry of the
+# same name its particle systems; a badge of particles only has just the effect. `tag` is the entity tag, its number
+# in the table in brackets.
+
+[spells.trigger]
+prefab = "Card_Play_Ally_Trigger_Quick"
+tag = "TRIGGER_VISUAL"
+why = "the lightning bolt under a minion with a trigger (table types 4, 142, 198): Birth shows TriggerModel, so it stands while the minion does; Action adds FX_StarBurst (effects.trigger)"
+
+[spells.avenge]
+prefab = "Card_Play_Ally_Avenge"
+tag = "AVENGE"
+why = "Avenge (212): the bolt (TriggerModel) stands from Birth; Mesh_LightningGlow's _Intensity rises when one more death is left"
+
+[spells.rally]
+prefab = "Card_Play_Ally_Rally"
+tag = "RALLY"
+why = "Rally (298): RallyModel is on in the prefab, InspireModel is shown by the FSM but its node is inactive"
+
+[spells."titan.pips"]
+prefab = "TTNFX_Titan_Pips"
+tag = "TITAN"
+why = "the three gems of a Titan's abilities (242, 320): Birth shows the three bases and a gem per ability not used"
+
+[spells."magnetic.left"]
+prefab = "Card_Play_Ally_Magnetic_Unlinked_Left"
+tag = "MAGNETIC"
+why = "a magnetic minion held left of a mech it cannot join yet (131)"
+
+[spells."magnetic.linked.left"]
+prefab = "Card_Play_Ally_Magnetic_Linked_Left"
+tag = "MAGNETIC"
+why = "a magnetic minion held left of the mech it will join (132)"
+
+[spells."magnetic.linked.right"]
+prefab = "Card_Play_Ally_Magnetic_Linked_Right"
+tag = "MAGNETIC"
+why = "the mech a held magnetic minion will join (133)"
+
+[spells.pair]
+prefab = "Card_Play_Ally_Bacon_Pair"
+why = "two copies of a minion on our side (235, Battlegrounds): the glow over a minion, _AlphaMul 0 -> its value at Birth"
+
+[spells."hand.pair"]
+prefab = "Card_Hand_Ally_Bacon_Pair"
+why = "the same on a card of the hand (235)"
+
+[spells."taunt.stealth"]
+prefab = "Card_Play_Ally_Taunt_Stealth"
+tag = "TAUNT"
+why = "the taunt shield of a minion that is stealthed as well (80)"
+
+[spells."taunt.premium.stealth"]
+prefab = "Card_Play_Ally_Taunt_Premium_Stealth"
+tag = "TAUNT"
+why = "the same of a golden minion (81)"
+
+[spells."std.hero.taunt"]
+prefab = "Card_Play_Hero_Taunt"
+tag = "TAUNT"
+why = "the armour round a hero with taunt (hero table 8, 74)"
+
+[spells."std.hero.stealth"]
+prefab = "Card_Play_Hero_Stealth"
+tag = "STEALTH"
+why = "the dome over a stealthed hero (hero table 11)"
+
+[spells."std.hero.windfury"]
+prefab = "Card_Play_Hero_WindFury_Idle"
+include_inactive = ["WindCurlsRoot1", "WindCurlsRoot2"]
+tag = "WINDFURY"
+why = "the wind round a hero with windfury (hero table 32): WindCurlsRoot1 for 0.2 s, then WindCurlsRoot2 loops"
+
+[spells."std.hero.elusive"]
+prefab = "Card_Play_Hero_Untargetable"
+tag = "CANT_BE_TARGETED_BY_SPELLS"
+why = "the dome over a hero spells cannot target (hero table 47)"
+
+[spells."std.weapon.immune"]
+prefab = "Card_Play_Weapon_Immune"
+tag = "IMMUNE"
+why = "the bubble over an immune weapon (weapon table 13); its meshes are off in the prefab and its FSM does not show them"
+
+[spells."std.weapon.deathrattle"]
+prefab = "Card_Play_Weapon_DeathRattle_Idle"
+tag = "DEATHRATTLE"
+why = "the skull under a weapon with a deathrattle (weapon table 34)"
+
+[spells."std.weapon.poisonous"]
+prefab = "Card_Play_Weapon_Poisonous_Quick"
+tag = "POISONOUS"
+why = "weapon table 76"
+
+[spells."std.weapon.lifesteal"]
+prefab = "Card_Play_Weapon_Lifesteal_Quick"
+tag = "LIFESTEAL"
+why = "weapon table 116"
+
+[spells."std.weapon.spellburst"]
+prefab = "Card_Play_Weapon_Spellburst"
+tag = "SPELLBURST"
+why = "weapon table 160"
+
+[spells."std.secret.locked"]
+prefab = "Card_Play_Secret_Locked"
+why = "the doors over a locked secret (secret table 228); Mesh_Glow takes its colour from the class (its FSM)"
+
+[effects.aura]
+prefab = "Card_Play_Ally_Aura"
+branch = { "Starship Check" = "IsNotLaunchpad" }
+hold = true
+why = "AURA (75): FX_AuraGlow loops while the minion has an aura"
+
+[effects.charge]
+prefab = "Card_Play_Ally_Charge"
+why = "CHARGE (84): one blast as the minion comes in; nothing stays"
+
+[effects.rush]
+prefab = "Card_Play_Ally_Rush_Idle"
+branch = { "Starship Check" = "IsNotLaunchpad" }
+stop = "Death"
+why = "RUSH (124, the table's Card_Play_Ally_Rush_Idle_Gleam): the blast, and fx_motes loop until Death"
+
+[effects.titan]
+prefab = "Card_Play_Ally_Titan"
+stop = "Death"
+why = "TITAN (241): the aura under a Titan loops until Death"
+
+[effects."titan.pips"]
+prefab = "TTNFX_Titan_Pips"
+branch = { "Check Left Pip" = "Unused", "Check Center Pip" = "Unused", "Check Right Pip" = "Unused", "Check Left Pip 2" = "Unused" }
+stop = "Death"
+why = "the gems of the three abilities light up (Birth); Death breaks them. spells.titan.pips are the gems"
+
+[effects."titan.pips.used"]
+prefab = "TTNFX_Titan_Pips"
+only = ["Titan_Pip_Left_Root"]
+play = "DeactivateLeftPip"
+branch = { "Check Left Pip 2" = "Unused" }
+why = "an ability used: the left gem goes out; the centre and right ones do the same on their own nodes (DeactivateCenterPip, DeactivateRightPip)"
+
+[effects."dark.gift"]
+prefab = "Card_Play_Ally_DarkGift"
+hold = true
+why = "a Dark Gift on a minion (288): fx_motes loop"
+
+[effects."magnetic.left"]
+prefab = "Card_Play_Ally_Magnetic_Unlinked_Left"
+stop = "Death"
+
+[effects."magnetic.linked.left"]
+prefab = "Card_Play_Ally_Magnetic_Linked_Left"
+stop = "Death"
+
+[effects."magnetic.linked.right"]
+prefab = "Card_Play_Ally_Magnetic_Linked_Right"
+stop = "Death"
+
+[effects."magnetic.play"]
+prefab = "BOTFX_MagneticPlaySpell"
+play = "Action"
+why = "a magnetic minion joins its mech (268)"
+
+[effects.avenge]
+prefab = "Card_Play_Ally_Avenge"
+play = "Action"
+branch = { "CheckValueAvenge1" = "No", "CheckValue2OrMore" = "Yes" }
+variants = { "trigger" = { "CheckValueAvenge1" = "Yes" } }
+hold = true
+why = "Avenge (212): one death left (the ring, then rays and glow loop until it triggers), or `trigger`: it fires (FX_StarBurst)"
+
+[effects.rally]
+prefab = "Card_Play_Ally_Rally"
+play = "Action"
+why = "Rally fires (298)"
+
+[effects."hand.triple.last"]
+prefab = "Card_Hand_Ally_Bacon_LastofaTriple"
+hold = true
+why = "the arrow over a hand card that would complete a triple (hand.minion 158); triple.last is the board's"
+
+[effects."taunt.stealth"]
+prefab = "Card_Play_Ally_Taunt_Stealth"
+branch = { "Starship Check" = "IsNotLaunchpad" }
+stop = "Death"
+
+[effects."taunt.premium.stealth"]
+prefab = "Card_Play_Ally_Taunt_Premium_Stealth"
+branch = { "Starship Check" = "IsNotLaunchpad" }
+stop = "Death"
+
+[effects."std.hero.taunt"]
+prefab = "Card_Play_Hero_Taunt"
+stop = "Death"
+
+[effects."std.hero.spellpower"]
+prefab = "Card_Play_Hero_SpellPower"
+hold = true
+why = "SPELLPOWER of a hero (hero table 15): the motes loop"
+
+[effects."std.weapon.poisonous"]
+prefab = "Card_Play_Weapon_Poisonous_Quick"
+play = "Action"
+
+[effects."std.weapon.lifesteal"]
+prefab = "Card_Play_Weapon_Lifesteal_Quick"
+play = "Action"
+
+[effects."std.weapon.spellburst"]
+prefab = "Card_Play_Weapon_Spellburst"
+play = "Action"
+
+[effects."std.secret.locked"]
+prefab = "Card_Play_Secret_Locked"
+branch = { "BirthState" = "Mage" }
+variants = { "hunter" = { "BirthState" = "Hunter" }, "paladin" = { "BirthState" = "Paladin" }, "rogue" = { "BirthState" = "Rogue" } }
+stop = "Death"
+why = "the doors shut over a locked secret (Birth), and open (Death); the variants are the glow's colour by class, the default Mage's"
+
+# Coming and going (docs/fidelity.md 19, 20, 39, 40, 42, 90)
+
+[spells."minion.shake"]
+prefab = "MinionShakeAnimator"
+why = "how a minion shakes when ShakeAllMinions... or ShakeMinionsAction shakes the table (fidelity 1, 2): its stand-in mesh is not drawn; the state Minion Shake Blend Tree picks a clip by posx, posy: the direction, of length 0.1 small, 0.5 medium, 1 large. The curves are of the node Card_Play_Ally"
+
+[effects."summon.medium"]
+prefab = "Card_Play_Ally_SummonIn_Medium_PM"
+why = "a medium minion comes in (table 24): the actor's clip AllyInPlaySpawn_Med, the ring, the dust, and the camera shakes (CameraShaker) at 0.35 s. The ring and the dust belong to the landing (their clip lights up at 0.367 s), though the FSM as read shows them when BIRTH's longest clip ends. Which minions are medium or large the code decides"
+
+[effects."summon.large"]
+prefab = "Card_Play_Ally_SummonIn_Large_PM"
+why = "a large minion (table 25): the same clip, cracks in the table (FSM variable Cracks fades them over 2.5 s) and a glow"
+
+[effects."summon.medium.premium"]
+prefab = "Card_Play_Ally_SummonIn_Medium_Premium"
+why = "table 54"
+
+[effects."summon.large.premium"]
+prefab = "Card_Play_Ally_SummonIn_Large_Premium"
+why = "table 55"
+
+[effects."std.hand.out.spell"]
+prefab = "Card_Hand_Coin_SummonOut"
+why = "a spell leaves the hand (hand.spell type 1; 161 in Battlegrounds): it glows for 0.5 s, rises, disappears in red motes"
+
+[effects."std.hand.burn"]
+prefab = "Card_Hand_Ally_Burn"
+why = "a card burns (60): no FSM, the code (CardBurn) plays the clip m_BurnCardAnim on BurnCardQuad and the embers"
+
+[effects."std.hand.burn.spell"]
+prefab = "Card_Hand_Ability_Burn"
+
+[effects."std.hand.burn.weapon"]
+prefab = "Card_Hand_Weapon_Burn"
+
+[effects."std.hand.burn.location"]
+prefab = "Card_Hand_Location_Burn"
+
+[effects."std.hand.full"]
+prefab = "Card_Hand_Ally_HandFull"
+why = "a card drawn into a full hand (77): the same fire by an FSM, which also fades the card out; a location has the minion's"
+
+[effects."std.hand.full.spell"]
+prefab = "Card_Hand_Ability_HandFull"
+
+[effects."std.hand.full.weapon"]
+prefab = "Card_Hand_Weapon_HandFull"
+
+# The rest of the list (docs/fidelity.md 57, 80, 114)
+
+[effects."std.spellpower"]
+prefab = "Card_Play_Ally_SpellPower"
+hold = true
+why = "SPELLPOWER of a minion (94): the motes loop"
+
+[effects."std.board.lightbugs"]
+prefab = "STW"
+bundle = "initial_base_qualityhigh_global-4059ef3d-prefab-0.unity3d"
+only = ["FX_LightBugs_new"]
+fsm = ""
+hold = true
+why = "the fireflies over the Stormwind table; they loop as long as the board stands"
+
+# Battlegrounds Duos: the teammate's portal, pings and team tile; the mulligan's coin (docs/fidelity.md 34, 36, 74, 123)
+
+[actors."leaderboard.team"]
+prefab = "PlayerLeaderboardTeamDuo"
+why = "Duos: the tile of a team, one health and armor bar for two (PlayerLeaderboardDuosTeam: the border colours, the place badges); the two heroes are PlayerCard 1 and 2 at TopTileBone and BottomTileBone, or one over the other when the team pops out"
+
+[spells."duo.portal"]
+prefab = "BaconFX_Duos_DeckPortal"
+why = "Duos: the portal in the place of the deck (DuosPortal): blue at rest, green while a card can be passed, red while it cannot; the teammate's health and armor, the cost of a pass (CoinRoot) and the hourglasses are off until the code needs them"
+
+[effects."duo.portal"]
+prefab = "BaconFX_Duos_DeckPortal"
+only = ["Root"]
+hold = true
+why = "the portal at rest (the start state: blue)"
+
+[effects."duo.portal.blue"]
+prefab = "BaconFX_Duos_DeckPortal"
+only = ["Root"]
+play = "Portal_Blue"
+hold = true
+
+[effects."duo.portal.green"]
+prefab = "BaconFX_Duos_DeckPortal"
+only = ["Root"]
+play = "Portal_Green"
+hold = true
+
+[effects."duo.portal.red"]
+prefab = "BaconFX_Duos_DeckPortal"
+only = ["Root"]
+play = "Portal_Red"
+hold = true
+
+[effects."duo.portal.vacuum"]
+prefab = "BaconFX_Duos_DeckPortal"
+only = ["Root"]
+play = "Portal_Green_VacuumOn"
+branch = { "isGreen?" = "Yes" }
+stop = "Portal_Green_VacuumOff"
+hold = true
+why = "a card is held over the green portal: the cone that draws it in"
+
+[effects."duo.portal.swap"]
+prefab = "BaconFX_Duos_DeckPortal"
+only = ["Root"]
+play = "Portal_SwapPortrait"
+why = "the picture in the portal changes (the teammate's hero, our own while we look at the teammate's board)"
+
+[effects."duo.portal.grow"]
+prefab = "BaconFX_Duos_DeckPortal"
+only = ["Root", "PortalGrowShrinkEffects_Root"]
+play = "Portal_Grow"
+hold = true
+
+[effects."duo.portal.shrink"]
+prefab = "BaconFX_Duos_DeckPortal"
+only = ["Root", "PortalGrowShrinkEffects_Root"]
+play = "Portal_Shrink"
+
+[spells."duo.hand.flow"]
+prefab = "Card_Hand_Ally_PortalFlow"
+why = "a card of the hand that can be passed (250): green outline and motes towards the portal"
+
+[effects."duo.hand.flow"]
+prefab = "Card_Hand_Ally_PortalFlow"
+play = "Birth"
+branch = { "Birth State" = "StartRight" }
+stop = "Death"
+hold = true
+
+[spells."duo.hand.enter"]
+prefab = "Card_Hand_Ally_PortalEnter"
+why = "the card goes into the portal (253): the FSM moves the actor to the portal and scales it to 0, no picture of its own"
+
+[spells."duo.hand.arrive"]
+prefab = "ReuseFX_Generic_SpawnToHand_FromBGPortal_Super"
+why = "a card the teammate passed comes out of the portal (258)"
+
+[effects."duo.hand.arrive"]
+prefab = "ReuseFX_Generic_SpawnToHand_FromBGPortal_Super"
+play = "Death"
+timeline = true
+
+[spells."duo.hand.warp"]
+prefab = "BaconFX_Duos_HandWrap"
+why = "a card goes to the teammate by a spell, not over the portal (the typo is the client's); BaconFX_Duos_HandWarp_Super, which the cards name, only puts it on the target"
+
+[effects."duo.hand.warp"]
+prefab = "BaconFX_Duos_HandWrap"
+
+[spells."duo.minion.warp"]
+prefab = "BaconFX_Duos_MinionWarp"
+why = "a minion of the board goes to the teammate; the target's effect of BaconFX_Duos_MinionWarp_Super"
+
+[effects."duo.minion.warp"]
+prefab = "BaconFX_Duos_MinionWarp"
+
+[spells."duo.vignette"]
+prefab = "BaconFX_Duos_Teammate_PortalVignette"
+why = "round the screen while the player looks at the teammate's board; its Animator has the way in and out"
+
+[effects."duo.vignette"]
+prefab = "BaconFX_Duos_Teammate_PortalVignette"
+play = "Birth"
+stop = "Death"
+hold = true
+
+[spells."duo.ping"]
+prefab = "Card_Play_Ally_TeammatePing"
+why = "a teammate's ping over a minion (243): the bubble and the picture of [sprites], both SpriteRenderers"
+
+[spells."duo.ping.hero"]
+prefab = "Card_Play_Hero_TeammatePing"
+
+[spells."duo.ping.power"]
+prefab = "Card_Play_HeroPower_TeammatePing"
+
+[spells."duo.ping.hand"]
+prefab = "Card_Hand_Ally_TeammatePing"
+
+[spells."duo.pair"]
+prefab = "Card_Play_Ally_Bacon_Pair_Teammate"
+why = "the teammate has a copy of this minion (245)"
+
+[spells."duo.pair.hand"]
+prefab = "Card_Hand_Ally_Bacon_Pair_Teammate"
+
+[effects."duo.triple"]
+prefab = "Card_Play_Ally_Bacon_LastofaTriple_Teammate"
+hold = true
+why = "with this minion the teammate has three (244)"
+
+[effects."duo.triple.hand"]
+prefab = "Card_Hand_Ally_Bacon_LastofaTriple_Teammate"
+hold = true
+
+[spells."mulligan.coin"]
+prefab = "Coin"
+why = "the coin of the mulligan (MulliganManager.coinPrefab, CoinEffect): CoinSpawn flies in with sparks, then the coin itself: MulliganCoinDrop1_Edit when it falls to us, Drop2 to the opponent, MulliganCoinDropGo2Card and Coin2Card when it turns into the card"
+
+[effects."mulligan.coin.card"]
+prefab = "Coin"
+fsm = "Coin/GameObject"
+play = "Birth"
+why = "the coin becomes The Coin's card: motes under the card, 0.1 s"
+
+# The rope at the end of a turn (fidelity 78), put on the bone TurnTimerBone
+
+[spells."turn.timer"]
+prefab = "TurnTimer"
+why = "the fuse over the table: behaviour TurnTimer has its numbers (m_RopeCapSeconds 20, m_FuseMatVal*, the sparks' bones). Its FSM's Birth rolls the rope out while the clip moves the material's _Xamount for 1 s; then, by code, the sparks go from SparksStartBone to SparksFinishBone and _Xamount from Start to Finish of the wick and its shadow, both linear in the time left; Death is the time out, Cancel an ended turn. CountdownText is Battlegrounds'"
+
+[effects."turn.timer"]
+prefab = "TurnTimer"
+play = "Birth"
+hold = true
+why = "the sparks, flare and smoke at the burning end; they move with the node Sparks"
+
+[effects."turn.timer.end"]
+prefab = "TurnTimer"
+play = "Death"
+branch = { "Play FX?" = "Action" }
+why = "the time is out: the smoke at the end turn button and the camera's shake (the FSM's PlayTimeoutFx: false in Battlegrounds, whose rope only goes)"
+
+# Particles of parts exported without them (fidelity: the leaderboard's glow, the ice on a hero)
+
+[effects."leaderboard.tile.next"]
+prefab = "PlayerLeaderboardTeamSolo"
+only = ["NextOpponenetFX"]
+fsm = ""
+hold = true
+why = "the glow round the next opponent's tile: the tile's FSM plays it as the tile pops out (PopOut) and stops it (PopIn)"
+
+[effects."leaderboard.tile.motes"]
+prefab = "PlayerLeaderboardTeamSolo"
+only = ["FX_motes"]
+fsm = ""
+why = "the blue motes as a tile appears (the state Unrevealed)"
+
+[effects."leaderboard.team.next"]
+prefab = "PlayerLeaderboardTeamDuo"
+only = ["NextOpponenetFX Full"]
+fsm = ""
+hold = true
+why = "Duos: the glow round the next opponents' tile"
+
+[effects."leaderboard.team.motes"]
+prefab = "PlayerLeaderboardTeamDuo"
+only = ["FX_motesP1", "FX_motesP2"]
+fsm = ""
+why = "Duos: the motes of the team's two heroes as the tile appears"
+
+[effects."std.hero.frozen"]
+prefab = "Card_Play_Hero_Frozen"
+branch = { "Scale Hero Frame?" = "isRegular" }
+stop = "Death"
+why = "the mist of a frozen hero (the ice is spells.std.hero.frozen); Death shatters it"
+
+# Trigger badges of the standard table that flash (FX_StarBurst) and a sigil that comes and goes
+
+[spells."std.inspire"]
+prefab = "Card_Play_Ally_Inspire_Quick"
+tag = "INSPIRE"
+
+[spells."std.weapon.trigger"]
+prefab = "Card_Play_Weapon_Trigger_Quick"
+tag = "TRIGGER_VISUAL"
+
+[spells."std.hero.power.trigger"]
+prefab = "Card_Play_HeroPower_Trigger_Quick"
+tag = "TRIGGER_VISUAL"
+
+[spells."std.location.trigger"]
+prefab = "Card_Play_Location_Trigger_Quick"
+tag = "TRIGGER_VISUAL"
+
+[spells."std.hero.power.coin"]
+prefab = "Card_Play_HeroPower_CoinManaGem"
+why = "the coin in place of the mana gem of a hero power that costs coins; its FSM's Birth sets the coin's scale. Its particles (FX_Plasma) hang on a node that is off: the client never shows them, there is no effect"
+
+[effects."std.lifesteal"]
+prefab = "Card_Play_Ally_Lifesteal_Quick"
+play = "Action"
+
+[effects."std.inspire"]
+prefab = "Card_Play_Ally_Inspire_Quick"
+play = "Action"
+
+[effects."std.weapon.trigger"]
+prefab = "Card_Play_Weapon_Trigger_Quick"
+play = "Action"
+
+[effects."std.hero.power.trigger"]
+prefab = "Card_Play_HeroPower_Trigger_Quick"
+play = "Action"
+
+[effects."std.location.trigger"]
+prefab = "Card_Play_Location_Trigger_Quick"
+play = "Action"
+
+[effects."std.sigil"]
+prefab = "Card_Play_Sigil_DemonHunter"
+play = "Birth"
+why = "a sigil put on the hero: Card_InPlay_Sigil_Spawn and its smoke, the icon at the end"
+
+[effects."std.sigil.trigger"]
+prefab = "Card_Play_Sigil_DemonHunter"
+play = "Action"
+why = "a sigil goes off: Card_InPlay_Sigil_Shatter 0.5 s in, the burst, then the smoke as the icon hides"
+
+# Pictures the code puts on a SpriteRenderer: scene.json namedSprites
+
+[sprites]
+"ping.bubble" = "TeammatePing_ChatBubble"
+"ping.check" = "TeammatePing_Check"
+"ping.exclamation" = "TeammatePing_Exclamation"
+"ping.question" = "TeammatePing_Question"
+"ping.warp" = "TeammatePing_Warp"
+"ping.x" = "TeammatePing_X"

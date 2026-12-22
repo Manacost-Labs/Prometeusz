@@ -155,3 +155,14 @@ def test_the_controller_keeps_states_transitions_parameters_and_clip_ids():
                                      "duration": 0.0, "fixedDuration": True, "offset": 0.0, "exitTime": None,
                                      "interruption": "none"}]
     assert flip["transitions"][0]["to"] == "Entry"
+
+
+def test_a_two_parameter_blend_names_each_clip_and_its_place():
+    """MinionShakeAnimator: posx, posy pick the clip; the tree's leaves are in their own order."""
+    root = {"m_BlendEventID": 1, "m_BlendEventYID": 2, "m_ChildIndices": [2, 1], "m_ClipID": mecanim.NO_CLIP,
+            "m_Blend2dData": {"data": {"m_ChildPositionArray": [{"x": 0.0, "y": 0.10000000149}, {"x": 1.0, "y": 0.0}]}}}
+    nodes = [{"data": root}, {"data": {"m_ClipID": 0}}, {"data": {"m_ClipID": 1}}]
+    named = {1: "posx", 2: "posy"}.get
+    assert mecanim.blend_2d(nodes, ["large", "small"].__getitem__, named) == {
+        "params": ["posx", "posy"], "clips": [{"clip": "small", "at": [0.0, 0.1]}, {"clip": "large", "at": [1.0, 0.0]}]}
+    assert mecanim.blend_2d([{"data": {"m_ClipID": 0}}], ["large"].__getitem__, named) is None

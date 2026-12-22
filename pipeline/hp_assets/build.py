@@ -32,7 +32,8 @@ from hp_assets import standard as standard_source
 from hp_assets import words as standard_words
 from hp_assets.census import load_index
 from hp_assets.extract import KeySpec, crop_image, find_object, load_keys, object_image
-from hp_assets.fonts import GLYPHS, render_numbers
+from hp_assets.files import write_index
+from hp_assets.fonts import GLYPHS, SPREAD, NumbersAtlas, render_numbers, render_outline
 from hp_assets.fonts import SIZE as FONT_SIZE
 from hp_assets.manifest import (
     SCHEMA,
@@ -204,9 +205,8 @@ def numbers_font(client: hs.Client, font: dict) -> ImageFont.FreeTypeFont:
     raise BuildError(f"no Font {font['object']} in {font['assets']}")
 
 
-def numbers_entry(root: Path, font: ImageFont.FreeTypeFont, face: str, stem: str, source: str) -> dict:
-    """`fonts/<stem>.png` + `.fnt`: the digits atlas of `font`, and its manifest entry."""
-    atlas = render_numbers(font, face, f"{stem}.png")
+def atlas_entry(root: Path, atlas: NumbersAtlas, stem: str) -> dict:
+    """Writes `fonts/<stem>.png` + `.fnt`; their paths, hashes and the page's size."""
     buffer = io.BytesIO()
     atlas.page.save(buffer, "PNG", optimize=True)
     page = buffer.getvalue()
@@ -219,9 +219,19 @@ def numbers_entry(root: Path, font: ImageFont.FreeTypeFont, face: str, stem: str
         "page": {
             "file": f"fonts/{stem}.png", "w": atlas.page.width, "h": atlas.page.height, "sha256": sha256_hex(page),
         },
+    }
+
+
+def numbers_entry(root: Path, font: ImageFont.FreeTypeFont, face: str, stem: str, source: str) -> dict:
+    """The digits atlas of `font` and the one with the outline apart (`outline`): the manifest entry."""
+    atlas = render_numbers(font, face, f"{stem}.png")
+    outline = render_outline(font, face, f"{stem}.outline.png")
+    return {
+        **atlas_entry(root, atlas, stem),
         "glyphs": GLYPHS,
         "lineHeight": atlas.line_height,
         "source": source,
+        "outline": {**atlas_entry(root, outline, f"{stem}.outline"), "spread": SPREAD},
     }
 
 
@@ -251,9 +261,15 @@ def write_fonts(root: Path, font: ImageFont.FreeTypeFont, spec: dict, languages:
     """The digits atlas (`numbers`) and the languages' own (`language_numbers`); other files of `fonts/` go."""
     fonts = {"numbers": numbers_entry(root, font, spec["object"], "numbers", f"{spec['assets']}:{spec['object']}"),
              **(languages or {})}
-    remove_unlisted(root / "fonts", {Path(f["file"]).name for f in fonts.values()}
-                    | {Path(f["page"]["file"]).name for f in fonts.values()})
+    remove_unlisted(root / "fonts", font_files(fonts))
     return fonts
+
+
+def font_files(fonts: dict) -> set[str]:
+    """The names in `fonts/` of the manifest's `fonts`: each atlas and the one with its outline apart (a pack built
+    before session 6 has none)."""
+    atlases = [a for f in fonts.values() for a in (f, f.get("outline")) if a]
+    return {Path(f).name for a in atlases for f in (a["file"], a["page"]["file"])}
 
 
 def art_encoded_otherwise(root: Path) -> bool:
@@ -372,6 +388,7 @@ def build_stage(client: hs.Client, stage: Path, keys_file: Path, cache: Path, jo
         "standard": standard,
     }
     manifest = write_manifest(stage, manifest)
+    write_index(stage, client.build)
     problems, _ = verify(stage, client.build, current=False)
     if problems:
         raise BuildError("the new pack fails verify, the live one is kept:\n  " + "\n  ".join(problems[:20]))

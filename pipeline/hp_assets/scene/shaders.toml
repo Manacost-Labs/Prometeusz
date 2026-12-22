@@ -177,3 +177,453 @@ keywords = []
 programs = { vertex = "7684d1d908973b680c50dfacd435fd9f36227dbffae6fe7dae7aecf0d23aef17", fragment = "885a638d6ad49f34ab736eb4d2193bf983a56760a583ddab4d0817bc652211fe" }
 vertex = []
 fragment = ["out = (1, 1, 1, 1)"]
+
+# The shaders docs/fidelity.md asked for (66, 88, 89, 113), and the reborn shards' and the rim flash's.
+
+[shaders."Hero/Additive/Additive"]
+used = "the plain glow, on more materials of the scene than any other shader"
+keywords = []
+programs = { vertex = "4625c1656f1a974c73ab2692e47d0a0689bb9d981f8da3fab3ecbcf50588686b", fragment = "7ab4ee2f668aadc37876d817a20e16097b7d697e22d149fae5c0a547e9e7eec5" }
+vertex = [
+    "uv = uv0 * _MainTex_ST.xy + _MainTex_ST.zw",
+    "k = 2 * vc * _TintColor",
+    "k.rgb *= 1 + _LightingBlend * (ambient + light - 1)",
+]
+fragment = ["out = tex(_MainTex, uv) * k"]
+notes = [
+    "Blend SrcAlpha, One: what adds is out.rgb * out.a. Nothing is clamped before the blend.",
+    "_Color is a property the pass does not read: the tint is _TintColor, half of it is the texture as it is.",
+    "The second pass (the glow of _GlowColor) is not drawn.",
+]
+
+[shaders."Hero/Additive/AdditiveFresnelScroll"]
+used = "the shards of a reborn minion"
+keywords = []
+programs = { vertex = "e0835540c9977592d80b7ab7bd0474358cd7a48763702d82175906211c59e713", fragment = "49ff0f3059409a5a60d798c41e43f9616fe29b1cd2aaaec0d2cf7320eb11defb" }
+vertex = [
+    "uv = (uv0 + (_UScroll, _VScroll)) * _MainTex_ST.xy + _MainTex_ST.zw",
+    "k = vc * _Color * _Intensity",
+    "k.rgb *= 1 + _LightingBlend * (ambient + light - 1)",
+    "facing = saturate(dot(normal, direction to the camera))",
+    "f = 0.5 * smoothstep(1 - _FresnelWidth, 1, facing)",
+]
+fragment = [
+    "a = f * _FresnelAlpha",
+    "out.rgb = tex(_MainTex, uv).rgb * k.rgb * f * _FresnelColor.rgb * _FresnelIntensity * a",
+    "out.a = a * a",
+]
+notes = [
+    "Blend SrcAlpha, One; back faces are culled. The texture's alpha and k.a are not used.",
+    "It glows where the surface faces the camera and is dark at the rim, the other way round than a fresnel rim.",
+    "_UScroll and _VScroll are the offset itself, not a speed: a clip moves them, the clock does not.",
+    "The normal and the camera are compared in the object's space (its scale is not undone).",
+]
+
+[shaders."Hero/Self-Illumin_Diffuse"]
+used = "the gems and the weapon's durability, lit and glowing by themselves"
+keywords = ["_ADDITIONAL_LIGHTS"]
+programs = { vertex = "5988432e0afd71690d7728983a1c3f343e04f1870e8c2f6820937ef9cfe0db9c", fragment = "2fe021995216caf849afa93b0641559790ec08096ff1ca6a8a12cfa5978ee007" }
+vertex = ["uv = uv0 * _MainTex_ST.xy + _MainTex_ST.zw"]
+fragment = [
+    "c = tex(_MainTex, uv).rgb * _Color.rgb",
+    "lit = light * saturate(dot(normal, direction to the light)) + ambient",
+    "own = mix(1, ambient, _LightingBlend)",
+    "out.rgb = c * (lit + own)",
+    "out.a = 1",
+]
+notes = [
+    "Opaque. The colour is added twice: once lit, once by itself.",
+    "The point lights of the scene add to lit; the replay has none.",
+]
+
+[shaders."Custom/Card/UnlitTextureDualClass"]
+used = "the frame of a card of two classes"
+keywords = []
+programs = { vertex = "2decce2038fc03a29f666803a06cf5dbb49cd73230db5bc25fa35c268518c4dd", fragment = "ded7ede7123f5ab1f546517ee68f39fce551d4322ee8938b2da21a79dc490ae8" }
+vertex = [
+    "uv = uv0 * _MainTex_ST.xy + _MainTex_ST.zw",
+    "k = mix(vc, (ambient + light, 1), _LightingBlend)",
+]
+fragment = [
+    "first = tex(_MainTex, uv)",
+    "second = tex(_SecondTex, uv)",
+    "out = k * (uv.x <= _MiddleValue ? first : mix(first, second, _EnableDualClass))",
+]
+notes = [
+    "Opaque, both faces. The border is hard: the left of _MiddleValue is the first class, the right the second.",
+    "Both textures take the UV of the first one (_SecondTex_ST is not read).",
+    "_EnableDualClass is 0 in the material: the code sets it to 1 with the second class's frame.",
+]
+
+[shaders."Custom/Card/Unlit_2Texture2uv"]
+used = "the parts of a hand card with a second texture over the first"
+keywords = []
+programs = { vertex = "d9207eb249aae56826b1da3d99a431554b20286966ea2f6fbdb61a4511c5c177", fragment = "8db0b20c68bb509403fcc47e37baeb53fbf788b44aac2232d9fb50cfb906972c" }
+vertex = [
+    "uv = uv0 * _MainTex_ST.xy + _MainTex_ST.zw",
+    "uv2 = uv1 * _SecondTex_ST.xy + _SecondTex_ST.zw",
+    "k = mix(vc, (ambient + light, 1), _LightingBlend) * _Color",
+]
+fragment = [
+    "t = tex(_MainTex, uv)",
+    "s = tex(_SecondTex, uv2) * _SecondTint * _BlendIntensity",
+    "c = mix(t, t * s, s.a)",
+    "out = min(c, (c + 0.15) * k)",
+]
+notes = ["Opaque. The second texture darkens the first by its alpha; k can only darken the result, never brighten it."]
+
+[shaders."Hero/Unlit/Unlit_2Texture2uv"]
+used = "the overlay of two textures with a UV each"
+keywords = []
+programs = { vertex = "1f54eb8b9584234bce963250f65aef7c64ddaf10d4a857c5658d9a6a1fa1a0ad", fragment = "f5d57c14f4e1bd961ee50b2badb55cd50cf016213b0a7459d9ac2b4c77b793d4" }
+vertex = [
+    "uv = uv0 * _MainTex_ST.xy + _MainTex_ST.zw",
+    "uv2 = uv1 * _SecondTex_ST.xy + _SecondTex_ST.zw",
+    "k = mix(vc, (ambient + light, 1), _LightingBlend) * _Color",
+]
+fragment = [
+    "t = tex(_MainTex, uv)",
+    "s = tex(_SecondTex, uv2) * _SecondTint * _BlendIntensity",
+    "out = mix(t, t * s, s.a) * k",
+]
+notes = ["Opaque. Custom/Card/Unlit_2Texture2uv without its limit."]
+
+[shaders."Hero/FX_Wind_Diffuse"]
+used = "the leaves on the table"
+keywords = ["_ADDITIONAL_LIGHTS"]
+programs = { vertex = "bedae329c59fa55c84c1301718f697160a8e25b519456d5fa1ba28e10a84e324", fragment = "b416d810e710b5ed2075aeb023460161089af659bee14595d80466ffaed7212d" }
+vertex = [
+    "w = seconds / 20 * _Speed",
+    "gust = (sin(w * _WindGust) + 2) * _WindIntensity * 0.2 * vc.r",
+    "a = 0.01 * gust * sin(30 * w + pos.x * _WindDetail)",
+    "b = 0.02 * gust * cos(42 * w + pos.z * _WindDetail)",
+    "pos.x -= 0.5 * a + 0.3 * b",
+    "pos.z += 0.25 * a - 0.5 * b",
+    "uv = uv0",
+]
+fragment = [
+    "t = tex(_MainTex, uv)",
+    "out.rgb = t.rgb * (light * saturate(dot(normal, direction to the light)) + ambient)",
+    "out.a = t.a",
+]
+notes = [
+    "Opaque. pos is in the object's space, before its matrix; the red of the vertex colour says how far a vertex sways (0 at the stem).",
+    "The clock is Unity's _Time (seconds since the level began), not _ShaderTime; its phase is of no matter.",
+    "The normal does not sway; _MainTex_ST is not read. The point lights add to the light; the replay has none.",
+]
+
+[shaders."Hero/Particle/Particles_Transparent_ColorAsAlpha"]
+used = "smoke and glow particles whose picture is the alpha, the rim's flash"
+keywords = []
+programs = { vertex = "448d13243e4c172af5218b298be8cdb726767afec99df1bcb0aad3ae6005a4e6", fragment = "d437ee542aeb52cfbe861489bdac2ca8e293f436909f4b3e27e8b2b157e8a996" }
+vertex = [
+    "uv = uv0 * _MainTex_ST.xy + _MainTex_ST.zw",
+    "k = vc * _TintColor * _Intensity",
+    "k.rgb *= 1 + _LightingBlend * (ambient - 1)",
+]
+fragment = [
+    "t = tex(_MainTex, uv)",
+    "out.rgb = 2 * k.rgb",
+    "out.a = saturate(dot(t.rgb, (0.3, 0.59, 0.11)) * _AlphaIntensity) * k.a",
+]
+notes = [
+    "Blend SrcAlpha, OneMinusSrcAlpha. The texture gives no colour, only its brightness as the alpha.",
+    "_Intensity also multiplies the alpha. The second pass (the glow) is not drawn.",
+]
+
+[shaders."Effects/FX_Transparent_ColorAsAlpha"]
+used = "the same for meshes: the texture colours too"
+keywords = []
+programs = { vertex = "ddfc0c87d859e6dcabd98e6d26c2982250a652233188d30f02a86c5cb7a5dbba", fragment = "a09eb293fb6c415eb6e435e0126192a9b0a886ef029a804cd2585fd61dfe29a0" }
+vertex = ["uv = uv0 * _MainTex_ST.xy + _MainTex_ST.zw"]
+fragment = [
+    "t = tex(_MainTex, uv)",
+    "out.rgb = t.rgb * _Color.rgb * _Intensity",
+    "out.a = dot(t.rgb, (0.3, 0.59, 0.11)) * _AlphaIntensity * _Intensity",
+]
+notes = ["Blend One, OneMinusSrcAlpha. The vertex colour and _Color.a are not used."]
+
+[shaders."FX/CommonFX"]
+used = "the newer effects: one shader, switched by the material's keywords (22 materials of the scene, most of the finishers')"
+keywords = ["_COLORING_RAMP", "_DISSOLVE_NONE", "_SECONDTEXTURETYPE_RGBR", "_SECONDTEXTURE_NONE", "_TEXTURETYPE_RGBR"]
+programs = { vertex = "e332619eb1538445ce6688ea9210b81325ee1c1ac194c83bac5266e9bfdc6e2f", fragment = "0326ef65c6bfebc4b1999d5e13ccd0a64122136434f01e53e033d45e270bf6e3" }
+vertex = [
+    "T = 2 * seconds",
+    "uv = swap(uv0 * _MainTex_ST.xy + _MainTex_ST.zw, _SwapUV); _SCROLLING_ON: uv += fract(T * _ScrollingSpeed.xy)",
+    "uv2 = swap((_SECONDTEXGLOBALUV_ON ? world.xz : uv0) * _SecondTex_ST.xy + _SecondTex_ST.zw, _SecondTexSwapUV) + fract(T * _SecondTexSpeed_NoiseForce.xy)",
+    "_SECONDTEXROTATION_ON: uv2 turns about 0.5 * _SecondTex_ST.xy by _SecondTexRotSpeed * T - radians(_SecondTexInitRot)",
+    "alpha = vc.a",
+    "_VERTEXMASK_ON: m = uv0 * _VertexMaskUVScaleOffset.xy + _VertexMaskUVScaleOffset.zw; g = mix(_VertexMaskLinearGradient.xz, _VertexMaskLinearGradient.yw, m.x); alpha *= saturate(mix(g.x, g.y, m.y) * saturate((1 - |2 * m - 1|^2) * _VertexMaskAlphaMul))",
+    "edge = max(1.01 * _DissolveFactor, 1 - alpha - _MinAlpha) * (2 * _DissolveSmoothness + 1) - _DissolveSmoothness",
+    "shown = max(alpha, _IgnoreVertexAlpha)",
+    "spread(c) = c.a * (2 * c.rgb, 1 - saturate(2 * max(c.r, c.g, c.b) - 1))",
+    "k = spread((vc.rgb, _DISSOLVE_NONE: alpha, _DISSOLVE_MAINALPHA: shown, _DISSOLVE_SECONDALPHA: 1) * _Color) * _AlphaMul",
+    "k2 = spread(vc * _Color2) * (_ColorMul2, _ColorMul2, _ColorMul2, 1)",
+]
+fragment = [
+    "typed(t): _RGBA t; _RGBR (t.rgb, t.r); _AAAA t.a in all four; _MAKEBW dot(t.rgb, (0.299, 0.587, 0.114)) in all four",
+    "s = tex(_SecondTex, _SecondTexClampUV ? saturate(uv2) : uv2)",
+    "_SECONDTEXTURE_NOISEUV: uv += (2 * s.xy - 1) * _SecondTexSpeed_NoiseForce.zw",
+    "t = typed(tex(_MainTex, _ClampUV ? saturate(uv) : uv)) by _TEXTURETYPE",
+    "_SECONDTEXTURE_FLOWMAP instead: flow = (2 * s.xy - 1) * _SecondTexSpeed_NoiseForce.zw; p = fract(seconds / 2), q = fract(seconds / 2 + 0.5); t = mix(tex(_MainTex, uv + q * flow), tex(_MainTex, uv + p * flow), |1 - 2 * q|)",
+    "c = (t.rgb + _ColorAdd) * max(t.a, _PremultipliedRGBTexture)",
+    "_COLORING_RAMP: g = c.g; c *= mix(mix(_LastColor, _MidColor, g / _MiddlePointPos), mix(_MidColor, _WhiteColor, (g - _MiddlePointPos) / (1 - _MiddlePointPos)), saturate(5 * (g - _MiddlePointPos)))",
+    "o = (c * _ColorMul, t.a); s = typed(s) by _SECONDTEXTURETYPE",
+    "_SECONDTEXTURE_ADD: o += s * k2",
+    "_SECONDTEXTURE_MASK, not _DISSOLVE_SECONDALPHA: o *= mix(1, s.a, _Color2.a)",
+    "_DISSOLVE_MAINALPHA: o *= smoothstep(saturate(edge - _DissolveSmoothness), saturate(edge + _DissolveSmoothness), t.a)",
+    "_DISSOLVE_SECONDALPHA: x = saturate(s.a - (2 * (edge + _DissolveFactor) - 1)) ^ (10 * _DissolveSmoothness); rim = (1 - x)^10 * o.a where s.a > 0; o *= x; o.rgb += rim * _Color2.rgb * _ColorMul2 * shown",
+    "out = o * k",
+]
+notes = [
+    "The blend is the material's (_SrcBlendOutline, _DstBlendOutline): One, OneMinusSrcAlpha in all of the scene's. spread makes one blend do both: a colour up to its half covers, brighter it adds.",
+    "The programs are of one variant of 1,081; the rules of the other keywords were read from the variants the finishers' materials use.",
+    "Not read: _FRESNEL_ON, _DISTANCEFADEOUT_ON, _COLORING_LOOKUP, _SECONDTEXTURE_REFLECTION, and the second pass (the glow), which is not drawn.",
+    "packages/scene/src/render/commonfx.ts is this in GLSL.",
+]
+
+[shaders."Hero/MaskUV2PanUV1Alpha"]
+used = "the rope of a turn's end and its shadow"
+keywords = []
+programs = { vertex = "e99c38347271bfa8a4c5b67f5898d86043ddf514aafff1757c41858788ee2000", fragment = "969d7d6e5a6e82ab2a127a30e03d498f64ed3ac3dbb6ac96c20003dc3d959b17" }
+vertex = [
+    "uv = uv0 * _Diffuse_ST.xy + _Diffuse_ST.zw",
+    "m = uv1 * _Mask_ST.xy + _Mask_ST.zw",
+    "mask = (2 * m.x + _Xamount, 2 * m.y)",
+    "k = 1 + _LightingBlend * (ambient + light - 1)",
+]
+fragment = [
+    "c = tex(_Diffuse, uv) * _Color",
+    "out.rgb = c.rgb * (2 * k.rgb + 1)",
+    "out.a = c.a * tex(_Mask, mask).r * _Amount",
+]
+notes = [
+    "Blend SrcAlpha, OneMinusSrcAlpha, no depth written, both faces.",
+    "_Xamount is the offset itself, not a speed: the rope burns away as it goes from 0.42 to -1.5. The mask's UV really counts twice.",
+    "The other floats of the material (_Brightness, _Strength, the speeds) are not read.",
+]
+
+[shaders."Obsolete/Pegasus/DiffuseMaskUV2PanAlpha"]
+used = "the coil of the rope as it rolls out"
+keywords = ["_ADDITIONAL_LIGHTS"]
+programs = { vertex = "cdb4bcd21b8a5aecb046cf7d946e1d42bb44bea494d2e75b8a94fa90e9cb365d", fragment = "eb2841b3c9ba8d54695d3ac61a2256f360fad163d3e50cddeb9a066d8c8b8ba9" }
+vertex = ["uv = uv0", "mask = (uv1.x + _Xamount, uv1.y + seconds / 20 * _YSpeed)"]
+fragment = [
+    "c = tex(_Diffuse, uv).rgb * _Color.rgb",
+    "out.rgb = c * (light + 1)",
+    "out.a = tex(_Mask, mask).r",
+]
+notes = [
+    "Blend SrcAlpha, OneMinusSrcAlpha, no depth written, back faces culled.",
+    "The light does not ask for the normal. _Diffuse_ST, _Mask_ST and the texture's alpha are not read; the point lights add to the light; the replay has none.",
+    "The clock is Unity's _Time, as in Hero/FX_Wind_Diffuse; the rope's _YSpeed is 0.",
+]
+
+[shaders."Custom/FX/FX_SneakySmoke"]
+used = "the smoke of the Fatigue card"
+keywords = []
+programs = { vertex = "3ef07bd292d518a8abe36c97dffec2c3a09cddd60a6bdbc53cd73759a102bd9c", fragment = "fccf19cf69885042901aaf18a6e1f7ccfe8703979ebc50b99f8aea45ee6d7d65" }
+vertex = ["uv = uv0 * _MainTex_ST.xy + _MainTex_ST.zw", "a = vc.a * _Color.a"]
+fragment = [
+    "m = tex(_MainTex, uv).r * a",
+    "out.rgb = mix(_Color.rgb, _SecondColor.rgb, m) * _Intensity",
+    "out.a = m * _Intensity",
+]
+notes = [
+    "Blend SrcAlpha, OneMinusSrcAlpha, no depth written, both faces.",
+    "Only the red of the texture counts: thin smoke has _Color, thick _SecondColor.",
+]
+
+[shaders."Hero/Diffuse/DiffuseAlphaMaskScroller"]
+used = "the gems: mana crystals and coins, attack, health and rarity"
+keywords = []
+programs = { vertex = "96df884eb7a4e0d30b39ff3b08d18d2533a1d353270f34d1ade5e4f0efe4af7c", fragment = "596280cb9bd020cab43b8702dfa6675e27208dbd3598260f42a050a00a6ed4eb" }
+vertex = [
+    "uv = uv0 * _MainTex_ST.xy + _MainTex_ST.zw",
+    "scroll = uv0 * (_ScaleX, _ScaleY) + seconds / 20 * (_XSpeed, _YSpeed)",
+    "k = _TintColor",
+    "k.rgb *= 1 + _LightingBlend * (ambient + light - 1)",
+]
+fragment = [
+    "t = tex(_MainTex, uv)",
+    "s = tex(_ScrollingTex, scroll).r",
+    "out.rgb = (t.rgb + 1.5 * s * _tint.rgb * t.a * _Intensity) * _Fade.rgb * k.rgb",
+    "out.a = k.a",
+]
+notes = [
+    "Opaque. The texture's alpha is where the light moves over the gem.",
+    "_ScrollingTex takes the sampler (wrap and filter) of _MainTex; _ScrollingTex_ST is not read.",
+    "The clock is Unity's _Time, as in Hero/FX_Wind_Diffuse.",
+]
+
+[shaders."Custom/Card/UnlitDesat"]
+used = "the portrait of a dying minion (namedMaterials death.portrait)"
+keywords = []
+programs = { vertex = "7817f7fe106791b0f9b2657ad349ed4a113289d1e3bf32d8943ca9a8edc46f61", fragment = "2373a7ff4174ef91a1a5432b9dbb79129b929e5af72ca927c354e48344d96fe4" }
+vertex = [
+    "uv = uv0 * _MainTex_ST.xy + _MainTex_ST.zw",
+    "k = mix(vc, (ambient + light, 1), _LightingBlend)",
+]
+fragment = [
+    "t = tex(_MainTex, uv)",
+    "grey = 0.3 * _ValueRange * (t.r + t.g + t.b)",
+    "out = mix(t, _Color * grey, _Transistion) * k",
+]
+notes = [
+    "Opaque. _Transistion (the client's spelling) takes the picture to grey, _Color tints the grey, _ValueRange brightens it.",
+]
+
+[shaders."Hero/AddMultiply/AddMultiplyFXRotation"]
+used = "the glow round a reborn minion (FX_Reborn_EdgeGlow), charge, the elusive dome, battlecry's flash, a quest's flare, the rays of \"Your Turn\""
+keywords = []
+programs = { vertex = "9e17dea36cdad31e3317a4497ef2a68655603a67af4d3d9b7a36b0d3af92ad71", fragment = "4b6060ae9d87f0933b05ca345b0efab37fabbf0c116bf14bd63639b449fe8095" }
+vertex = [
+    "uv = uv0",
+    "a = seconds / 20 * _RotSpeed",
+    "d = (uv0 - 0.5 - (_RotPivotX, _RotPivotY)) * (_ScaleX, _ScaleY)",
+    "fx = (cos(a) * d.x + sin(a) * d.y, cos(a) * d.y - sin(a) * d.x) + 0.5",
+    "k = vc * 2 * _Intensity * _FxIntensity * _Color.a",
+    "k.rgb *= 1 + _LightingBlend * (ambient + light - 1)",
+]
+fragment = [
+    "t = tex(_MainTex, uv)",
+    "f = tex(_FxTex, fx)",
+    "out.rgb = t.rgb * _Color.rgb * f.rgb * k.rgb",
+    "out.a = t.a * (_Color.a - t.a) * f.a * k.a",
+]
+notes = [
+    "Blend One, OneMinusSrcAlpha, no depth written, both faces: the colour adds in full, the alpha only darkens what is under it a little. The colour is not multiplied by out.a: with SrcAlpha the glow is gone.",
+    "out.a is below 0 where t.a > _Color.a: clamp it to 0 (the render target does), else the blend brightens the background.",
+    "_Color.a is a factor of the whole light (k), and _Intensity counts twice. No texture's scale and offset are read.",
+    "_RotPivotX and _RotPivotY are the pivot's offset from the centre. The clock is Unity's _Time, as in Hero/FX_Wind_Diffuse: the angle is in radians, _RotSpeed / 20 a second.",
+    "The reborn minion: _Intensity is 0 in the material and is led by the clips (Birth 0 -> 0.65 -> 0.4, Idle 0.4 -> 0.2 -> 0.4 in 7 s): k is 2.05 to 1.02 with _FxIntensity 4.5 and _Color.a 0.569. The dark halo under it (Particles_Transparent_ColorAsAlpha) gives no light.",
+]
+
+[shaders."Hero/Additive/AdditiveFresnelScrollInverse"]
+used = "the inner shards of a reborn minion"
+keywords = []
+programs = { vertex = "cfc811ca39d6249c76b2272b55a3ac58a5d22dd90fe162f546aada8f9dcc2339", fragment = "cec9c165fa980906e902b2191c406a4594d7a6b5d4d6e209fce37ce6505e8e6f" }
+vertex = [
+    "uv = (uv0 + (_UScroll, _VScroll)) * _MainTex_ST.xy + _MainTex_ST.zw",
+    "k = vc * _Color * _Intensity",
+    "k.rgb *= 1 + _LightingBlend * (ambient + light - 1)",
+    "facing = saturate(dot(normal, direction to the camera))",
+    "a = 0.5 * _FresnelAlpha * smoothstep(1 - _FresnelWidth, 1, 1 - facing)",
+]
+fragment = [
+    "out.rgb = tex(_MainTex, uv).rgb * k.rgb * a * _FresnelColor.rgb * _FresnelIntensity * a",
+    "out.a = a * a",
+]
+notes = [
+    "Blend SrcAlpha, One; back faces are culled. The texture's alpha and k.a are not used.",
+    "It glows at the rim. A _FresnelWidth above 1 (2.2 on the shards) lights the middle too: the smoothstep starts below 0.",
+    "_FresnelAlpha is in both factors a of the colour; in Hero/Additive/AdditiveFresnelScroll in one.",
+]
+
+[shaders."Hero/Unlit/Unlit_Transparent2uvScrollMaskScroll"]
+used = "the mist of a stealthed minion"
+keywords = []
+programs = { vertex = "dc2a313f86401edeba5218b97b39c8cf9da52f01c4a6df86a87ec332f1b5ec3f", fragment = "925d0cc73abb754607c6b99ad0bade5db1dda83b702015ddc3e5f3e62e13869c" }
+vertex = [
+    "T = seconds / 20",
+    "u = uv0 * _MainTex_ST.xy + _MainTex_ST.zw",
+    "main = u * _ScaleMainX + T * (_ScrollMainX, _ScrollMainY) + (_UVOffsetMainU, _UVOffsetMainV)",
+    "mod = u * (_ScaleModX, _ScaleModY) + T * (_ScrollModX, _ScrollModY) + _Seed",
+    "mask = (u + (_UVOffsetModMaskU, _UVOffsetModMaskV)) * (_ScaleMaskX, _ScaleMaskY) + T * (_ScrollMaskX, _ScrollMaskY) + _Seed",
+    "shape = uv1 * _MainTex_ST.xy + _MainTex_ST.zw + T * (_ScrollGMaskX, _ScrollGMaskY)",
+    "k = vc * _Color * _Intensity",
+    "k.rgb *= 1 + _LightingBlend * (ambient + light - 1)",
+]
+fragment = [
+    "a = tex(_MaskTex, mod).r * _ModIntensity * tex(_MaskTex, mask).b * _MaskModIntensity * tex(_MaskTex, shape).g",
+    "out.rgb = tex(_MainTex, main).rgb * k.rgb",
+    "out.a = a * k.a",
+]
+notes = [
+    "Blend SrcAlpha, OneMinusSrcAlpha, no depth written, back faces culled. The two glow passes are not drawn.",
+    "One mask texture, three samples: red the moving noise, blue the second noise, green the shape by the second UV set. The main texture's alpha is not used.",
+    "_ScaleMainX scales both axes; _ScaleMainY and _MaskTex_ST are not read. The clock is Unity's _Time, as in Hero/FX_Wind_Diffuse.",
+]
+
+[shaders."Obsolete/Pegasus/DiffuseMaskUVPanUnlit_LowPrecision"]
+used = "the comets of immunity"
+keywords = ["_ADDITIONAL_LIGHTS"]
+programs = { vertex = "2d6359603cdbab73c01ad00a7ba0b3d26411d2f0f7a513f9069a14832d439191", fragment = "c415d7d042c38ed8088a552168b2e83927263757bf479fe7543c18b17212a877" }
+vertex = [
+    "k = _Color.rgb * (1 + _LightingBlend * (ambient + light - 1))",
+]
+fragment = [
+    "t = tex(_Diffuse, uv0 + clock / 2 * (_XSpeedDiffuse, _YSpeedDiffuse))",
+    "m = tex(_Mask, (2 * uv1 + clock * (_XSpeed, _YSpeed)) * _ErodeTile).r",
+    "c = t.r * _Brightness * _Color.rgb",
+    "out.rgb = c * (t.a * light + k)",
+    "out.a = t.a * (min(pow(m, _Amount), _Amount) * t.r * _power - _Strength) * _Color.a",
+]
+notes = [
+    "Blend SrcAlpha, OneMinusSrcAlpha, no depth written, both faces.",
+    "Only the red of _Diffuse and its alpha count, the colour is _Color squared (once in c, once in k). In spite of its name it is lit: the light without the normal; the point lights add to it, the replay has none.",
+    "clock is _ShaderTime (`clock` of this file). Neither texture's scale and offset nor the vertex colour are read.",
+]
+
+[shaders."Hero/Particle/Particle Additive Rotate UV"]
+used = "the rings of silence"
+keywords = []
+programs = { vertex = "4c5a8cb9d21a25693eca82103cb9495e1ee9666d6c99a10681c045c6f9b0410c", fragment = "9059849bd68af09653682691c4f43edae51b3adcec0712973a9f4a1227253cde" }
+vertex = [
+    "a = seconds / 20 * _RotSpeed - radians(_InitRot)",
+    "d = uv0 * _MainTex_ST.xy + _MainTex_ST.zw - 0.5",
+    "uv = (cos(a) * d.x + sin(a) * d.y, cos(a) * d.y - sin(a) * d.x) + 0.5",
+    "k = 2 * vc * _Color",
+    "k.rgb *= 1 + _LightingBlend * (ambient - 1)",
+]
+fragment = ["out = tex(_MainTex, uv) * k"]
+notes = [
+    "Blend SrcAlpha, One, no depth written, both faces.",
+    "_InitRot is in degrees, _RotSpeed / 20 radians a second (Unity's _Time, as in Hero/FX_Wind_Diffuse).",
+]
+
+[shaders."Custom/FX/FX_XPBar"]
+used = "the health bar of a leaderboard tile"
+keywords = []
+programs = { vertex = "de10ac0e17a850b5d914e9ccd4c735eedb46bb3460110c558df2e55e6f5c7953", fragment = "254da0dd5a6dbc9e99eec9c059150f50ca502aa37636f641eeb871e3bff83602" }
+vertex = [
+    "T = seconds / 20",
+    "uv = uv0 * _MainTex_ST.xy + _MainTex_ST.zw",
+    "bar = uv1 * _MainTex_ST.xy + _MainTex_ST.zw",
+    "n1 = (uv1.x * _NoiseScale1 - 1.7 * T - _Uadd, 0.1 * uv1.y - 0.15 * T) * _MainTex_ST.xy + _MainTex_ST.zw",
+    "n2 = (uv1.x * _NoiseScale2 - 3.5 * T - _Uadd, 0.3 * uv1.y - 0.45 * T) * _MainTex_ST.xy + _MainTex_ST.zw",
+]
+fragment = [
+    "fill = tex(_MainTex, (clamp(bar.x + 0.5 - _Percent, 0.1, 0.9), 0.04 * bar.y - 0.4 * T)).a",
+    "p = tex(_NoiseTex, n1)",
+    "q = tex(_NoiseTex, n2)",
+    "out = saturate(tex(_MainTex, uv) + (p + q * (q - p)) * _Intensity * fill)",
+]
+notes = [
+    "Opaque, no light. _Percent (0 to 1) is the health left, set by the code.",
+    "The main texture is two pictures in one: its colour is the bar's glass (uv0), its alpha the edge of the fill, read across the bar: full below _Percent, empty above it.",
+    "The clock is Unity's _Time, as in Hero/FX_Wind_Diffuse.",
+]
+
+[shaders."Custom/BaconLeaderboardArmor"]
+used = "the armor bar of a leaderboard tile"
+keywords = []
+programs = { vertex = "535926e9ce6a13df90e7f265c72c756cf67b92b3c4ae3f788402fa065339ddf8", fragment = "c17ed9a88e831d1164a79f3ad3081b95b6b38515521ba76e2080d1468d15b22d" }
+vertex = [
+    "uv = uv0 * _MainTex_ST.xy + _MainTex_ST.zw",
+    "bar = uv1 * _MainTex_ST.xy + _MainTex_ST.zw",
+]
+fragment = [
+    "end = _Percent - _RoundingRadius",
+    "r = length(bar - (end, _RoundingHeight))",
+    "discard if max(_RoundingRadius - r, end - bar.x) < 0",
+    "edge = saturate(-75 * max(_RoundingRadius - _EndCapSize - r, end - bar.x))",
+    "t = tex(_MainTex, uv) * _Color",
+    "out.rgb = t.rbg * (1 - edge)",
+    "out.a = t.a",
+]
+notes = [
+    "Blend SrcAlpha, OneMinusSrcAlpha, depth written, back faces culled, no light. _Percent (0 to 1) is set by the code.",
+    "The bar ends in a round cap (a circle of _RoundingRadius, its last _EndCapSize black).",
+    "Green and blue change places on the way out (rbg): the client's program does that (the texture is nearly grey, it shows little).",
+]

@@ -249,7 +249,8 @@ The app may download the pack ahead, so that a replay opens without waiting and 
    the new build. Keep the old build until the switch; remove it after.
 
 A new game client is a new `<build>` folder; a rebuild of the same build may change some of its files, and
-`files.json` is written again with them, so compare by `sha256`, not by name or date. The built pack of 37.2.2.260747 is 61,428 files, 1.6 GB; `files.json` itself is 9 MB, with `files.json.br` (2.3 MB)
+`files.json` is written again with them (by every step that rebuilds a part of the pack; `verify` fails a pack whose
+index is of other files), so compare by `sha256`, not by name or date. The built pack of 37.2.2.260747 is 61,428 files, 1.6 GB; `files.json` itself is 9 MB, with `files.json.br` (2.3 MB)
 and `files.json.gz` beside it as for every JSON of the pack.
 
 ## On the site: `/replay/<id>`

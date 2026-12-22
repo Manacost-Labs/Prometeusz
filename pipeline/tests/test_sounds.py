@@ -11,7 +11,7 @@ import pytest
 from hp_assets import sounds as sound_source
 from hp_assets.manifest import sha256_hex
 from hp_assets.sounds import build as sound_build
-from hp_assets.sounds.reader import ClipRef, Sound
+from hp_assets.sounds.reader import ClipRef, Sound, SoundReader
 from hp_assets.verify import Check
 
 
@@ -116,7 +116,7 @@ def test_load_spec(tmp_path):
     spec = sound_source.load_spec()
     assert sound_source.sources_of(spec, "hero.impact")[0].effect == "impact"
     sources = [s for key in spec["events"] for s in sound_source.sources_of(spec, key)]
-    assert all((s.bundle and s.prefab) or s.effect or s.card for s in sources)
+    assert all((s.bundle and s.prefab) or s.scene or s.effect or s.card for s in sources)
     bad = tmp_path / "bad.toml"
     bad.write_text('[[events.x]]\nprefab = "P"\n', encoding="utf-8")
     with pytest.raises(sound_source.SoundSpecError, match="names a bundle"):
@@ -154,6 +154,122 @@ def test_source_sounds_chain_effects_cards_and_prefabs():
     assert via_prefab[0].clips == hit.clips
     with pytest.raises(sound_source.SoundSpecError, match="no prefab"):
         sound_build.source_sounds(reader, sound_source.Source(bundle="b", prefab="Gone"), effects, {})
+
+
+def test_a_source_names_a_state_of_a_scene_entry():
+    """The ice of a frozen minion breaks: State `Death` of the FSM on the prefab scene.json names; volume and pitch of
+    the action come with it, the source's own on top."""
+    crack = Sound([clip("SFX_Shatter")], [1.0], 0.7, (0.9, 1.1))
+    asked = []
+
+    def state_sounds(root, state, fsm):
+        asked.append((root, state, fsm))
+        return [crack]
+
+    reader = SimpleNamespace(prefab=lambda bundle, name: (bundle, name), state_sounds=state_sounds)
+    scene = {"spells": {"std.hero.frozen": {"source": "b.unity3d:Card_Play_Hero_Frozen, c.unity3d:More"}}}
+    source = sound_source.Source(scene="spells.std.hero.frozen", state="Death", pitch=2.0)
+    (sound,) = sound_build.source_sounds(reader, source, {}, {}, scene)
+    assert asked == [(("b.unity3d", "Card_Play_Hero_Frozen"), "Death", None)]
+    assert (sound.volume, sound.pitch) == (0.7, (1.8, 2.2))
+    with pytest.raises(sound_source.SoundSpecError, match=r"no spells\.gone"):
+        sound_build.source_sounds(reader, sound_source.Source(scene="spells.gone"), {}, {}, scene)
+
+
+def test_a_clip_action_has_a_pitch_of_its_own():
+    """The purchase: mana_crystal_refresh at 1.2 of its pitch (AudioPlayClipAction m_Pitch)."""
+    reader = SoundReader.__new__(SoundReader)
+    owner = SimpleNamespace(type=SimpleNamespace(name="GameObject"))
+    reader.sound_def = lambda game_object: Sound([clip("mana")], [1.0], 0.5, (0.9, 1.1))
+    items = [("m_Sound", "FsmGameObject", owner), ("m_Volume", "FsmFloat", 0.8), ("m_Pitch", "FsmFloat", 1.2)]
+    (sound,) = reader.sounds_of_action("AudioPlayClipAction", items, owner)
+    assert sound.volume == pytest.approx(0.4) and sound.pitch == pytest.approx((1.08, 1.32))
+    (plain,) = reader.sounds_of_action("AudioPlayClipAction", items[:1], owner)
+    assert plain.pitch == (0.9, 1.1)
+
+
+def test_a_finisher_plays_the_sounds_of_its_timeline(tmp_path):
+    folder = tmp_path / "scene" / "finishers"
+    folder.mkdir(parents=True)
+    (folder / "index.json").write_text(json.dumps({"effects": {"Big": {"file": "scene/finishers/Big.json"}}}))
+    (folder / "Big.json").write_text(json.dumps({"effect": {"source": "b:Big"}, "cues": [
+        {"track": "SoundTimelineTrack", "name": "Big_Impact", "t": 1.727},
+        {"track": "CameraShaker2Track", "name": "Shake", "t": 1.0}]}))
+    manifest = {"scene": {"finishers": {"file": "scene/finishers/index.json"}}}
+    reader = SimpleNamespace(prefab=lambda bundle, name: (bundle, name),
+                             hierarchy_sounds=lambda root, node: [Sound([clip(node)], [1.0], 0.5)])
+    (sound,) = sound_build.finisher_sounds(reader, tmp_path, manifest)["finisher.Big"]
+    assert (sound.clips, sound.volume, sound.delay) == ([clip("Big_Impact")], 0.5, 1.727)
+    assert sound_build.finisher_sounds(reader, tmp_path, {"scene": {}}) == {}
+
+
+def test_the_clients_limits_and_playlists():
+    """SoundConfig: of the clips of a group so many at once; only the clips of the pack are kept. MusicConfig: the
+    tavern's playlist is one sound, any of its tracks, and an ambience."""
+    reader = SoundReader.__new__(SoundReader)
+    clips = {"a": clip("a"), "b": clip("b", 2), "far": clip("far", 3)}
+    configs = {
+        "SoundConfig": {"m_PlaybackLimitDefs": [
+            {"m_Limit": 2, "m_ClipDefs": [{"m_Path": f"{n}.wav:guid", "m_ExclusivePlaybackThreshold": 0.2}
+                                          for n in ("a", "far")]},
+            {"m_Limit": 1, "m_ClipDefs": [{"m_Path": "far.wav:guid", "m_ExclusivePlaybackThreshold": 0.1}]}]},
+        "MusicConfig": {"m_playlists": [{"m_type": 236, "m_tracks": [
+            {"m_name": "a", "m_trackType": 0, "m_volume": 0.5}, {"m_name": "b", "m_trackType": 0, "m_volume": 0.5},
+            {"m_name": "far", "m_trackType": 1, "m_volume": 1.0}]}]}}
+    reader.config = configs.get
+    reader.clip = lambda reference: clips[reference.split(".")[0]]
+    reader.asset = reader.game_object = lambda name: name
+    reader.hierarchy_sounds = lambda name: [Sound([clips[name]], [1.0], 0.8)]
+    assert reader.playback_limits([clips["a"], clips["b"]]) == [(2, [(clips["a"], 0.2)])]
+    music = reader.playlist(236)
+    assert (music["music"].clips, music["music"].volume) == ([clips["a"], clips["b"]], 0.4)
+    assert music["ambience"].clips == [clips["far"]]
+    assert reader.playlist(1) == {}
+
+
+def test_a_sound_waits_for_its_place_in_the_spell_s_state():
+    """The crowd cheers 0.1 s after the hit: the SpellState's delay of its AudioSource."""
+    trees = {"state": {"m_AudioSources": [{"m_AudioSource": "crowd", "m_StartDelaySec": 0.1},
+                                          {"m_AudioSource": "hit", "m_StartDelaySec": 0.0}]}}
+    unity = SimpleNamespace(script_class=lambda obj: "SpellState", tree=lambda obj: trees[obj.name],
+                            deref=lambda owner, pointer: nodes[pointer], name_of=lambda obj: obj.name)
+    nodes = {name: SimpleNamespace(name=name, path_id=i, assets_file=SimpleNamespace(name="f"),
+                                   type=SimpleNamespace(name="GameObject"))
+             for i, name in enumerate(("root", "crowd", "hit"))}
+    state = SimpleNamespace(name="state", type=SimpleNamespace(name="MonoBehaviour"))
+    reader = SoundReader.__new__(SoundReader)
+    reader.unity, reader._defs = unity, {}
+    reader.components = lambda obj: [state] if obj.name == "root" else []
+    reader.children = lambda obj: [nodes["crowd"], nodes["hit"]] if obj.name == "root" else []
+    reader.sound_def = lambda obj: None if obj.name == "root" else Sound([clip(obj.name)], [1.0], 1.0)
+    heard = [(s.clips[0].name, s.delay) for s in reader.hierarchy_sounds(nodes["root"])]
+    assert heard == [("crowd", 0.1), ("hit", 0.0)]
+
+
+def test_a_rebuild_leaves_the_clips_the_pack_has(tmp_path):
+    def build(kept):
+        store = sound_source.ClipStore()
+        key = store(clip("a"))
+        store.write(tmp_path, lambda c: calls.append(c.name) or tone(), kept=kept)
+        return key, store.entries
+
+    calls: list[str] = []
+    key, first = build(None)
+    assert build(first) == (key, first) and calls == ["a"]
+    (tmp_path / first[key]["file"]).write_bytes(b"damaged")
+    build(first)
+    assert calls == ["a", "a"]
+
+
+def test_the_cards_with_voices(tmp_path):
+    (tmp_path / "cards.json").write_text('{"BG_1": {}}', encoding="utf-8")
+    (tmp_path / "standard.json").write_text('{"C_1": {"set": "CORE"}, "W_1": {"set": "NAXX"}}', encoding="utf-8")
+    manifest = {"standard": {"cards": {"file": "standard.json"}}}
+    wanted = {which: sound_build.wanted_cards(tmp_path, manifest, which, ["CORE"])
+              for which in ("none", "bg", "standard", "all")}
+    assert wanted == {"none": set(), "bg": {"BG_1"}, "standard": {"BG_1", "C_1"}, "all": {"BG_1", "C_1", "W_1"}}
+    with pytest.raises(sound_source.SoundSpecError, match="NEXT"):
+        sound_build.wanted_cards(tmp_path, manifest, "standard", ["CORE", "NEXT"])
 
 
 def test_a_rebuild_keeps_the_sounds_of_the_live_pack(tmp_path):

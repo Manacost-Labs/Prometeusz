@@ -9,6 +9,7 @@ values; any other parameter keeps its type name and raw bytes.
 
 from __future__ import annotations
 
+import itertools
 import struct
 from collections.abc import Callable
 
@@ -173,10 +174,25 @@ def actions(data: dict, ref: Ref) -> list[dict]:
         {
             "action": full_name.rsplit(".", 1)[-1],
             "enabled": bool(enabled[index]) if index < len(enabled) else True,
-            "params": {name: value for name, _, value in param_items(data, ref, index)},
+            "params": with_items(param_items(data, ref, index)),
         }
         for index, full_name in enumerate(data.get("actionNames", []))
     ]
+
+
+def with_items(params: list[tuple[str, str, object]]) -> dict:
+    """An action's parameters by name; an array also carries the unnamed parameters after it as its `items`
+    (ColorInterpolate's `colors`)."""
+    result: dict = {}
+    array, left = None, 0
+    for name, kind, value in params:
+        if array is not None and left and not name:
+            array.setdefault("items", []).append(value)
+            left -= 1
+        else:
+            array, left = (value, value.get("size", 0)) if kind == "Array" and isinstance(value, dict) else (None, 0)
+        result[name] = value
+    return result
 
 
 def fsm_json(tree: dict, ref: Ref) -> dict:
@@ -237,6 +253,11 @@ FLOAT_EASES = ("EaseFloat",)  # from -> to over time with an iTween ease: op `fl
 # The same for a colour variable (P2k: freeze's RenderPlaneAlpha, which SetMaterialColor puts on the wipe's surface
 # every frame): op `color` with from, to (RGBA), time, ease.
 COLOR_EASES = ("EaseColor",)
+# ColorInterpolate leads a colour variable through its `colors`, evenly over its time (the light lines of a hero card
+# being played, ScryColor), FloatInterpolate a float from one number to another: ops `color` and `float` as above, one
+# for each step, with the linear ease.
+INTERPOLATIONS = ("ColorInterpolate", "FloatInterpolate")
+LINEAR = 21  # iTween.EaseType.linear
 # Actions whose own length keeps their state from finishing (PlayMaker sends FINISHED once every action is done).
 TIMED_ACTIONS = ("iTween", "Ease")
 STEP_LIMIT = 64  # states followed from one entry; FSMs loop back (an idle state), a chain never needs more
@@ -324,6 +345,32 @@ def color_op(action: dict) -> dict | None:
     if _value(params.get("reverse")):
         op["reverse"] = True
     return op
+
+
+def interpolate_ops(action: dict) -> list[dict]:
+    """The ops of a ColorInterpolate or a linear FloatInterpolate (`INTERPOLATIONS`)."""
+    params = action["params"]
+    is_color = action["action"] == "ColorInterpolate"
+    target = params.get("storeColor" if is_color else "storeResult")
+    if not action.get("enabled", True) or not (isinstance(target, dict) and target.get("var")):
+        return []
+    if is_color:
+        colors = params.get("colors")
+        values = [_value(item) for item in (colors.get("items") or [])] if isinstance(colors, dict) else []
+    else:
+        values = [_value(params.get("fromFloat")), _value(params.get("toFloat"))] if not params.get("mode") else []
+    step = _seconds(params.get("time")) / max(1, len(values) - 1)
+    return [{"op": "color" if is_color else "float", "var": target["var"], "from": first, "to": second,
+             "time": round(step, 6), "ease": LINEAR, "delay": round(i * step, 6)}
+            for i, (first, second) in enumerate(itertools.pairwise(values))]
+
+
+def action_ops(action: dict, owner: str) -> list[dict]:
+    """The ops of one action: none, one (`node_op`), or an interpolation's steps."""
+    if action["action"] in INTERPOLATIONS:
+        return interpolate_ops(action)
+    op = node_op(action, owner)
+    return [] if op is None else [op]
 
 
 def curve_length(action: dict) -> float:
@@ -452,11 +499,10 @@ def sequence(state: dict, clip_length: ClipLength = lambda name, target: None, o
 def state_ops(state: dict, owner: str, clip_length: ClipLength = lambda name, target: None) -> list[dict]:
     """The ops of a state's actions; in a sequence state each op's `delay` adds the time its action starts at."""
     if not state.get("sequence"):
-        return [op for op in (node_op(action, owner) for action in state["actions"]) if op is not None]
+        return [op for action in state["actions"] for op in action_ops(action, owner)]
     ops = []
     for action, start in sequence(state, clip_length, owner)[0]:
-        op = node_op(action, owner)
-        if op is not None:
+        for op in action_ops(action, owner):
             op["delay"] = round(start + op.get("delay", 0.0), 6)
             ops.append(op)
     return ops

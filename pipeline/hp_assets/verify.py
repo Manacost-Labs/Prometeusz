@@ -17,7 +17,7 @@ from pathlib import Path
 
 from PIL import Image
 
-from hp_assets import manacost
+from hp_assets import files, manacost
 from hp_assets import sounds as sound_source
 from hp_assets import standard as standard_source
 from hp_assets import words as standard_words
@@ -351,8 +351,13 @@ def verify(root: Path, build: str | None = None, current: bool = True) -> tuple[
         check.file(f"fonts.{name}", font, CLIENT_SOURCE)
         if "page" in font:
             check.file(f"fonts.{name}.page", font["page"])
+        if outline := font.get("outline"):  # packs from 2026-12-22 on
+            check.file(f"fonts.{name}.outline", outline)
+            check.file(f"fonts.{name}.outline.page", outline["page"])
     check_precompressed(check, manifest.get("precompressed"))
     check_unlisted(check)
+    if why := files.stale(root):
+        check.fail(f"{files.INDEX} is stale: {why}; run python -m hp_assets.files {root}")
 
     if current:
         pointer = root.parent / "current.json"

@@ -11,7 +11,7 @@ from __future__ import annotations
 from hp_assets.scene import mecanim
 from hp_assets.scene.clips import number
 
-ACTIVATE = "ControlTrack"
+ACTIVATE = ("ControlTrack", "ControlRandomizedTrack")  # the game's own takes a random seed for the particles
 ANIMATE = "AnimationTrack"
 SHAKE = "CameraShaker2Track"
 
@@ -104,7 +104,7 @@ def timeline_ops(tracks: list[dict], at: float, active: dict[str, bool], plays: 
     for track in tracks:
         for clip in track["clips"]:
             start = number(at + clip["t"])
-            if track["class"] == ACTIVATE and clip.get("node") in active:
+            if track["class"] in ACTIVATE and clip.get("node") in active:
                 node = clip["node"]
                 if clip["asset"].get("active", 1):
                     ops.append({"t": start, "op": "active", "node": node, "value": True, "children": False})

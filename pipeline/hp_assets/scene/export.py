@@ -17,6 +17,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 import numpy as np
+from UnityPy.helpers.MeshHelper import MeshHandler
 
 from hp_assets.manifest import lossless_webp, lossy_webp, sha256_hex, write_if_changed
 from hp_assets.model import MeshData, material_properties, read_mesh, safe_name, trs_matrix
@@ -65,6 +66,10 @@ READ_BEHAVIOURS = {
     "CustomHeroFrameBehaviour", "PlayerLeaderboardManager", "SpellTable",
     # the leaderboard, hero choice and end screen actors of P2d
     "PlayerLeaderboardMainCardActor", "HeroChoiceActor", "PlayerLeaderboardSoloTeam", "PlayerLeaderboardCard",
+    # Duos (fidelity 34, 36, 74): the team's tile, the portal; the mulligan's coin
+    "PlayerLeaderboardDuosTeam", "DuosPortal", "CoinEffect",
+    # the rope of a turn's end (fidelity 78)
+    "TurnTimer",
     "SpriteSheetImage", "ManaCrystal", "Notification", "BaconTwoScoop", "Banner", "GemObject",
     # the states of the hero choice's Confirm (P2f, QA P2d Q6)
     "VisualController", "MulliganButton",
@@ -90,6 +95,9 @@ READ_BEHAVIOURS = {
     # the Death Knight's rune banner on the hand card: its slot sets (one, two, three runes), each slot's runes and
     # each rune's material per rune type (`m_runeAssetTable`, `MATERIAL_REFERENCES`)
     "CardRuneBanner", "RuneSlotVisual", "Rune",
+    # what shakes the camera (its amount and curve; a clip event or an FSM's InvokeMethod calls StartShake) and the
+    # minions (a clip event calls ShakeAllMinions...), and a card burning (the clip on its quad)
+    "CameraShaker", "MinionShake", "CardBurn",
 }
 # Behaviours whose material references go into the pool (`{"material": id}`) instead of a label: the scene draws them.
 # HighlightState: the outline material of each actor state; the attacker in Battlegrounds combat wears state 47,
@@ -157,6 +165,26 @@ def unity_mesh(obj) -> MeshArrays:
     return mesh_arrays(read_mesh(obj.read()))
 
 
+def unity_skin(obj) -> dict | None:
+    """What bends a skinned mesh: the bind pose of each bone (column-major) and four bones and weights per vertex. A
+    mesh of one bone per vertex keeps no weights: 1. None for a mesh without bones."""
+    mesh = obj.read()
+    handler = MeshHandler(mesh)
+    handler.process()
+    if not handler.m_BoneIndices or not mesh.m_BindPose:
+        return None
+
+    def four(rows) -> np.ndarray:
+        array = np.asarray(rows, dtype=float).reshape(handler.m_VertexCount, -1)
+        return np.pad(array, ((0, 0), (0, 4 - array.shape[1])))
+
+    joints = four(handler.m_BoneIndices)
+    weights = four(handler.m_BoneWeights if handler.m_BoneWeights else np.ones((handler.m_VertexCount, 1)))
+    bind = [np.array([[getattr(m, f"e{r}{c}") for c in range(4)] for r in range(4)]) for m in mesh.m_BindPose]
+    return {"bind": [column_major(m) for m in bind], "joints": joints.astype(int).reshape(-1).tolist(),
+            "weights": [round(float(w), 4) for w in weights.reshape(-1)]}
+
+
 class Pool:
     """Meshes, materials and textures of every board and actor, each client object written once per build. `encode`
     writes a picture (a colour slot, a texture the code swaps in, a tile portrait), `lossless` the data slots; an
@@ -165,15 +193,18 @@ class Pool:
     def __init__(self, unity, shader_name: Callable[[object], str | None], root: Path,
                  encode: Callable[[object], bytes], write=write_if_changed,
                  read_mesh: Callable[[object], MeshArrays] = unity_mesh,
-                 lossless: Callable[[object], bytes] = lossless_webp) -> None:
+                 lossless: Callable[[object], bytes] = lossless_webp,
+                 read_skin: Callable[[object], dict | None] = unity_skin) -> None:
         self.unity, self.shader_name, self.root = unity, shader_name, root
         self.encode, self.write, self.read_mesh, self.lossless = encode, write, read_mesh, lossless
+        self.read_skin = read_skin
         self.meshes: dict[tuple, dict] = {}
         self.materials: dict[tuple, dict] = {}
         self.textures: dict[tuple, dict] = {}
         self.clips: dict[tuple, dict] = {}
+        self.sprites: dict[tuple, dict] = {}
         self._contexts: dict[tuple, tuple[dict, dict]] = {}  # Mecanim clip -> the hashes it was decoded with
-        self._ids: dict[str, dict[str, tuple]] = {"mesh": {}, "material": {}, "texture": {}, "clip": {}}
+        self._ids: dict[str, dict[str, tuple]] = {"mesh": {}, "material": {}, "texture": {}, "clip": {}, "sprite": {}}
 
     def unique(self, kind: str, name: str, path_id: int, key: tuple) -> str:
         taken = self._ids[kind]
@@ -228,6 +259,29 @@ class Pool:
                     entry["quality"] = quality
             self.textures[key] = entry
         return self.textures[key]
+
+    def sprite(self, obj) -> str:
+        """A Sprite (the teammate's pings) as a rectangle of its texture: `rect` is the quad round the node's origin in
+        its own units (x0, y0, x1, y1: the pivot is at 0, 0), `uv` the part of the texture it shows, from the bottom
+        left as Unity counts."""
+        key = (obj.assets_file.name, obj.path_id)
+        if key not in self.sprites:
+            tree = self.unity.tree(obj)
+            data, whole, pivot = tree["m_RD"], tree["m_Rect"], tree["m_Pivot"]
+            texture = self.texture(self.unity.deref(obj, data["texture"]))
+            part, offset, scale = data["textureRect"], data["textureRectOffset"], tree["m_PixelsToUnits"]
+            left = (offset["x"] - pivot["x"] * whole["width"]) / scale
+            bottom = (offset["y"] - pivot["y"] * whole["height"]) / scale
+            self.sprites[key] = {
+                "id": self.unique("sprite", tree["m_Name"], obj.path_id, key),
+                "tex": texture["id"],
+                "rect": rounded([left, bottom, left + part["width"] / scale, bottom + part["height"] / scale]),
+                "uv": rounded([part["x"] / texture["w"], part["y"] / texture["h"],
+                               (part["x"] + part["width"]) / texture["w"],
+                               (part["y"] + part["height"]) / texture["h"]]),
+                "source": self.unity.label(obj),
+            }
+        return self.sprites[key]["id"]
 
     def material(self, obj, encode: Callable[[object], bytes] | None = None, encoded: tuple[str, ...] = ()) -> str:
         """A material written once; `encode` writes the textures of the `encoded` slots (the particles' main texture
@@ -297,6 +351,14 @@ class Pool:
             self.meshes[key] = entry
         return self.meshes[key]["id"]
 
+    def skinned_mesh(self, obj) -> str:
+        """`mesh` with its `skin` in the pool entry; the file is the same."""
+        mesh_id = self.mesh(obj)
+        entry = self.meshes[(obj.assets_file.name, obj.path_id)]
+        if "skin" not in entry and (skin := self.read_skin(obj)):
+            entry["skin"] = skin
+        return mesh_id
+
     def clip(self, obj) -> str:
         """Id of an AnimationClip, its JSON kept for clips.json. Clips are told apart by object, not by name: FBX
         clips are all called `Take 001`."""
@@ -333,7 +395,9 @@ class Pool:
                 for entry in sorted(self.clips.values(), key=lambda e: e["id"])}
 
     def section(self) -> dict:
+        sprites = {"sprites": sorted(self.sprites.values(), key=lambda e: e["id"])} if self.sprites else {}
         return {
+            **sprites,
             "meshes": sorted(self.meshes.values(), key=lambda e: e["id"]),
             "materials": sorted(self.materials.values(), key=lambda e: e["id"]),
             "textures": sorted(self.textures.values(), key=lambda e: e["id"]),
@@ -400,10 +464,12 @@ class Instance:
     behaviours: list[dict] = field(default_factory=list)
     animations: list[dict] = field(default_factory=list)
     animators: list[dict] = field(default_factory=list)
+    bones: list[tuple] = field(default_factory=list)  # (skinned node, Transform path ids): its `bones` once walked
     fsms: list[dict] = field(default_factory=list)  # {"path", "obj"}: decoded by the caller
     controllers: list[tuple] = field(default_factory=list)  # (index into animators, controller object): the caller
     particles: list = field(default_factory=list)  # node paths; build links them to particles.json
     fx: list[dict] = field(default_factory=list)  # {path, t, shown, ps, renderer, trail}: read by `particles`
+    sprites: list[dict] = field(default_factory=list)  # SpriteRenderers: flat pictures without a mesh
     lights: list[dict] = field(default_factory=list)
     cameras: list[dict] = field(default_factory=list)
     colliders: list[dict] = field(default_factory=list)
@@ -411,7 +477,7 @@ class Instance:
 
     def json(self) -> dict:
         result = {"prefab": self.prefab, "source": self.source, "transforms": self.transforms, "nodes": self.nodes}
-        for name in ("behaviours", "animations", "animators", "particles", "lights", "cameras", "colliders"):
+        for name in ("behaviours", "animations", "animators", "particles", "sprites", "lights", "cameras", "colliders"):
             if getattr(self, name):
                 result[name] = getattr(self, name)
         return result
@@ -481,6 +547,10 @@ class PrefabWalker:
                     visit(objects[child["m_PathID"]], index, path, matrix, active, kept, hidden)
 
         visit(root_transform, -1, "", base, True, False, False)
+        index = {t["path"]: i for i, t in enumerate(instance.transforms)}
+        for node, bones in instance.bones:  # a bone may come after its mesh; one outside the walked part is null
+            if bones:
+                node["bones"] = [index.get(paths.get(bone)) for bone in bones]
         for path, components in pending:
             self.read_behaviours(instance, components, path, paths)
         return instance
@@ -506,20 +576,32 @@ class PrefabWalker:
                 if part.premium:
                     materials = [p if p is not None else m for m, p in zip(materials, premium, strict=True)]
                 enabled = bool(tree.get("m_Enabled", 1))
+                skinned = renderer.type.name == "SkinnedMeshRenderer"
                 node = {
                     "path": path,
                     "t": index,
-                    "mesh": self.pool.mesh(mesh_obj),
+                    "mesh": self.pool.skinned_mesh(mesh_obj) if skinned else self.pool.mesh(mesh_obj),
                     "mats": [self.pool.material(m) if m is not None else None for m in materials],
                     "m": column_major(matrix),
                     "sort": [tree.get("m_SortingLayerID", 0), tree.get("m_SortingOrder", 0)],
-                    "skinned": renderer.type.name == "SkinnedMeshRenderer",
+                    "skinned": skinned,
                     "enabled": enabled,
                     "visible": shown and (enabled or switched_on),
                 }
                 if not part.premium and any(p is not None for p in premium):
                     node["premium"] = [self.pool.material(p) if p is not None else None for p in premium]
                 instance.nodes.append(node)
+                if skinned:
+                    instance.bones.append((node, [b.get("m_PathID") for b in tree.get("m_Bones", [])]))
+        for sprite in by_type.get("SpriteRenderer", []) if part.render else []:
+            tree = self.unity.tree(sprite)
+            picture = self.unity.deref(sprite, tree.get("m_Sprite"))  # none: the code or the FSM picks it
+            instance.sprites.append({
+                "path": path, "t": index, "sprite": self.pool.sprite(picture) if picture is not None else None,
+                "color": vector(tree["m_Color"], "rgba"), "flip": [bool(tree["m_FlipX"]), bool(tree["m_FlipY"])],
+                "sort": [tree.get("m_SortingLayerID", 0), tree.get("m_SortingOrder", 0)],
+                "enabled": bool(tree.get("m_Enabled", 1)),
+            })
         for animation in by_type.get("Animation", []):
             tree = self.unity.tree(animation)
             clips = [self.unity.deref(animation, c) for c in tree.get("m_Animations", [])]
