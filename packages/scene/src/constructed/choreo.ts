@@ -3,14 +3,16 @@
 // the step, so the scene at its end is that snapshot. The order inside a step is fixed, as in Battlegrounds: the action
 // (a card from the hand to its place or shown large, a hero power's flash, an attack's lunge) -> the impact (damage
 // numbers, health, popped shields) -> deaths -> summons and neighbours closing up -> grown numbers pulsing. Timings
-// are design values until a recording of the Constructed client (калибровать, handover-P4r); nothing is carried on to
-// the next step (`Timeline.carry` is empty): a step's effects end within it.
+// are design values until a recording of the Constructed client (калибровать, handover-P4r). What the game lets run while
+// the player goes on (the lane `tail`) does not lengthen its step: the next step takes it over (`Timeline.carry`).
 import type { CnStep } from '@hearthpulse/hpr';
-import { attack, Builder, keyOf, popped, settle, summons, type Timeline } from '../choreo.ts';
+import { attack, Builder, keyOf, popped, settle, summons, type Timeline, type Track } from '../choreo.ts';
 import { NUM_PROPS, STEP_PROPS, type Obj, type SceneState } from '../model.ts';
 import { CLIENT, PART, VIDEO } from '../timings.ts';
 import { aimOf, aimTarget } from './aim.ts';
+import { newCrystals } from './crystals.ts';
 import { fatigueChange, fatigueLoss, fatigueStrikes, type Fatigue } from './fatigue.ts';
+import { MANA_BIRTH } from '../fx/constructed.ts';
 import { draws, enter, leave, play } from './moves.ts';
 import { STD_KEYS } from './standard.ts';
 import { animateSpellEffect } from './play-effects.ts';
@@ -136,12 +138,19 @@ function ownLength(step: CnStep): number {
 export interface CnStepContext {
   /** `CnContext.healed`. */
   healed?: ReadonlyMap<number, number> | undefined;
+  /** The `carry` of the step played right before. */
+  carry?: readonly Track[] | undefined;
 }
 
 export function choreographConstructed(prev: SceneState, step: CnStep, next: SceneState, ctx: CnStepContext = {}): Timeline {
   const { frame } = step;
   const kind = frame.kind;
   const b = new Builder(prev, next);
+  for (const tr of ctx.carry ?? []) {
+    if (!(tr.key in prev.objects)) continue;
+    b.tracks.push(tr);
+    b.carried.add(tr);
+  }
   const actor = keyOf(frame.actor?.id);
   const target = keyOf(frame.target?.id);
   let impact: number | null = null;
@@ -319,7 +328,22 @@ export function choreographConstructed(prev: SceneState, step: CnStep, next: Sce
     }
   }
 
-  const shedAt = late.length > 0 ? Math.max(own, afterDraw, afterSummon, ...b.tracks.map((t) => t.start + t.dur)) : 0;
+  // New crystals of ours show, with the count, as their birth is over (`std.mana.spawn`, `fx.ts`); the others are full
+  // again before it.
+  const rack = STD_KEYS.mana('L');
+  const crystals = newCrystals(prev, next);
+  if (crystals) {
+    const z = next.objects[rack] as Obj;
+    const a = prev.objects[rack];
+    const born = kind === 'TurnStart' ? 0 : at;
+    const shown = born + (crystals.temp(crystals.from) ? MANA_BIRTH.gem : MANA_BIRTH.still) * 1000;
+    const full = Math.max(z.attack - (z.health - (a?.health ?? 0)), 0);
+    b.add(rack, 'attack', born, 0, a?.attack ?? 0, full, 'step', 'tail');
+    b.add(rack, 'attack', shown, 0, full, z.attack, 'step', 'tail');
+    b.add(rack, 'health', shown, 0, a?.health ?? 0, z.health, 'step', 'tail');
+  }
+
+  const shedAt = late.length > 0 ? Math.max(own, afterDraw, afterSummon, ...b.tracks.filter((t) => t.lane !== 'tail' && t.lane !== 'carry').map((t) => t.start + t.dur)) : 0;
   for (const key of late) sheathe(key, shedAt);
 
   // Numbers: a hit card's health at the impact; the rest after the summons, grown ones pulsing.
@@ -358,5 +382,5 @@ export function choreographConstructed(prev: SceneState, step: CnStep, next: Sce
   const settled = settle(b, Math.max(own, afterDraw, knocked));
   // The arrow, from the card on the table (as it lands) or the hero who played it.
   const aim = impact === null ? null : aimOf(frame, prev, next, landed ?? 0, impact);
-  return { kind, prev, next, tracks: settled.tracks, impact, duration: settled.duration, carry: [], ...(aim && { aim }) };
+  return { kind, prev, next, tracks: settled.tracks, impact, duration: settled.duration, carry: settled.carry, ...(aim && { aim }) };
 }

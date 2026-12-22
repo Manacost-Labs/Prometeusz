@@ -220,7 +220,7 @@ export function clipFloats(m: SceneMaterial, floats: Float32Array, k: number, le
 }
 
 /** Material properties the clips of a finisher move on the other shaders -> the uniform (`render/materials.ts`). */
-const CURVES: Readonly<Record<string, string>> = { _Color: 'tint', _TintColor: 'tint2', _MainTex_ST: 'st0' };
+const CURVES: Readonly<Record<string, string>> = { _Color: 'tint', _TintColor: 'tint2', _MainTex_ST: 'st0', _tint: 'tintFx' };
 
 /** Unity's `BlendMode` numbers `FX/CommonFX` takes its factors from. */
 const FACTORS: Readonly<Record<number, THREE.BlendingSrcFactor>> = {

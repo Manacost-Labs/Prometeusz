@@ -12,6 +12,7 @@ import type { Place } from '../fx/world.ts';
 import type { Obj, SceneState } from '../model.ts';
 import { CLIENT, VIDEO } from '../timings.ts';
 import { CN_MS, FATIGUE_HIT, fatigueAt, strikesOf } from './choreo.ts';
+import { newCrystals } from './crystals.ts';
 import { fatigueChange } from './fatigue.ts';
 import { STD } from './layout.ts';
 import { readLook, STD_KEYS } from './standard.ts';
@@ -89,7 +90,7 @@ function build(tl: Timeline, step: CnStep, index: number): FxEvent[] {
   const out: FxEvent[] = [];
   const { prev, next } = tl;
   const board = next.board;
-  const add = (effect: string, key: string, start: number, place: Place, extra: Partial<Pick<FxEvent, 'warp' | 'stopAt' | 'cardId' | 'until'>> = {}): void => {
+  const add = (effect: string, key: string, start: number, place: Place, extra: Partial<Pick<FxEvent, 'run' | 'warp' | 'stopAt' | 'cardId' | 'until'>> = {}): void => {
     out.push({ effect, key, start, seed: hashOf(index, key, effect, Math.round(start)), place, board, ...extra });
   };
   const at = (key: string, ms: number): Obj | undefined => {
@@ -246,12 +247,12 @@ function build(tl: Timeline, step: CnStep, index: number): FxEvent[] {
     if (start >= tl.duration) continue;
     add('std.zzz', key, start, placeOf(z), { stopAt: (tl.duration - start) / 1000 });
   }
-  // A new crystal of ours.
-  const before = prev.objects[STD_KEYS.mana('L')]?.health ?? 0;
-  const after = next.objects[STD_KEYS.mana('L')]?.health ?? 0;
-  for (let i = before; i < Math.min(after, 10); i++) {
+  // New crystals of ours, at the start of the turn or as what gave them lands.
+  const crystals = newCrystals(prev, next);
+  for (let i = crystals?.from ?? 0; i < (crystals?.to ?? 0); i++) {
     const [x, y, z] = STD.mana.first;
-    add('std.mana.spawn', STD_KEYS.mana('L'), frame.kind === 'TurnStart' ? CN_MS.turnStart / 2 : 0, { at: [x + i * STD.mana.step, y, z], yaw: 0, scale: STD.mana.scale });
+    // The prefab has the rack's scale itself.
+    add('std.mana.spawn', STD_KEYS.mana('L'), frame.kind === 'TurnStart' ? 0 : impact ?? 0, { at: [x + i * STD.mana.step, y, z], yaw: 0, scale: 1 }, crystals?.temp(i) ? { run: 'temp' } : {});
   }
   return out;
 }

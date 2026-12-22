@@ -8,6 +8,9 @@ import { cnFxEvents } from '../src/constructed/fx.ts';
 import type { StandardCards } from '../src/constructed/looks.ts';
 import { stdLook } from '../src/constructed/standard.ts';
 import { ConstructedScenes } from '../src/constructed/steps.ts';
+import { cnClip, cnEffect, MANA_BIRTH } from '../src/fx/constructed.ts';
+import type { EffectData } from '../src/fx/types.ts';
+import type { Clip } from '../src/screens/clips.ts';
 import { healOf, healSize } from '../src/fx/heal.ts';
 import type { FxEvent } from '../src/fx/track.ts';
 
@@ -85,5 +88,48 @@ describe('a healing (row 17)', () => {
     expect(healSize(e, 0.5)).toBe(1);
     expect(healSize(e, CN_MS.splat / 1000)).toBe(0);
     expect(e.until).toBe(e.start + CN_MS.splat);
+  });
+});
+
+describe('a new crystal (row 16)', () => {
+  const STILL = MANA_BIRTH.still * 1000, GEM = MANA_BIRTH.gem * 1000;
+  const turns = ['S MAIN_READY', 'V L RESOURCES 3', 'V L RESOURCES_USED 3', 'T 2 O 10', 'S MAIN_READY', 'T 3 L 20', 'S MAIN_READY', 'V L RESOURCES 4', 'V L RESOURCES_USED 0'];
+  const rack = (tl: Timeline, t: number): number[] => { const o = sceneAt(tl, t).objects['cn:mana:L']; return [o?.attack ?? -1, o?.health ?? -1]; };
+
+  it('is born as the turn starts and stands in the rack when its birth is over; the others are full at once', () => {
+    const { s, i, tl, fx } = ((g) => ({ s: g.s, ...g.at('TurnStart', 2) }))(game([...turns, 'B', 'U 2 -', 'V L RESOURCES_USED 2']));
+    const born = fx.filter((e) => e.effect === 'std.mana.spawn');
+    expect(born.map((e) => [e.start, e.run])).toEqual([[0, undefined]]);
+    expect(rack(tl, 0)).toEqual([3, 3]);
+    expect(rack(tl, tl.duration)).toEqual([4, 4]);
+    // The birth outlasts the step: played right on, the next one shows its end.
+    expect(tl.duration).toBeLessThan(STILL);
+    const next = s.continued(i + 1, tl);
+    expect(next.duration).toBe(s.timeline(i + 1).duration);
+    expect(rack(next, STILL - tl.duration - 1)[1]).toBe(3);
+    expect(rack(next, STILL - tl.duration)[1]).toBe(4);
+    expect(sceneAt(next, next.duration)).toEqual(s.snapshot(i + 1));
+    expect(s.chained(i + 1)).toBe(next);
+  });
+
+  it('a temporary one has its own birth and shows with its flash', () => {
+    const { tl, fx } = game([...turns, 'B', 'U 2 -', 'V L TEMP_RESOURCES 1']).at('HeroPower');
+    const born = fx.find((e) => e.effect === 'std.mana.spawn') as FxEvent;
+    expect([born.start, born.run]).toEqual([tl.impact, 'temp']);
+    expect((tl.carry.find((t) => t.prop === 'health' && t.key === 'cn:mana:L')?.start ?? 0) + tl.duration).toBe((tl.impact as number) + GEM);
+  });
+
+  it('plays its birth alone: no system of the prefab\'s other states', () => {
+    const data = { prefab: 'Resource', length: 1.7, runLength: 1.7, span: 1.7, systems: [{ path: 'Resource/ManaDestroy/FX_Shockwave' }], transforms: [], materials: [] } as unknown as EffectData;
+    const out = cnEffect('std.mana.spawn', data);
+    expect(out.systems).toEqual([]);
+    expect(out.ops?.filter((o) => o.op === 'anim').map((o) => o.node)).toEqual(['Resource/ManaSpawnEffects/ManaSpawn1', 'Resource/Gem_Mana']);
+    expect(Object.keys(out.variants ?? {})).toEqual(['temp']);
+    expect(cnEffect('buff', data)).toBe(data);
+  });
+
+  it('reads the pack\'s colour curves as the materials\'', () => {
+    const clip = { length: 1, curves: [{ path: '', prop: 'float', attr: '_Color.a', keys: [] }, { path: '', prop: 'float', attr: '_Intensity', keys: [] }] } as unknown as Clip;
+    expect(cnClip(clip).curves.map((c) => c.attr)).toEqual(['material._Color.a', '_Intensity']);
   });
 });

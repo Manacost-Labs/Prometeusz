@@ -97,7 +97,7 @@ export class ConstructedScenes {
     if (!tl) {
       const step = this.replay.steps[i];
       if (!step) throw new RangeError(`step ${String(i)}`);
-      tl = choreographConstructed(this.snapshot(i - 1), step, this.snapshot(i), { healed: this.contexts[i]?.healed });
+      tl = this.choreograph(i, step);
       this.timelines.set(i, tl);
       if (this.timelines.size > 64) this.timelines.delete(this.timelines.keys().next().value as number);
       this.durations.set(i, tl.duration);
@@ -105,13 +105,31 @@ export class ConstructedScenes {
     return tl;
   }
 
-  /** Nothing is carried from one Constructed step to the next: a step played on is the step itself. */
-  continued(i: number): Timeline {
-    return this.timeline(i);
+  private readonly continuations = new WeakMap<Timeline, Map<number, Timeline>>();
+
+  /** Step `i` played right on from `prev`: what `prev` left running (a card landing, a row closing up) runs on in it. */
+  continued(i: number, prev: Timeline): Timeline {
+    const base = this.timeline(i);
+    const step = this.replay.steps[i];
+    if (!step || prev.carry.length === 0) return base;
+    let byStep = this.continuations.get(prev);
+    if (!byStep) this.continuations.set(prev, (byStep = new Map<number, Timeline>()));
+    let tl = byStep.get(i);
+    if (!tl) byStep.set(i, (tl = this.choreograph(i, step, prev.carry)));
+    return tl;
   }
 
+  /** Step `i` as playing on to it from the last step that took nothing over makes it. */
   chained(i: number): Timeline {
-    return this.timeline(i);
+    let from = i;
+    while (from > 0 && this.timeline(from - 1).carry.length > 0) from--;
+    let tl = this.timeline(from);
+    for (let k = from + 1; k <= i; k++) tl = this.continued(k, tl);
+    return tl;
+  }
+
+  private choreograph(i: number, step: CnStep, carry?: Timeline['carry']): Timeline {
+    return choreographConstructed(this.snapshot(i - 1), step, this.snapshot(i), { healed: this.contexts[i]?.healed, carry });
   }
 
   duration(i: number): number {

@@ -17,7 +17,7 @@ import { EffectDef, EffectInstance, ParticleWorld, type FxAssets, type MotionOf,
 import { NodeRig, withClipIds, type NodeEffectData, type NodeOp } from './nodes.ts';
 import { EffectMeshes, type MeshAssets, type PoolMatDef } from './meshes.ts';
 import { renderToTexture, surfaceColor } from './offscreen.ts';
-import { CN_MESH_EFFECTS } from './constructed.ts';
+import { cnClip, cnEffect, CN_MESH_EFFECTS } from './constructed.ts';
 import { HEAL_EFFECTS, healEffect, healOf, healSize, labelHeal } from './heal.ts';
 import type { Digits } from '../render/numbers.ts';
 import { drawOrder, FINISHER, prepareFinisher, type Finishers } from './finishers.ts';
@@ -387,6 +387,7 @@ export async function loadFx(
   }
   const heals = HEAL_EFFECTS.filter((k) => want.has(k));
   const own = Object.fromEntries(heals.map((k) => [k, healEffect(k) as unknown as ParticlesDoc['effects'][string]]));
+  if (!battlegrounds) for (const k of want) if (read.effects[k]) own[k] = cnEffect(k, read.effects[k]);
   const doc: ParticlesDoc = { ...read, effects: { ...read.effects, ...added, ...own } };
   const keys = [...[...want].filter((k) => k in read.effects), ...Object.keys(added)];
   const meshIds = new Set<string>();
@@ -486,7 +487,10 @@ async function loadNodes(
     .filter(([, d]) => (d.nodes?.length ?? 0) > 0);
   // A finisher's file carries its own clips.
   const clips = new Map<string, Clip>(inline);
-  const wanted = new Set(datas.flatMap(([, d]) => withClipIds((d.ops ?? []) as readonly NodeOp[], d).map((o) => o.clip).filter((c): c is string => typeof c === 'string' && !inline.has(c))));
+  // The runs of a Constructed effect have rigs of their own.
+  const runsOf = (k: string, d: NodeEffectData): (readonly [string, readonly NodeOp[]])[] => (battlegrounds || !CN_MESH_EFFECTS.has(k) ? []
+    : Object.entries(d.variants ?? {}).map(([name, v]) => [name, withClipIds((v.ops ?? []) as readonly NodeOp[], d)] as const));
+  const wanted = new Set(datas.flatMap(([k, d]) => [...withClipIds((d.ops ?? []) as readonly NodeOp[], d), ...runsOf(k, d).flatMap(([, ops]) => ops)].map((o) => o.clip).filter((c): c is string => typeof c === 'string' && !inline.has(c))));
   if (wanted.size > 0 && clipIndex) {
     try {
       const index = await fetchJson<unknown>(clipIndex);
@@ -500,7 +504,7 @@ async function loadNodes(
         const list = isObject(file) && isObject(file.clips) ? file.clips : {};
         for (const id of wanted) {
           const c = list[id];
-          if (isObject(c) && Array.isArray(c.curves)) clips.set(id, c as unknown as Clip);
+          if (isObject(c) && Array.isArray(c.curves)) clips.set(id, battlegrounds ? c as unknown as Clip : cnClip(c as unknown as Clip));
         }
       }
     } catch {
@@ -544,6 +548,7 @@ async function loadNodes(
       rig.rtt = rtt;
       for (const [name, s] of Object.entries(HELD[k] ?? {})) rig.hold(name, s);
       rigs.set(k, rig);
+      for (const [name, list] of runsOf(k, d)) rigs.set(`${k}#${name}`, new NodeRig({ ...d, nodes }, clips, list, true));
     }
   }
   const ids = new Set<string>();
