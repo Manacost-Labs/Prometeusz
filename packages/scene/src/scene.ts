@@ -29,6 +29,7 @@ import { disposeKit, loadKit, type SectionReads, type TemplateName } from './ren
 import type { SecScene } from './render/section.ts';
 import { boardGroup, stateGroups, templatesOf, textureGroup } from './render/needs.ts';
 import { detailClipFiles } from './render/details.ts';
+import { HOP_CLIPS, HOPS } from './render/hops.ts';
 import { drawnPrices } from './render/price.ts';
 import type { TexRef } from './render/materials.ts';
 import { canvasDigits, Digits, parseFnt, type BmFont } from './render/numbers.ts';
@@ -780,7 +781,7 @@ export function createScene(canvas: HTMLCanvasElement, o: SceneOptions): Promise
 
 /** What `createSceneWith` needs of the view: the parts of `SceneView` the scene calls. */
 export type SceneViewPart = Pick<SceneView, 'warmUp' | 'resize' | 'draw' | 'frameBox' | 'screenOf' | 'dispose'>
-  & Partial<Pick<SceneView, 'add' | 'pixels' | 'prepare' | 'dropAhead' | 'probe' | 'before' | 'setAppearance' | 'moment' | 'compactGpu' | 'lowQuality' | 'softwareRenderer' | 'setQuality'>> & {
+  & Partial<Pick<SceneView, 'add' | 'pixels' | 'prepare' | 'dropAhead' | 'probe' | 'before' | 'setAppearance' | 'moment' | 'hops' | 'compactGpu' | 'lowQuality' | 'softwareRenderer' | 'setQuality'>> & {
   renderer: Pick<SceneView['renderer'], 'initTexture'> & { info: { programs?: unknown[] | null } };
 };
 
@@ -1225,6 +1226,11 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
       probe = () => undefined;
     };
     if (!o.reducedMotion || !view.prepare) probe();
+    // The minions' hops under a heavy blow; without them (an older pack) they shake in place.
+    if (!o.reducedMotion && view.hops && [...wantedFx].some((effect) => effect in HOPS)) {
+      loadInstanceClips(o.pack.manifest, pack.base, [HOP_CLIPS], view.hops, (url) => fetchJson<unknown>(url))
+        .catch((e: unknown) => { if (!released) emit('missing-art', `clips: ${e instanceof Error ? e.message : String(e)}`); });
+    }
     const isLowStart = view.lowQuality === true;
     const attachFx = (loadedFx: SceneFx): void => {
       fx = loadedFx;

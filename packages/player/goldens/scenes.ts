@@ -131,6 +131,7 @@ export const SCENES: readonly GoldenScene[] = [
   // standard game's thresholds, the minions thrown up by one of 12.
   { name: 'std-secret-by-power', replay: 'standard-rest', step: 2, kind: 'HeroPower', t: 700, screen: 'laptop' },
   { name: 'std-blow-large', replay: 'standard-rest', step: 4, kind: 'Attack', t: 700, screen: 'laptop' },
+  { name: 'std-minions-hop', replay: 'standard-rest', step: 5, kind: 'Attack', t: 1550, screen: 'laptop' },
   { name: 'std-phone-upright', replay: 'standard', step: 16, kind: 'HeroPower', screen: 'upright' },
   // Wild
   { name: 'wild-secret-sheathed', replay: 'wild', step: 2, kind: 'Play', screen: 'laptop' },

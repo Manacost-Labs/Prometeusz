@@ -725,9 +725,10 @@ of it. Reduced motion has none either; the economy draws no effects and so no sh
 
 | What | Data (37.2.2) | Ours |
 |---|---|---|
-| A hero knocked out (`hero.death`, `std.hero.win`) | State 3, 0.5 s: `MainCameraShakerAction` 0.3 for 1.0 s, `ShakeMinionsAction` 0.1 within 5 | `render/shake.ts`: a new offset at 60 a second, down evenly to 0 as iTween's `ShakePosition`; the minions' time is not in the pack, taken as the camera's |
+| A hero knocked out (`hero.death`, `std.hero.win`) | State 3, 0.5 s: `MainCameraShakerAction` 0.3 for 1.0 s, `ShakeMinionsAction` 0.1 within 5 | `render/shake.ts`: a new offset at 60 a second, down evenly to 0 as iTween's `ShakePosition`; the minions below |
 | A finisher | `CameraShaker2Track` of its Timeline (docs/finishers.md) | the same moments, amounts and intervals; down evenly to 0, the data's curve is not in the pack |
-| A blow | `AllyAttack_WorldImpact_AnimEvents*`: `StartShake` at 0.017 s, the minions too for large and mega ones | the strength is the client's code: `IMPACT_SHAKE` (0.1 for 0.5 s) **waits for a recording** |
+| A blow | `AllyAttack_WorldImpact_AnimEvents*`: `StartShake` at 0.017 s of each impact's `CameraShaker` (`m_Amount`, `m_IntensityCurve` a line down to 0) | `render/shake.ts`: 0.01 for 0.15 s, 0.03 / 0.25, 0.11 / 0.3, 0.3 / 0.45 at a minion's `impact.small` … `.mega`; 0.01 / 0.15, 0.05 / 0.25, 0.22 / 0.3, 0.6 / 0.45 at `hero.impact*` |
+| The minions under a large and a mega blow (`ShakeAllMinionsRandomMedium`, `…Large`), within 5 of a knock-out (`ShakeMinionsAction` 0.1) | `spells."minion.shake"`: the clips `medium*`, `large*`, `small*` in four directions, back to `Idle` from half of the clip over 0.491 of it | `render/hops.ts`: each minion hops its own way (between two clips their mix: допущение), the attacker does not (допущение: it is in the air). A pack without the clips: a shake of 0.1 in place, as long as the camera's |
 | Bob's row freezing | `effect:freeze` Action 3, 0.683 s: 0.02 for 1.0 s | the same |
 | Gold spent and back | `ManaGemUsed`, `ManaGem_Restore` 0.5 s, `ManaGemBirth` (shown from 1.017 s, dropping to 1.55 s) | `render/coins.ts`, between the recording's levels 1 and 0.44; the birth's comets are not drawn |
 | The light after a turn of the table | `BaconBoard*SkinBehaviour`: delay 0.5 s, 0.25 s over | `turnedAmbient`, from the turn (допущение); seen on skins only |

@@ -6,11 +6,14 @@ import type * as THREE from 'three';
 import { hashOf, type Vec3 } from '../fx/emit.ts';
 
 /**
- * How far and how long a blow shakes. The pack has only the event (`StartShake`, `ShakeAllMinionsRandomMedium` and
- * `…Large` at 0.017 s of `AllyAttack_WorldImpact_AnimEvents*`), its strength is the client's code: ЖДЁТ ЗАПИСИ. Until
- * then the scale of its neighbours: 0.1 of `ShakeMinionsAction.customShakeIntensity`, 0.5 s of the FSMs' own shakes.
+ * How far and how long a blow shakes the camera: the `CameraShaker` of each impact's prefab (particles.json
+ * `behaviours`: `m_Amount` the same on every axis, `m_IntensityCurve` a line from 1 down to 0), which `StartShake` of
+ * `AllyAttack_WorldImpact_AnimEvents*` starts at 0.017 s.
  */
-export const IMPACT_SHAKE = { amount: 0.1, time: 0.5 } as const;
+const BLOWS: Readonly<Record<string, readonly [amount: number, time: number]>> = {
+  'impact.small': [0.01, 0.15], 'impact': [0.03, 0.25], 'impact.large': [0.11, 0.3], 'impact.mega': [0.3, 0.45],
+  'hero.impact.small': [0.01, 0.15], 'hero.impact': [0.05, 0.25], 'hero.impact.large': [0.22, 0.3], 'hero.impact.mega': [0.6, 0.45],
+};
 
 export interface Jolt {
   /** When it starts, s of the effect; how long until it dies away, s. */
@@ -25,16 +28,16 @@ export interface Jolt {
   readonly interval?: number;
 }
 
-const blow = (minions = false): Jolt => ({
-  at: 0.016667, time: IMPACT_SHAKE.time, camera: IMPACT_SHAKE.amount, minions: minions ? IMPACT_SHAKE.amount : 0,
+/** A blow's jolt; the minions' is for a pack without `spells."minion.shake"` alone (`hops.ts`): the size of `ShakeMinionsAction`. */
+const blow = (effect: string, [camera, time]: readonly [number, number]): Jolt => ({
+  at: 0.016667, time, camera, minions: effect.endsWith('.large') || effect.endsWith('.mega') ? 0.1 : 0,
 });
-/** `State 3` of both knock-outs (fsm.json), 0.5 s into them; how long the minions shake is not in the pack: as the camera. */
+/** `State 3` of both knock-outs (fsm.json), 0.5 s into them; the minions as the camera without their clips (`hops.ts`). */
 const KNOCK_OUT: Jolt = { at: 0.5, time: 1, camera: 0.3, minions: 0.1, radius: 5 };
 
 /** By the effect's key in particles.json. */
 export const SHAKES: Readonly<Partial<Record<string, Jolt>>> = {
-  'impact.small': blow(), 'impact': blow(), 'impact.large': blow(true), 'impact.mega': blow(true),
-  'hero.impact.small': blow(), 'hero.impact': blow(), 'hero.impact.large': blow(true), 'hero.impact.mega': blow(true),
+  ...Object.fromEntries(Object.entries(BLOWS).map(([effect, of]) => [effect, blow(effect, of)])),
   'hero.death': KNOCK_OUT, 'std.hero.win': KNOCK_OUT,
   // Bob's row freezing: `MainCameraShakerAction` of its Action 3.
   'freeze': { at: 0.683333, time: 1, camera: 0.02, minions: 0 },
@@ -42,14 +45,14 @@ export const SHAKES: Readonly<Partial<Record<string, Jolt>>> = {
 
 /** An effect playing in the frame and its own time, s (`FxAt`). */
 export interface Shaking {
-  readonly event: { readonly effect: string; readonly seed: number; readonly shakes?: readonly Jolt[]; readonly place: { readonly at: Readonly<Vec3> } };
+  readonly event: { readonly effect: string; readonly seed: number; readonly shakes?: readonly Jolt[]; readonly attacker?: string; readonly place: { readonly at: Readonly<Vec3> } };
   readonly t: number;
 }
 
 /** The client's frame: a new random offset 60 times a second. */
 const RATE = 60;
 /** -1..1 of its arguments alone. */
-const random = (...of: readonly (string | number)[]): number => (hashOf(...of) / 0xffffffff) * 2 - 1;
+export const random = (...of: readonly (string | number)[]): number => (hashOf(...of) / 0xffffffff) * 2 - 1;
 
 /** What is left of a jolt at `t` of its effect: 1 as it starts, evenly down to 0 (as iTween's `ShakePosition`); 0 outside. */
 export function left(jolt: Jolt, t: number): number {
