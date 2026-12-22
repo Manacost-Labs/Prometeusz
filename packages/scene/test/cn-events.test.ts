@@ -44,6 +44,14 @@ export function game(lines: readonly string[]): { s: ConstructedScenes; replay: 
 
 const MINION = 'MINION_1 MINION ATK=2 HEALTH=5 COST=2';
 
+describe('a buff (row 18)', () => {
+  it('has the sparks and the star of the client on the minion whose numbers grew, its motes stopping after 1.2 s', () => {
+    const { tl, fx } = game(['S MAIN_READY', `E 10 L PLAY 1 ${MINION}`, `E 11 L PLAY 2 ${MINION}`, 'T 2 O 10', 'B', 'U 4 10', 'V 10 ATK 4', 'V 11 ATK 1']).at('HeroPower');
+    const start = tl.tracks.find((t) => t.key === 'c10' && t.prop === 'pop')?.start;
+    expect(fx.filter((e) => e.effect === 'buff').map((e) => [e.key, e.start, e.stopAt])).toEqual([['c10', start, 1.2]]);
+  });
+});
+
 describe('a healing (row 17)', () => {
   const on = ['S MAIN_READY', `E 10 L PLAY 1 ${MINION} DAMAGE=3`, 'V 1 DAMAGE 6', 'T 2 O 10', 'S MAIN_READY', 'T 3 L 20', 'S MAIN_READY'];
 

@@ -23,6 +23,8 @@ const SHIELD_SHARDS = 600;
 const SHIELD_FIT = 0.73;
 /** `Card_Play_Ally_SummonIn` lands its dust at 0.983 s (`fx/track.ts`). */
 const SUMMON_DUST = 0.983;
+/** `Card_Play_Ally_Enchantment_Positive`: its Death stops the motes (particles.json `length`, `fx/track.ts`). */
+const BUFF_LENGTH = 1.2;
 
 function landing(ms: number): (t: number) => number {
   const land = ms / 1000;
@@ -50,7 +52,7 @@ export function cnNeededEffects(replay: CnReplay): Set<string> {
     'std.hand.summon', 'std.hand.summon.spell', 'std.hand.summon.weapon', 'std.hand.summon.location', 'std.hand.summon.hero',
     'std.hidden.summon', 'std.hand.out', 'std.hand.out.weapon', 'std.hand.out.location', 'std.hand.out.hero',
     'std.hidden.out', 'std.hidden.out.weapon', 'std.hidden.out.hero', 'std.mana.spawn', 'summon', 'summon.opponent',
-    'summon.premium', 'death', 'deathrattle', 'hero.death', 'std.hero.win', 'std.heal', 'std.heal.hero',
+    'summon.premium', 'death', 'deathrattle', 'hero.death', 'std.hero.win', 'std.heal', 'std.heal.hero', 'buff',
   ]);
   for (const [i, { frame, changes }] of replay.steps.entries()) {
     // A turn started with an empty deck: the Fatigue card and its strike (`constructedContexts`).
@@ -131,6 +133,11 @@ function build(tl: Timeline, step: CnStep, index: number): FxEvent[] {
       effect, key: tr.key, start: tr.start, seed: 0, place: healPlace(effect, o), board, until: tr.start + CN_MS.splat, heal: Number(tr.to) - Number(tr.from),
     };
     out.push(event);
+  }
+  // A minion's numbers grown by a buff: the sparks drawn in, the star, then the motes.
+  for (const [key, o] of Object.entries(next.objects)) {
+    const start = o.kind === 'minion' ? firstTrack(key, 'pulse', 'pop') : null;
+    if (start !== null) add('buff', key, start, placeOf(o), { stopAt: BUFF_LENGTH });
   }
   // A hero knocked out: its explosion starts its State 3 (the hiding) before; ours is the client's Lose_Impact
   // (`hero.death`), the opponent's when we win the Win spell (`std.hero.win`: its crater, fireworks); in a tie both are
