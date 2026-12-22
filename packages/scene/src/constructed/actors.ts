@@ -25,6 +25,7 @@ import { rootPoseAt } from './clip-pose.ts';
 import { CostGem, costTone, gemOf, isManaGem } from './cost-gem.ts';
 import { STD, STD_EM } from './layout.ts';
 import { AJAR } from './locks.ts';
+import { SIGIL_CLIP, SIGIL_CLIP_FILE, SIGIL_SPAWN, SigilBirth } from './sigil.ts';
 import { OBJECT_MS } from './objects.ts';
 import { effectVisual, PlayEffect } from './play-effects.ts';
 import { StdManaActor } from './rack.ts';
@@ -165,7 +166,9 @@ export const STD_CLIP_INSTANCES = [
 /** The instances whose clips a replay plays: a location's (1 MB) only when one is seen in play. */
 export function stdClipInstances(replay: Pick<CnReplay, 'steps'>): readonly string[] {
   const location = replay.steps.some((s) => s.frame.cards.some((c) => c.type === 'LOCATION' && c.zone === 'PLAY'));
-  return location ? [...STD_CLIP_INSTANCES, 'actors.std.location'] : STD_CLIP_INSTANCES;
+  // A sigil lies among the secrets, always seen.
+  const sigil = replay.steps.some((s) => s.frame.cards.some((c) => c.zone === 'SECRET' && c.cardId !== ''));
+  return location || sigil ? [...STD_CLIP_INSTANCES, ...(location ? ['actors.std.location'] : []), ...(sigil ? [SIGIL_CLIP_FILE] : [])] : STD_CLIP_INSTANCES;
 }
 
 /** A new secret's flash as it is born and its rune after (the FSM's Birth, States 1 and 2), each on its quad. */
@@ -578,6 +581,7 @@ class StdSecretActor extends Actor {
   private built = '';
   private group: THREE.Group | null = null;
   private born: { mesh: THREE.Object3D; rest: THREE.Matrix4 }[] = [];
+  private sigil: SigilBirth | null = null;
   private node: THREE.Matrix4 | null = null;
   private readonly nodeInv = new THREE.Matrix4();
   private readonly turn = new THREE.Matrix4();
@@ -618,7 +622,11 @@ class StdSecretActor extends Actor {
       };
       this.flashQuad = quad('FX_Flash_Quad');
       this.runeQuad = quad('FX_Rune_Quad');
+      const spawn = want === 'std:sigil' ? this.template(SIGIL_SPAWN)?.rig : undefined;
+      this.sigil?.group.removeFromParent();
+      this.sigil = spawn ? new SigilBirth(this.build(SIGIL_SPAWN), spawn) : null;
     }
+    if (this.group) this.group.visible = this.sigil?.draw(this.ctx.clip?.(SIGIL_CLIP), o.summon, this.ctx.probe) ?? true;
     const shown = secretSheathInto(this.ctx.clip?.(o.used ? SECRET_SHEATH_CLIPS.on : SECRET_SHEATH_CLIPS.off), o.used, o.sheath, this.hop);
     for (const m of this.sheaths) m.visible = shown;
     // The FSM's Birth shows it as the birth clip ends (State 2); it stands just above the sheath's lid too.

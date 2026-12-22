@@ -121,7 +121,7 @@ export type StdTemplate =
   | 'std:board' | 'std:deck:L' | 'std:deck:O' | 'std:hero' | 'std:heroAttack' | 'std:heroPower' | 'std:heroPower:premium'
   | 'std:weapon' | 'std:weapon:premium' | 'std:location' | 'std:location:premium'
   | 'std:secret:mage' | 'std:secret:hunter' | 'std:secret:paladin' | 'std:secret:rogue' | 'std:secret:wanderer'
-  | 'std:quest' | 'std:sigil' | 'std:mana' | 'std:manaLock' | 'std:hidden'
+  | 'std:quest' | 'std:sigil' | 'std:sigilSpawn' | 'std:mana' | 'std:manaLock' | 'std:hidden'
   | 'std:hand:minion' | 'std:hand:spell' | 'std:hand:weapon' | 'std:hand:location' | 'std:hand:hero'
   | 'std:hand:minion:premium' | 'std:hand:spell:premium' | 'std:hand:weapon:premium' | 'std:hand:location:premium'
   | 'std:hand:hero:premium'

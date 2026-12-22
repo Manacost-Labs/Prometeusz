@@ -21,6 +21,7 @@ import { objectChanges } from './objects.ts';
 import { STD_KEYS } from './standard.ts';
 import { animateSpellEffect } from './play-effects.ts';
 import { CN_MS } from './times.ts';
+import { SIGIL_MS } from './sigil.ts';
 
 export { CN_MS } from './times.ts';
 
@@ -248,6 +249,15 @@ export function choreographConstructed(prev: SceneState, step: CnStep, next: Sce
     b.add(key, 'hurt', land + CN_MS.secretBirth, 0, 0, 1, 'step', 'main');
     b.add(key, 'hurt', land + CN_MS.secretBirth, CN_MS.secretRune, 1, 0, 'linear', 'main');
     if (!a) b.add(key, 'alpha', land, 0, 0, z.alpha, 'step', 'appear');
+  }
+
+  // A sigil's birth (`SigilBirth`), from the same moment; it does not hold its step.
+  for (const [key, z] of Object.entries(next.objects)) {
+    const a = prev.objects[key];
+    if (z.kind !== 'secret' || a?.kind === 'secret' || z.look !== 'std:sigil') continue;
+    const land = a?.kind === 'hand' ? CN_MS.flight : impact ?? 0;
+    b.add(key, 'summon', 0, 0, 1, 1, 'step', 'tail');
+    b.add(key, 'summon', land, SIGIL_MS.birth, 1, 0, 'linear', 'tail');
   }
 
   // Damage numbers, health and popped shields at the impact; a turn's start shows its triggers' as its cards come.

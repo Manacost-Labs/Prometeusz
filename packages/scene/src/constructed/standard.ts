@@ -19,6 +19,7 @@ import { AJAR } from './locks.ts';
 import { manaOf } from './mana.ts';
 import { spellEffect, spellProbes } from './play-effects.ts';
 import { templatesOf } from '../render/needs.ts';
+import { SIGIL_SPAWN } from './sigil.ts';
 
 /** Keys of the standard table's objects that are no card of the file. */
 export const STD_KEYS = {
@@ -318,7 +319,7 @@ export function stdTemplatesOf(o: Obj): TemplateName[] {
     case 'heroPower': out.push(o.golden ? 'std:heroPower:premium' : 'std:heroPower', 'std:heroPower'); break;
     case 'weapon': out.push(o.golden ? 'std:weapon:premium' : 'std:weapon', 'std:weapon'); break;
     case 'location': out.push(o.golden ? 'std:location:premium' : 'std:location', 'std:location'); break;
-    case 'secret': out.push((o.look ?? 'std:secret:wanderer') as StdTemplate, 'std:secret:wanderer'); break;
+    case 'secret': out.push((o.look ?? 'std:secret:wanderer') as StdTemplate, 'std:secret:wanderer', ...(o.look === 'std:sigil' ? [SIGIL_SPAWN] as const : [])); break;
     case 'deck': out.push(o.side === 'O' ? 'std:deck:O' : 'std:deck:L'); break;
     case 'mana': out.push('std:mana', 'std:manaLock'); break;
     case 'hand':
@@ -363,6 +364,7 @@ export function stdProbes(): Obj[] {
     { ...blank('probe:std:weaponGolden', 'weapon', at, 1), attack: 1, health: 1, golden: true },
     { ...blank('probe:std:location', 'location', at, 1), health: 1 },
     { ...blank('probe:std:secret', 'secret', at, 1), look: 'std:secret:mage', summon: 0.3 },
+    { ...blank('probe:std:sigil', 'secret', at, 1), look: 'std:sigil' },
     { ...blank('probe:std:quest', 'secret', at, 1), look: 'std:quest', attack: 1, health: 4, splat: 1 },
     { ...blank('probe:std:deck', 'deck', at, 1), side: 'L', attack: 30 },
     { ...blank('probe:std:deck:empty', 'deck', at, 1), side: 'O' },

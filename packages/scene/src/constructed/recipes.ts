@@ -6,6 +6,7 @@ import * as THREE from 'three';
 import type { Part, RuneSlot, StdTemplate, Template, UberLabel } from '../render/kit.ts';
 import type { MatDef } from '../render/materials.ts';
 import type { FsmDoc, Pose, SecBehaviour, SecInstance, SecScene } from '../render/section.ts';
+import { sigilSpawn } from './sigil.ts';
 
 /** Meshes and materials of the section as `sectionKit` loaded them. */
 export interface Loaded {
@@ -292,6 +293,7 @@ export function stdRecipes(h: Helpers): Record<StdTemplate, Recipe> {
       parts: h.parts(a, l, { show: new Set(['Card_InPlay_Sigil_Sheath', 'Sigil_DemonHunter_Mesh', 'Mesh']), skip: ['_Shatter/', '_Spawn/', '/FX_'] }),
       anchors: {},
     })),
+    'std:sigilSpawn': actor('std.sigil', (a, _s, l) => sigilSpawn(a, (under) => h.parts(a, l, { under, all: true }))),
     // One crystal: the gem and its shadow, not the glow of a proposed payment.
     'std:mana': plain('std.mana', { skip: ['Proposed_Quad'] }),
     // The lock with its echo, on the crystal's own place (both prefabs were saved on the first crystal).

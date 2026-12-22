@@ -169,6 +169,10 @@ export class MinionDetails {
     const on = o.reborn && (!born || t >= wait);
     const rim = this.show('reborn', on);
     const shards = this.show('rebornShards', on && !low);
+    // The light covers (`Particles_Transparent_ColorAsAlpha`) and lies lower than the rim: it is drawn first, as Unity's
+    // sorting from afar has it.
+    const [light, edge] = [rim?.mesh('/mesh_EdgeGlow_Underlay'), rim?.mesh('/mesh_EdgeGlow')];
+    if (light && edge && byRead(light)) light.renderOrder = edge.renderOrder - 0.5;
     const clip = this.host.clip(born ? DETAIL_CLIPS.rebornBirth : DETAIL_CLIPS.rebornIdle);
     if (!on || !clip) return;
     const at = born ? t - wait : low ? 0 : shared.time.value % clip.length;
