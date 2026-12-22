@@ -3,6 +3,7 @@
 // research-3d.md section 6) and extended: shared time, light and the per-actor fade, flash, death and frost the
 // replay needs. Families the research did not disassemble are marked "допущение".
 import * as THREE from 'three';
+import { windCurls } from './wind.ts';
 import { rotate } from '../layout.ts';
 
 /** A texture slot of a Unity material. */
@@ -442,10 +443,11 @@ function family(def: MatDef, get: TexGetter): Built {
     u.tint2 = { value: fresnel ? col('_Color') : col('_TintColor', [0.5, 0.5, 0.5, 0.5]) };
     u.inten = { value: fresnel ? f('_Intensity', 1) * 0.5 : 2 };
     u.scroll = { value: new THREE.Vector2(f('_UScroll', 0), f('_VScroll', 0)) };
+    u.place = { value: 0 };
     return {
       family: 'additive', uniforms: u,
-      frag: `uniform sampler2D map; uniform vec4 tint2; uniform float inten; uniform vec2 scroll;
-        void main(){ vec4 t = texture2D(map, vUv + time * scroll);
+      frag: `uniform sampler2D map; uniform vec4 tint2; uniform float inten; uniform vec2 scroll; uniform float place;
+        void main(){ vec4 t = texture2D(map, vUv + vec2(place, 0.0) + time * scroll);
           gl_FragColor = vec4(t.rgb * tint2.rgb * inten * tint2.a * t.a * uFade, 1.0); }`,
     };
   }
@@ -603,6 +605,7 @@ export function makeMaterial(def: MatDef, get: TexGetter, fxu: ActorFx = actorFx
     uniforms, vertexShader: b.vert ?? VERT, fragmentShader: (spot ? PORTRAIT : COMMON) + b.frag, transparent, depthWrite,
     side: THREE.DoubleSide, ...blend,
   }) as SceneMaterial;
+  if (def.name === 'FX_Wind1' && b.uniforms.place) windCurls(mat);
   if (b.depthWrite) mat.depthWrite = true;
   if (b.depthAlways) mat.depthFunc = THREE.AlwaysDepth;
   mat.userData = { def, family: b.family, queue: def.queue > 0 ? def.queue : transparent ? 3000 : 2000, ...(b.clip && { clip: b.clip }) };
