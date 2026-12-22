@@ -16,7 +16,7 @@ import { VIDEO } from '../timings.ts';
 import type { Clip } from '../screens/clips.ts';
 import { armorShift, overrideShift, type SecScene } from './section.ts';
 import { faceUp, lightCoins, PRICE_NODE, PRICE_TEMPLATES } from './price.ts';
-import { ArmorShield, flipInto, MinionDetails, TileGlow, type Host } from './changes.ts';
+import { ArmorShield, flipInto, MinionDetails, type Host } from './changes.ts';
 import { BadgeSwing } from './tier-badge.ts';
 import { played, DETAIL_MS } from './details.ts';
 import { DEITY_FLIP } from '../screens/timings.ts';
@@ -1251,8 +1251,6 @@ class LeaderActor extends Actor {
   private readonly icons = new Map<string, THREE.Object3D[]>();
   private readonly ranks: [number, Num][] = [];
   private readonly glow: THREE.Mesh;
-  /** The light over the tile as it comes. */
-  private readonly reveal: TileGlow;
   /**
    * Each portrait slot with the prefab's material and the hero's framing (`Custom/HistoryTilePortrait`, P2g): the slot
    * shows one of the two.
@@ -1312,7 +1310,6 @@ class LeaderActor extends Actor {
     this.glow.renderOrder = 3_089_000;
     this.body.add(this.glow);
     this.owned.push(glowMat, glowGeo);
-    this.reveal = new TileGlow(this.host());
   }
 
   private show(icon: string, on: boolean): void {
@@ -1370,7 +1367,6 @@ class LeaderActor extends Actor {
       d.opponent = o.opponent;
       this.glow.visible = o.opponent;
     }
-    this.reveal.draw(o);
   }
 
   /** A tile texture of its own (`tex`), looked up once when the hero changes. */

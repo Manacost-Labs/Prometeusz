@@ -3,6 +3,7 @@
 // research-3d.md section 6) and extended: shared time, light and the per-actor fade, flash, death and frost the
 // replay needs. Families the research did not disassemble are marked "допущение".
 import * as THREE from 'three';
+import { byFormula, type Built, type Family } from './formulas.ts';
 import { LAYER1_GLSL, layer1Uniforms } from './layer1.ts';
 import { windCurls } from './wind.ts';
 import { rotate } from '../layout.ts';
@@ -21,6 +22,7 @@ export interface MatDef {
   name: string;
   shader: string;
   queue: number;
+  keywords?: readonly string[];
   tex: Readonly<Record<string, TexRef | undefined>>;
   floats: Readonly<Record<string, number>>;
   colors: Readonly<Record<string, readonly number[]>>;
@@ -103,22 +105,6 @@ ${portrait ? `
 const COMMON = prelude(false);
 const PORTRAIT = prelude(true);
 
-type Family = 'opaque' | 'alpha' | 'additive' | 'premultiplied' | 'multiply';
-
-interface Built {
-  frag: string;
-  family: Family;
-  uniforms: Record<string, THREE.IUniform>;
-  /** Clip floats the program takes as they are: Unity property -> uniform (`fx/meshes.ts` `clipFloats`). */
-  clip?: Readonly<Record<string, string>>;
-  /** ZTest Always (the frost nova's black disc, `Custom/UnlitColor`). */
-  depthAlways?: boolean;
-  /** ZWrite On of a blended shader (else a blended one writes no depth). */
-  depthWrite?: boolean;
-  /** A vertex program of its own (else `VERT`). */
-  vert?: string;
-}
-
 /**
  * `Obsolete/Pegasus/DiffuseMaskUV2World`'s vertex program (the weapon's sheath doors): as `VERT`, its mask's UV either
  * the mesh's second set or, once the actor sets `maskOwn`, `maskM` applied to the vertex (`MASK_UV2_WORLD`).
@@ -166,6 +152,9 @@ function family(def: MatDef, get: TexGetter): Built {
     st0: { value: st('_MainTex') }, st1: { value: new THREE.Vector4(1, 1, 0, 0) },
     tint: { value: col('_Color') }, lightBlend: { value: f('_LightingBlend', 0) },
   };
+  // What the pack has the formula of; the rest below is the look without one.
+  const read = byFormula(def, { T, st, col, f, u, vert: VERT, time: shared.time }, get);
+  if (read) return read;
 
   if (sh === 'Custom/FX/FX_XPBar') {
     // The leaderboard tile's health bar (допущение: the shader is not disassembled): left of `_Percent` the fill
@@ -594,6 +583,7 @@ export function makeMaterial(def: MatDef, get: TexGetter, fxu: ActorFx = actorFx
   }) as SceneMaterial;
   if (def.name === 'FX_Wind1' && b.uniforms.place) windCurls(mat);
   if (b.depthWrite) mat.depthWrite = true;
+  if (b.cull) mat.side = THREE.FrontSide;
   if (b.depthAlways) mat.depthFunc = THREE.AlwaysDepth;
   mat.userData = { def, family: b.family, queue: def.queue > 0 ? def.queue : transparent ? 3000 : 2000, ...(b.clip && { clip: b.clip }) };
   return mat;

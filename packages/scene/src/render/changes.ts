@@ -8,6 +8,7 @@ import type { Template, TemplateName } from './kit.ts';
 import {
   ARMOR_END, DETAIL_CLIPS, DETAIL_MS, glintAt, played, shakeAt, shieldBirth, shieldDeath, tauntGleam, tauntGrowth, tauntShards,
 } from './details.ts';
+import { hasFormula } from './formulas.ts';
 import { seeThrough, shared, type ActorFx } from './materials.ts';
 import { clipFloats, Rig, setFloat } from './rig.ts';
 
@@ -168,14 +169,25 @@ export class MinionDetails {
     const on = o.reborn && (!born || t >= wait);
     const rim = this.show('reborn', on);
     const shards = this.show('rebornShards', on && !low);
+    // The light covers (`Particles_Transparent_ColorAsAlpha`) and lies lower than the rim: it is drawn first, as Unity's
+    // sorting from afar has it.
+    const [light, edge] = [rim?.mesh('/mesh_EdgeGlow_Underlay'), rim?.mesh('/mesh_EdgeGlow')];
+    if (light && edge && byRead(light)) light.renderOrder = edge.renderOrder - 0.5;
     const clip = this.host.clip(born ? DETAIL_CLIPS.rebornBirth : DETAIL_CLIPS.rebornIdle);
     if (!on || !clip) return;
     const at = born ? t - wait : low ? 0 : shared.time.value % clip.length;
     clipFloats(clip, at, (path, attr, value) => {
+      // A shard's `_Intensity` is 0 at rest: in a pack without its formula it is unseen.
+      const shard = shards?.mesh(path);
+      if (shard && byRead(shard)) setFloat(shard, attr, value);
       const mesh = rim?.mesh(path);
       if (!mesh) return;
-      // The rim's look at rest is fitted, not the client's: the clip moves its strength by the share of its rest (0.4), and
-      // the light under it, whose alpha program is not in the pack, comes with its `_AlphaIntensity` (0 to 1) and stays.
+      if (byRead(mesh)) {
+        setFloat(mesh, attr, value);
+        return;
+      }
+      // Without its formula the rim's look at rest is fitted, not the client's: the clip moves its strength by the share of its rest (0.4), and
+      // the light under it, in a pack without its formula, comes with its `_AlphaIntensity` (0 to 1) and stays.
       setFloat(mesh, '_Intensity', attr === '_AlphaIntensity' ? Math.min(value, 1) : value / 0.4);
     });
     shards?.pose((rig) => { rig.play(clip, '/GameObjectContainer', at); });
@@ -209,6 +221,12 @@ export class MinionDetails {
     p.floats(clip, 'Glints', t);
   }
 }
+
+/** The mesh is drawn by its shader's formula: a clip's numbers are its own. */
+const byRead = (mesh: THREE.Object3D): boolean => {
+  const mat = (mesh as Partial<THREE.Mesh>).material;
+  return mat instanceof THREE.ShaderMaterial && hasFormula((mat.userData as { def?: { shader: string } }).def?.shader ?? '');
+};
 
 /** A mesh of an opaque program drawn see-through, for a fade of its own. */
 function see(mesh: THREE.Object3D): void {
@@ -318,32 +336,6 @@ export class ArmorShield {
       half.visible = split;
       setFloat(half, '_Color.a', 1 - Math.min(Math.max((t - ARMOR_END.fadeAt) / ARMOR_END.fade, 0), 1));
     }
-  }
-}
-
-/** The light over a leaderboard tile that comes (`SpawnFX/Glow_plane`), as its clip switches and dims it; built when first lit. */
-export class TileGlow {
-  private readonly host: Host;
-  private group: THREE.Group | null = null;
-
-  constructor(host: Host) {
-    this.host = host;
-    if (host.probe) this.parts();
-  }
-
-  private parts(): THREE.Group {
-    return (this.group ??= this.host.build('leaderGlow', this.host.fx));
-  }
-
-  draw(o: Obj): void {
-    const clip = this.host.clip(DETAIL_CLIPS.tileGlow);
-    const on = o.revealTurn < 1 && clip !== undefined && shared.simple.value <= 0.5;
-    if (this.group && !this.host.probe) this.group.visible = on;
-    if (!on) return;
-    const group = this.parts();
-    clipFloats(clip, played(o.revealTurn, DETAIL_MS.reveal.on), (_path, attr, value) => {
-      for (const m of group.children) setFloat(m, attr, value);
-    });
   }
 }
 

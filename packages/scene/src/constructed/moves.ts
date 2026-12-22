@@ -114,24 +114,30 @@ function handOut(b: Builder, key: string, from: Obj, to: Obj): number {
   return out;
 }
 
+/** The times of a play: its effect, when the card came to the table (null: it did not), its row's room, when it is wholly seen. */
+export interface Played { impact: number; landed: number | null; room?: number; seen: number; /** When its arrow shows, else as it landed. */ aims?: number }
+
 /**
  * A play: our card flies from the hand to its place, or (a spell, the opponent's card back) to where the large card
  * shows; the large card holds while the effect lands. Returns the impact and when the played card came to the table: with
  * a target the two part, the card lands and its arrow shows before the impact. `room`: when its row makes room for it.
- * `crowded`: its place among the ones it kills (`rows.ts`); `cleared`: when the middle is free for the large card.
+ * `crowded`: its place among the ones it kills (`rows.ts`); `cleared`: when the middle is free for the large card;
+ * `answered`: a secret goes off at it, once it is seen (a card of the table once it stands there), its effect after that.
  */
 export function play(
   b: Builder, step: CnStep, aimed: boolean, crowded: ReadonlyMap<string, number> = new Map(), cleared = 0,
-): { impact: number; landed: number | null; room?: number } {
+  answered = false,
+): Played {
   const { frame } = step;
   const actor = keyOf(frame.actor?.id);
   const from = actor ? b.before(actor) : undefined;
   const to = actor ? b.after(actor) : undefined;
   const large = b.after(CN_KEYS.played) !== undefined;
   const std = b.next.board === 'standard';
+  const lead = aimed ? CN_MS.aim : answered ? CN_MS.secretShake : 0;
   if (std && from && from.kind === 'hand' && to && to.kind !== 'hand' && to.kind !== 'secret') {
     const landed = handOut(b, actor as string, from, { ...to, x: crowded.get(to.key) ?? to.x });
-    return { impact: landed + (aimed ? CN_MS.aim : 0), landed, room: 0 };
+    return { impact: landed + lead, landed, room: 0, seen: landed };
   }
   if (from && from.kind === 'hand' && to && to.kind !== 'hand') {
     // Ours to the table (a minion, weapon, location, secret, hero): its card in flight, the actor as it lands.
@@ -139,7 +145,7 @@ export function play(
     b.add(actor as string, 'kind', CN_MS.flight, 0, from.kind, to.kind, 'step', 'main');
     if (to.kind === 'minion') b.bump(actor as string, 'summon', CN_MS.flight, 500, 1, 'main');
     if (to.kind === 'weapon') equip(b, actor as string, CN_MS.flight);
-    if (!large) return { impact: CN_MS.flight + (aimed ? CN_MS.aim : 0), landed: CN_MS.flight };
+    if (!large) return { impact: CN_MS.flight + lead, landed: CN_MS.flight, seen: CN_MS.flight };
   }
   // The card that left a hand for it: ours (a spell) or the opponent's card back.
   const side = frame.by;
@@ -165,20 +171,30 @@ export function play(
     for (const p of ['x', 'y', 'z', 'scale', 'rot'] as const) b.add(gone, p, 0, CN_MS.shownIn + 60, a[p], target[p], 'outQuad', 'main');
     b.add(gone, 'alpha', CN_MS.shownIn, 60, a.alpha, 0, 'linear', 'main');
   }
-  if (!large) return { impact: CN_MS.shownIn + CN_MS.power, landed: null };
+  if (!large) return { impact: CN_MS.shownIn + Math.max(CN_MS.power, answered ? lead : 0), landed: null, seen: CN_MS.shownIn };
   const out = shown(b, shows, comes);
+  const seen = comes ? shows : shows + CN_MS.shownIn;
   // Our secret's place among the others is free by the time it lands there.
   const room = std && from?.kind === 'hand' && to?.kind === 'secret' ? { room: 0 } : {};
   // A card that stays on the table comes as the large card goes; a spell's effect lands while it is held.
-  if (!to || to.kind === 'hand') return { impact: out - CN_MS.shownHold / 3, landed: null };
-  if (!aimed) return { impact: out, landed: out, ...room };
-  if (from) return { impact: out + CN_MS.aim, landed: out, ...room };
+  if (!to || to.kind === 'hand') {
+    const held = out - CN_MS.shownHold / 3;
+    // The opponent's arrow and a secret come after the card, the effect after them; our own card was aimed as it left the hand.
+    return { impact: hidden || answered ? Math.max(held, seen + lead) : held, landed: null, seen, ...(hidden && { aims: seen }) };
+  }
+  if (!aimed && !answered) return { impact: out, landed: out, seen: out, ...room };
+  if (from) return { impact: out + lead, landed: out, seen: out, ...room };
   const x = crowded.get(to.key);
   if (x !== undefined) b.add(to.key, 'x', 0, 0, x, x, 'step', 'main');
-  if (to.kind === 'minion' || (std && drops(to))) return { impact: summons(b, out, [to.key], CLIENT.spawn) + CN_MS.aim, landed: out };
+  // Its row makes room as it drops, not at the impact.
+  const comesAt = aimed ? {} : { room: out };
+  if (to.kind === 'minion' || (std && drops(to))) {
+    const down = summons(b, out, [to.key], CLIENT.spawn);
+    return { impact: down + lead, landed: out, seen: down, ...comesAt };
+  }
   if (to.kind === 'weapon') equip(b, to.key, out);
   else enter(b, to.key, out, PART.appear, 0, 'appear');
-  return { impact: out + PART.appear + CN_MS.aim, landed: out };
+  return { impact: out + PART.appear + lead, landed: out, seen: out + PART.appear, ...comesAt };
 }
 
 /** The opponent's card back that left their hand in the step (the card played from it). */

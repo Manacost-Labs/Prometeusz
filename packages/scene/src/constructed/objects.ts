@@ -3,7 +3,7 @@
 // the choreography says when a thing changes, these tracks how it goes from the old look to the new one. They go into the
 // step's builder before it is settled, so the step lasts as long as they do.
 import type { CnStep } from '@hearthpulse/hpr';
-import { LINGER, type Builder, type Lane, type Track } from '../choreo.ts';
+import type { Builder, Lane, Track } from '../choreo.ts';
 import type { Ease } from '../easing.ts';
 import type { Obj } from '../model.ts';
 import { corpseTracks } from './corpses.ts';
@@ -47,13 +47,42 @@ export function crystalOf(r: Rack, temp: number, i: number): { on: boolean; kind
   return { on, kind: c.kind, spent: on && c.spent, locked: on && c.locked, owed: c.owed };
 }
 
-/** Whether a crystal both racks have is spent, filled, locked, unlocked, or gets or loses a lock of the next turn. */
+/** Whether a crystal both racks have is spent or filled, or the rack gets or loses a lock. */
 function rackTurns(a: Rack, z: Rack, temp: number): boolean {
+  if (a.owed !== z.owed || a.locked !== z.locked) return true;
   for (let i = 0; i < 10; i++) {
     const x = crystalOf(a, temp, i), y = crystalOf(z, temp, i);
-    if (x.owed !== y.owed || x.locked !== y.locked || (x.on && y.on && x.spent !== y.spent)) return true;
+    if (x.on && y.on && x.spent !== y.spent) return true;
   }
   return false;
+}
+
+/** Where a lock is: coming (its echo, then its halves by the crystal), waiting there, shutting on it, shut, opening. */
+export type LockAt = 'coming' | 'waiting' | 'shutting' | 'shut' | 'opening';
+type Crystal = ReturnType<typeof crystalOf>;
+
+/**
+ * The crystal `i` of our rack as its object has it: how it looks now and looked before the change that runs (`usedTurn`),
+ * the lock on it and the lock of the next turn by it. The counter already has the crystals still being born (`summon`):
+ * the row is that of the ones that lie there. A lock moves only as their number changes: one that the row's growing
+ * takes over to another crystal neither opens nor shuts again.
+ */
+export function rackAt(o: Obj, i: number): { now: Crystal; was: Crystal; lock: LockAt | null; owed: LockAt | null } {
+  const whole = rackOf(o);
+  const lying = { ...whole, total: whole.total - o.summon };
+  const all = Number(o.look ?? 0) || 0;
+  let temp = all;
+  if (o.summon > 0) {
+    temp = 0;
+    for (let k = 0; k < lying.total; k++) if (crystalOf(whole, all, k).kind === 'temp') temp++;
+  }
+  const old = o.usedTurn < 1 ? unpackRack(o.rank) : lying;
+  const now = crystalOf(lying, temp, i), was = crystalOf(old, temp, i);
+  return {
+    now, was,
+    lock: now.locked ? (lying.locked > old.locked && !was.locked ? 'shutting' : 'shut') : was.locked && lying.locked < old.locked ? 'opening' : null,
+    owed: !now.owed ? null : lying.owed > old.owed && !was.owed ? 'coming' : 'waiting',
+  };
 }
 
 type Prop = Track['prop'];
@@ -78,18 +107,18 @@ export class Tracks {
     this.replace(this.b.tracks.filter((t) => t.key !== key || !props.includes(t.prop)));
   }
 
-  /** The step's own tracks of the props from its start on; what was carried into them is over. */
-  atOnce(key: string, props: readonly Prop[]): void {
+  /** The step's own tracks of the props from its start on (or from `start`, in `lane`); what was carried into them is over. */
+  atOnce(key: string, props: readonly Prop[], start = 0, lane?: Lane): void {
     const own = new Set(this.of(key, ...props).filter((t) => !this.b.carried.has(t)).map((t) => t.prop));
-    this.replace(this.b.tracks.flatMap((t) => (t.key !== key || !own.has(t.prop) ? [t] : this.b.carried.has(t) ? [] : [{ ...t, start: 0 }])));
+    this.replace(this.b.tracks.flatMap((t) => (t.key !== key || !own.has(t.prop) ? [t] : this.b.carried.has(t) ? [] : [{ ...t, start, ...(lane && { lane }) }])));
   }
 
   add(key: string, prop: Prop, start: number, dur: number, from: Track['from'], to: Track['to'], ease: Ease, lane: Lane = 'main'): void {
     this.b.add(key, prop, start, dur, from, to, ease, lane);
   }
 
-  step(key: string, prop: Prop, at: number, from: Track['from'], to: Track['to']): void {
-    if (from !== to) this.add(key, prop, at, 0, from, to, 'step');
+  step(key: string, prop: Prop, at: number, from: Track['from'], to: Track['to'], lane: Lane = 'main'): void {
+    if (from !== to) this.add(key, prop, at, 0, from, to, 'step', lane);
   }
 
   /** `usedTurn` through a change from `at` on: at rest (1) before it, 0 to 1 over `ms`. */
@@ -99,18 +128,19 @@ export class Tracks {
   }
 
   /** `hurt`, a flare's share left from `at` on: none before it. */
-  flare(key: string, at: number, ms: number): void {
-    this.add(key, 'hurt', at, 0, 0, 1, 'step');
-    this.add(key, 'hurt', at, ms, 1, 0, 'linear');
+  flare(key: string, at: number, ms: number, lane: Lane = 'main'): void {
+    this.add(key, 'hurt', at, 0, 0, 1, 'step', lane);
+    this.add(key, 'hurt', at, ms, 1, 0, 'linear', lane);
   }
 }
 
 /**
  * The end turn button: it turns over as the turn passes (`used` at once, `usedTurn` the clip), pressed first when it was
- * ours; `rank` 1 its green look while there is nothing left to do, until the grey face is up. The glow's rise (`hurt`,
- * the share left) starts early enough to end within the step.
+ * ours; `rank` 1 its green look while there is nothing left to do, until the grey face is up. It turns green as the hand
+ * loses its outlines (`known`: both are the options the client gets anew); the glow's rise (`hurt`, the share left) goes
+ * on into the next step.
  */
-function button(t: Tracks, end: number): void {
+function button(t: Tracks): void {
   const key = STD_KEYS.endTurn;
   const a = t.b.before(key), z = t.b.after(key);
   if (!a || !z || (a.used === z.used && a.rank === z.rank)) return;
@@ -127,17 +157,19 @@ function button(t: Tracks, end: number): void {
     t.step(key, 'rank', z.used ? over : known, a.rank, 0);
     return;
   }
-  const at = Math.max(over, Math.min(known, end - OBJECT_MS.green));
+  const at = Math.max(over, known);
   t.step(key, 'rank', at, a.rank, z.rank);
-  t.flare(key, at, OBJECT_MS.green);
+  t.flare(key, at, OBJECT_MS.green, 'tail');
 }
 
 const RACK = ['attack', 'health', 'armor', 'tier'] as const;
+const LOCKS = ['armor', 'tier'] as const;
 
 /**
  * A side's mana. The mana of a card or a power is gone as it is played: the file has RESOURCES_USED before anything the
  * card does. Our rack goes from its old look (`rank`, `packRack`) to the new one with `usedTurn`, each crystal by its own
- * clip.
+ * clip. Its counts change together, but for a lock that shuts as a new crystal comes: it waits until that one lies there
+ * and shuts once, on the crystal that stays locked, over the next step.
  */
 function mana(t: Tracks, step: CnStep, side: 'L' | 'O'): void {
   const key = STD_KEYS.mana(side);
@@ -147,27 +179,38 @@ function mana(t: Tracks, step: CnStep, side: 'L' | 'O'): void {
   if (paid && a.health === z.health) t.atOnce(key, RACK);
   if (side !== 'L') return;
   const temp = Number(z.look ?? 0) || 0;
+  // How many crystals are still being born, those of the step before too, and when they lie in the row.
+  const born = t.of(key, 'summon');
+  const coming = (at: number): number => Number(born.filter((x) => x.start <= at).at(-1)?.to ?? born[0]?.from ?? 0);
+  const lies = born.filter((x) => Number(x.to) < Number(x.from)).map((x) => x.start);
+  const last = born.filter((x) => !t.b.carried.has(x)).at(-1);
+  if (step.frame.kind === 'TurnStart' && last) {
+    t.atOnce(key, LOCKS);
+    if (z.armor > a.armor) t.atOnce(key, LOCKS, last.start, 'tail');
+  }
   const changes = t.of(key, ...RACK);
   // What the rack shows as the step begins: crystals of the step before may still be on their way.
   const first = (p: (typeof RACK)[number]): number => Number(changes.find((x) => x.prop === p)?.from ?? a[p]);
-  let now = rackOf({ attack: first('attack'), health: first('health'), armor: first('armor'), tier: first('tier') });
-  const starts = [...new Set(changes.map((x) => x.start))];
+  const o = { attack: first('attack'), health: first('health'), armor: first('armor'), tier: first('tier') };
+  let now = rackOf({ ...o, health: o.health - Number(born[0]?.from ?? 0) });
+  const starts = [...new Set([...changes.map((x) => x.start), ...lies])].sort((x, y) => x - y);
   const turns: { at: number; was: Rack }[] = [];
   for (const at of starts) {
-    const o = { attack: now.available, health: now.total, armor: now.locked, tier: now.owed };
     for (const x of changes) if (x.start === at) o[x.prop as (typeof RACK)[number]] = Number(x.to);
-    const next = rackOf(o);
+    const next = rackOf({ ...o, health: o.health - coming(at) });
     if (rackTurns(now, next, temp)) turns.push({ at, was: now });
     now = next;
   }
   turns.forEach(({ at, was }, i) => {
     const end = Math.min(at + OBJECT_MS.rack, turns[i + 1]?.at ?? Infinity);
     const share = end < at + OBJECT_MS.rack ? (end - at) / OBJECT_MS.rack : 1;
-    t.step(key, 'rank', at, 0, packRack(was));
-    t.step(key, 'rank', end, packRack(was), 0);
-    t.add(key, 'usedTurn', at, 0, 1, 0, 'step');
-    t.add(key, 'usedTurn', at, end - at, 0, share, 'linear');
-    if (share < 1) t.add(key, 'usedTurn', end, 0, share, 1, 'step');
+    // The lock that waited for its crystal goes on into the next step.
+    const lane: Lane = lies.includes(at) ? 'tail' : 'main';
+    t.step(key, 'rank', at, 0, packRack(was), lane);
+    t.step(key, 'rank', end, packRack(was), 0, lane);
+    t.add(key, 'usedTurn', at, 0, 1, 0, 'step', lane);
+    t.add(key, 'usedTurn', at, end - at, 0, share, 'linear', lane);
+    if (share < 1) t.add(key, 'usedTurn', end, 0, share, 1, 'step', lane);
   });
 }
 
@@ -198,10 +241,10 @@ function deck(t: Tracks, strikes: readonly Fatigue[]): void {
 }
 
 /**
- * The objects' own changes of a step, in place of their plain ones in its builder: `strikes` its failed draws, `own` its
- * length so far. The Battlegrounds stand-ins of a pack without the table have none.
+ * The objects' own changes of a step, in place of their plain ones in its builder: `strikes` its failed draws. The
+ * Battlegrounds stand-ins of a pack without the table have none.
  */
-export function objectChanges(b: Builder, step: CnStep, strikes: readonly Fatigue[], own: number): void {
+export function objectChanges(b: Builder, step: CnStep, strikes: readonly Fatigue[]): void {
   if (b.next.board !== 'standard') return;
   const t = new Tracks(b);
   mana(t, step, 'L');
@@ -209,5 +252,5 @@ export function objectChanges(b: Builder, step: CnStep, strikes: readonly Fatigu
   doors(t);
   deck(t, strikes);
   corpseTracks(t, step);
-  button(t, b.tracks.reduce((m, x) => (LINGER.has(x.lane) ? m : Math.max(m, x.start + x.dur)), own));
+  button(t);
 }

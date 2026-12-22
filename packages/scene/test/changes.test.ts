@@ -2,6 +2,7 @@
 // digits' size, keywords coming and going, the armor's shield. The section is synthetic, the clips cut to what is told apart.
 import * as THREE from 'three';
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { readFormulas } from '../src/render/formulas.ts';
 import { DETAILS_AT_REST, NUM_PROPS, STEP_PROPS, type Obj } from '../src/model.ts';
 import { ARMOR_EM, createActor, STAT_EM, type Actor, type ActorContext } from '../src/render/actors.ts';
 import { flipInto } from '../src/render/changes.ts';
@@ -115,7 +116,7 @@ const GLASS = 'mesh_Dormant_Glass';
 const CLIPS: Record<string, Clip> = {
   [DETAIL_CLIPS.shards]: { name: 'Take 001', length: 1.5, curves: [line('TauntShield_mesh0', 'position', [0, 0, 0], [0, 15, 0], 1.5)] },
   [DETAIL_CLIPS.rebornBirth]: { name: 'FX_Reborn_Birth', length: 1.333, curves: [line('Shatter/mesh_EdgeGlow', 'float', [0], [0.4], 1.333, 'material._Intensity'), line('Shatter/mesh_EdgeGlow_Underlay', 'float', [0], [1], 1.333, 'material._AlphaIntensity'), line('Shatter/FX_Reborn_Minion_Fragments/mesh_Fragment_01', 'position', [1, 0, 0], [0, 0, 0], 1.333)] },
-  [DETAIL_CLIPS.rebornIdle]: { name: 'FX_Reborn_Idle', length: 7, curves: [line('Shatter/mesh_EdgeGlow', 'float', [0.4], [0.2], 7, 'material._Intensity'), line('Shatter/mesh_EdgeGlow_Underlay', 'float', [1], [1.5], 7, 'material._AlphaIntensity'), line('Shatter/FX_Reborn_Minion_Fragments/mesh_Fragment_01', 'euler', [0, 0, 0], [70, 0, 0], 7)] },
+  [DETAIL_CLIPS.rebornIdle]: { name: 'FX_Reborn_Idle', length: 7, curves: [line('Shatter/mesh_EdgeGlow', 'float', [0.4], [0.2], 7, 'material._Intensity'), line('Shatter/mesh_EdgeGlow_Underlay', 'float', [1], [1.5], 7, 'material._AlphaIntensity'), line('Shatter/FX_Reborn_Minion_Fragments/mesh_Fragment_01', 'euler', [0, 0, 0], [70, 0, 0], 7), line('Shatter/FX_Reborn_Minion_Fragments/mesh_Fragment_01', 'float', [0], [0.8], 7, 'material._Intensity')] },
   [DETAIL_CLIPS.dormantBirth]: { name: 'Birth', length: 1.833, curves: [line(GLASS, 'float', [0], [1], 1.833, 'material._Alpha'), curve(`${GLASS}/mesh_Dormant_Glass_Gleam`, 'float', [[0, [0]], [0.983, [1]], [1.833, [0]]], 'm_Enabled'), line(`${GLASS}/mesh_Dormant_Glass_Gleam`, 'float', [0.5], [-0.5], 1.833, 'material._ScrollX')] },
   [DETAIL_CLIPS.dormantDeath]: { name: 'Death', length: 1, curves: [line('', 'position', [0, 0, 0], [1, 0, 0], 1), line(GLASS, 'float', [1], [0], 1, 'material._Alpha'), curve(`${GLASS}/mesh_Dormant_Cracks`, 'float', [[0, [1]], [0.667, [0]]], 'm_Enabled'), line(`${GLASS}/mesh_Dormant_Cracks`, 'float', [0], [3], 0.5, 'material._power')] },
   [DETAIL_CLIPS.glint]: { name: 'AllyInPlay_GlintIdle', length: 2.166667, curves: [line('FX_Glint1', 'position', [0, 0, 0], [2, 0, 0], 2), line('FX_Glint1', 'float', [0], [1], 2, '_TintColor.r')] },
@@ -383,6 +384,33 @@ describe('row 52: reborn', () => {
     a.apply(obj('minion', { reborn: false, rebornTurn: 0.5 }));
     expect(shown(a, '/mesh_EdgeGlow')).toBeUndefined();
     a.dispose();
+  });
+});
+
+describe('row 89: reborn by the formulas of its shaders', () => {
+  it('the shards take the clip\'s own `_Intensity`, the light under the rim its `_AlphaIntensity`', () => {
+    readFormulas({ shaders: { 'Hero/Additive/AdditiveFresnelScroll': { formula: {} }, 'Hero/Particle/Particles_Transparent_ColorAsAlpha': { formula: {} } } });
+    const a = actor('minion');
+    shared.time.value = 3.5;
+    a.apply(obj('minion', { reborn: true }));
+    expect(uniform(shown(a, '/mesh_Fragment_01'), 'inten')).toBeCloseTo(0.4);
+    expect(uniform(shown(a, '/mesh_EdgeGlow_Underlay'), 'alphaI')).toBeCloseTo(1.25);
+    expect(uniform(shown(a, '/mesh_EdgeGlow_Underlay'), 'inten')).toBe(1);
+    // The rim's shader has none: its fitted look stays.
+    expect(uniform(shown(a, '/mesh_EdgeGlow'), 'inten')).toBeCloseTo(0.75);
+    a.dispose();
+    readFormulas(null);
+  });
+
+  it('the rim takes the clip\'s own `_Intensity`, 0.4 and less, and stands over the light', () => {
+    readFormulas({ shaders: { 'Hero/AddMultiply/AddMultiplyFXRotation': { formula: {} }, 'Hero/Particle/Particles_Transparent_ColorAsAlpha': { formula: {} } } });
+    const a = actor('minion');
+    const rim = (time: number): unknown => { shared.time.value = time; a.apply(obj('minion', { reborn: true })); return uniform(shown(a, '/mesh_EdgeGlow'), 'inten'); };
+    expect(rim(0)).toBeCloseTo(0.4);
+    expect(rim(3.5)).toBeCloseTo(0.3);
+    expect(shown(a, '/mesh_EdgeGlow')?.renderOrder).toBeGreaterThan(shown(a, '/mesh_EdgeGlow_Underlay')?.renderOrder ?? Infinity);
+    a.dispose();
+    readFormulas(null);
   });
 });
 

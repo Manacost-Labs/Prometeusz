@@ -12,6 +12,8 @@ export class PackError extends Error {
 export type SceneSource =
   | {
     kind: 'section'; file: string; fsm: string | null; portraits?: string | null; clipFiles?: string | null;
+    /** The shaders' formulas (`render/formulas.ts`). */
+    shaders?: string | null;
     meshPack?: MeshPack | null;
   }
   | { kind: 'r3d'; src: R3DSource };
@@ -190,11 +192,13 @@ export function readPack(baseUrl: string, manifest: unknown, page: string): Pack
   // The leaderboard tiles' framing and the hero frames (P2g); a pack built before it has none.
   const portraitsFile = sc && isObject(sc.portraits) ? str(sc.portraits.file) : null;
   const clipIndex = sc && isObject(sc.clipFiles) ? str(sc.clipFiles.file) : null;
+  const shadersFile = sc && isObject(sc.shaders) ? str(sc.shaders.file) : null;
   const scene: SceneSource = sc && sectionFile
     ? {
       kind: 'section', file: inPack(sectionFile, base), fsm: fsmFile ? inPack(fsmFile, base) : null,
       portraits: portraitsFile ? inPack(portraitsFile, base) : null,
       clipFiles: clipIndex ? inPack(clipIndex, base) : null,
+      shaders: shadersFile ? inPack(shadersFile, base) : null,
       meshPack: readMeshPack(sc.meshPack, base),
     }
     : {
