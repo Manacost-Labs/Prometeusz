@@ -10,6 +10,7 @@ import { OPPOSING_PLAY } from '../layout.ts';
 import { roundSurvivors } from '../duos.ts';
 import type { Obj, SceneState } from '../model.ts';
 import { PLAY_OUT } from '../moves.ts';
+import type { Jolt } from '../render/shake.ts';
 import { CLIENT, KIND_MS, PART, STARS_FSM, VIDEO } from '../timings.ts';
 import { KEYS, roleOf } from '../screens/objects.ts';
 import { DEITY_FLIP, SCREEN_MS } from '../screens/timings.ts';
@@ -22,6 +23,8 @@ export interface FxEvent {
   readonly effect: string;
   /** A variant of its FSM, else the default run. */
   readonly run?: string;
+  /** The camera's shakes of a finisher (`Strike.shakes`), in place of those by its key (`render/shake.ts`). */
+  readonly shakes?: readonly Jolt[];
   /** The object it plays on ('' for the table). */
   readonly key: string;
   /** The effect's t = 0, ms (x1) into its step; may be before the step (the part before is never seen). */
@@ -283,7 +286,7 @@ function build(tl: Timeline, step: BgStep, index: number, times: FxTimes): FxEve
   const turn = boardTurnAt(tl);
   const sampler = new Sampler(tl);
   const add = (effect: string, key: string, start: number, place: Place, extra: Partial<Pick<FxEvent,
-    'run' | 'stopAt' | 'motion' | 'meshMotion' | 'tokenOnly' | 'warp' | 'until' | 'cardId'>> = {}): void => {
+    'run' | 'shakes' | 'stopAt' | 'motion' | 'meshMotion' | 'tokenOnly' | 'warp' | 'until' | 'cardId'>> = {}): void => {
     const board = turn !== null && start >= turn ? next.board : prev.board;
     out.push({ effect, key, start, seed: hashOf(index, key, effect, Math.round(start)), place, board, ...extra });
   };
@@ -475,7 +478,8 @@ function build(tl: Timeline, step: BgStep, index: number, times: FxTimes): FxEve
         const flash = impactOf(amount, true);
         if (tl.strike?.impact !== false) add(flash, hit.key, impact - (FLASH_LEAD[flash] ?? 0), placeOf(hit, facing(hit, hitter)));
         // The hero's finisher flies from its place (`Spell`, m_Location 2: the source), turned as its prefab stands.
-        if (tl.strike) add(tl.strike.effect, hitter.key, tl.strike.start, { at: [hitter.x, hitter.y, hitter.z], yaw: tl.strike.yaw, scale: 1 });
+        if (tl.strike) add(tl.strike.effect, hitter.key, tl.strike.start, { at: [hitter.x, hitter.y, hitter.z], yaw: tl.strike.yaw, scale: 1 },
+          tl.strike.shakes ? { shakes: tl.strike.shakes } : {});
         // On each survivor of the winner its stars, as many as its tier (the opponent's run has one), one survivor
         // after another; they fly to the winner's attack gem and burst there, and the hero rises once the last burst
         // has faded (choreo `endRoundLead`, QA K3b Q9).

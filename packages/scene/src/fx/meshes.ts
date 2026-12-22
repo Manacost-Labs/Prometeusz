@@ -3,6 +3,7 @@
 // debris) takes the card's art.
 import * as THREE from 'three';
 import { makeMaterial, setMainTexture, type MatDef, type SceneMaterial, type TexRef } from '../render/materials.ts';
+import { LAYER } from '../render/order.ts';
 import { COMMON_CURVES, COMMON_FRAG, COMMON_FX, COMMON_TIME, COMMON_VERT, commonUniforms } from '../render/commonfx.ts';
 import { CLIP_FLOATS, type NodeRig } from './nodes.ts';
 import { Offscreen, surfaceShare } from './offscreen.ts';
@@ -32,10 +33,6 @@ export interface MeshAssets {
 
 /** A material whose texture is the card's portrait (the code fills it in). */
 const PORTRAIT = /portrait_template/i;
-/** Over the table and its cards, under the particles (3 500 000). */
-const ORDER = 3_400_000;
-/** A finisher's meshes lie among its particles (`NodeRig.order`). */
-const ORDER_AMONG = 3_500_000;
 
 /**
  * The share of an effect's point light its lit meshes get (URP's 1 / d^2 at the knocked-out hero's `Point light`, 1.25
@@ -111,7 +108,7 @@ export class EffectMeshes {
       });
       const mesh = new THREE.Mesh(geo, mats.length === 1 ? mats[0] : mats);
       mesh.matrixAutoUpdate = false;
-      mesh.renderOrder = rig.order ? ORDER_AMONG + (rig.order[k] ?? 0) : ORDER + k;
+      mesh.renderOrder = rig.order ? LAYER.cover + (rig.order[k] ?? 0) : LAYER.effectMeshes + k; // A finisher's lie among its particles.
       mesh.name = n.path;
       mesh.visible = false;
       if (offscreen(n.path) && this.off) this.off.group.add(mesh);

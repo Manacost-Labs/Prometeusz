@@ -6,6 +6,7 @@ import { battlecry, isLook, lookTurns } from './looks.ts';
 import type { Mark } from './marks.ts';
 import { finishAttack, fitSlides, flipUpgrade, keyed, playOut, PLAY_OUT, slideOf, summons, TILE_POP } from './moves.ts';
 import { NUM_PROPS, STEP_PROPS, type GlobalProp, type NumProp, type Obj, type SceneState, type StepProp } from './model.ts';
+import type { Jolt } from './render/shake.ts';
 import { choreoScreens } from './screens/choreo.ts';
 import { KEYS, roleOf } from './screens/objects.ts';
 import { SCREEN_MS } from './screens/timings.ts';
@@ -56,6 +57,8 @@ export interface Strike {
   readonly damageAt: number;
   /** The usual sparks show on the hero it hits. */
   readonly impact: boolean;
+  /** Its camera shakes, s from its start. */
+  readonly shakes?: readonly Jolt[];
 }
 
 /** What a Constructed play was aimed at (`constructed/aim.ts`): our marks shown from `start` to `end` of its step. */

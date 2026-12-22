@@ -9,6 +9,7 @@ import type { Obj, ObjKind, Tone } from '../model.ts';
 import type { Kit, Part, Template, TemplateName } from './kit.ts';
 import { actorFx, makeMaterial, setMainTexture, shared, type ActorFx, type SceneMaterial, type TexGetter } from './materials.ts';
 import { PALETTE } from '../palette.ts';
+import { LAYER } from './order.ts';
 import { formatStat, plateMaterial, TONES, type Digits } from './numbers.ts';
 import { tileST, type HeroFrame, type TilePortrait } from './portraits.ts';
 import { VIDEO } from '../timings.ts';
@@ -179,7 +180,7 @@ export class Num {
       m.setPosition(p.x, p.y, p.z);
     }
     this.mesh.matrix.copy(m);
-    this.mesh.renderOrder = 4_000_000;
+    this.mesh.renderOrder = LAYER.number;
   }
 
   set(text: string, tone: THREE.Color, visible: boolean): void {
@@ -388,13 +389,13 @@ export abstract class Actor {
       const geo = flatQuad(at.w, at.h);
       mesh = new THREE.Mesh(geo, mat);
       mesh.position.set(at.x, 0.03, at.z);
-      mesh.renderOrder = 3_600_001;
+      mesh.renderOrder = LAYER.handGem;
       mesh.visible = false;
       this.body.add(mesh);
       this.owned.push(mat, geo);
     }
     const num = new Num(this.ctx.digits, this.fx.fade, em, new THREE.Matrix4().makeTranslation(at.nx, 0.05, at.nz), { fit: HAND_GEM_FIT });
-    num.mesh.renderOrder = 3_600_002;
+    num.mesh.renderOrder = LAYER.handNumber;
     this.body.add(num.mesh);
     this.owned.push(num);
     return { mesh, num };
@@ -453,16 +454,18 @@ export class Splat {
     const fx = { ...actorFx(), fade };
     const t = ctx.kit.templates[name] ?? ctx.kit.templates.splat;
     const label = t?.root && t.label ? t.label : null;
+    const hero = name === 'heroSplat';
+    const order = hero ? LAYER.heroSplat : LAYER.splat;
     if (t) {
       for (const ob of partMeshes(t.parts, ctx, fx, mats, [])) {
-        ob.renderOrder = 3_900_000;
+        ob.renderOrder = order;
         this.scale.add(ob);
       }
     } else {
       const tex = ctx.image('fx.damage');
       const mat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, color: 0xd02020, side: THREE.DoubleSide });
       const quad = new THREE.Mesh(flatQuad(1.6, 1.6), mat);
-      quad.renderOrder = 3_900_000;
+      quad.renderOrder = order;
       owned.push(mat);
       this.scale.add(quad);
     }
@@ -475,6 +478,7 @@ export class Splat {
         for (const mat of list) mat.depthTest = false;
       }
     });
+    if (hero) this.num.mesh.renderOrder = LAYER.heroSplatNumber;
     owned.push(this.num);
     this.scale.add(this.num.mesh);
     this.group.add(this.scale);
@@ -962,7 +966,7 @@ function tierBadge(ctx: ActorContext, fx: ActorFx, x: number, z: number): { disc
   const geo = new THREE.CircleGeometry(0.32, 32).rotateX(-Math.PI / 2);
   const disc = new THREE.Mesh(geo, mat);
   disc.position.set(x, 0.25, z);
-  disc.renderOrder = 3_800_000;
+  disc.renderOrder = LAYER.badge;
   const num = new Num(ctx.digits, fx.fade, DIGIT_EM, new THREE.Matrix4().makeTranslation(x, 0.1, z));
   return { disc, num, owned: [mat, geo, num] };
 }
@@ -1015,7 +1019,7 @@ class HeroActor extends Actor {
         const mat = new THREE.MeshBasicMaterial({ map: icon, transparent: true, depthWrite: false, side: THREE.DoubleSide });
         const mesh = new THREE.Mesh(flatQuad(0.62, 0.62), mat);
         mesh.position.set(p.x, p.y + 0.15, p.z + 0.62);
-        mesh.renderOrder = 3_800_000;
+        mesh.renderOrder = LAYER.badge;
         this.owned.push(mat);
         this.body.add(mesh);
         this.armorIcon = mesh;
@@ -1497,7 +1501,7 @@ class FlatActor extends Actor {
     // A tavern spell: the top of its render in the size of the game's token until the token itself (P2d).
     const geo = square ? flatQuad(0.95, 0.95) : kind === 'spell' ? flatQuad(SPELL_TOKEN.w, SPELL_TOKEN.h, SPELL_TOKEN.cut) : flatQuad(CARD_W, CARD_H);
     this.mesh = new THREE.Mesh(geo, this.mat);
-    this.mesh.renderOrder = kind === 'choice' ? 4_200_000 : kind === 'hand' ? 3_600_000 : 3_100_000;
+    this.mesh.renderOrder = kind === 'choice' ? LAYER.choice : kind === 'hand' ? LAYER.hand : 3_100_000;
     // A tavern spell stands in a minion's slot: above the table surface the slot height sits in, its render's top a
     // little above the slot center (recording 0:21).
     if (kind === 'spell') this.mesh.position.set(0, 0.15, SPELL_TOKEN.dz);

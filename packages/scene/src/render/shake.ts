@@ -1,5 +1,5 @@
 // The shakes of the client's effects (docs/fidelity.md 1, 2, 100): the camera's (`MainCameraShakerAction` and the impact
-// clips' `StartShake`) and the minions' (`ShakeMinionsAction`, `ShakeAllMinionsRandom…`). A pure function of the effects
+// clips' `StartShake`, a finisher's `CameraShaker2Track`) and the minions' (`ShakeMinionsAction`, `ShakeAllMinionsRandom…`). A pure function of the effects
 // playing in the frame and their own time, as their particles are: the same moment shakes the same way however it was
 // reached. A still step, reduced motion and the economy have no effects playing, so nothing shakes there.
 import type * as THREE from 'three';
@@ -12,15 +12,17 @@ import { hashOf, type Vec3 } from '../fx/emit.ts';
  */
 export const IMPACT_SHAKE = { amount: 0.1, time: 0.5 } as const;
 
-interface Jolt {
+export interface Jolt {
   /** When it starts, s of the effect; how long until it dies away, s. */
   readonly at: number;
   readonly time: number;
-  /** The camera's largest offset on each axis (world units), and a minion's along its own direction. */
-  readonly camera: number;
+  /** The camera's largest offset (world units) on each axis or on all of them, and a minion's along its own direction. */
+  readonly camera: number | Readonly<Vec3>;
   readonly minions: number;
   /** The minions this near the effect's place; without it all of them. */
   readonly radius?: number;
+  /** How long an offset stands, s; without it a frame of 60 a second. */
+  readonly interval?: number;
 }
 
 const blow = (minions = false): Jolt => ({
@@ -40,7 +42,7 @@ export const SHAKES: Readonly<Partial<Record<string, Jolt>>> = {
 
 /** An effect playing in the frame and its own time, s (`FxAt`). */
 export interface Shaking {
-  readonly event: { readonly effect: string; readonly seed: number; readonly place: { readonly at: Readonly<Vec3> } };
+  readonly event: { readonly effect: string; readonly seed: number; readonly shakes?: readonly Jolt[]; readonly place: { readonly at: Readonly<Vec3> } };
   readonly t: number;
 }
 
@@ -61,14 +63,17 @@ export function cameraShake(effects: readonly Shaking[], count: number, out: THR
   let any = false;
   for (let i = 0; i < count; i++) {
     const { event, t } = effects[i] as Shaking;
-    const jolt = SHAKES[event.effect];
-    const k = jolt ? left(jolt, t) * jolt.camera : 0;
-    if (k <= 0) continue;
-    const frame = Math.floor(t * RATE);
-    out.x += k * random(event.seed, frame, 'x');
-    out.y += k * random(event.seed, frame, 'y');
-    out.z += k * random(event.seed, frame, 'z');
-    any = true;
+    const own = SHAKES[event.effect];
+    for (const jolt of event.shakes ?? (own ? [own] : [])) {
+      const k = left(jolt, t);
+      if (k <= 0) continue;
+      const [x, y, z] = typeof jolt.camera === 'number' ? [jolt.camera, jolt.camera, jolt.camera] : jolt.camera;
+      const frame = Math.floor(jolt.interval ? t / jolt.interval : t * RATE);
+      out.x += k * x * random(event.seed, frame, 'x');
+      out.y += k * y * random(event.seed, frame, 'y');
+      out.z += k * z * random(event.seed, frame, 'z');
+      any = true;
+    }
   }
   return any;
 }

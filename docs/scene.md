@@ -233,6 +233,10 @@ DAMAGE`, `Y` before the next step line), and it was alive when the combat starte
 knocked out by the combat end too: from the first frame that shows it dead to the combat end its snapshot holds it as
 it last was alive (`FrameContext.held`), so it takes the hit and explodes as when `f` comes first. A side that did not
 lose by `f`, a ghost dead at the combat's start and a hero that keeps health are never knocked out.
+A hero the combat's end hits and does not knock out loses its armor and health at the blow, as in the game: the file has
+their `V` lines after `f`, so the snapshot of the combat end holds the hero as they leave it (`FrameContext.held`,
+`hurtAt`). It takes the first fall of each from the next step, and nothing when they are more than the combat's damage
+or the file has none (then the number changes with the next step).
 
 Stat colours: attack above the card's base is green, damaged health red (over green), the rest white; the base is
 the golden card's when the card is golden (`cards.json` of the pack).
@@ -683,6 +687,7 @@ of it. Reduced motion has none either; the economy draws no effects and so no sh
 | What | Data (37.2.2) | Ours |
 |---|---|---|
 | A hero knocked out (`hero.death`, `std.hero.win`) | State 3, 0.5 s: `MainCameraShakerAction` 0.3 for 1.0 s, `ShakeMinionsAction` 0.1 within 5 | `render/shake.ts`: a new offset at 60 a second, down evenly to 0 as iTween's `ShakePosition`; the minions' time is not in the pack, taken as the camera's |
+| A finisher | `CameraShaker2Track` of its Timeline (docs/finishers.md) | the same moments, amounts and intervals; down evenly to 0, the data's curve is not in the pack |
 | A blow | `AllyAttack_WorldImpact_AnimEvents*`: `StartShake` at 0.017 s, the minions too for large and mega ones | the strength is the client's code: `IMPACT_SHAKE` (0.1 for 0.5 s) **waits for a recording** |
 | Bob's row freezing | `effect:freeze` Action 3, 0.683 s: 0.02 for 1.0 s | the same |
 | Gold spent and back | `ManaGemUsed`, `ManaGem_Restore` 0.5 s, `ManaGemBirth` (shown from 1.017 s, dropping to 1.55 s) | `render/coins.ts`, between the recording's levels 1 and 0.44; the birth's comets are not drawn |
@@ -1102,10 +1107,10 @@ Not done (P4t), and the data each needs:
   bright as the completion's (`FlareCross1` at alpha 0.5 against `Shockwave19` at 1); no client recording to size it by.
 - Fatigue's death smoke: hidden 3 s after it bursts as the client's window plane is (`FATIGUE_SMOKE`), but the window
   itself (6.58 × 5.96, `SmokeRenderPlane`) is not emulated (`fx/offscreen.ts` takes mesh nodes only). So the smoke drifts
-  past it over the board, and `SneakySmokeStart2` (`Particle Multiply`) blackens the table itself, where the client's
-  darkens only the puffs in the texture: with it taken out for a trial the table was clear 1.75 s after the burst, with
-  it the opponent's side was still black. The minions' numbers (order 4 000 000) are drawn over the smoke (3 500 000);
-  the hero's splat (3 900 000) must stay over it, and its number shares the numbers' order.
+  past it over the board. `SneakySmokeStart2` (`Particle Multiply`) is not drawn (`NOT_SEEN`): the client's darkens only
+  the puffs in the texture, ours blackened the table itself. The smoke hides the numbers it passes over (`COVERS`,
+  `LAYER.cover` of `render/order.ts`); the hero's damage and the hand stay over it (допущение: the plane's height over
+  the numbers is not read).
 - The knocked-out hero: `hero.death`'s crater (`EndGame_CraterPlayer`) is not drawn (`NOT_DRAWN`, the Battlegrounds
   calibration; the rig is shared), and Lose_Impact also hides the hero power, which stays. A tie plays `hero.death` on
   both heroes: the client's tie spell is not in the pack. A hero killed in the same step the game ends without a

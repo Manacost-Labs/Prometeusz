@@ -3,6 +3,7 @@ import type { CnFrame } from '@hearthpulse/hpr';
 import { blank } from '../snapshot.ts';
 import type { Builder } from '../choreo.ts';
 import type { Obj } from '../model.ts';
+import { LAYER } from '../render/order.ts';
 
 type SpellVisual = 'torch' | 'strike' | 'burn';
 type Visual = SpellVisual | 'secret';
@@ -103,7 +104,7 @@ export class PlayEffect {
   private mesh(geometry: THREE.BufferGeometry): THREE.Mesh {
     const mesh = new THREE.Mesh(geometry, this.material);
     this.geometries.push(geometry);
-    mesh.renderOrder = 3_580_000;
+    mesh.renderOrder = LAYER.accents;
     return mesh;
   }
 

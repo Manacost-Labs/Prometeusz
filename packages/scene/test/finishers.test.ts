@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import type { BgReplay, BgStep } from '@hearthpulse/hpr';
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import { sceneAt } from '../src/choreo.ts';
+import { sceneAt, type Strike } from '../src/choreo.ts';
 import { drawOrder, effectOf, endings, FINISHER, finishersUrl, loadFinishers, prepareFinisher, readFinisher, readIndex } from '../src/fx/finishers.ts';
 import { fxEvents } from '../src/fx/index.ts';
 import { frameOf } from '../src/fx/materials.ts';
@@ -108,16 +108,16 @@ describe('which effect a finisher plays', () => {
   });
 });
 
-describe('a combat that ends with a finisher', () => {
-  const strike = { effect: `${FINISHER}A_Small`, yaw: 180, damageAt: 1780, impact: false };
-  const play = (result: 'WIN' | 'LOSS', amount: number, over?: Partial<typeof strike>) => {
-    const { replay, i, step } = combat(result, amount, 100);
-    const steps = new StepScenes(replay, undefined, true);
-    if (over) steps.strikes = new Map([[i, { ...strike, ...over }]]);
-    const tl = steps.timeline(i);
-    return { tl, events: fxEvents(tl, step, i) };
-  };
+const strike: Strike = { effect: `${FINISHER}A_Small`, yaw: 180, damageAt: 1780, impact: false };
+const play = (result: 'WIN' | 'LOSS', amount: number, over?: Partial<Strike>) => {
+  const { replay, i, step } = combat(result, amount, 100);
+  const steps = new StepScenes(replay, undefined, true);
+  if (over) steps.strikes = new Map([[i, { ...strike, ...over }]]);
+  const tl = steps.timeline(i);
+  return { tl, events: fxEvents(tl, step, i) };
+};
 
+describe('a combat that ends with a finisher', () => {
   it('starts when the stars are done, shows the damage at its moment; the hero stays in its place', () => {
     const lead = endRoundLead(1);
     const { tl, events } = play('WIN', 5, {});
@@ -213,6 +213,22 @@ describe('a finisher\'s effect', () => {
     expect(axes).toEqual([[0, 0, -1], [1, 0, 0], [0, -1, 0]]);
     inst.basis(null, m);
     expect(m.elements).toEqual(new THREE.Matrix3().elements);
+  });
+
+  it('gives the camera\'s shakes of its Timeline, each at its moment; a cue of another track or form is none', () => {
+    const shaker = (t: number, duration: unknown, amount: object): object =>
+      ({ track: 'CameraShaker2Track', t, duration, fields: { template: { m_Amount: amount, m_IntensityCurve: '…', m_interval: 0.049 } } });
+    const doc = readFinisher('A_Small', { ...EFFECT, cues: [
+      { track: 'AudioTrack', name: 'A_Impact_Sound', t: 1.7, duration: 2 },
+      shaker(1.7, 0.1, { x: 0.4, y: 0.4, z: 0 }), shaker(2, 1.5, { x: 0.7, y: 0.7, z: 0 }), shaker(2, 1.5, {}), shaker(2, 'long', { x: 1, y: 1, z: 1 }),
+    ] });
+    expect(doc.shakes).toEqual([
+      { at: 1.7, time: 0.1, camera: [0.4, 0.4, 0], minions: 0, interval: 0.049 },
+      { at: 2, time: 1.5, camera: [0.7, 0.7, 0], minions: 0, interval: 0.049 },
+    ]);
+    expect(readFinisher('A_Small', EFFECT).shakes).toEqual([]);
+    const shakes = doc.shakes;
+    expect(play('WIN', 5, { shakes }).events.find((e) => e.effect === strike.effect)?.shakes).toEqual(shakes);
   });
 
   it('a file of another version is not read', () => {

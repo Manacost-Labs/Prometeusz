@@ -32,7 +32,9 @@ describe('what stands on the table (AC15)', () => {
           .sort();
         expect(cards.map((o) => o.key).sort(), `${name} step ${i}`).toEqual(expected);
         for (const o of cards) {
-          const card = frame.cards.find((c) => c.id === o.id);
+          // The hero a combat's end hits: as the hit leaves it, which the file writes a step later (hurt.test.ts).
+          const held = steps.contexts[i]?.held;
+          const card = held?.id === o.id ? held : frame.cards.find((c) => c.id === o.id);
           expect(o.cardId).toBe(card?.cardId);
           expect([o.attack, o.health, o.golden, o.taunt, o.shield === 1, o.reborn]).toEqual(
             [card?.attack, card?.health, card?.golden, card?.taunt, card?.divineShield, card?.reborn],

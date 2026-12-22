@@ -65,6 +65,9 @@ const NOT_SEEN: Readonly<Record<string, RegExp>> = {
   // drawn on the table it left dark blots over Bob's row from +850 (61.75-61.85 show none; P4m, the freeze now holds
   // its wipe to 1 s). The surface's colour stands for it (`fx/offscreen.ts`, `RenderPlaneAlpha`).
   freeze: /\/Root\/Offscreen\/ParticleFinalWipe$/,
+  // The Fatigue smoke's soul spiral multiplies the texture its window shows (`SNEAKY_SMOKE`): there it darkens the smoke,
+  // here it blackened the table itself and left it bare black once the puffs were gone.
+  'std.fatigue.death': /\/SneakySmokeStart2$/,
 };
 
 /** A system drawn as the recording shows it rather than as its data: its bursts' count, its size, its colour. */
@@ -84,8 +87,8 @@ interface Seen {
  * `SmokeRenderPlane` shows through `Custom/FX/FX_SneakySmoke` in its dark `_Color` (0.18, 0.16, 0.18, `_Intensity` 1).
  * The scene's particles are not rendered into a texture (the frost nova's offscreen pass draws meshes), so the two
  * additive puffs are drawn straight as that shader's dark smoke: the light they would add is how much of the colour
- * covers the table (`blendOf`'s rule 8; допущение: the shader's program is not read). The soul spiral multiplies as its
- * own material does. Drawn as their data, additive white, they filled the board.
+ * covers the table (`blendOf`'s rule 8; допущение: the shader's program is not read). The third system, the soul
+ * spiral, is not drawn (`NOT_SEEN`). Drawn as their data, additive white, they filled the board.
  */
 const SNEAKY_SMOKE: Seen = { tint: [0.176, 0.157, 0.176, 1], shader: 'Custom/FX/FX_SneakySmoke' };
 

@@ -7,6 +7,7 @@ import type { EffectDef } from './def.ts';
 import type { EffectInstance } from './instance.ts';
 import { commonParticles, frameOf, particleMaterial, type ParticleLook } from './materials.ts';
 import { advance, sample } from './simulate.ts';
+import { COVERS, LAYER } from '../render/order.ts';
 
 export { EffectDef, HOLD_HORIZON, type Run } from './def.ts';
 export { EffectInstance, type InstanceOptions, type MotionOf, type Part, type Place } from './instance.ts';
@@ -57,17 +58,19 @@ function inBounds(pivot: readonly number[], mesh: THREE.BufferGeometry): number[
   return [(pivot[0] ?? 0) * size.x, (pivot[1] ?? 0) * size.y, (pivot[2] ?? 0) * size.z];
 }
 const ATTRS = ['iPos', 'iSize', 'iColor', 'iUv', 'iVel'] as const;
-/** Draw order of particles: over the table and its cards (queue 3000 and below), under splats, numbers and the hand. */
-const ORDER = 3_500_000;
-/** Effects drawn over the hand (3 600 000): a triple coming together on a hand card, the burst at the hero's gem. */
+/** Effects drawn over the hand: a triple coming together on a hand card, the burst at the hero's gem. */
 const OVER_HAND: ReadonlySet<string> = new Set(['triple.merge', 'end.round.hero']);
-const ORDER_OVER_HAND = 3_650_000;
 /**
- * Effects drawn over the dark of the hero choice (9 000 000) and under its cards: the heroes not picked breaking up
+ * Effects drawn over the dark of the hero choice and under its cards: the heroes not picked breaking up
  * (`hero.choice.out`; recording 7.85-8.2: bright over the dark table), the banner's purple haze (0:02-7.6).
  */
 const OVER_DIM: ReadonlySet<string> = new Set(['hero.choice.out', 'hero.choice.banner.motes']);
-const ORDER_OVER_DIM = 9_600_000;
+
+/** The layer of an effect's particles; one that covers the numbers is over them. */
+function layerOf(def: EffectDef): number {
+  if (COVERS(def.key)) return LAYER.cover;
+  return OVER_DIM.has(def.key) ? LAYER.effectsOverDim : OVER_HAND.has(def.key) ? LAYER.effectsOverHand : LAYER.effects;
+}
 
 export interface FrameStats {
   particles: number;
@@ -130,7 +133,7 @@ export class ParticleWorld {
       const mesh = new THREE.Mesh(geo, material);
       mesh.frustumCulled = false;
       mesh.matrixAutoUpdate = false;
-      mesh.renderOrder = (OVER_DIM.has(def.key) ? ORDER_OVER_DIM : OVER_HAND.has(def.key) ? ORDER_OVER_HAND : ORDER) + (def.order ? def.order[si] ?? 0 : r.order * 100 + si - r.fudge * 0.01);
+      mesh.renderOrder = layerOf(def) + (def.order ? def.order[si] ?? 0 : r.order * 100 + si - r.fudge * 0.01);
       mesh.name = `${def.key}#${String(si)}`;
       mesh.visible = false;
       this.group.add(mesh);

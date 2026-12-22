@@ -14,6 +14,7 @@ import type { Appearance } from '../appearance.ts';
 import { KEYS } from '../screens/objects.ts';
 import { boardAmbient, boardLight, economical, TableLight, turnedAmbient } from './lighting.ts';
 import { CoinRow } from './coins.ts';
+import { COVERS, LAYER, raiseHand } from './order.ts';
 import { Crossfade, MarksLayer } from './overlays.ts';
 import { actorFx, makeMaterial, shared } from './materials.ts';
 import type { Moment } from './moment.ts';
@@ -221,13 +222,13 @@ export class SceneView {
     const geo = new THREE.BufferGeometry();
     const mesh = new THREE.Mesh(geo, this.ctx.digits.material(color, fade));
     mesh.rotation.x = Math.PI / 2;
-    mesh.renderOrder = 4_000_000;
+    mesh.renderOrder = LAYER.number;
     group.add(mesh);
     if (icon) {
       const m = new THREE.Mesh(new THREE.PlaneGeometry(em * 1.2, em * 1.2).rotateX(-Math.PI / 2).scale(1, 1, -1),
         new THREE.MeshBasicMaterial({ map: icon, transparent: true, depthWrite: false, side: THREE.DoubleSide }));
       m.position.x = -em * 1.6;
-      m.renderOrder = 3_990_000;
+      m.renderOrder = LAYER.numberIcon;
       group.add(m);
     }
     this.root.add(group);
@@ -448,6 +449,9 @@ export class SceneView {
     }
     this.coins.draw(state.gold, state.maxGold, this.moment);
     if (this.moment) this.shakeMinions(state, this.moment);
+    let covered = false;
+    for (let i = 0; i < (this.moment?.count ?? 0) && !covered; i++) covered = COVERS(this.moment?.effects[i]?.event.effect ?? '');
+    for (const a of this.actors.values()) if (a.kind === 'hand') raiseHand(a.root, covered);
 
     const { renderer } = this;
     const pr = renderer.getPixelRatio();

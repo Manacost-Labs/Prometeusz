@@ -67,6 +67,24 @@ system's start and end are known in the pack. A curve of a node the prefab no lo
 Damage time and length, s: Cataclysm small 1.78 / 6.36, large 2.81 / 6.26 (the opponent's 1.78); Violet Hold small 1.98 /
 6.28, large 2.81 / 5.53; Silvermoon small 1.19 / 3.84, large 1.19 / 4.14.
 
+### The blow and the damage
+
+The data have two moments, not one. At the blow the impact clip sounds, the explosion starts and the camera shakes; the
+damage, its star and number and the hero's loss come when `SpellFinishAction`'s `m_Delay` ends the spell. s from the
+finisher's start:
+
+| Finisher | Impact sound | Camera's shake: from, for, amount | Damage |
+|---|---|---|---|
+| Cataclysm large | 1.260 | 1.260, 1.017, 0.04 | 2.81 (the opponent's 1.78) |
+| Cataclysm small | 0.877 | none | 1.78 |
+| Violet Hold large | 1.727 | 1.727, 0.083, 0.4; 1.843, 0.1, 0.4; 1.977, 1.567, 0.7 | 2.81 |
+| Violet Hold small | 1.243 (the opponent's 1.293) | 1.227 (1.193), 0.85, 0.4 | 1.98 |
+| Silvermoon large | 1.027 | 1.127, 1.0, 0.1 | 1.19 |
+| Silvermoon small | 1.177 (the opponent's 1.193) | 1.193, 0.367, 0.1 | 1.19 |
+
+So the second between Cataclysm's explosion and its number is the client's own, by these files. No recording of the game
+with one of these finishers has been compared yet.
+
 ## The player
 
 `packages/scene/src/fx/finishers.ts` reads the index and the effects of the replay and gives a `Strike` per `CombatEnd`
@@ -83,6 +101,14 @@ usual strike's; only the time before the damage differs.
   Assumed, not read from the client: a quad aligned to its velocity turns its face to the camera, and the sign of the
   pivot, with which the lightning ends at the target. The pivot of stretched particles is not applied.
 - Meshes and systems of an effect draw by sorting layer, order, queue and fudge among each other (`drawOrder`).
+- The hero's armor and health fall with the number (`hurtAt`, docs/scene.md): the file writes them after the combat's
+  result, and until now they changed only as the table turned.
+- The camera shakes by the effect's `cues` (`Strike.shakes`, `render/shake.ts`): a new offset each `m_interval`, across
+  the table by `m_Amount`. Assumed: the amount is in world units, and it dies away evenly, for the pack leaves
+  `m_IntensityCurve` out.
+- The fire hides the numbers of the minions and heroes it burns over, as in the client (`LAYER.cover` of
+  `packages/scene/src/render/order.ts`, the one list of what lies on what over the table); the damage on the hero, its
+  star and number (`heroSplat`), stays over the fire, and so does the hand, raised while a finisher plays (`raiseHand`).
 - `FX/CommonFX`, the shader of most of these materials, is `packages/scene/src/render/commonfx.ts`: two scrolling
   textures with flow noise, three-point colour gradient, dissolve and masks. It scrolls by `_Time.z`, twice the seconds.
   Written from the client's compiled shader; none of its code is in git.
@@ -95,7 +121,7 @@ pack has no `scene.finishers` or an effect fails to load; also with low quality,
 
 - The lethal and first place prefabs: a knock-out plays the large or small effect by its damage, then the player's own
   `hero.death`.
-- The camera's shake and the full-screen overlay; the finishers' sounds.
+- The curve the camera's shake dies away by; the full-screen overlay; the finishers' sounds.
 - A turn or a growth of an emitter while it flies (its place is followed), and a clip's curves on the material of a
   particle system.
 - `FX/CommonFX`: fresnel, glow and distance fade. No mesh of the twelve effects shows them.

@@ -56,7 +56,8 @@ export interface FrameContext {
   knockedSide?: 'L' | 'O' | undefined;
   /**
    * A hero the fight killed before its end in the log (`knockedOutBefore`): drawn as it was before the deadly damage,
-   * alive, until the combat end knocks it out.
+   * alive, until the combat end knocks it out. Of a combat's end that knocks nobody out, the hero hit, with the health
+   * and armor the hit leaves it (`hurtAt`).
    */
   held?: BgCard | undefined;
   /** The lobby's minion types (the header's `summary.tribes`): the hero choice's banner writes them. */
@@ -135,6 +136,39 @@ function knockedOutBefore(steps: readonly BgStep[], start: number, i: number, si
   return undefined;
 }
 
+/** A tag of the card `id` after step `i`: its last `V` line, or the `E` line that showed it (without the tag: 0). */
+function tagAfter(steps: readonly BgStep[], i: number, id: number, tag: string): number {
+  for (let j = i; j >= 0; j--) {
+    const c = (steps[j] as BgStep).changes.findLast((x) => (x.kind === 'tag' && x.id === id && x.tag === tag) || (x.kind === 'show' && x.id === id));
+    if (c) return c.kind === 'tag' ? c.value : c.kind === 'show' ? c.tags[tag] ?? 0 : 0;
+  }
+  return 0;
+}
+
+/**
+ * The hero hit at the combat end `i` as the hit leaves it. The file writes its `V DAMAGE` and `V ARMOR` after the
+ * result (docs/hpr.md), so they are among the next step's changes and its number fell only as the table turned; in the
+ * game it falls with the blow. Null when they are not there, or are more than the combat's damage: another loss.
+ */
+function hurtAt(steps: readonly BgStep[], i: number): BgCard | null {
+  const frame = (steps[i] as BgStep).frame;
+  const amount = frame.result === 'WIN' ? frame.dealt : frame.result === 'LOSS' ? frame.taken : 0;
+  const side = frame.result === 'WIN' ? 'O' : 'L';
+  const hero = frame.cards.find((c) => c.side === side && c.zone === 'PLAY' && c.type === 'HERO' && !c.dying);
+  const after = steps[i + 1]?.changes ?? [];
+  if (amount <= 0 || !hero) return null;
+  const gone = after.findIndex((c) => (c.kind === 'leave' || c.kind === 'show') && c.id === hero.id);
+  const lines = gone < 0 ? after : after.slice(0, gone);
+  const first = (tag: string, now: number, sign: 1 | -1): number => {
+    const c = lines.find((x) => x.kind === 'tag' && x.id === hero.id && x.tag === tag && (x.value - now) * sign > 0);
+    return c?.kind === 'tag' ? (c.value - now) * sign : 0;
+  };
+  const armor = first('ARMOR', hero.armor, -1);
+  const health = first('DAMAGE', tagAfter(steps, i, hero.id, 'DAMAGE'), 1);
+  if (armor + health <= 0 || armor + health > amount) return null;
+  return { ...hero, armor: hero.armor - armor, health: hero.health - health, damaged: hero.damaged || health > 0 };
+}
+
 /** The opponent's hero in a frame of a combat. */
 function opponentOf(frame: BgFrame): string | undefined {
   return frame.cards.find((c) => c.side === 'O' && c.zone === 'PLAY' && c.type === 'HERO' && !c.dying)?.cardId;
@@ -191,7 +225,11 @@ export function frameContexts(
   steps.forEach(({ frame }, i) => {
     if (frame.kind !== 'CombatEnd') return;
     const ko = knockedOutIn(steps, i);
-    if (!ko) return;
+    if (!ko) {
+      const hurt = hurtAt(steps, i);
+      if (hurt) held.set(i, hurt);
+      return;
+    }
     outs.set(i, ko);
     if (ko.held) for (let k = ko.held.from; k < i; k++) held.set(k, ko.held.card);
   });
