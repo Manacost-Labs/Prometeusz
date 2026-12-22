@@ -1206,12 +1206,14 @@ class ButtonActor extends Actor {
 
 /**
  * Bob's tavern spell (`Card_Play_Bacon_Spell`, P2d): the token with its round portrait and the tier flag of its tier;
- * the ice of `Card_Play_Bacon_Ability_Frozen` while the tavern is frozen; its price when the file has it.
+ * a legendary's dragon; the ice of `Card_Play_Bacon_Ability_Frozen` while the tavern is frozen; its price when the file has it.
  */
 class SpellTokenActor extends Actor {
   private readonly portraits: SceneMaterial[] = [];
   private readonly tier: { group: THREE.Group; set(tier: number): void } | null;
   private ice: THREE.Group | null = null;
+  /** A legendary spell's dragon round the token (`Unique_Ability_Dragon`, the prefab's `m_eliteObject`). */
+  private dragon: THREE.Group | null = null;
 
   constructor(ctx: ActorContext) {
     super('spell', ctx);
@@ -1225,6 +1227,8 @@ class SpellTokenActor extends Actor {
     for (const m of this.portraits) setMainTexture(m, art);
     this.tier?.set(o.tier);
     this.price(o);
+    if (o.elite && !this.dragon && this.template('dragonSpell')) this.dragon = this.build('dragonSpell');
+    if (this.dragon) this.dragon.visible = o.elite;
     if (o.frozen && !this.ice && this.template('spellFrozen')) this.ice = this.build('spellFrozen');
     if (this.ice) this.ice.visible = o.frozen;
     // The ice is the client's model: no tint of ours on top.

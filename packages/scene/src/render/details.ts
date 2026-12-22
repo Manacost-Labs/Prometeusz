@@ -169,10 +169,10 @@ export function detailRecipes(parts: (inst: SecInstance, loaded: Loaded, o?: Pla
    * The golden prefab's dragon is laid out on the golden cards' banner atlas, but lists a texture that is blank there (a flat
    * grey shape), its shadow too: both take the atlas's own materials (as `handDragon` of a golden hand card).
    */
-  const dragon = (key: string, golden: boolean): Recipe => (s, l) => {
+  const dragon = (key: string, golden: boolean, under = '/Unique_Ally_Dragon'): Recipe => (s, l) => {
     const a = s.actors[key];
     if (!a) return null;
-    const list = parts(a, l, { under: '/Unique_Ally_Dragon', golden });
+    const list = parts(a, l, { under, golden });
     if (!golden) return some(list);
     return some(list.map((p) => {
       const id = s.materials.find((m) => m.name === (p.name.endsWith('_shadow') ? GOLD_DRAGON.shadow : GOLD_DRAGON.dragon))?.id;
@@ -190,6 +190,7 @@ export function detailRecipes(parts: (inst: SecInstance, loaded: Loaded, o?: Pla
   return {
     dragon: dragon('minion', false),
     dragonGolden: dragon('minion.premium', true),
+    dragonSpell: dragon('bob.spell', false, '/Unique_Ability_Dragon'),
     tauntFx: taunt('taunt'),
     tauntFxGolden: taunt('taunt.premium'),
     rebornShards: spell('reborn', { under: '/GameObjectContainer/Shatter/FX_Reborn_Minion_Fragments/' }),

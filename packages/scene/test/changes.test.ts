@@ -60,6 +60,7 @@ const SCENE: SecScene = {
     'minion.premium': inst('Card_Play_Ally_Premium', [...DRAGON, ...TEXTS, ['RootObject/Glints'], ['RootObject/Glints/FX_Glint1', 'flare', false]]),
     hero: inst('Card_Play_Bacon_Hero', [['RootObject/Mesh', 'plain'], ['RootObject/AttackObject'], ['RootObject/AttackObject/Gem', 'plain'],
       ['RootObject/AttackObject/AttackUberText', undefined, true, { s: [0.9, 0.9, 0.9] }], ['RootObject/HealthObject'], ['RootObject/HealthObject/HealthUberText', undefined, true, { s: [0.9, 0.9, 0.9] }]]),
+    'bob.spell': inst('Card_Play_Bacon_Spell', [['RootObject/Card_InPlay_Ability/Mesh', 'plain'], ['RootObject/Unique_Ability_Dragon', 'plain', false]]),
     'hero.power': inst('Card_Play_HeroPower', [['RootObject/Mesh', 'plain']]),
   },
   spells: {
@@ -191,6 +192,22 @@ describe('row 5: the dragon of a legendary', () => {
     const name = (end: string): string => (shown(a, end)?.material.userData as { def: { name: string } }).def.name;
     expect(name('/Unique_Ally_Dragon')).toBe('GenFX_Card_InHand_BannerAtlas_Premium');
     expect(name('/Unique_Ally_Dragon_shadow')).toBe('GenFX_Card_InHand_DragonShadow_Premium');
+    a.dispose();
+  });
+});
+
+describe('row 115: the dragon of a legendary tavern spell', () => {
+  it('stands round the token of an elite spell only', () => {
+    const a = actor('spell');
+    a.apply(obj('spell', {}));
+    expect(shown(a, '/Card_InPlay_Ability/Mesh')).toBeDefined();
+    expect(shown(a, '/Unique_Ability_Dragon')).toBeUndefined();
+    a.apply(obj('spell', { elite: true }));
+    expect(shown(a, '/Unique_Ability_Dragon')).toBeDefined();
+    a.apply(obj('spell', {}));
+    expect(shown(a, '/Unique_Ability_Dragon')).toBeUndefined();
+    expect(templatesOf(obj('spell', { elite: true }))).toContain('dragonSpell');
+    expect(templatesOf(obj('spell', {}))).not.toContain('dragonSpell');
     a.dispose();
   });
 });

@@ -129,7 +129,7 @@ export interface Obj {
    * sheath and a location's doors the same way, by their own clips.
    */
   sheath: number;
-  /** A legendary minion's dragon round its frame (`Actor.m_eliteObject`, `Unique_Ally_Dragon`): the card data's `elite`. */
+  /** A legendary's dragon round the frame of a minion or a tavern spell (`Actor.m_eliteObject`, `Unique_Ally_Dragon`, `Unique_Ability_Dragon`): the card data's `elite`. */
   elite: boolean;
   /** Constructed: the crack of a minion whose Spellburst or Frenzy waits (`Card_Play_Ally_Spellburst`, `_Frenzy`). */
   spellburst: boolean;

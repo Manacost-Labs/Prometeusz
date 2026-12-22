@@ -65,6 +65,7 @@ export function templatesOf(o: Obj): TemplateName[] {
       out.push('bobSpell', 'bobSpellTier');
       if (o.price >= 0) out.push('price:spell');
       if (o.frozen) out.push('spellFrozen');
+      if (o.elite) out.push('dragonSpell');
       break;
     case 'leader':
       out.push('leaderTile');

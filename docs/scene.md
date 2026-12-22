@@ -514,7 +514,8 @@ or at once without a target.
 - **Not drawn:** the particles `NextOpponenetFX` (PopOut). The pack has their nodes and no systems (`particles.json`): they
   need an export. `SpawnFX/FX_motes` belong to the tiles' light.
 
-`elite` puts the legendary dragon round a minion's frame. Golden minions glint by the scene's clock (`glintAt`).
+`elite` puts the legendary dragon round a minion's frame. A legendary tavern spell has its own round the token
+(`Unique_Ability_Dragon`, template `dragonSpell`); a pack whose `cards.json` has no `elite` shows neither. Golden minions glint by the scene's clock (`glintAt`).
 A stat number's em is its `UberText`'s: `STAT_EM` (65 x 6.5) and `ARMOR_EM` (65 x 7).
 
 Not in the pack, so ours (допущение): the pause between glints (`RandomPlayAnimation`'s fields came empty; a golden

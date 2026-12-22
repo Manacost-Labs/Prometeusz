@@ -396,8 +396,9 @@ export function sceneSteps(replay: AnyReplay, cards?: CardBook, std?: StdLook): 
 /**
  * The actor templates the replay's frames draw (review P2d m6): the scene downloads only their meshes. Each frame's
  * snapshot goes through `templatesOf`; what only a step's animation shows comes with what it shows on: a splat and a
- * summon's glow with any minion or hero; deathrattle, a trigger's bolt, a battlecry's glow and a legendary's dragon with any minion (the card
- * data say them, which load beside the meshes), the coins with any gold.
+ * summon's glow with any minion or hero; deathrattle, a trigger's bolt, a battlecry's glow and a legendary's dragon with
+ * any minion, a tavern spell's dragon with any of Bob's (the card data say them, which load beside the meshes), the coins
+ * with any gold.
  */
 export function neededTemplates(replay: AnyReplay, std?: StdLook): Set<TemplateName> {
   const want = new Set<TemplateName>();
@@ -428,6 +429,7 @@ export function neededTemplates(replay: AnyReplay, std?: StdLook): Set<TemplateN
       for (const n of templatesOf(o)) want.add(n);
       if (o.kind === 'minion') want.add('summonGlow').add('deathrattle').add('trigger').add('splat').add('battlecry').add('dragon');
       if (o.kind === 'minion' && o.golden) want.add('dragonGolden');
+      if (o.kind === 'spell') want.add('dragonSpell');
       if (o.kind === 'hero') want.add('heroSplat').add('splat');
     }
   };
