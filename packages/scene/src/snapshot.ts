@@ -16,6 +16,8 @@ export interface CardInfo {
   normal?: string | null;
   /** A hero's starting armor (P2h). */
   armor?: number;
+  /** A legendary minion (its dragon); absent otherwise and in an older pack. */
+  elite?: boolean;
 }
 export type CardBook = Readonly<Record<string, CardInfo | undefined>>;
 
@@ -268,6 +270,7 @@ export function cardObj(card: BgCard, kind: ObjKind, at: Vec3, scale: number, ca
     stealth: card.stealth,
     frozen: card.frozen,
     deathrattle: info?.mechanics.includes('DEATHRATTLE') ?? false,
+    elite: kind === 'minion' && info?.elite === true,
     partner: card.side === 'P',
   };
 }

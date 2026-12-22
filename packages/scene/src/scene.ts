@@ -6,7 +6,7 @@ import { supportsWebGL2 } from './webgl.ts';
 import { duosBoards, isConstructed, isDuos, sigilsOf, type AnyReplay, type BgReplay, type BgStep, type CnStep, type DuosBoards, type DuosSide } from '@hearthpulse/hpr';
 import { Appearance, bartenderOptions, boardOptions, BOB, combatBoards, recordedBartender, recordedBoard, type ReplayAppearance } from './appearance.ts';
 import { loadBoard } from './render/board-skins.ts';
-import { boardTurnAt, choreograph, crossfadeAlpha, receives, sceneAt, type Strike, type Timeline } from './choreo.ts';
+import { boardTurnAt, choreograph, crossfadeAlpha, receives, sceneAt, taken, type StepContext, type Strike, type Timeline } from './choreo.ts';
 import { cardStats, hasHeroCard, pointedAt, spotOf, type CardSpot, type CardStats } from './hit.ts';
 import { marks as marksOf, type Mark } from './marks.ts';
 import { ConstructedScenes } from './constructed/steps.ts';
@@ -20,6 +20,7 @@ import { cnFxEvents, cnNeededEffects } from './constructed/fx.ts';
 import { gemOf, gemPicture, handCost } from './constructed/cost-gem.ts';
 import { HandHover, handPose, hoverableHand } from './constructed/hover.ts';
 import { cardPreview, drawnPreview } from './constructed/preview.ts';
+import { LOOK_MAX } from './looks.ts';
 import type { Obj, SceneState } from './model.ts';
 import { artUrl, CARD_IMAGE_BASE, inPack, isRenderUrl, PackError, readPack, RENDER_TEXTURE_WIDTH, renderUrls, reprints, wordsUrl, type Lang, type PackInfo } from './pack.ts';
 import { fillMasks, type ActorContext } from './render/actors.ts';
@@ -248,6 +249,8 @@ export class StepScenes implements SceneSteps {
   strikes: ReadonlyMap<number, Strike> = new Map();
   /** The normal card of a golden one, by the pack's cards.json (a triple's copies). */
   private readonly normalOf: (golden: string) => string | null;
+  /** The card has a battlecry, by the same file. */
+  private readonly cries: (cardId: string) => boolean;
 
   constructor(replay: BgReplay, cards?: CardBook, stars = true) {
     this.replay = replay;
@@ -267,6 +270,7 @@ export class StepScenes implements SceneSteps {
     const normal = new Map<string, string>();
     for (const [id, info] of Object.entries(cards ?? {})) if (info?.golden) normal.set(info.golden, id);
     this.normalOf = (golden) => normal.get(golden) ?? null;
+    this.cries = (cardId) => cards?.[cardId]?.mechanics.includes('BATTLECRY') ?? false;
   }
 
   get count(): number {
@@ -310,21 +314,26 @@ export class StepScenes implements SceneSteps {
     return s;
   }
 
+  private context(i: number): StepContext {
+    return {
+      before: this.replay.steps[i - 1], stars: this.stars, strike: this.strikes.get(i), normalOf: this.normalOf, cries: this.cries,
+      turnsNext: i + 1 < this.count && this.snapshot(i + 1).board !== this.snapshot(i).board, visible: this.visible,
+    };
+  }
+
   /** The step's timeline from the still table of the step before (its snapshot). */
   timeline(i: number): Timeline {
     let tl = this.timelines.get(i);
     if (!tl) {
       const step = this.replay.steps[i];
       if (!step) throw new RangeError(`step ${i}`);
-      const turnsNext = i + 1 < this.count && this.snapshot(i + 1).board !== this.snapshot(i).board;
       // On a change of focus start with the other board as it was before the hit, with its old health and shields.
       const previous = this.duos?.[i - 1];
       const focus = this.duos?.[i]?.focus ?? 'L';
       // If the local row was off screen, swap from P as a whole. A tavern reference is for inspection only.
       const sameRow = previous && step.frame.phase === 'Combat' && step.frame.kind !== 'CombatStart'
         && (focus === 'P' || previous.localKnown);
-      tl = choreograph(this.snapshot(i - 1, sameRow ? focus : undefined), step, this.snapshot(i),
-        { before: this.replay.steps[i - 1], stars: this.stars, strike: this.strikes.get(i), normalOf: this.normalOf, turnsNext, visible: this.visible });
+      tl = choreograph(this.snapshot(i - 1, sameRow ? focus : undefined), step, this.snapshot(i), this.context(i));
       this.timelines.set(i, tl);
       if (this.timelines.size > 64) this.timelines.delete(this.timelines.keys().next().value as number);
       this.durations.set(i, tl.duration);
@@ -334,27 +343,28 @@ export class StepScenes implements SceneSteps {
 
   /**
    * Step `i` played right on from `prev`, the timeline of step `i - 1` that just ran to its end: a step of the same
-   * combat takes over what `prev` left running. Its length is the step's own.
+   * combat takes over what `prev` left running, any other the changes of a look (`taken`). Its length is the step's own.
    */
   continued(i: number, prev: Timeline): Timeline {
     const base = this.timeline(i);
     const step = this.replay.steps[i];
-    if (!step || prev.carry.length === 0 || !receives(step)) return base;
+    if (!step || taken(step, prev.carry).length === 0) return base;
     let byStep = this.continuations.get(prev);
     if (!byStep) this.continuations.set(prev, (byStep = new Map<number, Timeline>()));
     let tl = byStep.get(i);
     if (!tl) {
-      tl = choreograph(base.prev, step, base.next, { carry: prev.carry, before: this.replay.steps[i - 1], stars: this.stars, strike: this.strikes.get(i), normalOf: this.normalOf });
+      tl = choreograph(base.prev, step, base.next, { ...this.context(i), carry: prev.carry });
       byStep.set(i, tl);
     }
     return tl;
   }
 
-  /** Step `i` as playing on from the start of its combat makes it (the shots and the tests). */
+  /** Step `i` as playing on from the start of its combat, or from what a look's change can last, makes it (the shots and the tests). */
   chained(i: number): Timeline {
     const steps = this.replay.steps;
     let from = i;
-    while (from > 0 && steps[from] && receives(steps[from] as BgStep)) from--;
+    let back = 0;
+    while (from > 0 && steps[from] && (receives(steps[from] as BgStep) || back < LOOK_MAX)) back += this.duration(--from);
     let tl = this.timeline(from);
     for (let k = from + 1; k <= i; k++) tl = this.continued(k, tl);
     return tl;
@@ -380,8 +390,8 @@ export function sceneSteps(replay: AnyReplay, cards?: CardBook, std?: StdLook): 
 /**
  * The actor templates the replay's frames draw (review P2d m6): the scene downloads only their meshes. Each frame's
  * snapshot goes through `templatesOf`; what only a step's animation shows comes with what it shows on: a splat and a
- * summon's glow with any minion or hero, deathrattle with any minion (a mechanic of the card data, which loads beside
- * the meshes), the coins with any gold.
+ * summon's glow with any minion or hero; deathrattle, a battlecry's glow and a legendary's dragon with any minion (the card
+ * data say them, which load beside the meshes), the coins with any gold.
  */
 export function neededTemplates(replay: AnyReplay, std?: StdLook): Set<TemplateName> {
   const want = new Set<TemplateName>();
@@ -410,7 +420,8 @@ export function neededTemplates(replay: AnyReplay, std?: StdLook): Set<TemplateN
     for (const key in snap.objects) {
       const o = snap.objects[key] as Obj;
       for (const n of templatesOf(o)) want.add(n);
-      if (o.kind === 'minion') want.add('summonGlow').add('deathrattle').add('splat');
+      if (o.kind === 'minion') want.add('summonGlow').add('deathrattle').add('splat').add('battlecry').add('dragon');
+      if (o.kind === 'minion' && o.golden) want.add('dragonGolden');
       if (o.kind === 'hero') want.add('heroSplat').add('splat');
     }
   };

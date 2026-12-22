@@ -2,6 +2,7 @@ import type { BgChange, BgStep, CnStepKind, StepKind } from '@hearthpulse/hpr';
 import { ease, type Ease } from './easing.ts';
 import { roundSurvivors, swapRows, transfer } from './duos.ts';
 import { FRIENDLY_PLAY, HERO_HIT_LIFT, HERO_STOP, MINION_STOP, OPPOSING_HERO, type Vec3 } from './layout.ts';
+import { battlecry, isLook, lookTurns } from './looks.ts';
 import type { Mark } from './marks.ts';
 import { finishAttack, fitSlides, flipUpgrade, keyed, playOut, PLAY_OUT, slideOf, summons, TILE_POP } from './moves.ts';
 import { NUM_PROPS, STEP_PROPS, type GlobalProp, type NumProp, type Obj, type SceneState, type StepProp } from './model.ts';
@@ -24,10 +25,12 @@ export type Lane =
   // The copies of a triple flying together and the golden card coming out of them.
   | 'triple'
   // Rows and the hand rearranging (`moves.ts` `SLIDE`).
-  | 'slide';
+  | 'slide'
+  // The changes of a look (`looks.ts`).
+  | 'look';
 
 /** Lanes that do not lengthen their step; the lane `carry` holds what the step before handed over. */
-const LINGER: ReadonlySet<Lane> = new Set(['damage', 'shield', 'tail', 'carry', 'slide']);
+const LINGER: ReadonlySet<Lane> = new Set(['damage', 'shield', 'tail', 'carry', 'slide', 'look']);
 
 export type Val = number | string | boolean;
 
@@ -82,7 +85,7 @@ export interface Timeline {
 
 /** What a step takes over from the step before it. */
 export interface StepContext {
-  /** The `carry` of the step played right before; taken only by a step of the same combat (`receives`). */
+  /** The `carry` of the step played right before; the step takes what `taken` says. */
   carry?: readonly Track[] | undefined;
   /** The step before, to know whether a combat end follows the hero's own attack. */
   before?: BgStep | undefined;
@@ -92,6 +95,8 @@ export interface StepContext {
   strike?: Strike | undefined;
   /** The normal card of a golden one (the pack's cards.json); null when it does not say. */
   normalOf?: ((golden: string) => string | null) | undefined;
+  /** The card has a battlecry (the pack's cards.json): it glows as the played minion lands. */
+  cries?: ((cardId: string) => boolean) | undefined;
   /** The step after this one turns the table (its snapshot's board differs): a freeze's wipe plays out before it. */
   turnsNext?: boolean | undefined;
   /** The share of the 16:9 frame's width on screen (1 when absent): where the partner's badge is. */
@@ -740,6 +745,15 @@ export function receives(step: BgStep): boolean {
   return k !== 'CombatStart' && (step.frame.phase === 'Combat' || k === 'CombatEnd');
 }
 
+/**
+ * What a step takes over of the `carry` of the one played right before: all of it in the same combat; the changes of a
+ * look in a tavern too (a taunt grows for 2 s, a tavern step is shorter); nothing where the table turns.
+ */
+export function taken(step: BgStep, carry: readonly Track[]): readonly Track[] {
+  if (carry.length === 0 || receives(step)) return carry;
+  return step.frame.kind === 'CombatStart' || step.frame.kind === 'TurnStart' ? [] : carry.filter(isLook);
+}
+
 /** The hero attacked in `before`, the step before `prev`'s scene was taken (one hit at the combat's end). */
 function heroAttacked(before: BgStep | undefined, prev: SceneState): boolean {
   if (before?.frame.kind !== 'Attack') return false;
@@ -805,8 +819,8 @@ export function settle(b: Builder, own: number): { tracks: Track[]; duration: nu
 export function choreograph(prev: SceneState, step: BgStep, next: SceneState, ctx: StepContext = {}): Timeline {
   const kind = step.frame.kind;
   const b = new Builder(prev, next);
-  if (ctx.carry && receives(step)) {
-    for (const tr of ctx.carry) {
+  if (ctx.carry) {
+    for (const tr of taken(step, ctx.carry)) {
       if (!(tr.key in prev.objects)) continue;
       b.tracks.push(tr);
       b.carried.add(tr);
@@ -927,6 +941,11 @@ export function choreograph(prev: SceneState, step: BgStep, next: SceneState, ct
       b.bump(key, 'flash', at, PART.pulse, 0.7, 'pulse');
     }
   }
+
+  // A table that turns shows its cards as they are: nothing comes or goes on them.
+  if (!quiet) lookTurns(b);
+  const played = kind === 'Play' && actorKey !== null ? b.after(actorKey) : undefined;
+  if (played?.kind === 'minion' && ctx.cries?.(played.cardId)) battlecry(b, played.key, times.land, times.impact ?? times.land);
 
   // Whatever is left: objects that leave or enter without an animation of their own.
   for (const key of goneKeys(b, () => true)) {
