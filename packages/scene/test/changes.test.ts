@@ -13,11 +13,13 @@ import type { Kit } from '../src/render/kit.ts';
 import { shared } from '../src/render/materials.ts';
 import { templatesOf } from '../src/render/needs.ts';
 import { Digits, parseFnt } from '../src/render/numbers.ts';
+import { clipFloats } from '../src/render/rig.ts';
 import { ALL_TEMPLATES, sectionKit, type FsmDoc, type SecInstance, type SecScene } from '../src/render/section.ts';
 import type { Clip, ClipCurve } from '../src/screens/clips.ts';
 import { loadInstanceClips } from '../src/screens/kit.ts';
 import { DEITY_FLIP } from '../src/screens/timings.ts';
 import { blank } from '../src/snapshot.ts';
+import { packFile } from './pack-data.ts';
 
 const I = { p: [0, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] };
 const TRIANGLE = (() => {
@@ -392,6 +394,21 @@ describe('row 52: reborn', () => {
     a.dispose();
   });
 
+  it('its idle starts where its birth ended, whatever the scene\'s clock says', () => {
+    const a = actor('minion');
+    const rim = (time: number, turn: number): number => {
+      shared.time.value = time;
+      a.apply(obj('minion', { reborn: true, rebornTurn: turn }));
+      return uniform(shown(a, '/mesh_EdgeGlow'), 'inten') as number;
+    };
+    // The birth's 1.733 s end at 103 of the clock.
+    rim(103 - 0.01 * 1.733, 0.99);
+    expect(rim(103, 1)).toBeCloseTo(1);
+    expect(rim(106.5, 1)).toBeCloseTo(0.75);
+    expect(rim(110, 1)).toBeCloseTo(1);
+    a.dispose();
+  });
+
   it('its shards gather after 0.4 s; it is gone at once', () => {
     const a = actor('minion');
     a.apply(obj('minion', { reborn: true, rebornTurn: 0.2 }));
@@ -418,6 +435,20 @@ describe('row 89: reborn by the formulas of its shaders', () => {
     expect(uniform(shown(a, '/mesh_EdgeGlow'), 'inten')).toBeCloseTo(0.75);
     a.dispose();
     readFormulas(null);
+  });
+
+  const file = packFile('clips/spells.reborn_Card_Play_Ally_Reborn_GameObjectContainer.json') as { clips: Record<string, Clip & { name: string }> } | null;
+  const idle = Object.values(file?.clips ?? {}).find((c) => c.name === DETAIL_CLIPS.rebornIdle);
+  it.runIf(idle)('the pack\'s own strength and period: the net comes for 3.75 s of 7, the rim dims under it', () => {
+    const c = idle as Clip;
+    const key = (end: string, attr: string, t: number): number => {
+      let v = Number.NaN;
+      clipFloats(c, t, (path, a, value) => { if (path.endsWith(end) && a === attr) v = value; });
+      return +v.toFixed(3);
+    };
+    expect(c.length).toBe(7);
+    expect([0, 1, 2, 3.3, 4, 6.9].map((t) => key('/mesh_Fragment_01', '_Intensity', t))).toEqual([0, 0.6, 0.6, 0.6, 0, 0]);
+    expect([0, 1.9, 2.5, 3.4, 6.9].map((t) => key('/mesh_EdgeGlow', '_Intensity', t))).toEqual([0.4, 0.2, 0.2, 0.4, 0.4]);
   });
 
   it('the simple tier leaves the elusive dome without its motes, white without their second texture', () => {

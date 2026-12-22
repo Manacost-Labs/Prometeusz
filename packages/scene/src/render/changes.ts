@@ -179,6 +179,9 @@ export class MinionDetails extends Pieces {
     if (glow) for (const c of ['r', 'g', 'b']) setFloat(glow, `_TintColor.${c}`, dying?.glow ?? 0);
   }
 
+  /** When its last birth ended, by the scene's clock: `FX_Reborn_Idle` starts there, as the client's animator goes on to it. */
+  private rebornAt = 0;
+
   private reborn(o: Obj, low: boolean): void {
     const t = played(o.rebornTurn, DETAIL_MS.reborn.on);
     const wait = 0.4;
@@ -192,7 +195,8 @@ export class MinionDetails extends Pieces {
     if (light && edge && byRead(light)) light.renderOrder = edge.renderOrder - 0.5;
     const clip = this.host.clip(born ? DETAIL_CLIPS.rebornBirth : DETAIL_CLIPS.rebornIdle);
     if (!on || !clip) return;
-    const at = born ? t - wait : low ? 0 : shared.time.value % clip.length;
+    if (born) this.rebornAt = shared.time.value + Math.max(0, wait + clip.length - t);
+    const at = born ? t - wait : low ? 0 : THREE.MathUtils.euclideanModulo(shared.time.value - this.rebornAt, clip.length);
     clipFloats(clip, at, (path, attr, value) => {
       // A shard's `_Intensity` is 0 at rest: in a pack without its formula it is unseen.
       const shard = shards?.mesh(path);
