@@ -1,6 +1,6 @@
 # Goldens: what a change did to the picture
 
-One command shoots 107 scenes of the player and shows the ones that look different from their goldens:
+One command shoots 114 scenes of the player and shows the ones that look different from their goldens:
 
 ```
 npm run -w @hearthpulse/player goldens -- check
@@ -85,9 +85,9 @@ scene shows what they left running.
 
 | Mode | Scenes | Replays |
 |---|---|---|
-| Battlegrounds | 44: hero choice on a wide screen and a phone, a late turn with numbers like 145/212 (stealth, divine shields), Discover with the card site's sizes and in English, keywords, triple, golden card, Discover, upgrade, freeze, combat, shield, reborn, deathrattle, hero's hit, three finishers (start, blow, end), a card out of the hand, the hero power turning over, a taunt breaking, the ice breaking, a spell, places 1–8, low quality, reduced motion, phone both ways | `replays/battlegrounds.ts`, `replays/battlegrounds-late.ts`, `replays/battlegrounds-finishers.ts`, `replays/battlegrounds-changes.ts`, `battlegrounds-steps.web.hpr` |
+| Battlegrounds | 48: hero choice on a wide screen and a phone, a late turn with numbers like 145/212 (stealth, divine shields), Discover with the card site's sizes and in English, keywords, triple, golden card, Discover, upgrade, freeze, combat, shield, reborn, deathrattle, hero's hit, three finishers (start, blow, end), a card out of the hand, the hero power turning over and back, the new tier's badge swinging, the leaderboard's tiles lit and their light going out, a taunt breaking, the ice breaking, a spell, places 1–8, low quality, reduced motion, phone both ways | `replays/battlegrounds.ts`, `replays/battlegrounds-late.ts`, `replays/battlegrounds-finishers.ts`, `replays/battlegrounds-changes.ts`, `battlegrounds-steps.web.hpr` |
 | Duos | 7: tavern, pass, the partner's combat, places 1–4 | `replays/duos.ts` |
-| Standard | 44: a hand of ten with changed costs (at two pixels a point, on a phone, in English) over silenced and stealthed minions, the aim of a spell and a hero power, Fatigue twice, mulligan, quest, weapon, golden and dormant, a secret going off, frozen and immune, fatigue, Discover, defeat, victory, phone upright; 20 moments of the events of a game (the heroes' fall, cards out of and into the hands, a healing, a buff, a secret's banner, a crystal's birth, a weapon's glow, deaths, the hero power's flips); cards of two classes in the hand, crystals going out, a crystal's lock, the end turn button green and half-way over, a location ajar, the glow of an empty deck | `replays/standard.ts`, `replays/standard-hand.ts`, `replays/standard-events.ts`, `replays/standard-objects.ts`, `synthetic-constructed.hpr` |
+| Standard | 47: a hand of ten with changed costs (at two pixels a point, on a phone, in English) over silenced and stealthed minions, the aim of a spell and a hero power, Fatigue twice, mulligan, quest, weapon, golden and dormant, a secret going off, frozen and immune, fatigue, Discover, defeat, victory, phone upright; 22 moments of the events of a game (the heroes' fall, cards out of and into the hands, a healing, a buff, our secret waiting for the opponent's card and its banner after it, the smoke of fatigue, a crystal's birth, a weapon's glow, deaths, the hero power's flips); cards of two classes in the hand, crystals going out, a crystal's lock at the step's end and shutting in the next step, the end turn button green and half-way over, a location ajar, the glow of an empty deck | `replays/standard.ts`, `replays/standard-hand.ts`, `replays/standard-events.ts`, `replays/standard-objects.ts`, `synthetic-constructed.hpr` |
 | Wild | 8: a golden location open and closed, secret in its sheath and locked, the "?" of both sides' secrets, location played, its doors, both sides | `packages/scene/test/locks-game.ts` |
 | Arena | 4: spell, victory and defeat with the run's score, phone upright | `replays/arena.ts` |
 

@@ -68,6 +68,12 @@ export const SCENES: readonly GoldenScene[] = [
   { name: 'bg-hero-power-turns', replay: 'battlegrounds-changes', step: 3, kind: 'HeroPower', t: 420, screen: 'wide' },
   { name: 'bg-taunt-breaks', replay: 'battlegrounds-changes', step: 4, kind: 'Trigger', t: 360, screen: 'wide' },
   { name: 'bg-ice-breaks', replay: 'battlegrounds-changes', step: 6, kind: 'Freeze', from: 4, t: 250, screen: 'wide' },
+  // What goes on past its event in a tavern: the badge of the new tier swings, the tiles come lit and their light goes out
+  // over the next step, the hero power turns back as the next tavern opens.
+  { name: 'bg-tier-badge-swings', replay: 'battlegrounds', step: 5, kind: 'Upgrade', t: 430, screen: 'wide' },
+  { name: 'bg-tiles-lit', replay: 'battlegrounds', step: 1, kind: 'TurnStart', t: 1800, screen: 'wide' },
+  { name: 'bg-tiles-light-goes', replay: 'battlegrounds', step: 2, kind: 'Buy', from: 1, t: 550, screen: 'wide' },
+  { name: 'bg-hero-power-back', replay: 'battlegrounds-changes', step: 7, kind: 'TurnStart', t: 180, screen: 'wide' },
   // Battlegrounds Duos
   { name: 'duos-tavern', replay: 'duos', step: 1, kind: 'TurnStart', screen: 'wide', lang: 'en' },
   { name: 'duos-pass', replay: 'duos', step: 2, kind: 'Pass', t: 400, screen: 'laptop' },
@@ -82,6 +88,7 @@ export const SCENES: readonly GoldenScene[] = [
   { name: 'std-frozen-immune', replay: 'standard', step: 16, kind: 'HeroPower', screen: 'wide' },
   { name: 'std-fatigue', replay: 'standard', step: 18, kind: 'TurnStart', t: 1000, screen: 'laptop' },
   { name: 'std-fatigue-twice', replay: 'standard-fatigue', step: 18, kind: 'TurnStart', t: 2300, screen: 'laptop' },
+  { name: 'std-fatigue-smoke', replay: 'standard', step: 18, kind: 'TurnStart', t: 1750, screen: 'wide' },
   { name: 'std-aim-spell', replay: 'standard', step: 13, kind: 'Play', t: 600, screen: 'laptop' },
   { name: 'std-aim-hero-power', replay: 'standard', step: 16, kind: 'HeroPower', t: 250, screen: 'laptop' },
   { name: 'std-full-hand', replay: 'standard-hand', step: 1, kind: 'TurnStart', screen: 'retina', cardPictures: true },
@@ -93,7 +100,9 @@ export const SCENES: readonly GoldenScene[] = [
   { name: 'std-heal-minion', replay: 'standard-events', step: 13, kind: 'HeroPower', t: 750, screen: 'laptop' },
   { name: 'std-heal-hero', replay: 'standard-events', step: 14, kind: 'Play', t: 950, screen: 'laptop' },
   { name: 'std-buff', replay: 'standard-events', step: 14, kind: 'Play', t: 1150, screen: 'laptop' },
-  { name: 'std-secret-banner-mage', replay: 'standard-events', step: 21, kind: 'Play', t: 1000, screen: 'laptop' },
+  // Our secret at the opponent's spell: the card and its arrow are there first, then the banner.
+  { name: 'std-secret-waits', replay: 'standard-events', step: 21, kind: 'Play', t: 1000, screen: 'laptop' },
+  { name: 'std-secret-banner-mage', replay: 'standard-events', step: 21, kind: 'Play', t: 1650, screen: 'laptop' },
   { name: 'std-mana-birth', replay: 'standard-events', step: 12, kind: 'TurnStart', t: 800, screen: 'laptop' },
   { name: 'std-weapon-glow', replay: 'standard-events', step: 7, kind: 'Play', t: 1650, screen: 'laptop' },
   { name: 'std-hand-out', replay: 'standard-events', step: 2, kind: 'Play', t: 600, screen: 'laptop' },
@@ -116,6 +125,7 @@ export const SCENES: readonly GoldenScene[] = [
   { name: 'std-button-green', replay: 'standard-objects', step: 4, kind: 'HeroPower', screen: 'wide' },
   { name: 'std-button-turns', replay: 'standard-objects', step: 5, kind: 'TurnStart', t: 250, screen: 'wide' },
   { name: 'std-crystal-lock', replay: 'standard-objects', step: 6, kind: 'TurnStart', t: 1100, screen: 'wide' },
+  { name: 'std-lock-shuts', replay: 'standard-objects', step: 7, kind: 'TurnStart', from: 6, t: 350, screen: 'wide' },
   { name: 'std-location-ajar', replay: 'standard-objects', step: 6, kind: 'TurnStart', screen: 'wide' },
   { name: 'std-empty-deck', replay: 'standard-objects', step: 8, kind: 'TurnStart', t: 250, screen: 'wide' },
   { name: 'std-phone-upright', replay: 'standard', step: 16, kind: 'HeroPower', screen: 'upright' },
