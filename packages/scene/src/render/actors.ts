@@ -343,12 +343,11 @@ export abstract class Actor {
       const center = this.fx.spot.value.set(x, 0, y, 1).applyMatrix4(m);
       center.set(center.x, -center.z, 1 / Math.max(0.01, z * s), gain * w * 0.42);
     }
-    const fading = o.alpha < 0.999;
-    if (fading !== this.transparent) {
-      this.transparent = fading;
-      for (const mat of this.mats) if (mat.userData.family === 'opaque') mat.transparent = fading;
-    }
     this.update(o);
+    // After the update: an actor that fades in may have built its parts just now (a large card, Your Turn).
+    const fading = o.alpha < 0.999;
+    if (fading || this.transparent) for (const mat of this.mats) if (mat.userData.family === 'opaque') mat.transparent = fading;
+    this.transparent = fading;
   }
 
   private liveStats?: Map<GemLayout, { mesh: THREE.Mesh | null; num: Num }[]>;

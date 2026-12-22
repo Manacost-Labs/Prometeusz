@@ -451,7 +451,8 @@ export function choreographConstructed(prev: SceneState, step: CnStep, next: Sce
   for (const o of Object.values(next.objects)) {
     if (o.key in prev.objects || b.has(o.key, 'alpha')) continue;
     if (o.kind === 'weapon' && !quiet) equip(b, o.key, at);
-    else enter(b, o.key, quiet ? 0 : at, kind === 'Start' ? CN_MS.start : PART.appear, 0, 'appear');
+    // The marks of the cards sent back come once these lie in their places.
+    else enter(b, o.key, o.key.startsWith(STD_KEYS.marks) ? PART.shift : quiet ? 0 : at, kind === 'Start' ? CN_MS.start : PART.appear, 0, 'appear');
   }
   for (const p of ['board', 'phase', 'crater'] as const) if (prev[p] !== next[p]) b.add('', p, 0, 0, prev[p], next[p], 'step', 'board');
   for (const p of ['gold', 'maxGold'] as const) if (prev[p] !== next[p]) b.add('', p, quiet ? 0 : at, 0, prev[p], next[p], 'step', 'stat');

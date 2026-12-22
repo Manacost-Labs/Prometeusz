@@ -26,6 +26,7 @@ export const STD_KEYS = {
   endTurn: 'cn:endturn',
   yourTurn: 'cn:yourturn',
   banner: 'cn:banner',
+  marks: 'cn:mx:',
   mark: (id: number): string => `cn:mx:${String(id)}`,
   fatigue: 'cn:fatigue',
   end: 'cn:end',

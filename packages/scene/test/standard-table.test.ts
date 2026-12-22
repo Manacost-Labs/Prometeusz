@@ -80,6 +80,19 @@ const named = (root: THREE.Object3D, name: string): THREE.Mesh[] => {
   return out;
 };
 
+describe('a screen built as it fades in', () => {
+  it('is seen through from its first frame, solid once it is there', () => {
+    const actor = stdActor('cnScreen', context(['std:turn']));
+    if (!actor) throw new Error('no actor');
+    const through = (alpha: number): boolean[] => {
+      actor.apply({ ...blank(STD_KEYS.yourTurn, 'cnScreen', [0, 0, 0], 1), alpha });
+      return named(actor.root, 'std:turn').map((m) => (m.material as THREE.Material).transparent);
+    };
+    expect([through(0.1), through(0.6), through(1), through(0.4)]).toEqual([[true], [true], [false], [true]]);
+    actor.dispose();
+  });
+});
+
 describe('the mana of both sides', () => {
   const rack = (side: 'L' | 'O', summon = 0): number => {
     const actor = stdActor('mana', context(['std:mana', 'std:manaLock']));

@@ -65,6 +65,15 @@ describe('a hand that gets a card as a minion dies', () => {
   });
 });
 
+describe('the mulligan', () => {
+  it('crosses the cards out once they lie in the row', () => {
+    const { tl } = game(['T 1 O 0', 'E 10 L HAND 1 SPELL_1 SPELL COST=1', 'E 11 L HAND 2 MINION_1 MINION COST=2', 'S BEGIN_MULLIGAN', 'C MULLIGAN - SPELL_1,MINION_1', 'c MINION_1', 'V L MULLIGAN_STATE DEALING', 'E 12 L HAND 0 MINION_1 MINION COST=2', 'X 10', 'V L MULLIGAN_STATE DONE', 'S MAIN_READY']).at('Mulligan');
+    const marks = Object.keys(tl.next.objects).filter((k) => k.startsWith('cn:mx:'));
+    expect(marks.length).toBeGreaterThan(0);
+    for (const k of marks) expect([sceneAt(tl, PART.shift).objects[k]?.alpha, sceneAt(tl, tl.duration - 1).objects[k]?.alpha]).toEqual([0, 1]);
+  });
+});
+
 describe('what comes after a choice', () => {
   const choice = ['S MAIN_READY', 'C GENERAL SPELL_1 SPELL_1,SECRET_1,MINION_1', 'c SPELL_1'];
   const large = (s: Record<string, Obj>): Set<string> => new Set(Object.values(s).filter((o) => o.kind === 'choice' && o.alpha > 0).map((o) => (o.key.startsWith('choice:') ? o.key.slice(0, o.key.lastIndexOf(':')) : o.key)));
