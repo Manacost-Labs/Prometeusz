@@ -44,15 +44,25 @@ describe('stepCues', () => {
     expect(events(stepCues(facts({ kind: 'CombatStart' })))).toEqual(['combat.start@0']);
     expect(events(stepCues(facts({ kind: 'Refresh' })))).toEqual(['refresh@0']);
     expect(events(stepCues(facts({ kind: 'HeroPower' })))).toEqual(['hero.power@0']);
-    expect(events(stepCues(facts({ mode: 'cn', kind: 'TurnStart', side: 'L' })))).toEqual(['std.turn.start@0', 'std.turn.end@325', 'std.mana@325']);
     expect(events(stepCues(facts({ kind: 'Move' })))).toEqual([]);
   });
 
-  it('turns the end-turn button over at every change of turn, not at the end of the game (fidelity row 76)', () => {
-    const cn = (o: Partial<StepFacts>): string[] => events(stepCues(facts({ mode: 'cn', kind: 'TurnStart', ...o })));
-    expect(cn({ side: 'O' })).toEqual(['std.turn.end@325']);
-    expect(cn({ side: 'O', flips: false })).toEqual([]); // the opponent begins the game: the button is theirs already
-    expect(cn({ kind: 'End' })).toEqual([]);
+  it('plays what the table does with the rest, in time order', () => {
+    const cues = stepCues(facts({ table: [{ at: 50, event: 'taunt.break' }], fx: [{ effect: 'impact', start: 20, key: 'c1' }] }));
+    expect(events(cues)).toEqual(['impact@20', 'taunt.break@50']);
+  });
+
+  it('plays an effect’s own run: the ice that breaks, no reborn as its motes fly off, the crystals, the secret that bursts', () => {
+    const of = (effect: string, run?: string): string[] => events(stepCues(facts({ mode: 'cn', fx: [{ effect, run, start: 0, key: 'c1' }] })));
+    expect(of('reborn')).toEqual(['reborn@0']);
+    expect(of('reborn', 'Death')).toEqual([]);
+    expect(of('frozen', 'Death')).toEqual(['frozen.break@0']);
+    expect(of('poison.bottle')).toEqual(['venomous@0']);
+    expect(of('std.mana.spawn')).toEqual(['std.mana.add@0']);
+    expect(of('std.mana.spawn', 'temp')).toEqual(['std.mana.temp.add@0']);
+    expect(of('std.secret.banner.mage')).toEqual(['std.secret.banner.mage@0', 'std.secret.trigger@0']);
+    expect(of('std.secret.banner.wanderer')).toEqual(['std.secret.banner.wanderer@0', 'std.secret.trigger.wanderer@0']);
+    expect(of('triple.merge', 'hand')).toEqual(['triple.merge@0']);
   });
 
   it('hears a refresh once: with its row when that is an effect, else by the step', () => {
@@ -125,7 +135,7 @@ describe('sounds.json', () => {
 
   it('keeps what is of its form', () => {
     expect(index.events.bad).toEqual([{ clips: ['a'], volume: 1 }]);
-    expect(readSoundIndex('nonsense')).toEqual({ clips: {}, events: {}, cards: {} });
+    expect(readSoundIndex('nonsense')).toEqual({ clips: {}, events: {}, cards: {}, limits: {} });
   });
 
   it('gives a card its voice in the language, else in English', () => {
@@ -146,8 +156,8 @@ describe('sounds.json', () => {
   it('plans at the playback speed and skips what the pack lacks', () => {
     const cues: Cue[] = [{ at: 1000, event: 'attack' }, { at: 0, event: 'gone' }, { at: 0, event: 'unknown' }];
     expect(planCues(index, cues, 'en', 1, () => 0)).toEqual([
-      { file: 'sounds/a.ogg', group: 'a', from: 1, when: 1, gain: 0.5, rate: 1 },
-      { file: 'sounds/b.ogg', group: 'b', from: 1, when: 1.4, gain: 1, rate: 1 },
+      { file: 'sounds/a.ogg', clip: 'a', group: 'a', from: 1, when: 1, gain: 0.5, rate: 1 },
+      { file: 'sounds/b.ogg', clip: 'b', group: 'b', from: 1, when: 1.4, gain: 1, rate: 1 },
     ]);
     expect(planCues(index, cues, 'en', 2, () => 0).map((p) => p.when)).toEqual([0.5, 0.7]);
     expect(planCues(index, [{ at: 0, event: 'pick' }], 'en', 1, () => 0.5)[0]?.rate).toBeCloseTo(1);
@@ -189,11 +199,19 @@ describe('planCues on the client’s data', () => {
     expect(times({ fx: [fx('std.hand.summon'), fx('std.hand.summon.hero', 0, 'c2')] })).toEqual([0]);
   });
 
-  it('gives the pitch the pack lost, and leaves one it names', () => {
+  it('plays at the pitch the pack names and no other: a pack without it plays the clip as it is', () => {
     const cue: Cue[] = [{ at: 0, event: 'triple.merge' }];
-    expect(planCues(index, cue, 'en', 1, () => 0)[0]?.rate).toBe(0.9);
-    const named = readSoundIndex({ clips: { a: { file: 'a.ogg' } }, events: { 'triple.merge': [{ clips: ['a'], volume: 1, pitch: [0.8, 0.8] }] } });
-    expect(planCues(named, cue, 'en', 1, () => 0)[0]?.rate).toBe(0.8);
+    expect(planCues(index, cue, 'en', 1, () => 0)[0]?.rate).toBe(1);
+    const named = readSoundIndex({ clips: { a: { file: 'a.ogg' } }, events: { 'triple.merge': [{ clips: ['a'], volume: 1, pitch: [0.9, 0.9] }] } });
+    expect(planCues(named, cue, 'en', 1, () => 0)[0]?.rate).toBe(0.9);
+  });
+
+  it('waits as the client’s effect does where the pack names no delay, and does not wait twice where it does', () => {
+    const wait = (sound: object): number | undefined => planCues(readSoundIndex({
+      clips: { a: { file: 'a.ogg' } }, events: { 'hero.armor.break': [{ clips: ['a'], volume: 1, ...sound }] },
+    }), [{ at: 1000, event: 'hero.armor.break' }], 'en', 1, () => 0)[0]?.when;
+    expect(wait({})).toBeCloseTo(1.3);
+    expect(wait({ delay: 0.1 })).toBeCloseTo(1.1);
   });
 
   it('finds when a cut clock is there first', () => {
@@ -204,17 +222,28 @@ describe('planCues on the client’s data', () => {
 });
 
 /** An output on a clock the test moves; every started clip is kept, 1 s long, with the time it was stopped at. */
-function fakeOut(): AudioOut & { t: number; started: { file: string; at: number }[]; stops: (number | null)[]; readonly stopped: number; closed: boolean; volume: number; isRunning: boolean } {
+function fakeOut(): AudioOut & { t: number; started: { file: string; at: number }[]; stops: (number | null)[]; readonly stopped: number; closed: boolean; volume: number; isRunning: boolean; loops: boolean[]; ends: (number | null)[] } {
   const out = {
-    t: 0, started: [] as { file: string; at: number }[], stops: [] as (number | null)[], closed: false, volume: -1, isRunning: true,
+    t: 0, started: [] as { file: string; at: number }[], stops: [] as (number | null)[], closed: false, volume: -1, isRunning: true, loops: [] as boolean[], ends: [] as (number | null)[],
     get stopped() { return out.stops.filter((x) => x !== null).length; },
     now: () => out.t,
     running: () => out.isRunning,
     load: (file: string) => Promise.resolve(file.includes('missing') ? null : file),
-    start(buffer: unknown, at: number): Voice {
+    start(buffer: unknown, at: number, _gain: number, _rate: number, loop = false): Voice {
       const i = out.started.push({ file: buffer as string, at }) - 1;
       out.stops.push(null);
-      return { at, end: at + 1, onEnd: null, stop: (when = out.t) => { out.stops[i] = Math.min(out.stops[i] ?? Infinity, when); } };
+      out.loops.push(loop);
+      out.ends.push(null);
+      return {
+        at, end: loop ? Infinity : at + 1, onEnd: null,
+        stop: (when = out.t) => { out.stops[i] = Math.min(out.stops[i] ?? Infinity, when); },
+        // Over once the clock is past what it was held to.
+        hold: (until) => {
+          if (out.stops[i] != null || (out.ends[i] ?? Infinity) <= out.t) return false;
+          out.ends[i] = until;
+          return true;
+        },
+      };
     },
     setVolume: (v: number) => { out.volume = v; },
     resume: () => undefined,
@@ -230,6 +259,7 @@ function sound(cues: Record<number, Cue[]>, index: SoundIndex = readSoundIndex(I
   let made = 0;
   const s = new SceneSound({
     cuesOf: (i) => cues[i] ?? [],
+    durationOf: () => 1000,
     stepCount: 10,
     lang: 'en',
     loadIndex: () => Promise.resolve(index),
@@ -371,7 +401,7 @@ describe('SceneSound', () => {
     const load = vi.spyOn(out, 'load');
     let r = 0;
     const s = new SceneSound({
-      cuesOf: () => [{ at: 0, event: 'pick' }], stepCount: 3, lang: 'en',
+      cuesOf: () => [{ at: 0, event: 'pick' }], durationOf: () => 1000, stepCount: 3, lang: 'en',
       loadIndex: () => Promise.resolve(readSoundIndex(INDEX)), makeOut: () => out, random: () => (r = (r + 0.4) % 1),
     });
     s.setVolume(1);
@@ -412,6 +442,97 @@ describe('SceneSound', () => {
     expect(out.volume).toBe(0);
     s.dispose();
     expect(out.closed).toBe(true);
+  });
+});
+
+describe('what a step holds (the rope)', () => {
+  const index = readSoundIndex({
+    clips: { fuse: { file: 'fuse.ogg' }, music: { file: 'music.ogg' } },
+    events: { fuse: [{ clips: ['fuse'], volume: 1 }], music: [{ clips: ['music'], volume: 1 }] },
+  });
+  const lit: Cue[] = [{ at: 850, event: 'fuse', hold: 'loop' }, { at: 850, event: 'music', hold: 'start' }];
+  const burns: Cue[] = [{ at: 0, event: 'fuse', hold: 'loop' }, { at: 0, event: 'music', hold: 'on' }];
+  const play = async (cues: Record<number, Cue[]>): Promise<ReturnType<typeof sound> & { step: (i: number, t: number, played?: boolean, speed?: number) => Promise<void> }> => {
+    const made = sound(cues, index);
+    made.s.setVolume(1);
+    await flush();
+    made.s.shown(0, false, 1);
+    return { ...made, step: async (i, t, played = true, speed = 1) => { made.out.t = t; made.s.shown(i, played, speed); await flush(); } };
+  };
+  const files = (out: ReturnType<typeof fakeOut>): string[] => out.started.map((x) => `${x.file}@${String(x.at)}`);
+
+  it('lights once and burns through the steps under it, round and round, until one does not name it', async () => {
+    const { out, step } = await play({ 1: lit, 2: burns, 3: burns, 4: [] });
+    await step(1, 0);
+    expect(files(out)).toEqual(['fuse.ogg@0.85', 'music.ogg@0.85']);
+    expect(out.loops).toEqual([true, false]);
+    await step(2, 1);
+    await step(3, 2);
+    expect(out.started).toHaveLength(2);
+    expect(out.ends).toEqual([3.25, 3.25]);
+    expect(out.stopped).toBe(0);
+    await step(4, 3);
+    expect(out.stops).toEqual([3, 3]);
+  });
+
+  it('has an end of its own past the step, sooner at twice the speed: a pause leaves no fuse burning', async () => {
+    const { out, step } = await play({ 1: burns, 2: burns, 3: burns });
+    await step(1, 0, true, 2);
+    expect(out.ends).toEqual([0.75]);
+    // Played on after a pause: the fuse begins anew, the music (not lit here) does not.
+    await step(2, 10);
+    expect(files(out)).toEqual(['fuse.ogg@0', 'fuse.ogg@10']);
+  });
+
+  it('stops with a seek and with the volume, and never begins when the clip comes after its end', async () => {
+    const { s, out, step } = await play({ 1: lit, 2: burns, 6: burns });
+    await step(1, 0);
+    await step(5, 0.9, false);
+    expect(out.stops).toEqual([0.9, 0.9]);
+    await step(6, 2);
+    expect(files(out)[2]).toBe('fuse.ogg@2');
+    s.setVolume(0);
+    expect(out.stops[2]).toBe(2);
+    const late = await play({ 1: burns });
+    const load = late.out.load.bind(late.out);
+    late.out.load = (file) => load(file).then((b) => { late.out.t += 5; return b; });
+    await late.step(1, 0);
+    expect(late.out.started).toEqual([]);
+  });
+
+  it('is silence in a pack without the rope', async () => {
+    const { s, out } = sound({ 1: lit, 2: burns });
+    s.setVolume(1);
+    await flush();
+    s.shown(0, false, 1);
+    s.shown(1, true, 1);
+    s.shown(2, true, 1);
+    await flush();
+    expect(out.started).toEqual([]);
+  });
+});
+
+describe('the client’s playback limits', () => {
+  const index = (share: number, limit = 1): SoundIndex => readSoundIndex({
+    clips: { a: { file: 'a.ogg' }, b: { file: 'b.ogg' } },
+    events: { a: [{ clips: ['a'], volume: 1 }], b: [{ clips: ['b'], volume: 1 }] },
+    limits: [{ limit, clips: { a: share, b: share } }, { limit: 0, clips: { a: 1 } }, 'bad'],
+  });
+  const stops = async (i: SoundIndex): Promise<(number | null)[]> => {
+    const { s, out } = sound({ 1: [{ at: 0, event: 'a' }, { at: 100, event: 'b' }, { at: 300, event: 'b' }] }, i);
+    s.setVolume(1);
+    await flush();
+    s.shown(0, false, 1);
+    s.shown(1, true, 1);
+    await flush();
+    return out.stops;
+  };
+
+  it('does not start a clip while as many of its group are within their share of their length (1 s here)', async () => {
+    expect(await stops(index(0.2))).toEqual([null, 0, null]); // the one at 0.1 never starts, the one at 0.3 does
+    expect(await stops(index(1))).toEqual([null, 0, 0]);
+    expect(await stops(index(1, 2))).toEqual([null, null, 0]);
+    expect(await stops(readSoundIndex({ ...INDEX, events: { a: [{ clips: ['a'], volume: 1 }], b: [{ clips: ['b'], volume: 1 }] } }))).toEqual([null, null, null]);
   });
 });
 

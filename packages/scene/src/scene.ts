@@ -12,7 +12,7 @@ import { marks as marksOf, type Mark } from './marks.ts';
 import { ConstructedScenes } from './constructed/steps.ts';
 import { ART_MARK, artBox, cardTypes, constructedPack, hasStandardBoard, retiredOut, runeList, standardArt, standardBook, type StandardCards, type StandardText, type TexturePack } from './constructed/looks.ts';
 import { blankPixels, CARD_DATA, firstPortrait, portraitBox, Portraits } from './manacost.ts';
-import { readLook, STD_KEYS, stdLook, stdProbes, stdTemplatesOf } from './constructed/standard.ts';
+import { readLook, stdLook, stdProbes, stdTemplatesOf } from './constructed/standard.ts';
 import type { StdLook } from './constructed/snapshot.ts';
 import { stdActor, stdClipInstances } from './constructed/actors.ts';
 import type { Clip } from './screens/clips.ts';
@@ -43,6 +43,8 @@ import { fetchBuffer, fetchJson, fetchText, HEADERS_MS, STALL_MS, Timeout } from
 import { stepCues, type Cue } from './sound/cues.ts';
 import { SceneSound, webAudioOut } from './sound/mixer.ts';
 import { readSoundIndex, soundsFile } from './sound/plan.ts';
+import { tableCues } from './sound/table.ts';
+import { PART } from './timings.ts';
 import { PALETTE } from './palette.ts';
 import { finishersUrl, loadFinishers } from './fx/finishers.ts';
 import { fetchParticles, fxEvents, loadFx, neededEffects, particlesUrl, type SceneFx } from './fx/index.ts';
@@ -1297,6 +1299,7 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
   const playback = new Playback(steps, o.reducedMotion, () => performance.now());
   const sound = new SceneSound({
     cuesOf: (i) => cuesOf(i),
+    durationOf: (i) => (playback.reducedMotion ? PART.reducedStep : steps.duration(i)),
     stepCount: steps.count,
     lang: o.lang,
     loadIndex: async () => {
@@ -1305,7 +1308,7 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
     },
     makeOut: () => webAudioOut((file) => { try { return inPack(file, pack.base); } catch { return null; } }, fetchBuffer),
   });
-  /** The sounds of step `i`: its particle effects', its card's voice, its kind's (`stepCues`). */
+  /** The sounds of step `i`: its particle effects', its card's voice, its kind's, the table's own (`stepCues`). */
   const cuesOf = (i: number): readonly Cue[] => {
     const step = o.replay.steps[i];
     if (!step) return [];
@@ -1316,14 +1319,13 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
     const frame = step.frame;
     const actor = frame.actor;
     const by = 'by' in frame ? frame.by : actor?.side ?? null;
-    const button = tl.next.objects[STD_KEYS.endTurn];
     return stepCues({
       mode: constructed ? 'cn' : 'bg',
       kind: frame.kind,
       side: by,
       ...(actor?.cardId ? { actor: { cardId: actor.cardId, key: `c${String(actor.id)}`, hero: actor.type === 'HERO' } } : {}),
-      ...(button ? { flips: tl.prev.objects[STD_KEYS.endTurn]?.used !== button.used } : {}),
-      fx: list.map((e) => ({ effect: e.effect, start: e.start, key: e.key, cardId: e.cardId ?? cardOf(e.key), warp: e.warp })),
+      table: tableCues({ tl, step, before: o.replay.steps[i - 1], mode: constructed ? 'cn' : 'bg' }),
+      fx: list.map((e) => ({ effect: e.effect, run: e.run, start: e.start, key: e.key, cardId: e.cardId ?? cardOf(e.key), warp: e.warp })),
     });
   };
   let marksOn = o.marks;

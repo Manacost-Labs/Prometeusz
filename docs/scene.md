@@ -1194,7 +1194,7 @@ armor, other damage, a death; files with and without `playDetails`.
 The scene plays the game's sounds (docs/assets.md "Sounds") on the same events and timeline as the visuals, through
 WebAudio, when the pack has a `sounds` section and the player turns the volume up (`setSound`). A pack without the
 section, a browser without WebAudio, a clip that does not load or decode: silence, nothing else changes. The code is
-`src/sound/`: `cues.ts` (which sounds a step plays, pure), `plan.ts` (sounds.json, the clip picked, times at the
+`src/sound/`: `cues.ts` (which sounds a step plays, pure), `table.ts` (what the table itself does in it, pure), `plan.ts` (sounds.json, the clip picked, times at the
 speed, pure), `mixer.ts` (`SceneSound`: the gate, scheduling, the cache; `webAudioOut`: the AudioContext).
 
 **What plays** (`stepCues`), each at its time in the step (ms at ×1, the same `start` the particles use):
@@ -1208,13 +1208,16 @@ speed, pure), `mixer.ts` (`SceneSound`: the gate, scheduling, the cache; `webAud
 - an `Attack` plays the lunge (`attack`, `attack.opponent` for the opponent's or Bob's, `hero.attack` for a hero) and
   the card's attack sound at the step's start; the impact comes with its effect;
 - by the step's kind: Battlegrounds `TurnStart` → `turn.start` (the recruit banner), `CombatStart` → `combat.start`,
-  `Refresh` → `refresh`, `HeroPower` → `hero.power`; Constructed `HeroPower` → `hero.power`,
-  `TurnStart` → `std.turn.end` as the end-turn button turns over (either way; nothing when it does not turn), and our
-  `TurnStart` → `std.turn.start` and `std.mana` with the crystals;
+  `Refresh` → `refresh`, `HeroPower` → `hero.power`; Constructed `HeroPower` → `hero.power`;
+- what the table does (`tableCues`), at the start of the track that draws it: the end-turn button turning over, our
+  crystals, a look gained or lost (taunt, divine shield, stealth, silence, …), a battlecry, a hero's armor, the doors of a
+  weapon and a location, secrets, quests and sigils, the tier badge, the choices' buttons, the end screens;
+- the rope of a Constructed turn, held over the steps it burns through (`Cue.hold`): the mixer keeps it while each next step
+  names it and gives it an end 0.25 s past its step, so a pause or the last step leaves nothing burning;
 - the same sound twice within 40 ms plays once (a row of frozen minions).
 
-A card's sound is looked up in the player's language, then `en`. An event without sounds in the pack (`damage`,
-`upgrade` and the buff today) is skipped.
+A card's sound is looked up in the player's language, then `en`. An event without sounds in the pack (the buff, the
+deathrattle, every new one in an older pack) is skipped. The music of the pack is not played.
 
 **When it plays** (`SoundGate`, `SceneSound.shown`): only a step played right on from the step shown before it
 (`played` and step = previous + 1). A seek, a jump (turn, segment, the list of turns, Home/End), a drag on the timeline
@@ -1225,8 +1228,8 @@ playback rate is its pitch (the speed does not change the pitch). Reduced motion
 
 **Loading**: nothing of the sound is fetched until the volume first goes above 0; then `sounds.json` once, and a
 clip when a step first needs it, the next step's clips ahead of it. Decoded clips are kept (the last 256 used). A
-clip that arrives more than 150 ms after its time is dropped (it would sound out of step); at most 3 of one clip and 16 in all
-sound at once, the oldest fades first, and a limiter closes the mix (docs/sound-fidelity.md, by event).
+clip that arrives more than 150 ms after its time is dropped (it would sound out of step); the client's own limits of the pack (`limits`) keep a clip
+from starting, then at most 3 of one clip and 16 in all sound at once, the oldest fades first, and a limiter closes the mix (docs/sound-fidelity.md, by event).
 Nothing waits for sound: `show` resolves as before and the first paint never waits on it. The AudioContext is made at
 the first `setSound` above 0 (the player calls it from a click or a key: a page's audio needs a gesture) and resumed
 on later calls; while it is suspended no cue is scheduled.

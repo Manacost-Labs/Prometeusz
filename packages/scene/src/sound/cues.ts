@@ -1,8 +1,8 @@
 // Which sounds a step plays and when (docs/scene.md "Sound"): its particle effects' own sounds at their start, the
-// card's voice (play, attack, death), and the board's events no effect stands for (the turn's start, the refresh).
+// card's voice (play, attack, death), the board's events no effect stands for (the turn's start, the refresh) and what
+// the table itself does (`table.ts`).
 // Pure: the scene hands in the step's facts, the mixer plays the cues. What the client plays against what plays here,
 // event by event: docs/sound-fidelity.md.
-import { CN_MS } from '../constructed/choreo.ts';
 import { FINISHER } from '../fx/finishers.ts';
 import { CLIENT, PART, STARS_FSM, VIDEO } from '../timings.ts';
 
@@ -13,16 +13,25 @@ export type CardSoundKind = 'play' | 'attack' | 'death';
 export type Warp = (t: number) => number;
 
 /**
+ * The sound of a state, not of a moment (the rope): it goes on while each next step played right on names it too, and
+ * stops with the first that does not. `loop`: round and round, begun wherever the state is met; `start`: played once,
+ * from here; `on`: one begun before plays on, none begins.
+ */
+export type Hold = 'loop' | 'start' | 'on';
+
+/**
  * A sound to play `at` ms (x1) into its step: an event of sounds.json, or a card's sound. `warp`: the event is drawn
  * faster than the client's effect runs, and its sounds' delays (times of that effect) pass as fast.
  */
 export type Cue =
-  | { readonly at: number; readonly event: string; readonly warp?: Warp }
+  | { readonly at: number; readonly event: string; readonly warp?: Warp; readonly hold?: Hold }
   | { readonly at: number; readonly card: string; readonly kind: CardSoundKind };
 
 /** An effect of the step as the particles have it (`FxEvent`): its key, its object and that object's card. */
 export interface FxCue {
   readonly effect: string;
+  /** The variant of its FSM that plays (`FxEvent.run`). */
+  readonly run?: string | undefined;
   readonly start: number;
   readonly key: string;
   readonly cardId?: string | undefined;
@@ -40,8 +49,8 @@ export interface StepFacts {
   /** The card the step is about, its object's key on the table, and whether it is a hero. */
   readonly actor?: { readonly cardId: string; readonly key: string; readonly hero: boolean };
   readonly fx: readonly FxCue[];
-  /** Constructed: our end-turn button turns over in this step; absent: a turn's start turns it. */
-  readonly flips?: boolean;
+  /** What the table does in the step (`tableCues`). */
+  readonly table?: readonly Cue[];
 }
 
 /** Two cues of one sound closer than this (ms) play once (the frost on a row of minions). */
@@ -58,11 +67,30 @@ const BG_KIND_EVENTS: Readonly<Record<string, readonly string[]>> = {
   CombatStart: ['combat.start'],
   Refresh: ['refresh'],
   HeroPower: ['hero.power'],
-  Upgrade: ['upgrade'],
 };
 const CN_KIND_EVENTS: Readonly<Record<string, readonly string[]>> = {
   HeroPower: ['hero.power'],
 };
+
+/** Effects whose sounds have another name in the pack, or a run of theirs that has (none: it is silent). */
+const EFFECT_EVENTS: Readonly<Record<string, readonly string[]>> = {
+  'frozen:Death': ['frozen.break'],
+  // The motes that fly off as a reborn is lost: the client's Death state has no sound, its Birth has.
+  'reborn:Death': [],
+  'poison.bottle': ['venomous'],
+  'std.mana.spawn': ['std.mana.add'],
+  'std.mana.spawn:temp': ['std.mana.temp.add'],
+  'std.secret.banner.wanderer': ['std.secret.banner.wanderer', 'std.secret.trigger.wanderer'],
+};
+const SECRET_BANNER = 'std.secret.banner.';
+
+/** The events of sounds.json an effect plays. */
+function effectEvents(e: FxCue): readonly string[] {
+  const named = (e.run === undefined ? undefined : EFFECT_EVENTS[`${e.effect}:${e.run}`]) ?? EFFECT_EVENTS[e.effect];
+  if (named) return named;
+  // The secret itself bursts as its banner comes.
+  return e.effect.startsWith(SECRET_BANNER) ? [e.effect, 'std.secret.trigger'] : [e.effect];
+}
 
 /** The client's times (s) of its effects' landings: a summon's dust and its drop sound, the refreshed row's. */
 const SUMMON_LANDS = 0.983;
@@ -101,22 +129,16 @@ function drawnWarp(s: StepFacts, e: FxCue): Warp | undefined {
 
 /** The cues of a step, in time order. */
 export function stepCues(s: StepFacts): Cue[] {
-  const out: Cue[] = [];
+  const out: Cue[] = [...(s.table ?? [])];
   for (const e of s.fx) {
     const warp = drawnWarp(s, e);
-    out.push({ at: e.start, event: e.effect, ...(warp ? { warp } : {}) });
+    for (const event of effectEvents(e)) out.push({ at: e.start, event, ...(warp ? { warp } : {}) });
     if (isDeath(e.effect) && e.cardId) out.push({ at: e.start, card: e.cardId, kind: 'death' });
   }
   for (const event of (s.mode === 'bg' ? BG_KIND_EVENTS : CN_KIND_EVENTS)[s.kind] ?? []) {
     // The refresh is heard once: as its new row comes in when that is drawn as an effect, else by the step's kind.
     if (event === 'refresh' && s.fx.some((e) => e.effect === 'refresh.in')) continue;
     out.push({ at: 0, event, ...(event === 'refresh' ? { warp: REFRESH } : {}) });
-  }
-  if (s.mode === 'cn' && s.kind === 'TurnStart') {
-    // The end-turn button turns over to our turn and away from it (its clips `ENDTURN_YOUR_TURN_sound` and
-    // `ENDTURN_WAITING_sound` both play at their start), as the crystals fill; the alert is our turn's alone.
-    if (s.flips !== false) out.push({ at: CN_MS.turnStart / 2, event: 'std.turn.end' });
-    if (s.side === 'L') out.push({ at: 0, event: 'std.turn.start' }, { at: CN_MS.turnStart / 2, event: 'std.mana' });
   }
   // The hero's throw that ends a combat is its attack (a finisher has its own sounds).
   if (s.kind === 'CombatEnd' && !s.fx.some((e) => e.effect.startsWith(FINISHER))) {
