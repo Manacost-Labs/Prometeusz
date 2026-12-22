@@ -151,8 +151,8 @@ describe.runIf(data !== undefined)('the sparks', () => {
     }
     expect(near(at(0.5))).toEqual([]);
     expect(inst.count(inst.until + 0.01)).toBe(0);
-    // Nothing is born once it is gone.
-    for (const p of inst.parts) if (p) for (let i = 0; i < p.b.n; i++) expect(p.b.born[i]).toBeLessThanOrEqual(ropes.life(0));
+    // Nothing is born once it is gone (an emitter counts its births by the frame).
+    for (const p of inst.parts) if (p) for (let i = 0; i < p.b.n; i++) expect(p.b.born[i]).toBeLessThan(ropes.life(0) + 1 / 50);
   });
 
   it('are the same however the moment was come to', () => {
