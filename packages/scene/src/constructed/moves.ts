@@ -78,14 +78,12 @@ export function socketIn(b: Builder, key: string): void {
   (['tilt', 'rot', 'roll'] as const).forEach((p, i) => { keyed(b, key, p, 0, turn, i + 1, 'tail'); });
 }
 
-/** The large card of a play: in, held, out; its card set at once. Returns when it starts going out. */
-export function shown(b: Builder, at: number): number {
+/** The large card of a play: in, held, out; `whole`: it is there at once, in the place of our own that came for it. Returns when it starts going out. */
+export function shown(b: Builder, at: number, whole = false): number {
   const key = CN_KEYS.played;
   const z = b.after(key);
   if (!z) return at;
-  const a = b.before(key);
-  if (a && a.cardId !== z.cardId) b.add(key, 'cardId', 0, 0, a.cardId, z.cardId, 'step', 'main');
-  b.add(key, 'alpha', at, CN_MS.shownIn, 0, 1, 'linear', 'main');
+  b.add(key, 'alpha', at, whole ? 0 : CN_MS.shownIn, 0, 1, whole ? 'step' : 'linear', 'main');
   b.add(key, 'scale', at, CN_MS.shownIn, z.scale * 0.75, z.scale, 'outQuad', 'main');
   const out = at + CN_MS.shownIn + CN_MS.shownHold;
   b.add(key, 'alpha', out, CN_MS.shownOut, 1, 0, 'linear', 'main');
@@ -120,8 +118,11 @@ function handOut(b: Builder, key: string, from: Obj, to: Obj): number {
  * A play: our card flies from the hand to its place, or (a spell, the opponent's card back) to where the large card
  * shows; the large card holds while the effect lands. Returns the impact and when the played card came to the table: with
  * a target the two part, the card lands and its arrow shows before the impact. `room`: when its row makes room for it.
+ * `crowded`: its place among the ones it kills (`rows.ts`); `cleared`: when the middle is free for the large card.
  */
-export function play(b: Builder, step: CnStep, aimed: boolean): { impact: number; landed: number | null; room?: number } {
+export function play(
+  b: Builder, step: CnStep, aimed: boolean, crowded: ReadonlyMap<string, number> = new Map(), cleared = 0,
+): { impact: number; landed: number | null; room?: number } {
   const { frame } = step;
   const actor = keyOf(frame.actor?.id);
   const from = actor ? b.before(actor) : undefined;
@@ -129,7 +130,7 @@ export function play(b: Builder, step: CnStep, aimed: boolean): { impact: number
   const large = b.after(CN_KEYS.played) !== undefined;
   const std = b.next.board === 'standard';
   if (std && from && from.kind === 'hand' && to && to.kind !== 'hand' && to.kind !== 'secret') {
-    const landed = handOut(b, actor as string, from, to);
+    const landed = handOut(b, actor as string, from, { ...to, x: crowded.get(to.key) ?? to.x });
     return { impact: landed + (aimed ? CN_MS.aim : 0), landed, room: 0 };
   }
   if (from && from.kind === 'hand' && to && to.kind !== 'hand') {
@@ -144,10 +145,20 @@ export function play(b: Builder, step: CnStep, aimed: boolean): { impact: number
   const side = frame.by;
   const gone = from && !to && from.kind === 'hand' ? actor : side === 'O' ? goneBack(b) : null;
   const hidden = std && gone !== null && b.before(gone)?.cardId === '';
+  // When the large card shows: the opponent's as its back is gone, our own as it comes there, both once the middle is free.
+  const shows = Math.max(cleared, hidden ? CN_MS.bigCard : gone ? CN_MS.shownIn : 0);
+  const comes = std && large && gone !== null && !hidden;
   if (gone && hidden) {
     const a = b.before(gone) as Obj;
     b.add(gone, 'lift', 0, CN_MS.hiddenRise, a.lift, a.lift + HIDDEN_LIFT[frame.actor?.type === 'WEAPON' ? 'weapon' : 'card'], 'outQuad', 'main');
     b.add(gone, 'alpha', CN_MS.hiddenOut, 0, a.alpha, 0, 'step', 'main');
+  } else if (gone && comes) {
+    // Our spell comes to where it shows large and is that card from there on: one card, not two half seen.
+    const a = b.before(gone) as Obj;
+    const z = b.after(CN_KEYS.played) as Obj;
+    for (const p of ['x', 'y', 'z', 'lift', 'rot'] as const) b.add(gone, p, shows - CN_MS.shownIn, CN_MS.shownIn, a[p], z[p], 'outQuad', 'main');
+    b.add(gone, 'scale', shows - CN_MS.shownIn, CN_MS.shownIn, a.scale, z.scale * 0.75, 'outQuad', 'main');
+    b.add(gone, 'alpha', shows, 0, a.alpha, 0, 'step', 'main');
   } else if (gone) {
     const a = b.before(gone) as Obj;
     const target: Obj = { ...a, x: PLAYED[0], y: PLAYED[1], z: PLAYED[2], scale: large ? PLAYED_SCALE * 0.75 : a.scale, rot: 0 };
@@ -155,11 +166,15 @@ export function play(b: Builder, step: CnStep, aimed: boolean): { impact: number
     b.add(gone, 'alpha', CN_MS.shownIn, 60, a.alpha, 0, 'linear', 'main');
   }
   if (!large) return { impact: CN_MS.shownIn + CN_MS.power, landed: null };
-  const out = shown(b, hidden ? CN_MS.bigCard : gone ? CN_MS.shownIn : 0);
+  const out = shown(b, shows, comes);
+  // Our secret's place among the others is free by the time it lands there.
+  const room = std && from?.kind === 'hand' && to?.kind === 'secret' ? { room: 0 } : {};
   // A card that stays on the table comes as the large card goes; a spell's effect lands while it is held.
   if (!to || to.kind === 'hand') return { impact: out - CN_MS.shownHold / 3, landed: null };
-  if (!aimed) return { impact: out, landed: out };
-  if (from) return { impact: out + CN_MS.aim, landed: out };
+  if (!aimed) return { impact: out, landed: out, ...room };
+  if (from) return { impact: out + CN_MS.aim, landed: out, ...room };
+  const x = crowded.get(to.key);
+  if (x !== undefined) b.add(to.key, 'x', 0, 0, x, x, 'step', 'main');
   if (to.kind === 'minion' || (std && drops(to))) return { impact: summons(b, out, [to.key], CLIENT.spawn) + CN_MS.aim, landed: out };
   if (to.kind === 'weapon') equip(b, to.key, out);
   else enter(b, to.key, out, PART.appear, 0, 'appear');
@@ -215,6 +230,7 @@ function handIn(b: Builder, o: Obj, from: Obj | null, at: number): number {
 export function draws(b: Builder, at: number, quiet: boolean): number {
   let end = at;
   const fell: Record<CnSide, boolean> = { L: false, O: false };
+  const drawn: Record<CnSide, number> = { L: 0, O: 0 };
   for (const side of ['L', 'O'] as const) fell[side] = deckCount(b.next, side) < deckCount(b.prev, side);
   for (const o of Object.values(b.next.objects)) {
     if (o.kind !== 'hand' || o.key in b.prev.objects || b.has(o.key, 'alpha') || o.key.startsWith('cn:')) continue;
@@ -227,7 +243,9 @@ export function draws(b: Builder, at: number, quiet: boolean): number {
       from = { ...o, x, y, z, scale: deck?.kind === 'deck' ? o.scale * 0.8 : DECK_SCALE, rot: 90, lift: 0 };
     }
     if (!quiet && b.next.board === 'standard') {
-      end = Math.max(end, handIn(b, o, from, at));
+      // Several from one deck come one after another, not as one card that falls apart at the hand.
+      const nth = from && side ? drawn[side]++ : 0;
+      end = Math.max(end, handIn(b, o, from, at + Math.min(nth * CN_MS.drawNext, CN_MS.drawLast)));
       continue;
     }
     if (from) {

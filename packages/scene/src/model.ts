@@ -109,7 +109,10 @@ export interface Obj {
   flash: number;
   /** Death: 0 alive, 1 dissolved. */
   dissolve: number;
-  /** The glow of a summoned minion (`Card_Play_Ally_Spawn_Minion`), 0..1. */
+  /**
+   * The glow of a summoned minion (`Card_Play_Ally_Spawn_Minion`), 0..1. Our rack: how many of its last crystals are still
+   * being born (its counter has them already).
+   */
   summon: number;
   /** The health gem's jump as damage changes its number, 0..1 (recording 881-887, 1060-1068); a new secret's rune, the
    * share left of it (P4t). */
@@ -214,7 +217,9 @@ export type StepProp =
   | 'kind' | 'attack' | 'health' | 'armor' | 'attackTone' | 'healthTone' | 'golden' | 'premium' | 'taunt' | 'reborn'
   | 'poisonous' | 'venomous' | 'windfury' | 'stealth' | 'frozen' | 'deathrattle' | 'used' | 'splatValue' | 'tier'
   | 'cardId' | 'opponent' | 'rank' | 'ours' | 'fighting' | 'maxHealth' | 'immune' | 'silenced' | 'dormant' | 'lifesteal' | 'elusive' | 'enraged' | 'asleep'
-  | 'elite' | 'spellburst' | 'frenzy';
+  | 'elite' | 'spellburst' | 'frenzy'
+  // Constructed alone (`constructed/choreo.ts`): no snapshot of the Battlegrounds has one to change.
+  | 'look';
 export type GlobalProp = 'board' | 'gold' | 'maxGold' | 'tier' | 'place' | 'phase' | 'glow' | 'crater';
 
 export const NUM_PROPS: readonly NumProp[] = [
@@ -222,7 +227,7 @@ export const NUM_PROPS: readonly NumProp[] = [
   'summon', 'hurt', 'outline', 'sheath', 'usedTurn', 'tauntTurn', 'shieldTurn', 'stealthTurn', 'rebornTurn', 'silenceTurn',
   'dormantTurn', 'burstTurn', 'armorTurn', 'tierTurn', 'revealTurn', 'battlecry',
 ];
-export const STEP_PROPS: readonly StepProp[] = [
+export const STEP_PROPS: readonly Exclude<StepProp, 'look'>[] = [
   'kind', 'attack', 'health', 'armor', 'attackTone', 'healthTone', 'golden', 'premium', 'taunt', 'reborn', 'poisonous',
   'venomous', 'windfury', 'stealth', 'frozen', 'deathrattle', 'used', 'splatValue', 'tier', 'cardId', 'opponent',
   'rank', 'ours', 'fighting', 'maxHealth', 'immune', 'silenced', 'dormant', 'lifesteal', 'elusive', 'enraged', 'asleep',

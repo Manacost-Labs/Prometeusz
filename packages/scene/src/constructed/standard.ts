@@ -26,6 +26,7 @@ export const STD_KEYS = {
   endTurn: 'cn:endturn',
   yourTurn: 'cn:yourturn',
   banner: 'cn:banner',
+  marks: 'cn:mx:',
   mark: (id: number): string => `cn:mx:${String(id)}`,
   fatigue: 'cn:fatigue',
   end: 'cn:end',
@@ -130,7 +131,7 @@ export function snapshotStandard(frame: CnFrame, ctx: CnContext, std: StdLook): 
     const play = of(side, 'PLAY');
     const hero = play.filter(c => c.type === 'HERO').at(-1);
     if (hero) heroClass[side] = std.card(hero.cardId)?.cardClass ?? '';
-    if (hero && !lost(side)) put({ ...cardObj(hero, 'hero', z.hero, z.heroScale, cards), tier: 0, immune: hero.immune });
+    if (hero && !lost(side)) put({ ...cardObj(hero, 'hero', z.hero, z.heroScale, cards), tier: 0, immune: hero.immune, look: looked(hero) });
     // A used hero power lies turned over until its side's next turn (the client's flip); its cost on its gem.
     const power = play.filter(c => c.type === 'HERO_POWER').at(-1);
     if (power) {
