@@ -24,8 +24,17 @@ const OWN: Readonly<Record<string, string | null>> = {
   POISONOUS: 'poisonous', VENOMOUS: null,
 };
 
-/** The effect of a trigger, null for one that has none here. */
-export function triggerEffect(keyword: string): string | null {
+/**
+ * A weapon's: the flash of the badge under it (`Card_Play_Weapon_Poisonous_Quick`…). Another keyword of a weapon has a star
+ * too (`std.weapon.trigger`, `Card_Play_Weapon_Trigger_Quick`), but not the badge it bursts at: it is not drawn yet.
+ */
+const WEAPON: Readonly<Record<string, string>> = {
+  POISONOUS: 'std.weapon.poisonous', LIFESTEAL: 'std.weapon.lifesteal', SPELLBURST: 'std.weapon.spellburst',
+};
+
+/** The effect of a trigger of a minion or a weapon, null for one that has none here. */
+export function triggerEffect(keyword: string, weapon = false): string | null {
+  if (weapon) return WEAPON[keyword] ?? null;
   const own = OWN[keyword];
   return own === undefined ? 'trigger' : own;
 }
@@ -33,8 +42,9 @@ export function triggerEffect(keyword: string): string | null {
 /** The effects the triggers of the replay play. */
 export function triggerEffects(replay: Pick<CnReplay, 'steps'>): Set<string> {
   const out = new Set<string>();
+  const weapons = new Set(replay.steps.flatMap(({ frame }) => frame.cards.flatMap((c) => (c.type === 'WEAPON' ? [c.id] : []))));
   for (const { changes } of replay.steps) for (const c of changes) {
-    const effect = c.kind === 'trigger' ? triggerEffect(c.keyword) : null;
+    const effect = c.kind === 'trigger' ? triggerEffect(c.keyword, weapons.has(c.id)) : null;
     if (effect) out.add(effect);
   }
   return out;
@@ -64,11 +74,12 @@ export function triggerPlan(step: CnStep, prev: SceneState, next: SceneState, at
   const plan: Triggers = { at, stars: [], when: new Map(), summon: 0, draw: 0, rest: 0 };
   if (next.board !== 'standard' || step.frame.kind === 'Start' || step.frame.kind === 'Mulligan') return plan;
   const starOf = (c: CnChange): Omit<Star, 'at'> | null => {
-    const effect = c.kind === 'trigger' ? triggerEffect(c.keyword) : null;
-    if (c.kind !== 'trigger' || !effect) return null;
+    if (c.kind !== 'trigger') return null;
     const key = `c${String(c.id)}`;
-    const o: Obj | undefined = prev.objects[key] ?? next.objects[key];
-    return o?.kind === 'minion' || next.objects[key]?.kind === 'minion' ? { key, effect } : null;
+    const is = (kind: Obj['kind']): boolean => prev.objects[key]?.kind === kind || next.objects[key]?.kind === kind;
+    const weapon = is('weapon');
+    const effect = weapon || is('minion') ? triggerEffect(c.keyword, weapon) : null;
+    return effect ? { key, effect } : null;
   };
   const blow = (c: CnChange): string | null => {
     const key = c.kind === 'tag' && (c.tag === 'DAMAGE' || c.tag === 'ARMOR' || c.tag === 'DIVINE_SHIELD') ? `c${String(c.id)}` : null;

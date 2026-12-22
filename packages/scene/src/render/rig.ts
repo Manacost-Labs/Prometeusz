@@ -115,7 +115,7 @@ export function clipFloats(clip: Clip, t: number, set: (path: string, attr: stri
 }
 
 /** A clip's material floats by the uniform that takes them; a colour's by its component. */
-const UNIFORMS: Readonly<Record<string, string>> = { _Color: 'tint', _TintColor: 'tint2', _Intensity: 'inten', _FxIntensity: 'inten', _power: 'pw', _ColorMul: 'mul' };
+const UNIFORMS: Readonly<Record<string, string>> = { _Color: 'tint', _TintColor: 'tint2', _Intensity: 'inten', _FxIntensity: 'inten', _power: 'pw', _ColorMul: 'mul', _Xamount: 'burn' };
 const COMPONENT: Readonly<Record<string, 'x' | 'y' | 'z' | 'w'>> = { r: 'x', g: 'y', b: 'z', a: 'w' };
 
 /** Sets a material's property as a clip animates it; a property our program lacks is left alone. */

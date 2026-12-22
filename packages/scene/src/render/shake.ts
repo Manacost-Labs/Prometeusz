@@ -41,6 +41,8 @@ export const SHAKES: Readonly<Partial<Record<string, Jolt>>> = {
   'hero.death': KNOCK_OUT, 'std.hero.win': KNOCK_OUT,
   // Bob's row freezing: `MainCameraShakerAction` of its Action 3.
   'freeze': { at: 0.683333, time: 1, camera: 0.02, minions: 0 },
+  // The rope burnt to the button: `MainCameraShakerAction` of its Death.
+  'turn.timer.end': { at: 0, time: 0.7, camera: 0.6, minions: 0 },
 };
 
 /** An effect playing in the frame and its own time, s (`FxAt`). */

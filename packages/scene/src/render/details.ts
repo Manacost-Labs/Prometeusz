@@ -150,6 +150,7 @@ export function detailClipFiles(templates: ReadonlySet<TemplateName>): string[] 
     ['taunt', 'spells.taunt'], ['tauntGolden', 'spells.taunt'], ['armor', 'spells.hero.armor'],
     ['reborn', 'spells.reborn|Card_Play_Ally_Reborn/GameObjectContainer'],
     ['dormant', 'spells.std.dormant|Card_Play_Ally_Dormant/GameObjectContainer'], ['minionGolden', 'actors.minion.premium'],
+    ['rope', 'spells.turn.timer|TurnTimer'], ['rope', 'spells.turn.timer|TurnTimer/TurnTimer_Spiral'], ['rope', 'spells.turn.timer|TurnTimer/TurnTimer_Wick'],
   ];
   return [...new Set(of.filter(([t]) => templates.has(t)).map(([, file]) => file))];
 }

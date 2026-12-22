@@ -17,6 +17,8 @@ import { EffectDef, EffectInstance, ParticleWorld, type FxAssets, type MotionOf,
 import { NodeRig, withClipIds, type NodeEffectData, type NodeOp } from './nodes.ts';
 import { EffectMeshes, type MeshAssets, type PoolMatDef } from './meshes.ts';
 import type { StandingFx, TableMoment } from './standing.ts';
+import type { RopeSparks } from './rope.ts';
+import type { RopeMoment } from '../constructed/rope.ts';
 import { renderToTexture, surfaceColor } from './offscreen.ts';
 import { cnClip, cnEffect, CN_MESH_EFFECTS, cnRuns } from './constructed.ts';
 import { HEAL_EFFECTS, healEffect, healOf, healSize, labelHeal } from './heal.ts';
@@ -258,11 +260,16 @@ export class SceneFx {
   /** What loops for as long as it stands on the table; the scene sets it. */
   standing: StandingFx | null = null;
 
+  /** The sparks of the turn's rope; the scene sets it. */
+  rope: RopeSparks | null = null;
+
   /**
    * Draws the effects of `clock` over the board of `state`; none for a still step (null). `lod` at x4. `table`: the moment
-   * of the game for what stands on it (`standing`), null without it.
+   * of the game for what stands on it (`standing`), `rope`: the turn's rope (`rope`), null without them.
    */
-  draw(clock: FxClock | null, state: Pick<SceneState, 'board' | 'objects'>, lod: boolean, table: TableMoment | null = null): void {
+  draw(
+    clock: FxClock | null, state: Pick<SceneState, 'board' | 'objects'>, lod: boolean, table: TableMoment | null = null, rope: RopeMoment | null = null,
+  ): void {
     const { board } = state;
     const t0 = performance.now();
     this.frameNo++;
@@ -288,6 +295,7 @@ export class SceneFx {
       }
     }
     if (table && this.standing) n = this.standing.fill(this.playing, n, state, table);
+    if (this.rope) n = this.rope.fill(this.playing, n, rope);
     this.world.frame(this.playing, n, lod);
     this.drawMeshes(clock && this.steps ? this.at : null, clock ? this.atCount : 0);
     if (this.instances.size > 64 && this.frameNo % 30 === 0) {
@@ -348,6 +356,8 @@ export class SceneFx {
         const m = this.meshesOf(ev);
         if (m) m.group.visible = false;
       }
+      const sparks = this.rope?.ready(k);
+      if (sparks) this.world.reserve(sparks);
     }
   }
 

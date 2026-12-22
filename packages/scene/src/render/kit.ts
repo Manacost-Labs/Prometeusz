@@ -91,6 +91,8 @@ export type TemplateName =
   // What a hero and a weapon of the standard game have at any moment (`constructed/badges.ts`), and a locked secret's doors.
   | 'heroTaunt' | 'heroStealth' | 'heroWindfury'
   | 'weaponDeathrattle' | 'weaponPoison' | 'weaponLifesteal' | 'weaponImmune' | 'secretLocked'
+  // The rope of a turn's end (`TurnTimer`): its wick, its shadow and the coil it rolls out of (`constructed/rope-view.ts`).
+  | 'rope'
   // A Battlegrounds hero's damage splat (`Card_Play_BG_Hero_DamageSplat`); a pack without it draws `splat`.
   | 'heroSplat'
   // P2d actors: Bob's tavern spell with its tier stars and ice, the leaderboard tile, the tier badge, a gold coin, the

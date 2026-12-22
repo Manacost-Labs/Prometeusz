@@ -494,6 +494,12 @@ const RECIPES: Record<Exclude<TemplateName, 'screens'>, (s: SecScene, loaded: Lo
     const [at, c] = [new THREE.Vector3().setFromMatrixPosition(node), new THREE.Vector3().setFromMatrixPosition(center)];
     return { ...t, anchors: { ...t.anchors, pivot: new THREE.Matrix4().setPosition(at.sub(c)) } };
   },
+  // Every renderer of the turn's rope where the prefab has it: its bone stands at the table's root. Its clips switch them.
+  rope: (s, l) => {
+    const a = s.spells['turn.timer'];
+    const list = a ? parts(a, l, { keepRoot: true, all: true }) : [];
+    return a && list.length > 0 ? { parts: list, anchors: {}, rig: { transforms: a.transforms } } : null;
+  },
   coin: (s, l) => (s.actors['gold.coin'] ? { parts: parts(s.actors['gold.coin'], l), anchors: {} } : null),
   // The hero's armor (`Hero_Armor` at its own root: `ArmorSpellBone` of `Card_Play_Bacon_Hero` scaled by the hero root's
   // 1.11), the shield closed as `ArmorShield` ends, and where its number goes (`ArmorText`).
