@@ -233,6 +233,10 @@ DAMAGE`, `Y` before the next step line), and it was alive when the combat starte
 knocked out by the combat end too: from the first frame that shows it dead to the combat end its snapshot holds it as
 it last was alive (`FrameContext.held`), so it takes the hit and explodes as when `f` comes first. A side that did not
 lose by `f`, a ghost dead at the combat's start and a hero that keeps health are never knocked out.
+A hero the combat's end hits and does not knock out loses its armor and health at the blow, as in the game: the file has
+their `V` lines after `f`, so the snapshot of the combat end holds the hero as they leave it (`FrameContext.held`,
+`hurtAt`). It takes the first fall of each from the next step, and nothing when they are more than the combat's damage
+or the file has none (then the number changes with the next step).
 
 Stat colours: attack above the card's base is green, damaged health red (over green), the rest white; the base is
 the golden card's when the card is golden (`cards.json` of the pack).
@@ -683,6 +687,7 @@ of it. Reduced motion has none either; the economy draws no effects and so no sh
 | What | Data (37.2.2) | Ours |
 |---|---|---|
 | A hero knocked out (`hero.death`, `std.hero.win`) | State 3, 0.5 s: `MainCameraShakerAction` 0.3 for 1.0 s, `ShakeMinionsAction` 0.1 within 5 | `render/shake.ts`: a new offset at 60 a second, down evenly to 0 as iTween's `ShakePosition`; the minions' time is not in the pack, taken as the camera's |
+| A finisher | `CameraShaker2Track` of its Timeline (docs/finishers.md) | the same moments, amounts and intervals; down evenly to 0, the data's curve is not in the pack |
 | A blow | `AllyAttack_WorldImpact_AnimEvents*`: `StartShake` at 0.017 s, the minions too for large and mega ones | the strength is the client's code: `IMPACT_SHAKE` (0.1 for 0.5 s) **waits for a recording** |
 | Bob's row freezing | `effect:freeze` Action 3, 0.683 s: 0.02 for 1.0 s | the same |
 | Gold spent and back | `ManaGemUsed`, `ManaGem_Restore` 0.5 s, `ManaGemBirth` (shown from 1.017 s, dropping to 1.55 s) | `render/coins.ts`, between the recording's levels 1 and 0.44; the birth's comets are not drawn |

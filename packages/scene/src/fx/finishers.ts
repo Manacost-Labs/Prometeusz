@@ -10,6 +10,7 @@ import { inPack } from '../pack.ts';
 import type { Clip } from '../screens/clips.ts';
 import type { PoolMatDef } from './meshes.ts';
 import { COMMON_FX } from '../render/commonfx.ts';
+import type { Jolt } from '../render/shake.ts';
 import type { MotionOf } from './world.ts';
 import { STEP, type Motion } from './emit.ts';
 import { NodeRig, type NodeEffectData, type NodeTransform } from './nodes.ts';
@@ -39,6 +40,8 @@ export interface FinisherDoc {
   readonly name: string;
   /** From its start to the damage, s. */
   readonly damageAt: number;
+  /** The camera's shakes of its Timeline (`CameraShaker2Track`). */
+  readonly shakes: readonly Jolt[];
   readonly effect: EffectData & NodeEffectData;
   readonly meshes: readonly PoolMesh[];
   readonly textures: readonly PoolTexture[];
@@ -55,6 +58,8 @@ export interface Finishers {
 const VERSION = 1;
 /** The key of a finisher's effect among the loaded ones. */
 export const FINISHER = 'finisher.';
+/** The track of a Timeline that shakes the camera. */
+const SHAKER = 'CameraShaker2Track';
 
 function isObject(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -112,6 +117,24 @@ export function endings(replay: BgReplay, index: FinisherIndex): { step: number;
   return out;
 }
 
+/**
+ * The camera's shakes among a file's `cues`. The pack leaves their `m_IntensityCurve` out (`…`): evenly down to 0, as
+ * the FSMs' shakes die away.
+ */
+function shakesOf(cues: unknown): Jolt[] {
+  const out: Jolt[] = [];
+  for (const c of Array.isArray(cues) ? cues : []) {
+    if (!isObject(c) || c.track !== SHAKER || typeof c.t !== 'number' || typeof c.duration !== 'number' || !(c.duration > 0)) continue;
+    const template = isObject(c.fields) ? c.fields.template : null;
+    if (!isObject(template) || !isObject(template.m_Amount)) continue;
+    const { x, y, z } = template.m_Amount;
+    if (typeof x !== 'number' || typeof y !== 'number' || typeof z !== 'number') continue;
+    const interval = template.m_interval;
+    out.push({ at: c.t, time: c.duration, camera: [x, y, z], minions: 0, ...(typeof interval === 'number' && interval > 0 && { interval }) });
+  }
+  return out;
+}
+
 /** An effect's file checked for what the runtime relies on. */
 export function readFinisher(name: string, raw: unknown): FinisherDoc {
   if (!isObject(raw) || raw.version !== VERSION || typeof raw.damageAt !== 'number' || !(raw.damageAt >= 0 && raw.damageAt < 30)) {
@@ -122,7 +145,7 @@ export function readFinisher(name: string, raw: unknown): FinisherDoc {
   const clips = new Map<string, Clip>();
   for (const [id, c] of Object.entries(isObject(raw.clips) ? raw.clips : {})) if (isObject(c) && Array.isArray(c.curves)) clips.set(id, c as unknown as Clip);
   return {
-    name, damageAt: raw.damageAt, effect: doc.effects[name] as EffectData & NodeEffectData,
+    name, damageAt: raw.damageAt, shakes: shakesOf(raw.cues), effect: doc.effects[name] as EffectData & NodeEffectData,
     meshes: list(raw.meshes) as PoolMesh[], textures: list(raw.textures) as PoolTexture[], materials: list(raw.materials) as FinisherDoc['materials'], clips,
   };
 }
@@ -153,7 +176,7 @@ export async function loadFinishers(url: string | null, base: string, replay: Bg
   const strikes = new Map<number, Strike>();
   for (const s of steps) {
     const doc = docs.get(s.effect);
-    if (doc) strikes.set(s.step, { effect: FINISHER + s.effect, yaw: yawOf(doc.effect), damageAt: doc.damageAt * 1000, impact: s.impact });
+    if (doc) strikes.set(s.step, { effect: FINISHER + s.effect, yaw: yawOf(doc.effect), damageAt: doc.damageAt * 1000, impact: s.impact, shakes: doc.shakes });
   }
   return strikes.size > 0 ? { docs: [...docs.values()], strikes } : null;
 }
