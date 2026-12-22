@@ -61,8 +61,8 @@ export function screenMaterial(def: MatDef, get: TexGetter, fx: ActorFx): SceneM
     transparent,
     depthWrite: !transparent,
     side: THREE.DoubleSide,
-    // The canvas' alpha stays the table's (as the scene's own blends keep it).
-    ...(transparent ? { blending: THREE.CustomBlending, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor } : {}),
+    // The canvas' alpha stays the table's (as the scene's own blends keep it). An opaque look: `seeThrough`'s note.
+    ...(!transparent ? { blending: THREE.NoBlending } : { blending: THREE.CustomBlending, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor }),
   }) as SceneMaterial;
   mat.userData = { def, family: transparent ? 'alpha' : 'opaque', queue: def.queue > 0 ? def.queue : transparent ? 3000 : 2000 };
   return mat;
