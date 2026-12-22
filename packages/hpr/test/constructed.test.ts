@@ -244,6 +244,8 @@ function replayChanges(prev: CnFrame | undefined, step: CnStep): Map<number, { z
       case 'tag':
       case 'player':
       case 'deck':
+      case 'trigger':
+      case 'rope':
         break;
     }
   }
