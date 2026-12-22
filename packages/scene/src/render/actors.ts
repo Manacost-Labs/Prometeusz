@@ -21,6 +21,8 @@ import { BadgeSwing } from './tier-badge.ts';
 import { played, DETAIL_MS } from './details.ts';
 import { DEITY_FLIP } from '../screens/timings.ts';
 import type { WordsKind } from '../pack.ts';
+import { signatureOf, tauntOf, type SignatureCard } from '../constructed/signature.ts';
+import { withPicture } from '../constructed/signature-recipes.ts';
 import { maskBytes, maskTexture, projected, silhouetteMask, SILHOUETTE_SIZE, type Picture, type Tri } from './silhouette.ts';
 
 export interface ActorContext {
@@ -92,6 +94,11 @@ export interface ActorContext {
    * lie in the picture by the card's type; null while it loads, undefined when the pack has none for it.
    */
   words?: (cardId: string, type: string) => { texture: THREE.Texture; layout: WordsKind } | null | undefined;
+  /**
+   * The signature cards (`constructed/signature.ts`): a card's frame, undefined for one the pack does not list, and its
+   * picture, the dark slot while it loads. Absent: a pack without them, or a replay.
+   */
+  signature?: { of(cardId: string): SignatureCard | undefined; picture(cardId: string): THREE.Texture };
 }
 
 export const DIGIT_EM = 0.5;
@@ -581,6 +588,8 @@ function tierStars(
 /** Card_Play_Ally: portrait, frame (normal or golden), gems with numbers, keyword spells, damage splat. */
 class MinionActor extends Actor {
   private golden: boolean | null = null;
+  /** The signature card it is drawn as, null else. */
+  private signature: SignatureCard | null = null;
   private frameGroup: THREE.Group | null = null;
   private portraits: SceneMaterial[] = [];
   private attack: Num | null = null;
@@ -596,14 +605,14 @@ class MinionActor extends Actor {
   /** The keywords whose coming and going the client animates (`render/changes.ts`). */
   private readonly details: MinionDetails;
   /** The red outline while it attacks (built when first needed, again for the other frame). */
-  private outline: (Outline & { golden: boolean }) | null = null;
+  private outline: (Outline & { golden: boolean; signature: SignatureCard | null }) | null = null;
 
   constructor(ctx: ActorContext) {
     super('minion', ctx);
     this.details = new MinionDetails(this.host());
   }
 
-  private rebuild(golden: boolean): void {
+  private rebuild(golden: boolean, signature: SignatureCard | null): void {
     if (this.frameGroup) {
       this.frameGroup.removeFromParent();
       for (const m of this.mats.splice(0)) m.dispose();
@@ -623,9 +632,15 @@ class MinionActor extends Actor {
     }
     this.glow?.removeFromParent();
     this.glow = null;
-    const name: TemplateName = golden ? 'minionGolden' : 'minion';
-    this.frameGroup = this.build(this.template(name) ? name : 'minion', this.portraits);
-    const anchors = (this.template(name) ?? this.template('minion'))?.anchors ?? {};
+    this.signature = signature;
+    this.details.signature = signature?.play ? tauntOf(signature.play) : null;
+    const name: TemplateName = signature?.play ? `sig:${signature.play}` : golden ? 'minionGolden' : 'minion';
+    const t = this.template(name) ?? this.template('minion');
+    this.frameGroup = new THREE.Group();
+    const parts = t && signature ? withPicture(t.parts, signature, this.ctx.kit.poolTexture) : t?.parts ?? [];
+    this.add(partMeshes(parts, this.ctx, this.fx, this.mats, this.portraits), this.frameGroup);
+    this.body.add(this.frameGroup);
+    const anchors = t?.anchors ?? {};
     // The old frame's numbers leave the scene with it (review M4).
     this.attack?.dispose();
     this.health?.dispose();
@@ -634,6 +649,19 @@ class MinionActor extends Actor {
     this.body.add(this.attack.mesh, this.health.mesh);
     this.jump = new GemJump([...healthGem(this.frameGroup), this.health.mesh], anchors.HealthUberText ?? null);
     this.golden = golden;
+  }
+
+  private picture(cardId: string): void {
+    // A signature's warm-up has a card's id for its frame: its pictures are not asked for.
+    if (this.signature && this.ctx.probe) return;
+    const art = (this.signature && this.ctx.signature?.picture(cardId)) ?? this.ctx.art(cardId);
+    for (const m of this.portraits) setMainTexture(m, art);
+  }
+
+  /** The attacker's outline round a signature frame, of its own prefab. */
+  private signatureOutline(card: SignatureCard | null): Outline | null {
+    const t = card?.play ? this.template(`sig:${card.play}`) : undefined;
+    return t && card?.play ? handOutline(this.body, this.fx, this.owned, this.ctx, t, card.play, 'attack', (plane) => projected(t.parts, plane.matrix), ATTACK_STATE) : null;
   }
 
   /** Bob's offers carry their tier flag over the portrait (`TierShield`, shown by `TECH_LEVEL`). */
@@ -662,9 +690,9 @@ class MinionActor extends Actor {
   }
 
   protected update(o: Obj): void {
-    if (this.golden !== o.golden) this.rebuild(o.golden);
-    const art = this.ctx.art(o.cardId);
-    for (const m of this.portraits) setMainTexture(m, art);
+    const signature = signatureOf(this.ctx, o, 'play');
+    if (this.golden !== o.golden || this.signature !== signature) this.rebuild(o.golden, signature);
+    this.picture(o.cardId);
     this.attack?.set(formatStat(o.attack, this.ctx.lang), TONES[o.attackTone], true);
     this.health?.set(formatStat(o.health, this.ctx.lang), TONES[o.healthTone], true);
     this.jump?.set(o.hurt);
@@ -695,11 +723,11 @@ class MinionActor extends Actor {
       this.owned.push(this.splat);
     }
     this.splat?.set(o.splat, o.splatValue);
-    if (o.outline > 0 && (!this.outline || this.outline.golden !== o.golden)) {
+    if (o.outline > 0 && (!this.outline || this.outline.golden !== o.golden || this.outline.signature !== signature)) {
       this.outline?.mesh.removeFromParent();
-      const made = highlightPlane(this.body, this.fx, this.owned, this.ctx, o.golden)
+      const made = this.signatureOutline(signature) ?? highlightPlane(this.body, this.fx, this.owned, this.ctx, o.golden)
         ?? outlineRing(this.body, this.fx, this.owned, attackHighlight(this.ctx));
-      this.outline = { ...made, golden: o.golden };
+      this.outline = { ...made, golden: o.golden, signature };
     }
     if (this.outline) {
       this.outline.mesh.visible = o.outline > 0.001;
@@ -838,13 +866,13 @@ const HAND_MASK = 128;
 /**
  * The green outline of a hand card as the client draws it: the playable state's material of the card's own prefab
  * (`actor`, `std.hand.*`) on its `Highlight_Card_Plane`, the mask the silhouette of `shape`, made once per template and
- * `key`. A warm-up's probe gets an empty mask. Null without the plane or the state (a pack before P2l) or the shape.
+ * `key`; `state`: another state's. A warm-up's probe gets an empty mask. Null without the plane or the state (a pack before P2l) or the shape.
  */
 export function handOutline(
   body: THREE.Group, fx: ActorFx, owned: { dispose(): void }[], ctx: ActorContext, t: Template, actor: string, key: string,
-  shape: (plane: Part) => readonly Tri[] | Picture | null,
+  shape: (plane: Part) => readonly Tri[] | Picture | null, state = PLAYABLE_STATE,
 ): Outline | null {
-  const mat = stateMaterial(ctx.kit.section, actor, PLAYABLE_STATE);
+  const mat = stateMaterial(ctx.kit.section, actor, state);
   if (!mat || !t.outline) return null;
   const { plane, masks } = t.outline;
   const id = ctx.probe ? 'probe' : key;

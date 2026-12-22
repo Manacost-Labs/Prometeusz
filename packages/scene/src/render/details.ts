@@ -6,6 +6,7 @@ import { ease } from '../easing.ts';
 import { easeOf } from '../fx/nodes.ts';
 import { ARMOR_CLOSED } from '../screens/kit.ts';
 import type { DetailTemplate, Part, Template, TemplateName } from './kit.ts';
+import type { TauntName } from '../constructed/signature.ts';
 
 /**
  * How long each change plays, ms: a track takes its `*Turn` from 0 to 1 in a straight line over it. `on`: the look comes;
@@ -143,6 +144,21 @@ export const DETAIL_CLIPS = {
   armorFlash: 'Armor_Spawn_flash',
   armorWeld: 'Armor_Spawn_weld',
 } as const;
+
+/** The broken pieces of a taunt shield: their clip's name and the node it plays on. */
+export type Shards = { clip: string; node: string } | null;
+
+/**
+ * The pieces of the plain shield and of the signature frames' own (`constructed/signature.ts`). The clip of the usual
+ * signature frame is a Mecanim one on a legacy component: whether the client plays it is not known, its pieces fade
+ * where they are.
+ */
+export const TAUNT_SHARDS: Readonly<Record<'plain' | TauntName, Shards>> = {
+  plain: { clip: DETAIL_CLIPS.shards, node: '/Taunt_Shield_Death2' },
+  'taunt.signature': null,
+  'taunt.signature.25': { clip: 'Taunt_Signature25_Destroyed_Anim', node: '/Taunt_Signature25/Taunt_Signature25_Destroyed_Model' },
+  'taunt.signature.26': { clip: 'Signature26_Taunt_Shield_Destroyed_Anim', node: '/Taunt_Signature26_Shield_Destroyed_Model' },
+};
 
 /** The clip files (`scene/clips/index.json`) of the changes a replay with these templates can show. */
 export function detailClipFiles(templates: ReadonlySet<TemplateName>): string[] {

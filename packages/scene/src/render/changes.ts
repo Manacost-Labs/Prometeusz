@@ -6,11 +6,13 @@ import type { Obj } from '../model.ts';
 import type { Clip } from '../screens/clips.ts';
 import type { Template, TemplateName } from './kit.ts';
 import {
-  ARMOR_END, DETAIL_CLIPS, DETAIL_MS, glintAt, played, shakeAt, shieldBirth, shieldDeath, tauntGleam, tauntGrowth, tauntShards,
+  ARMOR_END, DETAIL_CLIPS, DETAIL_MS, glintAt, played, shakeAt, shieldBirth, shieldDeath, TAUNT_SHARDS, tauntGleam, tauntGrowth, tauntShards,
+  type Shards,
 } from './details.ts';
 import { hasFormula } from './formulas.ts';
 import { shared, type ActorFx } from './materials.ts';
 import { clipFloats, Rig, setFloat } from './rig.ts';
+import type { TauntName } from '../constructed/signature.ts';
 
 /** What an actor lends its changing parts. */
 export interface Host {
@@ -108,10 +110,15 @@ export class Pieces {
 }
 
 export class MinionDetails extends Pieces {
+  /** The taunt of a signature minion's own frame, null for the other minions. */
+  signature: TauntName | null = null;
+
   draw(o: Obj): void {
     this.alpha = o.alpha;
     const low = shared.simple.value > 0.5;
-    this.show(this.version(o, o.elite, 'dragon', 'dragonGolden'), o.elite);
+    // A signature frame has neither the dragon nor the golden one's glints.
+    const elite = o.elite && !this.signature;
+    this.show(this.version(o, elite, 'dragon', 'dragonGolden'), elite);
     this.taunt(o, low);
     this.shield(o);
     const veiled = o.stealth || o.stealthTurn < 1;
@@ -133,26 +140,39 @@ export class MinionDetails extends Pieces {
 
   private taunt(o: Obj, low: boolean): void {
     const turning = o.tauntTurn < 1;
-    const shield = this.version(o, o.taunt, 'taunt', 'tauntGolden');
     const t = played(o.tauntTurn, o.taunt ? DETAIL_MS.taunt.on : DETAIL_MS.taunt.off);
     const size = o.taunt ? (turning ? tauntGrowth(t) : 1) : 0;
-    this.show(shield, size > 0)?.pose(size === 1 ? null : (rig) => { rig.scale('/Taunt_Shield_mesh', size); });
     const gleam = o.taunt && turning && !low ? tauntGleam(t) : null;
     const broken = !o.taunt && turning;
-    const fx = this.show(this.version(o, gleam !== null || broken, 'tauntFx', 'tauntFxGolden'), gleam !== null || broken);
+    const own = this.signature;
+    if (!own) {
+      this.show(this.version(o, o.taunt, 'taunt', 'tauntGolden'), size > 0)?.pose(size === 1 ? null : (rig) => { rig.scale('/Taunt_Shield_mesh', size); });
+      this.tauntFx(o, this.show(this.version(o, gleam !== null || broken, 'tauntFx', 'tauntFxGolden'), gleam !== null || broken), gleam, broken, t, TAUNT_SHARDS.plain);
+      return;
+    }
+    // A signature frame's own shield; a stealthed minion's is another, clear one.
+    for (const name of [`sig:${own}`, `sig:${own}.stealth`] as const) {
+      const on = name.endsWith('.stealth') === o.stealth;
+      this.show(name as TemplateName, on && size > 0)?.pose(size === 1 ? null : (rig) => { rig.scale('_Shield_Mesh', size); });
+      this.tauntFx(o, this.show(`${name}:fx` as TemplateName, on && (gleam !== null || broken)), gleam, broken, t, TAUNT_SHARDS[own]);
+    }
+  }
+
+  /** The gleam over a new shield (`gleam`, its place) or the pieces of a broken one, `t` s into its end. */
+  private tauntFx(o: Obj, fx: Piece | null, gleam: number | null, broken: boolean, t: number, shards: Shards): void {
     if (!fx) return;
     for (const m of fx.group.children) {
-      if (!m.name.endsWith('_Gleam_mesh')) {
+      if (!/_Gleam_mesh$/i.test(m.name)) {
         m.visible = broken;
         continue;
       }
       m.visible = gleam !== null;
-      if (gleam !== null) setFloat(m, '_ScrollX', gleam);
+      if (gleam !== null) setFloat(m, this.signature ? '_ScrollY' : '_ScrollX', gleam);
     }
     if (!broken) return;
     const at = tauntShards(t);
-    const clip = this.host.clip(DETAIL_CLIPS.shards);
-    fx.pose((rig) => { if (clip) rig.play(clip, '/Taunt_Shield_Death2', at.clip); });
+    const clip = shards && this.host.clip(shards.clip);
+    fx.pose((rig) => { if (clip && shards) rig.play(clip, shards.node, at.clip); });
     // The golden shards' program has no opacity: they go with the same fade (допущение).
     for (const m of fx.group.children) see(m);
     fx.opacity(o.alpha * at.fade);
@@ -230,7 +250,7 @@ export class MinionDetails extends Pieces {
   }
 
   private glints(o: Obj, low: boolean): void {
-    const t = o.golden && !low ? glintAt(shared.time.value, o.id) : null;
+    const t = o.golden && !low && !this.signature ? glintAt(shared.time.value, o.id) : null;
     const clip = this.host.clip(DETAIL_CLIPS.glint);
     const p = this.show('glints', t !== null && clip !== undefined);
     if (!p || !clip || t === null) return;

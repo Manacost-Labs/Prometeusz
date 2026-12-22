@@ -22,6 +22,8 @@ import { standingEffects, standingFx } from './constructed/standing.ts';
 import { gemOf, gemPicture, handCost } from './constructed/cost-gem.ts';
 import { HandHover, handPose, hoverableHand } from './constructed/hover.ts';
 import { cardPreview, drawnPreview } from './constructed/preview.ts';
+import { SIGNATURE, signatureOf } from './constructed/signature.ts';
+import { loadSignatures, signatureClips, signatureKit, signaturePictures, signatureProbes } from './constructed/signature-scene.ts';
 import { LOOK_MAX } from './looks.ts';
 import type { Obj, SceneState } from './model.ts';
 import { artUrl, CARD_IMAGE_BASE, inPack, isRenderUrl, PackError, readPack, RENDER_TEXTURE_WIDTH, renderUrls, reprints, wordsUrl, type Lang, type PackInfo } from './pack.ts';
@@ -464,6 +466,8 @@ export interface TextureLook {
   asArt?: (o: Obj) => boolean;
   /** The words picture such a card shows its name and text with (P2w), null without one. */
   words?: (o: Obj) => string | null;
+  /** The picture of a signature card, drawn in place of its render and its art; null for another card. */
+  signature?: (o: Obj) => string | null;
 }
 
 /** Texture URLs the objects of a scene need: portraits and renders from the pack (renders it lacks from the CDN). */
@@ -479,6 +483,13 @@ export function textureUrls(state: SceneState, pack: TexturePack, goldenOf: (id:
     // The Duos partner's hero in the end screen's frame.
     if (o.kind === 'screen' && o.look) art(o.look);
     if (!o.cardId || !validCardId(o.cardId) || o.kind === 'secret') continue;
+    const signature = look?.signature?.(o);
+    if (signature) {
+      out.add(signature);
+      const words = look?.words?.(o);
+      if (words) out.add(words);
+      continue;
+    }
     if ((o.kind === 'hand' || o.kind === 'choice' || (o.kind === 'spell' && look?.spellArt !== true)) && look?.asArt?.(o) !== true) {
       const first = renderUrls(pack, o.golden ? goldenOf(o.cardId) : o.cardId, lang, o.premium)[0];
       if (first) out.add(first);
@@ -914,11 +925,20 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
       emit('missing-art', `particles: ${e instanceof Error ? e.message : String(e)}`);
       return null;
     });
+  // The signature cards of the replay: nothing is asked for without one.
+  const signatureLoad = stdWanted && isConstructed(o.replay)
+    ? loadSignatures(o.pack.manifest, pack.base, o.replay, (url) => fetchJson<unknown>(url)).catch((e: unknown) => {
+      if (!released) emit('missing-art', `signature: ${e instanceof Error ? e.message : String(e)}`);
+      return null;
+    }) : null;
+  let signatures: Awaited<ReturnType<typeof loadSignatures>> = null;
   let cards: CardsJson;
   let kit: Awaited<ReturnType<SceneDeps['kit']>>;
   let digits: Digits;
   try {
     [cards, kit, digits] = await Promise.all([resolveCards(o.cards, pack), kitLoad, loadDigits(pack, loader, o.lang)]);
+    signatures = signatureLoad && await signatureLoad;
+    if (signatures) await signatureKit(kit, signatures);
   } catch (e) {
     released = true;
     decoded?.dispose();
@@ -930,7 +950,9 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
   let types: Map<string, string> | undefined;
   const typeOf = (id: string): string => (types ??= cardTypes(o.replay)).get(id) ?? '';
   // Drawn on P2l's table when the kit has it (a scene section without it keeps P4r's stand-ins).
-  const std = stdWanted && kit.templates['std:board'] ? stdWanted : undefined;
+  const drawnStd = stdWanted && kit.templates['std:board'] ? stdWanted : undefined;
+  const listed = signatures?.book;
+  const std = drawnStd && listed ? { ...drawnStd, signature: (id: string): boolean => listed.of(id) !== undefined } : drawnStd;
   const stdText: StandardText = std && typeof o.standardText === 'object' && o.standardText !== null ? o.standardText : {};
   const cardImageBase = o.cardImageBase ?? CARD_IMAGE_BASE;
   const artFile = (id: string): string | null => constructedArt(standard, id);
@@ -1042,7 +1064,8 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
   if (std) {
     // Such a card's art and words come ahead, instead of its render.
     look.asArt = (ob) => (ob.kind === 'hand' || ob.kind === 'choice') && readLook(ob.look).cardClass !== '' && faceless(ob.cardId, ob.premium);
-    look.words = (ob) => (look.asArt?.(ob) === true && pack.words?.layout[o.lang]?.[readLook(ob.look).type] ? cardWordsOf(ob.cardId) : null);
+    look.signature = (ob) => signatureOf(ctx, ob, ob.kind === 'hand' || ob.kind === 'choice' ? 'hand' : 'play')?.url ?? null;
+    look.words = (ob) => ((look.asArt?.(ob) === true || (ob.premium === SIGNATURE && look.signature?.(ob) && (ob.kind === 'hand' || ob.kind === 'choice'))) && pack.words?.layout[o.lang]?.[readLook(ob.look).type] ? cardWordsOf(ob.cardId) : null);
   }
 
   // The card back, made once (the pack's `card.back` image when P2l has it).
@@ -1112,6 +1135,11 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
         return null;
       },
     }),
+    ...(std && listed && {
+      signature: signaturePictures(listed, cache, {
+        dark: () => cardTextures.art(''), without: (id) => cardTextures.art(id), arrived: () => { if (!released) redraw(); },
+      }),
+    }),
     text: (key) => text(key, null),
     lazy: (group) => ({
       ...ctx,
@@ -1137,6 +1165,7 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
     const instances = stdClipInstances(o.replay);
     Promise.resolve()
       .then(() => loadInstanceClips(o.pack.manifest, pack.base, instances, stdClips, (url) => fetchJson<unknown>(url)))
+      .then(() => signatures && signatureClips(o.pack.manifest, pack.base, signatures, detailClips, (url) => fetchJson<unknown>(url)))
       .then(() => { if (!released) redraw(); })
       .catch((e: unknown) => { if (!released) emit('missing-art', `clips: ${e instanceof Error ? e.message : String(e)}`); });
   }
@@ -1227,7 +1256,8 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
     // The view registered the board earlier. Ask for its pictures while the particles come.
     if (steps.count > 0) void fixed.load(keysOf([boardGroup(steps.snapshot(0).board)]));
     // On P2l's table its own actors are warmed up, with the minions and the screens of a Discover.
-    const warmProbes = std ? [...probes().filter((p) => p.kind === 'minion' || p.kind === 'screen'), ...stdProbes(isConstructed(o.replay) && hasCorpses(o.replay))] : probes(!isConstructed(o.replay) && drawnPrices(o.replay).length > 0);
+    const warmProbes = std ? [...probes().filter((p) => p.kind === 'minion' || p.kind === 'screen'), ...stdProbes(isConstructed(o.replay) && hasCorpses(o.replay)),
+      ...(signatures ? signatureProbes(signatures, std) : [])] : probes(!isConstructed(o.replay) && drawnPrices(o.replay).length > 0);
     // The first step's own actors: its card art and word pictures are asked for now, not in its first frame.
     if (steps.count > 0) for (const ob of Object.values(steps.snapshot(0).objects)) view.prepare?.(ob);
     // The probes name the remaining textures. Still frames only need the real actors.
@@ -1502,7 +1532,7 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
   };
   /** The object's card is one the scene draws under the cursor: a hero's, or on P2l's table one without a render. */
   const drawsCard = (ob: Pick<Obj, 'kind' | 'cardId' | 'premium'>): boolean => (constructed
-    ? std !== undefined && drawnPreview(ob, std.card(ob.cardId)) && faceless(ob.cardId, ob.premium)
+    ? std !== undefined && drawnPreview(ob, std.card(ob.cardId)) && (faceless(ob.cardId, ob.premium) || signatureOf(ctx, ob, 'hand') !== null)
     : !!kit.screens?.hero && hasHeroCard(ob));
   const placeCard = (ob: Obj, into?: Obj): Obj => (std ? cardPreview(ob, std.card(ob.cardId), into) : previewObject(ob, into));
   const heroCard = (now: number): Obj | null => {

@@ -1,5 +1,7 @@
 import { pointedAt, type FrameBox } from '../hit.ts';
 import type { Obj, SceneState } from '../model.ts';
+import { SIGNATURE } from './signature.ts';
+import { TEXT_DELAY, TEXT_OFF } from './signature-text.ts';
 
 const DURATION = 140;
 type Point = { x: number; y: number };
@@ -23,6 +25,9 @@ export class HandHover {
   private key: string | null = null;
   private amount = 0;
   private last = 0;
+  /** When the pointer came to the card, and whether it is on it. */
+  private since = 0;
+  private over = false;
 
   update(state: SceneState, box: FrameBox, now: number, reduced: boolean, enabled: boolean): void {
     if (!enabled || state.phase === 'End') {
@@ -42,8 +47,11 @@ export class HandHover {
     if (wanted && wanted.key !== this.key) {
       this.key = wanted.key;
       this.amount = 0;
+      this.over = false;
       this.last = now;
     }
+    if (wanted && !this.over) this.since = now;
+    this.over = wanted !== null;
     const card = this.key ? state.objects[this.key] : undefined;
     const delta = Math.min(1, (now - this.last) / DURATION);
     this.last = now;
@@ -57,5 +65,9 @@ export class HandHover {
     const f = this.amount * this.amount * (3 - 2 * this.amount);
     this.pose = handPose(card, f);
     this.moving = this.amount !== Number(wanted !== null);
+    if (card.premium !== SIGNATURE) return;
+    // Its text comes with the pointer at once and goes `TEXT_DELAY` after, or at once with the pointer. Without motion it stays.
+    this.pose.text = !wanted ? TEXT_OFF.whole : reduced ? 0 : now - this.since - TEXT_DELAY;
+    this.moving ||= wanted !== null && !reduced && this.pose.text < TEXT_OFF.whole;
   }
 }

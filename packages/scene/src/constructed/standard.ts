@@ -21,6 +21,7 @@ import { manaOf } from './mana.ts';
 import { spellEffect, spellProbes } from './play-effects.ts';
 import { templatesOf } from '../render/needs.ts';
 import { SIGIL_SPAWN } from './sigil.ts';
+import { SIGNATURE } from './signature.ts';
 
 /** Keys of the standard table's objects that are no card of the file. */
 export const STD_KEYS = {
@@ -117,6 +118,8 @@ export function snapshotStandard(frame: CnFrame, ctx: CnContext, std: StdLook): 
   const { cards } = ctx;
   const objects: Record<string, Obj> = {};
   const put = (o: Obj): void => {
+    // A signature card the pack does not list is golden, as in the client.
+    if (o.premium === SIGNATURE && std.signature && !std.signature(o.cardId)) o.premium = 1;
     objects[o.key] = o;
   };
   const live = frame.cards.filter(c => !c.dying);
