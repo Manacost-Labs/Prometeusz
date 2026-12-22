@@ -9,6 +9,7 @@ import {
 import type { Obj, SceneState } from '../model.ts';
 import { DISCOVER, discoverAt, HIDE_AT, unproject } from '../screens/layout.ts';
 import { KEYS } from '../screens/objects.ts';
+import { DEITY_FLIP } from '../screens/timings.ts';
 import { blank, cardObj } from '../snapshot.ts';
 import { cardScale, STD, STD_BANNER, STD_CARD_W, STD_MULLIGAN_SCALE, STD_TURN_SCALE, stdHandPlace, stdMulligan, stdOppHand, stdSecret } from './layout.ts';
 import { corpsesObj } from './corpses.ts';
@@ -134,11 +135,12 @@ export function snapshotStandard(frame: CnFrame, ctx: CnContext, std: StdLook): 
     const hero = play.filter(c => c.type === 'HERO').at(-1);
     if (hero) heroClass[side] = std.card(hero.cardId)?.cardClass ?? '';
     if (hero && !lost(side)) put({ ...cardObj(hero, 'hero', z.hero, z.heroScale, cards), tier: 0, immune: hero.immune, look: looked(hero) });
-    // A used hero power lies turned over until its side's next turn (the client's flip); its cost on its gem.
+    // A used hero power lies turned over until its side's next turn, as high as the client's flip (`HeroPower_Used`)
+    // leaves it: at its place the back of a golden one is under the table. Its cost on its gem.
     const power = play.filter(c => c.type === 'HERO_POWER').at(-1);
     if (power) {
       const used = ctx.powerUsed[side];
-      put({ ...cardObj(power, 'heroPower', z.power, 1, cards), used, roll: used ? 180 : 0, look: looked(power) });
+      put({ ...cardObj(power, 'heroPower', z.power, 1, cards), used, roll: used ? 180 : 0, lift: used ? DEITY_FLIP.lift : 0, look: looked(power) });
     }
     // The weapon in its socket, sheathed outside its side's turn (the client's doors).
     const weapon = play.filter(c => c.type === 'WEAPON').at(-1);

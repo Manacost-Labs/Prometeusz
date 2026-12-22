@@ -54,14 +54,11 @@ export function fly(b: Builder, key: string, from: Obj, at: number, dur: number,
 
 /**
  * A hero power used or ready again: it jumps and turns over by the client's `HeroPower_Used` and `HeroPower_Restore`
- * (`DEITY_FLIP`, the same clips). At rest ours lies at its place, not at the clips' 0.145 over it: eased out on the way.
+ * (`DEITY_FLIP`, the same clips), from its rest to its rest: a used one lies `DEITY_FLIP.lift` over its place.
  */
 export function flip(b: Builder, key: string, at: number): void {
-  const used = (b.after(key) as Obj).used;
-  const rows = used ? DEITY_FLIP.used : DEITY_FLIP.restore;
-  const length = rows[rows.length - 1]?.[0] ?? 0;
-  const keys = rows.map(([t, x, y, z, up]) => [t, x, y, z, up - DEITY_FLIP.lift * (used ? t / length : 1 - t / length)]);
-  (['tilt', 'rot', 'roll', 'lift'] as const).forEach((p, i) => { keyed(b, key, p, at, keys, i + 1, 'tail'); });
+  const rows = (b.after(key) as Obj).used ? DEITY_FLIP.used : DEITY_FLIP.restore;
+  (['tilt', 'rot', 'roll', 'lift'] as const).forEach((p, i) => { keyed(b, key, p, at, rows, i + 1, 'tail'); });
 }
 
 /**
