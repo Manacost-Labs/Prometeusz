@@ -20,7 +20,7 @@ from __future__ import annotations
 
 import ntpath
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from hp_assets.art import asset_guid
 from hp_assets.scene import fsm as fsm_source
@@ -216,6 +216,19 @@ class SoundReader:
         return Sound(clips, weights, volume=source_volume * (low_v + high_v) / 2,
                      pitch=(source_pitch * low_p, source_pitch * high_p), source=self.unity.label(game_object))
 
+    def state_delays(self, game_object) -> dict[int, float]:
+        """The GameObjects whose sound a SpellState on `game_object` plays late: path id -> seconds after the state
+        begins (the crowd's cheer comes 0.1 s after a hard hit)."""
+        result = {}
+        for component in self.components(game_object):
+            if component.type.name != "MonoBehaviour" or self.unity.script_class(component) != "SpellState":
+                continue
+            for item in self.unity.tree(component).get("m_AudioSources") or []:
+                owner = self.game_object(self.unity.deref(component, item.get("m_AudioSource")))
+                if owner is not None:
+                    result[owner.path_id] = _float(item.get("m_StartDelaySec"), 0.0)
+        return result
+
     def hierarchy_sounds(self, game_object, node: str | None = None) -> list[Sound]:
         """Every SoundDef with a clip in a prefab's hierarchy (a card's sound spell plays them together: the voice
         and its underlay); `node` keeps only the GameObjects of that name (or of that end of a
@@ -223,7 +236,8 @@ class SoundReader:
         key = (game_object.assets_file.name, game_object.path_id)
         if node is None and key in self._defs:
             return self._defs[key]
-        found: list[Sound] = []
+        sounds: list[tuple[int, Sound]] = []
+        delays: dict[int, float] = {}
         stack, seen = [(game_object, "")], set()
         while stack:
             current, parent = stack.pop(0)
@@ -231,11 +245,14 @@ class SoundReader:
                 continue
             seen.add(current.path_id)
             path = f"{parent}/{self.unity.name_of(current)}"
+            delays |= self.state_delays(current)
             if node is None or path.endswith(f"/{node}"):
                 sound = self.sound_def(current)
                 if sound is not None:
-                    found.append(sound)
+                    sounds.append((current.path_id, sound))
             stack.extend((child, path) for child in self.children(current))
+        found = [replace(sound, delay=sound.delay + delays[owner]) if delays.get(owner) else sound
+                 for owner, sound in sounds]
         if node is None:
             self._defs[key] = found
         return found

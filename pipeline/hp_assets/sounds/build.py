@@ -191,6 +191,15 @@ def wanted_cards(root: Path, manifest: dict, which: str, sets: list[str]) -> set
     return cards
 
 
+def kept_clips(root: Path, manifest: dict) -> dict[str, dict]:
+    """The clips the pack already has, in this encoding: `{id: entry}`."""
+    path = root / ((manifest.get("sounds") or {}).get("file") or sound_source.INDEX_FILE)
+    if not path.is_file():
+        return {}
+    index = json.loads(path.read_text(encoding="utf-8"))
+    return index.get("clips", {}) if index.get("encoding") == sound_source.ENCODING else {}
+
+
 def build_sounds(client, root: Path, cache: Path, which: str = "bg", spec: dict | None = None, log=print,
                  guard=hs.no_guard, unity=None) -> dict:
     """Writes `sounds/` and `sounds.json` into the pack in `root`; returns the manifest's `sounds` section."""
@@ -259,7 +268,7 @@ def build_sounds(client, root: Path, cache: Path, which: str = "bg", spec: dict 
         return next(iter(samples.values()))
 
     log(f"  encoding {len(store.refs)} clips")
-    failed = set(store.write(root, decode, log, guard))
+    failed = set(store.write(root, decode, log, guard, kept_clips(root, manifest)))
     limits = [{"limit": limit, "clips": {store(clip): round(share, 3) for clip, share in group}}
               for limit, group in reader.playback_limits(list(store.refs.values()))]
     index = sound_source.index_json(events, cards_json, store.entries, failed, limits)

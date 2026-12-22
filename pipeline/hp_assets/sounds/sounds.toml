@@ -370,6 +370,62 @@ node = "Placement_1st/Audio/Sound2"
 scene = "actors.place.screen"
 node = "Placement_Win/Audio/Sound2"
 
+# The rope at the end of a turn (spells."turn.timer"). Its FSM plays them at volumes the game mode's code sets
+# (TurnTimerGameModeSettings): the rolling out 1, the fuse 0.4, the explosion 1 and the stinger; Battlegrounds 0.3 and
+# 0.05, neither explosion nor stinger, but a tick each second of the last 20 and another at 0.
+[[events."turn.timer.start"]]
+bundle = "essential_base_global-prefab-0.unity3d"
+prefab = "turn_timer_end_turn_button_opens"
+
+[[events."turn.timer.start"]]
+bundle = "essential_base_global-prefab-0.unity3d"
+prefab = "turn_timer_fuse_unravels"
+
+[[events."turn.timer.start.bg"]]
+bundle = "essential_base_global-prefab-0.unity3d"
+prefab = "turn_timer_end_turn_button_opens"
+volume = 0.3
+
+[[events."turn.timer.start.bg"]]
+bundle = "essential_base_global-prefab-0.unity3d"
+prefab = "turn_timer_fuse_unravels"
+volume = 0.3
+
+[[events."turn.timer.fuse.loop"]]
+bundle = "essential_base_global-prefab-0.unity3d"
+prefab = "TurnTimer"
+node = "Fuse sound loop"
+volume = 0.4
+
+[[events."turn.timer.fuse.loop.bg"]]
+bundle = "essential_base_global-prefab-0.unity3d"
+prefab = "TurnTimer"
+node = "Fuse sound loop"
+volume = 0.05
+
+[[events."turn.timer.stinger"]]
+bundle = "essential_base_global-prefab-0.unity3d"
+prefab = "TurnTimer"
+node = "Fuse Timer Music Stinger"
+
+[[events."turn.timer.end"]]
+bundle = "essential_base_global-prefab-0.unity3d"
+prefab = "turn_timer_end_turn_button_explodes"
+
+[[events."turn.timer.end"]]
+bundle = "essential_base_global-prefab-0.unity3d"
+prefab = "turn_timer_end_turn_button_flips_over"
+
+[[events."turn.timer.tick.bg"]]
+bundle = "essential_base_global-prefab-0.unity3d"
+prefab = "TurnTimer"
+node = "Fuse Timer Tick Sound"
+
+[[events."turn.timer.tick.last.bg"]]
+bundle = "essential_base_global-prefab-0.unity3d"
+prefab = "TurnTimer"
+node = "Fuse Timer Final Tick Sound"
+
 # Music by MusicConfig's playlists: one sound of any track; `<key>.ambience` its background.
 [playlists]
 "music.tavern" = 236

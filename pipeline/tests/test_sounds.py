@@ -227,6 +227,40 @@ def test_the_clients_limits_and_playlists():
     assert reader.playlist(1) == {}
 
 
+def test_a_sound_waits_for_its_place_in_the_spell_s_state():
+    """The crowd cheers 0.1 s after the hit: the SpellState's delay of its AudioSource."""
+    trees = {"state": {"m_AudioSources": [{"m_AudioSource": "crowd", "m_StartDelaySec": 0.1},
+                                          {"m_AudioSource": "hit", "m_StartDelaySec": 0.0}]}}
+    unity = SimpleNamespace(script_class=lambda obj: "SpellState", tree=lambda obj: trees[obj.name],
+                            deref=lambda owner, pointer: nodes[pointer], name_of=lambda obj: obj.name)
+    nodes = {name: SimpleNamespace(name=name, path_id=i, assets_file=SimpleNamespace(name="f"),
+                                   type=SimpleNamespace(name="GameObject"))
+             for i, name in enumerate(("root", "crowd", "hit"))}
+    state = SimpleNamespace(name="state", type=SimpleNamespace(name="MonoBehaviour"))
+    reader = SoundReader.__new__(SoundReader)
+    reader.unity, reader._defs = unity, {}
+    reader.components = lambda obj: [state] if obj.name == "root" else []
+    reader.children = lambda obj: [nodes["crowd"], nodes["hit"]] if obj.name == "root" else []
+    reader.sound_def = lambda obj: None if obj.name == "root" else Sound([clip(obj.name)], [1.0], 1.0)
+    heard = [(s.clips[0].name, s.delay) for s in reader.hierarchy_sounds(nodes["root"])]
+    assert heard == [("crowd", 0.1), ("hit", 0.0)]
+
+
+def test_a_rebuild_leaves_the_clips_the_pack_has(tmp_path):
+    def build(kept):
+        store = sound_source.ClipStore()
+        key = store(clip("a"))
+        store.write(tmp_path, lambda c: calls.append(c.name) or tone(), kept=kept)
+        return key, store.entries
+
+    calls: list[str] = []
+    key, first = build(None)
+    assert build(first) == (key, first) and calls == ["a"]
+    (tmp_path / first[key]["file"]).write_bytes(b"damaged")
+    build(first)
+    assert calls == ["a", "a"]
+
+
 def test_the_cards_with_voices(tmp_path):
     (tmp_path / "cards.json").write_text('{"BG_1": {}}', encoding="utf-8")
     (tmp_path / "standard.json").write_text('{"C_1": {"set": "CORE"}, "W_1": {"set": "NAXX"}}', encoding="utf-8")

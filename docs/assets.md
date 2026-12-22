@@ -1475,7 +1475,12 @@ banner, Confirm, armor and health numbers).
   prefab carries (one class's, Warlock in 37.2); swap it in every material of the actor for the card's class
   texture, as `retexture` does. The lists hold the textures by reference (`<name>.tif:<guid>`): each is found by
   its bundle container's GUID, as a portrait is (37.2: `Card_Inhand_Minion_DK.tif` is the object
-  `Card_Inhand_Minion_DeathKnight`). Which dual-class frame (`dualClass`) a two-class card wears is code, not read.
+  `Card_Inhand_Minion_DeathKnight`). A card of exactly two
+  classes wears both of its `dualClass` pictures: the client takes the bits of the tag MULTIPLE_CLASSES from the lowest,
+  that is by `TAG_CLASS` (Death Knight, Druid, Hunter, Mage, Paladin, Priest, Rogue, Shaman, Warlock, Warrior, Demon
+  Hunter); the first is `_MainTex`, the left half, the second `_SecondTex`. `classes` of `standard/cards.json` is in
+  that order; the tag CLASS (`cardClass`) is not asked once there are two. HearthstoneJSON's renders show some pairs the
+  other way round (Voodoo Totem, Bitter End), they do not follow this client's code.
 - **`rarityGems`**: `{COMMON, RARE, EPIC, LEGENDARY: material id}` for the rarity gem (`Actor.m_rarityGemMesh`):
   the four share the atlas `GenFX_RarityGems` and pick its cell by their `_MainTex` offset (0,0 / 0.5,0 / 0,0.5 /
   0.5,0.5; shader `Hero/Diffuse/DiffuseAlphaMaskScroller`); a
@@ -1587,8 +1592,19 @@ verify checks the section when it is there: sounds.json's sha256, every clip ins
 sha256 and a source, every clip a sound names listed, and `count`. A clip UnityPy cannot decode is left out (its
 sound keeps its other clips or goes).
 
-Build 37.2.2.260747 (`--cards bg`): 6044 clips, 78.7 MB (about 3.9 h of audio), 66 events, the voices of 2799 of the
-6214 cards of cards.json in each of `en` and `ru` (the others have no CardDef sounds: tokens, heroes, spells, skins).
+A clip the pack already has (same source and encoding, sha256 as listed) keeps its file: a new encoding of the same
+clip has other bytes. The scenario's own clips of a `ScenarioSpecificSoundDef` are not read, the default ones are: the
+crowd's cheer 0.1 s after a middle, large and mega hit (a SpellState's delay is part of `delay`).
+
+Events of sounds.toml by place: hits `hero.hit.*`, `hero.armor.*`, `divine.shield.*`, `taunt.break`, `frozen.break`;
+Standard `std.mana.*`, `std.secret.*`, `std.location.*`, `std.sigil.*`, `std.victory.*`, `std.defeat.*`, `std.weapon.*`;
+Battlegrounds `hero.choice.*`, `place.*`, `tavern.upgrade`; buttons `button.*`; the rope `turn.timer.start`,
+`.fuse.loop`, `.stinger`, `.end`, and with `.bg` at Battlegrounds' volumes (`.start`, `.fuse.loop`, `.tick`,
+`.tick.last`). Not in the client (empty SoundDefs): `Placement_1st` and `Placement_Win` Sound1 and Sound3,
+`Placement_Lost` Sound1; the corpses' hit is `NullSilence`.
+
+Build 37.2.2.260747 (`--cards standard`): 12002 clips, 168.8 MB, 183 events, the voices of 4083 of 8174 cards in each of
+`en` and `ru`; `bg` alone 6056 clips, about 79 MB; `all` would add about 460 MB.
 
 ## Building and rebuilding after a patch
 

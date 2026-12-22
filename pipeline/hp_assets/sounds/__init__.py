@@ -155,13 +155,20 @@ class ClipStore:
         return key
 
     def write(self, root: Path, decode: Callable[[object], bytes], log: Callable[[str], None] = print,
-              guard: Callable[..., None] = lambda force=False: None) -> list[str]:
-        """Encodes every clip into `root/sounds/`; returns the clips that could not be decoded (left out)."""
+              guard: Callable[..., None] = lambda force=False: None, kept: dict[str, dict] | None = None) -> list[str]:
+        """Encodes every clip into `root/sounds/`; returns the clips that could not be decoded (left out). `kept`:
+        the entries of the pack's own sounds.json, whose files stay as they are (a pack is of one client build, and
+        a new encoding of the same clip has other bytes: the Ogg stream's serial number is random)."""
         failed = []
         for index, (key, clip) in enumerate(sorted(self.refs.items())):
             if index % 50 == 0:
                 guard()
             relative = f"{FOLDER}/{key}.ogg"
+            entry = (kept or {}).get(key)
+            if entry and entry.get("source") == clip.source and (root / relative).is_file() \
+                    and sha256_hex((root / relative).read_bytes()) == entry.get("sha256"):
+                self.entries[key] = entry
+                continue
             try:
                 data, seconds = encode(decode(clip))
             except Exception as error:  # an FMOD bank UnityPy cannot read: the sound plays without it
