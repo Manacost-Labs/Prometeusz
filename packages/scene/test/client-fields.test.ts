@@ -7,6 +7,9 @@ import { corpseRuns, corpsesKey, CORPSES_ANIMATOR, CORPSES_AT, CORPSES_CLIPS, CO
 import { stdClipInstances } from '../src/constructed/actors.ts';
 import { stdLook, stdProbes } from '../src/constructed/standard.ts';
 import { ConstructedScenes } from '../src/constructed/steps.ts';
+import { cnFxEvents, cnNeededEffects } from '../src/constructed/fx.ts';
+import { CN_MS } from '../src/constructed/times.ts';
+import { STAR_ROOT, TRIGGER_MS } from '../src/constructed/triggers.ts';
 import type { Obj } from '../src/model.ts';
 import { commonFloat, commonMesh } from '../src/render/common-mesh.ts';
 import type { SecScene } from '../src/render/section.ts';
@@ -112,5 +115,85 @@ describe('the corpse counter', () => {
     }
     const file = packFile('clips/boards.standard_BoardStandardGame_CorpseCounter_Friendly_FX_Root.json') as { clips: Record<string, { name: string; length: number }> };
     expect(Object.values(file.clips).map((c) => [c.name, c.length * 1000]).sort()).toEqual([[CORPSES_CLIPS.down, CORPSES_MS], [CORPSES_CLIPS.up, CORPSES_MS]]);
+  });
+});
+
+describe('a card that triggers', () => {
+  const setup = ['S MAIN_READY', 'T 1 L 0', 'S MAIN_READY'];
+  const bolt = ['B', 'E 14 L GRAVEYARD 0 CORE_CS2_029 SPELL COST=4', 'P 14 30'];
+  /** The spell's step with the lines after the play in it, and without its triggers. */
+  const cast = (...lines: string[]) => {
+    const of = (list: string[]) => {
+      const s = scenes(game(...setup, ...bolt, ...list, 'T 2 O 30', 'S MAIN_READY', 'R WON'));
+      const i = s.replay.steps.findIndex((x) => x.frame.actor?.id === 14);
+      return { s, i, tl: s.timeline(i), step: s.replay.steps[i] as (typeof s.replay.steps)[number] };
+    };
+    return { ...of(lines), plain: of(lines.filter((l) => !l.startsWith('t '))) };
+  };
+  const start = (tl: { tracks: readonly { key: string; prop: string; start: number }[] }, key: string, prop: string): number =>
+    Math.min(...tl.tracks.filter((t) => t.key === key && t.prop === prop).map((t) => t.start));
+
+  it('shows its star at the badge, 0.2 s before what it gives', () => {
+    const { tl, plain, step, i } = cast('V 30 DAMAGE 3', 't 20 TRIGGER_VISUAL', 'V 20 ATK 6');
+    const [star] = tl.stars ?? [];
+    expect(tl.stars).toHaveLength(1);
+    expect(star).toMatchObject({ key: 'c20', effect: 'trigger', at: (tl.impact ?? 0) + TRIGGER_MS.answer });
+    expect(start(tl, 'c20', 'attack')).toBeGreaterThanOrEqual((star?.at ?? 0) + TRIGGER_MS.lead);
+    expect(tl.impact).toBe(plain.tl.impact);
+    expect(tl.duration - plain.tl.duration).toBeLessThanOrEqual(TRIGGER_MS.answer + TRIGGER_MS.lead);
+    const e = cnFxEvents(tl, step, i).find((x) => x.effect === 'trigger');
+    const o = tl.next.objects.c20 as Obj;
+    expect(e?.start).toBe(star?.at);
+    expect(e?.place.at[2]).toBeCloseTo(o.z + (STAR_ROOT.trigger?.[2] ?? 0) * o.scale);
+  });
+
+  it('leads the step\'s blow when it is the one that strikes', () => {
+    const { tl, plain } = cast('t 20 TRIGGER_VISUAL', 'V 30 DAMAGE 1');
+    expect(tl.stars?.[0]?.at).toBe((tl.impact ?? 0) - TRIGGER_MS.lead);
+    expect(tl.duration).toBe(plain.tl.duration);
+  });
+
+  it('answers a blow with one of its own: the second number waits for the star', () => {
+    const { tl } = cast('V 30 DAMAGE 3', 't 30 TRIGGER_VISUAL', 'V 20 DAMAGE 2');
+    const impact = tl.impact ?? 0;
+    expect(start(tl, 'c30', 'splat')).toBe(impact);
+    expect(tl.stars?.map((x) => x.at)).toEqual([impact + TRIGGER_MS.answer]);
+    expect(start(tl, 'c20', 'splat')).toBe(impact + TRIGGER_MS.answer + TRIGGER_MS.lead);
+    expect(start(tl, 'c20', 'health')).toBe(impact + TRIGGER_MS.answer + TRIGGER_MS.lead);
+  });
+
+  it('a card that answers a death waits for it, and what it summons waits for its star', () => {
+    const { tl } = cast(
+      'V 31 DAMAGE 3', 'E 31 O GRAVEYARD 0 CS2_120 MINION ATK=2 HEALTH=3 COST=2 DAMAGE=3', 't 20 TRIGGER_VISUAL',
+      'E 41 L PLAY 2 CS2_120 MINION ATK=2 HEALTH=3 COST=2');
+    const [star] = tl.stars ?? [];
+    expect(star?.at).toBe((tl.impact ?? 0) + CN_MS.deathAfter);
+    expect(Math.min(...tl.tracks.filter((t) => t.key === 'c41').map((t) => t.start))).toBeGreaterThanOrEqual((star?.at ?? 0) + TRIGGER_MS.lead);
+  });
+
+  it('a deathrattle and a secret have no star: theirs are the skull and the banner; a file without triggers loads none', () => {
+    const { tl, plain, s } = cast('V 30 DAMAGE 3', 't 20 DEATHRATTLE', 't 30 SECRET', 't 20 LIFESTEAL', 'V 20 ATK 6');
+    expect(tl.stars).toBeUndefined();
+    expect(tl.tracks).toEqual(plain.tl.tracks);
+    expect(tl.duration).toBe(plain.tl.duration);
+    expect(cnNeededEffects(s.replay).has('trigger')).toBe(false);
+    expect([...cnNeededEffects(cast('t 20 TRIGGER_VISUAL', 't 30 POISONOUS').s.replay)]).toEqual(expect.arrayContaining(['trigger', 'poisonous']));
+  });
+
+  it('every step still ends on its snapshot', () => {
+    const { s } = cast('t 20 TRIGGER_VISUAL', 'V 30 DAMAGE 3', 't 30 TRIGGER_VISUAL', 'V 20 DAMAGE 2', 't 20 TRIGGER_VISUAL', 'V 30 ATK 9');
+    for (let i = 1; i < s.count; i++) {
+      const tl = s.timeline(i);
+      expect(sceneAt(tl, tl.duration - 0.001).objects.c20, String(i)).toEqual(s.snapshot(i).objects.c20);
+      expect(sceneAt(tl, tl.duration - 0.001).objects.c30, String(i)).toEqual(s.snapshot(i).objects.c30);
+    }
+  });
+
+  const effects = (packFile('particles.json') as { effects: Record<string, { transforms: { p: number[] }[]; fsmEnd: number }> } | null)?.effects;
+  it.runIf(effects !== undefined)('the pack has the stars in these places, waiting as long', () => {
+    for (const k of Object.keys(STAR_ROOT)) {
+      expect(effects?.[k]?.transforms[0]?.p, k).toEqual([...(STAR_ROOT[k] ?? [])]);
+      expect((effects?.[k]?.fsmEnd ?? 0) * 1000, k).toBeCloseTo(TRIGGER_MS.lead);
+    }
   });
 });

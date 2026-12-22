@@ -84,6 +84,8 @@ export interface Timeline {
   strike?: Strike & { readonly start: number };
   /** A targeted Constructed play's arrow and ring, drawn while the step plays. */
   aim?: Aim | undefined;
+  /** The cards that trigger in a Constructed step, each with its effect and when it starts, ms (`constructed/triggers.ts`). */
+  stars?: readonly { readonly key: string; readonly effect: string; readonly at: number }[] | undefined;
 }
 
 /** What a step takes over from the step before it. */
