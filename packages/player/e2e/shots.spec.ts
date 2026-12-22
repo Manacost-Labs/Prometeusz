@@ -7,6 +7,7 @@ import { createGzip } from 'node:zlib';
 import { parseHpr } from '@hearthpulse/hpr';
 import { project, StepScenes, type Obj } from '@hearthpulse/scene';
 import { expect, test, type Page, type Route } from '@playwright/test';
+import { forgetLeaving } from './leaving.ts';
 import noGame, { watchNoGame } from './no-game.ts';
 
 const shots = resolve(process.env['SHOTS_DIR'] ?? 'shots');
@@ -36,6 +37,7 @@ test.beforeEach(async ({ page }) => {
   page.on('request', request => { if (!request.url().startsWith('blob:')) requests.push(request.url()); });
   page.on('console', message => { if (message.type() === 'error') consoleErrors.push(message.text()); });
   page.on('pageerror', error => { consoleErrors.push(String(error)); });
+  forgetLeaving(page, () => consoleErrors);
   await page.route('https://api.hs-manacost.ru/**', route => route.fulfill({ json: {}, headers: { 'Access-Control-Allow-Origin': '*' } }));
   await page.route('https://cdn.hearthpulse.net/**', route => route.fulfill({ body: upright, contentType: 'image/png' }));
   // No test reaches the real site: ?id= answers come from the test.

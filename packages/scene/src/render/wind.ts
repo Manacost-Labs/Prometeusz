@@ -40,20 +40,20 @@ export function curlAt(node: keyof typeof CURLS, time: number): { scroll: number
 
 /**
  * Plays the clip of the mesh the material is drawn on. The two curls share one Unity material, so the mesh tells which.
- * `_UScroll` is read as the texture's place, not its speed (допущение: the program is not read): the texture is clamped
- * with black edges, so each loop of a clip takes a gust in at one end of the curl and out at the other. As a speed it
- * left the curls black for good a few seconds after the start.
+ * `_UScroll` is the texture's place, not its speed (the program's formula, `formulas.ts`): the texture is clamped with
+ * black edges, so each loop of a clip takes a gust in at one end of the curl and out at the other.
  */
 export function windCurls(mat: THREE.ShaderMaterial): void {
   mat.onBeforeRender = (_renderer, _scene, _camera, _geometry, object): void => {
     const node = object.name.slice(object.name.lastIndexOf('/') + 1);
     if (node !== 'WindCurl3' && node !== 'WindCurl3b') return;
     const { time, place, scroll, tint2, st0 } = mat.uniforms;
-    if (!time || !place || !scroll || !tint2 || !st0) return;
+    if (!time || !place || !tint2 || !st0) return;
     const at = curlAt(node, time.value as number);
     // The clock stands at 0 under reduced motion: the gust is held in the middle of the curl, where it is seen.
     place.value = time.value === 0 ? 0 : at.scroll;
-    (scroll.value as THREE.Vector2).set(0, 0);
+    // Only the look of a pack without the formula scrolls by the clock.
+    (scroll?.value as THREE.Vector2 | undefined)?.set(0, 0);
     (tint2.value as THREE.Vector4).set(at.color, at.color, at.color, 1);
     (st0.value as THREE.Vector4).y = at.height;
   };

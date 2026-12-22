@@ -4,7 +4,7 @@ import { resolve } from 'node:path';
 import noGame, { watchNoGame } from './no-game.ts';
 
 // Exercise Vite's output under the same prefix as the desktop host. No game files or GPU are needed.
-test('the published player starts and its packaged worker decodes a picture', async ({ page }) => {
+test('the published player starts and its packaged worker decodes a picture', async ({ page, browserName }) => {
   noGame();
   const stop = watchNoGame(page);
   let finishScene!: () => void;
@@ -57,7 +57,15 @@ test('the published player starts and its packaged worker decodes a picture', as
     const player = page.locator('#app .hp-player[data-state="error"][data-error="webgl"]');
     await expect(player).toBeVisible();
     await expect(player).toHaveCSS('display', 'flex');
+    const asked = page.waitForRequest('**/synthetic/1.0/scene.json');
     await page.goto('/replay-player/app.html?src=/local.hpr&assets=/synthetic/&embed=app');
+    if (browserName === 'webkit') {
+      // WebKit's pictures are decoded by `<img>` elements (the scene's `PictureElements`): no worker to start.
+      await asked;
+      expect(await page.evaluate(() => 'decoderUrl' in window)).toBe(false);
+      expect(errors).toEqual([]);
+      return;
+    }
     await page.waitForFunction(() => 'decoderUrl' in window, undefined, { timeout: 8000 });
     const requested = await page.evaluate(() => (window as Window & { decoderUrl?: string }).decoderUrl);
     expect(requested).toBe('http://localhost:5183/replay-player/assets/' + worker);

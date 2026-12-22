@@ -2,6 +2,7 @@
 // broken taunt, the armor's halves, the dormant glass). A pose is a function of the clip's time and allocates nothing.
 import * as THREE from 'three';
 import { eulerQuat, sample, type Clip } from '../screens/clips.ts';
+import { COMMON_CURVES } from './commonfx.ts';
 import type { RigData } from './kit.ts';
 import type { MatDef } from './materials.ts';
 
@@ -120,7 +121,8 @@ export function setFloat(mesh: THREE.Object3D, attr: string, value: number): voi
   const mat = (mesh as Partial<THREE.Mesh>).material;
   const [prop = '', component] = attr.split('.');
   if (mat instanceof THREE.ShaderMaterial && special(mat, prop, value)) return;
-  const u = mat instanceof THREE.ShaderMaterial ? mat.uniforms[UNIFORMS[prop] ?? ''] : undefined;
+  // `FX/CommonFX` has uniforms of its own.
+  const u = mat instanceof THREE.ShaderMaterial ? mat.uniforms[(mat.uniforms.cMap ? COMMON_CURVES : UNIFORMS)[prop] ?? ''] : undefined;
   if (!u) return;
   const axis = component === undefined ? undefined : COMPONENT[component];
   if (u.value instanceof THREE.Vector4) {
