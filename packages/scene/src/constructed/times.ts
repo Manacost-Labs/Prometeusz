@@ -6,8 +6,17 @@ export const CN_MS = {
   /** A mulligan step: the cards to their row, the chosen marks; the replacements dealt. */
   mulligan: 700,
   turnStart: 650,
-  /** A drawn card from the deck to the hand. */
+  /** A drawn card from the deck to the hand (the opponent's on P2l's table; ours comes as its lines show it). */
   draw: 450,
+  /**
+   * A card of ours coming into the hand (`Card_Hand_Ally_SummonIn`, a location's and a hero's alike, fsm.json): lines and
+   * rays, at 0.8 s the card shows raised and comes down in 0.5 s; a spell or a weapon (`Card_Hand_Ability_SummonIn`,
+   * `_Weapon_`) shows at 1.167 s in its echo. A created one is waited for as long as its condensation gathers (0.5 s),
+   * the rest plays over the next step. Ждёт записи: a drawn one flies from the deck to be there as it shows.
+   */
+  handIn: { shown: 800, echo: 1167, down: 500, wait: 500 },
+  /** The opponent's (`Card_Hidden_SummonIn`): 0.4 s, up in 0.4 s in the red glow, its rays at 0.9 s, down at 2.9 s in 0.1 s. */
+  hiddenIn: { wait: 400, rise: 400, back: 2900, down: 100 },
   /** Our card from the hand to its place on the table (a secret; every card without P2l's table). */
   flight: 420,
   /**

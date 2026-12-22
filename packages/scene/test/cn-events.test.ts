@@ -238,3 +238,46 @@ describe('a location comes (row 41)', () => {
     }
   });
 });
+
+describe('a card into the hand (rows 43-45)', () => {
+  const turns = ['S MAIN_READY', 'T 2 O 10', 'S MAIN_READY'];
+  const liftOf = (tl: Timeline, t: number, key: string): number => (sceneAt(tl, t).objects[key]?.lift ?? NaN) - (tl.next.objects[key]?.lift ?? NaN);
+
+  it('a drawn minion is there as its lines show it, raised, and comes down in half a second', () => {
+    const { tl, fx } = game([...turns, 'T 3 L 20', 'D L 9', `E 12 L HAND 1 ${MINION}`, 'S MAIN_READY']).at('TurnStart', 2);
+    expect(fx.filter((e) => e.key === 'c12').map((e) => [e.effect, e.start])).toEqual([['std.hand.summon', 0]]);
+    expect(sceneAt(tl, 400).objects.c12?.x).not.toBeCloseTo(tl.next.objects.c12?.x ?? NaN, 2);
+    expect(sceneAt(tl, 800).objects.c12).toMatchObject({ x: tl.next.objects.c12?.x, z: tl.next.objects.c12?.z, alpha: 1 });
+    expect(liftOf(tl, 800, 'c12')).toBeCloseTo(2.86 * 0.125, 6);
+    expect(liftOf(tl, 1050, 'c12')).toBeCloseTo((2.86 * 0.125) / 2, 6);
+    expect(liftOf(tl, 1300, 'c12')).toBeCloseTo(0, 6);
+    // The lines come down with it.
+    const e = fx.find((x) => x.key === 'c12');
+    expect([ridden(e, 0.5)?.[1], ridden(e, 1.05)?.[1], ridden(e, 1.3)?.[1]]).toEqual([2.86 * 0.125, 2.86 * 0.125 / 2, 0]);
+  });
+
+  it('a created spell comes out of its echo at 1.167 s, over the next step', () => {
+    const { s, i, tl, fx } = ((g) => ({ s: g.s, ...g.at('HeroPower') }))(game(['S MAIN_READY', 'B', 'U 2 -', 'E 12 L HAND 1 SPELL_1 SPELL COST=1', 'T 2 O 10', 'S MAIN_READY']));
+    const e = fx.find((x) => x.key === 'c12');
+    expect([e?.effect, e?.start]).toEqual(['std.hand.summon.spell', tl.impact]);
+    const start = tl.impact as number;
+    expect(tl.duration).toBeGreaterThanOrEqual(start + 500);
+    expect(tl.duration).toBeLessThan(start + 1167);
+    expect(sceneAt(tl, tl.duration - 1).objects.c12?.alpha).toBe(0);
+    const next = s.continued(i + 1, tl);
+    const shown = start + 1167 - tl.duration;
+    expect(sceneAt(next, shown - 1).objects.c12?.alpha).toBe(0);
+    expect(sceneAt(next, shown).objects.c12?.alpha).toBe(1);
+  });
+
+  it("the opponent's drawn card goes up in its red glow 0.4 s after its wait", () => {
+    const { tl, fx } = game(['S MAIN_READY', 'T 2 O 10', 'D O 9', 'E 30 O HAND 1 - -', 'S MAIN_READY']).at('TurnStart', 1);
+    const e = fx.find((x) => x.key === 'c30');
+    expect([e?.effect, e?.start]).toEqual(['std.hidden.summon', CN_MS.draw - 400]);
+    expect(liftOf(tl, CN_MS.draw, 'c30')).toBeCloseTo(0, 6);
+    const up = [...tl.tracks, ...tl.carry.map((t) => ({ ...t, start: t.start + tl.duration }))].filter((t) => t.key === 'c30' && t.prop === 'lift' && t.dur > 0);
+    expect(up.map((t) => [t.start, t.dur, Number(t.to) - Number(t.from)])).toEqual(expect.arrayContaining([[CN_MS.draw, 400, 0.75], [CN_MS.draw + 2500, 100, -0.75]]));
+    expect(ridden(e, 0.8)?.[1]).toBeCloseTo(0.75, 6);
+    expect(ridden(e, 3)?.[1]).toBeCloseTo(0, 6);
+  });
+});

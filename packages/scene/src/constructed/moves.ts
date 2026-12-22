@@ -5,6 +5,7 @@ import { STEP_PROPS, type Obj, type SceneState } from '../model.ts';
 import { CLIENT, PART } from '../timings.ts';
 import { DECK, DECK_SCALE, PLAYED, PLAYED_SCALE, STD } from './layout.ts';
 import { CN_KEYS } from './snapshot.ts';
+import { readLook } from './standard.ts';
 import { CN_MS } from './times.ts';
 
 /** Of a Constructed step, which card is which side's (for a drawn card's deck). */
@@ -151,19 +152,58 @@ export function deckCount(s: SceneState, side: CnSide): number {
   return (s.objects[CN_KEYS.deckCount(side)] ?? (deck?.kind === 'deck' ? deck : undefined))?.attack ?? 0;
 }
 
+/** Whether a card comes into our hand out of its echo (a spell, a weapon), not out of the lines. */
+export const echoes = (o: Obj): boolean => ['SPELL', 'WEAPON'].includes(readLook(o.look).type);
+/** How high the client holds a card by the hand (`HAND_LIFT` and `HIDDEN_LIFT` in the hand's squashed space). */
+export const HAND_HOLD = { ours: HAND_LIFT * STD.handScaleY, hidden: HIDDEN_LIFT.card } as const;
+
+/** Into the hand on P2l's table: from `from` (the deck) or out of nothing. Returns how long the step waits. */
+function handIn(b: Builder, o: Obj, from: Obj | null, at: number): number {
+  const theirs = o.cardId === '';
+  const flight = theirs ? CN_MS.draw : CN_MS.handIn.shown;
+  if (from) {
+    fly(b, o.key, from, at, flight, 0, 'appear');
+    b.add(o.key, 'alpha', at, 80, 0, o.alpha, 'linear', 'appear');
+  }
+  if (theirs) {
+    const { wait, rise, back, down } = CN_MS.hiddenIn;
+    if (!from) enter(b, o.key, at, PART.appear, 0, 'appear');
+    const t = from ? at + flight - wait : at;
+    b.add(o.key, 'lift', t + wait, rise, o.lift, o.lift + HAND_HOLD.hidden, 'outQuad', 'tail');
+    b.add(o.key, 'lift', t + back, down, o.lift + HAND_HOLD.hidden, o.lift, 'outQuad', 'tail');
+    return at + CN_MS.draw;
+  }
+  const echo = echoes(o);
+  const shown = at + (from || !echo ? CN_MS.handIn.shown : CN_MS.handIn.echo);
+  if (!from) {
+    b.add(o.key, 'alpha', at, CN_MS.handIn.wait, 0, 0, 'step', 'appear');
+    b.add(o.key, 'alpha', shown, 0, 0, o.alpha, 'step', 'tail');
+  }
+  if (!echo) b.add(o.key, 'lift', shown, CN_MS.handIn.down, o.lift + HAND_HOLD.ours, o.lift, 'linear', 'tail');
+  return from ? shown : at + CN_MS.handIn.wait;
+}
+
 /** New hand cards: from their side's deck when the deck went down in the step, else they come in place. */
-export function draws(b: Builder, at: number): number {
+export function draws(b: Builder, at: number, quiet: boolean): number {
   let end = at;
   const fell: Record<CnSide, boolean> = { L: false, O: false };
   for (const side of ['L', 'O'] as const) fell[side] = deckCount(b.next, side) < deckCount(b.prev, side);
   for (const o of Object.values(b.next.objects)) {
     if (o.kind !== 'hand' || o.key in b.prev.objects || b.has(o.key, 'alpha') || o.key.startsWith('cn:')) continue;
     const side = sideOf(o);
+    let from: Obj | null = null;
     if (side && fell[side]) {
       // From the deck as it stands (P2l's at its zone, P4r's stand-in at the table's edge).
       const deck = b.before(CN_KEYS.deck(side)) ?? b.after(CN_KEYS.deck(side));
       const [x, y, z] = deck ? [deck.x, deck.y, deck.z] : DECK[side];
-      fly(b, o.key, { ...o, x, y, z, scale: deck?.kind === 'deck' ? o.scale * 0.8 : DECK_SCALE, rot: 90, lift: 0 }, at, CN_MS.draw, 0.8, 'appear');
+      from = { ...o, x, y, z, scale: deck?.kind === 'deck' ? o.scale * 0.8 : DECK_SCALE, rot: 90, lift: 0 };
+    }
+    if (!quiet && b.next.board === 'standard') {
+      end = Math.max(end, handIn(b, o, from, at));
+      continue;
+    }
+    if (from) {
+      fly(b, o.key, from, at, CN_MS.draw, 0.8, 'appear');
       b.add(o.key, 'alpha', at, 80, 0, o.alpha, 'linear', 'appear');
     } else {
       enter(b, o.key, at, PART.appear, 0.6, 'appear');

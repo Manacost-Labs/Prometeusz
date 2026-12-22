@@ -314,7 +314,7 @@ export function choreographConstructed(prev: SceneState, step: CnStep, next: Sce
 
   // Drawn cards, then neighbours closing up and moving to their places.
   const drawAt = kind === 'TurnStart' ? 0 : at;
-  const afterDraw = draws(b, drawAt);
+  const afterDraw = draws(b, drawAt, quiet);
   const shiftAt = afterDeath > at ? afterDeath : summoned.length > 0 ? summonAt : kind === 'Play' || kind === 'Attack' ? at : 0;
   // A battlecry with a target: its side made room as the card landed (unless one of that side's cards dies of it).
   const roomAt = (side: Obj['side']): number =>
@@ -362,7 +362,9 @@ export function choreographConstructed(prev: SceneState, step: CnStep, next: Sce
       if ((p === 'attack' || p === 'health') && z[p] > Number(from) && (z.kind === 'minion' || z.kind === 'hero')) grew = true;
     }
     for (const p of NUM_PROPS) {
-      if (a[p] !== z[p] && !b.has(key, p)) b.add(key, p, quiet ? 0 : pulseAt, PART.shift, a[p], z[p], 'outQuad', 'stat');
+      // What our hand can still pay for shows as the card leaves it.
+      const start = quiet || (p === 'outline' && room !== undefined) ? 0 : pulseAt;
+      if (a[p] !== z[p] && !b.has(key, p)) b.add(key, p, start, PART.shift, a[p], z[p], 'outQuad', 'stat');
     }
     if (grew && !quiet) {
       b.bump(key, 'pop', pulseAt, PART.pulse, 0.6, 'pulse');

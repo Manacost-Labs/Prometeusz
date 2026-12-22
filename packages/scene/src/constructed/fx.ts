@@ -16,6 +16,7 @@ import { CN_MS, FATIGUE_HIT, fatigueAt, strikesOf } from './choreo.ts';
 import { newCrystals } from './crystals.ts';
 import { fatigueChange } from './fatigue.ts';
 import { STD } from './layout.ts';
+import { echoes, HAND_HOLD } from './moves.ts';
 import { readLook, STD_KEYS } from './standard.ts';
 
 /** `Card_Play_Ally_Death`: the debris 0.5 s after its birth, as the portrait goes (as `fx/track.ts`). */
@@ -51,7 +52,12 @@ function wayOf(tl: Timeline, key: string, start: number, end: number): Pick<FxEv
   };
   return { motion: () => path, meshMotion: path };
 }
-/** Its samples (ms). */
+/** An effect held over its place, `up` by its time (ms). */
+function upBy(up: (ms: number) => number): Pick<FxEvent, 'motion' | 'meshMotion'> {
+  const path = (t: number, out: Float64Array): boolean => { out[0] = 0; out[1] = up(t * 1000); out[2] = 0; return true; };
+  return { motion: () => path, meshMotion: path };
+}
+/** The samples of `wayOf` (ms). */
 const WAY_STEP = 1000 / 60;
 
 function placeOf(o: Pick<Obj, 'x' | 'y' | 'z' | 'lift' | 'scale'>, yaw = 0): Place {
@@ -237,9 +243,22 @@ function build(tl: Timeline, step: CnStep, index: number): FxEvent[] {
   // Cards into a hand: drawn, created, given back, as they arrive.
   for (const o of Object.values(next.objects)) {
     if (o.kind !== 'hand' || o.key in prev.objects || o.key.startsWith('cn:')) continue;
-    const end = tl.tracks.filter((tr) => tr.key === o.key && tr.lane === 'appear').reduce((m, tr) => Math.max(m, tr.start + tr.dur), 0);
-    const effect = o.cardId === '' ? 'std.hidden.summon' : byType('std.hand.summon', readLook(o.look).type, ['spell', 'weapon', 'location', 'hero']);
-    add(effect, o.key, Math.max(0, end - 120), placeOf(o));
+    const from = firstTrack(o.key, 'appear', 'alpha');
+    if (from === null || frame.kind === 'Start' || frame.kind === 'Mulligan') continue;
+    // A drawn card is there from the deck as its spell shows it; the glow of the opponent's follows its wait.
+    const flight = tl.tracks.find((tr) => tr.key === o.key && tr.lane === 'appear' && tr.prop === 'x');
+    const there = flight ? flight.start + flight.dur : null;
+    if (o.cardId === '') {
+      const { wait, rise, back, down } = CN_MS.hiddenIn;
+      const held = (t: number): number => (t < wait ? 0 : t < back ? 1 - Math.max(1 - (t - wait) / rise, 0) ** 2 : Math.max(1 - (t - back) / down, 0) ** 2);
+      add('std.hidden.summon', o.key, there === null ? from : there - wait, placeOf(o, o.rot), upBy((t) => HAND_HOLD.hidden * held(t)));
+    } else {
+      const { shown, echo, down } = CN_MS.handIn;
+      const effect = byType('std.hand.summon', readLook(o.look).type, ['spell', 'weapon', 'location', 'hero']);
+      const lines = !echoes(o);
+      add(effect, o.key, there === null ? from : there - (lines ? shown : echo), placeOf(o, o.rot),
+        lines ? upBy((t) => HAND_HOLD.ours * Math.min(Math.max(1 - (t - shown) / down, 0), 1)) : {});
+    }
   }
   // A secret revealed (gone from its zone outside a play of it): the banner of its class.
   if (frame.kind !== 'Play' || frame.by !== null) {

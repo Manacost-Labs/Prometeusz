@@ -14,6 +14,8 @@ export const CN_MESH_EFFECTS: ReadonlySet<string> = new Set([
   // A card played: the lines over ours, the red glow of the opponent's back.
   'std.hand.out', 'std.hand.out.weapon', 'std.hand.out.location', 'std.hand.out.hero',
   'std.hidden.out', 'std.hidden.out.weapon', 'std.hidden.out.hero',
+  // A card into a hand: the lines and the echo over ours, the red glow of the opponent's.
+  'std.hand.summon', 'std.hand.summon.spell', 'std.hand.summon.weapon', 'std.hand.summon.location', 'std.hand.summon.hero', 'std.hidden.summon',
 ]);
 
 /**
