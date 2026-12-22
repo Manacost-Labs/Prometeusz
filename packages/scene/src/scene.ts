@@ -1884,7 +1884,9 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
         void fixed.load(keysOf(isLow() ? [...groups.keys()].filter(n => n !== FX_GROUP) : groups.keys()));
       }
       playback.setReducedMotion(on);
-      if (!on) planLooks();
+      // A step that waits for its first draws has none to play with now: it shows its end at once.
+      if (on) primeWait?.done();
+      else planLooks();
       stir();
     },
     get lowQuality() {

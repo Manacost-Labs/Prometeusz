@@ -1041,6 +1041,14 @@ describe('the frame loop off screen, in a hidden page, after a draw that throws,
     await vi.advanceTimersByTimeAsync(0);
     expect(late.done).toBe(true);
 
+    // Reduced motion switched on meanwhile: the step shows its end at once.
+    const cut = settled(scene.show(5, { animate: true, speed: 1 }));
+    scene.setReducedMotion(true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(cut.done).toBe(true);
+    expect(debug.state()).toEqual(steps.snapshot(5));
+    scene.setReducedMotion(false);
+
     const last = settled(scene.show(6, { animate: true, speed: 1 }));
     scene.dispose();
     await vi.advanceTimersByTimeAsync(1);
