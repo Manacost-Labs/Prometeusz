@@ -11,6 +11,12 @@
 
 skip = []
 
+# The sets of Standard for `--cards standard`. The client's CARD_SET records group them by the event that ends their
+# time in Standard (10000200: 2025's, 10000195: 2026's), but the server holds the events' dates: a rotation is an edit
+# of this list. CORE and EVENT stay every year.
+standard_sets = ["CORE", "EVENT", "EMERALD_DREAM", "THE_LOST_CITY", "TIME_TRAVEL", "CATACLYSM",
+                 "ESCAPEFROM_VIOLET_HOLD", "BE"]
+
 # The attack: the attacker lifts and launches (the game plays these from Card_Play_Ally_*_Attack).
 [[events.attack]]
 bundle = "essential_base_global-prefab-0.unity3d"

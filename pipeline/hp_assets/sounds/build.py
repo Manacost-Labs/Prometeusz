@@ -1,6 +1,7 @@
 """Adds the game's sounds to a pack (`sounds/`, `sounds.json` and the manifest's `sounds` section).
 
-    python -m hp_assets.sounds.build --out D:\\Hearthpulse\\hs-assets [--build 37.2.2.260747] [--cards bg|all|none]
+    python -m hp_assets.sounds.build --out D:\\Hearthpulse\\hs-assets [--build 37.2.2.260747]
+        [--cards bg|standard|all|none]
 
 The pack must have its scene (`scene/particles.json`: the effects whose FSMs play the board's sounds). Like every
 pipeline step it runs only with the game and Battle.net closed (exit 2, also when one starts meanwhile) and holds the
@@ -172,14 +173,21 @@ def finisher_sounds(reader: SoundReader, root: Path, manifest: dict, guard=hs.no
     return result
 
 
-def wanted_cards(root: Path, manifest: dict, which: str) -> set[str]:
-    """The cards whose sounds go in: `bg` the pack's cards.json, `all` and the Constructed cards, `none` none."""
+def wanted_cards(root: Path, manifest: dict, which: str, sets: list[str]) -> set[str]:
+    """The cards whose sounds go in: `bg` the pack's cards.json, `standard` and the Constructed cards of `sets`,
+    `all` and every Constructed card, `none` none."""
     if which == "none":
         return set()
     cards = set(json.loads((root / manifest.get("cards", "cards.json")).read_text(encoding="utf-8")))
     standard = (manifest.get("standard") or {}).get("cards") or {}
-    if which == "all" and standard.get("file") and (root / standard["file"]).is_file():
-        cards |= set(json.loads((root / standard["file"]).read_text(encoding="utf-8")))
+    if which in ("standard", "all") and standard.get("file") and (root / standard["file"]).is_file():
+        constructed = json.loads((root / standard["file"]).read_text(encoding="utf-8"))
+        if which == "standard":
+            missing = set(sets) - {card.get("set") for card in constructed.values()}
+            if missing or not sets:
+                raise sound_source.SoundSpecError(f"standard_sets: no cards of {sorted(missing) or 'any set'}")
+            constructed = {card for card, about in constructed.items() if about.get("set") in sets}
+        cards |= set(constructed)
     return cards
 
 
@@ -208,7 +216,7 @@ def build_sounds(client, root: Path, cache: Path, which: str = "bg", spec: dict 
             effects[key if kind == "music" else f"{key}.{kind}"] = [sound]
     log(f"  effects with sounds: {len(effects)} of {len(effects_doc)} ({time.monotonic() - started:.0f} s)")
 
-    wanted = wanted_cards(root, manifest, which)
+    wanted = wanted_cards(root, manifest, which, spec.get("standard_sets", []))
     paths = card_sound_paths(client, cache, guard) if wanted or spec.get("events") else {}
     cards_json: dict[str, dict] = {}
     english: dict[str, dict] = {}
@@ -252,7 +260,7 @@ def build_sounds(client, root: Path, cache: Path, which: str = "bg", spec: dict 
 
     log(f"  encoding {len(store.refs)} clips")
     failed = set(store.write(root, decode, log, guard))
-    limits = [{"limit": limit, "clips": {store(clip): round(seconds, 3) for clip, seconds in group}}
+    limits = [{"limit": limit, "clips": {store(clip): round(share, 3) for clip, share in group}}
               for limit, group in reader.playback_limits(list(store.refs.values()))]
     index = sound_source.index_json(events, cards_json, store.entries, failed, limits)
     removed = remove_unlisted(root / sound_source.FOLDER, {Path(e["file"]).name for e in index["clips"].values()})
@@ -303,8 +311,9 @@ def main(argv: list[str] | None = None, log: Callable[[str], None] = print) -> i
     parser.add_argument("--build", default=None, help="pack folder name (default: current.json's)")
     parser.add_argument("--cache", type=Path, default=None, help="client indexes (default: <out>/.cache)")
     parser.add_argument("--game", type=Path, default=None, help="game folder (default: from the registry)")
-    parser.add_argument("--cards", choices=("bg", "all", "none"), default="bg",
-                        help="card voices: the Battlegrounds cards (default), and the Constructed ones, or none")
+    parser.add_argument("--cards", choices=("bg", "standard", "all", "none"), default="bg",
+                        help="card voices: the Battlegrounds cards (default), and those of Standard, and every "
+                             "Constructed one, or none")
     hs.add_lock_timeout(parser)
     args = parser.parse_args(argv)
 

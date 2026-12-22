@@ -227,6 +227,17 @@ def test_the_clients_limits_and_playlists():
     assert reader.playlist(1) == {}
 
 
+def test_the_cards_with_voices(tmp_path):
+    (tmp_path / "cards.json").write_text('{"BG_1": {}}', encoding="utf-8")
+    (tmp_path / "standard.json").write_text('{"C_1": {"set": "CORE"}, "W_1": {"set": "NAXX"}}', encoding="utf-8")
+    manifest = {"standard": {"cards": {"file": "standard.json"}}}
+    wanted = {which: sound_build.wanted_cards(tmp_path, manifest, which, ["CORE"])
+              for which in ("none", "bg", "standard", "all")}
+    assert wanted == {"none": set(), "bg": {"BG_1"}, "standard": {"BG_1", "C_1"}, "all": {"BG_1", "C_1", "W_1"}}
+    with pytest.raises(sound_source.SoundSpecError, match="NEXT"):
+        sound_build.wanted_cards(tmp_path, manifest, "standard", ["CORE", "NEXT"])
+
+
 def test_a_rebuild_keeps_the_sounds_of_the_live_pack(tmp_path):
     from hp_assets.build import kept_sounds
 

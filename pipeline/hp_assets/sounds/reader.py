@@ -381,8 +381,8 @@ class SoundReader:
         return result
 
     def playback_limits(self, wanted: list[ClipRef]) -> list[tuple[int, list[tuple[ClipRef, float]]]]:
-        """SoundConfig's groups with a clip of `wanted`: (how many of the group play at once, [(clip, the seconds in
-        which a second one counts)])."""
+        """SoundConfig's groups with a clip of `wanted`: (how many of the group play at once, [(clip, the share of
+        its length, 0 to 1, in which a playing one counts)])."""
         names = {clip.name for clip in wanted}
         result = []
         for group in self.config("SoundConfig")["m_PlaybackLimitDefs"]:

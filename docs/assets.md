@@ -1513,13 +1513,14 @@ to a built pack (the scene must be in it, `scene/particles.json`):
 
 ```
 uv run --project pipeline python -m hp_assets.sounds.build --out D:\Hearthpulse\hs-assets [--build 37.2.2.260747]
-    [--cards bg|all|none] [--cache <dir>] [--game D:\Hearthstone]
+    [--cards bg|standard|all|none] [--cache <dir>] [--game D:\Hearthstone]
 ```
 
 Like every step it runs with Hearthstone and Battle.net closed (exit 2), takes the `Hearthpulse.LocalCheck` mutex
 (exit 3), works in `<out>/.<build>.staging/` (hard links of the live pack), runs verify and swaps in; exit 1 without a
-pack or when verify fails. `--cards`: `bg` (default) the voices of the pack's `cards.json`, `all` also the standard
-cards, `none` only the board's sounds. `--cache` defaults to `<out>/.cache` (`cardsounds-<build>.json`: the CardDefs'
+pack or when verify fails. `--cards`: `bg` (default) the voices of the pack's `cards.json`, `standard` also the
+Constructed cards of the sets in sounds.toml's `standard_sets` (this year's Standard; a rotation is an edit of that
+list), `all` every Constructed card, `none` only the board's sounds. `--cache` defaults to `<out>/.cache` (`cardsounds-<build>.json`: the CardDefs'
 sound paths, about 1 min to read once). A full run takes about 4 min.
 
 ### What the client has and what is read
@@ -1533,12 +1534,18 @@ the `SoundDef` behaviours that name them (by catalog GUID, with weights, volume 
   play audio (`AudioPlayAction`, `AudioPlayClipAction`, `AudioPlayRandomClipAction`, `AudioPlaythroughAction`,
   `AudioLoadAndPlayAction`: the clip, the asset path or the SoundDef they name), each at the
   time of its state on the effect's timeline (the driving FSM's states as particles.json has them, another FSM's
-  from its start);
+  from its start). An `AudioPlayClipAction` has a pitch of its own (`m_Pitch`), which multiplies the SoundDef's;
+- **finishers**: the cues of the track `SoundTimelineTrack` in `scene/finishers/<name>.json` (their FSMs play no
+  audio), each at its time: the event `finisher.<name>`;
+- **playlists**: `[playlists]` of sounds.toml names the client's MusicConfig playlists: the event is one sound with
+  every track of the playlist, `<event>.ambience` the background under it (`music.tavern`, `music.combat`);
 - **`pipeline/hp_assets/sounds/sounds.toml`**: sources for events whose sound the game plays from code or no effect's FSM
   names (the attack's lunge and impacts, the divine shield's break, a sale's coins, the recruit and combat banners,
-  the refresh, Your Turn, the end-turn flip, the mana crystals, the hero power). A source is `{bundle, prefab, node?}`
-  (the SoundDefs of a prefab's hierarchy), `{effect}` (another event's sounds as resolved so far) or `{card, kind?}`,
-  with `delay` (s) and `volume` (times the sound's own); a name the client lacks fails the step;
+  the refresh, Your Turn, the end-turn flip, the mana crystals, the hero power, the places of a match, the secrets,
+  the buttons). A source is `{bundle, prefab, node?}` (the SoundDefs of a prefab's hierarchy), `{scene, node?}` (the
+  same for the prefab of a scene.json entry), `{scene, state, fsm?}` (what a state of its FSM plays), `{effect}`
+  (another event's sounds as resolved so far) or `{card, kind?}`, with `delay` (s), `volume` and `pitch` (times the
+  sound's own); a name the client lacks fails the step;
 - **cards**: each CardDef's `m_PlayEffectDef`, `m_AttackEffectDef` and `m_DeathEffectDef` `m_SoundSpellPaths` (the
   voice and its underlay), per language (`en` the base catalog, `ru` the `ruru` one).
 
@@ -1561,7 +1568,8 @@ that cannot decode it (older Safari) skips the clips in silence.
  "clips":  {"<id>": {"file": "sounds/<id>.ogg", "sha256": "…", "bytes": 5123, "seconds": 0.84,
                      "source": "<bundle>:<clip name>"}},
  "events": {"<event>": [<sound>, …]},
- "cards":  {"en": {"<cardId>": {"play": [<sound>, …], "attack": […], "death": […]}}, "ru": {…}}}
+ "cards":  {"en": {"<cardId>": {"play": [<sound>, …], "attack": […], "death": […]}}, "ru": {…}},
+ "limits": [{"limit": 1, "clips": {"<clip id>": 0.1}}]}
 ```
 
 A sound is `{clips, weights?, volume, pitch?, delay?}`: one clip picked by `weights` (equal without them), at
@@ -1570,6 +1578,10 @@ A sound is `{clips, weights?, volume, pitch?, delay?}`: one clip picked by `weig
 `summon`, `impact.large`, `std.weapon.summon`, …) or a board event of sounds.toml (`attack`, `attack.opponent`,
 `hero.attack`, `turn.start`, `combat.start`, `refresh`, `hero.power`, `std.turn.start`, `std.turn.end`, `std.mana`).
 Every clip's `source` names the client bundle and clip it came from.
+
+`limits` are the client's playback limits (SoundConfig): a sound is not started while `limit` clips of its group are
+playing. The number of a clip is a share of its length (0 to 1), not seconds: a playing clip counts until it has
+played that share (0.2: its first fifth, 1: all of it).
 
 verify checks the section when it is there: sounds.json's sha256, every clip inside `sounds/` as `.ogg` with its
 sha256 and a source, every clip a sound names listed, and `count`. A clip UnityPy cannot decode is left out (its
