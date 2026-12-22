@@ -94,6 +94,9 @@ export function textureGroup(o: Pick<Obj, 'kind' | 'key'>): string {
   return o.kind === 'screen' ? `screen:${roleOf(o.key) ?? ''}` : o.kind;
 }
 
+/** The texture group of the turn's rope. */
+export const ROPE_GROUP = 'rope';
+
 /** The texture group of a board (`textureGroup`). */
 export const boardGroup = (board: string): string => `board:${board}`;
 

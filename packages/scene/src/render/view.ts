@@ -3,12 +3,14 @@
 // viewer (`research-3d/render/view.js`).
 import * as THREE from 'three';
 import { LiveBoard } from '../constructed/live-board.ts';
+import type { RopeMoment } from '../constructed/rope.ts';
+import { RopeView } from '../constructed/rope-view.ts';
 import { ASPECT, CAMERA, GOLD, project, rotate } from '../layout.ts';
 import type { FrameBox } from '../hit.ts';
 import type { Mark } from '../marks.ts';
 import type { Obj, SceneState } from '../model.ts';
 import { createActor, type Actor, type ActorContext } from './actors.ts';
-import { boardGroup as boardTextures, textureGroup } from './needs.ts';
+import { boardGroup as boardTextures, ROPE_GROUP, textureGroup } from './needs.ts';
 import type { Part } from './kit.ts';
 import type { Appearance } from '../appearance.ts';
 import { KEYS } from '../screens/objects.ts';
@@ -113,6 +115,9 @@ export class SceneView {
   moment: Moment | null = null;
   /** The game's time in the frame drawn next (s), what the table's own motion goes by (`living.ts`). */
   tableTime = 0;
+  /** The turn's rope in the frame drawn next (`constructed/rope.ts`); null, none. */
+  rope: RopeMoment | null = null;
+  private readonly fuse: RopeView | null;
   private readonly rest = new THREE.Vector3();
   private readonly jolt = new THREE.Vector3();
   private readonly nudge = new THREE.Vector2();
@@ -189,6 +194,14 @@ export class SceneView {
     const table = ctx.kit.section;
     this.live = std && table?.boards.standard
       ? new LiveBoard(this.boards.standard, table.boards.standard, (id) => table.meshes.find((m) => m.id === id)?.skin, (name) => ctx.clip?.(name)) : null;
+    const rope = std ? ctx.kit.templates.rope : undefined;
+    const fuse = table?.spells['turn.timer'];
+    this.fuse = rope ? new RopeView(boardGroup(rope.parts, ctx.lazy?.(ROPE_GROUP) ?? ctx), rope, (path) => {
+      const node = fuse?.nodes.find((n) => n.path === path);
+      const skin = node?.bones && table?.meshes.find((m) => m.id === node.mesh)?.skin;
+      return node?.bones && skin ? { skin, bones: node.bones } : null;
+    }, (name) => ctx.clip?.(name)) : null;
+    if (this.fuse) this.root.add(this.fuse.group);
     this.boards.standard.visible = false;
     this.root.add(this.boards.tavern, this.boards.combat, this.boards.standard);
     this.plates = this.boards.combat.children.filter((m) => m.userData.socket !== undefined);
@@ -312,6 +325,7 @@ export class SceneView {
     this.boards.tavern.visible = true;
     this.boards.combat.visible = true;
     this.boards.standard.visible = true;
+    if (this.fuse) this.fuse.group.visible = true;
     for (const m of this.plates) m.visible = true;
     this.glow.visible = !this.low;
     this.coins.draw(1, 1, null);
@@ -337,6 +351,7 @@ export class SceneView {
     this.probes.visible = false;
     this.boards.combat.visible = false;
     this.boards.standard.visible = false;
+    if (this.fuse) this.fuse.group.visible = false;
     this.glow.visible = false;
     this.coins.draw(0, 0, null);
   }
@@ -417,6 +432,7 @@ export class SceneView {
     this.boards.combat.visible = board === 'combat';
     this.boards.standard.visible = state.board === 'standard';
     if (this.boards.standard.visible) this.live?.update(this.tableTime);
+    this.fuse?.update(this.boards.standard.visible ? this.rope : null);
     // The lighting setting is the Battlegrounds tables' (their appearance); the standard one goes by the device.
     const ambient = turnedAmbient(face?.ambient ?? this.ambient[board], this.moment,
       (from) => (fixed || from === 'standard' ? null : model?.[from]?.ambient ?? this.ambient[from]));

@@ -7,6 +7,9 @@ import { PAUSE } from '../timings.ts';
 
 type RopeStep = Pick<CnStep, 'frame' | 'changes'>;
 
+/** Where the sparks stand as the rope lights and as it is burnt (`SparksStartBone`, `SparksFinishBone` of the prefab). */
+export const ROPE_RUN = { start: [-14.243834, 0.198362, -4.463869], finish: [-2.425498, 0, -4.46] } as const;
+
 /** The rope at a moment of a step: the share burnt, 0 as it lights to 1 at the turn's limit; null: no rope. */
 export interface RopeKey { at: number; burnt: number | null }
 
@@ -163,9 +166,14 @@ export class Ropes {
 
   /** The step's rope as a picture without motion: rolled out, burnt as far as the step leaves it. */
   still(step: number): RopeMoment | null {
-    const k = this.runs.findIndex((r) => r.from <= step && step < r.to);
+    const k = this.runOf(step);
     if (k < 0) return null;
     return { run: k, age: Infinity, burnt: ropeAt(ropeKeys(this.steps[step] as RopeStep, 1000), 1000) ?? 0, gone: false };
+  }
+
+  /** The rope that lights or burns in the step, -1 without one. */
+  runOf(step: number): number {
+    return this.runs.findIndex((r) => r.from <= step && step < r.to);
   }
 
   /** How long the rope `k` is there, s. */

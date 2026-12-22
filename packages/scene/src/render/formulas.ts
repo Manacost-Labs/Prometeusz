@@ -163,6 +163,39 @@ const PROGRAMS: Readonly<Record<string, Program>> = {
     };
   },
 
+  // The rope of a turn's end and its shadow: `_Xamount` is where the mask stands along it, the rope burns as it goes from
+  // 0.42 to -1.5. The mask's UV counts twice.
+  'Hero/MaskUV2PanUV1Alpha': ({ T, st, f, u }) => {
+    u.map = { value: T('_Diffuse') };
+    u.st0 = { value: st('_Diffuse') };
+    u.map2 = { value: T('_Mask') };
+    u.st1 = { value: st('_Mask') };
+    u.amount = { value: f('_Amount', 1) };
+    u.burn = { value: f('_Xamount', 0.1) };
+    return {
+      family: 'alpha', uniforms: u, clip: { _Xamount: 'burn' },
+      frag: `uniform sampler2D map; uniform sampler2D map2; uniform vec4 tint; uniform float amount; uniform float burn;
+        void main(){ vec4 c = texture2D(map, vUv) * tint; float m = texture2D(map2, 2.0 * vUv1 + vec2(burn, 0.0)).r;
+          gl_FragColor = vec4(clamp(c.rgb * (2.0 * lightBlendL() + 1.0), 0.0, 1.0), clamp(c.a * m * amount, 0.0, 1.0) * uFade); }`,
+    };
+  },
+
+  // The coil of the rope as it rolls out: neither texture's scale and offset is read, nor the texture's alpha.
+  'Obsolete/Pegasus/DiffuseMaskUV2PanAlpha': ({ T, f, u, time }) => {
+    u.map = { value: T('_Diffuse') };
+    u.st0 = { value: new THREE.Vector4(1, 1, 0, 0) };
+    u.map2 = { value: T('_Mask') };
+    u.burn = { value: f('_Xamount') };
+    u.rise = { value: f('_YSpeed') / 20 };
+    u.time = time;
+    return {
+      family: 'alpha', cull: true, uniforms: u, clip: { _Xamount: 'burn' },
+      frag: `uniform sampler2D map; uniform sampler2D map2; uniform vec4 tint; uniform float burn; uniform float rise;
+        void main(){ vec3 c = texture2D(map, vUv).rgb * tint.rgb * (lightCol + 1.0);
+          gl_FragColor = vec4(clamp(c, 0.0, 1.0), texture2D(map2, vUv1 + vec2(burn, time * rise)).r * uFade); }`,
+    };
+  },
+
   // The texture gives only its brightness, as the alpha; `_Intensity` multiplies the alpha too.
   'Hero/Particle/Particles_Transparent_ColorAsAlpha': ({ col, f, u }) => {
     u.tint2 = { value: col('_TintColor', HALF) };
