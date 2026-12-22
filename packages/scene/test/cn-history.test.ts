@@ -201,8 +201,8 @@ describe('the way of a new tile', () => {
   const chain = (s: ConstructedScenes): Timeline[] => Array.from({ length: s.count }, (_, i) => s.chained(i));
 
   it('starts 20 units to the left as the block ends and takes a second by easeOutExpo, the others with it', () => {
-    const { s, at } = play([READY, 'B', 'U 2 -', 'T 2 O 10', 'T 3 L 20', READY, 'B', 'U 2 3', 'V 3 DAMAGE 2', 'T 4 O 30']);
-    const { tl } = at('HeroPower', 1);
+    const g = play([READY, 'B', 'U 2 -', 'T 2 O 10', 'T 3 L 20', READY, 'B', 'U 2 3', 'V 3 DAMAGE 2', 'T 4 O 30']);
+    const { s } = g, { tl } = g.at('HeroPower', 1);
     const move = tl.tracks.find((t) => t.key === 'cn:history:1' && t.prop === 'x' && t.dur > 0);
     expect(move).toMatchObject({ from: -35.05, to: -15.05, dur: 1000, ease: 'outExpo' });
     expect(move?.start).toBeGreaterThanOrEqual(tl.impact ?? Infinity);
@@ -212,8 +212,8 @@ describe('the way of a new tile', () => {
   });
 
   it('waits for the deaths of its attack', () => {
-    const { at } = play([READY, `E 10 L PLAY 1 ${MINION}`, 'E 20 O PLAY 1 MINION_2 MINION ATK=1 HEALTH=1', 'A 10 20', 'V 20 DAMAGE 1', 'E 20 O GRAVEYARD 0 MINION_2 MINION', 'T 2 O 10']);
-    const { tl } = at('Attack');
+    const g = play([READY, `E 10 L PLAY 1 ${MINION}`, 'E 20 O PLAY 1 MINION_2 MINION ATK=1 HEALTH=1', 'A 10 20', 'V 20 DAMAGE 1', 'E 20 O GRAVEYARD 0 MINION_2 MINION', 'T 2 O 10']);
+    const { tl } = g.at('Attack');
     const dead = Math.max(...tl.tracks.filter((t) => t.key === 'c20' && t.lane === 'death').map((t) => t.start + t.dur));
     const start = tl.tracks.find((t) => t.key === 'cn:history:0' && t.prop === 'x' && t.dur > 0)?.start ?? tl.duration;
     expect(start).toBeGreaterThanOrEqual(Math.min(dead, tl.duration));
