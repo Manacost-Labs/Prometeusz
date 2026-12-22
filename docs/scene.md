@@ -1139,9 +1139,9 @@ Not done (P4t), and the data each needs:
   tutorial glow (always the plain rune here); the order of two races on the multi-race plate (HearthstoneJSON's `races`
   order; the client's `Actor` code was not read). A pack built before these (no `Rune` fields, words `VERSION` 1) shows
   no rune slots and no race words (the plates and the banner still show).
-- A card of two classes without `cardClass` in `standard/cards.json` (the Time Travel set): which of them is the left half
-  of its frame is not in the data; they stand in the order of `classes` (of the renders seen, Voodoo Totem and Bitter
-  End have them the other way round). The CLASS tag in the pack would settle it.
+- The halves of a card of two classes stand in the order of `classes`: the client takes them off the bits of
+  MULTIPLE_CLASSES, lowest first (37.2.2), not by the CLASS tag. HearthstoneJSON's renders have some the other way round
+  (Voodoo Totem, Bitter End); no picture of the game was at hand to compare.
 - The curved name banner: the name UberText's `renderOn` curve mesh of the hand prefab (not exported; the name still lies
   flat).
 - The hand cards' hover lift (left out by choice) and the card's own spells.

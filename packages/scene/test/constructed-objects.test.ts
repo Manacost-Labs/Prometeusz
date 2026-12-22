@@ -141,8 +141,8 @@ describe('a card of two classes', () => {
     return [cardClass, second];
   };
 
-  it('has its own class on the left of its frame, the other on the right; three classes are neutral', () => {
-    expect(['A', 'B', 'C', 'D'].map(classes)).toEqual([['MAGE', 'HUNTER'], ['DRUID', 'PALADIN'], ['NEUTRAL', ''], ['MAGE', '']]);
+  it('has the first of its classes on the left of its frame, whatever its own is; three classes are neutral', () => {
+    expect(['A', 'B', 'C', 'D'].map(classes)).toEqual([['HUNTER', 'MAGE'], ['DRUID', 'PALADIN'], ['NEUTRAL', ''], ['MAGE', '']]);
   });
 
   it('is drawn with both frames, parted at `_MiddleValue`; one of one class with its own alone', () => {

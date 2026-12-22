@@ -279,15 +279,13 @@ export function snapshotStandard(frame: CnFrame, ctx: CnContext, std: StdLook): 
 }
 
 /**
- * A card's class as `StdCardInfo.cardClass` has it. Of two classes the card's own (`cardClass`, the client's CLASS tag)
- * is the frame's left half (HearthstoneJSON's renders); a card without one has them in the order of `classes`
- * (допущение: the pack lacks the tag of the Caverns of Time cards). Three and more wear the neutral frame.
+ * A card's class as `StdCardInfo.cardClass` has it. Of two classes the first of `classes` is the frame's left half: the
+ * client reads them off the bits of MULTIPLE_CLASSES, lowest first (the pack's order), whatever the CLASS tag
+ * (`cardClass`) says. Three and more wear the neutral frame.
  */
 function classOf(c: NonNullable<StandardCards[string]>): string {
   const own = typeof c.cardClass === 'string' ? c.cardClass : '';
-  const two = Array.isArray(c.classes) && c.classes.length === 2 ? c.classes : [];
-  const left = two.includes(own) ? own : two[0];
-  const right = two.find((x) => x !== left);
+  const [left, right] = Array.isArray(c.classes) && c.classes.length === 2 ? c.classes : [];
   return left !== undefined && right !== undefined ? `${left}+${right}` : own || 'NEUTRAL';
 }
 
