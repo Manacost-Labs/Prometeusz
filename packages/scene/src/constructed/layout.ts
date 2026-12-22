@@ -104,14 +104,14 @@ export const STD = {
   /** The Your Turn indicator in the middle of the frame (the Recruit sign's place of the recording, P4e). калибровка */
   turn: [-7.72, 4.58, -4.93] as Vec3,
   /**
-   * The mulligan's cards: 3 or 4 in equal shares of `StartingHandZone` (10 wide on the table, x 530-1405 px of the
-   * frame: `MulliganCoinPosition`, 1345 px, is in the last share of four), which keeps the last card and its X left of
-   * the end turn button and the deck. The size is a калибровка; the height only keeps the row over the veil.
+   * The mulligan's cards: 3 or 4 in equal shares of a row, by the client's own screen (docs/scene.md "Behind the end
+   * screen"): 257 px of 1920 from card to card, 215 px of card (`px` counts the actor's margins too), their centres at 510.
+   * That is `StartingHandZone`, 10 wide, seen some 3 over the table. The height here only keeps the row over the veil.
    */
-  mulligan: { x: 967, width: 875, y: 540, height: 5.0, px: 236 },
+  mulligan: { x: 967, width: 1028, y: 510, height: 5.0, px: 260 },
   /**
-   * The veil behind the mulligan and the end screen: over the table's tallest part (`Church_mesh`, 4.5), under the
-   * lowest one of the end screens (5.6). The Battlegrounds veils lie lower (2.0, 3.5): its tables have no towers.
+   * The veil behind the mulligan: over the table's tallest part (`Church_mesh`, 4.5). The Battlegrounds one lies lower
+   * (2.0): its tables have no towers.
    */
   veil: [-7.8, 4.7, -5] as Vec3,
 } as const;

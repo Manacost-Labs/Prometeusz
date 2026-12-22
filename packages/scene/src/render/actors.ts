@@ -294,6 +294,10 @@ export abstract class Actor {
   private transparent = false;
   readonly kind: ObjKind;
   protected readonly ctx: ActorContext;
+  /** Part of an end screen: drawn sharp over the table behind it (`render/behind.ts`). */
+  over = false;
+  /** How far this end screen takes the table out of focus and colour, 0..1. */
+  behind = 0;
 
   constructor(kind: ObjKind, ctx: ActorContext) {
     this.kind = kind;
