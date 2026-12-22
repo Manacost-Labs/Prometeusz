@@ -7,6 +7,7 @@ import json
 import brotli
 
 from hp_assets import files
+from hp_assets.manifest import write_manifest
 
 
 def pack(tmp_path):
@@ -53,6 +54,35 @@ def test_the_index_never_lists_itself_and_a_rebuild_rewrites_nothing(tmp_path):
     data = files.write_index(root)
     assert "files.json" not in [f["path"] for f in data["files"]]
     assert (root / "files.json").stat().st_mtime_ns == before
+
+
+def test_a_step_that_changes_a_pack_renews_its_index(tmp_path):
+    """A partial build (the finishers) left files.json without its files, so a host never fetched them."""
+    root = pack(tmp_path)
+    manifest = {"schema": 1, "client": {"build": "37.2.2.1"}}
+    write_manifest(root, manifest)
+    assert not (root / "files.json").exists()  # a pack without an index (an overlay) gets none
+    files.write_index(root)
+    assert files.stale(root) is None
+    (root / "scene" / "finishers.json").write_text("{}", encoding="utf-8")
+    assert "scene/finishers.json" in files.stale(root)
+    write_manifest(root, {**manifest, "scene": {}})
+    assert files.stale(root) is None
+    data = json.loads((root / "files.json").read_bytes())
+    assert data["build"] == "37.2.2.1" and "scene/finishers.json" in [f["path"] for f in data["files"]]
+
+
+def test_a_stale_index_says_why(tmp_path):
+    root = pack(tmp_path)
+    assert files.stale(root) is None  # none yet
+    files.write_index(root)
+    (root / "art" / "a_lower.webp").write_bytes(b"bb")
+    assert "another size" in files.stale(root)
+    (root / "art" / "a_lower.webp").unlink()
+    assert "not in the pack" in files.stale(root)
+    files.write_index(root)
+    (root / "manifest.json").write_bytes(b'{"schema":2}\n')
+    assert files.stale(root) == "it is of another manifest.json"
 
 
 def test_main_needs_a_build_folder(tmp_path, capsys):

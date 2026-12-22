@@ -158,7 +158,11 @@ def manifest_bytes(manifest: dict) -> bytes:
 
 def write_manifest(root: Path, manifest: dict) -> dict:
     """Keeps the previous `created` when nothing else changed, so a rebuild rewrites nothing. The manifest is the
-    last file a step writes: the compressed copies of every JSON and mesh of the pack follow it (`precompress`)."""
+    last file a step writes: the compressed copies of every JSON and mesh of the pack follow it (`precompress`), and a
+    pack that has the host's download index (`files.json`, hp_assets.files) gets it written again: a step that adds or
+    changes some files (the finishers, the sounds) must not leave a host the old list."""
+    from hp_assets import files  # it builds on this module
+
     manifest = {**manifest, "precompressed": PRECOMPRESSED}
     path = root / "manifest.json"
     if path.is_file():
@@ -167,6 +171,8 @@ def write_manifest(root: Path, manifest: dict) -> dict:
             manifest = {**manifest, "created": previous["created"]}
     write_if_changed(path, manifest_bytes(manifest))
     precompress(root)
+    if (root / files.INDEX).is_file():
+        files.write_index(root, manifest.get("client", {}).get("build"))
     return manifest
 
 

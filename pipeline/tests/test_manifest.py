@@ -192,6 +192,12 @@ def edit_manifest(out, change):
     path.write_text(json.dumps(manifest), encoding="utf-8")
 
 
+def drop_index(root):
+    """A pack of before the build wrote files.json: a stale index is a problem of its own (tests/test_files.py)."""
+    for path in root.glob("files.json*"):
+        path.unlink()
+
+
 @pytest.mark.parametrize(
     ("change", "message"),
     [
@@ -291,6 +297,7 @@ def test_a_pack_of_p2h_needs_no_mesh_copies_and_its_old_pattern_still_names_ever
     edit_manifest(out, lambda m: m.update(precompressed={"files": "*.json", "suffixes": [".br", ".gz"]}))
     for suffix in (".br", ".gz"):
         (root / f"manifest.json{suffix}").write_bytes(compressed((root / "manifest.json").read_bytes(), suffix))
+    drop_index(root)
     assert verify.verify(root)[0] == []
     (root / "cards.json.gz").unlink()
     assert verify.verify(root)[0] == ["cards.json.gz is missing (manifest.precompressed)"]
@@ -346,6 +353,7 @@ def test_a_pack_with_lossless_art_gets_it_lossy_on_the_next_build(pack):
     edit_manifest(out, lambda m: (m["art"].pop("encoding"), m.pop("precompressed")))
     for copy in [*root.rglob("*.json.br"), *root.rglob("*.json.gz")]:
         copy.unlink()
+    drop_index(root)
     assert verify.verify(root)[0] == []  # an old pack passes as it is
     run()
     assert webp_lossy((root / "art" / "BG19_010.webp").read_bytes()) is True

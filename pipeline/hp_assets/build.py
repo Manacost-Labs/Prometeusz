@@ -32,6 +32,7 @@ from hp_assets import standard as standard_source
 from hp_assets import words as standard_words
 from hp_assets.census import load_index
 from hp_assets.extract import KeySpec, crop_image, find_object, load_keys, object_image
+from hp_assets.files import write_index
 from hp_assets.fonts import GLYPHS, render_numbers
 from hp_assets.fonts import SIZE as FONT_SIZE
 from hp_assets.manifest import (
@@ -372,6 +373,7 @@ def build_stage(client: hs.Client, stage: Path, keys_file: Path, cache: Path, jo
         "standard": standard,
     }
     manifest = write_manifest(stage, manifest)
+    write_index(stage, client.build)
     problems, _ = verify(stage, client.build, current=False)
     if problems:
         raise BuildError("the new pack fails verify, the live one is kept:\n  " + "\n  ".join(problems[:20]))
