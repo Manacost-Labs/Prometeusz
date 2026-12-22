@@ -14,6 +14,33 @@ export interface Run {
   readonly timings: readonly Timing[];
 }
 
+/** What the pack writes of an effect's stop: its FSM's event, the states of it, and the systems the event plays. */
+interface Stopping {
+  readonly stopEvent?: string | null;
+  readonly stopStates?: readonly (readonly [string, number])[] | null;
+}
+interface PlayedOn {
+  readonly playOn?: { readonly event: string; readonly t: number } | null;
+}
+
+/**
+ * The run of an effect's stop event (`Death`: the ice breaks, the reborn's motes fly off), named as the event: the
+ * systems its `stopOps` play, at their time; null for an effect whose stop plays none.
+ */
+function stopRun(data: EffectData): Run | null {
+  const { stopEvent, stopStates } = data as Stopping;
+  if (!stopEvent) return null;
+  const at = data.systems.map((s) => {
+    const on = (s as PlayedOn).playOn;
+    return on?.event === stopEvent ? on.t : null;
+  });
+  if (at.every((t) => t === null)) return null;
+  return {
+    name: stopEvent, length: Math.max(0, ...(stopStates ?? []).map(([, t]) => t)),
+    timings: data.systems.map((s, i) => ({ ...timingOf(s, undefined), playAt: at[i] ?? null, stopAt: null, hideAt: null })),
+  };
+}
+
 /** Systems the LOD leaves out: dust born of other particles, and the pebbles and dust of impacts. */
 function lodSystem(key: string, sys: Sys): boolean {
   const name = sys.data.path.slice(sys.data.path.lastIndexOf('/') + 1);
@@ -154,6 +181,8 @@ export class EffectDef {
     for (const [name, v] of Object.entries(data.variants ?? {})) {
       runs.set(name, { name, length: v.length, timings: data.systems.map((s, i) => timingOf(s, v.systems[i])) });
     }
+    const stop = stopRun(data);
+    if (stop && !runs.has(stop.name)) runs.set(stop.name, stop);
     this.runs = runs;
     this.lod = this.systems.map((s) => lodSystem(key, s));
     const unseen = NOT_SEEN[key];

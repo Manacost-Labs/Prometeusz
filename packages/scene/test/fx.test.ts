@@ -510,6 +510,35 @@ describe.skipIf(real === null)('particles.json of the pack', () => {
   });
 });
 
+describe("the run of an effect's stop event (`stopOps`: the ice and the reborn, docs/fidelity.md 49)", () => {
+  const place = { at: [0, 0, 0] as const, yaw: 0, scale: 1 };
+  const data = {
+    ...effect([system({ path: 'R/Mist' }), { ...system({ path: 'R/Shatter', playAt: null }), playOn: { event: 'Death', t: 0.1 } } as SystemData]),
+    stopEvent: 'Death', stopStates: [['Death', 0], ['NoneState', 3]],
+  } as EffectData;
+
+  it('plays only what the event plays, at its time; the default run stays without it', () => {
+    const def = new EffectDef('frozen', data, () => null);
+    expect([...def.runs.keys()]).toEqual(['', 'Death']);
+    expect(def.run('Death')).toMatchObject({ length: 3, timings: [{ playAt: null }, { playAt: 0.1 }] });
+    const at = (run: string | undefined, t: number): number => new EffectInstance(def, { run, seed: 1, place }).count(t);
+    expect(at('Death', 0.05)).toBe(0);
+    expect(at('Death', 0.2)).toBe(20);
+    expect(at(undefined, 0.2)).toBe(20);
+    expect(new EffectDef('t', effect([system()]), () => null).runs.size).toBe(1);
+  });
+
+  it.skipIf(real === null)('of the pack: FX_Shatter with its mist, and the motes of the reborn', () => {
+    const doc = readParticles(JSON.parse(readFileSync(real as string, 'utf8')));
+    const played = (key: string): string[] => {
+      const def = new EffectDef(key, doc?.effects[key] as EffectData, () => null);
+      return def.run('Death').timings.flatMap((t, i) => t.playAt === 0 ? [def.data.systems[i]?.path.split('/').pop() ?? ''] : []);
+    };
+    expect(played('frozen')).toEqual(['FX_Shatter', 'FX_Mist_burst']);
+    expect(played('reborn')).toEqual(['FX_Death_Motes']);
+  });
+});
+
 describe("a prewarmed loop (Unity's prewarm: the hero choice banner's smoke, P2k hero.choice.banner.motes)", () => {
   const place = { at: [0, 0, 0] as [number, number, number], yaw: 0, scale: 1 };
   const looping = (prewarm: boolean): SystemData => {
