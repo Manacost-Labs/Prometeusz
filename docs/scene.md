@@ -1104,8 +1104,9 @@ speed, pure), `mixer.ts` (`SceneSound`: the gate, scheduling, the cache; `webAud
 - an `Attack` plays the lunge (`attack`, `attack.opponent` for the opponent's or Bob's, `hero.attack` for a hero) and
   the card's attack sound at the step's start; the impact comes with its effect;
 - by the step's kind: Battlegrounds `TurnStart` → `turn.start` (the recruit banner), `CombatStart` → `combat.start`,
-  `Refresh` → `refresh`, `HeroPower` → `hero.power`; Constructed `HeroPower` → `hero.power`, `End` → `std.turn.end`,
-  our `TurnStart` → `std.turn.start` and `std.mana` (the opponent's turn is silent, as in the game);
+  `Refresh` → `refresh`, `HeroPower` → `hero.power`; Constructed `HeroPower` → `hero.power`,
+  `TurnStart` → `std.turn.end` as the end-turn button turns over (either way; nothing when it does not turn), and our
+  `TurnStart` → `std.turn.start` and `std.mana` with the crystals;
 - the same sound twice within 40 ms plays once (a row of frozen minions).
 
 A card's sound is looked up in the player's language, then `en`. An event without sounds in the pack (`damage`,
@@ -1120,7 +1121,8 @@ playback rate is its pitch (the speed does not change the pitch). Reduced motion
 
 **Loading**: nothing of the sound is fetched until the volume first goes above 0; then `sounds.json` once, and a
 clip when a step first needs it, the next step's clips ahead of it. Decoded clips are kept (the last 256 used). A
-clip that arrives more than 150 ms after its time is dropped (it would sound out of step); at most 16 sound at once.
+clip that arrives more than 150 ms after its time is dropped (it would sound out of step); at most 3 of one clip and 16 in all
+sound at once, the oldest fades first, and a limiter closes the mix (docs/sound-fidelity.md, by event).
 Nothing waits for sound: `show` resolves as before and the first paint never waits on it. The AudioContext is made at
 the first `setSound` above 0 (the player calls it from a click or a key: a page's audio needs a gesture) and resumed
 on later calls; while it is suspended no cue is scheduled.

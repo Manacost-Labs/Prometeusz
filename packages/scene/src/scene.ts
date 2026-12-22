@@ -12,7 +12,7 @@ import { marks as marksOf, type Mark } from './marks.ts';
 import { ConstructedScenes } from './constructed/steps.ts';
 import { ART_MARK, artBox, cardTypes, constructedPack, hasStandardBoard, retiredOut, runeList, standardArt, standardBook, type StandardCards, type StandardText, type TexturePack } from './constructed/looks.ts';
 import { blankPixels, CARD_DATA, firstPortrait, portraitBox, Portraits } from './manacost.ts';
-import { readLook, stdLook, stdProbes, stdTemplatesOf } from './constructed/standard.ts';
+import { readLook, STD_KEYS, stdLook, stdProbes, stdTemplatesOf } from './constructed/standard.ts';
 import type { StdLook } from './constructed/snapshot.ts';
 import { stdActor, stdClipInstances } from './constructed/actors.ts';
 import type { Clip } from './screens/clips.ts';
@@ -1303,12 +1303,14 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
     const frame = step.frame;
     const actor = frame.actor;
     const by = 'by' in frame ? frame.by : actor?.side ?? null;
+    const button = tl.next.objects[STD_KEYS.endTurn];
     return stepCues({
       mode: constructed ? 'cn' : 'bg',
       kind: frame.kind,
       side: by,
       ...(actor?.cardId ? { actor: { cardId: actor.cardId, key: `c${String(actor.id)}`, hero: actor.type === 'HERO' } } : {}),
-      fx: list.map((e) => ({ effect: e.effect, start: e.start, key: e.key, cardId: e.cardId ?? cardOf(e.key) })),
+      ...(button ? { flips: tl.prev.objects[STD_KEYS.endTurn]?.used !== button.used } : {}),
+      fx: list.map((e) => ({ effect: e.effect, start: e.start, key: e.key, cardId: e.cardId ?? cardOf(e.key), warp: e.warp })),
     });
   };
   let marksOn = o.marks;

@@ -161,25 +161,10 @@
 `Card_Play_Secret_*`, `Card_Play_Ally_BattleCry`, `Card_Play_Ally_Enrage`, четыре `FX_Ally_Attack_Impact_Battlegrounds_*`
 (звуки удара существ на Полях сейчас взяты из общих префабов), плейлисты 236 и 237, общий `SoundConfig`.
 
-## Правки в чужих файлах
+## Правка в чужом файле
 
-Не сделаны: файлы вне этой задачи.
+Не сделана: файл вне этой задачи.
 
 1. **`pipeline/hp_assets/sounds/reader.py`, `sounds_of_action`.** У `AudioPlayClipAction` не читается `m_Pitch`, поэтому в
    пакете нет тона покупки, продажи и тройки. Нужно умножать тон звука на `m_Pitch`. Пока тон задан в `sound/plan.ts`
    (`PITCH`); тон из пакета важнее.
-2. **`packages/scene/src/scene.ts`, `cuesOf`.** Передать звуку часы эффекта и настоящий поворот кнопки:
-
-   ```ts
-   // импорт: добавить STD_KEYS к './constructed/standard.ts'
-   const turn = STD_KEYS.endTurn;
-   return stepCues({
-     // …как сейчас…
-     ...(turn in tl.next.objects ? { flips: tl.prev.objects[turn]?.used !== tl.next.objects[turn]?.used } : {}),
-     fx: list.map((e) => ({ effect: e.effect, start: e.start, key: e.key, cardId: e.cardId ?? cardOf(e.key), warp: e.warp })),
-   });
-   ```
-
-   Без неё остаются две неточности. Если партию начинает соперник, на его первом ходу слышен лишний переворот: кнопка
-   уже «Ход противника». Существо, ставшее золотым на столе, стучит на 483 мс вместо 300.
-3. **`docs/scene.md`, раздел Sound** описывает прежнее поведение: `End` → `std.turn.end`, 16 звуков с отбросом новых.
