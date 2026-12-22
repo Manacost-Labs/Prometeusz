@@ -78,8 +78,9 @@ function texts(h: Helpers, a: SecInstance): Pick<Template, 'anchors'> & { ems: R
  */
 function outlinePlane(h: Helpers, a: SecInstance, l: Loaded): Part | undefined {
   const plane = h.parts(a, l, { under: '/CardStateMgr/Highlight/', skip: [NESTED] }).find((p) => /\/Highlight_Card_Plane(_Mesh)?$/.test(p.name));
-  if (!plane) return undefined;
-  const box = new THREE.Box3().setFromBufferAttribute(plane.geometry.getAttribute('position') as THREE.BufferAttribute);
+  const points = plane?.geometry.getAttribute('position') as THREE.BufferAttribute | undefined;
+  if (!plane || !points) return plane;
+  const box = new THREE.Box3().setFromBufferAttribute(points);
   const size = box.getSize(new THREE.Vector3());
   if (Math.abs(size.x - 1) < 0.01) return plane;
   const unit = new THREE.Matrix4().compose(box.getCenter(new THREE.Vector3()), new THREE.Quaternion(0, 1, 0, 0), new THREE.Vector3(size.x, 1, size.z));
@@ -99,7 +100,7 @@ export function signatureRecipes(h: Helpers): Record<SignatureTemplate, Recipe> 
     const geometry = node ? l.geometry(node.mesh) : undefined;
     const matrix = node ? h.hierarchy(a, false)[node.t] : undefined;
     const plane = outlinePlane(h, a, l);
-    const states = textStates(a, fsm, (x, root) => h.hierarchy(x, root));
+    const states = textStates(a, fsm, (...of) => h.hierarchy(...of));
     return {
       parts: portraits([...h.parts(a, l, { skip: HAND_SKIP, show: HAND_SHOWN }), ...h.parts(a, l, { under: '/RuneBanner/', skip: [...RUNE_SKIP, NESTED] })]),
       ...texts(h, a), runes: runeSlots(a, l),

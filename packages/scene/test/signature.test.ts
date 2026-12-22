@@ -205,8 +205,11 @@ describe.runIf(layout?.code?.signature && list)('the pack\'s own data', () => {
   const fsm = packFile('fsm.json') as FsmDoc;
   const defs = sectionMaterials(scene, BASE);
   const recipes = signatureRecipes({ parts, anchors, hierarchy, spellPose, uberLabel });
+  /** The meshes are not read; a hand frame's outline plane has the size of `Highlight_Card_Plane_Mesh`. */
+  const geometry = (id: string): THREE.BufferGeometry => (id.startsWith('Highlight_Card_Plane_Mesh.')
+    ? new THREE.PlaneGeometry(4.086, 4.176).rotateX(-Math.PI / 2).translate(-0.087, 0.029, 0.024) : new THREE.BufferGeometry());
   const make = (name: keyof typeof recipes): NonNullable<ReturnType<(typeof recipes)[typeof name]>> => {
-    const t = recipes[name](scene, { geometry: () => new THREE.BufferGeometry(), material: (id) => defs.get(id) }, fsm);
+    const t = recipes[name](scene, { geometry, material: (id) => defs.get(id) }, fsm);
     if (!t) throw new Error(`no ${name}`);
     return t;
   };
@@ -232,6 +235,11 @@ describe.runIf(layout?.code?.signature && list)('the pack\'s own data', () => {
       expect(t.outline?.plane.name, actor).toMatch(/Highlight_Card_Plane/);
       if (!actor.startsWith('std.hand.')) continue;
       expect(t.anchors.CostUberText, actor).toBeDefined();
+      // The unit square of the plain cards' plane: the silhouette is measured by its matrix.
+      const plane = t.outline?.plane;
+      const unit = new THREE.Box3().setFromBufferAttribute(plane?.geometry.getAttribute('position') as THREE.BufferAttribute).getSize(new THREE.Vector3());
+      expect([unit.x, unit.z].map((v) => Number(v.toFixed(3))), actor).toEqual([1, 1]);
+      expect(new THREE.Vector3().setFromMatrixScale(plane?.matrix ?? new THREE.Matrix4()).x, actor).toBeCloseTo(4.086, 2);
       expect(t.texts === undefined, actor).toBe(actor.endsWith('.25'));
       if (!t.texts) continue;
       const z = (m: THREE.Matrix4 | undefined): number => m?.elements[14] ?? 0;
