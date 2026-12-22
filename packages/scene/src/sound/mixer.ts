@@ -34,6 +34,8 @@ export interface AudioOut {
 
 /** A clip whose buffer comes later than this after its time is not played (it would sound out of step). */
 export const LATE_S = 0.15;
+/** What comes with a step's very end (the Coin's card) is not lost to a next step shown a few ms early: this long (s). */
+const EDGE_S = 0.05;
 /**
  * At most this many clips sound at once, and this many of one sound: the oldest gives way to the new one, which is
  * what the eye is on. A choice of ours, over the client's own playback limits (`SoundIndex.limits`), which name 155
@@ -144,8 +146,8 @@ export class SceneSound {
     // What sounds goes on, and so does what the step before has begun (a sound that comes late in its effect: the
     // banner's after the table's turn); its events that have not come are dropped.
     const t0 = out.now();
-    this.run.ended = Math.min(this.run.ended, t0);
-    for (const p of [...this.playing]) if (p.from > t0) this.silence(p);
+    this.run.ended = Math.min(this.run.ended, t0 + EDGE_S);
+    for (const p of [...this.playing]) if (p.from > t0 + EDGE_S) this.silence(p);
     if (this.volume <= 0 || !index) return;
     out.resume();
     if (!out.running()) {
