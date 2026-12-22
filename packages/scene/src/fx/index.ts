@@ -17,7 +17,7 @@ import { EffectDef, EffectInstance, ParticleWorld, type FxAssets, type MotionOf,
 import { NodeRig, withClipIds, type NodeEffectData, type NodeOp } from './nodes.ts';
 import { EffectMeshes, type MeshAssets, type PoolMatDef } from './meshes.ts';
 import { renderToTexture, surfaceColor } from './offscreen.ts';
-import { cnClip, cnEffect, CN_MESH_EFFECTS } from './constructed.ts';
+import { cnClip, cnEffect, CN_MESH_EFFECTS, cnRuns } from './constructed.ts';
 import { HEAL_EFFECTS, healEffect, healOf, healSize, labelHeal } from './heal.ts';
 import type { Digits } from '../render/numbers.ts';
 import { drawOrder, FINISHER, prepareFinisher, type Finishers } from './finishers.ts';
@@ -498,8 +498,7 @@ async function loadNodes(
   // A finisher's file carries its own clips.
   const clips = new Map<string, Clip>(inline);
   // The runs of a Constructed effect have rigs of their own.
-  const runsOf = (k: string, d: NodeEffectData): (readonly [string, readonly NodeOp[]])[] => (battlegrounds || !CN_MESH_EFFECTS.has(k) ? []
-    : Object.entries(d.variants ?? {}).map(([name, v]) => [name, withClipIds((v.ops ?? []) as readonly NodeOp[], d)] as const));
+  const runsOf = battlegrounds ? () => [] : cnRuns;
   const wanted = new Set(datas.flatMap(([k, d]) => [...withClipIds((d.ops ?? []) as readonly NodeOp[], d), ...runsOf(k, d).flatMap(([, ops]) => ops)].map((o) => o.clip).filter((c): c is string => typeof c === 'string' && !inline.has(c))));
   if (wanted.size > 0 && clipIndex) {
     try {
