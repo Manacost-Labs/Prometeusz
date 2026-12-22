@@ -137,8 +137,16 @@ export class ConstructedScenes {
     });
   }
 
+  /** Milliseconds at x1. The game's clock asks for every step (`MatchClock`): one not built yet is measured, not kept. */
   duration(i: number): number {
-    return this.durations.get(i) ?? this.timeline(i).duration;
+    let d = this.durations.get(i);
+    if (d === undefined) {
+      const step = this.replay.steps[i];
+      if (!step) throw new RangeError(`step ${String(i)}`);
+      d = this.choreograph(i, step).duration;
+      this.durations.set(i, d);
+    }
+    return d;
   }
 
   marks(i: number): Mark[] {

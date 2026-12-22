@@ -176,6 +176,17 @@ export class Playback {
   /** The row `fxClock` hands out, rewritten every frame. */
   private readonly clock = { step: 0, t: 0, from: 0 };
 
+  /** The moment on screen: its step and the time into it (ms at x1); null, the step's end (its snapshot). */
+  get moment(): { step: number; t: number | null } {
+    const m = this.instant;
+    m.step = this.step;
+    m.t = this.anim || this.closing ? this.at : this.sought?.t ?? null;
+    return m;
+  }
+
+  /** The row `moment` hands out, rewritten every frame. */
+  private readonly instant: { step: number; t: number | null } = { step: 0, t: null };
+
   /** The speed of the animating step, 1 when none animates. */
   get speed(): number {
     return this.anim?.speed ?? (this.closing ? this.ended?.speed : undefined) ?? 1;
@@ -223,6 +234,7 @@ export class Playback {
     this.finish();
     this.ended = null;
     this.closing = false;
+    this.current = i;
     const tl = played ? this.steps.chained(i) : this.steps.timeline(i);
     this.state = t >= tl.duration ? this.steps.snapshot(i) : sceneAt(tl, t);
     this.sought = t < tl.duration ? { tl, t } : null;

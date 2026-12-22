@@ -340,6 +340,16 @@ const SPELLS: { name: TemplateName; key: string; skip?: string[]; only?: string[
   { name: 'heroFrozen', key: 'std.hero.frozen', skip: ['FX_', 'SFX_'] },
   // The bubble over an immune hero, at the hero's size (its own spell; a pack before it has none).
   { name: 'heroImmune', key: 'std.hero.immune' },
+  // The hero's own spells of its keywords, a weapon's badges and bubble, the doors over a locked secret (P2l's table; the
+  // renderers their FSMs show, else all: `spellTemplate`).
+  { name: 'heroTaunt', key: 'std.hero.taunt' },
+  { name: 'heroStealth', key: 'std.hero.stealth' },
+  { name: 'heroWindfury', key: 'std.hero.windfury' },
+  { name: 'weaponDeathrattle', key: 'std.weapon.deathrattle' },
+  { name: 'weaponPoison', key: 'std.weapon.poisonous' },
+  { name: 'weaponLifesteal', key: 'std.weapon.lifesteal' },
+  { name: 'weaponImmune', key: 'std.weapon.immune' },
+  { name: 'secretLocked', key: 'std.secret.locked' },
   // Lifesteal's heart under the minion (the poison drip's place: the drip wins, as venom gives way to it).
   { name: 'lifesteal', key: 'std.lifesteal' },
   // Elusive's shimmer and a damaged enrage minion's rage (no data in the replay: the card's mechanic, see standard.ts).

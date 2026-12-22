@@ -18,6 +18,7 @@ import type { StdLook } from './constructed/snapshot.ts';
 import { stdActor, stdClipInstances } from './constructed/actors.ts';
 import type { Clip } from './screens/clips.ts';
 import { cnFxEvents, cnNeededEffects } from './constructed/fx.ts';
+import { standingEffects, standingFx } from './constructed/standing.ts';
 import { gemOf, gemPicture, handCost } from './constructed/cost-gem.ts';
 import { HandHover, handPose, hoverableHand } from './constructed/hover.ts';
 import { cardPreview, drawnPreview } from './constructed/preview.ts';
@@ -33,6 +34,7 @@ import { drawnPrices } from './render/price.ts';
 import type { TexRef } from './render/materials.ts';
 import { canvasDigits, Digits, parseFnt, type BmFont } from './render/numbers.ts';
 import { Playback } from './playback.ts';
+import { MatchClock, Spare } from './living.ts';
 import { Pacer } from './pacer.ts';
 import { SceneView } from './render/view.ts';
 import { anisotropy, phoneScreen, type RenderQuality } from './render/quality.ts';
@@ -48,6 +50,7 @@ import { readSoundIndex, soundsFile } from './sound/plan.ts';
 import { tableCues } from './sound/table.ts';
 import { PART } from './timings.ts';
 import { PALETTE } from './palette.ts';
+import { StandingFx } from './fx/standing.ts';
 import { finishersUrl, loadFinishers } from './fx/finishers.ts';
 import { fetchParticles, fxEvents, loadFx, neededEffects, particlesUrl, type SceneFx } from './fx/index.ts';
 import { heroNameKey, loadCornerClips, loadInstanceClips, previewObject, screenActor, TEXT, textPicture } from './screens/index.ts';
@@ -411,6 +414,8 @@ export function neededTemplates(replay: AnyReplay, std?: StdLook): Set<TemplateN
         for (const n of std ? stdTemplatesOf(o) : templatesOf(o)) want.add(n);
         if (o.kind === 'minion') want.add('summonGlow').add('deathrattle').add('splat').add('battlecry');
         if (o.kind === 'hero') want.add('heroSplat').add('splat');
+        // The card data, not read yet, say which weapon has a deathrattle.
+        if (o.kind === 'weapon') want.add('weaponDeathrattle');
       }
       if (steps.snapshot(i).maxGold > 0) want.add('coin');
     }
@@ -780,7 +785,7 @@ export function createScene(canvas: HTMLCanvasElement, o: SceneOptions): Promise
 
 /** What `createSceneWith` needs of the view: the parts of `SceneView` the scene calls. */
 export type SceneViewPart = Pick<SceneView, 'warmUp' | 'resize' | 'draw' | 'frameBox' | 'screenOf' | 'dispose'>
-  & Partial<Pick<SceneView, 'add' | 'pixels' | 'prepare' | 'dropAhead' | 'probe' | 'before' | 'setAppearance' | 'moment' | 'compactGpu' | 'lowQuality' | 'softwareRenderer' | 'setQuality'>> & {
+  & Partial<Pick<SceneView, 'add' | 'pixels' | 'prepare' | 'dropAhead' | 'probe' | 'before' | 'setAppearance' | 'moment' | 'tableTime' | 'compactGpu' | 'lowQuality' | 'softwareRenderer' | 'setQuality'>> & {
   renderer: Pick<SceneView['renderer'], 'initTexture'> & { info: { programs?: unknown[] | null } };
 };
 
@@ -892,7 +897,8 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
   // The clip index from the manifest, whatever the kit hands over (review P4h M2).
   const clipIndex = pack.scene.kind === 'section' ? pack.scene.clipFiles ?? null : null;
   const bgReplay: BgReplay | null = isConstructed(o.replay) ? null : o.replay;
-  const wantedFx = isConstructed(o.replay) ? cnNeededEffects(o.replay) : neededEffects(o.replay);
+  const wantedFx = isConstructed(o.replay)
+    ? new Set([...cnNeededEffects(o.replay), ...(stdWanted ? standingEffects(o.replay) : [])]) : neededEffects(o.replay);
   // The finishers the replay's combats end with (docs/finishers.md): none without the field or in an older pack.
   const finisherLoad = bgReplay && particles ? loadFinishers(finishersUrl(o.pack.manifest, pack.base), pack.base, bgReplay) : null;
   finisherLoad?.catch(() => undefined);
@@ -1126,6 +1132,7 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
     const instances = stdClipInstances(o.replay);
     Promise.resolve()
       .then(() => loadInstanceClips(o.pack.manifest, pack.base, instances, stdClips, (url) => fetchJson<unknown>(url)))
+      .then(() => { if (!released) redraw(); })
       .catch((e: unknown) => { if (!released) emit('missing-art', `clips: ${e instanceof Error ? e.message : String(e)}`); });
   }
 
@@ -1225,6 +1232,9 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
       probe = () => undefined;
     };
     if (!o.reducedMotion || !view.prepare) probe();
+    const stand = (effects: SceneFx): void => {
+      if (std && isConstructed(o.replay)) effects.standing = new StandingFx(standingFx(o.replay, std), effects.defs);
+    };
     const isLowStart = view.lowQuality === true;
     const attachFx = (loadedFx: SceneFx): void => {
       fx = loadedFx;
@@ -1243,6 +1253,7 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
       }
       loadedFx.art = (cardId) => cardTextures.art(cardId);
       loadedFx.digits = digits;
+      stand(loadedFx);
     };
     if (isLowStart) {
       // In low quality particles are disabled, so do not block first frame waiting for particle meshes/clips.
@@ -1291,6 +1302,7 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
       if (fx) fx.art = (cardId) => cardTextures.art(cardId);
       if (fx) fx.digits = digits;
     }
+    if (fx) stand(fx);
   } catch (e) {
     giveUp();
     throw e;
@@ -1520,6 +1532,21 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
     if (playing && playing.t < playing.tl.duration - KEEP_AHEAD * playback.speed) return false;
     return boardTurnAt(steps.timeline(step + 1)) !== null;
   };
+  /** The standard table's own motion goes by the game's time (`living.ts`), as long as the device has frames to spare. */
+  const matchClock = std ? new MatchClock({ count: steps.count, length: (i) => steps.duration(i) }) : null;
+  const spare = new Spare();
+  let tableTime = 0;
+  if (matchClock) {
+    // The steps' lengths ahead of a seek, a few at a time.
+    const measure = (i: number): void => {
+      idle((deadline) => {
+        let k = i;
+        do matchClock.start(++k); while (k < steps.count && (deadline?.timeRemaining() ?? 0) > 4);
+        if (k < steps.count) measure(k);
+      });
+    };
+    measure(0);
+  }
   const draw = (now: number, still = false): void => {
     const reduced = playback.reducedMotion;
     const low = isLow();
@@ -1532,9 +1559,18 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
       // An in-flight step may be interpolating a copy created before the user changed the bartender.
       if (playback.state.objects.bob) playback.state.objects.bob.cardId = appearance.bartenderId;
     }
+    const moves = matchClock !== null && !reduced && !low;
+    // Too slow for its own motion, the table stands as it was; without motion at all, as at the game's start.
+    if (!moves) tableTime = 0;
+    else if (!spare.slow) {
+      const { step, t } = playback.moment;
+      tableTime = matchClock.at(step, t);
+    }
+    if ('tableTime' in view) view.tableTime = tableTime;
     if (fx) {
       fx.group.visible = !low;
-      fx.draw(reduced || low || fxOff ? null : playback.fxClock ?? fxAt, playback.state.board, playback.speed >= 4);
+      fx.draw(reduced || low || fxOff ? null : playback.fxClock ?? fxAt, playback.state, playback.speed >= 4,
+        moves && !spare.slow && !fxOff ? { step: playback.step, time: tableTime, start: (i) => matchClock.start(i) } : null);
     }
     const clock = reduced ? null : playback.fxClock ?? fxAt;
     if ('moment' in view) view.moment = clock && { clock, steps, ...(fx?.now ?? { effects: [], count: 0 }) };
@@ -1549,6 +1585,7 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
     raf = 0;
     const shown = onScreen && pageShown;
     const changed = playback.tick(now, shown);
+    if (matchClock) spare.frame(now, shown && playback.animating);
     const reduced = playback.reducedMotion;
     const idleReduced = reduced || (isLow() && !playback.animating);
     // Marks fading in and the hero card coming or going draw every frame.
@@ -1812,6 +1849,7 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
     setQuality(quality) {
       const wasLow = isLow();
       view.setQuality?.(quality);
+      spare.reset();
       const nowLow = isLow();
       if (wasLow && !nowLow && fx) {
         fx.group.visible = true;

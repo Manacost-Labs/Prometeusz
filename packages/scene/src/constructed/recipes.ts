@@ -5,6 +5,7 @@
 import * as THREE from 'three';
 import type { Part, RuneSlot, StdTemplate, Template, UberLabel } from '../render/kit.ts';
 import type { MatDef } from '../render/materials.ts';
+import { GRYPHON } from './gryphon.ts';
 import type { FsmDoc, Pose, SecBehaviour, SecInstance, SecScene } from '../render/section.ts';
 import { sigilSpawn } from './sigil.ts';
 
@@ -145,14 +146,18 @@ export function runeSlots(a: SecInstance, l: Pick<Loaded, 'material'>): Record<s
 }
 
 /**
- * The board's parts left out: what the code shows by state (the decks by their count, the DK's corpse counters), the
- * gryphon (its prefab pose is in flight over the camera, and the pack has no clip that seats it) and `WeaponSocketMgr`.
+ * The board's parts left out: what the code shows by state (the decks by their count, the DK's corpse counters) and
+ * `WeaponSocketMgr`; the gryphon too in a pack without its bones (`seated`): its prefab pose is in flight over the camera.
  * That one is a leftover of the first boards: `PlaySurface_WepNone` / `WepBoth` are whole play surfaces over the
  * board's own (`STW_PlaySurfaceProjected`, the same picture), every one of its renderers is off in the prefab, the
  * sockets have no material and `WepFriendly` / `WepOpposing` no mesh. Drawn, they cut dark slits round the end turn
  * button and left a broken arc by a hero without a weapon.
  */
-const BOARD_CODE = ['/DeckStates/', '/WeaponSocketMgr/', '/CorpseCounter_', '/Fatigue_DeckGlow/', 'STW_Gryphon_Animated'];
+const BOARD_CODE = ['/DeckStates/', '/WeaponSocketMgr/', '/CorpseCounter_', '/Fatigue_DeckGlow/'];
+const GRYPHON_NAME = GRYPHON.slice(GRYPHON.lastIndexOf('/') + 1);
+
+/** The gryphon's mesh, off in the prefab (its component's code shows it), when the pack has what seats it. */
+const seated = (b: SecInstance): string | undefined => b.nodes.find((n) => n.path.startsWith(`${GRYPHON}/`) && n.bones)?.path;
 
 /** The default card back's material (`cardBack.fields.m_CardBackMaterial`, P2l), null without it. */
 export function backMaterial(s: SecScene): string | null {
@@ -285,7 +290,14 @@ export function stdRecipes(h: Helpers): Record<StdTemplate, Recipe> {
     };
   });
   const recipes: Partial<Record<StdTemplate, Recipe>> & Record<string, Recipe> = {
-    'std:board': (s, l) => (s.boards.standard ? { parts: h.parts(s.boards.standard, l, { keepRoot: true, skip: BOARD_CODE }), anchors: {} } : null),
+    'std:board': (s, l) => {
+      const b = s.boards.standard;
+      if (!b) return null;
+      const gryphon = seated(b);
+      return { parts: h.parts(b, l, {
+        keepRoot: true, ...(gryphon ? { skip: BOARD_CODE, show: new Set([gryphon.slice(gryphon.lastIndexOf('/') + 1)]) } : { skip: [...BOARD_CODE, GRYPHON_NAME] }),
+      }), anchors: {} };
+    },
     'std:deck:L': deck('Friendly'),
     'std:deck:O': deck('Opposing'),
     'std:corpses:L': corpses('Friendly'),

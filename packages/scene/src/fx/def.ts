@@ -2,6 +2,7 @@
 // recording shows otherwise than the data (`NOT_SEEN`, `SEEN_AS`).
 import { maxOf, num } from './curves.ts';
 import { prepareSystem, timingOf, type EmitterMesh, type Sys, type Timing } from './emit.ts';
+import type { Place } from './instance.ts';
 import type { CurveData, EffectData, MaterialData, SystemData } from './types.ts';
 
 /** A looping system nothing stops (a held effect) emits at most this long (s of the effect). */
@@ -156,6 +157,14 @@ function seenAs(key: string, data: EffectData, rubble: boolean): EffectData {
   return { ...data, systems, materials };
 }
 
+/**
+ * Effects whose prefab hangs on an actor by its root's own place: the root's saved offset is a part of the look (both
+ * stars burst at the badge under the portrait), so their place moves by it (`EffectDef.placeOn`). The other roots off
+ * zero are not such: they keep the place on the table they were saved at (`impact`, `freeze`, `sell`…). The sparks of
+ * a taunt gained, a buff's and the broken poison bottle hang on their minion too and stand as they were tuned, at its centre.
+ */
+const ON_ACTOR: ReadonlySet<string> = new Set(['trigger', 'poisonous', 'std.hero.taunt']);
+
 /** An effect of particles.json prepared for play. */
 export class EffectDef {
   readonly key: string;
@@ -194,6 +203,16 @@ export class EffectDef {
       const skip = unseen?.test(s.path) && !(rubble && s.path.endsWith('/FX_Rubble1'));
       return s.render.mode !== 5 && s.render.visible && mat !== undefined && mat !== null && !skip;
     });
+  }
+
+  /** Where the effect's root is for an actor at `place` (`ON_ACTOR`), the same place for any other effect. */
+  placeOn(place: Place): Place {
+    const p = ON_ACTOR.has(this.key) ? this.data.transforms[0]?.p : undefined;
+    if (!p) return place;
+    const [x = 0, y = 0, z = 0] = p;
+    const k = place.scale * (place.fit ?? 1), a = (place.yaw * Math.PI) / 180;
+    const cos = Math.cos(a), sin = Math.sin(a);
+    return { ...place, at: [place.at[0] + (x * cos + z * sin) * k, place.at[1] + y * k, place.at[2] + (z * cos - x * sin) * k] };
   }
 
   /** The latest any particle of any run can live (s): how far back the frame looks for its tails. */

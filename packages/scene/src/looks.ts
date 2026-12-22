@@ -30,6 +30,10 @@ const LOOKS: readonly Look[] = [
   { turn: 'burstTurn', kinds: MINION, fields: ['spellburst', 'frenzy'], on: (o) => o.spellburst || o.frenzy, ms: DETAIL_MS.burst },
   // Only the first armor folds the shield together and only the last of it splits it.
   { turn: 'armorTurn', kinds: ['hero'], fields: ['armor'], on: (o) => o.armor > 0, ms: DETAIL_MS.armor },
+  // A hero of the standard game and a locked secret (`constructed/badges.ts`).
+  { turn: 'tauntTurn', kinds: ['hero'], fields: ['taunt'], on: (o) => o.taunt, ms: DETAIL_MS.heroTaunt },
+  { turn: 'windfuryTurn', kinds: ['hero'], fields: ['windfury'], on: (o) => o.windfury, ms: DETAIL_MS.heroWindfury },
+  { turn: 'lockTurn', kinds: ['secret'], fields: ['locked'], on: (o) => o.locked, ms: DETAIL_MS.lock },
 ];
 
 /** The turn `tavern-tails.ts` starts by itself. */

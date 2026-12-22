@@ -5,6 +5,8 @@ import type { CnChange, CnFrame, CnSide } from '@hearthpulse/hpr';
 export interface Locks {
   /** Face-up secrets in their sheath (replay ids). */
   sheathed: ReadonlySet<number>;
+  /** Secrets that cannot go off: SECRET_LOCKED. */
+  locked: ReadonlySet<number>;
   /** Locations in play that cannot be used: LOCATION_ACTION_COOLDOWN. Their doors are shut, or ajar (`ajar`). */
   cooling: ReadonlySet<number>;
   /**
@@ -59,6 +61,7 @@ export class LockFold {
     for (const ch of changes) this.apply(ch);
     return {
       sheathed: new Set([...this.secrets].filter(([, s]) => s.sheathed).map(([id]) => id)),
+      locked: new Set([...this.secrets].filter(([, s]) => s.locked).map(([id]) => id)),
       ...doorsOf(this.locations),
     };
   }

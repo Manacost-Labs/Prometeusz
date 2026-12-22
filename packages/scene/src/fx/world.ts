@@ -47,6 +47,9 @@ interface Batch {
 export interface Playing {
   inst: EffectInstance;
   t: number;
+  /** Only the particles born between these moments of the effect (s) are drawn (a standing effect that came or went). */
+  from?: number;
+  to?: number;
 }
 
 const QUAD = new THREE.PlaneGeometry(1, 1);
@@ -210,7 +213,7 @@ export class ParticleWorld {
     const lean = lod && active > LOD_INSTANCES;
     const s = this.s, col = this.col, w = this.w, mo = this.m;
     for (let li = 0; li < count; li++) {
-      const { inst, t } = list[li] as Playing;
+      const { inst, t, from = -Infinity, to = Infinity } = list[li] as Playing;
       if (t < 0 || t > inst.until) continue;
       const def = inst.def;
       const S = inst.scale;
@@ -232,8 +235,9 @@ export class ParticleWorld {
         const carried = part.motion && !sys.world ? part.motion(t, mo) : false;
         const pb = part.b;
         for (let i = 0; i < pb.n; i++) {
-          const age = (t - (pb.born[i] as number)) * sys.speed;
-          if (age < 0 || age >= (pb.life[i] as number)) continue;
+          const born = pb.born[i] as number;
+          const age = (t - born) * sys.speed;
+          if (age < 0 || age >= (pb.life[i] as number) || born < from || born >= to) continue;
           // Past the budget a particle is not moved either: it is counted as left out.
           if (total >= PARTICLE_BUDGET || b.n >= b.capacity) {
             dropped++;
