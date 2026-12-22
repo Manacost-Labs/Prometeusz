@@ -427,6 +427,7 @@ describe('webAudioOut', () => {
       readonly destination = {};
       createGain(): unknown { return node(); }
       createWaveShaper(): unknown { return node(); }
+      createConstantSource(): unknown { return { ...node(), offset: {}, start: () => undefined }; }
       createDynamicsCompressor(): unknown { return { ...node(), threshold: {}, knee: {}, ratio: {}, attack: {}, release: {} }; }
       resume = resume;
     });

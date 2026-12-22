@@ -195,7 +195,7 @@ const FADE_S = 0.06;
 const VOLUME_S = 0.015;
 
 /** The common limiter: from this level (dB) up the sum is pressed `ratio` to one, so that a big combat does not crackle. */
-const LIMITER = { threshold: -6, knee: 0, ratio: 20, attack: 0.002, release: 0.2 } as const;
+const LIMITER = { threshold: -2, knee: 0, ratio: 20, attack: 0.002, release: 0.2 } as const;
 /** WebAudio's compressor makes up for what it takes at full scale, to the power 0.6 (its specification): taken back. */
 const MAKEUP = 10 ** ((LIMITER.threshold * (1 - 1 / LIMITER.ratio) * 0.6) / 20);
 /** What still passes it (its attack's first ms) bends from here to full scale, which nothing exceeds. */
@@ -221,6 +221,12 @@ export function masterBus(ctx: BaseAudioContext, to: AudioNode): GainNode {
   level.gain.value = MAKEUP / CURVE_TO;
   const bend = ctx.createWaveShaper();
   bend.curve = bendCurve();
+  // Firefox drops the limiter's last 6 ms (what it looks ahead) as its input goes silent, a click at the end of a fade:
+  // a level of -140 dB keeps it awake.
+  const awake = ctx.createConstantSource();
+  awake.offset.value = 1e-7;
+  awake.connect(limiter);
+  awake.start();
   volume.connect(limiter).connect(level).connect(bend).connect(to);
   return volume;
 }
