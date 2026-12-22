@@ -998,7 +998,7 @@ export function boardTurnAt(tl: Timeline): number | null {
 }
 
 /** Value of a field from its tracks at time `t` (tracks in start order; the last one started wins). */
-function evaluate(tracks: readonly Track[], t: number): Val {
+export function evaluate(tracks: readonly Track[], t: number): Val {
   const first = tracks[0] as Track;
   if (t < first.start) return first.from;
   let cur = first;

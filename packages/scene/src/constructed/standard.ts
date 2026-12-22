@@ -17,6 +17,7 @@ import { handTemplate, secretTemplate } from './recipes.ts';
 import type { CnContext, StdCardInfo, StdLook } from './snapshot.ts';
 import type { StdTemplate, TemplateName } from '../render/kit.ts';
 import type { StandardCards } from './looks.ts';
+import { HISTORY_TEMPLATES, tileLook } from './history-look.ts';
 import { AJAR } from './locks.ts';
 import { manaOf } from './mana.ts';
 import { spellEffect, spellProbes } from './play-effects.ts';
@@ -333,6 +334,7 @@ export function stdTemplatesOf(o: Obj): TemplateName[] {
     case 'deck': out.push(o.side === 'O' ? 'std:deck:O' : 'std:deck:L'); break;
     case 'counter': out.push(o.side === 'O' ? 'std:corpses:O' : 'std:corpses:L'); break;
     case 'mana': out.push('std:mana', 'std:manaLock'); break;
+    case 'history': out.push(...HISTORY_TEMPLATES); break;
     case 'hand':
     case 'choice': {
       if (o.cardId === '') {
@@ -383,6 +385,7 @@ export function stdProbes(corpses = false): Obj[] {
     { ...blank('probe:std:deck', 'deck', at, 1), side: 'L', attack: 30 },
     { ...blank('probe:std:deck:empty', 'deck', at, 1), side: 'O' },
     { ...blank('probe:std:mana', 'mana', at, 1), side: 'L', attack: 1, health: 4, armor: 1, tier: 1, look: '1' },
+    ...([tileLook('played'), tileLook('attack'), tileLook('trigger'), tileLook('fatigue', 'fatigue')]).map((look): Obj => ({ ...blank(`probe:std:history:${look}`, 'history', at, 1), side: 'L', look })),
     ...(corpses ? [{ ...blank('probe:std:corpses', 'counter', at, 1), side: 'L' as const, attack: 1 }] : []),
     ...(['MINION', 'SPELL', 'WEAPON', 'LOCATION', 'HERO'] as const).flatMap((t) => [card(`probe:std:${t}`, 'hand', t, false), card(`probe:std:${t}:g`, 'choice', t, true)]),
     { ...blank('probe:std:back', 'hand', at, 1), side: 'O' },

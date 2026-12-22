@@ -1258,6 +1258,25 @@ What of the standard table never stands still, and the badges of a hero, a weapo
 | A locked secret | `SecretLock` | `Card_Play_Secret_Locked` while SECRET_LOCKED of a face-up secret is 1 (a file with `playDetails`): the doors with the glow of the class (mage, hunter, paladin, rogue), the "?" hidden, the sparks `std.secret.locked` as it shuts. The clips that move the doors are not in the pack: they stand in the saved pose, 0.48 over the token (допущение: at the saved height they are inside it) |
 | Where an effect hangs | `fx/def.ts` `ON_ACTOR`, `placeOn` | the star of a trigger, the poison's and the sparks of a hero's taunt stand by the saved offset of their prefab's root, turned and sized with the actor. The roots of `taunt`, `buff` and `poison.bottle` are off zero as well and stay at the actor's centre; the other offsets are places on the table |
 
+### The column of played cards
+
+The history at the left of the standard table, made of the pack's data (docs/assets.md "The history column"). Without
+`scene.history` in the manifest, or with any number of it missing, there is none and the picture is the older one.
+
+| What | Where | Rule |
+| --- | --- | --- |
+| Its tiles | `constructed/history.ts` `historyEvents` | a pure function of the replay, made once: what each step adds. A play, a hero power, a trade, a forge: a whole tile; an attack: a half one with the sword; a trigger, a secret going off: a half one with the lightning; fatigue and burnt cards: their own pictures |
+| A hidden card | the same | the opponent's secret is `secret:<class>` with no card id, also when a later line names it: its card shows on the tile of its going off alone. No other hidden card has a tile |
+| Which triggers | the same | допущение: the replay has no `ShowInHistory`. SECRET, DEATHRATTLE, TRIGGER_VISUAL, SPELLBURST, FRENZY, INSPIRE, AVENGE, RALLY have a tile, any other keyword none |
+| Told by signs | the same | допущение: a burnt card (the deck lost more than came while the hand is full), a trade and a forge (the card and the mana spent). In a file without `clientFields` a secret of the opponent's that nothing names has no tile |
+| What stands | `History.column(i)` | the column after step `i`, the oldest tiles pushed out by the length. A seek takes it as it is, nothing flies |
+| Its way in | `historyTimeline` | laid over the finished timeline of the step: when its block is over (`blockEnd`: blows, deaths, draws; not the fading numbers) all new tiles of the step come from the left and the old ones move down in 1 s, easeOutExpo. What is left at the step's end goes on in the next one (`carry`); the step is no longer for it |
+| Its places | `constructed/history-data.ts` | `layout.code.history`, the bone `HistoryManager`, the colliders of the tiles; no number is written in the code |
+| Its look | `constructed/history-actor.ts`, `history-look.ts` | the frame in the side's colour, the card's art cut by its crop (`history.json`), the pictures of the client for the rest |
+| Its cost | | three draw calls a tile at the most: 183 against 160 a frame with eight tiles (1280×720 at two pixels a point); no difference in the time of a frame above the noise. Loaded for it: `history.json`, the pictures of the tiles, the art of their cards |
+| A narrow frame | `History.scene` | the column is shown when all of it is in the frame; cut by its left edge it is left out whole, so nothing of it covers the table |
+| Under the pointer | `hit.ts` | a tile is a spot like any card: the player's own preview shows its card; a tile without a card shows none |
+
 ## Sound
 
 The scene plays the game's sounds (docs/assets.md "Sounds") on the same events and timeline as the visuals, through

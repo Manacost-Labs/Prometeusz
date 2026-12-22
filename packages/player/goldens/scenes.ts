@@ -146,6 +146,11 @@ export const SCENES: readonly GoldenScene[] = [
   { name: 'std-golden-power-turns', replay: 'standard-golden', step: 4, kind: 'HeroPower', t: 760, screen: 'laptop' },
   { name: 'std-golden-power-used', replay: 'standard-golden', step: 5, kind: 'TurnStart', screen: 'wide' },
   { name: 'std-golden-power-theirs', replay: 'standard-golden', step: 7, kind: 'TurnStart', screen: 'wide' },
+  // The column of played cards: a secret before and after it goes off, a new tile on its way, a phone.
+  { name: 'std-history-secret', replay: 'standard-history', step: 6, kind: 'Play', screen: 'wide' },
+  { name: 'std-history-half', replay: 'standard-history', step: 9, kind: 'Attack', screen: 'retina' },
+  { name: 'std-history-full', replay: 'standard-history', step: 14, kind: 'Attack', screen: 'wide' },
+  { name: 'std-history-phone-upright', replay: 'standard-history', step: 14, kind: 'Attack', screen: 'upright' },
   { name: 'std-phone-upright', replay: 'standard', step: 16, kind: 'HeroPower', screen: 'upright' },
   // Wild
   { name: 'wild-secret-sheathed', replay: 'wild', step: 2, kind: 'Play', screen: 'laptop' },
