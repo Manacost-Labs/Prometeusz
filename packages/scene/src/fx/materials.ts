@@ -19,6 +19,7 @@ uniform int uAlign;    // mesh: 0 facing the view, else the world's axes
 uniform int uFrame;    // a finisher's system: 1 lies in uBasis (Unity's Local and World alignment), 2 along its velocity
 uniform mat3 uBasis;
 uniform vec3 uPivot;   // moves the shape before it turns, in its own sizes
+uniform vec3 uStretch; // the node's own scale along its axes over its X: taken by a mesh after it turned
 uniform float uMaxSize;
 uniform vec4 uTexST;
 uniform vec3 uCamRight; uniform vec3 uCamUp; uniform vec3 uCamFwd;
@@ -52,13 +53,13 @@ void place() {
       float far = max(-(viewMatrix * modelMatrix * vec4(c, 1.0)).z, 1e-3);
       size *= min(1.0, most(far) / max(max(iSize.x, iSize.y), 1e-6));
     }
-    vec3 m = basis * rotZXY((position + uPivot) * size, vec3(iVel.w, iSize.w, iPos.w));
+    vec3 m = basis * (uStretch * rotZXY((position + uPivot) * size, vec3(iVel.w, iSize.w, iPos.w)));
     gl_Position = projectionMatrix * viewMatrix * modelMatrix * vec4(c + m, 1.0);
     WORLD(c + m)
     return;
   }
   if (uMode == 4) {
-    vec3 m = rotZXY(position * vec3(iSize.x, iSize.y, iSize.z), vec3(iVel.w, iSize.w, iPos.w));
+    vec3 m = uStretch * rotZXY(position * vec3(iSize.x, iSize.y, iSize.z), vec3(iVel.w, iSize.w, iPos.w));
     if (uAlign == 0) m = m.x * uCamRight + m.y * uCamUp + m.z * uCamFwd;
     gl_Position = projectionMatrix * viewMatrix * modelMatrix * vec4(c + m, 1.0);
     WORLD(c + m)
@@ -185,6 +186,8 @@ export interface ParticleLook {
   /** A finisher's system: how it is turned (`uFrame`) and its pivot, in the sizes of its quad or mesh. */
   frame?: number;
   pivot?: readonly number[];
+  /** `Sys.stretch` of a mesh. */
+  stretch?: readonly number[] | undefined;
 }
 
 /** Unity's alignment of a finisher's quads and meshes: World and Local lie in a basis, Velocity along the flight. */
@@ -200,6 +203,7 @@ function lookUniforms(look: ParticleLook): Record<string, THREE.IUniform> {
     uFrame: { value: look.frame ?? 0 },
     uBasis: { value: new THREE.Matrix3() },
     uPivot: { value: new THREE.Vector3(...(look.pivot ?? [0, 0, 0])) },
+    uStretch: { value: new THREE.Vector3(...(look.stretch ?? [1, 1, 1])) },
     uMaxSize: { value: look.maxSize > 0 ? look.maxSize : 1000 },
     uCamRight: { value: new THREE.Vector3(...AXES.right) },
     uCamUp: { value: new THREE.Vector3(...AXES.up) },

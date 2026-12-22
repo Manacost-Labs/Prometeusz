@@ -120,7 +120,7 @@ export class ParticleWorld {
         shape = g;
       }
       const tex = mat?.tex ? this.assets.texture(mat.tex) : null;
-      const look: ParticleLook = { mode: r.mode, align: r.align, maxSize: r.maxSize };
+      const look: ParticleLook = { mode: r.mode, align: r.align, maxSize: r.maxSize, stretch: def.systems[si]?.stretch };
       if (def.order) {
         look.frame = frameOf(r.mode, r.align);
         if (r.pivot && r.mode !== 1) look.pivot = r.mode === 4 ? inBounds(r.pivot, shape) : r.pivot;
@@ -263,9 +263,9 @@ export class ParticleWorld {
           else if (r.mode === 4) len = sz;
           const o = k * 4;
           b.pos[o] = w[0] as number; b.pos[o + 1] = w[1] as number; b.pos[o + 2] = w[2] as number; b.pos[o + 3] = s.rot;
-          b.size[o] = sx; b.size[o + 1] = sy; b.size[o + 2] = len; b.size[o + 3] = (pb.rot[i * 3 + 1] as number) + (turned ? 0 : (inst.place.yaw * Math.PI) / 180);
+          b.size[o] = sx; b.size[o + 1] = sy; b.size[o + 2] = len; b.size[o + 3] = (pb.rot[i * 3 + 1] as number) + s.ry + (turned ? 0 : (inst.place.yaw * Math.PI) / 180);
           b.color[o] = col[0]; b.color[o + 1] = col[1]; b.color[o + 2] = col[2]; b.color[o + 3] = col[3];
-          b.vel[o] = tmp3[0] as number; b.vel[o + 1] = tmp3[1] as number; b.vel[o + 2] = tmp3[2] as number; b.vel[o + 3] = pb.rot[i * 3] as number;
+          b.vel[o] = tmp3[0] as number; b.vel[o + 1] = tmp3[1] as number; b.vel[o + 2] = tmp3[2] as number; b.vel[o + 3] = (pb.rot[i * 3] as number) + s.rx;
           const uv = data.uv;
           if (uv) {
             const frames = uv.tx * uv.ty;
