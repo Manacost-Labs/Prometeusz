@@ -2,6 +2,7 @@
 // flip, un-premultiply and resize took 1.5-14 ms a picture at CPU x4, frames of 50-87 ms at step 374. The picture is
 // fetched here, on the page (its HTTP cache, the test routes and DevTools throttling see it), and only decoded there.
 // Without a worker, or once it fails (a policy refused it), the main thread decodes, as three's ImageBitmapLoader did.
+// Safari decodes them in `<img>` elements instead (`PictureElements`).
 import { fetchBlob } from './fetch.ts';
 
 /** Rows bottom-up as three.js uploads a flipY image, alpha as stored, colours as stored (the client's gamma space). */
@@ -20,7 +21,61 @@ export function decodeWorker(): Worker | null {
   }
 }
 
-export class Bitmaps {
+/** Where the scene's pictures come from: fetched and decoded, ready for the GPU. */
+export interface Pictures {
+  /** Their rows are bottom-up already (`BITMAP_OPTIONS`); else three.js turns them over on upload (`Texture.flipY`). */
+  readonly flipped: boolean;
+  /** The picture at `url` (the scene's deadlines and queue, `fetchBlob`); `width`: scaled to that width (review P2c m8). */
+  load(url: string, width?: number): Promise<ImageBitmap | HTMLImageElement | HTMLCanvasElement>;
+  dispose(): void;
+}
+
+/**
+ * Whether the engine is WebKit: Safari, every browser of iOS, an app's web view (whose user agent names no Safari).
+ * Its `createImageBitmap` turns and un-premultiplies pictures one after another, through the GPU process the frames
+ * wait for too: 178 pictures of a replay took 6 s, and one scaled to a card's width 60 ms, where an `<img>` takes 1 ms.
+ */
+export function isWebKit(userAgent: string): boolean {
+  return /AppleWebKit\//.test(userAgent) && !/Chrom(?:e|ium)\//.test(userAgent);
+}
+
+/**
+ * Pictures decoded by `<img>` elements (WebKit, off the page's thread and several at once), byte for byte those of
+ * `Bitmaps` once on the GPU; a scaled one is drawn into a canvas in memory, whose upload waits for no GPU.
+ */
+export class PictureElements implements Pictures {
+  readonly flipped = false;
+  private closed = false;
+
+  async load(url: string, width?: number): Promise<HTMLImageElement | HTMLCanvasElement> {
+    const blob = await fetchBlob(url);
+    if (this.closed) throw new Error('disposed');
+    const image = new Image();
+    const src = URL.createObjectURL(blob);
+    try {
+      image.src = src;
+      await image.decode();
+    } finally {
+      URL.revokeObjectURL(src);
+    }
+    if (!width) return image;
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = Math.ceil((image.naturalHeight * width) / image.naturalWidth);
+    const g = canvas.getContext('2d', { willReadFrequently: true });
+    if (!g) return image;
+    g.imageSmoothingQuality = 'high';
+    g.drawImage(image, 0, 0, canvas.width, canvas.height);
+    return canvas;
+  }
+
+  dispose(): void {
+    this.closed = true;
+  }
+}
+
+export class Bitmaps implements Pictures {
+  readonly flipped = true;
   private worker: Worker | null;
   private next = 1;
   private readonly jobs = new Map<number, Job>();
@@ -47,8 +102,6 @@ export class Bitmaps {
     return this.worker !== null;
   }
 
-  /** The picture at `url`; `width`: scaled to that width (the card renders, review P2c m8). */
-  /** The picture at `url` (the scene's deadlines and queue, `fetchBlob`); `width`: scaled to that width (review P2c m8). */
   async load(url: string, width?: number): Promise<ImageBitmap> {
     const blob = await fetchBlob(url);
     return this.decode(blob, width ? { ...BITMAP_OPTIONS, resizeWidth: width, resizeQuality: 'high' } : BITMAP_OPTIONS);

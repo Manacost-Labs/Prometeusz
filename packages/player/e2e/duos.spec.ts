@@ -3,6 +3,7 @@ import { resolve } from 'node:path';
 import { decodeHpr, isDuos, parseHpr } from '@hearthpulse/hpr';
 import { project, StepScenes } from '@hearthpulse/scene';
 import { expect, test, type Page } from '@playwright/test';
+import { forgetLeaving } from './leaving.ts';
 import noGame, { watchNoGame } from './no-game.ts';
 
 const game = readFileSync(resolve('../hpr/test/fixtures/synthetic-duos.hpr'), 'utf8');
@@ -21,6 +22,7 @@ test.beforeEach(async ({ page }) => {
   stopWatch = watchNoGame(page);
   errors = [];
   page.on('pageerror', e => { errors.push(e.message); });
+  forgetLeaving(page, () => errors);
   // WebKit routes the page's own `blob:` pictures too.
   await page.route(url => url.host !== 'localhost:5183' && url.protocol !== 'blob:', async route => {
     if (new URL(route.request().url()).origin === 'https://api.hs-manacost.ru') {

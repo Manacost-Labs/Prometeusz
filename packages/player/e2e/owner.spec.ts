@@ -3,6 +3,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { basename, resolve } from 'node:path';
 import { expect, test } from '@playwright/test';
+import { forgetLeaving } from './leaving.ts';
 import noGame from './no-game.ts';
 
 const file = process.env['HP_OWNER_REPLAY'];
@@ -17,6 +18,7 @@ test('AC8: the owner\'s replay opens within 3 s and plays to the end at ×1 with
   const hosts = new Set<string>();
   page.on('console', message => { if (message.type() === 'error') errors.push(message.text()); });
   page.on('pageerror', error => { errors.push(String(error)); });
+  forgetLeaving(page, () => errors);
   page.on('request', request => { hosts.add(new URL(request.url()).host); });
 
   await page.goto('/');

@@ -40,7 +40,7 @@ import { emptyState, frameContexts, probes, snapshot, type CardBook, type FrameC
 import { TextureCache } from './textures.ts';
 import { CardTextures, FixedTextures, imageBitmapsWork, refusingBareArt, validCardId } from './assets.ts';
 import { SceneEvents, type SceneEvent } from './events.ts';
-import { Bitmaps, decodeWorker } from './bitmaps.ts';
+import { Bitmaps, decodeWorker, isWebKit, PictureElements, type Pictures } from './bitmaps.ts';
 import { fetchBuffer, fetchJson, fetchText, HEADERS_MS, STALL_MS, Timeout } from './fetch.ts';
 import { stepCues, type Cue } from './sound/cues.ts';
 import { SceneSound, webAudioOut } from './sound/mixer.ts';
@@ -820,9 +820,10 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
   let released = false;
 
   // Images are decoded in a worker (ImageBitmap, flipped there as TextureLoader's images are flipped on upload) and go
-  // to the GPU when they arrive: neither happens in the frame that first shows them (AC14).
+  // to the GPU when they arrive: neither happens in the frame that first shows them (AC14). WebKit's are `<img>`s.
   const ua = typeof navigator === 'undefined' ? '' : navigator.userAgent;
-  const bitmaps = imageBitmapsWork(ua, typeof createImageBitmap === 'function') ? new Bitmaps(decodeWorker()) : null;
+  const decoded: Pictures | null = isWebKit(ua) ? new PictureElements()
+    : imageBitmapsWork(ua, typeof createImageBitmap === 'function') ? new Bitmaps(decodeWorker()) : null;
   const freeTexture = (t: THREE.Texture): void => {
     forget(t);
     t.dispose();
@@ -834,11 +835,11 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
     make: (_url, clamp) => {
       const t = prepare(new THREE.Texture(), clamp);
       // An ImageBitmap comes flipped already (`BITMAP_OPTIONS`).
-      if (bitmaps) t.flipY = false;
+      if (decoded?.flipped) t.flipY = false;
       return t;
     },
     fill: (url, t, done) => {
-      if (!bitmaps) {
+      if (!decoded) {
         // An <img> has no deadline of its own: past the scene's, the step goes on without it; it is used if it comes.
         const late = setTimeout(() => { done(false, true); }, HEADERS_MS + STALL_MS);
         pictures.load(url, (image) => {
@@ -853,9 +854,9 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
         });
         return;
       }
-      bitmaps.load(url).then((image) => {
+      decoded.load(url).then((image) => {
         if (released) {
-          image.close();
+          if ('close' in image) image.close();
           return;
         }
         t.image = image;
@@ -910,7 +911,7 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
     [cards, kit, digits] = await Promise.all([resolveCards(o.cards, pack), kitLoad, loadDigits(pack, loader, o.lang)]);
   } catch (e) {
     released = true;
-    bitmaps?.dispose();
+    decoded?.dispose();
     for (const t of fixed.all()) freeTexture(t);
     throw e;
   }
@@ -963,12 +964,14 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
   // Card textures: at most 256, the least recently used one disposed (AC14).
   const decodeCard = async (url: string, art = false): Promise<THREE.Texture> => {
     let t: THREE.Texture;
-    if (bitmaps) {
+    if (decoded) {
       // Card renders at about the width they are seen at, not the pack's 512: half the GPU memory (review P2c m8).
-      const image = await bitmaps.load(url, art ? ART_SIDE : isRenderUrl(texPack, url) ? RENDER_TEXTURE_WIDTH : undefined);
-      t = new THREE.Texture(url.includes(ART_MARK) ? await cutBitmap(image, url) : image);
-      t.flipY = false;
+      const image = await decoded.load(url, art ? ART_SIDE : isRenderUrl(texPack, url) ? RENDER_TEXTURE_WIDTH : undefined);
+      const cut = url.includes(ART_MARK);
+      t = new THREE.Texture(cut && 'close' in image ? await cutBitmap(image, url) : image);
+      t.flipY = !decoded.flipped;
       t.needsUpdate = true;
+      if (cut && !('close' in image)) t = cutImage(t, url);
     } else {
       t = await loader.loadAsync(url);
       if (url.includes(ART_MARK)) t = cutImage(t, url);
@@ -1134,7 +1137,7 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
     released = true;
     portraits.dispose();
     appearance?.dispose();
-    bitmaps?.dispose();
+    decoded?.dispose();
     fx?.dispose();
     upload = () => undefined;
     cache.clear();

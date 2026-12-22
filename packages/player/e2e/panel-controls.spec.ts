@@ -1,6 +1,7 @@
 // The panel on a phone and a computer (docs/visual-audit.md, 17-19, 21): on the synthetic games of controls.html, without
 // the asset pack. A touch context is what `(pointer: coarse)` answers for; Firefox has no such context and sits out.
 import { expect, test, type Browser, type Page } from '@playwright/test';
+import { forgetLeaving } from './leaving.ts';
 import noGame from './no-game.ts';
 
 const portrait = [{ width: 393, height: 659 }, { width: 360, height: 640 }] as const;
@@ -16,6 +17,7 @@ async function onPhone(browser: Browser, viewport: { width: number; height: numb
   const page = await context.newPage();
   const errors: string[] = [];
   page.on('pageerror', e => { errors.push(String(e)); });
+  forgetLeaving(page, () => errors);
   await page.route(u => u.origin !== base, route => route.abort());
   // An iPhone lets no element go full screen.
   await page.addInitScript(() => { Object.defineProperty(document, 'fullscreenEnabled', { value: false }); });
