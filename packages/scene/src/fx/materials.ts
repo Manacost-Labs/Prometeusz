@@ -151,7 +151,7 @@ const AXES = {
   fwd: rotate(CAMERA.quat, [0, 0, 1]),
 };
 
-/** `Particles_Transparent_ColorAsAlpha`: as `render/materials.ts` reads it for the meshes. */
+/** `Particles_Transparent_ColorAsAlpha`: as `render/materials.ts` reads it for the meshes (допущение until its formula is exported). */
 const COLOR_AS_ALPHA = /ColorAsAlpha/;
 
 /** Blend state of a material: three's factors and the fragment rule. */
