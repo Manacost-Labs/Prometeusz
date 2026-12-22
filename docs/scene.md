@@ -645,6 +645,25 @@ the effect's clips (`EffectInstance`'s `motion`), clips also move the materials 
 `materials`), and its materials are `FX/CommonFX` (`src/render/commonfx.ts`). Without the field, with an unknown number,
 an older pack or low quality the hero lunges as before.
 
+### Past a step's tracks: shakes, coins, a table's light
+
+What the client's effects do to the scene around them is a pure function of the played steps and the clock
+(`render/moment.ts`, the same clock as the particles'), so a seek and a shot see what a play sees. A still step has none
+of it. Reduced motion has none either; the economy draws no effects and so no shakes, its coins and light still change.
+
+| What | Data (37.2.2) | Ours |
+|---|---|---|
+| A hero knocked out (`hero.death`, `std.hero.win`) | State 3, 0.5 s: `MainCameraShakerAction` 0.3 for 1.0 s, `ShakeMinionsAction` 0.1 within 5 | `render/shake.ts`: a new offset at 60 a second, down evenly to 0 as iTween's `ShakePosition`; the minions' time is not in the pack, taken as the camera's |
+| A blow | `AllyAttack_WorldImpact_AnimEvents*`: `StartShake` at 0.017 s, the minions too for large and mega ones | the strength is the client's code: `IMPACT_SHAKE` (0.1 for 0.5 s) **waits for a recording** |
+| Bob's row freezing | `effect:freeze` Action 3, 0.683 s: 0.02 for 1.0 s | the same |
+| Gold spent and back | `ManaGemUsed`, `ManaGem_Restore` 0.5 s, `ManaGemBirth` (shown from 1.017 s, dropping to 1.55 s) | `render/coins.ts`, between the recording's levels 1 and 0.44; the birth's comets are not drawn |
+| The light after a turn of the table | `BaconBoard*SkinBehaviour`: delay 0.5 s, 0.25 s over | `turnedAmbient`, from the turn (допущение); seen on skins only |
+| Windfury's curls | `FX_WindFuryCurlsIdle` 2.6 s, `…Idle2` 3.0 s: `_UScroll`, `_Color`, `_MainTex.scale.y` | `render/wind.ts`: `_UScroll` a place, not a speed (its texture is clamped) |
+
+Only the picture of the table shakes: hit testing, the marks and the player's own layer stay where the table rests.
+Not done: the knock-outs' `SetTimeScale` (down to 0.1 for about 0.2 s). Its curves run in the time they slow, and our
+times of the same moments come from the recording, slowed already; how the two meet needs a recording of a knock-out.
+
 ### P4h: by the recording, not the data
 
 Where the recording and the client's data part, the scene follows the recording (the brief's rule):
@@ -949,6 +968,12 @@ Tests: `test/constructed.test.ts` (the table, hidden information, the mulligan, 
 owner's games: 31 games, 0 differences on 10.12).
 
 ## The standard table (P4t)
+
+Its light is its own `Board`'s (`boardLight`, `boardAmbient` of `render/lighting.ts`): `m_AmbientColor` (0.801, 0.849,
+0.961), `m_DirectionalLightIntensity` 0.275, `m_ShadowColor` (0.098, 0.098, 0.235, 0.45) at the light's 0.635. Minions,
+heroes, weapons, locations and hero powers (`ProjectedShadow` on their prefabs) cast the Battlegrounds tables' soft
+shadows, at the height of their sockets. The cards of a hand do not, as there: the pack has no fields of their
+`ProjectedShadow`. No shadows in low quality and on compact GPUs (`auto`); the light is the same everywhere.
 
 With P2l's pack (`manifest.standard.board`, docs/assets.md "The standard game (P2l)") and its `standard/cards.json`
 passed as `SceneOptions.standardCards`, a Constructed replay is drawn on the standard game's own table and actors; a

@@ -279,6 +279,11 @@ export class SceneFx {
   /** How many rows of `at` the last frame filled. */
   private atCount = 0;
 
+  /** The effects playing in the frame drawn last: the first `count` of `effects`. */
+  get now(): { effects: readonly FxAt[]; count: number } {
+    return { effects: this.at, count: this.atCount };
+  }
+
   /** The meshes of the effects playing in the frame (`rows`, `n` of them); the others hidden. */
   private drawMeshes(rows: readonly FxAt[] | null, n: number): void {
     for (const e of this.meshes.values()) e.m.group.visible = false;
