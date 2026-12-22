@@ -51,6 +51,16 @@ export const SCENES: readonly GoldenScene[] = [
   { name: 'bg-phone-upright', replay: 'battlegrounds', step: 1, kind: 'TurnStart', screen: 'upright' },
   { name: 'bg-phone-side', replay: 'battlegrounds', step: 7, kind: 'CombatStart', screen: 'side' },
   ...PLACES.map((place): GoldenScene => ({ name: `bg-place-${place}`, replay: 'battlegrounds', step: 17, kind: 'End', screen: 'laptop', place })),
+  // Its finishers (docs/finishers.md): the start at the winner, the blow, what is left of it under the damage.
+  { name: 'bg-cataclysm-start', replay: 'battlegrounds-finishers', step: 3, kind: 'CombatEnd', t: 2600, screen: 'wide' },
+  { name: 'bg-cataclysm-hit', replay: 'battlegrounds-finishers', step: 3, kind: 'CombatEnd', t: 3700, screen: 'wide' },
+  { name: 'bg-cataclysm-end', replay: 'battlegrounds-finishers', step: 3, kind: 'CombatEnd', t: 5200, screen: 'wide' },
+  { name: 'bg-violet-hold-start', replay: 'battlegrounds-finishers', step: 6, kind: 'CombatEnd', t: 2600, screen: 'wide' },
+  { name: 'bg-violet-hold-hit', replay: 'battlegrounds-finishers', step: 6, kind: 'CombatEnd', t: 4200, screen: 'wide' },
+  { name: 'bg-violet-hold-end', replay: 'battlegrounds-finishers', step: 6, kind: 'CombatEnd', t: 5200, screen: 'wide' },
+  { name: 'bg-silvermoon-start', replay: 'battlegrounds-finishers', step: 9, kind: 'CombatEnd', t: 2600, screen: 'wide' },
+  { name: 'bg-silvermoon-hit', replay: 'battlegrounds-finishers', step: 9, kind: 'CombatEnd', t: 3280, screen: 'wide' },
+  { name: 'bg-silvermoon-end', replay: 'battlegrounds-finishers', step: 9, kind: 'CombatEnd', t: 3700, screen: 'wide' },
   // Battlegrounds Duos
   { name: 'duos-tavern', replay: 'duos', step: 1, kind: 'TurnStart', screen: 'wide', lang: 'en' },
   { name: 'duos-pass', replay: 'duos', step: 2, kind: 'Pass', t: 400, screen: 'laptop' },
@@ -80,6 +90,7 @@ export const SCENES: readonly GoldenScene[] = [
   { name: 'wild-location-doors', replay: 'wild', step: 4, kind: 'Use', t: 500, screen: 'wide' },
   { name: 'wild-both-sides', replay: 'wild', step: 8, kind: 'TurnStart', screen: 'wide' },
   { name: 'wild-secret-locked', replay: 'wild', step: 10, kind: 'TurnStart', screen: 'laptop' },
+  { name: 'wild-secrets', replay: 'wild', step: 7, kind: 'Play', screen: 'retina' },
   { name: 'wild-golden-location-open', replay: 'wild-golden', step: 3, kind: 'Play', screen: 'laptop' },
   { name: 'wild-golden-location-closed', replay: 'wild-golden', step: 8, kind: 'TurnStart', screen: 'laptop' },
   // Arena
