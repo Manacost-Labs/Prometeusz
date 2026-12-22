@@ -15,6 +15,7 @@ import { blankPixels, CARD_DATA, firstPortrait, portraitBox, Portraits } from '.
 import { hasCorpses } from './constructed/corpses.ts';
 import { readLook, stdLook, stdProbes, stdTemplatesOf } from './constructed/standard.ts';
 import type { StdLook } from './constructed/snapshot.ts';
+import type { HistoryLayout } from './constructed/history.ts';
 import { stdActor, stdClipInstances } from './constructed/actors.ts';
 import type { Clip } from './screens/clips.ts';
 import { cnFxEvents, cnNeededEffects } from './constructed/fx.ts';
@@ -392,9 +393,9 @@ export class StepScenes implements SceneSteps {
   }
 }
 
-/** The steps of either kind of replay; `std`: a Constructed one is drawn on P2l's table (P4t). */
-export function sceneSteps(replay: AnyReplay, cards?: CardBook, std?: StdLook): SceneSteps {
-  return isConstructed(replay) ? new ConstructedScenes(replay, cards, std) : new StepScenes(replay, cards);
+/** The steps of either kind of replay; `std`: a Constructed one is drawn on P2l's table (P4t), `history`: with its column of played cards. */
+export function sceneSteps(replay: AnyReplay, cards?: CardBook, std?: StdLook, history?: HistoryLayout): SceneSteps {
+  return isConstructed(replay) ? new ConstructedScenes(replay, cards, std, history) : new StepScenes(replay, cards);
 }
 
 
@@ -465,6 +466,8 @@ export interface TextureLook {
   tileArt?: (cardId: string) => string | null;
   /** A card drawn by its hand card actor with its portrait, not by a render (P2l's table, P4t). */
   asArt?: (o: Obj) => boolean;
+  /** The card whose art a history tile cuts its portrait from (`history.json`). */
+  historyArt?: (cardId: string) => string;
   /** The words picture such a card shows its name and text with (P2w), null without one. */
   words?: (o: Obj) => string | null;
 }
@@ -489,7 +492,7 @@ export function textureUrls(state: SceneState, pack: TexturePack, goldenOf: (id:
       const id = look.tileArt(o.cardId);
       if (id !== null) art(id);
     } else {
-      art(o.cardId);
+      art(o.kind === 'history' ? look?.historyArt?.(o.cardId) ?? o.cardId : o.cardId);
       const words = look?.words?.(o);
       if (words) out.add(words);
     }
@@ -953,6 +956,8 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
   // The pictures the kit's actors draw (`SpellTokenActor`, `LeaderActor.frameTile`): those are asked for ahead (P4s).
   const look: TextureLook = { spellArt: kit.templates.bobSpell !== undefined };
 
+  const history = kit.history;
+  if (history) look.historyArt = (id) => history.art(id);
   if (kit.templates.leaderTile) {
     look.tileArt = (id) => {
       if (remote && !packHas(id)) return id;
@@ -1232,7 +1237,7 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
       }
       book = standardBook(standard, ids);
     }
-    steps = sceneSteps(o.replay, book, std);
+    steps = sceneSteps(o.replay, book, std, kit.history?.layout);
     if (std && isConstructed(o.replay)) {
       const timed = steps;
       matchClock = new MatchClock({ count: timed.count, length: (i) => timed.duration(i) });

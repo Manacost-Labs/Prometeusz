@@ -5,6 +5,7 @@ import { cnFxEvents } from '../src/constructed/fx.ts';
 import { standardBook, type StandardCards } from '../src/constructed/looks.ts';
 import { stdLook } from '../src/constructed/standard.ts';
 import { ConstructedScenes } from '../src/constructed/steps.ts';
+import type { HistoryLayout } from '../src/constructed/history.ts';
 import type { FxEvent } from '../src/fx/track.ts';
 
 export const CARDS: StandardCards = {
@@ -18,14 +19,14 @@ const HEAD = [
   'E 3 O PLAY 0 HERO_05 HERO HEALTH=30', 'E 4 O PLAY 0 HERO_05bp HERO_POWER COST=2', 'D L 10', 'D O 10',
 ];
 
-/** A game of `lines` after its heroes; the game proper starts with them. */
-export function game(lines: readonly string[], cards = CARDS): { s: ConstructedScenes; replay: CnReplay; at(kind: string, n?: number): { i: number; tl: Timeline; fx: readonly FxEvent[] } } {
+/** A game of `lines` after its heroes; the game proper starts with them. `history`: the pack's column of played cards. */
+export function game(lines: readonly string[], cards = CARDS, o: { history?: HistoryLayout; summary?: Record<string, unknown> } = {}): { s: ConstructedScenes; replay: CnReplay; at(kind: string, n?: number): { i: number; tl: Timeline; fx: readonly FxEvent[] } } {
   const events = [...HEAD, ...lines, 'R WON'];
-  const header = { kind: 'constructed', summary: { mode: 'Ranked', format: 'FT_STANDARD', playDetails: true }, truncated: false, events: events.length };
+  const header = { kind: 'constructed', summary: { mode: 'Ranked', format: 'FT_STANDARD', playDetails: true, ...o.summary }, truncated: false, events: events.length };
   const r = parseReplay(['HPR4', JSON.stringify(header), ...events, ''].join('\n'));
   if (!r.ok || r.replay.kind !== 'constructed') throw new Error(JSON.stringify(r));
   const replay = r.replay;
-  const s = new ConstructedScenes(replay, standardBook(cards), stdLook(cards));
+  const s = new ConstructedScenes(replay, standardBook(cards), stdLook(cards), o.history);
   return {
     s, replay,
     at(kind, n = 0) {

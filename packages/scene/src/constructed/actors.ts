@@ -30,6 +30,7 @@ import { SIGIL_CLIP, SIGIL_CLIP_FILE, SIGIL_SPAWN, SigilBirth } from './sigil.ts
 import { OBJECT_MS } from './objects.ts';
 import { GRYPHON_ANIMATOR } from './gryphon.ts';
 import { effectVisual, PlayEffect } from './play-effects.ts';
+import { HistoryActor } from './history-actor.ts';
 import { CORPSES_ANIMATOR, CorpsesActor, hasCorpses } from './corpses.ts';
 import { StdManaActor } from './rack.ts';
 import { eliteNode, handTemplate, LOCATION_FRAME } from './recipes.ts';
@@ -1645,6 +1646,7 @@ export function stdActor(kind: ObjKind, ctx: ActorContext): Actor | null {
     case 'deck': return new StdDeckActor(ctx);
     case 'mana': return new StdManaActor(ctx);
     case 'counter': return new CorpsesActor(ctx);
+    case 'history': return new HistoryActor(ctx);
     case 'hand':
     case 'choice': return new StdCardActor(kind, ctx);
     case 'cnScreen': return new StdScreenActor(ctx);

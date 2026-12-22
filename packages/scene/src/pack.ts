@@ -12,6 +12,8 @@ export class PackError extends Error {
 export type SceneSource =
   | {
     kind: 'section'; file: string; fsm: string | null; portraits?: string | null; clipFiles?: string | null;
+    /** The places (`layout.json`) and the crops of the history column's tiles; null in a pack without the column. */
+    layout?: string | null; history?: string | null;
     /** The shaders' formulas (`render/formulas.ts`). */
     shaders?: string | null;
     meshPack?: MeshPack | null;
@@ -193,12 +195,16 @@ export function readPack(baseUrl: string, manifest: unknown, page: string): Pack
   const portraitsFile = sc && isObject(sc.portraits) ? str(sc.portraits.file) : null;
   const clipIndex = sc && isObject(sc.clipFiles) ? str(sc.clipFiles.file) : null;
   const shadersFile = sc && isObject(sc.shaders) ? str(sc.shaders.file) : null;
+  const layoutFile = sc && isObject(sc.layout) ? str(sc.layout.file) : null;
+  const historyFile = sc && isObject(sc.history) ? str(sc.history.file) : null;
   const scene: SceneSource = sc && sectionFile
     ? {
       kind: 'section', file: inPack(sectionFile, base), fsm: fsmFile ? inPack(fsmFile, base) : null,
       portraits: portraitsFile ? inPack(portraitsFile, base) : null,
       clipFiles: clipIndex ? inPack(clipIndex, base) : null,
       shaders: shadersFile ? inPack(shadersFile, base) : null,
+      layout: layoutFile && historyFile ? inPack(layoutFile, base) : null,
+      history: historyFile ? inPack(historyFile, base) : null,
       meshPack: readMeshPack(sc.meshPack, base),
     }
     : {

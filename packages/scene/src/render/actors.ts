@@ -1644,6 +1644,7 @@ export function createActor(kind: ObjKind, ctx: ActorContext): Actor {
     case 'deck':
     case 'mana':
     case 'cnScreen':
+    case 'history':
       return new FlatActor(kind, ctx);
   }
 }
