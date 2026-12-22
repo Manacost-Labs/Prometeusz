@@ -81,10 +81,10 @@ const named = (root: THREE.Object3D, name: string): THREE.Mesh[] => {
 };
 
 describe('the mana of both sides', () => {
-  const rack = (side: 'L' | 'O'): number => {
+  const rack = (side: 'L' | 'O', summon = 0): number => {
     const actor = stdActor('mana', context(['std:mana', 'std:manaLock']));
     const at = side === 'L' ? STD.mana.first : STD.manaCounter.O;
-    actor?.apply({ ...blank(STD_KEYS.mana(side), 'mana', at, STD.mana.scale), side, attack: 4, health: 10, armor: 2, tier: 1, look: '0' });
+    actor?.apply({ ...blank(STD_KEYS.mana(side), 'mana', at, STD.mana.scale), side, attack: 4, health: 10, armor: 2, tier: 1, look: '0', summon });
     const n = actor ? named(actor.root, 'std:mana').length : -1;
     actor?.dispose();
     return n;
@@ -93,6 +93,10 @@ describe('the mana of both sides', () => {
   it('our ten crystals; the opponent\'s number alone, as the client\'s one ManaCrystalMgr', () => {
     expect(rack('L')).toBe(10);
     expect(rack('O')).toBe(0);
+  });
+
+  it('the crystals still being born have no place in the row yet', () => {
+    expect(rack('L', 3)).toBe(7);
   });
 });
 

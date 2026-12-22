@@ -193,8 +193,11 @@ export class StdManaActor extends Actor {
     const t = (o.usedTurn * OBJECT_MS.rack) / 1000;
     const now = rackOf(o);
     const old = turning ? unpackRack(o.rank) : now;
+    // The counter already has the crystals still being born (`summon`): their places are empty until they lie in them.
+    const lying = now.total - o.summon;
     for (let i = 0; i < 10; i++) {
-      const c = crystalOf(now, temp, i), was = crystalOf(old, temp, i);
+      const whole = crystalOf(now, temp, i), was = crystalOf(old, temp, i);
+      const c = i < lying || i >= now.total ? whole : { ...whole, on: false, spent: false, locked: false };
       if (!c.on && !c.owed && !was.locked && !was.owed && !this.crystals[i]) continue;
       const made = this.crystal(i);
       made.group.visible = c.on || c.owed || was.locked || was.owed;

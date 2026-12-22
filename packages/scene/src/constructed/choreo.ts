@@ -368,19 +368,23 @@ export function choreographConstructed(prev: SceneState, step: CnStep, next: Sce
     }
   }
 
-  // New crystals of ours show, with the count, as their birth is over (`std.mana.spawn`, `fx.ts`); the others are full
-  // again before it.
-  const rack = STD_KEYS.mana('L');
+  // A counter says what the side has as soon as it has it, what a card costs as it is played; a new crystal of ours shows
+  // as its birth is over (`std.mana.spawn`, `fx.ts`), the others full again before it (`summon`: how many still come).
+  for (const side of ['L', 'O'] as const) {
+    const key = STD_KEYS.mana(side);
+    const a = prev.objects[key], z = next.objects[key];
+    if (!a || !z || a.health >= z.health) continue;
+    const born = kind === 'TurnStart' ? 0 : at;
+    if (a.attack !== z.attack) b.add(key, 'attack', z.attack < a.attack ? 0 : born, 0, a.attack, z.attack, 'step', 'stat');
+    b.add(key, 'health', born, 0, a.health, z.health, 'step', 'stat');
+  }
   const crystals = newCrystals(prev, next);
   if (crystals) {
-    const z = next.objects[rack] as Obj;
-    const a = prev.objects[rack];
+    const rack = STD_KEYS.mana('L');
     const born = kind === 'TurnStart' ? 0 : at;
     const shown = born + (crystals.temp(crystals.from) ? MANA_BIRTH.gem : MANA_BIRTH.still) * 1000;
-    const full = Math.max(z.attack - (z.health - (a?.health ?? 0)), 0);
-    b.add(rack, 'attack', born, 0, a?.attack ?? 0, full, 'step', 'tail');
-    b.add(rack, 'attack', shown, 0, full, z.attack, 'step', 'tail');
-    b.add(rack, 'health', shown, 0, a?.health ?? 0, z.health, 'step', 'tail');
+    b.add(rack, 'summon', born, 0, 0, crystals.to - crystals.from, 'step', 'stat');
+    b.add(rack, 'summon', shown, 0, crystals.to - crystals.from, 0, 'step', 'tail');
   }
 
   const shedAt = late.length > 0 ? Math.max(own, afterDraw, afterSummon, ...b.tracks.filter((t) => t.lane !== 'tail' && t.lane !== 'carry').map((t) => t.start + t.dur)) : 0;

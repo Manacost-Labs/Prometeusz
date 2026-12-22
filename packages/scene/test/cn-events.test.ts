@@ -61,20 +61,21 @@ describe('a healing (row 17)', () => {
 describe('a new crystal (row 16)', () => {
   const STILL = MANA_BIRTH.still * 1000, GEM = MANA_BIRTH.gem * 1000;
   const turns = ['S MAIN_READY', 'V L RESOURCES 3', 'V L RESOURCES_USED 3', 'T 2 O 10', 'S MAIN_READY', 'T 3 L 20', 'S MAIN_READY', 'V L RESOURCES 4', 'V L RESOURCES_USED 0'];
-  const rack = (tl: Timeline, t: number): number[] => { const o = sceneAt(tl, t).objects['cn:mana:L']; return [o?.attack ?? -1, o?.health ?? -1]; };
+  /** The counter's "x/y" and how many of the rack's crystals still come. */
+  const rack = (tl: Timeline, t: number, side = 'L'): number[] => { const o = sceneAt(tl, t).objects[`cn:mana:${side}`]; return [o?.attack ?? -1, o?.health ?? -1, o?.summon ?? -1]; };
 
-  it('is born as the turn starts and stands in the rack when its birth is over; the others are full at once', () => {
+  it('is born as the turn starts, in the counter at once and in the rack when its birth is over', () => {
     const { s, i, tl, fx } = ((g) => ({ s: g.s, ...g.at('TurnStart', 2) }))(game([...turns, 'B', 'U 2 -', 'V L RESOURCES_USED 2']));
     const born = fx.filter((e) => e.effect === 'std.mana.spawn');
     expect(born.map((e) => [e.start, e.run])).toEqual([[0, undefined]]);
-    expect(rack(tl, 0)).toEqual([3, 3]);
-    expect(rack(tl, tl.duration)).toEqual([4, 4]);
+    expect(rack(tl, 0)).toEqual([4, 4, 1]);
+    expect(rack(tl, tl.duration)).toEqual([4, 4, 0]);
     // The birth outlasts the step: played right on, the next one shows its end.
     expect(tl.duration).toBeLessThan(STILL);
     const next = s.continued(i + 1, tl);
     expect(next.duration).toBe(s.timeline(i + 1).duration);
-    expect(rack(next, STILL - tl.duration - 1)[1]).toBe(3);
-    expect(rack(next, STILL - tl.duration)[1]).toBe(4);
+    expect(rack(next, STILL - tl.duration - 1)).toEqual([2, 4, 1]);
+    expect(rack(next, STILL - tl.duration)).toEqual([2, 4, 0]);
     expect(sceneAt(next, next.duration)).toEqual(s.snapshot(i + 1));
     expect(s.chained(i + 1)).toBe(next);
   });
@@ -83,7 +84,20 @@ describe('a new crystal (row 16)', () => {
     const { tl, fx } = game([...turns, 'B', 'U 2 -', 'V L TEMP_RESOURCES 1']).at('HeroPower');
     const born = fx.find((e) => e.effect === 'std.mana.spawn') as FxEvent;
     expect([born.start, born.run]).toEqual([tl.impact, 'temp']);
-    expect((tl.carry.find((t) => t.prop === 'health' && t.key === 'cn:mana:L')?.start ?? 0) + tl.duration).toBe((tl.impact as number) + GEM);
+    expect(rack(tl, born.start - 1)).toEqual([4, 4, 0]);
+    expect(rack(tl, born.start)).toEqual([5, 5, 1]);
+    expect((tl.carry.find((t) => t.prop === 'summon' && t.key === 'cn:mana:L')?.start ?? 0) + tl.duration).toBe((tl.impact as number) + GEM);
+  });
+
+  it('a card that gives one costs its mana as it is played', () => {
+    const { tl } = game([...turns, 'E 13 L HAND 1 SPELL_1 SPELL COST=3', 'B', 'V L RESOURCES_USED 3', 'E 13 L GRAVEYARD 0 SPELL_1 SPELL COST=3', 'P 13 -', 'V L RESOURCES 5', 'V L RESOURCES_USED 4']).at('Play');
+    expect(rack(tl, 1)).toEqual([1, 4, 0]);
+    expect(rack(tl, tl.impact as number)).toEqual([1, 5, 1]);
+  });
+
+  it("the opponent's counter has it as their turn starts", () => {
+    const { tl } = game([...turns, 'V O RESOURCES 3', 'V O RESOURCES_USED 3', 'T 4 O 30', 'V O RESOURCES 4', 'V O RESOURCES_USED 0', 'S MAIN_READY']).at('TurnStart', 3);
+    expect([rack(tl, 0, 'O'), rack(tl, tl.duration, 'O')]).toEqual([[4, 4, 0], [4, 4, 0]]);
   });
 
   it('plays its birth alone: no system of the prefab\'s other states', () => {

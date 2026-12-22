@@ -109,7 +109,10 @@ export interface Obj {
   flash: number;
   /** Death: 0 alive, 1 dissolved. */
   dissolve: number;
-  /** The glow of a summoned minion (`Card_Play_Ally_Spawn_Minion`), 0..1. */
+  /**
+   * The glow of a summoned minion (`Card_Play_Ally_Spawn_Minion`), 0..1. Our rack: how many of its last crystals are still
+   * being born (its counter has them already).
+   */
   summon: number;
   /** The health gem's jump as damage changes its number, 0..1 (recording 881-887, 1060-1068); a new secret's rune, the
    * share left of it (P4t). */
