@@ -11,6 +11,8 @@ export interface Voice {
   readonly end: number;
   /** Silences it from `when` (now without it): faded out if it sounds by then, else it never starts. */
   stop(when?: number): void;
+  /** It sounds until `until` and fades out there, an earlier or a later end than asked before; false: it is over or fading. */
+  hold(until: number): boolean;
   /** Called once it has ended or was stopped. */
   onEnd: (() => void) | null;
 }
@@ -23,7 +25,8 @@ export interface AudioOut {
   running(): boolean;
   /** A clip by its file in the pack, decoded; null when it cannot be had. Cached. */
   load(file: string): Promise<unknown>;
-  start(buffer: unknown, at: number, gain: number, rate: number): Voice;
+  /** `loop`: it goes round and round, its `end` Infinity, until it is stopped or its `hold` runs out. */
+  start(buffer: unknown, at: number, gain: number, rate: number, loop?: boolean): Voice;
   setVolume(volume: number): void;
   resume(): void;
   close(): void;
@@ -33,14 +36,23 @@ export interface AudioOut {
 export const LATE_S = 0.15;
 /**
  * At most this many clips sound at once, and this many of one sound: the oldest gives way to the new one, which is
- * what the eye is on. The client's own playback limits (`SoundConfig`) are not in the pack: a choice of ours.
+ * what the eye is on. A choice of ours, over the client's own playback limits (`SoundIndex.limits`), which name 155
+ * groups of clips and no total.
  */
 export const MAX_VOICES = 16;
 export const MAX_SAME = 3;
 
+/**
+ * What a step holds (`Hold`) sounds this long (s) past the step's end: the next step names it again well before, and
+ * where none comes (a pause, the last step, a step by button, a hidden page) it is gone by itself.
+ */
+export const HOLD_GRACE_S = 0.25;
+
 export interface SoundDeps {
   /** The cues of step `i` (`stepCues`). */
   cuesOf(step: number): readonly Cue[];
+  /** How long step `i` plays, ms at x1: what it holds ends with it. */
+  durationOf(step: number): number;
   readonly stepCount: number;
   readonly lang: string;
   /** sounds.json, fetched once when the sound is first turned up; null: the pack has none. */
@@ -59,8 +71,24 @@ interface Run {
 interface Playing {
   readonly voice: Voice;
   readonly from: number;
+  readonly clip: string;
   readonly group: string;
   until: number;
+}
+
+/** The sounds of a state that goes on, by its event: until when, as the last step that named it says. */
+interface Holding {
+  until: number;
+  over: boolean;
+  /** Its clips on their way or sounding. */
+  left: number;
+  readonly voices: Set<Voice>;
+}
+
+/** A step's sounds: the clips it starts and the events it holds. */
+interface StepPlan {
+  readonly sounds: readonly PlannedSound[];
+  readonly held: ReadonlySet<string>;
 }
 
 export class SceneSound {
@@ -71,8 +99,9 @@ export class SceneSound {
   private indexAsked = false;
   private run: Run = { ended: -Infinity };
   /** The next step as it was planned to load its clips: played so, or its picks would be others than the loaded. */
-  private ahead: { step: number; speed: number; planned: PlannedSound[] } | null = null;
+  private ahead: { step: number; speed: number; plan: StepPlan } | null = null;
   private readonly playing = new Set<Playing>();
+  private readonly holding = new Map<string, Holding>();
   private disposed = false;
   private readonly deps: SoundDeps;
 
@@ -124,12 +153,18 @@ export class SceneSound {
       this.stopAll();
       return;
     }
-    const planned = this.ahead?.step === step && this.ahead.speed === speed ? this.ahead.planned : this.plan(index, step, speed);
+    const plan = this.ahead?.step === step && this.ahead.speed === speed ? this.ahead.plan : this.plan(index, step, speed);
     const run: Run = (this.run = { ended: Infinity });
-    for (const p of planned) this.schedule(out, p, t0, run);
+    const until = t0 + this.deps.durationOf(step) / 1000 / speed + HOLD_GRACE_S;
+    this.hold(plan.held, until);
+    const fresh = new Map<string, Holding>();
+    for (const p of plan.sounds) {
+      if (p.hold === undefined) this.schedule(out, p, t0, run);
+      else if (!this.holding.has(p.hold) || fresh.has(p.hold)) this.begin(out, p, p.hold, t0, fresh, until);
+    }
     // The next step's clips ahead, so that they are decoded by the time it plays.
-    this.ahead = step + 1 < this.deps.stepCount ? { step: step + 1, speed, planned: this.plan(index, step + 1, speed) } : null;
-    for (const p of this.ahead?.planned ?? []) void out.load(p.file);
+    this.ahead = step + 1 < this.deps.stepCount ? { step: step + 1, speed, plan: this.plan(index, step + 1, speed) } : null;
+    for (const p of this.ahead?.plan.sounds ?? []) void out.load(p.file);
   }
 
   dispose(): void {
@@ -140,8 +175,61 @@ export class SceneSound {
     this.out = null;
   }
 
-  private plan(index: SoundIndex, step: number, speed: number): PlannedSound[] {
-    return planCues(index, this.deps.cuesOf(step), this.deps.lang, speed, this.deps.random ?? Math.random);
+  private plan(index: SoundIndex, step: number, speed: number): StepPlan {
+    const cues = this.deps.cuesOf(step);
+    return {
+      sounds: planCues(index, cues, this.deps.lang, speed, this.deps.random ?? Math.random),
+      held: new Set(cues.flatMap((c) => ('event' in c && c.hold ? [c.event] : []))),
+    };
+  }
+
+  /** What the step that begins still names goes on until `until`; the rest is over. */
+  private hold(held: ReadonlySet<string>, until: number): void {
+    for (const [event, h] of [...this.holding]) {
+      if (!held.has(event)) {
+        this.release(event, h);
+        continue;
+      }
+      h.until = until;
+      for (const v of [...h.voices]) if (!v.hold(until)) this.letGo(event, h, v);
+    }
+  }
+
+  private release(event: string, h: Holding): void {
+    h.over = true;
+    this.holding.delete(event);
+    for (const v of h.voices) v.stop();
+    h.voices.clear();
+  }
+
+  /** One of its clips is over by itself: with the last one the state has no sound any more. */
+  private letGo(event: string, h: Holding, voice?: Voice): void {
+    if (voice && !h.voices.delete(voice)) return;
+    if (--h.left <= 0 && this.holding.get(event) === h) this.holding.delete(event);
+  }
+
+  private begin(out: AudioOut, p: PlannedSound, event: string, t0: number, fresh: Map<string, Holding>, until: number): void {
+    let h = fresh.get(event);
+    if (!h) {
+      h = { until, over: false, left: 0, voices: new Set() };
+      fresh.set(event, h);
+      this.holding.set(event, h);
+    }
+    const holding = h;
+    holding.left++;
+    void out.load(p.file).then((buffer) => {
+      if (holding.over) return;
+      const at = Math.max(t0 + p.when, out.now());
+      // A loop may come in late, a clip that plays once would be out of step with what it goes with.
+      if (!buffer || at >= holding.until || (p.loop !== true && at - (t0 + p.when) > LATE_S)) {
+        this.letGo(event, holding);
+        return;
+      }
+      const voice = out.start(buffer, at, p.gain, p.rate, p.loop);
+      holding.voices.add(voice);
+      voice.onEnd = () => { this.letGo(event, holding, voice); };
+      voice.hold(holding.until);
+    }, () => { this.letGo(event, holding); });
   }
 
   private schedule(out: AudioOut, p: PlannedSound, t0: number, run: Run): void {
@@ -152,16 +240,34 @@ export class SceneSound {
       const now = out.now();
       if (now - at > LATE_S) return;
       const voice = out.start(buffer, Math.max(at, now), p.gain, p.rate);
-      const playing: Playing = { voice, from, group: p.group, until: voice.end };
+      const playing: Playing = { voice, from, clip: p.clip, group: p.group, until: voice.end };
       this.playing.add(playing);
       voice.onEnd = () => { this.playing.delete(playing); };
       this.limit();
     }, () => undefined);
   }
 
-  /** Cuts the oldest clips where more would sound at once than `MAX_VOICES`, or than `MAX_SAME` of one sound. */
+  /** Whether the client would not start `p` among the clips that started before it: a limit of its clip is full. */
+  private refused(p: Playing, before: readonly Playing[]): boolean {
+    const at = p.voice.at;
+    return (this.index?.limits[p.clip] ?? []).some(({ limit, clips }) => before.filter((o) => {
+      const share = clips[o.clip];
+      return share !== undefined && o.until > at && o.voice.at + (o.voice.end - o.voice.at) * share > at;
+    }).length >= limit);
+  }
+
+  /**
+   * Leaves out what the client's limits do not let start, then cuts the oldest clips where more would sound at once than
+   * `MAX_VOICES`, or than `MAX_SAME` of one sound.
+   */
   private limit(): void {
-    const byStart = [...this.playing].sort((a, b) => a.voice.at - b.voice.at);
+    const now = this.out?.now() ?? 0;
+    const byStart: Playing[] = [];
+    for (const p of [...this.playing].sort((a, b) => a.voice.at - b.voice.at)) {
+      // What sounds already is not taken back.
+      if (p.voice.at >= now && this.refused(p, byStart)) this.silence(p);
+      else byStart.push(p);
+    }
     byStart.forEach((p, i) => {
       const at = p.voice.at;
       const sounding = byStart.slice(0, i + 1).filter((o) => o.until > at);
@@ -184,6 +290,7 @@ export class SceneSound {
   private stopAll(): void {
     this.run.ended = -Infinity;
     for (const p of [...this.playing]) this.silence(p);
+    for (const [event, h] of [...this.holding]) this.release(event, h);
   }
 }
 
@@ -232,34 +339,41 @@ export function masterBus(ctx: BaseAudioContext, to: AudioNode): GainNode {
 }
 
 /** A clip on the bus: started at `at`, its fades worked out from what was asked of it, not read back. */
-export function startVoice(ctx: BaseAudioContext, bus: AudioNode, buffer: AudioBuffer, at: number, gain: number, rate: number): Voice {
+export function startVoice(ctx: BaseAudioContext, bus: AudioNode, buffer: AudioBuffer, at: number, gain: number, rate: number, loop = false): Voice {
   const source = ctx.createBufferSource();
   source.buffer = buffer;
   source.playbackRate.value = rate;
+  source.loop = loop;
   const level = ctx.createGain();
   level.gain.value = gain;
   source.connect(level).connect(bus);
   let ended = false;
   /** When its fade begins; a later one changes nothing, an earlier one takes its place. */
   let fades = Infinity;
+  const fade = (from: number): void => {
+    fades = from;
+    level.gain.cancelScheduledValues(0);
+    if (from <= at) {
+      level.gain.value = 0;
+      source.stop(from);
+      return;
+    }
+    level.gain.setValueAtTime(gain, from);
+    level.gain.linearRampToValueAtTime(0, from + FADE_S);
+    source.stop(from + FADE_S);
+  };
   const voice: Voice = {
     at,
-    end: at + buffer.duration / rate,
+    end: loop ? Infinity : at + buffer.duration / rate,
     onEnd: null,
     stop(when = 0) {
       const from = Math.max(when, ctx.currentTime);
-      if (ended || from >= fades) return;
-      fades = from;
-      if (from <= at) {
-        level.gain.cancelScheduledValues(0);
-        level.gain.value = 0;
-        source.stop(from);
-        return;
-      }
-      level.gain.cancelScheduledValues(0);
-      level.gain.setValueAtTime(gain, from);
-      level.gain.linearRampToValueAtTime(0, from + FADE_S);
-      source.stop(from + FADE_S);
+      if (!ended && from < fades) fade(from);
+    },
+    hold(until) {
+      if (ended || fades <= ctx.currentTime) return false;
+      fade(Math.max(until, ctx.currentTime));
+      return true;
     },
   };
   source.onended = () => {
@@ -304,7 +418,7 @@ export function webAudioOut(urlOf: (file: string) => string | null, fetchBuffer:
       if (cache.size > CLIP_CACHE) cache.delete(cache.keys().next().value as string);
       return p;
     },
-    start: (buffer, at, gain, rate) => startVoice(ctx, master, buffer as AudioBuffer, at, gain, rate),
+    start: (buffer, at, gain, rate, loop) => startVoice(ctx, master, buffer as AudioBuffer, at, gain, rate, loop),
     setVolume(volume) {
       master.gain.setTargetAtTime(volume, ctx.currentTime, VOLUME_S);
     },
