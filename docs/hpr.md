@@ -61,6 +61,10 @@ It also says that `P n t` and `U n t` name what was aimed at and that the events
 (`V L|O FATIGUE v`, the damage of the player's last draw from an empty deck). A play's `frame.target` keeps the card it
 was when aimed at (`cardId`, `type`: a minion the step turned into another names itself there), its stats are those
 after the step, as an attack's. A `-` or a card back gives no `target`.
+`clientFields` (a boolean, else left out) likewise, in a file of either kind: `true` when the events carry what the
+client draws beside the cards. Constructed: the corpse counters, which card triggered and the rope ("What the client
+draws" below); Battlegrounds: the tavern's prices ("The tavern's prices"). Without it a missing counter, trigger, rope or
+price says nothing about the game.
 
 Also typed, for the end screen (Hearthpulse, since 2026-12-21): `arena`, an Arena run's score before and after the game
 (`winsBefore`, `lossesBefore`, `winsAfter`, `lossesAfter`: 0-12 wins, 0-5 losses, at most one more in all, the rule of the
@@ -127,8 +131,29 @@ field): an older file has none of the tags, so nothing in it is asleep. `questPr
 
 Changes (`CnChange`) follow the rule of the Battlegrounds ones: the lines applied after frame `i − 1` and up to frame
 `i`, in file order: `show`, `leave` (`X`), `die`, `gone` (a spell resolved, a card burned), `move`, `tag`, `player`
-(`V L`/`V O`) and `deck` (`D`). The invariant `constructed.test.ts` checks on every step of every file (the synthetic
+(`V L`/`V O`), `deck` (`D`), `trigger` (`t`) and `rope` (`r`). The invariant `constructed.test.ts` checks on every step of every file (the synthetic
 game and the owner's 31 games with `HP_OWNER_REPLAYS`): the frame before plus the step's changes is the frame.
+
+### What the client draws
+
+From a file whose summary says `clientFields: true` (Hearthpulse since 2026-12-22):
+
+| Field | From | Absent (with the mark) |
+|---|---|---|
+| `CnPlayer.corpses` | `V L\|O CORPSES n`: the corpses left to spend; 0 is a counter that shows 0 | the client shows no counter for this player (`-1`, or no line) |
+| change `trigger` `{id, side, cardId, keyword}` | `t n KEYWORD` | no card the player saw triggered |
+| `CnFrame.rope` `{elapsed, limit}`, change `rope` | `r elapsed limit`, seconds of the turn | the rope was not burning, or the turn has no limit |
+
+- **`trigger`** stands where the card's effect begins: the changes after it, up to the next one, are mostly what it did
+  (the end of an effect is not in the file). `keyword` is the log's (`TRIGGER_VISUAL`, `DEATHRATTLE`, `SECRET`, `LIFESTEAL`,
+  …). `cardId` and `side` are the card's at that moment. An opponent's secret triggers as the card it is revealed as,
+  under a new id that no frame holds. A card back never triggers: the app writes none and the fold skips one.
+- **`rope`**: the client lights it `ROPE_SECONDS` (20) before the turn's limit; `ropeBurns({elapsed, limit})` is that
+  rule. The first `rope` change of a turn is the moment it lit, then one comes ahead of each step taken under it and one at
+  the turn's end. `CnFrame.rope` is the state as the step began; a rope that lit during the step is in its changes. One
+  with `ropeBurns` false puts it out: an away player's first move gives the full time back. The moment it lit is
+  worked out from the turn's start and limit (the log has no message for the rope); it was not compared with a recording
+  of the screen.
 
 `fixtures/synthetic-constructed.hpr` is ours (`test/constructed-game.ts`): no game of a player, no file of the client.
 
@@ -160,7 +185,7 @@ order. So the clean-up after `f` (hero damage, the opponent's cards leaving) ope
 | `Y n` | `die` |
 | `Z n pos` | `move` |
 | `V n TAG v` | `tag` |
-| `V L TAG v` | `player` (gold: `RESOURCES`, `RESOURCES_USED`, `TEMP_RESOURCES`; `PLAYER_TECH_LEVEL`) |
+| `V L TAG v` | `player` (gold: `RESOURCES`, `RESOURCES_USED`, `TEMP_RESOURCES`; `PLAYER_TECH_LEVEL`; the buttons' `REFRESH_COST`, `UPGRADE_COST`, `FREEZE_COST`) |
 | `L slot side hero place health armor tier` | `leader` |
 | `H slot card left price lock` | `heroSlot` (`slot` 1-16, `left` and `price` 0-99, `locked` for `lock` 1): a slot of our hero choice (P1b; only in a lobby with hero rerolls or a locked hero). All of them come before the `C HERO`, so they are changes of the hero choice's step: every slot as offered, then the slots a reroll changed (the token's number is global, so a reroll rewrites every slot), then the ones at the pick. No frame changes: the frames stay those of Hearthpulse's folder, which skips the line |
 
@@ -203,6 +228,25 @@ const sigils: BgSigil[][] = sigilsOf(replay.steps); // [i]: the sigils shown aft
 - A step that changes no sigil shares the list of the step before it (no copy per step). A file without sigil lines
   (an app before P1c, a lobby whose Deity has none: 5 of 15 games in P1c's logs) gives empty lists.
 
+## The tavern's prices
+
+A file whose summary says `clientFields: true` carries the coins of the tavern. No frame field holds them (the frames
+stay those of Hearthpulse's folder); `pricesOf(steps)` reads them per step from the changes:
+
+```ts
+import { pricesOf, type BgPrices } from '@hearthpulse/hpr';
+const prices: BgPrices[] = pricesOf(replay.steps); // [i]: the prices shown after step i
+```
+
+- **`refresh`, `upgrade`, `freeze`**: the buttons' gold (`V L REFRESH_COST n` and the others); null before the file says it
+  and when there is no such button (`-1`: the upgrade at the last tier). A combat keeps the last ones: the scene hides
+  the buttons there.
+- **`cards`**: by replay id, the number on the coin of a tavern spell in Bob's offer and of our hero power (`COST` of its
+  `E` line, then `V n COST m`). No entry means no coin: a passive hero power, or a price that is not gold.
+- **Minions have none.** The log gives no price of a minion, so the file has none: 3 is the game's usual one, and the
+  effects that change it are not told.
+- A step that changes no price shares the object of the step before it. An older file gives nulls and empty maps.
+
 ## Damaged lines
 
 A line that does not read is skipped whole, and the rest of the file still reads, as in Hearthpulse. Numbers read as
@@ -241,6 +285,7 @@ rewrites of every slot, the pick; review P4k m1): the rest are skipped as damage
 - `changes.test.ts` (AC4): the changes of the fixture's steps and the rebuild of every frame from them.
 - `hero-choice.test.ts`: `H` lines (the example of Hearthpulse's docs, damaged ones, none) and the Deity's fields
   (as written, absent, of another form).
+- `client-fields.test.ts`: the corpses, triggers, the rope and the tavern's prices: read, absent in an older file, damaged.
 - `parse.bench.ts` (AC14): `npm run -w @hearthpulse/hpr bench` parses a generated game of 3000+ steps and prints the
   median; the test fails above 150 ms. Not part of `check`.
 

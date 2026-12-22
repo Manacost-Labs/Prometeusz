@@ -152,7 +152,7 @@ const CARD_ID = /^[A-Za-z0-9_]{1,64}$/;
  * format's version, so no reader refuses).
  */
 function withDeity(summary: NonNullable<ReplayHeaderJson['summary']>): NonNullable<ReplayHeaderJson['summary']> {
-  const { deityDbfId, deityCardId, deitySigils, minionSleep, liveText, playDetails } = summary as Record<string, unknown>;
+  const { deityDbfId, deityCardId, deitySigils, minionSleep, liveText, playDetails, clientFields } = summary as Record<string, unknown>;
   const dbfOk = deityDbfId === undefined
     || (typeof deityDbfId === 'number' && Number.isInteger(deityDbfId) && deityDbfId > 0 && deityDbfId <= 0x7fffffff);
   const cardOk = deityCardId === undefined || (typeof deityCardId === 'string' && CARD_ID.test(deityCardId));
@@ -160,7 +160,8 @@ function withDeity(summary: NonNullable<ReplayHeaderJson['summary']>): NonNullab
   const sleepOk = minionSleep === undefined || typeof minionSleep === 'boolean';
   const liveOk = liveText === undefined || typeof liveText === 'boolean';
   const playOk = playDetails === undefined || typeof playDetails === 'boolean';
-  if (dbfOk && cardOk && sigilsOk && sleepOk && liveOk && playOk) return summary;
+  const clientOk = clientFields === undefined || typeof clientFields === 'boolean';
+  if (dbfOk && cardOk && sigilsOk && sleepOk && liveOk && playOk && clientOk) return summary;
   const copy = { ...summary };
   if (!dbfOk) delete copy.deityDbfId;
   if (!cardOk) delete copy.deityCardId;
@@ -168,6 +169,7 @@ function withDeity(summary: NonNullable<ReplayHeaderJson['summary']>): NonNullab
   if (!sleepOk) delete copy.minionSleep;
   if (!liveOk) delete copy.liveText;
   if (!playOk) delete copy.playDetails;
+  if (!clientOk) delete copy.clientFields;
   return copy;
 }
 

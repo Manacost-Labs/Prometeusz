@@ -45,7 +45,10 @@ describe('battlegrounds-5th', () => {
       { kind: 'show', id: 1, side: 'L', zone: 'PLAY', position: 0, cardId: 'TB_BaconShop_HERO_50', type: 'HERO',
         tags: { HEALTH: 30 } },
       { kind: 'show', id: 2, side: 'L', zone: 'PLAY', position: 0, cardId: 'TB_BaconShop_HP_050', type: 'HERO_POWER',
-        tags: {} },
+        tags: { COST: 0 } },
+      { kind: 'player', tag: 'REFRESH_COST', value: 0 },
+      { kind: 'player', tag: 'FREEZE_COST', value: 0 },
+      { kind: 'player', tag: 'UPGRADE_COST', value: 0 },
       { kind: 'leader', slot: 1, heroCardId: 'TB_BaconShop_HERO_50', place: 1, health: 30, armor: 0, tier: 0,
         local: true },
       { kind: 'leader', slot: 4, heroCardId: 'BG20_HERO_102', place: 2, health: 30, armor: 0, tier: 2, local: false },
@@ -61,7 +64,9 @@ describe('choices are steps, not changes', () => {
     expect(steps[0]?.frame.choice).toStrictEqual({
       kind: 'HERO', options: ['BG22_HERO_305', 'TB_BaconShop_HERO_01'], picked: ['TB_BaconShop_HERO_01'],
     });
-    expect(steps[0]?.changes.map(c => c.kind)).toEqual(['show', 'show', 'leader', 'leader', 'leader']);
+    expect(steps[0]?.changes.map(c => c.kind)).toEqual([
+      'show', 'show', 'player', 'player', 'player', 'leader', 'leader', 'leader',
+    ]);
   });
 
   it('a Discover names its source and holds no change of its own', () => {

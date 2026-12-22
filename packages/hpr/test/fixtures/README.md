@@ -10,7 +10,7 @@ Copied byte for byte from Hearthpulse (`tests/Hearthpulse.Tests/Fixtures/Replay/
 Games: `battlegrounds-5th`, `duos-partner` (format 5, our partner's minions in combat), `battlegrounds-steps` (every
 kind of Battlegrounds step).
 
-Hearthpulse commit: `24688087db13d46b05072bc6683549081570b369` (branch `claude/web-replay-player-p1`, 2026-12-05).
+Hearthpulse commit: `dc225d880d8e802dffeb9960836c784aa948cfdc` (branch `t3/replay-client-fields`, 2026-12-22).
 
 To refresh, for each file:
 

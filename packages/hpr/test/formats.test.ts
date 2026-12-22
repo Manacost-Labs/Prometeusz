@@ -38,7 +38,7 @@ describe('files that read', () => {
 
     expect(replay.version).toBe(4);
     expect(replay.truncated).toBe(false);
-    expect(replay.header).toMatchObject({ kind: 'battlegrounds', events: 64, summary: { placement: 5 } });
+    expect(replay.header).toMatchObject({ kind: 'battlegrounds', events: 67, summary: { placement: 5 } });
     expect(replay.steps).toHaveLength(19);
     expect(replay.steps.at(-1)?.frame).toMatchObject({ kind: 'End', phase: 'End', place: 5 });
   });
@@ -71,9 +71,9 @@ describe('files that read', () => {
   });
 
   it('only the header\'s number of event lines is read', () => {
-    // The first 18 event lines end just after the first combat starts.
+    // The first 21 event lines end just after the first combat starts.
     const lines = battlegrounds.split('\n');
-    lines[1] = (lines[1] ?? '').replace('"events":64', '"events":18');
+    lines[1] = (lines[1] ?? '').replace('"events":67', '"events":21');
     const replay = replayOf(parseHpr(lines.join('\n')));
 
     expect(replay.steps.map(s => s.frame.kind)).toEqual(['Start', 'TurnStart', 'Buy', 'CombatStart']);
@@ -169,18 +169,18 @@ describe('a damaged line', () => {
     'Z 6',
     'Z 6 1.5',
   ])('"%s" is skipped and the steps stay as without it', line => {
-    expect(replayOf(parseHpr(withLine(battlegrounds, 28, line))).steps).toStrictEqual(frames);
+    expect(replayOf(parseHpr(withLine(battlegrounds, 31, line))).steps).toStrictEqual(frames);
   });
 
   it.each(['Y 777', 'X 777', 'Z 777 1', 'V 777 ATK 1', 'G {}', 'S MAIN_READY', ''])(
     '"%s" about a card never shown, or a line of no kind read, changes nothing',
     line => {
-      expect(replayOf(parseHpr(withLine(battlegrounds, 28, line))).steps).toStrictEqual(frames);
+      expect(replayOf(parseHpr(withLine(battlegrounds, 31, line))).steps).toStrictEqual(frames);
     },
   );
 
   it('a tag value that does not read is 0, as int.TryParse gives', () => {
-    const steps = replayOf(parseHpr(withLine(battlegrounds, 28, 'V 6 ATK 9x'))).steps;
+    const steps = replayOf(parseHpr(withLine(battlegrounds, 31, 'V 6 ATK 9x'))).steps;
     const attack = steps.find(s => s.frame.kind === 'Attack' && s.frame.actor?.id === 9);
 
     expect(attack?.changes).toContainEqual({ kind: 'tag', id: 6, tag: 'ATK', value: 0 });
@@ -297,8 +297,8 @@ describe('size ceilings, as the site\'s', () => {
       .find(s => s.frame.kind === 'Attack' && s.frame.actor?.id === 9)?.frame.cards.find(c => c.id === 6)?.attack;
 
     expect(line(maxLineLength)).toHaveLength(maxLineLength);
-    expect(attack(withLine(battlegrounds, 28, line(maxLineLength)))).toBe(99);
-    expect(replayOf(parseHpr(withLine(battlegrounds, 28, line(maxLineLength + 1)))).steps)
+    expect(attack(withLine(battlegrounds, 31, line(maxLineLength)))).toBe(99);
+    expect(replayOf(parseHpr(withLine(battlegrounds, 31, line(maxLineLength + 1)))).steps)
       .toStrictEqual(replayOf(parseHpr(battlegrounds)).steps);
   });
 

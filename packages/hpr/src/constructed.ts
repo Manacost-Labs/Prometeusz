@@ -4,7 +4,7 @@
 // then. The post-game part (`N`, `K`) never reaches this fold: the player shows only what was seen during the game.
 import { int, limits } from './fold.ts';
 import type {
-  CnCard, CnChange, CnChoice, CnFrame, CnMulligan, CnPlayer, CnResult, CnSide, CnStep, CnStepKind,
+  CnCard, CnChange, CnChoice, CnFrame, CnMulligan, CnPlayer, CnResult, CnRope, CnSide, CnStep, CnStepKind,
 } from './types.ts';
 
 interface CardState {
@@ -34,6 +34,8 @@ interface StepInfo {
   choice: CnChoice | undefined;
   stage: CnMulligan['stage'] | undefined;
   result: CnResult | undefined;
+  /** The rope burning as the step began. */
+  rope: CnRope | undefined;
 }
 
 /** Zones a frame shows. */
@@ -45,6 +47,17 @@ const MORTAL = new Set(['MINION', 'WEAPON', 'LOCATION', 'HERO']);
 export function isCoin(cardId: string): boolean {
   return cardId === 'GAME_005' || cardId.includes('_COIN');
 }
+
+/** The seconds before a turn's limit at which the client lights the rope (its `TurnTimer.m_RopeCapSeconds`, 37.2.2). */
+export const ROPE_SECONDS = 20;
+
+/** Whether the rope burns at this moment of a turn. */
+export function ropeBurns(rope: CnRope): boolean {
+  return rope.limit - rope.elapsed <= ROPE_SECONDS;
+}
+
+/** A trigger's keyword as the format writes it. */
+const KEYWORD = /^[A-Z][A-Z0-9_]{0,31}$/;
 
 /** How to read a file: `sleep` when its summary has `minionSleep` (its events carry a minion's sleep tags). */
 export interface FoldOptions {
@@ -90,6 +103,8 @@ class ConstructedFolder {
   private readonly decks: Record<CnSide, number> = { L: 0, O: 0 };
   private readonly players: Record<CnSide, Map<string, number>> = { L: new Map(), O: new Map() };
   private readonly steps: CnStep[] = [];
+  /** The last `r` of the turn, while the rope burns. */
+  private rope: CnRope | undefined;
   private changes: CnChange[] = [];
   private action: StepInfo = this.info('Start', null);
   private turn = 0;
@@ -123,6 +138,7 @@ class ConstructedFolder {
   private info(kind: CnStepKind, by: CnSide | null, more: Partial<StepInfo> = {}): StepInfo {
     return {
       kind, by, seconds: this.seconds, actorId: 0, targetId: 0, aimed: undefined, choice: undefined, stage: undefined, result: undefined,
+      rope: this.rope,
       ...more,
     };
   }
@@ -138,6 +154,7 @@ class ConstructedFolder {
         const side = sideOf(t[2]);
         const seconds = int(t[3]);
         if (turn === undefined || side === undefined || seconds === undefined) return;
+        this.rope = undefined;
         if (!this.mulliganDone && turn <= 1) {
           // TURN is 1 from before the mulligan: the turn really starts at MAIN_READY.
           this.turn = turn;
@@ -241,6 +258,24 @@ class ConstructedFolder {
         this.pick(cardId);
         return;
       }
+      case 't': {
+        const id = int(t[1]);
+        const card = id === undefined ? undefined : this.known.get(id);
+        const keyword = t[2];
+        // Never a card back's: the app writes none.
+        if (card === undefined || card.cardId === '' || keyword === undefined || !KEYWORD.test(keyword)) return;
+        this.changes.push({ kind: 'trigger', id: card.id, side: card.side, cardId: card.cardId, keyword });
+        return;
+      }
+      case 'r': {
+        const elapsed = int(t[1]);
+        const limit = int(t[2]);
+        if (elapsed === undefined || elapsed < 0 || limit === undefined || limit <= 0) return;
+        const rope: CnRope = { elapsed, limit };
+        this.rope = ropeBurns(rope) ? rope : undefined;
+        this.changes.push({ kind: 'rope', ...rope });
+        return;
+      }
       case 'R': {
         const result = t[1];
         if (!isResult(result)) return;
@@ -280,7 +315,7 @@ class ConstructedFolder {
     const info = this.info(kind, card?.side ?? this.active, { actorId, targetId: aimed ? targetId : 0, aimed });
     if (this.pendingPlay) {
       // The step began at the play's B line: fill in what was played.
-      this.action = { ...info, seconds: this.action.seconds };
+      this.action = { ...info, seconds: this.action.seconds, rope: this.action.rope };
       this.pendingPlay = false;
       return;
     }
@@ -464,6 +499,7 @@ class ConstructedFolder {
       ...(action.choice && { choice: { ...action.choice, picked: action.choice.picked } }),
       ...(offer && { offer }),
       ...(action.result && { result: action.result }),
+      ...(action.rope && { rope: { ...action.rope } }),
     };
   }
 
@@ -479,6 +515,7 @@ class ConstructedFolder {
       spell: this.live
         ? { power: tag('CURRENT_SPELLPOWER'), double: tag('SPELLPOWER_DOUBLE'), healDouble: tag('HEALING_DOUBLE') + tag('SPELL_HEALING_DOUBLE') }
         : null,
+      ...((tags.get('CORPSES') ?? -1) >= 0 && { corpses: tag('CORPSES') }),
     };
   }
 

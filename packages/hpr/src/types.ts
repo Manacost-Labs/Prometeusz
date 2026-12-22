@@ -190,6 +190,13 @@ export interface ReplayHeaderJson {
      * which cannot tell and mostly has no targets. A value of another form is left out.
      */
     playDetails?: boolean;
+    /**
+     * The events carry what the client draws beside the cards (Hearthpulse, written since 2026-12-22). Constructed: the
+     * corpse counters (`CnPlayer.corpses`), which card triggered (`trigger` changes) and the rope (`CnFrame.rope`, `rope`
+     * changes). Battlegrounds: the tavern's prices (`pricesOf`). Absent in an older file: a missing counter, trigger,
+     * rope or price then says nothing. A value of another form is left out.
+     */
+    clientFields?: boolean;
     /** Arena: the run's score (Hearthpulse, written since 2026-12-21). A value of another form is left out. */
     arena?: ArenaScore;
     /**
@@ -284,6 +291,17 @@ export interface CnPlayer {
    * reader may add up its minions' spell damage from the card data.
    */
   spell: { power: number; double: number; healDouble: number } | null;
+  /**
+   * The Death Knight's corpse counter: the corpses left to spend. Absent while the client shows no counter for this
+   * player, and in a file without `clientFields`.
+   */
+  corpses?: number;
+}
+
+/** The rope: `elapsed` seconds of a turn of `limit` have passed. */
+export interface CnRope {
+  elapsed: number;
+  limit: number;
 }
 
 /** Our mulligan, by replay ids of our hand: the offer (the Coin left out), what went back and what came instead. */
@@ -335,6 +353,11 @@ export interface CnFrame {
   offer?: CnMulligan;
   /** The end: our PLAYSTATE. */
   result?: CnResult;
+  /**
+   * The rope as the step began: present when it was burning (`ropeBurns`). One that lit during the step is in its
+   * changes. Never in a file without `clientFields`.
+   */
+  rope?: CnRope;
 }
 
 /** One event line applied between two frames (the rule of the BG changes). */
@@ -355,7 +378,19 @@ export type CnChange =
   /** `V L` / `V O`: a tag of a player (mana, the mulligan's state, PLAYSTATE as a number of its own: 0). */
   | { kind: 'player'; side: CnSide; tag: string; value: number }
   /** `D`: the side's deck holds `count` cards. */
-  | { kind: 'deck'; side: CnSide; count: number };
+  | { kind: 'deck'; side: CnSide; count: number }
+  /**
+   * `t n KEYWORD`: the card triggered; what follows is what it did. The client plays an effect on it by `keyword`
+   * (`TRIGGER_VISUAL`, `DEATHRATTLE`, `SECRET`, `LIFESTEAL`, …). Only a card the player saw. `cardId` and `side` are its own
+   * at that moment: an opponent's secret is revealed on its way to the graveyard under a new id no frame shows.
+   */
+  | { kind: 'trigger'; id: number; side: CnSide; cardId: string; keyword: string }
+  /**
+   * `r elapsed limit`: the turn's clock while the rope burns. The first of a turn is the moment it lit; then one ahead of
+   * each step taken under it and one at the turn's end. `ropeBurns` is false for the one that puts it out (an away
+   * player's first move gives the full limit back).
+   */
+  | { kind: 'rope'; elapsed: number; limit: number };
 
 export interface CnStep {
   frame: CnFrame;
