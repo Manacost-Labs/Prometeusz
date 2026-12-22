@@ -1,4 +1,5 @@
 import type { Browser, BrowserContextOptions, Page } from '@playwright/test';
+import { cardStandIn } from './card-stand-in.ts';
 import { installGoldenPage } from './page.ts';
 import type { GoldenScene, Screen } from './scenes.ts';
 
@@ -13,11 +14,12 @@ const phone = { deviceScaleFactor: 3, isMobile: true, hasTouch: true };
 export const SCREENS: Record<Screen, BrowserContextOptions> = {
   wide: { viewport: { width: 1600, height: 1000 } },
   laptop: { viewport: { width: 1280, height: 720 } },
+  retina: { viewport: { width: 1280, height: 720 }, deviceScaleFactor: 2 },
   upright: { viewport: { width: 393, height: 659 }, ...phone },
   side: { viewport: { width: 734, height: 343 }, ...phone },
 };
 
-/** The card CDN is never asked: this 2×3 picture stands for its renders (as in e2e/), the card API knows nothing. */
+/** The card CDN is never asked: the scene refuses this 3×3 picture (as in e2e/) and draws from the pack; the card API knows nothing. */
 const STAND_IN = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAMAAAADCAYAAABWKLW/AAAAFElEQVR4nGOMspH7zwAFTDAGBgcAPbkBuT+5YqgAAAAASUVORK5CYII=', 'base64');
 /** The browser's own remarks that are no fault of the page. */
 const HARMLESS = /GPU stall due to ReadPixels/;
@@ -43,6 +45,11 @@ export async function shoot(browser: Browser, base: string, scene: GoldenScene, 
     await page.route(url => url.origin !== base, route => route.request().url().startsWith('https://api.hs-manacost.ru/')
       ? route.fulfill({ json: {}, headers: { 'Access-Control-Allow-Origin': '*' } })
       : route.fulfill({ body: STAND_IN, contentType: 'image/png' }));
+    if (scene.cardPictures) {
+      await page.route('https://api.hs-manacost.ru/v1/renders/**', route => route.fulfill({
+        body: cardStandIn(route.request().url()), contentType: 'image/png', headers: { 'Access-Control-Allow-Origin': '*' },
+      }));
+    }
     await page.route(`${base}/goldens/replay.hpr`, route => route.fulfill({ body: replay, contentType: 'text/plain; charset=utf-8' }));
 
     const played = scene.t !== undefined;
