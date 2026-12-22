@@ -29,6 +29,9 @@ CATALOG_FILE = "asset_manifest.unity3d"
 LOCALE_CATALOGS = {"ruru": "asset_manifest_ruru.unity3d"}
 CATALOG_NAMES = ("base_assets_catalog", "asset_catalog_locale_")
 CARD_SOUND_FIELDS = {"play": "m_PlayEffectDef", "attack": "m_AttackEffectDef", "death": "m_DeathEffectDef"}
+# the second has other clips for some adventures (the victory screen); the usual ones are where a SoundDef has them
+SOUND_DEFS = ("SoundDef", "ScenarioSpecificSoundDef")
+CONFIG_BUNDLE = "essential_base_global-prefab-0.unity3d"  # SoundConfig and MusicConfig
 AUDIO_ACTIONS = ("AudioPlayClipAction", "AudioPlaythroughAction", "AudioPlayAction", "AudioPlayRandomClipAction",
                  "AudioLoadAndPlayAction")
 
@@ -193,7 +196,7 @@ class SoundReader:
             if component.type.name == "AudioSource":
                 tree = self.unity.tree(component)
                 source_volume, source_pitch = _float(tree.get("m_Volume"), 1.0), _float(tree.get("m_Pitch"), 1.0)
-            elif component.type.name == "MonoBehaviour" and self.unity.script_class(component) == "SoundDef":
+            elif component.type.name == "MonoBehaviour" and self.unity.script_class(component) in SOUND_DEFS:
                 definition = self.unity.tree(component)
         if definition is None:
             return None
@@ -352,6 +355,47 @@ class SoundReader:
                                 pitch=(sound.pitch[0] * tone, sound.pitch[1] * tone), delay=delay + sound.delay,
                                 source=sound.source))
         return sounds
+
+    # the client's settings -----------------------------------------------------------------------------------------
+
+    def config(self, name: str) -> dict:
+        """The fields of `SoundConfig` or `MusicConfig` (a prefab and its behaviour of one name)."""
+        root = self.prefab(CONFIG_BUNDLE, name)
+        for component in self.components(root) if root is not None else []:
+            if component.type.name == "MonoBehaviour" and self.unity.script_class(component) == name:
+                return self.unity.tree(component)
+        raise SoundError(f"{CONFIG_BUNDLE} has no {name}")
+
+    def playlist(self, number: int) -> dict[str, Sound]:
+        """The `music` and the `ambience` of a playlist (MusicPlaylistType): one sound, any track of it."""
+        rows = [row for row in self.config("MusicConfig")["m_playlists"] if row["m_type"] == number]
+        result: dict[str, Sound] = {}
+        for track in rows[0]["m_tracks"] if rows else []:
+            prefab = self.game_object(self.asset(track["m_name"]))
+            for sound in self.hierarchy_sounds(prefab) if prefab is not None else []:
+                kind = "ambience" if track["m_trackType"] == 1 else "music"
+                known = result.setdefault(kind, Sound([], [], sound.volume * track["m_volume"], sound.pitch,
+                                                      source=f"MusicConfig:{number}"))
+                known.clips += sound.clips
+                known.weights += [1.0] * len(sound.clips)
+        return result
+
+    def playback_limits(self, wanted: list[ClipRef]) -> list[tuple[int, list[tuple[ClipRef, float]]]]:
+        """SoundConfig's groups with a clip of `wanted`: (how many of the group play at once, [(clip, the seconds in
+        which a second one counts)])."""
+        names = {clip.name for clip in wanted}
+        result = []
+        for group in self.config("SoundConfig")["m_PlaybackLimitDefs"]:
+            found = []
+            for item in group["m_ClipDefs"]:
+                if item["m_Path"].split(":")[0].rsplit(".", 1)[0] not in names:
+                    continue
+                clip = self.clip(item["m_Path"])
+                if clip in wanted:
+                    found.append((clip, _float(item["m_ExclusivePlaybackThreshold"], 0.0)))
+            if found:
+                result.append((group["m_Limit"], found))
+        return result
 
     # cards --------------------------------------------------------------------------------------------------------
 

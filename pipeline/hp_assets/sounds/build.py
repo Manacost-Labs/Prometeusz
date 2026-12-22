@@ -17,6 +17,7 @@ import shutil
 import sys
 import time
 from collections.abc import Callable
+from dataclasses import replace
 from pathlib import Path
 
 from hp_assets import client as hs
@@ -27,6 +28,7 @@ from hp_assets.sounds.reader import CARD_SOUND_FIELDS, SoundError, SoundReader
 
 CARDDEF_BUNDLES = "carddef_*.unity3d"
 CARD_SOUNDS_VERSION = 1
+SOUND_TRACK = "SoundTimelineTrack"
 
 
 def with_sounds(manifest: dict, section: dict) -> dict:
@@ -149,14 +151,25 @@ def source_sounds(reader: SoundReader, source: sound_source.Source, effects: dic
             for s in sounds]
 
 
-def finisher_effects(root: Path, manifest: dict) -> dict[str, dict]:
-    """`finisher.<file>` -> the effect of each finisher of the pack (`scene/finishers/`): the scene's name for it."""
+def finisher_sounds(reader: SoundReader, root: Path, manifest: dict, guard=hs.no_guard) -> dict[str, list]:
+    """`finisher.<file>` (the scene's name for a finisher's effect) -> the sounds of its Timeline: the cues of its
+    document in `scene/finishers/` name the SoundDefs in its prefab and their times."""
     index = ((manifest.get("scene") or {}).get("finishers") or {}).get("file")
     if not index or not (root / index).is_file():
         return {}
-    listed = json.loads((root / index).read_text(encoding="utf-8")).get("effects", {})
-    return {f"finisher.{name}": json.loads((root / entry["file"]).read_text(encoding="utf-8"))["effect"]
-            for name, entry in listed.items()}
+    result = {}
+    for name, entry in json.loads((root / index).read_text(encoding="utf-8")).get("effects", {}).items():
+        guard()
+        document = json.loads((root / entry["file"]).read_text(encoding="utf-8"))
+        prefab = reader.prefab(*document["effect"]["source"].split(":", 1))
+        sounds = []
+        for cue in document.get("cues", []):
+            if cue["track"] == SOUND_TRACK:
+                sounds += [replace(sound, delay=sound.delay + cue["t"])
+                           for sound in reader.hierarchy_sounds(prefab, cue["name"])]
+        if sounds:
+            result[f"finisher.{name}"] = sounds
+    return result
 
 
 def wanted_cards(root: Path, manifest: dict, which: str) -> set[str]:
@@ -181,7 +194,6 @@ def build_sounds(client, root: Path, cache: Path, which: str = "bg", spec: dict 
     if not particles or not (root / particles).is_file():
         raise NoPack(f"{root} has no scene particles (scene.particles): build the scene first")
     effects_doc = json.loads((root / particles).read_text(encoding="utf-8")).get("effects", {})
-    effects_doc |= finisher_effects(root, manifest)
     scene_file = manifest["scene"].get("file")
     scene = json.loads((root / scene_file).read_text(encoding="utf-8")) if scene_file else {}
     unity = unity or client_unity(client, cache, log, guard)
@@ -190,6 +202,10 @@ def build_sounds(client, root: Path, cache: Path, which: str = "bg", spec: dict 
 
     started = time.monotonic()
     effects = effect_sounds(reader, effects_doc, set(spec.get("skip", [])), log, guard)
+    effects |= finisher_sounds(reader, root, manifest, guard)
+    for key, number in spec.get("playlists", {}).items():
+        for kind, sound in reader.playlist(number).items():
+            effects[key if kind == "music" else f"{key}.{kind}"] = [sound]
     log(f"  effects with sounds: {len(effects)} of {len(effects_doc)} ({time.monotonic() - started:.0f} s)")
 
     wanted = wanted_cards(root, manifest, which)
@@ -236,7 +252,9 @@ def build_sounds(client, root: Path, cache: Path, which: str = "bg", spec: dict 
 
     log(f"  encoding {len(store.refs)} clips")
     failed = set(store.write(root, decode, log, guard))
-    index = sound_source.index_json(events, cards_json, store.entries, failed)
+    limits = [{"limit": limit, "clips": {store(clip): round(seconds, 3) for clip, seconds in group}}
+              for limit, group in reader.playback_limits(list(store.refs.values()))]
+    index = sound_source.index_json(events, cards_json, store.entries, failed, limits)
     removed = remove_unlisted(root / sound_source.FOLDER, {Path(e["file"]).name for e in index["clips"].values()})
     if removed:
         log(f"  removed {len(removed)} old clips")

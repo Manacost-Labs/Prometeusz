@@ -116,7 +116,7 @@ def test_load_spec(tmp_path):
     spec = sound_source.load_spec()
     assert sound_source.sources_of(spec, "hero.impact")[0].effect == "impact"
     sources = [s for key in spec["events"] for s in sound_source.sources_of(spec, key)]
-    assert all((s.bundle and s.prefab) or s.effect or s.card for s in sources)
+    assert all((s.bundle and s.prefab) or s.scene or s.effect or s.card for s in sources)
     bad = tmp_path / "bad.toml"
     bad.write_text('[[events.x]]\nprefab = "P"\n', encoding="utf-8")
     with pytest.raises(sound_source.SoundSpecError, match="names a bundle"):
@@ -188,15 +188,43 @@ def test_a_clip_action_has_a_pitch_of_its_own():
     assert plain.pitch == (0.9, 1.1)
 
 
-def test_a_finisher_is_an_effect_of_its_own_name(tmp_path):
+def test_a_finisher_plays_the_sounds_of_its_timeline(tmp_path):
     folder = tmp_path / "scene" / "finishers"
     folder.mkdir(parents=True)
     (folder / "index.json").write_text(json.dumps({"effects": {"Big": {"file": "scene/finishers/Big.json"}}}))
-    (folder / "Big.json").write_text(json.dumps({"effect": {"source": "b:Big", "states": [["Hit", 1.7]]}}))
+    (folder / "Big.json").write_text(json.dumps({"effect": {"source": "b:Big"}, "cues": [
+        {"track": "SoundTimelineTrack", "name": "Big_Impact", "t": 1.727},
+        {"track": "CameraShaker2Track", "name": "Shake", "t": 1.0}]}))
     manifest = {"scene": {"finishers": {"file": "scene/finishers/index.json"}}}
-    assert sound_build.finisher_effects(tmp_path, manifest) == {
-        "finisher.Big": {"source": "b:Big", "states": [["Hit", 1.7]]}}
-    assert sound_build.finisher_effects(tmp_path, {"scene": {}}) == {}
+    reader = SimpleNamespace(prefab=lambda bundle, name: (bundle, name),
+                             hierarchy_sounds=lambda root, node: [Sound([clip(node)], [1.0], 0.5)])
+    (sound,) = sound_build.finisher_sounds(reader, tmp_path, manifest)["finisher.Big"]
+    assert (sound.clips, sound.volume, sound.delay) == ([clip("Big_Impact")], 0.5, 1.727)
+    assert sound_build.finisher_sounds(reader, tmp_path, {"scene": {}}) == {}
+
+
+def test_the_clients_limits_and_playlists():
+    """SoundConfig: of the clips of a group so many at once; only the clips of the pack are kept. MusicConfig: the
+    tavern's playlist is one sound, any of its tracks, and an ambience."""
+    reader = SoundReader.__new__(SoundReader)
+    clips = {"a": clip("a"), "b": clip("b", 2), "far": clip("far", 3)}
+    configs = {
+        "SoundConfig": {"m_PlaybackLimitDefs": [
+            {"m_Limit": 2, "m_ClipDefs": [{"m_Path": f"{n}.wav:guid", "m_ExclusivePlaybackThreshold": 0.2}
+                                          for n in ("a", "far")]},
+            {"m_Limit": 1, "m_ClipDefs": [{"m_Path": "far.wav:guid", "m_ExclusivePlaybackThreshold": 0.1}]}]},
+        "MusicConfig": {"m_playlists": [{"m_type": 236, "m_tracks": [
+            {"m_name": "a", "m_trackType": 0, "m_volume": 0.5}, {"m_name": "b", "m_trackType": 0, "m_volume": 0.5},
+            {"m_name": "far", "m_trackType": 1, "m_volume": 1.0}]}]}}
+    reader.config = configs.get
+    reader.clip = lambda reference: clips[reference.split(".")[0]]
+    reader.asset = reader.game_object = lambda name: name
+    reader.hierarchy_sounds = lambda name: [Sound([clips[name]], [1.0], 0.8)]
+    assert reader.playback_limits([clips["a"], clips["b"]]) == [(2, [(clips["a"], 0.2)])]
+    music = reader.playlist(236)
+    assert (music["music"].clips, music["music"].volume) == ([clips["a"], clips["b"]], 0.4)
+    assert music["ambience"].clips == [clips["far"]]
+    assert reader.playlist(1) == {}
 
 
 def test_a_rebuild_keeps_the_sounds_of_the_live_pack(tmp_path):

@@ -3,9 +3,11 @@
 # `skip`: effects of scene/particles.json whose FSM sounds stay out (the scene does not play them).
 # `events.<key>`: sources added to the event `key` (an effect key adds to the effect's own sounds):
 #   {bundle, prefab, node?}  the SoundDefs of a prefab (of its GameObject `node`), as the hierarchy holds them;
+#   {scene, node?}           the same for the prefab of a scene.json entry (`spells.frozen`); a node may be a path's end;
+#   {scene, state, fsm?}     what a state of its FSM plays (`fsm`: the node of the FSM, else the first with the state);
 #   {effect}                 the sounds of another effect;
 #   {card, kind?}            a card's play/attack/death sounds;
-#   delay (s), volume (times the sound's own).
+#   delay (s), volume and pitch (times the sound's own).
 
 skip = []
 
@@ -106,3 +108,263 @@ prefab = "mana_crystal_refresh"
 [[events."hero.power"]]
 bundle = "essential_base_global-prefab-0.unity3d"
 prefab = "hero_power_icon_flip_off"
+
+# What docs/sound-fidelity.md asked for. A state's sounds bring the volume, pitch and delay of the client's action;
+# the player asks for each of these keys itself, as for the rest.
+
+# Both games: a hit on a hero by what took it, the armor, a badge that goes or comes. The states are the client's.
+
+[[events."hero.hit.health"]]
+scene = "spells.std.hero.damage"
+state = "Health"
+
+[[events."hero.hit.armor"]]
+scene = "spells.std.hero.damage"
+state = "Armor"
+
+[[events."hero.hit.corpses"]]
+scene = "spells.std.hero.damage"
+state = "Corpses"
+
+[[events."hero.armor.gain"]]
+scene = "spells.hero.armor"
+state = "State 3"
+
+[[events."hero.armor.hit"]]
+scene = "spells.hero.armor"
+state = "State 9"
+
+[[events."hero.armor.break"]]
+scene = "spells.hero.armor"
+state = "State 7"
+
+[[events."divine.shield.gain"]]
+scene = "spells.divine.shield"
+state = "State 1"
+
+[[events."divine.shield.upgrade"]]
+scene = "spells.divine.shield"
+state = "StateReset"
+
+[[events."divine.shield.upgrade.hit"]]
+scene = "spells.divine.shield"
+state = "EmpoweredDamaged1"
+
+[[events."taunt.break"]]
+scene = "spells.taunt"
+state = "State 4"
+
+[[events."frozen.break"]]
+scene = "spells.frozen"
+state = "Death"
+
+[[events."std.hero.frozen.break"]]
+scene = "spells.std.hero.frozen"
+state = "Death"
+
+[[events."stealth.gain"]]
+scene = "spells.stealth"
+state = "Idle"
+
+[[events."std.silence"]]
+scene = "spells.std.silence"
+state = "Idle State"
+
+[[events."std.lifesteal"]]
+scene = "spells.std.lifesteal"
+state = "ActionState"
+
+[[events."std.dormant.break"]]
+scene = "spells.std.dormant"
+state = "Cracks"
+
+[[events."venomous"]]
+scene = "spells.venomous"
+state = "ActionState"
+
+[[events."std.battlecry"]]
+scene = "spells.std.battlecry"
+state = "Action State"
+
+[[events."std.enrage"]]
+scene = "spells.std.enrage"
+state = "Idle State"
+
+# Buttons and banners.
+
+[[events."button.appear"]]
+scene = "actors.hero.choice"
+state = "State 4"
+fsm = "Button_FloatyButton"
+
+[[events."button.press"]]
+scene = "actors.hero.choice"
+state = "Death State"
+fsm = "Button_FloatyButton"
+
+[[events."button.confirm.press"]]
+scene = "actors.hero.choice.confirm"
+state = "State 4"
+fsm = "BlueButtonFloatySoundFX"
+
+[[events."button.confirm.hover"]]
+scene = "actors.hero.choice.confirm"
+state = "State 2"
+fsm = "BlueButtonFloatySoundFX"
+
+[[events."banner.shrink"]]
+scene = "actors.std.victory"
+state = "State 3"
+
+# Constructed.
+
+[[events."std.mana.add"]]
+bundle = "essential_base_global-prefab-0.unity3d"
+prefab = "mana_crystal_add"
+
+[[events."std.mana.spend"]]
+bundle = "essential_base_global-prefab-0.unity3d"
+prefab = "mana_crystal_expend"
+
+[[events."std.mana.temp.add"]]
+scene = "actors.std.mana"
+node = "ManaTempSpawn"
+
+[[events."std.mana.temp.spend"]]
+bundle = "essential_base_global-prefab-0.unity3d"
+prefab = "TEMP_Mana_Spent_01"
+
+[[events."std.secret.trigger"]]
+scene = "actors.std.secret.mage"
+state = "State 3"
+
+[[events."std.secret.trigger.wanderer"]]
+scene = "actors.std.secret.wanderer"
+state = "State 3"
+
+[[events."std.secret.play.hunter"]]
+scene = "actors.std.secret.hunter"
+state = "State 1"
+
+[[events."std.secret.play.mage"]]
+scene = "actors.std.secret.mage"
+state = "State 1"
+
+[[events."std.secret.play.paladin"]]
+scene = "actors.std.secret.paladin"
+state = "State 1"
+
+[[events."std.secret.play.rogue"]]
+scene = "actors.std.secret.rogue"
+state = "State 1"
+
+[[events."std.secret.play.wanderer"]]
+scene = "actors.std.secret.wanderer"
+state = "State 1"
+
+[[events."std.location.close"]]
+scene = "actors.std.location"
+state = "State 1"
+fsm = "RootObject"
+
+[[events."std.location.half"]]
+scene = "actors.std.location"
+state = "State 2"
+fsm = "RootObject"
+
+[[events."std.location.open"]]
+scene = "actors.std.location"
+state = "State 3"
+fsm = "RootObject"
+
+[[events."std.quest.start"]]
+scene = "actors.std.quest"
+state = "State 1"
+
+[[events."std.sigil.play"]]
+scene = "actors.std.sigil"
+state = "Birth 1"
+
+[[events."std.sigil.trigger"]]
+scene = "actors.std.sigil"
+state = "State 3"
+
+[[events."std.fatigue.card"]]
+bundle = "essential_base_global-prefab-0.unity3d"
+prefab = "Fatigue_card_draw"
+
+[[events."std.weapon.sheathe"]]
+scene = "spells.std.weapon.sheathe"
+state = "State 2"
+
+[[events."std.weapon.unsheathe"]]
+scene = "spells.std.weapon.unsheathe"
+state = "State 6"
+
+[[events."std.victory.screen"]]
+scene = "actors.std.victory"
+state = "Audio"
+
+[[events."std.victory.loop"]]
+scene = "actors.std.victory"
+node = "fireworks sound loop"
+
+[[events."std.defeat.screen"]]
+scene = "actors.std.defeat"
+state = "Audio"
+
+[[events."std.defeat.loop"]]
+scene = "actors.std.defeat"
+node = "thunder sound loop"
+
+# Battlegrounds: the opponents fly in, the hero comes down, the opponents fan out 2.5 s later, the hero docks.
+
+[[events."hero.choice.opponents"]]
+scene = "actors.hero.choice"
+state = "FlyIn 1"
+fsm = "Bacon_Leaderboard_Hero"
+
+[[events."hero.choice.versus"]]
+scene = "actors.hero.choice"
+state = "VsFriendlyPlayer"
+fsm = "Bacon_Leaderboard_Hero"
+
+[[events."hero.choice.socket"]]
+scene = "actors.hero.choice"
+state = "WaitingOnTheSide"
+fsm = "Bacon_Leaderboard_Hero"
+
+[[events."hero.choice.banner"]]
+scene = "actors.hero.choice.banner"
+state = "AnimPlay"
+fsm = "BaconBuddiesMedalion"
+
+[[events."hero.deity.leave"]]
+scene = "actors.hero.deity"
+state = "Shatter"
+
+[[events."tavern.upgrade"]]
+scene = "actors.tier.badge"
+state = "State 5"
+
+[[events."place.screen"]]
+scene = "actors.place.screen"
+state = "Audio"
+fsm = "TwoScoop"
+
+[[events."place.screen.loop"]]
+scene = "actors.place.screen"
+node = "golden glow sound loop"
+
+[[events."place.first"]]
+scene = "actors.place.screen"
+node = "Placement_1st/Audio/Sound2"
+
+[[events."place.win"]]
+scene = "actors.place.screen"
+node = "Placement_Win/Audio/Sound2"
+
+# Music by MusicConfig's playlists: one sound of any track; `<key>.ambience` its background.
+[playlists]
+"music.tavern" = 236
+"music.combat" = 237

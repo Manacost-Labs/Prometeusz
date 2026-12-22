@@ -191,8 +191,8 @@ def without_clips(sounds: list[dict], missing: set[str]) -> list[dict]:
 
 
 def index_json(events: dict[str, list[dict]], cards: dict[str, dict[str, dict[str, list[dict]]]],
-               clips: dict[str, dict], missing: set[str] = frozenset()) -> dict:
-    """sounds.json: {version, encoding, clips, events, cards: {lang: {cardId: {play, attack, death}}}}."""
+               clips: dict[str, dict], missing: set[str] = frozenset(), limits: list[dict] = ()) -> dict:
+    """sounds.json: {version, encoding, clips, events, cards: {lang: {cardId: {play, attack, death}}}, limits}."""
     kept_events = {key: s for key, s in ((k, without_clips(v, missing)) for k, v in sorted(events.items())) if s}
     kept_cards: dict[str, dict] = {}
     for lang, by_card in sorted(cards.items()):
@@ -205,7 +205,9 @@ def index_json(events: dict[str, list[dict]], cards: dict[str, dict[str, dict[st
     named |= {clip for by_card in kept_cards.values() for kinds in by_card.values() for s in kinds.values()
               for sound in s for clip in sound["clips"]}
     return {"version": VERSION, "encoding": ENCODING, "clips": {k: clips[k] for k in sorted(named) if k in clips},
-            "events": kept_events, "cards": kept_cards}
+            "events": kept_events, "cards": kept_cards,
+            "limits": [{**group, "clips": left} for group in limits
+                       if (left := {k: v for k, v in group["clips"].items() if k in named and k in clips})]}
 
 
 def section_json(root: Path, index: dict) -> dict:
