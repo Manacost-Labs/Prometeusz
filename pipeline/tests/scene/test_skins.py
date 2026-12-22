@@ -6,10 +6,13 @@ import json
 from pathlib import Path
 from types import SimpleNamespace
 
+import numpy as np
 import pytest
 from PIL import Image
 
 from hp_assets.scene import skins
+from hp_assets.scene.verify import check_board_skins
+from hp_assets.verify import Check
 
 
 def test_original_table_styles_are_optional_local_and_reproducible(tmp_path):
@@ -183,3 +186,53 @@ def test_reject_another_build_before_loading_any_client_content(tmp_path, monkey
     with pytest.raises(skins.SceneError, match="same build"):
         skins.overlay(pack, out, game=tmp_path / "local")
     assert not out.exists()
+
+
+def checked(tmp_path, change=lambda doc, entry: None) -> Check:
+    """The verify of one table style over a tiny pack: `change` spoils its document or its catalogue entry."""
+    root = tmp_path / "pack"
+    folder = root / "scene" / "skins" / "mariner"
+    folder.mkdir(parents=True)
+    vertices = np.zeros(9, "<f4").tobytes() + np.array([0, 1, 2], "<u4").tobytes()
+    (root / "scene" / "mesh.bin").write_bytes(vertices)
+    drawn = skins.table_bytes("mariner", "combat")
+    (folder / "combat.webp").write_bytes(drawn)
+    document = {
+        "version": 1,
+        "boards": {"combat": {"nodes": [{"path": "Board/PlaySurface1", "mesh": "m", "mats": ["v"]}]}},
+        "meshes": [{"id": "m", "file": "scene/mesh.bin", "sha256": skins.sha256_hex(vertices), "vcount": 3,
+                    "pos": [0, 3], "sub": [[36, 3]], "source": "board.unity3d:m"}],
+        "textures": [{"id": "v", "file": "scene/skins/mariner/combat.webp", "sha256": skins.sha256_hex(drawn),
+                      "w": 1024, "h": 512, "quality": 90, "source": "derived:mariner.combat"}],
+        "materials": [{"id": "v", "tex": {"_MainTex": {"tex": "v"}}}],
+    }
+    entry = {"prefab": "Viewer_mariner", "viewer": True, "name": {"en": "a", "ru": "a"},
+             "file": "scene/skins/mariner/board.json"}
+    change(document, entry)
+    data = json.dumps(document).encode()
+    (folder / "board.json").write_bytes(data)
+    check = Check(root)
+    assert check_board_skins(check, [{"sha256": skins.sha256_hex(data), **entry}]) == 1
+    return check
+
+
+def test_verify_reads_the_boards_over_a_pack(tmp_path):
+    check = checked(tmp_path)
+    assert check.problems == []
+    assert check.listed == {"scene/mesh.bin", "scene/skins/mariner/board.json", "scene/skins/mariner/combat.webp"}
+
+
+@pytest.mark.parametrize(("change", "message"), [
+    (lambda doc, entry: entry.update(sha256="0" * 64), "sha256 of scene/skins/mariner/board.json does not match"),
+    (lambda doc, entry: entry.update(file="scene/scene.json"), "is not a scene/skins/<key>/board.json"),
+    (lambda doc, entry: entry.update(name={"en": "a"}), "no name.en/name.ru"),
+    (lambda doc, entry: doc.update(version=2), "version is 2"),
+    (lambda doc, entry: doc["textures"][0].update(sha256="0" * 64), "sha256 of scene/skins/mariner/combat.webp"),
+    (lambda doc, entry: doc["textures"][0].update(source="derived:../x"), "is not allowed"),
+    (lambda doc, entry: doc["meshes"][0].update(file="scene/gone.bin"), "'scene/gone.bin' is missing"),
+    (lambda doc, entry: doc.update(textures=[]), "texture 'v' has no file"),
+    (lambda doc, entry: doc.update(materials=[]), "materials ['v'] are not in the document"),
+    (lambda doc, entry: doc.update(boards={}), "no combat board"),
+])
+def test_verify_names_what_is_wrong_with_a_board(tmp_path, change, message):
+    assert any(message in problem for problem in checked(tmp_path, change).problems)

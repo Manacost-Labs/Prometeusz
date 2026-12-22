@@ -8,11 +8,11 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from scene_fakes import FakeUnity, activate, fake_client, scene_pack
+from scene_fakes import FakeUnity, activate, fake_client, flip_clip, pptr, scene_pack
 
 from hp_assets import client as hs
 from hp_assets import verify as pack_verify
-from hp_assets.census import ObjectIndex
+from hp_assets.census import ObjectIndex, Row
 from hp_assets.manifest import webp_lossy
 from hp_assets.scene import build as scene_build
 from hp_assets.scene.export import MissingObject
@@ -416,3 +416,22 @@ def test_the_full_build_reports_a_missing_scene_name_without_a_traceback(tmp_pat
     code = pack_build.main(["--out", str(tmp_path / "hs-assets"), "--keys", str(keys)])
     err = capsys.readouterr().err
     assert code == 1 and "['Take 002']" in err and "Traceback" not in err
+
+
+def test_an_animation_components_mecanim_clip_is_decoded_under_its_node(tmp_path):
+    """A signature taunt's broken pieces: a clip in Mecanim form on an Animation component, no Animator."""
+    unity = FakeUnity()
+    _, root = unity.node("Taunt", None)
+    pieces_go, pieces = unity.node("Pieces", root)
+    for name in ("BL_CombatPhase", "BL_ShopPhase"):
+        unity.node(name, pieces)
+    clip = unity.add("AnimationClip", flip_clip("Destroyed_Anim"), "Destroyed_Anim")
+    unity.component(pieces_go, "Animation", {"m_Animations": [pptr(clip)], "m_Animation": pptr(clip),
+                                             "m_PlayAutomatically": 0, "m_WrapMode": 0})
+    rows = [Row("fake_bundle.unity3d", "Prefab", "Taunt", root, 0, 0, "")]
+    builder = scene_build.SceneBuilder(unity, ObjectIndex(rows), tmp_path, {}, log=lambda line: None)
+    instance = builder.walk({"prefab": "Taunt"})
+    decoded = builder.pool.entry("clip", instance.animations[0]["default"])
+    assert "unsupported" not in decoded and "unbound" not in decoded
+    assert decoded["length"] == 1.0
+    assert {curve["path"] for curve in decoded["curves"]} == {"", "BL_CombatPhase", "BL_ShopPhase"}
