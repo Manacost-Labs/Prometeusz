@@ -40,11 +40,16 @@ CARD_ID = re.compile(r"^[A-Za-z0-9_]{1,64}$")
 # lossless, PSNR 34.6 dB median (120 portraits of 37.2, method 6 in 134 ms against 99 ms and 4 % more for method 4;
 # R6 finding 1; the pairs of P2h). Alpha and the colour under it stay as they are; an opaque portrait has no alpha.
 ENCODING = {"format": "webp", "quality": 85, "method": 6, "alphaQuality": 100, "exact": True}
-# CardDef fields the pack reads: the portrait (art) and the leaderboard tile's materials (scene/portraits.py)
-CARDDEF_FIELDS = ("m_PortraitTexturePath", "m_LeaderboardTileFullPortraitPath", "m_HistoryTileFullPortraitPath")
+# CardDef fields the pack reads: the portrait (art), the leaderboard tile's materials (scene/portraits.py), the
+# history tiles' (scene/history.py) and the signature portrait with its material (scene/signature.py)
+CARDDEF_FIELDS = ("m_PortraitTexturePath", "m_LeaderboardTileFullPortraitPath", "m_HistoryTileFullPortraitPath",
+                  "m_HistoryTileHalfPortraitPath", "m_HistoryTileFullSignaturePortraitPath",
+                  "m_HistoryTileHalfSignaturePortraitPath", "m_SignaturePortraitTexturePath",
+                  "m_SignaturePortraitMaterialPath")
 # The form of `carddefs-<build>.json`; raise it with CARDDEF_FIELDS or the form of a value (2: the reference with its
-# GUID, P2i), so an older cache is read again rather than silently lacking a field.
-CARDDEFS_VERSION = 2
+# GUID, P2i; 3: the history tiles and the signature), so an older cache is read again rather than silently lacking a
+# field.
+CARDDEFS_VERSION = 3
 # The form of `portraits-<build>.json` (where each portrait was found); 2: keyed by GUID, with the object's name and
 # the digest of its file (P2i)
 PORTRAITS_VERSION = 2

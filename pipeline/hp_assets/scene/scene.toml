@@ -25,7 +25,8 @@ bones = ["PlayerLeaderboardManager", "EndTurnButton", "ManaCounter_Friendly", "M
          "BigCardPathPoint", "PlayerDeathrattleBigCard", "OpposingDeathrattleBigCard", "FatigueCardBone",
          "StartingHandZone", "MulliganCoinPosition", "MulliganCoinCardSpawnPosition", "MulliganDeckPosition",
          "MulliganedCardsPosition", "MulliganDetail", "MulliganHelperTextPosition", "TurnTimerBone",
-         "CorpseCounter_Friendly", "CorpseCounter_Opposing"]
+         "CorpseCounter_Friendly", "CorpseCounter_Opposing",
+         "HistoryManager"]  # the column of played cards (layout.code.history)
 attack = [
   { prefab = "AttackSpellController_Battlegrounds_Minion" },
   { prefab = "AttackSpellController_Battlegrounds_Hero" },
@@ -49,8 +50,12 @@ parts = [
 why = "P2l: the standard game's table (Standard, Wild, Arena). The replay does not say which board a game had (Power.log neither: the server's GameSetup board is not logged), so the default one: BOARD 1 Stormwind (STW, the DBF's first real board; 35 more in the census of P2l). BoardStandardGame gives the decks (DeckStates: Deck_Full/75/50/25/1, the card back's material by the code, CardBackDeckDisplay; ZoneDeck picks the thickness by the count), the weapon sockets (WeaponSocketMgr: the code shows one of PlaySurface_Wep*) and the Death Knight's corpse counters (shown by the code for a DK); the mana counters' UberText (x/y). STW's own Animators (the gryphon, the clock) are left out: a clip of the gryphon's controller (Screech 1) binds curves to bones the prefab does not hold), so the gryphon, whose prefab pose is in flight over the camera, is hidden (its Animator sits it in the nest)"
 parts = [
   { prefab = "STW", bundle = "initial_base_qualityhigh_global-4059ef3d-prefab-0.unity3d", hidden = ["STW_Gryphon_Animated"] },
-  { prefab = "BoardStandardGame", only = ["DeckStates", "WeaponSocketMgr", "ManaCrystalMgr", "ManaCounter_Friendly", "ManaCounter_Opposing", "CorpseCounter_Friendly", "CorpseCounter_Opposing", "Fatigue_DeckGlow"], hidden = ["CorpseCounter_Friendly", "CorpseCounter_Opposing", "Fatigue_DeckGlow"] },
+  { prefab = "BoardStandardGame", only = ["DeckStates", "WeaponSocketMgr", "ManaCrystalMgr", "ManaCounter_Friendly", "ManaCounter_Opposing", "CorpseCounter_Friendly", "CorpseCounter_Opposing", "Fatigue_DeckGlow", "HistoryManager"], hidden = ["CorpseCounter_Friendly", "CorpseCounter_Opposing", "Fatigue_DeckGlow"] },
 ]
+
+# The history tiles (scene/history.json): the prefabs' own portrait materials, for a card whose CardDef names none.
+[history]
+default = { full = "History_Tile_Full-AllyPortrait", half = "History_Tile_Half-AllyPortrait" }
 
 [actors.minion]
 prefab = "Card_Play_Ally"
@@ -275,6 +280,18 @@ why = "P2l: a Rogue secret"
 [actors."std.secret.wanderer"]
 prefab = "Card_Play_Secret_Wanderer"
 why = "P2l: a secret of any other class (Wanderer)"
+
+[actors."std.history.card"]
+prefab = "HistoryTile_Card"
+why = "the column of played cards: the tile of a card played, a fatigue draw and burnt cards; the portrait is material 1 of RootObject/Mesh, cut by scene/history.json; the frame (material 0) takes the side's colour"
+
+[actors."std.history.attack"]
+prefab = "HistoryTile_Attack"
+why = "the half tile of an attack: a sword at its corner"
+
+[actors."std.history.trigger"]
+prefab = "HistoryTile_Trigger"
+why = "the half tile of a trigger and of a secret going off: a lightning at its corner"
 
 [actors."std.quest"]
 prefab = "Card_Play_Quest"

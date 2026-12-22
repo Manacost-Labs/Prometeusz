@@ -57,6 +57,31 @@ CODE = {
         "proposedImpactPointScalar": 0.5,
         "impactPoint": "fraction of the way to the target from m_ImpactStagingPoint and m_SourceImpactOffset",
     },
+    "history": {
+        "build": "37.2.2.260747",
+        "tiles": {"played": "std.history.card", "attack": "std.history.attack", "trigger": "std.history.trigger",
+                  "fatigue": "std.history.card", "burned": "std.history.card"},
+        "scale": "bones.HistoryManager world.s, on the tile's actor; no rotation",
+        "top": "the world place of the tile's root: bones.HistoryManager world.p + collider.center + (0, topY, "
+               "collider.size.z / 2 / world.s.z)",
+        "topY": -0.32,
+        "colliders": "boards.standard colliders of the node HistoryManager: the first is the column, the second the "
+                     "shorter one while an anomaly's medallion is shown",
+        "tileLength": "the world z size of the tile's collider (RootObject/Mesh/Collider)",
+        "gap": 0.15,
+        "order": "the newest tile on top: z = top.z - d, a half tile (attack, trigger) z = top.z - d + its length / 2; "
+                 "then d += its length + gap",
+        "fit": "the oldest tile goes at once, without motion, while the lengths and the gaps between them are longer "
+               "than collider.size.z * world.s.z",
+        "enterX": -20.0,
+        "moveTime": 1.0,
+        "moveEase": "easeOutExpo",
+        "friendlyColor": [0.6509, 0.6705, 0.9843, 1.0],
+        "opponentColor": [0.7137, 0.2, 0.1333, 1.0],
+        "color": "_Color of the mesh's material 0 = the side's colour * the board's m_HistoryTileColor; every other "
+                 "material of the tile but the shadow = m_HistoryTileColor",
+        "when": "the tile comes when its block has ended, with all its effects shown",
+    },
     "ambient": "tavern <-> combat: the skin's m_AmbientColor, after m_AmbientTransitionDelay, over "
                "m_AmbientTransitionTime",
 }

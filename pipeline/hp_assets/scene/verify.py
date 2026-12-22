@@ -23,6 +23,7 @@ SCENE_VERSION = 1
 PARTICLES_VERSION = 1
 FINISHERS_VERSION = 1  # scene/finishers (`finishers`)
 PORTRAITS_VERSION = 1
+HISTORY_VERSION = 1  # scene/history.json (`history`)
 PORTRAIT_FROM = ("leaderboard", "historyTile", "parent", "default")
 HERO_FRAMES = ("default", "epic", "legendary")
 CHANNEL_WIDTHS = {"pos": 3, "nrm": 3, "uv0": 2, "uv1": 2, "col": 4}
@@ -586,6 +587,7 @@ def check_scene(check, section: dict | None, client_build: str | None = None) ->
     recheck = check_layout(check, documents["layout"], client_build)
     check_tile(check, documents["layout"], scene.get("actors", {}))
     portraits = check_portraits(check, section.get("portraits"), ids)
+    history = check_history(check, section.get("history"))
     mesh_pack = check_mesh_pack(check, section.get("meshPack"), scene.get("meshes", []))
     shaders = check_shaders(check, section.get("shaders"), scene.get("materials", []))
     board_skins = check_board_skins(check, section.get("boardSkins"))
@@ -611,6 +613,7 @@ def check_scene(check, section: dict | None, client_build: str | None = None) ->
         "nodesWithFewerMaterials": short,
         "layoutCodeRecheck": recheck,
         "portraits": portraits,
+        **({"historyTiles": history} if history else {}),
         "meshPack": mesh_pack,
         **shaders,
         **particles,
@@ -727,6 +730,29 @@ def check_portraits(check, entry: dict | None, ids: dict[str, set[str]]) -> int:
                 check.fail(f"{label}: the art is {sources[item['art']]}, the tile material shows "
                            f"{item['textureSource']}: build the scene again after the art")
     return len(portraits)
+
+
+def check_history(check, entry: dict | None) -> int:
+    """history.json: eight finite numbers a card (the crop of its whole and half tile), for cards of
+    `standard/cards.json`, the pictures of `art` in the pack. Returns the number of cards."""
+    if entry is None:
+        return 0
+    data = read_file(check, "scene.history", entry)
+    document = json.loads(data) if data else {}
+    if data is not None and document.get("version") != HISTORY_VERSION:
+        check.fail(f"history version is {document.get('version')!r}, expected {HISTORY_VERSION}")
+    cards_file = check.root / "standard" / "cards.json"
+    cards = json.loads(cards_file.read_text(encoding="utf-8")) if cards_file.is_file() else {}
+    crops = {("default", ""): document.get("default", []),
+             **{(part, card): item for part in ("cards", "signature") for card, item in document.get(part, {}).items()}}
+    if bad := [key for key, item in crops.items() if len(item) != 8 or not all(finite(v) for v in item)]:
+        check.fail(f"scene.history: {len(bad)} crops are not eight finite numbers: {bad[:5]}")
+    if unknown := sorted({card for _, card in crops if card} - set(cards)):
+        check.fail(f"scene.history: {len(unknown)} cards are not in standard/cards.json: {unknown[:5]}")
+    if absent := sorted(card for card, art in document.get("art", {}).items()
+                        if card not in document.get("cards", {}) or not (check.root / "art" / f"{art}.webp").is_file()):
+        check.fail(f"scene.history.art: {len(absent)} cards without a crop or their picture: {absent[:5]}")
+    return len(document.get("cards", {}))
 
 
 def check_particles(check, entry: dict | None, ids: dict[str, set[str]],

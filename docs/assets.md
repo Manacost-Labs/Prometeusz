@@ -388,6 +388,7 @@ Manifest entry (after `models`):
            "particles": { "file": "scene/particles.json", "sha256": "…" },
            "portraits": { "file": "scene/portraits.json", "sha256": "…" },
            "shaders": { "file": "scene/shaders.json", "sha256": "…" },
+           "history": { "file": "scene/history.json", "sha256": "…" },
            "clipFiles": { "file": "scene/clips/index.json", "sha256": "…" },
            "counts": { "nodes": 0, "meshes": 0, "materials": 0, "textures": 0, "clips": 0, "fsms": 0, "effects": 0,
                        "particleSystems": 0, "portraits": 0, "shaders": 0, "shaderFormulas": 0 } }
@@ -1545,9 +1546,69 @@ banner, Confirm, armor and health numbers).
   `fatigue.title`, `fatigue.text.1` … `fatigue.text.30` (`GAMEPLAY_FATIGUE_TEXT` with its `{0}`: `source`
   `strings:<TAG>|<value>`), `mulligan.title`, `mulligan.subtitle`; the hero's health and armor are the shared
   `health.<n>` / `armor.<n>`, minion stats and costs the digits atlas.
+- **The history column**: the section below.
 - **The smoke render** draws the standard table (`standard`), the hand cards close up (`stdcards`) and the end
   screens (`stdvictory`, `stddefeat`): `node pipeline/tests/scene/smoke/shot.mjs <pack> <node_modules> standard
   <out.png>`.
+
+### The history column
+
+The tiles of the cards played at the left of the table. Actors `std.history.card` (a whole tile), `std.history.attack`
+(a half one with a sword) and `std.history.trigger` (a half one with a lightning); `boards.standard` has the node
+`BoardStandardGame/HistoryManager` with its two colliders and its behaviour, whose fields are the pictures of a tile
+without a card's; `layout.bones.HistoryManager` is its world place; `layout.code.history` holds the numbers below;
+`scene/history.json` the crop of each card. New files: 14 textures and meshes (60 KB) and `history.json` (1.1 MB, 184 KB
+as Brotli). A pack built before has none of it.
+
+**What a tile is.** `RootObject/Mesh` has two materials: 0 the frame, 1 the portrait.
+
+| Event | Tile | Portrait |
+|---|---|---|
+| a card played, a hero power, a tradeable card traded, a card forged | whole | the card's |
+| an attack of a minion or a hero | attack | the attacker's |
+| a trigger; a secret going off | trigger | the card's |
+| a fatigue draw | whole | `m_FatigueTexture` |
+| cards burnt by a full hand | whole | `m_BurnedCardsTexture` |
+
+- **Side.** The frame's `_Color` is (0.6509, 0.6705, 0.9843) for ours, (0.7137, 0.2, 0.1333) for the opponent's, times
+  the board's `m_HistoryTileColor` (white on Stormwind). A fatigue or a burnt card tile is ours when the first card it
+  touched is. The frame's mesh and picture are the same for every type and side.
+- **A hidden card.** The opponent's secret shows `m_mageSecretTexture`, `m_hunterSecretTexture`,
+  `m_paladinSecretTexture`, `m_rogueSecretTexture` by its class, `m_wandererSecretTexture` for a Dark Wanderer's, the
+  Mage's for any other class; a card forged, shattered or prepared out of sight `m_forgeCardsTexture`,
+  `m_shatterCardsTexture`, `m_prepareCardsTexture`. Any other hidden card has no tile. These pictures use the prefab's
+  own portrait material (`default` in `history.json`).
+- **The portrait** of a card: `Custom/HistoryTilePortrait`, unlit: colour = texture(uv') × vertex colour. `uv'` is the
+  mesh's uv0 × (a, b) + (c, d), of the card's art:
+
+  ```text
+  history.json = { version: 1, sceneVersion, shader, default: Crops, cards: { "<cardId>": Crops },
+                   art: { "<cardId>": "<cardId whose art/ file the crop is cut for, when it is not the card's>" },
+                   signature: { "<cardId>": Crops of the signature portrait } }
+  Crops = [a, b, c, d of the whole tile, a, b, c, d of the half one]
+  ```
+
+  A card not listed takes `default` with its own art: 1551 of 16753 have no material in their CardDef, 364 one cut for
+  a picture the pack does not have. A golden card uses the same crop. A tile of a transformed card (a shifting card, a
+  Corrupt one) comes twice: what it was, then what it is.
+
+**Where the tiles stand** (world units, scale 1.1). The newest is on top, centred at (−15.05, 0.1719, −2.5809); the
+column is 4.62 long (3.96 with an anomaly's medallion over it, its top 0.6727 lower). Going down from d = 0: a whole tile
+stands at z = top − d, a half one at z = top − d + half its length; then d grows by the tile's length (0.5422 whole,
+0.2750 half) and 0.15. The oldest tiles go at once, with no motion, while all lengths and the gaps between them are
+over the column's: so at most 6 whole tiles or 11 half ones (5 with the medallion).
+
+**Motion.** A new tile starts 20 units to the left of the top place, off the screen; it and every other tile move to
+their new places together: position only, 1 s, easeOutExpo, each from where it is. No sound, no particles, no fade.
+A tile comes when its block has ended (after the damage and the deaths of that play), the next one after it.
+
+**What a replay cannot tell.** A play, an attack, a hero power, a fatigue and a burnt card are events of the log. For a
+trigger the server says whether it belongs in the history (`ShowInHistory` of the block), and the client's log does not
+write it: `BLOCK_START` has only `TriggerKeyword`. A secret always has a tile; a trigger with a keyword the player shows
+(Deathrattle, a "whenever" bolt) mostly has one; an enchantment never. The rest is a guess.
+
+**Not exported**: what the pointer over a tile opens (the card enlarged with the cards it touched, `History_Arrow` and
+`History_Swords` between them, `history_event_mouseover`).
 
 ## Sounds
 
