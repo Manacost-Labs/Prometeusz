@@ -8,9 +8,11 @@ import { sectionMaterials, type SecScene } from '../src/render/section.ts';
 import { packFile } from './pack-data.ts';
 
 const SELF = 'Hero/Self-Illumin_Diffuse';
+const TURN = 'Hero/AddMultiply/AddMultiplyFXRotation';
+const INNER = 'Hero/Additive/AdditiveFresnelScrollInverse';
 const NEW = [
   'Custom/Card/Unlit_2Texture2uv', 'Hero/Unlit/Unlit_2Texture2uv', SELF, 'Hero/Additive/Additive', 'Hero/Additive/AdditiveFresnelScroll',
-  'Hero/Particle/Particles_Transparent_ColorAsAlpha', 'Hero/FX_Wind_Diffuse', 'FX/CommonFX',
+  'Hero/Particle/Particles_Transparent_ColorAsAlpha', 'Hero/FX_Wind_Diffuse', 'FX/CommonFX', TURN, INNER,
 ];
 const doc = (names: readonly string[]): unknown => ({ shaders: Object.fromEntries(names.map((n) => [n, { formula: { vertex: [], fragment: [] } }])) });
 const slot = (url: string) => ({ url, scale: [1, 1] as const, offset: [0, 0] as const, clamp: [false, false] as const });
@@ -88,6 +90,39 @@ describe('the shaders\' formulas (scene/shaders.json)', () => {
     const mesh = new THREE.Mesh(new THREE.BufferGeometry(), m);
     setFloat(mesh, '_Intensity', 0.8);
     expect(value(m, 'inten')).toBe(0.8);
+  });
+
+  it('its inner shards glow at the rim, their back faces culled', () => {
+    readFormulas(doc([INNER]));
+    const m = make(def(INNER, { floats: { _FresnelWidth: 2.2, _FresnelAlpha: 2.2, _FresnelIntensity: 4.2, _Intensity: 0 } }));
+    expect(m.vertexShader).toContain('smoothstep(1.0 - max(rim.x, 1e-4), 1.0, 1.0 - facing)');
+    expect(flat(m.fragmentShader)).toContain('* k * a * rimC.rgb * rim.z * a');
+    expect([m.side, m.blendSrc, m.blendDst]).toEqual([THREE.FrontSide, THREE.SrcAlphaFactor, THREE.OneFactor]);
+    const mesh = new THREE.Mesh(new THREE.BufferGeometry(), m);
+    setFloat(mesh, '_FresnelWidth', 3);
+    setFloat(mesh, '_Intensity', 0.3);
+    expect((value(m, 'rim') as THREE.Vector3).toArray()).toEqual([3, 2.2, 4.2]);
+    expect(value(m, 'inten')).toBe(0.3);
+  });
+
+  it('the turning glow: its colour adds whole, its alpha never brightens', () => {
+    readFormulas(doc([TURN]));
+    const m = make(def(TURN, {
+      tex: { _MainTex: { ...slot('main'), scale: [2, 2] }, _FxTex: slot('clouds') }, colors: { _Color: [0.48, 0.83, 0.74, 0.5686] },
+      floats: { _Intensity: 0, _FxIntensity: 4.5, _RotSpeed: -1.75, _RotPivotX: 0.5, _RotPivotY: 0.3, _ScaleX: 0.6, _ScaleY: 0.6 },
+    }));
+    expect([m.blendSrc, m.blendDst, m.depthWrite, m.side]).toEqual([THREE.OneFactor, THREE.OneMinusSrcAlphaFactor, false, THREE.DoubleSide]);
+    // Seconds / 20 by `_RotSpeed`, in radians; no scale and offset of the textures.
+    expect(value(m, 'spin')).toBeCloseTo(-0.0875);
+    expect((value(m, 'turn') as THREE.Vector4).toArray()).toEqual([0.5, 0.3, 0.6, 0.6]);
+    expect((value(m, 'st0') as THREE.Vector4).toArray()).toEqual([1, 1, 0, 0]);
+    expect(m.uniforms.time).toBe(shared.time);
+    const mesh = new THREE.Mesh(new THREE.BufferGeometry(), m);
+    setFloat(mesh, '_Intensity', 0.4);
+    setFloat(mesh, '_FxIntensity', 4);
+    expect([value(m, 'inten'), value(m, 'fxInten')]).toEqual([0.4, 4]);
+    expect(flat(m.fragmentShader)).toContain('k = vCol * 2.0 * inten * fxInten * tint.a;');
+    expect(flat(m.fragmentShader)).toContain('clamp(vec4(t.rgb * tint.rgb * f.rgb * k.rgb, t.a * (tint.a - t.a) * f.a * k.a), 0.0, 1.0) * uFade');
   });
 
   it('colour as alpha: the texture is the alpha, `_TintColor` twice the colour', () => {
