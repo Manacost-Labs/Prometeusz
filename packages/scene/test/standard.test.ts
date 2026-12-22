@@ -29,7 +29,7 @@ import type { Obj, SceneState } from '../src/model.ts';
 import { LAST_MS } from '../src/playback.ts';
 import { outline } from '../src/hit.ts';
 import { neededTemplates } from '../src/scene.ts';
-import { PAUSE } from '../src/timings.ts';
+import { CLIENT, PAUSE } from '../src/timings.ts';
 
 function constructed(text: string): CnReplay {
   const r = parseReplay(text);
@@ -366,8 +366,8 @@ describe('the standard game\'s pieces', () => {
     expect(played).toBeGreaterThan(0);
     expect(steps.snapshot(played).objects.c1).toMatchObject({ kind: 'minion', asleep: true });
     // It lands from the hand, then sleeps on through our turn's steps, each to its end.
-    expect(zzz[played]?.map(e => [e.key, e.start])).toEqual([['c1', CN_MS.flight]]);
-    expect(zzz[played]?.[0]?.stopAt).toBeCloseTo((steps.timeline(played).duration - CN_MS.flight) / 1000, 9);
+    expect(zzz[played]?.map(e => [e.key, e.start])).toEqual([['c1', (CN_MS.handOut + CLIENT.spawn)]]);
+    expect(zzz[played]?.[0]?.stopAt).toBeCloseTo((steps.timeline(played).duration - (CN_MS.handOut + CLIENT.spawn)) / 1000, 9);
     expect(zzz[played + 1]?.map(e => [e.key, e.start])).toEqual([['c1', 0]]);
     // The opponent's turn wakes it: no Zzz from then on.
     const theirs = sleepy.steps.findIndex((s, i) => i > played && s.frame.kind === 'TurnStart' && s.frame.active === 'O');

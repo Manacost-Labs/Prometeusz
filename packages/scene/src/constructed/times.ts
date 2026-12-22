@@ -6,10 +6,35 @@ export const CN_MS = {
   /** A mulligan step: the cards to their row, the chosen marks; the replacements dealt. */
   mulligan: 700,
   turnStart: 650,
-  /** A drawn card from the deck to the hand. */
+  /** A drawn card from the deck to the hand (the opponent's on P2l's table; ours comes as its lines show it). */
   draw: 450,
-  /** Our card from the hand to its place on the table. */
+  /**
+   * A card of ours coming into the hand (`Card_Hand_Ally_SummonIn`, a location's and a hero's alike, fsm.json): lines and
+   * rays, at 0.8 s the card shows raised and comes down in 0.5 s; a spell or a weapon (`Card_Hand_Ability_SummonIn`,
+   * `_Weapon_`) shows at 1.167 s in its echo. A created one is waited for as long as its condensation gathers (0.5 s),
+   * the rest plays over the next step. Ждёт записи: a drawn one flies from the deck to be there as it shows.
+   */
+  handIn: { shown: 800, echo: 1167, down: 500, wait: 500 },
+  /** The opponent's (`Card_Hidden_SummonIn`): 0.4 s, up in 0.4 s in the red glow, its rays at 0.9 s, down at 2.9 s in 0.1 s. */
+  hiddenIn: { wait: 400, rise: 400, back: 2900, down: 100 },
+  /** Our card from the hand to its place on the table (a secret; every card without P2l's table). */
   flight: 420,
+  /**
+   * Our card out of the hand (`Card_Hand_*_SummonOut`, fsm.json): the actor rises by `AllyInHandDeath` in 0.25 s in the
+   * lines of `ScryLines` and is hidden at 0.8 s (a hero at 0.85 s), where its spell on the table starts.
+   * Ждёт записи: over that rise it also comes to its place (in the game the player's hand has brought it there).
+   */
+  handRise: 250,
+  handOut: 800,
+  handOutHero: 850,
+  /**
+   * The opponent's card back out of their hand (`Card_Hidden_SummonOut`): up in 0.4 s (iTween easeOutQuad) in its red
+   * glow, hidden at 0.5 s.
+   */
+  hiddenRise: 400,
+  hiddenOut: 500,
+  /** Ждёт записи: when the opponent's card shows large (code of the client): as its back is gone. */
+  bigCard: 500,
   /** The card shown large: in, held, out. */
   shownIn: 180,
   shownHold: 650,
@@ -20,9 +45,12 @@ export const CN_MS = {
   aim: 600,
   /** How long a damage number stays (in the game until the next action; here within the step). */
   splat: 900,
-  /** From the impact to a dying card's dissolve, and the dissolve itself. */
+  /** From the impact to a dying minion's or location's death; a weapon's has a wait of its own. */
   deathAfter: 450,
-  dissolve: 400,
+  /** `effect:death`, `effect:std.location.death`: the clip that darkens it, its tremble, the actor hidden in the debris. */
+  death: { dark: 333, shake: 500, gone: 500 },
+  /** `effect:std.weapon.death`: 0.5 s of nothing, the tremble, the actor hidden. */
+  weaponDeath: { wait: 500, shake: 500, gone: 1000 },
   /**
    * A hero knocked out (`Card_Play_Hero_EndGame_Lose_Impact`, `hero.death`, on ours; `Card_Play_Hero_EndGame_Win`,
    * `std.hero.win`, on the opponent's when we win; particles.json): its cracks fade in, at 0.5 s (State 3) RootObject
@@ -77,3 +105,14 @@ export const CN_MS = {
    */
   questProgress: { grow: 250, hold: 1000, shrink: 500 },
 } as const;
+
+/** `GameStart_HeroSocketIn_opponent` (clips.json, 1.533 s): [ms, x, y, z] from the socket; ours is `CLIENT.socketIn`. */
+export const SOCKET_IN_OPPONENT = [
+  [0, 1.688, 9.938, -2.875], [33, 1.647, 9.786, -2.806], [67, 1.535, 9.358, -2.619], [100, 1.369, 8.699, -2.339], [167, 0.933, 6.858, -1.608],
+  [233, 0.466, 4.612, -0.824], [267, 0.26, 3.445, -0.479], [300, 0.093, 2.307, -0.199], [333, -0.019, 1.242, -0.012], [367, -0.059, 0.433, 0.056],
+  [400, -0.044, 0.36, 0.046], [467, 0, 0.06, 0], [733, 0, 0.06, 0], [900, 0, 0.052, 0], [1267, 0, 0.015, 0], [1533, 0, 0, 0],
+] as const;
+/** ...and its rotation keys, [ms, about X, about Y, about Z]. */
+export const SOCKET_TURN_OPPONENT = [
+  [0, 0, 0, 0], [133, 8.3, 0.7, 3.8], [333, 26.3, 6.8, 13.6], [367, 26.9, 7.1, 14], [400, 20.1, 3.9, 9.9], [433, 7.1, 0.6, 3.3], [467, 0, 0, 0],
+] as const;

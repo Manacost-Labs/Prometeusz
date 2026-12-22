@@ -53,7 +53,7 @@ export async function shoot(browser: Browser, base: string, scene: GoldenScene, 
     await page.route(`${base}/goldens/replay.hpr`, route => route.fulfill({ body: replay, contentType: 'text/plain; charset=utf-8' }));
 
     const played = scene.t !== undefined;
-    const open = played ? (scene.from ?? scene.step) - 1 : scene.step;
+    const open = played ? Math.max((scene.from ?? scene.step) - 1, 0) : scene.step;
     await page.goto(`${base}/app.html?src=/goldens/replay.hpr&lang=${scene.lang ?? 'ru'}&step=${open}`);
     const player = page.locator('.hp-player');
     await page.locator('.hp-player:is([data-state="ready"], [data-state="error"])').waitFor({ timeout: LOAD_MS });
@@ -62,7 +62,8 @@ export async function shoot(browser: Browser, base: string, scene: GoldenScene, 
     } else {
       await settle(page, network);
       if (scene.t !== undefined) {
-        await page.keyboard.press(scene.from === undefined ? 'ArrowRight' : 'Space');
+        // The first step only plays as Play starts the game, and a scene that plays on to its step by itself.
+        await page.keyboard.press(scene.from === undefined && scene.step > 0 ? 'ArrowRight' : 'Space');
         // The clock stands: however long the step waited for its pictures, it starts at the same moment.
         await settle(page, network);
         // Playing goes on by itself: frame by frame up to the first one of the scene's step.

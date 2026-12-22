@@ -5,12 +5,13 @@ import { describe, expect, it } from 'vitest';
 import { sceneAt, type Timeline } from '../src/choreo.ts';
 import { CN_MS } from '../src/constructed/choreo.ts';
 import { cnFxEvents } from '../src/constructed/fx.ts';
-import type { StandardCards } from '../src/constructed/looks.ts';
+import { standardBook, type StandardCards } from '../src/constructed/looks.ts';
 import { stdLook } from '../src/constructed/standard.ts';
 import { ConstructedScenes } from '../src/constructed/steps.ts';
 import { cnClip, cnEffect, MANA_BIRTH } from '../src/fx/constructed.ts';
 import type { EffectData } from '../src/fx/types.ts';
 import type { Clip } from '../src/screens/clips.ts';
+import { CLIENT } from '../src/timings.ts';
 import { healOf, healSize } from '../src/fx/heal.ts';
 import type { FxEvent } from '../src/fx/track.ts';
 
@@ -26,13 +27,13 @@ const HEAD = [
 ];
 
 /** A game of `lines` after its heroes; the game proper starts with them. */
-export function game(lines: readonly string[]): { s: ConstructedScenes; replay: CnReplay; at(kind: string, n?: number): { i: number; tl: Timeline; fx: readonly FxEvent[] } } {
+export function game(lines: readonly string[], cards = CARDS): { s: ConstructedScenes; replay: CnReplay; at(kind: string, n?: number): { i: number; tl: Timeline; fx: readonly FxEvent[] } } {
   const events = [...HEAD, ...lines, 'R WON'];
   const header = { kind: 'constructed', summary: { mode: 'Ranked', format: 'FT_STANDARD', playDetails: true }, truncated: false, events: events.length };
   const r = parseReplay(['HPR4', JSON.stringify(header), ...events, ''].join('\n'));
   if (!r.ok || r.replay.kind !== 'constructed') throw new Error(JSON.stringify(r));
   const replay = r.replay;
-  const s = new ConstructedScenes(replay, undefined, stdLook(CARDS));
+  const s = new ConstructedScenes(replay, standardBook(cards), stdLook(cards));
   return {
     s, replay,
     at(kind, n = 0) {
@@ -50,7 +51,7 @@ const MINION = 'MINION_1 MINION ATK=2 HEALTH=5 COST=2';
 describe('a buff (row 18)', () => {
   it('has the sparks and the star of the client on the minion whose numbers grew, its motes stopping after 1.2 s', () => {
     const { tl, fx } = game(['S MAIN_READY', `E 10 L PLAY 1 ${MINION}`, `E 11 L PLAY 2 ${MINION}`, 'T 2 O 10', 'B', 'U 4 10', 'V 10 ATK 4', 'V 11 ATK 1']).at('HeroPower');
-    const start = tl.tracks.find((t) => t.key === 'c10' && t.prop === 'pop')?.start;
+    const start = tl.tracks.find((t) => t.key === 'c10' && t.prop === 'flash')?.start;
     expect(fx.filter((e) => e.effect === 'buff').map((e) => [e.key, e.start, e.stopAt])).toEqual([['c10', start, 1.2]]);
   });
 });
@@ -64,7 +65,7 @@ describe('a healing (row 17)', () => {
     expect(heals.map((e) => [e.effect, e.key, e.start, healOf(e)])).toEqual([['std.heal', 'c10', tl.impact, 2]]);
     expect(sceneAt(tl, (tl.impact as number) - 1).objects.c10?.health).toBe(2);
     expect(sceneAt(tl, tl.impact as number).objects.c10?.health).toBe(4);
-    expect(tl.tracks.some((t) => t.key === 'c10' && t.prop === 'pop')).toBe(false);
+    expect(tl.tracks.some((t) => t.key === 'c10' && t.lane === 'pulse')).toBe(false);
     expect(sceneAt(tl, tl.duration)).toEqual(tl.next);
   });
 
@@ -72,7 +73,7 @@ describe('a healing (row 17)', () => {
     const { tl, fx } = game([...on, 'B', 'U 2 10', 'V 10 DAMAGE 0', 'V 10 HEALTH 7']).at('HeroPower');
     expect(fx.filter((e) => healOf(e) > 0).map(healOf)).toEqual([3]);
     expect(tl.tracks.filter((t) => t.key === 'c10' && t.prop === 'health').map((t) => [t.from, t.to])).toEqual([[2, 5], [5, 7]]);
-    expect(tl.tracks.some((t) => t.key === 'c10' && t.prop === 'pop')).toBe(true);
+    expect(tl.tracks.some((t) => t.key === 'c10' && t.lane === 'pulse')).toBe(true);
   });
 
   it('is the hero\'s own splat on a hero; a buff alone has none', () => {
@@ -152,5 +153,259 @@ describe('a weapon equipped (row 8)', () => {
     const shown = glow.start + CN_MS.weaponShown - tl.duration;
     expect(sceneAt(next, shown - 1).objects[key]?.alpha).toBe(0);
     expect(sceneAt(next, shown).objects[key]?.alpha).toBe(1);
+  });
+});
+
+/** The offset of an effect from its place at `t` s (its card takes it along). */
+const ridden = (e: FxEvent | undefined, t: number): number[] | null => {
+  const out = new Float64Array(3);
+  return e?.meshMotion?.(t, out) ? [...out] : null;
+};
+
+describe('a card of ours out of the hand (row 11)', () => {
+  const on = (type: string, more = ''): string[] => ['S MAIN_READY', `E 11 L PLAY 1 ${MINION}`, `E 10 L HAND 1 ${type}`, 'B', `E 10 L PLAY 2 ${type}${more}`, 'P 10 -'];
+
+  it('rises in its lines over its place, is hidden at 0.8 s and drops from above as a minion', () => {
+    const { tl, fx } = game(on(MINION)).at('Play');
+    const hand = tl.prev.objects.c10, slot = tl.next.objects.c10;
+    if (!hand || !slot) throw new Error('no card');
+    expect(fx.filter((e) => e.key === 'c10').map((e) => [e.effect, e.start])).toEqual([['summon', 800], ['std.hand.out', 0]]);
+    const up = sceneAt(tl, 250).objects.c10;
+    expect(up).toMatchObject({ kind: 'hand', alpha: 1, rot: 0, x: slot.x, z: slot.z, scale: hand.scale });
+    expect((up?.lift ?? 0) - hand.lift).toBeCloseTo(2.86 * hand.scale, 6);
+    expect(sceneAt(tl, 799).objects.c10).toMatchObject({ kind: 'hand', alpha: 1 });
+    const drop = sceneAt(tl, 800).objects.c10;
+    expect(drop).toMatchObject({ kind: 'minion', alpha: 0, scale: slot.scale });
+    expect(drop?.lift).toBeGreaterThan(2);
+    expect(tl.impact).toBe(1283);
+    expect(sceneAt(tl, 1283).objects.c10).toMatchObject({ alpha: 1, lift: 0, x: slot.x, z: slot.z });
+    // The row makes room as the hand brings the card, over the client's second.
+    const from = tl.prev.objects.c11?.x ?? NaN, to = tl.next.objects.c11?.x ?? NaN;
+    expect(((sceneAt(tl, 250).objects.c11?.x ?? NaN) - from) / (to - from)).toBeCloseTo(1 - 2 ** -2.5, 2);
+    expect(sceneAt(tl, 1000).objects.c11?.x).toBeCloseTo(to, 6);
+    expect(sceneAt(tl, tl.duration)).toEqual(tl.next);
+  });
+
+  it('takes its lines along, and its warp lands the dust with the minion', () => {
+    const { tl, fx } = game(on(MINION)).at('Play');
+    const out = fx.find((e) => e.effect === 'std.hand.out');
+    const hand = tl.prev.objects.c10, slot = tl.next.objects.c10;
+    if (!hand || !slot) throw new Error('no card');
+    expect(ridden(out, 0)).toEqual([0, 0, 0]);
+    expect(ridden(out, 2)?.[0]).toBeCloseTo(slot.x - hand.x, 6);
+    expect(ridden(out, 2)?.[1]).toBeCloseTo(slot.y - hand.y + 2.86 * hand.scale, 6);
+    expect(fx.find((e) => e.effect === 'summon')?.warp?.(CLIENT.spawn / 1000)).toBeCloseTo(0.983, 6);
+  });
+
+  it('a weapon stays down and comes out of its glow at 0.8 s', () => {
+    const { tl, fx } = game(on('WEAPON_1 WEAPON ATK=3 DURABILITY=2')).at('Play');
+    expect(fx.filter((e) => e.key === 'c10').map((e) => [e.effect, e.start])).toEqual([['std.weapon.summon', 800], ['std.hand.out.weapon', 0]]);
+    expect(sceneAt(tl, 400).objects.c10).toMatchObject({ kind: 'hand', lift: tl.prev.objects.c10?.lift });
+    expect(sceneAt(tl, 800).objects.c10).toMatchObject({ kind: 'weapon', alpha: 0 });
+  });
+});
+
+describe("the opponent's card back out of the hand (row 13)", () => {
+  const on = (type: string): string[] => ['S MAIN_READY', 'E 30 O HAND 1 - - ORIGIN=start', 'T 2 O 10', 'B', 'X 30', `E 31 O PLAY 1 ${type}`, 'P 31 -'];
+
+  it.each([[MINION, 'std.hidden.out', 0.75], ['WEAPON_1 WEAPON ATK=3 DURABILITY=2', 'std.hidden.out.weapon', 0.25]] as const)('goes up in its red glow for 0.4 s and is gone at 0.5 s, the card then shows large: %s', (type, effect, up) => {
+    const { tl, fx } = game(on(type)).at('Play');
+    const back = tl.prev.objects.c30;
+    if (!back) throw new Error('no card back');
+    const out = fx.find((e) => e.key === 'c30');
+    expect([out?.effect, out?.start, out?.place.yaw]).toEqual([effect, 0, back.rot]);
+    expect(sceneAt(tl, 400).objects.c30).toMatchObject({ x: back.x, z: back.z, alpha: 1 });
+    expect((sceneAt(tl, 400).objects.c30?.lift ?? 0) - back.lift).toBeCloseTo(up, 6);
+    expect(ridden(out, 0.4)?.[1]).toBeCloseTo(up, 6);
+    expect(sceneAt(tl, 500).objects.c30?.alpha ?? 0).toBe(0);
+    expect(sceneAt(tl, 499).objects['cn:played']?.alpha).toBe(0);
+    expect(sceneAt(tl, 500 + CN_MS.shownIn).objects['cn:played']?.alpha).toBe(1);
+  });
+});
+
+describe('a location comes (row 41)', () => {
+  it('drops as a minion does, its dust half a second in (the opponent\'s 0.43 s)', () => {
+    const lines = ['S MAIN_READY', 'E 10 L HAND 1 LOCATION_1 LOCATION HEALTH=3', 'B', 'E 10 L PLAY 1 LOCATION_1 LOCATION HEALTH=3', 'P 10 -',
+      'T 2 O 10', 'B', 'E 31 O PLAY 1 LOCATION_1 LOCATION HEALTH=3', 'P 31 -'];
+    for (const [n, key, effect, land, dust] of [[0, 'c10', 'std.location.summon', 0.5, 0.983], [1, 'c31', 'std.location.summon.opponent', 0.43, 0.913]] as const) {
+      const { tl, fx } = game(lines).at('Play', n);
+      const falls = tl.tracks.filter((t) => t.key === key && t.lane === 'summon' && t.prop === 'lift');
+      const start = falls[0]?.start ?? NaN;
+      expect(falls[0]?.from).toBeGreaterThan(2);
+      expect(sceneAt(tl, start + CLIENT.spawn).objects[key]).toMatchObject({ kind: 'location', lift: 0, alpha: 1 });
+      const e = fx.filter((x) => x.effect.startsWith('std.location.summon'));
+      expect(e.map((x) => [x.effect, x.start])).toEqual([[effect, start]]);
+      expect(e[0]?.warp?.(land)).toBeCloseTo(dust, 6);
+      expect(sceneAt(tl, tl.duration)).toEqual(tl.next);
+    }
+  });
+});
+
+describe('a card into the hand (rows 43-45)', () => {
+  const turns = ['S MAIN_READY', 'T 2 O 10', 'S MAIN_READY'];
+  const liftOf = (tl: Timeline, t: number, key: string): number => (sceneAt(tl, t).objects[key]?.lift ?? NaN) - (tl.next.objects[key]?.lift ?? NaN);
+
+  it('a drawn minion is there as its lines show it, raised, and comes down in half a second', () => {
+    const { tl, fx } = game([...turns, 'T 3 L 20', 'D L 9', `E 12 L HAND 1 ${MINION}`, 'S MAIN_READY']).at('TurnStart', 2);
+    expect(fx.filter((e) => e.key === 'c12').map((e) => [e.effect, e.start])).toEqual([['std.hand.summon', 0]]);
+    expect(sceneAt(tl, 400).objects.c12?.x).not.toBeCloseTo(tl.next.objects.c12?.x ?? NaN, 2);
+    expect(sceneAt(tl, 800).objects.c12).toMatchObject({ x: tl.next.objects.c12?.x, z: tl.next.objects.c12?.z, alpha: 1 });
+    expect(liftOf(tl, 800, 'c12')).toBeCloseTo(2.86 * 0.125, 6);
+    expect(liftOf(tl, 1050, 'c12')).toBeCloseTo((2.86 * 0.125) / 2, 6);
+    expect(liftOf(tl, 1300, 'c12')).toBeCloseTo(0, 6);
+    // The lines come down with it.
+    const e = fx.find((x) => x.key === 'c12');
+    expect([ridden(e, 0.5)?.[1], ridden(e, 1.05)?.[1], ridden(e, 1.3)?.[1]]).toEqual([2.86 * 0.125, 2.86 * 0.125 / 2, 0]);
+  });
+
+  it('a created spell comes out of its echo at 1.167 s, over the next step', () => {
+    const { s, i, tl, fx } = ((g) => ({ s: g.s, ...g.at('HeroPower') }))(game(['S MAIN_READY', 'B', 'U 2 -', 'E 12 L HAND 1 SPELL_1 SPELL COST=1', 'T 2 O 10', 'S MAIN_READY']));
+    const e = fx.find((x) => x.key === 'c12');
+    expect([e?.effect, e?.start]).toEqual(['std.hand.summon.spell', tl.impact]);
+    const start = tl.impact as number;
+    expect(tl.duration).toBeGreaterThanOrEqual(start + 500);
+    expect(tl.duration).toBeLessThan(start + 1167);
+    expect(sceneAt(tl, tl.duration - 1).objects.c12?.alpha).toBe(0);
+    const next = s.continued(i + 1, tl);
+    const shown = start + 1167 - tl.duration;
+    expect(sceneAt(next, shown - 1).objects.c12?.alpha).toBe(0);
+    expect(sceneAt(next, shown).objects.c12?.alpha).toBe(1);
+  });
+
+  it("the opponent's drawn card goes up in its red glow 0.4 s after its wait", () => {
+    const { tl, fx } = game(['S MAIN_READY', 'T 2 O 10', 'D O 9', 'E 30 O HAND 1 - -', 'S MAIN_READY']).at('TurnStart', 1);
+    const e = fx.find((x) => x.key === 'c30');
+    expect([e?.effect, e?.start]).toEqual(['std.hidden.summon', CN_MS.draw - 400]);
+    expect(liftOf(tl, CN_MS.draw, 'c30')).toBeCloseTo(0, 6);
+    const up = [...tl.tracks, ...tl.carry.map((t) => ({ ...t, start: t.start + tl.duration }))].filter((t) => t.key === 'c30' && t.prop === 'lift' && t.dur > 0);
+    expect(up.map((t) => [t.start, t.dur, Number(t.to) - Number(t.from)])).toEqual(expect.arrayContaining([[CN_MS.draw, 400, 0.75], [CN_MS.draw + 2500, 100, -0.75]]));
+    expect(ridden(e, 0.8)?.[1]).toBeCloseTo(0.75, 6);
+    expect(ridden(e, 3)?.[1]).toBeCloseTo(0, 6);
+  });
+});
+
+describe('the changes of a look (rows 38, 48, 49, 106)', () => {
+  const on = ['S MAIN_READY', `E 10 L PLAY 1 ${MINION}`, `E 11 L PLAY 2 ${MINION} FROZEN=1 REBORN=1`];
+  const power = ['B', 'U 2 10'];
+
+  it('a taunt gained in a short step grows on over the next one, and a seek shows the same', () => {
+    const { s, i, tl, fx } = ((g) => ({ s: g.s, ...g.at('HeroPower') }))(game([...on, ...power, 'V 10 TAUNT 1', 'T 2 O 10', 'S MAIN_READY']));
+    const at = tl.tracks.find((t) => t.key === 'c10' && t.prop === 'taunt')?.start as number;
+    expect(fx.filter((e) => e.effect === 'taunt').map((e) => [e.key, e.start])).toEqual([['c10', at]]);
+    expect(sceneAt(tl, at + 200).objects.c10?.tauntTurn).toBeCloseTo(0.1, 6);
+    expect(tl.duration).toBeLessThan(at + 2000);
+    expect(sceneAt(tl, tl.duration)).toEqual(tl.next);
+    const next = s.continued(i + 1, tl);
+    expect(next.duration).toBe(s.timeline(i + 1).duration);
+    const middle = 100;
+    expect(sceneAt(next, middle).objects.c10?.tauntTurn).toBeCloseTo((tl.duration + middle - at) / 2000, 6);
+    expect(sceneAt(s.chained(i + 1), middle)).toEqual(sceneAt(next, middle));
+    expect(sceneAt(next, next.duration)).toEqual(s.snapshot(i + 1));
+  });
+
+  it('windfury, ice and rebirth have the client\'s effects as they come and break', () => {
+    const { fx } = game([...on, ...power, 'V 10 WINDFURY 1', 'V 10 FROZEN 1', 'V 11 FROZEN 0', 'V 11 REBORN 0']).at('HeroPower');
+    expect(fx.filter((e) => /windfury|frozen|reborn/.test(e.effect)).map((e) => [e.effect, e.key, e.run])).toEqual([
+      ['windfury.burst', 'c10', undefined], ['frozen', 'c10', undefined], ['frozen', 'c11', 'Death'], ['reborn', 'c11', 'Death'],
+    ]);
+  });
+
+  it('a hero power used jumps and turns over by its clip in 0.533 s, and back in 0.433 s', () => {
+    const g = game([...on, ...power, 'V 10 DAMAGE 1', 'T 2 O 10', 'S MAIN_READY', 'T 3 L 20', 'S MAIN_READY']);
+    const { tl } = g.at('HeroPower');
+    const start = Math.min(...tl.tracks.filter((t) => t.key === 'c2' && t.prop === 'roll').map((t) => t.start));
+    const top = sceneAt(tl, start + 233).objects.c2;
+    expect(top?.roll).toBeCloseTo(211.1, 6);
+    expect(top?.lift).toBeCloseTo(1.334 - (0.145 * 233) / 533, 6);
+    expect(sceneAt(tl, start + 533).objects.c2).toMatchObject({ roll: 180, tilt: 0 });
+    const back = g.at('TurnStart', 2).tl;
+    const from = Math.min(...back.tracks.filter((t) => t.key === 'c2' && t.prop === 'roll').map((t) => t.start));
+    expect(sceneAt(back, from).objects.c2?.roll).toBeCloseTo(-180, 6);
+    expect(sceneAt(back, from + 433).objects.c2).toMatchObject({ roll: 0, tilt: 0 });
+    expect(sceneAt(back, from + 433).objects.c2?.lift).toBeCloseTo(0, 6);
+  });
+
+  it('a battlecry glows from the landing to the cry; a legendary has its dragon', () => {
+    const cards: StandardCards = { ...CARDS, MINION_1: { type: 'MINION', mechanics: ['BATTLECRY'], elite: true } };
+    const lines = ['S MAIN_READY', `E 10 L HAND 1 ${MINION}`, `E 30 O PLAY 1 ${MINION}`, 'B', `E 10 L PLAY 1 ${MINION}`, 'P 10 30', 'V 30 DAMAGE 1'];
+    const { tl } = game(lines, cards).at('Play');
+    const land = CN_MS.handOut + CLIENT.spawn;
+    const glow = (t: number): number | undefined => sceneAt(tl, t).objects.c10?.battlecry;
+    expect([glow(land - 1), glow(land + 100), glow(tl.impact as number)]).toEqual([0, 1, 1]);
+    expect(glow((tl.impact as number) + 250)).toBeLessThan(0.5);
+    expect(tl.next.objects.c10?.elite).toBe(true);
+    const plain = game(lines).at('Play').tl;
+    expect(plain.tracks.some((t) => t.prop === 'battlecry')).toBe(false);
+  });
+});
+
+describe('what leaves the table (rows 19, 40, 104, 105) and the rows closing up (37, 101)', () => {
+  const on = ['S MAIN_READY', `E 10 L PLAY 1 ${MINION}`, `E 11 L PLAY 2 ${MINION}`, 'E 12 L PLAY 3 LOCATION_1 LOCATION HEALTH=1', 'E 13 L PLAY 0 WEAPON_1 WEAPON ATK=3 DURABILITY=1',
+    'E 14 L HAND 1 SPELL_1 SPELL COST=1', 'E 15 L HAND 2 SPELL_1 SPELL COST=1'];
+  const seen = (tl: Timeline, key: string, t: number) => sceneAt(tl, t).objects[key];
+
+  it.each([['c10', 'E 10 L GRAVEYARD 0 MINION_1 MINION', 'death'], ['c12', 'E 12 L GRAVEYARD 0 LOCATION_1 LOCATION', 'std.location.death']])('%s goes dark in a third of a second, trembles for half and is gone', (key, line, effect) => {
+    const { tl, fx } = game([...on, 'B', 'U 2 -', line]).at('HeroPower');
+    const e = fx.find((x) => x.key === key);
+    const start = (tl.impact as number) + CN_MS.deathAfter;
+    expect([e?.effect, e?.start]).toEqual([effect, start]);
+    expect(seen(tl, key, start + 333)).toMatchObject({ dissolve: 1, alpha: 1 });
+    const rest = tl.prev.objects[key];
+    if (!rest) throw new Error(key);
+    const off = Array.from({ length: 30 }, (_, i) => Math.abs((seen(tl, key, start + i * 16.7 + 1)?.x ?? NaN) - rest.x));
+    expect(Math.max(...off)).toBeGreaterThan(0.02);
+    expect(Math.max(...off)).toBeLessThanOrEqual(0.1 * rest.scale);
+    expect(Math.max(...off.slice(25))).toBeLessThan(0.02);
+    expect(seen(tl, key, start + 499)?.alpha).toBe(1);
+    expect(seen(tl, key, start + 500)?.alpha ?? 0).toBe(0);
+  });
+
+  it('a weapon broken waits half a second, trembles and is gone after a whole one', () => {
+    const { tl, fx } = game([...on, 'B', 'U 2 -', 'E 13 L GRAVEYARD 0 WEAPON_1 WEAPON']).at('HeroPower');
+    const start = tl.impact as number;
+    expect(fx.filter((x) => x.key === 'c13').map((x) => [x.effect, x.start])).toEqual([['std.weapon.death', start]]);
+    expect(seen(tl, 'c13', start + 499)).toMatchObject({ x: tl.prev.objects.c13?.x, alpha: 1 });
+    expect(seen(tl, 'c13', start + 510)?.x).not.toBe(tl.prev.objects.c13?.x);
+    expect(seen(tl, 'c13', start + 999)?.alpha).toBe(1);
+    expect(seen(tl, 'c13', start + 1000)?.alpha ?? 0).toBe(0);
+  });
+
+  it('another hero power: the old one gone at once, the new one down after three turns in a second', () => {
+    const { s, i, tl } = ((g) => ({ s: g.s, ...g.at('Play') }))(game([...on, 'B', 'E 14 L GRAVEYARD 0 SPELL_1 SPELL COST=1', 'P 14 -',
+      'E 2 L GRAVEYARD 0 HERO_08bp HERO_POWER COST=2', 'E 40 L PLAY 0 HERO_08bp HERO_POWER COST=2', 'T 2 O 10', 'S MAIN_READY']));
+    const at = tl.impact as number;
+    expect([seen(tl, 'c2', at - 1)?.alpha, seen(tl, 'c2', at)?.alpha ?? 0]).toEqual([1, 0]);
+    expect([seen(tl, 'c40', at - 1)?.alpha, seen(tl, 'c40', at)?.alpha]).toEqual([0, 1]);
+    const next = s.continued(i + 1, tl);
+    const pose = (t: number) => (at + t < tl.duration ? seen(tl, 'c40', at + t) : seen(next, 'c40', at + t - tl.duration));
+    expect(pose(267)?.lift).toBeCloseTo(2.649 - 0.146, 2);
+    expect(pose(1000)).toMatchObject({ roll: 0, tilt: 0 });
+  });
+
+  it('the row closes up over a second and the hand in 0.35 s, both in place by the end of the step', () => {
+    const { tl } = game([...on, 'B', 'E 14 L GRAVEYARD 0 SPELL_1 SPELL COST=1', 'P 14 -', 'E 10 L GRAVEYARD 0 MINION_1 MINION', 'V 11 ZONE_POSITION 1']).at('Play');
+    const slides = tl.tracks.filter((t) => t.lane === 'slide' && t.prop === 'x');
+    expect(Object.fromEntries(slides.filter((t) => t.dur > 0).map((t) => [t.key, t.dur]))).toMatchObject({ c11: 1000, c15: 350 });
+    for (const key of ['c11', 'c15']) expect(seen(tl, key, tl.duration - 0.01)?.x).toBeCloseTo(tl.next.objects[key]?.x ?? NaN, 3);
+    expect(tl.carry.some((t) => t.prop === 'x')).toBe(false);
+    expect(sceneAt(tl, tl.duration)).toEqual(tl.next);
+  });
+});
+
+describe('the start of a game (row 21)', () => {
+  it.each([['c1', 9.967, 30.6], ['c3', 9.938, 26.3]] as const)('%s falls into its socket by 0.467 s and settles over the next step', (key, height, lean) => {
+    const { s, i, tl } = ((g) => ({ s: g.s, ...g.at('Start') }))(game(['S MAIN_READY']));
+    const z = tl.next.objects[key];
+    if (!z) throw new Error(key);
+    const at = (t: number) => sceneAt(tl, t).objects[key];
+    expect(at(0)?.alpha).toBe(1);
+    expect(at(0)?.lift).toBeCloseTo(height, 6);
+    expect(at(333)?.tilt).toBeCloseTo(lean, 6);
+    expect(at(467)).toMatchObject({ tilt: 0, roll: 0, rot: 0, x: z.x, z: z.z });
+    expect(at(467)?.lift).toBeLessThan(0.1);
+    expect(sceneAt(tl, tl.duration)).toEqual(tl.next);
+    const next = s.continued(i + 1, tl);
+    expect(sceneAt(next, 0).objects[key]?.lift).toBeGreaterThan(0.02);
+    expect(sceneAt(next, next.duration)).toEqual(s.snapshot(i + 1));
   });
 });

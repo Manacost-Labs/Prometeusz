@@ -97,6 +97,18 @@ describe('playing', () => {
     expect(stage.shown.map(s => [s.step, s.animate])).toEqual([[2, false], [0, false], [1, true], [2, true]]);
   });
 
+  it('a game with an opening plays its first step too, from the start and over again', async () => {
+    const { stage, playback } = make(2);
+    playback.opening = true;
+    playback.seek(0);
+    await settle();
+    for (let n = 0; n < 2; n++) {
+      playback.play();
+      for (let i = 0; i < 20; i++) await settle();
+    }
+    expect(stage.shown.map(s => [s.step, s.animate])).toEqual([[0, false], [0, true], [1, true], [0, true], [1, true]]);
+  });
+
   it('waits each step\'s length at the speed asked', async () => {
     const { clock, playback } = make(3, { speed: 2 });
     playback.play();

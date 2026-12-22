@@ -41,6 +41,8 @@ export const MIN_STEP_MS = 150;
 export const REDUCED_STEP_MS = 1000;
 
 export class Playback {
+  /** The first step has an animation of its own (a Constructed game: the heroes fall into their sockets): Play plays it. */
+  opening = false;
   private step = 0;
   private playing = false;
   private animating = false;
@@ -86,8 +88,8 @@ export class Playback {
     if (this.playing) return;
     this.playing = true;
     this.emit();
-    if (this.step >= this.lastStep) {
-      this.jump(0, false);
+    if (this.step >= this.lastStep || (this.opening && this.step === 0)) {
+      this.jump(0, this.opening);
       return;
     }
 

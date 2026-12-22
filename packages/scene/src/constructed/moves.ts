@@ -1,11 +1,14 @@
 // How the cards of a Constructed step move (`choreo.ts`): in and out, a play from the hand to the table, draws.
 import type { CnSide, CnStep } from '@hearthpulse/hpr';
+import { DEITY_FLIP } from '../screens/timings.ts';
+import { keyed } from '../moves.ts';
 import { keyOf, summons, type Builder, type Lane } from '../choreo.ts';
-import type { Obj, SceneState } from '../model.ts';
+import { STEP_PROPS, type Obj, type SceneState } from '../model.ts';
 import { CLIENT, PART } from '../timings.ts';
-import { DECK, DECK_SCALE, PLAYED, PLAYED_SCALE } from './layout.ts';
+import { DECK, DECK_SCALE, PLAYED, PLAYED_SCALE, STD } from './layout.ts';
 import { CN_KEYS } from './snapshot.ts';
-import { CN_MS } from './times.ts';
+import { readLook } from './standard.ts';
+import { CN_MS, SOCKET_IN_OPPONENT, SOCKET_TURN_OPPONENT } from './times.ts';
 
 /** Of a Constructed step, which card is which side's (for a drawn card's deck). */
 const sideOf = (o: Obj | undefined): CnSide | null => (o?.side === 'L' || o?.side === 'O' ? o.side : null);
@@ -49,6 +52,32 @@ export function fly(b: Builder, key: string, from: Obj, at: number, dur: number,
   }
 }
 
+/**
+ * A hero power used or ready again: it jumps and turns over by the client's `HeroPower_Used` and `HeroPower_Restore`
+ * (`DEITY_FLIP`, the same clips). At rest ours lies at its place, not at the clips' 0.145 over it: eased out on the way.
+ */
+export function flip(b: Builder, key: string, at: number): void {
+  const used = (b.after(key) as Obj).used;
+  const rows = used ? DEITY_FLIP.used : DEITY_FLIP.restore;
+  const length = rows[rows.length - 1]?.[0] ?? 0;
+  const keys = rows.map(([t, x, y, z, up]) => [t, x, y, z, up - DEITY_FLIP.lift * (used ? t / length : 1 - t / length)]);
+  (['tilt', 'rot', 'roll', 'lift'] as const).forEach((p, i) => { keyed(b, key, p, at, keys, i + 1, 'tail'); });
+}
+
+/**
+ * A game's start on P2l's table: a hero falls into its socket from 9.95 over it, down by 0.467 s
+ * (`GameStart_HeroSocketIn_player`, `_opponent`); the last 0.06-0.09 it settles over the next step.
+ */
+export function socketIn(b: Builder, key: string): void {
+  const z = b.after(key) as Obj;
+  const theirs = z.side === 'O';
+  const way: readonly (readonly number[])[] = theirs ? SOCKET_IN_OPPONENT : CLIENT.socketIn;
+  const turn: readonly (readonly number[])[] = theirs ? SOCKET_TURN_OPPONENT : CLIENT.socketInTurn.map(([ms, x, r]) => [ms, x, 0, r]);
+  b.add(key, 'alpha', 0, 0, 0, z.alpha, 'step', 'appear');
+  (['x', 'lift', 'z'] as const).forEach((p, i) => { keyed(b, key, p, 0, way.map((row) => [row[0] ?? 0, z[p] + (row[i + 1] ?? 0)]), 1, 'tail'); });
+  (['tilt', 'rot', 'roll'] as const).forEach((p, i) => { keyed(b, key, p, 0, turn, i + 1, 'tail'); });
+}
+
 /** The large card of a play: in, held, out; its card set at once. Returns when it starts going out. */
 export function shown(b: Builder, at: number): number {
   const key = CN_KEYS.played;
@@ -63,17 +92,46 @@ export function shown(b: Builder, at: number): number {
   return out;
 }
 
+/** How far our card rises out of the hand, in its own space: `AllyInHandDeath` (clips.json). */
+const HAND_LIFT = 2.86;
+/** The opponent's back and a weapon's by their FSMs: in the hand's space, squashed in height (`code.hand.scaleY`). */
+const HIDDEN_LIFT = { card: 6 * STD.handScaleY, weapon: 2 * STD.handScaleY } as const;
+
+/** A card that drops onto the table by the client's `AllyInPlaySpawn`: a minion, a location. */
+const drops = (o: Obj): boolean => o.kind === 'minion' || o.kind === 'location';
+
+/** Our card out of the hand on P2l's table: up over its place, hidden; what it becomes comes there. Returns the landing. */
+function handOut(b: Builder, key: string, from: Obj, to: Obj): number {
+  const out = to.kind === 'hero' ? CN_MS.handOutHero : CN_MS.handOut;
+  b.add(key, 'alpha', 0, 0, from.alpha, from.alpha, 'step', 'main');
+  for (const p of ['x', 'y', 'z', 'rot'] as const) b.add(key, p, 0, CN_MS.handRise, from[p], to[p], 'outQuad', 'main');
+  const lift = from.lift + (to.kind === 'weapon' ? 0 : HAND_LIFT * from.scale);
+  b.add(key, 'lift', 0, CN_MS.handRise, from.lift, lift, 'linear', 'main');
+  b.add(key, 'lift', out, 0, lift, to.lift, 'step', 'main');
+  b.add(key, 'scale', out, 0, from.scale, to.scale, 'step', 'main');
+  // What it is on the table shows with it; its numbers are the battlecry's (the pulse).
+  for (const p of STEP_PROPS) if (from[p] !== to[p] && p !== 'attack' && p !== 'health') b.add(key, p, out, 0, from[p], to[p], 'step', 'main');
+  if (drops(to)) return summons(b, out, [key], CLIENT.spawn);
+  if (to.kind === 'weapon') equip(b, key, out);
+  return out;
+}
+
 /**
  * A play: our card flies from the hand to its place, or (a spell, the opponent's card back) to where the large card
  * shows; the large card holds while the effect lands. Returns the impact and when the played card came to the table: with
- * a target the two part, the card lands and its arrow shows before the impact.
+ * a target the two part, the card lands and its arrow shows before the impact. `room`: when its row makes room for it.
  */
-export function play(b: Builder, step: CnStep, aimed: boolean): { impact: number; landed: number | null } {
+export function play(b: Builder, step: CnStep, aimed: boolean): { impact: number; landed: number | null; room?: number } {
   const { frame } = step;
   const actor = keyOf(frame.actor?.id);
   const from = actor ? b.before(actor) : undefined;
   const to = actor ? b.after(actor) : undefined;
   const large = b.after(CN_KEYS.played) !== undefined;
+  const std = b.next.board === 'standard';
+  if (std && from && from.kind === 'hand' && to && to.kind !== 'hand' && to.kind !== 'secret') {
+    const landed = handOut(b, actor as string, from, to);
+    return { impact: landed + (aimed ? CN_MS.aim : 0), landed, room: 0 };
+  }
   if (from && from.kind === 'hand' && to && to.kind !== 'hand') {
     // Ours to the table (a minion, weapon, location, secret, hero): its card in flight, the actor as it lands.
     fly(b, actor as string, from, 0, CN_MS.flight, 1.2, 'main');
@@ -85,19 +143,24 @@ export function play(b: Builder, step: CnStep, aimed: boolean): { impact: number
   // The card that left a hand for it: ours (a spell) or the opponent's card back.
   const side = frame.by;
   const gone = from && !to && from.kind === 'hand' ? actor : side === 'O' ? goneBack(b) : null;
-  if (gone) {
+  const hidden = std && gone !== null && b.before(gone)?.cardId === '';
+  if (gone && hidden) {
+    const a = b.before(gone) as Obj;
+    b.add(gone, 'lift', 0, CN_MS.hiddenRise, a.lift, a.lift + HIDDEN_LIFT[frame.actor?.type === 'WEAPON' ? 'weapon' : 'card'], 'outQuad', 'main');
+    b.add(gone, 'alpha', CN_MS.hiddenOut, 0, a.alpha, 0, 'step', 'main');
+  } else if (gone) {
     const a = b.before(gone) as Obj;
     const target: Obj = { ...a, x: PLAYED[0], y: PLAYED[1], z: PLAYED[2], scale: large ? PLAYED_SCALE * 0.75 : a.scale, rot: 0 };
     for (const p of ['x', 'y', 'z', 'scale', 'rot'] as const) b.add(gone, p, 0, CN_MS.shownIn + 60, a[p], target[p], 'outQuad', 'main');
     b.add(gone, 'alpha', CN_MS.shownIn, 60, a.alpha, 0, 'linear', 'main');
   }
   if (!large) return { impact: CN_MS.shownIn + CN_MS.power, landed: null };
-  const out = shown(b, gone ? CN_MS.shownIn : 0);
+  const out = shown(b, hidden ? CN_MS.bigCard : gone ? CN_MS.shownIn : 0);
   // A card that stays on the table comes as the large card goes; a spell's effect lands while it is held.
   if (!to || to.kind === 'hand') return { impact: out - CN_MS.shownHold / 3, landed: null };
   if (!aimed) return { impact: out, landed: out };
   if (from) return { impact: out + CN_MS.aim, landed: out };
-  if (to.kind === 'minion') return { impact: summons(b, out, [to.key], CLIENT.spawn) + CN_MS.aim, landed: out };
+  if (to.kind === 'minion' || (std && drops(to))) return { impact: summons(b, out, [to.key], CLIENT.spawn) + CN_MS.aim, landed: out };
   if (to.kind === 'weapon') equip(b, to.key, out);
   else enter(b, to.key, out, PART.appear, 0, 'appear');
   return { impact: out + PART.appear + CN_MS.aim, landed: out };
@@ -117,19 +180,58 @@ export function deckCount(s: SceneState, side: CnSide): number {
   return (s.objects[CN_KEYS.deckCount(side)] ?? (deck?.kind === 'deck' ? deck : undefined))?.attack ?? 0;
 }
 
+/** Whether a card comes into our hand out of its echo (a spell, a weapon), not out of the lines. */
+export const echoes = (o: Obj): boolean => ['SPELL', 'WEAPON'].includes(readLook(o.look).type);
+/** How high the client holds a card by the hand (`HAND_LIFT` and `HIDDEN_LIFT` in the hand's squashed space). */
+export const HAND_HOLD = { ours: HAND_LIFT * STD.handScaleY, hidden: HIDDEN_LIFT.card } as const;
+
+/** Into the hand on P2l's table: from `from` (the deck) or out of nothing. Returns how long the step waits. */
+function handIn(b: Builder, o: Obj, from: Obj | null, at: number): number {
+  const theirs = o.cardId === '';
+  const flight = theirs ? CN_MS.draw : CN_MS.handIn.shown;
+  if (from) {
+    fly(b, o.key, from, at, flight, 0, 'appear');
+    b.add(o.key, 'alpha', at, 80, 0, o.alpha, 'linear', 'appear');
+  }
+  if (theirs) {
+    const { wait, rise, back, down } = CN_MS.hiddenIn;
+    if (!from) enter(b, o.key, at, PART.appear, 0, 'appear');
+    const t = from ? at + flight - wait : at;
+    b.add(o.key, 'lift', t + wait, rise, o.lift, o.lift + HAND_HOLD.hidden, 'outQuad', 'tail');
+    b.add(o.key, 'lift', t + back, down, o.lift + HAND_HOLD.hidden, o.lift, 'outQuad', 'tail');
+    return at + CN_MS.draw;
+  }
+  const echo = echoes(o);
+  const shown = at + (from || !echo ? CN_MS.handIn.shown : CN_MS.handIn.echo);
+  if (!from) {
+    b.add(o.key, 'alpha', at, CN_MS.handIn.wait, 0, 0, 'step', 'appear');
+    b.add(o.key, 'alpha', shown, 0, 0, o.alpha, 'step', 'tail');
+  }
+  if (!echo) b.add(o.key, 'lift', shown, CN_MS.handIn.down, o.lift + HAND_HOLD.ours, o.lift, 'linear', 'tail');
+  return from ? shown : at + CN_MS.handIn.wait;
+}
+
 /** New hand cards: from their side's deck when the deck went down in the step, else they come in place. */
-export function draws(b: Builder, at: number): number {
+export function draws(b: Builder, at: number, quiet: boolean): number {
   let end = at;
   const fell: Record<CnSide, boolean> = { L: false, O: false };
   for (const side of ['L', 'O'] as const) fell[side] = deckCount(b.next, side) < deckCount(b.prev, side);
   for (const o of Object.values(b.next.objects)) {
     if (o.kind !== 'hand' || o.key in b.prev.objects || b.has(o.key, 'alpha') || o.key.startsWith('cn:')) continue;
     const side = sideOf(o);
+    let from: Obj | null = null;
     if (side && fell[side]) {
       // From the deck as it stands (P2l's at its zone, P4r's stand-in at the table's edge).
       const deck = b.before(CN_KEYS.deck(side)) ?? b.after(CN_KEYS.deck(side));
       const [x, y, z] = deck ? [deck.x, deck.y, deck.z] : DECK[side];
-      fly(b, o.key, { ...o, x, y, z, scale: deck?.kind === 'deck' ? o.scale * 0.8 : DECK_SCALE, rot: 90, lift: 0 }, at, CN_MS.draw, 0.8, 'appear');
+      from = { ...o, x, y, z, scale: deck?.kind === 'deck' ? o.scale * 0.8 : DECK_SCALE, rot: 90, lift: 0 };
+    }
+    if (!quiet && b.next.board === 'standard') {
+      end = Math.max(end, handIn(b, o, from, at));
+      continue;
+    }
+    if (from) {
+      fly(b, o.key, from, at, CN_MS.draw, 0.8, 'appear');
       b.add(o.key, 'alpha', at, 80, 0, o.alpha, 'linear', 'appear');
     } else {
       enter(b, o.key, at, PART.appear, 0.6, 'appear');

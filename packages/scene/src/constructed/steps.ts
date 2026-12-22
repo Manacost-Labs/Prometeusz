@@ -62,7 +62,10 @@ export class ConstructedScenes {
   private readonly durations = new Map<number, number>();
   private visible = 1;
 
+  private readonly cries: (cardId: string) => boolean;
+
   constructor(replay: CnReplay, cards?: CardBook, std?: StdLook) {
+    this.cries = (cardId) => cards?.[cardId]?.mechanics.includes('BATTLECRY') ?? false;
     this.replay = replay;
     this.contexts = constructedContexts(replay.steps, cards, std, replay.header.summary?.playDetails === true);
   }
@@ -129,7 +132,9 @@ export class ConstructedScenes {
   }
 
   private choreograph(i: number, step: CnStep, carry?: Timeline['carry']): Timeline {
-    return choreographConstructed(this.snapshot(i - 1), step, this.snapshot(i), { healed: this.contexts[i]?.healed, carry });
+    return choreographConstructed(this.snapshot(i - 1), step, this.snapshot(i), {
+      healed: this.contexts[i]?.healed, carry, cries: this.cries,
+    });
   }
 
   duration(i: number): number {
