@@ -1,6 +1,7 @@
 // The still scene of a Constructed step on P2l's table (P4t): the standard game's board and actors `std.*` where the
 // client's data put them (`STD` of `layout.ts`). Only what the frame holds, as P4r's snapshot: the opponent's hand and
 // secrets have no card id (their looks come from the opponent's hero: a secret's class), a deck is its count.
+import { badgeOf } from '../minion-marks.ts';
 import { isCoin, type CnCard, type CnFrame, type CnSide } from '@hearthpulse/hpr';
 import {
   FRIENDLY_HERO, FRIENDLY_HERO_POWER, FRIENDLY_PLAY, OPPOSING_HERO, OPPOSING_HERO_POWER, OPPOSING_PLAY,
@@ -156,11 +157,11 @@ export function snapshotStandard(frame: CnFrame, ctx: CnContext, std: StdLook): 
         const used = !ajar && (ctx.cooling?.has(c.id) ?? false);
         put({ ...cardObj(c, 'location', at, z.row.scale, cards), used, sheath: used ? 1 : ajar ? AJAR : 0, look: looked(c) });
       } else {
-        // The skull, the bolt, elusive and enrage are not in the replay's tags: the card's own mechanic, lost when silenced.
+        // The skull, the bolt and the badges in its place, elusive and enrage are not in the replay's tags: the card's own mechanic, lost when silenced.
         const m = c.silenced ? [] : std.card(c.cardId)?.mechanics ?? [];
         put({
           ...cardObj(c, 'minion', at, z.row.scale, cards), immune: c.immune, silenced: c.silenced, dormant: c.dormant, lifesteal: c.lifesteal,
-          deathrattle: m.includes('DEATHRATTLE'), trigger: m.includes('TRIGGER_VISUAL'), elusive: m.includes('ELUSIVE'), enraged: c.damaged && m.includes('ENRAGED'), asleep: c.asleep, look: looked(c),
+          deathrattle: m.includes('DEATHRATTLE'), trigger: m.includes('TRIGGER_VISUAL'), badge: badgeOf(m), elusive: m.includes('ELUSIVE'), enraged: c.damaged && m.includes('ENRAGED'), asleep: c.asleep, look: looked(c),
         });
       }
     });

@@ -73,6 +73,8 @@ export const SCENES: readonly GoldenScene[] = [
   { name: 'bg-tier-badge-swings', replay: 'battlegrounds', step: 5, kind: 'Upgrade', t: 430, screen: 'wide' },
   { name: 'bg-tiles-come', replay: 'battlegrounds', step: 1, kind: 'TurnStart', t: 1800, screen: 'wide' },
   { name: 'bg-hero-power-back', replay: 'battlegrounds-changes', step: 7, kind: 'TurnStart', t: 110, screen: 'wide' },
+  // Avenge's bolt and Rally's badge, ours and Bob's; one of Rally with venom has the venom's.
+  { name: 'bg-marks', replay: 'battlegrounds-marks', step: 1, kind: 'TurnStart', screen: 'laptop' },
   { name: 'bg-legendary-spell', replay: 'battlegrounds-rest', step: 1, kind: 'TurnStart', screen: 'wide' },
   // Battlegrounds Duos
   { name: 'duos-tavern', replay: 'duos', step: 1, kind: 'TurnStart', screen: 'wide', lang: 'en' },
@@ -139,6 +141,8 @@ export const SCENES: readonly GoldenScene[] = [
   // Theirs is silenced by the blow: its motes are gone, ours stay.
   // A taunt in stealth of either side, the golden one theirs, beside a plain one.
   { name: 'std-taunt-stealth', replay: 'standard-marks', step: 1, kind: 'TurnStart', screen: 'laptop' },
+  // Theirs: an Inspire's badge, the flash of an aura.
+  { name: 'std-marks-aura', replay: 'standard-marks', step: 3, kind: 'Attack', t: 1500, screen: 'laptop' },
   { name: 'std-spell-damage', replay: 'standard-marks', step: 4, kind: 'Attack', screen: 'laptop' },
   { name: 'std-phone-upright', replay: 'standard', step: 16, kind: 'HeroPower', screen: 'upright' },
   // Wild

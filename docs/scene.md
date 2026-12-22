@@ -463,6 +463,27 @@ steps of an attacking minion's outline. The silhouette of a card drawn as a rend
 the prefab's parts uses those. It lies just under its card, over the neighbour below in the fan. While the render loads, and
 in a pack without the plane, the old drawn glow stands in. A changed cost lies on the client's `Gem_Mana`.
 
+**The marks of a minion** (`src/minion-marks.ts`) that its card's keyword leaves on it at rest, in both games. Drawn are
+those whose FSM turns them on at the birth and leaves them, and whose keyword is in the card data:
+
+- the badge in the bolt's place (`Obj.badge`): `AVENGE` the same bolt (`spells.avenge`), `BACON_RALLY` the `RallyModel`
+  (`spells.rally`), `INSPIRE` the `InspireModel` (`spells."std.inspire"`). It gives way to poison and venom as the bolt does,
+  and stands instead of the bolt and the lifesteal of the same card (допущение: which wins is the client's code);
+- the glow of an aura (`AURA`, `effects.aura`): one soft flash under the minion every 4 s of the game's time, for the minions
+  on the table; `fx/standing.ts` plays it with the other particles that stand, none at the low quality.
+
+A silence takes them all, the glass of a dormant minion the aura (допущение). A pack without the spells draws what it drew.
+Not drawn, for the file or the FSM does not say when they stand:
+
+| Mark | Why |
+| --- | --- |
+| Avenge's glow and rays (`Mesh_LightningGlow`, `FX_Rays_Loop`) | on when one more death is left: the FSM reads tags 451 and 453, which the file has no line of |
+| Rush (124) | the FSM keeps `fx_motes` until its Death; what sends it (the end of the first turn, the first blow) is the client's code |
+| Titan (241) and its three gems (242) | the aura stands until Death, the gems go by the abilities used; the file says neither |
+| Dark Gift (288) | the motes stand, but the gift is an instance's: the card data has no word of it, the file no tag |
+| Magnetic (131-133) | the lightning stands only while a magnetic card is held over the table: a hand's move the file does not have |
+| Charge (84) | nothing stands: one blast as the minion comes in |
+
 **Numbers.** The outline of a number is `m_OutlineSize` texels of the font's own raster, `m_FontSize` texels an em, so in the
 em it is `m_OutlineSize` / `m_FontSize` × 1.12 (0.032 × 35, "Choose a Hero"). The law is ours, by three measures of the
 recording that agree with it (docs/assets.md "Text pictures"): 2.0 at 35 is 0.064 em, the health's 2.5 at 65 is 0.043 (0.044

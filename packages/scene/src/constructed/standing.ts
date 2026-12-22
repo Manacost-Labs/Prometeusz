@@ -1,8 +1,8 @@
-// What stands on the standard table in particles for as long as the game lasts, or a hero or a minion has spell damage
+// What stands on the standard table in particles for as long as the game lasts, or a hero or a minion has spell damage or an aura
 // (`fx/standing.ts` plays it).
 import type { CnCard, CnFrame, CnReplay, CnSide } from '@hearthpulse/hpr';
 import type { Standing } from '../fx/standing.ts';
-import { FRIENDLY_PLAY } from '../layout.ts';
+import { AURA, auraStanding, onMinion, stints } from '../minion-marks.ts';
 import type { StdLook } from './snapshot.ts';
 
 const FIREFLIES = 'std.board.lightbugs';
@@ -32,6 +32,9 @@ export function minionSpellDamage(c: CnCard, std: StdLook): boolean {
   return c.type === 'MINION' && c.zone === 'PLAY' && !c.dying && !c.silenced && !c.dormant && (std.card(c.cardId)?.spellDamage ?? 0) > 0;
 }
 
+/** An aura by the card (AURA, 362), gone with a silence and in the glass, as the spell damage is. */
+const hasAura = (c: CnCard, std: StdLook): boolean => !c.silenced && !c.dormant && (std.card(c.cardId)?.mechanics?.includes('AURA') ?? false);
+
 /** The effects that stand on the table of a replay, each from the step it comes in to the step it goes in. */
 export function standingFx(replay: Pick<CnReplay, 'steps'>, std: StdLook): Standing[] {
   const out: Standing[] = [{ effect: FIREFLIES, seed: 114, hero: null, from: 0, to: null }];
@@ -48,19 +51,8 @@ export function standingFx(replay: Pick<CnReplay, 'steps'>, std: StdLook): Stand
     });
     end(null);
   }
-  const minions = new Map<number, number>();
-  const last = (id: number, to: number | null): void => {
-    const from = minions.get(id);
-    if (from === undefined) return;
-    out.push({ effect: MINION_MOTES, seed: 57 + id * 101 + from, hero: null, key: `c${String(id)}`, kind: 'minion', scale: FRIENDLY_PLAY.scale, from, to });
-    minions.delete(id);
-  };
-  replay.steps.forEach(({ frame }, i) => {
-    const on = new Set(frame.cards.filter((c) => minionSpellDamage(c, std)).map((c) => c.id));
-    for (const id of [...minions.keys()]) if (!on.has(id)) last(id, i);
-    for (const id of on) if (!minions.has(id)) minions.set(id, i);
-  });
-  for (const id of [...minions.keys()]) last(id, null);
+  for (const s of stints(replay.steps, (c) => minionSpellDamage(c, std))) out.push(onMinion(MINION_MOTES, 57, s));
+  out.push(...auraStanding(replay.steps, (c) => hasAura(c, std)));
   return out;
 }
 
@@ -69,5 +61,6 @@ export const standingEffects = (replay: CnReplay, std: StdLook): Set<string> => 
   const want = new Set([FIREFLIES]);
   if (replay.steps.some(({ frame }) => (['L', 'O'] as const).some((side) => (frame.players[side].spell?.power ?? 0) > 0))) want.add(HERO_MOTES);
   if (replay.steps.some(({ frame }) => frame.cards.some((c) => minionSpellDamage(c, std)))) want.add(MINION_MOTES);
+  if (replay.steps.some(({ frame }) => frame.cards.some((c) => c.type === 'MINION' && c.zone === 'PLAY' && hasAura(c, std)))) want.add(AURA);
   return want;
 };

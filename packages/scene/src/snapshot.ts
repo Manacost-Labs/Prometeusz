@@ -1,5 +1,6 @@
 import type { BgCard, BgFrame, BgHeroSlot, BgPrices, BgSigil, BgStep, DuosSide } from '@hearthpulse/hpr';
 import { teamTiles, type Team } from './duo-teams.ts';
+import { badgeOf } from './minion-marks.ts';
 import {
   BUTTONS, DUO_PORTAL, FRIENDLY_HERO, FRIENDLY_PLAY, HAND, LEADERBOARD, OPPOSING_HERO,
   OPPOSING_PLAY, extraZones, handPlace, leaderPlace, powerZone, slotPosition, type Vec3, type Zone,
@@ -268,7 +269,7 @@ export function blank(key: string, kind: ObjKind, at: Vec3, scale: number): Obj 
     key, kind, id: 0, side: null, cardId: '', x: at[0], y: at[1], z: at[2], scale, rot: 0, tilt: 0, roll: 0, alpha: 1,
     attack: 0, health: 0, armor: 0, attackTone: 'plain', healthTone: 'plain', tier: 0, price: -1, golden: false, premium: 0, taunt: false,
     shield: 0, reborn: false, poisonous: false, venomous: false, windfury: false, stealth: false, frozen: false, immune: false, silenced: false, dormant: false, lifesteal: false, elusive: false, enraged: false, asleep: false,
-    deathrattle: false, trigger: false, partner: false, opponent: false, used: false, rank: 0, team: 0, ours: false, fighting: false, maxHealth: 0,
+    deathrattle: false, trigger: false, badge: '', partner: false, opponent: false, used: false, rank: 0, team: 0, ours: false, fighting: false, maxHealth: 0,
     lift: 0, pop: 0, flash: 0, dissolve: 0, summon: 0, hurt: 0, outline: 0, sheath: 0, splat: 0, splatValue: 0,
     ...DETAILS_AT_REST,
   };
@@ -322,6 +323,7 @@ export function cardObj(card: BgCard, kind: ObjKind, at: Vec3, scale: number, ca
     frozen: card.frozen,
     deathrattle: info?.mechanics.includes('DEATHRATTLE') ?? false,
     trigger: info?.mechanics.includes('TRIGGER_VISUAL') ?? false,
+    badge: badgeOf(info?.mechanics),
     elite: (kind === 'minion' || kind === 'spell') && info?.elite === true,
     partner: card.side === 'P',
   };

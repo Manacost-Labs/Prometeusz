@@ -11,6 +11,7 @@ import { readFormulas } from './formulas.ts';
 import { indicesWithin, meshGeometry, type RawMesh } from './buffers.ts';
 import { sectionKit, type FsmDoc, type SecScene } from './section.ts';
 import { inPack, PackError, type SceneSource } from '../pack.ts';
+import type { Badge } from '../minion-marks.ts';
 import type { NumLook } from './num-look.ts';
 import { screenParts, type ScreenKit } from '../screens/kit.ts';
 import { readPortraits, type PortraitBook } from './portraits.ts';
@@ -87,7 +88,7 @@ export interface UberLabel {
 export type TemplateName =
   | 'minion' | 'minionGolden' | 'taunt' | 'tauntGolden' | 'tauntStealth' | 'tauntStealthGolden' | 'shield' | 'hero' | 'bob' | 'heroPower'
   | 'button:upgrade' | 'button:refresh' | 'button:freeze'
-  | 'poison' | 'venom' | 'windfury' | 'stealth' | 'reborn' | 'deathrattle' | 'trigger' | 'frozen' | 'splat' | 'tierShield'
+  | 'poison' | 'venom' | 'windfury' | 'stealth' | 'reborn' | 'deathrattle' | 'trigger' | Badge | 'frozen' | 'splat' | 'tierShield'
   // P2l's statuses: a minion immune, silenced, dormant, with lifesteal, elusive or enraged, a hero frozen (the standard
   // game's spells), a hero immune (`Card_Play_Hero_Immune`).
   | 'immune' | 'silence' | 'dormant' | 'heroFrozen' | 'lifesteal' | 'elusive' | 'enrage' | 'heroImmune'

@@ -6,6 +6,7 @@ import * as battlegrounds from './replays/battlegrounds.ts';
 import * as battlegroundsChanges from './replays/battlegrounds-changes.ts';
 import * as battlegroundsFinishers from './replays/battlegrounds-finishers.ts';
 import * as battlegroundsLate from './replays/battlegrounds-late.ts';
+import * as battlegroundsMarks from './replays/battlegrounds-marks.ts';
 import * as battlegroundsRest from './replays/battlegrounds-rest.ts';
 import * as duos from './replays/duos.ts';
 import * as standard from './replays/standard.ts';
@@ -34,6 +35,8 @@ export const REPLAYS = {
   'battlegrounds-steps': () => fixture('battlegrounds-steps.web'),
   'battlegrounds-late': () => file('battlegrounds', battlegroundsLate),
   'battlegrounds-changes': () => file('battlegrounds', battlegroundsChanges),
+  /** Avenge, Rally, an aura: what a keyword leaves on its minion. */
+  'battlegrounds-marks': () => file('battlegrounds', battlegroundsMarks),
   /** A legendary tavern spell beside a plain one. */
   'battlegrounds-rest': () => file('battlegrounds', battlegroundsRest),
   'battlegrounds-finishers': () => file('battlegrounds', battlegroundsFinishers),

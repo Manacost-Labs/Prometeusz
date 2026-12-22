@@ -52,6 +52,7 @@ import { tableCues } from './sound/table.ts';
 import { PART } from './timings.ts';
 import { PALETTE } from './palette.ts';
 import { teamsOf } from './duo-teams.ts';
+import { AURA, bgAuras } from './minion-marks.ts';
 import { StandingFx } from './fx/standing.ts';
 import { portalStanding, tileEffects, tileStanding } from './tile-standing.ts';
 import { finishersUrl, loadFinishers } from './fx/finishers.ts';
@@ -451,7 +452,7 @@ export function neededTemplates(replay: AnyReplay, std?: StdLook): Set<TemplateN
     for (const key in snap.objects) {
       const o = snap.objects[key] as Obj;
       for (const n of templatesOf(o)) want.add(n);
-      if (o.kind === 'minion') want.add('summonGlow').add('deathrattle').add('trigger').add('splat').add('battlecry').add('dragon');
+      if (o.kind === 'minion') want.add('summonGlow').add('deathrattle').add('trigger').add('avenge').add('rally').add('splat').add('battlecry').add('dragon');
       if (o.kind === 'minion' && o.golden) want.add('dragonGolden');
       if (o.kind === 'spell') want.add('dragonSpell');
       if (o.kind === 'hero') want.add('heroSplat').add('splat');
@@ -934,7 +935,7 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
   const bgReplay: BgReplay | null = isConstructed(o.replay) ? null : o.replay;
   const wantedFx = isConstructed(o.replay)
     ? new Set([...cnNeededEffects(o.replay), ...(stdWanted ? standingEffects(o.replay, stdWanted) : [])])
-    : new Set([...neededEffects(o.replay), ...tileEffects(templates.has('leaderTeam'))]);
+    : new Set([...neededEffects(o.replay), ...tileEffects(templates.has('leaderTeam')), AURA]);
   // The finishers the replay's combats end with (docs/finishers.md): none without the field or in an older pack.
   const finisherLoad = bgReplay && particles ? loadFinishers(finishersUrl(o.pack.manifest, pack.base), pack.base, bgReplay) : null;
   finisherLoad?.catch(() => undefined);
@@ -1272,7 +1273,8 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
     if (!o.reducedMotion || !view.prepare) probe();
     const stand = (effects: SceneFx): void => {
       if (std && isConstructed(o.replay)) effects.standing = new StandingFx(standingFx(o.replay, std), effects.defs);
-      else if (steps instanceof StepScenes) effects.standing = new StandingFx([...tileStanding(steps.replay.steps, steps.contexts), ...portalStanding(steps.replay.steps, steps.contexts)], effects.defs);
+      else if (steps instanceof StepScenes) effects.standing = new StandingFx([...tileStanding(steps.replay.steps, steps.contexts), ...portalStanding(steps.replay.steps, steps.contexts),
+        ...bgAuras(steps.replay.steps, steps.contexts)], effects.defs);
     };
     // The minions' hops under a heavy blow; without them (an older pack) they shake in place.
     if (!o.reducedMotion && view.hops && [...wantedFx].some((effect) => effect in HOPS)) {

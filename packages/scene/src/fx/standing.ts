@@ -1,6 +1,6 @@
 // Particles that never stop: an effect that loops as long as something stands on the table (the fireflies over it, the
-// motes round a hero or a minion with spell damage, the glow round the next opponent's tile). Their emitters run one period over and over on the game's time (`living.ts`),
-// so a moment of the game has the same particles whenever it is drawn, and none of its frames is asked for here.
+// motes round a hero or a minion with spell damage, the glow of an aura, the one round the next opponent's tile). Their emitters
+// run one period over and over on the game's time (`living.ts`), so a moment of the game has the same particles whenever it is drawn, and none of its frames is asked for here.
 import type { Obj, ObjKind, SceneState } from '../model.ts';
 import { EffectInstance } from './instance.ts';
 import type { EffectDef } from './def.ts';
@@ -23,6 +23,8 @@ export interface Standing {
   readonly scale?: number;
   /** From that object's place to the effect's. */
   readonly off?: readonly [number, number, number];
+  /** The period of its emitters, s, for one that must be a whole number of their loops; else `PERIOD`. */
+  readonly period?: number;
   readonly from: number;
   readonly to: number | null;
 }
@@ -70,12 +72,13 @@ export class StandingFx {
       // It stood before the game as well: at its start the table is no emptier than later.
       const from = s.from <= 0 ? -Infinity : m.start(s.from) / 1000;
       const to = s.to === null || s.to > m.step ? Infinity : m.start(s.to) / 1000;
-      if (m.time - to > PERIOD) continue;
+      const period = s.period ?? PERIOD;
+      if (m.time - to > period) continue;
       const row = this.row(s, state);
       if (!row) continue;
-      const into = ((m.time % PERIOD) + PERIOD) % PERIOD;
+      const into = ((m.time % period) + period) % period;
       // The period under way, then the ones before it whose last particles still live.
-      for (let t = into; t <= row.inst.until; t += PERIOD) {
+      for (let t = into; t <= row.inst.until; t += period) {
         const p = (out[n] ??= { inst: row.inst, t });
         p.inst = row.inst;
         p.t = t;
@@ -102,7 +105,7 @@ export class StandingFx {
     }
     if (!r) {
       const at: [number, number, number] = [x, y, z];
-      const inst = new EffectInstance(this.defs.get(s.effect) as EffectDef, { seed: s.seed, place: { at, yaw: 0, scale }, stopAt: PERIOD });
+      const inst = new EffectInstance(this.defs.get(s.effect) as EffectDef, { seed: s.seed, place: { at, yaw: 0, scale }, stopAt: s.period ?? PERIOD });
       this.rows.set(s, (r = { s, inst, at }));
     }
     r.at[0] = x;

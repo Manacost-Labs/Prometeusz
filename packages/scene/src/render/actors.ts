@@ -650,6 +650,9 @@ class MinionActor extends Actor {
     this.flag?.set(tier);
   }
 
+  /** The badge of the card's own keyword now shown. */
+  private badge: Obj['badge'] = '';
+
   private spell(name: TemplateName, on: boolean): THREE.Group | null {
     let g = this.spells.get(name);
     if (!on) {
@@ -675,8 +678,15 @@ class MinionActor extends Actor {
     this.spell('poison', o.poisonous);
     this.spell('venom', o.venomous && !o.poisonous);
     // One badge at the place (допущение: which wins is the client's code).
-    this.spell('trigger', o.trigger && !o.poisonous && !o.venomous);
-    this.spell('lifesteal', o.lifesteal && !o.poisonous && !o.venomous && !o.trigger);
+    const free = !o.poisonous && !o.venomous;
+    const badge = free && o.badge && this.template(o.badge) ? o.badge : '';
+    if (badge !== this.badge) {
+      if (this.badge) this.spell(this.badge, false);
+      this.badge = badge;
+    }
+    if (badge) this.spell(badge, true);
+    this.spell('trigger', o.trigger && free && !badge);
+    this.spell('lifesteal', o.lifesteal && free && !badge && !o.trigger);
     const dome = this.spell('elusive', o.elusive);
     // Without its second texture, a few sparks (the simple tier does not read it), the motes are a white dome.
     if (dome) for (const m of dome.children) if (m.name.endsWith('_Motes')) m.visible = shared.simple.value < 0.5;
