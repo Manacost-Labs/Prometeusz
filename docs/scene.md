@@ -519,9 +519,10 @@ A stat number's em is its `UberText`'s: `STAT_EM` (65 x 6.5) and `ARMOR_EM` (65 
 Not in the pack, so ours (допущение): the pause between glints (`RandomPlayAnimation`'s fields came empty; a golden
 location's own are used), how `CurveFloat` and `MultiplyValue` join in the speed of the taunt's shards, and the fade of
 the golden shards. The divine shield at rest keeps the thin look the owner chose, without the glow its birth ends with.
-A reborn minion's shards gather and sway by their
-clips, but nothing of them is seen yet: their program (`AdditiveFresnelScroll`) is not in the pack, and with the
-material's own `_Intensity` 0 ours draws black; the light under the rim keeps its fitted look, for the same reason. The
+A reborn minion's outer shards (`AdditiveFresnelScroll`) and the light under its rim
+(`Particles_Transparent_ColorAsAlpha`) are drawn by their formulas with the clip's own `_Intensity` and `_AlphaIntensity`; the light is
+drawn before the rim, which stands 0.012 above it. A pack without these formulas keeps the fitted light and no shards. The
+rim (`AddMultiplyFXRotation`) has no formula and keeps its fitted look; the inner shards stay at `_Intensity` 0. The
 golden dragon takes the golden cards' banner atlas, where its mesh is laid out: the texture its prefab lists is blank there.
 The sparks of these spells are particles and not drawn here. The simple tier leaves out the gleams, glints and shards.
 
@@ -549,7 +550,7 @@ ported from R5's prototype (`research-particles.md` §3) with the format's types
 
 A particle that is a mesh turns about X and Y over its lifetime as its data says and is flattened by its own node's scale
 after the turn (`uStretch`; the arrow of a triple, the waves of Violet Hold). `Particles_Transparent_ColorAsAlpha` takes
-its alpha from the brightness of its texture (допущение until the shader's formula is in the pack).
+its alpha from the brightness of its texture (допущение: the formula, now in the pack, also has 2 x `_TintColor` x `_Intensity` and `_AlphaIntensity`; meshes follow it, the particles not yet).
 
 The clips of an effect also move the materials of its meshes, whether the pack names a curve `material._Color.r` or
 `_Color.r`. A clip's `_UScroll` is the place of the picture, not the speed the material's own number is: the uniform
@@ -636,6 +637,23 @@ at its peak; P4j, QA P4i Q2). The cause is not found.
 scale, as the particles' (the frost nova's root keeps the world position it was authored at); a node's clip
 `_Intensity` fades its materials (`uFade`, against the clip's first key), except a program that takes the clip's float
 itself (below). Not drawn: the crater.
+
+**The programs of S6** (`render/formulas.ts`): `buildKit` reads `scene/shaders.json`, and a program is drawn by its
+formula only when the pack has one (`hasFormula`); an older pack keeps the look it had.
+
+| Shader | Where |
+|---|---|
+| `Hero/Self-Illumin_Diffuse` | a weapon's frame, its sword and shield of durability, the jar of poison, the debris of a hero's frame |
+| `Custom/Card/Unlit_2Texture2uv`, `Hero/Unlit/Unlit_2Texture2uv` | the banners and overlays of cards in the hand (minion, spell, weapon, hero, location, quest's tray) |
+| `FX/CommonFX` | a sigil's birth (`constructed/sigil.ts`), the glows of the standard table that carry it |
+| `Hero/Additive/Additive` | 81 materials: the glows and cracks of a summon, a weapon's birth, rays of the places, the button's glow |
+| `Hero/Additive/AdditiveFresnelScroll` | the shards of reborn, the curls of windfury |
+| `Hero/Particle/Particles_Transparent_ColorAsAlpha` | the light under the rim of reborn and the other meshes with it; the particles keep rule 9 of `fx/materials.ts` |
+| `Hero/FX_Wind_Diffuse` | the leaves of the standard table (`STW_ChurchLeafs`, `STW_InnLeafs`): the sway is in the vertex program, still with reduced motion |
+
+Still without a formula in the pack, so with a допущение: the haze of stealth (`Unlit_Transparent2uvScrollMaskScroll`),
+the comets of immune (`DiffuseMaskUVPanUnlit_LowPrecision`), the rings of silence (`Particle Additive Rotate UV`), the
+leaderboard's bars (`FX_XPBar`, `BaconLeaderboardArmor`).
 
 **The programs of P2j** (P4l; `scene/shaders.json` `formula`, docs/assets.md "Shader programs"), drawn as read:
 
@@ -1095,6 +1113,7 @@ Done since (P4t fidelity):
 | Secret's birth | `Obj.summon` on a secret (the share of the birth left; 0 at rest), its track in `constructed/choreo.ts` (ours as its card lands, the opponent's at the play, seen at once; not again once by the hero); `secretBirthInto` in `StdSecretActor` moves the meshes under `Card_InPlay_Secret` (anchor `SecretNode`) by the clip's change about that node: its pose at the time over its last, N · Δ · N⁻¹; the clip arrives with `actors.std.secret.wanderer`'s (`Secret_SpawnIn` is one clip for every class), until then the secret stands at rest | the client's `Secret_SpawnIn` on `Card_InPlay_Secret` (the FSM's Birth) | 550 ms (the clip's length), linear in clip time; checked frame by frame on an owner game (a flat secret turns in and grows to its place) |
 | Secret's sheath | `Obj.sheath` on a secret (1 on, 0 off), `Obj.used` the way it goes. A face-up secret of a file with `playDetails`: `EXHAUSTED` 1 is in the sheath (`LockFold`, `CnContext.sheathed`); while `SECRET_LOCKED` is 1 the sheath stays as it is and no clip plays (the FSM's `Sheathed` and `UnSheathed` go to `LockState`). A card back (no tag of it in the file) and an older file: on in its side's turn. That `EXHAUSTED` is what sends the FSM Idle and Death is read from logs (it turns 1 as the owner's turn starts and 0 at its `MAIN_CLEANUP`, with the older rule), not from the client's code; that an unlocked secret follows it again at once is an assumption. Its track in `constructed/choreo.ts` with the weapon's (0.5 s on, 0.333 s off): at the start of a `TurnStart`, in any other step after everything else (the 0 comes before the next turn's line, so in the turn's last step); `secretSheathInto` in `StdSecretActor`: the node's hop by `Secret_SheathOn`/`Off` and `Card_InPlay_Secret_Sheath` by their `m_IsActive`. The wanderer has none. | the client's clips and FSM; the tags | 500 / 333 ms |
 | Secret's birth flash and rune (C5) | `StdSecretActor` `showBirth`: `FX_Flash_Quad` by `Armor_Spawn_flash` while the secret is born (`Obj.summon`), then `FX_Rune_Quad` by `Secret_Runes` (`Secret_Runes_Hunter` for the hunter, paladin and rogue) by `Obj.hurt`, the share of the rune left; each quad's scale, turn and colours are the clip's. Without the clip the drawn stand-in of `play-effects.ts`. The hunter's, paladin's and rogue's runes show nothing: their material's `_Color` is black and the clip drives `_TintColor`, which `Hero/AddMultiply/AddMultiply` neither has among its properties nor reads (`shaders.json`: `_Color`, `_MainTex`, `_Intensity`, `_LightingBlend`), so by the client's data they add no light in the game either; the mage's clip and material have `_Color`. Rechecked 2026-12-22, not seen on a recording | the client's prefab, clips and FSM (Birth: State 1, then State 2) | the flash 500 ms from the birth's start, the rune 917 ms from its end; the step lasts it out |
+| Sigil's birth | `constructed/sigil.ts` `SigilBirth`: the meshes under `Card_InPlay_Sigil_Spawn` by the clip of that name (1.25 s, `Obj.summon`, lane `tail`: it does not hold the step); the token stands from 0.5 s (the waits of Birth 1 and 2). Only with the formula of `FX/CommonFX`. Not drawn: the smoke `FX_Smoke` (particles) and the shatter `Card_InPlay_Sigil_Shatter` as it goes | the client's prefab, FSM and clip | plays its clip |
 | Secret's "?" | no texture: the `UberText` `Card_InPlay_Secret/SecretText` of the mage, hunter, paladin and rogue prefabs (`m_Text` "?", 65 × 5.7, white, black outline), off in the prefab until its FSM's Birth `State 2` switches it on. The secret recipe gives it as `Template.label` (`uberLabel`), `StdSecretActor` draws it there with the digits atlas's glyph once the birth has ended; it goes with the node's hop and stays over the sheath: the prefab stands it at 0.533, just above the lid's top (0.530), and neither the FSM nor the clips put it out. The atlas of the pack 37.2.2.260747 has no `?`: until a pack is built with it (below) the token stays empty. The wanderer's prefab, quests and sigils have no such text | the client's prefab and FSM | stepped at the birth's end |
 | Statuses (P2l) | `Obj.immune`, `Obj.silenced`, `Obj.dormant` on a minion from its card, `Obj.frozen` on a hero; `MinionActor` shows the pack's `std.immune` (bubble), `std.silence` (its two half rings of runes: `Hero/Particle/Particle Additive Rotate UV`, `Particle Additive` with its UV turned at `_RotSpeed` 6 x seconds / 20 (допущение), added by the texture's alpha, the vertex colour that fades their ends and `_Color`'s alpha, 0 in the material and 0.5 by the FSM's Birth, `spellPose`; the shader fell to the opaque default, two pink bands over the attack, docs/visual-audit.md 8; its 0.5 s fade in and out is not drawn), `std.dormant` (its glass, `Hero/Particle/Particles_Transparent` drawn as the particles' alpha rule in `render/materials.ts`, see-through, not the opaque black disc it was; the gleams, cracks and shatter of its birth and death skipped) as overlays; `StdHeroActor` shows `std.hero.frozen` (shell, without its FX and sounds) while frozen. A hero's immune draws the hero's own bubble (`std.hero.immune`, below), not `Card_Play_Ally_Immune` (a minion's size). Seen: silence on an owner game; dormant (BT_009, HearthSim's hslog test log 54613) and the frozen hero (its `toki` log) on real games converted by the app's `LogBackfill`; immune only on the probes. |
 | Stealth | `Obj.stealth`; `MinionActor` shows the pack's `stealth` in both modes: the fog `FX_StealthDome` and the dark rim `FX_StealthDomeShadow`. The fog's picture has no alpha: its opacity is `_MaskTex`'s still G (the dome: 0.42 over the middle, 0.8 and more at the frame) x the moving R (clouds) x `_MaskModIntensity` 1.6, its colour x the moving B (wisps) x `_ModIntensity` 2 (`render/materials.ts`; the shader is not disassembled: допущение from its properties, whose three scrolls are those of the three channels). It was one channel over a floor of 0.6, a grey disc over the picture (docs/visual-audit.md 4). In economy quality the clouds and wisps stand at their means. Its birth has no fade in the client's FSM; the 0.5 s fade of its end is not drawn. |

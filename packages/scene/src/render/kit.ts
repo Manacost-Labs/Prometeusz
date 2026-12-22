@@ -7,6 +7,7 @@
 import * as THREE from 'three';
 import type { MatDef, TexRef } from './materials.ts';
 import { fetchBuffer, fetchJson, fetchText, useMeshPack } from '../fetch.ts';
+import { readFormulas } from './formulas.ts';
 import { indicesWithin, meshGeometry, type RawMesh } from './buffers.ts';
 import { sectionKit, type FsmDoc, type SecScene } from './section.ts';
 import { inPack, PackError, type SceneSource } from '../pack.ts';
@@ -124,7 +125,7 @@ export type StdTemplate =
   | 'std:board' | 'std:deck:L' | 'std:deck:O' | 'std:hero' | 'std:heroAttack' | 'std:heroPower' | 'std:heroPower:premium'
   | 'std:weapon' | 'std:weapon:premium' | 'std:location' | 'std:location:premium'
   | 'std:secret:mage' | 'std:secret:hunter' | 'std:secret:paladin' | 'std:secret:rogue' | 'std:secret:wanderer'
-  | 'std:quest' | 'std:sigil' | 'std:mana' | 'std:manaLock' | 'std:hidden'
+  | 'std:quest' | 'std:sigil' | 'std:sigilSpawn' | 'std:mana' | 'std:manaLock' | 'std:hidden'
   | 'std:hand:minion' | 'std:hand:spell' | 'std:hand:weapon' | 'std:hand:location' | 'std:hand:hero'
   | 'std:hand:minion:premium' | 'std:hand:spell:premium' | 'std:hand:weapon:premium' | 'std:hand:location:premium'
   | 'std:hand:hero:premium'
@@ -506,18 +507,22 @@ async function buildKit(
   if (src.kind === 'section') {
     if (src.meshPack) useMeshPack(src.meshPack.url, src.meshPack.places, sectionReads?.get(src.meshPack.url));
     // The section is the only source of actors and boards when the pack has it (P2b).
-    const [scene, fsm, portraits] = await Promise.all([
+    const [scene, fsm, portraits, shaders] = await Promise.all([
       sectionJson<SecScene>(src.file, sectionReads),
       src.fsm ? sectionJson<FsmDoc>(src.fsm, sectionReads).catch(() => null) : Promise.resolve(null),
       // Without it (or broken) the tiles draw the hero's art at the mesh's UVs and every hero the Default frame.
       src.portraits ? sectionJson<unknown>(src.portraits, sectionReads).then(readPortraits, () => null) : Promise.resolve(null),
+      // Without it the materials keep the look of a pack without formulas.
+      src.shaders ? sectionJson<unknown>(src.shaders, sectionReads).catch(() => null) : Promise.resolve(null),
     ]);
+    readFormulas(shaders);
     read?.(scene);
     kit = await sectionKit(scene, fsm, packBase, fetchBuffer, want, onBoard);
     kit.section = scene;
     if (portraits) kit.portraits = portraits;
     kit.poolTexture = poolTextures(scene, packBase);
   } else {
+    readFormulas(null);
     const [r3d, pack] = await Promise.all([loadR3DKit(src.src), loadPackKit(models, packBase).catch(() => ({}))]);
     // The R3D export is read whole: there is nothing to build later.
     kit = { boards: r3d.boards, templates: { ...r3d.templates, ...pack }, ensure: () => Promise.resolve() };
