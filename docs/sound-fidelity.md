@@ -85,7 +85,7 @@
 | Выбор героя, соперник | `BG_OppsToLeft`, `BG_HeroDescend`, `BG_HeroSocket`, `BG_OppsFanOut` (2,5 с), гр. 1 | `button.confirm.press` с уходом кнопки; `hero.choice.socket` на 0, герой падает в гнездо на 1,3 с | гнездо **подключено** (в клиенте за 1,5 с до падения, у нас шаг короче на 0,2 с); соперники, спуск и веер — **тишина**: не нарисованы. Перебросы героев идут в первом шаге, он не проигрывается |
 | Место 1–8 | общий `Expand_Up` гр. 1 и петля `golden glow sound loop`; 1-е место и победа `Placement_1st`, `Placement_Win` (`Audio/Sound1…3`), поражение `Placement_Lost` (`Audio/Sound1`); уход `banner_shrink` 0,4 | `place.screen`, `place.screen.loop` на +500 мс (один проход), `place.first` или `place.win`, когда появляется рамка | **подключено**; у поражения клип пустой; уход экрана не рисуется |
 | Канат | `turn.timer.*.bg`: тихий фитиль, тик каждую секунду | тишина | **тишина**: в файле партии Полей нет часов хода |
-| Дуэт: карта от напарника | `floating_button_appears` тон 1,5, `Treasure_Cards_Appear` тон 0,92 на 0,12 с | `duo.hand.arrive`, когда карта вылетает к нам | **подключено**; отправка (`duo.hand.warp`, `duo.minion.warp`) и `duo.portal.*` — **тишина**: портал не нарисован |
+| Дуэт: карта от напарника | `floating_button_appears` тон 1,5, `Treasure_Cards_Appear` тон 0,92 на 0,12 с | `duo.hand.arrive`, когда карта вылетает к нам | **подключено**; отправка — **частично**: звучит сам портал (`duo.portal.green`), а звуков входа карты (`Card_Hand_Ally_PortalEnter`: `floating_button_appears` гр. 0,2 тон 1,42 на 0,2 с, `Treasure_Cards_Appear` гр. 0,6 тон 1,18 на 0,06 с) в `sounds.json` нет |
 | Музыка таверны и боя | плейлисты 236 и 237 | тишина | **тишина**: музыки в плеере не было, по умолчанию не включаем. Переключателя пока нет, раздел «Музыка» |
 
 ## Эффекты, которых сцена ещё не вызывает (строка 77)
@@ -104,7 +104,7 @@
 | `rally`, `avenge`, `rush`, `charge`, `magnetic.play` | `Trigger_Effect_Cast`, `Card_Play_Ally_Avenge_Sound`, `Rush_Summon`, `Charge_Summon`, `magnetic_play` | с эффектом |
 | `summon.medium`, `summon.large` | `FX_MinionSummonMedium_Drop` на 0,883 с, `FX_MinionSummonLarge_Drop` на 2,5 с | с эффектом |
 | `std.hand.full`, `std.secret.locked`, `std.weapon.poisonous`, `.lifesteal`, `.spellburst` | сгоревшая карта, запертый секрет, срабатывания оружия | с эффектом |
-| `duo.portal.*` | `BG_HeroSocket` гр. 0,45, `button_highlight_burst` гр. 0,2 | с эффектом |
+| `duo.portal.*` | `BG_HeroSocket` гр. 0,45, `button_highlight_burst` гр. 0,2 | **подключено**: один раз, с `duo.portal.green` (звуки у всего префаба, `duo.portal.vacuum` молчит) |
 
 `refresh.in` на ряд с задержкой между картами больше 40 мс прозвучит на каждую карту, но не больше трёх сразу. Чтобы ряд
 звучал один раз, эффекты ряда должны начинаться вместе.
