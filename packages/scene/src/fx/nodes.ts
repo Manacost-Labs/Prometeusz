@@ -14,6 +14,8 @@ export interface NodeData {
   readonly mats: readonly (string | null)[];
   /** Its renderer as the prefab has it. */
   readonly visible: boolean;
+  /** Its sorting layer and order. */
+  readonly sort?: readonly number[];
 }
 
 /** A transform of the prefab as particles.json writes it (relative to its parent; `r` a quaternion x, y, z, w). */
@@ -43,7 +45,17 @@ export interface NodeOp extends OpData {
   readonly name?: string;
   readonly clip?: string;
   readonly keys?: readonly (readonly (number | string)[])[];
+  /** A float's curve speed; an `anim`'s, its clip then starting `from` s into it (a Timeline's clip, docs/finishers.md). */
   readonly speed?: number;
+}
+
+/** A curve of a clip on a material property of a node: `prop` with its component (x, r: 0). */
+export interface MaterialCurve { readonly t: number; readonly prop: string; readonly comp: number }
+
+/** `material._Color.r` -> `_Color`, 0; null for a float that is not a material's. */
+export function materialCurve(attr: string | undefined): { prop: string; comp: number } | null {
+  const m = attr ? /^material\.(\w+)(?:\.([xyzwrgba]))?$/.exec(attr) : null;
+  return m ? { prop: m[1] as string, comp: m[2] ? 'xyzwrgba'.indexOf(m[2]) % 4 : 0 } : null;
 }
 
 export interface NodeEffectData extends EffectData {
@@ -219,7 +231,7 @@ function multiply(a: Float64Array, ao: number, b: Float64Array, bo: number, out:
 }
 
 /** A clip playing on a node from a time; `targets` the transform of each of its curves (-1: none). */
-interface Playing { node: number; clip: Clip; from: number; targets: Int32Array }
+interface Playing { node: number; clip: Clip; from: number; targets: Int32Array; op: NodeOp }
 
 /**
  * Material floats a clip sets that some programs take as they are (P2j, docs/assets.md "Shader programs"): the frost
@@ -260,8 +272,15 @@ export class NodeRig {
   /** Each op's `to` and each anim op's curve targets, read once (review P4h m4: a pose allocates nothing). */
   private readonly goals = new Map<NodeOp, Goal>();
   private readonly targets = new Map<NodeOp, Int32Array>();
+  /** A finisher's clips move its materials (`materialCurves`): each anim op's curves -> rows of `materialValues`, -1 none. */
+  private readonly rows = new Map<NodeOp, Int32Array>();
+  readonly materialCurves: MaterialCurve[] = [];
+  /** `materialCurves` after the last `pose`; NaN where no clip plays. */
+  readonly materialValues: Float32Array;
+  /** Where each node is drawn among the effect's particles (`fx/index.ts` `drawOrder`), null by the nodes' order. */
+  order: readonly number[] | null = null;
 
-  constructor(data: NodeEffectData, clips: ReadonlyMap<string, Clip>, ops: readonly NodeOp[] = data.ops ?? []) {
+  constructor(data: NodeEffectData, clips: ReadonlyMap<string, Clip>, ops: readonly NodeOp[] = data.ops ?? [], materials = false) {
     this.transforms = data.transforms as unknown as readonly NodeTransform[];
     this.nodes = (data.nodes ?? []).filter((n) => n.mesh && this.transforms[n.t]);
     this.ops = withClipIds(ops, data).sort((a, b) => a.t - b.t);
@@ -293,9 +312,29 @@ export class NodeRig {
       const node = this.index(o.node);
       if (clip && node >= 0) {
         const base = this.transforms[node]?.path ?? '';
-        this.targets.set(o, Int32Array.from(clip.curves, (c) => (c.path === '' ? node : this.index(`${base}/${c.path}`))));
+        const targets = Int32Array.from(clip.curves, (c) => (c.path === '' ? node : this.index(`${base}/${c.path}`)));
+        this.targets.set(o, targets);
+        if (materials) this.rows.set(o, Int32Array.from(clip.curves, (c, ci) => this.row(targets[ci] ?? -1, c.attr)));
       }
     }
+    this.materialValues = new Float32Array(this.materialCurves.length).fill(Number.NaN);
+  }
+
+  /** The row of `materialValues` for `attr` of transform `t`, made the first time; -1 when it is not a material's. */
+  private row(t: number, attr: string | undefined): number {
+    const m = t < 0 ? null : materialCurve(attr);
+    if (!m) return -1;
+    const at = this.materialCurves.findIndex((c) => c.t === t && c.prop === m.prop && c.comp === m.comp);
+    return at >= 0 ? at : this.materialCurves.push({ t, ...m }) - 1;
+  }
+
+  /** Transforms the clips move themselves (not their children). */
+  moved(): Set<number> {
+    const out = new Set<number>();
+    for (const [o, targets] of this.targets) {
+      (this.clips.get(o.clip as string) as Clip).curves.forEach((c, ci) => { if (c.prop !== 'float' && (targets[ci] ?? -1) >= 0) out.add(targets[ci] as number); });
+    }
+    return out;
   }
 
   /** The transform of `path` relative to the prefab root's name, or -1. */
@@ -333,6 +372,7 @@ export class NodeRig {
       this.level[i] = 1;
     }
     this.floats.fill(Number.NaN);
+    this.materialValues.fill(Number.NaN);
     for (const l of this.lights) this.lightI[l.t] = l.base;
     // Renderers start as the prefab has them.
     for (const nd of this.nodes) this.shown[nd.t] = nd.visible ? 1 : 0;
@@ -365,7 +405,7 @@ export class NodeRig {
         case 'anim': {
           const clip = o.clip ? this.clips.get(o.clip) : undefined;
           const targets = this.targets.get(o);
-          if (i >= 0 && clip && targets) this.play(i, clip, o.t, targets);
+          if (i >= 0 && clip && targets) this.play(i, clip, o, targets);
           break;
         }
         case 'position':
@@ -462,17 +502,18 @@ export class NodeRig {
   }
 
   /** A clip starts on node `i` (one started again on the same node replaces it). */
-  private play(i: number, clip: Clip, from: number, targets: Int32Array): void {
+  private play(i: number, clip: Clip, op: NodeOp, targets: Int32Array): void {
     let k = 0;
     while (k < this.playingCount && this.playing[k]?.node !== i) k++;
     const row = this.playing[k];
     if (row) {
       row.node = i;
       row.clip = clip;
-      row.from = from;
+      row.from = op.t;
       row.targets = targets;
+      row.op = op;
     } else {
-      this.playing.push({ node: i, clip, from, targets });
+      this.playing.push({ node: i, clip, from: op.t, targets, op });
     }
     if (k === this.playingCount) this.playingCount++;
   }
@@ -555,8 +596,9 @@ export class NodeRig {
 
   /** A clip's curves on its node and the nodes under it (held at its end: the effects' clips play once). */
   private applyClip(pl: Playing, t: number): void {
-    const at = Math.min(Math.max(t - pl.from, 0), pl.clip.length);
+    const at = Math.min(Math.max((t - pl.from) * (pl.op.speed ?? 1) + (pl.op.from ?? 0), 0), pl.clip.length);
     const curves = pl.clip.curves;
+    const rows = this.rows.get(pl.op);
     for (let ci = 0; ci < curves.length; ci++) {
       const c = curves[ci] as Clip['curves'][number];
       const i = pl.targets[ci] ?? -1;
@@ -573,6 +615,10 @@ export class NodeRig {
         }
         case 'euler': quatEuler(v, l.q); break;
         case 'float':
+          if (rows && (rows[ci] ?? -1) >= 0) {
+            this.materialValues[rows[ci] as number] = v[0] ?? Number.NaN;
+            break;
+          }
           // A renderer switched by the clip (`m_Enabled`); its material's `_Intensity` as a share of the clip's first
           // key; other floats drive material values not drawn here.
           if (c.attr === 'm_Enabled') this.enabled[i] = (v[0] ?? 1) >= 0.5 ? 1 : 0;

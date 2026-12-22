@@ -21,6 +21,7 @@ from hp_assets.scene.export import data_slot
 
 SCENE_VERSION = 1
 PARTICLES_VERSION = 1
+FINISHERS_VERSION = 1  # scene/finishers (`finishers`)
 PORTRAITS_VERSION = 1
 PORTRAIT_FROM = ("leaderboard", "historyTile", "parent", "default")
 HERO_FRAMES = ("default", "epic", "legendary")
@@ -413,6 +414,54 @@ def check_layout(check, layout: dict, client_build: str | None) -> bool:
     return bool(code) and (bool(code.get("recheck")) or other_build)
 
 
+def check_finishers(check, entry: dict | None) -> dict:
+    """scene/finishers (optional): every finisher's variants are listed effects; each document has what it names."""
+    if not entry:
+        return {}
+    index = json.loads(read_file(check, "scene.finishers", entry) or b"{}")
+    if index.get("version") != FINISHERS_VERSION:
+        check.fail(f"finishers version is {index.get('version')!r}, expected {FINISHERS_VERSION}")
+    effects = index.get("effects", {})
+    for key, item in index.get("finishers", {}).items():
+        if not item.get("small") or not item.get("smallOpponent"):
+            check.fail(f"finisher {key}: no small effect for both sides")
+        for variant in ("small", "smallOpponent", "large", "largeOpponent"):
+            if variant in item and item[variant] not in effects:
+                check.fail(f"finisher {key}: {variant} {item[variant]!r} is not exported")
+    for key, listed in effects.items():
+        label = f"finisher {key}"
+        data = read_file(check, label, listed)
+        if data is None:
+            continue
+        body = json.loads(data)
+        effect = body.get("effect", {})
+        textures = {t["id"]: t for t in body.get("textures", [])}
+        for texture in textures.values():
+            check_texture(check, texture)
+        for mesh in body.get("meshes", []):
+            check_mesh(check, mesh)
+        for material in body.get("materials", []):
+            check_material(check, material, textures)
+        ids = {"mesh": {m["id"] for m in body.get("meshes", [])},
+               "submeshes": {m["id"]: len(m.get("sub", [])) for m in body.get("meshes", [])},
+               "material": {m["id"] for m in body.get("materials", [])}, "clip": set(body.get("clips", {})),
+               "fsm": set(effect.get("fsm", [])), "texture": set(textures), "textures": textures}
+        check_instance(check, label, effect, ids)
+        systems = effect.get("systems", [])
+        for system in systems:
+            check_structure(check, f"{label} {system.get('path')}", system, len(systems), ids)
+            check_run(check, f"{label} {system.get('path')}", system, effect, ids)
+        for name in ("length", "span"):
+            if not finite(effect.get(name)):
+                check.fail(f"{label}: {name} {effect.get(name)!r} is not a finite number")
+        if not finite(body.get("damageAt")) or not 0 < body["damageAt"] < 15:
+            check.fail(f"{label}: damageAt {body.get('damageAt')!r}")
+        for op in effect.get("ops", []):
+            if op["op"] == "anim" and op.get("clip") not in ids["clip"]:
+                check.fail(f"{label}: clip {op.get('clip')!r} is not in the document")
+    return {"finishers": len(index.get("finishers", {})), "finisherEffects": len(effects)}
+
+
 def check_scene(check, section: dict | None, client_build: str | None = None) -> dict:
     """Checks the `scene` section into `check` and returns its summary; a missing section is a problem."""
     if not section:
@@ -493,6 +542,7 @@ def check_scene(check, section: dict | None, client_build: str | None = None) ->
         "meshPack": mesh_pack,
         **shaders,
         **particles,
+        **check_finishers(check, section.get("finishers")),
     }
 
 

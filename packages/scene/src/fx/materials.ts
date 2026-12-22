@@ -4,6 +4,7 @@
 // the material's Unity factors in gamma space as the rest of the scene.
 import * as THREE from 'three';
 import { CAMERA, rotate } from '../layout.ts';
+import { COMMON_FRAG, COMMON_TIME, COMMON_VERT, commonUniforms, type CommonDef } from '../render/commonfx.ts';
 import { num } from './curves.ts';
 import type { MaterialData } from './types.ts';
 
@@ -15,6 +16,9 @@ attribute vec4 iUv;    // sheet frame: offset, scale
 attribute vec4 iVel;   // velocity (Unity world), rotation about X (mesh, rad)
 uniform int uMode;     // 0 billboard, 1 stretched, 2 horizontal, 3 vertical, 4 mesh
 uniform int uAlign;    // mesh: 0 facing the view, else the world's axes
+uniform int uFrame;    // a finisher's system: 1 lies in uBasis (Unity's Local and World alignment), 2 along its velocity
+uniform mat3 uBasis;
+uniform vec3 uPivot;   // moves the shape before it turns, in its own sizes
 uniform float uMaxSize;
 uniform vec4 uTexST;
 uniform vec3 uCamRight; uniform vec3 uCamUp; uniform vec3 uCamFwd;
@@ -31,14 +35,33 @@ vec3 rotZXY(vec3 p, vec3 r) {
 // The largest size at the particle's depth: uMaxSize of the frame's height (Unity's max particle size).
 float most(float depth) { return uMaxSize * 2.0 * depth / projectionMatrix[1][1]; }
 float capped(float s, float depth) { return min(s, most(depth)); }
-void main() {
+void place() {
   vColor = iColor;
   vUv = (iUv.xy + uv * iUv.zw) * uTexST.xy + uTexST.zw;
   vec3 c = iPos.xyz;
+  bool along = uFrame == 2 && dot(iVel.xyz, iVel.xyz) > 1e-6;
+  if (uFrame == 1 || along) {
+    mat3 basis = uBasis;
+    if (along) {
+      vec3 z = normalize(iVel.xyz), y = cross(z, uCamFwd);
+      y = dot(y, y) > 1e-6 ? normalize(y) : uCamRight;
+      basis = mat3(cross(y, z), y, z);
+    }
+    vec3 size = uMode == 4 ? iSize.xyz : vec3(iSize.xy, 0.0);
+    if (uMode != 4) {
+      float far = max(-(viewMatrix * modelMatrix * vec4(c, 1.0)).z, 1e-3);
+      size *= min(1.0, most(far) / max(max(iSize.x, iSize.y), 1e-6));
+    }
+    vec3 m = basis * rotZXY((position + uPivot) * size, vec3(iVel.w, iSize.w, iPos.w));
+    gl_Position = projectionMatrix * viewMatrix * modelMatrix * vec4(c + m, 1.0);
+    WORLD(c + m)
+    return;
+  }
   if (uMode == 4) {
     vec3 m = rotZXY(position * vec3(iSize.x, iSize.y, iSize.z), vec3(iVel.w, iSize.w, iPos.w));
     if (uAlign == 0) m = m.x * uCamRight + m.y * uCamUp + m.z * uCamFwd;
     gl_Position = projectionMatrix * viewMatrix * modelMatrix * vec4(c + m, 1.0);
+    WORLD(c + m)
     return;
   }
   vec4 mv = viewMatrix * modelMatrix * vec4(c, 1.0);
@@ -47,8 +70,10 @@ void main() {
   if (uMode == 2) {
     vec2 r = rot2(q * iSize.xy * min(1.0, most(depth) / max(max(iSize.x, iSize.y), 1e-6)), -iPos.w);
     gl_Position = projectionMatrix * viewMatrix * modelMatrix * vec4(c + vec3(r.x, 0.0, -r.y), 1.0);
+    WORLD(c + vec3(r.x, 0.0, -r.y))
     return;
   }
+  vec3 mid = mv.xyz;
   if (uMode == 1) {
     vec3 vv = (viewMatrix * modelMatrix * vec4(iVel.xyz, 0.0)).xyz;
     vec2 d = length(vv.xy) > 1e-5 ? normalize(vv.xy) : vec2(0.0, 1.0);
@@ -60,10 +85,14 @@ void main() {
     vec3 up = (viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz;
     mv.xyz += vec3(r.x, 0.0, 0.0) + normalize(up) * r.y;
   } else {
-    mv.xy += rot2(q * vec2(capped(iSize.x, depth), capped(iSize.y, depth)), iPos.w);
+    mv.xy += rot2((q + uPivot.xy) * vec2(capped(iSize.x, depth), capped(iSize.y, depth)), iPos.w);
   }
   gl_Position = projectionMatrix * mv;
+  WORLD(c + (mv.xyz - mid) * mat3(viewMatrix * modelMatrix))
 }`;
+/** A plain particle needs no place of its corners in the world. */
+const PLAIN = '\n#define WORLD(p)\n';
+const CORNER = '\nvec3 corner;\n#define WORLD(p) corner = p;\n';
 
 const FRAG = /* glsl */ `
 uniform sampler2D uTex;
@@ -147,6 +176,41 @@ export interface ParticleLook {
   mode: number;
   align: number;
   maxSize: number;
+  /** A finisher's system: how it is turned (`uFrame`) and its pivot, in the sizes of its quad or mesh. */
+  frame?: number;
+  pivot?: readonly number[];
+}
+
+/** Unity's alignment of a finisher's quads and meshes: World and Local lie in a basis, Velocity along the flight. */
+export function frameOf(mode: number, align: number): number {
+  if (mode !== 0 && mode !== 4) return 0;
+  return align === 1 || align === 2 ? 1 : align === 4 ? 2 : 0;
+}
+
+function lookUniforms(look: ParticleLook): Record<string, THREE.IUniform> {
+  return {
+    uMode: { value: look.mode },
+    uAlign: { value: look.align },
+    uFrame: { value: look.frame ?? 0 },
+    uBasis: { value: new THREE.Matrix3() },
+    uPivot: { value: new THREE.Vector3(...(look.pivot ?? [0, 0, 0])) },
+    uMaxSize: { value: look.maxSize > 0 ? look.maxSize : 1000 },
+    uCamRight: { value: new THREE.Vector3(...AXES.right) },
+    uCamUp: { value: new THREE.Vector3(...AXES.up) },
+    uCamFwd: { value: new THREE.Vector3(...AXES.fwd) },
+  };
+}
+
+/** A system drawn with `FX/CommonFX` (`render/commonfx.ts`) by its pool material `def`. */
+export function commonParticles(mat: MaterialData, def: CommonDef, get: (id: string) => THREE.Texture | null, look: ParticleLook): THREE.ShaderMaterial {
+  const b = blendOf(mat);
+  return new THREE.ShaderMaterial({
+    vertexShader: `#define COMMON_TIME ${COMMON_TIME}\n${CORNER}${VERT}\n${COMMON_VERT}\nvoid main() { place(); common_(iUv.xy + uv * iUv.zw, iColor, corner); }`,
+    fragmentShader: `${COMMON_FRAG}\nvoid main() { gl_FragColor = common_(); }`,
+    uniforms: { ...commonUniforms(def, get), uTexST: { value: new THREE.Vector4(1, 1, 0, 0) }, ...lookUniforms(look) },
+    transparent: true, side: THREE.DoubleSide, depthWrite: false, depthTest: true,
+    blending: THREE.CustomBlending, blendSrc: b.src, blendDst: b.dst,
+  });
 }
 
 /** The material of one system: its texture (or none), colour, blending and how its particles are drawn. */
@@ -155,7 +219,7 @@ export function particleMaterial(mat: MaterialData | null, tex: THREE.Texture | 
   const st = mat?.texST ?? [1, 1, 0, 0];
   const b = blendOf(mat);
   const m = new THREE.ShaderMaterial({
-    vertexShader: VERT,
+    vertexShader: `${PLAIN}${VERT}\nvoid main() { place(); }`,
     fragmentShader: FRAG,
     uniforms: {
       uTex: { value: tex },
@@ -165,13 +229,8 @@ export function particleMaterial(mat: MaterialData | null, tex: THREE.Texture | 
       uVC: { value: mat?.vertexColor === false ? 0 : 1 },
       uLight: { value: lightOf(mat?.shader ?? '') },
       uBlend: { value: b.rule },
-      uMode: { value: look.mode },
-      uAlign: { value: look.align },
-      uMaxSize: { value: look.maxSize > 0 ? look.maxSize : 1000 },
       uTexST: { value: new THREE.Vector4(st[0] ?? 1, st[1] ?? 1, st[2] ?? 0, st[3] ?? 0) },
-      uCamRight: { value: new THREE.Vector3(...AXES.right) },
-      uCamUp: { value: new THREE.Vector3(...AXES.up) },
-      uCamFwd: { value: new THREE.Vector3(...AXES.fwd) },
+      ...lookUniforms(look),
     },
     transparent: true,
     side: THREE.DoubleSide,

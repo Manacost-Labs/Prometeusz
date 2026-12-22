@@ -178,6 +178,12 @@ export interface ReplayHeaderJson {
      */
     liveText?: boolean;
     /**
+     * Battlegrounds: our favorite finisher and the one that ended each combat, by turn (Hearthpulse, written since
+     * 2026-12-21); absent in an older file. Read `finishers` with `finishersOf`, which leaves broken entries out.
+     */
+    finisherId?: number | null;
+    finishers?: { turn: number; id: number }[] | null;
+    /**
      * Constructed: the events carry a face-up secret's `EXHAUSTED` and `SECRET_LOCKED` and a location's
      * `LOCATION_ACTION_COOLDOWN`, read from the changes (one an `E` line leaves out is 0), what a play or a use was aimed
      * at (`CnFrame.target`) and both players' `FATIGUE` (Hearthpulse, written since 2026-12-21). Absent in an older file,

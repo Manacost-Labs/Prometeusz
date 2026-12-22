@@ -283,6 +283,7 @@ keyword spells' FSM), frames of the video, or the design's starting value where 
 | ...its debris together, `Card_Play_Hero_EndGame_Lose_Impact` State 3 | 500 | video 880.233 (P4i: three frames after the portrait went) |
 | ...and the table stays while the debris fly | 1420 | video 879.733 -> 881.15, the turn at 881.167 (P4h; review P2g M1) |
 | A combat end with damage: on each survivor of the winner its stars, they fly to the winner's attack gem and burst there, the hero rises once the last burst has faded | survivors 65 apart, stars grown at 600, hover 350, burst 500 later; the hero rises 300 after the last burst, which shows at its gem while it is in its place (878.5 -> 878.75; `endRoundLead(n)` = 1750 + 65 per survivor past the first), without particles.json it does not wait (920 as before) | `Bacon_EndRound_BuffHeroAttack_Impact_Variable` (leave 1.9-2.14 s, burst 2.4 s); video 876.27-876.53 (one survivor's six stars, one after another), combat 1 18.58 -> 18.93 (hover); 878.1 -> 878.5 -> 879.75 is longer (not fitted) |
+| ...with the finisher the replay names and the pack has (docs/finishers.md): the hero stays, the effect starts when the stars are done, `endRoundLead(n)`; the damage after it, then the same as above | 1190-2810 | `SpellFinishAction.m_Delay` of the finisher's FSM (`damageAt` in the pack) |
 | ...of it the `CombatEnd` after the hero's own `Attack` step | 150 | our split of the 800 between the two steps |
 | Tavern <-> combat: the table turns over | 130 | video 804 -> 812, 26560 -> 26566 |
 | ...as a whole: the table after it with its objects swapped in at 17, the table before with its objects whole fading out over it until 134, linearly | 17, 117 | `VIDEO.boardSwap`, `boardFade` (P4n; QA P4l Q6): the recording's share of the next table 0.07 at +17, 0.19 +33, 0.48 +67, 0.77 +100, 0.96 +133 (13.4 s, 804 -> 813; back to the tavern 1202 -> 1210 the same slope); калибровка по видео. Until P4n the objects faded out over 65 ms before a swap at 65 and the bare table faded over 83 ms (P4d, P4e). The frames before the swap copied into a texture (`Crossfade.keep`, `view.ts`), and the last 50 ms of a step whose next step turns, or its still frame (the swap comes before the turn's first frame at x4); drawn once more into one only when no such frame was drawn; only while a step plays, and in a played `debug.seek` (the shots' pairs) |
@@ -598,6 +599,15 @@ itself (below). Not drawn: the crater.
   of the tavern) lasts to the wipe's end, `VIDEO.freezeWipe` 1 s (the turn cut it at +549); before more of the tavern the
   tail plays on in the next steps. The particles of `Root/Offscreen/ParticleFinalWipe` (`Particle Multiply`: they eat
   the frost ground in the target) are not drawn (`NOT_SEEN`): on the table they were dark blots over Bob's row.
+
+### Finishers
+
+A combat that a hero's strike ends plays the finisher the replay names for that turn: `src/fx/finishers.ts` and
+docs/finishers.md (which numbers, how the client picks the effect, what is left out). The effect is one of the particle
+effects, `finisher.<prefab>`, from a file of its own that only a replay with that finisher downloads. Emitters fly on
+the effect's clips (`EffectInstance`'s `motion`), clips also move the materials of its meshes (`NodeRig` with
+`materials`), and its materials are `FX/CommonFX` (`src/render/commonfx.ts`). Without the field, with an unknown number,
+an older pack or low quality the hero lunges as before.
 
 ### P4h: by the recording, not the data
 

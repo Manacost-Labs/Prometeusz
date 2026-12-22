@@ -3,7 +3,7 @@
 // The scene connects it in one place each: loading (`loadFx`), the view's graph and warm-up, the frame (`draw`).
 import * as THREE from 'three';
 import { sigilsOf, type BgReplay, type BgStep } from '@hearthpulse/hpr';
-import type { Timeline } from '../choreo.ts';
+import type { Strike, Timeline } from '../choreo.ts';
 import { fetchBuffer, fetchJson } from '../fetch.ts';
 import type { SceneState } from '../model.ts';
 import { goldenCard } from '../snapshot.ts';
@@ -13,10 +13,12 @@ import { emitterMesh, type EmitterMesh } from './emit.ts';
 import { fxEvents, fxTimes, impactOf, playingAt, type FxAt, type FxEvent, type FxSteps, type FxTimes } from './track.ts';
 import { withStars, type PoolMaterial } from './stars.ts';
 import { readParticles, type ParticlesDoc, type PoolMesh, type PoolTexture } from './types.ts';
-import { EffectDef, EffectInstance, ParticleWorld, type FxAssets, type Playing } from './world.ts';
+import { EffectDef, EffectInstance, ParticleWorld, type FxAssets, type MotionOf, type Playing } from './world.ts';
 import { NodeRig, withClipIds, type NodeEffectData, type NodeOp } from './nodes.ts';
 import { EffectMeshes, type MeshAssets, type PoolMatDef } from './meshes.ts';
 import { renderToTexture, surfaceColor } from './offscreen.ts';
+import { drawOrder, FINISHER, prepareFinisher, type Finishers } from './finishers.ts';
+import { COMMON_FX, commonTextures } from '../render/commonfx.ts';
 import type { Clip } from '../screens/clips.ts';
 
 export { fxEvents, fxTimes, playingAt, impactOf, NO_FX_TIMES } from './track.ts';
@@ -109,6 +111,8 @@ export interface FxStepSource {
   readonly replay: { readonly steps: readonly BgStep[] };
 }
 
+/** How long the finishers' files are waited for past the particles' (ms): within the scene's own wait for them all. */
+const FINISHERS_WAIT_MS = 600;
 /** How long the instance of an event is kept once no frame draws it (frames). */
 const KEEP_FRAMES = 120;
 
@@ -141,6 +145,11 @@ export class SceneFx {
     this.meshAssets = nodes?.assets ?? null;
     this.world.group.add(this.nodeGroup);
   }
+
+  /** The finishers loaded: the strike of each step that ends a combat with one (`fx/finishers.ts`). */
+  strikes: ReadonlyMap<number, Strike> = new Map();
+  /** The paths of a finisher's emitters, moved by its clips. */
+  motions: ReadonlyMap<string, MotionOf> = new Map();
 
   /** The effects' meshes, under the particles' group. */
   private readonly nodeGroup = new THREE.Group();
@@ -222,7 +231,7 @@ export class SceneFx {
     let e = this.instances.get(event);
     if (!e) {
       const def = this.defs.get(event.effect);
-      const inst = def ? new EffectInstance(def, { run: event.run, seed: event.seed, place: event.place, motion: event.motion, stopAt: event.stopAt }) : null;
+      const inst = def ? new EffectInstance(def, { run: event.run, seed: event.seed, place: event.place, motion: event.motion ?? this.motions.get(event.effect), stopAt: event.stopAt }) : null;
       this.instances.set(event, (e = { inst, used: this.frameNo }));
     }
     e.used = this.frameNo;
@@ -344,10 +353,28 @@ export async function loadFx(
   texture: (url: string, clamp: readonly [boolean, boolean]) => THREE.Texture,
   clipIndex: string | null = null,
   battlegrounds = false,
+  finisherLoad: Promise<Finishers | null> | null = null,
 ): Promise<SceneFx | null> {
-  const doc = await docLoad;
-  if (!doc || !pools) return null;
-  const keys = [...want].filter((k) => k in doc.effects);
+  const read = await docLoad;
+  if (!read || !pools) return null;
+  // The finishers' files come beside the particles; late or broken, the heroes lunge as ever.
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const finishers = finisherLoad && await Promise.race([
+    finisherLoad.catch(() => null), new Promise<null>((r) => { timer = setTimeout(() => { r(null); }, FINISHERS_WAIT_MS); }),
+  ]);
+  clearTimeout(timer);
+  const motions = new Map<string, MotionOf>();
+  const inline = new Map<string, Clip>();
+  const added: Record<string, ParticlesDoc['effects'][string]> = {};
+  for (const d of finishers?.docs ?? []) {
+    const { effect, motion } = prepareFinisher(d);
+    added[FINISHER + d.name] = effect;
+    if (motion) motions.set(FINISHER + d.name, motion);
+    for (const [id, c] of d.clips) inline.set(id, c);
+    pools = { textures: [...pools.textures, ...d.textures], meshes: [...pools.meshes, ...d.meshes], materials: [...pools.materials, ...d.materials] };
+  }
+  const doc: ParticlesDoc = { ...read, effects: { ...read.effects, ...added } };
+  const keys = [...[...want].filter((k) => k in read.effects), ...Object.keys(added)];
   const meshIds = new Set<string>();
   for (const k of keys) {
     for (const s of (doc.effects[k] as ParticlesDoc['effects'][string]).systems) {
@@ -384,10 +411,13 @@ export async function loadFx(
     const data = withStars(doc.effects[k] as ParticlesDoc['effects'][string], materials);
     const def = new EffectDef(k, data, (id) => loaded.get(id)?.emitter ?? null, battlegrounds);
     defs.set(k, def);
-    def.data.materials.forEach((m) => { if (m?.tex) assets.texture(m.tex); });
+    if (k in added) def.order = drawOrder(data, materials).systems;
+    def.data.materials.forEach((m) => { for (const id of m?.common ? commonTextures(m.common) : m?.tex ? [m.tex] : []) assets.texture(id); });
   }
-  const nodes = await loadNodes(doc, keys, pools, base, meshes, loaded, texture, clipIndex, battlegrounds);
+  const nodes = await loadNodes(doc, keys, pools, base, meshes, loaded, texture, clipIndex, battlegrounds, inline);
   const fx = new SceneFx(defs, assets, nodes);
+  if (finishers) fx.strikes = finishers.strikes;
+  fx.motions = motions;
   fx.release = () => {
     for (const m of loaded.values()) m.geo.dispose();
     for (const g of nodes.geometries) g.dispose();
@@ -436,11 +466,13 @@ async function loadNodes(
   particleMeshes: ReadonlyMap<string, { geo: THREE.BufferGeometry }>, texture: (url: string, clamp: readonly [boolean, boolean]) => THREE.Texture,
   clipIndex: string | null,
   battlegrounds: boolean,
+  inline: ReadonlyMap<string, Clip>,
 ): Promise<{ rigs: Map<string, NodeRig>; assets: MeshAssets; geometries: THREE.BufferGeometry[] }> {
-  const datas = keys.filter((k) => MESH_EFFECTS.has(k)).map((k) => [k, doc.effects[k] as NodeEffectData] as const)
+  const datas = keys.filter((k) => MESH_EFFECTS.has(k) || k.startsWith(FINISHER)).map((k) => [k, doc.effects[k] as NodeEffectData] as const)
     .filter(([, d]) => (d.nodes?.length ?? 0) > 0);
-  const clips = new Map<string, Clip>();
-  const wanted = new Set(datas.flatMap(([, d]) => withClipIds((d.ops ?? []) as readonly NodeOp[], d).map((o) => o.clip).filter((c): c is string => typeof c === 'string')));
+  // A finisher's file carries its own clips.
+  const clips = new Map<string, Clip>(inline);
+  const wanted = new Set(datas.flatMap(([, d]) => withClipIds((d.ops ?? []) as readonly NodeOp[], d).map((o) => o.clip).filter((c): c is string => typeof c === 'string' && !inline.has(c))));
   if (wanted.size > 0 && clipIndex) {
     try {
       const index = await fetchJson<unknown>(clipIndex);
@@ -478,6 +510,13 @@ async function loadNodes(
     const nodes = (d.nodes ?? []).filter((n) => (battlegrounds || !n.path.endsWith('/EndGame_CraterPlayer'))
       && (rtt !== null || !RENDERED.some((r) => r.test(n.path)))
       && !still.some((s) => n.path === s || n.path.startsWith(`${s}/`)));
+    if (k.startsWith(FINISHER)) {
+      // The copy of a hero some prefabs carry (`TokenRoot`) is the artist's stand-in: never shown.
+      const rig = new NodeRig({ ...d, nodes: nodes.filter((n) => !n.path.includes('/TokenRoot/')) }, clips, ops, true);
+      rig.order = drawOrder({ ...d, nodes: rig.nodes }, new Map((pools.materials as unknown as readonly PoolMatDef[]).map((m) => [m.id, m] as const))).nodes;
+      rigs.set(k, rig);
+      continue;
+    }
     if (nodes.length > 0) {
       if (k === 'triple.merge') {
         // The root's authored CenterPoint is in world space. The timeline already moves the effect with the card.
@@ -521,8 +560,9 @@ async function loadNodes(
   for (const rig of rigs.values()) {
     for (const n of rig.nodes) {
       for (const id of n.mats) {
-        for (const ref of Object.values((id ? mats.get(id)?.tex : undefined) ?? {})) {
-          const s = ref ? assets.slot(ref.tex) : null;
+        const mat = id ? mats.get(id) : undefined;
+        for (const tex of mat?.shader === COMMON_FX ? commonTextures(mat) : Object.values(mat?.tex ?? {}).map((ref) => ref?.tex)) {
+          const s = tex ? assets.slot(tex) : null;
           if (s) texture(s.url, s.clamp);
         }
       }

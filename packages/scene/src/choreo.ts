@@ -40,6 +40,18 @@ export interface Track {
   lane: Lane;
 }
 
+/** The finisher a hero ends a combat with instead of its own lunge (`fx/finishers.ts`, docs/finishers.md). */
+export interface Strike {
+  /** Its effect among the loaded ones. */
+  readonly effect: string;
+  /** Its root's own turn about Y in the prefab, degrees. */
+  readonly yaw: number;
+  /** From its start to the damage, ms. */
+  readonly damageAt: number;
+  /** The usual sparks show on the hero it hits. */
+  readonly impact: boolean;
+}
+
 /** What a Constructed play was aimed at (`constructed/aim.ts`): our marks shown from `start` to `end` of its step. */
 export interface Aim {
   marks: readonly Mark[];
@@ -59,6 +71,8 @@ export interface Timeline {
   duration: number;
   /** Splats, breaking shields and the hero's way back still running at the end, timed from it, for the next step. */
   carry: readonly Track[];
+  /** The finisher of a combat end and when it starts, ms. */
+  strike?: Strike & { readonly start: number };
   /** A targeted Constructed play's arrow and ring, drawn while the step plays. */
   aim?: Aim | undefined;
 }
@@ -71,6 +85,8 @@ export interface StepContext {
   before?: BgStep | undefined;
   /** The end of round's stars are drawn (a pack with particles): a combat end waits for them; else 920 ms as before. */
   stars?: boolean | undefined;
+  /** The finisher this combat ends with; without one the hero lunges as ever. */
+  strike?: Strike | undefined;
   /** The normal card of a golden one (the pack's cards.json); null when it does not say. */
   normalOf?: ((golden: string) => string | null) | undefined;
   /** The step after this one turns the table (its snapshot's board differs): a freeze's wipe plays out before it. */
@@ -192,6 +208,8 @@ interface Times {
   lead: number;
   /** A combat end knocked a hero out: the table stays while its debris fly (`VIDEO.heroKnockedOut`). */
   knocked: boolean;
+  /** The finisher the combat ends with, once it is timed. */
+  strike?: Strike & { readonly start: number };
 }
 
 function center(o: Obj): Vec3 {
@@ -603,7 +621,7 @@ function choreoTavern(b: Builder, step: BgStep, kind: StepKind, t: Times, visibl
   }
 }
 
-function choreoCombat(b: Builder, step: BgStep, kind: StepKind, t: Times, heroHitBefore: boolean, stars: boolean): void {
+function choreoCombat(b: Builder, step: BgStep, kind: StepKind, t: Times, heroHitBefore: boolean, stars: boolean, strike?: Strike): void {
   const { frame } = step;
   const actor = keyOf(frame.actor?.id);
   const target = keyOf(frame.target?.id);
@@ -658,10 +676,18 @@ function choreoCombat(b: Builder, step: BgStep, kind: StepKind, t: Times, heroHi
         const [hitter, hit] = won ? [ours.key, theirs.key] : [theirs.key, ours.key];
         // The winner's survivors' stars fly to its hero first (K3b, fx lane): the hero rises after them.
         const lead = stars ? endRoundLead(roundSurvivors(b.prev, won).length) : 0;
-        const from = b.tracks.length;
-        const impact = attack(b, hitter, hit, true) + lead;
-        for (let k = from; k < b.tracks.length; k++) (b.tracks[k] as Track).start += lead;
-        t.lead = lead;
+        let impact: number;
+        if (strike) {
+          // A finisher: the hero stays in its place and the effect flies from it.
+          impact = lead + strike.damageAt;
+          t.lead = impact - PART.heroImpact;
+          t.strike = { ...strike, start: lead };
+        } else {
+          const from = b.tracks.length;
+          impact = attack(b, hitter, hit, true) + lead;
+          for (let k = from; k < b.tracks.length; k++) (b.tracks[k] as Track).start += lead;
+          t.lead = lead;
+        }
         heroGem(b, hitter, won ? b.prev.tier : tierOf(b, theirs.cardId), amount, stars ? lead - VIDEO.burstFade : 0, impact + CLIENT.heroMoveBack);
         splat(b, hit, impact + VIDEO.heroSplat, amount);
         t.impact = impact;
@@ -831,7 +857,7 @@ export function choreograph(prev: SceneState, step: BgStep, next: SceneState, ct
   const actorKey = keyOf(step.frame.actor?.id);
   const heroAttack = kind === 'Attack' && actorKey !== null && b.start(actorKey)?.kind === 'hero';
   if (kind === 'Attack' || (kind === 'CombatEnd' && !heroHitBefore)) fadeCarried(b);
-  if (step.frame.phase === 'Combat' || kind === 'CombatStart' || kind === 'CombatEnd') choreoCombat(b, step, kind, times, heroHitBefore, ctx.stars !== false);
+  if (step.frame.phase === 'Combat' || kind === 'CombatStart' || kind === 'CombatEnd') choreoCombat(b, step, kind, times, heroHitBefore, ctx.stars !== false, ctx.strike);
   else choreoTavern(b, step, kind, times, ctx.visible);
   // The hero choice, the offered cards, the end screen and the combat table's corners (screens/).
   choreoScreens(b, step);
@@ -946,7 +972,7 @@ export function choreograph(prev: SceneState, step: BgStep, next: SceneState, ct
 
   // A step that only does its own action lasts exactly its table time (AC10).
   const { tracks, duration, carry } = settle(b, own);
-  return { kind, prev, next, tracks, impact: times.impact, duration, carry };
+  return { kind, prev, next, tracks, impact: times.impact, duration, carry, ...(times.strike && { strike: times.strike }) };
 }
 
 /**

@@ -2,6 +2,8 @@
 // the fields the runtime reads are typed; everything is checked by `readParticles` before use. A non-finite float is
 // written as the string "Infinity", "-Infinity" or "NaN" (a stepped curve key, a material value).
 
+import type { CommonDef } from '../render/commonfx.ts';
+
 /** A number of the file: a non-finite one is a string. */
 export type FileNum = number | string;
 
@@ -185,8 +187,12 @@ export interface RenderData {
   readonly velocityScale: number;
   readonly fudge: number;
   readonly order: number;
-  /** 0 view, 1 world, 2 local. */
+  /** Its sorting layer (a finisher's; 0 else). */
+  readonly layer?: number;
+  /** 0 view, 1 world, 2 local, 4 velocity (the last three drawn so for a finisher only). */
   readonly align: number;
+  /** Moves the quad or mesh off its particle, in its own sizes (drawn for a finisher only). */
+  readonly pivot?: readonly number[];
   readonly minSize: number;
   readonly maxSize: number;
   readonly mesh?: string | null;
@@ -254,6 +260,8 @@ export interface MaterialData {
   readonly zWrite: boolean | null;
   readonly zTest: number | null;
   readonly vertexColor: boolean;
+  /** Its pool material, for a system drawn with `FX/CommonFX` as the client does (a finisher's; `render/commonfx.ts`). */
+  readonly common?: CommonDef;
 }
 
 /** An action of the effect's FSM on a node, timed from the effect's start (the ones the scene reads). */

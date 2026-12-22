@@ -3,6 +3,7 @@
 // debris) takes the card's art.
 import * as THREE from 'three';
 import { makeMaterial, setMainTexture, type MatDef, type SceneMaterial, type TexRef } from '../render/materials.ts';
+import { COMMON_CURVES, COMMON_FRAG, COMMON_FX, COMMON_TIME, COMMON_VERT, commonUniforms } from '../render/commonfx.ts';
 import { CLIP_FLOATS, type NodeRig } from './nodes.ts';
 import { Offscreen, surfaceShare } from './offscreen.ts';
 import type { Place } from './world.ts';
@@ -17,6 +18,7 @@ export interface PoolMatDef {
   readonly tex: Readonly<Record<string, { readonly tex: string; readonly scale?: readonly number[]; readonly offset?: readonly number[] } | undefined>>;
   readonly floats: Readonly<Record<string, number>>;
   readonly colors: Readonly<Record<string, readonly number[]>>;
+  readonly keywords?: readonly string[];
 }
 
 /** What a mesh of an effect needs from the scene: geometry and textures of the pool, the card's art. */
@@ -32,6 +34,8 @@ export interface MeshAssets {
 const PORTRAIT = /portrait_template/i;
 /** Over the table and its cards, under the particles (3 500 000). */
 const ORDER = 3_400_000;
+/** A finisher's meshes lie among its particles (`NodeRig.order`). */
+const ORDER_AMONG = 3_500_000;
 
 /**
  * The share of an effect's point light its lit meshes get (URP's 1 / d^2 at the knocked-out hero's `Point light`, 1.25
@@ -59,6 +63,10 @@ export class EffectMeshes {
    * any other has its `uFade` set by its clip's `_Intensity` as a share of the first key.
    */
   private readonly nodeMats: SceneMaterial[][];
+  /** The uniforms a finisher's clips move: the row of the rig's `materialValues`, the component, the material's own value. */
+  private readonly moved: { row: number; u: THREE.IUniform; comp: number; own: number }[] = [];
+  /** The clocks of its `FX/CommonFX` materials. */
+  private readonly clocks: { value: number }[] = [];
   private readonly local = new THREE.Matrix4();
   private readonly offset = new Float64Array(3);
   private art: THREE.Texture | null = null;
@@ -91,7 +99,9 @@ export class EffectMeshes {
       if (!geo) return null;
       const mats = n.mats.map((id, index) => {
         const def = id ? assets.material(id) : undefined;
-        const m = makeMaterial(def ? matDef(def, assets) : BLANK, (ref) => assets.texture(ref));
+        const m = def?.shader === COMMON_FX ? commonMesh(def, assets) : makeMaterial(def ? matDef(def, assets) : BLANK, (ref) => assets.texture(ref));
+        if (m.uniforms.cTime) this.clocks.push(m.uniforms.cTime as { value: number });
+        this.follow(n.t, m);
         const tint = rig.initialTint(n.path, index);
         if (tint && m.uniforms.tint?.value instanceof THREE.Vector4) m.uniforms.tint.value.fromArray(tint);
         this.mats.push(m);
@@ -101,7 +111,7 @@ export class EffectMeshes {
       });
       const mesh = new THREE.Mesh(geo, mats.length === 1 ? mats[0] : mats);
       mesh.matrixAutoUpdate = false;
-      mesh.renderOrder = ORDER + k;
+      mesh.renderOrder = rig.order ? ORDER_AMONG + (rig.order[k] ?? 0) : ORDER + k;
       mesh.name = n.path;
       mesh.visible = false;
       if (offscreen(n.path) && this.off) this.off.group.add(mesh);
@@ -111,12 +121,30 @@ export class EffectMeshes {
     });
   }
 
+  /** Finds the uniforms of `m`, on the node of transform `t`, that the clips move. */
+  private follow(t: number, m: SceneMaterial): void {
+    this.rig.materialCurves.forEach((c, row) => {
+      const u = c.t === t ? m.uniforms[(m.userData.def.shader === COMMON_FX ? COMMON_CURVES : CURVES)[c.prop] ?? ''] : undefined;
+      if (!u) return;
+      const v: unknown = u.value;
+      if (v instanceof THREE.Vector4) this.moved.push({ row, u, comp: c.comp, own: v.getComponent(c.comp) });
+      else if (typeof v === 'number') this.moved.push({ row, u, comp: -1, own: v });
+    });
+  }
+
   /**
    * Poses the meshes at `t` s of the effect at `place`; `portrait` is the art of the card it plays on, `seed` the
    * event's (a spinning coin's random start).
    */
   frame(t: number, place: Place, portrait: THREE.Texture | null, seed = 0, motion?: Motion): void {
     this.rig.pose(t, this.world, this.drawn, this.level, this.floats, seed);
+    for (const c of this.clocks) c.value = t;
+    for (const m of this.moved) {
+      const set = this.rig.materialValues[m.row] ?? Number.NaN;
+      const v = Number.isNaN(set) ? m.own : set;
+      if (m.comp < 0) m.u.value = v;
+      else (m.u.value as THREE.Vector4).setComponent(m.comp, v);
+    }
     const f = (place.fit ?? 1) * place.scale;
     if (!motion?.(t, this.offset)) this.offset.fill(0);
     toWorld.makeTranslation(place.at[0] + (this.offset[0] ?? 0), place.at[1] + (this.offset[1] ?? 0), place.at[2] + (this.offset[2] ?? 0))
@@ -189,6 +217,36 @@ export function clipFloats(m: SceneMaterial, floats: Float32Array, k: number, le
     (m.uniforms[name] as { value: number }).value = Number.isNaN(v) ? (m.userData.def.floats[attr] ?? 0) : v;
   }
   (m.uniforms.uFade as { value: number }).value = own?._Intensity ? 1 : level;
+}
+
+/** Material properties the clips of a finisher move on the other shaders -> the uniform (`render/materials.ts`). */
+const CURVES: Readonly<Record<string, string>> = { _Color: 'tint', _TintColor: 'tint2', _MainTex_ST: 'st0' };
+
+/** Unity's `BlendMode` numbers `FX/CommonFX` takes its factors from. */
+const FACTORS: Readonly<Record<number, THREE.BlendingSrcFactor>> = {
+  0: THREE.ZeroFactor, 1: THREE.OneFactor, 2: THREE.DstColorFactor, 3: THREE.SrcColorFactor, 4: THREE.OneMinusDstColorFactor,
+  5: THREE.SrcAlphaFactor, 6: THREE.OneMinusSrcColorFactor, 7: THREE.DstAlphaFactor, 8: THREE.OneMinusDstAlphaFactor, 10: THREE.OneMinusSrcAlphaFactor,
+};
+
+/** A mesh drawn with `FX/CommonFX`. */
+function commonMesh(def: PoolMatDef, assets: MeshAssets): SceneMaterial {
+  const get = (id: string): THREE.Texture | null => {
+    const s = assets.slot(id);
+    return s ? assets.texture({ ...s, scale: [1, 1], offset: [0, 0] }) : null;
+  };
+  const m = new THREE.ShaderMaterial({
+    vertexShader: `#define COMMON_TIME ${COMMON_TIME}\nattribute vec4 color4;\n${COMMON_VERT}
+      void main() { common_(uv, color4, (modelMatrix * vec4(position, 1.0)).xyz); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+    fragmentShader: `${COMMON_FRAG}\nuniform float uFade;\nvoid main() { gl_FragColor = common_() * uFade; }`,
+    uniforms: { ...commonUniforms(def, get), uFade: { value: 1 } },
+    transparent: true, side: THREE.DoubleSide, depthWrite: false,
+    // The page never shows through the canvas (`render/materials.ts`).
+    blending: THREE.CustomBlending, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor,
+    blendSrc: FACTORS[def.floats._SrcBlendOutline ?? 1] ?? THREE.OneFactor,
+    blendDst: (FACTORS[def.floats._DstBlendOutline ?? 10] ?? THREE.OneMinusSrcAlphaFactor) as THREE.BlendingDstFactor,
+  }) as SceneMaterial;
+  m.userData = { def: { name: def.name ?? def.id, shader: def.shader, queue: def.queue ?? -1, tex: {}, floats: def.floats, colors: def.colors }, family: 'premultiplied', queue: 3000 };
+  return m;
 }
 
 const BLANK: MatDef = { name: 'blank', shader: 'Hero/Unlit/Unlit_Texture', queue: -1, tex: {}, floats: {}, colors: {} };

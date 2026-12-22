@@ -541,6 +541,10 @@ def build_scene(client, root: Path, cache: Path, jobs: int = 4, spec_file: Path 
     remove_unlisted(root / "scene" / "tex", {Path(t["file"]).name for t in scene["textures"] if "file" in t})
     remove_unlisted(root / "scene", {"scene.json", "layout.json", "clips.json", "fsm.json", "particles.json",
                                      "portraits.json", "shaders.json", Path(section["meshPack"]["file"]).name})
+    if spec.get("finishers"):
+        from hp_assets.scene.finishers import build_finishers  # it builds on this module
+
+        section["finishers"] = build_finishers(client, unity, index, root, spec, log, guard)
     section["counts"] = {
         "nodes": sum(len(i["nodes"]) for group in (boards, actors, spells) for i in group.values()),
         "meshes": len(scene["meshes"]),

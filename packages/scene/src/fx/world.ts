@@ -8,7 +8,8 @@ import {
   births, prepareSystem, spawnTimes, startState, STEP, timingOf, type Births, type EmitterMesh, type Motion, type Sys,
   type Timing, type Vec3,
 } from './emit.ts';
-import { particleMaterial } from './materials.ts';
+import { rotate } from '../layout.ts';
+import { commonParticles, frameOf, particleMaterial, type ParticleLook } from './materials.ts';
 import { advance, cache, ROW, sample, type Cache } from './simulate.ts';
 import type { CurveData, EffectData, MaterialData, OpData, SystemData } from './types.ts';
 
@@ -152,6 +153,8 @@ export class EffectDef {
   readonly drawn: readonly boolean[];
   /** Systems that are only born of other particles (sub-emitters). */
   readonly subOnly: readonly boolean[];
+  /** Where each system is drawn among the effect's meshes (`fx/index.ts` `drawOrder`), null by the systems' own order. */
+  order: readonly number[] | null = null;
 
   constructor(key: string, source: EffectData, mesh: (id: string) => EmitterMesh | null, battlegrounds = false) {
     this.key = key;
@@ -242,6 +245,7 @@ export interface Part {
 
 const tmp3 = new Float64Array(3);
 const tmp3b = new Float64Array(3);
+const UNIT = [[1, 0, 0], [0, 1, 0], [0, 0, 1]] as const;
 
 /** One play of an effect: the births of every system of its run, sub-emitters worked out from their parents. */
 export class EffectInstance {
@@ -405,6 +409,19 @@ export class EffectInstance {
     out[2] = (-x * this.sin + z * this.cos) * f;
   }
 
+  /** The axes a system turned by `q` in the effect has in the world (Unity's Local alignment); null: the world's own. */
+  basis(q: readonly number[] | null, out: THREE.Matrix3): void {
+    if (!q) { out.identity(); return; }
+    const turn = [q[0] ?? 0, q[1] ?? 0, q[2] ?? 0, q[3] ?? 1] as const;
+    const f = 1 / (this.fit || 1);
+    const e = out.elements;
+    UNIT.forEach((axis, k) => {
+      const v = rotate(turn, axis);
+      this.dirToWorld(v[0], v[1], v[2], tmp3);
+      for (let i = 0; i < 3; i++) e[k * 3 + i] = (tmp3[i] as number) * f;
+    });
+  }
+
   /** The place's scale times the prefab root's: what the systems scale by. */
   get scale(): number {
     return this.place.scale * (this.def.data.transforms[0]?.s[0] ?? 1);
@@ -470,6 +487,13 @@ export interface Playing {
 }
 
 const QUAD = new THREE.PlaneGeometry(1, 1);
+
+/** A mesh particle's pivot is a share of the mesh's own size. */
+function inBounds(pivot: readonly number[], mesh: THREE.BufferGeometry): number[] {
+  if (!mesh.boundingBox) mesh.computeBoundingBox();
+  const size = (mesh.boundingBox as THREE.Box3).getSize(new THREE.Vector3());
+  return [(pivot[0] ?? 0) * size.x, (pivot[1] ?? 0) * size.y, (pivot[2] ?? 0) * size.z];
+}
 const ATTRS = ['iPos', 'iSize', 'iColor', 'iUv', 'iVel'] as const;
 /** Draw order of particles: over the table and its cards (queue 3000 and below), under splats, numbers and the hand. */
 const ORDER = 3_500_000;
@@ -534,12 +558,17 @@ export class ParticleWorld {
         shape = g;
       }
       const tex = mat?.tex ? this.assets.texture(mat.tex) : null;
-      const material = particleMaterial(mat, tex, { mode: r.mode, align: r.align, maxSize: r.maxSize });
+      const look: ParticleLook = { mode: r.mode, align: r.align, maxSize: r.maxSize };
+      if (def.order) {
+        look.frame = frameOf(r.mode, r.align);
+        if (r.pivot && r.mode !== 1) look.pivot = r.mode === 4 ? inBounds(r.pivot, shape) : r.pivot;
+      }
+      const material = mat?.common ? commonParticles(mat, mat.common, (id) => this.assets.texture(id), look) : particleMaterial(mat, tex, look);
       const geo = new THREE.InstancedBufferGeometry();
       const mesh = new THREE.Mesh(geo, material);
       mesh.frustumCulled = false;
       mesh.matrixAutoUpdate = false;
-      mesh.renderOrder = (OVER_DIM.has(def.key) ? ORDER_OVER_DIM : OVER_HAND.has(def.key) ? ORDER_OVER_HAND : ORDER) + r.order * 100 + si - r.fudge * 0.01;
+      mesh.renderOrder = (OVER_DIM.has(def.key) ? ORDER_OVER_DIM : OVER_HAND.has(def.key) ? ORDER_OVER_HAND : ORDER) + (def.order ? def.order[si] ?? 0 : r.order * 100 + si - r.fudge * 0.01);
       mesh.name = `${def.key}#${String(si)}`;
       mesh.visible = false;
       this.group.add(mesh);
@@ -629,6 +658,10 @@ export class ParticleWorld {
         const sys = part.sys;
         const data = sys.data;
         const r = data.render;
+        const uniforms = (b.mesh.material as THREE.ShaderMaterial).uniforms;
+        if (uniforms.cTime) uniforms.cTime.value = t;
+        const turned = ((uniforms.uFrame?.value ?? 0) as number) !== 0;
+        if (turned) inst.basis(r.align === 2 ? part.tm.xf.q : null, uniforms.uBasis?.value as THREE.Matrix3);
         const seed = inst.seedFor(sys);
         // A local-space emitter that moves carries its live particles with it.
         const carried = part.motion && !sys.world ? part.motion(t, mo) : false;
@@ -668,7 +701,7 @@ export class ParticleWorld {
           else if (r.mode === 4) len = sz;
           const o = k * 4;
           b.pos[o] = w[0] as number; b.pos[o + 1] = w[1] as number; b.pos[o + 2] = w[2] as number; b.pos[o + 3] = s.rot;
-          b.size[o] = sx; b.size[o + 1] = sy; b.size[o + 2] = len; b.size[o + 3] = (pb.rot[i * 3 + 1] as number) + (inst.place.yaw * Math.PI) / 180;
+          b.size[o] = sx; b.size[o + 1] = sy; b.size[o + 2] = len; b.size[o + 3] = (pb.rot[i * 3 + 1] as number) + (turned ? 0 : (inst.place.yaw * Math.PI) / 180);
           b.color[o] = col[0]; b.color[o + 1] = col[1]; b.color[o + 2] = col[2]; b.color[o + 3] = col[3];
           b.vel[o] = tmp3[0] as number; b.vel[o + 1] = tmp3[1] as number; b.vel[o + 2] = tmp3[2] as number; b.vel[o + 3] = pb.rot[i * 3] as number;
           const uv = data.uv;

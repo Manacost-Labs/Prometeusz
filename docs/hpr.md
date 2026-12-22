@@ -67,6 +67,10 @@ Also typed, for the end screen (Hearthpulse, since 2026-12-21): `arena`, an Aren
 app's import), and `partnerHeroCardId`, the Duos partner's hero (a card id). A value of another form is left out, not the
 file.
 
+Battlegrounds finishers (Hearthpulse since 2026-12-21): `finisherId`, our own favorite, and `finishers`, `{turn, id}` for
+each combat a hero's strike ended, ours or the opponent's. `finishersOf(replay)` gives them as turn -> id, leaves broken
+entries out and is empty for an older file; `finisherId` never stands in for a missing entry (`docs/finishers.md`).
+
 ## Constructed (P4r)
 
 ```ts
