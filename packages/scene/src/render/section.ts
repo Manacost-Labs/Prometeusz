@@ -9,6 +9,7 @@ import { inPack } from '../pack.ts';
 import { meshGeometry } from './buffers.ts';
 import type { MatDef, TexRef } from './materials.ts';
 import { ARMOR_CLOSED, cornerPaths, screenKit } from '../screens/kit.ts';
+import { detailRecipes } from './details.ts';
 import { stdRecipes } from '../constructed/recipes.ts';
 
 interface SecTransform { path: string; parent: number; p: number[]; r: number[]; s: number[] }
@@ -291,7 +292,7 @@ function framed(actor: SecInstance, frame: SecInstance | undefined, loaded: Load
 }
 
 const SPELLS: { name: TemplateName; key: string; skip?: string[]; only?: string[] }[] = [
-  // Toreth's shield, the death shards and the scrolling gleam are effects this scene does not draw (as P2b's smoke).
+  // Toreth's shield is not drawn; the death shards and the scrolling gleam are parts of the change (`tauntFx`).
   { name: 'taunt', key: 'taunt', skip: ['Death', 'Gleam'] },
   { name: 'tauntGolden', key: 'taunt.premium', skip: ['Death', 'Gleam'] },
   { name: 'shield', key: 'divine.shield', skip: ['Toreth', 'Cracks'] },
@@ -304,7 +305,7 @@ const SPELLS: { name: TemplateName; key: string; skip?: string[]; only?: string[
   { name: 'frozen', key: 'frozen' },
   { name: 'deathrattle', key: 'deathrattle' },
   // P2l's statuses: the immune bubble and its comets, the silence's rings, the dormant glass (its gleams, cracks and
-  // shatter are its birth and death), the frozen hero's shell and frost.
+  // glow are its birth and death: `dormantFx`), the frozen hero's shell and frost.
   { name: 'immune', key: 'std.immune' },
   { name: 'silence', key: 'std.silence' },
   { name: 'dormant', key: 'std.dormant', skip: ['Gleam', 'Cracks', 'MinionGlow', 'fx_shatter'] },
@@ -334,7 +335,7 @@ function spellTemplate(spec: (typeof SPELLS)[number], spell: SecInstance, fsm: F
   // Spells whose FSM shows their model without a birth tween (poison, venom, windfury, frozen, deathrattle):
   // every renderer of the spell is its idle look.
   if (list.length === 0) list = parts(spell, loaded, { ...opts, show: new Set(spell.nodes.map((n) => name(n.path))) });
-  return { parts: list, anchors: {} };
+  return { parts: list, anchors: {}, rig: { transforms: spell.transforms, poses: pose.poses } };
 }
 
 /**
@@ -455,7 +456,7 @@ const RECIPES: Record<Exclude<TemplateName, 'screens'>, (s: SecScene, loaded: Lo
     if (!a) return null;
     const list = parts(a, l, { keepRoot: true, poses: ARMOR_CLOSED, all: true, only: ['Armor_L_mesh', 'Armor_R_mesh'] });
     const text = hierarchy(a, true, ARMOR_CLOSED)[a.transforms.findIndex((t) => t.path.endsWith('/Armor/ArmorText'))];
-    return list.length > 0 ? { parts: list, anchors: text ? { ArmorText: text } : {} } : null;
+    return list.length > 0 ? { parts: list, anchors: text ? { ArmorText: text } : {}, rig: { transforms: a.transforms, poses: ARMOR_CLOSED } } : null;
   },
   trinket: (s, l) => {
     const banner = s.actors['hero.choice.banner'];
@@ -478,6 +479,8 @@ const RECIPES: Record<Exclude<TemplateName, 'screens'>, (s: SecScene, loaded: Lo
     // Without a portrait slot, let the actor use its flat card fallback instead of a lone shadow.
     return list.some(p => p.portrait !== null && p.mats[p.portrait]) ? { parts: list, anchors: {} } : null;
   },
+  // What a look shows only as it changes, and the badges the code switches on.
+  ...detailRecipes(parts),
   // The standard game (P4t): only a Constructed replay of a pack with P2l's table asks for these.
   ...stdRecipes({ parts, anchors, hierarchy, spellPose, uberLabel }),
 };

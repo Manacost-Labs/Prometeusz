@@ -689,7 +689,7 @@ describe('the hero on the table: its armor shield and attack gem, the health gem
   });
 
   it('the hero needs its frames, shield and attack gem among its templates', () => {
-    expect(templatesOf(all('hero')[0] as Obj)).toEqual(['hero', 'hero:epic', 'hero:legendary', 'armor', 'heroAttack']);
+    expect(templatesOf(all('hero')[0] as Obj)).toEqual(['hero', 'hero:epic', 'hero:legendary', 'armor', 'armorFx', 'heroAttack']);
   });
 });
 

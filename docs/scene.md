@@ -338,6 +338,7 @@ card is gone, as in the game. A combat end right after the hero's own `Attack` s
 | `src/render/kit.ts` | picks the source; until the section exists, the R3D scene export (`scene.json`, `mesh/*.bin`, `tex/*.png`) and the pack's `models` (glTF binaries mirrored back to Unity space) |
 | `src/render/materials.ts` | the client's shader families in three.js (port of `research-3d/render/view.js`, formulas from the DXBC; families not disassembled are marked "допущение") |
 | `src/render/actors.ts` | minion (normal/golden, gems, taunt, divine shield, reborn, poisonous, venomous, windfury, stealth, deathrattle, damage splat, summon glow, the health gem's jump), hero (its armor shield `Hero_Armor` closed as `ArmorShield` ends, template `armor`; its attack gem `AttackObject` while it has attack, template `heroAttack`: the winner's tier from a combat end's start, the damage from the stars' burst, recording 18.4 -> 19.0 s and 877.6 -> 878.5 s; the attacking hero's damage in its own Attack step; its number green), Bob with the tier badge, hero power, tavern buttons, Bob's tavern spell token (its tier flag, its ice), leaderboard tile, trinket medallion; flat card renders for the hand (and the stand-ins of the P2d actors in a pack without them) |
+| `src/render/{details,rig,changes}.ts` | the keywords, the armor and the hero power as they come and go (below, "The changes of a look") |
 | `src/screens/` | the hero choice, Discover (trinket, quest), the end screen and the tables' corners turning over (below, "Screens") |
 | `src/render/numbers.ts` | stat digits from the pack's atlas (`fonts.numbers`, or the language's own `fonts."numbers.<lang>"`: ruRU's Benguiat), tinted; a canvas fallback without it |
 | `src/constructed/actors.ts` (`StdCardActor`) | a standard hand card's name and text from the pack's words pictures (`standard.words`, P2w: grey masks painted with the style's fill and outline, the name on the banner's curved strip, the text on its `PowersUberText` box), loaded and preloaded with the card textures; a canvas drawing until the picture arrives, without one, and for a text the game changed (spell damage, a counter) |
@@ -450,6 +451,41 @@ Every file the manifest, the `scene` section and the models name must resolve in
 root paths, other hosts, backslashes or encoded separators; `inPack` in `src/pack.ts`). Mesh bytes are checked
 before a geometry is made (`src/render/buffers.ts`, `readGlb`): ranges inside the buffer, attribute widths, indices
 inside the vertices; a broken file is a `PackError`, never a shorter mesh.
+
+### The changes of a look
+
+A keyword on a minion, a used hero power and a hero's armor come and go with an animation of the client's FSMs.
+`src/render/details.ts` holds the templates, the lengths (`DETAIL_MS`) and the curves, `src/render/rig.ts` poses a
+template's node tree by a clip, `src/render/changes.ts` draws. The look itself is the old boolean (or `armor`); how far
+its change has played is a field of `Obj`, 0 to 1 in a straight line over `DETAIL_MS`, 1 at rest. The look says which
+change it is: with `taunt` the shield grows, without it it breaks. The picture is a function of the two and of the
+scene's clock, so a seek shows what playing shows. No choreography sets these fields yet: until it does, every look
+switches at once, as before.
+
+| Field | Look | Coming, ms | Going, ms | What the client plays |
+|---|---|---|---|---|
+| `usedTurn` | `used` | 533 | 433 | `HeroPower_Used`, `HeroPower_Restore`: up 1.389 and over by 180° (the rows of `DEITY_FLIP`) |
+| `tauntTurn` | `taunt` | 2000 | 1200 | 0.6 s of nothing, 0.4 s of growth, 1 s of gleam; the shards of `Taunt_Shield_Death2` |
+| `shieldTurn` | `shield` | 1100 | 600 | 0.6 s of nothing, 0.5 s of growth; its death with the glow. A combat's pop stays `shield` between 0 and 1 |
+| `stealthTurn` | `stealth` | at once | 500 | `Fade` |
+| `rebornTurn` | `reborn` | 1733 | at once | 0.4 s, `FX_Reborn_Birth`; then `FX_Reborn_Idle` in a loop |
+| `silenceTurn` | `silenced` | 500 | 500 | a fade |
+| `dormantTurn` | `dormant` | 1833 | 1000 | `Card_Play_Ally_Dormant_Birth`, `_Death` |
+| `burstTurn` | `spellburst`, `frenzy` | at once | 400 | the crack stays until its end |
+| `armorTurn` | `armor` over 0 | 1150 | 1133 | the halves fold together, a flare, a seam; a shake, the split halves |
+| `battlecry` (0 at rest) | | 100 (`inQuad`, from 0.08) | 500 (`outQuad`) | the glow under the minion |
+
+`elite` puts the legendary dragon round a minion's frame. Golden minions glint by the scene's clock (`glintAt`).
+A stat number's em is its `UberText`'s: `STAT_EM` (65 x 6.5) and `ARMOR_EM` (65 x 7).
+
+Not in the pack, so ours (допущение): the pause between glints (`RandomPlayAnimation`'s fields came empty; a golden
+location's own are used), how `CurveFloat` and `MultiplyValue` join in the speed of the taunt's shards, and the fade of
+the golden shards. The divine shield at rest keeps the thin look the owner chose, without the glow its birth ends with.
+A reborn minion's shards gather and sway by their
+clips, but nothing of them is seen yet: their program (`AdditiveFresnelScroll`) is not in the pack, and with the
+material's own `_Intensity` 0 ours draws black; the light under the rim keeps its fitted look, for the same reason. The
+golden dragon takes the golden cards' banner atlas, where its mesh is laid out: the texture its prefab lists is blank there.
+The sparks of these spells are particles and not drawn here. The simple tier leaves out the gleams, glints and shards.
 
 ### Particles (K3b)
 

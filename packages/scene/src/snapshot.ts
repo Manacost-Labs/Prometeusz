@@ -3,7 +3,7 @@ import {
   BUTTONS, FRIENDLY_HERO, FRIENDLY_HERO_POWER, FRIENDLY_PLAY, HAND, LEADERBOARD, OPPOSING_HERO, OPPOSING_HERO_POWER,
   OPPOSING_PLAY, QUEST_REWARD, TRINKET_ZONES, handPlace, leaderPlace, slotPosition, type Vec3, type Zone,
 } from './layout.ts';
-import type { Obj, ObjKind, SceneState, Tone } from './model.ts';
+import { DETAILS_AT_REST, type Obj, type ObjKind, type SceneState, type Tone } from './model.ts';
 import { screenObjects, screenProbes } from './screens/objects.ts';
 
 /** What the scene needs of a card from the pack's `cards.json`. */
@@ -191,6 +191,7 @@ export function blank(key: string, kind: ObjKind, at: Vec3, scale: number): Obj 
     shield: 0, reborn: false, poisonous: false, venomous: false, windfury: false, stealth: false, frozen: false, immune: false, silenced: false, dormant: false, lifesteal: false, elusive: false, enraged: false, asleep: false,
     deathrattle: false, partner: false, opponent: false, used: false, rank: 0, ours: false, fighting: false, maxHealth: 0,
     lift: 0, pop: 0, flash: 0, dissolve: 0, summon: 0, hurt: 0, outline: 0, sheath: 0, splat: 0, splatValue: 0,
+    ...DETAILS_AT_REST,
   };
 }
 

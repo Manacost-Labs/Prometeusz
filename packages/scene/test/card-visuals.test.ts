@@ -107,15 +107,19 @@ describe('large numbers (audit 15)', () => {
     return { number, plates: all.filter((m) => (m.material as THREE.ShaderMaterial).uniforms.aspect !== undefined) };
   };
 
-  it('"145" and "1,2k" stand as tall as "55" within the gem\'s room, set narrower; a pill lies under them alone', () => {
+  it('"145" stands as tall as "55" within the gem\'s room, "1,2k" no lower than at the size once accepted; a pill lies under them alone', () => {
     const short = drawn(55);
     const [, tall] = size(short.number);
     expect(short.plates).toEqual([]);
+    // Four signs are held by the width: a line of 0.5, before the digits took the client's size.
+    const before = new THREE.Mesh(new THREE.BufferGeometry());
+    digits.layout('1,2k', 0.5, before.geometry, GEM_FIT, GEM_CONDENSE);
+    const [, accepted] = size(before);
     for (const n of [145, 1240]) {
       const { number, plates } = drawn(n);
       const [w, h] = size(number);
       expect(w).toBeLessThanOrEqual(GEM_FIT + 1e-6);
-      expect(h).toBeGreaterThanOrEqual(tall - 1e-6);
+      expect(h).toBeGreaterThanOrEqual((n === 145 ? tall : accepted) - 1e-6);
       expect(plates).toHaveLength(1);
       expect(plates[0]?.renderOrder).toBeLessThan(number.renderOrder);
     }

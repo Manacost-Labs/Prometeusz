@@ -568,8 +568,9 @@ export async function loadCornerClips(kit: ScreenKit, manifest: unknown, base: s
 
 /**
  * The clips of prefab instances (`scene.clipFiles` → `scene/clips/index.json`, `instances["actors.std.weapon"].file`)
- * by clip name without its hash (`HeroWeapon_Sheathe`), into `into`. An instance the index does not list is skipped;
- * rejects when a file cannot be read.
+ * by clip name without its hash (`HeroWeapon_Sheathe`), into `into`, and by `<name>:<its first curve's node>`, which tells
+ * two clips of one name apart (both `ArmorShield`). `instances` may name an Animator (`animators`). One the index does not
+ * list is skipped; rejects when a file cannot be read.
  */
 export async function loadInstanceClips(
   manifest: unknown, base: string, instances: readonly string[], into: Map<string, Clip>, fetch: (url: string) => Promise<unknown>,
@@ -577,7 +578,7 @@ export async function loadInstanceClips(
   const scene = isObject(manifest) && isObject(manifest.scene) ? manifest.scene : null;
   if (!scene || !isObject(scene.clipFiles) || typeof scene.clipFiles.file !== 'string') return;
   const index = await fetch(inPack(scene.clipFiles.file, base));
-  const listed = isObject(index) && isObject(index.instances) ? index.instances : {};
+  const listed = isObject(index) ? { ...(isObject(index.instances) && index.instances), ...(isObject(index.animators) && index.animators) } : {};
   const files = new Set<string>();
   for (const name of instances) {
     const entry = listed[name];
@@ -585,7 +586,7 @@ export async function loadInstanceClips(
   }
   for (const doc of await Promise.all([...files].map(fetch))) {
     const clips = isObject(doc) && isObject(doc.clips) ? (doc.clips as ClipsDoc['clips']) : {};
-    for (const clip of Object.values(clips)) if (clip) into.set(clip.name, clip);
+    for (const clip of Object.values(clips)) if (clip) into.set(clip.name, clip).set(`${clip.name}:${clip.curves[0]?.path ?? ''}`, clip);
   }
 }
 

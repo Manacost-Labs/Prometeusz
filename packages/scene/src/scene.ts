@@ -26,6 +26,7 @@ import { fillMasks, type ActorContext } from './render/actors.ts';
 import { disposeKit, loadKit, type SectionReads, type TemplateName } from './render/kit.ts';
 import type { SecScene } from './render/section.ts';
 import { boardGroup, stateGroups, templatesOf, textureGroup } from './render/needs.ts';
+import { detailClipFiles } from './render/details.ts';
 import type { TexRef } from './render/materials.ts';
 import { canvasDigits, Digits, parseFnt, type BmFont } from './render/numbers.ts';
 import { Playback } from './playback.ts';
@@ -394,7 +395,7 @@ export function neededTemplates(replay: AnyReplay, std?: StdLook): Set<TemplateN
     for (let i = 0; i < steps.count; i++) {
       for (const o of Object.values(steps.snapshot(i).objects)) {
         for (const n of std ? stdTemplatesOf(o) : templatesOf(o)) want.add(n);
-        if (o.kind === 'minion') want.add('summonGlow').add('deathrattle').add('splat');
+        if (o.kind === 'minion') want.add('summonGlow').add('deathrattle').add('splat').add('battlecry');
         if (o.kind === 'hero') want.add('heroSplat').add('splat');
       }
       if (steps.snapshot(i).maxGold > 0) want.add('coin');
@@ -868,7 +869,8 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
   // soon as the section is read (P4g), their textures with their group.
   let sectionRead: (section: SecScene | null) => void = () => undefined;
   const section = new Promise<SecScene | null>((r) => { sectionRead = r; });
-  const kitLoad = deps.kit(pack.scene, pack.models, pack.base, neededTemplates(o.replay, stdWanted),
+  const templates = neededTemplates(o.replay, stdWanted);
+  const kitLoad = deps.kit(pack.scene, pack.models, pack.base, templates,
     sectionRead, o.sectionReads, (ref) => { if (!released) fixed.get(ref.url, ref.clamp, true); });
   kitLoad.then((k) => { sectionRead(k.section ?? null); }, () => { sectionRead(null); });
   // The clip index from the manifest, whatever the kit hands over (review P4h M2).
@@ -1039,6 +1041,8 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
   const wordsAsked = new Set<string>();
   // The standard game's prefab clips (the weapon's sheath doors), by name once they have arrived.
   const stdClips = new Map<string, Clip>();
+  // The clips of the looks that change on the table (`render/changes.ts`).
+  const detailClips = new Map<string, Clip>();
   const ctx: ActorContext = {
     kit,
     lightSource: (o.pack.manifest as { scene?: { lighting?: unknown } }).scene?.lighting,
@@ -1060,8 +1064,8 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
     goldenOf,
     heroOf: skinHero(cards),
     actor: std ? (kind, c) => stdActor(kind, c) ?? screenActor(kind, c) : screenActor,
+    clip: (name: string) => stdClips.get(name) ?? detailClips.get(name),
     ...(std && {
-      clip: (name: string) => stdClips.get(name),
       cardName: (id: string) => standard[id]?.name?.[o.lang] ?? standard[id]?.name?.ru ?? '',
       cardText: (id: string) => stdText[id] ?? null,
       cardMarks: (id: string) => ({ races: standard[id]?.races?.length ?? 0, runes: runeList(standard[id]?.runeCost) }),
@@ -1094,6 +1098,11 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
       .then(() => loadCornerClips(screens, o.pack.manifest, pack.base, (url) => fetchJson<unknown>(url)))
       .catch((e: unknown) => { if (!released) emit('missing-art', `clips: ${e instanceof Error ? e.message : String(e)}`); });
   }
+
+  Promise.resolve()
+    .then(() => loadInstanceClips(o.pack.manifest, pack.base, detailClipFiles(templates), detailClips, (url) => fetchJson<unknown>(url)))
+    .then(() => { if (!released) redraw(); })
+    .catch((e: unknown) => { if (!released) emit('missing-art', `clips: ${e instanceof Error ? e.message : String(e)}`); });
 
   if (std && isConstructed(o.replay)) {
     const instances = stdClipInstances(o.replay);

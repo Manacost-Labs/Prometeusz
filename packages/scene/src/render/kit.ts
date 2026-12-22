@@ -32,6 +32,8 @@ export interface Template {
   parts: Part[];
   /** Stat text anchors (`AttackUberText`, `HealthUberText`, `CostUberText`) relative to the root. */
   anchors: Record<string, THREE.Matrix4 | undefined>;
+  /** Its transform tree, when a clip or a tween moves its parts. */
+  rig?: RigData;
   /** The outline's silhouette mask of a `highlight` template (render/silhouette.ts, `outlineMask`). */
   mask?: THREE.Texture;
   /** Makes `mask`'s silhouette when the warm-up left it empty (`fillMasks`); undefined once made. */
@@ -55,6 +57,12 @@ export interface Template {
    * in the set, its material by rune type (`Rune.m_runeAssetTable`: 1 blood, 2 frost, 3 unholy).
    */
   runes?: Readonly<Record<string, RuneSlot>>;
+}
+
+/** The transform tree of a template whose meshes a clip moves (`render/rig.ts`), with the poses the template stands in. */
+export interface RigData {
+  readonly transforms: readonly { readonly path: string; readonly parent: number; readonly p: readonly number[]; readonly r: readonly number[]; readonly s: readonly number[] }[];
+  readonly poses?: Readonly<Record<string, { readonly p?: readonly number[]; readonly r?: readonly number[]; readonly s?: readonly number[] }>>;
 }
 
 export interface RuneSlot { count: number; index: number; mats: Readonly<Record<number, MatDef>> }
@@ -91,11 +99,21 @@ export type TemplateName =
   | 'hero:epic' | 'hero:legendary'
   // The plane of a minion's outline (`CardStateMgr/Highlight/Highlight_Card_Plane`, hidden in the prefab), normal and golden.
   | 'highlight' | 'highlightGolden'
+  // What a look shows only as it changes, and the badges off in the prefab (render/details.ts).
+  | DetailTemplate
   // The screens and the tables' corner rigs (screens/: `SCREEN_ACTORS`, `SCREEN_SPELLS`, the corners of both tables):
   // built into `Kit.screens`, not `templates`.
   | 'screens'
   // The standard game (P2l, P4t: `constructed/recipes.ts`): its table and actors `std.*`.
   | StdTemplate;
+
+/**
+ * A legendary's dragon; a taunt's gleam and shards; a reborn minion's shards; the dormant glass's gleams, cracks and glow;
+ * the crack of a Spellburst or a Frenzy; a battlecry's glow; a golden minion's glints; an armor's flares and split shield.
+ */
+export type DetailTemplate =
+  | 'dragon' | 'dragonGolden' | 'tauntFx' | 'tauntFxGolden' | 'rebornShards' | 'dormantFx' | 'spellburst' | 'frenzy' | 'battlecry'
+  | 'glints' | 'armorFx';
 
 /** The standard game's templates (P4t): built only for a Constructed replay of a pack with P2l's table. */
 export type StdTemplate =
