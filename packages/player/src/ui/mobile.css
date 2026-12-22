@@ -115,7 +115,7 @@
   color: var(--hp-text);
 }
 
-/* Help dialog: flex column so touch devices can surface the timeline legend before desktop hotkeys. */
+/* Help dialog: flex column so the timeline's legend can come before the shortcuts (below). */
 .hp-help {
   display: flex;
   flex-direction: column;
@@ -123,6 +123,34 @@
 
 .hp-help[hidden] {
   display: none;
+}
+
+/* On a touch screen the help lists the panel's buttons: two glyphs wide, the text beside them. */
+.hp-player .hp-keys--buttons {
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 8px 14px;
+}
+
+.hp-player .hp-keys--buttons dt {
+  display: flex;
+  gap: 8px;
+  color: var(--hp-text);
+}
+
+.hp-player .hp-keys--buttons dd {
+  margin: 0;
+  padding: 0;
+}
+
+.hp-keys__glyph {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 24px;
+  height: 24px;
+  font-size: 14px;
+  font-weight: 600;
 }
 
 .hp-help__close {
@@ -147,6 +175,39 @@ html .hp-player[data-mode="narrow"] .hp-panel[data-appearance][data-sound="none"
     min-height: 40px;
     padding: 3px 4px 3px 8px;
   }
+}
+
+/* The step's action on a phone held upright: up to three lines, so a choice names what was passed over. Its row always
+   has the three lines, one or none in it: a step never moves the panel or the board. The app's embed keeps one line. */
+@media (min-height: 410px) {
+  html:not([data-hp-embed="app"]) .hp-player[data-mode="narrow"] .hp-panel {
+    grid-template-rows: auto auto 54px auto;
+  }
+
+  html:not([data-hp-embed="app"]) .hp-player[data-mode="narrow"] .hp-panel .hp-caption {
+    display: -webkit-box;
+    height: auto;
+    white-space: normal;
+    overflow-wrap: break-word;
+    text-wrap: balance;
+    -webkit-line-clamp: 3;
+    -webkit-box-orient: vertical;
+  }
+}
+
+/* A Constructed game's mode and format on a phone: whole, and off the opponent's hand. Held upright it stands on the
+   bare strip under the board. `--hp-room` is the stage's height and `100%` the board's, so the strip is half of what is
+   left; a clamp with a steep slope picks the place: under the board from 28 px of strip up, else (the site's frame is
+   as tall as the board) in the board's corner, on two lines short of the hand. A width knows no height of the board, so
+   there it is 72.2 % of the width, the tallest one (PORTRAIT_SHARE, src/player/board-size.ts). */
+html:not([data-hp-embed="app"]) .hp-player[data-mode="narrow"] .hp-match {
+  top: clamp(4px, ((var(--hp-room, 0px) - 100%) / 2 - 28px) * 999, 100% + 5px);
+  left: 8px;
+  max-width: clamp(104px, ((var(--hp-room, 0px) - 72.2%) / 2 - 28px) * 999, 100% - 16px);
+  padding: 1px 8px;
+  font-size: 12px;
+  line-height: 16px;
+  white-space: normal;
 }
 
 /* Narrow screens: responsive help key table and stacked turn-list rows so nothing truncates. */
@@ -200,6 +261,43 @@ html .hp-player[data-mode="narrow"] .hp-panel[data-appearance][data-sound="none"
   }
 }
 
+/* The list of turns reads whole: it is as wide as its rows ask, from 460 to 760 px, and past that a turn's cards and an
+   opponent's name wrap under themselves, the first lines level. ↑/↓ never leave the focused turn under the head. */
+.hp-player .hp-turns {
+  --hp-turns-room: calc(100% - 32px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px));
+  width: max-content;
+  min-width: min(460px, var(--hp-turns-room));
+  max-width: min(760px, var(--hp-turns-room));
+  scroll-padding-top: 64px;
+}
+
+.hp-player[data-mode="narrow"] .hp-turns {
+  --hp-turns-room: calc(100% - 16px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px));
+}
+
+.hp-player .hp-turns__row {
+  align-items: stretch;
+}
+
+.hp-player .hp-turns__num {
+  padding-top: 10px;
+}
+
+.hp-player .hp-turns__item {
+  align-items: flex-start;
+  padding-block: 10px;
+}
+
+.hp-player :is(.hp-turns__name, .hp-turns__opponent) {
+  white-space: normal;
+  overflow-wrap: break-word;
+  text-wrap: pretty;
+}
+
+.hp-player .hp-turns__glyph {
+  margin-top: 3px;
+}
+
 /* Touch targets (44 px minimum) across popovers, timeline, banners and Duos strip on coarse pointers. */
 @media (pointer: coarse) {
   html:not([data-hp-embed="app"]) .hp-player .hp-button:not(.hp-banner__action) {
@@ -218,6 +316,11 @@ html .hp-player[data-mode="narrow"] .hp-panel[data-appearance][data-sound="none"
 
   html:not([data-hp-embed="app"]) .hp-player .hp-turns__item {
     min-height: 44px;
+    padding-block: 12px;
+  }
+
+  html:not([data-hp-embed="app"]) .hp-player .hp-turns__num {
+    padding-top: 12px;
   }
 
   html:not([data-hp-embed="app"]) .hp-player[data-mode="narrow"] .hp-panel .hp-where {
@@ -233,12 +336,12 @@ html .hp-player[data-mode="narrow"] .hp-panel[data-appearance][data-sound="none"
     padding: 0 12px;
   }
 
-  /* Surface the timeline legend first on touch screens where keyboard shortcuts are secondary. */
-  .hp-help .hp-popover__head { order: 0; }
-  .hp-help__legend { order: 1; }
-  .hp-help__preview { order: 2; }
-  .hp-help .hp-keys { order: 3; }
-  .hp-help__close { order: 4; }
+  /* The shortcuts opened by a key on a touch screen: the timeline's legend first. */
+  .hp-help:not(.hp-help--touch) .hp-popover__head { order: 0; }
+  .hp-help:not(.hp-help--touch) .hp-help__legend { order: 1; }
+  .hp-help:not(.hp-help--touch) .hp-help__preview { order: 2; }
+  .hp-help:not(.hp-help--touch) .hp-keys { order: 3; }
+  .hp-help:not(.hp-help--touch) .hp-help__close { order: 4; }
 }
 
 @media (pointer: coarse) and (min-height: 441px) {
@@ -271,6 +374,12 @@ html .hp-player[data-mode="narrow"] .hp-panel[data-appearance][data-sound="none"
 
   html:not([data-hp-embed="app"]) .hp-player:not([data-mode="narrow"]) .hp-timeline__track {
     inset: 5px 0;
+  }
+
+  /* Two lines, short of the opponent's hand. */
+  html:not([data-hp-embed="app"]) .hp-player:not([data-mode="narrow"]) .hp-match {
+    max-width: 104px;
+    white-space: normal;
   }
 
   .hp-dev__header {

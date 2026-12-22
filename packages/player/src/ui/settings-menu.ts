@@ -2,7 +2,8 @@ import type { AppearanceOption, Lighting, ReplayAppearance } from '@hearthpulse/
 import type { Lang, TextKey, Texts } from '../i18n/index.ts';
 import type { PanelSettings } from '../shell/settings.ts';
 import { MOTIONS, QUALITIES } from '../storage.ts';
-import { icon, mdiClose, mdiCogOutline, mdiFolderOpenOutline, mdiKeyboardOutline, mdiLinkVariant } from './icons.ts';
+import { icon, mdiClose, mdiCogOutline, mdiFolderOpenOutline, mdiHelpCircleOutline, mdiKeyboardOutline, mdiLinkVariant } from './icons.ts';
+import { isTouch } from './pointer.ts';
 
 // The panel's gear: the viewer's settings (picture quality, animation, language), the table's look where the scene
 // has one (Battlegrounds: board, bartender, lighting; docs/board-appearance.md), a link to the moment on screen and
@@ -121,7 +122,8 @@ export class SettingsMenu {
       }));
     }
     if (openHelp) {
-      actions.append(this.action(mdiKeyboardOutline, t.t('Player.Settings.Help'), () => {
+      const touch = isTouch(doc);
+      actions.append(this.action(touch ? mdiHelpCircleOutline : mdiKeyboardOutline, t.t(touch ? 'Player.Help.TitleTouch' : 'Player.Settings.Help'), () => {
         openHelp();
       }));
     }

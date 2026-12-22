@@ -29,10 +29,15 @@ export function marks(step: MarkedStep, tl: Timeline, source: string | null = nu
     out.push({ kind: 'target', key: target, attack });
     if (actor && exists(actor) && !own) out.push({ kind: 'arrow', from: actor, to: target, attack });
   }
+  // The damage numbers as they come up, whatever lane a table times them in (`damage` in Battlegrounds, `impact` in a
+  // Constructed game), except what the step before left: carried here, or fading from its own value, not from 0.
+  // Hits of one card add up: its plate is one.
+  const damage = new Map<string, number>();
   for (const tr of tl.tracks) {
-    if (tr.lane === 'damage' && tr.prop === 'splatValue' && typeof tr.to === 'number' && tr.to > 0) {
-      out.push({ kind: 'damage', key: tr.key, value: tr.to });
+    if (tr.prop === 'splatValue' && tr.lane !== 'carry' && tr.from === 0 && typeof tr.to === 'number' && tr.to > 0) {
+      damage.set(tr.key, (damage.get(tr.key) ?? 0) + tr.to);
     }
   }
+  for (const [key, value] of damage) out.push({ kind: 'damage', key, value });
   return out;
 }

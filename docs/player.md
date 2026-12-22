@@ -62,6 +62,8 @@ an element without a height gets a 16:9 board at its width. The panel's gear hol
 animation (see "Controls"). The layout follows the player's own width: `wide`
 (≥ 1280 on the web, ≥ 1024 in the app), `compact` (640 up to that breakpoint), `narrow` (< 640).
 The web player keeps the caption on a separate row until the full toolbar and action fit.
+In the narrow layout that row always has room for three lines (54 px): the action is whole («Вы выбрали: … · вместо: …»)
+and a step with a shorter one moves neither the panel nor the board. The app's embed keeps one line.
 Short labels keep the current turn visible, with the full description on hover and for screen readers.
 
 `{ kind: 'site', id }` reads `GET /api/v1/replays/<id>` on the same host (`{ id, kind, createdAt, header, text,
@@ -323,7 +325,9 @@ scene (`docs/scene.md`, "The Constructed table") with the same panel, keys, full
   cards' text in the player's language (`standard/text.<lang>.json`, `manifest.standard.text.<lang>.file`; P4t) for the
   hand cards the scene draws on P2l's table (`standardText`); both come side by side, neither holds the other.
 - **Over the board.** The mode and the format where the player picked one, top left (`.hp-match`): «Рейтинговая ·
-  Стандарт», «Рейтинговая · Вольный», «Арена», «Подземная арена» (the app's rule; from the header's summary). On the
+  Стандарт», «Рейтинговая · Вольный», «Арена», «Подпольная арена» (the app's rule; from the header's summary). On a
+  phone held upright it stands on the bare strip under the board; where there is no strip of 28 px (the site's frame),
+  and on a phone on its side, in the board's corner on two lines, short of the opponent's hand. On the
   last step, once it stands, the result over the middle (`.hp-end`: «Победа», «Поражение», «Ничья»); when the scene
   draws P2l's victory or defeat screen itself (`ReplayScene.endScreen`, P4t) the card is left out (a tie keeps it).
   An Arena game whose header has the run's score shows it below (`.hp-run`, docs/scene.md).
@@ -360,8 +364,10 @@ the opponent of its turn's combat, design.md «Скрытая информаци
 the position on the right is the step alone. The line is a button: it opens the list of turns (`role="dialog"`): per
 turn its tavern (tier) and combat (result, opponent, our health and armor on the leaderboard after it), the heroes out
 that turn; a pick goes to the segment's first step and closes the list. ↑/↓ walk it, Esc or a click outside closes it,
-focus returns to the line. In the narrow layout the line is short («Ход 4 · Бой»), ‹ › hide, and full screen takes the
-shortcuts button's place (when the page allows full screen; an iframe needs `allow="fullscreen"`).
+focus returns to the line. The list is as wide as its rows ask, 460 to 760 px (a phone: the panel's width), and a longer
+row wraps, so nothing in it is cut, in the app's embed too. In the narrow layout the line is short («Ход 4 · Бой»), ‹ ›
+hide, and full screen takes the shortcuts button's place (when the page allows full screen; an iframe needs
+`allow="fullscreen"`).
 
 Full screen (button or F) puts the player root alone on the screen; the panel stays under the board (an overlay would
 cover the hand and the gold at the table's bottom). While playing, a pointer still for 2.5 s over the board hides; with
@@ -392,8 +398,10 @@ short landscape; the narrow row's columns shrink together below 390 px; the port
 popovers and start screen with `env(safe-area-inset-*)` so notches, Dynamic Islands and home indicators never cover the
 board or controls (`src/ui/mobile.css`). In portrait narrow mode without sound, the gear moves to column 6 beside the
 step count so the turn plaque gets columns 1–5 and grows for wrapped two-line labels; the turn list stacks tavern and
-combat on narrow screens, and help surfaces the timeline legend first on touch screens with sticky close headers across
-popovers. A short landscape window (≤ 440 px high, ≥ 640 px wide — including iPhone 15 landscape 734×343 and Pixel 8
+combat on narrow screens, with sticky close headers across popovers. A finger as the main pointer (`isTouch`,
+`src/ui/pointer.ts`: `(pointer: coarse)`, never in `embed=app`) has its own texts (`*Touch` keys): the help is «Справка»
+with the panel's buttons and what they do, no keys, no hover, taps on the timeline; its button is a question mark; the
+start screen asks for a file on this device or a link. The `?` of a keyboard beside a tablet still opens the shortcuts. A short landscape window (≤ 440 px high, ≥ 640 px wide — including iPhone 15 landscape 734×343 and Pixel 8
 landscape 863×360) gives the board the height: the rights line is set smaller and tighter (whole, never cut), the start
 screen lays out drop zone and link form side by side, and the controls, turn plaque and step count share one row under
 the timeline (the speed is one button, the turn's arrows and volume slider hide; on a touch screen the shortcuts button
@@ -416,7 +424,9 @@ played on (Play, →); a seek, a jump, a drag or ← is silent (docs/scene.md "S
 narrow layout the toggle takes a column of its own and the slider is hidden.
 
 Step marks (who acts, on whom) are a toggle in the panel: off by default, on under `prefers-reduced-motion`. The
-player turns them off on the scene while playing, except under reduced motion. Under reduced motion nothing animates and playing
+player turns them off on the scene while playing, except under reduced motion. The damage is white digits on a red plate
+with a light rim (8:1), as large as the card allows (`packages/scene/src/render/marks-draw.ts`), so it reads on any art
+and on a phone. Under reduced motion nothing animates and playing
 shows a step a second ÷ speed.
 
 The screen reader hears «Шаг 34 из 368, ход 7. …» on every step change while paused and on Pause; the live region is
@@ -491,6 +501,10 @@ CI runs the real controls and replay logic on synthetic Duos and Constructed fix
 test canvas. It samples the four corners and centre of the composited PNG, checks text clipping, occlusion,
 touch targets and step changes at 11 widths in Chromium, Firefox and WebKit. A failing run retains synthetic
 screenshots for seven days. The pack-backed tests below cover 3D rendering separately.
+`e2e/panel-controls.spec.ts` (the same run, no pack either) holds the panel on a phone and a computer: the action whole on
+every step and the panel in its place at 393 and 360 px, the mode and format off the board and whole,
+the list of turns without a cut row at seven sizes and no focused turn under its head,
+the phone's help and start screen without a word of a mouse, keys or a computer.
 
 Playwright runs its own dev server on port 5183 with the pack of `HP_ASSETS_DIR`. Run it under the machine's
 `Hearthpulse.LocalCheck` mutex. It never runs beside the game: `e2e/no-game.ts` does not start the run or a test, and a
