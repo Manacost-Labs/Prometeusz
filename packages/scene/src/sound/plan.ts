@@ -118,8 +118,8 @@ const PITCH: Readonly<Record<string, Readonly<Record<string, number>>>> = {
   'triple.merge': { BG_StarMissile_1: 0.9 },
 };
 
-/** The shield's glass breaks 0.6 s into its effect (`SHIELD_SHARDS`), which has no sound of its own there. */
-const EXTRA_DELAY: Readonly<Record<string, number>> = { 'divine.shield.pop': 0.6 };
+/** Delays the pack does not name: the shield's glass breaks 0.6 s into its effect (`SHIELD_SHARDS`), whose data has no sound. */
+const DELAY: Readonly<Record<string, number>> = { 'divine.shield.pop': 0.6 };
 
 /**
  * The client's own limits (s): `m_InstanceLimited`, one instance within `m_InstanceLimitedDuration`. What has none
@@ -169,7 +169,7 @@ export function planCues(index: SoundIndex, cues: readonly Cue[], lang: string, 
       const clip = pickClip(sound, random());
       const file = index.clips[clip];
       if (!file || sound.volume <= 0) continue;
-      const own = (sound.delay ?? 0) + (event === null ? 0 : EXTRA_DELAY[event] ?? 0);
+      const own = sound.delay ?? (event === null ? 0 : DELAY[event] ?? 0);
       const at = Math.max(0, cue.at / 1000 + (warp ? unwarp(warp, own) : own));
       const [low, high] = pitchOf(sound, clip, event);
       all.push({
