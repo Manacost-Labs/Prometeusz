@@ -531,7 +531,7 @@ describe("the run of an effect's stop event (`stopOps`: the ice and the reborn, 
   it.skipIf(real === null)('of the pack: FX_Shatter with its mist, and the motes of the reborn', () => {
     const doc = readParticles(JSON.parse(readFileSync(real as string, 'utf8')));
     const played = (key: string): string[] => {
-      const def = new EffectDef(key, doc?.effects[key] as EffectData, () => null);
+      const def = new EffectDef(key, doc.effects[key] as EffectData, () => null);
       return def.run('Death').timings.flatMap((t, i) => t.playAt === 0 ? [def.data.systems[i]?.path.split('/').pop() ?? ''] : []);
     };
     expect(played('frozen')).toEqual(['FX_Shatter', 'FX_Mist_burst']);
