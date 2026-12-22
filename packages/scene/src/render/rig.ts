@@ -147,6 +147,10 @@ function special(mat: THREE.ShaderMaterial, prop: string, value: number): boolea
     if (scroll?.value instanceof THREE.Vector2) scroll.value.set(0, 0);
     return true;
   }
+  if (prop === '_ScrollY' && st1?.value instanceof THREE.Vector4 && def?.signature) {
+    st1.value.w = value;
+    return true;
+  }
   if (prop === '_AlphaIntensity' && alphaI) alphaI.value = value;
   else if (prop === '_FxIntensity' && fxInten) fxInten.value = value;
   else if (prop === '_FresnelWidth' && rim?.value instanceof THREE.Vector3) rim.value.x = value;

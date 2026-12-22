@@ -5,6 +5,7 @@
 import * as THREE from 'three';
 import { COMMON_FRAG, COMMON_FX, COMMON_TIME, COMMON_VERT, commonUniforms } from './commonfx.ts';
 import type { MatDef, TexGetter } from './materials.ts';
+import { SIGNATURE_PROGRAMS } from './signature-formulas.ts';
 
 export type Family = 'opaque' | 'alpha' | 'additive' | 'premultiplied' | 'multiply';
 
@@ -76,7 +77,7 @@ const fresnel = ({ col, f, u, vert }: MatReader, face: string): Pick<Built, 'uni
   };
 };
 
-type Program = (m: MatReader, def: MatDef, get: TexGetter) => Built;
+export type Program = (m: MatReader, def: MatDef, get: TexGetter) => Built;
 
 /** `Unlit_2Texture2uv`: the second texture darkens the first by its alpha; the card's program can only darken (`min`). */
 const twoTextures = (card: boolean): Program => ({ T, st, col, f, u }, def) => {
@@ -220,5 +221,6 @@ const FITTED: ReadonlySet<string> = new Set(['FX_UntargetableDome', 'GenFX_Untar
 
 /** The material drawn by its shader's formula; null when the pack has none (or it is drawn by it in `materials.ts`). */
 export function byFormula(def: MatDef, m: MatReader, get: TexGetter): Built | null {
-  return hasFormula(def.shader) && !FITTED.has(def.name) ? PROGRAMS[def.shader]?.(m, def, get) ?? null : null;
+  if (!hasFormula(def.shader) || FITTED.has(def.name)) return null;
+  return ((def.signature && SIGNATURE_PROGRAMS[def.shader]) || PROGRAMS[def.shader])?.(m, def, get) ?? null;
 }

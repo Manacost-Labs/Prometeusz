@@ -27,6 +27,11 @@ export interface MatDef {
   tex: Readonly<Record<string, TexRef | undefined>>;
   floats: Readonly<Record<string, number>>;
   colors: Readonly<Record<string, readonly number[]>>;
+  /**
+   * A material of a signature card (`constructed/signature-recipes.ts`): drawn by the formulas of `signature-formulas.ts`
+   * where the other cards keep the look they were fitted to.
+   */
+  signature?: true;
 }
 
 /** `BaconBoard`: directional light (48.25, -120.3, 15.9) at 0.3, white; ambient = the skin's `m_AmbientColor`. */
@@ -137,7 +142,8 @@ function family(def: MatDef, get: TexGetter): Built {
   const sh = def.shader;
   const T = (slot: string): THREE.Texture | null => {
     const r = def.tex[slot];
-    return r ? get(r) : null;
+    // Without a URL: a picture its actor sets (a signature card's), only its scale and offset known.
+    return r?.url ? get(r) : null;
   };
   // A whole turn of offset is nothing to a repeating texture, but our card art is clamped: the portrait of a tavern
   // spell (offset v 1.015) would show the art's top row stretched. Only the fraction is kept.
