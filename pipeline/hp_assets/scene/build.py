@@ -149,6 +149,7 @@ class SceneBuilder:
         self.guard()
         part = part_of({"root_identity": not board, **entry})
         instance = self.walker.walk(find_root(self.unity, self.index, part), part)
+        layout_source.mark_pc(instance)
         if part.render:  # the layout prefabs give places only; their Animators are not exported
             self.decode_animators(instance)
         return instance
@@ -415,6 +416,16 @@ class SceneBuilder:
         """Key -> pool material of `[materials]`: those the code or an FSM puts on a part, which no part wears."""
         return self.materials(self.spec.get("materials", {}), "materials")
 
+    def named_sprites(self) -> dict[str, str]:
+        """Key -> pool sprite of `[sprites]`: the pictures the code puts on a SpriteRenderer."""
+        result = {}
+        for key, name in self.spec.get("sprites", {}).items():
+            rows = self.index.by_name.get(("Sprite", name))
+            if not rows:
+                raise MissingObject(f"sprite {name} (sprites {key}) is not in the object index")
+            result[key] = self.pool.sprite(self.unity.get(rows[0].bundle, rows[0].path_id))
+        return result
+
     def materials(self, names: dict[str, str], what: str) -> dict[str, str]:
         result = {}
         for key, name in names.items():
@@ -512,6 +523,7 @@ def build_scene(client, root: Path, cache: Path, jobs: int = 4, spec_file: Path 
     spell_table = builder.spell_table()
     spell_tables, card_frames, card_back = builder.spell_tables(), builder.frame_textures(), builder.card_back()
     rarity_gems, named_materials = builder.rarity_gems(), builder.named_materials()
+    named_sprites = builder.named_sprites()
     named = builder.named_clips()
     particles = particles_json(builder, named)  # after the named clips: an FSM step lasts as long as its clip
     link_instances([boards, actors, spells], particles["effects"])
@@ -530,6 +542,7 @@ def build_scene(client, root: Path, cache: Path, jobs: int = 4, spec_file: Path 
         "cardBack": card_back,  # P2l
         "rarityGems": rarity_gems,  # P2l
         "namedMaterials": named_materials,
+        "namedSprites": named_sprites,
         "unresolved": sorted(unity.unresolved),
         **builder.pool.section(),
     }

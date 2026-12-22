@@ -22,11 +22,13 @@ from hp_assets.manifest import lossy_webp
 from hp_assets.scene import fsm as fsm_source
 from hp_assets.scene.clips import number
 from hp_assets.scene.export import MissingObject, Part, matches
+from hp_assets.scene.layout import mark_pc
 from hp_assets.scene.verify import PARTICLES_VERSION, SCENE_VERSION
 
 QUALITY = 90  # lossy WebP of particle textures (R5: 59 textures 4.4 MB in the client, 0.74 MB at q90)
 PART_FIELDS = {f.name for f in dataclass_fields(Part)}
-EFFECT_FIELDS = PART_FIELDS | {"play", "stop", "setup", "branch", "variants", "fsm", "hold", "finish", "code"}
+EFFECT_FIELDS = PART_FIELDS | {"play", "stop", "setup", "branch", "variants", "fsm", "hold", "finish", "code",
+                               "timeline"}
 POSE_OPS = ("scale", "position", "move")
 
 BLEND_FACTORS = ("Zero", "One", "DstColor", "SrcColor", "OneMinusDstColor", "SrcAlpha", "OneMinusSrcColor", "DstAlpha",
@@ -873,8 +875,48 @@ class EffectBuilder:
         return self.builder.fsms[chosen], chosen.split("|", 1)[1]
 
     def extend(self, key: str, entry: dict, instance, owner: str, fsm: dict, run: dict) -> dict:
-        """A run with what the FSM starts besides its own actions (the finishers' Timelines, `finishers`)."""
+        """A run with the Timelines its FSM starts (`timeline = true`; the finishers read theirs in `finishers`)."""
+        if entry.get("timeline"):
+            ops, _ = self.timelines(key, entry, instance, owner, fsm, run)
+            return {**run, "ops": ops}
         return run
+
+    def timelines(self, key: str, entry: dict, instance, owner: str, fsm: dict, run: dict) -> tuple[list, list]:
+        """The run's ops with those of every Timeline a `TimelinePlay` starts, and (director object, its tracks, the
+        time) of each."""
+        from hp_assets.scene import director
+        from hp_assets.scene.build import find_root, part_of
+
+        root = find_root(self.unity, self.builder.index, part_of({k: entry[k] for k in ("prefab", "bundle")
+                                                                  if k in entry}))
+        states = {state["name"]: state for state in fsm["states"]}
+        materials = self.builder.material_names(instance)
+        active = {t["path"]: t["active"] for t in instance.transforms}
+        plays = {fx["path"] for fx in instance.fx if fx["ps"] is not None}
+        ops, played = list(run["ops"]), []
+        for name, t in run["states"]:
+            for action in states[name]["actions"]:
+                if not action.get("enabled", True) or action["action"] != "TimelinePlay":
+                    continue
+                target = action["params"].get("gameObject")
+                node = target["node"] if isinstance(target, dict) and "node" in target else owner
+                playable = director.director_on(self.unity, root, instance, node)
+                if playable is None:
+                    raise MissingObject(f"effects.{key}: no PlayableDirector on {node}")
+                tracks = director.read_tracks(self.unity, playable, instance.paths)
+                ops += director.timeline_ops(
+                    tracks, t, active, plays,
+                    lambda clip, at: director.animator_clip(self.pool, clip, instance, at, materials))
+                played.append((playable, tracks, t))
+                lost = [clip["name"] for track in tracks for clip in track["clips"]
+                        if track["class"] in director.ACTIVATE and clip.get("node") not in active]
+                if lost:
+                    self.builder.log(f"  effect {key}: control clips on nodes outside the prefab: {lost}")
+        ops.sort(key=lambda op: (op["t"], op["op"] != "active"))
+        # A node's renderer is as the prefab has it; the rig works out from the ops whether the node is on.
+        for item in instance.nodes:
+            item["visible"] = item["enabled"]
+        return ops, played
 
     def effect(self, key: str, entry: dict) -> dict:
         from hp_assets.scene.build import find_root, part_of  # build imports this module
@@ -885,6 +927,7 @@ class EffectBuilder:
         self.builder.guard()
         part = part_of({"root_identity": True, **{k: v for k, v in entry.items() if k in PART_FIELDS and k != "only"}})
         instance = self.builder.walker.walk(find_root(self.unity, self.builder.index, part), part)
+        mark_pc(instance)
         only = tuple(entry.get("only", ()))
 
         def kept(path: str) -> bool:
@@ -1023,7 +1066,7 @@ class EffectBuilder:
         if trails:
             result["trailRenderers"] = trails
         data = instance.json()
-        for name in ("nodes", "animations", "behaviours", "lights"):
+        for name in ("nodes", "sprites", "animations", "behaviours", "lights"):
             # behaviours: those whose fields are kept (Spell, SpellState: the clips a state plays; particle scripts)
             items = [item for item in data.get(name, []) if kept(item["path"])
                      and (name != "behaviours" or "fields" in item)]
@@ -1069,7 +1112,27 @@ class EffectBuilder:
             tails += [t["stopOn"]["t"] + lifetime(s) for s, t in zip(systems, timings, strict=True)
                       if t.get("stopOn") and not t.get("playOn")]
             result["tail"] = number(max(tails or [0.0]))
+        if entry.get("timeline"):
+            self.timed_by_nodes(systems, result, run, activity)
         return result
+
+    def timed_by_nodes(self, systems: list[dict], result: dict, run: dict, activity: Activity) -> None:
+        """Under a Timeline a system goes with its node: `hideAt` where an `active` op switches the node or a parent
+        off. The run then spans its systems and clips, not the wait of its FSM."""
+        times = sorted({op["t"] for op in activity.ops})
+        for system, timing in zip(systems, result["systems"], strict=True):
+            start = timing["playAt"]
+            if start is None:
+                continue
+            off = next((t for t in times if t > start and not activity.at(system["path"], t)), None)
+            if off is not None and (timing.get("hideAt") is None or off < timing["hideAt"]):
+                timing["hideAt"] = off
+                timing["end"] = off if timing["end"] is None else min(timing["end"], off)
+        ends = [timing["end"] for timing in result["systems"] if timing["end"] is not None]
+        clips = [op["t"] + self.pool.entry("clip", op["clip"])["length"] / op.get("speed", 1)
+                 for op in run["ops"] if op["op"] == "anim" and op.get("clip")]
+        result["length"] = number(max(ends or [0.0]))
+        result["span"] = number(max([result["length"], *clips]))
 
     def plane(self, path: str, t: int, transforms: list[dict], world: list[np.ndarray], ops: list[dict]) -> dict:
         """A collision plane: position and normal (its transform's Y) in effect space, and the FSM move that carries

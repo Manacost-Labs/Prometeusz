@@ -24,10 +24,10 @@ from hp_assets import client as hs
 from hp_assets.census import load_index
 from hp_assets.manifest import remove_unlisted, write_manifest
 from hp_assets.scene import director
-from hp_assets.scene.build import SPEC_FILE, SceneBuilder, SceneError, client_unity, document, find_root, part_of
+from hp_assets.scene.build import SPEC_FILE, SceneBuilder, SceneError, client_unity, document
 from hp_assets.scene.clips import number
 from hp_assets.scene.export import MissingObject, fields
-from hp_assets.scene.particles import Activity, EffectBuilder
+from hp_assets.scene.particles import EffectBuilder
 from hp_assets.scene.verify import FINISHERS_VERSION
 
 TABLE = "BATTLEGROUNDS_FINISHER"
@@ -59,43 +59,16 @@ class FinisherBuilder(EffectBuilder):
         self.found: dict[str, dict] = {}
 
     def extend(self, key: str, entry: dict, instance, owner: str, fsm: dict, run: dict) -> dict:
-        root = find_root(self.unity, self.builder.index, part_of({"prefab": entry["prefab"]}))
+        ops, played = self.timelines(key, entry, instance, owner, fsm, run)
         states = {state["name"]: state for state in fsm["states"]}
-        materials = self.builder.material_names(instance)
-        active = {t["path"]: t["active"] for t in instance.transforms}
-        plays = {fx["path"] for fx in instance.fx if fx["ps"] is not None}
-        ops, cues, damage = list(run["ops"]), [], None
-        for name, t in run["states"]:
-            for action in states[name]["actions"]:
-                if not action.get("enabled", True):
-                    continue
-                if action["action"] == "SpellFinishAction" and damage is None:
-                    delay = action["params"].get("m_Delay")
-                    damage = number(t + (delay if isinstance(delay, int | float) else 0.0))
-                if action["action"] != "TimelinePlay":
-                    continue
-                target = action["params"].get("gameObject")
-                node = target["node"] if isinstance(target, dict) and "node" in target else owner
-                playable = director.director_on(self.unity, root, instance, node)
-                if playable is None:
-                    raise MissingObject(f"finisher {key}: no PlayableDirector on {node}")
-                tracks = director.read_tracks(self.unity, playable, instance.paths)
-                ops += director.timeline_ops(
-                    tracks, t, active, plays,
-                    lambda clip, at: director.animator_clip(self.pool, clip, instance, at, materials))
-                cues += [self.cue(playable, instance, track, clip, t) for track in tracks for clip in track["clips"]
-                         if track["class"] not in (director.ACTIVATE, director.ANIMATE)]
-                lost = [clip["name"] for track in tracks for clip in track["clips"]
-                        if track["class"] == director.ACTIVATE and clip.get("node") not in active]
-                if lost:
-                    self.builder.log(f"  finisher {key}: control clips on nodes outside the prefab: {lost}")
-        if damage is None:
+        ends = [t + (delay if isinstance(delay := action["params"].get("m_Delay"), int | float) else 0.0)
+                for name, t in run["states"] for action in states[name]["actions"]
+                if action["action"] == "SpellFinishAction" and action.get("enabled", True)]
+        if not ends:
             raise MissingObject(f"finisher {key}: its FSM has no SpellFinishAction, the time of the damage is unknown")
-        ops.sort(key=lambda op: (op["t"], op["op"] != "active"))
-        self.found[key] = {"damageAt": damage, "cues": sorted(cues, key=lambda cue: cue["t"])}
-        # A node's renderer is as the prefab has it; the rig works out from the ops whether the node is on.
-        for item in instance.nodes:
-            item["visible"] = item["enabled"]
+        cues = [self.cue(playable, instance, track, clip, t) for playable, tracks, t in played for track in tracks
+                for clip in track["clips"] if track["class"] not in (*director.ACTIVATE, director.ANIMATE)]
+        self.found[key] = {"damageAt": number(ends[0]), "cues": sorted(cues, key=lambda cue: cue["t"])}
         return {**run, "ops": ops}
 
     def cue(self, owner, instance, track: dict, clip: dict, at: float) -> dict:
@@ -106,26 +79,6 @@ class FinisherBuilder(EffectBuilder):
             cue["fields"] = fields(self.unity, owner, {k: v for k, v in clip["asset"].items() if k not in (
                 "m_GameObject", "m_Script", "m_Enabled", "m_Name")}, instance.paths)
         return cue
-
-    def time_run(self, systems, run, stop, transforms, world, entry, trail_time) -> dict:
-        """A system goes with its node: `hideAt` where an `active` op switches the node or a parent off."""
-        result = super().time_run(systems, run, stop, transforms, world, entry, trail_time)
-        activity = Activity(transforms, run["ops"])
-        times = sorted({op["t"] for op in activity.ops})
-        for system, timing in zip(systems, result["systems"], strict=True):
-            start = timing["playAt"]
-            if start is None:
-                continue
-            off = next((t for t in times if t > start and not activity.at(system["path"], t)), None)
-            if off is not None and (timing.get("hideAt") is None or off < timing["hideAt"]):
-                timing["hideAt"] = off
-                timing["end"] = off if timing["end"] is None else min(timing["end"], off)
-        ends = [timing["end"] for timing in result["systems"] if timing["end"] is not None]
-        clips = [op["t"] + self.pool.entry("clip", op["clip"])["length"] / op.get("speed", 1)
-                 for op in run["ops"] if op["op"] == "anim" and op.get("clip")]
-        result["length"] = number(max(ends or [0.0]))
-        result["span"] = number(max([result["length"], *clips]))
-        return result
 
 
 def used_pool(effect: dict, section: dict, clips: dict) -> dict:
@@ -199,7 +152,7 @@ def build_finishers(client, unity, index, root: Path, spec: dict, log=print, gua
                 continue
             entry[variant] = prefab
             if prefab not in built:
-                built[prefab] = effects.effect(prefab, {"prefab": prefab, "finish": True})
+                built[prefab] = effects.effect(prefab, {"prefab": prefab, "finish": True, "timeline": True})
                 log(f"  finisher {prefab}: {len(built[prefab]['systems'])} systems, damage at "
                     f"{effects.found[prefab]['damageAt']} s, length {built[prefab]['length']} s")
         entry["notExported"] = sorted(field for field, value in tree.items()

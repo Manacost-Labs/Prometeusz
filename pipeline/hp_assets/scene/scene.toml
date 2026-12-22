@@ -1279,3 +1279,159 @@ only = ["FX_LightBugs_new"]
 fsm = ""
 hold = true
 why = "the fireflies over the Stormwind table; they loop as long as the board stands"
+
+# Battlegrounds Duos: the teammate's portal, pings and team tile; the mulligan's coin (docs/fidelity.md 34, 36, 74, 123)
+
+[actors."leaderboard.team"]
+prefab = "PlayerLeaderboardTeamDuo"
+why = "Duos: the tile of a team, one health and armor bar for two (PlayerLeaderboardDuosTeam: the border colours, the place badges); the two heroes are PlayerCard 1 and 2 at TopTileBone and BottomTileBone, or one over the other when the team pops out"
+
+[spells."duo.portal"]
+prefab = "BaconFX_Duos_DeckPortal"
+why = "Duos: the portal in the place of the deck (DuosPortal): blue at rest, green while a card can be passed, red while it cannot; the teammate's health and armor, the cost of a pass (CoinRoot) and the hourglasses are off until the code needs them"
+
+[effects."duo.portal"]
+prefab = "BaconFX_Duos_DeckPortal"
+only = ["Root"]
+hold = true
+why = "the portal at rest (the start state: blue)"
+
+[effects."duo.portal.blue"]
+prefab = "BaconFX_Duos_DeckPortal"
+only = ["Root"]
+play = "Portal_Blue"
+hold = true
+
+[effects."duo.portal.green"]
+prefab = "BaconFX_Duos_DeckPortal"
+only = ["Root"]
+play = "Portal_Green"
+hold = true
+
+[effects."duo.portal.red"]
+prefab = "BaconFX_Duos_DeckPortal"
+only = ["Root"]
+play = "Portal_Red"
+hold = true
+
+[effects."duo.portal.vacuum"]
+prefab = "BaconFX_Duos_DeckPortal"
+only = ["Root"]
+play = "Portal_Green_VacuumOn"
+branch = { "isGreen?" = "Yes" }
+stop = "Portal_Green_VacuumOff"
+hold = true
+why = "a card is held over the green portal: the cone that draws it in"
+
+[effects."duo.portal.swap"]
+prefab = "BaconFX_Duos_DeckPortal"
+only = ["Root"]
+play = "Portal_SwapPortrait"
+why = "the picture in the portal changes (the teammate's hero, our own while we look at the teammate's board)"
+
+[effects."duo.portal.grow"]
+prefab = "BaconFX_Duos_DeckPortal"
+only = ["Root", "PortalGrowShrinkEffects_Root"]
+play = "Portal_Grow"
+
+[effects."duo.portal.shrink"]
+prefab = "BaconFX_Duos_DeckPortal"
+only = ["Root", "PortalGrowShrinkEffects_Root"]
+play = "Portal_Shrink"
+
+[spells."duo.hand.flow"]
+prefab = "Card_Hand_Ally_PortalFlow"
+why = "a card of the hand that can be passed (250): green outline and motes towards the portal"
+
+[effects."duo.hand.flow"]
+prefab = "Card_Hand_Ally_PortalFlow"
+play = "Birth"
+branch = { "Birth State" = "StartRight" }
+stop = "Death"
+hold = true
+
+[spells."duo.hand.enter"]
+prefab = "Card_Hand_Ally_PortalEnter"
+why = "the card goes into the portal (253): the FSM moves the actor to the portal and scales it to 0, no picture of its own"
+
+[spells."duo.hand.arrive"]
+prefab = "ReuseFX_Generic_SpawnToHand_FromBGPortal_Super"
+why = "a card the teammate passed comes out of the portal (258)"
+
+[effects."duo.hand.arrive"]
+prefab = "ReuseFX_Generic_SpawnToHand_FromBGPortal_Super"
+play = "Death"
+timeline = true
+
+[spells."duo.hand.warp"]
+prefab = "BaconFX_Duos_HandWrap"
+why = "a card goes to the teammate by a spell, not over the portal (the typo is the client's); BaconFX_Duos_HandWarp_Super, which the cards name, only puts it on the target"
+
+[effects."duo.hand.warp"]
+prefab = "BaconFX_Duos_HandWrap"
+
+[spells."duo.minion.warp"]
+prefab = "BaconFX_Duos_MinionWarp"
+why = "a minion of the board goes to the teammate; the target's effect of BaconFX_Duos_MinionWarp_Super"
+
+[effects."duo.minion.warp"]
+prefab = "BaconFX_Duos_MinionWarp"
+
+[spells."duo.vignette"]
+prefab = "BaconFX_Duos_Teammate_PortalVignette"
+why = "round the screen while the player looks at the teammate's board; its Animator has the way in and out"
+
+[effects."duo.vignette"]
+prefab = "BaconFX_Duos_Teammate_PortalVignette"
+play = "Birth"
+stop = "Death"
+hold = true
+
+[spells."duo.ping"]
+prefab = "Card_Play_Ally_TeammatePing"
+why = "a teammate's ping over a minion (243): the bubble and the picture of [sprites], both SpriteRenderers"
+
+[spells."duo.ping.hero"]
+prefab = "Card_Play_Hero_TeammatePing"
+
+[spells."duo.ping.power"]
+prefab = "Card_Play_HeroPower_TeammatePing"
+
+[spells."duo.ping.hand"]
+prefab = "Card_Hand_Ally_TeammatePing"
+
+[spells."duo.pair"]
+prefab = "Card_Play_Ally_Bacon_Pair_Teammate"
+why = "the teammate has a copy of this minion (245)"
+
+[spells."duo.pair.hand"]
+prefab = "Card_Hand_Ally_Bacon_Pair_Teammate"
+
+[effects."duo.triple"]
+prefab = "Card_Play_Ally_Bacon_LastofaTriple_Teammate"
+hold = true
+why = "with this minion the teammate has three (244)"
+
+[effects."duo.triple.hand"]
+prefab = "Card_Hand_Ally_Bacon_LastofaTriple_Teammate"
+hold = true
+
+[spells."mulligan.coin"]
+prefab = "Coin"
+why = "the coin of the mulligan (MulliganManager.coinPrefab, CoinEffect): CoinSpawn flies in with sparks, then the coin itself: MulliganCoinDrop1_Edit when it falls to us, Drop2 to the opponent, MulliganCoinDropGo2Card and Coin2Card when it turns into the card"
+
+[effects."mulligan.coin.card"]
+prefab = "Coin"
+fsm = "Coin/GameObject"
+play = "Birth"
+why = "the coin becomes The Coin's card: motes under the card, 0.1 s"
+
+# Pictures the code puts on a SpriteRenderer: scene.json namedSprites
+
+[sprites]
+"ping.bubble" = "TeammatePing_ChatBubble"
+"ping.check" = "TeammatePing_Check"
+"ping.exclamation" = "TeammatePing_Exclamation"
+"ping.question" = "TeammatePing_Question"
+"ping.warp" = "TeammatePing_Warp"
+"ping.x" = "TeammatePing_X"

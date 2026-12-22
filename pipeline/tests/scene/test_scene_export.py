@@ -440,3 +440,29 @@ def test_a_skinned_mesh_names_its_bones_and_keeps_its_file(tmp_path):
     PrefabWalker(unity, plain).walk(unity.file.objects[root], Part("STW_Flag"))
     (with_skin,), (without,) = bent.section()["meshes"], plain.section()["meshes"]
     assert with_skin.pop("skin") == skin and with_skin == without
+
+
+def test_a_sprite_is_a_rectangle_of_its_texture(tmp_path):
+    """A teammate's ping: the bubble is packed without its empty border, the picture is the code's to choose."""
+    unity = FakeUnity()
+    atlas = unity.texture("PingAtlas", size=(8, 4))
+    bubble = unity.add("Sprite", {
+        "m_Name": "Bubble", "m_Rect": {"x": 0, "y": 0, "width": 4, "height": 4}, "m_PixelsToUnits": 2.0,
+        "m_Pivot": {"x": 0.5, "y": 0.5},
+        "m_RD": {"texture": pptr(atlas), "textureRect": {"x": 4, "y": 0, "width": 3, "height": 4},
+                 "textureRectOffset": {"x": 1, "y": 0}}}, "Bubble")
+    _, root = unity.node("Ping", None)
+    white = {"r": 1.0, "g": 1.0, "b": 1.0, "a": 1.0}
+    for name, picture in (("ChatBubbleSprite", pptr(bubble)), ("PingSprite", pptr(0))):
+        child, _ = unity.node(name, root)
+        unity.component(child, "SpriteRenderer", {"m_Sprite": picture, "m_Color": white, "m_FlipX": 0, "m_FlipY": 0,
+                                                  "m_SortingOrder": 1, "m_Enabled": 1})
+    pool = Pool(unity, lambda obj: unity.name_of(obj), tmp_path, texture_webp, read_mesh=unity.read_mesh)
+    data = PrefabWalker(unity, pool).walk(unity.file.objects[root], Part("Ping")).json()
+    first, second = data["sprites"]
+    assert (first["path"], first["t"], first["sort"]) == ("Ping/ChatBubbleSprite", 1, [0, 1])
+    assert second["sprite"] is None
+    (sprite,) = pool.section()["sprites"]
+    assert sprite["id"] == first["sprite"]
+    assert sprite["rect"] == [-0.5, -1.0, 1.0, 1.0] and sprite["uv"] == [0.5, 0.0, 0.875, 1.0]
+    assert pool.entry("texture", sprite["tex"])["name"] == "PingAtlas"

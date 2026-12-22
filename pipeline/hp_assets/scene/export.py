@@ -66,6 +66,8 @@ READ_BEHAVIOURS = {
     "CustomHeroFrameBehaviour", "PlayerLeaderboardManager", "SpellTable",
     # the leaderboard, hero choice and end screen actors of P2d
     "PlayerLeaderboardMainCardActor", "HeroChoiceActor", "PlayerLeaderboardSoloTeam", "PlayerLeaderboardCard",
+    # Duos (fidelity 34, 36, 74): the team's tile, the portal; the mulligan's coin
+    "PlayerLeaderboardDuosTeam", "DuosPortal", "CoinEffect",
     "SpriteSheetImage", "ManaCrystal", "Notification", "BaconTwoScoop", "Banner", "GemObject",
     # the states of the hero choice's Confirm (P2f, QA P2d Q6)
     "VisualController", "MulliganButton",
@@ -198,8 +200,9 @@ class Pool:
         self.materials: dict[tuple, dict] = {}
         self.textures: dict[tuple, dict] = {}
         self.clips: dict[tuple, dict] = {}
+        self.sprites: dict[tuple, dict] = {}
         self._contexts: dict[tuple, tuple[dict, dict]] = {}  # Mecanim clip -> the hashes it was decoded with
-        self._ids: dict[str, dict[str, tuple]] = {"mesh": {}, "material": {}, "texture": {}, "clip": {}}
+        self._ids: dict[str, dict[str, tuple]] = {"mesh": {}, "material": {}, "texture": {}, "clip": {}, "sprite": {}}
 
     def unique(self, kind: str, name: str, path_id: int, key: tuple) -> str:
         taken = self._ids[kind]
@@ -254,6 +257,29 @@ class Pool:
                     entry["quality"] = quality
             self.textures[key] = entry
         return self.textures[key]
+
+    def sprite(self, obj) -> str:
+        """A Sprite (the teammate's pings) as a rectangle of its texture: `rect` is the quad round the node's origin in
+        its own units (x0, y0, x1, y1: the pivot is at 0, 0), `uv` the part of the texture it shows, from the bottom
+        left as Unity counts."""
+        key = (obj.assets_file.name, obj.path_id)
+        if key not in self.sprites:
+            tree = self.unity.tree(obj)
+            data, whole, pivot = tree["m_RD"], tree["m_Rect"], tree["m_Pivot"]
+            texture = self.texture(self.unity.deref(obj, data["texture"]))
+            part, offset, scale = data["textureRect"], data["textureRectOffset"], tree["m_PixelsToUnits"]
+            left = (offset["x"] - pivot["x"] * whole["width"]) / scale
+            bottom = (offset["y"] - pivot["y"] * whole["height"]) / scale
+            self.sprites[key] = {
+                "id": self.unique("sprite", tree["m_Name"], obj.path_id, key),
+                "tex": texture["id"],
+                "rect": rounded([left, bottom, left + part["width"] / scale, bottom + part["height"] / scale]),
+                "uv": rounded([part["x"] / texture["w"], part["y"] / texture["h"],
+                               (part["x"] + part["width"]) / texture["w"],
+                               (part["y"] + part["height"]) / texture["h"]]),
+                "source": self.unity.label(obj),
+            }
+        return self.sprites[key]["id"]
 
     def material(self, obj, encode: Callable[[object], bytes] | None = None, encoded: tuple[str, ...] = ()) -> str:
         """A material written once; `encode` writes the textures of the `encoded` slots (the particles' main texture
@@ -367,7 +393,9 @@ class Pool:
                 for entry in sorted(self.clips.values(), key=lambda e: e["id"])}
 
     def section(self) -> dict:
+        sprites = {"sprites": sorted(self.sprites.values(), key=lambda e: e["id"])} if self.sprites else {}
         return {
+            **sprites,
             "meshes": sorted(self.meshes.values(), key=lambda e: e["id"]),
             "materials": sorted(self.materials.values(), key=lambda e: e["id"]),
             "textures": sorted(self.textures.values(), key=lambda e: e["id"]),
@@ -439,6 +467,7 @@ class Instance:
     controllers: list[tuple] = field(default_factory=list)  # (index into animators, controller object): the caller
     particles: list = field(default_factory=list)  # node paths; build links them to particles.json
     fx: list[dict] = field(default_factory=list)  # {path, t, shown, ps, renderer, trail}: read by `particles`
+    sprites: list[dict] = field(default_factory=list)  # SpriteRenderers: flat pictures without a mesh
     lights: list[dict] = field(default_factory=list)
     cameras: list[dict] = field(default_factory=list)
     colliders: list[dict] = field(default_factory=list)
@@ -446,7 +475,7 @@ class Instance:
 
     def json(self) -> dict:
         result = {"prefab": self.prefab, "source": self.source, "transforms": self.transforms, "nodes": self.nodes}
-        for name in ("behaviours", "animations", "animators", "particles", "lights", "cameras", "colliders"):
+        for name in ("behaviours", "animations", "animators", "particles", "sprites", "lights", "cameras", "colliders"):
             if getattr(self, name):
                 result[name] = getattr(self, name)
         return result
@@ -562,6 +591,15 @@ class PrefabWalker:
                 instance.nodes.append(node)
                 if skinned:
                     instance.bones.append((node, [b.get("m_PathID") for b in tree.get("m_Bones", [])]))
+        for sprite in by_type.get("SpriteRenderer", []) if part.render else []:
+            tree = self.unity.tree(sprite)
+            picture = self.unity.deref(sprite, tree.get("m_Sprite"))  # none: the code or the FSM picks it
+            instance.sprites.append({
+                "path": path, "t": index, "sprite": self.pool.sprite(picture) if picture is not None else None,
+                "color": vector(tree["m_Color"], "rgba"), "flip": [bool(tree["m_FlipX"]), bool(tree["m_FlipY"])],
+                "sort": [tree.get("m_SortingLayerID", 0), tree.get("m_SortingOrder", 0)],
+                "enabled": bool(tree.get("m_Enabled", 1)),
+            })
         for animation in by_type.get("Animation", []):
             tree = self.unity.tree(animation)
             clips = [self.unity.deref(animation, c) for c in tree.get("m_Animations", [])]

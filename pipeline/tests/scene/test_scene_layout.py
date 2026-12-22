@@ -2,9 +2,10 @@
 
 import numpy as np
 import pytest
+from scene_fakes import vec
 
 from hp_assets.scene.export import Instance
-from hp_assets.scene.layout import CODE, camera_json, light_json, quaternion, zones_json
+from hp_assets.scene.layout import CODE, camera_json, light_json, mark_pc, quaternion, zones_json
 
 
 def transform(path, parent, p=(0.0, 0.0, 0.0), r=(0.0, 0.0, 0.0, 1.0), s=(1.0, 1.0, 1.0)):
@@ -87,3 +88,23 @@ def test_quaternion_round_trips_a_rotation():
 def test_code_constants_name_the_client_build():
     assert "37.2.0.258741" in CODE["source"]
     assert CODE["playZone"]["transitionTime"] == 1.0 and CODE["playZone"]["transitionEase"] == "easeOutExpo"
+
+
+def test_a_transform_names_its_place_for_a_pc_only_where_it_differs():
+    """Card_Play_Weapon was saved in the phone's view: its gems stand elsewhere, half as large again."""
+    def override(path, x, scale):
+        turn = {"x": 0.0, "y": 0.0, "z": 0.0, "w": 1.0}
+        return {"path": path, "class": "TransformOverride", "fields": {
+            "m_screenCategory": [1, 4], "m_localRotation": [turn, turn],
+            "m_localPosition": [vec(-0.6, 0.4, -0.45), vec(x, 0.2, -0.38)],
+            "m_localScale": [vec(1.5, 1.5, 1.5), vec(scale, scale, scale)]}}
+
+    saved = {"p": [-0.6, 0.4, -0.45], "r": [0.0, 0.0, 0.0, 1.0], "s": [1.5, 1.5, 1.5]}
+    instance = Instance("Card_Play_Weapon", "")
+    instance.transforms = [{"path": "Attack", "parent": -1, **saved},
+                           {"path": "Same", "parent": -1, **saved, "p": [0.0, 0.2, -0.38]}]
+    instance.behaviours = [override("Attack", -0.538, 1.0), override("Same", 0.0, 1.5)]
+    mark_pc(instance)
+    assert instance.transforms[0] == {"path": "Attack", "parent": -1, **saved, "pc": {
+        "p": [-0.538, 0.2, -0.38], "r": [0.0, 0.0, 0.0, 1.0], "s": [1.0, 1.0, 1.0]}}
+    assert "pc" not in instance.transforms[1]

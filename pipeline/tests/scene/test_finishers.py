@@ -30,6 +30,9 @@ def test_a_control_clip_leaves_an_active_node_on_and_plays_only_a_node_with_a_sy
     ops = director.timeline_ops([control("P/A", 0.0, 1.0, active=1, postPlayback=2, updateParticle=1)], 0.0,
                                 {"P/A": True}, set(), None)
     assert [op["op"] for op in ops] == ["active"]
+    # the game's own control track (the Duos portal's cards) differs by its random seed alone
+    seeded = {**control("P/A", 0.0, 1.0, active=1, postPlayback=2, updateParticle=1), "class": "ControlRandomizedTrack"}
+    assert [op["op"] for op in director.timeline_ops([seeded], 0.0, {"P/A": True}, {"P/A"}, None)] == ["active", "play"]
     # a node outside the prefab is not ours to switch
     assert director.timeline_ops([control(None, 0.0, 1.0, active=1)], 0.0, {"P/A": True}, set(), None) == []
 
