@@ -48,7 +48,7 @@ parts = [
 [boards.standard]
 why = "P2l: the standard game's table (Standard, Wild, Arena). The replay does not say which board a game had (Power.log neither: the server's GameSetup board is not logged), so the default one: BOARD 1 Stormwind (STW, the DBF's first real board; 35 more in the census of P2l). BoardStandardGame gives the decks (DeckStates: Deck_Full/75/50/25/1, the card back's material by the code, CardBackDeckDisplay; ZoneDeck picks the thickness by the count), the weapon sockets (WeaponSocketMgr: the code shows one of PlaySurface_Wep*) and the Death Knight's corpse counters (shown by the code for a DK); the mana counters' UberText (x/y). STW's own Animators (the gryphon, the clock) are left out: a clip of the gryphon's controller (Screech 1) binds curves to bones the prefab does not hold), so the gryphon, whose prefab pose is in flight over the camera, is hidden (its Animator sits it in the nest)"
 parts = [
-  { prefab = "STW", bundle = "initial_base_qualityhigh_global-4059ef3d-prefab-0.unity3d", animate = false, hidden = ["STW_Gryphon_Animated"] },
+  { prefab = "STW", bundle = "initial_base_qualityhigh_global-4059ef3d-prefab-0.unity3d", hidden = ["STW_Gryphon_Animated"] },
   { prefab = "BoardStandardGame", only = ["DeckStates", "WeaponSocketMgr", "ManaCrystalMgr", "ManaCounter_Friendly", "ManaCounter_Opposing", "CorpseCounter_Friendly", "CorpseCounter_Opposing", "Fatigue_DeckGlow"], hidden = ["CorpseCounter_Friendly", "CorpseCounter_Opposing", "Fatigue_DeckGlow"] },
 ]
 
@@ -605,7 +605,7 @@ names = ["AllyInPlay_ReadyAttack", "AllyInPlay_FinishAttack", "AllyAttack_IMPACT
 # stops: the effect lasts while its tag does), finish (looping systems nothing stops end where the FSM run ends at a
 # state without transitions: the spell is done; not at one waiting for an event or back at a state it ran), variants
 # (name -> branch overrides: other runs of the same FSM, each with its own timing), fsm (node of the FSM, default: the
-# root's).
+# root's; "" for none: the prefab's FSMs are not this effect's).
 
 # Attack impact at the target by damage (layout.attack m_ImpactDefHandles): Small, regular, Large, Mega.
 [effects."impact.small"]
@@ -1264,3 +1264,18 @@ prefab = "Card_Hand_Ability_HandFull"
 
 [effects."std.hand.full.weapon"]
 prefab = "Card_Hand_Weapon_HandFull"
+
+# The rest of the list (docs/fidelity.md 57, 80, 114)
+
+[effects."std.spellpower"]
+prefab = "Card_Play_Ally_SpellPower"
+hold = true
+why = "SPELLPOWER of a minion (94): the motes loop"
+
+[effects."std.board.lightbugs"]
+prefab = "STW"
+bundle = "initial_base_qualityhigh_global-4059ef3d-prefab-0.unity3d"
+only = ["FX_LightBugs_new"]
+fsm = ""
+hold = true
+why = "the fireflies over the Stormwind table; they loop as long as the board stands"

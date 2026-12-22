@@ -204,6 +204,8 @@ def check_instance(check, label: str, instance: dict, ids: dict[str, set[str]]) 
             check.fail(f"{where}: matrix is not 4x4")
         if not 0 <= node.get("t", -1) < len(transforms):
             check.fail(f"{where}: transform {node.get('t')} is out of range")
+        if any(bone is not None and not 0 <= bone < len(transforms) for bone in node.get("bones", [])):
+            check.fail(f"{where}: a bone is out of range")
     for animation in instance.get("animations", []):
         for clip in [*animation.get("clips", []), animation.get("default")]:
             if clip is not None and clip not in ids["clip"]:

@@ -351,6 +351,9 @@ def verify(root: Path, build: str | None = None, current: bool = True) -> tuple[
         check.file(f"fonts.{name}", font, CLIENT_SOURCE)
         if "page" in font:
             check.file(f"fonts.{name}.page", font["page"])
+        if outline := font.get("outline"):  # packs from 2026-12-22 on
+            check.file(f"fonts.{name}.outline", outline)
+            check.file(f"fonts.{name}.outline.page", outline["page"])
     check_precompressed(check, manifest.get("precompressed"))
     check_unlisted(check)
     if why := files.stale(root):

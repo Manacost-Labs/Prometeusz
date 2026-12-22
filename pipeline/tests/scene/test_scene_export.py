@@ -9,6 +9,7 @@ from scene_fakes import FakeUnity, clip_tree, minion, pptr
 from hp_assets.manifest import lossless_webp, lossy_webp, sha256_hex, webp_lossy
 from hp_assets.model import MeshData
 from hp_assets.scene import particles
+from hp_assets.scene.build import merged
 from hp_assets.scene.export import (
     COLOR_SLOTS,
     DATA_IN_COLOR_SLOTS,
@@ -414,3 +415,28 @@ def test_the_card_back_names_its_material_and_texture_by_pool_id(tmp_path):
     assert pool.entry("texture", texture_id)["name"] == "GenFX_Card_Back_Default_D"
     banner = next(b for b in instance.behaviours if b["class"] == "Banner")["fields"]
     assert banner["m_Texture"] == {"ref": "fake_bundle.unity3d:GenFX_Card_Back_Default_D"}
+
+
+def test_a_skinned_mesh_names_its_bones_and_keeps_its_file(tmp_path):
+    """The flag of the Stormwind table: its bones are nodes below the mesh, and one is outside the kept part."""
+    unity = FakeUnity()
+    shader = unity.add("Shader", {}, "Custom/Card/UnlitTexture")
+    cloth, mesh = unity.material("Flag", shader, {}), unity.mesh("Flag_mesh", 1)
+    _, root = unity.node("STW_Flag", None)
+    flag, first = unity.node("Flag_joint1", root)
+    _, second = unity.node("Flag_joint2", first)
+    unity.component(flag, "SkinnedMeshRenderer", {"m_Mesh": pptr(mesh), "m_Materials": [pptr(cloth)], "m_Enabled": 1,
+                                                  "m_Bones": [pptr(first), pptr(second), pptr(999)]})
+    skin = {"bind": [[1.0] * 16] * 3, "joints": [0] * 16, "weights": [1.0, 0.0, 0.0, 0.0] * 4}
+
+    def pool(folder, read_skin):
+        return Pool(unity, lambda obj: unity.name_of(obj), tmp_path / folder, lossless_webp,
+                    read_mesh=unity.read_mesh, read_skin=read_skin)
+
+    bent, plain = pool("a", lambda obj: skin), pool("b", lambda obj: None)
+    instance = PrefabWalker(unity, bent).walk(unity.file.objects[root], Part("STW_Flag"))
+    assert node(instance, "STW_Flag/Flag_joint1")["bones"] == [1, 2, None]
+    assert merged([instance, instance]).nodes[1]["bones"] == [4, 5, None]
+    PrefabWalker(unity, plain).walk(unity.file.objects[root], Part("STW_Flag"))
+    (with_skin,), (without,) = bent.section()["meshes"], plain.section()["meshes"]
+    assert with_skin.pop("skin") == skin and with_skin == without

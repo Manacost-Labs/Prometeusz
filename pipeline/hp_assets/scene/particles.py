@@ -857,7 +857,7 @@ class EffectBuilder:
 
     def fsm_of(self, key: str, entry: dict, instance, keys: list[str]) -> tuple[dict | None, str]:
         """The FSM that drives the effect: the one on `fsm` (a node path), else the root's, else the only one."""
-        wanted = entry.get("fsm")
+        wanted = entry.get("fsm") or None
         root = instance.transforms[0]["path"]
         chosen = None
         for item_key in keys:
@@ -890,7 +890,8 @@ class EffectBuilder:
         def kept(path: str) -> bool:
             return not only or any(matches(name, only) for name in path.split("/"))
 
-        fsm_keys = self.builder.add_fsms(f"effect:{key}", instance)
+        # `fsm = ""`: the FSMs of the prefab are not the effect's (one system of a whole board)
+        fsm_keys = [] if entry.get("fsm") == "" else self.builder.add_fsms(f"effect:{key}", instance)
         fsm, owner = self.fsm_of(key, entry, instance, fsm_keys)
         root = instance.transforms[0]["path"]
         find_clip = self.clip_finder(key, instance)

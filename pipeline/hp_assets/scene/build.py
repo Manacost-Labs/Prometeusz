@@ -104,7 +104,8 @@ def merged(instances: list[Instance]) -> Instance:
         shift = len(result.transforms)
         result.transforms += [{**t, "parent": t["parent"] + shift if t["parent"] >= 0 else -1}
                               for t in instance.transforms]
-        result.nodes += [{**n, "t": n["t"] + shift} for n in instance.nodes]
+        result.nodes += [{**n, "t": n["t"] + shift, **({"bones": [b if b is None else b + shift for b in n["bones"]]}
+                                                       if "bones" in n else {})} for n in instance.nodes]
         result.colliders += [{**c, "t": c["t"] + shift} for c in instance.colliders]
         for name in ("behaviours", "animations", "animators", "particles", "lights", "cameras", "fsms"):
             getattr(result, name).extend(getattr(instance, name))

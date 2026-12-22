@@ -327,6 +327,12 @@ the crystals; the player tints buffed and damaged values. The font file is never
 A language whose client draws the stats in another font gets its own atlas, `fonts."numbers.<lang>"` with `"lang"`
 (ruRU: Benguiat, `BNT85_Outline`); the player takes it for that language and `numbers` for the others.
 
+`outline` of each of them is the same digits with the outline apart: `fonts/numbers.outline.fnt` + `.png` (and
+`numbers.ru.outline.*`), on the same base line and with the same advances, each glyph's box wider by `spread` (9 px) on every
+side. In the page red is the fill (0–1) and green is 1 on the glyph and falls to 0 at `spread` px from its edge: an outline of
+`w` px of the 64 px em is where green is above `1 - w / spread`; it takes any colour. `w` = `m_OutlineSize` × 0.032 × 64
+(the stats' 2.2–4.0 are 4.5–8.2 px). Read it as numbers, not as sRGB.
+
 ## scene (the 3D scene)
 
 The Battlegrounds board as the client draws it: both default board skins, the actors as templates (minions, heroes,
@@ -1329,6 +1335,9 @@ just the effect). Sizes are the new textures and meshes, before compression.
 | Camera shake | the `CameraShaker` entry in `behaviours` of an effect (`impact*`, `hero.impact*`, `summon.medium`, `summon.large`...): `m_Amount` (units, xyz) times `m_IntensityCurve` over its time. `StartShake` starts it: a clip event (`AllyAttack_WorldImpact_AnimEvents`) or the FSM's `InvokeMethod` with its `delay` | 0 |
 | Minion shake (`ShakeAllMinions...`, `ShakeMinionsAction`) | `spells."minion.shake"`: its controller's state `Minion Shake Blend Tree` has `blend`: `params` (`posx`, `posy`) and `clips` with each clip's place `at`: the direction by its axis, the strength by its length (0.1 small, 0.5 medium, 1 large) | 0.03 |
 | Shader formulas (66, 88, 89, 113) | `shaders.json` `formula` of `Hero/Additive/Additive`, `Hero/Additive/AdditiveFresnelScroll`, `Hero/Self-Illumin_Diffuse`, `Custom/Card/UnlitTextureDualClass`, `Custom/Card/Unlit_2Texture2uv`, `Hero/Unlit/Unlit_2Texture2uv`, `Hero/FX_Wind_Diffuse`, `Hero/Particle/Particles_Transparent_ColorAsAlpha`, `Effects/FX_Transparent_ColorAsAlpha`, `FX/CommonFX` (the pass `drawn` of the two card frame shaders is now the coloured one, 1) | 0.02 |
+| Spell damage of a minion (57), the fireflies over the Stormwind table (114) | `effects."std.spellpower"`, `effects."std.board.lightbugs"` (its places are the board's: root `STW`) | 0.01 |
+| The gryphon in its nest (80), the flag and the sign that bend (79) | `boards.standard`: `animators` has the gryphon's controller (`Tail` loops, `Idle`, `Look`, `Clean`, `Screech`, `Snap`; the node is still `visible: false`). A skinned node has `bones` (indices of `transforms`), its mesh in `meshes` has `skin`: `bind` (a matrix per bone, column-major), `joints` and `weights` (four per vertex). A vertex is the sum of weight × the bone's matrix in the board × `bind` × the vertex; the node's own `m` is not used. The flag's loop is `STW_FlagIdleWind`, the sign's `STW_InnSignIdleSwing1` | 0.26 |
+| Digits with an outline of any width and colour (111) | `fonts.numbers.outline`, `fonts."numbers.ru".outline` ("Digits atlas") | 0.1 |
 
 What stands while the tag holds and what only flashes is in the FSMs: the bolt of `trigger` and `avenge`, `RallyModel`,
 the weapon's badges, the gems, `aura`, `titan`, `dark.gift`, `rush`'s motes and the magnetic lightning stand; `charge`,
