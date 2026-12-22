@@ -18,7 +18,8 @@ export function forgetLeaving(page: Page, errors: () => string[]): void {
   let recent: { text: string; at: number }[] = [];
   const drop = (text: string): void => {
     const list = errors();
-    const at = list.findLastIndex(one => one.endsWith(text));
+    // A list of messages alone lacks the start: Playwright takes the words before the first `: ` for the error's name.
+    const at = list.findLastIndex(one => one.endsWith(text) || text.endsWith(one));
     if (at >= 0) list.splice(at, 1);
   };
   const seen = (text: string): void => {
@@ -26,7 +27,7 @@ export function forgetLeaving(page: Page, errors: () => string[]): void {
     if (leaving) drop(text);
     else recent.push({ text, at: Date.now() });
   };
-  page.on('pageerror', error => { seen(error.message); });
+  page.on('pageerror', error => { seen(String(error)); });
   page.on('console', message => { if (message.type() === 'error') seen(message.text()); });
   page.on('request', request => {
     if (!request.isNavigationRequest() || request.frame() !== page.mainFrame()) return;
