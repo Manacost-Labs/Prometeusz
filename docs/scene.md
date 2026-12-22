@@ -500,7 +500,7 @@ Not in the pack, so ours (допущение): the pause between glints (`Random
 location's own are used), how `CurveFloat` and `MultiplyValue` join in the speed of the taunt's shards, and the fade of
 the golden shards. The divine shield at rest keeps the thin look the owner chose, without the glow its birth ends with.
 A reborn minion's outer shards (`AdditiveFresnelScroll`) and the light under its rim
-(`Unlit_2Texture2uv`) are drawn by their formulas with the clip's own `_Intensity` and `_AlphaIntensity`; the light is
+(`Particles_Transparent_ColorAsAlpha`) are drawn by their formulas with the clip's own `_Intensity` and `_AlphaIntensity`; the light is
 drawn before the rim, which stands 0.012 above it. A pack without these formulas keeps the fitted light and no shards. The
 rim (`AddMultiplyFXRotation`) has no formula and keeps its fitted look; the inner shards stay at `_Intensity` 0. The
 golden dragon takes the golden cards' banner atlas, where its mesh is laid out: the texture its prefab lists is blank there.
@@ -623,12 +623,12 @@ formula only when the pack has one (`hasFormula`); an older pack keeps the look 
 
 | Shader | Where |
 |---|---|
-| `Hero/Self-Illumin_Diffuse` | the gems of attack, health and durability, the frame's debris |
-| `Custom/Card/Unlit_2Texture2uv`, `Hero/Unlit/Unlit_2Texture2uv` | the overlays of cards in the hand, the light of reborn |
+| `Hero/Self-Illumin_Diffuse` | a weapon's frame, its sword and shield of durability, the jar of poison, the debris of a hero's frame |
+| `Custom/Card/Unlit_2Texture2uv`, `Hero/Unlit/Unlit_2Texture2uv` | the banners and overlays of cards in the hand (minion, spell, weapon, hero, location, quest's tray) |
 | `FX/CommonFX` | a sigil's birth (`constructed/sigil.ts`), the glows of the standard table that carry it |
-| `Hero/Additive/Additive` | rays of the places, the button's glow |
-| `Hero/Additive/AdditiveFresnelScroll` | the shards of reborn |
-| `Hero/Particle/Particles_Transparent_ColorAsAlpha` | meshes only; the particles keep rule 9 of `fx/materials.ts` |
+| `Hero/Additive/Additive` | 81 materials: the glows and cracks of a summon, a weapon's birth, rays of the places, the button's glow |
+| `Hero/Additive/AdditiveFresnelScroll` | the shards of reborn, the curls of windfury |
+| `Hero/Particle/Particles_Transparent_ColorAsAlpha` | the light under the rim of reborn and the other meshes with it; the particles keep rule 9 of `fx/materials.ts` |
 | `Hero/FX_Wind_Diffuse` | the leaves of the standard table (`STW_ChurchLeafs`, `STW_InnLeafs`): the sway is in the vertex program, still with reduced motion |
 
 Still without a formula in the pack, so with a допущение: the haze of stealth (`Unlit_Transparent2uvScrollMaskScroll`),
