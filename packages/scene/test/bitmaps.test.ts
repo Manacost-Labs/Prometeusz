@@ -1,7 +1,7 @@
 // Pictures decoded in a worker (P4g, R6 finding 2): the page fetches, the worker decodes with the options three.js
 // would use; a worker that breaks hands its pictures and all later ones to the page; a released scene decodes nothing.
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { BITMAP_OPTIONS, Bitmaps } from '../src/bitmaps.ts';
+import { BITMAP_OPTIONS, Bitmaps, isWebKit, PictureElements } from '../src/bitmaps.ts';
 import { PICTURE_MS, Timeout } from '../src/fetch.ts';
 
 /** A worker stand-in: records what is posted, answers when the test says. */
@@ -112,5 +112,43 @@ describe('pictures decoded off the main thread (P4g)', () => {
     await expect(pictures.decode(new Blob(['b']), BITMAP_OPTIONS)).rejects.toThrow('disposed');
     expect(worker.terminated).toBe(true);
     expect(local).not.toHaveBeenCalled();
+  });
+});
+
+describe('pictures of WebKit, decoded in <img> elements', () => {
+  it('every WebKit, web views and iOS browsers too, not Chromium', () => {
+    const mac = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko)';
+    expect(isWebKit(`${mac} Version/26.0 Safari/605.1.15`)).toBe(true);
+    expect(isWebKit(mac)).toBe(true); // WKWebView
+    expect(isWebKit('Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/131.0 Mobile/15E148 Safari/604.1')).toBe(true);
+    expect(isWebKit('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36')).toBe(false);
+    expect(isWebKit('Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:133.0) Gecko/20100101 Firefox/133.0')).toBe(false);
+  });
+
+  it('as they are, or drawn into a canvas at the width asked for; the address is let go either way', async () => {
+    const revoked: string[] = [];
+    let broken = false;
+    vi.stubGlobal('fetch', () => Promise.resolve(new Response(new Blob(['x']), { status: 200 })));
+    vi.stubGlobal('URL', { createObjectURL: () => 'blob:1', revokeObjectURL: (u: string) => { revoked.push(u); } });
+    vi.stubGlobal('Image', class {
+      src = '';
+      naturalWidth = 512;
+      naturalHeight = 776;
+      decode(): Promise<void> { return broken ? Promise.reject(new Error('EncodingError')) : Promise.resolve(); }
+    });
+    const drawn: unknown[][] = [];
+    const canvas = { width: 0, height: 0, getContext: () => ({ drawImage: (...a: unknown[]) => { drawn.push(a.slice(1)); } }) };
+    vi.stubGlobal('document', { createElement: () => canvas });
+    const pictures = new PictureElements();
+    expect(pictures.flipped).toBe(false);
+    expect(await pictures.load('a.webp')).toHaveProperty('src', 'blob:1');
+    expect(drawn).toEqual([]);
+    expect(await pictures.load('b.webp', 360)).toBe(canvas);
+    expect(drawn).toEqual([[0, 0, 360, 546]]);
+    broken = true;
+    await expect(pictures.load('c.webp')).rejects.toThrow('EncodingError');
+    expect(revoked).toHaveLength(3);
+    pictures.dispose();
+    await expect(pictures.load('d.webp')).rejects.toThrow('disposed');
   });
 });
