@@ -18,10 +18,11 @@ function own(table: Record<string, unknown>, key: string): string | undefined {
 }
 
 export interface Caption {
-  /** "Таверна · Вы купили: Мурлок-налётчик" — the line under the board. */
+  /**
+   * "Ход 7 · таверна · Вы купили: Мурлок-налётчик. Вы: здоровье 28, броня 5" — the board told in words (the name of its
+   * canvas): the moment, what happened in it, the heroes' health.
+   */
   line: string;
-  /** "Ход 7 · таверна · Вы купили: …" — the narrow line, which carries the turn instead of the position. */
-  narrowLine: string;
   /**
    * "Вы купили: Мурлок-налётчик" — the action and its detail, beside the turn navigator that names turn, phase and the
    * combat's opponent: a combat's start says only "Начало боя", not the opponent again (P4q).
@@ -35,26 +36,48 @@ export interface Caption {
   stepPosition: string;
   /** "34 / 368". */
   positionShort: string;
-  /** "Шаг 34 из 368, ход 7. Таверна · …" — the screen reader's sentence and the timeline's value text. */
+  /** "Шаг 34 из 368, ход 7. Таверна · …" — the screen reader's sentence. */
   spoken: string;
+  /** "Ход 7, таверна, шаг 34 из 368" — the timeline's value: where the step is, without what happens in it. */
+  place: string;
+}
+
+/** A hero's health for the board's description; null for a hero not seen on this step. */
+export interface Vitals { health: number; armor: number }
+
+/** The description of the board: the moment and the action, then ours and the opponent's health. */
+export function boardLine(moment: string, ours: Vitals | null | undefined, theirs: Vitals | null | undefined, t: Texts): string {
+  const told = (who: 'Player.Scene.You' | 'Match.Opponent', hero: Vitals | null | undefined): string[] => {
+    if (!hero) return [];
+    const health = Math.max(hero.health, 0);
+    return [hero.armor > 0 ? t.t('Player.Scene.HealthArmor', t.t(who), health, hero.armor) : t.t('Player.Scene.Health', t.t(who), health)];
+  };
+  return [moment, ...told('Player.Scene.You', ours), ...told('Match.Opponent', theirs)].join('. ');
+}
+
+/** The timeline's value: "Ход 9, ваш ход, шаг 12 из 26"; without a turn "Муллиган, шаг 2 из 26". */
+export function placeOf(turn: number, phase: string, step: number, count: number, t: Texts): string {
+  return turn > 0 ? t.t('Player.Timeline.At', turn, phase, step, count) : t.t('Player.Timeline.AtNoTurn', phase, step, count);
 }
 
 export function captionOf(frame: BgFrame, count: number, t: Texts, name: NameOf): Caption {
   const action = actionOf(frame, t, name);
   const detail = detailOf(frame, t, name);
   const join = (...parts: string[]): string => parts.filter(p => p.length > 0).join(' · ');
-  const line = join(t.t(phaseKey(frame)), action, detail);
+  const said = join(t.t(phaseKey(frame)), action, detail);
   const n = frame.index + 1;
   const withTurn = frame.turn > 0;
+  const inTurn = frame.phase === 'Shop' || frame.phase === 'Combat';
   return {
-    line,
-    narrowLine: join(titleOf(frame, t), action, detail),
+    line: boardLine(join(titleOf(frame, t), action, detail), frame.leaderboard.find(l => l.local) ?? of(frame, 'L', 'PLAY', 'HERO').at(-1),
+      frame.phase === 'Combat' ? of(frame, 'O', 'PLAY', 'HERO').at(-1) : null, t),
     action: join(frame.kind === 'CombatStart' ? t.t('Player.Caption.CombatStart') : action, detail),
     actionNarrow: join(action, detail),
     stepPosition: t.t('Player.PositionNoTurn', n, count),
     position: withTurn ? t.t('Player.Position', n, count, frame.turn) : t.t('Player.PositionNoTurn', n, count),
     positionShort: t.t('Player.PositionShort', n, count),
-    spoken: withTurn ? t.t('Player.PositionSpoken', n, count, frame.turn, line) : t.t('Player.PositionSpokenNoTurn', n, count, line),
+    spoken: withTurn ? t.t('Player.PositionSpoken', n, count, frame.turn, said) : t.t('Player.PositionSpokenNoTurn', n, count, said),
+    place: placeOf(inTurn ? frame.turn : 0, inTurn ? t.t(`Player.Timeline.${frame.phase as 'Shop' | 'Combat'}`) : t.t(phaseKey(frame)), n, count, t),
   };
 }
 

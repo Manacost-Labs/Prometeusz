@@ -43,8 +43,8 @@ describe('the caption of a step', () => {
     const buy = first(steps, 'Buy');
     const caption = captionOf(buy, steps.length, ruT, nameResolver(ruT, { [buy.actor?.cardId ?? '']: 'Котик' }, {}));
 
-    expect(caption.line).toBe('Таверна · Вы купили: Котик');
-    expect(caption.narrowLine).toBe(`Ход ${buy.turn} · таверна · Вы купили: Котик`);
+    expect(caption.line).toMatch(new RegExp(`^Ход ${buy.turn} · таверна · Вы купили: Котик\\. Вы: здоровье \\d+(, броня \\d+)?$`));
+    expect(caption.place).toBe(`Ход ${buy.turn}, таверна, шаг ${buy.index + 1} из ${steps.length}`);
     expect(caption.position).toBe(`Шаг ${buy.index + 1} / ${steps.length} · ход ${buy.turn}`);
     expect(caption.positionShort).toBe(`${buy.index + 1} / ${steps.length}`);
     expect(caption.spoken).toBe(`Шаг ${buy.index + 1} из ${steps.length}, ход ${buy.turn}. Таверна · Вы купили: Котик`);
@@ -62,8 +62,11 @@ describe('the caption of a step', () => {
     expect(en.action).toBe('Combat begins');
     expect(ru.actionNarrow.startsWith('Бой против: ')).toBe(true);
     expect(en.actionNarrow.startsWith('Combat against ')).toBe(true);
-    // The tooltip line and the spoken sentence keep the opponent.
-    expect(ru.line).toBe(`Бой · ${ru.actionNarrow}`);
+    // The board's description and the spoken sentence keep the opponent; the description tells both heroes' health.
+    expect(ru.spoken).toContain(`Бой · ${ru.actionNarrow}`);
+    expect(ru.line).toContain(ru.actionNarrow);
+    expect(ru.line).toMatch(/\. Вы: здоровье \d+.*\. Соперник: здоровье \d+/);
+    expect(en.line).toMatch(/\. You: \d+ health.*\. Opponent: \d+ health/);
   });
 
   it('the hero choice has no turn', () => {
@@ -84,13 +87,13 @@ describe('the caption of a step', () => {
       const action = f.result === 'WIN' ? 'Победа' : f.result === 'LOSS' ? 'Поражение' : 'Ничья';
       const detail = f.result === 'WIN' && f.dealt > 0 ? ` · урон ${f.dealt}`
         : f.result === 'LOSS' && f.taken > 0 ? ` · урон по вам ${f.taken}` : '';
-      expect(captionOf(f, fifth.length, ruT, nameRu).line).toBe(`Бой · ${action}${detail}`);
+      expect(captionOf(f, fifth.length, ruT, nameRu).spoken).toMatch(new RegExp(`\\. Бой · ${action}${detail}$`));
     }
   });
 
   it('the end of the game says the place', () => {
-    expect(captionOf(first(fifth, 'End'), fifth.length, ruT, nameRu).line).toBe('Конец игры · Игра окончена: 5-е');
-    expect(captionOf(first(fifth, 'End'), fifth.length, enT, nameRu).line).toBe('Game over · Game over: 5th');
+    expect(captionOf(first(fifth, 'End'), fifth.length, ruT, nameRu).spoken).toContain('. Конец игры · Игра окончена: 5-е');
+    expect(captionOf(first(fifth, 'End'), fifth.length, enT, nameRu).spoken).toContain('. Game over · Game over: 5th');
   });
 
   it('names only from the tables\' own strings: not Object\'s members, not values of other types', () => {
@@ -115,7 +118,7 @@ describe('the caption of a step', () => {
       for (const f of frames) {
         for (const t of [ruT, enT]) {
           const caption = captionOf(f, frames.length, t, nameResolver(t, {}, {}));
-          expect(caption.line, `${name} ${f.index} ${f.kind}`).not.toMatch(/\{\d\}|undefined/);
+          expect(caption.line + caption.place, `${name} ${f.index} ${f.kind}`).not.toMatch(/\{\d\}|undefined|NaN/);
           expect(caption.line.split(' · ').length, `${name} ${f.index}`).toBeGreaterThanOrEqual(f.kind === 'Start' ? 1 : 2);
         }
       }

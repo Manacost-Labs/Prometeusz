@@ -1,6 +1,6 @@
-import type { CnCard, CnFrame, CnReplay, CnResult } from '@hearthpulse/hpr';
+import type { CnCard, CnFrame, CnReplay, CnResult, CnSide } from '@hearthpulse/hpr';
 import type { TextKey, Texts } from '../i18n/index.ts';
-import type { Caption, NameOf } from './caption.ts';
+import { boardLine, placeOf, type Caption, type NameOf } from './caption.ts';
 import type { Segment } from './segments.ts';
 
 // A Constructed game in the player (P4r): its timeline's spans (the mulligan, each side's turn, the end), what each step
@@ -64,6 +64,9 @@ function endKey(result: CnResult | undefined): TextKey {
     case undefined: return 'Match.Action.Tied';
   }
 }
+
+/** A step of no turn: the mulligan, the end. */
+const withoutTurn = (f: CnFrame): boolean => f.kind === 'End' || f.mulligan;
 
 /** "Ход 4 · Ваш ход", "Муллиган", "Конец игры". */
 function titleOf(f: CnFrame, t: Texts): string {
@@ -131,21 +134,24 @@ function detailOf(f: CnFrame, t: Texts, name: NameOf): string {
 export function captionOfConstructed(frame: CnFrame, count: number, t: Texts, name: NameOf): Caption {
   const action = actionOfConstructed(frame, t, name);
   const detail = detailOf(frame, t, name);
-  const title = titleOf(frame, t);
-  const line = join(title, action, detail);
+  const hero = (side: CnSide): CnCard | undefined => frame.cards.find(c => c.side === side && c.zone === 'PLAY' && c.type === 'HERO');
+  const inTurn = withoutTurn(frame) ? 0 : frame.playerTurn;
+  // The position names the turn; the sentence, whose it is.
+  const said = join(inTurn > 0 ? t.t(frame.active === 'O' ? 'Player.Cn.Theirs' : 'Player.Cn.Yours') : titleOf(frame, t),
+    frame.kind === 'TurnStart' ? '' : action, detail);
   const n = frame.index + 1;
   const withTurn = frame.playerTurn > 0;
   // A turn's start beside the turn line says only whose turn it is, which that line says already.
   const own = frame.kind === 'TurnStart' ? '' : join(action, detail);
   return {
-    line,
-    narrowLine: line,
+    line: boardLine(join(titleOf(frame, t), own), hero('L'), hero('O'), t),
     action: own,
     actionNarrow: own,
     stepPosition: t.t('Player.PositionNoTurn', n, count),
     position: withTurn ? t.t('Player.Position', n, count, frame.playerTurn) : t.t('Player.PositionNoTurn', n, count),
     positionShort: t.t('Player.PositionShort', n, count),
-    spoken: withTurn ? t.t('Player.PositionSpoken', n, count, frame.playerTurn, line) : t.t('Player.PositionSpokenNoTurn', n, count, line),
+    spoken: withTurn ? t.t('Player.PositionSpoken', n, count, frame.playerTurn, said) : t.t('Player.PositionSpokenNoTurn', n, count, said),
+    place: placeOf(inTurn, inTurn > 0 ? t.t(frame.active === 'O' ? 'Player.Timeline.Theirs' : 'Player.Timeline.Yours') : titleOf(frame, t), n, count, t),
   };
 }
 

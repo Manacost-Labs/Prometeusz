@@ -68,7 +68,7 @@ describe('a Constructed game in the player', () => {
     expect(view.caption(8)?.action).toBe('Вы сыграли: Ледяная стрела → Неизвестная карта');
     expect(view.caption(12)?.action).toBe('Соперник сыграл: Огненный топор');
     expect(view.caption(13)?.action).toBe('Неизвестная карта атакует: Эльф-лучник');
-    expect(view.caption(frames.length - 1)?.line).toBe('Конец игры · Победа');
+    expect(view.caption(frames.length - 1)?.actionNarrow).toBe('Победа');
     expect(view.end(frames.length - 1)).toEqual({ won: true, text: 'Победа' });
     expect(view.end(3)).toBeNull();
     expect(view.eliminations).toEqual([]);
@@ -112,7 +112,7 @@ describe('a Constructed game in the player', () => {
     const view = replayView(run, ru, name);
     expect(view.run).toEqual(arena);
     expect(view.caption(last)?.spoken).toBe(`${plain.caption(last)?.spoken ?? ''} · Счёт серии: было 5–1, стало 6–1`);
-    expect(view.caption(last)?.line).toBe('Конец игры · Победа');
+    expect(view.caption(last)?.line).toBe(plain.caption(last)?.line);
     expect(view.caption(last - 1)).toEqual(plain.caption(last - 1));
     expect(replayView(run, en, name).caption(last)?.spoken).toContain('Run score: 5–1 before, 6–1 after');
     expect(plain.run).toBeNull();
@@ -136,5 +136,27 @@ describe('P2l\'s standard/cards.json', () => {
     expect(await loadStandardCards({ ...pack, manifest: { schema: 1, images: {} } }, fetchFn)).toBeUndefined();
     expect(await loadStandardCards({ ...pack, manifest: { standard: { cards: { file: '../x.json' } } } }, fetchFn)).toBeUndefined();
     expect(await loadStandardCards({ ...pack, manifest: { standard: { cards: { file: 'https://evil/x.json' } } } }, fetchFn)).toBeUndefined();
+  });
+});
+
+describe('a Constructed step told in words', () => {
+  const view = (t: typeof ru): ReturnType<typeof replayView> => replayView(game, t, name);
+
+  it('the timeline\'s value: the turn, whose it is, the step', () => {
+    const at = frames.findIndex(f => f.playerTurn > 0 && f.active === 'L' && f.kind !== 'TurnStart');
+    const theirs = frames.findIndex(f => f.playerTurn > 0 && f.active === 'O');
+    expect(view(ru).caption(at)?.place).toBe(`Ход ${frames[at]?.playerTurn}, ваш ход, шаг ${at + 1} из ${frames.length}`);
+    expect(view(ru).caption(theirs)?.place).toBe(`Ход ${frames[theirs]?.playerTurn}, ход соперника, шаг ${theirs + 1} из ${frames.length}`);
+    expect(view(en).caption(at)?.place).toBe(`Turn ${frames[at]?.playerTurn}, your turn, step ${at + 1} of ${frames.length}`);
+    expect(view(ru).caption(1)?.place).toBe(`Муллиган, шаг 2 из ${frames.length}`);
+  });
+
+  it('the board: whose turn, the heroes\' health, the last action; the sentence says the turn once', () => {
+    const caption = view(ru).caption(6);
+    expect(caption?.line).toMatch(/Вы сыграли: Эльф-лучник\. Вы: здоровье \d+.*\. Соперник: здоровье \d+/);
+    expect(view(en).caption(6)?.line).toMatch(/You played .*\. You: \d+ health.*\. Opponent: \d+ health/);
+    for (let i = 0; i < frames.length; i++) {
+      expect(view(ru).caption(i)?.spoken.match(/ход \d+/gi)?.length ?? 0, String(i)).toBeLessThanOrEqual(1);
+    }
   });
 });

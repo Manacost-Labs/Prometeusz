@@ -92,7 +92,7 @@ export interface PanelView {
   muted: boolean;
   volume: number;
   caption: Caption;
-  /** The timeline's `aria-valuetext`. */
+  /** The step's sentence for the timeline, with the board shown before it and a combat's result after it. */
   valueText: string;
   mode: LayoutMode;
   /** "Ход 4 · Бой · соперник: …" and, for the narrow layout, "Ход 4 · Бой". */
@@ -202,6 +202,7 @@ export class Panel {
     speed.title = t.t('Player.Control.SpeedTip');
     this.speeds = SPEEDS.map(s => {
       const b = this.textButton('hp-round hp-speed__option', t.t('Player.Control.SpeedValue', s), () => { actions.speed(s); });
+      b.setAttribute('aria-label', t.t('Player.Control.SpeedCycle', s));
       b.setAttribute('aria-keyshortcuts', `${s} + -`);
       speed.append(b);
       return b;
@@ -492,7 +493,8 @@ export class Panel {
 
   update(view: PanelView): void {
     this.view = view;
-    this.timeline.setStep(view.step, view.valueText);
+    // Where the step is, without the action: the live region says that one.
+    this.timeline.setStep(view.step, view.valueText.replace(view.caption.spoken, () => view.caption.place), view.playing);
     this.turns.setStep(view.step);
     this.appearance?.setStep(view.step);
     const narrow = view.mode === 'narrow';
@@ -512,7 +514,7 @@ export class Panel {
       this.full.textContent = action;
       this.checkCaption();
     }
-    this.caption.title = view.caption.line;
+    this.caption.title = view.caption.actionNarrow;
     this.position.textContent = narrow ? view.caption.positionShort : view.caption.stepPosition;
 
     const [playKey, tipKey, path]: [TextKey, TextKey, string] = view.playing
@@ -536,10 +538,9 @@ export class Panel {
     this.speedCycle.textContent = this.t.t('Player.Control.SpeedValue', view.speed);
     this.speedCycle.setAttribute('aria-label', this.t.t('Player.Control.SpeedCycle', view.speed));
     this.marksButton.setAttribute('aria-pressed', String(view.marks));
-    const [soundName, soundTip, soundGlyph]: [TextKey, TextKey, string] = view.muted
-      ? ['Player.Control.Sound', 'Player.Control.SoundTip', mdiVolumeOff]
-      : ['Player.Control.Mute', 'Player.Control.MuteTip', mdiVolumeHigh];
-    this.soundButton.setAttribute('aria-label', this.t.t(soundName));
+    const [soundTip, soundGlyph]: [TextKey, string] = view.muted
+      ? ['Player.Control.SoundTip', mdiVolumeOff] : ['Player.Control.MuteTip', mdiVolumeHigh];
+    this.soundButton.setAttribute('aria-pressed', String(!view.muted));
     this.soundButton.title = this.t.t(soundTip);
     if (soundGlyph !== this.soundIcon) {
       this.soundIcon = soundGlyph;

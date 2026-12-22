@@ -23,7 +23,6 @@ describe('Duos captions and position', () => {
         expect(caption?.action).toBe(value);
         expect(caption?.actionNarrow).toBe(value);
         expect(caption?.line).toContain(value);
-        expect(caption?.narrowLine).toContain(value);
         expect(caption?.spoken).toContain(value);
       }
       expect(view.segments.map(s => [s.first, s.last])).toEqual([[0, 0], [1, 5], [6, 13], [14, 16], [17, 17]]);
