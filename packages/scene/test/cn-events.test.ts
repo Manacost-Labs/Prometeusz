@@ -179,8 +179,10 @@ describe('a card of ours out of the hand (row 11)', () => {
     expect(drop?.lift).toBeGreaterThan(2);
     expect(tl.impact).toBe(1283);
     expect(sceneAt(tl, 1283).objects.c10).toMatchObject({ alpha: 1, lift: 0, x: slot.x, z: slot.z });
-    // The row makes room as the hand brings the card.
-    expect(sceneAt(tl, 250).objects.c11?.x).toBeCloseTo(tl.next.objects.c11?.x ?? NaN, 6);
+    // The row makes room as the hand brings the card, over the client's second.
+    const from = tl.prev.objects.c11?.x ?? NaN, to = tl.next.objects.c11?.x ?? NaN;
+    expect(((sceneAt(tl, 250).objects.c11?.x ?? NaN) - from) / (to - from)).toBeCloseTo(1 - 2 ** -2.5, 2);
+    expect(sceneAt(tl, 1000).objects.c11?.x).toBeCloseTo(to, 6);
     expect(sceneAt(tl, tl.duration)).toEqual(tl.next);
   });
 
@@ -334,5 +336,58 @@ describe('the changes of a look (rows 38, 48, 49, 106)', () => {
     expect(tl.next.objects.c10?.elite).toBe(true);
     const plain = game(lines).at('Play').tl;
     expect(plain.tracks.some((t) => t.prop === 'battlecry')).toBe(false);
+  });
+});
+
+describe('what leaves the table (rows 19, 40, 104, 105) and the rows closing up (37, 101)', () => {
+  const on = ['S MAIN_READY', `E 10 L PLAY 1 ${MINION}`, `E 11 L PLAY 2 ${MINION}`, 'E 12 L PLAY 3 LOCATION_1 LOCATION HEALTH=1', 'E 13 L PLAY 0 WEAPON_1 WEAPON ATK=3 DURABILITY=1',
+    'E 14 L HAND 1 SPELL_1 SPELL COST=1', 'E 15 L HAND 2 SPELL_1 SPELL COST=1'];
+  const seen = (tl: Timeline, key: string, t: number) => sceneAt(tl, t).objects[key];
+
+  it.each([['c10', 'E 10 L GRAVEYARD 0 MINION_1 MINION', 'death'], ['c12', 'E 12 L GRAVEYARD 0 LOCATION_1 LOCATION', 'std.location.death']])('%s goes dark in a third of a second, trembles for half and is gone', (key, line, effect) => {
+    const { tl, fx } = game([...on, 'B', 'U 2 -', line]).at('HeroPower');
+    const e = fx.find((x) => x.key === key);
+    const start = (tl.impact as number) + CN_MS.deathAfter;
+    expect([e?.effect, e?.start]).toEqual([effect, start]);
+    expect(seen(tl, key, start + 333)).toMatchObject({ dissolve: 1, alpha: 1 });
+    const rest = tl.prev.objects[key];
+    if (!rest) throw new Error(key);
+    const off = Array.from({ length: 30 }, (_, i) => Math.abs((seen(tl, key, start + i * 16.7 + 1)?.x ?? NaN) - rest.x));
+    expect(Math.max(...off)).toBeGreaterThan(0.02);
+    expect(Math.max(...off)).toBeLessThanOrEqual(0.1 * rest.scale);
+    expect(Math.max(...off.slice(25))).toBeLessThan(0.02);
+    expect(seen(tl, key, start + 499)?.alpha).toBe(1);
+    expect(seen(tl, key, start + 500)?.alpha ?? 0).toBe(0);
+  });
+
+  it('a weapon broken waits half a second, trembles and is gone after a whole one', () => {
+    const { tl, fx } = game([...on, 'B', 'U 2 -', 'E 13 L GRAVEYARD 0 WEAPON_1 WEAPON']).at('HeroPower');
+    const start = tl.impact as number;
+    expect(fx.filter((x) => x.key === 'c13').map((x) => [x.effect, x.start])).toEqual([['std.weapon.death', start]]);
+    expect(seen(tl, 'c13', start + 499)).toMatchObject({ x: tl.prev.objects.c13?.x, alpha: 1 });
+    expect(seen(tl, 'c13', start + 510)?.x).not.toBe(tl.prev.objects.c13?.x);
+    expect(seen(tl, 'c13', start + 999)?.alpha).toBe(1);
+    expect(seen(tl, 'c13', start + 1000)?.alpha ?? 0).toBe(0);
+  });
+
+  it('another hero power: the old one gone at once, the new one down after three turns in a second', () => {
+    const { s, i, tl } = ((g) => ({ s: g.s, ...g.at('Play') }))(game([...on, 'B', 'E 14 L GRAVEYARD 0 SPELL_1 SPELL COST=1', 'P 14 -',
+      'E 2 L GRAVEYARD 0 HERO_08bp HERO_POWER COST=2', 'E 40 L PLAY 0 HERO_08bp HERO_POWER COST=2', 'T 2 O 10', 'S MAIN_READY']));
+    const at = tl.impact as number;
+    expect([seen(tl, 'c2', at - 1)?.alpha, seen(tl, 'c2', at)?.alpha ?? 0]).toEqual([1, 0]);
+    expect([seen(tl, 'c40', at - 1)?.alpha, seen(tl, 'c40', at)?.alpha]).toEqual([0, 1]);
+    const next = s.continued(i + 1, tl);
+    const pose = (t: number) => (at + t < tl.duration ? seen(tl, 'c40', at + t) : seen(next, 'c40', at + t - tl.duration));
+    expect(pose(267)?.lift).toBeCloseTo(2.649 - 0.146, 2);
+    expect(pose(1000)).toMatchObject({ roll: 0, tilt: 0 });
+  });
+
+  it('the row closes up over a second and the hand in 0.35 s, both in place by the end of the step', () => {
+    const { tl } = game([...on, 'B', 'E 14 L GRAVEYARD 0 SPELL_1 SPELL COST=1', 'P 14 -', 'E 10 L GRAVEYARD 0 MINION_1 MINION', 'V 11 ZONE_POSITION 1']).at('Play');
+    const slides = tl.tracks.filter((t) => t.lane === 'slide' && t.prop === 'x');
+    expect(Object.fromEntries(slides.filter((t) => t.dur > 0).map((t) => [t.key, t.dur]))).toMatchObject({ c11: 1000, c15: 350 });
+    for (const key of ['c11', 'c15']) expect(seen(tl, key, tl.duration - 0.01)?.x).toBeCloseTo(tl.next.objects[key]?.x ?? NaN, 3);
+    expect(tl.carry.some((t) => t.prop === 'x')).toBe(false);
+    expect(sceneAt(tl, tl.duration)).toEqual(tl.next);
   });
 });

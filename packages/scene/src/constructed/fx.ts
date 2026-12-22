@@ -14,13 +14,12 @@ import type { Obj, SceneState } from '../model.ts';
 import { CLIENT, VIDEO } from '../timings.ts';
 import { CN_MS, FATIGUE_HIT, fatigueAt, strikesOf } from './choreo.ts';
 import { newCrystals } from './crystals.ts';
+import { goneAfter } from './deaths.ts';
 import { fatigueChange } from './fatigue.ts';
 import { STD } from './layout.ts';
 import { echoes, HAND_HOLD } from './moves.ts';
 import { readLook, STD_KEYS } from './standard.ts';
 
-/** `Card_Play_Ally_Death`: the debris 0.5 s after its birth, as the portrait goes (as `fx/track.ts`). */
-const DEATH_DEBRIS = 500;
 /** The divine shield's shards 0.6 s into its death, drawn at 0.73 of their size (`fx/track.ts`, the recording). */
 const SHIELD_SHARDS = 600;
 const SHIELD_FIT = 0.73;
@@ -215,16 +214,18 @@ function build(tl: Timeline, step: CnStep, index: number): FxEvent[] {
   // Deaths: a minion's debris, a weapon's and a location's own.
   const dead = new Set<string>();
   for (const tr of tl.tracks) {
-    if (tr.lane !== 'death' || tr.prop !== 'dissolve' || dead.has(tr.key)) continue;
+    if (tr.lane !== 'death' || tr.prop !== 'alpha' || dead.has(tr.key)) continue;
     dead.add(tr.key);
     const o = prev.objects[tr.key];
     if (!o) continue;
-    const place = placeOf(at(tr.key, tr.start) ?? o);
+    // Its spell hides it as the debris fly.
+    const start = tr.start - goneAfter(o);
+    const place = placeOf(o);
     if (o.kind === 'minion') {
-      add('death', tr.key, tr.start + CN_MS.dissolve * 0.6 - DEATH_DEBRIS, place);
-      if (o.deathrattle) add('deathrattle', tr.key, tr.start, place);
-    } else if (o.kind === 'weapon') add('std.weapon.death', tr.key, tr.start, place);
-    else if (o.kind === 'location') add('std.location.death', tr.key, tr.start, place);
+      add('death', tr.key, start, place);
+      if (o.deathrattle) add('deathrattle', tr.key, start, place);
+    } else if (o.kind === 'weapon') add('std.weapon.death', tr.key, start, place);
+    else if (o.kind === 'location') add('std.location.death', tr.key, start, place);
   }
   // Summons dropping in, minions and locations, our card's from the hand among them.
   for (const tr of tl.tracks) {

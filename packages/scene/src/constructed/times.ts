@@ -45,9 +45,12 @@ export const CN_MS = {
   aim: 600,
   /** How long a damage number stays (in the game until the next action; here within the step). */
   splat: 900,
-  /** From the impact to a dying card's dissolve, and the dissolve itself. */
+  /** From the impact to a dying minion's or location's death; a weapon's has a wait of its own. */
   deathAfter: 450,
-  dissolve: 400,
+  /** `effect:death`, `effect:std.location.death`: the clip that darkens it, its tremble, the actor hidden in the debris. */
+  death: { dark: 333, shake: 500, gone: 500 },
+  /** `effect:std.weapon.death`: 0.5 s of nothing, the tremble, the actor hidden. */
+  weaponDeath: { wait: 500, shake: 500, gone: 1000 },
   /**
    * A hero knocked out (`Card_Play_Hero_EndGame_Lose_Impact`, `hero.death`, on ours; `Card_Play_Hero_EndGame_Win`,
    * `std.hero.win`, on the opponent's when we win; particles.json): its cracks fade in, at 0.5 s (State 3) RootObject
