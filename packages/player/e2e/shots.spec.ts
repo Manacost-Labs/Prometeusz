@@ -1024,12 +1024,15 @@ test.describe('P4p: easier to use', () => {
 
     // F: the player alone on the screen, its board as large as fits above the panel; F again comes back.
     const before = await page.locator('canvas').boundingBox();
+    // Headless Firefox has a screen of 1366×768, smaller than the window: there the board has nowhere to grow.
+    const room = await page.evaluate(() => screen.width >= innerWidth && screen.height >= innerHeight);
     await page.keyboard.press('f');
     await expect(player).toHaveAttribute('data-fullscreen', 'true');
     expect(await page.evaluate(() => document.fullscreenElement?.className)).toBe('hp-player');
     await expect(page.getByRole('button', { name: 'Выйти из полного экрана' })).toBeVisible();
     const full = await page.locator('canvas').boundingBox();
-    expect(full?.width ?? 0).toBeGreaterThan(before?.width ?? 0);
+    if (room) expect(full?.width ?? 0).toBeGreaterThan(before?.width ?? 0);
+    else expect(full?.width ?? 0).toBeGreaterThan(0);
     await shot(page, 'p4p-fullscreen.png');
     await page.keyboard.press('f');
     await expect(player).toHaveAttribute('data-fullscreen', 'false');
