@@ -142,7 +142,7 @@ export function stdHandPlace(i: number, n: number): { pos: Vec3; rot: number } {
   const step = n > 1 ? Math.min(STD_HAND.step, STD_HAND.width / (n - 1)) : 0;
   const per = n > 1 ? Math.min(STD_HAND.perCard, STD_HAND.angle / (n - 1)) : 0;
   const dz = n > 1 ? (-(off * off) / (6 * n)) * STD_HAND.arc : 0;
-  return { pos: [cx - Math.max(0, Math.min(1, (n - 5) / 2)) * 0.6 + off * step, cy + i * 0.01, cz + dz], rot: off * per };
+  return { pos: [cx + off * step, cy + i * 0.01, cz + dz], rot: off * per };
 }
 
 /** Card `i` of `n` of the opponent's hand on P2l's table: backs along `Zone_Opposing_Hand`, a fan opening downwards. */
