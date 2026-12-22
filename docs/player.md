@@ -493,7 +493,8 @@ The mesh discovery pass also starts the opening board's pictures. The opening ac
 textures, so the turn button does not pull victory and defeat into the first frame. With reduced motion,
 hidden actors are prepared during idle time or at the first seek or preview, whichever comes first.
 The viewer skips the offscreen shader passes for animations and particles in this mode. A later seek
-can incur the first compilation of another material. Full motion keeps the shader warm-up.
+can incur the first compilation of another material. Full motion draws every look before a step shows it
+(docs/scene.md "First draws").
 
 The build has one more file, `assets/decode.worker-<hash>.js` (the scene decodes pictures in it, P4g); it follows
 Vite's `base` as the rest. Under a Content-Security-Policy it needs `worker-src 'self'` (or `script-src 'self'` when
@@ -547,9 +548,13 @@ running test stops within 5 s (the page closes) once `Hearthstone.exe` starts. `
 `packages/player/shots/` (ignored by git). No test reaches the site: `/api` and the CDN are answered by the test.
 
 `e2e/shaders.spec.ts` shows every step of one Battlegrounds, one Duos and one Standard replay in Chromium, WebKit and
-Firefox and fails on any error in the console and on any WebGL program that did not link, also one the warm-up compiled
-and no step drew. It starts the browsers itself (`npx playwright install chromium webkit firefox` once) and is skipped
+Firefox and fails on any error in the console and on any WebGL program that did not link, also one linked ahead
+that no step drew. It starts the browsers itself (`npx playwright install chromium webkit firefox` once) and is skipped
 without the pack.
+
+`e2e/first-draws.spec.ts` lets a loaded replay of each mode rest, then plays it to the end at x4 and fails on any program
+linked and any new way of drawing on the canvas (program, blending, vertex layout) meanwhile, and on two programs of the
+same code: a new material that its first show would stop for is caught here. Skipped without the pack.
 
 `e2e/shell.spec.ts` checks app.html as a page of its own (start screen, file, drop, link, address, gear, link to the
 moment, loading bytes, a phone on its side, the fading panel) and that the app's embed, the site's frame and the app's

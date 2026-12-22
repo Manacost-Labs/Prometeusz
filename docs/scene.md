@@ -348,6 +348,7 @@ card is gone, as in the game. A combat end right after the hero's own `Attack` s
 | `src/render/section.ts` | the pack's `scene` section (P2b): boards, actor templates, frames, keyword spells in their FSM idle pose |
 | `src/render/kit.ts` | picks the source; until the section exists, the R3D scene export (`scene.json`, `mesh/*.bin`, `tex/*.png`) and the pack's `models` (glTF binaries mirrored back to Unity space) |
 | `src/render/materials.ts` | the client's shader families in three.js (port of `research-3d/render/view.js`, formulas from the DXBC; families not disassembled are marked "допущение") |
+| `src/render/first-draws.ts` | the first draw of every look on the canvas, in idle time ("First draws") |
 | `src/render/actors.ts` | minion (normal/golden, gems, taunt, divine shield, reborn, poisonous, venomous, windfury, stealth, deathrattle, damage splat, summon glow, the health gem's jump), hero (its armor shield `Hero_Armor` closed as `ArmorShield` ends, template `armor`; its attack gem `AttackObject` while it has attack, template `heroAttack`: the winner's tier from a combat end's start, the damage from the stars' burst, recording 18.4 -> 19.0 s and 877.6 -> 878.5 s; the attacking hero's damage in its own Attack step; its number green), Bob with the tier badge, hero power, tavern buttons, Bob's tavern spell token (its tier flag, its ice), leaderboard tile, trinket medallion; flat card renders for the hand (and the stand-ins of the P2d actors in a pack without them) |
 | `src/render/{details,rig,changes}.ts` | the keywords, the armor and the hero power as they come and go (below, "The changes of a look") |
 | `src/screens/` | the hero choice, Discover (trinket, quest), the end screen and the tables' corners turning over (below, "Screens") |
@@ -402,14 +403,11 @@ turns pictures over one after another through the GPU process, 178 of a replay i
 card's width, so that steps waited `SHOW_WAIT_MS` for their pictures; the pixels on the GPU are the same byte for byte
 (61 of the pack's textures compared). First step on an M4: about 2 s before, 0.45 s after. Either way a
 texture goes to the GPU when it arrives, one a frame after its draw, not in the first frame that shows it; the shots
-count the shader programs linked while the x4 combat plays (none expected after the warm-up).
+count the shader programs linked while the x4 combat plays (none expected: "First draws" below).
 
 Fixed textures (tables, actors, screens, particles) load by group (P4g, R6 finding 4): an object's group is its kind,
-a screen object's its role (`textureGroup` in `src/render/needs.ts`), plus the combat table and the particles. The
-warm-up compiles every program with the textures only named (`ActorContext.lazy`; a program does not depend on its
-picture, three binds its 1x1 empty texture meanwhile) and draws them once off screen, the table turn's overlay too
-(P4o): three checks a program's link at its first draw, a round trip to the GPU process that waits for the frame's
-work, and the first turn's frame had it (32 ms of 71 at CPU x4). The first step waits for its own groups and the tavern table;
+a screen object's its role (`textureGroup` in `src/render/needs.ts`), plus the combat table and the particles. A look
+is drawn for the first time with its textures only named (`ActorContext.lazy`, "First draws" below). The first step waits for its own groups and the tavern table;
 everything else loads right after it, in the background. A step whose groups have not all arrived waits for them
 before it starts, at most `SHOW_WAIT_MS` (2.5 s, as the first step; the frame on screen stays, a later command takes
 over; the wait is the `waiting` event, the player's loading card past 300 ms); past it the step goes on and a late
@@ -419,6 +417,26 @@ load when its actor is made, also as before. Every picture has a deadline
 pictures are handed to the browser at once and may wait in its queue; a line of the scene's own put the steps'
 textures behind later requests); a fixed one past it is `missing-art`, not `pack-error`. `debug.load` waits for all
 of them (the shots).
+
+**First draws** (`src/render/first-draws.ts`). What a step stopped for at an effect's first show was not the link of its
+program (none linked while the replays played) but the GPU's driver: it builds the pipeline of a draw (the program
+with its blending, its vertex layout and the target's format and samples) when it first meets it, 20-35 ms each on an
+M4 in Chromium and WebKit alike, up to 17 in one frame. A draw into another target does not serve the canvas, which is
+what the old warm-up did. So each look is drawn once on the canvas itself, as a triangle of no size at the start of a
+frame that then clears and draws the table: nothing of it is seen. Before the first frame only what that frame shows is
+linked. The rest is found in idle time after it, off the scene's own meshes (the groups `neededTemplates` collects from
+the replay's steps, the tables' crossfade, the effects its steps can play): a new material needs no line anywhere.
+Linking takes at most 4 ms a frame and does not wait (`KHR_parallel_shader_compile`); 1 to 4 looks are drawn a frame, the
+next once the GPU has answered for the last (`fenceSync`); those of the step shown and the three after it go first.
+While a step plays there is one a frame, and none with an effect on the table. A step not played right on from another
+waits for its own looks at most `PRIME_WAIT_MS` (300 ms); a later command or `dispose()` ends the wait. Each look keeps
+its program for the scene's life with a material of its own without pictures. Under reduced motion, where no step
+plays, none of it is done. `debug.primed()` tells when all are drawn.
+
+One program serves an opaque material and the same one fading: three.js gives `transparent: false` with
+`NormalBlending` a `#define OPAQUE` and so a second program of the same code, so opaque looks have `NoBlending` and
+`seeThrough` (`src/render/materials.ts`) switches both. Flat pictures seen from both sides have `forceSinglePass`, else
+three.js draws them twice, by two programs.
 
 Frames (`src/pacer.ts`, P4g, R6 finding 3): a playing step draws every frame, and so does the second after it (the
 player's dwell between steps). A still table runs its idle effects (crown flames, glows) at 30 frames a second for
@@ -603,8 +621,8 @@ dust and a reborn's glow stay with their card: their tail in a later step ends o
 **Budget.** At most 3000 particles a frame (`PARTICLE_BUDGET`; the rest is counted as dropped); at x4 with more than 6
 effects playing the LOD leaves out the dust born of other particles and the impacts' pebbles (`LOD_INSTANCES`). The
 frame allocates nothing per particle: rows of the frame lists are reused, attributes are written into the batches'
-arrays (grown only when a larger set of effects plays together). The batches are made and shown for the scene's
-warm-up compile: no program links while a step plays. `scene.debug.fx()` gives the last frame's live particles,
+arrays (grown only when a larger set of effects plays together). Their looks have their first draws before a step plays
+them ("First draws" above): no program links while a step plays. `scene.debug.fx()` gives the last frame's live particles,
 instances, batches, dropped ones and its CPU time.
 
 **Order.** Particles draw over the table and its cards and under splats, numbers and the hand (render order

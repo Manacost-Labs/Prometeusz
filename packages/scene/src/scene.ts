@@ -1854,10 +1854,13 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
       playback.finish();
       setWaiting(true);
       return new Promise<void>((resolve) => {
-        const done = (): void => { resolve(); };
-        waiting = done;
         // At most `SHOW_WAIT_MS`, as the first step: then the step goes on and a picture is drawn once it comes.
         let timer: ReturnType<typeof setTimeout> | undefined;
+        const done = (): void => {
+          clearTimeout(timer);
+          resolve();
+        };
+        waiting = done;
         const due = new Promise<void>((r) => { timer = setTimeout(r, SHOW_WAIT_MS); });
         void Promise.race([Promise.all([fixed.load(need), first && primed(first)]), due]).then(() => {
           clearTimeout(timer);
