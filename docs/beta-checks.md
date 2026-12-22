@@ -155,6 +155,24 @@ name on `1fb2894` was 0.3 ms. Median layout and style recalculation times went f
 to 2.0 and 6.7 ms. The FPS monitor samples only active animations, and the change to the particle
 wait applies only to the low tier. The data do not identify a mobile commit causing a sustained delay.
 
+The follow-up ran without instrumentation. Each of ten rounds visited `cccc1af`, `1fb2894`,
+`ab09cb0` and `cd241d2` in order for each fixture. Background work continued on this PC.
+The first three columns of timings give median [min–max] in ms. The two comparisons use the
+median of the ten **within-round differences**, with their median absolute deviation (MAD)
+in parentheses. Negative values mean the later build opened sooner.
+
+| Scenario | Original `cccc1af` | Combined `ab09cb0` | Resize `cd241d2` | Mobile vs original | Resize vs combined |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Cold Duos | 1367.5 [1275–1637] | 1256 [1193–1371] | 1218 [1170–1319] | −46.5 (56.5) | −33 (36.5) |
+| Cold Constructed | 1756 [1704–2104] | 1465.5 [1394–1613] | 1415 [1347–1558] | +7 (28.5) | −48 (46.5) |
+| Warm Duos | 642.5 [550–1023] | 551 [473–911] | 554 [465–715] | +3 (57) | +13 (44.5) |
+| Warm Constructed | 913.5 [810–1277] | 721 [659–986] | 735.5 [676–998] | +57 (139) | −7.5 (101.5) |
+
+Each mobile difference was smaller in magnitude than its MAD. The resize change alone gave mixed
+timings close to the observed variability. The complete build beat the original by a median 150,
+334, 113.5 and 186 ms respectively in paired comparisons. First-frame PNGs for each scenario matched
+byte for byte across all four builds.
+
 ## Repeating the checks without game data
 
 Use Node 22. From the repository root, run the following commands with the three Playwright browsers installed.
