@@ -157,7 +157,6 @@ function seenAs(key: string, data: EffectData, rubble: boolean): EffectData {
   return { ...data, systems, materials };
 }
 
-/** An effect of particles.json prepared for play. */
 /**
  * Effects whose prefab hangs on an actor by its root's own place: the root's saved offset is a part of the look (both
  * stars burst at the badge under the portrait), so their place moves by it (`EffectDef.placeOn`). The other roots off
@@ -166,6 +165,7 @@ function seenAs(key: string, data: EffectData, rubble: boolean): EffectData {
  */
 const ON_ACTOR: ReadonlySet<string> = new Set(['trigger', 'poisonous', 'std.hero.taunt']);
 
+/** An effect of particles.json prepared for play. */
 export class EffectDef {
   readonly key: string;
   readonly data: EffectData;
