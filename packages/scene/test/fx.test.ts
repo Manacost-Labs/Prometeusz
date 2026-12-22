@@ -6,7 +6,7 @@ import { emitterMesh, shapeSample, spawnTimes, prepareSystem, STEP } from '../sr
 import { fxEvents, impactOf, neededEffects, playingAt, SceneFx, type FxAt, type FxEvent, type FxSteps } from '../src/fx/index.ts';
 import { readParticles, type CurveData, type EffectData, type MaterialData, type SystemData } from '../src/fx/types.ts';
 import { EffectDef, EffectInstance, LOD_INSTANCES, PARTICLE_BUDGET, ParticleWorld } from '../src/fx/world.ts';
-import { blendOf, mulOf } from '../src/fx/materials.ts';
+import { blendOf, mulOf, particleMaterial } from '../src/fx/materials.ts';
 import { LAST_MS, Playback } from '../src/playback.ts';
 import { boardTurnAt } from '../src/choreo.ts';
 import * as THREE from 'three';
@@ -759,6 +759,16 @@ describe('blending of the client’s particle shaders (37.2)', () => {
     // Another effect's systems of the same names keep their own material.
     const elsewhere = new EffectDef('std.hero.fatigue', effect([puff('SneakySmokeStart')]), () => null);
     expect(elsewhere.data.materials[elsewhere.data.systems[0]?.render.mat ?? -1]).toBe(MATERIAL);
+  });
+
+  it("the smoke's puffs are shaded by their own picture and never cover at once: billows and a soft edge", () => {
+    const frag = particleMaterial(mat('Custom/FX/FX_SneakySmoke', 'SrcAlpha', 'One'), null, { mode: 2, align: 0, maxSize: 0 }).fragmentShader;
+    const [fold, billow] = ['FOLD', 'BILLOW'].map((k) => Number(new RegExp(`#define SMOKE_${k} ([\\d.]+)`).exec(frag)?.[1])) as [number, number];
+    expect(fold).toBeLessThan(1);
+    expect(billow).toBeGreaterThan(1);
+    const rule = frag.slice(frag.indexOf('if (uBlend == 8)'), frag.indexOf('if (uBlend == 9)'));
+    expect(rule).toContain('mix(SMOKE_FOLD, SMOKE_BILLOW, light)');
+    expect(rule).toContain('1.0 - exp(-');
   });
 
   it('a legacy _TintColor of Particles_Transparent counts twice (the purchase’s coins, QA K3b Q4)', () => {
