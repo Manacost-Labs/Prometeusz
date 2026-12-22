@@ -3,6 +3,7 @@
 // research-3d.md section 6) and extended: shared time, light and the per-actor fade, flash, death and frost the
 // replay needs. Families the research did not disassemble are marked "допущение".
 import * as THREE from 'three';
+import { dyingRole, withDeath } from './dying.ts';
 import { byFormula, type Built, type Family } from './formulas.ts';
 import { LAYER1_GLSL, layer1Uniforms } from './layer1.ts';
 import { windCurls } from './wind.ts';
@@ -67,6 +68,8 @@ export interface ActorFx {
   death: { value: number };
   frost: { value: number };
   spot?: { value: THREE.Vector4 };
+  /** A dying minion of a Constructed table, 0..1 (`render/dying.ts`). */
+  dying?: { value: number };
 }
 
 export function actorFx(): ActorFx {
@@ -89,7 +92,7 @@ varying vec2 vUv; varying vec2 vUv1; varying vec3 vN; varying vec4 vCol; varying
 vec3 lit(vec3 n){ return lightCol * clamp(dot(normalize(n), lightDir), 0.0, 1.0) + ambient; }
 vec3 cardL(){ return mix(vCol.rgb, ambient + lightCol, lightBlend); }
 vec3 lightBlendL(){ return vec3(1.0) + lightBlend * (ambient + lightCol - vec3(1.0)); }
-// Our replay effects on top of the client look: a warm glow, the death clip's darkening, frost (no client model).
+// Our replay effects on top of the client look: a warm glow, a knocked-out player's tile, frost (no client model).
 vec3 fx(vec3 c){
   float lum = dot(vec3(0.3, 0.59, 0.11), c);
   c = mix(c, vec3(lum) * vec3(0.78, 0.9, 1.05) + vec3(0.12, 0.16, 0.22), 0.55 * uFrost);
@@ -547,12 +550,14 @@ export interface SceneMaterial extends THREE.ShaderMaterial {
 /** A three.js material for a Unity material, with the actor's effect uniforms when given. */
 export function makeMaterial(def: MatDef, get: TexGetter, fxu: ActorFx = actorFx(), portrait = false): SceneMaterial {
   const spot = portrait ? fxu.spot : undefined;
+  const role = fxu.dying ? dyingRole(def.shader, portrait) : null;
   const b = family(def, get);
   const uniforms: Record<string, THREE.IUniform> = {
     ...b.uniforms,
     time: shared.time, lightDir: shared.lightDir, lightCol: shared.lightCol, ambient: shared.ambient, uSimple: shared.simple,
     uFade: fxu.fade, uFlash: fxu.flash, uDeath: fxu.death, uFrost: fxu.frost,
     ...(spot && { uSpot: spot }),
+    ...(role && { uDying: fxu.dying }),
   };
   const blend: Partial<THREE.ShaderMaterialParameters> = {};
   let transparent = false;
@@ -577,7 +582,7 @@ export function makeMaterial(def: MatDef, get: TexGetter, fxu: ActorFx = actorFx
       break;
   }
   const mat = new THREE.ShaderMaterial({
-    uniforms, vertexShader: b.vert ?? VERT, fragmentShader: (spot ? PORTRAIT : COMMON) + b.frag, transparent, depthWrite,
+    uniforms, vertexShader: b.vert ?? VERT, fragmentShader: (spot ? PORTRAIT : COMMON) + (role ? withDeath(b.frag, role) : b.frag), transparent, depthWrite,
     side: THREE.DoubleSide, ...blend,
   }) as SceneMaterial;
   if (def.name === 'FX_Wind1' && b.uniforms.place) windCurls(mat);

@@ -26,6 +26,8 @@ import { maskBytes, maskTexture, projected, silhouetteMask, SILHOUETTE_SIZE, typ
 export interface ActorContext {
   kit: Kit;
   lighting?: { readonly full: boolean };
+  /** Minions go grey as they die (`render/dying.ts`): a Constructed table. */
+  dying?: boolean;
   lightSource?: unknown;
   tex: TexGetter;
   digits: Digits;
@@ -317,6 +319,7 @@ export abstract class Actor {
     this.ctx = ctx;
     this.spot = ctx.lighting && (kind === 'hero' || kind === 'bob') ? spotlight(ctx.kit.section?.actors[kind]) : null;
     if (this.spot) this.fx.spot = { value: new THREE.Vector4(0, 0, 0, 0) };
+    if (ctx.dying && kind === 'minion') this.fx.dying = { value: 0 };
     this.root.matrixAutoUpdate = false;
     this.root.add(this.body);
   }
@@ -336,7 +339,7 @@ export abstract class Actor {
     this.body.visible = o.alpha > 0.001;
     this.fx.fade.value = o.alpha;
     this.fx.flash.value = o.flash;
-    this.fx.death.value = o.dissolve;
+    if (this.fx.dying) this.fx.dying.value = o.dissolve;
     this.fx.frost.value = o.frozen ? 1 : 0;
     if (this.spot && this.fx.spot) {
       const { x, y, z, w } = this.spot;

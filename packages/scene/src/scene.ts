@@ -1086,6 +1086,7 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
     actor: std ? (kind, c) => stdActor(kind, c) ?? screenActor(kind, c) : screenActor,
     clip: (name: string) => stdClips.get(name) ?? detailClips.get(name),
     ...(std && {
+      dying: true,
       cardName: (id: string) => standard[id]?.name?.[o.lang] ?? standard[id]?.name?.ru ?? '',
       cardText: (id: string) => stdText[id] ?? null,
       cardMarks: (id: string) => ({ races: standard[id]?.races?.length ?? 0, runes: runeList(standard[id]?.runeCost) }),
