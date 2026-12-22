@@ -1,50 +1,16 @@
 // The events of an ordinary Constructed game (docs/fidelity.md, session 4) on the synthetic games of the goldens and on
 // short ones written here: what plays, when, and that every step ends on its snapshot.
-import { parseReplay, type CnReplay } from '@hearthpulse/hpr';
 import { describe, expect, it } from 'vitest';
 import { sceneAt, type Timeline } from '../src/choreo.ts';
 import { CN_MS } from '../src/constructed/choreo.ts';
-import { cnFxEvents } from '../src/constructed/fx.ts';
-import { standardBook, type StandardCards } from '../src/constructed/looks.ts';
-import { stdLook } from '../src/constructed/standard.ts';
-import { ConstructedScenes } from '../src/constructed/steps.ts';
 import { cnClip, cnEffect, MANA_BIRTH } from '../src/fx/constructed.ts';
 import type { EffectData } from '../src/fx/types.ts';
 import type { Clip } from '../src/screens/clips.ts';
 import { CLIENT } from '../src/timings.ts';
 import { healOf, healSize } from '../src/fx/heal.ts';
 import type { FxEvent } from '../src/fx/track.ts';
-
-const CARDS: StandardCards = {
-  HERO_08: { type: 'HERO', cardClass: 'MAGE' }, HERO_05: { type: 'HERO', cardClass: 'HUNTER' }, HERO_08bp: { type: 'HERO_POWER' }, HERO_05bp: { type: 'HERO_POWER' },
-  SPELL_1: { type: 'SPELL', cardClass: 'MAGE' }, SECRET_1: { type: 'SPELL', cardClass: 'MAGE', mechanics: ['SECRET'] },
-  MINION_1: { type: 'MINION' }, WEAPON_1: { type: 'WEAPON' }, LOCATION_1: { type: 'LOCATION' },
-};
-
-const HEAD = [
-  'T 1 L 0', 'E 1 L PLAY 0 HERO_08 HERO HEALTH=30', 'E 2 L PLAY 0 HERO_08bp HERO_POWER COST=2',
-  'E 3 O PLAY 0 HERO_05 HERO HEALTH=30', 'E 4 O PLAY 0 HERO_05bp HERO_POWER COST=2', 'D L 10', 'D O 10',
-];
-
-/** A game of `lines` after its heroes; the game proper starts with them. */
-export function game(lines: readonly string[], cards = CARDS): { s: ConstructedScenes; replay: CnReplay; at(kind: string, n?: number): { i: number; tl: Timeline; fx: readonly FxEvent[] } } {
-  const events = [...HEAD, ...lines, 'R WON'];
-  const header = { kind: 'constructed', summary: { mode: 'Ranked', format: 'FT_STANDARD', playDetails: true }, truncated: false, events: events.length };
-  const r = parseReplay(['HPR4', JSON.stringify(header), ...events, ''].join('\n'));
-  if (!r.ok || r.replay.kind !== 'constructed') throw new Error(JSON.stringify(r));
-  const replay = r.replay;
-  const s = new ConstructedScenes(replay, standardBook(cards), stdLook(cards));
-  return {
-    s, replay,
-    at(kind, n = 0) {
-      const i = replay.steps.map((x, k) => (x.frame.kind === kind ? k : -1)).filter((k) => k >= 0)[n];
-      const step = i === undefined ? undefined : replay.steps[i];
-      if (i === undefined || !step) throw new Error(`no ${kind} ${String(n)}`);
-      const tl = s.timeline(i);
-      return { i, tl, fx: cnFxEvents(tl, step, i) };
-    },
-  };
-}
+import type { StandardCards } from '../src/constructed/looks.ts';
+import { CARDS, game } from './cn-game.ts';
 
 const MINION = 'MINION_1 MINION ATK=2 HEALTH=5 COST=2';
 

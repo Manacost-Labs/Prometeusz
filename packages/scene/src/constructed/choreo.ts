@@ -123,6 +123,18 @@ function knockOut(b: Builder, key: string, a: Obj, start: number): number {
   return start + CN_MS.heroExploded;
 }
 
+/**
+ * What the frame says of a card beside its numbers (`Obj.look`: its type, class, cost, its text's numbers) changes with
+ * the card: as it becomes another kind of object (out of the hand onto the table), else at `at` with its numbers. A
+ * rack's is `objects.ts`'s.
+ */
+function lookChange(b: Builder, key: string, at: number): void {
+  const a = b.before(key), z = b.after(key);
+  if (a?.look === undefined || z?.look === undefined || a.look === z.look || z.kind === 'mana') return;
+  const turned = a.kind === z.kind ? undefined : b.tracks.find((tr) => tr.key === key && tr.prop === 'kind' && !b.carried.has(tr));
+  b.add(key, 'look', turned?.start ?? at, 0, a.look, z.look, 'step', 'stat');
+}
+
 /** The step's own length by its kind (the rest comes from its tracks). */
 function ownLength(step: CnStep): number {
   switch (step.frame.kind) {
@@ -380,17 +392,20 @@ export function choreographConstructed(prev: SceneState, step: CnStep, next: Sce
     const a = prev.objects[key];
     if (!a) continue;
     let grew = false;
+    // What rests unseen (the large card, the Fatigue card) shows only what this step shows: nothing of the last time.
+    const unseen = quiet || (a.alpha === 0 && z.alpha === 0);
+    lookChange(b, key, unseen ? 0 : pulseAt);
     if (next.board === 'standard' && !quiet && z.kind === 'heroPower' && a.kind === 'heroPower' && a.used !== z.used) flip(b, key, pulseAt);
     for (const p of STEP_PROPS) {
       const from = p === 'health' ? a.health + (healed.get(key) ?? 0) : a[p];
       if (from === z[p] || (b.has(key, p) && !(p === 'health' && healed.has(key)))) continue;
       const damage = hit.has(key) && (p === 'health' || p === 'healthTone' || p === 'armor');
-      b.add(key, p, damage ? hitAt(key) : quiet ? 0 : pulseAt, 0, from, z[p], 'step', damage ? 'impact' : 'stat');
+      b.add(key, p, damage ? hitAt(key) : unseen ? 0 : pulseAt, 0, from, z[p], 'step', damage ? 'impact' : 'stat');
       if ((p === 'attack' || p === 'health') && z[p] > Number(from) && (z.kind === 'minion' || z.kind === 'hero')) grew = true;
     }
     for (const p of NUM_PROPS) {
       // What our hand can still pay for shows as the card leaves it.
-      const start = quiet || (p === 'outline' && room !== undefined) ? 0 : pulseAt;
+      const start = unseen || (p === 'outline' && room !== undefined) ? 0 : pulseAt;
       if (a[p] !== z[p] && !b.has(key, p)) b.add(key, p, start, PART.shift, a[p], z[p], 'outQuad', 'stat');
     }
     // The card itself does not jump at a buff (`effect:buff` moves nothing).

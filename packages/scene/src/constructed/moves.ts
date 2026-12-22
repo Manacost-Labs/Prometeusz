@@ -78,13 +78,11 @@ export function socketIn(b: Builder, key: string): void {
   (['tilt', 'rot', 'roll'] as const).forEach((p, i) => { keyed(b, key, p, 0, turn, i + 1, 'tail'); });
 }
 
-/** The large card of a play: in, held, out; its card set at once. Returns when it starts going out. */
+/** The large card of a play: in, held, out. Returns when it starts going out. */
 export function shown(b: Builder, at: number): number {
   const key = CN_KEYS.played;
   const z = b.after(key);
   if (!z) return at;
-  const a = b.before(key);
-  if (a && a.cardId !== z.cardId) b.add(key, 'cardId', 0, 0, a.cardId, z.cardId, 'step', 'main');
   b.add(key, 'alpha', at, CN_MS.shownIn, 0, 1, 'linear', 'main');
   b.add(key, 'scale', at, CN_MS.shownIn, z.scale * 0.75, z.scale, 'outQuad', 'main');
   const out = at + CN_MS.shownIn + CN_MS.shownHold;
