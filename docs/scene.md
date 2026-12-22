@@ -492,28 +492,23 @@ or at once without a target.
 | `burstTurn` | `spellburst`, `frenzy` | at once | 400 | the crack stays until its end |
 | `armorTurn` | `armor` over 0 | 1150 | 1133 | the halves fold together, a flare, a seam; a shake, the split halves |
 | `tierTurn` | Bob's `tier` | 3250 | | `actor:tier.badge`, Action: the badge pushed 0.1 along z for 1 s, its shield swung by −35° for 3.2 s after 0.05 s (`badgeAt`, `BadgeSwing`) |
-| `revealTurn` | a new leaderboard tile | 1900 | | `Bacon_TilePlayer_Spawn_glow`: `_ColorMul` of the light over the tile, 0 to 4.12 in 33 ms, 2 at 1333 (`TileGlow`) |
 | `battlecry` (0 at rest) | | 100 (`inQuad`, from 0.08) | 500 (`outQuad`) | the glow under the minion |
 
-The last two and the hero power's way back in the Battlegrounds are started by `src/tavern-tails.ts`, not by `lookTurns`:
-a `TurnStart` turns the table and is left alone there.
+`tierTurn` and the hero power's way back in the Battlegrounds are started by `src/tavern-tails.ts`, not by `lookTurns`: a `TurnStart` turns the table and is left alone there.
 
 - **The tier's badge** rings from the moment Bob's tier changes. The same state swells, lights and colours the number of the
   "Tavern Tier" banner (`Root/Banner/CounterText`); the prefab has the banner off and the recording does not show it, so
   that part is not drawn.
-- **The tiles** glow together, at the moment they are there. In what order the client's code sends Reveal is not in the pack
-  (допущение, needs a recording). At `_ColorMul` over 1.4 the light covers the tile: the clip holds it there for 1.5 s.
-  That is the data's own look, not a blend of ours: the shader's formula (`Hero/Particle/Particle Additive + 1`, read from
-  the client's program) is `texture × vertex colour × _Color × _ColorMul`, `SrcAlpha One`; the texture
-  `FX_SqaureRound_glow` is a solid white rounded square, `_Color` (0, 0.717, 0.887). Our frames differ from that formula
-  by less than 1 of 255 inside a tile at +383, +983 and +1820 ms, by 2.6 at +1700 and 8.4 at +1550. Not confirmed is the
-  moment: the recording has a cut at 8.917-9.033 s, as the table lights up, so it does not show whether the client
-  reveals the tiles before the light.
+- **The tiles** are there at once and without a light. The client's light (`Bacon_TilePlayer_Spawn_glow`, 1.9 s, an even
+  turquoise over the whole tile for about 1.5 s: its shader, colour and texture say so) plays only for a tile hidden and
+  then shown while the hero choice lasts (`PlayerLeaderboardTeam.SetRevealed`, read from the client's code; docs/assets.md).
+  Our leaderboard is not drawn during the choice and comes with the first turn; the file's `L` lines give a tile's hero, not
+  that it was hidden or when it was shown. So it is never drawn.
 - **A used hero power** lies face down through the combat and turns back as the table has turned to the tavern. The client
   plays `HeroPower_Restore` when the power's EXHAUSTED goes to 0, at the start of our turn; the file has no such line, so
   the moment within the turn's start is допущение.
-- **Not drawn:** the particles `NextOpponenetFX` (PopOut) and `SpawnFX/FX_motes` (Reveal). The pack has their nodes and no
-  systems (`particles.json`): they need an export.
+- **Not drawn:** the particles `NextOpponenetFX` (PopOut). The pack has their nodes and no systems (`particles.json`): they
+  need an export. `SpawnFX/FX_motes` belong to the tiles' light.
 
 `elite` puts the legendary dragon round a minion's frame. Golden minions glint by the scene's clock (`glintAt`).
 A stat number's em is its `UberText`'s: `STAT_EM` (65 x 6.5) and `ARMOR_EM` (65 x 7).

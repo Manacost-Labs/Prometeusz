@@ -68,12 +68,11 @@ export const SCENES: readonly GoldenScene[] = [
   { name: 'bg-hero-power-turns', replay: 'battlegrounds-changes', step: 3, kind: 'HeroPower', t: 420, screen: 'wide' },
   { name: 'bg-taunt-breaks', replay: 'battlegrounds-changes', step: 4, kind: 'Trigger', t: 360, screen: 'wide' },
   { name: 'bg-ice-breaks', replay: 'battlegrounds-changes', step: 6, kind: 'Freeze', from: 4, t: 250, screen: 'wide' },
-  // What goes on past its event in a tavern: the badge of the new tier swings, the tiles come lit and their light goes out
-  // over the next step, the hero power turns back as the next tavern opens.
+  // What goes on past its event in a tavern: the badge of the new tier swings, the hero power turns back
+  // as the next tavern opens. The tiles after the hero choice are there without a light.
   { name: 'bg-tier-badge-swings', replay: 'battlegrounds', step: 5, kind: 'Upgrade', t: 430, screen: 'wide' },
-  { name: 'bg-tiles-lit', replay: 'battlegrounds', step: 1, kind: 'TurnStart', t: 1800, screen: 'wide' },
-  { name: 'bg-tiles-light-goes', replay: 'battlegrounds', step: 2, kind: 'Buy', from: 1, t: 550, screen: 'wide' },
-  { name: 'bg-hero-power-back', replay: 'battlegrounds-changes', step: 7, kind: 'TurnStart', t: 180, screen: 'wide' },
+  { name: 'bg-tiles-come', replay: 'battlegrounds', step: 1, kind: 'TurnStart', t: 1800, screen: 'wide' },
+  { name: 'bg-hero-power-back', replay: 'battlegrounds-changes', step: 7, kind: 'TurnStart', t: 110, screen: 'wide' },
   // Battlegrounds Duos
   { name: 'duos-tavern', replay: 'duos', step: 1, kind: 'TurnStart', screen: 'wide', lang: 'en' },
   { name: 'duos-pass', replay: 'duos', step: 2, kind: 'Pass', t: 400, screen: 'laptop' },

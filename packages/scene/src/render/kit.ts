@@ -114,7 +114,7 @@ export type TemplateName =
  */
 export type DetailTemplate =
   | 'dragon' | 'dragonGolden' | 'tauntFx' | 'tauntFxGolden' | 'rebornShards' | 'dormantFx' | 'spellburst' | 'frenzy' | 'battlecry'
-  | 'glints' | 'armorFx' | 'leaderGlow';
+  | 'glints' | 'armorFx';
 
 /** The standard game's templates (P4t): built only for a Constructed replay of a pack with P2l's table. */
 export type StdTemplate =

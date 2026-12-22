@@ -1,20 +1,15 @@
 // What goes on past its event in a Battlegrounds tavern (`tavern-tails.ts`): rows 28, 120, 121 of docs/fidelity.md and the
 // hero power that turns back as the next tavern opens.
 import * as THREE from 'three';
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { sceneAt, type Timeline, type Track } from '../src/choreo.ts';
 import { LOOK_MAX } from '../src/looks.ts';
 import type { Obj } from '../src/model.ts';
 import { badgeAt, TILE_POP } from '../src/moves.ts';
-import { TileGlow, type Host } from '../src/render/changes.ts';
-import { DETAIL_CLIPS, DETAIL_MS } from '../src/render/details.ts';
-import { shared } from '../src/render/materials.ts';
+import { DETAIL_MS } from '../src/render/details.ts';
 import { BadgeSwing } from '../src/render/tier-badge.ts';
 import { StepScenes } from '../src/scene.ts';
-import type { Clip } from '../src/screens/clips.ts';
-import { blank } from '../src/snapshot.ts';
 import { synthetic } from './fixtures.ts';
-import { packFile } from './pack-data.ts';
 
 const combat = (id: number, hero: string): string[] => [
   `E ${String(id)} O PLAY 0 ${hero} HERO HEALTH=30`, `E ${String(id + 1)} O PLAY 1 BG21_024 MINION ATK=3 HEALTH=4 TECH_LEVEL=2`,
@@ -90,60 +85,10 @@ describe('the leaderboard', () => {
     expect(x).toMatchObject({ dur: TILE_POP, ease: 'linear' });
   });
 
-  it('every tile that comes is lit from the moment it is there (121)', () => {
+  it('the tiles that come after the hero choice are there at once, without the light of the choice itself (121)', () => {
     const tl = steps.timeline(nth('TurnStart'));
-    for (const key of ['lead:1', 'lead:2', 'lead:3']) {
-      const [alpha] = of(tl, key, 'alpha');
-      expect(alpha).toMatchObject({ dur: 0, from: 0, to: 1 });
-      expect(of(tl, key, 'revealTurn').find((t) => t.dur > 0)).toMatchObject({ start: alpha?.start, dur: DETAIL_MS.reveal.on, from: 0, to: 1 });
-    }
-    expect(steps.timeline(nth('TurnStart', 1)).tracks.some((t) => t.prop === 'revealTurn')).toBe(false);
-  });
-
-  const key = (t: number, v: number): Clip['curves'][number]['keys'][number] => ({ t, v: [v], in: ['Infinity'], out: ['Infinity'] });
-  const CLIP: Clip = {
-    name: DETAIL_CLIPS.tileGlow, length: 1.9,
-    curves: [{ path: '', prop: 'float', attr: 'material._ColorMul', keys: [key(0, 4), key(1, 2), key(1.9, 0)] }],
-  };
-  const host = (clip: Clip | undefined): { host: Host; built: THREE.Group[] } => {
-    const built: THREE.Group[] = [];
-    const build = (): THREE.Group => {
-      const group = new THREE.Group();
-      group.add(new THREE.Mesh(new THREE.BufferGeometry(), new THREE.ShaderMaterial({ uniforms: { mul: { value: 2 } } })));
-      built.push(group);
-      return group;
-    };
-    return { host: { build, clip: () => clip, probe: false, fx: {} } as unknown as Host, built };
-  };
-  const tile = (revealTurn: number): Obj => ({ ...blank('lead:1', 'leader', [0, 0, 0], 1), revealTurn });
-  const mul = (g: THREE.Group | undefined): unknown => ((g?.children[0] as THREE.Mesh).material as THREE.ShaderMaterial).uniforms.mul?.value;
-  afterEach(() => { shared.simple.value = 0; });
-
-  it("its light follows the clip's `_ColorMul` and is gone at rest (121)", () => {
-    const h = host(CLIP);
-    const glow = new TileGlow(h.host);
-    glow.draw(tile(1));
-    expect(h.built).toHaveLength(0);
-    glow.draw(tile(500 / DETAIL_MS.reveal.on));
-    expect([h.built[0]?.visible, mul(h.built[0])]).toEqual([true, 4]);
-    glow.draw(tile(1200 / DETAIL_MS.reveal.on));
-    expect(mul(h.built[0])).toBe(2);
-    glow.draw(tile(1));
-    expect(h.built[0]?.visible).toBe(false);
-  });
-
-  it('there is no light without the clip or on the simple tier (121)', () => {
-    const none = host(undefined);
-    new TileGlow(none.host).draw(tile(0.5));
-    shared.simple.value = 1;
-    const simple = host(CLIP);
-    new TileGlow(simple.host).draw(tile(0.5));
-    expect([...none.built, ...simple.built]).toEqual([]);
-  });
-
-  it.skipIf(!packFile('clips.json'))("the light's length is the clip's", () => {
-    const { clips } = packFile('clips.json') as { clips: Record<string, { name: string; length: number }> };
-    expect((Object.values(clips).find((c) => c.name === DETAIL_CLIPS.tileGlow)?.length ?? 0) * 1000).toBeCloseTo(DETAIL_MS.reveal.on);
+    for (const key of ['lead:1', 'lead:2', 'lead:3']) expect(of(tl, key, 'alpha')[0]).toMatchObject({ dur: 0, from: 0, to: 1 });
+    expect(tl.tracks.filter((t) => t.key.startsWith('lead:') && t.lane === 'look')).toEqual([]);
   });
 });
 

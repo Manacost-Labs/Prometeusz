@@ -147,9 +147,8 @@ export interface Obj {
   burstTurn: number;
   /** A hero's armor: the shield folds together as it comes, shakes and splits as the last of it goes (`armor` 0). */
   armorTurn: number;
-  /** Bob's tier badge rung by a new tier (`BadgeSwing`); a leaderboard tile's glow as it comes (`Spawn_glow`). */
+  /** Bob's tier badge rung by a new tier (`BadgeSwing`). */
   tierTurn: number;
-  revealTurn: number;
   /** The glow of a battlecry under its minion (`Card_Play_Ally_BattleCry`), 0..1. */
   battlecry: number;
   /** Damage splat opacity and its number. */
@@ -201,13 +200,13 @@ export interface SceneState {
 /** The changes of a look at rest, and none of the looks that are off by default: what every new object starts with. */
 export const DETAILS_AT_REST = {
   elite: false, spellburst: false, frenzy: false, usedTurn: 1, tauntTurn: 1, shieldTurn: 1, stealthTurn: 1, rebornTurn: 1,
-  silenceTurn: 1, dormantTurn: 1, burstTurn: 1, armorTurn: 1, tierTurn: 1, revealTurn: 1, battlecry: 0,
+  silenceTurn: 1, dormantTurn: 1, burstTurn: 1, armorTurn: 1, tierTurn: 1, battlecry: 0,
 } as const satisfies Partial<Obj>;
 
 /** The changes of a look (`DETAIL_MS`), 0..1. */
 type TurnProp =
   | 'usedTurn' | 'tauntTurn' | 'shieldTurn' | 'stealthTurn' | 'rebornTurn' | 'silenceTurn' | 'dormantTurn' | 'burstTurn' | 'armorTurn'
-  | 'tierTurn' | 'revealTurn';
+  | 'tierTurn';
 
 /** The fields of `Obj` a track may change. */
 export type NumProp =
@@ -225,7 +224,7 @@ export type GlobalProp = 'board' | 'gold' | 'maxGold' | 'tier' | 'place' | 'phas
 export const NUM_PROPS: readonly NumProp[] = [
   'x', 'y', 'z', 'scale', 'rot', 'tilt', 'roll', 'alpha', 'lift', 'pop', 'flash', 'dissolve', 'shield', 'splat',
   'summon', 'hurt', 'outline', 'sheath', 'usedTurn', 'tauntTurn', 'shieldTurn', 'stealthTurn', 'rebornTurn', 'silenceTurn',
-  'dormantTurn', 'burstTurn', 'armorTurn', 'tierTurn', 'revealTurn', 'battlecry',
+  'dormantTurn', 'burstTurn', 'armorTurn', 'tierTurn', 'battlecry',
 ];
 export const STEP_PROPS: readonly Exclude<StepProp, 'look'>[] = [
   'kind', 'attack', 'health', 'armor', 'attackTone', 'healthTone', 'golden', 'premium', 'taunt', 'reborn', 'poisonous',
