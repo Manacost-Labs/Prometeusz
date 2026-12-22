@@ -36,16 +36,12 @@ describe('beside the heroes', () => {
     expect(at(o.c6)).toEqual([-5.172, 0.252, -7.688, 0.7]);
   });
 
-  it('a third trinket, or a reward beside trinkets, takes `Trinket4_QuestReward` (119); more than the zones hold stand apart', () => {
-    const trinkets = [...START, 'E 60 L PLAY 0 BG36_MagicItem_400 BATTLEGROUND_TRINKET', 'E 61 L PLAY 0 BG36_MagicItem_418 BATTLEGROUND_TRINKET'];
-    for (const third of ['E 62 L PLAY 0 BG24_Reward_313 BATTLEGROUND_QUEST_REWARD', 'E 62 L PLAY 0 BG30_MagicItem_973 BATTLEGROUND_TRINKET']) {
-      const o = last([...trinkets, third]);
-      expect(at(o.c60)).toEqual([-9.35, 0.152, -8.62, 0.7]);
-      expect(at(o.c61)).toEqual([-10.22, 0.152, -7.83, 0.7]);
-      expect(at(o.c62)).toEqual([-9.695, 0.452, -8.225, 1]);
+  it('a third trinket, or a reward beside trinkets, hides neither of them (119)', () => {
+    for (const [trinkets, others] of [[3, 0], [2, 1], [3, 1], [1, 1]] as const) {
+      const all = extraZones('L', trinkets, others);
+      expect(all).toHaveLength(trinkets + others);
+      all.forEach((a, i) => { all.slice(i + 1).forEach((b) => { expect(Math.hypot(a.center[0] - b.center[0], a.center[2] - b.center[2])).toBeGreaterThan(0.9); }); });
     }
-    const four = extraZones('L', 3, 1);
-    expect(new Set(four.map((z) => `${z.center[0].toFixed(2)} ${z.center[2].toFixed(2)}`)).size).toBe(4);
   });
 
   it('a trinket offer on its own bone, smaller than a Discover (99)', () => {
@@ -71,11 +67,9 @@ describe('beside the heroes', () => {
       same(powerZone(side, 0), `Zone_${name}_HeroPower`);
       same(powerZone(side, 1), `Zone_${name}_HeroPower_Additional`);
       same(extraZones(side, 0, 1)[0], `Zone_${name}_BG_QuestReward`);
-      const three = extraZones(side, 3, 0);
-      same(three[0], `Zone_${name}_BG_Trinket1`);
-      same(three[1], `Zone_${name}_BG_Trinket2`);
-      same(three[2], `Zone_${name}_BG_Trinket4_QuestReward`);
-      same(extraZones(side, 2, 1)[2], `Zone_${name}_BG_Trinket4_QuestReward`);
+      const two = extraZones(side, 2, 0);
+      same(two[0], `Zone_${name}_BG_Trinket1`);
+      same(two[1], `Zone_${name}_BG_Trinket2`);
     }
     const [a, b] = [bones.FriendlyChoice, bones.BGTrinketFriendlyChoice] as [PackLayout['bones'][string], PackLayout['bones'][string]];
     const share = (b.world.s[0] as number) / (a.world.s[0] as number);

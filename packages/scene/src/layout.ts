@@ -110,40 +110,30 @@ export const BOB_TIER = { at: [-0.806, 0.287, -0.313] as Vec3, scale: 0.48, flag
 
 /**
  * Trinkets and the quest reward beside a hero: `ZoneBattlegroundTrinket` and `ZoneBattlegroundQuestReward` of
- * `BoardStandardGame/ZoneMgr` (PC), with their scale: the first trinket, the second, `Trinket4_QuestReward` (a third
- * trinket, or a reward beside trinkets), a reward alone.
+ * `BoardStandardGame/ZoneMgr` (PC), with their scale: the first trinket, the second, a reward alone.
  */
-const EXTRAS: Readonly<Record<'L' | 'O', { readonly trinkets: readonly [Zone, Zone, Zone]; readonly reward: Zone }>> = {
+const EXTRAS: Readonly<Record<'L' | 'O', { readonly trinkets: readonly [Zone, Zone]; readonly reward: Zone }>> = {
   L: {
-    trinkets: [
-      { center: [-9.35, 0.15241, -8.62], scale: 0.7 },
-      { center: [-10.22, 0.15241, -7.83], scale: 0.7 },
-      { center: [-9.695, 0.45241, -8.225], scale: 1 },
-    ],
+    trinkets: [{ center: [-9.35, 0.15241, -8.62], scale: 0.7 }, { center: [-10.22, 0.15241, -7.83], scale: 0.7 }],
     reward: { center: [-9.8, 0.104195, -8.090192], scale: 1 },
   },
   O: {
-    trinkets: [
-      { center: [-9.208, 0.26241, -0.663], scale: 0.7 },
-      { center: [-10.09, 0.41241, -1.455], scale: 0.7 },
-      { center: [-9.659, 0.45241, -1.06], scale: 1 },
-    ],
+    trinkets: [{ center: [-9.208, 0.26241, -0.663], scale: 0.7 }, { center: [-10.09, 0.41241, -1.455], scale: 0.7 }],
     reward: { center: [-9.79, 0.31241, -1.42], scale: 1 },
   },
 };
 
 /**
- * Where the `trinkets` trinkets of a side and then its `others` (a reward, a secret) stand. The zones are the pack's; who
- * takes `Trinket4_QuestReward` is the client's code, not in it (допущение). What the zones have no place for stands in
- * a grid of two over them, so nothing hides another.
+ * Where the `trinkets` trinkets of a side and then its `others` (a reward, a secret) stand. The third zone of the pack,
+ * `Trinket4_QuestReward`, lies halfway between the first two, above them and at full size: a card there hides both, and
+ * when the client uses it (and what it does with the others then) is its code, not the pack's. Until a recording shows
+ * it, more than the two zones hold stands in a grid of two, so nothing hides another.
  */
 export function extraZones(side: 'L' | 'O', trinkets: number, others: number): Zone[] {
   const n = trinkets + others;
   const { trinkets: zones, reward } = EXTRAS[side];
   if (trinkets === 0 && others === 1) return [reward];
-  if (n <= 3 && others <= 1) {
-    return Array.from({ length: n }, (_, i) => (i < trinkets ? zones[i] : zones[2]) as Zone);
-  }
+  if (n <= 2 && others === 0) return zones.slice(0, n);
   const [x, y, z] = reward.center;
   return Array.from({ length: n }, (_, i) => ({ center: [x + 0.38 - (i % 2) * 0.98, y + 0.4, z - 0.48 + Math.floor(i / 2) * 0.98], scale: 0.68 }));
 }
