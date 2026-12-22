@@ -7,14 +7,15 @@ import type { CnReplay } from '@hearthpulse/hpr';
 import * as THREE from 'three';
 import type { Obj, ObjKind } from '../model.ts';
 import {
-  Actor, CARD_H, CARD_W, DIGIT_EM, flatMaterial, flatQuad, GEM_FIT, GemJump, handOutline, healthGem, Num, partMeshes, placeArmor, Splat,
-  type ActorContext, type Outline,
+  Actor, ARMOR_EM, CARD_H, CARD_W, flatMaterial, flatQuad, GEM_FIT, GemJump, handOutline, healthGem, Num, partMeshes, placeArmor, Splat,
+  STAT_EM, type ActorContext, type Outline,
 } from '../render/actors.ts';
+import { ArmorShield } from '../render/changes.ts';
 import type { Part, StdTemplate, Template } from '../render/kit.ts';
 import { actorFx, setMainTexture, type ActorFx, type MatDef, type SceneMaterial } from '../render/materials.ts';
 import { formatStat, TONES } from '../render/numbers.ts';
 import { anisotropy } from '../render/quality.ts';
-import { armorShift } from '../render/section.ts';
+import { armorShift, hierarchy, type SecScene } from '../render/section.ts';
 import { projected, type Picture } from '../render/silhouette.ts';
 import { meshes, ORDER, Veil, Words } from '../screens/actors.ts';
 import { eulerQuat, sample, type Clip } from '../screens/clips.ts';
@@ -23,8 +24,18 @@ import { CostGem, costTone, gemOf, isManaGem } from './cost-gem.ts';
 import { crystalAt } from './mana.ts';
 import { STD } from './layout.ts';
 import { effectVisual, PlayEffect } from './play-effects.ts';
-import { handTemplate, LOCATION_FRAME } from './recipes.ts';
+import { eliteNode, handTemplate, LOCATION_FRAME } from './recipes.ts';
 import { readLook, STD_KEYS, type CardLook, type LiveText } from './standard.ts';
+
+/**
+ * One em of a number's `UberText` in the units of its node (`m_FontSize` x `m_CharacterSize` x `UBER_EM`), where it is not
+ * `STAT_EM` (65 x 6.5): a hand card's cost 65 x 8, a golden weapon's stats and a golden hero power's cost 50 x 8, the
+ * mana counters 40 x 7. The node's own scale comes with its anchor (`Num`'s `uber`).
+ */
+export const STD_EM = { cost: 0.52, premium: 0.4, mana: 0.28 } as const;
+
+/** A card's legendary dragon (`Actor.m_eliteObject`) shows for the card data's `elite`; older data name the rarity only. */
+const isElite = (look: CardLook): boolean => look.elite || look.rarity === 'LEGENDARY';
 
 /** The hero in play (`Card_Play_Hero`): portrait, health, armor, the attack gem while it has attack, damage splat. */
 class StdHeroActor extends Actor {
@@ -32,6 +43,8 @@ class StdHeroActor extends Actor {
   private readonly health: Num;
   private readonly armor: Num;
   private readonly armorIcon: THREE.Group | null;
+  /** The shield's coming and going (`Obj.armorTurn`). */
+  private readonly shield: ArmorShield | null;
   private readonly attack: { gem: THREE.Group; num: Num } | null;
   private readonly jump: GemJump;
   private splat: Splat | null = null;
@@ -41,17 +54,19 @@ class StdHeroActor extends Actor {
     const card = this.build('std:hero', this.portraits);
     const anchors = this.template('std:hero')?.anchors ?? {};
     const at = anchors.HealthUberText ?? null;
-    this.health = new Num(ctx.digits, this.fx.fade, DIGIT_EM, at, { fit: GEM_FIT });
+    this.health = new Num(ctx.digits, this.fx.fade, STAT_EM, at, { fit: GEM_FIT, uber: true });
     this.jump = new GemJump([...healthGem(card), this.health.mesh], at);
     const shield = this.template('armor');
     this.armorIcon = shield ? this.build('armor') : null;
-    const text = this.armorIcon && placeArmor(this.armorIcon, shield?.anchors.ArmorText, armorShift(ctx.kit.section, 'std.hero', ctx.phone === true));
-    this.armor = new Num(ctx.digits, this.fx.fade, DIGIT_EM * 0.9, text, { fit: GEM_FIT });
+    const shift = armorShift(ctx.kit.section, 'std.hero', ctx.phone === true);
+    const text = this.armorIcon && placeArmor(this.armorIcon, shield?.anchors.ArmorText, shift);
+    this.shield = this.armorIcon && new ArmorShield(this.host(), this.armorIcon, shift);
+    this.armor = new Num(ctx.digits, this.fx.fade, ARMOR_EM, text, { fit: GEM_FIT, uber: true });
     this.body.add(this.health.mesh, this.armor.mesh);
     this.owned.push(this.health, this.armor);
     if (this.template('std:heroAttack')) {
       const gem = this.build('std:heroAttack');
-      const num = new Num(ctx.digits, this.fx.fade, DIGIT_EM, anchors.AttackUberText ?? null, { fit: GEM_FIT });
+      const num = new Num(ctx.digits, this.fx.fade, STAT_EM, anchors.AttackUberText ?? null, { fit: GEM_FIT, uber: true });
       this.body.add(num.mesh);
       this.owned.push(num);
       this.attack = { gem, num };
@@ -66,7 +81,7 @@ class StdHeroActor extends Actor {
     this.health.set(formatStat(o.health, this.ctx.lang), TONES[o.healthTone], true);
     this.jump.set(o.hurt);
     this.armor.set(String(o.armor), TONES.plain, o.armor > 0);
-    if (this.armorIcon) this.armorIcon.visible = o.armor > 0;
+    this.shield?.draw(o);
     if (this.attack) {
       this.attack.gem.visible = o.attack > 0;
       this.attack.num.set(formatStat(o.attack, this.ctx.lang), TONES[o.attackTone], o.attack > 0);
@@ -116,7 +131,8 @@ class StdPowerActor extends Actor {
     this.portraits = [];
     this.group = this.build(name, this.portraits);
     this.gems = this.group.children.filter((m) => isManaGem(m.name));
-    this.cost = new Num(this.ctx.digits, this.fx.fade, DIGIT_EM, this.template(name)?.anchors.CostUberText ?? null, { fit: GEM_FIT });
+    const em = name === 'std:heroPower:premium' ? STD_EM.premium : STAT_EM;
+    this.cost = new Num(this.ctx.digits, this.fx.fade, em, this.template(name)?.anchors.CostUberText ?? null, { fit: GEM_FIT, uber: true });
     this.body.add(this.cost.mesh);
     this.golden = golden;
   }
@@ -280,11 +296,48 @@ export function planarUv(geo: THREE.BufferGeometry): THREE.Matrix4 | null {
   return new THREE.Matrix4().set(ku.x, 0, ku.y, ku.z, kv.x, 0, kv.y, kv.z, 0, 0, 0, 0, 0, 0, 0, 1);
 }
 
+/** The client's screen categories in a `TransformOverride` (`m_screenCategory`). */
+const SCREEN = { pc: 4, phone: 1 } as const;
+
+/**
+ * What moves a node of a prefab (`end`: its path's end) from where the prefab has it to where its `TransformOverride` puts
+ * it on this screen (a PC's or a phone's), before everything under it. Null without an override.
+ */
+export function overrideShift(section: SecScene | null | undefined, actor: string, end: string, phone: boolean): THREE.Matrix4 | null {
+  const inst = section?.actors[actor];
+  const i = inst?.transforms.findIndex((t) => t.path.endsWith(end)) ?? -1;
+  const node = inst?.transforms[i];
+  if (!inst || !node) return null;
+  const f = inst.behaviours?.find((b) => b.class === 'TransformOverride' && b.path === node.path)?.fields;
+  const k = Array.isArray(f?.m_screenCategory) ? f.m_screenCategory.indexOf(phone ? SCREEN.phone : SCREEN.pc) : -1;
+  type Xyz = { x: number; y: number; z: number };
+  const p = (f?.m_localPosition as Xyz[] | undefined)?.[k];
+  const s = (f?.m_localScale as Xyz[] | undefined)?.[k];
+  const r = (f?.m_localRotation as (Xyz & { w: number })[] | undefined)?.[k];
+  const placed = hierarchy(inst, false);
+  const at = placed[i];
+  if (!p || !s || !r || !at) return null;
+  const parent = placed[node.parent]?.clone() ?? new THREE.Matrix4();
+  const own = new THREE.Matrix4().compose(new THREE.Vector3(p.x, p.y, p.z), new THREE.Quaternion(r.x, r.y, r.z, r.w), new THREE.Vector3(s.x, s.y, s.z));
+  return parent.multiply(own).multiply(at.clone().invert());
+}
+
+/** A weapon or a location in play: its prefab with the legendary dragon only for a legendary. */
+abstract class CardInPlay extends Actor {
+  protected buildCard(name: StdTemplate, portraits: SceneMaterial[], elite: boolean): THREE.Group {
+    const g = new THREE.Group();
+    const parts = this.template(name)?.parts.filter((p) => elite || !eliteNode(p.name)) ?? [];
+    this.add(partMeshes(parts, this.ctx, this.fx, this.mats, portraits), g);
+    this.body.add(g);
+    return g;
+  }
+}
+
 /** A weapon in its socket (`Card_Play_Weapon`): attack and durability; the sheath doors outside its side's turn. */
-class StdWeaponActor extends Actor {
+class StdWeaponActor extends CardInPlay {
   private portraits: SceneMaterial[] = [];
   private group: THREE.Group | null = null;
-  private golden: boolean | null = null;
+  private built = '';
   private attack: Num | null = null;
   private health: Num | null = null;
   private doors: { mesh: THREE.Object3D; rest: THREE.Matrix4; name: string; mask: THREE.Matrix4 | null }[] = [];
@@ -296,17 +349,25 @@ class StdWeaponActor extends Actor {
     super('weapon', ctx);
   }
 
-  private make(golden: boolean): void {
+  private make(golden: boolean, elite: boolean): void {
     this.group?.removeFromParent();
     this.attack?.dispose();
     this.health?.dispose();
     for (const m of this.mats.splice(0)) m.dispose();
     const name = premiumOr('std:weapon', 'std:weapon:premium', golden, (t) => this.template(t) !== undefined);
     this.portraits = [];
-    this.group = this.build(name, this.portraits);
+    this.group = this.buildCard(name, this.portraits, elite);
     const anchors = this.template(name)?.anchors ?? {};
-    this.attack = new Num(this.ctx.digits, this.fx.fade, DIGIT_EM, anchors.AttackUberText ?? null, { fit: GEM_FIT });
-    this.health = new Num(this.ctx.digits, this.fx.fade, DIGIT_EM, anchors.HealthUberText ?? null, { fit: GEM_FIT });
+    const premium = name === 'std:weapon:premium';
+    const em = premium ? STD_EM.premium : STAT_EM;
+    // The plain prefab is laid out for a phone: the sword and the shield go where `TransformOverride` has them on a PC.
+    const stat = (object: 'AttackObject' | 'HealthObject', at: THREE.Matrix4 | undefined): Num => {
+      const shift = overrideShift(this.ctx.kit.section, premium ? 'std.weapon.premium' : 'std.weapon', `/${object}`, this.ctx.phone === true);
+      if (shift) for (const m of this.group?.children ?? []) if (m.name.includes(`/${object}/`)) m.matrix.premultiply(shift);
+      return new Num(this.ctx.digits, this.fx.fade, em, at ? (shift ? shift.multiply(at) : at) : null, { fit: GEM_FIT, uber: true });
+    };
+    this.attack = stat('AttackObject', anchors.AttackUberText);
+    this.health = stat('HealthObject', anchors.HealthUberText);
     this.body.add(this.attack.mesh, this.health.mesh);
     this.doors = this.group.children
       .filter((m) => m.name.includes('/Sheathe_meshes/'))
@@ -314,11 +375,15 @@ class StdWeaponActor extends Actor {
         mesh, rest: mesh.matrix.clone(), name: mesh.name.slice(mesh.name.lastIndexOf('/') + 1),
         mask: mesh instanceof THREE.Mesh ? planarUv(mesh.geometry as THREE.BufferGeometry) : null,
       }));
-    this.golden = golden;
   }
 
   protected update(o: Obj): void {
-    if (this.golden !== o.golden) this.make(o.golden);
+    const elite = isElite(readLook(o.look));
+    const built = `${String(o.golden)}|${String(elite)}`;
+    if (this.built !== built) {
+      this.built = built;
+      this.make(o.golden, elite);
+    }
     const art = this.ctx.art(o.cardId);
     for (const m of this.portraits) setMainTexture(m, art);
     this.attack?.set(formatStat(o.attack, this.ctx.lang), TONES[o.attackTone], true);
@@ -434,10 +499,10 @@ function uniformColor(mesh: THREE.Object3D, name: string): THREE.Vector4 | null 
  * A location in a row (`Card_Play_Location`, golden `_Premium`): portrait, durability and its doors by cooldown. Shut
  * (`sheath` 1): the closed pair; ready (0): none, as the client's opening clip ends (the wide open doors hidden).
  */
-class StdLocationActor extends Actor {
+class StdLocationActor extends CardInPlay {
   private portraits: SceneMaterial[] = [];
   private group: THREE.Group | null = null;
-  private golden: boolean | null = null;
+  private built = '';
   private health: Num | null = null;
   private doors: ClipNode[] = [];
   /** The doorway's glow and the ajar doors' shadow. */
@@ -448,15 +513,15 @@ class StdLocationActor extends Actor {
     super('location', ctx);
   }
 
-  private make(golden: boolean): void {
+  private make(golden: boolean, elite: boolean): void {
     this.group?.removeFromParent();
     this.health?.dispose();
     for (const m of this.mats.splice(0)) m.dispose();
     const name = premiumOr('std:location', 'std:location:premium', golden, (t) => this.template(t) !== undefined);
     this.portraits = [];
-    this.group = this.build(name, this.portraits);
+    this.group = this.buildCard(name, this.portraits, elite);
     const anchors = this.template(name)?.anchors ?? {};
-    this.health = new Num(this.ctx.digits, this.fx.fade, DIGIT_EM, anchors.HealthUberText ?? null, { fit: GEM_FIT });
+    this.health = new Num(this.ctx.digits, this.fx.fade, STAT_EM, anchors.HealthUberText ?? null, { fit: GEM_FIT, uber: true });
     this.body.add(this.health.mesh);
     const frame = anchors[LOCATION_FRAME];
     this.doors = this.group.children.flatMap((mesh) => {
@@ -466,11 +531,15 @@ class StdLocationActor extends Actor {
     });
     this.glow = this.group.children.find((m) => m.name.endsWith('/Door_Glow_Quad')) ?? null;
     this.shadow = this.group.children.find((m) => m.name.endsWith('/Ajar_DropShadow_Mesh')) ?? null;
-    this.golden = golden;
   }
 
   protected update(o: Obj): void {
-    if (this.golden !== o.golden) this.make(o.golden);
+    const elite = isElite(readLook(o.look));
+    const built = `${String(o.golden)}|${String(elite)}`;
+    if (this.built !== built) {
+      this.built = built;
+      this.make(o.golden, elite);
+    }
     const art = this.ctx.art(o.cardId);
     for (const m of this.portraits) setMainTexture(m, art);
     this.health?.set(formatStat(o.health, this.ctx.lang), TONES[o.healthTone], true);
@@ -755,7 +824,7 @@ class StdManaActor extends Actor {
 
   constructor(ctx: ActorContext) {
     super('mana', ctx);
-    this.counter = new Num(ctx.digits, this.fx.fade, 0.55, new THREE.Matrix4(), { fit: 1.05, onTop: true });
+    this.counter = new Num(ctx.digits, this.fx.fade, STD_EM.mana, new THREE.Matrix4(), { fit: 1.05, onTop: true, uber: true });
     this.body.add(this.counter.mesh);
     this.owned.push(this.counter);
   }
@@ -1417,12 +1486,12 @@ class StdCardActor extends Actor {
     const swap = frameSwap(this.ctx, key, look.cardClass);
     const gemId = look.rarity && look.rarity !== 'FREE' ? this.ctx.kit.section?.rarityGems?.[look.rarity] : undefined;
     const gem = gemId ? this.ctx.kit.poolMaterial?.(gemId) ?? null : null;
-    const dragon = look.elite || look.rarity === 'LEGENDARY';
+    const dragon = isElite(look);
     const marks = this.ctx.cardMarks?.(f.cardId) ?? { races: 0, runes: [] };
     // Only a minion's prefab has the race plates: another type's races (none in 37.2) have no plate nor words.
     this.marks = look.type === 'MINION' ? marks : { races: 0, runes: marks.runes };
     const parts = t.parts.flatMap((p): Part[] => {
-      if (p.name.endsWith('/Unique_Ally_Dragon') && !dragon) return [];
+      if (!dragon && eliteNode(p.name)) return [];
       if ((p.name.endsWith('/RarityGem') || p.name.endsWith('/RarityGemFrame')) && !gem) return [];
       if (!handMark(p.name, this.marks, t.runes)) return [];
       const rune = runeMat(p.name, this.marks.runes, t.runes);
@@ -1435,13 +1504,13 @@ class StdCardActor extends Actor {
     this.group = g;
     const a = t.anchors;
     const num = (at: THREE.Matrix4 | undefined, em: number): Num => {
-      const n = new Num(this.ctx.digits, this.fx.fade, em, at ?? null, { fit: GEM_FIT * 1.2 });
+      const n = new Num(this.ctx.digits, this.fx.fade, em, at ?? null, { fit: GEM_FIT * 1.2, uber: true });
       g.add(n.mesh);
       return n;
     };
-    this.nums.cost = num(a.CostUberText, DIGIT_EM * 1.2);
-    if (look.type === 'MINION' || look.type === 'WEAPON') this.nums.attack = num(a.AttackUberText, DIGIT_EM);
-    if (look.type !== 'SPELL') this.nums.health = num(a.HealthUberText, DIGIT_EM);
+    this.nums.cost = num(a.CostUberText, STD_EM.cost);
+    if (look.type === 'MINION' || look.type === 'WEAPON') this.nums.attack = num(a.AttackUberText, STAT_EM);
+    if (look.type !== 'SPELL') this.nums.health = num(a.HealthUberText, STAT_EM);
     this.formTemplate = f.template;
     this.shape = parts;
     this.words = this.ctx.words?.(f.cardId, look.type) ?? null;
@@ -1519,7 +1588,7 @@ class StdCardActor extends Actor {
     const t = name ? this.template(name) : undefined;
     const tex = flat ? (flat.mat.uniforms.map?.value as THREE.Texture | null) : null;
     const size = tex && !(tex instanceof THREE.CanvasTexture) ? (tex.image as { width: number; height: number } | null) : null;
-    const elite = look.elite || look.rarity === 'LEGENDARY';
+    const elite = isElite(look);
     // The race plate, the runes and the gem lie inside the frame: one silhouette for a type's cards, two with the dragon.
     const key = `${elite ? 'dragon' : ''}|${flat ? `${String(o.golden)}|${size ? `${String(size.width)}x${String(size.height)}` : ''}` : ''}`;
     if (this.outline?.key === `${name ?? ''}|${key}`) return;

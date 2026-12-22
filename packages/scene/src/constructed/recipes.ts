@@ -57,13 +57,19 @@ export const LOCATION_FRAME = '/Card_InPlay_Ally/Location_InPlay';
 /** What the prefab hides and those clips show: both pairs of doors and the shadow of the ajar ones. */
 const LOCATION_SHOWN: ReadonlySet<string> = new Set([
   'SL_DoorOpen_Location_InPlay_Mesh', 'SR_DoorOpen_Location_InPlay_Mesh', 'SL_DoorClosed_Location_InPlay_Mesh',
-  'SR_DoorClosed_Location_InPlay_Mesh', 'Ajar_DropShadow_Mesh',
+  'SR_DoorClosed_Location_InPlay_Mesh', 'Ajar_DropShadow_Mesh', 'Unique_Ally_Dragon',
 ]);
 /** A new secret's flash and rune (`StdSecretActor`): the quads its FSM's Birth shows. */
 const SECRET_BIRTH_QUADS = ['FX_Flash_Quad', 'FX_Rune_Quad'] as const;
 
 /** What the hand prefab hides and the code shows by the card: the legendary dragon, the race plates. */
-const HAND_SHOWN: ReadonlySet<string> = new Set(['Unique_Ally_Dragon', 'RacePlate_mesh', 'Multi_RacePlate_mesh']);
+const HAND_SHOWN: ReadonlySet<string> = new Set([
+  'Unique_Ally_Dragon', 'InHand_Ability_Unique_Dragon', 'InHand_Ability_Unique_Dragon_Premium', 'InHand_Ability_Unique_Dragon_shadow',
+  'Unique_Weapon_Dragon', 'HeroCard_InHand_EliteDragon', 'RacePlate_mesh', 'Multi_RacePlate_mesh',
+]);
+const ELITE = /\/(Unique_Ally_Dragon|Unique_Weapon_Dragon|InHand_Ability_Unique_Dragon(_Premium)?|HeroCard_InHand_EliteDragon( \(1\))?)(\/|$)/;
+/** A part of a card's legendary dragon (each prefab's `Actor.m_eliteObject`): the client shows it for a legendary alone. */
+export const eliteNode = (path: string): boolean => ELITE.test(path);
 /**
  * The legendary dragon of a hand card draws from the card's banner atlas: its UVs lie in the atlas's dragon cell, the
  * name banner's texture (silver on a plain card, gold on a golden one). The golden prefab lists the in-play dragon's
@@ -274,7 +280,7 @@ export function stdRecipes(h: Helpers): Record<StdTemplate, Recipe> {
     // A golden hero power (PREMIUM): the premium prefab with its gold frame (P4t; a pack before it draws the plain one).
     'std:heroPower:premium': plain('std.hero.power.premium', { golden: true }),
     'std:weapon': plain('std.weapon'),
-    'std:weapon:premium': plain('std.weapon.premium', { golden: true }),
+    'std:weapon:premium': plain('std.weapon.premium', { golden: true, show: new Set(['Unique_Weapon_Dragon']) }),
     'std:location': location('std.location', false),
     'std:location:premium': location('std.location.premium', true),
     'std:quest': plain('std.quest', { show: new Set(['Mesh']) }),
