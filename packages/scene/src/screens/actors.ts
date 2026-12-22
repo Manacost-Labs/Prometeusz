@@ -53,7 +53,7 @@ function flat(w: number, h: number): THREE.BufferGeometry {
 }
 
 /** A picture tinted and faded with its actor: alpha-blended (words) or added (glow); the canvas keeps the table's alpha. */
-function picture(color: THREE.Color, fade: { value: number }, additive: boolean): THREE.ShaderMaterial {
+export function picture(color: THREE.Color, fade: { value: number }, additive: boolean): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
     uniforms: { map: { value: null }, color: { value: color }, uFade: fade },
     vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',

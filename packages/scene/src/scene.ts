@@ -51,6 +51,7 @@ import { PART } from './timings.ts';
 import { PALETTE } from './palette.ts';
 import { finishersUrl, loadFinishers } from './fx/finishers.ts';
 import { fetchParticles, fxEvents, loadFx, neededEffects, particlesUrl, type SceneFx } from './fx/index.ts';
+import { isSecretBanner, SECRET_WORDS } from './fx/secret-words.ts';
 import { heroNameKey, loadCornerClips, loadInstanceClips, previewObject, screenActor, TEXT, textPicture } from './screens/index.ts';
 import { ASPECT } from './layout.ts';
 import { PREVIEW } from './screens/layout.ts';
@@ -1232,6 +1233,9 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
         .catch((e: unknown) => { if (!released) emit('missing-art', `clips: ${e instanceof Error ? e.message : String(e)}`); });
     }
     const isLowStart = view.lowQuality === true;
+    // The words on a secret's banner are asked for ahead: it is there for 2.5 s.
+    const fxWords = (key: string): ReturnType<typeof text> => text(key, null);
+    if ([...wantedFx].some(isSecretBanner)) SECRET_WORDS.forEach(fxWords);
     const attachFx = (loadedFx: SceneFx): void => {
       fx = loadedFx;
       if (view.add) {
@@ -1249,6 +1253,7 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
       }
       loadedFx.art = (cardId) => cardTextures.art(cardId);
       loadedFx.digits = digits;
+      loadedFx.words = fxWords;
     };
     if (isLowStart) {
       // In low quality particles are disabled, so do not block first frame waiting for particle meshes/clips.
@@ -1296,6 +1301,7 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
       }
       if (fx) fx.art = (cardId) => cardTextures.art(cardId);
       if (fx) fx.digits = digits;
+      if (fx) fx.words = fxWords;
     }
   } catch (e) {
     giveUp();
