@@ -111,6 +111,8 @@ export class SceneView {
   private readonly coins: CoinRow;
   /** What plays in the frame drawn next; null for a still one. */
   moment: Moment | null = null;
+  /** The game's time in the frame drawn next (s), what the table's own motion goes by (`living.ts`). */
+  tableTime = 0;
   private readonly rest = new THREE.Vector3();
   private readonly jolt = new THREE.Vector3();
   private readonly nudge = new THREE.Vector2();
@@ -414,7 +416,7 @@ export class SceneView {
     this.boards.tavern.visible = board === 'tavern';
     this.boards.combat.visible = board === 'combat';
     this.boards.standard.visible = state.board === 'standard';
-    if (this.boards.standard.visible) this.live?.update(time);
+    if (this.boards.standard.visible) this.live?.update(this.tableTime);
     // The lighting setting is the Battlegrounds tables' (their appearance); the standard one goes by the device.
     const ambient = turnedAmbient(face?.ambient ?? this.ambient[board], this.moment,
       (from) => (fixed || from === 'standard' ? null : model?.[from]?.ambient ?? this.ambient[from]));

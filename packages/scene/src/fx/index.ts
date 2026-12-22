@@ -16,6 +16,7 @@ import { readParticles, type ParticlesDoc, type PoolMesh, type PoolTexture } fro
 import { EffectDef, EffectInstance, ParticleWorld, type FxAssets, type MotionOf, type Playing } from './world.ts';
 import { NodeRig, withClipIds, type NodeEffectData, type NodeOp } from './nodes.ts';
 import { EffectMeshes, type MeshAssets, type PoolMatDef } from './meshes.ts';
+import type { StandingFx, TableMoment } from './standing.ts';
 import { renderToTexture, surfaceColor } from './offscreen.ts';
 import { cnClip, cnEffect, CN_MESH_EFFECTS, cnRuns } from './constructed.ts';
 import { HEAL_EFFECTS, healEffect, healOf, healSize, labelHeal } from './heal.ts';
@@ -249,8 +250,15 @@ export class SceneFx {
     return e.inst;
   }
 
-  /** Draws the effects of `clock` over `board`; none for a still step (null). `lod` at x4. */
-  draw(clock: FxClock | null, board: SceneState['board'], lod: boolean): void {
+  /** What loops for as long as it stands on the table; the scene sets it. */
+  standing: StandingFx | null = null;
+
+  /**
+   * Draws the effects of `clock` over the board of `state`; none for a still step (null). `lod` at x4. `table`: the moment
+   * of the game for what stands on it (`standing`), null without it.
+   */
+  draw(clock: FxClock | null, state: Pick<SceneState, 'board' | 'objects'>, lod: boolean, table: TableMoment | null = null): void {
+    const { board } = state;
     const t0 = performance.now();
     this.frameNo++;
     let n = 0;
@@ -266,12 +274,15 @@ export class SceneFx {
         if (row) {
           row.inst = inst;
           row.t = a.t;
+          row.from = -Infinity;
+          row.to = Infinity;
         } else {
           this.playing.push({ inst, t: a.t });
         }
         n++;
       }
     }
+    if (table && this.standing) n = this.standing.fill(this.playing, n, state, table);
     this.world.frame(this.playing, n, lod);
     this.drawMeshes(clock && this.steps ? this.at : null, clock ? this.atCount : 0);
     if (this.instances.size > 64 && this.frameNo % 30 === 0) {

@@ -163,19 +163,19 @@ describe('the meshes of the effects in the frames (review P4h m6)', () => {
 
   it('drawn while the step plays, past its crater; hidden in a still step (pause, seeking, reduced motion)', () => {
     const fx = make();
-    fx.draw({ step: i, t: crater() + 700, from: i }, 'combat', false);
+    fx.draw({ step: i, t: crater() + 700, from: i }, { board: 'combat', objects: {} }, false);
     expect(pieces(fx).some(shown)).toBe(true);
-    fx.draw(null, 'combat', false);
+    fx.draw(null, { board: 'combat', objects: {} }, false);
     expect(pieces(fx).some(shown)).toBe(false);
     fx.dispose();
   });
 
   it('freed once no frame drew them for a while; the warm-up\'s set out of the graph after the compile, its materials kept', () => {
     const fx = make();
-    fx.draw({ step: i, t: crater() + 700, from: i }, 'combat', false);
+    fx.draw({ step: i, t: crater() + 700, from: i }, { board: 'combat', objects: {} }, false);
     const material = pieces(fx)[0]?.material as THREE.Material;
     const disposed = vi.spyOn(material, 'dispose');
-    for (let k = 0; k < 240; k++) fx.draw(null, 'combat', false);
+    for (let k = 0; k < 240; k++) fx.draw(null, { board: 'combat', objects: {} }, false);
     expect(disposed).toHaveBeenCalled();
     expect(pieces(fx)).toHaveLength(0);
     fx.warm();

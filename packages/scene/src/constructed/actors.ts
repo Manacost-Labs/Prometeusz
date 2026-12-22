@@ -26,6 +26,7 @@ import { CostGem, costTone, gemOf, isManaGem } from './cost-gem.ts';
 import { STD, STD_EM } from './layout.ts';
 import { AJAR } from './locks.ts';
 import { OBJECT_MS } from './objects.ts';
+import { GRYPHON_ANIMATOR } from './gryphon.ts';
 import { effectVisual, PlayEffect } from './play-effects.ts';
 import { CORPSES_ANIMATOR, CorpsesActor, hasCorpses } from './corpses.ts';
 import { StdManaActor } from './rack.ts';
@@ -168,7 +169,7 @@ export const STD_CLIP_INSTANCES = [
  * counter's when the replay has one. */
 export function stdClipInstances(replay: Pick<CnReplay, 'steps'>): readonly string[] {
   const location = replay.steps.some((s) => s.frame.cards.some((c) => c.type === 'LOCATION' && c.zone === 'PLAY'));
-  return [...STD_CLIP_INSTANCES, ...(location ? ['actors.std.location'] : []), ...(hasCorpses(replay) ? [CORPSES_ANIMATOR] : [])];
+  return [...STD_CLIP_INSTANCES, GRYPHON_ANIMATOR, ...(location ? ['actors.std.location'] : []), ...(hasCorpses(replay) ? [CORPSES_ANIMATOR] : [])];
 }
 
 /** A new secret's flash as it is born and its rune after (the FSM's Birth, States 1 and 2), each on its quad. */

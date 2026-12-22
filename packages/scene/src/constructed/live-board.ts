@@ -1,9 +1,11 @@
 // The standard table's own things that never stand still: the tavern's sign swings, the flag waves (`STW_InnSignSkinned`,
-// `STW_Flag` of `boards.standard`). Their FSMs loop one clip each until they are clicked; the scene's clock runs it here.
+// `STW_Flag` of `boards.standard`), the gryphon sits in its nest (`gryphon.ts`). The FSMs of the first two loop one clip
+// each until they are clicked; the game's time runs it here (`living.ts`).
 import * as THREE from 'three';
 import type { SecInstance } from '../render/section.ts';
 import { Rig } from '../render/rig.ts';
 import type { Clip } from '../screens/clips.ts';
+import { GRYPHON, GryphonActs } from './gryphon.ts';
 
 /** The clip a node loops at rest, by the node it plays on. */
 export const BOARD_LOOPS: Readonly<Record<string, string>> = {
@@ -79,6 +81,9 @@ export class LiveBoard {
   private readonly bends: Bend[] = [];
   private readonly loops: [node: string, clip: string][];
   private readonly clip: (name: string) => Clip | undefined;
+  /** The gryphon's mesh, when the pack can seat it (`std:board` leaves it out of an older one). */
+  private readonly gryphon: THREE.Mesh | undefined;
+  private readonly acts = new GryphonActs();
   private drawn = -1;
 
   constructor(group: THREE.Group, inst: SecInstance, skin: (mesh: string) => Skin | undefined, clip: (name: string) => Clip | undefined) {
@@ -90,10 +95,15 @@ export class LiveBoard {
       const node = inst.nodes.find((n) => n.path === mesh.name);
       const s = node?.bones && skin(node.mesh);
       if (node?.bones && s) this.bends.push(new Bend(mesh as THREE.Mesh, s, node.bones.map((t) => (t === null ? null : this.rig.world(t)))));
+      // The prefab has it in flight over the camera: unseen until its clips seat it.
+      if (mesh.name.startsWith(`${GRYPHON}/`)) {
+        this.gryphon = mesh as THREE.Mesh;
+        mesh.visible = false;
+      }
     }
   }
 
-  /** The table at `time` s of the scene's clock; until its clips have come, as the prefab has it. */
+  /** The table at `time` s of the game; until its clips have come, as the prefab has it. */
   update(time: number): void {
     if (this.bends.length === 0 || time === this.drawn) return;
     this.rig.rest();
@@ -102,6 +112,14 @@ export class LiveBoard {
       const c = this.clip(name);
       if (c) this.rig.play(c, node, time % c.length);
       else came = false;
+    }
+    if (this.gryphon) {
+      const { clip, t } = this.acts.at(time);
+      const c = this.clip(clip);
+      // A bone the clip leaves alone is the prefab's (`writeDefaults`): what `rest` put there.
+      if (c) this.rig.play(c, GRYPHON, t);
+      else came = false;
+      this.gryphon.visible = c !== undefined;
     }
     this.rig.place();
     for (const b of this.bends) b.place();
