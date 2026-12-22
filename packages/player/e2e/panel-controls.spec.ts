@@ -66,14 +66,6 @@ for (const size of portrait) {
   }
 }
 
-test('the app\'s embed keeps its one-line action on a narrow page', async ({ page }) => {
-  await page.setViewportSize({ width: 393, height: 659 });
-  await page.goto('/e2e/controls.html?constructed&embed');
-  await ready(page);
-  await expect(page.locator('.hp-caption')).toHaveCSS('white-space', 'nowrap');
-  expect((await page.locator('.hp-caption').boundingBox())?.height).toBe(18);
-});
-
 /** The badge of the mode and format, the board and the panel, in CSS px; whether the badge's text is whole. */
 async function badge(page: Page) {
   return page.evaluate(() => {

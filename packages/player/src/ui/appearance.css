@@ -146,6 +146,11 @@
     min-height: 44px;
   }
 
+  /* WebKit's menu goes by its height alone. */
+  .hp-appearance select {
+    height: 44px;
+  }
+
   .hp-settings__close {
     width: 44px;
     height: 44px;

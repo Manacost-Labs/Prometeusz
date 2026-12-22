@@ -13,10 +13,11 @@ import type { Elimination, Segment, Turn } from './segments.ts';
 import { SettingsMenu } from './settings-menu.ts';
 import { TimelineBar, type TimelineEvents } from './timeline-bar.ts';
 import { TurnList } from './turns.ts';
+import './a11y.css';
 
 // The panel under the board (design.md §Р3, §Э2, §П2; P4p): timeline, transport, speed, the turn navigator
 // (‹ «Ход 4 · Бой · соперник: …» › — the middle opens the list of turns), the step's action, position, step marks,
-// the sound (when the pack has it), keyboard shortcuts, full screen. Tab order is the order on screen; the grid places the pieces per layout mode.
+// the sound (when the pack has it), keyboard shortcuts, full screen. Tab order is the order on screen (`arrange`); the grid places the pieces per layout mode.
 
 export type LayoutMode = 'wide' | 'compact' | 'narrow';
 
@@ -91,7 +92,7 @@ export interface PanelView {
   muted: boolean;
   volume: number;
   caption: Caption;
-  /** The timeline's `aria-valuetext`. */
+  /** The step's sentence for the timeline, with the board shown before it and a combat's result after it. */
   valueText: string;
   mode: LayoutMode;
   /** "Ход 4 · Бой · соперник: …" and, for the narrow layout, "Ход 4 · Бой". */
@@ -126,6 +127,9 @@ const TOUCH_HELP: readonly [buttons: readonly (readonly [glyph: string, name: Te
   [[[mdiFullscreen, 'Player.Control.Fullscreen']], 'Player.Help.Fullscreen'],
 ];
 
+/** The board's height (CSS px) under which a list over it shows a line or two: it opens over the window instead. */
+const MIN_ROOM = 160;
+
 export class Panel {
   readonly element: HTMLElement;
   readonly timeline: TimelineBar;
@@ -149,9 +153,13 @@ export class Panel {
   private readonly fullscreenButton: HTMLButtonElement;
   private fullscreenOn = false;
   private readonly help: HTMLElement;
+  private helpOpener: HTMLElement;
   private readonly helpTitle: HTMLElement;
   private readonly turns: TurnList;
   private readonly caption: HTMLElement;
+  /** The whole action over the board, for a step whose line under it is cut short (`checkCaption`). */
+  private readonly full: HTMLElement;
+  private captionFrame = 0;
   private readonly position: HTMLElement;
   private view: PanelView | undefined;
   private readonly doc: Document;
@@ -159,6 +167,9 @@ export class Panel {
   /** A finger is the main pointer: the help names the buttons, not the keys and the mouse. The app's embed is a desktop. */
   private readonly touch: boolean;
   private readonly canFullscreen: boolean;
+  private readonly resized: ResizeObserver | undefined;
+  /** The panel's groups, whose order follows the layout (`arrange`). */
+  private readonly parts: Record<'timeline' | 'transport' | 'speed' | 'info' | 'tools', HTMLElement>;
 
   constructor(doc: Document, setup: PanelSetup, base: Texts, actions: PanelActions) {
     const t = panelTexts(base, setup.constructed === true);
@@ -194,6 +205,7 @@ export class Panel {
     speed.title = t.t('Player.Control.SpeedTip');
     this.speeds = SPEEDS.map(s => {
       const b = this.textButton('hp-round hp-speed__option', t.t('Player.Control.SpeedValue', s), () => { actions.speed(s); });
+      b.setAttribute('aria-label', t.t('Player.Control.SpeedCycle', s));
       b.setAttribute('aria-keyshortcuts', `${s} + -`);
       speed.append(b);
       return b;
@@ -238,6 +250,10 @@ export class Panel {
 
     this.caption = doc.createElement('p');
     this.caption.className = 'hp-caption';
+    this.caption.addEventListener('click', () => { this.toggleFull(); });
+    this.caption.addEventListener('keydown', e => {
+      if (e.key === 'Enter') this.toggleFull();
+    });
     if (embed) info.append(this.where, this.caption);
     else info.append(turnBack, this.where, turnForward, this.caption);
     this.position = doc.createElement('span');
@@ -255,6 +271,8 @@ export class Panel {
       this.helpButton.title = t.t('Player.Help.TitleTouch');
     }
     this.helpButton.setAttribute('aria-expanded', 'false');
+    this.helpButton.setAttribute('aria-haspopup', 'dialog');
+    this.helpOpener = this.helpButton;
     this.fullscreenButton = this.button('hp-round hp-fullscreen', mdiFullscreen, 24, 'Player.Control.Fullscreen',
       'Player.Control.FullscreenTip', 'F', () => { actions.fullscreen(); });
     this.fullscreenButton.hidden = !setup.canFullscreen;
@@ -289,13 +307,13 @@ export class Panel {
         if (picker.open) this.closePopover();
         else {
           this.hidePopovers();
+          this.fit(picker.element);
           picker.show(true);
         }
-      }, setup.autoLowQuality, setup.embed === true ? undefined : () => { this.toggleHelp(this.touch); });
+      }, setup.autoLowQuality, setup.embed === true ? undefined : () => { this.toggleHelp(this.touch, picker.button); });
       this.appearance = picker;
       panel.dataset['appearance'] = 'on';
       tools.insertBefore(picker.button, this.helpButton);
-      panel.append(picker.element);
     }
     this.help = doc.createElement('div');
     this.help.className = 'hp-popover hp-help';
@@ -327,14 +345,29 @@ export class Panel {
     }, () => { this.closePopover(); });
     this.where.setAttribute('aria-controls', this.turns.element.id);
 
+    this.full = doc.createElement('p');
+    this.full.className = 'hp-popover hp-caption-full';
+    this.full.id = `${id}-caption`;
+    this.full.hidden = true;
+    // The line itself holds the same words for a screen reader.
+    this.full.setAttribute('aria-hidden', 'true');
+
     panel.append(this.timeline.element, transport, speed, this.speedCycle, info, this.position, tools,
-      this.help, this.turns.element);
+      ...(this.appearance ? [this.appearance.element] : []), this.help, this.turns.element, this.full);
     this.element = panel;
+    this.parts = { timeline: this.timeline.element, transport, speed, info, tools };
+    this.resized = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(() => {
+      this.arrange();
+      this.checkCaption();
+    });
+    this.resized?.observe(panel);
+    this.resized?.observe(this.caption);
+    panel.addEventListener('keydown', this.onTab);
     doc.addEventListener('pointerdown', this.onOutside, true);
   }
 
   get popoverOpen(): boolean {
-    return !this.help.hidden || this.turnsOpen || this.appearance?.open === true;
+    return !this.help.hidden || this.turnsOpen || !this.full.hidden || this.appearance?.open === true;
   }
 
   private get turnsOpen(): boolean {
@@ -342,7 +375,7 @@ export class Panel {
   }
 
   /** The help opens or closes: by the `?` key with the shortcuts (there is a keyboard), by a tap with the buttons. */
-  toggleHelp(touch = false): void {
+  toggleHelp(touch = false, opener = this.helpButton): void {
     if (!this.help.hidden) {
       this.closePopover();
       return;
@@ -350,37 +383,120 @@ export class Panel {
 
     this.hidePopovers();
     this.fillHelp(touch);
+    this.helpOpener = opener;
     this.help.hidden = false;
+    this.fit(this.help);
     this.helpButton.setAttribute('aria-expanded', 'true');
     this.helpTitle.focus();
   }
 
   openTurns(): void {
     this.hidePopovers();
-    // Over the navigator, inside the panel and its safe-area margins.
+    this.turns.element.hidden = false;
+    this.place(this.turns.element, this.where);
+    this.where.setAttribute('aria-expanded', 'true');
+    this.turns.focusCurrent();
+  }
+
+  /**
+   * Tab goes through the panel as it is laid out: where the line of the turn stands over the transport (on a phone with
+   * the gear and the sound beside it), they come first. The rows are the grid's business (CSS), so they are measured.
+   */
+  private arrange(): void {
+    const { timeline, transport, speed, info, tools } = this.parts;
+    const play = this.play.getBoundingClientRect().top;
+    const above = (el: HTMLElement): boolean => el.offsetParent !== null && el.getBoundingClientRect().bottom <= play;
+    const gear = this.appearance ? [this.appearance.button] : [];
+    const first: HTMLElement[] = above(this.where) ? [info, ...[...gear, this.soundButton].filter(above)] : [];
+    const rest = [this.marksButton, this.soundButton, this.volume, ...gear, this.helpButton, this.fullscreenButton];
+    const focused = this.doc.activeElement;
+    order(this.element, [timeline, ...first, transport, speed, this.speedCycle, ...(first.length > 0 ? [] : [info]), this.position, tools]);
+    order(tools, rest.filter(b => !first.includes(b)));
+    // A node that moved lost the focus it had.
+    if (focused !== this.doc.activeElement && focused instanceof HTMLElement && this.element.contains(focused)) focused.focus({ preventScroll: true });
+  }
+
+  /** Tab stays in an open dialog of the panel, from its last control to its first; Esc and × lead out. */
+  private readonly onTab = (e: KeyboardEvent): void => {
+    if (e.key !== 'Tab' || !(e.target instanceof Element)) return;
+    const dialog = e.target.closest('.hp-popover[role="dialog"]');
+    if (!dialog) return;
+    const stops = [...dialog.querySelectorAll<HTMLElement>('button, select, input')].filter(el => el.offsetParent !== null);
+    const at = stops.findIndex(el => el === e.target);
+    const next = e.shiftKey ? (at <= 0 ? stops.at(-1) : undefined) : at === stops.length - 1 ? stops[0] : undefined;
+    if (!next) return;
+    e.preventDefault();
+    next.focus();
+  };
+
+  /** An open popover over what opened it, inside the panel and its safe-area margins; as wide as its text asks (CSS). */
+  private place(popover: HTMLElement, opener: HTMLElement): void {
+    this.fit(popover);
     const panel = this.element.getBoundingClientRect();
     const style = this.doc.defaultView?.getComputedStyle(this.element);
     const leftEdge = Math.max(8, Number.parseFloat(style?.paddingLeft ?? '8') || 8);
     const rightEdge = Math.max(8, Number.parseFloat(style?.paddingRight ?? '8') || 8);
-    const where = this.where.getBoundingClientRect();
-    const list = this.turns.element;
-    // As wide as its rows ask (mobile.css).
-    list.hidden = false;
-    const width = list.offsetWidth;
-    list.style.left = `${Math.max(leftEdge, Math.min(where.left - panel.left, panel.width - width - rightEdge))}px`;
-    this.where.setAttribute('aria-expanded', 'true');
-    this.turns.focusCurrent();
+    const left = opener.getBoundingClientRect().left - panel.left;
+    popover.style.left = `${Math.max(leftEdge, Math.min(left, panel.width - popover.offsetWidth - rightEdge))}px`;
+  }
+
+  /** Over a board with no room for a list (a small window, a page at 400 %) an open popover takes the whole window. */
+  private fit(popover: HTMLElement): void {
+    const room = Number.parseFloat(this.doc.defaultView?.getComputedStyle(popover).getPropertyValue('--hp-room') ?? '');
+    popover.classList.toggle('hp-popover--over', room < MIN_ROOM);
+  }
+
+  /** The whole action over the board, or away again. */
+  private toggleFull(): void {
+    if (!this.full.hidden) {
+      this.closePopover();
+      return;
+    }
+
+    if (!this.caption.hasAttribute('role')) return;
+    this.hidePopovers();
+    this.full.hidden = false;
+    this.place(this.full, this.caption);
+    this.caption.setAttribute('aria-expanded', 'true');
+  }
+
+  /**
+   * An action longer than its line is a button that shows it whole, for a finger and the keyboard as the tooltip does for
+   * a mouse; one that fits is plain text and no stop of Tab. Measured in the frame that draws the step.
+   */
+  private checkCaption(): void {
+    const win = this.doc.defaultView;
+    if (!win || this.captionFrame !== 0) return;
+    this.captionFrame = win.requestAnimationFrame(() => {
+      this.captionFrame = 0;
+      const line = this.caption;
+      const cut = line.scrollHeight > line.clientHeight + 1 || line.scrollWidth > line.clientWidth + 1;
+      if (cut === line.hasAttribute('role')) return;
+      if (cut) {
+        line.setAttribute('role', 'button');
+        line.setAttribute('aria-expanded', 'false');
+        line.setAttribute('aria-controls', this.full.id);
+        line.tabIndex = 0;
+      } else {
+        if (!this.full.hidden) this.hidePopovers();
+        for (const name of ['role', 'aria-expanded', 'aria-controls', 'tabindex']) line.removeAttribute(name);
+      }
+    });
   }
 
   /** Esc, Close, a pick: the open list goes, focus back on its button. */
   closePopover(): void {
     if (!this.help.hidden) {
       this.hidePopovers();
-      if (this.helpButton.offsetParent !== null) this.helpButton.focus();
+      // The button that opened it; the gear where the layout hides the help's own.
+      if (this.helpOpener.offsetParent !== null) this.helpOpener.focus();
       else this.appearance?.button.focus();
     } else if (this.turnsOpen) {
       this.hidePopovers();
       this.where.focus();
+    } else if (!this.full.hidden) {
+      this.hidePopovers();
+      this.caption.focus();
     } else if (this.appearance?.open) {
       this.hidePopovers();
       this.appearance.button.focus();
@@ -389,7 +505,8 @@ export class Panel {
 
   update(view: PanelView): void {
     this.view = view;
-    this.timeline.setStep(view.step, view.valueText);
+    // Where the step is, without the action: the live region says that one.
+    this.timeline.setStep(view.step, view.valueText.replace(view.caption.spoken, () => view.caption.place), view.playing);
     this.turns.setStep(view.step);
     this.appearance?.setStep(view.step);
     const narrow = view.mode === 'narrow';
@@ -403,8 +520,13 @@ export class Panel {
     this.where.title = `${view.where} — ${this.t.t('Player.Control.TurnsTip')}`;
     const tiny = view.whereTiny ?? view.whereShort;
     if (this.whereTiny.textContent !== tiny) this.whereTiny.textContent = tiny;
-    this.caption.textContent = narrow ? view.caption.actionNarrow : view.caption.action;
-    this.caption.title = view.caption.line;
+    const action = narrow ? view.caption.actionNarrow : view.caption.action;
+    if (this.caption.textContent !== action) {
+      this.caption.textContent = action;
+      this.full.textContent = action;
+      this.checkCaption();
+    }
+    this.caption.title = view.caption.actionNarrow;
     this.position.textContent = narrow ? view.caption.positionShort : view.caption.stepPosition;
 
     const [playKey, tipKey, path]: [TextKey, TextKey, string] = view.playing
@@ -428,10 +550,9 @@ export class Panel {
     this.speedCycle.textContent = this.t.t('Player.Control.SpeedValue', view.speed);
     this.speedCycle.setAttribute('aria-label', this.t.t('Player.Control.SpeedCycle', view.speed));
     this.marksButton.setAttribute('aria-pressed', String(view.marks));
-    const [soundName, soundTip, soundGlyph]: [TextKey, TextKey, string] = view.muted
-      ? ['Player.Control.Sound', 'Player.Control.SoundTip', mdiVolumeOff]
-      : ['Player.Control.Mute', 'Player.Control.MuteTip', mdiVolumeHigh];
-    this.soundButton.setAttribute('aria-label', this.t.t(soundName));
+    const [soundTip, soundGlyph]: [TextKey, string] = view.muted
+      ? ['Player.Control.SoundTip', mdiVolumeOff] : ['Player.Control.MuteTip', mdiVolumeHigh];
+    this.soundButton.setAttribute('aria-pressed', String(!view.muted));
     this.soundButton.title = this.t.t(soundTip);
     if (soundGlyph !== this.soundIcon) {
       this.soundIcon = soundGlyph;
@@ -452,6 +573,8 @@ export class Panel {
   }
 
   dispose(): void {
+    this.resized?.disconnect();
+    if (this.captionFrame !== 0) this.doc.defaultView?.cancelAnimationFrame(this.captionFrame);
     this.doc.removeEventListener('pointerdown', this.onOutside, true);
   }
 
@@ -461,6 +584,8 @@ export class Panel {
     this.helpButton.setAttribute('aria-expanded', 'false');
     this.turns.element.hidden = true;
     this.where.setAttribute('aria-expanded', 'false');
+    this.full.hidden = true;
+    if (this.caption.hasAttribute('role')) this.caption.setAttribute('aria-expanded', 'false');
   }
 
   private readonly onOutside = (e: PointerEvent): void => {
@@ -469,6 +594,7 @@ export class Panel {
     const inside = (popover: HTMLElement, opener: HTMLElement): boolean => popover.contains(target) || opener.contains(target);
     if ((this.appearance?.open && !inside(this.appearance.element, this.appearance.button))
       || (!this.help.hidden && !inside(this.help, this.helpButton))
+      || (!this.full.hidden && !inside(this.full, this.caption))
       || (this.turnsOpen && !inside(this.turns.element, this.where))) this.hidePopovers();
   };
 
@@ -572,4 +698,12 @@ export class Panel {
 function setUnavailable(b: HTMLButtonElement, unavailable: boolean): void {
   if (unavailable) b.setAttribute('aria-disabled', 'true');
   else b.removeAttribute('aria-disabled');
+}
+
+/** Puts `children` first in `parent`, in this order; one already in its place is not touched. */
+function order(parent: HTMLElement, children: readonly HTMLElement[]): void {
+  children.forEach((child, i) => {
+    const there = parent.children[i];
+    if (there !== child) parent.insertBefore(child, there ?? null);
+  });
 }

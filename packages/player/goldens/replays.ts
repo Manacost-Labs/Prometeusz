@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { locksFile } from '../../scene/test/locks-game.ts';
 import * as arena from './replays/arena.ts';
 import * as battlegrounds from './replays/battlegrounds.ts';
+import * as battlegroundsFinishers from './replays/battlegrounds-finishers.ts';
 import * as battlegroundsLate from './replays/battlegrounds-late.ts';
 import * as duos from './replays/duos.ts';
 import * as standard from './replays/standard.ts';
@@ -27,6 +28,7 @@ export const REPLAYS = {
   /** Battlegrounds: another shop, its spells and buffs (packages/hpr's fixture). */
   'battlegrounds-steps': () => fixture('battlegrounds-steps.web'),
   'battlegrounds-late': () => file('battlegrounds', battlegroundsLate),
+  'battlegrounds-finishers': () => file('battlegrounds', battlegroundsFinishers),
   duos: () => file('battlegrounds', duos, 'HPR5'),
   standard: () => file('constructed', standard),
   /** Standard, the ordinary events: cards, weapons, locations, keywords and powers coming and going. */
