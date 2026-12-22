@@ -29,7 +29,7 @@ import { canvasDigits, Digits, parseFnt, type BmFont } from './render/numbers.ts
 import { Playback } from './playback.ts';
 import { Pacer } from './pacer.ts';
 import { SceneView } from './render/view.ts';
-import { anisotropy, type RenderQuality } from './render/quality.ts';
+import { anisotropy, phoneScreen, type RenderQuality } from './render/quality.ts';
 import { emptyState, frameContexts, probes, snapshot, type CardBook, type FrameContext } from './snapshot.ts';
 import { TextureCache } from './textures.ts';
 import { CardTextures, FixedTextures, imageBitmapsWork, refusingBareArt, validCardId } from './assets.ts';
@@ -930,6 +930,7 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
     tex: (ref: TexRef) => fixed.get(ref.url, ref.clamp, true),
     digits,
     lang: o.lang,
+    phone: phoneScreen(canvas.ownerDocument.defaultView?.screen),
     partnerWord: partnerWord(o.strings, o.lang),
     art: (cardId) => cardTextures.art(cardId),
     ...(remote && { tileArt: (id: string) => {
@@ -1382,7 +1383,8 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
     const playing = reduced ? null : playback.playing;
     const turn = playing ? boardTurnAt(playing.tl) : null;
     if (seekTurn && !playing) view.draw(seekTurn.before, pacer.time, [], 0, 0, null, true);
-    view.draw(playback.state, reduced ? 0 : pacer.time, playback.marks, playback.marksAlpha(marksOn), playing ? fadeOf(playing) : seekTurn?.alpha ?? 0,
+    const over = playback.overlay(marksOn);
+    view.draw(playback.state, reduced ? 0 : pacer.time, over.marks, over.alpha, playing ? fadeOf(playing) : seekTurn?.alpha ?? 0,
       handHover?.pose ?? heroCard(now), playing !== null && turn !== null ? playing.t < turn : !reduced && turnsNext(playing));
   };
   const frame = (now: number): void => {

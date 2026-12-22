@@ -173,6 +173,35 @@ describe('a minion\'s sleep and a quest\'s progress', () => {
   });
 });
 
+describe('what a play was aimed at (playDetails)', () => {
+  const details = ',"playDetails":true';
+  const aimedAt = (line: string, ...more: string[]): CnFrame[] =>
+    constructed(parseReplay(file(game.flatMap(l => (l === 'P 3 9' ? [line, ...more] : [l])), post, 'HPR4', details))).steps.map(s => s.frame);
+
+  it('the summary says the file has it; a value of another form is left out, not the file', () => {
+    expect(constructed(parseReplay(file(game, post, 'HPR4', details))).header.summary?.playDetails).toBe(true);
+    const replay = constructed(parseReplay(file(game, post, 'HPR4', ',"playDetails":1')));
+    expect(replay.header.summary).not.toHaveProperty('playDetails');
+  });
+
+  it('a spell and a hero power name their target', () => {
+    const frames = aimedAt('P 3 9');
+    expect(frames[8]).toMatchObject({ kind: 'Play', actor: { id: 3 }, target: { id: 9, cardId: 'HERO_01' } });
+    expect(frames[15]).toMatchObject({ kind: 'HeroPower', actor: { id: 8 }, target: { id: 9 } });
+    expect(frames[11]).not.toHaveProperty('target');
+  });
+
+  it('the target stays the card aimed at when the effects turn it into another', () => {
+    const frames = aimedAt('P 3 1', 'E 1 L PLAY 1 CS2_tk1 MINION ATK=1 HEALTH=1');
+    expect(frames[8]?.target).toMatchObject({ id: 1, cardId: 'CS2_189' });
+    expect(frames[8]?.cards.find(c => c.id === 1)?.cardId).toBe('CS2_tk1');
+  });
+
+  it('no target, an unknown one and a card back give none', () => {
+    for (const line of ['P 3 -', 'P 3 999', 'P 3 6', 'P 3 14']) expect(aimedAt(line)[8], line).not.toHaveProperty('target');
+  });
+});
+
 describe('parseReplay and parseHpr', () => {
   it('parseHpr still refuses Constructed (AC3); parseReplay reads Battlegrounds as parseHpr does', () => {
     expect(parseHpr(file(game))).toStrictEqual({ ok: false, error: 'NOT_BATTLEGROUNDS' });

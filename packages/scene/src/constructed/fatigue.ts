@@ -11,6 +11,67 @@ export function fatigueChange(change: CnStep['changes'][number]): change is Extr
 }
 
 /**
+ * The step's draws from an empty deck, in the file's order: each `V L|O FATIGUE v` is one strike of `v`. `last`: the
+ * step's Fatigue of its context, the only strike where the file has no tag for it (`legacyFatigue`).
+ */
+export function fatigueStrikes(changes: CnStep['changes'], last: Fatigue): Fatigue[] {
+  const seen: Record<CnSide, number> = { L: 0, O: 0 };
+  const out: Fatigue[] = [];
+  for (const c of changes) {
+    if (!fatigueChange(c) || c.value <= seen[c.side]) continue;
+    seen[c.side] = c.value;
+    out.push({ side: c.side, n: c.value });
+  }
+  return out.length > 0 ? out : [last];
+}
+
+/** What a hero lost in a step: `other` to anything but Fatigue, `taken[i]` to the i-th strike of the step (0: none of its). */
+export interface FatigueLoss {
+  other: number;
+  taken: number[];
+}
+
+/**
+ * A hero's losses of the step told apart by the order of its lines: what goes after a strike's tag is that strike's, up to
+ * its number. `before`: the hero's health and armor before the step, `now`: its card after it.
+ */
+export function fatigueLoss(
+  changes: CnStep['changes'], now: { id: number; side: string; health: number }, before: { health: number; armor: number },
+): FatigueLoss {
+  const mine = (tag: string) => (c: CnStep['changes'][number]): boolean => c.kind === 'tag' && c.id === now.id && c.tag === tag;
+  const last = changes.findLast(mine('DAMAGE'));
+  // `health` is HEALTH less DAMAGE: the DAMAGE before the step is what makes the difference.
+  let damage = last?.kind === 'tag' ? last.value + now.health - before.health : 0;
+  let armor = before.armor;
+  const seen: Record<CnSide, number> = { L: 0, O: 0 };
+  const out: FatigueLoss = { other: 0, taken: [] };
+  let room = 0;
+  for (const c of changes) {
+    if (fatigueChange(c)) {
+      if (c.value <= seen[c.side]) continue;
+      seen[c.side] = c.value;
+      room = c.side === now.side ? c.value : 0;
+      out.taken.push(0);
+      continue;
+    }
+    let lost = 0;
+    if (mine('DAMAGE')(c) && c.kind === 'tag') {
+      lost = c.value - damage;
+      damage = c.value;
+    } else if (mine('ARMOR')(c) && c.kind === 'tag') {
+      lost = armor - c.value;
+      armor = c.value;
+    }
+    if (lost <= 0) continue;
+    const own = Math.min(lost, room);
+    if (own > 0) out.taken[out.taken.length - 1] = (out.taken.at(-1) ?? 0) + own;
+    room -= own;
+    out.other += lost - own;
+  }
+  return out;
+}
+
+/**
  * Legacy recordings lack FATIGUE. Use the loss recorded on the same hero on an empty-deck turn start.
  * The old count of empty-deck turns missed failed draws during card effects and after a deck refill.
  */

@@ -4,9 +4,9 @@ import { outline } from '../src/hit.ts';
 import type { Mark } from '../src/marks.ts';
 import type { Obj } from '../src/model.ts';
 import { ICONS, PALETTE } from '../src/palette.ts';
-import { attackMaterial, createActor, fillMasks, GEM_FIT, HIGHLIGHT_FRAG, HIGHLIGHT_VERT, OUTLINE_FRAG, type ActorContext } from '../src/render/actors.ts';
-import { disposeKit, type Kit, type Part } from '../src/render/kit.ts';
-import type { MatDef } from '../src/render/materials.ts';
+import { attackMaterial, createActor, fillMasks, GEM_FIT, handOutline, HIGHLIGHT_FRAG, HIGHLIGHT_VERT, OUTLINE_FRAG, type ActorContext } from '../src/render/actors.ts';
+import { disposeKit, type Kit, type Part, type Template } from '../src/render/kit.ts';
+import { actorFx, type MatDef } from '../src/render/materials.ts';
 import { drawPartners, drawStepMarks } from '../src/render/marks-draw.ts';
 import { Digits, type BmFont } from '../src/render/numbers.ts';
 import { boardGroup, coinLevels, Crossfade, freeRenderer, msaaFor, plateShown } from '../src/render/view.ts';
@@ -939,6 +939,29 @@ describe("the attacker's outline as the client draws it: Custom/Selection/Highli
     probe.dispose();
   });
 
+  it("a playable hand card: state 4 of its own prefab on its plane, a mask per shape; none without the plane or the shape", () => {
+    const ctx = context();
+    const green = { ...STATE47, id: 'green', name: 'GenFX_HighlightGreen' };
+    ctx.kit.section = { actors: { 'std.hand.spell': { behaviours: [{ class: 'HighlightState', path: 'x', fields: { m_HighlightStates: [
+      { m_StateType: 3, m_Material: { material: 'auto' } }, { m_StateType: 4, m_Material: { material: 'green' } }] } }] } }, materials: [STATE47, green] } as unknown as NonNullable<Kit['section']>;
+    const at: Part = { name: 'Card_Hand_Ability/CardStateMgr/Highlight/Highlight_Card_Plane', geometry: new THREE.PlaneGeometry(1, 1), matrix: plane, mats: [tagged], portrait: null, order: 7 };
+    const t: Template = { parts: [], anchors: {}, outline: { plane: at, masks: new Map() } };
+    const body = new THREE.Group();
+    const square = { w: 1, h: 1, opaque: () => true, x: 0, z: 0, width: 1.5, height: 1.5 };
+    const make = (c: ActorContext, key: string, shape: typeof square | null, of = t) => handOutline(body, actorFx(), [], c, of, 'std.hand.spell', key, () => shape);
+    const mask = (o: ReturnType<typeof make>) => (o?.mesh.material as THREE.ShaderMaterial | undefined)?.uniforms.mask?.value as THREE.DataTexture | undefined;
+    const a = make(ctx, 'plain', square);
+    expect(a?.strength.value).toBe(1);
+    expect(Math.max(...(mask(a)?.image.data as Uint8Array))).toBeGreaterThan(0);
+    // The shape is read once per key.
+    expect(mask(make(ctx, 'plain', null))).toBe(mask(a));
+    expect(mask(make(ctx, 'dragon', square))).not.toBe(mask(a));
+    // The warm-up's probe reads nothing.
+    expect(mask(make({ ...ctx, probe: true }, 'plain', null))?.image.width).toBe(1);
+    expect(make(ctx, 'loading', null)).toBeNull();
+    expect(make(ctx, 'plain', square, { parts: [], anchors: {} })).toBeNull();
+  });
+
   it('the minion asks for the plane (review P4l m4: without it the outline falls back to the oval), disposeKit frees the mask', () => {
     expect(templatesOf(minion())).toContain('highlight');
     expect(templatesOf(minion(true))).toContain('highlightGolden');
@@ -1034,6 +1057,15 @@ describe('MSAA by the largest size the canvas can reach (P4g, review m5)', () =>
     expect(msaaFor(2000, 2000, 1)).toBe(true);
     expect(msaaFor(2001, 2000, 1)).toBe(false);
   });
+
+  it("on for a phone's screen at more than DPR 2, on a compact GPU too; a PC at that density is as before", () => {
+    expect(msaaFor(393, 852, 3)).toBe(true);
+    expect(msaaFor(393, 852, 3, true)).toBe(true);
+    expect(msaaFor(412, 915, 2.625, true)).toBe(true);
+    expect(msaaFor(375, 667, 2, true)).toBe(false);
+    expect(msaaFor(1536, 864, 2.5)).toBe(false);
+    expect(msaaFor(1024, 1366, 3)).toBe(false);
+  });
 });
 
 describe('the board turn: the frame before it, copied (P4g 63e8476, QA P4g Q3)', () => {
@@ -1124,6 +1156,23 @@ describe('Sharpness: anisotropy from the GPU and 1.5x for a small canvas', () =>
     }
     expect(msaaFor(1280, 720, 1, true)).toBe(false);
     expect(msaaFor(1280, 720, 1, false)).toBe(true);
+  });
+
+  it("a phone's board is drawn at the screen's ratio within the pixel budget, on a compact GPU too", async () => {
+    const { renderRatio, SUPERSAMPLE_MAX_PIXELS } = await import('../src/render/quality.ts');
+    for (const compact of [false, true]) {
+      expect(renderRatio(393, 283, 3, compact)).toBe(3);
+      expect(renderRatio(412, 297, 2.625, compact)).toBe(2.625);
+      expect(renderRatio(360, 259, 4, compact)).toBe(3);
+      const land = renderRatio(610, 343, 3, compact);
+      expect(land).toBe(3);
+      const full = renderRatio(852, 393, 3, compact);
+      expect(full).toBeGreaterThan(2.4);
+      expect(852 * 393 * full * full).toBeLessThanOrEqual(SUPERSAMPLE_MAX_PIXELS + 1);
+    }
+    // A PC's window at 2x and a large one above it keep 2x.
+    expect(renderRatio(1130, 635, 2)).toBe(2);
+    expect(renderRatio(1130, 635, 3)).toBe(2);
   });
 
   it('the inline page at 1x is drawn at 1.5x; a full window at 1x stays 1x; 1.5 and 2 keep theirs', async () => {

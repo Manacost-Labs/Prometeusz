@@ -14,7 +14,9 @@ import { KEYS } from '../screens/objects.ts';
 import { boardAmbient, economical, TableLight } from './lighting.ts';
 import { drawPartners, drawStepMarks } from './marks-draw.ts';
 import { actorFx, makeMaterial, resetLighting, shared, type SceneMaterial } from './materials.ts';
-import { applyAnisotropyQuality, detectRenderer, isLowQuality, isSoftwareRenderer, renderRatio, setAnisotropy, type RenderQuality } from './quality.ts';
+import { Edges } from './edges.ts';
+import { probedRenderer } from '../webgl.ts';
+import { applyAnisotropyQuality, detectRenderer, fineCanvas, isLowQuality, isSoftwareRenderer, renderRatio, setAnisotropy, type RenderQuality } from './quality.ts';
 
 /** Stage colour around the 16:9 frame (design.md `--hp-stage`). */
 const STAGE = 0x140d08;
@@ -36,10 +38,13 @@ export const MSAA_MAX_PIXELS = 4_000_000;
 
 /**
  * Whether a canvas that may grow to `cssWidth` x `cssHeight` gets MSAA: not at a device pixel ratio of 2, where a pixel
- * is too small for the steps of an edge to show, and not above `MSAA_MAX_PIXELS`. Decided once, for the largest size
+ * is too small for the steps of an edge to show, and not above `MSAA_MAX_PIXELS`. A phone's screen (`fineCanvas`) gets it,
+ * on a compact GPU too: the whole table is a few centimetres there, its frames and outlines a few pixels wide, and the
+ * canvas never exceeds `SUPERSAMPLE_MAX_PIXELS`. Decided once, for the largest size
  * the canvas can reach: a WebGL context keeps its antialias, and a new one means every program and texture again.
  */
 export function msaaFor(cssWidth: number, cssHeight: number, dpr: number, compact = false): boolean {
+  if (fineCanvas(cssWidth, cssHeight, dpr)) return true;
   if (compact) return false;
   const r = Math.min(Math.max(dpr, 1), 2);
   return r < 2 && cssWidth * cssHeight * r * r <= MSAA_MAX_PIXELS;
@@ -293,6 +298,8 @@ export class SceneView {
   private readonly gold: { group: THREE.Group; set(text: string): void };
   private readonly marks = new MarksLayer();
   private readonly crossfade = new Crossfade();
+  /** The edges of a canvas without MSAA, null with it and on a compact GPU. */
+  private readonly edges: Edges | null;
   /** The board of the frame drawn last ('' before the first). */
   private drawnBoard = '';
   private viewport: Viewport = { x: 0, y: 0, w: 1, h: 1 };
@@ -314,7 +321,10 @@ export class SceneView {
     const cssHeight = Math.max(canvas.clientHeight || Number.parseFloat(canvas.style.height) || 0, win?.screen.height ?? 0);
     // Hardware hints are available before creating the context. The texture limit arrives only afterwards.
     const compact = economical(win?.navigator ?? {}, Infinity);
-    const antialias = quality !== 'low' && msaaFor(cssWidth, cssHeight, win?.devicePixelRatio ?? 1, compact);
+    const dpr = win?.devicePixelRatio ?? 1;
+    // An emulated phone on a CPU renderer: the samples would cost it a quarter of its frame rate.
+    const slowPhone = fineCanvas(cssWidth, cssHeight, dpr) && isSoftwareRenderer(probedRenderer(canvas.ownerDocument));
+    const antialias = quality !== 'low' && !slowPhone && msaaFor(cssWidth, cssHeight, dpr, compact);
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias, alpha: false });
     // The client renders in gamma space: no colour conversions (research-3d.md section 6).
     this.renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
@@ -327,6 +337,7 @@ export class SceneView {
     this.root.scale.set(1, 1, -1);
     this.scene.add(this.root);
     this.compactGpu = this.softwareRenderer || economical(win?.navigator ?? {}, this.renderer.capabilities.maxTextureSize);
+    this.edges = antialias || this.compactGpu ? null : new Edges();
     const tables = ctx.kit.section?.boards;
     this.ambient = { tavern: boardAmbient(tables?.tavern), combat: boardAmbient(tables?.combat) };
     this.tableLight = ctx.kit.templates['std:board'] ? null : new TableLight(this.compactGpu, ctx.lightSource, ctx.kit);
@@ -521,6 +532,7 @@ export class SceneView {
     for (const [i, a] of this.warm.entries()) a.apply({ ...(this.probed[i] as Obj), alpha: 0.5 });
     await this.renderer.compileAsync(this.scene, this.camera);
     if (!this.low) this.crossfade.warm(this.renderer, off);
+    if (!this.low) this.edges?.warm(this.renderer);
     drawOff();
     off.dispose();
     this.probes.visible = false;
@@ -569,6 +581,7 @@ export class SceneView {
     this.renderer.getDrawingBufferSize(this.size);
     this.viewport = fit(this.size.x, this.size.y, visible);
     if (!this.low) this.crossfade.size(this.viewport.w / r, this.viewport.h / r, this.viewport);
+    if (!this.low) this.edges?.size(this.viewport, this.size.x, this.size.y);
   }
 
   /**
@@ -650,9 +663,11 @@ export class SceneView {
       if (turning) this.crossfade.keep(renderer);
       else this.crossfade.kept = false;
       this.crossfade.overlay(renderer, fade);
+      this.edges?.apply(renderer);
     } else {
       this.crossfade.kept = false;
     }
+    renderer.setViewport(vp.x / pr, vp.y / pr, vp.w / pr, vp.h / pr);
     if (this.marks.draw(marks, marksAlpha, state, vp, this.ctx.partnerWord)) renderer.render(this.marks.scene, this.marks.camera);
     renderer.setScissorTest(false);
   }
@@ -729,6 +744,7 @@ export class SceneView {
     });
     this.marks.dispose();
     this.crossfade.dispose();
+    this.edges?.dispose();
     freeRenderer(this.renderer, loseContext);
   }
 }

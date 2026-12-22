@@ -2,6 +2,7 @@
 // behind the same interface as the Battlegrounds `StepScenes` (`SceneSteps`).
 import type { CnReplay, CnSide, CnStep } from '@hearthpulse/hpr';
 import type { Timeline } from '../choreo.ts';
+import { aimSource, aimTarget } from './aim.ts';
 import { marks, type Mark } from '../marks.ts';
 import type { SceneState } from '../model.ts';
 import { emptyState, type CardBook } from '../snapshot.ts';
@@ -12,9 +13,9 @@ import { snapshotConstructed, type CnContext, type StdLook } from './snapshot.ts
 
 /**
  * Per step: the hero power used by each side since its turn started (the client shows it turned over); on P2l's table
- * (`std`, P4t) also each side's temporary crystals (TEMP_RESOURCES of the steps' player tags) and the step's Fatigue: a
- * failed draws (the recorded counter or a legacy inference) and the locations cooling down; `playDetails` (the file's
- * summary): these and the sheathed secrets by the file's tags.
+ * (`std`, P4t) also each side's temporary crystals (TEMP_RESOURCES of the steps' player tags), the step's Fatigue: its last
+ * failed draw (the recorded counter or a legacy inference) and the locations cooling down; `playDetails` (the file's
+ * summary): these and the sheathed secrets by the file's tags, nothing inferred.
  */
 export function constructedContexts(steps: readonly CnStep[], cards?: CardBook, std?: StdLook, playDetails = false): CnContext[] {
   const locks = std && playDetails ? new LockFold() : null;
@@ -37,10 +38,11 @@ export function constructedContexts(steps: readonly CnStep[], cards?: CardBook, 
       if (ch.kind === 'deck') recordedDeck.add(ch.side);
       if (ch.kind === 'player' && ch.tag === 'TEMP_RESOURCES') temp[ch.side] = Math.max(0, ch.value);
       if (!fatigueChange(ch) || ch.value < 0) continue;
-      if (ch.value > (tired[ch.side] ?? 0)) fatigue = { side: ch.side, n: ch.value };
+      // A recording that starts later in the game gives the counter as it stands: no draw of this step.
+      if (ch.value > (tired[ch.side] ?? 0) && frame.kind !== 'Start') fatigue = { side: ch.side, n: ch.value };
       tired[ch.side] = ch.value;
     }
-    if (!fatigue && frame.active && tired[frame.active] === undefined) fatigue = legacyFatigue(step, steps[i - 1]?.frame, recordedDeck);
+    if (!playDetails && !fatigue && frame.active && tired[frame.active] === undefined) fatigue = legacyFatigue(step, steps[i - 1]?.frame, recordedDeck);
     ourHero = frame.cards.filter((c) => c.side === 'L' && c.type === 'HERO' && c.cardId !== '').at(-1)?.cardId ?? ourHero;
     const locked = locks?.step(changes) ?? { cooling: new Set([...cooling.L, ...cooling.O]), sheathed: undefined };
     return { cards, powerUsed: { ...used }, std, temp: { ...temp }, fatigue, ourHero, ...locked };
@@ -115,6 +117,8 @@ export class ConstructedScenes {
 
   marks(i: number): Mark[] {
     const step = this.replay.steps[i];
-    return step ? marks(step, this.timeline(i)) : [];
+    if (!step) return [];
+    const tl = this.timeline(i);
+    return marks(step, tl, aimTarget(step.frame, tl.prev, tl.next) === null ? null : aimSource(step.frame, tl.prev, tl.next));
   }
 }
