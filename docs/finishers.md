@@ -83,6 +83,9 @@ usual strike's; only the time before the damage differs.
   Assumed, not read from the client: a quad aligned to its velocity turns its face to the camera, and the sign of the
   pivot, with which the lightning ends at the target. The pivot of stretched particles is not applied.
 - Meshes and systems of an effect draw by sorting layer, order, queue and fudge among each other (`drawOrder`).
+- The fire hides the numbers of the minions and heroes it burns over, as in the client (`LAYER.cover` of
+  `packages/scene/src/render/order.ts`, the one list of what lies on what over the table); the damage on the hero, its
+  star and number (`heroSplat`), stays over the fire, and so does the hand, raised while a finisher plays (`raiseHand`).
 - `FX/CommonFX`, the shader of most of these materials, is `packages/scene/src/render/commonfx.ts`: two scrolling
   textures with flow noise, three-point colour gradient, dissolve and masks. It scrolls by `_Time.z`, twice the seconds.
   Written from the client's compiled shader; none of its code is in git.

@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import { ease } from '../easing.ts';
 import { Num } from '../render/actors.ts';
+import { LAYER } from '../render/order.ts';
 import { TONES, type Digits } from '../render/numbers.ts';
 import { UBER_EM } from '../render/section.ts';
 import { VIDEO } from '../timings.ts';
@@ -75,7 +76,7 @@ export function healSize(event: FxEvent, t: number): number {
 export function labelHeal(meshes: EffectMeshes, event: FxEvent, digits: Digits): { dispose(): void } {
   meshes.group.traverse((ob) => {
     if (!(ob instanceof THREE.Mesh)) return;
-    ob.renderOrder = 3_900_000;
+    ob.renderOrder = LAYER.splat;
     for (const m of [ob.material as THREE.Material | THREE.Material[]].flat()) m.depthTest = false;
   });
   const at = new THREE.Matrix4().compose(
