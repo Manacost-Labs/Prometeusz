@@ -215,6 +215,8 @@ function see(mesh: THREE.Object3D): void {
   const mat = (mesh as Partial<THREE.Mesh>).material;
   if (mat instanceof THREE.ShaderMaterial && !mat.transparent) {
     mat.transparent = true;
+    // Its depth would hide the numbers behind a piece that is already gone.
+    mat.depthWrite = false;
     // Out of the actor's own switch (`Actor.apply`), which is for its opaque look.
     mat.userData = { ...mat.userData, family: 'alpha' };
   }

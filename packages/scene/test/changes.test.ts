@@ -63,6 +63,8 @@ const SCENE: SecScene = {
   },
   spells: {
     taunt: inst('Card_Play_Ally_Taunt', TAUNT, { fsm: ['taunt'] }),
+    // The golden shards' program is an opaque one.
+    'taunt.premium': inst('Card_Play_Ally_Taunt', TAUNT.map(([path, m, ...r]): Row => [path, m === 'shard' ? 'plain' : m, ...r]), { fsm: ['taunt'] }),
     'divine.shield': inst('Card_Play_Ally_DivineShield', [[G, undefined, true, { s: [0.92, 0.92, 0.92] }], [`${G}/RegularDivineShield_Root`, undefined, true, { s: [0, 0, 0] }],
       [`${G}/RegularDivineShield_Root/DivineShield_card1_mesh`, 'veil', false], [`${G}/RegularDivineShield_Root/DivineShield_card3Glow_mesh`, 'glow', false]], { fsm: ['shield'] }),
     stealth: inst('Card_Play_Ally_Stealth', [[G], [`${G}/Stealth`, 'veil']]),
@@ -290,6 +292,13 @@ describe('row 48: taunt', () => {
     expect(uniform(shard, 'uFade')).toBeCloseTo(t.fade);
     a.apply(obj('minion', { taunt: false }));
     expect(shown(a, '/TauntShield_mesh0')).toBeUndefined();
+    a.dispose();
+  });
+
+  it("a golden one's fading shards hide no number behind them", () => {
+    const a = actor('minion');
+    a.apply(obj('minion', { golden: true, taunt: false, tauntTurn: 0.2 }));
+    expect(shown(a, '/TauntShield_mesh0')?.material).toMatchObject({ transparent: true, depthWrite: false });
     a.dispose();
   });
 });

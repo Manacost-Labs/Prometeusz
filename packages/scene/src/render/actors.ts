@@ -103,7 +103,7 @@ export const ARMOR_EM = 0.455;
  * their numbers (0.86 between the gems).
  */
 export const GEM_FIT = 0.72;
-/** How narrow a number too wide for its gem is set before it gets lower as well: "1,2k" stands as tall as "12". */
+/** How narrow a number too wide for its gem is set before it gets lower as well: "145" stands as tall as "55"; "1,2k" fills the room. */
 export const GEM_CONDENSE = 0.85;
 /** Card render size in world units at scale 1 (360x546 renders). Калибровать. */
 export const CARD_W = 2.0;
