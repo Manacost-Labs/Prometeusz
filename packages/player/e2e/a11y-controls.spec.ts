@@ -70,3 +70,136 @@ test.describe('the step\'s action', () => {
     });
   }
 });
+
+/** The host's tokens of a light and a dark theme (docs/player.md, "Theme"). */
+const themes = {
+  light: { bg: '#ffffff', surface: '#f4f5f7', border: '#d5d9e0', text: '#15181d', muted: '#5b6470', accent: '#e0592a', 'accent-text': '#ffffff' },
+  dark: { bg: '#0f1115', surface: '#171a20', border: '#2a2f38', text: '#e8eaee', muted: '#9aa2ad', accent: '#e0592a', 'accent-text': '#ffffff' },
+} as const;
+
+const wearTheme = (page: Page, theme: keyof typeof themes): Promise<void> => page.evaluate(tokens => {
+  for (const [name, value] of Object.entries(tokens)) document.documentElement.style.setProperty(`--hpt-${name}`, value);
+}, themes[theme]);
+
+/** The page as it is seen: the site (dark), the app's embed in its own colours and in the tokens of both themes. */
+const looks = [['the site', '', null], ['the embed', '&embed', null], ['the embed, dark', '&embed', 'dark'], ['the embed, light', '&embed', 'light']] as const;
+
+test.describe('the keyboard', () => {
+  test.beforeEach(({ browserName }) => { test.skip(browserName === 'webkit', 'Tab of WebKit skips buttons unless the system says so'); });
+
+  for (const [game, query] of games) {
+    for (const width of [360, 900, 1400]) {
+      for (const embed of ['', '&embed']) {
+        test(`${game}${embed}, ${width} px: Tab goes through the panel as it is laid out, Shift+Tab back`, async ({ page }) => {
+          await open(page, query + embed, width);
+          const stop = (): Promise<{ name: string; x: number; top: number; bottom: number } | null> => page.evaluate(() => {
+            const el = document.activeElement;
+            if (!el?.closest('.hp-panel')) return null;
+            const r = el.getBoundingClientRect();
+            return { name: el.className, x: r.left, top: r.top, bottom: r.bottom };
+          });
+          await page.locator('.hp-timeline').focus();
+          const there: string[] = [];
+          for (let at = await stop(), before = at; at; before = at, at = await stop()) {
+            there.push(at.name);
+            // The next stop is to the right in the same row, or in a row below.
+            const below = at.top + at.bottom > (before?.bottom ?? 0) * 2;
+            const above = at.bottom <= (before?.top ?? 0) + 1;
+            expect(above, `${before?.name} → ${at.name} goes up`).toBe(false);
+            expect(below || at.x >= (before?.x ?? 0), `${before?.name} → ${at.name} goes left`).toBe(true);
+            await page.keyboard.press('Tab');
+            expect(there.length).toBeLessThan(40);
+          }
+          const buttons = await page.locator('.hp-panel > :not(.hp-popover)').locator('button:visible, input:visible').count();
+          expect(there.length).toBeGreaterThanOrEqual(buttons);
+          const back: string[] = [];
+          for (let i = 0; i < there.length; i++) {
+            await page.keyboard.press('Shift+Tab');
+            back.push(await page.evaluate(() => document.activeElement?.className ?? ''));
+          }
+          expect(back.reverse()).toEqual(there);
+        });
+      }
+    }
+  }
+
+  for (const [look, query, theme] of looks) {
+    test(`${look}: every stop of Tab has a frame, 3 to 1 against what is around it`, async ({ page }) => {
+      await open(page, `?duos${query}`);
+      if (theme) await wearTheme(page, theme);
+      // A pressed button has a shadow of its own: the frame is what the focus adds.
+      await page.evaluate(() => {
+        for (const el of document.querySelectorAll<HTMLElement>('.hp-player *')) el.dataset['rest'] = getComputedStyle(el).boxShadow;
+      });
+      const bad: string[] = [];
+      let stops = 0;
+      for (; stops < 40; stops++) {
+        await page.keyboard.press('Tab');
+        const seen = await page.evaluate(() => {
+          const el = document.activeElement;
+          if (!(el instanceof HTMLElement) || !el.closest('.hp-player')) return null;
+          const { boxShadow, outlineStyle, outlineWidth, outlineColor } = getComputedStyle(el);
+          const probe = document.createElement('i');
+          probe.style.color = 'var(--hp-focus)';
+          el.append(probe);
+          const focus = getComputedStyle(probe).color;
+          probe.remove();
+          const outlined = outlineStyle !== 'none' && parseFloat(outlineWidth) >= 2 && outlineColor === focus;
+          return { name: `${el.className} ${el.getAttribute('aria-pressed') ?? ''}`, framed: outlined || boxShadow !== el.dataset['rest'] && boxShadow.includes(focus) };
+        });
+        if (!seen) break;
+        if (!seen.framed) bad.push(seen.name);
+      }
+      expect(stops).toBeGreaterThan(12);
+      expect(bad).toEqual([]);
+      const ratio = await page.evaluate(contrastOf, ['--hp-focus', '--hp-panel'] as const);
+      expect(ratio).toBeGreaterThanOrEqual(3);
+    });
+  }
+
+  for (const [name, query, width, opener] of [
+    ['the turns, the site', '?constructed', 1280, '.hp-where'], ['the turns, a phone\'s width', '?duos', 360, '.hp-where'],
+    ['the turns, the embed', '?constructed&embed', 1260, '.hp-where'],
+    ['the settings, the site', '?duos', 1280, '.hp-settings-button'], ['the settings, a phone\'s width', '?duos', 360, '.hp-settings-button'],
+    ['the help, the site', '?constructed', 1280, '.hp-help-button'], ['the help, the embed', '?duos&embed', 1260, '.hp-help-button'],
+  ] as const) {
+    test(`${name}: Tab stays inside, Esc gives the focus back to the button`, async ({ page }) => {
+      await open(page, query, width);
+      const button = page.locator(opener);
+      await button.focus();
+      await page.keyboard.press('Enter');
+      const popover = page.locator('.hp-popover:visible');
+      await expect(popover).toHaveCount(1);
+      await expect(button).toHaveAttribute('aria-expanded', 'true');
+      for (const key of ['Tab', 'Shift+Tab'] as const) {
+        for (let i = 0; i < 10; i++) {
+          await page.keyboard.press(key);
+          expect(await page.evaluate(() => document.activeElement?.closest('.hp-popover') !== null), `${key} ${i + 1}`).toBe(true);
+        }
+      }
+      await page.keyboard.press('Escape');
+      await expect(popover).toHaveCount(0);
+      await expect(button).toBeFocused();
+      await expect(button).toHaveAttribute('aria-expanded', 'false');
+    });
+  }
+});
+
+/** The contrast of two colours of the player's own (custom properties of the root element); runs on the page. */
+function contrastOf([one, other]: readonly [string, string]): number {
+  const root = document.querySelector('.hp-player');
+  const ctx = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+  if (!root || !ctx) throw new Error('no player');
+  const light = (name: string): number => {
+    const probe = document.createElement('i');
+    probe.style.color = `var(${name})`;
+    root.append(probe);
+    ctx.fillStyle = getComputedStyle(probe).color;
+    probe.remove();
+    ctx.fillRect(0, 0, 1, 1);
+    const [r = 0, g = 0, b = 0] = [...ctx.getImageData(0, 0, 1, 1).data].map(v => v / 255).map(v => v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  const [a, b] = [light(one), light(other)];
+  return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+}
