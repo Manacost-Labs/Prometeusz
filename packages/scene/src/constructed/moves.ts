@@ -1,5 +1,7 @@
 // How the cards of a Constructed step move (`choreo.ts`): in and out, a play from the hand to the table, draws.
 import type { CnSide, CnStep } from '@hearthpulse/hpr';
+import { DEITY_FLIP } from '../screens/timings.ts';
+import { keyed } from '../moves.ts';
 import { keyOf, summons, type Builder, type Lane } from '../choreo.ts';
 import { STEP_PROPS, type Obj, type SceneState } from '../model.ts';
 import { CLIENT, PART } from '../timings.ts';
@@ -48,6 +50,18 @@ export function fly(b: Builder, key: string, from: Obj, at: number, dur: number,
     b.add(key, 'lift', at, dur / 2, from.lift, from.lift + arc, 'outQuad', lane);
     b.add(key, 'lift', at + dur / 2, dur / 2, from.lift + arc, to.lift, 'inQuad', lane);
   }
+}
+
+/**
+ * A hero power used or ready again: it jumps and turns over by the client's `HeroPower_Used` and `HeroPower_Restore`
+ * (`DEITY_FLIP`, the same clips). At rest ours lies at its place, not at the clips' 0.145 over it: eased out on the way.
+ */
+export function flip(b: Builder, key: string, at: number): void {
+  const used = (b.after(key) as Obj).used;
+  const rows = used ? DEITY_FLIP.used : DEITY_FLIP.restore;
+  const length = rows[rows.length - 1]?.[0] ?? 0;
+  const keys = rows.map(([t, x, y, z, up]) => [t, x, y, z, up - DEITY_FLIP.lift * (used ? t / length : 1 - t / length)]);
+  (['tilt', 'rot', 'roll', 'lift'] as const).forEach((p, i) => { keyed(b, key, p, at, keys, i + 1, 'tail'); });
 }
 
 /** The large card of a play: in, held, out; its card set at once. Returns when it starts going out. */

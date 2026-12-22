@@ -13,7 +13,8 @@ import { aimOf, aimTarget } from './aim.ts';
 import { newCrystals } from './crystals.ts';
 import { fatigueChange, fatigueLoss, fatigueStrikes, type Fatigue } from './fatigue.ts';
 import { MANA_BIRTH } from '../fx/constructed.ts';
-import { draws, enter, equip, leave, play } from './moves.ts';
+import { battlecry, lookTurns } from '../looks.ts';
+import { draws, enter, equip, flip, leave, play } from './moves.ts';
 import { STD_KEYS } from './standard.ts';
 import { animateSpellEffect } from './play-effects.ts';
 import { CN_MS } from './times.ts';
@@ -140,6 +141,8 @@ export interface CnStepContext {
   healed?: ReadonlyMap<number, number> | undefined;
   /** The `carry` of the step played right before. */
   carry?: readonly Track[] | undefined;
+  /** Whether a card has a battlecry (the card data's `BATTLECRY`). */
+  cries?: ((cardId: string) => boolean) | undefined;
 }
 
 export function choreographConstructed(prev: SceneState, step: CnStep, next: SceneState, ctx: CnStepContext = {}): Timeline {
@@ -354,6 +357,7 @@ export function choreographConstructed(prev: SceneState, step: CnStep, next: Sce
     const a = prev.objects[key];
     if (!a) continue;
     let grew = false;
+    if (next.board === 'standard' && !quiet && z.kind === 'heroPower' && a.kind === 'heroPower' && a.used !== z.used) flip(b, key, pulseAt);
     for (const p of STEP_PROPS) {
       const from = p === 'health' ? a.health + (healed.get(key) ?? 0) : a[p];
       if (from === z[p] || (b.has(key, p) && !(p === 'health' && healed.has(key)))) continue;
@@ -366,10 +370,18 @@ export function choreographConstructed(prev: SceneState, step: CnStep, next: Sce
       const start = quiet || (p === 'outline' && room !== undefined) ? 0 : pulseAt;
       if (a[p] !== z[p] && !b.has(key, p)) b.add(key, p, start, PART.shift, a[p], z[p], 'outQuad', 'stat');
     }
-    if (grew && !quiet) {
-      b.bump(key, 'pop', pulseAt, PART.pulse, 0.6, 'pulse');
-      b.bump(key, 'flash', pulseAt, PART.pulse, 0.7, 'pulse');
-    }
+    // The card itself does not jump at a buff (`effect:buff` moves nothing).
+    if (grew && !quiet) b.bump(key, 'flash', pulseAt, PART.pulse, 0.7, 'pulse');
+  }
+
+  // A taunt, a stealth, a freeze... come and go by their own spells (`looks.ts`); a battlecry glows from the landing to
+  // the cry.
+  if (!quiet) lookTurns(b);
+  const played = kind === 'Play' && actor ? b.after(actor) : undefined;
+  if (played?.kind === 'minion' && next.board === 'standard' && ctx.cries?.(played.cardId)) {
+    const drop = b.tracks.find((tr) => tr.key === played.key && tr.lane === 'summon');
+    const land = drop ? drop.start + CLIENT.spawn : at;
+    battlecry(b, played.key, land, Math.max(at, land));
   }
 
   // Whatever is left comes in or goes without an animation of its own.

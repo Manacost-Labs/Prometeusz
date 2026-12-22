@@ -85,6 +85,9 @@ export const SCENES: readonly GoldenScene[] = [
   { name: 'std-hand-in', replay: 'standard-events', step: 12, kind: 'TurnStart', t: 600, screen: 'laptop' },
   { name: 'std-hand-in-weapon', replay: 'standard-events', step: 22, kind: 'TurnStart', t: 850, screen: 'laptop' },
   { name: 'std-hidden-in', replay: 'standard-events', step: 5, kind: 'TurnStart', t: 780, screen: 'laptop' },
+  { name: 'std-power-flip', replay: 'standard-events', step: 13, kind: 'HeroPower', t: 800, screen: 'laptop' },
+  { name: 'std-taunt-windfury', replay: 'standard-events', step: 17, kind: 'Use', t: 1250, screen: 'laptop' },
+  { name: 'std-keywords-lost', replay: 'standard-events', step: 18, kind: 'Use', t: 1000, screen: 'laptop' },
   { name: 'std-phone-upright', replay: 'standard', step: 16, kind: 'HeroPower', screen: 'upright' },
   // Wild
   { name: 'wild-secret-sheathed', replay: 'wild', step: 2, kind: 'Play', screen: 'laptop' },

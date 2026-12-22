@@ -92,6 +92,10 @@ export function cnNeededEffects(replay: CnReplay): Set<string> {
     if (frame.kind === 'Attack' && frame.actor) want.add(impactOf(frame.actor.attack, frame.actor.type === 'HERO'));
     for (const c of frame.cards) {
       if (c.divineShield) want.add('divine.shield.pop');
+      if (c.taunt) want.add('taunt');
+      if (c.windfury) want.add('windfury.burst');
+      if (c.frozen) want.add('frozen');
+      if (c.reborn) want.add('reborn');
       if (c.type === 'WEAPON') want.add('std.weapon.death').add('std.weapon.summon').add('std.weapon.summon.opponent');
       if (c.type === 'LOCATION') want.add('std.location.summon').add('std.location.summon.opponent').add('std.location.death');
       if (c.asleep) want.add('std.zzz');
@@ -164,8 +168,20 @@ function build(tl: Timeline, step: CnStep, index: number): FxEvent[] {
   }
   // A minion's numbers grown by a buff: the sparks drawn in, the star, then the motes.
   for (const [key, o] of Object.entries(next.objects)) {
-    const start = o.kind === 'minion' ? firstTrack(key, 'pulse', 'pop') : null;
+    const start = o.kind === 'minion' ? firstTrack(key, 'pulse', 'flash') : null;
     if (start !== null) add('buff', key, start, placeOf(o), { stopAt: BUFF_LENGTH });
+  }
+  // What a minion is or stops being where it stands: a taunt's sparks, the windfury's curls, the mist of a freeze and
+  // its shards, the reborn's motes as they fly off (the pictures themselves: `looks.ts`).
+  for (const [key, z] of Object.entries(next.objects)) {
+    const a = prev.objects[key];
+    if (z.kind !== 'minion' || a?.kind !== 'minion') continue;
+    const when = (prop: string): number => tl.tracks.find((tr) => tr.key === key && tr.prop === prop)?.start ?? 0;
+    if (z.taunt && !a.taunt) add('taunt', key, when('taunt'), placeOf(z));
+    if (z.windfury && !a.windfury) add('windfury.burst', key, when('windfury'), placeOf(z));
+    if (z.frozen && !a.frozen) add('frozen', key, when('frozen'), placeOf(z));
+    if (a.frozen && !z.frozen) add('frozen', key, when('frozen'), placeOf(z), { run: 'Death' });
+    if (a.reborn && !z.reborn) add('reborn', key, when('reborn'), placeOf(z), { run: 'Death' });
   }
   // A hero knocked out: its explosion starts its State 3 (the hiding) before; ours is the client's Lose_Impact
   // (`hero.death`), the opponent's when we win the Win spell (`std.hero.win`: its crater, fireworks); in a tie both are
@@ -218,7 +234,9 @@ function build(tl: Timeline, step: CnStep, index: number): FxEvent[] {
     if (o.kind === 'location') {
       const [dust, land] = LOCATION_DUST[o.side === 'O' ? 'O' : 'L'];
       add(o.side === 'O' ? 'std.location.summon.opponent' : 'std.location.summon', tr.key, tr.start, placeOf(o), { warp: landing(land, dust) });
-    } else add(o.golden ? 'summon.premium' : o.side === 'O' ? 'summon.opponent' : 'summon', tr.key, tr.start, placeOf(o), { warp: landing(CLIENT.spawn / 1000, SUMMON_DUST) });
+    } else add(o.golden ? 'summon.premium' : o.side === 'O' ? 'summon.opponent' : 'summon', tr.key, tr.start, placeOf(at(tr.key, tr.start) ?? o), {
+      warp: landing(CLIENT.spawn / 1000, SUMMON_DUST), ...wayOf(tl, tr.key, tr.start, tr.start + CLIENT.spawn),
+    });
   }
   // A weapon equipped: the client's own weapon summon by its side (`moves.ts` `equip`).
   for (const o of Object.values(next.objects)) {

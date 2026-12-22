@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { sceneAt, type Timeline } from '../src/choreo.ts';
 import { CN_MS } from '../src/constructed/choreo.ts';
 import { cnFxEvents } from '../src/constructed/fx.ts';
-import type { StandardCards } from '../src/constructed/looks.ts';
+import { standardBook, type StandardCards } from '../src/constructed/looks.ts';
 import { stdLook } from '../src/constructed/standard.ts';
 import { ConstructedScenes } from '../src/constructed/steps.ts';
 import { cnClip, cnEffect, MANA_BIRTH } from '../src/fx/constructed.ts';
@@ -27,13 +27,13 @@ const HEAD = [
 ];
 
 /** A game of `lines` after its heroes; the game proper starts with them. */
-export function game(lines: readonly string[]): { s: ConstructedScenes; replay: CnReplay; at(kind: string, n?: number): { i: number; tl: Timeline; fx: readonly FxEvent[] } } {
+export function game(lines: readonly string[], cards = CARDS): { s: ConstructedScenes; replay: CnReplay; at(kind: string, n?: number): { i: number; tl: Timeline; fx: readonly FxEvent[] } } {
   const events = [...HEAD, ...lines, 'R WON'];
   const header = { kind: 'constructed', summary: { mode: 'Ranked', format: 'FT_STANDARD', playDetails: true }, truncated: false, events: events.length };
   const r = parseReplay(['HPR4', JSON.stringify(header), ...events, ''].join('\n'));
   if (!r.ok || r.replay.kind !== 'constructed') throw new Error(JSON.stringify(r));
   const replay = r.replay;
-  const s = new ConstructedScenes(replay, undefined, stdLook(CARDS));
+  const s = new ConstructedScenes(replay, standardBook(cards), stdLook(cards));
   return {
     s, replay,
     at(kind, n = 0) {
@@ -51,7 +51,7 @@ const MINION = 'MINION_1 MINION ATK=2 HEALTH=5 COST=2';
 describe('a buff (row 18)', () => {
   it('has the sparks and the star of the client on the minion whose numbers grew, its motes stopping after 1.2 s', () => {
     const { tl, fx } = game(['S MAIN_READY', `E 10 L PLAY 1 ${MINION}`, `E 11 L PLAY 2 ${MINION}`, 'T 2 O 10', 'B', 'U 4 10', 'V 10 ATK 4', 'V 11 ATK 1']).at('HeroPower');
-    const start = tl.tracks.find((t) => t.key === 'c10' && t.prop === 'pop')?.start;
+    const start = tl.tracks.find((t) => t.key === 'c10' && t.prop === 'flash')?.start;
     expect(fx.filter((e) => e.effect === 'buff').map((e) => [e.key, e.start, e.stopAt])).toEqual([['c10', start, 1.2]]);
   });
 });
@@ -65,7 +65,7 @@ describe('a healing (row 17)', () => {
     expect(heals.map((e) => [e.effect, e.key, e.start, healOf(e)])).toEqual([['std.heal', 'c10', tl.impact, 2]]);
     expect(sceneAt(tl, (tl.impact as number) - 1).objects.c10?.health).toBe(2);
     expect(sceneAt(tl, tl.impact as number).objects.c10?.health).toBe(4);
-    expect(tl.tracks.some((t) => t.key === 'c10' && t.prop === 'pop')).toBe(false);
+    expect(tl.tracks.some((t) => t.key === 'c10' && t.lane === 'pulse')).toBe(false);
     expect(sceneAt(tl, tl.duration)).toEqual(tl.next);
   });
 
@@ -73,7 +73,7 @@ describe('a healing (row 17)', () => {
     const { tl, fx } = game([...on, 'B', 'U 2 10', 'V 10 DAMAGE 0', 'V 10 HEALTH 7']).at('HeroPower');
     expect(fx.filter((e) => healOf(e) > 0).map(healOf)).toEqual([3]);
     expect(tl.tracks.filter((t) => t.key === 'c10' && t.prop === 'health').map((t) => [t.from, t.to])).toEqual([[2, 5], [5, 7]]);
-    expect(tl.tracks.some((t) => t.key === 'c10' && t.prop === 'pop')).toBe(true);
+    expect(tl.tracks.some((t) => t.key === 'c10' && t.lane === 'pulse')).toBe(true);
   });
 
   it('is the hero\'s own splat on a hero; a buff alone has none', () => {
@@ -279,5 +279,60 @@ describe('a card into the hand (rows 43-45)', () => {
     expect(up.map((t) => [t.start, t.dur, Number(t.to) - Number(t.from)])).toEqual(expect.arrayContaining([[CN_MS.draw, 400, 0.75], [CN_MS.draw + 2500, 100, -0.75]]));
     expect(ridden(e, 0.8)?.[1]).toBeCloseTo(0.75, 6);
     expect(ridden(e, 3)?.[1]).toBeCloseTo(0, 6);
+  });
+});
+
+describe('the changes of a look (rows 38, 48, 49, 106)', () => {
+  const on = ['S MAIN_READY', `E 10 L PLAY 1 ${MINION}`, `E 11 L PLAY 2 ${MINION} FROZEN=1 REBORN=1`];
+  const power = ['B', 'U 2 10'];
+
+  it('a taunt gained in a short step grows on over the next one, and a seek shows the same', () => {
+    const { s, i, tl, fx } = ((g) => ({ s: g.s, ...g.at('HeroPower') }))(game([...on, ...power, 'V 10 TAUNT 1', 'T 2 O 10', 'S MAIN_READY']));
+    const at = tl.tracks.find((t) => t.key === 'c10' && t.prop === 'taunt')?.start as number;
+    expect(fx.filter((e) => e.effect === 'taunt').map((e) => [e.key, e.start])).toEqual([['c10', at]]);
+    expect(sceneAt(tl, at + 200).objects.c10?.tauntTurn).toBeCloseTo(0.1, 6);
+    expect(tl.duration).toBeLessThan(at + 2000);
+    expect(sceneAt(tl, tl.duration)).toEqual(tl.next);
+    const next = s.continued(i + 1, tl);
+    expect(next.duration).toBe(s.timeline(i + 1).duration);
+    const middle = 100;
+    expect(sceneAt(next, middle).objects.c10?.tauntTurn).toBeCloseTo((tl.duration + middle - at) / 2000, 6);
+    expect(sceneAt(s.chained(i + 1), middle)).toEqual(sceneAt(next, middle));
+    expect(sceneAt(next, next.duration)).toEqual(s.snapshot(i + 1));
+  });
+
+  it('windfury, ice and rebirth have the client\'s effects as they come and break', () => {
+    const { fx } = game([...on, ...power, 'V 10 WINDFURY 1', 'V 10 FROZEN 1', 'V 11 FROZEN 0', 'V 11 REBORN 0']).at('HeroPower');
+    expect(fx.filter((e) => /windfury|frozen|reborn/.test(e.effect)).map((e) => [e.effect, e.key, e.run])).toEqual([
+      ['windfury.burst', 'c10', undefined], ['frozen', 'c10', undefined], ['frozen', 'c11', 'Death'], ['reborn', 'c11', 'Death'],
+    ]);
+  });
+
+  it('a hero power used jumps and turns over by its clip in 0.533 s, and back in 0.433 s', () => {
+    const g = game([...on, ...power, 'V 10 DAMAGE 1', 'T 2 O 10', 'S MAIN_READY', 'T 3 L 20', 'S MAIN_READY']);
+    const { tl } = g.at('HeroPower');
+    const start = Math.min(...tl.tracks.filter((t) => t.key === 'c2' && t.prop === 'roll').map((t) => t.start));
+    const top = sceneAt(tl, start + 233).objects.c2;
+    expect(top?.roll).toBeCloseTo(211.1, 6);
+    expect(top?.lift).toBeCloseTo(1.334 - (0.145 * 233) / 533, 6);
+    expect(sceneAt(tl, start + 533).objects.c2).toMatchObject({ roll: 180, tilt: 0 });
+    const back = g.at('TurnStart', 2).tl;
+    const from = Math.min(...back.tracks.filter((t) => t.key === 'c2' && t.prop === 'roll').map((t) => t.start));
+    expect(sceneAt(back, from).objects.c2?.roll).toBeCloseTo(-180, 6);
+    expect(sceneAt(back, from + 433).objects.c2).toMatchObject({ roll: 0, tilt: 0 });
+    expect(sceneAt(back, from + 433).objects.c2?.lift).toBeCloseTo(0, 6);
+  });
+
+  it('a battlecry glows from the landing to the cry; a legendary has its dragon', () => {
+    const cards: StandardCards = { ...CARDS, MINION_1: { type: 'MINION', mechanics: ['BATTLECRY'], elite: true } };
+    const lines = ['S MAIN_READY', `E 10 L HAND 1 ${MINION}`, `E 30 O PLAY 1 ${MINION}`, 'B', `E 10 L PLAY 1 ${MINION}`, 'P 10 30', 'V 30 DAMAGE 1'];
+    const { tl } = game(lines, cards).at('Play');
+    const land = CN_MS.handOut + CLIENT.spawn;
+    const glow = (t: number): number | undefined => sceneAt(tl, t).objects.c10?.battlecry;
+    expect([glow(land - 1), glow(land + 100), glow(tl.impact as number)]).toEqual([0, 1, 1]);
+    expect(glow((tl.impact as number) + 250)).toBeLessThan(0.5);
+    expect(tl.next.objects.c10?.elite).toBe(true);
+    const plain = game(lines).at('Play').tl;
+    expect(plain.tracks.some((t) => t.prop === 'battlecry')).toBe(false);
   });
 });
