@@ -2,8 +2,10 @@
 // shown again in and whatever it becomes (the large card of two plays in a row took the first one's numbers).
 import { describe, expect, it } from 'vitest';
 import { sceneAt, type Timeline } from '../src/choreo.ts';
+import { CN_MS } from '../src/constructed/times.ts';
 import { readLook } from '../src/constructed/standard.ts';
 import { STEP_PROPS, type Obj } from '../src/model.ts';
+import { PART } from '../src/timings.ts';
 import { CARDS, game } from './cn-game.ts';
 
 const BOOK = {
@@ -30,11 +32,32 @@ describe('the card shown large', () => {
     for (const o of shown) expect(face(o)).toEqual(face(card));
   });
 
+  it('loses no divine shield when the next card has none', () => {
+    const { tl, fx } = game(['S MAIN_READY', 'E 30 O HAND 1 - - ORIGIN=start', 'E 31 O HAND 2 - - ORIGIN=start', 'T 2 O 10', 'S MAIN_READY', 'B', 'X 30',
+      'E 40 O PLAY 1 MINION_1 MINION ATK=2 HEALTH=5 COST=2 DIVINE_SHIELD=1', 'P 40 -', 'B', 'X 31', 'E 41 O PLAY 2 MINION_2 MINION ATK=7 HEALTH=8 COST=9', 'P 41 -'], BOOK).at('Play', 1);
+    expect([tl.prev.objects['cn:played']?.shield, tl.next.objects['cn:played']?.shield]).toEqual([1, 0]);
+    expect(fx.filter((e) => e.key === 'cn:played')).toEqual([]);
+  });
+
   it('is the second spell of ours alone', () => {
     const { tl } = game(['S MAIN_READY', 'E 10 L HAND 1 SPELL_1 SPELL COST=1', 'E 11 L HAND 2 SECRET_1 SPELL COST=3', 'B', 'E 10 L GRAVEYARD 0 SPELL_1 SPELL COST=1', 'P 10 -',
       'B', 'E 11 L GRAVEYARD 0 SECRET_1 SPELL COST=3', 'P 11 -'], BOOK).at('Play', 1);
     for (const o of through(tl, 'cn:played')) expect(face(o)).toEqual(face(tl.next.objects['cn:played'] as Obj));
   });
+});
+
+describe('our spell', () => {
+  const held = ['S MAIN_READY', 'E 10 L HAND 1 SPELL_1 SPELL COST=1'], play = ['B', 'E 10 L GRAVEYARD 0 SPELL_1 SPELL COST=1', 'P 10 -'];
+  const choice = ['C GENERAL SECRET_1 SECRET_1,MINION_1', 'c SECRET_1'];
+  it.each([['from the hand', [], CN_MS.shownIn], ['after a choice, its cards gone by then', choice, Math.max(CN_MS.shownIn, PART.choiceLeave)]] as const)(
+    'comes to where it shows large and is that card from there on, never two and none half seen: %s', (_name, before, shows) => {
+      const { tl } = game([...held, ...before, ...play], BOOK).at('Play');
+      const at = (t: number): (Obj | undefined)[] => ['c10', 'cn:played'].map((k) => sceneAt(tl, t).objects[k]);
+      for (let t = 0; t < shows + 100; t += 10) expect(at(t).map((o) => o?.alpha ?? 0), String(t)).toEqual(t < shows ? [1, 0] : [0, 1]);
+      const [ours] = at(shows - 0.001), [, large] = at(shows);
+      for (const p of ['x', 'y', 'z', 'lift', 'rot', 'scale'] as const) expect(ours?.[p], p).toBeCloseTo(large?.[p] as number, 2);
+      for (const o of Object.values(sceneAt(tl, shows).objects)) if (o.kind === 'choice' && o.key !== 'cn:played') expect(o.alpha).toBe(0);
+    });
 });
 
 describe('a card of our hand', () => {

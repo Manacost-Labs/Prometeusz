@@ -149,10 +149,10 @@ function build(tl: Timeline, step: CnStep, index: number): FxEvent[] {
     const a = prev.objects[actor], d = prev.objects[target];
     if (a && d) add(impactOf(a.attack, a.kind === 'hero'), target, impact, placeOf(d, facing(d, a)));
   }
-  // Divine shields lost.
+  // Divine shields lost on the table (the large card and one of the hand only become another card).
   if (impact !== null) {
     for (const [key, a] of Object.entries(prev.objects)) {
-      if (a.shield === 1 && next.objects[key]?.shield === 0) add('divine.shield.pop', key, impact + VIDEO.shieldHold - SHIELD_SHARDS, { ...placeOf(a), fit: SHIELD_FIT });
+      if (a.kind === 'minion' && a.shield === 1 && next.objects[key]?.shield === 0) add('divine.shield.pop', key, impact + VIDEO.shieldHold - SHIELD_SHARDS, { ...placeOf(a), fit: SHIELD_FIT });
     }
   }
   // A healing: its green number as the health rises, as long as a hit's.

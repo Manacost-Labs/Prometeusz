@@ -78,12 +78,12 @@ export function socketIn(b: Builder, key: string): void {
   (['tilt', 'rot', 'roll'] as const).forEach((p, i) => { keyed(b, key, p, 0, turn, i + 1, 'tail'); });
 }
 
-/** The large card of a play: in, held, out. Returns when it starts going out. */
-export function shown(b: Builder, at: number): number {
+/** The large card of a play: in, held, out; `whole`: it is there at once, in the place of our own that came for it. Returns when it starts going out. */
+export function shown(b: Builder, at: number, whole = false): number {
   const key = CN_KEYS.played;
   const z = b.after(key);
   if (!z) return at;
-  b.add(key, 'alpha', at, CN_MS.shownIn, 0, 1, 'linear', 'main');
+  b.add(key, 'alpha', at, whole ? 0 : CN_MS.shownIn, 0, 1, whole ? 'step' : 'linear', 'main');
   b.add(key, 'scale', at, CN_MS.shownIn, z.scale * 0.75, z.scale, 'outQuad', 'main');
   const out = at + CN_MS.shownIn + CN_MS.shownHold;
   b.add(key, 'alpha', out, CN_MS.shownOut, 1, 0, 'linear', 'main');
@@ -145,10 +145,20 @@ export function play(
   const side = frame.by;
   const gone = from && !to && from.kind === 'hand' ? actor : side === 'O' ? goneBack(b) : null;
   const hidden = std && gone !== null && b.before(gone)?.cardId === '';
+  // When the large card shows: the opponent's as its back is gone, our own as it comes there, both once the middle is free.
+  const shows = Math.max(cleared, hidden ? CN_MS.bigCard : gone ? CN_MS.shownIn : 0);
+  const comes = std && large && gone !== null && !hidden;
   if (gone && hidden) {
     const a = b.before(gone) as Obj;
     b.add(gone, 'lift', 0, CN_MS.hiddenRise, a.lift, a.lift + HIDDEN_LIFT[frame.actor?.type === 'WEAPON' ? 'weapon' : 'card'], 'outQuad', 'main');
     b.add(gone, 'alpha', CN_MS.hiddenOut, 0, a.alpha, 0, 'step', 'main');
+  } else if (gone && comes) {
+    // Our spell comes to where it shows large and is that card from there on: one card, not two half seen.
+    const a = b.before(gone) as Obj;
+    const z = b.after(CN_KEYS.played) as Obj;
+    for (const p of ['x', 'y', 'z', 'lift', 'rot'] as const) b.add(gone, p, shows - CN_MS.shownIn, CN_MS.shownIn, a[p], z[p], 'outQuad', 'main');
+    b.add(gone, 'scale', shows - CN_MS.shownIn, CN_MS.shownIn, a.scale, z.scale * 0.75, 'outQuad', 'main');
+    b.add(gone, 'alpha', shows, 0, a.alpha, 0, 'step', 'main');
   } else if (gone) {
     const a = b.before(gone) as Obj;
     const target: Obj = { ...a, x: PLAYED[0], y: PLAYED[1], z: PLAYED[2], scale: large ? PLAYED_SCALE * 0.75 : a.scale, rot: 0 };
@@ -156,7 +166,7 @@ export function play(
     b.add(gone, 'alpha', CN_MS.shownIn, 60, a.alpha, 0, 'linear', 'main');
   }
   if (!large) return { impact: CN_MS.shownIn + CN_MS.power, landed: null };
-  const out = shown(b, Math.max(cleared, hidden ? CN_MS.bigCard : gone ? CN_MS.shownIn : 0));
+  const out = shown(b, shows, comes);
   // Our secret's place among the others is free by the time it lands there.
   const room = std && from?.kind === 'hand' && to?.kind === 'secret' ? { room: 0 } : {};
   // A card that stays on the table comes as the large card goes; a spell's effect lands while it is held.
