@@ -17,6 +17,7 @@ import { EffectDef, EffectInstance, ParticleWorld, type FxAssets, type MotionOf,
 import { NodeRig, withClipIds, type NodeEffectData, type NodeOp } from './nodes.ts';
 import { EffectMeshes, type MeshAssets, type PoolMatDef } from './meshes.ts';
 import { renderToTexture, surfaceColor } from './offscreen.ts';
+import { CN_MESH_EFFECTS } from './constructed.ts';
 import { HEAL_EFFECTS, healEffect, healOf, healSize, labelHeal } from './heal.ts';
 import type { Digits } from '../render/numbers.ts';
 import { drawOrder, FINISHER, prepareFinisher, type Finishers } from './finishers.ts';
@@ -481,7 +482,7 @@ async function loadNodes(
   battlegrounds: boolean,
   inline: ReadonlyMap<string, Clip>,
 ): Promise<{ rigs: Map<string, NodeRig>; assets: MeshAssets; geometries: THREE.BufferGeometry[] }> {
-  const datas = keys.filter((k) => MESH_EFFECTS.has(k) || HEAL_EFFECTS.includes(k) || k.startsWith(FINISHER)).map((k) => [k, doc.effects[k] as NodeEffectData] as const)
+  const datas = keys.filter((k) => MESH_EFFECTS.has(k) || HEAL_EFFECTS.includes(k) || (!battlegrounds && CN_MESH_EFFECTS.has(k)) || k.startsWith(FINISHER)).map((k) => [k, doc.effects[k] as NodeEffectData] as const)
     .filter(([, d]) => (d.nodes?.length ?? 0) > 0);
   // A finisher's file carries its own clips.
   const clips = new Map<string, Clip>(inline);
@@ -539,7 +540,7 @@ async function loadNodes(
         if (d.variants?.hand?.ops) rigs.set(k + '#hand', merge(d.variants.hand.ops));
         continue;
       }
-      const rig = new NodeRig({ ...d, nodes }, clips, leadOps(ops, LEAD[k]));
+      const rig = new NodeRig({ ...d, nodes }, clips, leadOps(ops, LEAD[k]), !battlegrounds && CN_MESH_EFFECTS.has(k));
       rig.rtt = rtt;
       for (const [name, s] of Object.entries(HELD[k] ?? {})) rig.hold(name, s);
       rigs.set(k, rig);
