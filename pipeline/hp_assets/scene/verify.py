@@ -286,6 +286,10 @@ def check_attach(check, actors: dict) -> None:
             check.fail(f"scene.actors.{name}: no node {attach.get('node')!r} in {attach.get('actor')}")
 
 
+# Clips with curves of nodes their own prefab no longer has (renamed since): they move nothing in the game either.
+RENAMED = {"Screech 1": 10}  # the Stormwind gryphon
+
+
 def check_clips(check, clips: dict) -> tuple[list[str], int]:
     """Problems of clips.json; returns the names of clips that are empty in the client and the number of curves
     without keys (the client stores some: 37.2 `ENDTURN_NO_MORE_PLAYS`, `FX_WindFuryCurlsBurst`)."""
@@ -299,7 +303,7 @@ def check_clips(check, clips: dict) -> tuple[list[str], int]:
             empty.append(clip.get("name"))
         if clip.get("error"):
             check.fail(f"clip {clip_id} ({clip.get('name')}): {clip['error']}")
-        if clip.get("unbound"):
+        if clip.get("unbound") and len(clip["unbound"]) != RENAMED.get(clip.get("name")):
             check.fail(f"clip {clip_id} ({clip.get('name')}): {len(clip['unbound'])} curves bind to unknown hashes "
                        f"({clip['unbound'][:2]})")
     return sorted(empty), keyless

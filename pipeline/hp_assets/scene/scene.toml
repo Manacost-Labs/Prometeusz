@@ -1333,6 +1333,7 @@ why = "the picture in the portal changes (the teammate's hero, our own while we 
 prefab = "BaconFX_Duos_DeckPortal"
 only = ["Root", "PortalGrowShrinkEffects_Root"]
 play = "Portal_Grow"
+hold = true
 
 [effects."duo.portal.shrink"]
 prefab = "BaconFX_Duos_DeckPortal"

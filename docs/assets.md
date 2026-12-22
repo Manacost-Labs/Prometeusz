@@ -1031,7 +1031,8 @@ P2f m6, K3a m10); the summary adds `clipFiles`.
   `material.<property>.<x|y|z|w>` (vector, `_MainTex_ST`). A clip shared by several Animators is named against all of
   their hierarchies. `particleCurves` lists curves on particle systems (not exported); `unbound` (a hash no node or
   property has) and `error` (blocks that do not match the bindings) fail `verify`. In 37.2 every block is streamed or
-  constant, and every curve outside particles binds. A clip with no curves and no events is empty in
+  constant, and every curve outside particles binds but ten of
+  the gryphon's `Screech 1`, whose nodes were renamed (`verify.RENAMED`). A clip with no curves and no events is empty in
   the client (37.2: `AllyInPlay_Frozen`, `Hero_FadeIn`, `Hero_FadeOut`); `verify` lists them (`emptyClips`). A curve
   can have no keys, as the client stores it (37.2: one in `ENDTURN_NO_MORE_PLAYS`, one in `FX_WindFuryCurlsBurst`): it
   gives no value, the player skips it; `verify` counts them (`curvesWithoutKeys`).
