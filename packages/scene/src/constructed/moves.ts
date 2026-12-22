@@ -1,0 +1,126 @@
+// How the cards of a Constructed step move (`choreo.ts`): in and out, a play from the hand to the table, draws.
+import type { CnSide, CnStep } from '@hearthpulse/hpr';
+import { keyOf, summons, type Builder, type Lane } from '../choreo.ts';
+import type { Obj, SceneState } from '../model.ts';
+import { CLIENT, PART } from '../timings.ts';
+import { DECK, DECK_SCALE, PLAYED, PLAYED_SCALE } from './layout.ts';
+import { CN_KEYS } from './snapshot.ts';
+import { CN_MS } from './times.ts';
+
+/** Of a Constructed step, which card is which side's (for a drawn card's deck). */
+const sideOf = (o: Obj | undefined): CnSide | null => (o?.side === 'L' || o?.side === 'O' ? o.side : null);
+
+/** An object that comes: from unseen to its own opacity (a dimmed mulligan card, the large card at rest: 0). */
+export function enter(b: Builder, key: string, at: number, dur: number, lift: number, lane: Lane): void {
+  const z = b.after(key) as Obj;
+  b.add(key, 'alpha', at, dur, 0, z.alpha, 'linear', lane);
+  if (lift !== 0) b.add(key, 'lift', at, dur, lift, z.lift, 'outQuad', lane);
+}
+
+/** An object that goes: from its own opacity to none. */
+export function leave(b: Builder, key: string, at: number, dur: number, lift: number, lane: Lane): void {
+  const a = b.before(key) as Obj;
+  b.add(key, 'alpha', at, dur, a.alpha, 0, 'linear', lane);
+  if (lift !== 0) b.add(key, 'lift', at, dur, a.lift, a.lift + lift, 'inQuad', lane);
+}
+
+/** From where `from` is to where the object ends, over `dur` (position, size, turn), with an arc of `arc` up. */
+export function fly(b: Builder, key: string, from: Obj, at: number, dur: number, arc: number, lane: Lane): void {
+  const z = b.after(key);
+  const to = z ?? from;
+  for (const p of ['x', 'y', 'z', 'scale', 'rot'] as const) {
+    if (from[p] !== to[p] || p === 'x' || p === 'z') b.add(key, p, at, dur, from[p], to[p], 'inOutQuad', lane);
+  }
+  if (arc !== 0) {
+    b.add(key, 'lift', at, dur / 2, from.lift, from.lift + arc, 'outQuad', lane);
+    b.add(key, 'lift', at + dur / 2, dur / 2, from.lift + arc, to.lift, 'inQuad', lane);
+  }
+}
+
+/** The large card of a play: in, held, out; its card set at once. Returns when it starts going out. */
+export function shown(b: Builder, at: number): number {
+  const key = CN_KEYS.played;
+  const z = b.after(key);
+  if (!z) return at;
+  const a = b.before(key);
+  if (a && a.cardId !== z.cardId) b.add(key, 'cardId', 0, 0, a.cardId, z.cardId, 'step', 'main');
+  b.add(key, 'alpha', at, CN_MS.shownIn, 0, 1, 'linear', 'main');
+  b.add(key, 'scale', at, CN_MS.shownIn, z.scale * 0.75, z.scale, 'outQuad', 'main');
+  const out = at + CN_MS.shownIn + CN_MS.shownHold;
+  b.add(key, 'alpha', out, CN_MS.shownOut, 1, 0, 'linear', 'main');
+  return out;
+}
+
+/**
+ * A play: our card flies from the hand to its place, or (a spell, the opponent's card back) to where the large card
+ * shows; the large card holds while the effect lands. Returns the impact and when the played card came to the table: with
+ * a target the two part, the card lands and its arrow shows before the impact.
+ */
+export function play(b: Builder, step: CnStep, aimed: boolean): { impact: number; landed: number | null } {
+  const { frame } = step;
+  const actor = keyOf(frame.actor?.id);
+  const from = actor ? b.before(actor) : undefined;
+  const to = actor ? b.after(actor) : undefined;
+  const large = b.after(CN_KEYS.played) !== undefined;
+  if (from && from.kind === 'hand' && to && to.kind !== 'hand') {
+    // Ours to the table (a minion, weapon, location, secret, hero): its card in flight, the actor as it lands.
+    fly(b, actor as string, from, 0, CN_MS.flight, 1.2, 'main');
+    b.add(actor as string, 'kind', CN_MS.flight, 0, from.kind, to.kind, 'step', 'main');
+    if (to.kind === 'minion') b.bump(actor as string, 'summon', CN_MS.flight, 500, 1, 'main');
+    if (!large) return { impact: CN_MS.flight + (aimed ? CN_MS.aim : 0), landed: CN_MS.flight };
+  }
+  // The card that left a hand for it: ours (a spell) or the opponent's card back.
+  const side = frame.by;
+  const gone = from && !to && from.kind === 'hand' ? actor : side === 'O' ? goneBack(b) : null;
+  if (gone) {
+    const a = b.before(gone) as Obj;
+    const target: Obj = { ...a, x: PLAYED[0], y: PLAYED[1], z: PLAYED[2], scale: large ? PLAYED_SCALE * 0.75 : a.scale, rot: 0 };
+    for (const p of ['x', 'y', 'z', 'scale', 'rot'] as const) b.add(gone, p, 0, CN_MS.shownIn + 60, a[p], target[p], 'outQuad', 'main');
+    b.add(gone, 'alpha', CN_MS.shownIn, 60, a.alpha, 0, 'linear', 'main');
+  }
+  if (!large) return { impact: CN_MS.shownIn + CN_MS.power, landed: null };
+  const out = shown(b, gone ? CN_MS.shownIn : 0);
+  // A card that stays on the table comes as the large card goes; a spell's effect lands while it is held.
+  if (!to || to.kind === 'hand') return { impact: out - CN_MS.shownHold / 3, landed: null };
+  if (!aimed) return { impact: out, landed: out };
+  if (from) return { impact: out + CN_MS.aim, landed: out };
+  if (to.kind === 'minion') return { impact: summons(b, out, [to.key], CLIENT.spawn) + CN_MS.aim, landed: out };
+  enter(b, to.key, out, PART.appear, 0, 'appear');
+  return { impact: out + PART.appear + CN_MS.aim, landed: out };
+}
+
+/** The opponent's card back that left their hand in the step (the card played from it). */
+export function goneBack(b: Builder): string | null {
+  for (const [key, o] of Object.entries(b.prev.objects)) {
+    if (o.kind === 'hand' && o.side === 'O' && o.cardId === '' && !(key in b.next.objects)) return key;
+  }
+  return null;
+}
+
+/** A side's deck count in a state: the counter of P4r, or P2l's deck itself (P4t). */
+export function deckCount(s: SceneState, side: CnSide): number {
+  const deck = s.objects[CN_KEYS.deck(side)];
+  return (s.objects[CN_KEYS.deckCount(side)] ?? (deck?.kind === 'deck' ? deck : undefined))?.attack ?? 0;
+}
+
+/** New hand cards: from their side's deck when the deck went down in the step, else they come in place. */
+export function draws(b: Builder, at: number): number {
+  let end = at;
+  const fell: Record<CnSide, boolean> = { L: false, O: false };
+  for (const side of ['L', 'O'] as const) fell[side] = deckCount(b.next, side) < deckCount(b.prev, side);
+  for (const o of Object.values(b.next.objects)) {
+    if (o.kind !== 'hand' || o.key in b.prev.objects || b.has(o.key, 'alpha') || o.key.startsWith('cn:')) continue;
+    const side = sideOf(o);
+    if (side && fell[side]) {
+      // From the deck as it stands (P2l's at its zone, P4r's stand-in at the table's edge).
+      const deck = b.before(CN_KEYS.deck(side)) ?? b.after(CN_KEYS.deck(side));
+      const [x, y, z] = deck ? [deck.x, deck.y, deck.z] : DECK[side];
+      fly(b, o.key, { ...o, x, y, z, scale: deck?.kind === 'deck' ? o.scale * 0.8 : DECK_SCALE, rot: 90, lift: 0 }, at, CN_MS.draw, 0.8, 'appear');
+      b.add(o.key, 'alpha', at, 80, 0, o.alpha, 'linear', 'appear');
+    } else {
+      enter(b, o.key, at, PART.appear, 0.6, 'appear');
+    }
+    end = Math.max(end, at + CN_MS.draw);
+  }
+  return end;
+}
