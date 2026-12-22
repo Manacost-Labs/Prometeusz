@@ -72,12 +72,16 @@ export function neededEffects(replay: BgReplay): Set<string> {
       case 'Sell': want.add('sell').add('coins.sell'); break;
       case 'Freeze': want.add('freeze').add('frozen'); break;
       case 'Trigger': want.add('trigger'); break;
+      case 'Play': want.add('hand.summon.out.tier'); break;
       default: break;
     }
     // The hero choice: the heroes not picked break up after Confirm.
     if (f.choice?.kind === 'HERO' && f.choice.options.length > 1) want.add('hero.choice.out');
     for (const c of f.cards) {
+      if (c.side === 'L' && c.zone === 'HAND') want.add('hand.summon.tier');
       if (c.type !== 'MINION') continue;
+      if (c.side === 'B') want.add('triple.last');
+      if (c.frozen) want.add('frozen');
       const golden = goldenCard(c);
       want.add(golden ? 'summon.premium' : c.side === 'L' ? 'summon' : 'summon.opponent').add('buff');
       if (c.divineShield) want.add('divine.shield.pop');
@@ -431,7 +435,8 @@ export async function loadFx(
  * table in a great blue ring (60.97-61.4, P4i). The opponent's hero knocked out on P2l's table (`std.hero.win`) breaks
  * into the same debris as `hero.death`, on its own crater; its cracks and debris take `hero.death`'s calibrations.
  */
-const MESH_EFFECTS: ReadonlySet<string> = new Set(['hero.death', 'std.hero.win', 'coins.sell', 'coins.buy', 'freeze', 'triple.merge', 'triple.spawn']);
+const MESH_EFFECTS: ReadonlySet<string> = new Set(['hero.death', 'std.hero.win', 'coins.sell', 'coins.buy', 'freeze', 'triple.merge', 'triple.spawn',
+  'hand.summon.tier', 'hand.summon.out.tier', 'windfury.burst']);
 /**
  * Nodes the recording shows past their data's hiding (s): a knocked-out hero's cracks still lie over its portrait's
  * first two frames in pieces (880.233-880.25: the white lines over the breaking portrait, gone in 880.267; QA P4l
