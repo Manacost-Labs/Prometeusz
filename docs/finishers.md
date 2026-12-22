@@ -100,6 +100,13 @@ usual strike's; only the time before the damage differs.
   their own size, a mesh by its bounds. The player's other effects keep the simpler rule they were fitted with.
   Assumed, not read from the client: a quad aligned to its velocity turns its face to the camera, and the sign of the
   pivot, with which the lightning ends at the target. The pivot of stretched particles is not applied.
+- A mesh scaled by its own node (`scaling` Local) takes that scale along each axis of the node: its shape after it has
+  turned, where it is born and how it flies (`Sys.stretch`). The magic wave of Violet Hold needs all three
+  (`FX_Mesh_Radial_Magicwave`: mode 4, align Local, pivot 0, no rotation over lifetime). Its cone is turned 90° about X by
+  the start rotation, so its axis lies along the node's Z, whose scale is 0.00046: a flat ring, 7.4° off the table by the
+  node's own turn. Its start speed of 2 to 6 is along that same Z, so it stays 0.65 over the table. With the speed scaled
+  by X alone it sank through the table, which cut it along a slanted line (the material's `zTest` is 4).
+  Assumed: that Unity scales the speed by axis as it does the mesh (the system stands in its node's space).
 - Meshes and systems of an effect draw by sorting layer, order, queue and fudge among each other (`drawOrder`).
 - The hero's armor and health fall with the number (`hurtAt`, docs/scene.md): the file writes them after the combat's
   result, and until now they changed only as the table turned.

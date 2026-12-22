@@ -90,6 +90,9 @@ export interface Sys {
   /**
    * How much more than its X the node's own scale takes along each axis of a mesh scaled by it (`local`): after the mesh
    * has turned, in the node's axes (a cylinder turning in a node flattened to 0.005 is a picture sliding on the table).
+   * Where the mesh is born and how it flies take the same share, for the whole of the system stands in the node's space:
+   * what is shot along a flattened axis stays in its plane (`FX_Mesh_Radial_Magicwave`, docs/finishers.md). The pictures
+   * keep the X alone, as they were fitted to the recording (the sparks of an impact, 0.25 by 1 by 0.27).
    */
   readonly stretch: Vec3;
   readonly speed: number;
@@ -379,7 +382,8 @@ export function scales(sys: Sys, xf: Pose, place: number): { shape: Vec3; kin: n
   const s0 = xf.s[0] ?? 1, s1 = xf.s[1] ?? 1, s2 = xf.s[2] ?? 1;
   const kin = kinOf(sys, xf, place);
   // Local: the node's own scale only, none of its parents' or the place's.
-  return sys.scaling === 1 ? { shape: [kin, kin, kin], kin } : { shape: [s0 * place, s1 * place, s2 * place], kin };
+  const [x, y, z] = sys.stretch;
+  return sys.scaling === 1 ? { shape: [kin * x, kin * y, kin * z], kin } : { shape: [s0 * place, s1 * place, s2 * place], kin };
 }
 
 /** Start values of particles, one row per particle (structure of arrays). */
@@ -434,7 +438,8 @@ export function startState(
   b.p0[i * 3] = (v3[0] as number) + o0;
   b.p0[i * 3 + 1] = (v3[1] as number) + o1;
   b.p0[i * 3 + 2] = (v3[2] as number) + o2;
-  qrot(q, dir[0], dir[1], dir[2], v3);
+  const [ax, ay, az] = sys.stretch;
+  qrot(q, dir[0] * ax, dir[1] * ay, dir[2] * az, v3);
   b.v0[i * 3] = (v3[0] as number) * speed;
   b.v0[i * 3 + 1] = (v3[1] as number) * speed;
   b.v0[i * 3 + 2] = (v3[2] as number) * speed;

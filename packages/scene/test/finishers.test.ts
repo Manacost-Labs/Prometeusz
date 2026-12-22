@@ -12,7 +12,7 @@ import { fxEvents } from '../src/fx/index.ts';
 import { frameOf } from '../src/fx/materials.ts';
 import type { PoolMatDef } from '../src/fx/meshes.ts';
 import { materialCurve, NodeRig, type NodeEffectData } from '../src/fx/nodes.ts';
-import { EffectDef, EffectInstance } from '../src/fx/world.ts';
+import { EffectDef, EffectInstance, ParticleWorld } from '../src/fx/world.ts';
 import type { Obj } from '../src/model.ts';
 import { StepScenes } from '../src/scene.ts';
 import { endRoundLead, PART } from '../src/timings.ts';
@@ -254,6 +254,42 @@ describe.skipIf(root === '' || !existsSync(file))('the finishers of the pack', (
       const world = new Float64Array(rig.transforms.length * 16);
       rig.pose(doc.damageAt, world, new Uint8Array(rig.nodes.length));
       expect(world.every(Number.isFinite), name).toBe(true);
+    }
+  });
+
+  // Shot at 2 to 6 units a second along the axis its node flattens, it sank through the table, which cut it along a line.
+  it('the magic wave of Violet Hold is a flat ring over the table, 7.4° off it, and does not leave its plane', () => {
+    const pack = readIndex(JSON.parse(readFileSync(file, 'utf8')));
+    const ring = (name: string, age: number): { normal: number[]; flat: number; height: number } => {
+      const doc = readFinisher(name, JSON.parse(readFileSync(join(root, pack?.files.get(name) ?? ''), 'utf8')));
+      const { effect, motion } = prepareFinisher(doc);
+      const def = new EffectDef(name, effect, () => null);
+      const si = effect.systems.findIndex((x) => x.path.endsWith('/FX_Mesh_Radial_Magicwave'));
+      def.order = drawOrder(doc.effect, new Map((doc.materials as readonly PoolMatDef[]).map((m) => [m.id, m]))).systems;
+      const inst = new EffectInstance(def, { seed: 7, place: { at: [0, 0, 0], yaw: 180, scale: 1 }, motion: motion ?? undefined });
+      const world = new ParticleWorld({ texture: () => null, geometry: () => new THREE.BoxGeometry(1, 1, 1) });
+      world.frame([{ inst, t: (effect.systems[si]?.playAt ?? 0) + age }], 1, false);
+      const mesh = world.group.children.find((m) => m.name === `${name}#${String(si)}`) as THREE.Mesh<THREE.InstancedBufferGeometry, THREE.ShaderMaterial>;
+      const { uBasis, uStretch } = mesh.material.uniforms;
+      const row = (a: string): THREE.InstancedBufferAttribute => mesh.geometry.getAttribute(a) as THREE.InstancedBufferAttribute;
+      // The turn lays the cone's axis, the mesh's Y, along the node's Z, which the node's own scale flattens.
+      const axis = new THREE.Vector3(0, 1, 0).applyEuler(new THREE.Euler(row('iVel').getW(0), row('iSize').getW(0), row('iPos').getW(0), 'YXZ'));
+      axis.multiply(uStretch?.value as THREE.Vector3);
+      const normal = new THREE.Vector3(0, 0, 1).applyMatrix3(uBasis?.value as THREE.Matrix3);
+      return { normal: normal.multiplyScalar(Math.sign(normal.y)).toArray(), flat: axis.length(), height: row('iPos').getY(0) };
+    };
+    for (const size of ['Large', 'Small']) {
+      for (const age of [0.05, 0.4, 0.8]) {
+        const [ours, theirs] = [ring(`BGSFX_VioletHold_${size}`, age), ring(`BGSFX_VioletHold_${size}_Opponent`, age)];
+        for (const r of [ours, theirs]) {
+          expect(r.flat).toBeLessThan(0.001);
+          expect((Math.acos(r.normal[1] ?? 0) * 180) / Math.PI).toBeCloseTo(7.36, 1);
+          expect(r.height).toBeCloseTo(0.65, 2);
+        }
+        // The opponent's prefab is ours in a mirror (`Root`'s scale z = -1).
+        expect(theirs.normal[2]).toBeCloseTo(-(ours.normal[2] ?? 0), 5);
+        expect(theirs.normal[0]).toBeCloseTo(ours.normal[0] ?? 0, 5);
+      }
     }
   });
 });
