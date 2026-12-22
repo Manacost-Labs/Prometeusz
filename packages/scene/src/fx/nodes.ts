@@ -80,6 +80,7 @@ export function easeOf(index: number | undefined, x: number): number {
     case 16: return t >= 1 ? 1 : 1 - 2 ** (-10 * t);
     case 26: return t * t * (2.70158 * t - 1.70158);
     case 27: { const u = t - 1; return u * u * (2.70158 * u + 1.70158) + 1; }
+    case 30: return t === 0 || t === 1 ? t : 2 ** (-10 * t) * Math.sin(((t - 0.075) * 2 * Math.PI) / 0.3) + 1;
     default: return t;
   }
 }
