@@ -8,7 +8,7 @@ import type { Template, TemplateName } from './kit.ts';
 import {
   ARMOR_END, DETAIL_CLIPS, DETAIL_MS, glintAt, played, shakeAt, shieldBirth, shieldDeath, tauntGleam, tauntGrowth, tauntShards,
 } from './details.ts';
-import { shared, type ActorFx } from './materials.ts';
+import { seeThrough, shared, type ActorFx } from './materials.ts';
 import { clipFloats, Rig, setFloat } from './rig.ts';
 
 /** What an actor lends its changing parts. */
@@ -214,7 +214,7 @@ export class MinionDetails {
 function see(mesh: THREE.Object3D): void {
   const mat = (mesh as Partial<THREE.Mesh>).material;
   if (mat instanceof THREE.ShaderMaterial && !mat.transparent) {
-    mat.transparent = true;
+    seeThrough(mat, true);
     // Its depth would hide the numbers behind a piece that is already gone.
     mat.depthWrite = false;
     // Out of the actor's own switch (`Actor.apply`), which is for its opaque look.

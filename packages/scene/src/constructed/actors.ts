@@ -1434,7 +1434,7 @@ class StdCardActor extends Actor {
     if (glowOn && !this.outline && !this.glow) {
       const tex = glowTexture(this.ctx);
       if (tex) {
-        const mat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide });
+        const mat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, forceSinglePass: true });
         const geo = flatQuad(GLOW_BOX.w, GLOW_BOX.h);
         this.glow = new THREE.Mesh(geo, mat);
         this.glow.position.set(0, -0.02, GLOW_BOX.z);
