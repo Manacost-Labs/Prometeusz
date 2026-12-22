@@ -10,7 +10,7 @@ import { TONES } from '../render/numbers.ts';
 import { clipFloats, Rig, setFloat } from '../render/rig.ts';
 import { sample, type Clip } from '../screens/clips.ts';
 import { STD, STD_EM } from './layout.ts';
-import { crystalOf, OBJECT_MS, rackOf, unpackRack } from './objects.ts';
+import { OBJECT_MS, rackAt, type LockAt } from './objects.ts';
 
 /** The clips of a crystal and of its lock. */
 export const RACK_CLIPS = {
@@ -79,8 +79,8 @@ function lightGem(g: GemMaterial, { fade, glow }: { fade: number; glow: number }
   g.glow.set(((g.tint[0] ?? 0) * glow) / fade, ((g.tint[1] ?? 0) * glow) / fade, ((g.tint[2] ?? 0) * glow) / fade, 1);
 }
 
-/** Where a lock is: coming (its echo, then its halves by the crystal), waiting there, shutting on it, shut, opening. */
-export type LockState = { at: 'waiting' | 'shut' } | { at: 'coming' | 'shutting' | 'opening'; t: number };
+/** Where a lock is and how far (s) the clip of its way there has gone. */
+interface LockState { at: LockAt; t: number }
 
 /** One lock (`Resource_Lock`) on a crystal: its two halves, posed by its clips on `Lock_Mana`, and the echo of its birth. */
 class ManaLock {
@@ -104,7 +104,7 @@ class ManaLock {
   draw(s: LockState | null, alpha: number): void {
     this.group.visible = s !== null;
     if (!s) return;
-    const t = 't' in s ? s.t : 0;
+    const { t } = s;
     const echo = s.at === 'coming' ? this.ctx.clip?.(RACK_CLIPS.echo) : undefined;
     const clip = this.ctx.clip?.(s.at === 'opening' ? RACK_CLIPS.open : RACK_CLIPS.close);
     this.fade.value = alpha;
@@ -188,27 +188,19 @@ export class StdManaActor extends Actor {
     // The client shows the opponent's mana as the number only: `ManaCrystalMgr` is one row, on our side of the table.
     const parts = ours ? this.template('std:mana')?.parts : undefined;
     if (!parts) return;
-    const temp = Number(o.look ?? 0) || 0;
-    const turning = o.usedTurn < 1;
     const t = (o.usedTurn * OBJECT_MS.rack) / 1000;
-    const now = rackOf(o);
-    const old = turning ? unpackRack(o.rank) : now;
-    // The counter already has the crystals still being born (`summon`): their places are empty until they lie in them.
-    const lying = now.total - o.summon;
     for (let i = 0; i < 10; i++) {
-      const whole = crystalOf(now, temp, i), was = crystalOf(old, temp, i);
-      const c = i < lying || i >= now.total ? whole : { ...whole, on: false, spent: false, locked: false };
-      if (!c.on && !c.owed && !was.locked && !was.owed && !this.crystals[i]) continue;
+      const { now: c, was, lock, owed } = rackAt(o, i);
+      if (!c.on && !lock && !owed && !this.crystals[i]) continue;
       const made = this.crystal(i);
-      made.group.visible = c.on || c.owed || was.locked || was.owed;
-      const goes = turning && c.on && was.on && !was.locked && !c.locked && c.spent !== was.spent;
+      made.group.visible = c.on || lock !== null || owed !== null;
+      const goes = o.usedTurn < 1 && c.on && was.on && !was.locked && !c.locked && c.spent !== was.spent;
       const light = goes ? gemLight(this.ctx.clip?.(c.spent ? RACK_CLIPS.used : RACK_CLIPS.restore), t) : null;
       if (c.on) for (const g of this.gemOf(made, c.kind, parts)) lightGem(g, light ?? (c.spent ? SPENT : FULL));
       else for (const g of Object.values(made.gems)) g.group.visible = false;
       // A lock shuts on its crystal, opens and fades; the lock of the next turn waits by it from its echo on.
-      const lock: LockState | null = c.locked ? (was.locked ? { at: 'shut' } : { at: 'shutting', t }) : was.locked ? { at: 'opening', t } : null;
-      this.lockOf(made, 'lock', lock, o.alpha);
-      this.lockOf(made, 'owed', !c.owed ? null : was.owed ? { at: 'waiting' } : { at: 'coming', t }, o.alpha);
+      this.lockOf(made, 'lock', lock && { at: lock, t }, o.alpha);
+      this.lockOf(made, 'owed', owed && { at: owed, t }, o.alpha);
     }
   }
 }

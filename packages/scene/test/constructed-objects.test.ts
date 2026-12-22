@@ -13,6 +13,7 @@ import { gemLight, RACK_CLIPS } from '../src/constructed/rack.ts';
 import { eliteNode } from '../src/constructed/recipes.ts';
 import { cardLook, readLook, STD_KEYS, stdLook } from '../src/constructed/standard.ts';
 import { ConstructedScenes } from '../src/constructed/steps.ts';
+import { CN_MS } from '../src/constructed/times.ts';
 import type { Obj } from '../src/model.ts';
 import { DUAL_CLASS, makeMaterial, type MatDef } from '../src/render/materials.ts';
 import type { Clip } from '../src/screens/clips.ts';
@@ -170,8 +171,8 @@ describe('the objects over a step', () => {
       const tl = s.timeline(i);
       const end = sceneAt(tl, tl.duration).objects;
       for (const key of [mana, STD_KEYS.mana('O'), STD_KEYS.endTurn, 'cn:deck:L', 'cn:deck:O', 'c22']) expect(end[key], `${String(i)} ${key}`).toEqual(s.snapshot(i).objects[key]);
-      // A change of a minion's look (`looks.ts`) goes on in the step after.
-      for (const t of tl.tracks) if (t.lane !== 'look') expect(t.start + t.dur, `${String(i)} ${t.key}.${t.prop}`).toBeLessThanOrEqual(tl.duration);
+      // A change of a minion's look (`looks.ts`) goes on in the step after, as do the button's flare and a lock.
+      for (const t of tl.tracks) if (t.lane !== 'look' && t.lane !== 'tail') expect(t.start + t.dur, `${String(i)} ${t.key}.${t.prop}`).toBeLessThanOrEqual(tl.duration);
       // The same step played on from the one before, which may leave its crystals on their way.
       const on = s.chained(i);
       expect(sceneAt(on, on.duration).objects[mana], `${String(i)} on`).toEqual(s.snapshot(i).objects[mana]);
@@ -180,8 +181,12 @@ describe('the objects over a step', () => {
 
   it('the button is green once there is nothing to do, turns over pressed, and comes back yellow', () => {
     expect(s.contexts.map((c, i) => (c.idle ? i : -1)).filter((i) => i >= 0)).toEqual([power]);
-    expect(at(power, 0, STD_KEYS.endTurn)).toMatchObject({ rank: 1, used: false, hurt: 1 });
-    expect(at(power, 500, STD_KEYS.endTurn).hurt).toBeCloseTo(0.5, 6);
+    // With the power's own turn: what is left to do is known then.
+    const known = s.timeline(power).tracks.find((t) => t.key === STD_KEYS.endTurn && t.prop === 'rank')?.start ?? -1;
+    expect(known).toBe(CN_MS.power);
+    expect(at(power, known - 1, STD_KEYS.endTurn)).toMatchObject({ rank: 0, hurt: 0 });
+    expect(at(power, known, STD_KEYS.endTurn)).toMatchObject({ rank: 1, used: false, hurt: 1 });
+    expect(at(power, known + 300, STD_KEYS.endTurn).hurt).toBeCloseTo(0.7, 6);
     expect(at(theirs, 0, STD_KEYS.endTurn)).toMatchObject({ rank: 1, used: true, usedTurn: 0 });
     expect(at(theirs, 350, STD_KEYS.endTurn)).toMatchObject({ rank: 1, usedTurn: 0.5 });
     expect(at(theirs, OBJECT_MS.press + OBJECT_MS.away, STD_KEYS.endTurn)).toMatchObject({ rank: 0, usedTurn: 1 });

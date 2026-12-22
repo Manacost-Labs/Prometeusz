@@ -2,6 +2,8 @@
 // the end turn button together with the hand.
 import { describe, expect, it } from 'vitest';
 import { sceneAt, type Timeline } from '../src/choreo.ts';
+import { rackAt } from '../src/constructed/objects.ts';
+import { STD_KEYS } from '../src/constructed/standard.ts';
 import { CN_KEYS } from '../src/constructed/snapshot.ts';
 import { CN_MS } from '../src/constructed/times.ts';
 import { stepCues } from '../src/sound/cues.ts';
@@ -54,5 +56,49 @@ describe('a secret goes off after the card that sets it off is seen', () => {
     expect(banner(spell.fx).start).toBe(CN_MS.shownIn);
     const attack = game([...theirs, 'A 10 3', ...revealed, 'V 3 DAMAGE 2']).at('Attack');
     expect(banner(attack.fx).start).toBe(0);
+  });
+});
+
+describe('a lock shuts once, on the crystal that stays locked', () => {
+  /** What the locks do over the third turn's start and the step played on from it. */
+  const locks = (g: ReturnType<typeof game>): string[] => {
+    const out: string[] = [];
+    const { i } = g.at('TurnStart', 2);
+    for (const tl of [g.s.chained(i), g.s.chained(i + 1)]) for (let t = 0; t < tl.duration; t += 5) {
+      const o = at(tl, STD_KEYS.mana('L'), t);
+      for (let i = 0; o && i < 10; i++) {
+        const { lock, owed } = rackAt(o, i);
+        const now = [lock && `lock ${lock}`, owed && `owed ${owed}`].filter(Boolean).map((s) => `${String(i)} ${String(s)}`);
+        for (const s of now) if (!out.includes(s)) out.push(s);
+      }
+    }
+    return out;
+  };
+  const turn = (total: number, before: string, after: readonly string[]): ReturnType<typeof game> => game([
+    'S MAIN_READY', `V L RESOURCES ${String(total)}`, before, 'T 2 O 30', 'S MAIN_READY',
+    'T 3 L 60', 'S MAIN_READY', `V L RESOURCES ${String(total + 1)}`, ...after, 'B', 'U 2 -', 'V L RESOURCES_USED 3',
+  ]);
+
+  it('a new crystal comes with the turn: the lock waits by the last of the old ones, then shuts on the new one', () => {
+    expect(locks(turn(7, 'V L OVERLOAD_OWED 1', ['V L RESOURCES_USED 1', 'V L OVERLOAD_OWED 0', 'V L OVERLOAD_LOCKED 1'])))
+      .toEqual(['6 owed waiting', '7 lock shutting', '7 lock shut']);
+  });
+
+  it('and the lock of the turn before opens once', () => {
+    expect(locks(turn(7, 'V L OVERLOAD_LOCKED 1', ['V L OVERLOAD_LOCKED 0']))).toEqual(['6 lock opening']);
+  });
+});
+
+describe('the end turn button turns green with the hand', () => {
+  it('as the mana runs out: the cards lose their outline at the same moment', () => {
+    const { tl } = game([
+      'E 11 L HAND 1 SPELL_1 SPELL COST=2', `E 12 L HAND 2 ${MINION}`, 'V 2 EXHAUSTED 1', 'S MAIN_READY', 'V L RESOURCES 2',
+      'B', 'V L RESOURCES_USED 2', 'E 11 L PLAY 0 SPELL_1 SPELL COST=2', 'P 11 -', 'E 11 L GRAVEYARD 0 SPELL_1 SPELL COST=2',
+    ]).at('Play');
+    const card = tl.tracks.find((t) => t.key === 'c12' && t.prop === 'used');
+    const button = tl.tracks.find((t) => t.key === STD_KEYS.endTurn && t.prop === 'rank');
+    expect(card).toMatchObject({ from: true, to: false });
+    expect(button).toMatchObject({ from: 0, to: 1, start: card?.start });
+    expect(at(tl, STD_KEYS.endTurn, (card?.start ?? 0) + 100)?.hurt).toBeCloseTo(0.9);
   });
 });

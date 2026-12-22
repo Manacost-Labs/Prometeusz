@@ -463,7 +463,7 @@ export function choreographConstructed(prev: SceneState, step: CnStep, next: Sce
   for (const p of ['gold', 'maxGold'] as const) if (prev[p] !== next[p]) b.add('', p, quiet ? 0 : at, 0, prev[p], next[p], 'step', 'stat');
 
   const least = Math.max(own, afterDraw, knocked, held);
-  objectChanges(b, step, strikesOf(step, next), least);
+  objectChanges(b, step, strikesOf(step, next));
   const settled = settle(b, least);
   // The arrow, from the card on the table (as it lands) or the hero who played it.
   const aim = impact === null ? null : aimOf(frame, prev, next, landed ?? aims ?? 0, impact);
