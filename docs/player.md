@@ -365,8 +365,9 @@ the position on the right is the step alone. The line is a button: it opens the 
 turn its tavern (tier) and combat (result, opponent, our health and armor on the leaderboard after it), the heroes out
 that turn; a pick goes to the segment's first step and closes the list. ↑/↓ walk it, Esc or a click outside closes it,
 focus returns to the line. The list is as wide as its rows ask, 460 to 760 px (a phone: the panel's width), and a longer
-row wraps, so nothing in it is cut; the app's embed keeps 460 px and one-line rows. In the narrow layout the line is short («Ход 4 · Бой»), ‹ › hide, and full screen takes the
-shortcuts button's place (when the page allows full screen; an iframe needs `allow="fullscreen"`).
+row wraps, so nothing in it is cut, in the app's embed too. In the narrow layout the line is short («Ход 4 · Бой»), ‹ ›
+hide, and full screen takes the shortcuts button's place (when the page allows full screen; an iframe needs
+`allow="fullscreen"`).
 
 Full screen (button or F) puts the player root alone on the screen; the panel stays under the board (an overlay would
 cover the hand and the gold at the table's bottom). While playing, a pointer still for 2.5 s over the board hides; with

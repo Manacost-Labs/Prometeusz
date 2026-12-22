@@ -366,8 +366,7 @@ export class Panel {
     const rightEdge = Math.max(8, Number.parseFloat(style?.paddingRight ?? '8') || 8);
     const where = this.where.getBoundingClientRect();
     const list = this.turns.element;
-    // The app's bar keeps the list it had; elsewhere it is as wide as its rows ask (mobile.css).
-    if (this.embed) list.style.width = `${Math.min(460, Math.max(200, panel.width - leftEdge - rightEdge))}px`;
+    // As wide as its rows ask (mobile.css).
     list.hidden = false;
     const width = list.offsetWidth;
     list.style.left = `${Math.max(leftEdge, Math.min(where.left - panel.left, panel.width - width - rightEdge))}px`;

@@ -167,14 +167,19 @@ for (const [game, query] of [['constructed', '?constructed'], ['constructed, Eng
   });
 }
 
-test('the app\'s embed keeps its list of turns: 460 px, one line a turn', async ({ page }) => {
-  await page.setViewportSize({ width: 1400, height: 900 });
-  await page.goto('/e2e/controls.html?constructed&embed');
-  await ready(page);
-  await page.locator('.hp-where').click();
-  expect((await page.locator('.hp-turns').boundingBox())?.width).toBe(460);
-  await expect(page.locator('.hp-turns__opponent').first()).toHaveCSS('white-space', 'nowrap');
-});
+for (const [game, query] of [['constructed', '?constructed'], ['constructed, English', '?constructed&en'], ['duos', '?duos']] as const) {
+  test(`${game}: the list of turns cuts nothing in the app's embed either`, async ({ page }) => {
+    for (const width of [360, 700, 1260]) {
+      await page.setViewportSize({ width, height: 800 });
+      await page.goto(`/e2e/controls.html${query}&embed`);
+      await ready(page);
+      const seen = await turnList(page);
+      expect(seen, String(width)).toMatchObject({ cut: [], inside: true, covered: [] });
+      expect(seen.width).toBeGreaterThanOrEqual(Math.min(460, width - 40));
+      expect(seen.width).toBeLessThanOrEqual(760);
+    }
+  });
+}
 
 const DESKTOP = /клавиш|наведите|клик|мыш|компьютер|shortcut|keyboard|click|point at|computer|mouse/i;
 
