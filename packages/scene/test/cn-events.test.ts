@@ -12,6 +12,7 @@ import { healOf, healSize } from '../src/fx/heal.ts';
 import type { FxEvent } from '../src/fx/track.ts';
 import type { StandardCards } from '../src/constructed/looks.ts';
 import { CARDS, game } from './cn-game.ts';
+import { packFile } from './pack-data.ts';
 
 const MINION = 'MINION_1 MINION ATK=2 HEALTH=5 COST=2';
 
@@ -178,11 +179,30 @@ describe('a card of ours out of the hand (row 11)', () => {
     expect(fx.find((e) => e.effect === 'summon')?.warp?.(CLIENT.spawn / 1000)).toBeCloseTo(0.983, 6);
   });
 
-  it('a weapon stays down and comes out of its glow at 0.8 s', () => {
+  it('a weapon stays as high as in the hand and comes out of its glow at 0.8 s', () => {
     const { tl, fx } = game(on('WEAPON_1 WEAPON ATK=3 DURABILITY=2')).at('Play');
     expect(fx.filter((e) => e.key === 'c10').map((e) => [e.effect, e.start])).toEqual([['std.weapon.summon', 800], ['std.hand.out.weapon', 0]]);
-    expect(sceneAt(tl, 400).objects.c10).toMatchObject({ kind: 'hand', lift: tl.prev.objects.c10?.lift });
-    expect(sceneAt(tl, 800).objects.c10).toMatchObject({ kind: 'weapon', alpha: 0 });
+    const hand = tl.prev.objects.c10, slot = tl.next.objects.c10;
+    for (const t of [100, 250, 799]) expect(sceneAt(tl, t).objects.c10, String(t)).toMatchObject({ kind: 'hand', y: hand?.y, lift: hand?.lift });
+    expect(sceneAt(tl, 250).objects.c10).toMatchObject({ x: slot?.x, z: slot?.z });
+    expect(sceneAt(tl, 800).objects.c10).toMatchObject({ kind: 'weapon', alpha: 0, y: slot?.y });
+  });
+
+  it('a new weapon is held over the old one, not inside it, until the old one goes', () => {
+    const weapon = 'WEAPON_1 WEAPON ATK=3 DURABILITY=2';
+    const { tl } = game([`E 9 L PLAY 0 ${weapon}`, `E 10 L HAND 1 ${weapon}`, 'S MAIN_READY', 'B', `E 10 L PLAY 0 ${weapon}`, 'P 10 -', `E 9 L GRAVEYARD 0 ${weapon}`]).at('Play');
+    const top = (t: number, key: string): number => ((o) => (o ? o.y + o.lift : NaN))(sceneAt(tl, t).objects[key]);
+    for (const t of [250, 500, 799]) expect(top(t, 'c10') - top(t, 'c9'), String(t)).toBeGreaterThan(2);
+    // The new one shows only once the old one has gone.
+    const seen = (key: string): number[] => Array.from({ length: 300 }, (_, i) => 800 + i * 10).filter((t) => (sceneAt(tl, t).objects[key]?.alpha ?? 0) > 0);
+    expect(seen('c10').filter((t) => seen('c9').includes(t))).toEqual([]);
+  });
+
+  const ops = (packFile('particles.json') as { effects: Record<string, { ops: { op: string; var?: string; t: number }[] }> } | null)?.effects;
+  it.runIf(ops)('the client moves a minion as it leaves the hand, and not a weapon', () => {
+    const moves = (key: string): number => (ops?.[key]?.ops ?? []).filter((o) => o.var === 'Actor' && o.op !== 'show').length;
+    expect([moves('std.hand.out'), moves('std.hand.out.location'), moves('std.hand.out.weapon')]).toEqual([1, 1, 0]);
+    expect(ops?.['std.hand.out.weapon']?.ops.find((o) => o.var === 'RootObject')?.t).toBe(CN_MS.handOut / 1000);
   });
 });
 

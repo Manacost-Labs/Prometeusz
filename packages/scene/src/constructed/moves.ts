@@ -99,8 +99,13 @@ const drops = (o: Obj): boolean => o.kind === 'minion' || o.kind === 'location';
 function handOut(b: Builder, key: string, from: Obj, to: Obj): number {
   const out = to.kind === 'hero' ? CN_MS.handOutHero : CN_MS.handOut;
   b.add(key, 'alpha', 0, 0, from.alpha, from.alpha, 'step', 'main');
-  for (const p of ['x', 'y', 'z', 'rot'] as const) b.add(key, p, 0, CN_MS.handRise, from[p], to[p], 'outQuad', 'main');
-  const lift = from.lift + (to.kind === 'weapon' ? 0 : HAND_LIFT * from.scale);
+  // A weapon's spell does not move it (`Card_Hand_Weapon_SummonOut`: no clip of the actor): it stays as high as it was in
+  // the hand until it is hidden. Brought down to its place, it lay inside the weapon still there.
+  const weapon = to.kind === 'weapon';
+  for (const p of ['x', 'z', 'rot'] as const) b.add(key, p, 0, CN_MS.handRise, from[p], to[p], 'outQuad', 'main');
+  if (weapon) b.add(key, 'y', out, 0, from.y, to.y, 'step', 'main');
+  else b.add(key, 'y', 0, CN_MS.handRise, from.y, to.y, 'outQuad', 'main');
+  const lift = from.lift + (weapon ? 0 : HAND_LIFT * from.scale);
   b.add(key, 'lift', 0, CN_MS.handRise, from.lift, lift, 'linear', 'main');
   b.add(key, 'lift', out, 0, lift, to.lift, 'step', 'main');
   b.add(key, 'scale', out, 0, from.scale, to.scale, 'step', 'main');
