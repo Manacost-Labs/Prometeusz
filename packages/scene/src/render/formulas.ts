@@ -25,19 +25,33 @@ export interface Built {
 }
 
 const read = new Set<string>();
+const culled = new Set<string>();
 
-/** Takes the shaders of `shaders.json` that have a formula; null (a pack without the file) leaves none. */
+interface ShaderEntry { formula?: unknown; drawn?: unknown; passes?: unknown }
+
+/** The pass the client draws culls back faces (`passes[drawn].cull`). */
+const cullOf = ({ passes, drawn }: ShaderEntry): boolean => {
+  const pass: unknown = Array.isArray(passes) ? passes[typeof drawn === 'number' ? drawn : 0] : null;
+  return typeof pass === 'object' && pass !== null && (pass as { cull?: unknown }).cull === 'Back';
+};
+
+/** Takes from `shaders.json` which shaders have a formula and which cull back faces; null (a pack without the file) leaves none. */
 export function readFormulas(doc: unknown): void {
   read.clear();
+  culled.clear();
   const shaders = typeof doc === 'object' && doc !== null ? (doc as { shaders?: unknown }).shaders : null;
   if (typeof shaders !== 'object' || shaders === null) return;
-  for (const [name, s] of Object.entries(shaders as Record<string, { formula?: unknown } | null>)) {
+  for (const [name, s] of Object.entries(shaders as Record<string, ShaderEntry | null>)) {
     if (typeof s?.formula === 'object' && s.formula !== null) read.add(name);
+    if (s && cullOf(s)) culled.add(name);
   }
 }
 
 /** The pack has the formula of the shader's program. */
 export const hasFormula = (shader: string): boolean => read.has(shader);
+
+/** The pack says the client draws only the front faces of the shader. */
+export const cullsBack = (shader: string): boolean => culled.has(shader);
 
 /** What `materials.ts` reads of a material for its families. */
 export interface MatReader {
