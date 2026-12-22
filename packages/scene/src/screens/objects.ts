@@ -13,7 +13,7 @@ import { DEITY_FLIP } from './timings.ts';
 import type { Placement } from './kit.ts';
 import {
   bannerAt, BANNER, CARD, CHOICE_BANNER_AT, CONFIRM_AT, DISCOVER, discoverAt, END_TURN_AT, HERO_ROW, heroOptionAt, HIDE_AT,
-  PLACE_ROOT, PREVIEW, pxWidth, SECRET_ZONE, SIGN_AT, unproject, VIDEO_H, VIDEO_W,
+  PLACE_ROOT, PREVIEW, pxWidth, SECRET_ZONE, SIGN_AT, trinketAt, unproject, VIDEO_H, VIDEO_W,
 } from './layout.ts';
 
 /** A blank object of the scene (`snapshot.ts`), passed in so its fields stay defined in one place. */
@@ -237,8 +237,9 @@ export function screenObjects(
     put({ ...blank(KEYS.confirm, 'screen', unproject(CONFIRM_AT.x, CONFIRM_AT.y, CONFIRM_AT.height), 1), used: choice.picked.length > 0 });
   } else if (choice) {
     choice.options.forEach((id, i) => {
-      const at = discoverAt(i, choice.options.length, visible);
-      put({ ...blank(KEYS.choice(frame.index, i), 'choice', at, choiceScale(at)), cardId: id, used: choice.picked.includes(id) });
+      const card = discoverAt(i, choice.options.length, visible);
+      const { at, share } = choice.kind === 'TRINKET' ? trinketAt(i, choice.options.length, visible) : { at: card, share: 1 };
+      put({ ...blank(KEYS.choice(frame.index, i), 'choice', at, choiceScale(card) * share), cardId: id, used: choice.picked.includes(id) });
     });
     put(blank(KEYS.choiceBanner(frame.index), 'screen', CHOICE_BANNER_AT, 1));
     put(blank(KEYS.choiceHide(frame.index), 'screen', unproject(HIDE_AT.x, HIDE_AT.y, HIDE_AT.height), 1));

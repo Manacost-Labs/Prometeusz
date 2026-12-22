@@ -52,8 +52,10 @@ function invariant(replay: CnReplay, name: string): number {
     sameScene(sceneAt(tl, tl.duration), steps.snapshot(i), `${name} step ${String(i)} ${tl.kind}`);
     expect(tl.duration, `${name} step ${String(i)}`).toBeGreaterThan(PAUSE);
     expect(Number.isFinite(tl.duration)).toBe(true);
-    // Nothing is carried on to the next step in Constructed.
-    expect(tl.carry).toEqual([]);
+    // Played right on, a step takes over what the one before left running, is as long and ends on the same snapshot.
+    const on = steps.chained(i);
+    expect(on.duration).toBe(tl.duration);
+    sameScene(sceneAt(on, on.duration), steps.snapshot(i), `${name} step ${String(i)} played on`);
     const last = sceneAt(tl, tl.duration - LAST_MS);
     for (const key of Object.keys(steps.snapshot(i).objects)) expect(last.objects[key], `${name} step ${String(i)} ${key}`).toBeDefined();
   }

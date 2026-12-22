@@ -5,6 +5,7 @@ import { HERO_STOP, MINION_STOP, OPPOSING_HERO, project } from '../src/layout.ts
 import type { Obj, SceneState } from '../src/model.ts';
 import { StepScenes } from '../src/scene.ts';
 import { snapshot } from '../src/snapshot.ts';
+import { PLAY_OUT } from '../src/moves.ts';
 import { CLIENT, endRoundLead, KIND_MS, PART, PAUSE, SPAWN_IN, SPAWN_IN_TURN, VIDEO } from '../src/timings.ts';
 import { fixtureReplay, games, synthetic } from './fixtures.ts';
 
@@ -402,7 +403,7 @@ describe('tavern steps', () => {
     const tl = find('Play');
     const kind = tl.tracks.find((t) => t.prop === 'kind');
     expect([kind?.from, kind?.to]).toEqual(['hand', 'minion']);
-    expect(kind?.start).toBe(PART.playFlight);
+    expect(kind?.start).toBe(PLAY_OUT.drop);
   });
 
   it('Refresh: old offers leave first, new ones land later from left to right', () => {

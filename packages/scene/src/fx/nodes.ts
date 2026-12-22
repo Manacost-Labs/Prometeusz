@@ -52,10 +52,14 @@ export interface NodeOp extends OpData {
 /** A curve of a clip on a material property of a node: `prop` with its component (x, r: 0). */
 export interface MaterialCurve { readonly t: number; readonly prop: string; readonly comp: number }
 
-/** `material._Color.r` -> `_Color`, 0; null for a float that is not a material's. */
+/**
+ * `material._Color.r` -> `_Color`, 0; null for a float that is not a material's. The pack names a curve both ways: without
+ * the prefix only a component of a colour or vector and the scroll are read here (the other floats are `CLIP_FLOATS`).
+ */
 export function materialCurve(attr: string | undefined): { prop: string; comp: number } | null {
-  const m = attr ? /^material\.(\w+)(?:\.([xyzwrgba]))?$/.exec(attr) : null;
-  return m ? { prop: m[1] as string, comp: m[2] ? 'xyzwrgba'.indexOf(m[2]) % 4 : 0 } : null;
+  const m = attr ? /^(?:material\.(\w+)(?:\.([xyzwrgba]))?|(_\w+)\.([xyzwrgba])|(_UScroll))$/.exec(attr) : null;
+  const comp = m?.[2] ?? m?.[4];
+  return m ? { prop: (m[1] ?? m[3] ?? m[5]) as string, comp: comp ? 'xyzwrgba'.indexOf(comp) % 4 : 0 } : null;
 }
 
 export interface NodeEffectData extends EffectData {
@@ -80,6 +84,7 @@ export function easeOf(index: number | undefined, x: number): number {
     case 16: return t >= 1 ? 1 : 1 - 2 ** (-10 * t);
     case 26: return t * t * (2.70158 * t - 1.70158);
     case 27: { const u = t - 1; return u * u * (2.70158 * u + 1.70158) + 1; }
+    case 30: return t === 0 || t === 1 ? t : 2 ** (-10 * t) * Math.sin(((t - 0.075) * 2 * Math.PI) / 0.3) + 1;
     default: return t;
   }
 }
