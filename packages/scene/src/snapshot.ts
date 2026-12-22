@@ -1,7 +1,7 @@
 import type { BgCard, BgFrame, BgHeroSlot, BgSigil, BgStep, DuosSide } from '@hearthpulse/hpr';
 import {
-  BUTTONS, FRIENDLY_HERO, FRIENDLY_HERO_POWER, FRIENDLY_PLAY, HAND, LEADERBOARD, OPPOSING_HERO, OPPOSING_HERO_POWER,
-  OPPOSING_PLAY, QUEST_REWARD, TRINKET_ZONES, handPlace, leaderPlace, slotPosition, type Vec3, type Zone,
+  BUTTONS, FRIENDLY_HERO, FRIENDLY_PLAY, HAND, LEADERBOARD, OPPOSING_HERO,
+  OPPOSING_PLAY, extraZones, handPlace, leaderPlace, powerZone, slotPosition, type Vec3, type Zone,
 } from './layout.ts';
 import type { Obj, ObjKind, SceneState, Tone } from './model.ts';
 import { screenObjects, screenProbes } from './screens/objects.ts';
@@ -285,11 +285,9 @@ export function snapshot(frame: BgFrame, ctx: FrameContext): SceneState {
       else if (c.side === 'O' && combat) put({ ...cardObj(c, 'hero', OPPOSING_HERO.center, OPPOSING_HERO.scale, cards), tier: 0 });
     } else if (c.type === 'HERO_POWER') {
       if (c.side !== 'L' && !(c.side === 'O' && combat)) continue;
-      const zone = c.side === 'L' ? FRIENDLY_HERO_POWER : OPPOSING_HERO_POWER;
       const group = powers[c.side];
-      const [x, y, z] = zone.center;
-      const at: Vec3 = group.length === 1 ? zone.center : [x - 0.32 + group.indexOf(c) * 1.15, y + 0.6, z];
-      put({ ...cardObj(c, 'heroPower', at, group.length === 1 ? zone.scale : 0.67, cards),
+      const zone = powerZone(c.side, group.indexOf(c));
+      put({ ...cardObj(c, 'heroPower', zone.center, zone.scale, cards),
         used: c.side === 'L' && ctx.heroPowerUsed && (group.length === 1 || !ctx.usedPowers || ctx.usedPowers.includes(c.id)) });
     }
   }
@@ -323,23 +321,19 @@ export function snapshot(frame: BgFrame, ctx: FrameContext): SceneState {
   ).sort((a, b) => a.position - b.position || a.id - b.id);
   const trinkets = extras.filter((c) => c.type === 'BATTLEGROUND_TRINKET');
   const others = extras.filter((c) => c.type !== 'BATTLEGROUND_TRINKET');
-  [...trinkets, ...others].forEach((c, i) => {
-    const z: Zone = (i < trinkets.length ? TRINKET_ZONES[Math.min(i, TRINKET_ZONES.length - 1)] : undefined) ?? QUEST_REWARD;
-    if (extras.length > 2 || (extras.length === 2 && others.length > 0)) {
-      const [x, y, z0] = QUEST_REWARD.center;
-      put(cardObj(c, 'trinket', [x + 0.38 - (i % 2) * 0.98, y + 0.4, z0 - 0.48 + Math.floor(i / 2) * 0.98], 0.68, cards));
-    } else put(cardObj(c, 'trinket', z.center, z.scale, cards));
-  });
+  const beside = (side: 'L' | 'O', first: readonly BgCard[], rest: readonly BgCard[]): void => {
+    const zones = extraZones(side, first.length, rest.length);
+    [...first, ...rest].forEach((c, i) => {
+      const z = zones[i] as Zone;
+      put(cardObj(c, 'trinket', z.center, z.scale, cards));
+    });
+  };
+  beside('L', trinkets, others);
 
   // Some opponents have a reward or trinket instead of a power. Only show public combat entities.
   if (combat) {
-    const rewards = inPlay('O').filter(c => c.type === 'BATTLEGROUND_TRINKET' || c.type === 'BATTLEGROUND_QUEST_REWARD');
-    rewards.forEach((c, i) => {
-      const [x, , z] = OPPOSING_HERO.center;
-      const dx = powers.O.length ? -1 : 1;
-      const at: Vec3 = [x + dx * (1.72 + 0.95 * (i % 2)), 1.3, z - 0.6 + Math.floor(i / 2)];
-      put(cardObj(c, 'trinket', at, 0.74, cards));
-    });
+    const theirs = inPlay('O');
+    beside('O', theirs.filter((c) => c.type === 'BATTLEGROUND_TRINKET'), theirs.filter((c) => c.type === 'BATTLEGROUND_QUEST_REWARD'));
   }
 
   // Our hand: in every phase, as in the game.
