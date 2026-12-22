@@ -332,6 +332,14 @@ def test_playable_heroes_and_their_skins_carry_their_starting_armor():
     assert "armor" not in built["BG_MINION"] and "battlegroundsHero" not in built["BG_HERO_A_SKIN_1"]
 
 
+def test_the_dragon_of_a_battlegrounds_minion_is_its_elite_flag():
+    """docs/fidelity.md 5: a Battlegrounds minion has no rarity; its ELITE tag is what says "legendary"."""
+    minion = {"id": "BG_X", "dbfId": 1, "name": "X", "set": "BATTLEGROUNDS", "type": "MINION"}
+    built = cards.build_cards([{**minion, "elite": True}, {**minion, "id": "BG_Y", "dbfId": 2}], [])
+    assert built["BG_X"]["elite"] is True and built["BG_X"]["rarity"] is None
+    assert "elite" not in built["BG_Y"]
+
+
 def test_a_playable_hero_with_armor_in_no_source_gets_none_and_fails_verify():
     """Review P2h m1: a new hero before HearthstoneJSON has its armor, its client tag not found. It used to get a
     silent 0; now cards.json has no armor for it or its skin, and verify names both."""

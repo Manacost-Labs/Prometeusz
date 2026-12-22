@@ -178,7 +178,10 @@ serve the dot folders.
   starting with `BG`, `BGS_`, `TB_Bacon`; `golden`/`normal` pair cards through `battlegroundsPremiumDbfId`; `parent`
   is a hero skin's hero (`battlegroundsSkinParentId`; null otherwise; a pack built before P2f has no field);
   `rarity` is HearthstoneJSON's (`FREE`, `COMMON`, `RARE`, `EPIC`, `LEGENDARY` or null; P2g: a hero skin's frame
-  follows it, `scene/portraits.json` `frame`; a pack built before P2g has no field). P2h, on hero cards only:
+  follows it, `scene/portraits.json` `frame`; a pack built before P2g has no field); `elite` (true, else no field) is
+  the ELITE tag: the dragon round the frame. A Battlegrounds minion has no `rarity`, in the client's `CARD_TAG` table
+  neither (2732 of 2788), so `elite` is the only sign of a legendary one: 450 minions, 9 spells and 61 heroes, the same
+  in HearthstoneJSON and in the client. P2h, on hero cards only:
   `battlegroundsHero` (true) marks a playable hero (HearthstoneJSON's field); `armor` is the starting armor of a
   playable hero and of each skin of one, which the hero choice shows on the shield (video 0:02) and the replay does
   not carry: the card's own HearthstoneJSON `armor`, else its ARMOR tag (292) in the client's `CARD_TAG` table
@@ -1318,6 +1321,8 @@ just the effect). Sizes are the new textures and meshes, before compression.
 | A hero's marks: 8 taunt, 11 stealth, 15 spell damage, 32 windfury, 47 elusive | `spells`: `std.hero.taunt`, `std.hero.stealth`, `std.hero.windfury`, `std.hero.elusive`; `effects`: `std.hero.taunt`, `std.hero.spellpower` | |
 | A weapon's marks: 13 immune, 34 deathrattle, 76 poisonous, 116 lifesteal, 160 spellburst | `spells`: `std.weapon.immune`, `std.weapon.deathrattle`, `std.weapon.poisonous`, `std.weapon.lifesteal`, `std.weapon.spellburst`; `effects`: the last three | |
 | A locked secret (228) | `spells` and `effects` `std.secret.locked`; variants `hunter`, `paladin`, `rogue`, the default is the Mage's | |
+
+| Legendary minions and spells of Battlegrounds (5, 115) | `cards.json` `elite` | 0.01 |
 
 What stands while the tag holds and what only flashes is in the FSMs: the bolt of `trigger` and `avenge`, `RallyModel`,
 the weapon's badges, the gems, `aura`, `titan`, `dark.gift`, `rush`'s motes and the magnetic lightning stand; `charge`,

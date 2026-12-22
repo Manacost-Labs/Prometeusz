@@ -146,6 +146,8 @@ def build_cards(english: list[dict], russian: list[dict],
             result[card["id"]]["armor"] = armor[card["dbfId"]]
         if card.get("battlegroundsHero"):
             result[card["id"]]["battlegroundsHero"] = True
+        if card.get("elite"):  # the dragon round the frame: Battlegrounds minions have no rarity, in the client too
+            result[card["id"]]["elite"] = True
     return result
 
 
