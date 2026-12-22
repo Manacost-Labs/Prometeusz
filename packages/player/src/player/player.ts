@@ -556,6 +556,8 @@ class Player {
 
   private fail(error: ErrorKind, pack?: PackFailure): void {
     clearTimeout(this.loadingTimer);
+    // Try again opens on the step that was on screen: a phone may take the context of a page in the background.
+    if (this.playback) this.config.startStep = this.playback.state.step;
     this.teardownScene();
     this.setState('error', error);
     this.cover.replaceChildren();
@@ -828,6 +830,7 @@ class Player {
 
     this.applyMarks();
     this.follow.update(state.step, state.animating);
+    this.preview?.setShown(state.shown);
     if (this.cardPointer) this.tellCard(this.cardPointer);
     const chosen = this.config.shell?.quality?.() ?? 'auto';
     this.fpsMonitor?.setActive(state.playing && state.animating && !this.reduced && !this.scene?.lowQuality

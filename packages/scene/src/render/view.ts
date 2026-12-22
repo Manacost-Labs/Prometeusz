@@ -14,6 +14,7 @@ import { KEYS } from '../screens/objects.ts';
 import { boardAmbient, economical, TableLight } from './lighting.ts';
 import { drawPartners, drawStepMarks } from './marks-draw.ts';
 import { actorFx, makeMaterial, resetLighting, shared, type SceneMaterial } from './materials.ts';
+import { Behind } from './behind.ts';
 import { Edges } from './edges.ts';
 import { probedRenderer } from '../webgl.ts';
 import { applyAnisotropyQuality, detectRenderer, fineCanvas, isLowQuality, isSoftwareRenderer, renderRatio, setAnisotropy, type RenderQuality } from './quality.ts';
@@ -298,6 +299,8 @@ export class SceneView {
   private readonly crossfade = new Crossfade();
   /** The edges of a canvas without MSAA, null with it and on a compact GPU. */
   private readonly edges: Edges | null;
+  private readonly behind = new Behind();
+  private readonly hidden: THREE.Object3D[] = [];
   /** The board of the frame drawn last ('' before the first). */
   private drawnBoard = '';
   private viewport: Viewport = { x: 0, y: 0, w: 1, h: 1 };
@@ -544,6 +547,7 @@ export class SceneView {
     await this.renderer.compileAsync(this.scene, this.camera);
     if (!this.low) this.crossfade.warm(this.renderer, off);
     if (!this.low) this.edges?.warm(this.renderer);
+    this.behind.warm(this.renderer, off);
     drawOff();
     off.dispose();
     this.probes.visible = false;
@@ -598,15 +602,18 @@ export class SceneView {
     this.viewport = fit(this.size.x, this.size.y, visible);
     if (!this.low) this.crossfade.size(this.viewport.w / r, this.viewport.h / r, this.viewport);
     if (!this.low) this.edges?.size(this.viewport, this.size.x, this.size.y);
+    this.behind.size(this.viewport, this.size.x, this.size.y);
   }
 
   /**
    * Draws the scene state; `time` (s) runs the idle effects; step marks at `marksAlpha` (0 = hidden); `fade`: the
    * opacity of the table before a turn over this frame (`crossfadeAlpha`, 0 outside a playing turn); `over`: an object
    * drawn over the state that is not part of it (the hero card under the cursor); `turning`: a playing step turns the
-   * table later (this frame is kept for it).
+   * table later (this frame is kept for it); `still`: nothing but the idle effects moved since the frame before, so the
+   * picture of the table behind an end screen serves again.
    */
-  draw(state: SceneState, time: number, marks: readonly Mark[], marksAlpha: number, fade = 0, over: Obj | null = null, turning = false): void {
+  draw(state: SceneState, time: number, marks: readonly Mark[], marksAlpha: number, fade = 0, over: Obj | null = null, turning = false,
+    still = false): void {
     shared.time.value = time;
     shared.simple.value = this.low ? 1 : 0;
     if (state.board !== this.drawnBoard) {
@@ -669,7 +676,18 @@ export class SceneView {
     renderer.setViewport(vp.x / pr, vp.y / pr, vp.w / pr, vp.h / pr);
     renderer.setScissor(vp.x / pr, vp.y / pr, vp.w / pr, vp.h / pr);
     renderer.setScissorTest(true);
-    renderer.render(this.scene, this.camera);
+    const drawMarks = (): void => {
+      if (this.marks.draw(marks, marksAlpha, state, vp, this.ctx.partnerWord)) renderer.render(this.marks.scene, this.marks.camera);
+    };
+    let behind = 0;
+    for (const a of this.actors.values()) behind = Math.max(behind, a.behind);
+    if (behind > 0.001) {
+      // The marks belong to the table: they go out of focus with it.
+      this.drawEnd(behind, still, over && !(over.key in state.objects) ? this.actors.get(over.key) : undefined, drawMarks);
+    } else {
+      this.behind.release();
+      renderer.render(this.scene, this.camera);
+    }
     if (!this.low) {
       if (turning) this.crossfade.keep(renderer);
       else this.crossfade.kept = false;
@@ -679,8 +697,43 @@ export class SceneView {
       this.crossfade.kept = false;
     }
     renderer.setViewport(vp.x / pr, vp.y / pr, vp.w / pr, vp.h / pr);
-    if (this.marks.draw(marks, marksAlpha, state, vp, this.ctx.partnerWord)) renderer.render(this.marks.scene, this.marks.camera);
+    if (behind <= 0.001) drawMarks();
     renderer.setScissorTest(false);
+  }
+
+  /**
+   * An end screen: the table behind it, drawn and blurred once and shown again while it stands still, then the screen's own
+   * parts (and the card under the cursor), sharp.
+   */
+  private drawEnd(amount: number, still: boolean, card: Actor | undefined, drawMarks: () => void): void {
+    const { renderer, hidden } = this;
+    const vp = this.viewport;
+    const pr = renderer.getPixelRatio();
+    const inFrame = (): void => {
+      renderer.setViewport(vp.x / pr, vp.y / pr, vp.w / pr, vp.h / pr);
+      renderer.setScissor(vp.x / pr, vp.y / pr, vp.w / pr, vp.h / pr);
+    };
+    const sharp = new Set<THREE.Object3D>();
+    for (const a of this.actors.values()) if (a.over || a === card) sharp.add(a.root);
+    const only = (want: (ob: THREE.Object3D) => boolean): void => {
+      for (const ob of this.root.children) {
+        if (!ob.visible || want(ob)) continue;
+        ob.visible = false;
+        hidden.push(ob);
+      }
+      renderer.render(this.scene, this.camera);
+      for (const ob of hidden) ob.visible = true;
+      hidden.length = 0;
+    };
+    if (!still || !this.behind.ready) {
+      only((ob) => !sharp.has(ob));
+      drawMarks();
+      this.behind.take(renderer, amount, !this.low);
+    }
+    this.behind.apply(renderer, amount);
+    inFrame();
+    renderer.clearDepth();
+    only((ob) => sharp.has(ob));
   }
 
   /** The actor of `o` as it stands now, made (or remade for another kind) when needed. */
@@ -756,6 +809,7 @@ export class SceneView {
     this.marks.dispose();
     this.crossfade.dispose();
     this.edges?.dispose();
+    this.behind.dispose();
     freeRenderer(this.renderer, loseContext);
   }
 }

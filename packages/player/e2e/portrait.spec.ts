@@ -59,7 +59,9 @@ test.describe('a phone held upright', () => {
     await expect.poll(async () => Number(await page.locator('.hp-player').getAttribute('data-step')), { timeout: 30_000 }).toBeGreaterThan(5);
   });
 
-  test('the pointer finds a card where it is drawn', async ({ page }) => {
+  test('the pointer finds a card where it is drawn', async ({ page, browserName }) => {
+    // On a bare page too: with `isMobile` and `hasTouch` its mouse sends `mousemove` and no `pointermove`.
+    test.fail(browserName === 'firefox', 'Playwright\'s Firefox sends no pointer events of a mouse to a phone');
     // Step 32: a Discover of three cards; their middles in the 16:9 frame (packages/scene/src/screens/layout.ts).
     await open(page, `src=${bg}&lang=ru&step=32`);
     const c = await canvasOf(page);

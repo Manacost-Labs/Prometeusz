@@ -105,6 +105,12 @@ export class Digits {
     });
   }
 
+  /** An `UberText`'s em as the height of the atlas's line, what `layout` takes: `info size` pixels are one em. */
+  line(em: number): number {
+    const { size = 0, lineHeight } = this.font;
+    return size > 0 ? (em * lineHeight) / size : em;
+  }
+
   /**
    * The same quads with an `UberText`'s size (docs/assets.md "Text pictures"): one em of the font (`info size` pixels)
    * is `em` units, and with `fit` (`m_ResizeToFit`) a number whose advance is wider than `box` shrinks to it.

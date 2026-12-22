@@ -1596,6 +1596,17 @@ describe('the screens\' actors', () => {
     expect(visibleMeshes(a)).toEqual(['combat']);
   });
 
+  it('the end screen: its pieces are drawn over the table, which the grey object takes out of focus by its fade', () => {
+    const place = { first: { pieces: {} } } as unknown as ScreenKit['place'];
+    const grey = new ScreenActor(actorContext({ place, corners: [] } as unknown as ScreenKit));
+    grey.apply(obj(KEYS.grey, { alpha: 0.4 }));
+    expect([grey.over, grey.behind]).toEqual([false, 0.4]);
+    // A pack without the end screens: nothing would stand before the table, so it stays as it is.
+    const none = new ScreenActor(actorContext(null));
+    none.apply(obj(KEYS.grey));
+    expect(none.behind).toBe(0);
+  });
+
   it('without the screens\' actors: no darkening, the offered hero as its card render', () => {
     const dim = new ScreenActor(actorContext(null));
     dim.apply(obj(KEYS.dim));

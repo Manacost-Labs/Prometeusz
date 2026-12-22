@@ -450,6 +450,45 @@ describe('step marks (review m10)', () => {
   });
 });
 
+describe('the damage plate of the step marks', () => {
+  const minion = all('minion')[0] as Obj;
+  const state = { ...steps.snapshot(0), objects: { A: { ...minion, key: 'A' } } };
+  /** The text, its font size, the plate's left and right edges and its middle, for damage `value` in a frame. */
+  function plate(value: number, frame: { w: number; h: number }) {
+    const { g, calls } = recorder();
+    // As wide as digits are: 0.6 of the font's size each.
+    const size = (): number => Number(/(\d+)px/.exec(g.font)?.[1]);
+    Object.assign(g, { measureText: (s: string) => ({ width: s.length * 0.6 * size() }) });
+    drawStepMarks(g, [{ kind: 'damage', key: 'A', value }], 1, state, frame, path);
+    const arcs = calls.filter(([n]) => n === 'arc').map(([, a]) => a as number[]);
+    const [text, , y] = calls.find(([n]) => n === 'fillText')?.[1] as [string, number, number];
+    const [first = [], second = []] = arcs;
+    return { text, size: size(), y, left: (first[0] ?? NaN) - (first[2] ?? NaN), right: (second[0] ?? NaN) + (second[2] ?? NaN), r: first[2] ?? NaN };
+  }
+
+  it('is sized by the card: a phone\'s table (849 px of canvas high) reads as a computer\'s', () => {
+    for (const frame of [FRAME, { w: 1509, h: 849 }, { w: 3840, h: 2160 }]) {
+      const [l, t, r, b] = outline(state.objects.A, frame.w, frame.h);
+      const seen = plate(30, frame);
+      expect(seen.text).toBe('−30');
+      expect(seen.size / (r - l)).toBeGreaterThan(0.35);
+      // Over the portrait: under the icon at the card's top, clear of the stats in its lowest third.
+      expect(seen.y - seen.r).toBeGreaterThan(t + (b - t) * 0.1);
+      expect(seen.y + seen.r).toBeLessThan(b - (b - t) * 0.3);
+    }
+  });
+
+  it('narrows a long number to the card', () => {
+    const [l, , r] = outline(state.objects.A, FRAME.w, FRAME.h);
+    for (const value of [2, 200, 2970, 12345]) {
+      const seen = plate(value, FRAME);
+      expect(seen.right - seen.left).toBeLessThanOrEqual((r - l) * 1.08);
+      expect((seen.left + seen.right) / 2).toBeCloseTo((l + r) / 2, 5);
+    }
+    expect(plate(2970, FRAME).size).toBeLessThan(plate(30, FRAME).size);
+  });
+});
+
 describe('the P2d actors: leaderboard tile, tavern spell token, tier badge, trinket', () => {
   const def = (shader: string): MatDef => ({ ...BANNER, shader, name: shader });
   const part = (name: string, mats: MatDef[], portrait: number | null = null): Part => ({
@@ -650,7 +689,7 @@ describe('the hero on the table: its armor shield and attack gem, the health gem
   });
 
   it('the hero needs its frames, shield and attack gem among its templates', () => {
-    expect(templatesOf(all('hero')[0] as Obj)).toEqual(['hero', 'hero:epic', 'hero:legendary', 'armor', 'heroAttack']);
+    expect(templatesOf(all('hero')[0] as Obj)).toEqual(['hero', 'hero:epic', 'hero:legendary', 'armor', 'armorFx', 'heroAttack']);
   });
 });
 

@@ -76,8 +76,8 @@ export const PLACE_PIECES: Readonly<Record<Placement, readonly string[]>> = {
 };
 
 /**
- * Where the darkening lies: under the hero choice (its lowest part, the banner, is at 2.27) and over the table with its
- * hand (2.9), under the end screen (8.2).
+ * Where the darkening lies: under the hero choice (its lowest part, the banner, is at 2.27). Behind the end screen
+ * (`grey`) nothing is drawn there: the table itself goes out of focus (`render/behind.ts`).
  */
 const DIM_AT: Vec3 = [-7.8, 2.0, -5];
 const GREY_AT: Vec3 = [-7.8, 3.5, -5];

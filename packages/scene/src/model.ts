@@ -122,6 +122,30 @@ export interface Obj {
    * sheath and a location's doors the same way, by their own clips.
    */
   sheath: number;
+  /** A legendary minion's dragon round its frame (`Actor.m_eliteObject`, `Unique_Ally_Dragon`): the card data's `elite`. */
+  elite: boolean;
+  /** Constructed: the crack of a minion whose Spellburst or Frenzy waits (`Card_Play_Ally_Spellburst`, `_Frenzy`). */
+  spellburst: boolean;
+  frenzy: boolean;
+  /**
+   * How far a change of the object's look has played, 0..1 in a straight line over its `DETAIL_MS` row (render/details.ts);
+   * 1 at rest. Which change it is the look itself says: with `taunt` the shield comes, without it it breaks. Hero power:
+   * the flip of `used`.
+   */
+  usedTurn: number;
+  tauntTurn: number;
+  /** The shield's birth, or without a shield its death; the pop of a combat (`shield` between 0 and 1) is not this. */
+  shieldTurn: number;
+  stealthTurn: number;
+  rebornTurn: number;
+  silenceTurn: number;
+  dormantTurn: number;
+  /** Spellburst's and Frenzy's end: the crack stays until it. */
+  burstTurn: number;
+  /** A hero's armor: the shield folds together as it comes, shakes and splits as the last of it goes (`armor` 0). */
+  armorTurn: number;
+  /** The glow of a battlecry under its minion (`Card_Play_Ally_BattleCry`), 0..1. */
+  battlecry: number;
   /** Damage splat opacity and its number. */
   splat: number;
   splatValue: number;
@@ -168,22 +192,35 @@ export interface SceneState {
   objects: Record<string, Obj>;
 }
 
+/** The changes of a look at rest, and none of the looks that are off by default: what every new object starts with. */
+export const DETAILS_AT_REST = {
+  elite: false, spellburst: false, frenzy: false, usedTurn: 1, tauntTurn: 1, shieldTurn: 1, stealthTurn: 1, rebornTurn: 1,
+  silenceTurn: 1, dormantTurn: 1, burstTurn: 1, armorTurn: 1, battlecry: 0,
+} as const satisfies Partial<Obj>;
+
+/** The changes of a look (`DETAIL_MS`), 0..1. */
+type TurnProp =
+  | 'usedTurn' | 'tauntTurn' | 'shieldTurn' | 'stealthTurn' | 'rebornTurn' | 'silenceTurn' | 'dormantTurn' | 'burstTurn' | 'armorTurn';
+
 /** The fields of `Obj` a track may change. */
 export type NumProp =
   | 'x' | 'y' | 'z' | 'scale' | 'rot' | 'tilt' | 'roll' | 'alpha' | 'lift' | 'pop' | 'flash' | 'dissolve' | 'shield'
-  | 'splat' | 'summon' | 'hurt' | 'outline' | 'sheath';
+  | 'splat' | 'summon' | 'hurt' | 'outline' | 'sheath' | TurnProp | 'battlecry';
 export type StepProp =
   | 'kind' | 'attack' | 'health' | 'armor' | 'attackTone' | 'healthTone' | 'golden' | 'premium' | 'taunt' | 'reborn'
   | 'poisonous' | 'venomous' | 'windfury' | 'stealth' | 'frozen' | 'deathrattle' | 'used' | 'splatValue' | 'tier'
-  | 'cardId' | 'opponent' | 'rank' | 'ours' | 'fighting' | 'maxHealth' | 'immune' | 'silenced' | 'dormant' | 'lifesteal' | 'elusive' | 'enraged' | 'asleep';
+  | 'cardId' | 'opponent' | 'rank' | 'ours' | 'fighting' | 'maxHealth' | 'immune' | 'silenced' | 'dormant' | 'lifesteal' | 'elusive' | 'enraged' | 'asleep'
+  | 'elite' | 'spellburst' | 'frenzy';
 export type GlobalProp = 'board' | 'gold' | 'maxGold' | 'tier' | 'place' | 'phase' | 'glow' | 'crater';
 
 export const NUM_PROPS: readonly NumProp[] = [
   'x', 'y', 'z', 'scale', 'rot', 'tilt', 'roll', 'alpha', 'lift', 'pop', 'flash', 'dissolve', 'shield', 'splat',
-  'summon', 'hurt', 'outline', 'sheath',
+  'summon', 'hurt', 'outline', 'sheath', 'usedTurn', 'tauntTurn', 'shieldTurn', 'stealthTurn', 'rebornTurn', 'silenceTurn',
+  'dormantTurn', 'burstTurn', 'armorTurn', 'battlecry',
 ];
 export const STEP_PROPS: readonly StepProp[] = [
   'kind', 'attack', 'health', 'armor', 'attackTone', 'healthTone', 'golden', 'premium', 'taunt', 'reborn', 'poisonous',
   'venomous', 'windfury', 'stealth', 'frozen', 'deathrattle', 'used', 'splatValue', 'tier', 'cardId', 'opponent',
   'rank', 'ours', 'fighting', 'maxHealth', 'immune', 'silenced', 'dormant', 'lifesteal', 'elusive', 'enraged', 'asleep',
+  'elite', 'spellburst', 'frenzy',
 ];

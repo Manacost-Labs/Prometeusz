@@ -1,5 +1,6 @@
 import type { Lang, Texts } from '../i18n/index.ts';
 import { icon, mdiArrowLeft, mdiFileUploadOutline, mdiFolderOpenOutline } from '../ui/icons.ts';
+import { isTouch } from '../ui/pointer.ts';
 
 // The start of app.html opened on its own (a browser tab, no replay in its address): open a replay from a file (drop
 // it on the window or pick it) or by a link of the site, in the viewer's language. Over a replay already open (the
@@ -175,7 +176,7 @@ export class StartScreen {
     });
     this.backText.textContent = t.t('Player.Start.Back');
     this.title.textContent = t.t('Player.Start.Title');
-    this.dropText.textContent = t.t('Player.Start.Drop');
+    this.dropText.textContent = t.t(isTouch(this.doc) ? 'Player.Start.DropTouch' : 'Player.Start.Drop');
     this.pickText.textContent = t.t('Player.Action.PickFile');
     this.where.textContent = t.t('Player.Start.Where');
     this.or.textContent = t.t('Player.Start.Or');

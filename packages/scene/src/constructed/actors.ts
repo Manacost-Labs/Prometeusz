@@ -1618,8 +1618,8 @@ class StdScreenActor extends Actor {
   }
 
   /** The table goes dark behind this screen, as behind the Battlegrounds one; it comes and goes with the screen. */
-  private darken(grey: boolean): void {
-    const veil = new Veil(grey);
+  private darken(): void {
+    const veil = new Veil();
     veil.mesh.matrixAutoUpdate = false;
     this.root.add(veil.mesh);
     this.owned.push(veil);
@@ -1659,7 +1659,7 @@ class StdScreenActor extends Actor {
       this.word(t?.anchors.Middle, () => 'turn.yours.middle', 2);
       this.word(t?.anchors.Top, () => 'turn.yours.top', 3);
     } else if (k === STD_KEYS.banner) {
-      this.darken(false);
+      this.darken();
       const t = this.screenParts('std:banner');
       this.word(t?.anchors.Title, () => 'mulligan.title');
       this.word(t?.anchors.Caption, () => 'mulligan.subtitle');
@@ -1671,7 +1671,7 @@ class StdScreenActor extends Actor {
       this.word(t?.anchors.PowersUberText, (x) => `fatigue.text.${String(Math.min(Math.max(x.tier, 1), 30))}`);
     } else if (k === STD_KEYS.end || k.startsWith(`${STD_KEYS.end}:`)) {
       const won = o.look === 'victory';
-      this.darken(true);
+      this.over = true;
       const t = this.screenParts(won ? 'std:victory' : 'std:defeat');
       const bone = t?.anchors.HeroBone;
       // Our hero in the frame: the hero card without its gems and shadow.
@@ -1694,6 +1694,7 @@ class StdScreenActor extends Actor {
       for (const m of this.portraits) setMainTexture(m, art);
     }
     this.effect?.set(o.alpha);
+    if (this.over) this.behind = o.alpha;
     if (this.veil) {
       // It lies at its own height over the table, wherever the screen stands and however it pops up.
       const [x, y, z] = STD.veil;
