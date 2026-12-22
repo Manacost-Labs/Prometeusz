@@ -170,7 +170,8 @@ describe('the objects over a step', () => {
       const tl = s.timeline(i);
       const end = sceneAt(tl, tl.duration).objects;
       for (const key of [mana, STD_KEYS.mana('O'), STD_KEYS.endTurn, 'cn:deck:L', 'cn:deck:O', 'c22']) expect(end[key], `${String(i)} ${key}`).toEqual(s.snapshot(i).objects[key]);
-      for (const t of tl.tracks) expect(t.start + t.dur, `${String(i)} ${t.key}.${t.prop}`).toBeLessThanOrEqual(tl.duration);
+      // A change of a minion's look (`looks.ts`) goes on in the step after.
+      for (const t of tl.tracks) if (t.lane !== 'look') expect(t.start + t.dur, `${String(i)} ${t.key}.${t.prop}`).toBeLessThanOrEqual(tl.duration);
       // The same step played on from the one before, which may leave its crystals on their way.
       const on = s.chained(i);
       expect(sceneAt(on, on.duration).objects[mana], `${String(i)} on`).toEqual(s.snapshot(i).objects[mana]);

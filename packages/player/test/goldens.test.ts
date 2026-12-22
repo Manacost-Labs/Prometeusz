@@ -48,7 +48,8 @@ describe('the scenes of the goldens', () => {
   it.each(SCENES.map(s => [s.name, s] as const))('%s shows the step it means', (_, scene) => {
     const replay = parsed(replayText(scene));
     expect(replay.steps[scene.step]?.frame.kind).toBe(scene.kind);
-    if (scene.t !== undefined) expect(scene.step).toBeGreaterThan(0);
+    // Only a Constructed game plays its first step.
+    if (scene.t !== undefined && replay.kind !== 'constructed') expect(scene.step).toBeGreaterThan(0);
   });
 
   it('end on every place', () => {

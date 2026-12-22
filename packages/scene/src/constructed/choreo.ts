@@ -13,7 +13,10 @@ import { aimOf, aimTarget } from './aim.ts';
 import { newCrystals } from './crystals.ts';
 import { fatigueChange, fatigueLoss, fatigueStrikes, type Fatigue } from './fatigue.ts';
 import { MANA_BIRTH } from '../fx/constructed.ts';
-import { draws, enter, equip, leave, play } from './moves.ts';
+import { battlecry, lookTurns } from '../looks.ts';
+import { fitSlides, SLIDE, slideOf } from '../moves.ts';
+import { dies, swapPower } from './deaths.ts';
+import { draws, enter, equip, flip, leave, play, socketIn } from './moves.ts';
 import { objectChanges } from './objects.ts';
 import { STD_KEYS } from './standard.ts';
 import { animateSpellEffect } from './play-effects.ts';
@@ -141,6 +144,8 @@ export interface CnStepContext {
   healed?: ReadonlyMap<number, number> | undefined;
   /** The `carry` of the step played right before. */
   carry?: readonly Track[] | undefined;
+  /** Whether a card has a battlecry (the card data's `BATTLECRY`). */
+  cries?: ((cardId: string) => boolean) | undefined;
 }
 
 export function choreographConstructed(prev: SceneState, step: CnStep, next: SceneState, ctx: CnStepContext = {}): Timeline {
@@ -158,13 +163,15 @@ export function choreographConstructed(prev: SceneState, step: CnStep, next: Sce
   let tail = 0;
   /** When the card played came to the table: its row makes room for it then, before its battlecry's impact. */
   let landed: number | null = null;
+  /** A card of ours on P2l's table: its row makes room as the hand brings it. */
+  let room: number | undefined;
   const aimed = aimTarget(frame, prev, next) !== null;
   /** When the spells of the heroes knocked out in the step are done. */
   let knocked = 0;
 
   switch (kind) {
     case 'Play':
-      ({ impact, landed } = play(b, step, aimed));
+      ({ impact, landed, room } = play(b, step, aimed));
       animateSpellEffect(b, frame, impact);
       break;
     case 'HeroPower':
@@ -204,6 +211,8 @@ export function choreographConstructed(prev: SceneState, step: CnStep, next: Sce
       if (knocked > 0 && b.after(STD_KEYS.end) && !(STD_KEYS.end in prev.objects)) enter(b, STD_KEYS.end, knocked, PART.appear, 0, 'appear');
       break;
     case 'Start':
+      if (next.board === 'standard') for (const o of Object.values(next.objects)) if (o.kind === 'hero') socketIn(b, o.key);
+      break;
     case 'Mulligan':
       break;
   }
@@ -280,14 +289,14 @@ export function choreographConstructed(prev: SceneState, step: CnStep, next: Sce
     b.add(key, 'hurt', at + grow + hold + shrink, 0, -1, 0, 'step', 'main');
   }
 
-  // Deaths: what died in the step dissolves after the impact; a hero is knocked out (its explosion, the step lasting
+  // Deaths: what died in the step goes by its own spell after the impact; a hero is knocked out (its explosion, the step lasting
   // until its spell is done).
   const dying = new Set(frame.cards.filter(c => c.dying).map(c => `c${String(c.id)}`));
   let afterDeath = at;
   for (const key of dying) {
     const a = b.before(key);
     if (!a || key in next.objects || b.has(key, 'alpha')) continue;
-    const start = quiet ? 0 : hitAt(key) + CN_MS.deathAfter;
+    const start = quiet ? 0 : hitAt(key) + (a.kind === 'weapon' ? 0 : CN_MS.deathAfter);
     if (a.kind === 'hero') {
       if (hit.has(key) && !tired.has(key)) {
         b.add(key, 'health', hitAt(key), 0, a.health, 0, 'step', 'impact');
@@ -298,34 +307,52 @@ export function choreographConstructed(prev: SceneState, step: CnStep, next: Sce
       afterDeath = Math.max(afterDeath, start + CN_MS.heroExplode);
       continue;
     }
-    const dur = CN_MS.dissolve;
-    b.add(key, 'dissolve', start, dur, 0, 1, 'linear', 'death');
-    b.add(key, 'alpha', start + dur * 0.6, dur * 0.4, a.alpha, 0, 'linear', 'death');
-    afterDeath = Math.max(afterDeath, start + dur);
+    const gone = dies(b, key, a, start);
+    // Nothing waits for a weapon's place.
+    if (a.kind !== 'weapon') afterDeath = Math.max(afterDeath, gone);
+  }
+  // Another hero power in the place of one.
+  for (const z of Object.values(next.objects)) {
+    if (quiet || next.board !== 'standard' || z.kind !== 'heroPower' || z.key in prev.objects) continue;
+    const old = Object.values(prev.objects).find((o) => o.kind === 'heroPower' && o.side === z.side && !(o.key in next.objects));
+    if (old) swapPower(b, old.key, z.key, at);
   }
 
   // Summons: new minions of a row that no animation of the step took, after the deaths.
   const summoned = Object.values(next.objects)
-    .filter(o => o.kind === 'minion' && !(o.key in prev.objects) && !b.has(o.key, 'alpha'))
+    .filter(o => (o.kind === 'minion' || (o.kind === 'location' && !quiet)) && !(o.key in prev.objects) && !b.has(o.key, 'alpha'))
     .map(o => o.key);
   const summonAt = kind === 'Play' ? Math.max(at, afterDeath > at ? afterDeath : at) : afterDeath;
   const afterSummon = summons(b, summonAt, summoned, CLIENT.spawn);
 
   // Drawn cards, then neighbours closing up and moving to their places.
   const drawAt = kind === 'TurnStart' ? 0 : at;
-  const afterDraw = draws(b, drawAt);
+  const afterDraw = draws(b, drawAt, quiet);
   const shiftAt = afterDeath > at ? afterDeath : summoned.length > 0 ? summonAt : kind === 'Play' || kind === 'Attack' ? at : 0;
   // A battlecry with a target: its side made room as the card landed (unless one of that side's cards dies of it).
   const roomAt = (side: Obj['side']): number =>
-    (landed !== null && aimed && side === frame.by && !frame.cards.some(c => c.dying && c.side === side) ? landed : shiftAt);
+    (landed !== null && (aimed || room !== undefined) && side === frame.by && !frame.cards.some(c => c.dying && c.side === side) ? room ?? landed : shiftAt);
+  // The rows and the hand take the client's time (`SLIDE`); the step waits for the first `PART.shift` of it, most of the
+  // way, and has them in their places by its end (`fitSlides`).
+  let held = 0;
+  const slid = new Set<string>();
   // A step whose impact comes after its own length lasts until its numbers are back (a hit's splat, a death).
   for (const [key, a] of Object.entries(prev.objects)) {
     const z = next.objects[key];
     if (!z) continue;
     if (a.kind !== z.kind && !b.has(key, 'kind')) b.add(key, 'kind', 0, 0, a.kind, z.kind, 'step', 'main');
     const slow = a.kind === 'choice' && z.kind === 'hand';
+    const slide = slow || quiet ? null : z.kind === 'location' ? SLIDE.row : slideOf(z);
     for (const p of ['x', 'y', 'z', 'scale', 'rot'] as const) {
-      if (a[p] !== z[p] && !b.has(key, p)) b.add(key, p, slow ? 0 : roomAt(z.side), slow ? CN_MS.draw : PART.shift, a[p], z[p], slow ? 'inOutQuad' : 'outExpo', 'shift');
+      if (a[p] === z[p] || b.has(key, p)) continue;
+      const start = slow ? 0 : roomAt(z.side);
+      if (slide === null) {
+        b.add(key, p, start, slow ? CN_MS.draw : PART.shift, a[p], z[p], slow ? 'inOutQuad' : 'outExpo', 'shift');
+        continue;
+      }
+      b.add(key, p, start, slide, a[p], z[p], 'outExpo', 'slide');
+      slid.add(`${key}|${p}`);
+      held = Math.max(held, start + PART.shift);
     }
   }
 
@@ -353,6 +380,7 @@ export function choreographConstructed(prev: SceneState, step: CnStep, next: Sce
     const a = prev.objects[key];
     if (!a) continue;
     let grew = false;
+    if (next.board === 'standard' && !quiet && z.kind === 'heroPower' && a.kind === 'heroPower' && a.used !== z.used) flip(b, key, pulseAt);
     for (const p of STEP_PROPS) {
       const from = p === 'health' ? a.health + (healed.get(key) ?? 0) : a[p];
       if (from === z[p] || (b.has(key, p) && !(p === 'health' && healed.has(key)))) continue;
@@ -361,12 +389,22 @@ export function choreographConstructed(prev: SceneState, step: CnStep, next: Sce
       if ((p === 'attack' || p === 'health') && z[p] > Number(from) && (z.kind === 'minion' || z.kind === 'hero')) grew = true;
     }
     for (const p of NUM_PROPS) {
-      if (a[p] !== z[p] && !b.has(key, p)) b.add(key, p, quiet ? 0 : pulseAt, PART.shift, a[p], z[p], 'outQuad', 'stat');
+      // What our hand can still pay for shows as the card leaves it.
+      const start = quiet || (p === 'outline' && room !== undefined) ? 0 : pulseAt;
+      if (a[p] !== z[p] && !b.has(key, p)) b.add(key, p, start, PART.shift, a[p], z[p], 'outQuad', 'stat');
     }
-    if (grew && !quiet) {
-      b.bump(key, 'pop', pulseAt, PART.pulse, 0.6, 'pulse');
-      b.bump(key, 'flash', pulseAt, PART.pulse, 0.7, 'pulse');
-    }
+    // The card itself does not jump at a buff (`effect:buff` moves nothing).
+    if (grew && !quiet) b.bump(key, 'flash', pulseAt, PART.pulse, 0.7, 'pulse');
+  }
+
+  // A taunt, a stealth, a freeze... come and go by their own spells (`looks.ts`); a battlecry glows from the landing to
+  // the cry.
+  if (!quiet) lookTurns(b);
+  const played = kind === 'Play' && actor ? b.after(actor) : undefined;
+  if (played?.kind === 'minion' && next.board === 'standard' && ctx.cries?.(played.cardId)) {
+    const drop = b.tracks.find((tr) => tr.key === played.key && tr.lane === 'summon');
+    const land = drop ? drop.start + CLIENT.spawn : at;
+    battlecry(b, played.key, land, Math.max(at, land));
   }
 
   // Whatever is left comes in or goes without an animation of its own.
@@ -382,10 +420,14 @@ export function choreographConstructed(prev: SceneState, step: CnStep, next: Sce
   for (const p of ['board', 'phase', 'crater'] as const) if (prev[p] !== next[p]) b.add('', p, 0, 0, prev[p], next[p], 'step', 'board');
   for (const p of ['gold', 'maxGold'] as const) if (prev[p] !== next[p]) b.add('', p, quiet ? 0 : at, 0, prev[p], next[p], 'step', 'stat');
 
-  const least = Math.max(own, afterDraw, knocked);
+  const least = Math.max(own, afterDraw, knocked, held);
   objectChanges(b, step, strikesOf(step, next), least);
   const settled = settle(b, least);
   // The arrow, from the card on the table (as it lands) or the hero who played it.
   const aim = impact === null ? null : aimOf(frame, prev, next, landed ?? 0, impact);
-  return { kind, prev, next, tracks: settled.tracks, impact, duration: settled.duration, carry: settled.carry, ...(aim && { aim }) };
+  const { duration } = settled;
+  return {
+    kind, prev, next, tracks: fitSlides(settled.tracks, duration), impact, duration,
+    carry: settled.carry.filter((tr) => !slid.has(`${tr.key}|${tr.prop}`)), ...(aim && { aim }),
+  };
 }

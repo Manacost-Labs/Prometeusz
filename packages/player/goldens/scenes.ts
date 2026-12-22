@@ -13,6 +13,8 @@ export interface GoldenScene {
   kind: string;
   /** ms into the step's play; without it the step as it stands after it. */
   t?: number;
+  /** The steps from this one on are played one after another: what they leave running goes on in `step`. */
+  from?: number;
   screen: Screen;
   quality?: 'low';
   reducedMotion?: true;
@@ -61,6 +63,11 @@ export const SCENES: readonly GoldenScene[] = [
   { name: 'bg-silvermoon-start', replay: 'battlegrounds-finishers', step: 9, kind: 'CombatEnd', t: 2600, screen: 'wide' },
   { name: 'bg-silvermoon-hit', replay: 'battlegrounds-finishers', step: 9, kind: 'CombatEnd', t: 3280, screen: 'wide' },
   { name: 'bg-silvermoon-end', replay: 'battlegrounds-finishers', step: 9, kind: 'CombatEnd', t: 3700, screen: 'wide' },
+  // Changes of a look half-way. The last is played on to: the taunt and the shield of step 4 are still coming in it.
+  { name: 'bg-card-from-hand', replay: 'battlegrounds-changes', step: 2, kind: 'Play', t: 330, screen: 'wide' },
+  { name: 'bg-hero-power-turns', replay: 'battlegrounds-changes', step: 3, kind: 'HeroPower', t: 420, screen: 'wide' },
+  { name: 'bg-taunt-breaks', replay: 'battlegrounds-changes', step: 4, kind: 'Trigger', t: 360, screen: 'wide' },
+  { name: 'bg-ice-breaks', replay: 'battlegrounds-changes', step: 6, kind: 'Freeze', from: 4, t: 250, screen: 'wide' },
   // Battlegrounds Duos
   { name: 'duos-tavern', replay: 'duos', step: 1, kind: 'TurnStart', screen: 'wide', lang: 'en' },
   { name: 'duos-pass', replay: 'duos', step: 2, kind: 'Pass', t: 400, screen: 'laptop' },
@@ -89,6 +96,20 @@ export const SCENES: readonly GoldenScene[] = [
   { name: 'std-secret-banner-mage', replay: 'standard-events', step: 21, kind: 'Play', t: 1000, screen: 'laptop' },
   { name: 'std-mana-birth', replay: 'standard-events', step: 12, kind: 'TurnStart', t: 800, screen: 'laptop' },
   { name: 'std-weapon-glow', replay: 'standard-events', step: 7, kind: 'Play', t: 1650, screen: 'laptop' },
+  { name: 'std-hand-out', replay: 'standard-events', step: 2, kind: 'Play', t: 600, screen: 'laptop' },
+  { name: 'std-hidden-out', replay: 'standard-events', step: 6, kind: 'Play', t: 520, screen: 'laptop' },
+  { name: 'std-location-drop', replay: 'standard-events', step: 8, kind: 'Play', t: 1700, screen: 'laptop' },
+  { name: 'std-hand-in', replay: 'standard-events', step: 12, kind: 'TurnStart', t: 600, screen: 'laptop' },
+  { name: 'std-hand-in-weapon', replay: 'standard-events', step: 22, kind: 'TurnStart', t: 850, screen: 'laptop' },
+  { name: 'std-hidden-in', replay: 'standard-events', step: 5, kind: 'TurnStart', t: 780, screen: 'laptop' },
+  { name: 'std-power-flip', replay: 'standard-events', step: 13, kind: 'HeroPower', t: 800, screen: 'laptop' },
+  { name: 'std-taunt-windfury', replay: 'standard-events', step: 17, kind: 'Use', t: 1250, screen: 'laptop' },
+  { name: 'std-keywords-lost', replay: 'standard-events', step: 18, kind: 'Use', t: 1450, screen: 'laptop' },
+  { name: 'std-minion-death', replay: 'standard-events', step: 19, kind: 'Attack', t: 1590, screen: 'laptop' },
+  { name: 'std-location-death', replay: 'standard-events', step: 18, kind: 'Use', t: 1250, screen: 'laptop' },
+  { name: 'std-weapon-breaks', replay: 'standard-events', step: 10, kind: 'Attack', t: 1300, screen: 'laptop' },
+  { name: 'std-power-swap', replay: 'standard-events', step: 23, kind: 'Play', t: 1000, screen: 'laptop' },
+  { name: 'std-heroes-fall', replay: 'standard-events', step: 0, kind: 'Start', t: 200, screen: 'laptop' },
   { name: 'std-phone-upright', replay: 'standard', step: 16, kind: 'HeroPower', screen: 'upright' },
   // Wild
   { name: 'wild-secret-sheathed', replay: 'wild', step: 2, kind: 'Play', screen: 'laptop' },

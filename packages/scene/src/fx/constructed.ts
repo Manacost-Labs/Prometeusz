@@ -1,7 +1,7 @@
 // The effects of a Constructed game whose meshes the scene draws (docs/fidelity.md, session 4), apart from the shared
 // ones of `MESH_EFFECTS` (`fx/index.ts`): their clips move their materials too (`NodeRig` with `materials`).
 import type { Clip } from '../screens/clips.ts';
-import type { NodeEffectData, NodeOp } from './nodes.ts';
+import { withClipIds, type NodeEffectData, type NodeOp } from './nodes.ts';
 import type { EffectData } from './types.ts';
 
 /** Effects of particles.json drawn with their meshes on P2l's table alone. */
@@ -11,6 +11,11 @@ export const CN_MESH_EFFECTS: ReadonlySet<string> = new Set([
   'std.mana.spawn',
   // A weapon equipped: the glow it comes out of.
   'std.weapon.summon', 'std.weapon.summon.opponent',
+  // A card played: the lines over ours, the red glow of the opponent's back.
+  'std.hand.out', 'std.hand.out.weapon', 'std.hand.out.location', 'std.hand.out.hero',
+  'std.hidden.out', 'std.hidden.out.weapon', 'std.hidden.out.hero',
+  // A card into a hand: the lines and the echo over ours, the red glow of the opponent's.
+  'std.hand.summon', 'std.hand.summon.spell', 'std.hand.summon.weapon', 'std.hand.summon.location', 'std.hand.summon.hero', 'std.hidden.summon',
 ]);
 
 /**
@@ -38,6 +43,12 @@ const MANA_OPS: Readonly<Record<string, readonly NodeOp[]>> = {
 /** A clip with its colours named as `NodeRig` reads a material's (`_Color.a` -> `material._Color.a`): the pack names both ways. */
 export function cnClip(clip: Clip): Clip {
   return { ...clip, curves: clip.curves.map((c) => (c.prop === 'float' && c.attr && /^_\w+\.[xyzwrgba]$/.test(c.attr) ? { ...c, attr: `material.${c.attr}` } : c)) };
+}
+
+/** The ops of an effect's variants, each a rig of its own beside the effect's. */
+export function cnRuns(key: string, d: NodeEffectData): (readonly [string, readonly NodeOp[]])[] {
+  if (!CN_MESH_EFFECTS.has(key)) return [];
+  return Object.entries(d.variants ?? {}).map(([name, v]) => [name, withClipIds((v.ops ?? []) as readonly NodeOp[], d)] as const);
 }
 
 /** The effect's ops with a renderer hidden in the prefab shown as its clip starts: these clips switch it on themselves. */

@@ -1,12 +1,12 @@
 # Goldens: what a change did to the picture
 
-One command shoots 76 scenes of the player and shows the ones that look different from their goldens:
+One command shoots 100 scenes of the player and shows the ones that look different from their goldens:
 
 ```
 npm run -w @hearthpulse/player goldens -- check
 ```
 
-A run takes about 90 s on the Mac mini (M4), two scenes at a time. Unit tests cannot see a shader that does not compile
+A run takes about two and a half minutes on the Mac mini (M4), two scenes at a time. Unit tests cannot see a shader that does not compile
 or a frame that is not drawn; this can.
 
 | Command | What it does | Exit code |
@@ -51,6 +51,8 @@ scripts, `goldens/page.ts` replaces `performance.now()` and `requestAnimationFra
 - the clock stands until the run moves it, 1/60 s a frame and the last frame exactly at the scene's `t`;
 - the particles are a function of a seed (step, card, effect) and that time (docs/scene.md), so they repeat;
 - frames still run while the clock stands, so a picture that arrives late is drawn at the same moment;
+- the scene plays without particles, finishers or pictures that take 0.6 to 2.5 s to load; here these waits are ten times
+  as long, so that a busy machine does not change the picture;
 - the screenshot is taken when the network and the image workers are quiet and two in a row are the same bytes.
 
 Every scene gets a browser context and a clock of its own, so the two shot at a time do not touch each other: the bytes
@@ -76,14 +78,16 @@ GPU (SwiftShader) is refused too: the scene drops its particles there.
 
 ## The scenes and the replays
 
-`goldens/scenes.ts` lists the scenes: replay, step, `t` (ms into the step; without it the step at rest), screen.
+`goldens/scenes.ts` lists the scenes: replay, step, `t` (ms into the step; without it the step at rest), screen. A step
+opened by itself starts from a table at rest; with `from` the steps from that one on are played one after another, so the
+scene shows what they left running.
 `retina` is a desktop at two pixels a point, where the canvas has no MSAA; the phones have three.
 
 | Mode | Scenes | Replays |
 |---|---|---|
-| Battlegrounds | 40: hero choice on a wide screen and a phone, a late turn with numbers like 145/212 (stealth, divine shields), Discover with the card site's sizes and in English, keywords, triple, golden card, Discover, upgrade, freeze, combat, shield, reborn, deathrattle, hero's hit, three finishers (start, blow, end), a spell, places 1–8, low quality, reduced motion, phone both ways | `replays/battlegrounds.ts`, `replays/battlegrounds-late.ts`, `replays/battlegrounds-finishers.ts`, `battlegrounds-steps.web.hpr` |
+| Battlegrounds | 44: hero choice on a wide screen and a phone, a late turn with numbers like 145/212 (stealth, divine shields), Discover with the card site's sizes and in English, keywords, triple, golden card, Discover, upgrade, freeze, combat, shield, reborn, deathrattle, hero's hit, three finishers (start, blow, end), a card out of the hand, the hero power turning over, a taunt breaking, the ice breaking, a spell, places 1–8, low quality, reduced motion, phone both ways | `replays/battlegrounds.ts`, `replays/battlegrounds-late.ts`, `replays/battlegrounds-finishers.ts`, `replays/battlegrounds-changes.ts`, `battlegrounds-steps.web.hpr` |
 | Duos | 7: tavern, pass, the partner's combat, places 1–4 | `replays/duos.ts` |
-| Standard | 17: a hand of ten with changed costs (at two pixels a point, on a phone, in English) over silenced and stealthed minions, the aim of a spell and a hero power, Fatigue twice, mulligan, quest, weapon, golden and dormant, a secret going off, frozen and immune, fatigue, Discover, defeat, victory, phone upright | `replays/standard.ts`, `replays/standard-hand.ts`, `synthetic-constructed.hpr` |
+| Standard | 37: a hand of ten with changed costs (at two pixels a point, on a phone, in English) over silenced and stealthed minions, the aim of a spell and a hero power, Fatigue twice, mulligan, quest, weapon, golden and dormant, a secret going off, frozen and immune, fatigue, Discover, defeat, victory, phone upright; 20 moments of the events of a game (the heroes' fall, cards out of and into the hands, a healing, a buff, a secret's banner, a crystal's birth, a weapon's glow, deaths, the hero power's flips) | `replays/standard.ts`, `replays/standard-hand.ts`, `replays/standard-events.ts`, `synthetic-constructed.hpr` |
 | Wild | 8: a golden location open and closed, secret in its sheath and locked, the "?" of both sides' secrets, location played, its doors, both sides | `packages/scene/test/locks-game.ts` |
 | Arena | 4: spell, victory and defeat with the run's score, phone upright | `replays/arena.ts` |
 
@@ -93,6 +97,8 @@ To add a scene: add a line to `scenes.ts` (and events to a replay if none has th
 `update --only <its name>`, look at the picture. `kind` is the kind of the step; `test/goldens.test.ts` checks it in
 CI, so a replay whose steps moved fails there. After an edit of a scene or its replay `check` asks for its golden
 again.
+
+A scene of step 0 with a `t` presses Play instead of the arrow: only a Constructed game plays its first step.
 
 ## Not covered
 
