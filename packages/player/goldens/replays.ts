@@ -34,8 +34,9 @@ export const REPLAYS = {
   'battlegrounds-steps': () => fixture('battlegrounds-steps.web'),
   'battlegrounds-late': () => file('battlegrounds', battlegroundsLate),
   'battlegrounds-changes': () => file('battlegrounds', battlegroundsChanges),
-  /** The same with a golden hero power. */
-  'battlegrounds-golden-power': () => file('battlegrounds', battlegroundsChanges).replace('TB_BaconShop_HP_001 HERO_POWER', 'TB_BaconShop_HP_001 HERO_POWER PREMIUM=1'),
+  /** The same with a golden hero power and a second golden one, which nobody uses. */
+  'battlegrounds-golden-power': () => file('battlegrounds', { ...battlegroundsChanges, events: battlegroundsChanges.events.flatMap((e) => (
+    e.startsWith('E 2 L ') ? [`${e} PREMIUM=1`, 'E 3 L PLAY 0 TB_BaconShop_HP_046 HERO_POWER PREMIUM=1'] : [e])) }),
   /** A legendary tavern spell beside a plain one. */
   'battlegrounds-rest': () => file('battlegrounds', battlegroundsRest),
   'battlegrounds-finishers': () => file('battlegrounds', battlegroundsFinishers),
