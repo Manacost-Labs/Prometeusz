@@ -35,6 +35,8 @@ export interface SecInstance {
   attach?: { actor: string; node: string; offset: number[] };
   fsm?: string[];
   animators?: SecAnimator[];
+  /** Box colliders (`t` a transform's index): the history column's place and its tiles'. */
+  colliders?: { path: string; t: number; center: number[]; size: number[] }[];
   /** A standard hand card's frame (P2l): the frame kind and the class texture its prefab carries. */
   cardFrame?: { kind: string; replaces: string };
 }
@@ -87,7 +89,7 @@ function trs(t: { p: number[]; r: number[]; s: number[] }, pose?: Pose): THREE.M
 }
 
 /** Every transform relative to the instance root (the root's own transform applied or not), with poses. */
-export function hierarchy(inst: SecInstance, keepRoot: boolean, poses: Readonly<Record<string, Pose>> = {}): THREE.Matrix4[] {
+export function hierarchy(inst: Pick<SecInstance, 'transforms'>, keepRoot: boolean, poses: Readonly<Record<string, Pose>> = {}): THREE.Matrix4[] {
   const out: THREE.Matrix4[] = [];
   inst.transforms.forEach((t) => {
     const local = trs(t, poses[t.path]);

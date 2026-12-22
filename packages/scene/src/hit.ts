@@ -1,5 +1,6 @@
 import { project, type Vec3 } from './layout.ts';
 import type { Obj, ObjKind, Tone } from './model.ts';
+import { isHalf } from './constructed/history-look.ts';
 
 // Which card is under a point of the frame: for the player's full-card preview (design.md §П5, contract «Сцена»
 // `cardAt`). Each object's outline is its footprint on the table (world units at scale 1, measured on the client's
@@ -28,11 +29,16 @@ const FOOTPRINT: Readonly<Record<ObjKind, readonly [number, number, number?]>> =
   deck: [0, 0],
   mana: [0, 0],
   cnScreen: [0, 0],
+  // A tile of the history column: its collider, a half one's beside it (`HISTORY_HALF`).
+  history: [0.5, 0.49],
 };
+
+/** The collider of an attack's or a trigger's tile. */
+const HISTORY_HALF = [0.5, 0.25] as const;
 
 /** The outline of an object in a `width` x `height` frame: left, top, right, bottom (px). */
 export function outline(o: Obj, width: number, height: number): [number, number, number, number] {
-  const [w, h, dz = 0] = FOOTPRINT[o.kind];
+  const [w, h, dz = 0] = o.kind === 'history' && isHalf(o) ? HISTORY_HALF : FOOTPRINT[o.kind];
   const s = o.scale * (1 + 0.14 * o.pop);
   const y = o.y + o.lift;
   const z = o.z + dz * s;

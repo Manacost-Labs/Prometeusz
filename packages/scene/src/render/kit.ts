@@ -9,11 +9,13 @@ import type { MatDef, TexRef } from './materials.ts';
 import { fetchBuffer, fetchJson, fetchText, useMeshPack } from '../fetch.ts';
 import { readFormulas } from './formulas.ts';
 import { indicesWithin, meshGeometry, type RawMesh } from './buffers.ts';
-import { sectionKit, type FsmDoc, type SecScene } from './section.ts';
+import { hierarchy, sectionKit, type FsmDoc, type SecScene } from './section.ts';
 import { inPack, PackError, type SceneSource } from '../pack.ts';
 import { screenParts, type ScreenKit } from '../screens/kit.ts';
 import { readPortraits, type PortraitBook } from './portraits.ts';
 import type { PriceTemplate } from './price.ts';
+import { readHistory, type HistoryBook } from '../constructed/history-data.ts';
+import { HISTORY_TEMPLATES } from '../constructed/history-look.ts';
 
 /** One mesh of a template: geometry, matrix relative to the actor root, Unity materials per submesh. */
 export interface Part {
@@ -133,6 +135,7 @@ export type StdTemplate =
   | 'std:hand:minion:premium' | 'std:hand:spell:premium' | 'std:hand:weapon:premium' | 'std:hand:location:premium'
   | 'std:hand:hero:premium'
   | 'std:corpses:L' | 'std:corpses:O'
+  | 'std:history:card' | 'std:history:attack' | 'std:history:trigger'
   | 'std:fatigue' | 'std:turn' | 'std:mulliganX' | 'std:victory' | 'std:defeat' | 'std:endTurn' | 'std:banner';
 
 export interface Kit {
@@ -153,6 +156,8 @@ export interface Kit {
   section?: SecScene;
   /** The tiles' framing and the heroes' frames (`portraits.json`, P2g); absent in a pack built before it. */
   portraits?: PortraitBook;
+  /** The column of played cards (`constructed/history-data.ts`); absent in a pack without it. */
+  history?: HistoryBook;
   /** A texture of the section's pool by id (a tile's own picture, P2g); null when the pool has none. */
   poolTexture?: (id: string) => TexRef | null;
   /** A material of the section's pool by id (P4t: the card back, a rarity gem, the temporary crystal); null without it. */
@@ -510,6 +515,9 @@ async function buildKit(
   if (src.kind === 'section') {
     if (src.meshPack) useMeshPack(src.meshPack.url, src.meshPack.places, sectionReads?.get(src.meshPack.url));
     // The section is the only source of actors and boards when the pack has it (P2b).
+    // The standard table's column of played cards: optional, as what it is made of.
+    const column = want && src.layout && src.history && [...want].some((n) => HISTORY_TEMPLATES.some((t) => t === n))
+      ? Promise.all([src.layout, src.history].map((f) => sectionJson<unknown>(f, sectionReads))).catch(() => null) : null;
     const [scene, fsm, portraits, shaders] = await Promise.all([
       sectionJson<SecScene>(src.file, sectionReads),
       src.fsm ? sectionJson<FsmDoc>(src.fsm, sectionReads).catch(() => null) : Promise.resolve(null),
@@ -523,6 +531,9 @@ async function buildKit(
     kit = await sectionKit(scene, fsm, packBase, fetchBuffer, want, onBoard);
     kit.section = scene;
     if (portraits) kit.portraits = portraits;
+    const [layout, cards] = (await column) ?? [];
+    const history = layout && cards ? readHistory(scene, layout, cards, { hierarchy }) : null;
+    if (history) kit.history = history;
     kit.poolTexture = poolTextures(scene, packBase);
   } else {
     readFormulas(null);

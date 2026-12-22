@@ -18,9 +18,9 @@ export const PREVIEW_KEY = 'cn:preview';
  */
 const SIZE = { px: 300, ratio: 1.5, gap: 24, margin: 24, height: 3.1 } as const;
 
-const KINDS: ReadonlySet<Obj['kind']> = new Set(['minion', 'weapon', 'location', 'hero']);
+const KINDS: ReadonlySet<Obj['kind']> = new Set(['minion', 'weapon', 'location', 'hero', 'history']);
 
-/** An object in play whose card the scene can draw: the hand's are raised, a Discover's are already whole cards. */
+/** An object in play, or a tile of the history column, whose card the scene can draw: the hand's are raised, a Discover's are already whole cards. */
 export function drawnPreview(o: Pick<Obj, 'kind' | 'cardId'>, info: StdCardInfo | undefined): boolean {
   return KINDS.has(o.kind) && o.cardId !== '' && typeof info?.cost === 'number' && !!info.cardClass
     && handTemplate(info.type ?? '', false) !== null;

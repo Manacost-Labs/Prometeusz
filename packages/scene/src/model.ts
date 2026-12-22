@@ -20,6 +20,7 @@ export type ObjKind =
   | 'secret' // a secret, quest or sigil round the hero's portrait (Card_Play_Secret_<class>, Card_Play_Quest)
   | 'deck' // a deck by its thickness (BoardStandardGame's DeckStates) and its count
   | 'mana' // a side's mana: our crystals (Resource) and counter, the opponent's counter
+  | 'history' // a tile of the column of played cards (HistoryTile_*, `constructed/history.ts`)
   | 'cnScreen'; // the end turn button, Your Turn, the mulligan's banner and X marks, Fatigue, victory and defeat
 
 /** Stat colour: white, buffed above the card (green), damaged health (red). */

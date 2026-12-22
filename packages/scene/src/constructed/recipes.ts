@@ -26,6 +26,7 @@ export interface PlaceOptions {
   only?: readonly string[];
   golden?: boolean;
   base?: THREE.Matrix4;
+  portrait?: { node: string; index: number };
 }
 
 /** The section's helpers (passed in: `render/section.ts` imports this file). */
@@ -319,6 +320,11 @@ export function stdRecipes(h: Helpers): Record<StdTemplate, Recipe> {
       anchors: {},
     })),
     'std:sigilSpawn': actor('std.sigil', (a, _s, l) => sigilSpawn(a, (under) => h.parts(a, l, { under, all: true }))),
+    // The history column's tiles: material 0 of the mesh is the frame, 1 the portrait (`history-actor.ts`).
+    ...Object.fromEntries((['card', 'attack', 'trigger'] as const).map((k) => [`std:history:${k}`, actor(`std.history.${k}`, (a, _s, l) => {
+      const node = a.nodes.find((n) => n.path.endsWith('/RootObject/Mesh'))?.path;
+      return node ? { parts: h.parts(a, l, { portrait: { node, index: 1 } }), anchors: {} } : null;
+    })])),
     // One crystal: the gem and its shadow, not the glow of a proposed payment.
     'std:mana': plain('std.mana', { skip: ['Proposed_Quad'] }),
     // The lock with its echo, on the crystal's own place (both prefabs were saved on the first crystal).

@@ -9,6 +9,7 @@ import { emptyState, type CardBook } from '../snapshot.ts';
 import { choreographConstructed } from './choreo.ts';
 import { fatigueChange, legacyFatigue } from './fatigue.ts';
 import { HealFold } from './healing.ts';
+import { History, historyEvents, historyTimeline, isHistory, type HistoryLayout } from './history.ts';
 import { IdleFold } from './idle.ts';
 import { CooldownFold, LockFold } from './locks.ts';
 import { snapshotConstructed, type CnContext, type StdLook } from './snapshot.ts';
@@ -63,11 +64,18 @@ export class ConstructedScenes {
   private visible = 1;
 
   private readonly cries: (cardId: string) => boolean;
+  /** The column of played cards, with the pack that has its places. */
+  private readonly history: History | null;
+  /** The scenes without the column: what a step's own animation is made of. */
+  private readonly tables = new Map<number, SceneState>();
 
-  constructor(replay: CnReplay, cards?: CardBook, std?: StdLook) {
+  constructor(replay: CnReplay, cards?: CardBook, std?: StdLook, history?: HistoryLayout | null) {
     this.cries = (cardId) => cards?.[cardId]?.mechanics.includes('BATTLECRY') ?? false;
     this.replay = replay;
     this.contexts = constructedContexts(replay.steps, cards, std, replay.header.summary?.playDetails === true);
+    this.history = std && history
+      ? new History(historyEvents({ steps: replay.steps, std, fatigue: this.contexts.map((c) => c.fatigue), triggers: replay.header.summary?.clientFields === true }), history)
+      : null;
   }
 
   get count(): number {
@@ -79,18 +87,26 @@ export class ConstructedScenes {
     this.visible = visible;
     for (const ctx of this.contexts) ctx.visible = visible;
     this.snaps.clear();
+    this.tables.clear();
     this.timelines.clear();
     return true;
   }
 
   snapshot(i: number): SceneState {
-    if (i < 0) return emptyState();
+    if (!this.history || i < 0) return this.table(i);
     let s = this.snaps.get(i);
+    if (!s) this.snaps.set(i, (s = this.history.scene(i, this.table(i), this.visible)));
+    return s;
+  }
+
+  private table(i: number): SceneState {
+    if (i < 0) return emptyState();
+    let s = this.tables.get(i);
     if (!s) {
       const step = this.replay.steps[i];
       const ctx = this.contexts[i];
       s = step && ctx ? snapshotConstructed(step.frame, ctx) : emptyState();
-      this.snaps.set(i, s);
+      this.tables.set(i, s);
     }
     return s;
   }
@@ -132,9 +148,11 @@ export class ConstructedScenes {
   }
 
   private choreograph(i: number, step: CnStep, carry?: Timeline['carry']): Timeline {
-    return choreographConstructed(this.snapshot(i - 1), step, this.snapshot(i), {
+    const tl = choreographConstructed(this.table(i - 1), step, this.table(i), {
       healed: this.contexts[i]?.healed, carry, cries: this.cries,
     });
+    const history = this.history;
+    return history ? historyTimeline(tl, this.snapshot(i - 1), this.snapshot(i), history.layout, carry?.filter((t) => isHistory(t.key))) : tl;
   }
 
   /** Milliseconds at x1. The game's clock asks for every step (`MatchClock`): one not built yet is measured, not kept. */
