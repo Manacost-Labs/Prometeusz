@@ -206,7 +206,13 @@ export class EffectDef {
         const start = tm.playAt ?? run.length;
         const life = maxOf(sys.lifetime) / sys.speed;
         const emitted = tm.stopAt ?? (sys.loop ? start + Math.max(run.length, HOLD_HORIZON) : start + (maxOf(sys.delay) + sys.duration) / sys.speed);
-        h = Math.max(h, tm.hideAt ?? emitted + life);
+        const end = tm.hideAt ?? emitted + life;
+        h = Math.max(h, end);
+        // The particles it sheds along its way (`subs` of type 0, birth) can be born up to its own last moment.
+        for (const sub of tm.hideAt === null ? sys.data.subs ?? [] : []) {
+          const child = this.systems[sub.sys];
+          if (sub.type === 0 && child) h = Math.max(h, end + maxOf(child.lifetime) / child.speed);
+        }
       });
     }
     return h;
