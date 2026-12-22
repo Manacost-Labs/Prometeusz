@@ -1479,6 +1479,58 @@ branch = { "Scale Hero Frame?" = "isRegular" }
 stop = "Death"
 why = "the mist of a frozen hero (the ice is spells.std.hero.frozen); Death shatters it"
 
+# Trigger badges of the standard table that flash (FX_StarBurst) and a sigil that comes and goes
+
+[spells."std.inspire"]
+prefab = "Card_Play_Ally_Inspire_Quick"
+tag = "INSPIRE"
+
+[spells."std.weapon.trigger"]
+prefab = "Card_Play_Weapon_Trigger_Quick"
+tag = "TRIGGER_VISUAL"
+
+[spells."std.hero.power.trigger"]
+prefab = "Card_Play_HeroPower_Trigger_Quick"
+tag = "TRIGGER_VISUAL"
+
+[spells."std.location.trigger"]
+prefab = "Card_Play_Location_Trigger_Quick"
+tag = "TRIGGER_VISUAL"
+
+[spells."std.hero.power.coin"]
+prefab = "Card_Play_HeroPower_CoinManaGem"
+why = "the coin in place of the mana gem of a hero power that costs coins; its FSM's Birth sets the coin's scale. Its particles (FX_Plasma) hang on a node that is off: the client never shows them, there is no effect"
+
+[effects."std.lifesteal"]
+prefab = "Card_Play_Ally_Lifesteal_Quick"
+play = "Action"
+
+[effects."std.inspire"]
+prefab = "Card_Play_Ally_Inspire_Quick"
+play = "Action"
+
+[effects."std.weapon.trigger"]
+prefab = "Card_Play_Weapon_Trigger_Quick"
+play = "Action"
+
+[effects."std.hero.power.trigger"]
+prefab = "Card_Play_HeroPower_Trigger_Quick"
+play = "Action"
+
+[effects."std.location.trigger"]
+prefab = "Card_Play_Location_Trigger_Quick"
+play = "Action"
+
+[effects."std.sigil"]
+prefab = "Card_Play_Sigil_DemonHunter"
+play = "Birth"
+why = "a sigil put on the hero: Card_InPlay_Sigil_Spawn and its smoke, the icon at the end"
+
+[effects."std.sigil.trigger"]
+prefab = "Card_Play_Sigil_DemonHunter"
+play = "Action"
+why = "a sigil goes off: Card_InPlay_Sigil_Shatter 0.5 s in, the burst, then the smoke as the icon hides"
+
 # Pictures the code puts on a SpriteRenderer: scene.json namedSprites
 
 [sprites]
