@@ -1321,7 +1321,6 @@ just the effect). Sizes are the new textures and meshes, before compression.
 | A hero's marks: 8 taunt, 11 stealth, 15 spell damage, 32 windfury, 47 elusive | `spells`: `std.hero.taunt`, `std.hero.stealth`, `std.hero.windfury`, `std.hero.elusive`; `effects`: `std.hero.taunt`, `std.hero.spellpower` | |
 | A weapon's marks: 13 immune, 34 deathrattle, 76 poisonous, 116 lifesteal, 160 spellburst | `spells`: `std.weapon.immune`, `std.weapon.deathrattle`, `std.weapon.poisonous`, `std.weapon.lifesteal`, `std.weapon.spellburst`; `effects`: the last three | |
 | A locked secret (228) | `spells` and `effects` `std.secret.locked`; variants `hunter`, `paladin`, `rogue`, the default is the Mage's | |
-
 | Legendary minions and spells of Battlegrounds (5, 115) | `cards.json` `elite` | 0.01 |
 | A medium or large minion coming in: 24, 25, premium 54, 55 | `effects`: `summon.medium`, `summon.large`, `summon.medium.premium`, `summon.large.premium`; `clips.named.AllyInPlaySpawn_Med` (0.367 s, the fall of all four) | 0.37 with the rows below |
 | A spell leaving the hand (1; 161 in Battlegrounds), a card burnt (60), a card drawn into a full hand (77) | `effects`: `std.hand.out.spell`; `std.hand.burn`, `.spell`, `.weapon`, `.location`; `std.hand.full`, `.spell`, `.weapon` (a location has the minion's) | |
@@ -1329,6 +1328,7 @@ just the effect). Sizes are the new textures and meshes, before compression.
 | Attack impacts of the standard game | `layout.json` `attack.AttackSpellController`: damage 0–2 `hero.impact.small`, 3–5 `hero.impact`, 6–7 `hero.impact.large`, 8+ `hero.impact.mega` | 0 |
 | Camera shake | the `CameraShaker` entry in `behaviours` of an effect (`impact*`, `hero.impact*`, `summon.medium`, `summon.large`...): `m_Amount` (units, xyz) times `m_IntensityCurve` over its time. `StartShake` starts it: a clip event (`AllyAttack_WorldImpact_AnimEvents`) or the FSM's `InvokeMethod` with its `delay` | 0 |
 | Minion shake (`ShakeAllMinions...`, `ShakeMinionsAction`) | `spells."minion.shake"`: its controller's state `Minion Shake Blend Tree` has `blend`: `params` (`posx`, `posy`) and `clips` with each clip's place `at`: the direction by its axis, the strength by its length (0.1 small, 0.5 medium, 1 large) | 0.03 |
+| Shader formulas (66, 88, 89, 113) | `shaders.json` `formula` of `Hero/Additive/Additive`, `Hero/Additive/AdditiveFresnelScroll`, `Hero/Self-Illumin_Diffuse`, `Custom/Card/UnlitTextureDualClass`, `Custom/Card/Unlit_2Texture2uv`, `Hero/Unlit/Unlit_2Texture2uv`, `Hero/FX_Wind_Diffuse`, `Hero/Particle/Particles_Transparent_ColorAsAlpha`, `Effects/FX_Transparent_ColorAsAlpha`, `FX/CommonFX` (the pass `drawn` of the two card frame shaders is now the coloured one, 1) | 0.02 |
 
 What stands while the tag holds and what only flashes is in the FSMs: the bolt of `trigger` and `avenge`, `RallyModel`,
 the weapon's badges, the gems, `aura`, `titan`, `dark.gift`, `rush`'s motes and the magnetic lightning stand; `charge`,

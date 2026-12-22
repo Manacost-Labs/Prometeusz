@@ -150,9 +150,11 @@ def form_json(tree: dict) -> dict:
     if not subshaders:
         return {**result, "tags": {}, "passes": [], "drawn": None}
     passes = subshaders[0].get("m_Passes", [])
-    drawn = next((i for i, p in enumerate(passes) if tags_of(p["m_State"]).get("LightMode", "") not in
-                  NO_COLOR_PASSES), 0 if passes else None)
-    return {**result, "tags": tags_of(subshaders[0]), "passes": [pass_json(p) for p in passes], "drawn": drawn}
+    kinds = [pass_json(p) for p in passes]
+    # a shadow caster may have no LightMode tag (the card frames'): its colour mask is 0
+    drawn = next((i for i, p in enumerate(kinds) if p["lightMode"] not in NO_COLOR_PASSES and p["colorMask"] != 0),
+                 0 if passes else None)
+    return {**result, "tags": tags_of(subshaders[0]), "passes": kinds, "drawn": drawn}
 
 
 def platform_segments(tree: dict, platform: int = DX11) -> list[bytes] | None:
