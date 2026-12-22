@@ -1,7 +1,8 @@
 // What runs inside the player's page before its own scripts (`page.addInitScript`): the clock of the picture and the
 // watch over WebGL. The player and the scene read time only through `performance.now()` and `requestAnimationFrame`
 // (docs/scene.md: particles are a pure function of a seed and the time), so with both in our hands a frame is the same
-// on every run and neither needs an entry point for it. Timers (`setTimeout`) stay real: they only guard downloads.
+// on every run and neither needs an entry point for it. Timers (`setTimeout`) stay real: they only guard downloads (the
+// short guards are given more time).
 
 export interface GoldenPage {
   /** Work the network does not show: pictures being decoded. */
@@ -43,6 +44,12 @@ export function installGoldenPage(): void {
     nativeFrame(idle);
   };
   nativeFrame(idle);
+
+  // The scene goes on without its particles, finishers or pictures when they take 0.6 to 2.5 s (`FINISHERS_WAIT_MS`,
+  // `FX_WAIT_MS`, `SHOW_WAIT_MS`): on a busy machine that would be another picture. Here it waits ten times as long.
+  const nativeTimeout = window.setTimeout.bind(window) as (handler: TimerHandler, ms?: number, ...args: unknown[]) => number;
+  window.setTimeout = ((handler: TimerHandler, ms = 0, ...args: unknown[]) =>
+    nativeTimeout(handler, ms >= 500 && ms < 5000 ? ms * 10 : ms, ...args)) as typeof window.setTimeout;
 
   let busy = 0;
   const NativeWorker = window.Worker;

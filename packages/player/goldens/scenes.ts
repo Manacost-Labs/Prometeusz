@@ -13,6 +13,8 @@ export interface GoldenScene {
   kind: string;
   /** ms into the step's play; without it the step as it stands after it. */
   t?: number;
+  /** The steps from this one on are played one after another: what they leave running goes on in `step`. */
+  from?: number;
   screen: Screen;
   quality?: 'low';
   reducedMotion?: true;
@@ -61,6 +63,11 @@ export const SCENES: readonly GoldenScene[] = [
   { name: 'bg-silvermoon-start', replay: 'battlegrounds-finishers', step: 9, kind: 'CombatEnd', t: 2600, screen: 'wide' },
   { name: 'bg-silvermoon-hit', replay: 'battlegrounds-finishers', step: 9, kind: 'CombatEnd', t: 3280, screen: 'wide' },
   { name: 'bg-silvermoon-end', replay: 'battlegrounds-finishers', step: 9, kind: 'CombatEnd', t: 3700, screen: 'wide' },
+  // Changes of a look half-way. The last is played on to: the taunt and the shield of step 4 are still coming in it.
+  { name: 'bg-card-from-hand', replay: 'battlegrounds-changes', step: 2, kind: 'Play', t: 330, screen: 'wide' },
+  { name: 'bg-hero-power-turns', replay: 'battlegrounds-changes', step: 3, kind: 'HeroPower', t: 420, screen: 'wide' },
+  { name: 'bg-taunt-breaks', replay: 'battlegrounds-changes', step: 4, kind: 'Trigger', t: 360, screen: 'wide' },
+  { name: 'bg-ice-breaks', replay: 'battlegrounds-changes', step: 6, kind: 'Freeze', from: 4, t: 250, screen: 'wide' },
   // Battlegrounds Duos
   { name: 'duos-tavern', replay: 'duos', step: 1, kind: 'TurnStart', screen: 'wide', lang: 'en' },
   { name: 'duos-pass', replay: 'duos', step: 2, kind: 'Pass', t: 400, screen: 'laptop' },
