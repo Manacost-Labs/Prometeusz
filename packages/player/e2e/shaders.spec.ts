@@ -49,7 +49,7 @@ for (const name of ['chromium', 'webkit', 'firefox'] as const) {
     test.skip(!existsSync(pack), 'no asset pack (HP_ASSETS_DIR)');
     test.skip(browserName !== 'chromium' && browserName !== name, `--browser ${browserName}`);
     noGame();
-    const browser = await playwright[name].launch(name === 'chromium' ? { args: chromiumArgs } : {});
+    const browser = await playwright[name].launch(name === 'chromium' ? { args: chromiumArgs } : name === 'firefox' ? { firefoxUserPrefs: { 'media.volume_scale': '0.0' } } : {});
     try {
       for (const [mode, file] of Object.entries(replays)) {
         const page = await browser.newPage({ baseURL: baseURL ?? '', viewport: { width: 1280, height: 800 } });
