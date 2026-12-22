@@ -1639,7 +1639,7 @@ Battlegrounds `hero.choice.*`, `place.*`, `tavern.upgrade`; buttons `button.*`; 
 `.tick.last`). Not in the client (empty SoundDefs): `Placement_1st` and `Placement_Win` Sound1 and Sound3,
 `Placement_Lost` Sound1; the corpses' hit is `NullSilence`.
 
-Build 37.2.2.260747 (`--cards standard`): 12002 clips, 168.8 MB, 183 events, the voices of 4083 of 8174 cards in each of
+Build 37.2.2.260747 (`--cards standard`): 12002 clips, 168.8 MB, 187 events, the voices of 4083 of 8174 cards in each of
 `en` and `ru`. Before the voices of Standard: 6048 clips, 78.7 MB; `all` would add about 460 MB (an estimate).
 
 ## Building and rebuilding after a patch
