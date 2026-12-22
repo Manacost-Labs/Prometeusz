@@ -1,12 +1,12 @@
 # Goldens: what a change did to the picture
 
-One command shoots 100 scenes of the player and shows the ones that look different from their goldens:
+One command shoots 107 scenes of the player and shows the ones that look different from their goldens:
 
 ```
 npm run -w @hearthpulse/player goldens -- check
 ```
 
-A run takes about two and a half minutes on the Mac mini (M4), two scenes at a time. Unit tests cannot see a shader that does not compile
+A run takes about three and a half minutes on the Mac mini (M4), two scenes at a time. Unit tests cannot see a shader that does not compile
 or a frame that is not drawn; this can.
 
 | Command | What it does | Exit code |
@@ -87,7 +87,7 @@ scene shows what they left running.
 |---|---|---|
 | Battlegrounds | 44: hero choice on a wide screen and a phone, a late turn with numbers like 145/212 (stealth, divine shields), Discover with the card site's sizes and in English, keywords, triple, golden card, Discover, upgrade, freeze, combat, shield, reborn, deathrattle, hero's hit, three finishers (start, blow, end), a card out of the hand, the hero power turning over, a taunt breaking, the ice breaking, a spell, places 1–8, low quality, reduced motion, phone both ways | `replays/battlegrounds.ts`, `replays/battlegrounds-late.ts`, `replays/battlegrounds-finishers.ts`, `replays/battlegrounds-changes.ts`, `battlegrounds-steps.web.hpr` |
 | Duos | 7: tavern, pass, the partner's combat, places 1–4 | `replays/duos.ts` |
-| Standard | 37: a hand of ten with changed costs (at two pixels a point, on a phone, in English) over silenced and stealthed minions, the aim of a spell and a hero power, Fatigue twice, mulligan, quest, weapon, golden and dormant, a secret going off, frozen and immune, fatigue, Discover, defeat, victory, phone upright; 20 moments of the events of a game (the heroes' fall, cards out of and into the hands, a healing, a buff, a secret's banner, a crystal's birth, a weapon's glow, deaths, the hero power's flips) | `replays/standard.ts`, `replays/standard-hand.ts`, `replays/standard-events.ts`, `synthetic-constructed.hpr` |
+| Standard | 44: a hand of ten with changed costs (at two pixels a point, on a phone, in English) over silenced and stealthed minions, the aim of a spell and a hero power, Fatigue twice, mulligan, quest, weapon, golden and dormant, a secret going off, frozen and immune, fatigue, Discover, defeat, victory, phone upright; 20 moments of the events of a game (the heroes' fall, cards out of and into the hands, a healing, a buff, a secret's banner, a crystal's birth, a weapon's glow, deaths, the hero power's flips); cards of two classes in the hand, crystals going out, a crystal's lock, the end turn button green and half-way over, a location ajar, the glow of an empty deck | `replays/standard.ts`, `replays/standard-hand.ts`, `replays/standard-events.ts`, `replays/standard-objects.ts`, `synthetic-constructed.hpr` |
 | Wild | 8: a golden location open and closed, secret in its sheath and locked, the "?" of both sides' secrets, location played, its doors, both sides | `packages/scene/test/locks-game.ts` |
 | Arena | 4: spell, victory and defeat with the run's score, phone upright | `replays/arena.ts` |
 
