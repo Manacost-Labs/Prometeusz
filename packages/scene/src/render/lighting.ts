@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { Lighting } from '../appearance.ts';
 import type { Obj, SceneState } from '../model.ts';
 import { shared } from './materials.ts';
+import { changesOf, type Moment } from './moment.ts';
 import type { Kit, TemplateName } from './kit.ts';
 import { shadowChannel } from './silhouette.ts';
 import type { SecInstance } from './section.ts';
@@ -41,6 +42,23 @@ export function boardLight(instance?: SecInstance): object | null {
     direction: light.m.slice(8, 11), color: light.color, intensity: board.m_DirectionalLightIntensity,
     shadowStrength: record(light).shadowStrength, shadowColor: board.m_ShadowColor,
   };
+}
+
+/**
+ * A table's light comes after the table (`m_AmbientTransitionDelay` 0.5 s and `m_AmbientTransitionTime` 0.25 s, the same
+ * for the combat's, of `BaconBoard*SkinBehaviour`): the one before it stays, then goes over evenly. Counted from the turn
+ * of the table (допущение: when the client asks for it is its code). Both classic tables have one colour; skins do not.
+ */
+export const AMBIENT_TURN = { delay: 500, time: 250 } as const;
+
+/** The light of the table `now`, or on its way there from the table `of` a turn just before the frame. */
+export function turnedAmbient(
+  now: THREE.Vector3 | null, moment: Pick<Moment, 'clock' | 'steps'> | null, of: (board: SceneState['board']) => THREE.Vector3 | null,
+): THREE.Vector3 | null {
+  const turn = changesOf<SceneState['board']>(moment, 'board', AMBIENT_TURN.delay + AMBIENT_TURN.time)[0];
+  const was = turn && turn.from !== turn.to ? of(turn.from) : null;
+  if (!turn || !was || !now) return now;
+  return was.clone().lerp(now, Math.max(0, (turn.since - AMBIENT_TURN.delay) / AMBIENT_TURN.time));
 }
 
 /** local centre (xz), cone radius at the portrait, intensity. The prefab's light is off at rest. */
