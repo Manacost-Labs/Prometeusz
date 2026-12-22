@@ -34,6 +34,7 @@ from hp_assets.scene.meshpack import mesh_pack
 from hp_assets.scene.particles import link_instances, particles_json
 from hp_assets.scene.portraits import portraits_json
 from hp_assets.scene.shaders import shaders_json
+from hp_assets.scene.signature import signature_json
 from hp_assets.scene.unity import Unity, load_cab_index, typetree_generator
 from hp_assets.scene.verify import SCENE_VERSION, clip_split
 from hp_assets.sounds.reader import SoundReader
@@ -530,8 +531,11 @@ def build_scene(client, root: Path, cache: Path, jobs: int = 4, spec_file: Path 
     particles = particles_json(builder, named)  # after the named clips: an FSM step lasts as long as its clip
     link_instances([boards, actors, spells], particles["effects"])
     portraits = portraits_json(builder, client, root, cache)  # before the pool is written: a tile texture joins it
-    reader = SoundReader(unity, client, log=log) if spec.get("history") else None
-    history = history_json(builder, client, root, reader.asset, cache) if spec.get("history") else None
+    more = {}  # the documents of the standard game a spec asks for by its section, each after the art they name
+    if spec.get("history") or spec.get("signature"):
+        asset = SoundReader(unity, client, log=log).asset
+        more = {key: write(builder, client, root, asset, cache)
+                for key, write in (("history", history_json), ("signature", signature_json)) if spec.get(key)}
     shaders = {"version": SCENE_VERSION, **shaders_json(unity, builder.shaders, builder.find_shader, log=log)}
     scene = {
         "version": SCENE_VERSION,
@@ -561,15 +565,15 @@ def build_scene(client, root: Path, cache: Path, jobs: int = 4, spec_file: Path 
     section["particles"] = document(root, "particles", particles, indent=None)  # compact: about half the size
     section["portraits"] = document(root, "portraits", portraits, indent=None)
     section["shaders"] = document(root, "shaders", shaders)
-    if history:
-        section["history"] = document(root, "history", history, indent=None)
+    for key, data in more.items():
+        section[key] = document(root, key, data, indent=None)
     section["clipFiles"] = clip_files(root, scene, clips["clips"], fsm["fsms"], particles["effects"])
     remove_unlisted(root / "scene" / "mesh", {Path(m["file"]).name for m in scene["meshes"]})
     section["meshPack"] = mesh_pack(root, scene["meshes"])
     remove_unlisted(root / "scene" / "tex", {Path(t["file"]).name for t in scene["textures"] if "file" in t})
     remove_unlisted(root / "scene", {"scene.json", "layout.json", "clips.json", "fsm.json", "particles.json",
                                      "portraits.json", "shaders.json", Path(section["meshPack"]["file"]).name,
-                                     *(["history.json"] if history else [])})
+                                     *(f"{key}.json" for key in more)})
     if spec.get("finishers"):
         from hp_assets.scene.finishers import build_finishers  # it builds on this module
 
@@ -586,7 +590,8 @@ def build_scene(client, root: Path, cache: Path, jobs: int = 4, spec_file: Path 
         "portraits": len(portraits["cards"]),
         "shaders": len(shaders["shaders"]),
         "shaderFormulas": len(shaders["read"]),
-        **({"historyTiles": len(history["cards"])} if history else {}),
+        **{name: len(more[key]["cards"]) for key, name in (("history", "historyTiles"), ("signature", "signatureCards"))
+           if key in more},
     }
     return section
 
