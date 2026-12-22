@@ -110,6 +110,14 @@ export const SCENES: readonly GoldenScene[] = [
   { name: 'std-weapon-breaks', replay: 'standard-events', step: 10, kind: 'Attack', t: 1300, screen: 'laptop' },
   { name: 'std-power-swap', replay: 'standard-events', step: 23, kind: 'Play', t: 1000, screen: 'laptop' },
   { name: 'std-heroes-fall', replay: 'standard-events', step: 0, kind: 'Start', t: 200, screen: 'laptop' },
+  // The table's own objects half-way through a change and as they rest.
+  { name: 'std-two-classes', replay: 'standard-objects', step: 1, kind: 'TurnStart', screen: 'retina' },
+  { name: 'std-crystals-go-out', replay: 'standard-objects', step: 2, kind: 'Play', t: 350, screen: 'wide' },
+  { name: 'std-button-green', replay: 'standard-objects', step: 4, kind: 'HeroPower', screen: 'wide' },
+  { name: 'std-button-turns', replay: 'standard-objects', step: 5, kind: 'TurnStart', t: 250, screen: 'wide' },
+  { name: 'std-crystal-lock', replay: 'standard-objects', step: 6, kind: 'TurnStart', t: 1100, screen: 'wide' },
+  { name: 'std-location-ajar', replay: 'standard-objects', step: 6, kind: 'TurnStart', screen: 'wide' },
+  { name: 'std-empty-deck', replay: 'standard-objects', step: 8, kind: 'TurnStart', t: 250, screen: 'wide' },
   { name: 'std-phone-upright', replay: 'standard', step: 16, kind: 'HeroPower', screen: 'upright' },
   // Wild
   { name: 'wild-secret-sheathed', replay: 'wild', step: 2, kind: 'Play', screen: 'laptop' },

@@ -238,7 +238,7 @@ export function frameContexts(
   return steps.map((step, i) => {
     const frame = step.frame;
     if (frame.phase === 'Combat') last = opponentOf(frame) ?? last;
-    if (frame.kind === 'TurnStart' || frame.kind === 'Start' || frame.phase !== 'Shop') used = [];
+    if (frame.kind === 'TurnStart' || frame.kind === 'Start') used = [];
     if (frame.kind === 'HeroPower') used = [...used, frame.actor?.id ?? 0];
     if (frame.kind === 'CombatStart') glow = true;
     if (frame.kind === 'TurnStart' || frame.kind === 'CombatStart') knocked = undefined;
