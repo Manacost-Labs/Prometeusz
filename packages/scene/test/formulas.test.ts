@@ -92,6 +92,17 @@ describe('the shaders\' formulas (scene/shaders.json)', () => {
     expect(value(m, 'inten')).toBe(0.8);
   });
 
+  it('the dome of elusive keeps its look: by the formula it blackens the portrait', () => {
+    const dome = (): string => ['FX_UntargetableDome', 'GenFX_UntargetableDome_Diamond', 'FX_Battlecry_Glow'].map((name) => make(def(TURN, { name })).fragmentShader).join('|');
+    const before = dome().split('|');
+    readFormulas(doc([TURN]));
+    const now = dome().split('|');
+    expect(now.slice(0, 2)).toEqual(before.slice(0, 2));
+    expect(now[2]).not.toBe(before[2]);
+    // The simple tier: the clouds' mean for their picture.
+    expect(now[0]).toContain(': vec4(0.44)');
+  });
+
   it('its inner shards glow at the rim, their back faces culled', () => {
     readFormulas(doc([INNER]));
     const m = make(def(INNER, { floats: { _FresnelWidth: 2.2, _FresnelAlpha: 2.2, _FresnelIntensity: 4.2, _Intensity: 0 } }));
