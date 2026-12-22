@@ -448,8 +448,9 @@ export class SceneView {
     this.glowFx.fade.value = state.glow * GLOW_LEVEL;
     const seen = this.seen;
     seen.clear();
+    const fading = this.low || turning || fade > 0 ? null : Crossfade.fading(state);
     for (const key in state.objects) {
-      const o = over?.key === key ? over : state.objects[key] as Obj;
+      const o = over?.key === key ? over : key === fading?.key ? { ...fading, alpha: 1 } : state.objects[key] as Obj;
       if (key === KEYS.corners) {
         if (face && !face.corners) continue;
         if (fixed) {
@@ -494,11 +495,23 @@ export class SceneView {
     let behind = 0;
     for (const a of this.actors.values()) behind = Math.max(behind, a.behind);
     if (behind > 0.001) {
+      if (fading) this.actors.get(fading.key)?.apply(fading);
       // The marks belong to the table: they go out of focus with it.
       this.drawEnd(behind, still, over && !(over.key in state.objects) ? this.actors.get(over.key) : undefined, drawMarks);
     } else {
       this.behind.release();
-      this.shaking(() => { renderer.render(this.scene, this.camera); });
+      const card = fading ? this.actors.get(fading.key)?.root : undefined;
+      this.shaking(() => {
+        const drawn = (): void => { renderer.render(this.scene, this.camera); };
+        if (!fading || !card) {
+          drawn();
+          return;
+        }
+        this.crossfade.layered(renderer, fading.alpha, (on) => {
+          card.visible = on;
+          drawn();
+        });
+      });
     }
     if (!this.low) {
       if (turning) this.crossfade.keep(renderer);

@@ -1,5 +1,6 @@
 // What is drawn over the finished frame of the table: our marks, and the table before a turn as it fades.
 import * as THREE from 'three';
+import { CN_KEYS } from '../constructed/snapshot.ts';
 import type { Mark } from '../marks.ts';
 import type { Obj, SceneState } from '../model.ts';
 import { drawPartners, drawStepMarks } from './marks-draw.ts';
@@ -83,6 +84,12 @@ export class MarksLayer {
  * (`resize`: the frame's size in CSS px).
  */
 export class Crossfade {
+  /** The large card of a play in `state` while it comes or goes: the one object drawn as one picture (`layered`). */
+  static fading(state: Pick<SceneState, 'objects'>): Obj | null {
+    const o = state.objects[CN_KEYS.played];
+    return o && o.alpha > 0.001 && o.alpha < 0.999 ? o : null;
+  }
+
   private target: THREE.WebGLRenderTarget | null = null;
   private frame: THREE.FramebufferTexture | null = null;
   private readonly at = new THREE.Vector2();
@@ -156,6 +163,24 @@ export class Crossfade {
     renderer.render(scene, camera);
     renderer.setRenderTarget(null);
     this.captured = true;
+  }
+
+  /**
+   * A frame whose large card stands at `alpha`: `draw` draws it without the card, copied, then with the card whole, and
+   * the copy lies over it at the rest. The card fades as one picture: every shader of a card's face in the client writes
+   * its colour over what is under it (`Blend One Zero`), so no layer of it is ever seen through another.
+   */
+  layered(renderer: THREE.WebGLRenderer, alpha: number, draw: (card: boolean) => void): void {
+    draw(false);
+    if (!this.frame) return;
+    renderer.copyFramebufferToTexture(this.frame, this.at);
+    // The texture no longer holds a frame of a turn to come.
+    this.kept = this.captured = false;
+    renderer.clear();
+    draw(true);
+    this.material.map = this.frame;
+    this.material.opacity = 1 - alpha;
+    renderer.render(this.scene, this.camera);
   }
 
   /** Over the frame just drawn at `alpha`, while the fade of a captured turn lasts. */
