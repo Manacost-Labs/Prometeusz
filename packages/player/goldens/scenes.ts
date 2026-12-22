@@ -92,6 +92,7 @@ export const SCENES: readonly GoldenScene[] = [
   { name: 'std-location-death', replay: 'standard-events', step: 18, kind: 'Use', t: 1250, screen: 'laptop' },
   { name: 'std-weapon-breaks', replay: 'standard-events', step: 10, kind: 'Attack', t: 1300, screen: 'laptop' },
   { name: 'std-power-swap', replay: 'standard-events', step: 23, kind: 'Play', t: 1000, screen: 'laptop' },
+  { name: 'std-heroes-fall', replay: 'standard-events', step: 0, kind: 'Start', t: 200, screen: 'laptop' },
   { name: 'std-phone-upright', replay: 'standard', step: 16, kind: 'HeroPower', screen: 'upright' },
   // Wild
   { name: 'wild-secret-sheathed', replay: 'wild', step: 2, kind: 'Play', screen: 'laptop' },

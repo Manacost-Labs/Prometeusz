@@ -539,6 +539,7 @@ class Player {
     this.root.dataset['speed'] = String(speed);
     this.playback = new Playback(scene, realClock, speed, this.reduced, state => { this.onPlayback(state); },
       () => { this.fail('unknown'); });
+    this.playback.opening = loaded.replay.kind === 'constructed';
     // A scene made again (Try again) after a gesture has its sound at once.
     this.applySound(false);
     this.layout();
