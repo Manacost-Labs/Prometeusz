@@ -10,6 +10,7 @@ import type { Jolt } from './render/shake.ts';
 import { choreoScreens } from './screens/choreo.ts';
 import { KEYS, roleOf } from './screens/objects.ts';
 import { SCREEN_MS } from './screens/timings.ts';
+import { restorePowers, revealTile, ringBadge } from './tavern-tails.ts';
 import { CLIENT, endRoundLead, KIND_MS, PART, PAUSE, SPAWN_IN, SPAWN_IN_TURN, TRIPLE, VIDEO } from './timings.ts';
 
 // A step's animation is a set of tracks over the still scenes before and after it (design.md §П1, AC10, AC11):
@@ -522,7 +523,6 @@ function choreoTavern(b: Builder, step: BgStep, kind: StepKind, t: Times, visibl
       const half = KIND_MS.Upgrade / 2;
       if (b.before('bob') && b.after('bob')) {
         b.add('bob', 'tier', half, 0, (b.before('bob') as Obj).tier, (b.after('bob') as Obj).tier, 'step', 'main');
-        b.bump('bob', 'flash', half, KIND_MS.Upgrade - half, 1, 'main');
       }
       b.global('tier', half, 'main');
       b.global('gold', half, 'main');
@@ -585,6 +585,7 @@ function choreoTavern(b: Builder, step: BgStep, kind: StepKind, t: Times, visibl
       fromBob(b, newKeys(b, ROW_KINDS, 'B'), intro + VIDEO.boardTurn);
       b.global('gold', swap, 'main');
       b.global('tier', swap, 'main');
+      restorePowers(b, swap);
       t.enter = swap;
       break;
     }
@@ -902,7 +903,8 @@ export function choreograph(prev: SceneState, step: BgStep, next: SceneState, ct
     for (const p of ['x', 'y', 'z', 'scale', 'rot'] as const) {
       if (a[p] === z[p] || b.has(key, p)) continue;
       if (leader) {
-        const pop = p === 'x' && a.z === z.z;
+        // Across the column it only pops out and in, whatever its place does.
+        const pop = p === 'x';
         b.add(key, p, 0, pop ? TILE_POP : PART.leaders, a[p], z[p], pop ? 'linear' : 'outExpo', 'leaders');
       } else if (slide === null) b.add(key, p, shiftAt, PART.shift, a[p], z[p], 'outExpo', 'shift');
       else {
@@ -947,6 +949,7 @@ export function choreograph(prev: SceneState, step: BgStep, next: SceneState, ct
 
   // A table that turns shows its cards as they are: nothing comes or goes on them.
   if (!quiet) lookTurns(b);
+  ringBadge(b);
   const played = kind === 'Play' && actorKey !== null ? b.after(actorKey) : undefined;
   if (played?.kind === 'minion' && ctx.cries?.(played.cardId)) battlecry(b, played.key, times.land, times.impact ?? times.land);
 
@@ -961,7 +964,7 @@ export function choreograph(prev: SceneState, step: BgStep, next: SceneState, ct
   for (const o of Object.values(next.objects)) {
     if (o.key in prev.objects || b.has(o.key, 'alpha')) continue;
     // A leaderboard tile is revealed whole (`actor:leaderboard.tile`: its root hidden until Reveal).
-    if (o.kind === 'leader') b.add(o.key, 'alpha', times.enter, 0, 0, 1, 'step', 'appear');
+    if (o.kind === 'leader') revealTile(b, o.key, times.enter);
     else b.enter(o.key, times.enter, PART.appear, 0, 'appear');
   }
   for (const p of ['board', 'phase', 'gold', 'maxGold', 'tier', 'place', 'glow'] as const) {

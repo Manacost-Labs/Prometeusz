@@ -5,7 +5,7 @@ import type { Builder, Lane, Track } from './choreo.ts';
 import type { NumProp, Obj, ObjKind, StepProp } from './model.ts';
 import { DETAIL_MS } from './render/details.ts';
 
-type Turn = Extract<NumProp, `${string}Turn`>;
+export type Turn = Extract<NumProp, `${string}Turn`>;
 
 interface Look {
   turn: Turn;
@@ -32,16 +32,25 @@ const LOOKS: readonly Look[] = [
   { turn: 'armorTurn', kinds: ['hero'], fields: ['armor'], on: (o) => o.armor > 0, ms: DETAIL_MS.armor },
 ];
 
-const TURNS: ReadonlySet<string> = new Set(LOOKS.map((l) => l.turn));
+/** The turns `tavern-tails.ts` starts by itself. */
+const TAILS: readonly Turn[] = ['tierTurn', 'revealTurn'];
+const TURNS: ReadonlySet<string> = new Set([...LOOKS.map((l) => l.turn), ...TAILS]);
 
 /** What goes on in the next step wherever it is played on, a tavern's too: a look's change or a battlecry's glow. */
 export const isLook = (tr: Track): boolean => TURNS.has(tr.prop) || tr.prop === 'battlecry';
 
 /** The longest a change plays, ms: how far back a step can have one to go on with. */
-export const LOOK_MAX = Math.max(...LOOKS.flatMap((l) => [l.ms.on, l.ms.off]), DETAIL_MS.battlecry.off);
+export const LOOK_MAX = Math.max(...LOOKS.flatMap((l) => [l.ms.on, l.ms.off]), DETAIL_MS.battlecry.off, DETAIL_MS.badge.on, DETAIL_MS.reveal.on);
 
 /** They do not lengthen their step (`settle`). */
 const LANE: Lane = 'look';
+
+/** `turn` of the object `key` runs 0 -> 1 over `dur` from `at`; at rest until then, or going on with the change before. */
+export function playTurn(b: Builder, key: string, turn: Turn, at: number, dur: number): void {
+  const carried = [...b.carried].some((tr) => tr.key === key && tr.prop === turn);
+  if (at > 0 && !carried) b.add(key, turn, 0, 0, 1, 1, 'step', LANE);
+  b.add(key, turn, at, dur, 0, 1, 'linear', LANE);
+}
 
 /**
  * The changes of look of the step: for every object that stood there before and still does, each look that comes or goes
@@ -73,14 +82,11 @@ export function lookTurns(b: Builder): void {
       }
       const at = Math.max(0, ...switches.map((tr) => tr.start));
       const dur = comes ? ms.on : ms.off;
-      const carried = running.has(`${key}|${turn}`);
       if (dur === 0) {
-        if (carried) b.add(key, turn, at, 0, 1, 1, 'step', LANE);
+        if (running.has(`${key}|${turn}`)) b.add(key, turn, at, 0, 1, 1, 'step', LANE);
         continue;
       }
-      // At rest until then (or going on with the change before).
-      if (at > 0 && !carried) b.add(key, turn, 0, 0, 1, 1, 'step', LANE);
-      b.add(key, turn, at, dur, 0, 1, 'linear', LANE);
+      playTurn(b, key, turn, at, dur);
     }
   }
 }
