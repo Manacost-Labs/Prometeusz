@@ -180,6 +180,10 @@ export function choreographConstructed(prev: SceneState, step: CnStep, next: Sce
   let landed: number | null = null;
   /** A card of ours on P2l's table: its row makes room as the hand brings it. */
   let room: number | undefined;
+  /** When the card played is wholly seen: the secrets it sets off (`answers`) go then. */
+  let seen: number;
+  let aims: number | undefined;
+  const answers = Object.values(prev.objects).filter((o) => kind === 'Play' && o.kind === 'secret' && o.look?.startsWith('std:secret:') && !(o.key in next.objects)).map((o) => o.key);
   const aimed = aimTarget(frame, prev, next) !== null;
   /** When the spells of the heroes knocked out in the step are done. */
   let knocked = 0;
@@ -191,7 +195,8 @@ export function choreographConstructed(prev: SceneState, step: CnStep, next: Sce
 
   switch (kind) {
     case 'Play':
-      ({ impact, landed, room } = play(b, step, aimed, crowded, cleared));
+      ({ impact, landed, room, seen, aims } = play(b, step, aimed, crowded, cleared, answers.length > 0));
+      for (const key of answers) leave(b, key, seen, PART.fade, 0, 'leave');
       animateSpellEffect(b, frame, impact);
       break;
     case 'HeroPower':
@@ -472,10 +477,10 @@ export function choreographConstructed(prev: SceneState, step: CnStep, next: Sce
   for (const p of ['gold', 'maxGold'] as const) if (prev[p] !== next[p]) b.add('', p, quiet ? 0 : at, 0, prev[p], next[p], 'step', 'stat');
 
   const least = Math.max(own, afterDraw, knocked, held);
-  objectChanges(b, step, strikesOf(step, next), least);
+  objectChanges(b, step, strikesOf(step, next));
   const settled = settle(b, least);
   // The arrow, from the card on the table (as it lands) or the hero who played it.
-  const aim = impact === null ? null : aimOf(frame, prev, next, landed ?? 0, impact);
+  const aim = impact === null ? null : aimOf(frame, prev, next, landed ?? aims ?? 0, impact);
   const { duration } = settled;
   return {
     kind, prev, next, tracks: fitSlides(settled.tracks, duration), impact, duration,

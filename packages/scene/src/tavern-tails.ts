@@ -1,5 +1,5 @@
 // What goes on in a Battlegrounds tavern past the event that starts it (docs/scene.md "The changes of a look"): the tier
-// badge rung by an upgrade, a leaderboard tile lit as it comes, a used hero power turned back as the next tavern opens.
+// badge rung by an upgrade, a leaderboard tile there at once, a used hero power turned back as the next tavern opens.
 // Each runs an `Obj` field 0 -> 1 in a straight line over its `DETAIL_MS`; `choreo.ts` says when.
 import type { Builder } from './choreo.ts';
 import { playTurn } from './looks.ts';
@@ -15,13 +15,12 @@ export function ringBadge(b: Builder): void {
 }
 
 /**
- * A leaderboard tile is there at once and glows (`actor:leaderboard.tile`, Reveal: its root comes on and the Animator under
- * it starts `Spawn_glow`). All the tiles together: in what order the client's code sends Reveal is not in the pack and no
- * recording shows it (допущение).
+ * A leaderboard tile is there at once and whole. The client lights only a tile it hid and showed while the hero choice lasts
+ * (`PlayerLeaderboardTeam.SetRevealed`, `Bacon_TilePlayer_Spawn_glow`): the choice stands over our leaderboard, and the file does
+ * not say that a tile was hidden. So no light here.
  */
-export function revealTile(b: Builder, key: string, at: number): void {
+export function showTile(b: Builder, key: string, at: number): void {
   b.add(key, 'alpha', at, 0, 0, 1, 'step', 'appear');
-  playTurn(b, key, 'revealTurn', at, DETAIL_MS.reveal.on);
 }
 
 /**

@@ -116,8 +116,9 @@ TASK-2026-12-05-web-replay-player. Reference: the owner's recording (`reference-
 - A word faces the camera at its node: laid flat where its node stands up (the button words, as the recording shows
   them). The styles' `plane` (P2f) agrees for every string but 37.2's `hideButton` (`xz`, though its node lies flat), so
   the node's transform decides.
-- The Recruit sign's rays (`YourTurn_glow`, the scene's `AddMultiply` family) are faint beside the recording's glow,
-  and the blur and vignette its FSM asks for (`BlurVignetteAction`) are not drawn.
+- The Recruit sign's rays (`YourTurn_glow`) are faint beside the recording's glow in a pack without the formula of
+  `AddMultiplyFXRotation`; with it they are brighter (not measured against the recording). The blur
+  and vignette its FSM asks for (`BlurVignetteAction`) are not drawn.
 - The corners' turn on the default tables: the recording plays every combat on board skins, so the clips are not
   checked against it; the tavern face is the FSM's reading above.
 - Timings of the end screen's 2nd-8th frames and of a trinket or quest choice: the 1st place's and the Discover's

@@ -300,12 +300,12 @@ function build(tl: Timeline, step: CnStep, index: number): FxEvent[] {
         lines ? upBy((t) => HAND_HOLD.ours * Math.min(Math.max(1 - (t - shown) / down, 0), 1)) : {});
     }
   }
-  // A secret revealed (gone from its zone outside a play of it): the banner of its class.
+  // A secret revealed (gone from its zone outside a play of it): the banner of its class as it goes, after the card that set it off.
   if (frame.kind !== 'Play' || frame.by !== null) {
     for (const [key, a] of Object.entries(prev.objects)) {
       if (a.kind !== 'secret' || key in next.objects) continue;
       const cls = (a.look ?? '').startsWith('std:secret:') ? (a.look ?? '').slice('std:secret:'.length) : null;
-      if (cls) add(`std.secret.banner.${cls}`, key, 0, placeOf(a));
+      if (cls) add(`std.secret.banner.${cls}`, key, firstTrack(key, 'leave', 'alpha') ?? 0, placeOf(a));
     }
   }
   // A minion asleep (`Obj.asleep`, the client's `EntityBase.IsAsleep`): its Zzz (`Card_Play_Ally_Zzz`, FX_Zzz looping)

@@ -333,13 +333,15 @@ function family(def: MatDef, get: TexGetter): Built {
     }
     u.scroll = { value: new THREE.Vector2(f('_ScrollX', f('_FxScrollX', 0)), f('_ScrollY', f('_FxScrollY', 0))) };
     const sparks = def.name === SHIELD.sparks;
+    // The simple tier takes the clouds' mean for their picture: at 1 the elusive dome was bright gold (`GenFX_clouds1`: 111 of 255).
+    const clouds = sparks ? SHIELD.clouds : def.name === 'FX_UntargetableDome' ? 0.44 : 1;
     return {
       family: 'premultiplied', uniforms: u, ...(spin && { clip: { _Intensity: 'inten' } }),
       frag: `uniform sampler2D map; uniform sampler2D map2; uniform vec4 tint; uniform float inten; uniform vec2 scroll; uniform float hasFx;
         ${spin ? 'uniform float spin;' : ''}
         void main(){ vec2 p = vUv;
           ${spin ? 'if (uSimple < 0.5) { float a = spin * time; p = mat2(cos(a), sin(a), -sin(a), cos(a)) * (p - 0.5) + 0.5; }' : ''}
-          vec4 b = texture2D(map, p); vec4 fxc = (hasFx > 0.5 && uSimple < 0.5) ? texture2D(map2, vUv1 + time * scroll * 0.1) : vec4(${sparks ? SHIELD.clouds.toFixed(2) : '1.0'});${sparks ? `
+          vec4 b = texture2D(map, p); vec4 fxc = (hasFx > 0.5 && uSimple < 0.5) ? texture2D(map2, vUv1 + time * scroll * 0.1) : vec4(${clouds === 1 ? '1.0' : clouds.toFixed(2)});${sparks ? `
           b.rgb *= min(b.rgb / ${SHIELD.rim.toFixed(2)}, vec3(1.0));` : ''}
           vec4 r = vec4(b.rgb * tint.rgb, b.a * max(tint.a - b.a, 0.0)) * fxc; gl_FragColor = clamp(r * inten, 0.0, 1.0) * uFade; }`,
     };
@@ -593,6 +595,7 @@ export function makeMaterial(def: MatDef, get: TexGetter, fxu: ActorFx = actorFx
   }) as SceneMaterial;
   if (def.name === 'FX_Wind1' && b.uniforms.place) windCurls(mat);
   if (b.depthWrite) mat.depthWrite = true;
+  if (b.cull) mat.side = THREE.FrontSide;
   if (b.depthAlways) mat.depthFunc = THREE.AlwaysDepth;
   mat.userData = { def, family: b.family, queue: def.queue > 0 ? def.queue : transparent ? 3000 : 2000, ...(b.clip && { clip: b.clip }) };
   return mat;

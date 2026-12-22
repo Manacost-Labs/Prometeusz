@@ -66,7 +66,7 @@ export function templatesOf(o: Obj): TemplateName[] {
       if (o.frozen) out.push('spellFrozen');
       break;
     case 'leader':
-      out.push('leaderTile', 'leaderGlow');
+      out.push('leaderTile');
       break;
     case 'trinket':
       out.push('trinket');

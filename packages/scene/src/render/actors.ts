@@ -16,7 +16,7 @@ import { VIDEO } from '../timings.ts';
 import type { Clip } from '../screens/clips.ts';
 import { armorShift, overrideShift, type SecScene } from './section.ts';
 import { faceUp, lightCoins, PRICE_NODE, PRICE_TEMPLATES } from './price.ts';
-import { ArmorShield, flipInto, MinionDetails, TileGlow, type Host } from './changes.ts';
+import { ArmorShield, flipInto, MinionDetails, type Host } from './changes.ts';
 import { BadgeSwing } from './tier-badge.ts';
 import { played, DETAIL_MS } from './details.ts';
 import { DEITY_FLIP } from '../screens/timings.ts';
@@ -669,7 +669,9 @@ class MinionActor extends Actor {
     this.spell('poison', o.poisonous);
     this.spell('venom', o.venomous && !o.poisonous);
     this.spell('lifesteal', o.lifesteal && !o.poisonous && !o.venomous);
-    this.spell('elusive', o.elusive);
+    const dome = this.spell('elusive', o.elusive);
+    // Without its second texture, a few sparks (the simple tier does not read it), the motes are a white dome.
+    if (dome) for (const m of dome.children) if (m.name.endsWith('_Motes')) m.visible = shared.simple.value < 0.5;
     this.spell('enrage', o.enraged);
     this.spell('windfury', o.windfury);
     this.spell('deathrattle', o.deathrattle);
@@ -1251,8 +1253,6 @@ class LeaderActor extends Actor {
   private readonly icons = new Map<string, THREE.Object3D[]>();
   private readonly ranks: [number, Num][] = [];
   private readonly glow: THREE.Mesh;
-  /** The light over the tile as it comes. */
-  private readonly reveal: TileGlow;
   /**
    * Each portrait slot with the prefab's material and the hero's framing (`Custom/HistoryTilePortrait`, P2g): the slot
    * shows one of the two.
@@ -1312,7 +1312,6 @@ class LeaderActor extends Actor {
     this.glow.renderOrder = 3_089_000;
     this.body.add(this.glow);
     this.owned.push(glowMat, glowGeo);
-    this.reveal = new TileGlow(this.host());
   }
 
   private show(icon: string, on: boolean): void {
@@ -1370,7 +1369,6 @@ class LeaderActor extends Actor {
       d.opponent = o.opponent;
       this.glow.visible = o.opponent;
     }
-    this.reveal.draw(o);
   }
 
   /** A tile texture of its own (`tex`), looked up once when the hero changes. */

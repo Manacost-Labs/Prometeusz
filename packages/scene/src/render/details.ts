@@ -38,8 +38,6 @@ export const DETAIL_MS = {
   lock: { on: 0, off: 500 },
   /** `actor:tier.badge`, Action: its longest punch, the shield's 3.2 s after 0.05 s (`TIER_BADGE`). */
   badge: { on: 3250, off: 0 },
-  /** `Bacon_TilePlayer_Spawn_glow`. */
-  reveal: { on: 1900, off: 0 },
   /** `spell:std.battlecry`: `battlecry` itself, 0.08 to 1 (`inQuad`) and, at the cry, 1 to 0 (`outQuad`). */
   battlecry: { on: 100, off: 500 },
 } as const;
@@ -144,7 +142,6 @@ export const DETAIL_CLIPS = {
   armorSplit: 'ArmorShield:Armor_Broken_R_mesh',
   armorFlash: 'Armor_Spawn_flash',
   armorWeld: 'Armor_Spawn_weld',
-  tileGlow: 'Bacon_TilePlayer_Spawn_glow',
 } as const;
 
 /** The clip files (`scene/clips/index.json`) of the changes a replay with these templates can show. */
@@ -153,7 +150,6 @@ export function detailClipFiles(templates: ReadonlySet<TemplateName>): string[] 
     ['taunt', 'spells.taunt'], ['tauntGolden', 'spells.taunt'], ['armor', 'spells.hero.armor'],
     ['reborn', 'spells.reborn|Card_Play_Ally_Reborn/GameObjectContainer'],
     ['dormant', 'spells.std.dormant|Card_Play_Ally_Dormant/GameObjectContainer'], ['minionGolden', 'actors.minion.premium'],
-    ['leaderGlow', 'actors.leaderboard.tile|PlayerLeaderboardTeamSolo/HistoryTile_Player/PlayerCard 1/RootObject/SpawnFX/Glow_plane'],
   ];
   return [...new Set(of.filter(([t]) => templates.has(t)).map(([, file]) => file))];
 }
@@ -210,10 +206,6 @@ export function detailRecipes(parts: (inst: SecInstance, loaded: Loaded, o?: Pla
     glints: (s, l) => {
       const a = s.actors['minion.premium'];
       return a ? some(parts(a, l, { under: '/Glints/' }), { transforms: a.transforms.map((t, i) => (i === 0 ? { ...t, p: [0, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] } : t)) }) : null;
-    },
-    leaderGlow: (s, l) => {
-      const a = s.actors['leaderboard.tile'];
-      return a ? some(parts(a, l, { under: '/SpawnFX/Glow_plane' })) : null;
     },
     // Read when it is cut, not as the files load: `screens/kit.ts` imports `render/section.ts`, which calls this.
     armorFx: (...a) => spell('hero.armor', { skip: ['/Armor/'], poses: ARMOR_CLOSED })(...a),
