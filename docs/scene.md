@@ -392,7 +392,11 @@ Card and table images are fetched on the page and decoded as `ImageBitmap` in a 
 the main thread that took 1.5-14 ms a picture at CPU x4 (R6 finding 2). Without a worker, or once it fails to start
 (a policy refused it), the page decodes as three's `ImageBitmapLoader` did. `ImageBitmap` only where three.js itself
 uses it (not without `createImageBitmap`, not in Safari before 17 or Firefox before 98, whose `ImageBitmap` options are
-not applied; `imageBitmapsWork` in `src/assets.ts`), elsewhere and for the digit atlas by TextureLoader. Either way a
+not applied; `imageBitmapsWork` in `src/assets.ts`), elsewhere and for the digit atlas by TextureLoader. WebKit (Safari, every
+browser of iOS, an app's web view) decodes them in `<img>` elements instead (`PictureElements`): its `createImageBitmap`
+turns pictures over one after another through the GPU process, 178 of a replay in 6 s and 60 ms for one scaled to a
+card's width, so that steps waited `SHOW_WAIT_MS` for their pictures; the pixels on the GPU are the same byte for byte
+(61 of the pack's textures compared). First step on an M4: 1.9 s before, 0.45 s after. Either way a
 texture goes to the GPU when it arrives, one a frame after its draw, not in the first frame that shows it; the shots
 count the shader programs linked while the x4 combat plays (none expected after the warm-up).
 
