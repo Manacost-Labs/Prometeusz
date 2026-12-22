@@ -324,6 +324,9 @@ const SPELLS: { name: TemplateName; key: string; skip?: string[]; only?: string[
   // Toreth's shield is not drawn; the death shards and the scrolling gleam are parts of the change (`tauntFx`).
   { name: 'taunt', key: 'taunt', skip: ['Death', 'Gleam'] },
   { name: 'tauntGolden', key: 'taunt.premium', skip: ['Death', 'Gleam'] },
+  // The shield of a hidden minion, seen through (80, 81).
+  { name: 'tauntStealth', key: 'taunt.stealth', skip: ['Death', 'Gleam'] },
+  { name: 'tauntStealthGolden', key: 'taunt.premium.stealth', skip: ['Death', 'Gleam'] },
   { name: 'shield', key: 'divine.shield', skip: ['Toreth', 'Cracks'] },
   // Both shatter containers include the same idle rim. Drawing both blows out the portrait.
   { name: 'reborn', key: 'reborn', skip: ['Fragment', 'GameObjectContainer (1)'] },
@@ -364,6 +367,11 @@ const SPELLS: { name: TemplateName; key: string; skip?: string[]; only?: string[
   { name: 'summonGlow', key: 'spawn', only: ['SummonMinion_quad'] },
 ];
 
+const UNLIT_CARD = 'Custom/Card/UnlitTransparent';
+/** The program a hidden minion's shield is drawn by: the same passes, blend and properties under another name. */
+const drawnAs = (list: Part[]): Part[] => list.map((p) => (p.mats.some((m) => m.shader === UNLIT_CARD)
+  ? { ...p, mats: p.mats.map((m) => (m.shader === UNLIT_CARD ? { ...m, shader: 'Hero/Unlit/Unlit_TransparentColor' } : m)) } : p));
+
 function spellTemplate(spec: (typeof SPELLS)[number], spell: SecInstance, fsm: FsmDoc | null, loaded: Loaded): Template {
   const pose = spellPose(spell, fsm);
   const opts: PlaceOptions = { keepRoot: true, poses: pose.poses, show: pose.show, alpha: pose.alpha };
@@ -376,7 +384,7 @@ function spellTemplate(spec: (typeof SPELLS)[number], spell: SecInstance, fsm: F
   // Spells whose FSM shows their model without a birth tween (poison, venom, windfury, frozen, deathrattle):
   // every renderer of the spell is its idle look.
   if (list.length === 0) list = parts(spell, loaded, { ...opts, show: new Set(spell.nodes.map((n) => name(n.path))) });
-  return { parts: list, anchors: {}, rig: { transforms: spell.transforms, poses: pose.poses } };
+  return { parts: drawnAs(list), anchors: {}, rig: { transforms: spell.transforms, poses: pose.poses } };
 }
 
 /**

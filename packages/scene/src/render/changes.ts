@@ -133,7 +133,11 @@ export class MinionDetails extends Pieces {
 
   private taunt(o: Obj, low: boolean): void {
     const turning = o.tauntTurn < 1;
-    const shield = this.version(o, o.taunt, 'taunt', 'tauntGolden');
+    const plain = this.version(o, o.taunt, 'taunt', 'tauntGolden');
+    const hidden = this.version(o, o.taunt && o.stealth, 'tauntStealth', 'tauntStealthGolden');
+    const shield = o.stealth && this.host.template(hidden) ? hidden : plain;
+    if (shield !== hidden) this.show(hidden, false);
+    if (shield !== plain) this.show(plain, false);
     const t = played(o.tauntTurn, o.taunt ? DETAIL_MS.taunt.on : DETAIL_MS.taunt.off);
     const size = o.taunt ? (turning ? tauntGrowth(t) : 1) : 0;
     this.show(shield, size > 0)?.pose(size === 1 ? null : (rig) => { rig.scale('/Taunt_Shield_mesh', size); });

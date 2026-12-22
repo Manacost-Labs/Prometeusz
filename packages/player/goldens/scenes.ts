@@ -137,6 +137,8 @@ export const SCENES: readonly GoldenScene[] = [
   { name: 'std-blow-large', replay: 'standard-rest', step: 4, kind: 'Attack', t: 700, screen: 'laptop' },
   { name: 'std-minions-hop', replay: 'standard-rest', step: 5, kind: 'Attack', t: 1550, screen: 'laptop' },
   // Theirs is silenced by the blow: its motes are gone, ours stay.
+  // A taunt in stealth of either side, the golden one theirs, beside a plain one.
+  { name: 'std-taunt-stealth', replay: 'standard-marks', step: 1, kind: 'TurnStart', screen: 'laptop' },
   { name: 'std-spell-damage', replay: 'standard-marks', step: 4, kind: 'Attack', screen: 'laptop' },
   { name: 'std-phone-upright', replay: 'standard', step: 16, kind: 'HeroPower', screen: 'upright' },
   // Wild

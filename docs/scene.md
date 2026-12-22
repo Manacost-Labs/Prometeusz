@@ -504,6 +504,9 @@ or at once without a target.
 
 `tierTurn` and the hero power's way back in the Battlegrounds are started by `src/tavern-tails.ts`, not by `lookTurns`: a `TurnStart` turns the table and is left alone there.
 
+- **A taunt in stealth** is `taunt.stealth` or `taunt.premium.stealth` of the pack (the client's spells 80, 81): the same shield at 0.294
+  of its opacity, with the times of the taunt. When the stealth goes and the taunt stays, the whole shield is there at once
+  (допущение). A pack without the templates shows the whole one.
 - **The tier's badge** rings from the moment Bob's tier changes. The same state swells, lights and colours the number of the
   "Tavern Tier" banner (`Root/Banner/CounterText`); the prefab has the banner off and the recording does not show it, so
   that part is not drawn.

@@ -20,6 +20,7 @@ export function templatesOf(o: Obj): TemplateName[] {
       out.push(o.golden ? 'highlightGolden' : 'highlight');
       // A golden taunt falls back to the plain one in a pack without its own.
       if (o.taunt) out.push(...(o.golden ? ['tauntGolden', 'taunt', 'tauntFxGolden', 'tauntFx'] as const : ['taunt', 'tauntFx'] as const));
+      if (o.taunt && o.stealth) out.push(...(o.golden ? ['tauntStealthGolden', 'tauntStealth'] as const : ['tauntStealth'] as const));
       // Its change comes with the look: a step that takes the look away finds the parts it breaks into.
       if (o.elite) out.push(...(o.golden ? ['dragonGolden', 'dragon'] as const : ['dragon'] as const));
       if (o.golden) out.push('glints');
