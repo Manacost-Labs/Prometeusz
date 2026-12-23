@@ -16,15 +16,22 @@ const MOMENTS: readonly { mode: string; replay: ReplayName; step: number }[] = [
   { mode: 'Стандарт', replay: 'standard-hand', step: 1 },
   { mode: 'Стандарт', replay: 'standard-events', step: 12 },
   { mode: 'Стандарт', replay: 'standard', step: 11 },
+  // The column of played cards, full.
+  { mode: 'Стандарт', replay: 'standard-history', step: 14 },
   { mode: 'Поля', replay: 'battlegrounds-late', step: 1 },
   { mode: 'Поля', replay: 'battlegrounds', step: 5 },
   { mode: 'Поля', replay: 'battlegrounds', step: 8 },
+  // The tavern with the partner at its portal; the partner's combat.
+  { mode: 'Дуо', replay: 'duos', step: 1 },
+  { mode: 'Дуо', replay: 'duos', step: 5 },
 ];
 const REPEATS = 6;
 /** Turns of each build in a repeat, and the frames of a turn: the first ones, after another build's, are not counted. */
 const TURNS = 8;
 const FRAMES = 24;
 const SKIPPED = 4;
+/** A new page draws the looks its steps will need ahead, a few a frame (docs/scene.md "First draws"): it is let finish (ms). */
+const AHEAD_MS = 5000;
 
 /** Runs in the checkout, so each build is served by its own vite and its own config; ends with this process. */
 const SERVE = `
@@ -35,8 +42,8 @@ const SERVE = `
   process.stdin.on('end', () => process.exit(0)).resume();`;
 
 interface FrameTimer {
-  /** Draws `n` frames, one after another: the time of each in ms, and whether each drew. */
-  run(n: number): { ms: number[]; drawn: boolean };
+  /** Draws `n` frames, one after another: the time of each in ms and its draw calls. */
+  run(n: number): { ms: number[]; calls: number[] };
 }
 declare global {
   interface Window { hpFrames: FrameTimer }
@@ -61,15 +68,19 @@ function installFrameTimer(): void {
   // Until the first timed frame the clock stands, and what the scene loads is drawn as it comes.
   const idle = setInterval(runFrame, 30);
 
-  /** The contexts the frame drew with. */
+  /** The contexts the frame drew with, and how many times. */
   const drew = new Set<WebGL2RenderingContext>();
-  const proto = WebGL2RenderingContext.prototype;
-  // eslint-disable-next-line @typescript-eslint/unbound-method -- called with the context it is called on
-  const { drawElements } = proto;
-  proto.drawElements = function (...args) {
-    drew.add(this);
-    drawElements.apply(this, args);
-  };
+  let count = 0;
+  const proto = WebGL2RenderingContext.prototype as unknown as Record<string, (this: WebGL2RenderingContext, ...args: unknown[]) => void>;
+  for (const name of ['drawElements', 'drawArrays', 'drawElementsInstanced', 'drawArraysInstanced']) {
+    const own = proto[name];
+    if (!own) continue;
+    proto[name] = function (...args) {
+      drew.add(this);
+      count++;
+      own.apply(this, args);
+    };
+  }
   // The page's clock is ours, the time of an event is still the browser's.
   const real = (): number => new Event('time').timeStamp;
   const pixel = new Uint8Array(4);
@@ -77,18 +88,19 @@ function installFrameTimer(): void {
     run(n) {
       clearInterval(idle);
       const ms: number[] = [];
-      let drawn = true;
+      const calls: number[] = [];
       for (let i = 0; i < n; i++) {
         drew.clear();
+        count = 0;
         const from = real();
         now += 1000 / 60;
         runFrame();
         // Waits for the GPU: without it only the calls would be timed.
         for (const gl of drew) gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
         ms.push(real() - from);
-        if (drew.size === 0) drawn = false;
+        calls.push(count);
       }
-      return { ms, drawn };
+      return { ms, calls };
     },
   };
 }
@@ -128,10 +140,10 @@ async function open(browser: Browser, base: string, replay: ReplayName, step: nu
   return page;
 }
 
-async function time(page: Page, frames: number): Promise<number[]> {
-  const { ms, drawn } = await page.evaluate(n => window.hpFrames.run(n), frames);
-  if (!drawn) throw new Error('Сцена пропустила кадр: замеру нельзя верить.');
-  return ms.slice(SKIPPED);
+async function time(page: Page, frames: number): Promise<{ ms: number[]; calls: number[] }> {
+  const { ms, calls } = await page.evaluate(n => window.hpFrames.run(n), frames);
+  if (calls.includes(0)) throw new Error('Сцена пропустила кадр: замеру нельзя верить.');
+  return { ms: ms.slice(SKIPPED), calls: calls.slice(SKIPPED) };
 }
 
 const say = (ms: number): string => ms.toFixed(2);
@@ -162,6 +174,7 @@ async function run(): Promise<void> {
       const times = all.get(mode) ?? builds.map(() => Array.from({ length: REPEATS }, () => []));
       all.set(mode, times);
       const here: number[][] = builds.map(() => []);
+      const drawn: number[][] = builds.map(() => []);
       for (let repeat = 0; repeat < REPEATS; repeat++) {
         // New pages for each repeat: a page keeps its own small bias as long as it is open.
         const pages: Page[] = [];
@@ -169,19 +182,21 @@ async function run(): Promise<void> {
           const i = (k + repeat) % builds.length;
           pages[i] = await open(browser, (servers[i] as { base: string }).base, replay, step);
         }
+        await new Promise(done => setTimeout(done, AHEAD_MS));
         for (const page of pages) await time(page, 60);
         for (let turn = 0; turn < TURNS; turn++) {
           for (let k = 0; k < builds.length; k++) {
             // Another build starts each turn: none is always the one after the pause.
             const i = (k + turn) % builds.length;
-            const ms = await time(pages[i] as Page, FRAMES);
+            const { ms, calls } = await time(pages[i] as Page, FRAMES);
             times[i]?.[repeat]?.push(...ms);
             here[i]?.push(...ms);
+            drawn[i]?.push(...calls);
           }
         }
         for (const page of pages) await page.context().close();
       }
-      console.log(`${replay}, шаг ${step}: ${builds.map(({ label }, i) => `${label} ${say(median(here[i] ?? []))}`).join(', ')}`);
+      console.log(`${replay}, шаг ${step}: ${builds.map(({ label }, i) => `${label} ${say(median(here[i] ?? []))} мс, вызовов ${String(median(drawn[i] ?? []))}`).join('; ')}`);
     }
     for (const [mode, times] of all) {
       console.log(`\n${mode}, мс на кадр (медиана ${REPEATS} повторов)`);

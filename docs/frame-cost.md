@@ -6,12 +6,12 @@ npm run -w @hearthpulse/player frame-cost -- main=/path/to/main new=/path/to/bra
 
 Each argument is `label=checkout`: a folder of the repository with its `node_modules`. The first is the one the others are
 compared with. The pack is `HP_ASSETS_DIR`; `label=checkout@/path/to/pack` gives a build its own, so the same code can be
-compared on two packs. Three builds take about a quarter of an hour on the Mac mini (M4).
+compared on two packs. Three builds take about half an hour on the Mac mini (M4).
 
-It prints, for Standard and for Battlegrounds, the median of six repeats for each build, and its difference from the first
-one with the smallest and the largest of the six. The first build is measured twice, "ещё раз": how far it is from itself is
-the noise of this run. A difference is a finding ("разница есть") when all six have one sign and it is larger than any of
-that noise; else it is "в пределах шума".
+It prints, for each moment, the median time and draw calls of a frame of each build; then for Standard, Battlegrounds and
+Duos the median of six repeats for each build, and its difference from the first one with the smallest and the largest of
+the six. The first build is measured twice, "ещё раз": how far it is from itself is the noise of this run. A difference is a
+finding ("разница есть") when all six have one sign and it is larger than any of that noise; else it is "в пределах шума".
 
 ## How it measures
 
@@ -23,6 +23,8 @@ that noise; else it is "в пределах шума".
 - **Drawn frames only.** A table at rest draws 30 frames a second and none after 10 s (`packages/scene/src/pacer.ts`). A
   measure that times every `requestAnimationFrame` then counts the empty ones as well, and its median says nothing. Here the
   page gets the pacer with both limits lifted (`alwaysDrawing`), and a timed frame without a draw call stops the run.
+- **After the looks drawn ahead.** A new page draws every look its steps will need, a few a frame (docs/scene.md "First
+  draws"). It has five seconds for them before the first timed frame.
 - **The whole frame.** A frame is run by hand with the page's clock 1/60 s on, then one pixel is read back, which waits for
   the GPU. So a number is the page's work, the GPU's and that wait: more than a frame costs a player, whose GPU works beside
   the page.
