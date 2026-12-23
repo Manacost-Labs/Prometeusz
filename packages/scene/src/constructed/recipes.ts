@@ -38,10 +38,10 @@ export interface Helpers {
   uberLabel(inst: SecInstance, end?: string): UberLabel | null;
 }
 
-type Recipe = (s: SecScene, l: Loaded, fsm: FsmDoc | null) => Template | null;
+export type Recipe = (s: SecScene, l: Loaded, fsm: FsmDoc | null) => Template | null;
 
 /** Stat and word nodes of the standard actors by the end of their path. */
-const TEXTS = {
+export const TEXTS = {
   AttackUberText: '/AttackUberText', HealthUberText: '/HealthUberText', CostUberText: '/CostUberText',
   NameUberText: '/NameUberText', PowersUberText: '/PowersUberText', NameBanner: '/NameBanner_mesh',
   Description: '/Description_mesh', QuestText: '/Quest_Text',
@@ -55,10 +55,10 @@ export const HAND_MARKS = { RaceUberText: '/RacePlate_mesh/RaceUberText', MultiR
  * A location's doors (`StdLocationActor`): the pivots its clips turn, by their path's end (some end in a space, the
  * plain prefab's right closed one does not), under `Location_InPlay`.
  */
-const LOCATION_PIVOTS = ['/SL_DoorOpen_Pivot ', '/SR_DoorOpen_Pivot ', '/SL_DoorClosed_Pivot ', '/SR_DoorClosed_Pivot ', '/SR_DoorClosed_Pivot'] as const;
+export const LOCATION_PIVOTS = ['/SL_DoorOpen_Pivot ', '/SR_DoorOpen_Pivot ', '/SL_DoorClosed_Pivot ', '/SR_DoorClosed_Pivot ', '/SR_DoorClosed_Pivot'] as const;
 export const LOCATION_FRAME = '/Card_InPlay_Ally/Location_InPlay';
 /** What the prefab hides and those clips show: both pairs of doors and the shadow of the ajar ones. */
-const LOCATION_SHOWN: ReadonlySet<string> = new Set([
+export const LOCATION_SHOWN: ReadonlySet<string> = new Set([
   'SL_DoorOpen_Location_InPlay_Mesh', 'SR_DoorOpen_Location_InPlay_Mesh', 'SL_DoorClosed_Location_InPlay_Mesh',
   'SR_DoorClosed_Location_InPlay_Mesh', 'Ajar_DropShadow_Mesh', 'Unique_Ally_Dragon',
 ]);
@@ -99,7 +99,7 @@ export function locationFrame(parts: Part[]): Part[] {
  * The rune banner's nodes the hand card never shows: the tutorial's glow (`CardRuneBanner.m_highlight`) and each rune's
  * hover highlight. The banner, its shadow and every slot's rune stay (`CardRuneBanner.m_runeSlotVisuals`).
  */
-const RUNE_SKIP = ['/HolderGlow_Tutorial', '/Hover_Highlight'] as const;
+export const RUNE_SKIP = ['/HolderGlow_Tutorial', '/Hover_Highlight'] as const;
 
 const isRec = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const nodeRef = (v: unknown): string | null => (isRec(v) && typeof v.node === 'string' ? v.node : null);

@@ -1180,6 +1180,40 @@ The tavern's sign and the flag (`constructed/live-board.ts`) loop `STW_InnSignId
 without the bones shows neither moving: the flag stands still, and the sign's mesh is out of the picture, for the place
 of a skinned mesh is in its bones' bind matrices, not in its node.
 
+### Signature cards
+
+A card of `premium` 3 that `scene/signature.json` lists (docs/assets.md "Signature cards") has its own frame, its own picture
+over the whole card and a text that goes away. A Constructed replay of the standard table only; a pack without
+`scene.signature` keeps everything as it was, and a premium 3 card the pack does not list is golden
+(`snapshotStandard` writes premium 1), as in the client.
+
+| Part | Where | What |
+| --- | --- | --- |
+| The list | `constructed/signature.ts` | `readSignature`: a card's actors, picture, `st`, shader and shadow; `signatureOf(ctx, o, 'hand' or 'play')`: what `o` is drawn as, null for the usual look |
+| Loading | `constructed/signature-scene.ts` | apart from the kit's own files: the list only for a replay with such a card (`signatureIds`), then `kit.ensure` of the actors of the listed ones, their pictures with the cards' other textures (the step shown and the next three), the shields' clips last; the warm-up draws one card of each frame without asking for its picture. A list that does not load is a `missing-art` event, and the cards look as in a pack without one |
+| Templates | `constructed/signature-recipes.ts` | `sig:<actor>` of the 14 actors, `sig:<taunt>` and `sig:<taunt>:fx` of the six shields; a material of theirs is marked `signature` and drawn by its own formula (`render/signature-formulas.ts`), the other cards keep the looks they were fitted to |
+| The card's face | `constructed/signature-card.ts` | in our hand, the mulligan, the played card shown large (the opponent's too) and the preview: the class's colour (two classes a half each, a location's own table), the gem of the rarity (`gemTint`; the oldest frame's one gem takes its place in the texture and its light from the plain gems), the numbers at the size of each anchor, name, race and text from the words' pictures, white |
+| The text | `constructed/signature-text.ts` | `Text_On`, `Text_Off` and `Text_On_NoPower` of the actor's FSM say where name, line, text and gradient stand; `textShareAt(ms)` is `Text_Transition_Off` (200 ms) |
+| On the table | `render/actors.ts`, `constructed/actors.ts` | minion, weapon, location and hero in their own frames; the minion's attack outline by its own plane and silhouette |
+| Taunt | `render/changes.ts` `MinionDetails` | the frame's own shield, another one while the minion is stealthed; the times of the plain one, its gleam moves by `_ScrollY`, its pieces by the clips of `taunt.signature.25` and `.26` |
+
+The replay holds neither the client's setting nor the pointer, so the text goes by the client's default: a card at rest in
+our hand has none; under the pointer it has it for 4 s (`TEXT_DELAY`), then it goes; it is gone at once when the pointer
+leaves. The mulligan, the card shown large (it stands less than 4 s) and the preview of a card in play keep it. Without
+motion a hovered card keeps its text. `Obj.text` (the milliseconds into its going away) is the pointer's alone
+(`constructed/hover.ts`): the steps and their tracks never set it. The oldest frame's text stays always.
+
+The card is the prefab's size in our hand (`code.hand.scale`) and in the preview. In the mulligan, a Discover and shown
+large it is as wide as the ready renders beside it (`faceScale`, `BESIDE_RENDERS` 0.825); in a language without renders
+the cards beside it are prefabs too, and it keeps its size. Its green outline is by the silhouette of its own parts: the
+client's ready one (`m_StaticSilouetteTexture`) is named in the prefab, its picture is not in the pack.
+
+Not established, so left as on the other cards: the quick poison's, the Rally's and the Titan's badges and the golden
+summon (a signature minion's table has no row for them); whether the pieces of a broken `taunt.signature` fly (its clip is in
+Mecanim form on a legacy component: here they fade where they are). Ours: the race's line is written in the plate's Belwe,
+not the frame's Franklin Gothic (the pack has the race names only so); a spell's school is not written (its names are not
+in the pack); a name is on one line; the last line of a long text is cut in the pack's own words' picture, as on the plain cards. Not in the pack: the moving layers of the pictures, the diamond cards.
+
 ### The objects' own changes
 
 `constructed/objects.ts` `objectChanges` rewrites, before the step is settled, how four objects of the standard table go

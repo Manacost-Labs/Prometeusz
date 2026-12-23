@@ -35,6 +35,8 @@ export interface StdCardInfo {
 /** P2l's table and actors are drawn (P4t): the cards' data the looks come from. */
 export interface StdLook {
   card(cardId: string): StdCardInfo | undefined;
+  /** The pack draws the card as a signature (`constructed/signature.ts`); absent: a pack without them, or a replay. */
+  signature?: ((cardId: string) => boolean) | undefined;
 }
 
 /** What a Constructed frame alone does not say and the steps before it do. */

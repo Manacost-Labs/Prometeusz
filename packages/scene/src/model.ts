@@ -175,6 +175,11 @@ export interface Obj {
    * partner's hero. Absent elsewhere.
    */
   look?: string;
+  /**
+   * How long ago the text of a signature card began to go away, ms (0 and less: all there): the pointer's doing, never
+   * the replay's. Absent: a card in the hand has none, a large one has it.
+   */
+  text?: number;
 }
 
 /** An offered hero's slot at one moment of the choice: the hero, its armor and its Reroll (`H slot card left price lock`). */

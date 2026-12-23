@@ -16,6 +16,8 @@ import { readPortraits, type PortraitBook } from './portraits.ts';
 import type { PriceTemplate } from './price.ts';
 import { readHistory, type HistoryBook } from '../constructed/history-data.ts';
 import { HISTORY_TEMPLATES } from '../constructed/history-look.ts';
+import type { SignatureTemplate } from '../constructed/signature.ts';
+import type { TextStates } from '../constructed/signature-text.ts';
 
 /** One mesh of a template: geometry, matrix relative to the actor root, Unity materials per submesh. */
 export interface Part {
@@ -61,6 +63,10 @@ export interface Template {
    * in the set, its material by rune type (`Rune.m_runeAssetTable`: 1 blood, 2 frost, 3 unholy).
    */
   runes?: Readonly<Record<string, RuneSlot>>;
+  /** One em of the texts at `anchors`, by the anchor (`UBER_EM`): a signature card's numbers are of several sizes. */
+  ems?: Readonly<Record<string, number>>;
+  /** Where a signature hand card's text stands shown and away (`constructed/signature-text.ts`); none: always shown. */
+  texts?: TextStates;
 }
 
 /** The transform tree of a template whose meshes a clip moves (`render/rig.ts`), with the poses the template stands in. */
@@ -116,7 +122,9 @@ export type TemplateName =
   // built into `Kit.screens`, not `templates`.
   | 'screens'
   // The standard game (P2l, P4t: `constructed/recipes.ts`): its table and actors `std.*`.
-  | StdTemplate;
+  | StdTemplate
+  // The signature cards' actors and taunts (`constructed/signature-recipes.ts`).
+  | SignatureTemplate;
 
 /**
  * A legendary's dragon (a minion's, a golden one's, a tavern spell's); a taunt's gleam and shards; a reborn minion's shards; the dormant glass's gleams, cracks and glow;
@@ -478,6 +486,7 @@ export function disposeKit(kit: Kit): void {
   for (const t of Object.values(kit.templates)) {
     for (const p of t.parts) geos.add(p.geometry);
     t.mask?.dispose();
+    if (t.outline) geos.add(t.outline.plane.geometry);
     for (const m of t.outline?.masks.values() ?? []) m.dispose();
   }
   for (const p of screenParts(kit.screens)) geos.add(p.geometry);

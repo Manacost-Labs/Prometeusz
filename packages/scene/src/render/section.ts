@@ -13,6 +13,7 @@ import { detailRecipes } from './details.ts';
 import { priceRecipes } from './price.ts';
 import type { Skin } from '../constructed/live-board.ts';
 import { stdRecipes } from '../constructed/recipes.ts';
+import { signatureRecipes } from '../constructed/signature-recipes.ts';
 
 interface SecTransform { path: string; parent: number; p: number[]; r: number[]; s: number[] }
 interface SecNode {
@@ -387,7 +388,7 @@ function spellTemplate(spec: (typeof SPELLS)[number], spell: SecInstance, fsm: F
 export const UBER_EM = 0.001;
 
 /** The `UberText` under a prefab (its first one, or the one whose path ends with `end`) relative to its root; null without one. */
-function uberLabel(inst: SecInstance, end = ''): UberLabel | null {
+export function uberLabel(inst: SecInstance, end = ''): UberLabel | null {
   const b = inst.behaviours?.find((x) => x.class === 'UberText' && x.fields && x.path.endsWith(end));
   const f = b?.fields;
   const i = b ? inst.transforms.findIndex((t) => t.path === b.path) : -1;
@@ -538,6 +539,7 @@ const RECIPES: Record<Exclude<TemplateName, 'screens'>, (s: SecScene, loaded: Lo
   ...priceRecipes(parts, uberLabel),
   // The standard game (P4t): only a Constructed replay of a pack with P2l's table asks for these.
   ...stdRecipes({ parts, anchors, hierarchy, spellPose, uberLabel }),
+  ...signatureRecipes({ parts, anchors, hierarchy, spellPose, uberLabel }),
 };
 
 function button(s: SecScene, l: Loaded): Template | null {

@@ -34,40 +34,54 @@ import { HistoryActor } from './history-actor.ts';
 import { CORPSES_ANIMATOR, CorpsesActor, hasCorpses } from './corpses.ts';
 import { StdManaActor } from './rack.ts';
 import { eliteNode, handTemplate, LOCATION_FRAME } from './recipes.ts';
+import { signatureOf, type SignatureCard, type SignatureTemplate } from './signature.ts';
+import { facePlain, SignatureFace } from './signature-card.ts';
+import { withPicture } from './signature-recipes.ts';
 import { readLook, STD_KEYS, type CardLook, type LiveText } from './standard.ts';
 
 /** A card's legendary dragon (`Actor.m_eliteObject`) shows for the card data's `elite`; older data name the rarity only. */
 const isElite = (look: CardLook): boolean => look.elite || look.rarity === 'LEGENDARY';
 
+/** The parts of an actor in play, a signature card's with the material of its picture. */
+const framed = (parts: readonly Part[], signature: SignatureCard | null, ctx: ActorContext): readonly Part[] =>
+  (signature ? withPicture(parts, signature, ctx.kit.poolTexture) : parts);
+
+/** The card's art on its portraits: a signature's is its own picture (a warm-up asks for none). */
+function setPicture(portraits: readonly SceneMaterial[], ctx: ActorContext, cardId: string, signature: SignatureCard | null): void {
+  if (signature && ctx.probe) return;
+  const art = (signature && ctx.signature?.picture(cardId)) ?? ctx.art(cardId);
+  for (const m of portraits) setMainTexture(m, art);
+}
+
 /** The hero in play (`Card_Play_Hero`): portrait, health, armor, the attack gem while it has attack, damage splat. */
 class StdHeroActor extends Actor {
   private readonly portraits: SceneMaterial[] = [];
-  private readonly health: Num;
+  private frame: THREE.Group | null = null;
+  private health: Num | null = null;
   private readonly armor: Num;
   private readonly armorIcon: THREE.Group | null;
   /** The shield's coming and going (`Obj.armorTurn`). */
   private readonly shield: ArmorShield | null;
   private readonly attack: { gem: THREE.Group; num: Num } | null;
-  private readonly jump: GemJump;
+  private jump!: GemJump;
   private readonly badges: HeroBadges;
+  /** The signature card it is drawn as, null else. */
+  private signature: SignatureCard | null = null;
   private splat: Splat | null = null;
 
   constructor(ctx: ActorContext) {
     super('hero', ctx);
     this.badges = new HeroBadges(this.host());
-    const card = this.build('std:hero', this.portraits);
+    this.make(null);
     const anchors = this.template('std:hero')?.anchors ?? {};
-    const at = anchors.HealthUberText ?? null;
-    this.health = new Num(ctx.digits, this.fx.fade, STAT_EM, at, { fit: GEM_FIT, uber: true });
-    this.jump = new GemJump([...healthGem(card), this.health.mesh], at);
     const shield = this.template('armor');
     this.armorIcon = shield ? this.build('armor') : null;
     const shift = armorShift(ctx.kit.section, 'std.hero', ctx.phone === true);
     const text = this.armorIcon && placeArmor(this.armorIcon, shield?.anchors.ArmorText, shift);
     this.shield = this.armorIcon && new ArmorShield(this.host(), this.armorIcon, shift);
     this.armor = new Num(ctx.digits, this.fx.fade, ARMOR_EM, text, { fit: GEM_FIT, uber: true });
-    this.body.add(this.health.mesh, this.armor.mesh);
-    this.owned.push(this.health, this.armor);
+    this.body.add(this.armor.mesh);
+    this.owned.push(this.armor);
     if (this.template('std:heroAttack')) {
       const gem = this.build('std:heroAttack');
       const num = new Num(ctx.digits, this.fx.fade, STAT_EM, anchors.AttackUberText ?? null, { fit: GEM_FIT, uber: true });
@@ -79,10 +93,31 @@ class StdHeroActor extends Actor {
     }
   }
 
+  /** The frame with the portrait and the health on its gem: the usual one, or a signature's own. */
+  private make(signature: SignatureCard | null): void {
+    this.signature = signature;
+    this.frame?.removeFromParent();
+    this.health?.dispose();
+    this.portraits.length = 0;
+    const t = this.template(signature?.play ? `sig:${signature.play}` : 'std:hero');
+    this.frame = new THREE.Group();
+    this.add(partMeshes(framed(t?.parts ?? [], signature, this.ctx), this.ctx, this.fx, this.mats, this.portraits), this.frame);
+    const at = t?.anchors.HealthUberText ?? null;
+    this.health = new Num(this.ctx.digits, this.fx.fade, STAT_EM, at, { fit: GEM_FIT, uber: true });
+    this.jump = new GemJump([...healthGem(this.frame), this.health.mesh], at);
+    this.body.add(this.frame, this.health.mesh);
+  }
+
+  override dispose(): void {
+    this.health?.dispose();
+    super.dispose();
+  }
+
   protected update(o: Obj): void {
-    const art = this.ctx.art(o.cardId);
-    for (const m of this.portraits) setMainTexture(m, art);
-    this.health.set(formatStat(o.health, this.ctx.lang), TONES[o.healthTone], true);
+    const signature = signatureOf(this.ctx, o, 'play');
+    if (signature !== this.signature) this.make(signature);
+    setPicture(this.portraits, this.ctx, o.cardId, signature);
+    this.health?.set(formatStat(o.health, this.ctx.lang), TONES[o.healthTone], true);
     this.jump.set(o.hurt);
     this.armor.set(String(o.armor), TONES.plain, o.armor > 0);
     this.shield?.draw(o);
@@ -293,9 +328,9 @@ export function planarUv(geo: THREE.BufferGeometry): THREE.Matrix4 | null {
 
 /** A weapon or a location in play: its prefab with the legendary dragon only for a legendary. */
 abstract class CardInPlay extends Actor {
-  protected buildCard(name: StdTemplate, portraits: SceneMaterial[], elite: boolean): THREE.Group {
+  protected buildCard(name: StdTemplate | SignatureTemplate, portraits: SceneMaterial[], elite: boolean, signature: SignatureCard | null): THREE.Group {
     const g = new THREE.Group();
-    const parts = this.template(name)?.parts.filter((p) => elite || !eliteNode(p.name)) ?? [];
+    const parts = framed(this.template(name)?.parts.filter((p) => elite || !eliteNode(p.name)) ?? [], signature, this.ctx);
     this.add(partMeshes(parts, this.ctx, this.fx, this.mats, portraits), g);
     this.body.add(g);
     return g;
@@ -320,21 +355,21 @@ class StdWeaponActor extends CardInPlay {
     this.badges = new WeaponBadges(this.host());
   }
 
-  private make(golden: boolean, elite: boolean): void {
+  private make(golden: boolean, elite: boolean, signature: SignatureCard | null): void {
     this.group?.removeFromParent();
     this.attack?.dispose();
     this.health?.dispose();
     this.badges.clear();
     for (const m of this.mats.splice(0)) m.dispose();
-    const name = premiumOr('std:weapon', 'std:weapon:premium', golden, (t) => this.template(t) !== undefined);
+    const name = signature ? 'sig:std.weapon.signature' as const : premiumOr('std:weapon', 'std:weapon:premium', golden, (t) => this.template(t) !== undefined);
     this.portraits = [];
-    this.group = this.buildCard(name, this.portraits, elite);
+    this.group = this.buildCard(name, this.portraits, elite, signature);
     const anchors = this.template(name)?.anchors ?? {};
     const premium = name === 'std:weapon:premium';
     const em = premium ? STD_EM.premium : STAT_EM;
     // The plain prefab is laid out for a phone: the sword and the shield go where `TransformOverride` has them on a PC.
     const stat = (object: 'AttackObject' | 'HealthObject', at: THREE.Matrix4 | undefined): Num => {
-      const shift = overrideShift(this.ctx.kit.section, premium ? 'std.weapon.premium' : 'std.weapon', `/${object}`, this.ctx.phone === true);
+      const shift = overrideShift(this.ctx.kit.section, signature ? 'std.weapon.signature' : premium ? 'std.weapon.premium' : 'std.weapon', `/${object}`, this.ctx.phone === true);
       if (shift) for (const m of this.group?.children ?? []) if (m.name.includes(`/${object}/`)) m.matrix.premultiply(shift);
       return new Num(this.ctx.digits, this.fx.fade, em, at ? (shift ? shift.multiply(at) : at) : null, { fit: GEM_FIT, uber: true });
     };
@@ -351,13 +386,13 @@ class StdWeaponActor extends CardInPlay {
 
   protected update(o: Obj): void {
     const elite = isElite(readLook(o.look));
-    const built = `${String(o.golden)}|${String(elite)}`;
+    const signature = signatureOf(this.ctx, o, 'play');
+    const built = `${signature ? o.cardId : String(o.golden)}|${String(elite)}`;
     if (this.built !== built) {
       this.built = built;
-      this.make(o.golden, elite);
+      this.make(o.golden, elite, signature);
     }
-    const art = this.ctx.art(o.cardId);
-    for (const m of this.portraits) setMainTexture(m, art);
+    setPicture(this.portraits, this.ctx, o.cardId, signature);
     this.attack?.set(formatStat(o.attack, this.ctx.lang), TONES[o.attackTone], true);
     this.health?.set(formatStat(o.health, this.ctx.lang), TONES[o.healthTone], true);
     this.badges.draw(o);
@@ -495,13 +530,13 @@ class StdLocationActor extends CardInPlay {
     super('location', ctx);
   }
 
-  private make(golden: boolean, elite: boolean): void {
+  private make(golden: boolean, elite: boolean, signature: SignatureCard | null): void {
     this.group?.removeFromParent();
     this.health?.dispose();
     for (const m of this.mats.splice(0)) m.dispose();
-    const name = premiumOr('std:location', 'std:location:premium', golden, (t) => this.template(t) !== undefined);
+    const name = signature ? 'sig:std.location.signature' as const : premiumOr('std:location', 'std:location:premium', golden, (t) => this.template(t) !== undefined);
     this.portraits = [];
-    this.group = this.buildCard(name, this.portraits, elite);
+    this.group = this.buildCard(name, this.portraits, elite, signature);
     const anchors = this.template(name)?.anchors ?? {};
     this.health = new Num(this.ctx.digits, this.fx.fade, STAT_EM, anchors.HealthUberText ?? null, { fit: GEM_FIT, uber: true });
     this.body.add(this.health.mesh);
@@ -517,13 +552,13 @@ class StdLocationActor extends CardInPlay {
 
   protected update(o: Obj): void {
     const elite = isElite(readLook(o.look));
-    const built = `${String(o.golden)}|${String(elite)}`;
+    const signature = signatureOf(this.ctx, o, 'play');
+    const built = `${signature ? o.cardId : String(o.golden)}|${String(elite)}`;
     if (this.built !== built) {
       this.built = built;
-      this.make(o.golden, elite);
+      this.make(o.golden, elite, signature);
     }
-    const art = this.ctx.art(o.cardId);
-    for (const m of this.portraits) setMainTexture(m, art);
+    setPicture(this.portraits, this.ctx, o.cardId, signature);
     this.health?.set(formatStat(o.health, this.ctx.lang), TONES[o.healthTone], true);
     const at = locationClipAt(this.ctx.clip, o.used, o.sheath);
     // Ajar, the doors sway until they open.
@@ -816,8 +851,8 @@ class StdDeckActor extends Actor {
 // ---- Hand cards ------------------------------------------------------------------------------------------------
 
 /** The width and height (actor units) of a hand card's name banner and text box (UberText boxes, 37.2). калибровка */
-const NAME_BOX = { w: 1.9, h: 0.3 } as const;
-const TEXT_BOX = { w: 1.62, h: 0.86 } as const;
+export const NAME_BOX = { w: 1.9, h: 0.3 } as const;
+export const TEXT_BOX = { w: 1.62, h: 0.86 } as const;
 /** The green glow behind a playable card without the client's outline (`handOutline`): a card drawn as a render. калибровка */
 const GLOW_BOX = { w: 2.3, h: 3.15, z: 0 } as const;
 
@@ -894,7 +929,7 @@ function canvas(w: number, h: number): HTMLCanvasElement | OffscreenCanvas | nul
 }
 
 /** The card's name, white with a dark outline, shrunk into the banner. */
-function nameTexture(name: string): THREE.Texture | null {
+export function nameTexture(name: string): THREE.Texture | null {
   const W = 512, H = 82;
   const c = canvas(W, H);
   const g = c ? context2d(c) : null;
@@ -920,7 +955,7 @@ function nameTexture(name: string): THREE.Texture | null {
 }
 
 /** The card's text, dark on its parchment, wrapped and shrunk into the box (the client's `PowersUberText`). */
-function textTexture(raw: string): THREE.Texture | null {
+export function textTexture(raw: string): THREE.Texture | null {
   const W = 512, H = Math.round((512 * TEXT_BOX.h) / TEXT_BOX.w);
   const c = canvas(W, H);
   const g = c ? context2d(c) : null;
@@ -991,7 +1026,7 @@ function textTexture(raw: string): THREE.Texture | null {
 /** The pack's actor of a hand card's template (`std:hand:<type>`). */
 const stdActorKey = (t: StdTemplate): string => `std.hand.${t.split(':')[2] ?? 'minion'}${t.endsWith(':premium') ? '.premium' : ''}`;
 
-const NO_MARKS: CardMarks = { races: 0, runes: [] };
+export const NO_MARKS: CardMarks = { races: 0, runes: [] };
 /** How far under its render a playable card's outline lies (the fan's cards are 0.01 of the table apart). */
 const FLAT_OUTLINE_Y = -0.01;
 /** The width a card's render is read at for its silhouette: the mask has 64 px across the card. */
@@ -1040,7 +1075,7 @@ function glowTexture(ctx: ActorContext): THREE.Texture | null {
   return t;
 }
 
-function wordQuad(tex: THREE.Texture, w: number, h: number, at: THREE.Matrix4 | undefined, fade: { value: number }, owned: { dispose(): void }[]): THREE.Mesh {
+export function wordQuad(tex: THREE.Texture, w: number, h: number, at: THREE.Matrix4 | undefined, fade: { value: number }, owned: { dispose(): void }[]): THREE.Mesh {
   const mat = new THREE.ShaderMaterial({
     uniforms: { map: { value: tex }, uFade: fade },
     vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
@@ -1075,9 +1110,9 @@ void main(){
 }`;
 
 /** The text as printed: no spell damage, doubling or counter (what the words picture shows). */
-const PRINTED: LiveText = { power: 0, double: 0, heal: 0, script: 0 };
+export const PRINTED: LiveText = { power: 0, double: 0, heal: 0, script: 0 };
 
-type CardWords = NonNullable<ReturnType<NonNullable<ActorContext['words']>>>;
+export type CardWords = NonNullable<ReturnType<NonNullable<ActorContext['words']>>>;
 
 function wordsRect(r: WordsRect, size: readonly [number, number]): THREE.Vector4 {
   return new THREE.Vector4(r[0] / size[0], r[1] / size[1], r[2] / size[0], r[3] / size[1]);
@@ -1097,7 +1132,7 @@ export function textShare(w: Pick<CardWords['layout'], 'text'>, races: number): 
 }
 
 /** A mesh showing one part of a words picture: on the name's strip, or on a plane of its `UberText`'s box. */
-function wordsMesh(geo: THREE.BufferGeometry, at: THREE.Matrix4, w: CardWords, part: 'name' | 'text' | 'race' | 'multiRace', fade: { value: number }, share = 1): THREE.Mesh {
+export function wordsMesh(geo: THREE.BufferGeometry, at: THREE.Matrix4, w: CardWords, part: 'name' | 'text' | 'race' | 'multiRace', fade: { value: number }, share = 1): THREE.Mesh {
   const l = part === 'race' || part === 'multiRace' ? w.layout[part] ?? w.layout.name : w.layout[part];
   const outlined = 'fill' in l ? l : null;
   const fill = outlined ? wordsRect(outlined.fill, w.layout.size) : new THREE.Vector4(0, 0, 0, 0);
@@ -1170,12 +1205,14 @@ function frameSwap(ctx: ActorContext, key: string, { cardClass, second }: Pick<C
 }
 
 /** Which of a card actor's things it shows. */
-type CardForm = { kind: 'std'; template: StdTemplate; look: string; cardId: string } | { kind: 'back' } | { kind: 'flat' };
+type CardForm = { kind: 'std'; template: StdTemplate; look: string; cardId: string } | { kind: 'signature'; card: SignatureCard; look: string; cardId: string }
+  | { kind: 'back' } | { kind: 'flat' };
 
 /**
  * A card in a hand, the mulligan, a Discover or shown large: the hand card actor of its type (`std.hand.<type>`) with
  * the frame of its class, its rarity gem, the legendary dragon, its portrait, cost and stats, name and text; the card
- * back of `std.card.hidden` for the opponent's; the CDN's render (P4r) for a card `standard/cards.json` does not know.
+ * back of `std.card.hidden` for the opponent's; a signature card's own face (`signature-card.ts`); the CDN's render (P4r)
+ * for a card `standard/cards.json` does not know.
  * `used`: the green outline (playable, picked, a new card of the mulligan).
  */
 class StdCardActor extends Actor {
@@ -1185,6 +1222,8 @@ class StdCardActor extends Actor {
   private nums: { cost: Num | null; attack: Num | null; health: Num | null } = { cost: null, attack: null, health: null };
   private extra: { dispose(): void }[] = [];
   private flat: { mesh: THREE.Mesh; mat: THREE.ShaderMaterial } | null = null;
+  /** A signature card's own face. */
+  private face: SignatureFace | null = null;
   /** The live cost over a render's printed one, made when a card's cost first differs. */
   private costGem: CostGem | null = null;
   /** The green glow of a card drawn as a render (`flat`), or in a pack without the outline's plane. */
@@ -1207,6 +1246,8 @@ class StdCardActor extends Actor {
   private marks: CardMarks = { races: 0, runes: [] };
 
   private clear(): void {
+    this.face?.dispose();
+    this.face = null;
     this.race?.mesh.removeFromParent();
     for (const d of this.race?.owned ?? []) d.dispose();
     this.race = null;
@@ -1336,6 +1377,8 @@ class StdCardActor extends Actor {
   private formTemplate: StdTemplate = 'std:hidden';
 
   private formOf(o: Obj): CardForm {
+    const card = signatureOf(this.ctx, o, 'hand');
+    if (card) return { kind: 'signature', card, look: o.look ?? '', cardId: o.cardId };
     // A warm-up probe (no card id) draws the hand card of its look.
     if (o.cardId === '' && !(this.ctx.probe === true && o.look)) return this.template('std:hidden') ? { kind: 'back' } : { kind: 'flat' };
     if (o.cardId && !this.ctx.renderFailed?.(o.cardId, o.premium)) return { kind: 'flat' };
@@ -1347,9 +1390,9 @@ class StdCardActor extends Actor {
 
   /** What builds the card: its template, card and look without the numbers that change in play (cost, text). */
   private static formId(f: CardForm): string {
-    if (f.kind !== 'std') return f.kind;
+    if (f.kind !== 'std' && f.kind !== 'signature') return f.kind;
     const [type = '', cardClass = '', rarity = '', , elite = ''] = f.look.split('|');
-    return `std|${f.template}|${type}|${cardClass}|${rarity}|${elite}|${f.cardId}`;
+    return `${f.kind}|${f.kind === 'std' ? f.template : f.card.hand}|${type}|${cardClass}|${rarity}|${elite}|${f.cardId}`;
   }
 
   private make(f: CardForm): void {
@@ -1371,9 +1414,15 @@ class StdCardActor extends Actor {
       this.group = this.build('std:hidden');
       return;
     }
-    const t = this.template(f.template) as Template;
     const look = readLook(f.look);
     this.look = look;
+    if (f.kind === 'signature') {
+      this.face = new SignatureFace(this.ctx, this.fx, this.mats, this.template(`sig:${f.card.hand}`) as Template, f.card, f.cardId, look);
+      this.group = this.face.group;
+      this.body.add(this.group);
+      return;
+    }
+    const t = this.template(f.template) as Template;
     const key = stdActorKey(f.template);
     const swap = frameSwap(this.ctx, key, look);
     const gemId = look.rarity && look.rarity !== 'FREE' ? this.ctx.kit.section?.rarityGems?.[look.rarity] : undefined;
@@ -1450,6 +1499,7 @@ class StdCardActor extends Actor {
       const health = this.look.type === 'HERO' ? o.armor : o.health;
       this.nums.health?.set(formatStat(health, this.ctx.lang), this.look.type === 'HERO' ? TONES.plain : TONES[o.healthTone], this.look.type !== 'HERO' || health > 0);
     }
+    if (f.kind === 'signature') this.face?.update(o, readLook(o.look));
     const glowOn = o.used && f.kind !== 'back';
     if (glowOn) this.setOutline(o);
     if (this.outline) this.outline.mesh.visible = glowOn;
@@ -1476,7 +1526,8 @@ class StdCardActor extends Actor {
   private setOutline(o: Obj): void {
     const look = readLook(o.look);
     const flat = this.flat?.mesh.visible ? this.flat : null;
-    const name = flat ? handTemplate(look.type, false) : this.formTemplate;
+    const { face } = this;
+    const name = face ? `sig:${face.card.hand}` as const : flat ? handTemplate(look.type, false) : this.formTemplate;
     const t = name ? this.template(name) : undefined;
     const tex = flat ? (flat.mat.uniforms.map?.value as THREE.Texture | null) : null;
     const size = tex && !(tex instanceof THREE.CanvasTexture) ? (tex.image as { width: number; height: number } | null) : null;
@@ -1488,7 +1539,8 @@ class StdCardActor extends Actor {
     const body = flat ? this.body : this.group;
     if (!t || !name || !body || (flat && !size)) return;
     const parts = this.shape;
-    const made = handOutline(body, this.fx, this.outlineOwned, this.ctx, t, stdActorKey(name), key, (plane) => {
+    const made = handOutline(body, this.fx, this.outlineOwned, this.ctx, t, face ? face.card.hand : stdActorKey(name as StdTemplate), key, (plane) => {
+      if (face) return projected(facePlain(face.parts), plane.matrix);
       if (flat && tex) return cardPicture(tex, CARD_W, CARD_H * flat.mesh.scale.z, plane);
       return parts && projected(parts.filter((p) => handMark(p.name, NO_MARKS, t.runes) && !/\/RarityGem(Frame)?$/.test(p.name)), plane.matrix);
     });
