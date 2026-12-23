@@ -1,6 +1,7 @@
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { expect, test } from '@playwright/test';
+import { replayText, type ReplayName } from '../goldens/replays.ts';
 import noGame, { watchNoGame } from './no-game.ts';
 
 // A step that shows an effect for the first time does not stop for the GPU's driver (docs/scene.md "First draws"): once
@@ -10,6 +11,14 @@ import noGame, { watchNoGame } from './no-game.ts';
 
 const pack = resolve(process.env['HP_ASSETS_DIR'] ?? 'D:\\Hearthpulse\\hs-assets', 'current.json');
 const replays = { Battlegrounds: 'battlegrounds-steps.web.hpr', Duos: 'synthetic-duos.hpr', Standard: 'synthetic-constructed.hpr' };
+/** The goldens' games of what the three above do not show (docs/goldens.md: each has a scene with it). */
+const shown: Record<string, ReplayName> = {
+  'the rope': 'standard-rope', 'the column of played cards': 'standard-history', 'signature cards': 'standard-signature',
+  'the badges of a minion, a weapon, a power': 'standard-badges', 'an aura, a taunt in stealth': 'standard-marks',
+  'the badges of Battlegrounds': 'battlegrounds-marks', 'golden hero powers': 'battlegrounds-golden-power', 'the portal and the teams': 'duos',
+};
+const games = [...Object.entries(replays).map(([name, file]) => ({ name, src: `/fixtures/${file}`, text: null })),
+  ...Object.entries(shown).map(([name, replay]) => ({ name, src: '/goldens/replay.hpr', text: replayText({ replay }) }))];
 const card = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAIAAAADCAYAAAC56t6BAAAAFUlEQVR4nGOMspH7z8DAwMAEIlAYACklAbmtTgKaAAAAAElFTkSuQmCC', 'base64');
 
 interface Seen { looks: string[]; programs: string[] }
@@ -56,8 +65,8 @@ function watchDraws(): void {
   Object.assign(window, { seenDraws: () => ({ looks: [...looks], programs }) });
 }
 
-for (const [mode, file] of Object.entries(replays)) {
-  test(`${mode}: a rested replay plays without a look the GPU has not drawn yet`, async ({ page }) => {
+for (const { name, src, text } of games) {
+  test(`${name}: a rested replay plays without a look the GPU has not drawn yet`, async ({ page }) => {
     test.skip(!existsSync(pack), 'no asset pack (HP_ASSETS_DIR)');
     noGame();
     const stop = watchNoGame(page);
@@ -65,8 +74,9 @@ for (const [mode, file] of Object.entries(replays)) {
       await page.addInitScript(watchDraws);
       await page.route('https://cdn.hearthpulse.net/**', route => route.fulfill({ body: card, contentType: 'image/png' }));
       await page.route('https://api.hs-manacost.ru/**', route => route.fulfill({ json: {}, headers: { 'Access-Control-Allow-Origin': '*' } }));
+      if (text) await page.route(`**${src}`, route => route.fulfill({ body: text, contentType: 'text/plain; charset=utf-8' }));
       const seen = (): Promise<Seen> => page.evaluate(() => (window as unknown as { seenDraws(): Seen }).seenDraws());
-      await page.goto(`/app.html?src=/fixtures/${file}&lang=ru`);
+      await page.goto(`/app.html?src=${src}&lang=ru`);
       await page.locator('.hp-player[data-state="ready"][data-step="0"]').waitFor({ timeout: 30_000 });
       // The first draws come a few a frame: over once none has come for two seconds.
       let rested = await seen();

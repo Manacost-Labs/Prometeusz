@@ -553,7 +553,8 @@ Firefox and fails on any error in the console and on any WebGL program that did 
 that no step drew. It starts the browsers itself (`npx playwright install chromium webkit firefox` once) and is skipped
 without the pack.
 
-`e2e/first-draws.spec.ts` lets a loaded replay of each mode rest, then plays it to the end at x4 and fails on any program
+`e2e/first-draws.spec.ts` lets a loaded replay of each mode, and of the goldens' games with what those do not show (the
+rope, the column of played cards, signature cards, badges, golden hero powers, the Duos portal), rest, then plays it to the end at x4 and fails on any program
 linked and any new way of drawing on the canvas (program, blending, vertex layout) meanwhile, and on two programs of the
 same code: a new material that its first show would stop for is caught here. Skipped without the pack.
 

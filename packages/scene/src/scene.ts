@@ -1497,11 +1497,19 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
       return k >= 0 ? k : tag === '' ? near.length : near.length + 1;
     });
   };
+  /** `plan` after the groups of the steps as they are drawn: `neededTemplates` counted them before the pack was read (its column of played cards). */
+  function* looksOf(plan: Generator<void>): Generator<void> {
+    for (let i = 0; i < steps.count; i++) {
+      stateGroups(steps.snapshot(i), looksWanted);
+      if (i % 16 === 15) yield;
+    }
+    yield* plan;
+  }
   const planLooks = (): void => {
     if (!view.plan || playback.reducedMotion || (priming && !(primedLow && !isLow()))) return;
     priming = true;
     primedLow = isLow();
-    const slices = search = view.plan(looksWanted, fx && !isLow() ? fx.looks() : []);
+    const slices = search = looksOf(view.plan(looksWanted, fx && !isLow() ? fx.looks() : []));
     orderLooks(playback.step);
     // In idle time, and a share a frame (`prime`): a playing step leaves the page none.
     const run = (deadline?: IdleDeadline): void => {

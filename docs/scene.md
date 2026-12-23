@@ -429,7 +429,8 @@ Chromium and WebKit alike, up to 17 in one frame. A draw into another target doe
 the old warm-up did. So each look is drawn once on the canvas itself, as a triangle of no size at the start of a frame
 that then clears and draws the table: nothing of it is seen. Before the first frame only what that frame shows is
 linked. The rest is found after it, in idle time and 2 ms a frame, off the scene's own meshes (the groups
-`neededTemplates` collects from the replay's steps, the tables' crossfade, the effects its steps can play): a new
+`neededTemplates` collects from the replay's steps before the pack is read and those the steps draw with it, as the
+column of played cards, the tables' crossfade, the effects its steps can play): a new
 material needs no line anywhere. Linking takes at most 4 ms a frame (16 while a step waits) and does not wait
 (`KHR_parallel_shader_compile`); 1 to 4 looks are drawn a frame, the next once the GPU has answered for the last
 (`fenceSync`); those of the step shown and the three after it go first. While a step plays there is one a frame, and
