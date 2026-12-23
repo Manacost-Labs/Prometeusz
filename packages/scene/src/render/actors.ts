@@ -6,8 +6,9 @@ import * as THREE from 'three';
 import { BOB_TIER, SPELL_TOKEN, TEAM_TILE } from '../layout.ts';
 import { spotlight } from './lighting.ts';
 import type { Obj, ObjKind, Tone } from '../model.ts';
+import { AT_BADGE, shownBadge } from '../minion-marks.ts';
 import type { Kit, Part, Template, TemplateName } from './kit.ts';
-import { actorFx, makeMaterial, seeThrough, setMainTexture, shared, type ActorFx, type SceneMaterial, type TexGetter } from './materials.ts';
+import { actorFx, makeMaterial, overItsStar, seeThrough, setMainTexture, shared, type ActorFx, type SceneMaterial, type TexGetter } from './materials.ts';
 import { PALETTE } from '../palette.ts';
 import { LAYER } from './order.ts';
 import { numLook, type NumLook } from './num-look.ts';
@@ -679,8 +680,7 @@ class MinionActor extends Actor {
     this.flag?.set(tier);
   }
 
-  /** The badge of the card's own keyword now shown. */
-  private badge: Obj['badge'] = '';
+  private readonly hasBadge = (t: TemplateName): boolean => this.template(t) !== undefined;
 
   private spell(name: TemplateName, on: boolean): THREE.Group | null {
     let g = this.spells.get(name);
@@ -690,6 +690,7 @@ class MinionActor extends Actor {
     }
     if (!g) {
       g = this.build(name);
+      if (name === 'lifesteal') overItsStar(g);
       this.spells.set(name, g);
     }
     g.visible = true;
@@ -704,18 +705,8 @@ class MinionActor extends Actor {
     this.health?.set(formatStat(o.health, this.ctx.lang), TONES[o.healthTone], true);
     this.jump?.set(o.hurt);
     this.details.draw(o);
-    this.spell('poison', o.poisonous);
-    this.spell('venom', o.venomous && !o.poisonous);
-    // One badge at the place (допущение: which wins is the client's code).
-    const free = !o.poisonous && !o.venomous;
-    const badge = free && o.badge && this.template(o.badge) ? o.badge : '';
-    if (badge !== this.badge) {
-      if (this.badge) this.spell(this.badge, false);
-      this.badge = badge;
-    }
-    if (badge) this.spell(badge, true);
-    this.spell('trigger', o.trigger && free && !badge);
-    this.spell('lifesteal', o.lifesteal && free && !badge && !o.trigger);
+    const badge = shownBadge(o, this.hasBadge);
+    for (const t of AT_BADGE) this.spell(t, t === badge);
     const dome = this.spell('elusive', o.elusive);
     // Without its second texture, a few sparks (the simple tier does not read it), the motes are a white dome.
     if (dome) for (const m of dome.children) if (m.name.endsWith('_Motes')) m.visible = shared.simple.value < 0.5;

@@ -161,7 +161,8 @@ function build(tl: Timeline, step: CnStep, index: number, before: CnStep | undef
   // The star of a card that triggers, before what it does; the attacker's where it stands.
   for (const s of tl.stars ?? []) {
     const o = frame.kind === 'Attack' && s.key === actor ? next.objects[s.key] ?? prev.objects[s.key] : at(s.key, s.at);
-    if (o && o.alpha > 0) add(s.effect, s.key, s.at, placeOf(o));
+    // A used hero power lies on its face, its badge and the star under it.
+    if (o && o.alpha > 0 && Math.abs(o.roll) < 90) add(s.effect, s.key, s.at, placeOf(o));
   }
 
   // An attack's impact at the defender, by the damage, facing the attacker.

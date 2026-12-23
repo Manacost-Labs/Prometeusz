@@ -449,9 +449,12 @@ export function neededTemplates(replay: AnyReplay, std?: StdLook, groups = new S
       for (const o of Object.values(steps.snapshot(i).objects)) {
         for (const n of std ? stdTemplatesOf(o) : templatesOf(o)) want.add(n);
         if (o.kind === 'minion') want.add('summonGlow').add('deathrattle').add('trigger').add('splat').add('battlecry');
+        if (std && o.kind === 'minion') want.add('inspire');
         if (o.kind === 'hero') want.add('heroSplat').add('splat');
-        // The card data, not read yet, say which weapon has a deathrattle.
-        if (o.kind === 'weapon') want.add('weaponDeathrattle');
+        // The card data, not read yet, say which weapon has a deathrattle, which weapon, location and hero power trigger.
+        if (o.kind === 'weapon') want.add('weaponDeathrattle').add('weaponTrigger');
+        if (std && o.kind === 'location') want.add('locationTrigger');
+        if (std && o.kind === 'heroPower') want.add('powerTrigger');
       }
       if (steps.snapshot(i).maxGold > 0) want.add('coin');
     }

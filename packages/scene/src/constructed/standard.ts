@@ -134,6 +134,8 @@ export function snapshotStandard(frame: CnFrame, ctx: CnContext, std: StdLook): 
   // file still has it in play; a tie knocks out both).
   const lost = (side: CnSide): boolean => frame.kind === 'End' && frame.result !== undefined
     && (frame.result === 'TIED' || (frame.result === 'WON') === (side === 'O'));
+  // The bolt, the skull and the like are not in the replay's tags: the card's own mechanic.
+  const has = (c: CnCard, mechanic: string): boolean => std.card(c.cardId)?.mechanics?.includes(mechanic) ?? false;
   for (const side of ['L', 'O'] as const) {
     const z = ZONES[side];
     const play = of(side, 'PLAY');
@@ -145,13 +147,13 @@ export function snapshotStandard(frame: CnFrame, ctx: CnContext, std: StdLook): 
     const power = play.filter(c => c.type === 'HERO_POWER').at(-1);
     if (power) {
       const used = ctx.powerUsed[side];
-      put({ ...cardObj(power, 'heroPower', z.power, 1, cards), used, roll: used ? 180 : 0, lift: used ? DEITY_FLIP.lift : 0, look: looked(power) });
+      put({ ...cardObj(power, 'heroPower', z.power, 1, cards), used, roll: used ? 180 : 0, lift: used ? DEITY_FLIP.lift : 0, look: looked(power), trigger: has(power, 'TRIGGER_VISUAL') });
     }
     // The weapon in its socket, sheathed outside its side's turn (the client's doors).
     const weapon = play.filter(c => c.type === 'WEAPON').at(-1);
     if (weapon) {
       const used = frame.active !== side;
-      put({ ...cardObj(weapon, 'weapon', STD.weapon[side], 1, cards), used, sheath: used ? 1 : 0, look: looked(weapon), immune: weapon.immune, lifesteal: weapon.lifesteal });
+      put({ ...cardObj(weapon, 'weapon', STD.weapon[side], 1, cards), used, sheath: used ? 1 : 0, look: looked(weapon), immune: weapon.immune, lifesteal: weapon.lifesteal, trigger: has(weapon, 'TRIGGER_VISUAL') });
     }
     // A location cools down behind its closed doors (`used`, `sheath`: `CnContext.cooling`, the file's tag or the rule).
     const row = play.filter(c => c.type === 'MINION' || c.type === 'LOCATION');
@@ -161,9 +163,9 @@ export function snapshotStandard(frame: CnFrame, ctx: CnContext, std: StdLook): 
         // Ajar in the turn it rests (`CnContext.ajar`): on its way from shut to open.
         const ajar = ctx.ajar?.has(c.id) ?? false;
         const used = !ajar && (ctx.cooling?.has(c.id) ?? false);
-        put({ ...cardObj(c, 'location', at, z.row.scale, cards), used, sheath: used ? 1 : ajar ? AJAR : 0, look: looked(c) });
+        put({ ...cardObj(c, 'location', at, z.row.scale, cards), used, sheath: used ? 1 : ajar ? AJAR : 0, look: looked(c), trigger: has(c, 'TRIGGER_VISUAL') });
       } else {
-        // The skull, the bolt and the badges in its place, elusive and enrage are not in the replay's tags: the card's own mechanic, lost when silenced.
+        // Lost when silenced.
         const m = c.silenced ? [] : std.card(c.cardId)?.mechanics ?? [];
         put({
           ...cardObj(c, 'minion', at, z.row.scale, cards), immune: c.immune, silenced: c.silenced, dormant: c.dormant, lifesteal: c.lifesteal,
@@ -330,10 +332,10 @@ export function stdTemplatesOf(o: Obj): TemplateName[] {
   switch (o.kind) {
     case 'hero': out.push('std:hero', 'std:heroAttack', 'armor', 'heroSplat', 'splat', ...(o.frozen ? ['heroFrozen'] as const : []), ...(o.immune ? ['heroImmune'] as const : []),
       ...(o.taunt ? ['heroTaunt'] as const : []), ...(o.stealth ? ['heroStealth'] as const : []), ...(o.windfury ? ['heroWindfury'] as const : [])); break;
-    case 'heroPower': out.push(o.golden ? 'std:heroPower:premium' : 'std:heroPower', 'std:heroPower'); break;
+    case 'heroPower': out.push(o.golden ? 'std:heroPower:premium' : 'std:heroPower', 'std:heroPower', ...(o.trigger ? ['powerTrigger'] as const : [])); break;
     case 'weapon': out.push(o.golden ? 'std:weapon:premium' : 'std:weapon', 'std:weapon', ...(o.deathrattle ? ['weaponDeathrattle'] as const : []),
-      ...(o.poisonous ? ['weaponPoison'] as const : o.lifesteal ? ['weaponLifesteal'] as const : []), ...(o.immune ? ['weaponImmune'] as const : [])); break;
-    case 'location': out.push(o.golden ? 'std:location:premium' : 'std:location', 'std:location'); break;
+      ...(o.poisonous ? ['weaponPoison'] as const : o.trigger ? ['weaponTrigger'] as const : o.lifesteal ? ['weaponLifesteal'] as const : []), ...(o.immune ? ['weaponImmune'] as const : [])); break;
+    case 'location': out.push(o.golden ? 'std:location:premium' : 'std:location', 'std:location', ...(o.trigger ? ['locationTrigger'] as const : [])); break;
     case 'secret': out.push((o.look ?? 'std:secret:wanderer') as StdTemplate, 'std:secret:wanderer', ...(o.look === 'std:sigil' ? [SIGIL_SPAWN] as const : []), ...(o.locked ? ['secretLocked'] as const : [])); break;
     case 'deck': out.push(o.side === 'O' ? 'std:deck:O' : 'std:deck:L'); break;
     case 'counter': out.push(o.side === 'O' ? 'std:corpses:O' : 'std:corpses:L'); break;
@@ -378,7 +380,7 @@ export function stdProbes(corpses = false): Obj[] {
     { ...blank('probe:std:hero', 'hero', at, 1), attack: 1, armor: 1, splat: 1, splatValue: 1, frozen: true, immune: true },
     { ...blank('probe:std:status', 'minion', at, 1), immune: true, silenced: true, dormant: true },
     { ...blank('probe:std:lifesteal', 'minion', at, 1), lifesteal: true },
-    { ...blank('probe:std:elusive', 'minion', at, 1), elusive: true, enraged: true },
+    { ...blank('probe:std:elusive', 'minion', at, 1), elusive: true, enraged: true, badge: 'inspire' },
     { ...blank('probe:std:power', 'heroPower', at, 1), look: 'HERO_POWER||||' },
     { ...blank('probe:std:weapon', 'weapon', at, 1), attack: 1, health: 1, used: true, sheath: 1 },
     { ...blank('probe:std:weaponGolden', 'weapon', at, 1), attack: 1, health: 1, golden: true },

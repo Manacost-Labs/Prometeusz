@@ -73,7 +73,7 @@ export interface Obj {
   stealth: boolean;
   frozen: boolean;
   deathrattle: boolean;
-  /** A card that triggers (`TRIGGER_VISUAL`): the bolt under a minion (`Card_Play_Ally_Trigger_Quick`). */
+  /** A card that triggers (`TRIGGER_VISUAL`): the bolt under a minion (`Card_Play_Ally_Trigger_Quick`), a weapon, a location, a hero power. */
   trigger: boolean;
   /** The badge of its card's own keyword, in the bolt's place (`minion-marks.ts`); '' without one. */
   badge: Badge | '';

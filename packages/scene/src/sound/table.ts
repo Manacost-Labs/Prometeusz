@@ -238,8 +238,9 @@ export function tableCues(t: TableStep): Cue[] {
     const coin = Object.values(next.objects).find((o) => o.kind === 'hand' && o.side === 'L' && isCoin(o.cardId) && !(o.key in prev.objects));
     if (coin) m.play(m.shows(coin.key), 'mulligan.coin.card');
   }
-  // A lifesteal's own spell is not drawn: it is heard as what it heals is.
-  if ((step as CnStep).changes.some((c) => c.kind === 'trigger' && c.keyword === 'LIFESTEAL') && tl.tracks.some((tr) => healed(tr))) {
+  // A lifesteal is heard with its star; one that has none (a spell's, a hero's) as what it heals is.
+  if (!tl.stars?.some((s) => s.effect === 'std.lifesteal' || s.effect === 'std.weapon.lifesteal')
+    && (step as CnStep).changes.some((c) => c.kind === 'trigger' && c.keyword === 'LIFESTEAL') && tl.tracks.some((tr) => healed(tr))) {
     m.play(Math.min(...tl.tracks.filter(healed).map((tr) => tr.start)), 'std.lifesteal');
   }
   rope(m, t);

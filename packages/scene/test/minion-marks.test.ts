@@ -3,7 +3,7 @@ import type { BgReplay } from '@hearthpulse/hpr';
 import { describe, expect, it } from 'vitest';
 import { standingEffects, standingFx } from '../src/constructed/standing.ts';
 import { stdLook } from '../src/constructed/standard.ts';
-import { badgeOf, bgAuras } from '../src/minion-marks.ts';
+import { badgeOf, bgAuras, shownBadge } from '../src/minion-marks.ts';
 import type { Obj } from '../src/model.ts';
 import { templatesOf } from '../src/render/needs.ts';
 import { blank, cardObj, type FrameContext } from '../src/snapshot.ts';
@@ -37,6 +37,28 @@ describe('the badge of a keyword', () => {
     expect(badges({ badge: 'rally', trigger: true })).toEqual(['rally', 'trigger']);
     expect(badges({ badge: 'rally', venomous: true })).toEqual(['venom']);
     expect(badges({ badge: 'avenge', poisonous: true })).toEqual(['poison']);
+  });
+});
+
+describe('one badge at the place, one order', () => {
+  const all = (): boolean => true;
+  const none = { poisonous: false, venomous: false, badge: '', trigger: false, lifesteal: false } as const;
+
+  it("poison, venom, the keyword's own, the bolt, the heart", () => {
+    const rows = [{ poisonous: true }, { venomous: true }, { badge: 'inspire' }, { trigger: true }, { lifesteal: true }] as const;
+    const want = ['poison', 'venom', 'inspire', 'trigger', 'lifesteal'];
+    rows.forEach((_, i) => { expect(shownBadge(Object.assign({ ...none }, ...rows.slice(i)) as typeof none, all)).toBe(want[i]); });
+    expect(shownBadge(none, all)).toBe('');
+    expect(shownBadge({ ...none, badge: 'avenge', trigger: true }, all)).toBe('avenge');
+    expect(shownBadge({ ...none, badge: 'rally', lifesteal: true }, all)).toBe('rally');
+  });
+
+  it("a pack without the keyword's badge shows the one behind it, and the scene asks for both", () => {
+    const old = (t: string): boolean => !['avenge', 'rally', 'inspire'].includes(t);
+    expect(shownBadge({ ...none, badge: 'avenge', trigger: true }, old)).toBe('trigger');
+    expect(shownBadge({ ...none, badge: 'inspire', lifesteal: true }, old)).toBe('lifesteal');
+    expect(shownBadge({ ...none, badge: 'inspire' }, old)).toBe('');
+    expect(templatesOf(minion({ badge: 'inspire', lifesteal: true }))).toEqual(expect.arrayContaining(['inspire', 'lifesteal']));
   });
 });
 

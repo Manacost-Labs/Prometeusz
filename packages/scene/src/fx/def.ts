@@ -159,12 +159,14 @@ function seenAs(key: string, data: EffectData, rubble: boolean): EffectData {
 }
 
 /**
- * Effects whose prefab hangs on an actor by its root's own place: the root's saved offset is a part of the look (both
+ * Effects whose prefab hangs on an actor by its root's own place: the root's saved offset is a part of the look (the
  * stars burst at the badge under the portrait), so their place moves by it (`EffectDef.placeOn`). The other roots off
  * zero are not such: they keep the place on the table they were saved at (`impact`, `freeze`, `sell`…). The sparks of
  * a taunt gained, a buff's and the broken poison bottle hang on their minion too and stand as they were tuned, at its centre.
  */
-const ON_ACTOR: ReadonlySet<string> = new Set(['trigger', 'poisonous', 'std.weapon.poisonous', 'std.hero.taunt']);
+const ON_ACTOR: ReadonlySet<string> = new Set([
+  'trigger', 'poisonous', 'std.inspire', 'std.lifesteal', 'std.location.trigger', 'std.weapon.poisonous', 'std.hero.taunt',
+]);
 
 /** An effect of particles.json prepared for play. */
 export class EffectDef {

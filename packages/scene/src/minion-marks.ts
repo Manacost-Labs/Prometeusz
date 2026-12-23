@@ -4,6 +4,7 @@
 import type { BgReplay } from '@hearthpulse/hpr';
 import type { Standing } from './fx/standing.ts';
 import { FRIENDLY_PLAY } from './layout.ts';
+import type { Obj } from './model.ts';
 import type { FrameContext } from './snapshot.ts';
 
 /** The badges besides the poison, the bolt and the lifesteal: templates of the same names (`render/section.ts`). */
@@ -13,6 +14,17 @@ const BADGES: readonly (readonly [string, Badge])[] = [['AVENGE', 'avenge'], ['B
 
 /** The badge of a card by its mechanics; of two the first here (допущение: which wins is the client's code). */
 export const badgeOf = (mechanics: readonly string[] | undefined): Badge | '' => BADGES.find(([m]) => mechanics?.includes(m))?.[1] ?? '';
+
+/** All that can stand in the badge's place, the first wins (допущение as above); one at a time. */
+export const AT_BADGE = ['poison', 'venom', 'avenge', 'rally', 'inspire', 'trigger', 'lifesteal'] as const;
+
+/** Which of them a minion shows, of those that `has`: a pack without a keyword's own badge shows what stands there otherwise. */
+export function shownBadge(o: Pick<Obj, 'poisonous' | 'venomous' | 'badge' | 'trigger' | 'lifesteal'>, has: (t: (typeof AT_BADGE)[number]) => boolean): (typeof AT_BADGE)[number] | '' {
+  if (o.poisonous) return 'poison';
+  if (o.venomous) return 'venom';
+  if (o.badge && has(o.badge)) return o.badge;
+  return o.trigger ? 'trigger' : o.lifesteal ? 'lifesteal' : '';
+}
 
 /** The glow under a minion with an aura: a flash of its emitter every 4 s. */
 export const AURA = 'aura';

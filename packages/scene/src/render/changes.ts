@@ -27,12 +27,14 @@ export interface Host {
 
 /** One template of the actor, fading on its own, its parts moved by a clip or a tween. */
 export class Piece {
+  readonly name: TemplateName;
   readonly group: THREE.Group;
   readonly rig: Rig | null;
   private readonly fade = { value: 1 };
   private moved = false;
 
   constructor(host: Host, name: TemplateName) {
+    this.name = name;
     this.group = host.build(name, { ...host.fx, fade: this.fade });
     const data = host.template(name)?.rig;
     this.rig = data ? new Rig(data, this.group.children) : null;

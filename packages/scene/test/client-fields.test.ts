@@ -13,6 +13,7 @@ import { CN_MS } from '../src/constructed/times.ts';
 import { EffectDef } from '../src/fx/def.ts';
 import { EffectInstance } from '../src/fx/instance.ts';
 import type { EffectData } from '../src/fx/types.ts';
+import { tableCues } from '../src/sound/table.ts';
 import { TRIGGER_MS } from '../src/constructed/triggers.ts';
 import type { Obj } from '../src/model.ts';
 import { commonFloat, commonMesh } from '../src/render/common-mesh.ts';
@@ -180,12 +181,55 @@ describe('a card that triggers', () => {
   });
 
   it('a deathrattle and a secret have no star: theirs are the skull and the banner; a file without triggers loads none', () => {
-    const { tl, plain, s } = cast('V 30 DAMAGE 3', 't 20 DEATHRATTLE', 't 30 SECRET', 't 20 LIFESTEAL', 'V 20 ATK 6');
+    const { tl, plain, s } = cast('V 30 DAMAGE 3', 't 20 DEATHRATTLE', 't 30 SECRET', 't 20 RALLY', 'V 20 ATK 6');
     expect(tl.stars).toBeUndefined();
     expect(tl.tracks).toEqual(plain.tl.tracks);
     expect(tl.duration).toBe(plain.tl.duration);
     expect(cnNeededEffects(s.replay).has('trigger')).toBe(false);
     expect([...cnNeededEffects(cast('t 20 TRIGGER_VISUAL', 't 30 POISONOUS').s.replay)]).toEqual(expect.arrayContaining(['trigger', 'poisonous']));
+  });
+
+  it('a lifesteal and an Inspire have their own star, and what they give waits for it', () => {
+    for (const [keyword, effect] of [['LIFESTEAL', 'std.lifesteal'], ['INSPIRE', 'std.inspire']] as const) {
+      const { tl, s, step, i } = cast('V 20 DAMAGE 2', 'V 30 DAMAGE 3', `t 20 ${keyword}`, 'V 20 DAMAGE 0');
+      expect(tl.stars, keyword).toEqual([{ key: 'c20', effect, at: (tl.impact ?? 0) + TRIGGER_MS.answer }]);
+      expect(cnFxEvents(tl, step, i).find((e) => e.effect === effect)?.key).toBe('c20');
+      expect(cnNeededEffects(s.replay).has(effect)).toBe(true);
+    }
+  });
+
+  it('the lifesteal is heard once: with its star, else with what it heals', () => {
+    const heard = (id: number) => {
+      const s = scenes(game(...setup, 'V 1 DAMAGE 5', ...bolt, 'V 30 DAMAGE 3', `t ${String(id)} LIFESTEAL`, 'V 1 DAMAGE 2', 'T 2 O 30', 'S MAIN_READY', 'R WON'));
+      const i = s.replay.steps.findIndex((x) => x.frame.actor?.id === 14);
+      const step = s.replay.steps[i] as (typeof s.replay.steps)[number], tl = s.timeline(i);
+      const cues = tableCues({ tl, step, before: s.replay.steps[i - 1], mode: 'cn' }).filter((c) => 'event' in c && c.event === 'std.lifesteal');
+      return { stars: tl.stars?.length ?? 0, cues: cues.map((c) => c.at), health: start(tl, 'c1', 'health') };
+    };
+    const minion = heard(20), spell = heard(14);
+    expect(minion).toMatchObject({ stars: 1, cues: [] });
+    expect(spell).toMatchObject({ stars: 0, cues: [spell.health] });
+    expect(minion.health).toBe(spell.health + TRIGGER_MS.answer + TRIGGER_MS.lead);
+  });
+
+  it('a hero power and a location shine too, a location 0.8 s ahead', () => {
+    const { tl, s, step, i } = cast('V 30 DAMAGE 3', 't 2 TRIGGER_VISUAL', 'V 20 ATK 6');
+    const at = (tl.impact ?? 0) + TRIGGER_MS.answer;
+    expect(tl.stars).toEqual([{ key: 'c2', effect: 'std.hero.power.trigger', at }]);
+    expect(start(tl, 'c20', 'attack')).toBeGreaterThanOrEqual(at + TRIGGER_MS.lead);
+    expect(cnFxEvents(tl, step, i).some((e) => e.effect === 'std.hero.power.trigger')).toBe(true);
+    expect(cnNeededEffects(s.replay).has('std.hero.power.trigger')).toBe(true);
+    // Its prefab has no other keyword.
+    expect(cast('V 30 DAMAGE 3', 't 2 LIFESTEAL', 'V 20 ATK 6').tl.stars).toBeUndefined();
+
+    const place = 'E 60 L PLAY 2 REV_290 LOCATION HEALTH=3 COST=2';
+    const g = scenes(game(...setup, place, ...bolt, 't 60 TRIGGER_VISUAL', 'V 30 DAMAGE 3', 'T 2 O 30', 'S MAIN_READY', 'R WON'));
+    const k = g.replay.steps.findIndex((x) => x.frame.actor?.id === 14);
+    const door = g.timeline(k);
+    expect(door.stars?.map((x) => [x.key, x.effect])).toEqual([['c60', 'std.location.trigger']]);
+    expect((door.impact ?? 0) - (door.stars?.[0]?.at ?? 0)).toBe(TRIGGER_MS.location);
+    expect(start(door, 'c30', 'splat')).toBe(door.impact);
+    expect(cnNeededEffects(g.replay).has('std.location.trigger')).toBe(true);
   });
 
   it('a weapon\'s badge flashes with the same lead; a keyword without a flash of a weapon has none', () => {
@@ -195,7 +239,9 @@ describe('a card that triggers', () => {
       const step = s.replay.steps[i] as (typeof s.replay.steps)[number];
       return { s, tl: s.timeline(i), fx: cnFxEvents(s.timeline(i), step, i) };
     };
-    for (const [keyword, effect] of [['POISONOUS', 'std.weapon.poisonous'], ['LIFESTEAL', 'std.weapon.lifesteal'], ['SPELLBURST', 'std.weapon.spellburst']] as const) {
+    for (const [keyword, effect] of [
+      ['POISONOUS', 'std.weapon.poisonous'], ['LIFESTEAL', 'std.weapon.lifesteal'], ['SPELLBURST', 'std.weapon.spellburst'], ['TRIGGER_VISUAL', 'std.weapon.trigger'],
+    ] as const) {
       const { s, tl, fx } = swing('V 30 DAMAGE 3', `t 50 ${keyword}`, 'V 20 ATK 6');
       expect(tl.stars, keyword).toEqual([{ key: 'c50', effect, at: (tl.impact ?? 0) + TRIGGER_MS.answer }]);
       expect(start(tl, 'c20', 'attack')).toBeGreaterThanOrEqual((tl.stars?.[0]?.at ?? 0) + TRIGGER_MS.lead);
@@ -203,7 +249,7 @@ describe('a card that triggers', () => {
       expect(fx.find((e) => e.effect === effect)?.place).toMatchObject({ at: [o.x, o.y + o.lift, o.z], scale: o.scale });
       expect(cnNeededEffects(s.replay).has(effect)).toBe(true);
     }
-    expect(swing('V 30 DAMAGE 3', 't 50 TRIGGER_VISUAL').tl.stars).toBeUndefined();
+    expect(swing('V 30 DAMAGE 3', 't 50 INSPIRE').tl.stars).toBeUndefined();
   });
 
   it('every step still ends on its snapshot', () => {
@@ -232,6 +278,21 @@ describe('a card that triggers', () => {
       expect(at[1], k).toBeCloseTo(1 + 0.2 * 0.9, 1);
       expect(at[2], k).toBeCloseTo(-4 - 0.89 * 0.9, 1);
       expect(e.fsmEnd * 1000, k).toBeCloseTo(TRIGGER_MS.lead);
+    }
+    // The badges of the standard table, each at its own prefab's place.
+    for (const [k, x, y, z, wait] of [
+      ['std.inspire', 0.041, 0.2, -0.891, TRIGGER_MS.lead], ['std.lifesteal', 0.08, 0.281, -0.888, null], ['std.weapon.trigger', 0, 0.188, -0.673, TRIGGER_MS.lead],
+      ['std.hero.power.trigger', 0, 0.202, -0.673, TRIGGER_MS.lead], ['std.location.trigger', -0.007, 0.138, -0.827, TRIGGER_MS.location],
+    ] as const) {
+      const e = effects?.[k];
+      if (!e) continue;
+      const def = new EffectDef(k, e, () => null);
+      const star = new EffectInstance(def, { seed: 1, place: def.placeOn({ ...place, scale: 1 }) });
+      const p = e.systems.find((s) => s.path.endsWith('/FX_StarBurst'))?.xf.p ?? [];
+      const at = new Float64Array(3);
+      star.toWorld(p[0] ?? 0, p[1] ?? 0, p[2] ?? 0, at);
+      expect([...at].map((v, i) => v - (place.at[i] ?? 0)).map((v, i) => Math.abs(v - ([x, y, z][i] ?? 0)) < 0.005), k).toEqual([true, true, true]);
+      if (wait !== null) expect(e.fsmEnd * 1000, k).toBeCloseTo(wait);
     }
   });
 });
