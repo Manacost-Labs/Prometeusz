@@ -47,6 +47,12 @@ describe('every file of the manifest lies inside the pack (review m2)', () => {
     expect(pack.numbers?.fnt).toBe(`${BASE}fonts/numbers.fnt`);
     expect(pack.numbersByLang.ru?.png).toBe(`${BASE}fonts/numbers.ru.png`);
     expect(pack.numbersByLang.en).toBeUndefined();
+    expect(pack.numbers?.outline).toBeUndefined();
+    const apart = (o: object) => readPack(BASE, { fonts: { numbers: { ...fonts.numbers, outline: o } } }, PAGE).numbers;
+    const outline = { file: 'fonts/numbers.outline.fnt', page: { file: 'fonts/numbers.outline.png' }, spread: 9 };
+    expect(apart(outline)?.outline).toEqual({ fnt: `${BASE}fonts/numbers.outline.fnt`, png: `${BASE}fonts/numbers.outline.png`, spread: 9 });
+    // Without what it needs the older atlas is drawn.
+    for (const o of [{ ...outline, spread: 0 }, { spread: 9 }]) expect(apart(o)).toEqual({ fnt: `${BASE}fonts/numbers.fnt`, png: `${BASE}fonts/numbers.png` });
     expect(() => readPack(BASE, { fonts: { 'numbers.ru': { file: '../n.fnt', page: { file: 'n.png' } } } }, PAGE)).toThrow(PackError);
   });
 

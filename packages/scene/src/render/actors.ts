@@ -3,20 +3,22 @@
 // hand, the choice and tavern spells (AC9: renders from the site's CDN). Each actor draws one `Obj` of the scene
 // state; it holds no timing of its own.
 import * as THREE from 'three';
-import { BOB_TIER, SPELL_TOKEN } from '../layout.ts';
+import { BOB_TIER, SPELL_TOKEN, TEAM_TILE } from '../layout.ts';
 import { spotlight } from './lighting.ts';
 import type { Obj, ObjKind, Tone } from '../model.ts';
 import type { Kit, Part, Template, TemplateName } from './kit.ts';
 import { actorFx, makeMaterial, setMainTexture, shared, type ActorFx, type SceneMaterial, type TexGetter } from './materials.ts';
 import { PALETTE } from '../palette.ts';
 import { LAYER } from './order.ts';
+import { numLook, type NumLook } from './num-look.ts';
 import { formatStat, plateMaterial, TONES, type Digits } from './numbers.ts';
 import { tileST, type HeroFrame, type TilePortrait } from './portraits.ts';
 import { VIDEO } from '../timings.ts';
 import type { Clip } from '../screens/clips.ts';
 import { armorShift, overrideShift, type SecScene } from './section.ts';
 import { faceUp, lightCoins, PRICE_NODE, PRICE_TEMPLATES } from './price.ts';
-import { ArmorShield, flipInto, MinionDetails, type Host } from './changes.ts';
+import { ArmorShield, flipInto, MinionDetails, TileGlow, type Host } from './changes.ts';
+import { DuoPortal } from './duo-portal.ts';
 import { BadgeSwing } from './tier-badge.ts';
 import { played, DETAIL_MS } from './details.ts';
 import { DEITY_FLIP } from '../screens/timings.ts';
@@ -169,11 +171,11 @@ export class Num {
    * `onTop`: over everything (damage numbers); `fit`: the widest the number may be. `pose`: drawn in the `UberText`'s
    * own plane, turn and scale (`at` whole), `em` one em of the font in its units (`Digits.layoutEm`); otherwise lying
    * on the table at `at`'s place, `em` a line of the atlas; `uber`: one em of the font in the units of `at` (its scale
-   * counts), still lying on the table.
+   * counts), still lying on the table. `look`: its outline, a gem's without it.
    */
   constructor(
     digits: Digits, fade: { value: number }, em: number, at: THREE.Matrix4 | null,
-    opts: { onTop?: boolean; fit?: number; pose?: boolean; uber?: boolean } = {},
+    opts: { onTop?: boolean; fit?: number; pose?: boolean; uber?: boolean; look?: NumLook } = {},
   ) {
     this.digits = digits;
     this.em = opts.uber ? digits.line(em) * (at ? scaleOf.setFromMatrixScale(at).x : 1) : em;
@@ -181,7 +183,7 @@ export class Num {
     this.pose = opts.pose === true && at !== null;
     this.onGem = !this.pose && opts.onTop !== true && Number.isFinite(this.fit);
     this.fade = fade;
-    this.mesh = new THREE.Mesh(this.geo, digits.material(this.color, fade, opts.onTop === true, this.pose ? 0 : NUM_LIFT));
+    this.mesh = new THREE.Mesh(this.geo, digits.material(this.color, fade, opts.onTop === true, this.pose ? 0 : NUM_LIFT, opts.look));
     this.mesh.matrixAutoUpdate = false;
     // UberText anchors stand the text plane up; ours lies on the table facing the camera (text +y to Unity +z, the
     // top of the screen); its depth is taken above the gem (`NUM_LIFT`).
@@ -373,8 +375,8 @@ export abstract class Actor {
     if (layout && !this.liveStats?.has(layout)) {
       const em = HAND_DIGIT_EM * layout.digit / RENDER_GEMS.plain.digit;
       (this.liveStats ??= new Map()).set(layout, [
-        this.gem('minion.attack', handGem(layout.attack, layout.height), em),
-        this.gem('minion.health', handGem(layout.health, layout.height), em),
+        this.gem('minion.attack', handGem(layout.attack, layout.height), em, 'AttackUberText'),
+        this.gem('minion.health', handGem(layout.health, layout.height), em, 'HealthUberText'),
       ]);
     }
     this.liveStats?.forEach((gems, current) => {
@@ -391,7 +393,7 @@ export abstract class Actor {
    * A hand card's live stat: the pack's gem with the number over the render's printed one. Hidden until the card's
    * stat is buffed or damaged (the render prints the base stats). Depth-tested, so a card above in the fan hides it.
    */
-  private gem(image: string, at: ReturnType<typeof handGem>, em: number): { mesh: THREE.Mesh | null; num: Num } {
+  private gem(image: string, at: ReturnType<typeof handGem>, em: number, text: string): { mesh: THREE.Mesh | null; num: Num } {
     const tex = this.ctx.image(image);
     let mesh: THREE.Mesh | null = null;
     if (tex) {
@@ -406,7 +408,8 @@ export abstract class Actor {
       this.body.add(mesh);
       this.owned.push(mat, geo);
     }
-    const num = new Num(this.ctx.digits, this.fx.fade, em, new THREE.Matrix4().makeTranslation(at.nx, 0.05, at.nz), { fit: HAND_GEM_FIT });
+    const num = new Num(this.ctx.digits, this.fx.fade, em, new THREE.Matrix4().makeTranslation(at.nx, 0.05, at.nz),
+      { fit: HAND_GEM_FIT, look: numLook(this.ctx.kit.section, 'hand.minion', `/${text}`) });
     num.mesh.renderOrder = LAYER.handNumber;
     this.body.add(num.mesh);
     this.owned.push(num);
@@ -426,7 +429,7 @@ export abstract class Actor {
       lightCoins(group.children);
       if (shift) for (const m of group.children) m.matrix.premultiply(shift);
       const at = shift ? shift.multiply(label.at) : label.at;
-      const num = new Num(this.ctx.digits, this.fx.fade, label.em, at, { fit: GEM_FIT, uber: true });
+      const num = new Num(this.ctx.digits, this.fx.fade, label.em, at, { fit: GEM_FIT, uber: true, look: label.look });
       this.body.add(num.mesh);
       this.owned.push(num);
       this.coin = { group, num };
@@ -506,7 +509,7 @@ export class Splat {
       this.scale.add(quad);
     }
     this.num = label
-      ? new Num(ctx.digits, fade, label.em, label.at, { onTop: true, pose: true, ...(label.fit ? { fit: label.box[0] } : {}) })
+      ? new Num(ctx.digits, fade, label.em, label.at, { onTop: true, pose: true, look: label.look, ...(label.fit ? { fit: label.box[0] } : {}) })
       : new Num(ctx.digits, fade, DIGIT_EM * 1.4, null, { onTop: true });
     this.scale.traverse((ob) => {
       if (ob instanceof THREE.Mesh) {
@@ -676,6 +679,9 @@ class MinionActor extends Actor {
     this.flag?.set(tier);
   }
 
+  /** The badge of the card's own keyword now shown. */
+  private badge: Obj['badge'] = '';
+
   private spell(name: TemplateName, on: boolean): THREE.Group | null {
     let g = this.spells.get(name);
     if (!on) {
@@ -701,8 +707,15 @@ class MinionActor extends Actor {
     this.spell('poison', o.poisonous);
     this.spell('venom', o.venomous && !o.poisonous);
     // One badge at the place (допущение: which wins is the client's code).
-    this.spell('trigger', o.trigger && !o.poisonous && !o.venomous);
-    this.spell('lifesteal', o.lifesteal && !o.poisonous && !o.venomous && !o.trigger);
+    const free = !o.poisonous && !o.venomous;
+    const badge = free && o.badge && this.template(o.badge) ? o.badge : '';
+    if (badge !== this.badge) {
+      if (this.badge) this.spell(this.badge, false);
+      this.badge = badge;
+    }
+    if (badge) this.spell(badge, true);
+    this.spell('trigger', o.trigger && free && !badge);
+    this.spell('lifesteal', o.lifesteal && free && !badge && !o.trigger);
     const dome = this.spell('elusive', o.elusive);
     // Without its second texture, a few sparks (the simple tier does not read it), the motes are a white dome.
     if (dome) for (const m of dome.children) if (m.name.endsWith('_Motes')) m.visible = shared.simple.value < 0.5;
@@ -1070,7 +1083,7 @@ class HeroActor extends Actor {
       const shift = ctx.phone ? armorShift(ctx.kit.section, 'hero', true) : null;
       const text = placeArmor(this.armorIcon, shield.anchors.ArmorText, shift);
       this.shield = new ArmorShield(this.host(), this.armorIcon, shift);
-      this.armor = new Num(ctx.digits, this.fx.fade, ARMOR_EM, text, { fit: GEM_FIT, uber: true });
+      this.armor = new Num(ctx.digits, this.fx.fade, ARMOR_EM, text, { fit: GEM_FIT, uber: true, look: numLook(ctx.kit.section, 'hero.armor', '/ArmorText') });
     } else {
       // A pack without the shield: its armor image above the health gem (калибровать).
       this.shield = null;
@@ -1285,6 +1298,8 @@ const ARMOR_FULL = 21;
  * A leaderboard tile (`PlayerLeaderboardTeamSolo`, P2d): the portrait in the frame of `History_Tile_Full`, blue for
  * our own and red for the others, the health bar, the place icon (the crown of the first, the numbered circles of
  * 2-4), the skull of a dead hero, the swords of the two heroes of a combat, the red glow of the opponent's tile.
+ * Of a Duos team's tile (`PlayerLeaderboardTeamDuo`) each hero draws their own portrait and swords, the upper one all that
+ * the team shares: the one frame, the bars, the place (the two crowns of the first), the skull, the light as it comes.
  */
 class LeaderActor extends Actor {
   private readonly portraits: SceneMaterial[] = [];
@@ -1295,26 +1310,34 @@ class LeaderActor extends Actor {
   private readonly icons = new Map<string, THREE.Object3D[]>();
   private readonly ranks: [number, Num][] = [];
   private readonly glow: THREE.Mesh;
+  /** The prefab's own pictures, the lock of a hero not known yet. */
+  private readonly locked: (THREE.Texture | null)[] = [];
+  /** 0 a hero's own tile, 1 and 2 the upper and the lower hero of a team's. */
+  private readonly team: Obj['team'];
+  /** The light over a team's tile as it comes. */
+  private readonly reveal: TileGlow | null = null;
   /**
    * Each portrait slot with the prefab's material and the hero's framing (`Custom/HistoryTilePortrait`, P2g): the slot
    * shows one of the two.
    */
   private readonly slots: { mesh: THREE.Mesh; index: number; prefab: SceneMaterial; tile: SceneMaterial }[] = [];
 
-  constructor(ctx: ActorContext) {
+  constructor(ctx: ActorContext, team: Obj['team']) {
     super('leader', ctx);
-    const t = this.template('leaderTile');
-    const parts = t?.parts ?? [];
+    this.team = team;
+    const t = this.template(team > 0 ? 'leaderTeam' : 'leaderTile');
+    const own = `/PlayerCard ${String(team)}/`;
+    const parts = team === 0 ? t?.parts ?? [] : teamParts((t?.parts ?? []).filter((p) => p.name.includes(own) || (team === 1 && !p.name.includes('/PlayerCard '))), team);
     partMeshes(parts, ctx, this.fx, this.mats, this.portraits).forEach((mesh, i) => {
       const part = parts[i];
       if (!part) return;
-      const icon = /\/RootObject\/(XPBar|ArmorBar|Bacon_Rank\d|Bacon_Skull|Bacon_Swords)(\/|$)/.exec(part.name)?.[1];
+      const icon = /\/(?:RootObject|Scaler)\/(XPBar|ArmorBar|Bacon_Rank\d|Bacon_Skull|Bacon_Swords)(\/|$)/.exec(part.name)?.[1];
       if (icon) {
         const list = this.icons.get(icon) ?? [];
         list.push(mesh);
         this.icons.set(icon, list);
       }
-      if (part.name.endsWith('/RootObject/Mesh') && mesh instanceof THREE.Mesh) {
+      if (part.name.endsWith(team > 0 ? '/History_Tile_Team_mesh' : '/RootObject/Mesh') && mesh instanceof THREE.Mesh) {
         const frame = (Array.isArray(mesh.material) ? mesh.material[0] : mesh.material) as SceneMaterial | undefined;
         if (frame) this.frames.push(frame);
       }
@@ -1327,8 +1350,12 @@ class LeaderActor extends Actor {
       }
       this.body.add(mesh);
     });
+    for (const m of this.portraits) this.locked.push(m.uniforms.map?.value as THREE.Texture | null ?? null);
     this.body.traverse((ob) => {
-      if (!(ob instanceof THREE.Mesh) || !Array.isArray(ob.material)) return;
+      if (!(ob instanceof THREE.Mesh)) return;
+      const list = ob.material as SceneMaterial | SceneMaterial[];
+      if (!Array.isArray(list) && this.portraits.includes(list)) ob.material = [list];
+      if (!Array.isArray(ob.material)) return;
       (ob.material as SceneMaterial[]).forEach((m, index) => {
         if (!this.portraits.includes(m)) return;
         const tile = makeMaterial({ ...m.userData.def, shader: 'Custom/HistoryTilePortrait' }, ctx.tex, this.fx);
@@ -1336,21 +1363,25 @@ class LeaderActor extends Actor {
         this.slots.push({ mesh: ob as THREE.Mesh, index, prefab: m, tile });
       });
     });
-    for (const n of [2, 3, 4]) {
+    if (team === 1) this.reveal = new TileGlow(this.host(), SHARED);
+    // A team's tile has one circle for all three places.
+    const circle = t?.anchors.Rank2Text?.clone().premultiply(SHARED);
+    for (const n of team === 2 ? [] : [2, 3, 4]) {
       // The place number fills about 70 % of its circle (recording 9:23).
-      const num = new Num(ctx.digits, this.fx.fade, DIGIT_EM, t?.anchors[`Rank${String(n)}Text`] ?? null, { onTop: true });
+      const num = new Num(ctx.digits, this.fx.fade, DIGIT_EM, (team === 1 ? circle : t?.anchors[`Rank${String(n)}Text`]) ?? null,
+        { onTop: true, look: numLook(ctx.kit.section, 'leaderboard.tile', '/UberText') });
       this.body.add(num.mesh);
       this.owned.push(num);
       this.ranks.push([n, num]);
     }
     const glowMat = new THREE.ShaderMaterial({
-      uniforms: { uFade: this.fx.fade, color: { value: new THREE.Color(0.95, 0.12, 0.1) } },
-      vertexShader: FLAT_VERT, fragmentShader: GLOW_FRAG, transparent: true, depthTest: false, depthWrite: false,
+      uniforms: { uFade: this.fx.fade, color: { value: new THREE.Color(0.95, 0.12, 0.1) }, ...(team > 0 && { size: { value: new THREE.Vector2(...TEAM_GLOW) } }) },
+      vertexShader: FLAT_VERT, fragmentShader: team > 0 ? TEAM_GLOW_FRAG : GLOW_FRAG, transparent: true, depthTest: false, depthWrite: false,
       blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
     });
-    const glowGeo = flatQuad(1.25, 1.25);
+    const glowGeo = team > 0 ? flatQuad(...TEAM_GLOW) : flatQuad(1.25, 1.25);
     this.glow = new THREE.Mesh(glowGeo, glowMat);
-    this.glow.position.set(0.02, -0.05, 0);
+    this.glow.position.set(0.02, -0.05, team > 0 ? -0.448 - TEAM_TILE.portrait[0] : 0);
     this.glow.renderOrder = 3_089_000;
     this.body.add(this.glow);
     this.owned.push(glowMat, glowGeo);
@@ -1374,8 +1405,9 @@ class LeaderActor extends Actor {
       this.frameTile(o.cardId, o.key.startsWith('probe:'));
     }
     // The portrait is asked every frame: it may still be loading (a lookup, nothing allocated).
-    const art = this.ctx.tileArt?.(o.cardId) ?? this.tileTexture ?? this.ctx.art(this.tile?.art ?? o.cardId);
-    for (const m of this.portraits) setMainTexture(m, art);
+    const unknown = o.cardId === '' && this.team > 0;
+    const art = unknown ? null : this.ctx.tileArt?.(o.cardId) ?? this.tileTexture ?? this.ctx.art(this.tile?.art ?? o.cardId);
+    this.portraits.forEach((m, i) => { setMainTexture(m, unknown ? this.locked[i] ?? null : art); });
     for (const sl of this.slots) setMainTexture(sl.tile, art);
     if (first || o.ours !== d.ours) {
       d.ours = o.ours;
@@ -1404,13 +1436,18 @@ class LeaderActor extends Actor {
       this.show('ArmorBar', !o.used && o.armor > 0);
       this.show('Bacon_Skull', o.used);
       this.show('Bacon_Swords', o.fighting);
-      for (const [n, icon] of RANK_ICONS) this.show(icon, o.rank === n);
+      if (this.team === 0) for (const [n, icon] of RANK_ICONS) this.show(icon, o.rank === n);
+      else {
+        this.show('Bacon_Rank1', o.rank === 1);
+        this.show('Bacon_Rank2', o.rank > 1);
+      }
       for (const [n, num] of this.ranks) num.set(PLACES[n] ?? '', TONES.plain, o.rank === n);
     }
     if (first || o.opponent !== d.opponent) {
       d.opponent = o.opponent;
-      this.glow.visible = o.opponent;
+      this.glow.visible = o.opponent && this.team < 2;
     }
+    this.reveal?.draw(o);
   }
 
   /** A tile texture of its own (`tex`), looked up once when the hero changes. */
@@ -1438,6 +1475,14 @@ class LeaderActor extends Actor {
   }
 }
 
+/** From the prefab's root to the upper portrait, where a team's shared parts are drawn from. */
+const SHARED = new THREE.Matrix4().makeTranslation(0, 0, -TEAM_TILE.portrait[0]);
+/** The parts of a team's tile from the portrait of its hero `member`. */
+function teamParts(parts: readonly Part[], member: 1 | 2): Part[] {
+  const at = new THREE.Matrix4().makeTranslation(0, 0, -TEAM_TILE.portrait[member - 1 as 0 | 1]);
+  return parts.map((p) => ({ ...p, matrix: at.clone().multiply(p.matrix) }));
+}
+
 const NONE: readonly THREE.Object3D[] = [];
 const RANK_ICONS: readonly (readonly [number, string])[] = [[1, 'Bacon_Rank1'], [2, 'Bacon_Rank2'], [3, 'Bacon_Rank3'], [4, 'Bacon_Rank4']];
 const PLACES: readonly string[] = ['', '1', '2', '3', '4'];
@@ -1448,6 +1493,29 @@ uniform vec3 color; uniform float uFade; varying vec2 vUv;
 void main(){ vec2 d = max(abs(vUv - 0.5) - 0.34, 0.0); float r = length(d) / 0.16;
   float a = (1.0 - smoothstep(0.0, 1.0, r)) * step(0.0001, max(abs(vUv.x - 0.5), abs(vUv.y - 0.5)) - 0.33);
   gl_FragColor = vec4(color * a * uFade, 1.0); }`;
+
+/** The glow quad of a team's tile (1.73 high for a hero's 0.93) and the same ring round it, in units of the table. */
+const TEAM_GLOW = [1.25, 2.05] as const;
+const TEAM_GLOW_FRAG = /* glsl */ `
+uniform vec3 color; uniform float uFade; uniform vec2 size; varying vec2 vUv;
+void main(){ vec2 p = abs(vUv - 0.5) * size; float r = length(max(p - (size * 0.5 - 0.2), 0.0)) / 0.2;
+  vec2 q = p - (size * 0.5 - 0.2125); float a = (1.0 - smoothstep(0.0, 1.0, r)) * step(0.0001, max(q.x, q.y));
+  gl_FragColor = vec4(color * a * uFade, 1.0); }`;
+
+/** The Duos portal with the partner's hero in it. */
+class PortalActor extends Actor {
+  private readonly portal: DuoPortal | null;
+
+  constructor(ctx: ActorContext) {
+    super('portal', ctx);
+    const root = this.template('duoPortal')?.anchors.root;
+    this.portal = root ? new DuoPortal(this.build('duoPortal'), root) : null;
+  }
+
+  protected update(o: Obj): void {
+    this.portal?.draw(o, o.cardId ? this.ctx.art(o.cardId) : null, this.ctx.probe === true);
+  }
+}
 
 /** An in-play trinket: the client's trinket medallion (`Battlegrounds_InPlay_Trinket` ring) with the card's portrait. */
 class TrinketActor extends Actor {
@@ -1644,7 +1712,7 @@ class FlatActor extends Actor {
   }
 }
 
-export function createActor(kind: ObjKind, ctx: ActorContext): Actor {
+export function createActor(kind: ObjKind, ctx: ActorContext, team: Obj['team'] = 0): Actor {
   const own = ctx.actor?.(kind, ctx);
   if (own) return own;
   switch (kind) {
@@ -1661,10 +1729,13 @@ export function createActor(kind: ObjKind, ctx: ActorContext): Actor {
     // The client's actors (P2d) when the pack has them, else the flat stand-ins.
     case 'spell':
       return ctx.kit.templates.bobSpell ? new SpellTokenActor(ctx) : new FlatActor(kind, ctx);
+    case 'portal':
+      return new PortalActor(ctx);
     case 'trinket':
       return ctx.kit.templates.trinket ? new TrinketActor(ctx) : new FlatActor(kind, ctx);
     case 'leader':
-      return ctx.kit.templates.leaderTile ? new LeaderActor(ctx) : new FlatActor(kind, ctx);
+      if (team > 0 && ctx.kit.templates.leaderTeam) return new LeaderActor(ctx, team);
+      return ctx.kit.templates.leaderTile ? new LeaderActor(ctx, 0) : new FlatActor(kind, ctx);
     // The standard game's kinds (location to cnScreen) have their actors in `constructed/actors.ts` (through `ctx.actor`);
     // without them, flat.
     case 'hand':

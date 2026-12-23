@@ -1,4 +1,5 @@
 import type { Phase, Side } from '@hearthpulse/hpr';
+import type { Badge } from './minion-marks.ts';
 
 /** What an object on the table is drawn as. */
 export type ObjKind =
@@ -12,6 +13,7 @@ export type ObjKind =
   | 'choice' // an offered card (card render)
   | 'trinket' // a trinket or quest reward (portrait)
   | 'leader' // a leaderboard tile
+  | 'portal' // the Duos portal to the partner's table (BaconFX_Duos_DeckPortal)
   | 'weapon' // a Constructed weapon: its round portrait, attack and durability (P4r stand-in until P2l)
   | 'counter' // a number on a dark disc: a deck's cards, the opponent's mana (P4r stand-in until P2l)
   | 'screen' // the hero choice, the end screen, the combat table's corners (screens/)
@@ -73,6 +75,8 @@ export interface Obj {
   deathrattle: boolean;
   /** A card that triggers (`TRIGGER_VISUAL`): the bolt under a minion (`Card_Play_Ally_Trigger_Quick`). */
   trigger: boolean;
+  /** The badge of its card's own keyword, in the bolt's place (`minion-marks.ts`); '' without one. */
+  badge: Badge | '';
   /** Constructed (P2l): immune (`Card_Play_Ally_Immune` on a minion), silenced (`Card_Play_Ally_Silence`), dormant
    * (`Card_Play_Ally_Dormant`'s glass). */
   immune: boolean;
@@ -100,6 +104,8 @@ export interface Obj {
   used: boolean;
   /** Leaderboard: the place icon of the tile (1 the crown, 2-4 the numbered circles), 0 none. */
   rank: number;
+  /** A Duos leaderboard by teams: the upper (1) or lower (2) hero of a team's tile; 0, a tile of its own. */
+  team: 0 | 1 | 2;
   /** Leaderboard: our own tile (the blue frame). */
   ours: boolean;
   /** Leaderboard: a hero of the combat being fought (the swords on its tile). */
@@ -159,6 +165,10 @@ export interface Obj {
   lockTurn: number;
   /** Bob's tier badge rung by a new tier (`BadgeSwing`). */
   tierTurn: number;
+  /** The light over a Duos team's tile as it comes (`Bacon_TilePlayer_Spawn_glow`). */
+  revealTurn: number;
+  /** The Duos portal: a card goes in (`DETAIL_MS.pass`). */
+  passTurn: number;
   /** The glow of a battlecry under its minion (`Card_Play_Ally_BattleCry`), 0..1. */
   battlecry: number;
   /** Damage splat opacity and its number. */
@@ -215,13 +225,13 @@ export interface SceneState {
 /** The changes of a look at rest, and none of the looks that are off by default: what every new object starts with. */
 export const DETAILS_AT_REST = {
   elite: false, locked: false, spellburst: false, frenzy: false, usedTurn: 1, tauntTurn: 1, shieldTurn: 1, stealthTurn: 1, rebornTurn: 1,
-  silenceTurn: 1, dormantTurn: 1, burstTurn: 1, armorTurn: 1, windfuryTurn: 1, lockTurn: 1, tierTurn: 1, battlecry: 0,
+  silenceTurn: 1, dormantTurn: 1, burstTurn: 1, armorTurn: 1, windfuryTurn: 1, lockTurn: 1, tierTurn: 1, revealTurn: 1, passTurn: 1, battlecry: 0,
 } as const satisfies Partial<Obj>;
 
 /** The changes of a look (`DETAIL_MS`), 0..1. */
 type TurnProp =
   | 'usedTurn' | 'tauntTurn' | 'shieldTurn' | 'stealthTurn' | 'rebornTurn' | 'silenceTurn' | 'dormantTurn' | 'burstTurn' | 'armorTurn'
-  | 'windfuryTurn' | 'lockTurn' | 'tierTurn';
+  | 'windfuryTurn' | 'lockTurn' | 'tierTurn' | 'revealTurn' | 'passTurn';
 
 /** The fields of `Obj` a track may change. */
 export type NumProp =
@@ -229,7 +239,7 @@ export type NumProp =
   | 'splat' | 'summon' | 'hurt' | 'outline' | 'sheath' | TurnProp | 'battlecry';
 export type StepProp =
   | 'kind' | 'attack' | 'health' | 'armor' | 'attackTone' | 'healthTone' | 'golden' | 'premium' | 'taunt' | 'reborn'
-  | 'poisonous' | 'venomous' | 'windfury' | 'stealth' | 'frozen' | 'deathrattle' | 'trigger' | 'used' | 'splatValue' | 'tier'
+  | 'poisonous' | 'venomous' | 'windfury' | 'stealth' | 'frozen' | 'deathrattle' | 'trigger' | 'badge' | 'used' | 'splatValue' | 'tier'
   | 'cardId' | 'opponent' | 'rank' | 'ours' | 'fighting' | 'maxHealth' | 'immune' | 'silenced' | 'dormant' | 'lifesteal' | 'elusive' | 'enraged' | 'asleep'
   | 'elite' | 'locked' | 'spellburst' | 'frenzy' | 'price'
   // Constructed alone (`constructed/choreo.ts`): no snapshot of the Battlegrounds has one to change.
@@ -239,11 +249,11 @@ export type GlobalProp = 'board' | 'gold' | 'maxGold' | 'tier' | 'place' | 'phas
 export const NUM_PROPS: readonly NumProp[] = [
   'x', 'y', 'z', 'scale', 'rot', 'tilt', 'roll', 'alpha', 'lift', 'pop', 'flash', 'dissolve', 'shield', 'splat',
   'summon', 'hurt', 'outline', 'sheath', 'usedTurn', 'tauntTurn', 'shieldTurn', 'stealthTurn', 'rebornTurn', 'silenceTurn',
-  'dormantTurn', 'burstTurn', 'armorTurn', 'windfuryTurn', 'lockTurn', 'tierTurn', 'battlecry',
+  'dormantTurn', 'burstTurn', 'armorTurn', 'windfuryTurn', 'lockTurn', 'tierTurn', 'revealTurn', 'passTurn', 'battlecry',
 ];
 export const STEP_PROPS: readonly Exclude<StepProp, 'look'>[] = [
   'kind', 'attack', 'health', 'armor', 'attackTone', 'healthTone', 'golden', 'premium', 'taunt', 'reborn', 'poisonous',
-  'venomous', 'windfury', 'stealth', 'frozen', 'deathrattle', 'trigger', 'used', 'splatValue', 'tier', 'cardId', 'opponent',
+  'venomous', 'windfury', 'stealth', 'frozen', 'deathrattle', 'trigger', 'badge', 'used', 'splatValue', 'tier', 'cardId', 'opponent',
   'rank', 'ours', 'fighting', 'maxHealth', 'immune', 'silenced', 'dormant', 'lifesteal', 'elusive', 'enraged', 'asleep',
   'elite', 'locked', 'spellburst', 'frenzy', 'price',
 ];

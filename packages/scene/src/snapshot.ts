@@ -1,6 +1,8 @@
 import type { BgCard, BgFrame, BgHeroSlot, BgPrices, BgSigil, BgStep, DuosSide } from '@hearthpulse/hpr';
+import { teamTiles, type Team } from './duo-teams.ts';
+import { badgeOf } from './minion-marks.ts';
 import {
-  BUTTONS, FRIENDLY_HERO, FRIENDLY_PLAY, HAND, LEADERBOARD, OPPOSING_HERO,
+  BUTTONS, DUO_PORTAL, FRIENDLY_HERO, FRIENDLY_PLAY, HAND, LEADERBOARD, OPPOSING_HERO,
   OPPOSING_PLAY, extraZones, handPlace, leaderPlace, powerZone, slotPosition, type Vec3, type Zone,
 } from './layout.ts';
 import { DETAILS_AT_REST, type Obj, type ObjKind, type SceneState, type Tone } from './model.ts';
@@ -38,8 +40,12 @@ export interface FrameContext {
   visible?: number | undefined;
   /** A Duos game (the header's mode): the end screen's frames go by the team's place. */
   duos?: boolean | undefined;
+  /** The teams of a Duos leaderboard, when the file tells them and the pack has their tile (`duo-teams.ts`). */
+  teams?: readonly Team[] | null | undefined;
   /** The Duos partner's hero (the header's `partnerHeroCardId`): beside ours on the end screen; absent in an older file. */
   partnerHero?: string | undefined;
+  /** The pack has the Duos portal. */
+  portal?: boolean | undefined;
   /** Which team's minions occupy the friendly slots. Our hero, hand and trinkets always remain ours. */
   focus?: DuosSide | undefined;
   /**
@@ -176,6 +182,11 @@ function opponentOf(frame: BgFrame): string | undefined {
   return frame.cards.find((c) => c.side === 'O' && c.zone === 'PLAY' && c.type === 'HERO' && !c.dying)?.cardId;
 }
 
+/** Whose tile stands out: the opponent of a combat, in the tavern the next one. */
+export function nextOpponent(frame: BgFrame, ctx: Pick<FrameContext, 'nextOpponent'>): string | undefined {
+  return frame.phase === 'Combat' ? opponentOf(frame) : frame.phase === 'Shop' ? ctx.nextOpponent : undefined;
+}
+
 /**
  * Attacks by a windfury minion right after its own attack of the same combat (deaths, summons and triggers may stand
  * between): the client's windfury reminder plays there (`fx/track.ts`). A mark on the replay's own steps, made with the
@@ -258,7 +269,7 @@ export function blank(key: string, kind: ObjKind, at: Vec3, scale: number): Obj 
     key, kind, id: 0, side: null, cardId: '', x: at[0], y: at[1], z: at[2], scale, rot: 0, tilt: 0, roll: 0, alpha: 1,
     attack: 0, health: 0, armor: 0, attackTone: 'plain', healthTone: 'plain', tier: 0, price: -1, golden: false, premium: 0, taunt: false,
     shield: 0, reborn: false, poisonous: false, venomous: false, windfury: false, stealth: false, frozen: false, immune: false, silenced: false, dormant: false, lifesteal: false, elusive: false, enraged: false, asleep: false,
-    deathrattle: false, trigger: false, partner: false, opponent: false, used: false, rank: 0, ours: false, fighting: false, maxHealth: 0,
+    deathrattle: false, trigger: false, badge: '', partner: false, opponent: false, used: false, rank: 0, team: 0, ours: false, fighting: false, maxHealth: 0,
     lift: 0, pop: 0, flash: 0, dissolve: 0, summon: 0, hurt: 0, outline: 0, sheath: 0, splat: 0, splatValue: 0,
     ...DETAILS_AT_REST,
   };
@@ -312,6 +323,7 @@ export function cardObj(card: BgCard, kind: ObjKind, at: Vec3, scale: number, ca
     frozen: card.frozen,
     deathrattle: info?.mechanics.includes('DEATHRATTLE') ?? false,
     trigger: info?.mechanics.includes('TRIGGER_VISUAL') ?? false,
+    badge: badgeOf(info?.mechanics),
     elite: (kind === 'minion' || kind === 'spell') && info?.elite === true,
     partner: card.side === 'P',
   };
@@ -433,12 +445,17 @@ export function snapshot(frame: BgFrame, ctx: FrameContext): SceneState {
   // The hero choice, the offered cards, the end screen, the combat table's corners (screens/).
   screenObjects(frame, blank, put, ctx.duos === true, cards, ctx.minionTypes, ctx.heroSlots, ctx.deity === true, ctx.sigils, ctx.visible, ctx.partnerHero);
 
+  // The Duos portal, in the tavern, where cards go through it (whether it stands in a combat too is not known).
+  if (ctx.portal && shop && !heroChoice) put({ ...blank('portal', 'portal', DUO_PORTAL.center, DUO_PORTAL.scale), cardId: ctx.partnerHero ?? '' });
+
   // Leaderboard tiles by place. In a combat its opponent's tile stands out to the right and is outlined red; in the
   // tavern the next opponent's stands out and the last one's is outlined (recording 20.5, 32.5, 47.5, 9:08; QA P4h (a)).
   // The first four places carry their icon (the crown, then 2-4), the two heroes of a combat their swords (0:14).
-  const next = combat ? opponentOf(frame) : shop ? ctx.nextOpponent : undefined;
+  const next = nextOpponent(frame, ctx);
   const outlined = combat ? next : shop ? ctx.lastOpponent : undefined;
-  [...(heroChoice ? [] : frame.leaderboard)].sort((a, b) => a.place - b.place || a.slot - b.slot).forEach((l, i) => {
+  const rows = heroChoice ? [] : frame.leaderboard;
+  if (ctx.teams) teamTiles(rows, ctx.teams, { next, outlined, combat }, (id) => cards?.[id]?.health ?? 0, blank).forEach(put);
+  else [...rows].sort((a, b) => a.place - b.place || a.slot - b.slot).forEach((l, i) => {
     const out = next !== undefined && !l.local && l.heroCardId === next;
     const opponent = outlined !== undefined && !l.local && l.heroCardId === outlined;
     const [x, y, z] = leaderPlace(i);
@@ -503,6 +520,9 @@ export function probes(prices = false): Obj[] {
     { ...blank('probe:counter', 'counter', at, 1), cardId: '', attack: 1, health: 1 },
     // A dead hero's tile: the skull (the live one above shows the bar, the crown, the swords and the glow).
     { ...blank('probe:leaderDead', 'leader', at, 1), cardId: '', used: true, rank: 2 },
+    { ...blank('probe:portal', 'portal', at, 1), cardId: '' },
+    // A Duos team's tile, where the pack has it.
+    { ...blank('probe:team', 'leader', at, 1), cardId: '', team: 1, armor: 1, rank: 1, opponent: true, fighting: true },
     ...screenProbes(blank, at),
   ];
 }

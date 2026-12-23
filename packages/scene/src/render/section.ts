@@ -4,11 +4,13 @@
 // their prefab root, frames attach under the actor's node with an offset, a spell takes the idle pose its FSM's birth
 // state tweens to.
 import * as THREE from 'three';
+import { lookOf } from './num-look.ts';
 import type { Kit, Part, Template, TemplateName, UberLabel } from './kit.ts';
 import { inPack } from '../pack.ts';
 import { meshGeometry } from './buffers.ts';
 import type { MatDef, TexRef } from './materials.ts';
 import { ARMOR_CLOSED, cornerPaths, screenKit } from '../screens/kit.ts';
+import { COMMON_FX } from './commonfx.ts';
 import { detailRecipes } from './details.ts';
 import { priceRecipes } from './price.ts';
 import type { Skin } from '../constructed/live-board.ts';
@@ -326,6 +328,9 @@ const SPELLS: { name: TemplateName; key: string; skip?: string[]; only?: string[
   // Toreth's shield is not drawn; the death shards and the scrolling gleam are parts of the change (`tauntFx`).
   { name: 'taunt', key: 'taunt', skip: ['Death', 'Gleam'] },
   { name: 'tauntGolden', key: 'taunt.premium', skip: ['Death', 'Gleam'] },
+  // The shield of a hidden minion, seen through (80, 81).
+  { name: 'tauntStealth', key: 'taunt.stealth', skip: ['Death', 'Gleam'] },
+  { name: 'tauntStealthGolden', key: 'taunt.premium.stealth', skip: ['Death', 'Gleam'] },
   { name: 'shield', key: 'divine.shield', skip: ['Toreth', 'Cracks'] },
   // Both shatter containers include the same idle rim. Drawing both blows out the portrait.
   { name: 'reborn', key: 'reborn', skip: ['Fragment', 'GameObjectContainer (1)'] },
@@ -337,6 +342,11 @@ const SPELLS: { name: TemplateName; key: string; skip?: string[]; only?: string[
   { name: 'deathrattle', key: 'deathrattle' },
   // The bolt of a card that triggers: at the drip's place, which wins over it.
   { name: 'trigger', key: 'trigger' },
+  // Avenge's is the same bolt; its glow is on when one more death is left, which the file does not say. Rally's prefab holds
+  // Inspire's model too, on a node that is off.
+  { name: 'avenge', key: 'avenge', only: ['TriggerModel'] },
+  { name: 'rally', key: 'rally', only: ['RallyModel'] },
+  { name: 'inspire', key: 'std.inspire', only: ['InspireModel'] },
   // P2l's statuses: the immune bubble and its comets, the silence's rings, the dormant glass (its gleams, cracks and
   // glow are its birth and death: `dormantFx`), the frozen hero's shell and frost.
   { name: 'immune', key: 'std.immune' },
@@ -366,6 +376,11 @@ const SPELLS: { name: TemplateName; key: string; skip?: string[]; only?: string[
   { name: 'summonGlow', key: 'spawn', only: ['SummonMinion_quad'] },
 ];
 
+const UNLIT_CARD = 'Custom/Card/UnlitTransparent';
+/** The program a hidden minion's shield is drawn by: the same passes, blend and properties under another name. */
+const drawnAs = (list: Part[]): Part[] => list.map((p) => (p.mats.some((m) => m.shader === UNLIT_CARD)
+  ? { ...p, mats: p.mats.map((m) => (m.shader === UNLIT_CARD ? { ...m, shader: 'Hero/Unlit/Unlit_TransparentColor' } : m)) } : p));
+
 function spellTemplate(spec: (typeof SPELLS)[number], spell: SecInstance, fsm: FsmDoc | null, loaded: Loaded): Template {
   const pose = spellPose(spell, fsm);
   const opts: PlaceOptions = { keepRoot: true, poses: pose.poses, show: pose.show, alpha: pose.alpha };
@@ -378,7 +393,7 @@ function spellTemplate(spec: (typeof SPELLS)[number], spell: SecInstance, fsm: F
   // Spells whose FSM shows their model without a birth tween (poison, venom, windfury, frozen, deathrattle):
   // every renderer of the spell is its idle look.
   if (list.length === 0) list = parts(spell, loaded, { ...opts, show: new Set(spell.nodes.map((n) => name(n.path))) });
-  return { parts: list, anchors: {}, rig: { transforms: spell.transforms, poses: pose.poses } };
+  return { parts: drawnAs(list), anchors: {}, rig: { transforms: spell.transforms, poses: pose.poses } };
 }
 
 /**
@@ -400,7 +415,7 @@ export function uberLabel(inst: SecInstance, end = ''): UberLabel | null {
   if (!f || !at) return null;
   return {
     at, em: num('m_FontSize', 0) * num('m_CharacterSize', 0) * UBER_EM,
-    box: [num('m_Width', Infinity), num('m_Height', Infinity)], fit: num('m_ResizeToFit', 0) === 1,
+    box: [num('m_Width', Infinity), num('m_Height', Infinity)], fit: num('m_ResizeToFit', 0) === 1, look: lookOf(f),
   };
 }
 
@@ -489,6 +504,33 @@ const RECIPES: Record<Exclude<TemplateName, 'screens'>, (s: SecScene, loaded: Lo
     return {
       parts: parts(a, l, opts),
       anchors: anchors(a, { Rank2Text: 'Bacon_Rank2/UberText', Rank3Text: 'Bacon_Rank3/UberText', Rank4Text: 'Bacon_Rank4/UberText' }),
+    };
+  },
+  // `PlayerLeaderboardTeamDuo`: the frame, the bars, the icons and both portraits; the two heroes' actors share them out. Not
+  // the frames round one hero of the two (`m_innerFrameMesh`) and the grey over a portrait: when they show is the client's code.
+  leaderTeam: (s, l) => {
+    const a = s.actors['leaderboard.team'];
+    if (!a) return null;
+    const list = parts(a, l, { all: true, skip: ['SpawnFX', 'NextOpponenetFX', 'Portrait_Overlay_mesh', 'PortraitFrame_mesh', 'PlayerOverlay'] });
+    return {
+      parts: list.map((p) => (/\/PlayerCard \d\/RootObject\/Mesh$/.test(p.name) ? { ...p, portrait: 0 } : p)),
+      anchors: anchors(a, { Rank2Text: 'Bacon_Rank2/UberText' }),
+    };
+  },
+  // The Duos portal, without what the client's code turns on (the partner's health, the price of a pass, the hourglasses). The
+  // cone is off until a card is over it. `(Multiple UVs)` is the same program with a channel of UVs for each texture, drawn here
+  // by the one: the ripple over the picture lies a little otherwise (допущение).
+  duoPortal: (s, l) => {
+    const a = s.spells['duo.portal'];
+    if (!a) return null;
+    const list = parts(a, l, { show: new Set(['Mesh_IntakeCone']) }).filter((p) => p.name.includes('_DeckPortal/Root/'));
+    const root = hierarchy(a, false)[a.transforms.findIndex((x) => x.path.endsWith('_DeckPortal/Root'))];
+    if (list.length === 0 || !root) return null;
+    const [p, q] = [new THREE.Vector3(), new THREE.Quaternion()];
+    root.decompose(p, q, new THREE.Vector3());
+    return {
+      parts: list.map((x) => ({ ...x, mats: x.mats.map((m) => (m.shader.startsWith(COMMON_FX) ? { ...m, shader: COMMON_FX } : m)) })),
+      anchors: { root: new THREE.Matrix4().compose(p, q, new THREE.Vector3(1, 1, 1)) },
     };
   },
   // `BaconTechLevelRibbon` around the center of its shield, without the "Tavern Tier" banner (off in the prefab).

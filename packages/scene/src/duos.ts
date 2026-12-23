@@ -1,5 +1,7 @@
 import type { Builder } from './choreo.ts';
 import type { Obj, SceneState } from './model.ts';
+import { playTurn } from './looks.ts';
+import { DETAIL_MS } from './render/details.ts';
 import { unproject, VIDEO_H, VIDEO_W } from './screens/layout.ts';
 import { KIND_MS, VIDEO } from './timings.ts';
 
@@ -17,12 +19,35 @@ export function roundSurvivors(state: SceneState, won: boolean): Obj[] {
   return Object.values(state.objects).filter(o => o.kind === 'minion' && (won ? o.side === 'L' || o.side === 'P' : o.side === 'O'));
 }
 
+/**
+ * A pass goes in at the portal, and a card of the partner's comes out there (row 34 of docs/fidelity.md). Into it as the client
+ * moves it (`Card_Hand_Ally_PortalEnter`: straight to the portal's own point and to scale 0 in 1 s, both `EaseOutQuad`). Out of
+ * it is the client's code: the same way back within the step (допущение).
+ */
+function goThrough(b: Builder, key: string, out: boolean, card: Obj, portal: Obj): void {
+  const [from, to, ms] = out ? [card, portal, DETAIL_MS.pass.card] : [portal, card, KIND_MS.Receive];
+  for (const p of ['x', 'y', 'z'] as const) b.add(key, p, 0, ms, from[p], to[p], 'outQuad', 'main');
+  if (out) {
+    playTurn(b, 'portal', 'passTurn', 0, DETAIL_MS.pass.on);
+    b.add(key, 'scale', 0, ms, card.scale, 0, 'outQuad', 'main');
+    b.add(key, 'alpha', ms, 0, 1, 0, 'step', 'main');
+  } else {
+    b.add(key, 'alpha', 0, 0, 0, 1, 'step', 'main');
+    b.add(key, 'scale', 0, ms, 0, card.scale, 'outQuad', 'main');
+  }
+}
+
 /** Move only the known card that left or entered our hand. A missing card still has its step and caption. */
 export function transfer(b: Builder, key: string | null, kind: 'Pass' | 'Receive', visible = 1): void {
-  if (!key) return;
   const out = kind === 'Pass';
+  if (!key) return;
   const card = out ? b.before(key) : b.after(key);
   if (card?.kind !== 'hand' || card.side !== 'L' || (out ? b.after(key) : b.before(key))) return;
+  const gate = b.before('portal') ?? b.after('portal');
+  if (gate) {
+    goThrough(b, key, out, card, gate);
+    return;
+  }
   const portal = portalAt(visible);
   const from = out ? card : portal;
   const to = out ? portal : card;

@@ -581,7 +581,7 @@ function choreoTavern(b: Builder, step: BgStep, kind: StepKind, t: Times, visibl
       for (const key of goneKeys(b, (o) => o.side === 'O' || o.key === KEYS.deity('O'))) b.leave(key, swap, 0, 0, 'leave');
       b.global('board', swap, 'board');
       b.global('phase', swap, 'board');
-      for (const key of ['bob', 'btn:upgrade', 'btn:refresh', 'btn:freeze']) {
+      for (const key of ['bob', 'btn:upgrade', 'btn:refresh', 'btn:freeze', 'portal']) {
         if (b.after(key) && !b.before(key)) b.enter(key, swap, 0, 0, 'main');
       }
       fromBob(b, newKeys(b, ROW_KINDS, 'B'), intro + VIDEO.boardTurn);
@@ -606,7 +606,7 @@ function choreoCombat(b: Builder, step: BgStep, kind: StepKind, t: Times, heroHi
       // Bob's row and the buttons stand whole until the swap and fade with the tavern over the combat, whose opponent
       // and its medallion (review P4k m2) stand whole under it. The first attack waits 0.48 s.
       const swap = VIDEO.boardSwap;
-      for (const key of goneKeys(b, (o) => o.side === 'B' || o.kind === 'bob' || o.kind === 'button')) {
+      for (const key of goneKeys(b, (o) => o.side === 'B' || o.kind === 'bob' || o.kind === 'button' || o.kind === 'portal')) {
         b.leave(key, swap, 0, 0, 'leave');
       }
       b.global('board', swap, 'board');

@@ -302,7 +302,7 @@ export class SceneView {
    */
   probe(probes: readonly Obj[]): void {
     for (const o of probes) {
-      const a = createActor(o.kind, { ...(this.ctx.lazy?.(textureGroup(o)) ?? this.ctx), probe: true });
+      const a = createActor(o.kind, { ...(this.ctx.lazy?.(textureGroup(o)) ?? this.ctx), probe: true }, o.team);
       a.apply(o);
       this.probes.add(a.root);
       this.warm.push(a);
@@ -587,7 +587,7 @@ export class SceneView {
       const built = this.ahead.get(o.key);
       this.ahead.delete(o.key);
       if (built && built.kind !== o.kind) built.dispose();
-      a = built?.kind === o.kind ? built : createActor(o.kind, this.ctx);
+      a = built?.kind === o.kind ? built : createActor(o.kind, this.ctx, o.team);
       this.actors.set(o.key, a);
       this.root.add(a.root);
     }
@@ -602,7 +602,7 @@ export class SceneView {
   prepare(o: Obj): boolean {
     if (this.actors.get(o.key)?.kind === o.kind || this.ahead.get(o.key)?.kind === o.kind) return false;
     this.ahead.get(o.key)?.dispose();
-    const a = createActor(o.kind, this.ctx);
+    const a = createActor(o.kind, this.ctx, o.team);
     a.apply(o);
     this.renderer.compile(a.root, this.camera, this.scene);
     this.ahead.set(o.key, a);

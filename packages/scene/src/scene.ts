@@ -54,7 +54,10 @@ import { readSoundIndex, soundsFile } from './sound/plan.ts';
 import { tableCues } from './sound/table.ts';
 import { PART } from './timings.ts';
 import { PALETTE } from './palette.ts';
+import { teamsOf } from './duo-teams.ts';
+import { AURA, bgAuras } from './minion-marks.ts';
 import { StandingFx } from './fx/standing.ts';
+import { portalStanding, tileEffects, tileStanding } from './tile-standing.ts';
 import { ROPE_FX, RopeSparks } from './fx/rope.ts';
 import { hasRope, Ropes } from './constructed/rope.ts';
 import { finishersUrl, loadFinishers } from './fx/finishers.ts';
@@ -291,6 +294,23 @@ export class StepScenes implements SceneSteps {
     return this.replay.steps.length;
   }
 
+  /**
+   * What only a newer pack draws of a Duos game, from here on: the leaderboard by teams, when the file tells who plays with
+   * whom, and the portal to the partner's table.
+   */
+  showDuos({ teams, portal }: { teams: boolean; portal: boolean }): void {
+    if (!this.duos) return;
+    const known = teams ? teamsOf(this.replay.steps, this.replay.header.summary?.partnerHeroCardId) : null;
+    if (!known && !portal) return;
+    for (const ctx of this.contexts) {
+      ctx.teams = known;
+      ctx.portal = portal;
+    }
+    this.snaps.clear();
+    this.timelines.clear();
+    this.durations.clear();
+  }
+
   setVisible(visible: number): boolean {
     if (visible === this.visible) return false;
     this.visible = visible;
@@ -438,12 +458,14 @@ export function neededTemplates(replay: AnyReplay, std?: StdLook): Set<TemplateN
     for (const key in snap.objects) {
       const o = snap.objects[key] as Obj;
       for (const n of templatesOf(o)) want.add(n);
-      if (o.kind === 'minion') want.add('summonGlow').add('deathrattle').add('trigger').add('splat').add('battlecry').add('dragon');
+      if (o.kind === 'minion') want.add('summonGlow').add('deathrattle').add('trigger').add('avenge').add('rally').add('splat').add('battlecry').add('dragon');
       if (o.kind === 'minion' && o.golden) want.add('dragonGolden');
       if (o.kind === 'spell') want.add('dragonSpell');
       if (o.kind === 'hero') want.add('heroSplat').add('splat');
     }
   };
+  if (duos) want.add('duoPortal');
+  if (duos && teamsOf(replay.steps, replay.header.summary?.partnerHeroCardId)) want.add('leaderTeam').add('teamGlow');
   replay.steps.forEach(({ frame }, i) => {
     const ctx = contexts[i] as FrameContext;
     include(snapshot(frame, ctx));
@@ -777,22 +799,32 @@ async function loadCards(pack: Pick<PackInfo, 'base' | 'cardsFile'>): Promise<Ca
 async function loadDigits(pack: PackInfo, loader: THREE.TextureLoader, lang: Lang): Promise<Digits> {
   const numbers = pack.numbersByLang[lang] ?? pack.numbers;
   if (!numbers) return canvasDigits();
-  const png = numbers.png;
+  const { outline } = numbers;
+  const [own, sharp] = await Promise.all([loadAtlas(numbers, loader), outline ? loadAtlas(outline, loader) : null]);
+  if (!own) {
+    sharp?.texture.dispose();
+    return canvasDigits();
+  }
+  return new Digits(own.font, own.texture, sharp && outline ? { ...sharp, spread: outline.spread } : null);
+}
+
+/** An atlas's descriptor and picture; null when either does not come. */
+async function loadAtlas(files: { fnt: string; png: string }, loader: THREE.TextureLoader): Promise<{ font: BmFont; texture: THREE.Texture } | null> {
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const picture = loader.loadAsync(png);
+  const picture = loader.loadAsync(files.png);
   try {
-    const [fnt, tex] = await Promise.all([
-      fetchText(numbers.fnt),
+    const [fnt, texture] = await Promise.all([
+      fetchText(files.fnt),
       Promise.race([picture, new Promise<never>((_, reject) => {
-        timer = setTimeout(() => { reject(new Error(`${png}: not loaded`)); }, HEADERS_MS + STALL_MS);
+        timer = setTimeout(() => { reject(new Error(`${files.png}: not loaded`)); }, HEADERS_MS + STALL_MS);
       })]),
     ]);
-    tex.colorSpace = THREE.NoColorSpace;
-    return new Digits(parseFnt(fnt), tex);
+    texture.colorSpace = THREE.NoColorSpace;
+    return { font: parseFnt(fnt), texture };
   } catch {
     // A picture that still arrives is not used.
     void picture.then((t) => { t.dispose(); }, () => undefined);
-    return canvasDigits();
+    return null;
   } finally {
     clearTimeout(timer);
   }
@@ -919,7 +951,8 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
   const clipIndex = pack.scene.kind === 'section' ? pack.scene.clipFiles ?? null : null;
   const bgReplay: BgReplay | null = isConstructed(o.replay) ? null : o.replay;
   const wantedFx = isConstructed(o.replay)
-    ? new Set([...cnNeededEffects(o.replay), ...(stdWanted ? standingEffects(o.replay) : [])]) : neededEffects(o.replay);
+    ? new Set([...cnNeededEffects(o.replay), ...(stdWanted ? standingEffects(o.replay, stdWanted) : [])])
+    : new Set([...neededEffects(o.replay), ...tileEffects(templates.has('leaderTeam')), AURA]);
   // The finishers the replay's combats end with (docs/finishers.md): none without the field or in an older pack.
   const finisherLoad = bgReplay && particles ? loadFinishers(finishersUrl(o.pack.manifest, pack.base), pack.base, bgReplay) : null;
   finisherLoad?.catch(() => undefined);
@@ -1197,7 +1230,7 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
     cardTextures.dispose();
     for (const t of fixed.all()) freeTexture(t);
     back?.dispose();
-    digits.texture.dispose();
+    digits.dispose();
     disposeKit(kit);
   };
   let view: SceneViewPart;
@@ -1249,7 +1282,7 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
     if (k >= 0) uploads.splice(k, 1);
   };
   let steps: SceneSteps;
-  /** The standard table's own motion goes by the game's time (`living.ts`), as long as the device has frames to spare. */
+  /** What never stands still on a table goes by the game's time (`living.ts`), as long as the device has frames to spare. */
   let matchClock: MatchClock | null = null;
   /** The turns' ropes on that time, when the file has them. */
   let ropes: Ropes | null = null;
@@ -1271,10 +1304,11 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
       book = standardBook(standard, ids);
     }
     steps = sceneSteps(o.replay, book, std, kit.history?.layout);
-    if (std && isConstructed(o.replay)) {
+    if (steps instanceof StepScenes) steps.showDuos({ teams: kit.templates.leaderTeam !== undefined, portal: kit.templates.duoPortal !== undefined });
+    if (std || bgReplay) {
       const timed = steps;
       matchClock = new MatchClock({ count: timed.count, length: (i) => timed.duration(i) });
-      if (hasRope(o.replay)) ropes = new Ropes(o.replay.steps, matchClock);
+      if (std && isConstructed(o.replay) && hasRope(o.replay)) ropes = new Ropes(o.replay.steps, matchClock);
     }
     // The view registered the board earlier. Ask for its pictures while the particles come.
     if (steps.count > 0) void fixed.load(keysOf([boardGroup(steps.snapshot(0).board)]));
@@ -1292,6 +1326,8 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
     if (!o.reducedMotion || !view.prepare) probe();
     const stand = (effects: SceneFx): void => {
       if (std && isConstructed(o.replay)) effects.standing = new StandingFx(standingFx(o.replay, std), effects.defs);
+      else if (steps instanceof StepScenes) effects.standing = new StandingFx([...tileStanding(steps.replay.steps, steps.contexts), ...portalStanding(steps.replay.steps, steps.contexts),
+        ...bgAuras(steps.replay.steps, steps.contexts)], effects.defs);
       const sparks = effects.defs.get(ROPE_FX);
       if (ropes && sparks) effects.rope = new RopeSparks(ropes, sparks);
     };

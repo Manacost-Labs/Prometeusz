@@ -20,6 +20,7 @@ export function templatesOf(o: Obj): TemplateName[] {
       out.push(o.golden ? 'highlightGolden' : 'highlight');
       // A golden taunt falls back to the plain one in a pack without its own.
       if (o.taunt) out.push(...(o.golden ? ['tauntGolden', 'taunt', 'tauntFxGolden', 'tauntFx'] as const : ['taunt', 'tauntFx'] as const));
+      if (o.taunt && o.stealth) out.push(...(o.golden ? ['tauntStealthGolden', 'tauntStealth'] as const : ['tauntStealth'] as const));
       // Its change comes with the look: a step that takes the look away finds the parts it breaks into.
       if (o.elite) out.push(...(o.golden ? ['dragonGolden', 'dragon'] as const : ['dragon'] as const));
       if (o.golden) out.push('glints');
@@ -29,8 +30,12 @@ export function templatesOf(o: Obj): TemplateName[] {
       if (o.shield > 0) out.push('shield');
       if (o.poisonous) out.push('poison');
       else if (o.venomous) out.push('venom');
-      else if (o.trigger) out.push('trigger');
-      else if (o.lifesteal) out.push('lifesteal');
+      else {
+        // In a pack without the badge what stands there otherwise does.
+        if (o.badge) out.push(o.badge);
+        if (o.trigger) out.push('trigger');
+        else if (o.lifesteal) out.push('lifesteal');
+      }
       if (o.windfury) out.push('windfury');
       if (o.stealth) out.push('stealth');
       if (o.reborn) out.push('reborn', 'rebornShards');
@@ -70,7 +75,10 @@ export function templatesOf(o: Obj): TemplateName[] {
       if (o.elite) out.push('dragonSpell');
       break;
     case 'leader':
-      out.push('leaderTile');
+      out.push(...(o.team > 0 ? ['leaderTeam', 'teamGlow'] as const : ['leaderTile'] as const));
+      break;
+    case 'portal':
+      out.push('duoPortal');
       break;
     case 'trinket':
       out.push('trinket');

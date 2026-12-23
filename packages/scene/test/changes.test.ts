@@ -67,6 +67,7 @@ const SCENE: SecScene = {
     taunt: inst('Card_Play_Ally_Taunt', TAUNT, { fsm: ['taunt'] }),
     // The golden shards' program is an opaque one.
     'taunt.premium': inst('Card_Play_Ally_Taunt', TAUNT.map(([path, m, ...r]): Row => [path, m === 'shard' ? 'plain' : m, ...r]), { fsm: ['taunt'] }),
+    'taunt.stealth': inst('Card_Play_Ally_Taunt', TAUNT.map(([path, m, ...r]): Row => [path, path.endsWith('Taunt_Shield_mesh') ? 'seen' : m, ...r]), { fsm: ['taunt'] }),
     'divine.shield': inst('Card_Play_Ally_DivineShield', [[G, undefined, true, { s: [0.92, 0.92, 0.92] }], [`${G}/RegularDivineShield_Root`, undefined, true, { s: [0, 0, 0] }],
       [`${G}/RegularDivineShield_Root/DivineShield_card1_mesh`, 'veil', false], [`${G}/RegularDivineShield_Root/DivineShield_card3Glow_mesh`, 'glow', false]], { fsm: ['shield'] }),
     stealth: inst('Card_Play_Ally_Stealth', [[G], [`${G}/Stealth`, 'veil']]),
@@ -83,6 +84,7 @@ const SCENE: SecScene = {
   },
   meshes: [{ id: 'tri', vcount: 3, sub: [[0, 3]], file: 'scene/mesh/tri.bin', pos: [0, 3] }],
   materials: [
+    mat('seen', 'Custom/Card/UnlitTransparent', { _Color: [1, 1, 1, 0.294] }),
     mat('plain', 'Custom/Card/UnlitTexture'), mat('gleam', 'Hero/AddMultiply/AddMultiplyFXScrollingManual', { _Color: [0.3, 0.4, 0.5, 1] }, { _ScrollX: 0.4 }),
     mat('shard', 'Hero/Unlit/Unlit_TransparentColor'), mat('veil', 'Hero/Unlit/Unlit_TransparentColor', { _Color: [1, 1, 1, 0.549] }),
     mat('glow', 'Hero/Additive/Additive', { _TintColor: [0, 0, 0, 1] }), mat('flare', 'Hero/Additive/Additive', { _TintColor: [0, 0, 0, 0.5] }),
@@ -311,6 +313,22 @@ describe('row 48: taunt', () => {
     expect(uniform(shard, 'uFade')).toBeCloseTo(t.fade);
     a.apply(obj('minion', { taunt: false }));
     expect(shown(a, '/TauntShield_mesh0')).toBeUndefined();
+    a.dispose();
+  });
+
+  it('of a hidden minion is seen through, and whole again as it shows itself (108)', () => {
+    const a = actor('minion');
+    const alpha = () => (uniform(shown(a, '/Taunt_Shield_mesh'), 'tint') as THREE.Vector4 | undefined)?.w;
+    a.apply(obj('minion', { taunt: true, stealth: true }));
+    expect(alpha()).toBeCloseTo(0.294);
+    expect(size(shown(a, '/Taunt_Shield_mesh'))).toBeCloseTo(0.977574);
+    a.apply(obj('minion', { taunt: true }));
+    let shields = 0;
+    a.root.traverseVisible((o) => { if (o.name.endsWith('/Taunt_Shield_mesh')) shields++; });
+    expect(shields).toBe(1);
+    expect(alpha()).not.toBeCloseTo(0.294);
+    a.apply(obj('minion', { stealth: true }));
+    expect(shown(a, '/Taunt_Shield_mesh')).toBeUndefined();
     a.dispose();
   });
 

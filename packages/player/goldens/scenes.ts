@@ -75,10 +75,14 @@ export const SCENES: readonly GoldenScene[] = [
   { name: 'bg-tier-badge-swings', replay: 'battlegrounds', step: 5, kind: 'Upgrade', t: 430, screen: 'wide' },
   { name: 'bg-tiles-come', replay: 'battlegrounds', step: 1, kind: 'TurnStart', t: 1800, screen: 'wide' },
   { name: 'bg-hero-power-back', replay: 'battlegrounds-changes', step: 7, kind: 'TurnStart', t: 110, screen: 'wide' },
+  // Avenge's bolt and Rally's badge, ours and Bob's; one of Rally with venom has the venom's.
+  { name: 'bg-marks', replay: 'battlegrounds-marks', step: 1, kind: 'TurnStart', screen: 'laptop' },
   { name: 'bg-legendary-spell', replay: 'battlegrounds-rest', step: 1, kind: 'TurnStart', screen: 'wide' },
   // Battlegrounds Duos
   { name: 'duos-tavern', replay: 'duos', step: 1, kind: 'TurnStart', screen: 'wide', lang: 'en' },
+  { name: 'duos-teams-come', replay: 'duos', step: 1, kind: 'TurnStart', t: 1700, screen: 'wide', lang: 'en' },
   { name: 'duos-pass', replay: 'duos', step: 2, kind: 'Pass', t: 400, screen: 'laptop' },
+  { name: 'duos-receive', replay: 'duos', step: 3, kind: 'Receive', t: 350, screen: 'laptop' },
   { name: 'duos-partner-combat', replay: 'duos', step: 5, kind: 'Attack', t: 750, screen: 'laptop' },
   ...PLACES.slice(0, 4).map((place): GoldenScene => ({ name: `duos-place-${place}`, replay: 'duos', step: 10, kind: 'End', screen: 'laptop', place })),
   // Standard
@@ -136,6 +140,12 @@ export const SCENES: readonly GoldenScene[] = [
   { name: 'std-secret-by-power', replay: 'standard-rest', step: 2, kind: 'HeroPower', t: 700, screen: 'laptop' },
   { name: 'std-blow-large', replay: 'standard-rest', step: 4, kind: 'Attack', t: 700, screen: 'laptop' },
   { name: 'std-minions-hop', replay: 'standard-rest', step: 5, kind: 'Attack', t: 1550, screen: 'laptop' },
+  // Theirs is silenced by the blow: its motes are gone, ours stay.
+  // A taunt in stealth of either side, the golden one theirs, beside a plain one.
+  { name: 'std-taunt-stealth', replay: 'standard-marks', step: 1, kind: 'TurnStart', screen: 'laptop' },
+  // Theirs: an Inspire's badge, the flash of an aura.
+  { name: 'std-marks-aura', replay: 'standard-marks', step: 3, kind: 'Attack', t: 1500, screen: 'laptop' },
+  { name: 'std-spell-damage', replay: 'standard-marks', step: 4, kind: 'Attack', screen: 'laptop' },
   // Golden hero powers: ours half-way over, face down in the opponent's turn; theirs face down in ours.
   { name: 'std-golden-power-turns', replay: 'standard-golden', step: 4, kind: 'HeroPower', t: 760, screen: 'laptop' },
   { name: 'std-golden-power-used', replay: 'standard-golden', step: 5, kind: 'TurnStart', screen: 'wide' },

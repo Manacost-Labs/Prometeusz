@@ -11,6 +11,8 @@ import { readFormulas } from './formulas.ts';
 import { indicesWithin, meshGeometry, type RawMesh } from './buffers.ts';
 import { hierarchy, sectionKit, type FsmDoc, type SecScene } from './section.ts';
 import { inPack, PackError, type SceneSource } from '../pack.ts';
+import type { Badge } from '../minion-marks.ts';
+import type { NumLook } from './num-look.ts';
 import { screenParts, type ScreenKit } from '../screens/kit.ts';
 import { readPortraits, type PortraitBook } from './portraits.ts';
 import type { PriceTemplate } from './price.ts';
@@ -87,12 +89,14 @@ export interface UberLabel {
   em: number;
   box: readonly [number, number];
   fit: boolean;
+  /** Its outline. */
+  look: NumLook;
 }
 
 export type TemplateName =
-  | 'minion' | 'minionGolden' | 'taunt' | 'tauntGolden' | 'shield' | 'hero' | 'bob' | 'heroPower' | 'heroPowerGolden'
+  | 'minion' | 'minionGolden' | 'taunt' | 'tauntGolden' | 'tauntStealth' | 'tauntStealthGolden' | 'shield' | 'hero' | 'bob' | 'heroPower' | 'heroPowerGolden'
   | 'button:upgrade' | 'button:refresh' | 'button:freeze'
-  | 'poison' | 'venom' | 'windfury' | 'stealth' | 'reborn' | 'deathrattle' | 'trigger' | 'frozen' | 'splat' | 'tierShield'
+  | 'poison' | 'venom' | 'windfury' | 'stealth' | 'reborn' | 'deathrattle' | 'trigger' | Badge | 'frozen' | 'splat' | 'tierShield'
   // P2l's statuses: a minion immune, silenced, dormant, with lifesteal, elusive or enraged, a hero frozen (the standard
   // game's spells), a hero immune (`Card_Play_Hero_Immune`).
   | 'immune' | 'silence' | 'dormant' | 'heroFrozen' | 'lifesteal' | 'elusive' | 'enrage' | 'heroImmune'
@@ -105,7 +109,7 @@ export type TemplateName =
   | 'heroSplat'
   // P2d actors: Bob's tavern spell with its tier stars and ice, the leaderboard tile, the tier badge, a gold coin, the
   // in-play trinket's medallion.
-  | 'bobSpell' | 'bobSpellTier' | 'spellFrozen' | 'leaderTile' | 'tierBadge' | 'coin' | 'trinket'
+  | 'bobSpell' | 'bobSpellTier' | 'spellFrozen' | 'leaderTile' | 'leaderTeam' | 'duoPortal' | 'tierBadge' | 'coin' | 'trinket'
   // The glow of a summoned minion (`Card_Play_Ally_Spawn_Minion`).
   | 'summonGlow'
   // The hero's armor shield (`Hero_Armor`, both halves closed) and its attack gem while it attacks.
@@ -129,11 +133,11 @@ export type TemplateName =
 /**
  * A legendary's dragon (a minion's, a golden one's, a tavern spell's); a taunt's gleam and shards; a reborn minion's shards; the dormant glass's gleams, cracks and glow;
  * the crack of a Spellburst or a Frenzy; a battlecry's glow; a golden minion's glints; an armor's flares and split shield;
- * the light over a leaderboard tile that comes.
+ * the light over a Duos team's tile that comes.
  */
 export type DetailTemplate =
   | 'dragon' | 'dragonGolden' | 'dragonSpell' | 'tauntFx' | 'tauntFxGolden' | 'rebornShards' | 'dormantFx' | 'spellburst' | 'frenzy' | 'battlecry'
-  | 'glints' | 'armorFx';
+  | 'glints' | 'armorFx' | 'teamGlow';
 
 /** The standard game's templates (P4t): built only for a Constructed replay of a pack with P2l's table. */
 export type StdTemplate =

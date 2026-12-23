@@ -1,4 +1,4 @@
-import { project, type Vec3 } from './layout.ts';
+import { project, TEAM_TILE, type Vec3 } from './layout.ts';
 import type { Obj, ObjKind, Tone } from './model.ts';
 import { isHalf } from './constructed/history-look.ts';
 
@@ -19,6 +19,7 @@ const FOOTPRINT: Readonly<Record<ObjKind, readonly [number, number, number?]>> =
   choice: [2.0, 3.03],
   trinket: [1.65, 1.65],
   leader: [0.87, 0.87],
+  portal: [0, 0],
   weapon: [1.3, 1.3],
   counter: [0.8, 0.8],
   // An offered hero's portrait (screens without a card id are never under the cursor).
@@ -38,7 +39,7 @@ const HISTORY_HALF = [0.5, 0.25] as const;
 
 /** The outline of an object in a `width` x `height` frame: left, top, right, bottom (px). */
 export function outline(o: Obj, width: number, height: number): [number, number, number, number] {
-  const [w, h, dz = 0] = o.kind === 'history' && isHalf(o) ? HISTORY_HALF : FOOTPRINT[o.kind];
+  const [w, h, dz = 0] = o.kind === 'history' && isHalf(o) ? HISTORY_HALF : o.team > 0 ? TEAM_TILE.size : FOOTPRINT[o.kind];
   const s = o.scale * (1 + 0.14 * o.pop);
   const y = o.y + o.lift;
   const z = o.z + dz * s;

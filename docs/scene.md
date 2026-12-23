@@ -138,6 +138,10 @@ await scene.show(1, { animate: true, speed: 2 });   // resolves when the step's 
   tiles; QA P4h (a)). The column's frame glows (`Bacon_Leaderboard_Frame_glow`) from the first
   combat on, as in the recording (0:13.5); there it goes out once the player points at the leaderboard (9:08), which
   the file does not say, so ours stays on.
+- The next opponent's tile is ringed by `NextOpponenetFX` (`leaderboard.tile.next`, `leaderboard.team.next` of particles.json):
+  the tile's FSM plays it as the tile pops out and stops it as it goes back in (`src/tile-standing.ts`, played by
+  `fx/standing.ts` on the game's time, as the standard table's motes are). A pack without the effect has none.
+- The leaderboard of a Duos game goes by teams when the file tells them: [duos.md](duos.md) "The leaderboard".
 - The hero's frame follows its card's rarity (P4h; `portraits.json` `frame`: Default, Epic, Legendary; QA P2g Q1,
   video 0:02, 20.5 s): our hero and the opponent's (templates `hero`, `hero:epic`, `hero:legendary`), the offered heroes,
   the hero card under the cursor and our hero on the end screen (`ScreenKit.hero.frames`, `placeHeroFrames`); the
@@ -185,8 +189,8 @@ await scene.show(1, { animate: true, speed: 2 });   // resolves when the step's 
   the node 0.096 above the star's centre, shrunk into `m_Width` 1 by its advance (`m_ResizeToFit`). Against the
   recording (`shots-P4n/1-damage-*.png`): the hero's star 104 × 120 px at (961, 196) against the game's 108 × 120 at
   (961, 197) (19.9 s), its number's centre 2 px off. The digits are the atlas's Belwe, the font of the node in English;
-  the Russian client draws Benguiat (`FontDefinition`), and both a thinner outline than the atlas's 5 px a 64 px em:
-  the pack has no damage strings to draw them with (a pipeline item).
+  the Russian client draws Benguiat (`FontDefinition`), and both a thinner outline than the old atlas's 5 px a 64 px em
+  ("Numbers" below).
 - `on('missing-art' | 'webgl-lost' | 'pack-error' | 'waiting', cb)`: a card id without art (once per card), the lost
   context, a required texture of the tables that failed; `waiting` with `start` when a step begins to wait for its
   textures and `end` when it stops (they came, `SHOW_WAIT_MS` passed or a command took over; a command on a step that
@@ -351,7 +355,7 @@ card is gone, as in the game. A combat end right after the hero's own `Attack` s
 | `src/render/actors.ts` | minion (normal/golden, gems, taunt, divine shield, reborn, poisonous, venomous, windfury, stealth, deathrattle, damage splat, summon glow, the health gem's jump), hero (its armor shield `Hero_Armor` closed as `ArmorShield` ends, template `armor`; its attack gem `AttackObject` while it has attack, template `heroAttack`: the winner's tier from a combat end's start, the damage from the stars' burst, recording 18.4 -> 19.0 s and 877.6 -> 878.5 s; the attacking hero's damage in its own Attack step; its number green), Bob with the tier badge, hero power, tavern buttons, Bob's tavern spell token (its tier flag, its ice), leaderboard tile, trinket medallion; flat card renders for the hand (and the stand-ins of the P2d actors in a pack without them) |
 | `src/render/{details,rig,changes}.ts` | the keywords, the armor and the hero power as they come and go (below, "The changes of a look") |
 | `src/screens/` | the hero choice, Discover (trinket, quest), the end screen and the tables' corners turning over (below, "Screens") |
-| `src/render/numbers.ts` | stat digits from the pack's atlas (`fonts.numbers`, or the language's own `fonts."numbers.<lang>"`: ruRU's Benguiat), tinted; a canvas fallback without it |
+| `src/render/numbers.ts` | stat digits from the pack's atlas (`fonts.numbers`, or the language's own `fonts."numbers.<lang>"`: ruRU's Benguiat), tinted; a canvas fallback without it. With the atlas that has the outline apart (`outline` of either) that one is drawn, each number in its own outline (`render/num-look.ts`, "Numbers" below) |
 | `src/constructed/actors.ts` (`StdCardActor`) | a standard hand card's name and text from the pack's words pictures (`standard.words`, P2w: grey masks painted with the style's fill and outline, the name on the banner's curved strip, the text on its `PowersUberText` box), loaded and preloaded with the card textures; a canvas drawing until the picture arrives, without one, and for a text the game changed (spell damage, a counter) |
 | `src/render/view.ts` | camera (Unity quaternion, Z mirrored at the root), boards, the leaderboard frame's glow, the gold coins, actor reconciliation, 16:9 letterbox, marks layer |
 | `src/scene.ts` | `createScene`, the clock, the texture cache and preloading |
@@ -459,6 +463,37 @@ steps of an attacking minion's outline. The silhouette of a card drawn as a rend
 the prefab's parts uses those. It lies just under its card, over the neighbour below in the fan. While the render loads, and
 in a pack without the plane, the old drawn glow stands in. A changed cost lies on the client's `Gem_Mana`.
 
+**The marks of a minion** (`src/minion-marks.ts`) that its card's keyword leaves on it at rest, in both games. Drawn are
+those whose FSM turns them on at the birth and leaves them, and whose keyword is in the card data:
+
+- the badge in the bolt's place (`Obj.badge`): `AVENGE` the same bolt (`spells.avenge`), `BACON_RALLY` the `RallyModel`
+  (`spells.rally`), `INSPIRE` the `InspireModel` (`spells."std.inspire"`). It gives way to poison and venom as the bolt does,
+  and stands instead of the bolt and the lifesteal of the same card (допущение: which wins is the client's code);
+- the glow of an aura (`AURA`, `effects.aura`): one soft flash under the minion every 4 s of the game's time, for the minions
+  on the table; `fx/standing.ts` plays it with the other particles that stand, none at the low quality.
+
+A silence takes them all, the glass of a dormant minion the aura (допущение). A pack without the spells draws what it drew.
+Not drawn, for the file or the FSM does not say when they stand:
+
+| Mark | Why |
+| --- | --- |
+| Avenge's glow and rays (`Mesh_LightningGlow`, `FX_Rays_Loop`) | on when one more death is left: the FSM reads tags 451 and 453, which the file has no line of |
+| Rush (124) | the FSM keeps `fx_motes` until its Death; what sends it (the end of the first turn, the first blow) is the client's code |
+| Titan (241) and its three gems (242) | the aura stands until Death, the gems go by the abilities used; the file says neither |
+| Dark Gift (288) | the motes stand, but the gift is an instance's: the card data has no word of it, the file no tag |
+| Magnetic (131-133) | the lightning stands only while a magnetic card is held over the table: a hand's move the file does not have |
+| Charge (84) | nothing stands: one blast as the minion comes in |
+
+**Numbers.** The outline of a number is `m_OutlineSize` texels of the font's own raster, `m_FontSize` texels an em, so in the
+em it is `m_OutlineSize` / `m_FontSize` × 1.12 (0.032 × 35, "Choose a Hero"). The law is ours, by three measures of the
+recording that agree with it (docs/assets.md "Text pictures"): 2.0 at 35 is 0.064 em, the health's 2.5 at 65 is 0.043 (0.044
+measured), the armor's 3.2 at 65 is 0.055 (0.054). At the atlas's 64 px an em: 2.8 px for the gems of the table (the old
+atlas has 5 in its picture), 3.0 for a coin's price, 3.2 for a splat, 3.3 for a secret's "?" and the Deity's progress, 3.5
+for the armor and a place of the leaderboard, 3.9 for the mana counter. The colour is `m_OutlineColor`: black, nearly black
+of the gem's own hue on a hand card; the tone of a buffed or damaged number leaves it alone. A number of ours without an
+`UberText` (the deck's count) has the gems' outline. A number keeps its size and place whichever atlas draws it, and the
+page's panels (`statArt`) still use the old one. A pack without `outline` is drawn as before.
+
 A number stands where its `UberText` does and only its depth is taken 0.2 above (`lift` in `src/render/numbers.ts`):
 raised itself, it slid off its gem in perspective, away from the middle of the screen.
 
@@ -500,6 +535,9 @@ or at once without a target.
 
 `tierTurn` and the hero power's way back in the Battlegrounds are started by `src/tavern-tails.ts`, not by `lookTurns`: a `TurnStart` turns the table and is left alone there.
 
+- **A taunt in stealth** is `taunt.stealth` or `taunt.premium.stealth` of the pack (the client's spells 80, 81): the same shield at 0.294
+  of its opacity, with the times of the taunt. When the stealth goes and the taunt stays, the whole shield is there at once
+  (допущение). A pack without the templates shows the whole one.
 - **The tier's badge** rings from the moment Bob's tier changes. The same state swells, lights and colours the number of the
   "Tavern Tier" banner (`Root/Banner/CounterText`); the prefab has the banner off and the recording does not show it, so
   that part is not drawn.
@@ -1292,7 +1330,7 @@ What of the standard table never stands still, and the badges of a hero, a weapo
 | Its cost | `render/view.ts`, `living.ts` `Spare` | it asks for no frame of its own: `Pacer` alone wakes the table. None of it with reduced motion or on the low quality. `Spare` puts it out for good when 90 frames of the steps that play took over 25 ms each on average (40 a second), before the player offers the low quality at 20 |
 | The flag, the sign | `constructed/live-board.ts` | `STW_FlagIdleWind` (5.08 s) and `STW_InnSignIdleSwing1` (4.5 s) loop on the bones; the mesh is bent by them (`Bend`: the bind matrices, joints and weights of the pack) |
 | The gryphon | `constructed/gryphon.ts`, `live-board.ts` | `STW_Gryphon_Idle`: `Look 1`, `Clean 1` or `Tail 1` with the FSM's wait after each, drawn by a hash of the act's number. The three are as likely (допущение: the pack keeps one weight of `SendRandomEvent`) |
-| The fireflies, a hero's motes | `fx/standing.ts`, `constructed/standing.ts` | emitters that repeat a period of 30 s of the game's time. `std.board.lightbugs` always; `std.hero.spellpower` while CURRENT_SPELLPOWER of a side is more than its cards in play give (допущение; only in a file with `liveText`) |
+| The fireflies, a hero's and a minion's motes, the ring of the next opponent's tile | `fx/standing.ts`, `constructed/standing.ts`, `tile-standing.ts` | emitters that repeat a period of 30 s of the game's time. `std.board.lightbugs` always; `std.hero.spellpower` while CURRENT_SPELLPOWER of a side is more than its cards in play give (допущение; only in a file with `liveText`); `std.spellpower` on a minion whose card has spell damage (`spellDamage` of the pack), not silenced nor dormant: one an enchantment gives has no line in the file |
 | A hero's Taunt | `constructed/badges.ts` `HeroBadges` | `Card_Play_Hero_Taunt`: the armor from 5, 5, 5 to 4.5, 1, 4.5 in 0.7 s (easeOutElastic); it goes in 0.4 s with `_Intensity` 0 → 1 and the sparks `std.hero.taunt`. `Particle_AddMultiply_Cull` has no formula in the pack: drawn as the particles' add-multiply (допущение) |
 | A hero's Stealth, Windfury | the same | the spell's meshes; the second curl comes 0.2 s after the first, both fade in 0.5 s |
 | A weapon's badges | `WeaponBadges` | Deathrattle, Poisonous, Lifesteal, Immune by the weapon's spell table (34, 76, 116, 13). Poison hides the lifesteal, the skull stands with either, as on a minion (допущение); on a sheathed weapon they stay, partly under its doors |

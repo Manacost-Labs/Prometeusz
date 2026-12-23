@@ -17,10 +17,12 @@ export function ringBadge(b: Builder): void {
 /**
  * A leaderboard tile is there at once and whole. The client lights only a tile it hid and showed while the hero choice lasts
  * (`PlayerLeaderboardTeam.SetRevealed`, `Bacon_TilePlayer_Spawn_glow`): the choice stands over our leaderboard, and the file does
- * not say that a tile was hidden. So no light here.
+ * not say that a tile was hidden. So no light there. A team's tile of a Duos game has its Animator on in the prefab: it is lit
+ * once, as it is made (docs/assets.md "The flash of a new tile").
  */
 export function showTile(b: Builder, key: string, at: number): void {
   b.add(key, 'alpha', at, 0, 0, 1, 'step', 'appear');
+  if (b.after(key)?.team === 1) playTurn(b, key, 'revealTurn', at, DETAIL_MS.reveal.on);
 }
 
 /**

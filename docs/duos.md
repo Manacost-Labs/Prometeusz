@@ -34,6 +34,26 @@ id of the partner's leaderboard row. Its picture is loaded ahead with the step's
 A file without the field, or with one that is no card id, shows the partner glyph in its place. No name or BattleTag is
 read or shown.
 
+## The leaderboard
+
+The client has one tile for the two heroes of a team, `PlayerLeaderboardTeamDuo` (`actors."leaderboard.team"`, in packs from
+2026-12-22): both portraits in one frame, one health and armor bar between them, one place icon (two crowns for the first), one
+skull. `packages/scene/src/duo-teams.ts` draws it as two objects, `team:<slot>`, each on its own portrait, so a hero is pointed
+at and previewed as before; the upper one draws what the two share. The swords stand by the hero who fights.
+
+The file has a line for each hero and no word of the teams. Two heroes are a team when they stand on the same place in most of
+the frames that show both, more often than either does with anyone else; our own partner is the header's `partnerHeroCardId`.
+If one hero stays without a partner, or the pack has no team tile, every hero has a tile of their own, as before.
+
+| What | From where |
+| --- | --- |
+| The parts, the frame's colours, the 0.196 the next opponents' tile stands out by in 0.25 s | the prefab and its FSM |
+| The turquoise light over a tile that comes, 1.9 s, once | clip `Bacon_TilePlayer_Spawn_glow`; the Animator is on in the prefab. Not when a replay opens on a later step or is sought |
+| The ring round the next opponents' tile while it stands out | `leaderboard.team.next` |
+| The step from tile to tile: two solo steps, so four teams fill the column of eight heroes | допущение: the client's code places them |
+| Which hero of a team is the upper one: the lower slot | допущение: the client's code |
+| The frame round one hero of the two (`m_innerFrameMesh`), the grey over a portrait (`m_portraitOverlay`) | not drawn: both are off in the prefab and only the client's code shows them |
+
 ## Card transfers
 
 Two optional moves extend HPR5 during the shop phase. They use the same positive HPR entity numbers as other
@@ -55,12 +75,30 @@ E 7 L HAND 1 BGS_061 MINION ATK=3 HEALTH=1
 * Each accepted move is a single replay step. Ordinary changes still determine the cards and gold at the end of
   the step. Older files keep their step numbers. No pass is inferred from old events.
 
-The arrows in the strip and the small team badge on the right indicate direction and destination. The flight
-is a playback cue. It uses the actual hand card when one entered or left, and is skipped during a seek or with
-reduced motion. The strip stays readable in those cases. A tap or click on a known transfer pauses playback and
+The arrows in the strip and the small team badge on the right indicate direction and destination. The card goes through
+the portal (below); with a pack that has none it flies to the badge or from it, a playback cue. It is the actual hand card
+that entered or left, and is skipped during a seek or with reduced motion. The strip stays readable in those cases. A tap or click on a known transfer pauses playback and
 opens the pack's localized card, using the same golden render and live stat overlays as the hand preview where
 available. Tap again or press Escape to close. Moving to a different step or playing also closes the card.
 If a render is missing, the caption still works.
+
+### The portal
+
+`BaconFX_Duos_DeckPortal` (`spells."duo.portal"`, in packs from 2026-12-22) stands in the tavern with the partner's hero in it
+(`partnerHeroCardId`; the prefab's plasma without the field). `render/duo-portal.ts` draws it, `duos.ts` moves the card.
+
+| What | From where |
+| --- | --- |
+| Its place, `Zone_Friendly_Deck` | the zone is the client's; that the prefab keeps its own size there is a допущение (its rim fits the socket of the board) |
+| Blue at rest, green in 0.2 s, 1.1 of its size in 0.4 s (`easeOutCirc`), the cone and its motes | the FSM's states `BlueState`, `GreenState`, `VacuumOn`, `VacuumOff` |
+| A card goes in: straight to the portal's point and to scale 0, 1 s, `EaseOutQuad` | FSM `Card_Hand_Ally_PortalEnter` (253); the step is 150 ms longer for it |
+| The portal is green, with its cone, from the start of the pass until the card is in | допущение: in the client that is while the player holds the card, which the file does not say |
+| A card comes out: the wave, the flash and the motes of `ReuseFX_Generic_SpawnToHand_FromBGPortal_Super` (258) | the prefab and its clip; that they lie on the portal's face is a допущение |
+| Its flight to the hand: the way in, backwards, within the step (850 ms) | допущение: the client's code moves it |
+
+Not drawn, as the client's code turns them on and the file does not say when: the partner's health and armor by the portal, the
+price of a pass, the hourglasses, `GrowPortal` and `ShrinkPortal`. In a combat there is no portal (not checked against a
+recording).
 
 ## Board focus and seeking
 

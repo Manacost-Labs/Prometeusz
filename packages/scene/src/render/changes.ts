@@ -146,7 +146,12 @@ export class MinionDetails extends Pieces {
     const broken = !o.taunt && turning;
     const own = this.signature;
     if (!own) {
-      this.show(this.version(o, o.taunt, 'taunt', 'tauntGolden'), size > 0)?.pose(size === 1 ? null : (rig) => { rig.scale('/Taunt_Shield_mesh', size); });
+      const plain = this.version(o, o.taunt, 'taunt', 'tauntGolden');
+      const hidden = this.version(o, o.taunt && o.stealth, 'tauntStealth', 'tauntStealthGolden');
+      const shield = o.taunt && o.stealth && this.host.template(hidden) ? hidden : plain;
+      if (shield !== hidden) this.show(hidden, false);
+      if (shield !== plain) this.show(plain, false);
+      this.show(shield, size > 0)?.pose(size === 1 ? null : (rig) => { rig.scale('/Taunt_Shield_mesh', size); });
       this.tauntFx(o, this.show(this.version(o, gleam !== null || broken, 'tauntFx', 'tauntFxGolden'), gleam !== null || broken), gleam, broken, t, TAUNT_SHARDS.plain);
       return;
     }
@@ -373,6 +378,39 @@ export class ArmorShield {
       half.visible = split;
       setFloat(half, '_Color.a', 1 - Math.min(Math.max((t - ARMOR_END.fadeAt) / ARMOR_END.fade, 0), 1));
     }
+  }
+}
+
+/** The light over a Duos team's tile that comes (`SpawnFX/Glow_plane Full`), as its clip switches and dims it; built when first lit. */
+export class TileGlow {
+  private readonly host: Host;
+  private readonly at: THREE.Matrix4;
+  private group: THREE.Group | null = null;
+
+  /** `at`: where the prefab's root is from the actor's. */
+  constructor(host: Host, at: THREE.Matrix4) {
+    this.host = host;
+    this.at = at;
+    if (host.probe) this.parts();
+  }
+
+  private parts(): THREE.Group {
+    if (!this.group) {
+      this.group = this.host.build('teamGlow', this.host.fx);
+      for (const m of this.group.children) m.matrix.premultiply(this.at);
+    }
+    return this.group;
+  }
+
+  draw(o: Obj): void {
+    const clip = this.host.clip(DETAIL_CLIPS.tileGlow);
+    const on = o.revealTurn < 1 && clip !== undefined && shared.simple.value <= 0.5;
+    if (this.group && !this.host.probe) this.group.visible = on;
+    if (!on) return;
+    const group = this.parts();
+    clipFloats(clip, played(o.revealTurn, DETAIL_MS.reveal.on), (_path, attr, value) => {
+      for (const m of group.children) setFloat(m, attr, value);
+    });
   }
 }
 

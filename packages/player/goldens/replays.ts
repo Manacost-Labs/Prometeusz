@@ -6,6 +6,7 @@ import * as battlegrounds from './replays/battlegrounds.ts';
 import * as battlegroundsChanges from './replays/battlegrounds-changes.ts';
 import * as battlegroundsFinishers from './replays/battlegrounds-finishers.ts';
 import * as battlegroundsLate from './replays/battlegrounds-late.ts';
+import * as battlegroundsMarks from './replays/battlegrounds-marks.ts';
 import * as battlegroundsRest from './replays/battlegrounds-rest.ts';
 import * as duos from './replays/duos.ts';
 import * as standard from './replays/standard.ts';
@@ -13,6 +14,7 @@ import * as standardEvents from './replays/standard-events.ts';
 import * as standardGolden from './replays/standard-golden.ts';
 import * as standardHand from './replays/standard-hand.ts';
 import * as standardHistory from './replays/standard-history.ts';
+import * as standardMarks from './replays/standard-marks.ts';
 import * as standardObjects from './replays/standard-objects.ts';
 import * as standardRest from './replays/standard-rest.ts';
 
@@ -35,6 +37,8 @@ export const REPLAYS = {
   'battlegrounds-steps': () => fixture('battlegrounds-steps.web'),
   'battlegrounds-late': () => file('battlegrounds', battlegroundsLate),
   'battlegrounds-changes': () => file('battlegrounds', battlegroundsChanges),
+  /** Avenge, Rally, an aura: what a keyword leaves on its minion. */
+  'battlegrounds-marks': () => file('battlegrounds', battlegroundsMarks),
   /** The same with a golden hero power and a second golden one, which nobody uses. */
   'battlegrounds-golden-power': () => file('battlegrounds', { ...battlegroundsChanges, events: battlegroundsChanges.events.flatMap((e) => (
     e.startsWith('E 2 L ') ? [`${e} PREMIUM=1`, 'E 3 L PLAY 0 TB_BaconShop_HP_046 HERO_POWER PREMIUM=1'] : [e])) }),
@@ -50,6 +54,8 @@ export const REPLAYS = {
   'standard-hand': () => file('constructed', standardHand),
   /** The table's own objects: crystals and locks, the end turn button, a resting location, an empty deck. */
   'standard-objects': () => file('constructed', standardObjects),
+  /** Marks a minion keeps: spell damage, a taunt in stealth. */
+  'standard-marks': () => file('constructed', standardMarks),
   /** A secret set off by a hero power, blows on a hero by the standard game's thresholds. */
   'standard-rest': () => file('constructed', standardRest),
   /** The column of played cards: every kind of its tiles. */

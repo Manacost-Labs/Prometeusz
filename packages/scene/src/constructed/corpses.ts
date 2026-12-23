@@ -117,7 +117,7 @@ export class CorpsesActor extends Actor {
       this.glows.set(p.name.slice(p.name.lastIndexOf('/') + 1), { mesh, material });
     }
     if (t.label) {
-      this.num = new Num(this.ctx.digits, this.fx.fade, t.label.em, t.label.at, { pose: true, fit: t.label.box[0] });
+      this.num = new Num(this.ctx.digits, this.fx.fade, t.label.em, t.label.at, { pose: true, fit: t.label.box[0], look: t.label.look });
       this.body.add(this.num.mesh);
       this.owned.push(this.num);
     }

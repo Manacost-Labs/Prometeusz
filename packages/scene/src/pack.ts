@@ -78,6 +78,9 @@ export function compressedMeshPack(manifest: unknown, base: string): { url: stri
   return size ? { url: pack.url, size, sha256: entry.sha256 } : null;
 }
 
+/** A digits atlas; `outline`: the same glyphs with the outline apart ("Digits atlas" in docs/assets.md), in newer packs. */
+export interface NumbersFiles { fnt: string; png: string; outline?: { fnt: string; png: string; spread: number } }
+
 export interface PackInfo {
   base: string;
   artPattern: string;
@@ -85,12 +88,12 @@ export interface PackInfo {
   artAlias: Readonly<Record<string, string>>;
   artMissing: ReadonlySet<string>;
   cardsFile: string | null;
-  numbers: { fnt: string; png: string } | null;
+  numbers: NumbersFiles | null;
   /**
    * A language's own digits (`fonts."numbers.<lang>"`): the font its client draws the stats with (ruRU: Benguiat,
    * `BNT85_Outline`); a language without one uses `numbers`.
    */
-  numbersByLang: Partial<Record<Lang, { fnt: string; png: string }>>;
+  numbersByLang: Partial<Record<Lang, NumbersFiles>>;
   images: Readonly<Record<string, string>>;
   models: Readonly<Record<string, PackModel | undefined>>;
   scene: SceneSource;
@@ -169,15 +172,11 @@ export function readPack(baseUrl: string, manifest: unknown, page: string): Pack
   const alias: Record<string, string> = {};
   if (isObject(art.alias)) for (const [k, v] of Object.entries(art.alias)) if (typeof v === 'string') alias[k] = v;
   const fonts = isObject(manifest.fonts) ? manifest.fonts : {};
-  const numbers = isObject(fonts.numbers) ? fonts.numbers : null;
-  const page0 = numbers && isObject(numbers.page) ? str(numbers.page.file) : null;
-  const fnt = numbers ? str(numbers.file) : null;
-  const numbersByLang: Partial<Record<Lang, { fnt: string; png: string }>> = {};
+  const numbers = numbersFiles(fonts.numbers, base);
+  const numbersByLang: PackInfo['numbersByLang'] = {};
   for (const lang of ['ru', 'en'] as const) {
-    const own = fonts[`numbers.${lang}`];
-    const ownFnt = isObject(own) ? str(own.file) : null;
-    const ownPng = isObject(own) && isObject(own.page) ? str(own.page.file) : null;
-    if (ownFnt && ownPng) numbersByLang[lang] = { fnt: inPack(ownFnt, base), png: inPack(ownPng, base) };
+    const own = numbersFiles(fonts[`numbers.${lang}`], base);
+    if (own) numbersByLang[lang] = own;
   }
   const images: Record<string, string> = {};
   if (isObject(manifest.images)) {
@@ -228,7 +227,7 @@ export function readPack(baseUrl: string, manifest: unknown, page: string): Pack
     artAlias: alias,
     artMissing: new Set(missing),
     cardsFile,
-    numbers: fnt && page0 ? { fnt: inPack(fnt, base), png: inPack(page0, base) } : null,
+    numbers,
     numbersByLang,
     images,
     models,
@@ -236,6 +235,19 @@ export function readPack(baseUrl: string, manifest: unknown, page: string): Pack
     renders,
     words: readWords(isObject(manifest.standard) ? manifest.standard.words : undefined, base),
   };
+}
+
+function numbersFiles(v: unknown, base: string): NumbersFiles | null {
+  const files = (o: unknown): { fnt: string; png: string } | null => {
+    const fnt = isObject(o) ? str(o.file) : null;
+    const png = isObject(o) && isObject(o.page) ? str(o.page.file) : null;
+    return fnt && png ? { fnt: inPack(fnt, base), png: inPack(png, base) } : null;
+  };
+  const own = files(v);
+  if (!own || !isObject(v)) return null;
+  const outline = files(v.outline);
+  const spread = isObject(v.outline) ? v.outline.spread : 0;
+  return { ...own, ...(outline && typeof spread === 'number' && spread > 0 && { outline: { ...outline, spread } }) };
 }
 
 function numbers(v: unknown, n: number): number[] | null {

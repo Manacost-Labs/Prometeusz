@@ -28,6 +28,8 @@ export const OPPOSING_PLAY: Zone = { center: [-7.83, -0.0476, -3.3372], scale: 0
 /** World slot width: collider width 12 x scale 0.92 / 7 slots. */
 export const SLOT_W = (12 * 0.92) / PLAY_SLOTS;
 
+/** `Zone_Friendly_Deck`: the Duos portal stands in the place of the deck (docs/assets.md); its size there is its prefab's (допущение). */
+export const DUO_PORTAL: Zone = { center: [-0.3915, -0.5539, -6.0364], scale: 1 };
 export const FRIENDLY_HERO: Zone = { center: [-7.7726, 0.0056, -8.054], scale: 1.134 };
 /** Bob in the tavern, the opponent's hero in combat. */
 export const OPPOSING_HERO: Zone = { center: [-7.7513, 0.04, -0.9255], scale: 1.15 };
@@ -153,6 +155,19 @@ export const CHOICE = { center: [-7.8, 3.65, -4.95] as Vec3, scale: 1.3, step: 3
  * right. P2d's smoke viewer guessed the step (1.07); the recording gives 1.024.
  */
 export const LEADERBOARD = { top: [-15.03, 0.8, -1.2] as Vec3, step: 1.024, scale: 1.0, opponent: 0.33 } as const;
+
+/**
+ * A team's tile of a Duos leaderboard (`PlayerLeaderboardTeamDuo`): its root, where its two portraits are from it, how far
+ * the tile of the next opponents stands out (`PoppedOutBone`). The step between tiles is the client's code: here a team
+ * takes the place of its two heroes' tiles in the solo column, so that four fill the same frame (допущение).
+ */
+export const TEAM_TILE = { top: [-15.03, 0.8, -1.296] as Vec3, step: 2 * LEADERBOARD.step, scale: 1, opponent: 0.196, portrait: [-0.036, -0.844], size: [0.67, 0.78] } as const;
+
+/** Where the portrait of the upper (1) or lower (2) hero of the team at `rank` (from 0) is. */
+export function teamPlace(rank: number, member: 1 | 2): Vec3 {
+  const [x, y, z] = TEAM_TILE.top;
+  return [x, y, z - rank * TEAM_TILE.step + TEAM_TILE.portrait[member - 1 as 0 | 1]];
+}
 
 /** `ManaCounter_Friendly`: the gold counter. */
 export const GOLD: Vec3 = [-4.46, 0.3256, -9.9729];

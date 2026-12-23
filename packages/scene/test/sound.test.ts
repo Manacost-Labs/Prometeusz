@@ -31,6 +31,12 @@ describe('stepCues', () => {
     expect(cards(stepCues(facts({ actor })))).toEqual(['BG_M:play@0']);
   });
 
+  // The portal's two sounds are of its prefab: sounds.json gives them to each of its effects.
+  it('sounds the portal once as a card goes in', () => {
+    const fx = ['duo.portal.green', 'duo.portal.vacuum'].map((effect) => ({ effect, start: 0, key: 'portal' }));
+    expect(events(stepCues(facts({ kind: 'Pass', fx })))).toEqual(['duo.portal.green@0']);
+  });
+
   it('gives an attack its lunge by side and the attacker its voice', () => {
     const actor = { cardId: 'BG_M', key: 'c9', hero: false };
     expect(events(stepCues(facts({ kind: 'Attack', actor })))).toEqual(['attack@0']);
