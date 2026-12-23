@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { parseReplay, type CnStep } from '@hearthpulse/hpr';
 import type { Timeline, Track } from '../src/choreo.ts';
@@ -9,7 +10,7 @@ import { emptyState } from '../src/snapshot.ts';
 import type { Cue } from '../src/sound/cues.ts';
 import { tableCues } from '../src/sound/table.ts';
 import { game } from './cn-game.ts';
-import { fixtureReplay, games, synthetic } from './fixtures.ts';
+import { fixtureReplay, games, replayOf, synthetic } from './fixtures.ts';
 import { IDS, locksFile } from './locks-game.ts';
 
 // What the table does in a step and is heard (`sound/table.ts`): each sound at the start of the track that draws it.
@@ -136,6 +137,18 @@ describe('Battlegrounds', () => {
       'C HERO - BG22_HERO_305,TB_BaconShop_HERO_01', 'c TB_BaconShop_HERO_01', 'E 1 L PLAY 0 TB_BaconShop_HERO_01 HERO HEALTH=30', 'T 1 10',
     ]));
     expect(bg(steps, 1)).toEqual(expect.arrayContaining(['button.confirm.press@0', 'hero.choice.socket@0']));
+  });
+
+  it('hears a card go into the Duos portal as it starts to move, one the file does not name not at all', () => {
+    const steps = new StepScenes(replayOf(readFileSync(new URL('../../hpr/test/fixtures/synthetic-duos.hpr', import.meta.url), 'utf8')));
+    const enters = (): string[] => steps.replay.steps.flatMap((s, i) => bg(steps, i).filter((e) => e.startsWith('duo.hand.enter')).map((e) => `${String(i)} ${s.frame.kind} ${e}`));
+    // A pack without the portal: the card flies to the partner's badge, and this is not its sound.
+    expect(enters()).toEqual([]);
+    steps.showDuos({ teams: false, portal: true });
+    expect(enters()).toEqual(['3 Pass duo.hand.enter@0']);
+    const tl = steps.timeline(3);
+    const late = { ...tl, tracks: tl.tracks.map((tr) => ({ ...tr, start: tr.start + 250 })) };
+    expect(said(tableCues({ tl: late, step: steps.replay.steps[3] as never, mode: 'bg' }))).toContain('duo.hand.enter@250');
   });
 
   it.each(games)('every sound of %s comes within its step, the rope never', (name) => {
