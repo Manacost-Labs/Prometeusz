@@ -11,6 +11,7 @@ import * as battlegroundsRest from './replays/battlegrounds-rest.ts';
 import * as duos from './replays/duos.ts';
 import * as standard from './replays/standard.ts';
 import * as standardEvents from './replays/standard-events.ts';
+import * as standardArmor from './replays/standard-armor.ts';
 import * as standardBadges from './replays/standard-badges.ts';
 import * as standardGolden from './replays/standard-golden.ts';
 import * as standardHand from './replays/standard-hand.ts';
@@ -69,6 +70,8 @@ export const REPLAYS = {
   'standard-signature': () => file('constructed', standardSignature),
   /** The badges under a minion, a weapon and a hero power, two keywords of one card. */
   'standard-badges': () => file('constructed', standardBadges),
+  /** A hero's armor: it comes, stands, is chipped, breaks. */
+  'standard-armor': () => file('constructed', standardArmor),
   'standard-fatigue': () => file('constructed', fatigueTwice),
   /** Standard, ours to win: the mulligan with the Coin, overkill of a hero (packages/hpr's fixture). */
   'standard-win': () => fixture('synthetic-constructed'),

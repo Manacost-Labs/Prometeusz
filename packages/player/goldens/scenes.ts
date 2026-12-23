@@ -176,6 +176,12 @@ export const SCENES: readonly GoldenScene[] = [
   { name: 'std-history-half', replay: 'standard-history', step: 9, kind: 'Attack', screen: 'retina' },
   { name: 'std-history-full', replay: 'standard-history', step: 14, kind: 'Attack', screen: 'wide' },
   { name: 'std-history-phone-upright', replay: 'standard-history', step: 14, kind: 'Attack', screen: 'upright' },
+  { name: 'std-history-phone-side', replay: 'standard-history', step: 14, kind: 'Attack', screen: 'side' },
+  // A hero's armor: on its way, beside a weapon and an attack gem on two screens, breaking.
+  { name: 'std-armor-comes', replay: 'standard-armor', step: 2, kind: 'HeroPower', t: 550, screen: 'laptop' },
+  { name: 'std-armor', replay: 'standard-armor', step: 3, kind: 'Attack', screen: 'wide' },
+  { name: 'std-armor-phone', replay: 'standard-armor', step: 3, kind: 'Attack', screen: 'side' },
+  { name: 'std-armor-breaks', replay: 'standard-armor', step: 4, kind: 'Attack', t: 850, screen: 'laptop' },
   { name: 'std-phone-upright', replay: 'standard', step: 16, kind: 'HeroPower', screen: 'upright' },
   // Wild
   { name: 'wild-secret-sheathed', replay: 'wild', step: 2, kind: 'Play', screen: 'laptop' },
