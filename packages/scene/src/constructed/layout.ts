@@ -130,6 +130,13 @@ export const STD_CARD_W = 1.92;
 const STD_HAND = { center: [-8.149088, 2.871613, -9.713717] as Vec3, width: 4.8, step: 0.78, angle: 40, perCard: 8, arc: 2 } as const;
 
 /**
+ * How much higher a card of our hand lies than the one before it. The name of a prefab rises to 0.15 over its card (0.24
+ * of the oldest signature frame), the picture of a signature card lies at 0.005; squashed (`handScaleY`) that is 0.03:
+ * with less the name goes through the next card.
+ */
+export const HAND_OVER = 0.03;
+
+/**
  * Card `i` of `n` of our hand. Measured on a 1920×1080 frame of the client with six cards (the cards overlap by a
  * third: centres 98 px apart, 0.78 here; each turned 8° from the next, the whole fan `angleOfCards`; the outer ones
  * ≈ 45 px lower, twice `code.hand.arc`): калибровка. More cards keep the fan within the zone's collider (4.8 wide) and
@@ -142,7 +149,7 @@ export function stdHandPlace(i: number, n: number): { pos: Vec3; rot: number } {
   const step = n > 1 ? Math.min(STD_HAND.step, STD_HAND.width / (n - 1)) : 0;
   const per = n > 1 ? Math.min(STD_HAND.perCard, STD_HAND.angle / (n - 1)) : 0;
   const dz = n > 1 ? (-(off * off) / (6 * n)) * STD_HAND.arc : 0;
-  return { pos: [cx + off * step, cy + i * 0.01, cz + dz], rot: off * per };
+  return { pos: [cx + off * step, cy + off * HAND_OVER, cz + dz], rot: off * per };
 }
 
 /** Card `i` of `n` of the opponent's hand on P2l's table: backs along `Zone_Opposing_Hand`, a fan opening downwards. */
