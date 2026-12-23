@@ -459,6 +459,11 @@ const RECIPES: Record<Exclude<TemplateName, 'screens'>, (s: SecScene, loaded: Lo
   bob: (s, l) => (s.actors.bob ? framed(s.actors.bob, s.actors['bob.frame'], l, ['AttackObject', 'HealthObject']) : null),
   // The cost gems are templates of their own (`price:*`): an older file has no prices.
   heroPower: (s, l) => (s.actors['hero.power'] ? { parts: parts(s.actors['hero.power'], l, { skip: ['Gem_Mana'] }), anchors: {} } : null),
+  // A premium one is a prefab of its own (`Card_Play_HeroPower_Premium`), the same in every mode.
+  heroPowerGolden: (s, l) => {
+    const premium = s.actors['std.hero.power.premium'];
+    return premium ? { parts: parts(premium, l, { skip: ['Gem_Mana'], golden: true }), anchors: {} } : null;
+  },
   'button:upgrade': (s, l) => button(s, l),
   'button:refresh': (s, l) => button(s, l),
   'button:freeze': (s, l) => button(s, l),

@@ -4,7 +4,7 @@
 // replay needs. Families the research did not disassemble are marked "допущение".
 import * as THREE from 'three';
 import { dyingRole, withDeath } from './dying.ts';
-import { byFormula, type Built, type Family } from './formulas.ts';
+import { byFormula, cullsBack, type Built, type Family } from './formulas.ts';
 import { LAYER1_GLSL, layer1Uniforms } from './layer1.ts';
 import { windCurls } from './wind.ts';
 import { rotate } from '../layout.ts';
@@ -215,8 +215,9 @@ function family(def: MatDef, get: TexGetter): Built {
   }
   if (sh.startsWith('Hero/Multiply') || sh.endsWith('Particle Multiply')) {
     // DXBC: out.rgb = tex.rgb + vertexColor * _Color * (1 + _LightingBlend * (ambient + mainLight - 1)); DstColor Zero.
+    // A shadow lies under its card: seen from below, as the card lies turned over, the client does not draw it.
     return {
-      family: 'multiply', uniforms: u,
+      family: 'multiply', uniforms: u, cull: cullsBack(sh),
       frag: `uniform sampler2D map; uniform vec4 tint;
         void main(){ vec3 add = vCol.rgb * tint.rgb * lightBlendL(); vec3 c = texture2D(map, vUv).rgb + add;
           gl_FragColor = vec4(mix(vec3(1.0), c, uFade), 0.0); }`,

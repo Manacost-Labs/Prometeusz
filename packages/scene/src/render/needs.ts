@@ -52,6 +52,8 @@ export function templatesOf(o: Obj): TemplateName[] {
       out.push('bob', 'tierBadge', 'tierShield');
       break;
     case 'heroPower':
+      // A pack without the golden one draws the plain.
+      if (o.golden) out.push('heroPowerGolden');
       out.push('heroPower');
       if (o.price >= 0) out.push('price:power');
       break;

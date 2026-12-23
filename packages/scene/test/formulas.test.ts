@@ -44,6 +44,14 @@ describe('the shaders\' formulas (scene/shaders.json)', () => {
     expect(scene({})).toMatchObject({ shaders: null });
   });
 
+  it('a shadow whose pass culls back faces is not drawn from below: the back of a golden hero power lies under its own', () => {
+    const [shadow, both] = ['Hero/Multiply/Multiply', 'Hero/Particle/Particle Multiply'] as const;
+    expect(make(def(shadow)).side).toBe(THREE.DoubleSide);
+    readFormulas({ shaders: { [shadow]: { drawn: 0, passes: [{ cull: 'Back' }] }, [both]: { drawn: 0, passes: [{ cull: 'Off' }] } } });
+    expect(make(def(shadow)).side).toBe(THREE.FrontSide);
+    expect(make(def(both)).side).toBe(THREE.DoubleSide);
+  });
+
   it('the gems glow by themselves over their light', () => {
     readFormulas(doc([SELF]));
     const m = make(def(SELF, { colors: { _Color: [0.75, 0.75, 0.75, 1] } }));
