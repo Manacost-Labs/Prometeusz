@@ -223,6 +223,12 @@ fsm = "BlueButtonFloatySoundFX"
 scene = "actors.std.victory"
 state = "State 3"
 
+# A card dragged into the Duos portal (`duo.hand.arrive`, the teammate's card coming out, is an effect of its own).
+
+[[events."duo.hand.enter"]]
+scene = "spells.duo.hand.enter"
+state = "Move to Portal"
+
 # Constructed.
 
 [[events."std.mana.add"]]
