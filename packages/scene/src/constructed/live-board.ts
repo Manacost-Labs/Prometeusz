@@ -18,58 +18,98 @@ export interface Skin { bind: number[][]; joints: number[]; weights: number[] }
 
 /** A mesh bent by its bones: a pose writes its vertices anew, in the table's space. */
 export class Bend {
-  private readonly skin: Skin;
   private readonly bones: readonly (THREE.Matrix4 | null)[];
   private readonly geometry: THREE.BufferGeometry;
-  private readonly at: THREE.Vector3[];
-  private readonly up: THREE.Vector3[];
+  /** The vertices and normals of the pack, three numbers each. */
+  private readonly at: Float32Array;
+  private readonly up: Float32Array;
   private readonly bind: THREE.Matrix4[];
   private readonly moved: THREE.Matrix4[];
-  private readonly p = new THREE.Vector3();
-  private readonly n = new THREE.Vector3();
-  private readonly v = new THREE.Vector3();
+  /** The bones that hold a vertex (`from[i]` to `from[i + 1]`) and their shares: the pack's four with a weight. */
+  private readonly from: Int32Array;
+  private readonly bone: readonly number[];
+  private readonly share: readonly number[];
 
   constructor(mesh: THREE.Mesh, skin: Skin, bones: readonly (THREE.Matrix4 | null)[]) {
-    this.skin = skin;
     this.bones = bones;
     this.geometry = mesh.geometry = mesh.geometry.clone();
     // Its vertices go where the bones do, the node's own place is not used.
     mesh.matrix.identity();
     mesh.matrixWorldNeedsUpdate = true;
     mesh.frustumCulled = false;
-    const list = (name: string): THREE.Vector3[] => {
+    const v = new THREE.Vector3();
+    const list = (name: string): Float32Array => {
       const a = this.geometry.getAttribute(name);
-      return Array.from({ length: a.count }, (_, i) => new THREE.Vector3().fromBufferAttribute(a, i));
+      const out = new Float32Array(a.count * 3);
+      for (let i = 0; i < a.count; i++) v.fromBufferAttribute(a, i).toArray(out, i * 3);
+      return out;
     };
     this.at = list('position');
     this.up = list('normal');
     this.bind = skin.bind.map((m) => new THREE.Matrix4().fromArray(m));
     this.moved = skin.bind.map(() => new THREE.Matrix4());
+    const count = this.at.length / 3, bone: number[] = [], share: number[] = [];
+    this.from = new Int32Array(count + 1);
+    for (let i = 0; i < count; i++) {
+      for (let k = 4 * i; k < 4 * i + 4; k++) {
+        const w = skin.weights[k] ?? 0, j = skin.joints[k] ?? -1;
+        if (w === 0 || !this.moved[j]) continue;
+        bone.push(j);
+        share.push(w);
+      }
+      this.from[i + 1] = bone.length;
+    }
+    this.bone = bone;
+    this.share = share;
   }
 
+  /** Every vertex by its bones: plain numbers, this runs in every frame of the standard table. */
   place(): void {
-    this.moved.forEach((m, i) => {
-      const bone = this.bones[i];
-      if (bone) m.multiplyMatrices(bone, this.bind[i] as THREE.Matrix4);
-    });
+    const { at, up, from, bone, share, moved } = this;
+    for (let i = 0; i < moved.length; i++) {
+      const b = this.bones[i];
+      if (b) (moved[i] as THREE.Matrix4).multiplyMatrices(b, this.bind[i] as THREE.Matrix4);
+    }
     const position = this.geometry.getAttribute('position'), normal = this.geometry.getAttribute('normal');
-    this.at.forEach((at, i) => {
-      this.p.set(0, 0, 0);
-      this.n.set(0, 0, 0);
-      for (let k = 4 * i; k < 4 * i + 4; k++) {
-        const share = this.skin.weights[k] ?? 0;
-        const m = this.moved[this.skin.joints[k] ?? -1];
-        if (share === 0 || !m) continue;
-        this.p.addScaledVector(this.v.copy(at).applyMatrix4(m), share);
-        this.n.addScaledVector(this.v.copy(this.up[i] as THREE.Vector3).transformDirection(m), share);
+    for (let i = 0; i + 1 < from.length; i++) {
+      const x = at[i * 3] as number, y = at[i * 3 + 1] as number, z = at[i * 3 + 2] as number;
+      const u = up[i * 3] as number, v = up[i * 3 + 1] as number, w = up[i * 3 + 2] as number;
+      let px = 0, py = 0, pz = 0, nx = 0, ny = 0, nz = 0;
+      for (let k = from[i] as number, end = from[i + 1] as number; k < end; k++) {
+        const s = share[k] as number;
+        const [a0, a1, a2, , b0, b1, b2, , c0, c1, c2, , d0, d1, d2] = (moved[bone[k] as number] as THREE.Matrix4).elements;
+        px += (a0 * x + b0 * y + c0 * z + d0) * s;
+        py += (a1 * x + b1 * y + c1 * z + d1) * s;
+        pz += (a2 * x + b2 * y + c2 * z + d2) * s;
+        const dx = a0 * u + b0 * v + c0 * w, dy = a1 * u + b1 * v + c1 * w, dz = a2 * u + b2 * v + c2 * w;
+        const t = s / (Math.sqrt(dx * dx + dy * dy + dz * dz) || 1);
+        nx += dx * t;
+        ny += dy * t;
+        nz += dz * t;
       }
-      position.setXYZ(i, this.p.x, this.p.y, this.p.z);
-      this.n.normalize();
-      normal.setXYZ(i, this.n.x, this.n.y, this.n.z);
-    });
+      const l = 1 / (Math.sqrt(nx * nx + ny * ny + nz * nz) || 1);
+      position.setXYZ(i, px, py, pz);
+      normal.setXYZ(i, nx * l, ny * l, nz * l);
+    }
     position.needsUpdate = true;
     normal.needsUpdate = true;
   }
+}
+
+/**
+ * The table's transforms that its bones and its moving nodes hang on, parents first, and where each of the pack's went:
+ * the other six hundred stand still and are left out of the frame.
+ */
+function branches(inst: SecInstance, moving: readonly string[], bent: (mesh: string) => boolean): { transforms: SecInstance['transforms']; at: ReadonlyMap<number, number> } {
+  const want = new Set<number>();
+  const take = (t: number): void => {
+    for (let i = t; i >= 0 && !want.has(i); i = inst.transforms[i]?.parent ?? -1) want.add(i);
+  };
+  inst.transforms.forEach((t, i) => { if (moving.includes(t.path)) take(i); });
+  for (const n of inst.nodes) if (n.bones && bent(n.mesh)) for (const t of n.bones) if (t !== null) take(t);
+  const kept = [...want].sort((a, b) => a - b);
+  const at = new Map(kept.map((t, i) => [t, i] as const));
+  return { at, transforms: kept.map((t) => { const x = inst.transforms[t] as SecInstance['transforms'][number]; return { ...x, parent: at.get(x.parent) ?? -1 }; }) };
 }
 
 /**
@@ -88,13 +128,14 @@ export class LiveBoard {
 
   constructor(group: THREE.Group, inst: SecInstance, skin: (mesh: string) => Skin | undefined, clip: (name: string) => Clip | undefined) {
     this.clip = clip;
-    this.rig = new Rig(inst, []);
     this.loops = Object.entries(BOARD_LOOPS).filter(([node]) => inst.transforms.some((t) => t.path === node));
+    const { transforms, at } = branches(inst, [...this.loops.map(([node]) => node), GRYPHON], (id) => skin(id) !== undefined);
+    this.rig = new Rig({ transforms }, []);
     for (const mesh of group.children) {
       if (!(mesh instanceof THREE.Mesh)) continue;
       const node = inst.nodes.find((n) => n.path === mesh.name);
       const s = node?.bones && skin(node.mesh);
-      if (node?.bones && s) this.bends.push(new Bend(mesh as THREE.Mesh, s, node.bones.map((t) => (t === null ? null : this.rig.world(t)))));
+      if (node?.bones && s) this.bends.push(new Bend(mesh as THREE.Mesh, s, node.bones.map((t) => (t === null ? null : this.rig.world(at.get(t) ?? -1)))));
       // The prefab has it in flight over the camera: unseen until its clips seat it.
       if (mesh.name.startsWith(`${GRYPHON}/`)) {
         this.gryphon = mesh as THREE.Mesh;

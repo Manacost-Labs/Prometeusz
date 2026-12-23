@@ -3,6 +3,7 @@
 import { maxOf, num } from './curves.ts';
 import { prepareSystem, timingOf, type EmitterMesh, type Sys, type Timing } from './emit.ts';
 import type { Place } from './instance.ts';
+import { windowed } from './offscreen.ts';
 import type { CurveData, EffectData, MaterialData, SystemData } from './types.ts';
 
 /** A looping system nothing stops (a held effect) emits at most this long (s of the effect). */
@@ -86,10 +87,10 @@ interface Seen {
  * The Fatigue card's smoke (`Card_Hand_Fatigue_Death`): the client draws its systems only into a texture
  * (`Render2Texture`: `m_ObjectToRender` SmokeParticles, `m_HideRenderObject`, a 6.58 x 5.96 window) that the plane
  * `SmokeRenderPlane` shows through `Custom/FX/FX_SneakySmoke` in its dark `_Color` (0.18, 0.16, 0.18, `_Intensity` 1).
- * The scene's particles are not rendered into a texture (the frost nova's offscreen pass draws meshes), so the two
- * additive puffs are drawn straight as that shader's dark smoke: the light they would add is how much of the colour
- * covers the table (`blendOf`'s rule 8; допущение: the shader's program is not read). The third system, the soul
- * spiral, is not drawn (`NOT_SEEN`). Drawn as their data, additive white, they filled the board.
+ * A pack with that shader's formula is drawn so (`EffectDef.window`). In one without it the two additive puffs are drawn
+ * straight as that shader's dark smoke: the light they would add is how much of the colour covers the table (`blendOf`'s
+ * rule 8, допущение). The third system, the soul spiral, is not drawn then (`NOT_SEEN`). Drawn as their data, additive
+ * white, they filled the board.
  */
 const SNEAKY_SMOKE: Seen = { tint: [0.176, 0.157, 0.176, 1], shader: 'Custom/FX/FX_SneakySmoke' };
 
@@ -174,6 +175,8 @@ export class EffectDef {
   readonly lod: readonly boolean[];
   /** Systems drawn: a renderer that is not "none", visible, with a material. */
   readonly drawn: readonly boolean[];
+  /** Its particles are drawn into a texture that a surface of it shows (`fx/offscreen.ts` `windowed`). */
+  readonly window: boolean;
   /** Systems that are only born of other particles (sub-emitters). */
   readonly subOnly: readonly boolean[];
   /** Where each system is drawn among the effect's meshes (`fx/index.ts` `drawOrder`), null by the systems' own order. */
@@ -182,7 +185,8 @@ export class EffectDef {
   constructor(key: string, source: EffectData, mesh: (id: string) => EmitterMesh | null, battlegrounds = false) {
     this.key = key;
     const rubble = battlegrounds && key === 'hero.death';
-    const data = seenAs(key, source, rubble);
+    this.window = windowed(key);
+    const data = this.window ? source : seenAs(key, source, rubble);
     this.data = data;
     this.systems = data.systems.map((s, i) => prepareSystem(s, i, mesh, data.transforms[s.t ?? -1]?.s));
     const subOnly = data.systems.map((s) => s.subOnly === true);
@@ -197,7 +201,7 @@ export class EffectDef {
     if (stop && !runs.has(stop.name)) runs.set(stop.name, stop);
     this.runs = runs;
     this.lod = this.systems.map((s) => lodSystem(key, s));
-    const unseen = NOT_SEEN[key];
+    const unseen = this.window ? undefined : NOT_SEEN[key];
     this.drawn = data.systems.map((s) => {
       const mat = data.materials[s.render.mat];
       const skip = unseen?.test(s.path) && !(rubble && s.path.endsWith('/FX_Rubble1'));

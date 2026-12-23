@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import { pricesOf, type BgPrices, type BgReplay } from '@hearthpulse/hpr';
 import type { ObjKind } from '../model.ts';
+import { gemOf, lightGem } from './gems.ts';
 import type { Part, Template, UberLabel } from './kit.ts';
 import type { Loaded, PlaceOptions, SecInstance, SecScene } from './section.ts';
 
@@ -56,19 +57,16 @@ export function drawnPrices(replay: Pick<BgReplay, 'header' | 'steps'>): readonl
 export const faceUp = (m: THREE.Matrix4): boolean => m.elements[5] > 0;
 
 /**
- * The coin's material (`Gem_Mana_Coin`, `DiffuseAlphaMaskScroller`) as the mana crystals and the gold coins have it: `_tint`
- * colours the passing glow alone and `_Fade`, white here, the whole (допущение: `constructed/rack.ts` `lightGem`), and
- * its cyan `_Color` is no property of the shader. Our program multiplies everything by both.
+ * The coin's material (`Gem_Mana_Coin`) at its full light, as the crystals and the gold coins have it (`gems.ts`). Its cyan
+ * `_Color` is no property of the shader: a pack without the formula has a program that multiplies by it.
  */
 export function lightCoins(meshes: readonly THREE.Object3D[]): void {
   for (const m of meshes) {
     const mat = m instanceof THREE.Mesh && m.name.endsWith(`/${COIN}`) ? (m.material as unknown) : null;
-    if (!(mat instanceof THREE.ShaderMaterial)) continue;
-    const { tint, tint2, tintFx } = mat.uniforms;
-    const all: unknown = tint?.value, glow: unknown = tint2?.value, whole: unknown = tintFx?.value;
-    if (!(all instanceof THREE.Vector4 && glow instanceof THREE.Vector4 && whole instanceof THREE.Vector4)) continue;
-    glow.multiply(whole);
-    whole.set(1, 1, 1, 1);
-    all.set(1, 1, 1, 1);
+    const gem = gemOf(mat);
+    if (!gem) continue;
+    lightGem(gem, 1, 1);
+    const all: unknown = (mat as THREE.ShaderMaterial).uniforms.tint?.value;
+    if (all instanceof THREE.Vector4) all.set(1, 1, 1, 1);
   }
 }

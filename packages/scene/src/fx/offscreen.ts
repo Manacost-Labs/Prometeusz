@@ -4,6 +4,7 @@
 // and the play surface it names (`m_RenderToObject`, `PlaySurface_*`) shows that texture with its own material (Particle
 // Additive + 1): the white band over Bob's row (61.27-61.9 s).
 import * as THREE from 'three';
+import { hasFormula } from '../render/formulas.ts';
 import { easeOf } from './nodes.ts';
 
 /** The `RenderToTexture` of an effect, as the scene needs it (node paths are the effect's transform paths). */
@@ -40,6 +41,18 @@ export interface RenderToTextureDef {
   hold: number;
   fade: number;
 }
+
+/** Effects whose particles the client draws only into the texture, and the program of the surface that shows it. */
+const WINDOWS: Readonly<Record<string, string>> = { 'std.fatigue.death': 'Custom/FX/FX_SneakySmoke' };
+
+/**
+ * The effect's particles are drawn through its window as the client's are: the pack has the program of its surface. In a
+ * pack without it they are drawn straight on the table (`fx/def.ts` `SNEAKY_SMOKE`).
+ */
+export const windowed = (key: string): boolean => {
+  const shader = WINDOWS[key];
+  return shader !== undefined && hasFormula(shader);
+};
 
 /** An `EaseColor` of the surface's colour: its share of the default's light from `at` s, down to `to`'s. */
 export interface SurfaceColor {
@@ -132,14 +145,14 @@ export class Offscreen {
   /** Drawn in this frame (the event plays and its surface shows). */
   active = false;
   private readonly at = new THREE.Vector3();
+  private readonly root = new THREE.Group();
 
   constructor(def: RenderToTextureDef) {
     this.def = def;
-    const root = new THREE.Group();
-    root.scale.set(1, 1, -1);
-    root.add(this.group);
+    this.root.scale.set(1, 1, -1);
+    this.root.add(this.group);
     this.group.matrixAutoUpdate = false;
-    this.scene.add(root);
+    this.scene.add(this.root);
     this.camera = new THREE.OrthographicCamera(-def.width / 2, def.width / 2, def.height / 2, -def.height / 2, def.near, def.far);
     const [w, h] = targetSize(def);
     // 8-bit, no HDR (`m_RenderTextureFormat` 0, ARGB32), with depth: the black disc writes depth over the ground.
@@ -164,8 +177,15 @@ export class Offscreen {
     this.camera.updateMatrixWorld();
   }
 
-  /** Draws the object into the target; the renderer's target and clear colour as they were. */
-  render(renderer: THREE.WebGLRenderer): void {
+  /**
+   * Draws the object into the target, with `particles` (in Unity world, taken from where they were) for a window of them;
+   * the renderer's target and clear colour as they were.
+   */
+  render(renderer: THREE.WebGLRenderer, particles: THREE.Object3D | null = null): void {
+    if (particles) {
+      particles.visible = true;
+      this.root.add(particles);
+    }
     const before = renderer.getRenderTarget();
     const colour = renderer.getClearColor(SCRATCH);
     const alpha = renderer.getClearAlpha();

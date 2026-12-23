@@ -7,6 +7,7 @@ import { fxEvents, impactOf, neededEffects, playingAt, SceneFx, type FxAt, type 
 import { readParticles, type CurveData, type EffectData, type MaterialData, type SystemData } from '../src/fx/types.ts';
 import { EffectDef, EffectInstance, LOD_INSTANCES, PARTICLE_BUDGET, ParticleWorld } from '../src/fx/world.ts';
 import { blendOf, mulOf, particleMaterial } from '../src/fx/materials.ts';
+import { readFormulas } from '../src/render/formulas.ts';
 import { LAST_MS, Playback } from '../src/playback.ts';
 import { boardTurnAt } from '../src/choreo.ts';
 import * as THREE from 'three';
@@ -740,6 +741,12 @@ describe('blending of the client’s particle shaders (37.2)', () => {
     const mist = mat('Hero/Particle/Particles_Transparent_ColorAsAlpha', 'SrcAlpha', 'OneMinusSrcAlpha', { colorProp: '_TintColor', mulFrom: 'intensity', mul: 1 });
     expect(blendOf(mist).rule).toBe(9);
     expect(mulOf(mist)).toBe(1);
+    // Its formula counts the colour twice, the alpha once (`GenFX_SoftGlow_Trans`: white, 0.502).
+    const tint = (): number[] => (particleMaterial({ ...mist, tint: [1, 1, 1, 0.502] }, null, { mode: 0, align: 0, maxSize: 0 }).uniforms.uTint?.value as THREE.Vector4).toArray();
+    expect(tint()).toEqual([1, 1, 1, 0.502]);
+    readFormulas({ shaders: { [mist.shader]: { formula: {} } } });
+    expect(tint()).toEqual([2, 2, 2, 0.502]);
+    readFormulas(null);
     expect(blendOf(mat('Custom/FX/FX_SneakySmoke', 'SrcAlpha', 'One'))).toMatchObject({ rule: 8, opaque: false, dst: THREE.OneMinusSrcAlphaFactor });
   });
 

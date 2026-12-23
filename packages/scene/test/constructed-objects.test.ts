@@ -261,8 +261,9 @@ describe('the table\'s bent meshes', () => {
     { t: 2, v: [0, 0, 0, 1], in: [0, 0, 0, 0], out: [0, 0, 0, 0] }] }] };
   // Bone `a` at (10, 0, 0), bone `b` one below it; the vertices hang at 0, -1 and -2 of `a`: on `a`, halfway, on `b`.
   const inst = {
-    transforms: [t(flag, -1, [10, 0, 0]), t(`${flag}/a`, 0, [0, 0, 0]), t(`${flag}/a/b`, 1, [0, -1, 0])],
-    nodes: [{ path: `${flag}/a`, t: 1, mesh: 'm', mats: [], m: [], visible: true, bones: [1, 2] }],
+    // Things that stand still lie among them in the pack: the frame leaves them out, the bones keep their places.
+    transforms: [t('STW/Rock', -1, [5, 5, 5]), t(flag, -1, [10, 0, 0]), t(`${flag}/a`, 1, [0, 0, 0]), t('STW/Rock/Moss', 0, [1, 0, 0]), t(`${flag}/a/b`, 2, [0, -1, 0])],
+    nodes: [{ path: `${flag}/a`, t: 2, mesh: 'm', mats: [], m: [], visible: true, bones: [2, 4] }],
   };
   const skin = {
     bind: [new THREE.Matrix4().toArray(), new THREE.Matrix4().makeTranslation(0, 1, 0).toArray()],

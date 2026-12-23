@@ -10,7 +10,7 @@ import { changesOf, type Moment } from './moment.ts';
  * with 16/19 the recording shows them all bright.
  */
 const MAX_COINS = 10;
-/** `_tint` of a coin the code sets: a bright coin, and a spent one as a share of it (recording: 0.44). */
+/** The light of a coin the code sets: a bright coin, and a spent one as a share of it (recording: 0.44). */
 const COIN_BRIGHT = 1;
 const COIN_SPENT = 0.44;
 /** `ManaGemUsed` and `ManaGem_Restore`: a coin goes dull, and bright again, evenly over 0.5 s (their `_Fade` 1 <-> 0.463). */
@@ -121,7 +121,8 @@ export class CoinRow {
       const mats = this.coin(i);
       if (!mats) return;
       for (const m of mats) {
-        (m.uniforms.tintFx?.value as THREE.Vector4 | undefined)?.set(k, k, k, 1);
+        // `_Fade`; a pack without the formula: `_tint`, which its program multiplies the whole by.
+        ((m.uniforms.fade ?? m.uniforms.tintFx)?.value as THREE.Vector4 | undefined)?.set(k, k, k, 1);
         // The coin's cyan `_Color` is the code's to set: the recording's coins are gold (207, 141, 53).
         (m.uniforms.tint?.value as THREE.Vector4 | undefined)?.set(1, 1, 1, 1);
       }

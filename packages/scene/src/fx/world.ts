@@ -91,6 +91,7 @@ export class ParticleWorld {
   /** Batches by effect, one slot per system (looked up by object, not by a key built in the frame). */
   private readonly byDef = new Map<EffectDef, (Batch | undefined)[]>();
   private readonly batches: Batch[] = [];
+  private readonly windows = new Map<EffectDef, THREE.Group>();
   private readonly assets: FxAssets;
   private readonly s = sample();
   private readonly col = new Float32Array(4);
@@ -100,6 +101,17 @@ export class ParticleWorld {
   constructor(assets: FxAssets) {
     this.assets = assets;
     this.group.name = 'particles';
+  }
+
+  /** The particles of an effect that shows them through its window: hidden here, drawn by its offscreen pass. */
+  windowOf(def: EffectDef): THREE.Group {
+    let g = this.windows.get(def);
+    if (!g) {
+      this.windows.set(def, (g = new THREE.Group()));
+      g.visible = false;
+      this.group.add(g);
+    }
+    return g;
   }
 
   private slots(def: EffectDef): (Batch | undefined)[] {
@@ -139,7 +151,7 @@ export class ParticleWorld {
       mesh.renderOrder = layerOf(def) + (def.order ? def.order[si] ?? 0 : r.order * 100 + si - r.fudge * 0.01);
       mesh.name = `${def.key}#${String(si)}`;
       mesh.visible = false;
-      this.group.add(mesh);
+      (def.window ? this.windowOf(def) : this.group).add(mesh);
       b = { mesh, tex, shape, geo, capacity: 0, n: 0, pos: new Float32Array(0), size: new Float32Array(0), color: new Float32Array(0), uv: new Float32Array(0), vel: new Float32Array(0) };
       slots[si] = b;
       this.batches.push(b);
@@ -307,6 +319,7 @@ export class ParticleWorld {
   /** Shows every batch (no rows) for a program compile, or hides them again. */
   showAll(on: boolean): void {
     for (const b of this.batches) b.mesh.visible = on;
+    for (const g of this.windows.values()) g.visible = on;
   }
 
   dispose(): void {

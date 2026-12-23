@@ -10,9 +10,11 @@ import { packFile } from './pack-data.ts';
 const SELF = 'Hero/Self-Illumin_Diffuse';
 const TURN = 'Hero/AddMultiply/AddMultiplyFXRotation';
 const INNER = 'Hero/Additive/AdditiveFresnelScrollInverse';
+const MIST = 'Hero/Unlit/Unlit_Transparent2uvScrollMaskScroll', COMET = 'Obsolete/Pegasus/DiffuseMaskUVPanUnlit_LowPrecision', RING = 'Hero/Particle/Particle Additive Rotate UV';
+const BAR = 'Custom/FX/FX_XPBar', ARMOR = 'Custom/BaconLeaderboardArmor', GEM = 'Hero/Diffuse/DiffuseAlphaMaskScroller';
 const NEW = [
   'Custom/Card/Unlit_2Texture2uv', 'Hero/Unlit/Unlit_2Texture2uv', SELF, 'Hero/Additive/Additive', 'Hero/Additive/AdditiveFresnelScroll',
-  'Hero/Particle/Particles_Transparent_ColorAsAlpha', 'Hero/FX_Wind_Diffuse', 'FX/CommonFX', TURN, INNER,
+  'Hero/Particle/Particles_Transparent_ColorAsAlpha', 'Hero/FX_Wind_Diffuse', 'FX/CommonFX', TURN, INNER, MIST, COMET, RING, BAR, ARMOR, GEM,
 ];
 const doc = (names: readonly string[]): unknown => ({ shaders: Object.fromEntries(names.map((n) => [n, { formula: { vertex: [], fragment: [] } }])) });
 const slot = (url: string) => ({ url, scale: [1, 1] as const, offset: [0, 0] as const, clamp: [false, false] as const });
@@ -185,6 +187,64 @@ describe('the shaders\' formulas (scene/shaders.json)', () => {
     expect(code).toContain('modelViewMatrix * vec4(pos, 1.0)');
     expect(code).not.toContain('vec4(position, 1.0)');
     expect(m.uniforms.time).toBe(shared.time);
+  });
+
+  const v4 = (m: THREE.ShaderMaterial, name: string): number[] => (value(m, name) as THREE.Vector4).toArray();
+
+  it('the stealth mist: two noises run by the clock over a still shape, all of its opacity', () => {
+    readFormulas(doc([MIST]));
+    // `FX_StealthDome`.
+    const m = make(def(MIST, {
+      tex: { _MainTex: slot('mist'), _MaskTex: slot('mask') }, colors: { _Color: [1, 1, 1, 1] },
+      floats: { _Intensity: 1, _ModIntensity: 2, _MaskModIntensity: 1.6, _LightingBlend: 1, _ScrollModX: 3.06, _ScrollModY: 1.63, _ScrollMaskX: -1.03, _ScrollMaskY: -2.08 },
+    }));
+    expect([v4(m, 'modM'), v4(m, 'maskM'), v4(m, 'mainM')]).toEqual([[1, 1, 3.06, 1.63], [1, 1, -1.03, -2.08], [1, 1, 0, 0]]);
+    expect((value(m, 'power') as THREE.Vector3).toArray()).toEqual([1, 2, 1.6]);
+    expect(m.vertexShader).toContain('float T = time / 20.0');
+    expect(m.uniforms.time).toBe(shared.time);
+    expect(flat(m.fragmentShader)).toContain('float a = r * power.y * b * power.z * texture2D(map2, vMist.zw).g');
+    // Only the front of the dome; the simple tier takes the noises at their means.
+    expect(m.side).toBe(THREE.FrontSide);
+    expect(m.fragmentShader).toContain('float r = 0.72; float b = 0.74; if (uSimple < 0.5)');
+  });
+
+  it('the immune comets: the picture\'s red, its colour twice, eaten by the noise', () => {
+    readFormulas(doc([COMET]));
+    // `Immune-mat_ImmuneComet1`.
+    const m = make(def(COMET, {
+      tex: { _Diffuse: { ...slot('comet'), scale: [0.5, 1] as const }, _Mask: slot('white') }, colors: { _Color: [0.81, 0.98, 1, 1] },
+      floats: { _Amount: 1.6, _power: 0.93, _Strength: -0.557, _Brightness: 4.03, _ErodeTile: 0.085, _XSpeedDiffuse: -10 },
+    }));
+    expect(v4(m, 'pan')).toEqual([-10, 0, 0, 0]);
+    expect((value(m, 'eaten') as THREE.Vector3).toArray()).toEqual([1.6, 0.93, -0.557]);
+    expect([value(m, 'bright'), value(m, 'erode')]).toEqual([4.03, 0.085]);
+    // The picture runs at half the clock; its own scale (0.5) is not read.
+    expect(flat(m.vertexShader)).toContain('uv + T / 2.0 * pan.xy, (2.0 * uv1x + T * pan.zw) * erode');
+    expect(m.fragmentShader).toContain('t.r * bright * tint.rgb * (t.a * lightCol + tint.rgb * lightBlendL())');
+  });
+
+  it('the rings of silence turn by seconds / 20 from an angle in degrees', () => {
+    readFormulas(doc([RING]));
+    // `RingNox1`: 6 / 20 = 0.3 radians a second.
+    const m = make(def(RING, { floats: { _RotSpeed: 6, _InitRot: 90 }, colors: { _TintColor: [1, 0.23, 0.5, 0.45], _Color: [9, 9, 9, 9] } }));
+    const spin = value(m, 'spin') as THREE.Vector2;
+    expect(spin.x).toBeCloseTo(0.3);
+    expect(spin.y).toBeCloseTo(Math.PI / 2);
+    expect(flat(m.vertexShader)).toContain('a = time * spin.x - spin.y');
+    expect([m.blendSrc, m.blendDst]).toEqual([THREE.SrcAlphaFactor, THREE.OneFactor]);
+  });
+
+  it('a leaderboard tile: the health runs up to `_Percent`, the armor ends there in a round cap', () => {
+    readFormulas(doc([BAR, ARMOR]));
+    const bar = make(def(BAR, { tex: { _MainTex: slot('glass'), _NoiseTex: slot('noise') }, floats: { _Percent: 0.54, _Intensity: 1.07, _NoiseScale1: 1.71, _NoiseScale2: 2.14, _Uadd: 1 } }));
+    expect([value(bar, 'pct'), value(bar, 'inten')]).toEqual([0.54, 1.07]);
+    expect((value(bar, 'noise') as THREE.Vector3).toArray()).toEqual([1.71, 2.14, 1]);
+    expect(bar.vertexShader).toContain('bar.x + 0.5 - pct');
+    expect(bar.transparent).toBe(false);
+    const armor = make(def(ARMOR, { floats: { _Percent: 0.8, _RoundingRadius: 0.26, _RoundingHeight: 0.75, _EndCapSize: 0.025 } }));
+    expect(value(armor, 'pct')).toBe(0.8);
+    expect((value(armor, 'cap') as THREE.Vector3).toArray()).toEqual([0.26, 0.75, 0.025]);
+    expect([armor.transparent, armor.depthWrite]).toEqual([true, true]);
   });
 
   it('CommonFX is drawn with its keywords, premultiplied, by the shared clock', () => {

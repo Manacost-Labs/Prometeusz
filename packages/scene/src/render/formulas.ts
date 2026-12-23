@@ -225,6 +225,141 @@ const PROGRAMS: Readonly<Record<string, Program>> = {
     };
   },
 
+  // The mist over a stealthed minion or hero: one mask read three times (red and blue the moving noises, green the still
+  // shape by the second UV set) is all of its opacity. The simple tier takes the noises at their means (0.72, 0.74).
+  'Hero/Unlit/Unlit_Transparent2uvScrollMaskScroll': ({ T, f, u, vert, time }) => {
+    const four = (a: string, b: string, c: string, d: string, k = 0): THREE.IUniform => ({ value: new THREE.Vector4(f(a, k), f(b, k), f(c), f(d)) });
+    u.map2 = { value: T('_MaskTex') };
+    // Scale and scroll of the main picture, of the two noises; the scroll of the shape and the main picture's offset.
+    u.mainM = four('_ScaleMainX', '_ScaleMainX', '_ScrollMainX', '_ScrollMainY', 1);
+    u.modM = four('_ScaleModX', '_ScaleModY', '_ScrollModX', '_ScrollModY', 1);
+    u.maskM = four('_ScaleMaskX', '_ScaleMaskY', '_ScrollMaskX', '_ScrollMaskY', 1);
+    u.shapeM = four('_UVOffsetMainU', '_UVOffsetMainV', '_ScrollGMaskX', '_ScrollGMaskY');
+    u.maskO = { value: new THREE.Vector3(f('_UVOffsetModMaskU'), f('_UVOffsetModMaskV'), f('_Seed')) };
+    u.power = { value: new THREE.Vector3(f('_Intensity', 1), f('_ModIntensity', 1), f('_MaskModIntensity', 1)) };
+    u.time = time;
+    return {
+      family: 'alpha', cull: true, uniforms: u,
+      vert: vert.replace(MAIN, `uniform float time; uniform vec4 mainM; uniform vec4 modM; uniform vec4 maskM; uniform vec4 shapeM; uniform vec3 maskO;
+        varying vec4 vMist; varying vec4 vMask; ${MAIN} float T = time / 20.0; vec2 at = uv * st0.xy + st0.zw;
+        vMist = vec4(at * mainM.xy + T * mainM.zw + shapeM.xy, uv1x * st0.xy + st0.zw + T * shapeM.zw);
+        vMask = vec4(at * modM.xy + T * modM.zw, (at + maskO.xy) * maskM.xy + T * maskM.zw) + maskO.z;`),
+      frag: `uniform sampler2D map; uniform sampler2D map2; uniform vec4 tint; uniform vec3 power; varying vec4 vMist; varying vec4 vMask;
+        void main(){ vec4 k = vCol * tint * power.x; k.rgb *= lightBlendL();
+          float r = 0.72; float b = 0.74; if (uSimple < 0.5) { r = texture2D(map2, vMask.xy).r; b = texture2D(map2, vMask.zw).b; }
+          float a = r * power.y * b * power.z * texture2D(map2, vMist.zw).g;
+          gl_FragColor = vec4(clamp(texture2D(map, vMist.xy).rgb * k.rgb, 0.0, 1.0), clamp(a * k.a, 0.0, 1.0) * uFade); }`,
+    };
+  },
+
+  // The comets round an immune minion, hero or weapon: the red of the picture and its alpha, under a noise that eats it.
+  // Lit in spite of its name, by the light without the surface's direction; the colour counts twice.
+  'Obsolete/Pegasus/DiffuseMaskUVPanUnlit_LowPrecision': ({ T, f, u, vert, time }) => {
+    u.map = { value: T('_Diffuse') };
+    u.map2 = { value: T('_Mask') };
+    u.pan = { value: new THREE.Vector4(f('_XSpeedDiffuse'), f('_YSpeedDiffuse'), f('_XSpeed'), f('_YSpeed')) };
+    u.erode = { value: f('_ErodeTile', 1) };
+    u.bright = { value: f('_Brightness', 1) };
+    // `_Amount`, `_power`, `_Strength`.
+    u.eaten = { value: new THREE.Vector3(f('_Amount', 1), f('_power', 1), f('_Strength')) };
+    u.time = time;
+    return {
+      family: 'alpha', uniforms: u,
+      vert: vert.replace(MAIN, `uniform float time; uniform vec4 pan; uniform float erode; varying vec4 vComet; ${MAIN} float T = time / 20.0;
+        vComet = vec4(uv + T / 2.0 * pan.xy, (2.0 * uv1x + T * pan.zw) * erode);`),
+      frag: `uniform sampler2D map; uniform sampler2D map2; uniform vec4 tint; uniform float bright; uniform vec3 eaten; varying vec4 vComet;
+        void main(){ vec4 t = texture2D(map, vComet.xy); float m = texture2D(map2, vComet.zw).r;
+          vec3 c = t.r * bright * tint.rgb * (t.a * lightCol + tint.rgb * lightBlendL());
+          float a = t.a * (min(pow(m, eaten.x), eaten.x) * t.r * eaten.y - eaten.z) * tint.a;
+          gl_FragColor = vec4(fx(clamp(c, 0.0, 1.0)), clamp(a, 0.0, 1.0) * uFade); }`,
+    };
+  },
+
+  // The Fatigue card's smoke, through its window (`fx/offscreen.ts`): the red of what its particles drew says how thick it is.
+  'Custom/FX/FX_SneakySmoke': ({ col, f, u }) => {
+    u.second = { value: col('_SecondColor') };
+    u.inten = { value: f('_Intensity', 1) };
+    return {
+      family: 'alpha', uniforms: u,
+      frag: `uniform sampler2D map; uniform vec4 tint; uniform vec4 second; uniform float inten;
+        void main(){ float m = texture2D(map, vUv).r * vCol.a * tint.a;
+          gl_FragColor = vec4(clamp(mix(tint.rgb, second.rgb, m) * inten, 0.0, 1.0), clamp(m * inten, 0.0, 1.0) * uFade); }`,
+    };
+  },
+
+  // The rings of silence turn about the middle of their picture.
+  'Hero/Particle/Particle Additive Rotate UV': ({ f, u, vert, time }) => {
+    u.spin = { value: new THREE.Vector2(f('_RotSpeed') / 20, f('_InitRot') * Math.PI / 180) };
+    u.time = time;
+    return {
+      family: 'additive', uniforms: u,
+      vert: vert.replace(MAIN, `uniform float time; uniform vec2 spin; varying vec2 vTurn; ${MAIN} float a = time * spin.x - spin.y;
+        vec2 d = uv * st0.xy + st0.zw - 0.5; vTurn = vec2(cos(a) * d.x + sin(a) * d.y, cos(a) * d.y - sin(a) * d.x) + 0.5;`),
+      frag: `uniform sampler2D map; uniform vec4 tint; varying vec2 vTurn;
+        void main(){ vec4 k = 2.0 * vCol * tint; k.rgb *= vec3(1.0) + lightBlend * (ambient - vec3(1.0));
+          vec4 o = clamp(texture2D(map, vTurn) * k, 0.0, 1.0); gl_FragColor = vec4(o.rgb, o.a * uFade); }`,
+    };
+  },
+
+  // A leaderboard tile's health: the glass by the first UV set, over it two noises run where the glass' alpha, read across
+  // the bar, is full: left of `_Percent`. The code sets it; no colour of the material is read.
+  'Custom/FX/FX_XPBar': ({ T, f, u, vert, time }) => {
+    u.map2 = { value: T('_NoiseTex') };
+    u.pct = { value: f('_Percent', 1) };
+    u.inten = { value: f('_Intensity', 1) };
+    // `_NoiseScale1`, `_NoiseScale2`, `_Uadd`.
+    u.noise = { value: new THREE.Vector3(f('_NoiseScale1', 1), f('_NoiseScale2', 1), f('_Uadd')) };
+    u.time = time;
+    return {
+      family: 'opaque', uniforms: u,
+      vert: vert.replace(MAIN, `uniform float time; uniform vec3 noise; uniform float pct; varying vec4 vNoise; varying vec2 vFill; ${MAIN} float T = time / 20.0;
+        vec2 bar = uv1x * st0.xy + st0.zw; vFill = vec2(bar.x + 0.5 - pct, 0.04 * bar.y - 0.4 * T);
+        vNoise = vec4((vec2(uv1x.x * noise.x - 1.7 * T - noise.z, 0.1 * uv1x.y - 0.15 * T)) * st0.xy + st0.zw,
+          vec2(uv1x.x * noise.y - 3.5 * T - noise.z, 0.3 * uv1x.y - 0.45 * T) * st0.xy + st0.zw);`),
+      frag: `uniform sampler2D map; uniform sampler2D map2; uniform float inten; varying vec4 vNoise; varying vec2 vFill;
+        void main(){ float full = texture2D(map, vec2(clamp(vFill.x, 0.1, 0.9), vFill.y)).a;
+          vec3 p = texture2D(map2, vNoise.xy).rgb; vec3 q = texture2D(map2, vNoise.zw).rgb;
+          gl_FragColor = vec4(fx(clamp(texture2D(map, vUv).rgb + (p + q * (q - p)) * inten * full, 0.0, 1.0)), uFade); }`,
+    };
+  },
+
+  // Its armor: the bar ends at `_Percent`, the code's, in a round cap with a dark seam. Green and blue change places on
+  // the way out: the client's program does that.
+  'Custom/BaconLeaderboardArmor': ({ f, u }) => {
+    u.pct = { value: f('_Percent', 1) };
+    // `_RoundingRadius`, `_RoundingHeight`, `_EndCapSize`.
+    u.cap = { value: new THREE.Vector3(f('_RoundingRadius'), f('_RoundingHeight'), f('_EndCapSize')) };
+    return {
+      family: 'alpha', depthWrite: true, uniforms: u,
+      frag: `uniform sampler2D map; uniform vec4 st0; uniform vec4 tint; uniform float pct; uniform vec3 cap;
+        void main(){ vec2 bar = vUv1 * st0.xy + st0.zw; float end = pct - cap.x; float r = length(bar - vec2(end, cap.y));
+          if (max(cap.x - r, end - bar.x) < 0.0) discard;
+          float edge = clamp(-75.0 * max(cap.x - cap.z - r, end - bar.x), 0.0, 1.0); vec4 t = texture2D(map, vUv) * tint;
+          gl_FragColor = vec4(fx(t.rbg * (1.0 - edge)), t.a * uFade); }`,
+    };
+  },
+
+  // The gems. The glow runs over the gem where the texture's alpha is, in `_tint`; `_Fade` is the light of the whole.
+  // The glow's picture is read with the gem's own wrap, its scale and offset are not read.
+  'Hero/Diffuse/DiffuseAlphaMaskScroller': ({ T, col, f, u, vert, time }, def, get) => {
+    const { _ScrollingTex: runs, _MainTex: main } = def.tex;
+    u.map2 = { value: runs && main ? get({ ...runs, clamp: main.clamp }) : T('_ScrollingTex') };
+    u.tint2 = { value: col('_TintColor') };
+    u.tintFx = { value: col('_tint') };
+    u.fade = { value: col('_Fade') };
+    u.inten = { value: f('_Intensity', 1) };
+    // `_ScaleX`, `_ScaleY`; `_XSpeed`, `_YSpeed` by seconds / 20.
+    u.runs = { value: new THREE.Vector4(f('_ScaleX', 1), f('_ScaleY', 1), f('_XSpeed') / 20, f('_YSpeed') / 20) };
+    u.time = time;
+    return {
+      family: 'opaque', uniforms: u, clip: { _Intensity: 'inten' },
+      vert: vert.replace(MAIN, `uniform float time; uniform vec4 runs; varying vec2 vRun; ${MAIN} vRun = uv * runs.xy + time * runs.zw;`),
+      frag: `uniform sampler2D map; uniform sampler2D map2; uniform vec4 tint2; uniform vec4 tintFx; uniform vec4 fade; uniform float inten; varying vec2 vRun;
+        void main(){ vec4 t = texture2D(map, vUv); float s = texture2D(map2, vRun).r;
+          gl_FragColor = vec4(fx((t.rgb + 1.5 * s * tintFx.rgb * t.a * inten) * fade.rgb * tint2.rgb * lightBlendL()), uFade); }`,
+    };
+  },
+
   // The leaves on the table: the red of the vertex colour says how far a vertex sways (0 at the stem). The clock is the
   // scene's, still under reduced motion. The texture's scale and offset are not read.
   'Hero/FX_Wind_Diffuse': ({ f, u, vert }) => {
