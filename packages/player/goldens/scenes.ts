@@ -77,6 +77,8 @@ export const SCENES: readonly GoldenScene[] = [
   { name: 'bg-hero-power-back', replay: 'battlegrounds-changes', step: 7, kind: 'TurnStart', t: 110, screen: 'wide' },
   // Avenge's bolt and Rally's badge, ours and Bob's; one of Rally with venom has the venom's.
   { name: 'bg-marks', replay: 'battlegrounds-marks', step: 1, kind: 'TurnStart', screen: 'laptop' },
+  // An Avenge and a Rally that trigger as well.
+  { name: 'bg-marks-two', replay: 'battlegrounds-marks', step: 3, kind: 'TurnStart', screen: 'laptop' },
   { name: 'bg-legendary-spell', replay: 'battlegrounds-rest', step: 1, kind: 'TurnStart', screen: 'wide' },
   // Battlegrounds Duos
   { name: 'duos-tavern', replay: 'duos', step: 1, kind: 'TurnStart', screen: 'wide', lang: 'en' },
@@ -153,6 +155,18 @@ export const SCENES: readonly GoldenScene[] = [
   // The rope at the end of a turn: a quarter of it burnt; the time is out, the smoke at the button.
   { name: 'std-rope-quarter', replay: 'standard-rope', step: 4, kind: 'Attack', t: 700, screen: 'wide' },
   { name: 'std-rope-out', replay: 'standard-rope', step: 6, kind: 'TurnStart', t: 400, screen: 'wide' },
+  // Signature cards: every frame in the hand and on the table; one out of the hand; a taunt gone; theirs shown large as it
+  // comes, as it stands and as it goes.
+  { name: 'std-signature', replay: 'standard-signature', step: 1, kind: 'TurnStart', screen: 'wide' },
+  { name: 'std-signature-phone', replay: 'standard-signature', step: 1, kind: 'TurnStart', screen: 'side' },
+  { name: 'std-signature-played', replay: 'standard-signature', step: 2, kind: 'Play', t: 200, screen: 'laptop' },
+  { name: 'std-signature-taunts', replay: 'standard-signature', step: 4, kind: 'Attack', screen: 'laptop' },
+  { name: 'std-signature-large-comes', replay: 'standard-signature', step: 6, kind: 'Play', t: 560, screen: 'laptop' },
+  { name: 'std-signature-large', replay: 'standard-signature', step: 6, kind: 'Play', t: 1000, screen: 'laptop' },
+  // The badges at one place: Inspire alone, over a lifesteal, under poison; a bolt over a lifesteal; a weapon's, a power's.
+  { name: 'std-badges', replay: 'standard-badges', step: 1, kind: 'TurnStart', screen: 'wide' },
+  { name: 'std-badges-star', replay: 'standard-badges', step: 5, kind: 'HeroPower', t: 1200, screen: 'laptop' },
+  { name: 'std-badges-weapon', replay: 'standard-badges', step: 3, kind: 'Attack', t: 350, screen: 'laptop' },
   // Golden hero powers: ours half-way over, face down in the opponent's turn; theirs face down in ours.
   { name: 'std-golden-power-turns', replay: 'standard-golden', step: 4, kind: 'HeroPower', t: 760, screen: 'laptop' },
   { name: 'std-golden-power-used', replay: 'standard-golden', step: 5, kind: 'TurnStart', screen: 'wide' },
