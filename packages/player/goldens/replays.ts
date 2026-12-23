@@ -17,6 +17,7 @@ import * as standardHistory from './replays/standard-history.ts';
 import * as standardMarks from './replays/standard-marks.ts';
 import * as standardObjects from './replays/standard-objects.ts';
 import * as standardRest from './replays/standard-rest.ts';
+import * as standardRope from './replays/standard-rope.ts';
 
 interface Game { summary: object; events: readonly string[] }
 
@@ -58,6 +59,8 @@ export const REPLAYS = {
   'standard-marks': () => file('constructed', standardMarks),
   /** A secret set off by a hero power, blows on a hero by the standard game's thresholds. */
   'standard-rest': () => file('constructed', standardRest),
+  /** The rope of a turn: lit, burning, out of time. */
+  'standard-rope': () => file('constructed', standardRope),
   /** The column of played cards: every kind of its tiles. */
   'standard-history': () => file('constructed', standardHistory),
   'standard-fatigue': () => file('constructed', fatigueTwice),

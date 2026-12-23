@@ -15,6 +15,7 @@
     "test": "vitest run",
     "shots": "playwright test",
     "goldens": "node goldens/run.ts",
+    "frame-cost": "node goldens/frame-cost.ts",
     "build": "vite build"
   },
   "dependencies": {
