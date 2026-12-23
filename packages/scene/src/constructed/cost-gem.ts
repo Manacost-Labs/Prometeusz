@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { CARD_W, Num, partMeshes, type ActorContext, type RenderGem } from '../render/actors.ts';
 import type { Part, Template } from '../render/kit.ts';
-import { actorFx, type ActorFx, type SceneMaterial } from '../render/materials.ts';
+import { actorFx, seeThrough, type ActorFx, type SceneMaterial } from '../render/materials.ts';
 import { LAYER } from '../render/order.ts';
 import { numLook } from '../render/num-look.ts';
 import type { TONES } from '../render/numbers.ts';
@@ -151,7 +151,7 @@ export class CostGem {
   constructor(part: Part, ctx: ActorContext, fx: ActorFx) {
     this.mesh = partMeshes([part], ctx, fx, this.mats, [])[0] as THREE.Object3D;
     // With the flat cards, after the hand's glows: in the opaque pass a neighbour's glow would add over it.
-    for (const m of this.mats) m.transparent = true;
+    for (const m of this.mats) if (!m.transparent) seeThrough(m, true);
     this.mesh.renderOrder = LAYER.handGem;
     this.unit = unitGem(part);
     // A digit of the atlas is 51 px high on a line of `lineHeight`.

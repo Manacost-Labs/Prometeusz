@@ -92,7 +92,8 @@ export class Crossfade {
   private captured = false;
   private readonly material = new THREE.MeshBasicMaterial({ transparent: true, depthTest: false, depthWrite: false });
   private readonly quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.material);
-  private readonly scene = new THREE.Scene();
+  /** The overlay alone; with a texture from the first `size` on, as every fade draws it. */
+  readonly scene = new THREE.Scene();
   private readonly camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
 
   constructor() {
@@ -121,25 +122,6 @@ export class Crossfade {
     if (!this.frame) return;
     renderer.copyFramebufferToTexture(this.frame, this.at);
     this.kept = true;
-  }
-
-  /**
-   * Its program linked and drawn once before the first step (with a texture: the variant every fade uses), into `off`:
-   * three.js checks a program's link at its first draw, a round trip to the GPU process that waited for the frame's
-   * work in the first turn's frame (P4o: 32 ms of its 71 at CPU x4, QA P4n's CombatStart over 50 ms).
-   */
-  warm(renderer: THREE.WebGLRenderer, off?: THREE.WebGLRenderTarget): void {
-    if (!this.target) this.size(1, 1, { x: 0, y: 0, w: 1, h: 1 });
-    renderer.compile(this.scene, this.camera);
-    if (!off || !this.target) return;
-    const before = renderer.getRenderTarget();
-    // The texture it shows is made first (a target's texture is made by its first use as a target).
-    renderer.setRenderTarget(this.target);
-    renderer.clear();
-    renderer.setRenderTarget(off);
-    this.material.opacity = 0.5;
-    renderer.render(this.scene, this.camera);
-    renderer.setRenderTarget(before);
   }
 
   /** The table before the turn: the frame kept, else the scene as it stands drawn into the texture. */

@@ -1015,7 +1015,7 @@ describe('the last round of QA K3b (Q9-Q11, m10-m13)', () => {
 
   it('a triple on a hand card and the burst at the hero’s gem draw over the hand (Q8)', () => {
     const world = new ParticleWorld({ texture: () => null, geometry: () => null });
-    world.warm([new EffectDef('triple.merge', effect([system()]), () => null), new EffectDef('death', effect([system()]), () => null)]);
+    for (const key of ['triple.merge', 'death']) world.warm(new EffectDef(key, effect([system()]), () => null));
     const order = (name: string): number => world.group.children.find((m) => m.name === name)?.renderOrder ?? 0;
     expect(order('triple.merge#0')).toBeGreaterThan(3_600_000);
     expect(order('death#0')).toBeLessThan(3_600_000);
@@ -1047,7 +1047,7 @@ describe('the heroes not picked break up after Confirm (`hero.choice.out`, P2i; 
 
   it('drawn over the dark of the hero choice (9 000 000), under its cards (10 000 000)', () => {
     const world = new ParticleWorld({ texture: () => null, geometry: () => null });
-    world.warm([new EffectDef('hero.choice.out', effect([system()]), () => null)]);
+    world.warm(new EffectDef('hero.choice.out', effect([system()]), () => null));
     const order = world.group.children.find((m) => m.name === 'hero.choice.out#0')?.renderOrder ?? 0;
     expect(order).toBeGreaterThan(9_000_000);
     expect(order).toBeLessThan(10_000_000);

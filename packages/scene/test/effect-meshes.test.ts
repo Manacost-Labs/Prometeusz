@@ -170,7 +170,7 @@ describe('the meshes of the effects in the frames (review P4h m6)', () => {
     fx.dispose();
   });
 
-  it('freed once no frame drew them for a while; the warm-up\'s set out of the graph after the compile, its materials kept', () => {
+  it('freed once no frame drew them for a while; the set for the first draws never in the graph, its materials kept', () => {
     const fx = make();
     fx.draw({ step: i, t: crater() + 700, from: i }, { board: 'combat', objects: {} }, false);
     const material = pieces(fx)[0]?.material as THREE.Material;
@@ -178,11 +178,13 @@ describe('the meshes of the effects in the frames (review P4h m6)', () => {
     for (let k = 0; k < 240; k++) fx.draw(null, { board: 'combat', objects: {} }, false);
     expect(disposed).toHaveBeenCalled();
     expect(pieces(fx)).toHaveLength(0);
-    fx.warm();
-    const warm = pieces(fx);
+    const warm: THREE.Mesh[] = [];
+    for (const { root, tag } of fx.looks()) {
+      if (root instanceof THREE.Group) root.traverse((ob) => { if (ob instanceof THREE.Mesh) warm.push(ob as THREE.Mesh); });
+      expect(tag).toMatch(/^fx:/);
+    }
     expect(warm.length).toBeGreaterThan(0);
     const kept = vi.spyOn(warm[0]?.material as THREE.Material, 'dispose');
-    fx.showAll(false);
     expect(pieces(fx)).toHaveLength(0);
     // Their programs stay linked: a material only an effect uses keeps its program (P4i: no link while a step plays).
     expect(kept).not.toHaveBeenCalled();

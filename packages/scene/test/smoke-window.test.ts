@@ -53,14 +53,11 @@ describe('the smoke of the Fatigue card', () => {
     expect([def.window, def.drawn]).toEqual([true, [true, true, true]]);
     expect(def.data).toBe(e);
     const world = new ParticleWorld({ texture: () => null, geometry: () => null });
-    world.warm([def]);
+    const looks = world.warm(def);
     const box = world.windowOf(def);
-    // They hang in the window's group, hidden from the table but while the programs are compiled.
-    expect([box.children.length, world.group.children, box.visible]).toEqual([3, [box], false]);
-    world.showAll(true);
-    expect(box.visible).toBe(true);
-    world.showAll(false);
-    expect(box.visible).toBe(false);
+    // They hang in the window's group, hidden from the table: only its pass draws them.
+    expect([box.children, world.group.children, box.visible]).toEqual([looks, [box], false]);
+    expect(looks).toHaveLength(3);
     const rtt = renderToTexture((e as { behaviours?: unknown }).behaviours, Infinity) as RenderToTextureDef;
     expect([rtt.width, rtt.height, rtt.near, rtt.far, rtt.resolution, rtt.clear]).toEqual([6.58, 5.96, -1.31, 0.5, 256, [0, 0, 0, 0]]);
     expect(surfaceShare(rtt, 2.9)).toBe(1);

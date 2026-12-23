@@ -16,7 +16,7 @@ import { CARD_IMAGE_BASE, MANACOST_RENDER_BASE, manacostRenderUrl, PackError } f
 import type { ActorContext } from '../src/render/actors.ts';
 import { readPortraits } from '../src/render/portraits.ts';
 import { boardTurnAt, crossfadeAlpha } from '../src/choreo.ts';
-import { createSceneWith, FX_WAIT_MS, neededTemplates, SCRUB_REST_MS, SHOW_WAIT_MS, StepScenes, type SceneDeps, type SceneViewPart } from '../src/scene.ts';
+import { createSceneWith, FX_WAIT_MS, neededTemplates, PRIME_WAIT_MS, SCRUB_REST_MS, SHOW_WAIT_MS, StepScenes, type SceneDeps, type SceneViewPart } from '../src/scene.ts';
 import { CALM_MS } from '../src/pacer.ts';
 import { boardGroup } from '../src/render/needs.ts';
 import { KIND_MS, PAUSE, VIDEO } from '../src/timings.ts';
@@ -977,6 +977,108 @@ describe('the frame loop off screen, in a hidden page, after a draw that throws,
     scene.dispose();
     expect(observed).toBeNull();
     expect(listeners.size).toBe(0);
+  });
+
+  /** A view whose first draws wait until the test lets them go: `plan` in three slices, `prime` as often as it is asked. */
+  function priming(sliced: () => void = () => undefined): { view: SceneDeps['view']; log: { slices: number; modes: string[]; cold: boolean; draws: boolean; disposed: boolean[] } } {
+    const log = { slices: 0, modes: [] as string[], cold: true, draws: false, disposed: [] as boolean[] };
+    const make = fakeView({ disposed: log.disposed, uploads: 0 });
+    const view: SceneDeps['view'] = (c, ctx) => (({
+      ...make(c, ctx),
+      *plan() { for (let k = 0; k < 3; k++) { log.slices++; sliced(); yield; } },
+      order: () => undefined,
+      unprimed: () => log.cold,
+      prime: (mode: string) => { log.modes.push(mode); if (log.draws) log.cold = false; },
+    }));
+    return { view, log };
+  }
+
+  it('a step waits for the first draws of its looks, PRIME_WAIT_MS at most; a pause, a seek and dispose() during the wait end it', async () => {
+    const d = display();
+    const { view, log } = priming();
+    const scene = await ready(canvas, view);
+    const debug = (scene as unknown as { debug: { state(): SceneState } }).debug;
+    const steps = new StepScenes(options().replay);
+    await vi.advanceTimersByTimeAsync(10);
+    d.runTo(d.clock.now + 100);
+    expect(log.slices).toBe(3);
+    expect(new Set(log.modes)).toEqual(new Set(['still']));
+    const settled = (showing: Promise<unknown>): { done: boolean } => {
+      const s = { done: false };
+      void showing.then(() => { s.done = true; });
+      return s;
+    };
+
+    // Taken over by a still step (what a pause and a seek are): the played one resolves at once and never shows.
+    const played = settled(scene.show(5, { animate: true, speed: 1 }));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(debug.state()).toEqual(steps.snapshot(0));
+    d.runTo(d.clock.now + 20);
+    expect(log.modes.at(-1)).toBe('wait');
+    await scene.show(2, { animate: false, speed: 1 });
+    await vi.advanceTimersByTimeAsync(PRIME_WAIT_MS + 1);
+    expect(played.done).toBe(true);
+    expect(debug.state()).toEqual(steps.snapshot(2));
+
+    // Its looks are drawn: the step starts with the frame that sees it.
+    const soon = settled(scene.show(3, { animate: true, speed: 1 }));
+    log.draws = true;
+    d.runTo(d.clock.now + 20);
+    await vi.advanceTimersByTimeAsync(0);
+    d.runTo(d.clock.now + steps.duration(3) + 100);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(soon.done).toBe(true);
+
+    // They never come: it starts without them.
+    Object.assign(log, { cold: true, draws: false });
+    const late = settled(scene.show(4, { animate: true, speed: 1 }));
+    await vi.advanceTimersByTimeAsync(PRIME_WAIT_MS - 1);
+    d.runTo(d.clock.now + steps.duration(4) + 100);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(late.done).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    d.runTo(d.clock.now + steps.duration(4) + 100);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(late.done).toBe(true);
+
+    // Reduced motion switched on meanwhile: the step shows its end at once.
+    const cut = settled(scene.show(5, { animate: true, speed: 1 }));
+    scene.setReducedMotion(true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(cut.done).toBe(true);
+    expect(debug.state()).toEqual(steps.snapshot(5));
+    scene.setReducedMotion(false);
+
+    const last = settled(scene.show(6, { animate: true, speed: 1 }));
+    scene.dispose();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(last.done).toBe(true);
+    expect(log.disposed).toEqual([true]);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('dispose() before the looks are all found stops the search and leaves no timer', async () => {
+    display();
+    const { view, log } = priming(() => { if (log.slices === 2) queueMicrotask(() => { scene?.dispose(); }); });
+    let scene: ReplayScene | null = null;
+    void createSceneWith(canvas, { ...options(), reducedMotion: false }, { kit, view }).then((made) => { scene = made; });
+    await vi.advanceTimersByTimeAsync(0);
+    images.fire(BOARD, 'load');
+    await vi.runAllTimersAsync();
+    expect(log).toMatchObject({ slices: 2, disposed: [true] });
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('under reduced motion no look is searched for or drawn, until motion returns', async () => {
+    const d = display();
+    const { view, log } = priming();
+    const scene = await ready(canvas, view, true);
+    d.runTo(d.clock.now + 200);
+    expect(log).toMatchObject({ slices: 0, modes: [] });
+    scene.setReducedMotion(false);
+    await vi.advanceTimersByTimeAsync(10);
+    expect(log.slices).toBe(3);
+    scene.dispose();
   });
 
   it('a played step keeps the actors built for it and for the next one, and builds the next one\'s in idle time', async () => {

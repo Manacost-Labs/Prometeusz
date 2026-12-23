@@ -7,7 +7,7 @@ import { BOB_TIER, SPELL_TOKEN, TEAM_TILE } from '../layout.ts';
 import { spotlight } from './lighting.ts';
 import type { Obj, ObjKind, Tone } from '../model.ts';
 import type { Kit, Part, Template, TemplateName } from './kit.ts';
-import { actorFx, makeMaterial, setMainTexture, shared, type ActorFx, type SceneMaterial, type TexGetter } from './materials.ts';
+import { actorFx, makeMaterial, seeThrough, setMainTexture, shared, type ActorFx, type SceneMaterial, type TexGetter } from './materials.ts';
 import { PALETTE } from '../palette.ts';
 import { LAYER } from './order.ts';
 import { numLook, type NumLook } from './num-look.ts';
@@ -361,7 +361,7 @@ export abstract class Actor {
     this.update(o);
     // After the update: an actor that fades in may have built its parts just now (a large card, Your Turn).
     const fading = o.alpha < 0.999;
-    if (fading || this.transparent) for (const mat of this.mats) if (mat.userData.family === 'opaque') mat.transparent = fading;
+    if (fading || this.transparent) for (const mat of this.mats) if (mat.userData.family === 'opaque') seeThrough(mat, fading);
     this.transparent = fading;
   }
 
@@ -502,7 +502,7 @@ export class Splat {
       }
     } else {
       const tex = ctx.image('fx.damage');
-      const mat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, color: 0xd02020, side: THREE.DoubleSide });
+      const mat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, color: 0xd02020, side: THREE.DoubleSide, forceSinglePass: true });
       const quad = new THREE.Mesh(flatQuad(1.6, 1.6), mat);
       quad.renderOrder = order;
       owned.push(mat);
@@ -1036,7 +1036,7 @@ function outlineRing(body: THREE.Group, fx: ActorFx, owned: { dispose(): void }[
 
 /** A dark disc with a number lying on the table: Bob's tier when the pack has no tier shield (no `scene` section). */
 function tierBadge(ctx: ActorContext, fx: ActorFx, x: number, z: number): { disc: THREE.Mesh; num: Num; owned: { dispose(): void }[] } {
-  const mat = new THREE.MeshBasicMaterial({ color: 0x1a120b, transparent: true, opacity: 0.85, depthWrite: false, side: THREE.DoubleSide });
+  const mat = new THREE.MeshBasicMaterial({ color: 0x1a120b, transparent: true, opacity: 0.85, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true });
   const geo = new THREE.CircleGeometry(0.32, 32).rotateX(-Math.PI / 2);
   const disc = new THREE.Mesh(geo, mat);
   disc.position.set(x, 0.25, z);
@@ -1090,7 +1090,7 @@ class HeroActor extends Actor {
       this.armor = new Num(ctx.digits, this.fx.fade, DIGIT_EM * 0.9, p ? new THREE.Matrix4().makeTranslation(p.x, p.y, p.z + 0.62) : null, { fit: GEM_FIT });
       const icon = ctx.image('hero.armor');
       if (icon && p) {
-        const mat = new THREE.MeshBasicMaterial({ map: icon, transparent: true, depthWrite: false, side: THREE.DoubleSide });
+        const mat = new THREE.MeshBasicMaterial({ map: icon, transparent: true, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true });
         const mesh = new THREE.Mesh(flatQuad(0.62, 0.62), mat);
         mesh.position.set(p.x, p.y + 0.15, p.z + 0.62);
         mesh.renderOrder = LAYER.badge;
@@ -1649,7 +1649,7 @@ class FlatActor extends Actor {
       this.num = new Num(ctx.digits, this.fx.fade, DIGIT_EM * 0.8, new THREE.Matrix4().makeTranslation(0.36, 0.05, -0.36), { onTop: true });
       this.body.add(this.num.mesh);
       const rimGeo = flatQuad(1.13, 1.13);
-      const rimMat = new THREE.MeshBasicMaterial({ color: PALETTE.target, transparent: true, depthTest: false, depthWrite: false, side: THREE.DoubleSide });
+      const rimMat = new THREE.MeshBasicMaterial({ color: PALETTE.target, transparent: true, depthTest: false, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true });
       this.rim = new THREE.Mesh(rimGeo, rimMat);
       this.rim.position.y = -0.02;
       this.rim.renderOrder = 3_090_000;

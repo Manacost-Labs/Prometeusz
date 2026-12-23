@@ -610,6 +610,7 @@ export function makeMaterial(def: MatDef, get: TexGetter, fxu: ActorFx = actorFx
       Object.assign(blend, keepAlpha, { blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneFactor });
       transparent = true; depthWrite = false; break;
     case 'opaque':
+      blend.blending = THREE.NoBlending;
       break;
   }
   const mat = new THREE.ShaderMaterial({
@@ -622,6 +623,15 @@ export function makeMaterial(def: MatDef, get: TexGetter, fxu: ActorFx = actorFx
   if (b.depthAlways) mat.depthFunc = THREE.AlwaysDepth;
   mat.userData = { def, family: b.family, queue: def.queue > 0 ? def.queue : transparent ? 3000 : 2000, ...(b.clip && { clip: b.clip }) };
   return mat;
+}
+
+/**
+ * An opaque material drawn see-through while its actor fades, and back. Its blending goes with it: left at three's
+ * default, an opaque material got `#define OPAQUE` and with it a second program of the same code (11 of a replay's 56).
+ */
+export function seeThrough(mat: THREE.Material, on: boolean): void {
+  mat.transparent = on;
+  mat.blending = on ? THREE.NormalBlending : THREE.NoBlending;
 }
 
 /** Material slot that takes a per-card texture (the portrait). */

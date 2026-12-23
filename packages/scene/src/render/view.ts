@@ -25,6 +25,7 @@ import { hopPose, minionHop } from './hops.ts';
 import type { Clip } from '../screens/clips.ts';
 import { Behind } from './behind.ts';
 import { Edges } from './edges.ts';
+import { FirstDraws, type PrimeMode, type Target } from './first-draws.ts';
 import { probedRenderer } from '../webgl.ts';
 import { applyAnisotropyQuality, detectRenderer, fineCanvas, isLowQuality, isSoftwareRenderer, renderRatio, setAnisotropy, type RenderQuality } from './quality.ts';
 
@@ -144,6 +145,9 @@ export class SceneView {
   private readonly warm: Actor[] = [];
   private readonly probes = new THREE.Group();
   private probed: readonly Obj[] = [];
+  private readonly firsts: FirstDraws;
+  /** `plan` ran: a new actor's or table's looks join the queue. */
+  private planned = false;
   private readonly seen = new Set<string>();
   private readonly size = new THREE.Vector2();
   /** Gold and max gold last written to the label. */
@@ -190,6 +194,7 @@ export class SceneView {
     this.camera.up.set(u[0], u[1], -u[2]);
     this.camera.lookAt(cam.pos[0] + f[0], cam.pos[1] + f[1], -(cam.pos[2] + f[2]));
 
+    this.firsts = new FirstDraws(this.renderer, this.camera);
     // The combat table's textures are loaded once a step shows it (P4g); the tavern's with the first step.
     const standardCtx = ctx.lazy?.(boardTextures('standard')) ?? ctx;
     this.boards = {
@@ -229,6 +234,7 @@ export class SceneView {
       if (face && !face.group.parent) {
         face.group.visible = false;
         this.root.add(face.group);
+        if (this.planned) this.firsts.add(face.group, boardTextures(phase));
       }
       for (const part of this.boards[phase].children) part.visible = !face || face.keep(part.name);
     }
@@ -247,7 +253,7 @@ export class SceneView {
     group.add(mesh);
     if (icon) {
       const m = new THREE.Mesh(new THREE.PlaneGeometry(em * 1.2, em * 1.2).rotateX(-Math.PI / 2).scale(1, 1, -1),
-        new THREE.MeshBasicMaterial({ map: icon, transparent: true, depthWrite: false, side: THREE.DoubleSide }));
+        new THREE.MeshBasicMaterial({ map: icon, transparent: true, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true }));
       m.position.x = -em * 1.6;
       m.renderOrder = LAYER.numberIcon;
       group.add(m);
@@ -297,8 +303,8 @@ export class SceneView {
   }
 
   /**
-   * Builds one hidden actor per probe for `warmUp`. Their textures are only named (`ActorContext.lazy`, P4g): a program
-   * does not depend on its pictures; made before the warm-up, the first step's pictures load while it waits.
+   * Builds one hidden actor per probe for `plan`. Their textures are only named (`ActorContext.lazy`, P4g): a program
+   * does not depend on its pictures.
    */
   probe(probes: readonly Obj[]): void {
     for (const o of probes) {
@@ -313,53 +319,81 @@ export class SceneView {
   }
 
   /**
-   * Compiles every shader program now (the probes' too, built here unless `probe` did); the probes stay hidden. The
-   * programs compile side by side (`compileAsync`, KHR_parallel_shader_compile): the page no longer waits for the driver
-   * one program after another (≈ 0.1 s of a replay's open on a GPU).
+   * The programs of the first frame, linked side by side (`compileAsync`, KHR_parallel_shader_compile): the table, its
+   * light and the actors `prepare` built. Everything else is linked and drawn first behind the frames after it
+   * (`plan`, `prime`).
    */
-  async warmUp(probes: readonly Obj[], reducedMotion = false): Promise<void> {
-    // prepare() compiled the opening actors. Still steps have no cross-fades or particles,
-    // so leave the other variants to three's normal first-use compilation.
-    if (reducedMotion) {
-      this.coins.draw(1, 1, null);
-      this.coins.draw(0, 0, null);
-      return;
-    }
-    if (this.probed !== probes) this.probe(probes);
-    this.probes.visible = true;
-    // compile() skips hidden objects: both boards, the glow and a coin are shown for it.
-    this.boards.tavern.visible = true;
-    this.boards.combat.visible = true;
-    this.boards.standard.visible = true;
-    if (this.fuse) this.fuse.group.visible = true;
-    for (const m of this.plates) m.visible = true;
-    this.glow.visible = !this.low;
+  async warmUp(board: string, reducedMotion = false): Promise<void> {
+    // The coins' pictures are asked for now.
     this.coins.draw(1, 1, null);
-    // A frame of all of it off screen after each compile: the first draw of a program (three checks its link then,
-    // waiting for the driver) and of the combat table and the particles happens now, not in a step (P4g: the opaque
-    // variants were first drawn in the frame of a combat's start).
-    const off = new THREE.WebGLRenderTarget(16, 16);
-    const drawOff = (): void => {
-      this.renderer.setRenderTarget(off);
-      this.renderer.render(this.scene, this.camera);
-      this.renderer.setRenderTarget(null);
-    };
-    await this.renderer.compileAsync(this.scene, this.camera);
-    drawOff();
-    // A fading actor's opaque materials turn transparent, another program variant in three.js: compile those too.
-    for (const [i, a] of this.warm.entries()) a.apply({ ...(this.probed[i] as Obj), alpha: 0.5 });
-    await this.renderer.compileAsync(this.scene, this.camera);
-    if (!this.low) this.crossfade.warm(this.renderer, off);
-    if (!this.low) this.edges?.warm(this.renderer);
-    this.behind.warm(this.renderer, off);
-    drawOff();
-    off.dispose();
-    this.probes.visible = false;
-    this.boards.combat.visible = false;
-    this.boards.standard.visible = false;
-    if (this.fuse) this.fuse.group.visible = false;
-    this.glow.visible = false;
     this.coins.draw(0, 0, null);
+    // Still steps are left to three's first-use compilation.
+    if (reducedMotion) return;
+    const { edges } = this;
+    const table = board === 'standard' || board === 'combat' ? this.boards[board] : this.boards.tavern;
+    const now = [table, this.tableLight.mesh, this.gold.group, this.coins.group, ...[...this.ahead.values()].map((a) => a.root)];
+    await Promise.all([
+      ...now.map((root) => this.renderer.compileAsync(root, this.camera, this.scene)),
+      ...(edges && !this.low ? [edges.warm(this.renderer)] : []),
+    ]);
+  }
+
+  /**
+   * Finds the looks the game can show (`FirstDraws`), a slice between two `yield`s: after the first frame, whose own
+   * are known already. `wanted`: the groups the game's steps draw (`textureGroup`, `boardGroup`); the rest of the probes
+   * is left out. `effects`: the particle effects' (`SceneFx.looks`).
+   */
+  *plan(wanted: ReadonlySet<string>, effects: Iterable<{ root: THREE.Object3D; tag: string; target: Target }>): Generator<void> {
+    const { firsts } = this;
+    this.planned = true;
+    firsts.saw(this.scene);
+    for (const [i, a] of this.warm.entries()) {
+      const o = this.probed[i] as Obj;
+      const tag = textureGroup(o);
+      if (!wanted.has(tag)) continue;
+      firsts.add(a.root, tag);
+      // A fading actor's opaque materials blend: another pipeline.
+      a.apply({ ...o, alpha: 0.5 });
+      firsts.add(a.root, tag);
+      yield;
+    }
+    for (const board of ['tavern', 'combat', 'standard'] as const) {
+      const tag = boardTextures(board);
+      if (!wanted.has(tag)) continue;
+      firsts.add(this.boards[board], tag);
+      const face = board === 'standard' ? undefined : this.appearance?.model?.[board];
+      if (face) firsts.add(face.group, tag);
+      yield;
+    }
+    if (this.fuse) firsts.add(this.fuse.group, ROPE_GROUP);
+    firsts.add(this.tableLight.mesh, '');
+    firsts.add(this.coins.group, '');
+    firsts.add(this.marks.scene, '');
+    if (!this.low) {
+      firsts.add(this.glow, '');
+      firsts.add(this.crossfade.scene, '');
+    }
+    this.behind.looks(firsts);
+    yield;
+    for (const e of effects) {
+      firsts.add(e.root, e.tag, e.target);
+      yield;
+    }
+  }
+
+  /** The looks of the steps to come go first (`tag`s as `plan` has them). */
+  order(rank: (tag: string) => number): void {
+    this.firsts.order(rank);
+  }
+
+  /** Whether a look under one of `tags` waits for its first draw (any look without `tags`). */
+  unprimed(tags?: ReadonlySet<string>): boolean {
+    return tags ? this.firsts.pending(tags) : this.firsts.left > 0;
+  }
+
+  /** A share of the first draws, right before `draw`: that clears the canvas over them. */
+  prime(mode: PrimeMode): void {
+    this.firsts.tick(mode);
   }
 
   /** True when low-quality rendering is active (selected by viewer or auto-enabled on a software renderer). */
@@ -606,6 +640,7 @@ export class SceneView {
     a.apply(o);
     this.renderer.compile(a.root, this.camera, this.scene);
     this.ahead.set(o.key, a);
+    if (this.planned) this.firsts.add(a.root, textureGroup(o));
     return true;
   }
 
@@ -648,6 +683,7 @@ export class SceneView {
       const list: THREE.Material[] = Array.isArray(ob.material) ? (ob.material as THREE.Material[]) : [ob.material as THREE.Material];
       for (const m of list) m.dispose();
     });
+    this.firsts.dispose();
     this.marks.dispose();
     this.crossfade.dispose();
     this.edges?.dispose();

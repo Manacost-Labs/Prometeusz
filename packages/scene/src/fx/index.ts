@@ -1,6 +1,6 @@
 // The scene's particle effects (K3b): loads particles.json and the effects' meshes and textures the replay can play,
 // keeps an instance per playing event and draws the frame of the playing step (track.ts) through the particle world.
-// The scene connects it in one place each: loading (`loadFx`), the view's graph and warm-up, the frame (`draw`).
+// The scene connects it in one place each: loading (`loadFx`), the view's graph and first draws, the frame (`draw`).
 import * as THREE from 'three';
 import { isDuos, sigilsOf, type BgReplay, type BgStep } from '@hearthpulse/hpr';
 import type { Strike, Timeline } from '../choreo.ts';
@@ -133,6 +133,9 @@ const FINISHERS_WAIT_MS = 600;
 /** How long the instance of an event is kept once no frame draws it (frames). */
 const KEEP_FRAMES = 120;
 
+/** The tag of an effect's looks. */
+const fxTag = (effect: string): string => `fx:${effect}`;
+
 /** The effects of one scene. */
 export class SceneFx {
   readonly world: ParticleWorld;
@@ -225,28 +228,31 @@ export class SceneFx {
     };
   }
 
-  /** Every batch of the loaded effects made and shown for the renderer's compile (`showAll(false)` after it). */
-  warm(): void {
-    this.world.warm(this.defs.values());
-    this.world.showAll(true);
+  /**
+   * Every look of the loaded effects for its first draw (`render/first-draws.ts`), under `fxTag` of its effect: the
+   * batches, and a set of the meshes that never joins the graph. That set's materials are kept until the scene's end, so
+   * a program no other material uses (the cracks' `AdditivePower`) never links again while a step plays (P4i).
+   * Particles of a window (`EffectDef.window`) are drawn into its texture, not on the canvas.
+   */
+  *looks(): Generator<{ root: THREE.Object3D; tag: string; target: 'canvas' | 'depth' }> {
+    for (const def of this.defs.values()) {
+      for (const root of this.world.warm(def)) yield { root, tag: fxTag(def.key), target: def.window ? 'depth' : 'canvas' };
+    }
     if (!this.meshAssets) return;
-    for (const rig of this.rigs.values()) {
+    for (const [name, rig] of this.rigs) {
       const m = new EffectMeshes(rig, this.meshAssets);
-      m.showAll();
       this.warming.push(m);
-      this.nodeGroup.add(m.group);
+      const tag = fxTag(name.split('#')[0] ?? name);
+      yield { root: m.group, tag, target: 'canvas' };
+      if (m.off) yield { root: m.off.group, tag, target: 'depth' };
     }
   }
 
-  /**
-   * The meshes made for the warm-up compile: out of the graph once it is done, their materials kept until the scene's
-   * end, so a program no other material uses (the cracks' `AdditivePower`) never links again while a step plays (P4i).
-   */
-  private warming: EffectMeshes[] = [];
+  private readonly warming: EffectMeshes[] = [];
 
-  showAll(on: boolean): void {
-    this.world.showAll(on);
-    if (!on) for (const m of this.warming) m.group.removeFromParent();
+  /** The effects step `i` plays, as `looks` tags them, into `out`. */
+  tagsOf(i: number, out: Set<string>): void {
+    if (this.steps && i >= 0 && i < this.steps.count) for (const e of this.steps.events(i)) out.add(fxTag(e.effect));
   }
 
   /** The instance of an event, built the first time a frame draws it (null for an effect the pack lacks). */

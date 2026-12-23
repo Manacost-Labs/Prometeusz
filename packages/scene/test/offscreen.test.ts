@@ -168,13 +168,6 @@ describe('the wipe\'s meshes: offscreen under the camera, the surface showing th
     m.dispose();
     expect(freed).toHaveBeenCalled();
   });
-
-  it('the warm-up instance takes its offscreen meshes into the scene, so the compile links their programs', () => {
-    const m = make();
-    m.showAll();
-    expect(m.group.children.map((c) => c.name.split('/').pop())).toContain('Ring_mesh');
-    m.dispose();
-  });
 });
 
 describe('the wipe\'s programs (P2j)', () => {

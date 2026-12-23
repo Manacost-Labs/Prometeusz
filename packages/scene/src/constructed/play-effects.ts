@@ -70,7 +70,7 @@ export class PlayEffect {
   constructor(visual: Visual) {
     this.material = new THREE.MeshBasicMaterial({
       color: COLORS[visual], transparent: true, depthTest: false, depthWrite: false,
-      blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending, side: THREE.DoubleSide, forceSinglePass: true,
     });
     const root = this.group;
     root.rotation.x = -Math.PI / 2;
