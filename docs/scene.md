@@ -722,9 +722,10 @@ formula only when the pack has one (`hasFormula`); an older pack keeps the look 
 | `Hero/Particle/Particle Additive Rotate UV` | the rings of silence: `_RotSpeed` / 20 radians a second, `_InitRot` in degrees |
 | `Custom/FX/FX_XPBar`, `Custom/BaconLeaderboardArmor` | a leaderboard tile's health and armor, both up to `_Percent`: the noises run over the glass left of it, the armor ends there in a round cap |
 | `Custom/FX/FX_SneakySmoke` | the smoke of the Fatigue card, through its window (below) |
+| `Custom/Card/UnlitTextureReflection` | the golden frames of the hand and the table (minion, weapon, location), the golden dragon, the coin: the reflection moves by seconds / 5 x `_ReflectionRotation` (an older pack: a twentieth of that), an empty `_SpecTex` or `_ReflTex` is white; back faces culled |
 
 **Back faces.** A pass of `shaders.json` says `cull`. Ours are drawn from both sides but for the shadows of `Hero/Multiply/Multiply` and
-`Multiply_AlphaFade` (`cullsBack`), which have `Back`: the shadow quad of a hero power (`HeroPowerShadow`, at the prefab's height 0) is not seen once the power lies turned over. The
+`Multiply_AlphaFade` (`cullsBack`) and the formulas marked `cull`, which have `Back`: the shadow quad of a hero power (`HeroPowerShadow`, at the prefab's height 0) is not seen once the power lies turned over. The
 middle of a golden back lies 0.003 under that quad, so ours had it in the shadow: about half as bright as its texture. A plain one's lies 0.036 over it.
 
 Not drawn: the reflection of a golden hero power (`Hero/Diffuse/DiffuseReflection`: frame `Card_HeroPower_Frame_Golden`, back `Card_HeroPower_HeroClass_Golden`).

@@ -117,6 +117,27 @@ const PROGRAMS: Readonly<Record<string, Program>> = {
   'Custom/Card/Unlit_2Texture2uv': twoTextures(true),
   'Hero/Unlit/Unlit_2Texture2uv': twoTextures(false),
 
+  // The golden frames, the golden dragon, a coin: a picture of the metal's surroundings lies over the table (Unity's world,
+  // whose Z our root mirrors), bent by the surface and moving by seconds / 5 x `_ReflectionRotation`; `_SpecTex` says where
+  // the metal shines. The normal keeps its node's scale. A slot the material leaves empty is white: the light is even there.
+  // The simple tier has no shine.
+  'Custom/Card/UnlitTextureReflection': ({ T, f, u, vert }, def) => {
+    u.map2 = { value: T('_SpecTex') };
+    u.map3 = { value: T('_ReflTex') };
+    u.reflI = { value: f('_ReflectionIntensity', 1) };
+    u.reflV = { value: f('_ReflectionRotation', 1) / 5 };
+    const { _SpecTex: spec, _ReflTex: around } = def.tex;
+    return {
+      family: 'opaque', cull: true, uniforms: u,
+      vert: vert.replace(MAIN, `varying vec3 vBent; ${MAIN} vBent = mat3(modelMatrix) * normal;`),
+      frag: `uniform sampler2D map; uniform sampler2D map2; uniform sampler2D map3; uniform float reflI; uniform float reflV; varying vec3 vBent;
+        void main(){ vec3 c = texture2D(map, vUv).rgb;
+          if (uSimple < 0.5) { vec2 at = 0.14 * (vec2(vW.x, -vW.z) - 0.3 * vUv.x * vec2(vBent.x, -vBent.z)) + time * reflV;
+            c = clamp(c + 0.5 * reflI${spec ? ' * texture2D(map2, vUv).rgb' : ''}${around ? ' * texture2D(map3, at).rgb' : ''}, 0.0, 1.0); }
+          gl_FragColor = vec4(fx(c * lightBlendL()), uFade); }`,
+    };
+  },
+
   // The weapon's and the location's gems: the colour once lit and once by itself. `pointL`: an effect's own light.
   'Hero/Self-Illumin_Diffuse': ({ u }) => {
     u.pointL = { value: new THREE.Vector3(0, 0, 0) };

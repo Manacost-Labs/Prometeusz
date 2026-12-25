@@ -12,9 +12,10 @@ const TURN = 'Hero/AddMultiply/AddMultiplyFXRotation';
 const INNER = 'Hero/Additive/AdditiveFresnelScrollInverse';
 const MIST = 'Hero/Unlit/Unlit_Transparent2uvScrollMaskScroll', COMET = 'Obsolete/Pegasus/DiffuseMaskUVPanUnlit_LowPrecision', RING = 'Hero/Particle/Particle Additive Rotate UV';
 const BAR = 'Custom/FX/FX_XPBar', ARMOR = 'Custom/BaconLeaderboardArmor', GEM = 'Hero/Diffuse/DiffuseAlphaMaskScroller';
+const METAL = 'Custom/Card/UnlitTextureReflection';
 const NEW = [
   'Custom/Card/Unlit_2Texture2uv', 'Hero/Unlit/Unlit_2Texture2uv', SELF, 'Hero/Additive/Additive', 'Hero/Additive/AdditiveFresnelScroll',
-  'Hero/Particle/Particles_Transparent_ColorAsAlpha', 'Hero/FX_Wind_Diffuse', 'FX/CommonFX', TURN, INNER, MIST, COMET, RING, BAR, ARMOR, GEM,
+  'Hero/Particle/Particles_Transparent_ColorAsAlpha', 'Hero/FX_Wind_Diffuse', 'FX/CommonFX', TURN, INNER, MIST, COMET, RING, BAR, ARMOR, GEM, METAL,
 ];
 const doc = (names: readonly string[]): unknown => ({ shaders: Object.fromEntries(names.map((n) => [n, { formula: { vertex: [], fragment: [] } }])) });
 const slot = (url: string) => ({ url, scale: [1, 1] as const, offset: [0, 0] as const, clamp: [false, false] as const });
@@ -61,6 +62,24 @@ describe('the shaders\' formulas (scene/shaders.json)', () => {
     expect(m.fragmentShader).toContain('own = mix(vec3(1.0), ambient, lightBlend)');
     expect((value(m, 'tint') as THREE.Vector4).x).toBe(0.75);
     expect(m.transparent).toBe(false);
+  });
+
+  it('the shine of a golden frame crosses it twenty times as fast as the older look had it', () => {
+    const o = { tex: { _MainTex: slot('main'), _SpecTex: slot('spec'), _ReflTex: slot('around') }, floats: { _ReflectionIntensity: 1.5, _ReflectionRotation: 0.2 } };
+    const old = make(def(METAL, o));
+    expect([value(old, 'reflRot'), old.fragmentShader.includes('time * reflRot * 0.01')]).toEqual([0.2, true]);
+    readFormulas(doc([METAL]));
+    const m = make(def(METAL, o));
+    expect(value(m, 'reflV')).toBeCloseTo(0.04);
+    expect(value(m, 'reflI')).toBe(1.5);
+    expect(m.uniforms.time).toBe(shared.time);
+    expect(flat(m.fragmentShader)).toContain('0.14 * (vec2(vW.x, -vW.z) - 0.3 * vUv.x * vec2(vBent.x, -vBent.z)) + time * reflV');
+    expect(m.fragmentShader).toContain('c + 0.5 * reflI * texture2D(map2, vUv).rgb * texture2D(map3, at).rgb, 0.0, 1.0)');
+    // The normal as the node's matrix gives it, its scale kept.
+    expect(m.vertexShader).toContain('vBent = mat3(modelMatrix) * normal;');
+    expect([m.transparent, m.depthWrite, m.side]).toEqual([false, true, THREE.FrontSide]);
+    // An empty slot is white: a frame without both shines evenly.
+    expect(make(def(METAL)).fragmentShader).toContain('c + 0.5 * reflI, 0.0, 1.0)');
   });
 
   it('the rope burns by the place of its mask: the clip and the code set it, not the clock', () => {
