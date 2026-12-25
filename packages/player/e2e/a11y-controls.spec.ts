@@ -408,11 +408,12 @@ test.describe('a phone, a page at 200 % and 320 px', () => {
       for (const embed of ['', '&embed']) {
         test(`${width} x ${height}, ${game}${embed}: nothing is cut or lies over another`, async ({ page }) => {
           await open(page, query + embed, width, height);
-          // A step with an action to tell: it has room for more than a word in a line (the app's one bar has less; the whole
-          // text is a click away there).
+          // A step with an action to tell: it has room for its longest word and the sign of a cut, whatever the system's
+          // font is; that a cut text opens whole is `laidOut`'s to see.
           const action = page.locator('.hp-caption');
           while (await action.textContent() === '') await page.keyboard.press('ArrowRight');
-          expect((await action.boundingBox())?.width).toBeGreaterThan(embed && width === 640 ? 70 : 110);
+          const room = await action.evaluate(longestWord);
+          expect(room.has, `room for «${room.word}»`).toBeGreaterThanOrEqual(room.needs);
           // The line learns that it is cut on the next frame.
           await page.evaluate(() => new Promise(resolve => { requestAnimationFrame(() => { requestAnimationFrame(resolve); }); }));
           expect(await page.evaluate(laidOut)).toEqual([]);
@@ -475,6 +476,17 @@ function faint(): Record<string, number> {
     if (ratio < (glyph ? 3 : 4.5)) out[`${el.getAttribute('class') ?? el.tagName} in ${el.parentElement?.getAttribute('class') ?? ''}`] = Math.round(ratio * 100) / 100;
   }
   return out;
+}
+
+/** The longest word of a text with «…» after it, by the text's own font, and the width it has. Runs on the page. */
+function longestWord(el: Element): { word: string; needs: number; has: number } {
+  const pen = document.createElement('canvas').getContext('2d');
+  if (!pen) throw new Error('no canvas');
+  const { fontWeight, fontSize, fontFamily } = getComputedStyle(el);
+  pen.font = `${fontWeight} ${fontSize} ${fontFamily}`;
+  const words = (el.textContent ?? '').split(/\s+/).map(word => ({ word, needs: pen.measureText(`${word}…`).width }));
+  const longest = words.reduce((a, b) => b.needs > a.needs ? b : a);
+  return { ...longest, has: el.getBoundingClientRect().width };
 }
 
 /** What of the player is out of the window's width, cut, or lies over its neighbour. Runs on the page. */
