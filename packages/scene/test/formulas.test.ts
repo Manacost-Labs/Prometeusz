@@ -12,9 +12,10 @@ const TURN = 'Hero/AddMultiply/AddMultiplyFXRotation';
 const INNER = 'Hero/Additive/AdditiveFresnelScrollInverse';
 const MIST = 'Hero/Unlit/Unlit_Transparent2uvScrollMaskScroll', COMET = 'Obsolete/Pegasus/DiffuseMaskUVPanUnlit_LowPrecision', RING = 'Hero/Particle/Particle Additive Rotate UV';
 const BAR = 'Custom/FX/FX_XPBar', ARMOR = 'Custom/BaconLeaderboardArmor', GEM = 'Hero/Diffuse/DiffuseAlphaMaskScroller';
+const METAL = 'Custom/Card/UnlitTextureReflection', GLASS = 'Hero/Particle/Particles_Transparent', POWER = 'Hero/Diffuse/DiffuseReflection', RUNE = 'Hero/Unlit/Unlit_Transparent_Desaturate';
 const NEW = [
   'Custom/Card/Unlit_2Texture2uv', 'Hero/Unlit/Unlit_2Texture2uv', SELF, 'Hero/Additive/Additive', 'Hero/Additive/AdditiveFresnelScroll',
-  'Hero/Particle/Particles_Transparent_ColorAsAlpha', 'Hero/FX_Wind_Diffuse', 'FX/CommonFX', TURN, INNER, MIST, COMET, RING, BAR, ARMOR, GEM,
+  'Hero/Particle/Particles_Transparent_ColorAsAlpha', 'Hero/FX_Wind_Diffuse', 'FX/CommonFX', TURN, INNER, MIST, COMET, RING, BAR, ARMOR, GEM, METAL, GLASS, POWER, RUNE,
 ];
 const doc = (names: readonly string[]): unknown => ({ shaders: Object.fromEntries(names.map((n) => [n, { formula: { vertex: [], fragment: [] } }])) });
 const slot = (url: string) => ({ url, scale: [1, 1] as const, offset: [0, 0] as const, clamp: [false, false] as const });
@@ -61,6 +62,67 @@ describe('the shaders\' formulas (scene/shaders.json)', () => {
     expect(m.fragmentShader).toContain('own = mix(vec3(1.0), ambient, lightBlend)');
     expect((value(m, 'tint') as THREE.Vector4).x).toBe(0.75);
     expect(m.transparent).toBe(false);
+  });
+
+  it('the shine of a golden frame crosses it twenty times as fast as the older look had it', () => {
+    const o = { tex: { _MainTex: slot('main'), _SpecTex: slot('spec'), _ReflTex: slot('around') }, floats: { _ReflectionIntensity: 1.5, _ReflectionRotation: 0.2 } };
+    const old = make(def(METAL, o));
+    expect([value(old, 'reflRot'), old.fragmentShader.includes('time * reflRot * 0.01')]).toEqual([0.2, true]);
+    readFormulas(doc([METAL]));
+    const m = make(def(METAL, o));
+    expect(value(m, 'reflV')).toBeCloseTo(0.04);
+    expect(value(m, 'reflI')).toBe(1.5);
+    expect(m.uniforms.time).toBe(shared.time);
+    expect(flat(m.fragmentShader)).toContain('0.14 * (vec2(vW.x, -vW.z) - 0.3 * vUv.x * vec2(vBent.x, -vBent.z)) + time * reflV');
+    expect(m.fragmentShader).toContain('c + 0.5 * reflI * texture2D(map2, vUv).rgb * texture2D(map3, at).rgb, 0.0, 1.0)');
+    // The normal as the node's matrix gives it, its scale kept.
+    expect(m.vertexShader).toContain('vBent = mat3(modelMatrix) * normal;');
+    expect([m.transparent, m.depthWrite, m.side]).toEqual([false, true, THREE.FrontSide]);
+    // An empty slot is white: a frame without both shines evenly.
+    expect(make(def(METAL)).fragmentShader).toContain('c + 0.5 * reflI, 0.0, 1.0)');
+  });
+
+  it('a golden hero power shines in its own colour, lit with its picture', () => {
+    readFormulas(doc([POWER]));
+    const m = make(def(POWER, {
+      tex: { _MainTex: { ...slot('main'), scale: [2, 2] }, _SpecTex: slot('spec'), _ReflTex: slot('around') },
+      floats: { _ReflectionIntensity: 1, _ReflectionRotation: 0.1 }, colors: { _ReflectionColor: [0.588, 0.498, 0.247, 1], _Color: [0.9, 0.9, 0.9, 1] },
+    }));
+    expect(value(m, 'reflV')).toBeCloseTo(0.01);
+    expect((value(m, 'reflC') as THREE.Vector4).toArray()).toEqual([0.588, 0.498, 0.247, 1]);
+    // Lit unless the material says otherwise; the texture's scale is not read.
+    expect(value(m, 'lightBlend')).toBe(1);
+    expect((value(m, 'st0') as THREE.Vector4).toArray()).toEqual([1, 1, 0, 0]);
+    expect(m.vertexShader).toContain('vBend = uv1x.x;');
+    expect(flat(m.fragmentShader)).toContain('0.14 * (vec2(vW.x, -vW.z) - 0.3 * vBend * vec2(vN.x, -vN.z)) + time * reflV');
+    expect(m.fragmentShader).toContain('shine = reflI * reflC.rgb * texture2D(map2, vUv).rgb * texture2D(map3, at).rgb');
+    expect(m.fragmentShader).toContain('mix(c, (c + shine) * tint.rgb * lit(vN), lightBlend)');
+    expect([m.transparent, m.depthWrite, m.side]).toEqual([false, true, THREE.FrontSide]);
+  });
+
+  it('a greyed rune: its colour is what the material tints it with', () => {
+    readFormulas(doc([RUNE]));
+    const m = make(def(RUNE, { floats: { _Desaturate: 0.9, _Contrast: 0.2 }, colors: { _Color: [1, 0.2, 0.2, 0.8] } }));
+    expect((value(m, 'grey') as THREE.Vector3).toArray()).toEqual([0.9, 0.2, 0.5]);
+    expect([value(m, 'inten'), (value(m, 'tint') as THREE.Vector4).w]).toEqual([1, 0.8]);
+    expect(m.fragmentShader).toContain('mix(c, vec3(grey.z), grey.y) * k.rgb');
+    expect([m.blendSrc, m.blendDst, m.depthWrite, m.side]).toEqual([THREE.SrcAlphaFactor, THREE.OneMinusSrcAlphaFactor, false, THREE.FrontSide]);
+    // Grey unless the material says otherwise.
+    expect((value(make(def(RUNE)), 'grey') as THREE.Vector3).toArray()).toEqual([1, 0, 0.5]);
+  });
+
+  it('the dormant glass: the intensity brightens the colour and does not thicken it', () => {
+    readFormulas(doc([GLASS]));
+    const m = make(def(GLASS, { floats: { _Intensity: 1.4, _Alpha: 0.5, _LightingBlend: 1 }, colors: { _TintColor: [0.5, 0.4, 0.3, 0.6], _Color: [9, 9, 9, 9] } }));
+    expect((value(m, 'tint2') as THREE.Vector4).toArray()).toEqual([0.5, 0.4, 0.3, 0.3]);
+    expect(value(m, 'inten')).toBeCloseTo(2.8);
+    expect(flat(m.fragmentShader)).toContain('t.rgb *= inten * (vec3(1.0) + lightBlend * (ambient - vec3(1.0)))');
+    expect(m.fragmentShader).toContain('clamp(2.0 * t.a, 0.0, 1.0) * uFade');
+    expect([m.blendSrc, m.blendDst, m.depthWrite, m.side]).toEqual([THREE.SrcAlphaFactor, THREE.OneMinusSrcAlphaFactor, false, THREE.DoubleSide]);
+    const mesh = new THREE.Mesh(new THREE.BufferGeometry(), m);
+    setFloat(mesh, '_Alpha', 0.25);
+    setFloat(mesh, '_Intensity', 0.7);
+    expect([(value(m, 'tint2') as THREE.Vector4).w, value(m, 'inten')]).toEqual([0.15, 1.4]);
   });
 
   it('the rope burns by the place of its mask: the clip and the code set it, not the clock', () => {

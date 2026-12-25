@@ -117,6 +117,49 @@ const PROGRAMS: Readonly<Record<string, Program>> = {
   'Custom/Card/Unlit_2Texture2uv': twoTextures(true),
   'Hero/Unlit/Unlit_2Texture2uv': twoTextures(false),
 
+  // The golden frames, the golden dragon, a coin: a picture of the metal's surroundings lies over the table (Unity's world,
+  // whose Z our root mirrors), bent by the surface and moving by seconds / 5 x `_ReflectionRotation`; `_SpecTex` says where
+  // the metal shines. The normal keeps its node's scale. A slot the material leaves empty is white: the light is even there.
+  // The simple tier has no shine.
+  'Custom/Card/UnlitTextureReflection': ({ T, f, u, vert }, def) => {
+    u.map2 = { value: T('_SpecTex') };
+    u.map3 = { value: T('_ReflTex') };
+    u.reflI = { value: f('_ReflectionIntensity', 1) };
+    u.reflV = { value: f('_ReflectionRotation', 1) / 5 };
+    const { _SpecTex: spec, _ReflTex: around } = def.tex;
+    return {
+      family: 'opaque', cull: true, uniforms: u,
+      vert: vert.replace(MAIN, `varying vec3 vBent; ${MAIN} vBent = mat3(modelMatrix) * normal;`),
+      frag: `uniform sampler2D map; uniform sampler2D map2; uniform sampler2D map3; uniform float reflI; uniform float reflV; varying vec3 vBent;
+        void main(){ vec3 c = texture2D(map, vUv).rgb;
+          if (uSimple < 0.5) { vec2 at = 0.14 * (vec2(vW.x, -vW.z) - 0.3 * vUv.x * vec2(vBent.x, -vBent.z)) + time * reflV;
+            c = clamp(c + 0.5 * reflI${spec ? ' * texture2D(map2, vUv).rgb' : ''}${around ? ' * texture2D(map3, at).rgb' : ''}, 0.0, 1.0); }
+          gl_FragColor = vec4(fx(c * lightBlendL()), uFade); }`,
+    };
+  },
+
+  // The frame and the back of a golden hero power: the same surroundings over the table, moving half as fast for the same
+  // `_ReflectionRotation`, bent by the second UV set, in a colour of their own and lit with the picture. No texture's scale is read.
+  'Hero/Diffuse/DiffuseReflection': ({ T, col, f, u, vert }, def) => {
+    u.st0 = { value: new THREE.Vector4(1, 1, 0, 0) };
+    u.map2 = { value: T('_SpecTex') };
+    u.map3 = { value: T('_ReflTex') };
+    u.reflI = { value: f('_ReflectionIntensity', 1) };
+    u.reflC = { value: col('_ReflectionColor', [0.8, 0.8, 0.8, 1]) };
+    u.reflV = { value: f('_ReflectionRotation', 1) / 10 };
+    u.lightBlend = { value: f('_LightingBlend', 1) };
+    const { _SpecTex: spec, _ReflTex: around } = def.tex;
+    return {
+      family: 'opaque', cull: true, uniforms: u,
+      vert: vert.replace(MAIN, `varying float vBend; ${MAIN} vBend = uv1x.x;`),
+      frag: `uniform sampler2D map; uniform sampler2D map2; uniform sampler2D map3; uniform vec4 tint; uniform float reflI; uniform vec4 reflC; uniform float reflV; varying float vBend;
+        void main(){ vec3 c = texture2D(map, vUv).rgb; vec3 shine = vec3(0.0);
+          if (uSimple < 0.5) { vec2 at = 0.14 * (vec2(vW.x, -vW.z) - 0.3 * vBend * vec2(vN.x, -vN.z)) + time * reflV;
+            shine = reflI * reflC.rgb${spec ? ' * texture2D(map2, vUv).rgb' : ''}${around ? ' * texture2D(map3, at).rgb' : ''}; }
+          gl_FragColor = vec4(fx(clamp(mix(c, (c + shine) * tint.rgb * lit(vN), lightBlend), 0.0, 1.0)), uFade); }`,
+    };
+  },
+
   // The weapon's and the location's gems: the colour once lit and once by itself. `pointL`: an effect's own light.
   'Hero/Self-Illumin_Diffuse': ({ u }) => {
     u.pointL = { value: new THREE.Vector3(0, 0, 0) };
@@ -210,6 +253,36 @@ const PROGRAMS: Readonly<Record<string, Program>> = {
       frag: `uniform sampler2D map; uniform sampler2D map2; uniform vec4 tint; uniform float burn; uniform float rise;
         void main(){ vec3 c = texture2D(map, vUv).rgb * tint.rgb * (lightCol + 1.0);
           gl_FragColor = vec4(clamp(c, 0.0, 1.0), texture2D(map2, vUv1 + vec2(burn, time * rise)).r * uFade); }`,
+    };
+  },
+
+  // The glass of a dormant minion (the particles with it: `fx/materials.ts`): `_TintColor` counts twice, `_Intensity` on the
+  // colour alone, `_Alpha` on the alpha. `tint2` and `inten` hold what a clip sets (`rig.ts` `special`).
+  'Hero/Particle/Particles_Transparent': ({ col, f, u }) => {
+    const tint = col('_TintColor', HALF);
+    tint.w *= f('_Alpha', 1);
+    u.tint2 = { value: tint };
+    u.inten = { value: 2 * f('_Intensity', 1) };
+    return {
+      family: 'alpha', uniforms: u,
+      frag: `uniform sampler2D map; uniform vec4 tint2; uniform float inten;
+        void main(){ vec4 t = texture2D(map, vUv) * vCol * tint2; t.rgb *= inten * (vec3(1.0) + lightBlend * (ambient - vec3(1.0)));
+          gl_FragColor = vec4(fx(clamp(t.rgb, 0.0, 1.0)), clamp(2.0 * t.a, 0.0, 1.0) * uFade); }`,
+    };
+  },
+
+  // A Death Knight's runes where the game greys or tints them; the ones on a card stand in `Hero/Unlit_Transparent` (`runeSlots`).
+  // `_Contrast` flattens the grey to `_AvgLum`; `_Intensity` counts on the alpha too.
+  'Hero/Unlit/Unlit_Transparent_Desaturate': ({ f, u }) => {
+    u.inten = { value: f('_Intensity', 1) };
+    // `_Desaturate`, `_Contrast`, `_AvgLum`.
+    u.grey = { value: new THREE.Vector3(f('_Desaturate', 1), f('_Contrast'), f('_AvgLum', 0.5)) };
+    return {
+      family: 'alpha', cull: true, uniforms: u, clip: { _Intensity: 'inten' },
+      frag: `uniform sampler2D map; uniform vec4 tint; uniform float inten; uniform vec3 grey;
+        void main(){ vec4 t = texture2D(map, vUv); vec4 k = vCol * tint * inten; k.rgb *= lightBlendL();
+          vec3 c = mix(t.rgb, vec3(dot(t.rgb, vec3(0.3, 0.59, 0.11))), grey.x);
+          gl_FragColor = vec4(fx(clamp(mix(c, vec3(grey.z), grey.y) * k.rgb, 0.0, 1.0)), clamp(t.a * k.a, 0.0, 1.0) * uFade); }`,
     };
   },
 

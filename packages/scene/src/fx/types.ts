@@ -260,6 +260,9 @@ export interface MaterialData {
   readonly zWrite: boolean | null;
   readonly zTest: number | null;
   readonly vertexColor: boolean;
+  /** The pool material's `_Alpha` and `_LightingBlend` of a `Particles_Transparent` (`fx/materials.ts` `withPool`); 1 and 0 left out. */
+  readonly alpha?: number;
+  readonly lit?: number;
   /** Its pool material, for a system drawn with `FX/CommonFX` as the client does (a finisher's; `render/commonfx.ts`). */
   readonly common?: CommonDef;
 }
