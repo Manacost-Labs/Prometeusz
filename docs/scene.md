@@ -722,6 +722,7 @@ formula only when the pack has one (`hasFormula`); an older pack keeps the look 
 | `Hero/Particle/Particle Additive Rotate UV` | the rings of silence: `_RotSpeed` / 20 radians a second, `_InitRot` in degrees |
 | `Custom/FX/FX_XPBar`, `Custom/BaconLeaderboardArmor` | a leaderboard tile's health and armor, both up to `_Percent`: the noises run over the glass left of it, the armor ends there in a round cap |
 | `Custom/FX/FX_SneakySmoke` | the smoke of the Fatigue card, through its window (below) |
+| `Hero/Particle/Particles_Transparent` | the glass of a dormant minion and the smoke, dust and debris of the particles (`fx/materials.ts`): `_TintColor` x 2, `_Intensity` on the colour alone, `_Alpha` on the alpha, the ambient light by `_LightingBlend` (`withPool` brings both from the pool material: a summon's and an attack's dust `GenFX_DustA`, the beer, the skull of a deathrattle). In an older pack `_Intensity` counts on both and nothing is lit |
 | `Custom/Card/UnlitTextureReflection` | the golden frames of the hand and the table (minion, weapon, location), the golden dragon, the coin: the reflection moves by seconds / 5 x `_ReflectionRotation` (an older pack: a twentieth of that), an empty `_SpecTex` or `_ReflTex` is white; back faces culled |
 
 **Back faces.** A pass of `shaders.json` says `cull`. Ours are drawn from both sides but for the shadows of `Hero/Multiply/Multiply` and

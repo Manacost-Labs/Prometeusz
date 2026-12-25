@@ -6,8 +6,9 @@ import { emitterMesh, shapeSample, spawnTimes, prepareSystem, STEP } from '../sr
 import { fxEvents, impactOf, neededEffects, playingAt, SceneFx, type FxAt, type FxEvent, type FxSteps } from '../src/fx/index.ts';
 import { readParticles, type CurveData, type EffectData, type MaterialData, type SystemData } from '../src/fx/types.ts';
 import { EffectDef, EffectInstance, LOD_INSTANCES, PARTICLE_BUDGET, ParticleWorld } from '../src/fx/world.ts';
-import { blendOf, mulOf, particleMaterial } from '../src/fx/materials.ts';
+import { blendOf, mulOf, particleMaterial, withPool } from '../src/fx/materials.ts';
 import { readFormulas } from '../src/render/formulas.ts';
+import { shared } from '../src/render/materials.ts';
 import { LAST_MS, Playback } from '../src/playback.ts';
 import { boardTurnAt } from '../src/choreo.ts';
 import * as THREE from 'three';
@@ -776,6 +777,28 @@ describe('blending of the client’s particle shaders (37.2)', () => {
     const rule = frag.slice(frag.indexOf('if (uBlend == 8)'), frag.indexOf('if (uBlend == 9)'));
     expect(rule).toContain('mix(SMOKE_FOLD, SMOKE_BILLOW, light)');
     expect(rule).toContain('1.0 - exp(-');
+  });
+
+  it('Particles_Transparent by its formula: _Intensity on the colour, _Alpha on the alpha, the table\'s ambient light', () => {
+    const skull = mat('Hero/Particle/Particles_Transparent', 'SrcAlpha', 'OneMinusSrcAlpha', { id: 'skull', colorProp: '_TintColor', mulFrom: 'intensity', mul: 1.5, tint: [0.5, 0.5, 0.5, 0.4] });
+    const pool = new Map([['skull', { floats: { _Alpha: 0.75, _LightingBlend: 0.8, _Intensity: 1.5 } }], ['other', { floats: { _Alpha: 0.1 } }]]);
+    const other = mat('Hero/Particle/Particle Additive', 'SrcAlpha', 'One', { id: 'other' });
+    const plain = { ...skull, id: 'plain' };
+    const [lit, same, none] = withPool({ ...effect([]), materials: [skull, other, plain] }, pool).materials;
+    expect(lit).toMatchObject({ alpha: 0.75, lit: 0.8 });
+    expect([same, none]).toEqual([other, plain]);
+    const drawn = (m: MaterialData | undefined): unknown[] => {
+      const { uTint, uMul, uLit, ambient } = particleMaterial(m ?? null, null, { mode: 0, align: 0, maxSize: 0 }).uniforms;
+      expect(ambient).toBe(shared.ambient);
+      return [(uTint?.value as THREE.Vector4).toArray(), uMul?.value, uLit?.value];
+    };
+    // An older pack: the intensity on both, no light.
+    expect(drawn(lit)).toEqual([[0.5, 0.5, 0.5, 0.4], 3, 0]);
+    readFormulas({ shaders: { [skull.shader]: { formula: {} } } });
+    expect(drawn(lit)).toEqual([[0.75, 0.75, 0.75, expect.closeTo(0.3)], 2, 0.8]);
+    expect(drawn(none)).toEqual([[0.75, 0.75, 0.75, 0.4], 2, 0]);
+    expect(drawn(other)[2]).toBe(0);
+    readFormulas(null);
   });
 
   it('a legacy _TintColor of Particles_Transparent counts twice (the purchase’s coins, QA K3b Q4)', () => {

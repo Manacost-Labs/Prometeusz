@@ -234,6 +234,21 @@ const PROGRAMS: Readonly<Record<string, Program>> = {
     };
   },
 
+  // The glass of a dormant minion (the particles with it: `fx/materials.ts`): `_TintColor` counts twice, `_Intensity` on the
+  // colour alone, `_Alpha` on the alpha. `tint2` and `inten` hold what a clip sets (`rig.ts` `special`).
+  'Hero/Particle/Particles_Transparent': ({ col, f, u }) => {
+    const tint = col('_TintColor', HALF);
+    tint.w *= f('_Alpha', 1);
+    u.tint2 = { value: tint };
+    u.inten = { value: 2 * f('_Intensity', 1) };
+    return {
+      family: 'alpha', uniforms: u,
+      frag: `uniform sampler2D map; uniform vec4 tint2; uniform float inten;
+        void main(){ vec4 t = texture2D(map, vUv) * vCol * tint2; t.rgb *= inten * (vec3(1.0) + lightBlend * (ambient - vec3(1.0)));
+          gl_FragColor = vec4(fx(clamp(t.rgb, 0.0, 1.0)), clamp(2.0 * t.a, 0.0, 1.0) * uFade); }`,
+    };
+  },
+
   // The texture gives only its brightness, as the alpha; `_Intensity` multiplies the alpha too.
   'Hero/Particle/Particles_Transparent_ColorAsAlpha': ({ col, f, u }) => {
     u.tint2 = { value: col('_TintColor', HALF) };

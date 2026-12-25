@@ -14,6 +14,7 @@ import { fxEvents, fxTimes, impactOf, playingAt, type FxAt, type FxEvent, type F
 import { withStars, type PoolMaterial } from './stars.ts';
 import { readParticles, type ParticlesDoc, type PoolMesh, type PoolTexture } from './types.ts';
 import { EffectDef, EffectInstance, ParticleWorld, type FxAssets, type MotionOf, type Playing } from './world.ts';
+import { withPool } from './materials.ts';
 import { NodeRig, withClipIds, type NodeEffectData, type NodeOp } from './nodes.ts';
 import { EffectMeshes, type MeshAssets, type PoolMatDef } from './meshes.ts';
 import type { StandingFx, TableMoment } from './standing.ts';
@@ -474,7 +475,7 @@ export async function loadFx(
   const defs = new Map<string, EffectDef>();
   const materials = new Map(pools.materials.map((m) => [m.id, m] as const));
   for (const k of keys) {
-    const data = withStars(doc.effects[k] as ParticlesDoc['effects'][string], materials);
+    const data = withPool(withStars(doc.effects[k] as ParticlesDoc['effects'][string], materials), materials);
     const def = new EffectDef(k, data, (id) => loaded.get(id)?.emitter ?? null, battlegrounds);
     defs.set(k, def);
     if (k in added) def.order = drawOrder(data, materials).systems;

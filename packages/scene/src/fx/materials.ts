@@ -6,8 +6,9 @@ import * as THREE from 'three';
 import { CAMERA, rotate } from '../layout.ts';
 import { COMMON_FRAG, COMMON_TIME, COMMON_VERT, commonUniforms, type CommonDef } from '../render/commonfx.ts';
 import { hasFormula } from '../render/formulas.ts';
+import { shared } from '../render/materials.ts';
 import { num } from './curves.ts';
-import type { MaterialData } from './types.ts';
+import type { EffectData, MaterialData } from './types.ts';
 
 const VERT = /* glsl */ `
 attribute vec4 iPos;   // x, y, z (Unity world), rotation about the view or vertical axis (rad)
@@ -109,6 +110,8 @@ uniform vec4 uTint;
 uniform float uMul;
 uniform float uVC;
 uniform vec3 uLight;
+uniform float uLit;      // how much of the table's ambient light the colour takes
+uniform vec3 ambient;
 uniform int uBlend;    // 0 as the blend state says, 2 multiply (towards white by alpha), 5 opaque, 6 premultiplied, 7 add-multiply, 8 sneaky smoke, 9 colour as alpha
 varying vec2 vUv;
 varying vec4 vColor;
@@ -116,7 +119,7 @@ void main() {
   vec4 t = uHasTex > 0.5 ? texture2D(uTex, vUv) : vec4(1.0);
   vec4 vc = mix(vec4(1.0), vColor, uVC);
   vec4 c = uMul * vc * uTint * t;
-  c.rgb *= uLight;
+  c.rgb *= uLight * (vec3(1.0) + uLit * (ambient - vec3(1.0)));
   if (uBlend == 2) { gl_FragColor = vec4(mix(vec3(1.0), c.rgb, clamp(c.a, 0.0, 1.0)), 1.0); return; }
   if (uBlend == 5) { if (t.a < 0.3) discard; c.a = 1.0; }
   if (uBlend == 6) c.rgb *= c.a;
@@ -164,6 +167,19 @@ const AXES = {
 
 /** `Particles_Transparent_ColorAsAlpha`: the texture's light is the alpha (its formula; `_AlphaIntensity` is 1 in every material of the particles). */
 const COLOR_AS_ALPHA = /ColorAsAlpha/;
+
+/** The program of the smoke, the dust and the debris. */
+const TRANSPARENT = 'Hero/Particle/Particles_Transparent';
+
+/** The effect with what its `Particles_Transparent` take of their pool materials: particles.json has neither `_Alpha` nor `_LightingBlend`. */
+export function withPool<T extends EffectData>(e: T, pool: ReadonlyMap<string, { readonly floats: Readonly<Record<string, number>> }>): T {
+  const materials = e.materials.map((m) => {
+    const f = m?.shader === TRANSPARENT ? pool.get(m.id)?.floats : undefined;
+    const { _Alpha: alpha = 1, _LightingBlend: lit = 0 } = f ?? {};
+    return m && (alpha !== 1 || lit !== 0) ? { ...m, alpha, lit } : m;
+  });
+  return { ...e, materials };
+}
 
 /** Blend state of a material: three's factors and the fragment rule. */
 export function blendOf(mat: MaterialData | null): { src: THREE.BlendingSrcFactor; dst: THREE.BlendingDstFactor; rule: number; opaque: boolean } {
@@ -239,17 +255,22 @@ export function particleMaterial(mat: MaterialData | null, tex: THREE.Texture | 
   const st = mat?.texST ?? [1, 1, 0, 0];
   const b = blendOf(mat);
   // The formula of the colour as alpha counts the colour twice, its alpha once.
-  const k = b.rule === 9 && hasFormula(mat?.shader ?? '') ? 2 : 1;
+  const formula = hasFormula(mat?.shader ?? '');
+  // By its formula the `_Intensity` of `Particles_Transparent` is on the colour alone and `_Alpha` on the alpha; the 2 on both.
+  const own = formula && mat?.shader === TRANSPARENT;
+  const k = own ? mulOf(mat) / 2 : b.rule === 9 && formula ? 2 : 1;
   const m = new THREE.ShaderMaterial({
     vertexShader: `${PLAIN}${VERT}\nvoid main() { place(); }`,
     fragmentShader: FRAG,
     uniforms: {
       uTex: { value: tex },
       uHasTex: { value: tex ? 1 : 0 },
-      uTint: { value: new THREE.Vector4(num(tint[0], 1) * k, num(tint[1], 1) * k, num(tint[2], 1) * k, num(tint[3], 1)) },
-      uMul: { value: mulOf(mat) },
+      uTint: { value: new THREE.Vector4(num(tint[0], 1) * k, num(tint[1], 1) * k, num(tint[2], 1) * k, num(tint[3], 1) * (own ? mat.alpha ?? 1 : 1)) },
+      uMul: { value: own ? 2 : mulOf(mat) },
       uVC: { value: mat?.vertexColor === false ? 0 : 1 },
       uLight: { value: lightOf(mat?.shader ?? '') },
+      uLit: { value: own ? mat.lit ?? 0 : 0 },
+      ambient: shared.ambient,
       uBlend: { value: b.rule },
       uTexST: { value: new THREE.Vector4(st[0] ?? 1, st[1] ?? 1, st[2] ?? 0, st[3] ?? 0) },
       ...lookUniforms(look),

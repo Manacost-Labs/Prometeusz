@@ -12,10 +12,10 @@ const TURN = 'Hero/AddMultiply/AddMultiplyFXRotation';
 const INNER = 'Hero/Additive/AdditiveFresnelScrollInverse';
 const MIST = 'Hero/Unlit/Unlit_Transparent2uvScrollMaskScroll', COMET = 'Obsolete/Pegasus/DiffuseMaskUVPanUnlit_LowPrecision', RING = 'Hero/Particle/Particle Additive Rotate UV';
 const BAR = 'Custom/FX/FX_XPBar', ARMOR = 'Custom/BaconLeaderboardArmor', GEM = 'Hero/Diffuse/DiffuseAlphaMaskScroller';
-const METAL = 'Custom/Card/UnlitTextureReflection';
+const METAL = 'Custom/Card/UnlitTextureReflection', GLASS = 'Hero/Particle/Particles_Transparent';
 const NEW = [
   'Custom/Card/Unlit_2Texture2uv', 'Hero/Unlit/Unlit_2Texture2uv', SELF, 'Hero/Additive/Additive', 'Hero/Additive/AdditiveFresnelScroll',
-  'Hero/Particle/Particles_Transparent_ColorAsAlpha', 'Hero/FX_Wind_Diffuse', 'FX/CommonFX', TURN, INNER, MIST, COMET, RING, BAR, ARMOR, GEM, METAL,
+  'Hero/Particle/Particles_Transparent_ColorAsAlpha', 'Hero/FX_Wind_Diffuse', 'FX/CommonFX', TURN, INNER, MIST, COMET, RING, BAR, ARMOR, GEM, METAL, GLASS,
 ];
 const doc = (names: readonly string[]): unknown => ({ shaders: Object.fromEntries(names.map((n) => [n, { formula: { vertex: [], fragment: [] } }])) });
 const slot = (url: string) => ({ url, scale: [1, 1] as const, offset: [0, 0] as const, clamp: [false, false] as const });
@@ -80,6 +80,20 @@ describe('the shaders\' formulas (scene/shaders.json)', () => {
     expect([m.transparent, m.depthWrite, m.side]).toEqual([false, true, THREE.FrontSide]);
     // An empty slot is white: a frame without both shines evenly.
     expect(make(def(METAL)).fragmentShader).toContain('c + 0.5 * reflI, 0.0, 1.0)');
+  });
+
+  it('the dormant glass: the intensity brightens the colour and does not thicken it', () => {
+    readFormulas(doc([GLASS]));
+    const m = make(def(GLASS, { floats: { _Intensity: 1.4, _Alpha: 0.5, _LightingBlend: 1 }, colors: { _TintColor: [0.5, 0.4, 0.3, 0.6], _Color: [9, 9, 9, 9] } }));
+    expect((value(m, 'tint2') as THREE.Vector4).toArray()).toEqual([0.5, 0.4, 0.3, 0.3]);
+    expect(value(m, 'inten')).toBeCloseTo(2.8);
+    expect(flat(m.fragmentShader)).toContain('t.rgb *= inten * (vec3(1.0) + lightBlend * (ambient - vec3(1.0)))');
+    expect(m.fragmentShader).toContain('clamp(2.0 * t.a, 0.0, 1.0) * uFade');
+    expect([m.blendSrc, m.blendDst, m.depthWrite, m.side]).toEqual([THREE.SrcAlphaFactor, THREE.OneMinusSrcAlphaFactor, false, THREE.DoubleSide]);
+    const mesh = new THREE.Mesh(new THREE.BufferGeometry(), m);
+    setFloat(mesh, '_Alpha', 0.25);
+    setFloat(mesh, '_Intensity', 0.7);
+    expect([(value(m, 'tint2') as THREE.Vector4).w, value(m, 'inten')]).toEqual([0.15, 1.4]);
   });
 
   it('the rope burns by the place of its mask: the clip and the code set it, not the clock', () => {
