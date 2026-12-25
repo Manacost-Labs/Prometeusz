@@ -836,3 +836,90 @@ fragment = [
 notes = [
     "Blend One, OneMinusSrcAlpha, both faces. Like Hero/AddMultiply/AddMultiply, by the second texture, without its saturate.",
 ]
+
+[shaders."Hero/Diffuse/DiffuseReflection"]
+used = "the frame and the back of a golden hero power (Card_HeroPower_Frame_Golden, Card_HeroPower_HeroClass_Golden)"
+keywords = ["_ADDITIONAL_LIGHTS"]
+programs = { vertex = "f48c3a8ae6839247eed702834ecbacccb65049a40cce333db12fe24406c32f8f", fragment = "034a54fe3f144ddc7b2fabb8bb7dbbfe8c1f4a9225711e8120a03a3c2c7fb58f" }
+vertex = [
+    "n = normal in the world, normalized",
+    "p = position in the world",
+    "uv = uv0",
+    "refl = 0.14 * (p.xz - 0.3 * uv1.x * n.xz) + seconds / 10 * _ReflectionRotation",
+]
+fragment = [
+    "base = tex(_MainTex, uv).rgb",
+    "shine = tex(_SpecTex, uv).rgb * tex(_ReflTex, refl).rgb * _ReflectionIntensity * _ReflectionColor.rgb",
+    "lit = light * saturate(dot(n, direction to the light)) + ambient",
+    "out.rgb = mix(base, (base + shine) * _Color.rgb * lit, _LightingBlend)",
+    "out.a = 1",
+]
+notes = [
+    "Opaque, back faces culled. No texture's _ST is read, uv1.x (0 on a mesh without it) bends the reflection.",
+    "The reflection lies on the table, not on the frame: it moves over the frame when the actor moves, and by itself along both axes at once. The clock is Unity's _Time, as in Hero/FX_Wind_Diffuse.",
+    "The shine is lit with the picture and is not clamped before the light. With _LightingBlend 0 there is no shine at all.",
+    "The point lights of the scene add to lit; the replay has none. The variants with the main light's shadow were not read.",
+]
+
+[shaders."Custom/Card/UnlitTextureReflection"]
+used = "the golden frames: cards in the hand, a minion, a weapon and a location in play, the dragon of a golden legendary, the mulligan's coin"
+keywords = []
+programs = { vertex = "46838f868a0c94bda62f9fbcd677e9f461b39999290fc05cc128ab4df359d4c1", fragment = "b198d8a8476d2568c784af98afad503ac3deea850e5288c5c84ae12aa604bf37" }
+vertex = [
+    "n = normal * the node's world matrix (its scale stays in it, not normalized)",
+    "p = position in the world",
+    "uv = uv0 * _MainTex_ST.xy + _MainTex_ST.zw",
+    "refl = 0.14 * (p.xz - 0.3 * uv.x * n.xz) + seconds / 5 * _ReflectionRotation",
+    "k = 1 + _LightingBlend * (ambient + light - 1)",
+]
+fragment = [
+    "shine = tex(_SpecTex, uv).rgb * tex(_ReflTex, refl).rgb * _ReflectionIntensity",
+    "out.rgb = saturate(tex(_MainTex, uv).rgb + 0.5 * shine) * k",
+    "out.a = 1",
+]
+notes = [
+    "Opaque, back faces culled; out.a is the textures' own sum, which nothing blends by. The ShadowCaster pass is not drawn.",
+    "Not Hero/Diffuse/DiffuseReflection with other names: the shine is halved, added before the clamp, has no colour, and moves twice as fast for the same _ReflectionRotation; uv.x comes from uv0.",
+    "_ReflTex_ST and _SpecTex_ST are not read (the locations' materials have a scale of 8.06 there). The clock is Unity's _Time, not _ShaderTime, though the shader has a property of that name.",
+    "An empty _SpecTex or _ReflTex is white: GenFX_Card_InPlay_AllyFrameGold has neither, so its shine is a flat 0.5 * _ReflectionIntensity = 0.1; GenFX_Unique_Ally_Dragon__Gold has no _ReflTex, so its shine does not move.",
+]
+
+[shaders."Hero/Particle/Particles_Transparent"]
+used = "the smoke, dust, motes and debris of the effects, the glass of a dormant minion"
+keywords = []
+programs = { vertex = "e9db917e4295b5e3a39316cdc1a83da6eb985c9e498ce2dcaeecf41d46bdee87", fragment = "bdf8494fce61c9a36ec6e494e7e70b69ccbca17e413cf62ae45a371f004a04f8" }
+vertex = [
+    "uv = uv0 * _MainTex_ST.xy + _MainTex_ST.zw",
+    "k = 2 * vc * _TintColor",
+    "k.rgb *= 1 + _LightingBlend * (ambient - 1)",
+]
+fragment = [
+    "out.rgb = tex(_MainTex, uv).rgb * k.rgb * _Intensity",
+    "out.a = tex(_MainTex, uv).a * k.a * _Alpha",
+]
+notes = [
+    "The blend is the material's: _RgbSrcBlend, _RgbDstBlend (5, 10: SrcAlpha, OneMinusSrcAlpha), the same for the alpha. No depth written, both faces.",
+    "The 2 is on the alpha too: _TintColor.a of 1 doubles the texture's alpha before the frame clamps it, 0.5 is the texture as it is.",
+    "_LightingBlend takes the ambient alone, not the main light. _Color is not read, nor are the _Glow values: the second pass (the glow) is not drawn.",
+]
+
+[shaders."Hero/Unlit/Unlit_Transparent_Desaturate"]
+used = "the runes of a Death Knight's card in the hand (Rune_*)"
+keywords = []
+programs = { vertex = "28ba66e994311760b77bfc9883170e3845a4ae6aff2f37c963d7b04aca1426c9", fragment = "b73c76cf5faa2d506609683ad9f869c59370c730170da5519d458a1e083d02b3" }
+vertex = [
+    "uv = uv0 * _MainTex_ST.xy + _MainTex_ST.zw",
+    "k = vc * _Color * _Intensity",
+    "k.rgb *= 1 + _LightingBlend * (ambient + light - 1)",
+]
+fragment = [
+    "t = tex(_MainTex, uv)",
+    "grey = dot(t.rgb, (0.3, 0.59, 0.11))",
+    "c = mix(t.rgb, grey, _Desaturate)",
+    "out.rgb = mix(c, _AvgLum, _Contrast) * k.rgb",
+    "out.a = t.a * k.a",
+]
+notes = [
+    "Blend SrcAlpha, OneMinusSrcAlpha, no depth written, back faces culled.",
+    "_Contrast takes the contrast away: 0 is the picture, 1 a flat _AvgLum. _Intensity counts on the alpha as well.",
+]
