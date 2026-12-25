@@ -182,6 +182,11 @@ export const FX_WAIT_MS = 1000;
 
 /** Steps whose card textures are asked for ahead of the one shown (AC14). */
 export const PRELOAD_STEPS = 3;
+/**
+ * Steps ahead whose card renders are asked for: they come from a host far away, one request each, and three short steps
+ * (2-3 s) were less than a slow answer takes, so a drawn card stood in the hand as an empty slot.
+ */
+export const PRELOAD_RENDER_STEPS = 12;
 /** The texture group of the particle effects (`textureGroup`): loaded after the first step, waited for by a played step. */
 const FX_GROUP = 'fx';
 /** A step waits this long at most (ms) for its tables', screens' and particles' textures, as the first step does. */
@@ -544,12 +549,14 @@ export function textureUrls(state: SceneState, pack: TexturePack, goldenOf: (id:
   return [...out];
 }
 
-/** Textures of the steps after `i` (at most `PRELOAD_STEPS`), asked for while step `i` is shown (AC14). */
+/** Textures of the steps after `i` (at most `PRELOAD_STEPS`, card renders `PRELOAD_RENDER_STEPS`), asked for while step `i` is shown (AC14). */
 export function aheadUrls(steps: Pick<SceneSteps, 'count' | 'snapshot'>, i: number, pack: TexturePack, goldenOf: (id: string) => string, lang: Lang,
   look?: TextureLook): string[] {
   const out = new Set<string>();
-  for (let k = i + 1; k <= Math.min(i + PRELOAD_STEPS, steps.count - 1); k++) {
-    for (const url of textureUrls(steps.snapshot(k), pack, goldenOf, lang, look)) out.add(url);
+  for (let k = i + 1; k <= Math.min(i + PRELOAD_RENDER_STEPS, steps.count - 1); k++) {
+    for (const url of textureUrls(steps.snapshot(k), pack, goldenOf, lang, look)) {
+      if (k <= i + PRELOAD_STEPS || isRenderUrl(pack, url)) out.add(url);
+    }
   }
   return [...out];
 }
