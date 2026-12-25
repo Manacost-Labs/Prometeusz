@@ -1,7 +1,7 @@
 // The signature cards (docs/scene.md "Signature cards"): which frame a card has, what an unlisted one and an older pack
 // look like, how the text goes, and the numbers of the code against the pack's own files.
 import * as THREE from 'three';
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 import type { Obj } from '../src/model.ts';
 import { textureUrls } from '../src/scene.ts';
 import { blank } from '../src/snapshot.ts';
@@ -213,9 +213,15 @@ const list = packFile('signature.json') as { cards: Record<string, unknown> } | 
 
 describe.runIf(layout?.code?.signature && list)('the pack\'s own data', () => {
   const code = layout?.code?.signature;
-  const scene = packFile('scene.json') as SecScene;
-  const fsm = packFile('fsm.json') as FsmDoc;
-  const defs = sectionMaterials(scene, BASE);
+  // Read in a hook: the body of a skipped `describe` runs too, and without the pack there is nothing to read.
+  let scene: SecScene;
+  let fsm: FsmDoc;
+  let defs: ReturnType<typeof sectionMaterials>;
+  beforeAll(() => {
+    scene = packFile('scene.json') as SecScene;
+    fsm = packFile('fsm.json') as FsmDoc;
+    defs = sectionMaterials(scene, BASE);
+  });
   const recipes = signatureRecipes({ parts, anchors, hierarchy, spellPose, uberLabel });
   /** The meshes are not read; a hand frame's outline plane has the size of `Highlight_Card_Plane_Mesh`. */
   const geometry = (id: string): THREE.BufferGeometry => (id.startsWith('Highlight_Card_Plane_Mesh.')
