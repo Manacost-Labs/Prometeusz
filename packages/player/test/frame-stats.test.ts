@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { against, alwaysDrawing, isClear, median, readBuild } from '../goldens/frame-stats.ts';
 
@@ -29,8 +30,8 @@ describe('the frame cost', () => {
   });
 
   it('reads a build with a pack of its own or the common one', () => {
-    expect(readBuild('main=/a/b', '/pack')).toEqual({ label: 'main', root: '/a/b', pack: '/pack' });
-    expect(readBuild('new=/a/b@/other', '/pack')).toEqual({ label: 'new', root: '/a/b', pack: '/other' });
+    expect(readBuild('main=/a/b', '/pack')).toEqual({ label: 'main', root: resolve('/a/b'), pack: '/pack' });
+    expect(readBuild('new=/a/b@/other', '/pack')).toEqual({ label: 'new', root: resolve('/a/b'), pack: '/other' });
     expect(readBuild('/a/b', '/pack')).toBeNull();
   });
 });
