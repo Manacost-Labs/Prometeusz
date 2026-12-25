@@ -53,6 +53,10 @@ scripts, `goldens/page.ts` replaces `performance.now()` and `requestAnimationFra
 - frames still run while the clock stands, so a picture that arrives late is drawn at the same moment;
 - the scene plays without particles, finishers or pictures that take 0.6 to 2.5 s to load; here these waits are ten times
   as long, so that a busy machine does not change the picture;
+- each draw is finished on the GPU before the next one (`installSteadyDraws`): with the clock standing the scene sends the
+  same commands frame after frame, but the GPU joins the blends of neighbouring draws as it likes, and single pixels of
+  the particles moved by up to 4 of 255 between two frames (`bg-shield-break`, `bg-reborn`, `bg-tiles-come`,
+  `std-marks-aura` were the ones seen); draw by draw at most 1 is left, under the threshold;
 - the screenshot is taken when the network and the image workers are quiet and two in a row are the same bytes.
 
 Every scene gets a browser context and a clock of its own, so the two shot at a time do not touch each other: the bytes

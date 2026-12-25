@@ -1,6 +1,6 @@
 import type { Browser, BrowserContextOptions, Page } from '@playwright/test';
 import { cardStandIn } from './card-stand-in.ts';
-import { installGoldenPage } from './page.ts';
+import { installGoldenPage, installSteadyDraws } from './page.ts';
 import type { GoldenScene, Screen } from './scenes.ts';
 
 export interface Shot {
@@ -41,6 +41,7 @@ export async function shoot(browser: Browser, base: string, scene: GoldenScene, 
     const problems = watch(page, base);
     const network = watchNetwork(page);
     await page.addInitScript(installGoldenPage);
+    await page.addInitScript(installSteadyDraws);
     if (scene.quality) await page.addInitScript(q => { localStorage.setItem('hp-replay:quality', q); }, scene.quality);
     await page.route(url => url.origin !== base, route => route.request().url().startsWith('https://api.hs-manacost.ru/')
       ? route.fulfill({ json: {}, headers: { 'Access-Control-Allow-Origin': '*' } })

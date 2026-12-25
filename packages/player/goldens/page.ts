@@ -19,6 +19,24 @@ declare global {
   interface Window { hpGolden: GoldenPage }
 }
 
+/**
+ * Each draw finished on the GPU before the next (the goldens alone: a frame's cost is measured without it). The GPU joins
+ * the blends of neighbouring draws as it likes, and rounds the sum another way each time: the same commands, word for
+ * word, moved single pixels of the particles by up to 4 of 255 from one frame to the next at a standing clock. Draw by
+ * draw what is left moves by 1. Self-contained, as `installGoldenPage`.
+ */
+export function installSteadyDraws(): void {
+  const proto = WebGL2RenderingContext.prototype;
+  for (const name of ['drawElements', 'drawArrays', 'drawElementsInstanced', 'drawArraysInstanced'] as const) {
+    // eslint-disable-next-line @typescript-eslint/unbound-method -- called with the context it is called on
+    const draw: (this: WebGL2RenderingContext, ...args: never) => void = proto[name];
+    proto[name] = function (this: WebGL2RenderingContext, ...args: number[]) {
+      draw.apply(this, args as never);
+      this.finish();
+    };
+  }
+}
+
 /** Self-contained: Playwright sends its source to the page. */
 export function installGoldenPage(): void {
   const FRAME = 1000 / 60;
