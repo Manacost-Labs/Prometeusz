@@ -484,7 +484,7 @@ function longestWord(el: Element): { word: string; needs: number; has: number } 
   if (!pen) throw new Error('no canvas');
   const { fontWeight, fontSize, fontFamily } = getComputedStyle(el);
   pen.font = `${fontWeight} ${fontSize} ${fontFamily}`;
-  const words = (el.textContent ?? '').split(/\s+/).map(word => ({ word, needs: pen.measureText(`${word}…`).width }));
+  const words = el.textContent.split(/\s+/).map(word => ({ word, needs: pen.measureText(`${word}…`).width }));
   const longest = words.reduce((a, b) => b.needs > a.needs ? b : a);
   return { ...longest, has: el.getBoundingClientRect().width };
 }
