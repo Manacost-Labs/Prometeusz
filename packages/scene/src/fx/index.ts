@@ -23,7 +23,7 @@ import type { RopeMoment } from '../constructed/rope.ts';
 import { HELD, LEAD, leadOps, MESH_EFFECTS } from './recorded.ts';
 import { renderToTexture, surfaceColor, windowed } from './offscreen.ts';
 import { COIN_BIRTH_FX, COIN_CLIP, COIN_CLIPS, coinBirth, type CoinActor } from './coin-birth.ts';
-import { cnClip, cnEffect, CN_MESH_EFFECTS, cnRuns } from './constructed.ts';
+import { cnClip, CN_CLIPS, cnEffect, CN_MESH_EFFECTS, cnRuns } from './constructed.ts';
 import { HEAL_EFFECTS, healEffect, healOf, healSize, labelHeal } from './heal.ts';
 import { isSecretBanner, labelSecret, type WordPicture } from './secret-words.ts';
 import type { Digits } from '../render/numbers.ts';
@@ -432,7 +432,7 @@ export async function loadFx(
   ]);
   clearTimeout(timer);
   const motions = new Map<string, MotionOf>();
-  const inline = new Map<string, Clip>();
+  const inline = new Map<string, Clip>(battlegrounds ? [] : CN_CLIPS);
   const added: Record<string, ParticlesDoc['effects'][string]> = {};
   for (const d of finishers?.docs ?? []) {
     const { effect, motion } = prepareFinisher(d);

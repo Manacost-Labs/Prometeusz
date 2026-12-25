@@ -12,6 +12,8 @@ export const CN_MESH_EFFECTS: ReadonlySet<string> = new Set([
   'std.mana.spawn',
   // A weapon equipped: the glow it comes out of.
   'std.weapon.summon', 'std.weapon.summon.opponent',
+  // A weapon destroyed: its pieces.
+  'std.weapon.death',
   // A card played: the lines over ours, the red glow of the opponent's back.
   'std.hand.out', 'std.hand.out.weapon', 'std.hand.out.location', 'std.hand.out.hero',
   'std.hidden.out', 'std.hidden.out.weapon', 'std.hidden.out.hero',
@@ -87,11 +89,38 @@ function regularIce(data: EffectData): EffectData {
 }
 
 /**
+ * A weapon's pieces (`effect:std.weapon.death`): they show at 1.0 s where the prefab has them (the clip that would move
+ * them is a null reference in the client) and iTween takes them, evenly over a second, from their `_Color` to nothing.
+ */
+const PIECES = 'Card_Play_Weapon_Death/Card_InPlay_HeroWeapon_Destruction';
+const PIECES_AT = 1;
+export const PIECES_FADE = 'std.weapon.death.fade';
+const PIECE_NAMES = Array.from({ length: 12 }, (_, i) => `Weapon_InPlay_Debris${String(i + 1)}`);
+
+/** The clips the pack does not have, written after the FSM's own tweens. */
+export const CN_CLIPS: ReadonlyMap<string, Clip> = new Map([[PIECES_FADE, {
+  name: PIECES_FADE, length: 1,
+  curves: PIECE_NAMES.map((path) => ({
+    path, prop: 'float', attr: 'material._Color.a', keys: [{ t: 0, v: [1], in: [-1], out: [-1] }, { t: 1, v: [0], in: [-1], out: [-1] }],
+  })),
+}]]);
+
+/** The dragon's pieces of a legendary weapon move by an Animator's state the pack has no clip of: not drawn. */
+function pieces(data: EffectData): EffectData {
+  const d = data as NodeEffectData;
+  return {
+    ...data, variants: null, nodes: (d.nodes ?? []).filter((n) => n.path.startsWith(`${PIECES}/`)),
+    ops: [...(data.ops ?? []).filter((o) => o.op !== 'anim'), { t: PIECES_AT, op: 'anim', node: PIECES, clip: PIECES_FADE }],
+  } as EffectData;
+}
+
+/**
  * An effect of particles.json as a Constructed game plays it. `ManaCrystal`'s birth is code: its prefab has no FSM, so
  * the pack plays every system of it, the shatter of a crystal destroyed and the motes of one spent among them.
  */
 export function cnEffect(key: string, data: EffectData): EffectData {
   if (key === 'std.hero.frozen') return regularIce(data);
+  if (key === 'std.weapon.death') return pieces(data);
   if (!CN_MESH_EFFECTS.has(key)) return data;
   if (key !== 'std.mana.spawn') return { ...data, ops: lit(data) };
   const { '': ops = [], ...variants } = MANA_OPS;
