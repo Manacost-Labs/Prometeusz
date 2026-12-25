@@ -1003,6 +1003,9 @@ client's data:
   the file's keys upper-cased, once each, sorted ordinal (`ABERRATION,DEMON,ELEMENTAL,QUILBOAR,UNDEAD`), joined by
   commas, whatever order the file has (`minionTypesKey`). Drawn at the banner's `CaptionText`; no keys, a key that is
   not capitals and `_`, or a pack without the picture (37.2's has none; P2i): no line.
+- **After the pick.** What a choice gives (a new hero power, room in the hand, damage, a summon, Bob's row held back at a
+  turn's start) starts at the pick (`SCREEN_MS.discoverPick`; Constructed `CHOICE_PICK`), never while the cards still
+  come in: `test/choices.test.ts`.
 - **Discover, trinket, quest** (`Choice` step): the card renders in a row with the green line of a card to pick, the
   banner "Choose One" (`choice.banner`, at the board's bone `ChoiceBanner`) and Hide (`choice.hide`); at the pick what
   it gives (hand card, trinket) arrives; in the next step the others, the banner and Hide vanish within a frame and the
@@ -1561,3 +1564,9 @@ of the x4 combat at an unlimited frame rate; the same combat is then measured ag
 
 Licences of what the package uses: `packages/scene/THIRD-PARTY-NOTICES.md`. Coliseum, Joust, Firestone and HDT were
 not read; their code and sprites are not used.
+
+`node packages/scene/scripts/replay-audit.ts <folder>` (with `HP_ASSETS_DIR`) goes through every step of every `.hpr` of
+a folder without a browser: exceptions, numbers that are not finite, an animation that does not end on its still scene,
+two cards in one place, cards drawn without being in the frame or left out of it, health, attack and armor against the
+file's own tags, ids the pack does not know, steps that show nothing or take over 8 s. It prints a file's date, a step and
+card ids, never a player's name. 85 games take half a minute.

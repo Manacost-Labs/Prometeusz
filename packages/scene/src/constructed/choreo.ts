@@ -21,7 +21,7 @@ import { objectChanges } from './objects.ts';
 import { crowdedRow } from './rows.ts';
 import { STD_KEYS } from './standard.ts';
 import { animateSpellEffect } from './play-effects.ts';
-import { CN_MS } from './times.ts';
+import { CHOICE_PICK, CN_MS } from './times.ts';
 import { SIGIL_MS } from './sigil.ts';
 import { triggerPlan } from './triggers.ts';
 
@@ -224,7 +224,7 @@ export function choreographConstructed(prev: SceneState, step: CnStep, next: Sce
       for (const o of Object.values(next.objects)) {
         if (o.key in prev.objects || !(o.key.startsWith('choice:') || o.key.startsWith('screen:c'))) continue;
         enter(b, o.key, cleared, PART.choiceIn, 0.8, 'choice');
-        if (o.used) b.bump(o.key, 'flash', cleared + PART.choiceIn + 150, 400, 1, 'choice');
+        if (o.used) b.bump(o.key, 'flash', cleared + CHOICE_PICK, 400, 1, 'choice');
       }
       break;
     case 'TurnStart':
@@ -291,13 +291,14 @@ export function choreographConstructed(prev: SceneState, step: CnStep, next: Sce
   // Damage numbers, health and popped shields at the impact; a turn's start shows its triggers' as its cards come.
   const hit = hits(b, step);
   const shields = popped(b);
-  const stars = triggerPlan(step, prev, next, impact ?? (kind === 'TurnStart' ? CN_MS.turnStart / 2 : 0), landed, new Set([...hit.keys(), ...shields]));
+  const stars = triggerPlan(step, prev, next, impact ?? (kind === 'TurnStart' ? CN_MS.turnStart / 2 : kind === 'Choice' ? cleared + CHOICE_PICK : 0), landed, new Set([...hit.keys(), ...shields]));
+  /** The step's blow; in a choice the pick, which all it gives comes after. */
   const { at } = stars;
   if (impact !== null) impact = at;
   const own = Math.max(ownLength(step), impact !== null ? impact + tail : kind === 'TurnStart' ? tail : 0);
   const quiet = kind === 'Start' || kind === 'Mulligan';
   // The hero the Fatigue card hits takes its damage as the card goes.
-  const tired = fatigue(b, step, impact ?? 0, hit);
+  const tired = fatigue(b, step, impact ?? (kind === 'Choice' ? at : 0), hit);
   const hitAt = (key: string): number => tired.get(key) ?? stars.when.get(key) ?? at;
   if (!quiet) {
     for (const [key, value] of hit) if (!tired.has(key)) splat(b, key, hitAt(key) + (b.before(key)?.kind === 'hero' ? VIDEO.heroSplat : 0), value);
@@ -368,7 +369,7 @@ export function choreographConstructed(prev: SceneState, step: CnStep, next: Sce
   // Drawn cards, then neighbours closing up and moving to their places.
   const drawAt = Math.max(kind === 'TurnStart' ? 0 : at, stars.draw);
   const afterDraw = draws(b, drawAt, quiet);
-  const shiftAt = afterDeath > at ? afterDeath : summoned.length > 0 ? summonAt : kind === 'Play' || kind === 'Attack' ? at : 0;
+  const shiftAt = afterDeath > at ? afterDeath : summoned.length > 0 ? summonAt : kind === 'Play' || kind === 'Attack' || kind === 'Choice' ? at : 0;
   // A battlecry with a target: its side made room as the card landed (unless one of that side's cards dies of it). A hand
   // makes room for a new card as that one comes, not once the dead are gone.
   const comes = new Set(Object.values(next.objects).filter((o) => o.kind === 'hand' && !(o.key in prev.objects)).map((o) => o.side));

@@ -591,6 +591,14 @@ function choreoTavern(b: Builder, step: BgStep, kind: StepKind, t: Times, visibl
       t.enter = swap;
       break;
     }
+    case 'Choice':
+      // What the pick gives comes after it (the hand card and the trinket: `discoverIn`). A choice at a turn's start holds
+      // Bob's row back: he hands it out as he does at any start.
+      if (frame.choice?.kind === 'HERO') break;
+      t.shift = t.enter = SCREEN_MS.discoverPick;
+      for (const key of goneKeys(b, (o) => o.kind === 'heroPower')) b.leave(key, t.enter, 0, 0, 'leave');
+      fromBob(b, newKeys(b, ROW_KINDS, 'B'), t.enter);
+      break;
     default:
       break;
   }
