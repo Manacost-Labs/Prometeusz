@@ -5,7 +5,7 @@
 // numbers, health, popped shields) -> deaths -> summons and neighbours closing up -> grown numbers pulsing. Timings
 // are design values until a recording of the Constructed client (калибровать, handover-P4r). What the game lets run while
 // the player goes on (the lane `tail`) does not lengthen its step: the next step takes it over (`Timeline.carry`).
-import type { CnStep } from '@hearthpulse/hpr';
+import type { CnSide, CnStep } from '@hearthpulse/hpr';
 import { attack, Builder, keyOf, popped, settle, summons, type Timeline, type Track } from '../choreo.ts';
 import { NUM_PROPS, STEP_PROPS, type Obj, type SceneState } from '../model.ts';
 import { CLIENT, PART, VIDEO } from '../timings.ts';
@@ -164,6 +164,8 @@ export interface CnStepContext {
   carry?: readonly Track[] | undefined;
   /** Whether a card has a battlecry (the card data's `BATTLECRY`). */
   cries?: ((cardId: string) => boolean) | undefined;
+  /** The side whose hero attacks in the step right after this one. */
+  strikesNext?: CnSide | undefined;
 }
 
 export function choreographConstructed(prev: SceneState, step: CnStep, next: SceneState, ctx: CnStepContext = {}): Timeline {
@@ -445,7 +447,9 @@ export function choreographConstructed(prev: SceneState, step: CnStep, next: Sce
       const from = p === 'health' ? a.health + (healed.get(key) ?? 0) : a[p];
       if (from === z[p] || (b.has(key, p) && !(p === 'health' && healed.has(key)))) continue;
       const damage = hit.has(key) && (p === 'health' || p === 'healthTone' || p === 'armor');
-      b.add(key, p, damage ? hitAt(key) : unseen ? 0 : pulseAt, 0, from, z[p], 'step', damage ? 'impact' : 'stat');
+      // The weapon wears out with the blow, not once the dead are gone.
+      const worn = kind === 'Attack' && z.kind === 'weapon' && z.health < a.health && (p === 'health' || p === 'healthTone');
+      b.add(key, p, damage ? hitAt(key) : unseen ? 0 : worn ? at : pulseAt, 0, from, z[p], 'step', damage || worn ? 'impact' : 'stat');
       if ((p === 'attack' || p === 'health') && z[p] > Number(from) && (z.kind === 'minion' || z.kind === 'hero')) grew = true;
     }
     for (const p of NUM_PROPS) {
@@ -481,7 +485,10 @@ export function choreographConstructed(prev: SceneState, step: CnStep, next: Sce
   for (const p of ['board', 'phase', 'crater'] as const) if (prev[p] !== next[p]) b.add('', p, 0, 0, prev[p], next[p], 'step', 'board');
   for (const p of ['gold', 'maxGold'] as const) if (prev[p] !== next[p]) b.add('', p, quiet ? 0 : at, 0, prev[p], next[p], 'step', 'stat');
 
-  const least = Math.max(own, afterDraw, knocked, held);
+  // A hero strikes with a weapon that is there: the step before waits for it, not for its glow alone (`equip`).
+  const armed = b.tracks.filter((tr) => ctx.strikesNext && tr.prop === 'alpha' && !b.carried.has(tr) && b.after(tr.key)?.kind === 'weapon'
+    && b.after(tr.key)?.side === ctx.strikesNext).map((tr) => tr.start + tr.dur);
+  const least = Math.max(own, afterDraw, knocked, held, ...armed);
   objectChanges(b, step, strikesOf(step, next));
   const settled = settle(b, least);
   // The arrow, from the card on the table (as it lands) or the hero who played it.

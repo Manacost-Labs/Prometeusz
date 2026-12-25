@@ -148,8 +148,9 @@ export class ConstructedScenes {
   }
 
   private choreograph(i: number, step: CnStep, carry?: Timeline['carry']): Timeline {
+    const after = this.replay.steps[i + 1]?.frame;
     const tl = choreographConstructed(this.table(i - 1), step, this.table(i), {
-      healed: this.contexts[i]?.healed, carry, cries: this.cries,
+      healed: this.contexts[i]?.healed, carry, cries: this.cries, strikesNext: after?.kind === 'Attack' && after.actor?.type === 'HERO' ? after.actor.side : undefined,
     });
     const history = this.history;
     return history ? historyTimeline(tl, this.snapshot(i - 1), this.snapshot(i), history.layout, carry?.filter((t) => isHistory(t.key))) : tl;
