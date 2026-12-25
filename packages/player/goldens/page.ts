@@ -22,7 +22,7 @@ declare global {
 /**
  * Each draw finished on the GPU before the next (the goldens alone: a frame's cost is measured without it). The GPU joins
  * the blends of neighbouring draws as it likes, and rounds the sum another way each time: the same commands, word for
- * word, moved single pixels of the particles by up to 4 of 255 from one frame to the next at a standing clock. Draw by
+ * word, moved single pixels of the particles by up to 10 of 255 from one frame to the next at a standing clock. Draw by
  * draw what is left moves by 1. Self-contained, as `installGoldenPage`.
  */
 export function installSteadyDraws(): void {
