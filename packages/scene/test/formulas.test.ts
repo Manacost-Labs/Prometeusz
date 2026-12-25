@@ -12,10 +12,10 @@ const TURN = 'Hero/AddMultiply/AddMultiplyFXRotation';
 const INNER = 'Hero/Additive/AdditiveFresnelScrollInverse';
 const MIST = 'Hero/Unlit/Unlit_Transparent2uvScrollMaskScroll', COMET = 'Obsolete/Pegasus/DiffuseMaskUVPanUnlit_LowPrecision', RING = 'Hero/Particle/Particle Additive Rotate UV';
 const BAR = 'Custom/FX/FX_XPBar', ARMOR = 'Custom/BaconLeaderboardArmor', GEM = 'Hero/Diffuse/DiffuseAlphaMaskScroller';
-const METAL = 'Custom/Card/UnlitTextureReflection', GLASS = 'Hero/Particle/Particles_Transparent', POWER = 'Hero/Diffuse/DiffuseReflection';
+const METAL = 'Custom/Card/UnlitTextureReflection', GLASS = 'Hero/Particle/Particles_Transparent', POWER = 'Hero/Diffuse/DiffuseReflection', RUNE = 'Hero/Unlit/Unlit_Transparent_Desaturate';
 const NEW = [
   'Custom/Card/Unlit_2Texture2uv', 'Hero/Unlit/Unlit_2Texture2uv', SELF, 'Hero/Additive/Additive', 'Hero/Additive/AdditiveFresnelScroll',
-  'Hero/Particle/Particles_Transparent_ColorAsAlpha', 'Hero/FX_Wind_Diffuse', 'FX/CommonFX', TURN, INNER, MIST, COMET, RING, BAR, ARMOR, GEM, METAL, GLASS, POWER,
+  'Hero/Particle/Particles_Transparent_ColorAsAlpha', 'Hero/FX_Wind_Diffuse', 'FX/CommonFX', TURN, INNER, MIST, COMET, RING, BAR, ARMOR, GEM, METAL, GLASS, POWER, RUNE,
 ];
 const doc = (names: readonly string[]): unknown => ({ shaders: Object.fromEntries(names.map((n) => [n, { formula: { vertex: [], fragment: [] } }])) });
 const slot = (url: string) => ({ url, scale: [1, 1] as const, offset: [0, 0] as const, clamp: [false, false] as const });
@@ -98,6 +98,17 @@ describe('the shaders\' formulas (scene/shaders.json)', () => {
     expect(m.fragmentShader).toContain('shine = reflI * reflC.rgb * texture2D(map2, vUv).rgb * texture2D(map3, at).rgb');
     expect(m.fragmentShader).toContain('mix(c, (c + shine) * tint.rgb * lit(vN), lightBlend)');
     expect([m.transparent, m.depthWrite, m.side]).toEqual([false, true, THREE.FrontSide]);
+  });
+
+  it('a greyed rune: its colour is what the material tints it with', () => {
+    readFormulas(doc([RUNE]));
+    const m = make(def(RUNE, { floats: { _Desaturate: 0.9, _Contrast: 0.2 }, colors: { _Color: [1, 0.2, 0.2, 0.8] } }));
+    expect((value(m, 'grey') as THREE.Vector3).toArray()).toEqual([0.9, 0.2, 0.5]);
+    expect([value(m, 'inten'), (value(m, 'tint') as THREE.Vector4).w]).toEqual([1, 0.8]);
+    expect(m.fragmentShader).toContain('mix(c, vec3(grey.z), grey.y) * k.rgb');
+    expect([m.blendSrc, m.blendDst, m.depthWrite, m.side]).toEqual([THREE.SrcAlphaFactor, THREE.OneMinusSrcAlphaFactor, false, THREE.FrontSide]);
+    // Grey unless the material says otherwise.
+    expect((value(make(def(RUNE)), 'grey') as THREE.Vector3).toArray()).toEqual([1, 0, 0.5]);
   });
 
   it('the dormant glass: the intensity brightens the colour and does not thicken it', () => {

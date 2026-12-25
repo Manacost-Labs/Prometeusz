@@ -271,6 +271,21 @@ const PROGRAMS: Readonly<Record<string, Program>> = {
     };
   },
 
+  // A Death Knight's runes where the game greys or tints them; the ones on a card stand in `Hero/Unlit_Transparent` (`runeSlots`).
+  // `_Contrast` flattens the grey to `_AvgLum`; `_Intensity` counts on the alpha too.
+  'Hero/Unlit/Unlit_Transparent_Desaturate': ({ f, u }) => {
+    u.inten = { value: f('_Intensity', 1) };
+    // `_Desaturate`, `_Contrast`, `_AvgLum`.
+    u.grey = { value: new THREE.Vector3(f('_Desaturate', 1), f('_Contrast'), f('_AvgLum', 0.5)) };
+    return {
+      family: 'alpha', cull: true, uniforms: u, clip: { _Intensity: 'inten' },
+      frag: `uniform sampler2D map; uniform vec4 tint; uniform float inten; uniform vec3 grey;
+        void main(){ vec4 t = texture2D(map, vUv); vec4 k = vCol * tint * inten; k.rgb *= lightBlendL();
+          vec3 c = mix(t.rgb, vec3(dot(t.rgb, vec3(0.3, 0.59, 0.11))), grey.x);
+          gl_FragColor = vec4(fx(clamp(mix(c, vec3(grey.z), grey.y) * k.rgb, 0.0, 1.0)), clamp(t.a * k.a, 0.0, 1.0) * uFade); }`,
+    };
+  },
+
   // The texture gives only its brightness, as the alpha; `_Intensity` multiplies the alpha too.
   'Hero/Particle/Particles_Transparent_ColorAsAlpha': ({ col, f, u }) => {
     u.tint2 = { value: col('_TintColor', HALF) };
