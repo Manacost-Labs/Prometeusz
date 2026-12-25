@@ -74,6 +74,8 @@ export const SCENES: readonly GoldenScene[] = [
   // as the next tavern opens. The tiles after the hero choice are there without a light.
   { name: 'bg-tier-badge-swings', replay: 'battlegrounds', step: 5, kind: 'Upgrade', t: 430, screen: 'wide' },
   { name: 'bg-tiles-come', replay: 'battlegrounds', step: 1, kind: 'TurnStart', t: 1800, screen: 'wide' },
+  // The turn's new coin: its comets and shards come together, the flash it falls out of.
+  { name: 'bg-coin-birth', replay: 'battlegrounds-steps', step: 13, kind: 'TurnStart', t: 1000, screen: 'wide' },
   { name: 'bg-hero-power-back', replay: 'battlegrounds-changes', step: 7, kind: 'TurnStart', t: 110, screen: 'wide' },
   // Avenge's bolt and Rally's badge, ours and Bob's; one of Rally with venom has the venom's.
   { name: 'bg-marks', replay: 'battlegrounds-marks', step: 1, kind: 'TurnStart', screen: 'laptop' },
@@ -129,6 +131,9 @@ export const SCENES: readonly GoldenScene[] = [
   { name: 'std-minion-death', replay: 'standard-events', step: 19, kind: 'Attack', t: 1590, screen: 'laptop' },
   { name: 'std-location-death', replay: 'standard-events', step: 18, kind: 'Use', t: 1250, screen: 'laptop' },
   { name: 'std-weapon-breaks', replay: 'standard-events', step: 10, kind: 'Attack', t: 1300, screen: 'laptop' },
+  // Their minion and hero stand in their mist a step later; the ice breaks into shards.
+  { name: 'std-ice-stands', replay: 'standard-ice', step: 4, kind: 'TurnStart', screen: 'laptop' },
+  { name: 'std-ice-breaks', replay: 'standard-ice', step: 5, kind: 'HeroPower', t: 500, screen: 'laptop' },
   { name: 'std-power-swap', replay: 'standard-events', step: 23, kind: 'Play', t: 1000, screen: 'laptop' },
   { name: 'std-heroes-fall', replay: 'standard-events', step: 0, kind: 'Start', t: 200, screen: 'laptop' },
   // The table's own objects half-way through a change and as they rest.
