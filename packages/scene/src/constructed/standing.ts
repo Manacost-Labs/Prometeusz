@@ -1,5 +1,5 @@
-// What stands on the standard table in particles for as long as the game lasts, or a hero or a minion has spell damage or an aura
-// (`fx/standing.ts` plays it).
+// What stands on the standard table in particles for as long as the game lasts, or a hero or a minion has spell damage, an aura
+// or is frozen (`fx/standing.ts` plays it).
 import type { CnCard, CnFrame, CnReplay, CnSide } from '@hearthpulse/hpr';
 import type { Standing } from '../fx/standing.ts';
 import { AURA, auraStanding, onMinion, stints } from '../minion-marks.ts';
@@ -35,8 +35,28 @@ export function minionSpellDamage(c: CnCard, std: StdLook): boolean {
 /** An aura by the card (AURA, 362), gone with a silence and in the glass, as the spell damage is. */
 const hasAura = (c: CnCard, std: StdLook): boolean => !c.silenced && !c.dormant && (std.card(c.cardId)?.mechanics?.includes('AURA') ?? false);
 
+/** When the change of `prop` of the object `key` comes in step `i`, ms into it. */
+export type ChangeAt = (i: number, key: string, prop: 'frozen') => number;
+
+/** The mist round a frozen character by its type: `FX_Mist_new` loops from the freeze (`Birth`) until the ice breaks (`Death`). */
+const MISTS = [['MINION', 'frozen'], ['HERO', 'std.hero.frozen']] as const;
+
+function frozenMist(replay: Pick<CnReplay, 'steps'>, at: ChangeAt): Standing[] {
+  return MISTS.flatMap(([type, effect]) => stints(replay.steps, (c: CnCard) => c.frozen, type).map((s): Standing => {
+    const when = new Map<number, number>();
+    const late = (i: number): number => {
+      let ms = when.get(i);
+      if (ms === undefined) when.set(i, (ms = at(i, `c${String(s.id)}`, 'frozen')));
+      return ms;
+    };
+    const minion = onMinion(effect, 49, s);
+    // A hero's own size; a minion's as its other marks.
+    return type === 'MINION' ? { ...minion, late } : { effect, seed: minion.seed, hero: null, key: `c${String(s.id)}`, kind: 'hero', from: s.from, to: s.to, late };
+  }));
+}
+
 /** The effects that stand on the table of a replay, each from the step it comes in to the step it goes in. */
-export function standingFx(replay: Pick<CnReplay, 'steps'>, std: StdLook): Standing[] {
+export function standingFx(replay: Pick<CnReplay, 'steps'>, std: StdLook, at: ChangeAt = () => 0): Standing[] {
   const out: Standing[] = [{ effect: FIREFLIES, seed: 114, hero: null, from: 0, to: null }];
   for (const side of ['L', 'O'] as const) {
     let from: number | null = null;
@@ -53,6 +73,7 @@ export function standingFx(replay: Pick<CnReplay, 'steps'>, std: StdLook): Stand
   }
   for (const s of stints(replay.steps, (c) => minionSpellDamage(c, std))) out.push(onMinion(MINION_MOTES, 57, s));
   out.push(...auraStanding(replay.steps, (c) => hasAura(c, std)));
+  out.push(...frozenMist(replay, at));
   return out;
 }
 

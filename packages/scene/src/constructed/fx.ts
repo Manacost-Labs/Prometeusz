@@ -99,7 +99,7 @@ export function cnNeededEffects(replay: CnReplay): Set<string> {
       if (c.divineShield) want.add('divine.shield.pop');
       if (c.taunt) want.add(c.type === 'HERO' ? 'std.hero.taunt' : 'taunt');
       if (c.windfury) want.add('windfury.burst');
-      if (c.frozen) want.add('frozen');
+      if (c.frozen) want.add(c.type === 'HERO' ? 'std.hero.frozen' : 'frozen');
       if (c.reborn) want.add('reborn');
       if (c.type === 'WEAPON') want.add('std.weapon.death').add('std.weapon.summon').add('std.weapon.summon.opponent');
       if (c.type === 'LOCATION') want.add('std.location.summon').add('std.location.summon.opponent').add('std.location.death');
@@ -191,23 +191,23 @@ function build(tl: Timeline, step: CnStep, index: number, before: CnStep | undef
     const start = o.kind === 'minion' ? firstTrack(key, 'pulse', 'flash') : null;
     if (start !== null) add('buff', key, start, placeOf(o), { stopAt: BUFF_LENGTH });
   }
-  // What a minion is or stops being where it stands: a taunt's sparks, the windfury's curls, the mist of a freeze and
-  // its shards, the reborn's motes as they fly off (the pictures themselves: `looks.ts`).
+  // What a minion is or stops being where it stands: a taunt's sparks, the windfury's curls, the shards of its ice, the
+  // reborn's motes as they fly off (the pictures themselves: `looks.ts`; the mist of the ice: `standing.ts`).
   for (const [key, z] of Object.entries(next.objects)) {
     const a = prev.objects[key];
     if (z.kind !== 'minion' || a?.kind !== 'minion') continue;
     const when = (prop: string): number => tl.tracks.find((tr) => tr.key === key && tr.prop === prop)?.start ?? 0;
     if (z.taunt && !a.taunt) add('taunt', key, when('taunt'), placeOf(z));
     if (z.windfury && !a.windfury) add('windfury.burst', key, when('windfury'), placeOf(z));
-    if (z.frozen && !a.frozen) add('frozen', key, when('frozen'), placeOf(z));
     if (a.frozen && !z.frozen) add('frozen', key, when('frozen'), placeOf(z), { run: 'Death' });
     if (a.reborn && !z.reborn) add('reborn', key, when('reborn'), placeOf(z), { run: 'Death' });
   }
-  // A hero's taunt breaks into sparks; a secret's lock shuts with its own (`badges.ts` draws both).
+  // A hero's taunt breaks into sparks and its ice into shards; a secret's lock shuts with its own (`badges.ts`).
   for (const [key, z] of Object.entries(next.objects)) {
     const a = prev.objects[key];
     const when = (prop: string): number => tl.tracks.find((tr) => tr.key === key && tr.prop === prop)?.start ?? 0;
     if (z.kind === 'hero' && a?.kind === 'hero' && a.taunt && !z.taunt) add('std.hero.taunt', key, when('taunt'), placeOf(z), { run: 'Death' });
+    if (z.kind === 'hero' && a?.kind === 'hero' && a.frozen && !z.frozen) add('std.hero.frozen', key, when('frozen'), placeOf(z), { run: 'Death' });
     if (z.kind === 'secret' && z.locked && a?.kind === 'secret' && !a.locked && lockClass(z.look)) {
       const place = placeOf(z);
       add('std.secret.locked', key, when('locked'), { ...place, at: [place.at[0], place.at[1] + LOCK_LIFT, place.at[2]] });

@@ -307,7 +307,7 @@ describe('the changes of a look (rows 38, 48, 49, 106)', () => {
   it('windfury, ice and rebirth have the client\'s effects as they come and break', () => {
     const { fx } = game([...on, ...power, 'V 10 WINDFURY 1', 'V 10 FROZEN 1', 'V 11 FROZEN 0', 'V 11 REBORN 0']).at('HeroPower');
     expect(fx.filter((e) => /windfury|frozen|reborn/.test(e.effect)).map((e) => [e.effect, e.key, e.run])).toEqual([
-      ['windfury.burst', 'c10', undefined], ['frozen', 'c10', undefined], ['frozen', 'c11', 'Death'], ['reborn', 'c11', 'Death'],
+      ['windfury.burst', 'c10', undefined], ['frozen', 'c11', 'Death'], ['reborn', 'c11', 'Death'],
     ]);
   });
 

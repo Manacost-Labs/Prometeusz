@@ -1,7 +1,8 @@
 // The effects of a Constructed game whose meshes the scene draws (docs/fidelity.md, session 4), apart from the shared
 // ones of `MESH_EFFECTS` (`fx/index.ts`): their clips move their materials too (`NodeRig` with `materials`).
 import type { Clip } from '../screens/clips.ts';
-import { withClipIds, type NodeEffectData, type NodeOp } from './nodes.ts';
+import { rotate, type Vec3 } from '../layout.ts';
+import { withClipIds, type NodeEffectData, type NodeOp, type NodeTransform } from './nodes.ts';
 import type { EffectData } from './types.ts';
 
 /** Effects of particles.json drawn with their meshes on P2l's table alone. */
@@ -58,11 +59,39 @@ function lit(data: EffectData): readonly NodeOp[] {
   return ops.flatMap((o) => (o.op === 'anim' && o.node && hidden.has(o.node) ? [{ t: o.t, op: 'show', node: o.node, visible: true }, o] : [o]));
 }
 
+const HERO_ICE = 'Card_Play_Hero_Frozen/GameObjectContainer';
+
+/**
+ * The shards of a hero's ice where its birth has put them: `Regular Frame` sets the container's size to 1, and the pack
+ * writes the systems its `Death` plays as the prefab has them, before that (1.29, 1.21, 1.246).
+ */
+function regularIce(data: EffectData): EffectData {
+  const transforms = data.transforms as unknown as readonly NodeTransform[];
+  const place = (t: NodeTransform): Vec3 => {
+    const parent = transforms[t.parent];
+    const [x = 0, y = 0, z = 0] = t.p;
+    // The root's own size is the actor's (`EffectInstance.scale`).
+    if (!parent || t.parent === 0) return [x, y, z];
+    const s = t.path.startsWith(`${HERO_ICE}/`) && parent.path !== HERO_ICE ? parent.s : [1, 1, 1];
+    const [rx, ry, rz] = rotate((parent.r ?? [0, 0, 0, 1]) as [number, number, number, number], [x * (s[0] ?? 1), y * (s[1] ?? 1), z * (s[2] ?? 1)]);
+    const at = place(parent);
+    return [at[0] + rx, at[1] + ry, at[2] + rz];
+  };
+  return {
+    ...data,
+    systems: data.systems.map((s) => {
+      const t = transforms.find((n) => n.path === s.path);
+      return t && 'playOn' in s ? { ...s, xf: { ...s.xf, p: place(t), s: t.s } } : s;
+    }),
+  };
+}
+
 /**
  * An effect of particles.json as a Constructed game plays it. `ManaCrystal`'s birth is code: its prefab has no FSM, so
  * the pack plays every system of it, the shatter of a crystal destroyed and the motes of one spent among them.
  */
 export function cnEffect(key: string, data: EffectData): EffectData {
+  if (key === 'std.hero.frozen') return regularIce(data);
   if (!CN_MESH_EFFECTS.has(key)) return data;
   if (key !== 'std.mana.spawn') return { ...data, ops: lit(data) };
   const { '': ops = [], ...variants } = MANA_OPS;

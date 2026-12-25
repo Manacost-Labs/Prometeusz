@@ -27,6 +27,8 @@ export interface Standing {
   readonly period?: number;
   readonly from: number;
   readonly to: number | null;
+  /** How far into step `from` it comes and into step `to` it goes, ms; without it with their start. */
+  readonly late?: (step: number) => number;
 }
 
 /** The moment of the game a frame shows. */
@@ -70,8 +72,8 @@ export class StandingFx {
     for (const s of this.list) {
       if (s.from > m.step) continue;
       // It stood before the game as well: at its start the table is no emptier than later.
-      const from = s.from <= 0 ? -Infinity : m.start(s.from) / 1000;
-      const to = s.to === null || s.to > m.step ? Infinity : m.start(s.to) / 1000;
+      const from = s.from <= 0 ? -Infinity : (m.start(s.from) + (s.late?.(s.from) ?? 0)) / 1000;
+      const to = s.to === null || s.to > m.step ? Infinity : (m.start(s.to) + (s.late?.(s.to) ?? 0)) / 1000;
       const period = s.period ?? PERIOD;
       if (m.time - to > period) continue;
       const row = this.row(s, state);

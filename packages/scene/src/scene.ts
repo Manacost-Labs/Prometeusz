@@ -1339,7 +1339,7 @@ export async function createSceneWith(canvas: HTMLCanvasElement, o: SceneOptions
     if (!view.prepare) probe();
     const firstBoard = steps.snapshot(0).board;
     const stand = (effects: SceneFx): void => {
-      if (std && isConstructed(o.replay)) effects.standing = new StandingFx(standingFx(o.replay, std), effects.defs);
+      if (std && isConstructed(o.replay)) effects.standing = new StandingFx(standingFx(o.replay, std, (i, key, prop) => steps.timeline(i).tracks.find((t) => t.key === key && t.prop === prop)?.start ?? 0), effects.defs);
       else if (steps instanceof StepScenes) effects.standing = new StandingFx([...tileStanding(steps.replay.steps, steps.contexts), ...portalStanding(steps.replay.steps, steps.contexts),
         ...bgAuras(steps.replay.steps, steps.contexts)], effects.defs);
       const sparks = effects.defs.get(ROPE_FX);
