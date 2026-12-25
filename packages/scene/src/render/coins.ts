@@ -1,15 +1,10 @@
 // Our gold coins (`Resource_Coin`), one per gold of the turn: bright or spent, and the client's clips between the two.
 import * as THREE from 'three';
-import { COINS } from '../layout.ts';
+import { COINS, MAX_COINS } from '../layout.ts';
 import type { ActorContext } from './actors.ts';
 import { actorFx, makeMaterial, type SceneMaterial } from './materials.ts';
 import { changesOf, type Moment } from './moment.ts';
 
-/**
- * The coin rack (`MyManaRack`: 4.71 wide from x -5.05) holds ten coins from the bone `ManaCrystalMgr` (1330-1630 px);
- * with 16/19 the recording shows them all bright.
- */
-const MAX_COINS = 10;
 /** The light of a coin the code sets: a bright coin, and a spent one as a share of it (recording: 0.44). */
 const COIN_BRIGHT = 1;
 const COIN_SPENT = 0.44;

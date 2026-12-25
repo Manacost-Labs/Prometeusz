@@ -145,6 +145,8 @@ export function extraZones(side: 'L' | 'O', trinkets: number, others: number): Z
  * spent ones dull (recording: 0/6 six dull coins, 16/19 bright ones from x 1330 px, 30 px apart at y 1000).
  */
 export const COINS = { first: [-3.674102, 0.067664, -10.03144] as Vec3, step: 0.33, scale: 0.815 } as const;
+/** The rack (`MyManaRack`: 4.71 wide from x -5.05) holds ten of them (1330-1630 px): with 16/19 the recording shows them all bright. */
+export const MAX_COINS = 10;
 
 /** `FriendlyChoice` bone: where offered cards (Discover, hero pick) stand. Card width and gap: калибровать. */
 export const CHOICE = { center: [-7.8, 3.65, -4.95] as Vec3, scale: 1.3, step: 3.1 } as const;

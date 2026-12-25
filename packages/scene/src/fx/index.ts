@@ -22,6 +22,7 @@ import type { RopeSparks } from './rope.ts';
 import type { RopeMoment } from '../constructed/rope.ts';
 import { HELD, LEAD, leadOps, MESH_EFFECTS } from './recorded.ts';
 import { renderToTexture, surfaceColor, windowed } from './offscreen.ts';
+import { COIN_BIRTH_FX, COIN_CLIP, COIN_CLIPS, coinBirth, type CoinActor } from './coin-birth.ts';
 import { cnClip, cnEffect, CN_MESH_EFFECTS, cnRuns } from './constructed.ts';
 import { HEAL_EFFECTS, healEffect, healOf, healSize, labelHeal } from './heal.ts';
 import { isSecretBanner, labelSecret, type WordPicture } from './secret-words.ts';
@@ -63,6 +64,7 @@ export function neededEffects(replay: BgReplay): Set<string> {
   const want = new Set<string>();
   replay.steps.forEach((step, i) => {
     const f = step.frame;
+    if (f.maxGold > (replay.steps[i - 1]?.frame.maxGold ?? 0)) want.add(COIN_BIRTH_FX);
     // The attacker as it stood before the step (the lane's source) and after it: a buff or a venom used up in the
     // step changes which effect plays (QA K3b Q1, review m8).
     const before = f.actor ? replay.steps[i - 1]?.frame.cards.find((c) => c.id === f.actor?.id) : undefined;
@@ -119,6 +121,8 @@ export interface FxPools {
   readonly textures: readonly PoolTexture[];
   readonly meshes: readonly PoolMesh[];
   readonly materials: readonly PoolMaterial[];
+  /** The section's actors: the gold coin carries its own birth (`coin-birth.ts`). */
+  readonly actors?: Readonly<Record<string, unknown>>;
 }
 
 /** The steps as the effects need them: their events and lengths. */
@@ -440,8 +444,10 @@ export async function loadFx(
   const heals = HEAL_EFFECTS.filter((k) => want.has(k));
   const own = Object.fromEntries(heals.map((k) => [k, healEffect(k) as unknown as ParticlesDoc['effects'][string]]));
   if (!battlegrounds) for (const k of want) if (read.effects[k]) own[k] = cnEffect(k, read.effects[k]);
+  const coin = battlegrounds && want.has(COIN_BIRTH_FX) ? coinBirth(pools.actors?.['gold.coin'] as CoinActor | undefined) : null;
+  if (coin) own[COIN_BIRTH_FX] = coin;
   const doc: ParticlesDoc = { ...read, effects: { ...read.effects, ...added, ...own } };
-  const keys = [...[...want].filter((k) => k in read.effects), ...Object.keys(added)];
+  const keys = [...[...want].filter((k) => k in read.effects), ...(coin ? [COIN_BIRTH_FX] : []), ...Object.keys(added)];
   const meshIds = new Set<string>();
   for (const k of keys) {
     for (const s of (doc.effects[k] as ParticlesDoc['effects'][string]).systems) {
@@ -505,7 +511,7 @@ async function loadNodes(
   battlegrounds: boolean,
   inline: ReadonlyMap<string, Clip>,
 ): Promise<{ rigs: Map<string, NodeRig>; assets: MeshAssets; geometries: THREE.BufferGeometry[] }> {
-  const datas = keys.filter((k) => MESH_EFFECTS.has(k) || HEAL_EFFECTS.includes(k) || (!battlegrounds && CN_MESH_EFFECTS.has(k)) || windowed(k) || k.startsWith(FINISHER)).map((k) => [k, doc.effects[k] as NodeEffectData] as const)
+  const datas = keys.filter((k) => MESH_EFFECTS.has(k) || k === COIN_BIRTH_FX || HEAL_EFFECTS.includes(k) || (!battlegrounds && CN_MESH_EFFECTS.has(k)) || windowed(k) || k.startsWith(FINISHER)).map((k) => [k, doc.effects[k] as NodeEffectData] as const)
     .filter(([, d]) => (d.nodes?.length ?? 0) > 0);
   // A finisher's file carries its own clips.
   const clips = new Map<string, Clip>(inline);
@@ -518,14 +524,14 @@ async function loadNodes(
       const instances = isObject(index) && isObject(index.instances) ? index.instances : {};
       const files = new Set<string>();
       for (const [k] of datas) {
-        const entry = instances[`effects.${k}`];
+        const entry = instances[k === COIN_BIRTH_FX ? COIN_CLIPS : `effects.${k}`];
         if (isObject(entry) && typeof entry.file === 'string') files.add(inPack(entry.file, base));
       }
       for (const file of await Promise.all([...files].map((f) => fetchJson<unknown>(f)))) {
         const list = isObject(file) && isObject(file.clips) ? file.clips : {};
         for (const id of wanted) {
           const c = list[id];
-          if (isObject(c) && Array.isArray(c.curves)) clips.set(id, battlegrounds ? c as unknown as Clip : cnClip(c as unknown as Clip));
+          if (isObject(c) && Array.isArray(c.curves)) clips.set(id, battlegrounds && id !== COIN_CLIP ? c as unknown as Clip : cnClip(c as unknown as Clip));
         }
       }
     } catch {
