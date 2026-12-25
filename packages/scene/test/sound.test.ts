@@ -1,11 +1,13 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { readFileSync } from 'node:fs';
 import type { BgStep } from '@hearthpulse/hpr';
 import { fxEvents } from '../src/fx/track.ts';
 import { StepScenes } from '../src/scene.ts';
 import { SoundGate, stepCues, type Cue, type StepFacts } from '../src/sound/cues.ts';
 import { LATE_S, MAX_SAME, MAX_VOICES, SceneSound, webAudioOut, type AudioOut, type Voice } from '../src/sound/mixer.ts';
 import { cueSounds, pickClip, planCues, readSoundIndex, soundsFile, unwarp, type SoundIndex } from '../src/sound/plan.ts';
-import { synthetic } from './fixtures.ts';
+import { tableCues } from '../src/sound/table.ts';
+import { replayOf, synthetic } from './fixtures.ts';
 
 // The scene's sound (docs/scene.md "Sound"): which cues a step plays, what they play from the pack's sounds.json, and
 // the rule that only a step played right on from the one before sounds (no burst on a seek or a jump).
@@ -448,6 +450,58 @@ describe('SceneSound', () => {
     expect(out.volume).toBe(0);
     s.dispose();
     expect(out.closed).toBe(true);
+  });
+});
+
+describe('a card that goes into the Duos portal', () => {
+  // The pack's event as the pipeline writes it: its waits run from the start of the card's flight.
+  const clips = { t: { file: 'sounds/treasure.ogg' }, f: { file: 'sounds/floaty.ogg' } };
+  const enter = [{ clips: ['t'], volume: 0.6, pitch: [1.18, 1.18], delay: 0.06 }, { clips: ['f'], volume: 0.2, pitch: [1.42, 1.42], delay: 0.2 }];
+  const PASS = 3;
+
+  function duos(events: Record<string, unknown>): { s: SceneSound; out: ReturnType<typeof fakeOut>; loads: string[] } {
+    const steps = new StepScenes(replayOf(readFileSync(new URL('../../hpr/test/fixtures/synthetic-duos.hpr', import.meta.url), 'utf8')));
+    steps.showDuos({ teams: false, portal: true });
+    const cues = Object.fromEntries(steps.replay.steps.map((step, i) => [i, tableCues({ tl: steps.timeline(i), step, mode: 'bg' })]));
+    const { s, out } = sound(cues, readSoundIndex({ clips, events }));
+    const loads: string[] = [];
+    out.load = (file) => { loads.push(file); return Promise.resolve(file); };
+    return { s, out, loads };
+  }
+
+  it('is heard once, on the waits of the pack from the start of its flight', async () => {
+    const { s, out } = duos({ 'duo.hand.enter': enter });
+    s.setVolume(1);
+    await flush();
+    s.shown(PASS - 1, false, 1);
+    out.t = 10;
+    s.shown(PASS, true, 1);
+    await flush();
+    expect(out.started).toEqual([{ file: 'sounds/treasure.ogg', at: 10.06 }, { file: 'sounds/floaty.ogg', at: 10.2 }]);
+    out.t = 12;
+    s.shown(PASS + 1, true, 1);
+    await flush();
+    expect(out.started).toHaveLength(2);
+  });
+
+  it('is not heard on a seek', async () => {
+    const { s, out } = duos({ 'duo.hand.enter': enter });
+    s.setVolume(1);
+    await flush();
+    for (const i of [0, PASS, PASS - 1, PASS, PASS + 1]) s.shown(i, false, 1);
+    s.shown(PASS, true, 1); // back, even played
+    await flush();
+    expect(out.started).toEqual([]);
+  });
+
+  it('is silence in a pack without the event, and nothing is asked for', async () => {
+    const { s, out, loads } = duos({});
+    s.setVolume(1);
+    await flush();
+    s.shown(PASS - 1, false, 1);
+    s.shown(PASS, true, 1);
+    await flush();
+    expect([out.started, loads]).toEqual([[], []]);
   });
 });
 

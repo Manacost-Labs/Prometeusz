@@ -225,6 +225,11 @@ export function tableCues(t: TableStep): Cue[] {
       const key = `c${String(step.frame.actor.id)}`;
       if (next.objects[key]?.kind === 'hand' && !(key in prev.objects)) m.play(m.shows(key), 'duo.hand.arrive');
     }
+    // Ours goes into the portal: the event's own waits run from the start of its flight (`duos.ts`).
+    if (kind === 'Pass' && step.frame.actor && (prev.objects.portal ?? next.objects.portal)) {
+      const [flight] = m.of(`c${String(step.frame.actor.id)}`, 'x');
+      if (flight) m.play(flight.start, 'duo.hand.enter');
+    }
     return m.out;
   }
   for (const [key, a] of Object.entries(prev.objects)) {
