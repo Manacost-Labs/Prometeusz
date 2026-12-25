@@ -12,10 +12,10 @@ const TURN = 'Hero/AddMultiply/AddMultiplyFXRotation';
 const INNER = 'Hero/Additive/AdditiveFresnelScrollInverse';
 const MIST = 'Hero/Unlit/Unlit_Transparent2uvScrollMaskScroll', COMET = 'Obsolete/Pegasus/DiffuseMaskUVPanUnlit_LowPrecision', RING = 'Hero/Particle/Particle Additive Rotate UV';
 const BAR = 'Custom/FX/FX_XPBar', ARMOR = 'Custom/BaconLeaderboardArmor', GEM = 'Hero/Diffuse/DiffuseAlphaMaskScroller';
-const METAL = 'Custom/Card/UnlitTextureReflection', GLASS = 'Hero/Particle/Particles_Transparent';
+const METAL = 'Custom/Card/UnlitTextureReflection', GLASS = 'Hero/Particle/Particles_Transparent', POWER = 'Hero/Diffuse/DiffuseReflection';
 const NEW = [
   'Custom/Card/Unlit_2Texture2uv', 'Hero/Unlit/Unlit_2Texture2uv', SELF, 'Hero/Additive/Additive', 'Hero/Additive/AdditiveFresnelScroll',
-  'Hero/Particle/Particles_Transparent_ColorAsAlpha', 'Hero/FX_Wind_Diffuse', 'FX/CommonFX', TURN, INNER, MIST, COMET, RING, BAR, ARMOR, GEM, METAL, GLASS,
+  'Hero/Particle/Particles_Transparent_ColorAsAlpha', 'Hero/FX_Wind_Diffuse', 'FX/CommonFX', TURN, INNER, MIST, COMET, RING, BAR, ARMOR, GEM, METAL, GLASS, POWER,
 ];
 const doc = (names: readonly string[]): unknown => ({ shaders: Object.fromEntries(names.map((n) => [n, { formula: { vertex: [], fragment: [] } }])) });
 const slot = (url: string) => ({ url, scale: [1, 1] as const, offset: [0, 0] as const, clamp: [false, false] as const });
@@ -80,6 +80,24 @@ describe('the shaders\' formulas (scene/shaders.json)', () => {
     expect([m.transparent, m.depthWrite, m.side]).toEqual([false, true, THREE.FrontSide]);
     // An empty slot is white: a frame without both shines evenly.
     expect(make(def(METAL)).fragmentShader).toContain('c + 0.5 * reflI, 0.0, 1.0)');
+  });
+
+  it('a golden hero power shines in its own colour, lit with its picture', () => {
+    readFormulas(doc([POWER]));
+    const m = make(def(POWER, {
+      tex: { _MainTex: { ...slot('main'), scale: [2, 2] }, _SpecTex: slot('spec'), _ReflTex: slot('around') },
+      floats: { _ReflectionIntensity: 1, _ReflectionRotation: 0.1 }, colors: { _ReflectionColor: [0.588, 0.498, 0.247, 1], _Color: [0.9, 0.9, 0.9, 1] },
+    }));
+    expect(value(m, 'reflV')).toBeCloseTo(0.01);
+    expect((value(m, 'reflC') as THREE.Vector4).toArray()).toEqual([0.588, 0.498, 0.247, 1]);
+    // Lit unless the material says otherwise; the texture's scale is not read.
+    expect(value(m, 'lightBlend')).toBe(1);
+    expect((value(m, 'st0') as THREE.Vector4).toArray()).toEqual([1, 1, 0, 0]);
+    expect(m.vertexShader).toContain('vBend = uv1x.x;');
+    expect(flat(m.fragmentShader)).toContain('0.14 * (vec2(vW.x, -vW.z) - 0.3 * vBend * vec2(vN.x, -vN.z)) + time * reflV');
+    expect(m.fragmentShader).toContain('shine = reflI * reflC.rgb * texture2D(map2, vUv).rgb * texture2D(map3, at).rgb');
+    expect(m.fragmentShader).toContain('mix(c, (c + shine) * tint.rgb * lit(vN), lightBlend)');
+    expect([m.transparent, m.depthWrite, m.side]).toEqual([false, true, THREE.FrontSide]);
   });
 
   it('the dormant glass: the intensity brightens the colour and does not thicken it', () => {

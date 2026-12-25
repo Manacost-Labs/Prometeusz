@@ -138,6 +138,28 @@ const PROGRAMS: Readonly<Record<string, Program>> = {
     };
   },
 
+  // The frame and the back of a golden hero power: the same surroundings over the table, moving half as fast for the same
+  // `_ReflectionRotation`, bent by the second UV set, in a colour of their own and lit with the picture. No texture's scale is read.
+  'Hero/Diffuse/DiffuseReflection': ({ T, col, f, u, vert }, def) => {
+    u.st0 = { value: new THREE.Vector4(1, 1, 0, 0) };
+    u.map2 = { value: T('_SpecTex') };
+    u.map3 = { value: T('_ReflTex') };
+    u.reflI = { value: f('_ReflectionIntensity', 1) };
+    u.reflC = { value: col('_ReflectionColor', [0.8, 0.8, 0.8, 1]) };
+    u.reflV = { value: f('_ReflectionRotation', 1) / 10 };
+    u.lightBlend = { value: f('_LightingBlend', 1) };
+    const { _SpecTex: spec, _ReflTex: around } = def.tex;
+    return {
+      family: 'opaque', cull: true, uniforms: u,
+      vert: vert.replace(MAIN, `varying float vBend; ${MAIN} vBend = uv1x.x;`),
+      frag: `uniform sampler2D map; uniform sampler2D map2; uniform sampler2D map3; uniform vec4 tint; uniform float reflI; uniform vec4 reflC; uniform float reflV; varying float vBend;
+        void main(){ vec3 c = texture2D(map, vUv).rgb; vec3 shine = vec3(0.0);
+          if (uSimple < 0.5) { vec2 at = 0.14 * (vec2(vW.x, -vW.z) - 0.3 * vBend * vec2(vN.x, -vN.z)) + time * reflV;
+            shine = reflI * reflC.rgb${spec ? ' * texture2D(map2, vUv).rgb' : ''}${around ? ' * texture2D(map3, at).rgb' : ''}; }
+          gl_FragColor = vec4(fx(clamp(mix(c, (c + shine) * tint.rgb * lit(vN), lightBlend), 0.0, 1.0)), uFade); }`,
+    };
+  },
+
   // The weapon's and the location's gems: the colour once lit and once by itself. `pointL`: an effect's own light.
   'Hero/Self-Illumin_Diffuse': ({ u }) => {
     u.pointL = { value: new THREE.Vector3(0, 0, 0) };
