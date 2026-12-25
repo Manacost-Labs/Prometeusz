@@ -69,6 +69,8 @@ export interface MatReader {
 
 const HALF = [0.5, 0.5, 0.5, 0.5] as const;
 const MAIN = 'void main(){';
+/** Seconds the stealth mist's clock is ahead of the replay's. */
+const MIST_START = '318.0';
 
 /**
  * What a fresnel program's vertices share: the texture moved by `_UScroll` and `_VScroll` as a clip sets them (the clock
@@ -227,6 +229,8 @@ const PROGRAMS: Readonly<Record<string, Program>> = {
 
   // The mist over a stealthed minion or hero: one mask read three times (red and blue the moving noises, green the still
   // shape by the second UV set) is all of its opacity. The simple tier takes the noises at their means (0.72, 0.74).
+  // The client's clock runs from its own start, ours from the replay's: at 0 both noises lie on their thickest spot and
+  // hide the picture (8 % of it seen, 17 % on average over time). `MIST_START` starts ours at a clear moment (35 %).
   'Hero/Unlit/Unlit_Transparent2uvScrollMaskScroll': ({ T, f, u, vert, time }) => {
     const four = (a: string, b: string, c: string, d: string, k = 0): THREE.IUniform => ({ value: new THREE.Vector4(f(a, k), f(b, k), f(c), f(d)) });
     u.map2 = { value: T('_MaskTex') };
@@ -241,7 +245,7 @@ const PROGRAMS: Readonly<Record<string, Program>> = {
     return {
       family: 'alpha', cull: true, uniforms: u,
       vert: vert.replace(MAIN, `uniform float time; uniform vec4 mainM; uniform vec4 modM; uniform vec4 maskM; uniform vec4 shapeM; uniform vec3 maskO;
-        varying vec4 vMist; varying vec4 vMask; ${MAIN} float T = time / 20.0; vec2 at = uv * st0.xy + st0.zw;
+        varying vec4 vMist; varying vec4 vMask; ${MAIN} float T = (time + ${MIST_START}) / 20.0; vec2 at = uv * st0.xy + st0.zw;
         vMist = vec4(at * mainM.xy + T * mainM.zw + shapeM.xy, uv1x * st0.xy + st0.zw + T * shapeM.zw);
         vMask = vec4(at * modM.xy + T * modM.zw, (at + maskO.xy) * maskM.xy + T * maskM.zw) + maskO.z;`),
       frag: `uniform sampler2D map; uniform sampler2D map2; uniform vec4 tint; uniform vec3 power; varying vec4 vMist; varying vec4 vMask;

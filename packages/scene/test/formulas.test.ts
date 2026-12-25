@@ -200,7 +200,8 @@ describe('the shaders\' formulas (scene/shaders.json)', () => {
     }));
     expect([v4(m, 'modM'), v4(m, 'maskM'), v4(m, 'mainM')]).toEqual([[1, 1, 3.06, 1.63], [1, 1, -1.03, -2.08], [1, 1, 0, 0]]);
     expect((value(m, 'power') as THREE.Vector3).toArray()).toEqual([1, 2, 1.6]);
-    expect(m.vertexShader).toContain('float T = time / 20.0');
+    // Not from 0, where both noises lie on their thickest spot and hide the picture.
+    expect(m.vertexShader).toContain('float T = (time + 318.0) / 20.0');
     expect(m.uniforms.time).toBe(shared.time);
     expect(flat(m.fragmentShader)).toContain('float a = r * power.y * b * power.z * texture2D(map2, vMist.zw).g');
     // Only the front of the dome; the simple tier takes the noises at their means.
