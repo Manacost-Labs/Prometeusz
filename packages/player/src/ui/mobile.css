@@ -245,15 +245,18 @@ html[data-hp-embed="app"] .hp-player:not([data-mode="narrow"]) .hp-caption {
    bare strip under the board. `--hp-room` is the stage's height and `100%` the board's, so the strip is half of what is
    left; a clamp with a steep slope picks the place: under the board from 28 px of strip up, else (the site's frame is
    as tall as the board) in the board's corner, on two lines short of the hand. A width knows no height of the board, so
-   there it is 72.2 % of the width, the tallest one (PORTRAIT_SHARE, src/player/board-size.ts). */
+   there it is 72.2 % of the width, the tallest one (PORTRAIT_SHARE, src/player/board-size.ts). The hand of ten begins at
+   a third of the board, and the corner ends before it; the system's font may be a wide one (DejaVu Sans on Linux), so a
+   word too long for a small board breaks and is not cut. */
 html .hp-player[data-mode="narrow"] .hp-match {
   top: clamp(4px, ((var(--hp-room, 0px) - 100%) / 2 - 28px) * 999, 100% + 5px);
   left: 8px;
-  max-width: clamp(104px, ((var(--hp-room, 0px) - 72.2%) / 2 - 28px) * 999, 100% - 16px);
-  padding: 1px 8px;
+  max-width: clamp(max(100px, 33.3% - 9px), ((var(--hp-room, 0px) - 72.2%) / 2 - 28px) * 999, 100% - 16px);
+  padding: 1px 4px;
   font-size: 12px;
   line-height: 16px;
   white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 /* The rights line is read whole: on two lines where one is too short for it, in the app's embed too. */
@@ -509,8 +512,9 @@ html[data-hp-embed="app"] .hp-footer {
 
   /* Two lines, short of the opponent's hand. */
   html:not([data-hp-embed="app"]) .hp-player:not([data-mode="narrow"]) .hp-match {
-    max-width: 104px;
+    max-width: max(100px, 33.3% - 9px);
     white-space: normal;
+    overflow-wrap: anywhere;
   }
 
   .hp-dev__header {

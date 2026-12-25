@@ -96,18 +96,29 @@ for (const size of portrait) {
   });
 }
 
+/** The font of the system may be a wide one, as DejaVu Sans of a bare Linux is (Verdana has its widths). */
+const wideFont = (page: Page): Promise<unknown> => page.addStyleTag({ content: 'html .hp-player { --hp-font-ui: Verdana, "DejaVu Sans", sans-serif !important; }' });
+
 for (const [name, size] of [['no strip under the board', { width: 393, height: 490 }], ['on its side', { width: 734, height: 343 }]] as const) {
-  test(`${name}: the mode and format stay in the board's corner, short of the opponent's hand`, async ({ browser }) => {
-    await onPhone(browser, size, '/e2e/controls.html?constructed', async page => {
-      await ready(page);
-      const seen = await badge(page);
-      expect(seen.whole).toBe(true);
-      expect(seen.badge.top).toBeGreaterThanOrEqual(seen.board.top);
-      expect(seen.badge.bottom).toBeLessThan(seen.board.top + seen.board.height / 4);
-      // The hand of ten begins at a third of the 16:9 frame.
-      expect(seen.badge.right).toBeLessThan(seen.board.left + seen.board.width / 3);
+  for (const font of ['the system\'s font', 'a wide font']) {
+    test(`${name}, ${font}: the mode and format stay in the board's corner, short of the opponent's hand`, async ({ browser }) => {
+      await onPhone(browser, size, '/e2e/controls.html?constructed', async page => {
+        await ready(page);
+        if (font === 'a wide font') {
+          await wideFont(page);
+          await page.evaluate(() => new Promise(resolve => { requestAnimationFrame(() => { requestAnimationFrame(resolve); }); }));
+        }
+        const seen = await badge(page);
+        expect(seen.whole).toBe(true);
+        // Two lines: neither word breaks.
+        expect(seen.badge.height).toBeLessThan(40);
+        expect(seen.badge.top).toBeGreaterThanOrEqual(seen.board.top);
+        expect(seen.badge.bottom).toBeLessThan(seen.board.top + seen.board.height / 4);
+        // The hand of ten begins at a third of the 16:9 frame.
+        expect(seen.badge.right).toBeLessThan(seen.board.left + seen.board.width / 3);
+      });
     });
-  });
+  }
 }
 
 /** The open list of turns: the texts cut short, whether it stands in the window, and the focused turns the head covers. */
