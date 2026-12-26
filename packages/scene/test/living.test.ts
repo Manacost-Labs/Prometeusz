@@ -140,10 +140,10 @@ describe('particles that stand on the table', () => {
   const defs = new Map(['std.board.lightbugs', 'std.hero.spellpower'].map((k) => [k, new EffectDef(k, loop, () => null, false)]));
   const hero = { kind: 'hero', side: 'L', x: 1, y: 0, z: 2, lift: 0.5, scale: 1, alpha: 1 } as Obj;
   const table = (time: number, step = 0): TableMoment => ({ step, time, start: (i) => i * 10_000 });
-  const count = (fx: StandingFx, m: TableMoment, objects: Record<string, Obj> = { h: hero }): number => {
+  const count = (fx: StandingFx, m: TableMoment, objects: Record<string, Obj> = { h: hero }, run: number | null = 0): number => {
     const world = new ParticleWorld({ texture: () => null, geometry: () => null });
     const rows: Playing[] = [];
-    world.frame(rows, fx.fill(rows, 0, { objects }, m), false);
+    world.frame(rows, fx.fill(rows, 0, { objects }, m, run), false);
     return world.stats.particles;
   };
 
@@ -167,6 +167,12 @@ describe('particles that stand on the table', () => {
     expect(last).toBeGreaterThan(0);
     expect(last).toBeLessThan(8);
     expect(count(fx, table(23.5, 2))).toBe(0);
+    // Only where the step it stopped in was played: none on a still step, none when the play began after it.
+    expect(count(fx, table(21, 2), { h: hero }, 2)).toBe(last);
+    expect(count(fx, table(21, 2), { h: hero }, null)).toBe(0);
+    expect(count(fx, table(21, 2), { h: hero }, 3)).toBe(0);
+    // While it stands a still step has it.
+    expect(count(fx, table(19, 1), { h: hero }, null)).toBe(count(fx, table(19, 1)));
     // Without the hero on the table there is nothing round it.
     expect(count(fx, table(19, 1), {})).toBe(0);
   });
@@ -175,7 +181,7 @@ describe('particles that stand on the table', () => {
     const fx = new StandingFx([{ effect: 'std.hero.spellpower', seed: 1, hero: null, key: 'team:3', off: [0, 0, 2], from: 0, to: null }], defs);
     const rows: Playing[] = [];
     const at = (o: Partial<Obj>): readonly number[] | undefined => {
-      const n = fx.fill(rows, 0, { objects: { 'team:3': { ...hero, kind: 'leader', scale: 0.5, ...o } } }, table(9));
+      const n = fx.fill(rows, 0, { objects: { 'team:3': { ...hero, kind: 'leader', scale: 0.5, ...o } } }, table(9), 0);
       return n > 0 ? rows[0]?.inst.place.at : undefined;
     };
     expect(at({})).toEqual([1, 0.5, 3]);

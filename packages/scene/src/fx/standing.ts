@@ -67,8 +67,12 @@ export class StandingFx {
     return this.list.length === 0;
   }
 
-  /** Writes the moment's rows into `out` from `n` on; how many there are then. */
-  fill(out: Playing[], n: number, state: Pick<SceneState, 'objects'>, m: TableMoment): number {
+  /**
+   * Writes the moment's rows into `out` from `n` on; how many there are then. `run`: the first step of the run played
+   * right on to the moment, null for a still step (`Playback.fxClock`). An effect that has stopped lives out only in the run it stopped
+   * in, as the steps' own effects do: the game's time stands with a still step, and its last particles would with it.
+   */
+  fill(out: Playing[], n: number, state: Pick<SceneState, 'objects'>, m: TableMoment, run: number | null): number {
     for (const s of this.list) {
       if (s.from > m.step) continue;
       // It stood before the game as well: at its start the table is no emptier than later.
@@ -76,6 +80,7 @@ export class StandingFx {
       const to = s.to === null || s.to > m.step ? Infinity : (m.start(s.to) + (s.late?.(s.to) ?? 0)) / 1000;
       const period = s.period ?? PERIOD;
       if (m.time - to > period) continue;
+      if (s.to !== null && m.time >= to && (run === null || s.to < run)) continue;
       const row = this.row(s, state);
       if (!row) continue;
       const into = ((m.time % period) + period) % period;

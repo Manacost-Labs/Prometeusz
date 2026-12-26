@@ -661,7 +661,9 @@ its own events at `t − start` and the tails of the steps before at `t + their 
 (step, t, first step of the run). A tail never crosses a turn of the table (the frame stops at the first earlier step
 that ends on another board) and is followed as long as the loaded effects can live (`EffectDef.horizon`). A summon's
 dust and a reborn's glow stay with their card: their tail in a later step ends once the card has moved or gone by then
-(QA K3b m15: no haze left on an old slot).
+(QA K3b m15: no haze left on an old slot). An effect that stands on the table (`fx/standing.ts`) and has stopped keeps the
+rule too: its last particles live out only in the run of steps it stopped in, for the game's time stands with a still
+step and they would stand with it.
 
 **Budget.** At most 3000 particles a frame (`PARTICLE_BUDGET`; the rest is counted as dropped); at x4 with more than 6
 effects playing the LOD leaves out the dust born of other particles and the impacts' pebbles (`LOD_INSTANCES`). The

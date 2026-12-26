@@ -311,7 +311,7 @@ export class SceneFx {
         n++;
       }
     }
-    if (table && this.standing) n = this.standing.fill(this.playing, n, state, table);
+    if (table && this.standing) n = this.standing.fill(this.playing, n, state, table, clock ? clock.from : null);
     if (this.rope) n = this.rope.fill(this.playing, n, rope);
     this.world.frame(this.playing, n, lod);
     this.drawMeshes(clock && this.steps ? this.at : null, clock ? this.atCount : 0);
