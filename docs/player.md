@@ -339,6 +339,21 @@ scene (`docs/scene.md`, "The Constructed table") with the same panel, keys, full
   the pack (no 404); a hero is a card too (no Battlegrounds hero card).
 - `data-kind` on the player root: `constructed` or `battlegrounds`.
 
+## The look
+
+Everything outside the board is Graphite, the Hearthpulse app's own look, on a page of its own and in the embed alike:
+neutral dark surfaces, square corners, one blue accent, one filled button (play). The tokens are at the top of
+`src/player.css` (`--hp-*`); each is the host's `--hpt-*` when there is one ("Embed and the host's theme"), and the
+surfaces between them are mixed from those, so a light theme holds. What is on (a speed, the step marks) is a plate with
+an accent line under it, not a second filled button. Result colours are the timeline's: a green or red line under a
+combat, hatching under a lost one. New controls take these tokens: no colour or radius of their own.
+
+### Fonts
+
+Manrope for text, Rubik for numbers, as in the app: `src/fonts.css`, the files in `public/fonts/` (SIL OFL 1.1,
+`OFL.txt` beside them, `FONTS.sha256` what they must be). They are the only fonts the repository may hold:
+`pipeline/check_no_assets.py` refuses any other. A font that does not load leaves the system's.
+
 ## Controls
 
 | Key | Command |
