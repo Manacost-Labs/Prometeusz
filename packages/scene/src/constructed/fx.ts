@@ -11,7 +11,7 @@ import { healPlace, type HealEvent } from '../fx/heal.ts';
 import type { Place } from '../fx/world.ts';
 import type { Vec3 } from '../layout.ts';
 import type { Obj, SceneState } from '../model.ts';
-import { CLIENT, VIDEO } from '../timings.ts';
+import { CAST, CLIENT, VIDEO } from '../timings.ts';
 import { CN_MS, FATIGUE_HIT, fatigueAt, strikesOf } from './choreo.ts';
 import { newCrystals } from './crystals.ts';
 import { goneAfter } from './deaths.ts';
@@ -82,7 +82,7 @@ export function cnNeededEffects(replay: CnReplay): Set<string> {
   const want = new Set<string>([
     'std.hand.summon', 'std.hand.summon.spell', 'std.hand.summon.weapon', 'std.hand.summon.location', 'std.hand.summon.hero',
     'std.hidden.summon', 'std.hand.out', 'std.hand.out.weapon', 'std.hand.out.location', 'std.hand.out.hero',
-    'std.hidden.out', 'std.hidden.out.weapon', 'std.hidden.out.hero', 'std.mana.spawn', 'summon', 'summon.opponent',
+    'std.hand.out.spell', 'std.hidden.out', 'std.hidden.out.weapon', 'std.hidden.out.hero', 'std.mana.spawn', 'summon', 'summon.opponent',
     'summon.premium', 'death', 'deathrattle', 'hero.death', 'std.hero.win', 'std.heal', 'std.heal.hero', 'buff',
   ]);
   for (const effect of triggerEffects(replay)) want.add(effect);
@@ -99,7 +99,7 @@ export function cnNeededEffects(replay: CnReplay): Set<string> {
       if (c.divineShield) want.add('divine.shield.pop');
       if (c.taunt) want.add(c.type === 'HERO' ? 'std.hero.taunt' : 'taunt');
       if (c.windfury) want.add('windfury.burst');
-      if (c.frozen) want.add('frozen');
+      if (c.frozen) want.add(c.type === 'HERO' ? 'std.hero.frozen' : 'frozen');
       if (c.reborn) want.add('reborn');
       if (c.type === 'WEAPON') want.add('std.weapon.death').add('std.weapon.summon').add('std.weapon.summon.opponent');
       if (c.type === 'LOCATION') want.add('std.location.summon').add('std.location.summon.opponent').add('std.location.death');
@@ -203,10 +203,11 @@ function build(tl: Timeline, step: CnStep, index: number, before: CnStep | undef
     if (a.frozen && !z.frozen) add('frozen', key, when('frozen'), placeOf(z), { run: 'Death' });
     if (a.reborn && !z.reborn) add('reborn', key, when('reborn'), placeOf(z), { run: 'Death' });
   }
-  // A hero's taunt breaks into sparks; a secret's lock shuts with its own (`badges.ts` draws both).
+  // A hero's freeze comes with its mist and breaks into shards; its taunt breaks into sparks; a secret's lock shuts with its own (`badges.ts` draws both).
   for (const [key, z] of Object.entries(next.objects)) {
     const a = prev.objects[key];
     const when = (prop: string): number => tl.tracks.find((tr) => tr.key === key && tr.prop === prop)?.start ?? 0;
+    if (z.kind === 'hero' && a?.kind === 'hero' && z.frozen !== a.frozen) add('std.hero.frozen', key, when('frozen'), placeOf(z), z.frozen ? {} : { run: 'Death' });
     if (z.kind === 'hero' && a?.kind === 'hero' && a.taunt && !z.taunt) add('std.hero.taunt', key, when('taunt'), placeOf(z), { run: 'Death' });
     if (z.kind === 'secret' && z.locked && a?.kind === 'secret' && !a.locked && lockClass(z.look)) {
       const place = placeOf(z);
@@ -285,12 +286,16 @@ function build(tl: Timeline, step: CnStep, index: number, before: CnStep | undef
       if (z?.kind === 'hand') continue;
       const type = a.cardId === '' ? (frame.actor?.type ?? '') : readLook(a.look).type;
       const effect = a.cardId === '' ? byType('std.hidden.out', type, ['weapon', 'hero']) : byType('std.hand.out', type, ['weapon', 'location', 'hero']);
-      // A spell's own out is the Coin's (P2l): our spell goes large without it.
+      // A spell goes out of where it was shown large.
       if (a.cardId !== '' && type === 'SPELL') continue;
       // The effect goes up with the card, flat over the table by then (ours) or as it was held.
       add(effect, key, 0, placeOf(a, a.cardId === '' ? a.rot : 0), wayOf(tl, key, 0, a.cardId === '' ? CN_MS.hiddenRise : CN_MS.handRise));
     }
   }
+  // Our spell out of the place it was shown large in: its glow rises with it, its rays burst as it is hidden.
+  const cast = tl.tracks.find((tr) => tr.lane === 'cast' && tr.prop === 'lift');
+  const spell = cast && next.objects[cast.key];
+  if (spell) add('std.hand.out.spell', cast.key, cast.start, placeOf(spell), wayOf(tl, cast.key, cast.start, cast.start + CAST.rise));
   // Cards into a hand: drawn, created, given back, as they arrive.
   for (const o of Object.values(next.objects)) {
     if (o.kind !== 'hand' || o.key in prev.objects || o.key.startsWith('cn:')) continue;

@@ -8,6 +8,7 @@ import type { EffectData } from '../src/fx/types.ts';
 import type { Clip } from '../src/screens/clips.ts';
 import { DEITY_FLIP } from '../src/screens/timings.ts';
 import { CLIENT } from '../src/timings.ts';
+import { cnNeededEffects } from '../src/constructed/fx.ts';
 import { healOf, healSize } from '../src/fx/heal.ts';
 import type { FxEvent } from '../src/fx/track.ts';
 import type { StandardCards } from '../src/constructed/looks.ts';
@@ -309,6 +310,13 @@ describe('the changes of a look (rows 38, 48, 49, 106)', () => {
     expect(fx.filter((e) => /windfury|frozen|reborn/.test(e.effect)).map((e) => [e.effect, e.key, e.run])).toEqual([
       ['windfury.burst', 'c10', undefined], ['frozen', 'c10', undefined], ['frozen', 'c11', 'Death'], ['reborn', 'c11', 'Death'],
     ]);
+  });
+
+  it("a hero's ice comes with its mist and breaks into its shards (49)", () => {
+    const g = game([...on, ...power, 'V 1 FROZEN 1', 'T 2 O 10', 'S MAIN_READY', 'B', 'U 4 10', 'V 1 FROZEN 0']);
+    const ice = (n: number): unknown[] => g.at('HeroPower', n).fx.filter((e) => /frozen/.test(e.effect)).map((e) => [e.effect, e.key, e.run]);
+    expect([ice(0), ice(1)]).toEqual([[['std.hero.frozen', 'c1', undefined]], [['std.hero.frozen', 'c1', 'Death']]]);
+    expect(cnNeededEffects(g.replay).has('std.hero.frozen')).toBe(true);
   });
 
   it('a hero power used jumps and turns over by its clip in 0.533 s, and back in 0.433 s', () => {

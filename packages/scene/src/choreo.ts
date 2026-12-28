@@ -11,7 +11,7 @@ import { choreoScreens } from './screens/choreo.ts';
 import { KEYS, roleOf } from './screens/objects.ts';
 import { SCREEN_MS } from './screens/timings.ts';
 import { restorePowers, ringBadge, showTile } from './tavern-tails.ts';
-import { CLIENT, endRoundLead, KIND_MS, PART, PAUSE, SPAWN_IN, SPAWN_IN_TURN, TRIPLE, VIDEO } from './timings.ts';
+import { CAST, CLIENT, endRoundLead, KIND_MS, PART, PAUSE, SPAWN_IN, SPAWN_IN_TURN, TRIPLE, VIDEO } from './timings.ts';
 
 // A step's animation is a set of tracks over the still scenes before and after it (design.md §П1, AC10, AC11):
 // every track names one field of one object, so the scene at any time is a pure function of the timeline and the
@@ -26,6 +26,8 @@ export type Lane =
   | 'crater'
   // The copies of a triple flying together and the golden card coming out of them.
   | 'triple'
+  // A spell of ours going out in its glow (`Card_Hand_Coin_SummonOut`).
+  | 'cast'
   // Rows and the hand rearranging (`moves.ts` `SLIDE`).
   | 'slide'
   // The changes of a look (`looks.ts`).
@@ -501,11 +503,13 @@ function choreoTavern(b: Builder, step: BgStep, kind: StepKind, t: Times, visibl
       } else if (actor && !a && z) {
         handOver(b, actor, (o) => o.kind === 'hand', PART.playFlight, KIND_MS.Play);
       } else if (actor && a && !z) {
-        // A spell: to the middle of the table, then it dissolves.
+        // A spell: to the middle of the table, rising in its glow, hidden as its rays burst (`Card_Hand_Coin_SummonOut`,
+        // spell type 161; `fx/track.ts` plays the effect along the lane `cast`).
         b.add(actor, 'x', 0, PART.playFlight, a.x, FRIENDLY_PLAY.center[0], 'outQuad', 'main');
         b.add(actor, 'z', 0, PART.playFlight, a.z, FRIENDLY_PLAY.center[2] + 0.6, 'outQuad', 'main');
         b.add(actor, 'rot', 0, PART.playFlight, a.rot, 0, 'outQuad', 'main');
-        b.add(actor, 'alpha', PART.playFlight, PART.playLand, 1, 0, 'linear', 'main');
+        b.add(actor, 'lift', 0, CAST.rise, a.lift, a.lift + CAST.lift, 'outQuad', 'cast');
+        b.add(actor, 'alpha', CAST.out, 0, a.alpha, 0, 'step', 'cast');
       }
       if (target && target !== actor) {
         t.impact = Math.max(PART.playImpact, t.land);
