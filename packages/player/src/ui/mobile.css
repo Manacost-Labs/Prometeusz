@@ -104,7 +104,7 @@
   height: 32px;
   margin-right: -6px;
   border: 0;
-  border-radius: 8px;
+  border-radius: var(--hp-r);
   background: transparent;
   color: var(--hp-muted);
   cursor: pointer;
@@ -218,7 +218,7 @@ html[data-hp-embed="app"] .hp-player:not([data-mode="narrow"]) .hp-caption {
 }
 
 .hp-caption[role="button"] {
-  border-radius: 4px;
+  border-radius: var(--hp-r);
   cursor: pointer;
 }
 
@@ -480,11 +480,8 @@ html[data-hp-embed="app"] .hp-footer {
 
 @media (pointer: coarse) and (min-height: 441px) {
   html:not([data-hp-embed="app"]) .hp-player .hp-timeline {
+    --hp-track: 10px;
     height: 44px;
-  }
-
-  html:not([data-hp-embed="app"]) .hp-player .hp-timeline__track {
-    inset: 10px 0;
   }
 }
 
@@ -503,11 +500,8 @@ html[data-hp-embed="app"] .hp-footer {
   }
 
   html:not([data-hp-embed="app"]) .hp-player:not([data-mode="narrow"]) .hp-timeline {
+    --hp-track: 5px;
     height: 28px;
-  }
-
-  html:not([data-hp-embed="app"]) .hp-player:not([data-mode="narrow"]) .hp-timeline__track {
-    inset: 5px 0;
   }
 
   /* Two lines, short of the opponent's hand. */

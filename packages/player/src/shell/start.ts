@@ -16,11 +16,6 @@ export interface StartEvents {
   back(): void;
 }
 
-const LOGO_HEART = 'M12 21.4 10.6 20.1C5.4 15.4 2 12.3 2 8.5 2 5.4 4.4 3 7.5 3c1.7 0 3.4.8 4.5 2.1C13.1 3.8 14.8 3 16.5 3 '
-  + '19.6 3 22 5.4 22 8.5c0 3.8-3.4 6.9-8.6 11.6L12 21.4Z';
-const LOGO_PULSE = 'M4.5 11h3.2l1.6-3.2 2.6 6 1.8-3.8h5.8';
-const SVG = 'http://www.w3.org/2000/svg';
-
 export class StartScreen {
   readonly element: HTMLElement;
   private readonly doc: Document;
@@ -216,25 +211,13 @@ function text(doc: Document, className: string, value: string): HTMLElement {
   return span;
 }
 
-/** The Hearthpulse heart (public/ui/logo.svg), inline: the page asks nothing more of its host. */
-function logo(doc: Document): SVGSVGElement {
-  const svg = doc.createElementNS(SVG, 'svg');
-  svg.setAttribute('viewBox', '0 0 24 24');
-  svg.setAttribute('width', '32');
-  svg.setAttribute('height', '32');
-  svg.setAttribute('aria-hidden', 'true');
-  svg.setAttribute('focusable', 'false');
-  svg.classList.add('hp-start__logo');
-  const heart = doc.createElementNS(SVG, 'path');
-  heart.setAttribute('fill', '#d9ab49');
-  heart.setAttribute('d', LOGO_HEART);
-  const pulse = doc.createElementNS(SVG, 'path');
-  pulse.setAttribute('fill', 'none');
-  pulse.setAttribute('stroke', '#2e160b');
-  pulse.setAttribute('stroke-width', '1.8');
-  pulse.setAttribute('stroke-linecap', 'round');
-  pulse.setAttribute('stroke-linejoin', 'round');
-  pulse.setAttribute('d', LOGO_PULSE);
-  svg.append(heart, pulse);
-  return svg;
+/** The brand mark (public/ui/logo.svg, the app's own picture: Hearthpulse-Companion tools/logo); its name stands beside it. */
+function logo(doc: Document): HTMLImageElement {
+  const img = doc.createElement('img');
+  img.className = 'hp-start__logo';
+  img.src = `${import.meta.env.BASE_URL}ui/logo.svg`;
+  img.alt = '';
+  img.width = 29;
+  img.height = 32;
+  return img;
 }
