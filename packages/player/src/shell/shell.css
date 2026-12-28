@@ -10,9 +10,7 @@
   padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) 0 env(safe-area-inset-left, 0px);
   overflow-y: auto;
   overscroll-behavior: contain;
-  background:
-    radial-gradient(ellipse 80% 50% at 50% 0%, rgba(217, 171, 73, 0.1), transparent 70%),
-    var(--hp-stage);
+  background: var(--hp-stage);
   color: var(--hp-text);
   font: 14px/20px var(--hp-font-ui);
 }
@@ -101,9 +99,9 @@
   align-items: center;
   gap: 8px;
   padding: 32px 24px 24px;
-  border: 2px dashed var(--hp-line);
-  border-radius: 16px;
-  background: color-mix(in srgb, var(--hp-panel) 55%, transparent);
+  border: 1px dashed var(--hp-field-line);
+  border-radius: var(--hp-r);
+  background: var(--hp-panel);
   text-align: center;
 }
 
@@ -116,7 +114,7 @@
   margin: 0;
   font-size: 22px;
   line-height: 28px;
-  font-weight: 650;
+  font-weight: 700;
   text-wrap: balance;
 }
 
@@ -185,7 +183,7 @@
   min-height: 44px;
   padding: 0 12px;
   border: 1px solid var(--hp-line);
-  border-radius: 8px;
+  border-radius: var(--hp-r);
   background: var(--hp-panel);
   color: var(--hp-text);
   font: 14px/20px var(--hp-font-ui);
@@ -320,8 +318,8 @@
     align-content: center;
     padding: 14px 16px;
     border: 1px solid var(--hp-line);
-    border-radius: 16px;
-    background: color-mix(in srgb, var(--hp-panel) 55%, transparent);
+    border-radius: var(--hp-r);
+    background: var(--hp-panel);
   }
 
   .hp-start__or {

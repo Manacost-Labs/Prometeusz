@@ -77,8 +77,11 @@ const themes = {
   dark: { bg: '#0f1115', surface: '#171a20', border: '#2a2f38', text: '#e8eaee', muted: '#9aa2ad', accent: '#e0592a', 'accent-text': '#ffffff' },
 } as const;
 
-const wearTheme = (page: Page, theme: keyof typeof themes): Promise<void> => page.evaluate(tokens => {
+/** The theme once it is on: a plate's colour takes `--hp-motion-fast` to change. */
+const wearTheme = (page: Page, theme: keyof typeof themes): Promise<void> => page.evaluate(async tokens => {
   for (const [name, value] of Object.entries(tokens)) document.documentElement.style.setProperty(`--hpt-${name}`, value);
+  document.body.getBoundingClientRect();
+  await Promise.all(document.getAnimations().map(a => a.finished.catch(() => undefined)));
 }, themes[theme]);
 
 /** The page as it is seen: the site (dark), the app's embed in its own colours and in the tokens of both themes. */

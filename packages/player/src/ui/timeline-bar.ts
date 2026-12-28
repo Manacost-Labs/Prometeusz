@@ -23,6 +23,7 @@ export interface TimelineEvents {
 export class TimelineBar {
   readonly element: HTMLElement;
   private readonly spans: { segment: Segment; element: HTMLElement; label?: HTMLElement; glyph?: SVGSVGElement }[] = [];
+  private readonly played: HTMLElement;
   private readonly position: HTMLElement;
   private readonly hover: HTMLElement;
   private readonly tip: HTMLElement;
@@ -88,6 +89,8 @@ export class TimelineBar {
     this.hover = doc.createElement('div');
     this.hover.className = 'hp-timeline__hover';
     this.hover.hidden = true;
+    this.played = doc.createElement('div');
+    this.played.className = 'hp-timeline__played';
     this.position = doc.createElement('div');
     this.position.className = 'hp-timeline__position';
     this.tip = doc.createElement('div');
@@ -99,7 +102,7 @@ export class TimelineBar {
     this.tipText = doc.createElement('span');
     this.tipText.className = 'hp-tip__text';
     this.tip.append(this.tipTitle, this.tipText);
-    root.append(track, this.hover, this.position, this.tip);
+    root.append(this.played, track, this.hover, this.position, this.tip);
     this.element = root;
 
     root.addEventListener('pointerdown', this.onDown);
@@ -115,14 +118,16 @@ export class TimelineBar {
    * the slider it stands on: while the replay plays that one keeps its value, and has the step's again on pause.
    */
   setStep(step: number, valueText: string, playing = false): void {
-    this.position.style.left = `${((step + 0.5) / this.count) * 100}%`;
+    const at = (step + 0.5) / this.count;
+    this.position.style.left = `${at * 100}%`;
+    this.played.style.transform = `scaleX(${at})`;
     this.value = [String(step + 1), valueText];
     if (!playing || this.element.ownerDocument.activeElement !== this.element) this.tellValue();
-    const at = this.spans.findIndex(s => step >= s.segment.first && step <= s.segment.last);
-    if (at !== this.current) {
+    const span = this.spans.findIndex(s => step >= s.segment.first && step <= s.segment.last);
+    if (span !== this.current) {
       this.spans[this.current]?.element.classList.remove('hp-seg--current');
-      this.spans[at]?.element.classList.add('hp-seg--current');
-      this.current = at;
+      this.spans[span]?.element.classList.add('hp-seg--current');
+      this.current = span;
     }
   }
 

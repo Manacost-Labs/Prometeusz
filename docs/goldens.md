@@ -1,6 +1,6 @@
 # Goldens: what a change did to the picture
 
-One command shoots 153 scenes of the player and shows the ones that look different from their goldens:
+One command shoots 155 scenes of the player and shows the ones that look different from their goldens:
 
 ```
 npm run -w @hearthpulse/player goldens -- check

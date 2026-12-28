@@ -62,7 +62,8 @@ for (const size of portrait) {
         expect(cut).toEqual([]);
         expect(places.size).toBe(1);
         expect(lines).toBeLessThanOrEqual(3);
-        if (game !== 'duos') expect(lines).toBeGreaterThan(1);
+        // The games' longest action wraps on the narrower phone: more than one line is seen there.
+        if (game !== 'duos' && size.width === 360) expect(lines).toBeGreaterThan(1);
       });
     });
   }

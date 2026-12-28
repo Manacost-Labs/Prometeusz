@@ -1,35 +1,44 @@
+@import './fonts.css';
 @import './ui/appearance.css';
 
-/* The player's look outside the board (design.md §Э2): tokens, panel, timeline, states, preview, dev page.
-   One theme. The board itself is the game's art. */
+/* The player's look outside the board: Graphite, the Hearthpulse app's own (docs/player.md, "The look"): neutral surfaces,
+   square corners, one blue accent and one filled button. A host's theme (app.html `?bg=…`, `hp-replay-theme`) sets the
+   `--hpt-*` tokens on <html>; what it leaves out stays Graphite. The board itself is the game's art. */
 
+.hp-app,
 .hp-player,
 .hp-dev,
 .hp-shell {
-  --hp-stage: #140d08;
-  --hp-panel: #2e160b;
-  --hp-panel-raised: #3e271a;
-  --hp-hover: rgba(245, 231, 198, 0.14);
-  --hp-pressed: rgba(245, 231, 198, 0.2);
-  --hp-line: rgba(241, 210, 126, 0.24);
-  --hp-text: #f5e7c6;
-  --hp-muted: #cdb894;
-  --hp-accent: #d9ab49;
-  --hp-accent-light: #f1d27e;
-  --hp-on-accent: #2e160b;
+  --hp-stage: var(--hpt-bg, #0d0f12);
+  --hp-panel: var(--hpt-surface, #15181d);
+  --hp-text: var(--hpt-text, #e7e9ec);
+  --hp-muted: var(--hpt-muted, #9aa2ad);
+  --hp-line: var(--hpt-border, #2b313b);
+  --hp-accent: var(--hpt-accent, #4c8dff);
+  --hp-on-accent: var(--hpt-accent-text, #0b1730);
+  --hp-r: var(--hpt-radius, 0px);
+  /* Made of the tokens above, so a host's light theme reads as the dark one does. */
+  --hp-panel-raised: color-mix(in srgb, var(--hp-panel) 95%, var(--hp-text));
+  --hp-control: color-mix(in srgb, var(--hp-panel) 93%, var(--hp-text));
+  --hp-hover: color-mix(in srgb, var(--hp-text) 9%, transparent);
+  --hp-pressed: color-mix(in srgb, var(--hp-text) 15%, transparent);
+  --hp-selected: color-mix(in srgb, var(--hp-accent) 18%, transparent);
+  --hp-accent-light: color-mix(in srgb, var(--hp-accent) 78%, var(--hp-text));
   --hp-focus: var(--hp-accent-light);
   --hp-won: #8ccf63;
-  --hp-won-soft: rgba(140, 207, 99, 0.24);
   --hp-lost: #ec6a52;
-  --hp-lost-soft: rgba(236, 106, 82, 0.24);
-  --hp-span: rgba(245, 231, 198, 0.16);
-  --hp-scrim: rgba(20, 13, 8, 0.72);
-  --hp-font-ui: system-ui, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --hp-span: color-mix(in srgb, var(--hp-text) 13%, transparent);
+  --hp-span-faint: color-mix(in srgb, var(--hp-text) 7%, transparent);
+  --hp-scrim: color-mix(in srgb, var(--hp-stage) 78%, transparent);
+  --hp-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+  --hp-font-ui: Manrope, "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --hp-font-num: Rubik, var(--hp-font-ui);
   --hp-motion-instant: 90ms;
   --hp-motion-fast: 140ms;
   --hp-motion-base: 220ms;
   --hp-ease: cubic-bezier(0.22, 1, 0.36, 1);
   --hp-ring: 0 0 0 2px var(--hp-stage), 0 0 0 4px var(--hp-focus);
+  scrollbar-color: var(--hp-line) transparent;
 }
 
 .hp-player {
@@ -113,8 +122,9 @@
   width: min(440px, 100%);
   padding: 24px;
   border: 1px solid var(--hp-line);
-  border-radius: 12px;
-  background: color-mix(in srgb, var(--hp-panel) 96%, transparent);
+  border-radius: var(--hp-r);
+  background: var(--hp-panel);
+  box-shadow: var(--hp-shadow);
   text-align: left;
 }
 
@@ -154,23 +164,23 @@
 
 /* A step waiting for its textures (QA P4g Q2): small, over the frame; the pointer goes through to the table. */
 .hp-card--waiting {
-  padding: 12px 16px;
+  padding: 10px 16px;
   pointer-events: none;
 }
 
 .hp-progress {
   width: 240px;
   max-width: 100%;
-  height: 4px;
+  height: 3px;
   margin: 12px auto 0;
-  border-radius: 2px;
-  background: var(--hp-panel-raised);
+  border-radius: min(var(--hp-r), 2px);
+  background: var(--hp-span);
   overflow: hidden;
 }
 
 .hp-progress__fill {
   height: 100%;
-  border-radius: 2px;
+  border-radius: min(var(--hp-r), 2px);
   background: var(--hp-accent);
   transition: width var(--hp-motion-base) var(--hp-ease);
 }
@@ -206,9 +216,9 @@
   gap: 8px;
   min-height: 40px;
   padding: 0 16px;
-  border: 1px solid var(--hp-line);
-  border-radius: 8px;
-  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--hp-r);
+  background: var(--hp-control);
   color: var(--hp-text);
   font: 600 14px/20px var(--hp-font-ui);
   cursor: pointer;
@@ -216,7 +226,7 @@
 }
 
 .hp-button:hover {
-  background: var(--hp-hover);
+  background: color-mix(in srgb, var(--hp-panel) 86%, var(--hp-text));
 }
 
 .hp-button--primary {
@@ -230,8 +240,8 @@
 }
 
 .hp-button--toggle[aria-pressed="true"] {
-  background: var(--hp-hover);
-  border-color: var(--hp-accent-light);
+  background: var(--hp-selected);
+  box-shadow: inset 0 -2px 0 var(--hp-accent);
 }
 
 .hp-round {
@@ -243,7 +253,7 @@
   height: 40px;
   padding: 0;
   border: 0;
-  border-radius: 50%;
+  border-radius: var(--hp-r);
   background: transparent;
   color: var(--hp-text);
   font: 600 14px/20px var(--hp-font-ui);
@@ -267,7 +277,7 @@
 
 .hp-play {
   width: 48px;
-  height: 48px;
+  height: 40px;
   background: var(--hp-accent);
   color: var(--hp-on-accent);
 }
@@ -462,27 +472,30 @@
   align-items: center;
 }
 
+.hp-speed__option,
+.hp-speed-cycle,
+.hp-position,
+.hp-seg__label {
+  font-family: var(--hp-font-num);
+}
+
 .hp-speed__option {
-  border-radius: 8px;
   color: var(--hp-muted);
 }
 
-.hp-speed__option[aria-pressed="true"] {
+/* What is on: a quiet plate with the accent under it. */
+:is(.hp-speed__option, .hp-marks)[aria-pressed="true"] {
+  background: var(--hp-selected);
+  box-shadow: inset 0 -2px 0 var(--hp-accent);
   color: var(--hp-text);
-  box-shadow: inset 0 -2px 0 var(--hp-accent-light);
 }
 
-.hp-speed__option[aria-pressed="true"]:focus-visible {
-  box-shadow: inset 0 -2px 0 var(--hp-accent-light), var(--hp-ring);
+:is(.hp-speed__option, .hp-marks)[aria-pressed="true"]:focus-visible {
+  box-shadow: inset 0 -2px 0 var(--hp-accent), var(--hp-ring);
 }
 
-.hp-marks[aria-pressed="true"] {
-  color: var(--hp-accent-light);
-  box-shadow: inset 0 0 0 2px var(--hp-accent-light);
-}
-
-.hp-marks[aria-pressed="true"]:focus-visible {
-  box-shadow: inset 0 0 0 2px var(--hp-accent-light), var(--hp-ring);
+.hp-round[aria-expanded="true"] {
+  background: var(--hp-pressed);
 }
 
 .hp-tools {
@@ -492,16 +505,37 @@
 }
 
 .hp-volume {
+  --hp-level: 0%;
   width: 72px;
-  margin: 0 4px;
-  accent-color: var(--hp-accent-light);
+  height: 24px;
+  margin: 0 6px 0 2px;
+  appearance: none;
+  background: linear-gradient(var(--hp-accent), var(--hp-accent)) 0 50% / var(--hp-level) 4px no-repeat,
+    linear-gradient(var(--hp-field-line), var(--hp-field-line)) 0 50% / 100% 4px no-repeat;
   cursor: pointer;
+}
+
+.hp-volume::-webkit-slider-thumb {
+  width: 8px;
+  height: 16px;
+  border: 0;
+  border-radius: var(--hp-r);
+  appearance: none;
+  background: var(--hp-text);
+}
+
+.hp-volume::-moz-range-thumb {
+  width: 8px;
+  height: 16px;
+  border: 0;
+  border-radius: var(--hp-r);
+  background: var(--hp-text);
 }
 
 .hp-volume:focus-visible {
   outline: none;
   box-shadow: var(--hp-ring);
-  border-radius: 4px;
+  border-radius: var(--hp-r);
 }
 
 /* ‹ «Ход 4 · Бой · соперник: …» › and the action: the action shrinks first, then the line of the turn. */
@@ -522,9 +556,9 @@
   max-width: 60%;
   height: 40px;
   padding: 0 6px 0 12px;
-  border: 1px solid var(--hp-line);
-  border-radius: 8px;
-  background: transparent;
+  border: 0;
+  border-radius: var(--hp-r);
+  background: var(--hp-control);
   color: var(--hp-text);
   font: 600 14px/20px var(--hp-font-ui);
   cursor: pointer;
@@ -533,7 +567,7 @@
 
 .hp-where:hover,
 .hp-where[aria-expanded="true"] {
-  background: var(--hp-hover);
+  background: color-mix(in srgb, var(--hp-panel) 86%, var(--hp-text));
 }
 
 .hp-where__text {
@@ -579,11 +613,12 @@
   white-space: nowrap;
 }
 
-/* Timeline. */
+/* Timeline: flat spans, a combat with its result's colour under it, the steps played as a line along the bottom. */
 .hp-timeline {
+  --hp-track: 6px;
   position: relative;
   height: 32px;
-  border-radius: 6px;
+  border-radius: var(--hp-r);
   cursor: pointer;
   touch-action: none;
   outline: none;
@@ -597,7 +632,7 @@
 
 .hp-timeline__track {
   position: absolute;
-  inset: 6px 0;
+  inset: var(--hp-track) 0;
 }
 
 .hp-seg {
@@ -609,14 +644,15 @@
   justify-content: center;
   border-left: 1px solid var(--hp-panel);
   border-right: 1px solid var(--hp-panel);
-  border-radius: 3px;
+  border-radius: min(var(--hp-r), 3px);
   background: var(--hp-span);
   overflow: hidden;
 }
 
 .hp-seg--start,
-.hp-seg--end {
-  background: rgba(245, 231, 198, 0.08);
+.hp-seg--end,
+.hp-seg--theirs {
+  background: var(--hp-span-faint);
 }
 
 .hp-seg--end {
@@ -625,23 +661,24 @@
   color: var(--hp-muted);
 }
 
+/* The hatching tells a lost combat from a won one without the colour. */
 .hp-seg--won {
-  background: var(--hp-won-soft);
-  box-shadow: inset 0 0 0 1px var(--hp-won);
+  background: color-mix(in srgb, var(--hp-won) 20%, transparent);
+  box-shadow: inset 0 -2px 0 var(--hp-won);
   color: var(--hp-won);
 }
 
 .hp-seg--lost {
   background:
-    repeating-linear-gradient(45deg, rgba(236, 106, 82, 0.35) 0 2px, transparent 2px 6px),
-    var(--hp-lost-soft);
-  box-shadow: inset 0 0 0 1px var(--hp-lost);
+    repeating-linear-gradient(135deg, color-mix(in srgb, var(--hp-lost) 26%, transparent) 0 2px, transparent 2px 6px),
+    color-mix(in srgb, var(--hp-lost) 18%, transparent);
+  box-shadow: inset 0 -2px 0 var(--hp-lost);
   color: var(--hp-lost);
 }
 
 .hp-seg--tie {
-  background: transparent;
-  box-shadow: inset 0 0 0 1px var(--hp-muted);
+  background: var(--hp-span-faint);
+  box-shadow: inset 0 -2px 0 var(--hp-muted);
   color: var(--hp-muted);
 }
 
@@ -651,39 +688,49 @@
   color: var(--hp-muted);
 }
 
-/* A Constructed game (P4r): our turns lighter, the opponent's darker; numbers on both. */
+/* A Constructed game (P4r): our turns in the accent, the opponent's quiet; numbers on both. */
 .hp-seg--ours {
-  background: rgba(241, 210, 126, 0.26);
-}
-
-.hp-seg--ours .hp-seg__label {
-  color: var(--hp-text);
-}
-
-.hp-seg--theirs {
-  background: rgba(245, 231, 198, 0.08);
+  background: color-mix(in srgb, var(--hp-accent) 28%, transparent);
 }
 
 .hp-seg--current {
-  box-shadow: inset 0 0 0 2px var(--hp-accent-light);
+  box-shadow: inset 0 0 0 2px var(--hp-accent);
 }
 
 .hp-seg__label {
   font-size: 12px;
   line-height: 12px;
-  font-weight: 600;
-  color: var(--hp-muted);
+  font-weight: 500;
+  color: color-mix(in srgb, var(--hp-muted) 70%, var(--hp-text));
   font-variant-numeric: tabular-nums;
 }
 
-/* Its own compositor layer (P4q): a step moves it without repainting the timeline under it. */
+.hp-seg--ours .hp-seg__label,
+.hp-seg--current .hp-seg__label {
+  color: var(--hp-text);
+}
+
+/* Their own compositor layers (P4q): a step moves them without repainting the timeline under them. */
+.hp-timeline__played {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: calc(var(--hp-track) - 4px);
+  height: 2px;
+  background: var(--hp-accent);
+  transform: scaleX(0);
+  transform-origin: 0 50%;
+  pointer-events: none;
+  will-change: transform;
+}
+
 .hp-timeline__position {
   position: absolute;
-  top: 2px;
-  bottom: 2px;
+  top: calc(var(--hp-track) - 4px);
+  bottom: calc(var(--hp-track) - 4px);
   width: 2px;
   margin-left: -1px;
-  background: var(--hp-accent-light);
+  background: var(--hp-text);
   pointer-events: none;
   will-change: transform;
 }
@@ -691,34 +738,32 @@
 .hp-timeline__position::before {
   content: "";
   position: absolute;
-  top: -3px;
+  top: 0;
   left: -4px;
   width: 10px;
-  height: 10px;
-  border: 1px solid var(--hp-panel);
-  background: var(--hp-accent-light);
-  transform: rotate(45deg);
+  height: 6px;
+  border-radius: min(var(--hp-r), 2px);
+  background: var(--hp-text);
 }
 
-.hp-timeline:focus-visible .hp-timeline__position::before {
-  top: -4px;
+.hp-timeline:is(:hover, :focus-visible, [data-pressed="true"]) .hp-timeline__position::before {
   left: -5px;
   width: 12px;
-  height: 12px;
+  height: 8px;
 }
 
 .hp-timeline__hover {
   position: absolute;
-  top: 2px;
-  bottom: 2px;
+  top: calc(var(--hp-track) - 4px);
+  bottom: calc(var(--hp-track) - 4px);
   width: 1px;
-  background: rgba(245, 231, 198, 0.5);
+  background: color-mix(in srgb, var(--hp-text) 50%, transparent);
   pointer-events: none;
 }
 
 .hp-timeline__out {
   position: absolute;
-  bottom: -9px;
+  bottom: -8px;
   margin-left: -6px;
   overflow: visible;
   color: var(--hp-text);
@@ -743,9 +788,9 @@
   max-width: min(560px, 100%);
   padding: 4px 10px 5px;
   border: 1px solid var(--hp-line);
-  border-radius: 8px;
+  border-radius: var(--hp-r);
   background: var(--hp-panel-raised);
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
+  box-shadow: var(--hp-shadow);
   color: var(--hp-text);
   font-size: 12px;
   line-height: 16px;
@@ -784,8 +829,9 @@
   overscroll-behavior: contain;
   padding: 12px 16px;
   border: 1px solid var(--hp-line);
-  border-radius: 8px;
+  border-radius: var(--hp-r);
   background: var(--hp-panel-raised);
+  box-shadow: var(--hp-shadow);
   z-index: 3;
   animation: hp-pop var(--hp-motion-base) var(--hp-ease);
 }
@@ -845,8 +891,7 @@
   margin: 0 2px;
   padding: 0 5px;
   border: 1px solid var(--hp-line);
-  border-bottom-width: 2px;
-  border-radius: 4px;
+  border-radius: var(--hp-r);
   background: var(--hp-panel);
   color: var(--hp-text);
   font: 600 12px/18px var(--hp-font-ui);
@@ -908,7 +953,7 @@
   min-height: 40px;
   padding: 0 8px;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--hp-r);
   background: transparent;
   color: var(--hp-text);
   font: 14px/20px var(--hp-font-ui);
@@ -921,12 +966,12 @@
 }
 
 .hp-turns__item[aria-current] {
-  background: var(--hp-pressed);
-  box-shadow: inset 3px 0 0 var(--hp-accent-light);
+  background: var(--hp-selected);
+  box-shadow: inset 2px 0 0 var(--hp-accent);
 }
 
 .hp-turns__item[aria-current]:focus-visible {
-  box-shadow: inset 3px 0 0 var(--hp-accent-light), var(--hp-ring);
+  box-shadow: inset 2px 0 0 var(--hp-accent), var(--hp-ring);
 }
 
 .hp-turns__name,
@@ -1009,8 +1054,8 @@
   max-width: 40%;
   padding: 2px 10px;
   border: 1px solid var(--hp-line);
-  border-radius: 8px;
-  background: color-mix(in srgb, var(--hp-panel) 80%, transparent);
+  border-radius: var(--hp-r);
+  background: color-mix(in srgb, var(--hp-panel) 88%, transparent);
   color: var(--hp-text);
   font: 600 13px/20px var(--hp-font-ui);
   white-space: nowrap;
@@ -1031,13 +1076,13 @@
   left: 50%;
   transform: translate(-50%, -50%);
   padding: 12px 40px;
-  border: 2px solid var(--hp-accent);
-  border-radius: 14px;
-  background: color-mix(in srgb, var(--hp-panel) 88%, transparent);
-  color: var(--hp-accent-light);
+  border: 1px solid var(--hp-line);
+  border-bottom: 3px solid var(--hp-won);
+  border-radius: var(--hp-r);
+  background: color-mix(in srgb, var(--hp-panel) 92%, transparent);
+  color: var(--hp-text);
   font: 700 clamp(24px, 5vw, 56px) / 1.2 var(--hp-font-ui);
   letter-spacing: 0.02em;
-  text-shadow: 0 2px 6px rgba(0, 0, 0, 0.6);
   pointer-events: none;
   opacity: 0;
   will-change: opacity;
@@ -1048,8 +1093,7 @@
 }
 
 .hp-end[data-won="false"] {
-  border-color: var(--hp-lost);
-  color: var(--hp-text);
+  border-bottom-color: var(--hp-lost);
 }
 
 .hp-player[data-mode="narrow"] .hp-match {
@@ -1070,7 +1114,7 @@
   min-height: 32px;
   padding: 0 0 0 12px;
   border: 1px solid var(--hp-line);
-  border-radius: 8px;
+  border-radius: var(--hp-r);
   background: color-mix(in srgb, var(--hp-panel) 92%, transparent);
   font-size: 13px;
   line-height: 18px;
@@ -1093,7 +1137,7 @@
   width: 32px;
   height: 32px;
   border: 0;
-  border-radius: 8px;
+  border-radius: var(--hp-r);
   background: transparent;
   color: var(--hp-text);
   cursor: pointer;
@@ -1244,7 +1288,7 @@
   justify-content: center;
   gap: 12px;
   border: 2px dashed var(--hp-accent-light);
-  border-radius: 12px;
+  border-radius: var(--hp-r);
   background: var(--hp-scrim);
   color: var(--hp-text);
   font-size: 16px;
@@ -1289,55 +1333,13 @@
   margin: 0;
   height: 100vh;
   overflow: hidden;
-  background: var(--hp-stage, #140d08);
+  background: var(--hp-stage);
 }
 
 .hp-app__player {
   width: 100vw;
   height: 100vh;
 }
-
-/* The host's theme (app.html `?bg=…`, `hp-replay-theme`): its tokens (--hpt-*, set on <html>) drive everything outside
-   the board; a token not given is Graphite, the app's own. The board stays the game's art. */
-html[data-hp-themed] .hp-app,
-html[data-hp-themed] .hp-player,
-html[data-hp-themed] .hp-shell {
-  --hp-stage: var(--hpt-bg, #0d0f12);
-  --hp-panel: var(--hpt-surface, #15181d);
-  --hp-panel-raised: color-mix(in srgb, var(--hp-panel) 88%, var(--hp-text));
-  --hp-hover: color-mix(in srgb, var(--hp-text) 10%, transparent);
-  --hp-pressed: color-mix(in srgb, var(--hp-text) 16%, transparent);
-  --hp-line: var(--hpt-border, #2b313b);
-  --hp-text: var(--hpt-text, #e7e9ec);
-  --hp-muted: var(--hpt-muted, #9aa2ad);
-  --hp-accent: var(--hpt-accent, #4c8dff);
-  --hp-accent-light: color-mix(in srgb, var(--hp-accent) 78%, #fff);
-  --hp-on-accent: var(--hpt-accent-text, #0b1730);
-  --hp-focus: var(--hp-accent);
-  --hp-span: color-mix(in srgb, var(--hp-text) 12%, transparent);
-  --hp-span-faint: color-mix(in srgb, var(--hp-text) 6%, transparent);
-  --hp-scrim: color-mix(in srgb, var(--hp-stage) 72%, transparent);
-  --hp-r: var(--hpt-radius, 0px);
-  --hp-font-ui: Manrope, "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
-  --hp-font-num: Rubik, var(--hp-font-ui);
-  scrollbar-color: var(--hp-line) transparent;
-}
-
-html[data-hp-themed] .hp-player :is(.hp-round, .hp-button, .hp-where, .hp-popover, .hp-tip, .hp-card, .hp-match,
-  .hp-banner, .hp-banner__close, .hp-turns__item, .hp-timeline, .hp-speed__option, kbd) {
-  border-radius: var(--hp-r);
-}
-
-html[data-hp-themed] .hp-player .hp-seg { border-radius: min(var(--hp-r), 3px); }
-html[data-hp-themed] .hp-player :is(.hp-seg--start, .hp-seg--end, .hp-seg--theirs) { background: var(--hp-span-faint); }
-html[data-hp-themed] .hp-player .hp-seg--ours { background: color-mix(in srgb, var(--hp-accent) 30%, transparent); }
-html[data-hp-themed] .hp-player .hp-seg--current { box-shadow: inset 0 0 0 2px var(--hp-accent); }
-html[data-hp-themed] .hp-player .hp-timeline__hover { background: color-mix(in srgb, var(--hp-text) 50%, transparent); }
-html[data-hp-themed] .hp-player :is(.hp-timeline__position, .hp-timeline__position::before) { background: var(--hp-accent); }
-html[data-hp-themed] .hp-player .hp-volume { accent-color: var(--hp-accent); }
-html[data-hp-themed] .hp-player :is(.hp-position, .hp-seg__label, .hp-speed__option, .hp-speed-cycle) { font-family: var(--hp-font-num); }
-html[data-hp-themed] .hp-player .hp-speed__option[aria-pressed="true"] { box-shadow: inset 0 -2px 0 var(--hp-accent); }
-html[data-hp-themed] .hp-player :is(.hp-marks, .hp-turns__item)[aria-pressed="true"] { color: var(--hp-accent); }
 
 /* Embed (app.html `?embed=app`, the app's Replay tab): one compact bar under a board as wide as the page; 32 px square
    controls; a thin timeline; the step's action on one line; the rights line small. Every size is fixed, so nothing
@@ -1402,7 +1404,7 @@ html[data-hp-embed="app"] .hp-player .hp-where__text {
   flex: 1 1 auto;
   text-align: left;
   white-space: normal;
-  line-height: 15px;
+  line-height: 16px;
   text-wrap: balance;
 }
 
@@ -1544,23 +1546,13 @@ html[data-hp-embed="app"] .hp-player:not([data-mode="narrow"]) .hp-position {
 }
 
 html[data-hp-embed="app"] .hp-timeline {
-  height: 22px;
-}
-
-html[data-hp-embed="app"] .hp-timeline__track {
-  inset: 5px 0;
+  --hp-track: 5px;
+  height: 24px;
 }
 
 html[data-hp-embed="app"] .hp-seg__label {
   font-size: 10px;
   line-height: 10px;
-}
-
-html[data-hp-embed="app"] .hp-timeline__position::before {
-  top: -2px;
-  left: -3px;
-  width: 8px;
-  height: 8px;
 }
 
 html[data-hp-embed="app"] .hp-footer {
@@ -1578,8 +1570,6 @@ html[data-hp-embed="app"] .hp-footer {
 html[data-hp-embed="app"] .hp-card {
   width: min(360px, 100%);
   padding: 14px 16px;
-  border-color: var(--hp-line);
-  background: var(--hp-panel);
   box-shadow: none;
 }
 

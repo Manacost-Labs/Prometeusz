@@ -21,7 +21,7 @@ test('the published player starts and its packaged worker decodes a picture', as
       const local = url.origin === 'http://localhost:5183';
       // WebKit reads a Blob (the decoder's picture) through a request of its own and shows it here.
       if (url.protocol === 'blob:') await route.continue();
-      else if (local && /^\/replay-player\/(app\.html|assets\/[\w.-]+|ui\/logo\.svg)$/.test(url.pathname)) {
+      else if (local && /^\/replay-player\/(app\.html|assets\/[\w.-]+|fonts\/[\w-]+\.woff2|ui\/logo\.svg)$/.test(url.pathname)) {
         await route.fulfill({ path: resolve(dist, url.pathname.slice('/replay-player/'.length)) });
       } else if (local && url.pathname === '/local.hpr') {
         await route.fulfill({ path: resolve('../hpr/test/fixtures/synthetic-duos.hpr') });

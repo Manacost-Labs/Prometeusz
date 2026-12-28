@@ -274,6 +274,14 @@ export const SPAWN_IN_TURN: readonly (readonly (readonly [number, number, number
     [467, 1.9, 3.6], [500, 1.4, 3.4], [533, -1.2, 1.3], [567, -3, 0], [600, -2.5, 0], [633, -1.3, 0], [667, 0, 0]],
 ];
 
+/**
+ * A spell of ours out of the hand (`Card_Hand_Coin_SummonOut`: type 1 of the hand's spells, 161 in Battlegrounds;
+ * particles.json): 6 up in its own space by 0.4 s (iTween easeOutQuad), which the hand squashes to an eighth, in its glow;
+ * at 0.5 s it is hidden and its rays burst. Ждёт записи: where the client has it by then. Battlegrounds brings it to the
+ * middle of the table meanwhile, an ordinary game shows it large first, so that it can be read.
+ */
+export const CAST = { rise: 400, out: 500, lift: 0.75 } as const;
+
 /** Parts of steps (design §П1 unless named as client data or video frames above). */
 export const PART = {
   /** A bought card on its way to the hand once released: recording 34.3 -> 34.6 s (0.2-0.3 s); the drag is the player's. */
