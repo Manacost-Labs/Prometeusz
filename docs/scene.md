@@ -390,7 +390,7 @@ WebGL needs `Access-Control-Allow-Origin`. On 2026-12-22 `api.hs-manacost.ru`, `
 hosts. Its pictures (`images.crop`) were a deck list's strips of 243x64 anyway, not portraits.
 A private image host opts out of public API requests.
 
-The bitmap decoder limits render width to 360 px. The shared cache holds up to 256 textures (AC14). While step `i` is shown the textures of steps `i+1..i+3` are requested. While a card's picture loads it
+The bitmap decoder limits render width to 360 px. The shared cache holds up to 256 textures (AC14). While step `i` is shown the textures of steps `i+1..i+3` are requested, and the card renders (from a far host) of steps `i+4..i+12`. While a card's picture loads it
 shows an empty slot (one texture shared by all loading cards); when it arrives the scene is drawn again, also under
 reduced motion. When a hand render fails, the scene copies a local portrait into the substitute card if one
 is available. A missing image otherwise shows the name or a question mark. Cards without a visible ID never
@@ -1004,6 +1004,9 @@ client's data:
   the file's keys upper-cased, once each, sorted ordinal (`ABERRATION,DEMON,ELEMENTAL,QUILBOAR,UNDEAD`), joined by
   commas, whatever order the file has (`minionTypesKey`). Drawn at the banner's `CaptionText`; no keys, a key that is
   not capitals and `_`, or a pack without the picture (37.2's has none; P2i): no line.
+- **After the pick.** What a choice gives (a new hero power, room in the hand, damage, a summon, Bob's row held back at a
+  turn's start) starts at the pick (`SCREEN_MS.discoverPick`; Constructed `CHOICE_PICK`), never while the cards still
+  come in: `test/choices.test.ts`.
 - **Discover, trinket, quest** (`Choice` step): the card renders in a row with the green line of a card to pick, the
   banner "Choose One" (`choice.banner`, at the board's bone `ChoiceBanner`) and Hide (`choice.hide`); at the pick what
   it gives (hand card, trinket) arrives; in the next step the others, the banner and Hide vanish within a frame and the
@@ -1557,8 +1560,14 @@ of the x4 combat at an unlimited frame rate; the same combat is then measured ag
   showing a branch it switches on; the tier flag cut out of `Card_Play_Ally`; only the meshes of the built templates
   downloaded, `ensure` adding one later (m6).
 - `test/textures.test.ts` (AC14): at most 256 textures, the least recently used evicted and disposed, one load per
-  URL, the next three steps preloaded, portraits and renders from the pack, the CDN only for renders the pack lacks.
+  URL, the next three steps preloaded (card renders of twelve), portraits and renders from the pack, the CDN only for renders the pack lacks.
 - `test/assets.test.ts`: the render chain pack → CDN → named stand-in, without a stand-in shown between the two loads.
 
 Licences of what the package uses: `packages/scene/THIRD-PARTY-NOTICES.md`. Coliseum, Joust, Firestone and HDT were
 not read; their code and sprites are not used.
+
+`node packages/scene/scripts/replay-audit.ts <folder>` (with `HP_ASSETS_DIR`) goes through every step of every `.hpr` of
+a folder without a browser: exceptions, numbers that are not finite, an animation that does not end on its still scene,
+two cards in one place, cards drawn without being in the frame or left out of it, health, attack and armor against the
+file's own tags, ids the pack does not know, steps that show nothing or take over 8 s. It prints a file's date, a step and
+card ids, never a player's name. 85 games take half a minute.

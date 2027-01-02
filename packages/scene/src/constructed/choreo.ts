@@ -5,7 +5,7 @@
 // numbers, health, popped shields) -> deaths -> summons and neighbours closing up -> grown numbers pulsing. Timings
 // are design values until a recording of the Constructed client (калибровать, handover-P4r). What the game lets run while
 // the player goes on (the lane `tail`) does not lengthen its step: the next step takes it over (`Timeline.carry`).
-import type { CnStep } from '@hearthpulse/hpr';
+import type { CnSide, CnStep } from '@hearthpulse/hpr';
 import { attack, Builder, keyOf, popped, settle, summons, type Timeline, type Track } from '../choreo.ts';
 import { NUM_PROPS, STEP_PROPS, type Obj, type SceneState } from '../model.ts';
 import { CLIENT, PART, VIDEO } from '../timings.ts';
@@ -21,7 +21,7 @@ import { objectChanges } from './objects.ts';
 import { crowdedRow } from './rows.ts';
 import { STD_KEYS } from './standard.ts';
 import { animateSpellEffect } from './play-effects.ts';
-import { CN_MS } from './times.ts';
+import { CHOICE_PICK, CN_MS } from './times.ts';
 import { SIGIL_MS } from './sigil.ts';
 import { triggerPlan } from './triggers.ts';
 
@@ -164,6 +164,8 @@ export interface CnStepContext {
   carry?: readonly Track[] | undefined;
   /** Whether a card has a battlecry (the card data's `BATTLECRY`). */
   cries?: ((cardId: string) => boolean) | undefined;
+  /** The side whose hero attacks in the step right after this one. */
+  strikesNext?: CnSide | undefined;
 }
 
 export function choreographConstructed(prev: SceneState, step: CnStep, next: SceneState, ctx: CnStepContext = {}): Timeline {
@@ -224,7 +226,7 @@ export function choreographConstructed(prev: SceneState, step: CnStep, next: Sce
       for (const o of Object.values(next.objects)) {
         if (o.key in prev.objects || !(o.key.startsWith('choice:') || o.key.startsWith('screen:c'))) continue;
         enter(b, o.key, cleared, PART.choiceIn, 0.8, 'choice');
-        if (o.used) b.bump(o.key, 'flash', cleared + PART.choiceIn + 150, 400, 1, 'choice');
+        if (o.used) b.bump(o.key, 'flash', cleared + CHOICE_PICK, 400, 1, 'choice');
       }
       break;
     case 'TurnStart':
@@ -291,13 +293,14 @@ export function choreographConstructed(prev: SceneState, step: CnStep, next: Sce
   // Damage numbers, health and popped shields at the impact; a turn's start shows its triggers' as its cards come.
   const hit = hits(b, step);
   const shields = popped(b);
-  const stars = triggerPlan(step, prev, next, impact ?? (kind === 'TurnStart' ? CN_MS.turnStart / 2 : 0), landed, new Set([...hit.keys(), ...shields]));
+  const stars = triggerPlan(step, prev, next, impact ?? (kind === 'TurnStart' ? CN_MS.turnStart / 2 : kind === 'Choice' ? cleared + CHOICE_PICK : 0), landed, new Set([...hit.keys(), ...shields]));
+  /** The step's blow; in a choice the pick, which all it gives comes after. */
   const { at } = stars;
   if (impact !== null) impact = at;
   const own = Math.max(ownLength(step), impact !== null ? impact + tail : kind === 'TurnStart' ? tail : 0);
   const quiet = kind === 'Start' || kind === 'Mulligan';
   // The hero the Fatigue card hits takes its damage as the card goes.
-  const tired = fatigue(b, step, impact ?? 0, hit);
+  const tired = fatigue(b, step, impact ?? (kind === 'Choice' ? at : 0), hit);
   const hitAt = (key: string): number => tired.get(key) ?? stars.when.get(key) ?? at;
   if (!quiet) {
     for (const [key, value] of hit) if (!tired.has(key)) splat(b, key, hitAt(key) + (b.before(key)?.kind === 'hero' ? VIDEO.heroSplat : 0), value);
@@ -368,7 +371,7 @@ export function choreographConstructed(prev: SceneState, step: CnStep, next: Sce
   // Drawn cards, then neighbours closing up and moving to their places.
   const drawAt = Math.max(kind === 'TurnStart' ? 0 : at, stars.draw);
   const afterDraw = draws(b, drawAt, quiet);
-  const shiftAt = afterDeath > at ? afterDeath : summoned.length > 0 ? summonAt : kind === 'Play' || kind === 'Attack' ? at : 0;
+  const shiftAt = afterDeath > at ? afterDeath : summoned.length > 0 ? summonAt : kind === 'Play' || kind === 'Attack' || kind === 'Choice' ? at : 0;
   // A battlecry with a target: its side made room as the card landed (unless one of that side's cards dies of it). A hand
   // makes room for a new card as that one comes, not once the dead are gone.
   const comes = new Set(Object.values(next.objects).filter((o) => o.kind === 'hand' && !(o.key in prev.objects)).map((o) => o.side));
@@ -444,7 +447,9 @@ export function choreographConstructed(prev: SceneState, step: CnStep, next: Sce
       const from = p === 'health' ? a.health + (healed.get(key) ?? 0) : a[p];
       if (from === z[p] || (b.has(key, p) && !(p === 'health' && healed.has(key)))) continue;
       const damage = hit.has(key) && (p === 'health' || p === 'healthTone' || p === 'armor');
-      b.add(key, p, damage ? hitAt(key) : unseen ? 0 : pulseAt, 0, from, z[p], 'step', damage ? 'impact' : 'stat');
+      // The weapon wears out with the blow, not once the dead are gone.
+      const worn = kind === 'Attack' && z.kind === 'weapon' && z.health < a.health && (p === 'health' || p === 'healthTone');
+      b.add(key, p, damage ? hitAt(key) : unseen ? 0 : worn ? at : pulseAt, 0, from, z[p], 'step', damage || worn ? 'impact' : 'stat');
       if ((p === 'attack' || p === 'health') && z[p] > Number(from) && (z.kind === 'minion' || z.kind === 'hero')) grew = true;
     }
     for (const p of NUM_PROPS) {
@@ -480,7 +485,10 @@ export function choreographConstructed(prev: SceneState, step: CnStep, next: Sce
   for (const p of ['board', 'phase', 'crater'] as const) if (prev[p] !== next[p]) b.add('', p, 0, 0, prev[p], next[p], 'step', 'board');
   for (const p of ['gold', 'maxGold'] as const) if (prev[p] !== next[p]) b.add('', p, quiet ? 0 : at, 0, prev[p], next[p], 'step', 'stat');
 
-  const least = Math.max(own, afterDraw, knocked, held);
+  // A hero strikes with a weapon that is there: the step before waits for it, not for its glow alone (`equip`).
+  const armed = b.tracks.filter((tr) => ctx.strikesNext && tr.prop === 'alpha' && !b.carried.has(tr) && b.after(tr.key)?.kind === 'weapon'
+    && b.after(tr.key)?.side === ctx.strikesNext).map((tr) => tr.start + tr.dur);
+  const least = Math.max(own, afterDraw, knocked, held, ...armed);
   objectChanges(b, step, strikesOf(step, next));
   const settled = settle(b, least);
   // The arrow, from the card on the table (as it lands) or the hero who played it.

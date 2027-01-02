@@ -1,4 +1,5 @@
 // The times of the Constructed steps (`choreo.ts`, `moves.ts`, `fx.ts`).
+import { PART } from '../timings.ts';
 
 /** The Constructed steps' own times (ms at x1; калибровать by a recording of the client). */
 export const CN_MS = {
@@ -113,6 +114,9 @@ export const CN_MS = {
    */
   questProgress: { grow: 250, hold: 1000, shrink: 500 },
 } as const;
+
+/** From a choice's first card to its pick, which lights then; what it gives comes after it. */
+export const CHOICE_PICK = PART.choiceIn + 150;
 
 /** `GameStart_HeroSocketIn_opponent` (clips.json, 1.533 s): [ms, x, y, z] from the socket; ours is `CLIENT.socketIn`. */
 export const SOCKET_IN_OPPONENT = [

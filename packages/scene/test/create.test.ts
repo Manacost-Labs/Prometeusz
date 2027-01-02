@@ -209,6 +209,11 @@ describe('the frame loop of createScene (QA P4c risk 2, P4o: the frame a step en
 
 describe('a square picture from the CDN is bare art, not a card (QA P2c R2)', () => {
   it('through createSceneWith: missing-art for that card, the picture never goes to the GPU', async () => {
+    const frames: ((now: number) => void)[] = [];
+    vi.stubGlobal('requestAnimationFrame', (cb: (now: number) => void) => { frames.push(cb); return frames.length; });
+    let now = 0;
+    /** Pictures go to the GPU one a frame: enough frames for all that wait. */
+    const draw = (): void => { for (let k = 0; k < 10; k++) frames.at(-1)?.(now += 16); };
     const log = { disposed: [] as boolean[], uploads: 0 };
     let ctx: ActorContext | null = null;
     const make = fakeView(log);
@@ -223,24 +228,25 @@ describe('a square picture from the CDN is bare art, not a card (QA P2c R2)', ()
       (ctx as ActorContext | null)?.render(url.slice(MANACOST_RENDER_BASE.length).split('/')[0] as string);
     }
     const cdn = [...images.byUrl.keys()].filter((u) => u.startsWith(CARD_IMAGE_BASE));
-    expect(cdn.length).toBeGreaterThan(0);
-    const url = cdn[0] as string;
+    expect(cdn.length).toBeGreaterThan(1);
+    const [url, other] = cdn as [string, string];
+    draw();
     const before = log.uploads;
     images.fire(url, 'load', { width: 360, height: 360 });
     await vi.advanceTimersByTimeAsync(0);
+    draw();
     // The actor asks for the card render: the stand-in, and the event once.
     const id = url.slice(CARD_IMAGE_BASE.length).split('/')[0] as string;
     (ctx as ActorContext | null)?.render(id);
     await vi.advanceTimersByTimeAsync(0);
+    draw();
     expect(missing).toEqual([id]);
     expect(log.uploads).toBe(before);
     // A card picture (taller than wide) from the same CDN does go to the GPU.
-    const other = cdn[1];
-    if (other) {
-      images.fire(other, 'load', { width: 404, height: 558 });
-      await vi.advanceTimersByTimeAsync(0);
-      expect(log.uploads).toBe(before + 1);
-    }
+    images.fire(other, 'load', { width: 404, height: 558 });
+    await vi.advanceTimersByTimeAsync(0);
+    draw();
+    expect(log.uploads).toBe(before + 1);
     scene.dispose();
   });
 });
