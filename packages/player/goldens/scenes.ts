@@ -100,6 +100,8 @@ export const SCENES: readonly GoldenScene[] = [
   { name: 'std-fatigue-twice', replay: 'standard-fatigue', step: 18, kind: 'TurnStart', t: 2300, screen: 'laptop' },
   { name: 'std-fatigue-smoke', replay: 'standard', step: 18, kind: 'TurnStart', t: 1750, screen: 'wide' },
   { name: 'std-aim-spell', replay: 'standard', step: 13, kind: 'Play', t: 600, screen: 'laptop' },
+  { name: 'std-spell-bursts', replay: 'standard', step: 13, kind: 'Play', t: 1600, screen: 'laptop' },
+  { name: 'std-hero-freezes', replay: 'standard', step: 16, kind: 'HeroPower', t: 600, screen: 'laptop' },
   { name: 'std-aim-hero-power', replay: 'standard', step: 16, kind: 'HeroPower', t: 250, screen: 'laptop' },
   { name: 'std-full-hand', replay: 'standard-hand', step: 1, kind: 'TurnStart', screen: 'retina', cardPictures: true },
   { name: 'std-full-hand-upright', replay: 'standard-hand', step: 1, kind: 'TurnStart', screen: 'upright', cardPictures: true },

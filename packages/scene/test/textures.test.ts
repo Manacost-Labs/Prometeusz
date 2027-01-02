@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { artUrl, cdnRenderUrl, isCardPicture, isRenderUrl, manacostRenderUrl, readPack, renderUrls, type PackInfo, type PackRenders } from '../src/pack.ts';
-import { aheadUrls, PRELOAD_STEPS, StepScenes, TEXTURE_CAPACITY, textureUrls } from '../src/scene.ts';
+import { aheadUrls, PRELOAD_RENDER_STEPS, PRELOAD_STEPS, StepScenes, TEXTURE_CAPACITY, textureUrls } from '../src/scene.ts';
 import { TextureCache, type TextureSource } from '../src/textures.ts';
 import { fixtureReplay } from './fixtures.ts';
 import { ART_MARK, constructedPack, retiredOut } from '../src/constructed/looks.ts';
@@ -99,13 +99,21 @@ describe('preloading the next steps (AC14)', () => {
     expect(urls.every(u => new URL(u).host === 'localhost')).toBe(true);
   });
 
-  it('asks for the textures of the 3 steps after the shown one, and only those', () => {
+  it('asks for the textures of the 3 steps after the shown one and the card renders of the 12, and only those', () => {
     const i = 4;
     const urls = aheadUrls(steps, i, pack, golden, 'ru');
     const expected = new Set<string>();
     for (let k = i + 1; k <= i + PRELOAD_STEPS; k++) for (const u of textureUrls(steps.snapshot(k), pack, golden, 'ru')) expected.add(u);
+    const near = expected.size;
+    for (let k = i + PRELOAD_STEPS + 1; k <= Math.min(i + PRELOAD_RENDER_STEPS, steps.count - 1); k++) {
+      for (const u of textureUrls(steps.snapshot(k), pack, golden, 'ru')) if (isRenderUrl(pack, u)) expected.add(u);
+    }
     expect(new Set(urls)).toEqual(expected);
+    // A slow host has the time of 12 steps, and what the next 3 need is asked for first.
+    expect(expected.size).toBeGreaterThan(near);
+    expect(urls.slice(near).every((u) => isRenderUrl(pack, u))).toBe(true);
     expect(PRELOAD_STEPS).toBe(3);
+    expect(PRELOAD_RENDER_STEPS).toBe(12);
     const stub = new Stub();
     const cache = new TextureCache(stub, TEXTURE_CAPACITY);
     cache.preload(urls);

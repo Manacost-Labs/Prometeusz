@@ -27,7 +27,7 @@
   height: 32px;
   margin-right: -8px;
   border: 0;
-  border-radius: 8px;
+  border-radius: var(--hp-r);
   background: transparent;
   color: var(--hp-muted);
   cursor: pointer;
@@ -55,18 +55,28 @@
   width: 100%;
   min-width: 0;
   height: 36px;
-  padding: 0 8px;
+  padding: 0 32px 0 10px;
+  appearance: none;
   font: inherit;
   font-size: 14px;
   color: var(--hp-text);
-  background: var(--hp-panel);
+  /* The caret: two corners in the text's colour, so it follows a host's theme. */
+  background:
+    linear-gradient(45deg, transparent 50%, var(--hp-muted) 50%) right 16px top 50% / 5px 5px no-repeat,
+    linear-gradient(135deg, var(--hp-muted) 50%, transparent 50%) right 11px top 50% / 5px 5px no-repeat,
+    var(--hp-panel);
   border: 1px solid var(--hp-line);
-  border-radius: 6px;
+  border-radius: var(--hp-r);
   cursor: pointer;
 }
 
 .hp-appearance select:hover {
   border-color: color-mix(in srgb, var(--hp-text) 40%, var(--hp-line));
+}
+
+.hp-appearance select option {
+  background: var(--hp-panel);
+  color: var(--hp-text);
 }
 
 .hp-appearance select:focus-visible,
@@ -132,7 +142,7 @@
   margin-top: 6px;
   padding: 0 8px;
   border: 1px solid var(--hp-line);
-  border-radius: 6px;
+  border-radius: var(--hp-r);
   background: var(--hp-panel);
   color: var(--hp-text);
   font: 13px/18px var(--hp-font-ui);

@@ -4,7 +4,7 @@ import { DEITY_FLIP } from '../screens/timings.ts';
 import { keyed } from '../moves.ts';
 import { keyOf, summons, type Builder, type Lane } from '../choreo.ts';
 import { STEP_PROPS, type Obj, type SceneState } from '../model.ts';
-import { CLIENT, PART } from '../timings.ts';
+import { CAST, CLIENT, PART } from '../timings.ts';
 import { DECK, DECK_SCALE, PLAYED, PLAYED_SCALE, STD } from './layout.ts';
 import { CN_KEYS } from './snapshot.ts';
 import { readLook } from './standard.ts';
@@ -75,15 +75,23 @@ export function socketIn(b: Builder, key: string): void {
   (['tilt', 'rot', 'roll'] as const).forEach((p, i) => { keyed(b, key, p, 0, turn, i + 1, 'tail'); });
 }
 
-/** The large card of a play: in, held, out; `whole`: it is there at once, in the place of our own that came for it. Returns when it starts going out. */
-export function shown(b: Builder, at: number, whole = false): number {
+/**
+ * The large card of a play: in, held, out; `whole`: it is there at once, in the place of our own that came for it. `cast`:
+ * it is our spell, which goes as the client's does (`Card_Hand_Coin_SummonOut`: up in its glow, hidden in its rays; `fx.ts`
+ * plays the effect along the lane `cast`). Returns when it starts going out.
+ */
+export function shown(b: Builder, at: number, whole = false, cast = false): number {
   const key = CN_KEYS.played;
   const z = b.after(key);
   if (!z) return at;
   b.add(key, 'alpha', at, whole ? 0 : CN_MS.shownIn, 0, 1, whole ? 'step' : 'linear', 'main');
   b.add(key, 'scale', at, CN_MS.shownIn, z.scale * 0.75, z.scale, 'outQuad', 'main');
   const out = at + CN_MS.shownIn + CN_MS.shownHold;
-  b.add(key, 'alpha', out, CN_MS.shownOut, 1, 0, 'linear', 'main');
+  if (cast) {
+    b.add(key, 'lift', out, CAST.rise, z.lift, z.lift + CAST.lift, 'outQuad', 'cast');
+    b.add(key, 'alpha', out + CAST.out, 0, 1, 0, 'step', 'cast');
+    b.add(key, 'lift', out + CAST.out, 0, z.lift + CAST.lift, z.lift, 'step', 'cast');
+  } else b.add(key, 'alpha', out, CN_MS.shownOut, 1, 0, 'linear', 'main');
   return out;
 }
 
@@ -174,7 +182,7 @@ export function play(
     b.add(gone, 'alpha', CN_MS.shownIn, 60, a.alpha, 0, 'linear', 'main');
   }
   if (!large) return { impact: CN_MS.shownIn + Math.max(CN_MS.power, answered ? lead : 0), landed: null, seen: CN_MS.shownIn };
-  const out = shown(b, shows, comes);
+  const out = shown(b, shows, comes, comes && !to);
   const seen = comes ? shows : shows + CN_MS.shownIn;
   // Our secret's place among the others is free by the time it lands there.
   const room = std && from?.kind === 'hand' && to?.kind === 'secret' ? { room: 0 } : {};

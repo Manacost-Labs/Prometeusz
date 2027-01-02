@@ -5,7 +5,7 @@ import { sceneAt, type Timeline } from '../src/choreo.ts';
 import { CN_MS } from '../src/constructed/times.ts';
 import { readLook } from '../src/constructed/standard.ts';
 import { STEP_PROPS, type Obj } from '../src/model.ts';
-import { PART } from '../src/timings.ts';
+import { CAST, PART } from '../src/timings.ts';
 import { CARDS, game } from './cn-game.ts';
 
 const BOOK = {
@@ -58,6 +58,27 @@ describe('our spell', () => {
       for (const p of ['x', 'y', 'z', 'lift', 'rot', 'scale'] as const) expect(ours?.[p], p).toBeCloseTo(large?.[p] as number, 2);
       for (const o of Object.values(sceneAt(tl, shows).objects)) if (o.kind === 'choice' && o.key !== 'cn:played') expect(o.alpha).toBe(0);
     });
+
+  it('goes up in its glow from where it was shown and is hidden whole as the rays burst (rows 42, 90)', () => {
+    const { tl, fx, i } = game([...held, ...play], BOOK).at('Play');
+    const out = CN_MS.shownIn * 2 + CN_MS.shownHold;
+    const at = (t: number): Obj => sceneAt(tl, t).objects['cn:played'] as Obj;
+    const rest = tl.next.objects['cn:played'] as Obj;
+    expect(at(out)).toMatchObject({ alpha: 1, lift: rest.lift });
+    expect(at(out + CAST.rise).lift).toBeCloseTo(rest.lift + CAST.lift, 6);
+    expect([at(out + CAST.out - 1).alpha, at(out + CAST.out).alpha]).toEqual([1, 0]);
+    expect(fx.filter((e) => e.effect === 'std.hand.out.spell').map((e) => [e.key, e.start])).toEqual([['cn:played', out]]);
+    expect(sceneAt(tl, tl.duration), String(i)).toEqual(tl.next);
+  });
+
+  it('is the only one with that glow: a secret of ours lands, a spell of the opponent fades', () => {
+    const secret = game(['S MAIN_READY', 'E 10 L HAND 1 SECRET_1 SPELL COST=3', 'B', 'E 10 L SECRET 1 SECRET_1 SPELL COST=3', 'P 10 -'], BOOK).at('Play');
+    const theirs = game(['S MAIN_READY', 'E 30 O HAND 1 - - ORIGIN=start', 'T 2 O 10', 'S MAIN_READY', 'B', 'X 30', 'E 40 O GRAVEYARD 0 SPELL_1 SPELL COST=1', 'P 40 -'], BOOK).at('Play');
+    for (const { tl, fx } of [secret, theirs]) {
+      expect(fx.filter((e) => e.effect === 'std.hand.out.spell')).toEqual([]);
+      expect(tl.tracks.filter((t) => t.lane === 'cast')).toEqual([]);
+    }
+  });
 });
 
 describe('a card of our hand', () => {

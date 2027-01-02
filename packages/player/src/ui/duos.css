@@ -57,7 +57,7 @@
   padding: 0 12px;
   background: transparent;
   border: 1px solid transparent;
-  border-radius: 8px;
+  border-radius: var(--hp-r);
   color: inherit;
   cursor: pointer;
   font: inherit;
@@ -82,8 +82,8 @@
 }
 
 .hp-duos__board[aria-pressed="true"] {
-  border-color: var(--hp-accent);
-  background: var(--hp-pressed);
+  background: var(--hp-selected);
+  box-shadow: inset 0 -2px 0 var(--hp-accent);
 }
 
 .hp-duos svg {
@@ -167,8 +167,8 @@
   align-items: center;
   gap: 4px;
   padding: 6px 10px;
-  border: 1px solid var(--hp-accent);
-  border-radius: 8px;
+  border: 1px solid var(--hp-line);
+  border-radius: var(--hp-r);
   background: var(--hp-panel);
   color: var(--hp-text);
   font: 600 12px/18px var(--hp-font-ui);

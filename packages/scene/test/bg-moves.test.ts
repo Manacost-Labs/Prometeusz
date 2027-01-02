@@ -6,7 +6,7 @@ import { lastOfTriple } from '../src/fx/states.ts';
 import type { Obj } from '../src/model.ts';
 import { badgeAt, FINISH_ATTACK, HAND_OUT, PLAY_OUT, punch, SLIDE, SUPER_FLIP, TIER_BADGE, TILE_POP } from '../src/moves.ts';
 import { StepScenes } from '../src/scene.ts';
-import { CLIENT, KIND_MS, PAUSE, VIDEO } from '../src/timings.ts';
+import { CAST, CLIENT, KIND_MS, PAUSE, VIDEO } from '../src/timings.ts';
 import { synthetic } from './fixtures.ts';
 import { packFile, type PackLayout } from './pack-data.ts';
 
@@ -116,6 +116,20 @@ describe('the tavern', () => {
     expect(tl.duration).toBe(PLAY_OUT.land + PAUSE);
     expect(named(fx, 'hand.summon.out.tier')).toMatchObject([{ key: 'c20', start: PLAY_OUT.at }]);
     expect(named(fx, 'summon')[0]?.start).toBe(PLAY_OUT.drop);
+  });
+
+  it('a tavern spell goes up in its glow and is hidden whole as the rays burst (42, 90)', () => {
+    const r = synthetic([...GAME.slice(0, 6), 'E 30 L HAND 1 BG28_603t SPELL', 'E 31 L HAND 2 BG28_603t SPELL', 'M PLAY 30', 'X 30', 'T 2 60']);
+    const i = r.steps.findIndex((s) => s.frame.kind === 'Play');
+    const tl = new StepScenes(r).timeline(i);
+    const from = tl.prev.objects.c30 as Obj;
+    expect(at(tl, CAST.rise, 'c30').lift).toBeCloseTo(from.lift + CAST.lift, 6);
+    expect([at(tl, CAST.out - 1, 'c30').alpha, sceneAt(tl, CAST.out).objects.c30?.alpha ?? 0]).toEqual([from.alpha, 0]);
+    const fx = fxEvents(tl, r.steps[i] as BgReplay['steps'][number], i);
+    expect(named(fx, 'std.hand.out.spell')).toMatchObject([{ key: 'c30', start: 0 }]);
+    expect(named(fx, 'hand.summon.out.tier')).toEqual([]);
+    expect(neededEffects(r).has('std.hand.out.spell')).toBe(true);
+    expect(sceneAt(tl, tl.duration)).toEqual(tl.next);
   });
 
   it('a card that comes into the hand has its lights, a bought one not (92)', () => {

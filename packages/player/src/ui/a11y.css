@@ -1,14 +1,9 @@
 /* The player for a keyboard, a sensitive or a weak eye (docs/player.md, "Accessibility"): the frame of the focus, text on
    raised surfaces, less motion, more contrast, the system's own colours. Loaded after the player's other styles. */
 
-/* The frame of the focus, on every stop of Tab: the pressed speed of a host's theme kept its own shadow over it, and the
-   help's title takes the focus when a key opens it. */
-html .hp-player .hp-speed__option[aria-pressed="true"]:focus-visible {
-  box-shadow: inset 0 -2px 0 var(--hp-accent-light), var(--hp-ring);
-}
-
+/* The help's title takes the focus when a key opens it. */
 .hp-player .hp-popover__title:focus-visible {
-  border-radius: 4px;
+  border-radius: var(--hp-r);
   outline: 2px solid var(--hp-focus);
   outline-offset: 2px;
 }
@@ -40,9 +35,7 @@ html .hp-player .hp-speed__option[aria-pressed="true"]:focus-visible {
 /* More contrast: secondary text as bright as the rest, lines and spans that stand out. */
 @media (prefers-contrast: more) {
   .hp-player.hp-player,
-  .hp-shell.hp-shell,
-  html[data-hp-themed] .hp-player.hp-player,
-  html[data-hp-themed] .hp-shell.hp-shell {
+  .hp-shell.hp-shell {
     --hp-muted: var(--hp-text);
     --hp-line: color-mix(in srgb, var(--hp-text) 70%, var(--hp-panel));
     --hp-field-line: var(--hp-text);
@@ -105,7 +98,7 @@ html .hp-player .hp-speed__option[aria-pressed="true"]:focus-visible {
     border: 2px solid Highlight;
   }
 
-  .hp-player :is(.hp-timeline__position, .hp-timeline__position::before, .hp-progress__fill) {
+  .hp-player :is(.hp-timeline__position, .hp-timeline__position::before, .hp-timeline__played, .hp-progress__fill) {
     forced-color-adjust: none;
     background: Highlight;
     border-color: Canvas;
@@ -129,26 +122,16 @@ html .hp-player .hp-speed__option[aria-pressed="true"]:focus-visible {
   --hp-field-line: color-mix(in srgb, var(--hp-text) 50%, var(--hp-panel));
 }
 
-html[data-hp-themed] .hp-app,
-html[data-hp-themed] .hp-player,
-html[data-hp-themed] .hp-shell {
-  --hp-accent-light: color-mix(in srgb, var(--hp-accent) 78%, var(--hp-text));
-  --hp-focus: var(--hp-accent-light);
-}
-
 /* The accent as text or a small glyph, and secondary text over a raised surface: nearer to the text colour. */
-html[data-hp-themed] .hp-player :is(.hp-popover, .hp-duos, .hp-tip, .hp-end) {
+.hp-player :is(.hp-popover, .hp-duos, .hp-tip) {
   --hp-accent-light: color-mix(in srgb, var(--hp-accent) 55%, var(--hp-text));
   --hp-muted: color-mix(in srgb, var(--hpt-muted, #9aa2ad) 70%, var(--hp-text));
 }
 
-html[data-hp-themed] .hp-player .hp-seg__label {
-  color: color-mix(in srgb, var(--hpt-muted, #9aa2ad) 70%, var(--hp-text));
-}
-
-/* Won and lost: the green and the red of the dark player, dark ones on a light panel (its lightness picks). */
+/* Won and lost: the green and the red of the app, dark ones on a light panel (its lightness picks). */
 @supports (color: oklch(from red l c h)) {
-  html[data-hp-themed] .hp-player {
+  .hp-player,
+  .hp-shell {
     --hp-won: oklch(from var(--hp-panel) clamp(0.38, (0.6 - l) * 99, 0.7858) 0.1568 134.92);
     --hp-lost: oklch(from var(--hp-panel) clamp(0.42, (0.6 - l) * 99, 0.6785) 0.166 32.22);
   }

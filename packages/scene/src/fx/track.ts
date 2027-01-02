@@ -12,7 +12,7 @@ import { roundSurvivors } from '../duos.ts';
 import type { Obj, SceneState } from '../model.ts';
 import { PLAY_OUT } from '../moves.ts';
 import type { Jolt } from '../render/shake.ts';
-import { CLIENT, KIND_MS, PART, STARS_FSM, VIDEO } from '../timings.ts';
+import { CAST, CLIENT, KIND_MS, PART, STARS_FSM, VIDEO } from '../timings.ts';
 import { KEYS, roleOf } from '../screens/objects.ts';
 import { DEITY_FLIP, SCREEN_MS } from '../screens/timings.ts';
 import { hashOf, STEP, type Motion, type Vec3 } from './emit.ts';
@@ -380,6 +380,13 @@ function build(tl: Timeline, step: BgStep, index: number, times: FxTimes): FxEve
       const [at, land] = a ? [PLAY_OUT.drop, PLAY_OUT.land - PLAY_OUT.drop] : [PART.playFlight, PART.playLand];
       add(z.golden ? 'summon.premium' : 'summon', actor, at, placeOf(z), { warp: landing(land) });
     }
+  }
+  // A spell played: its glow goes up with it, its rays burst as it is hidden.
+  const cast = tl.tracks.find((tr) => tr.lane === 'cast' && tr.prop === 'lift');
+  const spell = cast && prev.objects[cast.key];
+  if (spell) {
+    const path = pathOf(tl, spell.key, 0, CAST.rise);
+    add('std.hand.out.spell', spell.key, 0, placeOf(spell), { motion: () => path, meshMotion: path });
   }
   // Bob's new row has no particles: the recording shows the offers land on the bare table, with neither motes nor dust
   // (refresh 659.3-660.5 s, turn start 20.0-21.6 s; QA K3b m16).

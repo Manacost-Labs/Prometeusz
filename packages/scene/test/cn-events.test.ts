@@ -9,6 +9,7 @@ import type { EffectData } from '../src/fx/types.ts';
 import type { Clip } from '../src/screens/clips.ts';
 import { DEITY_FLIP } from '../src/screens/timings.ts';
 import { CLIENT } from '../src/timings.ts';
+import { cnNeededEffects } from '../src/constructed/fx.ts';
 import { healOf, healSize } from '../src/fx/heal.ts';
 import type { FxEvent } from '../src/fx/track.ts';
 import type { StandardCards } from '../src/constructed/looks.ts';
@@ -136,6 +137,15 @@ describe('a weapon equipped (row 8)', () => {
     const shown = glow.start + CN_MS.weaponShown - tl.duration;
     expect(sceneAt(next, shown - 1).objects[key]?.alpha).toBe(0);
     expect(sceneAt(next, shown).objects[key]?.alpha).toBe(1);
+  });
+
+  it('is there before its hero strikes with it, and wears out with the blow', () => {
+    const { s, i } = ((g) => ({ s: g.s, ...g.at('Attack') }))(game(['S MAIN_READY', 'E 10 L HAND 1 WEAPON_1 WEAPON ATK=3 DURABILITY=2', 'E 20 O PLAY 1 MINION_1 MINION ATK=1 HEALTH=2',
+      'B', 'E 10 L PLAY 0 WEAPON_1 WEAPON ATK=3 DURABILITY=2', 'P 10 -', 'A 1 20', 'V 20 DAMAGE 3', 'V 1 DAMAGE 1', 'V 10 DAMAGE 1', 'E 20 O GRAVEYARD 0 MINION_1 MINION']));
+    const blow = s.chained(i);
+    for (let t = 0; t < blow.duration; t += 50) expect(sceneAt(blow, t).objects.c10?.alpha, String(t)).toBe(1);
+    const worn = blow.tracks.find((t) => t.key === 'c10' && t.prop === 'health');
+    expect([worn?.from, worn?.to, worn?.start]).toEqual([2, 1, blow.impact]);
   });
 });
 
@@ -310,6 +320,13 @@ describe('the changes of a look (rows 38, 48, 49, 106)', () => {
     expect(fx.filter((e) => /windfury|frozen|reborn/.test(e.effect)).map((e) => [e.effect, e.key, e.run])).toEqual([
       ['windfury.burst', 'c10', undefined], ['frozen', 'c11', 'Death'], ['reborn', 'c11', 'Death'],
     ]);
+  });
+
+  it("a hero's ice breaks into its shards; its mist is no event, it stands (49, ice.test.ts)", () => {
+    const g = game([...on, ...power, 'V 1 FROZEN 1', 'T 2 O 10', 'S MAIN_READY', 'B', 'U 4 10', 'V 1 FROZEN 0']);
+    const ice = (n: number): unknown[] => g.at('HeroPower', n).fx.filter((e) => /frozen/.test(e.effect)).map((e) => [e.effect, e.key, e.run]);
+    expect([ice(0), ice(1)]).toEqual([[], [['std.hero.frozen', 'c1', 'Death']]]);
+    expect(cnNeededEffects(g.replay).has('std.hero.frozen')).toBe(true);
   });
 
   it('a hero power used jumps and turns over by its clip in 0.533 s, and back in 0.433 s', () => {

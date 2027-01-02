@@ -68,7 +68,6 @@ const applyTheme = (theme: ThemeTokens): void => {
     html.style.setProperty(name, value);
     applied.add(name);
   }
-  if (query.embed || applied.size > 0) html.dataset['hpThemed'] = 'true';
 };
 applyTheme(query.theme);
 

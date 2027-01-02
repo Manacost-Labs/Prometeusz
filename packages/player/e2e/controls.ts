@@ -61,7 +61,6 @@ const longNames = query.has('longnames');
 const longName = 'Громадный Скользящий Повелитель Наковальни Преобразования и Погружения в Голакка '.repeat(4).trim();
 document.documentElement.lang = query.has('en') ? 'en' : 'ru';
 if (embed) {
-  document.documentElement.dataset['hpThemed'] = 'true';
   document.documentElement.dataset['hpEmbed'] = 'app';
 }
 

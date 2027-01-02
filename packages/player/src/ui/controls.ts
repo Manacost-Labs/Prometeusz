@@ -560,6 +560,7 @@ export class Panel {
     }
     const level = String(view.muted ? 0 : view.volume);
     if (this.volume.value !== level) this.volume.value = level;
+    this.volume.style.setProperty('--hp-level', `${Number(level) * 100}%`);
     this.volume.setAttribute('aria-valuetext', `${Math.round((view.muted ? 0 : view.volume) * 100)}%`);
     if (view.fullscreen !== this.fullscreenOn) {
       this.fullscreenOn = view.fullscreen;

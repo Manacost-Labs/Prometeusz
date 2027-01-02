@@ -313,6 +313,7 @@ keyword spells' FSM), frames of the video, or the design's starting value where 
 | A bought card flies to the hand as its card | 250 | video 34.3 -> 34.6 s after the release (0.2-0.3 s); picked up it is its card render (34.4) |
 | Neighbours close up, easeOutExpo | 1000 | `layout.json` `code.playZone.transitionTime` (`SLIDE.row`); a step waits for the first 250 of it (82 % of the way), the rest goes on into the next step of a combat or is squeezed into the end of a tavern step (`fitSlides`) |
 | The hand rearranges, easeOutExpo | 350 | `code.hand.animateTime` (`SLIDE.hand`) |
+| A spell of ours played: up in its glow, hidden, its rays burst (lane `cast`) | 400, hidden at 500 | `Card_Hand_Coin_SummonOut` (`std.hand.out.spell`; type 1 of the hand's spells, 161 in Battlegrounds): 6 up in its own space, easeOutQuad (`CAST`). In Battlegrounds on the way to the table's middle, in an ordinary game out of the place it was shown large in; where the client has it by then: ждёт записи |
 | A minion played from the hand: up 2.86, hangs, drops as the minion | 117, to 233, lands at 716 | `effect:hand.summon.out.tier` (its rise and 0.25 s wait), `AllyInPlaySpawn` 0.483 s (`PLAY_OUT`); how the two join: допущение, needs a recording |
 | The upgrade button: the old one gone at once, the new one up to 3.2 through three turns and down | 1000 | `button.death`, `button.summon`, clip `HeroPower_SuperFlip` (`SUPER_FLIP`) |
 | The next opponent's tile out, the last one's in, linear | 250 | `actor:leaderboard.tile` PopOut / PopIn (`TILE_POP`) |
@@ -389,7 +390,7 @@ WebGL needs `Access-Control-Allow-Origin`. On 2026-12-22 `api.hs-manacost.ru`, `
 hosts. Its pictures (`images.crop`) were a deck list's strips of 243x64 anyway, not portraits.
 A private image host opts out of public API requests.
 
-The bitmap decoder limits render width to 360 px. The shared cache holds up to 256 textures (AC14). While step `i` is shown the textures of steps `i+1..i+3` are requested. While a card's picture loads it
+The bitmap decoder limits render width to 360 px. The shared cache holds up to 256 textures (AC14). While step `i` is shown the textures of steps `i+1..i+3` are requested, and the card renders (from a far host) of steps `i+4..i+12`. While a card's picture loads it
 shows an empty slot (one texture shared by all loading cards); when it arrives the scene is drawn again, also under
 reduced motion. When a hand render fails, the scene copies a local portrait into the substitute card if one
 is available. A missing image otherwise shows the name or a question mark. Cards without a visible ID never
@@ -1007,6 +1008,9 @@ client's data:
   the file's keys upper-cased, once each, sorted ordinal (`ABERRATION,DEMON,ELEMENTAL,QUILBOAR,UNDEAD`), joined by
   commas, whatever order the file has (`minionTypesKey`). Drawn at the banner's `CaptionText`; no keys, a key that is
   not capitals and `_`, or a pack without the picture (37.2's has none; P2i): no line.
+- **After the pick.** What a choice gives (a new hero power, room in the hand, damage, a summon, Bob's row held back at a
+  turn's start) starts at the pick (`SCREEN_MS.discoverPick`; Constructed `CHOICE_PICK`), never while the cards still
+  come in: `test/choices.test.ts`.
 - **Discover, trinket, quest** (`Choice` step): the card renders in a row with the green line of a card to pick, the
   banner "Choose One" (`choice.banner`, at the board's bone `ChoiceBanner`) and Hide (`choice.hide`); at the pick what
   it gives (hand card, trinket) arrives; in the next step the others, the banner and Hide vanish within a frame and the
@@ -1075,7 +1079,7 @@ are untouched (`sceneSteps(replay)` picks `StepScenes` or `ConstructedScenes`, b
 |---|---|---|
 | Layout | `constructed/layout.ts` | what only Constructed has: the opponent's hand along the top, the decks at the right edge, weapons left of the heroes, secrets in the client's `ZoneSecret`, the card being played large left of the middle, the mulligan's row, the opponent's mana; set in pixels of 1920 x 1080 and put on the table by `unproject` (калибровать until a recording of the Constructed client) |
 | Snapshot | `constructed/snapshot.ts` | `snapshotConstructed(frame, ctx)`: both heroes, hero powers (used since their side's turn started), weapons, rows (minions and locations), secrets (ours face up, theirs card backs), our hand (the mulligan's row while the frame is the mulligan; the Coin joins after it), the opponent's card backs, the decks with their number, our mana on the table's counter (`gold/maxGold`: available / RESOURCES + TEMP_RESOURCES), theirs at the top right, a Discover's cards with banner and Hide (the Battlegrounds Discover screen), the card being played (alpha 0 at rest), the combat table's corners and end turn plate. On the end the losing hero's socket shows its back plate (`crater`) |
-| Choreography | `constructed/choreo.ts` | `choreographConstructed(prev, step, next)`: our card from the hand to its place (a minion, weapon, location, secret, hero) or, for a spell and any opponent's card face up, the card shown large (in 180 ms, held 650, out 200) while the effect lands; hero power and location flash; the minion's and the hero's attack of Battlegrounds (`attack()`); damage numbers at the impact (the hit's own splat, gone within the step), popped shields, deaths (`deaths.ts`), summons dropping in (`summons()`), drawn cards from the deck to the hand, the mulligan's marks and new cards, the row to the hand after it. Every track ends on the next snapshot; what the client lets run while the player goes on (lanes `tail`, `look`) goes to `Timeline.carry`, and the next step played right on takes it over without getting longer. Files: `times.ts` the times, `moves.ts` cards in and out, `deaths.ts` what leaves the table |
+| Choreography | `constructed/choreo.ts` | `choreographConstructed(prev, step, next)`: our card from the hand to its place (a minion, weapon, location, secret, hero) or, for a spell and any opponent's card face up, the card shown large (in 180 ms, held 650, out 200; our spell instead rises in its glow and bursts, `CAST`) while the effect lands; hero power and location flash; the minion's and the hero's attack of Battlegrounds (`attack()`); damage numbers at the impact (the hit's own splat, gone within the step), popped shields, deaths (`deaths.ts`), summons dropping in (`summons()`), drawn cards from the deck to the hand, the mulligan's marks and new cards, the row to the hand after it. Every track ends on the next snapshot; what the client lets run while the player goes on (lanes `tail`, `look`) goes to `Timeline.carry`, and the next step played right on takes it over without getting longer. Files: `times.ts` the times, `moves.ts` cards in and out, `deaths.ts` what leaves the table |
 | Steps | `constructed/steps.ts` | `ConstructedScenes`: contexts, snapshots, timelines and durations of the steps, cached as `StepScenes` |
 | Pack | `constructed/looks.ts` | the one place a Constructed replay meets the pack (below) |
 
@@ -1561,8 +1565,14 @@ of the x4 combat at an unlimited frame rate; the same combat is then measured ag
   showing a branch it switches on; the tier flag cut out of `Card_Play_Ally`; only the meshes of the built templates
   downloaded, `ensure` adding one later (m6).
 - `test/textures.test.ts` (AC14): at most 256 textures, the least recently used evicted and disposed, one load per
-  URL, the next three steps preloaded, portraits and renders from the pack, the CDN only for renders the pack lacks.
+  URL, the next three steps preloaded (card renders of twelve), portraits and renders from the pack, the CDN only for renders the pack lacks.
 - `test/assets.test.ts`: the render chain pack → CDN → named stand-in, without a stand-in shown between the two loads.
 
 Licences of what the package uses: `packages/scene/THIRD-PARTY-NOTICES.md`. Coliseum, Joust, Firestone and HDT were
 not read; their code and sprites are not used.
+
+`node packages/scene/scripts/replay-audit.ts <folder>` (with `HP_ASSETS_DIR`) goes through every step of every `.hpr` of
+a folder without a browser: exceptions, numbers that are not finite, an animation that does not end on its still scene,
+two cards in one place, cards drawn without being in the frame or left out of it, health, attack and armor against the
+file's own tags, ids the pack does not know, steps that show nothing or take over 8 s. It prints a file's date, a step and
+card ids, never a player's name. 85 games take half a minute.

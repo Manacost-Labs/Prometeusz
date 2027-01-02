@@ -22,7 +22,7 @@ import type { RopeSparks } from './rope.ts';
 import type { RopeMoment } from '../constructed/rope.ts';
 import { HELD, LEAD, leadOps, MESH_EFFECTS } from './recorded.ts';
 import { renderToTexture, surfaceColor, windowed } from './offscreen.ts';
-import { COIN_BIRTH_FX, COIN_CLIP, COIN_CLIPS, coinBirth, type CoinActor } from './coin-birth.ts';
+import { COIN_BIRTH_FX, COIN_CLIPS, coinBirth, type CoinActor } from './coin-birth.ts';
 import { cnClip, CN_CLIPS, cnEffect, CN_MESH_EFFECTS, cnRuns } from './constructed.ts';
 import { HEAL_EFFECTS, healEffect, healOf, healSize, labelHeal } from './heal.ts';
 import { isSecretBanner, labelSecret, type WordPicture } from './secret-words.ts';
@@ -86,7 +86,7 @@ export function neededEffects(replay: BgReplay): Set<string> {
       case 'Sell': want.add('sell').add('coins.sell'); break;
       case 'Freeze': want.add('freeze').add('frozen'); break;
       case 'Trigger': want.add('trigger'); break;
-      case 'Play': want.add('hand.summon.out.tier'); break;
+      case 'Play': want.add(f.actor?.type === 'MINION' ? 'hand.summon.out.tier' : 'std.hand.out.spell'); break;
       default: break;
     }
     // The hero choice: the heroes not picked break up after Confirm.
@@ -511,13 +511,15 @@ async function loadNodes(
   battlegrounds: boolean,
   inline: ReadonlyMap<string, Clip>,
 ): Promise<{ rigs: Map<string, NodeRig>; assets: MeshAssets; geometries: THREE.BufferGeometry[] }> {
-  const datas = keys.filter((k) => MESH_EFFECTS.has(k) || k === COIN_BIRTH_FX || HEAL_EFFECTS.includes(k) || (!battlegrounds && CN_MESH_EFFECTS.has(k)) || windowed(k) || k.startsWith(FINISHER)).map((k) => [k, doc.effects[k] as NodeEffectData] as const)
+  const datas = keys.filter((k) => MESH_EFFECTS.has(k) || k === COIN_BIRTH_FX || HEAL_EFFECTS.includes(k) || CN_MESH_EFFECTS.has(k) || windowed(k) || k.startsWith(FINISHER)).map((k) => [k, doc.effects[k] as NodeEffectData] as const)
     .filter(([, d]) => (d.nodes?.length ?? 0) > 0);
   // A finisher's file carries its own clips.
   const clips = new Map<string, Clip>(inline);
   // The runs of a Constructed effect have rigs of their own.
   const runsOf = battlegrounds ? () => [] : cnRuns;
   const wanted = new Set(datas.flatMap(([k, d]) => [...withClipIds((d.ops ?? []) as readonly NodeOp[], d), ...runsOf(k, d).flatMap(([, ops]) => ops)].map((o) => o.clip).filter((c): c is string => typeof c === 'string' && !inline.has(c))));
+  // The clips of an effect both games play, and of the birth of a gold coin, that colour its material (`cnClip`).
+  const tinted = new Set(datas.filter(([k]) => CN_MESH_EFFECTS.has(k) || k === COIN_BIRTH_FX).flatMap(([, d]) => withClipIds((d.ops ?? []) as readonly NodeOp[], d).map((o) => o.clip)));
   if (wanted.size > 0 && clipIndex) {
     try {
       const index = await fetchJson<unknown>(clipIndex);
@@ -531,7 +533,7 @@ async function loadNodes(
         const list = isObject(file) && isObject(file.clips) ? file.clips : {};
         for (const id of wanted) {
           const c = list[id];
-          if (isObject(c) && Array.isArray(c.curves)) clips.set(id, battlegrounds && id !== COIN_CLIP ? c as unknown as Clip : cnClip(c as unknown as Clip));
+          if (isObject(c) && Array.isArray(c.curves)) clips.set(id, battlegrounds && !tinted.has(id) ? c as unknown as Clip : cnClip(c as unknown as Clip));
         }
       }
     } catch {
