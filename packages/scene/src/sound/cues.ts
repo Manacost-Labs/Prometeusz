@@ -79,6 +79,8 @@ const EFFECT_EVENTS: Readonly<Record<string, readonly string[]>> = {
   'reborn:Death': [],
   // Drawn along with `duo.portal.green`, which has the same two sounds of the portal's prefab.
   'duo.portal.vacuum': [],
+  // A part of the coin's prefab, which the pack has no sound for.
+  'coins.birth': [],
   'poison.bottle': ['venomous'],
   'std.mana.spawn': ['std.mana.add'],
   'std.mana.spawn:temp': ['std.mana.temp.add'],

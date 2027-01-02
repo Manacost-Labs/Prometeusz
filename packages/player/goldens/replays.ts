@@ -16,6 +16,7 @@ import * as standardBadges from './replays/standard-badges.ts';
 import * as standardGolden from './replays/standard-golden.ts';
 import * as standardHand from './replays/standard-hand.ts';
 import * as standardHistory from './replays/standard-history.ts';
+import * as standardIce from './replays/standard-ice.ts';
 import * as standardMarks from './replays/standard-marks.ts';
 import * as standardObjects from './replays/standard-objects.ts';
 import * as standardRest from './replays/standard-rest.ts';
@@ -58,6 +59,8 @@ export const REPLAYS = {
   'standard-hand': () => file('constructed', standardHand),
   /** The table's own objects: crystals and locks, the end turn button, a resting location, an empty deck. */
   'standard-objects': () => file('constructed', standardObjects),
+  /** Ice: a minion and a hero freeze, stand frozen, thaw. */
+  'standard-ice': () => file('constructed', standardIce),
   /** Marks a minion keeps: spell damage, a taunt in stealth. */
   'standard-marks': () => file('constructed', standardMarks),
   /** A secret set off by a hero power, blows on a hero by the standard game's thresholds. */

@@ -7,7 +7,7 @@
 import type { BgStep } from '@hearthpulse/hpr';
 import { DETAIL_MS } from '../render/details.ts';
 import { boardTurnAt, sceneAt, type Timeline } from '../choreo.ts';
-import { OPPOSING_PLAY } from '../layout.ts';
+import { MAX_COINS, OPPOSING_PLAY } from '../layout.ts';
 import { roundSurvivors } from '../duos.ts';
 import type { Obj, SceneState } from '../model.ts';
 import { PLAY_OUT } from '../moves.ts';
@@ -16,6 +16,7 @@ import { CAST, CLIENT, KIND_MS, PART, STARS_FSM, VIDEO } from '../timings.ts';
 import { KEYS, roleOf } from '../screens/objects.ts';
 import { DEITY_FLIP, SCREEN_MS } from '../screens/timings.ts';
 import { hashOf, STEP, type Motion, type Vec3 } from './emit.ts';
+import { COIN_BIRTH_FX, coinPlace } from './coin-birth.ts';
 import { stateEvents } from './states.ts';
 import type { MotionOf, Place } from './world.ts';
 
@@ -303,6 +304,10 @@ function build(tl: Timeline, step: BgStep, index: number, times: FxTimes): FxEve
   const target = step.frame.target ? `c${String(step.frame.target.id)}` : null;
   const impact = tl.impact;
 
+  // The turn's new coins, all at once (`render/coins.ts` drops them out of their flash).
+  const grown = tl.tracks.find((tr) => tr.key === '' && tr.prop === 'maxGold');
+  if (grown) for (let i = prev.maxGold; i < Math.min(next.maxGold, MAX_COINS); i++) add(COIN_BIRTH_FX, `coin${String(i)}`, grown.start, coinPlace(i));
+
   // The Duos portal: green, it draws the card in until it is gone; a card of the partner's comes out in a wave of light.
   // A move whose card the file does not know has neither.
   const portal = actor && tl.tracks.some((tr) => tr.key === actor && tr.lane === 'main') ? prev.objects.portal ?? next.objects.portal : undefined;
@@ -556,7 +561,7 @@ function staysWithCard(event: FxEvent): boolean {
 
 /** The mist of a frozen card, gone with its ice in a later step. */
 function thawed(steps: FxSteps, step: number, event: FxEvent): boolean {
-  return (event.effect === 'frozen' || event.effect === 'std.hero.frozen') && event.run === undefined && steps.object(step, event.key)?.frozen === false;
+  return event.effect === 'frozen' && event.run === undefined && steps.object(step, event.key)?.frozen === false;
 }
 
 /** The card of `key` stands at the end of step `step` where step `i` left it. */

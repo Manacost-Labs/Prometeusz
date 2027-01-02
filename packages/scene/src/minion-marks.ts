@@ -34,14 +34,14 @@ const AURA_PERIOD = 28;
 /** A card of either game's frame. */
 interface OnTable { readonly id: number; readonly type: string; readonly zone: string; readonly dying: boolean }
 
-/** The minions on the table of which `has` is true, each from the step it comes in with it to the step it is without. */
+/** The minions (or the cards of `type`) on the table of which `has` is true, each from the step it comes in with it to the step it is without. */
 export function stints<C extends OnTable>(
-  steps: readonly { readonly frame: { readonly cards: readonly C[] } }[], has: (c: C, step: number) => boolean,
+  steps: readonly { readonly frame: { readonly cards: readonly C[] } }[], has: (c: C, step: number) => boolean, type = 'MINION',
 ): { id: number; from: number; to: number | null }[] {
   const out: { id: number; from: number; to: number | null }[] = [];
   const on = new Map<number, number>();
   steps.forEach(({ frame }, i) => {
-    const now = new Set(frame.cards.filter((c) => c.type === 'MINION' && c.zone === 'PLAY' && !c.dying && has(c, i)).map((c) => c.id));
+    const now = new Set(frame.cards.filter((c) => c.type === type && c.zone === 'PLAY' && !c.dying && has(c, i)).map((c) => c.id));
     for (const [id, from] of on) if (!now.has(id)) {
       out.push({ id, from, to: i });
       on.delete(id);

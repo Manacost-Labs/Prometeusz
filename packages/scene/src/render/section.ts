@@ -131,6 +131,17 @@ export function spellPose(spell: SecInstance, fsm: FsmDoc | null): { poses: Reco
   return { poses, show, alpha };
 }
 
+/** The sizes the state `state` of a spell's FSM sets its nodes to (`SetScale`). */
+export function sizesOf(spell: SecInstance, fsm: FsmDoc | null, state: string): Record<string, Pose> {
+  const out: Record<string, Pose> = {};
+  for (const a of fsm?.fsms[spell.fsm?.[0] ?? '']?.states.find((s) => s.name === state)?.actions ?? []) {
+    const node = (a.params.gameObject as { node?: string } | undefined)?.node;
+    const s = [a.params.x, a.params.y, a.params.z];
+    if (a.enabled && a.action === 'SetScale' && node && s.every((v) => typeof v === 'number')) out[node] = { s };
+  }
+  return out;
+}
+
 function name(path: string): string {
   return path.slice(path.lastIndexOf('/') + 1);
 }
@@ -324,7 +335,7 @@ function framed(actor: SecInstance, frame: SecInstance | undefined, loaded: Load
   return { parts: list, anchors: anchors(actor) };
 }
 
-const SPELLS: { name: TemplateName; key: string; skip?: string[]; only?: string[] }[] = [
+const SPELLS: { name: TemplateName; key: string; skip?: string[]; only?: string[]; state?: string }[] = [
   // Toreth's shield is not drawn; the death shards and the scrolling gleam are parts of the change (`tauntFx`).
   { name: 'taunt', key: 'taunt', skip: ['Death', 'Gleam'] },
   { name: 'tauntGolden', key: 'taunt.premium', skip: ['Death', 'Gleam'] },
@@ -356,7 +367,8 @@ const SPELLS: { name: TemplateName; key: string; skip?: string[]; only?: string[
   { name: 'immune', key: 'std.immune' },
   { name: 'silence', key: 'std.silence' },
   { name: 'dormant', key: 'std.dormant', skip: ['Gleam', 'Cracks', 'MinionGlow', 'fx_shatter'] },
-  { name: 'heroFrozen', key: 'std.hero.frozen', skip: ['FX_', 'SFX_'] },
+  // Its birth sizes the ice by the hero's frame; every hero here has the regular one.
+  { name: 'heroFrozen', key: 'std.hero.frozen', skip: ['FX_', 'SFX_'], state: 'Regular Frame' },
   // The bubble over an immune hero, at the hero's size (its own spell; a pack before it has none).
   { name: 'heroImmune', key: 'std.hero.immune' },
   // The hero's own spells of its keywords, a weapon's badges and bubble, the doors over a locked secret (P2l's table; the
@@ -387,6 +399,7 @@ const drawnAs = (list: Part[]): Part[] => list.map((p) => (p.mats.some((m) => m.
 
 function spellTemplate(spec: (typeof SPELLS)[number], spell: SecInstance, fsm: FsmDoc | null, loaded: Loaded): Template {
   const pose = spellPose(spell, fsm);
+  if (spec.state) Object.assign(pose.poses, sizesOf(spell, fsm, spec.state));
   const opts: PlaceOptions = { keepRoot: true, poses: pose.poses, show: pose.show, alpha: pose.alpha };
   if (spec.skip) opts.skip = spec.skip;
   if (spec.only) {

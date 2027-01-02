@@ -3,7 +3,8 @@
 import { describe, expect, it } from 'vitest';
 import { sceneAt, type Timeline } from '../src/choreo.ts';
 import { CN_MS } from '../src/constructed/choreo.ts';
-import { cnClip, cnEffect, MANA_BIRTH } from '../src/fx/constructed.ts';
+import { CN_CLIPS, cnClip, cnEffect, MANA_BIRTH } from '../src/fx/constructed.ts';
+import { NodeRig, type NodeEffectData } from '../src/fx/nodes.ts';
 import type { EffectData } from '../src/fx/types.ts';
 import type { Clip } from '../src/screens/clips.ts';
 import { DEITY_FLIP } from '../src/screens/timings.ts';
@@ -317,14 +318,14 @@ describe('the changes of a look (rows 38, 48, 49, 106)', () => {
   it('windfury, ice and rebirth have the client\'s effects as they come and break', () => {
     const { fx } = game([...on, ...power, 'V 10 WINDFURY 1', 'V 10 FROZEN 1', 'V 11 FROZEN 0', 'V 11 REBORN 0']).at('HeroPower');
     expect(fx.filter((e) => /windfury|frozen|reborn/.test(e.effect)).map((e) => [e.effect, e.key, e.run])).toEqual([
-      ['windfury.burst', 'c10', undefined], ['frozen', 'c10', undefined], ['frozen', 'c11', 'Death'], ['reborn', 'c11', 'Death'],
+      ['windfury.burst', 'c10', undefined], ['frozen', 'c11', 'Death'], ['reborn', 'c11', 'Death'],
     ]);
   });
 
-  it("a hero's ice comes with its mist and breaks into its shards (49)", () => {
+  it("a hero's ice breaks into its shards; its mist is no event, it stands (49, ice.test.ts)", () => {
     const g = game([...on, ...power, 'V 1 FROZEN 1', 'T 2 O 10', 'S MAIN_READY', 'B', 'U 4 10', 'V 1 FROZEN 0']);
     const ice = (n: number): unknown[] => g.at('HeroPower', n).fx.filter((e) => /frozen/.test(e.effect)).map((e) => [e.effect, e.key, e.run]);
-    expect([ice(0), ice(1)]).toEqual([[['std.hero.frozen', 'c1', undefined]], [['std.hero.frozen', 'c1', 'Death']]]);
+    expect([ice(0), ice(1)]).toEqual([[], [['std.hero.frozen', 'c1', 'Death']]]);
     expect(cnNeededEffects(g.replay).has('std.hero.frozen')).toBe(true);
   });
 
@@ -399,6 +400,21 @@ describe('what leaves the table (rows 19, 40, 104, 105) and the rows closing up 
     expect(seen(tl, 'c13', start + 510)?.x).not.toBe(tl.prev.objects.c13?.x);
     expect(seen(tl, 'c13', start + 999)?.alpha).toBe(1);
     expect(seen(tl, 'c13', start + 1000)?.alpha ?? 0).toBe(0);
+  });
+
+  const particles = packFile('particles.json') as { effects: Record<string, EffectData> } | null;
+  it.runIf(particles)('its twelve pieces lie there from 1.0 s, fade evenly over a second, are gone at 3.5 s; the dragon\'s are not drawn', () => {
+    const data = cnEffect('std.weapon.death', particles?.effects['std.weapon.death'] as EffectData) as NodeEffectData;
+    const rig = new NodeRig(data, CN_CLIPS, data.ops, true);
+    expect(rig.nodes.map((n) => n.path.split('/').at(-1))).toEqual(Array.from({ length: 12 }, (_, i) => `Weapon_InPlay_Debris${String(i + 1)}`));
+    const drawn = new Uint8Array(12), world = new Float64Array(rig.transforms.length * 16);
+    const at = (t: number): (number | undefined)[] => {
+      rig.pose(t, world, drawn);
+      return [drawn.reduce((a, b) => a + b, 0), ...new Set([...rig.materialValues].map((v) => Math.round(v * 1000) / 1000))];
+    };
+    expect(at(0.99)).toEqual([0, NaN]);
+    expect([1, 1.25, 1.5, 2, 3.4].map(at)).toEqual([[12, 1], [12, 0.75], [12, 0.5], [12, 0], [12, 0]]);
+    expect(at(3.5)[0]).toBe(0);
   });
 
   it('another hero power: the old one gone at once, the new one down after three turns in a second', () => {
